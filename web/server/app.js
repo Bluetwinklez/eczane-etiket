@@ -19,6 +19,7 @@ const kaliteRoutes = require('./routes/kalite');
 const ayarlarRoutes = require('./routes/ayarlar');
 const sistemRoutes = require('./routes/sistem');
 const mobilRoutes = require('./routes/mobil');
+const asistanRoutes = require('./routes/asistan');
 const onerilerRoutes = require('./routes/oneriler');
 const kullanicilarRoutes = require('./routes/kullanicilar');
 const subelerRoutes = require('./routes/subeler');
@@ -143,6 +144,7 @@ app.use('/api/ayarlar', requireLogin, ayarlarRoutes);
 app.use('/api/sistem', requireLogin, sistemRoutes);
 app.use('/api/mobil', requireLogin, mobilRoutes);
 app.use('/api/oneriler', requireLogin, onerilerRoutes);
+app.use('/api/asistan', requireLogin, asistanRoutes);
 
 // Saglik kontrolu; Eczam Mobil (iOS) yerel agda sunucuyu bunu yoklayarak bulur.
 // Kimlik bilgisi tasimadigi icin her kaynaktan okunabilir (capacitor://localhost dahil).

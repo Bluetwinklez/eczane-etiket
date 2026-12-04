@@ -1,0 +1,174 @@
+// Eczam Asistan: eczane calisanlari icin yapay zeka sohbeti (Claude API).
+// - Anahtar sunucuda ANTHROPIC_API_KEY ortam degiskeninde durur; tarayiciya/telefona hic gitmez.
+// - Model yalnizca bu dosyadaki salt-okunur araclarla eczane verisine ulasir: urun/stok/fiyat,
+//   satis ozeti, stok bitis tahmini, SKT ve olu stok. Musteri/hasta kisisel verisi (ad, telefon,
+//   TC, recete) araclara hic eklenmedi; KVKK geregi bu veriler Anthropic'e gonderilmez.
+const Anthropic = require('@anthropic-ai/sdk');
+const { betaTool } = require('@anthropic-ai/sdk/helpers/beta/json-schema');
+const { db } = require('./db');
+const { oneriler } = require('./oneriler');
+const { sqlSaatFarki, yerelSimdi } = require('./zaman');
+
+const MODEL = () => process.env.ECZAM_AI_MODEL || 'claude-opus-5-5';
+const asistanEtkinMi = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+
+const SISTEM = `Sen "Eczam Asistan"sın: Türkiye'de bir eczanenin çalışanlarına (eczacı, kalfa, kasiyer) yardım eden bir yapay zeka asistanısın.
+
+Görevlerin:
+- Eczanenin stok, fiyat, satış, son kullanma tarihi (SKT) ve sipariş durumu hakkındaki soruları araçlarla gerçek veriye bakarak yanıtla. Rakam uydurma; veri gerekiyorsa önce ilgili aracı çağır.
+- İlaçlar hakkında genel bilgi ver (etken madde, kullanım amacı, genel uyarılar, muadil arama gibi).
+
+Sınırlar:
+- Teşhis koyma ve kişiye özel doz önerme. Sağlıkla ilgili sorularda genel bilgi ver ve kararın eczacıya/hekime ait olduğunu kısaca hatırlat. Acil belirtilerde (nefes darlığı, göğüs ağrısı, bilinç kaybı vb.) 112'yi önerebilirsin.
+- Reçeteli ilaçları reçetesiz verme yolları önerme.
+- Müşteri ve hasta kişisel verilerine (ad, telefon, TC, reçete) erişimin yok; istenirse bunun eczane programının ilgili ekranından bakılması gerektiğini söyle.
+
+Yanıt biçimi:
+- Türkçe, kısa ve net yaz; telefon ekranında okunacak. En fazla birkaç kısa paragraf veya madde.
+- Para birimini "₺" ile ve Türkçe biçimde yaz (ör. 1.234,50 ₺).
+- Markdown başlık ve tablo kullanma; gerekirse "- " ile basit madde kullan.`;
+
+const yuvarla = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const bugunStr = () => yerelSimdi().toISOString().slice(0, 10);
+
+// ---- Araclar (salt okunur) ----
+function urunAra(subeId, sorgu, limit = 8) {
+  const q = `%${String(sorgu || '').trim()}%`;
+  return db
+    .prepare(
+      `SELECT i.id, i.ad, i.barkod, i.kategori, i.etken_madde, i.receteli, i.satis_fiyati, i.kritik_stok, i.raf_konumu,
+              COALESCE(s.stok, 0) AS stok,
+              (SELECT MIN(p.skt) FROM ilac_partileri p WHERE p.ilac_id = i.id AND p.sube_id = ? AND p.miktar > 0) AS en_yakin_skt
+       FROM ilaclar i LEFT JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = ?
+       WHERE i.ad LIKE ? OR i.barkod LIKE ? OR i.etken_madde LIKE ? OR i.kategori LIKE ?
+       ORDER BY (i.ad LIKE ?) DESC, i.ad LIMIT ?`
+    )
+    .all(subeId, subeId, q, q, q, q, `${String(sorgu || '').trim()}%`, limit)
+    .map((r) => ({ ...r, receteli: Boolean(r.receteli), kritik_mi: r.stok <= r.kritik_stok }));
+}
+
+function satisOzeti(subeId, gun) {
+  const fark = sqlSaatFarki();
+  const bugun = bugunStr();
+  const aralik = `-${Math.max(0, gun - 1)} days`;
+  const toplam = db
+    .prepare(
+      `SELECT COUNT(*) AS satis_adedi, COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar
+       WHERE sube_id = ? AND date(tarih, ?) BETWEEN date(?, ?) AND ?`
+    )
+    .get(subeId, fark, bugun, aralik, bugun);
+  const kar = db
+    .prepare(
+      `SELECT COALESCE(SUM(sk.ara_toplam - sk.adet * COALESCE(sk.alis_fiyati, 0)), 0) AS kar FROM satis_kalemleri sk
+       JOIN satislar sa ON sa.id = sk.satis_id WHERE sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN date(?, ?) AND ?`
+    )
+    .get(subeId, fark, bugun, aralik, bugun).kar;
+  const enCok = db
+    .prepare(
+      `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, ROUND(SUM(sk.ara_toplam), 2) AS tutar FROM satis_kalemleri sk
+       JOIN satislar sa ON sa.id = sk.satis_id WHERE sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN date(?, ?) AND ?
+       GROUP BY sk.ilac_id ORDER BY adet DESC LIMIT 5`
+    )
+    .all(subeId, fark, bugun, aralik, bugun);
+  const odeme = db
+    .prepare(
+      `SELECT odeme_tipi, COUNT(*) AS adet, ROUND(SUM(toplam_tutar), 2) AS tutar FROM satislar
+       WHERE sube_id = ? AND date(tarih, ?) BETWEEN date(?, ?) AND ? GROUP BY odeme_tipi`
+    )
+    .all(subeId, fark, bugun, aralik, bugun);
+  return { donem_gun: gun, bitis: bugun, satis_adedi: toplam.satis_adedi, ciro: yuvarla(toplam.ciro), tahmini_kar: yuvarla(kar), en_cok_satanlar: enCok, odeme_dagilimi: odeme };
+}
+
+function araclar(subeId, bulunanUrunler) {
+  const json = (v) => JSON.stringify(v);
+  return [
+    betaTool({
+      name: 'urun_ara',
+      description:
+        'Eczane stoğunda ürün arar (ad, barkod, etken madde veya kategoriye göre). Fiyat, bu şubedeki stok adedi, kritik stok durumu, raf konumu ve en yakın SKT döner. Bir ürünün stokta olup olmadığı, fiyatı veya muadili sorulduğunda kullan.',
+      inputSchema: {
+        type: 'object',
+        properties: { sorgu: { type: 'string', description: 'Ürün adı, barkod, etken madde veya kategori (ör. "parol", "parasetamol", "vitamin")' } },
+        required: ['sorgu'],
+        additionalProperties: false,
+      },
+      strict: true,
+      run: ({ sorgu }) => {
+        const sonuc = urunAra(subeId, sorgu);
+        for (const u of sonuc) if (!bulunanUrunler.has(u.id)) bulunanUrunler.set(u.id, u);
+        return json(sonuc.length ? sonuc : { bulunamadi: true, sorgu });
+      },
+    }),
+    betaTool({
+      name: 'satis_ozeti',
+      description: 'Son N günün satış özeti: satış adedi, ciro, tahmini kâr, en çok satan 5 ürün ve ödeme türü dağılımı. "Bugün" için gun=1, "bu hafta" için 7, "bu ay" için 30 kullan.',
+      inputSchema: {
+        type: 'object',
+        properties: { gun: { type: 'integer', description: 'Kaç günlük dönem (1-90)' } },
+        required: ['gun'],
+        additionalProperties: false,
+      },
+      strict: true,
+      run: ({ gun }) => json(satisOzeti(subeId, Math.min(90, Math.max(1, Number(gun) || 1)))),
+    }),
+    betaTool({
+      name: 'stok_uyarilari',
+      description:
+        'Eczanenin akıllı stok uyarıları: stoğu 5 gün içinde bitecek ürünler (günlük satış hızı ve önerilen sipariş adediyle), SKT\'si geçmiş veya yaklaşan partiler (olası zarar ve önerilen indirimle), uzun süredir satılmayan ölü stok ve bugünün gün sonu özeti.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      strict: true,
+      run: () => {
+        const o = oneriler(subeId);
+        return json({ tarih: o.tarih, uyarilar: o.mesajlar.map((m) => m.metin), bitmek_uzere: o.bitmek_uzere, skt: o.skt_indirim, olu_stok: o.olu_stok, gun_sonu: o.gun_sonu });
+      },
+    }),
+  ];
+}
+
+// ---- Sohbet gecmisi dogrulama ----
+const EN_FAZLA_MESAJ = 20;
+const EN_UZUN_METIN = 2000;
+function mesajlariHazirla(girdi) {
+  if (!Array.isArray(girdi)) return null;
+  const temiz = girdi
+    .filter((m) => m && (m.rol === 'kullanici' || m.rol === 'asistan') && typeof m.metin === 'string' && m.metin.trim())
+    .slice(-EN_FAZLA_MESAJ)
+    .map((m) => ({ role: m.rol === 'kullanici' ? 'user' : 'assistant', content: m.metin.trim().slice(0, EN_UZUN_METIN) }));
+  while (temiz.length && temiz[0].role !== 'user') temiz.shift();
+  if (!temiz.length || temiz[temiz.length - 1].role !== 'user') return null;
+  return temiz;
+}
+
+let istemci = null;
+const varsayilanIstemci = () => (istemci ||= new Anthropic());
+
+async function asistanaSor({ subeId, mesajlar, client = varsayilanIstemci() }) {
+  const bulunanUrunler = new Map();
+  const final = await client.beta.messages.toolRunner({
+    model: MODEL(),
+    max_tokens: 16000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: { effort: 'medium' },
+    system: [{ type: 'text', text: SISTEM, cache_control: { type: 'ephemeral' } }],
+    tools: araclar(subeId, bulunanUrunler),
+    messages: mesajlar,
+    max_iterations: 6,
+  });
+  if (final.stop_reason === 'refusal') {
+    return { yanit: 'Bu isteğe yanıt veremiyorum. Sorunuzu farklı şekilde sorabilir veya eczacınıza danışabilirsiniz.', urunler: [] };
+  }
+  const yanit = final.content
+    .filter((b) => b.type === 'text')
+    .map((b) => b.text)
+    .join('\n')
+    .trim();
+  // Yanitta adi gecen urunler sohbet balonunun altinda kart olarak gosterilir (en fazla 3)
+  const urunler = [...bulunanUrunler.values()]
+    .filter((u) => yanit.toLocaleLowerCase('tr-TR').includes(u.ad.toLocaleLowerCase('tr-TR').split(' ')[0]))
+    .slice(0, 3)
+    .map(({ id, ad, satis_fiyati, stok, receteli }) => ({ id, ad, satis_fiyati, stok, receteli }));
+  return { yanit: yanit || 'Şu an yanıt üretemedim, lütfen tekrar deneyin.', urunler };
+}
+
+module.exports = { asistanEtkinMi, asistanaSor, mesajlariHazirla, urunAra, satisOzeti, araclar, MODEL, SISTEM };
