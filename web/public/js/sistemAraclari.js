@@ -2,7 +2,7 @@
 // Kullanim araclari: gorunum ayarlari (tema, yazi boyutu), ekran kilidi,
 // baglanti koptu bandi ve klavye kisayollari yardim penceresi.
 const SistemAraclari = (() => {
-  const ANAHTAR = { tema: 'eczanem-tema', yazi: 'eczanem-yazi', kilit: 'eczanem-kilit-dk', kilitli: 'eczanem-kilitli', tasarim: 'eczanem-tasarim', kenar: 'eczanem-kenar' };
+  const ANAHTAR = { tema: 'eczanem-tema', yazi: 'eczanem-yazi', kilit: 'eczanem-kilit-dk', kilitli: 'eczanem-kilitli', tasarim: 'eczanem-tasarim', kenar: 'eczanem-kenar', renk: 'eczanem-renk' };
   const oku = (k, v) => {
     try {
       return localStorage.getItem(k) ?? v;
@@ -31,6 +31,8 @@ const SistemAraclari = (() => {
   function tasarimUygula() {
     if (oku(ANAHTAR.tasarim, 'cam') === 'klasik') document.documentElement.removeAttribute('data-tasarim');
     else document.documentElement.setAttribute('data-tasarim', 'cam');
+    if (oku(ANAHTAR.renk, 'mavi') === 'turuncu') document.documentElement.removeAttribute('data-renk');
+    else document.documentElement.setAttribute('data-renk', 'mavi');
     if (oku(ANAHTAR.kenar, 'genis') === 'dar') document.documentElement.setAttribute('data-kenar', 'dar');
     else document.documentElement.removeAttribute('data-kenar');
     const btn = document.getElementById('kenar-btn');
@@ -59,6 +61,7 @@ const SistemAraclari = (() => {
   function gorunumAc() {
     const tema = oku(ANAHTAR.tema, 'light');
     const tasarim = oku(ANAHTAR.tasarim, 'cam');
+    const renk = oku(ANAHTAR.renk, 'mavi');
     const yazi = oku(ANAHTAR.yazi, 'normal');
     const kilit = oku(ANAHTAR.kilit, '15');
     const secenek = (ad, deger, secili, etiket) =>
@@ -67,7 +70,9 @@ const SistemAraclari = (() => {
       <h3>Görünüm Ayarları</h3>
       <form id="gorunum-form">
         <label>Tasarım</label>
-        <div class="secim-grup">${secenek('tasarim', 'cam', tasarim, '✦ Cam (yeni)')}${secenek('tasarim', 'klasik', tasarim, '▦ Klasik')}</div>
+        <div class="secim-grup">${secenek('tasarim', 'cam', tasarim, '✦ Cam')}${secenek('tasarim', 'klasik', tasarim, '▦ Klasik')}</div>
+        <label style="margin-top:14px">Renk</label>
+        <div class="secim-grup">${secenek('renk', 'mavi', renk, '🔵 Mavi (mobil ile aynı)')}${secenek('renk', 'turuncu', renk, '🟠 Turuncu')}</div>
         <label style="margin-top:14px">Tema</label>
         <div class="secim-grup">${secenek('tema', 'light', tema, '☀️ Aydınlık')}${secenek('tema', 'dark', tema, '🌙 Karanlık')}${secenek('tema', 'sistem', tema, '💻 Sistem')}</div>
         <label style="margin-top:14px">Yazı boyutu</label>
@@ -85,6 +90,7 @@ const SistemAraclari = (() => {
     form.addEventListener('change', () => {
       yaz(ANAHTAR.tema, form.tema.value);
       yaz(ANAHTAR.tasarim, form.tasarim.value);
+      yaz(ANAHTAR.renk, form.renk.value);
       tasarimUygula();
       yaz(ANAHTAR.yazi, form.yazi.value);
       yaz(ANAHTAR.kilit, form.kilit.value);
