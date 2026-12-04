@@ -1002,7 +1002,7 @@
         ${
           durum.etkin
             ? ''
-            : `<div class="bos-kart">${durum.cevrimdisi ? 'Asistan için internet bağlantısı gerekiyor.' : 'Yapay zeka asistanı bu sunucuda kapalı. Yönetici, sunucuda ANTHROPIC_API_KEY ayarını yapınca açılır.'}</div>`
+            : `<div class="bos-kart">${durum.cevrimdisi ? 'Asistan için internet bağlantısı gerekiyor.' : 'Yapay zeka asistanı henüz bağlanmadı. Yönetici, web panelinde Sistem → Yapay Zeka Bağlantısı bölümünden bağlayınca açılır.'}</div>`
         }
         <div class="ai-oneriler" id="ai-oneriler">${AI_ONERILER.map((o) => `<button type="button" data-oneri="${esc(o)}">${esc(o)}</button>`).join('')}</div>
         <div class="ai-kutu">

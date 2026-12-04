@@ -12,6 +12,77 @@
     return [g && `${g} gün`, s && `${s} sa`, `${d} dk`].filter(Boolean).join(' ');
   }
 
+  // Yapay zeka (Eczam Asistan) baglantisi: yonetici Anthropic API anahtarini buraya bir kez yapistirir
+  async function aiKartiCiz() {
+    const kart = document.getElementById('ai-kart');
+    if (!kart) return;
+    let b;
+    try {
+      b = await Api.get('/api/asistan/baglanti');
+    } catch {
+      return; // yonetici degilse kart gosterilmez
+    }
+    kart.hidden = false;
+    const rozet = b.bagli ? '<span class="badge ok">Bağlı</span>' : '<span class="badge muted">Bağlı değil</span>';
+    const kaynak = b.kaynak === 'ortam' ? ' · sunucu ortam değişkeninden (ANTHROPIC_API_KEY)' : b.kaynak === 'panel' ? ' · bu panelden girildi' : '';
+    kart.innerHTML = `
+      <h3>Yapay Zeka Bağlantısı (Eczam Asistan) ${rozet}</h3>
+      ${b.bagli ? `<p class="form-ipucu">Anahtar: <code>${UI.esc(b.iz || '')}</code>${kaynak}. Anahtarın kendisi hiçbir ekranda gösterilmez; yedeklere ve buluta gitmez.</p>` : ''}
+      ${
+        b.degistirilebilir
+          ? `<div class="form-grid">
+              <div style="grid-column:1/-1"><label>Anthropic API anahtarı</label>
+                <input id="ai-anahtar" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." /></div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+              <button id="ai-bagla">${b.bagli ? 'Anahtarı değiştir' : 'Bağla'}</button>
+              ${b.bagli ? '<button class="secondary" id="ai-kaldir">Bağlantıyı kaldır</button>' : ''}
+            </div>`
+          : ''
+      }
+      ${
+        b.bagli
+          ? ''
+          : `<details style="margin-top:12px" open><summary><b>Anahtar nasıl alınır?</b></summary>
+              <ol class="form-ipucu" style="margin:8px 0 0 18px;padding:0;line-height:1.6">
+                <li><a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a> adresinde ücretsiz hesap açın (claude.ai hesabından ayrıdır).</li>
+                <li><b>Billing</b> bölümünden kredi yükleyin. Kullandıkça ödenir. Claude <b>Max</b> veya <b>Team</b> aboneliğiniz varsa aylık API kredisini claude.ai → Ayarlar → Faturalandırma'dan bu hesaba bağlayabilirsiniz; <b>Pro</b> aboneliği burada kullanılamaz.</li>
+                <li><b>Settings → API Keys → Create Key</b> ile anahtar oluşturun ve kopyalayın.</li>
+                <li>Anahtarı yukarıya yapıştırıp <b>Bağla</b>'ya basın. Anahtar önce Anthropic'e doğrulatılır, sonra yalnızca bu sunucuda saklanır.</li>
+              </ol></details>`
+      }
+      <p class="form-ipucu" style="margin-top:10px">Asistan çalışanların sorularını ve yanıt için gereken stok/satış özetlerini Anthropic'e gönderir; müşteri/hasta kişisel verisi gönderilmez. Kasiyerler kâr ve maliyet rakamlarını göremez.</p>`;
+    const bagla = document.getElementById('ai-bagla');
+    if (bagla)
+      bagla.addEventListener('click', async () => {
+        const anahtar = document.getElementById('ai-anahtar').value.trim();
+        if (!anahtar) return UI.toast('Önce anahtarı yapıştırın', 'error');
+        bagla.disabled = true;
+        bagla.textContent = 'Doğrulanıyor…';
+        try {
+          await Api.put('/api/asistan/baglanti', { anahtar });
+          UI.toast('Yapay zeka bağlandı. Eczam Asistan artık kullanılabilir.', 'success');
+          aiKartiCiz();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+          bagla.disabled = false;
+          bagla.textContent = b.bagli ? 'Anahtarı değiştir' : 'Bağla';
+        }
+      });
+    const kaldir = document.getElementById('ai-kaldir');
+    if (kaldir)
+      kaldir.addEventListener('click', async () => {
+        if (!(await UI.confirmSil('Yapay zeka bağlantısı kaldırılsın mı? Eczam Asistan kapanır.'))) return;
+        try {
+          await Api.del('/api/asistan/baglanti');
+          UI.toast('Bağlantı kaldırıldı', 'success');
+          aiKartiCiz();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+  }
+
   const view = {
     async render(container) {
       const d = await Api.get('/api/sistem/durum');
@@ -36,6 +107,7 @@
           </tbody></table>
           ${yedekYasi === null || yedekYasi > 26 ? '<p class="form-ipucu">Son 26 saatte otomatik yedek alınmamış. <a href="#yedekleme">Yedekleme</a> sayfasından şimdi yedek alabilirsiniz.</p>' : ''}
         </div>
+        <div class="card" id="ai-kart" hidden></div>
         <div class="card" id="gs-kart">
           <h3>Gün sonu özeti e-postası</h3>
           <p class="form-ipucu">Her akşam ayarlanan saatte günün hasılatı, kârı, kasa dağılımı, en çok satanlar ve dikkat gerektiren işler e-postayla gönderilir${d.smtp ? '' : ' (SMTP ayarlanmadığı için şu an yalnızca önizleme yapılabilir; .env dosyasına SMTP_HOST, SMTP_USER, SMTP_PASS girin)'}.</p>
@@ -57,6 +129,7 @@
           </tbody></table>
         </div>`;
 
+      aiKartiCiz();
       const gs = await Api.get('/api/gun-sonu/ayar');
       document.getElementById('gs-adres').value = gs.adres || '';
       document.getElementById('gs-saat').value = gs.saat || '21:00';

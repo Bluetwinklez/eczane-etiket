@@ -4,7 +4,7 @@ const { db } = require('./db');
 // sonuc ne oldu" olarak kaydeder. Basarisiz istekler de kaydedilir;
 // yetkisiz deneme izlerini gormek icin onemlidir.
 const DEGISTIREN_YONTEMLER = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const GIZLI_ALANLAR = new Set(['sifre', 'mevcut_sifre', 'yeni_sifre', 'sifre_hash', 'sifre_salt']);
+const GIZLI_ALANLAR = new Set(['sifre', 'mevcut_sifre', 'yeni_sifre', 'sifre_hash', 'sifre_salt', 'anahtar']);
 const MAKS_DETAY = 1000;
 
 function detayOzetle(yol, body) {
@@ -44,7 +44,8 @@ function islemKaydiMiddleware(req, res, next) {
   // Musteri ekrani her sepet degisiminde durum gonderir; veri degistirmez, kayda girmez
   if (req.originalUrl.startsWith('/api/musteri-ekrani')) return next();
   // Yapay zeka sohbeti veri degistirmez; soru metinleri islem kaydinda tutulmaz
-  if (req.originalUrl.startsWith('/api/asistan')) return next();
+  // (anahtar baglama/kaldirma islemleri ise kayda girer; anahtarin kendisi *** olarak gizlenir)
+  if (req.originalUrl.split('?')[0] === '/api/asistan') return next();
 
   // Statements must belong to the current private demo database.
   const insert = db.prepare(

@@ -4,3 +4,6 @@ data/*.db-journal
 *.log
 data/yedekler/
 data/durdur.bayrak
+# Yapay zeka API anahtari (panelden girilir); asla commit edilmez
+data/.anthropic-anahtar
+data/.anthropic-anahtar.tmp
