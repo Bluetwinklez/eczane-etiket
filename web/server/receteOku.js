@@ -58,7 +58,9 @@ function adetBul(satir) {
 function kullanimBul(satir) {
   const s = String(satir).toLocaleLowerCase('tr-TR').replace(',', '.');
   const m = s.match(/\b(\d)\s*[x×*]\s*(\d+(?:\.\d+)?(?:\/\d)?)\b/) || s.match(/günde\s*\d+\s*(?:kez|defa)?\s*\d*(?:\.\d+)?/);
-  return m ? m[0].replace(/\s+/g, '') : null;
+  if (!m) return null;
+  // Reçetedeki birim, zaman ve süreyi koru. Kutu adedi kullanım talimatına ait değildir.
+  return s.slice(m.index).replace(/\b\d+\s*(?:kutu|adet|box)\b/g, '').trim();
 }
 
 function receteBilgisi(metin) {
@@ -124,12 +126,16 @@ function receteyiCoz(metin, urunler) {
   const dizin = dizinOlustur(urunler);
   const anahtarlar = [...dizin.keys()];
   const kalemler = [];
+  const eslesmeyen = [];
   for (const satir of ilacSatirlari(metin)) {
     const adaylar = satiriEslestir(satir, dizin, anahtarlar);
-    if (!adaylar.length) continue;
+    if (!adaylar.length) {
+      eslesmeyen.push(satir);
+      continue;
+    }
     kalemler.push({ satir, adet: adetBul(satir), kullanim: kullanimBul(satir), adaylar });
   }
-  return { ...receteBilgisi(metin), kalemler };
+  return { ...receteBilgisi(metin), kalemler, eslesmeyen };
 }
 
 module.exports = { receteyiCoz, ilacSatirlari, adetBul, kullanimBul, receteBilgisi, mesafe, norm };

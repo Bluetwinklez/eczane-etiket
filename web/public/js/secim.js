@@ -18,6 +18,15 @@
     }
   };
   window.EczamSecim = {
+    receteGonder(recete) {
+      bellek.recete = recete;
+      location.hash = '#satis';
+    },
+    receteAl() {
+      const recete = bellek.recete;
+      delete bellek.recete;
+      return recete;
+    },
     sepeteGonder(idler) {
       const liste = (oku('eczam:sepete-ekle') || []).concat(idler.map(Number));
       yaz('eczam:sepete-ekle', liste);

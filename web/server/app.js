@@ -95,6 +95,7 @@ app.use(
 app.use(require('./demoSpaces'));
 app.use(require('./mobileIdempotency'));
 app.use('/api', islemKaydiMiddleware);
+app.use('/api/medula-kopru', require('./routes/medulaKopru'));
 app.use('/api/auth', authRoutes);
 app.use('/api/ilaclar', requireLogin, ilaclarRoutes);
 app.use('/api/satislar', requireLogin, satislarRoutes);
