@@ -1,3 +1,4 @@
+const { yerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 
@@ -56,7 +57,7 @@ router.post('/', (req, res) => {
 
   const info = db
     .prepare('INSERT INTO giderler (sube_id, kategori, aciklama, tutar, tarih) VALUES (?, ?, ?, ?, ?)')
-    .run(req.user.sube_id, kategori, aciklama || null, tutarSayi, tarih || new Date().toISOString().slice(0, 10));
+    .run(req.user.sube_id, kategori, aciklama || null, tutarSayi, tarih || yerelGun());
 
   res.status(201).json(db.prepare('SELECT * FROM giderler WHERE id = ?').get(info.lastInsertRowid));
 });

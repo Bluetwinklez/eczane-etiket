@@ -1,3 +1,4 @@
+const { yerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
@@ -14,7 +15,7 @@ function resolveSubeId(req, queryValue) {
 
 router.get('/', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const ay = req.query.ay || new Date().toISOString().slice(0, 7);
+  const ay = req.query.ay || yerelGun().slice(0, 7);
 
   let sql = `
     SELECT n.*, s.ad AS sube_adi
@@ -33,7 +34,7 @@ router.get('/', (req, res) => {
 
 router.get('/export', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const ay = req.query.ay || new Date().toISOString().slice(0, 7);
+  const ay = req.query.ay || yerelGun().slice(0, 7);
 
   let sql = `
     SELECT n.tarih, s.ad AS sube_adi, n.notlar

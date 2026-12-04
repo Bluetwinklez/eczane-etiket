@@ -1,3 +1,4 @@
+const { yerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
@@ -23,7 +24,7 @@ function hedefAdi(k) {
 }
 
 function zenginlestir(rows) {
-  const bugun = new Date().toISOString().slice(0, 10);
+  const bugun = yerelGun();
   return rows.map((k) => ({ ...k, durum: durumHesapla(k, bugun), hedef_adi: hedefAdi(k) }));
 }
 
@@ -96,23 +97,24 @@ router.get('/aktif', (req, res) => {
 // 15 gun ve alti %30, 30 gun ve alti %20, 60 gun ve alti %10. Zaten aktif
 // kampanyasi olan urunler listelenmez.
 router.get('/skt-onerileri', requireRole('admin', 'eczaci'), (req, res) => {
+  const bugun = yerelGun();
   const rows = db
     .prepare(
       `SELECT i.id AS ilac_id, i.ad, i.satis_fiyati, MIN(p.skt) AS skt, SUM(p.miktar) AS miktar,
-              CAST(julianday(MIN(p.skt)) - julianday(date('now')) AS INTEGER) AS kalan_gun
+              CAST(julianday(MIN(p.skt)) - julianday(?) AS INTEGER) AS kalan_gun
        FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
        WHERE p.sube_id = ? AND p.miktar > 0 AND p.skt IS NOT NULL AND i.receteli = 0
-         AND p.skt >= date('now') AND p.skt <= date('now', '+60 days')
+         AND p.skt >= ? AND p.skt <= date(?, '+60 days')
        GROUP BY i.id ORDER BY skt`
     )
-    .all(req.user.sube_id);
+    .all(bugun, req.user.sube_id, bugun, bugun);
   const aktifHedefler = new Set(
     db
       .prepare(
         `SELECT hedef_deger FROM kampanyalar WHERE aktif = 1 AND hedef_tip = 'urun'
-         AND (bitis IS NULL OR bitis >= date('now'))`
+         AND (bitis IS NULL OR bitis >= ?)`
       )
-      .all()
+      .all(bugun)
       .map((k) => String(k.hedef_deger))
   );
   res.json(

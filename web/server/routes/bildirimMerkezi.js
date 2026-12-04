@@ -1,3 +1,4 @@
+const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
 const { fiyatFarklari } = require('./fiyatListesi');
 const { db } = require('../db');
@@ -12,6 +13,7 @@ const router = express.Router();
 // Her oge: kod, baslik, aciklama, sayi, seviye (danger/warn/info/ok), link (hash)
 function bildirimOgeleri(user) {
   const sube = user.sube_id;
+  const bugun = yerelGun();
   const yonetici = user.rol === 'admin' || user.rol === 'eczaci';
   const ogeler = [];
   const ekle = (oge) => {
@@ -23,7 +25,7 @@ function bildirimOgeleri(user) {
     kod: 'skt_gecmis',
     baslik: "SKT'si geçmiş parti",
     aciklama: 'Elde stoğu olan, son kullanma tarihi geçmiş partiler; imha veya iade edin',
-    sayi: sayi("SELECT COUNT(*) AS c FROM ilac_partileri WHERE sube_id = ? AND miktar > 0 AND skt < date('now')", sube),
+    sayi: sayi("SELECT COUNT(*) AS c FROM ilac_partileri WHERE sube_id = ? AND miktar > 0 AND skt < ?", sube, bugun),
     seviye: 'danger',
     link: yonetici ? '#kalite' : '#stok'
   });
@@ -44,8 +46,8 @@ function bildirimOgeleri(user) {
     baslik: '30 gün içinde SKT',
     aciklama: 'Son kullanma tarihi yaklaşan partiler; önce bunları satın (FEFO)',
     sayi: sayi(
-      "SELECT COUNT(*) AS c FROM ilac_partileri WHERE sube_id = ? AND miktar > 0 AND skt >= date('now') AND skt <= date('now', '+30 days')",
-      sube
+      "SELECT COUNT(*) AS c FROM ilac_partileri WHERE sube_id = ? AND miktar > 0 AND skt >= ? AND skt <= date(?, '+30 days')",
+      sube, bugun, bugun
     ),
     seviye: 'warn',
     link: '#stok'
@@ -65,7 +67,7 @@ function bildirimOgeleri(user) {
     aciklama: 'Soğuk zincir dolabı için bugün kayıt girilmedi',
     sayi:
       db.prepare('SELECT 1 FROM sicaklik_kayitlari WHERE sube_id = ? LIMIT 1').get(sube) &&
-      !db.prepare("SELECT 1 FROM sicaklik_kayitlari WHERE sube_id = ? AND date(tarih) = date('now')").get(sube)
+      !db.prepare(`SELECT 1 FROM sicaklik_kayitlari WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ?`).get(sube, bugun)
         ? 1
         : 0,
     seviye: 'info',
@@ -82,7 +84,7 @@ function bildirimOgeleri(user) {
   });
 
   // Son 30 gunde yuklenen fiyat listesinde PSF'si satis fiyatindan farkli urunler
-  const otuzGunOnce = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const otuzGunOnce = yerelGun(-30);
   ekle({
     kod: 'fiyat_farki',
     baslik: 'Fiyat listesiyle uyuşmayan ürün',
@@ -141,8 +143,8 @@ function bildirimOgeleri(user) {
     baslik: 'Dünün kasası kapatılmadı',
     aciklama: 'Dün satış yapıldı ama gün sonu kasa kapanışı yapılmadı',
     sayi:
-      sayi("SELECT COUNT(*) AS c FROM satislar WHERE sube_id = ? AND date(tarih) = date('now', '-1 day')", sube) > 0 &&
-      !db.prepare("SELECT id FROM kasa_kapanislari WHERE sube_id = ? AND tarih = date('now', '-1 day')").get(sube)
+      sayi(`SELECT COUNT(*) AS c FROM satislar WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = date(?, '-1 day')`, sube, bugun) > 0 &&
+      !db.prepare("SELECT id FROM kasa_kapanislari WHERE sube_id = ? AND tarih = date(?, '-1 day')").get(sube, bugun)
         ? 1
         : 0,
     seviye: 'warn',
@@ -160,20 +162,19 @@ function bildirimOgeleri(user) {
     kod: 'nobet_bugun',
     baslik: 'Bugün nöbetçisiniz',
     aciklama: 'Nöbet takviminde bugün işaretli',
-    sayi: sayi("SELECT COUNT(*) AS c FROM nobetler WHERE sube_id = ? AND tarih = date('now', '+3 hours')", sube),
+    sayi: sayi("SELECT COUNT(*) AS c FROM nobetler WHERE sube_id = ? AND tarih = ?", sube, bugun),
     seviye: 'info',
     link: '#nobetler'
   });
 
   if (yonetici) {
     // Vadesi gecmis veya 7 gun icinde dolacak tedarikci faturalari
-    const bugun = new Date().toISOString().slice(0, 10);
-    const sinir = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    const sinir = yerelGun(7);
     let gecikmis = 0;
     let yaklasan = 0;
     for (const t of db.prepare('SELECT DISTINCT tedarikci_id AS id FROM tedarikci_hareketleri WHERE sube_id = ?').all(sube)) {
       for (const f of acikFaturalar(t.id, sube)) {
-        const vade = f.vade_tarihi || f.belge_tarihi;
+        const vade = f.vade_tarihi || f.belge_tarihi || f.kayit_gunu;
         if (vade < bugun) gecikmis += 1;
         else if (vade <= sinir) yaklasan += 1;
       }
