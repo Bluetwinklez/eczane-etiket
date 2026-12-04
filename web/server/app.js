@@ -168,6 +168,7 @@ app.use('/api/sistem', requireLogin, sistemRoutes);
 app.use('/api/mobil', requireLogin, mobilRoutes);
 app.use('/api/oneriler', requireLogin, onerilerRoutes);
 app.use('/api/asistan', requireLogin, asistanRoutes);
+app.use('/api/urun-rehberi', requireLogin, require('./routes/urunRehberi'));
 app.use('/api/faturalar', requireLogin, requireRole('admin', 'eczaci'), require('./routes/faturalar'));
 
 // Saglik kontrolu; Eczam Mobil (iOS) yerel agda sunucuyu bunu yoklayarak bulur.
