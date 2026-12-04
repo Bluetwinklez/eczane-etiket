@@ -1,3 +1,4 @@
+const { yerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { partiGiris } = require('../partiler');
@@ -195,7 +196,7 @@ router.post('/', (req, res) => {
     const tedarikciId = tedarikci_id || (siparis && siparis.tedarikci_id) || null;
     const tedarikci = tedarikciId ? db.prepare('SELECT id, vade_gun FROM tedarikciler WHERE id = ?').get(tedarikciId) : null;
     if (tedarikci && toplam > 0) {
-      const belgeTarihi = fatura_tarihi || new Date().toISOString().slice(0, 10);
+      const belgeTarihi = fatura_tarihi || yerelGun();
       const vade = new Date(new Date(belgeTarihi + 'T00:00:00Z').getTime() + (tedarikci.vade_gun ?? 30) * 86400000).toISOString().slice(0, 10);
       db.prepare(
         `INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, vade_tarihi, aciklama, mal_kabul_id, kullanici_id)

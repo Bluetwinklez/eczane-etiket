@@ -4,7 +4,7 @@ const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { sendCsv, sendPdf } = require('../export');
-const { sqlSaatFarki, yerelSimdi } = require('../zaman');
+const { sqlSaatFarki, yerelSimdi, sqlYerelGun } = require('../zaman');
 const { cariBakiye, acikFaturalar } = require('./tedarikciler');
 
 const router = express.Router();
@@ -87,7 +87,7 @@ function giderToplamlari(subeId, bas, bit) {
 }
 
 function alisToplamlari(subeId, bas, bit) {
-  const tarihAlani = "COALESCE(belge_tarihi, date(tarih))";
+  const tarihAlani = `COALESCE(belge_tarihi, ${sqlYerelGun('tarih')})`;
   const r = db
     .prepare(
       `SELECT
@@ -114,7 +114,7 @@ function borcDurumu(subeId) {
   for (const t of db.prepare('SELECT id FROM tedarikciler').all()) {
     borc += Math.max(cariBakiye(t.id, subeId), 0);
     for (const f of acikFaturalar(t.id, subeId)) {
-      const vade = f.vade_tarihi || f.belge_tarihi || f.tarih.slice(0, 10);
+      const vade = f.vade_tarihi || f.belge_tarihi || f.kayit_gunu;
       if (vade < bugun) gecikmis += f.kalan;
     }
   }
@@ -301,9 +301,9 @@ function faturalarHesapla(subeId, bas, bit) {
   const bugun = yerelBugun();
   return db
     .prepare(
-      `SELECT h.*, t.firma_adi FROM tedarikci_hareketleri h JOIN tedarikciler t ON t.id = h.tedarikci_id
-       WHERE h.sube_id = ? AND COALESCE(h.belge_tarihi, date(h.tarih)) BETWEEN ? AND ?
-       ORDER BY COALESCE(h.belge_tarihi, date(h.tarih)) DESC, h.id DESC`
+      `SELECT h.*, t.firma_adi, ${sqlYerelGun('h.tarih')} AS kayit_gunu FROM tedarikci_hareketleri h JOIN tedarikciler t ON t.id = h.tedarikci_id
+       WHERE h.sube_id = ? AND COALESCE(h.belge_tarihi, ${sqlYerelGun('h.tarih')}) BETWEEN ? AND ?
+       ORDER BY COALESCE(h.belge_tarihi, ${sqlYerelGun('h.tarih')}) DESC, h.id DESC`
     )
     .all(subeId, bas, bit)
     .map((h) => {
@@ -315,7 +315,7 @@ function faturalarHesapla(subeId, bas, bit) {
       if (h.tip === 'fatura') durum = kalan <= 0.005 ? 'Ödendi' : vade && vade < bugun ? 'Vadesi geçti' : 'Açık';
       return {
         id: h.id,
-        tarih: h.belge_tarihi || h.tarih.slice(0, 10),
+        tarih: h.belge_tarihi || h.kayit_gunu,
         tur,
         firma_adi: h.firma_adi,
         belge_no: h.belge_no || '',

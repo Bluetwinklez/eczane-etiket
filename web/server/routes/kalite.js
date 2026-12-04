@@ -1,3 +1,4 @@
+const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
@@ -101,16 +102,17 @@ router.post('/geri-cagirmalar', yonetici, (req, res) => {
 
 // ---- Imha tutanagi ----
 router.get('/imha-adaylari', yonetici, (req, res) => {
+  const bugun = yerelGun();
   res.json(
     db
       .prepare(
         `SELECT p.id AS parti_id, p.ilac_id, i.ad AS ilac_adi, p.parti_no, p.skt, p.miktar, i.alis_fiyati,
-                CASE WHEN p.skt < date('now') THEN 1 ELSE 0 END AS skt_gecmis
+                CASE WHEN p.skt < ? THEN 1 ELSE 0 END AS skt_gecmis
          FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
-         WHERE p.sube_id = ? AND p.miktar > 0 AND p.skt IS NOT NULL AND p.skt < date('now', '+30 days')
+         WHERE p.sube_id = ? AND p.miktar > 0 AND p.skt IS NOT NULL AND p.skt < date(?, '+30 days')
          ORDER BY p.skt, i.ad`
       )
-      .all(req.user.sube_id)
+      .all(bugun, req.user.sube_id, bugun)
   );
 });
 
@@ -209,8 +211,8 @@ router.get('/sicaklik', (req, res) => {
       en_dusuk: degerler.length ? Math.min(...degerler) : null,
       en_yuksek: degerler.length ? Math.max(...degerler) : null,
       bugun_olcum: db
-        .prepare("SELECT COUNT(*) AS c FROM sicaklik_kayitlari WHERE sube_id = ? AND date(tarih) = date('now')")
-        .get(req.user.sube_id).c
+        .prepare(`SELECT COUNT(*) AS c FROM sicaklik_kayitlari WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ?`)
+        .get(req.user.sube_id, yerelGun()).c
     }
   });
 });

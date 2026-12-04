@@ -1,3 +1,4 @@
+const { yerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { sendCsv } = require('../export');
@@ -162,13 +163,12 @@ router.get('/uyarilar', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   const rows = ilacWithStok(subeId);
 
-  const bugun = new Date();
-  const otuzGunSonra = new Date(bugun.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const bugun = yerelGun();
 
   const kritikStok = rows.filter((r) => r.stok <= r.kritik_stok);
 
   // SKT uyarilari parti bazindadir: elde stogu kalan her lot ayri degerlendirilir
-  const sinir = otuzGunSonra.toISOString().slice(0, 10);
+  const sinir = yerelGun(30);
   let sql = `
     SELECT p.id AS parti_id, p.parti_no, p.skt, p.miktar AS stok, p.sube_id,
            i.id, i.ad, i.kritik_stok
@@ -184,7 +184,7 @@ router.get('/uyarilar', (req, res) => {
   const sktYaklasan = db
     .prepare(sql)
     .all(...params)
-    .map((r) => ({ ...r, durum: new Date(r.skt) < bugun ? 'sona_ermis' : 'yaklasiyor' }));
+    .map((r) => ({ ...r, durum: r.skt < bugun ? 'sona_ermis' : 'yaklasiyor' }));
 
   res.json({ kritik_stok: kritikStok, skt_yaklasan: sktYaklasan });
 });
@@ -380,7 +380,7 @@ router.get('/karekod', (req, res) => {
         .prepare('SELECT * FROM ilac_partileri WHERE ilac_id = ? AND parti_no = ? AND (? IS NULL OR sube_id = ?) ORDER BY id DESC')
         .get(ilac.id, karekod.parti_no, subeId, subeId) || null;
   }
-  const bugun = new Date().toISOString().slice(0, 10);
+  const bugun = yerelGun();
   res.json({
     karekod,
     ilac,

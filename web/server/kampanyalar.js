@@ -1,3 +1,4 @@
+const { yerelGun } = require('./zaman');
 const { db } = require('./db');
 
 function yuvarla(n) {
@@ -5,7 +6,7 @@ function yuvarla(n) {
 }
 
 function bugunTarihi() {
-  return new Date().toISOString().slice(0, 10);
+  return yerelGun();
 }
 
 function aktifKampanyalar(tarih = bugunTarihi()) {

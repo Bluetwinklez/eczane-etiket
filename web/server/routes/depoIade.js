@@ -4,7 +4,7 @@ const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { partiCikis } = require('../partiler');
-const { yerelSimdi } = require('../zaman');
+const { yerelSimdi, yerelGun } = require('../zaman');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
@@ -30,7 +30,7 @@ function partiKaynagi(p, subeId) {
 
 router.get('/adaylar', (req, res) => {
   const gun = Math.min(730, Math.max(1, Number(req.query.gun) || 120));
-  const sinir = new Date(Date.now() + gun * 86400000).toISOString().slice(0, 10);
+  const sinir = yerelGun(gun);
   const partiler = db
     .prepare(
       `SELECT p.id AS parti_id, p.ilac_id, p.parti_no, p.skt, p.miktar, i.ad, i.barkod, i.alis_fiyati

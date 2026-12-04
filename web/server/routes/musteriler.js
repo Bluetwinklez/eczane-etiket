@@ -1,3 +1,4 @@
+const { yerelGun, yerelSimdi } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { musteriBakiyesi } = require('../cari');
@@ -94,17 +95,17 @@ router.get('/segmentler', (req, res) => {
 
 // Onumuzdeki N gun icinde dogum gunu olan musteriler (yil sonu gecisi dahil)
 function yaklasanDogumGunleri(gun) {
-  const bugun = new Date();
-  bugun.setHours(0, 0, 0, 0);
+  const bugun = yerelSimdi();
+  bugun.setUTCHours(0, 0, 0, 0);
   return db
     .prepare('SELECT id, ad_soyad, telefon, dogum_tarihi, ileti_izni FROM musteriler WHERE dogum_tarihi IS NOT NULL')
     .all()
     .map((m) => {
       const [y, a, g] = m.dogum_tarihi.split('-').map(Number);
-      let sonraki = new Date(bugun.getFullYear(), a - 1, g);
-      if (sonraki < bugun) sonraki = new Date(bugun.getFullYear() + 1, a - 1, g);
+      let sonraki = new Date(Date.UTC(bugun.getUTCFullYear(), a - 1, g));
+      if (sonraki < bugun) sonraki = new Date(Date.UTC(bugun.getUTCFullYear() + 1, a - 1, g));
       const kalan = Math.round((sonraki - bugun) / 86400000);
-      return { ...m, kalan_gun: kalan, yeni_yas: sonraki.getFullYear() - y };
+      return { ...m, kalan_gun: kalan, yeni_yas: sonraki.getUTCFullYear() - y };
     })
     .filter((m) => m.kalan_gun <= gun)
     .sort((x, z) => x.kalan_gun - z.kalan_gun || x.ad_soyad.localeCompare(z.ad_soyad, 'tr'));
@@ -160,7 +161,7 @@ router.get('/:id/kullanim-karti', (req, res) => {
     .all(musteri.id, `-${gun} days`);
   const { etkilesimler, mukerrer } = etkilesimleriBul(ilaclar.map((i) => ({ ...i, kaynak: 'sepet' })));
   const alerji = alerjiKontrol(musteri.saglik_notu, ilaclar);
-  res.json({ musteri, gun, ilaclar, etkilesimler, mukerrer, alerji, tarih: new Date().toISOString().slice(0, 10) });
+  res.json({ musteri, gun, ilaclar, etkilesimler, mukerrer, alerji, tarih: yerelGun() });
 });
 
 router.get('/:id/puan', (req, res) => {
@@ -188,7 +189,7 @@ router.get('/:id/satislar', (req, res) => {
 const GEBELIK_DURUMLARI = ['gebe', 'emziren'];
 function hastaAlanlariHatasi(govde) {
   const t = govde.dogum_tarihi;
-  if (t && (!/^\d{4}-\d{2}-\d{2}$/.test(t) || t > new Date().toISOString().slice(0, 10))) return 'Doğum tarihi geçersiz';
+  if (t && (!/^\d{4}-\d{2}-\d{2}$/.test(t) || t > yerelGun())) return 'Doğum tarihi geçersiz';
   if (govde.gebelik_durumu && !GEBELIK_DURUMLARI.includes(govde.gebelik_durumu)) return 'Geçersiz gebelik durumu';
   return null;
 }

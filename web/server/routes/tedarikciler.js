@@ -1,3 +1,4 @@
+const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
@@ -42,8 +43,9 @@ function cariBakiye(tedarikciId, subeId) {
 function acikFaturalar(tedarikciId, subeId) {
   const faturalar = db
     .prepare(
-      `SELECT * FROM tedarikci_hareketleri WHERE tedarikci_id = ? AND sube_id = ? AND tip = 'fatura'
-       ORDER BY COALESCE(vade_tarihi, belge_tarihi, date(tarih)), id`
+      `SELECT *, ${sqlYerelGun('tarih')} AS kayit_gunu
+       FROM tedarikci_hareketleri WHERE tedarikci_id = ? AND sube_id = ? AND tip = 'fatura'
+       ORDER BY COALESCE(vade_tarihi, belge_tarihi, ${sqlYerelGun('tarih')}), id`
     )
     .all(tedarikciId, subeId);
   let odenen = db
@@ -61,13 +63,13 @@ function acikFaturalar(tedarikciId, subeId) {
 
 router.get('/vadeler/liste', yonetici, (req, res) => {
   const gun = Math.min(Math.max(Number(req.query.gun) || 30, 1), 365);
-  const sinir = new Date(Date.now() + gun * 86400000).toISOString().slice(0, 10);
-  const bugun = new Date().toISOString().slice(0, 10);
+  const sinir = yerelGun(gun);
+  const bugun = yerelGun();
   const tedarikciler = db.prepare('SELECT id, firma_adi FROM tedarikciler').all();
   const liste = [];
   for (const t of tedarikciler) {
     for (const f of acikFaturalar(t.id, req.user.sube_id)) {
-      const vade = f.vade_tarihi || f.belge_tarihi || f.tarih.slice(0, 10);
+      const vade = f.vade_tarihi || f.belge_tarihi || f.kayit_gunu;
       if (vade <= sinir) liste.push({ ...f, firma_adi: t.firma_adi, vade, gecikmis: vade < bugun });
     }
   }
@@ -95,7 +97,7 @@ router.post('/:id/hareketler', yonetici, (req, res) => {
   const tutar = yuvarla(Number(req.body.tutar));
   if (!['fatura', 'odeme'].includes(tip)) return res.status(400).json({ error: 'Hareket tipi fatura veya ödeme olmalı' });
   if (!(tutar > 0)) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
-  const belgeTarihi = req.body.belge_tarihi || new Date().toISOString().slice(0, 10);
+  const belgeTarihi = req.body.belge_tarihi || yerelGun();
   if (!TARIH.test(belgeTarihi)) return res.status(400).json({ error: 'Belge tarihi geçersiz' });
   let vade = null;
   if (tip === 'fatura') {
