@@ -131,7 +131,8 @@
     const veri = res.status === 204 ? null : tur.includes('json') ? await res.json() : await res.text();
     if (res.status === 401 && !url.includes('/api/auth/login')) {
       oturum.kullanici = null;
-      if (location.hash !== '#/giris') location.hash = '#/giris';
+      // Oturum kontrolünün sonucunu yönlendirici işler; ayrıca hash değişirse giriş iki kez açılır.
+      if (url !== '/api/auth/me' && location.hash !== '#/giris') location.hash = '#/giris';
       const hata = new Error('Oturum sona erdi'); hata.durum = 401; throw hata;
     }
     if (!res.ok) {
@@ -412,26 +413,10 @@
       sessionStorage.removeItem('eczam:cikis');
     } catch (e) {}
     const otomatikDemo = !cikisYapildi;
-    fetch('/api/health', { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((h) => {
-        if (!h || !h.demo || !$('#giris-demo')) return;
-        $('#giris-demo').innerHTML = `<button class="hap" style="margin-top:12px;width:100%" type="button" id="demo-gir">Demo hesabıyla gir</button><p class="alt-yazi" style="margin-top:8px">${esc(h.demo.kullanici)} / ${esc(h.demo.sifre)} · örnek verilerle</p>`;
-        const demoForm = $('#giris-form');
-        $('#demo-gir').onclick = () => {
-          $('#kad').value = h.demo.kullanici;
-          $('#sif').value = h.demo.sifre;
-          demoForm.requestSubmit();
-        };
-        if (otomatikDemo && !mesaj) {
-          demoForm.hidden = true;
-          $('#demo-gir').click();
-        }
-      })
-      .catch(() => {});
-    $('#giris-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const dugme = e.target.querySelector('button');
+    const demoForm = $('#giris-form');
+    async function girisYap() {
+      const dugme = demoForm.querySelector('button');
+      if (dugme.disabled) return;
       dugme.disabled = true;
       try {
         const r = await post('/api/auth/login', { kullanici_adi: $('#kad').value.trim(), sifre: $('#sif').value });
@@ -439,11 +424,31 @@
         if (r.user.sifre_degistirilmeli) return girisEkrani(null, true);
         location.hash = '#/ozet';
       } catch (err) {
-        $('#giris-form').hidden = false;
+        demoForm.hidden = false;
         $('#giris-hata').innerHTML = hataKutusu(err);
         dugme.disabled = false;
       }
+    }
+    demoForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      girisYap();
     });
+    fetch('/api/health', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((h) => {
+        if (!h || !h.demo || !$('#giris-demo')) return;
+        $('#giris-demo').innerHTML = `<button class="hap" style="margin-top:12px;width:100%" type="button" id="demo-gir">Demo hesabıyla gir</button><p class="alt-yazi" style="margin-top:8px">${esc(h.demo.kullanici)} / ${esc(h.demo.sifre)} · örnek verilerle</p>`;
+        $('#demo-gir').onclick = () => {
+          $('#kad').value = h.demo.kullanici;
+          $('#sif').value = h.demo.sifre;
+          girisYap();
+        };
+        if (otomatikDemo && !mesaj) {
+          demoForm.hidden = true;
+          $('#demo-gir').click();
+        }
+      })
+      .catch(() => {});
   }
 
   // ---------- Ekran: ozet ----------
