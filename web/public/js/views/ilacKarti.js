@@ -1,6 +1,7 @@
 (function () {
   const SEKMELER = [
     ['ozet', 'Özet'],
+    ['rehber', 'Kullanım ve öneriler'],
     ['aile', 'Ürün ailesi'],
     ['fiyat', 'Fiyat hareketleri'],
     ['etkin', 'Etkin madde / ATC'],
@@ -39,6 +40,7 @@
   }
 
   const sekmeHtml = {
+    rehber: () => '<div id="kart-rehber"></div>',
     ozet(k) {
       const i = k.ilac;
       const t = k.titck;
@@ -255,6 +257,7 @@
             <div class="toolbar" id="kart-sekmeler">${SEKMELER.map(([k, e]) => `<button class="secondary${sekme === k ? ' active' : ''}" data-sekme="${k}">${e}</button>`).join('')}</div>
             <div id="kart-icerik">${sekmeHtml[sekme](kart, yazma)}</div>
           </div>`;
+        if (sekme === 'rehber') window.UrunRehberiWeb.ciz(document.getElementById('kart-rehber'), kart.ilac, yazma);
         if (sekme === 'maliyet') maliyetBagla();
         if (sekme === 'aile') aileCiz();
         if (sekme === 'sut') sgkCiz();

@@ -623,6 +623,153 @@
   }
 
   // ---------- Urun karti (sheet) ----------
+  // ---------- Urun rehberi (ne icin kullanilir, nasil kullanilir, uyarilar, oneriler) ----------
+  const REHBER_BOLUMLER = [
+    ['ne_icin', '💊', 'Ne için kullanılır?', true],
+    ['kullanim', '📋', 'Nasıl kullanılır?', true],
+    ['nasil_etki_eder', '⚙️', 'Nasıl etki eder?'],
+    ['dikkat', '⚠️', 'Dikkat edilecekler'],
+    ['yan_etkiler', '🤒', 'Yan etkiler'],
+    ['kimler_kullanmamali', '🚫', 'Kimler kullanmamalı?'],
+    ['etkilesimler', '🔄', 'Etkileşimler'],
+    ['ozel', '🤰', 'Gebelik, çocuk ve yaşlılar'],
+    ['saklama', '🧊', 'Saklama'],
+    ['eczaci_onerileri', '👩‍⚕️', 'Eczacı önerileri'],
+    ['hastaya_sorun', '❓', 'Satıştan önce hastaya sorun'],
+    ['birlikte', '🛍️', 'Birlikte önerilebilir'],
+    ['sss', '💬', 'Sık sorulan sorular']
+  ];
+  const KAYNAK_ADI = { 'yapay-zeka': 'Yapay zeka ile hazırlandı', eczaci: 'Eczacı tarafından düzenlendi', ornek: 'Örnek içerik' };
+  const maddeler = (l, sinif = '') => (l && l.length ? `<ul class="rehber-liste ${sinif}">${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
+  const paragraf = (m) => (m ? `<p>${esc(m)}</p>` : '');
+  function rehberBolumIcerik(k, r) {
+    switch (k) {
+      case 'kullanim':
+        return maddeler(r.kullanim) + (r.ne_zaman ? `<p class="rehber-not">🕒 ${esc(r.ne_zaman)}</p>` : '');
+      case 'nasil_etki_eder':
+        return paragraf(r.nasil_etki_eder);
+      case 'dikkat':
+        return maddeler(r.dikkat) + (r.ne_zaman_doktora ? `<p class="rehber-not uyari">🩺 ${esc(r.ne_zaman_doktora)}</p>` : '');
+      case 'yan_etkiler':
+        return (r.yan_etkiler_sik.length ? `<small class="rehber-alt">Sık görülen</small>${maddeler(r.yan_etkiler_sik)}` : '') + (r.yan_etkiler_ciddi.length ? `<small class="rehber-alt kirmizi">Hemen doktora başvurun</small>${maddeler(r.yan_etkiler_ciddi, 'ciddi')}` : '');
+      case 'ozel':
+        return (r.gebelik_emzirme ? `<small class="rehber-alt">Gebelik ve emzirme</small>${paragraf(r.gebelik_emzirme)}` : '') + (r.cocuk_yasli ? `<small class="rehber-alt">Çocuk ve yaşlılar</small>${paragraf(r.cocuk_yasli)}` : '');
+      case 'saklama':
+        return paragraf(r.saklama);
+      case 'birlikte':
+        return r.birlikte_onerilebilir
+          .map(
+            (b) => `<div class="rehber-oneri"><b>${esc(b.urun)}</b><small>${esc(b.neden || '')}</small>${b.urunler
+              .map((u) => `<button type="button" class="satir" data-urun="${u.id}"><div class="ad">${esc(u.ad)}<small>${tl(u.satis_fiyati)}${u.raf_konumu ? ' · ' + esc(u.raf_konumu) : ''}</small></div><span class="rozet ${u.stok > 0 ? 'yesil' : 'kirmizi'}">${u.stok > 0 ? 'Stokta' : 'Yok'}</span></button>`)
+              .join('')}</div>`
+          )
+          .join('');
+      case 'sss':
+        return r.sik_sorulan.map((q) => `<div class="rehber-sss"><b>${esc(q.soru)}</b><p>${esc(q.cevap)}</p></div>`).join('');
+      default:
+        return maddeler(r[k]);
+    }
+  }
+  // Hastaya gonderilecek sade metin (WhatsApp, SMS vb. paylasim)
+  function hastaMetni(ilac, r) {
+    const b = (baslik, l) => (l && l.length ? `\n${baslik}\n${l.map((x) => `• ${x}`).join('\n')}` : '');
+    return `${ilac.ad}\n${r.ozet || ''}${b('Nasıl kullanılır:', r.kullanim)}${r.ne_zaman ? `\n🕒 ${r.ne_zaman}` : ''}${b('Dikkat:', r.dikkat)}${r.ne_zaman_doktora ? `\n🩺 ${r.ne_zaman_doktora}` : ''}${r.saklama ? `\nSaklama: ${r.saklama}` : ''}\n\nBu bilgiler genel bilgilendirme amaçlıdır; kullanma talimatını okuyun, sorularınız için eczacınıza danışın.`;
+  }
+  async function rehberOlustur(ilac) {
+    // Uretim 10-40 sn surebilir: genel 15 sn sinirli api() yerine uzun zaman asimli istek
+    const kontrol = new AbortController();
+    const zaman = setTimeout(() => kontrol.abort(), 120000);
+    try {
+      const res = await fetch(`/api/urun-rehberi/${ilac.id}/olustur`, { method: 'POST', credentials: 'same-origin', signal: kontrol.signal });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'Ürün bilgisi oluşturulamadı');
+      return d;
+    } catch (e) {
+      throw e.name === 'AbortError' || e instanceof TypeError ? new Error('Bağlantı koptu; yeniden deneyin') : e;
+    } finally {
+      clearTimeout(zaman);
+    }
+  }
+  function rehberCiz(kutu, ilac, perde, d) {
+    const r = d.rehber;
+    const cipler = [
+      d.bilgi.receteli ? '<span class="rozet sari">Reçeteli</span>' : '<span class="rozet yesil">Reçetesiz</span>',
+      d.bilgi.min_yas ? `<span class="rozet">${d.bilgi.min_yas}+ yaş</span>` : '',
+      d.bilgi.gebelik_uyari ? `<span class="rozet kirmizi">Gebelik: ${d.bilgi.gebelik_uyari === 'kontrendike' ? 'kullanılmaz' : 'dikkat'}</span>` : '',
+      d.bilgi.yasli_uyari ? '<span class="rozet sari">Yaşlılarda dikkat</span>' : '',
+      d.bilgi.atc_kodu ? `<span class="rozet">ATC ${esc(d.bilgi.atc_kodu)}</span>` : ''
+    ].join('');
+    const resmi = [d.bilgi.kt_url && `<a class="hap" href="${esc(d.bilgi.kt_url)}" target="_blank" rel="noopener">📄 Kullanma talimatı</a>`, d.bilgi.kub_url && `<a class="hap" href="${esc(d.bilgi.kub_url)}" target="_blank" rel="noopener">📑 KÜB</a>`].filter(Boolean).join('');
+    if (!r) {
+      kutu.innerHTML = `<h3>Ürün bilgisi</h3><div class="rehber-cipler">${cipler}</div>
+        ${d.bilgi.endikasyon ? `<div class="kart rehber-ozet"><small>Endikasyon</small><p>${esc(d.bilgi.endikasyon)}</p></div>` : ''}
+        <div class="kart rehber-bos">
+          <p>Bu ürün için ne işe yaradığı, nasıl kullanılacağı, yan etkileri ve satış önerileri henüz hazırlanmadı.</p>
+          ${d.yapay_zeka ? '<button type="button" class="hap rehber-olustur" id="r-olustur">✨ Ürün bilgisini oluştur</button>' : '<small>Yapay zeka bağlı değil. Eczacı web panelinden bilgileri girebilir ya da Sistem → Yapay Zeka Bağlantısı ile bağlayabilir.</small>'}
+        </div>${resmi ? `<div class="rehber-dugmeler">${resmi}</div>` : ''}`;
+    } else {
+      const bolumler = REHBER_BOLUMLER.map(([k, ikon, baslik, acik]) => [k, ikon, baslik, acik, rehberBolumIcerik(k, r)])
+        .filter((b) => b[4])
+        .map(([, ikon, baslik, acik, icerik]) => `<details class="rehber-bolum"${acik ? ' open' : ''}><summary><span class="rehber-ikon" aria-hidden="true">${ikon}</span>${baslik}</summary><div class="rehber-icerik">${icerik}</div></details>`)
+        .join('');
+      kutu.innerHTML = `<h3>Ürün bilgisi</h3><div class="rehber-cipler">${cipler}</div>
+        ${r.ozet ? `<div class="kart rehber-ozet"><p>${esc(r.ozet)}</p></div>` : ''}
+        <div class="kart liste-kart rehber-bolumler">${bolumler}</div>
+        <div class="rehber-dugmeler">
+          <button type="button" class="hap" id="r-paylas">📤 Hastaya gönder</button>${resmi}
+          ${d.duzenleyebilir && d.yapay_zeka ? '<button type="button" class="hap" id="r-olustur">↻ Yeniden oluştur</button>' : ''}
+        </div>
+        <p class="rehber-uyari">Bilgilendirme amaçlıdır; kesin bilgi için kullanma talimatı ve KÜB esas alınır. ${esc(KAYNAK_ADI[d.kaynak] || '')}${d.guncelleme ? ` · ${esc(String(d.guncelleme).slice(0, 10).split('-').reverse().join('.'))}` : ''}</p>`;
+      $('#r-paylas', kutu).onclick = async () => {
+        const text = hastaMetni(ilac, r);
+        try {
+          if (navigator.share) await navigator.share({ title: ilac.ad, text });
+          else {
+            await navigator.clipboard.writeText(text);
+            toast('Kopyalandı; mesaja yapıştırabilirsiniz');
+          }
+        } catch (e) {
+          if (e && e.name !== 'AbortError') toast('Paylaşılamadı');
+        }
+      };
+      kutu.querySelectorAll('[data-urun]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          try {
+            const u = await get(`/api/ilaclar/${b.dataset.urun}`);
+            perde.remove();
+            urunKarti(u);
+          } catch (e) {
+            toast(e.message);
+          }
+        })
+      );
+    }
+    const olustur = $('#r-olustur', kutu);
+    if (olustur)
+      olustur.onclick = async () => {
+        olustur.disabled = true;
+        olustur.innerHTML = '<span class="rehber-donen" aria-hidden="true"></span> Hazırlanıyor… (yarım dakika sürebilir)';
+        try {
+          const yeni = await rehberOlustur(ilac);
+          if (kutu.isConnected) rehberCiz(kutu, ilac, perde, yeni);
+        } catch (e) {
+          toast(e.message);
+          olustur.disabled = false;
+          olustur.textContent = '✨ Yeniden dene';
+        }
+      };
+  }
+  async function rehberYukle(ilac, perde) {
+    const kutu = $('#u-rehber', perde);
+    if (!kutu) return;
+    try {
+      const d = await get(`/api/urun-rehberi/${ilac.id}`, { onbellek: true });
+      if (kutu.isConnected) rehberCiz(kutu, ilac, perde, d);
+    } catch {
+      kutu.innerHTML = '';
+    }
+  }
+
   async function urunKarti(ilac, { sayimId = null } = {}) {
     const perde = sayfaAc(`<div class="yukleniyor">Yükleniyor…</div>`);
     let partiler = [];
@@ -685,6 +832,7 @@
               .join('')}`
           : ''
       }
+      <div id="u-rehber" class="rehber"><div class="yukleniyor">Ürün bilgisi yükleniyor…</div></div>
       ${
         sepetVar
           ? `<div class="satin-al"><div><small>Toplam fiyat</small><b id="u-toplam">${tl(ilac.satis_fiyati)}</b></div><button class="hap siyah" id="u-sepet">Sepete ekle</button></div>`
@@ -696,6 +844,7 @@
         <button class="hap" id="u-kapat">Kapat</button>
       </div>`;
     $('#u-kapat', perde).onclick = () => perde.remove();
+    rehberYukle(ilac, perde);
     const fotoGirdi = $('#u-foto', perde);
     if (fotoGirdi)
       fotoGirdi.onchange = async () => {
