@@ -33,3 +33,6 @@ services:
         value: "0"
       - key: ECZANEM_GIZLILIK_EPOSTA
         sync: false
+      # Yapay zeka asistani: anahtar Render panelinde girilir (repoya yazilmaz). Bos kalirsa asistan kapali gorunur.
+      - key: ANTHROPIC_API_KEY
+        sync: false

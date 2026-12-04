@@ -116,7 +116,18 @@ router.get('/ozet', (req, res) => {
       )
       .get(subeId).c,
     seri: seri(subeId, donem),
-    subeler: subeKartlari
+    subeler: subeKartlari,
+    // Ana sayfadaki "Popüler ürünler": son 30 gunde en cok satan 6 urun (urun kartini acmaya yetecek alanlarla)
+    populer: db
+      .prepare(
+        `SELECT i.id, i.ad, i.barkod, i.kategori, i.etken_madde, i.receteli, i.satis_fiyati, i.kritik_stok, i.raf_konumu, i.gebelik_uyari,
+                COALESCE(st.stok, 0) AS stok, SUM(sk.adet) AS satilan
+         FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id JOIN ilaclar i ON i.id = sk.ilac_id
+         LEFT JOIN ilac_stok st ON st.ilac_id = i.id AND st.sube_id = ?
+         WHERE sa.sube_id = ? AND sa.tarih >= datetime('now', '-30 days')
+         GROUP BY i.id ORDER BY satilan DESC LIMIT 6`
+      )
+      .all(subeId, subeId)
   });
 });
 

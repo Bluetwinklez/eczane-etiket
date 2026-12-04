@@ -200,10 +200,11 @@ window.EczamEklenti = (M) => {
 
   // Urun kartindan ("Sepete ekle") hizli satis sepetine ekleme
   window.EczamSepet = {
-    ekle(ilac) {
+    ekle(ilac, adet = 1) {
+      const n = Math.max(1, Math.floor(Number(adet) || 1));
       const k = sepet.get(ilac.id);
-      if (k) k.adet += 1;
-      else sepet.set(ilac.id, { ilac, adet: 1 });
+      if (k) k.adet += n;
+      else sepet.set(ilac.id, { ilac, adet: n });
       const sayac = [...sepet.values()].reduce((t, x) => t + x.adet, 0);
       if (location.hash === '#/hizli-satis') {
         toast(`${ilac.ad} eklendi`);

@@ -42,6 +42,8 @@ function islemKaydiMiddleware(req, res, next) {
   if (!DEGISTIREN_YONTEMLER.has(req.method)) return next();
   // Musteri ekrani her sepet degisiminde durum gonderir; veri degistirmez, kayda girmez
   if (req.originalUrl.startsWith('/api/musteri-ekrani')) return next();
+  // Yapay zeka sohbeti veri degistirmez; soru metinleri islem kaydinda tutulmaz
+  if (req.originalUrl.startsWith('/api/asistan')) return next();
 
   // Statements must belong to the current private demo database.
   const insert = db.prepare(
