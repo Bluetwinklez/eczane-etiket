@@ -63,7 +63,7 @@
           UI.toast('Lütfen bir yedek dosyası seçin', 'error');
           return;
         }
-        if (!(await UI.confirmSil('Mevcut tüm veri silinip yedekteki veriyle degistirilecek. Emin misiniz?'))) return;
+        if (!(await UI.confirmSil('Mevcut tüm veri yedekteki veriyle değiştirilecek. Önce yedek kontrol edilir ve mevcut verinin güvenlik yedeği alınır. Devam edilsin mi?'))) return;
 
         try {
           const sifre = document.getElementById('yedek-sifre').value;
@@ -74,7 +74,7 @@
           });
           const v = await yanit.json();
           if (!yanit.ok) throw new Error(v.error || 'Geri yüklenemedi');
-          UI.toast('Yedek geri yüklendi', 'success');
+          UI.toast(`Yedek geri yüklendi (${v.satir_sayisi} kayıt). Önceki veri güvenlik yedeğinde: ${v.guvenlik_yedegi}`, 'success');
         } catch (err) {
           UI.toast(err.message || 'Dosya okunamadı', 'error');
         }
