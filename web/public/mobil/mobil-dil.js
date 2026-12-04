@@ -42,7 +42,7 @@
     'Bugünün satış özeti': "Today's sales summary", 'Stoğu bitmek üzere olanlar': 'Running out of stock', "SKT'si yaklaşan ürünler": 'Expiring soon',
     'Bu hafta en çok satanlar': 'Best sellers this week', 'Parol stokta var mı?': 'Is Parol in stock?',
     'Asistan için internet bağlantısı gerekiyor.': 'The assistant needs an internet connection.',
-    'Yapay zeka asistanı bu sunucuda kapalı. Yönetici, sunucuda ANTHROPIC_API_KEY ayarını yapınca açılır.': 'The AI assistant is off on this server. It turns on once an admin sets ANTHROPIC_API_KEY on the server.',
+    'Yapay zeka asistanı henüz bağlanmadı. Yönetici, web panelinde Sistem → Yapay Zeka Bağlantısı bölümünden bağlayınca açılır.': 'The AI assistant is not connected yet. It turns on once an admin connects it in the web panel under System → AI Connection.',
     'Toplam fiyat': 'Total price', 'Stokta': 'In stock', 'Azalt': 'Decrease', 'Arttır': 'Increase', 'Adet': 'Quantity',
     "Sorularınız ve yanıt için gereken stok/satış özetleri Anthropic'e (Claude) gönderilir. Müşteri adı, telefon, TC veya reçete bilgisi yazmayın.": 'Your questions and the stock/sales summaries needed to answer them are sent to Anthropic (Claude). Do not type customer names, phone numbers, national ID or prescription details.',
     // Ozet

@@ -1,5 +1,5 @@
 // Eczam Asistan: eczane calisanlari icin yapay zeka sohbeti (Claude API).
-// - Anahtar sunucuda ANTHROPIC_API_KEY ortam degiskeninde durur; tarayiciya/telefona hic gitmez.
+// - Anahtar sunucuda durur (web panelinden girilir ya da ANTHROPIC_API_KEY); tarayiciya/telefona hic gitmez.
 // - Model yalnizca bu dosyadaki salt-okunur araclarla eczane verisine ulasir: urun/stok/fiyat,
 //   satis ozeti, stok bitis tahmini, SKT ve olu stok. Musteri/hasta kisisel verisi (ad, telefon,
 //   TC, recete) araclara hic eklenmedi; KVKK geregi bu veriler Anthropic'e gonderilmez.
@@ -8,9 +8,10 @@ const { betaTool } = require('@anthropic-ai/sdk/helpers/beta/json-schema');
 const { db } = require('./db');
 const { oneriler, rolIcinSuz, maliyetGorebilirMi } = require('./oneriler');
 const { sqlSaatFarki, yerelSimdi } = require('./zaman');
+const { anahtarBilgisi } = require('./asistanAnahtar');
 
 const MODEL = () => process.env.ECZAM_AI_MODEL || 'claude-opus-5-5';
-const asistanEtkinMi = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+const asistanEtkinMi = () => Boolean(anahtarBilgisi().anahtar || process.env.ANTHROPIC_AUTH_TOKEN);
 
 const SISTEM = `Sen "Eczam Asistan"sın: Türkiye'de bir eczanenin çalışanlarına (eczacı, kalfa, kasiyer) yardım eden bir yapay zeka asistanısın.
 
@@ -145,8 +146,17 @@ function mesajlariHazirla(girdi) {
   return temiz;
 }
 
+// Anahtar panelden degistirilince yeni istemci kurulur
 let istemci = null;
-const varsayilanIstemci = () => (istemci ||= new Anthropic());
+let istemciAnahtari;
+function varsayilanIstemci() {
+  const { anahtar } = anahtarBilgisi();
+  if (!istemci || istemciAnahtari !== anahtar) {
+    istemci = anahtar ? new Anthropic({ apiKey: anahtar }) : new Anthropic();
+    istemciAnahtari = anahtar;
+  }
+  return istemci;
+}
 
 async function asistanaSor({ subeId, rol, mesajlar, client = varsayilanIstemci() }) {
   const bulunanUrunler = new Map();
@@ -177,4 +187,4 @@ async function asistanaSor({ subeId, rol, mesajlar, client = varsayilanIstemci()
   return { yanit: yanit || 'Şu an yanıt üretemedim, lütfen tekrar deneyin.', urunler };
 }
 
-module.exports = { asistanEtkinMi, asistanaSor, mesajlariHazirla, urunAra, satisOzeti, araclar, MODEL, SISTEM };
+module.exports = { varsayilanIstemci, asistanEtkinMi, asistanaSor, mesajlariHazirla, urunAra, satisOzeti, araclar, MODEL, SISTEM };
