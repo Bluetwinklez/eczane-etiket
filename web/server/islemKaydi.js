@@ -87,4 +87,28 @@ function islemKaydiMiddleware(req, res, next) {
   next();
 }
 
-module.exports = { islemKaydiMiddleware, detayOzetle, kaynakVeKayit };
+// Eski islem kayitlarini siler (varsayilan 365 gun; ECZANEM_KAYIT_SAKLAMA_GUN ile degisir, 0 = hic silme)
+function saklamaGunu() {
+  const n = Number(process.env.ECZANEM_KAYIT_SAKLAMA_GUN ?? 365);
+  return Number.isInteger(n) && n >= 0 ? n : 365;
+}
+function eskiKayitlariSil(gun = saklamaGunu()) {
+  if (!gun) return 0;
+  return Number(db.prepare("DELETE FROM islem_kayitlari WHERE tarih < datetime('now', ?)").run(`-${gun} days`).changes);
+}
+function kayitTemizligiBaslat() {
+  try {
+    eskiKayitlariSil();
+  } catch (err) {
+    console.error('Islem kaydi temizligi', err.message);
+  }
+  setInterval(() => {
+    try {
+      eskiKayitlariSil();
+    } catch (err) {
+      console.error('Islem kaydi temizligi', err.message);
+    }
+  }, 24 * 60 * 60 * 1000).unref();
+}
+
+module.exports = { islemKaydiMiddleware, detayOzetle, kaynakVeKayit, eskiKayitlariSil, kayitTemizligiBaslat };
