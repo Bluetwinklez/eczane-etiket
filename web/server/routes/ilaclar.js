@@ -391,6 +391,34 @@ router.get('/karekod', (req, res) => {
   });
 });
 
+// ---- Urun fotografi (eczanenin kendi cektigi) ----
+const urunGorsel = require('../urunGorsel');
+router.get('/:id/gorsel', (req, res) => {
+  const g = urunGorsel.bul(req.params.id);
+  if (!g) return res.status(404).json({ error: 'Fotoğraf yok' });
+  // Adreste ?v=<gorsel_surum> oldugu icin uzun sure onbellekte kalabilir; giris gerektirdigi icin private
+  res.set('Cache-Control', 'private, max-age=2592000');
+  res.type(g.tur).sendFile(g.yol);
+});
+router.put('/:id/gorsel', requireRole('admin', 'eczaci'), express.raw({ type: () => true, limit: urunGorsel.EN_BUYUK }), (req, res) => {
+  const ilac = db.prepare('SELECT id FROM ilaclar WHERE id = ?').get(req.params.id);
+  if (!ilac) return res.status(404).json({ error: 'İlaç bulunamadı' });
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Fotoğraf gönderilmedi' });
+  try {
+    urunGorsel.kaydet(ilac.id, req.body);
+  } catch (err) {
+    return res.status(err.kod || 500).json({ error: err.kod ? err.message : 'Fotoğraf kaydedilemedi' });
+  }
+  const surum = Date.now();
+  db.prepare('UPDATE ilaclar SET gorsel_surum = ? WHERE id = ?').run(surum, ilac.id);
+  res.json({ gorsel_surum: surum });
+});
+router.delete('/:id/gorsel', requireRole('admin', 'eczaci'), (req, res) => {
+  urunGorsel.sil(req.params.id);
+  db.prepare('UPDATE ilaclar SET gorsel_surum = 0 WHERE id = ?').run(req.params.id);
+  res.status(204).end();
+});
+
 router.get('/:id', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   const rows = ilacWithStok(subeId);

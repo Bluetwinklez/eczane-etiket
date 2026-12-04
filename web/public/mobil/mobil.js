@@ -474,8 +474,29 @@
     return [0, 150, 250, 300, 35, 110][h % 6];
   };
   const renkliSise = (u) => SISE.replace('<svg', `<svg style="filter:hue-rotate(${siseRenk(u)}deg)"`);
+  // Eczanenin cektigi fotograf varsa onu, yoksa kategoriye gore renkli sise cizimini goster
+  const urunGorseli = (u) =>
+    u && u.gorsel_surum
+      ? `<img class="urun-foto" src="/api/ilaclar/${Number(u.id)}/gorsel?v=${Number(u.gorsel_surum)}" alt="" loading="lazy" decoding="async" />`
+      : renkliSise(u || {});
+  // Fotografi telefonda kucult (en uzun kenar 800 px, JPEG) ve sunucuya yukle
+  async function fotografYukle(ilac, dosya) {
+    const bmp = await createImageBitmap(dosya, { imageOrientation: 'from-image' }).catch(() => null);
+    if (!bmp) throw new Error('Fotoğraf okunamadı');
+    const olcek = Math.min(1, 800 / Math.max(bmp.width, bmp.height));
+    const tuval = document.createElement('canvas');
+    tuval.width = Math.round(bmp.width * olcek);
+    tuval.height = Math.round(bmp.height * olcek);
+    tuval.getContext('2d').drawImage(bmp, 0, 0, tuval.width, tuval.height);
+    const blob = await new Promise((r) => tuval.toBlob(r, 'image/jpeg', 0.82));
+    const res = await fetch(`/api/ilaclar/${Number(ilac.id)}/gorsel`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+    const v = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(v.error || 'Fotoğraf yüklenemedi');
+    ilac.gorsel_surum = v.gorsel_surum;
+    return v.gorsel_surum;
+  }
   const urunKutu = (u, i) => `<button class="urun-kutu" type="button" data-urun="${i}">
-      <div class="gorsel">${renkliSise(u)}${u.receteli ? '<span class="rozet sari">Reçeteli</span>' : u.stok <= 0 ? '<span class="rozet kirmizi">Stok yok</span>' : ''}</div>
+      <div class="gorsel">${urunGorseli(u)}${u.receteli ? '<span class="rozet sari">Reçeteli</span>' : u.stok <= 0 ? '<span class="rozet kirmizi">Stok yok</span>' : ''}</div>
       <div class="ad">${esc(u.ad)}</div>
       <div class="alt"><span class="fiyat">${tl(u.satis_fiyati)}</span><span class="stok">${u.stok} adet</span></div>
     </button>`;
@@ -628,7 +649,11 @@
     let adet = 1;
     const stokEtiket = ilac.stok <= 0 ? 'Stok yok' : ilac.stok <= ilac.kritik_stok ? 'Kritik stok' : 'Stokta';
     $('.sayfa', perde).innerHTML = `<div class="tutamak"></div><button type="button" class="sayfa-kapat" aria-label="Kapat">×</button>
-      <div class="urun-gorsel">${renkliSise(ilac)}<span class="rozet ${stokRenk}">${stokEtiket} · ${ilac.stok}</span></div>
+      <div class="urun-gorsel${ilac.gorsel_surum ? ' foto-var' : ''}">${urunGorseli(ilac)}<span class="rozet ${stokRenk}">${stokEtiket} · ${ilac.stok}</span>${
+        ['admin', 'eczaci'].includes(oturum.kullanici && oturum.kullanici.rol)
+          ? `<label class="foto-dugme" title="Fotoğraf çek veya yükle">📷 ${ilac.gorsel_surum ? 'Değiştir' : 'Fotoğraf ekle'}<input type="file" accept="image/*" capture="environment" id="u-foto" hidden /></label>`
+          : ''
+      }</div>
       <div class="urun-ust"><h2>${esc(ilac.ad)}</h2>${
         sepetVar
           ? `<div class="adet-secici" role="group" aria-label="Adet"><button type="button" id="u-eksi" aria-label="Azalt">−</button><b id="u-adet">1</b><button type="button" id="u-arti" aria-label="Arttır">+</button></div>`
@@ -669,6 +694,23 @@
         <button class="hap" id="u-kapat">Kapat</button>
       </div>`;
     $('#u-kapat', perde).onclick = () => perde.remove();
+    const fotoGirdi = $('#u-foto', perde);
+    if (fotoGirdi)
+      fotoGirdi.onchange = async () => {
+        const dosya = fotoGirdi.files && fotoGirdi.files[0];
+        if (!dosya) return;
+        try {
+          toast('Fotoğraf yükleniyor…');
+          await fotografYukle(ilac, dosya);
+          const alan = $('.urun-gorsel', perde);
+          alan.classList.add('foto-var');
+          const eski = alan.querySelector('svg, img');
+          if (eski) eski.outerHTML = urunGorseli(ilac);
+          toast('Fotoğraf kaydedildi');
+        } catch (e) {
+          toast(e.message);
+        }
+      };
     $('#u-istek', perde).onclick = async () => {
       const kisi = window.prompt('Müşteri adı (istek defteri için):');
       if (!kisi) return;
@@ -1039,7 +1081,7 @@
               ? `<div class="balon kullanici">${esc(m.metin)}<span class="saat">${saatYaz(m.zaman)}</span></div>`
               : `<div class="balon-satir"><span class="mini-maskot">${AI_MASKOT}</span><div class="balon asistan">${esc(m.metin)}${
                   m.urunler && m.urunler.length
-                    ? `<div class="ai-urunler">${m.urunler.map((u, j) => `<button type="button" data-ai-urun="${i}:${j}">${renkliSise(u)}${esc(u.ad)}<small>${tl(u.satis_fiyati)} · ${u.stok} adet</small></button>`).join('')}</div>`
+                    ? `<div class="ai-urunler">${m.urunler.map((u, j) => `<button type="button" data-ai-urun="${i}:${j}">${urunGorseli(u)}${esc(u.ad)}<small>${tl(u.satis_fiyati)} · ${u.stok} adet</small></button>`).join('')}</div>`
                     : ''
                 }<span class="saat">${saatYaz(m.zaman)}</span></div></div>`
           )

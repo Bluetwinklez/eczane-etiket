@@ -75,7 +75,7 @@ test('asistan: araclarla stok sorusu yanitlanir, urun karti doner', async () => 
     assert.equal(r.status, 200, JSON.stringify(r.data));
     assert.match(r.data.yanit, /Parol/);
     assert.equal(r.data.urunler.length, 1);
-    assert.deepEqual(Object.keys(r.data.urunler[0]).sort(), ['ad', 'id', 'receteli', 'satis_fiyati', 'stok']);
+    assert.deepEqual(Object.keys(r.data.urunler[0]).sort(), ['ad', 'gorsel_surum', 'id', 'receteli', 'satis_fiyati', 'stok']);
     const p = sahte.cagrilar[0];
     assert.equal(p.model, 'claude-opus-5-5');
     assert.equal(p.fallbacks, 'default');

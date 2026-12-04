@@ -371,3 +371,12 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
   /* Satir ici acik renkli tanitim karti */
   .ai-tanitim { background: linear-gradient(120deg, #16314d, #241f3d 60%, #2a1f1c) !important; }
 }
+
+/* ---- Urun fotograflari (eczanenin kendi cektigi) ---- */
+.urun-foto { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: inherit; }
+.urun-kutu .gorsel .urun-foto { object-fit: cover; }
+.urun-gorsel.foto-var { background: #fff; overflow: hidden; }
+.urun-gorsel.foto-var .urun-foto { object-fit: contain; padding: 10px; }
+.ai-urunler button .urun-foto { width: 54px; height: 54px; margin: 0 auto 4px; object-fit: cover; border-radius: 10px; }
+.foto-dugme { position: absolute; right: 12px; bottom: 12px; background: rgba(23, 25, 30, 0.78); color: #fff; border-radius: 999px; padding: 7px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+@media (prefers-color-scheme: dark) { .urun-gorsel.foto-var { background: #f3f6f9; } }

@@ -42,7 +42,7 @@ function urunAra(subeId, sorgu, limit = 8) {
   const q = `%${String(sorgu || '').trim()}%`;
   return db
     .prepare(
-      `SELECT i.id, i.ad, i.barkod, i.kategori, i.etken_madde, i.receteli, i.satis_fiyati, i.kritik_stok, i.raf_konumu,
+      `SELECT i.id, i.ad, i.barkod, i.kategori, i.etken_madde, i.receteli, i.satis_fiyati, i.kritik_stok, i.raf_konumu, i.gorsel_surum,
               COALESCE(s.stok, 0) AS stok,
               (SELECT MIN(p.skt) FROM ilac_partileri p WHERE p.ilac_id = i.id AND p.sube_id = ? AND p.miktar > 0) AS en_yakin_skt
        FROM ilaclar i LEFT JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = ?
@@ -231,7 +231,7 @@ async function asistanaSor({ subeId, rol, mesajlar, client = varsayilanIstemci()
   const urunler = [...bulunanUrunler.values()]
     .filter((u) => yanit.toLocaleLowerCase('tr-TR').includes(u.ad.toLocaleLowerCase('tr-TR').split(' ')[0]))
     .slice(0, 3)
-    .map(({ id, ad, satis_fiyati, stok, receteli }) => ({ id, ad, satis_fiyati, stok, receteli }));
+    .map(({ id, ad, satis_fiyati, stok, receteli, gorsel_surum }) => ({ id, ad, satis_fiyati, stok, receteli, gorsel_surum }));
   return { yanit: yanit || 'Şu an yanıt üretemedim, lütfen tekrar deneyin.', urunler };
 }
 
