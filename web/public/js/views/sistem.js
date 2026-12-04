@@ -23,35 +23,49 @@
       return; // yonetici degilse kart gosterilmez
     }
     kart.hidden = false;
-    const rozet = b.bagli ? '<span class="badge ok">Bağlı</span>' : '<span class="badge muted">Bağlı değil</span>';
-    const kaynak = b.kaynak === 'ortam' ? ' · sunucu ortam değişkeninden (ANTHROPIC_API_KEY)' : b.kaynak === 'panel' ? ' · bu panelden girildi' : '';
+    const AD = { anthropic: 'Anthropic (Claude)', openai: 'OpenAI (ChatGPT)' };
+    const rozet = b.bagli ? `<span class="badge ok">Bağlı · ${AD[b.saglayici] || ''}</span>` : '<span class="badge muted">Bağlı değil</span>';
+    const kaynak = b.kaynak === 'ortam' ? ' · sunucu ortam değişkeninden' : b.kaynak === 'panel' ? ' · bu panelden girildi' : '';
+    const secili = b.saglayici || 'anthropic';
+    const ADIMLAR = {
+      anthropic: `<li><a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a> adresinde hesap açın (claude.ai hesabından ayrıdır).</li>
+        <li><b>Billing</b> bölümünden kredi yükleyin. Kullandıkça ödenir. Claude <b>Max</b> veya <b>Team</b> aboneliğinizin aylık API kredisini claude.ai → Ayarlar → Faturalandırma'dan bu hesaba bağlayabilirsiniz; <b>Pro</b> aboneliği kullanılamaz.</li>
+        <li><b>Settings → API Keys → Create Key</b> ile anahtar oluşturup kopyalayın.</li>`,
+      openai: `<li><a href="https://platform.openai.com" target="_blank" rel="noopener">platform.openai.com</a> adresinde hesap açın. ChatGPT Plus/Pro üyeliği API'yi <b>kapsamaz</b>; bu ayrı ve kullandıkça ödenen bir hesaptır.</li>
+        <li><b>Billing</b> bölümünden kredi yükleyin.</li>
+        <li><b>API keys → Create new secret key</b> ile anahtar oluşturup kopyalayın. Model alanını boş bırakırsanız hesabınızdaki uygun GPT modeli otomatik seçilir.</li>`
+    };
     kart.innerHTML = `
       <h3>Yapay Zeka Bağlantısı (Eczam Asistan) ${rozet}</h3>
-      ${b.bagli ? `<p class="form-ipucu">Anahtar: <code>${UI.esc(b.iz || '')}</code>${kaynak}. Anahtarın kendisi hiçbir ekranda gösterilmez; yedeklere ve buluta gitmez.</p>` : ''}
+      ${b.bagli ? `<p class="form-ipucu">Anahtar: <code>${UI.esc(b.iz || '')}</code>${b.model ? ` · model: <code>${UI.esc(b.model)}</code>` : ''}${kaynak}. Anahtarın kendisi hiçbir ekranda gösterilmez; yedeklere ve buluta gitmez.</p>` : ''}
       ${
         b.degistirilebilir
           ? `<div class="form-grid">
-              <div style="grid-column:1/-1"><label>Anthropic API anahtarı</label>
-                <input id="ai-anahtar" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." /></div>
+              <div><label>Sağlayıcı</label><select id="ai-saglayici">
+                <option value="anthropic" ${secili === 'anthropic' ? 'selected' : ''}>Anthropic (Claude)</option>
+                <option value="openai" ${secili === 'openai' ? 'selected' : ''}>OpenAI (ChatGPT)</option></select></div>
+              <div id="ai-model-alan" ${secili === 'openai' ? '' : 'hidden'}><label>Model (isteğe bağlı)</label><input id="ai-model" placeholder="otomatik" value="${UI.esc(b.saglayici === 'openai' && b.model ? b.model : '')}" /></div>
+              <div style="grid-column:1/-1"><label>API anahtarı</label>
+                <input id="ai-anahtar" type="password" autocomplete="off" spellcheck="false" placeholder="${secili === 'openai' ? 'sk-proj-...' : 'sk-ant-...'}" /></div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
               <button id="ai-bagla">${b.bagli ? 'Anahtarı değiştir' : 'Bağla'}</button>
               ${b.bagli ? '<button class="secondary" id="ai-kaldir">Bağlantıyı kaldır</button>' : ''}
-            </div>`
+            </div>
+            <details style="margin-top:12px" ${b.bagli ? '' : 'open'}><summary><b>Anahtar nasıl alınır?</b></summary>
+              <ol class="form-ipucu" id="ai-adimlar" style="margin:8px 0 0 18px;padding:0;line-height:1.6">${ADIMLAR[secili]}
+                <li>Anahtarı yukarıya yapıştırıp <b>Bağla</b>'ya basın. Anahtar önce sağlayıcıya doğrulatılır, sonra yalnızca bu sunucuda saklanır.</li></ol></details>`
           : ''
       }
-      ${
-        b.bagli
-          ? ''
-          : `<details style="margin-top:12px" open><summary><b>Anahtar nasıl alınır?</b></summary>
-              <ol class="form-ipucu" style="margin:8px 0 0 18px;padding:0;line-height:1.6">
-                <li><a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a> adresinde ücretsiz hesap açın (claude.ai hesabından ayrıdır).</li>
-                <li><b>Billing</b> bölümünden kredi yükleyin. Kullandıkça ödenir. Claude <b>Max</b> veya <b>Team</b> aboneliğiniz varsa aylık API kredisini claude.ai → Ayarlar → Faturalandırma'dan bu hesaba bağlayabilirsiniz; <b>Pro</b> aboneliği burada kullanılamaz.</li>
-                <li><b>Settings → API Keys → Create Key</b> ile anahtar oluşturun ve kopyalayın.</li>
-                <li>Anahtarı yukarıya yapıştırıp <b>Bağla</b>'ya basın. Anahtar önce Anthropic'e doğrulatılır, sonra yalnızca bu sunucuda saklanır.</li>
-              </ol></details>`
-      }
-      <p class="form-ipucu" style="margin-top:10px">Asistan çalışanların sorularını ve yanıt için gereken stok/satış özetlerini Anthropic'e gönderir; müşteri/hasta kişisel verisi gönderilmez. Kasiyerler kâr ve maliyet rakamlarını göremez.</p>`;
+      <p class="form-ipucu" style="margin-top:10px">Asistan çalışanların sorularını ve yanıt için gereken stok/satış özetlerini seçilen sağlayıcıya gönderir; müşteri/hasta kişisel verisi gönderilmez. Kasiyerler kâr ve maliyet rakamlarını göremez.</p>`;
+    const saglayiciSec = document.getElementById('ai-saglayici');
+    if (saglayiciSec)
+      saglayiciSec.addEventListener('change', () => {
+        const v = saglayiciSec.value;
+        document.getElementById('ai-model-alan').hidden = v !== 'openai';
+        document.getElementById('ai-anahtar').placeholder = v === 'openai' ? 'sk-proj-...' : 'sk-ant-...';
+        document.getElementById('ai-adimlar').innerHTML = ADIMLAR[v] + '<li>Anahtarı yukarıya yapıştırıp <b>Bağla</b>\'ya basın. Anahtar önce sağlayıcıya doğrulatılır, sonra yalnızca bu sunucuda saklanır.</li>';
+      });
     const bagla = document.getElementById('ai-bagla');
     if (bagla)
       bagla.addEventListener('click', async () => {
@@ -60,7 +74,7 @@
         bagla.disabled = true;
         bagla.textContent = 'Doğrulanıyor…';
         try {
-          await Api.put('/api/asistan/baglanti', { anahtar });
+          await Api.put('/api/asistan/baglanti', { anahtar, saglayici: document.getElementById('ai-saglayici').value, model: document.getElementById('ai-model').value.trim() });
           UI.toast('Yapay zeka bağlandı. Eczam Asistan artık kullanılabilir.', 'success');
           aiKartiCiz();
         } catch (err) {

@@ -81,7 +81,7 @@ Web uygulamasını Windows bilgisayara tek komutla kurmak için: **[Eczam Progra
 
 | Özellik (varsayılan: kapalı) | Nereye gider | Ne gider |
 |---|---|---|
-| Eczam Asistan (yapay zeka) — sunucuda `ANTHROPIC_API_KEY` ayarlanınca | Anthropic (Claude API) | Kullanıcının yazdığı soru ve yanıt için gereken ürün, stok, satış özetleri. Müşteri/hasta kişisel verisi (ad, telefon, TC, reçete) araçlara eklenmez; kullanıcı soruya kendisi yazarsa gider. |
+| Eczam Asistan (yapay zeka) — yönetici web panelinde (Sistem → Yapay Zeka Bağlantısı) anahtar girince | Seçilen sağlayıcı: Anthropic (Claude API) ya da OpenAI (ChatGPT API) | Kullanıcının yazdığı soru ve yanıt için gereken ürün, stok, satış özetleri. Müşteri/hasta kişisel verisi (ad, telefon, TC, reçete) araçlara eklenmez; kullanıcı soruya kendisi yazarsa gider. |
 | E-posta gönderimi (sipariş, hatırlatma, gün sonu) — SMTP ayarlanınca | Seçilen e-posta sunucusu | İlgili e-postanın içeriği (sipariş listesi, hatırlatma metni, gün sonu özeti) |
 | Bulut yedeği — eşitleme klasörü seçilince | OneDrive / Google Drive / Dropbox klasörü | Tüm veritabanının şifreli yedeği |
 | Demo sunucusu (`eczam-demo.onrender.com`) | Render | Yalnızca örnek (sahte) veriler |
