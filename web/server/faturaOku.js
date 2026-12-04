@@ -1,0 +1,222 @@
+// Fatura okuma: (1) e-fatura / e-arsiv QR kodu (GIB JSON) -> baslik ve toplamlar,
+// (2) fotograf sayfalari -> yapay zeka (baglanti panelden secilen Anthropic ya da OpenAI) ile
+// baslik + tum kalemler (yapilandirilmis cikti / JSON semasi). Okunan veri tabloya yazilir,
+// kullanici web panelinde kontrol edip duzeltebilir.
+const Anthropic = require('@anthropic-ai/sdk');
+const OpenAI = require('openai');
+const { anahtarBilgisi } = require('./asistanAnahtar');
+const { varsayilanIstemci, MODEL } = require('./asistan');
+
+const y2 = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? null : Math.round(Number(n) * 100) / 100);
+
+// "1.234,56" / "1234.56" / "1,234.56" -> 1234.56
+function sayiCoz(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  let s = String(v).replace(/[^\d.,-]/g, '');
+  if (!s) return null;
+  const sonV = s.lastIndexOf(',');
+  const sonN = s.lastIndexOf('.');
+  if (sonV > sonN) s = s.replace(/\./g, '').replace(',', '.');
+  else s = s.replace(/,/g, '');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+// GIB e-Fatura / e-Arsiv QR: {"vkntckn","avkntckn","tarih","no","ettn","parabirimi","malhizmettoplam",
+//  "kdvmatrah(20)","hesaplanankdv(20)","vergidahil","odenecek", ...}
+function qrCoz(metin) {
+  if (!metin || typeof metin !== 'string') return null;
+  let v;
+  try {
+    v = JSON.parse(metin.trim());
+  } catch {
+    return null;
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const k = Object.fromEntries(Object.entries(v).map(([a, b]) => [a.toLowerCase().replace(/\s/g, ''), b]));
+  if (!k.no && !k.ettn && !k.vkntckn) return null;
+  let kdv = 0;
+  let kdvVar = false;
+  for (const [a, b] of Object.entries(k)) {
+    if (a.startsWith('hesaplanankdv')) {
+      kdv += sayiCoz(b) || 0;
+      kdvVar = true;
+    }
+  }
+  const tarih = String(k.tarih || '').trim();
+  const tarihIso = /^\d{4}-\d{2}-\d{2}/.test(tarih) ? tarih.slice(0, 10) : /^(\d{2})[./](\d{2})[./](\d{4})/.test(tarih) ? tarih.replace(/^(\d{2})[./](\d{2})[./](\d{4}).*/, '$3-$2-$1') : null;
+  return {
+    tedarikci_vkn: k.vkntckn ? String(k.vkntckn) : null,
+    alici_vkn: k.avkntckn ? String(k.avkntckn) : null,
+    fatura_no: k.no ? String(k.no) : null,
+    tarih: tarihIso,
+    ettn: k.ettn ? String(k.ettn) : null,
+    para_birimi: k.parabirimi ? String(k.parabirimi).toUpperCase() : 'TRY',
+    kdv_haric: y2(sayiCoz(k.malhizmettoplam)),
+    kdv: kdvVar ? y2(kdv) : null,
+    toplam: y2(sayiCoz(k.odenecek ?? k.vergidahil))
+  };
+}
+
+const bosOlabilir = (tur, aciklama) => ({ anyOf: [{ type: tur }, { type: 'null' }], description: aciklama });
+const SEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'ettn', 'para_birimi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'kalemler', 'notlar'],
+  properties: {
+    tedarikci_ad: bosOlabilir('string', 'Satıcı/depo unvanı'),
+    tedarikci_vkn: bosOlabilir('string', 'Satıcının VKN veya TCKN numarası'),
+    fatura_no: bosOlabilir('string', 'Fatura numarası'),
+    tarih: bosOlabilir('string', 'Fatura tarihi, YYYY-MM-DD'),
+    ettn: bosOlabilir('string', 'ETTN / UUID (e-fatura ise)'),
+    para_birimi: bosOlabilir('string', 'Para birimi kodu, ör. TRY'),
+    kdv_haric: bosOlabilir('number', 'KDV hariç toplam (mal/hizmet toplamı, iskonto sonrası)'),
+    iskonto: bosOlabilir('number', 'Toplam iskonto tutarı'),
+    kdv: bosOlabilir('number', 'Toplam KDV tutarı'),
+    toplam: bosOlabilir('number', 'Ödenecek / KDV dahil genel toplam'),
+    notlar: bosOlabilir('string', 'Okunamayan yerler veya dikkat edilmesi gerekenler (kısa)'),
+    kalemler: {
+      type: 'array',
+      description: 'Faturadaki her ürün satırı, sırasıyla; tüm sayfalar',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['urun_adi', 'barkod', 'miktar', 'mf', 'birim', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'kdv_tutari', 'tutar'],
+        properties: {
+          urun_adi: { type: 'string', description: 'Ürün adı, faturada yazdığı gibi' },
+          barkod: bosOlabilir('string', 'Barkod/GTIN (varsa)'),
+          miktar: bosOlabilir('number', 'Faturalanan miktar'),
+          mf: bosOlabilir('number', 'Mal fazlası / bedelsiz miktar (varsa)'),
+          birim: bosOlabilir('string', 'Birim, ör. ADET, KUTU'),
+          birim_fiyat: bosOlabilir('number', 'KDV hariç birim fiyat'),
+          iskonto_orani: bosOlabilir('number', 'Satır iskonto yüzdesi, ör. 10 (yüzde 10 için)'),
+          kdv_orani: bosOlabilir('number', 'KDV yüzdesi, ör. 10'),
+          kdv_tutari: bosOlabilir('number', 'Satırın KDV tutarı'),
+          tutar: bosOlabilir('number', 'Satırın KDV hariç net tutarı (iskonto sonrası)')
+        }
+      }
+    }
+  }
+};
+
+const TALIMAT = `Sen bir Türk eczanesinin alış faturası okuyucususun. Görsellerde bir faturanın sayfaları var (genellikle ilaç deposu faturası).
+- Tüm sayfalardaki her ürün satırını sırasıyla kalemler listesine yaz; satır atlama, birleştirme, uydurma.
+- Sayıları Türkçe biçimden çevir: "1.234,56" → 1234.56. Yüzdeleri sayı olarak yaz (%10 → 10).
+- Okunamayan veya faturada olmayan alanı null bırak; tahmin etme. Okuyamadığın yerleri notlar'a kısaca yaz.
+- Mal fazlası (MF, bedelsiz) miktarı varsa mf alanına yaz.
+- Tarih YYYY-MM-DD biçiminde olsun.`;
+
+async function yapayZekaIleOku({ gorseller, qr = null, client = varsayilanIstemci() }) {
+  const { saglayici, model } = anahtarBilgisi();
+  const ek = qr ? `\nFaturanın QR kodundan okunan kesin veri (bununla tutarlı ol): ${JSON.stringify(qr)}` : '';
+  let ham;
+  if (saglayici === 'openai') {
+    const yanit = await client.chat.completions.create({
+      model: model || process.env.ECZAM_OPENAI_MODEL || 'gpt-5.5',
+      max_completion_tokens: 16000,
+      response_format: { type: 'json_schema', json_schema: { name: 'fatura', schema: SEMA, strict: true } },
+      messages: [
+        { role: 'system', content: TALIMAT },
+        {
+          role: 'user',
+          content: [
+            ...gorseller.map((g) => ({ type: 'image_url', image_url: { url: `data:${g.tur};base64,${g.veri.toString('base64')}`, detail: 'high' } })),
+            { type: 'text', text: `Bu faturayı oku.${ek}` }
+          ]
+        }
+      ]
+    });
+    const mesaj = yanit.choices && yanit.choices[0] && yanit.choices[0].message;
+    if (!mesaj || mesaj.refusal) throw Object.assign(new Error('Yapay zeka bu faturayı okumayı reddetti.'), { kullanici: true });
+    if (yanit.choices[0].finish_reason === 'length') throw Object.assign(new Error('Fatura çok uzun; sayfaları ayrı ayrı yükleyin.'), { kullanici: true });
+    ham = mesaj.content;
+  } else {
+    const yanit = await client.beta.messages.create({
+      model: MODEL(),
+      max_tokens: 16000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema: SEMA } },
+      system: TALIMAT,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            ...gorseller.map((g) => ({ type: 'image', source: { type: 'base64', media_type: g.tur, data: g.veri.toString('base64') } })),
+            { type: 'text', text: `Bu faturayı oku.${ek}` }
+          ]
+        }
+      ]
+    });
+    if (yanit.stop_reason === 'refusal') throw Object.assign(new Error('Yapay zeka bu faturayı okumayı reddetti.'), { kullanici: true });
+    if (yanit.stop_reason === 'max_tokens') throw Object.assign(new Error('Fatura çok uzun; sayfaları ayrı ayrı yükleyin.'), { kullanici: true });
+    ham = yanit.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  }
+  let v;
+  try {
+    v = JSON.parse(ham);
+  } catch {
+    throw Object.assign(new Error('Yapay zeka yanıtı okunamadı; yeniden okumayı deneyin.'), { kullanici: true });
+  }
+  return { veri: normalize(v, qr), okuyan: saglayici || 'anthropic' };
+}
+
+// Model ciktisini veritabanina uygun hale getir (sayilar, bos alanlar, QR ile tamamlama)
+function normalize(v, qr = null) {
+  const s = (x) => (x === null || x === undefined || String(x).trim() === '' ? null : String(x).trim().slice(0, 300));
+  const kalemler = (Array.isArray(v && v.kalemler) ? v.kalemler : [])
+    .filter((k) => k && s(k.urun_adi))
+    .slice(0, 500)
+    .map((k) => ({
+      urun_adi: s(k.urun_adi),
+      barkod: s(k.barkod) && String(k.barkod).replace(/\D/g, '').slice(0, 20) || null,
+      miktar: sayiCoz(k.miktar),
+      mf: sayiCoz(k.mf),
+      birim: s(k.birim),
+      birim_fiyat: y2(sayiCoz(k.birim_fiyat)),
+      iskonto_orani: y2(sayiCoz(k.iskonto_orani)),
+      kdv_orani: y2(sayiCoz(k.kdv_orani)),
+      kdv_tutari: y2(sayiCoz(k.kdv_tutari)),
+      tutar: y2(sayiCoz(k.tutar))
+    }));
+  const baslik = {
+    tedarikci_ad: s(v && v.tedarikci_ad),
+    tedarikci_vkn: s(v && v.tedarikci_vkn),
+    fatura_no: s(v && v.fatura_no),
+    tarih: s(v && v.tarih) && /^\d{4}-\d{2}-\d{2}$/.test(s(v.tarih)) ? s(v.tarih) : null,
+    ettn: s(v && v.ettn),
+    para_birimi: (s(v && v.para_birimi) || 'TRY').toUpperCase().slice(0, 3),
+    kdv_haric: y2(sayiCoz(v && v.kdv_haric)),
+    iskonto: y2(sayiCoz(v && v.iskonto)),
+    kdv: y2(sayiCoz(v && v.kdv)),
+    toplam: y2(sayiCoz(v && v.toplam)),
+    notlar: s(v && v.notlar)
+  };
+  // QR kesin veridir: bos ya da celisen basliklarda QR kazanir
+  if (qr) for (const a of ['tedarikci_vkn', 'fatura_no', 'tarih', 'ettn', 'para_birimi', 'kdv_haric', 'kdv', 'toplam']) if (qr[a] !== null && qr[a] !== undefined) baslik[a] = qr[a];
+  return { baslik, kalemler };
+}
+
+// Tutarlilik kontrolleri: kullanicinin bakmasi gereken yerler
+function kontrolEt({ baslik, kalemler }) {
+  const uyarilar = [];
+  if (!kalemler.length) uyarilar.push('Hiç ürün satırı okunamadı.');
+  const net = y2(kalemler.reduce((t, k) => t + (k.tutar || 0), 0));
+  const kdv = y2(kalemler.reduce((t, k) => t + (k.kdv_tutari || 0), 0));
+  if (baslik.kdv_haric != null && kalemler.length && Math.abs(net - baslik.kdv_haric) > 1) uyarilar.push(`Satırların KDV hariç toplamı (${net.toFixed(2)}) fatura toplamından (${baslik.kdv_haric.toFixed(2)}) farklı.`);
+  if (baslik.toplam != null && kalemler.length && Math.abs(net + kdv - baslik.toplam) > 1) uyarilar.push(`Satırların KDV dahil toplamı (${(net + kdv).toFixed(2)}) ödenecek tutardan (${baslik.toplam.toFixed(2)}) farklı.`);
+  for (const [i, k] of kalemler.entries()) {
+    if (k.miktar && k.birim_fiyat && k.tutar !== null) {
+      const beklenen = k.miktar * k.birim_fiyat * (1 - (k.iskonto_orani || 0) / 100);
+      if (Math.abs(beklenen - k.tutar) > Math.max(1, k.tutar * 0.02)) uyarilar.push(`${i + 1}. satır (${k.urun_adi}): miktar × fiyat tutarla uyuşmuyor.`);
+    }
+  }
+  if (!baslik.fatura_no) uyarilar.push('Fatura numarası okunamadı.');
+  if (!baslik.tarih) uyarilar.push('Fatura tarihi okunamadı.');
+  return uyarilar.slice(0, 20);
+}
+
+const AnthropicHata = Anthropic.APIError;
+const OpenAIHata = OpenAI.APIError;
+module.exports = { qrCoz, sayiCoz, normalize, kontrolEt, yapayZekaIleOku, SEMA, AnthropicHata, OpenAIHata };

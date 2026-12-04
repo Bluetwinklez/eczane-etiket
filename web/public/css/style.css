@@ -150,10 +150,10 @@ button.secondary { background: var(--surface); color: var(--text); border-color:
 button.secondary:hover { background: var(--surface-2); border-color: var(--text-meta); }
 button.danger { background: var(--danger); color: #fff; }
 /* Dosya secme etiketi dugme gibi gorunur (<label class="dugme"><input type="file" hidden>…) */
-label.dugme { display: inline-block; cursor: pointer; border: 1px solid transparent; border-radius: var(--radius-pill); padding: 8px 16px; font-size: 13.5px; font-weight: 600; background: var(--btn-bg); color: var(--btn-fg); margin: 0; }
-label.dugme:hover { background: var(--btn-hover); }
-label.dugme.secondary { background: var(--surface); color: var(--text); border-color: var(--border); }
-label.dugme.secondary:hover { background: var(--surface-2); }
+label.dugme, a.dugme { display: inline-block; text-decoration: none; cursor: pointer; border: 1px solid transparent; border-radius: var(--radius-pill); padding: 8px 16px; font-size: 13.5px; font-weight: 600; background: var(--btn-bg); color: var(--btn-fg); margin: 0; }
+label.dugme:hover, a.dugme:hover { background: var(--btn-hover); }
+label.dugme.secondary, a.dugme.secondary { background: var(--surface); color: var(--text); border-color: var(--border); }
+label.dugme.secondary:hover, a.dugme.secondary:hover { background: var(--surface-2); }
 label.dugme:focus-within { outline: 2px solid var(--accent, var(--btn-bg)); outline-offset: 2px; }
 button.danger:hover { background: #a3271a; }
 button.vurgu { background: var(--lime); color: var(--on-lime); }
@@ -411,7 +411,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .modal { background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); padding: 24px; width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; }
 .modal h3 { margin-top: 0; }
 .modal:has(.modal-genis) { max-width: 820px; }
-.modal .tablo-kaydir { overflow-x: auto; }
+.modal .tablo-kaydir, .tablo-kaydir { overflow-x: auto; }
+#fa-kalemler input { padding: 5px 6px; font-size: 13px; }
+@media (max-width: 900px) { .fa-izgara { grid-template-columns: 1fr !important; } .fa-izgara > .card:first-child { position: static !important; max-height: none !important; } }
 .modal .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
 /* Telefon: kenar menu soldan kayan bir cekmeceye, ana gezinme alta sabit

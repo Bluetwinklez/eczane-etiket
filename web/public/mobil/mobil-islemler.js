@@ -866,7 +866,153 @@ window.EczamEklenti = (M) => {
     }
   }
 
+  // ---------- Fatura tara: sayfalari cek, karekodu oku, web paneline gonder ----------
+  // Yapay zeka (bagliysa) faturayi okuyup kalemleri tabloya doker; ayrinti ve Excel web panelinde.
+  const fatura = { sayfalar: [], qr: null };
+  const FATURA_DURUM = { bekliyor: 'Elle girilecek', okunuyor: 'Okunuyor…', okundu: 'Okundu', kontrol: 'Kontrol et', hata: 'Okunamadı', onaylandi: 'Onaylandı' };
+  async function faturaSayfasiHazirla(dosya) {
+    const bmp = await createImageBitmap(dosya);
+    const o = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * o);
+    c.height = Math.round(bmp.height * o);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    if (bmp.close) bmp.close();
+    return c.toDataURL('image/jpeg', 0.85);
+  }
+  // e-Fatura / e-Arsiv karekodu (GIB JSON'u) fotograftan okunmaya calisilir
+  const faturaQrMu = (m) => /"(vkntckn|ettn|no)"\s*:/i.test(m || '');
+  async function fotograftanQr(dataUrl) {
+    if (!window.ZXing) return null;
+    try {
+      const ipucu = new Map([[ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.QR_CODE]], [ZXing.DecodeHintType.TRY_HARDER, true]]);
+      const r = await new ZXing.BrowserMultiFormatReader(ipucu).decodeFromImageUrl(dataUrl);
+      const m = r && r.getText();
+      return faturaQrMu(m) ? m : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function faturaTaraEkrani() {
+    if (!yonetici()) return cerceve('Fatura Tara', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
+    kamerayiKapat();
+    cerceve(
+      'Fatura Tara',
+      'ozet',
+      `<p class="alt-yazi">Faturanın her sayfasını düz ve aydınlık bir yerde, kenarları görünecek şekilde çekin. Web panele gönderince yapay zeka tüm kalemleri okuyup tabloya döker; Excel'e oradan aktarılır.</p>
+       <div id="ft-sayfalar" class="ft-izgara"></div>
+       <div style="display:flex;gap:10px;margin:12px 0">
+         <label class="hap" style="flex:1;text-align:center;background:var(--ana);color:#fff">📷 Sayfa çek<input id="ft-foto" type="file" accept="image/*" capture="environment" hidden /></label>
+         <label class="hap" style="flex:1;text-align:center">🖼 Galeriden<input id="ft-galeri" type="file" accept="image/*" multiple hidden /></label>
+       </div>
+       <div id="ft-qr"></div>
+       <div class="kamera kapali" id="ft-kamera" hidden></div>
+       <button class="hap" id="ft-gonder" type="button" style="width:100%;margin-top:8px;background:var(--ana);color:#fff" disabled>Web panele gönder</button>
+       ${baslik('Son faturalar')}
+       <div id="ft-son"><div class="yukleniyor">Yükleniyor…</div></div>`,
+      { geri: true }
+    );
+    const sayfalarCiz = () => {
+      $('#ft-sayfalar').innerHTML = fatura.sayfalar
+        .map((u, i) => `<div class="ft-sayfa"><img src="${u}" alt="Sayfa ${i + 1}" /><span>${i + 1}</span><button type="button" data-sil="${i}" aria-label="Sayfa ${i + 1} sil">✕</button></div>`)
+        .join('');
+      $('#ft-sayfalar').querySelectorAll('[data-sil]').forEach((b) =>
+        b.addEventListener('click', () => {
+          fatura.sayfalar.splice(Number(b.dataset.sil), 1);
+          if (!fatura.sayfalar.length) fatura.qr = null;
+          sayfalarCiz();
+        })
+      );
+      $('#ft-qr').innerHTML = fatura.qr
+        ? '<div class="hata-kutu" style="background:var(--yesil)">✓ Fatura karekodu okundu: fatura no, tarih ve toplamlar kesin olarak alınacak.</div>'
+        : fatura.sayfalar.length
+          ? '<button class="hap" type="button" id="ft-qr-tara" style="width:100%">▦ Karekodu ayrıca okut (önerilir)</button>'
+          : '';
+      const qrDugme = $('#ft-qr-tara');
+      if (qrDugme)
+        qrDugme.addEventListener('click', async () => {
+          const kutu = $('#ft-kamera');
+          kutu.hidden = false;
+          kamerayiKapat();
+          kameraDur = await kameraBaslat(kutu, (metin) => {
+            if (!faturaQrMu(metin)) return toast('Bu bir e-Fatura karekodu değil');
+            fatura.qr = metin;
+            kamerayiKapat();
+            kutu.hidden = true;
+            kutu.innerHTML = '';
+            toast('Karekod okundu');
+            sayfalarCiz();
+          });
+        });
+      $('#ft-gonder').disabled = !fatura.sayfalar.length;
+      $('#ft-gonder').textContent = fatura.sayfalar.length ? `Web panele gönder (${fatura.sayfalar.length} sayfa)` : 'Web panele gönder';
+    };
+    const ekle = async (dosyalar) => {
+      for (const d of [...dosyalar]) {
+        if (fatura.sayfalar.length >= 6) {
+          toast('En fazla 6 sayfa');
+          break;
+        }
+        try {
+          const u = await faturaSayfasiHazirla(d);
+          fatura.sayfalar.push(u);
+          if (!fatura.qr) fatura.qr = await fotograftanQr(u);
+        } catch {
+          toast('Fotoğraf okunamadı');
+        }
+      }
+      sayfalarCiz();
+    };
+    $('#ft-foto').addEventListener('change', (e) => ekle(e.target.files).then(() => (e.target.value = '')));
+    $('#ft-galeri').addEventListener('change', (e) => ekle(e.target.files).then(() => (e.target.value = '')));
+    $('#ft-gonder').addEventListener('click', async (e) => {
+      const b = e.target;
+      b.disabled = true;
+      b.textContent = 'Gönderiliyor…';
+      try {
+        // Buyuk govde: genel 15 sn sinirli api() yerine uzun zaman asimli istek
+        const kontrol = new AbortController();
+        const zaman = setTimeout(() => kontrol.abort(), 90000);
+        const res = await fetch('/api/faturalar', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sayfalar: fatura.sayfalar, qr: fatura.qr }), signal: kontrol.signal }).finally(() => clearTimeout(zaman));
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error || 'Gönderilemedi');
+        fatura.sayfalar = [];
+        fatura.qr = null;
+        toast(d.durum === 'okunuyor' ? 'Gönderildi; yapay zeka okuyor' : 'Gönderildi; kalemleri web panelde girin');
+        faturaTaraEkrani();
+      } catch (err) {
+        toast(err.name === 'AbortError' || err instanceof TypeError ? 'Gönderilemedi: bağlantıyı kontrol edin' : err.message);
+        b.disabled = false;
+        sayfalarCiz();
+      }
+    });
+    sayfalarCiz();
+
+    const sonCiz = async () => {
+      const kutu = $('#ft-son');
+      if (!kutu) return;
+      try {
+        const liste = (await get('/api/faturalar')).slice(0, 10);
+        kutu.innerHTML = liste.length
+          ? listeKart(
+              liste
+                .map(
+                  (f) => `<div class="satir"><div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${tarihKisa(f.tarih || f.olusturma)} · ${f.kalem_sayisi} kalem${f.toplam !== null ? ` · ${tl(f.toplam)}` : ''}</small></div><span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span></div>`
+                )
+                .join('')
+            )
+          : bos('Henüz fatura yok');
+        if (liste.some((f) => f.durum === 'okunuyor')) setTimeout(sonCiz, 4000);
+      } catch (err) {
+        kutu.innerHTML = hataKutusu(err);
+      }
+    };
+    sonCiz();
+  }
+
   return {
+    'fatura-tara': faturaTaraEkrani,
     oneri: oneriEkrani,
     'hizli-satis': () => hizliSatisEkrani(),
     musteriler: musterilerEkrani,

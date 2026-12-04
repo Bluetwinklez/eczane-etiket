@@ -91,7 +91,9 @@ app.use((req, res, next) => {
   if (process.env.COOKIE_SECURE === '1') res.set('Strict-Transport-Security', 'max-age=15552000');
   next();
 });
-app.use(express.json({ limit: '10mb' }));
+// Fatura sayfa fotograflari kendi (daha buyuk) sinirlariyla routes/faturalar.js'te okunur
+const genelJson = express.json({ limit: '10mb' });
+app.use((req, res, next) => (req.method === 'POST' && req.path === '/api/faturalar' ? next() : genelJson(req, res, next)));
 app.use((req, res, next) => {
   req.body ??= {};
   next();
@@ -166,6 +168,7 @@ app.use('/api/sistem', requireLogin, sistemRoutes);
 app.use('/api/mobil', requireLogin, mobilRoutes);
 app.use('/api/oneriler', requireLogin, onerilerRoutes);
 app.use('/api/asistan', requireLogin, asistanRoutes);
+app.use('/api/faturalar', requireLogin, requireRole('admin', 'eczaci'), require('./routes/faturalar'));
 
 // Saglik kontrolu; Eczam Mobil (iOS) yerel agda sunucuyu bunu yoklayarak bulur.
 // Kimlik bilgisi tasimadigi icin her kaynaktan okunabilir (capacitor://localhost dahil).

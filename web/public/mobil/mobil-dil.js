@@ -48,6 +48,13 @@
     "Sorularınız ve yanıt için gereken stok/satış özetleri OpenAI'a (ChatGPT) gönderilir. Müşteri adı, telefon, TC veya reçete bilgisi yazmayın.": 'Your questions and the stock/sales summaries needed to answer them are sent to OpenAI (ChatGPT). Do not type customer names, phone numbers, national ID or prescription details.',
     'ChatGPT ile': 'Powered by ChatGPT',
     'Fotoğraf ekle': 'Add photo', 'Fotoğraf çek veya yükle': 'Take or upload a photo', 'Fotoğraf yükleniyor…': 'Uploading photo…',
+    'Fatura tara': 'Scan invoice', 'Fatura Tara': 'Scan Invoice', 'Sayfa çek': 'Take page photo', 'Galeriden': 'From gallery', 'Web panele gönder': 'Send to web panel',
+    '📷 Sayfa çek': '📷 Take photo', '🖼 Galeriden': '🖼 From gallery', '▦ Karekodu ayrıca okut (önerilir)': '▦ Also scan the QR code (recommended)',
+    "Faturanın her sayfasını düz ve aydınlık bir yerde, kenarları görünecek şekilde çekin. Web panele gönderince yapay zeka tüm kalemleri okuyup tabloya döker; Excel'e oradan aktarılır.": 'Photograph each page flat, in good light, with the edges visible. Once sent to the web panel, AI reads every line into a table you can export to Excel.',
+    '✓ Fatura karekodu okundu: fatura no, tarih ve toplamlar kesin olarak alınacak.': '✓ Invoice QR code read: number, date and totals will be taken from it.',
+    'Son faturalar': 'Recent invoices', 'Henüz fatura yok': 'No invoices yet', 'Okunuyor…': 'Reading…', 'Okundu': 'Read', 'Kontrol et': 'Check', 'Okunamadı': 'Unreadable', 'Onaylandı': 'Approved', 'Elle girilecek': 'Enter manually',
+    'Karekodu ayrıca okut (önerilir)': 'Also scan the QR code (recommended)', 'Karekod okundu': 'QR code read', 'Bu bir e-Fatura karekodu değil': 'This is not an e-invoice QR code', 'En fazla 6 sayfa': 'At most 6 pages',
+    'Gönderildi; yapay zeka okuyor': 'Sent; AI is reading it', 'Gönderildi; kalemleri web panelde girin': 'Sent; enter the lines on the web panel', 'Gönderilemedi: bağlantıyı kontrol edin': 'Could not send: check your connection', 'Gönderiliyor…': 'Sending…',
     'Fotoğraf kaydedildi': 'Photo saved', 'Fotoğraf okunamadı': 'Could not read the photo', 'Fotoğraf yüklenemedi': 'Photo could not be uploaded',
     // Ozet
     'Bugün satışları hızlandıralım.': "Let's speed up today's sales.", 'Bugün': 'Today', 'Hafta': 'Week', 'Ay': 'Month',
