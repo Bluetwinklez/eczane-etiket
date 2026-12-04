@@ -228,7 +228,7 @@ function connectionScreen(saved = 'https://saved.example.com', { direct = false,
     setTimeout: () => 1, clearTimeout() {},
   };
   context.window = context;
-  vm.runInNewContext(oku('mobil-uygulama', 'www', 'baglan.js').replace('const DOGRUDAN_DEMO = true;', `const DOGRUDAN_DEMO = ${direct};`), context);
+  vm.runInNewContext(oku('mobil-uygulama', 'www', 'baglan.js').replace(/const DOGRUDAN_DEMO = (?:true|false);/, `const DOGRUDAN_DEMO = ${direct};`), context);
   const reply = (request) => request.resolve({ ok: true, json: async () => ({ ok: true, uygulama: 'eczam' }) });
   return { get, pending, navigations, writes, reply };
 }
