@@ -293,17 +293,45 @@
     { k: 'oneri', ad: 'Öneriler', ikon: 'ampul', renk: 'bg-yesil' }
   ];
 
+  // Alt menu bir kez kurulur, sonra yalnizca aktif sekme ve rozet guncellenir;
+  // boylece mavi gosterge bir sekmeden digerine kayarak gider.
+  window.addEventListener('resize', () => {
+    const a = gezinme.querySelector('a.aktif');
+    const g = gezinme.querySelector('.gosterge');
+    if (a && g) g.style.transform = `translateX(${a.offsetLeft}px)`;
+  });
   function gezinmeCiz(aktif) {
     gezinme.hidden = false;
-    // Profil gibi sekmesi olmayan ekranlarda ikonlar esit yayilsin
-    gezinme.classList.toggle('aktifsiz', !SEKMELER.some((s) => s.k === aktif));
-    gezinme.innerHTML = SEKMELER.map(
-      (s) =>
-        `<a href="#/${s.k}" class="${[s.sinif || '', s.k === aktif ? 'aktif' : ''].join(' ').trim()}" aria-label="${s.ad}" ${s.k === aktif ? 'aria-current="page"' : ''}>${svg(s.ikon)}<span>${s.ad}</span>${
-          s.k === 'bildirim' && bildirimSayisi ? `<b class="sayi">${bildirimSayisi > 99 ? '99+' : bildirimSayisi}</b>` : ''
-        }</a>`
-    ).join('');
+    if (!gezinme.querySelector('.gosterge')) {
+      gezinme.innerHTML =
+        '<span class="gosterge" aria-hidden="true"></span>' +
+        SEKMELER.map((s) => `<a href="#/${s.k}" data-sekme="${s.k}" class="${s.sinif || ''}" aria-label="${s.ad}">${svg(s.ikon)}<span>${s.ad}</span></a>`).join('');
+    }
+    let aktifA = null;
+    gezinme.querySelectorAll('a[data-sekme]').forEach((a) => {
+      const secili = a.dataset.sekme === aktif;
+      a.classList.toggle('aktif', secili);
+      if (secili) {
+        a.setAttribute('aria-current', 'page');
+        aktifA = a;
+      } else a.removeAttribute('aria-current');
+      if (a.dataset.sekme === 'bildirim') {
+        const eski = a.querySelector('.sayi');
+        if (eski) eski.remove();
+        if (bildirimSayisi) a.insertAdjacentHTML('beforeend', `<b class="sayi">${bildirimSayisi > 99 ? '99+' : bildirimSayisi}</b>`);
+      }
+    });
+    const gosterge = gezinme.querySelector('.gosterge');
+    // Asistan sekmesinin kendi renkli dugmesi var; orada ve sekmesiz ekranlarda gosterge gizlenir
+    const goster = aktifA && !aktifA.classList.contains('ai');
+    gosterge.classList.toggle('gizli', !goster);
+    if (aktifA) {
+      const yerlestir = () => (gosterge.style.transform = `translateX(${aktifA.offsetLeft}px)`);
+      if (gezinme.offsetWidth) yerlestir();
+      else requestAnimationFrame(yerlestir);
+    }
   }
+
 
   function selamMetni() {
     const saat = new Date().getHours();
