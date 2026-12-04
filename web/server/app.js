@@ -74,6 +74,8 @@ function oturumAnahtari() {
   return anahtar;
 }
 
+// Express 4 varsayılanlarını mevcut API istemcileri için koru.
+app.set('query parser', 'extended');
 app.set('trust proxy', process.env.TRUST_PROXY === '1');
 app.disable('x-powered-by');
 // Guvenlik basliklari: baska sitede cerceve icinde acilma (clickjacking), MIME tahmini ve
@@ -88,6 +90,10 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '10mb' }));
+app.use((req, res, next) => {
+  req.body ??= {};
+  next();
+});
 app.use(
   session({
     name: 'eczanem.sid',
