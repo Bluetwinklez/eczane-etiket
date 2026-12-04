@@ -5,6 +5,7 @@
 // @description  Medula Eczane reçetelerini tek tıkla Eczane İlaç Etiketi Programına aktarır.
 // @author       Eczane Etiket
 // @match        https://medula.sgk.gov.tr/*
+// @match        https://medeczane.sgk.gov.tr/*
 // @grant        none
 // ==/UserScript==
 
@@ -12,7 +13,7 @@
     'use strict';
 
     async function sendToLabelApp() {
-        if (location.origin !== "https://medula.sgk.gov.tr") return;
+        if (!["https://medeczane.sgk.gov.tr", "https://medula.sgk.gov.tr"].includes(location.origin)) return;
         const key = "__BRIDGE_KEY__";
         if (!/^[a-f0-9]{64}$/.test(key)) return alert("Eczane Etiket içinden Tampermonkey Kodu düğmesiyle eşleştirilmiş betiği kopyalayın.");
         const text = document.body ? document.body.innerText : '';

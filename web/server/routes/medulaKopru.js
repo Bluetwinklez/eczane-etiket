@@ -3,7 +3,7 @@ const express = require('express');
 const crypto = require('node:crypto');
 const { requireLogin, requireRole, findUserById } = require('../auth');
 const router = express.Router();
-const origin = 'https://medula.sgk.gov.tr';
+const origins = new Set(['https://medeczane.sgk.gov.tr', 'https://medula.sgk.gov.tr']);
 const pairs = new Map();
 const inbox = new Map();
 const hour = 3600000;
@@ -22,7 +22,9 @@ router.use((req, res, next) => {
   next();
 });
 router.use('/aktar', (req, res, next) => {
-  if (req.get('Origin') !== origin) return res.sendStatus(403);
+  const origin = req.get('Origin');
+  if (!origins.has(origin)) return res.sendStatus(403);
+  res.vary('Origin');
   res.set('Access-Control-Allow-Origin', origin);
   if (req.method === 'OPTIONS') {
     res.set('Access-Control-Allow-Headers', 'Content-Type, X-Medula-Key');

@@ -72,7 +72,7 @@ def is_medula_prescription_text(text: str) -> bool:
     return False
 
 
-MEDULA_ORIGIN = "https://medula.sgk.gov.tr"
+MEDULA_ORIGINS = ("https://medeczane.sgk.gov.tr", "https://medula.sgk.gov.tr")
 
 
 def bridge_key() -> str:
@@ -125,7 +125,7 @@ def get_bookmarklet_code(port: int = 18888) -> str:
     """Medula web sayfasından tek tıkla reçeteyi bu programa aktaran Bookmarklet kodu."""
     return (
         f"javascript:(function(){{"
-        f"if(location.origin!=='{MEDULA_ORIGIN}')return;"
+        f"if(!{json.dumps(MEDULA_ORIGINS)}.includes(location.origin))return;"
         f"const text = document.body ? document.body.innerText : '';"
         f"if (!text) {{ alert('Sayfa içeriği okunamadı.'); return; }}"
         f"fetch('http://127.0.0.1:{port}/medula', {{"
@@ -146,10 +146,12 @@ class _MedulaHTTPHandler(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_OPTIONS(self):
-        if self.path != "/medula" or self.headers.get("Origin") != MEDULA_ORIGIN:
+        origin = self.headers.get("Origin")
+        if self.path != "/medula" or origin not in MEDULA_ORIGINS:
             return self.send_error(403)
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", MEDULA_ORIGIN)
+        self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Medula-Key")
         self.end_headers()
@@ -169,7 +171,8 @@ class _MedulaHTTPHandler(http.server.BaseHTTPRequestHandler):
         if self.path != "/medula":
             return self.send_error(404)
         key = self.headers.get("X-Medula-Key", "")
-        if self.headers.get("Origin") != MEDULA_ORIGIN or not secrets.compare_digest(key.encode(), self.server.bridge_key.encode()):
+        origin = self.headers.get("Origin")
+        if origin not in MEDULA_ORIGINS or not secrets.compare_digest(key.encode(), self.server.bridge_key.encode()):
             return self.send_error(403)
         try:
             content_length = int(self.headers.get("Content-Length", 0))
@@ -196,7 +199,8 @@ class _MedulaHTTPHandler(http.server.BaseHTTPRequestHandler):
 
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Access-Control-Allow-Origin", MEDULA_ORIGIN)
+        self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Vary", "Origin")
         self.end_headers()
         response = {"status": "OK", "message": "Reçete Eczane Etiket programına aktarıldı."}
         self.wfile.write(json.dumps(response, ensure_ascii=False).encode("utf-8"))

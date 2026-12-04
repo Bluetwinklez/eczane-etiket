@@ -11,10 +11,12 @@ test('yerel aktarım kullanıcıya aittir, yinelenen aktarım tek kayıt oluştu
     const url = '/api/medula-kopru';
     assert.equal((await cashier.post(url + '/esle')).status, 403);
     const {key} = (await owner.post(url + '/esle')).data;
-    const origin = 'https://medula.sgk.gov.tr';
-    const send = () => fetch(server.base + url + '/aktar', {method:'POST', headers:{Origin:origin,'X-Medula-Key':key,'Content-Type':'application/json'}, body:JSON.stringify({metin:'Sentetik ilaç 1x1'})});
-    assert.equal((await send()).status, 201);
-    assert.equal((await send()).status, 200);
+    const send = (origin = 'https://medeczane.sgk.gov.tr') => fetch(server.base + url + '/aktar', {method:'POST', headers:{Origin:origin,'X-Medula-Key':key,'Content-Type':'application/json'}, body:JSON.stringify({metin:'Sentetik ilaç 1x1'})});
+    const accepted = await send();
+    assert.equal(accepted.status, 201);
+    assert.equal(accepted.headers.get('access-control-allow-origin'), 'https://medeczane.sgk.gov.tr');
+    assert.equal((await send('https://medula.sgk.gov.tr')).status, 200);
+    assert.equal((await send('https://example.invalid')).status, 403);
     const list = (await owner.get(url + '/gelen')).data;
     assert.equal(list.length, 1);
     const item = url + '/gelen/' + list[0].id;

@@ -42,7 +42,8 @@ def test_bookmarklet_and_userscript_generators():
     assert "18888/medula" in us
 
 
-def test_medula_server_lifecycle_and_post():
+@pytest.mark.parametrize("allowed_origin", medula_watcher.MEDULA_ORIGINS)
+def test_medula_server_lifecycle_and_post(allowed_origin):
     received_texts = []
 
     def on_rx(txt):
@@ -60,17 +61,17 @@ def test_medula_server_lifecycle_and_post():
         req = urllib.request.Request(
             url,
             data=test_payload.encode("utf-8"),
-            headers={"Origin": medula_watcher.MEDULA_ORIGIN, "X-Medula-Key": medula_watcher.bridge_key(), "Content-Type": "text/plain; charset=utf-8"},
+            headers={"Origin": allowed_origin, "X-Medula-Key": medula_watcher.bridge_key(), "Content-Type": "text/plain; charset=utf-8"},
             method="POST"
         )
-        for origin, key in [("https://example.invalid", medula_watcher.bridge_key()), (medula_watcher.MEDULA_ORIGIN, "")]:
+        for origin, key in [("https://example.invalid", medula_watcher.bridge_key()), (allowed_origin, "")]:
             refused = urllib.request.Request(url, data=b"test", headers={"Origin": origin, "X-Medula-Key": key})
             with pytest.raises(urllib.error.HTTPError) as error:
                 urllib.request.urlopen(refused, timeout=3)
             assert error.value.code == 403
-        preflight = urllib.request.Request(url, method="OPTIONS", headers={"Origin": medula_watcher.MEDULA_ORIGIN})
+        preflight = urllib.request.Request(url, method="OPTIONS", headers={"Origin": allowed_origin})
         with urllib.request.urlopen(preflight, timeout=3) as response:
-            assert response.headers["Access-Control-Allow-Origin"] == medula_watcher.MEDULA_ORIGIN
+            assert response.headers["Access-Control-Allow-Origin"] == allowed_origin
             assert "X-Medula-Key" in response.headers["Access-Control-Allow-Headers"]
         assert not received_texts
         with urllib.request.urlopen(req, timeout=3) as resp:
