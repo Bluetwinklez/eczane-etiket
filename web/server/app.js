@@ -75,6 +75,18 @@ function oturumAnahtari() {
 }
 
 app.set('trust proxy', process.env.TRUST_PROXY === '1');
+app.disable('x-powered-by');
+// Guvenlik basliklari: baska sitede cerceve icinde acilma (clickjacking), MIME tahmini ve
+// adres sizdirmaya karsi. Kamera yalnizca kendi sayfalarimizda (barkod okuma) kullanilabilir.
+app.use((req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('X-Frame-Options', 'SAMEORIGIN');
+  res.set('Content-Security-Policy', "frame-ancestors 'self'");
+  res.set('Referrer-Policy', 'same-origin');
+  res.set('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  if (process.env.COOKIE_SECURE === '1') res.set('Strict-Transport-Security', 'max-age=15552000');
+  next();
+});
 app.use(express.json({ limit: '10mb' }));
 app.use(
   session({
