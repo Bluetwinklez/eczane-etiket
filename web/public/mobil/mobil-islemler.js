@@ -2,7 +2,7 @@
 // mobil.js'ten ONCE yuklenir ve window.EczamEklenti(M) ile ekranlari kaydeder; M, cekirdegin yardimcilarini verir.
 window.EczamEklenti = (M) => {
   'use strict';
-  const { $, esc, tl, svg, get, post, put, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, urunKarti, barkodCoz, kameraBaslat } = M;
+  const { $, esc, tl, svg, get, post, put, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat } = M;
   const yonetici = () => ['admin', 'eczaci'].includes(oturum.kullanici.rol);
   const bos = (m) => `<div class="bos-kart">${m}</div>`;
   const listeKart = (satirlar) => `<div class="kart bg-krem liste-kart">${satirlar}</div>`;

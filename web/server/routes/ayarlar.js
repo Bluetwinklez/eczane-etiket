@@ -12,7 +12,7 @@ function isletmeAyarlari() {
   let kayitli = {};
   try {
     kayitli = ham ? JSON.parse(ham) : {};
-  } catch (e) {
+  } catch {
     kayitli = {};
   }
   return { ...VARSAYILAN, ...kayitli };

@@ -17,7 +17,7 @@
           <h3>Bulut Yedeği (OneDrive / Google Drive / Dropbox)</h3>
           <p class="form-ipucu">Günlük yedeğin şifreli bir kopyası bilgisayardaki bulut eşitleme klasörüne yazılır; OneDrive / Google Drive / Dropbox programı onu buluta taşır. Bilgisayar bozulsa bile yedek bulutta kalır. Şifre bu bilgisayarda saklanır, yedeğin içine yazılmaz — <b>şifreyi bir yere not edin</b>, geri yüklerken gerekir.</p>
           <div class="form-grid">
-            <div style="grid-column:1/-1"><label>Klasör</label><input id="bu-klasor" placeholder="C:\Users\Ad\OneDrive\Eczam Yedekleri" /><div id="bu-adaylar" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"></div></div>
+            <div style="grid-column:1/-1"><label>Klasör</label><input id="bu-klasor" placeholder="C:\\Users\\Ad\\OneDrive\\Eczam Yedekleri" /><div id="bu-adaylar" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"></div></div>
             <div><label>Yedek şifresi</label><input id="bu-sifre" type="password" autocomplete="new-password" placeholder="En az 8 karakter" /><small id="bu-sifre-durum" class="form-ipucu"></small></div>
             <div><label>Saklanacak yedek</label><input id="bu-sakla" type="number" min="1" max="365" /></div>
             <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" id="bu-aktif" style="width:auto" /> Bulut yedeği açık</label></div>

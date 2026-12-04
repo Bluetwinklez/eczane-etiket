@@ -160,7 +160,7 @@ function dosyadanFatura(tampon) {
     if (!ad) throw new Error('ZIP içinde XML fatura bulunamadı');
     return faturaCoz(dosyaOku(tampon, dosyalar, ad));
   }
-  return faturaCoz(tampon.toString('utf8').replace(/^﻿/, ''));
+  return faturaCoz(tampon.toString('utf8').replace(/^\uFEFF/, ''));
 }
 
 module.exports = { xmlAgac, faturaCoz, dosyadanFatura };

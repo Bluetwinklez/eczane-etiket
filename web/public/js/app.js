@@ -276,7 +276,7 @@ async function init() {
       return;
     }
     CURRENT_USER = user;
-  } catch (e) {
+  } catch {
     return; // Api.get zaten login sayfasina yonlendirir
   }
 

@@ -1,3 +1,4 @@
+/* exported AnaSayfaView */
 // Ana sayfa (gosterge paneli): KPI kutulari, son satislar, kategori radari,
 // 7 gunluk trend (bu hafta / gecen hafta), ekip ve aylik hedef kartlari.
 const AnaSayfaView = (() => {
@@ -506,7 +507,7 @@ const AnaSayfaView = (() => {
     container.querySelector('#hizli-ara').addEventListener('submit', (e) => {
       e.preventDefault();
       const deger = container.querySelector('#hizli-ara-input').value.trim();
-      try { sessionStorage.setItem('eczanem-arama-seed', deger); } catch (err) {}
+      try { sessionStorage.setItem('eczanem-arama-seed', deger); } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
       location.hash = '#ilaclar';
     });
   }
@@ -516,7 +517,7 @@ const AnaSayfaView = (() => {
   function gorunum() {
     try {
       return localStorage.getItem(GORUNUM_ANAHTARI) === 'klasik' ? 'klasik' : 'gosterge';
-    } catch (e) {
+    } catch {
       return 'gosterge';
     }
   }
@@ -531,7 +532,7 @@ const AnaSayfaView = (() => {
         if (b.dataset.g === aktif) return;
         try {
           localStorage.setItem(GORUNUM_ANAHTARI, b.dataset.g);
-        } catch (e) {}
+        } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
         render(container);
       })
     );

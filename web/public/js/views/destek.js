@@ -70,7 +70,7 @@
         try {
           await kopyala(alan.value, alan);
           UI.toast('Rapor kopyalandı; destek sohbetine yapıştırın', 'success');
-        } catch (err) {
+        } catch {
           alan.focus();
           alan.select();
           UI.toast('Otomatik kopyalanamadı; seçili metni Ctrl+C ile kopyalayın', 'error');

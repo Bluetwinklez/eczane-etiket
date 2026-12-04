@@ -20,7 +20,7 @@
     return Math.min(ust, Math.max(0, Number(el.value) || 0));
   }
 
-  function sepetiCiz(container) {
+  function sepetiCiz() {
     const liste = document.getElementById('sepet-liste');
     liste.innerHTML = sepet.length
       ? sepet
@@ -86,7 +86,7 @@
       panel.innerHTML = satirlar.length
         ? satirlar.join('') + '<p class="form-ipucu">Uyarılar sınırlı bir örnek veri setine dayanır; eczacı değerlendirmesinin yerini tutmaz.</p>'
         : '';
-    } catch (err) {
+    } catch {
       // Etkilesim kontrolu satisi engellemez
     }
   }
@@ -127,7 +127,7 @@
   let ekranKanali = null;
   try {
     ekranKanali = 'BroadcastChannel' in window ? new BroadcastChannel('eczam-musteri-ekrani') : null;
-  } catch (e) {
+  } catch {
     ekranKanali = null;
   }
   let ekranZamanlayici = null;
@@ -201,7 +201,7 @@
         }
       });
       toplamlariYaz(h);
-    } catch (err) {
+    } catch {
       // Onizleme hatasi satisi engellemez; satis sirasinda sunucu yine dogrular
     }
   }
@@ -286,7 +286,7 @@
   }
   window.KullanimEtiketleriAc = kullanimEtiketleriAc;
 
-  function sepeteEkle(ilac, container) {
+  function sepeteEkle(ilac) {
     const mevcut = sepet.find((k) => k.ilac_id === ilac.id);
     if (mevcut) {
       if (mevcut.adet < ilac.stok) mevcut.adet += 1;
@@ -307,11 +307,11 @@
         kullanim: ''
       });
     }
-    sepetiCiz(container);
+    sepetiCiz();
   }
 
   // Karekod okutulunca urunu sepete ekler; SKT'si gecmis kutunun satisini engeller
-  async function karekodIleEkle(metin, container) {
+  async function karekodIleEkle(metin) {
     try {
       const sonuc = await UI.karekodSorgula(metin);
       if (sonuc.seri_durum === 'satis') {
@@ -330,7 +330,7 @@
         UI.toast(`${sonuc.ilac.ad}: kutunun SKT'si geçmiş (${sonuc.karekod.skt}). Satılamaz!`, 'error');
         return;
       }
-      sepeteEkle(sonuc.ilac, container);
+      sepeteEkle(sonuc.ilac);
       if (sonuc.karekod.seri_no) sepetKarekod.push({ kod: metin.trim(), ilac_id: sonuc.ilac.id });
       const bilgi = [sonuc.karekod.parti_no && `Parti ${sonuc.karekod.parti_no}`, sonuc.karekod.skt && `SKT ${sonuc.karekod.skt}`]
         .filter(Boolean)
@@ -342,7 +342,7 @@
   }
 
   // Stokta olmayan urun icin ayni etken maddeli muadilleri listeler
-  async function muadilleriGoster(ilacId, container) {
+  async function muadilleriGoster(ilacId) {
     const ilac = sonAramaSonuclari.find((i) => i.id === ilacId);
     try {
       const liste = await Api.get(`/api/ilaclar/${ilacId}/muadiller`);
@@ -368,7 +368,7 @@
         const btn = e.target.closest('[data-ekle]');
         if (!btn) return;
         const m = liste.find((x) => x.id === Number(btn.dataset.ekle));
-        sepeteEkle(m, container);
+        sepeteEkle(m);
         UI.closeModal(modal);
         UI.toast(`${m.ad} sepete eklendi`, 'success');
       });
@@ -519,12 +519,12 @@
         </div>
       `;
 
-      sepetiCiz(container);
+      sepetiCiz();
       aramaSonuclariniCiz('');
       // Ilac karti / kategori gezgininden "Sepete ekle" ile gelen urunler
       for (const id of window.EczamSecim ? window.EczamSecim.sepetBekleyenleriAl() : []) {
         try {
-          sepeteEkle(await Api.get('/api/ilaclar/' + id), container);
+          sepeteEkle(await Api.get('/api/ilaclar/' + id));
         } catch (err) {
           UI.toast(err.message, 'error');
         }
@@ -543,11 +543,11 @@
               UI.toast(product.ad + ' sepete eklenmedi. Stok ve tekrarlanan satırı kontrol edin.', 'error');
               continue;
             }
-            sepeteEkle(product, container);
+            sepeteEkle(product);
             Object.assign(sepet.find(k => k.ilac_id === row.id), {adet: row.adet, kullanim: row.kullanim});
           } catch (err) { UI.toast(err.message, 'error'); }
         }
-        sepetiCiz(container);
+        sepetiCiz();
       }
       let aramaTimer;
       const aramaInput = document.getElementById('pos-arama');
@@ -562,20 +562,20 @@
         if (UI.karekodaBenziyor(aramaInput.value)) {
           e.preventDefault();
           clearTimeout(aramaTimer);
-          await karekodIleEkle(aramaInput.value, container);
+          await karekodIleEkle(aramaInput.value);
           aramaInput.value = '';
           return;
         }
         if (sonAramaSonuclari.length > 0) {
           e.preventDefault();
-          sepeteEkle(sonAramaSonuclari[0], container);
+          sepeteEkle(sonAramaSonuclari[0]);
         }
       });
 
       container.querySelectorAll('[data-hizli]').forEach((b) =>
         b.addEventListener('click', () => {
           const u = hizliUrunler.find((x) => x.id === Number(b.dataset.hizli));
-          if (u) sepeteEkle(u, container);
+          if (u) sepeteEkle(u);
         })
       );
 
@@ -614,13 +614,13 @@
       document.getElementById('arama-tbody').addEventListener('click', (e) => {
         const muadilBtn = e.target.closest('[data-muadil]');
         if (muadilBtn) {
-          muadilleriGoster(Number(muadilBtn.dataset.muadil), container);
+          muadilleriGoster(Number(muadilBtn.dataset.muadil));
           return;
         }
         const tr = e.target.closest('tr[data-id]');
         if (!tr) return;
         const ilac = sonAramaSonuclari.find((i) => i.id === Number(tr.dataset.id));
-        if (ilac) sepeteEkle(ilac, container);
+        if (ilac) sepeteEkle(ilac);
       });
 
       document.getElementById('sepet-liste').addEventListener('input', (e) => {
@@ -633,17 +633,17 @@
         let val = Number(e.target.value) || 1;
         val = Math.max(1, Math.min(val, sepet[idx].mevcutStok));
         sepet[idx].adet = val;
-        sepetiCiz(container);
+        sepetiCiz();
       });
 
       document.getElementById('sepet-liste').addEventListener('click', (e) => {
         const btn = e.target.closest('button[data-action="cikar"]');
         if (!btn) return;
         sepet.splice(Number(btn.dataset.idx), 1);
-        sepetiCiz(container);
+        sepetiCiz();
       });
 
-      document.getElementById('pos-indirim').addEventListener('input', () => sepetiCiz(container));
+      document.getElementById('pos-indirim').addEventListener('input', () => sepetiCiz());
       document.getElementById('pos-odeme').addEventListener('change', () => {
         karmaGuncelle();
         onizlemeGuncelle();
@@ -865,7 +865,7 @@
             try {
               await navigator.clipboard.writeText(modal.querySelector('#me-adres').value);
               UI.toast('Adres kopyalandı', 'success');
-            } catch (err) {
+            } catch {
               modal.querySelector('#me-adres').select();
             }
           }
@@ -940,7 +940,7 @@
               document.getElementById('pos-odeme').value = veri.odeme_tipi || 'nakit';
               document.getElementById('pos-indirim').value = veri.indirim_yuzdesi || 0;
               document.getElementById('pos-recete').checked = Boolean(veri.sgk_recete);
-              sepetiCiz(container);
+              sepetiCiz();
               bekleyenSayisiniGuncelle();
               UI.toast('Sepet geri alındı', 'success');
             } catch (err) {

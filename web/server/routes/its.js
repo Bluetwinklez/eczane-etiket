@@ -100,7 +100,7 @@ function ayiracBul(satir) {
 
 // "GTIN;Adet" benzeri metni cozer; adet kolonu yoksa her satir bir kutu sayilir
 function itsListesiCoz(metin) {
-  const satirlar = String(metin || '').replace(/^﻿/, '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const satirlar = String(metin || '').replace(/^\uFEFF/, '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
   if (!satirlar.length) return { hata: 'Liste boş' };
   const ayirac = ayiracBul(satirlar[0]);
   const hucreler = satirlar.map((s) => s.split(ayirac).map((h) => h.trim().replace(/^"|"$/g, '')));

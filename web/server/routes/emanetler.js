@@ -76,7 +76,7 @@ router.post('/', (req, res) => {
     stokDegistir(ilac.id, req.user.sube_id, yon === 'alinan' ? adet : -adet, `Emanet #${id} ${yon === 'alinan' ? '<- ' : '-> '}${ad}`);
     db.exec('COMMIT');
     res.status(201).json(db.prepare('SELECT * FROM emanetler WHERE id = ?').get(id));
-  } catch (err) {
+  } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'Emanet kaydedilemedi' });
   }
@@ -101,7 +101,7 @@ router.post('/:id/kapat', (req, res) => {
     }
     db.prepare("UPDATE emanetler SET durum = 'kapandi', kapanis_sekli = ?, kapanis_tarihi = datetime('now') WHERE id = ?").run(sekil, e.id);
     db.exec('COMMIT');
-  } catch (err) {
+  } catch {
     db.exec('ROLLBACK');
     return res.status(500).json({ error: 'Emanet kapatılamadı' });
   }

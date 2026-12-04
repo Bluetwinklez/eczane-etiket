@@ -407,7 +407,7 @@
         if (q && UI.karekodaBenziyor(q)) {
           try {
             q = (await UI.karekodSorgula(q)).karekod.barkod;
-          } catch (err) {
+          } catch {
             /* cozulemezse oldugu gibi ara */
           }
         }

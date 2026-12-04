@@ -205,7 +205,7 @@ router.post('/', (req, res) => {
     }
     db.exec('COMMIT');
     res.status(201).json(kabulGetir(kabulId));
-  } catch (err) {
+  } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'Mal kabul kaydedilemedi' });
   }

@@ -148,7 +148,7 @@ router.post('/derma-siniflandir', yonetici, (req, res) => {
         yaz.run(o.tahmin.ana, o.tahmin.alt, o.id);
       }
       db.exec('COMMIT');
-    } catch (err) {
+    } catch {
       db.exec('ROLLBACK');
       return res.status(500).json({ error: 'Sınıflandırma kaydedilemedi' });
     }
@@ -498,7 +498,7 @@ router.put('/:id', yonetici, (req, res) => {
     fiyatHareketiYaz(ilac.id, { imalatci_fiyati: yeni.imalatci_fiyati, depocu_fiyati: yeni.depocu_fiyati, kamu_fiyati: yeni.kamu_fiyati, kamu_odenecek: yeni.kamu_odenecek, kurum_iskontosu: yeni.kurum_iskontosu },
       bugun(), 'elle giriş');
     db.exec('COMMIT');
-  } catch (err) {
+  } catch {
     db.exec('ROLLBACK');
     return res.status(500).json({ error: 'Kaydedilemedi' });
   }
