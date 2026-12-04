@@ -207,7 +207,7 @@ router.post('/', (req, res) => {
     const siparis = db.prepare('SELECT * FROM siparisler WHERE id = ?').get(siparisId);
     const kalemlerSonuc = db.prepare('SELECT * FROM siparis_kalemleri WHERE siparis_id = ?').all(siparisId);
     res.status(201).json({ ...siparis, kalemler: kalemlerSonuc });
-  } catch (err) {
+  } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'Sipariş oluşturulamadı' });
   }
@@ -257,7 +257,7 @@ router.put('/:id/durum', (req, res) => {
       }
       db.prepare('UPDATE siparisler SET durum=?, teslim_tarihi=datetime(\'now\') WHERE id=?').run(durum, req.params.id);
       db.exec('COMMIT');
-    } catch (err) {
+    } catch {
       db.exec('ROLLBACK');
       return res.status(500).json({ error: 'Teslim alınamadı' });
     }

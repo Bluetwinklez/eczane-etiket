@@ -17,14 +17,14 @@
     try {
       const v = localStorage.getItem(key);
       return v === null ? varsayilan : JSON.parse(v);
-    } catch (e) {
+    } catch {
       return varsayilan;
     }
   };
   const yerelYaz = (key, v) => {
     try {
       localStorage.setItem(key, JSON.stringify(v));
-    } catch (e) {}
+    } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
   };
 
   const IKON = {
@@ -108,7 +108,7 @@
     const zaman = setTimeout(() => kontrol.abort(), 15000);
     try {
       res = await fetch(url, secenek);
-    } catch (e) {
+    } catch {
       cevrimiciMi = false;
       if (yontem === 'GET' && onbellek) {
         const kayit = yerel('onb:' + url, null);
@@ -411,7 +411,7 @@
     try {
       cikisYapildi = sessionStorage.getItem('eczam:cikis') === '1';
       sessionStorage.removeItem('eczam:cikis');
-    } catch (e) {}
+    } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     const otomatikDemo = !cikisYapildi;
     const demoForm = $('#giris-form');
     async function girisYap() {
@@ -606,7 +606,7 @@
         ilac.etken_madde ? get(`/api/ilaclar/${ilac.id}/muadiller`).catch(() => []) : [],
         get(`/api/ilaclar/${ilac.id}/analiz`, { onbellek: true }).catch(() => null)
       ]);
-    } catch (e) {}
+    } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     const hizHtml = () => {
       if (!analiz) return '';
       const en = Math.max(1, ...analiz.haftalik);
@@ -718,7 +718,7 @@
       try {
         const k = yerel('onb:/api/ilaclar', null);
         if (k) liste = k.veri;
-      } catch (e2) {}
+      } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
       yuklemeHatasi = e.message;
     }
     const sktIdler = uyari ? new Set((uyari.skt_yaklasan || []).map((x) => x.ilac_id || x.id)) : null;
@@ -796,7 +796,7 @@
         flash.hidden = false;
         flash.onclick = async () => {
           try { await track.applyConstraints({ advanced: [{ torch: !lit }] }); lit = !lit; flash.textContent = lit ? 'Fener kapat' : 'Fener aç'; }
-          catch (e) { toast('Fener bu kamerada kullanılamıyor'); }
+          catch { toast('Fener bu kamerada kullanılamıyor'); }
         };
       }
       const zoom = $('[data-zoom]', kamera);
@@ -806,7 +806,7 @@
         zoom.value = track.getSettings().zoom || caps.zoom.min;
         zoom.onchange = async () => {
           try { await track.applyConstraints({ advanced: [{ zoom: Number(zoom.value) }] }); }
-          catch (e) { toast('Yakınlaştırma uygulanamadı'); }
+          catch { toast('Yakınlaştırma uygulanamadı'); }
         };
       }
       return durdur;
@@ -918,7 +918,7 @@
         };
         $('#qr-kopyala', perde).onclick = async () => {
           try { await navigator.clipboard.writeText(metin); toast('Kod kopyalandı'); }
-          catch (e) { $('#qr-metin', perde).select(); toast('Seçili metni kopyalayın'); }
+          catch { $('#qr-metin', perde).select(); toast('Seçili metni kopyalayın'); }
         };
     };
     const okundu = async (metin) => {
@@ -1181,10 +1181,10 @@
       if (kuyrukOku().length && !window.confirm('Gönderilmemiş kayıtlar var. Çıkış yaparsanız bu cihazdaki bekleyen kayıtlar silinecek. Devam edilsin mi?')) return;
       if (kuyrukIslemi) await kuyrukIslemi;
       taramayiDurdur();
-      try { await post('/api/auth/logout'); } catch (e) {}
+      try { await post('/api/auth/logout'); } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
       cihazVerileriniTemizle();
       oturum.kullanici = null;
-      try { sessionStorage.setItem('eczam:cikis', '1'); } catch (e) {}
+      try { sessionStorage.setItem('eczam:cikis', '1'); } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
       window.location.replace(location.pathname + '#/giris');
     };
     const sunucuDugme = $('#p-sunucu');

@@ -32,7 +32,7 @@
       try {
         musteriId = Number(sessionStorage.getItem('eczam:takip-musteri')) || null;
         sessionStorage.removeItem('eczam:takip-musteri');
-      } catch (e) {
+      } catch {
         /* yoksa secim bos baslar */
       }
       const musteriSecenek = (secili) => `<option value="">— müşteri seçin —</option>${musteriler.map((m) => `<option value="${m.id}" ${secili === m.id ? 'selected' : ''}>${UI.esc(m.ad_soyad)}${m.telefon ? ' · ' + UI.esc(m.telefon) : ''}</option>`).join('')}`;
@@ -166,7 +166,7 @@
         hedef.onclick = async (e) => {
           const sut = e.target.closest('[data-sut]');
           if (sut) {
-            try { sessionStorage.setItem('eczam:sut-ara', sut.dataset.sut); } catch (err) { /* arama bos acilir */ }
+            try { sessionStorage.setItem('eczam:sut-ara', sut.dataset.sut); } catch { /* arama bos acilir */ }
             location.hash = '#sut';
             return;
           }

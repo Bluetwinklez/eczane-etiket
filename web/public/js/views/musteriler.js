@@ -274,7 +274,7 @@
         } else if (btn.dataset.action === 'takip') {
           try {
             sessionStorage.setItem('eczam:takip-musteri', String(btn.dataset.id));
-          } catch (e) {
+          } catch {
             /* secim olmadan acilir */
           }
           location.hash = '#hasta-takip';

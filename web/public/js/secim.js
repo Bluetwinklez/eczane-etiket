@@ -5,7 +5,7 @@
   const oku = (k) => {
     try {
       return JSON.parse(sessionStorage.getItem(k) || 'null');
-    } catch (e) {
+    } catch {
       return bellek[k] || null;
     }
   };
@@ -13,7 +13,7 @@
     bellek[k] = v;
     try {
       sessionStorage.setItem(k, JSON.stringify(v));
-    } catch (e) {
+    } catch {
       /* bellekte kalir */
     }
   };

@@ -1,3 +1,4 @@
+/* exported BildirimMerkezi */
 // Ust bardaki zil: dikkat gerektiren isleri toplar, 60 sn'de bir ve sayfa degisince yenilenir
 const BildirimMerkezi = (function () {
   const SIMGE = { danger: '⛔', warn: '⚠️', ok: '✅', info: 'ℹ️' };
@@ -25,7 +26,7 @@ const BildirimMerkezi = (function () {
   async function yenile() {
     try {
       son = await Api.get('/api/bildirim-merkezi');
-    } catch (err) {
+    } catch {
       return;
     }
     const rozet = document.getElementById('zil-sayi');

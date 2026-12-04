@@ -54,7 +54,7 @@ router.get('/durum', requireRole('admin'), (req, res) => {
   let yedekler = [];
   try {
     yedekler = otomatikYedekleriListele();
-  } catch (e) {
+  } catch {
     yedekler = [];
   }
   res.json({

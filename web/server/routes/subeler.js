@@ -55,7 +55,7 @@ router.delete('/:id', requireRole('admin'), (req, res) => {
   try {
     db.prepare('DELETE FROM subeler WHERE id = ?').run(req.params.id);
     res.status(204).end();
-  } catch (err) {
+  } catch {
     res.status(409).json({ error: 'Bu şubeye ait satış veya kullanıcı kayıtları olduğu için silinemedi' });
   }
 });

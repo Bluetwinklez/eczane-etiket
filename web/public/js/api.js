@@ -1,3 +1,4 @@
+/* exported Api */
 const Api = (function () {
   async function request(method, url, body) {
     const opts = {
@@ -12,7 +13,7 @@ const Api = (function () {
     let res;
     try {
       res = await fetch(url, opts);
-    } catch (err) {
+    } catch {
       // Ag hatasi: sunucuya ulasilamiyor (baglanti bandi gosterilir)
       window.dispatchEvent(new CustomEvent('eczanem:baglanti', { detail: { var: false } }));
       throw new Error('Sunucuya ulaşılamıyor; bağlantıyı kontrol edin');

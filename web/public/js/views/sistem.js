@@ -19,7 +19,7 @@
     let b;
     try {
       b = await Api.get('/api/asistan/baglanti');
-    } catch (e) {
+    } catch {
       return; // yonetici degilse kart gosterilmez
     }
     kart.hidden = false;

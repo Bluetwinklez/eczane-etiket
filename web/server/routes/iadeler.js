@@ -201,7 +201,7 @@ router.post('/', (req, res) => {
     const iade = db.prepare('SELECT * FROM iadeler WHERE id = ?').get(iadeId);
     const iadeKalemleri = db.prepare('SELECT * FROM iade_kalemleri WHERE iade_id = ?').all(iadeId);
     res.status(201).json({ ...iade, kalemler: iadeKalemleri });
-  } catch (err) {
+  } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'İade kaydedilemedi' });
   }
