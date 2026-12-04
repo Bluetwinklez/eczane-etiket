@@ -4,7 +4,9 @@ window.EczamEklenti = (M) => {
   'use strict';
   const { $, esc, tl, svg, get, post, put, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, urunKarti, barkodCoz, kameraBaslat } = M;
   const yonetici = () => ['admin', 'eczaci'].includes(oturum.kullanici.rol);
-  const bos = (m) => `<p class="alt-yazi" style="margin:8px 0">${m}</p>`;
+  const bos = (m) => `<div class="bos-kart">${m}</div>`;
+  const listeKart = (satirlar) => `<div class="kart bg-krem liste-kart">${satirlar}</div>`;
+  const ondalik = (n) => (Number(n) || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
   const baslik = (m) => `<h3 style="font-family:var(--font-baslik);margin:18px 0 4px">${m}</h3>`;
   const tarihKisa = (t) => (t ? String(t).slice(0, 10).split('-').reverse().join('.') : '—');
   const hataMesaji = (e) => (e.cevrimdisi ? 'Bu işlem için internet bağlantısı gerekir.' : e.message);
@@ -35,7 +37,7 @@ window.EczamEklenti = (M) => {
         sonuc.innerHTML = liste.length
           ? liste
               .slice(0, 6)
-              .map((i) => `<button class="satir" data-id="${i.id}" type="button" style="width:100%;background:none;border:none;text-align:left;font-size:inherit;cursor:pointer"><div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)} · stok ${i.stok}</small></div><span class="rozet">Ekle</span></button>`)
+              .map((i) => `<button class="satir" data-id="${i.id}" type="button"><div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)} · stok ${i.stok}</small></div><span class="rozet">Ekle</span></button>`)
               .join('')
           : bos('Ürün bulunamadı');
         sonuc.querySelectorAll('[data-id]').forEach((b) =>
@@ -106,16 +108,16 @@ window.EczamEklenti = (M) => {
       ${baslik(`Stoğu bitiyor${o.bitmek_uzere_toplam > o.bitmek_uzere.length ? ` (${o.bitmek_uzere_toplam})` : ''}`)}
       ${
         o.bitmek_uzere.length
-          ? o.bitmek_uzere
-              .map((b) => `<div class="satir"><div class="ad">${esc(b.ad)}<small>Stok ${b.stok} · günde ~${b.gunluk_ortalama} · önerilen sipariş ${b.onerilen_adet}</small></div><span class="rozet ${durum[b.durum][1]}">${durum[b.durum][0]}${b.durum === 'yakinda' ? ` · ${b.yetecek_gun} gün` : ''}</span></div>`)
-              .join('')
+          ? listeKart(o.bitmek_uzere
+              .map((b) => `<div class="satir"><div class="ad">${esc(b.ad)}<small>Stok ${b.stok} · günde ~${ondalik(b.gunluk_ortalama)} · önerilen sipariş ${b.onerilen_adet}</small></div><span class="rozet ${durum[b.durum][1]}">${durum[b.durum][0]}${b.durum === 'yakinda' ? ` · ${b.yetecek_gun} gün` : ''}</span></div>`)
+              .join(''))
           : bos('Stoklar rahat görünüyor 👍')
       }
       ${yonetici() && o.bitmek_uzere.length ? `<button class="hap siyah" id="o-siparis" style="margin-top:12px">Siparişe çevir (${o.bitmek_uzere.length} ürün)</button><a class="hap" style="display:block;text-align:center;text-decoration:none;margin-top:10px" href="#/siparisler">Siparişlere git</a>` : ''}
       ${baslik('SKT için öneri')}
       ${
         o.skt_indirim.length
-          ? o.skt_indirim
+          ? listeKart(o.skt_indirim
               .map((x) =>
                 x.tur === 'dolmus'
                   ? `<div class="satir"><div class="ad">${esc(x.ad)}<small>${x.parti_no ? 'Parti ' + esc(x.parti_no) : 'Partisiz'} · ${x.miktar} adet · SKT ${tarihKisa(x.skt)}</small></div><span class="rozet kirmizi">Süresi geçti</span></div>`
@@ -127,10 +129,10 @@ window.EczamEklenti = (M) => {
                           : `<span class="rozet sari">%${x.onerilen_indirim} indirim</span>`
                     }</div>`
               )
-              .join('')
+              .join(''))
           : bos('Yaklaşan riskli parti yok')
       }
-      ${o.olu_stok.adet ? `${baslik('Ölü stok')}<p class="alt-yazi">${o.olu_stok.adet} ürün ${o.olu_stok.gun} gündür satılmadı. Bağlı sermaye: <b>${tl(o.olu_stok.bagli_sermaye)}</b></p>${o.olu_stok.ilk.map((u) => `<div class="satir"><div class="ad">${esc(u.ad)}<small>Stok ${u.stok}</small></div><span class="rozet">${tl(u.bagli_sermaye)}</span></div>`).join('')}` : ''}`,
+      ${o.olu_stok.adet ? `${baslik('Ölü stok')}<p class="alt-yazi">${o.olu_stok.adet} ürün ${o.olu_stok.gun} gündür satılmadı. Bağlı sermaye: <b>${tl(o.olu_stok.bagli_sermaye)}</b></p>${listeKart(o.olu_stok.ilk.map((u) => `<div class="satir"><div class="ad">${esc(u.ad)}<small>Stok ${u.stok}</small></div><span class="rozet">${tl(u.bagli_sermaye)}</span></div>`).join(''))}` : ''}`,
       { geri: true }
     );
     const siparisDugme = $('#o-siparis');
@@ -145,7 +147,7 @@ window.EczamEklenti = (M) => {
         if (!tedarikciler.length) return toast('Önce bir tedarikçi tanımlayın (bilgisayardan)');
         const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);margin:0 0 6px">Sipariş taslağı</h2>
           <p class="alt-yazi">${o.bitmek_uzere.length} ürün önerilen adetlerle siparişe eklenecek. Tedarikçiyi seçin:</p>
-          ${tedarikciler.map((t) => `<button class="satir" data-ted="${t.id}" style="width:100%;background:none;border:none;text-align:left;font-size:inherit;cursor:pointer"><div class="ad">${esc(t.firma_adi)}<small>${esc(t.yetkili || t.telefon || '')}</small></div><span class="rozet">Seç</span></button>`).join('')}
+          ${tedarikciler.map((t) => `<button class="satir" data-ted="${t.id}"><div class="ad">${esc(t.firma_adi)}<small>${esc(t.yetkili || t.telefon || '')}</small></div><span class="rozet">Seç</span></button>`).join('')}
           <button class="hap" id="o-vazgec" style="width:100%;margin-top:12px">Vazgeç</button>`);
         $('#o-vazgec', perde).onclick = () => perde.remove();
         perde.querySelectorAll('[data-ted]').forEach(
@@ -347,7 +349,7 @@ window.EczamEklenti = (M) => {
       try {
         const liste = (await get('/api/musteriler' + (q ? '?q=' + encodeURIComponent(q) : ''), { onbellek: true })).slice(0, 8);
         $('#ms-liste', perde).innerHTML = liste.length
-          ? liste.map((m) => `<button class="satir" data-id="${m.id}" type="button" style="width:100%;background:none;border:none;text-align:left;font-size:inherit;cursor:pointer"><div class="ad">${esc(m.ad_soyad)}<small>${esc(m.telefon || '—')}</small></div></button>`).join('')
+          ? liste.map((m) => `<button class="satir" data-id="${m.id}" type="button"><div class="ad">${esc(m.ad_soyad)}<small>${esc(m.telefon || '—')}</small></div></button>`).join('')
           : bos('Müşteri bulunamadı');
         $('#ms-liste', perde).querySelectorAll('[data-id]').forEach(
           (b) =>
@@ -388,15 +390,15 @@ window.EczamEklenti = (M) => {
           const toplam = f.reduce((t, m) => t + Math.max(0, m.bakiye || 0), 0);
           liste.innerHTML =
             `${cevrimdisiNot(yanit)}<div class="kart bg-mercan" style="padding:14px 16px"><h2>Toplam alacak</h2><div class="tutar">${tl(toplam)}</div><div class="fark">${f.length} müşteri</div></div>` +
-            (f.length
-              ? f.filter((m) => m.bakiye > 0.001).map((m) => `<button class="satir" data-id="${m.id}" style="width:100%;background:none;border:none;text-align:left;font-size:inherit;cursor:pointer"><div class="ad">${esc(m.ad_soyad)}<small>${esc(m.telefon || '—')}${m.bekleyen_gun ? ` · ${m.bekleyen_gun} gündür bekliyor` : ''}</small></div><span class="rozet kirmizi">${tl(m.bakiye)}</span></button>`).join('')
+            (f.some((m) => m.bakiye > 0.001)
+              ? listeKart(f.filter((m) => m.bakiye > 0.001).map((m) => `<button class="satir" data-id="${m.id}"><div class="ad">${esc(m.ad_soyad)}<small>${esc(m.telefon || '—')}${m.bekleyen_gun ? ` · ${m.bekleyen_gun} gündür bekliyor` : ''}</small></div><span class="rozet kirmizi">${tl(m.bakiye)}</span></button>`).join(''))
               : bos('Veresiye borcu olan müşteri yok 🎉'));
         } else {
           const m = await get('/api/musteriler' + (q ? '?q=' + encodeURIComponent(q) : ''), { onbellek: true });
           liste.innerHTML =
             cevrimdisiNot(m) +
             (m.length
-              ? m.slice(0, 40).map((x) => `<button class="satir" data-id="${x.id}" style="width:100%;background:none;border:none;text-align:left;font-size:inherit;cursor:pointer"><div class="ad">${esc(x.ad_soyad)}<small>${esc(x.telefon || '—')}</small></div>${x.puan ? `<span class="rozet">${x.puan} puan</span>` : ''}</button>`).join('')
+              ? listeKart(m.slice(0, 40).map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">${esc(x.ad_soyad)}<small>${esc(x.telefon || '—')}</small></div>${x.puan ? `<span class="rozet">${x.puan} puan</span>` : ''}</button>`).join(''))
               : bos('Müşteri bulunamadı'));
         }
         liste.querySelectorAll('[data-id]').forEach((b) => (b.onclick = () => musteriKarti(Number(b.dataset.id))));
@@ -484,13 +486,13 @@ window.EczamEklenti = (M) => {
       liste.innerHTML =
         cevrimdisiNot(s) +
         (s.length
-          ? s
+          ? listeKart(s
               .slice(0, 40)
               .map((x) => {
                 const d = SIPARIS_DURUM[x.durum] || [x.durum, ''];
-                return `<button class="satir" data-id="${x.id}" style="width:100%;background:none;border:none;text-align:left;font-size:inherit;cursor:pointer"><div class="ad">#${x.id} · ${esc(x.tedarikci_adi || '—')}<small>${tarihKisa(x.olusturma_tarihi)} · ${x.kalem_sayisi} kalem</small></div><span class="rozet ${d[1]}">${d[0]}</span></button>`;
+                return `<button class="satir" data-id="${x.id}"><div class="ad">#${x.id} · ${esc(x.tedarikci_adi || '—')}<small>${tarihKisa(x.olusturma_tarihi)} · ${x.kalem_sayisi} kalem</small></div><span class="rozet ${d[1]}">${d[0]}</span></button>`;
               })
-              .join('')
+              .join(''))
           : bos('Sipariş yok'));
       liste.querySelectorAll('[data-id]').forEach((b) => (b.onclick = () => siparisKarti(Number(b.dataset.id))));
     } catch (e) {
@@ -754,7 +756,7 @@ window.EczamEklenti = (M) => {
        <div class="kart bg-yesil"><h2>Net hasılat</h2><div class="tutar">${tl(o.net_hasilat)}</div>
          <div class="fark">${o.satis_adedi} satış · ${o.iade_adedi} iade</div></div>
        <div class="kart bg-mor"><h2>Net kâr</h2><div class="tutar">${tl(o.net_kar)}</div>
-         <div class="fark">Brüt kâr ${tl(o.brut_kar)} · marj %${o.brut_marj}</div></div>
+         <div class="fark">Brüt kâr ${tl(o.brut_kar)} · marj %${ondalik(o.brut_marj)}</div></div>
        <div class="kart bg-krem" style="padding:8px 16px">
          ${satir('Brüt hasılat', o.brut_hasilat)}${satir('Müşteri iadeleri', o.iade_tutari, 'kirmizi')}${satir('Satılan malın maliyeti', o.maliyet)}${satir('İşletme giderleri', o.isletme_giderleri, 'kirmizi')}
        </div>
@@ -792,7 +794,7 @@ window.EczamEklenti = (M) => {
        <div class="kart bg-krem" style="padding:8px 16px">${
          liste.length
            ? liste
-               .map((x) => `<button class="satir" data-id="${x.id}" style="width:100%;background:none;border:none;text-align:left;font-size:inherit;cursor:pointer"><div class="ad">Satış #${x.id}<small>${esc(String(x.tarih).slice(0, 16).replace('T', ' '))} · ${esc(x.musteri_adi || 'Perakende')} · ${esc(ODEME_ADI[x.odeme_tipi] || x.odeme_tipi)}</small></div><span class="rozet">${tl(x.toplam_tutar)}</span></button>`)
+               .map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">Satış #${x.id}<small>${esc(String(x.tarih).slice(0, 16).replace('T', ' '))} · ${esc(x.musteri_adi || 'Perakende')} · ${esc(ODEME_ADI[x.odeme_tipi] || x.odeme_tipi)}</small></div><span class="rozet">${tl(x.toplam_tutar)}</span></button>`)
                .join('')
            : bos('Son 7 günde satış yok')
        }</div>`,

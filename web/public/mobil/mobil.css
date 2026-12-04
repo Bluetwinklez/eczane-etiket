@@ -189,3 +189,27 @@ label.etiket { display: block; font-weight: 700; margin: 0 0 6px 6px; }
 .sayfa > h2:first-of-type, .sayfa > .urun-baslik { padding-right: 44px; }
 
 .kamera-araclar{position:absolute;bottom:12px;left:12px;right:12px;display:flex;gap:12px;align-items:center;z-index:2}.kamera-araclar label{background:#fff;color:#111;padding:8px;border-radius:12px}.kamera-araclar input{max-width:130px}
+
+/* ---- Dokunulabilir liste satirlari ve liste karti ---- */
+button.satir { width: 100%; background: none; border: none; border-top: 2px dashed rgba(17, 17, 17, 0.25); text-align: left; font-size: inherit; cursor: pointer; color: inherit; }
+button.satir:first-child { border-top: none; }
+button.satir:active { opacity: 0.6; }
+.liste-kart { padding: 6px 16px; }
+.liste-kart > .satir:first-child { padding-top: 12px; }
+
+/* ---- Bos durum karti ---- */
+.bos-kart { background: var(--krem); border: var(--k); border-radius: 22px; box-shadow: var(--golge-kucuk); padding: 22px 18px; text-align: center; font-weight: 700; margin: 8px 0 16px; }
+
+/* ---- Hizli islemler: ikon izgarasi ---- */
+.islem-izgara { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.islem {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 6px 12px; text-decoration: none; text-align: center;
+  background: var(--beyaz); border: var(--k); border-radius: 22px; box-shadow: var(--golge-kucuk); transition: transform 90ms ease, box-shadow 90ms ease;
+}
+.islem:active { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--cizgi); }
+.islem-ikon { width: 50px; height: 50px; border-radius: 16px; border: var(--k); display: inline-flex; align-items: center; justify-content: center; }
+.islem-ikon svg { width: 26px; height: 26px; }
+.islem-ad { font-weight: 800; font-size: 13.5px; line-height: 1.15; }
+
+/* ---- Alt gezinme: aktif sekme yokken ikonlar esit yayilir ---- */
+.alt-gezinme.aktifsiz a { flex: 1 1 0; }
