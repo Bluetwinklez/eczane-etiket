@@ -6,6 +6,7 @@
   const YEREL = (window.EczamDil && window.EczamDil.yerel) || 'tr-TR';
   const $ = (s, k = document) => k.querySelector(s);
   const esc = (m) => String(m ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ondalik = (n) => (Number(n) || 0).toLocaleString(YEREL, { maximumFractionDigits: 2 });
   const tl = (n) => (Number(n) || 0).toLocaleString(YEREL, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺';
   const tlKisa = (n) => {
     n = Number(n) || 0;
@@ -35,7 +36,16 @@
     geri: '<path d="m15 6-6 6 6 6"/>',
     menu: '<path d="M4 7h16M4 12h16M4 17h10"/>',
     ara: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
-    kapat: '<path d="M6 6l12 12M18 6 6 18"/>'
+    kapat: '<path d="M6 6l12 12M18 6 6 18"/>',
+    sepet: '<path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L21 8H6"/><circle cx="9" cy="20" r="1.2"/><circle cx="18" cy="20" r="1.2"/>',
+    kisi: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.6 2.6 3 5.2"/>',
+    liste: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/>',
+    kasa: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><circle cx="12" cy="14.5" r="2"/>',
+    iade: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+    hesap: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11h0M8 15h2M12 15h2M8 18h8"/>',
+    kamyon: '<path d="M2 6h11v10H2zM13 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/>',
+    siparis: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+    ampul: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3Z"/>'
   };
   const svg = (ad) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IKON[ad]}</svg>`;
 
@@ -247,9 +257,23 @@
   ];
   const ZEMIN = { ozet: 'var(--turuncu)', satis: 'var(--yesil)', tara: 'var(--mavi)', urunler: 'var(--sari)', bildirim: 'var(--pembe)', profil: 'var(--mor)', giris: 'var(--turuncu)' };
   let bildirimSayisi = 0;
+  // Ozet ekranindaki hizli islemler menusu (yetkili: yalnizca yonetici/eczaci)
+  const HIZLI_ISLEMLER = [
+    { k: 'hizli-satis', ad: 'Hızlı satış', ikon: 'sepet', renk: 'bg-mor' },
+    { k: 'musteriler', ad: 'Müşteriler', ikon: 'kisi', renk: 'bg-pembe' },
+    { k: 'kasa', ad: 'Günün kasası', ikon: 'kasa', renk: 'bg-yesil' },
+    { k: 'gorevler', ad: 'Görevler', ikon: 'liste', renk: 'bg-sari' },
+    { k: 'iade', ad: 'İade', ikon: 'iade', renk: 'bg-mercan', yetkili: true },
+    { k: 'muhasebe', ad: 'Muhasebe', ikon: 'hesap', renk: 'bg-mavi', yetkili: true },
+    { k: 'mal-kabul', ad: 'Mal kabul', ikon: 'kamyon', renk: 'bg-turuncu', yetkili: true },
+    { k: 'siparisler', ad: 'Siparişler', ikon: 'siparis', renk: 'bg-krem', yetkili: true },
+    { k: 'oneri', ad: 'Akıllı öneriler', ikon: 'ampul', renk: 'bg-yesil' }
+  ];
 
   function gezinmeCiz(aktif) {
     gezinme.hidden = false;
+    // Profil gibi sekmesi olmayan ekranlarda ikonlar esit yayilsin
+    gezinme.classList.toggle('aktifsiz', !SEKMELER.some((s) => s.k === aktif));
     gezinme.innerHTML = SEKMELER.map(
       (s) =>
         `<a href="#/${s.k}" class="${s.k === aktif ? 'aktif' : ''}" aria-label="${s.ad}" ${s.k === aktif ? 'aria-current="page"' : ''}>${svg(s.ikon)}<span>${s.ad}</span>${
@@ -405,24 +429,9 @@
           : ''
       }
       <h3 class="bolum-baslik">Hızlı işlemler</h3>
-      <div class="kart-ikili">
-        <a class="kart kart-dokun bg-mor" href="#/hizli-satis"><h2>Hızlı satış</h2><div class="fark" style="max-width:none">Sepete ekle, sat</div></a>
-        <a class="kart kart-dokun bg-pembe" href="#/musteriler"><h2>Müşteriler</h2><div class="fark" style="max-width:none">Veresiye, tahsilat</div></a>
-        <a class="kart kart-dokun bg-sari" href="#/gorevler"><h2>Görevler</h2><div class="fark" style="max-width:none">Yapılacaklar listesi</div></a>
-        <a class="kart kart-dokun bg-yesil" href="#/kasa"><h2>Günün kasası</h2><div class="fark" style="max-width:none">Nakit, kart, veresiye</div></a>
-        ${
-          ['admin', 'eczaci'].includes(oturum.kullanici.rol)
-            ? '<a class="kart kart-dokun bg-mercan" href="#/iade"><h2>İade</h2><div class="fark" style="max-width:none">Satıştan iade al</div></a><a class="kart kart-dokun bg-mor" href="#/muhasebe"><h2>Muhasebe</h2><div class="fark" style="max-width:none">Hasılat, kâr, borç</div></a>'
-            : ''
-        }
-        ${
-          ['admin', 'eczaci'].includes(oturum.kullanici.rol)
-            ? `<a class="kart kart-dokun bg-turuncu" href="#/mal-kabul"><h2>Mal kabul</h2><div class="fark" style="max-width:none">Gelen malı okut</div></a>
-               <a class="kart kart-dokun bg-krem" href="#/siparisler"><h2>Siparişler</h2><div class="fark" style="max-width:none">Durumları gör</div></a>`
-            : ''
-        }
-      </div>
-      <a class="kart kart-dokun bg-yesil" href="#/oneri" style="margin-top:14px"><h2>Akıllı öneriler</h2><div class="fark" style="max-width:none">Stok bitiş tahmini, SKT indirimi, gün sonu özeti</div></a>`
+      <nav class="islem-izgara" aria-label="Hızlı işlemler">${HIZLI_ISLEMLER.filter((x) => !x.yetkili || ['admin', 'eczaci'].includes(oturum.kullanici.rol))
+        .map((x) => `<a class="islem" href="#/${x.k}"><span class="islem-ikon ${x.renk}">${svg(x.ikon)}</span><span class="islem-ad">${x.ad}</span></a>`)
+        .join('')}</nav>`
     );
     uyg.querySelectorAll('[data-donem]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -509,7 +518,7 @@
         .map((h) => `<div title="${h}" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px"><small style="font-weight:700">${h}</small><div style="width:100%;height:${Math.max(4, Math.round((h / en) * 44))}px;background:var(--mavi);border:2px solid var(--cizgi);border-radius:8px"></div></div>`)
         .join('');
       return `<h3 style="font-family:var(--font-baslik);margin:14px 0 4px">Satış hızı</h3>
-        <div class="satir"><div class="ad">Son 30 günde ${analiz.son_30_gun_satis} adet<small>günde ~${analiz.gunluk_ortalama} adet${analiz.yetecek_gun !== null ? ` · stok ~${analiz.yetecek_gun} gün yeter` : ' · satış yok'}</small></div></div>
+        <div class="satir"><div class="ad">Son 30 günde ${analiz.son_30_gun_satis} adet<small>günde ~${ondalik(analiz.gunluk_ortalama)} adet${analiz.yetecek_gun !== null ? ` · stok ~${analiz.yetecek_gun} gün yeter` : ' · satış yok'}</small></div></div>
         <div style="display:flex;gap:8px;align-items:flex-end;height:70px;margin:6px 0 2px" aria-label="Haftalık satış">${bar}</div>
         <small style="color:var(--gri);font-weight:600">Son 4 hafta (eskiden yeniye)</small>`;
     };
@@ -611,7 +620,7 @@
         ? r
             .slice(0, limit)
             .map(
-              (i) => `<button class="satir" data-id="${i.id}" style="width:100%;background:none;border:none;border-top:2px dashed rgba(17,17,17,.25);text-align:left;cursor:pointer;font-size:inherit">
+              (i) => `<button class="satir" data-id="${i.id}">
                 <div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)}${i.raf_konumu ? ' · ' + esc(i.raf_konumu) : ''}</small></div>
                 <span class="rozet ${i.stok <= 0 ? 'kirmizi' : i.stok <= i.kritik_stok ? 'sari' : 'yesil'}">${i.stok}</span></button>`
             )
@@ -820,7 +829,7 @@
           if (liste && liste.length) {
             const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik)">Eşleşenler</h2>${liste
               .slice(0, 8)
-              .map((i) => `<button class="satir" data-id="${i.id}" style="width:100%;background:none;border:none;text-align:left;font-size:inherit;cursor:pointer"><div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)}</small></div><span class="rozet">${i.stok}</span></button>`)
+              .map((i) => `<button class="satir" data-id="${i.id}"><div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)}</small></div><span class="rozet">${i.stok}</span></button>`)
               .join('')}`);
             perde.addEventListener('click', (e) => {
               const b = e.target.closest('[data-id]');
