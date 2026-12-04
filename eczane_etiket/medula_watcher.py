@@ -167,13 +167,28 @@ class _MedulaHTTPHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
 
+    def _reddet(self, kod: int):
+        # Okunmamis govdeyle soket kapanirsa Windows baglantiyi RST ile keser ve istemci
+        # 403 yerine "connection aborted" gorur; once (sinirli) govde okunur.
+        try:
+            kalan = min(max(int(self.headers.get("Content-Length", 0) or 0), 0), 1024 * 1024)
+        except ValueError:
+            kalan = 0
+        while kalan > 0:
+            parca = self.rfile.read(min(kalan, 65536))
+            if not parca:
+                break
+            kalan -= len(parca)
+        self.close_connection = True
+        return self.send_error(kod)
+
     def do_POST(self):
         if self.path != "/medula":
-            return self.send_error(404)
+            return self._reddet(404)
         key = self.headers.get("X-Medula-Key", "")
         origin = self.headers.get("Origin")
         if origin not in MEDULA_ORIGINS or not secrets.compare_digest(key.encode(), self.server.bridge_key.encode()):
-            return self.send_error(403)
+            return self._reddet(403)
         try:
             content_length = int(self.headers.get("Content-Length", 0))
         except ValueError:
