@@ -324,3 +324,50 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 .ai-maskot svg, .mini-maskot svg, .ai-tanitim svg:not(.yuvarlak svg) { width: 100%; height: auto; display: block; }
 .vitrin .hap { display: inline-block; text-decoration: none; }
 .ai-karsilama .ai-gizlilik { margin-top: 14px; font-size: 12px; max-width: 320px; background: rgba(255, 255, 255, 0.7); border-radius: 14px; padding: 8px 12px; color: var(--gri); }
+
+/* ---- Koyu tema: telefon karanlik moddayken (web panelindeki koyu mavi ile ayni) ---- */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --beyaz: #172433;
+    --krem: #172433;
+    --zemin-duz: #0c1622;
+    --metin: #e8f0f8;
+    --cizgi: #e8f0f8;
+    --gri: #93a4b6;
+    --ana-acik: #16314d;
+    --mor: #241f3d; --turuncu: #3a2816; --yesil: #14301f; --pembe: #3a1c33; --mercan: #3d1d1a; --sari: #3a3214; --mavi: #13293f;
+    --golge: 0 10px 30px rgba(0, 0, 0, 0.35);
+    --golge-kucuk: 0 4px 14px rgba(0, 0, 0, 0.3);
+  }
+  body { background: var(--zemin-duz) radial-gradient(120% 60% at 50% -10%, #13263a 0%, rgba(19, 38, 58, 0) 70%) no-repeat; }
+  .ust-bar { background: rgba(12, 22, 34, 0.86); }
+  .yuvarlak.avatar { background: linear-gradient(135deg, #1d3f63, #2c2752); color: #9fd0fb; }
+  .vitrin { background: linear-gradient(135deg, #16314d 0%, #12263c 55%, #1a2a44 100%); }
+  .vitrin .fark, .alt-yazi { color: var(--gri); }
+  .satir, button.satir { border-top-color: rgba(255, 255, 255, 0.07); }
+  .rozet { background: #22344a; color: var(--metin); }
+  .rozet.kirmizi { background: #4a1f22; color: #ffb3b5; } .rozet.sari { background: #4a3c12; color: #ffe08a; } .rozet.yesil { background: #173a26; color: #9be3b7; }
+  .alan::placeholder, .ai-kutu textarea::placeholder { color: #6f8297; }
+  .urun-kutu .gorsel, .urun-gorsel, .ai-urunler button { background: linear-gradient(160deg, #16314d, #13223a); }
+  .cubuk { background: rgba(255, 255, 255, 0.08); }
+  .sayfa { background: #101d2b; }
+  .sayfa .tutamak { background: #2d4157; }
+  .adet-secici button { background: #22344a; color: var(--metin); }
+  .hata-kutu { background: #4a1f22; color: #ffd0d1; }
+  .kamera.kapali { color: var(--gri); }
+  /* Alt menu: koyu buzlu cam */
+  .alt-gezinme { background: rgba(18, 30, 44, 0.82); border-color: rgba(255, 255, 255, 0.08); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
+  .alt-gezinme a { color: #8fa3b8; }
+  .alt-gezinme .sayi { border-color: #172433; }
+  /* Asistan */
+  body.ai-zemin { background: linear-gradient(170deg, #0f2236 0%, #191a33 45%, #231b1a 100%) fixed; }
+  body.ai-zemin .ust-bar { background: rgba(15, 30, 48, 0.7); }
+  .ai-oneriler button, .ai-karsilama .etiket-ai, .ai-karsilama .ai-gizlilik { background: rgba(255, 255, 255, 0.08); color: var(--metin); }
+  .ai-kutu { background: rgba(23, 36, 51, 0.92); }
+  .balon.asistan { background: rgba(23, 36, 51, 0.95); }
+  .balon.kullanici { background: #3a3470; color: #f1efff; }
+  .ai-gonder { background: var(--ana); }
+  .toast { background: #e8f0f8; color: #0c1622; }
+  /* Satir ici acik renkli tanitim karti */
+  .ai-tanitim { background: linear-gradient(120deg, #16314d, #241f3d 60%, #2a1f1c) !important; }
+}

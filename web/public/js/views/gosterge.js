@@ -3,6 +3,10 @@
 // stok uyarilari; buyuk satis grafigi (14 gun / 12 ay), haftanin yildizi, hizli islemler;
 // sag panelde profil, takvim (nobet gunleri) ve yapilacaklar.
 (function () {
+  // Vurgu rengi tasarim rengine uyar: mavi (varsayilan) ya da turuncu
+  const maviMi = () => document.documentElement.getAttribute('data-renk') === 'mavi';
+  const VURGU = () => (maviMi() ? '#2f8fe6' : '#f26b1d');
+  const VURGU_ACIK = () => (maviMi() ? '#7cc0f5' : '#ffb37a');
   const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
   const AY_KISA = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
   const GUNLER = ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'];
@@ -142,15 +146,15 @@
     const etiketMetin = tlKisa(seri[zirve].deger);
     const etiketG = etiketMetin.length * 6.6 + 18;
     kutu.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="gst-grafik" role="img" aria-label="Satış tutarı grafiği">
-        <defs><linearGradient id="gst-alan" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f26b1d" stop-opacity=".28" /><stop offset="1" stop-color="#f26b1d" stop-opacity="0" /></linearGradient></defs>
+        <defs><linearGradient id="gst-alan" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${VURGU()}" stop-opacity=".28" /><stop offset="1" stop-color="${VURGU()}" stop-opacity="0" /></linearGradient></defs>
         ${izgara}${xEtiket}
         <path d="${alan}" fill="url(#gst-alan)" class="gst-alan" />
-        <path d="${d}" fill="none" stroke="#f26b1d" stroke-width="2.5" stroke-linecap="round" class="gst-ciz" pathLength="1" />
-        ${seri[zirve].deger > 0 ? `<g class="gst-zirve"><line x1="${zx}" x2="${zx}" y1="${zy}" y2="${H - alt}" stroke="#f26b1d" stroke-dasharray="3 4" stroke-opacity=".5" />
-          <rect x="${Math.min(W - sag - etiketG, Math.max(sol, zx - etiketG / 2))}" y="${Math.max(2, zy - 30)}" width="${etiketG}" height="22" rx="11" fill="#fff" stroke="#f26b1d" stroke-width="1.5" />
+        <path d="${d}" fill="none" stroke="${VURGU()}" stroke-width="2.5" stroke-linecap="round" class="gst-ciz" pathLength="1" />
+        ${seri[zirve].deger > 0 ? `<g class="gst-zirve"><line x1="${zx}" x2="${zx}" y1="${zy}" y2="${H - alt}" stroke="${VURGU()}" stroke-dasharray="3 4" stroke-opacity=".5" />
+          <rect x="${Math.min(W - sag - etiketG, Math.max(sol, zx - etiketG / 2))}" y="${Math.max(2, zy - 30)}" width="${etiketG}" height="22" rx="11" fill="#fff" stroke="${VURGU()}" stroke-width="1.5" />
           <text x="${Math.min(W - sag - etiketG / 2, Math.max(sol + etiketG / 2, zx))}" y="${Math.max(2, zy - 30) + 15}" text-anchor="middle" class="gst-zirve-metin">${esc(etiketMetin)}</text>
-          <circle cx="${zx}" cy="${zy}" r="5" fill="#f26b1d" stroke="#fff" stroke-width="2.5" /></g>` : ''}
-        <g class="gst-imlec" hidden><line y1="${ust}" y2="${H - alt}" stroke="rgba(17,17,17,.35)" /><circle r="5" fill="#fff" stroke="#f26b1d" stroke-width="2.5" /></g>
+          <circle cx="${zx}" cy="${zy}" r="5" fill="${VURGU()}" stroke="#fff" stroke-width="2.5" /></g>` : ''}
+        <g class="gst-imlec" hidden><line y1="${ust}" y2="${H - alt}" stroke="rgba(17,17,17,.35)" /><circle r="5" fill="#fff" stroke="${VURGU()}" stroke-width="2.5" /></g>
         <rect x="${sol}" y="0" width="${W - sol - sag}" height="${H}" fill="transparent" class="gst-dokunma" />
       </svg><div class="gst-ipucu" hidden></div>`;
     const svg = kutu.querySelector('svg');
@@ -255,7 +259,7 @@
         </header>
 
         <div class="gst-kartlar">
-          ${kart(1, 'Bugünkü ciro', '₺', `<span data-sayi="${bugun.toplam}" data-bicim="tl">0</span>`, degisimRozet(ciroDegisim), miniCubuk(saatVeri, '#f26b1d', 'Bugünkü saatlik ciro'))}
+          ${kart(1, 'Bugünkü ciro', '₺', `<span data-sayi="${bugun.toplam}" data-bicim="tl">0</span>`, degisimRozet(ciroDegisim), miniCubuk(saatVeri, VURGU(), 'Bugünkü saatlik ciro'))}
           ${kart(2, 'Satış', '🧾', `<span data-sayi="${bugun.adet}">0</span> <small>adet</small>`, degisimRozet(adetDegisim), miniCizgi(g.map((d) => d.adet), '#e5484d', 'Son 14 gün satış adedi'))}
           ${kart(
             3,
@@ -287,9 +291,9 @@
           </article>
           <a class="gst-yildiz gst-gir" style="--i:6" href="#ilaclar">
             <div class="gst-yildiz-gorsel" aria-hidden="true">
-              <svg viewBox="0 0 120 120"><defs><linearGradient id="gst-sise" x1="0" x2="1"><stop offset="0" stop-color="#ffb37a"/><stop offset="1" stop-color="#f26b1d"/></linearGradient></defs>
+              <svg viewBox="0 0 120 120"><defs><linearGradient id="gst-sise" x1="0" x2="1"><stop offset="0" stop-color="${VURGU_ACIK()}"/><stop offset="1" stop-color="${VURGU()}"/></linearGradient></defs>
                 <rect x="38" y="22" width="44" height="14" rx="5" fill="#fff" opacity=".9"/><rect x="30" y="36" width="60" height="70" rx="16" fill="url(#gst-sise)"/>
-                <rect x="40" y="56" width="40" height="26" rx="6" fill="#fff" opacity=".85"/><path d="M60 62v14M53 69h14" stroke="#f26b1d" stroke-width="4" stroke-linecap="round"/></svg>
+                <rect x="40" y="56" width="40" height="26" rx="6" fill="#fff" opacity=".85"/><path d="M60 62v14M53 69h14" stroke="${VURGU()}" stroke-width="4" stroke-linecap="round"/></svg>
             </div>
             <div class="gst-yildiz-metin">
               <small>Haftanın yıldızı</small>

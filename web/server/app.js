@@ -78,6 +78,8 @@ function oturumAnahtari() {
 app.set('query parser', 'extended');
 app.set('trust proxy', process.env.TRUST_PROXY === '1');
 app.disable('x-powered-by');
+// Metin yanitlari (HTML, JS, CSS, JSON) sikistirilir; SSE akislarina dokunulmaz
+app.use(require('compression')({ filter: (req, res) => !/text\/event-stream/.test(String(res.getHeader('Content-Type') || '')) && require('compression').filter(req, res) }));
 // Guvenlik basliklari: baska sitede cerceve icinde acilma (clickjacking), MIME tahmini ve
 // adres sizdirmaya karsi. Kamera yalnizca kendi sayfalarimizda (barkod okuma) kullanilabilir.
 app.use((req, res, next) => {
@@ -187,7 +189,7 @@ app.get('/gizlilik.html', (req, res) => {
   res.type('html').send(sablon.replace('{{GUNCELLEME}}', '4 Ekim 2026').replace('{{ILETISIM}}', iletisim));
 });
 
-app.use(express.static(path.join(__dirname, '..', 'public')));
+app.use(require('./statik').statikSunucu());
 
 app.use('/api', requireLogin, (req, res) => {
   res.status(404).json({ error: 'Bulunamadı' });
