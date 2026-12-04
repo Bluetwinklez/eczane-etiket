@@ -238,6 +238,12 @@ db.exec(`
     ip TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_islem_kayitlari_tarih ON islem_kayitlari (tarih);
+  -- Ana sayfa, raporlar ve stok tahminleri bu kolonlarla arar; indekssiz tum tablo taranirdi
+  CREATE INDEX IF NOT EXISTS idx_satislar_sube_tarih ON satislar (sube_id, tarih);
+  CREATE INDEX IF NOT EXISTS idx_satislar_musteri ON satislar (musteri_id);
+  CREATE INDEX IF NOT EXISTS idx_satis_kalemleri_satis ON satis_kalemleri (satis_id);
+  CREATE INDEX IF NOT EXISTS idx_satis_kalemleri_ilac ON satis_kalemleri (ilac_id);
+  CREATE INDEX IF NOT EXISTS idx_stok_hareketleri_ilac ON stok_hareketleri (ilac_id, sube_id);
 
   -- Parti/lot bazli stok: ilac_stok.stok toplam miktari tutar, partiler bu
   -- miktarin hangi SKT'li lotlardan olustugunu gosterir (toplamlar esit tutulur).

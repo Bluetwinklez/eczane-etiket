@@ -1,6 +1,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { bildirimGonder } = require('../bildirim');
+const { requireRole } = require('../auth');
 
 const router = express.Router();
 
@@ -39,7 +40,8 @@ router.get('/toplu/segmentler', (req, res) => {
   res.json(Object.entries(SEGMENTLER).map(([kod, s]) => ({ kod, ad: s.ad })));
 });
 
-router.post('/toplu', async (req, res) => {
+// Tum musterilere kampanya iletisi: maliyet ve KVKK sorumlulugu nedeniyle yalnizca eczaci/yonetici
+router.post('/toplu', requireRole('admin', 'eczaci'), async (req, res) => {
   const { segment, mesaj, onizleme } = req.body;
   const kanal = req.body.kanal || 'sms';
   if (!['sms', 'email'].includes(kanal)) return res.status(400).json({ error: 'Kanal sms veya email olmalı' });
