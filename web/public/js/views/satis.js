@@ -215,6 +215,7 @@
       return UI.toast(err.message, 'error');
     }
     const KE = window.KullanimEtiketi;
+    const labelText = v.yerel_aktarim_id ? (text => String(text || '').trim()) : KE.kullanimMetni;
     const kalemler = v.kalemler.filter((k) => ['ilac', 'takviye', null, undefined].includes(k.urun_tipi));
     const tarih = new Date(v.tarih.replace(' ', 'T')).toLocaleDateString('tr-TR');
     const modal = UI.openModal(`
@@ -228,7 +229,7 @@
           ${kalemler
             .map(
               (k, i) => `<tr><td><input type="checkbox" class="ke-sec" data-i="${i}" ${k.kullanim ? 'checked' : ''} style="width:auto" /></td><td>${UI.esc(k.ilac_adi)}</td>
-                <td><input class="ke-kullanim" data-i="${i}" value="${UI.esc(KE.kullanimMetni(k.kullanim, k.ilac_adi))}" placeholder="Örn. 2x1 tok" /></td>
+                <td><input class="ke-kullanim" data-i="${i}" value="${UI.esc(labelText(k.kullanim, k.ilac_adi))}" placeholder="Örn. 2x1 tok" /></td>
                 <td class="num"><input type="number" class="ke-adet" data-i="${i}" min="1" max="10" value="${k.adet}" style="width:60px" /></td></tr>`
             )
             .join('') || '<tr><td colspan="4" class="empty-state">Etiket basılacak ilaç yok</td></tr>'}
@@ -236,14 +237,14 @@
         <p class="form-ipucu">"2x1 tok", "3x5 ml", "1x1 sabah aç 7 gün" gibi kısaltmalar etikette açık cümleye çevrilir.</p>
         <div id="ke-sayfa" class="yazdirilabilir"></div>
       </div>
-      <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Kapat</button><button type="button" data-action="yazdir">🖨️ Yazdır</button></div>`);
+      <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Kapat</button><button type="button" class="secondary" data-action="masaustu">Masaüstüne kopyala</button><button type="button" data-action="yazdir">🖨️ Yazdır</button></div>`);
     const ciz = () => {
       const boyut = modal.querySelector('#ke-boyut').value;
       const etiketler = [];
       modal.querySelectorAll('.ke-sec:checked').forEach((cb) => {
         const i = cb.dataset.i;
         const k = kalemler[Number(i)];
-        const kullanim = KE.kullanimMetni(modal.querySelector(`.ke-kullanim[data-i="${i}"]`).value, k.ilac_adi);
+        const kullanim = labelText(modal.querySelector(`.ke-kullanim[data-i="${i}"]`).value, k.ilac_adi);
         const adet = Math.min(10, Math.max(1, Number(modal.querySelector(`.ke-adet[data-i="${i}"]`).value) || 1));
         for (let n = 0; n < adet; n++) etiketler.push(KE.etiketHtml({ ilac: k.ilac_adi, kullanim, hasta: modal.querySelector('#ke-hasta').value.trim(), tarih, eczane: v.sube_adi || '', telefon: v.sube_telefon }));
       });
@@ -253,10 +254,25 @@
     };
     modal.addEventListener('input', ciz);
     modal.addEventListener('change', (e) => {
-      if (e.target.classList.contains('ke-kullanim')) e.target.value = KE.kullanimMetni(e.target.value, kalemler[Number(e.target.dataset.i)].ilac_adi);
+      if (e.target.classList.contains('ke-kullanim')) e.target.value = labelText(e.target.value, kalemler[Number(e.target.dataset.i)].ilac_adi);
       ciz();
     });
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+    modal.querySelector('[data-action="masaustu"]').onclick = async () => {
+      const lines = [...modal.querySelectorAll('.ke-sec:checked')].map(cb => {
+        const i = Number(cb.dataset.i);
+        const note = modal.querySelector(`.ke-kullanim[data-i="${i}"]`).value;
+        const count = modal.querySelector(`.ke-adet[data-i="${i}"]`).value;
+        return {ad: kalemler[i].ilac_adi, kullanim: note, adet: Number(count)};
+      });
+      if (!lines.length) return UI.toast('Etiket seçin', 'error');
+      if (lines.some(k => !Number.isInteger(k.adet) || k.adet < 1 || k.adet > 10)) return UI.toast('Etiket adedi 1–10 olmalı.', 'error');
+      const text = 'ECZAM-ETIKET/1\n' + JSON.stringify(lines);
+      try {
+        await navigator.clipboard.writeText(text);
+        UI.toast('Etiket satırları kopyalandı. Masaüstünde Ctrl+M ile önizleyin.', 'success');
+      } catch { window.prompt('Masaüstüne aktarmak için seçili etiket satırlarını kopyalayın.', text); }
+    };
     modal.querySelector('[data-action="yazdir"]').addEventListener('click', () => {
       if (!modal.querySelector('.ke-sec:checked')) return UI.toast('Etiket seçin', 'error');
       // Termal yazicida her etiket ayri sayfa: gecici @page boyutu
@@ -514,6 +530,25 @@
         }
       }
 
+      let aktarim = null;
+      const recete = window.EczamSecim?.receteAl?.();
+      if (recete) {
+        aktarim = recete.aktarim;
+        document.getElementById('pos-recete').checked = true;
+        document.getElementById('pos-recete-no').value = recete.no || '';
+        for (const row of recete.rows) {
+          try {
+            const product = await Api.get('/api/ilaclar/' + row.id);
+            if (product.stok < row.adet || sepet.some(k => k.ilac_id === row.id)) {
+              UI.toast(product.ad + ' sepete eklenmedi. Stok ve tekrarlanan satırı kontrol edin.', 'error');
+              continue;
+            }
+            sepeteEkle(product, container);
+            Object.assign(sepet.find(k => k.ilac_id === row.id), {adet: row.adet, kullanim: row.kullanim});
+          } catch (err) { UI.toast(err.message, 'error'); }
+        }
+        sepetiCiz(container);
+      }
       let aramaTimer;
       const aramaInput = document.getElementById('pos-arama');
       aramaInput.addEventListener('input', (e) => {
@@ -694,6 +729,7 @@
 
         try {
           const satis = await Api.post('/api/satislar', {
+            yerel_aktarim_id: aktarim,
             musteri_id: musteriId || null,
             odeme_tipi: odemeTipi,
             sgk_recete: sgkRecete,
@@ -854,6 +890,8 @@
             etiket,
             veri: {
               sepet,
+              yerel_aktarim_id: aktarim,
+              recete_no: document.getElementById('pos-recete-no').value,
               musteri_id: musteriSel.value || null,
               odeme_tipi: document.getElementById('pos-odeme').value,
               indirim_yuzdesi: indirimYuzdesiOku(),
@@ -895,6 +933,8 @@
               const veri = await Api.post(`/api/satislar/bekleyen/${geri.dataset.geri}/geri-al`, {});
               UI.closeModal(modal);
               sepet = veri.sepet;
+              aktarim = veri.yerel_aktarim_id || null;
+              document.getElementById('pos-recete-no').value = veri.recete_no || '';
               document.getElementById('pos-musteri').value = veri.musteri_id || '';
               document.getElementById('pos-musteri').dispatchEvent(new Event('change'));
               document.getElementById('pos-odeme').value = veri.odeme_tipi || 'nakit';

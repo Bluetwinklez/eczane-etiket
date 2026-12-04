@@ -21,17 +21,20 @@
             return;
         }
 
-        try {
-            const response = await fetch("http://127.0.0.1:18888/medula", {
-                method: "POST",
-                headers: { "Content-Type": "text/plain; charset=utf-8", "X-Medula-Key": key },
-                body: text
-            });
-            if (!response.ok) throw new Error();
-            showNotification("Reçete programa aktarıldı.", "#16a34a");
-        } catch {
-            showNotification("Aktarılamadı. Programı ve betik eşleştirmesini kontrol edin.", "#dc2626");
+        const web = null /* WEB_PAIR */;
+        async function send(label, url, headers, body) {
+            try {
+                const response = await fetch(url, { method: "POST", headers, body, credentials: "omit", redirect: "error" });
+                return label + (response.ok ? ": aktarıldı" : ": reddedildi (" + response.status + ")");
+            } catch {
+                return label + ": ulaşılamadı";
+            }
         }
+        const jobs = [send("Masaüstü", "http://127.0.0.1:18888/medula",
+            {"Content-Type": "text/plain; charset=utf-8", "X-Medula-Key": key}, text)];
+        if (web) jobs.push(send("Web kasası", web.url, {"Content-Type":"application/json", "X-Medula-Key":web.key}, JSON.stringify({metin:text})));
+        const results = await Promise.all(jobs);
+        showNotification(results.join(" · "), results.every(r => r.endsWith("aktarıldı")) ? "#16a34a" : "#9a3412");
     }
 
     function showNotification(msg, color) {

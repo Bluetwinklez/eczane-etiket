@@ -124,6 +124,13 @@ router.post('/', (req, res) => {
   const { musteri_id, odeme_tipi, sgk_recete, kalemler, indirim_yuzdesi } = req.body;
   const subeId = req.user.sube_id;
 
+  const aktarim = req.body.yerel_aktarim_id;
+  if (aktarim != null) {
+    if (typeof aktarim !== 'string' || !/^[0-9a-f-]{36}$/.test(aktarim)) return res.status(400).json({error:'Aktarım kimliği geçersiz.'});
+    if (db.prepare('SELECT 1 FROM satislar WHERE yerel_aktarim_id = ?').get(aktarim))
+      return res.status(409).json({error:'Bu aktarım için satış zaten kaydedildi. Etiketi satış geçmişinden açın.'});
+  }
+
   const { hazirlanmis, hata, kod } = sepetiHazirla(kalemler, subeId);
   if (hata) return res.status(kod).json({ error: hata });
 
@@ -247,6 +254,7 @@ router.post('/', (req, res) => {
       );
 
     const satisId = satisInfo.lastInsertRowid;
+    if (aktarim) db.prepare('UPDATE satislar SET yerel_aktarim_id = ? WHERE id = ?').run(aktarim, satisId);
     const insertKalem = db.prepare(
       `INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam, kalem_indirimi, kampanya_id, kampanya_adi)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -475,7 +483,7 @@ router.get('/panel-ozet', (req, res) => {
 router.get('/:id/kullanim-etiketleri', (req, res) => {
   const satis = db
     .prepare(
-      `SELECT sa.id, sa.tarih, m.ad_soyad AS musteri_adi, s.ad AS sube_adi, s.telefon AS sube_telefon
+      `SELECT sa.id, sa.tarih, sa.yerel_aktarim_id, m.ad_soyad AS musteri_adi, s.ad AS sube_adi, s.telefon AS sube_telefon
        FROM satislar sa LEFT JOIN musteriler m ON m.id = sa.musteri_id LEFT JOIN subeler s ON s.id = sa.sube_id WHERE sa.id = ?`
     )
     .get(req.params.id);

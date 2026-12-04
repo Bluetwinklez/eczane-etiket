@@ -1,0 +1,71 @@
+// Tek sunuculu banko kurulumu. Geçici kutular ve eşleştirmeler yedeklere girmez.
+const express = require('express');
+const crypto = require('node:crypto');
+const { requireLogin, requireRole, findUserById } = require('../auth');
+const router = express.Router();
+const origin = 'https://medula.sgk.gov.tr';
+const pairs = new Map();
+const inbox = new Map();
+const hour = 3600000;
+const digest = value => crypto.createHash('sha256').update(value).digest('hex');
+
+function cleanup() {
+  for (const map of [pairs, inbox]) {
+    for (const [id, item] of map) if (item.until <= Date.now()) map.delete(id);
+  }
+}
+setInterval(cleanup, 60000).unref();
+router.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  if (process.env.ECZAM_DEMO === '1') return res.status(403).json({ error: 'Demo sunucusunda reçete köprüsü kapalı.' });
+  cleanup();
+  next();
+});
+router.use('/aktar', (req, res, next) => {
+  if (req.get('Origin') !== origin) return res.sendStatus(403);
+  res.set('Access-Control-Allow-Origin', origin);
+  if (req.method === 'OPTIONS') {
+    res.set('Access-Control-Allow-Headers', 'Content-Type, X-Medula-Key');
+    res.set('Access-Control-Allow-Methods', 'POST');
+    return res.sendStatus(204);
+  }
+  next();
+});
+router.post('/aktar', (req, res) => {
+  const pair = pairs.get(digest(req.get('X-Medula-Key') || ''));
+  const user = pair && findUserById(pair.owner);
+  if (!user?.aktif || user.sifre_degistirilmeli || user.sube_id !== pair.branch || !['admin','eczaci'].includes(user.rol)) return res.sendStatus(403);
+  const text = req.body?.metin;
+  if (typeof text !== 'string' || text.trim().length < 3 || text.length > 20000) return res.sendStatus(400);
+  const own = [...inbox.values()].filter(row => row.owner === user.id && row.branch === user.sube_id);
+  if (own.some(row => row.text === text)) return res.sendStatus(200);
+  if (own.length >= 20 || inbox.size >= 500) return res.sendStatus(429);
+  inbox.set(crypto.randomUUID(), { owner: user.id, branch: user.sube_id, text, until: Date.now() + hour });
+  return res.sendStatus(201);
+});
+router.use(requireLogin, requireRole('admin','eczaci'));
+router.post('/esle', (req, res) => {
+  for (const [id,pair] of pairs) if (pair.owner === req.user.id) pairs.delete(id);
+  const key = crypto.randomBytes(32).toString('hex');
+  pairs.set(digest(key), {owner:req.user.id, branch:req.user.sube_id, until:Date.now()+8*hour});
+  res.json({key});
+});
+router.get('/gelen', (req, res) => {
+  const result = [];
+  for (const [id,row] of inbox) {
+    if (row.owner === req.user.id && row.branch === req.user.sube_id) result.push({id, tarih:new Date(row.until-hour).toISOString()});
+  }
+  res.json(result);
+});
+router.post('/gelen/:id/ac', (req, res) => {
+  const row = inbox.get(req.params.id);
+  if (!row || row.owner !== req.user.id || row.branch !== req.user.sube_id) return res.sendStatus(404);
+  res.json({metin:row.text});
+});
+router.delete('/gelen/:id', (req,res) => {
+  const row = inbox.get(req.params.id);
+  if (!row || row.owner !== req.user.id || row.branch !== req.user.sube_id) return res.sendStatus(404);
+  inbox.delete(req.params.id);
+  res.sendStatus(204);
+});
+module.exports = router;

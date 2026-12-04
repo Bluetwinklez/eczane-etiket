@@ -94,3 +94,11 @@ def test_medula_server_lifecycle_and_post():
     finally:
         server.stop()
         assert server.is_running is False
+
+
+def test_web_labels_preserve_approved_text_and_copies():
+    rows = [{"ad": "Örnek ürün", "kullanim": "Örnek talimat", "adet": 2}]
+    assert medula_watcher.label_rows(medula_watcher.LABEL_PREFIX + json.dumps(rows)) == rows
+    rows[0]["adet"] = 0
+    with pytest.raises(ValueError):
+        medula_watcher.label_rows(medula_watcher.LABEL_PREFIX + json.dumps(rows))

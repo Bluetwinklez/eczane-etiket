@@ -14,6 +14,7 @@ otomatik olarak etiket programına aktarmasını sağlar:
 
 import os
 import secrets
+from urllib.parse import urlsplit
 from pathlib import Path
 from .paths import ensure_data_dir
 
@@ -89,9 +90,35 @@ def bridge_key() -> str:
     return key
 
 
-def get_userscript_code(port: int = 18888) -> str:
+LABEL_PREFIX = "ECZAM-ETIKET/1\n"
+
+
+def label_rows(text: str) -> list:
+    if len(text) > 100000 or not text.startswith(LABEL_PREFIX):
+        raise ValueError("Geçersiz etiket aktarımı.")
+    rows = json.loads(text[len(LABEL_PREFIX):])
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 100:
+        raise ValueError("Geçersiz etiket sayısı.")
+    for row in rows:
+        if (not isinstance(row, dict) or not isinstance(row.get("ad"), str)
+                or not row["ad"].strip() or len(row["ad"]) > 500
+                or not isinstance(row.get("kullanim"), str) or len(row["kullanim"]) > 1000
+                or type(row.get("adet")) is not int or not 1 <= row["adet"] <= 10):
+            raise ValueError("Etiket satırını kontrol edin.")
+    return rows
+
+
+def get_userscript_code(port: int = 18888, web_pair: str = "") -> str:
     template = Path(__file__).with_name("medula_userscript.user.js").read_text(encoding="utf-8")
-    return template.replace("__BRIDGE_KEY__", bridge_key()).replace(":18888/medula", f":{port}/medula")
+    web = None
+    if web_pair:
+        u = urlsplit(web_pair.strip())
+        if (not u.hostname or u.username or u.password or u.query or u.path != "/api/medula-kopru/aktar"
+                or not re.fullmatch(r"[a-f0-9]{64}", u.fragment)
+                or not (u.scheme == "https" or (u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1")))):
+            raise ValueError("Web programındaki eşleştirme bağlantısını kullanın.")
+        web = {"url": u._replace(fragment="").geturl(), "key": u.fragment}
+    return template.replace("null /* WEB_PAIR */", json.dumps(web)).replace("__BRIDGE_KEY__", bridge_key()).replace(":18888/medula", f":{port}/medula")
 
 
 def get_bookmarklet_code(port: int = 18888) -> str:

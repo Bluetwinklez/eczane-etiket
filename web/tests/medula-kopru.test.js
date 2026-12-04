@@ -1,0 +1,40 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { sunucuBaslat, girisliIstemci } = require('./helpers');
+
+test('yerel aktarım kullanıcıya aittir, yinelenen aktarım tek kayıt oluşturur ve eski eşleştirme iptal olur', async () => {
+  const server = await sunucuBaslat();
+  try {
+    const owner = await girisliIstemci(server.base, 'eczaci');
+    const other = await girisliIstemci(server.base, 'admin');
+    const cashier = await girisliIstemci(server.base, 'kasiyer');
+    const url = '/api/medula-kopru';
+    assert.equal((await cashier.post(url + '/esle')).status, 403);
+    const {key} = (await owner.post(url + '/esle')).data;
+    const origin = 'https://medula.sgk.gov.tr';
+    const send = () => fetch(server.base + url + '/aktar', {method:'POST', headers:{Origin:origin,'X-Medula-Key':key,'Content-Type':'application/json'}, body:JSON.stringify({metin:'Sentetik ilaç 1x1'})});
+    assert.equal((await send()).status, 201);
+    assert.equal((await send()).status, 200);
+    const list = (await owner.get(url + '/gelen')).data;
+    assert.equal(list.length, 1);
+    const item = url + '/gelen/' + list[0].id;
+    assert.equal((await other.post(item + '/ac')).status, 404);
+    assert.equal((await owner.post(item + '/ac')).data.metin, 'Sentetik ilaç 1x1');
+    assert.equal((await owner.del(item)).status, 204);
+    await owner.post(url + '/esle');
+    assert.equal((await send()).status, 403);
+  } finally { await server.kapat(); }
+});
+
+test('aynı aktarımı ikinci kez satmak stoktan tekrar düşmez', async () => {
+  const server = await sunucuBaslat();
+  try {
+    const owner = await girisliIstemci(server.base, 'eczaci');
+    const {db} = require('../server/db');
+    const product = db.prepare('SELECT ilac_id,stok FROM ilac_stok WHERE sube_id=1 AND stok>2 LIMIT 1').get();
+    const body = {yerel_aktarim_id:require('node:crypto').randomUUID(), recete_no:'TEST001', kalemler:[{ilac_id:product.ilac_id,adet:1,kullanim:'1x1 tok'}]};
+    assert.equal((await owner.post('/api/satislar',body)).status,201);
+    assert.equal((await owner.post('/api/satislar',body)).status,409);
+    assert.equal(db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id=? AND sube_id=1').get(product.ilac_id).stok,product.stok-1);
+  } finally {await server.kapat();}
+});
