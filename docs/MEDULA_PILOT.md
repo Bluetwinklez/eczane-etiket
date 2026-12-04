@@ -17,6 +17,8 @@ Saha provasında aynı örnekleri elle ve aktarım kullanarak tamamlayın. Her d
 
 ## Resmî servis aşaması
 
+SGK’nın Medula Eczane portalında reçete/karekod kılavuzu, EczaneStokWebServisleri.pdf ve yetkili birimlerin iletişim bilgileri yayımlanıyor. Stok servisi belgesi üçüncü taraf yazılımın reçete sorgu ve provizyon yetkisini doğrulamıyor. [SGK Medula Eczane portalı](https://e.sgk.gov.tr/Uygulamalar/Detay/Medula-Eczane-Uygulamasi-2022-10-31-10-10-16)
+
 SGK'nın yayımladığı sağlık tesisi reçete ve rapor servis belgesi sağlık tesisi işlemlerini tanımlar. Eczam'ın eczane adına reçete sorgulama veya provizyon yapma izni bu belgeden çıkarılamaz. [SGK servis belgesi](https://sgkt.sgk.gov.tr/doktor/SaglikTesisiReceteVeRaporWebServisleri.pdf)
 
 SGK'dan veya yönlendirdiği kuruluştan eczane yazılımı için güncel işlem listesi, başvuru koşulları, test kimliği, test ortamı ve onay süreci yazılı olarak alınmalı. İlk hedef salt okunur sorgunun sentetik reçete ile doğru satışa bağlanmasıdır. Yetkisiz erişim, zaman aşımı, ret ve tekrarlanan isteği test ortamında kaydedin. Sonraki teslimler provizyon ve fatura/dönem kapanışıdır. Resmî cevap, işlem kimliği ve durumunu yerel SUT değerlendirmesinden ayrı tutun. Zaman aşımı sonrası servisin kayıt durumunu doğrulamadan yeniden gönderim yapmayın. Yetki alınırsa sunucuya özgü gizli bilgi deposu, yedek dışında tutulan şifreleme anahtarı ve kimlik bilgilerini içermeyen işlem günlüğü kullanılmalı.
