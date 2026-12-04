@@ -64,7 +64,7 @@ const DOZ_DESENI = /(%\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|g|ml|iu
 function urunAdiCoz(ad) {
   const temiz = String(ad || '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
   const ust = temiz.toLocaleUpperCase('tr-TR');
-  const marka = (ust.split(' ')[0] || '').replace(/[^0-9A-ZÇĞİÖŞÜ.\-]/g, '');
+  const marka = (ust.split(' ')[0] || '').replace(/[^0-9A-ZÇĞİÖŞÜ.-]/g, '');
   const m = temiz.match(DOZ_DESENI);
   if (!m) return { marka, hat: ust, doz: null, ambalaj: null };
   const hat = temiz.slice(0, m.index).trim().toLocaleUpperCase('tr-TR') || marka;

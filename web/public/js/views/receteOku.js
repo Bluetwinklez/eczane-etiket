@@ -188,7 +188,7 @@
         if (tani) {
           try {
             sessionStorage.setItem('eczam:sut-ara', tani.dataset.tani);
-          } catch (err) {
+          } catch {
             /* arama bos acilir */
           }
           location.hash = '#sut';

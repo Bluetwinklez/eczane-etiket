@@ -3,7 +3,7 @@
     return ctx.user.rol === 'admin' || ctx.user.rol === 'eczaci';
   }
 
-  function uyariTablosu(baslik, rows, sktGoster) {
+  function uyariTablosu(baslik, rows) {
     if (!rows.length) {
       return `<div class="card"><h3>${baslik}</h3><div class="empty-state">Uyarı bulunmuyor</div></div>`;
     }

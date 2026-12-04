@@ -134,7 +134,7 @@ router.post('/urune-ekle', yonetici, (req, res) => {
     db.prepare('INSERT INTO ilac_bilgi (ilac_id, atc_kodu) VALUES (?, ?)').run(id, t.atc_kodu);
     db.exec('COMMIT');
     res.status(201).json({ id, ad: t.ad });
-  } catch (err) {
+  } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'Ürün eklenemedi' });
   }

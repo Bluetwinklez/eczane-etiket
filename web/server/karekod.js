@@ -15,7 +15,8 @@ function normallestir(ham) {
   s = s.replace(/^\][A-Za-z]\d/, '');
   // Okuyucu ayarina gore GS farkli gorunebilir
   s = s.replace(/<GS>|\{GS\}|␝|\\x1d|\|/gi, GS);
-  return s.replace(/^\x1d+/, '');
+  while (s.startsWith(GS)) s = s.slice(1);
+  return s;
 }
 
 function tarihGecerliMi(yymmdd) {

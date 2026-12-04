@@ -286,7 +286,7 @@ function ek4fCoz(metin) {
   const maddeler = [];
   let not = false;
   for (const ham of metin.split('\r')) {
-    const t = ham.replace(/\x07/g, ' ').replace(/[\t\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const t = ham.replaceAll('\x07', ' ').replace(/[\t\n]+/g, ' ').replace(/\s+/g, ' ').trim();
     if (!t || t.length < 3) continue;
     if (/^NOT:?$/i.test(t)) { not = true; continue; }
     if (not || /^EK-4\/F$/i.test(t) || /İLE VERİLEBİLECEK İLAÇLAR LİSTESİ/i.test(t)) continue;

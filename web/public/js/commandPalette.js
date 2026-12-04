@@ -69,7 +69,7 @@
       const ilacSonuc = ilaclar.slice(0, 4).map((i) => ({ tip: 'ilac', id: i.id, baslik: i.ad, altBaslik: `Stok: ${i.stok} · ${UI.tl(i.satis_fiyati)}`, hedef: 'ilaclar' }));
       const musteriSonuc = musteriler.slice(0, 4).map((m) => ({ tip: 'musteri', id: m.id, baslik: m.ad_soyad, altBaslik: m.telefon || '', hedef: 'musteriler' }));
       return [...ilacSonuc, ...musteriSonuc];
-    } catch (e) {
+    } catch {
       return [];
     }
   }
@@ -109,7 +109,7 @@
     } else if (secilen.hedef) {
       try {
         sessionStorage.setItem('eczanem-arama-seed', overlay.querySelector('#cp-input').value.trim());
-      } catch (e) {}
+      } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
       location.hash = '#' + secilen.hedef;
     }
     kapat();

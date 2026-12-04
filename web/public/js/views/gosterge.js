@@ -7,7 +7,6 @@
   const AY_KISA = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
   const GUNLER = ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'];
   const ROL = { admin: 'Yönetici', eczaci: 'Eczacı', kasiyer: 'Kasiyer' };
-  const NS = 'http://www.w3.org/2000/svg';
   const azHareket = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const esc = (s) => UI.esc(s == null ? '' : String(s));
@@ -390,7 +389,7 @@
       const deger = container.querySelector('#gst-ara-girdi').value.trim();
       try {
         sessionStorage.setItem('eczanem-arama-seed', deger);
-      } catch (err) {}
+      } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
       location.hash = '#ilaclar';
     });
 

@@ -358,7 +358,7 @@ router.post('/toplu-fiyat', requireRole('admin', 'eczaci'), (req, res) => {
       if (d.yeni_satis !== d.eski_satis) gecmis.run(d.id, d.eski_satis, d.yeni_satis);
     }
     db.exec('COMMIT');
-  } catch (err) {
+  } catch {
     db.exec('ROLLBACK');
     return res.status(500).json({ error: 'Fiyatlar güncellenemedi' });
   }
@@ -610,7 +610,7 @@ router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => {
       'INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, ?, ?, ?)'
     ).run(req.params.id, subeId, tip, miktar, aciklama || null);
     db.exec('COMMIT');
-  } catch (err) {
+  } catch {
     db.exec('ROLLBACK');
     return res.status(500).json({ error: 'Stok hareketi kaydedilemedi' });
   }

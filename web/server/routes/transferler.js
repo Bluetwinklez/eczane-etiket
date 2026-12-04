@@ -124,7 +124,7 @@ router.post('/', (req, res) => {
     }
     db.exec('COMMIT');
     res.status(201).json(transferGetir(transferId));
-  } catch (err) {
+  } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'Transfer oluşturulamadı' });
   }
@@ -152,7 +152,7 @@ function transferiKapat(req, res, yeniDurum) {
       `UPDATE transferler SET durum = ?, teslim_tarihi = datetime('now'), teslim_alan_id = ? WHERE id = ?`
     ).run(yeniDurum, req.user.id, t.id);
     db.exec('COMMIT');
-  } catch (err) {
+  } catch {
     db.exec('ROLLBACK');
     return res.status(500).json({ error: 'Transfer güncellenemedi' });
   }

@@ -91,6 +91,6 @@ test('Windows kurulum dosyaları: CRLF, BOM ve birbirine verdikleri adlar', () =
     assert.ok(!/[^\r]\n/.test(metin), `${d} CRLF satır sonu kullanmalı`);
     for (const ad of metin.match(/eczam-[a-z-]+\.(bat|vbs|ps1)/g) || []) assert.ok(dosyalar.includes(ad), `${d} içinde geçen ${ad} yok`);
   }
-  assert.ok(/^[\x00-\x7f]*$/.test(fs.readFileSync(path.join(klasor, 'eczam-gizli-baslat.vbs'), 'latin1')), 'VBS yalnız ASCII olmalı');
+  assert.ok(fs.readFileSync(path.join(klasor, 'eczam-gizli-baslat.vbs')).every((byte) => byte <= 0x7f), 'VBS yalnız ASCII olmalı');
   assert.match(ps1.toString(), /npm\.cmd ci/, 'yürütme ilkesi npm.ps1\'i engellemesin diye npm.cmd kullanılır');
 });

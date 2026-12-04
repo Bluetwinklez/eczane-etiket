@@ -8,8 +8,6 @@
     async render(container) {
       let renkler = [];
       let sekil = '';
-      let centik = '';
-      let seffaf = false;
       const yazilar = [];
 
       container.innerHTML = `

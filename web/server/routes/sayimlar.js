@@ -168,7 +168,7 @@ router.post('/:id/tamamla', (req, res) => {
     }
     db.prepare("UPDATE sayimlar SET durum = 'tamamlandi', bitis = datetime('now') WHERE id = ?").run(sayim.id);
     db.exec('COMMIT');
-  } catch (err) {
+  } catch {
     db.exec('ROLLBACK');
     return res.status(500).json({ error: 'Sayım tamamlanamadı' });
   }
