@@ -1,3 +1,4 @@
+const { sqlYerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { sendCsv } = require('../export');
@@ -23,11 +24,11 @@ router.get('/', (req, res) => {
     params.push(yontem);
   }
   if (baslangic) {
-    kosullar.push('date(tarih) >= ?');
+    kosullar.push(`${sqlYerelGun('tarih')} >= ?`);
     params.push(baslangic);
   }
   if (bitis) {
-    kosullar.push('date(tarih) <= ?');
+    kosullar.push(`${sqlYerelGun('tarih')} <= ?`);
     params.push(bitis);
   }
   if (sadece_hatalar === '1') kosullar.push('durum_kodu >= 400');

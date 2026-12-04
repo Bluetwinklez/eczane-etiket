@@ -15,4 +15,15 @@ function yerelSimdi() {
   return new Date(Date.now() + saatFarki() * 3600000);
 }
 
-module.exports = { saatFarki, sqlSaatFarki, yerelSimdi };
+// Tarih alanları (SKT, vade) zaten takvim günüdür. Bu ifade yalnızca UTC zaman damgaları içindir.
+function sqlYerelGun(alan) {
+  return `date(${alan}, '${sqlSaatFarki()}')`;
+}
+
+function yerelGun(gunFarki = 0) {
+  const tarih = yerelSimdi();
+  tarih.setUTCDate(tarih.getUTCDate() + gunFarki);
+  return tarih.toISOString().slice(0, 10);
+}
+
+module.exports = { saatFarki, sqlSaatFarki, yerelSimdi, sqlYerelGun, yerelGun };

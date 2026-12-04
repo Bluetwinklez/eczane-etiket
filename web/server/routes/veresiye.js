@@ -1,3 +1,4 @@
+const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { musteriBakiyesi, cariHareketEkle, yuvarla } = require('../cari');
@@ -34,9 +35,9 @@ router.get('/', (req, res) => {
     };
   });
 
-  const ayBasi = new Date().toISOString().slice(0, 7) + '-01';
+  const ayBasi = yerelGun().slice(0, 7) + '-01';
   const buAyTahsilat = db
-    .prepare("SELECT COALESCE(SUM(tutar), 0) AS t FROM cari_hareketler WHERE tip = 'tahsilat' AND tarih >= ?")
+    .prepare(`SELECT COALESCE(SUM(tutar), 0) AS t FROM cari_hareketler WHERE tip = 'tahsilat' AND ${sqlYerelGun('tarih')} >= ?`)
     .get(ayBasi).t;
 
   res.json({

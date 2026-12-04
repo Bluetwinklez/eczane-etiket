@@ -1,3 +1,4 @@
+const { yerelGun } = require('../zaman');
 const express = require('express');
 const path = require('path');
 const { db } = require('../db');
@@ -16,10 +17,10 @@ router.get('/duyurular', (req, res) => {
     db
       .prepare(
         `SELECT d.*, k.ad_soyad AS yazan FROM duyurular d LEFT JOIN kullanicilar k ON k.id = d.kullanici_id
-         WHERE (d.sube_id IS NULL OR d.sube_id = ?) AND (d.bitis IS NULL OR d.bitis >= date('now'))
+         WHERE (d.sube_id IS NULL OR d.sube_id = ?) AND (d.bitis IS NULL OR d.bitis >= ?)
          ORDER BY d.onemli DESC, d.tarih DESC LIMIT 20`
       )
-      .all(req.user.sube_id)
+      .all(req.user.sube_id, yerelGun())
   );
 });
 

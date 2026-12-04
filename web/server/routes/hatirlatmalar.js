@@ -1,3 +1,4 @@
+const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { bildirimGonder } = require('../bildirim');
@@ -19,14 +20,14 @@ function gunEkle(tarih, gun) {
 }
 
 function bugun() {
-  return new Date().toISOString().slice(0, 10);
+  return yerelGun();
 }
 
 // Kronik ilaclarin (kutu_gun tanimli) musteri bazinda tahmini bitis tarihleri.
 // Son alim gununde alinan net kutu sayisi (iadeler dusulur) x kutu suresi kadar yeter.
 function bitisTahminleri(subeId) {
   let sql = `
-    SELECT sa.musteri_id, sk.ilac_id, MAX(date(sa.tarih)) AS son_alim
+    SELECT sa.musteri_id, sk.ilac_id, MAX(${sqlYerelGun('sa.tarih')}) AS son_alim
     FROM satis_kalemleri sk
     JOIN satislar sa ON sa.id = sk.satis_id
     JOIN ilaclar i ON i.id = sk.ilac_id
@@ -43,7 +44,7 @@ function bitisTahminleri(subeId) {
            - COALESCE(SUM((SELECT COALESCE(SUM(ik.adet), 0) FROM iade_kalemleri ik WHERE ik.satis_kalem_id = sk.id)), 0) AS adet
     FROM satis_kalemleri sk
     JOIN satislar sa ON sa.id = sk.satis_id
-    WHERE sa.musteri_id = ? AND sk.ilac_id = ? AND date(sa.tarih) = ?`);
+    WHERE sa.musteri_id = ? AND sk.ilac_id = ? AND ${sqlYerelGun('sa.tarih')} = ?`);
   const detay = db.prepare(`
     SELECT m.ad_soyad, m.telefon, m.email, i.ad AS ilac_adi, i.kutu_gun
     FROM musteriler m, ilaclar i WHERE m.id = ? AND i.id = ?`);

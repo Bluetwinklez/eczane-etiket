@@ -2,7 +2,7 @@ const express = require('express');
 const { db } = require('../db');
 const { sendCsv, sendPdf } = require('../export');
 const { URUN_TIPLERI, RECETE_TURLERI, KONTROLLU_TURLER } = require('../sabitler');
-const { sqlSaatFarki } = require('../zaman');
+const { sqlSaatFarki, yerelGun, sqlYerelGun } = require('../zaman');
 
 const router = express.Router();
 
@@ -17,11 +17,11 @@ function tarihFiltresi(baslangic, bitis) {
   const kosullar = [];
   const params = [];
   if (baslangic) {
-    kosullar.push('sa.tarih >= ?');
+    kosullar.push(`${sqlYerelGun('sa.tarih')} >= ?`);
     params.push(baslangic);
   }
   if (bitis) {
-    kosullar.push('sa.tarih <= ?');
+    kosullar.push(`${sqlYerelGun('sa.tarih')} <= ?`);
     params.push(bitis);
   }
   return { kosul: kosullar.length ? ' AND ' + kosullar.join(' AND ') : '', params };
@@ -42,7 +42,7 @@ router.get('/satis', (req, res) => {
   const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
 
   let sql = `
-    SELECT strftime('${grup}', sa.tarih) AS donem, COUNT(*) AS satis_adedi, SUM(sa.toplam_tutar) AS toplam_ciro
+    SELECT strftime('${grup}', sa.tarih, '${sqlSaatFarki()}') AS donem, COUNT(*) AS satis_adedi, SUM(sa.toplam_tutar) AS toplam_ciro
     FROM satislar sa
     WHERE 1=1 ${kosul}
   `;
@@ -102,9 +102,8 @@ router.get('/kritik-stok-skt', (req, res) => {
        LEFT JOIN ilac_stok s ON s.ilac_id = i.id GROUP BY i.id ORDER BY i.ad`;
   const rows = subeId ? db.prepare(sql).all(subeId, subeId) : db.prepare(sql).all();
 
-  const bugun = new Date();
-  const otuzGunSonra = new Date(bugun.getTime() + 30 * 24 * 60 * 60 * 1000);
-  const filtreli = rows.filter((r) => r.stok <= r.kritik_stok || (r.skt && new Date(r.skt) <= otuzGunSonra));
+  const otuzGunSonra = yerelGun(30);
+  const filtreli = rows.filter((r) => r.stok <= r.kritik_stok || (r.skt && r.skt <= otuzGunSonra));
 
   cikisYap(req, res, 'kritik-stok-skt-raporu', 'Kritik Stok ve SKT Raporu', filtreli, [
     { alan: 'ad', baslik: 'İlaç' },
@@ -120,7 +119,7 @@ router.get('/kar-zarar', (req, res) => {
   const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
 
   let sql = `
-    SELECT strftime('%Y-%m-%d', sa.tarih) AS tarih,
+    SELECT strftime('%Y-%m-%d', sa.tarih, '${sqlSaatFarki()}') AS tarih,
            SUM(sk.ara_toplam) AS toplam_satis,
            SUM(sk.alis_fiyati * sk.adet) AS toplam_maliyet,
            SUM(sk.ara_toplam - sk.alis_fiyati * sk.adet) AS kar
@@ -159,7 +158,7 @@ router.get('/kar-zarar', (req, res) => {
   // stoga alinamayan (hasarli/acilmis) urunun maliyeti zarar olarak kalir.
   const iadeKosul = kosul.replace(/sa\.tarih/g, 'i.tarih');
   let iadeSql = `
-    SELECT strftime('%Y-%m-%d', i.tarih) AS tarih,
+    SELECT strftime('%Y-%m-%d', i.tarih, '${sqlSaatFarki()}') AS tarih,
            SUM(ik.tutar) AS toplam_iade,
            SUM(CASE WHEN i.stoga_alindi = 1 THEN ik.alis_fiyati * ik.adet ELSE 0 END) AS geri_alinan_maliyet
     FROM iade_kalemleri ik
@@ -248,12 +247,12 @@ router.get('/kontrollu-ilac', (req, res) => {
     WHERE h.sube_id = ? AND i.recete_turu IN (${yer})`;
   const params = [subeId, ...KONTROLLU_TURLER];
   if (req.query.baslangic) {
-    sql += ' AND h.tarih >= ?';
+    sql += ` AND ${sqlYerelGun('h.tarih')} >= ?`;
     params.push(req.query.baslangic);
   }
   if (req.query.bitis) {
-    sql += ' AND h.tarih <= ?';
-    params.push(req.query.bitis + ' 23:59:59');
+    sql += ` AND ${sqlYerelGun('h.tarih')} <= ?`;
+    params.push(req.query.bitis);
   }
   sql += ' ORDER BY i.ad, h.tarih, h.id';
   const hareketler = db.prepare(sql).all(...params);
@@ -452,7 +451,7 @@ router.get('/olu-stok', (req, res) => {
     .prepare(
       `SELECT i.id, i.ad, i.kategori, i.urun_tipi, s.stok, i.alis_fiyati,
               ROUND(s.stok * i.alis_fiyati, 2) AS bagli_sermaye,
-              (SELECT MAX(date(sa.tarih)) FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
+              (SELECT MAX(${sqlYerelGun('sa.tarih')}) FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
                 WHERE sk.ilac_id = i.id AND sa.sube_id = s.sube_id) AS son_satis,
               (SELECT MIN(p.skt) FROM ilac_partileri p WHERE p.ilac_id = i.id AND p.sube_id = s.sube_id AND p.miktar > 0) AS en_yakin_skt
        FROM ilac_stok s
@@ -479,7 +478,7 @@ router.get('/olu-stok', (req, res) => {
 // %95'e kadar B, kalani C (varsayilan son 90 gun)
 router.get('/abc', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const baslangic = req.query.baslangic || new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
+  const baslangic = req.query.baslangic || yerelGun(-90);
   const { kosul, params } = tarihFiltresi(baslangic, req.query.bitis);
   let sql = `
     SELECT sk.ilac_id, i.ad, SUM(sk.adet) AS adet, SUM(sk.ara_toplam) AS ciro,
@@ -629,17 +628,17 @@ router.get('/iadeler', (req, res) => {
 router.get('/parti-skt', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   const gun = Math.min(3650, Math.max(1, Number(req.query.gun) || 180));
-  const sinir = new Date(Date.now() + gun * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const sinir = yerelGun(gun);
 
   let sql = `
     SELECT p.id AS parti_id, i.ad AS ilac_adi, p.parti_no, p.skt, p.miktar,
            sb.ad AS sube_adi, ROUND(p.miktar * i.alis_fiyati, 2) AS alis_degeri,
-           CAST(julianday(p.skt) - julianday(date('now')) AS INTEGER) AS kalan_gun
+           CAST(julianday(p.skt) - julianday(?) AS INTEGER) AS kalan_gun
     FROM ilac_partileri p
     JOIN ilaclar i ON i.id = p.ilac_id
     JOIN subeler sb ON sb.id = p.sube_id
     WHERE p.miktar > 0 AND p.skt IS NOT NULL AND p.skt <= ?`;
-  const params = [sinir];
+  const params = [yerelGun(), sinir];
   if (subeId) {
     sql += ' AND p.sube_id = ?';
     params.push(subeId);
@@ -664,12 +663,12 @@ router.get('/tedarikci-alim', (req, res) => {
   const params = [];
   let kosul = '';
   if (req.query.baslangic) {
-    kosul += ' AND mk.tarih >= ?';
+    kosul += ` AND ${sqlYerelGun('mk.tarih')} >= ?`;
     params.push(req.query.baslangic);
   }
   if (req.query.bitis) {
-    kosul += ' AND mk.tarih <= ?';
-    params.push(req.query.bitis + ' 23:59:59');
+    kosul += ` AND ${sqlYerelGun('mk.tarih')} <= ?`;
+    params.push(req.query.bitis);
   }
   if (subeId) {
     kosul += ' AND mk.sube_id = ?';
