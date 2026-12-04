@@ -11,7 +11,7 @@ async function run({ search = '?demo=1', demo = { kullanici: 'demo', sifre: 'dem
     if (!elements.has(id)) elements.set(id, { value: '', hidden: false, disabled: false, addEventListener(_, fn) { this.submit = fn; }, querySelector() { return $('#submit'); }, requestSubmit() { this.submit({ preventDefault() {}, target: this }); }, click() { this.onclick(); } });
     return elements.get(id);
   };
-  const context = { document: { documentElement: { style: { setProperty() {} } } }, $, uyg: {}, gezinme: {}, esc: String, hataKutusu: (e) => e.message, location: { search, hash: '#/giris' }, oturum: {}, URLSearchParams,
+  const context = { document: { documentElement: { style: { setProperty() {} } }, body: { classList: { remove() {}, toggle() {} } } }, $, uyg: {}, gezinme: {}, esc: String, hataKutusu: (e) => e.message, location: { search, hash: '#/giris' }, oturum: {}, URLSearchParams,
     sessionStorage: { v: cikis ? { 'eczam:cikis': '1' } : {}, getItem(k) { return this.v[k] ?? null; }, removeItem(k) { delete this.v[k]; } },
     fetch: async () => ({ json: async () => ({ ok: true, demo }) }),
     post: async (url, body) => { calls.push({ url, body }); if (fail) throw new Error('Giriş başarısız'); return { user: { id: 1 } }; },

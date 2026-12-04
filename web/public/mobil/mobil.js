@@ -45,6 +45,8 @@
     hesap: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11h0M8 15h2M12 15h2M8 18h8"/>',
     kamyon: '<path d="M2 6h11v10H2zM13 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/>',
     siparis: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+    ai: '<path d="M12 3.5 13.6 8a2 2 0 0 0 1.2 1.2L19.5 11l-4.7 1.7a2 2 0 0 0-1.2 1.2L12 18.5l-1.6-4.6a2 2 0 0 0-1.2-1.2L4.5 11l4.7-1.8A2 2 0 0 0 10.4 8Z"/><path d="M19 3v3M17.5 4.5h3M5 17v3M3.5 18.5h3"/>',
+    gonder: '<path d="M4 12 20 4l-6 16-2.5-6.5Z"/><path d="m11.5 13.5 3-3"/>',
     ampul: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3Z"/>'
   };
   const svg = (ad) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IKON[ad]}</svg>`;
@@ -62,10 +64,31 @@
     <path d="M62 126 30 96M138 126l32-30" stroke="#fff" stroke-width="8" stroke-linecap="round"/>
     <circle cx="26" cy="90" r="9" fill="#f6d2b0" stroke="#111" stroke-width="4"/><circle cx="174" cy="90" r="9" fill="#f6d2b0" stroke="#111" stroke-width="4"/>
   </svg>`;
-  const ILAC_KUTUSU = `<svg viewBox="0 0 140 120" aria-hidden="true">
-    <rect x="12" y="38" width="46" height="74" rx="10" fill="#f9b572" stroke="#111" stroke-width="4"/><rect x="18" y="26" width="34" height="16" rx="5" fill="#fff" stroke="#111" stroke-width="4"/>
-    <rect x="62" y="22" width="52" height="90" rx="12" fill="#9d8df1" stroke="#111" stroke-width="4"/><rect x="70" y="42" width="36" height="28" rx="6" fill="#fff" stroke="#111" stroke-width="3"/>
-    <ellipse cx="116" cy="100" rx="18" ry="9" fill="#f4a6e8" stroke="#111" stroke-width="3.5"/>
+  // Ilac sisesi (urun kartlari ve vitrin icin, ozgun cizim)
+  const SISE = `<svg viewBox="0 0 120 150" aria-hidden="true">
+    <defs><linearGradient id="sg-cam" x1="0" x2="1"><stop offset="0" stop-color="#1d6fc4"/><stop offset=".45" stop-color="#4aa3ef"/><stop offset="1" stop-color="#1d6fc4"/></linearGradient>
+    <linearGradient id="sg-kapak" x1="0" x2="1"><stop offset="0" stop-color="#e9eef4"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#d5dde6"/></linearGradient></defs>
+    <rect x="34" y="8" width="52" height="26" rx="7" fill="url(#sg-kapak)"/><rect x="30" y="32" width="60" height="8" rx="3" fill="#cfd8e2"/>
+    <rect x="22" y="38" width="76" height="104" rx="18" fill="url(#sg-cam)"/>
+    <rect x="26" y="66" width="68" height="48" rx="6" fill="#fff"/><rect x="34" y="76" width="40" height="7" rx="3.5" fill="#2f8fe6"/>
+    <rect x="34" y="89" width="52" height="4" rx="2" fill="#c7d6e5"/><rect x="34" y="98" width="30" height="4" rx="2" fill="#c7d6e5"/>
+    <path d="M40 46c-4 8-5 60-1 84" stroke="#fff" stroke-opacity=".35" stroke-width="5" fill="none" stroke-linecap="round"/>
+  </svg>`;
+  const ILAC_KUTUSU = `<svg viewBox="0 0 170 130" aria-hidden="true">
+    <g transform="translate(70 4) scale(.82)">${SISE.replace(/<\/?svg[^>]*>/g, '')}</g>
+    <g transform="rotate(-28 40 92)"><rect x="8" y="80" width="64" height="26" rx="13" fill="#fff"/><path d="M40 80h19a13 13 0 0 1 0 26H40z" fill="#4aa3ef"/></g>
+    <g transform="rotate(20 30 50)"><rect x="12" y="40" width="40" height="17" rx="8.5" fill="#cfe6fb"/><path d="M32 40h11.5a8.5 8.5 0 0 1 0 17H32z" fill="#2f8fe6"/></g>
+    <circle cx="66" cy="118" r="5" fill="#fff"/><circle cx="150" cy="122" r="4" fill="#a9d2f7"/><circle cx="8" cy="20" r="3.5" fill="#a9d2f7"/>
+  </svg>`;
+  // Yapay zeka asistani maskotu (ozgun: yuvarlak ekranli kafa, iki goz, arti rozet)
+  const AI_MASKOT = `<svg viewBox="0 0 160 150" aria-hidden="true">
+    <defs><linearGradient id="mk-cerceve" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7cd3f7"/><stop offset=".5" stop-color="#8b7cf6"/><stop offset="1" stop-color="#f59ad0"/></linearGradient>
+    <radialGradient id="mk-ekran" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#2b3550"/><stop offset="1" stop-color="#0c1222"/></radialGradient></defs>
+    <path d="M26 64c0-30 22-46 54-46s54 16 54 46-20 50-54 50c-8 0-15-1-21-3l-19 15 4-22C33 96 26 82 26 64Z" fill="url(#mk-cerceve)"/>
+    <path d="M36 64c0-23 17-36 44-36s44 13 44 36-17 40-44 40-44-17-44-40Z" fill="url(#mk-ekran)"/>
+    <rect x="58" y="50" width="14" height="28" rx="7" fill="#e9f6ff"/><rect x="88" y="50" width="14" height="28" rx="7" fill="#e9f6ff"/>
+    <path d="M52 40c8-5 17-7 28-7" stroke="#fff" stroke-opacity=".25" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <circle cx="132" cy="26" r="17" fill="#fff"/><path d="M132 16v20M122 26h20" stroke="#4cc9a6" stroke-width="7" stroke-linecap="round"/>
   </svg>`;
 
   // ---------- API ----------
@@ -250,24 +273,24 @@
   const gezinme = $('#alt-gezinme');
   const SEKMELER = [
     { k: 'ozet', ad: 'Özet', ikon: 'ev' },
-    { k: 'satis', ad: 'Satış', ikon: 'grafik' },
-    { k: 'tara', ad: 'Tara', ikon: 'tara' },
     { k: 'urunler', ad: 'Ürünler', ikon: 'kutu' },
+    { k: 'asistan', ad: 'Asistan', ikon: 'ai', sinif: 'ai' },
+    { k: 'tara', ad: 'Tara', ikon: 'tara' },
     { k: 'bildirim', ad: 'Bildirim', ikon: 'zil' }
   ];
-  const ZEMIN = { ozet: 'var(--turuncu)', satis: 'var(--yesil)', tara: 'var(--mavi)', urunler: 'var(--sari)', bildirim: 'var(--pembe)', profil: 'var(--mor)', giris: 'var(--turuncu)' };
   let bildirimSayisi = 0;
   // Ozet ekranindaki hizli islemler menusu (yetkili: yalnizca yonetici/eczaci)
   const HIZLI_ISLEMLER = [
-    { k: 'hizli-satis', ad: 'Hızlı satış', ikon: 'sepet', renk: 'bg-mor' },
+    { k: 'hizli-satis', ad: 'Hızlı satış', ikon: 'sepet', renk: 'bg-mavi' },
+    { k: 'satis', ad: 'Satış grafiği', ikon: 'grafik', renk: 'bg-mor' },
     { k: 'musteriler', ad: 'Müşteriler', ikon: 'kisi', renk: 'bg-pembe' },
     { k: 'kasa', ad: 'Günün kasası', ikon: 'kasa', renk: 'bg-yesil' },
     { k: 'gorevler', ad: 'Görevler', ikon: 'liste', renk: 'bg-sari' },
     { k: 'iade', ad: 'İade', ikon: 'iade', renk: 'bg-mercan', yetkili: true },
-    { k: 'muhasebe', ad: 'Muhasebe', ikon: 'hesap', renk: 'bg-mavi', yetkili: true },
+    { k: 'muhasebe', ad: 'Muhasebe', ikon: 'hesap', renk: 'bg-mor', yetkili: true },
     { k: 'mal-kabul', ad: 'Mal kabul', ikon: 'kamyon', renk: 'bg-turuncu', yetkili: true },
     { k: 'siparisler', ad: 'Siparişler', ikon: 'siparis', renk: 'bg-krem', yetkili: true },
-    { k: 'oneri', ad: 'Akıllı öneriler', ikon: 'ampul', renk: 'bg-yesil' }
+    { k: 'oneri', ad: 'Öneriler', ikon: 'ampul', renk: 'bg-yesil' }
   ];
 
   function gezinmeCiz(aktif) {
@@ -276,22 +299,35 @@
     gezinme.classList.toggle('aktifsiz', !SEKMELER.some((s) => s.k === aktif));
     gezinme.innerHTML = SEKMELER.map(
       (s) =>
-        `<a href="#/${s.k}" class="${s.k === aktif ? 'aktif' : ''}" aria-label="${s.ad}" ${s.k === aktif ? 'aria-current="page"' : ''}>${svg(s.ikon)}<span>${s.ad}</span>${
+        `<a href="#/${s.k}" class="${[s.sinif || '', s.k === aktif ? 'aktif' : ''].join(' ').trim()}" aria-label="${s.ad}" ${s.k === aktif ? 'aria-current="page"' : ''}>${svg(s.ikon)}<span>${s.ad}</span>${
           s.k === 'bildirim' && bildirimSayisi ? `<b class="sayi">${bildirimSayisi > 99 ? '99+' : bildirimSayisi}</b>` : ''
         }</a>`
     ).join('');
   }
 
-  function cerceve(baslik, aktif, icerik, { geri = false } = {}) {
-    document.documentElement.style.setProperty('--zemin', ZEMIN[aktif] || 'var(--turuncu)');
+  function selamMetni() {
+    const saat = new Date().getHours();
+    return saat < 6 ? 'İyi geceler' : saat < 12 ? 'Günaydın' : saat < 18 ? 'İyi günler' : 'İyi akşamlar';
+  }
+  function cerceve(baslik, aktif, icerik, { geri = false, selam = false } = {}) {
     const tema = document.querySelector('meta[name="theme-color"]');
-    if (tema) tema.setAttribute('content', { ozet: '#f9b572', satis: '#b8e986', tara: '#8fd3e8', urunler: '#f6e27f', bildirim: '#f4a6e8', profil: '#9d8df1' }[aktif] || '#f9b572');
+    if (tema) tema.setAttribute('content', aktif === 'asistan' ? '#dceefc' : '#eaf3fa');
+    document.body.classList.toggle('ai-zemin', aktif === 'asistan');
+    const kisi = oturum.kullanici || {};
+    const avatar = `<a class="yuvarlak avatar" href="#/profil" aria-label="Profil">${esc(baslar(kisi.ad_soyad))}</a>`;
     uyg.innerHTML = `
-      <header class="ust-bar">
-        ${geri ? `<a class="yuvarlak" style="background:var(--mercan)" href="#/ozet" aria-label="Geri">${svg('geri')}</a>` : `<a class="yuvarlak" style="background:var(--beyaz)" href="#/ozet" aria-label="Eczam ana sayfa"><img src="../img/logo-isaret.svg" alt="" /></a>`}
+      ${
+        selam
+          ? `<header class="ust-bar selam-bar">
+        <a class="selam" href="#/profil" aria-label="Profil"><span class="yuvarlak avatar">${esc(baslar(kisi.ad_soyad))}</span><span><small>${selamMetni()}</small><b>${esc(kisi.ad_soyad || '')}</b></span></a>
+        <a class="yuvarlak" href="#/bildirim" aria-label="Bildirimler">${svg('zil')}${bildirimSayisi ? '<i class="nokta"></i>' : ''}</a>
+      </header>`
+          : `<header class="ust-bar">
+        ${geri ? `<a class="yuvarlak" href="#/ozet" aria-label="Geri">${svg('geri')}</a>` : `<a class="yuvarlak" href="#/ozet" aria-label="Eczam ana sayfa"><img src="../img/logo-isaret.svg" alt="" /></a>`}
         <h1>${esc(baslik)}</h1>
-        <a class="yuvarlak" style="background:var(--sari)" href="#/profil" aria-label="Profil">${esc(baslar(oturum.kullanici && oturum.kullanici.ad_soyad))}</a>
-      </header>
+        ${avatar}
+      </header>`
+      }
       <main class="ekran-giris">${icerik}</main>`;
     gezinmeCiz(aktif);
     window.scrollTo(0, 0);
@@ -304,7 +340,7 @@
   // ---------- Ekran: giris ----------
   function girisEkrani(mesaj, sifreDegis) {
     gezinme.hidden = true;
-    document.documentElement.style.setProperty('--zemin', 'var(--turuncu)');
+    document.body.classList.remove('ai-zemin');
     if (sifreDegis) {
       uyg.innerHTML = `<div class="giris ekran-giris">
         <div class="logo-kutu"><img src="../img/logo-isaret.svg" alt="" /></div>
@@ -390,49 +426,76 @@
     if (!once && !simdi) return 'Henüz satış yok';
     return `${f >= 0 ? '+' : '−'}${tl(Math.abs(f))} ${f >= 0 ? 'fazla' : 'az'}, ${FARK_METNI[donemAdi]}`;
   }
+  const DONEM_BASLIK = { gun: 'Bugünün satışı', hafta: 'Bu haftanın satışı', ay: 'Bu ayın satışı' };
+  // Urun izgarasi kutusu (ana sayfa populer urunler)
+  // Urun gorseli yok; kategoriye gore sise rengi degisir (ayni kategori hep ayni renk)
+  const siseRenk = (u) => {
+    const k = String(u.kategori || u.ad || '');
+    let h = 0;
+    for (const c of k) h = (h * 31 + c.charCodeAt(0)) % 997;
+    return [0, 150, 250, 300, 35, 110][h % 6];
+  };
+  const renkliSise = (u) => SISE.replace('<svg', `<svg style="filter:hue-rotate(${siseRenk(u)}deg)"`);
+  const urunKutu = (u, i) => `<button class="urun-kutu" type="button" data-urun="${i}">
+      <div class="gorsel">${renkliSise(u)}${u.receteli ? '<span class="rozet sari">Reçeteli</span>' : u.stok <= 0 ? '<span class="rozet kirmizi">Stok yok</span>' : ''}</div>
+      <div class="ad">${esc(u.ad)}</div>
+      <div class="alt"><span class="fiyat">${tl(u.satis_fiyati)}</span><span class="stok">${u.stok} adet</span></div>
+    </button>`;
   async function ozetEkrani() {
-    cerceve('Eczane Özeti', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>');
+    cerceve('Eczane Özeti', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { selam: true });
     let d;
     try {
       d = await get('/api/mobil/ozet?donem=' + donem, { onbellek: true });
     } catch (e) {
-      return cerceve('Eczane Özeti', 'ozet', hataKutusu(e));
+      return cerceve('Eczane Özeti', 'ozet', hataKutusu(e), { selam: true });
     }
     const hedef = await get('/api/hedefler/aktif', { onbellek: true }).catch(() => null);
-    const ad = (oturum.kullanici.ad_soyad || '').split(' ')[0];
+    const populer = Array.isArray(d.populer) ? d.populer : [];
     cerceve(
       'Eczane Özeti',
       'ozet',
       `${cevrimdisiNot(d)}
-      <h2 class="dev-baslik">Merhaba ${esc(ad)}!</h2>
-      <p class="alt-yazi">Bugün satışları hızlandıralım.</p>
+      <div class="arama-satir">
+        <a class="arama" href="#/urunler?ara=1">${svg('ara')}<span>İlaç, barkod veya etken madde ara</span></a>
+        <a class="yuvarlak" href="#/tara" aria-label="Barkod tara">${svg('tara')}</a>
+      </div>
+      <div class="vitrin">
+        <h2>${DONEM_BASLIK[donem]}</h2>
+        <div class="tutar">${tl(d.toplam)}</div>
+        <div class="fark">${d.adet} satış · ${esc(farkMetni(d.toplam, d.onceki.toplam, d.donem))}</div>
+        <a class="hap" href="#/satis">Satışa git</a>
+        ${ILAC_KUTUSU.replace('<svg', '<svg class="resim"')}
+      </div>
       <div class="cipler" role="tablist">${[['gun', 'Bugün'], ['hafta', 'Hafta'], ['ay', 'Ay']]
         .map(([k, a]) => `<button class="hap ${donem === k ? 'secili' : ''}" data-donem="${k}" role="tab" aria-selected="${donem === k}">${a}</button>`)
         .join('')}</div>
-      <a class="kart kart-dokun bg-yesil" href="#/satis">
-        <h2>Reçeteli<br />İlaçlar</h2><div class="tutar">${tl(d.receteli)}</div>
-        <div class="fark">${d.adet} satış · toplam ${tl(d.toplam)}</div>${ILAC_KUTUSU.replace('<svg', '<svg class="resim"')}
-      </a>
-      <a class="kart kart-dokun bg-mercan" href="#/satis">
-        <h2>Reçetesiz<br />Ürünler</h2><div class="tutar">${tl(d.recetesiz)}</div>
-        <div class="fark">${esc(farkMetni(d.toplam, d.onceki.toplam, d.donem))}</div>${ILAC_KUTUSU.replace('<svg', '<svg class="resim"')}
-      </a>
       <div class="kart-ikili">
+        <a class="kart kart-dokun" href="#/satis"><h2>Reçeteli ilaçlar</h2><div class="tutar">${tl(d.receteli)}</div></a>
+        <a class="kart kart-dokun" href="#/satis"><h2>Reçetesiz ürünler</h2><div class="tutar">${tl(d.recetesiz)}</div></a>
         <a class="kart kart-dokun bg-sari" href="#/urunler?filtre=kritik"><h2>Kritik stok</h2><div class="tutar">${d.kritik_stok}</div><div class="fark" style="max-width:none">ürün azaldı</div></a>
         <a class="kart kart-dokun bg-mavi" href="#/urunler?filtre=skt"><h2>SKT uyarısı</h2><div class="tutar">${d.skt_yakin}</div><div class="fark" style="max-width:none">parti 30 gün içinde</div></a>
       </div>
       ${
         hedef && hedef.hedef
-          ? `<a class="kart kart-dokun bg-mor" href="#/satis" style="margin-top:14px"><h2>Aylık hedef</h2><div class="tutar">%${Math.round(hedef.yuzde)}</div>
+          ? `<a class="kart kart-dokun" href="#/satis" style="margin-top:14px"><h2>Aylık hedef · %${Math.round(hedef.yuzde)}</h2>
               <div class="fark" style="max-width:none">${tl(hedef.gerceklesen)} / ${tl(hedef.hedef)}${hedef.gunluk_gereken ? ` · günde ${tl(hedef.gunluk_gereken)} gerekli` : ''}</div>
-              <div style="height:12px;border:2.5px solid var(--cizgi);border-radius:999px;background:var(--beyaz);margin-top:10px;overflow:hidden"><div style="height:100%;width:${Math.min(100, hedef.yuzde)}%;background:var(--yesil)"></div></div></a>`
+              <div style="height:10px;border-radius:999px;background:var(--ana-acik);margin-top:10px;overflow:hidden"><div style="height:100%;width:${Math.min(100, hedef.yuzde)}%;background:var(--ana);border-radius:999px"></div></div></a>`
           : ''
       }
-      <h3 class="bolum-baslik">Hızlı işlemler</h3>
+      <a class="kart kart-dokun ai-tanitim" href="#/asistan" style="margin-top:14px;display:flex;align-items:center;gap:12px;background:linear-gradient(120deg,#e3efff,#efeaff 60%,#fff1e6)">
+        <span style="width:58px;flex:none">${AI_MASKOT}</span>
+        <span style="flex:1"><h2 style="margin:0">Eczam Asistan</h2><span class="fark" style="max-width:none;display:block">Stok, satış ve ilaçlar hakkında yapay zekaya sorun</span></span>
+        <span class="yuvarlak" style="width:38px;height:38px;background:#17191e;color:#fff">${svg('ai')}</span>
+      </a>
+      <div class="bolum"><h3>Hızlı işlemler</h3></div>
       <nav class="islem-izgara" aria-label="Hızlı işlemler">${HIZLI_ISLEMLER.filter((x) => !x.yetkili || ['admin', 'eczaci'].includes(oturum.kullanici.rol))
         .map((x) => `<a class="islem" href="#/${x.k}"><span class="islem-ikon ${x.renk}">${svg(x.ikon)}</span><span class="islem-ad">${x.ad}</span></a>`)
-        .join('')}</nav>`
+        .join('')}</nav>
+      <div class="bolum"><h3>Popüler ürünler</h3><a href="#/urunler">Tümünü gör</a></div>
+      ${populer.length ? `<div class="urun-izgara">${populer.map(urunKutu).join('')}</div>` : '<div class="bos-kart">Son 30 günde satış yok</div>'}`,
+      { selam: true }
     );
+    uyg.querySelectorAll('[data-urun]').forEach((b) => (b.onclick = () => urunKarti(populer[Number(b.dataset.urun)])));
     uyg.querySelectorAll('[data-donem]').forEach((b) =>
       b.addEventListener('click', () => {
         donem = b.dataset.donem;
@@ -515,29 +578,35 @@
       if (!analiz) return '';
       const en = Math.max(1, ...analiz.haftalik);
       const bar = analiz.haftalik
-        .map((h) => `<div title="${h}" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px"><small style="font-weight:700">${h}</small><div style="width:100%;height:${Math.max(4, Math.round((h / en) * 44))}px;background:var(--mavi);border:2px solid var(--cizgi);border-radius:8px"></div></div>`)
+        .map((h) => `<div title="${h}" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px"><small style="font-weight:700">${h}</small><div style="width:100%;height:${Math.max(4, Math.round((h / en) * 44))}px;background:linear-gradient(180deg,#7cc0f5,var(--ana));border-radius:8px"></div></div>`)
         .join('');
-      return `<h3 style="font-family:var(--font-baslik);margin:14px 0 4px">Satış hızı</h3>
+      return `<h3>Satış hızı</h3>
         <div class="satir"><div class="ad">Son 30 günde ${analiz.son_30_gun_satis} adet<small>günde ~${ondalik(analiz.gunluk_ortalama)} adet${analiz.yetecek_gun !== null ? ` · stok ~${analiz.yetecek_gun} gün yeter` : ' · satış yok'}</small></div></div>
         <div style="display:flex;gap:8px;align-items:flex-end;height:70px;margin:6px 0 2px" aria-label="Haftalık satış">${bar}</div>
         <small style="color:var(--gri);font-weight:600">Son 4 hafta (eskiden yeniye)</small>`;
     };
     const stokRenk = ilac.stok <= 0 ? 'kirmizi' : ilac.stok <= ilac.kritik_stok ? 'sari' : 'yesil';
+    const sepetVar = !sayimId && window.EczamSepet;
+    let adet = 1;
+    const stokEtiket = ilac.stok <= 0 ? 'Stok yok' : ilac.stok <= ilac.kritik_stok ? 'Kritik stok' : 'Stokta';
     $('.sayfa', perde).innerHTML = `<div class="tutamak"></div><button type="button" class="sayfa-kapat" aria-label="Kapat">×</button>
-      <h2 style="font-family:var(--font-baslik);font-size:26px;margin:0 0 6px;letter-spacing:-.02em">${esc(ilac.ad)}</h2>
-      <p class="alt-yazi" style="margin-bottom:12px">${esc(ilac.etken_madde || ilac.kategori || '')}</p>
-      <div class="kart-ikili" style="margin-bottom:14px">
-        <div class="kart bg-yesil"><h2>Stok</h2><div class="tutar">${ilac.stok}</div></div>
-        <div class="kart bg-sari"><h2>Fiyat</h2><div class="tutar" style="font-size:22px">${tl(ilac.satis_fiyati)}</div></div>
-      </div>
+      <div class="urun-gorsel">${renkliSise(ilac)}<span class="rozet ${stokRenk}">${stokEtiket} · ${ilac.stok}</span></div>
+      <div class="urun-ust"><h2>${esc(ilac.ad)}</h2>${
+        sepetVar
+          ? `<div class="adet-secici" role="group" aria-label="Adet"><button type="button" id="u-eksi" aria-label="Azalt">−</button><b id="u-adet">1</b><button type="button" id="u-arti" aria-label="Arttır">+</button></div>`
+          : ''
+      }</div>
+      <p class="alt-yazi" style="margin:4px 0 12px">${esc(ilac.etken_madde || ilac.kategori || '')}</p>
+      <div class="kart liste-kart" style="margin-bottom:6px">
       <div class="satir"><div class="ad">Raf<small>${esc(ilac.raf_konumu || 'Belirtilmemiş')}</small></div><span class="rozet ${stokRenk}">${ilac.stok <= 0 ? 'Stok yok' : ilac.stok <= ilac.kritik_stok ? 'Kritik' : 'Yeterli'}</span></div>
       <div class="satir"><div class="ad">Barkod<small>${esc(ilac.barkod || '—')}</small></div></div>
       ${ilac.receteli ? '<div class="satir"><div class="ad">Reçeteli ilaç</div><span class="rozet sari">Reçete</span></div>' : ''}
       ${ilac.gebelik_uyari ? `<div class="satir"><div class="ad">Gebelik/emzirme<small>${ilac.gebelik_uyari === 'kontrendike' ? 'Kontrendike' : 'Dikkatli kullanılmalı'}</small></div><span class="rozet kirmizi">Uyarı</span></div>` : ''}
+      </div>
       ${hizHtml()}
       ${
         partiler.length
-          ? `<h3 style="font-family:var(--font-baslik);margin:14px 0 4px">Partiler</h3>${partiler
+          ? `<h3>Partiler</h3>${partiler
               .filter((p) => p.miktar > 0)
               .map((p) => `<div class="satir"><div class="ad">${esc(p.parti_no || 'Partisiz')}<small>SKT ${esc(p.skt || '—')}</small></div><span class="rozet">${p.miktar} adet</span></div>`)
               .join('')}`
@@ -545,15 +614,19 @@
       }
       ${
         muadil.length
-          ? `<h3 style="font-family:var(--font-baslik);margin:14px 0 4px">Muadiller</h3>${muadil
+          ? `<h3>Muadiller</h3>${muadil
               .slice(0, 6)
               .map((m) => `<div class="satir"><div class="ad">${esc(m.ad)}<small>${tl(m.satis_fiyati)}${m.raf_konumu ? ' · ' + esc(m.raf_konumu) : ''}</small></div><span class="rozet ${m.stok > 0 ? 'yesil' : 'kirmizi'}">${m.stok}</span></div>`)
               .join('')}`
           : ''
       }
-      <div style="display:grid;gap:10px;margin-top:18px">
+      ${
+        sepetVar
+          ? `<div class="satin-al"><div><small>Toplam fiyat</small><b id="u-toplam">${tl(ilac.satis_fiyati)}</b></div><button class="hap siyah" id="u-sepet">Sepete ekle</button></div>`
+          : ''
+      }
+      <div style="display:grid;gap:10px;margin-top:14px">
         ${sayimId ? `<button class="hap siyah" id="u-say">Sayıma +1 ekle</button>` : ''}
-        ${!sayimId && window.EczamSepet ? '<button class="hap siyah" id="u-sepet">Sepete ekle</button>' : ''}
         <button class="hap" id="u-istek">İstek defterine ekle</button>
         <button class="hap" id="u-kapat">Kapat</button>
       </div>`;
@@ -572,9 +645,18 @@
     const sepetDugme = $('#u-sepet', perde);
     if (sepetDugme)
       sepetDugme.onclick = () => {
-        window.EczamSepet.ekle(ilac);
+        window.EczamSepet.ekle(ilac, adet);
         perde.remove();
       };
+    const adetYaz = (n) => {
+      adet = Math.max(1, Math.min(999, n));
+      $('#u-adet', perde).textContent = adet;
+      $('#u-toplam', perde).textContent = tl(ilac.satis_fiyati * adet);
+    };
+    if (sepetVar) {
+      $('#u-eksi', perde).onclick = () => adetYaz(adet - 1);
+      $('#u-arti', perde).onclick = () => adetYaz(adet + 1);
+    }
     const say = $('#u-say', perde);
     if (say) say.onclick = async () => {
       await sayimaEkle(sayimId, ilac);
@@ -629,6 +711,7 @@
     };
     ciz();
     $('#u-ara').addEventListener('input', () => { limit = 80; ciz(); });
+    if (sorgu && sorgu.get('ara') === '1') $('#u-ara').focus();
     $('#u-daha').onclick = () => { limit += 80; ciz(); };
     uyg.querySelectorAll('[data-filtre]').forEach((b) => b.addEventListener('click', () => (location.hash = '#/urunler' + (b.dataset.filtre ? '?filtre=' + b.dataset.filtre : ''))));
     $('#u-liste').addEventListener('click', (e) => {
@@ -866,6 +949,112 @@
     if (dur) tarayici = { dur };
   }
 
+  // ---------- Ekran: yapay zeka asistani ----------
+  // Sohbet yalnizca bu oturumun belleginde tutulur (telefona/diskte saklanmaz)
+  const aiGecmis = [];
+  const AI_ONERILER = ['Bugünün satış özeti', 'Stoğu bitmek üzere olanlar', "SKT'si yaklaşan ürünler", 'Bu hafta en çok satanlar', 'Parol stokta var mı?'];
+  const saatYaz = (t) => new Date(t).toLocaleTimeString(YEREL, { hour: '2-digit', minute: '2-digit' });
+  async function asistanEkrani() {
+    let durum = { etkin: true };
+    try {
+      durum = await get('/api/asistan/durum');
+    } catch (e) {
+      if (e.cevrimdisi) durum = { etkin: false, cevrimdisi: true };
+    }
+    cerceve(
+      'Eczam Asistan',
+      'asistan',
+      `<div class="ai-ekran">
+        <div class="ai-sohbet" id="ai-sohbet" aria-live="polite"></div>
+        ${
+          durum.etkin
+            ? ''
+            : `<div class="bos-kart">${durum.cevrimdisi ? 'Asistan için internet bağlantısı gerekiyor.' : 'Yapay zeka asistanı bu sunucuda kapalı. Yönetici, sunucuda ANTHROPIC_API_KEY ayarını yapınca açılır.'}</div>`
+        }
+        <div class="ai-oneriler" id="ai-oneriler">${AI_ONERILER.map((o) => `<button type="button" data-oneri="${esc(o)}">${esc(o)}</button>`).join('')}</div>
+        <div class="ai-kutu">
+          <div class="ust"><span>Eczanenizin verisiyle yanıtlar</span><span>Claude ile</span></div>
+          <form id="ai-form"><textarea id="ai-metin" rows="1" maxlength="2000" placeholder="Bir şey sorun…" aria-label="Asistana soru" ${durum.etkin ? '' : 'disabled'}></textarea>
+          <button class="ai-gonder" type="submit" aria-label="Gönder" ${durum.etkin ? '' : 'disabled'}>${svg('gonder')}</button></form>
+        </div>
+      </div>`,
+      { geri: true }
+    );
+    const sohbet = $('#ai-sohbet');
+    const metin = $('#ai-metin');
+    let bekliyor = false;
+    const ciz = () => {
+      if (!aiGecmis.length) {
+        sohbet.innerHTML = `<div class="ai-karsilama">
+          <span class="etiket-ai">${svg('ai').replace('<svg', '<svg width="14" height="14"')} Yapay zeka asistanı</span>
+          <div class="ai-maskot">${AI_MASKOT}</div>
+          <h2>Bugün nasıl<br /><em>yardımcı</em> olabilirim?</h2>
+          <p>Stok, satış, SKT ve ilaçlar hakkında sorun.</p>
+        </div>`;
+        return;
+      }
+      sohbet.innerHTML =
+        aiGecmis
+          .map((m, i) =>
+            m.rol === 'kullanici'
+              ? `<div class="balon kullanici">${esc(m.metin)}<span class="saat">${saatYaz(m.zaman)}</span></div>`
+              : `<div class="balon-satir"><span class="mini-maskot">${AI_MASKOT}</span><div class="balon asistan">${esc(m.metin)}${
+                  m.urunler && m.urunler.length
+                    ? `<div class="ai-urunler">${m.urunler.map((u, j) => `<button type="button" data-ai-urun="${i}:${j}">${renkliSise(u)}${esc(u.ad)}<small>${tl(u.satis_fiyati)} · ${u.stok} adet</small></button>`).join('')}</div>`
+                    : ''
+                }<span class="saat">${saatYaz(m.zaman)}</span></div></div>`
+          )
+          .join('') + (bekliyor ? `<div class="balon-satir"><span class="mini-maskot">${AI_MASKOT}</span><div class="balon asistan yaziyor" aria-label="Yazıyor"><span></span><span></span><span></span></div></div>` : '');
+      sohbet.querySelectorAll('[data-ai-urun]').forEach((b) => {
+        b.onclick = async () => {
+          const [i, j] = b.dataset.aiUrun.split(':').map(Number);
+          try {
+            urunKarti(await get('/api/ilaclar/' + aiGecmis[i].urunler[j].id));
+          } catch (e) {
+            toast(e.message);
+          }
+        };
+      });
+      window.scrollTo(0, document.body.scrollHeight);
+    };
+    const gonder = async (soru) => {
+      soru = String(soru || '').trim();
+      if (!soru || bekliyor || !durum.etkin) return;
+      aiGecmis.push({ rol: 'kullanici', metin: soru, zaman: Date.now() });
+      bekliyor = true;
+      $('#ai-oneriler').hidden = true;
+      metin.value = '';
+      metin.style.height = '';
+      ciz();
+      try {
+        const r = await post('/api/asistan', { mesajlar: aiGecmis.filter((m) => !m.hata).map(({ rol, metin }) => ({ rol, metin })) });
+        aiGecmis.push({ rol: 'asistan', metin: r.yanit, urunler: r.urunler || [], zaman: Date.now() });
+      } catch (e) {
+        aiGecmis.push({ rol: 'asistan', metin: e.cevrimdisi ? 'İnternet bağlantısı yok. Bağlanınca tekrar deneyin.' : e.message, hata: true, zaman: Date.now() });
+      }
+      bekliyor = false;
+      // Ekran degistiyse cizme
+      if (document.body.contains(sohbet)) ciz();
+    };
+    $('#ai-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      gonder(metin.value);
+    });
+    metin.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        gonder(metin.value);
+      }
+    });
+    metin.addEventListener('input', () => {
+      metin.style.height = 'auto';
+      metin.style.height = Math.min(120, metin.scrollHeight) + 'px';
+    });
+    uyg.querySelectorAll('[data-oneri]').forEach((b) => (b.onclick = () => gonder(b.dataset.oneri)));
+    if (aiGecmis.length) $('#ai-oneriler').hidden = true;
+    ciz();
+  }
+
   // ---------- Ekran: bildirimler ----------
   const SEVIYE_RENK = { danger: 'bg-mercan', warn: 'bg-sari', info: 'bg-mavi', ok: 'bg-yesil' };
   async function bildirimEkrani() {
@@ -1014,7 +1203,7 @@
   }
 
   // ---------- Yonlendirme ----------
-  const EKRANLAR = { ozet: ozetEkrani, satis: satisEkrani, tara: taraEkrani, urunler: urunlerEkrani, bildirim: bildirimEkrani, profil: profilEkrani };
+  const EKRANLAR = { ozet: ozetEkrani, satis: satisEkrani, tara: taraEkrani, urunler: urunlerEkrani, bildirim: bildirimEkrani, profil: profilEkrani, asistan: asistanEkrani };
   // Islem ekranlari (mobil-islemler.js) cekirdegin yardimcilariyla kaydolur
   const ekranTemizle = [];
   if (typeof window.EczamEklenti === 'function') {
