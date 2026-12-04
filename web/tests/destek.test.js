@@ -39,7 +39,7 @@ test('tarayıcı hatası kaydedilir; rapor yalnızca eczacı/yönetici içindir;
 
 test('beklenmeyen sunucu hatası JSON döner ve günlüğe yazılır', async () => {
   // Test icin uygulamaya gecici olarak hata atan bir yol eklenir (en sondaki hata isleyicisinden once)
-  const yigin = app._router.stack;
+  const yigin = app.router.stack;
   const express = require('express');
   const r = express.Router();
   r.get('/__hata_testi', () => {
