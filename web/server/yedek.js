@@ -57,6 +57,8 @@ const TABLO_SIRASI = [
   'depo_iadeleri',
   'depo_iade_kalemleri',
   'e_arsiv_faturalari',
+  'faturalar',
+  'fatura_kalemleri',
   'duyurular'
 ];
 

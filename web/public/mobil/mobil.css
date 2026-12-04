@@ -380,3 +380,13 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 .ai-urunler button .urun-foto { width: 54px; height: 54px; margin: 0 auto 4px; object-fit: cover; border-radius: 10px; }
 .foto-dugme { position: absolute; right: 12px; bottom: 12px; background: rgba(23, 25, 30, 0.78); color: #fff; border-radius: 999px; padding: 7px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 @media (prefers-color-scheme: dark) { .urun-gorsel.foto-var { background: #f3f6f9; } }
+
+/* Fatura tara: cekilen sayfa kucuk resimleri */
+.ft-izgara { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.ft-izgara:empty { display: none; }
+.ft-sayfa { position: relative; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: var(--krem, #f3efe6); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12); animation: ft-gir 0.25s ease-out; }
+.ft-sayfa img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ft-sayfa span { position: absolute; left: 6px; bottom: 6px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 12px; font-weight: 700; border-radius: 99px; padding: 2px 8px; }
+.ft-sayfa button { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 14px; }
+@keyframes ft-gir { from { opacity: 0; transform: scale(0.9); } }
+@media (prefers-reduced-motion: reduce) { .ft-sayfa { animation: none; } }

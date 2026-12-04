@@ -467,6 +467,35 @@ sutunEkleGerekirse('ilaclar', 'hizli_tus', 'INTEGER NOT NULL DEFAULT 0');
 // Eczanenin cektigi urun fotografi degisince artar (dosya: urun-gorselleri/<id>.*); 0 = fotograf yok
 sutunEkleGerekirse('ilaclar', 'gorsel_surum', 'INTEGER NOT NULL DEFAULT 0');
 
+// Fatura arsivi: telefonla taranan (fotograf + QR) ya da e-fatura XML'i yuklenen alis faturalari.
+// Kalemler yapay zekayla okunur ya da elle duzenlenir; fotograf dosyalari veritabaninda degil
+// "fatura-gorselleri/<fatura_id>/<sayfa>.jpg" altinda durur.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS faturalar (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    kaynak TEXT NOT NULL CHECK (kaynak IN ('foto', 'xml', 'elle')),
+    durum TEXT NOT NULL DEFAULT 'bekliyor' CHECK (durum IN ('bekliyor', 'okunuyor', 'okundu', 'kontrol', 'hata', 'onaylandi')),
+    tedarikci_ad TEXT, tedarikci_vkn TEXT, fatura_no TEXT, tarih TEXT, ettn TEXT, para_birimi TEXT DEFAULT 'TRY',
+    kdv_haric REAL, iskonto REAL, kdv REAL, toplam REAL,
+    sayfa_sayisi INTEGER NOT NULL DEFAULT 0,
+    qr_veri TEXT, okuyan TEXT, uyarilar TEXT, hata TEXT, notlar TEXT,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_faturalar_sube_tarih ON faturalar (sube_id, tarih);
+  CREATE TABLE IF NOT EXISTS fatura_kalemleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fatura_id INTEGER NOT NULL REFERENCES faturalar(id) ON DELETE CASCADE,
+    sira INTEGER NOT NULL,
+    urun_adi TEXT NOT NULL, barkod TEXT, miktar REAL, mf REAL, birim TEXT, birim_fiyat REAL,
+    iskonto_orani REAL, kdv_orani REAL, kdv_tutari REAL, tutar REAL,
+    ilac_id INTEGER REFERENCES ilaclar(id) ON DELETE SET NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_fatura ON fatura_kalemleri (fatura_id);
+`);
+
 // Ayni ilac bitis donemi icin musteriye tekrar tekrar hatirlatma gitmesin
 db.exec(`
   CREATE TABLE IF NOT EXISTS ilac_hatirlatmalari (
