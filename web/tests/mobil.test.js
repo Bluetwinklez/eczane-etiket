@@ -120,5 +120,8 @@ test('mobil işlem ekranları: eklenti dosyası mobil.js’ten önce yüklenir v
   // Cekirdek hala ekranlari yonlendiriyor
   const cekirdek = fs.readFileSync(path.join(kok, 'mobil.js'), 'utf8');
   assert.match(cekirdek, /window\.EczamEklenti/);
-  for (const yol of ['#/hizli-satis', '#/musteriler', '#/mal-kabul', '#/siparisler', '#/oneri', '#/gorevler', '#/kasa', '#/iade', '#/muhasebe']) assert.ok(cekirdek.includes(yol), yol);
+  // Hizli islemler menusu HIZLI_ISLEMLER listesinden uretilir; her ekran menude olmali
+  for (const yol of ['hizli-satis', 'musteriler', 'mal-kabul', 'siparisler', 'oneri', 'gorevler', 'kasa', 'iade', 'muhasebe'])
+    assert.ok(cekirdek.includes(`k: '${yol}'`) || cekirdek.includes('#/' + yol), yol);
+  assert.match(cekirdek, /HIZLI_ISLEMLER\.filter\(\(x\) => !x\.yetkili \|\| \['admin', 'eczaci'\]/, 'yetkili islemler rol ile suzulur');
 });
