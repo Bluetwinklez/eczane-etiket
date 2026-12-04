@@ -59,6 +59,7 @@ const TABLO_SIRASI = [
   'e_arsiv_faturalari',
   'faturalar',
   'fatura_kalemleri',
+  'urun_rehberi',
   'duyurular'
 ];
 

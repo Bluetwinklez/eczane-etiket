@@ -1134,6 +1134,16 @@ ornekReceteTurleriniDoldur();
 demoMetinleriniDuzelt();
 ornekGuvenlikBilgileriniDoldur();
 
+// Urun rehberi: ne icin kullanilir, nasil kullanilir, uyarilar, oneriler (yapay zeka ya da eczaci yazar)
+db.exec(`CREATE TABLE IF NOT EXISTS urun_rehberi (
+  ilac_id INTEGER PRIMARY KEY REFERENCES ilaclar(id) ON DELETE CASCADE,
+  veri TEXT NOT NULL,
+  kaynak TEXT NOT NULL DEFAULT 'yapay-zeka' CHECK (kaynak IN ('yapay-zeka', 'eczaci', 'ornek')),
+  olusturan TEXT,
+  guncelleyen_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+  guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+)`);
+
 db.exec(`CREATE TABLE IF NOT EXISTS mobil_istekler (
   kullanici_id INTEGER NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
   anahtar TEXT NOT NULL, ozet TEXT NOT NULL, durum INTEGER NOT NULL, yanit TEXT NOT NULL,

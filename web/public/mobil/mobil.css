@@ -390,3 +390,41 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 .ft-sayfa button { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 14px; }
 @keyframes ft-gir { from { opacity: 0; transform: scale(0.9); } }
 @media (prefers-reduced-motion: reduce) { .ft-sayfa { animation: none; } }
+
+/* Urun rehberi (urun detayinda) */
+.rehber h3 { margin-top: 18px; }
+.rehber-cipler { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.rehber-ozet { padding: 14px 16px; margin-bottom: 10px; background: linear-gradient(135deg, var(--mavi), transparent); }
+.rehber-ozet p { margin: 0; font-weight: 600; line-height: 1.5; }
+.rehber-ozet small { color: var(--gri); font-weight: 700; }
+.rehber-bolumler { padding: 4px 14px; }
+.rehber-bolum { border-bottom: 1px solid rgba(127, 127, 127, 0.18); }
+.rehber-bolum:last-child { border-bottom: 0; }
+.rehber-bolum summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 14px 0; font-weight: 700; font-size: 16px; }
+.rehber-bolum summary::-webkit-details-marker { display: none; }
+.rehber-bolum summary::after { content: '›'; margin-left: auto; font-size: 22px; color: var(--gri); transition: transform 0.2s ease; }
+.rehber-bolum[open] summary::after { transform: rotate(90deg); }
+.rehber-ikon { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: var(--mavi); font-size: 17px; flex: none; }
+.rehber-icerik { padding: 0 0 14px 44px; line-height: 1.5; animation: rehber-ac 0.2s ease-out; }
+.rehber-icerik p { margin: 4px 0 8px; }
+.rehber-liste { margin: 2px 0 8px; padding-left: 18px; }
+.rehber-liste li { margin: 4px 0; }
+.rehber-liste.ciddi li::marker { color: #e5484d; }
+.rehber-alt { display: block; font-weight: 800; color: var(--gri); margin-top: 6px; text-transform: uppercase; font-size: 11px; letter-spacing: 0.04em; }
+.rehber-alt.kirmizi { color: #e5484d; }
+.rehber-not { background: var(--mavi); border-radius: 12px; padding: 8px 12px; font-weight: 600; }
+.rehber-not.uyari { background: rgba(245, 166, 35, 0.16); }
+.rehber-oneri { margin-bottom: 10px; }
+.rehber-oneri > small { display: block; color: var(--gri); margin-bottom: 4px; }
+.rehber-sss { margin-bottom: 10px; }
+.rehber-sss p { margin: 2px 0 0; color: var(--gri); }
+.rehber-dugmeler { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.rehber-dugmeler .hap { flex: 1 1 auto; text-align: center; text-decoration: none; }
+.rehber-bos { padding: 16px; text-align: center; }
+.rehber-bos p { margin: 0 0 12px; }
+.rehber-olustur { width: 100%; background: linear-gradient(135deg, #8b7cf6, var(--ana)); color: #fff; }
+.rehber-donen { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255, 255, 255, 0.5); border-top-color: #fff; border-radius: 50%; animation: rehber-don 0.8s linear infinite; vertical-align: -2px; }
+.rehber-uyari { font-size: 12px; color: var(--gri); margin: 10px 2px 0; line-height: 1.4; }
+@keyframes rehber-ac { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes rehber-don { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rehber-icerik, .rehber-donen { animation: none; } }
