@@ -5,7 +5,7 @@ const { sepetHesapla } = require('../kampanyalar');
 const { musteriBakiyesi, cariHareketEkle } = require('../cari');
 const { puanUygula, puanHareketi } = require('../sadakat');
 const { RECETE_TURLERI, KONTROLLU_TURLER } = require('../sabitler');
-const { sqlSaatFarki, yerelSimdi } = require('../zaman');
+const { sqlSaatFarki, yerelSimdi, sqlYerelGun } = require('../zaman');
 const { isletmeAyarlari } = require('./ayarlar');
 const { gtinAnahtar, kodlariCoz, seriDurumu, hareketYaz } = require('../its');
 
@@ -352,11 +352,11 @@ router.get('/', (req, res) => {
     params.push(subeId);
   }
   if (baslangic) {
-    sql += ' AND sa.tarih >= ?';
+    sql += ` AND ${sqlYerelGun('sa.tarih')} >= ?`;
     params.push(baslangic);
   }
   if (bitis) {
-    sql += ' AND sa.tarih <= ?';
+    sql += ` AND ${sqlYerelGun('sa.tarih')} <= ?`;
     params.push(bitis);
   }
   if (musteri_id) {

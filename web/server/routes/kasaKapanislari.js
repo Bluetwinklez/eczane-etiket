@@ -1,6 +1,6 @@
 const express = require('express');
 const { db } = require('../db');
-const { sqlSaatFarki } = require('../zaman');
+const { sqlSaatFarki, yerelGun, sqlYerelGun } = require('../zaman');
 
 const router = express.Router();
 
@@ -16,7 +16,7 @@ function gununOzeti(subeId, tarih) {
     .prepare(
       `SELECT odeme_tipi, SUM(toplam_tutar) AS toplam
        FROM satislar
-       WHERE sube_id = ? AND date(tarih) = ?
+       WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ?
        GROUP BY odeme_tipi`
     )
     .all(subeId, tarih);
@@ -33,7 +33,7 @@ function gununOzeti(subeId, tarih) {
     .prepare(
       `SELECT so.odeme_tipi, SUM(so.tutar) AS toplam FROM satis_odemeleri so
        JOIN satislar sa ON sa.id = so.satis_id
-       WHERE sa.sube_id = ? AND date(sa.tarih) = ? GROUP BY so.odeme_tipi`
+       WHERE sa.sube_id = ? AND ${sqlYerelGun('sa.tarih')} = ? GROUP BY so.odeme_tipi`
     )
     .all(subeId, tarih);
   for (const k of karma) {
@@ -47,7 +47,7 @@ function gununOzeti(subeId, tarih) {
   const tahsilatlar = db
     .prepare(
       `SELECT odeme_tipi, SUM(tutar) AS toplam FROM cari_hareketler
-       WHERE tip = 'tahsilat' AND sube_id = ? AND date(tarih) = ?
+       WHERE tip = 'tahsilat' AND sube_id = ? AND ${sqlYerelGun('tarih')} = ?
        GROUP BY odeme_tipi`
     )
     .all(subeId, tarih);
@@ -65,7 +65,7 @@ function gununOzeti(subeId, tarih) {
   const iadeler = db
     .prepare(
       `SELECT odeme_tipi, SUM(toplam_tutar) AS toplam FROM iadeler
-       WHERE sube_id = ? AND date(tarih) = ? AND odeme_tipi != 'karma' GROUP BY odeme_tipi`
+       WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ? AND odeme_tipi != 'karma' GROUP BY odeme_tipi`
     )
     .all(subeId, tarih);
   ozet.iade = 0;
@@ -75,7 +75,7 @@ function gununOzeti(subeId, tarih) {
       `SELECT i.toplam_tutar,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id AND odeme_tipi = 'nakit') AS nakit,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id) AS toplam
-       FROM iadeler i WHERE i.sube_id = ? AND date(i.tarih) = ? AND i.odeme_tipi = 'karma'`
+       FROM iadeler i WHERE i.sube_id = ? AND ${sqlYerelGun('i.tarih')} = ? AND i.odeme_tipi = 'karma'`
     )
     .all(subeId, tarih);
   for (const k of karmaIadeler) {
@@ -98,7 +98,7 @@ function gununOzeti(subeId, tarih) {
     .prepare(
       `SELECT COALESCE(SUM(CASE WHEN tip = 'giris' THEN tutar END), 0) AS giris,
               COALESCE(SUM(CASE WHEN tip = 'cikis' THEN tutar END), 0) AS cikis
-       FROM kasa_hareketleri WHERE sube_id = ? AND date(tarih) = ?`
+       FROM kasa_hareketleri WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ?`
     )
     .get(subeId, tarih);
   ozet.kasa_giris = Math.round(hareket.giris * 100) / 100;
@@ -108,7 +108,7 @@ function gununOzeti(subeId, tarih) {
     ozet[alan] = Math.round(ozet[alan] * 100) / 100;
   }
   const satisAdedi = db
-    .prepare('SELECT COUNT(*) AS c FROM satislar WHERE sube_id = ? AND date(tarih) = ?')
+    .prepare(`SELECT COUNT(*) AS c FROM satislar WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ?`)
     .get(subeId, tarih).c;
   ozet.satis_adedi = satisAdedi;
   return ozet;
@@ -116,7 +116,7 @@ function gununOzeti(subeId, tarih) {
 
 // ---- Gun ici kasa giris/cikis hareketleri ----
 function bugun() {
-  return new Date().toISOString().slice(0, 10);
+  return yerelGun();
 }
 function kasaKapaliMi(subeId, tarih) {
   return Boolean(db.prepare('SELECT id FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(subeId, tarih));
@@ -128,7 +128,7 @@ router.get('/hareketler', (req, res) => {
     db
       .prepare(
         `SELECT h.*, k.ad_soyad AS kullanici_adi FROM kasa_hareketleri h LEFT JOIN kullanicilar k ON k.id = h.kullanici_id
-         WHERE h.sube_id = ? AND date(h.tarih) = ? ORDER BY h.tarih DESC, h.id DESC`
+         WHERE h.sube_id = ? AND ${sqlYerelGun('h.tarih')} = ? ORDER BY h.tarih DESC, h.id DESC`
       )
       .all(req.user.sube_id, tarih)
   );
@@ -149,11 +149,11 @@ router.post('/hareketler', (req, res) => {
 });
 
 router.delete('/hareketler/:id', (req, res) => {
-  const h = db.prepare('SELECT * FROM kasa_hareketleri WHERE id = ? AND sube_id = ?').get(req.params.id, req.user.sube_id);
+  const h = db.prepare(`SELECT *, ${sqlYerelGun('tarih')} AS yerel_gun FROM kasa_hareketleri WHERE id = ? AND sube_id = ?`).get(req.params.id, req.user.sube_id);
   if (!h) return res.status(404).json({ error: 'Kasa hareketi bulunamadı' });
   const yonetici = req.user.rol === 'admin' || req.user.rol === 'eczaci';
   if (!yonetici && h.kullanici_id !== req.user.id) return res.status(403).json({ error: 'Yalnızca kendi kaydınızı silebilirsiniz' });
-  if (kasaKapaliMi(h.sube_id, h.tarih.slice(0, 10))) return res.status(409).json({ error: 'Kasası kapatılmış günün hareketi silinemez' });
+  if (kasaKapaliMi(h.sube_id, h.yerel_gun)) return res.status(409).json({ error: 'Kasası kapatılmış günün hareketi silinemez' });
   db.prepare('DELETE FROM kasa_hareketleri WHERE id = ?').run(h.id);
   res.status(204).end();
 });
@@ -165,14 +165,14 @@ router.get('/x-raporu', (req, res) => {
   const saatlik = db
     .prepare(
       `SELECT CAST(strftime('%H', tarih, ?) AS INTEGER) AS saat, COUNT(*) AS adet, SUM(toplam_tutar) AS ciro
-       FROM satislar WHERE sube_id = ? AND date(tarih) = ? GROUP BY saat ORDER BY saat`
+       FROM satislar WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ? GROUP BY saat ORDER BY saat`
     )
     .all(sqlSaatFarki(), subeId, tarih);
   const personel = db
     .prepare(
       `SELECT k.ad_soyad AS personel, COUNT(*) AS adet, SUM(sa.toplam_tutar) AS ciro
        FROM satislar sa LEFT JOIN kullanicilar k ON k.id = sa.kullanici_id
-       WHERE sa.sube_id = ? AND date(sa.tarih) = ? GROUP BY sa.kullanici_id ORDER BY ciro DESC`
+       WHERE sa.sube_id = ? AND ${sqlYerelGun('sa.tarih')} = ? GROUP BY sa.kullanici_id ORDER BY ciro DESC`
     )
     .all(subeId, tarih);
   const yuvarla = (r) => ({ ...r, ciro: Math.round((r.ciro || 0) * 100) / 100 });
@@ -183,13 +183,13 @@ router.get('/x-raporu', (req, res) => {
     zaten_kapatildi: kasaKapaliMi(subeId, tarih),
     saatlik: saatlik.map(yuvarla),
     personel: personel.map(yuvarla),
-    hareketler: db.prepare('SELECT tip, tutar, aciklama, tarih FROM kasa_hareketleri WHERE sube_id = ? AND date(tarih) = ? ORDER BY tarih').all(subeId, tarih)
+    hareketler: db.prepare(`SELECT tip, tutar, aciklama, tarih FROM kasa_hareketleri WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ? ORDER BY tarih`).all(subeId, tarih)
   });
 });
 
 router.get('/ozet', (req, res) => {
   const subeId = req.user.sube_id;
-  const tarih = req.query.tarih || new Date().toISOString().slice(0, 10);
+  const tarih = req.query.tarih || yerelGun();
   const mevcutKapanis = db
     .prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?')
     .get(subeId, tarih);
@@ -216,7 +216,7 @@ router.get('/', (req, res) => {
 
 router.post('/', (req, res) => {
   const subeId = req.user.sube_id;
-  const tarih = req.body.tarih || new Date().toISOString().slice(0, 10);
+  const tarih = req.body.tarih || yerelGun();
   const nakitSayilan = Number(req.body.nakit_sayilan);
   if (!Number.isFinite(nakitSayilan) || nakitSayilan < 0) {
     return res.status(400).json({ error: 'Geçerli bir sayılan nakit tutarı girin' });

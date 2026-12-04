@@ -1,6 +1,6 @@
 const express = require('express');
 const { db } = require('../db');
-const { sqlSaatFarki, yerelSimdi } = require('../zaman');
+const { sqlSaatFarki, yerelSimdi, yerelGun } = require('../zaman');
 
 const router = express.Router();
 
@@ -112,9 +112,9 @@ router.get('/ozet', (req, res) => {
       .get(subeId).c,
     skt_yakin: db
       .prepare(
-        "SELECT COUNT(*) AS c FROM ilac_partileri WHERE sube_id = ? AND miktar > 0 AND skt IS NOT NULL AND skt <= date('now', '+30 days')"
+        "SELECT COUNT(*) AS c FROM ilac_partileri WHERE sube_id = ? AND miktar > 0 AND skt IS NOT NULL AND skt <= date(?, '+30 days')"
       )
-      .get(subeId).c,
+      .get(subeId, yerelGun()).c,
     seri: seri(subeId, donem),
     subeler: subeKartlari,
     // Ana sayfadaki "Popüler ürünler": son 30 gunde en cok satan 6 urun (urun kartini acmaya yetecek alanlarla)

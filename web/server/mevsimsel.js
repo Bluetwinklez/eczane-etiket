@@ -1,7 +1,7 @@
 // Mevsimsel stok tahmini: onumuzdeki N gunun talebi, son N gun satisi x gecen yilin ayni donemdeki artis carpani.
 // Gecen yil verisi yoksa Turkiye icin sezon takvimi (ATC / kategori / ad anahtar kelimeleri) yol gosterir.
 const { db } = require('./db');
-const { sqlSaatFarki } = require('./zaman');
+const { sqlSaatFarki, yerelSimdi } = require('./zaman');
 const { sadelestir } = require('./ilacBilgi');
 
 // aylar: 1-12; carpan: takvimden varsayilan artis
@@ -25,7 +25,7 @@ function sezonBul(urun, ay) {
 
 const sinirla = (n, a, b) => Math.min(b, Math.max(a, n));
 
-function mevsimselTahmin(subeId, { gun = 30, bugun = new Date() } = {}) {
+function mevsimselTahmin(subeId, { gun = 30, bugun = yerelSimdi() } = {}) {
   const fark = sqlSaatFarki();
   const t = (d) => d.toISOString().slice(0, 10);
   const gunEkle = (d, g) => new Date(d.getTime() + g * 86400000);
