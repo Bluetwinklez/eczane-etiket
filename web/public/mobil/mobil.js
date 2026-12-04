@@ -1006,7 +1006,7 @@
         }
         <div class="ai-oneriler" id="ai-oneriler">${AI_ONERILER.map((o) => `<button type="button" data-oneri="${esc(o)}">${esc(o)}</button>`).join('')}</div>
         <div class="ai-kutu">
-          <div class="ust"><span>Eczanenizin verisiyle yanıtlar</span><span>Claude ile</span></div>
+          <div class="ust"><span>Eczanenizin verisiyle yanıtlar</span><span>${durum.saglayici === 'openai' ? 'ChatGPT ile' : 'Claude ile'}</span></div>
           <form id="ai-form"><textarea id="ai-metin" rows="1" maxlength="2000" placeholder="Bir şey sorun…" aria-label="Asistana soru" ${durum.etkin ? '' : 'disabled'}></textarea>
           <button class="ai-gonder" type="submit" aria-label="Gönder" ${durum.etkin ? '' : 'disabled'}>${svg('gonder')}</button></form>
         </div>
@@ -1023,7 +1023,7 @@
           <div class="ai-maskot">${AI_MASKOT}</div>
           <h2>Bugün nasıl<br /><em>yardımcı</em> olabilirim?</h2>
           <p>Stok, satış, SKT ve ilaçlar hakkında sorun.</p>
-          <p class="ai-gizlilik">Sorularınız ve yanıt için gereken stok/satış özetleri Anthropic'e (Claude) gönderilir. Müşteri adı, telefon, TC veya reçete bilgisi yazmayın.</p>
+          <p class="ai-gizlilik">${durum.saglayici === 'openai' ? "Sorularınız ve yanıt için gereken stok/satış özetleri OpenAI'a (ChatGPT) gönderilir. Müşteri adı, telefon, TC veya reçete bilgisi yazmayın." : "Sorularınız ve yanıt için gereken stok/satış özetleri Anthropic'e (Claude) gönderilir. Müşteri adı, telefon, TC veya reçete bilgisi yazmayın."}</p>
         </div>`;
         return;
       }

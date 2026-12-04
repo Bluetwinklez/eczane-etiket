@@ -36,3 +36,6 @@ services:
       # Yapay zeka asistani: anahtar Render panelinde girilir (repoya yazilmaz). Bos kalirsa asistan kapali gorunur.
       - key: ANTHROPIC_API_KEY
         sync: false
+      # Ya da OpenAI (ChatGPT API); ikisi birden girilirse Anthropic kullanilir
+      - key: OPENAI_API_KEY
+        sync: false
