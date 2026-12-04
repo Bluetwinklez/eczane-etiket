@@ -133,3 +133,44 @@ test('asistan: mesaj gecmisi kirpilir ve temizlenir', () => {
   assert.equal(m[m.length - 1].content.length, 2000);
   assert.equal(mesajlariHazirla([{ rol: 'sistem', metin: 'x' }]), null);
 });
+
+test('asistan: kasiyer kâr ve maliyet görmez, eczacı görür (araç sonuçları rolüne göre süzülür)', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test-anahtar';
+  const s = await sunucuBaslat();
+  const sonuclar = {};
+  app.locals.asistanIstemcisi = sahteIstemci(async (params) => {
+    const ozet = await arac(params, 'satis_ozeti').run({ gun: 30 });
+    const uyari = await arac(params, 'stok_uyarilari').run({});
+    sonuclar[params.messages[0].content] = { ozet, uyari, aciklama: arac(params, 'satis_ozeti').description };
+    return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'tamam' }] };
+  });
+  try {
+    for (const rol of ['kasiyer', 'eczaci']) {
+      const c = await girisliIstemci(s.base, rol);
+      assert.equal((await c.post('/api/asistan', { mesajlar: [{ rol: 'kullanici', metin: rol }] })).status, 200);
+    }
+    const k = sonuclar.kasiyer;
+    for (const alan of ['tahmini_kar', '"kar"', 'bagli_sermaye', 'tahmini_zarar', 'olası zarar', 'bağlı sermaye']) {
+      assert.ok(!k.ozet.includes(alan) && !k.uyari.includes(alan), 'kasiyerde ' + alan);
+    }
+    assert.ok(!k.aciklama.includes('kâr'));
+    const e = sonuclar.eczaci;
+    assert.ok(e.ozet.includes('tahmini_kar') && e.uyari.includes('"kar"'));
+  } finally {
+    delete app.locals.asistanIstemcisi;
+    await s.kapat();
+  }
+});
+
+test('oneriler: kasiyer yanıtında kâr, sermaye ve zarar yok', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const kasiyer = await girisliIstemci(s.base, 'kasiyer');
+    const metin = JSON.stringify((await kasiyer.get('/api/oneriler')).data);
+    for (const alan of ['"kar"', 'bagli_sermaye', 'tahmini_zarar', 'olası zarar', 'bağlı sermaye']) assert.ok(!metin.includes(alan), alan);
+    const eczaci = await girisliIstemci(s.base, 'eczaci');
+    assert.ok(JSON.stringify((await eczaci.get('/api/oneriler')).data).includes('"kar"'));
+  } finally {
+    await s.kapat();
+  }
+});

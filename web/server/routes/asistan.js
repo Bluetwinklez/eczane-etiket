@@ -35,7 +35,7 @@ router.post('/', async (req, res) => {
     return res.status(429).json({ error: `Çok fazla soru gönderildi. ${Math.ceil(bekle / 60)} dakika sonra tekrar deneyin.` });
   }
   try {
-    res.json(await asistanaSor({ subeId: req.user.sube_id, mesajlar, client: req.app.locals.asistanIstemcisi }));
+    res.json(await asistanaSor({ subeId: req.user.sube_id, rol: req.user.rol, mesajlar, client: req.app.locals.asistanIstemcisi }));
   } catch (err) {
     if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
       return res.status(503).json({ error: 'Yapay zeka anahtarı geçersiz. Yöneticiye bildirin.' });

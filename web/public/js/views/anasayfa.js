@@ -262,7 +262,7 @@ const AnaSayfaView = (() => {
           .map((x) =>
             x.tur === 'dolmus'
               ? `<li><span class="islem-metin"><b>${UI.esc(x.ad)}</b><small>${x.parti_no ? 'Parti ' + UI.esc(x.parti_no) : 'Partisiz'} · ${x.miktar} adet · SKT ${UI.esc(x.skt)}</small></span><span class="oneri-etiket tehlike">Süresi geçti</span></li>`
-              : `<li><span class="islem-metin"><b>${UI.esc(x.ad)}</b><small>${x.fazla} adet SKT'ye (${x.kalan_gun} gün) kadar satılamayabilir · olası zarar ${UI.tl(x.tahmini_zarar)}</small></span>${
+              : `<li><span class="islem-metin"><b>${UI.esc(x.ad)}</b><small>${x.fazla} adet SKT'ye (${x.kalan_gun} gün) kadar satılamayabilir${x.tahmini_zarar !== undefined ? ` · olası zarar ${UI.tl(x.tahmini_zarar)}` : ''}</small></span>${
                   x.kampanya_var
                     ? '<span class="oneri-etiket iyi">Kampanya aktif</span>'
                     : yoneticiMi && !x.receteli
@@ -284,10 +284,10 @@ const AnaSayfaView = (() => {
         <div><h4>SKT için öneri${o.skt_indirim_toplam > 5 ? ` <small>(${o.skt_indirim_toplam})</small>` : ''}</h4><ul class="oneri-liste">${skt}</ul></div>
         <div><h4>Bugünün özeti</h4>
           <div class="gun-sonu"><div><span>Ciro</span><b>${UI.tl(gs.ciro)}</b>${farkHtml}</div>
-            <div><span>Tahmini kâr</span><b>${UI.tl(gs.kar)}</b></div>
+            ${gs.kar !== undefined ? `<div><span>Tahmini kâr</span><b>${UI.tl(gs.kar)}</b></div>` : ''}
             <div><span>Satış</span><b>${gs.satis_adedi}</b></div></div>
           ${gs.en_cok_satan ? `<p class="oneri-not">En çok satan: <b>${UI.esc(gs.en_cok_satan.ad)}</b> (${gs.en_cok_satan.adet} adet)</p>` : ''}
-          ${o.olu_stok.adet ? `<p class="oneri-not">💤 ${o.olu_stok.adet} ürün ${o.olu_stok.gun} gündür satılmadı · bağlı sermaye <b>${UI.tl(o.olu_stok.bagli_sermaye)}</b></p>` : ''}</div>
+          ${o.olu_stok.adet ? `<p class="oneri-not">💤 ${o.olu_stok.adet} ürün ${o.olu_stok.gun} gündür satılmadı${o.olu_stok.bagli_sermaye !== undefined ? ` · bağlı sermaye <b>${UI.tl(o.olu_stok.bagli_sermaye)}</b>` : ''}</p>` : ''}</div>
       </div>
     </section>`;
   }
