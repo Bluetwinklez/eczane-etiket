@@ -17,7 +17,7 @@ npm run ios:ac
 
 ## Connecting
 
-Temporary TestFlight mode (`DOGRUDAN_DEMO` in `www/baglan.js`) opens the public demo directly, without discovery or address entry. The `?demo=1` launch automatically signs into the public sample account only when the server advertises demo mode. Internet is required; each demo browser session receives a separate sample database. Saved pharmacy addresses are preserved. Profile → change server (`?degistir=1`) still opens the connection tools. Set the flag to `false` to restore normal startup.
+TestFlight mode (`ECZAM_MOBIL_ACILIS=demo npm run senkron`) opens the public demo directly, without discovery or address entry. The `?demo=1` launch automatically signs into the public sample account only when the server advertises demo mode. Internet is required; each demo browser session receives a separate sample database. Saved pharmacy addresses are preserved. Profile → change server (`?degistir=1`) still opens the connection tools. Regular builds use `ECZAM_MOBIL_ACILIS=eczane` by default and open the saved pharmacy or discover servers. The TestFlight workflow explicitly selects demo mode.
 
 On first launch the shell looks for an Eczam server on common private network ranges at port 3000 using `/api/health`. It saves a discovered server address and loads its `/mobil/` page. You can enter an address manually, including when discovery cannot find the server. An unreachable saved local address triggers rediscovery.
 

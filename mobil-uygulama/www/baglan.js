@@ -5,8 +5,8 @@
   'use strict';
   const ANAHTAR = 'eczanem:sunucu';
   const PORT = 3000;
-  // Temporary TestFlight mode. Set false to restore normal saved-server startup.
-  const DOGRUDAN_DEMO = true;
+  // Derleme sırasında hazirla.js tarafından ayarlanır.
+  const DOGRUDAN_DEMO = false;
   // Turkiye'deki modemlerin yaygin yerel aglari; en yaygin olan once taranir
   const AGLAR = [
     '192.168.1', '192.168.0', '192.168.2', '192.168.3', '192.168.4', '192.168.5',
