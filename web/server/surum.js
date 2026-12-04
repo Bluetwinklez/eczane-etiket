@@ -18,7 +18,7 @@ function gitCommit() {
     const packed = fs.readFileSync(path.join(gitDir, 'packed-refs'), 'utf8');
     const satir = packed.split('\n').find((s) => s.endsWith(' ' + ref));
     return satir ? satir.split(' ')[0] : null;
-  } catch (e) {
+  } catch {
     return null;
   }
 }
@@ -42,7 +42,7 @@ async function guncellemeKontrol(fetchFn = fetch) {
     const v = await yanit.json();
     const uzak = { commit: v.sha, kisa: String(v.sha || '').slice(0, 7), tarih: v.commit && v.commit.committer && v.commit.committer.date, mesaj: v.commit && String(v.commit.message || '').split('\n')[0] };
     return { durum: uzak.commit === yerel.commit ? 'guncel' : 'yeni_surum_var', yerel, uzak };
-  } catch (e) {
+  } catch {
     return { durum: 'kontrol_edilemedi', aciklama: 'İnternet bağlantısı yok veya GitHub yanıt vermedi', yerel };
   }
 }

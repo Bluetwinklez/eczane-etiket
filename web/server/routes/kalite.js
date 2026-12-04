@@ -94,7 +94,7 @@ router.post('/geri-cagirmalar', yonetici, (req, res) => {
     }
     db.exec('COMMIT');
     res.status(201).json({ ...db.prepare('SELECT * FROM geri_cagirmalar WHERE id = ?').get(id), ilac_adi: ilac.ad, satislar });
-  } catch (err) {
+  } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'Geri çağırma kaydedilemedi' });
   }
@@ -168,7 +168,7 @@ router.post('/imhalar', yonetici, (req, res) => {
     db.prepare('UPDATE imhalar SET toplam_adet = ?, toplam_maliyet = ? WHERE id = ?').run(toplamAdet, Math.round(toplamMaliyet * 100) / 100, id);
     db.exec('COMMIT');
     res.status(201).json(db.prepare('SELECT * FROM imhalar WHERE id = ?').get(id));
-  } catch (err) {
+  } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'İmha kaydedilemedi' });
   }

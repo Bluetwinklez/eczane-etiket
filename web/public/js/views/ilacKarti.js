@@ -113,7 +113,7 @@
         <div class="card" style="white-space:pre-wrap">${b.sut_notu ? UI.esc(b.sut_notu) : '<span class="form-ipucu">Not girilmemiş. “Tablet bilgisi” sekmesinden ekleyebilirsiniz.</span>'}</div>
         <p class="form-ipucu">KÜB/KT belgeleri TİTCK'dan alınır; burada eczanenizin notları ve bağlantıları tutulur.</p>`;
     },
-    maliyet(k) {
+    maliyet() {
       return `<div class="form-grid" style="max-width:640px">
           <div><label>Hasta türü</label><select id="hm-hasta">${Object.entries(HASTA).map(([v, a]) => `<option value="${v}">${a}</option>`).join('')}</select></div>
           <div><label>Kutu adedi</label><input id="hm-adet" type="number" min="1" max="99" value="1" /></div>
@@ -415,7 +415,7 @@
   window.IlacKartiAc = (id) => {
     try {
       sessionStorage.setItem('eczam:kart-id', String(id));
-    } catch (e) {
+    } catch {
       /* sessionStorage yoksa kart yine acilir, secim yapilmaz */
     }
     location.hash = '#ilac-karti';

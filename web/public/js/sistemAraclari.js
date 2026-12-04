@@ -1,3 +1,4 @@
+/* exported SistemAraclari */
 // Kullanim araclari: gorunum ayarlari (tema, yazi boyutu), ekran kilidi,
 // baglanti koptu bandi ve klavye kisayollari yardim penceresi.
 const SistemAraclari = (() => {
@@ -5,14 +6,14 @@ const SistemAraclari = (() => {
   const oku = (k, v) => {
     try {
       return localStorage.getItem(k) ?? v;
-    } catch (e) {
+    } catch {
       return v;
     }
   };
   const yaz = (k, v) => {
     try {
       localStorage.setItem(k, v);
-    } catch (e) {}
+    } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
   };
   let kullanici = null;
 
@@ -100,7 +101,7 @@ const SistemAraclari = (() => {
   function kilitliMi() {
     try {
       return sessionStorage.getItem(ANAHTAR.kilitli) === '1';
-    } catch (e) {
+    } catch {
       return Boolean(document.getElementById('ekran-kilidi'));
     }
   }
@@ -108,7 +109,7 @@ const SistemAraclari = (() => {
     if (!kullanici || document.getElementById('ekran-kilidi')) return;
     try {
       sessionStorage.setItem(ANAHTAR.kilitli, '1');
-    } catch (e) {}
+    } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
     const katman = document.createElement('div');
     katman.id = 'ekran-kilidi';
@@ -149,7 +150,7 @@ const SistemAraclari = (() => {
   function kilidiAc() {
     try {
       sessionStorage.removeItem(ANAHTAR.kilitli);
-    } catch (e) {}
+    } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     const katman = document.getElementById('ekran-kilidi');
     if (katman) katman.remove();
     bostaSayaciniKur();
@@ -158,7 +159,7 @@ const SistemAraclari = (() => {
     try {
       sessionStorage.removeItem(ANAHTAR.kilitli);
       await Api.post('/api/auth/logout');
-    } catch (e) {}
+    } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     window.location.href = 'login.html';
   }
   function bostaSayaciniKur() {
@@ -192,7 +193,7 @@ const SistemAraclari = (() => {
       try {
         const r = await fetch('/api/health', { cache: 'no-store' });
         if (r.ok) baglantiDurumu(true);
-      } catch (e) {}
+      } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     }, 5000);
   }
 

@@ -3,7 +3,6 @@
   let tedarikciler = [];
   let oneriler = [];
   let mevsimsel = { urunler: [], kategoriler: [], sezonlar: [] };
-  let sepet = [];
 
   const DURUM_ROZETI = {
     beklemede: '<span class="badge warn">Beklemede</span>',

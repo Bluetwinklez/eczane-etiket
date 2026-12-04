@@ -1,3 +1,4 @@
+/* exported UI */
 window.Views = window.Views || {};
 
 const UI = (function () {
@@ -85,7 +86,7 @@ const UI = (function () {
     }
     try {
       localStorage.setItem('eczanem-tema', koyu ? 'dark' : 'light');
-    } catch (e) {}
+    } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     return koyu;
   }
 
@@ -94,7 +95,7 @@ const UI = (function () {
       const deger = sessionStorage.getItem('eczanem-arama-seed');
       sessionStorage.removeItem('eczanem-arama-seed');
       return deger || '';
-    } catch (e) {
+    } catch {
       return '';
     }
   }

@@ -66,7 +66,7 @@ class SqliteOturumDeposu extends session.Store {
         if (JSON.parse(row.veri).userId === userId) {
           this.db.prepare('DELETE FROM oturumlar WHERE sid = ?').run(row.sid);
         }
-      } catch (e) {
+      } catch {
         // bozuk kayit: atla
       }
     }

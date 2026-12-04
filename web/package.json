@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "test": "node --test --no-warnings=ExperimentalWarning \"tests/**/*.test.js\""
+    "test": "node --test --no-warnings=ExperimentalWarning \"tests/**/*.test.js\"",
+    "lint": "eslint ."
   },
   "engines": {
     "node": ">=22.5.0"
@@ -18,5 +19,10 @@
     "express-session": "^1.18.0",
     "nodemailer": "^10.0.10",
     "pdfkit": "^0.15.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0"
   }
 }

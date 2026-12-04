@@ -9,7 +9,7 @@
     try {
       const v = localStorage.getItem(ANAHTAR);
       if (DILLER.includes(v)) return v;
-    } catch (e) {}
+    } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     return String(navigator.language || 'tr').toLowerCase().startsWith('tr') ? 'tr' : 'en';
   };
   const dil = oku();
@@ -34,7 +34,7 @@
     'İlaç, barkod veya etken madde ara': 'Search medicine, barcode or ingredient', 'Barkod tara': 'Scan barcode',
     'Bugünün satışı': "Today's sales", 'Bu haftanın satışı': "This week's sales", 'Bu ayın satışı': "This month's sales", 'Satışa git': 'Go to sales',
     'Reçeteli ilaçlar': 'Prescription medicines', 'Reçetesiz ürünler': 'OTC products', 'Popüler ürünler': 'Popular products', 'Tümünü gör': 'See all',
-    'Son 30 günde satış yok': 'No sales in the last 30 days', 'Satış grafiği': 'Sales chart', 'Öneriler': 'Suggestions', 'Asistan': 'Assistant',
+    'Son 30 günde satış yok': 'No sales in the last 30 days', 'Öneriler': 'Suggestions', 'Asistan': 'Assistant',
     'Eczam Asistan': 'Eczam Assistant', 'Stok, satış ve ilaçlar hakkında yapay zekaya sorun': 'Ask the AI about stock, sales and medicines',
     'Yapay zeka asistanı': 'AI assistant', 'Stok, satış, SKT ve ilaçlar hakkında sorun.': 'Ask about stock, sales, expiry dates and medicines.',
     'Eczanenizin verisiyle yanıtlar': "Answers with your pharmacy's data", 'Claude ile': 'Powered by Claude', 'Bir şey sorun…': 'Ask anything…',
@@ -43,7 +43,7 @@
     'Bu hafta en çok satanlar': 'Best sellers this week', 'Parol stokta var mı?': 'Is Parol in stock?',
     'Asistan için internet bağlantısı gerekiyor.': 'The assistant needs an internet connection.',
     'Yapay zeka asistanı bu sunucuda kapalı. Yönetici, sunucuda ANTHROPIC_API_KEY ayarını yapınca açılır.': 'The AI assistant is off on this server. It turns on once an admin sets ANTHROPIC_API_KEY on the server.',
-    'Toplam fiyat': 'Total price', 'Stokta': 'In stock', 'Azalt': 'Decrease', 'Arttır': 'Increase', 'Adet': 'Quantity',
+    'Toplam fiyat': 'Total price', 'Stokta': 'In stock', 'Arttır': 'Increase', 'Adet': 'Quantity',
     "Sorularınız ve yanıt için gereken stok/satış özetleri Anthropic'e (Claude) gönderilir. Müşteri adı, telefon, TC veya reçete bilgisi yazmayın.": 'Your questions and the stock/sales summaries needed to answer them are sent to Anthropic (Claude). Do not type customer names, phone numbers, national ID or prescription details.',
     // Ozet
     'Bugün satışları hızlandıralım.': "Let's speed up today's sales.", 'Bugün': 'Today', 'Hafta': 'Week', 'Ay': 'Month',
@@ -259,7 +259,7 @@
       if (!DILLER.includes(yeni)) return;
       try {
         localStorage.setItem(ANAHTAR, yeni);
-      } catch (e) {}
+      } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
       location.reload();
     },
     // Testler icin

@@ -166,14 +166,20 @@ function oneriler(subeId) {
 // Kasiyer kâr, maliyet ve zarar rakamlarini gormez (muhasebe/rapor ekranlariyla ayni kural).
 // Hem /api/oneriler hem yapay zeka asistani bu suzgecten gecirir.
 const maliyetGorebilirMi = (rol) => rol === 'admin' || rol === 'eczaci';
+function alanCikar(kayit, alan) {
+  const sonuc = { ...kayit };
+  delete sonuc[alan];
+  return sonuc;
+}
+
 function rolIcinSuz(o, rol) {
   if (maliyetGorebilirMi(rol)) return o;
-  const { kar, ...gunSonu } = o.gun_sonu || {};
+  const gunSonu = alanCikar(o.gun_sonu, 'kar');
   return {
     ...o,
     mesajlar: o.mesajlar.map((m) => ({ ...m, metin: m.metin.replace(/ \((olası zarar|bağlı sermaye) [^)]*\)/, '') })),
-    skt_indirim: o.skt_indirim.map(({ tahmini_zarar, ...x }) => x),
-    olu_stok: { gun: o.olu_stok.gun, adet: o.olu_stok.adet, ilk: o.olu_stok.ilk.map(({ bagli_sermaye, ...x }) => x) },
+    skt_indirim: o.skt_indirim.map((x) => alanCikar(x, 'tahmini_zarar')),
+    olu_stok: { gun: o.olu_stok.gun, adet: o.olu_stok.adet, ilk: o.olu_stok.ilk.map((x) => alanCikar(x, 'bagli_sermaye')) },
     gun_sonu: gunSonu
   };
 }

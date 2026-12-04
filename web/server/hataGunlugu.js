@@ -38,7 +38,7 @@ function hataKaydet(kaynak, mesaj, ek = {}) {
     fs.mkdirSync(path.dirname(yol), { recursive: true });
     if (fs.existsSync(yol) && fs.statSync(yol).size > MAKS_BOYUT) fs.renameSync(yol, yol + '.1');
     fs.appendFileSync(yol, JSON.stringify(kayit) + '\n');
-  } catch (e) {
+  } catch {
     /* gunluk yazilamazsa uygulama calismaya devam eder */
   }
   return kayit;
@@ -52,13 +52,13 @@ function sonHatalar(adet = 30) {
       .map((s) => {
         try {
           return JSON.parse(s);
-        } catch (e) {
+        } catch {
           return null;
         }
       })
       .filter(Boolean)
       .reverse();
-  } catch (e) {
+  } catch {
     return [];
   }
 }

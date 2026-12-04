@@ -1,3 +1,4 @@
+/* exported Ikon */
 // Cizgi (stroke) ikon seti: 24x24, currentColor. Ikon.svg('ad') ile kullanilir.
 const Ikon = (() => {
   const P = {

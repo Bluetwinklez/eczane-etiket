@@ -6,7 +6,11 @@ const eArsiv = require('../eArsiv');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
-const ozet = ({ xml: _xml, ...f }) => f; // liste/ozet yanitlarinda XML gonderilmez
+function ozet(fatura) {
+  const veri = { ...fatura };
+  delete veri.xml;
+  return veri;
+}
 
 router.get('/ayarlar', yonetici, (req, res) => {
   const a = eArsiv.ayarlar();

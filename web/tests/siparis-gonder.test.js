@@ -24,7 +24,7 @@ test('depo dosyasi barkod ve adet iceren CSV olarak iner', async () => {
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-type'), /text\/csv/);
   const metin = await r.text();
-  const satirlar = metin.replace(/^﻿/, '').split('\n');
+  const satirlar = metin.replace(/^\uFEFF/, '').split('\n');
   assert.equal(satirlar[0], 'Barkod;Ürün;Adet;Birim Fiyat');
   assert.equal(satirlar[1], '8699000000017;Siparis Ilaci, 500 mg;4;12');
 });

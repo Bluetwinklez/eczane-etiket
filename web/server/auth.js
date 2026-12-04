@@ -12,8 +12,10 @@ function findUserById(id) {
 
 function toPublicUser(user) {
   if (!user) return null;
-  const { sifre_hash, sifre_salt, ...rest } = user;
-  return rest;
+  const publicUser = { ...user };
+  delete publicUser.sifre_hash;
+  delete publicUser.sifre_salt;
+  return publicUser;
 }
 
 function login(kullaniciAdi, sifre) {

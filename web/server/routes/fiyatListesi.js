@@ -68,7 +68,7 @@ function tabloOku(tampon) {
     }
     return { hata: 'Excel dosyasında barkod ve fiyat sütunu bulunamadı' };
   }
-  return listeyiCoz(csvAyristir(tampon.toString('utf8').replace(/^﻿/, '')));
+  return listeyiCoz(csvAyristir(tampon.toString('utf8').replace(/^\uFEFF/, '')));
 }
 
 const yuvarla = (n) => Math.round(n * 100) / 100;
