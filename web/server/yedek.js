@@ -66,7 +66,7 @@ const GUN_MS = 24 * 60 * 60 * 1000;
 function yedekVerisi() {
   const tablolar = {};
   for (const tablo of TABLO_SIRASI) tablolar[tablo] = db.prepare(`SELECT * FROM ${tablo}`).all();
-  return { olusturma_tarihi: new Date().toISOString(), tablolar };
+  return { yedek_surumu: 2, olusturma_tarihi: new Date().toISOString(), tablolar };
 }
 
 function yedekDizini() {

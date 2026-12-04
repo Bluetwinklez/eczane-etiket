@@ -7,10 +7,12 @@ const { yerelSimdi } = require('../server/zaman');
 
 let sunucu;
 let kasiyer;
+let eczaci; // kar, zarar ve bagli sermaye yalnizca eczaci/yonetici yanitinda yer alir
 
 before(async () => {
   sunucu = await sunucuBaslat();
   kasiyer = await girisliIstemci(sunucu.base, 'kasiyer');
+  eczaci = await girisliIstemci(sunucu.base, 'eczaci');
 });
 after(() => sunucu.kapat());
 
@@ -62,7 +64,7 @@ test('SKT: satılamayacak fazla stok için indirim; süresi geçmiş parti ayrı
   ekle.run(b.id, 'YAKIN-1', gunOnce(20), 100, 100);
   ekle.run(c.id, 'GECMIS-1', gunOnce(-2), 5, 5);
 
-  const o = (await kasiyer.get('/api/oneriler')).data;
+  const o = (await eczaci.get('/api/oneriler')).data;
   const yakin = o.skt_indirim.find((x) => x.parti_no === 'YAKIN-1');
   assert.ok(yakin);
   assert.equal(yakin.tur, 'yaklasan');
@@ -88,14 +90,14 @@ test('SKT: hızlı satılan ürünün partisi için indirim önerilmez', async (
 });
 
 test('ölü stok ve gün sonu özeti', async () => {
-  const o = (await kasiyer.get('/api/oneriler')).data;
+  const o = (await eczaci.get('/api/oneriler')).data;
   assert.ok(o.olu_stok.adet >= 1);
   assert.ok(o.olu_stok.bagli_sermaye > 0);
   assert.ok(o.olu_stok.ilk.length <= 3);
 
   const urun = db.prepare('SELECT id, satis_fiyati FROM ilaclar WHERE receteli = 0 AND recete_turu IS NULL AND id > 3 LIMIT 1').get();
   const satis = (await kasiyer.post('/api/satislar', { kalemler: [{ ilac_id: urun.id, adet: 2 }] })).data;
-  const g = (await kasiyer.get('/api/oneriler')).data.gun_sonu;
+  const g = (await eczaci.get('/api/oneriler')).data.gun_sonu;
   assert.equal(g.satis_adedi, 1);
   assert.equal(g.ciro, satis.toplam_tutar);
   assert.ok(g.kar > 0 && g.kar < g.ciro);

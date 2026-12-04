@@ -103,7 +103,7 @@ window.EczamEklenti = (M) => {
       'ozet',
       `${cevrimdisiNot(o)}
       <div class="kart bg-yesil"><h2>Bugünün özeti</h2><div class="tutar">${tl(gs.ciro)}</div>
-        <div class="fark">${gs.satis_adedi} satış · tahmini kâr ${tl(gs.kar)}${fark === null ? '' : ` · ${fark >= 0 ? '▲' : '▼'} %${Math.abs(fark)} dünden`}</div></div>
+        <div class="fark">${gs.satis_adedi} satış${gs.kar !== undefined ? ` · tahmini kâr ${tl(gs.kar)}` : ''}${fark === null ? '' : ` · ${fark >= 0 ? '▲' : '▼'} %${Math.abs(fark)} dünden`}</div></div>
       ${gs.en_cok_satan ? `<p class="alt-yazi">En çok satan: <b>${esc(gs.en_cok_satan.ad)}</b> (${gs.en_cok_satan.adet} adet)</p>` : ''}
       ${baslik(`Stoğu bitiyor${o.bitmek_uzere_toplam > o.bitmek_uzere.length ? ` (${o.bitmek_uzere_toplam})` : ''}`)}
       ${
@@ -121,7 +121,7 @@ window.EczamEklenti = (M) => {
               .map((x) =>
                 x.tur === 'dolmus'
                   ? `<div class="satir"><div class="ad">${esc(x.ad)}<small>${x.parti_no ? 'Parti ' + esc(x.parti_no) : 'Partisiz'} · ${x.miktar} adet · SKT ${tarihKisa(x.skt)}</small></div><span class="rozet kirmizi">Süresi geçti</span></div>`
-                  : `<div class="satir"><div class="ad">${esc(x.ad)}<small>${x.fazla} adet ${x.kalan_gun} gün içinde satılamayabilir · olası zarar ${tl(x.tahmini_zarar)}</small></div>${
+                  : `<div class="satir"><div class="ad">${esc(x.ad)}<small>${x.fazla} adet ${x.kalan_gun} gün içinde satılamayabilir${x.tahmini_zarar !== undefined ? ` · olası zarar ${tl(x.tahmini_zarar)}` : ''}</small></div>${
                       x.kampanya_var
                         ? '<span class="rozet yesil">Kampanya aktif</span>'
                         : yonetici() && !x.receteli
@@ -132,7 +132,7 @@ window.EczamEklenti = (M) => {
               .join(''))
           : bos('Yaklaşan riskli parti yok')
       }
-      ${o.olu_stok.adet ? `${baslik('Ölü stok')}<p class="alt-yazi">${o.olu_stok.adet} ürün ${o.olu_stok.gun} gündür satılmadı. Bağlı sermaye: <b>${tl(o.olu_stok.bagli_sermaye)}</b></p>${listeKart(o.olu_stok.ilk.map((u) => `<div class="satir"><div class="ad">${esc(u.ad)}<small>Stok ${u.stok}</small></div><span class="rozet">${tl(u.bagli_sermaye)}</span></div>`).join(''))}` : ''}`,
+      ${o.olu_stok.adet ? `${baslik('Ölü stok')}<p class="alt-yazi">${o.olu_stok.adet} ürün ${o.olu_stok.gun} gündür satılmadı.${o.olu_stok.bagli_sermaye !== undefined ? ` Bağlı sermaye: <b>${tl(o.olu_stok.bagli_sermaye)}</b>` : ''}</p>${listeKart(o.olu_stok.ilk.map((u) => `<div class="satir"><div class="ad">${esc(u.ad)}<small>Stok ${u.stok}</small></div>${u.bagli_sermaye !== undefined ? `<span class="rozet">${tl(u.bagli_sermaye)}</span>` : ''}</div>`).join(''))}` : ''}`,
       { geri: true }
     );
     const siparisDugme = $('#o-siparis');

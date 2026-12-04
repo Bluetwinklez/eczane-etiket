@@ -77,7 +77,16 @@ Web uygulamasını Windows bilgisayara tek komutla kurmak için: **[Eczam Progra
 ---
 
 > [!TIP]
-> **%100 Yerel Veri Güvenliği (KVKK Uyumlu):** İnternet bağlantısı, harici API bağımlılığı veya bulut aboneliği gerekmez. Hasta bilgileri, reçete kayıtları, ilaç listesi ve eczane stok verileri yalnızca banko bilgisayarınızın yerel diskinde saklanır; üçüncü taraf sunuculara hiçbir veri aktarılmaz.
+> **Veriler varsayılan olarak yerelde kalır:** Eczane Etiket masaüstü programı internet, harici API veya bulut aboneliği olmadan çalışır; hasta, reçete ve stok verileri banko bilgisayarının yerel diskinde saklanır. Eczam programı da verileri eczanedeki kendi sunucusunda tutar. Aşağıdaki **isteğe bağlı** özellikler yönetici açarsa veri dışarı gönderir:
+
+| Özellik (varsayılan: kapalı) | Nereye gider | Ne gider |
+|---|---|---|
+| Eczam Asistan (yapay zeka) — sunucuda `ANTHROPIC_API_KEY` ayarlanınca | Anthropic (Claude API) | Kullanıcının yazdığı soru ve yanıt için gereken ürün, stok, satış özetleri. Müşteri/hasta kişisel verisi (ad, telefon, TC, reçete) araçlara eklenmez; kullanıcı soruya kendisi yazarsa gider. |
+| E-posta gönderimi (sipariş, hatırlatma, gün sonu) — SMTP ayarlanınca | Seçilen e-posta sunucusu | İlgili e-postanın içeriği (sipariş listesi, hatırlatma metni, gün sonu özeti) |
+| Bulut yedeği — eşitleme klasörü seçilince | OneDrive / Google Drive / Dropbox klasörü | Tüm veritabanının şifreli yedeği |
+| Demo sunucusu (`eczam-demo.onrender.com`) | Render | Yalnızca örnek (sahte) veriler |
+
+Bu tablo teknik bir özettir, hukuki görüş değildir; KVKK yükümlülükleri için eczanenizin veri sorumlusu değerlendirmesini esas alın.
 
 ---
 

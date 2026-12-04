@@ -323,3 +323,4 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 }
 .ai-maskot svg, .mini-maskot svg, .ai-tanitim svg:not(.yuvarlak svg) { width: 100%; height: auto; display: block; }
 .vitrin .hap { display: inline-block; text-decoration: none; }
+.ai-karsilama .ai-gizlilik { margin-top: 14px; font-size: 12px; max-width: 320px; background: rgba(255, 255, 255, 0.7); border-radius: 14px; padding: 8px 12px; color: var(--gri); }

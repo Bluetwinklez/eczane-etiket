@@ -1018,6 +1018,7 @@
           <div class="ai-maskot">${AI_MASKOT}</div>
           <h2>Bugün nasıl<br /><em>yardımcı</em> olabilirim?</h2>
           <p>Stok, satış, SKT ve ilaçlar hakkında sorun.</p>
+          <p class="ai-gizlilik">Sorularınız ve yanıt için gereken stok/satış özetleri Anthropic'e (Claude) gönderilir. Müşteri adı, telefon, TC veya reçete bilgisi yazmayın.</p>
         </div>`;
         return;
       }

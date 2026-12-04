@@ -6,7 +6,7 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const { betaTool } = require('@anthropic-ai/sdk/helpers/beta/json-schema');
 const { db } = require('./db');
-const { oneriler } = require('./oneriler');
+const { oneriler, rolIcinSuz, maliyetGorebilirMi } = require('./oneriler');
 const { sqlSaatFarki, yerelSimdi } = require('./zaman');
 
 const MODEL = () => process.env.ECZAM_AI_MODEL || 'claude-opus-5-5';
@@ -22,6 +22,7 @@ Sınırlar:
 - Teşhis koyma ve kişiye özel doz önerme. Sağlıkla ilgili sorularda genel bilgi ver ve kararın eczacıya/hekime ait olduğunu kısaca hatırlat. Acil belirtilerde (nefes darlığı, göğüs ağrısı, bilinç kaybı vb.) 112'yi önerebilirsin.
 - Reçeteli ilaçları reçetesiz verme yolları önerme.
 - Müşteri ve hasta kişisel verilerine (ad, telefon, TC, reçete) erişimin yok; istenirse bunun eczane programının ilgili ekranından bakılması gerektiğini söyle.
+- Araçlar yalnızca kullanıcının rolünün görebildiği veriyi döner. Bir araçta kâr, maliyet veya zarar alanı yoksa bu kullanıcı o bilgiyi göremez; tahmin etme veya başka rakamlardan hesaplamaya çalışma, yetkili kişiye (eczacı/yönetici) sorulmasını söyle.
 
 Yanıt biçimi:
 - Türkçe, kısa ve net yaz; telefon ekranında okunacak. En fazla birkaç kısa paragraf veya madde.
@@ -79,7 +80,8 @@ function satisOzeti(subeId, gun) {
   return { donem_gun: gun, bitis: bugun, satis_adedi: toplam.satis_adedi, ciro: yuvarla(toplam.ciro), tahmini_kar: yuvarla(kar), en_cok_satanlar: enCok, odeme_dagilimi: odeme };
 }
 
-function araclar(subeId, bulunanUrunler) {
+function araclar(subeId, bulunanUrunler, rol) {
+  const maliyet = maliyetGorebilirMi(rol);
   const json = (v) => JSON.stringify(v);
   return [
     betaTool({
@@ -101,7 +103,7 @@ function araclar(subeId, bulunanUrunler) {
     }),
     betaTool({
       name: 'satis_ozeti',
-      description: 'Son N günün satış özeti: satış adedi, ciro, tahmini kâr, en çok satan 5 ürün ve ödeme türü dağılımı. "Bugün" için gun=1, "bu hafta" için 7, "bu ay" için 30 kullan.',
+      description: `Son N günün satış özeti: satış adedi, ciro${maliyet ? ', tahmini kâr' : ''}, en çok satan 5 ürün ve ödeme türü dağılımı. "Bugün" için gun=1, "bu hafta" için 7, "bu ay" için 30 kullan.`,
       inputSchema: {
         type: 'object',
         properties: { gun: { type: 'integer', description: 'Kaç günlük dönem (1-90)' } },
@@ -109,7 +111,11 @@ function araclar(subeId, bulunanUrunler) {
         additionalProperties: false,
       },
       strict: true,
-      run: ({ gun }) => json(satisOzeti(subeId, Math.min(90, Math.max(1, Number(gun) || 1)))),
+      run: ({ gun }) => {
+        const o = satisOzeti(subeId, Math.min(90, Math.max(1, Number(gun) || 1)));
+        if (!maliyet) delete o.tahmini_kar;
+        return json(o);
+      },
     }),
     betaTool({
       name: 'stok_uyarilari',
@@ -118,7 +124,7 @@ function araclar(subeId, bulunanUrunler) {
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       strict: true,
       run: () => {
-        const o = oneriler(subeId);
+        const o = rolIcinSuz(oneriler(subeId), rol);
         return json({ tarih: o.tarih, uyarilar: o.mesajlar.map((m) => m.metin), bitmek_uzere: o.bitmek_uzere, skt: o.skt_indirim, olu_stok: o.olu_stok, gun_sonu: o.gun_sonu });
       },
     }),
@@ -142,7 +148,7 @@ function mesajlariHazirla(girdi) {
 let istemci = null;
 const varsayilanIstemci = () => (istemci ||= new Anthropic());
 
-async function asistanaSor({ subeId, mesajlar, client = varsayilanIstemci() }) {
+async function asistanaSor({ subeId, rol, mesajlar, client = varsayilanIstemci() }) {
   const bulunanUrunler = new Map();
   const final = await client.beta.messages.toolRunner({
     model: MODEL(),
@@ -151,7 +157,7 @@ async function asistanaSor({ subeId, mesajlar, client = varsayilanIstemci() }) {
     fallbacks: 'default',
     output_config: { effort: 'medium' },
     system: [{ type: 'text', text: SISTEM, cache_control: { type: 'ephemeral' } }],
-    tools: araclar(subeId, bulunanUrunler),
+    tools: araclar(subeId, bulunanUrunler, rol),
     messages: mesajlar,
     max_iterations: 6,
   });
