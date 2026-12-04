@@ -1,3 +1,4 @@
+import pytest
 import time
 import urllib.request
 import urllib.parse
@@ -59,9 +60,19 @@ def test_medula_server_lifecycle_and_post():
         req = urllib.request.Request(
             url,
             data=test_payload.encode("utf-8"),
-            headers={"Content-Type": "text/plain; charset=utf-8"},
+            headers={"Origin": medula_watcher.MEDULA_ORIGIN, "X-Medula-Key": medula_watcher.bridge_key(), "Content-Type": "text/plain; charset=utf-8"},
             method="POST"
         )
+        for origin, key in [("https://example.invalid", medula_watcher.bridge_key()), (medula_watcher.MEDULA_ORIGIN, "")]:
+            refused = urllib.request.Request(url, data=b"test", headers={"Origin": origin, "X-Medula-Key": key})
+            with pytest.raises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(refused, timeout=3)
+            assert error.value.code == 403
+        preflight = urllib.request.Request(url, method="OPTIONS", headers={"Origin": medula_watcher.MEDULA_ORIGIN})
+        with urllib.request.urlopen(preflight, timeout=3) as response:
+            assert response.headers["Access-Control-Allow-Origin"] == medula_watcher.MEDULA_ORIGIN
+            assert "X-Medula-Key" in response.headers["Access-Control-Allow-Headers"]
+        assert not received_texts
         with urllib.request.urlopen(req, timeout=3) as resp:
             assert resp.status == 200
             data = json.loads(resp.read().decode("utf-8"))

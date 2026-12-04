@@ -5,37 +5,33 @@
 // @description  Medula Eczane reçetelerini tek tıkla Eczane İlaç Etiketi Programına aktarır.
 // @author       Eczane Etiket
 // @match        https://medula.sgk.gov.tr/*
-// @match        http://medula.sgk.gov.tr/*
-// @grant        GM_xmlhttpRequest
+// @grant        none
 // ==/UserScript==
 
 (function () {
     'use strict';
 
-    function sendToLabelApp() {
+    async function sendToLabelApp() {
+        if (location.origin !== "https://medula.sgk.gov.tr") return;
+        const key = "__BRIDGE_KEY__";
+        if (!/^[a-f0-9]{64}$/.test(key)) return alert("Eczane Etiket içinden Tampermonkey Kodu düğmesiyle eşleştirilmiş betiği kopyalayın.");
         const text = document.body ? document.body.innerText : '';
         if (!text || text.length < 20) {
             alert("Sayfa içeriği okunamadı.");
             return;
         }
 
-        GM_xmlhttpRequest({
-            method: "POST",
-            url: "http://127.0.0.1:18888/medula",
-            headers: { "Content-Type": "text/plain; charset=utf-8" },
-            data: text,
-            onload: function (response) {
-                try {
-                    const data = JSON.parse(response.responseText);
-                    showNotification("✓ " + data.message, "#16a34a");
-                } catch (e) {
-                    showNotification("✓ Reçete Eczane Etiket Programına aktarıldı!", "#16a34a");
-                }
-            },
-            onerror: function () {
-                showNotification("⚠️ Eczane Etiket Programı açık değil! Lütfen programı başlatın.", "#dc2626");
-            }
-        });
+        try {
+            const response = await fetch("http://127.0.0.1:18888/medula", {
+                method: "POST",
+                headers: { "Content-Type": "text/plain; charset=utf-8", "X-Medula-Key": key },
+                body: text
+            });
+            if (!response.ok) throw new Error();
+            showNotification("Reçete programa aktarıldı.", "#16a34a");
+        } catch {
+            showNotification("Aktarılamadı. Programı ve betik eşleştirmesini kontrol edin.", "#dc2626");
+        }
     }
 
     function showNotification(msg, color) {
