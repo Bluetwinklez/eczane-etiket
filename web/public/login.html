@@ -7,6 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/cam.css" />
+  <link rel="stylesheet" href="css/tema-mavi.css" />
   <script>
     (function () {
       try {
@@ -16,6 +17,7 @@
           document.documentElement.setAttribute('data-theme', 'dark');
         }
         if (localStorage.getItem('eczanem-tasarim') !== 'klasik') document.documentElement.setAttribute('data-tasarim', 'cam');
+        if (localStorage.getItem('eczanem-renk') !== 'turuncu') document.documentElement.setAttribute('data-renk', 'mavi');
         var yazi = localStorage.getItem('eczanem-yazi');
         if (yazi === 'kucuk' || yazi === 'buyuk') document.documentElement.setAttribute('data-yazi', yazi);
       } catch (e) {}

@@ -339,8 +339,13 @@
     return saat < 6 ? 'İyi geceler' : saat < 12 ? 'Günaydın' : saat < 18 ? 'İyi günler' : 'İyi akşamlar';
   }
   function cerceve(baslik, aktif, icerik, { geri = false, selam = false } = {}) {
-    const tema = document.querySelector('meta[name="theme-color"]');
-    if (tema) tema.setAttribute('content', aktif === 'asistan' ? '#dceefc' : '#eaf3fa');
+    // Durum cubugu rengi: acik/koyu temaya gore (index.html'deki media'li meta etiketleri)
+    const koyu = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+      const buKoyu = (m.getAttribute('media') || '').includes('dark');
+      m.setAttribute('content', buKoyu ? (aktif === 'asistan' ? '#0f2236' : '#0c1622') : aktif === 'asistan' ? '#dceefc' : '#eaf3fa');
+    });
+    void koyu;
     document.body.classList.toggle('ai-zemin', aktif === 'asistan');
     const kisi = oturum.kullanici || {};
     const avatar = `<a class="yuvarlak avatar" href="#/profil" aria-label="Profil">${esc(baslar(kisi.ad_soyad))}</a>`;
