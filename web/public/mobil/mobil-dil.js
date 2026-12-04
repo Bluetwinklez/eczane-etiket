@@ -47,6 +47,8 @@
     "Sorularınız ve yanıt için gereken stok/satış özetleri Anthropic'e (Claude) gönderilir. Müşteri adı, telefon, TC veya reçete bilgisi yazmayın.": 'Your questions and the stock/sales summaries needed to answer them are sent to Anthropic (Claude). Do not type customer names, phone numbers, national ID or prescription details.',
     "Sorularınız ve yanıt için gereken stok/satış özetleri OpenAI'a (ChatGPT) gönderilir. Müşteri adı, telefon, TC veya reçete bilgisi yazmayın.": 'Your questions and the stock/sales summaries needed to answer them are sent to OpenAI (ChatGPT). Do not type customer names, phone numbers, national ID or prescription details.',
     'ChatGPT ile': 'Powered by ChatGPT',
+    'Fotoğraf ekle': 'Add photo', 'Fotoğraf çek veya yükle': 'Take or upload a photo', 'Fotoğraf yükleniyor…': 'Uploading photo…',
+    'Fotoğraf kaydedildi': 'Photo saved', 'Fotoğraf okunamadı': 'Could not read the photo', 'Fotoğraf yüklenemedi': 'Photo could not be uploaded',
     // Ozet
     'Bugün satışları hızlandıralım.': "Let's speed up today's sales.", 'Bugün': 'Today', 'Hafta': 'Week', 'Ay': 'Month',
     'Reçeteli': 'Prescription', 'İlaçlar': 'Medicines', 'Reçetesiz': 'Over-the-counter', 'Kritik stok': 'Low stock', 'ürün azaldı': 'products running low',
