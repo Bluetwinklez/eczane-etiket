@@ -19,6 +19,7 @@ function durumBilgisi() {
     ek4d_ilac: say('sgk_ek4d_ilaclar'),
     ek4e: db.prepare("SELECT COUNT(*) AS n FROM sgk_kurallar WHERE liste = 'EK-4E'").get().n,
     ek4f: db.prepare("SELECT COUNT(*) AS n FROM sgk_kurallar WHERE liste = 'EK-4F'").get().n,
+    kaynak_tarihleri: Object.fromEntries(['ek4a','ek4d','ek4e','ek4f'].map(k => [k, ayarOku('sgk_yuklenme_' + k)])),
     liste_tarihi: ayarOku('sgk_liste_tarihi'),
     yuklenme: ayarOku('sgk_yuklenme')
   };
@@ -77,6 +78,7 @@ function kaydet(c) {
       for (const k of c.ek4f) kural.run('EK-4F', null, null, k.baslik, k.metin);
     }
     if (c.liste_tarihi) ayarYaz('sgk_liste_tarihi', c.liste_tarihi);
+    for (const k of ['ek4a','ek4d','ek4e','ek4f']) if (c[k]) ayarYaz('sgk_yuklenme_' + k, new Date().toISOString());
     ayarYaz('sgk_yuklenme', yerelSimdi().toISOString().slice(0, 16).replace('T', ' '));
     db.exec('COMMIT');
   } catch (err) {
@@ -262,6 +264,7 @@ router.get('/ilac/:id', (req, res) => {
   }
   const muafiyet = gruplariGetir([...eslesen.keys()]).map((g) => ({
     id: g.id, kod: g.kod, ana: g.ana, baslik: g.baslik, araliklar: g.araliklar, icd_sayisi: g.icd.length,
+    tani_eslesmeleri: String(req.query.tanilar || '').slice(0,160).split(',').filter(k => k && S.icdKapsar(g,k)),
     icd: g.icd.slice(0, 12), madde: eslesen.get(g.id)
   }));
 

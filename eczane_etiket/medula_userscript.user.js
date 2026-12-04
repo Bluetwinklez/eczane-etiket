@@ -5,37 +5,37 @@
 // @description  Medula Eczane reçetelerini tek tıkla Eczane İlaç Etiketi Programına aktarır.
 // @author       Eczane Etiket
 // @match        https://medula.sgk.gov.tr/*
-// @match        http://medula.sgk.gov.tr/*
-// @grant        GM_xmlhttpRequest
+// @match        https://medeczane.sgk.gov.tr/*
+// @grant        none
 // ==/UserScript==
 
 (function () {
     'use strict';
 
-    function sendToLabelApp() {
+    async function sendToLabelApp() {
+        if (!["https://medeczane.sgk.gov.tr", "https://medula.sgk.gov.tr"].includes(location.origin)) return;
+        const key = "__BRIDGE_KEY__";
+        if (!/^[a-f0-9]{64}$/.test(key)) return alert("Eczane Etiket içinden Tampermonkey Kodu düğmesiyle eşleştirilmiş betiği kopyalayın.");
         const text = document.body ? document.body.innerText : '';
         if (!text || text.length < 20) {
             alert("Sayfa içeriği okunamadı.");
             return;
         }
 
-        GM_xmlhttpRequest({
-            method: "POST",
-            url: "http://127.0.0.1:18888/medula",
-            headers: { "Content-Type": "text/plain; charset=utf-8" },
-            data: text,
-            onload: function (response) {
-                try {
-                    const data = JSON.parse(response.responseText);
-                    showNotification("✓ " + data.message, "#16a34a");
-                } catch (e) {
-                    showNotification("✓ Reçete Eczane Etiket Programına aktarıldı!", "#16a34a");
-                }
-            },
-            onerror: function () {
-                showNotification("⚠️ Eczane Etiket Programı açık değil! Lütfen programı başlatın.", "#dc2626");
+        const web = null /* WEB_PAIR */;
+        async function send(label, url, headers, body) {
+            try {
+                const response = await fetch(url, { method: "POST", headers, body, credentials: "omit", redirect: "error" });
+                return label + (response.ok ? ": aktarıldı" : ": reddedildi (" + response.status + ")");
+            } catch {
+                return label + ": ulaşılamadı";
             }
-        });
+        }
+        const jobs = [send("Masaüstü", "http://127.0.0.1:18888/medula",
+            {"Content-Type": "text/plain; charset=utf-8", "X-Medula-Key": key}, text)];
+        if (web) jobs.push(send("Web kasası", web.url, {"Content-Type":"application/json", "X-Medula-Key":web.key}, JSON.stringify({metin:text})));
+        const results = await Promise.all(jobs);
+        showNotification(results.join(" · "), results.every(r => r.endsWith("aktarıldı")) ? "#16a34a" : "#9a3412");
     }
 
     function showNotification(msg, color) {

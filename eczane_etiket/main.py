@@ -1943,7 +1943,7 @@ class App(tk.Tk):
                     text_hash = hashlib.md5(clip_text.encode("utf-8", errors="ignore")).hexdigest()
                     if text_hash != self._last_medula_hash:
                         self._last_medula_hash = text_hash
-                        if medula_watcher.is_medula_prescription_text(clip_text):
+                        if not clip_text.startswith(medula_watcher.LABEL_PREFIX) and medula_watcher.is_medula_prescription_text(clip_text):
                             self._handle_auto_medula_rx(clip_text, source="Canlı Pano (Otomatik)")
         except Exception:
             pass
@@ -2041,6 +2041,27 @@ class App(tk.Tk):
 
         if not clipboard_text:
             self._open_quick_paste_dialog()
+            return
+
+        if clipboard_text.startswith(medula_watcher.LABEL_PREFIX):
+            try:
+                rows = medula_watcher.label_rows(clipboard_text)
+            except ValueError as exc:
+                messagebox.showerror("Web etiketi", str(exc), parent=self)
+                return
+            if self.batch_entries and not messagebox.askyesno("Web etiketi", "Mevcut etiket listesini web satırlarıyla değiştirmek istiyor musunuz?", parent=self):
+                return
+            self.batch_entries.clear()
+            self.batch_tree.delete(*self.batch_tree.get_children())
+            self.batch_mode.set(True)
+            self._on_mode_change()
+            for row in rows:
+                entry = LabelEntry(drug_name=row["ad"], instructions=row["kullanim"], copies=row["adet"])
+                self.batch_entries.append(entry)
+                self.batch_tree.insert("", "end", iid=str(uuid.uuid4()), values=(entry.drug_name, entry.instructions, entry.copies))
+            self._update_safety_warnings()
+            self._refresh_preview()
+            self._show_status("Web satışının etiketleri önizlemeye alındı.")
             return
 
         handled = self._handle_auto_medula_rx(clipboard_text, source="Pano (Ctrl+M)")
@@ -2142,7 +2163,14 @@ class App(tk.Tk):
             )
 
         def copy_userscript():
-            us_code = medula_watcher.get_userscript_code(port)
+            web_pair = simpledialog.askstring("Web kasasına aktarım", "Web → Reçete Oku ekranındaki eşleştirme bağlantısını yapıştırın. Yalnızca masaüstü için boş bırakın.", parent=top, show="*")
+            if web_pair is None:
+                return
+            try:
+                us_code = medula_watcher.get_userscript_code(port, web_pair.strip())
+            except ValueError as exc:
+                messagebox.showerror("Eşleştirme", str(exc), parent=top)
+                return
             self.clipboard_clear()
             self.clipboard_append(us_code)
             show_toast(self, "✓ Tampermonkey eklenti kodu kopyalandı!", level="success")

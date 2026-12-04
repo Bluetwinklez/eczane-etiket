@@ -12,6 +12,12 @@ otomatik olarak etiket programına aktarmasını sağlar:
    1-tık yer imi (bookmarklet) ve eklenti köprüsü sunar.
 """
 
+import os
+import secrets
+from urllib.parse import urlsplit
+from pathlib import Path
+from .paths import ensure_data_dir
+
 import hashlib
 import http.server
 import json
@@ -66,81 +72,68 @@ def is_medula_prescription_text(text: str) -> bool:
     return False
 
 
-def get_userscript_code(port: int = 18888) -> str:
-    """Tampermonkey / Violentmonkey için otomatik Medula Reçete Aktarıcı betiği."""
-    return f"""// ==UserScript==
-// @name         Medula Otomatik Reçete Aktarıcı
-// @namespace    http://tampermonkey.net/
-// @version      1.0
-// @description  Medula reçetelerini tek tıkla veya otomatik olarak Eczane İlaç Etiketi Programına aktarır.
-// @author       Eczane Etiket
-// @match        https://medula.sgk.gov.tr/*
-// @match        http://medula.sgk.gov.tr/*
-// @grant        GM_xmlhttpRequest
-// ==/UserScript==
+MEDULA_ORIGINS = ("https://medeczane.sgk.gov.tr", "https://medula.sgk.gov.tr")
 
-(function() {{
-    'use strict';
 
-    function sendPrescription() {{
-        const text = document.body ? document.body.innerText : '';
-        if (!text || text.length < 20) {{
-            alert("Sayfa içeriği okunamadı.");
-            return;
-        }}
-        GM_xmlhttpRequest({{
-            method: "POST",
-            url: "http://127.0.0.1:{port}/medula",
-            headers: {{ "Content-Type": "text/plain; charset=utf-8" }},
-            data: text,
-            onload: function(response) {{
-                try {{
-                    const data = JSON.parse(response.responseText);
-                    alert("✓ " + data.message);
-                }} catch(e) {{
-                    alert("✓ Reçete Eczane Etiket Programına aktarıldı!");
-                }}
-            }},
-            onerror: function(err) {{
-                alert("⚠️ Eczane Etiket Programına ulaşılamadı. Lütfen programın açık olduğundan emin olun.");
-            }}
-        }});
-    }}
+def bridge_key() -> str:
+    path = ensure_data_dir() / "medula-bridge.key"
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        key = path.read_text(encoding="ascii").strip()
+        if not re.fullmatch(r"[a-f0-9]{64}", key):
+            raise ValueError("Medula köprü anahtarı okunamadı.")
+        return key
+    with os.fdopen(fd, "w", encoding="ascii") as stream:
+        key = secrets.token_hex(32)
+        stream.write(key)
+    return key
 
-    // Sayfaya şık, yüzen bir "Etiket Yazdır" butonu ekle
-    const btn = document.createElement("button");
-    btn.innerHTML = "🏷️ <b>Etiket Yazdır</b>";
-    btn.style.position = "fixed";
-    btn.style.bottom = "20px";
-    btn.style.right = "20px";
-    btn.style.zIndex = "999999";
-    btn.style.padding = "12px 20px";
-    btn.style.backgroundColor = "#2563eb";
-    btn.style.color = "#ffffff";
-    btn.style.border = "none";
-    btn.style.borderRadius = "8px";
-    btn.style.boxShadow = "0 4px 12px rgba(0,0,0,0.25)";
-    btn.style.fontSize = "14px";
-    btn.style.cursor = "pointer";
-    btn.style.fontWeight = "bold";
-    btn.onclick = sendPrescription;
-    document.body.appendChild(btn);
-}})();
-"""
+
+LABEL_PREFIX = "ECZAM-ETIKET/1\n"
+
+
+def label_rows(text: str) -> list:
+    if len(text) > 100000 or not text.startswith(LABEL_PREFIX):
+        raise ValueError("Geçersiz etiket aktarımı.")
+    rows = json.loads(text[len(LABEL_PREFIX):])
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 100:
+        raise ValueError("Geçersiz etiket sayısı.")
+    for row in rows:
+        if (not isinstance(row, dict) or not isinstance(row.get("ad"), str)
+                or not row["ad"].strip() or len(row["ad"]) > 500
+                or not isinstance(row.get("kullanim"), str) or len(row["kullanim"]) > 1000
+                or type(row.get("adet")) is not int or not 1 <= row["adet"] <= 10):
+            raise ValueError("Etiket satırını kontrol edin.")
+    return rows
+
+
+def get_userscript_code(port: int = 18888, web_pair: str = "") -> str:
+    template = Path(__file__).with_name("medula_userscript.user.js").read_text(encoding="utf-8")
+    web = None
+    if web_pair:
+        u = urlsplit(web_pair.strip())
+        if (not u.hostname or u.username or u.password or u.query or u.path != "/api/medula-kopru/aktar"
+                or not re.fullmatch(r"[a-f0-9]{64}", u.fragment)
+                or not (u.scheme == "https" or (u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1")))):
+            raise ValueError("Web programındaki eşleştirme bağlantısını kullanın.")
+        web = {"url": u._replace(fragment="").geturl(), "key": u.fragment}
+    return template.replace("null /* WEB_PAIR */", json.dumps(web)).replace("__BRIDGE_KEY__", bridge_key()).replace(":18888/medula", f":{port}/medula")
 
 
 def get_bookmarklet_code(port: int = 18888) -> str:
     """Medula web sayfasından tek tıkla reçeteyi bu programa aktaran Bookmarklet kodu."""
     return (
         f"javascript:(function(){{"
+        f"if(!{json.dumps(MEDULA_ORIGINS)}.includes(location.origin))return;"
         f"const text = document.body ? document.body.innerText : '';"
         f"if (!text) {{ alert('Sayfa içeriği okunamadı.'); return; }}"
         f"fetch('http://127.0.0.1:{port}/medula', {{"
         f"  method: 'POST',"
-        f"  headers: {{'Content-Type': 'text/plain; charset=utf-8'}},"
+        f"  headers: {{'Content-Type': 'text/plain; charset=utf-8', 'X-Medula-Key': '{bridge_key()}'}},"
         f"  body: text"
         f"}})"
-        f".then(res => res.json())"
+        f".then(res => res.ok ? res.json() : Promise.reject())"
         f".then(data => alert('✓ ' + data.message))"
         f".catch(err => alert('⚠️ Eczane Etiket Programına ulaşılamadı. Programın açık olduğundan emin olun.'));"
         f"}})();"
@@ -153,17 +146,20 @@ class _MedulaHTTPHandler(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_OPTIONS(self):
-        self.send_response(200)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        origin = self.headers.get("Origin")
+        if self.path != "/medula" or origin not in MEDULA_ORIGINS:
+            return self.send_error(403)
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Vary", "Origin")
+        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Medula-Key")
         self.end_headers()
 
     def do_GET(self):
         if self.path in ("/", "/status"):
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             resp = {"status": "ONLINE", "app": "Eczane İlaç Etiketi - Medula Servisi"}
             self.wfile.write(json.dumps(resp, ensure_ascii=False).encode("utf-8"))
@@ -172,7 +168,18 @@ class _MedulaHTTPHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
 
     def do_POST(self):
-        content_length = int(self.headers.get("Content-Length", 0))
+        if self.path != "/medula":
+            return self.send_error(404)
+        key = self.headers.get("X-Medula-Key", "")
+        origin = self.headers.get("Origin")
+        if origin not in MEDULA_ORIGINS or not secrets.compare_digest(key.encode(), self.server.bridge_key.encode()):
+            return self.send_error(403)
+        try:
+            content_length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            return self.send_error(400)
+        if not 0 < content_length <= 1024 * 1024:
+            return self.send_error(413)
         post_data = self.rfile.read(content_length).decode("utf-8", errors="ignore")
 
         # Gelen veri JSON ise içindeki metni veya ham metni al
@@ -184,13 +191,16 @@ class _MedulaHTTPHandler(http.server.BaseHTTPRequestHandler):
         except Exception:
             pass
 
+        if not isinstance(raw_text, str) or not raw_text.strip():
+            return self.send_error(400)
         callback = getattr(self.server, "rx_callback", None)
         if callback and raw_text.strip():
             callback(raw_text.strip())
 
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Vary", "Origin")
         self.end_headers()
         response = {"status": "OK", "message": "Reçete Eczane Etiket programına aktarıldı."}
         self.wfile.write(json.dumps(response, ensure_ascii=False).encode("utf-8"))
@@ -210,9 +220,11 @@ class MedulaServer:
         if self.is_running:
             return True
 
+        key = bridge_key()
         for p in (self.port, self.port + 1, self.port + 2):
             try:
                 srv = socketserver.TCPServer(("127.0.0.1", p), _MedulaHTTPHandler)
+                srv.bridge_key = key
                 srv.rx_callback = self.on_prescription_received
                 self.server = srv
                 self.port = p

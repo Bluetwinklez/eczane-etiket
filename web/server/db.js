@@ -342,6 +342,8 @@ sutunEkleGerekirse('satislar', 'puan_indirimi', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('satislar', 'kullanilan_puan', 'INTEGER NOT NULL DEFAULT 0');
 sutunEkleGerekirse('satislar', 'kazanilan_puan', 'INTEGER NOT NULL DEFAULT 0');
 // Recete bilgisi (satisa bagli) ve ilacin gerektirdigi recete turu
+sutunEkleGerekirse('satislar', 'yerel_aktarim_id', 'TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_satis_yerel_aktarim ON satislar(yerel_aktarim_id) WHERE yerel_aktarim_id IS NOT NULL');
 sutunEkleGerekirse('satislar', 'recete_no', 'TEXT');
 sutunEkleGerekirse('satislar', 'recete_turu', 'TEXT');
 sutunEkleGerekirse('satislar', 'recete_tarihi', 'TEXT');

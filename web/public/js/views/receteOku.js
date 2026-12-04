@@ -46,7 +46,13 @@
   const view = {
     async render(container) {
       let sonuc = null;
+      let aktarim = null;
       container.innerHTML = `
+        <details class="card"><summary>Medula’dan gelen reçeteler</summary>
+          <p>Yerel aktarım · Medula ekranından alınır. Gelenler bir saat saklanır.</p>
+          <button id="ro-pair">Bu kullanıcı için 8 saatlik bağlantı oluştur</button>
+          <button id="ro-refresh">Gelenleri yenile</button><div id="ro-inbox"></div>
+        </details>
         <div class="card" style="margin-bottom:14px">
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
             <label class="dugme"><input type="file" id="ro-foto" accept="image/*" capture="environment" hidden />📷 Reçete fotoğrafı çek / seç</label>
@@ -75,18 +81,19 @@
         }
         hedef.innerHTML = `<div class="card">
           ${ust ? `<div style="margin-bottom:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${ust}</div>` : ''}
+          ${sonuc.eslesmeyen?.length ? '<p>Eşleşmeyen satırları kontrol edin. Bu satırlar sepete eklenmez.</p><ul>' + sonuc.eslesmeyen.map(text => '<li>' + UI.esc(text) + '</li>').join('') + '</ul>' : ''}
           <table><thead><tr><th></th><th>Reçetedeki satır</th><th>Ürün</th><th class="num">Adet</th><th>Kullanım</th></tr></thead><tbody>
           ${sonuc.kalemler
             .map((k, i) => {
               const ilk = k.adaylar[0];
-              return `<tr>
-                <td><input type="checkbox" class="ro-sec" data-i="${i}" ${ilk.kaynak === 'katalog' ? 'checked' : ''} /></td>
-                <td><small>${UI.esc(k.satir)}</small></td>
+              return `<tr style="${k.adaylar.length > 1 ? 'background:#fff1bb;color:#302400' : ''}">
+                <td><input type="checkbox" class="ro-sec" data-i="${i}" ${ilk.kaynak === 'katalog' && k.adaylar.length === 1 ? 'checked' : ''} /></td>
+                <td><small>${k.adaylar.length > 1 ? 'Birden fazla aday · seçim gerekli<br>' : ''}${UI.esc(k.satir)}</small></td>
                 <td><select class="ro-urun" data-i="${i}">${k.adaylar
                   .map((a, j) => `<option value="${j}">${UI.esc(a.ad)}${a.kaynak === 'katalog' ? ` — stok ${a.stok}` : ' — katalogda yok (TİTCK)'}</option>`)
                   .join('')}</select></td>
                 <td class="num"><input type="number" class="ro-adet" data-i="${i}" min="1" max="20" value="${k.adet}" style="width:70px" /></td>
-                <td>${UI.esc(k.kullanim || '-')}</td></tr>`;
+                <td><input class="ro-kullanim" maxlength="200" data-i="${i}" value="${UI.esc(k.kullanim || '')}" aria-label="Kullanım talimatı" /></td></tr>`;
             })
             .join('')}</tbody></table>
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button id="ro-sepete">Seçilenleri satış sepetine gönder</button>
@@ -94,11 +101,22 @@
         </div>`;
       };
 
+      let parseRequest = 0;
+      const invalidate = () => {
+        parseRequest++;
+        sonuc = null;
+        ciz();
+      };
+      container.querySelector('#ro-metin').oninput = invalidate;
       const eslestir = async () => {
+        invalidate();
+        const current = parseRequest;
         const metin = document.getElementById('ro-metin').value;
         if (metin.trim().length < 3) return UI.toast('Önce fotoğraf okutun ya da metin yapıştırın', 'error');
         try {
-          sonuc = await Api.post('/api/recete-oku', { metin });
+          const parsed = await Api.post('/api/recete-oku', { metin });
+          if (current !== parseRequest || !container.querySelector('#ro-sonuc')) return;
+          sonuc = parsed;
           ciz();
         } catch (err) {
           UI.toast(err.message, 'error');
@@ -108,6 +126,7 @@
       document.getElementById('ro-foto').addEventListener('change', async (e) => {
         const dosya = e.target.files[0];
         if (!dosya) return;
+        aktarim = null;
         const onizleme = document.getElementById('ro-onizleme');
         onizleme.src = URL.createObjectURL(dosya);
         onizleme.style.display = 'block';
@@ -128,7 +147,43 @@
       });
       document.getElementById('ro-eslestir').addEventListener('click', eslestir);
 
-      container.addEventListener('click', (e) => {
+      const refresh = async () => {
+        const list = await Api.get('/api/medula-kopru/gelen');
+        const box = container.querySelector('#ro-inbox');
+        box.replaceChildren();
+        if (!list.length) box.textContent = 'Bekleyen reçete yok.';
+        for (const item of list) {
+          const button = document.createElement('button');
+          button.textContent = new Date(item.tarih).toLocaleTimeString('tr-TR') + ' · Reçeteyi aç';
+          button.onclick = async () => {
+            try {
+              const {metin} = await Api.post('/api/medula-kopru/gelen/' + item.id + '/ac', {});
+              aktarim = item.id;
+              container.querySelector('#ro-metin').value = metin;
+              durum('Yerel aktarım: Medula ekranından alındı');
+              await eslestir();
+            } catch (err) { UI.toast(err.message, 'error'); }
+          };
+          box.append(button);
+          const remove = document.createElement('button');
+          remove.textContent = 'Listeden kaldır';
+          remove.onclick = async () => {
+            try { await Api.del('/api/medula-kopru/gelen/' + item.id); await refresh(); }
+            catch (err) { UI.toast(err.message, 'error'); }
+          };
+          box.append(remove);
+        }
+      };
+      container.querySelector('#ro-refresh').onclick = () => refresh().catch(err => UI.toast(err.message, 'error'));
+      container.querySelector('#ro-pair').onclick = async () => {
+        try {
+          if (location.protocol !== 'https:' && !['localhost','127.0.0.1'].includes(location.hostname))
+            throw new Error('Banko sunucusunu HTTPS veya aynı bilgisayarda localhost üzerinden açın.');
+          const {key} = await Api.post('/api/medula-kopru/esle', {});
+          window.prompt('Bu bağlantıyı yalnızca kendi masaüstü programınızdaki Tampermonkey Kodu alanına yapıştırın.', location.origin + '/api/medula-kopru/aktar#' + key);
+        } catch (err) { UI.toast(err.message, 'error'); }
+      };
+      container.querySelector('#ro-sonuc').onclick = async (e) => {
         const tani = e.target.closest('[data-tani]');
         if (tani) {
           try {
@@ -140,19 +195,40 @@
           return;
         }
         if (e.target.id !== 'ro-sepete') return;
-        const idler = [];
-        let atlanan = 0;
-        container.querySelectorAll('.ro-sec:checked').forEach((cb) => {
+        const rows = [];
+        for (const cb of container.querySelectorAll('.ro-sec:checked')) {
           const i = Number(cb.dataset.i);
-          const a = sonuc.kalemler[i].adaylar[Number(container.querySelector(`.ro-urun[data-i="${i}"]`).value)];
-          const adet = Math.min(20, Math.max(1, Number(container.querySelector(`.ro-adet[data-i="${i}"]`).value) || 1));
-          if (a.kaynak !== 'katalog') return atlanan++;
-          for (let n = 0; n < adet; n++) idler.push(a.id);
-        });
-        if (atlanan) UI.toast(`${atlanan} ürün katalogda olmadığı için gönderilmedi`, 'error');
-        if (!idler.length) return UI.toast('Sepete gönderilecek ürün seçin', 'error');
-        EczamSecim.sepeteGonder(idler);
-      });
+          const product = sonuc.kalemler[i].adaylar[Number(container.querySelector(`.ro-urun[data-i="${i}"]`).value)];
+          const adet = Number(container.querySelector(`.ro-adet[data-i="${i}"]`).value);
+          if (product.kaynak !== 'katalog' || !Number.isInteger(adet) || adet < 1 || adet > 20)
+            return UI.toast('Seçilen ürün kataloğa kayıtlı olmalı ve adet 1–20 olmalı.', 'error');
+          if (rows.some(row => row.id === product.id)) return UI.toast('Aynı ürün iki kez seçildi. Adet ve kullanım talimatını doğrulayın.', 'error');
+          if (container.querySelector(`.ro-kullanim[data-i="${i}"]`).value.length > 200)
+            return UI.toast('Kullanım talimatı 200 karakteri aşıyor. Kısaltmayı eczacı doğrulamalı.', 'error');
+          rows.push({id:product.id, ad:product.ad, adet, kullanim:container.querySelector(`.ro-kullanim[data-i="${i}"]`).value.trim()});
+        }
+        if (!rows.length) return UI.toast('Sepete gönderilecek ürün seçin', 'error');
+        const btn = e.target;
+        btn.disabled = true;
+        try {
+          const notes = [];
+          for (const row of rows) {
+            try {
+              const s = await Api.get('/api/sgk/ilac/' + row.id + '?tanilar=' + encodeURIComponent(sonuc.tanilar.join(',')));
+              const date = k => s.durum.kaynak_tarihleri?.[k]?.slice(0, 10) || 'yükleme tarihi bilinmiyor';
+              const lines = [
+                'EK-4/A (' + date('ek4a') + ') ödeme listesi: ' + (!s.durum.ek4a ? 'kontrol edilemedi' : s.ek4a?.aktif ? 'aktif kayıt' : 'aktif kayıt bulunamadı'),
+                'EK-4/D (' + date('ek4d') + ') muafiyet grupları: ' + (!s.durum.ek4d_grup ? 'kontrol edilemedi' : s.muafiyet.map(g => g.baslik + ' · ' + (g.tani_eslesmeleri.join(', ') || 'tanı eşleşmesi doğrulanmadı')).join(', ') || 'eşleşme bulunamadı'),
+                ...[['EK-4/E antibiyotik', 'ek4e'], ['EK-4/F rapor', 'ek4f']].map(([title,k]) =>
+                  title + ' (' + date(k) + '): ' + (!s.durum[k] ? 'kontrol edilemedi' : s[k].map(rule => [rule.no, rule.baslik, rule.metin].filter(Boolean).join(' ')).join(' · ') || 'eşleşme bulunamadı'))
+              ];
+              notes.push([row.ad, 'SUT veri yükleme: ' + (s.durum.yuklenme || 'bilinmiyor'), ...lines].join('\n'));
+            } catch { notes.push(row.ad + ' · SUT kontrol edilemedi'); }
+          }
+          if (window.confirm(notes.join('\n\n') + '\n\nYerel ön kontrol. Tanı, rapor ve kullanım koşullarını reçeteyle karşılaştırın. Seçili satırlar kasaya aktarılsın mı?'))
+            EczamSecim.receteGonder({aktarim, no:sonuc.recete_no, rows});
+        } finally { btn.disabled = false; }
+      };
     }
   };
   Views.receteOku = view;

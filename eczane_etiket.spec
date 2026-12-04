@@ -15,7 +15,7 @@ a = Analysis(
     binaries=[],
     # DejaVu Sans fontları (Türkçe karakter desteği için) ve uygulama ikonu
     # paket içine dahil edilir.
-    datas=[('eczane_etiket/fonts', 'eczane_etiket/fonts'), ('eczane_etiket/icons', 'eczane_etiket/icons')],
+    datas=[('eczane_etiket/medula_userscript.user.js', 'eczane_etiket'), ('eczane_etiket/fonts', 'eczane_etiket/fonts'), ('eczane_etiket/icons', 'eczane_etiket/icons')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

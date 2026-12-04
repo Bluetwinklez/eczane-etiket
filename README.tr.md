@@ -241,6 +241,7 @@ Eczacının reçetedeki ilaçları tek tek elle seçmesine gerek bırakmayan çi
 - **Akıllı Pano Canlı İzleyici:** Medula reçete sayfasındayken reçeteyi kopyalamanız (Ctrl+C) yeterlidir. Program metni arka planda otomatik olarak tanır, hasta adı ve ilaçları sırayla toplu listeye yükler.
 - **Otomatik Yazdırma Onayı:** Reçete çekildiği an ekrana *"Medula Reçetesi Yazdırılsın mı?"* sorusu gelir. Enter veya Evet ile tüm etiketler doğrudan yazıcıya gönderilir.
 - **Tarayıcı 1-Tık Butonu (Bookmarklet & Tampermonkey):** Chrome/Edge yer imlerine eklenen tek bir butonla veya sayfadaki yüzen *"🏷️ Etiket Yazdır"* butonuyla Medula web sayfasından yerel programa doğrudan veri iletilir.
+  Güncellemeden sonra masaüstü programındaki **Yer İmi Kodunu Kopyala** veya **Tampermonkey Kodu** ile tarayıcıdaki eski kopyayı yenileyin. Kopyalanan kod bu eczane profiline özel eşleştirme anahtarını içerir. Yalnızca kendi Medula tarayıcınıza kurun. Aktarım HTTPS Medula sayfasında çalışır.
 - **Sade & Net Etiket Baskısı:** Etikette gereksiz barkod ve kafa karıştırıcı sabah/öğle tablo kalabalığı tamamen elenmiştir. Altbilgide sadece eczanenizin resmi adı ve iletişim telefonu şık bir şekilde basılır.
 
 ---
