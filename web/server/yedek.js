@@ -70,6 +70,8 @@ const TABLO_SIRASI = [
   'ilac_bilgi',
   'fiyat_hareketleri',
   'hasta_raporlari',
+  'belgeler',
+  'belge_erisimleri',
   'musteri_olcumleri',
   'depo_iadeleri',
   'depo_iade_kalemleri',
@@ -172,162 +174,8 @@ function yedegiDogrula(dosya) {
   if (!yol) throw new YedekHatasi('Yedek bulunamadı');
   let tablolar;
   try {
-    tablolar = yerelYedekOku(yol)?.tablolar;
+    const veri = yerelYedekOku(yol);
+    tablolar = veri.tablolar;
+    require('./belgeDosyalari').yuklemeyeHazirla(tablolar, veri.belge_dosyalari);
   } catch (err) {
-    throw new YedekHatasi(err.kullanici ? err.message : 'Yedek dosyası okunamadı veya JSON biçimi bozuk.');
-  }
-  const dizin = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-yedek-test-'));
-  let gecici;
-  try {
-    const sema = db.prepare(
-      `SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'
-       ORDER BY CASE type WHEN 'table' THEN 1 WHEN 'index' THEN 2 WHEN 'view' THEN 3 ELSE 4 END, rowid`
-    ).all();
-    gecici = new DatabaseSync(path.join(dizin, 'test.sqlite'));
-    for (const { sql } of sema) gecici.exec(sql);
-    return dbContext.run(gecici, () => {
-      const yuklenen = geriYukle(tablolar);
-      if (yuklenen.eksik_tablolar.length) {
-        throw new YedekHatasi(`Eksik tablolar: ${yuklenen.eksik_tablolar.join(', ')}`);
-      }
-      const butunluk = db.prepare('PRAGMA integrity_check').all();
-      if (butunluk.length !== 1 || butunluk[0].integrity_check !== 'ok') {
-        throw new YedekHatasi('Geçici veritabanı bütünlük kontrolünden geçmedi.');
-      }
-      for (const tablo of TABLO_SIRASI) {
-        const { n } = db.prepare(`SELECT COUNT(*) AS n FROM ${tablo}`).get();
-        if (n !== tablolar[tablo].length) throw new YedekHatasi(`"${tablo}" tablosunda satır sayısı yedekle eşleşmiyor.`);
-      }
-      return yuklenen.satir_sayisi;
-    });
-  } finally {
-    try {
-      gecici?.close();
-    } finally {
-      fs.rmSync(dizin, { recursive: true, force: true });
-    }
-  }
-}
-
-function sonYedekDogrulama() {
-  try {
-    return JSON.parse(ayarOku('son_yedek_dogrulama') || 'null');
-  } catch {
-    return null;
-  }
-}
-
-function yedekTestiKaydet(dosya) {
-  const sonuc = { dosya, zaman: new Date().toISOString(), basarili: false, kayit_sayisi: null, hata: null };
-  try {
-    sonuc.kayit_sayisi = yedegiDogrula(dosya);
-    sonuc.basarili = true;
-  } catch (err) {
-    sonuc.hata = err instanceof YedekHatasi ? err.message : 'Yedek geçici veritabanına yüklenemedi.';
-  }
-  ayarYaz('son_yedek_dogrulama', JSON.stringify(sonuc));
-  return sonuc;
-}
-
-function yedekVerisi() {
-  const tablolar = {};
-  for (const tablo of TABLO_SIRASI) tablolar[tablo] = db.prepare(`SELECT * FROM ${tablo}`).all();
-  return { yedek_surumu: 2, olusturma_tarihi: new Date().toISOString(), tablolar };
-}
-
-function yedekDizini() {
-  return process.env.ECZANEM_YEDEK_DIZINI || path.join(__dirname, '..', 'data', 'yedekler');
-}
-
-function saklanacakSayi() {
-  return Math.max(1, Number(process.env.ECZANEM_YEDEK_SAKLA) || 14);
-}
-
-function otomatikYedekleriListele() {
-  const dizin = yedekDizini();
-  if (!fs.existsSync(dizin)) return [];
-  return fs
-    .readdirSync(dizin)
-    .filter((f) => DOSYA_DESENI.test(f))
-    .map((f) => {
-      const st = fs.statSync(path.join(dizin, f));
-      return { dosya: f, boyut: st.size, tarih: st.mtime.toISOString() };
-    })
-    .sort((a, b) => b.tarih.localeCompare(a.tarih) || b.dosya.localeCompare(a.dosya));
-}
-
-// Yalnizca bizim urettigimiz dosya adlarina izin verilir (dizin disina cikilamaz)
-function yedekDosyaYolu(dosya) {
-  if (!DOSYA_DESENI.test(String(dosya))) return null;
-  const yol = path.join(yedekDizini(), dosya);
-  return fs.existsSync(yol) ? yol : null;
-}
-
-// Son otomatik yedekten 24 saat gectiyse (veya zorla) yeni yedek alir, eskileri siler
-function otomatikYedekAl({ zorla = false } = {}) {
-  const son = Number(ayarOku('son_otomatik_yedek') || 0);
-  if (!zorla && Date.now() - son < GUN_MS) return { alindi: false, sebep: 'son 24 saat icinde alinmis' };
-
-  const dizin = yedekDizini();
-  // Yedekte hasta ve kullanici verisi var: klasor ve dosyalar yalnizca sunucu kullanicisina acik
-  fs.mkdirSync(dizin, { recursive: true, mode: 0o700 });
-  try {
-    fs.chmodSync(dizin, 0o700);
-  } catch {
-    // Windows'ta POSIX izinleri yok sayilir
-  }
-  const damga = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-  const ad = `eczanem-otomatik-${damga.slice(0, 4)}-${damga.slice(4, 6)}-${damga.slice(6, 8)}-${damga.slice(9, 15)}`;
-  const sifre = yerelYedekSifresi();
-  const uzanti = sifre ? '.eczam' : '.json';
-  let dosya = ad + uzanti;
-  for (let sayi = 1; fs.existsSync(path.join(dizin, dosya)); sayi++) {
-    if (sayi > 999) throw new YedekHatasi('Bu saniyede yeni yedek dosyası oluşturulamadı');
-    dosya = ad + '-' + String(sayi).padStart(3, '0') + uzanti;
-  }
-  const gecici = path.join(dizin, dosya + '.' + randomUUID() + '.tmp');
-  const metin = JSON.stringify(yedekVerisi());
-  const veri = sifre ? require('./bulutYedek').sifrele(metin, sifre) : metin;
-  try {
-    fs.writeFileSync(gecici, veri, { mode: 0o600, flag: 'wx' });
-    fs.renameSync(gecici, path.join(dizin, dosya));
-  } finally {
-    fs.rmSync(gecici, { force: true });
-  }
-  ayarYaz('son_otomatik_yedek', String(Date.now()));
-  const sonTest = sonYedekDogrulama();
-  if (!sonTest || Date.now() - Date.parse(sonTest.zaman) >= 7 * GUN_MS) yedekTestiKaydet(dosya);
-  // Ayarlandiysa sifreli kopya bulut esitleme klasorune (OneDrive / Google Drive / Dropbox)
-  const bulut = require('./bulutYedek').bulutaYaz(metin);
-
-  const silinenler = [];
-  for (const eski of otomatikYedekleriListele().slice(saklanacakSayi())) {
-    fs.unlinkSync(path.join(dizin, eski.dosya));
-    silinenler.push(eski.dosya);
-  }
-  return { alindi: true, dosya, silinenler, bulut };
-}
-
-// Sunucu acikken saatte bir kontrol eder; gunde bir yedek alinir
-function otomatikYedeklemeyiBaslat() {
-  if (process.env.ECZANEM_OTOMATIK_YEDEK === '0') return null;
-  const kontrol = () => {
-    try {
-      const r = otomatikYedekAl();
-      if (r.alindi) {
-        console.log(`Otomatik yedek alindi: ${r.dosya}`);
-        if (ayarOku('son_yedek_hatasi')) ayarYaz('son_yedek_hatasi', '');
-      }
-    } catch (err) {
-      console.error('Otomatik yedek alinamadi:', err.message);
-      // Panelde (Sistem / kurulum listesi) gosterilir
-      ayarYaz('son_yedek_hatasi', JSON.stringify({ zaman: new Date().toISOString(), mesaj: err.code === 'ENOSPC' ? 'Diskte yer kalmadı' : err.message }));
-    }
-  };
-  setTimeout(kontrol, 60 * 1000).unref();
-  const zamanlayici = setInterval(kontrol, 60 * 60 * 1000);
-  zamanlayici.unref();
-  return zamanlayici;
-}
-
-module.exports = { yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, otomatikYedekAl, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };
+    throw new YedekHatasi(err.kullanici ? err.message : 'Yedek dosyası okunamadı veya içeriği bozuk.');
