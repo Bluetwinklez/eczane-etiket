@@ -110,7 +110,7 @@ test('ilk açılış: yerel ağda Eczam aranır, bulunca ağ biter ve tarama dur
   };
   const bulunan = await agiTara({ aglar: ['192.168.1', '192.168.0', '10.0.0'], eszamanli: 16, yoklayici });
   assert.deepEqual(JSON.parse(JSON.stringify(bulunan)), [{ adres: 'http://192.168.0.37:3000', ad: 'Merkez' }]);
-  assert.equal(sorulan.length, 254 * 2, 'bulunan ağdan sonraki ağ taranmaz');
+  assert.equal(sorulan.length, 254 * 2 * 2, 'bulunan ağdan sonraki ağ taranmaz');
 
   let say = 0;
   const iptalli = await agiTara({ aglar: ['192.168.1'], eszamanli: 4, iptal: () => say >= 10, yoklayici: async () => (say++, null) });
@@ -282,6 +282,27 @@ test('new demo selection supersedes a pending manual connection', async () => {
   s.reply(s.pending[2]);
   await demo;
   assert.deepEqual(s.navigations, ['https://eczam-demo.onrender.com/mobil/']);
+});
+
+test('connection discovery prefers HTTPS and asks before upgrading a saved HTTP server', async () => {
+  const { agiTara } = baglanYukle();
+  const sorulan = [];
+  const bulunan = await agiTara({ aglar: ['192.168.1'], eszamanli: 16, yoklayici: async (adres) => {
+    sorulan.push(adres);
+    return adres === 'https://192.168.1.20:3443' ? { adres, ad: 'Merkez' } : null;
+  } });
+  assert.equal(bulunan[0].adres, 'https://192.168.1.20:3443');
+  assert.equal(sorulan.includes('http://192.168.1.20:3000'), false);
+  const s = connectionScreen('http://192.168.1.20:3000');
+  assert.equal(s.pending[0].url, 'https://192.168.1.20:3443/api/health');
+  s.reply(s.pending[0]);
+  await flushConnection();
+  assert.deepEqual(s.navigations, []);
+  const gecis = s.get('#bulunan-liste').children.find((b) => b.textContent === 'HTTPS’e geç');
+  assert.ok(gecis);
+  gecis.events.click();
+  assert.deepEqual(s.writes, ['https://192.168.1.20:3443']);
+  assert.deepEqual(s.navigations, ['https://192.168.1.20:3443/mobil/']);
 });
 
 test('stored address is normalized before health checks and navigation', async () => {

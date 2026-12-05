@@ -5,6 +5,7 @@
   'use strict';
   const ANAHTAR = 'eczanem:sunucu';
   const PORT = 3000;
+  const HTTPS_PORT = 3443;
   // Derleme sırasında hazirla.js tarafından ayarlanır.
   const DOGRUDAN_DEMO = false;
   // Turkiye'deki modemlerin yaygin yerel aglari; en yaygin olan once taranir
@@ -121,6 +122,20 @@
   }
   const dogrula = async (adres) => Boolean(await yokla(adres, 8000));
 
+  function guvenliAday(adres) {
+    const url = new URL(adres);
+    if (url.protocol !== 'http:' || !yerelAdresMi(url.hostname)) return null;
+    return `https://${url.hostname}:${HTTPS_PORT}`;
+  }
+
+  // HTTPS kimligi ve sertifika zinciri WebView tarafindan normal sekilde dogrulanir.
+  async function yerelYokla(adres, ms, yoklayici = yokla, iptal = () => false) {
+    const guvenli = guvenliAday(adres);
+    const tamam = guvenli && await yoklayici(guvenli, ms);
+    if (iptal()) return null;
+    return tamam || yoklayici(adres, ms);
+  }
+
   // Ag(lar)i tarar; bir agda Eczam bulununca o agi bitirip durur
   async function agiTara({ aglar = AGLAR, eszamanli = ESZAMANLI, ms = YOKLAMA_MS, ilerleme = () => {}, iptal = () => false, yoklayici = yokla } = {}) {
     const bulunan = [];
@@ -130,8 +145,8 @@
       const isci = async () => {
         while (sira < adresler.length && !iptal()) {
           const adres = adresler[sira++];
-          const sonuc = await yoklayici(adres, ms);
-          if (sonuc) bulunan.push(sonuc);
+          const sonuc = await yerelYokla(adres, ms, yoklayici, iptal);
+          if (sonuc && !iptal()) bulunan.push(sonuc);
         }
       };
       ilerleme({ ag: aglar[a], sira: a, toplam: aglar.length });
@@ -142,7 +157,7 @@
   }
 
   // Testler için dışa açılır (tarayıcıda zararsız)
-  window.EczamBaglan = { adresiHazirla, yerelAdresMi, agAdresleri, agiTara, AGLAR, DEMO_ADRES };
+  window.EczamBaglan = { adresiHazirla, yerelAdresMi, agAdresleri, agiTara, guvenliAday, AGLAR, DEMO_ADRES };
 
   function ac(adres) {
     window.location.replace(adres + '/mobil/');
@@ -150,6 +165,23 @@
   function kaydetVeAc(adres) {
     yaz(adres);
     ac(adres);
+  }
+
+  function guvenliGecisOner(adres, eskiAdres) {
+    arama.hidden = true;
+    form.hidden = true;
+    bulunanlar.hidden = false;
+    bulunanListe.textContent = '';
+    elleDugme.hidden = false;
+    aciklama.textContent = 'Kayıtlı sunucunuz doğrulanmış HTTPS üzerinden erişilebilir. Güvenli bağlantıya geçebilirsiniz.';
+    for (const [hedef, etiket] of [[adres, 'HTTPS’e geç'], [eskiAdres, 'HTTP ile devam et']]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ikincil';
+      b.textContent = etiket;
+      b.addEventListener('click', () => { yeniIslem(); kaydetVeAc(hedef); });
+      bulunanListe.appendChild(b);
+    }
   }
 
   let islem = 0;
@@ -256,12 +288,12 @@
     const kimlik = yeniIslem();
     dugme.disabled = true;
     dugme.textContent = 'Bağlanılıyor…';
-    const tamam = await dogrula(s.adres);
+    const tamam = guvenliAday(s.adres) ? await yerelYokla(s.adres, 2500, yokla, () => kimlik !== islem) : await yokla(s.adres, 8000);
     if (kimlik !== islem) return;
     dugme.disabled = false;
     dugme.textContent = 'Bağlan';
     if (!tamam) return hata('Bu adreste bir Eczam sunucusu bulunamadı. Adresi ve internet bağlantınızı kontrol edin.');
-    kaydetVeAc(s.adres);
+    kaydetVeAc(tamam.adres);
   });
 
   // Kayitli sunucu varsa dogrudan ac; "?degistir=1" ile adres ekrani gosterilir
@@ -279,7 +311,14 @@
     const kimlik = yeniIslem();
     elleDugme.hidden = false;
     aciklama.textContent = 'Eczanenizin sunucusuna bağlanılıyor…';
-    dogrula(kayitli).then((tamam) => {
+    (async () => {
+      const https = guvenliAday(kayitli);
+      if (https) {
+        const guvenli = await yokla(https, 2500);
+        if (kimlik !== islem) return;
+        if (guvenli) return guvenliGecisOner(guvenli.adres, kayitli);
+      }
+      const tamam = await dogrula(kayitli);
       if (kimlik !== islem) return;
       if (tamam) return ac(kayitli);
       let host = '';
@@ -300,7 +339,7 @@
       yine.textContent = 'Yine de aç (çevrimdışı)';
       yine.addEventListener('click', () => { yeniIslem(); ac(kayitli); });
       $('#kutu').appendChild(yine);
-    });
+    })();
   } else {
     aramayiBaslat();
   }
