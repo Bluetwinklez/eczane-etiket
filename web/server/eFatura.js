@@ -163,4 +163,13 @@ function dosyadanFatura(tampon) {
   return faturaCoz(tampon.toString('utf8').replace(/^\uFEFF/, ''));
 }
 
-module.exports = { xmlAgac, faturaCoz, dosyadanFatura };
+// Satirin iskonto dusulmus birim fiyati (KDV haric ve dahil)
+function netBirim(k) {
+  const adet = Number(k.miktar) || 0;
+  if (!(adet > 0)) return { haric: null, dahil: null };
+  const tutar = k.tutar !== null && k.tutar !== undefined ? k.tutar : k.birim_fiyat !== null ? k.birim_fiyat * adet * (1 - (k.iskonto_orani || 0) / 100) : null;
+  if (tutar === null) return { haric: null, dahil: null };
+  const kdv = k.kdv_tutari !== null && k.kdv_tutari !== undefined ? k.kdv_tutari : tutar * ((k.kdv_orani || 0) / 100);
+  return { haric: y2(tutar / adet), dahil: y2((tutar + kdv) / adet) };
+}
+module.exports = { xmlAgac, faturaCoz, dosyadanFatura, netBirim };

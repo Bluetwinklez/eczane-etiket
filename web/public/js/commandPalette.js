@@ -18,6 +18,7 @@
     { key: 'siparisler', etiket: 'Siparişler', ikon: '📋', roller: ['admin', 'eczaci'] },
     { key: 'mal-kabul', etiket: 'Mal Kabul', ikon: '📥', roller: ['admin', 'eczaci'] },
     { key: 'faturalar', etiket: 'Alış faturaları (taranan, Excel)', ikon: '🧾', roller: ['admin', 'eczaci'] },
+    { key: 'sgk-donem', etiket: 'SGK Dönem Kapanışı', ikon: '📅', roller: ['admin', 'eczaci'] },
     { key: 'raporlar', etiket: 'Raporlar', ikon: '📊', roller: ['admin', 'eczaci'] },
     { key: 'analiz', etiket: 'Satış Analizi & Hedef', ikon: '🎯' },
     { key: 'kasa-kapanisi', etiket: 'Kasa Kapanışı', ikon: '💰' },

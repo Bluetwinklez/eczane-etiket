@@ -99,13 +99,32 @@ function ayiracBul(satir) {
 }
 
 // "GTIN;Adet" benzeri metni cozer; adet kolonu yoksa her satir bir kutu sayilir
-function itsListesiCoz(metin) {
+function itsListesiCoz(metin, { seriGerekli = false } = {}) {
   const satirlar = String(metin || '').replace(/^\uFEFF/, '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
   if (!satirlar.length) return { hata: 'Liste boş' };
   const ayirac = ayiracBul(satirlar[0]);
+  if (seriGerekli && satirlar.length > 100001) return { hata: 'İTS stok listesi en fazla 100.000 satır olabilir' };
   const hucreler = satirlar.map((s) => s.split(ayirac).map((h) => h.trim().replace(/^"|"$/g, '')));
   const ilk = hucreler[0];
   let gtinKol = ilk.findIndex((h) => /gtin|barkod/i.test(h));
+  if (seriGerekli) {
+    const seriKol = gtinKol === -1 ? 1 : ilk.findIndex((h) => /^(sn|seri(?:[ _-]*(no|numarası|numarasi|number))?|serial(?:[ _-]*(no|number))?)$/i.test(h));
+    if (seriKol < 0) return { hata: 'İTS stok listesinde seri numarası sütunu gerekli' };
+    const kodlar = new Map();
+    let gecersiz = 0;
+    for (const h of hucreler.slice(gtinKol === -1 ? 0 : 1)) {
+      const hamGtin = h[gtinKol === -1 ? 0 : gtinKol];
+      const seri = h[seriKol];
+      if (!/^\d{8,14}$/.test(hamGtin || '') || !seri || seri.length > 20 || [...seri].some((h) => h.charCodeAt(0) < 32)) {
+        gecersiz++;
+        continue;
+      }
+      const gtin = gtinAnahtar(hamGtin);
+      kodlar.set(JSON.stringify([gtin, seri]), { gtin, seri_no: seri });
+    }
+    if (gecersiz) return { hata: `İTS listesinde ${gecersiz} geçersiz GTIN veya seri numarası var` };
+    return kodlar.size ? { kodlar: [...kodlar.values()] } : { hata: 'İTS listesinde geçerli kutu kaydı yok' };
+  }
   let adetKol = ilk.findIndex((h) => /adet|miktar|stok/i.test(h));
   let baslikVar = gtinKol !== -1;
   if (!baslikVar) {
