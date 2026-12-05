@@ -8,21 +8,7 @@
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/cam.css" />
   <link rel="stylesheet" href="css/tema-mavi.css" />
-  <script>
-    (function () {
-      try {
-        var tema = localStorage.getItem('eczanem-tema');
-        var sistemKoyu = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        if (tema === 'dark' || (tema === 'sistem' && sistemKoyu)) {
-          document.documentElement.setAttribute('data-theme', 'dark');
-        }
-        if (localStorage.getItem('eczanem-tasarim') !== 'klasik') document.documentElement.setAttribute('data-tasarim', 'cam');
-        if (localStorage.getItem('eczanem-renk') !== 'turuncu') document.documentElement.setAttribute('data-renk', 'mavi');
-        var yazi = localStorage.getItem('eczanem-yazi');
-        if (yazi === 'kucuk' || yazi === 'buyuk') document.documentElement.setAttribute('data-yazi', yazi);
-      } catch (e) {}
-    })();
-  </script>
+  <script src="js/tema-baslangic.js"></script>
 </head>
 <body>
   <div class="login-wrap">
@@ -65,6 +51,23 @@
         <button type="submit">Şifreyi Değiştir ve Devam Et</button>
         <button type="button" id="vazgec-btn" class="secondary" style="margin-top:8px">Çıkış Yap</button>
       </form>
+      <section id="iki-adim-kurulum" hidden>
+        <p>Doğrulama uygulamasına aşağıdaki anahtarı ekleyin ve üretilen kodu girin.</p>
+        <p><output id="iki-adim-anahtar"></output></p>
+        <form id="iki-adim-form">
+          <div class="field">
+            <label for="iki-adim-kod">Doğrulama kodu</label>
+            <input id="iki-adim-kod" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required />
+          </div>
+          <button type="submit">Etkinleştir</button>
+        </form>
+        <div id="iki-adim-yedek" hidden>
+          <p>Telefonunuza erişemezseniz her yedek kodu bir kez kullanabilirsiniz. Kodları güvenli bir yerde saklayın.</p>
+          <pre id="iki-adim-kodlar"></pre>
+          <button type="button" id="iki-adim-devam">Devam Et</button>
+        </div>
+        <button type="button" class="secondary" id="iki-adim-cikis" style="margin-top:8px">Çıkış Yap</button>
+      </section>
       <div class="demo-hints" id="demo-hints">
         Demo hesaplar (ilk girişte şifre değiştirmeniz istenir):<br />
         admin / admin123 (yönetici)<br />
@@ -74,108 +77,6 @@
     </div>
   </div>
   <script src="js/api.js"></script>
-  <script>
-    const loginForm = document.getElementById('login-form');
-    const sifreForm = document.getElementById('sifre-form');
-    const errorBox = document.getElementById('error');
-
-    function hataGoster(mesaj) {
-      errorBox.textContent = mesaj;
-      errorBox.hidden = false;
-    }
-
-    function sifreDegisimiGoster(mevcutSifre) {
-      loginForm.hidden = true;
-      sifreForm.hidden = false;
-      document.getElementById('demo-hints').hidden = true;
-      document.getElementById('alt-baslik').textContent =
-        'Güvenliğiniz için devam etmeden önce şifrenizi değiştirmeniz gerekiyor.';
-      if (mevcutSifre) document.getElementById('mevcut_sifre').value = mevcutSifre;
-      document.getElementById(mevcutSifre ? 'yeni_sifre' : 'mevcut_sifre').focus();
-    }
-
-    // Demo sunucusu: sabit demo hesabi gosterilir ve tek tikla girilir (veriler sahtedir)
-    fetch('api/health', { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((h) => {
-        if (!h || !h.demo) return;
-        const ipucu = document.getElementById('demo-hints');
-        ipucu.textContent = '';
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'secondary';
-        b.id = 'demo-gir';
-        b.textContent = 'Demo hesabıyla gir';
-        const not = document.createElement('div');
-        not.style.marginTop = '8px';
-        not.textContent = `Demo: ${h.demo.kullanici} / ${h.demo.sifre} · örnek verilerle (gerçek veri değildir)`;
-        ipucu.append(b, not);
-        b.addEventListener('click', () => {
-          document.getElementById('kullanici_adi').value = h.demo.kullanici;
-          document.getElementById('sifre').value = h.demo.sifre;
-          loginForm.requestSubmit();
-        });
-      })
-      .catch(() => {});
-
-    (async function init() {
-      try {
-        const { user } = await Api.get('/api/auth/me');
-        if (user.sifre_degistirilmeli) sifreDegisimiGoster();
-        else window.location.href = 'index.html';
-      } catch (e) {
-        // Oturum yok, giriş formunda kal.
-      }
-    })();
-
-    loginForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      errorBox.hidden = true;
-      const kullanici_adi = document.getElementById('kullanici_adi').value.trim();
-      const sifre = document.getElementById('sifre').value;
-      const kodAlan = document.getElementById('kod-alan');
-      const kod = kodAlan.hidden ? undefined : document.getElementById('kod').value.trim();
-      try {
-        // Iki adimli dogrulama yanitini (kod istendi) ayirt etmek icin dogrudan istek
-        const res = await fetch('/api/auth/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kullanici_adi, sifre, kod }) });
-        const v = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          if (v.iki_adim) {
-            kodAlan.hidden = false;
-            document.getElementById('kod').focus();
-            if (kod) hataGoster(v.error);
-            return;
-          }
-          throw new Error(v.error || 'Giriş başarısız');
-        }
-        if (v.user.sifre_degistirilmeli) sifreDegisimiGoster(sifre);
-        else window.location.href = 'index.html';
-      } catch (err) {
-        hataGoster(err.message || 'Giriş başarısız');
-      }
-    });
-
-    sifreForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      errorBox.hidden = true;
-      const mevcut_sifre = document.getElementById('mevcut_sifre').value;
-      const yeni_sifre = document.getElementById('yeni_sifre').value;
-      if (yeni_sifre !== document.getElementById('yeni_sifre2').value) {
-        hataGoster('Yeni şifreler eşleşmiyor');
-        return;
-      }
-      try {
-        await Api.post('/api/auth/sifre-degistir', { mevcut_sifre, yeni_sifre });
-        window.location.href = 'index.html';
-      } catch (err) {
-        hataGoster(err.message || 'Şifre değiştirilemedi');
-      }
-    });
-
-    document.getElementById('vazgec-btn').addEventListener('click', async () => {
-      await Api.post('/api/auth/logout');
-      window.location.reload();
-    });
-  </script>
+  <script src="js/giris.js"></script>
 </body>
 </html>

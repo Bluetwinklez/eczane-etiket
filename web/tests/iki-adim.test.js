@@ -56,7 +56,8 @@ test('iki adimli giris: kurulum, kodla giris, yedek kod, yonetici sifirlama', as
     // Yonetici sifirlar
     const id = (await admin.get('/api/kullanicilar')).data.find((u) => u.kullanici_adi === 'eczaci').id;
     assert.equal((await admin.post(`/api/kullanicilar/${id}/iki-adim-sifirla`)).status, 200);
-    assert.equal((await istemci(s.base).post('/api/auth/login', { kullanici_adi: 'eczaci', sifre })).status, 200);
+    assert.equal((await eczaci.get('/api/auth/me')).status, 401);
+    assert.equal((await eczaci.girisYap('eczaci', sifre)).status, 200);
 
     // Kendi kapatma sifre ister
     await eczaci.post('/api/auth/iki-adim/baslat');

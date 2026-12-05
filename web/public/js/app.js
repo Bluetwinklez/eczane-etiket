@@ -277,7 +277,7 @@ async function rotayiRenderEt() {
 async function init() {
   try {
     const { user } = await Api.get('/api/auth/me');
-    if (user.sifre_degistirilmeli) {
+    if (user.sifre_degistirilmeli || user.iki_adim_kurulum_gerekli) {
       window.location.href = 'login.html';
       return;
     }
@@ -379,6 +379,40 @@ async function init() {
         UI.toast(err.message, 'error');
       }
     });
+  });
+
+  document.getElementById('oturumlar-btn').addEventListener('click', async () => {
+    menuKapat();
+    try {
+      const liste = await Api.get('/api/auth/oturumlar');
+      const modal = UI.openModal(`
+        <h3>Açık oturumlarım</h3>
+        <table><thead><tr><th>Cihaz / tarayıcı</th><th>IP</th><th>Son etkinlik</th><th></th></tr></thead>
+        <tbody>${liste.map((o) => `<tr>
+          <td>${UI.esc(o.tarayici || 'Bilinmiyor')}${o.mevcut ? ' · Bu cihaz' : ''}</td>
+          <td>${UI.esc(o.ip || 'Bilinmiyor')}</td>
+          <td>${o.son_etkinlik ? new Date(o.son_etkinlik).toLocaleString('tr-TR') : 'Bilinmiyor'}</td>
+          <td><button type="button" class="secondary" data-oturum="${UI.esc(o.kod)}">Kapat</button></td>
+        </tr>`).join('')}</tbody></table>
+        <div class="modal-actions"><button type="button" class="danger" data-oturum="tumu">Tüm oturumları kapat</button></div>
+      `);
+      modal.addEventListener('click', async (e) => {
+        const dugme = e.target.closest('[data-oturum]');
+        if (!dugme) return;
+        const kod = dugme.dataset.oturum;
+        const tumu = kod === 'tumu';
+        if (tumu && !(await UI.confirmSil('Bu cihaz dahil tüm oturumlarınız kapatılsın mı?'))) return;
+        try {
+          await Api.del('/api/auth/oturumlar' + (tumu ? '' : '/' + encodeURIComponent(kod)));
+          if (tumu || liste.some((o) => o.kod === kod && o.mevcut)) window.location.href = 'login.html';
+          else dugme.closest('tr').remove();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+    } catch (err) {
+      UI.toast(err.message, 'error');
+    }
   });
 
   // Iki adimli dogrulama: Google/Microsoft Authenticator ile 6 haneli kod

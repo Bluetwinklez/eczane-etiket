@@ -24,7 +24,7 @@ function detayOzetle(yol, body) {
   }
   const temiz = {};
   for (const [k, v] of Object.entries(body)) {
-    temiz[k] = GIZLI_ALANLAR.has(k) ? '***' : v;
+    temiz[k] = GIZLI_ALANLAR.has(k) || (k === 'kod' && /^\/api\/auth\//i.test(yol)) ? '***' : v;
   }
   const metin = JSON.stringify(temiz);
   return metin.length > MAKS_DETAY ? metin.slice(0, MAKS_DETAY) + '…' : metin;

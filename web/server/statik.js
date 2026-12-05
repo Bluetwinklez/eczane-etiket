@@ -10,6 +10,18 @@ const express = require('express');
 const KOK = path.join(__dirname, '..', 'public');
 const SURUMLU_SAYFALAR = ['index.html', 'login.html'];
 
+// OCR paketlerinden yalnizca tarayicinin gerektirdigi dosyalar sunulur.
+const ocrKutuphane = path.dirname(require.resolve('tesseract.js/package.json'));
+const ocrCekirdek = path.dirname(require.resolve('tesseract.js-core/package.json'));
+const ocrDil = path.dirname(require.resolve('@tesseract.js-data/tur/package.json'));
+const OCR_DOSYALARI = {
+  '/ocr/tesseract.min.js': path.join(ocrKutuphane, 'dist', 'tesseract.min.js'),
+  '/ocr/worker.min.js': path.join(ocrKutuphane, 'dist', 'worker.min.js'),
+  '/ocr/cekirdek/tesseract-core-lstm.wasm.js': path.join(ocrCekirdek, 'tesseract-core-lstm.wasm.js'),
+  '/ocr/cekirdek/tesseract-core-simd-lstm.wasm.js': path.join(ocrCekirdek, 'tesseract-core-simd-lstm.wasm.js'),
+  '/ocr/dil/tur.traineddata.gz': path.join(ocrDil, '4.0.0_best_int', 'tur.traineddata.gz')
+};
+
 function dosyalar(klasor) {
   return fs.readdirSync(klasor, { withFileTypes: true }).flatMap((d) => {
     const yol = path.join(klasor, d.name);
@@ -41,6 +53,12 @@ function statikSunucu() {
     res.set('Cache-Control', 'no-cache');
     res.type('html').send(html);
   });
+
+  for (const [adres, dosya] of Object.entries(OCR_DOSYALARI)) {
+    router.get(adres, (req, res, next) => {
+      res.sendFile(dosya, { maxAge: '7d' }, (err) => { if (err) next(err); });
+    });
+  }
 
   router.use(
     express.static(KOK, {

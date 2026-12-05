@@ -32,9 +32,9 @@
       `;
 
       const ozetYukle = async () => {
-        const tarih = document.getElementById('zr-tarih').value;
+        const tarih = container.querySelector('#zr-tarih').value;
         const ozet = await Api.get('/api/kasa-kapanislari/ozet?tarih=' + tarih);
-        const ozetDiv = document.getElementById('zr-ozet');
+        const ozetDiv = container.querySelector('#zr-ozet');
 
         if (ozet.zaten_kapatildi) {
           ozetDiv.innerHTML = `<div class="empty-state">${tarih} için kasa zaten kapatılmış. Geçmiş listesinden detayları görebilirsiniz.</div>`;
@@ -69,7 +69,7 @@
           </form>
         `;
 
-        document.getElementById('zr-form').addEventListener('submit', async (e) => {
+        container.querySelector('#zr-form').addEventListener('submit', async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
@@ -95,7 +95,7 @@
 
       const gecmisYukle = async () => {
         const rows = await Api.get('/api/kasa-kapanislari');
-        document.getElementById('zr-gecmis').innerHTML = rows.length
+        container.querySelector('#zr-gecmis').innerHTML = rows.length
           ? rows
               .map(
                 (k) => `<tr>
@@ -111,13 +111,13 @@
           : '<tr><td colspan="6" class="empty-state">Henüz kasa kapanışı yapılmadı</td></tr>';
       };
 
-      document.getElementById('zr-tarih').addEventListener('change', ozetYukle);
+      container.querySelector('#zr-tarih').addEventListener('change', ozetYukle);
 
       await Promise.all([ozetYukle(), gecmisYukle()]);
 
       const hareketleriYukle = async () => {
         const liste = await Api.get('/api/kasa-kapanislari/hareketler');
-        document.getElementById('kh-tbody').innerHTML = liste.length
+        container.querySelector('#kh-tbody').innerHTML = liste.length
           ? liste
               .map(
                 (h) => `<tr><td>${UI.tarih(h.tarih).slice(-5)}</td>
@@ -128,7 +128,7 @@
               .join('')
           : '<tr><td colspan="6" class="empty-state">Bugün kasa hareketi yok</td></tr>';
       };
-      document.getElementById('kh-form').addEventListener('submit', async (e) => {
+      container.querySelector('#kh-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const f = e.target;
         try {
@@ -140,7 +140,7 @@
           UI.toast(err.message, 'error');
         }
       });
-      document.getElementById('kh-tbody').addEventListener('click', async (e) => {
+      container.querySelector('#kh-tbody').addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-kh-sil]');
         if (!btn || !window.confirm('Bu kasa hareketi silinsin mi?')) return;
         try {
@@ -150,7 +150,7 @@
           UI.toast(err.message, 'error');
         }
       });
-      document.getElementById('x-raporu-btn').addEventListener('click', async () => {
+      container.querySelector('#x-raporu-btn').addEventListener('click', async () => {
         try {
           const x = await Api.get('/api/kasa-kapanislari/x-raporu');
           const modal = UI.openModal(`
@@ -184,7 +184,7 @@
           UI.toast(err.message, 'error');
         }
       });
-      hareketleriYukle();
+      await hareketleriYukle();
     }
   };
 

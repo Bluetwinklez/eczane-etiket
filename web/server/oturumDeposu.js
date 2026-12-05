@@ -1,4 +1,7 @@
 const session = require('express-session');
+const { createHash } = require('node:crypto');
+
+const oturumKodu = (sid) => createHash('sha256').update(sid).digest('hex');
 
 // express-session'in varsayilan MemoryStore'u sunucu yeniden basladiginda
 // tum oturumlari kaybeder ve uretimde bellek sizdirir; oturumlari ayni
@@ -18,7 +21,7 @@ class SqliteOturumDeposu extends session.Store {
   get(sid, cb) {
     try {
       const row = this.db.prepare('SELECT veri, bitis FROM oturumlar WHERE sid = ?').get(sid);
-      if (!row) return cb(null, null);
+      if (!row || row.veri === '{}') return cb(null, null);
       if (row.bitis < Date.now()) {
         this.db.prepare('DELETE FROM oturumlar WHERE sid = ?').run(sid);
         return cb(null, null);
@@ -36,9 +39,10 @@ class SqliteOturumDeposu extends session.Store {
       this.db
         .prepare(
           `INSERT INTO oturumlar (sid, veri, bitis) VALUES (?, ?, ?)
-           ON CONFLICT(sid) DO UPDATE SET veri = excluded.veri, bitis = excluded.bitis`
+           ON CONFLICT(sid) DO UPDATE SET veri = excluded.veri, bitis = excluded.bitis
+           WHERE oturumlar.veri != '{}'`
         )
-        .run(sid, JSON.stringify(sess), bitis);
+        .run(sid, JSON.stringify({ ...sess, sonEtkinlik: Date.now() }), bitis);
       if (cb) cb(null);
     } catch (err) {
       if (cb) cb(err);
@@ -46,7 +50,16 @@ class SqliteOturumDeposu extends session.Store {
   }
 
   touch(sid, sess, cb) {
-    this.set(sid, sess, cb);
+    try {
+      const bitis = new Date(sess.cookie.expires).getTime();
+      this.db.prepare(
+        `UPDATE oturumlar SET veri = json_set(veri, '$.sonEtkinlik', ?), bitis = ?
+         WHERE sid = ? AND veri != '{}'`
+      ).run(Date.now(), bitis, sid);
+      cb?.(null);
+    } catch (err) {
+      cb?.(err);
+    }
   }
 
   destroy(sid, cb) {
@@ -58,18 +71,25 @@ class SqliteOturumDeposu extends session.Store {
     }
   }
 
-  kullaniciOturumlariniSil(userId, haricSid) {
-    const rows = this.db.prepare('SELECT sid, veri FROM oturumlar').all();
-    for (const row of rows) {
-      if (row.sid === haricSid) continue;
-      try {
-        if (JSON.parse(row.veri).userId === userId) {
-          this.db.prepare('DELETE FROM oturumlar WHERE sid = ?').run(row.sid);
-        }
-      } catch {
-        // bozuk kayit: atla
-      }
+  kullaniciOturumlari(userId, demoSpace) {
+    const rows = this.db.prepare(
+      'SELECT sid, veri FROM oturumlar WHERE bitis > ? AND json_valid(veri)'
+    ).all(Date.now());
+    return rows.flatMap(({ sid, veri }) => {
+      const oturum = JSON.parse(veri);
+      if (oturum?.userId !== userId || (oturum.demoSpace || null) !== (demoSpace || null)) return [];
+      return [{ sid, kod: oturumKodu(sid), oturum }];
+    });
+  }
+
+  kullaniciOturumlariniSil(userId, haricSid, demoSpace, kod) {
+    const iptal = this.db.prepare("UPDATE oturumlar SET veri = '{}' WHERE sid = ?");
+    let silinen = 0;
+    for (const kayit of this.kullaniciOturumlari(userId, demoSpace)) {
+      if (kayit.sid === haricSid || (kod && kayit.kod !== kod)) continue;
+      silinen += iptal.run(kayit.sid).changes;
     }
+    return silinen;
   }
 }
 

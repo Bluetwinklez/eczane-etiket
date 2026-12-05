@@ -81,8 +81,9 @@
     if (!w) return UI.toast('Açılır pencere engellendi', 'error');
     w.document.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>${esc(ad)}</title><style>body{font:14px/1.5 system-ui,sans-serif;max-width:640px;margin:24px auto;color:#111}h1{font-size:20px}h3{font-size:15px;margin:14px 0 4px}ul{margin:0;padding-left:20px}small{color:#555}</style></head><body>
       <h1>${esc(ad)}</h1><p><b>${esc(r.ozet || '')}</b></p>${l('Nasıl kullanılır?', r.kullanim)}${p('Ne zaman alınır?', r.ne_zaman)}${l('Dikkat edilecekler', r.dikkat)}${l('Hemen doktora başvurun', r.yan_etkiler_ciddi)}${p('Ne zaman doktora gidilmeli?', r.ne_zaman_doktora)}${p('Saklama', r.saklama)}
-      <p><small>Bu not genel bilgilendirme amaçlıdır. Kullanma talimatını okuyun; sorularınız için eczacınıza danışın.</small></p><script>window.onload=()=>window.print()${"<"}/script></body></html>`);
+      <p><small>Bu not genel bilgilendirme amaçlıdır. Kullanma talimatını okuyun; sorularınız için eczacınıza danışın.</small></p></body></html>`);
     w.document.close();
+    w.print();
   }
 
   async function ciz(hedef, ilac, yazma) {
