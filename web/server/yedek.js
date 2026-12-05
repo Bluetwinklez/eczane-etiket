@@ -23,6 +23,7 @@ const TABLO_SIRASI = [
   'satislar',
   'satis_kalemleri',
   'medula_receteler',
+  'sgk_mali_tahsilatlar',
   'its_bildirimleri',
   'bildirimler',
   'kasa_kapanislari',

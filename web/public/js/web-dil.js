@@ -2,6 +2,17 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "SGK Mali Kalemler": "SGK financial items",
+    "Majistral": "Compounded prescription",
+    "Muayene ücreti": "Examination fee",
+    "Kamu fiyat farkı": "Public price difference",
+    "Beklenen": "Expected",
+    "Alınan": "Received",
+    "Verisi eksik reçete": "Prescriptions with missing data",
+    "Tahmini reçete": "Prescriptions with estimates",
+    "Tahsilat bildirimi": "Record collection",
+    "Alınan tutar": "Collected amount",
+    "Medula’da veya satış kaydında bulunmayan tutarlar eksik gösterilir. Tahmini fiyat farkı satış anındaki fiyatlardan hesaplanır.": "Amounts unavailable in Medula or the sale record are marked missing. Estimated differences use prices at the time of sale.",
     "Hızlı satış penceresini aç (F9)": "Open quick sale (F9)",
     "Çek / Senet": "Cheques / Notes",
     "Medula & İTS Bağlantısı": "Medula & ITS Connection",
