@@ -11,7 +11,7 @@
           <div><label>Ad Soyad</label><input name="ad_soyad" required value="${UI.esc(x.ad_soyad || '')}" /></div>
           <div><label>Telefon</label><input name="telefon" value="${UI.esc(x.telefon || '')}" /></div>
           <div><label>E-posta</label><input name="email" type="email" value="${UI.esc(x.email || '')}" /></div>
-          <div><label>TC No</label><input name="tc_no" value="${UI.esc(x.tc_no || '')}" /></div>
+          <div><label>TC No</label><input name="tc_no" value="${UI.esc(x.tc_no || '')}" ${x.tc_kayitli ? 'disabled placeholder="Kayıtlı (gizli)"' : ''} /></div>
           <div><label>Veresiye Limiti (TL)</label><input name="veresiye_limiti" type="number" step="0.01" min="0" placeholder="Boş = limitsiz" value="${x.veresiye_limiti ?? ''}" /></div>
           <div><label>Doğum Tarihi</label><input name="dogum_tarihi" type="date" value="${x.dogum_tarihi || ''}" title="Yaşa bağlı ilaç uyarıları ve doğum günü listesi için" /></div>
           <div>
@@ -141,7 +141,7 @@
 
   async function kullanimKartiGoster(m) {
     const k = await Api.get(`/api/musteriler/${m.id}/kullanim-karti`);
-    const tcMaskeli = k.musteri.tc_no ? k.musteri.tc_no.slice(0, 3) + '*****' + k.musteri.tc_no.slice(-3) : '-';
+    const tcMaskeli = k.musteri.tc_no ? k.musteri.tc_no.slice(0, 3) + '*****' + k.musteri.tc_no.slice(-3) : k.musteri.tc_kayitli ? '***********' : '-';
     const uyarilar = [
       ...k.alerji.map((a) => `<div class="kart-uyari"><b>Alerji:</b> ${UI.esc(a.urun)} (${UI.esc(a.madde)}) — sağlık notunda "${UI.esc(a.eslesen)}" geçiyor</div>`),
       ...k.etkilesimler.map((e) => `<div class="kart-uyari"><b>Etkileşim (${e.seviye}):</b> ${UI.esc(e.urun_a)} + ${UI.esc(e.urun_b)} — ${UI.esc(e.aciklama)}</div>`),
@@ -423,7 +423,7 @@
             ? `<p class="form-ipucu">Kalacak kartı seçin; diğer kartın satışları, veresiyesi, puanı, raporları ve ölçümleri ona taşınır, boş alanları doldurulur, eski kart silinir.</p>
               ${gruplar.map((g, gi) => `<div class="card" style="margin:8px 0"><b>${UI.esc(g.neden)}</b>
                 <table><tbody>${g.musteriler.map((m, i) => `<tr><td><input type="radio" name="ck-${gi}" value="${m.id}" ${i === 0 ? 'checked' : ''} style="width:auto" /></td>
-                  <td>${UI.esc(m.ad_soyad)}</td><td>${UI.esc(m.telefon || '')}</td><td>${UI.esc(m.tc_no || '')}</td><td>${m.satis_sayisi} satış</td><td><small>#${m.id}</small></td></tr>`).join('')}</tbody></table>
+                  <td>${UI.esc(m.ad_soyad)}</td><td>${UI.esc(m.telefon || '')}</td><td>${UI.esc(m.tc_no || (m.tc_kayitli ? 'Kayıtlı' : ''))}</td><td>${m.satis_sayisi} satış</td><td><small>#${m.id}</small></td></tr>`).join('')}</tbody></table>
                 <button type="button" data-ck-grup="${gi}">Seçilen kartta birleştir</button></div>`).join('')}`
             : '<p>Çift kayıt bulunamadı 👍</p>';
           govde.querySelectorAll('[data-ck-grup]').forEach((b) =>

@@ -16,6 +16,12 @@ function limitOku(deger) {
 
 const router = express.Router();
 
+// Kasiyer musteri TC kimlik numarasini gormez; yalnizca kayitli olup olmadigini bilir
+function tcGizle(req, m) {
+  if (!m || req.user.rol !== 'kasiyer') return m;
+  return { ...m, tc_no: null, tc_kayitli: Boolean(m.tc_no) };
+}
+
 router.get('/', (req, res) => {
   const rows = db
     .prepare(
@@ -24,11 +30,13 @@ router.get('/', (req, res) => {
     )
     .all();
   const q = String(req.query.q || '').trim();
-  if (!q) return res.json(rows);
+  const kasiyer = req.user.rol === 'kasiyer';
+  if (!q) return res.json(rows.map((m) => tcGizle(req, m)));
   // SQLite LIKE yalnizca ASCII harflerde buyuk/kucuk harf duyarsizdir; Turkce harfler icin JS'de karsilastir
   const kucuk = (m) => String(m || '').toLocaleLowerCase('tr-TR');
   const needle = kucuk(q);
-  res.json(rows.filter((m) => kucuk(m.ad_soyad).includes(needle) || (m.telefon || '').includes(q) || (m.tc_no || '').includes(q)));
+  // Kasiyer TC ile arama da yapamaz (arama sonucu numarayi ele vermesin)
+  res.json(rows.filter((m) => kucuk(m.ad_soyad).includes(needle) || (m.telefon || '').includes(q) || (!kasiyer && (m.tc_no || '').includes(q))).map((m) => tcGizle(req, m)));
 });
 
 // Musteri listesini Excel uyumlu CSV olarak indirir (yonetici/eczaci)
@@ -161,7 +169,7 @@ router.get('/:id/kullanim-karti', (req, res) => {
     .all(musteri.id, `-${gun} days`);
   const { etkilesimler, mukerrer } = etkilesimleriBul(ilaclar.map((i) => ({ ...i, kaynak: 'sepet' })));
   const alerji = alerjiKontrol(musteri.saglik_notu, ilaclar);
-  res.json({ musteri, gun, ilaclar, etkilesimler, mukerrer, alerji, tarih: yerelGun() });
+  res.json({ musteri: tcGizle(req, musteri), gun, ilaclar, etkilesimler, mukerrer, alerji, tarih: yerelGun() });
 });
 
 router.get('/:id/puan', (req, res) => {
@@ -299,7 +307,7 @@ router.get('/:id/adres-etiketi', requireRole('admin', 'eczaci'), (req, res) => {
 router.get('/:id', (req, res) => {
   const row = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Müşteri bulunamadı' });
-  res.json({ ...row, veresiye_bakiyesi: musteriBakiyesi(row.id), puan: sadakat.puanBakiyesi(row.id) });
+  res.json({ ...tcGizle(req, row), veresiye_bakiyesi: musteriBakiyesi(row.id), puan: sadakat.puanBakiyesi(row.id) });
 });
 
 router.get('/:id/satislar', (req, res) => {
@@ -361,7 +369,7 @@ router.post('/', (req, res) => {
   const kolonlar = Object.keys(veri);
   const info = db.prepare(`INSERT INTO musteriler (${kolonlar.join(', ')}) VALUES (${kolonlar.map(() => '?').join(', ')})`)
     .run(...Object.values(veri));
-  res.status(201).json(db.prepare('SELECT * FROM musteriler WHERE id = ?').get(info.lastInsertRowid));
+  res.status(201).json(tcGizle(req, db.prepare('SELECT * FROM musteriler WHERE id = ?').get(info.lastInsertRowid)));
 });
 
 router.put('/:id', (req, res) => {
@@ -374,10 +382,12 @@ router.put('/:id', (req, res) => {
   if (req.user.rol === 'kasiyer' && (veri.veresiye_limiti ?? null) !== (existing.veresiye_limiti ?? null)) {
     return res.status(403).json({ error: 'Veresiye limitini yalnızca eczacı veya yönetici değiştirebilir' });
   }
+  // Kasiyer kayitli TC'yi goremedigi icin degistiremez ve silemez (formdan bos gelir)
+  if (req.user.rol === 'kasiyer' && existing.tc_no) veri.tc_no = existing.tc_no;
   const kolonlar = Object.keys(veri);
   db.prepare(`UPDATE musteriler SET ${kolonlar.map((k) => k + ' = ?').join(', ')} WHERE id = ?`)
     .run(...Object.values(veri), existing.id);
-  res.json(db.prepare('SELECT * FROM musteriler WHERE id = ?').get(existing.id));
+  res.json(tcGizle(req, db.prepare('SELECT * FROM musteriler WHERE id = ?').get(existing.id)));
 });
 
 router.delete('/:id', requireRole('admin'), (req, res) => {
