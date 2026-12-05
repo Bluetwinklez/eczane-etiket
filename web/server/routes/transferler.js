@@ -1,6 +1,8 @@
 const express = require('express');
 const { db } = require('../db');
 const { partiGiris, partiCikis } = require('../partiler');
+const { yerelGun } = require('../zaman');
+const { transferOnerileri } = require('../transferOnerileri');
 
 const router = express.Router();
 
@@ -72,6 +74,10 @@ router.get('/', (req, res) => {
   res.json(db.prepare(sql).all(...params));
 });
 
+router.get('/oneri', (req, res) => {
+  res.json(transferOnerileri(req.user));
+});
+
 router.get('/:id', (req, res) => {
   const t = transferGetir(req.params.id);
   if (!t || !yetkiliMi(req, t)) return res.status(404).json({ error: 'Transfer bulunamadı' });
@@ -102,8 +108,20 @@ router.post('/', (req, res) => {
   }
 
   const hedefAdi = db.prepare('SELECT ad FROM subeler WHERE id = ?').get(hedef).ad;
-  db.exec('BEGIN');
+  const enErkenSkt = req.body.oneri === true ? yerelGun() : null;
+  db.exec(enErkenSkt ? 'BEGIN IMMEDIATE' : 'BEGIN');
   try {
+    if (enErkenSkt) {
+      const uygun = db.prepare(`SELECT COALESCE(SUM(miktar),0) AS n FROM ilac_partileri
+        WHERE ilac_id=? AND sube_id=? AND miktar>0 AND (skt IS NULL OR skt>=?)`);
+      for (const [id, adet] of birlesik) {
+        if (uygun.get(id, kaynak, enErkenSkt).n < adet || (stokOku.get(id, kaynak)?.stok ?? 0) < adet) {
+          db.exec('ROLLBACK');
+          return res.status(409).json({ error: 'Önerideki geçerli parti stoku değişti. Taslağı yeniden oluşturun.' });
+        }
+      }
+    }
+
     const transferId = Number(
       db
         .prepare('INSERT INTO transferler (kaynak_sube_id, hedef_sube_id, gonderen_id, aciklama) VALUES (?, ?, ?, ?)')
@@ -115,7 +133,7 @@ router.post('/', (req, res) => {
       stokDegistir(ilacId, kaynak, -adet, 'cikis', `Transfer #${transferId} -> ${hedefAdi}`);
       // SKT'si en yakin partiler gonderilir; parti bilgisi hedefe tasinir
       let kalan = adet;
-      for (const d of partiCikis(ilacId, kaynak, adet)) {
+      for (const d of partiCikis(ilacId, kaynak, adet, null, { enErkenSkt })) {
         const p = partiOku.get(d.parti_id);
         kalemEkle.run(transferId, ilacId, d.adet, p.parti_no, p.skt);
         kalan -= d.adet;
