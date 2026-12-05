@@ -9,10 +9,14 @@ const router = express.Router();
 
 
 router.get('/export', (req, res) => {
-  const dosyaAdi = `eczanem-yedek-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`;
-  res.setHeader('Content-Type', 'application/json');
-  res.setHeader('Content-Disposition', `attachment; filename="${dosyaAdi}"`);
-  res.json(yedekVerisi());
+  const damga = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  const sifre = process.env.ECZAM_YEDEK_SIFRESI;
+  const dosya = `eczanem-yedek-${damga}${sifre ? '.eczam' : '.json'}`;
+  res.set('Cache-Control', 'no-store');
+  res.attachment(dosya);
+  const veri = yedekVerisi();
+  if (sifre) return res.type('application/octet-stream').send(B.sifrele(JSON.stringify(veri), sifre));
+  res.json(veri);
 });
 
 // Otomatik (zamanlanmis) yedekler: listeleme, hemen alma, indirme

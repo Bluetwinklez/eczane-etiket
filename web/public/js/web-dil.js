@@ -2,6 +2,9 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Yerel yedek şifrelemesi açık": "Local backup encryption is enabled",
+    "Yerel yedek şifrelemesi kapalı. Sunucuda ECZAM_YEDEK_SIFRESI tanımlayın.": "Local backup encryption is disabled. Set ECZAM_YEDEK_SIFRESI on the server.",
+    "Yerel yedek şifrelemesi açıksa .eczam, kapalıysa JSON dosyası indirilir.": "Download an .eczam file if local backup encryption is enabled, or a JSON file otherwise.",
     "Siparişle karşılaştır": "Compare with order",
     "Teslimi sıfırdan okut": "Scan delivery from scratch",
     "Depoya eksik teslim notunu kopyala": "Copy delivery shortage note",

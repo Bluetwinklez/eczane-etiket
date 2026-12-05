@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { db, ayarOku, verifyPassword } = require('./db');
-const { otomatikYedekleriListele, yedekDosyaYolu, sonYedekDogrulama } = require('./yedek');
+const { otomatikYedekleriListele, yedekDosyaYolu, sonYedekDogrulama, yerelYedekOku, yerelYedekSifreliMi } = require('./yedek');
 const eArsiv = require('./eArsiv');
 const bulut = require('./bulutYedek');
 const { asistanEtkinMi } = require('./asistan');
@@ -37,7 +37,7 @@ function yedekSaglik() {
   if (son) {
     sonuc.yas_saat = Math.floor((Date.now() - new Date(son.tarih).getTime()) / SAAT);
     try {
-      const v = JSON.parse(fs.readFileSync(yedekDosyaYolu(son.dosya), 'utf8'));
+      const v = yerelYedekOku(yedekDosyaYolu(son.dosya));
       const t = v && v.tablolar;
       if (!t || typeof t !== 'object') throw new Error('tablolar yok');
       // Yedek, alindigi surumdeki tablolari icerir; temel tablolar mutlaka olmali
@@ -55,11 +55,12 @@ function yedekSaglik() {
       /* desteklenmiyor */
     }
   }
+  sonuc.yerel_sifreli = yerelYedekSifreliMi();
   sonuc.son_geri_yukleme_testi = sonYedekDogrulama();
   const b = bulut.disaAcik(bulut.ayarlar());
   sonuc.bulut = { aktif: Boolean(b.aktif && b.klasor), son: b.son || null };
   // Genel durum: iyi / uyari / kritik
-  sonuc.durum = !sonuc.otomatik_acik || !son || sonuc.gecerli === false || sonuc.son_geri_yukleme_testi?.basarili === false || sonuc.yas_saat > 72 ? 'kritik' : sonuc.yas_saat > 26 || sonuc.hata || !sonuc.bulut.aktif ? 'uyari' : 'iyi';
+  sonuc.durum = !sonuc.otomatik_acik || !son || sonuc.gecerli === false || sonuc.son_geri_yukleme_testi?.basarili === false || sonuc.yas_saat > 72 ? 'kritik' : sonuc.yas_saat > 26 || sonuc.hata || !sonuc.bulut.aktif || !sonuc.yerel_sifreli ? 'uyari' : 'iyi';
   return sonuc;
 }
 
