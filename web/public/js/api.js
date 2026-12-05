@@ -38,7 +38,9 @@ const Api = (function () {
 
     if (!res.ok) {
       const message = (data && data.error) || 'Bir hata oluştu';
-      throw new Error(message);
+      const err = new Error(message);
+      err.status = res.status;
+      throw err;
     }
     return data;
   }
