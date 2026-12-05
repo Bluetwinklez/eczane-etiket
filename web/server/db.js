@@ -78,6 +78,15 @@ db.exec(`
     tarih TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS musteri_gruplari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    ad TEXT NOT NULL,
+    tur TEXT NOT NULL CHECK (tur IN ('aile', 'kurum')),
+    "limit" REAL,
+    UNIQUE (sube_id, tur, ad)
+  );
+
   CREATE TABLE IF NOT EXISTS musteriler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ad_soyad TEXT NOT NULL,
@@ -208,6 +217,8 @@ function sutunEkleGerekirse(tablo, sutun, tanim) {
 
 sutunEkleGerekirse('satislar', 'ara_toplam', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('satislar', 'indirim_tutari', 'REAL NOT NULL DEFAULT 0');
+sutunEkleGerekirse('musteriler', 'grup_id', 'INTEGER REFERENCES musteri_gruplari(id) ON DELETE SET NULL');
+db.exec('CREATE INDEX IF NOT EXISTS idx_musteriler_grup ON musteriler(grup_id)');
 sutunEkleGerekirse('musteriler', 'saglik_notu', 'TEXT');
 sutunEkleGerekirse('kullanicilar', 'sifre_degistirilmeli', 'INTEGER NOT NULL DEFAULT 0');
 // Iki adimli dogrulama (TOTP): sir ve tek kullanimlik yedek kod ozetleri
@@ -723,6 +734,18 @@ db.exec(`
     kapanis_tarihi TEXT
   );
 
+  CREATE TABLE IF NOT EXISTS emanet_karekodlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    emanet_id INTEGER NOT NULL REFERENCES emanetler(id) ON DELETE CASCADE,
+    gtin TEXT NOT NULL,
+    seri_no TEXT NOT NULL,
+    parti_no TEXT,
+    skt TEXT,
+    durum TEXT NOT NULL DEFAULT 'gitti' CHECK (durum IN ('gitti', 'geri_geldi', 'mahsup')),
+    UNIQUE (emanet_id, gtin, seri_no)
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_emanet_acik_seri ON emanet_karekodlari (gtin, seri_no) WHERE durum = 'gitti';
+
   -- Personel vardiya cizelgesi: kisi basina gunde bir kayit
   CREATE TABLE IF NOT EXISTS vardiyalar (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -769,6 +792,10 @@ sutunEkleGerekirse('mal_kabul_kalemleri', 'siparis_kalem_id', 'INTEGER REFERENCE
 db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_fatura ON mal_kabulleri(fatura_id)');
 sutunEkleGerekirse('sayimlar', 'tur', "TEXT NOT NULL DEFAULT 'adet' CHECK (tur IN ('adet', 'karekod'))");
 sutunEkleGerekirse('sayimlar', 'its_stok_listesi', 'TEXT');
+sutunEkleGerekirse('emanetler', 'karsi_gln', 'TEXT');
+sutunEkleGerekirse('emanetler', 'kabul_durumu', "TEXT NOT NULL DEFAULT 'bekliyor' CHECK (kabul_durumu IN ('bekliyor', 'kabul', 'ret'))");
+sutunEkleGerekirse('emanetler', 'kabul_zamani', 'TEXT');
+sutunEkleGerekirse('emanetler', 'kabul_kullanici_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
 
 
 // Etken madde ciftleri arasindaki bilinen etkilesimler (madde_a < madde_b sirali saklanir)
@@ -1360,6 +1387,22 @@ db.exec(`
 
 // Kamu baglantilari: Medula'dan aktarilan receteler (ayni recete iki kez satis olmasin) ve ITS bildirim kuyrugu
 db.exec(`
+  CREATE TABLE IF NOT EXISTS sgk_donemleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    donem TEXT NOT NULL,
+    durum TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('acik', 'kontrol', 'kapandi')),
+    recete_sayisi INTEGER NOT NULL DEFAULT 0,
+    toplam REAL NOT NULL DEFAULT 0,
+    odenecek REAL NOT NULL DEFAULT 0,
+    katilim_payi REAL NOT NULL DEFAULT 0,
+    eczane_indirimi REAL NOT NULL DEFAULT 0,
+    kapatan_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    kapanis TEXT,
+    karar_gerekcesi TEXT,
+    anlik_kayit TEXT,
+    UNIQUE (sube_id, donem)
+  );
   CREATE TABLE IF NOT EXISTS belgeler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
@@ -1379,22 +1422,6 @@ db.exec(`
     belge_id INTEGER NOT NULL REFERENCES belgeler(id) ON DELETE CASCADE,
     kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
     zaman TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-  CREATE TABLE IF NOT EXISTS sgk_donemleri (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
-    donem TEXT NOT NULL,
-    durum TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('acik', 'kontrol', 'kapandi')),
-    recete_sayisi INTEGER NOT NULL DEFAULT 0,
-    toplam REAL NOT NULL DEFAULT 0,
-    odenecek REAL NOT NULL DEFAULT 0,
-    katilim_payi REAL NOT NULL DEFAULT 0,
-    eczane_indirimi REAL NOT NULL DEFAULT 0,
-    kapatan_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
-    kapanis TEXT,
-    karar_gerekcesi TEXT,
-    anlik_kayit TEXT,
-    UNIQUE (sube_id, donem)
   );
   CREATE TABLE IF NOT EXISTS medula_receteler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

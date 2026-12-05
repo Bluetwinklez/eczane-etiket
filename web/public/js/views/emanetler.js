@@ -7,6 +7,8 @@
           <form id="em-form" class="form-grid">
             <div><label>Yön</label><select name="yon"><option value="alinan">Alınan (başka eczaneden aldık)</option><option value="verilen">Verilen (başka eczaneye verdik)</option></select></div>
             <div><label>Karşı Eczane</label><input name="karsi_eczane" list="em-eczaneler" required /><datalist id="em-eczaneler"></datalist></div>
+            <div><label>${WebDil.t('Karşı eczane GLN')}</label><input name="karsi_gln" maxlength="13" inputmode="numeric" /></div>
+            <div><label>${WebDil.t('Kutu karekodları (her satıra bir kutu)')}</label><textarea name="karekodlar" rows="3"></textarea></div>
             <div><label>Telefon</label><input name="telefon" /></div>
             <div><label>Ürün</label>${window.UrunSecici.html({ name: 'ilac_id' })}</div>
             <div><label>Adet</label><input name="adet" type="number" min="1" value="1" required /></div>
@@ -44,15 +46,16 @@
                 (e) => `<tr>
                   <td>${UI.tarih(e.tarih)}</td>
                   <td>${e.yon === 'alinan' ? '<span class="badge warn">Alınan</span>' : '<span class="badge muted">Verilen</span>'}</td>
-                  <td>${UI.esc(e.karsi_eczane)}${e.telefon ? `<br><small>${UI.esc(e.telefon)}</small>` : ''}</td>
+                  <td>${UI.esc(e.karsi_eczane)}${e.telefon ? `<br><small>${UI.esc(e.telefon)}</small>` : ''}${e.karsi_gln ? `<br><small>GLN ${UI.esc(e.karsi_gln)} · ${UI.esc(WebDil.t(({ bekliyor: 'Yanıt bekliyor', kabul: 'Kabul kaydedildi', ret: 'Ret kaydedildi' })[e.kabul_durumu]))}</small>` : ''}</td>
                   <td>${UI.esc(e.ilac_adi)}</td>
-                  <td class="num">${e.adet}</td>
+                  <td class="num">${e.adet}${e.karekod_sayisi && e.durum === 'acik' ? ` · ${e.adet - e.iade_adedi} ${WebDil.t('kutu açık')}` : ''}</td>
                   <td>${e.durum === 'acik' ? '<span class="badge danger">Açık</span>' : `<span class="badge ok">Kapandı</span> <small>${e.kapanis_sekli === 'mahsup' ? 'mahsup' : 'ürün iadesi'}</small>`}</td>
                   <td>${UI.esc(e.notlar || '')}</td>
                   <td class="actions-col">${
                     e.durum === 'acik'
-                      ? `<button class="secondary" data-kapat="${e.id}" data-sekil="urun_iade">${e.yon === 'alinan' ? 'Geri verdik' : 'Geri geldi'}</button>
-                         <button class="secondary" data-kapat="${e.id}" data-sekil="mahsup">Mahsup</button>`
+                      ? `<button class="secondary" data-kapat="${e.id}" data-sekil="${e.karekod_sayisi ? 'karekod' : 'urun_iade'}">${e.yon === 'alinan' ? 'Geri verdik' : 'Geri geldi'}</button>
+                         <button class="secondary" data-kapat="${e.id}" data-sekil="mahsup">Mahsup</button>
+                         ${e.karsi_gln ? `<button class="secondary" data-karsi="${e.id}">${WebDil.t('Karşı taraf yanıtını kaydet')}</button>` : ''}`
                       : ''
                   }</td>
                 </tr>`
@@ -66,14 +69,17 @@
         e.preventDefault();
         const fd = new FormData(e.target);
         try {
-          await Api.post('/api/emanetler', {
+          const r = await Api.post('/api/emanetler', {
             yon: fd.get('yon'),
             karsi_eczane: fd.get('karsi_eczane'),
             telefon: fd.get('telefon') || null,
             ilac_id: Number(fd.get('ilac_id')),
             adet: Number(fd.get('adet')),
+            karsi_gln: fd.get('karsi_gln'),
+            karekodlar: String(fd.get('karekodlar') || '').split(/\r?\n/).map((k) => k.trim()).filter(Boolean),
             notlar: fd.get('notlar') || null
           });
+          if (r.onizleme) return UI.toast('Deneme önizlemesi hazır');
           UI.toast('Emanet kaydedildi, stok güncellendi', 'success');
           e.target.reset();
           yenile();
@@ -82,8 +88,38 @@
         }
       });
       container.addEventListener('click', async (e) => {
+        const karsi = e.target.closest('[data-karsi]');
+        if (karsi) {
+          const modal = UI.openModal(`<h3>${WebDil.t('Karşı taraf yanıtını kaydet')}</h3>
+            <p>${WebDil.t('Yalnızca karşı eczaneden aldığınız yanıtı işaretleyin.')}</p>
+            <button type="button" data-yanit="kabul">${WebDil.t('Kabul')}</button>
+            <button type="button" class="secondary" data-yanit="ret">${WebDil.t('Ret')}</button>`);
+          modal.querySelectorAll('[data-yanit]').forEach((btn) => btn.addEventListener('click', async () => {
+            try {
+              await Api.put(`/api/emanetler/${karsi.dataset.karsi}/kabul`, { durum: btn.dataset.yanit });
+              UI.closeModal(modal);
+              await yenile();
+            } catch (err) { UI.toast(err.message, 'error'); }
+          }));
+          return;
+        }
         const b = e.target.closest('[data-kapat]');
         if (!b) return;
+        if (b.dataset.sekil === 'karekod') {
+          const modal = UI.openModal(`<h3>${WebDil.t('İade edilen kutuları okutun')}</h3>
+            <form><label>${WebDil.t('Kutu karekodları (her satıra bir kutu)')}<textarea name="kodlar" rows="6" required></textarea></label>
+            <button type="submit">${WebDil.t('İadeyi kaydet')}</button></form>`);
+          modal.querySelector('form').addEventListener('submit', async (ce) => {
+            ce.preventDefault();
+            try {
+              const karekodlar = ce.currentTarget.kodlar.value.split(/\r?\n/).map((k) => k.trim()).filter(Boolean);
+              await Api.post(`/api/emanetler/${b.dataset.kapat}/kismi-kapat`, { karekodlar });
+              UI.closeModal(modal);
+              await yenile();
+            } catch (err) { UI.toast(err.message, 'error'); }
+          });
+          return;
+        }
         const metin = b.dataset.sekil === 'mahsup' ? 'Emanet mahsup edilerek kapatılsın mı? (stoğa dokunulmaz)' : 'Emanet ürün iadesiyle kapatılsın mı? (stok güncellenir)';
         if (!window.confirm(metin)) return;
         try {
