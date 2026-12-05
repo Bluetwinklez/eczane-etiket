@@ -34,6 +34,61 @@
     }, 3000);
   }
 
+  async function depodanFaturaAc(container, view, yenile) {
+    const depolar = await Api.get('/api/tedarikciler');
+    if (!container.isConnected) return;
+    const t = (v) => UI.esc(WebDil.t(v));
+    const admin = view.kullanici?.rol === 'admin';
+    const m = UI.openModal(`<h3>${t('Depodan fatura al')}</h3>
+      <form class="form-grid">
+        <label>${t('Depo')}<select name="depo" required><option value="">—</option>
+          ${depolar.map((d) => `<option value="${d.id}">${UI.esc(d.firma_adi)}</option>`).join('')}</select></label>
+        <label>${t('Başlangıç')}<input type="date" name="baslangic" value="${ayBasi()}" required></label>
+        <label>${t('Bitiş')}<input type="date" name="bitis" value="${bugun()}" required></label>
+        ${admin ? `<label>${t('Bağlantı modu')}<select name="mod"><option value="kapali">${t('Kapalı')}</option>
+          <option value="deneme">${t('Deneme')}</option><option value="canli">${t('Canlı')}</option></select></label>
+          <label>${t('Onaylı depo servisi')}<select name="servis"></select></label>
+          <button type="button" data-ayar>${t('Ayarı kaydet')}</button>` : ''}
+        <button type="submit" id="fa-depo-cek">${t('Faturaları kontrol et')}</button>
+      </form><div id="fa-depo-son"></div>
+      <button class="secondary" type="button" data-kapat>${t('Kapat')}</button>`);
+    const f = m.querySelector('form');
+    const sonuc = m.querySelector('#fa-depo-son');
+    async function durumAl() {
+      if (!f.depo.value) return;
+      const id = f.depo.value;
+      const d = await Api.get('/api/faturalar/depo/' + encodeURIComponent(id));
+      if (id !== f.depo.value) return;
+      if (admin) {
+        f.mod.value = d.mod;
+        f.servis.innerHTML = '<option value="">—</option>' + d.servisler.map((k) => `<option value="${UI.esc(k)}">${UI.esc(k)}</option>`).join('');
+        f.servis.value = d.servis || '';
+      }
+      sonuc.textContent = WebDil.t({ kapali: 'Depo bağlantısı kapalı', deneme: 'Depo bağlantısı deneme modunda', canli: 'Depo bağlantısı canlı modda' }[d.mod]);
+    }
+    f.depo.addEventListener('change', () => durumAl().catch((e) => UI.toast(e.message, 'error')));
+    m.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
+    m.querySelector('[data-ayar]')?.addEventListener('click', async () => {
+      if (!f.depo.value) return;
+      try {
+        await Api.put('/api/faturalar/depo/' + encodeURIComponent(f.depo.value), { mod: f.mod.value, servis: f.servis.value });
+        await durumAl();
+      } catch (e) { UI.toast(e.message, 'error'); }
+    });
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const b = m.querySelector('#fa-depo-cek');
+      b.disabled = true;
+      try {
+        const d = await Api.post('/api/faturalar/depo/' + encodeURIComponent(f.depo.value) + '/cek', { baslangic: f.baslangic.value, bitis: f.bitis.value });
+        sonuc.textContent = d.onizleme ? WebDil.t('Deneme önizlemesi. Fatura kaydedilmedi.') + ' ' + d.belgeler.map((x) => x.fatura_no).join(', ') :
+          `${WebDil.t('Eklenen')} ${d.eklenen.length} · ${WebDil.t('Zaten var')} ${d.zaten_var} · ${WebDil.t('Hatalı')} ${d.hatalar.length}`;
+        if (d.eklenen.length) await yenile();
+      } catch (err) { UI.toast(err.message, 'error'); }
+      finally { b.disabled = false; }
+    });
+  }
+
   async function listeCiz(container, view) {
     const f = view.filtre || (view.filtre = { bas: ayBasi(), bit: bugun(), q: '' });
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
@@ -47,6 +102,7 @@
           <div style="flex:1;min-width:160px"><label>Ara</label><input id="fa-q" placeholder="Tedarikçi, fatura no, VKN" value="${UI.esc(f.q)}" /></div>
           <a class="dugme" id="fa-excel" href="/api/faturalar/excel?${qs}" download>⬇ Excel'e aktar</a>
           <label class="dugme secondary">📷 Fotoğraf yükle<input id="fa-foto" type="file" accept="image/*" multiple hidden /></label>
+          <button class="secondary" type="button" id="fa-depodan">${WebDil.t('Depodan fatura al')}</button>
           <label class="dugme secondary">🧾 e-Fatura XML<input id="fa-xml" type="file" accept=".xml,.zip,application/xml,text/xml,application/zip" hidden /></label>
         </div>
         <p class="form-ipucu" style="margin-top:0">Telefonda <b>Fatura Tara</b> ile çektiğiniz faturalar buraya düşer; yapay zeka tedarikçiyi, tarihi, toplamları ve her ürün satırını okuyup tabloya döker. Faturadaki karekod okunursa fatura no, tarih ve toplamlar ondan alınır. Satırları kontrol edip onaylayın; Excel'e aktar seçili dönemin özetini ve tüm kalemlerini iki sayfa halinde indirir.</p>
@@ -58,7 +114,7 @@
               ${liste
                 .map(
                   (x) => `<tr class="tiklanir" data-id="${x.id}" style="cursor:pointer">
-                    <td>${UI.esc(x.tarih || x.olusturma.slice(0, 10))}<br><small class="form-ipucu">${KAYNAK[x.kaynak] || ''}${x.klasorden ? ' · <span class="badge muted">Klasörden gelen</span>' : ''}${x.sayfa_sayisi > 1 ? ` · ${x.sayfa_sayisi} sayfa` : ''}</small></td>
+                    <td>${UI.esc(x.tarih || x.olusturma.slice(0, 10))}<br><small class="form-ipucu">${KAYNAK[x.kaynak] || ''}${x.okuyan === 'depo' ? ' · ' + WebDil.t('Depodan gelen') : ''}${x.klasorden ? ' · <span class="badge muted">Klasörden gelen</span>' : ''}${x.sayfa_sayisi > 1 ? ` · ${x.sayfa_sayisi} sayfa` : ''}</small></td>
                     <td>${UI.esc(x.tedarikci_ad || '—')}</td><td>${UI.esc(x.fatura_no || '—')}</td>
                     <td class="num">${x.kalem_sayisi}</td><td class="num">${x.kdv_haric !== null ? UI.tl(x.kdv_haric) : ''}</td><td class="num">${x.kdv !== null ? UI.tl(x.kdv) : ''}</td><td class="num"><b>${x.toplam !== null ? UI.tl(x.toplam) : ''}</b></td>
                     <td>${rozet(x.durum)}</td></tr>`
@@ -71,6 +127,8 @@
       </div>`;
 
     const yenile = () => listeCiz(container, view).catch((e) => UI.toast(e.message, 'error'));
+    container.querySelector('#fa-depodan').addEventListener('click', () =>
+      depodanFaturaAc(container, view, yenile).catch((e) => UI.toast(e.message, 'error')));
     for (const [id, alan] of [['#fa-bas', 'bas'], ['#fa-bit', 'bit']])
       container.querySelector(id).addEventListener('change', (e) => {
         f[alan] = e.target.value;
@@ -330,9 +388,10 @@
   const view = {
     acik: null,
     sekme: 'liste',
-    async render(container) {
+    async render(container, ctx) {
       // Menuden yeniden gelindiginde (yeni icerik alani) liste acilir
       if (container !== view.kok) view.acik = null;
+      if (ctx?.user) view.kullanici = ctx.user;
       view.kok = container;
       if (view.acik) return ayrintiCiz(container, view);
       container.innerHTML = `<div class="toolbar" style="margin-bottom:12px">${[

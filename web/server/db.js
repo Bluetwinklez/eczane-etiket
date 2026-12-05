@@ -215,6 +215,23 @@ function sutunEkleGerekirse(tablo, sutun, tanim) {
   }
 }
 
+sutunEkleGerekirse('satislar', 'okc_fis_no', 'TEXT');
+db.exec(`
+CREATE TABLE IF NOT EXISTS okc_islemleri (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sube_id INTEGER NOT NULL REFERENCES subeler(id),
+  satis_id INTEGER NOT NULL REFERENCES satislar(id),
+  anahtar TEXT NOT NULL,
+  terminal TEXT NOT NULL,
+  servis TEXT NOT NULL,
+  toplam_kurus INTEGER NOT NULL,
+  durum TEXT NOT NULL CHECK (durum IN ('gonderiliyor', 'belirsiz', 'onaylandi', 'reddedildi')),
+  fis_no TEXT,
+  zaman TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (sube_id, anahtar),
+  UNIQUE (satis_id)
+);
+`);
 sutunEkleGerekirse('satislar', 'ara_toplam', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('satislar', 'indirim_tutari', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('musteriler', 'grup_id', 'INTEGER REFERENCES musteri_gruplari(id) ON DELETE SET NULL');
@@ -579,6 +596,24 @@ sutunEkleGerekirse('faturalar', 'mal_kabul_id', 'INTEGER REFERENCES mal_kabuller
 sutunEkleGerekirse('faturalar', 'siparis_id', 'INTEGER REFERENCES siparisler(id) ON DELETE SET NULL');
 sutunEkleGerekirse('faturalar', 'klasorden', 'INTEGER NOT NULL DEFAULT 0');
 db.exec("CREATE INDEX IF NOT EXISTS idx_faturalar_ettn ON faturalar (lower(trim(ettn))) WHERE ettn IS NOT NULL");
+// Eski mukerrer belgeler silinmez. Eski veride cakisma varsa yeni kayitlar tetikleyiciyle korunur.
+if (!db.prepare(`SELECT 1 FROM faturalar WHERE trim(COALESCE(ettn, '')) <> ''
+  GROUP BY sube_id, lower(trim(ettn)) HAVING COUNT(*) > 1 LIMIT 1`).get()) {
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_faturalar_sube_ettn ON faturalar (sube_id, lower(trim(ettn)))
+    WHERE trim(COALESCE(ettn, '')) <> ''`);
+}
+db.exec(`
+  CREATE TRIGGER IF NOT EXISTS trg_fatura_ettn_yeni BEFORE INSERT ON faturalar
+  WHEN trim(COALESCE(NEW.ettn, '')) <> '' AND EXISTS (
+    SELECT 1 FROM faturalar WHERE sube_id = NEW.sube_id AND lower(trim(ettn)) = lower(trim(NEW.ettn))
+  ) BEGIN SELECT RAISE(ABORT, 'Bu ETTN ile fatura daha önce alınmış'); END;
+  CREATE TRIGGER IF NOT EXISTS trg_fatura_ettn_duzenle BEFORE UPDATE OF ettn, sube_id ON faturalar
+  WHEN (OLD.sube_id <> NEW.sube_id OR lower(trim(COALESCE(OLD.ettn, ''))) <> lower(trim(COALESCE(NEW.ettn, ''))))
+  AND trim(COALESCE(NEW.ettn, '')) <> '' AND EXISTS (
+    SELECT 1 FROM faturalar WHERE id <> NEW.id AND sube_id = NEW.sube_id AND lower(trim(ettn)) = lower(trim(NEW.ettn))
+  ) BEGIN SELECT RAISE(ABORT, 'Bu ETTN ile fatura daha önce alınmış'); END;
+`);
+
 
 // Ayni ilac bitis donemi icin musteriye tekrar tekrar hatirlatma gitmesin
 db.exec(`
@@ -1387,6 +1422,26 @@ db.exec(`
 
 // Kamu baglantilari: Medula'dan aktarilan receteler (ayni recete iki kez satis olmasin) ve ITS bildirim kuyrugu
 db.exec(`
+  CREATE TABLE IF NOT EXISTS belgeler (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    tur TEXT NOT NULL CHECK (tur IN ('recete', 'rapor')),
+    satis_id INTEGER REFERENCES satislar(id) ON DELETE CASCADE,
+    hasta_rapor_id INTEGER REFERENCES hasta_raporlari(id) ON DELETE CASCADE,
+    dosya_adi TEXT NOT NULL, mime TEXT NOT NULL, boyut INTEGER NOT NULL, sha256 TEXT NOT NULL,
+    ekleyen_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    zaman TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK ((tur = 'recete' AND satis_id IS NOT NULL AND hasta_rapor_id IS NULL)
+      OR (tur = 'rapor' AND hasta_rapor_id IS NOT NULL AND satis_id IS NULL))
+  );
+  CREATE INDEX IF NOT EXISTS idx_belgeler_satis ON belgeler (satis_id);
+  CREATE INDEX IF NOT EXISTS idx_belgeler_rapor ON belgeler (hasta_rapor_id);
+  CREATE TABLE IF NOT EXISTS belge_erisimleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    belge_id INTEGER NOT NULL REFERENCES belgeler(id) ON DELETE CASCADE,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    zaman TEXT NOT NULL DEFAULT (datetime('now'))
+  );
   CREATE TABLE IF NOT EXISTS sgk_donemleri (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
@@ -1440,6 +1495,16 @@ db.exec(`
     aktarma TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE (sube_id, recete_no)
   );
+  CREATE TABLE IF NOT EXISTS sgk_mali_tahsilatlar (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    donem TEXT NOT NULL,
+    kalem TEXT NOT NULL CHECK (kalem IN ('majistral_tutar', 'muayene_ucreti', 'kamu_fiyat_farki')),
+    tutar REAL NOT NULL,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    tarih TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (sube_id, donem, kalem)
+  );
   CREATE TABLE IF NOT EXISTS its_bildirimleri (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
@@ -1465,6 +1530,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_its_bildirim_durum ON its_bildirimleri (sube_id, durum, id);
 `);
 // Deneme modunda olusan kayitlar gercek bildirimlerden ayri tutulur; canliya gecince gonderilmez
+sutunEkleGerekirse('medula_receteler', 'majistral_tutar', 'REAL');
+sutunEkleGerekirse('medula_receteler', 'muayene_ucreti', 'REAL');
+sutunEkleGerekirse('medula_receteler', 'kamu_fiyat_farki', 'REAL');
+sutunEkleGerekirse('satis_kalemleri', 'kamu_fiyati', 'REAL');
 sutunEkleGerekirse('medula_receteler', 'donem_id', 'INTEGER REFERENCES sgk_donemleri(id) ON DELETE SET NULL');
 sutunEkleGerekirse('its_bildirimleri', 'deneme_kaydi', 'INTEGER NOT NULL DEFAULT 0');
 
