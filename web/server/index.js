@@ -25,6 +25,27 @@ gunSonuZamanlayiciBaslat();
 require('./faturaKlasoru').izlemeyiBaslat();
 require('./aylikRapor').zamanlayiciBaslat();
 require('./islemKaydi').kayitTemizligiBaslat();
+// Medula/ITS: ITS kuyrugu 2 dakikada bir gonderilir; "otomatik" acik subelerde gunun Medula
+// receteleri 08:00-23:00 arasi yarim saatte bir alinir
+{
+  const { db: vt } = require('./db');
+  const its = require('./kamu/its');
+  const medula = require('./kamu/medula');
+  const { yerelGun, yerelSimdi } = require('./zaman');
+  setInterval(async () => {
+    for (const { id } of vt.prepare('SELECT id FROM subeler').all()) {
+      if (its.ayarlar(id).mod !== 'kapali') await its.gonder(id).catch((err) => console.error('ITS gonderim hatasi', err.message));
+    }
+  }, 2 * 60 * 1000).unref();
+  setInterval(async () => {
+    const saat = yerelSimdi().getUTCHours();
+    if (saat < 8 || saat >= 23) return;
+    for (const { id } of vt.prepare('SELECT id FROM subeler').all()) {
+      const d = medula.durum(id);
+      if (d.otomatik && d.hazir) await medula.esitle(id, null, yerelGun()).catch((err) => console.error('Medula esitleme hatasi', err.message));
+    }
+  }, 30 * 60 * 1000).unref();
+}
 // Ileri tarihli fiyatlar: acilista ve her saat basi vadesi gelenler uygulanir
 {
   const { ileriFiyatlariUygula } = require('./routes/fiyatListesi');
