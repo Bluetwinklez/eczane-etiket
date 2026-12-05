@@ -79,7 +79,7 @@
   function sonuclariCiz() {
     const liste = overlay.querySelector('#cp-liste');
     if (mevcutSonuclar.length === 0) {
-      liste.innerHTML = '<div class="empty-state" style="padding:20px">Sonuç bulunamadı</div>';
+      liste.innerHTML = `<div class="empty-state" style="padding:20px">${WebDil.t("Sonuç bulunamadı")}</div>`;
       return;
     }
     liste.innerHTML = mevcutSonuclar
@@ -135,9 +135,9 @@
     overlay.className = 'cp-backdrop';
     overlay.innerHTML = `
       <div class="cp-box">
-        <input id="cp-input" placeholder="Sayfa, ilaç veya müşteri ara..." autocomplete="off" />
+        <input id="cp-input" placeholder="${WebDil.t("Sayfa, ilaç veya müşteri ara...")}" autocomplete="off" />
         <div id="cp-liste" class="cp-sonuclar"></div>
-        <div class="cp-footer">↑↓ gezin · Enter seç · Esc kapat</div>
+        <div class="cp-footer">${WebDil.t("↑↓ gezin · Enter seç · Esc kapat")}</div>
       </div>
     `;
     document.body.appendChild(overlay);
