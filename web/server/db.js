@@ -495,6 +495,7 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_fatura ON fatura_kalemleri (fatura_id);
 `);
+sutunEkleGerekirse('faturalar', 'mal_kabul_id', 'INTEGER REFERENCES mal_kabulleri(id) ON DELETE SET NULL');
 
 // Ayni ilac bitis donemi icin musteriye tekrar tekrar hatirlatma gitmesin
 db.exec(`

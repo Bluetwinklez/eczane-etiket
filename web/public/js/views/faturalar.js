@@ -89,7 +89,7 @@
     container.querySelectorAll('tr[data-id]').forEach((tr) =>
       tr.addEventListener('click', () => {
         view.acik = Number(tr.dataset.id);
-        view.render(container);
+        view.render(view.kok || container);
       })
     );
     container.querySelector('#fa-foto').addEventListener('change', async (e) => {
@@ -100,7 +100,7 @@
         const sayfalar = await Promise.all(dosyalar.map(kucult));
         const r = await Api.post('/api/faturalar', { sayfalar });
         view.acik = r.id;
-        view.render(container);
+        view.render(view.kok || container);
       } catch (err) {
         UI.toast(err.message, 'error');
       }
@@ -114,7 +114,7 @@
         if (!res.ok) throw new Error(d.error || 'Yüklenemedi');
         UI.toast('e-Fatura eklendi', 'success');
         view.acik = d.id;
-        view.render(container);
+        view.render(view.kok || container);
       } catch (err) {
         UI.toast(err.message, 'error');
       }
@@ -134,7 +134,23 @@
     ['kdv_tutari', 'KDV', 'number', '85px'],
     ['tutar', 'Tutar', 'number', '95px']
   ];
-  const satirHtml = (k) => `<tr>${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}" /></td>`).join('')}<td style="padding:2px;white-space:nowrap">${k.ilac_id ? '<span class="badge ok" title="Barkod katalogdaki ürünle eşleşti">Katalog</span>' : ''} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button></td></tr>`;
+  // Katalogdaki alis fiyatina gore degisim (MF dahil birim maliyet)
+  const degisimRozeti = (k) =>
+    k.alis_degisim === null || k.alis_degisim === undefined || Math.abs(k.alis_degisim) < 1
+      ? ''
+      : `<span class="badge ${k.alis_degisim > 0 ? 'danger' : 'ok'}" title="Katalogdaki alış ${UI.tl(k.katalog_alis)} → bu faturada ${UI.tl(k.birim_maliyet)} (MF dahil)">${k.alis_degisim > 0 ? '▲' : '▼'} %${Math.abs(k.alis_degisim).toLocaleString('tr-TR')}</span> `;
+  const satirHtml = (k) => `<tr>${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}" /></td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)}${k.ilac_id ? '<span class="badge ok" title="Barkod katalogdaki ürünle eşleşti">Katalog</span>' : ''} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button></td></tr>`;
+
+  function fiyatOzeti(f) {
+    const d = f.kalemler.filter((k) => k.alis_degisim !== null && k.alis_degisim !== undefined && Math.abs(k.alis_degisim) >= 1);
+    if (!d.length) return '';
+    const artan = d.filter((k) => k.alis_degisim > 0);
+    return `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--info, var(--btn-bg))"><b>💹 ${d.length} ürünün alış fiyatı değişmiş</b> ${artan.length ? `(${artan.length} ürün zamlı)` : ''}
+      <ul style="margin:6px 0 0;padding-left:18px">${d
+        .slice(0, 8)
+        .map((k) => `<li>${UI.esc(k.urun_adi)}: ${UI.tl(k.katalog_alis)} → <b>${UI.tl(k.birim_maliyet)}</b> (${k.alis_degisim > 0 ? '+' : ''}%${k.alis_degisim.toLocaleString('tr-TR')}) · satış ${UI.tl(k.katalog_satis)}</li>`)
+        .join('')}</ul><small class="form-ipucu">Stoğa alırken satış fiyatı için öneri sunulur.</small></div>`;
+  }
 
   async function ayrintiCiz(container, view) {
     const f = await Api.get(`/api/faturalar/${view.acik}`);
@@ -145,12 +161,14 @@
         <button class="secondary" id="fa-geri">← Faturalar</button>
         <h3 style="margin:0;flex:1">${UI.esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${UI.esc(f.fatura_no)}` : ''} ${rozet(f.durum)}</h3>
         <span class="form-ipucu">${KAYNAK[f.kaynak] || ''}${f.okuyan ? ` · okuyan: ${UI.esc(f.okuyan)}` : ''}${f.qr ? ' · karekod ✓' : ''}</span>
+        ${f.mal_kabul_id ? `<span class="badge ok" title="Stoğa işlendi">📦 Mal kabul #${f.mal_kabul_id}</span>` : f.kalemler.length ? '<button id="fa-stok">📦 Stoğa al</button>' : ''}
         <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
         ${f.kaynak === 'foto' ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
         <button class="secondary" id="fa-sil">Sil</button>
       </div>
       ${f.durum === 'okunuyor' ? '<div class="card" style="margin-bottom:12px">⏳ Yapay zeka faturayı okuyor; sayfa birkaç saniyede kendini yenileyecek.</div>' : ''}
       ${f.hata ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--danger)">${UI.esc(f.hata)}</div>` : ''}
+      ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
       <div style="display:grid;grid-template-columns:${sayfalar.length ? 'minmax(240px,380px) 1fr' : '1fr'};gap:14px;align-items:start" class="fa-izgara">
         ${sayfalar.length ? `<div class="card" style="position:sticky;top:12px;max-height:85vh;overflow:auto;padding:8px">${sayfalar.map((u, i) => `<a href="${u}" target="_blank" rel="noopener" title="Sayfa ${i + 1} — büyük aç"><img src="${u}" alt="Fatura sayfa ${i + 1}" loading="lazy" style="width:100%;border-radius:8px;margin-bottom:8px;display:block" /></a>`).join('')}</div>` : ''}
@@ -218,7 +236,7 @@
     });
     container.querySelector('#fa-geri').addEventListener('click', () => {
       view.acik = null;
-      view.render(container);
+      view.render(view.kok || container);
     });
     const oku = container.querySelector('#fa-oku');
     if (oku)
@@ -231,19 +249,104 @@
           UI.toast(err.message, 'error');
         }
       });
+    const stok = container.querySelector('#fa-stok');
+    if (stok)
+      stok.addEventListener('click', () => {
+        try {
+          sessionStorage.setItem('eczam:fatura-stok', String(f.id));
+        } catch {
+          /* sessionStorage kapaliysa mal kabul ekrani bos acilir */
+        }
+        location.hash = '#mal-kabul';
+      });
     container.querySelector('#fa-sil').addEventListener('click', async () => {
       if (!(await UI.confirmSil('Fatura ve fotoğrafları silinsin mi?'))) return;
       await Api.del(`/api/faturalar/${f.id}`).catch((err) => UI.toast(err.message, 'error'));
       view.acik = null;
-      view.render(container);
+      view.render(view.kok || container);
     });
     if (f.durum === 'okunuyor') yoklamayiKur(container, () => ayrintiCiz(container, view).catch(() => {}));
   }
 
+  // ---- Depo karsilastirmasi ----
+  async function depoCiz(container, view) {
+    const f = view.filtre || (view.filtre = { bas: ayBasi(), bit: bugun(), q: '' });
+    const qs = new URLSearchParams({ bas: view.depoBas || '', bit: f.bit }).toString();
+    const v = await Api.get(`/api/faturalar/depo-karsilastirma?${qs}`);
+    const coklu = v.urunler.filter((u) => u.depo_sayisi > 1);
+    container.innerHTML = `
+      <div class="card">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px">
+          <div><label>Başlangıç</label><input id="dk-bas" type="date" value="${view.depoBas || ''}" /></div>
+          <div><label>Bitiş</label><input id="dk-bit" type="date" value="${f.bit}" /></div>
+          <span style="flex:1"></span>
+          <a class="dugme" href="/api/faturalar/depo-karsilastirma/excel?${qs}" download>⬇ Excel'e aktar</a>
+        </div>
+        <p class="form-ipucu" style="margin-top:0">Stoğa alınan mal kabuller ve okunan faturalardan, aynı ürünü hangi depodan kaça aldığınız (mal fazlası dahil birim maliyet) karşılaştırılır.</p>
+        <div class="kpi-satir" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px">
+          <div class="card" style="margin:0"><small class="form-ipucu">Karşılaştırılan ürün</small><h2 style="margin:4px 0 0">${v.urunler.length}</h2></div>
+          <div class="card" style="margin:0"><small class="form-ipucu">Birden fazla depodan alınan</small><h2 style="margin:4px 0 0">${coklu.length}</h2></div>
+          <div class="card" style="margin:0"><small class="form-ipucu">En ucuz depodan alınsaydı tasarruf</small><h2 style="margin:4px 0 0;color:var(--success)">${UI.tl(v.toplam_tasarruf)}</h2></div>
+        </div>
+        ${
+          v.depolar.length
+            ? `<h4 style="margin:6px 0">Depolar</h4><div class="tablo-kaydir"><table><thead><tr><th>Depo</th><th class="num">Ürün</th><th class="num">En ucuz olduğu ürün</th><th class="num">Toplam alım</th><th class="num">MF oranı</th></tr></thead><tbody>
+              ${v.depolar.map((d) => `<tr><td><b>${UI.esc(d.tedarikci)}</b></td><td class="num">${d.urun}</td><td class="num">${d.en_ucuz}</td><td class="num">${UI.tl(d.tutar)}</td><td class="num">%${d.mf_orani.toLocaleString('tr-TR')}</td></tr>`).join('')}
+            </tbody></table></div>`
+            : '<p class="form-ipucu">Bu dönemde alım kaydı yok.</p>'
+        }
+        ${
+          v.urunler.length
+            ? `<h4 style="margin:16px 0 6px">Ürünler <small class="form-ipucu">(en çok tasarruf fırsatı olandan başlayarak)</small></h4><div class="tablo-kaydir"><table><thead><tr><th>Ürün</th><th>Depo</th><th class="num">Alım</th><th class="num">Adet + MF</th><th class="num">Ort. birim maliyet</th><th class="num">Son maliyet</th><th>Son alım</th></tr></thead><tbody>
+              ${v.urunler
+                .slice(0, 300)
+                .map((u) =>
+                  u.depolar
+                    .map(
+                      (d, i) => `<tr${i === 0 ? ' style="border-top:2px solid var(--border)"' : ''}>${i === 0 ? `<td rowspan="${u.depolar.length}"><b>${UI.esc(u.ad)}</b>${u.olasi_tasarruf > 0 ? `<br><small style="color:var(--success)">olası tasarruf ${UI.tl(u.olasi_tasarruf)}</small>` : ''}</td>` : ''}
+                        <td>${UI.esc(d.tedarikci)} ${u.depo_sayisi > 1 && i === 0 ? '<span class="badge ok">En ucuz</span>' : ''}</td><td class="num">${d.alim}</td><td class="num">${d.adet}${d.mf ? ` + ${d.mf}` : ''}</td>
+                        <td class="num"><b>${UI.tl(d.ort_maliyet)}</b>${u.depo_sayisi > 1 && i > 0 ? ` <small class="form-ipucu">+%${(Math.round(((d.ort_maliyet - u.en_iyi_maliyet) / u.en_iyi_maliyet) * 1000) / 10).toLocaleString('tr-TR')}</small>` : ''}</td>
+                        <td class="num">${UI.tl(d.son_maliyet)}</td><td>${UI.esc(d.son_tarih || '')}</td></tr>`
+                    )
+                    .join('')
+                )
+                .join('')}
+            </tbody></table></div>`
+            : ''
+        }
+      </div>`;
+    container.querySelector('#dk-bas').addEventListener('change', (e) => {
+      view.depoBas = e.target.value;
+      depoCiz(container, view).catch((err) => UI.toast(err.message, 'error'));
+    });
+    container.querySelector('#dk-bit').addEventListener('change', (e) => {
+      f.bit = e.target.value;
+      depoCiz(container, view).catch((err) => UI.toast(err.message, 'error'));
+    });
+  }
+
   const view = {
     acik: null,
+    sekme: 'liste',
     async render(container) {
-      return view.acik ? ayrintiCiz(container, view) : listeCiz(container, view);
+      // Menuden yeniden gelindiginde (yeni icerik alani) liste acilir
+      if (container !== view.kok) view.acik = null;
+      view.kok = container;
+      if (view.acik) return ayrintiCiz(container, view);
+      container.innerHTML = `<div class="toolbar" style="margin-bottom:12px">${[
+        ['liste', '🧾 Faturalar'],
+        ['depo', '🏭 Depo karşılaştırma']
+      ]
+        .map(([k, e]) => `<button class="secondary${view.sekme === k ? ' active' : ''}" data-fa-sekme="${k}">${e}</button>`)
+        .join('')}</div><div id="fa-govde"></div>`;
+      container.querySelectorAll('[data-fa-sekme]').forEach((b) =>
+        b.addEventListener('click', () => {
+          view.sekme = b.dataset.faSekme;
+          view.render(view.kok || container);
+        })
+      );
+      const govde = container.querySelector('#fa-govde');
+      return view.sekme === 'depo' ? depoCiz(govde, view) : listeCiz(govde, view);
     }
   };
   Views.faturalar = view;
