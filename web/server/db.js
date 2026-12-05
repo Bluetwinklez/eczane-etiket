@@ -1402,6 +1402,7 @@ db.exec(`
     karar_gerekcesi TEXT,
     anlik_kayit TEXT,
     UNIQUE (sube_id, donem)
+  );
   CREATE TABLE IF NOT EXISTS belgeler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
