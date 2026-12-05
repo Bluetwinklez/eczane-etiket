@@ -122,7 +122,10 @@ router.post('/toplu', yonetici, (req, res) => {
         }
       }
     };
-    Promise.all([isci(), isci()]).finally(() => Object.assign(toplu, { calisiyor: false, bitis: new Date().toISOString() }));
+    Promise.all([isci(), isci()]).finally(() => {
+      Object.assign(toplu, { calisiyor: false, bitis: new Date().toISOString() });
+      require('../push').pushGonder('urun_bilgisi', { kullanici: kullaniciId }).catch(() => {});
+    });
   });
   res.status(202).json({ toplam: liste.length });
 });

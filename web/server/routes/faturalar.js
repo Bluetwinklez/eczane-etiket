@@ -98,10 +98,13 @@ async function okut(app, id) {
       db.exec('ROLLBACK');
       throw err;
     }
+    await require('../push').pushGonder('fatura', { sube: f.sube_id, kullanici: f.kullanici_id }).catch(() => {});
   } catch (err) {
     console.error('Fatura okuma hatasi', id, err.status || '', err.message);
     const mesaj = err.kullanici ? err.message : err.status === 401 ? 'Yapay zeka anahtarı geçersiz.' : /credit|quota/i.test(String(err.message)) ? 'Yapay zeka hesabında kredi kalmadı.' : 'Fatura okunamadı; yeniden okumayı deneyin veya satırları elle girin.';
     basligiYaz(id, {}, { durum: 'hata', hata: mesaj });
+    await require('../push').pushGonder('fatura_hata', { sube: f.sube_id, kullanici: f.kullanici_id }).catch(() => {});
+
   }
 }
 

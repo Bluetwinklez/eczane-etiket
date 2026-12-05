@@ -135,8 +135,14 @@ async function zamaniGeldiyseGonder(simdi = yerelSimdi(), transporter) {
 }
 
 function gunSonuZamanlayiciBaslat() {
-  if (process.env.ECZANEM_GUN_SONU === '0') return null;
-  const z = setInterval(() => zamaniGeldiyseGonder().catch((err) => console.error('Gün sonu özeti gönderilemedi:', err.message)), 5 * 60 * 1000);
+  const epostaAcik = process.env.ECZANEM_GUN_SONU !== '0';
+  const push = require('./push');
+  if (!epostaAcik && !push.apnsAyar()) return null;
+  const z = setInterval(() => {
+    const simdi = yerelSimdi();
+    if (epostaAcik) zamaniGeldiyseGonder(simdi).catch((err) => console.error('Gün sonu özeti gönderilemedi:', err.message));
+    push.zamanliPush(simdi, ayarlariOku().saat).catch(() => console.error('Zamanlı telefon bildirimi gönderilemedi'));
+  }, 5 * 60 * 1000);
   z.unref();
   return z;
 }
