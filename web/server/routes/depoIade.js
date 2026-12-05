@@ -8,6 +8,8 @@ const { yerelSimdi, yerelGun } = require('../zaman');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
+// Iade adaylari ve iade kayitlari alis maliyeti icerir: kasiyer goremez
+router.use(yonetici);
 const y2 = (n) => Math.round(n * 100) / 100;
 const bugun = () => yerelSimdi().toISOString().slice(0, 10);
 
@@ -92,6 +94,7 @@ router.post('/', yonetici, (req, res) => {
   const sube = req.user.sube_id;
   const hazir = [];
   for (const k of kalemler) {
+    if (!k || typeof k !== 'object') return res.status(400).json({ error: 'Geçersiz kalem' });
     const adet = Number(k.adet);
     const p = db.prepare('SELECT p.*, i.ad, i.alis_fiyati FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id WHERE p.id = ? AND p.sube_id = ?').get(Number(k.parti_id), sube);
     if (!p) return res.status(404).json({ error: 'Parti bulunamadı' });

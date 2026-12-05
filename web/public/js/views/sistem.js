@@ -357,6 +357,12 @@
           ${!h.aktif ? `<p><span class="badge muted">Kapalı</span> ${h.hata ? UI.esc(h.hata) : 'Bu sunucuda HTTPS kapalı (ECZAM_HTTPS=0 ya da bulut sunucusu).'}</p>` : `
           <p>${h.simdi_https ? '<span class="badge ok">Bu sayfa güvenli bağlantıyla açık</span>' : '<span class="badge warn">Bu sayfa şifresiz (HTTP) açık</span>'}
             ${h.ozel_sertifika ? ' · Kendi sertifikanız kullanılıyor' : ''} · Sertifika bitişi: ${UI.esc(String(h.bitis).slice(0, 10))}</p>
+          <p><label>Eski adresle (http) açılan sayfalar:
+            <select id="https-yonlendirme" style="width:auto">
+              <option value="yerel" ${h.yonlendirme === 'yerel' ? 'selected' : ''}>Yalnızca bu bilgisayarda güvenli adrese geçsin</option>
+              <option value="hepsi" ${h.yonlendirme === 'hepsi' ? 'selected' : ''}>Tüm cihazlarda güvenli adrese geçsin (önce sertifikayı her cihaza kurun)</option>
+              <option value="kapali" ${h.yonlendirme === 'kapali' ? 'selected' : ''}>Geçmesin</option>
+            </select></label></p>
           ${h.adresler.length ? `<p>Diğer bilgisayar ve telefonlardan şu adreslerle girin:<br>${h.adresler.map((a) => `<code>${UI.esc(a)}</code>`).join(' · ')}</p>` : ''}
           ${h.ca_indirilebilir ? `<p>Tarayıcı "güvenli değil" uyarısı vermesin diye <b>eczane sertifikasını</b> her cihaza bir kez kurun:
             <a class="hap-link" href="/eczam-ca.crt" download>Eczane sertifikasını indir</a></p>
@@ -369,6 +375,14 @@
             </ul>
             <p class="form-ipucu">Bu sertifika yalnızca bu eczanenin sunucusu için üretildi. Eczam telefon uygulaması eski adresle (http) çalışmaya devam eder.</p>
           </details>` : ''}`}`;
+        kart.querySelector('#https-yonlendirme')?.addEventListener('change', async (e) => {
+          try {
+            await Api.put('/api/sistem/https', { yonlendirme: e.target.value });
+            UI.toast('Yönlendirme ayarı kaydedildi', 'success');
+          } catch (err) {
+            UI.toast(err.message, 'error');
+          }
+        });
       }).catch(() => {});
       container.querySelector('#sms-test-btn')?.addEventListener('click', async () => {
         try {

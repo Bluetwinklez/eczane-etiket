@@ -171,7 +171,7 @@ db.exec(`
     tedarikci_id INTEGER NOT NULL REFERENCES tedarikciler(id),
     sube_id INTEGER NOT NULL REFERENCES subeler(id),
     kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
-    durum TEXT NOT NULL DEFAULT 'beklemede' CHECK (durum IN ('beklemede', 'gonderildi', 'teslim_alindi', 'iptal')),
+    durum TEXT NOT NULL DEFAULT 'beklemede' CHECK (durum IN ('beklemede', 'gonderildi', 'kismi_teslim', 'teslim_alindi', 'iptal')),
     notlar TEXT,
     olusturma_tarihi TEXT NOT NULL DEFAULT (datetime('now')),
     teslim_tarihi TEXT
@@ -430,6 +430,40 @@ db.exec(`
 `);
 sutunEkleGerekirse('tedarikciler', 'vade_gun', 'INTEGER NOT NULL DEFAULT 30');
 sutunEkleGerekirse('siparisler', 'depo_siparis_no', 'TEXT');
+// SQLite CHECK degisikligi icin tabloyu ayni kolonlar ve kimliklerle yeniden kur.
+const siparisSemasi = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'siparisler'").get().sql;
+if (!siparisSemasi.includes("'kismi_teslim'")) {
+  const sira = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'siparisler'").get()?.seq ?? 0;
+  db.exec('PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;');
+  try {
+    db.exec(siparisSemasi.replace('CREATE TABLE siparisler', 'CREATE TABLE siparisler_yeni')
+      .replace("'gonderildi', 'teslim_alindi'", "'gonderildi', 'kismi_teslim'"));
+    db.exec('INSERT INTO siparisler_yeni SELECT * FROM siparisler; DROP TABLE siparisler; ALTER TABLE siparisler_yeni RENAME TO siparisler;');
+    if (sira) {
+      db.prepare("DELETE FROM sqlite_sequence WHERE name = 'siparisler'").run();
+      db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('siparisler', ?)").run(sira);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+if (!db.prepare('PRAGMA table_info(siparis_kalemleri)').all().some((k) => k.name === 'teslim_alinan')) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    sutunEkleGerekirse('siparis_kalemleri', 'teslim_alinan', 'INTEGER NOT NULL DEFAULT 0');
+    db.exec("UPDATE siparis_kalemleri SET teslim_alinan = istenen_adet WHERE siparis_id IN (SELECT id FROM siparisler WHERE durum = 'teslim_alindi')");
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+sutunEkleGerekirse('siparisler', 'kapatma_gerekcesi', 'TEXT');
+
 sutunEkleGerekirse('tedarikciler', 'vergi_no', 'TEXT');
 sutunEkleGerekirse('kasa_kapanislari', 'kasa_giris_sistem', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('kasa_kapanislari', 'kasa_cikis_sistem', 'REAL NOT NULL DEFAULT 0');
@@ -542,6 +576,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_fatura ON fatura_kalemleri (fatura_id);
 `);
 sutunEkleGerekirse('faturalar', 'mal_kabul_id', 'INTEGER REFERENCES mal_kabulleri(id) ON DELETE SET NULL');
+sutunEkleGerekirse('faturalar', 'siparis_id', 'INTEGER REFERENCES siparisler(id) ON DELETE SET NULL');
 sutunEkleGerekirse('faturalar', 'klasorden', 'INTEGER NOT NULL DEFAULT 0');
 db.exec("CREATE INDEX IF NOT EXISTS idx_faturalar_ettn ON faturalar (lower(trim(ettn))) WHERE ettn IS NOT NULL");
 
@@ -579,6 +614,20 @@ db.exec(`
     fark INTEGER,
     UNIQUE (sayim_id, ilac_id)
   );
+
+  CREATE TABLE IF NOT EXISTS sayim_karekodlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,
+    gtin TEXT NOT NULL,
+    seri_no TEXT NOT NULL,
+    parti_no TEXT,
+    skt TEXT,
+    ilac_id INTEGER REFERENCES ilaclar(id) ON DELETE SET NULL,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    zaman TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (sayim_id, gtin, seri_no)
+  );
+  CREATE INDEX IF NOT EXISTS idx_sayim_karekodlari_urun ON sayim_karekodlari (sayim_id, ilac_id);
 
   -- Subeler arasi transfer: gonderimde kaynaktan duser, teslimde hedefe ayni
   -- parti/SKT ile girer
@@ -726,6 +775,12 @@ db.exec(`
     tarih TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
+sutunEkleGerekirse('mal_kabulleri', 'fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');
+sutunEkleGerekirse('mal_kabul_kalemleri', 'siparis_kalem_id', 'INTEGER REFERENCES siparis_kalemleri(id) ON DELETE SET NULL');
+db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_fatura ON mal_kabulleri(fatura_id)');
+sutunEkleGerekirse('sayimlar', 'tur', "TEXT NOT NULL DEFAULT 'adet' CHECK (tur IN ('adet', 'karekod'))");
+sutunEkleGerekirse('sayimlar', 'its_stok_listesi', 'TEXT');
+
 
 // Etken madde ciftleri arasindaki bilinen etkilesimler (madde_a < madde_b sirali saklanir)
 db.exec(`
@@ -926,17 +981,19 @@ function seedIfEmpty() {
     `);
     const insertStok = db.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, ?)');
 
+    // Ornek urunlerin SKT'leri kurulum gunune gore hesaplanir (sabit tarihler zamanla "miadi gecmis" gorunurdu)
+    const ornekSkt = (gun) => new Date(Date.now() + 3 * 3600000 + gun * 86400000).toISOString().slice(0, 10);
     const ornekIlaclar = [
-      ['Parol 500mg 20 Tablet', '8699504010012', 'Ağrı Kesici', 'Atabay', 0, 20, 15.5, 24.9, '2027-03-01', [120, 60]],
-      ['Aspirin 100mg 30 Tablet', '8699504010029', 'Ağrı Kesici', 'Bayer', 0, 15, 22.0, 35.5, '2026-11-15', [80, 40]],
-      ['Augmentin BID 1000mg 14 Tablet', '8699504010036', 'Antibiyotik', 'GSK', 1, 10, 65.0, 98.75, '2026-05-20', [40, 15]],
-      ['Nurofen 400mg 24 Tablet', '8699504010043', 'Ağrı Kesici', 'Reckitt', 0, 15, 28.0, 42.0, '2027-01-10', [60, 25]],
-      ['Cipralex 10mg 28 Tablet', '8699504010050', 'Psikiyatrik', 'Lundbeck', 1, 8, 110.0, 165.0, '2026-09-30', [25, 10]],
-      ['Voltaren Emulgel 50g', '8699504010067', 'Ağrı Kesici', 'Novartis', 0, 10, 48.0, 72.5, '2027-06-01', [45, 20]],
-      ['Coraspin 100mg 30 Tablet', '8699504010074', 'Kalp Damar', 'Bayer', 0, 20, 18.0, 27.9, '2026-12-25', [90, 30]],
-      ['Xanax 0.5mg 30 Tablet', '8699504010081', 'Psikiyatrik', 'Pfizer', 1, 5, 32.0, 49.0, '2026-08-05', [15, 5]],
-      ['Talcid 500mg 20 Tablet', '8699504010098', 'Mide Bağırsak', 'Bayer', 0, 12, 20.0, 31.0, '2027-02-14', [55, 20]],
-      ['Beloc Zok 50mg 28 Tablet', '8699504010104', 'Kalp Damar', 'AstraZeneca', 1, 10, 25.0, 38.5, '2026-10-01', [8, 3]]
+      ['Parol 500mg 20 Tablet', '8699504010012', 'Ağrı Kesici', 'Atabay', 0, 20, 15.5, 24.9, ornekSkt(365), [120, 60]],
+      ['Aspirin 100mg 30 Tablet', '8699504010029', 'Ağrı Kesici', 'Bayer', 0, 15, 22.0, 35.5, ornekSkt(259), [80, 40]],
+      ['Augmentin BID 1000mg 14 Tablet', '8699504010036', 'Antibiyotik', 'GSK', 1, 10, 65.0, 98.75, ornekSkt(80), [40, 15]],
+      ['Nurofen 400mg 24 Tablet', '8699504010043', 'Ağrı Kesici', 'Reckitt', 0, 15, 28.0, 42.0, ornekSkt(315), [60, 25]],
+      ['Cipralex 10mg 28 Tablet', '8699504010050', 'Psikiyatrik', 'Lundbeck', 1, 8, 110.0, 165.0, ornekSkt(213), [25, 10]],
+      ['Voltaren Emulgel 50g', '8699504010067', 'Ağrı Kesici', 'Novartis', 0, 10, 48.0, 72.5, ornekSkt(457), [45, 20]],
+      ['Coraspin 100mg 30 Tablet', '8699504010074', 'Kalp Damar', 'Bayer', 0, 20, 18.0, 27.9, ornekSkt(299), [90, 30]],
+      ['Xanax 0.5mg 30 Tablet', '8699504010081', 'Psikiyatrik', 'Pfizer', 1, 5, 32.0, 49.0, ornekSkt(157), [15, 5]],
+      ['Talcid 500mg 20 Tablet', '8699504010098', 'Mide Bağırsak', 'Bayer', 0, 12, 20.0, 31.0, ornekSkt(350), [55, 20]],
+      ['Beloc Zok 50mg 28 Tablet', '8699504010104', 'Kalp Damar', 'AstraZeneca', 1, 10, 25.0, 38.5, ornekSkt(214), [8, 3]]
     ];
     for (const [ad, barkod, kategori, uretici, receteli, kritikStok, alis, satis, skt, stoklar] of ornekIlaclar) {
       const info = insertIlac.run(ad, barkod, kategori, uretici, receteli, kritikStok, alis, satis, skt);
@@ -947,12 +1004,12 @@ function seedIfEmpty() {
 
     // Eczanelerde ilac disi urunler de satilir; ornek veriler
     const ilacDisiUrunler = [
-      ['La Roche-Posay Effaclar Jel 200ml', '3337875545723', 'Cilt Bakım', 'La Roche-Posay', 'dermokozmetik', 5, 310.0, 449.0, '2028-01-01', [12, 6]],
-      ['Bioderma Sensibio H2O 250ml', '3401345935571', 'Cilt Bakım', 'Bioderma', 'dermokozmetik', 5, 260.0, 379.0, '2027-11-01', [10, 4]],
-      ['Supradyn Energy 30 Tablet', '8699546352071', 'Vitamin', 'Bayer', 'takviye', 6, 140.0, 219.0, '2027-08-01', [18, 8]],
-      ['Omega-3 Balık Yağı 60 Kapsül', '8681234560017', 'Vitamin', 'Solgar', 'takviye', 6, 190.0, 289.0, '2027-05-01', [9, 4]],
+      ['La Roche-Posay Effaclar Jel 200ml', '3337875545723', 'Cilt Bakım', 'La Roche-Posay', 'dermokozmetik', 5, 310.0, 449.0, ornekSkt(671), [12, 6]],
+      ['Bioderma Sensibio H2O 250ml', '3401345935571', 'Cilt Bakım', 'Bioderma', 'dermokozmetik', 5, 260.0, 379.0, ornekSkt(610), [10, 4]],
+      ['Supradyn Energy 30 Tablet', '8699546352071', 'Vitamin', 'Bayer', 'takviye', 6, 140.0, 219.0, ornekSkt(518), [18, 8]],
+      ['Omega-3 Balık Yağı 60 Kapsül', '8681234560017', 'Vitamin', 'Solgar', 'takviye', 6, 190.0, 289.0, ornekSkt(426), [9, 4]],
       ['Omron M3 Tansiyon Aleti', '4015672105911', 'Ölçüm Cihazı', 'Omron', 'medikal', 2, 1350.0, 1890.0, null, [4, 2]],
-      ["Cerrahi Maske 50'li", '8682345670019', 'Koruyucu', 'Medikal Tekstil', 'medikal', 10, 45.0, 79.0, '2029-01-01', [40, 20]]
+      ["Cerrahi Maske 50'li", '8682345670019', 'Koruyucu', 'Medikal Tekstil', 'medikal', 10, 45.0, 79.0, ornekSkt(1037), [40, 20]]
     ];
     const insertUrun = db.prepare(`
       INSERT INTO ilaclar (ad, barkod, kategori, uretici, receteli, kritik_stok, alis_fiyati, satis_fiyati, skt, urun_tipi)
@@ -1314,6 +1371,22 @@ db.exec(`
 
 // Kamu baglantilari: Medula'dan aktarilan receteler (ayni recete iki kez satis olmasin) ve ITS bildirim kuyrugu
 db.exec(`
+  CREATE TABLE IF NOT EXISTS sgk_donemleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    donem TEXT NOT NULL,
+    durum TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('acik', 'kontrol', 'kapandi')),
+    recete_sayisi INTEGER NOT NULL DEFAULT 0,
+    toplam REAL NOT NULL DEFAULT 0,
+    odenecek REAL NOT NULL DEFAULT 0,
+    katilim_payi REAL NOT NULL DEFAULT 0,
+    eczane_indirimi REAL NOT NULL DEFAULT 0,
+    kapatan_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    kapanis TEXT,
+    karar_gerekcesi TEXT,
+    anlik_kayit TEXT,
+    UNIQUE (sube_id, donem)
+  );
   CREATE TABLE IF NOT EXISTS medula_receteler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
@@ -1356,6 +1429,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_its_bildirim_durum ON its_bildirimleri (sube_id, durum, id);
 `);
 // Deneme modunda olusan kayitlar gercek bildirimlerden ayri tutulur; canliya gecince gonderilmez
+sutunEkleGerekirse('medula_receteler', 'donem_id', 'INTEGER REFERENCES sgk_donemleri(id) ON DELETE SET NULL');
 sutunEkleGerekirse('its_bildirimleri', 'deneme_kaydi', 'INTEGER NOT NULL DEFAULT 0');
 
 sutunEkleGerekirse('ilaclar', 'guncelleme', 'TEXT');

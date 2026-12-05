@@ -50,7 +50,7 @@ router.get('/', (req, res) => {
     LEFT JOIN kullanicilar u ON u.id = sp.kullanici_id
     WHERE sp.sube_id = ?
   `;
-  const params = [req.user.sube_id];
+  const params = [req.user.rol === 'admin' && req.query.sube_id ? Number(req.query.sube_id) : req.user.sube_id];
   if (durum) {
     sql += ' AND sp.durum = ?';
     params.push(durum);
@@ -90,8 +90,8 @@ function siparisOnerisi(subeId, gun) {
   const yolda = new Map(
     db
       .prepare(
-        `SELECT k.ilac_id, SUM(k.istenen_adet) AS adet FROM siparis_kalemleri k JOIN siparisler s ON s.id = k.siparis_id
-         WHERE s.sube_id = ? AND s.durum IN ('beklemede', 'gonderildi') GROUP BY k.ilac_id`
+        `SELECT k.ilac_id, SUM(k.istenen_adet - k.teslim_alinan) AS adet FROM siparis_kalemleri k JOIN siparisler s ON s.id = k.siparis_id
+         WHERE s.sube_id = ? AND s.durum IN ('beklemede', 'gonderildi', 'kismi_teslim') GROUP BY k.ilac_id`
       )
       .all(subeId)
       .map((r) => [r.ilac_id, r.adet])
@@ -346,6 +346,17 @@ router.post('/', (req, res) => {
   }
 });
 
+router.post('/:id/kapat', (req, res) => {
+  const siparis = db.prepare('SELECT * FROM siparisler WHERE id = ?').get(req.params.id);
+  if (!subeErisimi(req, siparis)) return res.status(404).json({ error: 'Sipariş bulunamadı' });
+  const gerekce = req.body.gerekce;
+  if (!['iptal', 'depo_gonderemedi'].includes(gerekce)) return res.status(400).json({ error: 'Kapatma gerekçesi seçin' });
+  const sonuc = db.prepare(`UPDATE siparisler SET durum = 'iptal', kapatma_gerekcesi = ?
+    WHERE id = ? AND durum IN ('beklemede', 'gonderildi', 'kismi_teslim')`).run(gerekce, siparis.id);
+  if (!sonuc.changes) return res.status(409).json({ error: 'Sipariş zaten sonuçlanmış' });
+  res.json(db.prepare('SELECT * FROM siparisler WHERE id = ?').get(siparis.id));
+});
+
 router.put('/:id/durum', (req, res) => {
   const siparis = db.prepare('SELECT * FROM siparisler WHERE id = ?').get(req.params.id);
   if (!subeErisimi(req, siparis)) return res.status(404).json({ error: 'Sipariş bulunamadı' });
@@ -358,6 +369,9 @@ router.put('/:id/durum', (req, res) => {
     return res.status(400).json({ error: 'Bu sipariş zaten sonuçlandırılmış, durumu değiştirilemez' });
   }
 
+  if (siparis.durum === 'kismi_teslim') {
+    return res.status(409).json({ error: 'Kısmi teslimi Mal Kabul ekranından tamamlayın veya gerekçeyle kapatın' });
+  }
   if (durum === 'teslim_alindi') {
     const kalemler = db.prepare('SELECT * FROM siparis_kalemleri WHERE siparis_id = ?').all(req.params.id);
     // Teslimde her kalem icin parti no / SKT girilebilir: partiler: { [kalem_id]: { parti_no, skt } }
@@ -388,6 +402,7 @@ router.put('/:id/durum', (req, res) => {
           `INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, 'giris', ?, ?)`
         ).run(kalem.ilac_id, siparis.sube_id, kalem.istenen_adet, `Sipariş #${siparis.id} teslim alındı`);
       }
+      db.prepare('UPDATE siparis_kalemleri SET teslim_alinan = istenen_adet WHERE siparis_id = ?').run(siparis.id);
       db.prepare('UPDATE siparisler SET durum=?, teslim_tarihi=datetime(\'now\') WHERE id=?').run(durum, req.params.id);
       db.exec('COMMIT');
     } catch {
