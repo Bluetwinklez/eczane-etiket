@@ -32,6 +32,13 @@
         ${acik ? '<button class="danger secondary" id="sayim-iptal">İptal Et</button><button id="sayim-tamamla">Sayımı Tamamla</button>' : ''}
       </div>
       <div class="stat-row" id="sayim-ozet"></div>
+      ${s.durum !== 'iptal' ? `<div class="card">
+        <label for="sayim-its-dosya">${WebDil.t('İTS stok dosyasıyla karşılaştır')}</label>
+        <div class="toolbar"><input type="file" id="sayim-its-dosya" accept=".csv,.txt,.tsv,text/csv,text/plain">
+        <button type="button" class="secondary" id="sayim-its-karsilastir">${WebDil.t('Karşılaştır')}</button></div>
+        <div id="sayim-its-sonuc"></div>
+      </div>` : ''}
+
       ${
         acik
           ? `<div class="card">
@@ -50,6 +57,38 @@
         <div class="toolbar"><button class="secondary" id="sayim-once">Önceki</button><span id="sayim-sayfa" role="status"></span><button class="secondary" id="sayim-sonra">Sonraki</button></div>
       </div>
     `;
+
+    const itsSonuc = container.querySelector('#sayim-its-sonuc');
+    const itsUrl = `/api/sayimlar/${s.id}/its-karsilastir`;
+    function itsSonucuCiz(veri) {
+      if (!itsSonuc?.isConnected) return;
+      const gruplar = { eslesen: 'Eşleşen', rafta_var: 'Rafta var, İTS’de yok', its_var: 'İTS’de var, rafta yok' };
+      const esc = (v) => UI.esc(v || '—');
+      itsSonuc.innerHTML = `
+        <p>${WebDil.t('Karşılaştırma İTS bildirimi oluşturmaz.')}</p>
+        ${veri.kapsam_disi ? `<p>${WebDil.t('Sayım kapsamı dışında kalan kutular')} ${veri.kapsam_disi}</p>` : ''}
+        <p><a class="hap-link" href="${itsUrl}?format=csv">${WebDil.t('CSV indir')}</a>
+          <a class="hap-link" href="#kamu-baglanti" data-its-elle>${WebDil.t('Elle bildirim formunu aç')}</a></p>
+        ${Object.entries(gruplar).map(([alan, etiket]) => `<details ${alan === 'eslesen' ? '' : 'open'}>
+          <summary>${WebDil.t(etiket)} · ${veri[alan].length}</summary>
+          <div class="tablo-kaydir"><table><thead><tr><th>${WebDil.t('Ürün')}</th><th>GTIN</th><th>${WebDil.t('Seri no')}</th></tr></thead>
+          <tbody>${veri[alan].slice(0, 100).map((k) => `<tr><td>${esc(k.ilac_adi)}</td><td>${esc(k.gtin)}</td><td>${esc(k.seri_no)}</td></tr>`).join('')}</tbody></table></div>
+          ${veri[alan].length > 100 ? `<p>${WebDil.t('Tüm kutular CSV dosyasında yer alır.')}</p>` : ''}
+        </details>`).join('')}`;
+      itsSonuc.querySelector('[data-its-elle]').addEventListener('click', () => {
+        try { sessionStorage.setItem('eczam:its-elle', '1'); } catch { /* Depolama kapali olabilir. */ }
+      });
+    }
+    container.querySelector('#sayim-its-karsilastir')?.addEventListener('click', async (e) => {
+      const dugme = e.currentTarget;
+      const dosya = container.querySelector('#sayim-its-dosya').files[0];
+      if (!dosya || dosya.size > 7 * 1024 * 1024) return UI.toast('En fazla 7 MB büyüklüğünde bir İTS dosyası seçin', 'error');
+      dugme.disabled = true;
+      try { itsSonucuCiz(await Api.post(itsUrl, { metin: await dosya.text() })); }
+      catch (err) { UI.toast(err.message, 'error'); }
+      finally { dugme.disabled = false; }
+    });
+    if (s.its_listesi_var && itsSonuc) Api.get(itsUrl).then(itsSonucuCiz).catch((err) => UI.toast(err.message, 'error'));
 
     const ozetCiz = () => {
       const { sayilan_urun, toplam_urun, fazla, eksik, fark_degeri } = s.ozet;
@@ -163,7 +202,19 @@
       e.target.value = '';
       if (!kod) return;
       try {
-        if (UI.karekodaBenziyor(kod)) kod = (await UI.karekodSorgula(kod)).karekod.barkod;
+        if (UI.karekodaBenziyor(kod)) {
+          const r = await Api.put(`/api/sayimlar/${s.id}/karekod`, { karekodlar: [kod] });
+          const k = r.sonuclar[0];
+          const satir = s.urunler.find((x) => x.id === k.ilac_id);
+          if (satir && tbody.isConnected) {
+            satir.sayilan = k.sayilan;
+            satiriGuncelle(satir);
+          }
+          await ozetiYenile();
+          if (s.its_listesi_var || itsSonuc?.querySelector('a')) itsSonucuCiz(await Api.get(itsUrl));
+          UI.toast(k.zaten_sayildi ? 'Bu kutu zaten sayıldı' : `${k.ilac_adi}: ${k.sayilan}`, k.zaten_sayildi ? '' : 'success');
+          return;
+        }
         const { satirlar: [urun] } = await Api.get('/api/ilaclar/ara?limit=1&barkod=' + encodeURIComponent(kod));
         if (!urun) {
           UI.toast(`Bu barkod sayım listesinde yok: ${kod}`, 'error');
@@ -223,7 +274,8 @@
                       </optgroup>
                     </select>
                   </div>
-                  <div><label>Açıklama</label><input name="aciklama" placeholder="örn. Yıl sonu sayımı" /></div>
+                  <div><label>${WebDil.t('Sayım türü')}</label><select name="tur"><option value="adet">${WebDil.t('Adet')}</option><option value="karekod">${WebDil.t('Seri numaralı sayım')}</option></select></div>
+                  <div><label>Açıklama</label><input name="aciklama"  placeholder="örn. Yıl sonu sayımı" /></div>
                   <div><button type="submit">Sayımı Başlat</button></div>
                 </form>`
           }
@@ -261,7 +313,7 @@
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
           const kapsam = form.kapsam.value;
-          const govde = { aciklama: form.aciklama.value || null };
+          const govde = { aciklama: form.aciklama.value || null, tur: form.tur.value };
           if (kapsam.startsWith('tip:')) govde.urun_tipi = kapsam.slice(4);
           if (kapsam.startsWith('kat:')) govde.kategori = kapsam.slice(4);
           try {
