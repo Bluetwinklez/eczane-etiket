@@ -36,7 +36,9 @@
 
       const otoYenile = async () => {
         const liste = await Api.get('/api/yedekleme/otomatik');
-        document.getElementById('oto-liste').innerHTML = liste.length
+        const hedef = document.getElementById('oto-liste');
+        if (!hedef) return; // baska sayfaya gecildi
+        hedef.innerHTML = liste.length
           ? liste
               .map(
                 (y) => `<tr><td>${UI.esc(y.dosya)}</td><td>${UI.tarih(y.tarih)}</td><td class="num">${(y.boyut / 1024).toFixed(1)} KB</td>

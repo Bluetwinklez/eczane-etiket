@@ -105,9 +105,14 @@
       }
       if (!yazabilir) return;
       const haritaYenile = async () => {
+        const olcu = document.getElementById('isi-olcu');
+        const icerik = document.getElementById('isi-icerik');
+        const ozet = document.getElementById('isi-ozet');
         const veri = await Api.get('/api/raporlar/yogunluk?gun=' + document.getElementById('isi-gun').value);
-        document.getElementById('isi-icerik').innerHTML = haritaHtml(veri, document.getElementById('isi-olcu').value);
-        document.getElementById('isi-ozet').textContent = veri.en_yogun
+        // Yanit gelmeden baska sayfaya gecildiyse yazma
+        if (!icerik.isConnected) return;
+        icerik.innerHTML = haritaHtml(veri, olcu.value);
+        ozet.textContent = veri.en_yogun
           ? `En yoğun zaman: ${GUN_TAM[veri.en_yogun.gun]} ${String(veri.en_yogun.saat).padStart(2, '0')}:00-${String(veri.en_yogun.saat + 1).padStart(2, '0')}:00 (${veri.en_yogun.adet} satış). Saatler Türkiye saatidir; vardiya planlarken kullanın.`
           : '';
       };

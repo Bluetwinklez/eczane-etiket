@@ -18,7 +18,7 @@ test('iki adımlı girişte doğrulama kodu istenir ve kabul edilir', async ({ p
     await page.locator('#kullanici_adi').fill('admin');
     await page.locator('#sifre').fill(eczam.sifre);
     await page.getByRole('button', { name: 'Giriş Yap', exact: true }).click();
-    const kod = page.getByLabel('Doğrulama kodu');
+    const kod = page.getByRole('textbox', { name: 'Doğrulama kodu' });
     await expect(kod).toBeVisible();
     await kod.fill(kodUret(sir));
     await page.locator('#login-form button[type=submit]').click();
