@@ -84,6 +84,13 @@ router.get('/kurulum', requireRole('admin'), (req, res) => {
   res.json({ adimlar: liste, tamamlanan: zorunlu.filter((x) => x.tamam).length, toplam: zorunlu.length });
 });
 router.get('/yedek-saglik', requireRole('admin'), (req, res) => res.json(require('../kurulum').yedekSaglik()));
+router.post('/yedek-saglik/test', requireRole('admin'), (req, res) => {
+  const { otomatikYedekleriListele, yedekTestiKaydet } = require('../yedek');
+  const son = otomatikYedekleriListele()[0];
+  if (!son) return res.status(404).json({ error: 'Test edilecek otomatik yedek bulunamadı' });
+  res.json(yedekTestiKaydet(son.dosya));
+});
+
 
 // ---- Destek: hata raporu, tarayici hatasi kaydi, guncelleme kontrolu ----
 router.get('/surum', (req, res) => res.json({ ...surumBilgisi(), node: process.version, platform: process.platform }));

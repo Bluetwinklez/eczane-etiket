@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { db, ayarOku, verifyPassword } = require('./db');
-const { otomatikYedekleriListele, yedekDosyaYolu } = require('./yedek');
+const { otomatikYedekleriListele, yedekDosyaYolu, sonYedekDogrulama } = require('./yedek');
 const eArsiv = require('./eArsiv');
 const bulut = require('./bulutYedek');
 const { asistanEtkinMi } = require('./asistan');
@@ -55,10 +55,11 @@ function yedekSaglik() {
       /* desteklenmiyor */
     }
   }
+  sonuc.son_geri_yukleme_testi = sonYedekDogrulama();
   const b = bulut.disaAcik(bulut.ayarlar());
   sonuc.bulut = { aktif: Boolean(b.aktif && b.klasor), son: b.son || null };
   // Genel durum: iyi / uyari / kritik
-  sonuc.durum = !sonuc.otomatik_acik || !son || sonuc.gecerli === false || sonuc.yas_saat > 72 ? 'kritik' : sonuc.yas_saat > 26 || sonuc.hata || !sonuc.bulut.aktif ? 'uyari' : 'iyi';
+  sonuc.durum = !sonuc.otomatik_acik || !son || sonuc.gecerli === false || sonuc.son_geri_yukleme_testi?.basarili === false || sonuc.yas_saat > 72 ? 'kritik' : sonuc.yas_saat > 26 || sonuc.hata || !sonuc.bulut.aktif ? 'uyari' : 'iyi';
   return sonuc;
 }
 
