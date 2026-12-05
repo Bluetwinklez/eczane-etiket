@@ -97,6 +97,32 @@
         { alan: 'aciklama', baslik: WebDil.t("Açıklama") }
       ]
     },
+    'recete-defteri': {
+      baslik: WebDil.t("Reçete Kayıt Defteri"),
+      tarih: true,
+      kolonlar: [
+        { alan: 'sira', baslik: WebDil.t("Sıra") },
+        { alan: 'tarih', baslik: WebDil.t("Tarih") },
+        { alan: 'recete_no', baslik: WebDil.t("Reçete No") },
+        { alan: 'recete_turu', baslik: WebDil.t("Tür") },
+        { alan: 'hasta', baslik: WebDil.t("Hasta") },
+        { alan: 'hasta_tc', baslik: WebDil.t("Hasta TC") },
+        { alan: 'doktor', baslik: WebDil.t("Doktor") },
+        { alan: 'ilaclar', baslik: WebDil.t("İlaçlar") },
+        { alan: 'tutar', baslik: WebDil.t("Tutar"), tl: true }
+      ]
+    },
+    'doktor-bazinda': {
+      baslik: WebDil.t("Doktor Bazında Reçete Raporu"),
+      tarih: true,
+      kolonlar: [
+        { alan: 'doktor', baslik: WebDil.t("Doktor") },
+        { alan: 'recete_sayisi', baslik: WebDil.t("Reçete") },
+        { alan: 'ciro', baslik: WebDil.t("Ciro"), tl: true },
+        { alan: 'son_recete', baslik: WebDil.t("Son Reçete") },
+        { alan: 'en_cok_yazilan', baslik: WebDil.t("En Çok Yazılan") }
+      ]
+    },
     'olu-stok': {
       baslik: WebDil.t("Ölü Stok (90 gündür satılmayan)"),
       kolonlar: [

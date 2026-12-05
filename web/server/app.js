@@ -27,6 +27,7 @@ const bildirimlerRoutes = require('./routes/bildirimler');
 const yedeklemeRoutes = require('./routes/yedekleme');
 const kasaKapanislariRoutes = require('./routes/kasaKapanislari');
 const giderlerRoutes = require('./routes/giderler');
+const cekSenetRoutes = require('./routes/cekSenet');
 const muhasebeRoutes = require('./routes/muhasebe');
 const itsRoutes = require('./routes/its');
 const ilacBilgiRoutes = require('./routes/ilacBilgi');
@@ -149,6 +150,7 @@ app.use('/api/bildirim-cihazlari', requireLogin, require('./routes/bildirimCihaz
 app.use('/api/yedekleme', requireLogin, requireRole('admin'), yedeklemeRoutes);
 app.use('/api/kasa-kapanislari', requireLogin, kasaKapanislariRoutes);
 app.use('/api/giderler', requireLogin, requireRole('admin', 'eczaci'), giderlerRoutes);
+app.use('/api/cek-senet', requireLogin, requireRole('admin', 'eczaci'), cekSenetRoutes);
 app.use('/api/ilac-bilgi', requireLogin, ilacBilgiRoutes);
 app.use('/api/titck', requireLogin, titckRoutes);
 app.use('/api/takip', requireLogin, takipRoutes);

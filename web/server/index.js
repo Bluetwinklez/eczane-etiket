@@ -25,6 +25,19 @@ gunSonuZamanlayiciBaslat();
 require('./faturaKlasoru').izlemeyiBaslat();
 require('./aylikRapor').zamanlayiciBaslat();
 require('./islemKaydi').kayitTemizligiBaslat();
+// Ileri tarihli fiyatlar: acilista ve her saat basi vadesi gelenler uygulanir
+{
+  const { ileriFiyatlariUygula } = require('./routes/fiyatListesi');
+  const calistir = () => {
+    try {
+      ileriFiyatlariUygula();
+    } catch (err) {
+      console.error('Ileri fiyat uygulanamadi', err.message);
+    }
+  };
+  calistir();
+  setInterval(calistir, 60 * 60 * 1000).unref();
+}
 
 app.listen(PORT, () => {
   console.log(`Eczam Programi ${PORT} portunda calisiyor`);

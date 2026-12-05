@@ -314,6 +314,7 @@
             <tr><td>Aktif oturum</td><td>${d.aktif_oturum}</td></tr>
             <tr><td>Yedek dosyası</td><td>${d.yedek_sayisi} adet${d.son_yedek ? ` · son: ${UI.esc(d.son_yedek.dosya)} (${boyutYaz(d.son_yedek.boyut)})` : ''}</td></tr>
             <tr><td>E-posta (SMTP)</td><td>${d.smtp ? '<span class="badge ok">Yapılandırıldı</span>' : '<span class="badge muted">Yok — e-postalar simüle edilir</span>'}</td></tr>
+            <tr><td>SMS</td><td>${d.sms ? `<span class="badge ok">${d.sms === 'netgsm' ? 'Netgsm' : 'SMS servisi'}</span> <input id="sms-test-no" placeholder="05xx..." style="width:130px" /> <button type="button" class="secondary" id="sms-test-btn">Test SMS</button>` : '<span class="badge muted">Yok — SMS\'ler simüle edilir (.env: SMS_SAGLAYICI=netgsm, NETGSM_KULLANICI, NETGSM_SIFRE, NETGSM_BASLIK)</span>'}</td></tr>
           </tbody></table>
           ${yedekYasi === null || yedekYasi > 26 ? '<p class="form-ipucu">Son 26 saatte otomatik yedek alınmamış. <a href="#yedekleme">Yedekleme</a> sayfasından şimdi yedek alabilirsiniz.</p>' : ''}
         </div>
@@ -348,6 +349,14 @@
           </tbody></table>
         </div>`;
 
+      container.querySelector('#sms-test-btn')?.addEventListener('click', async () => {
+        try {
+          await Api.post('/api/sistem/sms-test', { telefon: container.querySelector('#sms-test-no').value });
+          UI.toast('Test SMS gönderildi', 'success');
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
       const politika = container.querySelector('#iki-adim-politika');
       const zorunlu = politika.querySelector('#iki-adim-zorunlu');
       Api.get('/api/sistem/iki-adim-politikasi').then((ayar) => {

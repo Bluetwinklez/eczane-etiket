@@ -1,6 +1,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { partiGiris, partiCikis } = require('../partiler');
+const { sendPdf, sendCsv } = require('../export');
 
 const router = express.Router();
 
@@ -80,6 +81,51 @@ router.post('/', (req, res) => {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'Emanet kaydedilemedi' });
   }
+});
+
+// Takas/emanet mutabakati: karsi eczaneyle acik kalemler ve bakiye (Botanik'teki "Takas Mutabakat")
+// Karsi eczaneye imzalatmak icin PDF; ?format=csv ile tablo
+router.get('/mutabakat', (req, res) => {
+  const eczane = String(req.query.eczane || '').trim();
+  if (!eczane) return res.status(400).json({ error: 'Eczane seçin' });
+  const sube = db.prepare('SELECT ad FROM subeler WHERE id = ?').get(req.user.sube_id);
+  const kalemler = db
+    .prepare(
+      `SELECT e.id, e.tarih, e.yon, e.adet, i.ad AS ilac_adi, i.barkod, i.alis_fiyati
+       FROM emanetler e JOIN ilaclar i ON i.id = e.ilac_id
+       WHERE e.sube_id = ? AND e.durum = 'acik' AND e.karsi_eczane = ? ORDER BY e.tarih, e.id`
+    )
+    .all(req.user.sube_id, eczane);
+  let net = 0;
+  const rows = kalemler.map((k) => {
+    const deger = Math.round(k.adet * k.alis_fiyati * 100) / 100;
+    net += k.yon === 'verilen' ? deger : -deger;
+    return {
+      tarih: String(k.tarih).slice(0, 10),
+      yon: k.yon === 'verilen' ? `Biz verdik -> ${eczane}` : `${eczane} verdi -> biz`,
+      ilac: k.ilac_adi,
+      barkod: k.barkod || '',
+      adet: k.adet,
+      deger: deger.toFixed(2)
+    };
+  });
+  net = Math.round(net * 100) / 100;
+  rows.push({
+    tarih: '', yon: 'NET BAKİYE', ilac: net > 0 ? `${eczane} bize ${net.toFixed(2)} TL borçlu` : net < 0 ? `Biz ${eczane} eczanesine ${(-net).toFixed(2)} TL borçluyuz` : 'Hesap kapalı',
+    barkod: '', adet: '', deger: net.toFixed(2)
+  });
+  const kolonlar = [
+    { alan: 'tarih', baslik: 'Tarih' },
+    { alan: 'yon', baslik: 'Yön' },
+    { alan: 'ilac', baslik: 'Ürün' },
+    { alan: 'barkod', baslik: 'Barkod' },
+    { alan: 'adet', baslik: 'Adet' },
+    { alan: 'deger', baslik: 'Değer (alış, TL)' }
+  ];
+  // Dosya adi basliga ASCII olarak yazilir
+  const dosya = 'mutabakat-' + (eczane.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'eczane');
+  if (req.query.format === 'csv') return sendCsv(res, dosya + '.csv', rows, kolonlar);
+  sendPdf(res, dosya + '.pdf', `Emanet / Takas Mutabakatı · ${sube ? sube.ad : ''} ↔ ${eczane} · ${new Date().toLocaleDateString('tr-TR')}`, rows, kolonlar);
 });
 
 // Kapanis: 'urun_iade' ile emanet urun olarak geri doner (stok ters islenir);
