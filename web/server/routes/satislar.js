@@ -1,4 +1,5 @@
 const express = require('express');
+const { createHash } = require('node:crypto');
 const { db } = require('../db');
 const { partiCikis } = require('../partiler');
 const { sepetHesapla } = require('../kampanyalar');
@@ -125,10 +126,23 @@ router.post('/', (req, res) => {
   const subeId = req.user.sube_id;
 
   const aktarim = req.body.yerel_aktarim_id;
+  const cevrimdisiTutar = req.body.cevrimdisi_tutari_kurus;
+  if (cevrimdisiTutar !== undefined &&
+      (!aktarim || !Number.isSafeInteger(cevrimdisiTutar) || cevrimdisiTutar < 0 || musteri_id || sgk_recete ||
+       odeme_tipi !== 'nakit' || indirimYuzdesiOku(indirim_yuzdesi) !== 0)) {
+    return res.status(400).json({ error: 'Çevrimdışı satış yalnızca müşteri seçilmeden ve nakit olarak kaydedilebilir.' });
+  }
+  const cevrimdisiOzet = cevrimdisiTutar === undefined ? null : createHash('sha256').update(JSON.stringify(req.body)).digest('hex');
   if (aktarim != null) {
     if (typeof aktarim !== 'string' || !/^[0-9a-f-]{36}$/.test(aktarim)) return res.status(400).json({error:'Aktarım kimliği geçersiz.'});
-    if (db.prepare('SELECT 1 FROM satislar WHERE yerel_aktarim_id = ?').get(aktarim))
+    const onceki = db.prepare('SELECT id, sube_id, kullanici_id, toplam_tutar, cevrimdisi_ozet FROM satislar WHERE yerel_aktarim_id = ?').get(aktarim);
+    if (onceki) {
+      if (cevrimdisiTutar !== undefined && onceki.sube_id === subeId && onceki.kullanici_id === req.user.id &&
+          onceki.cevrimdisi_ozet === cevrimdisiOzet) {
+        return res.json({ id: onceki.id, toplam_tutar: onceki.toplam_tutar, tekrar: true });
+      }
       return res.status(409).json({error:'Bu aktarım için satış zaten kaydedildi. Etiketi satış geçmişinden açın.'});
+    }
   }
 
   const { hazirlanmis, hata, kod } = sepetiHazirla(kalemler, subeId);
@@ -143,6 +157,14 @@ router.post('/', (req, res) => {
   }
 
   const hesap = sepetHesapla(hazirlanmis, indirimYuzdesiOku(indirim_yuzdesi), subeId);
+  if (cevrimdisiTutar !== undefined) {
+    if (hazirlanmis.some(({ ilac }) => ilac.receteli || ilac.recete_turu)) {
+      return res.status(400).json({ error: 'Reçeteye tabi ürünler bağlantı varken satılabilir.' });
+    }
+    if (Math.round(hesap.toplam_tutar * 100) !== cevrimdisiTutar) {
+      return res.status(409).json({ error: 'Satış tutarı değişti. Bekleyen kaydı inceleyip kasada yeniden oluşturun.' });
+    }
+  }
 
   const odemeTipi = odeme_tipi || 'nakit';
   if (!ODEME_TIPLERI.includes(odemeTipi)) return res.status(400).json({ error: 'Geçersiz ödeme tipi' });
@@ -254,7 +276,7 @@ router.post('/', (req, res) => {
       );
 
     const satisId = satisInfo.lastInsertRowid;
-    if (aktarim) db.prepare('UPDATE satislar SET yerel_aktarim_id = ? WHERE id = ?').run(aktarim, satisId);
+    if (aktarim) db.prepare('UPDATE satislar SET yerel_aktarim_id = ?, cevrimdisi_ozet = ? WHERE id = ?').run(aktarim, cevrimdisiOzet, satisId);
     const insertKalem = db.prepare(
       `INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam, kalem_indirimi, kampanya_id, kampanya_adi)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
