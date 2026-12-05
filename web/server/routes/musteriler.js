@@ -186,6 +186,7 @@ router.get('/:id/satislar', (req, res) => {
   res.json(satislar);
 });
 
+const { rizaHazirla } = require('../kvkk');
 const GEBELIK_DURUMLARI = ['gebe', 'emziren'];
 function hastaAlanlariHatasi(govde) {
   const t = govde.dogum_tarihi;
@@ -193,67 +194,69 @@ function hastaAlanlariHatasi(govde) {
   if (govde.gebelik_durumu && !GEBELIK_DURUMLARI.includes(govde.gebelik_durumu)) return 'Geçersiz gebelik durumu';
   return null;
 }
-// Yalnizca istekte gelen alanlar guncellenir
-function hastaAlanlariKaydet(id, govde) {
-  const alanlar = [];
-  const degerler = [];
-  for (const alan of ['dogum_tarihi', 'gebelik_durumu']) {
-    if (!(alan in govde)) continue;
-    alanlar.push(`${alan} = ?`);
-    degerler.push(govde[alan] || null);
-  }
-  if (alanlar.length) db.prepare(`UPDATE musteriler SET ${alanlar.join(', ')} WHERE id = ?`).run(...degerler, id);
+// Riza ve kart alanlari ayni SQL islemiyle kaydedilir.
+function musteriAlanlari(govde, mevcut = {}) {
+  const { ad_soyad } = govde;
+  if (typeof ad_soyad !== 'string' || !ad_soyad.trim()) return { hata: 'Ad soyad zorunludur' };
+  const hastaHatasi = hastaAlanlariHatasi(govde);
+  if (hastaHatasi) return { hata: hastaHatasi };
+  const limit = 'veresiye_limiti' in govde ? limitOku(govde.veresiye_limiti) : mevcut.veresiye_limiti ?? null;
+  if (Number.isNaN(limit)) return { hata: 'Geçersiz veresiye limiti' };
+  const riza = rizaHazirla(govde, mevcut);
+  if (riza.hata) return riza;
+  return {
+    veri: {
+      ad_soyad: ad_soyad.trim(),
+      telefon: govde.telefon || null,
+      email: govde.email || null,
+      tc_no: govde.tc_no || null,
+      adres: govde.adres || null,
+      saglik_notu: 'saglik_notu' in govde ? govde.saglik_notu || null : mevcut.saglik_notu ?? null,
+      veresiye_limiti: limit,
+      ileti_izni: 'ileti_izni' in govde ? Number(Boolean(govde.ileti_izni)) : mevcut.ileti_izni ?? 0,
+      dogum_tarihi: 'dogum_tarihi' in govde ? govde.dogum_tarihi || null : mevcut.dogum_tarihi ?? null,
+      gebelik_durumu: 'gebelik_durumu' in govde ? govde.gebelik_durumu || null : mevcut.gebelik_durumu ?? null,
+      acik_riza_tarihi: riza.tarih,
+      acik_riza_kapsami: riza.kapsam,
+      riza_kaynagi: riza.kaynak,
+      kvkk_guncelleme: new Date().toISOString()
+    }
+  };
 }
 
 router.post('/', (req, res) => {
-  const { ad_soyad, telefon, email, tc_no, adres, saglik_notu } = req.body;
-  if (!ad_soyad || !ad_soyad.trim()) return res.status(400).json({ error: 'Ad soyad zorunludur' });
-  const hastaHatasi = hastaAlanlariHatasi(req.body);
-  if (hastaHatasi) return res.status(400).json({ error: hastaHatasi });
-  const limit = limitOku(req.body.veresiye_limiti);
-  if (Number.isNaN(limit)) return res.status(400).json({ error: 'Geçersiz veresiye limiti' });
-
-  const info = db
-    .prepare('INSERT INTO musteriler (ad_soyad, telefon, email, tc_no, adres, saglik_notu, veresiye_limiti, ileti_izni) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(ad_soyad.trim(), telefon || null, email || null, tc_no || null, adres || null, saglik_notu || null, limit, req.body.ileti_izni ? 1 : 0);
-  hastaAlanlariKaydet(info.lastInsertRowid, req.body);
+  const { veri, hata } = musteriAlanlari(req.body);
+  if (hata) return res.status(400).json({ error: hata });
+  const kolonlar = Object.keys(veri);
+  const info = db.prepare(`INSERT INTO musteriler (${kolonlar.join(', ')}) VALUES (${kolonlar.map(() => '?').join(', ')})`)
+    .run(...Object.values(veri));
   res.status(201).json(db.prepare('SELECT * FROM musteriler WHERE id = ?').get(info.lastInsertRowid));
 });
 
 router.put('/:id', (req, res) => {
   const existing = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Müşteri bulunamadı' });
-
-  const { ad_soyad, telefon, email, tc_no, adres, saglik_notu } = req.body;
-  if (!ad_soyad || !ad_soyad.trim()) return res.status(400).json({ error: 'Ad soyad zorunludur' });
-  const hastaHatasi = hastaAlanlariHatasi(req.body);
-  if (hastaHatasi) return res.status(400).json({ error: hastaHatasi });
-  // veresiye_limiti gonderilmezse mevcut deger korunur
-  const limit = 'veresiye_limiti' in req.body ? limitOku(req.body.veresiye_limiti) : existing.veresiye_limiti;
-  if (Number.isNaN(limit)) return res.status(400).json({ error: 'Geçersiz veresiye limiti' });
-
-  const iletiIzni = 'ileti_izni' in req.body ? (req.body.ileti_izni ? 1 : 0) : existing.ileti_izni;
-  db.prepare('UPDATE musteriler SET ad_soyad=?, telefon=?, email=?, tc_no=?, adres=?, saglik_notu=?, veresiye_limiti=?, ileti_izni=? WHERE id=?').run(
-    ad_soyad.trim(),
-    telefon || null,
-    email || null,
-    tc_no || null,
-    adres || null,
-    saglik_notu || null,
-    limit,
-    iletiIzni,
-    req.params.id
-  );
-  hastaAlanlariKaydet(req.params.id, req.body);
-  res.json(db.prepare('SELECT * FROM musteriler WHERE id = ?').get(req.params.id));
+  if (existing.anonimlestirme_tarihi) return res.status(409).json({ error: 'Anonimleştirilen müşteri kartı düzenlenemez.' });
+  const { veri, hata } = musteriAlanlari(req.body, existing);
+  if (hata) return res.status(400).json({ error: hata });
+  const kolonlar = Object.keys(veri);
+  db.prepare(`UPDATE musteriler SET ${kolonlar.map((k) => k + ' = ?').join(', ')} WHERE id = ?`)
+    .run(...Object.values(veri), existing.id);
+  res.json(db.prepare('SELECT * FROM musteriler WHERE id = ?').get(existing.id));
 });
 
-router.delete('/:id', (req, res) => {
+router.delete('/:id', requireRole('admin'), (req, res) => {
   const existing = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Müşteri bulunamadı' });
   if (Math.abs(musteriBakiyesi(existing.id)) > 0.001) {
     return res.status(400).json({ error: 'Veresiye bakiyesi olan müşteri silinemez' });
   }
+  const korunan = db.prepare(
+    `SELECT id FROM satislar WHERE musteri_id = ? UNION ALL
+     SELECT id FROM hasta_raporlari WHERE musteri_id = ? UNION ALL
+     SELECT id FROM cari_hareketler WHERE musteri_id = ? LIMIT 1`
+  ).get(existing.id, existing.id, existing.id);
+  if (korunan) return res.status(409).json({ error: 'Bu kartta korunan kayıtlar var. Veri talebi ekranından anonimleştirin.' });
   db.prepare('DELETE FROM musteriler WHERE id = ?').run(req.params.id);
   res.status(204).end();
 });
