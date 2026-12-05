@@ -90,7 +90,7 @@ app.use((req, res, next) => {
   // OCR iscisinin WebAssembly derlemesine yalnizca kendi kaynak yanitinda izin verilir.
   const scriptSrc = req.path === '/ocr/worker.min.js' ? "script-src 'self' 'wasm-unsafe-eval'" : "script-src 'self'";
   res.set('Content-Security-Policy', [
-    "default-src 'self'", scriptSrc, "style-src 'self' 'unsafe-inline'",
+    "default-src 'self'", scriptSrc, "style-src 'self' 'unsafe-inline'", "style-src-elem 'self'",
     "img-src 'self' data: blob:", "connect-src 'self'", "object-src 'none'",
     "frame-ancestors 'self'", "base-uri 'self'", "form-action 'self'"
   ].join('; '));
