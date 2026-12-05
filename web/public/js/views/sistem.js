@@ -99,6 +99,42 @@
       });
   }
 
+  // Yedek sagligi: son yedegin yasi, dosyanin okunabilirligi, bulut kopyasi, disk alani
+  async function yedekSaglikCiz() {
+    const kart = document.getElementById('yedek-saglik');
+    if (!kart) return;
+    let y;
+    try {
+      y = await Api.get('/api/sistem/yedek-saglik');
+    } catch {
+      kart.hidden = true;
+      return;
+    }
+    const R = { iyi: ['ok', 'Sağlıklı'], uyari: ['warn', 'Dikkat'], kritik: ['danger', 'Sorun var'] }[y.durum];
+    const satir = (ok, metin) => `<li>${ok === true ? '✅' : ok === false ? '❌' : '⚠️'} ${metin}</li>`;
+    kart.innerHTML = `<h3>Yedek sağlığı <span class="badge ${R[0]}">${R[1]}</span></h3>
+      <ul style="list-style:none;padding:0;margin:0;line-height:1.9">
+        ${satir(y.otomatik_acik, y.otomatik_acik ? 'Otomatik yedek açık (günde bir)' : 'Otomatik yedek kapalı (ECZANEM_OTOMATIK_YEDEK=0)')}
+        ${satir(y.son ? (y.yas_saat <= 26 ? true : null) : false, y.son ? `Son yedek ${y.yas_saat} saat önce · ${(y.son.boyut / 1048576).toFixed(1)} MB · toplam ${y.yedek_sayisi} yedek` : 'Henüz yedek yok')}
+        ${y.son ? satir(y.gecerli, y.gecerli ? `Son yedek dosyası açılıp doğrulandı (${(y.kayit_sayisi || 0).toLocaleString('tr-TR')} kayıt)` : UI.esc(y.dogrulama_hatasi || `Eksik tablolar: ${y.eksik_tablolar.join(', ')}`)) : ''}
+        ${satir(y.bulut.aktif ? true : null, y.bulut.aktif ? `Bulut kopyası açık${y.bulut.son ? ` · son: ${UI.tarih(y.bulut.son)}` : ''}` : 'Bulut kopyası kapalı — bilgisayar bozulursa yedekler de gider')}
+        ${y.bos_alan_bayt !== null ? satir(y.bos_alan_bayt > 1073741824 ? true : null, `Yedek diskinde boş alan: ${(y.bos_alan_bayt / 1073741824).toFixed(1)} GB`) : ''}
+        ${y.hata ? satir(false, `Son yedekleme hatası (${UI.tarih(y.hata.zaman)}): ${UI.esc(y.hata.mesaj)}`) : ''}
+      </ul>
+      <div style="display:flex;gap:8px;margin-top:10px"><button id="ys-simdi">Şimdi yedek al ve doğrula</button><a class="dugme secondary" href="#yedekleme">Yedekleme ayarları</a></div>`;
+    kart.querySelector('#ys-simdi').addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      try {
+        await Api.post('/api/yedekleme/otomatik/simdi');
+        UI.toast('Yedek alındı', 'success');
+        yedekSaglikCiz();
+      } catch (err) {
+        UI.toast(err.message, 'error');
+        e.target.disabled = false;
+      }
+    });
+  }
+
   // Urun bilgilerini (kullanim, uyarilar, oneriler) en cok satanlardan baslayarak toplu hazirlama
   let topluZamanlayici = null;
   async function topluCiz() {
@@ -162,6 +198,7 @@
           </tbody></table>
           ${yedekYasi === null || yedekYasi > 26 ? '<p class="form-ipucu">Son 26 saatte otomatik yedek alınmamış. <a href="#yedekleme">Yedekleme</a> sayfasından şimdi yedek alabilirsiniz.</p>' : ''}
         </div>
+        <div class="card" id="yedek-saglik"></div>
         <div class="card" id="ai-kart" hidden></div>
         <div class="card" id="gs-kart">
           <h3>Gün sonu özeti e-postası</h3>
@@ -185,6 +222,7 @@
         </div>`;
 
       aiKartiCiz();
+      yedekSaglikCiz();
       const gs = await Api.get('/api/gun-sonu/ayar');
       document.getElementById('gs-adres').value = gs.adres || '';
       document.getElementById('gs-saat').value = gs.saat || '21:00';

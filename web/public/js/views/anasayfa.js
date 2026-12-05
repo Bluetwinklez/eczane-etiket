@@ -538,11 +538,57 @@ const AnaSayfaView = (() => {
     );
     container.appendChild(cubuk);
   }
+  // Yonetici: ilk kurulum kontrol listesi (gizlenebilir) ve kritik yedek uyarisi (gizlenemez)
+  async function kurulumKarti(container) {
+    if (CURRENT_USER.rol !== 'admin') return;
+    let k;
+    let y;
+    try {
+      [k, y] = await Promise.all([Api.get('/api/sistem/kurulum'), Api.get('/api/sistem/yedek-saglik')]);
+    } catch {
+      return;
+    }
+    if (!container.isConnected) return;
+    let gizli = false;
+    try {
+      gizli = localStorage.getItem('eczam:kurulum-gizle') === String(k.tamamlanan);
+    } catch {
+      /* depolama yok */
+    }
+    const kutu = document.createElement('div');
+    if (y.durum === 'kritik')
+      kutu.innerHTML += `<div class="card" style="border-left:4px solid var(--danger);margin-bottom:14px"><b>⚠️ Yedekleme sorunu:</b> ${
+        !y.otomatik_acik ? 'Otomatik yedek kapalı.' : !y.son ? 'Henüz hiç yedek alınmadı.' : y.gecerli === false ? 'Son yedek dosyası okunamıyor.' : `Son yedek ${y.yas_saat} saat önce alındı.`
+      }${y.hata ? ` Son hata: ${UI.esc(y.hata.mesaj)}.` : ''} <a href="#yedekleme">Yedekleme sayfasına git →</a></div>`;
+    if (k.tamamlanan < k.toplam && !gizli) {
+      const yuzde = Math.round((k.tamamlanan / k.toplam) * 100);
+      kutu.innerHTML += `<div class="card kurulum-karti" style="margin-bottom:14px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0;flex:1">🚀 Kurulumu tamamlayın <small class="form-ipucu">${k.tamamlanan}/${k.toplam}</small></h3><button class="secondary" id="kurulum-gizle">Gizle</button></div>
+        <div class="kurulum-cubuk"><div style="width:${yuzde}%"></div></div>
+        <ul class="kurulum-liste">${k.adimlar
+          .map((a) => `<li class="${a.tamam ? 'tamam' : ''}"><span>${a.tamam ? '✅' : a.istege_bagli ? '◻️' : '⭕'}</span><div><b>${UI.esc(a.ad)}</b>${a.istege_bagli ? ' <small class="form-ipucu">isteğe bağlı</small>' : ''}<br><small class="form-ipucu">${UI.esc(a.aciklama)}</small></div>${a.tamam ? '' : `<a class="dugme secondary" href="#${a.hedef}">Aç</a>`}</li>`)
+          .join('')}</ul></div>`;
+    }
+    if (!kutu.innerHTML) return;
+    container.prepend(kutu);
+    const gizle = kutu.querySelector('#kurulum-gizle');
+    if (gizle)
+      gizle.addEventListener('click', () => {
+        try {
+          localStorage.setItem('eczam:kurulum-gizle', String(k.tamamlanan));
+        } catch {
+          /* depolama yok */
+        }
+        kutu.querySelector('.kurulum-karti').remove();
+      });
+  }
+
   async function render(container) {
     const g = gorunum();
     if (g === 'gosterge' && window.EczamGosterge) await window.EczamGosterge.render(container);
     else await klasikRender(container);
     gorunumCubugu(container, window.EczamGosterge ? g : 'klasik');
+    kurulumKarti(container);
   }
 
   return { render, basHarfler };

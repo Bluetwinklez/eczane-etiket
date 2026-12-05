@@ -43,6 +43,7 @@ const NAV = [
   { key: 'kullanicilar', label: 'Kullanıcılar', grup: 'Yönetim', roles: ['admin'] },
   { key: 'subeler', label: 'Şubeler', grup: 'Yönetim', roles: ['admin'] },
   { key: 'yedekleme', label: 'Yedekleme', grup: 'Yönetim', roles: ['admin'] },
+  { key: 'veri-tasima', label: 'Veri Taşıma', grup: 'Yönetim', roles: ['admin'] },
   { key: 'islem-kaydi', label: 'İşlem Kaydı', grup: 'Yönetim', roles: ['admin'] },
   { key: 'sistem', label: 'Sistem Durumu', grup: 'Yönetim', roles: ['admin'] },
   { key: 'destek', label: 'Destek / Hata Bildir', grup: 'Yönetim' }
@@ -92,6 +93,7 @@ const TITLES = {
   kullanicilar: 'Kullanıcılar',
   subeler: 'Şubeler',
   yedekleme: 'Yedekleme',
+  'veri-tasima': 'Veri Taşıma (başka programdan aktar)',
   'islem-kaydi': 'İşlem Kaydı',
   sistem: 'Sistem Durumu',
   destek: 'Destek / Hata Bildir'
@@ -236,6 +238,7 @@ const VIEW_MAP = {
   kullanicilar: () => Views.kullanicilar,
   subeler: () => Views.subeler,
   yedekleme: () => Views.yedekleme,
+  'veri-tasima': () => Views.veriTasima,
   'islem-kaydi': () => Views.islemKaydi,
   sistem: () => Views.sistem,
   destek: () => Views.destek
