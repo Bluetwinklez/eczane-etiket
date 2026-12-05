@@ -13,9 +13,11 @@
       const m = d.medula;
       const i = d.its;
       const secenek = (liste, secili) => liste.map((k) => `<option value="${k}" ${k === secili ? 'selected' : ''}>${MOD_ADI[k]}</option>`).join('');
+      // En eski bekleyen bildirim bir gunden eskiyse uyar (ITS bildirimi gecikmemeli)
+      const gecikme = i.en_eski_bekleyen ? Math.floor((Date.now() - new Date(i.en_eski_bekleyen.replace(' ', 'T') + 'Z').getTime()) / 86400000) : 0;
       const kimlikNotu = (var_, adlar) => var_
         ? '<span class="badge ok">Kullanıcı adı/şifre ayarlı</span>'
-        : `<span class="badge muted">Kullanıcı adı/şifre yok</span> <small>Sunucunun .env dosyasına ${adlar} girin (şifre programa ve yedeklere yazılmaz).</small>`;
+        : `<span class="badge muted">Kullanıcı adı/şifre yok</span> <small>Eczam'ın kurulu olduğu bilgisayarda <b>web</b> klasöründeki <b>.env</b> dosyasına ${adlar} yazın, sonra Eczam'ı yeniden başlatın (örnek dosya: .env.example). Şifre programa ve yedeklere yazılmaz.</small>`;
       container.innerHTML = `
         <div class="card">
           <h3>💊 Medula (SGK) — günün reçeteleri</h3>
@@ -30,6 +32,7 @@
           <div class="toolbar" style="margin-top:8px"><input type="date" id="md-tarih" value="${new Date().toISOString().slice(0, 10)}" style="width:auto" />
             <button id="md-al" ${m.hazir ? '' : 'disabled'}>Reçeteleri al</button>
             <span class="form-ipucu" id="md-son">${m.son ? `Son: ${new Date(m.son.zaman).toLocaleString('tr-TR')} · ${m.son.aktarilan} yeni reçete` : ''}</span></div>
+          ${m.son_hata ? `<p><span class="badge danger">Kendiliğinden alma başarısız</span> <small>${new Date(m.son_hata.zaman).toLocaleString('tr-TR')} · ${UI.esc(m.son_hata.mesaj)}</small></p>` : ''}
           <div id="md-sonuc"></div>
           <div class="tablo-kaydir"><table><thead><tr><th>Reçete No</th><th>Tarih</th><th>Tür</th><th>İlaçlar</th><th class="num">Tutar</th><th class="num">Katılım payı</th><th>Satış</th></tr></thead><tbody id="md-liste"></tbody></table></div>
         </div>
@@ -39,7 +42,10 @@
           <p class="form-ipucu">Karekod okutarak yaptığınız mal kabul (alım), elden satış ve satış iadesi (satış iptali) kendiliğinden İTS'ye bildirilir. SGK reçeteli satışların bildirimini Medula yapar. Hatalılar artan aralıkla tekrar denenir; reddedilenler aşağıda listelenir.</p>
           <p>Durum: <b>${MOD_ADI[i.mod]}</b> · GLN: <b>${UI.esc(i.gln || '-')}</b> · ${kimlikNotu(i.kimlik_var, 'ITS_KULLANICI ve ITS_SIFRE')}
             ${i.mod === 'canli' && i.eksik_adres.length ? `<br><span class="badge warn">Servis adresi eksik: ${i.eksik_adres.map((t) => UI.esc(d.its_servisleri[t])).join(', ')}</span>` : ''}</p>
+          ${i.takilan ? `<p><span class="badge danger">${i.takilan} bildirim gönderilemedi</span> <small>5 kez denendi. Hatayı aşağıdaki listeden okuyun, düzeltin ve yeniden deneyin.</small> <button type="button" class="secondary" id="its-takilan">Hepsini tekrar dene</button></p>` : ''}
+          ${gecikme ? `<p><span class="badge warn">En eski bekleyen bildirim ${gecikme} gündür gönderilemedi</span></p>` : ''}
           <p>Kuyruk: ${['bekliyor', 'gonderildi', 'hata', 'reddedildi'].map((k) => `${DURUM[k]} ${i.kuyruk[k] || 0}`).join(' · ')}
+            ${i.son_basarili ? ` · <small>Son başarılı gönderim: ${new Date(i.son_basarili.replace(' ', 'T') + 'Z').toLocaleString('tr-TR')}</small>` : ''}
             ${i.deneme_kaydi ? `<br><span class="badge muted">Deneme kaydı: ${i.deneme_kaydi}</span> <small>Deneme modunda oluştu, İTS'ye gerçekte gitmedi.</small>${admin ? ' <button type="button" class="secondary" id="its-deneme-sil">Deneme kayıtlarını temizle</button>' : ''}` : ''}</p>
           ${admin ? `<details><summary>İTS ayarları</summary>
             <form id="its-ayar" class="form-grid" style="margin-top:8px">
@@ -187,11 +193,24 @@
           UI.toast(err.message, 'error');
         }
       });
+      const takilanBtn = container.querySelector('#its-takilan');
+      if (takilanBtn) {
+        takilanBtn.addEventListener('click', async () => {
+          try {
+            const r = await Api.post('/api/kamu/its/tekrar-hepsi');
+            UI.toast(`${r.alinan} bildirim yeniden kuyruğa alındı`, 'success');
+            yenidenCiz();
+          } catch (err) {
+            UI.toast(err.message, 'error');
+          }
+        });
+      }
       container.querySelector('#its-filtre').addEventListener('change', () => kuyrukCiz().catch((err) => UI.toast(err.message, 'error')));
       container.querySelector('#its-gonder').addEventListener('click', async () => {
         try {
           const r = await Api.post('/api/kamu/its/gonder');
-          UI.toast(r.atlandi ? 'Gönderim zaten sürüyor' : `${r.basarili} başarılı, ${r.hatali} hatalı`, r.hatali ? 'error' : 'success');
+          const neden = r.durduruldu === 'baglanti' ? ' · İTS\'ye ulaşılamadı, sonra tekrar denenecek' : r.durduruldu === 'yetki' ? ' · Kullanıcı adı/şifre kabul edilmedi' : '';
+          UI.toast(r.atlandi ? 'Gönderim zaten sürüyor' : `${r.basarili} başarılı, ${r.hatali} hatalı${neden}`, r.hatali ? 'error' : 'success');
           await kuyrukCiz();
         } catch (err) {
           UI.toast(err.message, 'error');

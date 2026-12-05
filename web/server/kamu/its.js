@@ -74,6 +74,9 @@ function ayarKaydet(subeId, g) {
   return a;
 }
 
+// Servisin verdigi hata bu kadar denemeden sonra durur; eczaci bakip elle tekrar dener
+const EN_COK_DENEME = 5;
+
 function kimlik(subeId) {
   const k = process.env['ITS_KULLANICI_' + subeId] || process.env.ITS_KULLANICI;
   const s = process.env['ITS_SIFRE_' + subeId] || process.env.ITS_SIFRE;
@@ -85,7 +88,17 @@ function durum(subeId) {
   const say = db.prepare('SELECT durum, COUNT(*) AS n FROM its_bildirimleri WHERE sube_id = ? AND deneme_kaydi = 0 GROUP BY durum').all(subeId);
   const denemeSayisi = db.prepare('SELECT COUNT(*) AS n FROM its_bildirimleri WHERE sube_id = ? AND deneme_kaydi = 1').get(subeId).n;
   const eksikAdres = Object.keys(SERVISLER).filter((t) => !a.adresler[t]);
-  return { ...a, kimlik_var: Boolean(kimlik(subeId)), eksik_adres: eksikAdres, kuyruk: Object.fromEntries(say.map((r) => [r.durum, r.n])), deneme_kaydi: denemeSayisi };
+  // Takilan: 5 denemede gonderilemeyen (elle "tekrar dene" bekleyen) bildirimler
+  const ozet = db.prepare(
+    `SELECT SUM(CASE WHEN durum = 'hata' AND deneme >= ${EN_COK_DENEME} THEN 1 ELSE 0 END) AS takilan,
+       MIN(CASE WHEN durum IN ('bekliyor', 'hata') THEN olusturma END) AS en_eski_bekleyen,
+       MAX(CASE WHEN durum = 'gonderildi' THEN gonderim END) AS son_basarili
+     FROM its_bildirimleri WHERE sube_id = ? AND deneme_kaydi = 0`
+  ).get(subeId);
+  return {
+    ...a, kimlik_var: Boolean(kimlik(subeId)), eksik_adres: eksikAdres, kuyruk: Object.fromEntries(say.map((r) => [r.durum, r.n])), deneme_kaydi: denemeSayisi,
+    takilan: ozet.takilan || 0, en_eski_bekleyen: ozet.en_eski_bekleyen || null, son_basarili: ozet.son_basarili || null
+  };
 }
 
 // Karekod hareketinden kuyruk kaydi (its.hareketYaz cagirir). Kapaliyken kuyruk tutulmaz:
@@ -135,30 +148,40 @@ function sonuclariCoz(xml) {
   return { bildirim_no: no, urunler };
 }
 
-let calisiyor = false;
+// Her subenin gonderimi ayri kilitlenir: bir subenin yavas gonderimi digerini bekletmez
+const calisanlar = new Set();
 // Bekleyenleri gonder (tip + karsi GLN bazinda en fazla 100'erli gruplar)
 async function gonder(subeId) {
-  if (calisiyor) return { atlandi: true };
-  calisiyor = true;
+  if (calisanlar.has(subeId)) return { atlandi: true };
+  calisanlar.add(subeId);
   const ozet = { gonderilen: 0, basarili: 0, hatali: 0 };
   try {
     const a = ayarlar(subeId);
     if (a.mod === 'kapali') return ozet;
     const bekleyen = db.prepare(
-      `SELECT * FROM its_bildirimleri WHERE sube_id = ? AND durum IN ('bekliyor', 'hata') AND deneme < 5
+      `SELECT * FROM its_bildirimleri WHERE sube_id = ? AND durum IN ('bekliyor', 'hata') AND deneme < ${EN_COK_DENEME}
        AND deneme_kaydi = ? AND (sonraki_deneme IS NULL OR sonraki_deneme <= datetime('now')) ORDER BY id LIMIT 500`
     ).all(subeId, a.mod === 'deneme' ? 1 : 0);
-    const gruplar = new Map();
+    const anahtarlar = new Map();
     for (const b of bekleyen) {
       const g = `${b.tip}|${b.togln || ''}|${b.ds || ''}|${b.tip === 'satis' ? b.satis_id || '' : ''}`;
-      if (!gruplar.has(g)) gruplar.set(g, []);
-      if (gruplar.get(g).length < 100) gruplar.get(g).push(b);
+      if (!anahtarlar.has(g)) anahtarlar.set(g, []);
+      anahtarlar.get(g).push(b);
     }
+    // 100'den fazla kutu ayni turda 100'erli bildirimlere bolunur (sonraki tura kalmaz)
+    const gruplar = [];
+    for (const liste of anahtarlar.values()) for (let i = 0; i < liste.length; i += 100) gruplar.push(liste.slice(i, i + 100));
     const isaretle = db.prepare(
       `UPDATE its_bildirimleri SET durum = ?, uyari_kodu = ?, son_hata = ?, bildirim_no = ?, deneme = deneme + 1,
          gonderim = datetime('now'), sonraki_deneme = ? WHERE id = ?`
     );
-    for (const grup of gruplar.values()) {
+    // Gecici hata (internet yok, servis kapali, ayar eksik): deneme hakki bitmez, en gec saatte bir tekrar denenir
+    const ertele = db.prepare(
+      `UPDATE its_bildirimleri SET durum = 'hata', uyari_kodu = ?, son_hata = ?, deneme = MIN(deneme + 1, ${EN_COK_DENEME - 1}),
+         gonderim = datetime('now'), sonraki_deneme = ? WHERE id = ?`
+    );
+    const sonra = (dk) => new Date(Date.now() + dk * 60000).toISOString().replace('T', ' ').slice(0, 19);
+    for (const grup of gruplar) {
       const tip = grup[0].tip;
       ozet.gonderilen += grup.length;
       try {
@@ -167,11 +190,14 @@ async function gonder(subeId) {
           sonuc = { bildirim_no: 'DENEME', urunler: grup.map((u) => ({ gtin: String(u.gtin).replace(/^0+/, ''), seri_no: u.seri_no, kod: '00000' })) };
         } else {
           const k = kimlik(subeId);
-          if (!k) throw new X.KamuHatasi('İTS kullanıcı adı/şifresi ayarlı değil (.env: ITS_KULLANICI, ITS_SIFRE)');
-          if (!a.adresler[tip]) throw new X.KamuHatasi(`${SERVISLER[tip].ad} servis adresi girilmemiş`);
-          if (!itsAdresiUygun(a.adresler[tip])) throw new X.KamuHatasi(`${SERVISLER[tip].ad} servis adresi resmi İTS adresi değil`);
-          if (['satis', 'satis_iptal'].includes(tip) && !a.elden_gln) throw new X.KamuHatasi('Elden satış GLN numarası girilmemiş');
+          if (!k) throw new X.KamuHatasi('İTS kullanıcı adı/şifresi ayarlı değil (.env: ITS_KULLANICI, ITS_SIFRE)', null, 'ayar');
+          if (!a.gln) throw new X.KamuHatasi('Eczane GLN numarası girilmemiş', null, 'ayar');
+          if (!a.adresler[tip]) throw new X.KamuHatasi(`${SERVISLER[tip].ad} servis adresi girilmemiş`, null, 'ayar');
+          if (!itsAdresiUygun(a.adresler[tip])) throw new X.KamuHatasi(`${SERVISLER[tip].ad} servis adresi resmi İTS adresi değil`, null, 'ayar');
+          if (['satis', 'satis_iptal'].includes(tip) && !a.elden_gln) throw new X.KamuHatasi('Elden satış GLN numarası girilmemiş', null, 'ayar');
           sonuc = sonuclariCoz(await X.soapGonder(a.adresler[tip], istekGovdesi(tip, a, grup), k));
+          // Hic urun sonucu yoksa yanit anlasilmamistir (ornegin ara sunucu sayfasi): reddedildi sayilmaz, tekrar denenir
+          if (!sonuc.urunler.length) throw new X.KamuHatasi('İTS yanıtı anlaşılamadı (ürün sonucu yok)');
         }
         for (const u of grup) {
           const r = sonuc.urunler.find((x) => x.seri_no === String(u.seri_no).trim() && x.gtin === String(u.gtin).replace(/^0+/, ''));
@@ -186,18 +212,36 @@ async function gonder(subeId) {
           }
         }
       } catch (err) {
+        if (!(err instanceof X.KamuHatasi)) throw err;
         ozet.hatali += grup.length;
+        const gecici = err.tur === 'baglanti' || err.tur === 'ayar';
         for (const u of grup) {
-          // Baglanti/yetki hatasi: artan bekleme ile tekrar denenir (5, 15, 45 dk...)
+          // Artan bekleme ile tekrar denenir (5, 15, 45 dk...); gecici hatada en fazla 60 dk
           const dk = 5 * Math.pow(3, u.deneme);
-          isaretle.run('hata', err.kod || null, String(err.message).slice(0, 300), null, new Date(Date.now() + dk * 60000).toISOString().replace('T', ' ').slice(0, 19), u.id);
+          const mesaj = String(err.message).slice(0, 300);
+          if (gecici) ertele.run(err.kod || null, mesaj, sonra(Math.min(dk, 60)), u.id);
+          else isaretle.run('hata', err.kod || null, mesaj, null, sonra(dk), u.id);
+        }
+        // Servise ulasilamiyor ya da sifre kabul edilmedi: kalan gruplar bu turda denenmez
+        // (her biri icin beklemek ve yanlis sifreyle hesabi kilitletmek yerine sonraki tura birakilir)
+        if (err.tur === 'baglanti' || err.tur === 'yetki') {
+          ozet.durduruldu = err.tur;
+          break;
         }
       }
     }
     return ozet;
   } finally {
-    calisiyor = false;
+    calisanlar.delete(subeId);
   }
+}
+
+// 5 denemede gonderilemeyenlerin hepsini yeniden kuyruga al (reddedilenlere dokunmaz)
+function takilanlariTekrarDene(subeId) {
+  return db.prepare(
+    `UPDATE its_bildirimleri SET durum = 'bekliyor', deneme = 0, sonraki_deneme = NULL
+     WHERE sube_id = ? AND durum = 'hata' AND deneme >= ${EN_COK_DENEME} AND deneme_kaydi = 0`
+  ).run(subeId).changes;
 }
 
 function tekrarDene(subeId, id) {
@@ -206,4 +250,4 @@ function tekrarDene(subeId, id) {
   ).run(id, subeId).changes;
 }
 
-module.exports = { SERVISLER, KODLAR, itsAdresiUygun, ayarlar, ayarKaydet, durum, kuyrugaEkle, istekGovdesi, sonuclariCoz, gonder, tekrarDene };
+module.exports = { SERVISLER, KODLAR, itsAdresiUygun, ayarlar, ayarKaydet, durum, kuyrugaEkle, istekGovdesi, sonuclariCoz, gonder, tekrarDene, takilanlariTekrarDene };
