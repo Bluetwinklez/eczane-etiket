@@ -2,6 +2,18 @@
 // Barkod/karekod okut ya da ara -> sepet -> odeme -> satis; kasa sayfasina gitmeden.
 // Sepet pencere kapansa da korunur; uzun islemler (SGK, karma odeme) icin "Tam kasada ac".
 (function () {
+  // Miadi yaklasan parti / muadil kartlari (kasa sayfasi da kullanir)
+  window.EczamSktKart = (liste) =>
+    (liste || [])
+      .map((u) => {
+        const tr = (t) => String(t || '').split('-').reverse().join('.');
+        const satir = [];
+        if (u.once_parti) satir.push(`⏳ <b>${UI.esc(u.ad)}</b>: önce SKT ${tr(u.once_parti.skt)} olan partiyi verin${u.once_parti.parti_no ? ` (parti ${UI.esc(u.once_parti.parti_no)})` : ''} · ${u.once_parti.kalan_gun} gün kaldı`);
+        if (u.indirim && !u.indirim.kampanya_var) satir.push(`🏷️ Miadı yaklaşan fazla stok (${u.indirim.fazla} kutu): %${u.indirim.yuzde} indirimle ${UI.tl(u.indirim.indirimli_fiyat)} önerilebilir`);
+        if (u.alternatif) satir.push(`🔁 Aynı etken madde: <b>${UI.esc(u.alternatif.ad)}</b> — SKT ${tr(u.alternatif.skt)}, ${u.alternatif.kalan_gun} gün; önce bunu verin${u.alternatif.onerilen_indirim ? ` (%${u.alternatif.onerilen_indirim} indirimle ${UI.tl(u.alternatif.indirimli_fiyat)})` : ''} <button type="button" class="secondary" data-oneri-ekle="${u.alternatif.ilac_id}" data-oneri="${u.alternatif.ilac_id}" style="padding:3px 9px;font-size:12px">+ Ekle</button>`);
+        return `<div class="skt-kart">${satir.join('<br>')}</div>`;
+      })
+      .join('');
   const ODEMELER = [
     ['nakit', '💵 Nakit'],
     ['kredi_karti', '💳 Kart'],
@@ -178,14 +190,14 @@
     }
   }
 
-  function ekle(ilac) {
+  function ekle(ilac, { oneri = false } = {}) {
     if (!ilac) return;
     d.sonSatis = null;
     const k = d.sepet.find((x) => x.ilac.id === ilac.id);
     const mevcut = k ? k.adet : 0;
     if (ilac.stok !== undefined && mevcut + 1 > ilac.stok) return UI.toast(`${ilac.ad}: stokta ${ilac.stok} adet var`, 'error');
     if (k) k.adet += 1;
-    else d.sepet.push({ ilac, adet: 1, kullanim: '' });
+    else d.sepet.push({ ilac, adet: 1, kullanim: '', oneri });
     const ara = $('#hs-ara');
     if (ara) {
       ara.value = '';
@@ -332,9 +344,10 @@
     if (!kutu) return;
     if (!d.sepet.length || d.sonSatis) return (kutu.innerHTML = '');
     const ids = d.sepet.map((k) => k.ilac.id);
-    const [etk, oneri] = await Promise.all([
+    const [etk, oneri, skt] = await Promise.all([
       Api.post('/api/etkilesimler/kontrol', { ilac_ids: ids, musteri_id: d.musteri ? d.musteri.id : null }).catch(() => null),
-      Api.post('/api/urun-rehberi/sepet', { ilac_ids: ids }).catch(() => [])
+      Api.post('/api/urun-rehberi/sepet', { ilac_ids: ids }).catch(() => []),
+      Api.post('/api/oneriler/sepet', { ilac_ids: ids }).catch(() => [])
     ]);
     if (s !== uyariSayaci || !kok) return;
     const satirlar = etk
@@ -347,7 +360,7 @@
       : [];
     const cipler = oneri.flatMap((u) => u.oneriler.flatMap((o) => o.urunler.map((x) => `<button type="button" class="secondary" data-oneri="${x.id}" title="${esc(o.neden || o.urun)}">+ ${esc(x.ad)} <small>${UI.tl(x.satis_fiyati)}</small></button>`)));
     const sorular = oneri.flatMap((u) => u.hastaya_sorun.slice(0, 2));
-    kutu.innerHTML = `${satirlar.join('')}${
+    kutu.innerHTML = `${satirlar.join('')}${window.EczamSktKart(skt)}${
       sorular.length || cipler.length
         ? `<div class="hs-oneriler">${sorular.length ? `<div><b>Hastaya sorun:</b> ${sorular.map(esc).join(' · ')}</div>` : ''}${cipler.length ? `<div class="hs-cipler"><b>Önerin:</b> ${[...new Set(cipler)].slice(0, 4).join('')}</div>` : ''}</div>`
         : ''
@@ -355,7 +368,7 @@
     kutu.querySelectorAll('[data-oneri]').forEach((b) =>
       b.addEventListener('click', async () => {
         try {
-          ekle(await Api.get(`/api/ilaclar/${b.dataset.oneri}`));
+          ekle(await Api.get(`/api/ilaclar/${b.dataset.oneri}`), { oneri: true });
         } catch (err) {
           UI.toast(err.message, 'error');
         }
@@ -377,7 +390,7 @@
         odeme_tipi: d.odeme,
         ...recete,
         karekodlar: d.karekodlar.filter((k) => d.sepet.some((x) => x.ilac.id === k.ilac_id)).map((k) => k.kod),
-        kalemler: d.sepet.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, kullanim: k.kullanim || null }))
+        kalemler: d.sepet.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, kullanim: k.kullanim || null, oneri: k.oneri ? 1 : undefined }))
       });
       aktarim = null;
       Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, sonSatis: s, odeme: 'nakit' });

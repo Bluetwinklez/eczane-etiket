@@ -1018,3 +1018,5 @@ kbd {
 .hs-bitti { text-align: center; padding: 30px 10px; animation: hs-satir-gir .25s ease; }
 .hs-bitti-ikon { width: 64px; height: 64px; margin: 0 auto 8px; border-radius: 50%; display: grid; place-items: center; font-size: 32px; color: #fff; background: var(--success); }
 @media (prefers-reduced-motion: reduce) { #hs-fab, .hs-satir, .hs-bitti, .hs-pencere, .hs-perde { animation: none; transition: none; } }
+
+.skt-kart { margin: 8px 0; padding: 8px 12px; border-radius: 10px; background: var(--warning-soft); color: var(--text); font-size: 13px; line-height: 1.6; }

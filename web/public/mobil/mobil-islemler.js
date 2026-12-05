@@ -289,7 +289,7 @@ window.EczamEklenti = (M) => {
         tam.disabled = true;
         try {
           const s = await post('/api/satislar', {
-            kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet })),
+            kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, oneri: k.oneri ? 1 : undefined })),
             odeme_tipi: sepetOdeme,
             musteri_id: sepetMusteri ? sepetMusteri.id : undefined
           });
@@ -318,10 +318,19 @@ window.EczamEklenti = (M) => {
     if (!kutu || !kalemler.length) return;
     const sayac = ++uyariSayaci;
     const ids = kalemler.map((k) => k.ilac.id);
-    const [etk, oneri] = await Promise.all([
+    const [etk, oneri, skt] = await Promise.all([
       post('/api/etkilesimler/kontrol', { ilac_ids: ids, musteri_id: sepetMusteri ? sepetMusteri.id : null }).catch(() => null),
-      post('/api/urun-rehberi/sepet', { ilac_ids: ids }).catch(() => [])
+      post('/api/urun-rehberi/sepet', { ilac_ids: ids }).catch(() => []),
+      post('/api/oneriler/sepet', { ilac_ids: ids }).catch(() => [])
     ]);
+    const tr = (t) => String(t || '').split('-').reverse().join('.');
+    const sktHtml = skt
+      .map((u) => [
+        u.once_parti && `⏳ <b>${esc(u.ad)}</b>: önce SKT ${tr(u.once_parti.skt)} partiyi verin (${u.once_parti.kalan_gun} gün)`,
+        u.indirim && !u.indirim.kampanya_var && `🏷️ Fazla stok: %${u.indirim.yuzde} indirimle ${tl(u.indirim.indirimli_fiyat)} önerilebilir`,
+        u.alternatif && `🔁 Muadil <b>${esc(u.alternatif.ad)}</b> SKT ${tr(u.alternatif.skt)} — önce bunu verin <button type="button" class="hap" data-oneri="${u.alternatif.ilac_id}">+ Ekle</button>`
+      ].filter(Boolean).join('<br>'))
+      .filter(Boolean);
     if (sayac !== uyariSayaci || !kutu.isConnected) return;
     const uyarilar = etk
       ? [
@@ -335,7 +344,8 @@ window.EczamEklenti = (M) => {
     const oneriler = oneri.filter((u) => u.hastaya_sorun.length || u.oneriler.length);
     kutu.insertAdjacentHTML(
       'beforeend',
-      `${uyarilar.length ? `<div class="hata-kutu" style="background:${ciddi ? 'rgba(229,72,77,0.18)' : 'var(--sari)'};margin-top:10px">⚠️ ${uyarilar.join('<br>')}</div>` : ''}
+      `${sktHtml.length ? `<div class="hata-kutu" style="background:var(--sari);margin-top:10px">${sktHtml.join('<hr style="border:0;border-top:1px solid rgba(0,0,0,.1)">')}</div>` : ''}
+       ${uyarilar.length ? `<div class="hata-kutu" style="background:${ciddi ? 'rgba(229,72,77,0.18)' : 'var(--sari)'};margin-top:10px">⚠️ ${uyarilar.join('<br>')}</div>` : ''}
        ${
          oneriler.length
            ? `<details class="kart liste-kart rehber-bolumler" style="margin-top:10px" open><summary class="rehber-baslik" style="padding:12px 0;font-weight:800;cursor:pointer">💡 Satış önerileri</summary>${oneriler
@@ -353,7 +363,7 @@ window.EczamEklenti = (M) => {
           const ilac = await get(`/api/ilaclar/${b.dataset.oneri}`);
           const k = sepet.get(ilac.id);
           if (k) k.adet += 1;
-          else sepet.set(ilac.id, { ilac, adet: 1 });
+          else sepet.set(ilac.id, { ilac, adet: 1, oneri: true });
           toast(`${ilac.ad} eklendi`);
           sepetCiz();
         } catch (e) {
