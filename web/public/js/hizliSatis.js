@@ -1,0 +1,425 @@
+// Acilir hizli satis penceresi: her sayfadan F9 ya da sag alttaki dugmeyle acilir.
+// Barkod/karekod okut ya da ara -> sepet -> odeme -> satis; kasa sayfasina gitmeden.
+// Sepet pencere kapansa da korunur; uzun islemler (SGK, karma odeme) icin "Tam kasada ac".
+(function () {
+  const ODEMELER = [
+    ['nakit', '💵 Nakit'],
+    ['kredi_karti', '💳 Kart'],
+    ['veresiye', '📒 Veresiye']
+  ];
+  const RECETE = { kirmizi: 'Kırmızı', yesil: 'Yeşil', mor: 'Mor', turuncu: 'Turuncu' };
+  const d = { sepet: [], karekodlar: [], musteri: null, odeme: 'nakit', recete: {}, acik: false, sonSatis: null };
+  let kok = null;
+  let aramaSayaci = 0;
+  let onizlemeSayaci = 0;
+  let uyariSayaci = 0;
+  let aktarim = null;
+
+  const $ = (s) => kok && kok.querySelector(s);
+  const esc = (m) => UI.esc(m == null ? '' : String(m));
+  const girisVar = () => typeof CURRENT_USER !== 'undefined' && CURRENT_USER;
+
+  function dugmeKur() {
+    if (document.getElementById('hs-fab')) return;
+    const b = document.createElement('button');
+    b.id = 'hs-fab';
+    b.type = 'button';
+    b.title = 'Hızlı satış (F9)';
+    b.setAttribute('aria-label', 'Hızlı satış penceresini aç (F9)');
+    b.innerHTML = '<span aria-hidden="true">🛒</span><span class="hs-fab-yazi">Hızlı satış</span><span class="hs-fab-sayi" hidden></span>';
+    b.addEventListener('click', ac);
+    document.body.appendChild(b);
+    const goster = () => {
+      // Kasa sayfasinda zaten tam satis ekrani var
+      b.hidden = !girisVar() || location.hash.startsWith('#satis') || location.pathname.endsWith('login.html');
+    };
+    window.addEventListener('hashchange', goster);
+    goster();
+    setInterval(goster, 2000);
+  }
+  function sayiGuncelle() {
+    const s = document.querySelector('#hs-fab .hs-fab-sayi');
+    if (!s) return;
+    const n = d.sepet.reduce((t, k) => t + k.adet, 0);
+    s.hidden = !n;
+    s.textContent = n;
+  }
+
+  function ac() {
+    if (!girisVar()) return;
+    if (d.acik) return $('#hs-ara') && $('#hs-ara').focus();
+    d.acik = true;
+    kok = document.createElement('div');
+    kok.className = 'hs-perde';
+    kok.innerHTML = `<div class="hs-pencere" role="dialog" aria-modal="true" aria-label="Hızlı satış">
+      <div class="hs-ust"><b>🛒 Hızlı satış</b><span class="form-ipucu">Barkodu okutun ya da arayın · Enter ekler · Ctrl+Enter satar · Esc kapatır</span><button type="button" class="secondary hs-kapat" aria-label="Kapat">✕</button></div>
+      <div class="hs-govde">
+        <div class="hs-sol">
+          <div class="hs-ara-kutu"><input id="hs-ara" autocomplete="off" placeholder="Ürün adı, barkod ya da karekod…" /><div id="hs-sonuc" class="hs-sonuc" hidden></div></div>
+          <div id="hs-sepet" class="hs-sepet"></div>
+          <div id="hs-uyari"></div>
+        </div>
+        <div class="hs-sag">
+          <label>Müşteri</label>
+          <div class="hs-ara-kutu"><input id="hs-musteri" autocomplete="off" placeholder="Perakende (ad, telefon, TC ile ara)" /><div id="hs-musteri-sonuc" class="hs-sonuc" hidden></div></div>
+          <div id="hs-musteri-secili"></div>
+          <label style="margin-top:10px">Ödeme</label>
+          <div class="hs-odeme">${ODEMELER.map(([k, a]) => `<button type="button" class="secondary" data-odeme="${k}">${a}</button>`).join('')}</div>
+          <div id="hs-recete"></div>
+          <div class="hs-toplam"><span>Toplam</span><b id="hs-toplam">0,00 TL</b></div>
+          <div id="hs-kampanya" class="form-ipucu"></div>
+          <button type="button" id="hs-tamamla" class="hs-tamamla" disabled>Satışı tamamla</button>
+          <button type="button" id="hs-kasa" class="secondary" style="width:100%;margin-top:8px">Tam kasada aç (SGK, karma ödeme…)</button>
+          <button type="button" id="hs-bosalt" class="secondary" style="width:100%;margin-top:8px">Sepeti boşalt</button>
+        </div>
+      </div>
+    </div>`;
+    document.body.appendChild(kok);
+    kok.addEventListener('mousedown', (e) => {
+      if (e.target === kok) kapat();
+    });
+    $('.hs-kapat').addEventListener('click', kapat);
+    $('#hs-ara').addEventListener('input', aramaYap);
+    $('#hs-ara').addEventListener('keydown', aramaTus);
+    $('#hs-musteri').addEventListener('input', musteriAra);
+    kok.querySelectorAll('[data-odeme]').forEach((b) =>
+      b.addEventListener('click', () => {
+        d.odeme = b.dataset.odeme;
+        ciz();
+      })
+    );
+    $('#hs-tamamla').addEventListener('click', tamamla);
+    $('#hs-bosalt').addEventListener('click', () => {
+      Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, sonSatis: null });
+      ciz();
+      $('#hs-ara').focus();
+    });
+    $('#hs-kasa').addEventListener('click', () => {
+      if (!d.sepet.length) return UI.toast('Sepet boş', 'error');
+      const idler = d.sepet.flatMap((k) => Array(k.adet).fill(k.ilac.id));
+      d.sepet = [];
+      d.karekodlar = [];
+      kapat();
+      window.EczamSecim.sepeteGonder(idler);
+    });
+    ciz();
+    requestAnimationFrame(() => kok && kok.classList.add('acik'));
+    $('#hs-ara').focus();
+  }
+
+  function kapat() {
+    if (!kok) return;
+    const k = kok;
+    kok = null;
+    d.acik = false;
+    k.classList.remove('acik');
+    setTimeout(() => k.remove(), 180);
+    sayiGuncelle();
+  }
+
+  // ---- Urun arama / barkod ----
+  let gecikme;
+  function aramaYap() {
+    clearTimeout(gecikme);
+    const q = $('#hs-ara').value.trim();
+    if (q.length < 2 || /^\d{8,}$/.test(q) || UI.karekodaBenziyor(q)) return ($('#hs-sonuc').hidden = true);
+    gecikme = setTimeout(async () => {
+      const s = ++aramaSayaci;
+      const liste = await Api.get('/api/ilaclar?q=' + encodeURIComponent(q)).catch(() => []);
+      if (s !== aramaSayaci || !kok) return;
+      const kutu = $('#hs-sonuc');
+      kutu.hidden = false;
+      kutu.innerHTML = liste.length
+        ? liste
+            .slice(0, 8)
+            .map(
+              (u, i) => `<button type="button" class="hs-oneri${i === 0 ? ' secili' : ''}" data-i="${i}"><span>${esc(u.ad)}${u.recete_turu ? ` <span class="badge danger">${RECETE[u.recete_turu]}</span>` : ''}</span><small>${UI.tl(u.satis_fiyati)} · stok ${u.stok}${u.raf_konumu ? ' · ' + esc(u.raf_konumu) : ''}</small></button>`
+            )
+            .join('')
+        : '<div class="form-ipucu" style="padding:8px">Ürün bulunamadı</div>';
+      kutu._liste = liste.slice(0, 8);
+      kutu.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('mousedown', (e) => (e.preventDefault(), ekle(kutu._liste[Number(b.dataset.i)]))));
+    }, 180);
+  }
+  async function aramaTus(e) {
+    const kutu = $('#hs-sonuc');
+    const butonlar = kutu ? [...kutu.querySelectorAll('[data-i]')] : [];
+    const sec = butonlar.findIndex((b) => b.classList.contains('secili'));
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && butonlar.length && !kutu.hidden) {
+      e.preventDefault();
+      const yeni = (sec + (e.key === 'ArrowDown' ? 1 : -1) + butonlar.length) % butonlar.length;
+      butonlar.forEach((b, i) => b.classList.toggle('secili', i === yeni));
+      return;
+    }
+    if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const q = e.target.value.trim();
+    if (!q) return;
+    try {
+      if (UI.karekodaBenziyor(q)) {
+        const r = await UI.karekodSorgula(q);
+        if (!r.ilac) throw new Error('Karekoddaki ürün katalogda yok');
+        if (r.seri_durum === 'satis') throw new Error(`Seri ${r.karekod.seri_no} daha önce satılmış görünüyor`);
+        if (r.karekod.skt && r.karekod.skt < new Date().toISOString().slice(0, 10)) throw new Error(`Bu kutunun miadı geçmiş (${r.karekod.skt})`);
+        if (d.karekodlar.some((k) => k.kod === q)) throw new Error('Bu kutu zaten sepette');
+        d.karekodlar.push({ kod: q, ilac_id: r.ilac.id });
+        return ekle(r.ilac);
+      }
+      if (/^\d{8,14}$/.test(q)) {
+        const liste = await Api.get('/api/ilaclar?q=' + encodeURIComponent(q));
+        const u = liste.find((x) => x.barkod === q) || (liste.length === 1 ? liste[0] : null);
+        if (!u) throw new Error(`Barkod ${q} katalogda yok`);
+        return ekle(u);
+      }
+      if (kutu && !kutu.hidden && kutu._liste && kutu._liste.length) ekle(kutu._liste[Math.max(0, sec)]);
+    } catch (err) {
+      UI.toast(err.message, 'error');
+      e.target.select();
+    }
+  }
+
+  function ekle(ilac) {
+    if (!ilac) return;
+    d.sonSatis = null;
+    const k = d.sepet.find((x) => x.ilac.id === ilac.id);
+    const mevcut = k ? k.adet : 0;
+    if (ilac.stok !== undefined && mevcut + 1 > ilac.stok) return UI.toast(`${ilac.ad}: stokta ${ilac.stok} adet var`, 'error');
+    if (k) k.adet += 1;
+    else d.sepet.push({ ilac, adet: 1, kullanim: '' });
+    const ara = $('#hs-ara');
+    if (ara) {
+      ara.value = '';
+      $('#hs-sonuc').hidden = true;
+      ara.focus();
+    }
+    ciz();
+  }
+
+  // ---- Musteri ----
+  let mGecikme;
+  function musteriAra(e) {
+    clearTimeout(mGecikme);
+    const q = e.target.value.trim();
+    const kutu = $('#hs-musteri-sonuc');
+    if (q.length < 2) return (kutu.hidden = true);
+    mGecikme = setTimeout(async () => {
+      const liste = (await Api.get('/api/musteriler?q=' + encodeURIComponent(q)).catch(() => [])).slice(0, 6);
+      if (!kok) return;
+      kutu.hidden = false;
+      kutu.innerHTML = liste.length
+        ? liste.map((m, i) => `<button type="button" class="hs-oneri" data-m="${i}"><span>${esc(m.ad_soyad)}</span><small>${esc(m.telefon || '')}${m.puan ? ` · ${m.puan} puan` : ''}</small></button>`).join('')
+        : '<div class="form-ipucu" style="padding:8px">Müşteri bulunamadı</div>';
+      kutu.querySelectorAll('[data-m]').forEach((b) =>
+        b.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          d.musteri = liste[Number(b.dataset.m)];
+          kutu.hidden = true;
+          e.target.value = '';
+          ciz();
+        })
+      );
+    }, 200);
+  }
+
+  // ---- Cizim ----
+  function ciz() {
+    sayiGuncelle();
+    if (!kok) return;
+    const sepet = $('#hs-sepet');
+    if (d.sonSatis) {
+      const s = d.sonSatis;
+      sepet.innerHTML = `<div class="hs-bitti"><div class="hs-bitti-ikon">✓</div><h3>Satış tamamlandı</h3><p>Fiş #${s.id} · <b>${UI.tl(s.toplam_tutar)}</b></p>
+        ${(s.kritik_stok_uyarisi || []).length ? `<p class="form-ipucu">Kritik stok: ${s.kritik_stok_uyarisi.map((u) => esc(u.ad || u)).join(', ')}</p>` : ''}
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button type="button" class="secondary" id="hs-not">📲 Kullanım notu gönder</button><button type="button" class="secondary" id="hs-etiket">🏷️ Kullanım etiketi</button><button type="button" id="hs-yeni">Yeni satış</button></div></div>`;
+      $('#hs-not').addEventListener('click', () => hastaNotu(s.id));
+      $('#hs-etiket').addEventListener('click', () => window.KullanimEtiketleriAc && window.KullanimEtiketleriAc(s.id));
+      $('#hs-yeni').addEventListener('click', () => {
+        d.sonSatis = null;
+        ciz();
+        $('#hs-ara').focus();
+      });
+    } else
+      sepet.innerHTML = d.sepet.length
+        ? d.sepet
+            .map(
+              (k, i) => `<div class="hs-satir"><div class="hs-ad">${esc(k.ilac.ad)}<small>${UI.tl(k.ilac.satis_fiyati)} / adet${k.ilac.raf_konumu ? ' · raf ' + esc(k.ilac.raf_konumu) : ''}</small>
+                ${['ilac', 'takviye', undefined, null].includes(k.ilac.urun_tipi) ? `<input class="hs-kullanim" data-k="${i}" placeholder="Kullanım (örn. günde 2x1 tok)" value="${esc(k.kullanim)}" />` : ''}</div>
+                <div class="hs-adet"><button type="button" class="secondary" data-eksi="${i}" aria-label="Azalt">−</button><b>${k.adet}</b><button type="button" class="secondary" data-arti="${i}" aria-label="Arttır">+</button></div>
+                <b class="hs-tutar">${UI.tl(k.ilac.satis_fiyati * k.adet)}</b><button type="button" class="hs-sil" data-sil="${i}" aria-label="Çıkar">✕</button></div>`
+            )
+            .join('')
+        : '<div class="hs-bos">Sepet boş — barkodu okutun ya da ürün arayın</div>';
+    sepet.querySelectorAll('[data-arti]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const k = d.sepet[Number(b.dataset.arti)];
+        if (k.ilac.stok !== undefined && k.adet + 1 > k.ilac.stok) return UI.toast(`Stokta ${k.ilac.stok} adet var`, 'error');
+        k.adet += 1;
+        ciz();
+      })
+    );
+    sepet.querySelectorAll('[data-eksi]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const k = d.sepet[Number(b.dataset.eksi)];
+        if (--k.adet <= 0) d.sepet.splice(Number(b.dataset.eksi), 1);
+        ciz();
+      })
+    );
+    sepet.querySelectorAll('[data-sil]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const k = d.sepet.splice(Number(b.dataset.sil), 1)[0];
+        d.karekodlar = d.karekodlar.filter((x) => x.ilac_id !== k.ilac.id);
+        ciz();
+      })
+    );
+    sepet.querySelectorAll('.hs-kullanim').forEach((i) => i.addEventListener('input', () => (d.sepet[Number(i.dataset.k)].kullanim = i.value)));
+
+    kok.querySelectorAll('[data-odeme]').forEach((b) => b.classList.toggle('active', b.dataset.odeme === d.odeme));
+    $('#hs-musteri-secili').innerHTML = d.musteri
+      ? `<div class="hs-musteri"><span>👤 <b>${esc(d.musteri.ad_soyad)}</b>${d.musteri.puan ? ` <small class="form-ipucu">${d.musteri.puan} puan</small>` : ''}</span><button type="button" class="secondary" id="hs-musteri-kaldir">Kaldır</button></div>`
+      : '';
+    const mk = $('#hs-musteri-kaldir');
+    if (mk)
+      mk.addEventListener('click', () => {
+        d.musteri = null;
+        ciz();
+      });
+    // Receteli (renkli recete) urun varsa recete alanlari
+    const turler = [...new Set(d.sepet.map((k) => k.ilac.recete_turu).filter(Boolean))];
+    const rk = $('#hs-recete');
+    if (turler.length && !d.sonSatis) {
+      d.recete.recete_turu = turler[0];
+      rk.innerHTML = `<div class="hs-recete"><b>${RECETE[turler[0]] || ''} reçete bilgisi</b>${turler.length > 1 ? '<div style="color:var(--danger)">Farklı renkte reçeteli ürünler aynı satışta olamaz</div>' : ''}
+        <input data-r="recete_no" placeholder="Reçete no" value="${esc(d.recete.recete_no || '')}" />
+        <input data-r="doktor_adi" placeholder="Doktor adı" value="${esc(d.recete.doktor_adi || '')}" />
+        <input data-r="hasta_tc" placeholder="Hasta TC" inputmode="numeric" maxlength="11" value="${esc(d.recete.hasta_tc || (d.musteri && d.musteri.tc_no) || '')}" />
+        <input data-r="recete_tarihi" type="date" value="${esc(d.recete.recete_tarihi || new Date().toISOString().slice(0, 10))}" /></div>`;
+      rk.querySelectorAll('[data-r]').forEach((i) => {
+        d.recete[i.dataset.r] = i.value;
+        i.addEventListener('input', () => (d.recete[i.dataset.r] = i.value));
+      });
+    } else {
+      rk.innerHTML = '';
+      d.recete = {};
+    }
+    $('#hs-tamamla').disabled = !d.sepet.length || Boolean(d.sonSatis);
+    $('#hs-tamamla').textContent = d.sepet.length ? `Satışı tamamla · ${UI.tl(d.sepet.reduce((t, k) => t + k.ilac.satis_fiyati * k.adet, 0))}` : 'Satışı tamamla';
+    onizle();
+    uyarilar();
+  }
+
+  async function onizle() {
+    const s = ++onizlemeSayaci;
+    if (!d.sepet.length || d.sonSatis) {
+      if ($('#hs-toplam')) $('#hs-toplam').textContent = UI.tl(d.sonSatis ? d.sonSatis.toplam_tutar : 0);
+      if ($('#hs-kampanya')) $('#hs-kampanya').textContent = '';
+      return;
+    }
+    try {
+      const h = await Api.post('/api/satislar/onizleme', { kalemler: d.sepet.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet })), musteri_id: d.musteri ? d.musteri.id : null });
+      if (s !== onizlemeSayaci || !kok) return;
+      $('#hs-toplam').textContent = UI.tl(h.toplam_tutar);
+      $('#hs-kampanya').textContent = h.kampanya_indirimi > 0 ? `Kampanya indirimi: −${UI.tl(h.kampanya_indirimi)}` : '';
+      $('#hs-tamamla').textContent = `Satışı tamamla · ${UI.tl(h.toplam_tutar)}`;
+    } catch {
+      /* onizleme olmazsa tahmini toplam kalir */
+    }
+  }
+
+  // Etkilesim / musteri uyarilari ve urun rehberinden kisa oneriler
+  async function uyarilar() {
+    const s = ++uyariSayaci;
+    const kutu = $('#hs-uyari');
+    if (!kutu) return;
+    if (!d.sepet.length || d.sonSatis) return (kutu.innerHTML = '');
+    const ids = d.sepet.map((k) => k.ilac.id);
+    const [etk, oneri] = await Promise.all([
+      Api.post('/api/etkilesimler/kontrol', { ilac_ids: ids, musteri_id: d.musteri ? d.musteri.id : null }).catch(() => null),
+      Api.post('/api/urun-rehberi/sepet', { ilac_ids: ids }).catch(() => [])
+    ]);
+    if (s !== uyariSayaci || !kok) return;
+    const satirlar = etk
+      ? [
+          ...etk.etkilesimler.map((e) => `<div class="etkilesim ${e.seviye}"><b>Etkileşim:</b> ${esc(e.urun_a)} + ${esc(e.urun_b)}${e.aciklama ? ` — ${esc(e.aciklama)}` : ''}</div>`),
+          ...etk.mukerrer.map((m) => `<div class="etkilesim orta"><b>Aynı etken madde:</b> ${esc(m.urun_a)} ve ${esc(m.urun_b)}</div>`),
+          ...etk.alerji.map((a) => `<div class="etkilesim ciddi"><b>Alerji notu:</b> ${esc(a.urun)} (${esc(a.madde)})</div>`),
+          ...etk.hasta.map((h) => `<div class="etkilesim ${h.seviye}"><b>Hasta:</b> ${esc(h.urun)} — ${esc(h.mesaj)}</div>`)
+        ]
+      : [];
+    const cipler = oneri.flatMap((u) => u.oneriler.flatMap((o) => o.urunler.map((x) => `<button type="button" class="secondary" data-oneri="${x.id}" title="${esc(o.neden || o.urun)}">+ ${esc(x.ad)} <small>${UI.tl(x.satis_fiyati)}</small></button>`)));
+    const sorular = oneri.flatMap((u) => u.hastaya_sorun.slice(0, 2));
+    kutu.innerHTML = `${satirlar.join('')}${
+      sorular.length || cipler.length
+        ? `<div class="hs-oneriler">${sorular.length ? `<div><b>Hastaya sorun:</b> ${sorular.map(esc).join(' · ')}</div>` : ''}${cipler.length ? `<div class="hs-cipler"><b>Önerin:</b> ${[...new Set(cipler)].slice(0, 4).join('')}</div>` : ''}</div>`
+        : ''
+    }`;
+    kutu.querySelectorAll('[data-oneri]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        try {
+          ekle(await Api.get(`/api/ilaclar/${b.dataset.oneri}`));
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      })
+    );
+  }
+
+  async function tamamla() {
+    if (!d.sepet.length || d.sonSatis) return;
+    if (d.odeme === 'veresiye' && !d.musteri) return UI.toast('Veresiye için müşteri seçin', 'error');
+    const btn = $('#hs-tamamla');
+    btn.disabled = true;
+    aktarim = aktarim || (crypto.randomUUID ? crypto.randomUUID() : null);
+    try {
+      const recete = d.recete.recete_turu ? { ...d.recete, hasta_tc: d.recete.hasta_tc || null, recete_no: d.recete.recete_no || null, doktor_adi: d.recete.doktor_adi || null } : {};
+      const s = await Api.post('/api/satislar', {
+        ...(aktarim ? { yerel_aktarim_id: aktarim } : {}),
+        musteri_id: d.musteri ? d.musteri.id : null,
+        odeme_tipi: d.odeme,
+        ...recete,
+        karekodlar: d.karekodlar.filter((k) => d.sepet.some((x) => x.ilac.id === k.ilac_id)).map((k) => k.kod),
+        kalemler: d.sepet.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, kullanim: k.kullanim || null }))
+      });
+      aktarim = null;
+      Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, sonSatis: s, odeme: 'nakit' });
+      UI.toast(`Satış #${s.id} tamamlandı`, 'success');
+      ciz();
+    } catch (err) {
+      // Ayni satis tekrar gonderilirse sunucu 409 doner; yeni deneme icin anahtar yalnizca basarida sifirlanir
+      UI.toast(err.message, 'error');
+      btn.disabled = false;
+      if (!/aktarım/i.test(err.message)) aktarim = null;
+    }
+  }
+
+  async function hastaNotu(satisId) {
+    try {
+      const n = await Api.get(`/api/urun-rehberi/hasta-notu/${satisId}`);
+      const tel = n.telefon || prompt('Hastanın telefon numarası (WhatsApp):');
+      const link = tel && window.EczamWA && EczamWA.link(tel, n.metin);
+      if (link) return window.open(link, '_blank', 'noopener');
+      await navigator.clipboard.writeText(n.metin);
+      UI.toast('Not kopyalandı; mesaja yapıştırabilirsiniz', 'success');
+    } catch (err) {
+      UI.toast(err.message || 'Not hazırlanamadı', 'error');
+    }
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'F9') {
+      e.preventDefault();
+      if (d.acik) kapat();
+      else ac();
+    } else if (d.acik && e.key === 'Escape') {
+      const s = $('#hs-sonuc');
+      if (s && !s.hidden) s.hidden = true;
+      else kapat();
+    } else if (d.acik && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      tamamla();
+    }
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', dugmeKur);
+  else dugmeKur();
+
+  window.EczamHizliSatis = { ac, kapat, ekle };
+})();
