@@ -29,7 +29,7 @@
         <div class="cart-item">
           <div class="name">${UI.esc(k.ad)}<br /><small>${UI.tl(k.satis_fiyati)} / adet</small><div class="kampanya-etiketi" data-ilac="${k.ilac_id}"></div>
             ${['ilac', 'takviye'].includes(k.urun_tipi || 'ilac') ? `<input class="sepet-kullanim" data-idx="${idx}" placeholder="${WebDil.t("Kullanım (örn. Günde 2x1 tok)")}" value="${UI.esc(k.kullanim || '')}" />` : ''}</div>
-          <input type="number" min="1" max="${k.mevcutStok}" value="${k.adet}" data-idx="${idx}" class="sepet-adet" />
+          <input type="number" min="1" max="${k.mevcutStok}" value="${k.adet}" data-idx="${idx}" class="sepet-adet" aria-label="${WebDil.t('Adet')} · ${UI.esc(k.ad)}" />
           <button class="secondary" data-action="cikar" data-idx="${idx}">${WebDil.t("Sil")}</button>
         </div>`
           )
@@ -474,7 +474,7 @@
       ? sonuclar
           .map(
             (i) => `<tr data-id="${i.id}">
-              <td>${UI.esc(i.ad)}${i.raf_konumu ? ` <span class="badge muted" title="${WebDil.t("Raf konumu")}">📍 ${UI.esc(i.raf_konumu)}</span>` : ''}${
+              <td><button type="button" class="secondary pos-urun-sec">${UI.esc(i.ad)}</button>${i.raf_konumu ? ` <span class="badge muted" title="${WebDil.t("Raf konumu")}">📍 ${UI.esc(i.raf_konumu)}</span>` : ''}${
                 i.stok <= 0 && i.etken_madde ? ` <button type="button" class="secondary muadil-btn" data-muadil="${i.id}">${WebDil.t("Muadil bul")}</button>` : ''
               }</td>
               <td>${UI.esc(i.barkod || '-')}</td>
@@ -513,7 +513,7 @@
                   : ''
               }
               <div style="display:flex;gap:8px;align-items:center">
-                <input id="pos-arama" placeholder="${WebDil.t("İlaç adı, barkod veya karekod okutun...")}" autofocus style="flex:1" />
+                <input id="pos-arama" aria-label="${WebDil.dil === 'en' ? 'Search for a product' : 'Ürün ara'}" placeholder="${WebDil.t("İlaç adı, barkod veya karekod okutun...")}" autofocus style="flex:1" />
                 <a href="#recete-oku" title="${WebDil.t("Reçete fotoğrafından ürünleri sepete ekle")}"><button type="button" class="secondary">${WebDil.t("📷 Reçete oku")}</button></a>
               </div>
               <table style="margin-top:12px">
@@ -539,7 +539,7 @@
               <div id="sepet-liste"></div>
               <div class="form-grid" style="margin-top:10px">
                 <div>
-                  <label>${WebDil.t("Müşteri (opsiyonel)")}</label>
+                  <label for="pos-musteri">${WebDil.t("Müşteri (opsiyonel)")}</label>
                   <div class="musteri-secim">
                     <select id="pos-musteri">
                       <option value="">${WebDil.t("- Müşteri seçilmedi -")}</option>
@@ -549,12 +549,12 @@
                   </div>
                   <div id="pos-saglik-uyarisi"></div>
                   <div id="pos-puan" hidden style="margin-top:6px">
-                    <label>${WebDil.t("Puan Kullan")} <span class="form-ipucu" id="pos-puan-bakiye"></span></label>
+                    <label for="pos-puan-kullan">${WebDil.t("Puan Kullan")} <span class="form-ipucu" id="pos-puan-bakiye"></span></label>
                     <div style="display:flex;gap:6px"><input id="pos-puan-kullan" type="number" min="0" step="1" value="0" /><button type="button" class="secondary" id="pos-puan-tumu">${WebDil.t("Tümü")}</button></div>
                   </div>
                 </div>
                 <div>
-                  <label>${WebDil.t("Ödeme Tipi")}</label>
+                  <label for="pos-odeme">${WebDil.t("Ödeme Tipi")}</label>
                   <select id="pos-odeme">
                     <option value="nakit">${WebDil.t("Nakit")}</option>
                     <option value="kredi_karti">${WebDil.t("Kredi Kartı")}</option>
@@ -569,7 +569,7 @@
                   </div>
                 </div>
                 <div>
-                  <label>${WebDil.t("İndirim (%)")}</label>
+                  <label for="pos-indirim">${WebDil.t("İndirim (%)")}</label>
                   <input id="pos-indirim" type="number" min="0" max="${indirimLimiti}" step="1" value="0" title="${indirimLimiti < 100 ? `Kasiyer indirim limiti: %${indirimLimiti}` : ''}" />
                 </div>
               </div>
@@ -593,11 +593,11 @@
               <div class="recete-panel" id="pos-recete-panel" hidden>
                 <div id="pos-recete-uyari" class="form-ipucu" style="margin-top:0"></div>
                 <div class="form-grid">
-                  <div><label>${WebDil.t("Reçete No")}</label><input id="pos-recete-no" /></div>
-                  <div><label>${WebDil.t("Reçete Türü")}</label><select id="pos-recete-turu">${Object.entries(UI.RECETE_TURLERI).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
-                  <div><label>${WebDil.t("Doktor")}</label><input id="pos-doktor" /></div>
-                  <div><label>${WebDil.t("Reçete Tarihi")}</label><input id="pos-recete-tarihi" type="date" /></div>
-                  <div><label>${WebDil.t("Hasta TC")}</label><input id="pos-hasta-tc" maxlength="11" placeholder="Müşteri seçiliyse kaydındaki TC" /></div>
+                  <div><label for="pos-recete-no">${WebDil.t("Reçete No")}</label><input id="pos-recete-no" /></div>
+                  <div><label for="pos-recete-turu">${WebDil.t("Reçete Türü")}</label><select id="pos-recete-turu">${Object.entries(UI.RECETE_TURLERI).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
+                  <div><label for="pos-doktor">${WebDil.t("Doktor")}</label><input id="pos-doktor" /></div>
+                  <div><label for="pos-recete-tarihi">${WebDil.t("Reçete Tarihi")}</label><input id="pos-recete-tarihi" type="date" /></div>
+                  <div><label for="pos-hasta-tc">${WebDil.t("Hasta TC")}</label><input id="pos-hasta-tc" maxlength="11" placeholder="Müşteri seçiliyse kaydındaki TC" /></div>
                 </div>
               </div>
               <button id="pos-tamamla" style="width:100%;margin-top:14px;padding:12px">${WebDil.t("Satışı Tamamla")}</button>

@@ -22,6 +22,7 @@
   const RECETE = { kirmizi: WebDil.t("Kırmızı"), yesil: WebDil.t("Yeşil"), mor: WebDil.t("Mor"), turuncu: WebDil.t("Turuncu") };
   const d = { sepet: [], karekodlar: [], musteri: null, odeme: 'nakit', recete: {}, acik: false, sonSatis: null };
   let kok = null;
+  let odagiGeriVer;
   let aramaSayaci = 0;
   let onizlemeSayaci = 0;
   let uyariSayaci = 0;
@@ -67,12 +68,12 @@
       <div class="hs-ust"><b>${WebDil.t("🛒 Hızlı satış")}</b><span class="form-ipucu">${WebDil.t("Barkodu okutun ya da arayın · Enter ekler · Ctrl+Enter satar · Esc kapatır")}</span><button type="button" class="secondary hs-kapat" aria-label="${WebDil.t("Kapat")}">✕</button></div>
       <div class="hs-govde">
         <div class="hs-sol">
-          <div class="hs-ara-kutu"><input id="hs-ara" autocomplete="off" placeholder="${WebDil.t("Ürün adı, barkod ya da karekod…")}" /><div id="hs-sonuc" class="hs-sonuc" hidden></div></div>
+          <div class="hs-ara-kutu"><input id="hs-ara" aria-label="${WebDil.dil === 'en' ? 'Search for a product' : 'Ürün ara'}" autocomplete="off" placeholder="${WebDil.t("Ürün adı, barkod ya da karekod…")}" /><div id="hs-sonuc" class="hs-sonuc" hidden></div></div>
           <div id="hs-sepet" class="hs-sepet"></div>
           <div id="hs-uyari"></div>
         </div>
         <div class="hs-sag">
-          <label>${WebDil.t("Müşteri")}</label>
+          <label for="hs-musteri">${WebDil.t("Müşteri")}</label>
           <div class="hs-ara-kutu"><input id="hs-musteri" autocomplete="off" placeholder="${WebDil.t("Perakende (ad, telefon, TC ile ara)")}" /><div id="hs-musteri-sonuc" class="hs-sonuc" hidden></div></div>
           <div id="hs-musteri-secili"></div>
           <label style="margin-top:10px">${WebDil.t("Ödeme")}</label>
@@ -116,7 +117,7 @@
     });
     ciz();
     requestAnimationFrame(() => kok && kok.classList.add('acik'));
-    $('#hs-ara').focus();
+    odagiGeriVer = UI.pencereOdagi(kok.firstElementChild, $('#hs-ara'));
   }
 
   function kapat() {
@@ -125,6 +126,9 @@
     kok = null;
     d.acik = false;
     k.classList.remove('acik');
+    k.inert = true;
+    odagiGeriVer?.();
+    odagiGeriVer = null;
     setTimeout(() => k.remove(), 180);
     sayiGuncelle();
   }
@@ -150,7 +154,10 @@
             .join('')
         : `<div class="form-ipucu" style="padding:8px">${WebDil.t("Ürün bulunamadı")}</div>`;
       kutu._liste = liste.slice(0, 8);
-      kutu.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('mousedown', (e) => (e.preventDefault(), ekle(kutu._liste[Number(b.dataset.i)]))));
+      kutu.querySelectorAll('[data-i]').forEach((b) => {
+        b.addEventListener('mousedown', (e) => e.preventDefault());
+        b.addEventListener('click', () => ekle(kutu._liste[Number(b.dataset.i)]));
+      });
     }, 180);
   }
   async function aramaTus(e) {
@@ -221,15 +228,16 @@
       kutu.innerHTML = liste.length
         ? liste.map((m, i) => `<button type="button" class="hs-oneri" data-m="${i}"><span>${esc(m.ad_soyad)}</span><small>${esc(m.telefon || '')}${m.puan ? ` · ${m.puan} puan` : ''}</small></button>`).join('')
         : `<div class="form-ipucu" style="padding:8px">${WebDil.t("Müşteri bulunamadı")}</div>`;
-      kutu.querySelectorAll('[data-m]').forEach((b) =>
-        b.addEventListener('mousedown', (ev) => {
-          ev.preventDefault();
+      kutu.querySelectorAll('[data-m]').forEach((b) => {
+        b.addEventListener('mousedown', (ev) => ev.preventDefault());
+        b.addEventListener('click', () => {
           d.musteri = liste[Number(b.dataset.m)];
           kutu.hidden = true;
           e.target.value = '';
           ciz();
-        })
-      );
+          $('#hs-musteri').focus();
+        });
+      });
     }, 200);
   }
 
@@ -423,6 +431,8 @@
       if (d.acik) kapat();
       else ac();
     } else if (d.acik && e.key === 'Escape') {
+      if (document.querySelector('.modal-backdrop')) return;
+      e.preventDefault();
       const s = $('#hs-sonuc');
       if (s && !s.hidden) s.hidden = true;
       else kapat();

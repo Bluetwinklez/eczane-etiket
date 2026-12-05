@@ -59,19 +59,49 @@ const UI = (function () {
     return s.replace('T', ' ').slice(0, 16);
   }
 
+  function pencereOdagi(pencere, baslangic = null) {
+    const onceki = document.activeElement;
+    const dugmeler = () => [...pencere.querySelectorAll(
+      'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]'
+    )].filter((el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length);
+    pencere.tabIndex = -1;
+    const tab = (e) => {
+      if (e.key !== 'Tab') return;
+      const uygun = dugmeler();
+      const ilk = uygun[0];
+      const son = uygun.at(-1);
+      if (!ilk || e.shiftKey && (document.activeElement === ilk || document.activeElement === pencere) || !e.shiftKey && document.activeElement === son) {
+        e.preventDefault();
+        (e.shiftKey ? son || pencere : ilk || pencere).focus();
+      }
+    };
+    pencere.addEventListener('keydown', tab);
+    (baslangic || dugmeler()[0] || pencere).focus();
+    return () => {
+      pencere.removeEventListener('keydown', tab);
+      if (onceki?.isConnected) onceki.focus();
+    };
+  }
+
+  const pencereKapanislari = new WeakMap();
   function openModal(html) {
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
     backdrop.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) backdrop.remove();
+      if (e.target === backdrop) closeModal(backdrop);
     });
     document.body.appendChild(backdrop);
+    const pencere = backdrop.firstElementChild;
+    const baslik = pencere.querySelector('h1, h2, h3, h4');
+    pencere.setAttribute('aria-label', baslik?.textContent.trim() || (WebDil.dil === 'en' ? 'Dialog' : 'İşlem penceresi'));
+    pencereKapanislari.set(backdrop, pencereOdagi(pencere));
     return backdrop;
   }
 
   function closeModal(el) {
     el.remove();
+    pencereKapanislari.get(el)?.();
   }
 
   async function confirmSil(mesaj) {
@@ -115,5 +145,5 @@ const UI = (function () {
     return Api.get('/api/ilaclar/karekod?kod=' + encodeURIComponent(String(metin).trim()));
   }
 
-  return { toast, esc, tl, tarih, openModal, closeModal, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula };
+  return { toast, esc, tl, tarih, openModal, closeModal, pencereOdagi, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula };
 })();

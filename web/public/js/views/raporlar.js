@@ -315,7 +315,7 @@
     if (tanim.periyot) {
       html += `
         <div>
-          <label>${WebDil.t("Periyot")}</label>
+          <label for="rapor-periyot">${WebDil.t("Periyot")}</label>
           <select id="rapor-periyot">
             <option value="gunluk">${WebDil.t("Günlük")}</option>
             <option value="haftalik">${WebDil.t("Haftalık")}</option>
@@ -325,8 +325,8 @@
     }
     if (tanim.tarih) {
       html += `
-        <div><label>${WebDil.t("Başlangıç")}</label><input type="date" id="rapor-baslangic" /></div>
-        <div><label>${WebDil.t("Bitiş")}</label><input type="date" id="rapor-bitis" /></div>`;
+        <div><label for="rapor-baslangic">${WebDil.t("Başlangıç")}</label><input type="date" id="rapor-baslangic" /></div>
+        <div><label for="rapor-bitis">${WebDil.t("Bitiş")}</label><input type="date" id="rapor-bitis" /></div>`;
     }
     alan.innerHTML = html;
   }
@@ -337,7 +337,7 @@
         <div class="card">
           <div class="toolbar">
             <div>
-              <label>${WebDil.t("Rapor Tipi")}</label>
+              <label for="rapor-tip">${WebDil.t("Rapor Tipi")}</label>
               <select id="rapor-tip">
                 ${Object.entries(RAPORLAR).map(([key, r]) => `<option value="${key}">${r.baslik}</option>`).join('')}
               </select>
@@ -345,8 +345,8 @@
             <div class="form-grid" id="rapor-filtreler" style="margin:0"></div>
             <div class="spacer"></div>
             <button id="rapor-goruntule">${WebDil.t("Görüntüle")}</button>
-            <a id="rapor-csv" class="secondary" style="text-decoration:none;display:inline-block" download><button type="button" class="secondary">${WebDil.t("CSV İndir")}</button></a>
-            <a id="rapor-pdf" style="text-decoration:none;display:inline-block" download><button type="button" class="secondary">${WebDil.t("PDF İndir")}</button></a>
+            <a id="rapor-csv" class="dugme secondary" download>${WebDil.t("CSV İndir")}</a>
+            <a id="rapor-pdf" class="dugme secondary" download>${WebDil.t("PDF İndir")}</a>
           </div>
           <table>
             <thead id="rapor-thead"></thead>

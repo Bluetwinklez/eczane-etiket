@@ -151,6 +151,8 @@ function aktifLinkiGuncelle(key) {
       a.classList.add('yeni-aktif');
     }
     a.classList.toggle('active', aktif);
+    if (aktif) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
     if (aktif) hedef = a;
   });
   if (hedef) gostergeyiTasi(hedef, true);
@@ -308,6 +310,12 @@ async function init() {
   document.getElementById('cp-ikon').innerHTML = Ikon.svg('ara');
   document.getElementById('zil-ikon').innerHTML = Ikon.svg('zil');
   navOlustur();
+  const gec = document.querySelector('.icerige-gec');
+  gec.textContent = WebDil.dil === 'en' ? 'Skip to main content' : 'Ana içeriğe geç';
+  gec.addEventListener('click', (e) => {
+    e.preventDefault();
+    document.getElementById('content').focus();
+  });
   altCubukOlustur();
   const menuAcBtn = document.getElementById('menu-ac-btn');
   menuAcBtn.innerHTML = Ikon.svg('menu');
