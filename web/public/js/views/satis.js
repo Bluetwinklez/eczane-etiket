@@ -43,6 +43,87 @@
     recetePaneliniGuncelle();
     onizlemeGuncelle();
     etkilesimKontrolEt();
+    oneriGuncelle();
+  }
+
+  // Urun rehberinden kasa kartlari: satistan once hastaya sorulacaklar ve birlikte onerilebilecek stoktaki urunler
+  let oneriSayaci = 0;
+  async function oneriGuncelle() {
+    const panel = document.getElementById('pos-oneriler');
+    if (!panel) return;
+    const sayac = ++oneriSayaci;
+    if (!sepet.length) {
+      panel.innerHTML = '';
+      return;
+    }
+    let liste;
+    try {
+      liste = await Api.post('/api/urun-rehberi/sepet', { ilac_ids: sepet.map((k) => k.ilac_id) });
+    } catch {
+      return;
+    }
+    if (sayac !== oneriSayaci) return;
+    liste = liste.filter((u) => u.hastaya_sorun.length || u.oneriler.length || u.ne_zaman);
+    if (!liste.length) {
+      panel.innerHTML = '';
+      return;
+    }
+    const acik = panel.dataset.kapali !== '1';
+    panel.innerHTML = `<details class="pos-oneri" ${acik ? 'open' : ''}><summary>💡 Satış önerileri <span class="badge muted">${liste.length}</span></summary>
+      ${liste
+        .map(
+          (u) => `<div class="pos-oneri-urun"><b>${UI.esc(u.ad)}</b>
+            ${u.ne_zaman ? `<div class="form-ipucu">🕒 ${UI.esc(u.ne_zaman)}</div>` : ''}
+            ${u.hastaya_sorun.length ? `<div class="pos-oneri-baslik">Hastaya sorun</div><ul>${u.hastaya_sorun.map((x) => `<li>${UI.esc(x)}</li>`).join('')}</ul>` : ''}
+            ${
+              u.oneriler.length
+                ? `<div class="pos-oneri-baslik">Birlikte önerin</div><div class="pos-oneri-cipler">${u.oneriler
+                    .map((o) => o.urunler.map((x) => `<button type="button" class="secondary" data-oneri-ekle="${x.id}" title="${UI.esc(o.neden || o.urun)}">+ ${UI.esc(x.ad)} <small>${UI.tl(x.satis_fiyati)}</small></button>`).join(''))
+                    .join('')}</div>`
+                : ''
+            }</div>`
+        )
+        .join('')}</details>`;
+    panel.querySelector('details').addEventListener('toggle', (e) => (panel.dataset.kapali = e.target.open ? '' : '1'));
+    panel.querySelectorAll('[data-oneri-ekle]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        try {
+          sepeteEkle(await Api.get(`/api/ilaclar/${b.dataset.oneriEkle}`));
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      })
+    );
+  }
+
+  // Satis sonrasi kullanim notunu hastaya WhatsApp'tan gonder (numara yoksa elle girilir / kopyalanir)
+  async function hastaNotuGonder(satisId) {
+    let not;
+    try {
+      not = await Api.get(`/api/urun-rehberi/hasta-notu/${satisId}`);
+    } catch (err) {
+      return UI.toast(err.message, 'error');
+    }
+    const m = UI.openModal(`
+      <h3 class="modal-genis">📲 Hastaya kullanım notu</h3>
+      <div class="form-grid"><div><label>Telefon</label><input id="hn-tel" type="tel" value="${UI.esc(not.telefon || '')}" placeholder="05xx xxx xx xx" /></div></div>
+      <label style="margin-top:8px">Mesaj</label><textarea id="hn-metin" rows="12">${UI.esc(not.metin)}</textarea>
+      <div class="modal-actions"><button class="secondary" data-action="kapat">Kapat</button><button class="secondary" id="hn-kopya">Kopyala</button><button id="hn-wa">WhatsApp'ta aç</button></div>`);
+    m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+    m.querySelector('#hn-kopya').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(m.querySelector('#hn-metin').value);
+        UI.toast('Kopyalandı', 'success');
+      } catch {
+        UI.toast('Kopyalanamadı', 'error');
+      }
+    });
+    m.querySelector('#hn-wa').addEventListener('click', () => {
+      const link = window.EczamWA && EczamWA.link(m.querySelector('#hn-tel').value, m.querySelector('#hn-metin').value);
+      if (!link) return UI.toast('Geçerli bir telefon numarası girin', 'error');
+      window.open(link, '_blank', 'noopener');
+      UI.closeModal(m);
+    });
   }
 
   const SEVIYE_ETIKETI = { ciddi: 'Ciddi', orta: 'Orta', hafif: 'Hafif' };
@@ -485,6 +566,7 @@
                 </div>
               </div>
               <div id="pos-etkilesim"></div>
+              <div id="pos-oneriler"></div>
               <div class="cart-total" style="font-size:14px;font-weight:400;padding:6px 0;border-top:none">
                 <span>Ara Toplam</span><span id="pos-ara-toplam">0,00 TL</span>
               </div>
@@ -810,10 +892,11 @@
               ${satis.kazanilan_puan > 0 ? `<p class="form-ipucu">Kazanılan puan: <b>${satis.kazanilan_puan}</b></p>` : ''}
               ${uyariMetni}
             </div>
-            <div class="modal-actions"><button class="secondary" data-action="fatura">🧾 e-Arşiv fatura</button><button class="secondary" data-action="etiket">🏷️ Kullanım etiketi</button><button class="secondary" data-action="yazdir">Fiş Yazdır</button><button data-action="kapat">Tamam</button></div>
+            <div class="modal-actions" style="flex-wrap:wrap"><button class="secondary" data-action="not">📲 Kullanım notu gönder</button><button class="secondary" data-action="fatura">🧾 e-Arşiv fatura</button><button class="secondary" data-action="etiket">🏷️ Kullanım etiketi</button><button class="secondary" data-action="yazdir">Fiş Yazdır</button><button data-action="kapat">Tamam</button></div>
           `);
           modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
           modal.querySelector('[data-action="yazdir"]').addEventListener('click', () => window.print());
+          modal.querySelector('[data-action="not"]').addEventListener('click', () => hastaNotuGonder(satis.id));
           modal.querySelector('[data-action="fatura"]').addEventListener('click', () => {
             UI.closeModal(modal);
             EczamEArsiv.faturaAc(satis.id, musteriler.find((m) => m.id === Number(satis.musteri_id)) || null).catch((err) => UI.toast(err.message, 'error'));

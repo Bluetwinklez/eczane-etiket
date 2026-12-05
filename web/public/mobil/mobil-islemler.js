@@ -248,6 +248,7 @@ window.EczamEklenti = (M) => {
           )
           .join('')}</div>`
       : bos('Sepet boş. Ürün arayın ya da barkod okutun.');
+    sepetUyarilari(kalemler);
     kutu.querySelectorAll('[data-arti]').forEach((b) => (b.onclick = () => ((sepet.get(Number(b.dataset.arti)).adet += 1), sepetCiz())));
     kutu.querySelectorAll('[data-eksi]').forEach(
       (b) =>
@@ -297,8 +298,10 @@ window.EczamEklenti = (M) => {
           const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);font-size:26px;margin:0 0 6px">Satış tamamlandı ✓</h2>
             <div class="kart bg-yesil"><h2>Toplam</h2><div class="tutar">${tl(s.toplam_tutar)}</div><div class="fark">Fiş no #${s.id}</div></div>
             ${(s.uyarilar || []).map((u) => `<div class="hata-kutu" style="background:var(--sari)">${esc(u.mesaj || u)}</div>`).join('')}
-            <button class="hap siyah" id="hs-yeni" style="margin-top:14px">Yeni satış</button>`);
+            <button class="hap" id="hs-not" style="margin-top:14px;width:100%">📲 Hastaya kullanım notu gönder</button>
+            <button class="hap siyah" id="hs-yeni" style="margin-top:10px">Yeni satış</button>`);
           $('#hs-yeni', perde).onclick = () => (perde.remove(), sepetCiz());
+          $('#hs-not', perde).onclick = () => hastaNotu(s.id);
           sepetCiz();
         } catch (e) {
           tam.disabled = false;
@@ -306,6 +309,76 @@ window.EczamEklenti = (M) => {
           toast(hataMesaji(e) + ipucu);
         }
       };
+  }
+
+  // Sepet: etkilesim / mukerrer madde uyarilari ve urun rehberinden satis onerileri
+  let uyariSayaci = 0;
+  async function sepetUyarilari(kalemler) {
+    const kutu = $('#hs-sepet');
+    if (!kutu || !kalemler.length) return;
+    const sayac = ++uyariSayaci;
+    const ids = kalemler.map((k) => k.ilac.id);
+    const [etk, oneri] = await Promise.all([
+      post('/api/etkilesimler/kontrol', { ilac_ids: ids, musteri_id: sepetMusteri ? sepetMusteri.id : null }).catch(() => null),
+      post('/api/urun-rehberi/sepet', { ilac_ids: ids }).catch(() => [])
+    ]);
+    if (sayac !== uyariSayaci || !kutu.isConnected) return;
+    const uyarilar = etk
+      ? [
+          ...etk.etkilesimler.map((e) => `<b>${e.seviye === 'ciddi' ? 'Ciddi' : e.seviye === 'orta' ? 'Orta' : 'Hafif'} etkileşim:</b> ${esc(e.urun_a)} + ${esc(e.urun_b)}${e.aciklama ? ` — ${esc(e.aciklama)}` : ''}`),
+          ...etk.mukerrer.map((m) => `<b>Aynı etken madde:</b> ${esc(m.urun_a)} ve ${esc(m.urun_b)} (${esc(m.madde)})`),
+          ...etk.alerji.map((a) => `<b>Alerji notu:</b> ${esc(a.urun)} (${esc(a.madde)})`),
+          ...etk.hasta.map((h) => `<b>Hasta uyarısı:</b> ${esc(h.urun)} — ${esc(h.mesaj)}`)
+        ]
+      : [];
+    const ciddi = etk && etk.etkilesimler.some((e) => e.seviye === 'ciddi');
+    const oneriler = oneri.filter((u) => u.hastaya_sorun.length || u.oneriler.length);
+    kutu.insertAdjacentHTML(
+      'beforeend',
+      `${uyarilar.length ? `<div class="hata-kutu" style="background:${ciddi ? 'rgba(229,72,77,0.18)' : 'var(--sari)'};margin-top:10px">⚠️ ${uyarilar.join('<br>')}</div>` : ''}
+       ${
+         oneriler.length
+           ? `<details class="kart liste-kart rehber-bolumler" style="margin-top:10px" open><summary class="rehber-baslik" style="padding:12px 0;font-weight:800;cursor:pointer">💡 Satış önerileri</summary>${oneriler
+               .map(
+                 (u) => `<div style="padding-bottom:10px"><b>${esc(u.ad)}</b>${u.hastaya_sorun.length ? `<small class="rehber-alt">Hastaya sorun</small><ul class="rehber-liste">${u.hastaya_sorun.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+                   ${u.oneriler.length ? `<small class="rehber-alt">Birlikte önerin</small><div class="cipler">${u.oneriler.map((o) => o.urunler.map((x) => `<button type="button" class="hap" data-oneri="${x.id}">+ ${esc(x.ad)} · ${tl(x.satis_fiyati)}</button>`).join('')).join('')}</div>` : ''}</div>`
+               )
+               .join('')}</details>`
+           : ''
+       }`
+    );
+    kutu.querySelectorAll('[data-oneri]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        try {
+          const ilac = await get(`/api/ilaclar/${b.dataset.oneri}`);
+          const k = sepet.get(ilac.id);
+          if (k) k.adet += 1;
+          else sepet.set(ilac.id, { ilac, adet: 1 });
+          toast(`${ilac.ad} eklendi`);
+          sepetCiz();
+        } catch (e) {
+          toast(hataMesaji(e));
+        }
+      })
+    );
+  }
+
+  // Satis sonrasi kullanim notu: musterinin numarasi varsa WhatsApp, yoksa paylasim menusu
+  async function hastaNotu(satisId) {
+    try {
+      const n = await get(`/api/urun-rehberi/hasta-notu/${satisId}`);
+      let tel = String(n.telefon || '').replace(/\D/g, '');
+      if (/^0\d{10}$/.test(tel)) tel = '9' + tel;
+      else if (/^5\d{9}$/.test(tel)) tel = '90' + tel;
+      if (/^90\d{10}$/.test(tel)) return window.open(`https://wa.me/${tel}?text=${encodeURIComponent(n.metin)}`, '_blank');
+      if (navigator.share) await navigator.share({ text: n.metin });
+      else {
+        await navigator.clipboard.writeText(n.metin);
+        toast('Kopyalandı; mesaja yapıştırabilirsiniz');
+      }
+    } catch (e) {
+      if (e && e.name !== 'AbortError') toast(hataMesaji(e));
+    }
   }
 
   // Yeni musteri ekleme (musteriler ekrani ve musteri secici ortak)
