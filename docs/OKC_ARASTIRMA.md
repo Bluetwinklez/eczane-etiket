@@ -42,3 +42,9 @@ Model seçimi GİB’in onay listesinden başlar. ÖKC onayına ek olarak üreti
 ## Pilot kabulü
 
 Üretici marka, model ve yazılım sürümünü, test terminalini, onay ve kurulum yolunu belirledikten sonra bir şube ve bir terminalle başlanır. Ürün tutarı ve KDV eşleşmesi, nakit ve kart, iptal/iade, bağlantı kesintisi, zaman aşımı, yeniden sorgu ve Z raporu mutabakatı üreticiyle doğrulanır. Cihaz fiş numarası, terminal ve işlem kimliği Eczam satışına bağlanır. Aynı işlem için ikinci tahsilat veya ikinci fiş oluşmadığı gösterilir. Üretim cihazı, banka veya GİB ile işlem yapılmadan önce bu doğrulama tamamlanır.
+
+## İşlem takibi taslağı
+
+Eczam, satışa bağlı tek bir işlem anahtarı üretir ve cihaz çağrısından önce saklar. Yanıt kaybolursa ikinci tahsilat göndermez. Aynı anahtarla terminalin sonucu sorgulanır. Fiş numarasının satışa işlenmesi için yanıttaki terminal, işlem anahtarı ve tutarın kayıtla eşleşmesi gerekir. Deneme işlemi satışa fiş numarası yazmaz.
+
+Üretim adaptörü listesi boş başlar. Bir cihazın açılması için eczanedeki tam model, üreticinin yazılı entegrasyon koşulları ve cihaz üzerinde kabul testi gerekir. Üreticinin onayladığı işlem sırası ve mali veri kaynağı kesinleşmeden taslak yollar banko arayüzüne bağlanmaz.

@@ -215,6 +215,23 @@ function sutunEkleGerekirse(tablo, sutun, tanim) {
   }
 }
 
+sutunEkleGerekirse('satislar', 'okc_fis_no', 'TEXT');
+db.exec(`
+CREATE TABLE IF NOT EXISTS okc_islemleri (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sube_id INTEGER NOT NULL REFERENCES subeler(id),
+  satis_id INTEGER NOT NULL REFERENCES satislar(id),
+  anahtar TEXT NOT NULL,
+  terminal TEXT NOT NULL,
+  servis TEXT NOT NULL,
+  toplam_kurus INTEGER NOT NULL,
+  durum TEXT NOT NULL CHECK (durum IN ('gonderiliyor', 'belirsiz', 'onaylandi', 'reddedildi')),
+  fis_no TEXT,
+  zaman TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (sube_id, anahtar),
+  UNIQUE (satis_id)
+);
+`);
 sutunEkleGerekirse('satislar', 'ara_toplam', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('satislar', 'indirim_tutari', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('musteriler', 'grup_id', 'INTEGER REFERENCES musteri_gruplari(id) ON DELETE SET NULL');
