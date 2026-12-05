@@ -149,7 +149,7 @@ test('SMS: Netgsm ayarliysa gercekten gonderilir, hata kodu kaydedilir; telefon 
     istekler.push(new URL(url));
     return { ok: true, status: 200, text: async () => cevap };
   } });
-  Object.assign(process.env, { SMS_SAGLAYICI: 'netgsm', NETGSM_KULLANICI: '8501112233', NETGSM_SIFRE: 'gizli', NETGSM_BASLIK: 'ECZANE' });
+  Object.assign(process.env, { SMS_SAGLAYICI: 'netgsm', NETGSM_KULLANICI: '8501112233', NETGSM_SIFRE: 'gizli', NETGSM_BASLIK: 'ECZANE', NETGSM_YONTEM: 'get' });
   try {
     assert.equal((await admin.get('/api/sistem/durum')).data.sms, 'netgsm');
     const ilac = (await admin.post('/api/ilaclar', { ad: 'SMS Urunu', satis_fiyati: 5 })).data;
@@ -171,7 +171,7 @@ test('SMS: Netgsm ayarliysa gercekten gonderilir, hata kodu kaydedilir; telefon 
     assert.equal((await admin.post('/api/sistem/sms-test', { telefon: '123' })).status, 502);
     assert.equal((await kasiyer.post('/api/sistem/sms-test', { telefon: '05551112233' })).status, 403);
   } finally {
-    for (const k of ['SMS_SAGLAYICI', 'NETGSM_KULLANICI', 'NETGSM_SIFRE', 'NETGSM_BASLIK']) delete process.env[k];
+    for (const k of ['SMS_SAGLAYICI', 'NETGSM_KULLANICI', 'NETGSM_SIFRE', 'NETGSM_BASLIK', 'NETGSM_YONTEM']) delete process.env[k];
   }
 });
 

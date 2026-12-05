@@ -34,3 +34,59 @@ test('musteri ekrani: ozel karakterli yanlis anahtar 403 doner (500 degil)', asy
     await r.arrayBuffer();
   }
 });
+
+test('JSON ayar okuma: bozuk kayit bos nesne, yanlis tipteki alan varsayilan', () => {
+  const { nesneOku, tipliBirlestir } = require('../server/ayarJson');
+  for (const bozuk of ['', null, '{bozuk', 'null', '[1,2]', '"metin"', '5']) assert.deepEqual(nesneOku(bozuk), {}, String(bozuk));
+  assert.deepEqual(nesneOku('{"a":1}'), { a: 1 });
+  const V = { aktif: false, adres: '', saat: '21:00', sakla: 30, son: null };
+  assert.deepEqual(
+    tipliBirlestir(V, { aktif: 'evet', adres: 5, saat: '25:99', sakla: 1e999, son: { x: 1 }, ek: 'kalir' }, { saat: (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v) }),
+    { ...V, son: { x: 1 }, ek: 'kalir' }
+  );
+  assert.deepEqual(tipliBirlestir(V, { aktif: true, adres: 'a@b.c', saat: '08:30', sakla: 7 }), { aktif: true, adres: 'a@b.c', saat: '08:30', sakla: 7, son: null });
+  assert.equal(Object.hasOwn(tipliBirlestir(V, JSON.parse('{"__proto__":{"x":1}}')), '__proto__'), false);
+  assert.deepEqual(tipliBirlestir(V, [1, 2]), V);
+});
+
+test('bozuk kayitli ayarlar programi cokertmez, guvenli varsayilana doner', async () => {
+  const sadakat = require('../server/sadakat');
+  const gunSonu = require('../server/gunSonuOzeti');
+  const bulut = require('../server/bulutYedek');
+  const eArsiv = require('../server/eArsiv');
+
+  for (const bozuk of ['{bozuk', '{"kazanim_orani":-5,"puan_degeri":0}', '{"kazanim_orani":"1","puan_degeri":99,"aktif":"evet"}', '[]']) {
+    ayarYaz('sadakat_ayarlari', bozuk);
+    assert.deepEqual(sadakat.ayarlar(), { kazanim_orani: 1, puan_degeri: 0.01, aktif: true }, bozuk);
+  }
+  ayarYaz('sadakat_ayarlari', '{"kazanim_orani":2,"puan_degeri":0.05,"aktif":false}');
+  assert.deepEqual(sadakat.ayarlar(), { kazanim_orani: 2, puan_degeri: 0.05, aktif: false });
+  assert.equal((await admin.get('/api/musteriler/sadakat/ayarlar')).status, 200);
+  ayarYaz('sadakat_ayarlari', '');
+
+  ayarYaz('gun_sonu_eposta', '{"aktif":"1","saat":"99:99","adres":["x"]}');
+  const g = gunSonu.ayarlariOku ? gunSonu.ayarlariOku() : null;
+  if (g) assert.deepEqual([g.aktif, g.saat, g.adres], [false, '21:00', '']);
+  ayarYaz('gun_sonu_eposta', '');
+
+  ayarYaz('bulut_yedek', '{"aktif":true,"klasor":"C:/x","sakla":-3}');
+  assert.equal(bulut.ayarlar().sakla, 30);
+  assert.equal(bulut.ayarlar().aktif, true);
+  ayarYaz('bulut_yedek', '');
+
+  ayarYaz('okc:1', '{bozuk');
+  assert.equal((await admin.get('/api/okc/ayar')).data.mod, 'kapali');
+  ayarYaz('okc:1', '{"mod":"baska"}');
+  assert.equal((await admin.get('/api/okc/ayar')).data.mod, 'kapali');
+  ayarYaz('okc:1', '');
+
+  const eAnahtar = 'e_arsiv';
+  const once = eArsiv.ayarlar();
+  ayarYaz(eAnahtar, '{"kdv":"bozuk"}');
+  assert.deepEqual(eArsiv.ayarlar().kdv, once.kdv);
+});
+
+test('bozuk e-Arsiv ayari sonraki testleri etkilemesin diye temizlenir', () => {
+  ayarYaz('e_arsiv', '');
+  assert.ok(require('../server/eArsiv').ayarlar().kdv);
+});

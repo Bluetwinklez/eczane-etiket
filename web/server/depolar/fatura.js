@@ -11,7 +11,9 @@ function depoServisleri(testServisleri) {
 }
 function durum(sube, id, testServisleri) {
   const kayit = ayarOku(anahtar(sube, id));
-  const a = kayit ? JSON.parse(kayit) : { mod: 'kapali', servis: '' };
+  // Bozuk kayitta baglanti kapali sayilir
+  const okunan = require('../ayarJson').nesneOku(kayit);
+  const a = ['kapali', 'deneme', 'canli'].includes(okunan.mod) ? { ...okunan, servis: typeof okunan.servis === 'string' ? okunan.servis : '' } : { mod: 'kapali', servis: '' };
   const servisler = Object.keys(depoServisleri(testServisleri));
   return { ...a, servisler, canli_hazir: a.mod === 'canli' && servisler.includes(a.servis) };
 }

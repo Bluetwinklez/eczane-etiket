@@ -27,7 +27,8 @@ function durumBilgisi() {
 
 function bantlar() {
   try {
-    return JSON.parse(ayarOku('sgk_ek4a_bantlar') || '[]');
+    const liste = JSON.parse(ayarOku('sgk_ek4a_bantlar') || '[]');
+    return Array.isArray(liste) ? liste : [];
   } catch {
     return [];
   }

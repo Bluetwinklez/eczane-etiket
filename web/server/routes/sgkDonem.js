@@ -13,7 +13,9 @@ const TUTARLAR = ['toplam', 'odenecek', 'katilim_payi', 'eczane_indirimi'];
 
 function aliciOku(subeId) {
   const veri = ayarOku('sgk-fatura-alici:' + subeId);
-  return veri ? JSON.parse(veri) : null;
+  if (!veri) return null;
+  const a = require('../ayarJson').nesneOku(veri);
+  return Object.keys(a).length ? a : null;
 }
 
 router.param('donem', (req, res, next, donem) => {

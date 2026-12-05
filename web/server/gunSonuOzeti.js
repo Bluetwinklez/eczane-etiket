@@ -12,11 +12,8 @@ const tl = (n) => `${y2(n).toLocaleString('tr-TR', { minimumFractionDigits: 2, m
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function ayarlariOku() {
-  try {
-    return { ...VARSAYILAN, ...JSON.parse(ayarOku(AYAR) || '{}') };
-  } catch {
-    return { ...VARSAYILAN };
-  }
+  const { nesneOku, tipliBirlestir } = require('./ayarJson');
+  return tipliBirlestir(VARSAYILAN, nesneOku(ayarOku(AYAR)), { saat: (v) => /^([01]d|2[0-3]):[0-5]d$/.test(v) });
 }
 function ayarlariYaz(yeni) {
   const a = { ...ayarlariOku(), ...yeni };
