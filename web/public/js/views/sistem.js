@@ -99,6 +99,41 @@
       });
   }
 
+  async function faturaKlasoruKarti(kart) {
+    const ayar = await Api.get('/api/faturalar/klasor');
+    if (!kart.isConnected) return;
+    kart.innerHTML = `<h3>Gelen e-Fatura klasörü</h3>
+      <form data-fatura-klasor class="toolbar">
+        <label>Sunucudaki klasör <input name="yol" value="${UI.esc(ayar.yol)}" placeholder="Klasörün tam yolu" /></label>
+        <button type="submit">Kaydet</button>
+        ${ayar.aktif ? '<button type="button" class="secondary" data-klasor-tara>Şimdi tara</button>' : ''}
+      </form>
+      <p class="form-ipucu">XML ve ZIP dosyaları her dakika taranır. Boş bırakırsanız bu ayar kapanır.</p>
+      ${ayar.son ? `<p>Son tarama ${UI.tarih(ayar.son.tarih)} · ${ayar.son.alinan} alındı, ${ayar.son.tekrar} tekrar, ${ayar.son.hatali} hatalı, ${ayar.son.bekleyen} bekliyor.</p>` : ''}
+      ${ayar.son?.hata ? `<p class="form-ipucu">${UI.esc(ayar.son.hata)}</p>` : ''}`;
+    kart.querySelector('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await Api.put('/api/faturalar/klasor', { yol: e.target.elements.yol.value });
+        UI.toast('Fatura klasörü ayarı kaydedildi', 'success');
+        await faturaKlasoruKarti(kart);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
+    kart.querySelector('[data-klasor-tara]')?.addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      try {
+        const sonuc = await Api.post('/api/faturalar/klasor/tara');
+        UI.toast(sonuc.hata || 'Fatura klasörü tarandı', sonuc.hata ? 'error' : 'success');
+        await faturaKlasoruKarti(kart);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+        e.target.disabled = false;
+      }
+    });
+  }
+
   // Yedek sagligi: son yedegin yasi, dosyanin okunabilirligi, bulut kopyasi, disk alani
   async function yedekSaglikCiz() {
     const kart = document.getElementById('yedek-saglik');
@@ -198,6 +233,7 @@
           </tbody></table>
           ${yedekYasi === null || yedekYasi > 26 ? '<p class="form-ipucu">Son 26 saatte otomatik yedek alınmamış. <a href="#yedekleme">Yedekleme</a> sayfasından şimdi yedek alabilirsiniz.</p>' : ''}
         </div>
+        <div class="card" id="fatura-klasoru"></div>
         <div class="card" id="yedek-saglik"></div>
         <div class="card" id="ai-kart" hidden></div>
         <div class="card" id="gs-kart">
@@ -223,6 +259,7 @@
 
       aiKartiCiz();
       yedekSaglikCiz();
+      faturaKlasoruKarti(container.querySelector('#fatura-klasoru')).catch((err) => UI.toast(err.message, 'error'));
       const gs = await Api.get('/api/gun-sonu/ayar');
       document.getElementById('gs-adres').value = gs.adres || '';
       document.getElementById('gs-saat').value = gs.saat || '21:00';
