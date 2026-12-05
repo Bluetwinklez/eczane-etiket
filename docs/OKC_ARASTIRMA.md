@@ -45,6 +45,6 @@ Model seçimi GİB’in onay listesinden başlar. ÖKC onayına ek olarak üreti
 
 ## İşlem takibi taslağı
 
-Eczam, satışa bağlı tek bir işlem anahtarı üretir ve cihaz çağrısından önce saklar. Yanıt kaybolursa ikinci tahsilat göndermez. Aynı anahtarla terminalin sonucu sorgulanır. Fiş numarasının satışa işlenmesi için terminal onayı ve tutarın eşleşmesi gerekir. Deneme işlemi satışa fiş numarası yazmaz.
+Eczam, satışa bağlı tek bir işlem anahtarı üretir ve cihaz çağrısından önce saklar. Yanıt kaybolursa ikinci tahsilat göndermez. Aynı anahtarla terminalin sonucu sorgulanır. Fiş numarasının satışa işlenmesi için yanıttaki terminal, işlem anahtarı ve tutarın kayıtla eşleşmesi gerekir. Deneme işlemi satışa fiş numarası yazmaz.
 
 Üretim adaptörü listesi boş başlar. Bir cihazın açılması için eczanedeki tam model, üreticinin yazılı entegrasyon koşulları ve cihaz üzerinde kabul testi gerekir. Üreticinin onayladığı işlem sırası ve mali veri kaynağı kesinleşmeden taslak yollar banko arayüzüne bağlanmaz.

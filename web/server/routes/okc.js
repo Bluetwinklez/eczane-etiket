@@ -57,8 +57,9 @@ async function adaptoreSor(islem, fn) {
 
 function yanitiYaz(islem, yanit) {
   const fisNo = typeof yanit?.fisNo === 'string' && yanit.fisNo.trim() && yanit.fisNo.length <= 80 ? yanit.fisNo.trim() : null;
-  const onay = yanit?.durum === 'onaylandi' && fisNo && yanit.toplamKurus === islem.toplam_kurus && yanit.test !== true;
-  const durum = onay ? 'onaylandi' : yanit?.durum === 'reddedildi' ? 'reddedildi' : 'belirsiz';
+  const eslesiyor = yanit?.terminal === islem.terminal && yanit?.islemId === islem.anahtar && yanit?.test !== true;
+  const onay = eslesiyor && yanit.durum === 'onaylandi' && fisNo && yanit.toplamKurus === islem.toplam_kurus;
+  const durum = onay ? 'onaylandi' : eslesiyor && yanit.durum === 'reddedildi' ? 'reddedildi' : 'belirsiz';
   db.exec('BEGIN IMMEDIATE');
   try {
     const guncel = islemOku(islem.satis_id);

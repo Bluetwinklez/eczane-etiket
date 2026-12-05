@@ -24,6 +24,7 @@ test('onizleme kayit uretmez ve kopan cevap ikinci tahsilat yerine sorguyla esle
     assert.equal((await admin.get('/api/satislar/' + satis.id)).data.okc_fis_no, null);
     let gonderim = 0;
     let cihazaGiden;
+    let sorgu = 0;
     app.locals.okcTestAdaptorlari = { ornek: {
       async satisGonder(istek) {
         gonderim++;
@@ -33,7 +34,8 @@ test('onizleme kayit uretmez ve kopan cevap ikinci tahsilat yerine sorguyla esle
       async durumSorgula(terminal, islemId) {
         assert.equal(cihazaGiden.terminal, terminal);
         assert.equal(cihazaGiden.islemId, islemId);
-        return { durum: 'onaylandi', fisNo: 'FIS-123', toplamKurus: cihazaGiden.toplamKurus };
+        sorgu++;
+        return { terminal: sorgu === 1 ? 'yanlis-terminal' : terminal, islemId, durum: 'onaylandi', fisNo: 'FIS-123', toplamKurus: cihazaGiden.toplamKurus };
       }
     } };
     assert.equal((await admin.put('/api/okc/ayar', { mod: 'canli', terminal: 'terminal1', servis: 'ornek' })).status, 200);
@@ -42,6 +44,8 @@ test('onizleme kayit uretmez ve kopan cevap ikinci tahsilat yerine sorguyla esle
     assert.equal(ilk.data.durum, 'belirsiz');
     assert.equal((await eczaci.post(url + '/gonder')).data.anahtar, ilk.data.anahtar);
     assert.equal(gonderim, 1);
+    assert.equal((await eczaci.post(url + '/sorgula')).data.durum, 'belirsiz');
+    assert.equal((await admin.get('/api/satislar/' + satis.id)).data.okc_fis_no, null);
     const tek = await eczaci.post(url + '/sorgula');
     assert.equal(tek.data.durum, 'onaylandi');
     assert.equal((await admin.get('/api/satislar/' + satis.id)).data.okc_fis_no, 'FIS-123');
