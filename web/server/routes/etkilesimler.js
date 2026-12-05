@@ -11,7 +11,7 @@ router.get('/', (req, res) => {
 
 // Sepet (ve secildiyse musterinin son 90 gunluk alimlari) icin etkilesim kontrolu
 router.post('/kontrol', (req, res) => {
-  const ids = [...new Set((req.body.ilac_ids || []).map(Number).filter(Boolean))];
+  const ids = [...new Set((Array.isArray(req.body.ilac_ids) ? req.body.ilac_ids : []).map(Number).filter(Boolean))];
   const getir = db.prepare(
     `SELECT i.id, i.ad, i.etken_madde, i.gebelik_uyari, i.min_yas, i.yasli_uyari, COALESCE(b.atc_kodu, t.atc_kodu) AS atc_kodu
      FROM ilaclar i LEFT JOIN ilac_bilgi b ON b.ilac_id = i.id LEFT JOIN titck_ilaclar t ON t.barkod = i.barkod WHERE i.id = ?`

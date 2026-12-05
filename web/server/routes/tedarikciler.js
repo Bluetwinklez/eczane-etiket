@@ -131,7 +131,7 @@ router.get('/:id', (req, res) => {
 
 router.post('/', yonetici, (req, res) => {
   const { firma_adi, yetkili, telefon, email } = req.body;
-  if (!firma_adi || !firma_adi.trim()) return res.status(400).json({ error: 'Firma adı zorunludur' });
+  if (typeof firma_adi !== 'string' || !firma_adi.trim()) return res.status(400).json({ error: 'Firma adı zorunludur' });
   const vadeGun = vadeGunOku(req.body.vade_gun, 30);
   if (Number.isNaN(vadeGun)) return res.status(400).json({ error: 'Vade günü 0-365 arasında olmalı' });
 
@@ -148,7 +148,7 @@ router.put('/:id', yonetici, (req, res) => {
   if (!existing) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
 
   const { firma_adi, yetkili, telefon, email } = req.body;
-  if (!firma_adi || !firma_adi.trim()) return res.status(400).json({ error: 'Firma adı zorunludur' });
+  if (typeof firma_adi !== 'string' || !firma_adi.trim()) return res.status(400).json({ error: 'Firma adı zorunludur' });
   const vadeGun = vadeGunOku(req.body.vade_gun, existing.vade_gun);
   if (Number.isNaN(vadeGun)) return res.status(400).json({ error: 'Vade günü 0-365 arasında olmalı' });
 

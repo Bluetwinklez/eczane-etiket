@@ -217,6 +217,12 @@ router.get('/', (req, res) => {
 router.post('/', (req, res) => {
   const subeId = req.user.sube_id;
   const tarih = req.body.tarih || yerelGun();
+  // Gecersiz ya da ileri tarihli kapanis o gunun kasasini sonradan kapatilamaz hale getirir
+  if (typeof tarih !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(tarih) || Number.isNaN(Date.parse(tarih + 'T00:00:00Z')) ||
+      new Date(tarih + 'T00:00:00Z').toISOString().slice(0, 10) !== tarih) {
+    return res.status(400).json({ error: 'Kapanış tarihi geçersiz' });
+  }
+  if (tarih > yerelGun()) return res.status(400).json({ error: 'İleri tarihli kasa kapanışı yapılamaz' });
   const nakitSayilan = Number(req.body.nakit_sayilan);
   if (!Number.isFinite(nakitSayilan) || nakitSayilan < 0) {
     return res.status(400).json({ error: 'Geçerli bir sayılan nakit tutarı girin' });

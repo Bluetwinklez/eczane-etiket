@@ -30,7 +30,7 @@ function urunTipiAlanlar(tip) {
 }
 
 function alicilar(segment, kanal) {
-  const s = SEGMENTLER[segment];
+  const s = typeof segment === 'string' && Object.hasOwn(SEGMENTLER, segment) ? SEGMENTLER[segment] : null;
   if (!s) return null;
   const iletisim = kanal === 'sms' ? "m.telefon IS NOT NULL AND m.telefon != ''" : "m.email IS NOT NULL AND m.email != ''";
   return db.prepare(`SELECT m.* FROM musteriler m WHERE m.ileti_izni = 1 AND ${iletisim} AND ${s.sql} ORDER BY m.ad_soyad`).all();
