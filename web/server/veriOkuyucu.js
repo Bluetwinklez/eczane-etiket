@@ -1,0 +1,400 @@
+// Baska eczane programlarindan (Botanik, Farmakom vb.) alinan disa aktarma / yedek dosyalarini
+// tablo listesine cevirir: [{ kaynak, basliklar, satirlar }]. Desteklenen bicimler:
+// .xlsx, eski .xls (BIFF8), HTML/metin olarak kaydedilmis .xls, .csv/.txt, .dbf (dBase/FoxPro),
+// SQLite yedekleri (.db/.sqlite), SQL dokumleri (INSERT INTO ...), .json ve bunlari iceren .zip.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { DatabaseSync } = require('node:sqlite');
+const { xlsxOku, zipDosyalari, dosyaOkuIkili } = require('./xlsxOku');
+const { csvAyristir } = require('./csvIceAktar');
+
+const EN_FAZLA_SATIR = 100000;
+
+// ---- Metin kodlamasi: UTF-8 degilse Turkce Windows (1254) ya da DOS (857) ----
+const CP857 = { 0x80: 'Ç', 0x81: 'ü', 0x87: 'ç', 0x8d: 'ı', 0x94: 'ö', 0x98: 'İ', 0x99: 'Ö', 0x9a: 'Ü', 0x9e: 'Ş', 0x9f: 'ş', 0xa6: 'Ğ', 0xa7: 'ğ', 0x82: 'é', 0x83: 'â', 0x84: 'ä', 0x85: 'à', 0x88: 'ê', 0x8c: 'î', 0x93: 'ô', 0x96: 'û', 0xa0: 'á', 0xa1: 'í', 0xa2: 'ó', 0xa3: 'ú' };
+function metneCevir(buf, ipucu = null) {
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf.subarray(2));
+  if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) return buf.subarray(3).toString('utf8');
+  if (ipucu !== 'dos') {
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+    } catch {
+      /* UTF-8 degil */
+    }
+  }
+  // DOS (857) mu Windows (1254) mu: 857'ye ozgu Turkce bayt sayisi fazlaysa DOS
+  let dos = 0;
+  let win = 0;
+  for (const b of buf) {
+    if ([0x8d, 0x98, 0x9e, 0x9f, 0xa6, 0xa7, 0x81, 0x87, 0x94].includes(b)) dos++;
+    if ([0xfd, 0xdd, 0xfe, 0xde, 0xf0, 0xd0, 0xfc, 0xe7, 0xf6].includes(b)) win++;
+  }
+  if (ipucu === 'dos' || dos > win) {
+    let s = '';
+    for (const b of buf) s += b < 0x80 ? String.fromCharCode(b) : CP857[b] || '?';
+    return s;
+  }
+  return new TextDecoder('windows-1254').decode(buf);
+}
+
+// ---- Baslik satirini bul: ilk 15 satirda en cok dolu metin hucresi olan ----
+function tabloYap(kaynak, satirlar) {
+  const temiz = satirlar.filter((s) => Array.isArray(s) && s.some((h) => h !== null && h !== undefined && String(h).trim() !== ''));
+  if (temiz.length < 2) return null;
+  let enIyi = 0;
+  let puan = -1;
+  for (let i = 0; i < Math.min(15, temiz.length - 1); i++) {
+    const p = temiz[i].filter((h) => typeof h === 'string' && h.trim() && Number.isNaN(Number(h.replace(',', '.')))).length;
+    if (p > puan) (puan = p), (enIyi = i);
+  }
+  if (puan < 2) return null;
+  const basliklar = temiz[enIyi].map((h, i) => (h === null || h === undefined || String(h).trim() === '' ? `Sütun ${i + 1}` : String(h).trim()));
+  const govde = temiz.slice(enIyi + 1, enIyi + 1 + EN_FAZLA_SATIR).map((s) => basliklar.map((_, i) => (s[i] === undefined ? null : s[i])));
+  return { kaynak, basliklar, satirlar: govde };
+}
+
+// ---- Eski Excel (.xls, BIFF8): OLE bilesik dosyadan "Workbook" akisini oku ----
+function cfbAkis(buf, adlar) {
+  if (buf.readUInt32LE(0) !== 0xe011cfd0) return null;
+  const sektorBoyu = 1 << buf.readUInt16LE(30);
+  const kucukBoy = 1 << buf.readUInt16LE(32);
+  const sektor = (n) => 512 + n * sektorBoyu;
+  // FAT: baslik DIFAT'i (+ ek DIFAT sektorleri)
+  const difat = [];
+  for (let i = 0; i < 109; i++) difat.push(buf.readInt32LE(76 + i * 4));
+  let ek = buf.readInt32LE(68);
+  for (let g = 0; ek >= 0 && g < 1000; g++) {
+    const o = sektor(ek);
+    for (let i = 0; i < sektorBoyu / 4 - 1; i++) difat.push(buf.readInt32LE(o + i * 4));
+    ek = buf.readInt32LE(o + sektorBoyu - 4);
+  }
+  const fat = [];
+  for (const s of difat) {
+    if (s < 0) continue;
+    const o = sektor(s);
+    if (o + sektorBoyu > buf.length) break;
+    for (let i = 0; i < sektorBoyu / 4; i++) fat.push(buf.readInt32LE(o + i * 4));
+  }
+  const zincir = (bas, tablo, oku) => {
+    const parca = [];
+    for (let s = bas, g = 0; s >= 0 && g < 1e6; s = tablo[s], g++) parca.push(oku(s));
+    return Buffer.concat(parca);
+  };
+  const buyuk = (bas) => zincir(bas, fat, (s) => buf.subarray(sektor(s), sektor(s) + sektorBoyu));
+  const dizin = buyuk(buf.readInt32LE(48));
+  const girisler = [];
+  for (let o = 0; o + 128 <= dizin.length; o += 128) {
+    const uz = dizin.readUInt16LE(o + 64);
+    girisler.push({ ad: dizin.toString('utf16le', o, o + Math.max(0, uz - 2)), tur: dizin[o + 66], bas: dizin.readInt32LE(o + 116), boy: dizin.readUInt32LE(o + 120) });
+  }
+  const kok = girisler[0];
+  const hedef = girisler.find((g) => g.tur === 2 && adlar.includes(g.ad));
+  if (!hedef) return null;
+  if (hedef.boy >= buf.readUInt32LE(56)) return buyuk(hedef.bas).subarray(0, hedef.boy);
+  // Kucuk akis (mini FAT)
+  const miniFat = [];
+  const mf = buf.readInt32LE(60) >= 0 ? buyuk(buf.readInt32LE(60)) : Buffer.alloc(0);
+  for (let i = 0; i + 4 <= mf.length; i += 4) miniFat.push(mf.readInt32LE(i));
+  const kokVeri = buyuk(kok.bas);
+  return zincir(hedef.bas, miniFat, (s) => kokVeri.subarray(s * kucukBoy, (s + 1) * kucukBoy)).subarray(0, hedef.boy);
+}
+
+function xlsOku(buf) {
+  const wb = cfbAkis(buf, ['Workbook', 'Book']);
+  if (!wb) throw new Error('Eski Excel dosyası okunamadı');
+  const kayitlar = [];
+  for (let o = 0; o + 4 <= wb.length; ) {
+    const tur = wb.readUInt16LE(o);
+    const uz = wb.readUInt16LE(o + 2);
+    kayitlar.push({ tur, veri: wb.subarray(o + 4, o + 4 + uz), konum: o });
+    o += 4 + uz;
+  }
+  const rk = (v) => {
+    let n = v & 0x02 ? v >> 2 : Buffer.from([0, 0, 0, 0, ...[0, 8, 16, 24].map((k) => ((v & 0xfffffffc) >>> k) & 0xff)]).readDoubleLE(0);
+    if (v & 0x01) n /= 100;
+    return n;
+  };
+  // SST (CONTINUE kayitlariyla birlikte) - her CONTINUE basinda dizenin kodlama bayragi tekrarlanir
+  const sst = [];
+  const sstIdx = kayitlar.findIndex((k) => k.tur === 0x00fc);
+  if (sstIdx >= 0) {
+    const parcalar = [kayitlar[sstIdx].veri];
+    for (let i = sstIdx + 1; i < kayitlar.length && kayitlar[i].tur === 0x003c; i++) parcalar.push(kayitlar[i].veri);
+    let pi = 0;
+    let p = parcalar[0];
+    let o = 8;
+    const adet = p.readUInt32LE(4);
+    const ilerle = () => {
+      pi++;
+      p = parcalar[pi];
+      o = 0;
+    };
+    for (let n = 0; n < adet && p; n++) {
+      if (o >= p.length) ilerle();
+      if (!p) break;
+      const kar = p.readUInt16LE(o);
+      let bayrak = p[o + 2];
+      o += 3;
+      let rt = 0;
+      let ext = 0;
+      if (bayrak & 0x08) (rt = p.readUInt16LE(o)), (o += 2);
+      if (bayrak & 0x04) (ext = p.readUInt32LE(o)), (o += 4);
+      let s = '';
+      let kalan = kar;
+      while (kalan > 0 && p) {
+        if (o >= p.length) {
+          ilerle();
+          if (!p) break;
+          bayrak = p[0];
+          o = 1;
+        }
+        const genis = bayrak & 0x01;
+        const sigan = Math.min(kalan, Math.floor((p.length - o) / (genis ? 2 : 1)));
+        s += genis ? p.toString('utf16le', o, o + sigan * 2) : p.toString('latin1', o, o + sigan);
+        o += sigan * (genis ? 2 : 1);
+        kalan -= sigan;
+      }
+      // Bicim ve uzanti verisini atla (parcalar arasinda bolunebilir)
+      let atla = rt * 4 + ext;
+      while (atla > 0 && p) {
+        if (o >= p.length) ilerle();
+        if (!p) break;
+        const a = Math.min(atla, p.length - o);
+        o += a;
+        atla -= a;
+      }
+      sst.push(s);
+    }
+  }
+  // Kod sayfasi (8 bitlik dizeler icin)
+  const cp = kayitlar.find((k) => k.tur === 0x0042);
+  const kodSayfasi = cp ? cp.veri.readUInt16LE(0) : 1252;
+  const dar = (b) => (kodSayfasi === 1254 || kodSayfasi === 1252 ? new TextDecoder(`windows-${kodSayfasi}`).decode(b) : b.toString('latin1'));
+  const sayfalar = kayitlar
+    .filter((k) => k.tur === 0x0085)
+    .map((k) => {
+      const uz = k.veri[6];
+      const genis = k.veri[7] & 1;
+      return { bas: k.veri.readUInt32LE(0), ad: genis ? k.veri.toString('utf16le', 8, 8 + uz * 2) : dar(k.veri.subarray(8, 8 + uz)) };
+    });
+  const sonuc = [];
+  for (const sy of sayfalar) {
+    const satirlar = [];
+    const yaz = (r, c, v) => {
+      if (r > EN_FAZLA_SATIR) return;
+      (satirlar[r] = satirlar[r] || [])[c] = v;
+    };
+    let i = kayitlar.findIndex((k) => k.konum === sy.bas);
+    if (i < 0) continue;
+    for (i++; i < kayitlar.length && kayitlar[i].tur !== 0x000a; i++) {
+      const { tur, veri: v } = kayitlar[i];
+      if (tur === 0x00fd) yaz(v.readUInt16LE(0), v.readUInt16LE(2), sst[v.readUInt32LE(6)] ?? '');
+      else if (tur === 0x0203) yaz(v.readUInt16LE(0), v.readUInt16LE(2), v.readDoubleLE(6));
+      else if (tur === 0x027e) yaz(v.readUInt16LE(0), v.readUInt16LE(2), rk(v.readInt32LE(6)));
+      else if (tur === 0x00bd) {
+        const r = v.readUInt16LE(0);
+        const ilk = v.readUInt16LE(2);
+        for (let j = 0; 4 + j * 6 + 6 <= v.length - 2; j++) yaz(r, ilk + j, rk(v.readInt32LE(4 + j * 6 + 2)));
+      } else if (tur === 0x0204) {
+        const uz = v.readUInt16LE(6);
+        yaz(v.readUInt16LE(0), v.readUInt16LE(2), v[8] & 1 ? v.toString('utf16le', 9, 9 + uz * 2) : dar(v.subarray(9, 9 + uz)));
+      } else if (tur === 0x0006) {
+        // Formul: onbellekteki sayi (dize sonucu bir sonraki STRING kaydindadir)
+        if (v.readUInt16LE(12) !== 0xffff) yaz(v.readUInt16LE(0), v.readUInt16LE(2), v.readDoubleLE(6));
+        else if (v[6] === 0 && kayitlar[i + 1] && kayitlar[i + 1].tur === 0x0207) {
+          const s = kayitlar[i + 1].veri;
+          const uz = s.readUInt16LE(0);
+          yaz(v.readUInt16LE(0), v.readUInt16LE(2), s[2] & 1 ? s.toString('utf16le', 3, 3 + uz * 2) : dar(s.subarray(3, 3 + uz)));
+        }
+      }
+    }
+    sonuc.push({ ad: sy.ad, satirlar: Array.from(satirlar, (s) => s || []) });
+  }
+  return sonuc;
+}
+
+// ---- HTML tablosu (bircok program "xls" diye HTML kaydeder) ----
+function htmlOku(metin) {
+  const varliklar = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+  const coz = (s) =>
+    s
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, k) => (k[0] === '#' ? String.fromCodePoint(k[1].toLowerCase() === 'x' ? parseInt(k.slice(2), 16) : Number(k.slice(1))) : varliklar[k.toLowerCase()] ?? m))
+      .replace(/\s+/g, ' ')
+      .trim();
+  return [...metin.matchAll(/<table[\s\S]*?<\/table>/gi)].map((t, i) => ({
+    ad: `Tablo ${i + 1}`,
+    satirlar: [...t[0].matchAll(/<tr[\s\S]*?<\/tr>/gi)].map((tr) => [...tr[0].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((td) => coz(td[1])))
+  }));
+}
+
+// ---- dBase / FoxPro (.dbf) ----
+function dbfOku(buf) {
+  const kayitSayisi = buf.readUInt32LE(4);
+  const basBoy = buf.readUInt16LE(8);
+  const kayitBoy = buf.readUInt16LE(10);
+  const dil = buf[29];
+  const alanlar = [];
+  for (let o = 32; o + 32 <= basBoy && buf[o] !== 0x0d; o += 32) {
+    alanlar.push({ ad: buf.toString('latin1', o, o + 11).replace(/\0.*$/, '').trim(), tur: String.fromCharCode(buf[o + 11]), boy: buf[o + 16] });
+  }
+  // Dil surucusu: 0x6b/0x87 = Turkce DOS (857), 0x88/0xca = Windows 1254
+  const ipucu = [0x6b, 0x87, 0x02, 0x64].includes(dil) ? 'dos' : null;
+  const satirlar = [alanlar.map((a) => a.ad)];
+  for (let r = 0; r < Math.min(kayitSayisi, EN_FAZLA_SATIR); r++) {
+    const o = basBoy + r * kayitBoy;
+    if (o + kayitBoy > buf.length) break;
+    if (buf[o] === 0x2a) continue; // silinmis kayit
+    let k = o + 1;
+    const satir = [];
+    for (const a of alanlar) {
+      const ham = buf.subarray(k, k + a.boy);
+      k += a.boy;
+      const s = metneCevir(ham, ipucu).trim();
+      if (a.tur === 'N' || a.tur === 'F') satir.push(s === '' ? null : Number(s));
+      else if (a.tur === 'D') satir.push(/^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : null);
+      else if (a.tur === 'L') satir.push(/^[TtYy]/.test(s) ? 1 : 0);
+      else satir.push(s);
+    }
+    satirlar.push(satir);
+  }
+  return satirlar;
+}
+
+// ---- SQLite yedegi ----
+function sqliteOku(buf) {
+  const gecici = path.join(os.tmpdir(), `eczam-tasima-${process.pid}-${Date.now()}.db`);
+  fs.writeFileSync(gecici, buf);
+  try {
+    const vt = new DatabaseSync(gecici, { readOnly: true });
+    try {
+      const tablolar = vt.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all();
+      return tablolar.map(({ name }) => {
+        const kolonlar = vt.prepare(`PRAGMA table_info("${name.replace(/"/g, '""')}")`).all().map((k) => k.name);
+        const veri = vt.prepare(`SELECT * FROM "${name.replace(/"/g, '""')}" LIMIT ${EN_FAZLA_SATIR}`).all();
+        return { ad: name, satirlar: [kolonlar, ...veri.map((s) => kolonlar.map((k) => (s[k] instanceof Uint8Array ? null : s[k])))] };
+      });
+    } finally {
+      vt.close();
+    }
+  } finally {
+    fs.rmSync(gecici, { force: true });
+  }
+}
+
+// ---- SQL dokumu: INSERT INTO tablo (kolonlar) VALUES (...),(...); ----
+function sqlOku(metin) {
+  const tablolar = new Map();
+  const re = /INSERT\s+INTO\s+[`"[]?([\w.]+)[`"\]]?\s*(\(([^)]*)\))?\s*VALUES\s*/gi;
+  let m;
+  while ((m = re.exec(metin))) {
+    const ad = m[1].split('.').pop();
+    const kolonlar = m[3] ? m[3].split(',').map((k) => k.trim().replace(/^[`"[]|[`"\]]$/g, '')) : null;
+    if (!tablolar.has(ad)) tablolar.set(ad, { kolonlar, satirlar: [] });
+    const t = tablolar.get(ad);
+    let i = re.lastIndex;
+    // Deger gruplarini ayristir: ( 'a', 1, NULL ), ( ... ) ;
+    while (i < metin.length) {
+      while (/\s|,/.test(metin[i])) i++;
+      if (metin[i] !== '(') break;
+      i++;
+      const satir = [];
+      let deger = '';
+      let tirnak = false;
+      let tirnakliydi = false;
+      for (; i < metin.length; i++) {
+        const c = metin[i];
+        if (tirnak) {
+          if (c === '\\') (deger += metin[i + 1] === 'n' ? '\n' : metin[i + 1]), i++;
+          else if (c === "'" && metin[i + 1] === "'") (deger += "'"), i++;
+          else if (c === "'") tirnak = false;
+          else deger += c;
+        } else if (c === "'") (tirnak = true), (tirnakliydi = true);
+        else if (c === ',' || c === ')') {
+          const d = deger.trim();
+          satir.push(tirnakliydi ? deger : /^null$/i.test(d) ? null : d !== '' && !Number.isNaN(Number(d)) ? Number(d) : d.replace(/^N'/, ''));
+          deger = '';
+          tirnakliydi = false;
+          if (c === ')') {
+            i++;
+            break;
+          }
+        } else deger += c;
+      }
+      if (t.satirlar.length < EN_FAZLA_SATIR) t.satirlar.push(satir);
+    }
+    re.lastIndex = i;
+  }
+  return [...tablolar].map(([ad, t]) => ({ ad, satirlar: [t.kolonlar || (t.satirlar[0] || []).map((_, i) => `Sütun ${i + 1}`), ...t.satirlar] }));
+}
+
+const DESTEKLENMEYEN = {
+  bak: 'SQL Server yedeği (.bak) doğrudan okunamaz.',
+  mdb: 'Access veritabanı (.mdb/.accdb) doğrudan okunamaz.',
+  accdb: 'Access veritabanı (.mdb/.accdb) doğrudan okunamaz.',
+  fdb: 'Firebird veritabanı (.fdb/.gdb) doğrudan okunamaz.',
+  gdb: 'Firebird veritabanı (.fdb/.gdb) doğrudan okunamaz.',
+  mdf: 'SQL Server veri dosyası (.mdf) doğrudan okunamaz.',
+  rar: 'RAR arşivi açılamaz; dosyaları ZIP olarak sıkıştırın ya da ayrı ayrı yükleyin.',
+  '7z': '7z arşivi açılamaz; dosyaları ZIP olarak sıkıştırın ya da ayrı ayrı yükleyin.'
+};
+
+// Tek dosyayi tablolara cevirir; ZIP icindekileri ozyinelemeli acar
+function dosyadanTablolar(buf, ad, derinlik = 0) {
+  const uzanti = (path.extname(ad).slice(1) || '').toLowerCase();
+  const tablolar = [];
+  const uyarilar = [];
+  const ekle = (kaynak, satirlar) => {
+    const t = tabloYap(kaynak, satirlar);
+    if (t && t.satirlar.length) tablolar.push(t);
+  };
+  if (DESTEKLENMEYEN[uzanti]) return { tablolar, uyarilar: [`${ad}: ${DESTEKLENMEYEN[uzanti]} Programın listelerinden "Excel'e aktar" ile alınan dosyaları yükleyin.`] };
+  try {
+    const zipMi = buf.length > 4 && buf.readUInt32LE(0) === 0x04034b50;
+    if (zipMi && (uzanti === 'xlsx' || uzanti === 'xlsm' || (uzanti !== 'zip' && zipDosyalari(buf).has('xl/workbook.xml')))) {
+      for (const s of xlsxOku(buf)) ekle(`${ad} › ${s.ad}`, s.satirlar);
+    } else if (zipMi) {
+      if (derinlik > 2) return { tablolar, uyarilar: [`${ad}: iç içe arşiv çok derin`] };
+      for (const [icAd] of zipDosyalari(buf)) {
+        if (icAd.endsWith('/')) continue;
+        const ic = dosyaOkuIkili(buf, zipDosyalari(buf), icAd);
+        if (!ic) continue;
+        const r = dosyadanTablolar(ic, `${ad} › ${icAd}`, derinlik + 1);
+        tablolar.push(...r.tablolar);
+        uyarilar.push(...r.uyarilar);
+      }
+    } else if (buf.length > 8 && buf.readUInt32LE(0) === 0xe011cfd0) {
+      for (const s of xlsOku(buf)) ekle(`${ad} › ${s.ad}`, s.satirlar);
+    } else if (buf.subarray(0, 16).toString('latin1') === 'SQLite format 3\0') {
+      for (const s of sqliteOku(buf)) ekle(`${ad} › ${s.ad}`, s.satirlar);
+    } else if (uzanti === 'dbf' || ([0x03, 0x30, 0x31, 0x83, 0x8b, 0xf5].includes(buf[0]) && buf.length > 32 && buf.readUInt16LE(8) > 32 && (buf.readUInt16LE(8) - 33) % 32 === 0 && uzanti !== 'csv' && uzanti !== 'txt')) {
+      ekle(ad, dbfOku(buf));
+    } else {
+      const metin = metneCevir(buf);
+      if (/^\s*[[{]/.test(metin) && uzanti !== 'csv') {
+        const v = JSON.parse(metin);
+        const listeler = Array.isArray(v) ? [['veri', v]] : Object.entries(v).filter(([, x]) => Array.isArray(x));
+        for (const [k, l] of listeler) {
+          const nesneler = l.filter((x) => x && typeof x === 'object' && !Array.isArray(x));
+          if (!nesneler.length) continue;
+          const kolonlar = [...new Set(nesneler.flatMap((x) => Object.keys(x)))];
+          ekle(`${ad} › ${k}`, [kolonlar, ...nesneler.map((x) => kolonlar.map((c) => (x[c] !== null && typeof x[c] === 'object' ? JSON.stringify(x[c]) : x[c])))]);
+        }
+      } else if (/<table/i.test(metin.slice(0, 200000))) {
+        for (const t of htmlOku(metin)) ekle(`${ad} › ${t.ad}`, t.satirlar);
+      } else if (/INSERT\s+INTO/i.test(metin.slice(0, 2000000)) && (uzanti === 'sql' || !/[;\t,]/.test(metin.split('\n')[0]))) {
+        for (const t of sqlOku(metin)) ekle(`${ad} › ${t.ad}`, t.satirlar);
+      } else {
+        ekle(ad, csvAyristir(metin));
+      }
+    }
+  } catch (err) {
+    uyarilar.push(`${ad}: okunamadı (${err.message})`);
+  }
+  if (!tablolar.length && !uyarilar.length) uyarilar.push(`${ad}: içinde tablo bulunamadı`);
+  return { tablolar, uyarilar };
+}
+
+module.exports = { dosyadanTablolar, metneCevir, xlsOku, dbfOku, sqlOku, htmlOku, tabloYap };

@@ -77,6 +77,14 @@ router.get('/durum', requireRole('admin'), (req, res) => {
   });
 });
 
+// ---- Kurulum kontrol listesi ve yedek sagligi (yonetici) ----
+router.get('/kurulum', requireRole('admin'), (req, res) => {
+  const liste = require('../kurulum').kontroller();
+  const zorunlu = liste.filter((x) => !x.istege_bagli);
+  res.json({ adimlar: liste, tamamlanan: zorunlu.filter((x) => x.tamam).length, toplam: zorunlu.length });
+});
+router.get('/yedek-saglik', requireRole('admin'), (req, res) => res.json(require('../kurulum').yedekSaglik()));
+
 // ---- Destek: hata raporu, tarayici hatasi kaydi, guncelleme kontrolu ----
 router.get('/surum', (req, res) => res.json({ ...surumBilgisi(), node: process.version, platform: process.platform }));
 

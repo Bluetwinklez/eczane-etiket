@@ -1,0 +1,204 @@
+// Veri tasima sihirbazi: baska eczane programlarindan alinan Excel / CSV / DBF / yedek dosyalarini
+// analiz eder, tur ve sutun eslesmesini gosterir, onizleme ile kac kaydin eklenecegini soyler ve aktarir.
+(function () {
+  const ALAN_ADI = {
+    ad: 'Ürün adı', barkod: 'Barkod', satis_fiyati: 'Satış fiyatı (PSF)', alis_fiyati: 'Alış fiyatı', stok: 'Stok adedi', kategori: 'Kategori', uretici: 'Üretici / firma',
+    etken_madde: 'Etken madde', receteli: 'Reçeteli mi', recete_turu: 'Reçete türü', kritik_stok: 'Kritik stok', skt: 'SKT', raf_konumu: 'Raf yeri', parti_no: 'Parti no',
+    ad_soyad: 'Ad soyad', soyad: 'Soyad', tc_no: 'TC kimlik no', telefon: 'Telefon', email: 'E-posta', adres: 'Adres', dogum_tarihi: 'Doğum tarihi', saglik_notu: 'Not / sağlık notu',
+    bakiye: 'Bakiye (devir)', firma_adi: 'Firma adı', vergi_no: 'Vergi no', yetkili: 'Yetkili', vade_gun: 'Vade (gün)'
+  };
+  const TUR = { urun: '💊 Ürün / stok', musteri: '👤 Müşteri / hasta', tedarikci: '🏭 Tedarikçi / depo', atla: '— Aktarma —' };
+  let durum = { token: null, tablolar: [], alanlar: null, uyarilar: [] };
+
+  const alanSecenek = (tur, secili) =>
+    `<option value="">—</option>${(durum.alanlar[tur] || [])
+      .filter((a) => !(tur === 'musteri' && a === 'ad'))
+      .map((a) => `<option value="${a}" ${secili === a ? 'selected' : ''}>${UI.esc(ALAN_ADI[a] || a)}</option>`)
+      .join('')}`;
+
+  function tabloKarti(t) {
+    const tur = t.secilen_tur || t.tur;
+    const es = t.secilen_eslestirme || t.eslestirme;
+    return `<div class="card" data-tablo="${t.id}" style="margin-bottom:12px">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <b style="flex:1 1 260px">${UI.esc(t.kaynak)} <span class="form-ipucu">· ${t.satir_sayisi.toLocaleString('tr-TR')} satır</span></b>
+        <select data-tur style="width:auto">${Object.entries(TUR).map(([k, e]) => `<option value="${k}" ${tur === k ? 'selected' : ''}>${e}</option>`).join('')}</select>
+      </div>
+      ${
+        tur === 'atla'
+          ? '<p class="form-ipucu">Bu tablo aktarılmayacak.</p>'
+          : `<div class="tablo-kaydir" style="margin-top:8px"><table class="vt-tablo"><thead><tr>${t.basliklar
+              .map((b, i) => `<th><div class="form-ipucu" style="font-weight:600">${UI.esc(b)}</div><select data-kolon="${i}" class="${es[i] ? 'vt-esli' : ''}">${alanSecenek(tur, es[i])}</select></th>`)
+              .join('')}</tr></thead>
+            <tbody>${t.ornek.map((s) => `<tr>${s.map((h) => `<td>${UI.esc(h === null ? '' : String(h).slice(0, 40))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+            <div class="form-ipucu" data-onizleme style="margin-top:6px"></div>`
+      }
+    </div>`;
+  }
+
+  async function onizle(container, t) {
+    const kutu = container.querySelector(`[data-tablo="${t.id}"] [data-onizleme]`);
+    const tur = t.secilen_tur || t.tur;
+    if (!kutu || tur === 'atla') return;
+    kutu.textContent = 'Hesaplanıyor…';
+    try {
+      const r = await Api.post('/api/veri-tasima/onizle', { token: durum.token, id: t.id, tur, eslestirme: t.secilen_eslestirme || t.eslestirme, ...secenekler(container) });
+      kutu.innerHTML = `Aktarılınca: <b>${r.eklendi.toLocaleString('tr-TR')}</b> yeni kayıt, <b>${r.guncellendi.toLocaleString('tr-TR')}</b> mevcut kayıtla eşleşir${r.atlandi ? `, ${r.atlandi} satır atlanır (boş / tekrar)` : ''}.`;
+    } catch (err) {
+      kutu.innerHTML = `<span style="color:var(--danger)">${UI.esc(err.message)}</span>`;
+    }
+  }
+  const secenekler = (c) => ({
+    stok_uzerine_yaz: (c.querySelector('#vt-stok') || {}).value !== 'ekle',
+    fiyat_guncelle: Boolean((c.querySelector('#vt-fiyat') || {}).checked)
+  });
+
+  async function dosyalariYukle(container, dosyalar) {
+    const durumKutu = container.querySelector('#vt-durum');
+    for (const [i, d] of [...dosyalar].entries()) {
+      durumKutu.textContent = `Okunuyor: ${d.name} (${i + 1}/${dosyalar.length})…`;
+      try {
+        const res = await fetch(`/api/veri-tasima/analiz?ad=${encodeURIComponent(d.name)}${durum.token ? `&token=${durum.token}` : ''}`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: d
+        });
+        const v = await res.json();
+        if (!res.ok) throw new Error(v.error || 'Dosya okunamadı');
+        durum.token = v.token;
+        durum.tablolar.push(...v.tablolar);
+        durum.uyarilar.push(...v.uyarilar);
+      } catch (err) {
+        durum.uyarilar.push(`${d.name}: ${err.message}`);
+      }
+    }
+    durumKutu.textContent = '';
+    ciz(container);
+  }
+
+  function ciz(container) {
+    const govde = container.querySelector('#vt-govde');
+    govde.innerHTML = `
+      ${durum.uyarilar.length ? `<div class="card" style="border-left:4px solid var(--warning);margin-bottom:12px">${durum.uyarilar.map((u) => `<div>• ${UI.esc(u)}</div>`).join('')}</div>` : ''}
+      ${
+        durum.tablolar.length
+          ? `<div class="card" style="margin-bottom:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center">
+              <b style="flex:1">${durum.tablolar.length} tablo bulundu. Türünü ve sütunlarını kontrol edin; yanlış eşleşen sütunu değiştirin.</b>
+              <label style="margin:0">Stok <select id="vt-stok" style="width:auto"><option value="yaz">Dosyadaki stok olsun (üzerine yaz)</option><option value="ekle">Mevcut stoğa ekle</option></select></label>
+              <label style="margin:0"><input type="checkbox" id="vt-fiyat" style="width:auto" checked /> Mevcut ürünlerin fiyatlarını güncelle</label>
+              <button id="vt-aktar">⬇ Seçilenleri aktar</button>
+            </div>
+            ${durum.tablolar.map(tabloKarti).join('')}`
+          : ''
+      }`;
+    for (const t of durum.tablolar) onizle(container, t);
+    govde.querySelectorAll('[data-tablo]').forEach((kart) => {
+      const t = durum.tablolar.find((x) => x.id === Number(kart.dataset.tablo));
+      kart.querySelector('[data-tur]').addEventListener('change', (e) => {
+        t.secilen_tur = e.target.value;
+        // Tur degisince o turun onerilen eslesmesi kullanilir
+        t.secilen_eslestirme = e.target.value === 'atla' ? {} : { ...t.oneriler[e.target.value] };
+        ciz(container);
+      });
+      kart.querySelectorAll('[data-kolon]').forEach((sel) =>
+        sel.addEventListener('change', () => {
+          const es = { ...(t.secilen_eslestirme || t.eslestirme) };
+          // Ayni alan iki sutuna verilemez
+          for (const k of Object.keys(es)) if (es[k] === sel.value) delete es[k];
+          if (sel.value) es[sel.dataset.kolon] = sel.value;
+          else delete es[sel.dataset.kolon];
+          t.secilen_eslestirme = es;
+          kart.querySelectorAll('[data-kolon]').forEach((s2) => {
+            s2.value = es[s2.dataset.kolon] || '';
+            s2.classList.toggle('vt-esli', Boolean(es[s2.dataset.kolon]));
+          });
+          onizle(container, t);
+        })
+      );
+    });
+    const tekrar = () => durum.tablolar.forEach((t) => onizle(container, t));
+    const stokSec = govde.querySelector('#vt-stok');
+    if (stokSec) stokSec.addEventListener('change', tekrar);
+    const fiyat = govde.querySelector('#vt-fiyat');
+    if (fiyat) fiyat.addEventListener('change', tekrar);
+    const aktar = govde.querySelector('#vt-aktar');
+    if (aktar)
+      aktar.addEventListener('click', async () => {
+        const islemler = durum.tablolar
+          .filter((t) => (t.secilen_tur || t.tur) !== 'atla')
+          .map((t) => ({ id: t.id, tur: t.secilen_tur || t.tur, eslestirme: t.secilen_eslestirme || t.eslestirme }));
+        if (!islemler.length) return UI.toast('Aktarılacak tablo yok', 'error');
+        if (!(await UI.confirmSil(`${islemler.length} tablo aktarılacak. Aktarımdan önce Yedekleme sayfasından yedek almanız önerilir. Devam edilsin mi?`))) return;
+        aktar.disabled = true;
+        aktar.textContent = 'Aktarılıyor…';
+        try {
+          const r = await Api.post('/api/veri-tasima/aktar', { token: durum.token, islemler, ...secenekler(container) });
+          sonucGoster(r.sonuclar);
+          durum = { ...durum, tablolar: [], uyarilar: [], token: null };
+          ciz(container);
+        } catch (err) {
+          UI.toast(err.message, 'error');
+          aktar.disabled = false;
+          aktar.textContent = '⬇ Seçilenleri aktar';
+        }
+      });
+  }
+
+  function sonucGoster(sonuclar) {
+    const m = UI.openModal(`<h3 class="modal-genis">✅ Aktarım tamamlandı</h3>
+      <div class="tablo-kaydir"><table><thead><tr><th>Tablo</th><th>Tür</th><th class="num">Yeni</th><th class="num">Güncellenen</th><th class="num">Atlanan</th><th>Ek</th></tr></thead><tbody>
+      ${sonuclar
+        .map(
+          (s) => `<tr><td>${UI.esc(s.kaynak)}</td><td>${TUR[s.tur]}</td>${
+            s.hata
+              ? `<td colspan="4" style="color:var(--danger)">${UI.esc(s.hata)}</td>`
+              : `<td class="num">${s.eklendi}</td><td class="num">${s.guncellendi}</td><td class="num">${s.atlandi}</td>
+                <td>${s.stok_girisi ? `Stok farkı (net): ${s.stok_girisi > 0 ? '+' : ''}${s.stok_girisi} adet` : ''}${s.bakiye_aktarilan ? `Devir bakiyesi: ${UI.tl(s.bakiye_aktarilan)}` : ''}${s.hatalar && s.hatalar.length ? `<br><small style="color:var(--warning)">${s.hatalar.slice(0, 5).map(UI.esc).join('<br>')}</small>` : ''}</td>`
+          }</tr>`
+        )
+        .join('')}</tbody></table></div>
+      <div class="modal-actions"><button data-action="kapat">Tamam</button></div>`);
+    m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+  }
+
+  const view = {
+    async render(container) {
+      if (!durum.alanlar) durum.alanlar = (await Api.get('/api/veri-tasima/alanlar')).alanlar;
+      container.innerHTML = `
+        <div class="card" style="margin-bottom:12px">
+          <h3 style="margin-top:0">Başka programdan veri taşı</h3>
+          <p>Botanik, Farmakom ve benzeri eczane programlarından ya da Excel listelerinizden <b>ürün/stok</b>, <b>müşteri/hasta (veresiye bakiyesiyle)</b> ve <b>tedarikçi/depo (borç bakiyesiyle)</b> bilgilerini tekrar yazmadan aktarın. Dosyanın türü ve sütunları otomatik tanınır; aynı kayıt barkod, TC, telefon, vergi no ya da adla eşleşir, tekrar aktarımda kopya oluşmaz.</p>
+          <label class="vt-birak" id="vt-birak">
+            <input type="file" id="vt-dosya" multiple hidden accept=".xlsx,.xlsm,.xls,.csv,.txt,.dbf,.zip,.json,.sql,.db,.sqlite,.s3db,.htm,.html" />
+            <b>📂 Dosyaları buraya sürükleyin ya da tıklayıp seçin</b>
+            <span class="form-ipucu">Excel (.xlsx, eski .xls), CSV/TXT, dBase (.dbf), SQLite yedeği (.db), SQL dökümü (.sql), JSON ve bunları içeren .zip · birden fazla dosya seçilebilir</span>
+          </label>
+          <div id="vt-durum" class="form-ipucu" style="margin-top:8px"></div>
+          <details style="margin-top:10px"><summary><b>Eski programdan dosya nasıl alınır?</b></summary>
+            <ol class="form-ipucu" style="margin:8px 0 0 18px;padding:0;line-height:1.7">
+              <li>Eski programda <b>stok / ilaç listesi</b>, <b>hasta / müşteri (cari) listesi</b> ve <b>depo / firma listesi</b> ekranlarını açın.</li>
+              <li>Listeyi tümüyle gösterip <b>Excel'e aktar</b> (ya da Yazdır → Excel / Dosyaya kaydet) ile kaydedin. Hangi sütunların geldiği önemli değil; burada eşleştirilir.</li>
+              <li>Programın klasöründeki <b>.dbf</b> dosyaları ya da yedek klasöründeki <b>.db / .sql / .zip</b> yedekleri de doğrudan yüklenebilir.</li>
+              <li>SQL Server (.bak), Access (.mdb) ve Firebird (.fdb) yedekleri doğrudan okunamaz; bu durumda listeleri Excel'e aktarın ya da programın destek hattından "Excel/CSV dışa aktarım" isteyin.</li>
+            </ol></details>
+        </div>
+        <div id="vt-govde"></div>`;
+      const girdi = container.querySelector('#vt-dosya');
+      const birak = container.querySelector('#vt-birak');
+      girdi.addEventListener('change', () => girdi.files.length && dosyalariYukle(container, girdi.files).then(() => (girdi.value = '')));
+      birak.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        birak.classList.add('uzerinde');
+      });
+      birak.addEventListener('dragleave', () => birak.classList.remove('uzerinde'));
+      birak.addEventListener('drop', (e) => {
+        e.preventDefault();
+        birak.classList.remove('uzerinde');
+        if (e.dataTransfer.files.length) dosyalariYukle(container, e.dataTransfer.files);
+      });
+      ciz(container);
+    }
+  };
+  Views.veriTasima = view;
+})();
