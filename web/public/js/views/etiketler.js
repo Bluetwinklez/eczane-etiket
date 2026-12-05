@@ -40,10 +40,10 @@
       ? liste
           .map(
             (i) => `<tr>
-              <td><input type="checkbox" class="et-sec" data-id="${i.id}" style="width:auto" ${secim.has(i.id) ? 'checked' : ''} /></td>
+              <td><input type="checkbox" class="et-sec" data-id="${i.id}" aria-label="${UI.esc(i.ad)}: etiket bas" style="width:auto" ${secim.has(i.id) ? 'checked' : ''} /></td>
               <td>${UI.esc(i.ad)} ${i.fiyat_degisti ? '<span class="badge warn">Fiyat değişti</span>' : ''}</td>
               <td class="num">${UI.tl(i.satis_fiyati)}</td>
-              <td class="num"><input type="number" min="1" max="99" class="et-adet" data-id="${i.id}" value="${secim.get(i.id) || 1}" style="width:64px" /></td>
+              <td class="num"><input type="number" min="1" max="99" class="et-adet" data-id="${i.id}" aria-label="${UI.esc(i.ad)}: etiket adedi" value="${secim.get(i.id) || 1}" style="width:64px" /></td>
             </tr>`
           )
           .join('')
@@ -82,11 +82,11 @@
           <div class="card etiket-panel">
             <h3>Ürün Seçimi</h3>
             <div class="form-grid">
-              <div><input id="et-ara" placeholder="Ürün adı veya barkod..." /></div>
-              <div><select id="et-tip"><option value="">Tüm tipler</option>${Object.entries(UI.URUN_TIPLERI).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
+              <div><input id="et-ara" aria-label="Ürün ara" placeholder="Ürün adı veya barkod..." /></div>
+              <div><select id="et-tip" aria-label="Ürün tipi"><option value="">Tüm tipler</option>${Object.entries(UI.URUN_TIPLERI).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
             </div>
             <label><input type="checkbox" id="et-degisen" style="width:auto" /> Yalnızca son
-              <select id="et-gun" style="width:auto;display:inline-block"><option value="1">1</option><option value="7" selected>7</option><option value="30">30</option></select>
+              <select id="et-gun" aria-label="Gün sayısı" style="width:auto;display:inline-block"><option value="1">1</option><option value="7" selected>7</option><option value="30">30</option></select>
               günde fiyatı değişenler</label>
             <div style="margin:8px 0"><button class="secondary" id="et-hepsi">Sayfadakilerin hepsini seç</button> <button class="secondary" id="et-temizle">Seçimi temizle</button></div>
             <div class="tablo-kaydir" style="max-height:55vh;overflow-y:auto">
@@ -96,7 +96,7 @@
           </div>
           <div class="card">
             <div class="toolbar" style="margin:0 0 10px">
-              <select id="et-boyut" style="max-width:200px">${Object.entries(BOYUTLAR).map(([v, b]) => `<option value="${v}" ${v === 'orta' ? 'selected' : ''}>${b.ad}</option>`).join('')}</select>
+              <select id="et-boyut" aria-label="Etiket boyutu" style="max-width:200px">${Object.entries(BOYUTLAR).map(([v, b]) => `<option value="${v}" ${v === 'orta' ? 'selected' : ''}>${b.ad}</option>`).join('')}</select>
               <span id="et-sayac" class="form-ipucu" style="margin:0"></span>
               <div class="spacer"></div>
               <button id="et-yazdir">🖨️ Yazdır</button>
@@ -176,12 +176,12 @@
         const farklar = await Api.get('/api/fiyat-listesi/farklar?limit=100&offset=' + offset);
         hedef.innerHTML = farklar.length
           ? `<p style="margin:0 0 6px">Bu sayfada liste fiyatı farklı <b>${farklar.length} ürün</b>.</p>
-            <div class="tablo-kaydir" style="max-height:40vh;overflow-y:auto"><table><thead><tr><th><input type="checkbox" id="fl-hepsi" checked style="width:auto" /></th><th>Ürün</th><th class="num">Satış</th><th class="num">Liste (PSF)</th><th class="num">Fark</th><th>Liste tarihi</th></tr></thead><tbody>
-            ${farklar.map((f) => `<tr><td><input type="checkbox" class="fl-sec" value="${f.id}" checked style="width:auto" /></td><td>${UI.esc(f.ad)}</td><td class="num">${UI.tl(f.satis_fiyati)}</td><td class="num"><b>${UI.tl(f.liste_psf)}</b></td>
+            <div class="tablo-kaydir" style="max-height:40vh;overflow-y:auto"><table><thead><tr><th><input type="checkbox" id="fl-hepsi" aria-label="Tümünü seç" checked style="width:auto" /></th><th>Ürün</th><th class="num">Satış</th><th class="num">Liste (PSF)</th><th class="num">Fark</th><th>Liste tarihi</th></tr></thead><tbody>
+            ${farklar.map((f) => `<tr><td><input type="checkbox" class="fl-sec" value="${f.id}" aria-label="${UI.esc(f.ad)}: fiyatı uygula" checked style="width:auto" /></td><td>${UI.esc(f.ad)}</td><td class="num">${UI.tl(f.satis_fiyati)}</td><td class="num"><b>${UI.tl(f.liste_psf)}</b></td>
               <td class="num"><span class="badge ${f.fark > 0 ? 'warn' : 'ok'}">${f.fark > 0 ? '+' : ''}${UI.tl(f.fark)}${f.yuzde != null ? ` (%${f.yuzde.toLocaleString('tr-TR')})` : ''}</span></td><td>${UI.esc(f.tarih)}</td></tr>`).join('')}
             </tbody></table></div>
             <div class="toolbar" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button id="fl-uygula">Seçilenleri satış fiyatına uygula ve etiketlerini seç</button>
-              <span class="form-ipucu">ya da zam/indirim gününde:</span><input type="date" id="fl-tarih" style="width:auto" /><button class="secondary" id="fl-planla">O gün uygula</button></div>`
+              <span class="form-ipucu">ya da zam/indirim gününde:</span><input type="date" id="fl-tarih" aria-label="Uygulama tarihi" style="width:auto" /><button class="secondary" id="fl-planla">O gün uygula</button></div>`
           : '<p class="form-ipucu" style="margin:0">Satış fiyatları yüklenen liste ile uyumlu.</p>';
         hedef.insertAdjacentHTML('beforeend', `<div class="toolbar"><button class="secondary" id="fl-once" ${offset ? '' : 'disabled'}>Önceki</button><button class="secondary" id="fl-sonra" ${farklar.length === 100 ? '' : 'disabled'}>Sonraki</button></div>`);
         const ac = (sayfa) => farklariCiz(sayfa).catch(err => UI.toast(err.message, 'error'));

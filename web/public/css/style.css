@@ -1048,3 +1048,16 @@ kbd {
   outline: 2px solid var(--primary); outline-offset: 3px;
 }
 .pos-urun-sec.secondary { background: transparent; border: 0; box-shadow: none; color: inherit; padding: 3px 5px; text-align: left; }
+
+/* Tablo satirindaki "Diğer" menusu */
+.satir-menu { display: inline-block; margin-left: 4px; }
+.satir-menu > summary { list-style: none; display: inline-block; cursor: pointer; padding: 5px 12px; font-size: 12px; font-weight: 600; user-select: none; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-pill); }
+.satir-menu > summary:hover { background: var(--surface-2); border-color: var(--text-meta); }
+.satir-menu > summary:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.satir-menu > summary::-webkit-details-marker { display: none; }
+.satir-menu[open] > summary { background: var(--surface-2); border-color: var(--text-meta); }
+.satir-menu-liste {
+  position: fixed; z-index: 60; display: flex; flex-direction: column; gap: 4px; min-width: 170px; padding: 8px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-lg);
+}
+.actions-col .satir-menu-liste button { margin: 0; padding: 8px 12px; font-size: 13px; text-align: left; border-radius: var(--radius-sm); }
