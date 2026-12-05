@@ -172,12 +172,13 @@
 
   // Bitmek uzere olan urunler, en ucuza alinan depoya gore gruplanmis taslak siparisler
   async function otomatikSiparis(container, tedarikciler, gun = 7) {
-    let v;
+    let v, depolar;
     try {
-      v = await Api.get(`/api/siparisler/oneri?gun=${gun}`);
+      [v, depolar] = await Promise.all([Api.get(`/api/siparisler/oneri?gun=${gun}`), Api.get('/api/siparisler/depolar')]);
     } catch (err) {
       return UI.toast(err.message, 'error');
     }
+    const canliDepolar = new Set(depolar.filter((d) => d.fiyat_stok).map((d) => d.id));
     const tedSecenek = (sec) => `<option value="">— depo seçin —</option>${tedarikciler.map((t) => `<option value="${t.id}" ${sec === t.id ? 'selected' : ''}>${UI.esc(t.firma_adi)}</option>`).join('')}`;
     const m = UI.openModal(`
       <h3 class="modal-genis">🤖 Otomatik sipariş listesi</h3>
@@ -188,7 +189,9 @@
               .map(
                 (g, gi) => `<div class="card" style="margin:0 0 10px" data-grup="${gi}">
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label style="margin:0;flex:1"><input type="checkbox" class="os-grup" data-g="${gi}" style="width:auto" ${g.tedarikci_id ? 'checked' : ''} /> <b>${UI.esc(g.tedarikci)}</b></label>
-                <select class="os-ted" data-g="${gi}" style="width:auto">${tedSecenek(g.tedarikci_id)}</select><b>${UI.tl(g.tutar)}</b></div>
+                <select class="os-ted" data-g="${gi}" style="width:auto">${tedSecenek(g.tedarikci_id)}</select><b>${UI.tl(g.tutar)}</b>
+                <button type="button" class="secondary" data-depo-fiyat ${canliDepolar.has(g.tedarikci_id) ? '' : 'hidden'}>Depodan canlı fiyat/stok sor</button></div>
+              <div data-depo-sonuc></div>
               <div class="tablo-kaydir"><table><thead><tr><th></th><th>Ürün</th><th class="num">Stok</th><th class="num">Yeter</th><th class="num">Yolda</th><th class="num">Adet</th><th class="num">Birim</th><th>Diğer depolar</th></tr></thead><tbody>
               ${g.kalemler
                 .map(
@@ -207,6 +210,36 @@
       UI.closeModal(m);
       otomatikSiparis(container, tedarikciler, Number(e.target.value));
     });
+    for (const grup of m.querySelectorAll('[data-grup]')) {
+      const secim = grup.querySelector('.os-ted');
+      const dugme = grup.querySelector('[data-depo-fiyat]');
+      const hedef = grup.querySelector('[data-depo-sonuc]');
+      const g = v.gruplar[Number(grup.dataset.grup)];
+      secim.addEventListener('change', () => {
+        dugme.hidden = !canliDepolar.has(Number(secim.value));
+        hedef.replaceChildren();
+      });
+      dugme.addEventListener('click', async () => {
+        const id = Number(secim.value);
+        const idler = [...grup.querySelectorAll('.os-kalem:checked')].map((x) => g.kalemler[Number(x.dataset.k)].ilac_id);
+        if (!idler.length) return UI.toast('Önce sorgulanacak ürünleri seçin.', 'error');
+        dugme.disabled = true;
+        try {
+          const teklifler = [];
+          for (let i = 0; i < idler.length; i += 100) {
+            teklifler.push(...await Api.post(`/api/siparisler/depolar/${id}/fiyat-stok`, { ilac_idler: idler.slice(i, i + 100) }));
+          }
+          if (id !== Number(secim.value) || !hedef.isConnected) return;
+          const adlar = new Map(g.kalemler.map((x) => [x.ilac_id, x.ad]));
+          hedef.innerHTML = teklifler.length ? `<ul>${teklifler.map((x) => `<li>${UI.esc(adlar.get(x.ilac_id))} · ${x.fiyat === null ? 'Fiyat yok' : UI.tl(x.fiyat)} · ${x.stok === null ? 'Stok bilgisi yok' : x.stok + ' stokta'}</li>`).join('')}</ul>`
+            : '<p class="form-ipucu">Depodan fiyat veya stok sonucu alınamadı.</p>';
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        } finally {
+          dugme.disabled = false;
+        }
+      });
+    }
     const olustur = m.querySelector('#os-olustur');
     if (olustur)
       olustur.addEventListener('click', async () => {

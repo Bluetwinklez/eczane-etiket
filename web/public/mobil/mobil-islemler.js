@@ -2,7 +2,7 @@
 // mobil.js'ten ONCE yuklenir ve window.EczamEklenti(M) ile ekranlari kaydeder; M, cekirdegin yardimcilarini verir.
 window.EczamEklenti = (M) => {
   'use strict';
-  const { $, esc, tl, svg, get, post, put, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat } = M;
+  const { $, esc, tl, svg, get, post, put, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc } = M;
   const yonetici = () => ['admin', 'eczaci'].includes(oturum.kullanici.rol);
   const bos = (m) => `<div class="bos-kart">${m}</div>`;
   const listeKart = (satirlar) => `<div class="kart bg-krem liste-kart">${satirlar}</div>`;
@@ -124,8 +124,8 @@ window.EczamEklenti = (M) => {
                   : `<div class="satir"><div class="ad">${esc(x.ad)}<small>${x.fazla} adet ${x.kalan_gun} gün içinde satılamayabilir${x.tahmini_zarar !== undefined ? ` · olası zarar ${tl(x.tahmini_zarar)}` : ''}</small></div>${
                       x.kampanya_var
                         ? '<span class="rozet yesil">Kampanya aktif</span>'
-                        : yonetici() && !x.receteli
-                          ? `<button class="rozet sari" type="button" data-kampanya="${x.ilac_id}" data-yuzde="${x.onerilen_indirim}" data-skt="${esc(x.skt)}" data-ad="${esc(x.ad)}" style="cursor:pointer">Kampanya başlat · %${x.onerilen_indirim}</button>`
+                        : yonetici() && !x.receteli && x.kalan_gun >= 7
+                          ? `<button class="rozet sari" type="button" data-kampanya="${x.ilac_id}" data-yuzde="${x.onerilen_indirim}" data-skt="${esc(x.skt)}" data-ad="${esc(x.ad)}" style="cursor:pointer">Kampanya oluştur · %${x.onerilen_indirim}</button>`
                           : `<span class="rozet sari">%${x.onerilen_indirim} indirim</span>`
                     }</div>`
               )
@@ -170,19 +170,19 @@ window.EczamEklenti = (M) => {
       };
     uyg.querySelectorAll('[data-kampanya]').forEach((b) =>
       b.addEventListener('click', async () => {
-        if (!window.confirm(`${b.dataset.ad}: %${b.dataset.yuzde} indirim kampanyası ${tarihKisa(b.dataset.skt)} tarihine kadar başlatılsın mı?`)) return;
+        if (!window.confirm('Kampanya, SKT’den 7 gün önce veya parti stoğu bitince sona erer. Oluşturulsun mu?')) return;
         b.disabled = true;
         try {
-          await post('/api/kampanyalar', {
-            ad: `SKT indirimi: ${b.dataset.ad}`,
-            tip: 'yuzde',
-            hedef_tip: 'urun',
-            hedef_deger: b.dataset.kampanya,
-            indirim_yuzdesi: Number(b.dataset.yuzde),
-            bitis: b.dataset.skt
+          const kampanya = await post('/api/kampanyalar/skt', {
+            ilac_id: Number(b.dataset.kampanya), indirim_yuzdesi: Number(b.dataset.yuzde), skt: b.dataset.skt
           });
-          toast('Kampanya başlatıldı');
-          oneriEkrani();
+          const perde = sayfaAc(`<h2>Kampanya oluşturuldu</h2>
+            <a class="hap" href="/?skt-etiketi=${kampanya.id}#etiketler">Raf etiketini önizle</a>
+            <button class="hap" id="skt-kampanya-kapat">Tamam</button>`);
+          $('#skt-kampanya-kapat', perde).onclick = () => {
+            perde.remove();
+            oneriEkrani();
+          };
         } catch (e) {
           b.disabled = false;
           toast(hataMesaji(e));
@@ -380,8 +380,8 @@ window.EczamEklenti = (M) => {
       let tel = String(n.telefon || '').replace(/\D/g, '');
       if (/^0\d{10}$/.test(tel)) tel = '9' + tel;
       else if (/^5\d{9}$/.test(tel)) tel = '90' + tel;
-      if (/^90\d{10}$/.test(tel)) return window.open(`https://wa.me/${tel}?text=${encodeURIComponent(n.metin)}`, '_blank');
-      if (navigator.share) await navigator.share({ text: n.metin });
+      if (/^90\d{10}$/.test(tel)) return whatsAppAc(`https://wa.me/${tel}?text=${encodeURIComponent(n.metin)}`);
+      if (paylasimVar()) await paylas({ text: n.metin });
       else {
         await navigator.clipboard.writeText(n.metin);
         toast('Kopyalandı; mesaja yapıştırabilirsiniz');
@@ -1135,7 +1135,7 @@ window.EczamEklenti = (M) => {
         const r = liste[Number(b.dataset.wa)];
         const tarih = String(r.bitis_tarihi).split('-').reverse().join('.');
         const mesaj = `Merhaba ${r.ad_soyad.split(' ')[0]}, ${r.ilac_adi} ilacınız ${tarih} tarihinde ${r.kalan_gun < 0 ? 'bitmiş olabilir' : 'bitiyor'}. Yenilemek isterseniz eczanemiz hazır. Sağlıklı günler dileriz.`;
-        window.open(`https://wa.me/${waNumara(r.telefon)}?text=${encodeURIComponent(mesaj)}`, '_blank');
+        if (!await whatsAppAc(`https://wa.me/${waNumara(r.telefon)}?text=${encodeURIComponent(mesaj)}`)) return;
         try {
           await post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: r.musteri_id, ilac_id: r.ilac_id, kanal: 'whatsapp', mesaj });
           b.outerHTML = '<span class="rozet yesil">Hatırlatıldı</span>';
@@ -1173,8 +1173,8 @@ window.EczamEklenti = (M) => {
     );
     $('#gs-paylas').onclick = async () => {
       try {
-        if (navigator.share) await navigator.share({ text: metin });
-        else window.open(`https://wa.me/?text=${encodeURIComponent(metin)}`, '_blank');
+        if (paylasimVar()) await paylas({ text: metin });
+        else whatsAppAc(`https://wa.me/?text=${encodeURIComponent(metin)}`);
       } catch (e) {
         if (e && e.name !== 'AbortError') toast('Paylaşılamadı');
       }

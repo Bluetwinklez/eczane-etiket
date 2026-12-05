@@ -99,6 +99,79 @@
       });
   }
 
+  async function saklamaKartiCiz(kart) {
+    async function yenile() {
+      const veri = await Api.get('/api/musteriler/kvkk/saklama');
+      kart.innerHTML = `<h3>Kişisel veri saklama süresi</h3>
+        <form data-saklama-form class="toolbar">
+          <label>Son işlemden sonra (yıl) <input type="number" min="0" max="100" step="1" name="yil" required value="${veri.yil}" style="width:100px" /></label>
+          <button type="submit">Süreyi kaydet</button>
+        </form>
+        <p class="form-ipucu">0, süreye göre listelemeyi kapatır. Süresi dolan kartlar kendiliğinden değiştirilmez.</p>
+        <ul>${veri.satirlar.map((m) => `<li><label><input type="checkbox" style="width:auto" data-saklama-id="${m.id}" /> ${UI.esc(m.ad_soyad)} · ${UI.esc(m.son_islem)}</label></li>`).join('')}</ul>
+        ${veri.devam ? '<p class="form-ipucu">İlk 100 kayıt gösteriliyor.</p>' : ''}
+        ${veri.satirlar.length ? '<button type="button" data-saklama-anonim class="danger">Seçilenleri anonimleştir</button>' : '<p>Listelenecek kayıt yok.</p>'}`;
+      kart.querySelector('[data-saklama-form]').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await Api.put('/api/musteriler/kvkk/saklama', { yil: Number(e.target.elements.yil.value) });
+          UI.toast('Saklama süresi kaydedildi', 'success');
+          await yenile();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+      kart.querySelector('[data-saklama-anonim]')?.addEventListener('click', async () => {
+        const idler = [...kart.querySelectorAll('[data-saklama-id]:checked')].map((x) => Number(x.dataset.saklamaId));
+        if (!idler.length) return UI.toast('En az bir kayıt seçin.', 'error');
+        if (!(await UI.confirmSil(`${idler.length} müşteri kartı anonimleştirilsin mi?`))) return;
+        try {
+          const sonuc = await Api.post('/api/musteriler/kvkk/saklama/anonimlestir', { idler });
+          UI.toast(`${sonuc.anonimlestirilen} kart anonimleştirildi`, 'success');
+          await yenile();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+    }
+    await yenile();
+  }
+
+  async function faturaKlasoruKarti(kart) {
+    const ayar = await Api.get('/api/faturalar/klasor');
+    if (!kart.isConnected) return;
+    kart.innerHTML = `<h3>Gelen e-Fatura klasörü</h3>
+      <form data-fatura-klasor class="toolbar">
+        <label>Sunucudaki klasör <input name="yol" value="${UI.esc(ayar.yol)}" placeholder="Klasörün tam yolu" /></label>
+        <button type="submit">Kaydet</button>
+        ${ayar.aktif ? '<button type="button" class="secondary" data-klasor-tara>Şimdi tara</button>' : ''}
+      </form>
+      <p class="form-ipucu">XML ve ZIP dosyaları her dakika taranır. Boş bırakırsanız bu ayar kapanır.</p>
+      ${ayar.son ? `<p>Son tarama ${UI.tarih(ayar.son.tarih)} · ${ayar.son.alinan} alındı, ${ayar.son.tekrar} tekrar, ${ayar.son.hatali} hatalı, ${ayar.son.bekleyen} bekliyor.</p>` : ''}
+      ${ayar.son?.hata ? `<p class="form-ipucu">${UI.esc(ayar.son.hata)}</p>` : ''}`;
+    kart.querySelector('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await Api.put('/api/faturalar/klasor', { yol: e.target.elements.yol.value });
+        UI.toast('Fatura klasörü ayarı kaydedildi', 'success');
+        await faturaKlasoruKarti(kart);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
+    kart.querySelector('[data-klasor-tara]')?.addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      try {
+        const sonuc = await Api.post('/api/faturalar/klasor/tara');
+        UI.toast(sonuc.hata || 'Fatura klasörü tarandı', sonuc.hata ? 'error' : 'success');
+        await faturaKlasoruKarti(kart);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+        e.target.disabled = false;
+      }
+    });
+  }
+
   // Yedek sagligi: son yedegin yasi, dosyanin okunabilirligi, bulut kopyasi, disk alani
   async function yedekSaglikCiz() {
     const kart = document.getElementById('yedek-saglik');
@@ -112,16 +185,31 @@
     }
     const R = { iyi: ['ok', 'Sağlıklı'], uyari: ['warn', 'Dikkat'], kritik: ['danger', 'Sorun var'] }[y.durum];
     const satir = (ok, metin) => `<li>${ok === true ? '✅' : ok === false ? '❌' : '⚠️'} ${metin}</li>`;
+    const test = y.son_geri_yukleme_testi;
+    const gun = test ? Math.max(0, Math.floor((Date.now() - Date.parse(test.zaman)) / 86400000)) : 0;
+    const testZamani = gun ? `${gun} gün önce` : 'bugün';
     kart.innerHTML = `<h3>Yedek sağlığı <span class="badge ${R[0]}">${R[1]}</span></h3>
       <ul style="list-style:none;padding:0;margin:0;line-height:1.9">
         ${satir(y.otomatik_acik, y.otomatik_acik ? 'Otomatik yedek açık (günde bir)' : 'Otomatik yedek kapalı (ECZANEM_OTOMATIK_YEDEK=0)')}
         ${satir(y.son ? (y.yas_saat <= 26 ? true : null) : false, y.son ? `Son yedek ${y.yas_saat} saat önce · ${(y.son.boyut / 1048576).toFixed(1)} MB · toplam ${y.yedek_sayisi} yedek` : 'Henüz yedek yok')}
-        ${y.son ? satir(y.gecerli, y.gecerli ? `Son yedek dosyası açılıp doğrulandı (${(y.kayit_sayisi || 0).toLocaleString('tr-TR')} kayıt)` : UI.esc(y.dogrulama_hatasi || `Eksik tablolar: ${y.eksik_tablolar.join(', ')}`)) : ''}
+        ${y.son ? satir(y.gecerli, y.gecerli ? `Son yedek dosyası okunabiliyor (${(y.kayit_sayisi || 0).toLocaleString('tr-TR')} kayıt)` : UI.esc(y.dogrulama_hatasi || `Eksik tablolar: ${y.eksik_tablolar.join(', ')}`)) : ''}
+        ${test ? satir(test.basarili, `Son geri yükleme testi: ${testZamani} · ${test.basarili ? `${test.kayit_sayisi.toLocaleString('tr-TR')} kayıt` : UI.esc(test.hata)} <small>(${UI.esc(test.dosya)})</small>`) : satir(null, 'Son geri yükleme testi: Henüz yapılmadı')}
         ${satir(y.bulut.aktif ? true : null, y.bulut.aktif ? `Bulut kopyası açık${y.bulut.son ? ` · son: ${UI.tarih(y.bulut.son)}` : ''}` : 'Bulut kopyası kapalı — bilgisayar bozulursa yedekler de gider')}
         ${y.bos_alan_bayt !== null ? satir(y.bos_alan_bayt > 1073741824 ? true : null, `Yedek diskinde boş alan: ${(y.bos_alan_bayt / 1073741824).toFixed(1)} GB`) : ''}
         ${y.hata ? satir(false, `Son yedekleme hatası (${UI.tarih(y.hata.zaman)}): ${UI.esc(y.hata.mesaj)}`) : ''}
       </ul>
-      <div style="display:flex;gap:8px;margin-top:10px"><button id="ys-simdi">Şimdi yedek al ve doğrula</button><a class="dugme secondary" href="#yedekleme">Yedekleme ayarları</a></div>`;
+      <div style="display:flex;gap:8px;margin-top:10px"><button id="ys-simdi">Şimdi yedek al</button><button id="ys-test" class="secondary" ${y.son ? '' : 'disabled'}>Şimdi test et</button><a class="dugme secondary" href="#yedekleme">Yedekleme ayarları</a></div>`;
+    kart.querySelector('#ys-test').addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      try {
+        const sonuc = await Api.post('/api/sistem/yedek-saglik/test');
+        UI.toast(sonuc.basarili ? 'Geri yükleme testi başarılı' : sonuc.hata, sonuc.basarili ? 'success' : 'error');
+        await yedekSaglikCiz();
+      } catch (err) {
+        UI.toast(err.message, 'error');
+        e.target.disabled = false;
+      }
+    });
     kart.querySelector('#ys-simdi').addEventListener('click', async (e) => {
       e.target.disabled = true;
       try {
@@ -174,6 +262,37 @@
     if (d.calisiyor) topluZamanlayici = setTimeout(() => kutu.isConnected && topluCiz(), 3000);
   }
 
+  async function aylikRaporAyarlariniCiz(kutu) {
+    const ayar = await Api.get('/api/aylik-rapor/ayar');
+    const durum = { gonderildi: 'Gönderildi', simule: 'SMTP yapılandırılmadı', hata: 'Gönderim başarısız', gonderiliyor: 'Gönderim bekleniyor' };
+    kutu.innerHTML = `<h3>Aylık yönetici raporu</h3>
+      <p class="form-ipucu">Ayın ilk günü önceki ayın raporu bu şube için hazırlanır. Otomatik gönderim seçilirse PDF yönetici adresine iletilir.</p>
+      <form>
+        <div class="form-grid">
+          <div><label for="aylik-adres">Yönetici e-posta adresi</label><input id="aylik-adres" name="adres" type="email" value="${UI.esc(ayar.adres)}" /></div>
+          <div><label for="aylik-saat">Gönderim saati</label><input id="aylik-saat" name="saat" type="time" value="${UI.esc(ayar.saat)}" required /></div>
+          <div><label><input type="checkbox" name="aktif" ${ayar.aktif ? 'checked' : ''} /> Aylık otomatik gönderim</label></div>
+        </div>
+        <div class="toolbar" style="margin-top:8px">
+          <button type="submit">Rapor ayarını kaydet</button>
+          <a class="dugme secondary" href="/api/aylik-rapor/pdf?ay=${UI.esc(ayar.onceki_ay)}" download>Önceki ayın PDF’ini indir</a>
+          <span class="form-ipucu">${ayar.son_gonderim
+            ? UI.esc(ayar.son_gonderim.ay + ' · ' + durum[ayar.son_gonderim.durum])
+            : (ayar.smtp ? '' : 'PDF indirilebilir. E-posta için SMTP ayarı gerekir.')}</span>
+        </div>
+      </form>`;
+    kutu.querySelector('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.currentTarget;
+      try {
+        await Api.put('/api/aylik-rapor/ayar', { adres: f.adres.value, saat: f.saat.value, aktif: f.aktif.checked });
+        UI.toast('Aylık rapor ayarı kaydedildi', 'success');
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
+  }
+
   const view = {
     async render(container) {
       const d = await Api.get('/api/sistem/durum');
@@ -198,6 +317,13 @@
           </tbody></table>
           ${yedekYasi === null || yedekYasi > 26 ? '<p class="form-ipucu">Son 26 saatte otomatik yedek alınmamış. <a href="#yedekleme">Yedekleme</a> sayfasından şimdi yedek alabilirsiniz.</p>' : ''}
         </div>
+        <div class="card" id="iki-adim-politika" hidden>
+          <h3>Giriş güvenliği</h3>
+          <label><input type="checkbox" id="iki-adim-zorunlu" style="width:auto" /> Yöneticiler için iki adımlı giriş zorunlu</label>
+          <button type="button" id="iki-adim-politika-kaydet">Kaydet</button>
+        </div>
+        <div class="card" id="kvkk-saklama"></div>
+        <div class="card" id="fatura-klasoru"></div>
         <div class="card" id="yedek-saglik"></div>
         <div class="card" id="ai-kart" hidden></div>
         <div class="card" id="gs-kart">
@@ -214,6 +340,7 @@
           </div>
           <div id="gs-onizleme" style="margin-top:12px"></div>
         </div>
+        <div class="card" id="aylik-rapor-kart"></div>
         <div class="card">
           <h3>Tablolar</h3>
           <table><thead><tr><th>Tablo</th><th class="num">Kayıt</th></tr></thead><tbody>
@@ -221,8 +348,25 @@
           </tbody></table>
         </div>`;
 
+      const politika = container.querySelector('#iki-adim-politika');
+      const zorunlu = politika.querySelector('#iki-adim-zorunlu');
+      Api.get('/api/sistem/iki-adim-politikasi').then((ayar) => {
+        zorunlu.checked = ayar.zorunlu;
+        politika.hidden = false;
+      }).catch((err) => UI.toast(err.message, 'error'));
+      politika.querySelector('#iki-adim-politika-kaydet').addEventListener('click', async () => {
+        try {
+          await Api.put('/api/sistem/iki-adim-politikasi', { zorunlu: zorunlu.checked });
+          UI.toast('İki adımlı giriş ayarı kaydedildi', 'success');
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
       aiKartiCiz();
+      saklamaKartiCiz(container.querySelector('#kvkk-saklama')).catch((err) => UI.toast(err.message, 'error'));
       yedekSaglikCiz();
+      faturaKlasoruKarti(container.querySelector('#fatura-klasoru')).catch((err) => UI.toast(err.message, 'error'));
+      await aylikRaporAyarlariniCiz(container.querySelector('#aylik-rapor-kart'));
       const gs = await Api.get('/api/gun-sonu/ayar');
       document.getElementById('gs-adres').value = gs.adres || '';
       document.getElementById('gs-saat').value = gs.saat || '21:00';

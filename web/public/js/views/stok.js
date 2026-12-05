@@ -30,10 +30,7 @@
 
   const view = {
     async render(container, ctx) {
-      const [uyarilar, ilaclar] = await Promise.all([
-        Api.get('/api/ilaclar/uyarilar'),
-        Api.get('/api/ilaclar')
-      ]);
+      const uyarilar = await Api.get('/api/ilaclar/uyarilar?limit=100');
 
       const formHtml = yazmaYetkisiVar(ctx)
         ? `
@@ -44,9 +41,7 @@
             <div class="form-grid">
               <div>
                 <label>İlaç</label>
-                <select name="ilac_id" required>
-                  ${ilaclar.map((i) => `<option value="${i.id}">${UI.esc(i.ad)} (mevcut: ${i.stok})</option>`).join('')}
-                </select>
+                ${window.UrunSecici.html({ name: 'ilac_id' })}
               </div>
               <div>
                 <label>Hareket Tipi</label>
@@ -69,10 +64,37 @@
 
       container.innerHTML = `
         ${formHtml}
+        <div id="stok-uyarilar">
         ${uyariTablosu('Kritik Stok Uyarıları', uyarilar.kritik_stok)}
-        ${uyariTablosu('Son Kullanma Tarihi Uyarıları', uyarilar.skt_yaklasan)}
+        ${uyariTablosu('Son Kullanma Tarihi Uyarıları', uyarilar.skt_yaklasan)}</div>
       `;
 
+      let offset = 0;
+      container.insertAdjacentHTML('beforeend', '<button type="button" class="secondary" id="stok-devam">Sonraki uyarılar</button> <button type="button" class="secondary" id="stok-once">Önceki uyarılar</button>');
+      const ileri = container.querySelector('#stok-devam');
+      const geri = container.querySelector('#stok-once');
+      const dugmeler = (veri) => {
+        ileri.disabled = veri.kritik_stok.length < 100 && veri.skt_yaklasan.length < 100;
+        geri.disabled = offset === 0;
+      };
+      dugmeler(uyarilar);
+      const sayfa = async (adim) => {
+        ileri.disabled = geri.disabled = true;
+        try {
+          const sonraki = Math.max(0, offset + adim);
+          const veri = await Api.get('/api/ilaclar/uyarilar?limit=100&offset=' + sonraki);
+          container.querySelector('#stok-uyarilar').innerHTML = uyariTablosu('Kritik Stok Uyarıları', veri.kritik_stok) +
+            uyariTablosu('Son Kullanma Tarihi Uyarıları', veri.skt_yaklasan);
+          offset = sonraki;
+          dugmeler(veri);
+        } catch (err) {
+          UI.toast(err.message, 'error');
+          dugmeler(uyarilar);
+        }
+      };
+      ileri.onclick = () => sayfa(100);
+      geri.onclick = () => sayfa(-100);
+      window.UrunSecici.kur(container);
       if (yazmaYetkisiVar(ctx)) {
         const stokForm = document.getElementById('stok-form');
         const girisAlanlariniGuncelle = () => {
@@ -95,7 +117,7 @@
               UI.toast(`Karekoddaki ürün kayıtlı değil (barkod ${sonuc.karekod.barkod})`, 'error');
               return;
             }
-            stokForm.querySelector('[name="ilac_id"]').value = String(sonuc.ilac.id);
+            window.UrunSecici.bagla(stokForm.querySelector('[data-urun-secici]')).sec(sonuc.ilac);
             stokForm.querySelector('[name="tip"]').value = 'giris';
             girisAlanlariniGuncelle();
             stokForm.querySelector('[name="parti_no"]').value = sonuc.karekod.parti_no || '';

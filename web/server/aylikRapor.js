@@ -1,0 +1,137 @@
+const { db, ayarOku, ayarYaz } = require('./db');
+const { yerelSimdi, sqlYerelGun } = require('./zaman');
+const { gonder } = require('./gunSonuOzeti');
+const { pdfAkisi } = require('./export');
+
+const ANAHTAR = 'aylik_yonetici_raporu:';
+const VARSAYILAN = { aktif: false, adres: '', saat: '08:00' };
+const tl = (n) => Number(n || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL';
+
+function oAy(simdi = yerelSimdi()) {
+  return simdi.toISOString().slice(0, 7);
+}
+
+function oncekiAy(simdi = yerelSimdi()) {
+  return new Date(Date.UTC(simdi.getUTCFullYear(), simdi.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+}
+
+function ayAraligi(ay) {
+  const bas = ay + '-01';
+  const bit = db.prepare("SELECT date(?, '+1 month', '-1 day') AS gun").get(bas).gun;
+  return { bas, bit };
+}
+
+function ayarGetir(sube) {
+  try {
+    return { ...VARSAYILAN, ...JSON.parse(ayarOku(ANAHTAR + sube) || '{}') };
+  } catch {
+    return { ...VARSAYILAN };
+  }
+}
+
+function ayarKaydet(sube, ayar) {
+  ayarYaz(ANAHTAR + sube, JSON.stringify(ayar));
+  return ayar;
+}
+
+function raporVerisi(sube, ay) {
+  const { bas, bit } = ayAraligi(ay);
+  const { ozetHesapla } = require('./routes/muhasebe');
+  const { urunKar, personelPerformansi } = require('./routes/raporlar');
+  const { depoKarsilastirma } = require('./routes/faturalar');
+  const ozet = ozetHesapla(sube, bas, bit);
+  const subeAdi = db.prepare('SELECT ad FROM subeler WHERE id = ?').get(sube).ad;
+  const cokSatan = db.prepare(`SELECT MAX(k.ilac_adi) AS ad, SUM(k.adet) AS adet
+    FROM satis_kalemleri k JOIN satislar s ON s.id = k.satis_id
+    WHERE s.sube_id = ? AND ${sqlYerelGun('s.tarih')} BETWEEN ? AND ?
+    GROUP BY k.ilac_id ORDER BY adet DESC, ad LIMIT 10`).all(sube, bas, bit);
+  const zararli = urunKar(sube, bas, bit).filter((k) => k.zararina_adet > 0).slice(0, 10);
+  const depo = depoKarsilastirma(sube, { bas, bit });
+  const skt = db.prepare(`SELECT COALESCE(SUM(k.adet), 0) AS adet,
+      ROUND(COALESCE(SUM(k.adet * k.birim_maliyet), 0), 2) AS kayip
+    FROM imha_kalemleri k JOIN imhalar i ON i.id = k.imha_id
+    WHERE i.sube_id = ? AND ${sqlYerelGun('i.tarih')} BETWEEN ? AND ?
+      AND k.skt IS NOT NULL AND k.skt < ${sqlYerelGun('i.tarih')}`)
+    .get(sube, bas, bit);
+  const toplamTasarruf = depo.urunler.filter((u) => u.depo_sayisi > 1).reduce((t, u) => t + u.olasi_tasarruf, 0);
+  return { ay, sube_adi: subeAdi, ozet, cok_satan: cokSatan, zararli, olasi_tasarruf: Math.round(toplamTasarruf * 100) / 100,
+    skt, personel: personelPerformansi(sube, bas, bit) };
+}
+
+function pdfRapor(rapor) {
+  const satirlar = [];
+  function ekle(bolum, olcut, deger) {
+    satirlar.push({ bolum, olcut, deger });
+  }
+  ekle('Finans', 'Net hasılat', tl(rapor.ozet.net_hasilat));
+  ekle('Finans', 'Brüt kâr', tl(rapor.ozet.brut_kar));
+  ekle('Finans', 'Net kâr', tl(rapor.ozet.net_kar));
+  ekle('Finans', 'Satış adedi', rapor.ozet.satis_adedi);
+  ekle('Depolar', 'Karşılaştırılan alımlarda olası tasarruf', tl(rapor.olasi_tasarruf));
+  ekle('SKT', 'İmha edilen ürün adedi', rapor.skt.adet);
+  ekle('SKT', 'SKT nedeniyle kayıtlı imha maliyeti', tl(rapor.skt.kayip));
+  rapor.cok_satan.forEach((u) => ekle('En çok satanlar', u.ad, `${u.adet} adet`));
+  rapor.zararli.forEach((u) => ekle('Zararına satılanlar', u.ilac_adi, `${u.zararina_adet} adet · toplam ürün kârı ${tl(u.kar)}`));
+  rapor.personel.forEach((p) => ekle('Personel satışları', p.personel,
+    `${p.satis_adedi} satış · ${tl(p.toplam_ciro)} · ${p.oneri_adedi} öneri satışı · ${tl(p.oneri_cirosu)}`));
+  return pdfAkisi(`Aylık yönetici raporu · ${rapor.sube_adi} · ${rapor.ay}`, satirlar, [
+    { alan: 'bolum', baslik: 'Bölüm' }, { alan: 'olcut', baslik: 'Ölçüt' }, { alan: 'deger', baslik: 'Sonuç' }
+  ]);
+}
+
+async function pdfTampon(rapor) {
+  const parcali = [];
+  for await (const parca of pdfRapor(rapor)) parcali.push(parca);
+  return Buffer.concat(parcali);
+}
+
+function sonGonderim(sube) {
+  return db.prepare(`SELECT ay, durum, son_deneme FROM aylik_rapor_gonderimleri
+    WHERE sube_id = ? ORDER BY ay DESC LIMIT 1`).get(sube) || null;
+}
+
+async function zamaniGeldiyseGonder(simdi = yerelSimdi(), transporter) {
+  if (process.env.ECZAM_DEMO === '1') return [];
+  const saat = simdi.toISOString().slice(11, 16);
+  const ay = oncekiAy(simdi);
+  const sonuc = [];
+  for (const { id: sube } of db.prepare('SELECT id FROM subeler ORDER BY id').all()) {
+    const a = ayarGetir(sube);
+    if (!a.aktif || !a.adres || saat < a.saat) continue;
+    const baslandi = simdi.getTime();
+    const { changes } = db.prepare(`INSERT INTO aylik_rapor_gonderimleri (sube_id, ay, durum, son_deneme)
+      VALUES (?, ?, 'gonderiliyor', ?)
+      ON CONFLICT (sube_id, ay) DO UPDATE SET durum = 'gonderiliyor', son_deneme = excluded.son_deneme
+      WHERE durum IN ('hata', 'simule') AND son_deneme <= ?
+    `).run(sube, ay, baslandi, baslandi - 60 * 60_000);
+    if (!changes) continue;
+    let durum = 'hata';
+    try {
+      const rapor = raporVerisi(sube, ay);
+      const pdf = await pdfTampon(rapor);
+      const r = await gonder(a.adres, {
+        konu: `Eczam aylık yönetici raporu · ${rapor.sube_adi} · ${ay}`,
+        metin: `${ay} dönemine ait ${rapor.sube_adi} yönetici raporu ektedir.`,
+        ekler: [{ filename: `eczam-yonetici-raporu-${ay}.pdf`, content: pdf, contentType: 'application/pdf' }]
+      }, transporter);
+      durum = r.durum;
+    } catch {
+      durum = 'hata';
+    } finally {
+      db.prepare('UPDATE aylik_rapor_gonderimleri SET durum = ? WHERE sube_id = ? AND ay = ?')
+        .run(durum, sube, ay);
+    }
+    sonuc.push({ sube, ay, durum });
+  }
+  return sonuc;
+}
+
+function zamanlayiciBaslat() {
+  if (process.env.ECZAM_DEMO === '1') return null;
+  const tik = () => zamaniGeldiyseGonder().catch(() => console.error('Aylık yönetici raporu oluşturulamadı.'));
+  const t = setInterval(tik, 5 * 60_000);
+  t.unref();
+  return t;
+}
+
+module.exports = { oAy, oncekiAy, ayarGetir, ayarKaydet, raporVerisi, pdfRapor, sonGonderim, zamaniGeldiyseGonder, zamanlayiciBaslat };

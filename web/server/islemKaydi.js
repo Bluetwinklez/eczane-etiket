@@ -9,7 +9,8 @@ const MAKS_DETAY = 1000;
 
 function detayOzetle(yol, body) {
   if (yol.startsWith("/api/medula-kopru") || yol.startsWith("/api/recete-oku")) return null;
-  if (!body || typeof body !== 'object') return null;
+  if (!body || typeof body !== 'object' || /^\/api\/bildirim-cihazlari(?:[/?]|$)/i.test(yol)) return null;
+  if (/^\/api\/(musteriler(?!\/kvkk)|takip)(?:[/?]|$)/i.test(yol)) return null;
   // Yedek geri yukleme govdesi tum veritabanini icerir; sadece ozet tutulur.
   if (yol.startsWith('/api/yedekleme/import')) {
     // Bos tablolar yazilmaz; tablo sayisi arttikca ozet sismesin.
@@ -24,7 +25,7 @@ function detayOzetle(yol, body) {
   }
   const temiz = {};
   for (const [k, v] of Object.entries(body)) {
-    temiz[k] = GIZLI_ALANLAR.has(k) ? '***' : v;
+    temiz[k] = GIZLI_ALANLAR.has(k) || (k === 'kod' && /^\/api\/auth\//i.test(yol)) ? '***' : v;
   }
   const metin = JSON.stringify(temiz);
   return metin.length > MAKS_DETAY ? metin.slice(0, MAKS_DETAY) + '…' : metin;
@@ -34,7 +35,8 @@ function kaynakVeKayit(yol) {
   // /api/ilaclar/5/stok -> kaynak: ilaclar, kayit_id: 5
   const parcalar = yol.split('?')[0].split('/').filter(Boolean);
   const kaynak = parcalar[1] || null;
-  const kayitId = parcalar[2] && /^\d+$/.test(parcalar[2]) ? parcalar[2] : null;
+  const aday = kaynak === 'musteriler' && parcalar[2] === 'kvkk' ? parcalar[3] : parcalar[2];
+  const kayitId = aday && /^\d+$/.test(aday) ? aday : null;
   return { kaynak, kayitId };
 }
 

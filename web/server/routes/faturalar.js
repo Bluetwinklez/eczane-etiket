@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { db } = require('../db');
+const { requireRole } = require('../auth');
 const { dosyadanFatura } = require('../eFatura');
 const { qrCoz, normalize, kontrolEt, yapayZekaIleOku } = require('../faturaOku');
 const { asistanEtkinMi } = require('../asistan');
@@ -98,10 +99,13 @@ async function okut(app, id) {
       db.exec('ROLLBACK');
       throw err;
     }
+    await require('../push').pushGonder('fatura', { sube: f.sube_id, kullanici: f.kullanici_id }).catch(() => {});
   } catch (err) {
     console.error('Fatura okuma hatasi', id, err.status || '', err.message);
     const mesaj = err.kullanici ? err.message : err.status === 401 ? 'Yapay zeka anahtarı geçersiz.' : /credit|quota/i.test(String(err.message)) ? 'Yapay zeka hesabında kredi kalmadı.' : 'Fatura okunamadı; yeniden okumayı deneyin veya satırları elle girin.';
     basligiYaz(id, {}, { durum: 'hata', hata: mesaj });
+    await require('../push').pushGonder('fatura_hata', { sube: f.sube_id, kullanici: f.kullanici_id }).catch(() => {});
+
   }
 }
 
@@ -137,12 +141,12 @@ router.post('/', express.json({ limit: '30mb' }), (req, res) => {
 });
 
 // ---- e-Fatura / e-Arsiv XML (ya da zip) yukleme: birebir dogru veri ----
-router.post('/xml', express.raw({ type: () => true, limit: '20mb' }), (req, res) => {
+function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false }) {
   let f;
   try {
-    f = dosyadanFatura(req.body);
+    f = dosyadanFatura(dosya);
   } catch (err) {
-    return res.status(400).json({ error: err.message || 'Fatura dosyası okunamadı' });
+    return { gecersiz: true, hata: err.message || 'Fatura dosyası okunamadı' };
   }
   const b = f.fatura || {};
   const kalemler = (f.satirlar || []).map((s) => ({
@@ -169,18 +173,57 @@ router.post('/xml', express.raw({ type: () => true, limit: '20mb' }), (req, res)
     toplam: b.odenecek,
     kalemler
   });
-  const id = Number(db.prepare(`INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum) VALUES (?, ?, 'xml', 'okundu')`).run(req.user.sube_id, req.user.id).lastInsertRowid);
-  db.exec('BEGIN');
+  const ettn = veri.baslik.ettn?.trim().toLowerCase();
+  if (klasorden && !ettn) return { gecersiz: true, hata: 'Klasörden alınan faturada ETTN gerekli.' };
+  db.exec('BEGIN IMMEDIATE');
   try {
+    if (ettn && db.prepare('SELECT id FROM faturalar WHERE ettn IS NOT NULL AND lower(trim(ettn)) = ? LIMIT 1').get(ettn)) {
+      db.exec('COMMIT');
+      return { tekrar: true };
+    }
+    const id = Number(db.prepare(
+      "INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum, klasorden) VALUES (?, ?, 'xml', 'okundu', ?)"
+    ).run(subeId, kullaniciId, Number(klasorden)).lastInsertRowid);
     kalemleriYaz(id, veri.kalemler);
     const uyarilar = [...(f.uyarilar || []), ...kontrolEt(veri).filter((u) => !/okunamadı/.test(u))];
-    basligiYaz(id, veri.baslik, { okuyan: 'e-fatura', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, durum: uyarilar.length ? 'kontrol' : 'okundu' });
+    const durum = uyarilar.length ? 'kontrol' : 'okundu';
+    basligiYaz(id, veri.baslik, { okuyan: 'e-fatura', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, durum });
     db.exec('COMMIT');
+    return { id, durum };
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
   }
-  res.status(201).json({ id, durum: 'okundu' });
+}
+
+router.get('/klasor', (req, res) => {
+  const K = require('../faturaKlasoru');
+  const { yol } = K.ayarOku(req.user.sube_id);
+  res.json({ yol: req.user.rol === 'admin' ? yol : '', aktif: Boolean(yol), son: K.sonTaramaOku(req.user.sube_id) });
+});
+
+router.put('/klasor', requireRole('admin'), (req, res) => {
+  const K = require('../faturaKlasoru');
+  try {
+    const ayar = K.ayarla(req.body.yol, req.user);
+    res.json({ yol: ayar.yol, aktif: Boolean(ayar.yol) });
+  } catch (err) {
+    if (err instanceof K.KlasorHatasi) return res.status(400).json({ error: err.message });
+    throw err;
+  }
+});
+
+router.post('/klasor/tara', requireRole('admin'), async (req, res) => {
+  const K = require('../faturaKlasoru');
+  if (!K.ayarOku(req.user.sube_id).yol) return res.status(404).json({ error: 'Bu şube için klasör ayarlanmadı' });
+  res.json(await K.tara(req.user.sube_id));
+});
+
+router.post('/xml', express.raw({ type: () => true, limit: '20mb' }), (req, res) => {
+  const sonuc = xmlIceriAl(req.body, { subeId: req.user.sube_id, kullaniciId: req.user.id });
+  if (sonuc.gecersiz) return res.status(400).json({ error: sonuc.hata });
+  if (sonuc.tekrar) return res.status(409).json({ error: 'Bu ETTN ile fatura daha önce alınmış.' });
+  res.status(201).json({ id: sonuc.id, durum: 'okundu' });
 });
 
 function listeSorgusu(req) {
@@ -197,7 +240,7 @@ router.get('/', (req, res) => {
   const { where, p } = listeSorgusu(req);
   const satirlar = db
     .prepare(
-      `SELECT f.id, f.kaynak, f.durum, f.mal_kabul_id, f.tedarikci_ad, f.fatura_no, f.tarih, f.kdv_haric, f.kdv, f.toplam, f.para_birimi, f.sayfa_sayisi, f.olusturma,
+      `SELECT f.id, f.kaynak, f.klasorden, f.durum, f.mal_kabul_id, f.tedarikci_ad, f.fatura_no, f.tarih, f.kdv_haric, f.kdv, f.toplam, f.para_birimi, f.sayfa_sayisi, f.olusturma,
               (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = f.id) AS kalem_sayisi
        FROM faturalar f WHERE ${where} ORDER BY COALESCE(f.tarih, date(f.olusturma)) DESC, f.id DESC LIMIT 500`
     )
@@ -207,10 +250,9 @@ router.get('/', (req, res) => {
 
 // ---- Depo karsilastirmasi: ayni urunu hangi tedarikciden kaca aldiniz? ----
 // Kaynak: stoga girmis mal kabuller (MF dahil birim maliyet) + henuz stoga alinmamis faturalar.
-function depoKarsilastirma(req) {
-  const subeId = req.user.sube_id;
-  const bas = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.bas || '')) ? req.query.bas : '0000-01-01';
-  const bit = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.bit || '')) ? req.query.bit : '9999-12-31';
+function depoKarsilastirma(subeId, aralik) {
+  const bas = /^\d{4}-\d{2}-\d{2}$/.test(String(aralik.bas || '')) ? String(aralik.bas) : '0000-01-01';
+  const bit = /^\d{4}-\d{2}-\d{2}$/.test(String(aralik.bit || '')) ? String(aralik.bit) : '9999-12-31';
   const satirlar = db
     .prepare(
       `SELECT mkk.ilac_id, i.ad, COALESCE(t.firma_adi, 'Belirtilmemiş') AS tedarikci, COALESCE(mk.fatura_tarihi, date(mk.tarih)) AS tarih,
@@ -278,9 +320,9 @@ function depoKarsilastirma(req) {
   };
 }
 
-router.get('/depo-karsilastirma', (req, res) => res.json(depoKarsilastirma(req)));
+router.get('/depo-karsilastirma', (req, res) => res.json(depoKarsilastirma(req.user.sube_id, req.query)));
 router.get('/depo-karsilastirma/excel', (req, res) => {
-  const v = depoKarsilastirma(req);
+  const v = depoKarsilastirma(req.user.sube_id, req.query);
   const satir = [['Ürün', 'Depo', 'Alım', 'Adet', 'MF', 'MF %', 'Ort. birim maliyet', 'En düşük', 'Son maliyet', 'Son alım', 'Toplam tutar', 'En ucuz depo mu?']];
   for (const u of v.urunler) for (const d of u.depolar) satir.push([u.ad, d.tedarikci, d.alim, d.adet, d.mf, d.mf_orani, d.ort_maliyet, d.en_dusuk, d.son_maliyet, d.son_tarih, d.tutar, u.depo_sayisi > 1 && d.tedarikci === u.en_iyi_depo ? 'Evet' : '']);
   const ozet = [['Depo', 'Ürün sayısı', 'En ucuz olduğu ürün', 'Toplam alım', 'MF %'], ...v.depolar.map((d) => [d.tedarikci, d.urun, d.en_ucuz, d.tutar, d.mf_orani])];
@@ -415,3 +457,5 @@ router.delete('/:id', (req, res) => {
 });
 
 module.exports = router;
+module.exports.xmlIceriAl = xmlIceriAl;
+module.exports.depoKarsilastirma = depoKarsilastirma;

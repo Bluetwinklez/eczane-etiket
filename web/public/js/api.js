@@ -31,14 +31,16 @@ const Api = (function () {
       throw new Error((data && data.error) || 'Oturum sona erdi');
     }
 
-    if (res.status === 403 && data && data.kod === 'SIFRE_DEGISTIRILMELI') {
+    if (res.status === 403 && data && ['SIFRE_DEGISTIRILMELI', 'IKI_ADIM_KURULUM'].includes(data.kod)) {
       if (!girisSayfasindaMi) window.location.href = 'login.html';
       throw new Error(data.error);
     }
 
     if (!res.ok) {
       const message = (data && data.error) || 'Bir hata oluştu';
-      throw new Error(message);
+      const err = new Error(message);
+      err.status = res.status;
+      throw err;
     }
     return data;
   }

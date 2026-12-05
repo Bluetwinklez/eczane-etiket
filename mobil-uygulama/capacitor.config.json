@@ -13,6 +13,20 @@
     "iosScheme": "capacitor",
     "allowNavigation": [
       "*"
-    ]
+    ],
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "appendUserAgent": "EczamApp/1.0"
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": [
+        "sound",
+        "banner",
+        "list"
+      ]
+    }
   }
 }

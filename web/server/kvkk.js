@@ -1,0 +1,127 @@
+const { db, ayarOku } = require('./db');
+const { yerelGun } = require('./zaman');
+
+const RIZA_KAPSAMLARI = ['saglik', 'iletisim'];
+const RIZA_KAYNAKLARI = ['sozlu', 'yazili', 'dijital'];
+
+function rizaHazirla(govde, mevcut = {}) {
+  let onceki = [];
+  try {
+    const sakli = JSON.parse(mevcut.acik_riza_kapsami || '[]');
+    if (Array.isArray(sakli)) onceki = sakli;
+  } catch {
+    // Eski veya bozuk kayitta riza varsayilmaz.
+  }
+  const degisiklik = Object.hasOwn(govde, 'acik_riza_kapsami');
+  const kapsam = degisiklik ? govde.acik_riza_kapsami : onceki;
+  if (!Array.isArray(kapsam) || kapsam.length > RIZA_KAPSAMLARI.length || kapsam.some((k) => !RIZA_KAPSAMLARI.includes(k))) {
+    return { hata: 'Geçersiz açık rıza kapsamı' };
+  }
+  const duzenli = RIZA_KAPSAMLARI.filter((k) => kapsam.includes(k));
+  const kaynak = kapsam.length ? govde.riza_kaynagi ?? mevcut.riza_kaynagi : null;
+  if (kapsam.length && !RIZA_KAYNAKLARI.includes(kaynak)) return { hata: 'Açık rızanın alındığı yöntemi seçin' };
+  const ayni = JSON.stringify(duzenli) === JSON.stringify(onceki) && kaynak === mevcut.riza_kaynagi;
+  const saglikDegisti = ['saglik_notu', 'gebelik_durumu'].some((alan) =>
+    govde[alan] && govde[alan] !== mevcut[alan]
+  );
+  if (!duzenli.includes('saglik') && saglikDegisti) {
+    return { hata: 'Sağlık notu veya gebelik bilgisi eklemek için sağlık verisi açık rızası gerekli.' };
+  }
+  return {
+    kapsam: duzenli.length ? JSON.stringify(duzenli) : null,
+    tarih: duzenli.length ? (ayni ? mevcut.acik_riza_tarihi : new Date().toISOString()) : null,
+    kaynak
+  };
+}
+
+const MUSTERI_TABLOLARI = [
+  'bildirimler', 'cari_hareketler', 'ilac_hatirlatmalari', 'puan_hareketleri',
+  'istekler', 'hasta_raporlari', 'musteri_olcumleri'
+];
+
+function musteriVerisi(musteri) {
+  const { id, tc_no: tc } = musteri;
+  const satislar = db.prepare(
+    'SELECT * FROM satislar WHERE musteri_id = ? OR hasta_tc = ? ORDER BY id'
+  ).all(id, tc || null);
+  const satisSecimi = 'SELECT id FROM satislar WHERE musteri_id = ? OR hasta_tc = ?';
+  const tablolar = { musteri, satislar };
+  for (const tablo of MUSTERI_TABLOLARI) {
+    tablolar[tablo] = db.prepare(`SELECT * FROM ${tablo} WHERE musteri_id = ? ORDER BY id`).all(id);
+  }
+  for (const tablo of ['satis_kalemleri', 'satis_odemeleri', 'iadeler', 'e_arsiv_faturalari']) {
+    tablolar[tablo] = db.prepare(`SELECT * FROM ${tablo} WHERE satis_id IN (${satisSecimi}) ORDER BY id`).all(id, tc || null);
+  }
+  tablolar.bekleyen_sepetler = db.prepare(
+    "SELECT id, etiket, veri, tarih FROM bekleyen_sepetler WHERE json_valid(veri) AND CAST(json_extract(veri, '$.musteri_id') AS TEXT) = ?"
+  ).all(String(id));
+  tablolar.iade_kalemleri = db.prepare(
+    `SELECT * FROM iade_kalemleri WHERE iade_id IN
+      (SELECT id FROM iadeler WHERE satis_id IN (${satisSecimi})) ORDER BY id`
+  ).all(id, tc || null);
+  for (const kayit of Object.values(tablolar).flat()) {
+    for (const alan of ['alis_fiyati', 'birim_maliyet', 'kullanici_id']) delete kayit[alan];
+  }
+  return tablolar;
+}
+
+function saklamaYili() {
+  const sayi = Number(ayarOku('kvkk_saklama_yili') || 0);
+  return Number.isInteger(sayi) && sayi >= 0 && sayi <= 100 ? sayi : 0;
+}
+
+function saklamaAdaylari(limit = 100) {
+  const yil = saklamaYili();
+  if (!yil) return [];
+  const tarih = yerelGun();
+  return db.prepare(
+    `WITH etkinlik AS (
+       SELECT m.id, m.ad_soyad, MAX(
+         date(m.olusturma_tarihi),
+         COALESCE(date(m.kvkk_guncelleme), ''),
+         COALESCE((SELECT MAX(date(s.tarih)) FROM satislar s WHERE s.musteri_id = m.id), ''),
+         ${MUSTERI_TABLOLARI.map(t => `COALESCE((SELECT MAX(date(r.tarih)) FROM ${t} r WHERE r.musteri_id = m.id), '')`).join(',\n         ')}
+       ) AS son_islem
+       FROM musteriler m WHERE m.anonimlestirme_tarihi IS NULL
+     )
+     SELECT * FROM etkinlik WHERE son_islem <= date(?, ?)
+     ORDER BY son_islem, id LIMIT ?`
+  ).all(tarih, `-${yil} years`, limit);
+}
+
+// Finansal kayitlar ve fatura/recete baglantilari korunur.
+function anonimlestir(idler) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    let sayi = 0;
+    for (const id of idler) {
+      const { changes } = db.prepare(
+        `UPDATE musteriler SET ad_soyad = ?, telefon = NULL, email = NULL, tc_no = NULL, adres = NULL,
+          saglik_notu = NULL, dogum_tarihi = NULL, gebelik_durumu = NULL, ileti_izni = 0,
+          acik_riza_tarihi = NULL, acik_riza_kapsami = NULL, riza_kaynagi = NULL,
+          anonimlestirme_tarihi = datetime('now') WHERE id = ? AND anonimlestirme_tarihi IS NULL`
+      ).run(`Silinmiş müşteri #${id}`, id);
+      if (!changes) continue;
+      for (const tablo of ['bildirimler', 'ilac_hatirlatmalari', 'musteri_olcumleri']) {
+        db.prepare(`DELETE FROM ${tablo} WHERE musteri_id = ?`).run(id);
+      }
+      db.prepare(
+        'UPDATE istekler SET musteri_adi = NULL, telefon = NULL, notlar = NULL WHERE musteri_id = ?'
+      ).run(id);
+      db.prepare(
+        `UPDATE bekleyen_sepetler SET etiket = NULL, veri = json_remove(veri, '$.musteri_id', '$.recete_no', '$.yerel_aktarim_id')
+         WHERE json_valid(veri) AND CAST(json_extract(veri, '$.musteri_id') AS TEXT) = ?`
+      ).run(String(id));
+      // Eski surumler musteri formunun govdesini islem kaydinda sakliyordu.
+      db.prepare("UPDATE islem_kayitlari SET detay = NULL WHERE kaynak = 'musteriler' AND kayit_id = ?").run(id);
+      sayi++;
+    }
+    db.exec('COMMIT');
+    return sayi;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+module.exports = { rizaHazirla, musteriVerisi, anonimlestir, saklamaYili, saklamaAdaylari };

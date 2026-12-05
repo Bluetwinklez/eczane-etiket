@@ -74,6 +74,79 @@
       </div>`;
   }
 
+  async function paketPenceresi(ay) {
+    const kolonlar = await Api.get('/api/muhasebe/aylik-paket/kolonlar');
+    const anahtar = 'eczanem:muhasebe-kolonlari';
+    let profiller = {};
+    try { profiller = JSON.parse(localStorage.getItem(anahtar) || '{}') || {}; } catch { /* Varsayilan kolonlar. */ }
+    const modal = UI.openModal(`
+      <h3>Aylık muhasebe paketi</h3>
+      <form data-paket>
+        <div class="form-grid">
+          <label>Ay <input type="month" name="ay" required value="${UI.esc(ay)}" /></label>
+          <label>Sütun profili <select name="profil"><option value="genel">Genel</option>
+            <option value="logo">Logo eşlemesi</option><option value="luca">Luca eşlemesi</option><option value="mikro">Mikro eşlemesi</option></select></label>
+        </div>
+        <section data-esleme hidden>
+          <label>Excel dosyası <select name="dosya">${Object.keys(kolonlar).map((ad) => `<option value="${ad}">${ad}.xlsx</option>`).join('')}</select></label>
+          <p class="form-ipucu">Sol taraf Eczam alanı, sağ taraf aktarım başlığıdır. Satır sırası Excel sütun sırasını belirler. Yeni eşlemeyi para ve tarih biçimleriyle birlikte muhasebe programında doğrulayın.</p>
+          <label>Sütun eşlemesi <textarea name="kolonlar" rows="8" spellcheck="false"></textarea></label>
+          <button type="button" class="secondary" data-profil-kaydet>Bu dosyanın eşlemesini kaydet</button>
+        </section>
+        <div class="modal-actions"><button type="submit">ZIP indir</button></div>
+      </form>`);
+    const f = modal.querySelector('[data-paket]');
+    const { profil, dosya } = f.elements;
+    const alan = f.elements.kolonlar;
+    const profilCiz = () => {
+      f.querySelector('[data-esleme]').hidden = profil.value === 'genel';
+      const secimler = profiller[profil.value]?.[dosya.value] || kolonlar[dosya.value];
+      alan.value = secimler.map(([k, ad]) => k + ' | ' + ad).join('\n');
+    };
+    profil.addEventListener('change', profilCiz);
+    dosya.addEventListener('change', profilCiz);
+    profilCiz();
+    const kolonEsle = () => {
+      const izinli = new Set(kolonlar[dosya.value].map(([k]) => k));
+      const esleme = alan.value.split('\n').filter((x) => x.trim()).map((satir) => satir.split('|').map((x) => x.trim()));
+      if (!esleme.length || new Set(esleme.map(([k]) => k)).size !== esleme.length ||
+        esleme.some(([k, ad, diger]) => !izinli.has(k) || !ad || ad.length > 80 || diger !== undefined)) {
+        throw new Error('Her satıra benzersiz bir Eczam alanı ve bir sütun başlığı girin.');
+      }
+      return esleme;
+    };
+    f.querySelector('[data-profil-kaydet]').addEventListener('click', () => {
+      try {
+        profiller[profil.value] = { ...profiller[profil.value], [dosya.value]: kolonEsle() };
+        localStorage.setItem(anahtar, JSON.stringify(profiller));
+        UI.toast('Sütun eşlemesi kaydedildi', 'success');
+      } catch (err) { UI.toast(err.message, 'error'); }
+    });
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const dugme = f.querySelector('[type=submit]');
+      dugme.disabled = true;
+      try {
+        const esleme = profil.value === 'genel' ? {} : { ...profiller[profil.value], [dosya.value]: kolonEsle() };
+        const ay = f.elements.ay.value;
+        const r = await fetch('/api/muhasebe/aylik-paket', {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ay, esleme })
+        });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Muhasebe paketi hazırlanamadı');
+        const adres = URL.createObjectURL(await r.blob());
+        const a = document.createElement('a');
+        a.href = adres;
+        a.download = `eczam-muhasebe-${ay}.zip`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(adres), 1000);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      } finally {
+        dugme.disabled = false;
+      }
+    });
+  }
+
   const view = {
     async render(container) {
       const bugun = new Date();
@@ -88,6 +161,7 @@
           <div class="spacer"></div>
           <a id="mh-csv" style="text-decoration:none" download><button type="button" class="secondary">CSV</button></a>
           <a id="mh-pdf" style="text-decoration:none" download><button type="button" class="secondary">PDF</button></a>
+          <button id="mh-paket">Aylık muhasebe paketi</button>
           <button id="mh-alis-iade">+ Alış iadesi</button>
         </div>
         <div class="toolbar" id="mh-sekmeler">
@@ -117,6 +191,10 @@
         yenile();
       });
       document.getElementById('mh-filtre').addEventListener('click', yenile);
+
+      container.querySelector('#mh-paket').addEventListener('click', () => {
+        paketPenceresi(container.querySelector('#mh-bas').value.slice(0, 7)).catch((err) => UI.toast(err.message, 'error'));
+      });
 
       document.getElementById('mh-alis-iade').addEventListener('click', async () => {
         const tedarikciler = await Api.get('/api/tedarikciler');

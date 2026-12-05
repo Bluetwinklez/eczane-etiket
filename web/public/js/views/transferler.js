@@ -6,7 +6,6 @@
   };
 
   let subeler = [];
-  let ilaclar = [];
   let kalemler = [];
 
   function kalemleriCiz() {
@@ -14,7 +13,7 @@
     tbody.innerHTML = kalemler.length
       ? kalemler
           .map((k, idx) => {
-            const ilac = ilaclar.find((i) => i.id === k.ilac_id);
+            const ilac = k.ilac;
             return `<tr><td>${UI.esc(ilac.ad)}</td><td class="num">${ilac.stok}</td>
               <td class="num"><input type="number" min="1" max="${ilac.stok}" value="${k.adet}" data-idx="${idx}" class="tr-adet" style="width:80px" /></td>
               <td><button type="button" class="secondary" data-cikar="${idx}">Sil</button></td></tr>`;
@@ -59,13 +58,64 @@
     });
   }
 
+  async function onerileriGoster(kart, yenile) {
+    const hedef = kart.querySelector('[data-transfer-oneri-sonuc]');
+    const dugme = kart.querySelector('[data-transfer-oneri]');
+    dugme.disabled = true;
+    try {
+      const gruplar = await Api.get('/api/transferler/oneri');
+      if (!kart.isConnected) return;
+      hedef.innerHTML = gruplar.length ? gruplar.map((g, i) => `<fieldset data-oneri-grup="${i}">
+        <legend>${UI.esc(g.kaynak_sube)} → ${UI.esc(g.hedef_sube)}</legend>
+        <table><thead><tr><th></th><th>Ürün</th><th>Alıcıya yetecek</th><th>En yakın SKT</th><th>Önerilen adet</th></tr></thead>
+        <tbody>${g.kalemler.map((k, ki) => `<tr><td><input type="checkbox" style="width:auto" checked data-oneri-kalem="${ki}" aria-label="${UI.esc(k.ad)}" /></td>
+          <td>${UI.esc(k.ad)}</td><td>${k.hedef_gun} gün</td><td>${UI.esc(k.en_yakin_skt || '—')}</td><td>${k.adet}</td></tr>`).join('')}</tbody></table>
+        <button type="button" class="secondary" data-oneri-taslak>Taslak oluştur</button></fieldset>`).join('')
+        : '<p class="form-ipucu">Uygun stok dengeleme önerisi yok.</p>';
+      hedef.querySelectorAll('[data-oneri-taslak]').forEach((b) => b.addEventListener('click', () => {
+        const alan = b.closest('[data-oneri-grup]');
+        const g = gruplar[Number(alan.dataset.oneriGrup)];
+        const kalemler = [...alan.querySelectorAll('[data-oneri-kalem]:checked')].map((el) => g.kalemler[Number(el.dataset.oneriKalem)]);
+        if (!kalemler.length) return UI.toast('En az bir ürün seçin', 'error');
+        const modal = UI.openModal(`<h3>Transfer taslağı</h3>
+          <p>${UI.esc(g.kaynak_sube)} → ${UI.esc(g.hedef_sube)}</p>
+          <form data-oneri-form>
+          <table><thead><tr><th>Ürün</th><th>Adet</th></tr></thead><tbody>
+            ${kalemler.map((k,i) => `<tr><td>${UI.esc(k.ad)}</td><td><input type="number" min="1" max="${k.adet}" value="${k.adet}" required data-adet="${i}" aria-label="${UI.esc(k.ad)} adedi" /></td></tr>`).join('')}
+          </tbody></table><div class="modal-actions"><button type="button" class="secondary" data-taslak-kapat>Vazgeç</button>
+          <button type="submit">Transferi Gönder</button></div></form>`);
+        modal.querySelector('[data-taslak-kapat]').addEventListener('click', () => UI.closeModal(modal));
+        modal.querySelector('form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const gonder = e.target.querySelector('[type=submit]');
+          gonder.disabled = true;
+          try {
+            const satirlar = [...e.target.querySelectorAll('[data-adet]')].map((inp) => ({
+              ilac_id: kalemler[Number(inp.dataset.adet)].ilac_id, adet: Number(inp.value)
+            }));
+            await Api.post('/api/transferler', { kaynak_sube_id: g.kaynak_sube_id, hedef_sube_id: g.hedef_sube_id, kalemler: satirlar, oneri: true });
+            UI.closeModal(modal);
+            UI.toast('Transfer gönderildi', 'success');
+            await yenile();
+          } catch (err) {
+            UI.toast(err.message, 'error');
+            gonder.disabled = false;
+          }
+        });
+      }));
+    } catch (err) {
+      if (kart.isConnected) UI.toast(err.message, 'error');
+    } finally {
+      dugme.disabled = false;
+    }
+  }
+
   const view = {
     async render(container, ctx) {
       kalemler = [];
       let liste;
-      [subeler, ilaclar, liste] = await Promise.all([
+      [subeler, liste] = await Promise.all([
         Api.get('/api/transferler/subeler'),
-        Api.get('/api/ilaclar'),
         Api.get('/api/transferler')
       ]);
       const hedefler = subeler.filter((s) => s.id !== ctx.user.sube_id);
@@ -78,16 +128,18 @@
                 ${gelen.map((t) => `<button class="secondary" data-detay="${t.id}">#${t.id} · ${UI.esc(t.kaynak_sube)} · ${t.toplam_adet} adet</button>`).join(' ')}</div>`
             : ''
         }
+        ${subeler.length > 1 ? `<section class="card" id="tr-oneriler">
+          <div class="toolbar"><h3 style="margin:0">Önerilen transferler</h3>
+            <button type="button" class="secondary" data-transfer-oneri>Önerileri göster</button></div>
+          <div data-transfer-oneri-sonuc></div>
+        </section>` : ''}
         <div class="card">
           <h3>Yeni Transfer (bu şubeden gönder)</h3>
           ${
             hedefler.length
               ? `<div class="form-grid">
                   <div><label>Alıcı Şube</label><select id="tr-hedef">${hedefler.map((s) => `<option value="${s.id}">${UI.esc(s.ad)}</option>`).join('')}</select></div>
-                  <div><label>Ürün</label><select id="tr-ilac">${ilaclar
-                    .filter((i) => i.stok > 0)
-                    .map((i) => `<option value="${i.id}">${UI.esc(i.ad)} (stok: ${i.stok})</option>`)
-                    .join('')}</select></div>
+                  <div><label>Ürün</label>${window.UrunSecici.html({ id: 'tr-ilac', filtre: 'stokta' })}</div>
                   <div><label>&nbsp;</label><button type="button" class="secondary" id="tr-ekle">+ Ekle</button></div>
                 </div>
                 <table style="margin-top:10px"><thead><tr><th>Ürün</th><th class="num">Stok</th><th class="num">Gönderilecek</th><th></th></tr></thead><tbody id="tr-kalemler"></tbody></table>
@@ -117,16 +169,21 @@
       `;
 
       const yenile = () => view.render(container, ctx);
+      const oneriler = container.querySelector('#tr-oneriler');
+      oneriler?.querySelector('[data-transfer-oneri]').addEventListener('click', () => onerileriGoster(oneriler, yenile));
+
       container.querySelectorAll('[data-detay]').forEach((b) => b.addEventListener('click', () => detayGoster(Number(b.dataset.detay), ctx, yenile)));
       if (!hedefler.length) return;
 
+      window.UrunSecici.kur(container);
       kalemleriCiz();
       document.getElementById('tr-ekle').addEventListener('click', () => {
-        const id = Number(document.getElementById('tr-ilac').value);
-        if (!id) return;
+        const ilac = window.UrunSecici.al(document.getElementById('tr-ilac'));
+        if (!ilac) return UI.toast('Ürün seçin', 'error');
+        const id = ilac.id;
         const mevcut = kalemler.find((k) => k.ilac_id === id);
         if (mevcut) mevcut.adet += 1;
-        else kalemler.push({ ilac_id: id, adet: 1 });
+        else kalemler.push({ ilac_id: id, adet: 1, ilac });
         kalemleriCiz();
       });
       document.getElementById('tr-kalemler').addEventListener('input', (e) => {

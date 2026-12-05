@@ -1,5 +1,7 @@
 const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
+const { randomBytes } = require('node:crypto');
+const { belirtecOzeti } = require('./sogukSensor');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { partiCikis } = require('../partiler');
@@ -103,6 +105,8 @@ router.post('/geri-cagirmalar', yonetici, (req, res) => {
 // ---- Imha tutanagi ----
 router.get('/imha-adaylari', yonetici, (req, res) => {
   const bugun = yerelGun();
+  const sinirli = req.query.limit !== undefined;
+  const offset = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
   res.json(
     db
       .prepare(
@@ -110,9 +114,9 @@ router.get('/imha-adaylari', yonetici, (req, res) => {
                 CASE WHEN p.skt < ? THEN 1 ELSE 0 END AS skt_gecmis
          FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
          WHERE p.sube_id = ? AND p.miktar > 0 AND p.skt IS NOT NULL AND p.skt < date(?, '+30 days')
-         ORDER BY p.skt, i.ad`
+         ORDER BY p.skt, i.ad, p.id${sinirli ? ' LIMIT 100 OFFSET ?' : ''}`
       )
-      .all(bugun, req.user.sube_id, bugun)
+      .all(bugun, req.user.sube_id, bugun, ...(sinirli ? [offset] : []))
   );
 });
 
@@ -193,28 +197,62 @@ router.get('/imhalar/:id/tutanak', yonetici, (req, res) => {
 });
 
 // ---- Soguk zincir sicaklik defteri ----
+router.get('/sensorler', yonetici, (req, res) => {
+  res.json(db.prepare(`SELECT id, ad, alt_esik, ust_esik, iptal_zamani FROM sicaklik_sensorleri
+    WHERE sube_id = ? ORDER BY iptal_zamani IS NOT NULL, id DESC`).all(req.user.sube_id));
+});
+
+router.post('/sensorler', yonetici, (req, res) => {
+  const ad = typeof req.body.ad === 'string' ? req.body.ad.trim() : '';
+  const { alt_esik = SICAKLIK_MIN, ust_esik = SICAKLIK_MAX } = req.body;
+  if (!ad || ad.length > 40 || !Number.isFinite(alt_esik) || !Number.isFinite(ust_esik) ||
+      alt_esik < -30 || ust_esik > 50 || alt_esik >= ust_esik) {
+    return res.status(400).json({ error: 'Cihaz adını ve sıcaklık eşiklerini kontrol edin.' });
+  }
+  const belirtec = randomBytes(32).toString('base64url');
+  const { lastInsertRowid } = db.prepare(`INSERT INTO sicaklik_sensorleri (sube_id, ad, belirtec_ozeti, alt_esik, ust_esik)
+    VALUES (?, ?, ?, ?, ?)`).run(req.user.sube_id, ad, belirtecOzeti(belirtec), alt_esik, ust_esik);
+  res.set('Cache-Control', 'no-store').status(201).json({ id: Number(lastInsertRowid), belirtec });
+});
+
+router.delete('/sensorler/:id', yonetici, (req, res) => {
+  const { changes } = db.prepare(`UPDATE sicaklik_sensorleri SET belirtec_ozeti = NULL,
+    iptal_zamani = COALESCE(iptal_zamani, datetime('now')) WHERE id = ? AND sube_id = ?`).run(req.params.id, req.user.sube_id);
+  if (!changes) return res.status(404).json({ error: 'Cihaz bulunamadı.' });
+  res.status(204).end();
+});
+
+const OLCUM_SQL = `FROM sicaklik_kayitlari s WHERE s.sube_id = ? AND s.tarih >= datetime('now', ?)`;
+
+function csvAlan(deger) {
+  let metin = String(deger ?? '');
+  if (typeof deger === 'string' && /^[\s]*[=+@-]/.test(deger)) metin = "'" + metin;
+  return '"' + metin.replaceAll('"', '""') + '"';
+}
+
 router.get('/sicaklik', (req, res) => {
-  const gun = Math.min(Math.max(Number(req.query.gun) || 7, 1), 90);
-  const kayitlar = db
-    .prepare(
-      `SELECT s.*, k.ad_soyad AS kullanici_adi FROM sicaklik_kayitlari s LEFT JOIN kullanicilar k ON k.id = s.kullanici_id
-       WHERE s.sube_id = ? AND s.tarih >= datetime('now', ?) ORDER BY s.tarih DESC, s.id DESC`
-    )
-    .all(req.user.sube_id, `-${gun} days`);
-  const degerler = kayitlar.map((k) => k.sicaklik);
-  res.json({
-    aralik: { min: SICAKLIK_MIN, max: SICAKLIK_MAX },
-    kayitlar,
-    ozet: {
-      olcum: kayitlar.length,
-      aralik_disi: kayitlar.filter((k) => k.aralik_disi).length,
-      en_dusuk: degerler.length ? Math.min(...degerler) : null,
-      en_yuksek: degerler.length ? Math.max(...degerler) : null,
-      bugun_olcum: db
-        .prepare(`SELECT COUNT(*) AS c FROM sicaklik_kayitlari WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ?`)
-        .get(req.user.sube_id, yerelGun()).c
-    }
-  });
+  const gun = Math.min(Math.max(Math.floor(Number(req.query.gun)) || 7, 1), 90);
+  const alanlar = [req.user.sube_id, `-${gun} days`];
+  if (req.query.format === 'csv') {
+    const baslik = ['Zaman (UTC)', 'Dolap / cihaz', 'Sıcaklık (°C)', 'Nem (%)', 'Aralık dışı', 'Kaynak'];
+    const satirlar = db.prepare(`SELECT tarih, dolap, sicaklik, nem, aralik_disi, sensor_id ${OLCUM_SQL}
+      ORDER BY tarih DESC, id DESC`).all(...alanlar);
+    const csv = [baslik, ...satirlar.map((k) => [
+      k.tarih.replace(' ', 'T') + 'Z', k.dolap, k.sicaklik, k.nem, k.aralik_disi, k.sensor_id ? 'Sensör' : 'Elle'
+    ])].map((s) => s.map(csvAlan).join(';')).join('\r\n');
+    return res.type('text/csv; charset=utf-8').attachment('sicaklik-kayitlari.csv').send('\ufeff' + csv);
+  }
+  const limit = Math.min(Math.max(Math.floor(Number(req.query.limit)) || -1, -1), 1000);
+  const kayitlar = db.prepare(`
+    SELECT s.*, k.ad_soyad AS kullanici_adi FROM sicaklik_kayitlari s LEFT JOIN kullanicilar k ON k.id = s.kullanici_id
+    WHERE s.sube_id = ? AND s.tarih >= datetime('now', ?) ORDER BY s.tarih DESC, s.id DESC LIMIT ?
+  `).all(...alanlar, limit);
+  const ozet = db.prepare(`SELECT COUNT(*) AS olcum, COALESCE(SUM(aralik_disi), 0) AS aralik_disi,
+    MIN(sicaklik) AS en_dusuk, MAX(sicaklik) AS en_yuksek,
+    COUNT(CASE WHEN ${sqlYerelGun('tarih')} = ? THEN 1 END) AS bugun_olcum ${OLCUM_SQL}`).get(yerelGun(), ...alanlar);
+  const gunler = db.prepare(`SELECT ${sqlYerelGun('tarih')} AS gun, MIN(sicaklik) AS min, MAX(sicaklik) AS max
+    ${OLCUM_SQL} GROUP BY gun ORDER BY gun`).all(...alanlar);
+  res.json({ aralik: { min: SICAKLIK_MIN, max: SICAKLIK_MAX }, kayitlar, ozet, gunler });
 });
 
 router.post('/sicaklik', (req, res) => {

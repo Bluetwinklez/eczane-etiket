@@ -1,3 +1,4 @@
+const { sqlKatalogMetni } = require('./aramaMetni');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
@@ -263,6 +264,10 @@ db.exec(`
     giris_tarihi TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE INDEX IF NOT EXISTS idx_ilac_partileri_ilac_sube ON ilac_partileri (ilac_id, sube_id);
+  CREATE INDEX IF NOT EXISTS idx_ilac_partileri_ilac_sube_skt ON ilac_partileri (ilac_id, sube_id, skt);
+  CREATE INDEX IF NOT EXISTS idx_ilac_stok_sube_ilac ON ilac_stok (sube_id, ilac_id);
+  CREATE INDEX IF NOT EXISTS idx_ilaclar_ad_nocase ON ilaclar (ad COLLATE NOCASE);
+  CREATE INDEX IF NOT EXISTS idx_fiyat_gecmisi_ilac_tarih ON fiyat_gecmisi (ilac_id, tarih);
 
   CREATE TABLE IF NOT EXISTS satis_kalemi_partileri (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -290,6 +295,8 @@ db.exec(`
   );
 `);
 
+sutunEkleGerekirse('kampanyalar', 'skt_tarihi', 'TEXT');
+sutunEkleGerekirse('kampanyalar', 'skt_sube_id', 'INTEGER');
 sutunEkleGerekirse('satis_kalemleri', 'kalem_indirimi', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('satis_kalemleri', 'kampanya_id', 'INTEGER');
 sutunEkleGerekirse('satis_kalemleri', 'kampanya_adi', 'TEXT');
@@ -410,6 +417,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_tedarikci_hareketleri ON tedarikci_hareketleri (tedarikci_id, sube_id);
 `);
 sutunEkleGerekirse('tedarikciler', 'vade_gun', 'INTEGER NOT NULL DEFAULT 30');
+sutunEkleGerekirse('siparisler', 'depo_siparis_no', 'TEXT');
 sutunEkleGerekirse('tedarikciler', 'vergi_no', 'TEXT');
 sutunEkleGerekirse('kasa_kapanislari', 'kasa_giris_sistem', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('kasa_kapanislari', 'kasa_cikis_sistem', 'REAL NOT NULL DEFAULT 0');
@@ -465,6 +473,12 @@ db.exec(`
 // Hasta guvenligi: gebelik/emzirme ve yas uyarilari, raf konumu
 sutunEkleGerekirse('musteriler', 'dogum_tarihi', 'TEXT');
 sutunEkleGerekirse('musteriler', 'gebelik_durumu', 'TEXT');
+sutunEkleGerekirse('musteriler', 'acik_riza_tarihi', 'TEXT');
+sutunEkleGerekirse('musteriler', 'acik_riza_kapsami', 'TEXT');
+sutunEkleGerekirse('musteriler', 'riza_kaynagi', 'TEXT');
+sutunEkleGerekirse('musteriler', 'anonimlestirme_tarihi', 'TEXT');
+sutunEkleGerekirse('musteriler', 'kvkk_guncelleme', 'TEXT');
+
 sutunEkleGerekirse('ilaclar', 'gebelik_uyari', 'TEXT');
 sutunEkleGerekirse('ilaclar', 'min_yas', 'INTEGER');
 sutunEkleGerekirse('ilaclar', 'yasli_uyari', 'INTEGER NOT NULL DEFAULT 0');
@@ -472,6 +486,20 @@ sutunEkleGerekirse('ilaclar', 'raf_konumu', 'TEXT');
 sutunEkleGerekirse('ilaclar', 'hizli_tus', 'INTEGER NOT NULL DEFAULT 0');
 // Eczanenin cektigi urun fotografi degisince artar (dosya: urun-gorselleri/<id>.*); 0 = fotograf yok
 sutunEkleGerekirse('ilaclar', 'gorsel_surum', 'INTEGER NOT NULL DEFAULT 0');
+sutunEkleGerekirse('ilaclar', 'arama_metni', 'TEXT');
+db.exec(`
+  CREATE TRIGGER IF NOT EXISTS ilac_katalog_arama_ekle AFTER INSERT ON ilaclar
+  BEGIN
+    UPDATE ilaclar SET arama_metni = ${sqlKatalogMetni('new')} WHERE id = new.id;
+  END;
+  CREATE TRIGGER IF NOT EXISTS ilac_katalog_arama_guncelle
+  AFTER UPDATE OF ad, barkod, kategori, etken_madde ON ilaclar
+  BEGIN
+    UPDATE ilaclar SET arama_metni = ${sqlKatalogMetni('new')} WHERE id = new.id;
+  END;
+  UPDATE ilaclar SET arama_metni = ${sqlKatalogMetni('ilaclar')} WHERE arama_metni IS NULL;
+`);
+
 
 // Fatura arsivi: telefonla taranan (fotograf + QR) ya da e-fatura XML'i yuklenen alis faturalari.
 // Kalemler yapay zekayla okunur ya da elle duzenlenir; fotograf dosyalari veritabaninda degil
@@ -502,6 +530,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_fatura ON fatura_kalemleri (fatura_id);
 `);
 sutunEkleGerekirse('faturalar', 'mal_kabul_id', 'INTEGER REFERENCES mal_kabulleri(id) ON DELETE SET NULL');
+sutunEkleGerekirse('faturalar', 'klasorden', 'INTEGER NOT NULL DEFAULT 0');
+db.exec("CREATE INDEX IF NOT EXISTS idx_faturalar_ettn ON faturalar (lower(trim(ettn))) WHERE ettn IS NOT NULL");
 
 // Ayni ilac bitis donemi icin musteriye tekrar tekrar hatirlatma gitmesin
 db.exec(`
@@ -1079,6 +1109,21 @@ db.exec(`
     olusturma_tarihi TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
+sutunEkleGerekirse('kullanicilar', 'push_tercihleri', 'TEXT');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS bildirim_cihazlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kullanici_id INTEGER NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
+    platform TEXT NOT NULL CHECK (platform IN ('ios')),
+    belirtec TEXT NOT NULL,
+    guncelleme TEXT NOT NULL,
+    son_gun_sonu TEXT,
+    son_kritik_stok TEXT,
+    son_ilac_hatirlatma TEXT,
+    UNIQUE (platform, belirtec)
+  );
+  CREATE INDEX IF NOT EXISTS idx_bildirim_cihazlari_kullanici ON bildirim_cihazlari (kullanici_id);
+`);
 // SGK SUT ilac listeleri (resmi dosyadan yuklenir, yeniden yuklenebilir oldugu icin yedege girmez)
 db.exec(`
   CREATE TABLE IF NOT EXISTS sgk_ek4a (
@@ -1156,5 +1201,62 @@ db.exec(`CREATE TABLE IF NOT EXISTS mobil_istekler (
   anahtar TEXT NOT NULL, ozet TEXT NOT NULL, durum INTEGER NOT NULL, yanit TEXT NOT NULL,
   PRIMARY KEY (kullanici_id, anahtar)
 )`);
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS veri_tasima_profilleri (
+    kullanici_id INTEGER NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
+    baslik_imzasi TEXT NOT NULL,
+    ad TEXT NOT NULL,
+    tur TEXT NOT NULL CHECK (tur IN ('urun', 'musteri', 'tedarikci')),
+    eslestirme TEXT NOT NULL,
+    PRIMARY KEY (kullanici_id, baslik_imzasi)
+  );
+  CREATE INDEX IF NOT EXISTS idx_vt_ilac_adi ON ilaclar (lower(ad));
+  CREATE INDEX IF NOT EXISTS idx_vt_musteri_adi ON musteriler (lower(ad_soyad));
+  CREATE INDEX IF NOT EXISTS idx_vt_musteri_tc ON musteriler (tc_no);
+  CREATE INDEX IF NOT EXISTS idx_vt_musteri_tel ON musteriler (telefon);
+  CREATE INDEX IF NOT EXISTS idx_vt_tedarikci_adi ON tedarikciler (lower(firma_adi));
+  CREATE INDEX IF NOT EXISTS idx_vt_tedarikci_vergi ON tedarikciler (vergi_no);
+`);
+
+sutunEkleGerekirse('istekler', 'kaynak', "TEXT NOT NULL DEFAULT 'personel'");
+sutunEkleGerekirse('istekler', 'hasta_onay_zamani', 'TEXT');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS hasta_istek_baglantilari (
+    sube_id INTEGER PRIMARY KEY REFERENCES subeler(id) ON DELETE CASCADE,
+    baglanti TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE IF NOT EXISTS hasta_istek_takip (
+    istek_id INTEGER PRIMARY KEY REFERENCES istekler(id) ON DELETE CASCADE,
+    kod_ozeti TEXT NOT NULL UNIQUE,
+    aydinlatma_surumu TEXT NOT NULL
+  );
+`);
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS sicaklik_sensorleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    ad TEXT NOT NULL,
+    belirtec_ozeti TEXT UNIQUE,
+    alt_esik REAL NOT NULL DEFAULT 2,
+    ust_esik REAL NOT NULL DEFAULT 8,
+    iptal_zamani TEXT
+  );
+`);
+sutunEkleGerekirse('sicaklik_kayitlari', 'sensor_id', 'INTEGER REFERENCES sicaklik_sensorleri(id)');
+sutunEkleGerekirse('sicaklik_kayitlari', 'nem', 'REAL');
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sicaklik_sensor_tarih
+  ON sicaklik_kayitlari (sensor_id, tarih) WHERE sensor_id IS NOT NULL`);
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS aylik_rapor_gonderimleri (
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    ay TEXT NOT NULL,
+    durum TEXT NOT NULL CHECK (durum IN ('gonderiliyor', 'gonderildi', 'hata', 'simule')),
+    son_deneme INTEGER NOT NULL,
+    PRIMARY KEY (sube_id, ay)
+  );
+`);
 
 module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, demoMetinleriniDuzelt };

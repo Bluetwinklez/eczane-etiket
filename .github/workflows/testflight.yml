@@ -144,6 +144,7 @@ jobs:
           profile_name="$(profile_value Name)"
           [[ "$(profile_value TeamIdentifier:0)" == "$IOS_TEAM_ID" ]] || { echo '::error::Profildeki takım IOS_TEAM_ID ile uyuşmuyor'; exit 1; }
           [[ "$(profile_value Entitlements:application-identifier)" == "$IOS_TEAM_ID.$IOS_BUNDLE_ID" ]] || { echo '::error::Profildeki uygulama kimliği IOS_BUNDLE_ID ile uyuşmuyor'; exit 1; }
+          [[ "$(profile_value Entitlements:aps-environment)" == "production" ]] || { echo '::error::App Store profili üretim Push Notifications yetkisi içermiyor'; exit 1; }
           for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
             mkdir -p "$dir"
             cp "$RUNNER_TEMP/signing.mobileprovision" "$dir/$profile_uuid.mobileprovision"
@@ -168,6 +169,10 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Eczam.xcarchive"
+
+          apps=("$RUNNER_TEMP/Eczam.xcarchive/Products/Applications/"*.app)
+          codesign -d --entitlements - "${apps[0]}" > "$RUNNER_TEMP/eczam-entitlements.plist"
+          [[ "$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$RUNNER_TEMP/eczam-entitlements.plist")" == "production" ]] || { echo '::error::Arşiv üretim Push Notifications yetkisi içermiyor'; exit 1; }
 
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>

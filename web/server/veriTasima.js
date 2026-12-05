@@ -1,5 +1,6 @@
 // Veri tasima: okunan tablolarin turunu (urun/stok, musteri, tedarikci) ve sutun eslesmesini tahmin eder,
 // sonra eslestirilmis satirlari mukerrer kontroluyle Eczam veritabanina aktarir.
+const { createHash } = require('node:crypto');
 const { db } = require('./db');
 const { partiGiris } = require('./partiler');
 
@@ -167,12 +168,26 @@ function telefonTemiz(v) {
 }
 
 // Bir tablonun satirlarini, eslestirmeye gore alan nesnelerine cevirir
-function satirNesneleri(tablo, eslestirme) {
-  return tablo.satirlar.map((s, sira) => {
-    const o = { _satir: sira + 2 };
-    for (const [i, alan] of Object.entries(eslestirme)) if (alan) o[alan] = s[Number(i)];
-    return o;
-  });
+const PARTI_BOYUTU = 2000;
+
+function baslikImzasi(basliklar) {
+  return createHash('sha256').update(JSON.stringify(basliklar.map((b) =>
+    String(b ?? '').normalize('NFC').trim().toLocaleLowerCase('tr-TR')
+  ))).digest('hex');
+}
+
+function* satirNesneleri(tablo, eslestirme, ilerleme) {
+  const alanlar = Object.entries(eslestirme);
+  for (let ilk = 0; ilk < tablo.satirlar.length; ilk += PARTI_BOYUTU) {
+    const son = Math.min(ilk + PARTI_BOYUTU, tablo.satirlar.length);
+    for (let sira = ilk; sira < son; sira++) {
+      const satir = tablo.satirlar[sira];
+      const o = { _satir: sira + 2 };
+      for (const [i, alan] of alanlar) if (alan) o[alan] = satir[Number(i)];
+      yield o;
+    }
+    if (ilerleme) ilerleme(son);
+  }
 }
 
 // ---- Aktarim ----
@@ -380,7 +395,7 @@ function tedarikciAktar(satirlar, { subeId, kullaniciId, kuru }) {
 const AKTARICI = { urun: urunAktar, musteri: musteriAktar, tedarikci: tedarikciAktar };
 
 function aktar(tur, tablo, eslestirme, secenekler) {
-  const satirlar = satirNesneleri(tablo, eslestirme);
+  const satirlar = satirNesneleri(tablo, eslestirme, secenekler.ilerleme);
   if (secenekler.kuru) return AKTARICI[tur](satirlar, secenekler);
   db.exec('BEGIN');
   try {
@@ -480,4 +495,4 @@ function katalogDuzenle() {
   return sonuc;
 }
 
-module.exports = { ALANLAR, TUR_ADLARI, eslestir, turTahmin, aktar, eksikAlan, tarih, sayi, kucuk, otomatikSecim, katalogDuzenle };
+module.exports = { ALANLAR, TUR_ADLARI, baslikImzasi, eslestir, turTahmin, aktar, eksikAlan, tarih, sayi, kucuk, otomatikSecim, katalogDuzenle };
