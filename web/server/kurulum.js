@@ -56,6 +56,7 @@ function yedekSaglik() {
     }
   }
   sonuc.yerel_sifreli = yerelYedekSifreliMi();
+  sonuc.disk_sifreli = require('./diskSifreleme').diskSifreliMi();
   sonuc.son_geri_yukleme_testi = sonYedekDogrulama();
   const b = bulut.disaAcik(bulut.ayarlar());
   sonuc.bulut = { aktif: Boolean(b.aktif && b.klasor), son: b.son || null };

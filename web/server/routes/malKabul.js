@@ -223,6 +223,8 @@ router.get('/:id', (req, res) => {
 
 router.post('/', (req, res) => {
   const { tedarikci_id, fatura_no, fatura_tarihi } = req.body;
+  const metinMi = (v) => v == null || typeof v === 'string' || typeof v === 'number';
+  if (!metinMi(fatura_no) || (fatura_tarihi != null && typeof fatura_tarihi !== 'string')) return res.status(400).json({ error: 'Fatura bilgisi geçersiz' });
   const faturaId = req.body.fatura_id ? Number(req.body.fatura_id) : null;
   const alisGuncelle = req.body.alis_fiyati_guncelle !== false;
   const subeId = req.user.sube_id;
@@ -255,6 +257,9 @@ router.post('/', (req, res) => {
   const seriler = new Set();
   for (const k of kalemler) {
     if (!k || typeof k !== 'object') return res.status(400).json({ error: 'Geçersiz kalem' });
+    if ((k.skt != null && typeof k.skt !== 'string') || !(k.parti_no == null || typeof k.parti_no === 'string' || typeof k.parti_no === 'number') || String(k.parti_no ?? '').length > 100) {
+      return res.status(400).json({ error: 'Parti no ya da SKT geçersiz' });
+    }
     const ilac = db.prepare('SELECT id, ad, barkod, alis_fiyati, satis_fiyati FROM ilaclar WHERE id = ?').get(Number(k.ilac_id));
     if (!ilac) return res.status(404).json({ error: `Ürün bulunamadı: ${k.ilac_id}` });
     const adet = Number(k.adet);
@@ -262,7 +267,7 @@ router.post('/', (req, res) => {
     const alis = Number(k.alis_fiyati);
     if (!Number.isInteger(adet) || adet < 0 || (!adet && !mf)) return res.status(400).json({ error: `${ilac.ad}: adet geçersiz` });
     if (!Number.isInteger(mf) || mf < 0) return res.status(400).json({ error: `${ilac.ad}: mal fazlası geçersiz` });
-    if (!Number.isFinite(alis) || alis < 0) return res.status(400).json({ error: `${ilac.ad}: alış fiyatı geçersiz` });
+    if (!Number.isFinite(alis) || alis < 0 || alis > 1e7) return res.status(400).json({ error: `${ilac.ad}: alış fiyatı geçersiz` });
     if (k.skt && !TARIH.test(k.skt)) return res.status(400).json({ error: `${ilac.ad}: SKT geçersiz` });
     // Karekodlu kutular: seri no urunle eslesmeli, zaten stokta olan kutu tekrar girilemez
     const kc = kodlariCoz(k.karekodlar);

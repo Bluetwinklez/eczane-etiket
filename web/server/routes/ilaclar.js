@@ -222,6 +222,15 @@ router.get('/ice-aktar/sablon', (req, res) => {
   res.send('﻿' + SABLON);
 });
 
+// Fiyat: bos birakilabilir; yazildiysa 0 ile 10 milyon arasinda bir sayi olmali (yanlis tusla dev fiyat girilmesin)
+const EN_YUKSEK_FIYAT = 1e7;
+function fiyatGecerli(deger) {
+  if (deger == null || deger === '') return true;
+  if (typeof deger !== 'number' && typeof deger !== 'string') return false;
+  const sayi = Number(deger);
+  return Number.isFinite(sayi) && sayi >= 0 && sayi <= EN_YUKSEK_FIYAT;
+}
+
 const ICE_AKTAR_ALANLARI = ['ad', 'barkod', 'kategori', 'uretici', 'receteli', 'alis_fiyati', 'satis_fiyati', 'kritik_stok', 'urun_tipi', 'etken_madde', 'kutu_gun', 'skt'];
 
 router.post('/ice-aktar', requireRole('admin', 'eczaci'), (req, res) => {
@@ -493,9 +502,10 @@ router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
   const receteTuru = receteTuruOku(req.body.recete_turu);
   if (Number.isNaN(receteTuru)) return res.status(400).json({ error: 'Geçersiz reçete türü' });
   if (!urunTipiGecerliMi(urun_tipi)) return res.status(400).json({ error: 'Geçersiz ürün tipi' });
-  if (satis_fiyati == null || Number(satis_fiyati) < 0) {
+  if (satis_fiyati == null || !fiyatGecerli(satis_fiyati)) {
     return res.status(400).json({ error: 'Geçerli bir satış fiyatı girin' });
   }
+  if (!fiyatGecerli(req.body.alis_fiyati)) return res.status(400).json({ error: 'Geçerli bir alış fiyatı girin' });
 
   db.exec('BEGIN');
   try {
@@ -564,6 +574,8 @@ router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
   const receteTuru = 'recete_turu' in req.body ? receteTuruOku(req.body.recete_turu) : existing.recete_turu;
   if (Number.isNaN(receteTuru)) return res.status(400).json({ error: 'Geçersiz reçete türü' });
   if (!urunTipiGecerliMi(urun_tipi)) return res.status(400).json({ error: 'Geçersiz ürün tipi' });
+  if (!fiyatGecerli(satis_fiyati)) return res.status(400).json({ error: 'Geçerli bir satış fiyatı girin' });
+  if (!fiyatGecerli(alis_fiyati)) return res.status(400).json({ error: 'Geçerli bir alış fiyatı girin' });
 
   db.exec('BEGIN');
   try {
