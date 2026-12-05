@@ -51,7 +51,7 @@
         <div><label>Kutudaki miktar (tablet / ml)</label><input name="kutuIcerik" type="number" value="28" /></div>
         <div><label>Kutu adedi</label><input name="kutuAdedi" type="number" value="1" min="1" /></div>
         <div><label>Kullanım</label><input name="kullanim" value="2x1" placeholder="2x1, 3x5, günde 2 kez 1" /></div>
-        <div><label>Başlangıç</label><input name="baslangic" type="date" value="${new Date().toISOString().slice(0, 10)}" /></div>`,
+        <div><label>Başlangıç</label><input name="baslangic" type="date" value="${UI.bugun()}" /></div>`,
       hesapla(form) {
         const r = Hesap.kutuBitis({ kutuIcerik: sayi(form, 'kutuIcerik'), kutuAdedi: sayi(form, 'kutuAdedi'), kullanim: form.kullanim.value, baslangic: form.baslangic.value || undefined });
         return sonucHtml(r, [

@@ -1,7 +1,7 @@
 (function () {
   const view = {
     async render(container) {
-      const bugun = new Date().toISOString().slice(0, 10);
+      const bugun = UI.bugun();
 
       container.innerHTML = `
         <div class="card">

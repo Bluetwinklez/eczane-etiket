@@ -295,7 +295,7 @@ const AnaSayfaView = (() => {
 
   async function klasikRender(container) {
     container.innerHTML = '<div class="empty-state">Yükleniyor...</div>';
-    const buAy = new Date().toISOString().slice(0, 7);
+    const buAy = UI.bugun().slice(0, 7);
     const yoneticiMi = CURRENT_USER.rol === 'admin' || CURRENT_USER.rol === 'eczaci';
 
     const [ozet, uyarilar, gorevler, nobetler, siparisler, hedef, ekip, duyurular, oneri] = await Promise.all([

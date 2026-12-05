@@ -104,7 +104,7 @@
           <div class="form-grid">
             <div><label>Tedarikçi</label><select id="mk-tedarikci"><option value="">-</option>${tedarikciler.map((t) => `<option value="${t.id}">${UI.esc(t.firma_adi)}</option>`).join('')}</select></div>
             <div><label>Fatura / İrsaliye No</label><input id="mk-fatura" /></div>
-            <div><label>Fatura Tarihi</label><input id="mk-tarih" type="date" value="${new Date().toISOString().slice(0, 10)}" /></div>
+            <div><label>Fatura Tarihi</label><input id="mk-tarih" type="date" value="${UI.bugun()}" /></div>
             <div><label>e-Fatura (XML / ZIP)</label><label class="secondary" style="display:inline-block;cursor:pointer;padding:9px 14px;border:1px solid var(--border);border-radius:999px"><input type="file" id="mk-efatura" accept=".xml,.zip,application/xml,text/xml,application/zip" hidden />e-Fatura yükle</label></div>
             <div><label>Siparişten Doldur</label><select id="mk-siparis"><option value="">-</option>${bekleyen.map((s) => `<option value="${s.id}">#${s.id} · ${UI.esc(s.tedarikci_adi || '')} · ${s.kalem_sayisi} kalem</option>`).join('')}</select></div>
           </div>

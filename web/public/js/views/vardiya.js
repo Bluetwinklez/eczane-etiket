@@ -75,7 +75,7 @@
       const veri = await Api.get('/api/vardiyalar' + (hafta ? '?hafta=' + hafta : ''));
       hafta = veri.hafta;
       const notlar = await Api.get('/api/vardiyalar/notlar');
-      const bugun = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
+      const bugun = UI.bugun();
       const bul = (kid, tarih) => veri.vardiyalar.find((v) => v.kullanici_id === kid && v.tarih === tarih);
 
       container.innerHTML = `

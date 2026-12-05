@@ -12,7 +12,7 @@
   const KAYNAK = { foto: '📷 Fotoğraf', xml: '🧾 e-Fatura', elle: '✍️ Elle' };
   const rozet = (d) => `<span class="badge ${(DURUM[d] || ['', ''])[1]}">${UI.esc((DURUM[d] || [d])[0])}</span>`;
   const sayi = (v) => (v === null || v === undefined || v === '' ? '' : String(v));
-  const bugun = () => new Date().toISOString().slice(0, 10);
+  const bugun = () => UI.bugun();
   const ayBasi = () => bugun().slice(0, 8) + '01';
 
   // Bilgisayardan fotograf yukleme (telefondaki gibi kucultup gonderir)
