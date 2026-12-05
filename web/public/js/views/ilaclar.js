@@ -36,7 +36,7 @@
         <td>${UI.esc(ilac.kategori || '-')}</td>
         <td class="num">${ilac.stok} ${stokRozeti}</td>
         <td class="num">${UI.tl(ilac.satis_fiyati)}</td>
-        <td class="nowrap">${ilac.en_yakin_skt || '-'}${ilac.aktif_parti_sayisi > 1 ? ` <span class="badge muted" title="Elde stoğu olan parti sayısı">${ilac.aktif_parti_sayisi} parti</span>` : ''}</td>
+        <td class="nowrap">${UI.esc(ilac.en_yakin_skt || '-')}${ilac.aktif_parti_sayisi > 1 ? ` <span class="badge muted" title="Elde stoğu olan parti sayısı">${ilac.aktif_parti_sayisi} parti</span>` : ''}</td>
         <td class="actions-col">${aksiyonlar}</td>
       </tr>
     `;
@@ -70,7 +70,7 @@
           <div><label>Alış Fiyatı</label><input name="alis_fiyati" type="number" step="0.01" min="0" value="${i.alis_fiyati ?? ''}" /></div>
           <div><label>Satış Fiyatı</label><input name="satis_fiyati" type="number" step="0.01" min="0" required value="${i.satis_fiyati ?? ''}" /></div>
           <div><label>Kritik Stok Sınırı</label><input name="kritik_stok" type="number" min="0" value="${i.kritik_stok ?? 10}" /></div>
-          <div><label>Varsayılan SKT</label><input name="skt" type="date" value="${i.skt || ''}" title="SKT girilmeyen stok girişlerinde kullanılır" /></div>
+          <div><label>Varsayılan SKT</label><input name="skt" type="date" value="${UI.esc(i.skt || '')}" title="SKT girilmeyen stok girişlerinde kullanılır" /></div>
           <div><label>Raf Konumu</label><input name="raf_konumu" value="${UI.esc(i.raf_konumu || '')}" placeholder="örn. A3, Buzdolabı" maxlength="40" /></div>
           <div>
             <label>Gebelik / Emzirme</label>
@@ -173,7 +173,7 @@
           .map(
             (p, idx) => `<tr>
               <td>${UI.esc(p.parti_no || '-')} ${idx === 0 ? '<span class="badge ok" title="Satışta ilk bu partiden düşülür">Sıradaki</span>' : ''}</td>
-              <td>${p.skt || '-'} ${partiSktRozeti(p.skt)}</td>
+              <td>${UI.esc(p.skt || '-')} ${partiSktRozeti(p.skt)}</td>
               <td class="num">${p.miktar} / ${p.giris_miktari}</td>
               <td>${UI.esc(p.kaynak || '-')}</td>
               <td>${UI.tarih(p.giris_tarihi)}</td>

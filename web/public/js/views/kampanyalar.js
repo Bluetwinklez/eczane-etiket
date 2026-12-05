@@ -223,7 +223,7 @@
               ? `<table><thead><tr><th>Ürün</th><th>SKT</th><th class="num">Kalan</th><th class="num">Stok</th><th class="num">Önerilen</th><th></th></tr></thead><tbody>
                   ${liste
                     .map(
-                      (o) => `<tr><td>${UI.esc(o.ad)}</td><td>${o.skt}</td><td class="num">${o.kalan_gun} gün</td><td class="num">${o.miktar}</td>
+                      (o) => `<tr><td>${UI.esc(o.ad)}</td><td>${UI.esc(o.skt)}</td><td class="num">${o.kalan_gun} gün</td><td class="num">${o.miktar}</td>
                         <td class="num"><input type="number" class="skt-yuzde" data-ilac="${o.ilac_id}" min="1" max="90" value="${o.onerilen_yuzde}" style="width:70px" /> %</td>
                         <td class="actions-col"><button type="button" data-skt-kampanya="${o.ilac_id}">Kampanya Oluştur</button></td></tr>`
                     )

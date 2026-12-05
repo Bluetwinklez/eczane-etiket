@@ -88,6 +88,7 @@ function requireLogin(req, res, next) {
   if (yoneticiIkiAdimZorunlu(user) && !user.totp_aktif) {
     return res.status(403).json({ error: 'İki adımlı giriş kurulumu gerekli', kod: 'IKI_ADIM_KURULUM' });
   }
+  if (req.session.kilitli) return res.status(423).json({ error: 'Ekran kilitli', kod: 'EKRAN_KILITLI' });
   req.user = user;
   next();
 }

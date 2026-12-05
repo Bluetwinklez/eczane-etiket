@@ -478,7 +478,20 @@ async function init() {
     try {
       k = await Api.post('/api/auth/iki-adim/baslat');
     } catch (err) {
-      return UI.toast(err.message, 'error');
+      if (!/şifrenizi girin/.test(err.message)) return UI.toast(err.message, 'error');
+      // Sifre yakin zamanda girilmediyse sunucu yeniden ister
+      const sifre = await new Promise((coz) => {
+        const sm = UI.openModal(`<h3>Şifrenizi girin</h3><form id="ia-sifre-form"><input type="password" name="sifre" autocomplete="current-password" required />
+          <div class="modal-actions"><button type="button" class="secondary" data-action="vazgec">Vazgeç</button><button type="submit">Devam</button></div></form>`);
+        sm.querySelector('[data-action="vazgec"]').addEventListener('click', () => { UI.closeModal(sm); coz(null); });
+        sm.querySelector('#ia-sifre-form').addEventListener('submit', (e) => { e.preventDefault(); const s = e.target.sifre.value; UI.closeModal(sm); coz(s); });
+      });
+      if (!sifre) return;
+      try {
+        k = await Api.post('/api/auth/iki-adim/baslat', { sifre });
+      } catch (err2) {
+        return UI.toast(/şifrenizi girin/.test(err2.message) ? 'Şifre hatalı' : err2.message, 'error');
+      }
     }
     const m = UI.openModal(`<h3 class="modal-genis">🔐 İki adımlı giriş kur</h3>
       <ol style="padding-left:18px;line-height:1.7;margin-top:0">

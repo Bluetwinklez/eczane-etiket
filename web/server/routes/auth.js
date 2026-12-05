@@ -12,13 +12,33 @@ const router = express.Router();
 // yalnizca sunucunun calistigi bilgisayardan giris yapilabilir.
 const VARSAYILAN_SIFRELER = { admin: 'admin123', eczaci: 'eczaci123', kasiyer: 'kasiyer123' };
 const YEREL_ADRESLER = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+// Adres satirindaki ad da yerel olmali: baska bir alan adini 127.0.0.1'e ceviren sayfa (DNS rebinding) bu kurali gecemesin
+const YEREL_ADLAR = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const varsayilanSifreyleUzaktanGiris = (req, user, sifre) =>
-  Boolean(user.sifre_degistirilmeli) && VARSAYILAN_SIFRELER[user.kullanici_adi] === sifre && !YEREL_ADRESLER.has(req.ip);
+  Boolean(user.sifre_degistirilmeli) && VARSAYILAN_SIFRELER[user.kullanici_adi] === sifre &&
+  !(YEREL_ADRESLER.has(req.ip) && YEREL_ADLAR.has(String(req.hostname || '').toLowerCase()));
+
+// Mevcut sifreyi soran uclar da kaba kuvvete karsi sinirlanir (ekran kilidindeki kuralla ayni)
+function sifreKontrol(req, sifre) {
+  const anahtar = 'sifre:' + req.user.kullanici_adi;
+  if (sinirlayici.kilitliMi(req.ip, anahtar) > 0) return 'kilitli';
+  if (typeof sifre !== 'string' || !sifre || !verifyPassword(sifre, req.user.sifre_salt, req.user.sifre_hash)) {
+    sinirlayici.basarisizKaydet(req.ip, anahtar);
+    return 'hatali';
+  }
+  sinirlayici.sifirla(req.ip, anahtar);
+  return 'tamam';
+}
+const COK_DENEME = { error: 'Çok fazla hatalı deneme. 15 dakika sonra tekrar deneyin.' };
+const SIFRE_TAZE_MS = 10 * 60 * 1000;
 
 router.post('/login', (req, res) => {
   const { kullanici_adi, sifre } = req.body;
   if (!kullanici_adi || !sifre) {
     return res.status(400).json({ error: 'Kullanıcı adı ve şifre gerekli' });
+  }
+  if (typeof kullanici_adi !== 'string' || typeof sifre !== 'string' || kullanici_adi.length > 100 || sifre.length > 1000) {
+    return res.status(400).json({ error: 'Kullanıcı adı veya şifre geçersiz' });
   }
 
   const ip = req.ip;
@@ -75,6 +95,7 @@ router.post('/login', (req, res) => {
     if (demoSpace) req.session.demoSpace = demoSpace;
     req.session.userId = user.id;
     req.session.ikiAdimDogrulandi = Boolean(user.totp_aktif);
+    req.session.sifreZamani = Date.now();
     req.session.oturumCihazi = { tarayici: (req.get('user-agent') || '').slice(0, 250), ip: req.ip };
     res.json(oturumYanit(user));
   });
@@ -83,9 +104,9 @@ router.post('/login', (req, res) => {
 // Self-service deletion requires the current password and preserves business records.
 router.post('/hesabi-sil', requireLogin, (req, res, next) => {
   if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabı silinemez' });
-  if (typeof req.body.sifre !== 'string' || !verifyPassword(req.body.sifre, req.user.sifre_salt, req.user.sifre_hash)) {
-    return res.status(400).json({ error: 'Mevcut şifre hatalı' });
-  }
+  const silKontrol = sifreKontrol(req, req.body.sifre);
+  if (silKontrol === 'kilitli') return res.status(429).json(COK_DENEME);
+  if (silKontrol !== 'tamam') return res.status(400).json({ error: 'Mevcut şifre hatalı' });
   if (req.user.rol === 'admin' && db.prepare("SELECT COUNT(*) AS n FROM kullanicilar WHERE rol='admin' AND aktif=1 AND id != ?").get(req.user.id).n === 0) {
     return res.status(409).json({ error: 'Önce başka bir aktif yönetici oluşturun; son yönetici silinemez.' });
   }
@@ -121,7 +142,15 @@ router.post('/logout', (req, res) => {
 });
 
 router.get('/me', requireOturum, (req, res) => {
-  res.json(oturumYanit(req.user));
+  const yanit = oturumYanit(req.user);
+  if (yanit && yanit.user) yanit.user.kilitli = Boolean(req.session.kilitli);
+  res.json(yanit);
+});
+
+// Ekran kilidi sunucuda da tutulur: kilitliyken yeni sekme ya da dogrudan istek veriye ulasamaz
+router.post('/kilitle', requireOturum, (req, res) => {
+  req.session.kilitli = true;
+  res.json({ ok: true });
 });
 
 router.get('/oturumlar', requireLogin, (req, res) => {
@@ -161,6 +190,8 @@ router.post('/kilit-ac', requireOturum, (req, res) => {
     return res.status(400).json({ error: 'Şifre hatalı' });
   }
   sinirlayici.sifirla(req.ip, anahtar);
+  delete req.session.kilitli;
+  req.session.sifreZamani = Date.now();
   res.json({ ok: true });
 });
 
@@ -173,6 +204,13 @@ router.post('/iki-adim/baslat', requireOturum, (req, res) => {
   res.set('Cache-Control', 'no-store');
   if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabında kullanılamaz' });
   if (req.user.totp_aktif) return res.status(409).json({ error: 'İki adımlı giriş zaten etkin' });
+  // Sifre yakin zamanda girilmediyse yeniden sorulur: acik birakilan oturumdan baskasi kendi telefonunu baglayamasin
+  if (Date.now() - (req.session.sifreZamani || 0) > SIFRE_TAZE_MS) {
+    const k = sifreKontrol(req, req.body && req.body.sifre);
+    if (k === 'kilitli') return res.status(429).json(COK_DENEME);
+    if (k !== 'tamam') return res.status(403).json({ error: 'Devam etmek için şifrenizi girin', kod: 'SIFRE_GEREKLI' });
+    req.session.sifreZamani = Date.now();
+  }
   const sir = T.yeniSir();
   req.session.totpBekleyen = sir;
   res.json({ sir, otpauth: T.otpauth(sir, req.user.kullanici_adi) });
@@ -192,8 +230,9 @@ router.post('/iki-adim/etkinlestir', requireOturum, (req, res) => {
 });
 router.post('/iki-adim/kapat', requireOturum, (req, res) => {
   if (yoneticiIkiAdimZorunlu(req.user)) return res.status(403).json({ error: 'Yöneticiler için iki adımlı giriş zorunlu' });
-  const { sifre } = req.body || {};
-  if (!sifre || !verifyPassword(sifre, req.user.sifre_salt, req.user.sifre_hash)) return res.status(400).json({ error: 'Şifre hatalı' });
+  const kapatKontrol = sifreKontrol(req, (req.body || {}).sifre);
+  if (kapatKontrol === 'kilitli') return res.status(429).json(COK_DENEME);
+  if (kapatKontrol !== 'tamam') return res.status(400).json({ error: 'Şifre hatalı' });
   db.prepare('UPDATE kullanicilar SET totp_sirri = NULL, totp_aktif = 0, totp_yedek = NULL, totp_son_adim = NULL WHERE id = ?').run(req.user.id);
   res.json({ aktif: false });
 });
@@ -201,9 +240,9 @@ router.post('/iki-adim/kapat', requireOturum, (req, res) => {
 router.post('/sifre-degistir', requireOturum, (req, res) => {
   if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabının şifresi değiştirilemez' });
   const { mevcut_sifre, yeni_sifre } = req.body;
-  if (!mevcut_sifre || !verifyPassword(mevcut_sifre, req.user.sifre_salt, req.user.sifre_hash)) {
-    return res.status(400).json({ error: 'Mevcut şifre hatalı' });
-  }
+  const degistirKontrol = sifreKontrol(req, mevcut_sifre);
+  if (degistirKontrol === 'kilitli') return res.status(429).json(COK_DENEME);
+  if (degistirKontrol !== 'tamam') return res.status(400).json({ error: 'Mevcut şifre hatalı' });
   const kuralHatasi = sifreKuraliHatasi(yeni_sifre);
   if (kuralHatasi) return res.status(400).json({ error: kuralHatasi });
   if (yeni_sifre === mevcut_sifre) {

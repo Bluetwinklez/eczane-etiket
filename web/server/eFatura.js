@@ -11,6 +11,10 @@ const yerelAd = (ad) => ad.slice(ad.indexOf(':') + 1);
 
 function xmlAgac(xml) {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('DOCTYPE içeren XML kabul edilmez');
+  // Kapanmayan yorum/CDATA/islem komutu ayristiriciyi cok yavaslatir (sunucuyu dondurur); bastan reddet
+  for (const [ac, kapa] of [['<?', '?>'], ['<!--', '-->'], ['<![CDATA[', ']]>']]) {
+    if (xml.lastIndexOf(ac) > xml.lastIndexOf(kapa)) throw new Error('Bozuk XML: kapanmayan bölüm var');
+  }
   const kok = { ad: '#kok', nitelik: {}, cocuk: [], metin: '' };
   const yigin = [kok];
   const re = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<(\/?)([A-Za-z_][\w.\-:]*)((?:\s+[^\s=>/]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;

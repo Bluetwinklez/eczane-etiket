@@ -18,6 +18,12 @@ const EN_FAZLA_SAYFA = 6;
 const SAYFA_SINIRI = 4 * 1024 * 1024;
 
 function klasor(id) {
+  // Demo: her ziyaretcinin kendi veritabani var, dosyalar da ayri klasorde durur
+  const alan = process.env.ECZAM_DEMO === '1' && require('../db').dbContext.getStore();
+  if (alan) {
+    const { file } = alan.prepare("SELECT file FROM pragma_database_list WHERE name = 'main'").get();
+    return path.join(path.dirname(file), 'faturalar', path.basename(file), String(Number(id)));
+  }
   const kok = process.env.ECZAM_FATURA_KLASORU
     || (process.env.ECZANEM_DB_PATH === ':memory:' ? path.join(os.tmpdir(), `eczam-fatura-${process.pid}`)
       : path.join(process.env.ECZANEM_DB_PATH ? path.dirname(process.env.ECZANEM_DB_PATH) : path.join(__dirname, '..', '..', 'data'), 'fatura-gorselleri'));

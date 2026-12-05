@@ -10,8 +10,9 @@ function toCsv(rows, columns) {
         let text = value == null ? '' : String(value).replace(/;/g, ',');
         // Excel formul enjeksiyonu: =, +, -, @ ile baslayan METIN hucreleri formul olarak calismasin
         // (sayilar ve negatif tutarlar oldugu gibi kalir)
-        if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text) && !/^[+-]?\d+([.,]\d+)?$/.test(text)) text = "'" + text;
-        return text.includes('\n') ? `"${text.replace(/"/g, '""')}"` : text;
+        // Bastaki bosluk ve tirnak da atlanir: "=1+1" gibi tirnakli deger de formul sayilmasin
+        if (typeof value === 'string' && /^[\s"']*[=+\-@\t\r]/.test(text) && !/^[+-]?\d+([.,]\d+)?$/.test(text)) text = "'" + text;
+        return /["\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
       })
       .join(';')
   );

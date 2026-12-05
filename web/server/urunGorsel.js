@@ -9,6 +9,12 @@ const EN_BUYUK = 2 * 1024 * 1024; // istemci kucultup gonderir; 2 MB ust sinir
 const TURLER = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 
 function klasor() {
+  // Demo: her ziyaretcinin kendi veritabani var, dosyalar da ayri klasorde durur
+  const alan = process.env.ECZAM_DEMO === '1' && require('./db').dbContext.getStore();
+  if (alan) {
+    const { file } = alan.prepare("SELECT file FROM pragma_database_list WHERE name = 'main'").get();
+    return path.join(path.dirname(file), 'gorseller', path.basename(file));
+  }
   if (process.env.ECZAM_GORSEL_KLASORU) return process.env.ECZAM_GORSEL_KLASORU;
   const db = process.env.ECZANEM_DB_PATH;
   if (db === ':memory:') return path.join(os.tmpdir(), `eczam-gorsel-${process.pid}`);
