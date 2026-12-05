@@ -148,6 +148,7 @@
             return;
           }
           if (kutu) kutu.innerHTML = `<p class="form-ipucu"><b>${r.recete_sayisi}</b> reçete okundu: <b>${r.aktarilan}</b> yeni satış, ${r.atlanan} zaten alınmıştı${r.yeni_kart ? `, ${r.yeni_kart} yeni ilaç kartı açıldı` : ''}.
+            ${r.hatali && r.hatali.length ? `<br><span class="badge danger">Aktarılamayan reçete: ${r.hatali.map((h) => UI.esc(h.recete_no)).join(', ')}</span> <small>${UI.esc(r.hatali[0].hata)}</small>` : ''}
             ${r.stok_yetersiz.length ? `<br><span class="badge warn">Stokta görünmeyen: ${r.stok_yetersiz.map((s) => UI.esc(`${s.ilac} (${s.eksik})`)).join(', ')} — sayım önerilir</span>` : ''}
             ${r.silinen.length ? `<br><span class="badge danger">Medula'da silinen reçete: ${r.silinen.map((s) => UI.esc(s.recete_no)).join(', ')}</span>` : ''}
             ${r.uyari ? `<br>${UI.esc(r.uyari)}` : ''}</p>`;

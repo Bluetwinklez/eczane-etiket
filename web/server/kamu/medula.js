@@ -65,11 +65,26 @@ function durum(subeId) {
 }
 
 const trTarih = (iso) => iso.split('-').reverse().join('.');
+// Gecersiz takvim gunu (ornegin 31.02.2026) tarih sayilmaz
 const isoTarih = (t) => {
   const m = /^(\d{2})\.(\d{2})\.(\d{4})/.exec(String(t || ''));
-  return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
+  if (!m) return null;
+  const iso = `${m[3]}-${m[2]}-${m[1]}`;
+  const d = new Date(iso + 'T00:00:00Z');
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : null;
 };
-const sayi = (v) => (v == null || v === '' ? 0 : Number(v));
+// Tutar: sayi degilse ya da eksi ise 0 (bozuk bir alan butun aktarimi durdurmasin); "12,50" de okunur
+const sayi = (v) => {
+  if (v == null || v === '') return 0;
+  const metin = String(v).trim();
+  const n = Number(/^\d+,\d+$/.test(metin) ? metin.replace(',', '.') : metin);
+  return Number.isFinite(n) && n >= 0 && n < 1e9 ? n : 0;
+};
+// Kutu adedi: 1-10000 arasi tam sayi; okunamazsa 1
+const adetOku = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 1 ? Math.min(Math.round(n), 10000) : 1;
+};
 
 function varsaTutar(xml, alan) {
   const deger = X.deger(xml, alan);
@@ -115,7 +130,7 @@ function yanitiCoz(xml) {
     recete(no).ilaclar.push({
       barkod: X.deger(b, 'barkod'),
       ad: X.deger(b, 'ilacAdi') || '',
-      adet: Number(X.deger(b, 'adet')) || 1,
+      adet: adetOku(X.deger(b, 'adet')),
       tutar: sayi(X.deger(b, 'toplamTutar')),
       raporlu: X.deger(b, 'raporlu') === 'E' || X.deger(b, 'raporlu') === '1'
     });
@@ -180,7 +195,7 @@ function ilacBulVeyaAc(barkod, ad) {
 
 // Receteleri satis olarak kaydet: zaten aktarilanlar atlanir, stok FEFO ile duser.
 function aktar(subeId, kullaniciId, veri) {
-  const sonuc = { aktarilan: 0, atlanan: 0, yeni_kart: 0, stok_yetersiz: [], silinen: [], satislar: [] };
+  const sonuc = { aktarilan: 0, atlanan: 0, yeni_kart: 0, stok_yetersiz: [], silinen: [], satislar: [], hatali: [] };
   const varMi = db.prepare('SELECT id, satis_id, silindi, alim_tarihi, recete_tarihi FROM medula_receteler WHERE sube_id = ? AND recete_no = ?');
   const kapaliMi = db.prepare("SELECT 1 FROM sgk_donemleri WHERE sube_id = ? AND donem = ? AND durum = 'kapandi'");
   sonuc.kapali_donem = [];
@@ -196,55 +211,67 @@ function aktar(subeId, kullaniciId, veri) {
         sonuc.kapali_donem.push({ recete_no: r.recete_no, donem });
         continue;
       }
-      const kalemler = [];
-      for (const i of r.ilaclar) {
-        if (!i.barkod) continue;
-        const { ilac, yeni } = ilacBulVeyaAc(i.barkod, i.ad);
-        if (yeni) sonuc.yeni_kart++;
-        kalemler.push({ ilac, adet: i.adet, tutar: Math.round(i.tutar * 100) / 100 });
-      }
-      const toplam = Math.round((r.toplam || kalemler.reduce((t, k) => t + k.tutar, 0) + r.majistral) * 100) / 100;
-      const satisId = Number(db.prepare(
-        `INSERT INTO satislar (sube_id, kullanici_id, ara_toplam, indirim_tutari, toplam_tutar, odeme_tipi, sgk_recete,
-           recete_no, recete_turu, recete_tarihi, tarih)
-         VALUES (?, ?, ?, ?, ?, 'sgk', 1, ?, ?, ?, COALESCE(?, datetime('now')))`
-      ).run(
-        subeId, kullaniciId, toplam, Math.round(r.eczane_indirimi * 100) / 100, toplam,
-        r.recete_no, r.recete_turu, r.recete_tarihi, r.alim_tarihi ? r.alim_tarihi + ' 12:00:00' : null
-      ).lastInsertRowid);
-      for (const k of kalemler) {
-        const birim = k.adet ? Math.round((k.tutar / k.adet) * 100) / 100 : 0;
-        const kalemId = db.prepare(
-          `INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam, kamu_fiyati)
-           VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT kf FROM fiyat_hareketleri WHERE ilac_id = ? AND date(tarih) <= ?
-             AND kf IS NOT NULL ORDER BY tarih DESC, id DESC LIMIT 1))`
-        ).run(satisId, k.ilac.id, k.ilac.ad, k.adet, birim, k.ilac.alis_fiyati || 0, k.tutar, k.ilac.id, r.alim_tarihi).lastInsertRowid;
-        const stok = (db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(k.ilac.id, subeId) || { stok: 0 }).stok;
-        // Ilac hastaya zaten verildi: sistemde stok eksikse sifirda durur, sayim gerektigi bildirilir
-        const dus = Math.min(stok, k.adet);
-        if (dus < k.adet) sonuc.stok_yetersiz.push({ ilac: k.ilac.ad, eksik: k.adet - dus, recete_no: r.recete_no });
-        db.prepare(
-          `INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, 0)
-           ON CONFLICT(ilac_id, sube_id) DO UPDATE SET stok = stok - ?`
-        ).run(k.ilac.id, subeId, dus);
-        for (const d of partiCikis(k.ilac.id, subeId, dus)) {
-          db.prepare('INSERT INTO satis_kalemi_partileri (satis_kalem_id, parti_id, adet) VALUES (?, ?, ?)').run(kalemId, d.parti_id, d.adet);
+      // Her recete kendi kayit noktasinda islenir: biri bozuksa yalnizca o geri alinir, digerleri aktarilir
+      const yerel = { yeni_kart: 0, stok_yetersiz: [] };
+      db.exec('SAVEPOINT recete');
+      try {
+        const kalemler = [];
+        for (const i of r.ilaclar) {
+          if (!i.barkod) continue;
+          const { ilac, yeni } = ilacBulVeyaAc(i.barkod, i.ad);
+          if (yeni) yerel.yeni_kart++;
+          kalemler.push({ ilac, adet: i.adet, tutar: Math.round(i.tutar * 100) / 100 });
         }
-        if (dus) db.prepare(`INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, 'cikis', ?, ?)`).run(k.ilac.id, subeId, dus, `Satış #${satisId}`);
+        const toplam = Math.round((r.toplam || kalemler.reduce((t, k) => t + k.tutar, 0) + r.majistral) * 100) / 100;
+        const satisId = Number(db.prepare(
+          `INSERT INTO satislar (sube_id, kullanici_id, ara_toplam, indirim_tutari, toplam_tutar, odeme_tipi, sgk_recete,
+             recete_no, recete_turu, recete_tarihi, tarih)
+           VALUES (?, ?, ?, ?, ?, 'sgk', 1, ?, ?, ?, COALESCE(?, datetime('now')))`
+        ).run(
+          subeId, kullaniciId, toplam, Math.round(r.eczane_indirimi * 100) / 100, toplam,
+          r.recete_no, r.recete_turu, r.recete_tarihi, r.alim_tarihi ? r.alim_tarihi + ' 12:00:00' : null
+        ).lastInsertRowid);
+        for (const k of kalemler) {
+          const birim = k.adet ? Math.round((k.tutar / k.adet) * 100) / 100 : 0;
+          const kalemId = db.prepare(
+            `INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam, kamu_fiyati)
+             VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT kf FROM fiyat_hareketleri WHERE ilac_id = ? AND date(tarih) <= ?
+               AND kf IS NOT NULL ORDER BY tarih DESC, id DESC LIMIT 1))`
+          ).run(satisId, k.ilac.id, k.ilac.ad, k.adet, birim, k.ilac.alis_fiyati || 0, k.tutar, k.ilac.id, r.alim_tarihi).lastInsertRowid;
+          const stok = (db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(k.ilac.id, subeId) || { stok: 0 }).stok;
+          // Ilac hastaya zaten verildi: sistemde stok eksikse sifirda durur, sayim gerektigi bildirilir
+          const dus = Math.min(stok, k.adet);
+          if (dus < k.adet) yerel.stok_yetersiz.push({ ilac: k.ilac.ad, eksik: k.adet - dus, recete_no: r.recete_no });
+          db.prepare(
+            `INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, 0)
+             ON CONFLICT(ilac_id, sube_id) DO UPDATE SET stok = stok - ?`
+          ).run(k.ilac.id, subeId, dus);
+          for (const d of partiCikis(k.ilac.id, subeId, dus)) {
+            db.prepare('INSERT INTO satis_kalemi_partileri (satis_kalem_id, parti_id, adet) VALUES (?, ?, ?)').run(kalemId, d.parti_id, d.adet);
+          }
+          if (dus) db.prepare(`INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, 'cikis', ?, ?)`).run(k.ilac.id, subeId, dus, `Satış #${satisId}`);
+        }
+        // Medula'da okutulan karekodlar defterimize islenir (ITS bildirimini Medula yapti)
+        for (const kod of r.karekodlar) {
+          if (!kod.gtin || !kod.seri_no) continue;
+          const k = kalemler.find((x) => gtinAnahtar(x.ilac.barkod) === gtinAnahtar(kod.gtin));
+          hareketYaz({ subeId, tip: 'satis', k: { gtin: String(kod.gtin).padStart(14, '0'), seri_no: kod.seri_no, parti_no: kod.parti_no, skt: kod.skt }, ilacId: k ? k.ilac.id : null, satisId, kullaniciId, itsBildir: false });
+        }
+        db.prepare(
+          `INSERT INTO medula_receteler (sube_id, recete_no, recete_tarihi, alim_tarihi, recete_turu, kapsam_turu, toplam, odenecek,
+             katilim_payi, eczane_indirimi, satis_id, majistral_tutar, muayene_ucreti, kamu_fiyat_farki)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(subeId, r.recete_no, r.recete_tarihi, r.alim_tarihi, r.recete_turu, r.kapsam_turu, toplam, r.odenecek, r.katilim_payi, r.eczane_indirimi, satisId, r.majistral, r.muayene_ucreti ?? null, r.kamu_fiyat_farki ?? null);
+        db.exec('RELEASE recete');
+        sonuc.yeni_kart += yerel.yeni_kart;
+        sonuc.stok_yetersiz.push(...yerel.stok_yetersiz);
+        sonuc.aktarilan++;
+        sonuc.satislar.push(satisId);
+      } catch (err) {
+        db.exec('ROLLBACK TO recete');
+        db.exec('RELEASE recete');
+        sonuc.hatali.push({ recete_no: r.recete_no, hata: String(err.message).slice(0, 200) });
       }
-      // Medula'da okutulan karekodlar defterimize islenir (ITS bildirimini Medula yapti)
-      for (const kod of r.karekodlar) {
-        if (!kod.gtin || !kod.seri_no) continue;
-        const k = kalemler.find((x) => gtinAnahtar(x.ilac.barkod) === gtinAnahtar(kod.gtin));
-        hareketYaz({ subeId, tip: 'satis', k: { gtin: String(kod.gtin).padStart(14, '0'), seri_no: kod.seri_no, parti_no: kod.parti_no, skt: kod.skt }, ilacId: k ? k.ilac.id : null, satisId, kullaniciId, itsBildir: false });
-      }
-      db.prepare(
-        `INSERT INTO medula_receteler (sube_id, recete_no, recete_tarihi, alim_tarihi, recete_turu, kapsam_turu, toplam, odenecek,
-           katilim_payi, eczane_indirimi, satis_id, majistral_tutar, muayene_ucreti, kamu_fiyat_farki)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(subeId, r.recete_no, r.recete_tarihi, r.alim_tarihi, r.recete_turu, r.kapsam_turu, toplam, r.odenecek, r.katilim_payi, r.eczane_indirimi, satisId, r.majistral, r.muayene_ucreti ?? null, r.kamu_fiyat_farki ?? null);
-      sonuc.aktarilan++;
-      sonuc.satislar.push(satisId);
     }
     // Medula'da silinen recete: satis otomatik geri alinmaz; eczaci iade eder
     for (const no of veri.silinen) {
@@ -284,7 +311,10 @@ async function esitle(subeId, kullaniciId, tarih) {
     };
   }
   const sonuc = aktar(subeId, kullaniciId, veri);
-  ayarYaz('kamu:medula-hata:' + subeId, '');
+  // Aktarilamayan recete varsa ekranda ve zilde gorunsun
+  ayarYaz('kamu:medula-hata:' + subeId, sonuc.hatali.length
+    ? JSON.stringify({ zaman: new Date().toISOString(), mesaj: `${sonuc.hatali.length} reçete aktarılamadı (${sonuc.hatali[0].recete_no}: ${sonuc.hatali[0].hata})`.slice(0, 300) })
+    : '');
   ayarYaz('kamu:medula-son:' + subeId, JSON.stringify({ zaman: new Date().toISOString(), tarih, mod: a.mod, ...sonuc, satislar: undefined }));
   const donemUyarisi = sonuc.kapali_donem.length ? 'Kapalı döneme ait reçeteler aktarılmadı veya değiştirilmedi.' : null;
   return { ...sonuc, uyari: [veri.uyari, donemUyarisi].filter(Boolean).join(' ') || null, recete_sayisi: veri.receteler.length };
