@@ -3,6 +3,7 @@
 
   function formHtml(m) {
     const x = m || {};
+    const kapsam = x.acik_riza_kapsami || '';
     return `
       <h3>${m ? 'Müşteri Düzenle' : 'Yeni Müşteri'}</h3>
       <form id="musteri-form">
@@ -28,6 +29,20 @@
           <textarea name="saglik_notu" rows="2" placeholder="örn. Penisilin alerjisi, tip 2 diyabet">${UI.esc(x.saglik_notu || '')}</textarea>
         </div>
         <div><label><input type="checkbox" name="ileti_izni" style="width:auto" ${x.ileti_izni ? 'checked' : ''} /> Kampanya SMS / e-posta almayı kabul ediyor (ticari ileti onayı - İYS)</label></div>
+        <fieldset>
+          <legend>Kişisel veri tercihleri</legend>
+          <a href="/kvkk-aydinlatma.html" target="_blank" rel="noopener">Aydınlatma metnini aç / yazdır</a>
+          <label><input type="checkbox" name="riza_saglik" style="width:auto" ${kapsam.includes('"saglik"') ? 'checked' : ''} /> Sağlık verisi için açık rıza alındı</label>
+          <label><input type="checkbox" name="riza_iletisim" style="width:auto" ${kapsam.includes('"iletisim"') ? 'checked' : ''} /> Kampanya iletişimi için açık rıza alındı</label>
+          <label>Rızanın alındığı yöntem
+            <select name="riza_kaynagi">
+              <option value="">Seçin</option>
+              ${[['sozlu', 'Sözlü'], ['yazili', 'Yazılı'], ['dijital', 'Dijital']].map(([k, ad]) =>
+                `<option value="${k}" ${x.riza_kaynagi === k ? 'selected' : ''}>${ad}</option>`).join('')}
+            </select>
+          </label>
+          <p class="form-ipucu" data-riza-ipucu>Sağlık notu ve gebelik bilgisi eklemek için sağlık verisi rızası gerekli.</p>
+        </fieldset>
         <div class="modal-actions">
           <button type="button" class="secondary" data-action="kapat">Vazgeç</button>
           <button type="submit">Kaydet</button>
@@ -38,7 +53,18 @@
 
   function formuBagla(modal, musteri, onKaydedildi) {
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-    modal.querySelector('#musteri-form').addEventListener('submit', async (e) => {
+    const form = modal.querySelector('#musteri-form');
+    const saglikRizasiGuncelle = () => {
+      const izin = form.elements.riza_saglik.checked;
+      form.elements.saglik_notu.readOnly = !izin;
+      form.elements.gebelik_durumu.disabled = !izin;
+      form.querySelector('[data-riza-ipucu]').hidden = izin;
+      form.elements.riza_kaynagi.required = izin || form.elements.riza_iletisim.checked;
+    };
+    form.elements.riza_saglik.addEventListener('change', saglikRizasiGuncelle);
+    form.elements.riza_iletisim.addEventListener('change', saglikRizasiGuncelle);
+    saglikRizasiGuncelle();
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
       const veri = {
@@ -47,12 +73,16 @@
         email: fd.get('email') || null,
         tc_no: fd.get('tc_no') || null,
         adres: fd.get('adres') || null,
-        saglik_notu: fd.get('saglik_notu') || null,
+        acik_riza_kapsami: [fd.has('riza_saglik') ? 'saglik' : '', fd.has('riza_iletisim') ? 'iletisim' : ''].filter(Boolean),
+        riza_kaynagi: fd.get('riza_kaynagi') || null,
         veresiye_limiti: fd.get('veresiye_limiti') === '' ? null : Number(fd.get('veresiye_limiti')),
         ileti_izni: e.target.querySelector('[name="ileti_izni"]').checked,
-        dogum_tarihi: fd.get('dogum_tarihi') || null,
-        gebelik_durumu: fd.get('gebelik_durumu') || null
+        dogum_tarihi: fd.get('dogum_tarihi') || null
       };
+      if (fd.has('riza_saglik')) {
+        veri.saglik_notu = fd.get('saglik_notu') || null;
+        veri.gebelik_durumu = fd.get('gebelik_durumu') || null;
+      }
       try {
         if (musteri) {
           await Api.put(`/api/musteriler/${musteri.id}`, veri);
@@ -67,6 +97,43 @@
         UI.toast(err.message, 'error');
       }
     });
+  }
+
+  function veriTalebiGoster(m, yenile) {
+    const yol = `/api/musteriler/kvkk/${m.id}`;
+    const modal = UI.openModal(`
+      <h3>Kişisel veri talebi</h3>
+      <p>${UI.esc(m.ad_soyad)}</p>
+      <form method="post" action="${yol}/disa-aktar/json">
+        <button type="submit" class="secondary">JSON indir</button>
+        <button type="submit" class="secondary" formaction="${yol}/disa-aktar/pdf">PDF indir</button>
+      </form>
+      <p>Anonimleştirme müşteri kartındaki kimlik, iletişim ve sağlık notlarını kaldırır. Satış, reçete, rapor ve fatura kayıtları saklanır.</p>
+      <div class="modal-actions"><button type="button" class="danger" data-anonim ${m.anonimlestirme_tarihi ? 'disabled' : ''}>Kartı anonimleştir</button></div>
+    `);
+    modal.querySelector('[data-anonim]').addEventListener('click', async () => {
+      if (!(await UI.confirmSil('Müşteri kartı anonimleştirilsin mi?'))) return;
+      try {
+        await Api.post(`${yol}/anonimlestir`, {});
+        UI.closeModal(modal);
+        UI.toast('Müşteri kartı anonimleştirildi', 'success');
+        await yenile();
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
+  }
+
+  function aydinlatmaGoster(m) {
+    const url = new URL('/kvkk-aydinlatma.html', location.origin).href;
+    const mesaj = `Eczanemizin kişisel verilerin işlenmesine ilişkin aydınlatma metni: ${url}`;
+    const numara = EczamWA.numara(m.telefon);
+    UI.openModal(`<h3>Aydınlatma metni</h3>
+      <div class="modal-actions">
+        <a class="dugme secondary" href="/kvkk-aydinlatma.html" target="_blank" rel="noopener">Aç / yazdır</a>
+        ${EczamWA.dugme(m.telefon, mesaj)}
+        ${numara ? `<a class="dugme secondary" href="sms:+${numara}?body=${encodeURIComponent(mesaj)}">SMS</a>` : ''}
+      </div>`);
   }
 
   async function kullanimKartiGoster(m) {
@@ -211,8 +278,10 @@
                     <button class="secondary" data-action="gecmis" data-id="${m.id}">Satış Geçmişi</button>
                     <button class="secondary" data-action="takip" data-id="${m.id}">Takip</button>
                     ${EczamWA.dugme(m.telefon, '')}
-                    <button class="secondary" data-action="duzenle" data-id="${m.id}">Düzenle</button>
-                    <button class="danger" data-action="sil" data-id="${m.id}">Sil</button>
+                    <button class="secondary" data-action="aydinlatma" data-id="${m.id}">Aydınlatma</button>
+                    ${m.anonimlestirme_tarihi ? '' : `<button class="secondary" data-action="duzenle" data-id="${m.id}">Düzenle</button>`}
+                    ${ctx.user.rol === 'admin' ? `<button class="secondary" data-action="kvkk" data-id="${m.id}">Veri talebi</button>` : ''}
+                    ${ctx.user.rol === 'admin' && !m.anonimlestirme_tarihi ? `<button class="danger" data-action="sil" data-id="${m.id}">Sil</button>` : ''}
                   </td>
                 </tr>`
               )
@@ -264,6 +333,14 @@
         const id = Number(btn.dataset.id);
         const m = liste.find((x) => x.id === id);
 
+        if (btn.dataset.action === 'kvkk') {
+          veriTalebiGoster(m, () => yenile(container.querySelector('#musteri-ara').value));
+          return;
+        }
+        if (btn.dataset.action === 'aydinlatma') {
+          aydinlatmaGoster(m);
+          return;
+        }
         if (btn.dataset.action === 'kart') {
           kullanimKartiGoster(m);
           return;
