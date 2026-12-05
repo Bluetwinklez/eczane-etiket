@@ -1,6 +1,7 @@
 const { yerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
+const { subeErisimi } = require('../subeErisim');
 const { requireRole } = require('../auth');
 const { sendCsv } = require('../export');
 
@@ -78,7 +79,7 @@ router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
 
 router.delete('/:id', requireRole('admin', 'eczaci'), (req, res) => {
   const mevcut = db.prepare('SELECT * FROM nobetler WHERE id = ?').get(req.params.id);
-  if (!mevcut) return res.status(404).json({ error: 'Nöbet kaydı bulunamadı' });
+  if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Nöbet kaydı bulunamadı' });
   db.prepare('DELETE FROM nobetler WHERE id = ?').run(req.params.id);
   res.status(204).end();
 });

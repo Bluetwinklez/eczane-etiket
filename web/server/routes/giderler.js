@@ -1,6 +1,7 @@
 const { yerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
+const { subeErisimi } = require('../subeErisim');
 
 const router = express.Router();
 
@@ -64,7 +65,7 @@ router.post('/', (req, res) => {
 
 router.put('/:id', (req, res) => {
   const mevcut = db.prepare('SELECT * FROM giderler WHERE id = ?').get(req.params.id);
-  if (!mevcut) return res.status(404).json({ error: 'Gider bulunamadı' });
+  if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Gider bulunamadı' });
 
   const { kategori, aciklama, tutar, tarih } = req.body;
   if (!KATEGORILER.includes(kategori)) {
@@ -87,7 +88,7 @@ router.put('/:id', (req, res) => {
 
 router.delete('/:id', (req, res) => {
   const mevcut = db.prepare('SELECT * FROM giderler WHERE id = ?').get(req.params.id);
-  if (!mevcut) return res.status(404).json({ error: 'Gider bulunamadı' });
+  if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Gider bulunamadı' });
   db.prepare('DELETE FROM giderler WHERE id = ?').run(req.params.id);
   res.status(204).end();
 });
