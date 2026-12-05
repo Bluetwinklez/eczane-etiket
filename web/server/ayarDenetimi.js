@@ -1,0 +1,123 @@
+// Ortam ayarlarinin denetimi: yazim hatasi olan ad, gecersiz deger ve yarim birakilmis ayar ciftleri
+// acilista gunluge ve Sistem > Kurulum listesine yazilir. Uyarilarda yalnizca ayar ADI gecer, deger gecmez.
+
+const acKapa = (v) => v === '0' || v === '1';
+const tamSayi = (en, enCok) => (v) => /^-?\d+$/.test(v) && Number(v) >= en && Number(v) <= enCok;
+const port = tamSayi(1, 65535);
+const herhangi = () => true;
+
+// Bilinen ayarlar. gizli: deger sifre/anahtar; ornek: web/.env.example dosyasinda yer alir
+const AYARLAR = {
+  PORT: { denet: port, beklenen: '1-65535 arası sayı', ornek: true },
+  HTTPS_PORT: { denet: port, beklenen: '1-65535 arası sayı', ornek: true },
+  ECZAM_HTTPS: { denet: acKapa, beklenen: '0 ya da 1', ornek: true },
+  ECZAM_HTTP_YONLENDIR: { denet: acKapa, beklenen: '0 ya da 1', ornek: true },
+  ECZAM_TLS_CERT: { denet: herhangi, ornek: true },
+  ECZAM_TLS_KEY: { denet: herhangi, ornek: true },
+  ECZAM_TLS_KLASORU: { denet: herhangi, ornek: true },
+  COOKIE_SECURE: { denet: acKapa, beklenen: '0 ya da 1', ornek: true },
+  TRUST_PROXY: { denet: acKapa, beklenen: '0 ya da 1', ornek: true },
+  SESSION_SECRET: { denet: (v) => v.length >= 16, beklenen: 'en az 16 karakter', gizli: true, ornek: true },
+  ECZANEM_DB_PATH: { denet: herhangi, ornek: true },
+  ECZANEM_SAAT_FARKI: { denet: tamSayi(-12, 14), beklenen: '-12 ile 14 arası tam sayı', ornek: true },
+  ECZANEM_OTOMATIK_YEDEK: { denet: acKapa, beklenen: '0 ya da 1', ornek: true },
+  ECZANEM_YEDEK_DIZINI: { denet: herhangi, ornek: true },
+  ECZANEM_YEDEK_SAKLA: { denet: tamSayi(1, 3650), beklenen: '1 ya da daha büyük tam sayı', ornek: true },
+  ECZAM_YEDEK_SIFRESI: { denet: (v) => v.length >= 8, beklenen: 'en az 8 karakter', gizli: true, ornek: true },
+  ECZAM_TOTP_YEDEK_ANAHTARI: { denet: (v) => v.length >= 16, beklenen: 'en az 16 karakter', gizli: true, ornek: true },
+  ECZANEM_KAYIT_SAKLAMA_GUN: { denet: tamSayi(0, 36500), beklenen: '0 ya da daha büyük tam sayı', ornek: true },
+  ECZANEM_HATA_GUNLUGU: { denet: herhangi, ornek: true },
+  ECZANEM_GUN_SONU: { denet: acKapa, beklenen: '0 ya da 1', ornek: true },
+  ECZANEM_GIZLILIK_EPOSTA: { denet: (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), beklenen: 'e-posta adresi', ornek: true },
+  ECZAM_BELGE_DIZINI: { denet: herhangi, ornek: true },
+  ECZAM_FATURA_KLASORU: { denet: herhangi, ornek: true },
+  ECZAM_GORSEL_KLASORU: { denet: herhangi, ornek: true },
+  ECZAM_TARAMA_KOKLERI: { denet: herhangi, ornek: true },
+  MEDULA_KULLANICI: { denet: herhangi, ornek: true },
+  MEDULA_SIFRE: { denet: herhangi, gizli: true, ornek: true },
+  ITS_KULLANICI: { denet: herhangi, ornek: true },
+  ITS_SIFRE: { denet: herhangi, gizli: true, ornek: true },
+  SMTP_HOST: { denet: herhangi, ornek: true },
+  SMTP_PORT: { denet: port, beklenen: '1-65535 arası sayı', ornek: true },
+  SMTP_SECURE: { denet: (v) => v === 'true' || v === 'false', beklenen: 'true ya da false', ornek: true },
+  SMTP_USER: { denet: herhangi, ornek: true },
+  SMTP_PASS: { denet: herhangi, gizli: true, ornek: true },
+  SMTP_FROM: { denet: herhangi, ornek: true },
+  SMS_SAGLAYICI: { denet: (v) => ['netgsm', 'webhook'].includes(v.toLowerCase()), beklenen: 'netgsm ya da webhook', ornek: true },
+  NETGSM_KULLANICI: { denet: herhangi, ornek: true },
+  NETGSM_SIFRE: { denet: herhangi, gizli: true, ornek: true },
+  NETGSM_BASLIK: { denet: herhangi, ornek: true },
+  SMS_WEBHOOK_URL: { denet: (v) => /^https:\/\//.test(v), beklenen: 'https:// ile başlayan adres', ornek: true },
+  SMS_WEBHOOK_TOKEN: { denet: herhangi, gizli: true, ornek: true },
+  ANTHROPIC_API_KEY: { denet: herhangi, gizli: true, ornek: true },
+  ANTHROPIC_AUTH_TOKEN: { denet: herhangi, gizli: true },
+  OPENAI_API_KEY: { denet: herhangi, gizli: true, ornek: true },
+  ECZAM_AI_MODEL: { denet: herhangi, ornek: true },
+  ECZAM_OPENAI_MODEL: { denet: herhangi, ornek: true },
+  ECZAM_AI_ANAHTAR_DOSYASI: { denet: herhangi, ornek: true },
+  ECZAM_DEPO_AYAR_ANAHTARI: { denet: (v) => v.length >= 16, beklenen: 'en az 16 karakter', gizli: true, ornek: true },
+  ECZAM_APNS_KEY_ID: { denet: herhangi },
+  ECZAM_APNS_TEAM_ID: { denet: herhangi },
+  ECZAM_APNS_PRIVATE_KEY: { denet: herhangi, gizli: true },
+  ECZAM_APNS_TOPIC: { denet: herhangi },
+  ECZAM_APNS_SANDBOX: { denet: acKapa, beklenen: '0 ya da 1' },
+  ECZAM_BULUT: { denet: acKapa, beklenen: '0 ya da 1' },
+  ECZAM_DEMO: { denet: acKapa, beklenen: '0 ya da 1' },
+  ECZAM_DEMO_KULLANICI: { denet: herhangi },
+  ECZAM_DEMO_SIFRE: { denet: herhangi, gizli: true },
+  ECZAM_ADMIN_SIFRE: { denet: herhangi, gizli: true },
+  // Kod disinda (test, kurulum betigi, barindirma) kullanilanlar
+  ECZAM_CHROMIUM_PATH: { denet: herhangi },
+  ECZAM_CHROMIUM: { denet: herhangi },
+  ECZAM_KLASOR: { denet: herhangi }
+};
+
+// Birlikte verilmesi gereken ayarlar: biri varsa digerleri de olmali
+const TAKIMLAR = [
+  ['MEDULA_KULLANICI', 'MEDULA_SIFRE'],
+  ['ITS_KULLANICI', 'ITS_SIFRE'],
+  ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'],
+  ['ECZAM_TLS_CERT', 'ECZAM_TLS_KEY'],
+  ['ECZAM_APNS_KEY_ID', 'ECZAM_APNS_TEAM_ID', 'ECZAM_APNS_PRIVATE_KEY']
+];
+const SUBEYE_OZEL = /^(MEDULA|ITS)_(KULLANICI|SIFRE)_(\d+)$/;
+const SERBEST = /^ECZAM_DEPO_KIMLIK_[A-Z0-9_]+$/;
+const BIZIM = /^(ECZAM_|ECZANEM_|MEDULA_|ITS_|SMTP_|SMS_|NETGSM_)/;
+
+function denetle(ortam = process.env) {
+  const uyarilar = [];
+  const dolu = (ad) => ortam[ad] !== undefined && String(ortam[ad]).trim() !== '';
+  for (const ad of Object.keys(ortam)) {
+    if (!dolu(ad)) continue;
+    const tanim = AYARLAR[ad];
+    if (tanim) {
+      if (!tanim.denet(String(ortam[ad]).trim())) uyarilar.push(`${ad} değeri geçersiz (beklenen: ${tanim.beklenen}); varsayılan kullanılır ya da ayar çalışmaz`);
+    } else if (BIZIM.test(ad) && !SUBEYE_OZEL.test(ad) && !SERBEST.test(ad)) {
+      uyarilar.push(`${ad} tanınmayan bir ayar; yazım hatası olabilir`);
+    }
+  }
+  for (const takim of TAKIMLAR) {
+    const var_ = takim.filter(dolu);
+    if (var_.length && var_.length < takim.length) uyarilar.push(`${var_.join(', ')} verilmiş ama ${takim.filter((a) => !dolu(a)).join(', ')} eksik`);
+  }
+  // Subeye ozel hesaplar da cift olmali
+  const subeler = new Map();
+  for (const ad of Object.keys(ortam)) {
+    const m = SUBEYE_OZEL.exec(ad);
+    if (m && dolu(ad)) subeler.set(`${m[1]}_${m[3]}`, [...(subeler.get(`${m[1]}_${m[3]}`) || []), m[2]]);
+  }
+  for (const [anahtar, alanlar] of subeler) {
+    if (alanlar.length < 2) {
+      const [servis, sube] = anahtar.split('_');
+      uyarilar.push(`${servis}_${alanlar[0]}_${sube} verilmiş ama ${servis}_${alanlar[0] === 'KULLANICI' ? 'SIFRE' : 'KULLANICI'}_${sube} eksik`);
+    }
+  }
+  if (String(ortam.SMS_SAGLAYICI || '').toLowerCase() === 'netgsm') {
+    const eksik = ['NETGSM_KULLANICI', 'NETGSM_SIFRE', 'NETGSM_BASLIK'].filter((a) => !dolu(a));
+    if (eksik.length) uyarilar.push(`SMS_SAGLAYICI=netgsm için ${eksik.join(', ')} eksik`);
+  }
+  if (String(ortam.SMS_SAGLAYICI || '').toLowerCase() === 'webhook' && !dolu('SMS_WEBHOOK_URL')) uyarilar.push('SMS_SAGLAYICI=webhook için SMS_WEBHOOK_URL eksik');
+  return uyarilar;
+}
+
+module.exports = { AYARLAR, denetle };
