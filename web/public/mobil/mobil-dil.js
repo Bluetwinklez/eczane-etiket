@@ -152,6 +152,7 @@
     'Gelen ürünü barkodla okutun ya da arayın; adet, SKT ve parti girin.': 'Scan or search the incoming product; enter quantity, expiry and batch.', 'Henüz ürün eklenmedi.': 'No products added yet.',
     'Kampanya, SKT’den 7 gün önce veya parti stoğu bitince sona erer. Oluşturulsun mu?': 'The campaign ends seven days before expiry or when the batch sells out. Create it?',
     'Kampanya oluşturuldu': 'Campaign created', 'Raf etiketini önizle': 'Preview shelf label',
+    'Soğuk zincir uyarısı': 'Cold chain alert',
     'Parti no': 'Batch no.', 'Son kullanma tarihi': 'Expiry date', 'Fatura no (isteğe bağlı)': 'Invoice no. (optional)', 'Vazgeç': 'Cancel', 'Stoğa girildi ✓': 'Added to stock ✓', 'Tamam': 'OK',
     'Sipariş': 'Order',
     'Bugünün özeti': "Today's summary", 'Stoğu bitiyor': 'Running out', 'SKT için öneri': 'Expiry suggestions', 'Ölü stok': 'Dead stock', 'Stoklar rahat görünüyor 👍': 'Stock levels look comfortable 👍',

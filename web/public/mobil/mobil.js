@@ -1480,7 +1480,7 @@
   let pushIslemi;
   let pushKisi;
   const PUSH_BASLIK = {
-    gun_sonu: 'Gün sonu özeti', kritik_stok: 'Kritik stok', fatura: 'Fatura okuma',
+    gun_sonu: 'Gün sonu özeti', kritik_stok: 'Kritik stok', sicaklik: 'Soğuk zincir uyarısı', fatura: 'Fatura okuma',
     urun_bilgisi: 'Toplu ürün bilgisi', ilac_hatirlatma: 'İlaç hatırlatmaları'
   };
   const cevirPush = (metin) => window.EczamDil?.t(metin) || metin;

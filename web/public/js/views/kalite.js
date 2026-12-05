@@ -8,29 +8,75 @@
       .join('')}</div>`;
   }
 
-  async function sicaklikCiz(kutu) {
-    const veri = await Api.get('/api/kalite/sicaklik?gun=14');
+  async function sensorleriCiz(kutu) {
+    const sensorler = await Api.get('/api/kalite/sensorler');
+    kutu.innerHTML = `<h3>Soğuk zincir sensörleri</h3>
+      <form id="sensor-form" class="form-grid">
+        <div><label for="sensor-ad">Cihaz adı</label><input id="sensor-ad" name="ad" maxlength="40" required /></div>
+        <div><label for="sensor-alt">Alt eşik (°C)</label><input id="sensor-alt" name="alt" type="number" step="0.1" value="2" required /></div>
+        <div><label for="sensor-ust">Üst eşik (°C)</label><input id="sensor-ust" name="ust" type="number" step="0.1" value="8" required /></div>
+        <div><button type="submit">Cihaz belirteci oluştur</button></div>
+      </form>
+      <ul>${sensorler.map((c) => `<li>${UI.esc(c.ad)} · #${c.id} · ${c.alt_esik}–${c.ust_esik} °C
+        ${c.iptal_zamani ? '<span class="badge muted">İptal edildi</span>' : `<button type="button" class="secondary" data-sensor-iptal="${c.id}">Belirteci iptal et</button>`}
+      </li>`).join('')}</ul>`;
+    kutu.querySelector('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      const dugme = form.querySelector('button');
+      dugme.disabled = true;
+      try {
+        const cihaz = await Api.post('/api/kalite/sensorler', {
+          ad: form.ad.value, alt_esik: Number(form.alt.value), ust_esik: Number(form.ust.value)
+        });
+        const m = UI.openModal(`<h3>Cihaz #${cihaz.id}</h3><p>Belirteç bir kez gösterilir. Cihazı yapılandırırken kaydedin.</p>
+          <label for="sensor-belirtec">Cihaz belirteci</label><input id="sensor-belirtec" readonly />
+          <p class="form-ipucu">POST /api/kalite/sensor. Authorization başlığı: Bearer ve ardından belirteç.
+            JSON gövdesindeki cihaz alanına ${cihaz.id} yazın. Zaman alanı saat dilimi içeren ISO 8601 biçiminde olmalı.</p>
+          <button type="button">Tamam</button>`);
+        m.querySelector('input').value = cihaz.belirtec;
+        m.querySelector('button').addEventListener('click', () => UI.closeModal(m));
+        await sensorleriCiz(kutu);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+        dugme.disabled = false;
+      }
+    });
+    kutu.querySelectorAll('[data-sensor-iptal]').forEach((b) => b.addEventListener('click', async () => {
+      if (!(await UI.confirmSil('Bu cihaz bağlantısı iptal edilsin mi?'))) return;
+      try {
+        await Api.del('/api/kalite/sensorler/' + b.dataset.sensorIptal);
+        await sensorleriCiz(kutu);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    }));
+  }
+
+  async function sicaklikCiz(kutu, yonetici) {
+    const veri = await Api.get('/api/kalite/sicaklik?gun=14&limit=200');
     const { min, max } = veri.aralik;
     const o = veri.ozet;
-    // Basit cizgi grafik: son 14 gun olcumleri, 2-8 °C bandi vurgulu
-    const noktalar = [...veri.kayitlar].reverse();
-    const G = 640, Y = 180, sol = 34, sag = 10, ust = 12, alt = 22;
-    const altDeger = Math.min(0, ...noktalar.map((n) => n.sicaklik));
-    const ustDeger = Math.max(12, ...noktalar.map((n) => n.sicaklik));
+    const noktalar = veri.gunler;
+    const G = 640, Y = 180, sol = 42, sag = 24, ust = 12, alt = 24;
+    const altDeger = Math.min(0, ...noktalar.map((n) => n.min));
+    const ustDeger = Math.max(12, ...noktalar.map((n) => n.max));
     const y = (v) => ust + (1 - (v - altDeger) / (ustDeger - altDeger)) * (Y - ust - alt);
     const x = (i) => sol + (noktalar.length < 2 ? (G - sol - sag) / 2 : (i * (G - sol - sag)) / (noktalar.length - 1));
     const grafik = noktalar.length
-      ? `<svg viewBox="0 0 ${G} ${Y}" class="grafik-svg" role="img" aria-label="Son 14 gün dolap sıcaklıkları">
+      ? `<svg viewBox="0 0 ${G} ${Y}" class="grafik-svg" role="img" aria-label="Günlük en düşük ve en yüksek sıcaklıklar">
           <rect x="${sol}" y="${y(max)}" width="${G - sol - sag}" height="${y(min) - y(max)}" class="sicaklik-bant"/>
           ${[altDeger, min, max, ustDeger].map((v) => `<text x="${sol - 6}" y="${y(v) + 4}" class="eksen-yazi" text-anchor="end">${v}°</text>`).join('')}
-          <polyline points="${noktalar.map((n, i) => `${x(i).toFixed(1)},${y(n.sicaklik).toFixed(1)}`).join(' ')}" class="seri seri-1" fill="none"/>
-          ${noktalar
-            .map((n, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(n.sicaklik).toFixed(1)}" r="${n.aralik_disi ? 5 : 3.5}" class="${n.aralik_disi ? 'sicaklik-hata' : 'sicaklik-nokta'}"><title>${UI.esc(n.dolap)} · ${n.sicaklik} °C · ${UI.tarih(n.tarih)}</title></circle>`)
-            .join('')}
+          ${noktalar.map((n, i) => `<g><title>${UI.esc(n.gun)} · En düşük ${n.min} °C · En yüksek ${n.max} °C</title>
+            <line x1="${x(i)}" x2="${x(i)}" y1="${y(n.min)}" y2="${y(n.max)}" class="seri seri-1"/>
+            <circle cx="${x(i)}" cy="${y(n.min)}" r="4" class="sicaklik-nokta"/>
+            <circle cx="${x(i)}" cy="${y(n.max)}" r="4" class="sicaklik-nokta"/>
+            <text x="${x(i)}" y="${Y - 4}" class="eksen-yazi" text-anchor="middle">${UI.esc(n.gun.slice(8))}</text></g>`).join('')}
         </svg>`
       : '<div class="empty-state">Henüz ölçüm yok. İlk ölçümü yukarıdan girin.</div>';
 
     kutu.innerHTML = `
+      ${yonetici ? '<section class="card" id="sensorler"></section>' : ''}
       <div class="stat-row">
         <div class="stat-tile ${o.bugun_olcum ? 'c-mint' : 'c-amber'}"><div class="label">Bugünkü Ölçüm</div><div class="value">${o.bugun_olcum}</div></div>
         <div class="stat-tile ${o.aralik_disi ? 'c-rose' : ''}"><div class="label">Aralık Dışı (14 gün)</div><div class="value">${o.aralik_disi}</div></div>
@@ -46,30 +92,33 @@
         </form>
         <p class="form-ipucu">İlaç saklama aralığı ${min}–${max} °C. Aralık dışındaki ölçümler kırmızı işaretlenir ve bildirim merkezine düşer.</p>
       </div>
-      <div class="card"><h3>Son 14 Gün</h3>${grafik}</div>
+      <div class="card"><h3>Son 14 Günün Günlük En Düşük ve En Yüksek Değerleri</h3>${grafik}</div>
       <div class="card">
-        <h3>Ölçüm Kayıtları</h3>
-        <table><thead><tr><th>Tarih</th><th>Dolap</th><th class="num">Sıcaklık</th><th>Durum</th><th>Ölçen</th><th>Not</th></tr></thead><tbody>
+        <div class="toolbar"><h3>Son 200 Ölçüm</h3><div class="spacer"></div>
+          <a class="dugme secondary" href="/api/kalite/sicaklik?gun=14&amp;format=csv" download>14 günü CSV indir</a>
+        </div>
+        <table><thead><tr><th>Tarih</th><th>Dolap</th><th class="num">Sıcaklık</th><th class="num">Nem</th><th>Durum</th><th>Ölçen</th><th>Not</th></tr></thead><tbody>
         ${
           veri.kayitlar.length
             ? veri.kayitlar
                 .map(
                   (k) => `<tr><td>${UI.tarih(k.tarih)}</td><td>${UI.esc(k.dolap)}</td><td class="num">${k.sicaklik} °C</td>
-                    <td>${k.aralik_disi ? '<span class="badge danger">Aralık dışı</span>' : '<span class="badge ok">Normal</span>'}</td>
-                    <td>${UI.esc(k.kullanici_adi || '-')}</td><td>${UI.esc(k.notlar || '')}</td></tr>`
+                    <td class="num">${k.nem == null ? '—' : '%' + k.nem}</td><td>${k.aralik_disi ? '<span class="badge danger">Aralık dışı</span>' : '<span class="badge ok">Normal</span>'}</td>
+                    <td>${UI.esc(k.sensor_id ? 'Sensör #' + k.sensor_id : k.kullanici_adi || '-')}</td><td>${UI.esc(k.notlar || '')}</td></tr>`
                 )
                 .join('')
-            : '<tr><td colspan="6" class="empty-state">Kayıt yok</td></tr>'
+            : '<tr><td colspan="7" class="empty-state">Kayıt yok</td></tr>'
         }</tbody></table>
       </div>`;
 
+    if (yonetici) await sensorleriCiz(kutu.querySelector('#sensorler'));
     kutu.querySelector('#sic-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = e.target;
       try {
         const k = await Api.post('/api/kalite/sicaklik', { dolap: f.dolap.value, sicaklik: f.sicaklik.value === '' ? null : Number(f.sicaklik.value), notlar: f.notlar.value || null });
         UI.toast(k.aralik_disi ? `Dikkat: ${k.sicaklik} °C aralık dışında!` : 'Ölçüm kaydedildi', k.aralik_disi ? 'error' : 'success');
-        sicaklikCiz(kutu);
+        await sicaklikCiz(kutu, yonetici);
       } catch (err) {
         UI.toast(err.message, 'error');
       }
@@ -243,7 +292,7 @@
         );
         const kutu = container.querySelector('#kalite-icerik');
         try {
-          if (aktif === 'sicaklik') await sicaklikCiz(kutu);
+          if (aktif === 'sicaklik') await sicaklikCiz(kutu, yonetici);
           else if (aktif === 'geri') await geriCagirmaCiz(kutu);
           else await imhaCiz(kutu);
         } catch (err) {

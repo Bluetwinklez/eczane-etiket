@@ -73,3 +73,53 @@ test('imha: seçilen partiden stok düşer, tutanak PDF üretilir', async () => 
   const pdf = await fetch(sunucu.base + `/api/kalite/imhalar/${im.id}/tutanak?format=pdf`, { headers: { Cookie: admin.cerez() } });
   assert.equal(pdf.headers.get('content-type'), 'application/pdf');
 });
+
+test('sensör belirteci, tekrar güvenliği, günlük özet ve eşik bildirimi', async () => {
+  const app = require('../server/app');
+  const { db } = require('../server/db');
+  const push = [];
+  app.locals.sogukZincirPush = async (tur, secenek) => push.push({ tur, ...secenek });
+  const yol = '/api/kalite/sensorler';
+  try {
+    assert.equal((await kasiyer.post(yol, { ad: 'Soğuk dolap' })).status, 403);
+    assert.equal((await admin.post(yol, { ad: 'Soğuk dolap', alt_esik: 9, ust_esik: 2 })).status, 400);
+    const cihaz = await admin.post(yol, { ad: 'Soğuk dolap', alt_esik: 2, ust_esik: 8 });
+    assert.equal(cihaz.status, 201);
+    assert.equal(cihaz.headers.get('cache-control'), 'no-store');
+    const { id, belirtec } = cihaz.data;
+    assert.ok(belirtec.length > 40);
+    const gonder = (veri, token = belirtec) => fetch(sunucu.base + '/api/kalite/sensor', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(veri)
+    });
+    const simdi = Date.now();
+    const veri = (sicaklik, saniye = 3) => ({ cihaz: id, sicaklik, nem: 36, zaman: new Date(simdi - saniye * 1000).toISOString() });
+    assert.equal((await gonder(veri(5), 'gecersiz')).status, 401);
+    assert.equal((await gonder({ ...veri(5), cihaz: id + 1 })).status, 401);
+    assert.equal((await gonder({ ...veri(5), nem: 110 })).status, 400);
+    assert.equal((await gonder(veri(5))).status, 201);
+    assert.equal((await gonder(veri(10, 2))).status, 201);
+    assert.equal((await gonder(veri(11, 1))).status, 201);
+    assert.equal((await (await gonder(veri(11, 1))).json()).tekrar, true);
+    assert.equal((await gonder(veri(8, 1))).status, 409);
+    assert.deepEqual(push, [{ tur: 'sicaklik', sube: 1 }]);
+    const { data: olcum } = await admin.get('/api/kalite/sicaklik?gun=14&limit=1');
+    assert.equal(olcum.kayitlar.length, 1);
+    const kayitlar = (await admin.get('/api/kalite/sicaklik?gun=14')).data.kayitlar;
+    assert.equal(kayitlar.find((k) => k.sensor_id === id && k.sicaklik === 11).nem, 36);
+    assert.ok(olcum.gunler.some((g) => g.max === 11));
+    const csv = await admin.get('/api/kalite/sicaklik?format=csv');
+    assert.match(csv.data, /Soğuk dolap.*Sensör/);
+    assert.match(csv.headers.get('content-type'), /text\/csv/);
+    assert.equal((await admin.get(yol)).data[0].belirtec_ozeti, undefined);
+    assert.notEqual(db.prepare('SELECT belirtec_ozeti FROM sicaklik_sensorleri WHERE id = ?').get(id).belirtec_ozeti, belirtec);
+
+    db.exec("UPDATE kullanicilar SET sube_id = 2 WHERE kullanici_adi = 'admin'");
+    assert.equal((await admin.del(yol + '/' + id)).status, 404);
+    db.exec("UPDATE kullanicilar SET sube_id = 1 WHERE kullanici_adi = 'admin'");
+    assert.equal((await admin.del(yol + '/' + id)).status, 204);
+    assert.equal((await gonder(veri(5, 0))).status, 401);
+  } finally {
+    delete app.locals.sogukZincirPush;
+  }
+});
