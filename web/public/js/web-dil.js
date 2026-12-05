@@ -2,6 +2,19 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Karşı eczane GLN": "Other pharmacy GLN",
+    "Kutu karekodları (her satıra bir kutu)": "Box codes (one per line)",
+    "kutu açık": "boxes outstanding",
+    "Yanıt bekliyor": "Awaiting response",
+    "Kabul kaydedildi": "Acceptance recorded",
+    "Ret kaydedildi": "Rejection recorded",
+    "Karşı taraf yanıtını kaydet": "Record response from other pharmacy",
+    "Yalnızca karşı eczaneden aldığınız yanıtı işaretleyin.": "Record only the actual response from the other pharmacy.",
+    "Deneme önizlemesi hazır": "Simulation preview ready",
+    "Kabul": "Accept",
+    "Ret": "Reject",
+    "İade edilen kutuları okutun": "Scan returned boxes",
+    "İadeyi kaydet": "Record return",
     "Hızlı satış penceresini aç (F9)": "Open quick sale (F9)",
     "Çek / Senet": "Cheques / Notes",
     "Medula & İTS Bağlantısı": "Medula & ITS Connection",

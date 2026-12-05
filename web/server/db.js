@@ -674,6 +674,18 @@ db.exec(`
     kapanis_tarihi TEXT
   );
 
+  CREATE TABLE IF NOT EXISTS emanet_karekodlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    emanet_id INTEGER NOT NULL REFERENCES emanetler(id) ON DELETE CASCADE,
+    gtin TEXT NOT NULL,
+    seri_no TEXT NOT NULL,
+    parti_no TEXT,
+    skt TEXT,
+    durum TEXT NOT NULL DEFAULT 'gitti' CHECK (durum IN ('gitti', 'geri_geldi', 'mahsup')),
+    UNIQUE (emanet_id, gtin, seri_no)
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_emanet_acik_seri ON emanet_karekodlari (gtin, seri_no) WHERE durum = 'gitti';
+
   -- Personel vardiya cizelgesi: kisi basina gunde bir kayit
   CREATE TABLE IF NOT EXISTS vardiyalar (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -715,6 +727,11 @@ db.exec(`
     tarih TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
+sutunEkleGerekirse('emanetler', 'karsi_gln', 'TEXT');
+sutunEkleGerekirse('emanetler', 'kabul_durumu', "TEXT NOT NULL DEFAULT 'bekliyor' CHECK (kabul_durumu IN ('bekliyor', 'kabul', 'ret'))");
+sutunEkleGerekirse('emanetler', 'kabul_zamani', 'TEXT');
+sutunEkleGerekirse('emanetler', 'kabul_kullanici_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
+
 
 // Etken madde ciftleri arasindaki bilinen etkilesimler (madde_a < madde_b sirali saklanir)
 db.exec(`
