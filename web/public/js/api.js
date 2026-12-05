@@ -31,7 +31,7 @@ const Api = (function () {
       throw new Error((data && data.error) || 'Oturum sona erdi');
     }
 
-    if (res.status === 403 && data && data.kod === 'SIFRE_DEGISTIRILMELI') {
+    if (res.status === 403 && data && ['SIFRE_DEGISTIRILMELI', 'IKI_ADIM_KURULUM'].includes(data.kod)) {
       if (!girisSayfasindaMi) window.location.href = 'login.html';
       throw new Error(data.error);
     }

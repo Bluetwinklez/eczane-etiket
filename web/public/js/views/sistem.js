@@ -198,6 +198,11 @@
           </tbody></table>
           ${yedekYasi === null || yedekYasi > 26 ? '<p class="form-ipucu">Son 26 saatte otomatik yedek alınmamış. <a href="#yedekleme">Yedekleme</a> sayfasından şimdi yedek alabilirsiniz.</p>' : ''}
         </div>
+        <div class="card" id="iki-adim-politika" hidden>
+          <h3>Giriş güvenliği</h3>
+          <label><input type="checkbox" id="iki-adim-zorunlu" style="width:auto" /> Yöneticiler için iki adımlı giriş zorunlu</label>
+          <button type="button" id="iki-adim-politika-kaydet">Kaydet</button>
+        </div>
         <div class="card" id="yedek-saglik"></div>
         <div class="card" id="ai-kart" hidden></div>
         <div class="card" id="gs-kart">
@@ -221,6 +226,20 @@
           </tbody></table>
         </div>`;
 
+      const politika = container.querySelector('#iki-adim-politika');
+      const zorunlu = politika.querySelector('#iki-adim-zorunlu');
+      Api.get('/api/sistem/iki-adim-politikasi').then((ayar) => {
+        zorunlu.checked = ayar.zorunlu;
+        politika.hidden = false;
+      }).catch((err) => UI.toast(err.message, 'error'));
+      politika.querySelector('#iki-adim-politika-kaydet').addEventListener('click', async () => {
+        try {
+          await Api.put('/api/sistem/iki-adim-politikasi', { zorunlu: zorunlu.checked });
+          UI.toast('İki adımlı giriş ayarı kaydedildi', 'success');
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
       aiKartiCiz();
       yedekSaglikCiz();
       const gs = await Api.get('/api/gun-sonu/ayar');

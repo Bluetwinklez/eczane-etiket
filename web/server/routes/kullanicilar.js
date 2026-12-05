@@ -93,11 +93,20 @@ router.delete('/:id', (req, res) => {
   res.status(204).end();
 });
 
+router.delete('/:id/oturumlar', (req, res) => {
+  const hedef = db.prepare('SELECT id FROM kullanicilar WHERE id = ?').get(req.params.id);
+  if (!hedef) return res.status(404).json({ error: 'Kullanıcı bulunamadı' });
+  if (hedef.id === req.user.id) return res.status(400).json({ error: 'Kendi oturumlarınızı kullanıcı menüsünden kapatın' });
+  const kapatilan = req.sessionStore.kullaniciOturumlariniSil(hedef.id, null, req.session.demoSpace);
+  res.json({ kapatilan });
+});
+
 // Telefonunu kaybeden calisanin iki adimli dogrulamasini yonetici sifirlar
 router.post('/:id/iki-adim-sifirla', (req, res) => {
   const u = db.prepare('SELECT id FROM kullanicilar WHERE id = ?').get(req.params.id);
   if (!u) return res.status(404).json({ error: 'Kullanıcı bulunamadı' });
   db.prepare('UPDATE kullanicilar SET totp_sirri = NULL, totp_aktif = 0, totp_yedek = NULL WHERE id = ?').run(u.id);
+  req.sessionStore.kullaniciOturumlariniSil(u.id, null, req.session.demoSpace);
   res.json({ ok: true });
 });
 

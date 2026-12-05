@@ -41,3 +41,11 @@ jobs:
 
     - name: Run tests
       run: npm test
+
+    - name: Install Chromium for CSP checks
+      if: matrix.node-version == '24.x'
+      run: npx playwright install --with-deps chromium
+
+    - name: Check CSP in Chromium
+      if: matrix.node-version == '24.x'
+      run: npm run test:csp

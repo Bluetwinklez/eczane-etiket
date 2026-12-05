@@ -41,3 +41,10 @@ The current GitHub integration rejected repository metadata edits with HTTP 403.
 ## Dependency remediation follow-up
 
 Mobile tooling now pins glob 14.0.3, which brings the patched minimatch implementation. npm audit reports zero advisories. Mobile shell tests and iOS synchronization pass. Capacitor remains on major version 7.
+
+## Web hardening · 5 December 2026
+
+- Web and mobile pages use a same-origin script policy. OCR loads its worker, Turkish language data and WebAssembly from the Eczam server. Only the OCR worker response permits WebAssembly compilation.
+- API limits are per process and per minute. They apply by IP and authenticated user, with a lower write allowance and a separate allowance for AI calls. Deployments with multiple worker processes have a separate counter per process.
+- Account holders can inspect and revoke their sessions, and admins can revoke another user's sessions. Device details are inferred from the user agent. Sessions created before this change can lack device and IP metadata.
+- An admin can require two-step sign-in for all admins after verifying their own second factor. Other admins complete setup before they can access application APIs. HTTPS responses include HSTS.
