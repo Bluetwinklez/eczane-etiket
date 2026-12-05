@@ -26,6 +26,8 @@
     "Toplu ürün bilgisi": "Bulk product information",
     "Fatura okuma": "Invoice scanning",
     "Telefon bildirimleri": "Phone notifications",
+    'Bağlantı açılamadı': 'Could not open the link',
+    'Kamera açılamadı. Barkodu elle yazabilirsiniz.': 'Could not open the camera. Enter the barcode manually.',
     // Gezinme ve basliklar
     'Özet': 'Summary', 'Satış': 'Sales', 'Tara': 'Scan', 'Ürünler': 'Products', 'Bildirim': 'Alerts', 'Bildirimler': 'Notifications',
     'Profil': 'Profile', 'Eczane Özeti': 'Pharmacy Summary', 'Stok & Satış': 'Stock & Sales', 'Ana gezinme': 'Main navigation',

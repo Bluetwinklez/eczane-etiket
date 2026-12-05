@@ -738,7 +738,7 @@
       $('#r-paylas', kutu).onclick = async () => {
         const text = hastaMetni(ilac, r);
         try {
-          if (navigator.share) await navigator.share({ title: ilac.ad, text });
+          if (paylasimVar()) await paylas({ title: ilac.ad, text });
           else {
             await navigator.clipboard.writeText(text);
             toast('Kopyalandı; mesaja yapıştırabilirsiniz');
@@ -976,9 +976,51 @@
     });
   }
 
+  const androidEklenti = (ad) => window.Capacitor?.getPlatform?.() === 'android' ? window.Capacitor.Plugins?.[ad] : null;
+  function paylasimVar() {
+    return Boolean(androidEklenti('Share') || navigator.share);
+  }
+  function paylas(veri) {
+    const eklenti = androidEklenti('Share');
+    return eklenti ? eklenti.share(veri) : navigator.share(veri);
+  }
+  async function whatsAppAc(url) {
+    const eklenti = androidEklenti('Browser');
+    try {
+      if (eklenti) await eklenti.open({ url });
+      else window.open(url, '_blank', 'noopener,noreferrer');
+      return true;
+    } catch {
+      toast('Bağlantı açılamadı');
+      return false;
+    }
+  }
+
   // Kamera: yerel zxing (EAN-13, Code 128, QR, GS1 DataMatrix) — iOS WebView dahil her yerde calisir.
   // kamera: kapsayici eleman, okundu(metin): her okumada cagrilir. Donus: durdurma fonksiyonu (kamera yoksa null).
   async function kameraBaslat(kamera, okundu) {
+    const tarayici = androidEklenti('CapacitorBarcodeScanner');
+    if (tarayici?.scanBarcode) {
+      kamera.classList.remove('kapali');
+      kamera.innerHTML = '<button type="button" class="hap" data-android-tara>Barkod tara</button>';
+      const dugme = kamera.querySelector('[data-android-tara]');
+      let kapali = false;
+      dugme.onclick = async () => {
+        dugme.disabled = true;
+        try {
+          const { ScanResult } = await tarayici.scanBarcode({
+            hint: 17, cameraDirection: 1, scanOrientation: 1,
+            android: { scanningLibrary: 'zxing' }
+          });
+          if (!kapali && kamera.isConnected && ScanResult) await okundu(ScanResult);
+        } catch (err) {
+          if (!kapali && !/cancel/i.test(err.message || '')) toast('Kamera açılamadı. Barkodu elle yazabilirsiniz.');
+        } finally {
+          dugme.disabled = false;
+        }
+      };
+      return () => { kapali = true; dugme.onclick = null; };
+    }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.ZXing) {
       kamera.innerHTML = '<div>Bu cihazda kamera kullanılamıyor. Barkodu elle yazabilirsiniz.</div>';
       return null;
@@ -1135,8 +1177,8 @@
         $('#qr-temizle', perde).onclick = () => { kodlar.clear(); $('#qr-liste').hidden = true; perde.remove(); notAcik = false; };
         $('#qr-paylas', perde).onclick = async () => {
           try {
-            if (!navigator.share) return toast('Paylaşım desteklenmiyor. Kodu kopyalayıp Notlar’a yapıştırın.');
-            await navigator.share({ text: metin });
+            if (!paylasimVar()) return toast('Paylaşım desteklenmiyor. Kodu kopyalayıp Notlar’a yapıştırın.');
+            await paylas({ text: metin });
           } catch (e) { if (e.name !== 'AbortError') toast('Paylaşılamadı. Kodu kopyalayabilirsiniz.'); }
         };
         $('#qr-kopyala', perde).onclick = async () => {
@@ -1549,7 +1591,7 @@
         <div class="cipler" role="group" aria-label="Dil"><button class="hap ${window.EczamDil && EczamDil.dil === 'tr' ? 'secili' : ''}" data-dil="tr">Türkçe</button><button class="hap ${window.EczamDil && EczamDil.dil === 'en' ? 'secili' : ''}" data-dil="en">English</button></div>
         <a class="hap" style="text-align:center;text-decoration:none" href="/gizlilik.html">Gizlilik politikası</a>
         <button class="hap" id="p-sifre">Şifremi değiştir</button>
-        ${/Ecza(nem|m)App\//.test(navigator.userAgent) ? '<button class="hap" id="p-sunucu">Sunucuyu değiştir</button>' : ''}
+        ${(window.Capacitor?.getPlatform?.() === 'android' || /Ecza(nem|m)App\//.test(navigator.userAgent)) ? '<button class="hap" id="p-sunucu">Sunucuyu değiştir</button>' : ''}
         <button class="hap siyah" id="p-cikis">Çıkış yap</button>
         <button class="hap" id="p-sil" style="background:var(--mercan)">Hesabım ve veri silme</button>
       </div>`,
@@ -1586,7 +1628,8 @@
       sunucuDugme.onclick = async () => {
         if (window.confirm('Bu cihazdaki sunucu bağlantısı kaldırılsın ve farklı bir eczane sunucusu seçilsin mi?')) {
           await pushKapat().catch(() => {});
-          location.href = 'capacitor://localhost/index.html?degistir=1';
+          const kabuk = window.Capacitor?.getPlatform?.() === 'android' ? 'https://localhost' : 'capacitor://localhost';
+          location.href = kabuk + '/index.html?degistir=1';
         }
       };
     }
@@ -1643,7 +1686,7 @@
   if (typeof window.EczamEklenti === 'function') {
     Object.assign(
       EKRANLAR,
-      window.EczamEklenti({ $, esc, tl, svg, get, post, put, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, urunKarti, barkodCoz, kameraBaslat, yerel, yerelYaz, ekranTemizle })
+      window.EczamEklenti({ $, esc, tl, svg, get, post, put, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle })
     );
   }
   async function yonlendir() {
