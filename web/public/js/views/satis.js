@@ -487,7 +487,7 @@
   }
 
   const view = {
-    async render(container) {
+    async render(container, ctx) {
       let ayarlar;
       let hizliUrunler;
       [musteriler, aktifKampanyalar, ayarlar, hizliUrunler] = await Promise.all([
@@ -900,9 +900,13 @@
               ${satis.kazanilan_puan > 0 ? `<p class="form-ipucu">${WebDil.t("Kazanılan puan:")} <b>${satis.kazanilan_puan}</b></p>` : ''}
               ${uyariMetni}
             </div>
-            <div class="modal-actions" style="flex-wrap:wrap"><button class="secondary" data-action="not">${WebDil.t("📲 Kullanım notu gönder")}</button><button class="secondary" data-action="fatura">${WebDil.t("🧾 e-Arşiv fatura")}</button><button class="secondary" data-action="etiket">${WebDil.t("🏷️ Kullanım etiketi")}</button><button class="secondary" data-action="yazdir">${WebDil.t("Fiş Yazdır")}</button><button data-action="kapat">${WebDil.t("Tamam")}</button></div>
+            <div class="modal-actions" style="flex-wrap:wrap"><button class="secondary" data-action="not">${WebDil.t("📲 Kullanım notu gönder")}</button><button class="secondary" data-action="fatura">${WebDil.t("🧾 e-Arşiv fatura")}</button><button class="secondary" data-action="etiket">${WebDil.t("🏷️ Kullanım etiketi")}</button>${['admin', 'eczaci'].includes(ctx?.user?.rol) ? `<button class="secondary" data-action="belgeler">${WebDil.t('Belgeler')}</button>` : ''}<button class="secondary" data-action="yazdir">${WebDil.t("Fiş Yazdır")}</button><button data-action="kapat">${WebDil.t("Tamam")}</button></div>
           `);
           modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+          modal.querySelector('[data-action="belgeler"]')?.addEventListener('click', () => {
+            UI.closeModal(modal);
+            window.EczamBelgeler.ac('recete', satis.id);
+          });
           modal.querySelector('[data-action="yazdir"]').addEventListener('click', () => window.print());
           modal.querySelector('[data-action="not"]').addEventListener('click', () => hastaNotuGonder(satis.id));
           modal.querySelector('[data-action="fatura"]').addEventListener('click', () => {
@@ -917,7 +921,7 @@
           tesekkurZamani = Date.now();
           musteriEkraninaGonder({ durum: 'tesekkur', kalemler: [], toplam: satis.toplam_tutar });
           UI.toast(WebDil.t("Satış tamamlandı"), 'success');
-          view.render(container);
+          view.render(container, ctx);
         } catch (err) {
           UI.toast(err.message, 'error');
         }
@@ -990,7 +994,7 @@
             }
           });
           UI.toast(WebDil.t("Sepet bekletildi"), 'success');
-          view.render(container);
+          view.render(container, ctx);
         } catch (err) {
           UI.toast(err.message, 'error');
         }

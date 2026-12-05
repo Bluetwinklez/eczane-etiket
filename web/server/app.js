@@ -141,6 +141,7 @@ app.use('/api/medula-kopru', require('./routes/medulaKopru'));
 app.use('/api/auth', authRoutes);
 app.use('/api/ilaclar', requireLogin, ilaclarRoutes);
 app.use('/api/satislar', requireLogin, satislarRoutes);
+app.use('/api/belgeler', requireLogin, requireRole('admin', 'eczaci'), require('./routes/belgeler'));
 const kvkk = require('./routes/kvkk');
 app.use('/api/musteriler/kvkk', requireLogin, requireRole('admin'), kvkk.router);
 app.use('/api/musteriler', requireLogin, musterilerRoutes);

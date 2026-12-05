@@ -1402,6 +1402,25 @@ db.exec(`
     karar_gerekcesi TEXT,
     anlik_kayit TEXT,
     UNIQUE (sube_id, donem)
+  CREATE TABLE IF NOT EXISTS belgeler (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    tur TEXT NOT NULL CHECK (tur IN ('recete', 'rapor')),
+    satis_id INTEGER REFERENCES satislar(id) ON DELETE CASCADE,
+    hasta_rapor_id INTEGER REFERENCES hasta_raporlari(id) ON DELETE CASCADE,
+    dosya_adi TEXT NOT NULL, mime TEXT NOT NULL, boyut INTEGER NOT NULL, sha256 TEXT NOT NULL,
+    ekleyen_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    zaman TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK ((tur = 'recete' AND satis_id IS NOT NULL AND hasta_rapor_id IS NULL)
+      OR (tur = 'rapor' AND hasta_rapor_id IS NOT NULL AND satis_id IS NULL))
+  );
+  CREATE INDEX IF NOT EXISTS idx_belgeler_satis ON belgeler (satis_id);
+  CREATE INDEX IF NOT EXISTS idx_belgeler_rapor ON belgeler (hasta_rapor_id);
+  CREATE TABLE IF NOT EXISTS belge_erisimleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    belge_id INTEGER NOT NULL REFERENCES belgeler(id) ON DELETE CASCADE,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    zaman TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE TABLE IF NOT EXISTS medula_receteler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

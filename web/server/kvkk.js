@@ -91,10 +91,13 @@ function saklamaAdaylari(limit = 100) {
 
 // Finansal kayitlar ve fatura/recete baglantilari korunur.
 function anonimlestir(idler) {
+  const belgeDosyalari = require('./belgeDosyalari');
+  const geriAlmalari = [];
   db.exec('BEGIN IMMEDIATE');
+  let sayi = 0;
   try {
-    let sayi = 0;
     for (const id of idler) {
+      const tc = db.prepare('SELECT tc_no FROM musteriler WHERE id = ?').get(id)?.tc_no ?? null;
       const { changes } = db.prepare(
         `UPDATE musteriler SET ad_soyad = ?, telefon = NULL, email = NULL, tc_no = NULL, adres = NULL, grup_id = NULL,
           saglik_notu = NULL, dogum_tarihi = NULL, gebelik_durumu = NULL, ileti_izni = 0,
@@ -102,6 +105,11 @@ function anonimlestir(idler) {
           anonimlestirme_tarihi = datetime('now') WHERE id = ? AND anonimlestirme_tarihi IS NULL`
       ).run(`Silinmiş müşteri #${id}`, id);
       if (!changes) continue;
+      const belgeler = db.prepare(`SELECT b.* FROM belgeler b
+        WHERE b.satis_id IN (SELECT id FROM satislar WHERE musteri_id = ? OR hasta_tc = ?)
+           OR b.hasta_rapor_id IN (SELECT id FROM hasta_raporlari WHERE musteri_id = ?)`).all(id, tc, id);
+      geriAlmalari.push(belgeDosyalari.kaldir(belgeler));
+      for (const b of belgeler) db.prepare('DELETE FROM belgeler WHERE id = ?').run(b.id);
       for (const tablo of ['bildirimler', 'ilac_hatirlatmalari', 'musteri_olcumleri']) {
         db.prepare(`DELETE FROM ${tablo} WHERE musteri_id = ?`).run(id);
       }
@@ -117,11 +125,13 @@ function anonimlestir(idler) {
       sayi++;
     }
     db.exec('COMMIT');
-    return sayi;
   } catch (err) {
     db.exec('ROLLBACK');
+    for (const g of geriAlmalari.reverse()) g.geriAl();
     throw err;
   }
+  for (const g of geriAlmalari) g.tamamla();
+  return sayi;
 }
 
 module.exports = { rizaHazirla, musteriVerisi, anonimlestir, saklamaYili, saklamaAdaylari };
