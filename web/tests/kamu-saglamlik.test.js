@@ -288,3 +288,58 @@ test('Medula: kendiliginden alma gunun ilk turunda dunu de alir; hata ekrana yaz
     await admin.put('/api/kamu/medula/ayar', { mod: 'kapali' });
   }
 });
+
+test('Medula: bozuk alanlar guvenli okunur (eksi adet, bozuk tutar, gecersiz tarih)', () => {
+  const v = medula.yanitiCoz(`<x><gunlukStokBilgisiSorgulamaReturn><sonucKodu>0</sonucKodu>
+    <receteListesi><receteNo>R1</receteNo><receteTarihi>31.02.2026</receteTarihi><ilacAlimTarihi>05.12.2026</ilacAlimTarihi><toplamTutar>abc</toplamTutar><odenecekTutar>-5</odenecekTutar><ilacKatilimPayiTutari>12,50</ilacKatilimPayiTutari></receteListesi>
+    <receteIlacListesi><receteNo>R1</receteNo><barkod>8699504010012</barkod><adet>-3</adet><toplamTutar>NaN</toplamTutar></receteIlacListesi>
+    <receteIlacListesi><receteNo>R1</receteNo><barkod>8699504010012</barkod><adet>2.0</adet><toplamTutar>1e99</toplamTutar></receteIlacListesi>
+    <receteIlacListesi><receteNo>R1</receteNo><barkod>8699504010012</barkod><adet>999999</adet><toplamTutar>10.5</toplamTutar></receteIlacListesi>
+  </gunlukStokBilgisiSorgulamaReturn></x>`);
+  const r = v.receteler[0];
+  assert.equal(r.recete_tarihi, null, '31 Subat tarih degil');
+  assert.equal(r.alim_tarihi, '2026-12-05');
+  assert.equal(r.toplam, 0);
+  assert.equal(r.odenecek, 0);
+  assert.equal(r.katilim_payi, 12.5);
+  assert.deepEqual(r.ilaclar.map((i) => [i.adet, i.tutar]), [[1, 0], [2, 0], [10000, 10.5]]);
+});
+
+test('Medula: tek bozuk recete digerlerini engellemez; kendisi geri alinir ve bildirilir', async () => {
+  const ilac = db.prepare("SELECT id FROM ilaclar WHERE barkod = '8699504010012'").get();
+  db.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, 50) ON CONFLICT(ilac_id, sube_id) DO UPDATE SET stok = 50').run(ilac.id);
+  const stok = () => db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(ilac.id).stok;
+  const recete = (no, adet) => `<receteListesi><receteNo>${no}</receteNo><receteTarihi>05.12.2026</receteTarihi><ilacAlimTarihi>05.12.2026</ilacAlimTarihi><receteTuru>1</receteTuru><toplamTutar>${adet * 10}</toplamTutar></receteListesi>
+    <receteIlacListesi><receteNo>${no}</receteNo><barkod>8699504010012</barkod><adet>${adet}</adet><toplamTutar>${adet * 10}</toplamTutar><ilacAdi>X</ilacAdi></receteIlacListesi>`;
+  const yanit = `<x><gunlukStokBilgisiSorgulamaReturn><sonucKodu>0</sonucKodu>${recete('IYI1', 2)}${recete('BOZUK', 5)}${recete('IYI2', 3)}</gunlukStokBilgisiSorgulamaReturn></x>`;
+  // Kayit sirasinda hata: yalnizca BOZUK recetede
+  db.exec("CREATE TEMP TRIGGER bozuk_recete BEFORE INSERT ON medula_receteler WHEN NEW.recete_no = 'BOZUK' BEGIN SELECT RAISE(ABORT, 'bozuk kayit'); END");
+  process.env.MEDULA_KULLANICI = 'k';
+  process.env.MEDULA_SIFRE = 's';
+  try {
+    await admin.put('/api/kamu/medula/ayar', { mod: 'canli', eczane_kodu: '123' });
+    cevap = () => yanit;
+    const satisOnce = db.prepare('SELECT COUNT(*) AS n FROM satislar').get().n;
+    const r = (await admin.post('/api/kamu/medula/esitle', { tarih: '2026-12-05' })).data;
+    assert.equal(r.aktarilan, 2, JSON.stringify(r));
+    assert.equal(r.hatali.length, 1);
+    assert.equal(r.hatali[0].recete_no, 'BOZUK');
+    assert.match(r.hatali[0].hata, /bozuk kayit/);
+    assert.equal(stok(), 45, 'bozuk recetenin stok dususu geri alindi (50 - 2 - 3)');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM satislar').get().n, satisOnce + 2, 'bozuk recetenin satisi kalmadi');
+    assert.match((await admin.get('/api/kamu/durum')).data.medula.son_hata.mesaj, /1 reçete aktarılamadı \(BOZUK/);
+
+    // Sorun giderilince ayni gun yeniden alinir: yalnizca kalan recete aktarilir, uyari silinir
+    db.exec('DROP TRIGGER bozuk_recete');
+    const r2 = (await admin.post('/api/kamu/medula/esitle', { tarih: '2026-12-05' })).data;
+    assert.equal(r2.aktarilan, 1);
+    assert.equal(r2.atlanan, 2);
+    assert.equal(stok(), 40);
+    assert.equal((await admin.get('/api/kamu/durum')).data.medula.son_hata, null);
+  } finally {
+    db.exec('DROP TRIGGER IF EXISTS bozuk_recete');
+    delete process.env.MEDULA_KULLANICI;
+    delete process.env.MEDULA_SIFRE;
+    await admin.put('/api/kamu/medula/ayar', { mod: 'kapali' });
+  }
+});
