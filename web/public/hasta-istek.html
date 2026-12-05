@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Eczane ürün isteği</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/hasta-istek.css">
+  <script src="/js/hasta-istek.js" defer></script>
+</head>
+<body class="hasta-istek">
+  <main class="hasta-istek-icerik">
+    <h1 id="eczane-adi">Eczane ürün isteği</h1>
+    <section class="card" id="istek-karti" hidden>
+      <h2>Ürün iste</h2>
+      <form id="istek-form">
+        <label for="ad">Ad soyad</label>
+        <input id="ad" name="ad" autocomplete="name" maxlength="100" required>
+        <label for="telefon">Telefon</label>
+        <input id="telefon" name="telefon" type="tel" autocomplete="tel" maxlength="24" required>
+        <label for="urun">Ürün adı</label>
+        <input id="urun" name="urun" maxlength="150" required>
+        <div class="hasta-istek-balkupu" aria-hidden="true"><label for="adres2">Bu alanı boş bırakın</label>
+          <input id="adres2" name="adres2" tabindex="-1" autocomplete="off">
+        </div>
+        <details>
+          <summary>Kişisel veriler hakkında aydınlatma</summary>
+          <p>Bu formun veri sorumlusu <strong id="veri-sorumlusu"></strong>. Adınız, telefonunuz ve istediğiniz ürün, isteği yönetmek ve ürün geldiğinde size dönüş yapmak için eczanenin yetkili çalışanları tarafından işlenir.</p>
+          <p>Form reçete veya kimlik numarası gerektirmez. KVKK kapsamındaki haklarınız ve saklama koşulları için eczaneye başvurabilirsiniz.</p>
+          <p id="iletisim" hidden></p>
+        </details>
+        <label class="hasta-istek-onay"><input name="aydinlatma" type="checkbox" required> Aydınlatma metnini okudum.</label>
+        <button type="submit">İsteği gönder</button>
+      </form>
+    </section>
+    <section class="card" id="takip-karti">
+      <h2>İstek durumunu sorgula</h2>
+      <form id="takip-form">
+        <label for="takip">Takip numarası</label>
+        <input id="takip" name="takip" maxlength="32" autocomplete="off" spellcheck="false" required>
+        <button type="submit">Durumu göster</button>
+      </form>
+    </section>
+    <p id="mesaj" role="status"></p>
+  </main>
+</body>
+</html>
