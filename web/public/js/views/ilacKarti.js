@@ -168,7 +168,7 @@
           <div class="card">
             <input id="kart-ara" placeholder="${WebDil.t("Ürün adı, barkod, etken madde…")}" autofocus />
             <div style="margin:8px 0"><label style="font-weight:400"><input type="checkbox" id="kart-titck-ara" /> ${WebDil.t("TİTCK listesinde ara")}</label></div>
-            <div id="kart-liste" style="max-height:62vh;overflow:auto"></div>
+            <div id="kart-liste" tabindex="0" role="region" aria-label="${WebDil.t('Ürünler')}" style="max-height:62vh;overflow:auto"></div>
           </div>
           <div id="kart-detay"><div class="card empty-state">${WebDil.t("Soldan bir ürün seçin.")}</div></div>
         </div>`;

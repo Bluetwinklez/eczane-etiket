@@ -387,7 +387,7 @@
       container.innerHTML = `
         <div class="toolbar">
           <input id="ilac-ara" placeholder="İlaç, barkod, etken madde veya kategori ara..." style="max-width:320px" />
-          <select id="ilac-tip-filtre" style="max-width:200px">
+          <select id="ilac-tip-filtre" aria-label="${WebDil.t('Ürün Tipi')}" style="max-width:200px">
             <option value="">Tüm ürün tipleri</option>
             ${Object.entries(UI.URUN_TIPLERI).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
           </select>

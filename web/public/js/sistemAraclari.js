@@ -210,6 +210,9 @@ const SistemAraclari = (() => {
     ['Enter', 'Kasada ilk arama sonucunu sepete ekle'],
     ['Ctrl + Enter', 'Satışı tamamla'],
     ['F8', 'Sepeti beklet'],
+    ['F9', 'Hızlı satış penceresini aç veya kapat'],
+    ['↑ / ↓', 'Hızlı satış arama sonuçlarında gezin'],
+    ['Tab / Shift + Tab', 'Kasa ve pencere denetimleri arasında ilerle veya geri git'],
     ['Ctrl + Shift + L', 'Ekranı kilitle'],
     ['Esc', 'Açık pencereyi / menüyü kapat'],
     ['?', 'Bu yardım penceresi']
@@ -245,9 +248,9 @@ const SistemAraclari = (() => {
       } else if (e.key === '?' && !yaziAlanindaMi(document.activeElement) && !kilitliMi()) {
         e.preventDefault();
         kisayollariGoster();
-      } else if (e.key === 'Escape') {
+      } else if (e.key === 'Escape' && !e.defaultPrevented) {
         const acik = document.querySelectorAll('.modal-backdrop');
-        if (acik.length && !kilitliMi()) acik[acik.length - 1].remove();
+        if (acik.length && !kilitliMi()) UI.closeModal(acik[acik.length - 1]);
       }
     });
     if (kilitliMi()) kilitle();
