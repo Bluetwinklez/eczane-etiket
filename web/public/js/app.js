@@ -290,7 +290,8 @@ async function rotayiRenderEt() {
   try {
     await view.render(content, { user: CURRENT_USER });
   } catch (err) {
-    content.innerHTML = `<div class="empty-state">${WebDil.t("Hata:")} ${UI.esc(err.message)}</div>`;
+    content.innerHTML = `<div class="empty-state hata">${WebDil.t("Hata:")} ${UI.esc(err.message)}<br /><button type="button" class="secondary" id="sayfa-yeniden">${WebDil.t("Yeniden dene")}</button></div>`;
+    document.getElementById("sayfa-yeniden").addEventListener("click", rotayiRenderEt);
   }
 }
 
