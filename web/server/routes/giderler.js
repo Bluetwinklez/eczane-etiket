@@ -51,6 +51,9 @@ router.post('/', (req, res) => {
   if (!KATEGORILER.includes(kategori)) {
     return res.status(400).json({ error: 'Geçersiz gider kategorisi' });
   }
+  if (tarih != null && tarih !== '' && !(typeof tarih === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(tarih))) {
+    return res.status(400).json({ error: 'Tarih YYYY-AA-GG biçiminde olmalı' });
+  }
   const tutarSayi = Number(tutar);
   if (!Number.isFinite(tutarSayi) || tutarSayi <= 0) {
     return res.status(400).json({ error: 'Geçerli bir tutar girin' });
@@ -70,6 +73,9 @@ router.put('/:id', (req, res) => {
   const { kategori, aciklama, tutar, tarih } = req.body;
   if (!KATEGORILER.includes(kategori)) {
     return res.status(400).json({ error: 'Geçersiz gider kategorisi' });
+  }
+  if (tarih != null && tarih !== '' && !(typeof tarih === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(tarih))) {
+    return res.status(400).json({ error: 'Tarih YYYY-AA-GG biçiminde olmalı' });
   }
   const tutarSayi = Number(tutar);
   if (!Number.isFinite(tutarSayi) || tutarSayi <= 0) {

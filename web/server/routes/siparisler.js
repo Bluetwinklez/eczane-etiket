@@ -303,7 +303,7 @@ router.get('/:id', (req, res) => {
 router.post('/', (req, res) => {
   const { tedarikci_id, notlar, kalemler } = req.body;
   if (!tedarikci_id) return res.status(400).json({ error: 'Tedarikçi seçimi zorunludur' });
-  if (!Array.isArray(kalemler) || kalemler.length === 0) {
+  if (!Array.isArray(kalemler) || kalemler.length === 0 || kalemler.some((k) => !k || typeof k !== 'object')) {
     return res.status(400).json({ error: 'En az bir ilaç eklemelisiniz' });
   }
 

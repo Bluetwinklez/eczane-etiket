@@ -60,14 +60,38 @@ function xmlCoz(s) {
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
 }
 
+// Etiketleri indexOf ile tarar: kapanmayan etiket hemen hata verir (regex gibi karesel yavaslamaz).
+// Doner: [{ nitelik, ic }] ; kendiliginden kapanan etikette ic bos metindir.
+function etiketler(s, ad, hataMetni = 'Bozuk Excel dosyası') {
+  const liste = [];
+  const ac = '<' + ad;
+  const kapa = '</' + ad + '>';
+  let b = 0;
+  for (;;) {
+    b = s.indexOf(ac, b);
+    if (b < 0) break;
+    const sonraki = s[b + ac.length];
+    if (sonraki !== '>' && sonraki !== ' ' && sonraki !== '/') { b += ac.length; continue; }
+    const a = s.indexOf('>', b);
+    if (a < 0) throw new Error(hataMetni);
+    const nitelik = s.slice(b + ac.length, a);
+    if (s[a - 1] === '/') { liste.push({ nitelik, ic: '' }); b = a + 1; continue; }
+    const k = s.indexOf(kapa, a);
+    if (k < 0) throw new Error(hataMetni);
+    liste.push({ nitelik, ic: s.slice(a + 1, k) });
+    b = k + kapa.length;
+  }
+  return liste;
+}
+const EN_FAZLA_SUTUN = 16384; // Excel'in kendi siniri
+const EN_FAZLA_SAYFA = 200;
+
 function paylasilanMetinler(xml) {
   if (!xml) return [];
   if (xml.lastIndexOf('<si>') > xml.lastIndexOf('</si>')) throw new Error('Bozuk Excel dosyası');
   const liste = [];
   for (const m of xml.matchAll(/<si>([\s\S]*?)<\/si>/g)) {
-    let metin = '';
-    for (const t of m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)) metin += t[1];
-    liste.push(xmlCoz(metin));
+    liste.push(xmlCoz(etiketler(m[1], 't').map((t) => t.ic).join('')));
   }
   return liste;
 }
@@ -83,17 +107,21 @@ function sayfaSatirlari(xml, metinler) {
   if (xml.lastIndexOf('<row') > xml.lastIndexOf('</row>')) throw new Error('Bozuk Excel dosyası');
   for (const sm of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
     const satir = [];
-    for (const cm of sm[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      const nitelik = cm[1];
-      const ref = (nitelik.match(/\br="([A-Z]+\d+)"/) || [])[1];
+    for (const hucre of etiketler(sm[1], 'c')) {
+      const nitelik = hucre.nitelik;
+      const ref = (nitelik.match(/\br="([A-Z]{1,3}\d+)"/) || [])[1];
       if (!ref) continue;
+      const sutun = sutunNo(ref);
+      // Cok buyuk sutun numarasi bellegi doldurur; Excel sinirinin ustu yok sayilir
+      if (sutun >= EN_FAZLA_SUTUN) continue;
       const tip = (nitelik.match(/\bt="([^"]+)"/) || [])[1];
-      const v = cm[2] && (cm[2].match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+      const vEtiket = etiketler(hucre.ic, 'v')[0];
+      const v = vEtiket ? vEtiket.ic : undefined;
       let deger = '';
       if (tip === 's' && v !== undefined) deger = metinler[Number(v)] ?? '';
-      else if (tip === 'inlineStr') deger = xmlCoz(((cm[2] || '').match(/<t[^>]*>([\s\S]*?)<\/t>/) || [])[1] || '');
+      else if (tip === 'inlineStr') deger = xmlCoz((etiketler(hucre.ic, 't')[0] || { ic: '' }).ic);
       else if (v !== undefined) deger = xmlCoz(v);
-      satir[sutunNo(ref)] = deger;
+      satir[sutun] = deger;
     }
     if (satir.some((h) => h !== undefined && h !== '')) satirlar.push(Array.from(satir, (h) => (h === undefined ? '' : String(h).trim())));
   }
@@ -114,14 +142,18 @@ function xlsxOku(tampon) {
   }
   const metinler = paylasilanMetinler(dosyaOku(tampon, dosyalar, 'xl/sharedStrings.xml'));
   const sayfalar = [];
+  const okunan = new Set();
   for (const m of wb.matchAll(/<sheet\b([^>]*)\/?>/g)) {
     const ad = xmlCoz((m[1].match(/\bname="([^"]*)"/) || [])[1] || '');
     const rid = (m[1].match(/\br:id="([^"]+)"/) || [])[1];
     const yol = hedefler[rid];
-    const xml = yol && dosyaOku(tampon, dosyalar, yol);
+    // Ayni sayfa dosyasi yuzlerce kez gosterilip yeniden actirilamasin
+    if (!yol || okunan.has(yol) || sayfalar.length >= EN_FAZLA_SAYFA) continue;
+    okunan.add(yol);
+    const xml = dosyaOku(tampon, dosyalar, yol);
     if (xml) sayfalar.push({ ad, satirlar: sayfaSatirlari(xml, metinler) });
   }
   return sayfalar;
 }
 
-module.exports = { xlsxOku, zipDosyalari, dosyaOku, dosyaOkuIkili };
+module.exports = { xlsxOku, zipDosyalari, dosyaOku, dosyaOkuIkili, etiketler };

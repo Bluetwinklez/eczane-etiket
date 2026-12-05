@@ -16,7 +16,7 @@ function resolveSubeId(req, queryValue) {
 
 router.get('/', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const ay = req.query.ay || yerelGun().slice(0, 7);
+  const ay = /^[0-9]{4}-[0-9]{2}$/.test(req.query.ay) ? req.query.ay : yerelGun().slice(0, 7);
 
   let sql = `
     SELECT n.*, s.ad AS sube_adi
@@ -35,7 +35,7 @@ router.get('/', (req, res) => {
 
 router.get('/export', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const ay = req.query.ay || yerelGun().slice(0, 7);
+  const ay = /^[0-9]{4}-[0-9]{2}$/.test(req.query.ay) ? req.query.ay : yerelGun().slice(0, 7);
 
   let sql = `
     SELECT n.tarih, s.ad AS sube_adi, n.notlar
@@ -60,7 +60,7 @@ router.get('/export', (req, res) => {
 
 router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
   const { tarih, notlar } = req.body;
-  if (!tarih || !/^\d{4}-\d{2}-\d{2}$/.test(tarih)) {
+  if (typeof tarih !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(tarih)) {
     return res.status(400).json({ error: 'Geçerli bir tarih girin (YYYY-MM-DD)' });
   }
 

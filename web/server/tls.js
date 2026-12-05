@@ -44,7 +44,34 @@ function anahtarCifti() {
 
 const seriNo = () => '01' + crypto.randomBytes(15).toString('hex'); // pozitif, 16 bayt
 
-function caUret() {
+// Kok sertifika yalnizca yerel adlar ve ozel ag adresleri icin gecerli sertifika imzalayabilir.
+// Anahtar calinsa bile onunla banka ya da devlet sitesi icin guvenilir sertifika uretilemez.
+const IZINLI_AGLAR = [
+  ['10.0.0.0', '255.0.0.0'], ['172.16.0.0', '255.240.0.0'], ['192.168.0.0', '255.255.0.0'],
+  ['127.0.0.0', '255.0.0.0'], ['169.254.0.0', '255.255.0.0'], ['100.64.0.0', '255.192.0.0']
+];
+const ipSayi = (ip) => ip.split('.').reduce((t, b) => t * 256 + Number(b), 0);
+const ipIzinli = (ip) => /^\d+\.\d+\.\d+\.\d+$/.test(ip) && IZINLI_AGLAR.some(([ag, maske]) => {
+  // Maske kadar ust bit ayni mi (32 bit tasmasin diye bolerek karsilastirilir)
+  const boy = 2 ** 32 - ipSayi(maske);
+  return Math.floor(ipSayi(ip) / boy) === Math.floor(ipSayi(ag) / boy);
+});
+function adKisitiUzantisi(dnsler) {
+  const A = forge.asn1;
+  const bayt = (ip) => String.fromCharCode(...ip.split('.').map(Number));
+  const alt = (tip, deger) => A.create(A.Class.UNIVERSAL, A.Type.SEQUENCE, true, [A.create(A.Class.CONTEXT_SPECIFIC, tip, false, deger)]);
+  const izinli = [...dnsler.map((d) => alt(2, d)), ...IZINLI_AGLAR.map(([ag, maske]) => alt(7, bayt(ag) + bayt(maske)))];
+  const govde = A.create(A.Class.UNIVERSAL, A.Type.SEQUENCE, true, [A.create(A.Class.CONTEXT_SPECIFIC, 0, true, izinli)]);
+  return { id: '2.5.29.30', critical: true, value: A.toDer(govde).getBytes() };
+}
+// Sunucu sertifikasina yalnizca kok sertifikanin izin verdigi adlar yazilir (yoksa tarayici tum sertifikayi reddeder)
+function adlariKisitla(adlar, izinliDns) {
+  if (!Array.isArray(izinliDns)) return adlar;
+  const dns = adlar.dns.filter((d) => izinliDns.includes(d));
+  return { dns: dns.length ? dns : ['localhost'], ip: adlar.ip.filter(ipIzinli) };
+}
+
+function caUret(izinliDns) {
   const k = anahtarCifti();
   const c = forge.pki.createCertificate();
   c.publicKey = k.acik;
@@ -57,7 +84,8 @@ function caUret() {
   c.setExtensions([
     { name: 'basicConstraints', cA: true, pathLenConstraint: 0, critical: true },
     { name: 'keyUsage', keyCertSign: true, cRLSign: true, critical: true },
-    { name: 'subjectKeyIdentifier' }
+    { name: 'subjectKeyIdentifier' },
+    ...(Array.isArray(izinliDns) ? [adKisitiUzantisi(izinliDns)] : [])
   ]);
   c.sign(k.ozel, forge.md.sha256.create());
   return { anahtar: k.pem, sertifika: forge.pki.certificateToPem(c) };
@@ -109,10 +137,22 @@ function sertifikaHazirla({ adlar = yerelAdlar(), dizin = klasor() } = {}) {
   if (fs.existsSync(d('ca.crt')) && fs.existsSync(d('ca.key'))) {
     ca = { sertifika: fs.readFileSync(d('ca.crt'), 'utf8'), anahtar: fs.readFileSync(d('ca.key'), 'utf8') };
   } else {
-    ca = caUret();
+    const izinliDns = [...new Set(['localhost', ...adlar.dns])].filter((ad) => /^[a-z0-9.-]+$/.test(ad));
+    ca = caUret(izinliDns);
     yaz(d('ca.key'), ca.anahtar, true);
     yaz(d('ca.crt'), ca.sertifika, false);
+    yaz(d('ca.json'), JSON.stringify({ izinli_dns: izinliDns }), false);
+    // Windows dosya kipini dikkate almaz: anahtari yalnizca bu kullanici okuyabilsin
+    if (process.platform === 'win32') {
+      try {
+        require('node:child_process').execFileSync('icacls', [d('ca.key'), '/inheritance:r', '/grant:r', `${os.userInfo().username}:F`], { stdio: 'ignore', windowsHide: true });
+      } catch { /* izin ayarlanamadiysa sunucu yine calisir */ }
+    }
   }
+  // Ad kisitli kok sertifikada (ca.json varsa) izin disi adlar sunucu sertifikasina yazilmaz
+  try {
+    adlar = adlariKisitla(adlar, JSON.parse(fs.readFileSync(d('ca.json'), 'utf8')).izinli_dns);
+  } catch { /* eski kurulum: kisitsiz kok sertifika, adlar oldugu gibi kalir */ }
   const imza = JSON.stringify(adlar);
   let sunucu = null;
   try {
@@ -198,4 +238,4 @@ function httpYonlendirici(httpsPort) {
   };
 }
 
-module.exports = { sertifikaHazirla, durum, durumAyarla, caSertifikasi, httpYonlendirici, yerelAdlar, httpsKapaliMi, yonlendirmeModu, yonlendirmeAyarla, YONLENDIRME_MODLARI };
+module.exports = { ipIzinli, sertifikaHazirla, durum, durumAyarla, caSertifikasi, httpYonlendirici, yerelAdlar, httpsKapaliMi, yonlendirmeModu, yonlendirmeAyarla, YONLENDIRME_MODLARI };

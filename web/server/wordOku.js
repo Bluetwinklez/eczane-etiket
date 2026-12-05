@@ -38,11 +38,16 @@ function bilesikDosya(buf) {
   };
 
   const fatSektorleri = [];
-  for (let i = 0; i < 109 && fatSektorleri.length < fatSayisi; i++) fatSektorleri.push(buf.readUInt32LE(0x4c + i * 4));
+  // Basliktaki sayilar dosyadaki sektor sayisini asamaz; kendine donen zincir bellegi doldurmasin
+  const fatSinir = Math.min(fatSayisi, sektorSayisi + 1);
+  for (let i = 0; i < 109 && fatSektorleri.length < fatSinir; i++) fatSektorleri.push(buf.readUInt32LE(0x4c + i * 4));
+  const difatGorulen = new Set();
   for (let d = 0; d < difatSayisi && difatBas !== SON && difatBas !== BOS; d++) {
+    if (difatGorulen.has(difatBas) || d > sektorSayisi) throw hata('Word dosyası bozuk (zincir)');
+    difatGorulen.add(difatBas);
     const s = sektor(difatBas);
     const adet = sektorBoyu / 4 - 1;
-    for (let i = 0; i < adet && fatSektorleri.length < fatSayisi; i++) fatSektorleri.push(s.readUInt32LE(i * 4));
+    for (let i = 0; i < adet && fatSektorleri.length < fatSinir; i++) fatSektorleri.push(s.readUInt32LE(i * 4));
     difatBas = s.readUInt32LE(adet * 4);
   }
   const fat = [];
@@ -126,6 +131,8 @@ function wordMetni(buf) {
   if (!Number.isInteger(n) || n < 1) throw hata('Word belgesi okunamadı (parça sayısı)');
 
   const parcalar = [];
+  // Parcalar ust uste bindirilip ayni metin binlerce kez kopyalatilamasin
+  let toplamBayt = 0;
   for (let i = 0; i < n; i++) {
     const cp1 = tablo.readUInt32LE(plc + i * 4);
     const cp2 = tablo.readUInt32LE(plc + (i + 1) * 4);
@@ -133,6 +140,8 @@ function wordMetni(buf) {
     let fc = tablo.readUInt32LE(pcd + 2);
     const adet = cp2 - cp1;
     if (adet <= 0) continue;
+    toplamBayt += fc & 0x40000000 ? adet : adet * 2;
+    if (toplamBayt > wd.length) throw hata('Word belgesi okunamadı (parça tablosu)');
     if (fc & 0x40000000) {
       fc = (fc & 0x3fffffff) / 2;
       const b = wd.subarray(fc, fc + adet);

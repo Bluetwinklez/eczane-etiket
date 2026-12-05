@@ -6,8 +6,10 @@ function yedekTotpAyir(tablolar) {
   const kayitlar = [];
   for (const k of tablolar.kullanicilar) {
     if (!k.totp_sirri) continue;
-    kayitlar.push({ id: k.id, sir: k.totp_sirri });
+    // Kurtarma kodlarinin ozetleri de kasaya girer (yedegi ele geciren deneyerek bulamasin)
+    kayitlar.push({ id: k.id, sir: k.totp_sirri, yedek: k.totp_yedek ?? null });
     k.totp_sirri = null;
+    k.totp_yedek = null;
   }
   return kayitlar.length ? sifrele(JSON.stringify(kayitlar), anahtar).toString('base64') : undefined;
 }
@@ -31,6 +33,7 @@ function yedekTotpAc(tablolar, veri) {
     const k = kimlikler.get(satir?.id);
     if (!k || typeof satir.sir !== 'string' || !satir.sir || k.totp_sirri != null) throw new Error('İki adımlı giriş yedeği kullanıcı kaydıyla eşleşmiyor');
     k.totp_sirri = satir.sir;
+    if (typeof satir.yedek === 'string') k.totp_yedek = satir.yedek;
   }
   if (kullanicilar.some((k) => k.totp_aktif && !k.totp_sirri)) throw new Error('İki adımlı giriş kaydı eksik');
   return { ...tablolar, kullanicilar };
