@@ -9,6 +9,8 @@
   };
   const TUR = { urun: '💊 Ürün / stok', musteri: '👤 Müşteri / hasta', tedarikci: '🏭 Tedarikçi / depo', atla: '— Aktarma —' };
   let durum = { token: null, tablolar: [], alanlar: null, uyarilar: [] };
+  const AKTARIM_ANAHTARI = 'eczam:veri-tasima:son-aktarim';
+  let bekleyenAktarim = null;
 
   const alanSecenek = (tur, secili) =>
     `<option value="">—</option>${(durum.alanlar[tur] || [])
@@ -31,7 +33,12 @@
               .map((b, i) => `<th><div class="form-ipucu" style="font-weight:600">${UI.esc(b)}</div><select data-kolon="${i}" class="${es[i] ? 'vt-esli' : ''}">${alanSecenek(tur, es[i])}</select></th>`)
               .join('')}</tr></thead>
             <tbody>${t.ornek.map((s) => `<tr>${s.map((h) => `<td>${UI.esc(h === null ? '' : String(h).slice(0, 40))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-            <div class="form-ipucu" data-onizleme style="margin-top:6px"></div>`
+            <div class="toolbar" style="margin:6px 0">
+              <div class="form-ipucu" data-onizleme></div>
+              <div class="spacer"></div>
+              <span class="form-ipucu" data-profil>${t.profil_adi ? UI.esc(t.profil_adi) : ''}</span>
+              <button class="secondary" data-profil-kaydet>Profili kaydet</button>
+            </div>`
       }
     </div>`;
   }
@@ -77,6 +84,59 @@
     ciz(container);
   }
 
+  async function aktarimiIzle(container, is) {
+    const govde = container.querySelector('#vt-govde');
+    const dosya = container.querySelector('#vt-dosya');
+    dosya.disabled = true;
+    govde.innerHTML = `<div class="card">
+      <h3>Veri aktarımı</h3><progress id="vt-ilerleme" aria-label="Aktarım ilerlemesi"></progress>
+      <p id="vt-ilerleme-yazi" role="status"></p>
+      <button id="vt-aktarim-tekrar" hidden>Durumu tekrar kontrol et</button>
+    </div>`;
+    const cubuk = govde.querySelector('#vt-ilerleme');
+    const yazi = govde.querySelector('#vt-ilerleme-yazi');
+    const tekrar = govde.querySelector('#vt-aktarim-tekrar');
+    tekrar.addEventListener('click', () => aktarimiIzle(container, is));
+    try {
+      if (is.veri) {
+        await Api.post('/api/veri-tasima/aktarim', { ...is.veri, is_id: is.id });
+        is.veri = null;
+      }
+      while (cubuk.isConnected) {
+        const r = await Api.get('/api/veri-tasima/aktarim/' + is.id);
+        if (!cubuk.isConnected) return;
+        cubuk.max = Math.max(1, r.toplam);
+        cubuk.value = r.islenen;
+        yazi.textContent = `${r.islenen.toLocaleString('tr-TR')} / ${r.toplam.toLocaleString('tr-TR')} satır işlendi`;
+        if (r.durum === 'tamamlandi' || r.durum === 'kesildi') {
+          bekleyenAktarim = null;
+          sessionStorage.removeItem(AKTARIM_ANAHTARI);
+          dosya.disabled = false;
+          sonucGoster(r.sonuclar, r.durum);
+          durum = { ...durum, tablolar: [], uyarilar: [], token: null };
+          ciz(container);
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    } catch (err) {
+      yazi.textContent = err.message;
+      tekrar.hidden = false;
+      if (err.status && [400, 403, 404, 409].includes(err.status)) {
+        const kapat = document.createElement('button');
+        kapat.className = 'secondary';
+        kapat.textContent = 'Dosya seçimine dön';
+        kapat.addEventListener('click', () => {
+          bekleyenAktarim = null;
+          sessionStorage.removeItem(AKTARIM_ANAHTARI);
+          dosya.disabled = false;
+          ciz(container);
+        });
+        tekrar.after(kapat);
+      }
+    }
+  }
+
   function ciz(container) {
     const govde = container.querySelector('#vt-govde');
     govde.innerHTML = `
@@ -95,6 +155,25 @@
     for (const t of durum.tablolar) onizle(container, t);
     govde.querySelectorAll('[data-tablo]').forEach((kart) => {
       const t = durum.tablolar.find((x) => x.id === Number(kart.dataset.tablo));
+      const profilDugme = kart.querySelector('[data-profil-kaydet]');
+      profilDugme?.addEventListener('click', async () => {
+        const ad = window.prompt('Eşleştirme profili adı', t.profil_adi || '');
+        if (!ad?.trim()) return;
+        profilDugme.disabled = true;
+        try {
+          const tur = t.secilen_tur || t.tur;
+          const eslestirme = t.secilen_eslestirme || t.eslestirme;
+          const p = await Api.post('/api/veri-tasima/profil', { token: durum.token, id: t.id, ad, tur, eslestirme });
+          t.profil_adi = p.ad;
+          t.oneriler[tur] = { ...eslestirme };
+          kart.querySelector('[data-profil]').textContent = p.ad;
+          UI.toast('Eşleştirme profili kaydedildi', 'success');
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        } finally {
+          profilDugme.disabled = false;
+        }
+      });
       kart.querySelector('[data-tur]').addEventListener('change', (e) => {
         t.secilen_tur = e.target.value;
         // Tur degisince o turun onerilen eslesmesi kullanilir
@@ -130,23 +209,17 @@
           .map((t) => ({ id: t.id, tur: t.secilen_tur || t.tur, eslestirme: t.secilen_eslestirme || t.eslestirme }));
         if (!islemler.length) return UI.toast('Aktarılacak tablo yok', 'error');
         if (!(await UI.confirmSil(`${islemler.length} tablo aktarılacak. Aktarımdan önce Yedekleme sayfasından yedek almanız önerilir. Devam edilsin mi?`))) return;
-        aktar.disabled = true;
-        aktar.textContent = 'Aktarılıyor…';
-        try {
-          const r = await Api.post('/api/veri-tasima/aktar', { token: durum.token, islemler, ...secenekler(container) });
-          sonucGoster(r.sonuclar);
-          durum = { ...durum, tablolar: [], uyarilar: [], token: null };
-          ciz(container);
-        } catch (err) {
-          UI.toast(err.message, 'error');
-          aktar.disabled = false;
-          aktar.textContent = '⬇ Seçilenleri aktar';
-        }
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) => n.toString(16).padStart(2, '0')).join('');
+        bekleyenAktarim = { id, veri: { token: durum.token, islemler, ...secenekler(container) } };
+        sessionStorage.setItem(AKTARIM_ANAHTARI, id);
+        aktarimiIzle(container, bekleyenAktarim);
       });
   }
 
-  function sonucGoster(sonuclar) {
-    const m = UI.openModal(`<h3 class="modal-genis">✅ Aktarım tamamlandı</h3>
+  function sonucGoster(sonuclar, durum) {
+    const baslik = durum === 'kesildi' ? 'Aktarım kesildi' : sonuclar.some((s) => s.hata) ? 'Aktarım hatalarla tamamlandı' : 'Aktarım tamamlandı';
+    const m = UI.openModal(`<h3 class="modal-genis">${baslik}</h3>
+      ${durum === 'kesildi' ? '<p>Tablo sonuçlarını ve kaydedilen verileri kontrol edin.</p>' : ''}
       <div class="tablo-kaydir"><table><thead><tr><th>Tablo</th><th>Tür</th><th class="num">Yeni</th><th class="num">Güncellenen</th><th class="num">Atlanan</th><th>Ek</th></tr></thead><tbody>
       ${sonuclar
         .map(
@@ -195,9 +268,11 @@
       birak.addEventListener('drop', (e) => {
         e.preventDefault();
         birak.classList.remove('uzerinde');
-        if (e.dataTransfer.files.length) dosyalariYukle(container, e.dataTransfer.files);
+        if (!container.querySelector('#vt-dosya').disabled && e.dataTransfer.files.length) dosyalariYukle(container, e.dataTransfer.files);
       });
-      ciz(container);
+      const isId = sessionStorage.getItem(AKTARIM_ANAHTARI);
+      if (bekleyenAktarim || isId) aktarimiIzle(container, bekleyenAktarim || { id: isId });
+      else ciz(container);
     }
   };
   Views.veriTasima = view;

@@ -5,6 +5,7 @@ const { db, ayarOku, ayarYaz } = require('./db');
 const TABLO_SIRASI = [
   'subeler',
   'kullanicilar',
+  'veri_tasima_profilleri',
   'mobil_istekler',
   'ilaclar',
   'musteriler',
