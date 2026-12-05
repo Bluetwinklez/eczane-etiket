@@ -365,11 +365,16 @@
     modal.querySelector('[data-action="yazdir"]').addEventListener('click', () => {
       if (!modal.querySelector('.ke-sec:checked')) return UI.toast(WebDil.t("Etiket seçin"), 'error');
       // Termal yazicida her etiket ayri sayfa: gecici @page boyutu
-      const stil = document.createElement('style');
-      stil.textContent = modal.querySelector('#ke-boyut').value === 'termal' ? '@page { size: 50mm 30mm; margin: 0; }' : '@page { size: A4; margin: 10mm 5mm; }';
+      const stil = document.createElement('link');
+      stil.rel = 'stylesheet';
+      stil.href = modal.querySelector('#ke-boyut').value === 'termal' ? 'css/yazdir-termal.css' : 'css/yazdir-a4.css';
+      const yazdir = () => {
+        window.print();
+        setTimeout(() => stil.remove(), 1000);
+      };
+      stil.onload = yazdir;
+      stil.onerror = yazdir;
       document.head.appendChild(stil);
-      window.print();
-      setTimeout(() => stil.remove(), 1000);
     });
     ciz();
   }
