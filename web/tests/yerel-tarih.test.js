@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const kok = path.join(__dirname, '..', 'public', 'js');
+const kok = path.join(__dirname, '..', 'public');
 function dosyalar(klasor) {
   return fs.readdirSync(klasor, { withFileTypes: true }).flatMap((d) =>
     d.isDirectory() ? dosyalar(path.join(klasor, d.name)) : d.name.endsWith('.js') ? [path.join(klasor, d.name)] : []
@@ -12,12 +12,12 @@ function dosyalar(klasor) {
 }
 
 test('ekranlar bugunun tarihini UTC ile hesaplamaz', () => {
-  const kotu = dosyalar(kok).filter((f) => /new Date\(\)\.toISOString\(\)\.(slice|substring|substr|split)\(/.test(fs.readFileSync(f, 'utf8')));
+  const kotu = dosyalar(kok).filter((f) => !f.includes(path.sep + 'vendor' + path.sep)).filter((f) => /new Date\(\)\.toISOString\(\)\.(slice|substring|substr|split)\(/.test(fs.readFileSync(f, 'utf8')));
   assert.deepEqual(kotu.map((f) => path.relative(kok, f)), []);
 });
 
 test('UI.bugun yerel saat farkini uygular', () => {
-  const kaynak = fs.readFileSync(path.join(kok, 'ui.js'), 'utf8');
+  const kaynak = fs.readFileSync(path.join(kok, 'js', 'ui.js'), 'utf8');
   const govde = /function bugun\(simdi = new Date\(\)\) \{([\s\S]*?)\n {2}\}/.exec(kaynak);
   assert.ok(govde, 'UI.bugun bulunamadi');
   const bugun = new Function('simdi', govde[1]);
