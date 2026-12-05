@@ -199,6 +199,18 @@ test('ITS: 100 den fazla kutu ayni turda bolunerek gider; anlasilmayan yanit red
     assert.equal(satir(a).durum, 'hata');
     assert.match(satir(a).son_hata, /anlaşılamadı/);
     assert.ok(satir(a).sonraki_deneme, 'tekrar denenecek');
+
+    // Bozuk kayit (belge alani okunamiyor) kuyrugu durdurmaz: kendisi hataya duser, digeri gider
+    temizle();
+    const bozuk = ekle('Z1');
+    db.prepare("UPDATE its_bildirimleri SET belge = '{bozuk' WHERE id = ?").run(bozuk);
+    const saglam = ekle('Z2', 'devir', { togln: '8680002345678' });
+    cevap = (url, s) => itsCevabi(seriler(s.body));
+    const r2 = await its.gonder(1);
+    assert.equal(r2.basarili, 1);
+    assert.equal(satir(bozuk).durum, 'hata');
+    assert.equal(satir(bozuk).deneme, 1);
+    assert.equal(satir(saglam).durum, 'gonderildi');
   } finally {
     delete process.env.ITS_KULLANICI;
     delete process.env.ITS_SIFRE;

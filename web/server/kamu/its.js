@@ -212,7 +212,7 @@ async function gonder(subeId) {
           }
         }
       } catch (err) {
-        if (!(err instanceof X.KamuHatasi)) throw err;
+        // Beklenmeyen hata (ornegin bozuk kayit) da kayda islenir: tek bozuk kayit butun kuyrugu durdurmasin
         ozet.hatali += grup.length;
         const gecici = err.tur === 'baglanti' || err.tur === 'ayar';
         for (const u of grup) {
