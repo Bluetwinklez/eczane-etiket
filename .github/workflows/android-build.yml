@@ -37,7 +37,7 @@ jobs:
       - name: SDK ve mobil bağımlılıklar
         run: |
           sdkmanager --licenses < <(yes) >/dev/null
-          sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+          sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0"
           npm ci
           npm test
           npm run senkron:android
