@@ -9,7 +9,8 @@ function partiGiris(ilacId, subeId, adet, { parti_no, skt, kaynak } = {}) {
   if (!(miktar > 0)) return null;
 
   const partiNo = parti_no ? String(parti_no).trim() || null : null;
-  let sonSkt = skt || null;
+  // Tarih disinda bir metin partiye yazilmaz (ekranda ve SKT siralamasinda sorun cikarir)
+  let sonSkt = typeof skt === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(skt) ? skt : null;
   if (!sonSkt) {
     const ilac = db.prepare('SELECT skt FROM ilaclar WHERE id = ?').get(ilacId);
     sonSkt = ilac ? ilac.skt : null;

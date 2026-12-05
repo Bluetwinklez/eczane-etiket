@@ -224,19 +224,28 @@
     arama.hidden = true;
     // Ayni sunucu birden cok kez donmesin
     const tekil = [...new Map(sonuclar.map((s) => [s.adres, s])).values()];
-    if (tekil.length === 1) {
+    // Daha once bir sunucu kayitliysa yeni bulunan adres sorulmadan kaydedilmez:
+    // agdaki baska bir cihaz kendini Eczam gibi gosterip sahte giris ekrani acamasin
+    const oncekiKayit = oku();
+    if (tekil.length === 1 && !oncekiKayit) {
       aramaMetin.textContent = 'Bulundu';
       return kaydetVeAc(tekil[0].adres);
     }
-    if (tekil.length > 1) {
+    if (tekil.length >= 1) {
       elleDugme.hidden = false;
       bulunanlar.hidden = false;
       bulunanListe.textContent = '';
+      if (oncekiKayit) {
+        const uyari = document.createElement('p');
+        uyari.textContent = 'Kayıtlı sunucuya ulaşılamadı. Aşağıdaki adres sizin eczanenizin mi? Emin değilseniz dokunmayın.';
+        bulunanListe.appendChild(uyari);
+      }
       for (const s of tekil) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'ikincil';
-        b.textContent = `${s.ad || 'Eczam'} · ${s.adres.replace(/^https?:\/\//, '')}`;
+        const guvensiz = /^https:/.test(oncekiKayit) && /^http:/.test(s.adres) ? ' (güvensiz bağlantı)' : '';
+        b.textContent = `${s.ad || 'Eczam'} · ${s.adres.replace(/^https?:\/\//, '')}${guvensiz}`;
         b.addEventListener('click', () => kaydetVeAc(s.adres));
         bulunanListe.appendChild(b);
       }

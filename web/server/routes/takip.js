@@ -73,7 +73,8 @@ router.post('/raporlar', yonetici, (req, res) => {
 
 router.put('/raporlar/:id', yonetici, (req, res) => {
   const mevcut = db.prepare('SELECT * FROM hasta_raporlari WHERE id = ?').get(req.params.id);
-  if (!mevcut) return res.status(404).json({ error: 'Rapor bulunamadı' });
+  // Baska subenin raporu okunamaz/degistirilemez (silmedeki kuralla ayni)
+  if (!require('../subeErisim').subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Rapor bulunamadı' });
   const { r, hata } = raporOku({ ...mevcut, ...req.body });
   if (hata) return res.status(400).json({ error: hata });
   db.prepare('UPDATE hasta_raporlari SET rapor_no=?, tani=?, ilac=?, doktor=?, baslangic=?, bitis=?, notlar=? WHERE id=?').run(

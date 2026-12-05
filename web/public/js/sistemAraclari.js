@@ -116,6 +116,8 @@ const SistemAraclari = (() => {
     try {
       sessionStorage.setItem(ANAHTAR.kilitli, '1');
     } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
+    // Kilit sunucuda da tutulur; yeni sekme acmak kilidi asmaz
+    Api.post('/api/auth/kilitle').catch(() => {});
     document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
     const katman = document.createElement('div');
     katman.id = 'ekran-kilidi';
@@ -159,6 +161,8 @@ const SistemAraclari = (() => {
     } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     const katman = document.getElementById('ekran-kilidi');
     if (katman) katman.remove();
+    // Sayfa kilitliyken acildiysa veriler yuklenememistir; yeniden yukle
+    if (kullanici && kullanici.kilitli) return window.location.reload();
     bostaSayaciniKur();
   }
   async function cikisYap() {
@@ -253,7 +257,7 @@ const SistemAraclari = (() => {
         if (acik.length && !kilitliMi()) UI.closeModal(acik[acik.length - 1]);
       }
     });
-    if (kilitliMi()) kilitle();
+    if (kilitliMi() || (kullanici && kullanici.kilitli)) kilitle();
     else bostaSayaciniKur();
   }
 

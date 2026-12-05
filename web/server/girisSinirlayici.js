@@ -8,10 +8,10 @@ const PENCERE_MS = 15 * 60 * 1000;
 const denemeler = new Map();
 
 function anahtar(ip, kullaniciAdi) {
-  return `${ip}|${String(kullaniciAdi).toLowerCase()}`;
+  return `${ip}|${String(kullaniciAdi).slice(0, 100).toLowerCase()}`;
 }
 
-const hesapAnahtari = (kullaniciAdi) => `hesap|${String(kullaniciAdi).toLowerCase()}`;
+const hesapAnahtari = (kullaniciAdi) => `hesap|${String(kullaniciAdi).slice(0, 100).toLowerCase()}`;
 
 function kalan(k, sinir) {
   const kayit = denemeler.get(k);
