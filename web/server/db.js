@@ -290,6 +290,8 @@ db.exec(`
   );
 `);
 
+sutunEkleGerekirse('kampanyalar', 'skt_tarihi', 'TEXT');
+sutunEkleGerekirse('kampanyalar', 'skt_sube_id', 'INTEGER');
 sutunEkleGerekirse('satis_kalemleri', 'kalem_indirimi', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('satis_kalemleri', 'kampanya_id', 'INTEGER');
 sutunEkleGerekirse('satis_kalemleri', 'kampanya_adi', 'TEXT');

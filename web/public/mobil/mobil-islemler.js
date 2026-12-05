@@ -124,8 +124,8 @@ window.EczamEklenti = (M) => {
                   : `<div class="satir"><div class="ad">${esc(x.ad)}<small>${x.fazla} adet ${x.kalan_gun} gün içinde satılamayabilir${x.tahmini_zarar !== undefined ? ` · olası zarar ${tl(x.tahmini_zarar)}` : ''}</small></div>${
                       x.kampanya_var
                         ? '<span class="rozet yesil">Kampanya aktif</span>'
-                        : yonetici() && !x.receteli
-                          ? `<button class="rozet sari" type="button" data-kampanya="${x.ilac_id}" data-yuzde="${x.onerilen_indirim}" data-skt="${esc(x.skt)}" data-ad="${esc(x.ad)}" style="cursor:pointer">Kampanya başlat · %${x.onerilen_indirim}</button>`
+                        : yonetici() && !x.receteli && x.kalan_gun >= 7
+                          ? `<button class="rozet sari" type="button" data-kampanya="${x.ilac_id}" data-yuzde="${x.onerilen_indirim}" data-skt="${esc(x.skt)}" data-ad="${esc(x.ad)}" style="cursor:pointer">Kampanya oluştur · %${x.onerilen_indirim}</button>`
                           : `<span class="rozet sari">%${x.onerilen_indirim} indirim</span>`
                     }</div>`
               )
@@ -170,19 +170,19 @@ window.EczamEklenti = (M) => {
       };
     uyg.querySelectorAll('[data-kampanya]').forEach((b) =>
       b.addEventListener('click', async () => {
-        if (!window.confirm(`${b.dataset.ad}: %${b.dataset.yuzde} indirim kampanyası ${tarihKisa(b.dataset.skt)} tarihine kadar başlatılsın mı?`)) return;
+        if (!window.confirm('Kampanya, SKT’den 7 gün önce veya parti stoğu bitince sona erer. Oluşturulsun mu?')) return;
         b.disabled = true;
         try {
-          await post('/api/kampanyalar', {
-            ad: `SKT indirimi: ${b.dataset.ad}`,
-            tip: 'yuzde',
-            hedef_tip: 'urun',
-            hedef_deger: b.dataset.kampanya,
-            indirim_yuzdesi: Number(b.dataset.yuzde),
-            bitis: b.dataset.skt
+          const kampanya = await post('/api/kampanyalar/skt', {
+            ilac_id: Number(b.dataset.kampanya), indirim_yuzdesi: Number(b.dataset.yuzde), skt: b.dataset.skt
           });
-          toast('Kampanya başlatıldı');
-          oneriEkrani();
+          const perde = sayfaAc(`<h2>Kampanya oluşturuldu</h2>
+            <a class="hap" href="/?skt-etiketi=${kampanya.id}#etiketler">Raf etiketini önizle</a>
+            <button class="hap" id="skt-kampanya-kapat">Tamam</button>`);
+          $('#skt-kampanya-kapat', perde).onclick = () => {
+            perde.remove();
+            oneriEkrani();
+          };
         } catch (e) {
           b.disabled = false;
           toast(hataMesaji(e));

@@ -99,7 +99,7 @@ router.delete('/bekleyen/:id', (req, res) => {
 router.post('/onizleme', (req, res) => {
   const { hazirlanmis, hata, kod } = sepetiHazirla(req.body.kalemler, req.user.sube_id);
   if (hata) return res.status(kod).json({ error: hata });
-  const hesap = sepetHesapla(hazirlanmis, indirimYuzdesiOku(req.body.indirim_yuzdesi));
+  const hesap = sepetHesapla(hazirlanmis, indirimYuzdesiOku(req.body.indirim_yuzdesi), req.user.sube_id);
   const musteri = req.body.musteri_id ? db.prepare('SELECT * FROM musteriler WHERE id = ?').get(req.body.musteri_id) : null;
   const puan = puanUygula(hesap, { musteri, puanKullan: req.body.puan_kullan, sgk: req.body.odeme_tipi === 'sgk' || req.body.sgk_recete });
   res.json({
@@ -142,7 +142,7 @@ router.post('/', (req, res) => {
     }
   }
 
-  const hesap = sepetHesapla(hazirlanmis, indirimYuzdesiOku(indirim_yuzdesi));
+  const hesap = sepetHesapla(hazirlanmis, indirimYuzdesiOku(indirim_yuzdesi), subeId);
 
   const odemeTipi = odeme_tipi || 'nakit';
   if (!ODEME_TIPLERI.includes(odemeTipi)) return res.status(400).json({ error: 'Geçersiz ödeme tipi' });

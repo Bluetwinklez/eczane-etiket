@@ -138,6 +138,8 @@
     'Bu ekran eczacı ve yöneticiler içindir.': 'This screen is for pharmacists and administrators.',
     // Mal kabul
     'Gelen ürünü barkodla okutun ya da arayın; adet, SKT ve parti girin.': 'Scan or search the incoming product; enter quantity, expiry and batch.', 'Henüz ürün eklenmedi.': 'No products added yet.',
+    'Kampanya, SKT’den 7 gün önce veya parti stoğu bitince sona erer. Oluşturulsun mu?': 'The campaign ends seven days before expiry or when the batch sells out. Create it?',
+    'Kampanya oluşturuldu': 'Campaign created', 'Raf etiketini önizle': 'Preview shelf label',
     'Parti no': 'Batch no.', 'Son kullanma tarihi': 'Expiry date', 'Fatura no (isteğe bağlı)': 'Invoice no. (optional)', 'Vazgeç': 'Cancel', 'Stoğa girildi ✓': 'Added to stock ✓', 'Tamam': 'OK',
     'Sipariş': 'Order',
     'Bugünün özeti': "Today's summary", 'Stoğu bitiyor': 'Running out', 'SKT için öneri': 'Expiry suggestions', 'Ölü stok': 'Dead stock', 'Stoklar rahat görünüyor 👍': 'Stock levels look comfortable 👍',
@@ -187,7 +189,7 @@
     [/^(\d+) adet (\d+) gün içinde satılamayabilir$/, (m) => `${m[1]} pcs may not sell within ${m[2]} days`],
     [/^olası zarar (.+)$/, (m) => `possible loss ${m[1]}`],
     [/^Kampanya başlat · %(\d+)$/, (m) => `Start campaign · ${m[1]}% off`],
-    [/^(.+): %(\d+) indirim kampanyası (.+) tarihine kadar başlatılsın mı\?$/, (m) => `Start a ${m[2]}% discount campaign for ${m[1]} until ${m[3]}?`],
+    [/^Kampanya oluştur · %(\d+)$/, (m) => `Create campaign · ${m[1]}% off`],
     [/^%(\d+) indirim$/, (m) => `${m[1]}% off`],
     [/^(\d+) ürün (\d+) gündür satılmadı\. Bağlı sermaye: (.+)$/, (m) => `${m[1]} products have not sold for ${m[2]} days. Capital tied up: ${m[3]}`],
     [/^(\d+) gündür bekliyor$/, (m) => `waiting ${m[1]} days`],
