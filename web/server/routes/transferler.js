@@ -93,6 +93,7 @@ router.post('/', (req, res) => {
   const kalemler = Array.isArray(req.body.kalemler) ? req.body.kalemler : [];
   const birlesik = new Map();
   for (const k of kalemler) {
+    if (!k || typeof k !== 'object') return res.status(400).json({ error: 'Geçersiz kalem' });
     const adet = Number(k.adet);
     if (!Number.isInteger(adet) || adet <= 0) return res.status(400).json({ error: 'Geçersiz adet' });
     birlesik.set(Number(k.ilac_id), (birlesik.get(Number(k.ilac_id)) || 0) + adet);

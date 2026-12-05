@@ -1,7 +1,7 @@
 // SGK SUT ilac listeleri: EK-4/A (bedeli odenecek ilaclar), EK-4/D (katilim payindan muaf ilaclar ve ICD-10 kodlari),
 // EK-4/E (antibiyotik vb. receteleme kurallari), EK-4/F (saglik raporu ile verilebilecek ilaclar).
 // SGK'nin "Guncel 2013 SUT" zip dosyasi ya da listelerin tek tek dosyalari kabul edilir. Bagimlilik yok.
-const { xlsxOku, zipDosyalari, dosyaOku, dosyaOkuIkili } = require('./xlsxOku');
+const { xlsxOku, zipDosyalari, dosyaOku, dosyaOkuIkili, etiketler } = require('./xlsxOku');
 const { wordMetni } = require('./wordOku');
 const { sadelestir } = require('./ilacBilgi');
 
@@ -157,10 +157,16 @@ function ek4dCoz(metin) {
   let ana = null;
   let grup = null;
   let notlar = false;
+  const icdKodlari = new Map();
+  const ilacAnahtarlari = new Map();
   for (let i = 0; i < ogeler.length; i++) {
     const o = ogeler[i];
     if (o.tablo) {
-      if (grup) for (const k of o.tablo) if (!grup.icd.some((x) => x.kod === k.kod)) grup.icd.push(k);
+      if (grup) {
+        if (!icdKodlari.has(grup)) icdKodlari.set(grup, new Set(grup.icd.map((x) => x.kod)));
+        const kodlar = icdKodlari.get(grup);
+        for (const k of o.tablo) if (!kodlar.has(k.kod)) { kodlar.add(k.kod); grup.icd.push(k); }
+      }
       continue;
     }
     const t = o.metin;
@@ -196,9 +202,16 @@ function ek4dCoz(metin) {
     if (!grup || govde.length > 400) continue;
     const madde = ilacMaddesi(no, govde);
     if (!madde.ad) continue;
+    // Her satirda tum listeyi yeniden taramak yerine anahtar tablosu tutulur
     const k = fonetik(madde.ad);
-    const eski = grup.ilaclar.findIndex((x) => fonetik(x.ad) === k);
-    if (eski >= 0) grup.ilaclar.splice(eski, 1);
+    if (!ilacAnahtarlari.has(grup)) ilacAnahtarlari.set(grup, new Map());
+    const anahtarlar = ilacAnahtarlari.get(grup);
+    const onceki = anahtarlar.get(k);
+    if (onceki) {
+      const eski = grup.ilaclar.indexOf(onceki);
+      if (eski >= 0) grup.ilaclar.splice(eski, 1);
+    }
+    anahtarlar.set(k, madde);
     grup.ilaclar.push(madde);
   }
   for (const g of gruplar) {
@@ -259,7 +272,7 @@ function docxSatirlari(tampon) {
   const dosyalar = zipDosyalari(tampon);
   const xml = dosyaOku(tampon, dosyalar, 'word/document.xml');
   if (!xml) throw hata('Word (.docx) belgesi okunamadı');
-  const metin = (p) => xmlCoz([...p.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('')).replace(/\s+/g, ' ').trim();
+  const metin = (p) => xmlCoz(etiketler(p, 'w:t', 'Word (.docx) belgesi bozuk').map((m) => m.ic).join('')).replace(/\s+/g, ' ').trim();
   const tablolar = xml.split(/<\/w:tr>/).slice(0, -1).map((r) => r.split(/<\/w:tc>/).slice(0, -1).map(metin));
   const paragraflar = xml.split(/<\/w:p>/).map(metin).filter(Boolean);
   return { tablolar, paragraflar };

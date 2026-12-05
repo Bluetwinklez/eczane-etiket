@@ -70,7 +70,7 @@ router.post('/', (req, res) => {
   const tur = req.body.tur ?? 'adet';
   if (!['adet', 'karekod'].includes(tur)) return res.status(400).json({ error: 'Geçersiz sayım türü' });
   const kapsam = {};
-  if (req.body.kategori) kapsam.kategori = String(req.body.kategori);
+  if (req.body.kategori) kapsam.kategori = String(req.body.kategori).slice(0, 100);
   if (req.body.urun_tipi) {
     if (!Object.prototype.hasOwnProperty.call(URUN_TIPLERI, req.body.urun_tipi)) {
       return res.status(400).json({ error: 'Geçersiz ürün tipi' });

@@ -15,8 +15,8 @@
 
   function kapsamMetni(kapsam) {
     if (!kapsam) return 'Tüm ürünler';
-    if (kapsam.kategori) return `Kategori: ${kapsam.kategori}`;
-    if (kapsam.urun_tipi) return UI.URUN_TIPLERI[kapsam.urun_tipi] || kapsam.urun_tipi;
+    if (kapsam.kategori) return `Kategori: ${UI.esc(kapsam.kategori)}`;
+    if (kapsam.urun_tipi) return UI.esc(UI.URUN_TIPLERI[kapsam.urun_tipi] || kapsam.urun_tipi);
     return 'Tüm ürünler';
   }
 

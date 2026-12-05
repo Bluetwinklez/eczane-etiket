@@ -78,7 +78,12 @@ function cfbAkis(buf, adlar) {
   }
   const zincir = (bas, tablo, oku) => {
     const parca = [];
-    for (let s = bas, g = 0; s >= 0 && g < 1e6; s = tablo[s], g++) parca.push(oku(s));
+    const gorulen = new Set();
+    for (let s = bas, g = 0; s >= 0 && g < 1e6; s = tablo[s], g++) {
+      if (gorulen.has(s)) throw new Error('Dosya bozuk (kendine dönen zincir)');
+      gorulen.add(s);
+      parca.push(oku(s));
+    }
     return Buffer.concat(parca);
   };
   const buyuk = (bas) => zincir(bas, fat, (s) => buf.subarray(sektor(s), sektor(s) + sektorBoyu));
@@ -154,6 +159,8 @@ function xlsOku(buf) {
         s += genis ? p.toString('utf16le', o, o + sigan * 2) : p.toString('latin1', o, o + sigan);
         o += sigan * (genis ? 2 : 1);
         kalan -= sigan;
+        // Kayit sonunda yarim karakter kaldiysa sonraki kayda gec (yoksa dongu ilerlemez)
+        if (!sigan) o = p.length;
       }
       // Bicim ve uzanti verisini atla (parcalar arasinda bolunebilir)
       let atla = rt * 4 + ext;
@@ -224,6 +231,13 @@ function htmlOku(metin) {
       .replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, k) => (k[0] === '#' ? String.fromCodePoint(k[1].toLowerCase() === 'x' ? parseInt(k.slice(2), 16) : Number(k.slice(1))) : varliklar[k.toLowerCase()] ?? m))
       .replace(/\s+/g, ' ')
       .trim();
+  // Kapanmayan tablo/satir/hucre etiketi taramayi cok yavaslatir; bastan reddet
+  const kucuk = metin.toLowerCase();
+  for (const ad of ['table', 'tr', 'td', 'th']) {
+    const ac = Math.max(kucuk.lastIndexOf('<' + ad + ' '), kucuk.lastIndexOf('<' + ad + '>'));
+    if (ac > kucuk.lastIndexOf('</' + ad + '>')) throw new Error('HTML tablosu bozuk (kapanmayan etiket)');
+  }
+  if (kucuk.lastIndexOf('<') > kucuk.lastIndexOf('>')) throw new Error('HTML tablosu bozuk (kapanmayan etiket)');
   return [...metin.matchAll(/<table[\s\S]*?<\/table>/gi)].map((t, i) => ({
     ad: `Tablo ${i + 1}`,
     satirlar: [...t[0].matchAll(/<tr[\s\S]*?<\/tr>/gi)].map((tr) => [...tr[0].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((td) => coz(td[1])))
@@ -240,6 +254,7 @@ function dbfOku(buf) {
   for (let o = 32; o + 32 <= basBoy && buf[o] !== 0x0d; o += 32) {
     alanlar.push({ ad: buf.toString('latin1', o, o + 11).replace(/\0.*$/, '').trim(), tur: String.fromCharCode(buf[o + 11]), boy: buf[o + 16] });
   }
+  if (kayitBoy < 1 || alanlar.reduce((t, a) => t + a.boy, 1) > kayitBoy) throw new Error('DBF dosyası bozuk (kayıt boyu)');
   // Dil surucusu: 0x6b/0x87 = Turkce DOS (857), 0x88/0xca = Windows 1254
   const ipucu = [0x6b, 0x87, 0x02, 0x64].includes(dil) ? 'dos' : null;
   const satirlar = [alanlar.map((a) => a.ad)];

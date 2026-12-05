@@ -12,6 +12,23 @@ R.ornekleriYukle();
 // Ayni urun icin ayni anda tek uretim (cift dokunma, birden fazla cihaz)
 const suruyor = new Map();
 
+// Yapay zeka uretimi ucretlidir: kullanici basina gunluk sinir (kasiyer daha dusuk)
+const GUNLUK_SINIR = { kasiyer: 20 };
+const GUNLUK_VARSAYILAN = 200;
+const gunlukSayac = new Map();
+function gunlukHakVar(kullanici) {
+  const gun = require('../zaman').yerelGun();
+  const kayit = gunlukSayac.get(kullanici.id);
+  if (!kayit || kayit.gun !== gun) {
+    if (gunlukSayac.size > 5000) gunlukSayac.clear();
+    gunlukSayac.set(kullanici.id, { gun, n: 1 });
+    return true;
+  }
+  if (kayit.n >= (GUNLUK_SINIR[kullanici.rol] ?? GUNLUK_VARSAYILAN)) return false;
+  kayit.n += 1;
+  return true;
+}
+
 function ilacGetir(id) {
   return db
     .prepare(
@@ -147,6 +164,7 @@ router.post('/:id/olustur', async (req, res) => {
   const mevcut = kayitGetir(ilac.id);
   if (mevcut && !['admin', 'eczaci'].includes(req.user.rol)) return res.status(403).json({ error: 'Bilgiyi yalnızca eczacı yenileyebilir' });
   if (!asistanEtkinMi()) return res.status(503).json({ error: 'Yapay zeka bağlı değil. Sistem → Yapay Zeka Bağlantısı bölümünden bağlayın ya da bilgileri elle girin.' });
+  if (!gunlukHakVar(req.user)) return res.status(429).json({ error: 'Bugünkü yapay zeka üretim sınırına ulaşıldı. Yarın tekrar deneyin.' });
   try {
     if (!suruyor.has(ilac.id)) {
       const uret = req.app.locals.rehberUretici || ((i) => R.yapayZekaIleOlustur(i));

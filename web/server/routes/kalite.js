@@ -143,9 +143,12 @@ router.post('/imhalar', yonetici, (req, res) => {
   );
   const hazir = [];
   for (const k of kalemler) {
+    if (!k || typeof k !== 'object') return res.status(400).json({ error: 'Geçersiz kalem' });
     const parti = partiGetir.get(Number(k.parti_id), req.user.sube_id);
     const adet = Number(k.adet);
     if (!parti) return res.status(404).json({ error: 'Parti bulunamadı' });
+    // Ayni parti iki satirda yazilirsa imha tutanagi eldekinden fazla adet gosterir
+    if (hazir.some((h) => h.parti.id === parti.id)) return res.status(400).json({ error: `${parti.ilac_adi}: aynı parti iki kez yazılamaz` });
     if (!(Number.isInteger(adet) && adet > 0 && adet <= parti.miktar)) {
       return res.status(400).json({ error: `${parti.ilac_adi}: adet 1 ile ${parti.miktar} arasında olmalı` });
     }
