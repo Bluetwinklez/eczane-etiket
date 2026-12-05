@@ -53,6 +53,86 @@
     fiyat_guncelle: Boolean((c.querySelector('#vt-fiyat') || {}).checked)
   });
 
+  // Sunucunun onerdigi otomatik secimi uygula: secilmeyen tablolar "aktarma"
+  function otomatikUygula(otomatik) {
+    durum.otomatik = otomatik || [];
+    const secili = new Map(durum.otomatik.map((o) => [o.id, o]));
+    for (const t of durum.tablolar) {
+      const o = secili.get(t.id);
+      if (o) {
+        t.secilen_tur = o.tur;
+        t.secilen_eslestirme = { ...o.eslestirme };
+      } else t.secilen_tur = 'atla';
+    }
+  }
+
+  async function yerelTara(container) {
+    const kutu = container.querySelector('#vt-yerel');
+    kutu.innerHTML = '<div class="form-ipucu">🔎 Bilgisayar taranıyor (program klasörleri, SQL Server, Access)… bu 1 dakika sürebilir.</div>';
+    let r;
+    try {
+      r = await Api.get('/api/veri-tasima/yerel/tara');
+    } catch (err) {
+      kutu.innerHTML = `<div class="form-ipucu" style="color:var(--danger)">${UI.esc(err.message)}</div>`;
+      return;
+    }
+    if (!r.destek) {
+      kutu.innerHTML = `<div class="form-ipucu">${UI.esc(r.neden)}</div>`;
+      return;
+    }
+    const TUR_AD = { sqlserver: '🗄️ SQL Server veritabanı', access: '🗃️ Access veritabanı', dosya: '📄 Veri dosyası' };
+    const boyut = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
+    // Varsayilan secim: veritabanlari + okunabilir veri dosyalarinin ilk 10'u
+    let dosyaSayisi = 0;
+    const onSecili = (k) => k.okunur && (k.tur !== 'dosya' || (dosyaSayisi++ < 10 && !/\.(txt|json)$/i.test(k.ad)));
+    kutu.innerHTML = `
+      <div style="margin-top:12px">${
+        r.programlar.length
+          ? `<b>Bulunan eczane programları:</b> ${r.programlar.map((p) => `<span class="badge ok">${UI.esc(p.ad)}${p.surum ? ' ' + UI.esc(p.surum) : ''}</span>`).join(' ')}`
+          : '<b>Bilinen bir eczane programı klasörü bulunamadı.</b> Aşağıdan dosya yükleyebilirsiniz.'
+      }</div>
+      ${
+        r.kaynaklar.length
+          ? `<div class="tablo-kaydir" style="margin-top:8px;max-height:320px;overflow:auto"><table><thead><tr><th></th><th>Kaynak</th><th>Tür</th><th>Ayrıntı</th></tr></thead><tbody>
+            ${r.kaynaklar
+              .map(
+                (k) => `<tr style="${k.okunur ? '' : 'opacity:.55'}"><td><input type="checkbox" class="vt-kaynak" value="${k.id}" ${k.okunur ? '' : 'disabled'} ${onSecili(k) ? 'checked' : ''} style="width:auto" /></td>
+                  <td><b>${UI.esc(k.ad)}</b>${k.program ? `<br><small class="form-ipucu">${UI.esc(k.program)}</small>` : ''}</td><td>${TUR_AD[k.tur]}</td>
+                  <td><small class="form-ipucu">${
+                    k.tur === 'sqlserver'
+                      ? `${k.tablo_sayisi} tablo; işe yarar: ${k.aday_tablolar.map((a) => `${UI.esc(a.tablo)} (${a.satir.toLocaleString('tr-TR')})`).join(', ')}`
+                      : k.okunur
+                        ? `${boyut(k.boyut || 0)} · ${UI.tarih(k.degisme)}`
+                        : UI.esc(k.neden || '')
+                  }</small></td></tr>`
+              )
+              .join('')}</tbody></table></div>
+            <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="vt-yerel-oku">⚡ Seçilenleri oku ve otomatik eşleştir</button></div>`
+          : '<p class="form-ipucu">Okunabilecek veri kaynağı bulunamadı. Eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.</p>'
+      }`;
+    const oku = kutu.querySelector('#vt-yerel-oku');
+    if (oku)
+      oku.addEventListener('click', async () => {
+        const kaynaklar = [...kutu.querySelectorAll('.vt-kaynak:checked')].map((c) => c.value);
+        if (!kaynaklar.length) return UI.toast('En az bir kaynak seçin', 'error');
+        oku.disabled = true;
+        oku.textContent = 'Okunuyor…';
+        try {
+          const v = await Api.post('/api/veri-tasima/yerel/oku', { kaynaklar, token: durum.token });
+          durum.token = v.token;
+          durum.tablolar.push(...v.tablolar);
+          durum.uyarilar.push(...v.uyarilar);
+          otomatikUygula(v.otomatik);
+          ciz(container);
+          container.querySelector('#vt-govde').scrollIntoView({ behavior: 'smooth' });
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+        oku.disabled = false;
+        oku.textContent = '⚡ Seçilenleri oku ve otomatik eşleştir';
+      });
+  }
+
   async function dosyalariYukle(container, dosyalar) {
     const durumKutu = container.querySelector('#vt-durum');
     for (const [i, d] of [...dosyalar].entries()) {
@@ -69,11 +149,13 @@
         durum.token = v.token;
         durum.tablolar.push(...v.tablolar);
         durum.uyarilar.push(...v.uyarilar);
+        durum.otomatik = v.otomatik || [];
       } catch (err) {
         durum.uyarilar.push(`${d.name}: ${err.message}`);
       }
     }
     durumKutu.textContent = '';
+    if (durum.otomatik && durum.otomatik.length) otomatikUygula(durum.otomatik);
     ciz(container);
   }
 
@@ -87,8 +169,14 @@
               <b style="flex:1">${durum.tablolar.length} tablo bulundu. Türünü ve sütunlarını kontrol edin; yanlış eşleşen sütunu değiştirin.</b>
               <label style="margin:0">Stok <select id="vt-stok" style="width:auto"><option value="yaz">Dosyadaki stok olsun (üzerine yaz)</option><option value="ekle">Mevcut stoğa ekle</option></select></label>
               <label style="margin:0"><input type="checkbox" id="vt-fiyat" style="width:auto" checked /> Mevcut ürünlerin fiyatlarını güncelle</label>
+              <label style="margin:0"><input type="checkbox" id="vt-duzenle" style="width:auto" checked /> Aktarımdan sonra düzenle (TİTCK ile eksikleri tamamla)</label>
               <button id="vt-aktar">⬇ Seçilenleri aktar</button>
             </div>
+            ${
+              durum.otomatik && durum.otomatik.length
+                ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--success)">⚡ <b>Otomatik seçildi:</b> ${durum.otomatik.map((o) => `${TUR[o.tur]} ← <i>${UI.esc(o.kaynak)}</i> (${o.satir.toLocaleString('tr-TR')} satır)`).join(' · ')}. Diğer tablolar "Aktarma" olarak işaretlendi; isterseniz değiştirin.</div>`
+                : ''
+            }
             ${durum.tablolar.map(tabloKarti).join('')}`
           : ''
       }`;
@@ -133,8 +221,8 @@
         aktar.disabled = true;
         aktar.textContent = 'Aktarılıyor…';
         try {
-          const r = await Api.post('/api/veri-tasima/aktar', { token: durum.token, islemler, ...secenekler(container) });
-          sonucGoster(r.sonuclar);
+          const r = await Api.post('/api/veri-tasima/aktar', { token: durum.token, islemler, ...secenekler(container), duzenle: Boolean((container.querySelector('#vt-duzenle') || {}).checked) });
+          sonucGoster(r.sonuclar, r.duzenleme);
           durum = { ...durum, tablolar: [], uyarilar: [], token: null };
           ciz(container);
         } catch (err) {
@@ -145,7 +233,7 @@
       });
   }
 
-  function sonucGoster(sonuclar) {
+  function sonucGoster(sonuclar, duzenleme) {
     const m = UI.openModal(`<h3 class="modal-genis">✅ Aktarım tamamlandı</h3>
       <div class="tablo-kaydir"><table><thead><tr><th>Tablo</th><th>Tür</th><th class="num">Yeni</th><th class="num">Güncellenen</th><th class="num">Atlanan</th><th>Ek</th></tr></thead><tbody>
       ${sonuclar
@@ -158,6 +246,11 @@
           }</tr>`
         )
         .join('')}</tbody></table></div>
+      ${
+        duzenleme
+          ? `<p class="form-ipucu" style="margin-top:10px">🧹 Düzenleme: ${duzenleme.titck_tamamlanan} ürünün bilgisi TİTCK listesinden tamamlandı (${duzenleme.recete_turu} reçete türü, ${duzenleme.kategori} kategori), ${duzenleme.ad_duzeltilen} ürün adı temizlendi.${duzenleme.titck_yuklu ? '' : ' TİTCK listesi yüklü değil; İlaç Kartı sayfasından indirip "Düzenle"yi tekrar çalıştırırsanız etken madde, firma ve reçete türü de tamamlanır.'}</p>`
+          : ''
+      }
       <div class="modal-actions"><button data-action="kapat">Tamam</button></div>`);
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
   }
@@ -166,8 +259,13 @@
     async render(container) {
       if (!durum.alanlar) durum.alanlar = (await Api.get('/api/veri-tasima/alanlar')).alanlar;
       container.innerHTML = `
+        <div class="card" style="margin-bottom:12px;border-left:4px solid var(--btn-bg)">
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:240px"><b>🔎 Bu bilgisayardaki eczane programından otomatik al</b><div class="form-ipucu">Botanik, Eczanem, Farmakom gibi programların klasörlerini, SQL Server ve Access veritabanlarını bulur; ürün, stok, hasta ve depo tablolarını kendisi seçip eşleştirir. Eski programdaki verilere dokunmaz, yalnızca okur. Eczam'ın eczane bilgisayarında çalışıyor olması gerekir.</div></div>
+          <button id="vt-yerel-tara">Bilgisayarı tara</button></div>
+          <div id="vt-yerel"></div>
+        </div>
         <div class="card" style="margin-bottom:12px">
-          <h3 style="margin-top:0">Başka programdan veri taşı</h3>
+          <h3 style="margin-top:0">…ya da dosya yükleyin</h3>
           <p>Botanik, Farmakom ve benzeri eczane programlarından ya da Excel listelerinizden <b>ürün/stok</b>, <b>müşteri/hasta (veresiye bakiyesiyle)</b> ve <b>tedarikçi/depo (borç bakiyesiyle)</b> bilgilerini tekrar yazmadan aktarın. Dosyanın türü ve sütunları otomatik tanınır; aynı kayıt barkod, TC, telefon, vergi no ya da adla eşleşir, tekrar aktarımda kopya oluşmaz.</p>
           <label class="vt-birak" id="vt-birak">
             <input type="file" id="vt-dosya" multiple hidden accept=".xlsx,.xlsm,.xls,.csv,.txt,.dbf,.zip,.json,.sql,.db,.sqlite,.s3db,.htm,.html" />
@@ -184,6 +282,7 @@
             </ol></details>
         </div>
         <div id="vt-govde"></div>`;
+      container.querySelector('#vt-yerel-tara').addEventListener('click', () => yerelTara(container));
       const girdi = container.querySelector('#vt-dosya');
       const birak = container.querySelector('#vt-birak');
       girdi.addEventListener('change', () => girdi.files.length && dosyalariYukle(container, girdi.files).then(() => (girdi.value = '')));

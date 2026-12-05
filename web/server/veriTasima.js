@@ -402,4 +402,82 @@ function eksikAlan(tur, eslestirme) {
   return null;
 }
 
-module.exports = { ALANLAR, TUR_ADLARI, eslestir, turTahmin, aktar, eksikAlan, tarih, sayi, kucuk };
+// Okunan tablolardan her tur icin en iyisini sec (en cok alan eslesen, sonra en cok satirli)
+function otomatikSecim(ozetler) {
+  const enIyi = {};
+  for (const t of ozetler) {
+    const tur = t.tur;
+    const es = t.eslestirme;
+    if (eksikAlan(tur, es)) continue;
+    const alanlar = new Set(Object.values(es));
+    let puan = alanlar.size * 10 + Math.min(9, Math.log10(t.satir_sayisi + 1));
+    if (tur === 'urun' && alanlar.has('barkod')) puan += 15;
+    if (tur === 'urun' && alanlar.has('stok')) puan += 5;
+    if (tur === 'musteri' && (alanlar.has('telefon') || alanlar.has('tc_no'))) puan += 8;
+    if (!enIyi[tur] || puan > enIyi[tur].puan) enIyi[tur] = { id: t.id, tur, eslestirme: es, puan, kaynak: t.kaynak, satir: t.satir_sayisi };
+  }
+  return Object.values(enIyi);
+}
+
+// Aktarim sonrasi duzenleme: TITCK listesiyle eksik bilgileri tamamla, adlari temizle
+function katalogDuzenle() {
+  const { atcAnaGrup } = require('./titck');
+  const sonuc = { ad_duzeltilen: 0, titck_tamamlanan: 0, recete_turu: 0, kategori: 0 };
+  db.exec('BEGIN');
+  try {
+    // Fazla bosluklari temizle
+    for (const u of db.prepare("SELECT id, ad FROM ilaclar WHERE ad LIKE '%  %' OR ad <> trim(ad)").all()) {
+      db.prepare('UPDATE ilaclar SET ad = ? WHERE id = ?').run(u.ad.replace(/\s+/g, ' ').trim(), u.id);
+      sonuc.ad_duzeltilen++;
+    }
+    let titckVar = false;
+    try {
+      titckVar = db.prepare('SELECT COUNT(*) AS n FROM titck_ilaclar').get().n > 0;
+    } catch {
+      titckVar = false;
+    }
+    if (titckVar) {
+      const eslesen = db
+        .prepare(
+          `SELECT i.id, i.uretici, i.etken_madde, i.recete_turu, i.receteli, i.kategori, t.firma, t.atc_kodu, t.atc_adi, t.recete_turu AS t_recete
+           FROM ilaclar i JOIN titck_ilaclar t ON t.barkod = i.barkod`
+        )
+        .all();
+      const recete = { kirmizi: 'kirmizi', 'kırmızı': 'kirmizi', yesil: 'yesil', 'yeşil': 'yesil', mor: 'mor', turuncu: 'turuncu' };
+      for (const u of eslesen) {
+        const alan = {};
+        if (!u.uretici && u.firma) alan.uretici = u.firma;
+        // Etken madde adlari Latin (INN): Turkce kucuk harf I'yi ı yapardi
+        if (!u.etken_madde && u.atc_adi) alan.etken_madde = u.atc_adi.toLowerCase().replace(/i\u0307/g, 'i');
+        const rt = recete[kucuk(u.t_recete)] || null;
+        if (rt && !u.recete_turu) {
+          alan.recete_turu = rt;
+          alan.receteli = 1;
+          sonuc.recete_turu++;
+        } else if (u.t_recete && /normal|beyaz/i.test(u.t_recete) && !u.receteli) alan.receteli = 1;
+        if (!u.kategori && atcAnaGrup(u.atc_kodu)) {
+          alan.kategori = atcAnaGrup(u.atc_kodu);
+          sonuc.kategori++;
+        }
+        const k = Object.keys(alan);
+        if (!k.length) continue;
+        db.prepare(`UPDATE ilaclar SET ${k.map((x) => `${x} = ?`).join(', ')} WHERE id = ?`).run(...k.map((x) => alan[x]), u.id);
+        sonuc.titck_tamamlanan++;
+      }
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  sonuc.titck_yuklu = (() => {
+    try {
+      return db.prepare('SELECT COUNT(*) AS n FROM titck_ilaclar').get().n > 0;
+    } catch {
+      return false;
+    }
+  })();
+  return sonuc;
+}
+
+module.exports = { ALANLAR, TUR_ADLARI, eslestir, turTahmin, aktar, eksikAlan, tarih, sayi, kucuk, otomatikSecim, katalogDuzenle };
