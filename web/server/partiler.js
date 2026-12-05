@@ -41,7 +41,7 @@ function partiGiris(ilacId, subeId, adet, { parti_no, skt, kaynak } = {}) {
 
 // Verilen miktari partilerden duser ve hangi partiden ne kadar dusuldugunu
 // doner. parti_id verilirse sadece o partiden duser.
-function partiCikis(ilacId, subeId, adet, partiId) {
+function partiCikis(ilacId, subeId, adet, partiId, { enErkenSkt } = {}) {
   let kalan = Number(adet);
   const dagilim = [];
   const partiler = partiId
@@ -49,8 +49,9 @@ function partiCikis(ilacId, subeId, adet, partiId) {
         .prepare('SELECT id, miktar FROM ilac_partileri WHERE id = ? AND ilac_id = ? AND sube_id = ? AND miktar > 0')
         .all(partiId, ilacId, subeId)
     : db
-        .prepare(`SELECT id, miktar FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 ${FEFO_SIRASI}`)
-        .all(ilacId, subeId);
+        .prepare(`SELECT id, miktar FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0
+          ${enErkenSkt ? 'AND (skt IS NULL OR skt >= ?)' : ''} ${FEFO_SIRASI}`)
+        .all(ilacId, subeId, ...(enErkenSkt ? [enErkenSkt] : []));
 
   const guncelle = db.prepare('UPDATE ilac_partileri SET miktar = miktar - ? WHERE id = ?');
   for (const parti of partiler) {
