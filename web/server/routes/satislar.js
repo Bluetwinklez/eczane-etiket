@@ -276,6 +276,9 @@ router.post('/', (req, res) => {
       if (metin) kullanimlar.set(Number(k.ilac_id), metin);
     }
     const kullanimYaz = db.prepare('UPDATE satis_kalemleri SET kullanim = ? WHERE id = ?');
+    // Kasadaki oneriden eklenen urunler (personel performansinda "oneri satisi")
+    const oneriIdleri = new Set(kalemler.filter((k) => k.oneri).map((k) => Number(k.ilac_id)));
+    const oneriYaz = db.prepare('UPDATE satis_kalemleri SET oneri = 1 WHERE id = ?');
 
     hesap.kalemler.forEach((k, idx) => {
       const { ilac, adet } = k;
@@ -284,6 +287,7 @@ router.post('/', (req, res) => {
         satisId, ilac.id, ilac.ad, adet, ilac.satis_fiyati, ilac.alis_fiyati, k.net, k.kalem_indirimi, k.kampanya_id, k.kampanya_adi
       );
       if (kullanimlar.has(ilac.id)) kullanimYaz.run(kullanimlar.get(ilac.id), kalemInfo.lastInsertRowid);
+      if (oneriIdleri.has(ilac.id)) oneriYaz.run(kalemInfo.lastInsertRowid);
       updateStok.run(mevcutStok - adet, ilac.id, subeId);
       // FEFO: SKT'si en yakin partiden dus, iade icin dagilimi sakla
       for (const d of partiCikis(ilac.id, subeId, adet)) {

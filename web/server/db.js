@@ -359,6 +359,8 @@ sutunEkleGerekirse('satislar', 'hasta_tc', 'TEXT');
 sutunEkleGerekirse('ilaclar', 'recete_turu', 'TEXT');
 // Satista girilen kullanim talimati (orn. 'Gunde 2x1 tok') - hasta kullanim karti icin
 sutunEkleGerekirse('satis_kalemleri', 'kullanim', 'TEXT');
+// Kalem kasadaki bir oneriden (rehber 'birlikte onerin', SKT onceligi) mi eklendi: personel performansinda olculur
+sutunEkleGerekirse('satis_kalemleri', 'oneri', 'INTEGER NOT NULL DEFAULT 0');
 // Ticari elektronik ileti onayi (IYS): toplu kampanya mesajlari yalnizca onayli musterilere
 sutunEkleGerekirse('musteriler', 'ileti_izni', 'INTEGER NOT NULL DEFAULT 0');
 // Ekip duyuru panosu

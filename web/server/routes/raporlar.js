@@ -354,7 +354,11 @@ router.get('/personel-performans', (req, res) => {
     SELECT u.ad_soyad AS personel, u.rol,
            COUNT(sa.id) AS satis_adedi,
            SUM(sa.toplam_tutar) AS toplam_ciro,
-           ROUND(AVG(sa.toplam_tutar), 2) AS ortalama_sepet
+           ROUND(AVG(sa.toplam_tutar), 2) AS ortalama_sepet,
+           ROUND(SUM((SELECT SUM(k.ara_toplam - k.alis_fiyati * k.adet) FROM satis_kalemleri k WHERE k.satis_id = sa.id)), 2) AS brut_kar,
+           SUM((SELECT COUNT(*) FROM satis_kalemleri k WHERE k.satis_id = sa.id AND k.oneri = 1)) AS oneri_adedi,
+           ROUND(COALESCE(SUM((SELECT SUM(k.ara_toplam) FROM satis_kalemleri k WHERE k.satis_id = sa.id AND k.oneri = 1)), 0), 2) AS oneri_cirosu,
+           ROUND(AVG((SELECT COUNT(*) FROM satis_kalemleri k WHERE k.satis_id = sa.id)), 2) AS sepet_kalem
     FROM satislar sa
     JOIN kullanicilar u ON u.id = sa.kullanici_id
     WHERE 1=1 ${kosul}
@@ -371,7 +375,83 @@ router.get('/personel-performans', (req, res) => {
     { alan: 'rol', baslik: 'Rol' },
     { alan: 'satis_adedi', baslik: 'Satış Adedi' },
     { alan: 'toplam_ciro', baslik: 'Toplam Ciro (TL)' },
-    { alan: 'ortalama_sepet', baslik: 'Ortalama Sepet (TL)' }
+    { alan: 'ortalama_sepet', baslik: 'Ortalama Sepet (TL)' },
+    { alan: 'sepet_kalem', baslik: 'Sepet Başına Ürün' },
+    { alan: 'brut_kar', baslik: 'Brüt Kâr (TL)' },
+    { alan: 'oneri_adedi', baslik: 'Öneriden Satılan Ürün' },
+    { alan: 'oneri_cirosu', baslik: 'Öneri Cirosu (TL)' }
+  ]);
+});
+
+// Urun bazinda kar: ciro, maliyet, kar, marj; zararina satilanlar en ustte
+router.get('/urun-kar', (req, res) => {
+  const subeId = resolveSubeId(req, req.query.sube_id);
+  const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
+  let sql = `
+    SELECT sk.ilac_id, MAX(sk.ilac_adi) AS ilac_adi, SUM(sk.adet) AS adet,
+           ROUND(SUM(sk.ara_toplam), 2) AS ciro, ROUND(SUM(sk.alis_fiyati * sk.adet), 2) AS maliyet,
+           ROUND(SUM(sk.ara_toplam - sk.alis_fiyati * sk.adet), 2) AS kar,
+           ROUND(CASE WHEN SUM(sk.ara_toplam) > 0 THEN 100.0 * SUM(sk.ara_toplam - sk.alis_fiyati * sk.adet) / SUM(sk.ara_toplam) END, 1) AS marj,
+           SUM(CASE WHEN sk.ara_toplam < sk.alis_fiyati * sk.adet THEN sk.adet ELSE 0 END) AS zararina_adet
+    FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
+    WHERE 1=1 ${kosul}`;
+  if (subeId) (sql += ' AND sa.sube_id = ?'), params.push(subeId);
+  sql += ' GROUP BY sk.ilac_id ORDER BY (kar < 0) DESC, kar DESC LIMIT 1000';
+  const rows = db.prepare(sql).all(...params).map((r) => ({ ...r, durum: r.kar < 0 ? 'ZARAR' : r.zararina_adet > 0 ? 'Kısmen zarar' : r.marj !== null && r.marj < 10 ? 'Düşük marj' : '' }));
+  cikisYap(req, res, 'urun-kar-raporu', 'Ürün Bazında Kâr Raporu', rows, [
+    { alan: 'ilac_adi', baslik: 'Ürün' },
+    { alan: 'adet', baslik: 'Adet' },
+    { alan: 'ciro', baslik: 'Ciro (TL)' },
+    { alan: 'maliyet', baslik: 'Maliyet (TL)' },
+    { alan: 'kar', baslik: 'Kâr (TL)' },
+    { alan: 'marj', baslik: 'Marj %' },
+    { alan: 'durum', baslik: 'Durum' }
+  ]);
+});
+
+// Depo bazinda kar: her urun en cok alindigi depoya baglanir; o depodan gelen urunlerin satis kari
+router.get('/depo-kar', (req, res) => {
+  const subeId = resolveSubeId(req, req.query.sube_id);
+  const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
+  const anaDepo = new Map(
+    db
+      .prepare(
+        `SELECT mkk.ilac_id, mk.tedarikci_id, t.firma_adi, SUM(mkk.adet + mkk.mf) AS adet, SUM(mkk.alis_fiyati * mkk.adet) AS alim
+         FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id JOIN tedarikciler t ON t.id = mk.tedarikci_id
+         ${subeId ? 'WHERE mk.sube_id = ?' : ''} GROUP BY mkk.ilac_id, mk.tedarikci_id ORDER BY adet DESC`
+      )
+      .all(...(subeId ? [subeId] : []))
+      .reverse()
+      .map((r) => [r.ilac_id, r])
+  );
+  let sql = `
+    SELECT sk.ilac_id, SUM(sk.adet) AS adet, SUM(sk.ara_toplam) AS ciro, SUM(sk.alis_fiyati * sk.adet) AS maliyet
+    FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id WHERE 1=1 ${kosul}`;
+  if (subeId) (sql += ' AND sa.sube_id = ?'), params.push(subeId);
+  sql += ' GROUP BY sk.ilac_id';
+  const depolar = new Map();
+  for (const r of db.prepare(sql).all(...params)) {
+    const d = anaDepo.get(r.ilac_id);
+    const ad = d ? d.firma_adi : 'Depo bilinmiyor (mal kabulü yok)';
+    if (!depolar.has(ad)) depolar.set(ad, { depo: ad, urun_sayisi: 0, satilan_adet: 0, ciro: 0, maliyet: 0 });
+    const x = depolar.get(ad);
+    x.urun_sayisi += 1;
+    x.satilan_adet += r.adet;
+    x.ciro += r.ciro;
+    x.maliyet += r.maliyet;
+  }
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const rows = [...depolar.values()]
+    .map((x) => ({ ...x, ciro: r2(x.ciro), maliyet: r2(x.maliyet), kar: r2(x.ciro - x.maliyet), marj: x.ciro > 0 ? Math.round(((x.ciro - x.maliyet) / x.ciro) * 1000) / 10 : null }))
+    .sort((a, b) => b.kar - a.kar);
+  cikisYap(req, res, 'depo-kar-raporu', 'Depo Bazında Kâr Raporu', rows, [
+    { alan: 'depo', baslik: 'Depo' },
+    { alan: 'urun_sayisi', baslik: 'Ürün' },
+    { alan: 'satilan_adet', baslik: 'Satılan Adet' },
+    { alan: 'ciro', baslik: 'Ciro (TL)' },
+    { alan: 'maliyet', baslik: 'Maliyet (TL)' },
+    { alan: 'kar', baslik: 'Kâr (TL)' },
+    { alan: 'marj', baslik: 'Marj %' }
   ]);
 });
 

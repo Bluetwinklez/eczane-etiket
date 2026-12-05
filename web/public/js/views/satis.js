@@ -57,19 +57,24 @@
       return;
     }
     let liste;
+    let skt = [];
     try {
-      liste = await Api.post('/api/urun-rehberi/sepet', { ilac_ids: sepet.map((k) => k.ilac_id) });
+      [liste, skt] = await Promise.all([
+        Api.post('/api/urun-rehberi/sepet', { ilac_ids: sepet.map((k) => k.ilac_id) }),
+        Api.post('/api/oneriler/sepet', { ilac_ids: sepet.map((k) => k.ilac_id) }).catch(() => [])
+      ]);
     } catch {
       return;
     }
     if (sayac !== oneriSayaci) return;
     liste = liste.filter((u) => u.hastaya_sorun.length || u.oneriler.length || u.ne_zaman);
-    if (!liste.length) {
+    if (!liste.length && !skt.length) {
       panel.innerHTML = '';
       return;
     }
     const acik = panel.dataset.kapali !== '1';
-    panel.innerHTML = `<details class="pos-oneri" ${acik ? 'open' : ''}><summary>💡 Satış önerileri <span class="badge muted">${liste.length}</span></summary>
+    panel.innerHTML = `<details class="pos-oneri" ${acik ? 'open' : ''}><summary>💡 Satış önerileri <span class="badge muted">${liste.length + skt.length}</span></summary>
+      ${window.EczamSktKart ? window.EczamSktKart(skt) : ''}
       ${liste
         .map(
           (u) => `<div class="pos-oneri-urun"><b>${UI.esc(u.ad)}</b>
@@ -88,7 +93,10 @@
     panel.querySelectorAll('[data-oneri-ekle]').forEach((b) =>
       b.addEventListener('click', async () => {
         try {
-          sepeteEkle(await Api.get(`/api/ilaclar/${b.dataset.oneriEkle}`));
+          const ilac = await Api.get(`/api/ilaclar/${b.dataset.oneriEkle}`);
+          sepeteEkle(ilac);
+          const k = sepet.find((x) => x.ilac_id === ilac.id);
+          if (k) k.oneri = true;
         } catch (err) {
           UI.toast(err.message, 'error');
         }
@@ -828,7 +836,7 @@
                   hasta_tc: document.getElementById('pos-hasta-tc').value || null
                 }),
             karekodlar: sepetKarekod.filter((k) => sepet.some((s) => s.ilac_id === k.ilac_id)).map((k) => k.kod),
-            kalemler: sepet.map((k) => ({ ilac_id: k.ilac_id, adet: k.adet, kullanim: k.kullanim || null }))
+            kalemler: sepet.map((k) => ({ ilac_id: k.ilac_id, adet: k.adet, kullanim: k.kullanim || null, oneri: k.oneri ? 1 : undefined }))
           });
           sepetKarekod = [];
 
