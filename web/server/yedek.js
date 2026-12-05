@@ -47,6 +47,7 @@ const TABLO_SIRASI = [
   'geri_cagirmalar',
   'imhalar',
   'imha_kalemleri',
+  'sicaklik_sensorleri',
   'sicaklik_kayitlari',
   'kasa_hareketleri',
   'tedarikci_hareketleri',

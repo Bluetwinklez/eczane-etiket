@@ -93,7 +93,10 @@ app.use((req, res, next) => {
 });
 // Fatura sayfa fotograflari kendi (daha buyuk) sinirlariyla routes/faturalar.js'te okunur
 const genelJson = express.json({ limit: '10mb' });
-app.use((req, res, next) => (req.method === 'POST' && req.path === '/api/faturalar' ? next() : genelJson(req, res, next)));
+app.use((req, res, next) => {
+  if (req.method === 'POST' && (req.path === '/api/faturalar' || /^\/api\/kalite\/sensor\/?$/.test(req.path))) return next();
+  genelJson(req, res, next);
+});
 app.use((req, res, next) => {
   req.body ??= {};
   next();
@@ -116,6 +119,7 @@ app.use(
 
 app.use(require('./demoSpaces'));
 app.use(require('./mobileIdempotency'));
+app.use('/api/kalite/sensor', require('./routes/sogukSensor'));
 app.use('/api', islemKaydiMiddleware);
 app.use('/api/medula-kopru', require('./routes/medulaKopru'));
 app.use('/api/auth', authRoutes);
