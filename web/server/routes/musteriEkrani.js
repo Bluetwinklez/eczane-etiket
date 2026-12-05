@@ -22,7 +22,10 @@ function anahtardanSube(anahtar) {
   if (!anahtar || typeof anahtar !== 'string') return null;
   for (const s of db.prepare('SELECT id, ad FROM subeler').all()) {
     const k = ayarOku(anahtarAdi(s.id));
-    if (k && k.length === anahtar.length && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(anahtar))) return s;
+    // Bayt uzunlugu karsilastirilir: Turkce/ozel karakterli anahtar denemesi hata firlatmasin
+    const kayitli = Buffer.from(String(k || ''));
+    const gelen = Buffer.from(anahtar);
+    if (k && kayitli.length === gelen.length && crypto.timingSafeEqual(kayitli, gelen)) return s;
   }
   return null;
 }
