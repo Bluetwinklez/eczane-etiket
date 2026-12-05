@@ -23,7 +23,7 @@ test('yaş hesabı doğum günü geçmeden bir eksik sayar', () => {
 });
 
 test('gebe müşteriye kontrendike ilaç ve yaş sınırı uyarısı verilir', async () => {
-  const gebe = (await admin.post('/api/musteriler', { ad_soyad: 'Zeynep Gebe', gebelik_durumu: 'gebe', dogum_tarihi: '1995-03-10' })).data;
+  const gebe = (await admin.post('/api/musteriler', { ad_soyad: 'Zeynep Gebe', acik_riza_kapsami: ['saglik'], riza_kaynagi: 'yazili', gebelik_durumu: 'gebe', dogum_tarihi: '1995-03-10' })).data;
   assert.equal(gebe.gebelik_durumu, 'gebe');
   const r = (await kasiyer.post('/api/etkilesimler/kontrol', { musteri_id: gebe.id, ilac_ids: [ilacId('Xanax 0.5mg 30 Tablet'), ilacId('Talcid 500mg 20 Tablet')] })).data;
   assert.equal(r.hasta.length, 1);
@@ -43,7 +43,7 @@ test('gebe müşteriye kontrendike ilaç ve yaş sınırı uyarısı verilir', a
 test('müşteri hasta alanları doğrulanır ve kısmi güncellemede korunur', async () => {
   assert.equal((await admin.post('/api/musteriler', { ad_soyad: 'X', gebelik_durumu: 'belki' })).status, 400);
   assert.equal((await admin.post('/api/musteriler', { ad_soyad: 'X', dogum_tarihi: '2999-01-01' })).status, 400);
-  const m = (await admin.post('/api/musteriler', { ad_soyad: 'Elif', dogum_tarihi: '1990-01-01', gebelik_durumu: 'emziren' })).data;
+  const m = (await admin.post('/api/musteriler', { ad_soyad: 'Elif', dogum_tarihi: '1990-01-01', acik_riza_kapsami: ['saglik'], riza_kaynagi: 'yazili', gebelik_durumu: 'emziren' })).data;
   const g = (await admin.put('/api/musteriler/' + m.id, { ad_soyad: 'Elif K.' })).data;
   assert.equal(g.dogum_tarihi, '1990-01-01');
   assert.equal(g.gebelik_durumu, 'emziren');

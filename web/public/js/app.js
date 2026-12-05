@@ -1,102 +1,102 @@
 // Menu gruplara ayrilir; grup basliklari yalnizca gorunur ogesi olan gruplar icin cizilir
 const NAV = [
-  { key: 'anasayfa', label: 'Ana Sayfa', grup: '' },
-  { key: 'satis', label: 'Satış (POS)', grup: 'Satış' },
-  { key: 'recete-oku', label: 'Reçete Oku', grup: 'Satış' },
-  { key: 'iadeler', label: 'Satış İadeleri', grup: 'Satış', roles: ['admin', 'eczaci'] },
-  { key: 'kasa-kapanisi', label: 'Kasa Kapanışı', grup: 'Satış' },
-  { key: 'kampanyalar', label: 'Kampanyalar', grup: 'Satış' },
-  { key: 'veresiye', label: 'Veresiye Defteri', grup: 'Satış' },
-  { key: 'ilaclar', label: 'İlaçlar', grup: 'Stok' },
-  { key: 'stok', label: 'Stok Hareketleri', grup: 'Stok' },
-  { key: 'mal-kabul', label: 'Mal Kabul', grup: 'Stok', roles: ['admin', 'eczaci'] },
-  { key: 'faturalar', label: 'Alış Faturaları', grup: 'Stok', roles: ['admin', 'eczaci'] },
-  { key: 'siparisler', label: 'Siparişler', grup: 'Stok', roles: ['admin', 'eczaci'] },
-  { key: 'tedarikciler', label: 'Tedarikçiler', grup: 'Stok' },
-  { key: 'sayim', label: 'Stok Sayımı', grup: 'Stok', roles: ['admin', 'eczaci'] },
-  { key: 'transferler', label: 'Şube Transferleri', grup: 'Stok', roles: ['admin', 'eczaci'] },
-  { key: 'etiketler', label: 'Raf Etiketleri', grup: 'Stok' },
-  { key: 'kalite', label: 'Kalite & Soğuk Zincir', grup: 'Stok' },
-  { key: 'depo-iade', label: 'Depoya İade', grup: 'Stok', roles: ['admin', 'eczaci'] },
-  { key: 'musteriler', label: 'Müşteriler', grup: 'Müşteri & Eczacılık' },
-  { key: 'hatirlatmalar', label: 'İlaç Hatırlatmaları', grup: 'Müşteri & Eczacılık' },
-  { key: 'istekler', label: 'İstek / Eksik Defteri', grup: 'Müşteri & Eczacılık' },
-  { key: 'emanetler', label: 'Emanet Defteri', grup: 'Müşteri & Eczacılık', roles: ['admin', 'eczaci'] },
-  { key: 'ilac-karti', label: 'İlaç Kartı', grup: 'Stok' },
-  { key: 'gezgin', label: 'Kategori Gezgini', grup: 'Stok' },
-  { key: 'karsilastir', label: 'Müstahzar Karşılaştırma', grup: 'Stok' },
-  { key: 'ilac-tespit', label: 'İlaç Tespit', grup: 'Müşteri & Eczacılık' },
-  { key: 'hesaplamalar', label: 'Hesaplamalar', grup: 'Müşteri & Eczacılık' },
-  { key: 'hasta-takip', label: 'Hasta Takibi', grup: 'Müşteri & Eczacılık' },
-  { key: 'sut', label: 'SUT / ICD-10', grup: 'Müşteri & Eczacılık' },
-  { key: 'its', label: 'İTS Defteri', grup: 'Müşteri & Eczacılık', roles: ['admin', 'eczaci'] },
-  { key: 'etkilesimler', label: 'İlaç Etkileşimleri', grup: 'Müşteri & Eczacılık' },
-  { key: 'bildirimler', label: 'Bildirimler / SMS', grup: 'Müşteri & Eczacılık' },
-  { key: 'raporlar', label: 'Raporlar', grup: 'Rapor', roles: ['admin', 'eczaci'] },
-  { key: 'analiz', label: 'Satış Analizi & Hedef', grup: 'Rapor' },
-  { key: 'muhasebe', label: 'Muhasebe', grup: 'Rapor', roles: ['admin', 'eczaci'] },
-  { key: 'e-arsiv', label: 'e-Arşiv Faturalar', grup: 'Rapor', roles: ['admin', 'eczaci'] },
-  { key: 'giderler', label: 'Giderler', grup: 'Rapor', roles: ['admin', 'eczaci'] },
-  { key: 'gorevler', label: 'Görevler', grup: 'Ekip' },
-  { key: 'vardiya', label: 'Vardiya Çizelgesi', grup: 'Ekip' },
-  { key: 'nobetler', label: 'Nöbetçi Takvimi', grup: 'Ekip' },
-  { key: 'kullanicilar', label: 'Kullanıcılar', grup: 'Yönetim', roles: ['admin'] },
-  { key: 'subeler', label: 'Şubeler', grup: 'Yönetim', roles: ['admin'] },
-  { key: 'yedekleme', label: 'Yedekleme', grup: 'Yönetim', roles: ['admin'] },
-  { key: 'veri-tasima', label: 'Veri Taşıma', grup: 'Yönetim', roles: ['admin'] },
-  { key: 'islem-kaydi', label: 'İşlem Kaydı', grup: 'Yönetim', roles: ['admin'] },
-  { key: 'sistem', label: 'Sistem Durumu', grup: 'Yönetim', roles: ['admin'] },
-  { key: 'destek', label: 'Destek / Hata Bildir', grup: 'Yönetim' }
+  { key: 'anasayfa', label: WebDil.t("Ana Sayfa"), grup: '' },
+  { key: 'satis', label: WebDil.t("Satış (POS)"), grup: WebDil.t("Satış") },
+  { key: 'recete-oku', label: WebDil.t("Reçete Oku"), grup: WebDil.t("Satış") },
+  { key: 'iadeler', label: WebDil.t("Satış İadeleri"), grup: WebDil.t("Satış"), roles: ['admin', 'eczaci'] },
+  { key: 'kasa-kapanisi', label: WebDil.t("Kasa Kapanışı"), grup: WebDil.t("Satış") },
+  { key: 'kampanyalar', label: WebDil.t("Kampanyalar"), grup: WebDil.t("Satış") },
+  { key: 'veresiye', label: WebDil.t("Veresiye Defteri"), grup: WebDil.t("Satış") },
+  { key: 'ilaclar', label: WebDil.t("İlaçlar"), grup: WebDil.t("Stok") },
+  { key: 'stok', label: WebDil.t("Stok Hareketleri"), grup: WebDil.t("Stok") },
+  { key: 'mal-kabul', label: WebDil.t("Mal Kabul"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'faturalar', label: WebDil.t("Alış Faturaları"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'siparisler', label: WebDil.t("Siparişler"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'tedarikciler', label: WebDil.t("Tedarikçiler"), grup: WebDil.t("Stok") },
+  { key: 'sayim', label: WebDil.t("Stok Sayımı"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'transferler', label: WebDil.t("Şube Transferleri"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'etiketler', label: WebDil.t("Raf Etiketleri"), grup: WebDil.t("Stok") },
+  { key: 'kalite', label: WebDil.t("Kalite & Soğuk Zincir"), grup: WebDil.t("Stok") },
+  { key: 'depo-iade', label: WebDil.t("Depoya İade"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'musteriler', label: WebDil.t("Müşteriler"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'hatirlatmalar', label: WebDil.t("İlaç Hatırlatmaları"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'istekler', label: WebDil.t("İstek / Eksik Defteri"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'emanetler', label: WebDil.t("Emanet Defteri"), grup: WebDil.t("Müşteri & Eczacılık"), roles: ['admin', 'eczaci'] },
+  { key: 'ilac-karti', label: WebDil.t("İlaç Kartı"), grup: WebDil.t("Stok") },
+  { key: 'gezgin', label: WebDil.t("Kategori Gezgini"), grup: WebDil.t("Stok") },
+  { key: 'karsilastir', label: WebDil.t("Müstahzar Karşılaştırma"), grup: WebDil.t("Stok") },
+  { key: 'ilac-tespit', label: WebDil.t("İlaç Tespit"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'hesaplamalar', label: WebDil.t("Hesaplamalar"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'hasta-takip', label: WebDil.t("Hasta Takibi"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'sut', label: 'SUT / ICD-10', grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'its', label: WebDil.t("İTS Defteri"), grup: WebDil.t("Müşteri & Eczacılık"), roles: ['admin', 'eczaci'] },
+  { key: 'etkilesimler', label: WebDil.t("İlaç Etkileşimleri"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'bildirimler', label: WebDil.t("Bildirimler / SMS"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'raporlar', label: WebDil.t("Raporlar"), grup: WebDil.t("Rapor"), roles: ['admin', 'eczaci'] },
+  { key: 'analiz', label: WebDil.t("Satış Analizi & Hedef"), grup: WebDil.t("Rapor") },
+  { key: 'muhasebe', label: WebDil.t("Muhasebe"), grup: WebDil.t("Rapor"), roles: ['admin', 'eczaci'] },
+  { key: 'e-arsiv', label: WebDil.t("e-Arşiv Faturalar"), grup: WebDil.t("Rapor"), roles: ['admin', 'eczaci'] },
+  { key: 'giderler', label: WebDil.t("Giderler"), grup: WebDil.t("Rapor"), roles: ['admin', 'eczaci'] },
+  { key: 'gorevler', label: WebDil.t("Görevler"), grup: WebDil.t("Ekip") },
+  { key: 'vardiya', label: WebDil.t("Vardiya Çizelgesi"), grup: WebDil.t("Ekip") },
+  { key: 'nobetler', label: WebDil.t("Nöbetçi Takvimi"), grup: WebDil.t("Ekip") },
+  { key: 'kullanicilar', label: WebDil.t("Kullanıcılar"), grup: WebDil.t("Yönetim"), roles: ['admin'] },
+  { key: 'subeler', label: WebDil.t("Şubeler"), grup: WebDil.t("Yönetim"), roles: ['admin'] },
+  { key: 'yedekleme', label: WebDil.t("Yedekleme"), grup: WebDil.t("Yönetim"), roles: ['admin'] },
+  { key: 'veri-tasima', label: WebDil.t("Veri Taşıma"), grup: WebDil.t("Yönetim"), roles: ['admin'] },
+  { key: 'islem-kaydi', label: WebDil.t("İşlem Kaydı"), grup: WebDil.t("Yönetim"), roles: ['admin'] },
+  { key: 'sistem', label: WebDil.t("Sistem Durumu"), grup: WebDil.t("Yönetim"), roles: ['admin'] },
+  { key: 'destek', label: WebDil.t("Destek / Hata Bildir"), grup: WebDil.t("Yönetim") }
 ];
 
 const TITLES = {
-  anasayfa: 'Ana Sayfa',
-  ilaclar: 'İlaçlar',
-  stok: 'Stok Hareketleri',
-  sayim: 'Stok Sayımı',
-  transferler: 'Şubeler Arası Transfer',
-  etiketler: 'Raf / Fiyat Etiketleri',
-  kalite: 'Kalite: Soğuk Zincir, Geri Çağırma, İmha',
-  'depo-iade': 'Depoya İade (miadı yaklaşanlar)',
-  satis: 'Satış (POS)',
-  'recete-oku': 'Reçete Oku (fotoğraftan)',
-  iadeler: 'Satış İadeleri',
-  musteriler: 'Müşteriler',
-  hatirlatmalar: 'İlaç Bitiş Hatırlatmaları',
-  istekler: 'İstek / Eksik Defteri',
-  emanetler: 'Emanet İlaç Defteri',
-  tedarikciler: 'Tedarikçiler',
-  siparisler: 'Siparişler',
-  'mal-kabul': 'Mal Kabul (İrsaliye / Fatura)',
-  faturalar: 'Alış Faturaları (taranan + e-Fatura)',
-  raporlar: 'Raporlar',
-  analiz: 'Satış Analizi ve Hedef',
-  'kasa-kapanisi': 'Kasa Kapanışı',
-  'ilac-karti': 'İlaç Kartı',
-  gezgin: 'Kategori Gezgini',
-  karsilastir: 'Müstahzar Karşılaştırma',
-  'ilac-tespit': 'İlaç Tespit',
-  hesaplamalar: 'Hesaplamalar',
-  'hasta-takip': 'Hasta Takibi (rapor ve ölçüm)',
-  sut: 'SUT / ICD-10 muafiyet ve SGK listeleri',
-  its: 'İTS / Karekod Defteri',
-  muhasebe: 'Muhasebe',
-  'e-arsiv': 'e-Arşiv Faturalar',
-  giderler: 'Giderler',
-  kampanyalar: 'Kampanyalar',
-  veresiye: 'Veresiye Defteri',
-  etkilesimler: 'İlaç Etkileşimleri',
-  gorevler: 'Görevler',
-  nobetler: 'Nöbetçi Takvimi',
-  vardiya: 'Personel Vardiya Çizelgesi',
-  bildirimler: 'Bildirimler',
-  kullanicilar: 'Kullanıcılar',
-  subeler: 'Şubeler',
-  yedekleme: 'Yedekleme',
-  'veri-tasima': 'Veri Taşıma (başka programdan aktar)',
-  'islem-kaydi': 'İşlem Kaydı',
-  sistem: 'Sistem Durumu',
-  destek: 'Destek / Hata Bildir'
+  anasayfa: WebDil.t("Ana Sayfa"),
+  ilaclar: WebDil.t("İlaçlar"),
+  stok: WebDil.t("Stok Hareketleri"),
+  sayim: WebDil.t("Stok Sayımı"),
+  transferler: WebDil.t("Şubeler Arası Transfer"),
+  etiketler: WebDil.t("Raf / Fiyat Etiketleri"),
+  kalite: WebDil.t("Kalite: Soğuk Zincir, Geri Çağırma, İmha"),
+  'depo-iade': WebDil.t("Depoya İade (miadı yaklaşanlar)"),
+  satis: WebDil.t("Satış (POS)"),
+  'recete-oku': WebDil.t("Reçete Oku (fotoğraftan)"),
+  iadeler: WebDil.t("Satış İadeleri"),
+  musteriler: WebDil.t("Müşteriler"),
+  hatirlatmalar: WebDil.t("İlaç Bitiş Hatırlatmaları"),
+  istekler: WebDil.t("İstek / Eksik Defteri"),
+  emanetler: WebDil.t("Emanet İlaç Defteri"),
+  tedarikciler: WebDil.t("Tedarikçiler"),
+  siparisler: WebDil.t("Siparişler"),
+  'mal-kabul': WebDil.t("Mal Kabul (İrsaliye / Fatura)"),
+  faturalar: WebDil.t("Alış Faturaları (taranan + e-Fatura)"),
+  raporlar: WebDil.t("Raporlar"),
+  analiz: WebDil.t("Satış Analizi ve Hedef"),
+  'kasa-kapanisi': WebDil.t("Kasa Kapanışı"),
+  'ilac-karti': WebDil.t("İlaç Kartı"),
+  gezgin: WebDil.t("Kategori Gezgini"),
+  karsilastir: WebDil.t("Müstahzar Karşılaştırma"),
+  'ilac-tespit': WebDil.t("İlaç Tespit"),
+  hesaplamalar: WebDil.t("Hesaplamalar"),
+  'hasta-takip': WebDil.t("Hasta Takibi (rapor ve ölçüm)"),
+  sut: WebDil.t("SUT / ICD-10 muafiyet ve SGK listeleri"),
+  its: WebDil.t("İTS / Karekod Defteri"),
+  muhasebe: WebDil.t("Muhasebe"),
+  'e-arsiv': WebDil.t("e-Arşiv Faturalar"),
+  giderler: WebDil.t("Giderler"),
+  kampanyalar: WebDil.t("Kampanyalar"),
+  veresiye: WebDil.t("Veresiye Defteri"),
+  etkilesimler: WebDil.t("İlaç Etkileşimleri"),
+  gorevler: WebDil.t("Görevler"),
+  nobetler: WebDil.t("Nöbetçi Takvimi"),
+  vardiya: WebDil.t("Personel Vardiya Çizelgesi"),
+  bildirimler: WebDil.t("Bildirimler"),
+  kullanicilar: WebDil.t("Kullanıcılar"),
+  subeler: WebDil.t("Şubeler"),
+  yedekleme: WebDil.t("Yedekleme"),
+  'veri-tasima': WebDil.t("Veri Taşıma (başka programdan aktar)"),
+  'islem-kaydi': WebDil.t("İşlem Kaydı"),
+  sistem: WebDil.t("Sistem Durumu"),
+  destek: WebDil.t("Destek / Hata Bildir")
 };
 
 let CURRENT_USER = null;
@@ -126,7 +126,7 @@ function altCubukOlustur() {
       .filter((n) => n && menuIcinRolUygunMu(n))
       .map((n) => `<a href="#${n.key}" data-key="${n.key}" aria-label="${n.label}">${Ikon.svg(n.key)}<span>${n.label}</span></a>`)
       .join('') +
-    `<button type="button" class="alt-menu" id="alt-menu-btn" aria-label="Tüm menü">${Ikon.svg('menu')}</button>`;
+    `<button type="button" class="alt-menu" id="alt-menu-btn" aria-label="${WebDil.t("Tüm menü")}">${Ikon.svg('menu')}</button>`;
   document.getElementById('alt-menu-btn').addEventListener('click', () => cekmeceAc(true));
 }
 
@@ -264,20 +264,20 @@ async function rotayiRenderEt() {
   eskiContent.replaceWith(content);
   const view = typeof VIEW_MAP[key] === 'function' ? VIEW_MAP[key]() : VIEW_MAP[key];
   if (!view) {
-    content.innerHTML = '<div class="empty-state">Bu sayfa henüz hazır değil.</div>';
+    content.innerHTML = `<div class="empty-state">${WebDil.t("Bu sayfa henüz hazır değil.")}</div>`;
     return;
   }
   try {
     await view.render(content, { user: CURRENT_USER });
   } catch (err) {
-    content.innerHTML = `<div class="empty-state">Hata: ${UI.esc(err.message)}</div>`;
+    content.innerHTML = `<div class="empty-state">${WebDil.t("Hata:")} ${UI.esc(err.message)}</div>`;
   }
 }
 
 async function init() {
   try {
     const { user } = await Api.get('/api/auth/me');
-    if (user.sifre_degistirilmeli) {
+    if (user.sifre_degistirilmeli || user.iki_adim_kurulum_gerekli) {
       window.location.href = 'login.html';
       return;
     }
@@ -287,7 +287,16 @@ async function init() {
   }
 
   document.getElementById('user-name').textContent = CURRENT_USER.ad_soyad;
-  document.getElementById('user-rol').textContent = CURRENT_USER.rol;
+  const roller = { admin: WebDil.t('Yönetici'), eczaci: WebDil.t('Eczacı'), kasiyer: WebDil.t('Kasiyer') };
+  document.getElementById('user-rol').textContent = WebDil.dil === 'en' ? roller[CURRENT_USER.rol] : CURRENT_USER.rol;
+  document.querySelectorAll('[data-web-dil]').forEach((o) => { o.textContent = WebDil.t(o.dataset.webDil); });
+  for (const id of ['menu-ac-btn', 'kenar-btn', 'zil-btn', 'alt-cubuk']) {
+    const eleman = document.getElementById(id);
+    for (const attr of ['title', 'aria-label']) if (eleman.hasAttribute(attr)) eleman.setAttribute(attr, WebDil.t(eleman.getAttribute(attr)));
+  }
+  const dilBtn = document.getElementById('dil-btn');
+  dilBtn.textContent = WebDil.dil === 'en' ? 'Language · Türkçe' : 'Dil · English';
+  dilBtn.addEventListener('click', () => WebDil.ayarla(WebDil.dil === 'en' ? 'tr' : 'en'));
   document.getElementById('user-avatar').textContent = AnaSayfaView.basHarfler(CURRENT_USER.ad_soyad);
   document.getElementById('logo-yer').innerHTML = Ikon.logo();
   document.getElementById('cp-ikon').innerHTML = Ikon.svg('ara');
@@ -320,7 +329,7 @@ async function init() {
 
   const temaBtn = document.getElementById('tema-btn');
   const temaButonMetniGuncelle = () => {
-    temaBtn.innerHTML = UI.temaAktifMi() ? `${Ikon.svg('gunes')} Aydınlık Tema` : `${Ikon.svg('ay')} Karanlık Tema`;
+    temaBtn.innerHTML = UI.temaAktifMi() ? `${Ikon.svg('gunes')} ${WebDil.t('Aydınlık Tema')}` : `${Ikon.svg('ay')} ${WebDil.t('Karanlık Tema')}`;
   };
   temaButonMetniGuncelle();
   temaBtn.addEventListener('click', () => {
@@ -351,15 +360,15 @@ async function init() {
   document.getElementById('sifre-btn').addEventListener('click', () => {
     menuKapat();
     const modal = UI.openModal(`
-      <h3>Şifremi Değiştir</h3>
+      <h3>${WebDil.t("Şifremi Değiştir")}</h3>
       <form id="sifre-degistir-form">
-        <div><label>Mevcut şifre</label><input name="mevcut" type="password" autocomplete="current-password" required /></div>
-        <div style="margin-top:10px"><label>Yeni şifre</label><input name="yeni" type="password" autocomplete="new-password" minlength="8" required /></div>
-        <div style="margin-top:10px"><label>Yeni şifre (tekrar)</label><input name="yeni2" type="password" autocomplete="new-password" minlength="8" required /></div>
+        <div><label>${WebDil.t("Mevcut şifre")}</label><input name="mevcut" type="password" autocomplete="current-password" required /></div>
+        <div style="margin-top:10px"><label>${WebDil.t("Yeni şifre")}</label><input name="yeni" type="password" autocomplete="new-password" minlength="8" required /></div>
+        <div style="margin-top:10px"><label>${WebDil.t("Yeni şifre (tekrar)")}</label><input name="yeni2" type="password" autocomplete="new-password" minlength="8" required /></div>
         <p class="sifre-kural">En az 8 karakter, en az bir harf ve bir rakam. Diğer cihazlardaki oturumlarınız kapatılır.</p>
         <div class="modal-actions">
-          <button type="button" class="secondary" data-action="kapat">Vazgeç</button>
-          <button type="submit">Değiştir</button>
+          <button type="button" class="secondary" data-action="kapat">${WebDil.t("Vazgeç")}</button>
+          <button type="submit">${WebDil.t("Değiştir")}</button>
         </div>
       </form>
     `);
@@ -368,17 +377,51 @@ async function init() {
       e.preventDefault();
       const fd = new FormData(e.target);
       if (fd.get('yeni') !== fd.get('yeni2')) {
-        UI.toast('Yeni şifreler eşleşmiyor', 'error');
+        UI.toast(WebDil.t("Yeni şifreler eşleşmiyor"), 'error');
         return;
       }
       try {
         await Api.post('/api/auth/sifre-degistir', { mevcut_sifre: fd.get('mevcut'), yeni_sifre: fd.get('yeni') });
-        UI.toast('Şifreniz değiştirildi', 'success');
+        UI.toast(WebDil.t("Şifreniz değiştirildi"), 'success');
         UI.closeModal(modal);
       } catch (err) {
         UI.toast(err.message, 'error');
       }
     });
+  });
+
+  document.getElementById('oturumlar-btn').addEventListener('click', async () => {
+    menuKapat();
+    try {
+      const liste = await Api.get('/api/auth/oturumlar');
+      const modal = UI.openModal(`
+        <h3>Açık oturumlarım</h3>
+        <table><thead><tr><th>Cihaz / tarayıcı</th><th>IP</th><th>Son etkinlik</th><th></th></tr></thead>
+        <tbody>${liste.map((o) => `<tr>
+          <td>${UI.esc(o.tarayici || 'Bilinmiyor')}${o.mevcut ? ' · Bu cihaz' : ''}</td>
+          <td>${UI.esc(o.ip || 'Bilinmiyor')}</td>
+          <td>${o.son_etkinlik ? new Date(o.son_etkinlik).toLocaleString('tr-TR') : 'Bilinmiyor'}</td>
+          <td><button type="button" class="secondary" data-oturum="${UI.esc(o.kod)}">Kapat</button></td>
+        </tr>`).join('')}</tbody></table>
+        <div class="modal-actions"><button type="button" class="danger" data-oturum="tumu">Tüm oturumları kapat</button></div>
+      `);
+      modal.addEventListener('click', async (e) => {
+        const dugme = e.target.closest('[data-oturum]');
+        if (!dugme) return;
+        const kod = dugme.dataset.oturum;
+        const tumu = kod === 'tumu';
+        if (tumu && !(await UI.confirmSil('Bu cihaz dahil tüm oturumlarınız kapatılsın mı?'))) return;
+        try {
+          await Api.del('/api/auth/oturumlar' + (tumu ? '' : '/' + encodeURIComponent(kod)));
+          if (tumu || liste.some((o) => o.kod === kod && o.mevcut)) window.location.href = 'login.html';
+          else dugme.closest('tr').remove();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+    } catch (err) {
+      UI.toast(err.message, 'error');
+    }
   });
 
   // Iki adimli dogrulama: Google/Microsoft Authenticator ile 6 haneli kod
@@ -395,13 +438,13 @@ async function init() {
       const m = UI.openModal(`<h3>🔐 İki adımlı giriş açık</h3>
         <p>Girişte şifrenizden sonra doğrulama uygulamasındaki kod istenir. Kalan yedek kod: <b>${d.yedek_kalan}</b>.</p>
         <form id="ia-kapat-form"><label>Kapatmak için şifreniz</label><input name="sifre" type="password" autocomplete="current-password" required />
-        <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit" class="danger">İki adımlı girişi kapat</button></div></form>`);
+        <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t("Vazgeç")}</button><button type="submit" class="danger">${WebDil.t("İki adımlı girişi kapat")}</button></div></form>`);
       m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
       m.querySelector('#ia-kapat-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
           await Api.post('/api/auth/iki-adim/kapat', { sifre: new FormData(e.target).get('sifre') });
-          UI.toast('İki adımlı giriş kapatıldı', 'success');
+          UI.toast(WebDil.t("İki adımlı giriş kapatıldı"), 'success');
           UI.closeModal(m);
         } catch (err) {
           UI.toast(err.message, 'error');
@@ -423,8 +466,8 @@ async function init() {
       <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
         <div id="ia-qr" style="width:200px;height:200px;background:#fff;border-radius:12px;display:grid;place-items:center;padding:8px"><small class="form-ipucu">QR hazırlanıyor…</small></div>
         <div style="flex:1;min-width:200px"><label>Kurulum anahtarı</label><code style="display:block;font-size:15px;letter-spacing:1px;word-break:break-all;padding:8px;background:var(--surface-2);border-radius:8px">${k.sir.replace(/(.{4})/g, '$1 ').trim()}</code>
-          <form id="ia-form" style="margin-top:10px"><label>Uygulamadaki kod</label><input name="kod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required style="font-size:20px;letter-spacing:4px" />
-          <div class="modal-actions" style="justify-content:flex-start"><button type="submit">Etkinleştir</button><button type="button" class="secondary" data-action="kapat">Vazgeç</button></div></form></div>
+          <form id="ia-form" style="margin-top:10px"><label>${WebDil.t("Uygulamadaki kod")}</label><input name="kod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required style="font-size:20px;letter-spacing:4px" />
+          <div class="modal-actions" style="justify-content:flex-start"><button type="submit">${WebDil.t("Etkinleştir")}</button><button type="button" class="secondary" data-action="kapat">${WebDil.t("Vazgeç")}</button></div></form></div>
       </div>`);
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
     // QR: mobil arayuzdeki ZXing kutuphanesiyle (sunucuya istek gitmez)
@@ -453,7 +496,7 @@ async function init() {
         m.querySelector('.modal').innerHTML = `<h3>✅ İki adımlı giriş açıldı</h3>
           <p>Telefonunuzu kaybederseniz bu <b>yedek kodlarla</b> girebilirsiniz (her biri bir kez). Yazdırıp güvenli bir yerde saklayın; bir daha gösterilmez.</p>
           <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;font-family:monospace;font-size:16px;padding:10px;background:var(--surface-2);border-radius:10px">${r.yedek_kodlar.map((x) => `<span>${x}</span>`).join('')}</div>
-          <div class="modal-actions"><button class="secondary" id="ia-yazdir">Yazdır</button><button data-action="tamam">Kaydettim</button></div>`;
+          <div class="modal-actions"><button class="secondary" id="ia-yazdir">${WebDil.t("Yazdır")}</button><button data-action="tamam">${WebDil.t("Kaydettim")}</button></div>`;
         m.querySelector('[data-action="tamam"]').addEventListener('click', () => UI.closeModal(m));
         m.querySelector('#ia-yazdir').addEventListener('click', () => window.print());
       } catch (err) {

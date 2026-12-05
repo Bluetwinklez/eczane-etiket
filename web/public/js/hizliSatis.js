@@ -10,16 +10,16 @@
         const satir = [];
         if (u.once_parti) satir.push(`⏳ <b>${UI.esc(u.ad)}</b>: önce SKT ${tr(u.once_parti.skt)} olan partiyi verin${u.once_parti.parti_no ? ` (parti ${UI.esc(u.once_parti.parti_no)})` : ''} · ${u.once_parti.kalan_gun} gün kaldı`);
         if (u.indirim && !u.indirim.kampanya_var) satir.push(`🏷️ Miadı yaklaşan fazla stok (${u.indirim.fazla} kutu): %${u.indirim.yuzde} indirimle ${UI.tl(u.indirim.indirimli_fiyat)} önerilebilir`);
-        if (u.alternatif) satir.push(`🔁 Aynı etken madde: <b>${UI.esc(u.alternatif.ad)}</b> — SKT ${tr(u.alternatif.skt)}, ${u.alternatif.kalan_gun} gün; önce bunu verin${u.alternatif.onerilen_indirim ? ` (%${u.alternatif.onerilen_indirim} indirimle ${UI.tl(u.alternatif.indirimli_fiyat)})` : ''} <button type="button" class="secondary" data-oneri-ekle="${u.alternatif.ilac_id}" data-oneri="${u.alternatif.ilac_id}" style="padding:3px 9px;font-size:12px">+ Ekle</button>`);
+        if (u.alternatif) satir.push(`🔁 Aynı etken madde: <b>${UI.esc(u.alternatif.ad)}</b> — SKT ${tr(u.alternatif.skt)}, ${u.alternatif.kalan_gun} gün; önce bunu verin${u.alternatif.onerilen_indirim ? ` (%${u.alternatif.onerilen_indirim} indirimle ${UI.tl(u.alternatif.indirimli_fiyat)})` : ''} <button type="button" class="secondary" data-oneri-ekle="${u.alternatif.ilac_id}" data-oneri="${u.alternatif.ilac_id}" style="padding:3px 9px;font-size:12px">${WebDil.t("+ Ekle")}</button>`);
         return `<div class="skt-kart">${satir.join('<br>')}</div>`;
       })
       .join('');
   const ODEMELER = [
-    ['nakit', '💵 Nakit'],
-    ['kredi_karti', '💳 Kart'],
-    ['veresiye', '📒 Veresiye']
+    ['nakit', WebDil.t("💵 Nakit")],
+    ['kredi_karti', WebDil.t("💳 Kart")],
+    ['veresiye', WebDil.t("📒 Veresiye")]
   ];
-  const RECETE = { kirmizi: 'Kırmızı', yesil: 'Yeşil', mor: 'Mor', turuncu: 'Turuncu' };
+  const RECETE = { kirmizi: WebDil.t("Kırmızı"), yesil: WebDil.t("Yeşil"), mor: WebDil.t("Mor"), turuncu: WebDil.t("Turuncu") };
   const d = { sepet: [], karekodlar: [], musteri: null, odeme: 'nakit', recete: {}, acik: false, sonSatis: null };
   let kok = null;
   let aramaSayaci = 0;
@@ -37,8 +37,8 @@
     b.id = 'hs-fab';
     b.type = 'button';
     b.title = 'Hızlı satış (F9)';
-    b.setAttribute('aria-label', 'Hızlı satış penceresini aç (F9)');
-    b.innerHTML = '<span aria-hidden="true">🛒</span><span class="hs-fab-yazi">Hızlı satış</span><span class="hs-fab-sayi" hidden></span>';
+    b.setAttribute('aria-label', WebDil.t("Hızlı satış penceresini aç (F9)"));
+    b.innerHTML = `<span aria-hidden="true">🛒</span><span class="hs-fab-yazi">${WebDil.t("Hızlı satış")}</span><span class="hs-fab-sayi" hidden></span>`;
     b.addEventListener('click', ac);
     document.body.appendChild(b);
     const goster = () => {
@@ -63,26 +63,26 @@
     d.acik = true;
     kok = document.createElement('div');
     kok.className = 'hs-perde';
-    kok.innerHTML = `<div class="hs-pencere" role="dialog" aria-modal="true" aria-label="Hızlı satış">
-      <div class="hs-ust"><b>🛒 Hızlı satış</b><span class="form-ipucu">Barkodu okutun ya da arayın · Enter ekler · Ctrl+Enter satar · Esc kapatır</span><button type="button" class="secondary hs-kapat" aria-label="Kapat">✕</button></div>
+    kok.innerHTML = `<div class="hs-pencere" role="dialog" aria-modal="true" aria-label="${WebDil.t("Hızlı satış")}">
+      <div class="hs-ust"><b>${WebDil.t("🛒 Hızlı satış")}</b><span class="form-ipucu">${WebDil.t("Barkodu okutun ya da arayın · Enter ekler · Ctrl+Enter satar · Esc kapatır")}</span><button type="button" class="secondary hs-kapat" aria-label="${WebDil.t("Kapat")}">✕</button></div>
       <div class="hs-govde">
         <div class="hs-sol">
-          <div class="hs-ara-kutu"><input id="hs-ara" autocomplete="off" placeholder="Ürün adı, barkod ya da karekod…" /><div id="hs-sonuc" class="hs-sonuc" hidden></div></div>
+          <div class="hs-ara-kutu"><input id="hs-ara" autocomplete="off" placeholder="${WebDil.t("Ürün adı, barkod ya da karekod…")}" /><div id="hs-sonuc" class="hs-sonuc" hidden></div></div>
           <div id="hs-sepet" class="hs-sepet"></div>
           <div id="hs-uyari"></div>
         </div>
         <div class="hs-sag">
-          <label>Müşteri</label>
-          <div class="hs-ara-kutu"><input id="hs-musteri" autocomplete="off" placeholder="Perakende (ad, telefon, TC ile ara)" /><div id="hs-musteri-sonuc" class="hs-sonuc" hidden></div></div>
+          <label>${WebDil.t("Müşteri")}</label>
+          <div class="hs-ara-kutu"><input id="hs-musteri" autocomplete="off" placeholder="${WebDil.t("Perakende (ad, telefon, TC ile ara)")}" /><div id="hs-musteri-sonuc" class="hs-sonuc" hidden></div></div>
           <div id="hs-musteri-secili"></div>
-          <label style="margin-top:10px">Ödeme</label>
+          <label style="margin-top:10px">${WebDil.t("Ödeme")}</label>
           <div class="hs-odeme">${ODEMELER.map(([k, a]) => `<button type="button" class="secondary" data-odeme="${k}">${a}</button>`).join('')}</div>
           <div id="hs-recete"></div>
-          <div class="hs-toplam"><span>Toplam</span><b id="hs-toplam">0,00 TL</b></div>
+          <div class="hs-toplam"><span>${WebDil.t("Toplam")}</span><b id="hs-toplam">${WebDil.t("0,00 TL")}</b></div>
           <div id="hs-kampanya" class="form-ipucu"></div>
-          <button type="button" id="hs-tamamla" class="hs-tamamla" disabled>Satışı tamamla</button>
-          <button type="button" id="hs-kasa" class="secondary" style="width:100%;margin-top:8px">Tam kasada aç (SGK, karma ödeme…)</button>
-          <button type="button" id="hs-bosalt" class="secondary" style="width:100%;margin-top:8px">Sepeti boşalt</button>
+          <button type="button" id="hs-tamamla" class="hs-tamamla" disabled>${WebDil.t("Satışı tamamla")}</button>
+          <button type="button" id="hs-kasa" class="secondary" style="width:100%;margin-top:8px">${WebDil.t("Tam kasada aç (SGK, karma ödeme…)")}</button>
+          <button type="button" id="hs-bosalt" class="secondary" style="width:100%;margin-top:8px">${WebDil.t("Sepeti boşalt")}</button>
         </div>
       </div>
     </div>`;
@@ -107,7 +107,7 @@
       $('#hs-ara').focus();
     });
     $('#hs-kasa').addEventListener('click', () => {
-      if (!d.sepet.length) return UI.toast('Sepet boş', 'error');
+      if (!d.sepet.length) return UI.toast(WebDil.t("Sepet boş"), 'error');
       const idler = d.sepet.flatMap((k) => Array(k.adet).fill(k.ilac.id));
       d.sepet = [];
       d.karekodlar = [];
@@ -148,7 +148,7 @@
               (u, i) => `<button type="button" class="hs-oneri${i === 0 ? ' secili' : ''}" data-i="${i}"><span>${esc(u.ad)}${u.recete_turu ? ` <span class="badge danger">${RECETE[u.recete_turu]}</span>` : ''}</span><small>${UI.tl(u.satis_fiyati)} · stok ${u.stok}${u.raf_konumu ? ' · ' + esc(u.raf_konumu) : ''}</small></button>`
             )
             .join('')
-        : '<div class="form-ipucu" style="padding:8px">Ürün bulunamadı</div>';
+        : `<div class="form-ipucu" style="padding:8px">${WebDil.t("Ürün bulunamadı")}</div>`;
       kutu._liste = liste.slice(0, 8);
       kutu.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('mousedown', (e) => (e.preventDefault(), ekle(kutu._liste[Number(b.dataset.i)]))));
     }, 180);
@@ -220,7 +220,7 @@
       kutu.hidden = false;
       kutu.innerHTML = liste.length
         ? liste.map((m, i) => `<button type="button" class="hs-oneri" data-m="${i}"><span>${esc(m.ad_soyad)}</span><small>${esc(m.telefon || '')}${m.puan ? ` · ${m.puan} puan` : ''}</small></button>`).join('')
-        : '<div class="form-ipucu" style="padding:8px">Müşteri bulunamadı</div>';
+        : `<div class="form-ipucu" style="padding:8px">${WebDil.t("Müşteri bulunamadı")}</div>`;
       kutu.querySelectorAll('[data-m]').forEach((b) =>
         b.addEventListener('mousedown', (ev) => {
           ev.preventDefault();
@@ -240,9 +240,9 @@
     const sepet = $('#hs-sepet');
     if (d.sonSatis) {
       const s = d.sonSatis;
-      sepet.innerHTML = `<div class="hs-bitti"><div class="hs-bitti-ikon">✓</div><h3>Satış tamamlandı</h3><p>Fiş #${s.id} · <b>${UI.tl(s.toplam_tutar)}</b></p>
-        ${(s.kritik_stok_uyarisi || []).length ? `<p class="form-ipucu">Kritik stok: ${s.kritik_stok_uyarisi.map((u) => esc(u.ad || u)).join(', ')}</p>` : ''}
-        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button type="button" class="secondary" id="hs-not">📲 Kullanım notu gönder</button><button type="button" class="secondary" id="hs-etiket">🏷️ Kullanım etiketi</button><button type="button" id="hs-yeni">Yeni satış</button></div></div>`;
+      sepet.innerHTML = `<div class="hs-bitti"><div class="hs-bitti-ikon">✓</div><h3>${WebDil.t("Satış tamamlandı")}</h3><p>${WebDil.t("Fiş")} #${s.id} · <b>${UI.tl(s.toplam_tutar)}</b></p>
+        ${(s.kritik_stok_uyarisi || []).length ? `<p class="form-ipucu">${WebDil.t("Kritik stok:")} ${s.kritik_stok_uyarisi.map((u) => esc(u.ad || u)).join(', ')}</p>` : ''}
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button type="button" class="secondary" id="hs-not">${WebDil.t("📲 Kullanım notu gönder")}</button><button type="button" class="secondary" id="hs-etiket">${WebDil.t("🏷️ Kullanım etiketi")}</button><button type="button" id="hs-yeni">${WebDil.t("Yeni satış")}</button></div></div>`;
       $('#hs-not').addEventListener('click', () => hastaNotu(s.id));
       $('#hs-etiket').addEventListener('click', () => window.KullanimEtiketleriAc && window.KullanimEtiketleriAc(s.id));
       $('#hs-yeni').addEventListener('click', () => {
@@ -254,13 +254,13 @@
       sepet.innerHTML = d.sepet.length
         ? d.sepet
             .map(
-              (k, i) => `<div class="hs-satir"><div class="hs-ad">${esc(k.ilac.ad)}<small>${UI.tl(k.ilac.satis_fiyati)} / adet${k.ilac.raf_konumu ? ' · raf ' + esc(k.ilac.raf_konumu) : ''}</small>
-                ${['ilac', 'takviye', undefined, null].includes(k.ilac.urun_tipi) ? `<input class="hs-kullanim" data-k="${i}" placeholder="Kullanım (örn. günde 2x1 tok)" value="${esc(k.kullanim)}" />` : ''}</div>
-                <div class="hs-adet"><button type="button" class="secondary" data-eksi="${i}" aria-label="Azalt">−</button><b>${k.adet}</b><button type="button" class="secondary" data-arti="${i}" aria-label="Arttır">+</button></div>
-                <b class="hs-tutar">${UI.tl(k.ilac.satis_fiyati * k.adet)}</b><button type="button" class="hs-sil" data-sil="${i}" aria-label="Çıkar">✕</button></div>`
+              (k, i) => `<div class="hs-satir"><div class="hs-ad">${esc(k.ilac.ad)}<small>${UI.tl(k.ilac.satis_fiyati)} ${WebDil.t("/ adet")}${k.ilac.raf_konumu ? ' · raf ' + esc(k.ilac.raf_konumu) : ''}</small>
+                ${['ilac', 'takviye', undefined, null].includes(k.ilac.urun_tipi) ? `<input class="hs-kullanim" data-k="${i}" placeholder="${WebDil.t("Kullanım (örn. günde 2x1 tok)")}" value="${esc(k.kullanim)}" />` : ''}</div>
+                <div class="hs-adet"><button type="button" class="secondary" data-eksi="${i}" aria-label="${WebDil.t("Azalt")}">−</button><b>${k.adet}</b><button type="button" class="secondary" data-arti="${i}" aria-label="${WebDil.t("Arttır")}">+</button></div>
+                <b class="hs-tutar">${UI.tl(k.ilac.satis_fiyati * k.adet)}</b><button type="button" class="hs-sil" data-sil="${i}" aria-label="${WebDil.t("Çıkar")}">✕</button></div>`
             )
             .join('')
-        : '<div class="hs-bos">Sepet boş — barkodu okutun ya da ürün arayın</div>';
+        : `<div class="hs-bos">${WebDil.t("Sepet boş — barkodu okutun ya da ürün arayın")}</div>`;
     sepet.querySelectorAll('[data-arti]').forEach((b) =>
       b.addEventListener('click', () => {
         const k = d.sepet[Number(b.dataset.arti)];
@@ -287,7 +287,7 @@
 
     kok.querySelectorAll('[data-odeme]').forEach((b) => b.classList.toggle('active', b.dataset.odeme === d.odeme));
     $('#hs-musteri-secili').innerHTML = d.musteri
-      ? `<div class="hs-musteri"><span>👤 <b>${esc(d.musteri.ad_soyad)}</b>${d.musteri.puan ? ` <small class="form-ipucu">${d.musteri.puan} puan</small>` : ''}</span><button type="button" class="secondary" id="hs-musteri-kaldir">Kaldır</button></div>`
+      ? `<div class="hs-musteri"><span>👤 <b>${esc(d.musteri.ad_soyad)}</b>${d.musteri.puan ? ` <small class="form-ipucu">${d.musteri.puan} puan</small>` : ''}</span><button type="button" class="secondary" id="hs-musteri-kaldir">${WebDil.t("Kaldır")}</button></div>`
       : '';
     const mk = $('#hs-musteri-kaldir');
     if (mk)
@@ -300,10 +300,10 @@
     const rk = $('#hs-recete');
     if (turler.length && !d.sonSatis) {
       d.recete.recete_turu = turler[0];
-      rk.innerHTML = `<div class="hs-recete"><b>${RECETE[turler[0]] || ''} reçete bilgisi</b>${turler.length > 1 ? '<div style="color:var(--danger)">Farklı renkte reçeteli ürünler aynı satışta olamaz</div>' : ''}
-        <input data-r="recete_no" placeholder="Reçete no" value="${esc(d.recete.recete_no || '')}" />
-        <input data-r="doktor_adi" placeholder="Doktor adı" value="${esc(d.recete.doktor_adi || '')}" />
-        <input data-r="hasta_tc" placeholder="Hasta TC" inputmode="numeric" maxlength="11" value="${esc(d.recete.hasta_tc || (d.musteri && d.musteri.tc_no) || '')}" />
+      rk.innerHTML = `<div class="hs-recete"><b>${RECETE[turler[0]] || ''} reçete bilgisi</b>${turler.length > 1 ? `<div style="color:var(--danger)">${WebDil.t("Farklı renkte reçeteli ürünler aynı satışta olamaz")}</div>` : ''}
+        <input data-r="recete_no" placeholder="${WebDil.t("Reçete no")}" value="${esc(d.recete.recete_no || '')}" />
+        <input data-r="doktor_adi" placeholder="${WebDil.t("Doktor adı")}" value="${esc(d.recete.doktor_adi || '')}" />
+        <input data-r="hasta_tc" placeholder="${WebDil.t("Hasta TC")}" inputmode="numeric" maxlength="11" value="${esc(d.recete.hasta_tc || (d.musteri && d.musteri.tc_no) || '')}" />
         <input data-r="recete_tarihi" type="date" value="${esc(d.recete.recete_tarihi || new Date().toISOString().slice(0, 10))}" /></div>`;
       rk.querySelectorAll('[data-r]').forEach((i) => {
         d.recete[i.dataset.r] = i.value;
@@ -352,17 +352,17 @@
     if (s !== uyariSayaci || !kok) return;
     const satirlar = etk
       ? [
-          ...etk.etkilesimler.map((e) => `<div class="etkilesim ${e.seviye}"><b>Etkileşim:</b> ${esc(e.urun_a)} + ${esc(e.urun_b)}${e.aciklama ? ` — ${esc(e.aciklama)}` : ''}</div>`),
-          ...etk.mukerrer.map((m) => `<div class="etkilesim orta"><b>Aynı etken madde:</b> ${esc(m.urun_a)} ve ${esc(m.urun_b)}</div>`),
-          ...etk.alerji.map((a) => `<div class="etkilesim ciddi"><b>Alerji notu:</b> ${esc(a.urun)} (${esc(a.madde)})</div>`),
-          ...etk.hasta.map((h) => `<div class="etkilesim ${h.seviye}"><b>Hasta:</b> ${esc(h.urun)} — ${esc(h.mesaj)}</div>`)
+          ...etk.etkilesimler.map((e) => `<div class="etkilesim ${e.seviye}"><b>${WebDil.t("Etkileşim:")}</b> ${esc(e.urun_a)} + ${esc(e.urun_b)}${e.aciklama ? ` — ${esc(e.aciklama)}` : ''}</div>`),
+          ...etk.mukerrer.map((m) => `<div class="etkilesim orta"><b>${WebDil.t("Aynı etken madde:")}</b> ${esc(m.urun_a)} ve ${esc(m.urun_b)}</div>`),
+          ...etk.alerji.map((a) => `<div class="etkilesim ciddi"><b>${WebDil.t("Alerji notu:")}</b> ${esc(a.urun)} (${esc(a.madde)})</div>`),
+          ...etk.hasta.map((h) => `<div class="etkilesim ${h.seviye}"><b>${WebDil.t("Hasta:")}</b> ${esc(h.urun)} — ${esc(h.mesaj)}</div>`)
         ]
       : [];
     const cipler = oneri.flatMap((u) => u.oneriler.flatMap((o) => o.urunler.map((x) => `<button type="button" class="secondary" data-oneri="${x.id}" title="${esc(o.neden || o.urun)}">+ ${esc(x.ad)} <small>${UI.tl(x.satis_fiyati)}</small></button>`)));
     const sorular = oneri.flatMap((u) => u.hastaya_sorun.slice(0, 2));
     kutu.innerHTML = `${satirlar.join('')}${window.EczamSktKart(skt)}${
       sorular.length || cipler.length
-        ? `<div class="hs-oneriler">${sorular.length ? `<div><b>Hastaya sorun:</b> ${sorular.map(esc).join(' · ')}</div>` : ''}${cipler.length ? `<div class="hs-cipler"><b>Önerin:</b> ${[...new Set(cipler)].slice(0, 4).join('')}</div>` : ''}</div>`
+        ? `<div class="hs-oneriler">${sorular.length ? `<div><b>${WebDil.t("Hastaya sorun:")}</b> ${sorular.map(esc).join(' · ')}</div>` : ''}${cipler.length ? `<div class="hs-cipler"><b>${WebDil.t("Önerin:")}</b> ${[...new Set(cipler)].slice(0, 4).join('')}</div>` : ''}</div>`
         : ''
     }`;
     kutu.querySelectorAll('[data-oneri]').forEach((b) =>
@@ -378,7 +378,7 @@
 
   async function tamamla() {
     if (!d.sepet.length || d.sonSatis) return;
-    if (d.odeme === 'veresiye' && !d.musteri) return UI.toast('Veresiye için müşteri seçin', 'error');
+    if (d.odeme === 'veresiye' && !d.musteri) return UI.toast(WebDil.t("Veresiye için müşteri seçin"), 'error');
     const btn = $('#hs-tamamla');
     btn.disabled = true;
     aktarim = aktarim || (crypto.randomUUID ? crypto.randomUUID() : null);
@@ -411,7 +411,7 @@
       const link = tel && window.EczamWA && EczamWA.link(tel, n.metin);
       if (link) return window.open(link, '_blank', 'noopener');
       await navigator.clipboard.writeText(n.metin);
-      UI.toast('Not kopyalandı; mesaja yapıştırabilirsiniz', 'success');
+      UI.toast(WebDil.t("Not kopyalandı; mesaja yapıştırabilirsiniz"), 'success');
     } catch (err) {
       UI.toast(err.message || 'Not hazırlanamadı', 'error');
     }

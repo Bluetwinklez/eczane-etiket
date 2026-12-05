@@ -3,18 +3,18 @@ window.Views = window.Views || {};
 
 const UI = (function () {
   const RECETE_TURLERI = {
-    beyaz: 'Beyaz',
-    kirmizi: 'Kırmızı',
-    yesil: 'Yeşil',
-    mor: 'Mor',
-    turuncu: 'Turuncu'
+    beyaz: WebDil.t("Beyaz"),
+    kirmizi: WebDil.t("Kırmızı"),
+    yesil: WebDil.t("Yeşil"),
+    mor: WebDil.t("Mor"),
+    turuncu: WebDil.t("Turuncu")
   };
   const URUN_TIPLERI = {
-    ilac: 'İlaç',
-    dermokozmetik: 'Dermokozmetik',
-    takviye: 'Gıda Takviyesi',
-    medikal: 'Medikal Ürün',
-    diger: 'Diğer'
+    ilac: WebDil.t("İlaç"),
+    dermokozmetik: WebDil.t("Dermokozmetik"),
+    takviye: WebDil.t("Gıda Takviyesi"),
+    medikal: WebDil.t("Medikal Ürün"),
+    diger: WebDil.t("Diğer")
   };
 
   function toast(mesaj, tip) {
@@ -35,7 +35,7 @@ const UI = (function () {
 
   function tl(sayi) {
     const n = Number(sayi) || 0;
-    return n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL';
+    return WebDil.para(n);
   }
 
   // Sunucu zaman damgalarini UTC tutar (SQLite datetime('now') ve toISOString).
@@ -47,9 +47,14 @@ const UI = (function () {
     if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(s)) {
       const d = new Date(s.replace(' ', 'T') + (/Z|[+-]\d{2}:?\d{2}$/.test(s) ? '' : 'Z'));
       if (!Number.isNaN(d.getTime())) {
+        if (WebDil.dil === 'en') return WebDil.tarih(d, true);
         const p = (n) => String(n).padStart(2, '0');
         return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
       }
+    }
+    if (WebDil.dil === 'en' && /^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      const gun = new Date(s + 'T00:00:00Z');
+      if (!Number.isNaN(gun.getTime())) return WebDil.tarih(gun);
     }
     return s.replace('T', ' ').slice(0, 16);
   }

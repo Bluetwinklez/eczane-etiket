@@ -1,0 +1,18 @@
+const { defineConfig, devices } = require('@playwright/test');
+
+module.exports = defineConfig({
+  testDir: './e2e',
+  forbidOnly: Boolean(process.env.CI),
+  workers: 2,
+  timeout: 45000,
+  use: {
+    locale: 'tr-TR',
+    timezoneId: 'Europe/Istanbul',
+    trace: 'off',
+    launchOptions: process.env.ECZAM_CHROMIUM_PATH ? { executablePath: process.env.ECZAM_CHROMIUM_PATH } : {}
+  },
+  projects: [
+    { name: 'web', testMatch: 'web.spec.js', use: { ...devices['Desktop Chrome'] } },
+    { name: 'iPhone 13', testMatch: 'mobil.spec.js', use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' } }
+  ]
+});

@@ -16,6 +16,18 @@
   document.documentElement.lang = dil;
 
   const SOZLUK = {
+    "Telefon bildirimi kaydedilemedi.": "Could not register for phone notifications.",
+    "Bildirim iznini iPhone Ayarları’ndan açın.": "Allow notifications in iPhone Settings.",
+    "Bu iPhone’da bildirimleri aç": "Enable notifications on this iPhone",
+    "Bu iPhone’da bildirimleri kapat": "Disable notifications on this iPhone",
+    "Bildirim tercihleri kaydedildi": "Notification preferences saved",
+    "Bildirim tercihlerini kaydet": "Save notification preferences",
+    "İlaç hatırlatmaları": "Medication reminders",
+    "Toplu ürün bilgisi": "Bulk product information",
+    "Fatura okuma": "Invoice scanning",
+    "Telefon bildirimleri": "Phone notifications",
+    'Bağlantı açılamadı': 'Could not open the link',
+    'Kamera açılamadı. Barkodu elle yazabilirsiniz.': 'Could not open the camera. Enter the barcode manually.',
     // Gezinme ve basliklar
     'Özet': 'Summary', 'Satış': 'Sales', 'Tara': 'Scan', 'Ürünler': 'Products', 'Bildirim': 'Alerts', 'Bildirimler': 'Notifications',
     'Profil': 'Profile', 'Eczane Özeti': 'Pharmacy Summary', 'Stok & Satış': 'Stock & Sales', 'Ana gezinme': 'Main navigation',
@@ -138,6 +150,9 @@
     'Bu ekran eczacı ve yöneticiler içindir.': 'This screen is for pharmacists and administrators.',
     // Mal kabul
     'Gelen ürünü barkodla okutun ya da arayın; adet, SKT ve parti girin.': 'Scan or search the incoming product; enter quantity, expiry and batch.', 'Henüz ürün eklenmedi.': 'No products added yet.',
+    'Kampanya, SKT’den 7 gün önce veya parti stoğu bitince sona erer. Oluşturulsun mu?': 'The campaign ends seven days before expiry or when the batch sells out. Create it?',
+    'Kampanya oluşturuldu': 'Campaign created', 'Raf etiketini önizle': 'Preview shelf label',
+    'Soğuk zincir uyarısı': 'Cold chain alert',
     'Parti no': 'Batch no.', 'Son kullanma tarihi': 'Expiry date', 'Fatura no (isteğe bağlı)': 'Invoice no. (optional)', 'Vazgeç': 'Cancel', 'Stoğa girildi ✓': 'Added to stock ✓', 'Tamam': 'OK',
     'Sipariş': 'Order',
     'Bugünün özeti': "Today's summary", 'Stoğu bitiyor': 'Running out', 'SKT için öneri': 'Expiry suggestions', 'Ölü stok': 'Dead stock', 'Stoklar rahat görünüyor 👍': 'Stock levels look comfortable 👍',
@@ -187,7 +202,7 @@
     [/^(\d+) adet (\d+) gün içinde satılamayabilir$/, (m) => `${m[1]} pcs may not sell within ${m[2]} days`],
     [/^olası zarar (.+)$/, (m) => `possible loss ${m[1]}`],
     [/^Kampanya başlat · %(\d+)$/, (m) => `Start campaign · ${m[1]}% off`],
-    [/^(.+): %(\d+) indirim kampanyası (.+) tarihine kadar başlatılsın mı\?$/, (m) => `Start a ${m[2]}% discount campaign for ${m[1]} until ${m[3]}?`],
+    [/^Kampanya oluştur · %(\d+)$/, (m) => `Create campaign · ${m[1]}% off`],
     [/^%(\d+) indirim$/, (m) => `${m[1]}% off`],
     [/^(\d+) ürün (\d+) gündür satılmadı\. Bağlı sermaye: (.+)$/, (m) => `${m[1]} products have not sold for ${m[2]} days. Capital tied up: ${m[3]}`],
     [/^(\d+) gündür bekliyor$/, (m) => `waiting ${m[1]} days`],

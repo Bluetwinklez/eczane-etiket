@@ -1,6 +1,7 @@
 const { yerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
+const { katalogSayfasi } = require('../katalog');
 const { sendCsv } = require('../export');
 const { requireRole } = require('../auth');
 const { URUN_TIPLERI, RECETE_TURLERI } = require('../sabitler');
@@ -74,25 +75,32 @@ function ilacWithStok(subeId) {
 
 router.get('/', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
+  if (['q', 'limit', 'offset', 'sirala', 'filtre', 'hizli'].some(alan => req.query[alan] !== undefined)) {
+    const sonuc = katalogSayfasi(subeId, req.query, req.user.rol, req.query.limit !== undefined);
+    if (sonuc.toplam !== null) res.set('X-Toplam', String(sonuc.toplam));
+    return res.json(sonuc.satirlar);
+  }
   let rows = ilacWithStok(subeId);
 
-  const { q, urun_tipi } = req.query;
-  if (urun_tipi) rows = rows.filter((r) => r.urun_tipi === urun_tipi);
-  if (req.query.hizli === '1') rows = rows.filter((r) => r.hizli_tus);
-  if (q) {
-    // Turkce buyuk/kucuk harf kurallariyla karsilastir (I/ı, İ/i)
-    const kucuk = (m) => String(m || '').toLocaleLowerCase('tr-TR');
-    const needle = kucuk(q);
-    rows = rows.filter(
-      (r) =>
-        kucuk(r.ad).includes(needle) ||
-        (r.barkod || '').includes(q) ||
-        kucuk(r.kategori).includes(needle) ||
-        kucuk(r.etken_madde).includes(needle) ||
-        kucuk(r.raf_konumu) === needle
-    );
+  if (req.query.urun_tipi) rows = rows.filter((r) => r.urun_tipi === req.query.urun_tipi);
+  for (const row of rows) {
+    delete row.arama_metni;
+    if (req.user.rol === 'kasiyer') delete row.alis_fiyati;
   }
   res.json(rows);
+});
+
+router.get('/ara', (req, res) => {
+  res.json(katalogSayfasi(resolveSubeId(req, req.query.sube_id), req.query, req.user.rol));
+});
+
+router.get('/filtreler', (req, res) => {
+  if (req.query.alan === 'etken_madde') {
+    const rows = db.prepare("SELECT DISTINCT etken_madde FROM ilaclar WHERE etken_madde IS NOT NULL").all();
+    return res.json([...new Set(rows.flatMap(row => row.etken_madde.split(',').map(x => x.trim()).filter(Boolean)))].sort());
+  }
+  res.json(db.prepare("SELECT DISTINCT kategori FROM ilaclar WHERE kategori IS NOT NULL AND kategori != '' ORDER BY kategori")
+    .all().map(row => row.kategori));
 });
 
 const GEBELIK_UYARILARI = ['dikkat', 'kontrendike'];
@@ -156,16 +164,27 @@ router.get('/:id/muadiller', (req, res) => {
   const muadiller = ilacWithStok(req.user.sube_id)
     .filter((r) => r.id !== ilac.id && anahtar(r.etken_madde) === hedef)
     .sort((a, b) => (b.stok > 0) - (a.stok > 0) || a.satis_fiyati - b.satis_fiyati);
+  for (const row of muadiller) {
+    delete row.arama_metni;
+    if (req.user.rol === 'kasiyer') delete row.alis_fiyati;
+  }
   res.json(muadiller);
 });
 
 router.get('/uyarilar', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const rows = ilacWithStok(subeId);
-
+  const limitli = req.query.limit !== undefined;
+  const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
+  const offset = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
   const bugun = yerelGun();
 
-  const kritikStok = rows.filter((r) => r.stok <= r.kritik_stok);
+  const kritikStok = limitli
+    ? katalogSayfasi(subeId, { limit, offset, filtre: 'kritik' }, req.user.rol, false).satirlar
+    : ilacWithStok(subeId).filter((r) => r.stok <= r.kritik_stok);
+  for (const row of kritikStok) {
+    delete row.arama_metni;
+    if (req.user.rol === 'kasiyer') delete row.alis_fiyati;
+  }
 
   // SKT uyarilari parti bazindadir: elde stogu kalan her lot ayri degerlendirilir
   const sinir = yerelGun(30);
@@ -180,7 +199,11 @@ router.get('/uyarilar', (req, res) => {
     sql += ' AND p.sube_id = ?';
     params.push(subeId);
   }
-  sql += ' ORDER BY p.skt, i.ad';
+  sql += ' ORDER BY p.skt, i.ad, p.id';
+  if (limitli) {
+    sql += ' LIMIT ? OFFSET ?';
+    params.push(limit, offset);
+  }
   const sktYaklasan = db
     .prepare(sql)
     .all(...params)
@@ -371,7 +394,8 @@ router.get('/karekod', (req, res) => {
   if (!karekod) return res.status(400).json({ error: 'Karekod okunamadı' });
 
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const ilac = ilacWithStok(subeId).find((r) => r.barkod === karekod.barkod || r.barkod === karekod.gtin) || null;
+  const getir = barkod => katalogSayfasi(subeId, { barkod, limit: 1 }, req.user.rol, false).satirlar[0];
+  const ilac = getir(karekod.barkod) || (karekod.gtin !== karekod.barkod && getir(karekod.gtin)) || null;
 
   let parti = null;
   if (ilac && karekod.parti_no) {
@@ -421,8 +445,7 @@ router.delete('/:id/gorsel', requireRole('admin', 'eczaci'), (req, res) => {
 
 router.get('/:id', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const rows = ilacWithStok(subeId);
-  const row = rows.find((r) => r.id === Number(req.params.id));
+  const [row] = katalogSayfasi(subeId, { id: req.params.id, limit: 1 }, req.user.rol, false).satirlar;
   if (!row) return res.status(404).json({ error: 'İlaç bulunamadı' });
   res.json(row);
 });
@@ -512,7 +535,7 @@ router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
     }
     db.exec('COMMIT');
 
-    const created = ilacWithStok(req.user.sube_id).find((r) => r.id === Number(info.lastInsertRowid));
+    const created = katalogSayfasi(req.user.sube_id, { id: Number(info.lastInsertRowid), limit: 1 }, req.user.rol, false).satirlar[0];
     res.status(201).json(created);
   } catch (err) {
     db.exec('ROLLBACK');
@@ -573,7 +596,7 @@ router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
     }
     db.exec('COMMIT');
 
-    const updated = ilacWithStok(req.user.sube_id).find((r) => r.id === Number(req.params.id));
+    const updated = katalogSayfasi(req.user.sube_id, { id: req.params.id, limit: 1 }, req.user.rol, false).satirlar[0];
     res.json(updated);
   } catch (err) {
     db.exec('ROLLBACK');
@@ -643,7 +666,7 @@ router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => {
     return res.status(500).json({ error: 'Stok hareketi kaydedilemedi' });
   }
 
-  const updated = ilacWithStok(subeId).find((r) => r.id === Number(req.params.id));
+  const updated = katalogSayfasi(subeId, { id: req.params.id, limit: 1 }, req.user.rol, false).satirlar[0];
   res.json(updated);
 });
 

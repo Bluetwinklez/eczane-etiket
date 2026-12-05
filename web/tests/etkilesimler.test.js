@@ -39,7 +39,7 @@ test('ayni etken maddeyi iceren iki urun mukerrer olarak isaretlenir', async () 
 });
 
 test('musterinin son 90 gun alimi ve alerji notu kontrol edilir', async () => {
-  const m = await kasiyer.post('/api/musteriler', { ad_soyad: 'Etkilesim Test', saglik_notu: 'Penisilin alerjisi var' });
+  const m = await kasiyer.post('/api/musteriler', { ad_soyad: 'Etkilesim Test', acik_riza_kapsami: ['saglik'], riza_kaynagi: 'yazili', saglik_notu: 'Penisilin alerjisi var' });
   await kasiyer.post('/api/satislar', { musteri_id: m.data.id, kalemler: [{ ilac_id: ID[CIPRALEX], adet: 1 }] });
 
   const r = await kasiyer.post('/api/etkilesimler/kontrol', { ilac_ids: [ID[NUROFEN], ID[AUGMENTIN]], musteri_id: m.data.id });

@@ -6,7 +6,6 @@
   };
 
   let kurallar = [];
-  let ilaclar = [];
   let secilenler = [];
 
   function yazmaYetkisiVar(ctx) {
@@ -58,7 +57,7 @@
         <div class="card">
           <h3>Etkileşim Kontrolü</h3>
           <div class="toolbar" style="margin:0">
-            <select id="etk-ilac" style="max-width:360px"></select>
+            ${window.UrunSecici.html({ id: 'etk-ilac' })}
             <button id="etk-ekle" class="secondary">Ekle</button>
             <button id="etk-temizle" class="secondary">Temizle</button>
           </div>
@@ -87,12 +86,8 @@
       `;
 
       const yenile = async () => {
-        [kurallar, ilaclar] = await Promise.all([Api.get('/api/etkilesimler'), Api.get('/api/ilaclar')]);
-        document.getElementById('etk-ilac').innerHTML = ilaclar
-          .map((i) => `<option value="${i.id}">${UI.esc(i.ad)}${i.etken_madde ? ' — ' + UI.esc(i.etken_madde) : ''}</option>`)
-          .join('');
-        const maddeler = new Set();
-        ilaclar.forEach((i) => (i.etken_madde || '').split(',').forEach((m) => m.trim() && maddeler.add(m.trim())));
+        kurallar = await Api.get('/api/etkilesimler');
+        const maddeler = new Set(await Api.get('/api/ilaclar/filtreler?alan=etken_madde'));
         kurallar.forEach((k) => {
           maddeler.add(k.madde_a);
           maddeler.add(k.madde_b);
@@ -115,10 +110,10 @@
         await kontrolEt();
       };
 
+      window.UrunSecici.kur(container);
       document.getElementById('etk-ekle').addEventListener('click', () => {
-        const id = Number(document.getElementById('etk-ilac').value);
-        const ilac = ilaclar.find((i) => i.id === id);
-        if (ilac && !secilenler.some((s) => s.id === id)) secilenler.push(ilac);
+        const ilac = window.UrunSecici.al(document.getElementById('etk-ilac'));
+        if (ilac && !secilenler.some((s) => s.id === ilac.id)) secilenler.push(ilac);
         kontrolEt();
       });
       document.getElementById('etk-temizle').addEventListener('click', () => {

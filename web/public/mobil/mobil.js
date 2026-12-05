@@ -136,6 +136,7 @@
       if (url !== '/api/auth/me' && location.hash !== '#/giris') location.hash = '#/giris';
       const hata = new Error('Oturum sona erdi'); hata.durum = 401; throw hata;
     }
+    if (res.status === 403 && veri?.kod === 'IKI_ADIM_KURULUM') location.href = '../login.html?mobil=1';
     if (!res.ok) {
       const h = new Error((veri && veri.error) || 'Bir hata oluştu');
       h.durum = res.status;
@@ -397,6 +398,7 @@
           const me = await get('/api/auth/me');
           oturum.kullanici = me.user;
           toast('Şifre değiştirildi');
+          if (me.user.iki_adim_kurulum_gerekli) { location.href = '../login.html?mobil=1'; return; }
           location.hash = '#/ozet';
         } catch (err) {
           $('#giris-hata').innerHTML = hataKutusu(err);
@@ -433,6 +435,7 @@
         const r = await post('/api/auth/login', { kullanici_adi: $('#kad').value.trim(), sifre: $('#sif').value, kod: kodGoster ? $('#kod').value.trim() : undefined });
         oturum.kullanici = r.user;
         if (r.user.sifre_degistirilmeli) return girisEkrani(null, true);
+        if (r.user.iki_adim_kurulum_gerekli) { location.href = '../login.html?mobil=1'; return; }
         location.hash = '#/ozet';
       } catch (err) {
         demoForm.hidden = false;
@@ -735,7 +738,7 @@
       $('#r-paylas', kutu).onclick = async () => {
         const text = hastaMetni(ilac, r);
         try {
-          if (navigator.share) await navigator.share({ title: ilac.ad, text });
+          if (paylasimVar()) await paylas({ title: ilac.ad, text });
           else {
             await navigator.clipboard.writeText(text);
             toast('Kopyalandı; mesaja yapıştırabilirsiniz');
@@ -915,47 +918,57 @@
         .map(([k, a]) => `<button class="hap ${filtre === k ? 'secili' : ''}" data-filtre="${k}">${a}</button>`)
         .join('')}</div>
       <p id="u-durum" role="status"></p><section class="kart" id="u-liste" style="padding:8px 18px"><div class="yukleniyor">Yükleniyor…</div></section><button class="hap" id="u-daha" hidden>Daha fazla göster</button>`);
+    const arama = $('#u-ara');
+    const hedef = $('#u-liste');
+    const durum = $('#u-durum');
+    const daha = $('#u-daha');
     let liste = [];
-    let uyari = null;
-    let yuklemeHatasi = '';
-    let limit = 80;
-    try {
-      const veri = await get('/api/ilaclar', { onbellek: true });
-      liste = Array.isArray(veri) ? veri : [];
-      if (veri.__onbellekten) $('#u-liste').insertAdjacentHTML('beforebegin', cevrimdisiNot(veri));
-      if (filtre === 'skt') uyari = await get('/api/ilaclar/uyarilar', { onbellek: true });
-    } catch (e) {
+    let toplam = 0;
+    let istek = 0;
+    let zaman;
+
+    async function yukle(devam = false) {
+      const numara = ++istek;
+      const q = arama.value.trim();
+      const offset = devam ? liste.length : 0;
+      const params = new URLSearchParams({ q, filtre, limit: '80', offset: String(offset) });
+      daha.disabled = true;
       try {
-        const k = yerel('onb:/api/ilaclar', null);
-        if (k) liste = k.veri;
-      } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
-      yuklemeHatasi = e.message;
+        const veri = await get('/api/ilaclar/ara?' + params, { onbellek: !q && !offset });
+        if (numara !== istek || !hedef.isConnected) return;
+        liste = devam ? liste.concat(veri.satirlar) : veri.satirlar;
+        toplam = veri.toplam;
+        durum.textContent = `${toplam} ürün · ${liste.length} gösteriliyor`;
+        if (veri.__onbellekten) durum.insertAdjacentHTML('afterend', cevrimdisiNot(veri));
+        hedef.innerHTML = liste.length
+          ? liste.map(i => `<button class="satir" data-id="${i.id}">
+              <div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)}${i.raf_konumu ? ' · ' + esc(i.raf_konumu) : ''}</small></div>
+              <span class="rozet ${i.stok <= 0 ? 'kirmizi' : i.stok <= i.kritik_stok ? 'sari' : 'yesil'}">${i.stok}</span></button>`).join('')
+          : `<div class="bos">${MASKOT}<p>Sonuç bulunamadı</p></div>`;
+      } catch (err) {
+        if (numara !== istek || !hedef.isConnected) return;
+        durum.textContent = `Veriler güncellenemedi: ${err.message}`;
+        if (!devam) {
+          liste = [];
+          toplam = 0;
+          hedef.innerHTML = hataKutusu(err);
+        }
+      } finally {
+        if (numara === istek && hedef.isConnected) {
+          daha.hidden = liste.length >= toplam;
+          daha.disabled = false;
+        }
+      }
     }
-    const sktIdler = uyari ? new Set((uyari.skt_yaklasan || []).map((x) => x.ilac_id || x.id)) : null;
-    const turkceKucuk = (m) => String(m || '').toLocaleLowerCase('tr-TR');
-    const ciz = () => {
-      const q = turkceKucuk($('#u-ara').value.trim());
-      let r = liste;
-      if (filtre === 'kritik') r = r.filter((i) => i.stok <= i.kritik_stok);
-      if (filtre === 'skt' && sktIdler) r = r.filter((i) => sktIdler.has(i.id));
-      if (q) r = r.filter((i) => turkceKucuk(i.ad).includes(q) || (i.barkod || '').includes(q) || turkceKucuk(i.etken_madde).includes(q) || turkceKucuk(i.kategori).includes(q));
-      $('#u-durum').textContent = yuklemeHatasi ? `Veriler güncellenemedi: ${yuklemeHatasi}` : `${r.length} ürün · ${Math.min(limit, r.length)} gösteriliyor`;
-      $('#u-daha').hidden = r.length <= limit;
-      $('#u-liste').innerHTML = r.length
-        ? r
-            .slice(0, limit)
-            .map(
-              (i) => `<button class="satir" data-id="${i.id}">
-                <div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)}${i.raf_konumu ? ' · ' + esc(i.raf_konumu) : ''}</small></div>
-                <span class="rozet ${i.stok <= 0 ? 'kirmizi' : i.stok <= i.kritik_stok ? 'sari' : 'yesil'}">${i.stok}</span></button>`
-            )
-            .join('')
-        : yuklemeHatasi ? hataKutusu({ message: yuklemeHatasi }) : `<div class="bos">${MASKOT}<p>Sonuç bulunamadı</p></div>`;
-    };
-    ciz();
-    $('#u-ara').addEventListener('input', () => { limit = 80; ciz(); });
-    if (sorgu && sorgu.get('ara') === '1') $('#u-ara').focus();
-    $('#u-daha').onclick = () => { limit += 80; ciz(); };
+    arama.addEventListener('input', () => {
+      clearTimeout(zaman);
+      istek++;
+      daha.disabled = true;
+      zaman = setTimeout(() => yukle(), 220);
+    });
+    if (sorgu && sorgu.get('ara') === '1') arama.focus();
+    daha.onclick = () => yukle(true);
+    await yukle();
     uyg.querySelectorAll('[data-filtre]').forEach((b) => b.addEventListener('click', () => (location.hash = '#/urunler' + (b.dataset.filtre ? '?filtre=' + b.dataset.filtre : ''))));
     $('#u-liste').addEventListener('click', (e) => {
       const b = e.target.closest('[data-id]');
@@ -963,9 +976,51 @@
     });
   }
 
+  const androidEklenti = (ad) => window.Capacitor?.getPlatform?.() === 'android' ? window.Capacitor.Plugins?.[ad] : null;
+  function paylasimVar() {
+    return Boolean(androidEklenti('Share') || navigator.share);
+  }
+  function paylas(veri) {
+    const eklenti = androidEklenti('Share');
+    return eklenti ? eklenti.share(veri) : navigator.share(veri);
+  }
+  async function whatsAppAc(url) {
+    const eklenti = androidEklenti('Browser');
+    try {
+      if (eklenti) await eklenti.open({ url });
+      else window.open(url, '_blank', 'noopener,noreferrer');
+      return true;
+    } catch {
+      toast('Bağlantı açılamadı');
+      return false;
+    }
+  }
+
   // Kamera: yerel zxing (EAN-13, Code 128, QR, GS1 DataMatrix) — iOS WebView dahil her yerde calisir.
   // kamera: kapsayici eleman, okundu(metin): her okumada cagrilir. Donus: durdurma fonksiyonu (kamera yoksa null).
   async function kameraBaslat(kamera, okundu) {
+    const tarayici = androidEklenti('CapacitorBarcodeScanner');
+    if (tarayici?.scanBarcode) {
+      kamera.classList.remove('kapali');
+      kamera.innerHTML = '<button type="button" class="hap" data-android-tara>Barkod tara</button>';
+      const dugme = kamera.querySelector('[data-android-tara]');
+      let kapali = false;
+      dugme.onclick = async () => {
+        dugme.disabled = true;
+        try {
+          const { ScanResult } = await tarayici.scanBarcode({
+            hint: 17, cameraDirection: 1, scanOrientation: 1,
+            android: { scanningLibrary: 'zxing' }
+          });
+          if (!kapali && kamera.isConnected && ScanResult) await okundu(ScanResult);
+        } catch (err) {
+          if (!kapali && !/cancel/i.test(err.message || '')) toast('Kamera açılamadı. Barkodu elle yazabilirsiniz.');
+        } finally {
+          dugme.disabled = false;
+        }
+      };
+      return () => { kapali = true; dugme.onclick = null; };
+    }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.ZXing) {
       kamera.innerHTML = '<div>Bu cihazda kamera kullanılamıyor. Barkodu elle yazabilirsiniz.</div>';
       return null;
@@ -1122,8 +1177,8 @@
         $('#qr-temizle', perde).onclick = () => { kodlar.clear(); $('#qr-liste').hidden = true; perde.remove(); notAcik = false; };
         $('#qr-paylas', perde).onclick = async () => {
           try {
-            if (!navigator.share) return toast('Paylaşım desteklenmiyor. Kodu kopyalayıp Notlar’a yapıştırın.');
-            await navigator.share({ text: metin });
+            if (!paylasimVar()) return toast('Paylaşım desteklenmiyor. Kodu kopyalayıp Notlar’a yapıştırın.');
+            await paylas({ text: metin });
           } catch (e) { if (e.name !== 'AbortError') toast('Paylaşılamadı. Kodu kopyalayabilirsiniz.'); }
         };
         $('#qr-kopyala', perde).onclick = async () => {
@@ -1420,6 +1475,100 @@
     });
   }
 
+  const PUSH_CIHAZ = 'eczanem:push-cihaz';
+  const pushEklenti = () => window.Capacitor?.getPlatform?.() === 'ios' ? window.Capacitor.Plugins?.PushNotifications : null;
+  let pushIslemi;
+  let pushKisi;
+  const PUSH_BASLIK = {
+    gun_sonu: 'Gün sonu özeti', kritik_stok: 'Kritik stok', sicaklik: 'Soğuk zincir uyarısı', fatura: 'Fatura okuma',
+    urun_bilgisi: 'Toplu ürün bilgisi', ilac_hatirlatma: 'İlaç hatırlatmaları'
+  };
+  const cevirPush = (metin) => window.EczamDil?.t(metin) || metin;
+
+  function pushKaydol(izinSor = false) {
+    const eklenti = pushEklenti();
+    const kim = oturum.kullanici?.id;
+    if (!kim || !eklenti) return Promise.resolve(false);
+    if (pushIslemi) return pushIslemi;
+    pushIslemi = (async () => {
+      const ayar = await get('/api/bildirim-cihazlari');
+      if (!ayar.aktif) return false;
+      let izin = await eklenti.checkPermissions();
+      if (izinSor && izin.receive === 'prompt') izin = await eklenti.requestPermissions();
+      if (izin.receive !== 'granted') {
+        if (izinSor) throw new Error(cevirPush('Bildirim iznini iPhone Ayarları’ndan açın.'));
+        return false;
+      }
+      let dinleyici;
+      let hataDinleyici;
+      let sure;
+      try {
+        const sonuc = await new Promise((resolve, reject) => {
+          sure = setTimeout(() => reject(new Error(cevirPush('Telefon bildirimi kaydedilemedi.'))), 12000);
+          (async () => {
+            dinleyici = await eklenti.addListener('registration', resolve);
+            hataDinleyici = await eklenti.addListener('registrationError', () => reject(new Error(cevirPush('Telefon bildirimi kaydedilemedi.'))));
+            await eklenti.register();
+          })().catch(reject);
+        });
+        if (oturum.kullanici?.id !== kim) return false;
+        await post('/api/bildirim-cihazlari', { platform: 'ios', belirtec: sonuc.value });
+        yerelYaz(PUSH_CIHAZ, { belirtec: sonuc.value, kullanici: kim });
+        pushKisi = kim;
+        return true;
+      } finally {
+        clearTimeout(sure);
+        await Promise.allSettled([dinleyici?.remove(), hataDinleyici?.remove()]);
+      }
+    })().finally(() => { pushIslemi = null; });
+    return pushIslemi;
+  }
+
+  async function pushKapat() {
+    if (!pushEklenti()) return;
+    if (pushIslemi) await pushIslemi.catch(() => {});
+    const cihaz = yerel(PUSH_CIHAZ, null);
+    try {
+      if (cihaz?.belirtec) await post('/api/bildirim-cihazlari/kapat', { belirtec: cihaz.belirtec });
+    } finally {
+      if (cihaz) await pushEklenti().unregister().catch(() => {});
+      yerelYaz(PUSH_CIHAZ, null);
+      pushKisi = null;
+    }
+  }
+
+  async function pushProfili(hedef) {
+    if (!pushEklenti()) return;
+    const ayar = await get('/api/bildirim-cihazlari');
+    if (!hedef.isConnected || !ayar.aktif) return;
+    const bagli = yerel(PUSH_CIHAZ, null)?.kullanici === oturum.kullanici?.id;
+    hedef.hidden = false;
+    hedef.innerHTML = `<h3>Telefon bildirimleri</h3>
+      <form data-push-tercihleri>
+        ${Object.entries(PUSH_BASLIK).filter(([k]) => oturum.kullanici.rol !== 'kasiyer' || k === 'kritik_stok')
+          .map(([k, baslik]) => `<label class="satir"><span>${baslik}</span><input type="checkbox" name="${k}" ${ayar.tercihler[k] ? 'checked' : ''} /></label>`).join('')}
+        <button class="hap" type="submit">Bildirim tercihlerini kaydet</button>
+      </form>
+      <button class="hap" type="button" data-push-cihaz>${bagli ? 'Bu iPhone’da bildirimleri kapat' : 'Bu iPhone’da bildirimleri aç'}</button>`;
+    hedef.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const tercihler = Object.fromEntries([...e.target.querySelectorAll('input')].map((b) => [b.name, b.checked]));
+        await put('/api/bildirim-cihazlari/tercihler', tercihler);
+        toast('Bildirim tercihleri kaydedildi');
+      } catch (err) { toast(err.message); }
+    };
+    hedef.querySelector('[data-push-cihaz]').onclick = async (e) => {
+      e.target.disabled = true;
+      try {
+        if (bagli) await pushKapat();
+        else if (!await pushKaydol(true)) return;
+        await pushProfili(hedef);
+      } catch (err) { toast(err.message); }
+      finally { e.target.disabled = false; }
+    };
+  }
+
   // ---------- Ekran: profil ----------
   async function profilEkrani() {
     const u = oturum.kullanici;
@@ -1436,17 +1585,19 @@
         <div class="satir"><div class="ad">Bağlantı<small>${cevrimiciMi ? 'Sunucuya bağlı' : 'Çevrimdışı'}</small></div><span class="rozet ${cevrimiciMi ? 'yesil' : 'kirmizi'}">${cevrimiciMi ? 'Açık' : 'Kapalı'}</span></div>
         <div class="satir"><div class="ad">Sürüm<small>Eczam Mobil 1.0</small></div></div>
       </section>
+      <section class="kart" id="p-push" hidden></section>
       <div style="display:grid;gap:12px">
         ${bekleyen.length ? '<button class="hap" id="p-gonder">Bekleyenleri şimdi gönder</button><button class="hap" id="p-bekleyen">Bekleyen kayıtları incele</button>' : ''}
         <div class="cipler" role="group" aria-label="Dil"><button class="hap ${window.EczamDil && EczamDil.dil === 'tr' ? 'secili' : ''}" data-dil="tr">Türkçe</button><button class="hap ${window.EczamDil && EczamDil.dil === 'en' ? 'secili' : ''}" data-dil="en">English</button></div>
         <a class="hap" style="text-align:center;text-decoration:none" href="/gizlilik.html">Gizlilik politikası</a>
         <button class="hap" id="p-sifre">Şifremi değiştir</button>
-        ${/Ecza(nem|m)App\//.test(navigator.userAgent) ? '<button class="hap" id="p-sunucu">Sunucuyu değiştir</button>' : ''}
+        ${(window.Capacitor?.getPlatform?.() === 'android' || /Ecza(nem|m)App\//.test(navigator.userAgent)) ? '<button class="hap" id="p-sunucu">Sunucuyu değiştir</button>' : ''}
         <button class="hap siyah" id="p-cikis">Çıkış yap</button>
         <button class="hap" id="p-sil" style="background:var(--mercan)">Hesabım ve veri silme</button>
       </div>`,
       { geri: true }
     );
+    pushProfili($('#p-push')).catch(() => {});
     uyg.querySelectorAll('[data-dil]').forEach((b) => (b.onclick = () => window.EczamDil && EczamDil.ayarla(b.dataset.dil)));
     const g = $('#p-gonder');
     if (g) g.onclick = async () => { await kuyruguBosalt(); profilEkrani(); };
@@ -1464,6 +1615,7 @@
       if (kuyrukOku().length && !window.confirm('Gönderilmemiş kayıtlar var. Çıkış yaparsanız bu cihazdaki bekleyen kayıtlar silinecek. Devam edilsin mi?')) return;
       if (kuyrukIslemi) await kuyrukIslemi;
       taramayiDurdur();
+      await pushKapat().catch(() => {});
       try { await post('/api/auth/logout'); } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
       cihazVerileriniTemizle();
       oturum.kullanici = null;
@@ -1473,9 +1625,11 @@
     const sunucuDugme = $('#p-sunucu');
     if (sunucuDugme) {
       // Yerel kabuktaki baglanti ekranina don (kayitli adres silinir)
-      sunucuDugme.onclick = () => {
+      sunucuDugme.onclick = async () => {
         if (window.confirm('Bu cihazdaki sunucu bağlantısı kaldırılsın ve farklı bir eczane sunucusu seçilsin mi?')) {
-          location.href = 'capacitor://localhost/index.html?degistir=1';
+          await pushKapat().catch(() => {});
+          const kabuk = window.Capacitor?.getPlatform?.() === 'android' ? 'https://localhost' : 'capacitor://localhost';
+          location.href = kabuk + '/index.html?degistir=1';
         }
       };
     }
@@ -1520,13 +1674,19 @@
   }
 
   // ---------- Yonlendirme ----------
+  if (pushEklenti()) {
+    Promise.resolve(pushEklenti().addListener('pushNotificationActionPerformed', () => {
+      if (oturum.kullanici) location.hash = '#/bildirim';
+    })).catch(() => {});
+  }
+
   const EKRANLAR = { ozet: ozetEkrani, satis: satisEkrani, tara: taraEkrani, urunler: urunlerEkrani, bildirim: bildirimEkrani, profil: profilEkrani, asistan: asistanEkrani };
   // Islem ekranlari (mobil-islemler.js) cekirdegin yardimcilariyla kaydolur
   const ekranTemizle = [];
   if (typeof window.EczamEklenti === 'function') {
     Object.assign(
       EKRANLAR,
-      window.EczamEklenti({ $, esc, tl, svg, get, post, put, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, urunKarti, barkodCoz, kameraBaslat, yerel, yerelYaz, ekranTemizle })
+      window.EczamEklenti({ $, esc, tl, svg, get, post, put, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle })
     );
   }
   async function yonlendir() {
@@ -1553,7 +1713,9 @@
         } else return girisEkrani();
       }
     }
+    if (oturum.kullanici.iki_adim_kurulum_gerekli) { location.href = '../login.html?mobil=1'; return; }
     yerelYaz('eczanem:kullanici', oturum.kullanici);
+    if (pushKisi !== oturum.kullanici.id && yerel(PUSH_CIHAZ, null)?.kullanici === oturum.kullanici.id) pushKaydol().catch(() => {});
     kuyruguBosalt();
     (EKRANLAR[ad] || ozetEkrani)(new URLSearchParams(sorgu || ''));
     // Bildirim rozeti icin sayiyi arka planda tazele

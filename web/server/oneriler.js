@@ -1,6 +1,7 @@
 // Akilli uyarilar ve oneriler: stok bitis tahmini, SKT indirim onerisi, olu stok ve gun sonu ozeti.
 // Hepsi mevcut satis/stok/parti verisinden hesaplanir; yeni tablo gerektirmez.
 const { db } = require('./db');
+const { sktKampanyalariniKapat } = require('./kampanyalar');
 const { stokYeterlilik } = require('./stokAnaliz');
 const { sqlSaatFarki, yerelSimdi } = require('./zaman');
 
@@ -31,6 +32,7 @@ function indirimYuzdesi(kalanGun) {
 }
 
 function sktIndirim(subeId, bugun, pencere = 90) {
+  sktKampanyalariniKapat(bugun);
   const hiz = new Map(stokYeterlilik(subeId).map((r) => [r.ilac_id, r.gunluk_ortalama]));
   const partiler = db
     .prepare(
@@ -44,9 +46,9 @@ function sktIndirim(subeId, bugun, pencere = 90) {
   const kampanyali = new Set(
     db
       .prepare(
-        `SELECT hedef_deger FROM kampanyalar WHERE aktif = 1 AND hedef_tip = 'urun' AND (bitis IS NULL OR bitis >= ?)`
+        `SELECT hedef_deger FROM kampanyalar WHERE aktif = 1 AND hedef_tip = 'urun' AND (bitis IS NULL OR bitis >= ?) AND (skt_sube_id IS NULL OR skt_sube_id = ?)`
       )
-      .all(bugun)
+      .all(bugun, subeId)
       .map((k) => String(k.hedef_deger))
   );
   const gunFarki = (skt) => Math.round((Date.parse(skt + 'T00:00:00Z') - Date.parse(bugun + 'T00:00:00Z')) / 86400000);

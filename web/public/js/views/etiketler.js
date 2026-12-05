@@ -6,7 +6,7 @@
   };
 
   let ilaclar = [];
-  let degisenler = new Set();
+  const seciliUrunler = new Map();
   const secim = new Map(); // ilac_id -> adet
 
   function etiketHtml(ilac) {
@@ -15,7 +15,7 @@
       <div class="raf-ad">${UI.esc(ilac.ad)}</div>
       <div class="raf-fiyat"><span class="raf-lira">${Number(lira).toLocaleString('tr-TR')}</span><span class="raf-kurus">,${kurus} TL</span></div>
       ${ilac.barkod ? `<div class="raf-barkod">${Barkod.svg(ilac.barkod, { yukseklik: 34 })}<div class="raf-barkod-no">${UI.esc(ilac.barkod)}</div></div>` : ''}
-      <div class="raf-alt">${UI.esc(ilac.uretici || '')}${ilac.receteli ? ' · Reçeteli' : ''}</div>
+      <div class="raf-alt">${UI.esc(ilac.uretici || '')}${ilac.receteli ? ' · Reçeteli' : ''}${ilac.skt ? `SKT yakın · ${UI.esc(ilac.skt)}<br>Kampanya sonu: ${UI.esc(ilac.bitis)}` : ''}</div>
     </div>`;
   }
 
@@ -23,7 +23,8 @@
     const boyut = document.getElementById('et-boyut').value;
     const etiketler = [];
     for (const [id, adet] of secim) {
-      const ilac = ilaclar.find((i) => i.id === id);
+      const ilac = seciliUrunler.get(id);
+      if (!ilac) continue;
       for (let i = 0; i < adet; i++) etiketler.push(etiketHtml(ilac));
     }
     const sayfa = document.getElementById('etiket-sayfa');
@@ -34,21 +35,13 @@
   }
 
   function listeCiz() {
-    const q = document.getElementById('et-ara').value.toLocaleLowerCase('tr-TR');
-    const tip = document.getElementById('et-tip').value;
-    const sadeceDegisen = document.getElementById('et-degisen').checked;
-    const liste = ilaclar.filter(
-      (i) =>
-        (!q || i.ad.toLocaleLowerCase('tr-TR').includes(q) || (i.barkod || '').includes(q)) &&
-        (!tip || i.urun_tipi === tip) &&
-        (!sadeceDegisen || degisenler.has(i.id))
-    );
+    const liste = ilaclar;
     document.getElementById('et-tbody').innerHTML = liste.length
       ? liste
           .map(
             (i) => `<tr>
               <td><input type="checkbox" class="et-sec" data-id="${i.id}" style="width:auto" ${secim.has(i.id) ? 'checked' : ''} /></td>
-              <td>${UI.esc(i.ad)} ${degisenler.has(i.id) ? '<span class="badge warn">Fiyat değişti</span>' : ''}</td>
+              <td>${UI.esc(i.ad)} ${i.fiyat_degisti ? '<span class="badge warn">Fiyat değişti</span>' : ''}</td>
               <td class="num">${UI.tl(i.satis_fiyati)}</td>
               <td class="num"><input type="number" min="1" max="99" class="et-adet" data-id="${i.id}" value="${secim.get(i.id) || 1}" style="width:64px" /></td>
             </tr>`
@@ -60,6 +53,19 @@
   const view = {
     async render(container, ctx) {
       secim.clear();
+      seciliUrunler.clear();
+      const kampanyaId = new URLSearchParams(location.search).get('skt-etiketi');
+      if (/^\d+$/.test(kampanyaId || '')) {
+        const ilac = await Api.get(`/api/kampanyalar/${kampanyaId}/raf-etiketi`);
+        container.innerHTML = `<div class="card">
+          <div class="toolbar no-print"><a href="/#etiketler">Tüm raf etiketleri</a><div class="spacer"></div>
+            <button id="et-skt-yazdir">Yazdır</button>
+          </div>
+          <div id="etiket-sayfa" class="etiket-sayfa boyut-orta" style="--etiket-sutun:4">${etiketHtml(ilac)}</div>
+        </div>`;
+        container.querySelector('#et-skt-yazdir').addEventListener('click', () => window.print());
+        return;
+      }
       const yazma = ctx && ['admin', 'eczaci'].includes(ctx.user.rol);
       container.innerHTML = `
         ${yazma ? `<div class="card no-print" id="fl-kart" style="margin-bottom:14px">
@@ -81,10 +87,11 @@
             <label><input type="checkbox" id="et-degisen" style="width:auto" /> Yalnızca son
               <select id="et-gun" style="width:auto;display:inline-block"><option value="1">1</option><option value="7" selected>7</option><option value="30">30</option></select>
               günde fiyatı değişenler</label>
-            <div style="margin:8px 0"><button class="secondary" id="et-hepsi">Listedekilerin hepsini seç</button> <button class="secondary" id="et-temizle">Seçimi temizle</button></div>
+            <div style="margin:8px 0"><button class="secondary" id="et-hepsi">Sayfadakilerin hepsini seç</button> <button class="secondary" id="et-temizle">Seçimi temizle</button></div>
             <div class="tablo-kaydir" style="max-height:55vh;overflow-y:auto">
               <table><thead><tr><th></th><th>Ürün</th><th class="num">Fiyat</th><th class="num">Adet</th></tr></thead><tbody id="et-tbody"></tbody></table>
             </div>
+            <div class="toolbar"><button id="et-once" class="secondary">Önceki</button><span role="status" id="et-sayfa"></span><button id="et-sonra" class="secondary">Sonraki</button></div>
           </div>
           <div class="card">
             <div class="toolbar" style="margin:0 0 10px">
@@ -99,28 +106,48 @@
         </div>
       `;
 
-      const degisenleriYukle = async () => {
-        const rows = await Api.get('/api/ilaclar/fiyat-degisenler?gun=' + document.getElementById('et-gun').value);
-        degisenler = new Set(rows.map((r) => r.ilac_id));
+      let offset = 0;
+      let istek = 0;
+      const yukle = async (sayfa = 0) => {
+        const numara = ++istek;
+        const gun = container.querySelector('#et-gun').value;
+        const params = new URLSearchParams({
+          q: container.querySelector('#et-ara').value, urun_tipi: container.querySelector('#et-tip').value,
+          fiyat_gun: gun, limit: '100', offset: String(sayfa)
+        });
+        if (container.querySelector('#et-degisen').checked) params.set('degisen_gun', gun);
+        try {
+          const { satirlar, toplam } = await Api.get('/api/ilaclar/ara?' + params);
+          if (numara !== istek || !container.querySelector('#et-tbody')) return;
+          offset = sayfa;
+          ilaclar = satirlar;
+          container.querySelector('#et-once').disabled = offset === 0;
+          container.querySelector('#et-sonra').disabled = offset + 100 >= toplam;
+          container.querySelector('#et-sayfa').textContent = toplam ? `${offset + 1}–${Math.min(offset + 100, toplam)} / ${toplam}` : '0 ürün';
+          listeCiz();
+        } catch (err) { UI.toast(err.message, 'error'); }
       };
-      ilaclar = await Api.get('/api/ilaclar');
-      await degisenleriYukle();
-      listeCiz();
+      let zaman;
+      container.querySelector('#et-ara').oninput = () => {
+        clearTimeout(zaman);
+        zaman = setTimeout(() => yukle(), 200);
+      };
+      for (const id of ['et-tip', 'et-degisen', 'et-gun']) container.querySelector('#' + id).onchange = () => yukle();
+      container.querySelector('#et-once').onclick = () => yukle(offset - 100);
+      container.querySelector('#et-sonra').onclick = () => yukle(offset + 100);
+      await yukle();
       onizlemeCiz();
-
-      document.getElementById('et-ara').addEventListener('input', listeCiz);
-      document.getElementById('et-tip').addEventListener('change', listeCiz);
-      document.getElementById('et-degisen').addEventListener('change', listeCiz);
-      document.getElementById('et-gun').addEventListener('change', async () => {
-        await degisenleriYukle();
-        listeCiz();
-      });
       document.getElementById('et-boyut').addEventListener('change', onizlemeCiz);
       document.getElementById('et-tbody').addEventListener('change', (e) => {
         const id = Number(e.target.dataset.id);
         if (e.target.classList.contains('et-sec')) {
-          if (e.target.checked) secim.set(id, Number(container.querySelector(`.et-adet[data-id="${id}"]`).value) || 1);
-          else secim.delete(id);
+          if (e.target.checked) {
+            secim.set(id, Number(container.querySelector(`.et-adet[data-id="${id}"]`).value) || 1);
+            seciliUrunler.set(id, ilaclar.find(i => i.id === id));
+          } else {
+            secim.delete(id);
+            seciliUrunler.delete(id);
+          }
         } else if (e.target.classList.contains('et-adet') && secim.has(id)) {
           secim.set(id, Math.min(99, Math.max(1, Number(e.target.value) || 1)));
         }
@@ -131,34 +158,44 @@
           cb.checked = true;
           const id = Number(cb.dataset.id);
           if (!secim.has(id)) secim.set(id, 1);
+          seciliUrunler.set(id, ilaclar.find(i => i.id === id));
         });
         onizlemeCiz();
       });
       document.getElementById('et-temizle').addEventListener('click', () => {
         secim.clear();
+        seciliUrunler.clear();
         listeCiz();
         onizlemeCiz();
       });
       // Fiyat listesi: PSF'si satis fiyatindan farkli urunler → uygula → etiket secimine ekle
-      const farklariCiz = async () => {
+      const farklariCiz = async (offset = 0) => {
         const hedef = document.getElementById('fl-farklar');
         if (!hedef) return;
-        const farklar = await Api.get('/api/fiyat-listesi/farklar');
+        const farklar = await Api.get('/api/fiyat-listesi/farklar?limit=100&offset=' + offset);
         hedef.innerHTML = farklar.length
-          ? `<p style="margin:0 0 6px"><b>${farklar.length} üründe</b> liste fiyatı satış fiyatından farklı.</p>
+          ? `<p style="margin:0 0 6px">Bu sayfada liste fiyatı farklı <b>${farklar.length} ürün</b>.</p>
             <div class="tablo-kaydir" style="max-height:40vh;overflow-y:auto"><table><thead><tr><th><input type="checkbox" id="fl-hepsi" checked style="width:auto" /></th><th>Ürün</th><th class="num">Satış</th><th class="num">Liste (PSF)</th><th class="num">Fark</th><th>Liste tarihi</th></tr></thead><tbody>
             ${farklar.map((f) => `<tr><td><input type="checkbox" class="fl-sec" value="${f.id}" checked style="width:auto" /></td><td>${UI.esc(f.ad)}</td><td class="num">${UI.tl(f.satis_fiyati)}</td><td class="num"><b>${UI.tl(f.liste_psf)}</b></td>
               <td class="num"><span class="badge ${f.fark > 0 ? 'warn' : 'ok'}">${f.fark > 0 ? '+' : ''}${UI.tl(f.fark)}${f.yuzde != null ? ` (%${f.yuzde.toLocaleString('tr-TR')})` : ''}</span></td><td>${UI.esc(f.tarih)}</td></tr>`).join('')}
             </tbody></table></div>
             <div style="margin-top:8px"><button id="fl-uygula">Seçilenleri satış fiyatına uygula ve etiketlerini seç</button></div>`
           : '<p class="form-ipucu" style="margin:0">Satış fiyatları yüklenen liste ile uyumlu.</p>';
+        hedef.insertAdjacentHTML('beforeend', `<div class="toolbar"><button class="secondary" id="fl-once" ${offset ? '' : 'disabled'}>Önceki</button><button class="secondary" id="fl-sonra" ${farklar.length === 100 ? '' : 'disabled'}>Sonraki</button></div>`);
+        const ac = (sayfa) => farklariCiz(sayfa).catch(err => UI.toast(err.message, 'error'));
+        hedef.querySelector('#fl-once').onclick = () => ac(offset - 100);
+        hedef.querySelector('#fl-sonra').onclick = () => ac(offset + 100);
       };
       const uygulandi = async (idler) => {
-        ilaclar = await Api.get('/api/ilaclar');
-        await degisenleriYukle();
-        for (const id of idler) secim.set(id, secim.get(id) || 1);
+        for (let i = 0; i < idler.length; i += 100) {
+          const { satirlar } = await Api.get('/api/ilaclar/ara?idler=' + idler.slice(i, i + 100).join(','));
+          for (const urun of satirlar) {
+            secim.set(urun.id, secim.get(urun.id) || 1);
+            seciliUrunler.set(urun.id, urun);
+          }
+        }
         document.getElementById('et-degisen').checked = true;
-        listeCiz();
+        await yukle();
         onizlemeCiz();
         await farklariCiz();
       };

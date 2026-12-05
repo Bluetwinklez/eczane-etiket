@@ -1,9 +1,9 @@
 const express = require('express');
 const { db } = require('../db');
 const { partiGiris } = require('../partiler');
-const { sendPdf, sendCsv, toCsv } = require('../export');
-// Modul nesnesi uzerinden cagrilir: testlerde gonderici degistirilebilir
-const bildirim = require('../bildirim');
+const { sendPdf } = require('../export');
+const { requireRole } = require('../auth');
+const depo = require('../depolar');
 const { stokYeterlilik } = require('../stokAnaliz');
 
 const { mevsimselTahmin } = require('../mevsimsel');
@@ -63,14 +63,14 @@ router.get('/', (req, res) => {
 });
 
 // Tedarikciye gonderilecek siparisin baslik ve kalemleri (PDF, CSV ve e-posta ortak)
-function siparisFormu(id) {
+function siparisFormu(id, sube) {
   const siparis = db
     .prepare(
       `SELECT s.*, t.firma_adi, t.telefon AS tedarikci_tel, t.email AS tedarikci_email, sb.ad AS sube_adi, sb.telefon AS sube_tel
        FROM siparisler s JOIN tedarikciler t ON t.id = s.tedarikci_id JOIN subeler sb ON sb.id = s.sube_id
-       WHERE s.id = ?`
+       WHERE s.id = ? AND (? IS NULL OR s.sube_id = ?)`
     )
-    .get(id);
+    .get(id, sube ?? null, sube ?? null);
   if (!siparis) return null;
   const kalemler = db
     .prepare(
@@ -80,30 +80,6 @@ function siparisFormu(id) {
     )
     .all(siparis.id);
   return { siparis, kalemler, toplam: Math.round(kalemler.reduce((t, k) => t + k.tutar, 0) * 100) / 100 };
-}
-
-// Depo B2B portallarinin "dosyadan siparis" ekranlari barkod + adet sutunlarini okur
-const CSV_SUTUNLARI = [
-  { alan: 'barkod', baslik: 'Barkod' },
-  { alan: 'ilac_adi', baslik: 'Ürün' },
-  { alan: 'istenen_adet', baslik: 'Adet' },
-  { alan: 'tahmini_birim_fiyat', baslik: 'Birim Fiyat' }
-];
-
-function epostaMetni(f) {
-  const { siparis, kalemler } = f;
-  return [
-    `Merhaba${siparis.firma_adi ? ' ' + siparis.firma_adi : ''},`,
-    '',
-    `${siparis.sube_adi} için sipariş #${siparis.id}:`,
-    '',
-    ...kalemler.map((k) => `${k.barkod || '-'}  ${k.ilac_adi}  x ${k.istenen_adet}`),
-    '',
-    `Toplam ${kalemler.reduce((t, k) => t + k.istenen_adet, 0)} kutu, ${kalemler.length} kalem.${siparis.notlar ? '\nNot: ' + siparis.notlar : ''}`,
-    'Barkod/adet listesi ektedir (CSV).',
-    '',
-    `İyi çalışmalar${siparis.sube_tel ? ' — ' + siparis.sube_tel : ''}`
-  ].join('\n');
 }
 
 // ---- Otomatik siparis onerisi: bitmek uzere olan urunler, en ucuza aldiginiz depoya gore gruplanir ----
@@ -208,35 +184,110 @@ router.get('/:id/form', (req, res) => {
 });
 
 router.get('/:id/csv', (req, res) => {
-  const f = siparisFormu(req.params.id);
+  const f = siparisFormu(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Sipariş bulunamadı' });
-  sendCsv(res, `siparis-${f.siparis.id}.csv`, f.kalemler, CSV_SUTUNLARI);
+  const dosya = depo.csv.siparisGonder(f);
+  res.attachment(dosya.ad).type('text/csv').send(dosya.icerik);
 });
 
-// Siparisi tedarikcinin e-postasina CSV ekiyle gonderir. SMTP yoksa e-posta programinda acilacak mailto baglantisi doner.
 router.post('/:id/eposta', async (req, res) => {
-  const f = siparisFormu(req.params.id);
+  const f = siparisFormu(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Sipariş bulunamadı' });
   if (!f.kalemler.length) return res.status(400).json({ error: 'Siparişte ürün yok' });
-  const adres = String((req.body && req.body.adres) || f.siparis.tedarikci_email || '').trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adres)) return res.status(400).json({ error: 'Tedarikçinin geçerli bir e-posta adresi yok' });
-  const konu = `Sipariş #${f.siparis.id} — ${f.siparis.sube_adi}`;
-  const metin = epostaMetni(f);
-  const sonuc = { adres, konu, metin, mailto: `mailto:${encodeURIComponent(adres)}?subject=${encodeURIComponent(konu)}&body=${encodeURIComponent(metin)}` };
-  if (!bildirim.smtpYapilandirilmisMi()) return res.json({ ...sonuc, durum: 'simule' });
+  let sonuc;
   try {
-    await bildirim.getTransporter().sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: adres,
-      subject: konu,
-      text: metin,
-      attachments: [{ filename: `siparis-${f.siparis.id}.csv`, content: '\ufeff' + toCsv(f.kalemler, CSV_SUTUNLARI), contentType: 'text/csv; charset=utf-8' }]
-    });
+    sonuc = await depo.eposta.siparisGonder(f, { adres: req.body?.adres });
   } catch (err) {
     return res.status(502).json({ error: `E-posta gönderilemedi: ${String(err.message).slice(0, 200)}` });
   }
-  if (f.siparis.durum === 'beklemede') db.prepare("UPDATE siparisler SET durum = 'gonderildi' WHERE id = ?").run(f.siparis.id);
-  res.json({ ...sonuc, durum: 'gonderildi' });
+  if (sonuc.durum === 'gecersiz') return res.status(400).json({ error: sonuc.hata });
+  if (sonuc.durum === 'gonderildi' && f.siparis.durum === 'beklemede') {
+    db.prepare("UPDATE siparisler SET durum = 'gonderildi' WHERE id = ? AND durum = 'beklemede'").run(f.siparis.id);
+  }
+  res.json(sonuc);
+});
+
+const fabrikalar = (req) => req.app.locals.depoAdaptorlari || {};
+
+router.get('/depolar', (req, res) => {
+  const tedarikciler = db.prepare('SELECT id, firma_adi FROM tedarikciler ORDER BY firma_adi').all();
+  res.json(tedarikciler.map((t) => ({ ...t, ...depo.yetenekler(t.id, fabrikalar(req)) })));
+});
+
+router.put('/depolar/:id/ayar', requireRole('admin'), (req, res) => {
+  const t = db.prepare('SELECT id FROM tedarikciler WHERE id=?').get(req.params.id);
+  if (!t) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
+  try {
+    depo.ayarla(t.id, req.body, fabrikalar(req));
+    res.json(depo.yetenekler(t.id, fabrikalar(req)));
+  } catch (err) {
+    res.status(400).json({ error: err instanceof depo.DepoHatasi ? err.message : 'Depo ayarı kaydedilemedi' });
+  }
+});
+
+router.post('/depolar/:id/fiyat-stok', async (req, res) => {
+  const { ilac_idler } = req.body;
+  if (!Array.isArray(ilac_idler) || !ilac_idler.length || ilac_idler.length > 100 || ilac_idler.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
+    return res.status(400).json({ error: '1–100 arası geçerli ürün seçin.' });
+  }
+  const tedarikci = db.prepare('SELECT id FROM tedarikciler WHERE id=?').get(req.params.id);
+  if (!tedarikci) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
+  const adap = depo.adaptor(tedarikci.id, fabrikalar(req));
+  if (!adap?.fiyatStokSorgula) return res.status(409).json({ error: 'Bu depo canlı fiyat ve stok sorgusunu desteklemiyor.' });
+  const idler = [...new Set(ilac_idler)];
+  const urunler = db.prepare(`SELECT id, barkod FROM ilaclar WHERE id IN (${idler.map(() => '?').join(',')}) AND barkod IS NOT NULL`).all(...idler);
+  const barkodlar = [...new Set(urunler.map((u) => u.barkod).filter(Boolean))];
+  try {
+    const teklifler = barkodlar.length ? await adap.fiyatStokSorgula(barkodlar) : [];
+    const fiyatlar = new Map((Array.isArray(teklifler) ? teklifler : []).filter((t) => t && barkodlar.includes(t.barkod)).map((t) => [t.barkod,t]));
+    res.json(urunler.map(({ id, barkod }) => {
+      const teklif = fiyatlar.get(barkod);
+      return { ilac_id: id, barkod, fiyat: Number.isFinite(teklif?.fiyat) && teklif.fiyat >= 0 ? Number(teklif.fiyat.toFixed(2)) : null,
+        stok: Number.isSafeInteger(teklif?.stok) && teklif.stok >= 0 ? teklif.stok : null };
+    }));
+  } catch {
+    res.status(502).json({ error: 'Depodan fiyat ve stok bilgisi alınamadı.' });
+  }
+});
+
+const surenDepoSiparisleri = new Set();
+router.post('/:id/depo-gonder', async (req, res) => {
+  const f = siparisFormu(req.params.id, req.user.sube_id);
+  if (!f) return res.status(404).json({ error: 'Sipariş bulunamadı' });
+  const id = f.siparis.id;
+  if (f.siparis.depo_siparis_no) return res.json({ durum: 'gonderildi', siparis_no: f.siparis.depo_siparis_no });
+  if (f.siparis.durum !== 'beklemede' || !f.kalemler.length) return res.status(409).json({ error: 'Gönderilebilir bir sipariş bulunamadı.' });
+  if (surenDepoSiparisleri.has(id)) return res.status(409).json({ error: 'Sipariş zaten gönderiliyor.' });
+  const adap = depo.adaptor(f.siparis.tedarikci_id, fabrikalar(req));
+  if (!adap?.siparisGonder) return res.status(409).json({ error: 'Depo gönderim için yapılandırılmamış.' });
+  surenDepoSiparisleri.add(id);
+  try {
+    const sonuc = await adap.siparisGonder(f, { tekrarAnahtari: `eczam-${f.siparis.sube_id}-${id}` });
+    if (sonuc.durum === 'gonderildi') {
+      const no = typeof sonuc.siparis_no === 'string' && sonuc.siparis_no.length <= 120 ? sonuc.siparis_no : null;
+      db.prepare("UPDATE siparisler SET durum='gonderildi', depo_siparis_no=? WHERE id=? AND durum='beklemede'").run(no, id);
+      return res.json({ durum: 'gonderildi', siparis_no: no });
+    }
+    if (sonuc.durum === 'gecersiz') return res.status(400).json({ error: 'Depo sipariş bilgilerini kabul etmedi.' });
+    res.json({ durum: sonuc.durum, mailto: sonuc.mailto, csv: sonuc.durum === 'dosya' ? `/api/siparisler/${id}/csv` : undefined });
+  } catch {
+    res.status(502).json({ error: 'Siparişin depoya gönderildiği doğrulanamadı.' });
+  } finally {
+    surenDepoSiparisleri.delete(id);
+  }
+});
+
+router.get('/:id/depo-durum', async (req, res) => {
+  const f = siparisFormu(req.params.id, req.user.sube_id);
+  if (!f) return res.status(404).json({ error: 'Sipariş bulunamadı' });
+  const adap = depo.adaptor(f.siparis.tedarikci_id, fabrikalar(req));
+  if (!adap?.durumSorgula || !f.siparis.depo_siparis_no) return res.status(409).json({ error: 'Bu sipariş için depodan durum alınamıyor.' });
+  try {
+    const r = await adap.durumSorgula(f.siparis.depo_siparis_no);
+    res.json({ durum: String(r?.durum || 'bilinmiyor').slice(0, 120) });
+  } catch {
+    res.status(502).json({ error: 'Sipariş durumu depodan alınamadı.' });
+  }
 });
 
 router.get('/:id', (req, res) => {

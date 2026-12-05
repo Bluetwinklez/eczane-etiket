@@ -111,7 +111,7 @@ async function gonder(adres, icerik, transporter) {
         secure: process.env.SMTP_SECURE === 'true',
         auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
       });
-    await t.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER || 'eczam@localhost', to: adres, subject: icerik.konu, text: icerik.metin, html: icerik.html });
+    await t.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER || 'eczam@localhost', to: adres, subject: icerik.konu, text: icerik.metin, html: icerik.html, attachments: icerik.ekler });
     return { durum: 'gonderildi' };
   } catch (err) {
     return { durum: 'hata', mesaj: String(err.message).slice(0, 300) };
@@ -135,8 +135,14 @@ async function zamaniGeldiyseGonder(simdi = yerelSimdi(), transporter) {
 }
 
 function gunSonuZamanlayiciBaslat() {
-  if (process.env.ECZANEM_GUN_SONU === '0') return null;
-  const z = setInterval(() => zamaniGeldiyseGonder().catch((err) => console.error('Gün sonu özeti gönderilemedi:', err.message)), 5 * 60 * 1000);
+  const epostaAcik = process.env.ECZANEM_GUN_SONU !== '0';
+  const push = require('./push');
+  if (!epostaAcik && !push.apnsAyar()) return null;
+  const z = setInterval(() => {
+    const simdi = yerelSimdi();
+    if (epostaAcik) zamaniGeldiyseGonder(simdi).catch((err) => console.error('Gün sonu özeti gönderilemedi:', err.message));
+    push.zamanliPush(simdi, ayarlariOku().saat).catch(() => console.error('Zamanlı telefon bildirimi gönderilemedi'));
+  }, 5 * 60 * 1000);
   z.unref();
   return z;
 }

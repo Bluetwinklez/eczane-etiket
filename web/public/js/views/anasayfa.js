@@ -556,10 +556,16 @@ const AnaSayfaView = (() => {
       /* depolama yok */
     }
     const kutu = document.createElement('div');
-    if (y.durum === 'kritik')
-      kutu.innerHTML += `<div class="card" style="border-left:4px solid var(--danger);margin-bottom:14px"><b>⚠️ Yedekleme sorunu:</b> ${
-        !y.otomatik_acik ? 'Otomatik yedek kapalı.' : !y.son ? 'Henüz hiç yedek alınmadı.' : y.gecerli === false ? 'Son yedek dosyası okunamıyor.' : `Son yedek ${y.yas_saat} saat önce alındı.`
-      }${y.hata ? ` Son hata: ${UI.esc(y.hata.mesaj)}.` : ''} <a href="#yedekleme">Yedekleme sayfasına git →</a></div>`;
+    if (y.durum === 'kritik') {
+      const testHatasi = y.son_geri_yukleme_testi?.basarili === false ? y.son_geri_yukleme_testi.hata : '';
+      const mesaj = testHatasi ? `Geri yükleme testi başarısız: ${testHatasi}`
+        : !y.otomatik_acik ? 'Otomatik yedek kapalı.'
+          : !y.son ? 'Henüz hiç yedek alınmadı.'
+            : y.gecerli === false ? 'Son yedek dosyası okunamıyor.'
+              : `Son yedek ${y.yas_saat} saat önce alındı.`;
+      kutu.innerHTML += `<div class="card" style="border-left:4px solid var(--danger);margin-bottom:14px"><b>⚠️ Yedekleme sorunu:</b> ${UI.esc(mesaj)}
+        ${y.hata ? ` Son hata: ${UI.esc(y.hata.mesaj)}.` : ''} <a href="#sistem">Yedek sağlığına git →</a></div>`;
+    }
     if (k.tamamlanan < k.toplam && !gizli) {
       const yuzde = Math.round((k.tamamlanan / k.toplam) * 100);
       kutu.innerHTML += `<div class="card kurulum-karti" style="margin-bottom:14px">

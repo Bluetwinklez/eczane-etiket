@@ -5,6 +5,7 @@ const sharedScripts = {
   'api.js': 'Api',
   'app.js': ['CURRENT_USER', 'rotayiRenderEt'],
   'ui.js': 'UI',
+  'web-dil.js': 'WebDil',
   'ikonlar.js': 'Ikon',
   'views/anasayfa.js': 'AnaSayfaView',
   'sistemAraclari.js': 'SistemAraclari',
@@ -15,7 +16,7 @@ export default [
   { ignores: ['public/mobil/vendor/**'] },
   js.configs.recommended,
   {
-    files: ['server/**/*.js', 'tests/**/*.js'],
+    files: ['server/**/*.js', 'tests/**/*.js', 'e2e/**/*.js', 'e2e/**/*.cjs', 'playwright.config.js'],
     languageOptions: { sourceType: 'commonjs', globals: globals.node }
   },
   {

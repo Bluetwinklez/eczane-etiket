@@ -127,13 +127,14 @@
       container.innerHTML = `
         <p class="form-ipucu" style="margin-top:0">Hesaplar yardımcıdır. Doz kararında ilacın KÜB'ü ve hekim/eczacı değerlendirmesi esastır; hazır ayarlardaki değerleri kendi kaynağınıza göre değiştirebilirsiniz.</p>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px">
-          ${KARTLAR.map((k) => `<div class="card"><h3 style="margin-top:0">${k.baslik}</h3><form data-kart="${k.id}" onsubmit="return false"><div class="form-grid">${k.form()}</div></form><div class="hs-sonuc" data-sonuc="${k.id}" style="margin-top:10px"></div></div>`).join('')}
+          ${KARTLAR.map((k) => `<div class="card"><h3 style="margin-top:0">${k.baslik}</h3><form data-kart="${k.id}"><div class="form-grid">${k.form()}</div></form><div class="hs-sonuc" data-sonuc="${k.id}" style="margin-top:10px"></div></div>`).join('')}
         </div>`;
       for (const k of KARTLAR) {
         const form = container.querySelector(`form[data-kart="${k.id}"]`);
         const hedef = container.querySelector(`[data-sonuc="${k.id}"]`);
         const guncelle = () => (hedef.innerHTML = k.hesapla(form));
         if (k.bagla) k.bagla(form);
+        form.addEventListener('submit', (e) => e.preventDefault());
         form.addEventListener('input', guncelle);
         form.addEventListener('change', guncelle);
         guncelle();

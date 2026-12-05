@@ -76,7 +76,7 @@ function oturumAnahtari() {
 
 // Express 4 varsayılanlarını mevcut API istemcileri için koru.
 app.set('query parser', 'extended');
-app.set('trust proxy', process.env.TRUST_PROXY === '1');
+app.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
 app.disable('x-powered-by');
 // Metin yanitlari (HTML, JS, CSS, JSON) sikistirilir; SSE akislarina dokunulmaz
 app.use(require('compression')({ filter: (req, res) => !/text\/event-stream/.test(String(res.getHeader('Content-Type') || '')) && require('compression').filter(req, res) }));
@@ -85,17 +85,16 @@ app.use(require('compression')({ filter: (req, res) => !/text\/event-stream/.tes
 app.use((req, res, next) => {
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('X-Frame-Options', 'SAMEORIGIN');
-  res.set('Content-Security-Policy', "frame-ancestors 'self'");
+  // OCR iscisinin WebAssembly derlemesine yalnizca kendi kaynak yanitinda izin verilir.
+  const scriptSrc = req.path === '/ocr/worker.min.js' ? "script-src 'self' 'wasm-unsafe-eval'" : "script-src 'self'";
+  res.set('Content-Security-Policy', [
+    "default-src 'self'", scriptSrc, "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:", "connect-src 'self'", "object-src 'none'",
+    "frame-ancestors 'self'", "base-uri 'self'", "form-action 'self'"
+  ].join('; '));
   res.set('Referrer-Policy', 'same-origin');
   res.set('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
-  if (process.env.COOKIE_SECURE === '1') res.set('Strict-Transport-Security', 'max-age=15552000');
-  next();
-});
-// Fatura sayfa fotograflari kendi (daha buyuk) sinirlariyla routes/faturalar.js'te okunur
-const genelJson = express.json({ limit: '10mb' });
-app.use((req, res, next) => (req.method === 'POST' && req.path === '/api/faturalar' ? next() : genelJson(req, res, next)));
-app.use((req, res, next) => {
-  req.body ??= {};
+  if (req.secure) res.set('Strict-Transport-Security', 'max-age=15552000');
   next();
 });
 app.use(
@@ -114,19 +113,39 @@ app.use(
   })
 );
 
+app.use('/api', require('./apiSinirlayici').sinirlayiciOlustur());
+// Fatura sayfa fotograflari kendi (daha buyuk) sinirlariyla routes/faturalar.js'te okunur
+const genelJson = express.json({ limit: '10mb' });
+app.use((req, res, next) => {
+  // Hasta istek formu kendi kucuk govde siniriyla routes/hastaIstek.js'te okunur
+  if (req.method === 'POST' && (req.path === '/api/faturalar' || req.path.startsWith('/api/hasta-istek/') || /^\/api\/kalite\/sensor\/?$/.test(req.path))) return next();
+  genelJson(req, res, next);
+});
+app.use((req, res, next) => {
+  req.body ??= {};
+  next();
+});
+
 app.use(require('./demoSpaces'));
 app.use(require('./mobileIdempotency'));
+// Hasta formuna girilen kisisel bilgiler ve takip numarasi genel islem kaydina yazilmaz.
+app.use('/api/hasta-istek', require('./routes/hastaIstek'));
+app.use('/api/kalite/sensor', require('./routes/sogukSensor'));
 app.use('/api', islemKaydiMiddleware);
 app.use('/api/medula-kopru', require('./routes/medulaKopru'));
 app.use('/api/auth', authRoutes);
 app.use('/api/ilaclar', requireLogin, ilaclarRoutes);
 app.use('/api/satislar', requireLogin, satislarRoutes);
+const kvkk = require('./routes/kvkk');
+app.use('/api/musteriler/kvkk', requireLogin, requireRole('admin'), kvkk.router);
 app.use('/api/musteriler', requireLogin, musterilerRoutes);
+app.get('/kvkk-aydinlatma.html', kvkk.aydinlatma);
 app.use('/api/tedarikciler', requireLogin, tedarikcilerRoutes);
 app.use('/api/raporlar', requireLogin, requireRole('admin', 'eczaci'), raporlarRoutes);
 app.use('/api/kullanicilar', requireLogin, requireRole('admin'), kullanicilarRoutes);
 app.use('/api/subeler', requireLogin, subelerRoutes);
 app.use('/api/bildirimler', requireLogin, bildirimlerRoutes);
+app.use('/api/bildirim-cihazlari', requireLogin, require('./routes/bildirimCihazlari'));
 app.use('/api/yedekleme', requireLogin, requireRole('admin'), yedeklemeRoutes);
 app.use('/api/kasa-kapanislari', requireLogin, kasaKapanislariRoutes);
 app.use('/api/giderler', requireLogin, requireRole('admin', 'eczaci'), giderlerRoutes);
@@ -139,6 +158,7 @@ app.use('/api/fiyat-listesi', requireLogin, fiyatListesiRoutes);
 app.use('/api/depo-iade', requireLogin, depoIadeRoutes);
 app.use('/api/e-arsiv', requireLogin, eArsivRoutes);
 app.use('/api/gun-sonu', requireLogin, gunSonuRoutes);
+app.use('/api/aylik-rapor', requireLogin, requireRole('admin'), require('./routes/aylikRapor'));
 // Musteri ekrani: canli akis girissiz (gizli anahtarla), kasa tarafi girisli
 app.use('/api/musteri-ekrani/akis', musteriEkrani.akis);
 app.use('/api/musteri-ekrani', ...musteriEkrani.kasa);
