@@ -4,6 +4,7 @@ const WebDil = (() => {
   const EN = {
     "Hızlı satış penceresini aç (F9)": "Open quick sale (F9)",
     "Çek / Senet": "Cheques / Notes",
+    "Medula & İTS Bağlantısı": "Medula & ITS Connection",
     "Çek / Senet Takibi": "Cheque and Note Tracking",
     "Reçete Kayıt Defteri": "Prescription Register",
     "Doktor Bazında Reçete Raporu": "Prescriptions by Doctor",

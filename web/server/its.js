@@ -44,11 +44,24 @@ function ilacBul(k) {
     .find((i) => gtinAnahtar(i.barkod) === anahtar) || null;
 }
 
-function hareketYaz({ subeId, tip, k, ilacId, satisId, malKabulId, iadeId, kullaniciId }) {
-  db.prepare(
+// ITS'ye gidecek bildirim turu: mal kabul -> alim, elden satis -> satis, satis iadesi -> satis iptal.
+// SGK (Medula) satislarinin karekod bildirimini Medula yapar; burada kuyruga alinmaz.
+const ITS_TIPI = { giris: 'alim', satis: 'satis', iade: 'satis_iptal' };
+
+function hareketYaz({ subeId, tip, k, ilacId, satisId, malKabulId, iadeId, kullaniciId, itsBildir = true }) {
+  const hareketId = db.prepare(
     `INSERT INTO karekod_hareketleri (sube_id, tip, ilac_id, gtin, seri_no, parti_no, skt, satis_id, mal_kabul_id, iade_id, kullanici_id)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(subeId, tip, ilacId || null, k.gtin, k.seri_no, k.parti_no || null, k.skt || null, satisId || null, malKabulId || null, iadeId || null, kullaniciId || null);
+  ).run(subeId, tip, ilacId || null, k.gtin, k.seri_no, k.parti_no || null, k.skt || null, satisId || null, malKabulId || null, iadeId || null, kullaniciId || null).lastInsertRowid;
+  if (!itsBildir) return;
+  if (satisId && (tip === 'satis' || tip === 'iade')) {
+    const s = db.prepare('SELECT sgk_recete, tarih FROM satislar WHERE id = ?').get(satisId);
+    if (s && s.sgk_recete) return;
+  }
+  require('./kamu/its').kuyrugaEkle({
+    subeId, tip: ITS_TIPI[tip], k, satisId, hareketId,
+    belge: tip === 'satis' && satisId ? { DN: 'S' + satisId, DD: require('./zaman').yerelGun() } : null
+  });
 }
 
 module.exports = { TIP_ADI, gtinAnahtar, kodlariCoz, seriDurumu, ilacBul, hareketYaz };

@@ -1,0 +1,178 @@
+// Medula & ITS baglantisi: ayarlar, gunun Medula recetelerini alma, ITS bildirim kuyrugu
+(function () {
+  const MOD_ADI = { kapali: 'Kapalı', deneme: 'Deneme (bağlanmadan)', test: 'SGK test sunucusu', canli: 'Canlı' };
+  const DURUM = {
+    bekliyor: '<span class="badge muted">Bekliyor</span>', gonderildi: '<span class="badge ok">Gönderildi</span>',
+    hata: '<span class="badge warn">Hata</span>', reddedildi: '<span class="badge danger">Reddedildi</span>'
+  };
+
+  const view = {
+    async render(container, ctx) {
+      const admin = ctx && ctx.user.rol === 'admin';
+      const d = await Api.get('/api/kamu/durum');
+      const m = d.medula;
+      const i = d.its;
+      const secenek = (liste, secili) => liste.map((k) => `<option value="${k}" ${k === secili ? 'selected' : ''}>${MOD_ADI[k]}</option>`).join('');
+      const kimlikNotu = (var_, adlar) => var_
+        ? '<span class="badge ok">Kullanıcı adı/şifre ayarlı</span>'
+        : `<span class="badge muted">Kullanıcı adı/şifre yok</span> <small>Sunucunun .env dosyasına ${adlar} girin (şifre programa ve yedeklere yazılmaz).</small>`;
+      container.innerHTML = `
+        <div class="card">
+          <h3>💊 Medula (SGK) — günün reçeteleri</h3>
+          <p class="form-ipucu">Medula'ya girdiğiniz reçeteler (ilaç, adet, tutar, karekod) SGK'nın resmi "Eczane Stok Bilgileri" servisinden alınır; her reçete satış olarak kaydedilir ve stoktan düşer. Aynı reçete iki kez alınmaz.</p>
+          <p>Durum: <b>${MOD_ADI[m.mod]}</b> · Eczane kodu: <b>${UI.esc(m.eczane_kodu || '-')}</b> · ${kimlikNotu(m.kimlik_var, 'MEDULA_KULLANICI ve MEDULA_SIFRE')}</p>
+          ${admin ? `<form id="md-ayar" class="form-grid">
+            <div><label>Bağlantı</label><select name="mod">${secenek(['kapali', 'deneme', 'test', 'canli'], m.mod)}</select></div>
+            <div><label>Medula eczane kodu</label><input name="eczane_kodu" value="${UI.esc(m.eczane_kodu)}" maxlength="8" inputmode="numeric" /></div>
+            <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" name="otomatik" style="width:auto" ${m.otomatik ? 'checked' : ''} /> Gün içinde yarım saatte bir kendiliğinden al</label></div>
+            <div style="align-self:end"><button type="submit">Kaydet</button></div>
+          </form>` : ''}
+          <div class="toolbar" style="margin-top:8px"><input type="date" id="md-tarih" value="${new Date().toISOString().slice(0, 10)}" style="width:auto" />
+            <button id="md-al" ${m.hazir ? '' : 'disabled'}>Reçeteleri al</button>
+            <span class="form-ipucu" id="md-son">${m.son ? `Son: ${new Date(m.son.zaman).toLocaleString('tr-TR')} · ${m.son.aktarilan} yeni reçete` : ''}</span></div>
+          <div id="md-sonuc"></div>
+          <div class="tablo-kaydir"><table><thead><tr><th>Reçete No</th><th>Tarih</th><th>Tür</th><th>İlaçlar</th><th class="num">Tutar</th><th class="num">Katılım payı</th><th>Satış</th></tr></thead><tbody id="md-liste"></tbody></table></div>
+        </div>
+
+        <div class="card">
+          <h3>📦 İTS (İlaç Takip Sistemi) bildirimleri</h3>
+          <p class="form-ipucu">Karekod okutarak yaptığınız mal kabul (alım), elden satış ve satış iadesi (satış iptali) kendiliğinden İTS'ye bildirilir. SGK reçeteli satışların bildirimini Medula yapar. Hatalılar artan aralıkla tekrar denenir; reddedilenler aşağıda listelenir.</p>
+          <p>Durum: <b>${MOD_ADI[i.mod]}</b> · GLN: <b>${UI.esc(i.gln || '-')}</b> · ${kimlikNotu(i.kimlik_var, 'ITS_KULLANICI ve ITS_SIFRE')}
+            ${i.mod === 'canli' && i.eksik_adres.length ? `<br><span class="badge warn">Servis adresi eksik: ${i.eksik_adres.map((t) => UI.esc(d.its_servisleri[t])).join(', ')}</span>` : ''}</p>
+          <p>Kuyruk: ${['bekliyor', 'gonderildi', 'hata', 'reddedildi'].map((k) => `${DURUM[k]} ${i.kuyruk[k] || 0}`).join(' · ')}</p>
+          ${admin ? `<details><summary>İTS ayarları</summary>
+            <form id="its-ayar" class="form-grid" style="margin-top:8px">
+              <div><label>Bağlantı</label><select name="mod">${secenek(['kapali', 'deneme', 'canli'], i.mod)}</select></div>
+              <div><label>Eczane GLN</label><input name="gln" value="${UI.esc(i.gln)}" maxlength="13" inputmode="numeric" /></div>
+              <div><label>Elden satış GLN (İTS'nin verdiği)</label><input name="elden_gln" value="${UI.esc(i.elden_gln)}" maxlength="13" inputmode="numeric" /></div>
+              ${Object.entries(d.its_servisleri).map(([t, ad]) => `<div><label>${UI.esc(ad)} servis adresi</label><input name="adres_${t}" value="${UI.esc(i.adresler[t] || '')}" placeholder="https://..." /></div>`).join('')}
+              <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" name="b_alim" style="width:auto" ${i.bildirimler.alim ? 'checked' : ''} /> Mal kabulü bildir</label></div>
+              <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" name="b_satis" style="width:auto" ${i.bildirimler.satis ? 'checked' : ''} /> Elden satışı bildir</label></div>
+              <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" name="b_satis_iptal" style="width:auto" ${i.bildirimler.satis_iptal ? 'checked' : ''} /> Satış iadesini bildir</label></div>
+              <div style="align-self:end"><button type="submit">Kaydet</button></div>
+            </form>
+            <p class="form-ipucu">Servis adresleri, İTS'nin eczanenize verdiği web servis (WSDL) adresleridir; Botanik/Eczanem gibi programların ayarlarında da aynı adresler bulunur.</p>
+          </details>` : ''}
+          <details style="margin-top:8px"><summary>Elle bildirim (depoya iade, eczaneye devir, deaktivasyon)</summary>
+            <form id="its-elle" class="form-grid" style="margin-top:8px">
+              <div><label>Tür</label><select name="tip"><option value="iade">Depoya iade</option><option value="devir">Başka eczaneye devir</option><option value="deaktivasyon">Deaktivasyon (imha/kayıp)</option></select></div>
+              <div><label>Karşı GLN</label><input name="togln" maxlength="13" inputmode="numeric" /></div>
+              <div><label>Sebep kodu (deaktivasyon)</label><input name="ds" maxlength="2" inputmode="numeric" /></div>
+              <div><label>Açıklama</label><input name="aciklama" maxlength="100" /></div>
+              <div style="grid-column:1/-1"><label>Karekodlar (her satıra bir kutu)</label><textarea name="karekodlar" rows="4"></textarea></div>
+              <div><button type="submit">Kuyruğa ekle</button></div>
+            </form>
+          </details>
+          <div class="toolbar" style="margin-top:8px"><select id="its-filtre"><option value="">Tümü</option><option value="hata">Hatalı</option><option value="reddedildi">Reddedilen</option><option value="bekliyor">Bekleyen</option></select>
+            <div class="spacer"></div><button class="secondary" id="its-gonder" ${i.mod === 'kapali' ? 'disabled' : ''}>Şimdi gönder</button></div>
+          <div class="tablo-kaydir"><table><thead><tr><th>Zaman</th><th>Tür</th><th>Ürün</th><th>Seri no</th><th>Durum</th><th>Açıklama</th><th></th></tr></thead><tbody id="its-liste"></tbody></table></div>
+        </div>`;
+
+      const receteleriCiz = async () => {
+        const liste = await Api.get('/api/kamu/medula/receteler');
+        const hedef = container.querySelector('#md-liste');
+        if (!hedef) return;
+        hedef.innerHTML = liste.length
+          ? liste.map((r) => `<tr${r.silindi ? ' style="opacity:.6"' : ''}><td>${UI.esc(r.recete_no)}${r.silindi ? ' <span class="badge danger">Medula\'da silindi — satışı iade edin</span>' : ''}</td>
+              <td>${UI.esc(r.alim_tarihi || '')}</td><td>${UI.esc(UI.RECETE_TURLERI?.[r.recete_turu] || r.recete_turu || '')}</td><td>${UI.esc(r.ilaclar || '')}</td>
+              <td class="num">${UI.tl(r.toplam)}</td><td class="num">${UI.tl(r.katilim_payi)}</td><td>${r.satis_id ? '#' + r.satis_id : '-'}</td></tr>`).join('')
+          : '<tr><td colspan="7" class="empty-state">Henüz Medula reçetesi alınmadı</td></tr>';
+      };
+      const kuyrukCiz = async () => {
+        const f = container.querySelector('#its-filtre');
+        if (!f) return;
+        const liste = await Api.get('/api/kamu/its/kuyruk' + (f.value ? '?durum=' + f.value : ''));
+        const hedef = container.querySelector('#its-liste');
+        if (!hedef) return;
+        hedef.innerHTML = liste.length
+          ? liste.map((b) => `<tr><td>${UI.esc(String(b.olusturma).slice(0, 16))}</td><td>${UI.esc(b.tip_adi)}</td><td>${UI.esc(b.ilac_adi || b.gtin)}</td><td>${UI.esc(b.seri_no)}</td>
+              <td>${DURUM[b.durum]}</td><td><small>${UI.esc(b.son_hata || (b.bildirim_no ? 'Bildirim no ' + b.bildirim_no : ''))}</small></td>
+              <td class="actions-col">${['hata', 'reddedildi'].includes(b.durum) ? `<button type="button" class="secondary" data-its-tekrar="${b.id}">Tekrar dene</button>` : ''}</td></tr>`).join('')
+          : '<tr><td colspan="7" class="empty-state">Kayıt yok</td></tr>';
+        hedef.querySelectorAll('[data-its-tekrar]').forEach((btn) => btn.addEventListener('click', async () => {
+          try {
+            await Api.post(`/api/kamu/its/${btn.dataset.itsTekrar}/tekrar`);
+            await kuyrukCiz();
+          } catch (err) {
+            UI.toast(err.message, 'error');
+          }
+        }));
+      };
+
+      const yenidenCiz = () => view.render(container, ctx).catch((err) => UI.toast(err.message, 'error'));
+      container.querySelector('#md-ayar')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        try {
+          await Api.put('/api/kamu/medula/ayar', { mod: f.mod.value, eczane_kodu: f.eczane_kodu.value, otomatik: f.otomatik.checked });
+          UI.toast('Medula ayarı kaydedildi', 'success');
+          yenidenCiz();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+      container.querySelector('#its-ayar')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        const adresler = Object.fromEntries(Object.keys(d.its_servisleri).map((t) => [t, f['adres_' + t].value]));
+        try {
+          await Api.put('/api/kamu/its/ayar', {
+            mod: f.mod.value, gln: f.gln.value, elden_gln: f.elden_gln.value, adresler,
+            bildirimler: { alim: f.b_alim.checked, satis: f.b_satis.checked, satis_iptal: f.b_satis_iptal.checked }
+          });
+          UI.toast('İTS ayarı kaydedildi', 'success');
+          yenidenCiz();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+      container.querySelector('#md-al').addEventListener('click', async (e) => {
+        const btn = e.target;
+        btn.disabled = true;
+        btn.textContent = 'Alınıyor…';
+        try {
+          const r = await Api.post('/api/kamu/medula/esitle', { tarih: container.querySelector('#md-tarih').value });
+          const kutu = container.querySelector('#md-sonuc');
+          if (kutu) kutu.innerHTML = `<p class="form-ipucu"><b>${r.recete_sayisi}</b> reçete okundu: <b>${r.aktarilan}</b> yeni satış, ${r.atlanan} zaten alınmıştı${r.yeni_kart ? `, ${r.yeni_kart} yeni ilaç kartı açıldı` : ''}.
+            ${r.stok_yetersiz.length ? `<br><span class="badge warn">Stokta görünmeyen: ${r.stok_yetersiz.map((s) => UI.esc(`${s.ilac} (${s.eksik})`)).join(', ')} — sayım önerilir</span>` : ''}
+            ${r.silinen.length ? `<br><span class="badge danger">Medula'da silinen reçete: ${r.silinen.map((s) => UI.esc(s.recete_no)).join(', ')}</span>` : ''}
+            ${r.uyari ? `<br>${UI.esc(r.uyari)}` : ''}</p>`;
+          await receteleriCiz();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Reçeteleri al';
+        }
+      });
+      container.querySelector('#its-elle').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        try {
+          const r = await Api.post('/api/kamu/its/bildirim', {
+            tip: f.tip.value, togln: f.togln.value, ds: f.ds.value, aciklama: f.aciklama.value,
+            karekodlar: f.karekodlar.value.split('\n').map((s) => s.trim()).filter(Boolean)
+          });
+          UI.toast(`${r.eklenen} kutu kuyruğa eklendi`, 'success');
+          f.reset();
+          await kuyrukCiz();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+      container.querySelector('#its-filtre').addEventListener('change', () => kuyrukCiz().catch((err) => UI.toast(err.message, 'error')));
+      container.querySelector('#its-gonder').addEventListener('click', async () => {
+        try {
+          const r = await Api.post('/api/kamu/its/gonder');
+          UI.toast(r.atlandi ? 'Gönderim zaten sürüyor' : `${r.basarili} başarılı, ${r.hatali} hatalı`, r.hatali ? 'error' : 'success');
+          await kuyrukCiz();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+      await Promise.all([receteleriCiz(), kuyrukCiz()]);
+    }
+  };
+
+  Views.kamuBaglanti = view;
+})();
