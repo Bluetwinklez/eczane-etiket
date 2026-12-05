@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
-const { dosyadanFatura } = require('../eFatura');
+const { dosyadanFatura, netBirim } = require('../eFatura');
 const { qrCoz, normalize, kontrolEt, yapayZekaIleOku } = require('../faturaOku');
 const { asistanEtkinMi } = require('../asistan');
 const { turBul } = require('../urunGorsel');
@@ -37,15 +37,6 @@ function sayfalar(id) {
 const faturaGetir = (id, subeId) => db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(id, subeId);
 const kalemlerGetir = (id) => db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira').all(id);
 const y2 = (n) => Math.round(n * 100) / 100;
-// Satirin iskonto dusulmus birim fiyati (KDV haric ve dahil)
-function netBirim(k) {
-  const adet = Number(k.miktar) || 0;
-  if (!(adet > 0)) return { haric: null, dahil: null };
-  const tutar = k.tutar !== null && k.tutar !== undefined ? k.tutar : k.birim_fiyat !== null ? k.birim_fiyat * adet * (1 - (k.iskonto_orani || 0) / 100) : null;
-  if (tutar === null) return { haric: null, dahil: null };
-  const kdv = k.kdv_tutari !== null && k.kdv_tutari !== undefined ? k.kdv_tutari : tutar * ((k.kdv_orani || 0) / 100);
-  return { haric: y2(tutar / adet), dahil: y2((tutar + kdv) / adet) };
-}
 // Katalogdaki urunle eslesen satirlara mevcut alis/satis fiyatini ve degisimi ekler
 function fiyatBilgisiEkle(kalemler) {
   const urun = db.prepare('SELECT alis_fiyati, satis_fiyati FROM ilaclar WHERE id = ?');
@@ -297,7 +288,7 @@ router.get('/', (req, res) => {
   const { where, p } = listeSorgusu(req);
   const satirlar = db
     .prepare(
-      `SELECT f.id, f.kaynak, f.klasorden, f.okuyan, f.durum, f.mal_kabul_id, f.tedarikci_ad, f.fatura_no, f.tarih, f.kdv_haric, f.kdv, f.toplam, f.para_birimi, f.sayfa_sayisi, f.olusturma,
+      `SELECT f.id, f.kaynak, f.klasorden, f.okuyan, f.durum, f.mal_kabul_id, f.siparis_id, f.tedarikci_ad, f.fatura_no, f.tarih, f.kdv_haric, f.kdv, f.toplam, f.para_birimi, f.sayfa_sayisi, f.olusturma,
               (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = f.id) AS kalem_sayisi
        FROM faturalar f WHERE ${where} ORDER BY COALESCE(f.tarih, date(f.olusturma)) DESC, f.id DESC LIMIT 500`
     )
@@ -321,7 +312,9 @@ function depoKarsilastirma(subeId, aralik) {
        SELECT k.ilac_id, i.ad, COALESCE(f.tedarikci_ad, 'Belirtilmemiş'), COALESCE(f.tarih, date(f.olusturma)),
               k.miktar, COALESCE(k.mf, 0), NULL, NULL, k.id
        FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id JOIN ilaclar i ON i.id = k.ilac_id
-       WHERE f.sube_id = ? AND f.mal_kabul_id IS NULL AND k.ilac_id IS NOT NULL AND k.miktar > 0 AND COALESCE(f.tarih, date(f.olusturma)) BETWEEN ? AND ?`
+       WHERE f.sube_id = ? AND f.mal_kabul_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM mal_kabulleri mk WHERE mk.fatura_id = f.id AND mk.sube_id = f.sube_id)
+       AND k.ilac_id IS NOT NULL AND k.miktar > 0 AND COALESCE(f.tarih, date(f.olusturma)) BETWEEN ? AND ?`
     )
     .all(subeId, bas, bit, subeId, bas, bit);
   // Faturadan gelen satirlarin birim maliyeti hesaplanir
@@ -436,7 +429,7 @@ router.get('/:id/mal-kabul-onizleme', (req, res) => {
   v.satirlar.forEach((s, i) => {
     if (!s.ilac_id && kalemler[i].ilac_id) s.ilac_id = kalemler[i].ilac_id;
   });
-  res.json(v);
+  res.json({ ...v, siparis_id: f.siparis_id });
 });
 
 router.get('/:id', (req, res) => {

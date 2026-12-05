@@ -16,6 +16,8 @@
   document.documentElement.lang = dil;
 
   const SOZLUK = {
+    'Bu kutu zaten sayıldı': 'This box was already counted',
+    'Seri numaralı sayım': 'Serial number count',
     "Telefon bildirimi kaydedilemedi.": "Could not register for phone notifications.",
     "Bildirim iznini iPhone Ayarları’ndan açın.": "Allow notifications in iPhone Settings.",
     "Bu iPhone’da bildirimleri aç": "Enable notifications on this iPhone",

@@ -153,6 +153,16 @@
           btn.textContent = 'Reçeteleri al';
         }
       });
+      let elleAc = false;
+      try {
+        elleAc = sessionStorage.getItem('eczam:its-elle') === '1';
+        sessionStorage.removeItem('eczam:its-elle');
+      } catch { /* Depolama kapali olabilir. */ }
+      if (elleAc) {
+        const elle = container.querySelector('#its-elle');
+        elle.closest('details').open = true;
+        elle.querySelector('textarea').focus();
+      }
       container.querySelector('#its-elle').addEventListener('submit', async (e) => {
         e.preventDefault();
         const f = e.target;
