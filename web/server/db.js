@@ -1249,4 +1249,14 @@ sutunEkleGerekirse('sicaklik_kayitlari', 'nem', 'REAL');
 db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sicaklik_sensor_tarih
   ON sicaklik_kayitlari (sensor_id, tarih) WHERE sensor_id IS NOT NULL`);
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS aylik_rapor_gonderimleri (
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    ay TEXT NOT NULL,
+    durum TEXT NOT NULL CHECK (durum IN ('gonderiliyor', 'gonderildi', 'hata', 'simule')),
+    son_deneme INTEGER NOT NULL,
+    PRIMARY KEY (sube_id, ay)
+  );
+`);
+
 module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, demoMetinleriniDuzelt };

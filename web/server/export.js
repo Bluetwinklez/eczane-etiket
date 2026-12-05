@@ -95,4 +95,11 @@ function pdfOlustur(title, rows, columns) {
   });
 }
 
-module.exports = { toCsv, sendCsv, sendPdf, pdfOlustur };
+// Akis olarak PDF (ornegin dogrudan yanita yazmak icin); belge sonlandirilmis dondurulur
+function pdfAkisi(title, rows, columns) {
+  const doc = tabloPdf(title, rows, columns);
+  doc.end();
+  return doc;
+}
+
+module.exports = { toCsv, sendCsv, sendPdf, pdfOlustur, pdfAkisi };

@@ -7,6 +7,7 @@ const { partileriEsitle } = require('./partiler');
 
 const TABLO_SIRASI = [
   'subeler',
+  'aylik_rapor_gonderimleri',
   'kullanicilar',
   'bildirim_cihazlari',
   'veri_tasima_profilleri',

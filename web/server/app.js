@@ -158,6 +158,7 @@ app.use('/api/fiyat-listesi', requireLogin, fiyatListesiRoutes);
 app.use('/api/depo-iade', requireLogin, depoIadeRoutes);
 app.use('/api/e-arsiv', requireLogin, eArsivRoutes);
 app.use('/api/gun-sonu', requireLogin, gunSonuRoutes);
+app.use('/api/aylik-rapor', requireLogin, requireRole('admin'), require('./routes/aylikRapor'));
 // Musteri ekrani: canli akis girissiz (gizli anahtarla), kasa tarafi girisli
 app.use('/api/musteri-ekrani/akis', musteriEkrani.akis);
 app.use('/api/musteri-ekrani', ...musteriEkrani.kasa);

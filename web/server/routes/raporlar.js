@@ -346,10 +346,8 @@ router.get('/stok-degeri', (req, res) => {
 });
 
 // 17. Personel satis performans raporu
-router.get('/personel-performans', (req, res) => {
-  const subeId = resolveSubeId(req, req.query.sube_id);
-  const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
-
+function personelPerformansi(subeId, baslangic, bitis) {
+  const { kosul, params } = tarihFiltresi(baslangic, bitis);
   let sql = `
     SELECT u.ad_soyad AS personel, u.rol,
            COUNT(sa.id) AS satis_adedi,
@@ -369,7 +367,11 @@ router.get('/personel-performans', (req, res) => {
   }
   sql += ' GROUP BY sa.kullanici_id ORDER BY toplam_ciro DESC';
 
-  const rows = db.prepare(sql).all(...params);
+  return db.prepare(sql).all(...params);
+}
+router.get('/personel-performans', (req, res) => {
+  const subeId = resolveSubeId(req, req.query.sube_id);
+  const rows = personelPerformansi(subeId, req.query.baslangic, req.query.bitis);
   cikisYap(req, res, 'personel-performans-raporu', 'Personel Satış Performans Raporu', rows, [
     { alan: 'personel', baslik: 'Personel' },
     { alan: 'rol', baslik: 'Rol' },
@@ -384,9 +386,8 @@ router.get('/personel-performans', (req, res) => {
 });
 
 // Urun bazinda kar: ciro, maliyet, kar, marj; zararina satilanlar en ustte
-router.get('/urun-kar', (req, res) => {
-  const subeId = resolveSubeId(req, req.query.sube_id);
-  const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
+function urunKar(subeId, baslangic, bitis) {
+  const { kosul, params } = tarihFiltresi(baslangic, bitis);
   let sql = `
     SELECT sk.ilac_id, MAX(sk.ilac_adi) AS ilac_adi, SUM(sk.adet) AS adet,
            ROUND(SUM(sk.ara_toplam), 2) AS ciro, ROUND(SUM(sk.alis_fiyati * sk.adet), 2) AS maliyet,
@@ -397,7 +398,11 @@ router.get('/urun-kar', (req, res) => {
     WHERE 1=1 ${kosul}`;
   if (subeId) (sql += ' AND sa.sube_id = ?'), params.push(subeId);
   sql += ' GROUP BY sk.ilac_id ORDER BY (kar < 0) DESC, kar DESC LIMIT 1000';
-  const rows = db.prepare(sql).all(...params).map((r) => ({ ...r, durum: r.kar < 0 ? 'ZARAR' : r.zararina_adet > 0 ? 'Kısmen zarar' : r.marj !== null && r.marj < 10 ? 'Düşük marj' : '' }));
+  return db.prepare(sql).all(...params).map((r) => ({ ...r, durum: r.kar < 0 ? 'ZARAR' : r.zararina_adet > 0 ? 'Kısmen zarar' : r.marj !== null && r.marj < 10 ? 'Düşük marj' : '' }));
+}
+router.get('/urun-kar', (req, res) => {
+  const subeId = resolveSubeId(req, req.query.sube_id);
+  const rows = urunKar(subeId, req.query.baslangic, req.query.bitis);
   cikisYap(req, res, 'urun-kar-raporu', 'Ürün Bazında Kâr Raporu', rows, [
     { alan: 'ilac_adi', baslik: 'Ürün' },
     { alan: 'adet', baslik: 'Adet' },
@@ -807,3 +812,5 @@ router.get('/stok-yaslandirma', (req, res) => {
 });
 
 module.exports = router;
+module.exports.urunKar = urunKar;
+module.exports.personelPerformansi = personelPerformansi;

@@ -262,6 +262,37 @@
     if (d.calisiyor) topluZamanlayici = setTimeout(() => kutu.isConnected && topluCiz(), 3000);
   }
 
+  async function aylikRaporAyarlariniCiz(kutu) {
+    const ayar = await Api.get('/api/aylik-rapor/ayar');
+    const durum = { gonderildi: 'Gönderildi', simule: 'SMTP yapılandırılmadı', hata: 'Gönderim başarısız', gonderiliyor: 'Gönderim bekleniyor' };
+    kutu.innerHTML = `<h3>Aylık yönetici raporu</h3>
+      <p class="form-ipucu">Ayın ilk günü önceki ayın raporu bu şube için hazırlanır. Otomatik gönderim seçilirse PDF yönetici adresine iletilir.</p>
+      <form>
+        <div class="form-grid">
+          <div><label for="aylik-adres">Yönetici e-posta adresi</label><input id="aylik-adres" name="adres" type="email" value="${UI.esc(ayar.adres)}" /></div>
+          <div><label for="aylik-saat">Gönderim saati</label><input id="aylik-saat" name="saat" type="time" value="${UI.esc(ayar.saat)}" required /></div>
+          <div><label><input type="checkbox" name="aktif" ${ayar.aktif ? 'checked' : ''} /> Aylık otomatik gönderim</label></div>
+        </div>
+        <div class="toolbar" style="margin-top:8px">
+          <button type="submit">Rapor ayarını kaydet</button>
+          <a class="dugme secondary" href="/api/aylik-rapor/pdf?ay=${UI.esc(ayar.onceki_ay)}" download>Önceki ayın PDF’ini indir</a>
+          <span class="form-ipucu">${ayar.son_gonderim
+            ? UI.esc(ayar.son_gonderim.ay + ' · ' + durum[ayar.son_gonderim.durum])
+            : (ayar.smtp ? '' : 'PDF indirilebilir. E-posta için SMTP ayarı gerekir.')}</span>
+        </div>
+      </form>`;
+    kutu.querySelector('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.currentTarget;
+      try {
+        await Api.put('/api/aylik-rapor/ayar', { adres: f.adres.value, saat: f.saat.value, aktif: f.aktif.checked });
+        UI.toast('Aylık rapor ayarı kaydedildi', 'success');
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
+  }
+
   const view = {
     async render(container) {
       const d = await Api.get('/api/sistem/durum');
@@ -309,6 +340,7 @@
           </div>
           <div id="gs-onizleme" style="margin-top:12px"></div>
         </div>
+        <div class="card" id="aylik-rapor-kart"></div>
         <div class="card">
           <h3>Tablolar</h3>
           <table><thead><tr><th>Tablo</th><th class="num">Kayıt</th></tr></thead><tbody>
@@ -334,6 +366,7 @@
       saklamaKartiCiz(container.querySelector('#kvkk-saklama')).catch((err) => UI.toast(err.message, 'error'));
       yedekSaglikCiz();
       faturaKlasoruKarti(container.querySelector('#fatura-klasoru')).catch((err) => UI.toast(err.message, 'error'));
+      await aylikRaporAyarlariniCiz(container.querySelector('#aylik-rapor-kart'));
       const gs = await Api.get('/api/gun-sonu/ayar');
       document.getElementById('gs-adres').value = gs.adres || '';
       document.getElementById('gs-saat').value = gs.saat || '21:00';
