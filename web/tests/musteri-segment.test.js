@@ -40,7 +40,8 @@ test('müşteri segmentleri: sadık, yeni, kaybedilmek üzere, kayıp, hiç', as
 });
 
 test('doğum günü listesi yıl geçişini hesaba katar; kutlama mesajı ileti izni ister', async () => {
-  const bugun = new Date();
+  // Sunucunun yerel gunu (ogle saati: test makinesinin saat dilimi gunu kaydirmasin)
+  const bugun = new Date(require('../server/zaman').yerelGun() + 'T12:00:00');
   const iki = new Date(bugun.getFullYear(), bugun.getMonth(), bugun.getDate() + 2);
   const p = (n) => String(n).padStart(2, '0');
   const izinli = (await admin.post('/api/musteriler', { ad_soyad: 'Doğum Günlü', telefon: '05551234567', ileti_izni: true, dogum_tarihi: `1990-${p(bugun.getMonth() + 1)}-${p(bugun.getDate())}` })).data;

@@ -84,7 +84,7 @@ test('nakit iade kasa ozetinden duser, veresiye iade borcu azaltir', async () =>
 
 test('kar-zarar ve iade raporlari iadeleri gosterir', async () => {
   const kz = (await admin.get('/api/raporlar/kar-zarar')).data;
-  const bugun = new Date().toISOString().slice(0, 10);
+  const bugun = require('../server/zaman').yerelGun();
   assert.ok(kz.find((r) => r.tarih === bugun).toplam_iade > 0);
   const rapor = (await admin.get('/api/raporlar/iadeler')).data;
   assert.ok(rapor.length >= 4);
