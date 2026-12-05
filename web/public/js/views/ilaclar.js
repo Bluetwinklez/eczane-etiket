@@ -15,19 +15,20 @@
 
   function satirHtml(ilac, ctx) {
     const stokRozeti = ilac.stok <= ilac.kritik_stok ? '<span class="badge danger">Kritik</span>' : '<span class="badge ok">Normal</span>';
-    const aksiyonlar = yazmaYetkisiVar(ctx)
-      ? `
+    // Sik kullanilan iki islem satirda durur; digerleri "Diğer" menusunde (satir kalabalik olmasin)
+    const yazma = yazmaYetkisiVar(ctx);
+    const aksiyonlar = `
         <button class="secondary" data-action="kart" data-id="${ilac.id}">Kart</button>
-        <button class="secondary" data-action="duzenle" data-id="${ilac.id}">Düzenle</button>
-        <button class="secondary" data-action="partiler" data-id="${ilac.id}">Partiler</button>
-        <button class="secondary" data-action="fiyat-gecmisi" data-id="${ilac.id}">Fiyat Geçmişi</button>
-        <button class="secondary" data-action="stok-hareketleri" data-id="${ilac.id}">Stok Geçmişi</button>
-        ${ctx.user.rol === 'admin' ? `<button class="danger" data-action="sil" data-id="${ilac.id}">Sil</button>` : ''}
-      `
-      : `<button class="secondary" data-action="kart" data-id="${ilac.id}">Kart</button>
-         <button class="secondary" data-action="partiler" data-id="${ilac.id}">Partiler</button>
-         <button class="secondary" data-action="fiyat-gecmisi" data-id="${ilac.id}">Fiyat Geçmişi</button>
-         <button class="secondary" data-action="stok-hareketleri" data-id="${ilac.id}">Stok Geçmişi</button>`;
+        ${yazma ? `<button class="secondary" data-action="duzenle" data-id="${ilac.id}">Düzenle</button>` : ''}
+        <details class="satir-menu">
+          <summary class="dugme secondary" aria-label="${UI.esc(ilac.ad)}: diğer işlemler">Diğer ▾</summary>
+          <div class="satir-menu-liste" role="menu">
+            <button class="secondary" role="menuitem" data-action="partiler" data-id="${ilac.id}">Partiler</button>
+            <button class="secondary" role="menuitem" data-action="fiyat-gecmisi" data-id="${ilac.id}">Fiyat Geçmişi</button>
+            <button class="secondary" role="menuitem" data-action="stok-hareketleri" data-id="${ilac.id}">Stok Geçmişi</button>
+            ${yazma && ctx.user.rol === 'admin' ? `<button class="danger" role="menuitem" data-action="sil" data-id="${ilac.id}">Sil</button>` : ''}
+          </div>
+        </details>`;
 
     return `
       <tr>
