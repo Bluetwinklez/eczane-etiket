@@ -37,7 +37,7 @@
   async function listeCiz(container, view) {
     const f = view.filtre || (view.filtre = { bas: ayBasi(), bit: bugun(), q: '' });
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
-    const liste = await Api.get(`/api/faturalar?${qs}`);
+    const [liste, klasor] = await Promise.all([Api.get(`/api/faturalar?${qs}`), Api.get('/api/faturalar/klasor')]);
     const t = liste.reduce((a, x) => ({ kdv_haric: a.kdv_haric + (x.kdv_haric || 0), kdv: a.kdv + (x.kdv || 0), toplam: a.toplam + (x.toplam || 0), kalem: a.kalem + x.kalem_sayisi }), { kdv_haric: 0, kdv: 0, toplam: 0, kalem: 0 });
     container.innerHTML = `
       <div class="card">
@@ -50,13 +50,15 @@
           <label class="dugme secondary">🧾 e-Fatura XML<input id="fa-xml" type="file" accept=".xml,.zip,application/xml,text/xml,application/zip" hidden /></label>
         </div>
         <p class="form-ipucu" style="margin-top:0">Telefonda <b>Fatura Tara</b> ile çektiğiniz faturalar buraya düşer; yapay zeka tedarikçiyi, tarihi, toplamları ve her ürün satırını okuyup tabloya döker. Faturadaki karekod okunursa fatura no, tarih ve toplamlar ondan alınır. Satırları kontrol edip onaylayın; Excel'e aktar seçili dönemin özetini ve tüm kalemlerini iki sayfa halinde indirir.</p>
+        ${klasor.aktif ? `<p class="form-ipucu" id="fa-klasor-durum">Gelen fatura klasörü açık.${klasor.son ?
+          ` Son tarama: ${UI.tarih(klasor.son.tarih)} · ${klasor.son.alinan} alındı · ${klasor.son.tekrar} tekrar · ${klasor.son.hatali} hatalı.${klasor.son.hata ? ' ' + UI.esc(klasor.son.hata) : ''}` : ' Henüz tarama yapılmadı.'}</p>` : ''}
         ${
           liste.length
             ? `<div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Tedarikçi</th><th>Fatura no</th><th class="num">Kalem</th><th class="num">KDV hariç</th><th class="num">KDV</th><th class="num">Toplam</th><th>Durum</th></tr></thead><tbody>
               ${liste
                 .map(
                   (x) => `<tr class="tiklanir" data-id="${x.id}" style="cursor:pointer">
-                    <td>${UI.esc(x.tarih || x.olusturma.slice(0, 10))}<br><small class="form-ipucu">${KAYNAK[x.kaynak] || ''}${x.sayfa_sayisi > 1 ? ` · ${x.sayfa_sayisi} sayfa` : ''}</small></td>
+                    <td>${UI.esc(x.tarih || x.olusturma.slice(0, 10))}<br><small class="form-ipucu">${KAYNAK[x.kaynak] || ''}${x.klasorden ? ' · <span class="badge muted">Klasörden gelen</span>' : ''}${x.sayfa_sayisi > 1 ? ` · ${x.sayfa_sayisi} sayfa` : ''}</small></td>
                     <td>${UI.esc(x.tedarikci_ad || '—')}</td><td>${UI.esc(x.fatura_no || '—')}</td>
                     <td class="num">${x.kalem_sayisi}</td><td class="num">${x.kdv_haric !== null ? UI.tl(x.kdv_haric) : ''}</td><td class="num">${x.kdv !== null ? UI.tl(x.kdv) : ''}</td><td class="num"><b>${x.toplam !== null ? UI.tl(x.toplam) : ''}</b></td>
                     <td>${rozet(x.durum)}</td></tr>`
@@ -160,7 +162,7 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
         <button class="secondary" id="fa-geri">← Faturalar</button>
         <h3 style="margin:0;flex:1">${UI.esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${UI.esc(f.fatura_no)}` : ''} ${rozet(f.durum)}</h3>
-        <span class="form-ipucu">${KAYNAK[f.kaynak] || ''}${f.okuyan ? ` · okuyan: ${UI.esc(f.okuyan)}` : ''}${f.qr ? ' · karekod ✓' : ''}</span>
+        <span class="form-ipucu">${KAYNAK[f.kaynak] || ''}${f.klasorden ? ' · Klasörden gelen' : ''}${f.okuyan ? ` · okuyan: ${UI.esc(f.okuyan)}` : ''}${f.qr ? ' · karekod ✓' : ''}</span>
         ${f.mal_kabul_id ? `<span class="badge ok" title="Stoğa işlendi">📦 Mal kabul #${f.mal_kabul_id}</span>` : f.kalemler.length ? '<button id="fa-stok">📦 Stoğa al</button>' : ''}
         <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
         ${f.kaynak === 'foto' ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
