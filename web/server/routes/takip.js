@@ -84,8 +84,12 @@ router.put('/raporlar/:id', yonetici, (req, res) => {
 });
 
 router.delete('/raporlar/:id', yonetici, (req, res) => {
-  const info = db.prepare('DELETE FROM hasta_raporlari WHERE id = ?').run(req.params.id);
-  if (!info.changes) return res.status(404).json({ error: 'Rapor bulunamadı' });
+  const rapor = db.prepare('SELECT * FROM hasta_raporlari WHERE id = ?').get(req.params.id);
+  if (!require('../subeErisim').subeErisimi(req, rapor)) return res.status(404).json({ error: 'Rapor bulunamadı' });
+  const dosyalar = require('../belgeDosyalari').kaldir(db.prepare('SELECT * FROM belgeler WHERE hasta_rapor_id = ?').all(rapor.id));
+  try { db.prepare('DELETE FROM hasta_raporlari WHERE id = ?').run(rapor.id); }
+  catch (err) { dosyalar.geriAl(); throw err; }
+  dosyalar.tamamla();
   res.status(204).end();
 });
 
