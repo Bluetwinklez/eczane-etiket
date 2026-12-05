@@ -1,7 +1,7 @@
 const DAKIKA = 60000;
 
 // Her kullanici ve paylasilan IP icin ayri butce kullanilir.
-function sinirlayiciOlustur({ simdi = Date.now, enCokAnahtar = 20000, ipSiniri = 1200, okumaSiniri = 600, yazmaSiniri = 120, yapayZekaSiniri = 10 } = {}) {
+function sinirlayiciOlustur({ simdi = Date.now, enCokAnahtar = 20000, ipSiniri = 1200, okumaSiniri = 600, yazmaSiniri = 120, yapayZekaSiniri = 10, agirSinir = 20 } = {}) {
   const sayaclar = new Map();
   let pencere;
 
@@ -21,6 +21,8 @@ function sinirlayiciOlustur({ simdi = Date.now, enCokAnahtar = 20000, ipSiniri =
       [`${yazma ? 'yazma' : 'okuma'}:${kimlik}`, yazma ? yazmaSiniri : okumaSiniri]
     ];
     if (pahali) kotalar.push([`yapay-zeka:${kimlik}`, yapayZekaSiniri]);
+    // Recete metni eslestirme tum katalogu tarar; art arda cagrilip kasalari yavaslatmasin
+    if (req.method === 'POST' && /^\/recete-oku\/?$/i.test(req.path)) kotalar.push([`agir:${kimlik}`, agirSinir]);
 
     const yeniAnahtarlar = kotalar.filter(([anahtar]) => !sayaclar.has(anahtar)).length;
     if (sayaclar.size + yeniAnahtarlar > enCokAnahtar ||
