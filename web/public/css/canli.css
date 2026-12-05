@@ -127,3 +127,10 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
+
+/* --- Hata durumu: bos listeyle karismasin diye kirmizi uyari simgesi */
+:root[data-renk="mavi"] .empty-state.hata { color: var(--danger); }
+:root[data-renk="mavi"] .empty-state.hata::before {
+  background: var(--danger-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c4321f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l9.5 17h-19z'/%3E%3Cpath d='M12 10v4M12 17.5v.5'/%3E%3C/svg%3E") center / 26px no-repeat;
+}
+.empty-state.hata button { margin-top: 12px; }
