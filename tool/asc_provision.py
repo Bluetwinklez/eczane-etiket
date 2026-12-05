@@ -28,9 +28,9 @@ APP_NAME = "Eczam"
 
 
 def targets(main_id):
-    """Her hedef için bundle ID, görünen ad ve profil adı (yetenek yok)."""
+    """Her hedef için bundle ID, görünen ad, profil ve gerekli yetenekler."""
     return [{"identifier": main_id, "name": APP_NAME,
-             "profile": PROFILE_NAME, "capabilities": []}]
+             "profile": PROFILE_NAME, "capabilities": ["PUSH_NOTIFICATIONS"]}]
 
 
 def find_bundle(api, identifier):
@@ -56,6 +56,23 @@ def ensure_bundle(api, target, dry):
                        "name": target["name"], "platform": "IOS"}}})
     print(f"Bundle ID oluşturuldu: {target['identifier']}")
     return res["data"]["id"]
+
+
+def ensure_capabilities(api, bundle_id, target):
+    res = api.call("GET", f"/bundleIds/{bundle_id}/bundleIdCapabilities")
+    enabled = {item["attributes"].get("capabilityType")
+               for item in res.get("data", [])}
+    for capability in target["capabilities"]:
+        if capability in enabled:
+            continue
+        api.call("POST", "/bundleIdCapabilities", {"data": {
+            "type": "bundleIdCapabilities",
+            "attributes": {"capabilityType": capability},
+            "relationships": {
+                "bundleId": {"data": {"type": "bundleIds", "id": bundle_id}}
+            }
+        }})
+        print(f"  yetenek etkinleştirildi: {capability}")
 
 
 def find_certificate(api, serial):
@@ -118,6 +135,7 @@ def provision(api=None):
         bundle_id = ensure_bundle(api, target, dry)
         if dry:
             continue
+        ensure_capabilities(api, bundle_id, target)
         recreate_profile(api, bundle_id, cert_id, target, dirs)
         write_env(APP_PROFILE_NAME=target["profile"])
     print("İmzalama kurulumu tamam")

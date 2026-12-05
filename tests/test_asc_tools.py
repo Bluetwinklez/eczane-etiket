@@ -34,6 +34,22 @@ def test_provision_hedefi_tek_ve_dogru_kimlik():
     assert hedefler[0]["profile"] == "Eczam CI App"
 
 
+def test_push_capability_only_added_when_missing():
+    target = asc_provision.targets("com.bluetwinklez.eczam")[0]
+    endpoint = "/bundleIds/B1/bundleIdCapabilities"
+    existing = FakeApi({("GET", endpoint): {"data": [
+        {"attributes": {"capabilityType": "PUSH_NOTIFICATIONS"}}]}})
+    asc_provision.ensure_capabilities(existing, "B1", target)
+    assert [call[0] for call in existing.calls] == ["GET"]
+
+    missing = FakeApi({})
+    asc_provision.ensure_capabilities(missing, "B1", target)
+    method, path, body, _ = missing.calls[-1]
+    assert (method, path) == ("POST", "/bundleIdCapabilities")
+    assert body["data"]["attributes"]["capabilityType"] == "PUSH_NOTIFICATIONS"
+    assert body["data"]["relationships"]["bundleId"]["data"]["id"] == "B1"
+
+
 def test_provision_bundle_varsa_olusturmaz():
     api = FakeApi({("GET", "/bundleIds"): {"data": [
         {"id": "B1", "attributes": {"identifier": "com.bluetwinklez.eczam"}}]}})

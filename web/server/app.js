@@ -138,6 +138,7 @@ app.use('/api/raporlar', requireLogin, requireRole('admin', 'eczaci'), raporlarR
 app.use('/api/kullanicilar', requireLogin, requireRole('admin'), kullanicilarRoutes);
 app.use('/api/subeler', requireLogin, subelerRoutes);
 app.use('/api/bildirimler', requireLogin, bildirimlerRoutes);
+app.use('/api/bildirim-cihazlari', requireLogin, require('./routes/bildirimCihazlari'));
 app.use('/api/yedekleme', requireLogin, requireRole('admin'), yedeklemeRoutes);
 app.use('/api/kasa-kapanislari', requireLogin, kasaKapanislariRoutes);
 app.use('/api/giderler', requireLogin, requireRole('admin', 'eczaci'), giderlerRoutes);

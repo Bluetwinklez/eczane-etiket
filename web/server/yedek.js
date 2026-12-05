@@ -8,6 +8,7 @@ const { partileriEsitle } = require('./partiler');
 const TABLO_SIRASI = [
   'subeler',
   'kullanicilar',
+  'bildirim_cihazlari',
   'mobil_istekler',
   'ilaclar',
   'musteriler',

@@ -1104,6 +1104,21 @@ db.exec(`
     olusturma_tarihi TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
+sutunEkleGerekirse('kullanicilar', 'push_tercihleri', 'TEXT');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS bildirim_cihazlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kullanici_id INTEGER NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
+    platform TEXT NOT NULL CHECK (platform IN ('ios')),
+    belirtec TEXT NOT NULL,
+    guncelleme TEXT NOT NULL,
+    son_gun_sonu TEXT,
+    son_kritik_stok TEXT,
+    son_ilac_hatirlatma TEXT,
+    UNIQUE (platform, belirtec)
+  );
+  CREATE INDEX IF NOT EXISTS idx_bildirim_cihazlari_kullanici ON bildirim_cihazlari (kullanici_id);
+`);
 // SGK SUT ilac listeleri (resmi dosyadan yuklenir, yeniden yuklenebilir oldugu icin yedege girmez)
 db.exec(`
   CREATE TABLE IF NOT EXISTS sgk_ek4a (

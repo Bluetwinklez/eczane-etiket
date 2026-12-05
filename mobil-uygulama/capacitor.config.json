@@ -14,5 +14,14 @@
     "allowNavigation": [
       "*"
     ]
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": [
+        "sound",
+        "banner",
+        "list"
+      ]
+    }
   }
 }

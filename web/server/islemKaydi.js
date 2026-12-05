@@ -9,7 +9,7 @@ const MAKS_DETAY = 1000;
 
 function detayOzetle(yol, body) {
   if (yol.startsWith("/api/medula-kopru") || yol.startsWith("/api/recete-oku")) return null;
-  if (!body || typeof body !== 'object') return null;
+  if (!body || typeof body !== 'object' || /^\/api\/bildirim-cihazlari(?:[/?]|$)/i.test(yol)) return null;
   if (/^\/api\/(musteriler(?!\/kvkk)|takip)(?:[/?]|$)/i.test(yol)) return null;
   // Yedek geri yukleme govdesi tum veritabanini icerir; sadece ozet tutulur.
   if (yol.startsWith('/api/yedekleme/import')) {

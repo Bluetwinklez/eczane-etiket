@@ -1433,6 +1433,100 @@
     });
   }
 
+  const PUSH_CIHAZ = 'eczanem:push-cihaz';
+  const pushEklenti = () => window.Capacitor?.getPlatform?.() === 'ios' ? window.Capacitor.Plugins?.PushNotifications : null;
+  let pushIslemi;
+  let pushKisi;
+  const PUSH_BASLIK = {
+    gun_sonu: 'Gün sonu özeti', kritik_stok: 'Kritik stok', fatura: 'Fatura okuma',
+    urun_bilgisi: 'Toplu ürün bilgisi', ilac_hatirlatma: 'İlaç hatırlatmaları'
+  };
+  const cevirPush = (metin) => window.EczamDil?.t(metin) || metin;
+
+  function pushKaydol(izinSor = false) {
+    const eklenti = pushEklenti();
+    const kim = oturum.kullanici?.id;
+    if (!kim || !eklenti) return Promise.resolve(false);
+    if (pushIslemi) return pushIslemi;
+    pushIslemi = (async () => {
+      const ayar = await get('/api/bildirim-cihazlari');
+      if (!ayar.aktif) return false;
+      let izin = await eklenti.checkPermissions();
+      if (izinSor && izin.receive === 'prompt') izin = await eklenti.requestPermissions();
+      if (izin.receive !== 'granted') {
+        if (izinSor) throw new Error(cevirPush('Bildirim iznini iPhone Ayarları’ndan açın.'));
+        return false;
+      }
+      let dinleyici;
+      let hataDinleyici;
+      let sure;
+      try {
+        const sonuc = await new Promise((resolve, reject) => {
+          sure = setTimeout(() => reject(new Error(cevirPush('Telefon bildirimi kaydedilemedi.'))), 12000);
+          (async () => {
+            dinleyici = await eklenti.addListener('registration', resolve);
+            hataDinleyici = await eklenti.addListener('registrationError', () => reject(new Error(cevirPush('Telefon bildirimi kaydedilemedi.'))));
+            await eklenti.register();
+          })().catch(reject);
+        });
+        if (oturum.kullanici?.id !== kim) return false;
+        await post('/api/bildirim-cihazlari', { platform: 'ios', belirtec: sonuc.value });
+        yerelYaz(PUSH_CIHAZ, { belirtec: sonuc.value, kullanici: kim });
+        pushKisi = kim;
+        return true;
+      } finally {
+        clearTimeout(sure);
+        await Promise.allSettled([dinleyici?.remove(), hataDinleyici?.remove()]);
+      }
+    })().finally(() => { pushIslemi = null; });
+    return pushIslemi;
+  }
+
+  async function pushKapat() {
+    if (!pushEklenti()) return;
+    if (pushIslemi) await pushIslemi.catch(() => {});
+    const cihaz = yerel(PUSH_CIHAZ, null);
+    try {
+      if (cihaz?.belirtec) await post('/api/bildirim-cihazlari/kapat', { belirtec: cihaz.belirtec });
+    } finally {
+      if (cihaz) await pushEklenti().unregister().catch(() => {});
+      yerelYaz(PUSH_CIHAZ, null);
+      pushKisi = null;
+    }
+  }
+
+  async function pushProfili(hedef) {
+    if (!pushEklenti()) return;
+    const ayar = await get('/api/bildirim-cihazlari');
+    if (!hedef.isConnected || !ayar.aktif) return;
+    const bagli = yerel(PUSH_CIHAZ, null)?.kullanici === oturum.kullanici?.id;
+    hedef.hidden = false;
+    hedef.innerHTML = `<h3>Telefon bildirimleri</h3>
+      <form data-push-tercihleri>
+        ${Object.entries(PUSH_BASLIK).filter(([k]) => oturum.kullanici.rol !== 'kasiyer' || k === 'kritik_stok')
+          .map(([k, baslik]) => `<label class="satir"><span>${baslik}</span><input type="checkbox" name="${k}" ${ayar.tercihler[k] ? 'checked' : ''} /></label>`).join('')}
+        <button class="hap" type="submit">Bildirim tercihlerini kaydet</button>
+      </form>
+      <button class="hap" type="button" data-push-cihaz>${bagli ? 'Bu iPhone’da bildirimleri kapat' : 'Bu iPhone’da bildirimleri aç'}</button>`;
+    hedef.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const tercihler = Object.fromEntries([...e.target.querySelectorAll('input')].map((b) => [b.name, b.checked]));
+        await put('/api/bildirim-cihazlari/tercihler', tercihler);
+        toast('Bildirim tercihleri kaydedildi');
+      } catch (err) { toast(err.message); }
+    };
+    hedef.querySelector('[data-push-cihaz]').onclick = async (e) => {
+      e.target.disabled = true;
+      try {
+        if (bagli) await pushKapat();
+        else if (!await pushKaydol(true)) return;
+        await pushProfili(hedef);
+      } catch (err) { toast(err.message); }
+      finally { e.target.disabled = false; }
+    };
+  }
+
   // ---------- Ekran: profil ----------
   async function profilEkrani() {
     const u = oturum.kullanici;
@@ -1449,6 +1543,7 @@
         <div class="satir"><div class="ad">Bağlantı<small>${cevrimiciMi ? 'Sunucuya bağlı' : 'Çevrimdışı'}</small></div><span class="rozet ${cevrimiciMi ? 'yesil' : 'kirmizi'}">${cevrimiciMi ? 'Açık' : 'Kapalı'}</span></div>
         <div class="satir"><div class="ad">Sürüm<small>Eczam Mobil 1.0</small></div></div>
       </section>
+      <section class="kart" id="p-push" hidden></section>
       <div style="display:grid;gap:12px">
         ${bekleyen.length ? '<button class="hap" id="p-gonder">Bekleyenleri şimdi gönder</button><button class="hap" id="p-bekleyen">Bekleyen kayıtları incele</button>' : ''}
         <div class="cipler" role="group" aria-label="Dil"><button class="hap ${window.EczamDil && EczamDil.dil === 'tr' ? 'secili' : ''}" data-dil="tr">Türkçe</button><button class="hap ${window.EczamDil && EczamDil.dil === 'en' ? 'secili' : ''}" data-dil="en">English</button></div>
@@ -1460,6 +1555,7 @@
       </div>`,
       { geri: true }
     );
+    pushProfili($('#p-push')).catch(() => {});
     uyg.querySelectorAll('[data-dil]').forEach((b) => (b.onclick = () => window.EczamDil && EczamDil.ayarla(b.dataset.dil)));
     const g = $('#p-gonder');
     if (g) g.onclick = async () => { await kuyruguBosalt(); profilEkrani(); };
@@ -1477,6 +1573,7 @@
       if (kuyrukOku().length && !window.confirm('Gönderilmemiş kayıtlar var. Çıkış yaparsanız bu cihazdaki bekleyen kayıtlar silinecek. Devam edilsin mi?')) return;
       if (kuyrukIslemi) await kuyrukIslemi;
       taramayiDurdur();
+      await pushKapat().catch(() => {});
       try { await post('/api/auth/logout'); } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
       cihazVerileriniTemizle();
       oturum.kullanici = null;
@@ -1486,8 +1583,9 @@
     const sunucuDugme = $('#p-sunucu');
     if (sunucuDugme) {
       // Yerel kabuktaki baglanti ekranina don (kayitli adres silinir)
-      sunucuDugme.onclick = () => {
+      sunucuDugme.onclick = async () => {
         if (window.confirm('Bu cihazdaki sunucu bağlantısı kaldırılsın ve farklı bir eczane sunucusu seçilsin mi?')) {
+          await pushKapat().catch(() => {});
           location.href = 'capacitor://localhost/index.html?degistir=1';
         }
       };
@@ -1533,6 +1631,12 @@
   }
 
   // ---------- Yonlendirme ----------
+  if (pushEklenti()) {
+    Promise.resolve(pushEklenti().addListener('pushNotificationActionPerformed', () => {
+      if (oturum.kullanici) location.hash = '#/bildirim';
+    })).catch(() => {});
+  }
+
   const EKRANLAR = { ozet: ozetEkrani, satis: satisEkrani, tara: taraEkrani, urunler: urunlerEkrani, bildirim: bildirimEkrani, profil: profilEkrani, asistan: asistanEkrani };
   // Islem ekranlari (mobil-islemler.js) cekirdegin yardimcilariyla kaydolur
   const ekranTemizle = [];
@@ -1568,6 +1672,7 @@
     }
     if (oturum.kullanici.iki_adim_kurulum_gerekli) { location.href = '../login.html?mobil=1'; return; }
     yerelYaz('eczanem:kullanici', oturum.kullanici);
+    if (pushKisi !== oturum.kullanici.id && yerel(PUSH_CIHAZ, null)?.kullanici === oturum.kullanici.id) pushKaydol().catch(() => {});
     kuyruguBosalt();
     (EKRANLAR[ad] || ozetEkrani)(new URLSearchParams(sorgu || ''));
     // Bildirim rozeti icin sayiyi arka planda tazele

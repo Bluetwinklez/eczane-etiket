@@ -34,3 +34,19 @@ Notlar:
 | `app-store-durumu.yml` | App Store Connect durumunu özetler (salt okunur) |
 
 Secret listesi ve adımlar: [APP_STORE_RELEASE.md](../docs/APP_STORE_RELEASE.md).
+
+## iPhone bildirimleri
+
+Apple Developer hesabında Eczam uygulama kimliği için Push Notifications
+yetkisi gerekir. Yeni App Store sağlama profili bu yetkiyi içermelidir.
+TestFlight iş akışı uygulama arşivindeki yetkiyi kontrol eder.
+
+Eczam sunucusunda `ECZAM_APNS_KEY_ID`, `ECZAM_APNS_TEAM_ID` ve
+`ECZAM_APNS_PRIVATE_KEY` ortam değişkenlerini tanımlayın. Özel anahtarı
+sunucunun gizli değişken deposunda saklayın. Topic varsayılanı
+`com.bluetwinklez.eczam`, isteğe bağlı değişken `ECZAM_APNS_TOPIC`.
+Geliştirme imzalı aygıtta test için `ECZAM_APNS_SANDBOX=1` kullanın.
+APNs bilgileri eksikse sunucu telefon bildirimi göndermez.
+
+Eczam Mobil’de **Profil → Telefon bildirimleri** altında bu iPhone için
+bildirim iznini verin ve almak istediğiniz bildirimleri seçin.
