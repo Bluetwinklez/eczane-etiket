@@ -55,7 +55,7 @@
   async function cariAc(tedarikci, onDegisti) {
     const ciz = async (modal) => {
       const c = await Api.get(`/api/tedarikciler/${tedarikci.id}/cari`);
-      const bugun = new Date().toISOString().slice(0, 10);
+      const bugun = UI.bugun();
       modal.querySelector('#cari-icerik').innerHTML = `
         <div class="stat-row">
           <div class="stat-tile ${c.bakiye > 0 ? 'c-rose' : 'c-mint'}"><div class="label">Bakiye (borcumuz)</div><div class="value">${UI.tl(c.bakiye)}</div></div>

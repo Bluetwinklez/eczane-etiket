@@ -29,7 +29,7 @@
             <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" name="otomatik" style="width:auto" ${m.otomatik ? 'checked' : ''} /> Gün içinde yarım saatte bir kendiliğinden al</label></div>
             <div style="align-self:end"><button type="submit">Kaydet</button></div>
           </form>` : ''}
-          <div class="toolbar" style="margin-top:8px"><input type="date" id="md-tarih" value="${new Date().toISOString().slice(0, 10)}" style="width:auto" />
+          <div class="toolbar" style="margin-top:8px"><input type="date" id="md-tarih" value="${UI.bugun()}" style="width:auto" />
             <button id="md-al" ${m.hazir ? '' : 'disabled'}>Reçeteleri al</button>
             <span class="form-ipucu" id="md-son">${m.son ? `Son: ${new Date(m.son.zaman).toLocaleString('tr-TR')} · ${m.son.aktarilan} yeni reçete` : ''}</span></div>
           ${m.son_hata ? `<p><span class="badge danger">Kendiliğinden alma başarısız</span> <small>${new Date(m.son_hata.zaman).toLocaleString('tr-TR')} · ${UI.esc(m.son_hata.mesaj)}</small></p>` : ''}

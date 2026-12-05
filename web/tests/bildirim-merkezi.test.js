@@ -52,3 +52,40 @@ test('dun satis yapilip kasa kapatilmadiysa uyarir', async () => {
   await kasiyer.post('/api/kasa-kapanislari', { tarih: dun, nakit_sayilan: 0 });
   assert.ok(!oge((await kasiyer.get('/api/bildirim-merkezi')).data, 'kasa_acik'));
 });
+
+test('ITS takilan/reddedilen bildirim ve basarisiz Medula alimi zilde gorunur (yalnizca canli baglantida)', async () => {
+  const its = require('../server/kamu/its');
+  const medula = require('../server/kamu/medula');
+  const { ayarYaz } = require('../server/db');
+  const ekle = (seri, durum, deneme) =>
+    db.prepare(
+      "INSERT INTO its_bildirimleri (sube_id, tip, gtin, seri_no, durum, deneme, gonderim) VALUES (1, 'deaktivasyon', '8699504010012', ?, ?, ?, datetime('now'))"
+    ).run(seri, durum, deneme);
+  ekle('T1', 'hata', 5);
+  ekle('T2', 'hata', 2);
+  ekle('T3', 'reddedildi', 1);
+  db.prepare("INSERT INTO its_bildirimleri (sube_id, tip, gtin, seri_no, durum, deneme, gonderim) VALUES (1, 'deaktivasyon', '8699504010012', 'T4', 'reddedildi', 1, datetime('now', '-30 days'))").run();
+  ayarYaz('kamu:medula-hata:1', JSON.stringify({ zaman: new Date().toISOString(), mesaj: 'Servise ulaşılamadı' }));
+
+  let r = (await admin.get('/api/bildirim-merkezi')).data;
+  assert.equal(oge(r, 'its_takilan'), undefined, 'baglanti kapaliyken uyari yok');
+  assert.equal(oge(r, 'medula_alinamadi'), undefined);
+
+  its.ayarKaydet(1, { mod: 'canli', gln: '8680001000001' });
+  medula.ayarKaydet(1, { mod: 'canli', eczane_kodu: '123', otomatik: true });
+  try {
+    r = (await admin.get('/api/bildirim-merkezi')).data;
+    assert.equal(oge(r, 'its_takilan').sayi, 1);
+    assert.equal(oge(r, 'its_takilan').seviye, 'danger');
+    assert.equal(oge(r, 'its_reddedilen').sayi, 1, 'yalnizca son 7 gun');
+    assert.equal(oge(r, 'medula_alinamadi').sayi, 1);
+    assert.equal(oge(r, 'its_takilan').link, '#kamu-baglanti');
+    const k = (await kasiyer.get('/api/bildirim-merkezi')).data;
+    assert.equal(oge(k, 'its_takilan'), undefined, 'kasiyer gormez');
+  } finally {
+    its.ayarKaydet(1, { mod: 'kapali' });
+    medula.ayarKaydet(1, { mod: 'kapali' });
+    db.prepare("DELETE FROM its_bildirimleri WHERE seri_no IN ('T1', 'T2', 'T3', 'T4')").run();
+    ayarYaz('kamu:medula-hata:1', '');
+  }
+});

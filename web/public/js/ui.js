@@ -33,6 +33,12 @@ const UI = (function () {
     }[c]));
   }
 
+  // Bugunun tarihi (YYYY-MM-DD) bilgisayarin yerel saatine gore. toISOString UTC verir:
+  // Turkiye'de gece 00:00-03:00 arasi bir onceki gunu gosterir (nobetci eczanede yanlis gun).
+  function bugun(simdi = new Date()) {
+    return new Date(simdi.getTime() - simdi.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  }
+
   function tl(sayi) {
     const n = Number(sayi) || 0;
     return WebDil.para(n);
@@ -145,5 +151,5 @@ const UI = (function () {
     return Api.get('/api/ilaclar/karekod?kod=' + encodeURIComponent(String(metin).trim()));
   }
 
-  return { toast, esc, tl, tarih, openModal, closeModal, pencereOdagi, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula };
+  return { toast, esc, tl, tarih, bugun, openModal, closeModal, pencereOdagi, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula };
 })();

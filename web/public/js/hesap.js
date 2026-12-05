@@ -51,7 +51,7 @@
     if (!(kutuIcerik > 0)) return { hata: 'Kutudaki miktarı girin (tablet ya da ml)' };
     const toplam = kutuIcerik * (kutuAdedi || 1);
     const gun = Math.floor(toplam / k.gunluk);
-    const bas = baslangic ? new Date(baslangic + 'T00:00:00Z') : new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+    const bas = baslangic ? new Date(baslangic + 'T00:00:00Z') : new Date(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) + 'T00:00:00Z');
     const bitis = new Date(bas.getTime() + gun * 86400000);
     return { gunluk: y(k.gunluk, 2), gun, bitis: bitis.toISOString().slice(0, 10), artan: y(toplam - gun * k.gunluk, 2) };
   }

@@ -179,7 +179,7 @@
         const r = await UI.karekodSorgula(q);
         if (!r.ilac) throw new Error('Karekoddaki ürün katalogda yok');
         if (r.seri_durum === 'satis') throw new Error(`Seri ${r.karekod.seri_no} daha önce satılmış görünüyor`);
-        if (r.karekod.skt && r.karekod.skt < new Date().toISOString().slice(0, 10)) throw new Error(`Bu kutunun miadı geçmiş (${r.karekod.skt})`);
+        if (r.karekod.skt && r.karekod.skt < UI.bugun()) throw new Error(`Bu kutunun miadı geçmiş (${r.karekod.skt})`);
         if (d.karekodlar.some((k) => k.kod === q)) throw new Error('Bu kutu zaten sepette');
         d.karekodlar.push({ kod: q, ilac_id: r.ilac.id });
         return ekle(r.ilac);
@@ -312,7 +312,7 @@
         <input data-r="recete_no" placeholder="${WebDil.t("Reçete no")}" value="${esc(d.recete.recete_no || '')}" />
         <input data-r="doktor_adi" placeholder="${WebDil.t("Doktor adı")}" value="${esc(d.recete.doktor_adi || '')}" />
         <input data-r="hasta_tc" placeholder="${WebDil.t("Hasta TC")}" inputmode="numeric" maxlength="11" value="${esc(d.recete.hasta_tc || (d.musteri && d.musteri.tc_no) || '')}" />
-        <input data-r="recete_tarihi" type="date" value="${esc(d.recete.recete_tarihi || new Date().toISOString().slice(0, 10))}" /></div>`;
+        <input data-r="recete_tarihi" type="date" value="${esc(d.recete.recete_tarihi || UI.bugun())}" /></div>`;
       rk.querySelectorAll('[data-r]').forEach((i) => {
         d.recete[i.dataset.r] = i.value;
         i.addEventListener('input', () => (d.recete[i.dataset.r] = i.value));
