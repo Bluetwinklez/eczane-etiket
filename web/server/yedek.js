@@ -178,11 +178,6 @@ function yedegiDogrula(dosya) {
   if (!yol) throw new YedekHatasi('Yedek bulunamadı');
   let tablolar;
   try {
-    const veri = JSON.parse(fs.readFileSync(yol, 'utf8'));
-    tablolar = veri.tablolar;
-    require('./belgeDosyalari').yuklemeyeHazirla(tablolar, veri.belge_dosyalari);
-  } catch {
-    throw new YedekHatasi('Yedek dosyası okunamadı veya JSON biçimi bozuk.');
     const veri = yerelYedekOku(yol);
     tablolar = veri.tablolar;
     require('./belgeDosyalari').yuklemeyeHazirla(tablolar, veri.belge_dosyalari);

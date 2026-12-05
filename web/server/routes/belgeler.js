@@ -16,7 +16,6 @@ function baglanti(req, res, next) {
   const satir = db.prepare(`SELECT id, sube_id FROM ${tablo} WHERE id = ?`).get(id);
   // Eski raporlarda sube bilgisi yoktur (tum subelerde gorunur); onlara da belge eklenebilir
   if (!satir || (satir.sube_id != null && !subeErisimi(req, satir))) return res.status(404).json({ error: 'Satış veya rapor bulunamadı' });
-  if (!subeErisimi(req, satir)) return res.status(404).json({ error: 'Satış veya rapor bulunamadı' });
   req.belgeKaydi = { ...satir, sube_id: satir.sube_id ?? req.user.sube_id, sutun, tur };
   next();
 }
