@@ -3,3 +3,5 @@
 *.ps1 text eol=crlf
 *.vbs text eol=crlf
 *.ico binary
+render.yaml text eol=lf
+docs/STORE_LISTING.md text eol=lf

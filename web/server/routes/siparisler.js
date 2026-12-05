@@ -133,14 +133,14 @@ router.get('/oneri', (req, res) => {
 // Secilen gruplardan tek tikla taslak siparisler
 router.post('/oneri', (req, res) => {
   const gruplar = Array.isArray(req.body && req.body.gruplar) ? req.body.gruplar : [];
-  const gecerli = gruplar.filter((g) => g.tedarikci_id && Array.isArray(g.kalemler) && g.kalemler.length);
+  const gecerli = gruplar.filter((g) => g && g.tedarikci_id && Array.isArray(g.kalemler) && g.kalemler.length);
   if (!gecerli.length) return res.status(400).json({ error: 'Depo seçili ve ürünü olan grup yok' });
   const tedarikci = db.prepare('SELECT id FROM tedarikciler WHERE id = ?');
   const ilacBul = db.prepare('SELECT id, ad, alis_fiyati FROM ilaclar WHERE id = ?');
   for (const g of gecerli) {
     if (!tedarikci.get(Number(g.tedarikci_id))) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
     for (const k of g.kalemler) {
-      if (!ilacBul.get(Number(k.ilac_id)) || !(Number(k.istenen_adet) > 0)) return res.status(400).json({ error: 'Geçersiz sipariş kalemi' });
+      if (!k || typeof k !== 'object' || !ilacBul.get(Number(k.ilac_id)) || !(Number(k.istenen_adet) > 0)) return res.status(400).json({ error: 'Geçersiz sipariş kalemi' });
     }
   }
   const olusan = [];

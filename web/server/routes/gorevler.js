@@ -31,7 +31,7 @@ router.get('/', (req, res) => {
 
 router.post('/', (req, res) => {
   const { baslik, aciklama, atanan_kullanici_id, oncelik } = req.body;
-  if (!baslik || !baslik.trim()) return res.status(400).json({ error: 'Başlık zorunludur' });
+  if (typeof baslik !== 'string' || !baslik.trim()) return res.status(400).json({ error: 'Başlık zorunludur' });
   if (oncelik && !['dusuk', 'orta', 'yuksek'].includes(oncelik)) {
     return res.status(400).json({ error: 'Geçersiz öncelik' });
   }
@@ -51,6 +51,7 @@ router.put('/:id', (req, res) => {
   if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Görev bulunamadı' });
 
   const { baslik, aciklama, atanan_kullanici_id, oncelik, durum } = req.body;
+  if (baslik != null && typeof baslik !== 'string') return res.status(400).json({ error: 'Başlık geçersiz' });
   if (durum && !['bekliyor', 'tamamlandi'].includes(durum)) {
     return res.status(400).json({ error: 'Geçersiz durum' });
   }
@@ -81,6 +82,10 @@ router.put('/:id', (req, res) => {
 router.delete('/:id', (req, res) => {
   const mevcut = db.prepare('SELECT * FROM gorevler WHERE id = ?').get(req.params.id);
   if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Görev bulunamadı' });
+  // Kasiyer yalnizca kendi actigi gorevi silebilir
+  if (req.user.rol === 'kasiyer' && mevcut.olusturan_kullanici_id !== req.user.id) {
+    return res.status(403).json({ error: 'Yalnızca kendi oluşturduğunuz görevi silebilirsiniz' });
+  }
   db.prepare('DELETE FROM gorevler WHERE id = ?').run(req.params.id);
   res.status(204).end();
 });

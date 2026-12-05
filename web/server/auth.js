@@ -1,6 +1,8 @@
 const { db, ayarOku, verifyPassword } = require('./db');
 
 const MIN_SIFRE_UZUNLUGU = 8;
+const SAHTE_TUZ = '00'.repeat(16);
+const SAHTE_OZET = '00'.repeat(64);
 
 function findUserByUsername(kullaniciAdi) {
   return db.prepare('SELECT * FROM kullanicilar WHERE kullanici_adi = ?').get(kullaniciAdi);
@@ -24,7 +26,11 @@ function toPublicUser(user) {
 
 function login(kullaniciAdi, sifre) {
   const user = findUserByUsername(kullaniciAdi);
-  if (!user || !user.aktif) return null;
+  if (!user || !user.aktif) {
+    // Olmayan hesapta da ayni sure harcanir; yanit suresi kullanici adinin varligini ele vermesin
+    verifyPassword(String(sifre), SAHTE_TUZ, SAHTE_OZET);
+    return null;
+  }
   if (!verifyPassword(sifre, user.sifre_salt, user.sifre_hash)) return null;
   return user;
 }
