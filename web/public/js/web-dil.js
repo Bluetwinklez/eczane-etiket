@@ -2,6 +2,20 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Tarihli Envanter": "Inventory as of date",
+    "Stok adedi": "Stock quantity",
+    "Toplam değer": "Total value",
+    "Maliyet dayanağı": "Cost basis",
+    "Stok dayanağı": "Stock basis",
+    "Envanter tarihi": "Inventory date",
+    "Maliyet yöntemi": "Costing method",
+    "Son alış": "Last purchase",
+    "Alış miktarı ağırlıklı ortalama": "Purchase quantity weighted average",
+    "Maliyet dayanağı yok": "No cost basis",
+    "Maliyet dayanağı yok · ürün kartı tahmini": "No cost basis \u00b7 product card estimate",
+    "Negatif stok · hareketleri inceleyin": "Negative stock \u00b7 review movements",
+    "Açılış bakiyesi veya eksik hareket · tahmini": "Opening balance or missing movement \u00b7 estimated",
+    "Kayıtlı hareketler": "Recorded movements",
     "Hızlı satış penceresini aç (F9)": "Open quick sale (F9)",
     "Çek / Senet": "Cheques / Notes",
     "Medula & İTS Bağlantısı": "Medula & ITS Connection",
