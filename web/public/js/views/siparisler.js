@@ -7,6 +7,7 @@
   const DURUM_ROZETI = {
     beklemede: '<span class="badge warn">Beklemede</span>',
     gonderildi: '<span class="badge muted">Gönderildi</span>',
+    kismi_teslim: '<span class="badge warn">Kısmi teslim</span>',
     teslim_alindi: '<span class="badge ok">Teslim Alındı</span>',
     iptal: '<span class="badge danger">İptal</span>'
   };
@@ -88,7 +89,7 @@
     const teslimAlinabilir = detay.durum === 'beklemede' || detay.durum === 'gonderildi';
     const satirlar = detay.kalemler
       .map(
-        (k) => `<tr><td>${UI.esc(k.ilac_adi)}</td><td class="num">${k.istenen_adet}</td><td class="num">${UI.tl(k.tahmini_birim_fiyat)}</td><td class="num">${UI.tl(k.istenen_adet * k.tahmini_birim_fiyat)}</td>${
+        (k) => `<tr><td>${UI.esc(k.ilac_adi)}</td><td class="num">${k.istenen_adet}</td><td class="num">${k.teslim_alinan}</td><td class="num">${UI.tl(k.tahmini_birim_fiyat)}</td><td class="num">${UI.tl(k.istenen_adet * k.tahmini_birim_fiyat)}</td>${
           teslimAlinabilir
             ? `<td><input class="sp-parti" data-kalem="${k.id}" placeholder="Parti/Lot" style="min-width:90px" /></td><td><input class="sp-skt" data-kalem="${k.id}" type="date" /></td>`
             : ''
@@ -101,13 +102,14 @@
     if (detay.durum === 'beklemede') aksiyonlar.push('<button data-action="gonderildi">Gönderildi Olarak İşaretle</button>');
     if (detay.durum === 'beklemede' || detay.durum === 'gonderildi')
       aksiyonlar.push('<button data-action="teslim_alindi">Teslim Alındı (Stoğa Ekle)</button>');
+    if (detay.durum === 'kismi_teslim') aksiyonlar.push('<label>Kapatma gerekçesi <select id="sp-kapatma"><option value="">Seçin</option><option value="depo_gonderemedi">Depo gönderemedi</option><option value="iptal">İptal</option></select></label><button class="danger" data-action="kismi-kapat">Açık miktarı kapat</button>');
     if (detay.durum === 'beklemede') aksiyonlar.push('<button class="danger" data-action="iptal">İptal Et</button>');
 
     const modal = UI.openModal(`
       <h3 class="modal-genis">Sipariş #${detay.id} — ${DURUM_ROZETI[detay.durum]}</h3>
       <p style="color:var(--text-muted);font-size:13px">${UI.esc(detay.notlar || '')}</p>
       <table>
-        <thead><tr><th>İlaç</th><th class="num">Adet</th><th class="num">Birim Fiyat</th><th class="num">Tutar</th>${
+        <thead><tr><th>İlaç</th><th class="num">Adet</th><th class="num">Teslim alınan</th><th class="num">Birim Fiyat</th><th class="num">Tutar</th>${
           teslimAlinabilir ? '<th>Parti No</th><th>SKT</th>' : ''
         }</tr></thead>
         <tbody>${satirlar}</tbody>
@@ -145,6 +147,14 @@
           epostaBtn.disabled = false;
         }
       });
+    modal.querySelector('[data-action="kismi-kapat"]')?.addEventListener('click', async () => {
+      try {
+        await Api.post(`/api/siparisler/${detay.id}/kapat`, { gerekce: modal.querySelector('#sp-kapatma').value });
+        UI.closeModal(modal);
+        UI.toast('Sipariş durumu güncellendi', 'success');
+        await view.render(document.getElementById('content'));
+      } catch (err) { UI.toast(err.message, 'error'); }
+    });
     ['gonderildi', 'teslim_alindi', 'iptal'].forEach((durum) => {
       const btn = modal.querySelector(`[data-action="${durum}"]`);
       if (!btn) return;
