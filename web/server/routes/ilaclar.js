@@ -136,6 +136,8 @@ function ekAlanlariKaydet(id, govde) {
 }
 
 // Urun listesini (sube stoku ile) Excel uyumlu CSV olarak indirir
+router.get('/degisenler', require('../mobilKatalog'));
+
 router.get('/disa-aktar', requireRole('admin', 'eczaci'), (req, res) => {
   const rows = ilacWithStok(req.user.sube_id).map((r) => ({ ...r, receteli: r.receteli ? 'Evet' : 'Hayır' }));
   sendCsv(res, 'ilaclar.csv', rows, [

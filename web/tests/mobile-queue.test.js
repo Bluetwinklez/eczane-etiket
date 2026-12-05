@@ -7,7 +7,7 @@ const src = fs.readFileSync(require('node:path').join(__dirname, '../public/mobi
 function queue(api) {
  let records = [];
  const storage = {};
- const c = { crypto, Date, oturum: { kullanici: { id: 7 } }, cevrimiciMi: true, api, toast() {}, kuyrukRozeti() {},
+ const c = { crypto, Date, katalogSonDeneme: 0, window: { EczamKatalog: { temizle: async () => { c.katalogTemizlendi = true; } } }, oturum: { kullanici: { id: 7 } }, cevrimiciMi: true, api, toast() {}, kuyrukRozeti() {},
   yerel: () => records, localStorage: { setItem: (_, value) => { records = JSON.parse(value); }, removeItem(key) { delete storage[key]; } },
  };
  vm.createContext(c);
@@ -57,6 +57,7 @@ test('logout cleanup clears cached identity and records while preserving connect
  Object.assign(q.c.localStorage, { 'eczanem:kullanici': 'private', 'onb:/api/ilaclar': 'cache', 'eczanem:kuyruk': 'queue', 'eczanem:dil': 'tr', 'eczanem:sunucu': 'server' });
  q.c.localStorage.removeItem = key => delete q.c.localStorage[key];
  vm.runInContext('cihazVerileriniTemizle()', q.c);
+ assert.equal(q.c.katalogTemizlendi, true);
  assert.equal(q.c.localStorage['eczanem:kullanici'], undefined);
  assert.equal(q.c.localStorage['onb:/api/ilaclar'], undefined);
  assert.equal(q.c.localStorage['eczanem:kuyruk'], undefined);

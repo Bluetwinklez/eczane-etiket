@@ -2,7 +2,7 @@
 // bazi GET API cagrilari agdan once denenir, ag yoksa onbellekten doner.
 const SURUM = 'eczanem-mobil-v42';
 const KABUK = [
-  '/mobil/', '/mobil/index.html', '/mobil/mobil.css', '/mobil/mobil.js', '/mobil/mobil-islemler.js', '/mobil/mobil-dil.js', '/mobil/vendor/zxing.min.js',
+  '/mobil/', '/mobil/index.html', '/mobil/mobil.css', '/mobil/mobil.js', '/mobil/mobil-islemler.js', '/mobil/mobil-katalog.js', '/mobil/mobil-dil.js', '/mobil/vendor/zxing.min.js',
   '/mobil/manifest.webmanifest', '/mobil/ikonlar/ikon-192.png', '/mobil/ikonlar/ikon-512.png',
   '/img/logo-isaret.svg', '/favicon.svg',
   '/fonts/bricolage-grotesque-latin.woff2', '/fonts/bricolage-grotesque-latin-ext.woff2',
