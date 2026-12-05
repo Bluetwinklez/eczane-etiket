@@ -179,7 +179,9 @@ function gostergeyiTasi(hedef, animasyonlu) {
   const eskiUst = parseFloat(gosterge.style.top), eskiBoy = parseFloat(gosterge.style.height);
   clearTimeout(gostergeZamanlayici);
 
-  if (!animasyonlu || !eskiBoy || eskiUst === ust) {
+  // "Hareketi azalt" tercihinde hap dogrudan yerine oturur (ara konumda secili yazi zeminsiz kalmaz)
+  const hareketAz = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!animasyonlu || hareketAz || !eskiBoy || eskiUst === ust) {
     delete gosterge.dataset.faz;
     gosterge.style.top = ust + 'px';
     gosterge.style.height = boy + 'px';

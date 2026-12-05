@@ -1,4 +1,5 @@
 const express = require('express');
+const { grupBakiyesi } = require('../musteriGrubu');
 const { createHash } = require('node:crypto');
 const { db } = require('../db');
 const { subeErisimi } = require('../subeErisim');
@@ -249,6 +250,15 @@ router.post('/', (req, res) => {
 
   if (odemeTipi === 'veresiye') {
     if (!musteri) return res.status(400).json({ error: 'Veresiye satış için müşteri seçilmelidir' });
+    if (musteri.grup_id) {
+      const grup = db.prepare('SELECT "limit" FROM musteri_gruplari WHERE id = ? AND sube_id = ?').get(musteri.grup_id, subeId);
+      if (grup?.limit != null) {
+        const bakiye = grupBakiyesi(musteri.grup_id, subeId);
+        if (Math.round(hesap.toplam_tutar * 100) + bakiye > Math.round(grup.limit * 100)) {
+          return res.status(400).json({ error: 'Ortak veresiye limiti aşılıyor' });
+        }
+      }
+    }
     if (musteri.veresiye_limiti != null) {
       const yeniBakiye = musteriBakiyesi(musteri.id) + hesap.toplam_tutar;
       if (yeniBakiye > musteri.veresiye_limiti + 0.001) {

@@ -31,9 +31,11 @@ router.get('/otomatik/:dosya', (req, res) => {
 });
 
 // Dogrulama -> guvenlik yedegi -> geri yukleme. Dogrulama hatasinda hicbir sey degismez.
-function geriYukleVeYanitla(res, tablolar, ek = {}) {
+function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari) {
+  let yerlestir;
   try {
     yedekDogrula(tablolar);
+    yerlestir = require('../belgeDosyalari').yuklemeyeHazirla(tablolar, belgeDosyalari);
   } catch (err) {
     return res.status(400).json({ error: err.message });
   }
@@ -43,18 +45,23 @@ function geriYukleVeYanitla(res, tablolar, ek = {}) {
   } catch (err) {
     return res.status(500).json({ error: 'Geri yüklemeden önce mevcut verinin güvenlik yedeği alınamadı: ' + err.message });
   }
+  let dosyaIslemi;
+  let sonuc;
   try {
-    const sonuc = geriYukle(tablolar);
-    res.json({ ok: true, mesaj: 'Yedek basariyla geri yuklendi', guvenlik_yedegi: guvenlik, ...sonuc, ...ek });
+    dosyaIslemi = yerlestir?.();
+    sonuc = geriYukle(tablolar);
   } catch (err) {
+    dosyaIslemi?.geriAl();
     if (err instanceof YedekHatasi) return res.status(400).json({ error: err.message, guvenlik_yedegi: guvenlik });
-    res.status(500).json({ error: 'Yedek geri yüklenemedi: ' + err.message, guvenlik_yedegi: guvenlik });
+    return res.status(500).json({ error: 'Yedek geri yüklenemedi: ' + err.message, guvenlik_yedegi: guvenlik });
   }
+  dosyaIslemi?.tamamla();
+  res.json({ ok: true, mesaj: 'Yedek basariyla geri yuklendi', guvenlik_yedegi: guvenlik, ...sonuc, ...ek });
 }
 
 router.post('/import', (req, res) => {
-  const { tablolar } = req.body || {};
-  geriYukleVeYanitla(res, tablolar);
+  const { tablolar, belge_dosyalari } = req.body || {};
+  geriYukleVeYanitla(res, tablolar, {}, belge_dosyalari);
 });
 
 // Dosyayla geri yukleme: duz JSON, .json.gz ya da sifreli .eczam (sifre X-Yedek-Sifre basliginda)
@@ -67,7 +74,7 @@ router.post('/import-dosya', express.raw({ type: 'application/octet-stream', lim
     return res.status(400).json({ error: err.kullanici ? err.message : 'Geçersiz yedek dosyası' });
   }
   if (!veri || typeof veri.tablolar !== 'object') return res.status(400).json({ error: 'Geçersiz yedek dosyası' });
-  geriYukleVeYanitla(res, veri.tablolar, { olusturma_tarihi: veri.olusturma_tarihi || null });
+  geriYukleVeYanitla(res, veri.tablolar, { olusturma_tarihi: veri.olusturma_tarihi || null }, veri.belge_dosyalari);
 });
 
 // Bulut yedegi (esitleme klasoru) ayarlari
