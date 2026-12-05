@@ -1,0 +1,63 @@
+const { test: temelTest, expect } = require('@playwright/test');
+const { DatabaseSync } = require('node:sqlite');
+const { createServer } = require('node:http');
+const { once } = require('node:events');
+const { randomBytes } = require('node:crypto');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+
+process.env.ECZANEM_DB_PATH = ':memory:';
+const app = require('../server/app');
+const { db, dbContext, hashPassword } = require('../server/db');
+const { normalize } = require('../server/faturaOku');
+
+const test = temelTest.extend({
+  eczam: async ({ browserName }, use) => {
+    if (browserName !== 'chromium') throw new Error('Bu test Chromium üzerinde çalışır.');
+    const dizin = mkdtempSync(join(tmpdir(), 'eczam-e2e-'));
+    const dosya = join(dizin, 'eczane.db');
+    db.prepare('VACUUM INTO ?').run(dosya);
+    const veritabani = new DatabaseSync(dosya);
+    veritabani.exec('PRAGMA foreign_keys = ON');
+    const sifre = randomBytes(20).toString('hex');
+    const { hash, salt } = hashPassword(sifre);
+    veritabani.prepare(`UPDATE kullanicilar SET sifre_hash = ?, sifre_salt = ?, sifre_degistirilmeli = 0
+      WHERE kullanici_adi = 'admin'`).run(hash, salt);
+    const server = createServer((req, res) => dbContext.run(veritabani, () => app(req, res)));
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const base = 'http://127.0.0.1:' + server.address().port;
+    const oncedenAnahtar = process.env.ANTHROPIC_API_KEY;
+    const oncekiKlasor = process.env.ECZAM_FATURA_KLASORU;
+    process.env.ECZAM_FATURA_KLASORU = join(dizin, 'faturalar');
+    process.env.ANTHROPIC_API_KEY = randomBytes(16).toString('hex');
+    app.locals.faturaOkuyucu = async () => ({
+      okuyan: 'test',
+      veri: normalize({
+        tedarikci_ad: 'Deneme Deposu', fatura_no: 'E2E-DEMO', toplam: 22, kdv: 2, kdv_haric: 20, tarih: '2026-12-05',
+        kalemler: [{ urun_adi: 'Test ürünü', barkod: '9900100000005', miktar: 1, birim_fiyat: 20, tutar: 20, kdv_tutari: 2 }]
+      })
+    });
+    try {
+      await use({ base, sifre, veritabani });
+    } finally {
+      if (oncedenAnahtar === undefined) delete process.env.ANTHROPIC_API_KEY;
+      else process.env.ANTHROPIC_API_KEY = oncedenAnahtar;
+      if (oncekiKlasor === undefined) delete process.env.ECZAM_FATURA_KLASORU;
+      else process.env.ECZAM_FATURA_KLASORU = oncekiKlasor;
+      delete app.locals.faturaOkuyucu;
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+      veritabani.close();
+      rmSync(dizin, { recursive: true, force: true });
+    }
+  }
+});
+
+async function girisYap(istek, eczam) {
+  const yanit = await istek.post(eczam.base + '/api/auth/login', { data: { kullanici_adi: 'admin', sifre: eczam.sifre } });
+  expect(yanit.status()).toBe(200);
+}
+
+module.exports = { test, expect, girisYap };
