@@ -42,7 +42,7 @@ require('./islemKaydi').kayitTemizligiBaslat();
     if (saat < 8 || saat >= 23) return;
     for (const { id } of vt.prepare('SELECT id FROM subeler').all()) {
       const d = medula.durum(id);
-      if (d.otomatik && d.hazir) await medula.esitle(id, null, yerelGun()).catch((err) => console.error('Medula esitleme hatasi', err.message));
+      if (d.otomatik && d.hazir && d.kayit_yapar) await medula.esitle(id, null, yerelGun()).catch((err) => console.error('Medula esitleme hatasi', err.message));
     }
   }, 30 * 60 * 1000).unref();
 }
@@ -60,6 +60,39 @@ require('./islemKaydi').kayitTemizligiBaslat();
   setInterval(calistir, 60 * 60 * 1000).unref();
 }
 
-app.listen(PORT, () => {
-  console.log(`Eczam Programi ${PORT} portunda calisiyor`);
-});
+// HTTPS (varsayilan acik; ECZAM_HTTPS=0 ile kapanir). HTTP portu acik kalir: tarayici sayfalari
+// HTTPS'e yonlendirilir, telefon uygulamasi/sensorler/API eskisi gibi calisir.
+const tls = require('./tls');
+const HTTPS_PORT = Number(process.env.HTTPS_PORT) || 3443;
+let tlsAyar = null;
+try {
+  tlsAyar = tls.sertifikaHazirla();
+} catch (err) {
+  hataKaydet('https', 'Sertifika hazirlanamadi: ' + err.message);
+  console.error('HTTPS baslatilamadi (yalnizca HTTP):', err.message);
+}
+if (tlsAyar) {
+  // Kendi urettigimiz yerel sertifikada HSTS gonderilmez (sertifika sorunu olursa tarayici kilitlenmesin)
+  app.locals.hsts = tlsAyar.ozel;
+  require('https').createServer({ key: tlsAyar.key, cert: tlsAyar.cert, minVersion: 'TLSv1.2' }, app)
+    .on('error', (err) => {
+      hataKaydet('https', 'HTTPS portu acilamadi: ' + err.message);
+      console.error('HTTPS portu acilamadi:', err.message);
+      tls.durumAyarla({ aktif: false, hata: err.message });
+    })
+    .listen(HTTPS_PORT, () => {
+      tls.durumAyarla({ port: HTTPS_PORT });
+      console.log(`Eczam Programi HTTPS ${HTTPS_PORT} portunda calisiyor`);
+    });
+  const express = require('express');
+  const http = express();
+  http.disable('x-powered-by');
+  http.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
+  http.use(tls.httpYonlendirici(HTTPS_PORT));
+  http.use(app);
+  http.listen(PORT, () => console.log(`Eczam Programi ${PORT} portunda calisiyor (sayfalar HTTPS'e yonlenir)`));
+} else {
+  app.listen(PORT, () => {
+    console.log(`Eczam Programi ${PORT} portunda calisiyor`);
+  });
+}

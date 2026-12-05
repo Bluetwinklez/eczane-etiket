@@ -33,6 +33,19 @@ function ayarlar(subeId) {
   };
 }
 const GLN = /^\d{13}$/;
+// Kimlik bilgisi (Basic) bu adrese gonderilir: yalnizca resmi kamu alan adlarina izin verilir
+const RESMI_ALANLAR = ['saglik.gov.tr', 'its.gov.tr', 'titck.gov.tr'];
+function itsAdresiUygun(v) {
+  let u;
+  try {
+    u = new URL(v);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) return false;
+  const h = u.hostname.toLowerCase();
+  return RESMI_ALANLAR.some((a) => h === a || h.endsWith('.' + a));
+}
 function ayarKaydet(subeId, g) {
   const a = ayarlar(subeId);
   if (g.mod !== undefined) {
@@ -49,7 +62,7 @@ function ayarKaydet(subeId, g) {
     for (const t of Object.keys(SERVISLER)) {
       if (g.adresler[t] === undefined) continue;
       const v = String(g.adresler[t]).trim();
-      if (v && !/^https:\/\/[^\s]+$/.test(v)) throw new X.KamuHatasi('Servis adresi https:// ile başlamalı');
+      if (v && !itsAdresiUygun(v)) throw new X.KamuHatasi('Servis adresi yalnızca https:// ile başlayan resmi İTS (saglik.gov.tr / its.gov.tr / titck.gov.tr) adresi olabilir');
       a.adresler[t] = v;
     }
   }
@@ -69,9 +82,10 @@ function kimlik(subeId) {
 
 function durum(subeId) {
   const a = ayarlar(subeId);
-  const say = db.prepare('SELECT durum, COUNT(*) AS n FROM its_bildirimleri WHERE sube_id = ? GROUP BY durum').all(subeId);
+  const say = db.prepare('SELECT durum, COUNT(*) AS n FROM its_bildirimleri WHERE sube_id = ? AND deneme_kaydi = 0 GROUP BY durum').all(subeId);
+  const denemeSayisi = db.prepare('SELECT COUNT(*) AS n FROM its_bildirimleri WHERE sube_id = ? AND deneme_kaydi = 1').get(subeId).n;
   const eksikAdres = Object.keys(SERVISLER).filter((t) => !a.adresler[t]);
-  return { ...a, kimlik_var: Boolean(kimlik(subeId)), eksik_adres: eksikAdres, kuyruk: Object.fromEntries(say.map((r) => [r.durum, r.n])) };
+  return { ...a, kimlik_var: Boolean(kimlik(subeId)), eksik_adres: eksikAdres, kuyruk: Object.fromEntries(say.map((r) => [r.durum, r.n])), deneme_kaydi: denemeSayisi };
 }
 
 // Karekod hareketinden kuyruk kaydi (its.hareketYaz cagirir). Kapaliyken kuyruk tutulmaz:
@@ -81,9 +95,9 @@ function kuyrugaEkle({ subeId, tip, k, satisId = null, togln = null, belge = nul
   if (a.mod === 'kapali') return null;
   if (['alim', 'satis', 'satis_iptal'].includes(tip) && !a.bildirimler[tip]) return null;
   return db.prepare(
-    `INSERT INTO its_bildirimleri (sube_id, tip, gtin, seri_no, parti_no, skt, satis_id, togln, belge, ds, karekod_hareket_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(subeId, tip, String(k.gtin), String(k.seri_no), k.parti_no || '', k.skt || null, satisId, togln, belge ? JSON.stringify(belge) : null, ds, hareketId).lastInsertRowid;
+    `INSERT INTO its_bildirimleri (sube_id, tip, gtin, seri_no, parti_no, skt, satis_id, togln, belge, ds, karekod_hareket_id, deneme_kaydi)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(subeId, tip, String(k.gtin), String(k.seri_no), k.parti_no || '', k.skt || null, satisId, togln, belge ? JSON.stringify(belge) : null, ds, hareketId, a.mod === 'deneme' ? 1 : 0).lastInsertRowid;
 }
 
 const urunXml = (u, etiket = 'URUN') =>
@@ -132,8 +146,8 @@ async function gonder(subeId) {
     if (a.mod === 'kapali') return ozet;
     const bekleyen = db.prepare(
       `SELECT * FROM its_bildirimleri WHERE sube_id = ? AND durum IN ('bekliyor', 'hata') AND deneme < 5
-       AND (sonraki_deneme IS NULL OR sonraki_deneme <= datetime('now')) ORDER BY id LIMIT 500`
-    ).all(subeId);
+       AND deneme_kaydi = ? AND (sonraki_deneme IS NULL OR sonraki_deneme <= datetime('now')) ORDER BY id LIMIT 500`
+    ).all(subeId, a.mod === 'deneme' ? 1 : 0);
     const gruplar = new Map();
     for (const b of bekleyen) {
       const g = `${b.tip}|${b.togln || ''}|${b.ds || ''}|${b.tip === 'satis' ? b.satis_id || '' : ''}`;
@@ -155,6 +169,7 @@ async function gonder(subeId) {
           const k = kimlik(subeId);
           if (!k) throw new X.KamuHatasi('İTS kullanıcı adı/şifresi ayarlı değil (.env: ITS_KULLANICI, ITS_SIFRE)');
           if (!a.adresler[tip]) throw new X.KamuHatasi(`${SERVISLER[tip].ad} servis adresi girilmemiş`);
+          if (!itsAdresiUygun(a.adresler[tip])) throw new X.KamuHatasi(`${SERVISLER[tip].ad} servis adresi resmi İTS adresi değil`);
           if (['satis', 'satis_iptal'].includes(tip) && !a.elden_gln) throw new X.KamuHatasi('Elden satış GLN numarası girilmemiş');
           sonuc = sonuclariCoz(await X.soapGonder(a.adresler[tip], istekGovdesi(tip, a, grup), k));
         }
@@ -191,4 +206,4 @@ function tekrarDene(subeId, id) {
   ).run(id, subeId).changes;
 }
 
-module.exports = { SERVISLER, KODLAR, ayarlar, ayarKaydet, durum, kuyrugaEkle, istekGovdesi, sonuclariCoz, gonder, tekrarDene };
+module.exports = { SERVISLER, KODLAR, itsAdresiUygun, ayarlar, ayarKaydet, durum, kuyrugaEkle, istekGovdesi, sonuclariCoz, gonder, tekrarDene };

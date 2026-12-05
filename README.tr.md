@@ -120,7 +120,7 @@ Betik şunları yapar: Node.js ve Git yoksa kurar (winget ile), programı `Kulla
 
 **Hata olursa:** Programda **Destek / Hata Bildir** sayfasını açın, ne olduğunu kısaca yazıp **Raporu kopyala**'ya basın ve metni destek sohbetine yapıştırın. Rapor sürüm bilgisini ve son hataları içerir; şifre ve müşteri bilgisi eklenmez. Program hiç açılmıyorsa `web\data\sunucu.log` dosyasının son satırlarını gönderin.
 
-**Telefondan bağlanma:** Bilgisayarın yerel IP adresini öğrenin (`ipconfig` → IPv4) ve telefon aynı Wi-Fi'deyken tarayıcıda `http://192.168.1.20:3000/mobil` gibi açın (IP'yi kendi adresinizle değiştirin). iPhone uygulamasında da sunucu adresi olarak `http://192.168.1.20:3000` girilir.
+**Telefondan bağlanma:** Bilgisayarın yerel IP adresini öğrenin (`ipconfig` → IPv4) ve telefon aynı Wi-Fi'deyken tarayıcıda `https://192.168.1.20:3443/mobil` gibi açın (IP'yi kendi adresinizle değiştirin; önce *Sistem Durumu → Güvenli bağlantı* kartındaki eczane sertifikasını telefona kurun). iPhone uygulamasında da sunucu adresi olarak `http://192.168.1.20:3000` girilir.
 
 ---
 

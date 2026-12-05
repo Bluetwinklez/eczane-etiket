@@ -50,7 +50,7 @@ function kimlik(subeId) {
 
 function durum(subeId) {
   const a = ayarlar(subeId);
-  return { ...a, kimlik_var: Boolean(kimlik(subeId)), hazir: a.mod === 'deneme' || (a.mod !== 'kapali' && Boolean(kimlik(subeId)) && Boolean(a.eczane_kodu)) };
+  return { ...a, kimlik_var: Boolean(kimlik(subeId)), hazir: a.mod === 'deneme' || (a.mod !== 'kapali' && Boolean(kimlik(subeId)) && Boolean(a.eczane_kodu)), kayit_yapar: a.mod === 'canli' };
 }
 
 const trTarih = (iso) => iso.split('-').reverse().join('.');
@@ -234,8 +234,21 @@ function aktar(subeId, kullaniciId, veri) {
 
 async function esitle(subeId, kullaniciId, tarih) {
   const veri = await gunlukReceteler(subeId, tarih);
-  const sonuc = aktar(subeId, kullaniciId, veri);
   const a = ayarlar(subeId);
+  // Deneme ve SGK test sunucusu yalnizca onizleme yapar: gercek satis, stok ve karekod kaydi olusmaz
+  if (a.mod !== 'canli') {
+    const varMi = db.prepare('SELECT 1 FROM medula_receteler WHERE sube_id = ? AND recete_no = ?');
+    return {
+      onizleme: true, mod: a.mod, recete_sayisi: veri.receteler.length, aktarilan: 0, atlanan: 0, yeni_kart: 0,
+      stok_yetersiz: [], silinen: veri.silinen.map((no) => ({ recete_no: no })), uyari: veri.uyari,
+      receteler: veri.receteler.map((r) => ({
+        recete_no: r.recete_no, alim_tarihi: r.alim_tarihi, recete_turu: r.recete_turu, toplam: r.toplam,
+        katilim_payi: r.katilim_payi, karekod_sayisi: r.karekodlar.length, zaten_alindi: Boolean(varMi.get(subeId, r.recete_no)),
+        ilaclar: r.ilaclar.map((i) => `${i.ad || i.barkod} x${i.adet}`).join(', ')
+      }))
+    };
+  }
+  const sonuc = aktar(subeId, kullaniciId, veri);
   ayarYaz('kamu:medula-son:' + subeId, JSON.stringify({ zaman: new Date().toISOString(), tarih, mod: a.mod, ...sonuc, satislar: undefined }));
   return { ...sonuc, uyari: veri.uyari, recete_sayisi: veri.receteler.length };
 }

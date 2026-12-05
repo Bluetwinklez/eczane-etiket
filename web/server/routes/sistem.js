@@ -92,6 +92,15 @@ router.post('/sms-test', requireRole('admin'), async (req, res) => {
   }
 });
 
+// HTTPS durumu: adresler, sertifika bitisi, CA parmak izi (cihaza kurarken karsilastirmak icin)
+router.get('/https', requireRole('admin'), (req, res) => {
+  const d = require('../tls').durum();
+  const adresler = d.aktif && d.adlar && d.port
+    ? [...d.adlar.ip.filter((ip) => ip !== '127.0.0.1'), ...d.adlar.dns.filter((n) => n !== 'localhost')].map((h) => `https://${h}:${d.port}`)
+    : [];
+  res.json({ ...d, adresler, simdi_https: req.secure });
+});
+
 router.get('/iki-adim-politikasi', requireRole('admin'), (req, res) => {
   res.json({ zorunlu: yoneticiIkiAdimZorunlu(req.user) });
 });
