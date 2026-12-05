@@ -57,7 +57,9 @@
                 <li>Anahtarı yukarıya yapıştırıp <b>Bağla</b>'ya basın. Anahtar önce sağlayıcıya doğrulatılır, sonra yalnızca bu sunucuda saklanır.</li></ol></details>`
           : ''
       }
+      ${b.bagli ? '<div id="ai-toplu" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)"></div>' : ''}
       <p class="form-ipucu" style="margin-top:10px">Asistan çalışanların sorularını ve yanıt için gereken stok/satış özetlerini seçilen sağlayıcıya gönderir; müşteri/hasta kişisel verisi gönderilmez. Kasiyerler kâr ve maliyet rakamlarını göremez.</p>`;
+    if (b.bagli) topluCiz();
     const saglayiciSec = document.getElementById('ai-saglayici');
     if (saglayiciSec)
       saglayiciSec.addEventListener('change', () => {
@@ -95,6 +97,45 @@
           UI.toast(err.message, 'error');
         }
       });
+  }
+
+  // Urun bilgilerini (kullanim, uyarilar, oneriler) en cok satanlardan baslayarak toplu hazirlama
+  let topluZamanlayici = null;
+  async function topluCiz() {
+    const kutu = document.getElementById('ai-toplu');
+    if (!kutu) return;
+    clearTimeout(topluZamanlayici);
+    let d;
+    try {
+      d = await Api.get('/api/urun-rehberi/toplu/durum');
+    } catch {
+      kutu.hidden = true;
+      return;
+    }
+    const yuzde = d.toplam ? Math.round(((d.tamamlanan + d.hatali) / d.toplam) * 100) : 0;
+    kutu.innerHTML = `<b>Ürün bilgilerini toplu hazırla</b>
+      <p class="form-ipucu" style="margin:4px 0 8px">Ürün kartlarındaki "ne işe yarar, nasıl kullanılır, uyarılar, satış önerileri" bölümü, en çok satanlardan başlayarak hazırlanır. Bilgisi eksik ürün: <b>${d.eksik}</b>. Her ürün için sağlayıcıya bir istek gider (ücretlidir).</p>
+      ${
+        d.calisiyor
+          ? `<div style="height:8px;border-radius:99px;background:var(--surface-2);overflow:hidden"><div style="height:100%;width:${yuzde}%;background:var(--btn-bg);transition:width .4s"></div></div>
+             <p class="form-ipucu">${d.tamamlanan} / ${d.toplam} hazır${d.hatali ? ` · ${d.hatali} hata` : ''}</p><button class="secondary" id="toplu-durdur">Durdur</button>`
+          : `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="toplu-adet" style="width:auto">${[20, 50, 100, 200].map((n) => `<option value="${n}" ${n === 50 ? 'selected' : ''}>${n} ürün</option>`).join('')}</select>
+             <button id="toplu-basla" ${d.eksik ? '' : 'disabled'}>✨ Hazırlamayı başlat</button></div>
+             ${d.bitis ? `<p class="form-ipucu">Son çalışma: ${d.tamamlanan} hazırlandı${d.hatali ? `, ${d.hatali} hata` : ''}${d.son_hata ? ` (son hata: ${UI.esc(d.son_hata)})` : ''}.</p>` : ''}`
+      }`;
+    const basla = document.getElementById('toplu-basla');
+    if (basla)
+      basla.addEventListener('click', async () => {
+        try {
+          await Api.post('/api/urun-rehberi/toplu', { adet: Number(document.getElementById('toplu-adet').value) });
+          topluCiz();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+    const durdur = document.getElementById('toplu-durdur');
+    if (durdur) durdur.addEventListener('click', () => Api.post('/api/urun-rehberi/toplu/durdur').then(topluCiz));
+    if (d.calisiyor) topluZamanlayici = setTimeout(() => kutu.isConnected && topluCiz(), 3000);
   }
 
   const view = {
