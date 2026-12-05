@@ -902,6 +902,10 @@ db.exec(`
     tarih TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE INDEX IF NOT EXISTS idx_karekod_seri ON karekod_hareketleri (gtin, seri_no, id);
+  -- Kutu okutulunca seri no ile aranir (satis, iade, mal kabul): tablo buyudukce tam tarama olmasin
+  CREATE INDEX IF NOT EXISTS idx_karekod_seri_no ON karekod_hareketleri (seri_no, id);
+  -- Karekoddaki 14 haneli GTIN ile 13 haneli barkod bastaki sifirlar atilarak eslestirilir
+  CREATE INDEX IF NOT EXISTS idx_ilaclar_barkod_sifirsiz ON ilaclar (ltrim(barkod, '0'));
 `);
 
 // Ilac karti bilgileri: tablet gorunumu (ilac tespit), ATC/endikasyon, kamu fiyatlari, SUT/KUB/KT notlari.
