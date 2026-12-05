@@ -33,6 +33,8 @@ const BildirimMerkezi = (function () {
     const onemli = son.ogeler.filter((o) => o.seviye === 'danger' || o.seviye === 'warn').length;
     rozet.hidden = son.ogeler.length === 0;
     rozet.textContent = son.ogeler.length;
+    const etiket = WebDil.t('Bildirim merkezi');
+    document.getElementById('zil-btn').setAttribute('aria-label', son.ogeler.length ? `${etiket} · ${son.ogeler.length}` : etiket);
     rozet.classList.toggle('onemli', onemli > 0);
     if (!document.getElementById('zil-panel').hidden) paneliCiz();
   }

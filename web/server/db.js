@@ -1347,4 +1347,43 @@ db.exec(`
 // Deneme modunda olusan kayitlar gercek bildirimlerden ayri tutulur; canliya gecince gonderilmez
 sutunEkleGerekirse('its_bildirimleri', 'deneme_kaydi', 'INTEGER NOT NULL DEFAULT 0');
 
+sutunEkleGerekirse('ilaclar', 'guncelleme', 'TEXT');
+sutunEkleGerekirse('satislar', 'cevrimdisi_ozet', 'TEXT');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS katalog_degisiklikleri (
+    sira INTEGER PRIMARY KEY AUTOINCREMENT,
+    ilac_id INTEGER NOT NULL,
+    sube_id INTEGER,
+    zaman TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_katalog_zaman ON katalog_degisiklikleri(zaman);
+  CREATE TRIGGER IF NOT EXISTS trg_katalog_ilac_insert AFTER INSERT ON ilaclar
+  WHEN NOT EXISTS (SELECT 1 FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor') BEGIN
+    INSERT INTO katalog_degisiklikleri (ilac_id) VALUES (NEW.id);
+    UPDATE ilaclar SET guncelleme = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = NEW.id;
+  END;
+  CREATE TRIGGER IF NOT EXISTS trg_katalog_ilac_update AFTER UPDATE OF ad, barkod, satis_fiyati, raf_konumu, kritik_stok, etken_madde, kategori, receteli, urun_tipi ON ilaclar
+  WHEN NOT EXISTS (SELECT 1 FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor') BEGIN
+    INSERT INTO katalog_degisiklikleri (ilac_id) VALUES (NEW.id);
+    UPDATE ilaclar SET guncelleme = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = NEW.id;
+  END;
+  CREATE TRIGGER IF NOT EXISTS trg_katalog_ilac_delete AFTER DELETE ON ilaclar
+  WHEN NOT EXISTS (SELECT 1 FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor') BEGIN
+    INSERT INTO katalog_degisiklikleri (ilac_id) VALUES (OLD.id);
+  END;
+  CREATE TRIGGER IF NOT EXISTS trg_katalog_stok_insert AFTER INSERT ON ilac_stok
+  WHEN NOT EXISTS (SELECT 1 FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor') BEGIN
+    INSERT INTO katalog_degisiklikleri (ilac_id, sube_id) VALUES (NEW.ilac_id, NEW.sube_id);
+  END;
+  CREATE TRIGGER IF NOT EXISTS trg_katalog_stok_update AFTER UPDATE OF stok ON ilac_stok
+  WHEN NOT EXISTS (SELECT 1 FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor') BEGIN
+    INSERT INTO katalog_degisiklikleri (ilac_id, sube_id) VALUES (NEW.ilac_id, NEW.sube_id);
+  END;
+  CREATE TRIGGER IF NOT EXISTS trg_katalog_stok_delete AFTER DELETE ON ilac_stok
+  WHEN NOT EXISTS (SELECT 1 FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor') BEGIN
+    INSERT INTO katalog_degisiklikleri (ilac_id, sube_id) VALUES (OLD.ilac_id, OLD.sube_id);
+  END;
+`);
+if (!ayarOku('katalog_seri')) ayarYaz('katalog_seri', crypto.randomUUID());
+
 module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, demoMetinleriniDuzelt };
