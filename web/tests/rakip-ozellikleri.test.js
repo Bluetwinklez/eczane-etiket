@@ -15,7 +15,7 @@ before(async () => {
 });
 after(() => sunucu.kapat());
 
-const gun = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+const gun = (n) => require('../server/zaman').yerelGun(n);
 
 test('recete kayit defteri sira numarali, ilaclariyla; doktor bazinda rapor ayni doktoru birlestirir', async () => {
   const satis = (doktor, no, ilac = 1) =>

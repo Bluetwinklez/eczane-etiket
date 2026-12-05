@@ -169,7 +169,7 @@
         sonucDiv.innerHTML = `
           <h3 style="margin-top:16px">Parti Durumu</h3>
           <table><thead><tr><th>Şube</th><th>SKT</th><th class="num">Giren</th><th class="num">Stokta</th></tr></thead><tbody>
-            ${r.partiler.map((p) => `<tr><td>${UI.esc(p.sube_adi)}</td><td>${p.skt || '-'}</td><td class="num">${p.giris_miktari}</td><td class="num">${p.miktar}</td></tr>`).join('')}
+            ${r.partiler.map((p) => `<tr><td>${UI.esc(p.sube_adi)}</td><td>${UI.esc(p.skt || '-')}</td><td class="num">${p.giris_miktari}</td><td class="num">${p.miktar}</td></tr>`).join('')}
           </tbody></table>
           <h3 style="margin-top:16px">Bu Partiden Yapılan Satışlar (${r.satislar.length})</h3>
           <table><thead><tr><th>Tarih</th><th>Satış</th><th>Müşteri</th><th>Telefon</th><th class="num">Adet</th></tr></thead><tbody>
@@ -219,7 +219,7 @@
                 .map(
                   (a) => `<tr><td><input type="checkbox" class="imha-sec" data-parti="${a.parti_id}" style="width:auto" ${a.skt_gecmis ? 'checked' : ''} /></td>
                     <td>${UI.esc(a.ilac_adi)}</td><td>${UI.esc(a.parti_no || '-')}</td>
-                    <td>${a.skt} ${a.skt_gecmis ? '<span class="badge danger">Geçti</span>' : '<span class="badge warn">Yaklaşıyor</span>'}</td>
+                    <td>${UI.esc(a.skt)} ${a.skt_gecmis ? '<span class="badge danger">Geçti</span>' : '<span class="badge warn">Yaklaşıyor</span>'}</td>
                     <td class="num">${a.miktar}</td>
                     <td class="num"><input type="number" class="imha-adet" data-parti="${a.parti_id}" min="1" max="${a.miktar}" value="${a.miktar}" style="width:80px" /></td></tr>`
                 )

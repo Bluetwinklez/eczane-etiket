@@ -60,7 +60,7 @@ function islemKaydiMiddleware(req, res, next) {
   const yol = req.originalUrl;
   // Detay, route govdeyi degistirmeden once alinir.
   const detay = detayOzetle(yol, req.body);
-  const girisDenemesiKullanici = yol.startsWith('/api/auth/login') && req.body ? req.body.kullanici_adi : null;
+  const girisDenemesiKullanici = yol.startsWith('/api/auth/login') && req.body && typeof req.body.kullanici_adi === 'string' ? req.body.kullanici_adi.slice(0, 100) : null;
   // Cikis istegi oturumu yok eder; kullaniciyi istek basinda yakala.
   const baslangicKullaniciId = req.session ? req.session.userId : null;
 
@@ -75,7 +75,7 @@ function islemKaydiMiddleware(req, res, next) {
         kullanici ? kullanici.kullanici_adi : girisDenemesiKullanici || null,
         kullanici ? kullanici.sube_id : null,
         req.method,
-        yol.split('?')[0],
+        yol.split('?')[0].slice(0, 300),
         kaynak,
         kayitId,
         res.statusCode,

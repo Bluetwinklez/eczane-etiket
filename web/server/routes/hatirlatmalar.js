@@ -109,7 +109,10 @@ router.post('/ilac-bitis/gonder', async (req, res) => {
   if (kanal === 'email' && !kayit.email) return res.status(400).json({ error: 'Müşterinin e-posta adresi yok' });
 
   const sube = db.prepare('SELECT ad FROM subeler WHERE id = ?').get(req.user.sube_id);
-  const mesaj = (req.body.mesaj && String(req.body.mesaj).trim()) || varsayilanMesaj(kayit, sube ? sube.ad : 'Eczaneniz');
+  // Ozel metni yalnizca eczaci/yonetici yazar; kasiyer hazir hatirlatma metnini gonderir
+  const ozel = req.user.rol !== 'kasiyer' && typeof req.body.mesaj === 'string' ? req.body.mesaj.trim() : '';
+  if (ozel.length > 459) return res.status(400).json({ error: 'Mesaj en fazla 459 karakter olabilir' });
+  const mesaj = ozel || varsayilanMesaj(kayit, sube ? sube.ad : 'Eczaneniz');
   const musteri = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(musteriId);
 
   // Once donemi isaretle: ayni anda iki kez basilirsa ikinci istek UNIQUE ile reddedilir

@@ -93,12 +93,15 @@ router.get('/', (req, res) => {
 
 router.post('/', async (req, res) => {
   const { musteri_id, kanal, mesaj } = req.body;
-  if (!musteri_id || !['email', 'sms'].includes(kanal) || !mesaj || !mesaj.trim()) {
+  if (!musteri_id || !['email', 'sms'].includes(kanal) || typeof mesaj !== 'string' || !mesaj.trim()) {
     return res.status(400).json({ error: 'Müşteri, kanal (email/sms) ve mesaj zorunludur' });
   }
+  if (mesaj.trim().length > 459) return res.status(400).json({ error: 'Mesaj en fazla 459 karakter olabilir' });
 
   const musteri = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(musteri_id);
   if (!musteri) return res.status(404).json({ error: 'Müşteri bulunamadı' });
+  // Serbest metinli ileti yalnizca ileti izni vermis musteriye gider (toplu gonderimdeki kuralla ayni)
+  if (!musteri.ileti_izni) return res.status(409).json({ error: 'Müşterinin ileti izni yok' });
 
   const sonuc = await bildirimGonder(musteri, kanal, mesaj.trim());
   res.status(201).json(sonuc);

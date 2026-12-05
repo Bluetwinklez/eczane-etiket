@@ -305,9 +305,15 @@ router.get('/:id', (req, res) => {
 router.get('/:id/satislar', (req, res) => {
   const musteri = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(req.params.id);
   if (!musteri) return res.status(404).json({ error: 'Müşteri bulunamadı' });
+  // Satis listesindeki kurallarla ayni: yonetici disindakiler yalnizca kendi subesini gorur,
+  // kasiyer hasta TC ve recete bilgisini gormez
+  const yonetici = req.user.rol === 'admin';
   const satislar = db
-    .prepare('SELECT * FROM satislar WHERE musteri_id = ? ORDER BY tarih DESC')
-    .all(req.params.id);
+    .prepare(`SELECT * FROM satislar WHERE musteri_id = ?${yonetici ? '' : ' AND sube_id = ?'} ORDER BY tarih DESC`)
+    .all(...(yonetici ? [req.params.id] : [req.params.id, req.user.sube_id]));
+  if (req.user.rol === 'kasiyer') {
+    for (const s of satislar) for (const alan of ['hasta_tc', 'recete_no', 'recete_turu', 'recete_tarihi', 'doktor_adi']) delete s[alan];
+  }
   res.json(satislar);
 });
 

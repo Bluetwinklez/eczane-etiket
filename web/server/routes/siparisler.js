@@ -165,7 +165,7 @@ router.post('/oneri', (req, res) => {
 });
 
 router.get('/:id/form', (req, res) => {
-  const f = siparisFormu(req.params.id);
+  const f = siparisFormu(req.params.id, req.user.rol === 'admin' ? null : req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Sipariş bulunamadı' });
   const { siparis, kalemler, toplam } = f;
   const baslik = `Sipariş Formu #${siparis.id} — ${siparis.sube_adi} → ${siparis.firma_adi} — ${siparis.olusturma_tarihi.slice(0, 10)}`;

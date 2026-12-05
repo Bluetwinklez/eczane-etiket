@@ -482,9 +482,12 @@ router.get('/:id/fiyat-gecmisi', (req, res) => {
   res.json(rows);
 });
 
+const sktGecerli = (s) => typeof s === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s);
+
 router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
   const { ad, barkod, kategori, uretici, receteli, kritik_stok, alis_fiyati, satis_fiyati, skt, stok, urun_tipi, etken_madde } = req.body;
   if (typeof ad !== 'string' || !ad.trim()) return res.status(400).json({ error: 'İlaç adı zorunludur' });
+  if (skt && !sktGecerli(skt)) return res.status(400).json({ error: 'SKT YYYY-AA-GG formatında olmalı' });
   const kutuGun = kutuGunOku(req.body.kutu_gun);
   if (Number.isNaN(kutuGun)) return res.status(400).json({ error: 'Kutu süresi 1-365 gün arasında olmalı' });
   const receteTuru = receteTuruOku(req.body.recete_turu);
@@ -554,6 +557,7 @@ router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
 
   const { ad, barkod, kategori, uretici, receteli, kritik_stok, alis_fiyati, satis_fiyati, skt, urun_tipi, etken_madde } = req.body;
   if (typeof ad !== 'string' || !ad.trim()) return res.status(400).json({ error: 'İlaç adı zorunludur' });
+  if (skt && !sktGecerli(skt)) return res.status(400).json({ error: 'SKT YYYY-AA-GG formatında olmalı' });
   // kutu_gun gonderilmezse mevcut deger korunur
   const kutuGun = 'kutu_gun' in req.body ? kutuGunOku(req.body.kutu_gun) : existing.kutu_gun;
   if (Number.isNaN(kutuGun)) return res.status(400).json({ error: 'Kutu süresi 1-365 gün arasında olmalı' });

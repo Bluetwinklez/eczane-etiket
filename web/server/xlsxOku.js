@@ -62,6 +62,7 @@ function xmlCoz(s) {
 
 function paylasilanMetinler(xml) {
   if (!xml) return [];
+  if (xml.lastIndexOf('<si>') > xml.lastIndexOf('</si>')) throw new Error('Bozuk Excel dosyası');
   const liste = [];
   for (const m of xml.matchAll(/<si>([\s\S]*?)<\/si>/g)) {
     let metin = '';
@@ -79,6 +80,7 @@ const sutunNo = (ref) => {
 
 function sayfaSatirlari(xml, metinler) {
   const satirlar = [];
+  if (xml.lastIndexOf('<row') > xml.lastIndexOf('</row>')) throw new Error('Bozuk Excel dosyası');
   for (const sm of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
     const satir = [];
     for (const cm of sm[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {

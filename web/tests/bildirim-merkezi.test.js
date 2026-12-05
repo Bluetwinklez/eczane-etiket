@@ -48,7 +48,7 @@ test('dun satis yapilip kasa kapatilmadiysa uyarir', async () => {
   const s = (await kasiyer.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 1 }] })).data;
   db.prepare("UPDATE satislar SET tarih = datetime('now', '-1 day') WHERE id = ?").run(s.id);
   assert.equal(oge((await kasiyer.get('/api/bildirim-merkezi')).data, 'kasa_acik').sayi, 1);
-  const dun = db.prepare("SELECT date('now', '-1 day') AS d").get().d;
+  const dun = require('../server/zaman').yerelGun(-1);
   await kasiyer.post('/api/kasa-kapanislari', { tarih: dun, nakit_sayilan: 0 });
   assert.ok(!oge((await kasiyer.get('/api/bildirim-merkezi')).data, 'kasa_acik'));
 });
