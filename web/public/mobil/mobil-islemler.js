@@ -1094,7 +1094,96 @@ window.EczamEklenti = (M) => {
     sonCiz();
   }
 
+  // ---------- Ilac bitis hatirlatmalari: WhatsApp'tan tek dokunusla ----------
+  const waNumara = (tel) => {
+    let d = String(tel || '').replace(/\D/g, '');
+    if (/^0\d{10}$/.test(d)) d = '9' + d;
+    else if (/^5\d{9}$/.test(d)) d = '90' + d;
+    return /^90\d{10}$/.test(d) ? d : null;
+  };
+  async function hatirlatmaEkrani() {
+    cerceve('İlaç Hatırlatmaları', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    let liste;
+    try {
+      liste = await get('/api/hatirlatmalar/ilac-bitis?gun=7');
+    } catch (e) {
+      return cerceve('İlaç Hatırlatmaları', 'ozet', hataKutusu(e), { geri: true });
+    }
+    const bekleyen = liste.filter((r) => !r.hatirlatildi);
+    cerceve(
+      'İlaç Hatırlatmaları',
+      'ozet',
+      `<p class="alt-yazi">İlacı 7 gün içinde bitecek (ya da yeni bitmiş) hastalar. WhatsApp'a dokununca hazır mesaj açılır, gönderince listede "hatırlatıldı" olur.</p>
+       ${
+         liste.length
+           ? listeKart(
+               liste
+                 .map(
+                   (r, i) => `<div class="satir"><div class="ad">${esc(r.ad_soyad)}<small>${esc(r.ilac_adi)} · ${r.kalan_gun < 0 ? `${-r.kalan_gun} gün önce bitti` : r.kalan_gun === 0 ? 'bugün bitiyor' : `${r.kalan_gun} gün kaldı`}</small></div>${
+                     r.hatirlatildi ? '<span class="rozet yesil">Hatırlatıldı</span>' : waNumara(r.telefon) ? `<button class="hap" type="button" data-wa="${i}" style="background:#25d366;color:#fff">WhatsApp</button>` : '<span class="rozet">Telefon yok</span>'
+                   }</div>`
+                 )
+                 .join('')
+             )
+           : bos('Bu hafta biten ilaç yok 🎉')
+       }
+       ${bekleyen.length ? `<p class="alt-yazi" style="margin-top:10px">${bekleyen.length} hasta hatırlatılmayı bekliyor.</p>` : ''}`,
+      { geri: true }
+    );
+    uyg.querySelectorAll('[data-wa]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const r = liste[Number(b.dataset.wa)];
+        const tarih = String(r.bitis_tarihi).split('-').reverse().join('.');
+        const mesaj = `Merhaba ${r.ad_soyad.split(' ')[0]}, ${r.ilac_adi} ilacınız ${tarih} tarihinde ${r.kalan_gun < 0 ? 'bitmiş olabilir' : 'bitiyor'}. Yenilemek isterseniz eczanemiz hazır. Sağlıklı günler dileriz.`;
+        window.open(`https://wa.me/${waNumara(r.telefon)}?text=${encodeURIComponent(mesaj)}`, '_blank');
+        try {
+          await post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: r.musteri_id, ilac_id: r.ilac_id, kanal: 'whatsapp', mesaj });
+          b.outerHTML = '<span class="rozet yesil">Hatırlatıldı</span>';
+        } catch (e) {
+          toast(hataMesaji(e));
+        }
+      })
+    );
+  }
+
+  // ---------- Gun sonu ozeti (ciro, kar, kasa, en cok satanlar, dikkat edilecekler) ----------
+  async function gunSonuEkrani() {
+    if (!yonetici()) return cerceve('Gün Sonu', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
+    cerceve('Gün Sonu', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    let d;
+    try {
+      d = await get('/api/gun-sonu/onizleme');
+    } catch (e) {
+      return cerceve('Gün Sonu', 'ozet', hataKutusu(e), { geri: true });
+    }
+    const o = d.ozet;
+    const fark = o.dun_ciro ? Math.round(((o.net_hasilat - o.dun_ciro) / o.dun_ciro) * 100) : null;
+    const metin = `🌙 ${o.sube || 'Eczane'} gün sonu ${tarihKisa(o.tarih)}\nCiro: ${tl(o.net_hasilat)} (${o.satis_adedi} satış)${fark !== null ? ` · düne göre ${fark > 0 ? '+' : ''}%${fark}` : ''}\nBrüt kâr: ${tl(o.brut_kar)} · Net kâr: ${tl(o.net_kar)}\nKasa: nakit ${tl(o.kasa.nakit)}, kart ${tl(o.kasa.kart)}, veresiye ${tl(o.kasa.veresiye)}\n${o.en_cok_satanlar.length ? `En çok satan: ${o.en_cok_satanlar.slice(0, 3).map((x) => `${x.ad} (${x.adet})`).join(', ')}\n` : ''}${o.dikkat.length ? `Dikkat: ${o.dikkat.map((x) => `${x.baslik} ${x.sayi}`).join(', ')}` : ''}`;
+    cerceve(
+      'Gün Sonu',
+      'ozet',
+      `<div class="kart bg-yesil"><h2>Bugünkü ciro</h2><div class="tutar">${tl(o.net_hasilat)}</div><div class="fark">${o.satis_adedi} satış${fark !== null ? ` · düne göre ${fark > 0 ? '+' : ''}%${fark}` : ''}</div></div>
+       <div class="kart bg-mor" style="margin-top:10px"><h2>Kâr</h2><div class="tutar">${tl(o.net_kar)}</div><div class="fark">Brüt ${tl(o.brut_kar)} · %${ondalik(o.brut_marj)} marj · gider ${tl(o.giderler)}</div></div>
+       ${baslik('Kasa')}
+       ${listeKart([['Nakit', o.kasa.nakit], ['Kart', o.kasa.kart], ['SGK', o.kasa.sgk], ['Veresiye', o.kasa.veresiye], ['Tahsilat', o.kasa.tahsilat]].map(([a, t]) => `<div class="satir"><div class="ad">${a}</div><b>${tl(t)}</b></div>`).join(''))}
+       ${o.en_cok_satanlar.length ? baslik('En çok satanlar') + listeKart(o.en_cok_satanlar.map((x) => `<div class="satir"><div class="ad">${esc(x.ad)}<small>${tl(x.tutar)}</small></div><span class="rozet">${x.adet} adet</span></div>`).join('')) : ''}
+       ${o.dikkat.length ? baslik('Dikkat') + listeKart(o.dikkat.map((x) => `<div class="satir"><div class="ad">${esc(x.baslik)}</div><span class="rozet ${x.seviye === 'danger' ? 'kirmizi' : 'sari'}">${x.sayi}</span></div>`).join('')) : ''}
+       <button class="hap siyah" id="gs-paylas" style="margin-top:14px;width:100%">📤 Özeti paylaş (WhatsApp vb.)</button>`,
+      { geri: true }
+    );
+    $('#gs-paylas').onclick = async () => {
+      try {
+        if (navigator.share) await navigator.share({ text: metin });
+        else window.open(`https://wa.me/?text=${encodeURIComponent(metin)}`, '_blank');
+      } catch (e) {
+        if (e && e.name !== 'AbortError') toast('Paylaşılamadı');
+      }
+    };
+  }
+
   return {
+    hatirlatma: hatirlatmaEkrani,
+    'gun-sonu': gunSonuEkrani,
     'fatura-tara': faturaTaraEkrani,
     oneri: oneriEkrani,
     'hizli-satis': () => hizliSatisEkrani(),

@@ -3,6 +3,7 @@ const { db, hashPassword, verifyPassword } = require('../db');
 const { login, toPublicUser, requireOturum, sifreKuraliHatasi } = require('../auth');
 const sinirlayici = require('../girisSinirlayici');
 const { demoHesabiMi } = require('../demo');
+const T = require('../totp');
 
 const router = express.Router();
 
@@ -39,6 +40,25 @@ router.post('/login', (req, res) => {
     return res.status(403).json({
       error: 'Varsayılan şifreyle ilk giriş yalnızca sunucunun çalıştığı bilgisayardan yapılabilir. Önce o bilgisayarda giriş yapıp şifreyi değiştirin.'
     });
+  }
+
+  // Iki adimli dogrulama: sifre dogruysa ikinci adimda uygulama kodu ya da yedek kod istenir
+  if (user.totp_aktif) {
+    const kod = String(req.body.kod || '').trim();
+    if (!kod) return res.status(401).json({ error: 'Doğrulama uygulamasındaki 6 haneli kodu girin', kod: 'IKI_ADIM', iki_adim: true });
+    let gecti = T.dogrula(user.totp_sirri, kod);
+    if (!gecti && /^[A-Za-z2-7]{4}-?[A-Za-z2-7]{4}$/.test(kod)) {
+      const yedek = JSON.parse(user.totp_yedek || '[]');
+      const oz = T.kodOzeti(kod);
+      if (yedek.includes(oz)) {
+        gecti = true;
+        db.prepare('UPDATE kullanicilar SET totp_yedek = ? WHERE id = ?').run(JSON.stringify(yedek.filter((x) => x !== oz)), user.id);
+      }
+    }
+    if (!gecti) {
+      sinirlayici.basarisizKaydet(ip, kullanici_adi);
+      return res.status(401).json({ error: 'Doğrulama kodu hatalı', kod: 'IKI_ADIM', iki_adim: true });
+    }
   }
 
   sinirlayici.sifirla(ip, kullanici_adi);
@@ -108,6 +128,33 @@ router.post('/kilit-ac', requireOturum, (req, res) => {
   }
   sinirlayici.sifirla(req.ip, anahtar);
   res.json({ ok: true });
+});
+
+// ---- Iki adimli dogrulama ayarlari (kendi hesabi) ----
+router.get('/iki-adim', requireOturum, (req, res) => {
+  res.json({ aktif: Boolean(req.user.totp_aktif), yedek_kalan: req.user.totp_aktif ? JSON.parse(req.user.totp_yedek || '[]').length : 0 });
+});
+// Yeni sir uretilir; dogrulanana kadar yalnizca oturumda tutulur
+router.post('/iki-adim/baslat', requireOturum, (req, res) => {
+  if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabında kullanılamaz' });
+  const sir = T.yeniSir();
+  req.session.totpBekleyen = sir;
+  res.json({ sir, otpauth: T.otpauth(sir, req.user.kullanici_adi) });
+});
+router.post('/iki-adim/etkinlestir', requireOturum, (req, res) => {
+  const sir = req.session.totpBekleyen;
+  if (!sir) return res.status(400).json({ error: 'Önce kurulumu başlatın' });
+  if (!T.dogrula(sir, req.body && req.body.kod)) return res.status(400).json({ error: 'Kod doğrulanamadı; telefonun saatinin doğru olduğundan emin olun' });
+  const yedek = T.yedekKodlar();
+  db.prepare('UPDATE kullanicilar SET totp_sirri = ?, totp_aktif = 1, totp_yedek = ? WHERE id = ?').run(sir, JSON.stringify(yedek.map(T.kodOzeti)), req.user.id);
+  delete req.session.totpBekleyen;
+  res.json({ aktif: true, yedek_kodlar: yedek });
+});
+router.post('/iki-adim/kapat', requireOturum, (req, res) => {
+  const { sifre } = req.body || {};
+  if (!sifre || !verifyPassword(sifre, req.user.sifre_salt, req.user.sifre_hash)) return res.status(400).json({ error: 'Şifre hatalı' });
+  db.prepare('UPDATE kullanicilar SET totp_sirri = NULL, totp_aktif = 0, totp_yedek = NULL WHERE id = ?').run(req.user.id);
+  res.json({ aktif: false });
 });
 
 router.post('/sifre-degistir', requireOturum, (req, res) => {

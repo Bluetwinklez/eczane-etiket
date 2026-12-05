@@ -93,4 +93,12 @@ router.delete('/:id', (req, res) => {
   res.status(204).end();
 });
 
+// Telefonunu kaybeden calisanin iki adimli dogrulamasini yonetici sifirlar
+router.post('/:id/iki-adim-sifirla', (req, res) => {
+  const u = db.prepare('SELECT id FROM kullanicilar WHERE id = ?').get(req.params.id);
+  if (!u) return res.status(404).json({ error: 'Kullanıcı bulunamadı' });
+  db.prepare('UPDATE kullanicilar SET totp_sirri = NULL, totp_aktif = 0, totp_yedek = NULL WHERE id = ?').run(u.id);
+  res.json({ ok: true });
+});
+
 module.exports = router;

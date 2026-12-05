@@ -1,0 +1,68 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { sunucuBaslat, girisliIstemci, istemci } = require('./helpers');
+const T = require('../server/totp');
+
+test('TOTP RFC 6238 test vektorleri', () => {
+  const sir = T.base32(Buffer.from('12345678901234567890'));
+  assert.equal(T.kodUret(sir, 59000), '287082');
+  assert.equal(T.kodUret(sir, 1111111109000), '081804');
+  assert.equal(T.kodUret(sir, 2000000000000), '279037');
+  assert.equal(T.dogrula(sir, T.kodUret(sir, Date.now() - 30000)), true, 'bir onceki pencere kabul');
+  assert.equal(T.dogrula(sir, T.kodUret(sir, Date.now() - 120000)), false);
+  assert.equal(T.dogrula(sir, 'abc'), false);
+});
+
+test('iki adimli giris: kurulum, kodla giris, yedek kod, yonetici sifirlama', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const eczaci = await girisliIstemci(s.base, 'eczaci');
+    const admin = await girisliIstemci(s.base, 'admin');
+    // girisliIstemci sifreyi degistirdi; guncel sifreyi bul
+    const sifre = 'eczaciYeni2026';
+
+    assert.equal((await eczaci.post('/api/auth/iki-adim/etkinlestir', { kod: '123456' })).status, 400, 'once baslatilmali');
+    const k = (await eczaci.post('/api/auth/iki-adim/baslat')).data;
+    assert.match(k.otpauth, /^otpauth:\/\/totp\/Eczam:eczaci\?secret=/);
+    assert.equal((await eczaci.post('/api/auth/iki-adim/etkinlestir', { kod: '000000' })).status, 400);
+    const et = (await eczaci.post('/api/auth/iki-adim/etkinlestir', { kod: T.kodUret(k.sir) })).data;
+    assert.equal(et.aktif, true);
+    assert.equal(et.yedek_kodlar.length, 8);
+    const me = (await eczaci.get('/api/auth/me')).data.user;
+    assert.equal(me.totp_aktif, true);
+    assert.equal(me.totp_sirri, undefined, 'sir disari verilmez');
+
+    // Yeni giris: kod istenir
+    const c = istemci(s.base);
+    let r = await c.post('/api/auth/login', { kullanici_adi: 'eczaci', sifre });
+    assert.equal(r.status, 401);
+    assert.equal(r.data.iki_adim, true);
+    r = await c.post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: '111111' });
+    assert.equal(r.status, 401);
+    assert.match(r.data.error, /hatalı/);
+    r = await c.post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: T.kodUret(k.sir) });
+    assert.equal(r.status, 200);
+    // Yanlis sifreyle kod adimina gecilmez
+    r = await istemci(s.base).post('/api/auth/login', { kullanici_adi: 'eczaci', sifre: 'yanlis123', kod: T.kodUret(k.sir) });
+    assert.equal(r.status, 401);
+    assert.equal(r.data.iki_adim, undefined);
+
+    // Yedek kod tek kullanimlik
+    const yedek = et.yedek_kodlar[0].toLowerCase();
+    assert.equal((await istemci(s.base).post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: yedek })).status, 200);
+    assert.equal((await istemci(s.base).post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: yedek })).status, 401);
+    assert.equal((await eczaci.get('/api/auth/iki-adim')).data.yedek_kalan, 7);
+
+    // Yonetici sifirlar
+    const id = (await admin.get('/api/kullanicilar')).data.find((u) => u.kullanici_adi === 'eczaci').id;
+    assert.equal((await admin.post(`/api/kullanicilar/${id}/iki-adim-sifirla`)).status, 200);
+    assert.equal((await istemci(s.base).post('/api/auth/login', { kullanici_adi: 'eczaci', sifre })).status, 200);
+
+    // Kendi kapatma sifre ister
+    await eczaci.post('/api/auth/iki-adim/baslat');
+    assert.equal((await eczaci.post('/api/auth/iki-adim/kapat', { sifre: 'yanlis' })).status, 400);
+    assert.equal((await eczaci.post('/api/auth/iki-adim/kapat', { sifre })).status, 200);
+  } finally {
+    await s.kapat();
+  }
+});
