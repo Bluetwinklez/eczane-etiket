@@ -1,3 +1,4 @@
+const { yerelGun } = require('../zaman');
 // SGK Medula Eczane Stok Bilgileri servisi (eczaneStokIslemleriWS / gunlukStokBilgisiSorgulama).
 // Eczanenin Medula'ya girdigi gunluk receteleri (ilac barkodu, adet, tutar, karekod) getirir;
 // Eczam bunlari recete satisi olarak kaydeder ve stoktan duser. Resmi, yayinlanmis servistir:
@@ -170,12 +171,19 @@ function ilacBulVeyaAc(barkod, ad) {
 // Receteleri satis olarak kaydet: zaten aktarilanlar atlanir, stok FEFO ile duser.
 function aktar(subeId, kullaniciId, veri) {
   const sonuc = { aktarilan: 0, atlanan: 0, yeni_kart: 0, stok_yetersiz: [], silinen: [], satislar: [] };
-  const varMi = db.prepare('SELECT id, satis_id, silindi FROM medula_receteler WHERE sube_id = ? AND recete_no = ?');
+  const varMi = db.prepare('SELECT id, satis_id, silindi, alim_tarihi, recete_tarihi FROM medula_receteler WHERE sube_id = ? AND recete_no = ?');
+  const kapaliMi = db.prepare("SELECT 1 FROM sgk_donemleri WHERE sube_id = ? AND donem = ? AND durum = 'kapandi'");
+  sonuc.kapali_donem = [];
   db.exec('BEGIN IMMEDIATE');
   try {
     for (const r of veri.receteler) {
       if (varMi.get(subeId, r.recete_no)) {
         sonuc.atlanan++;
+        continue;
+      }
+      const donem = (r.alim_tarihi || r.recete_tarihi || yerelGun()).slice(0, 7);
+      if (kapaliMi.get(subeId, donem)) {
+        sonuc.kapali_donem.push({ recete_no: r.recete_no, donem });
         continue;
       }
       const kalemler = [];
@@ -232,6 +240,11 @@ function aktar(subeId, kullaniciId, veri) {
     for (const no of veri.silinen) {
       const v = varMi.get(subeId, no);
       if (v && !v.silindi) {
+        const donem = (v.alim_tarihi || v.recete_tarihi || yerelGun()).slice(0, 7);
+        if (kapaliMi.get(subeId, donem)) {
+          sonuc.kapali_donem.push({ recete_no: no, donem });
+          continue;
+        }
         db.prepare('UPDATE medula_receteler SET silindi = 1 WHERE id = ?').run(v.id);
         sonuc.silinen.push({ recete_no: no, satis_id: v.satis_id });
       }
@@ -262,7 +275,8 @@ async function esitle(subeId, kullaniciId, tarih) {
   }
   const sonuc = aktar(subeId, kullaniciId, veri);
   ayarYaz('kamu:medula-son:' + subeId, JSON.stringify({ zaman: new Date().toISOString(), tarih, mod: a.mod, ...sonuc, satislar: undefined }));
-  return { ...sonuc, uyari: veri.uyari, recete_sayisi: veri.receteler.length };
+  const donemUyarisi = sonuc.kapali_donem.length ? 'Kapalı döneme ait reçeteler aktarılmadı veya değiştirilmedi.' : null;
+  return { ...sonuc, uyari: [veri.uyari, donemUyarisi].filter(Boolean).join(' ') || null, recete_sayisi: veri.receteler.length };
 }
 
 function sonEsitleme(subeId) {

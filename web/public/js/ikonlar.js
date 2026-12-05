@@ -24,6 +24,7 @@ const Ikon = (() => {
     emanetler: '<path d="M3 9h18v11H3z"/><path d="M2 5h20v4H2z"/><path d="M10 13h4"/>',
     etkilesimler: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
     bildirimler: '<path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12Z"/>',
+    'sgk-donem': '<path d="M4 6h16v14H4z M4 10h16 M8 3v5 M16 3v5"/><path d="m8 15 2 2 5-4"/>',
     raporlar: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/>',
     analiz: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
     destek: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/>',
