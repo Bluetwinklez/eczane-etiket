@@ -1,3 +1,4 @@
+const { sqlKatalogMetni } = require('./aramaMetni');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
@@ -263,6 +264,10 @@ db.exec(`
     giris_tarihi TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE INDEX IF NOT EXISTS idx_ilac_partileri_ilac_sube ON ilac_partileri (ilac_id, sube_id);
+  CREATE INDEX IF NOT EXISTS idx_ilac_partileri_ilac_sube_skt ON ilac_partileri (ilac_id, sube_id, skt);
+  CREATE INDEX IF NOT EXISTS idx_ilac_stok_sube_ilac ON ilac_stok (sube_id, ilac_id);
+  CREATE INDEX IF NOT EXISTS idx_ilaclar_ad_nocase ON ilaclar (ad COLLATE NOCASE);
+  CREATE INDEX IF NOT EXISTS idx_fiyat_gecmisi_ilac_tarih ON fiyat_gecmisi (ilac_id, tarih);
 
   CREATE TABLE IF NOT EXISTS satis_kalemi_partileri (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -472,6 +477,20 @@ sutunEkleGerekirse('ilaclar', 'raf_konumu', 'TEXT');
 sutunEkleGerekirse('ilaclar', 'hizli_tus', 'INTEGER NOT NULL DEFAULT 0');
 // Eczanenin cektigi urun fotografi degisince artar (dosya: urun-gorselleri/<id>.*); 0 = fotograf yok
 sutunEkleGerekirse('ilaclar', 'gorsel_surum', 'INTEGER NOT NULL DEFAULT 0');
+sutunEkleGerekirse('ilaclar', 'arama_metni', 'TEXT');
+db.exec(`
+  CREATE TRIGGER IF NOT EXISTS ilac_katalog_arama_ekle AFTER INSERT ON ilaclar
+  BEGIN
+    UPDATE ilaclar SET arama_metni = ${sqlKatalogMetni('new')} WHERE id = new.id;
+  END;
+  CREATE TRIGGER IF NOT EXISTS ilac_katalog_arama_guncelle
+  AFTER UPDATE OF ad, barkod, kategori, etken_madde ON ilaclar
+  BEGIN
+    UPDATE ilaclar SET arama_metni = ${sqlKatalogMetni('new')} WHERE id = new.id;
+  END;
+  UPDATE ilaclar SET arama_metni = ${sqlKatalogMetni('ilaclar')} WHERE arama_metni IS NULL;
+`);
+
 
 // Fatura arsivi: telefonla taranan (fotograf + QR) ya da e-fatura XML'i yuklenen alis faturalari.
 // Kalemler yapay zekayla okunur ya da elle duzenlenir; fotograf dosyalari veritabaninda degil

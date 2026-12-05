@@ -103,6 +103,8 @@ router.post('/geri-cagirmalar', yonetici, (req, res) => {
 // ---- Imha tutanagi ----
 router.get('/imha-adaylari', yonetici, (req, res) => {
   const bugun = yerelGun();
+  const sinirli = req.query.limit !== undefined;
+  const offset = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
   res.json(
     db
       .prepare(
@@ -110,9 +112,9 @@ router.get('/imha-adaylari', yonetici, (req, res) => {
                 CASE WHEN p.skt < ? THEN 1 ELSE 0 END AS skt_gecmis
          FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
          WHERE p.sube_id = ? AND p.miktar > 0 AND p.skt IS NOT NULL AND p.skt < date(?, '+30 days')
-         ORDER BY p.skt, i.ad`
+         ORDER BY p.skt, i.ad, p.id${sinirli ? ' LIMIT 100 OFFSET ?' : ''}`
       )
-      .all(bugun, req.user.sube_id, bugun)
+      .all(bugun, req.user.sube_id, bugun, ...(sinirli ? [offset] : []))
   );
 });
 

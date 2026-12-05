@@ -1,5 +1,4 @@
 (function () {
-  let aktifSayim = null;
   let kaydetZamanlayicilari = {};
 
   const DURUM = {
@@ -22,8 +21,7 @@
   }
 
   async function sayimiAc(container, id) {
-    aktifSayim = await Api.get(`/api/sayimlar/${id}`);
-    const s = aktifSayim;
+    const s = await Api.get(`/api/sayimlar/${id}?limit=100`);
     const acik = s.durum === 'acik';
     container.innerHTML = `
       <div class="toolbar">
@@ -49,24 +47,21 @@
           <thead><tr><th>Ürün</th><th>Barkod</th><th class="num">Sistem Stoğu</th><th class="num">Sayılan</th><th>Fark</th><th class="num">Fark Değeri</th></tr></thead>
           <tbody id="sayim-tbody"></tbody>
         </table>
+        <div class="toolbar"><button class="secondary" id="sayim-once">Önceki</button><span id="sayim-sayfa" role="status"></span><button class="secondary" id="sayim-sonra">Sonraki</button></div>
       </div>
     `;
 
     const ozetCiz = () => {
-      const sayilan = s.urunler.filter((u) => u.sayilan != null);
-      const fazla = sayilan.filter((u) => u.fark > 0).length;
-      const eksik = sayilan.filter((u) => u.fark < 0).length;
-      const deger = sayilan.reduce((t, u) => t + (u.fark || 0) * u.alis_fiyati, 0);
+      const { sayilan_urun, toplam_urun, fazla, eksik, fark_degeri } = s.ozet;
       document.getElementById('sayim-ozet').innerHTML = `
-        <div class="stat-tile c-lilac"><div class="label">Sayılan Ürün</div><div class="value">${sayilan.length} / ${s.urunler.length}</div></div>
+        <div class="stat-tile c-lilac"><div class="label">Sayılan Ürün</div><div class="value">${sayilan_urun} / ${toplam_urun}</div></div>
         <div class="stat-tile c-amber"><div class="label">Fazla Çıkan</div><div class="value">${fazla}</div></div>
         <div class="stat-tile c-rose"><div class="label">Eksik Çıkan</div><div class="value">${eksik}</div></div>
-        <div class="stat-tile c-mint"><div class="label">Net Fark (alış)</div><div class="value">${UI.tl(deger)}</div></div>`;
+        <div class="stat-tile c-mint"><div class="label">Net Fark (alış)</div><div class="value">${UI.tl(fark_degeri)}</div></div>`;
     };
 
     const tabloCiz = () => {
-      const q = (document.getElementById('sayim-ara')?.value || '').toLocaleLowerCase('tr-TR');
-      const satirlar = s.urunler.filter((u) => !q || u.ad.toLocaleLowerCase('tr-TR').includes(q));
+      const satirlar = s.urunler;
       document.getElementById('sayim-tbody').innerHTML = satirlar.length
         ? satirlar
             .map(
@@ -96,16 +91,53 @@
         const inp = tr.querySelector('.sayim-adet');
         if (inp && document.activeElement !== inp) inp.value = u.sayilan ?? '';
       }
-      ozetCiz();
     };
 
     ozetCiz();
     tabloCiz();
 
+    const tbody = container.querySelector('#sayim-tbody');
+    const geri = container.querySelector('#sayim-once');
+    const ileri = container.querySelector('#sayim-sonra');
+    const sayfa = container.querySelector('#sayim-sayfa');
+    const ara = container.querySelector('#sayim-ara');
+    let offset = 0;
+    let istek = 0;
+    let aramaTimer;
+    function sayfayiGoster() {
+      geri.disabled = offset === 0;
+      ileri.disabled = offset + 100 >= s.toplam;
+      sayfa.textContent = s.toplam ? `${offset + 1}–${Math.min(offset + 100, s.toplam)} / ${s.toplam}` : '0 ürün';
+    }
+    async function yukle(yeniOffset) {
+      const numara = ++istek;
+      const query = new URLSearchParams({ limit: '100', offset: String(yeniOffset), q: ara?.value || '' });
+      try {
+        const veri = await Api.get(`/api/sayimlar/${s.id}?` + query);
+        if (numara !== istek || !tbody.isConnected) return;
+        Object.assign(s, veri);
+        offset = yeniOffset;
+        tabloCiz();
+        ozetCiz();
+        sayfayiGoster();
+      } catch (err) { UI.toast(err.message, 'error'); }
+    }
+    async function ozetiYenile() {
+      const { ozet } = await Api.get(`/api/sayimlar/${s.id}?limit=1`);
+      if (!tbody.isConnected) return;
+      s.ozet = ozet;
+      ozetCiz();
+    }
+    geri.onclick = () => yukle(offset - 100);
+    ileri.onclick = () => yukle(offset + 100);
+    sayfayiGoster();
+
     document.getElementById('sayim-geri').addEventListener('click', () => rotayiRenderEt());
     if (!acik) return;
-
-    document.getElementById('sayim-ara').addEventListener('input', tabloCiz);
+    ara.oninput = () => {
+      clearTimeout(aramaTimer);
+      aramaTimer = setTimeout(() => yukle(0), 180);
+    };
     container.addEventListener('input', (e) => {
       if (!e.target.classList.contains('sayim-adet')) return;
       const ilacId = Number(e.target.dataset.ilac);
@@ -116,7 +148,8 @@
         try {
           const r = await Api.put(`/api/sayimlar/${s.id}/kalemler`, { ilac_id: ilacId, sayilan: deger });
           u.sayilan = r.sayilan;
-          satiriGuncelle(u);
+          if (tbody.isConnected) satiriGuncelle(u);
+          await ozetiYenile();
         } catch (err) {
           UI.toast(err.message, 'error');
         }
@@ -131,24 +164,27 @@
       if (!kod) return;
       try {
         if (UI.karekodaBenziyor(kod)) kod = (await UI.karekodSorgula(kod)).karekod.barkod;
-        const u = s.urunler.find((x) => x.barkod === kod);
-        if (!u) {
+        const { satirlar: [urun] } = await Api.get('/api/ilaclar/ara?limit=1&barkod=' + encodeURIComponent(kod));
+        if (!urun) {
           UI.toast(`Bu barkod sayım listesinde yok: ${kod}`, 'error');
           return;
         }
-        const r = await Api.put(`/api/sayimlar/${s.id}/kalemler`, { ilac_id: u.id, sayilan: 1, arti: true });
-        u.sayilan = r.sayilan;
-        satiriGuncelle(u);
-        UI.toast(`${u.ad}: ${u.sayilan}`, 'success');
+        const r = await Api.put(`/api/sayimlar/${s.id}/kalemler`, { ilac_id: urun.id, sayilan: 1, arti: true });
+        const satir = s.urunler.find((x) => x.id === urun.id);
+        if (satir && tbody.isConnected) {
+          satir.sayilan = r.sayilan;
+          satiriGuncelle(satir);
+        }
+        await ozetiYenile();
+        UI.toast(`${urun.ad}: ${r.sayilan}`, 'success');
       } catch (err) {
         UI.toast(err.message, 'error');
       }
     });
 
     document.getElementById('sayim-tamamla').addEventListener('click', async () => {
-      const sayilan = s.urunler.filter((u) => u.sayilan != null);
-      const farkli = sayilan.filter((u) => u.fark);
-      if (!window.confirm(`${sayilan.length} ürün sayıldı, ${farkli.length} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek. Onaylıyor musunuz?`)) return;
+      const { sayilan_urun, fazla, eksik } = s.ozet;
+      if (!window.confirm(`${sayilan_urun} ürün sayıldı, ${fazla + eksik} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek. Onaylıyor musunuz?`)) return;
       try {
         await Api.post(`/api/sayimlar/${s.id}/tamamla`, {});
         UI.toast('Sayım tamamlandı, stoklar düzeltildi', 'success');
@@ -166,8 +202,7 @@
 
   const view = {
     async render(container) {
-      const [sayimlar, ilaclar] = await Promise.all([Api.get('/api/sayimlar'), Api.get('/api/ilaclar')]);
-      const kategoriler = [...new Set(ilaclar.map((i) => i.kategori).filter(Boolean))].sort();
+      const [sayimlar, kategoriler] = await Promise.all([Api.get('/api/sayimlar'), Api.get('/api/ilaclar/filtreler')]);
       const acik = sayimlar.find((s) => s.durum === 'acik');
       container.innerHTML = `
         <div class="card">
