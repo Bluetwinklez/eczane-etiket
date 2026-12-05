@@ -4,7 +4,7 @@ A thin native shell around the Eczam mobile web application served at `/mobil/`.
 
 ## Development
 
-Use Node 22 or newer. iOS compilation, signing and local Xcode use require macOS and an appropriate Apple development environment.
+Use Node 24 or newer (required by Capacitor 9). The app targets iOS 16 and later. iOS compilation, signing and local Xcode use require macOS and an appropriate Apple development environment.
 
 ```bash
 npm ci
