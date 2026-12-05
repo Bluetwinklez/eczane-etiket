@@ -1172,4 +1172,20 @@ db.exec(`CREATE TABLE IF NOT EXISTS mobil_istekler (
   PRIMARY KEY (kullanici_id, anahtar)
 )`);
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS sicaklik_sensorleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    ad TEXT NOT NULL,
+    belirtec_ozeti TEXT UNIQUE,
+    alt_esik REAL NOT NULL DEFAULT 2,
+    ust_esik REAL NOT NULL DEFAULT 8,
+    iptal_zamani TEXT
+  );
+`);
+sutunEkleGerekirse('sicaklik_kayitlari', 'sensor_id', 'INTEGER REFERENCES sicaklik_sensorleri(id)');
+sutunEkleGerekirse('sicaklik_kayitlari', 'nem', 'REAL');
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sicaklik_sensor_tarih
+  ON sicaklik_kayitlari (sensor_id, tarih) WHERE sensor_id IS NOT NULL`);
+
 module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, demoMetinleriniDuzelt };

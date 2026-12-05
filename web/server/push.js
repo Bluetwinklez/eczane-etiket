@@ -5,6 +5,7 @@ const { yerelGun } = require('./zaman');
 
 const TURLER = {
   gun_sonu: { baslik: 'Gün sonu özeti hazır', mesaj: 'Günün özetini Eczam’da görüntüleyin.', yonetim: true, gunluk: 'son_gun_sonu' },
+  sicaklik: { baslik: 'Soğuk zincir uyarısı', mesaj: 'Sıcaklık ölçümünü Eczam’da kontrol edin.', yonetim: true },
   kritik_stok: { baslik: 'Kritik stok uyarısı', mesaj: 'Stok uyarılarını Eczam’da kontrol edin.', gunluk: 'son_kritik_stok' },
   fatura: { baslik: 'Fatura okuma tamamlandı', mesaj: 'Sonucu Eczam’da kontrol edin.', yonetim: true },
   fatura_hata: { baslik: 'Fatura okunamadı', mesaj: 'İşlem sonucunu Eczam’da kontrol edin.', yonetim: true, tercih: 'fatura' },
