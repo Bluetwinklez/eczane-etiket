@@ -132,9 +132,14 @@ function otomatikYedeklemeyiBaslat() {
   const kontrol = () => {
     try {
       const r = otomatikYedekAl();
-      if (r.alindi) console.log(`Otomatik yedek alindi: ${r.dosya}`);
+      if (r.alindi) {
+        console.log(`Otomatik yedek alindi: ${r.dosya}`);
+        if (ayarOku('son_yedek_hatasi')) ayarYaz('son_yedek_hatasi', '');
+      }
     } catch (err) {
       console.error('Otomatik yedek alinamadi:', err.message);
+      // Panelde (Sistem / kurulum listesi) gosterilir
+      ayarYaz('son_yedek_hatasi', JSON.stringify({ zaman: new Date().toISOString(), mesaj: err.code === 'ENOSPC' ? 'Diskte yer kalmadı' : err.message }));
     }
   };
   setTimeout(kontrol, 60 * 1000).unref();
