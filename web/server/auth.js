@@ -17,6 +17,7 @@ function toPublicUser(user) {
   delete publicUser.sifre_salt;
   delete publicUser.totp_sirri;
   delete publicUser.totp_yedek;
+  delete publicUser.totp_son_adim;
   publicUser.totp_aktif = Boolean(user.totp_aktif);
   return publicUser;
 }

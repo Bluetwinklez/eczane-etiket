@@ -357,10 +357,18 @@ function dosyadanTablolar(buf, ad, derinlik = 0) {
       for (const s of xlsxOku(buf)) ekle(`${ad} › ${s.ad}`, s.satirlar);
     } else if (zipMi) {
       if (derinlik > 2) return { tablolar, uyarilar: [`${ad}: iç içe arşiv çok derin`] };
-      for (const [icAd] of zipDosyalari(buf)) {
+      const dosyalar = zipDosyalari(buf);
+      let acilan = 0;
+      let adet = 0;
+      for (const [icAd] of dosyalar) {
         if (icAd.endsWith('/')) continue;
-        const ic = dosyaOkuIkili(buf, zipDosyalari(buf), icAd);
+        if (++adet > 300 || acilan > 200 * 1024 * 1024) {
+          uyarilar.push(`${ad}: arşivde çok fazla dosya var; ilk kısmı okundu`);
+          break;
+        }
+        const ic = dosyaOkuIkili(buf, dosyalar, icAd);
         if (!ic) continue;
+        acilan += ic.length;
         const r = dosyadanTablolar(ic, `${ad} › ${icAd}`, derinlik + 1);
         tablolar.push(...r.tablolar);
         uyarilar.push(...r.uyarilar);

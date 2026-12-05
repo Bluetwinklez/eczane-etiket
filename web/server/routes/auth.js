@@ -46,7 +46,13 @@ router.post('/login', (req, res) => {
   if (user.totp_aktif) {
     const kod = String(req.body.kod || '').trim();
     if (!kod) return res.status(401).json({ error: 'Doğrulama uygulamasındaki 6 haneli kodu girin', kod: 'IKI_ADIM', iki_adim: true });
-    let gecti = T.dogrula(user.totp_sirri, kod);
+    // Ayni 6 haneli kod (gozle gorulup tekrar girilse bile) ikinci kez kabul edilmez
+    const adim = T.dogrulaAdim(user.totp_sirri, kod);
+    let gecti = false;
+    if (adim !== null && (user.totp_son_adim == null || adim > user.totp_son_adim)) {
+      const r = db.prepare('UPDATE kullanicilar SET totp_son_adim = ? WHERE id = ? AND (totp_son_adim IS NULL OR totp_son_adim < ?)').run(adim, user.id, adim);
+      gecti = r.changes === 1;
+    }
     if (!gecti && /^[A-Za-z2-7]{4}-?[A-Za-z2-7]{4}$/.test(kod)) {
       const yedek = JSON.parse(user.totp_yedek || '[]');
       const oz = T.kodOzeti(kod);
@@ -178,7 +184,7 @@ router.post('/iki-adim/etkinlestir', requireOturum, (req, res) => {
   if (!sir) return res.status(400).json({ error: 'Önce kurulumu başlatın' });
   if (!T.dogrula(sir, req.body && req.body.kod)) return res.status(400).json({ error: 'Kod doğrulanamadı; telefonun saatinin doğru olduğundan emin olun' });
   const yedek = T.yedekKodlar();
-  db.prepare('UPDATE kullanicilar SET totp_sirri = ?, totp_aktif = 1, totp_yedek = ? WHERE id = ?').run(sir, JSON.stringify(yedek.map(T.kodOzeti)), req.user.id);
+  db.prepare('UPDATE kullanicilar SET totp_sirri = ?, totp_aktif = 1, totp_yedek = ?, totp_son_adim = NULL WHERE id = ?').run(sir, JSON.stringify(yedek.map(T.kodOzeti)), req.user.id);
   delete req.session.totpBekleyen;
   req.session.ikiAdimDogrulandi = true;
   req.sessionStore.kullaniciOturumlariniSil(req.user.id, req.sessionID, req.session.demoSpace);
@@ -188,7 +194,7 @@ router.post('/iki-adim/kapat', requireOturum, (req, res) => {
   if (yoneticiIkiAdimZorunlu(req.user)) return res.status(403).json({ error: 'Yöneticiler için iki adımlı giriş zorunlu' });
   const { sifre } = req.body || {};
   if (!sifre || !verifyPassword(sifre, req.user.sifre_salt, req.user.sifre_hash)) return res.status(400).json({ error: 'Şifre hatalı' });
-  db.prepare('UPDATE kullanicilar SET totp_sirri = NULL, totp_aktif = 0, totp_yedek = NULL WHERE id = ?').run(req.user.id);
+  db.prepare('UPDATE kullanicilar SET totp_sirri = NULL, totp_aktif = 0, totp_yedek = NULL, totp_son_adim = NULL WHERE id = ?').run(req.user.id);
   res.json({ aktif: false });
 });
 
