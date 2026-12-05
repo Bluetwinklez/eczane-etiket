@@ -386,6 +386,8 @@ router.get('/doktor-bazinda', (req, res) => {
   ]);
 });
 
+router.get('/envanter', require('../envanter'));
+
 // 16. Stok degeri raporu (muhasebe/sigorta icin envanter degerlemesi)
 router.get('/stok-degeri', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
