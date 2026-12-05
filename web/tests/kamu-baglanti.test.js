@@ -42,6 +42,11 @@ test('yetki ve ayar dogrulama', async () => {
   assert.equal((await admin.put('/api/kamu/its/ayar', { gln: '123' })).status, 400);
   assert.equal((await admin.put('/api/kamu/its/ayar', { mod: 'canli' })).status, 400, 'GLN olmadan canli olmaz');
   assert.equal((await admin.put('/api/kamu/its/ayar', { adresler: { satis: 'http://x' } })).status, 400, 'https zorunlu');
+  for (const kotu of ['https://saldirgan.com/its', 'https://saglik.gov.tr.saldirgan.com/x', 'https://kul:sif@its.gov.tr/x', 'https://its.gov.tr:8443/x']) {
+    assert.equal((await admin.put('/api/kamu/its/ayar', { adresler: { satis: kotu } })).status, 400, kotu);
+  }
+  assert.equal((await admin.put('/api/kamu/its/ayar', { adresler: { satis: 'https://its2.saglik.gov.tr/x' } })).status, 200);
+  await admin.put('/api/kamu/its/ayar', { adresler: { satis: '' } });
   assert.equal((await admin.put('/api/kamu/medula/ayar', { eczane_kodu: 'abc' })).status, 400);
   const d = (await admin.get('/api/kamu/durum')).data;
   assert.equal(d.medula.mod, 'kapali');
@@ -61,6 +66,7 @@ test('ITS deneme modu: elden satis ve iadesi kuyruga girer, gonderilir; SGK sati
   await admin.post('/api/satislar', { kalemler: [{ ilac_id: ilacId, adet: 1 }], karekodlar: [kod('SGK1')], sgk_recete: true, odeme_tipi: 'sgk' });
   let kuyruk = (await admin.get('/api/kamu/its/kuyruk')).data;
   assert.deepEqual(kuyruk.map((k) => [k.tip, k.seri_no]), [['satis', 'D1']]);
+  assert.equal(kuyruk[0].deneme_kaydi, 1);
   const iade = await admin.post('/api/iadeler', { satis_id: s.id, kalemler: [{ satis_kalem_id: s.kalemler[0].id, adet: 1 }], karekodlar: [kod('D1')] });
   assert.equal(iade.status, 201, JSON.stringify(iade.data));
   kuyruk = (await admin.get('/api/kamu/its/kuyruk?durum=bekliyor')).data;
@@ -69,12 +75,18 @@ test('ITS deneme modu: elden satis ve iadesi kuyruga girer, gonderilir; SGK sati
   assert.equal(r.basarili, 2);
   assert.equal(istekler.length, 0, 'deneme modunda ag kullanilmaz');
   assert.equal((await admin.get('/api/kamu/its/kuyruk?durum=gonderildi')).data.length, 2);
+  // Canliya gecince deneme kayitlari gonderilmez; temizlenebilir
+  const d = (await admin.get('/api/kamu/durum')).data.its;
+  assert.equal(d.deneme_kaydi, 2);
+  assert.equal(d.kuyruk.gonderildi || 0, 0, 'gercek sayaca girmez');
+  assert.equal((await eczaci.del('/api/kamu/its/deneme-kayitlari')).status, 403);
+  assert.equal((await admin.del('/api/kamu/its/deneme-kayitlari')).data.silinen, 2);
 });
 
 test('ITS canli: kilavuzdaki SOAP zarfi gider; urun bazli red ve baglanti hatasi ayrilir', async () => {
   await admin.put('/api/kamu/its/ayar', {
     mod: 'canli', gln: '8680001000001', elden_gln: '0869000000000',
-    adresler: { satis: 'https://its.ornek/EczaneSatis', alim: 'https://its.ornek/Receipt' }
+    adresler: { satis: 'https://its2.saglik.gov.tr/EczaneSatis', alim: 'https://its2.saglik.gov.tr/Receipt' }
   });
   await admin.post('/api/satislar', { kalemler: [{ ilac_id: ilacId, adet: 2 }], karekodlar: [kod('C1'), kod('C2')] });
   // Sifre yok: hata, tekrar denenecek
@@ -98,7 +110,7 @@ test('ITS canli: kilavuzdaki SOAP zarfi gider; urun bazli red ve baglanti hatasi
     assert.equal(r.hatali, 1);
     assert.equal(istekler.length, 1, 'ayni satisin kutulari tek bildirimde');
     const i = istekler[0];
-    assert.equal(i.url, 'https://its.ornek/EczaneSatis');
+    assert.equal(i.url, 'https://its2.saglik.gov.tr/EczaneSatis');
     assert.equal(i.headers.Authorization, 'Basic ' + Buffer.from('eczane1:gizli').toString('base64'));
     assert.match(i.body, /xmlns:its="http:\/\/its\.iegm\.gov\.tr\/bildirim\/BR\/v1\/Satis\/EczaneSatis"/);
     assert.match(i.body, /<its:EczaneSatisBildirim><DT>S<\/DT><FR>8680001000001<\/FR><TO>0869000000000<\/TO>/);
@@ -162,14 +174,16 @@ test('Medula yaniti resmi semaya gore cozulur; hata kodu ve Fault ayrilir', () =
   assert.throws(() => medula.yanitiCoz('<x><sonucKodu>1009</sonucKodu><sonucMesaji>Eczane kodu hatalı</sonucMesaji></x>'), /Eczane kodu hatalı/);
 });
 
-test('Medula deneme modu: ornek recete satisa doner, tekrar alinmaz', async () => {
+test('Medula deneme modu yalnizca onizler: satis, stok, recete kaydi olusmaz', async () => {
   assert.equal((await admin.post('/api/kamu/medula/esitle', {})).status, 400, 'kapaliyken');
   await admin.put('/api/kamu/medula/ayar', { mod: 'deneme' });
+  const satisOnce = (await admin.get('/api/raporlar/recete-defteri')).data.length;
   const r1 = (await eczaci.post('/api/kamu/medula/esitle', {})).data;
-  assert.equal(r1.aktarilan, 1);
-  const r2 = (await eczaci.post('/api/kamu/medula/esitle', {})).data;
-  assert.equal(r2.aktarilan, 0);
-  assert.equal(r2.atlanan, 1);
+  assert.equal(r1.onizleme, true);
+  assert.equal(r1.aktarilan, 0);
+  assert.equal(r1.receteler.length, 1);
+  assert.equal((await admin.get('/api/raporlar/recete-defteri')).data.length, satisOnce, 'satis olusmadi');
+  assert.equal((await admin.get('/api/kamu/medula/receteler')).data.length, 0);
   assert.equal((await admin.post('/api/kamu/medula/esitle', { tarih: '2999-01-01' })).status, 400);
 });
 

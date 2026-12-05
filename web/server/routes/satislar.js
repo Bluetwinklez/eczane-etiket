@@ -327,6 +327,7 @@ router.post('/', (req, res) => {
 
     const satis = db.prepare('SELECT * FROM satislar WHERE id = ?').get(satisId);
     const items = db.prepare('SELECT * FROM satis_kalemleri WHERE satis_id = ?').all(satisId);
+    if (req.user.rol === 'kasiyer') for (const k of items) delete k.alis_fiyati;
     const dusukStokUyarisi = hazirlanmis
       .filter((k) => k.mevcutStok - k.adet <= k.ilac.kritik_stok)
       .map((k) => ({ ilac_id: k.ilac.id, ad: k.ilac.ad, kalan_stok: k.mevcutStok - k.adet }));
@@ -506,6 +507,11 @@ router.get('/:id', (req, res) => {
   const satis = db.prepare('SELECT * FROM satislar WHERE id = ?').get(req.params.id);
   if (!subeErisimi(req, satis)) return res.status(404).json({ error: 'Satış bulunamadı' });
   const kalemler = db.prepare('SELECT * FROM satis_kalemleri WHERE satis_id = ?').all(req.params.id);
+  // Kasiyer alis maliyetini ve hastanin TC kimlik numarasini gormez (fis/etiket icin gerekmez)
+  if (req.user.rol === 'kasiyer') {
+    for (const k of kalemler) delete k.alis_fiyati;
+    delete satis.hasta_tc;
+  }
   res.json({ ...satis, kalemler });
 });
 

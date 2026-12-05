@@ -96,7 +96,7 @@ app.use((req, res, next) => {
   ].join('; '));
   res.set('Referrer-Policy', 'same-origin');
   res.set('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
-  if (req.secure) res.set('Strict-Transport-Security', 'max-age=15552000');
+  if (req.secure && (app.locals.hsts || process.env.COOKIE_SECURE === '1')) res.set('Strict-Transport-Security', 'max-age=15552000');
   next();
 });
 app.use(
@@ -109,7 +109,8 @@ app.use(
     cookie: {
       httpOnly: true,
       sameSite: 'lax',
-      secure: process.env.COOKIE_SECURE === '1',
+      // HTTPS'ten gelen oturumda cerez 'Secure' olur; HTTP (telefon uygulamasi) eskisi gibi calisir
+      secure: process.env.COOKIE_SECURE === '1' ? true : 'auto',
       maxAge: 8 * 60 * 60 * 1000
     }
   })
@@ -205,6 +206,13 @@ app.get('/api/health', (req, res) => {
   // Demo sunucusunda giris ekranlari "Demo hesabiyla gir" dugmesini gosterir (veriler sahtedir)
   if (demo.demoAcikMi()) govde.demo = demo.demoHesabi();
   res.json(govde);
+});
+
+// Eczanenin yerel sertifika yetkilisi (CA) sertifikasi: cihazlara kurulur. Acik anahtardir, gizli degildir.
+app.get('/eczam-ca.crt', (req, res) => {
+  const pem = require('./tls').caSertifikasi();
+  if (!pem) return res.status(404).type('text').send('Yerel sertifika yok');
+  res.type('application/x-x509-ca-cert').set('Content-Disposition', 'attachment; filename="eczam-ca.crt"').send(pem);
 });
 
 // Gizlilik politikasi (App Store zorunlu): iletisim e-postasi ECZANEM_GIZLILIK_EPOSTA ile verilir

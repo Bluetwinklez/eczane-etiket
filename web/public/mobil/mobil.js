@@ -96,7 +96,15 @@
   const oturum = { kullanici: null };
   let cevrimiciMi = navigator.onLine;
 
+  // Kisisel/saglik verisi (hasta kartlari, veresiye) telefonda kalici saklanmaz; diger onbellek 3 gunle sinirli
+  const HASSAS_ONBELLEK = /^\/api\/(musteriler|veresiye|takip|hatirlatmalar)(\/|\?|$)/;
+  const ONBELLEK_OMRU = 3 * 24 * 3600 * 1000;
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith('onb:') && HASSAS_ONBELLEK.test(key.slice(4))) localStorage.removeItem(key);
+  }
+
   async function api(yontem, url, govde, { onbellek = false, istekId } = {}) {
+    if (onbellek && HASSAS_ONBELLEK.test(url)) onbellek = false;
     const secenek = { method: yontem, headers: {}, credentials: 'same-origin' };
     if (istekId) secenek.headers['Idempotency-Key'] = istekId;
     if (govde !== undefined) {
@@ -113,7 +121,8 @@
       cevrimiciMi = false;
       if (yontem === 'GET' && onbellek) {
         const kayit = yerel('onb:' + url, null);
-        if (kayit) {
+        if (kayit && Date.now() - kayit.zaman > ONBELLEK_OMRU) localStorage.removeItem('onb:' + url);
+        else if (kayit) {
           // Dizi ise dizi olarak don (liste ekranlari Array bekler); nesneyse isaretle
           if (Array.isArray(kayit.veri)) {
             const dizi = [...kayit.veri];
