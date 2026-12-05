@@ -74,8 +74,22 @@ router.get('/durum', requireRole('admin'), (req, res) => {
     son_yedek: yedekler[0] || null,
     yedek_sayisi: yedekler.length,
     aktif_oturum: db.prepare("SELECT COUNT(*) AS c FROM oturumlar WHERE bitis > ? AND veri != '{}'").get(Date.now()).c,
-    smtp: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
+    smtp: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
+    sms: require('../bildirim').smsSaglayici()
   });
+});
+
+// SMS ayarini denemek icin tek bir test mesaji (yonetici)
+router.post('/sms-test', requireRole('admin'), async (req, res) => {
+  const { smsGonder, smsSaglayici } = require('../bildirim');
+  if (!smsSaglayici()) return res.status(400).json({ error: 'SMS sağlayıcısı ayarlı değil (.env: SMS_SAGLAYICI)' });
+  if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabında kullanılamaz' });
+  try {
+    await smsGonder(req.body && req.body.telefon, 'Eczam SMS ayarı çalışıyor ✓');
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
 });
 
 router.get('/iki-adim-politikasi', requireRole('admin'), (req, res) => {

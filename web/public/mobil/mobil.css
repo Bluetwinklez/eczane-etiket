@@ -168,6 +168,10 @@ button.satir:active { opacity: 0.6; }
 .alan { width: 100%; border: none; border-radius: 999px; padding: 15px 20px; font-size: 16px; background: var(--beyaz); box-shadow: var(--golge-kucuk); outline: none; }
 .alan:focus { box-shadow: 0 0 0 3px rgba(47, 143, 230, 0.25), var(--golge-kucuk); }
 label.etiket { display: block; font-weight: 700; margin: 0 0 6px 6px; font-size: 14px; }
+.sayim-sinyal { border-radius: 16px; padding: 12px 14px; font-weight: 800; margin-bottom: 12px; font-size: 17px; }
+.sayim-sinyal.yesil { background: #dff6e4; color: #145c2a; }
+.sayim-sinyal.turuncu { background: #ffe8c7; color: #8a4b00; }
+.sayim-sinyal.kirmizi { background: #ffd9d7; color: #9f1f24; }
 .hata-kutu { background: #ffe4e3; color: #9f1f24; border-radius: 16px; padding: 10px 14px; font-weight: 700; margin-bottom: 12px; }
 
 /* ---- Alt gezinme: acik buzlu cam, kayan mavi gosterge, ortada yapay zeka ---- */

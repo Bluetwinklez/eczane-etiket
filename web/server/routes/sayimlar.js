@@ -140,7 +140,9 @@ router.put('/:id/kalemler', (req, res) => {
     ).run(sayim.id, ilacId, miktar);
   }
   const k = db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?').get(sayim.id, ilacId);
-  res.json({ ilac_id: ilacId, sayilan: k.sayilan });
+  // Telefonla sayimda renkli uyari icin: bu subedeki en yakin SKT (stokta olan partiler)
+  const p = db.prepare('SELECT MIN(skt) AS skt FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 AND skt IS NOT NULL').get(ilacId, sayim.sube_id);
+  res.json({ ilac_id: ilacId, sayilan: k.sayilan, en_yakin_skt: p ? p.skt : null });
 });
 
 // Yalnizca sayilan urunler duzeltilir; fark tamamlama anindaki stoga gore hesaplanir

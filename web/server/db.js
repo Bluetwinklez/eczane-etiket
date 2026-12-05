@@ -1259,4 +1259,45 @@ db.exec(`
   );
 `);
 
+// Cek ve senet takibi: alinan (musteriden/kurumdan) ve verilen (depoya) belgeler, vade ve durum
+db.exec(`
+  CREATE TABLE IF NOT EXISTS cek_senetler (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    tur TEXT NOT NULL CHECK (tur IN ('cek', 'senet')),
+    yon TEXT NOT NULL CHECK (yon IN ('alinan', 'verilen')),
+    taraf TEXT NOT NULL,
+    tedarikci_id INTEGER REFERENCES tedarikciler(id) ON DELETE SET NULL,
+    musteri_id INTEGER REFERENCES musteriler(id) ON DELETE SET NULL,
+    belge_no TEXT,
+    banka TEXT,
+    tutar REAL NOT NULL CHECK (tutar > 0),
+    duzenleme_tarihi TEXT,
+    vade_tarihi TEXT NOT NULL,
+    durum TEXT NOT NULL DEFAULT 'portfoyde'
+      CHECK (durum IN ('portfoyde', 'tahsil_edildi', 'odendi', 'ciro_edildi', 'karsiliksiz', 'iade')),
+    durum_tarihi TEXT,
+    aciklama TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_cek_senet_vade ON cek_senetler (sube_id, durum, vade_tarihi);
+`);
+
+// Ileri tarihli fiyat: belirtilen gun gelince satis fiyati kendiliginden degisir
+db.exec(`
+  CREATE TABLE IF NOT EXISTS ileri_fiyatlar (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ilac_id INTEGER NOT NULL REFERENCES ilaclar(id) ON DELETE CASCADE,
+    yeni_fiyat REAL NOT NULL CHECK (yeni_fiyat > 0),
+    gecerlilik_tarihi TEXT NOT NULL,
+    durum TEXT NOT NULL DEFAULT 'bekliyor' CHECK (durum IN ('bekliyor', 'uygulandi', 'iptal')),
+    kaynak TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+    uygulama_zamani TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_ileri_fiyat_bekleyen ON ileri_fiyatlar (durum, gecerlilik_tarihi);
+`);
+
 module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, demoMetinleriniDuzelt };

@@ -23,6 +23,8 @@ const TABLO_SIRASI = [
   'bildirimler',
   'kasa_kapanislari',
   'giderler',
+  'cek_senetler',
+  'ileri_fiyatlar',
   'siparisler',
   'siparis_kalemleri',
   'gorevler',

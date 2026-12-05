@@ -302,6 +302,90 @@ router.get('/kontrollu-ilac', (req, res) => {
   ]);
 });
 
+// Recete kayit defteri: donemdeki receteli satislar sira numarasiyla, ilaclariyla birlikte
+router.get('/recete-defteri', (req, res) => {
+  const subeId = resolveSubeId(req, req.query.sube_id) || req.user.sube_id;
+  const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
+  const satislar = db
+    .prepare(
+      `SELECT sa.id, sa.tarih, sa.recete_no, sa.recete_turu, sa.recete_tarihi, sa.doktor_adi, sa.hasta_tc,
+              sa.toplam_tutar, m.ad_soyad AS hasta
+       FROM satislar sa LEFT JOIN musteriler m ON m.id = sa.musteri_id
+       WHERE (sa.sgk_recete = 1 OR sa.recete_no IS NOT NULL) ${kosul} AND sa.sube_id = ?
+       ORDER BY sa.tarih, sa.id`
+    )
+    .all(...params, subeId);
+  const kalemler = db.prepare('SELECT ilac_adi, adet FROM satis_kalemleri WHERE satis_id = ? ORDER BY id');
+  const rows = satislar.map((s, i) => ({
+    sira: i + 1,
+    tarih: s.tarih,
+    recete_no: s.recete_no || '',
+    recete_turu: RECETE_TURLERI[s.recete_turu] || s.recete_turu || 'Normal',
+    recete_tarihi: s.recete_tarihi || '',
+    hasta: s.hasta || '',
+    hasta_tc: s.hasta_tc || '',
+    doktor: s.doktor_adi || '',
+    ilaclar: kalemler.all(s.id).map((k) => `${k.ilac_adi} x${k.adet}`).join(', '),
+    tutar: s.toplam_tutar
+  }));
+  cikisYap(req, res, 'recete-kayit-defteri', 'Reçete Kayıt Defteri', rows, [
+    { alan: 'sira', baslik: 'Sıra' },
+    { alan: 'tarih', baslik: 'Tarih' },
+    { alan: 'recete_no', baslik: 'Reçete No' },
+    { alan: 'recete_turu', baslik: 'Tür' },
+    { alan: 'recete_tarihi', baslik: 'Reçete Tarihi' },
+    { alan: 'hasta', baslik: 'Hasta' },
+    { alan: 'hasta_tc', baslik: 'Hasta TC' },
+    { alan: 'doktor', baslik: 'Doktor' },
+    { alan: 'ilaclar', baslik: 'İlaçlar' },
+    { alan: 'tutar', baslik: 'Tutar (TL)' }
+  ]);
+});
+
+// Doktor bazinda recete: hangi doktorun recetesi kac kez geldi, ciro ve en cok yazilan ilac
+router.get('/doktor-bazinda', (req, res) => {
+  const subeId = resolveSubeId(req, req.query.sube_id) || req.user.sube_id;
+  const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
+  // Ayni doktor farkli buyuk/kucuk harf ve bosluklarla yazilmis olabilir
+  const satislar = db
+    .prepare(
+      `SELECT sa.id, sa.doktor_adi, sa.toplam_tutar, sa.tarih FROM satislar sa
+       WHERE sa.doktor_adi IS NOT NULL AND trim(sa.doktor_adi) <> '' ${kosul} AND sa.sube_id = ?`
+    )
+    .all(...params, subeId);
+  const kalemler = db.prepare('SELECT ilac_adi, adet FROM satis_kalemleri WHERE satis_id = ?');
+  const gruplar = new Map();
+  for (const s of satislar) {
+    const ad = s.doktor_adi.replace(/\s+/g, ' ').trim();
+    const anahtar = ad.toLocaleUpperCase('tr-TR');
+    const g = gruplar.get(anahtar) || { doktor: ad, recete: 0, ciro: 0, son: '', ilaclar: new Map() };
+    g.recete++;
+    g.ciro += s.toplam_tutar;
+    if (s.tarih > g.son) g.son = s.tarih;
+    for (const k of kalemler.all(s.id)) g.ilaclar.set(k.ilac_adi, (g.ilaclar.get(k.ilac_adi) || 0) + k.adet);
+    gruplar.set(anahtar, g);
+  }
+  const rows = [...gruplar.values()]
+    .map((g) => {
+      const enCok = [...g.ilaclar.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+      return {
+        doktor: g.doktor,
+        recete_sayisi: g.recete,
+        ciro: Math.round(g.ciro * 100) / 100,
+        son_recete: g.son,
+        en_cok_yazilan: enCok.map(([ad, adet]) => `${ad} (${adet})`).join(', ')
+      };
+    })
+    .sort((a, b) => b.recete_sayisi - a.recete_sayisi || b.ciro - a.ciro);
+  cikisYap(req, res, 'doktor-bazinda-recete', 'Doktor Bazında Reçete Raporu', rows, [
+    { alan: 'doktor', baslik: 'Doktor' },
+    { alan: 'recete_sayisi', baslik: 'Reçete' },
+    { alan: 'ciro', baslik: 'Ciro (TL)' },
+    { alan: 'son_recete', baslik: 'Son Reçete' },
+    { alan: 'en_cok_yazilan', baslik: 'En Çok Yazılan' }
+  ]);
+});
+
 // 16. Stok degeri raporu (muhasebe/sigorta icin envanter degerlemesi)
 router.get('/stok-degeri', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);

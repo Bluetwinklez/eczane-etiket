@@ -17,7 +17,7 @@
         </div>
         <div class="card">
           <h3>Eczane Bazında Açık Emanetler</h3>
-          <table><thead><tr><th>Eczane</th><th class="num">Bizim Borcumuz</th><th class="num">Alacağımız</th></tr></thead><tbody id="em-ozet"></tbody></table>
+          <table><thead><tr><th>Eczane</th><th class="num">Bizim Borcumuz</th><th class="num">Alacağımız</th><th>Mutabakat</th></tr></thead><tbody id="em-ozet"></tbody></table>
         </div>
         <div class="card">
           <h3>Emanet Defteri</h3>
@@ -33,10 +33,11 @@
               .map(
                 (o) => `<tr><td>${UI.esc(o.karsi_eczane)}</td>
                   <td class="num">${o.alinan_adet ? `${o.alinan_adet} kutu · ${UI.tl(o.borc_degeri)}` : '-'}</td>
-                  <td class="num">${o.verilen_adet ? `${o.verilen_adet} kutu · ${UI.tl(o.alacak_degeri)}` : '-'}</td></tr>`
+                  <td class="num">${o.verilen_adet ? `${o.verilen_adet} kutu · ${UI.tl(o.alacak_degeri)}` : '-'}</td>
+                  <td><a href="/api/emanetler/mutabakat?eczane=${encodeURIComponent(o.karsi_eczane)}" download>PDF</a> · <a href="/api/emanetler/mutabakat?format=csv&eczane=${encodeURIComponent(o.karsi_eczane)}" download>Excel</a></td></tr>`
               )
               .join('')
-          : '<tr><td colspan="3" class="empty-state">Açık emanet yok</td></tr>';
+          : '<tr><td colspan="4" class="empty-state">Açık emanet yok</td></tr>';
         document.getElementById('em-tbody').innerHTML = emanetler.length
           ? emanetler
               .map(
