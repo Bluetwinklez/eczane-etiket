@@ -1157,4 +1157,14 @@ db.exec(`CREATE TABLE IF NOT EXISTS mobil_istekler (
   PRIMARY KEY (kullanici_id, anahtar)
 )`);
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS aylik_rapor_gonderimleri (
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    ay TEXT NOT NULL,
+    durum TEXT NOT NULL CHECK (durum IN ('gonderiliyor', 'gonderildi', 'hata', 'simule')),
+    son_deneme INTEGER NOT NULL,
+    PRIMARY KEY (sube_id, ay)
+  );
+`);
+
 module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, demoMetinleriniDuzelt };
