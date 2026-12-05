@@ -3,6 +3,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { dosyadanTablolar } = require('../veriOkuyucu');
 const V = require('../veriTasima');
+const Y = require('../yerelKaynak');
 
 const router = express.Router();
 // Analiz edilen dosyalar kisa sure bellekte tutulur (kullaniciya ozel)
@@ -23,6 +24,52 @@ const ozet = (t, id) => {
   return { id, kaynak: t.kaynak, satir_sayisi: t.satirlar.length, basliklar: t.basliklar, ornek: t.satirlar.slice(0, 5), tur, eslestirme: V.eslestir(tur, t.basliklar), oneriler: Object.fromEntries(Object.keys(V.ALANLAR).map((k) => [k, V.eslestir(k, t.basliklar)])) };
 };
 
+// ---- Bu bilgisayardaki eczane programlarini bul ----
+const sonTarama = new Map(); // kullanici -> kaynaklar
+router.get('/yerel/tara', async (req, res) => {
+  try {
+    const r = await Y.tara();
+    sonTarama.set(req.user.id, new Map(r.kaynaklar.map((k) => [k.id, k])));
+    // Sunucu yollari ve SQL ayrintilari istemciye sade haliyle gider
+    res.json({ ...r, kaynaklar: r.kaynaklar.map(({ adaylar, ...k }) => ({ ...k, aday_tablolar: (adaylar || []).map((a) => ({ tablo: a.tablo, satir: a.satir, tur: a.tur })) })) });
+  } catch (err) {
+    console.error('Yerel tarama hatasi', err.message);
+    res.status(500).json({ error: 'Bilgisayar taranamadı' });
+  }
+});
+
+// Secilen kaynaklari oku; tablolar analiz oturumuna eklenir, her tur icin otomatik secim onerilir
+router.post('/yerel/oku', async (req, res) => {
+  temizle();
+  const kayit = sonTarama.get(req.user.id);
+  const idler = Array.isArray(req.body && req.body.kaynaklar) ? req.body.kaynaklar.slice(0, 20) : [];
+  if (!kayit || !idler.length) return res.status(400).json({ error: 'Önce bilgisayarı tarayın ve kaynak seçin' });
+  let o = req.body.token ? oturumGetir(req, req.body.token) : null;
+  if (!o) {
+    o = { token: crypto.randomBytes(16).toString('hex'), kullanici: req.user.id, zaman: Date.now(), tablolar: [] };
+    oturumlar.set(o.token, o);
+  }
+  const uyarilar = [];
+  const ilk = o.tablolar.length;
+  for (const id of idler) {
+    const k = kayit.get(id);
+    if (!k || !k.okunur) continue;
+    try {
+      const r = await Y.kaynakOku(k);
+      o.tablolar.push(...r.tablolar);
+      uyarilar.push(...r.uyarilar);
+    } catch (err) {
+      uyarilar.push(`${k.ad}: okunamadı (${err.message})`);
+    }
+  }
+  if (o.tablolar.length > 100) o.tablolar.length = 100;
+  const ozetler = o.tablolar.map((t, i) => ozet(t, i));
+  res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: V.otomatikSecim(ozetler) });
+});
+
+// Aktarim sonrasi katalog duzenleme (TITCK ile tamamlama, ad temizligi)
+router.post('/duzenle', (req, res) => res.json(V.katalogDuzenle()));
+
 router.get('/alanlar', (req, res) => res.json({ alanlar: Object.fromEntries(Object.entries(V.ALANLAR).map(([k, v]) => [k, Object.keys(v)])), turler: V.TUR_ADLARI }));
 
 // Dosya yukle (ham govde, ?ad=dosya.xlsx&token=...): ayni token'a birden fazla dosya eklenebilir
@@ -40,7 +87,8 @@ router.post('/analiz', express.raw({ type: () => true, limit: '150mb' }), (req, 
   const ilk = o.tablolar.length;
   o.tablolar.push(...tablolar);
   if (o.tablolar.length > 100) o.tablolar.length = 100;
-  res.json({ token: o.token, uyarilar, tablolar: o.tablolar.slice(ilk).map((t, i) => ozet(t, ilk + i)) });
+  const ozetler = o.tablolar.map((t, i) => ozet(t, i));
+  res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: V.otomatikSecim(ozetler) });
 });
 
 function istekCoz(req, is) {
@@ -87,7 +135,9 @@ router.post('/aktar', (req, res) => {
       sonuclar.push({ kaynak: h.t.kaynak, tur: h.tur, hata: 'Bu tablo aktarılamadı; hiçbir kaydı değiştirilmedi.' });
     }
   }
-  res.json({ sonuclar });
+  // Istenirse aktarimdan sonra katalog kendiliginden duzenlenir
+  const duzenleme = req.body.duzenle ? V.katalogDuzenle() : null;
+  res.json({ sonuclar, duzenleme });
 });
 
 module.exports = router;
