@@ -484,7 +484,7 @@ router.get('/:id/fiyat-gecmisi', (req, res) => {
 
 router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
   const { ad, barkod, kategori, uretici, receteli, kritik_stok, alis_fiyati, satis_fiyati, skt, stok, urun_tipi, etken_madde } = req.body;
-  if (!ad || !ad.trim()) return res.status(400).json({ error: 'İlaç adı zorunludur' });
+  if (typeof ad !== 'string' || !ad.trim()) return res.status(400).json({ error: 'İlaç adı zorunludur' });
   const kutuGun = kutuGunOku(req.body.kutu_gun);
   if (Number.isNaN(kutuGun)) return res.status(400).json({ error: 'Kutu süresi 1-365 gün arasında olmalı' });
   const receteTuru = receteTuruOku(req.body.recete_turu);
@@ -553,7 +553,7 @@ router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
   if (!existing) return res.status(404).json({ error: 'İlaç bulunamadı' });
 
   const { ad, barkod, kategori, uretici, receteli, kritik_stok, alis_fiyati, satis_fiyati, skt, urun_tipi, etken_madde } = req.body;
-  if (!ad || !ad.trim()) return res.status(400).json({ error: 'İlaç adı zorunludur' });
+  if (typeof ad !== 'string' || !ad.trim()) return res.status(400).json({ error: 'İlaç adı zorunludur' });
   // kutu_gun gonderilmezse mevcut deger korunur
   const kutuGun = 'kutu_gun' in req.body ? kutuGunOku(req.body.kutu_gun) : existing.kutu_gun;
   if (Number.isNaN(kutuGun)) return res.status(400).json({ error: 'Kutu süresi 1-365 gün arasında olmalı' });

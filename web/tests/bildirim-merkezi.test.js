@@ -19,9 +19,12 @@ function oge(r, kod) {
 }
 
 test('ornek verideki kritik stok ve SKT uyarilari gorunur, en ciddiler once', async () => {
+  // Ornek verinin SKT'leri kurulum gunune goredir; miadi gecmis parti burada olusturulur
+  const eski = (await admin.post('/api/ilaclar', { ad: 'Miadi Gecmis Ornek', satis_fiyati: 5 })).data;
+  await admin.post(`/api/ilaclar/${eski.id}/stok`, { tip: 'giris', adet: 2, parti_no: 'ESKI', skt: '2020-01-01' });
   const r = (await admin.get('/api/bildirim-merkezi')).data;
   assert.ok(oge(r, 'kritik_stok'), 'Beloc Zok kritik');
-  assert.ok(oge(r, 'skt_gecmis'), 'ornek veride SKTsi gecmis partiler var');
+  assert.ok(oge(r, 'skt_gecmis'), 'SKTsi gecmis parti uyarisi');
   assert.equal(r.ogeler[0].seviye, 'danger');
   assert.equal(r.toplam, r.ogeler.reduce((t, o) => t + o.sayi, 0));
 });

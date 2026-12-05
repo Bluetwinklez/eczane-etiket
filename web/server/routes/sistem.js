@@ -98,7 +98,12 @@ router.get('/https', requireRole('admin'), (req, res) => {
   const adresler = d.aktif && d.adlar && d.port
     ? [...d.adlar.ip.filter((ip) => ip !== '127.0.0.1'), ...d.adlar.dns.filter((n) => n !== 'localhost')].map((h) => `https://${h}:${d.port}`)
     : [];
-  res.json({ ...d, adresler, simdi_https: req.secure });
+  res.json({ ...d, adresler, simdi_https: req.secure, yonlendirme: require('../tls').yonlendirmeModu() });
+});
+
+router.put('/https', requireRole('admin'), (req, res) => {
+  if (!require('../tls').yonlendirmeAyarla(req.body && req.body.yonlendirme)) return res.status(400).json({ error: 'Geçersiz yönlendirme seçimi' });
+  res.json({ yonlendirme: req.body.yonlendirme });
 });
 
 router.get('/iki-adim-politikasi', requireRole('admin'), (req, res) => {
