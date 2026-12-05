@@ -470,6 +470,12 @@ db.exec(`
 // Hasta guvenligi: gebelik/emzirme ve yas uyarilari, raf konumu
 sutunEkleGerekirse('musteriler', 'dogum_tarihi', 'TEXT');
 sutunEkleGerekirse('musteriler', 'gebelik_durumu', 'TEXT');
+sutunEkleGerekirse('musteriler', 'acik_riza_tarihi', 'TEXT');
+sutunEkleGerekirse('musteriler', 'acik_riza_kapsami', 'TEXT');
+sutunEkleGerekirse('musteriler', 'riza_kaynagi', 'TEXT');
+sutunEkleGerekirse('musteriler', 'anonimlestirme_tarihi', 'TEXT');
+sutunEkleGerekirse('musteriler', 'kvkk_guncelleme', 'TEXT');
+
 sutunEkleGerekirse('ilaclar', 'gebelik_uyari', 'TEXT');
 sutunEkleGerekirse('ilaclar', 'min_yas', 'INTEGER');
 sutunEkleGerekirse('ilaclar', 'yasli_uyari', 'INTEGER NOT NULL DEFAULT 0');

@@ -99,6 +99,44 @@
       });
   }
 
+  async function saklamaKartiCiz(kart) {
+    async function yenile() {
+      const veri = await Api.get('/api/musteriler/kvkk/saklama');
+      kart.innerHTML = `<h3>Kişisel veri saklama süresi</h3>
+        <form data-saklama-form class="toolbar">
+          <label>Son işlemden sonra (yıl) <input type="number" min="0" max="100" step="1" name="yil" required value="${veri.yil}" style="width:100px" /></label>
+          <button type="submit">Süreyi kaydet</button>
+        </form>
+        <p class="form-ipucu">0, süreye göre listelemeyi kapatır. Süresi dolan kartlar kendiliğinden değiştirilmez.</p>
+        <ul>${veri.satirlar.map((m) => `<li><label><input type="checkbox" style="width:auto" data-saklama-id="${m.id}" /> ${UI.esc(m.ad_soyad)} · ${UI.esc(m.son_islem)}</label></li>`).join('')}</ul>
+        ${veri.devam ? '<p class="form-ipucu">İlk 100 kayıt gösteriliyor.</p>' : ''}
+        ${veri.satirlar.length ? '<button type="button" data-saklama-anonim class="danger">Seçilenleri anonimleştir</button>' : '<p>Listelenecek kayıt yok.</p>'}`;
+      kart.querySelector('[data-saklama-form]').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await Api.put('/api/musteriler/kvkk/saklama', { yil: Number(e.target.elements.yil.value) });
+          UI.toast('Saklama süresi kaydedildi', 'success');
+          await yenile();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+      kart.querySelector('[data-saklama-anonim]')?.addEventListener('click', async () => {
+        const idler = [...kart.querySelectorAll('[data-saklama-id]:checked')].map((x) => Number(x.dataset.saklamaId));
+        if (!idler.length) return UI.toast('En az bir kayıt seçin.', 'error');
+        if (!(await UI.confirmSil(`${idler.length} müşteri kartı anonimleştirilsin mi?`))) return;
+        try {
+          const sonuc = await Api.post('/api/musteriler/kvkk/saklama/anonimlestir', { idler });
+          UI.toast(`${sonuc.anonimlestirilen} kart anonimleştirildi`, 'success');
+          await yenile();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+    }
+    await yenile();
+  }
+
   // Yedek sagligi: son yedegin yasi, dosyanin okunabilirligi, bulut kopyasi, disk alani
   async function yedekSaglikCiz() {
     const kart = document.getElementById('yedek-saglik');
@@ -218,6 +256,7 @@
           <label><input type="checkbox" id="iki-adim-zorunlu" style="width:auto" /> Yöneticiler için iki adımlı giriş zorunlu</label>
           <button type="button" id="iki-adim-politika-kaydet">Kaydet</button>
         </div>
+        <div class="card" id="kvkk-saklama"></div>
         <div class="card" id="yedek-saglik"></div>
         <div class="card" id="ai-kart" hidden></div>
         <div class="card" id="gs-kart">
@@ -256,6 +295,7 @@
         }
       });
       aiKartiCiz();
+      saklamaKartiCiz(container.querySelector('#kvkk-saklama')).catch((err) => UI.toast(err.message, 'error'));
       yedekSaglikCiz();
       const gs = await Api.get('/api/gun-sonu/ayar');
       document.getElementById('gs-adres').value = gs.adres || '';

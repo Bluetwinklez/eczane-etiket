@@ -12,7 +12,7 @@ before(async () => {
 after(() => sunucu.kapat());
 
 test('kullanim karti: ilaclar, son kullanim talimati, etkilesim ve alerji', async () => {
-  const m = (await admin.post('/api/musteriler', { ad_soyad: 'Kart Hasta', saglik_notu: 'Penisilin alerjisi' })).data.id;
+  const m = (await admin.post('/api/musteriler', { ad_soyad: 'Kart Hasta', acik_riza_kapsami: ['saglik'], riza_kaynagi: 'yazili', saglik_notu: 'Penisilin alerjisi' })).data.id;
   await admin.post('/api/satislar', { musteri_id: m, kalemler: [{ ilac_id: 4, adet: 1, kullanim: 'Gunde 2x1 tok' }] }); // Nurofen
   await admin.post('/api/satislar', { musteri_id: m, kalemler: [{ ilac_id: 5, adet: 1, kullanim: 'Sabah 1' }, { ilac_id: 3, adet: 1 }] }); // Cipralex, Augmentin
   await admin.post('/api/satislar', { musteri_id: m, kalemler: [{ ilac_id: 4, adet: 1 }, { ilac_id: 11, adet: 1 }] }); // Nurofen tekrar (talimatsiz), dermokozmetik

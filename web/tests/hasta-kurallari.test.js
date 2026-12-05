@@ -42,7 +42,7 @@ test('satışta müşteri profiline göre uyarılar (gebelik, çocuk, ileri yaş
   const yilOnce = (n) => `${new Date().getFullYear() - n}-01-01`;
   const yeni = async (ad, ek) => (await admin.post('/api/musteriler', { ad_soyad: ad, ...ek })).data.id;
 
-  const gebe = await yeni('Gebe Test', { dogum_tarihi: yilOnce(30), gebelik_durumu: 'gebe' });
+  const gebe = await yeni('Gebe Test', { dogum_tarihi: yilOnce(30), acik_riza_kapsami: ['saglik'], riza_kaynagi: 'yazili', gebelik_durumu: 'gebe' });
   const cocuk = await yeni('Çocuk Test', { dogum_tarihi: yilOnce(6) });
   const yasli = await yeni('Yaşlı Test', { dogum_tarihi: yilOnce(78) });
   await admin.post('/api/takip/olcumler', { musteri_id: cocuk, tip: 'kilo', deger1: 21 });
