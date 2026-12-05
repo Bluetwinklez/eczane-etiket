@@ -203,22 +203,23 @@
     const id = crypto.randomUUID();
     const oge = { id, yontem, url, govde, aciklama, zaman: Date.now(), kullaniciId: oturum.kullanici.id, subeId: oturum.kullanici.sube_id };
     kuyrukKaydet([...kuyrukOku(), oge]);
-    await kuyruguBosalt();
+    const sonuclar = await kuyruguBosalt();
     const kalan = kuyrukOku().find((x) => x.id === id);
     if (kalan) toast(kalan.hata || 'Kayıt cihazda saklandı; bağlantı geldiğinde tekrar gönderilecek');
-    return kalan ? { kuyrukta: true } : {};
+    return kalan ? { kuyrukta: true } : (sonuclar?.get(id) || {});
   }
   function kuyruguBosalt() {
     if (kuyrukIslemi) return kuyrukIslemi;
     if (!oturum.kullanici || !cevrimiciMi) return Promise.resolve();
     kuyrukIslemi = (async () => {
       let gonderilen = 0;
+      const sonuclar = new Map();
       for (const oge of kuyrukOku()) {
         // Unowned legacy records need review rather than being sent as another user.
         if (oge.kullaniciId !== oturum.kullanici.id ||
-            (oge.url === '/api/satislar' && oge.subeId !== oturum.kullanici.sube_id)) continue;
+            ((oge.url === '/api/satislar' || oge.url.startsWith('/api/sayimlar/')) && oge.subeId !== oturum.kullanici.sube_id)) continue;
         try {
-          await api(oge.yontem, oge.url, oge.govde, { istekId: String(oge.id) });
+          sonuclar.set(oge.id, await api(oge.yontem, oge.url, oge.govde, { istekId: String(oge.id) }));
           kuyrukKaydet(kuyrukOku().filter((x) => x.id !== oge.id));
           gonderilen++;
         } catch (e) {
@@ -231,6 +232,7 @@
       }
       if (gonderilen) toast(`${gonderilen} bekleyen kayıt gönderildi`);
       kuyrukRozeti();
+      return sonuclar;
     })().finally(() => { kuyrukIslemi = null; });
     return kuyrukIslemi;
   }
@@ -1161,10 +1163,13 @@
     sayimSinyali(renk, renk === 'kirmizi' ? `${ilac.ad}: MİADI GEÇMİŞ (${skt})` : renk === 'turuncu' ? `${ilac.ad}: miadı yakın (${skt})` : `${ilac.ad} ✓${skt ? ' · SKT ' + skt : ''}`);
   }
 
+  function karekodMu(t) {
+    return /^\][A-Za-z]\d/.test(t) || t.includes('\x1d') || t.startsWith('(01)') || /^01\d{14}(10|11|17|21)/.test(t);
+  }
+
   async function barkodCoz(metin) {
     const t = String(metin).trim();
-    const karekodMu = /^\][A-Za-z]\d/.test(t) || t.includes('\x1d') || t.startsWith('(01)') || /^01\d{14}(10|11|17|21)/.test(t);
-    if (karekodMu) {
+    if (karekodMu(t)) {
       const r = await get('/api/ilaclar/karekod?kod=' + encodeURIComponent(t));
       return { ilac: r.ilac, ek: r };
     }
@@ -1201,16 +1206,16 @@
         return;
       }
       try {
-        const liste = await get('/api/sayimlar');
+        const liste = await get('/api/sayimlar', { onbellek: true });
         let acik = liste.find((s) => s.durum === 'acik');
         if (!acik) {
           if (!window.confirm('Açık sayım yok. Yeni bir sayım başlatılsın mı?')) {
             mod = 'sorgu';
             return modGuncelle();
           }
-          acik = await post('/api/sayimlar', { kapsam: 'hepsi', aciklama: 'Mobil sayım' });
+          acik = await post('/api/sayimlar', { tur: 'karekod', aciklama: 'Mobil sayım' });
         }
-        sayimModu = { id: acik.id };
+        sayimModu = { id: acik.id, kodlar: new Set() };
         kutu.innerHTML = `<div class="hata-kutu" style="background:var(--yesil)">Sayım #${acik.id} açık. Okuttuğunuz her ürün +1 sayılır. Bitirmek için bilgisayardan "Sayımı tamamla".</div>`;
       } catch (e) {
         toast(e.message);
@@ -1271,6 +1276,26 @@
       sonZaman = simdi;
       if (navigator.vibrate) navigator.vibrate(40);
       try {
+        if (sayimModu && karekodMu(metin)) {
+          const aktifSayim = sayimModu;
+          if (aktifSayim.kodlar.has(metin)) {
+            sayimSinyali('turuncu', 'Bu kutu zaten sayıldı');
+            return;
+          }
+          aktifSayim.kodlar.add(metin);
+          try {
+            const r = await kuyruklaGonder('PUT', `/api/sayimlar/${aktifSayim.id}/karekod`, { karekodlar: [metin] }, 'Seri numaralı sayım');
+            if (sayimModu !== aktifSayim) return;
+            const k = r.sonuclar?.[0];
+            if (k?.zaten_sayildi) sayimSinyali('turuncu', 'Bu kutu zaten sayıldı');
+            else if (k) sayimSinyali(sktRengi(k.skt) || 'yesil', `${k.ilac_adi} · ${k.sayilan}${k.skt ? ' · SKT ' + k.skt : ''}`);
+            else if (r.kuyrukta) sayimSinyali('yesil', 'Sıraya alındı');
+          } catch (err) {
+            aktifSayim.kodlar.delete(metin);
+            throw err;
+          }
+          return;
+        }
         const { ilac, liste, ek } = await barkodCoz(metin);
         if (!ilac && sayimModu) {
           sayimSinyali('kirmizi', 'Katalogda yok: ' + metin.slice(0, 40));

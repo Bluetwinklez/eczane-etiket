@@ -43,6 +43,7 @@ const TABLO_SIRASI = [
   'ilac_hatirlatmalari',
   'sayimlar',
   'sayim_kalemleri',
+  'sayim_karekodlari',
   'transferler',
   'transfer_kalemleri',
   'mal_kabulleri',

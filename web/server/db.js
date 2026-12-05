@@ -569,6 +569,20 @@ db.exec(`
     UNIQUE (sayim_id, ilac_id)
   );
 
+  CREATE TABLE IF NOT EXISTS sayim_karekodlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,
+    gtin TEXT NOT NULL,
+    seri_no TEXT NOT NULL,
+    parti_no TEXT,
+    skt TEXT,
+    ilac_id INTEGER REFERENCES ilaclar(id) ON DELETE SET NULL,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    zaman TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (sayim_id, gtin, seri_no)
+  );
+  CREATE INDEX IF NOT EXISTS idx_sayim_karekodlari_urun ON sayim_karekodlari (sayim_id, ilac_id);
+
   -- Subeler arasi transfer: gonderimde kaynaktan duser, teslimde hedefe ayni
   -- parti/SKT ile girer
   CREATE TABLE IF NOT EXISTS transferler (
@@ -715,6 +729,9 @@ db.exec(`
     tarih TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
+sutunEkleGerekirse('sayimlar', 'tur', "TEXT NOT NULL DEFAULT 'adet' CHECK (tur IN ('adet', 'karekod'))");
+sutunEkleGerekirse('sayimlar', 'its_stok_listesi', 'TEXT');
+
 
 // Etken madde ciftleri arasindaki bilinen etkilesimler (madde_a < madde_b sirali saklanir)
 db.exec(`
