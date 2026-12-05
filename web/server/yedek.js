@@ -1,3 +1,4 @@
+const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -13,6 +14,7 @@ const TABLO_SIRASI = [
   'veri_tasima_profilleri',
   'mobil_istekler',
   'ilaclar',
+  'katalog_degisiklikleri',
   'musteriler',
   'tedarikciler',
   'ilac_stok',
@@ -119,6 +121,7 @@ function geriYukle(tablolar) {
   db.exec('PRAGMA foreign_keys = OFF');
   db.exec('BEGIN');
   try {
+    ayarYaz('katalog_geri_yukleniyor', '1');
     for (const tablo of [...TABLO_SIRASI].reverse()) {
       db.exec(`DELETE FROM ${tablo}`);
     }
@@ -143,6 +146,8 @@ function geriYukle(tablolar) {
       const ornek = [...new Set(kirik.map((r) => `${r.table} → ${r.parent}`))].slice(0, 3).join(', ');
       throw new YedekHatasi(`Yedekte ${kirik.length} kırık kayıt bağlantısı var (${ornek}). Mevcut veri değiştirilmedi.`);
     }
+    db.prepare("DELETE FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor'").run();
+    ayarYaz('katalog_seri', randomUUID());
     db.exec('COMMIT');
     db.exec('PRAGMA foreign_keys = ON');
     return { satir_sayisi: satirSayisi, eksik_tablolar: eksik, yok_sayilan_tablolar: bilinmeyen };

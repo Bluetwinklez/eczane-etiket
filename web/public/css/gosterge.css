@@ -3,7 +3,7 @@
   --gst-turuncu: #f26b1d;
   --gst-kart: #fbfaf7;
   --gst-yazi: #17181a;
-  --gst-soluk: #6d6f73;
+  --gst-soluk: #55595e;
   --gst-cam: rgba(255, 255, 255, 0.07);
   --gst-cam-kenar: rgba(255, 255, 255, 0.12);
   --gst-acik: #f4f1ec;
@@ -124,7 +124,7 @@
 .gst-islem .gst-etiket { background: #f1ede6; color: var(--gst-yazi); }
 .gst-islem.vurgu { background: var(--gst-turuncu); color: #fff; }
 .gst-islem.vurgu small { color: rgba(255, 255, 255, .85); }
-.gst-islem.vurgu .gst-etiket { background: rgba(255, 255, 255, .22); color: #fff; }
+.gst-islem.vurgu .gst-etiket { background: rgba(255, 255, 255, .1); color: #fff; }
 .gst-islem-ikon { width: 52px; height: 52px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 24px; background: #fff; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .06), 0 6px 14px rgba(0, 0, 0, .12); transition: transform 300ms; }
 .gst-islem:hover .gst-islem-ikon { transform: rotate(-12deg) scale(1.08); }
 

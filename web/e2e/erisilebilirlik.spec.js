@@ -1,0 +1,98 @@
+const { AxeBuilder } = require('@axe-core/playwright');
+const { test, expect, girisYap } = require('./yardimcilar');
+
+test.use({ reducedMotion: 'reduce' });
+
+async function ihlalOlmamali(page, alan) {
+  const tarama = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']);
+  if (alan) tarama.include(alan);
+  const { violations } = await tarama.analyze();
+  expect(violations.map((v) => ({ id: v.id, alan: v.nodes.map((n) => n.target) }))).toEqual([]);
+}
+
+test('giriş, ana sayfa, kasa, katalog ve raporlar erişilebilirlik taramasından geçer', async ({ page, eczam }) => {
+  test.setTimeout(90000);
+  await page.goto(eczam.base + '/login.html');
+  await expect(page.getByRole('button', { name: 'Giriş Yap', exact: true })).toBeVisible();
+  await ihlalOlmamali(page);
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base);
+  for (const [ekran, hazir] of [['anasayfa', '#content .card'], ['satis', '#pos-arama'], ['ilaclar', '#content table'],
+    ['ilac-karti', '#kart-ara'], ['raporlar', '#rapor-tip']]) {
+    await test.step(ekran, async () => {
+      await page.locator(`#nav a[data-key="${ekran}"]`).click();
+      await expect(page.locator(hazir).first()).toBeVisible();
+      if (ekran === 'satis') {
+        await page.locator('#pos-arama').fill('Parol 500');
+        await page.locator('.pos-urun-sec').filter({ hasText: /Parol 500mg/ }).click();
+      }
+      await ihlalOlmamali(page);
+      if (ekran === 'satis') {
+        await page.keyboard.press('F9');
+        await expect(page.getByRole('dialog', { name: 'Hızlı satış' })).toBeVisible();
+        await ihlalOlmamali(page, '.hs-perde');
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog', { name: 'Hızlı satış' })).toHaveCount(0);
+      }
+    });
+  }
+});
+
+test('klavyeyle içeriğe geçilir, F9 odağı hapseder ve kasada satış yapılır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base);
+  await expect(page.locator('#nav a[data-key="anasayfa"]')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Ana içeriğe geç' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#content')).toBeFocused();
+  await page.locator('#nav a[data-key="satis"]').click();
+  const arama = page.locator('#pos-arama');
+  await expect(arama).toBeVisible();
+  await arama.focus();
+  await page.keyboard.press('F9');
+  const dialog = page.getByRole('dialog', { name: 'Hızlı satış' });
+  await expect(page.locator('#hs-ara')).toBeFocused();
+  await dialog.getByRole('button', { name: 'Sepeti boşalt' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: 'Kapat' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Sepeti boşalt' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(arama).toBeFocused();
+
+  await arama.fill('Parol 500');
+  await page.locator('.pos-urun-sec').filter({ hasText: /Parol 500mg/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#sepet-liste')).toContainText(/Parol 500mg/);
+  await page.keyboard.press('Control+Enter');
+  await expect(page.locator('#fis-icerik')).toContainText(/Parol 500mg/);
+});
+
+test('ekran değiştiğinde geç gelen yedek ayarı yanıtı yeni sayfayı etkilemez', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (hata) => hatalar.push(hata.message));
+  await girisYap(page.request, eczam);
+  let yanitVer;
+  const bekle = new Promise((resolve) => { yanitVer = resolve; });
+  let basladi;
+  const istekGeldi = new Promise((resolve) => { basladi = resolve; });
+  await page.route('**/api/yedekleme/bulut', async (route) => {
+    basladi();
+    await bekle;
+    await route.continue();
+  });
+  try {
+    await page.goto(eczam.base + '/#yedekleme');
+    await istekGeldi;
+    await page.locator('#nav a[data-key="veri-tasima"]').click();
+    await expect(page.locator('#vt-dosya')).toBeAttached();
+    const yanit = page.waitForResponse('**/api/yedekleme/bulut');
+    yanitVer();
+    expect((await yanit).ok()).toBeTruthy();
+    await page.waitForLoadState('networkidle');
+    expect(hatalar).toEqual([]);
+  } finally {
+    yanitVer();
+  }
+});

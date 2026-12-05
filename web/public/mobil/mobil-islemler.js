@@ -2,7 +2,7 @@
 // mobil.js'ten ONCE yuklenir ve window.EczamEklenti(M) ile ekranlari kaydeder; M, cekirdegin yardimcilarini verir.
 window.EczamEklenti = (M) => {
   'use strict';
-  const { $, esc, tl, svg, get, post, put, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc } = M;
+  const { $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc } = M;
   const yonetici = () => ['admin', 'eczaci'].includes(oturum.kullanici.rol);
   const bos = (m) => `<div class="bos-kart">${m}</div>`;
   const listeKart = (satirlar) => `<div class="kart bg-krem liste-kart">${satirlar}</div>`;
@@ -31,7 +31,7 @@ window.EczamEklenti = (M) => {
       const q = metin.trim();
       if (q.length < 2) return (sonuc.innerHTML = '');
       try {
-        const liste = await get('/api/ilaclar?q=' + encodeURIComponent(q), { onbellek: true });
+        const { satirlar: liste } = await katalogdaAra(q);
         const tam = liste.find((i) => i.barkod === q);
         if (tam) return secildi(tam), (sonuc.innerHTML = '');
         sonuc.innerHTML = liste.length
@@ -288,13 +288,17 @@ window.EczamEklenti = (M) => {
         if (sepetOdeme === 'veresiye' && !sepetMusteri) return toast('Veresiye için müşteri seçin');
         tam.disabled = true;
         try {
-          const s = await post('/api/satislar', {
+          const s = await mobilSatis({
             kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, oneri: k.oneri ? 1 : undefined })),
             odeme_tipi: sepetOdeme,
             musteri_id: sepetMusteri ? sepetMusteri.id : undefined
-          });
+          }, kalemler);
           sepet.clear();
           sepetMusteri = null;
+          if (s.kuyrukta) {
+            sepetCiz();
+            return toast('Satış kuyruğa alındı. Bağlantı gelene kadar satış tamamlanmış sayılmaz.');
+          }
           const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);font-size:26px;margin:0 0 6px">Satış tamamlandı ✓</h2>
             <div class="kart bg-yesil"><h2>Toplam</h2><div class="tutar">${tl(s.toplam_tutar)}</div><div class="fark">Fiş no #${s.id}</div></div>
             ${(s.uyarilar || []).map((u) => `<div class="hata-kutu" style="background:var(--sari)">${esc(u.mesaj || u)}</div>`).join('')}

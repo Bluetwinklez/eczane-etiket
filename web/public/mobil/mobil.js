@@ -136,6 +136,7 @@
       hata.cevrimdisi = true;
       throw hata;
     } finally { clearTimeout(zaman); }
+    if (res.ok && !cevrimiciMi) queueMicrotask(() => { kuyruguBosalt(); katalogGuncelle(true); });
     cevrimiciMi = true;
     const tur = res.headers.get('content-type') || '';
     const veri = res.status === 204 ? null : tur.includes('json') ? await res.json() : await res.text();
@@ -159,6 +160,37 @@
   const post = (u, b) => api('POST', u, b);
   const put = (u, b) => api('PUT', u, b);
 
+  const katalogSahibi = () => oturum.kullanici && `${oturum.kullanici.id}:${oturum.kullanici.sube_id}`;
+  let katalogSonDeneme = 0;
+  function katalogGuncelle(simdi = false) {
+    if (!oturum.kullanici || !cevrimiciMi || (!simdi && Date.now() - katalogSonDeneme < 30_000)) return;
+    katalogSonDeneme = Date.now();
+    window.EczamKatalog.esitle(katalogSahibi(), get).catch(() => {});
+  }
+
+  async function katalogdaAra(q, { filtre = '', limit = 80, offset = 0 } = {}) {
+    if (cevrimiciMi && navigator.onLine) {
+      const params = new URLSearchParams({ q, filtre, limit: String(limit), offset: String(offset) });
+      try {
+        return await get('/api/ilaclar/ara?' + params);
+      } catch (err) {
+        if (!err.cevrimdisi) throw err;
+      }
+    }
+    return window.EczamKatalog.ara(katalogSahibi(), { q, filtre, limit, offset });
+  }
+
+  async function mobilSatis(govde, kalemler) {
+    if (cevrimiciMi && navigator.onLine) return post('/api/satislar', govde);
+    if (govde.musteri_id || govde.odeme_tipi !== 'nakit' || kalemler.some((k) => k.ilac.receteli || k.ilac.recete_turu)) {
+      throw new Error('Çevrimdışı satış yalnızca reçetesiz ürünlerle, müşteri seçilmeden ve nakit olarak kuyruğa alınabilir.');
+    }
+    const tutar = kalemler.reduce((t, k) => t + Math.round(Number(k.ilac.satis_fiyati) * 100) * k.adet, 0);
+    return kuyruklaGonder('POST', '/api/satislar', {
+      ...govde, yerel_aktarim_id: crypto.randomUUID(), cevrimdisi_tutari_kurus: tutar
+    }, 'Çevrimdışı nakit satış');
+  }
+
   // ---------- Cevrimdisi kuyruk (sayim, istek, sicaklik) ----------
   const KUYRUK = 'eczanem:kuyruk';
   const kuyrukOku = () => yerel(KUYRUK, []);
@@ -169,7 +201,7 @@
   }
   async function kuyruklaGonder(yontem, url, govde, aciklama) {
     const id = crypto.randomUUID();
-    const oge = { id, yontem, url, govde, aciklama, zaman: Date.now(), kullaniciId: oturum.kullanici.id };
+    const oge = { id, yontem, url, govde, aciklama, zaman: Date.now(), kullaniciId: oturum.kullanici.id, subeId: oturum.kullanici.sube_id };
     kuyrukKaydet([...kuyrukOku(), oge]);
     await kuyruguBosalt();
     const kalan = kuyrukOku().find((x) => x.id === id);
@@ -183,7 +215,8 @@
       let gonderilen = 0;
       for (const oge of kuyrukOku()) {
         // Unowned legacy records need review rather than being sent as another user.
-        if (oge.kullaniciId !== oturum.kullanici.id) continue;
+        if (oge.kullaniciId !== oturum.kullanici.id ||
+            (oge.url === '/api/satislar' && oge.subeId !== oturum.kullanici.sube_id)) continue;
         try {
           await api(oge.yontem, oge.url, oge.govde, { istekId: String(oge.id) });
           kuyrukKaydet(kuyrukOku().filter((x) => x.id !== oge.id));
@@ -202,6 +235,8 @@
     return kuyrukIslemi;
   }
   function cihazVerileriniTemizle() {
+    katalogSonDeneme = 0;
+    window.EczamKatalog.temizle().catch(() => {});
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith('onb:') || key.startsWith('eczanem:') && !['eczanem:dil', 'eczanem:sunucu'].includes(key)) localStorage.removeItem(key);
     }
@@ -217,6 +252,7 @@
   window.addEventListener('online', () => {
     cevrimiciMi = true;
     kuyruguBosalt();
+    katalogGuncelle(true);
   });
   window.addEventListener('offline', () => {
     cevrimiciMi = false;
@@ -940,15 +976,14 @@
       const numara = ++istek;
       const q = arama.value.trim();
       const offset = devam ? liste.length : 0;
-      const params = new URLSearchParams({ q, filtre, limit: '80', offset: String(offset) });
       daha.disabled = true;
       try {
-        const veri = await get('/api/ilaclar/ara?' + params, { onbellek: !q && !offset });
+        const veri = await katalogdaAra(q, { filtre, offset });
         if (numara !== istek || !hedef.isConnected) return;
         liste = devam ? liste.concat(veri.satirlar) : veri.satirlar;
         toplam = veri.toplam;
         durum.textContent = `${toplam} ürün · ${liste.length} gösteriliyor`;
-        if (veri.__onbellekten) durum.insertAdjacentHTML('afterend', cevrimdisiNot(veri));
+        durum.textContent += veri.__onbellekten ? ' · Çevrimdışı katalog' : '';
         hedef.innerHTML = liste.length
           ? liste.map(i => `<button class="satir" data-id="${i.id}">
               <div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)}${i.raf_konumu ? ' · ' + esc(i.raf_konumu) : ''}</small></div>
@@ -1133,7 +1168,7 @@
       const r = await get('/api/ilaclar/karekod?kod=' + encodeURIComponent(t));
       return { ilac: r.ilac, ek: r };
     }
-    const liste = await get('/api/ilaclar?q=' + encodeURIComponent(t), { onbellek: true });
+    const { satirlar: liste } = await katalogdaAra(t);
     const tam = liste.find((i) => i.barkod === t) || (liste.length === 1 ? liste[0] : null);
     return { ilac: tam, ek: null, liste };
   }
@@ -1721,7 +1756,7 @@
   if (typeof window.EczamEklenti === 'function') {
     Object.assign(
       EKRANLAR,
-      window.EczamEklenti({ $, esc, tl, svg, get, post, put, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle })
+      window.EczamEklenti({ $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle })
     );
   }
   async function yonlendir() {
@@ -1752,6 +1787,7 @@
     yerelYaz('eczanem:kullanici', oturum.kullanici);
     if (pushKisi !== oturum.kullanici.id && yerel(PUSH_CIHAZ, null)?.kullanici === oturum.kullanici.id) pushKaydol().catch(() => {});
     kuyruguBosalt();
+    katalogGuncelle();
     (EKRANLAR[ad] || ozetEkrani)(new URLSearchParams(sorgu || ''));
     // Bildirim rozeti icin sayiyi arka planda tazele
     if (ad !== 'bildirim') {
