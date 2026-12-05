@@ -1,0 +1,122 @@
+/* Canli gorunum: varsayilan (cam + mavi) tasarimin ustune renk, derinlik ve kucuk hareketler ekler.
+   Yalnizca gorunumu degistirir; yerlesim ve islevler ayni kalir. Diger temalar (turuncu, klasik) etkilenmez. */
+
+/* --- Menu: her grubun kendi rengi */
+:root[data-renk="mavi"] {
+  --g1: #2f8fe6; /* Satis */
+  --g2: #0f9d8a; /* Stok */
+  --g3: #7b67d6; /* Musteri & Eczacilik */
+  --g4: #d98a00; /* Rapor */
+  --g5: #d6456b; /* Ekip */
+  --g6: #5b6b7c; /* Yonetim */
+}
+:root[data-renk="mavi"] .sidebar a[data-g="1"] { --grup-renk: var(--g1); }
+:root[data-renk="mavi"] .sidebar a[data-g="2"] { --grup-renk: var(--g2); }
+:root[data-renk="mavi"] .sidebar a[data-g="3"] { --grup-renk: var(--g3); }
+:root[data-renk="mavi"] .sidebar a[data-g="4"] { --grup-renk: var(--g4); }
+:root[data-renk="mavi"] .sidebar a[data-g="5"] { --grup-renk: var(--g5); }
+:root[data-renk="mavi"] .sidebar a[data-g="6"] { --grup-renk: var(--g6); }
+:root[data-renk="mavi"] .sidebar a[data-g]:not(.active) svg { color: var(--grup-renk); opacity: 1; }
+:root[data-renk="mavi"] .sidebar a[data-g]:not(.active):hover { background: color-mix(in srgb, var(--grup-renk) 12%, transparent); }
+:root[data-renk="mavi"] .sidebar .nav-grup { display: flex; align-items: center; gap: 7px; }
+:root[data-renk="mavi"] .sidebar .nav-grup::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--grup-renk, var(--ana)); flex: none; }
+:root[data-renk="mavi"] .sidebar .nav-grup[data-g="1"] { --grup-renk: var(--g1); }
+:root[data-renk="mavi"] .sidebar .nav-grup[data-g="2"] { --grup-renk: var(--g2); }
+:root[data-renk="mavi"] .sidebar .nav-grup[data-g="3"] { --grup-renk: var(--g3); }
+:root[data-renk="mavi"] .sidebar .nav-grup[data-g="4"] { --grup-renk: var(--g4); }
+:root[data-renk="mavi"] .sidebar .nav-grup[data-g="5"] { --grup-renk: var(--g5); }
+:root[data-renk="mavi"] .sidebar .nav-grup[data-g="6"] { --grup-renk: var(--g6); }
+/* Dar (yalnizca ikon) menude baslik noktasi gizlenir */
+:root[data-kenar="dar"] .sidebar .nav-grup::before { display: none; }
+
+/* --- Sayfa basligi: renk gecisli yazi ve vurgu cizgisi */
+:root[data-renk="mavi"]:not([data-theme="dark"]) .topbar h1 {
+  background: linear-gradient(90deg, #155a9f 0%, #2f8fe6 55%, #0f9d8a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  width: fit-content;
+  flex: 0 1 auto;
+  margin-right: auto;
+}
+
+/* --- Dugmeler: ana dugme renk gecisli. :where ile oncelik dusuk tutulur; kendi sinifi olan dugmeler (urun
+   kisayollari, sekmeler, ikon dugmeleri) kendi gorunumunu korur. */
+:where(:root[data-renk="mavi"]) :where(.content, .modal) button:where(:not([class]), [class=""]):where(:not(:disabled)) {
+  background: linear-gradient(135deg, #1d6fc4 0%, #2f8fe6 100%);
+  box-shadow: 0 4px 12px rgba(47, 143, 230, 0.28);
+}
+:where(:root[data-renk="mavi"]) :where(.content, .modal) button:where(:not([class]), [class=""]):where(:not(:disabled)):hover {
+  background: linear-gradient(135deg, #175da8 0%, #1d6fc4 100%);
+  box-shadow: 0 6px 16px rgba(47, 143, 230, 0.36);
+}
+:root[data-renk="mavi"] button.secondary:hover, :root[data-renk="mavi"] a.dugme.secondary:hover {
+  background: var(--ana-acik);
+  border-color: var(--lime-strong);
+  color: var(--primary-dark);
+}
+
+/* --- Kartlar ve tablolar */
+:root[data-renk="mavi"] .card { transition: box-shadow 0.2s ease, transform 0.2s ease; }
+:root[data-renk="mavi"] .content tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+:root[data-renk="mavi"] .content tbody tr:hover td { background: var(--ana-acik); }
+:root[data-renk="mavi"] .content tbody tr:hover td:first-child { box-shadow: inset 3px 0 0 var(--ana); }
+:root[data-renk="mavi"] .content th { text-transform: uppercase; letter-spacing: 0.04em; font-size: 11.5px; color: var(--text-muted); }
+
+/* --- Rozetler: basinda durum noktasi */
+.badge.ok::before, .badge.warn::before, .badge.danger::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 5px;
+  vertical-align: 1px;
+}
+
+/* --- Bos durum: duz yazi yerine simgeli kutu */
+:root[data-renk="mavi"] .empty-state::before {
+  content: '';
+  display: block;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 10px;
+  border-radius: 16px;
+  background: var(--ana-acik) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232f8fe6' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8l9-5 9 5v8l-9 5-9-5z'/%3E%3Cpath d='M3 8l9 5 9-5M12 13v8'/%3E%3C/svg%3E") center / 26px no-repeat;
+}
+
+/* --- Ana sayfa kartlari: her kartin simgesi kendi renginde */
+:root[data-renk="mavi"]:not([data-theme="dark"]) .gst-kartlar .gst-kart:nth-child(1) .gst-kart-ikon { background: #e3f1fc; color: #1d6fc4; }
+:root[data-renk="mavi"]:not([data-theme="dark"]) .gst-kartlar .gst-kart:nth-child(2) .gst-kart-ikon { background: #dff5f1; color: #0b7f70; }
+:root[data-renk="mavi"]:not([data-theme="dark"]) .gst-kartlar .gst-kart:nth-child(3) .gst-kart-ikon { background: #ece9fb; color: #5f4bc4; }
+:root[data-renk="mavi"]:not([data-theme="dark"]) .gst-kartlar .gst-kart:nth-child(4) .gst-kart-ikon { background: #fcefcc; color: #8a5a00; }
+:root[data-renk="mavi"] .gst-kart { transition: transform 0.2s ease, box-shadow 0.2s ease; }
+:root[data-renk="mavi"] .gst-kart:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg); }
+
+/* --- Form alanlari: odakta yumusak parlama */
+:root[data-renk="mavi"] .content input:focus, :root[data-renk="mavi"] .content select:focus, :root[data-renk="mavi"] .content textarea:focus {
+  border-color: var(--ana);
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+
+/* --- Raporlar: filtreler tek satirda, dugmelerle ayni hizada */
+.toolbar:has(#rapor-filtreler) { align-items: flex-end; }
+#rapor-filtreler { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+
+/* --- Cok kucuk yazilar okunur boyuta cekilir */
+.content small, .content .form-ipucu { font-size: max(12px, 0.86em); }
+
+/* --- Sayfa gecisi: icerik asagidan hafifce belirir */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-renk="mavi"] .content > * { animation: canli-belir 0.28s ease both; }
+  :root[data-renk="mavi"] .content > *:nth-child(2) { animation-delay: 0.04s; }
+  :root[data-renk="mavi"] .content > *:nth-child(3) { animation-delay: 0.08s; }
+  :root[data-renk="mavi"] .content button:not(:disabled):hover, :root[data-renk="mavi"] a.dugme:hover { transform: translateY(-1px); }
+  :root[data-renk="mavi"] .content button, :root[data-renk="mavi"] a.dugme { transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease; }
+}
+@keyframes canli-belir {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}

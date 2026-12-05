@@ -18,13 +18,13 @@ const NAV = [
   { key: 'etiketler', label: WebDil.t("Raf Etiketleri"), grup: WebDil.t("Stok") },
   { key: 'kalite', label: WebDil.t("Kalite & Soğuk Zincir"), grup: WebDil.t("Stok") },
   { key: 'depo-iade', label: WebDil.t("Depoya İade"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'ilac-karti', label: WebDil.t("İlaç Kartı"), grup: WebDil.t("Stok") },
+  { key: 'gezgin', label: WebDil.t("Kategori Gezgini"), grup: WebDil.t("Stok") },
+  { key: 'karsilastir', label: WebDil.t("Müstahzar Karşılaştırma"), grup: WebDil.t("Stok") },
   { key: 'musteriler', label: WebDil.t("Müşteriler"), grup: WebDil.t("Müşteri & Eczacılık") },
   { key: 'hatirlatmalar', label: WebDil.t("İlaç Hatırlatmaları"), grup: WebDil.t("Müşteri & Eczacılık") },
   { key: 'istekler', label: WebDil.t("İstek / Eksik Defteri"), grup: WebDil.t("Müşteri & Eczacılık") },
   { key: 'emanetler', label: WebDil.t("Emanet Defteri"), grup: WebDil.t("Müşteri & Eczacılık"), roles: ['admin', 'eczaci'] },
-  { key: 'ilac-karti', label: WebDil.t("İlaç Kartı"), grup: WebDil.t("Stok") },
-  { key: 'gezgin', label: WebDil.t("Kategori Gezgini"), grup: WebDil.t("Stok") },
-  { key: 'karsilastir', label: WebDil.t("Müstahzar Karşılaştırma"), grup: WebDil.t("Stok") },
   { key: 'ilac-tespit', label: WebDil.t("İlaç Tespit"), grup: WebDil.t("Müşteri & Eczacılık") },
   { key: 'hesaplamalar', label: WebDil.t("Hesaplamalar"), grup: WebDil.t("Müşteri & Eczacılık") },
   { key: 'hasta-takip', label: WebDil.t("Hasta Takibi"), grup: WebDil.t("Müşteri & Eczacılık") },
@@ -116,11 +116,15 @@ function menuIcinRolUygunMu(item) {
 function navOlustur() {
   const nav = document.getElementById('nav');
   let sonGrup = null;
+  // Her grubun menude kendi rengi olur (canli.css: data-g)
+  const grupNo = new Map();
+  for (const item of NAV) if (item.grup && !grupNo.has(item.grup)) grupNo.set(item.grup, grupNo.size + 1);
   nav.innerHTML = NAV.filter(menuIcinRolUygunMu)
     .map((item) => {
-      const baslik = item.grup && item.grup !== sonGrup ? `<div class="nav-grup">${item.grup}</div>` : '';
+      const g = item.grup ? ` data-g="${grupNo.get(item.grup)}"` : '';
+      const baslik = item.grup && item.grup !== sonGrup ? `<div class="nav-grup"${g}>${item.grup}</div>` : '';
       sonGrup = item.grup;
-      return `${baslik}<a href="#${item.key}" data-key="${item.key}" title="${item.label}">${Ikon.svg(item.key)}<span>${item.label}</span></a>`;
+      return `${baslik}<a href="#${item.key}" data-key="${item.key}"${g} title="${item.label}">${Ikon.svg(item.key)}<span>${item.label}</span></a>`;
     })
     .join('');
 }
