@@ -9,6 +9,7 @@ const { hataKaydet } = require('./hataGunlugu');
 const PORT = process.env.PORT || 3000;
 // Yalnizca ayar adlari yazilir; degerler (sifreler) gunluge girmez
 if (ortamdanOkunan.length) console.log('Ayar dosyasindan okundu (.env): ' + ortamdanOkunan.join(', '));
+for (const uyari of require('./ayarDenetimi').denetle()) console.warn('AYAR UYARISI: ' + uyari);
 
 // Yakalanmayan hata: gunluge yazilip surec kapanir; Windows baslaticisi sunucuyu yeniden acar
 process.on('uncaughtException', (err) => {
