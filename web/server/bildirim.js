@@ -55,7 +55,7 @@ async function smsGonder(telefon, mesaj) {
       usercode: process.env.NETGSM_KULLANICI, password: process.env.NETGSM_SIFRE,
       gsmno: no, message: metin, msgheader: process.env.NETGSM_BASLIK, dil: 'TR'
     });
-    const yanit = await fetchFn('https://api.netgsm.com.tr/sms/send/get?' + p.toString(), { signal: sinyal });
+    const yanit = await fetchFn('https://api.netgsm.com.tr/sms/send/get?' + p.toString(), { signal: sinyal, redirect: 'error' });
     const govde = String(await yanit.text()).trim();
     const kod = govde.split(/\s+/)[0];
     if (!yanit.ok || !['00', '01', '02'].includes(kod)) throw new Error('Netgsm: ' + (NETGSM_HATA[Number(kod)] || 'gönderilemedi (' + kod.slice(0, 10) + ')'));
@@ -64,7 +64,9 @@ async function smsGonder(telefon, mesaj) {
   const basliklar = { 'Content-Type': 'application/json' };
   if (process.env.SMS_WEBHOOK_TOKEN) basliklar.Authorization = 'Bearer ' + process.env.SMS_WEBHOOK_TOKEN;
   const yanit = await fetchFn(process.env.SMS_WEBHOOK_URL, {
-    method: 'POST', headers: basliklar, body: JSON.stringify({ telefon: '+90' + no, mesaj: metin }), signal: sinyal
+    method: 'POST', headers: basliklar, body: JSON.stringify({ telefon: '+90' + no, mesaj: metin }), signal: sinyal,
+    // Yonlendirme izlenmez: erisim anahtari ve musteri telefonu baska adrese gitmesin
+    redirect: 'error'
   });
   if (!yanit.ok) throw new Error('SMS servisi hata verdi (HTTP ' + yanit.status + ')');
   return { saglayici, kimlik: null };

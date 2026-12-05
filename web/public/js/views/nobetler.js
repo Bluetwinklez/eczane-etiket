@@ -1,5 +1,5 @@
 (function () {
-  let suankiAy = new Date().toISOString().slice(0, 7);
+  let suankiAy = UI.bugun().slice(0, 7);
   let nobetler = [];
 
   function yazmaYetkisiVar(ctx) {
@@ -26,7 +26,7 @@
     const baslangicBosluk = (ayinIlkGunu.getDay() + 6) % 7;
 
     const nobetMap = new Map(nobetler.map((n) => [n.tarih, n]));
-    const bugun = new Date().toISOString().slice(0, 10);
+    const bugun = UI.bugun();
 
     let hucreler = '';
     for (let i = 0; i < baslangicBosluk; i++) hucreler += '<div></div>';

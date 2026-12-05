@@ -200,6 +200,35 @@ function bildirimOgeleri(user) {
       seviye: 'warn',
       link: '#siparisler'
     });
+    // ITS / Medula: gonderilemeyen bildirim ve basarisiz recete alimi gozden kacmasin
+    const itsDurum = require('../kamu/its').durum(sube);
+    ekle({
+      kod: 'its_takilan',
+      baslik: 'İTS bildirimi gönderilemedi',
+      aciklama: '5 kez denendi; hatayı okuyup düzeltin ve yeniden deneyin',
+      sayi: itsDurum.mod === 'canli' ? itsDurum.takilan : 0,
+      seviye: 'danger',
+      link: '#kamu-baglanti'
+    });
+    ekle({
+      kod: 'its_reddedilen',
+      baslik: 'İTS reddetti',
+      aciklama: "Son 7 günde İTS'nin kabul etmediği kutular; karekodu ve ürünü kontrol edin",
+      sayi: itsDurum.mod === 'canli'
+        ? sayi("SELECT COUNT(*) AS c FROM its_bildirimleri WHERE sube_id = ? AND deneme_kaydi = 0 AND durum = 'reddedildi' AND gonderim >= datetime('now', '-7 days')", sube)
+        : 0,
+      seviye: 'warn',
+      link: '#kamu-baglanti'
+    });
+    const medulaDurum = require('../kamu/medula').durum(sube);
+    ekle({
+      kod: 'medula_alinamadi',
+      baslik: 'Medula reçeteleri alınamadı',
+      aciklama: 'Kendiliğinden alma başarısız oldu; bağlantı ekranından hatayı okuyun',
+      sayi: medulaDurum.mod === 'canli' && medulaDurum.otomatik && medulaDurum.son_hata ? 1 : 0,
+      seviye: 'warn',
+      link: '#kamu-baglanti'
+    });
     ekle({
       kod: 'emanet_acik',
       baslik: 'Açık emanet',

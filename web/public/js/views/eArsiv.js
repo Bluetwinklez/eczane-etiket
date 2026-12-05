@@ -91,7 +91,7 @@
   const view = {
     async render(container, ctx) {
       const admin = ctx && ctx.user ? ctx.user.rol === 'admin' : CURRENT_USER.rol === 'admin';
-      const ay = view.ay || new Date().toISOString().slice(0, 7);
+      const ay = view.ay || UI.bugun().slice(0, 7);
       const [a, liste] = await Promise.all([Api.get('/api/e-arsiv/ayarlar'), Api.get(`/api/e-arsiv?ay=${ay}`)]);
       const toplam = liste.reduce((t, f) => ({ kdv_haric: t.kdv_haric + f.kdv_haric, kdv: t.kdv + f.kdv, toplam: t.toplam + f.toplam }), { kdv_haric: 0, kdv: 0, toplam: 0 });
       container.innerHTML = `

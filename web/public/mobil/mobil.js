@@ -1148,11 +1148,12 @@
   }
   function sktRengi(skt) {
     if (!skt) return null;
-    const bugun = new Date().toISOString().slice(0, 10);
-    if (skt < bugun) return 'kirmizi';
+    // Yerel gun: toISOString UTC verir, gece 00:00-03:00 arasi dunu gosterirdi
+    const yerel = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    if (skt < yerel(new Date())) return 'kirmizi';
     const alti = new Date();
     alti.setMonth(alti.getMonth() + 6);
-    return skt < alti.toISOString().slice(0, 10) ? 'turuncu' : 'yesil';
+    return skt < yerel(alti) ? 'turuncu' : 'yesil';
   }
   async function sayimaEkle(sayimId, ilac, karekodSkt = null) {
     const r = await kuyruklaGonder('PUT', `/api/sayimlar/${sayimId}/kalemler`, { ilac_id: ilac.id, sayilan: 1, arti: true }, `Sayım +1: ${ilac.ad}`);
