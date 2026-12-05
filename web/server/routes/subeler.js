@@ -16,7 +16,7 @@ router.get('/:id', (req, res) => {
 
 router.post('/', requireRole('admin'), (req, res) => {
   const { ad, adres, telefon } = req.body;
-  if (!ad || !ad.trim()) return res.status(400).json({ error: 'Şube adı zorunludur' });
+  if (typeof ad !== 'string' || !ad.trim()) return res.status(400).json({ error: 'Şube adı zorunludur' });
 
   const info = db.prepare('INSERT INTO subeler (ad, adres, telefon) VALUES (?, ?, ?)').run(
     ad.trim(),
@@ -38,7 +38,7 @@ router.put('/:id', requireRole('admin'), (req, res) => {
   if (!existing) return res.status(404).json({ error: 'Şube bulunamadı' });
 
   const { ad, adres, telefon } = req.body;
-  if (!ad || !ad.trim()) return res.status(400).json({ error: 'Şube adı zorunludur' });
+  if (typeof ad !== 'string' || !ad.trim()) return res.status(400).json({ error: 'Şube adı zorunludur' });
 
   db.prepare('UPDATE subeler SET ad=?, adres=?, telefon=? WHERE id=?').run(
     ad.trim(),

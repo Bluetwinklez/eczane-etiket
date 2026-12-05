@@ -183,6 +183,7 @@ router.post('/', (req, res) => {
   if (!kalemler.length) return res.status(400).json({ error: 'En az bir kalem girin' });
   const hazir = [];
   for (const k of kalemler) {
+    if (!k || typeof k !== 'object') return res.status(400).json({ error: 'Geçersiz kalem' });
     const ilac = db.prepare('SELECT id, ad, barkod, alis_fiyati, satis_fiyati FROM ilaclar WHERE id = ?').get(Number(k.ilac_id));
     if (!ilac) return res.status(404).json({ error: `Ürün bulunamadı: ${k.ilac_id}` });
     const adet = Number(k.adet);

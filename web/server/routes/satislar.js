@@ -7,7 +7,7 @@ const { sepetHesapla } = require('../kampanyalar');
 const { musteriBakiyesi, cariHareketEkle } = require('../cari');
 const { puanUygula, puanHareketi } = require('../sadakat');
 const { RECETE_TURLERI, KONTROLLU_TURLER } = require('../sabitler');
-const { sqlSaatFarki, yerelSimdi, sqlYerelGun } = require('../zaman');
+const { sqlSaatFarki, yerelSimdi, sqlYerelGun, yerelGun } = require('../zaman');
 const { isletmeAyarlari } = require('./ayarlar');
 const { gtinAnahtar, kodlariCoz, seriDurumu, hareketYaz } = require('../its');
 
@@ -31,8 +31,8 @@ function sepetiHazirla(kalemler, subeId) {
   // Ayni urun birden fazla satirda gelirse tek satirda birlestir (stok ve kampanya dogru hesaplansin)
   const birlesik = new Map();
   for (const kalem of kalemler) {
-    const adet = Number(kalem.adet);
-    if (!kalem.ilac_id || !Number.isInteger(adet) || adet <= 0) {
+    const adet = Number(kalem && kalem.adet);
+    if (!kalem || typeof kalem !== 'object' || !kalem.ilac_id || !Number.isInteger(adet) || adet <= 0) {
       return { kod: 400, hata: 'Geçersiz sepet kalemi' };
     }
     const id = Number(kalem.ilac_id);
@@ -40,6 +40,7 @@ function sepetiHazirla(kalemler, subeId) {
   }
 
   const hazirlanmis = [];
+  const bugun = yerelGun();
   for (const [ilacId, adet] of birlesik) {
     const ilac = db.prepare('SELECT * FROM ilaclar WHERE id = ?').get(ilacId);
     if (!ilac) return { kod: 404, hata: `İlaç bulunamadı: ${ilacId}` };
@@ -48,6 +49,16 @@ function sepetiHazirla(kalemler, subeId) {
     const mevcutStok = stokRow ? stokRow.stok : 0;
     if (mevcutStok < adet) {
       return { kod: 400, hata: `Yetersiz stok: ${ilac.ad} (mevcut: ${mevcutStok})` };
+    }
+    // Miadi gecmis partiler satilamaz: satilabilir stok = stok - miadi gecmis parti miktari
+    const gecmis = db
+      .prepare('SELECT COALESCE(SUM(miktar), 0) AS n FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 AND skt IS NOT NULL AND skt < ?')
+      .get(ilacId, subeId, bugun).n;
+    if (mevcutStok - gecmis < adet) {
+      return {
+        kod: 400,
+        hata: `${ilac.ad}: stoktaki ${gecmis} kutunun miadı geçmiş, satılamaz (satılabilir: ${Math.max(0, mevcutStok - gecmis)}). Miadı geçenleri Kalite sayfasından imha edin veya depoya iade edin.`
+      };
     }
     hazirlanmis.push({ ilac, adet, mevcutStok });
   }
@@ -313,7 +324,7 @@ router.post('/', (req, res) => {
       if (oneriIdleri.has(ilac.id)) oneriYaz.run(kalemInfo.lastInsertRowid);
       updateStok.run(mevcutStok - adet, ilac.id, subeId);
       // FEFO: SKT'si en yakin partiden dus, iade icin dagilimi sakla
-      for (const d of partiCikis(ilac.id, subeId, adet)) {
+      for (const d of partiCikis(ilac.id, subeId, adet, null, { enErkenSkt: yerelGun() })) {
         insertKalemParti.run(kalemInfo.lastInsertRowid, d.parti_id, d.adet);
       }
       insertHareket.run(ilac.id, subeId, adet, `Satış #${satisId}`);
