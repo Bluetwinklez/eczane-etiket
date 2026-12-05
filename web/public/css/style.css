@@ -964,3 +964,57 @@ kbd {
 .kurulum-liste li > div { flex: 1; }
 .kurulum-liste li.tamam { opacity: .65; }
 .kurulum-liste .dugme { padding: 5px 12px; font-size: 12.5px; }
+
+/* Acilir hizli satis penceresi */
+#hs-fab { position: fixed; right: 22px; bottom: 22px; z-index: 850; display: flex; align-items: center; gap: 8px; padding: 12px 18px; font-size: 14.5px; border-radius: 999px; box-shadow: 0 10px 28px rgba(26, 115, 232, 0.35); animation: hs-fab-gir .35s var(--ease-standard, ease); }
+#hs-fab[hidden] { display: none; }
+#hs-fab .hs-fab-sayi { background: #fff; color: var(--btn-bg); border-radius: 99px; min-width: 22px; padding: 1px 6px; font-size: 12px; font-weight: 800; text-align: center; }
+@keyframes hs-fab-gir { from { opacity: 0; transform: translateY(12px) scale(.9); } }
+@media (max-width: 760px) { #hs-fab { bottom: 92px; right: 14px; } #hs-fab .hs-fab-yazi { display: none; } }
+.hs-perde { position: fixed; inset: 0; z-index: 1300; background: rgba(10, 20, 35, 0.45); display: flex; align-items: center; justify-content: center; padding: 16px; opacity: 0; transition: opacity .18s ease; backdrop-filter: blur(3px); }
+.hs-perde.acik { opacity: 1; }
+.hs-pencere { width: min(1020px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: var(--surface); border-radius: 20px; box-shadow: var(--shadow-lg); overflow: hidden; transform: translateY(14px) scale(.98); transition: transform .2s var(--ease-standard, ease); }
+.hs-perde.acik .hs-pencere { transform: none; }
+.hs-ust { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.hs-ust b { font-size: 17px; }
+.hs-ust .form-ipucu { flex: 1; }
+.hs-kapat { padding: 6px 12px; margin-left: auto; }
+.hs-govde { display: grid; grid-template-columns: 1fr 300px; min-height: 0; flex: 1; }
+.hs-sol { padding: 16px 18px; overflow-y: auto; min-height: 340px; }
+.hs-sag { padding: 16px 18px; border-left: 1px solid var(--border); background: var(--surface-2); overflow-y: auto; }
+@media (max-width: 760px) { .hs-perde { padding: 0; align-items: stretch; } .hs-pencere { max-height: none; height: 100%; border-radius: 0; } .hs-pencere .hs-satir { flex-wrap: wrap; } .hs-pencere .hs-ad { flex: 1 1 100%; } .hs-pencere .hs-adet { margin-right: auto; } .hs-govde { grid-template-columns: 1fr; overflow-y: auto; } .hs-sag { border-left: 0; border-top: 1px solid var(--border); } .hs-sol { min-height: 0; } .hs-ust .form-ipucu { display: none; } }
+.hs-ara-kutu { position: relative; }
+#hs-ara { font-size: 16px; padding: 12px 14px; }
+.hs-sonuc { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); max-height: 320px; overflow-y: auto; }
+.hs-oneri { display: flex; width: 100%; justify-content: space-between; gap: 10px; align-items: center; text-align: left; background: transparent; color: var(--text); border: 0; border-radius: 0; padding: 9px 12px; font-weight: 600; }
+.hs-oneri small { color: var(--text-muted); font-weight: 500; white-space: nowrap; }
+.hs-oneri:hover, .hs-oneri.secili { background: var(--surface-2); }
+.hs-sepet { margin-top: 12px; }
+.hs-bos { padding: 40px 10px; text-align: center; color: var(--text-muted); border: 2px dashed var(--border); border-radius: 14px; }
+.hs-satir { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); animation: hs-satir-gir .2s ease; }
+@keyframes hs-satir-gir { from { opacity: 0; transform: translateX(-6px); } }
+.hs-ad { flex: 1; font-weight: 600; min-width: 0; }
+.hs-ad small { display: block; color: var(--text-muted); font-weight: 500; }
+.hs-kullanim { margin-top: 4px; padding: 5px 8px; font-size: 12.5px; }
+.hs-adet { display: flex; align-items: center; gap: 6px; }
+.hs-adet button { padding: 4px 10px; }
+.hs-adet b { min-width: 22px; text-align: center; }
+.hs-tutar { min-width: 86px; text-align: right; }
+.hs-sil { background: transparent; color: var(--text-muted); border: 0; padding: 4px 6px; }
+.hs-sil:hover { color: var(--danger); background: transparent; }
+.hs-odeme { display: flex; gap: 6px; flex-wrap: wrap; }
+.hs-odeme button { flex: 1; padding: 8px 6px; font-size: 13px; }
+.hs-odeme button.active { background: var(--btn-bg); color: var(--btn-fg); border-color: var(--btn-bg); }
+.hs-musteri { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding: 8px 10px; background: var(--surface); border-radius: 10px; }
+.hs-musteri button { padding: 4px 10px; font-size: 12px; }
+.hs-recete { display: grid; gap: 6px; margin-top: 10px; padding: 10px; border-radius: 12px; background: var(--danger-soft); }
+.hs-recete input { padding: 6px 8px; font-size: 13px; }
+.hs-toplam { display: flex; justify-content: space-between; align-items: baseline; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.hs-toplam b { font-size: 26px; }
+.hs-tamamla { width: 100%; margin-top: 12px; padding: 14px; font-size: 15px; }
+.hs-oneriler { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); font-size: 13px; display: grid; gap: 6px; }
+.hs-cipler { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hs-cipler button { padding: 4px 10px; font-size: 12.5px; }
+.hs-bitti { text-align: center; padding: 30px 10px; animation: hs-satir-gir .25s ease; }
+.hs-bitti-ikon { width: 64px; height: 64px; margin: 0 auto 8px; border-radius: 50%; display: grid; place-items: center; font-size: 32px; color: #fff; background: var(--success); }
+@media (prefers-reduced-motion: reduce) { #hs-fab, .hs-satir, .hs-bitti, .hs-pencere, .hs-perde { animation: none; transition: none; } }
