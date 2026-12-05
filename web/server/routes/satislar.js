@@ -192,13 +192,14 @@ router.post('/', (req, res) => {
   const recete = {
     recete_no: req.body.recete_no ? String(req.body.recete_no).trim() : null,
     recete_turu: req.body.recete_turu || null,
-    recete_tarihi: req.body.recete_tarihi || null,
+    recete_tarihi: typeof req.body.recete_tarihi === 'string' && req.body.recete_tarihi ? req.body.recete_tarihi : null,
     doktor_adi: req.body.doktor_adi ? String(req.body.doktor_adi).trim() : null,
     hasta_tc: req.body.hasta_tc ? String(req.body.hasta_tc).trim() : (musteri && musteri.tc_no) || null
   };
   if (recete.recete_turu && !Object.prototype.hasOwnProperty.call(RECETE_TURLERI, recete.recete_turu)) {
     return res.status(400).json({ error: 'Geçersiz reçete türü' });
   }
+  if (req.body.recete_tarihi && !recete.recete_tarihi) return res.status(400).json({ error: 'Reçete tarihi geçersiz' });
   if (recete.recete_tarihi && !/^\d{4}-\d{2}-\d{2}$/.test(recete.recete_tarihi)) {
     return res.status(400).json({ error: 'Reçete tarihi geçersiz' });
   }
@@ -236,6 +237,7 @@ router.post('/', (req, res) => {
   let odemeler = null;
   if (odemeTipi === 'karma') {
     odemeler = (Array.isArray(req.body.odemeler) ? req.body.odemeler : [])
+      .filter((o) => o && typeof o === 'object')
       .map((o) => ({ odeme_tipi: o.odeme_tipi, tutar: Math.round(Number(o.tutar) * 100) / 100 }))
       .filter((o) => o.tutar > 0);
     if (odemeler.some((o) => !['nakit', 'kredi_karti'].includes(o.odeme_tipi) || !Number.isFinite(o.tutar))) {
@@ -377,8 +379,10 @@ router.post('/', (req, res) => {
 
     const odemeDokumu = db.prepare('SELECT odeme_tipi, tutar FROM satis_odemeleri WHERE satis_id = ?').all(satisId);
     res.status(201).json({ ...satis, kalemler: items, odemeler: odemeDokumu, kritik_stok_uyarisi: dusukStokUyarisi });
-  } catch {
+  } catch (err) {
     db.exec('ROLLBACK');
+    // Neden hata gunlugune yazilir; yoksa kasada yalnizca "olusturulamadi" gorunur ve sebep kaybolur
+    require('../hataGunlugu').hataKaydet('satis', err.message, { yigin: String(err.stack || '').split('\n').slice(0, 6).join(' | ') });
     res.status(500).json({ error: 'Satış oluşturulamadı' });
   }
 });
@@ -415,6 +419,8 @@ router.get('/', (req, res) => {
   sql += ' ORDER BY sa.tarih DESC LIMIT 500';
 
   const rows = db.prepare(sql).all(...params);
+  // Kasiyer hastanin TC kimlik numarasini listede de gormez (tek satis ekranindaki kuralla ayni)
+  if (req.user.rol === 'kasiyer') for (const r of rows) delete r.hasta_tc;
   res.json(rows);
 });
 

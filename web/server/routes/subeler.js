@@ -52,6 +52,11 @@ router.put('/:id', requireRole('admin'), (req, res) => {
 router.delete('/:id', requireRole('admin'), (req, res) => {
   const existing = db.prepare('SELECT * FROM subeler WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Şube bulunamadı' });
+  // Stok ve kullanici kayitlari sube silinince sessizce yok olur/subesiz kalir; once bosaltilmali
+  const kullanici = db.prepare('SELECT COUNT(*) AS n FROM kullanicilar WHERE sube_id = ?').get(existing.id).n;
+  if (kullanici) return res.status(409).json({ error: `Bu şubede ${kullanici} kullanıcı var. Önce kullanıcıları başka şubeye taşıyın veya silin.` });
+  const stok = db.prepare('SELECT COALESCE(SUM(stok), 0) AS n FROM ilac_stok WHERE sube_id = ?').get(existing.id).n;
+  if (stok > 0) return res.status(409).json({ error: `Bu şubede ${stok} adet stok var. Önce stoğu başka şubeye aktarın.` });
   try {
     db.prepare('DELETE FROM subeler WHERE id = ?').run(req.params.id);
     res.status(204).end();

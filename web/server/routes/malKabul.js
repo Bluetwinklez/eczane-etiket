@@ -121,6 +121,7 @@ router.post('/satis-fiyatlari', (req, res) => {
   const guncelle = db.prepare('UPDATE ilaclar SET satis_fiyati = ? WHERE id = ?');
   const gecmis = db.prepare('INSERT INTO fiyat_gecmisi (ilac_id, eski_fiyat, yeni_fiyat) VALUES (?, ?, ?)');
   for (const f of liste) {
+    if (!f || typeof f !== 'object') return res.status(400).json({ error: 'Satış fiyatı geçersiz' });
     const fiyat = Number(f.satis_fiyati);
     if (!bul.get(Number(f.ilac_id))) return res.status(404).json({ error: `Ürün bulunamadı: ${f.ilac_id}` });
     if (!Number.isFinite(fiyat) || fiyat <= 0) return res.status(400).json({ error: 'Satış fiyatı geçersiz' });

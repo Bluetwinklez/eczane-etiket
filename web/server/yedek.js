@@ -86,6 +86,19 @@ const TABLO_SIRASI = [
   'duyurular'
 ];
 
+// Yedege giren ayarlar: yalnizca isletme tercihleri. Oturum anahtari, ekran anahtarlari, baglanti
+// sifreleri ve gecici durum kayitlari bilerek disarida kalir.
+const YEDEKLENEN_AYARLAR = ['isletme_ayarlari', 'sadakat_ayarlari', 'kvkk_saklama_yili', 'yonetici_iki_adim_zorunlu', 'https_yonlendirme', 'e_arsiv'];
+
+function ayarlariYedekle() {
+  const ayarlar = {};
+  for (const anahtar of YEDEKLENEN_AYARLAR) {
+    const deger = ayarOku(anahtar);
+    if (deger != null) ayarlar[anahtar] = deger;
+  }
+  return ayarlar;
+}
+
 const DOSYA_DESENI = /^eczanem-otomatik-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{3})?\.(?:json|eczam)$/;
 const GUN_MS = 24 * 60 * 60 * 1000;
 
@@ -124,7 +137,7 @@ function yedekDogrula(tablolar) {
   return { eksik, bilinmeyen, kolonlar };
 }
 
-function geriYukle(tablolar) {
+function geriYukle(tablolar, ayarlar) {
   const { eksik, bilinmeyen, kolonlar } = yedekDogrula(tablolar);
   db.exec('PRAGMA foreign_keys = OFF');
   db.exec('BEGIN');
@@ -154,6 +167,12 @@ function geriYukle(tablolar) {
       const ornek = [...new Set(kirik.map((r) => `${r.table} → ${r.parent}`))].slice(0, 3).join(', ');
       throw new YedekHatasi(`Yedekte ${kirik.length} kırık kayıt bağlantısı var (${ornek}). Mevcut veri değiştirilmedi.`);
     }
+    // Eski yedeklerde ayar bolumu yoktur; o zaman mevcut ayarlara dokunulmaz
+    if (ayarlar && typeof ayarlar === 'object' && !Array.isArray(ayarlar)) {
+      for (const anahtar of YEDEKLENEN_AYARLAR) {
+        if (typeof ayarlar[anahtar] === 'string' && ayarlar[anahtar].length <= 20000) ayarYaz(anahtar, ayarlar[anahtar]);
+      }
+    }
     db.prepare("DELETE FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor'").run();
     ayarYaz('katalog_seri', randomUUID());
     db.exec('COMMIT');
@@ -178,9 +197,11 @@ function yedegiDogrula(dosya) {
   const yol = yedekDosyaYolu(dosya);
   if (!yol) throw new YedekHatasi('Yedek bulunamadı');
   let tablolar;
+  let veriAyarlari;
   try {
     const veri = yerelYedekOku(yol);
     tablolar = veri.tablolar;
+    veriAyarlari = veri.ayarlar;
     require('./belgeDosyalari').yuklemeyeHazirla(tablolar, veri.belge_dosyalari);
   } catch (err) {
     throw new YedekHatasi(err.kullanici ? err.message : 'Yedek dosyası okunamadı veya JSON biçimi bozuk.');
@@ -195,7 +216,7 @@ function yedegiDogrula(dosya) {
     gecici = new DatabaseSync(path.join(dizin, 'test.sqlite'));
     for (const { sql } of sema) gecici.exec(sql);
     return dbContext.run(gecici, () => {
-      const yuklenen = geriYukle(tablolar);
+      const yuklenen = geriYukle(tablolar, veriAyarlari);
       if (yuklenen.eksik_tablolar.length) {
         throw new YedekHatasi(`Eksik tablolar: ${yuklenen.eksik_tablolar.join(', ')}`);
       }
@@ -244,7 +265,7 @@ function yedekVerisi() {
   const belgeler = require('./belgeDosyalari');
   const belge_dosyalari = belgeler.yedegeDahilMi() ? belgeler.yedekle(tablolar.belgeler) : undefined;
   const totp_kasasi = require('./totpYedek').yedekTotpAyir(tablolar);
-  return { yedek_surumu: 2, olusturma_tarihi: new Date().toISOString(), tablolar, belge_dosyalari, totp_kasasi };
+  return { yedek_surumu: 2, olusturma_tarihi: new Date().toISOString(), tablolar, ayarlar: ayarlariYedekle(), belge_dosyalari, totp_kasasi };
 }
 
 function yedekDizini() {
@@ -342,4 +363,4 @@ function otomatikYedeklemeyiBaslat() {
   return zamanlayici;
 }
 
-module.exports = { yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, otomatikYedekAl, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };
+module.exports = { YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, otomatikYedekAl, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };

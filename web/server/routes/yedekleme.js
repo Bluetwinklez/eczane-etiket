@@ -35,7 +35,7 @@ router.get('/otomatik/:dosya', (req, res) => {
 });
 
 // Dogrulama -> guvenlik yedegi -> geri yukleme. Dogrulama hatasinda hicbir sey degismez.
-function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi) {
+function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi, ayarlar) {
   let yerlestir;
   try {
     tablolar = require('../totpYedek').yedekTotpAc(tablolar, totpKasasi);
@@ -54,7 +54,7 @@ function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi) 
   let sonuc;
   try {
     dosyaIslemi = yerlestir?.();
-    sonuc = geriYukle(tablolar);
+    sonuc = geriYukle(tablolar, ayarlar);
   } catch (err) {
     dosyaIslemi?.geriAl();
     if (err instanceof YedekHatasi) return res.status(400).json({ error: err.message, guvenlik_yedegi: guvenlik });
@@ -65,8 +65,8 @@ function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi) 
 }
 
 router.post('/import', (req, res) => {
-  const { tablolar, belge_dosyalari, totp_kasasi } = req.body || {};
-  geriYukleVeYanitla(res, tablolar, {}, belge_dosyalari, totp_kasasi);
+  const { tablolar, belge_dosyalari, totp_kasasi, ayarlar } = req.body || {};
+  geriYukleVeYanitla(res, tablolar, {}, belge_dosyalari, totp_kasasi, ayarlar);
 });
 
 // Dosyayla geri yukleme: duz JSON, .json.gz ya da sifreli .eczam (sifre X-Yedek-Sifre basliginda)
@@ -79,7 +79,7 @@ router.post('/import-dosya', express.raw({ type: 'application/octet-stream', lim
     return res.status(400).json({ error: err.kullanici ? err.message : 'Geçersiz yedek dosyası' });
   }
   if (!veri || typeof veri.tablolar !== 'object') return res.status(400).json({ error: 'Geçersiz yedek dosyası' });
-  geriYukleVeYanitla(res, veri.tablolar, { olusturma_tarihi: veri.olusturma_tarihi || null }, veri.belge_dosyalari, veri.totp_kasasi);
+  geriYukleVeYanitla(res, veri.tablolar, { olusturma_tarihi: veri.olusturma_tarihi || null }, veri.belge_dosyalari, veri.totp_kasasi, veri.ayarlar);
 });
 
 // Bulut yedegi (esitleme klasoru) ayarlari

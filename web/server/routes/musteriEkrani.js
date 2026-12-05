@@ -29,7 +29,7 @@ function anahtardanSube(anahtar) {
 
 const sayi = (n) => Math.round((Number(n) || 0) * 100) / 100;
 function temizle(b, subeAdi) {
-  const kalemler = (Array.isArray(b.kalemler) ? b.kalemler : []).slice(0, 60).map((k) => ({
+  const kalemler = (Array.isArray(b.kalemler) ? b.kalemler : []).filter((k) => k && typeof k === 'object').slice(0, 60).map((k) => ({
     ad: String(k.ad || '').slice(0, 80),
     adet: Math.max(0, Math.min(999, Number(k.adet) || 0)),
     tutar: sayi(k.tutar)
