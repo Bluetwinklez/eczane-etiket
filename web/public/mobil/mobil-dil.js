@@ -56,6 +56,7 @@
     'Yaşlılarda dikkat': 'Caution in elderly', 'Yok': 'None',
     'Yapay zeka ile hazırlandı': 'Prepared with AI', 'Eczacı tarafından düzenlendi': 'Edited by pharmacist', 'Örnek içerik': 'Sample content', 'Kopyalandı; mesaja yapıştırabilirsiniz': 'Copied; paste it into a message', 'Paylaşılamadı': 'Could not share',
     'Bu ürün için ne işe yaradığı, nasıl kullanılacağı, yan etkileri ve satış önerileri henüz hazırlanmadı.': 'Usage, side effects and sales tips have not been prepared for this product yet.',
+    '💡 Satış önerileri': '💡 Sales tips', 'Hastaya sorun': 'Ask the patient', 'Birlikte önerin': 'Also recommend', '📲 Hastaya kullanım notu gönder': '📲 Send usage note to patient',
     'Fatura tara': 'Scan invoice', 'Fatura Tara': 'Scan Invoice', 'Sayfa çek': 'Take page photo', 'Galeriden': 'From gallery', 'Web panele gönder': 'Send to web panel',
     '📷 Sayfa çek': '📷 Take photo', '🖼 Galeriden': '🖼 From gallery', '▦ Karekodu ayrıca okut (önerilir)': '▦ Also scan the QR code (recommended)',
     "Faturanın her sayfasını düz ve aydınlık bir yerde, kenarları görünecek şekilde çekin. Web panele gönderince yapay zeka tüm kalemleri okuyup tabloya döker; Excel'e oradan aktarılır.": 'Photograph each page flat, in good light, with the edges visible. Once sent to the web panel, AI reads every line into a table you can export to Excel.',
