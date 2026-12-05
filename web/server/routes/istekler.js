@@ -1,4 +1,6 @@
 const express = require('express');
+const { randomBytes } = require('node:crypto');
+const { requireRole } = require('../auth');
 const { db } = require('../db');
 const { bildirimGonder } = require('../bildirim');
 
@@ -81,9 +83,41 @@ router.post('/', (req, res) => {
   res.status(201).json(istekGetir(info.lastInsertRowid, req.user.sube_id));
 });
 
+const hastaYetkisi = requireRole('admin', 'eczaci');
+
+router.get('/hasta-baglantisi', hastaYetkisi, (req, res) => {
+  const kayit = db.prepare('SELECT baglanti FROM hasta_istek_baglantilari WHERE sube_id = ?').get(req.user.sube_id);
+  res.set('Cache-Control', 'no-store').json({ baglanti: kayit?.baglanti || null });
+});
+
+router.post('/hasta-baglantisi', hastaYetkisi, (req, res) => {
+  const baglanti = randomBytes(24).toString('base64url');
+  db.prepare(`INSERT INTO hasta_istek_baglantilari (sube_id, baglanti) VALUES (?, ?)
+    ON CONFLICT (sube_id) DO UPDATE SET baglanti = excluded.baglanti`).run(req.user.sube_id, baglanti);
+  res.set('Cache-Control', 'no-store').status(201).json({ baglanti });
+});
+
+router.delete('/hasta-baglantisi', hastaYetkisi, (req, res) => {
+  db.prepare('DELETE FROM hasta_istek_baglantilari WHERE sube_id = ?').run(req.user.sube_id);
+  res.status(204).end();
+});
+
+router.post('/:id/hasta-onayla', hastaYetkisi, (req, res) => {
+  const ist = istekGetir(req.params.id, req.user.sube_id);
+  if (!ist || ist.kaynak !== 'hasta') return res.status(404).json({ error: 'Hasta isteği bulunamadı.' });
+  if (ist.durum !== 'bekliyor') return res.status(409).json({ error: 'Yalnızca bekleyen istekler hazır işaretlenebilir.' });
+  db.prepare(`UPDATE istekler SET hasta_onay_zamani = COALESCE(hasta_onay_zamani, datetime('now')),
+    guncelleme = datetime('now') WHERE id = ?`).run(ist.id);
+  res.json(istekGetir(ist.id, req.user.sube_id));
+});
+
 router.put('/:id/durum', (req, res) => {
   const ist = istekGetir(req.params.id, req.user.sube_id);
   if (!ist) return res.status(404).json({ error: 'İstek bulunamadı' });
+  if (ist.kaynak === 'hasta' && !ist.hasta_onay_zamani &&
+      ['haber_verildi', 'teslim_edildi'].includes(req.body.durum)) {
+    return res.status(409).json({ error: 'Önce eczacı veya yönetici ürünü hazır işaretlemeli.' });
+  }
   if (!DURUMLAR.includes(req.body.durum)) return res.status(400).json({ error: 'Geçersiz durum' });
   db.prepare("UPDATE istekler SET durum = ?, guncelleme = datetime('now') WHERE id = ?").run(req.body.durum, ist.id);
   res.json(istekGetir(ist.id, req.user.sube_id));

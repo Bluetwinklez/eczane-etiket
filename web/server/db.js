@@ -1157,4 +1157,18 @@ db.exec(`CREATE TABLE IF NOT EXISTS mobil_istekler (
   PRIMARY KEY (kullanici_id, anahtar)
 )`);
 
+sutunEkleGerekirse('istekler', 'kaynak', "TEXT NOT NULL DEFAULT 'personel'");
+sutunEkleGerekirse('istekler', 'hasta_onay_zamani', 'TEXT');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS hasta_istek_baglantilari (
+    sube_id INTEGER PRIMARY KEY REFERENCES subeler(id) ON DELETE CASCADE,
+    baglanti TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE IF NOT EXISTS hasta_istek_takip (
+    istek_id INTEGER PRIMARY KEY REFERENCES istekler(id) ON DELETE CASCADE,
+    kod_ozeti TEXT NOT NULL UNIQUE,
+    aydinlatma_surumu TEXT NOT NULL
+  );
+`);
+
 module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, demoMetinleriniDuzelt };

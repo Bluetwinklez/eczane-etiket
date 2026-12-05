@@ -39,6 +39,8 @@ const TABLO_SIRASI = [
   'bekleyen_sepetler',
   'puan_hareketleri',
   'istekler',
+  'hasta_istek_baglantilari',
+  'hasta_istek_takip',
   'emanetler',
   'satis_hedefleri',
   'vardiyalar',
