@@ -61,6 +61,15 @@ function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi, 
     return res.status(500).json({ error: 'Yedek geri yüklenemedi: ' + err.message, guvenlik_yedegi: guvenlik });
   }
   dosyaIslemi?.tamamla();
+  // Kullanici tablosu degisti: eski oturumlar baska bir kullaniciya denk gelmesin diye kapatilir.
+  // Geri yukleyen yoneticinin oturumu, ayni numarada yine ayni yonetici varsa acik kalir.
+  if (process.env.ECZAM_DEMO !== '1') {
+    const req = res.req;
+    const ben = req.user && require('../db').db.prepare('SELECT kullanici_adi, rol, aktif FROM kullanicilar WHERE id = ?').get(req.user.id);
+    const ayniKisi = Boolean(ben && ben.aktif && ben.rol === 'admin' && ben.kullanici_adi === req.user.kullanici_adi);
+    require('../db').baseDb.prepare('DELETE FROM oturumlar WHERE sid != ?').run(ayniKisi ? req.sessionID : '');
+    if (!ayniKisi && req.session) req.session.destroy(() => {});
+  }
   res.json({ ok: true, mesaj: 'Yedek basariyla geri yuklendi', guvenlik_yedegi: guvenlik, ...sonuc, ...ek });
 }
 

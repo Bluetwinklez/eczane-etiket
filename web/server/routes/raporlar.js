@@ -694,6 +694,8 @@ router.get('/abc', (req, res) => {
 
 // Tedarikci fiyat karsilastirma: mal kabullerdeki gercek birim maliyetler (MF dahil)
 router.get('/tedarikci-fiyat', (req, res) => {
+  // Alis kayitlari subeye aittir: yonetici disindakiler yalnizca kendi subesinin alimlarini gorur
+  const subeId = resolveSubeId(req, req.query.sube_id) || null;
   const satirlar = db
     .prepare(
       `SELECT mkk.ilac_id, i.ad AS ilac_adi, mk.tedarikci_id, t.firma_adi AS tedarikci,
@@ -701,15 +703,16 @@ router.get('/tedarikci-fiyat', (req, res) => {
               ROUND(AVG(mkk.birim_maliyet), 2) AS ortalama_maliyet,
               MAX(mk.tarih) AS son_alim,
               (SELECT x.birim_maliyet FROM mal_kabul_kalemleri x JOIN mal_kabulleri y ON y.id = x.mal_kabul_id
-                WHERE x.ilac_id = mkk.ilac_id AND y.tedarikci_id IS mk.tedarikci_id ORDER BY y.tarih DESC, x.id DESC LIMIT 1) AS son_maliyet
+                WHERE x.ilac_id = mkk.ilac_id AND y.tedarikci_id IS mk.tedarikci_id AND (?1 IS NULL OR y.sube_id = ?1) ORDER BY y.tarih DESC, x.id DESC LIMIT 1) AS son_maliyet
        FROM mal_kabul_kalemleri mkk
        JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id
        JOIN ilaclar i ON i.id = mkk.ilac_id
        LEFT JOIN tedarikciler t ON t.id = mk.tedarikci_id
+       WHERE (?1 IS NULL OR mk.sube_id = ?1)
        GROUP BY mkk.ilac_id, mk.tedarikci_id
        ORDER BY i.ad, son_maliyet`
     )
-    .all();
+    .all(subeId);
   const enUcuz = new Map();
   for (const r of satirlar) {
     if (!enUcuz.has(r.ilac_id) || r.son_maliyet < enUcuz.get(r.ilac_id)) enUcuz.set(r.ilac_id, r.son_maliyet);

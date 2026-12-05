@@ -23,7 +23,7 @@
             </select>
           </div>
           <div><label>Tutar (TL)</label><input name="tutar" type="number" step="0.01" min="0.01" required value="${x.tutar ?? ''}" /></div>
-          <div><label>Tarih</label><input name="tarih" type="date" required value="${x.tarih || new Date().toISOString().slice(0, 10)}" /></div>
+          <div><label>Tarih</label><input name="tarih" type="date" required value="${UI.esc(x.tarih || new Date().toISOString().slice(0, 10))}" /></div>
         </div>
         <div><label>Açıklama</label><input name="aciklama" value="${UI.esc(x.aciklama || '')}" /></div>
         <div class="modal-actions">
@@ -99,7 +99,7 @@
           ? liste
               .map(
                 (g) => `<tr>
-                  <td>${g.tarih}</td>
+                  <td>${UI.esc(g.tarih)}</td>
                   <td><span class="badge muted">${KATEGORI_ETIKET[g.kategori] || g.kategori}</span></td>
                   <td>${UI.esc(g.aciklama || '-')}</td>
                   <td class="num">${UI.tl(g.tutar)}</td>

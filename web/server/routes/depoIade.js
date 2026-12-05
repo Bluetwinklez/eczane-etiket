@@ -99,8 +99,12 @@ router.post('/', yonetici, (req, res) => {
     const p = db.prepare('SELECT p.*, i.ad, i.alis_fiyati FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id WHERE p.id = ? AND p.sube_id = ?').get(Number(k.parti_id), sube);
     if (!p) return res.status(404).json({ error: 'Parti bulunamadı' });
     if (!Number.isInteger(adet) || adet < 1 || adet > p.miktar) return res.status(400).json({ error: `${p.ad}: iade adedi 1-${p.miktar} olmalı` });
+    // Ayni parti iki satirda yazilirsa eldekinden fazla mal iade edilmis gorunur
+    if (hazir.some((h) => h.p.id === p.id)) return res.status(400).json({ error: `${p.ad}: aynı parti iki kez yazılamaz` });
     const kaynak = partiKaynagi(p, sube);
-    hazir.push({ p, adet, birim: y2(k.birim_maliyet != null ? Number(k.birim_maliyet) : kaynak.birim_maliyet ?? p.alis_fiyati ?? 0) });
+    const birim = k.birim_maliyet != null ? Number(k.birim_maliyet) : kaynak.birim_maliyet ?? p.alis_fiyati ?? 0;
+    if (!Number.isFinite(birim) || birim < 0 || birim > 1e7) return res.status(400).json({ error: `${p.ad}: birim maliyet geçersiz` });
+    hazir.push({ p, adet, birim: y2(birim) });
   }
   const toplam = y2(hazir.reduce((t, h) => t + h.adet * h.birim, 0));
   const depoAdi = tedarikciId ? db.prepare('SELECT firma_adi FROM tedarikciler WHERE id = ?').get(tedarikciId).firma_adi : 'depo';
