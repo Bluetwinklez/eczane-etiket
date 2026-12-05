@@ -56,6 +56,18 @@ function dogrula(sir, kod, zaman = Date.now()) {
   return false;
 }
 
+// Dogru kodun zaman adimini doner (yoksa null): ayni kod ikinci kez kullanilamasin diye
+// son kullanilan adim saklanir ve ondan buyuk olmayan adimlar reddedilir.
+function dogrulaAdim(sir, kod, zaman = Date.now()) {
+  const k = String(kod || '').replace(/\D/g, '');
+  if (k.length !== 6 || !sir) return null;
+  for (const fark of [-1, 0, 1]) {
+    const an = zaman + fark * 30000;
+    if (crypto.timingSafeEqual(Buffer.from(kodUret(sir, an)), Buffer.from(k))) return Math.floor(an / 30000);
+  }
+  return null;
+}
+
 const otpauth = (sir, hesap, kurum = 'Eczam') => `otpauth://totp/${encodeURIComponent(kurum)}:${encodeURIComponent(hesap)}?secret=${sir}&issuer=${encodeURIComponent(kurum)}&algorithm=SHA1&digits=6&period=30`;
 
 // Yedek kodlar: 8 adet, tek kullanimlik; veritabaninda yalnizca ozetleri saklanir
@@ -67,4 +79,4 @@ function yedekKodlar(adet = 8) {
   });
 }
 
-module.exports = { base32, base32Coz, yeniSir, kodUret, dogrula, otpauth, yedekKodlar, kodOzeti };
+module.exports = { base32, base32Coz, yeniSir, kodUret, dogrula, dogrulaAdim, otpauth, yedekKodlar, kodOzeti };

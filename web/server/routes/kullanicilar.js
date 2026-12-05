@@ -60,6 +60,11 @@ router.put('/:id', (req, res) => {
     const kuralHatasi = sifreKuraliHatasi(sifre);
     if (kuralHatasi) return res.status(400).json({ error: kuralHatasi });
   }
+  // Sistemde en az bir aktif yonetici kalmali (yoksa kimse kullanici/yedek yonetemez)
+  if (existing.rol === 'admin' && existing.aktif && (rol !== 'admin' || aktif === false) &&
+      db.prepare("SELECT COUNT(*) AS n FROM kullanicilar WHERE rol = 'admin' AND aktif = 1 AND id != ?").get(existing.id).n === 0) {
+    return res.status(409).json({ error: 'Son aktif yöneticinin rolü değiştirilemez veya pasif yapılamaz' });
+  }
 
   db.prepare('UPDATE kullanicilar SET ad_soyad=?, rol=?, sube_id=?, aktif=? WHERE id=?').run(
     ad_soyad.trim(),
@@ -77,6 +82,8 @@ router.put('/:id', (req, res) => {
       salt,
       req.params.id
     );
+    // Sifresi sifirlanan kullanicinin acik oturumlari kapanir (sifre ele gecirildiyse eski oturum surmesin)
+    if (existing.id !== req.user.id) req.sessionStore.kullaniciOturumlariniSil(existing.id, null, req.session.demoSpace);
   }
 
   const updated = db.prepare('SELECT * FROM kullanicilar WHERE id = ?').get(req.params.id);
@@ -89,6 +96,7 @@ router.delete('/:id', (req, res) => {
   if (existing.id === req.user.id) {
     return res.status(400).json({ error: 'Kendi hesabınızı silemezsiniz' });
   }
+  req.sessionStore.kullaniciOturumlariniSil(existing.id, null, req.session.demoSpace);
   db.prepare('DELETE FROM kullanicilar WHERE id = ?').run(req.params.id);
   res.status(204).end();
 });
@@ -105,7 +113,7 @@ router.delete('/:id/oturumlar', (req, res) => {
 router.post('/:id/iki-adim-sifirla', (req, res) => {
   const u = db.prepare('SELECT id FROM kullanicilar WHERE id = ?').get(req.params.id);
   if (!u) return res.status(404).json({ error: 'Kullanıcı bulunamadı' });
-  db.prepare('UPDATE kullanicilar SET totp_sirri = NULL, totp_aktif = 0, totp_yedek = NULL WHERE id = ?').run(u.id);
+  db.prepare('UPDATE kullanicilar SET totp_sirri = NULL, totp_aktif = 0, totp_yedek = NULL, totp_son_adim = NULL WHERE id = ?').run(u.id);
   req.sessionStore.kullaniciOturumlariniSil(u.id, null, req.session.demoSpace);
   res.json({ ok: true });
 });

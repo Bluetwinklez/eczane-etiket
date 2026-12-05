@@ -1,5 +1,6 @@
 const express = require('express');
 const { db } = require('../db');
+const { subeErisimi } = require('../subeErisim');
 const { partiCikis } = require('../partiler');
 const { sepetHesapla } = require('../kampanyalar');
 const { musteriBakiyesi, cariHareketEkle } = require('../cari');
@@ -487,11 +488,11 @@ router.get('/panel-ozet', (req, res) => {
 router.get('/:id/kullanim-etiketleri', (req, res) => {
   const satis = db
     .prepare(
-      `SELECT sa.id, sa.tarih, sa.yerel_aktarim_id, m.ad_soyad AS musteri_adi, s.ad AS sube_adi, s.telefon AS sube_telefon
+      `SELECT sa.id, sa.sube_id, sa.tarih, sa.yerel_aktarim_id, m.ad_soyad AS musteri_adi, s.ad AS sube_adi, s.telefon AS sube_telefon
        FROM satislar sa LEFT JOIN musteriler m ON m.id = sa.musteri_id LEFT JOIN subeler s ON s.id = sa.sube_id WHERE sa.id = ?`
     )
     .get(req.params.id);
-  if (!satis) return res.status(404).json({ error: 'Satış bulunamadı' });
+  if (!subeErisimi(req, satis)) return res.status(404).json({ error: 'Satış bulunamadı' });
   const kalemler = db
     .prepare(
       `SELECT k.ilac_id, k.ilac_adi, k.adet, k.kullanim, i.urun_tipi FROM satis_kalemleri k LEFT JOIN ilaclar i ON i.id = k.ilac_id
@@ -503,7 +504,7 @@ router.get('/:id/kullanim-etiketleri', (req, res) => {
 
 router.get('/:id', (req, res) => {
   const satis = db.prepare('SELECT * FROM satislar WHERE id = ?').get(req.params.id);
-  if (!satis) return res.status(404).json({ error: 'Satış bulunamadı' });
+  if (!subeErisimi(req, satis)) return res.status(404).json({ error: 'Satış bulunamadı' });
   const kalemler = db.prepare('SELECT * FROM satis_kalemleri WHERE satis_id = ?').all(req.params.id);
   res.json({ ...satis, kalemler });
 });

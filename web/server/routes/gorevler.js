@@ -1,5 +1,6 @@
 const express = require('express');
 const { db } = require('../db');
+const { subeErisimi } = require('../subeErisim');
 
 const router = express.Router();
 
@@ -47,7 +48,7 @@ router.post('/', (req, res) => {
 
 router.put('/:id', (req, res) => {
   const mevcut = db.prepare('SELECT * FROM gorevler WHERE id = ?').get(req.params.id);
-  if (!mevcut) return res.status(404).json({ error: 'Görev bulunamadı' });
+  if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Görev bulunamadı' });
 
   const { baslik, aciklama, atanan_kullanici_id, oncelik, durum } = req.body;
   if (durum && !['bekliyor', 'tamamlandi'].includes(durum)) {
@@ -79,7 +80,7 @@ router.put('/:id', (req, res) => {
 
 router.delete('/:id', (req, res) => {
   const mevcut = db.prepare('SELECT * FROM gorevler WHERE id = ?').get(req.params.id);
-  if (!mevcut) return res.status(404).json({ error: 'Görev bulunamadı' });
+  if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Görev bulunamadı' });
   db.prepare('DELETE FROM gorevler WHERE id = ?').run(req.params.id);
   res.status(204).end();
 });

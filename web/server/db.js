@@ -214,6 +214,7 @@ sutunEkleGerekirse('kullanicilar', 'sifre_degistirilmeli', 'INTEGER NOT NULL DEF
 sutunEkleGerekirse('kullanicilar', 'totp_sirri', 'TEXT');
 sutunEkleGerekirse('kullanicilar', 'totp_aktif', 'INTEGER NOT NULL DEFAULT 0');
 sutunEkleGerekirse('kullanicilar', 'totp_yedek', 'TEXT');
+sutunEkleGerekirse('kullanicilar', 'totp_son_adim', 'INTEGER');
 sutunEkleGerekirse('ilaclar', 'urun_tipi', "TEXT NOT NULL DEFAULT 'ilac'");
 
 db.exec(`

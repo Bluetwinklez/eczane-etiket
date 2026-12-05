@@ -1,5 +1,6 @@
 const express = require('express');
 const { db } = require('../db');
+const { subeErisimi } = require('../subeErisim');
 const { partiGiris } = require('../partiler');
 const { sendPdf } = require('../export');
 const { requireRole } = require('../auth');
@@ -294,7 +295,7 @@ router.get('/:id', (req, res) => {
   const siparis = db
     .prepare('SELECT s.*, t.firma_adi, t.email AS tedarikci_email FROM siparisler s LEFT JOIN tedarikciler t ON t.id = s.tedarikci_id WHERE s.id = ?')
     .get(req.params.id);
-  if (!siparis) return res.status(404).json({ error: 'Sipariş bulunamadı' });
+  if (!subeErisimi(req, siparis)) return res.status(404).json({ error: 'Sipariş bulunamadı' });
   const kalemler = db.prepare('SELECT * FROM siparis_kalemleri WHERE siparis_id = ?').all(req.params.id);
   res.json({ ...siparis, kalemler });
 });
@@ -347,7 +348,7 @@ router.post('/', (req, res) => {
 
 router.put('/:id/durum', (req, res) => {
   const siparis = db.prepare('SELECT * FROM siparisler WHERE id = ?').get(req.params.id);
-  if (!siparis) return res.status(404).json({ error: 'Sipariş bulunamadı' });
+  if (!subeErisimi(req, siparis)) return res.status(404).json({ error: 'Sipariş bulunamadı' });
 
   const { durum } = req.body;
   if (!['beklemede', 'gonderildi', 'teslim_alindi', 'iptal'].includes(durum)) {
@@ -402,7 +403,7 @@ router.put('/:id/durum', (req, res) => {
 
 router.delete('/:id', (req, res) => {
   const siparis = db.prepare('SELECT * FROM siparisler WHERE id = ?').get(req.params.id);
-  if (!siparis) return res.status(404).json({ error: 'Sipariş bulunamadı' });
+  if (!subeErisimi(req, siparis)) return res.status(404).json({ error: 'Sipariş bulunamadı' });
   if (siparis.durum !== 'beklemede') {
     return res.status(400).json({ error: 'Sadece beklemede durumundaki siparişler silinebilir' });
   }

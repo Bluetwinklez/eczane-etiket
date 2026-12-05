@@ -96,7 +96,11 @@ function klasorTara(kokler = taramaKokleri()) {
 }
 
 // ---- PowerShell kopru: islem adlari + parametreler (testte sahte calistirici enjekte edilir) ----
-const psMetin = (s) => `'${String(s).replace(/'/g, "''")}'`;
+// Degerler PowerShell'e tek tirnakli metin olarak gecer: icindeki $(...), $degisken ve ` genisletilmez.
+// (Dosya/tablo/sunucu adlari eski programdan gelir; "$(...)" iceren bir ad komut calistirmamali.)
+const psMetin = (s) => `'${String(s).replace(/['\u2018\u2019\u201a\u201b]/g, (t) => t + t)}'`;
+// Baglanti dizesinde ayirac olan ; ve " karakterleri ve satir sonlari atilir
+const baglantiDegeri = (s) => String(s ?? '').replace(/[";\r\n]/g, '');
 const BETIKLER = {
   // Kayit defterindeki yuklu programlar
   programlar: () => `
@@ -111,7 +115,7 @@ if ($n) { $s = $n.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } 
   sqlListele: ({ sunucu }) => `
 $ErrorActionPreference='Stop'
 $sonuc = @()
-$cs = "Server=${sunucu.replace(/"/g, '')};Database=master;Integrated Security=True;TrustServerCertificate=True;Connect Timeout=5"
+$cs = ${psMetin(`Server=${baglantiDegeri(sunucu)};Database=master;Integrated Security=True;TrustServerCertificate=True;Connect Timeout=5`)}
 $cn = New-Object System.Data.SqlClient.SqlConnection $cs; $cn.Open()
 $c = $cn.CreateCommand(); $c.CommandText = "SELECT name FROM sys.databases WHERE database_id > 4 AND state = 0"
 $r = $c.ExecuteReader(); $dbs = @(); while ($r.Read()) { $dbs += $r.GetString(0) }; $r.Close(); $cn.Close()
@@ -129,10 +133,10 @@ foreach ($d in $dbs) {
   // Secilen tabloyu CSV'ye (UTF-8) disa aktar
   sqlAktar: ({ sunucu, veritabani, sema, tablo, cikti, ust }) => `
 $ErrorActionPreference='Stop'
-$cs = "Server=${sunucu.replace(/"/g, '')};Database=${veritabani.replace(/[";]/g, '')};Integrated Security=True;TrustServerCertificate=True;Connect Timeout=5"
+$cs = ${psMetin(`Server=${baglantiDegeri(sunucu)};Database=${baglantiDegeri(veritabani)};Integrated Security=True;TrustServerCertificate=True;Connect Timeout=5`)}
 $cn = New-Object System.Data.SqlClient.SqlConnection $cs; $cn.Open()
 $c = $cn.CreateCommand(); $c.CommandTimeout = 120
-$c.CommandText = "SELECT TOP ${Number(ust) || 100000} * FROM [${sema.replace(/]/g, ']]')}].[${tablo.replace(/]/g, ']]')}]"
+$c.CommandText = ${psMetin(`SELECT TOP ${Math.min(100000, Math.max(1, Number.parseInt(ust, 10) || 100000))} * FROM [${String(sema).replace(/]/g, ']]')}].[${String(tablo).replace(/]/g, ']]')}]`)}
 $da = New-Object System.Data.SqlClient.SqlDataAdapter $c; $dt = New-Object System.Data.DataTable; [void]$da.Fill($dt); $cn.Close()
 $dt | Select-Object * -ExcludeProperty RowError, RowState, Table, ItemArray, HasErrors | Export-Csv -Path ${psMetin(cikti)} -NoTypeInformation -Encoding UTF8
 '{"ok":true}'`,
@@ -142,7 +146,7 @@ $ErrorActionPreference='Stop'
 $sonuc = @()
 foreach ($pr in 'Microsoft.ACE.OLEDB.16.0','Microsoft.ACE.OLEDB.12.0','Microsoft.Jet.OLEDB.4.0') {
   try {
-    $cn = New-Object System.Data.OleDb.OleDbConnection "Provider=$pr;Data Source=${String(dosya).replace(/"/g, '')};Mode=Read"
+    $cn = New-Object System.Data.OleDb.OleDbConnection ("Provider=$pr;Data Source=" + ${psMetin(baglantiDegeri(dosya))} + ';Mode=Read')
     $cn.Open()
     $t = $cn.GetSchema('Tables') | Where-Object { $_.TABLE_TYPE -eq 'TABLE' }
     foreach ($x in $t) {
@@ -157,8 +161,8 @@ foreach ($pr in 'Microsoft.ACE.OLEDB.16.0','Microsoft.ACE.OLEDB.12.0','Microsoft
 @($sonuc) | ConvertTo-Json -Depth 3 -Compress`,
   accessAktar: ({ dosya, tablo, surucu, cikti }) => `
 $ErrorActionPreference='Stop'
-$cn = New-Object System.Data.OleDb.OleDbConnection "Provider=${String(surucu).replace(/[";]/g, '')};Data Source=${String(dosya).replace(/"/g, '')};Mode=Read"; $cn.Open()
-$c = $cn.CreateCommand(); $c.CommandText = "SELECT * FROM [${String(tablo).replace(/]/g, '')}]"
+$cn = New-Object System.Data.OleDb.OleDbConnection ${psMetin(`Provider=${baglantiDegeri(surucu)};Data Source=${baglantiDegeri(dosya)};Mode=Read`)}; $cn.Open()
+$c = $cn.CreateCommand(); $c.CommandText = ${psMetin(`SELECT * FROM [${String(tablo).replace(/]/g, ']]')}]`)}
 $da = New-Object System.Data.OleDb.OleDbDataAdapter $c; $dt = New-Object System.Data.DataTable; [void]$da.Fill($dt); $cn.Close()
 $dt | Select-Object * -ExcludeProperty RowError, RowState, Table, ItemArray, HasErrors | Export-Csv -Path ${psMetin(cikti)} -NoTypeInformation -Encoding UTF8
 '{"ok":true}'`
