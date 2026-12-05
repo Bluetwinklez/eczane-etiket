@@ -78,6 +78,15 @@ db.exec(`
     tarih TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS musteri_gruplari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    ad TEXT NOT NULL,
+    tur TEXT NOT NULL CHECK (tur IN ('aile', 'kurum')),
+    "limit" REAL,
+    UNIQUE (sube_id, tur, ad)
+  );
+
   CREATE TABLE IF NOT EXISTS musteriler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ad_soyad TEXT NOT NULL,
@@ -208,6 +217,8 @@ function sutunEkleGerekirse(tablo, sutun, tanim) {
 
 sutunEkleGerekirse('satislar', 'ara_toplam', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('satislar', 'indirim_tutari', 'REAL NOT NULL DEFAULT 0');
+sutunEkleGerekirse('musteriler', 'grup_id', 'INTEGER REFERENCES musteri_gruplari(id) ON DELETE SET NULL');
+db.exec('CREATE INDEX IF NOT EXISTS idx_musteriler_grup ON musteriler(grup_id)');
 sutunEkleGerekirse('musteriler', 'saglik_notu', 'TEXT');
 sutunEkleGerekirse('kullanicilar', 'sifre_degistirilmeli', 'INTEGER NOT NULL DEFAULT 0');
 // Iki adimli dogrulama (TOTP): sir ve tek kullanimlik yedek kod ozetleri
@@ -741,6 +752,18 @@ db.exec(`
     kapanis_tarihi TEXT
   );
 
+  CREATE TABLE IF NOT EXISTS emanet_karekodlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    emanet_id INTEGER NOT NULL REFERENCES emanetler(id) ON DELETE CASCADE,
+    gtin TEXT NOT NULL,
+    seri_no TEXT NOT NULL,
+    parti_no TEXT,
+    skt TEXT,
+    durum TEXT NOT NULL DEFAULT 'gitti' CHECK (durum IN ('gitti', 'geri_geldi', 'mahsup')),
+    UNIQUE (emanet_id, gtin, seri_no)
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_emanet_acik_seri ON emanet_karekodlari (gtin, seri_no) WHERE durum = 'gitti';
+
   -- Personel vardiya cizelgesi: kisi basina gunde bir kayit
   CREATE TABLE IF NOT EXISTS vardiyalar (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -787,6 +810,10 @@ sutunEkleGerekirse('mal_kabul_kalemleri', 'siparis_kalem_id', 'INTEGER REFERENCE
 db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_fatura ON mal_kabulleri(fatura_id)');
 sutunEkleGerekirse('sayimlar', 'tur', "TEXT NOT NULL DEFAULT 'adet' CHECK (tur IN ('adet', 'karekod'))");
 sutunEkleGerekirse('sayimlar', 'its_stok_listesi', 'TEXT');
+sutunEkleGerekirse('emanetler', 'karsi_gln', 'TEXT');
+sutunEkleGerekirse('emanetler', 'kabul_durumu', "TEXT NOT NULL DEFAULT 'bekliyor' CHECK (kabul_durumu IN ('bekliyor', 'kabul', 'ret'))");
+sutunEkleGerekirse('emanetler', 'kabul_zamani', 'TEXT');
+sutunEkleGerekirse('emanetler', 'kabul_kullanici_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
 
 
 // Etken madde ciftleri arasindaki bilinen etkilesimler (madde_a < madde_b sirali saklanir)
@@ -1393,6 +1420,26 @@ db.exec(`
     karar_gerekcesi TEXT,
     anlik_kayit TEXT,
     UNIQUE (sube_id, donem)
+  );
+  CREATE TABLE IF NOT EXISTS belgeler (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    tur TEXT NOT NULL CHECK (tur IN ('recete', 'rapor')),
+    satis_id INTEGER REFERENCES satislar(id) ON DELETE CASCADE,
+    hasta_rapor_id INTEGER REFERENCES hasta_raporlari(id) ON DELETE CASCADE,
+    dosya_adi TEXT NOT NULL, mime TEXT NOT NULL, boyut INTEGER NOT NULL, sha256 TEXT NOT NULL,
+    ekleyen_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    zaman TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK ((tur = 'recete' AND satis_id IS NOT NULL AND hasta_rapor_id IS NULL)
+      OR (tur = 'rapor' AND hasta_rapor_id IS NOT NULL AND satis_id IS NULL))
+  );
+  CREATE INDEX IF NOT EXISTS idx_belgeler_satis ON belgeler (satis_id);
+  CREATE INDEX IF NOT EXISTS idx_belgeler_rapor ON belgeler (hasta_rapor_id);
+  CREATE TABLE IF NOT EXISTS belge_erisimleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    belge_id INTEGER NOT NULL REFERENCES belgeler(id) ON DELETE CASCADE,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    zaman TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE TABLE IF NOT EXISTS medula_receteler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

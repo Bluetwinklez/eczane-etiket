@@ -9,6 +9,8 @@
         </div>
         <div class="card">
           <h3>Otomatik Günlük Yedekler</h3>
+          <p><label><input type="checkbox" id="yedek-belgeler" style="width:auto" disabled> ${WebDil.t('Reçete ve rapor belgelerini yedeğe dahil et')}</label></p>
+          <p class="form-ipucu">${WebDil.t('Belgeler dahil edilmezse belge klasörünü ayrıca yedekleyin.')}</p>
           <p class="form-ipucu">Sunucu çalışırken günde bir kez kendiliğinden yedek alınır ve son 14 yedek saklanır (sunucudaki <code>web/data/yedekler</code> klasörü).</p>
           <button class="secondary" id="oto-simdi">Şimdi Yedek Al</button>
           <table style="margin-top:10px"><thead><tr><th>Dosya</th><th>Tarih</th><th class="num">Boyut</th><th></th></tr></thead><tbody id="oto-liste"></tbody></table>
@@ -34,6 +36,18 @@
         </div>
       `;
 
+      const belgeAyari = container.querySelector('#yedek-belgeler');
+      Api.get('/api/belgeler/yedek-ayari').then((v) => {
+        if (!belgeAyari.isConnected) return;
+        belgeAyari.checked = v.dahil;
+        belgeAyari.disabled = false;
+      }).catch((err) => UI.toast(err.message, 'error'));
+      belgeAyari.addEventListener('change', async () => {
+        belgeAyari.disabled = true;
+        try { await Api.put('/api/belgeler/yedek-ayari', { dahil: belgeAyari.checked }); }
+        catch (err) { belgeAyari.checked = !belgeAyari.checked; UI.toast(err.message, 'error'); }
+        finally { belgeAyari.disabled = false; }
+      });
       const otoYenile = async () => {
         const liste = await Api.get('/api/yedekleme/otomatik');
         const hedef = document.getElementById('oto-liste');
