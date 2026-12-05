@@ -1303,6 +1303,22 @@ db.exec(`
 
 // Kamu baglantilari: Medula'dan aktarilan receteler (ayni recete iki kez satis olmasin) ve ITS bildirim kuyrugu
 db.exec(`
+  CREATE TABLE IF NOT EXISTS sgk_donemleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    donem TEXT NOT NULL,
+    durum TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('acik', 'kontrol', 'kapandi')),
+    recete_sayisi INTEGER NOT NULL DEFAULT 0,
+    toplam REAL NOT NULL DEFAULT 0,
+    odenecek REAL NOT NULL DEFAULT 0,
+    katilim_payi REAL NOT NULL DEFAULT 0,
+    eczane_indirimi REAL NOT NULL DEFAULT 0,
+    kapatan_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    kapanis TEXT,
+    karar_gerekcesi TEXT,
+    anlik_kayit TEXT,
+    UNIQUE (sube_id, donem)
+  );
   CREATE TABLE IF NOT EXISTS medula_receteler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
@@ -1345,6 +1361,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_its_bildirim_durum ON its_bildirimleri (sube_id, durum, id);
 `);
 // Deneme modunda olusan kayitlar gercek bildirimlerden ayri tutulur; canliya gecince gonderilmez
+sutunEkleGerekirse('medula_receteler', 'donem_id', 'INTEGER REFERENCES sgk_donemleri(id) ON DELETE SET NULL');
 sutunEkleGerekirse('its_bildirimleri', 'deneme_kaydi', 'INTEGER NOT NULL DEFAULT 0');
 
 sutunEkleGerekirse('ilaclar', 'guncelleme', 'TEXT');
