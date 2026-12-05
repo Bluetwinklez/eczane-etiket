@@ -106,6 +106,87 @@ function epostaMetni(f) {
   ].join('\n');
 }
 
+// ---- Otomatik siparis onerisi: bitmek uzere olan urunler, en ucuza aldiginiz depoya gore gruplanir ----
+function siparisOnerisi(subeId, gun) {
+  const { bitmekUzere } = require('../oneriler');
+  // Bekleyen (gonderilmis / beklemede) siparislerde zaten olan miktar dusulur
+  const yolda = new Map(
+    db
+      .prepare(
+        `SELECT k.ilac_id, SUM(k.istenen_adet) AS adet FROM siparis_kalemleri k JOIN siparisler s ON s.id = k.siparis_id
+         WHERE s.sube_id = ? AND s.durum IN ('beklemede', 'gonderildi') GROUP BY k.ilac_id`
+      )
+      .all(subeId)
+      .map((r) => [r.ilac_id, r.adet])
+  );
+  // Son 180 gundeki alimlardan urun-depo bazinda ortalama birim maliyet (MF dahil)
+  const gecmis = db.prepare(
+    `SELECT mk.tedarikci_id, t.firma_adi, ROUND(SUM(mkk.birim_maliyet * (mkk.adet + mkk.mf)) / SUM(mkk.adet + mkk.mf), 2) AS maliyet,
+            ROUND(SUM(mkk.alis_fiyati * mkk.adet) / SUM(mkk.adet), 2) AS alis, MAX(mk.tarih) AS son
+     FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id JOIN tedarikciler t ON t.id = mk.tedarikci_id
+     WHERE mkk.ilac_id = ? AND mk.sube_id = ? AND mk.tarih >= datetime('now', '-180 days')
+     GROUP BY mk.tedarikci_id ORDER BY maliyet, son DESC`
+  );
+  const gruplar = new Map();
+  for (const u of bitmekUzere(subeId, gun)) {
+    const adet = Math.max(0, u.onerilen_adet - (yolda.get(u.ilac_id) || 0));
+    if (!adet) continue;
+    const depolar = gecmis.all(u.ilac_id, subeId);
+    const en = depolar[0] || null;
+    const ilac = db.prepare('SELECT alis_fiyati FROM ilaclar WHERE id = ?').get(u.ilac_id);
+    const anahtar = en ? en.tedarikci_id : 0;
+    if (!gruplar.has(anahtar)) gruplar.set(anahtar, { tedarikci_id: en ? en.tedarikci_id : null, tedarikci: en ? en.firma_adi : 'Depo seçilmeli (alım geçmişi yok)', kalemler: [], tutar: 0 });
+    const g = gruplar.get(anahtar);
+    const fiyat = en ? en.alis : ilac.alis_fiyati;
+    g.kalemler.push({
+      ilac_id: u.ilac_id, ad: u.ad, stok: u.stok, yetecek_gun: u.yetecek_gun, gunluk_ortalama: u.gunluk_ortalama, yolda: yolda.get(u.ilac_id) || 0,
+      istenen_adet: adet, tahmini_birim_fiyat: fiyat,
+      alternatifler: depolar.slice(1, 3).map((d) => ({ tedarikci: d.firma_adi, maliyet: d.maliyet, fark_yuzde: en.maliyet ? Math.round(((d.maliyet - en.maliyet) / en.maliyet) * 1000) / 10 : null }))
+    });
+    g.tutar = Math.round((g.tutar + fiyat * adet) * 100) / 100;
+  }
+  return [...gruplar.values()].sort((a, b) => (a.tedarikci_id ? 0 : 1) - (b.tedarikci_id ? 0 : 1) || b.tutar - a.tutar);
+}
+
+router.get('/oneri', (req, res) => {
+  const gun = Math.min(30, Math.max(1, Number(req.query.gun) || 7));
+  res.json({ gun, gruplar: siparisOnerisi(req.user.sube_id, gun) });
+});
+
+// Secilen gruplardan tek tikla taslak siparisler
+router.post('/oneri', (req, res) => {
+  const gruplar = Array.isArray(req.body && req.body.gruplar) ? req.body.gruplar : [];
+  const gecerli = gruplar.filter((g) => g.tedarikci_id && Array.isArray(g.kalemler) && g.kalemler.length);
+  if (!gecerli.length) return res.status(400).json({ error: 'Depo seçili ve ürünü olan grup yok' });
+  const tedarikci = db.prepare('SELECT id FROM tedarikciler WHERE id = ?');
+  const ilacBul = db.prepare('SELECT id, ad, alis_fiyati FROM ilaclar WHERE id = ?');
+  for (const g of gecerli) {
+    if (!tedarikci.get(Number(g.tedarikci_id))) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
+    for (const k of g.kalemler) {
+      if (!ilacBul.get(Number(k.ilac_id)) || !(Number(k.istenen_adet) > 0)) return res.status(400).json({ error: 'Geçersiz sipariş kalemi' });
+    }
+  }
+  const olusan = [];
+  db.exec('BEGIN');
+  try {
+    const sip = db.prepare('INSERT INTO siparisler (tedarikci_id, sube_id, kullanici_id, notlar) VALUES (?, ?, ?, ?)');
+    const kalem = db.prepare('INSERT INTO siparis_kalemleri (siparis_id, ilac_id, ilac_adi, istenen_adet, tahmini_birim_fiyat) VALUES (?, ?, ?, ?, ?)');
+    for (const g of gecerli) {
+      const id = Number(sip.run(Number(g.tedarikci_id), req.user.sube_id, req.user.id, 'Otomatik sipariş önerisinden').lastInsertRowid);
+      for (const k of g.kalemler) {
+        const ilac = ilacBul.get(Number(k.ilac_id));
+        kalem.run(id, ilac.id, ilac.ad, Math.round(Number(k.istenen_adet)), Number(k.tahmini_birim_fiyat) || ilac.alis_fiyati);
+      }
+      olusan.push(id);
+    }
+    db.exec('COMMIT');
+  } catch {
+    db.exec('ROLLBACK');
+    return res.status(500).json({ error: 'Siparişler oluşturulamadı' });
+  }
+  res.status(201).json({ siparisler: olusan });
+});
+
 router.get('/:id/form', (req, res) => {
   const f = siparisFormu(req.params.id);
   if (!f) return res.status(404).json({ error: 'Sipariş bulunamadı' });

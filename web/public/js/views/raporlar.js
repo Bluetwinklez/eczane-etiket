@@ -41,6 +41,32 @@
         { alan: 'net_kar', baslik: 'Net Kâr', tl: true }
       ]
     },
+    'urun-kar': {
+      baslik: 'Ürün Bazında Kâr (zararına satılanlar üstte)',
+      tarih: true,
+      kolonlar: [
+        { alan: 'ilac_adi', baslik: 'Ürün' },
+        { alan: 'adet', baslik: 'Adet' },
+        { alan: 'ciro', baslik: 'Ciro', tl: true },
+        { alan: 'maliyet', baslik: 'Maliyet', tl: true },
+        { alan: 'kar', baslik: 'Kâr', tl: true },
+        { alan: 'marj', baslik: 'Marj %' },
+        { alan: 'durum', baslik: 'Durum' }
+      ]
+    },
+    'depo-kar': {
+      baslik: 'Depo Bazında Kâr',
+      tarih: true,
+      kolonlar: [
+        { alan: 'depo', baslik: 'Depo' },
+        { alan: 'urun_sayisi', baslik: 'Ürün' },
+        { alan: 'satilan_adet', baslik: 'Satılan Adet' },
+        { alan: 'ciro', baslik: 'Ciro', tl: true },
+        { alan: 'maliyet', baslik: 'Maliyet', tl: true },
+        { alan: 'kar', baslik: 'Kâr', tl: true },
+        { alan: 'marj', baslik: 'Marj %' }
+      ]
+    },
     'recete-sgk': {
       baslik: 'Reçete/SGK İşlem Raporu',
       tarih: true,
@@ -199,7 +225,11 @@
         { alan: 'rol', baslik: 'Rol' },
         { alan: 'satis_adedi', baslik: 'Satış Adedi' },
         { alan: 'toplam_ciro', baslik: 'Toplam Ciro', tl: true },
-        { alan: 'ortalama_sepet', baslik: 'Ortalama Sepet', tl: true }
+        { alan: 'ortalama_sepet', baslik: 'Ortalama Sepet', tl: true },
+        { alan: 'sepet_kalem', baslik: 'Sepet Başına Ürün' },
+        { alan: 'brut_kar', baslik: 'Brüt Kâr', tl: true },
+        { alan: 'oneri_adedi', baslik: 'Öneriden Satılan' },
+        { alan: 'oneri_cirosu', baslik: 'Öneri Cirosu', tl: true }
       ]
     }
   };
