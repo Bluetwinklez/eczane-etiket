@@ -16,6 +16,16 @@
   document.documentElement.lang = dil;
 
   const SOZLUK = {
+    "Telefon bildirimi kaydedilemedi.": "Could not register for phone notifications.",
+    "Bildirim iznini iPhone Ayarları’ndan açın.": "Allow notifications in iPhone Settings.",
+    "Bu iPhone’da bildirimleri aç": "Enable notifications on this iPhone",
+    "Bu iPhone’da bildirimleri kapat": "Disable notifications on this iPhone",
+    "Bildirim tercihleri kaydedildi": "Notification preferences saved",
+    "Bildirim tercihlerini kaydet": "Save notification preferences",
+    "İlaç hatırlatmaları": "Medication reminders",
+    "Toplu ürün bilgisi": "Bulk product information",
+    "Fatura okuma": "Invoice scanning",
+    "Telefon bildirimleri": "Phone notifications",
     // Gezinme ve basliklar
     'Özet': 'Summary', 'Satış': 'Sales', 'Tara': 'Scan', 'Ürünler': 'Products', 'Bildirim': 'Alerts', 'Bildirimler': 'Notifications',
     'Profil': 'Profile', 'Eczane Özeti': 'Pharmacy Summary', 'Stok & Satış': 'Stock & Sales', 'Ana gezinme': 'Main navigation',
