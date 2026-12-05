@@ -101,3 +101,46 @@ test('son aktif yonetici dusurulemez; sifre sifirlaninca acik oturum kapanir', a
   await admin.put(`/api/kullanicilar/${id}`, { ad_soyad: 'sifirlanan', rol: 'kasiyer', sube_id: 1, sifre: 'Sifirla2026x' });
   assert.equal((await c.get('/api/ilaclar?q=a')).status, 401, 'eski oturum kapandi');
 });
+
+test('miadi gecmis parti satilamaz; satis yalnizca miadi gecmemis partiden duser', async () => {
+  const ilac = (await admin.post('/api/ilaclar', { ad: 'Miad Testi', satis_fiyati: 10 })).data;
+  await admin.post(`/api/ilaclar/${ilac.id}/stok`, { tip: 'giris', adet: 3, parti_no: 'ESKI', skt: '2020-01-01' });
+  let r = await kasiyer.post('/api/satislar', { kalemler: [{ ilac_id: ilac.id, adet: 1 }] });
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /miadı geçmiş/);
+  assert.equal((await kasiyer.post('/api/satislar/onizleme', { kalemler: [{ ilac_id: ilac.id, adet: 1 }] })).status, 400);
+  await admin.post(`/api/ilaclar/${ilac.id}/stok`, { tip: 'giris', adet: 2, parti_no: 'YENI', skt: '2099-01-01' });
+  assert.equal((await kasiyer.post('/api/satislar', { kalemler: [{ ilac_id: ilac.id, adet: 3 }] })).status, 400, 'satilabilir 2 kutu var');
+  r = await kasiyer.post('/api/satislar', { kalemler: [{ ilac_id: ilac.id, adet: 2 }] });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const partiler = (await admin.get(`/api/ilaclar/${ilac.id}/partiler`)).data;
+  assert.equal(partiler.find((p) => p.parti_no === 'ESKI').miktar, 3, 'miadi gecmis partiye dokunulmadi');
+  assert.equal(partiler.find((p) => p.parti_no === 'YENI')?.miktar ?? 0, 0, 'satis yeni partiden dustu');
+});
+
+test('kasiyer veresiye limitini degistiremez, depo iade maliyetlerini goremez; CSV formul calistirmaz', async () => {
+  const m = (await admin.post('/api/musteriler', { ad_soyad: '=HYPERLINK("http://x","tikla")', veresiye_limiti: 100 })).data;
+  const guncel = { ad_soyad: m.ad_soyad, telefon: '0555' };
+  assert.equal((await kasiyer.put(`/api/musteriler/${m.id}`, { ...guncel, veresiye_limiti: null })).status, 403);
+  assert.equal((await kasiyer.put(`/api/musteriler/${m.id}`, { ...guncel, veresiye_limiti: 99999 })).status, 403);
+  assert.equal((await kasiyer.put(`/api/musteriler/${m.id}`, { ...guncel, veresiye_limiti: 100 })).status, 200, 'limit ayniysa diger alanlar guncellenir');
+  assert.equal((await admin.put(`/api/musteriler/${m.id}`, { ...guncel, veresiye_limiti: 250 })).data.veresiye_limiti, 250);
+  assert.equal((await kasiyer.get('/api/depo-iade/adaylar')).status, 403);
+  assert.equal((await admin.get('/api/depo-iade/adaylar')).status, 200);
+  const csv = (await admin.get('/api/musteriler/disa-aktar')).data;
+  assert.ok(csv.includes("'=HYPERLINK"), 'formul metne cevrildi');
+  assert.ok(!/(^|;)=HYPERLINK/m.test(csv));
+});
+
+test('bozuk veri 500 yerine anlasilir hata doner; kullanilan tedarikci silinemez', async () => {
+  assert.equal((await admin.post('/api/satislar', { kalemler: [null] })).status, 400);
+  assert.equal((await admin.post('/api/ilaclar', { ad: ['x'], satis_fiyati: 1 })).status, 400);
+  assert.equal((await admin.post('/api/takip/raporlar', { musteri_id: { $ne: 1 } })).status, 400);
+  assert.equal((await admin.get('/api/raporlar/en-cok-satan?limit=1e99')).status, 200);
+  const t = (await admin.post('/api/tedarikciler', { firma_adi: 'Silinemez Depo' })).data;
+  const s = await admin.post('/api/siparisler', { tedarikci_id: t.id, kalemler: [{ ilac_id: 1, istenen_adet: 1 }] });
+  assert.equal(s.status, 201, JSON.stringify(s.data));
+  const sil = await admin.del(`/api/tedarikciler/${t.id}`);
+  assert.equal(sil.status, 409);
+  assert.match(sil.data.error, /kullanıldığı için/);
+});

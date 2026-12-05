@@ -153,17 +153,49 @@ function caSertifikasi() {
   return durumBilgisi.ca_dosyasi && fs.existsSync(durumBilgisi.ca_dosyasi) ? fs.readFileSync(durumBilgisi.ca_dosyasi, 'utf8') : null;
 }
 
-// HTTP'den gelen sayfa isteklerini HTTPS'e yonlendirir. API cagrilari, Eczam telefon uygulamasi
-// (eski surumler http adresine bagli), sicaklik sensorleri ve sertifika indirme HTTP'de calismaya devam eder.
+// HTTP'den gelen sayfa isteklerini HTTPS'e yonlendirir. Sertifikayi kurmamis cihazlar (telefon, musteri
+// ekrani tableti) uyari ekraninda takilmasin diye yonlendirme ayarlidir:
+//   'yerel'  (varsayilan): yalnizca sunucu bilgisayarinin kendisi ve sertifika oraya kurulduysa
+//   'hepsi'  : tum cihazlarin tarayici sayfalari (sertifika her cihaza kurulduktan sonra secilir)
+//   'kapali' : yonlendirme yok
+// API cagrilari, Eczam telefon uygulamasi, sensorler ve sertifika indirme her zaman HTTP'de de calisir.
+const YONLENDIRME_MODLARI = ['yerel', 'hepsi', 'kapali'];
+const YEREL_ADRESLER = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+let modOnbellek = { zaman: 0, mod: 'yerel' };
+function yonlendirmeModu() {
+  if (process.env.ECZAM_HTTP_YONLENDIR === '0') return 'kapali';
+  if (Date.now() - modOnbellek.zaman > 5000) {
+    let mod = 'yerel';
+    try {
+      const kayitli = require('./db').ayarOku('https_yonlendirme');
+      if (YONLENDIRME_MODLARI.includes(kayitli)) mod = kayitli;
+    } catch {
+      mod = 'yerel';
+    }
+    modOnbellek = { zaman: Date.now(), mod };
+  }
+  return modOnbellek.mod;
+}
+function yonlendirmeAyarla(mod) {
+  if (!YONLENDIRME_MODLARI.includes(mod)) return false;
+  require('./db').ayarYaz('https_yonlendirme', mod);
+  modOnbellek = { zaman: Date.now(), mod };
+  return true;
+}
+// Windows baslaticisi sertifikayi sunucu bilgisayarina kurunca bu isaret dosyasini birakir
+const yereldeKurulu = () => Boolean(durumBilgisi.ca_dosyasi) && fs.existsSync(path.join(path.dirname(durumBilgisi.ca_dosyasi), 'ca-kuruldu'));
+
 function httpYonlendirici(httpsPort) {
   return (req, res, next) => {
     const ua = req.get('user-agent') || '';
     const sayfaMi = (req.method === 'GET' || req.method === 'HEAD') && !req.path.startsWith('/api/') && req.path !== '/eczam-ca.crt';
-    if (!sayfaMi || /EczamApp/.test(ua) || process.env.ECZAM_HTTP_YONLENDIR === '0') return next();
+    if (!sayfaMi || /EczamApp/.test(ua)) return next();
+    const mod = yonlendirmeModu();
+    if (mod === 'kapali') return next();
+    if (mod === 'yerel' && !(YEREL_ADRESLER.has(req.socket.remoteAddress) && (durumBilgisi.ozel_sertifika || yereldeKurulu()))) return next();
     const host = String(req.hostname || 'localhost').replace(/[^a-zA-Z0-9.-]/g, '');
-    const hedefHost = host.includes(':') ? `[${host}]` : host;
-    res.redirect(302, `https://${hedefHost}${Number(httpsPort) === 443 ? '' : ':' + Number(httpsPort)}${req.originalUrl}`);
+    res.redirect(302, `https://${host}${Number(httpsPort) === 443 ? '' : ':' + Number(httpsPort)}${req.originalUrl}`);
   };
 }
 
-module.exports = { sertifikaHazirla, durum, durumAyarla, caSertifikasi, httpYonlendirici, yerelAdlar, httpsKapaliMi };
+module.exports = { sertifikaHazirla, durum, durumAyarla, caSertifikasi, httpYonlendirici, yerelAdlar, httpsKapaliMi, yonlendirmeModu, yonlendirmeAyarla, YONLENDIRME_MODLARI };

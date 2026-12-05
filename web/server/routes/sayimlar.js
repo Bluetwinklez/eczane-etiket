@@ -2,6 +2,11 @@ const express = require('express');
 const { db } = require('../db');
 const { sqlTurkceKucuk } = require('../aramaMetni');
 const { partiGiris, partiCikis } = require('../partiler');
+const { subeErisimi } = require('../subeErisim');
+const { karekodCoz } = require('../karekod');
+const { gtinAnahtar } = require('../its');
+const { itsListesiCoz } = require('./its');
+const { sendCsv } = require('../export');
 const { URUN_TIPLERI } = require('../sabitler');
 
 const router = express.Router();
@@ -16,9 +21,7 @@ function sayimGetir(id, req) {
        WHERE s.id = ?`
     )
     .get(id);
-  if (!sayim) return null;
-  if (req.user.rol !== 'admin' && sayim.sube_id !== req.user.sube_id) return null;
-  return sayim;
+  return subeErisimi(req, sayim) ? sayim : null;
 }
 
 // Kapsam: { kategori } veya { urun_tipi } ya da bos (tum urunler)
@@ -45,7 +48,7 @@ function kapsamSorgusu(sayim) {
 
 router.get('/', (req, res) => {
   let sql = `
-    SELECT s.*, u.ad_soyad AS kullanici_adi,
+    SELECT s.id, s.sube_id, s.kullanici_id, s.durum, s.kapsam, s.aciklama, s.baslangic, s.bitis, s.tur, u.ad_soyad AS kullanici_adi,
            (SELECT COUNT(*) FROM sayim_kalemleri k WHERE k.sayim_id = s.id) AS sayilan_urun,
            (SELECT COUNT(*) FROM sayim_kalemleri k WHERE k.sayim_id = s.id AND k.fark != 0) AS farkli_urun,
            (SELECT COALESCE(SUM(k.fark * i.alis_fiyati), 0) FROM sayim_kalemleri k JOIN ilaclar i ON i.id = k.ilac_id
@@ -53,11 +56,9 @@ router.get('/', (req, res) => {
     FROM sayimlar s
     LEFT JOIN kullanicilar u ON u.id = s.kullanici_id
     WHERE 1=1`;
-  const params = [];
-  if (req.user.rol !== 'admin') {
-    sql += ' AND s.sube_id = ?';
-    params.push(req.user.sube_id);
-  }
+  const sube = req.user.rol === 'admin' && req.query.sube_id ? Number(req.query.sube_id) : req.user.sube_id;
+  sql += ' AND s.sube_id = ?';
+  const params = [sube];
   sql += ' ORDER BY s.id DESC LIMIT 100';
   res.json(db.prepare(sql).all(...params));
 });
@@ -66,6 +67,8 @@ router.post('/', (req, res) => {
   const acik = db.prepare("SELECT id FROM sayimlar WHERE sube_id = ? AND durum = 'acik'").get(req.user.sube_id);
   if (acik) return res.status(409).json({ error: `Bu şubede zaten açık bir sayım var (#${acik.id})` });
 
+  const tur = req.body.tur ?? 'adet';
+  if (!['adet', 'karekod'].includes(tur)) return res.status(400).json({ error: 'Geçersiz sayım türü' });
   const kapsam = {};
   if (req.body.kategori) kapsam.kategori = String(req.body.kategori);
   if (req.body.urun_tipi) {
@@ -75,8 +78,8 @@ router.post('/', (req, res) => {
     kapsam.urun_tipi = req.body.urun_tipi;
   }
   const info = db
-    .prepare('INSERT INTO sayimlar (sube_id, kullanici_id, kapsam, aciklama) VALUES (?, ?, ?, ?)')
-    .run(req.user.sube_id, req.user.id, Object.keys(kapsam).length ? JSON.stringify(kapsam) : null, req.body.aciklama || null);
+    .prepare('INSERT INTO sayimlar (sube_id, kullanici_id, kapsam, aciklama, tur) VALUES (?, ?, ?, ?, ?)')
+    .run(req.user.sube_id, req.user.id, Object.keys(kapsam).length ? JSON.stringify(kapsam) : null, req.body.aciklama || null, tur);
   res.status(201).json(db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(info.lastInsertRowid));
 });
 
@@ -107,7 +110,93 @@ router.get('/:id', (req, res) => {
     FROM (${temel.sql})`
   ).get(...temel.params);
   const toplam = sayfali ? db.prepare(`SELECT COUNT(*) AS n FROM (${gorunenSql})`).get(...gorunenParametreler).n : urunler.length;
-  res.json({ ...sayim, kapsam: sayim.kapsam ? JSON.parse(sayim.kapsam) : null, urunler, ozet, toplam });
+  res.json({ ...sayim, its_stok_listesi: undefined, its_listesi_var: Boolean(sayim.its_stok_listesi), kapsam: sayim.kapsam ? JSON.parse(sayim.kapsam) : null, urunler, ozet, toplam });
+});
+
+router.put('/:id/karekod', (req, res) => {
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  const giris = req.body.karekodlar;
+  if (!Array.isArray(giris) || !giris.length || giris.length > 500 ||
+      giris.some((k) => typeof k !== 'string' || !k.length || k.length > 240)) {
+    return res.status(400).json({ error: 'En fazla 500 karekod içeren bir liste gönderin' });
+  }
+  const kodlar = giris.map(karekodCoz);
+  if (kodlar.some((k) => !k?.seri_no)) return res.status(400).json({ error: 'Seri numaralı ilaç karekodu gerekli' });
+  const kapali = sayim.durum !== 'acik';
+  if (kapali) return res.status(409).json({ error: 'Sayım kapanmış' });
+  const { sql, params } = kapsamSorgusu(sayim);
+  const ilacBul = db.prepare(sql + " AND ltrim(i.barkod, '0') = ? ORDER BY i.id LIMIT 1");
+  const hazir = kodlar.map((k) => ({ ...k, gtin: gtinAnahtar(k.gtin) })).map((k) => ({ ...k, ilac: ilacBul.get(...params, k.gtin) }));
+  if (hazir.some((k) => !k.ilac)) return res.status(400).json({ error: 'Ürün bu sayımın kapsamında değil veya katalogda yok' });
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (db.prepare('SELECT durum FROM sayimlar WHERE id = ?').get(sayim.id)?.durum !== 'acik') {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: 'Sayım kapanmış' });
+    }
+    const ekle = db.prepare(`INSERT INTO sayim_karekodlari (sayim_id, gtin, seri_no, parti_no, skt, ilac_id, kullanici_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sayim_id, gtin, seri_no) DO NOTHING`);
+    const artir = db.prepare(`INSERT INTO sayim_kalemleri (sayim_id, ilac_id, sayilan) VALUES (?, ?, 1)
+      ON CONFLICT(sayim_id, ilac_id) DO UPDATE SET sayilan = sayilan + 1 RETURNING sayilan`);
+    const oku = db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?');
+    const sonuclar = hazir.map((k) => {
+      const yeni = Boolean(ekle.run(sayim.id, k.gtin, k.seri_no, k.parti_no, k.skt, k.ilac.id, req.user.id).changes);
+      const kSatir = (yeni ? artir : oku).get(sayim.id, k.ilac.id);
+      return { ilac_id: k.ilac.id, ilac_adi: k.ilac.ad, skt: k.skt, sayilan: kSatir?.sayilan ?? 0, zaten_sayildi: !yeni };
+    });
+    db.prepare("UPDATE sayimlar SET tur = 'karekod' WHERE id = ?").run(sayim.id);
+    db.exec('COMMIT');
+    res.json({ eklenen: sonuclar.filter((k) => !k.zaten_sayildi).length, zaten_sayildi: sonuclar.filter((k) => k.zaten_sayildi).length, sonuclar });
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+});
+
+const ITS_DURUMLARI = { eslesen: 'Eşleşen', rafta_var: 'Rafta var, İTS’de yok', its_var: 'İTS’de var, rafta yok' };
+
+function seriKarsilastir(sayim, liste) {
+  const { sql, params } = kapsamSorgusu(sayim);
+  const katalog = new Map(db.prepare(sql + ' AND i.barkod IS NOT NULL').all(...params).map((u) => [gtinAnahtar(u.barkod), u.ad]));
+  const raf = db.prepare('SELECT gtin, seri_no, parti_no, skt FROM sayim_karekodlari WHERE sayim_id = ? ORDER BY id').all(sayim.id);
+  const anahtar = (k) => JSON.stringify([k.gtin, k.seri_no]);
+  const its = new Map(liste.filter((k) => !sayim.kapsam || katalog.has(k.gtin)).map((k) => [anahtar(k), k]));
+  const sonuc = { eslesen: [], rafta_var: [], its_var: [], kapsam_disi: liste.length - its.size };
+  for (const k of raf) {
+    const durum = its.delete(anahtar(k)) ? 'eslesen' : 'rafta_var';
+    sonuc[durum].push({ ...k, ilac_adi: katalog.get(k.gtin) || null });
+  }
+  for (const k of its.values()) sonuc.its_var.push({ ...k, ilac_adi: katalog.get(k.gtin) || null });
+  return sonuc;
+}
+
+router.post('/:id/its-karsilastir', (req, res) => {
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  if (sayim.tur !== 'karekod' || sayim.durum === 'iptal') return res.status(400).json({ error: 'Karşılaştırma için geçerli bir karekod sayımı gerekli' });
+  if (typeof req.body.metin !== 'string') return res.status(400).json({ error: 'İTS stok dosyası gerekli' });
+  const cozum = itsListesiCoz(req.body.metin, { seriGerekli: true });
+  if (cozum.hata) return res.status(400).json({ error: cozum.hata });
+  db.prepare('UPDATE sayimlar SET its_stok_listesi = ? WHERE id = ?').run(JSON.stringify(cozum.kodlar), sayim.id);
+  res.json(seriKarsilastir(sayim, cozum.kodlar));
+});
+
+router.get('/:id/its-karsilastir', (req, res) => {
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  if (!sayim.its_stok_listesi || sayim.durum === 'iptal') return res.status(404).json({ error: 'Karşılaştırma dosyası bulunamadı' });
+  const sonuc = seriKarsilastir(sayim, JSON.parse(sayim.its_stok_listesi));
+  if (req.query.format !== 'csv') return res.json(sonuc);
+  const csvMetni = (v) => /^[\s]*[=+@-]/.test(v || '') ? "'" + v : v;
+  const satirlar = Object.entries(ITS_DURUMLARI).flatMap(([alan, durum]) => sonuc[alan].map((k) => ({
+    ...k, durum, ilac_adi: csvMetni(k.ilac_adi), seri_no: csvMetni(k.seri_no), parti_no: csvMetni(k.parti_no)
+  })));
+  sendCsv(res, `sayim-its-${sayim.id}.csv`, satirlar, [
+    { alan: 'durum', baslik: 'Durum' }, { alan: 'ilac_adi', baslik: 'Ürün' }, { alan: 'gtin', baslik: 'GTIN' },
+    { alan: 'seri_no', baslik: 'Seri no' }, { alan: 'parti_no', baslik: 'Parti no' }, { alan: 'skt', baslik: 'SKT' }
+  ]);
 });
 
 // Sayilan adedi yazar; arti: true ise mevcut sayima ekler (barkod okutma)
@@ -120,6 +209,9 @@ router.put('/:id/kalemler', (req, res) => {
   const kapsam = kapsamSorgusu(sayim);
   if (!db.prepare(kapsam.sql + ' AND i.id=?').get(...kapsam.params, ilacId)) {
     return res.status(400).json({ error: 'Ürün bu sayımın kapsamında değil' });
+  }
+  if (db.prepare('SELECT 1 FROM sayim_karekodlari WHERE sayim_id = ? AND ilac_id = ? LIMIT 1').get(sayim.id, ilacId)) {
+    return res.status(409).json({ error: 'Seri numarasıyla sayılmış ürünü karekodla okutun' });
   }
   if (req.body.sayilan === null || req.body.sayilan === '') {
     db.prepare('DELETE FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?').run(sayim.id, ilacId);
@@ -182,7 +274,7 @@ router.post('/:id/tamamla', (req, res) => {
     db.exec('ROLLBACK');
     return res.status(500).json({ error: 'Sayım tamamlanamadı' });
   }
-  res.json(db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(sayim.id));
+  res.json({ ...db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(sayim.id), its_stok_listesi: undefined });
 });
 
 router.post('/:id/iptal', (req, res) => {
@@ -190,7 +282,7 @@ router.post('/:id/iptal', (req, res) => {
   if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
   if (sayim.durum !== 'acik') return res.status(400).json({ error: 'Sayım zaten kapanmış' });
   db.prepare("UPDATE sayimlar SET durum = 'iptal', bitis = datetime('now') WHERE id = ?").run(sayim.id);
-  res.json(db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(sayim.id));
+  res.json({ ...db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(sayim.id), its_stok_listesi: undefined });
 });
 
 module.exports = router;
