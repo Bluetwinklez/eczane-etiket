@@ -68,3 +68,31 @@ test('klavyeyle içeriğe geçilir, F9 odağı hapseder ve kasada satış yapıl
   await page.keyboard.press('Control+Enter');
   await expect(page.locator('#fis-icerik')).toContainText(/Parol 500mg/);
 });
+
+test('ekran değiştiğinde geç gelen yedek ayarı yanıtı yeni sayfayı etkilemez', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (hata) => hatalar.push(hata.message));
+  await girisYap(page.request, eczam);
+  let yanitVer;
+  const bekle = new Promise((resolve) => { yanitVer = resolve; });
+  let basladi;
+  const istekGeldi = new Promise((resolve) => { basladi = resolve; });
+  await page.route('**/api/yedekleme/bulut', async (route) => {
+    basladi();
+    await bekle;
+    await route.continue();
+  });
+  try {
+    await page.goto(eczam.base + '/#yedekleme');
+    await istekGeldi;
+    await page.locator('#nav a[data-key="veri-tasima"]').click();
+    await expect(page.locator('#vt-dosya')).toBeAttached();
+    const yanit = page.waitForResponse('**/api/yedekleme/bulut');
+    yanitVer();
+    expect((await yanit).ok()).toBeTruthy();
+    await page.waitForLoadState('networkidle');
+    expect(hatalar).toEqual([]);
+  } finally {
+    yanitVer();
+  }
+});

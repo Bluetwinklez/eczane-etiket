@@ -84,36 +84,37 @@
 
       const buluCiz = async () => {
         const b = await Api.get('/api/yedekleme/bulut');
-        document.getElementById('bu-klasor').value = b.klasor || '';
-        document.getElementById('bu-sakla').value = b.sakla || 30;
-        document.getElementById('bu-aktif').checked = b.aktif;
-        document.getElementById('bu-sifre-durum').textContent = b.sifre_var ? 'Şifre kayıtlı (değiştirmek için yenisini yazın)' : 'Şifre yok: yedek şifresiz (gzip) yazılır';
-        document.getElementById('bu-adaylar').innerHTML = b.adaylar.length
+        if (!container.isConnected) return;
+        container.querySelector('#bu-klasor').value = b.klasor || '';
+        container.querySelector('#bu-sakla').value = b.sakla || 30;
+        container.querySelector('#bu-aktif').checked = b.aktif;
+        container.querySelector('#bu-sifre-durum').textContent = b.sifre_var ? 'Şifre kayıtlı (değiştirmek için yenisini yazın)' : 'Şifre yok: yedek şifresiz (gzip) yazılır';
+        container.querySelector('#bu-adaylar').innerHTML = b.adaylar.length
           ? `<span class="form-ipucu" style="margin:0">Bulunan klasörler:</span>${b.adaylar.map((a) => `<button type="button" class="secondary" data-klasor="${UI.esc(a.yol)}">${UI.esc(a.ad)}</button>`).join('')}`
           : '<span class="form-ipucu" style="margin:0">Bu bilgisayarda OneDrive / Google Drive / Dropbox klasörü bulunamadı; programını kurup klasör yolunu yazın.</span>';
-        document.getElementById('bu-son').textContent = b.son ? `Son: ${UI.tarih(b.son.tarih)} · ${b.son.durum === 'tamam' ? b.son.dosya : 'HATA: ' + b.son.mesaj}` : '';
-        document.getElementById('bu-dosyalar').innerHTML = b.dosyalar.length
+        container.querySelector('#bu-son').textContent = b.son ? `Son: ${UI.tarih(b.son.tarih)} · ${b.son.durum === 'tamam' ? b.son.dosya : 'HATA: ' + b.son.mesaj}` : '';
+        container.querySelector('#bu-dosyalar').innerHTML = b.dosyalar.length
           ? `<small class="form-ipucu">Klasördeki yedekler: ${b.dosyalar.map((d) => `${UI.esc(d.dosya)} (${(d.boyut / 1024).toFixed(0)} KB)`).join(', ')}</small>`
           : '';
       };
-      document.getElementById('bu-adaylar').addEventListener('click', (e) => {
+      container.querySelector('#bu-adaylar').addEventListener('click', (e) => {
         const k = e.target.closest('[data-klasor]');
-        if (k) document.getElementById('bu-klasor').value = k.dataset.klasor;
+        if (k) container.querySelector('#bu-klasor').value = k.dataset.klasor;
       });
-      document.getElementById('bu-kaydet').addEventListener('click', async () => {
+      container.querySelector('#bu-kaydet').addEventListener('click', async () => {
         try {
-          const govde = { klasor: document.getElementById('bu-klasor').value, sakla: Number(document.getElementById('bu-sakla').value), aktif: document.getElementById('bu-aktif').checked };
-          const sifre = document.getElementById('bu-sifre').value;
+          const govde = { klasor: container.querySelector('#bu-klasor').value, sakla: Number(container.querySelector('#bu-sakla').value), aktif: container.querySelector('#bu-aktif').checked };
+          const sifre = container.querySelector('#bu-sifre').value;
           if (sifre) govde.sifre = sifre;
           await Api.put('/api/yedekleme/bulut', govde);
-          document.getElementById('bu-sifre').value = '';
+          container.querySelector('#bu-sifre').value = '';
           UI.toast('Bulut yedeği ayarı kaydedildi', 'success');
           buluCiz();
         } catch (err) {
           UI.toast(err.message, 'error');
         }
       });
-      document.getElementById('bu-simdi').addEventListener('click', async () => {
+      container.querySelector('#bu-simdi').addEventListener('click', async () => {
         try {
           const r = await Api.post('/api/yedekleme/otomatik/simdi', {});
           if (!r.bulut) UI.toast('Yerel yedek alındı; bulut yedeği kapalı', 'error');
