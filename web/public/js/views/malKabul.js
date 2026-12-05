@@ -2,6 +2,7 @@
   let ilaclar = [];
   let satirlar = [];
   let faturaVkn = null; // e-faturadan gelen tedarikci vergi no (kayitta tedarikciye islenir)
+  let faturaId = null; // Alis Faturalari ekranindan gelen fatura (kayitta mal kabule baglanir)
 
   function birimMaliyet(s) {
     const adet = Number(s.adet) || 0;
@@ -65,6 +66,7 @@
     async render(container) {
       satirlar = [];
       faturaVkn = null;
+      faturaId = null;
       const [tedarikciler, siparisler, gecmis] = await Promise.all([
         Api.get('/api/tedarikciler'),
         Api.get('/api/siparisler'),
@@ -204,6 +206,14 @@
       function eFaturaOnizle(v, tedarikciListesi) {
         const f = v.fatura;
         let kdvDahil = true;
+        // Katalogdaki alis (MF dahil birim maliyet) ile bu faturadaki birim maliyet karsilastirmasi
+        const degisim = (s, dahil) => {
+          if (!(s.onceki_alis > 0) || !(s.adet > 0)) return '-';
+          const yeni = ((dahil ? s.birim_fiyat_kdv_dahil : s.birim_fiyat_kdv_haric) * s.adet) / (s.adet + (s.mf || 0));
+          const y = ((yeni - s.onceki_alis) / s.onceki_alis) * 100;
+          const rozet = Math.abs(y) < 1 ? '' : ` <span class="badge ${y > 0 ? 'danger' : 'ok'}">${y > 0 ? '▲' : '▼'} %${Math.abs(Math.round(y * 10) / 10).toLocaleString('tr-TR')}</span>`;
+          return UI.tl(s.onceki_alis) + rozet;
+        };
         const ilacSecenek = (secili) => `<option value="">— eşleşmedi, atla —</option>${ilaclar.map((i) => `<option value="${i.id}" ${secili === i.id ? 'selected' : ''}>${UI.esc(i.ad)}</option>`).join('')}`;
         const modal = UI.openModal(`
           <h3 class="modal-genis">e-Fatura önizleme</h3>
@@ -214,11 +224,11 @@
               ${f.tedarikci.eslesen ? '' : `<button type="button" class="secondary" id="ef-ted-ekle" style="margin-top:6px">“${UI.esc(f.tedarikci.ad || '')}” tedarikçi olarak ekle</button>`}</div>
             <div><label>Alış fiyatı</label><select id="ef-fiyat"><option value="dahil">KDV dahil (cari borç fatura tutarıyla aynı olur)</option><option value="haric">KDV hariç</option></select></div>
           </div>
-          <div class="tablo-kaydir"><table><thead><tr><th>Faturadaki ürün</th><th>Barkod</th><th class="num">Adet</th><th class="num">MF</th><th class="num">Birim fiyat</th><th>Parti / SKT</th><th>Katalogdaki ürün</th></tr></thead>
+          <div class="tablo-kaydir"><table><thead><tr><th>Faturadaki ürün</th><th>Barkod</th><th class="num">Adet</th><th class="num">MF</th><th class="num">Birim fiyat</th><th class="num">Önceki alış</th><th>Parti / SKT</th><th>Katalogdaki ürün</th></tr></thead>
           <tbody>${v.satirlar
             .map(
               (s, i) => `<tr><td>${UI.esc(s.ad)}</td><td>${UI.esc(s.barkod || '-')}</td><td class="num">${s.adet}</td><td class="num">${s.mf || '-'}</td>
-                <td class="num ef-fiyat" data-i="${i}">${UI.tl(s.birim_fiyat_kdv_dahil)}</td><td>${UI.esc([s.parti_no, s.skt].filter(Boolean).join(' / ') || '-')}</td>
+                <td class="num ef-fiyat" data-i="${i}">${UI.tl(s.birim_fiyat_kdv_dahil)}</td><td class="num ef-degisim" data-i="${i}">${degisim(s, true)}</td><td>${UI.esc([s.parti_no, s.skt].filter(Boolean).join(' / ') || '-')}</td>
                 <td><select data-ef="${i}" style="max-width:260px">${ilacSecenek(s.ilac_id)}</select>
                   ${!s.ilac_id && s.titck ? `<br><button type="button" class="secondary" data-ef-titck="${i}" style="margin-top:4px">TİTCK'dan kataloğa ekle</button>` : ''}
                   ${s.ilac_id && s.eslesme === 'ad' ? '<br><small class="form-ipucu">adla eşleşti, kontrol edin</small>' : ''}</td></tr>`
@@ -232,6 +242,7 @@
             const s = v.satirlar[Number(td.dataset.i)];
             td.textContent = UI.tl(kdvDahil ? s.birim_fiyat_kdv_dahil : s.birim_fiyat_kdv_haric);
           });
+          modal.querySelectorAll('.ef-degisim').forEach((td) => (td.innerHTML = degisim(v.satirlar[Number(td.dataset.i)], kdvDahil)));
         });
         const tedEkle = modal.querySelector('#ef-ted-ekle');
         if (tedEkle) {
@@ -285,6 +296,7 @@
           document.getElementById('mk-fatura').value = f.no || '';
           if (f.tarih) document.getElementById('mk-tarih').value = f.tarih;
           faturaVkn = f.tedarikci.vkn || null;
+          faturaId = v.fatura_id || null;
           satirlariCiz();
           UI.closeModal(modal);
           const atlanan = v.satirlar.length - yeni.length;
@@ -305,17 +317,63 @@
             fatura_tarihi: document.getElementById('mk-tarih').value || null,
             alis_fiyati_guncelle: document.getElementById('mk-alis-guncelle').checked,
             tedarikci_vkn: faturaVkn,
+            fatura_id: faturaId,
             kalemler: satirlar.map((s) => ({ ...s, adet: Number(s.adet), mf: Number(s.mf) || 0, alis_fiyati: Number(s.alis_fiyati) }))
           });
           UI.toast(`Mal kabul #${k.id} kaydedildi, stoğa işlendi`, 'success');
-          view.render(container);
+          await view.render(container);
+          if (k.fiyat_onerileri && k.fiyat_onerileri.length) fiyatOnerisiGoster(k.fiyat_onerileri);
         } catch (err) {
           UI.toast(err.message, 'error');
         }
       });
       container.querySelectorAll('[data-detay]').forEach((b) => b.addEventListener('click', () => detayGoster(Number(b.dataset.detay))));
+
+      // Alis Faturalari ekranindan "Stoga al": faturanin satirlari onizlemeyle acilir
+      let bekleyenFatura = null;
+      try {
+        bekleyenFatura = Number(sessionStorage.getItem('eczam:fatura-stok')) || null;
+        sessionStorage.removeItem('eczam:fatura-stok');
+      } catch {
+        /* sessionStorage yok */
+      }
+      if (bekleyenFatura) {
+        try {
+          eFaturaOnizle(await Api.get(`/api/faturalar/${bekleyenFatura}/mal-kabul-onizleme`), tedarikciler);
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      }
     }
   };
+
+  // Alis fiyati degisen urunlerde satis fiyati onerisi (mevcut marj korunur)
+  function fiyatOnerisiGoster(liste) {
+    const m = UI.openModal(`
+      <h3 class="modal-genis">💹 Alış fiyatı değişen ürünler</h3>
+      <p class="form-ipucu" style="margin-top:0">Önerilen satış fiyatı, ürünün mevcut kâr oranını koruyacak şekilde hesaplandı (0,50 TL'ye yuvarlandı). İstediklerinizi seçip düzeltebilirsiniz.</p>
+      <div class="tablo-kaydir"><table><thead><tr><th></th><th>Ürün</th><th class="num">Eski alış</th><th class="num">Yeni alış</th><th class="num">Değişim</th><th class="num">Satış</th><th>Yeni satış</th></tr></thead><tbody>
+      ${liste
+        .map(
+          (o, i) => `<tr><td><input type="checkbox" data-sec="${i}" ${o.onerilen_satis && o.degisim_yuzde > 0 ? 'checked' : ''} style="width:auto" /></td><td>${UI.esc(o.ad)}</td><td class="num">${UI.tl(o.eski_alis)}</td><td class="num">${UI.tl(o.yeni_alis)}</td>
+            <td class="num"><span class="badge ${o.degisim_yuzde > 0 ? 'danger' : 'ok'}">${o.degisim_yuzde > 0 ? '+' : ''}%${o.degisim_yuzde.toLocaleString('tr-TR')}</span></td><td class="num">${UI.tl(o.satis_fiyati)}</td>
+            <td><input type="number" step="0.01" min="0" data-fiyat="${i}" value="${o.onerilen_satis ?? ''}" style="width:100px" /></td></tr>`
+        )
+        .join('')}</tbody></table></div>
+      <div class="modal-actions"><button class="secondary" data-action="kapat">Şimdilik değiştirme</button><button id="fo-uygula">Seçilenleri güncelle</button></div>`);
+    m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+    m.querySelector('#fo-uygula').addEventListener('click', async () => {
+      const fiyatlar = [...m.querySelectorAll('[data-sec]:checked')].map((c) => ({ ilac_id: liste[Number(c.dataset.sec)].ilac_id, satis_fiyati: Number(m.querySelector(`[data-fiyat="${c.dataset.sec}"]`).value) }));
+      if (!fiyatlar.length) return UI.closeModal(m);
+      try {
+        const r = await Api.post('/api/mal-kabul/satis-fiyatlari', { fiyatlar });
+        UI.toast(`${r.guncellenen} ürünün satış fiyatı güncellendi`, 'success');
+        UI.closeModal(m);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
+  }
 
   Views.malKabul = view;
 })();

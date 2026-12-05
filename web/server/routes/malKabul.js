@@ -60,8 +60,11 @@ router.post('/e-fatura', express.raw({ type: () => true, limit: '10mb' }), (req,
   } catch (err) {
     return res.status(400).json({ error: 'e-Fatura okunamadı: ' + err.message });
   }
-  const { fatura, satirlar, uyarilar } = sonuc;
+  res.json(onizlemeHazirla(sonuc, req.user.sube_id));
+});
 
+// e-Fatura ya da taranan faturadan gelen satirlari katalog, tedarikci ve mukerrer kontrolune gore hazirlar
+function onizlemeHazirla({ fatura, satirlar, uyarilar }, subeId, faturaId = null) {
   // Tedarikci: once vergi no, sonra ad benzerligi (ilk iki kelime)
   const tedarikciler = db.prepare('SELECT id, firma_adi, vergi_no FROM tedarikciler').all();
   const vkn = (fatura.tedarikci.vkn || '').replace(/\D/g, '');
@@ -73,11 +76,11 @@ router.post('/e-fatura', express.raw({ type: () => true, limit: '10mb' }), (req,
   fatura.tedarikci.eslesen = ted ? { id: ted.id, firma_adi: ted.firma_adi, vkn_ile: Boolean(vkn && ted.vergi_no === vkn) } : null;
 
   const mukerrer = fatura.no
-    ? db.prepare('SELECT id, tarih FROM mal_kabulleri WHERE sube_id = ? AND fatura_no = ? AND (? IS NULL OR tedarikci_id = ?)').get(req.user.sube_id, fatura.no, ted ? ted.id : null, ted ? ted.id : null)
+    ? db.prepare('SELECT id, tarih FROM mal_kabulleri WHERE sube_id = ? AND fatura_no = ? AND (? IS NULL OR tedarikci_id = ?)').get(subeId, fatura.no, ted ? ted.id : null, ted ? ted.id : null)
     : null;
   if (mukerrer) uyarilar.unshift(`Bu fatura (${fatura.no}) daha önce mal kabul #${mukerrer.id} ile işlenmiş.`);
 
-  const katalog = db.prepare("SELECT id, ad, barkod, alis_fiyati FROM ilaclar").all();
+  const katalog = db.prepare('SELECT id, ad, barkod, alis_fiyati, satis_fiyati FROM ilaclar').all();
   const barkodla = new Map(katalog.filter((i) => i.barkod).map((i) => [gtinAnahtar(i.barkod), i]));
   const adla = new Map(katalog.map((i) => [sadelestir(i.ad), i]));
   const titckBul = db.prepare('SELECT barkod, ad, durum FROM titck_ilaclar WHERE barkod = ?');
@@ -87,9 +90,59 @@ router.post('/e-fatura', express.raw({ type: () => true, limit: '10mb' }), (req,
     s.ilac_adi = ilac ? ilac.ad : null;
     s.eslesme = ilac ? (s.barkod && barkodla.get(gtinAnahtar(s.barkod)) ? 'barkod' : 'ad') : null;
     s.onceki_alis = ilac ? ilac.alis_fiyati : null;
+    s.satis_fiyati = ilac ? ilac.satis_fiyati : null;
     s.titck = !ilac && s.barkod ? titckBul.get(s.barkod.padStart(13, '0').slice(-13)) || titckBul.get(s.barkod) || null : null;
   }
-  res.json({ fatura, satirlar, uyarilar, mukerrer: mukerrer ? mukerrer.id : null, ozet: { satir: satirlar.length, eslesen: satirlar.filter((s) => s.ilac_id).length } });
+  return { fatura, satirlar, uyarilar, mukerrer: mukerrer ? mukerrer.id : null, fatura_id: faturaId, ozet: { satir: satirlar.length, eslesen: satirlar.filter((s) => s.ilac_id).length } };
+}
+
+// Alis fiyati %1'den fazla degisen urunler icin satis fiyati onerisi (mevcut kar marjini korunur)
+function fiyatOnerileri(hazir) {
+  const goruldu = new Set();
+  const sonuc = [];
+  for (const k of hazir) {
+    if (goruldu.has(k.ilac.id)) continue;
+    goruldu.add(k.ilac.id);
+    const eski = Number(k.ilac.alis_fiyati) || 0;
+    const yeni = k.birim;
+    if (!(eski > 0) || !(yeni > 0) || Math.abs(yeni - eski) / eski < 0.01) continue;
+    const satis = Number(k.ilac.satis_fiyati) || 0;
+    // Marj korunur, fiyat 0,50 TL'ye yuvarlanir
+    const onerilen = satis > 0 ? Math.max(yeni, Math.round(((satis * yeni) / eski) * 2) / 2) : null;
+    sonuc.push({ ilac_id: k.ilac.id, ad: k.ilac.ad, eski_alis: eski, yeni_alis: yeni, degisim_yuzde: yuvarla(((yeni - eski) / eski) * 100), satis_fiyati: satis, onerilen_satis: onerilen });
+  }
+  return sonuc;
+}
+
+// Onerilen satis fiyatlarini uygula (fiyat gecmisine yazilir)
+router.post('/satis-fiyatlari', (req, res) => {
+  const liste = Array.isArray(req.body && req.body.fiyatlar) ? req.body.fiyatlar : [];
+  if (!liste.length) return res.status(400).json({ error: 'Güncellenecek fiyat yok' });
+  const bul = db.prepare('SELECT id, satis_fiyati FROM ilaclar WHERE id = ?');
+  const guncelle = db.prepare('UPDATE ilaclar SET satis_fiyati = ? WHERE id = ?');
+  const gecmis = db.prepare('INSERT INTO fiyat_gecmisi (ilac_id, eski_fiyat, yeni_fiyat) VALUES (?, ?, ?)');
+  for (const f of liste) {
+    const fiyat = Number(f.satis_fiyati);
+    if (!bul.get(Number(f.ilac_id))) return res.status(404).json({ error: `Ürün bulunamadı: ${f.ilac_id}` });
+    if (!Number.isFinite(fiyat) || fiyat <= 0) return res.status(400).json({ error: 'Satış fiyatı geçersiz' });
+  }
+  db.exec('BEGIN');
+  try {
+    let adet = 0;
+    for (const f of liste) {
+      const u = bul.get(Number(f.ilac_id));
+      const fiyat = yuvarla(Number(f.satis_fiyati));
+      if (fiyat === u.satis_fiyati) continue;
+      guncelle.run(fiyat, u.id);
+      gecmis.run(u.id, u.satis_fiyati, fiyat);
+      adet += 1;
+    }
+    db.exec('COMMIT');
+    res.json({ guncellenen: adet });
+  } catch {
+    db.exec('ROLLBACK');
+    res.status(500).json({ error: 'Fiyatlar güncellenemedi' });
+  }
 });
 
 router.get('/:id', (req, res) => {
@@ -102,6 +155,13 @@ router.get('/:id', (req, res) => {
 
 router.post('/', (req, res) => {
   const { tedarikci_id, siparis_id, fatura_no, fatura_tarihi } = req.body;
+  // Alis Faturalari ekranindan (taranan / XML fatura) gelen kabul: fatura kaydina baglanir
+  const faturaId = req.body.fatura_id ? Number(req.body.fatura_id) : null;
+  if (faturaId) {
+    const ft = db.prepare('SELECT id, mal_kabul_id FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, req.user.sube_id);
+    if (!ft) return res.status(404).json({ error: 'Fatura bulunamadı' });
+    if (ft.mal_kabul_id) return res.status(409).json({ error: `Bu fatura zaten mal kabul #${ft.mal_kabul_id} ile stoğa alındı` });
+  }
   const alisGuncelle = req.body.alis_fiyati_guncelle !== false;
   const subeId = req.user.sube_id;
 
@@ -123,7 +183,7 @@ router.post('/', (req, res) => {
   if (!kalemler.length) return res.status(400).json({ error: 'En az bir kalem girin' });
   const hazir = [];
   for (const k of kalemler) {
-    const ilac = db.prepare('SELECT id, ad, barkod FROM ilaclar WHERE id = ?').get(Number(k.ilac_id));
+    const ilac = db.prepare('SELECT id, ad, barkod, alis_fiyati, satis_fiyati FROM ilaclar WHERE id = ?').get(Number(k.ilac_id));
     if (!ilac) return res.status(404).json({ error: `Ürün bulunamadı: ${k.ilac_id}` });
     const adet = Number(k.adet);
     const mf = Number(k.mf || 0);
@@ -189,6 +249,7 @@ router.post('/', (req, res) => {
     if (tedarikci_id && /^\d{10,11}$/.test(vknYeni)) {
       db.prepare("UPDATE tedarikciler SET vergi_no = ? WHERE id = ? AND (vergi_no IS NULL OR vergi_no = '')").run(vknYeni, tedarikci_id);
     }
+    if (faturaId) db.prepare('UPDATE faturalar SET mal_kabul_id = ? WHERE id = ?').run(kabulId, faturaId);
     if (siparis) {
       db.prepare("UPDATE siparisler SET durum = 'teslim_alindi', teslim_tarihi = datetime('now') WHERE id = ?").run(siparis.id);
     }
@@ -204,7 +265,7 @@ router.post('/', (req, res) => {
       ).run(tedarikci.id, subeId, toplam, fatura_no || null, belgeTarihi, vade, `Mal kabul #${kabulId}`, kabulId, req.user.id);
     }
     db.exec('COMMIT');
-    res.status(201).json(kabulGetir(kabulId));
+    res.status(201).json({ ...kabulGetir(kabulId), fiyat_onerileri: fiyatOnerileri(hazir) });
   } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'Mal kabul kaydedilemedi' });
@@ -212,3 +273,4 @@ router.post('/', (req, res) => {
 });
 
 module.exports = router;
+module.exports.onizlemeHazirla = onizlemeHazirla;
