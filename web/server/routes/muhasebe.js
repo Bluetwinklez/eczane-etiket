@@ -389,6 +389,27 @@ const OZET_ETIKETLERI = [
 ];
 
 // ---- Rotalar ----
+router.get('/aylik-paket/kolonlar', (req, res) => {
+  res.json(require('../muhasebePaketi').PAKET_KOLONLARI);
+});
+
+router.post('/aylik-paket', async (req, res) => {
+  const { ay, esleme = {} } = req.body;
+  if (typeof ay !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(ay) || ay.startsWith('0000')) {
+    return res.status(400).json({ error: 'Geçerli bir ay seçin.' });
+  }
+  const sube = subeOku(req);
+  if (!db.prepare('SELECT id FROM subeler WHERE id = ?').get(sube ?? null)) {
+    return res.status(404).json({ error: 'Şube bulunamadı' });
+  }
+  const { kolonlariDogrula, paketOlustur } = require('../muhasebePaketi');
+  const kolonlar = kolonlariDogrula(esleme);
+  if (!kolonlar) return res.status(400).json({ error: 'Sütun eşlemesi geçersiz.' });
+  const zip = await paketOlustur(sube, ay, kolonlar);
+  res.set('Cache-Control', 'no-store');
+  res.attachment(`eczam-muhasebe-${ay}.zip`).send(zip);
+});
+
 router.get('/ozet', (req, res) => {
   const d = donemOku(req);
   if (d.hata) return res.status(400).json({ error: d.hata });
