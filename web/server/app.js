@@ -116,7 +116,11 @@ app.use(
 app.use('/api', require('./apiSinirlayici').sinirlayiciOlustur());
 // Fatura sayfa fotograflari kendi (daha buyuk) sinirlariyla routes/faturalar.js'te okunur
 const genelJson = express.json({ limit: '10mb' });
-app.use((req, res, next) => (req.method === 'POST' && req.path === '/api/faturalar' ? next() : genelJson(req, res, next)));
+app.use((req, res, next) => {
+  // Hasta istek formu kendi kucuk govde siniriyla routes/hastaIstek.js'te okunur
+  if (req.method === 'POST' && (req.path === '/api/faturalar' || req.path.startsWith('/api/hasta-istek/'))) return next();
+  genelJson(req, res, next);
+});
 app.use((req, res, next) => {
   req.body ??= {};
   next();
@@ -124,6 +128,8 @@ app.use((req, res, next) => {
 
 app.use(require('./demoSpaces'));
 app.use(require('./mobileIdempotency'));
+// Hasta formuna girilen kisisel bilgiler ve takip numarasi genel islem kaydina yazilmaz.
+app.use('/api/hasta-istek', require('./routes/hastaIstek'));
 app.use('/api', islemKaydiMiddleware);
 app.use('/api/medula-kopru', require('./routes/medulaKopru'));
 app.use('/api/auth', authRoutes);

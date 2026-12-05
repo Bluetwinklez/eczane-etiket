@@ -7,9 +7,11 @@
   };
 
   const view = {
-    async render(container) {
+    async render(container, ctx) {
+      const hastaYetkisi = ['admin', 'eczaci'].includes(ctx.user.rol);
       const musteriler = await Api.get('/api/musteriler');
       container.innerHTML = `
+        ${hastaYetkisi ? '<section class="card" id="ist-hasta-baglanti"></section>' : ''}
         <div class="card">
           <h3>Yeni İstek / Eksik Kaydı</h3>
           <form id="ist-form" class="form-grid">
@@ -41,6 +43,50 @@
       `;
 
       window.UrunSecici.kur(container);
+
+      const hastaKarti = container.querySelector('#ist-hasta-baglanti');
+      const hastaBaglantiCiz = (baglanti) => {
+        const url = new URL('/hasta-istek.html', location.origin);
+        url.hash = baglanti || '';
+        hastaKarti.innerHTML = `<h3>Hasta istek bağlantısı</h3>
+          <div class="toolbar">
+            ${baglanti ? `<a href="${UI.esc(url.href)}" target="_blank" rel="noopener noreferrer">Hasta sayfasını aç</a>
+              <button type="button" class="secondary" data-hasta-baglanti="kopyala">Bağlantıyı kopyala</button>
+              <button type="button" class="secondary" data-hasta-baglanti="yenile">Bağlantıyı yenile</button>
+              <button type="button" class="secondary" data-hasta-baglanti="kapat">Bağlantıyı kapat</button>`
+              : '<button type="button" data-hasta-baglanti="ac">Bağlantı oluştur</button>'}
+          </div>`;
+        hastaKarti.querySelectorAll('[data-hasta-baglanti]').forEach((dugme) => {
+          dugme.addEventListener('click', async () => {
+            try {
+              const eylem = dugme.dataset.hastaBaglanti;
+              if (eylem === 'kopyala') {
+                if (navigator.clipboard) await navigator.clipboard.writeText(url.href);
+                else window.prompt('Hasta istek bağlantısı', url.href);
+                return;
+              }
+              if (eylem === 'yenile' || eylem === 'kapat') {
+                if (!(await UI.confirmSil('Paylaşılan mevcut bağlantı kapanacak. Devam edilsin mi?'))) return;
+              }
+              const yol = '/api/istekler/hasta-baglantisi';
+              if (eylem === 'kapat') {
+                await Api.del(yol);
+                hastaBaglantiCiz(null);
+              } else {
+                const sonuc = await Api.post(yol);
+                hastaBaglantiCiz(sonuc.baglanti);
+              }
+            } catch (err) {
+              UI.toast(err.message, 'error');
+            }
+          });
+        });
+      };
+      if (hastaKarti) {
+        const durum = await Api.get('/api/istekler/hasta-baglantisi');
+        hastaBaglantiCiz(durum.baglanti);
+      }
+
       const form = document.getElementById('ist-form');
       const kayitsizGuncelle = () => form.querySelectorAll('.ist-kayitsiz').forEach((el) => (el.hidden = Boolean(form.musteri_id.value)));
       form.musteri_id.addEventListener('change', kayitsizGuncelle);
@@ -56,17 +102,18 @@
                 (i) => `<tr${i.stokta_var ? ' style="background:var(--accent-mint-bg)"' : ''}>
                   <td>${UI.tarih(i.tarih)}</td>
                   <td>${UI.esc(i.musteri_adi || '-')}${i.telefon ? `<br><small>${UI.esc(i.telefon)}</small>` : ''}</td>
-                  <td>${UI.esc(i.urun_adi)}</td>
+                  <td>${UI.esc(i.urun_adi)} ${i.kaynak === 'hasta' ? '<span class="badge muted">Hastadan</span>' : ''}</td>
                   <td class="num">${i.adet}</td>
                   <td>${i.ilac_id ? (i.stokta_var ? `<span class="badge ok">Stokta (${i.stok})</span>` : `<span class="badge muted">${i.stok}</span>`) : '<span class="badge muted">Katalogda yok</span>'}</td>
-                  <td>${DURUM[i.durum]}</td>
+                  <td>${i.hasta_onay_zamani && i.durum === 'bekliyor' ? '<span class="badge ok">Ürün hazır</span>' : DURUM[i.durum]}</td>
                   <td>${UI.esc(i.notlar || '')}</td>
                   <td class="actions-col">${
                     ['bekliyor', 'haber_verildi'].includes(i.durum)
-                      ? `${i.stokta_var ? EczamWA.dugme(i.telefon, EczamWA.SABLONLAR.urunGeldi({ ad: i.musteri_adi || '', urun: i.urun_adi })) : ''}
+                      ? `${i.kaynak === 'hasta' && !i.hasta_onay_zamani && hastaYetkisi ? `<button type="button" data-hasta-onay="${i.id}">Ürünü hazır işaretle</button>` : ''}
+                         ${(i.kaynak === 'hasta' ? i.hasta_onay_zamani : i.stokta_var) ? EczamWA.dugme(i.telefon, EczamWA.SABLONLAR.urunGeldi({ ad: i.musteri_adi || '', urun: i.urun_adi })) : ''}
                          ${i.musteri_id ? `<button class="secondary" data-haber="${i.id}">SMS ile haber ver</button>` : ''}
-                         ${i.durum === 'bekliyor' && !i.musteri_id ? `<button class="secondary" data-durum="haber_verildi" data-id="${i.id}">Arandı</button>` : ''}
-                         <button data-durum="teslim_edildi" data-id="${i.id}">Teslim edildi</button>
+                         ${i.durum === 'bekliyor' && !i.musteri_id && (i.kaynak !== 'hasta' || i.hasta_onay_zamani) ? `<button class="secondary" data-durum="haber_verildi" data-id="${i.id}">${i.kaynak === 'hasta' ? 'Haber verildi' : 'Arandı'}</button>` : ''}
+                         ${i.kaynak !== 'hasta' || i.hasta_onay_zamani ? `<button data-durum="teslim_edildi" data-id="${i.id}">Teslim edildi</button>` : ''}
                          <button class="secondary" data-durum="iptal" data-id="${i.id}">İptal</button>`
                       : ''
                   }</td>
@@ -101,8 +148,12 @@
       container.addEventListener('click', async (e) => {
         const haber = e.target.closest('[data-haber]');
         const durum = e.target.closest('[data-durum]');
+        const hastaOnay = e.target.closest('[data-hasta-onay]');
         try {
-          if (haber) {
+          if (hastaOnay) {
+            await Api.post(`/api/istekler/${hastaOnay.dataset.hastaOnay}/hasta-onayla`);
+            await yenile();
+          } else if (haber) {
             const r = await Api.post(`/api/istekler/${haber.dataset.haber}/haber-ver`, { kanal: 'sms' });
             UI.toast(`Müşteriye haber verildi${r.bildirim.durum === 'simule' ? ' (simüle)' : ''}`, 'success');
             yenile();
