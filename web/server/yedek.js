@@ -169,7 +169,8 @@ function geriYukle(tablolar) {
 const yerelYedekSifresi = () => process.env.ECZAM_YEDEK_SIFRESI || '';
 const yerelYedekSifreliMi = () => Boolean(yerelYedekSifresi());
 function yerelYedekOku(yol) {
-  return JSON.parse(require('./bulutYedek').yedegiAc(fs.readFileSync(yol), yerelYedekSifresi()));
+  const veri = JSON.parse(require('./bulutYedek').yedegiAc(fs.readFileSync(yol), yerelYedekSifresi()));
+  return { ...veri, tablolar: require('./totpYedek').yedekTotpAc(veri.tablolar, veri.totp_kasasi) };
 }
 
 // Sadece sema kopyalanir. Geri yukleme gecici veritabani baglaminda calisir.
@@ -242,7 +243,8 @@ function yedekVerisi() {
   for (const tablo of TABLO_SIRASI) tablolar[tablo] = db.prepare(`SELECT * FROM ${tablo}`).all();
   const belgeler = require('./belgeDosyalari');
   const belge_dosyalari = belgeler.yedegeDahilMi() ? belgeler.yedekle(tablolar.belgeler) : undefined;
-  return { yedek_surumu: 2, olusturma_tarihi: new Date().toISOString(), tablolar, belge_dosyalari };
+  const totp_kasasi = require('./totpYedek').yedekTotpAyir(tablolar);
+  return { yedek_surumu: 2, olusturma_tarihi: new Date().toISOString(), tablolar, belge_dosyalari, totp_kasasi };
 }
 
 function yedekDizini() {
