@@ -596,6 +596,24 @@ sutunEkleGerekirse('faturalar', 'mal_kabul_id', 'INTEGER REFERENCES mal_kabuller
 sutunEkleGerekirse('faturalar', 'siparis_id', 'INTEGER REFERENCES siparisler(id) ON DELETE SET NULL');
 sutunEkleGerekirse('faturalar', 'klasorden', 'INTEGER NOT NULL DEFAULT 0');
 db.exec("CREATE INDEX IF NOT EXISTS idx_faturalar_ettn ON faturalar (lower(trim(ettn))) WHERE ettn IS NOT NULL");
+// Eski mukerrer belgeler silinmez. Eski veride cakisma varsa yeni kayitlar tetikleyiciyle korunur.
+if (!db.prepare(`SELECT 1 FROM faturalar WHERE trim(COALESCE(ettn, '')) <> ''
+  GROUP BY sube_id, lower(trim(ettn)) HAVING COUNT(*) > 1 LIMIT 1`).get()) {
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_faturalar_sube_ettn ON faturalar (sube_id, lower(trim(ettn)))
+    WHERE trim(COALESCE(ettn, '')) <> ''`);
+}
+db.exec(`
+  CREATE TRIGGER IF NOT EXISTS trg_fatura_ettn_yeni BEFORE INSERT ON faturalar
+  WHEN trim(COALESCE(NEW.ettn, '')) <> '' AND EXISTS (
+    SELECT 1 FROM faturalar WHERE sube_id = NEW.sube_id AND lower(trim(ettn)) = lower(trim(NEW.ettn))
+  ) BEGIN SELECT RAISE(ABORT, 'Bu ETTN ile fatura daha önce alınmış'); END;
+  CREATE TRIGGER IF NOT EXISTS trg_fatura_ettn_duzenle BEFORE UPDATE OF ettn, sube_id ON faturalar
+  WHEN (OLD.sube_id <> NEW.sube_id OR lower(trim(COALESCE(OLD.ettn, ''))) <> lower(trim(COALESCE(NEW.ettn, ''))))
+  AND trim(COALESCE(NEW.ettn, '')) <> '' AND EXISTS (
+    SELECT 1 FROM faturalar WHERE id <> NEW.id AND sube_id = NEW.sube_id AND lower(trim(ettn)) = lower(trim(NEW.ettn))
+  ) BEGIN SELECT RAISE(ABORT, 'Bu ETTN ile fatura daha önce alınmış'); END;
+`);
+
 
 // Ayni ilac bitis donemi icin musteriye tekrar tekrar hatirlatma gitmesin
 db.exec(`
