@@ -97,6 +97,7 @@
                     <td>${k.aktif ? '<span class="badge ok">Aktif</span>' : '<span class="badge muted">Pasif</span>'}</td>
                     <td class="actions-col">
                       <button class="secondary" data-action="duzenle" data-id="${k.id}">Düzenle</button>
+                      ${k.totp_aktif && k.id !== ctx.user.id ? `<button class="secondary" data-action="iki-adim" data-id="${k.id}" title="Telefonunu kaybeden kullanıcının iki adımlı girişini kapatır">🔐 2 adımı sıfırla</button>` : ''}
                       ${k.id !== ctx.user.id ? `<button class="danger" data-action="sil" data-id="${k.id}">Sil</button>` : ''}
                     </td>
                   </tr>`
@@ -133,6 +134,17 @@
       container.addEventListener('click', async (e) => {
         const btn = e.target.closest('button[data-action]');
         if (!btn) return;
+        if (btn.dataset.action === 'iki-adim') {
+          if (!(await UI.confirmSil('Bu kullanıcının iki adımlı girişi kapatılsın mı? Bir sonraki girişte yalnızca şifre istenir.'))) return;
+          try {
+            await Api.post(`/api/kullanicilar/${btn.dataset.id}/iki-adim-sifirla`);
+            UI.toast('İki adımlı giriş sıfırlandı', 'success');
+            rotayiRenderEt();
+          } catch (err) {
+            UI.toast(err.message, 'error');
+          }
+          return;
+        }
         const id = Number(btn.dataset.id);
         const k = liste.find((x) => x.id === id);
 

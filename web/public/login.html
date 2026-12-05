@@ -42,6 +42,10 @@
           <label for="sifre">Şifre</label>
           <input id="sifre" name="sifre" type="password" autocomplete="current-password" required />
         </div>
+        <div class="field" id="kod-alan" hidden>
+          <label for="kod">Doğrulama kodu</label>
+          <input id="kod" name="kod" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="Uygulamadaki 6 haneli kod ya da yedek kod" />
+        </div>
         <button type="submit">Giriş Yap</button>
       </form>
       <form id="sifre-form" hidden>
@@ -129,9 +133,22 @@
       errorBox.hidden = true;
       const kullanici_adi = document.getElementById('kullanici_adi').value.trim();
       const sifre = document.getElementById('sifre').value;
+      const kodAlan = document.getElementById('kod-alan');
+      const kod = kodAlan.hidden ? undefined : document.getElementById('kod').value.trim();
       try {
-        const { user } = await Api.post('/api/auth/login', { kullanici_adi, sifre });
-        if (user.sifre_degistirilmeli) sifreDegisimiGoster(sifre);
+        // Iki adimli dogrulama yanitini (kod istendi) ayirt etmek icin dogrudan istek
+        const res = await fetch('/api/auth/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kullanici_adi, sifre, kod }) });
+        const v = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (v.iki_adim) {
+            kodAlan.hidden = false;
+            document.getElementById('kod').focus();
+            if (kod) hataGoster(v.error);
+            return;
+          }
+          throw new Error(v.error || 'Giriş başarısız');
+        }
+        if (v.user.sifre_degistirilmeli) sifreDegisimiGoster(sifre);
         else window.location.href = 'index.html';
       } catch (err) {
         hataGoster(err.message || 'Giriş başarısız');

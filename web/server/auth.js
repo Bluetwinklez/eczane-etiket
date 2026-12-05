@@ -15,6 +15,9 @@ function toPublicUser(user) {
   const publicUser = { ...user };
   delete publicUser.sifre_hash;
   delete publicUser.sifre_salt;
+  delete publicUser.totp_sirri;
+  delete publicUser.totp_yedek;
+  publicUser.totp_aktif = Boolean(user.totp_aktif);
   return publicUser;
 }
 

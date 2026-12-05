@@ -428,3 +428,9 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 @keyframes rehber-ac { from { opacity: 0; transform: translateY(-4px); } }
 @keyframes rehber-don { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .rehber-icerik, .rehber-donen { animation: none; } }
+
+/* Asistan: sesli soru */
+.ai-mikrofon { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: transparent; font-size: 20px; cursor: pointer; }
+.ai-mikrofon.dinliyor { background: #e5484d; animation: mik-nabiz 1s ease-in-out infinite; }
+@keyframes mik-nabiz { 50% { box-shadow: 0 0 0 10px rgba(229, 72, 77, 0.2); } }
+@media (prefers-reduced-motion: reduce) { .ai-mikrofon.dinliyor { animation: none; } }
