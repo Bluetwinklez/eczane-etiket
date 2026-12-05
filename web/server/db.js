@@ -1440,6 +1440,16 @@ db.exec(`
     aktarma TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE (sube_id, recete_no)
   );
+  CREATE TABLE IF NOT EXISTS sgk_mali_tahsilatlar (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    donem TEXT NOT NULL,
+    kalem TEXT NOT NULL CHECK (kalem IN ('majistral_tutar', 'muayene_ucreti', 'kamu_fiyat_farki')),
+    tutar REAL NOT NULL,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    tarih TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (sube_id, donem, kalem)
+  );
   CREATE TABLE IF NOT EXISTS its_bildirimleri (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
@@ -1465,6 +1475,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_its_bildirim_durum ON its_bildirimleri (sube_id, durum, id);
 `);
 // Deneme modunda olusan kayitlar gercek bildirimlerden ayri tutulur; canliya gecince gonderilmez
+sutunEkleGerekirse('medula_receteler', 'majistral_tutar', 'REAL');
+sutunEkleGerekirse('medula_receteler', 'muayene_ucreti', 'REAL');
+sutunEkleGerekirse('medula_receteler', 'kamu_fiyat_farki', 'REAL');
+sutunEkleGerekirse('satis_kalemleri', 'kamu_fiyati', 'REAL');
 sutunEkleGerekirse('medula_receteler', 'donem_id', 'INTEGER REFERENCES sgk_donemleri(id) ON DELETE SET NULL');
 sutunEkleGerekirse('its_bildirimleri', 'deneme_kaydi', 'INTEGER NOT NULL DEFAULT 0');
 
