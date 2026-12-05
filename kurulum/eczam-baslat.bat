@@ -13,7 +13,12 @@ set /a deneme+=1
 if %deneme% GEQ 40 goto hata
 goto bekle
 :ac
-start "" %URL%
+rem HTTPS: eczanenin yerel sertifikasi bu bilgisayarda bir kez guvenilenlere eklenir (Windows onay sorar)
+set CA=%~dp0..\web\data\tls\ca.crt
+if exist "%CA%" if not exist "%~dp0..\web\data\tls\ca-kuruldu" (
+  certutil -user -addstore Root "%CA%" >nul 2>&1 && echo.>"%~dp0..\web\data\tls\ca-kuruldu"
+)
+if exist "%~dp0..\web\data\tls\ca-kuruldu" (start "" https://localhost:3443) else (start "" %URL%)
 exit /b 0
 :hata
 echo.

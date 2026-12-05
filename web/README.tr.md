@@ -158,7 +158,7 @@ npm install
 npm start
 ```
 
-Sunucu varsayılan olarak `http://localhost:3000` adresinde çalışır. Veritabanı ilk çalıştırmada `web/data/eczane.db` dosyasında otomatik oluşturulur ve örnek verilerle doldurulur.
+Sunucu varsayılan olarak `http://localhost:3000` adresinde çalışır. **HTTPS** de kendiliğinden açılır (`https://localhost:3443`): ilk açılışta eczaneye özel bir yerel sertifika yetkilisi üretilir, tarayıcı sayfaları HTTPS'e yönlendirilir. Diğer bilgisayar ve telefonlarda uyarı çıkmaması için *Sistem Durumu → Güvenli bağlantı* kartından sertifikayı indirip cihaza bir kez kurun. Eczam telefon uygulaması ve sensörler HTTP adresiyle çalışmaya devam eder. Veritabanı ilk çalıştırmada `web/data/eczane.db` dosyasında otomatik oluşturulur ve örnek verilerle doldurulur.
 
 ## Demo Hesaplar
 
@@ -175,6 +175,9 @@ Sunucu varsayılan olarak `http://localhost:3000` adresinde çalışır. Veritab
 | Değişken         | Açıklama                                         |
 |------------------|---------------------------------------------------|
 | `PORT`           | Sunucu portu (varsayılan 3000)                    |
+| `HTTPS_PORT`     | Güvenli bağlantı portu (varsayılan 3443)          |
+| `ECZAM_HTTPS`    | `0` ise HTTPS kapanır                             |
+| `ECZAM_TLS_CERT` / `ECZAM_TLS_KEY` | Kendi sertifikanız (alan adlı) varsa dosya yolları |
 | `SESSION_SECRET` | Oturum imzalama anahtarı (verilmezse üretilip veritabanında saklanır) |
 | `ECZANEM_DB_PATH` | Veritabanı dosyası yolu (varsayılan `web/data/eczane.db`) |
 | `COOKIE_SECURE`  | `1` ise oturum çerezi yalnızca HTTPS üzerinden gönderilir |

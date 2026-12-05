@@ -79,6 +79,12 @@ router.get('/its/kuyruk', (req, res) => {
   res.json(satirlar.map((s) => ({ ...s, tip_adi: its.SERVISLER[s.tip].ad })));
 });
 
+// Deneme modunda olusan (gercekte gonderilmemis) kayitlari temizle
+router.delete('/its/deneme-kayitlari', requireRole('admin'), (req, res) => {
+  const n = db.prepare('DELETE FROM its_bildirimleri WHERE sube_id = ? AND deneme_kaydi = 1').run(req.user.sube_id).changes;
+  res.json({ silinen: n });
+});
+
 router.post('/its/gonder', async (req, res) => {
   res.json(await its.gonder(req.user.sube_id));
 });

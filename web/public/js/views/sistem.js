@@ -318,6 +318,7 @@
           </tbody></table>
           ${yedekYasi === null || yedekYasi > 26 ? '<p class="form-ipucu">Son 26 saatte otomatik yedek alınmamış. <a href="#yedekleme">Yedekleme</a> sayfasından şimdi yedek alabilirsiniz.</p>' : ''}
         </div>
+        <div class="card" id="https-kart"></div>
         <div class="card" id="iki-adim-politika" hidden>
           <h3>Giriş güvenliği</h3>
           <label><input type="checkbox" id="iki-adim-zorunlu" style="width:auto" /> Yöneticiler için iki adımlı giriş zorunlu</label>
@@ -349,6 +350,26 @@
           </tbody></table>
         </div>`;
 
+      Api.get('/api/sistem/https').then((h) => {
+        const kart = container.querySelector('#https-kart');
+        if (!kart) return;
+        kart.innerHTML = `<h3>🔒 Güvenli bağlantı (HTTPS)</h3>
+          ${!h.aktif ? `<p><span class="badge muted">Kapalı</span> ${h.hata ? UI.esc(h.hata) : 'Bu sunucuda HTTPS kapalı (ECZAM_HTTPS=0 ya da bulut sunucusu).'}</p>` : `
+          <p>${h.simdi_https ? '<span class="badge ok">Bu sayfa güvenli bağlantıyla açık</span>' : '<span class="badge warn">Bu sayfa şifresiz (HTTP) açık</span>'}
+            ${h.ozel_sertifika ? ' · Kendi sertifikanız kullanılıyor' : ''} · Sertifika bitişi: ${UI.esc(String(h.bitis).slice(0, 10))}</p>
+          ${h.adresler.length ? `<p>Diğer bilgisayar ve telefonlardan şu adreslerle girin:<br>${h.adresler.map((a) => `<code>${UI.esc(a)}</code>`).join(' · ')}</p>` : ''}
+          ${h.ca_indirilebilir ? `<p>Tarayıcı "güvenli değil" uyarısı vermesin diye <b>eczane sertifikasını</b> her cihaza bir kez kurun:
+            <a class="hap-link" href="/eczam-ca.crt" download>Eczane sertifikasını indir</a></p>
+          <details><summary>Cihaza kurulum adımları</summary>
+            <ul class="form-ipucu">
+              <li><b>Windows:</b> İndirilen dosyaya çift tıklayın → Sertifika Yükle → Yerel Makine → "Tüm sertifikaları aşağıdaki depolama alanına yerleştir" → <i>Güvenilen Kök Sertifika Yetkilileri</i> → Son. Tarayıcıyı kapatıp açın.</li>
+              <li><b>Android:</b> Ayarlar → Güvenlik → Şifreleme ve kimlik bilgileri → Sertifika yükle → <i>CA sertifikası</i> → dosyayı seçin.</li>
+              <li><b>iPhone/iPad:</b> Dosyayı Safari ile indirin → Ayarlar'da "Profil indirildi" → Yükle. Sonra Ayarlar → Genel → Hakkında → Sertifika Güven Ayarları → "Eczam Yerel Sertifika Yetkilisi"ni açın.</li>
+              <li>Kurarken parmak izini karşılaştırın (SHA-256): <code style="word-break:break-all">${UI.esc(h.ca_parmak_izi || '')}</code></li>
+            </ul>
+            <p class="form-ipucu">Bu sertifika yalnızca bu eczanenin sunucusu için üretildi. Eczam telefon uygulaması eski adresle (http) çalışmaya devam eder.</p>
+          </details>` : ''}`}`;
+      }).catch(() => {});
       container.querySelector('#sms-test-btn')?.addEventListener('click', async () => {
         try {
           await Api.post('/api/sistem/sms-test', { telefon: container.querySelector('#sms-test-no').value });

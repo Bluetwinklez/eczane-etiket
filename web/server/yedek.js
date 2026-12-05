@@ -256,13 +256,19 @@ function otomatikYedekAl({ zorla = false } = {}) {
   if (!zorla && Date.now() - son < GUN_MS) return { alindi: false, sebep: 'son 24 saat icinde alinmis' };
 
   const dizin = yedekDizini();
-  fs.mkdirSync(dizin, { recursive: true });
+  // Yedekte hasta ve kullanici verisi var: klasor ve dosyalar yalnizca sunucu kullanicisina acik
+  fs.mkdirSync(dizin, { recursive: true, mode: 0o700 });
+  try {
+    fs.chmodSync(dizin, 0o700);
+  } catch {
+    // Windows'ta POSIX izinleri yok sayilir
+  }
   const damga = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   const dosya = `eczanem-otomatik-${damga.slice(0, 4)}-${damga.slice(4, 6)}-${damga.slice(6, 8)}-${damga.slice(9, 15)}.json`;
   const gecici = path.join(dizin, dosya + '.tmp');
   // Yarim kalmis dosya birakmamak icin once gecici dosyaya yazilip yeniden adlandirilir
   const metin = JSON.stringify(yedekVerisi());
-  fs.writeFileSync(gecici, metin);
+  fs.writeFileSync(gecici, metin, { mode: 0o600 });
   fs.renameSync(gecici, path.join(dizin, dosya));
   ayarYaz('son_otomatik_yedek', String(Date.now()));
   const sonTest = sonYedekDogrulama();
