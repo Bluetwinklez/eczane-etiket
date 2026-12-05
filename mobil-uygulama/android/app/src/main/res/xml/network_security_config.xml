@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- capacitor:cleartext created ref -->
-    <base-config cleartextTrafficPermitted="true" />
+    <!-- Ağ yapılandırması IP aralığı tanımlayamaz; MainActivity siniri WebView'de uygular. -->
+    <!-- capacitor:cleartext orig=true -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
 </network-security-config>

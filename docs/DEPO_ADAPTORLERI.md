@@ -22,3 +22,9 @@ yedeklere alınmaz. Bu değişken en az 32 karakter olmalıdır.
 
 Canlı fiyat ve stok düğmesi, seçili deponun adaptörü bu sorguyu desteklediğinde
 otomatik sipariş listesinde görünür.
+
+## Fatura aktarımı
+
+Alış Faturaları ekranında şubeye bağlı tedarikçi, mod ve tarih aralığı seçilir. Kapalı mod ağ isteği yapmaz. Deneme örnek belgeyi önizler ve faturayı yazmaz. Canlı sonuçlar da önce fatura arşivine gelir. Mal Kabul işlemi ayrıca onaylanır.
+
+Canlı bağlantı için gerçek tedarikçi ve resmî servis sözleşmesi gerekir. Sağlayıcı adaptörü `server/depolar/fatura.js` içindeki kayıtlı servislerden biri olarak eklenecek. Adaptör kimlik bilgilerini yalnızca ortamdan okuyacak, hedefi onaylı HTTPS adresine sabitleyecek ve yönlendirmeleri takip etmeyecek. Bu değişiklikte canlı servis kayıt listesi boştur. Sahte servis yalnızca otomatik test ortamında enjekte edilebilir.
