@@ -1,7 +1,7 @@
 (function () {
   let liste = [];
 
-  function formHtml(m) {
+  function formHtml(m, adresEtiketi = false) {
     const x = m || {};
     const kapsam = x.acik_riza_kapsami || '';
     return `
@@ -24,6 +24,9 @@
           </div>
         </div>
         <div><label>Adres</label><textarea name="adres" rows="2">${UI.esc(x.adres || '')}</textarea></div>
+        ${adresEtiketi && x.id && x.adres ? `<div><a class="hap-link" href="/api/musteriler/${x.id}/adres-etiketi?format=termal">${WebDil.t('Adres etiketi (termal)')}</a>
+          <a class="hap-link" href="/api/musteriler/${x.id}/adres-etiketi?format=a4">${WebDil.t('Adres etiketi (A4)')}</a></div>` : ''}
+
         <div>
           <label>Sağlık Notu <span style="color:var(--text-muted);font-weight:400">(alerji, kronik hastalık, dikkat edilmesi gereken ilaçlar)</span></label>
           <textarea name="saglik_notu" rows="2" placeholder="örn. Penisilin alerjisi, tip 2 diyabet">${UI.esc(x.saglik_notu || '')}</textarea>
@@ -187,6 +190,89 @@
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
   }
 
+  async function ortakHesaplar() {
+    const modal = UI.openModal(`<h3>${WebDil.t('Aile ve kurum hesapları')}</h3>
+      <form id="grup-olustur" class="form-grid">
+        <label>${WebDil.t('Grup adı')}<input name="ad" maxlength="120" required></label>
+        <label>${WebDil.t('Tür')}<select name="tur"><option value="aile">${WebDil.t('Aile')}</option><option value="kurum">${WebDil.t('Kurum')}</option></select></label>
+        <label>${WebDil.t('Ortak veresiye limiti')}<input name="limit" type="number" min="0" step=".01"></label>
+        <button type="submit">${WebDil.t('Grup oluştur')}</button>
+      </form>
+      <label>${WebDil.t('Ortak hesap seçin')}<select id="grup-sec"></select></label>
+      <div id="grup-detay"></div>
+      <button type="button" class="secondary" data-kapat>${WebDil.t('Kapat')}</button>`);
+    const sec = modal.querySelector('#grup-sec');
+    const detay = modal.querySelector('#grup-detay');
+
+    async function detayYukle() {
+      detay.innerHTML = '';
+      if (!sec.value) return;
+      const url = '/api/musteri-gruplari/' + encodeURIComponent(sec.value);
+      const g = await Api.get(url);
+      if (!detay.isConnected || sec.value !== String(g.id)) return;
+      detay.innerHTML = `<p>${WebDil.t('Ortak bakiye')} <b>${UI.tl(g.bakiye)}</b>
+        ${g.limit == null ? '' : ' · ' + WebDil.t('Limit') + ' ' + UI.tl(g.limit)}</p>
+        <ul>${g.uyeler.map((u) => `<li>${UI.esc(u.ad_soyad)} · ${UI.tl(u.bakiye)}
+          <button type="button" class="secondary" data-uye-cikar="${u.id}">${WebDil.t('Üyeliği kaldır')}</button></li>`).join('')}</ul>
+        <form data-ara><label>${WebDil.t('Üye ara')}<input name="q" minlength="2" required></label><button>${WebDil.t('Ara')}</button></form>
+        <div data-uyeler></div>
+        ${g.bakiye > 0 ? `<form data-tahsilat class="form-grid">
+          <label>${WebDil.t('Tutar')}<input type="number" name="tutar" min=".01" max="${g.bakiye}" step=".01" required></label>
+          <label>${WebDil.t('Ödeme tipi')}<select name="odeme_tipi"><option value="nakit">${WebDil.t('Nakit')}</option><option value="kredi_karti">${WebDil.t('Kredi kartı')}</option></select></label>
+          <button type="submit">${WebDil.t('Ortak hesaptan tahsil et')}</button></form>` : ''}`;
+      detay.querySelector('[data-ara]').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const alan = detay.querySelector('[data-uyeler]');
+        try {
+          const liste = await Api.get('/api/musteriler?q=' + encodeURIComponent(e.currentTarget.q.value.trim()));
+          if (!alan.isConnected) return;
+          const uyeler = new Set(g.uyeler.map((u) => u.id));
+          alan.innerHTML = liste.filter((m) => !uyeler.has(m.id)).slice(0, 20).map((m) =>
+            `<p>${UI.esc(m.ad_soyad)} <button class="secondary" type="button" data-ekle="${m.id}">${WebDil.t('Üye ekle')}</button></p>`).join('');
+          alan.querySelectorAll('[data-ekle]').forEach((b) => b.addEventListener('click', async () => {
+            try { await Api.put(url + '/uyeler/' + b.dataset.ekle, {}); await detayYukle(); }
+            catch (err) { UI.toast(err.message, 'error'); }
+          }));
+        } catch (err) { UI.toast(err.message, 'error'); }
+      });
+      detay.querySelectorAll('[data-uye-cikar]').forEach((b) => b.addEventListener('click', async () => {
+        try { await Api.del(url + '/uyeler/' + b.dataset.uyeCikar); await detayYukle(); }
+        catch (err) { UI.toast(err.message, 'error'); }
+      }));
+      detay.querySelector('[data-tahsilat]')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = e.currentTarget;
+        const b = f.querySelector('button');
+        b.disabled = true;
+        try {
+          await Api.post(url + '/tahsilat', Object.fromEntries(new FormData(f)));
+          UI.toast('Ortak hesap tahsilatı kaydedildi', 'success');
+          await detayYukle();
+        } catch (err) { UI.toast(err.message, 'error'); }
+        finally { b.disabled = false; }
+      });
+    }
+
+    async function gruplariYukle(id) {
+      const gruplar = await Api.get('/api/musteri-gruplari');
+      sec.innerHTML = '<option value="">—</option>' + gruplar.map((g) => `<option value="${g.id}">${UI.esc(g.ad)}</option>`).join('');
+      if (id) sec.value = String(id);
+      await detayYukle();
+    }
+    modal.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(modal));
+    sec.addEventListener('change', () => detayYukle().catch((err) => UI.toast(err.message, 'error')));
+    modal.querySelector('#grup-olustur').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.currentTarget;
+      try {
+        const g = await Api.post('/api/musteri-gruplari', Object.fromEntries(new FormData(f)));
+        f.reset();
+        await gruplariYukle(g.id);
+      } catch (err) { UI.toast(err.message, 'error'); }
+    });
+    await gruplariYukle();
+  }
+
   const view = {
     async render(container, ctx) {
       container.innerHTML = `
@@ -196,6 +282,7 @@
           ${ctx && ctx.user.rol === 'admin' ? '<button class="secondary" id="sadakat-ayar-btn">Puan Ayarları</button>' : ''}
           ${ctx && ['admin', 'eczaci'].includes(ctx.user.rol) ? '<button class="secondary" id="cift-kayit-btn">Çift kayıtları birleştir</button>' : ''}
           ${ctx && ['admin', 'eczaci'].includes(ctx.user.rol) ? '<a class="hap-link ikincil-link" href="/api/musteriler/disa-aktar" download>CSV Dışa Aktar</a>' : ''}
+          ${ctx && ['admin', 'eczaci'].includes(ctx.user.rol) ? `<button class="secondary" id="musteri-gruplari-btn">${WebDil.t('Aile ve kurum hesapları')}</button>` : ''}
           <button id="yeni-musteri-btn">+ Yeni Müşteri</button>
         </div>
         <div class="musteri-ust">
@@ -210,6 +297,7 @@
         </div>
       `;
 
+      container.querySelector('#musteri-gruplari-btn')?.addEventListener('click', () => ortakHesaplar().catch((err) => UI.toast(err.message, 'error')));
       // Segmentler: hangi musteri sadik, hangisi kaybedilmek uzere; tiklayinca liste filtrelenir
       const SEGMENT_RENK = { sadik: 'ok', yeni: 'ok', risk: 'warn', kayip: 'danger', ara: 'muted', hic: 'muted' };
       let segmentler = { ozet: {}, musteriler: [] };
@@ -382,7 +470,7 @@
           return;
         }
         if (btn.dataset.action === 'duzenle') {
-          const modal = UI.openModal(formHtml(m));
+          const modal = UI.openModal(formHtml(m, ['admin', 'eczaci'].includes(ctx.user.rol)));
           formuBagla(modal, m, () => yenile(document.getElementById('musteri-ara').value));
         } else if (btn.dataset.action === 'takip') {
           try {

@@ -78,6 +78,15 @@ db.exec(`
     tarih TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS musteri_gruplari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    ad TEXT NOT NULL,
+    tur TEXT NOT NULL CHECK (tur IN ('aile', 'kurum')),
+    "limit" REAL,
+    UNIQUE (sube_id, tur, ad)
+  );
+
   CREATE TABLE IF NOT EXISTS musteriler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ad_soyad TEXT NOT NULL,
@@ -208,6 +217,8 @@ function sutunEkleGerekirse(tablo, sutun, tanim) {
 
 sutunEkleGerekirse('satislar', 'ara_toplam', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('satislar', 'indirim_tutari', 'REAL NOT NULL DEFAULT 0');
+sutunEkleGerekirse('musteriler', 'grup_id', 'INTEGER REFERENCES musteri_gruplari(id) ON DELETE SET NULL');
+db.exec('CREATE INDEX IF NOT EXISTS idx_musteriler_grup ON musteriler(grup_id)');
 sutunEkleGerekirse('musteriler', 'saglik_notu', 'TEXT');
 sutunEkleGerekirse('kullanicilar', 'sifre_degistirilmeli', 'INTEGER NOT NULL DEFAULT 0');
 // Iki adimli dogrulama (TOTP): sir ve tek kullanimlik yedek kod ozetleri
