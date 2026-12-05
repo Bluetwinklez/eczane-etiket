@@ -2,23 +2,23 @@
 // eczacinin duzenlemesine ve hastaya bilgi notu yazdirmasina izin verir.
 (function () {
   const BOLUMLER = [
-    ['ne_icin', '💊 Ne için kullanılır?', 'liste'],
-    ['kullanim', '📋 Nasıl kullanılır?', 'liste'],
-    ['ne_zaman', '🕒 Ne zaman alınır?', 'metin'],
-    ['nasil_etki_eder', '⚙️ Nasıl etki eder?', 'metin'],
-    ['dikkat', '⚠️ Dikkat edilecekler', 'liste'],
-    ['ne_zaman_doktora', '🩺 Ne zaman doktora gidilmeli?', 'metin'],
-    ['yan_etkiler_sik', '🤒 Sık görülen yan etkiler', 'liste'],
-    ['yan_etkiler_ciddi', '🚨 Hemen doktora başvurulacak belirtiler', 'liste'],
-    ['kimler_kullanmamali', '🚫 Kimler kullanmamalı?', 'liste'],
-    ['etkilesimler', '🔄 Etkileşimler', 'liste'],
-    ['gebelik_emzirme', '🤰 Gebelik ve emzirme', 'metin'],
-    ['cocuk_yasli', '👶 Çocuk ve yaşlılar', 'metin'],
-    ['saklama', '🧊 Saklama', 'metin'],
-    ['eczaci_onerileri', '👩‍⚕️ Eczacı önerileri', 'liste'],
-    ['hastaya_sorun', '❓ Satıştan önce hastaya sorun', 'liste']
+    ['ne_icin', WebDil.t("💊 Ne için kullanılır?"), 'liste'],
+    ['kullanim', WebDil.t("📋 Nasıl kullanılır?"), 'liste'],
+    ['ne_zaman', WebDil.t("🕒 Ne zaman alınır?"), 'metin'],
+    ['nasil_etki_eder', WebDil.t("⚙️ Nasıl etki eder?"), 'metin'],
+    ['dikkat', WebDil.t("⚠️ Dikkat edilecekler"), 'liste'],
+    ['ne_zaman_doktora', WebDil.t("🩺 Ne zaman doktora gidilmeli?"), 'metin'],
+    ['yan_etkiler_sik', WebDil.t("🤒 Sık görülen yan etkiler"), 'liste'],
+    ['yan_etkiler_ciddi', WebDil.t("🚨 Hemen doktora başvurulacak belirtiler"), 'liste'],
+    ['kimler_kullanmamali', WebDil.t("🚫 Kimler kullanmamalı?"), 'liste'],
+    ['etkilesimler', WebDil.t("🔄 Etkileşimler"), 'liste'],
+    ['gebelik_emzirme', WebDil.t("🤰 Gebelik ve emzirme"), 'metin'],
+    ['cocuk_yasli', WebDil.t("👶 Çocuk ve yaşlılar"), 'metin'],
+    ['saklama', WebDil.t("🧊 Saklama"), 'metin'],
+    ['eczaci_onerileri', WebDil.t("👩‍⚕️ Eczacı önerileri"), 'liste'],
+    ['hastaya_sorun', WebDil.t("❓ Satıştan önce hastaya sorun"), 'liste']
   ];
-  const KAYNAK = { 'yapay-zeka': 'Yapay zeka ile hazırlandı', eczaci: 'Eczacı tarafından düzenlendi', ornek: 'Örnek içerik' };
+  const KAYNAK = { 'yapay-zeka': WebDil.t("Yapay zeka ile hazırlandı"), eczaci: WebDil.t("Eczacı tarafından düzenlendi"), ornek: WebDil.t("Örnek içerik") };
   const esc = (m) => UI.esc(m == null ? '' : String(m));
 
   function okumaHtml(d) {
@@ -31,29 +31,29 @@
     if (r.birlikte_onerilebilir.length)
       kutular.push(
         kart(
-          '🛍️ Birlikte önerilebilir',
+          WebDil.t("🛍️ Birlikte önerilebilir"),
           r.birlikte_onerilebilir
             .map((b) => `<div style="margin-bottom:8px"><b>${esc(b.urun)}</b> <span class="form-ipucu">${esc(b.neden)}</span>${b.urunler.length ? `<div>${b.urunler.map((u) => `<a class="hap-link" href="#" data-kart-ac="${u.id}">${esc(u.ad)}</a> <span class="badge ${u.stok > 0 ? 'ok' : 'danger'}">${u.stok}</span>`).join(' · ')}</div>` : ''}</div>`)
             .join('')
         )
       );
-    if (r.sik_sorulan.length) kutular.push(kart('💬 Sık sorulan sorular', r.sik_sorulan.map((q) => `<p style="margin:0 0 8px"><b>${esc(q.soru)}</b><br>${esc(q.cevap)}</p>`).join('')));
+    if (r.sik_sorulan.length) kutular.push(kart(WebDil.t("💬 Sık sorulan sorular"), r.sik_sorulan.map((q) => `<p style="margin:0 0 8px"><b>${esc(q.soru)}</b><br>${esc(q.cevap)}</p>`).join('')));
     return `
       ${r.ozet ? `<div class="card" style="margin:0 0 12px;font-size:15px;font-weight:600;background:var(--surface-2)">${esc(r.ozet)}</div>` : ''}
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">${kutular.join('')}</div>
-      <p class="form-ipucu" style="margin-top:12px">Bilgilendirme amaçlıdır; kesin bilgi için KÜB / kullanma talimatı esas alınır. ${esc(KAYNAK[d.kaynak] || '')}${d.olusturan ? ` (${esc(d.olusturan)})` : ''}${d.guncelleme ? ` · ${esc(UI.tarih ? UI.tarih(d.guncelleme) : d.guncelleme)}` : ''}</p>`;
+      <p class="form-ipucu" style="margin-top:12px">${WebDil.t("Bilgilendirme amaçlıdır; kesin bilgi için KÜB / kullanma talimatı esas alınır.")} ${esc(KAYNAK[d.kaynak] || '')}${d.olusturan ? ` (${esc(d.olusturan)})` : ''}${d.guncelleme ? ` · ${esc(UI.tarih ? UI.tarih(d.guncelleme) : d.guncelleme)}` : ''}</p>`;
   }
 
   function formHtml(r) {
     const alan = ([a, baslik, t]) =>
-      `<div style="grid-column:${t === 'liste' ? 'span 1' : 'span 1'}"><label>${baslik}${t === 'liste' ? ' <small class="form-ipucu">(her satır bir madde)</small>' : ''}</label><textarea name="${a}" rows="${t === 'liste' ? 4 : 2}">${esc(t === 'liste' ? r[a].join('\n') : r[a] || '')}</textarea></div>`;
+      `<div style="grid-column:${t === 'liste' ? 'span 1' : 'span 1'}"><label>${baslik}${t === 'liste' ? ` <small class="form-ipucu">${WebDil.t("(her satır bir madde)")}</small>` : ''}</label><textarea name="${a}" rows="${t === 'liste' ? 4 : 2}">${esc(t === 'liste' ? r[a].join('\n') : r[a] || '')}</textarea></div>`;
     return `<form id="rh-form">
-      <label>Özet (hastaya anlatır gibi 1-2 cümle)</label><textarea name="ozet" rows="2">${esc(r.ozet || '')}</textarea>
+      <label>${WebDil.t("Özet (hastaya anlatır gibi 1-2 cümle)")}</label><textarea name="ozet" rows="2">${esc(r.ozet || '')}</textarea>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-top:10px">${BOLUMLER.map(alan).join('')}
-        <div><label>🛍️ Birlikte önerilebilir <small class="form-ipucu">(Ürün | neden | katalogda arama kelimesi)</small></label><textarea name="birlikte" rows="4">${esc(r.birlikte_onerilebilir.map((b) => [b.urun, b.neden || '', b.arama || ''].join(' | ')).join('\n'))}</textarea></div>
-        <div><label>💬 Sık sorulan sorular <small class="form-ipucu">(Soru | cevap)</small></label><textarea name="sss" rows="4">${esc(r.sik_sorulan.map((q) => `${q.soru} | ${q.cevap}`).join('\n'))}</textarea></div>
+        <div><label>${WebDil.t("🛍️ Birlikte önerilebilir")} <small class="form-ipucu">${WebDil.t("(Ürün | neden | katalogda arama kelimesi)")}</small></label><textarea name="birlikte" rows="4">${esc(r.birlikte_onerilebilir.map((b) => [b.urun, b.neden || '', b.arama || ''].join(' | ')).join('\n'))}</textarea></div>
+        <div><label>${WebDil.t("💬 Sık sorulan sorular")} <small class="form-ipucu">${WebDil.t("(Soru | cevap)")}</small></label><textarea name="sss" rows="4">${esc(r.sik_sorulan.map((q) => `${q.soru} | ${q.cevap}`).join('\n'))}</textarea></div>
       </div>
-      <div class="modal-actions" style="justify-content:flex-start"><button type="submit">Kaydet</button><button type="button" class="secondary" id="rh-vazgec">Vazgeç</button></div>
+      <div class="modal-actions" style="justify-content:flex-start"><button type="submit">${WebDil.t("Kaydet")}</button><button type="button" class="secondary" id="rh-vazgec">${WebDil.t("Vazgeç")}</button></div>
     </form>`;
   }
 
@@ -78,15 +78,15 @@
     const l = (b, x) => (x && x.length ? `<h3>${b}</h3><ul>${x.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>` : '');
     const p = (b, x) => (x ? `<h3>${b}</h3><p>${esc(x)}</p>` : '');
     const w = window.open('', '_blank', 'width=720,height=900');
-    if (!w) return UI.toast('Açılır pencere engellendi', 'error');
+    if (!w) return UI.toast(WebDil.t("Açılır pencere engellendi"), 'error');
     w.document.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>${esc(ad)}</title><style>body{font:14px/1.5 system-ui,sans-serif;max-width:640px;margin:24px auto;color:#111}h1{font-size:20px}h3{font-size:15px;margin:14px 0 4px}ul{margin:0;padding-left:20px}small{color:#555}</style></head><body>
       <h1>${esc(ad)}</h1><p><b>${esc(r.ozet || '')}</b></p>${l('Nasıl kullanılır?', r.kullanim)}${p('Ne zaman alınır?', r.ne_zaman)}${l('Dikkat edilecekler', r.dikkat)}${l('Hemen doktora başvurun', r.yan_etkiler_ciddi)}${p('Ne zaman doktora gidilmeli?', r.ne_zaman_doktora)}${p('Saklama', r.saklama)}
-      <p><small>Bu not genel bilgilendirme amaçlıdır. Kullanma talimatını okuyun; sorularınız için eczacınıza danışın.</small></p><script>window.onload=()=>window.print()${"<"}/script></body></html>`);
+      <p><small>${WebDil.t("Bu not genel bilgilendirme amaçlıdır. Kullanma talimatını okuyun; sorularınız için eczacınıza danışın.")}</small></p><script>window.onload=()=>window.print()${"<"}/script></body></html>`);
     w.document.close();
   }
 
   async function ciz(hedef, ilac, yazma) {
-    hedef.innerHTML = '<div class="empty-state">Yükleniyor…</div>';
+    hedef.innerHTML = `<div class="empty-state">${WebDil.t("Yükleniyor…")}</div>`;
     let d;
     try {
       d = await Api.get(`/api/urun-rehberi/${ilac.id}`);
@@ -101,10 +101,10 @@
       hedef.innerHTML = `
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
           <span style="flex:1" class="form-ipucu">${d.bilgi.endikasyon ? `Kayıtlı endikasyon: ${esc(d.bilgi.endikasyon)}` : ''}</span>
-          ${r && !duzen ? '<button class="secondary" id="rh-yazdir">🖨 Hastaya bilgi notu</button>' : ''}
+          ${r && !duzen ? `<button class="secondary" id="rh-yazdir">${WebDil.t("🖨 Hastaya bilgi notu")}</button>` : ''}
           ${yazma && !duzen ? `<button class="secondary" id="rh-duzenle">${r ? '✏️ Düzenle' : '✍️ Elle gir'}</button>` : ''}
           ${d.yapay_zeka && !duzen && (!r || yazma) ? `<button id="rh-olustur">${r ? '↻ Yapay zekayla yenile' : '✨ Yapay zekayla oluştur'}</button>` : ''}
-          ${r && yazma && !duzen ? '<button class="secondary" id="rh-sil" title="Rehberi sil">Sil</button>' : ''}
+          ${r && yazma && !duzen ? `<button class="secondary" id="rh-sil" title="${WebDil.t("Rehberi sil")}">${WebDil.t("Sil")}</button>` : ''}
         </div>
         ${duzen ? formHtml(r || bos) : r ? okumaHtml(d) : `<div class="empty-state">Bu ürün için kullanım bilgisi ve öneriler henüz hazırlanmadı.${d.yapay_zeka ? ' "Yapay zekayla oluştur" ile birkaç saniyede hazırlanır.' : ' Yapay zeka bağlı değil; bilgileri elle girebilir ya da Sistem → Yapay Zeka Bağlantısı bölümünden bağlayabilirsiniz.'}</div>`}`;
       const b = (id, fn) => {
@@ -115,17 +115,17 @@
       b('#rh-duzenle', () => goster(true));
       b('#rh-vazgec', () => goster(false));
       b('#rh-sil', async () => {
-        if (!(await UI.confirmSil('Ürün rehberi silinsin mi?'))) return;
+        if (!(await UI.confirmSil(WebDil.t("Ürün rehberi silinsin mi?")))) return;
         await Api.del(`/api/urun-rehberi/${ilac.id}`).catch((err) => UI.toast(err.message, 'error'));
         ciz(hedef, ilac, yazma);
       });
       b('#rh-olustur', async (e) => {
-        if (r && d.kaynak === 'eczaci' && !(await UI.confirmSil('Eczacı düzenlemesi yapay zeka çıktısıyla değiştirilecek. Devam edilsin mi?'))) return;
+        if (r && d.kaynak === 'eczaci' && !(await UI.confirmSil(WebDil.t("Eczacı düzenlemesi yapay zeka çıktısıyla değiştirilecek. Devam edilsin mi?")))) return;
         e.target.disabled = true;
         e.target.textContent = 'Hazırlanıyor… (yarım dakika sürebilir)';
         try {
           d = await Api.post(`/api/urun-rehberi/${ilac.id}/olustur`);
-          UI.toast('Ürün bilgisi hazırlandı', 'success');
+          UI.toast(WebDil.t("Ürün bilgisi hazırlandı"), 'success');
           goster(false);
         } catch (err) {
           UI.toast(err.message, 'error');
@@ -139,7 +139,7 @@
           e.preventDefault();
           try {
             d = await Api.put(`/api/urun-rehberi/${ilac.id}`, formOku(form));
-            UI.toast('Kaydedildi', 'success');
+            UI.toast(WebDil.t("Kaydedildi"), 'success');
             goster(false);
           } catch (err) {
             UI.toast(err.message, 'error');
