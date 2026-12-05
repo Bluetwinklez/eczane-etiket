@@ -15,7 +15,7 @@
       <div class="raf-ad">${UI.esc(ilac.ad)}</div>
       <div class="raf-fiyat"><span class="raf-lira">${Number(lira).toLocaleString('tr-TR')}</span><span class="raf-kurus">,${kurus} TL</span></div>
       ${ilac.barkod ? `<div class="raf-barkod">${Barkod.svg(ilac.barkod, { yukseklik: 34 })}<div class="raf-barkod-no">${UI.esc(ilac.barkod)}</div></div>` : ''}
-      <div class="raf-alt">${UI.esc(ilac.uretici || '')}${ilac.receteli ? ' · Reçeteli' : ''}</div>
+      <div class="raf-alt">${UI.esc(ilac.uretici || '')}${ilac.receteli ? ' · Reçeteli' : ''}${ilac.skt ? `SKT yakın · ${UI.esc(ilac.skt)}<br>Kampanya sonu: ${UI.esc(ilac.bitis)}` : ''}</div>
     </div>`;
   }
 
@@ -60,6 +60,18 @@
   const view = {
     async render(container, ctx) {
       secim.clear();
+      const kampanyaId = new URLSearchParams(location.search).get('skt-etiketi');
+      if (/^\d+$/.test(kampanyaId || '')) {
+        const ilac = await Api.get(`/api/kampanyalar/${kampanyaId}/raf-etiketi`);
+        container.innerHTML = `<div class="card">
+          <div class="toolbar no-print"><a href="/#etiketler">Tüm raf etiketleri</a><div class="spacer"></div>
+            <button id="et-skt-yazdir">Yazdır</button>
+          </div>
+          <div id="etiket-sayfa" class="etiket-sayfa boyut-orta" style="--etiket-sutun:4">${etiketHtml(ilac)}</div>
+        </div>`;
+        container.querySelector('#et-skt-yazdir').addEventListener('click', () => window.print());
+        return;
+      }
       const yazma = ctx && ['admin', 'eczaci'].includes(ctx.user.rol);
       container.innerHTML = `
         ${yazma ? `<div class="card no-print" id="fl-kart" style="margin-bottom:14px">

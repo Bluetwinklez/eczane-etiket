@@ -5,19 +5,29 @@ function yuvarla(n) {
   return Math.round(n * 100) / 100;
 }
 
-function bugunTarihi() {
-  return yerelGun();
+const PARTI_KOSULU = `p.ilac_id = CAST(k.hedef_deger AS INTEGER) AND p.sube_id = k.skt_sube_id
+  AND p.skt = k.skt_tarihi AND p.miktar > 0`;
+
+function sktKampanyalariniKapat(tarih = yerelGun()) {
+  db.prepare(`UPDATE kampanyalar AS k SET aktif = 0 WHERE k.aktif = 1 AND k.skt_tarihi IS NOT NULL
+    AND (k.bitis < ? OR NOT EXISTS (SELECT 1 FROM ilac_partileri p WHERE ${PARTI_KOSULU}))`).run(tarih);
 }
 
-function aktifKampanyalar(tarih = bugunTarihi()) {
-  return db
-    .prepare(
-      `SELECT * FROM kampanyalar
-       WHERE aktif = 1
-         AND (baslangic IS NULL OR baslangic <= ?)
-         AND (bitis IS NULL OR bitis >= ?)`
-    )
-    .all(tarih, tarih);
+function aktifKampanyalar(tarih = yerelGun(), subeId = null) {
+  sktKampanyalariniKapat(tarih);
+  return db.prepare(`SELECT k.*,
+       CASE WHEN k.skt_tarihi IS NOT NULL THEN
+         (SELECT COALESCE(SUM(p.miktar), 0) FROM ilac_partileri p WHERE ${PARTI_KOSULU})
+       END AS skt_adet,
+       CASE WHEN k.skt_tarihi IS NOT NULL THEN
+         (SELECT COALESCE(SUM(p.miktar), 0) FROM ilac_partileri p
+          WHERE p.ilac_id = CAST(k.hedef_deger AS INTEGER) AND p.sube_id = k.skt_sube_id
+            AND p.skt < k.skt_tarihi AND p.miktar > 0)
+       END AS skt_oncesi_adet
+       FROM kampanyalar k WHERE k.aktif = 1
+         AND (k.baslangic IS NULL OR k.baslangic <= ?)
+         AND (k.bitis IS NULL OR k.bitis >= ?)
+         AND (k.skt_sube_id IS NULL OR k.skt_sube_id = ?)`).all(tarih, tarih, subeId);
 }
 
 // Receteli ilaclarin fiyati mevzuatla belirlenir; kampanyalar onlara uygulanmaz.
@@ -42,7 +52,7 @@ function kampanyaUygunMu(kampanya, ilac) {
 
 function kampanyaIndirimi(kampanya, birimFiyat, adet) {
   if (kampanya.tip === 'yuzde') {
-    return yuvarla(birimFiyat * adet * (Number(kampanya.indirim_yuzdesi) / 100));
+    return yuvarla(birimFiyat * Math.min(adet, kampanya.skt_adet ?? adet) * (Number(kampanya.indirim_yuzdesi) / 100));
   }
   if (kampanya.tip === 'x_al_y_ode') {
     const al = Number(kampanya.al_adet);
@@ -60,7 +70,8 @@ function enIyiKampanya(ilac, adet, kampanyalar) {
   let indirim = 0;
   for (const k of kampanyalar) {
     if (!kampanyaUygunMu(k, ilac)) continue;
-    const tutar = kampanyaIndirimi(k, ilac.satis_fiyati, adet);
+    const adayAdet = Math.max(0, adet - (k.skt_oncesi_adet || 0));
+    const tutar = kampanyaIndirimi(k, ilac.satis_fiyati, adayAdet);
     if (tutar > indirim) {
       indirim = tutar;
       secilen = k;
@@ -71,8 +82,8 @@ function enIyiKampanya(ilac, adet, kampanyalar) {
 
 // Sepetin tamamini hesaplar: kalem bazli kampanya indirimi, ardindan satis
 // geneline uygulanan yuzde indirim.
-function sepetHesapla(hazirlanmis, indirimYuzdesi) {
-  const kampanyalar = aktifKampanyalar();
+function sepetHesapla(hazirlanmis, indirimYuzdesi, subeId) {
+  const kampanyalar = aktifKampanyalar(yerelGun(), subeId);
   const kalemler = hazirlanmis.map(({ ilac, adet }) => {
     const brut = yuvarla(ilac.satis_fiyati * adet);
     const { kampanya, indirim } = enIyiKampanya(ilac, adet, kampanyalar);
@@ -98,4 +109,4 @@ function sepetHesapla(hazirlanmis, indirimYuzdesi) {
   };
 }
 
-module.exports = { aktifKampanyalar, kampanyaUygunMu, kampanyaIndirimi, sepetHesapla };
+module.exports = { aktifKampanyalar, sktKampanyalariniKapat, kampanyaUygunMu, kampanyaIndirimi, sepetHesapla };

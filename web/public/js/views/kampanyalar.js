@@ -170,7 +170,9 @@
                   <td class="num">${UI.tl(k.toplam_indirim)}</td>
                   <td class="actions-col">${
                     yazabilir
-                      ? `<button class="secondary" data-action="duzenle" data-id="${k.id}">Düzenle</button>
+                      ? `${k.skt_tarihi
+                          ? (k.durum === 'aktif' ? `<a class="dugme secondary" href="/?skt-etiketi=${k.id}#etiketler">Raf etiketi</a>` : '')
+                          : `<button class="secondary" data-action="duzenle" data-id="${k.id}">Düzenle</button>`}
                          <button class="danger" data-action="sil" data-id="${k.id}">Sil</button>`
                       : ''
                   }</td>
@@ -211,7 +213,8 @@
       const onerileriYukle = async () => {
         const kart = document.getElementById('skt-oneri-kart');
         if (!kart) return;
-        const liste = await Api.get('/api/kampanyalar/skt-onerileri');
+        const sonuc = await Api.get('/api/kampanyalar/skt-onerileri');
+        const liste = Array.isArray(sonuc) ? sonuc : sonuc.satirlar;
         kart.innerHTML = `
           <h3>⏳ Miadı Yaklaşan Ürünler İçin İndirim Önerisi</h3>
           ${
@@ -224,26 +227,24 @@
                         <td class="actions-col"><button type="button" data-skt-kampanya="${o.ilac_id}">Kampanya Oluştur</button></td></tr>`
                     )
                     .join('')}</tbody></table>
-                 <p class="form-ipucu">Kampanya bugünden ürünün SKT'sine kadar geçerli olur; FEFO sayesinde önce miadı yakın kutular satılır.</p>`
-              : '<p class="form-ipucu" style="margin:0">60 gün içinde miadı dolacak, kampanyasız reçetesiz ürün yok.</p>'
+                 <p class="form-ipucu">İndirim, gösterilen SKT’li partilerde ve bu şubede geçerlidir. SKT’den 7 gün önce veya parti stoğu bitince sona erer.</p>`
+              : '<p class="form-ipucu" style="margin:0">Kampanyaya uygun, SKT’sine 7–60 gün kalmış reçetesiz ürün yok.</p>'
           }`;
         kart.querySelectorAll('[data-skt-kampanya]').forEach((b) =>
           b.addEventListener('click', async () => {
             const o = liste.find((x) => x.ilac_id === Number(b.dataset.sktKampanya));
             const yuzde = Number(kart.querySelector(`.skt-yuzde[data-ilac="${o.ilac_id}"]`).value);
             try {
-              await Api.post('/api/kampanyalar', {
-                ad: `${o.ad} — SKT indirimi %${yuzde}`,
-                tip: 'yuzde',
-                indirim_yuzdesi: yuzde,
-                hedef_tip: 'urun',
-                hedef_deger: o.ilac_id,
-                baslangic: new Date().toISOString().slice(0, 10),
-                bitis: o.skt
+              b.disabled = true;
+              const kampanya = await Api.post('/api/kampanyalar/skt', {
+                ilac_id: o.ilac_id, indirim_yuzdesi: yuzde, skt: o.skt
               });
-              UI.toast('Kampanya oluşturuldu', 'success');
+              const modal = UI.openModal(`<h3>Kampanya oluşturuldu</h3>
+                <a class="dugme" href="/?skt-etiketi=${kampanya.id}#etiketler">Raf etiketini önizle</a>`);
+              modal.querySelector('a').focus();
               await Promise.all([yenile(), onerileriYukle()]);
             } catch (err) {
+              b.disabled = false;
               UI.toast(err.message, 'error');
             }
           })

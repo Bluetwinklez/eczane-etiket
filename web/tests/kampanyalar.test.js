@@ -105,3 +105,43 @@ test('kampanya performans raporu verilen indirimi toplar', async () => {
   assert.equal(dermo.satis_adedi, 1);
   assert.ok(dermo.toplam_indirim > 0);
 });
+
+test('SKT kampanyasi subeye ve uygun parti miktarina baglidir; etiket ve pasiflesme', async () => {
+  const { db } = require('../server/db');
+  const { partiGiris } = require('../server/partiler');
+  const { yerelGun } = require('../server/zaman');
+  const { aktifKampanyalar } = require('../server/kampanyalar');
+  const ilacId = Number(db.prepare("INSERT INTO ilaclar (ad, barkod, satis_fiyati) VALUES ('SKT ürünü', '9900000090018', 100)").run().lastInsertRowid);
+  db.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, 8)').run(ilacId);
+  const skt = yerelGun(20);
+  partiGiris(ilacId, 1, 2, { skt });
+  partiGiris(ilacId, 1, 1, { skt: yerelGun(6) });
+  partiGiris(ilacId, 1, 5, { skt: yerelGun(120) });
+  const veri = { ilac_id: ilacId, skt, indirim_yuzdesi: 30 };
+  const oneriler = await admin.get('/api/kampanyalar/skt-onerileri');
+  assert.equal(oneriler.data.find((o) => o.ilac_id === ilacId).skt, skt);
+  assert.equal((await kasiyer.post('/api/kampanyalar/skt', veri)).status, 403);
+  assert.equal((await admin.post('/api/kampanyalar/skt', { ...veri, skt: yerelGun(6) })).status, 400);
+  const kampanya = await admin.post('/api/kampanyalar/skt', veri);
+  assert.equal(kampanya.status, 201);
+  assert.equal(kampanya.data.bitis, yerelGun(13));
+  assert.equal((await admin.post('/api/kampanyalar/skt', veri)).status, 409);
+  assert.equal(aktifKampanyalar(yerelGun(), 2).some((k) => k.id === kampanya.data.id), false);
+  const etiketYol = '/api/kampanyalar/' + kampanya.data.id + '/raf-etiketi';
+  const etiket = await admin.get(etiketYol);
+  assert.equal(etiket.data.satis_fiyati, 70);
+  assert.equal(etiket.data.skt, skt);
+  assert.equal((await kasiyer.get(etiketYol)).status, 403);
+  const siparis = { kalemler: [{ ilac_id: ilacId, adet: 4 }] };
+  const onizleme = await kasiyer.post('/api/satislar/onizleme', siparis);
+  assert.equal(onizleme.data.kalemler[0].kalem_indirimi, 60);
+  assert.equal((await kasiyer.post('/api/satislar', siparis)).status, 201);
+  assert.equal((await admin.get(etiketYol)).status, 404);
+  const pasif = db.prepare('SELECT aktif FROM kampanyalar WHERE id = ?').get(kampanya.data.id);
+  assert.equal(pasif.aktif, 0);
+
+  partiGiris(ilacId, 1, 1, { skt });
+  const yeni = await admin.post('/api/kampanyalar/skt', veri);
+  assert.equal(yeni.status, 201);
+  assert.equal(aktifKampanyalar(yerelGun(14), 1).some((k) => k.id === yeni.data.id), false);
+});
