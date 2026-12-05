@@ -22,6 +22,7 @@ if (demo) console.log(`Demo modu acik (${demo.satis} ornek satis eklendi)`);
 
 otomatikYedeklemeyiBaslat();
 gunSonuZamanlayiciBaslat();
+require('./aylikRapor').zamanlayiciBaslat();
 require('./islemKaydi').kayitTemizligiBaslat();
 
 app.listen(PORT, () => {

@@ -111,7 +111,7 @@ async function gonder(adres, icerik, transporter) {
         secure: process.env.SMTP_SECURE === 'true',
         auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
       });
-    await t.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER || 'eczam@localhost', to: adres, subject: icerik.konu, text: icerik.metin, html: icerik.html });
+    await t.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER || 'eczam@localhost', to: adres, subject: icerik.konu, text: icerik.metin, html: icerik.html, attachments: icerik.ekler });
     return { durum: 'gonderildi' };
   } catch (err) {
     return { durum: 'hata', mesaj: String(err.message).slice(0, 300) };

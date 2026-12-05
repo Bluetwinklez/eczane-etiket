@@ -207,10 +207,9 @@ router.get('/', (req, res) => {
 
 // ---- Depo karsilastirmasi: ayni urunu hangi tedarikciden kaca aldiniz? ----
 // Kaynak: stoga girmis mal kabuller (MF dahil birim maliyet) + henuz stoga alinmamis faturalar.
-function depoKarsilastirma(req) {
-  const subeId = req.user.sube_id;
-  const bas = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.bas || '')) ? req.query.bas : '0000-01-01';
-  const bit = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.bit || '')) ? req.query.bit : '9999-12-31';
+function depoKarsilastirma(subeId, aralik) {
+  const bas = /^\d{4}-\d{2}-\d{2}$/.test(String(aralik.bas || '')) ? String(aralik.bas) : '0000-01-01';
+  const bit = /^\d{4}-\d{2}-\d{2}$/.test(String(aralik.bit || '')) ? String(aralik.bit) : '9999-12-31';
   const satirlar = db
     .prepare(
       `SELECT mkk.ilac_id, i.ad, COALESCE(t.firma_adi, 'Belirtilmemiş') AS tedarikci, COALESCE(mk.fatura_tarihi, date(mk.tarih)) AS tarih,
@@ -278,9 +277,9 @@ function depoKarsilastirma(req) {
   };
 }
 
-router.get('/depo-karsilastirma', (req, res) => res.json(depoKarsilastirma(req)));
+router.get('/depo-karsilastirma', (req, res) => res.json(depoKarsilastirma(req.user.sube_id, req.query)));
 router.get('/depo-karsilastirma/excel', (req, res) => {
-  const v = depoKarsilastirma(req);
+  const v = depoKarsilastirma(req.user.sube_id, req.query);
   const satir = [['Ürün', 'Depo', 'Alım', 'Adet', 'MF', 'MF %', 'Ort. birim maliyet', 'En düşük', 'Son maliyet', 'Son alım', 'Toplam tutar', 'En ucuz depo mu?']];
   for (const u of v.urunler) for (const d of u.depolar) satir.push([u.ad, d.tedarikci, d.alim, d.adet, d.mf, d.mf_orani, d.ort_maliyet, d.en_dusuk, d.son_maliyet, d.son_tarih, d.tutar, u.depo_sayisi > 1 && d.tedarikci === u.en_iyi_depo ? 'Evet' : '']);
   const ozet = [['Depo', 'Ürün sayısı', 'En ucuz olduğu ürün', 'Toplam alım', 'MF %'], ...v.depolar.map((d) => [d.tedarikci, d.urun, d.en_ucuz, d.tutar, d.mf_orani])];
@@ -415,3 +414,5 @@ router.delete('/:id', (req, res) => {
 });
 
 module.exports = router;
+
+module.exports.depoKarsilastirma = depoKarsilastirma;
