@@ -63,7 +63,7 @@ router.get('/satis', (req, res) => {
 // 12. En cok satan ilaclar
 router.get('/en-cok-satan', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const limit = Number(req.query.limit) || 20;
+  const limit = Math.min(500, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
   const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
 
   let sql = `

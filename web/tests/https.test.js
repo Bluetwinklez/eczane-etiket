@@ -87,6 +87,15 @@ test('HTTPS baglantisi eczane CA ile dogrulanir; CA disari indirilebilir, ozel a
 test('HTTP: tarayici sayfasi HTTPS e yonlenir; API, telefon uygulamasi ve sertifika indirme yonlenmez', async () => {
   const port = httpSunucu.address().port;
   const hp = httpsSunucu.address().port;
+  // Varsayilan 'yerel': sertifika bu bilgisayara kurulmadan (isaret dosyasi yok) yonlendirme yapilmaz
+  assert.equal(tls.yonlendirmeModu(), 'yerel');
+  assert.equal((await iste(http, { host: '127.0.0.1', port, path: '/login.html', headers: { 'User-Agent': 'Mozilla/5.0' } })).status, 200);
+  fs.writeFileSync(path.join(dizin, 'ca-kuruldu'), '');
+  assert.equal((await iste(http, { host: '127.0.0.1', port, path: '/login.html', headers: { 'User-Agent': 'Mozilla/5.0' } })).status, 302);
+  assert.equal(tls.yonlendirmeAyarla('olmayan'), false);
+  assert.equal(tls.yonlendirmeAyarla('kapali'), true);
+  assert.equal((await iste(http, { host: '127.0.0.1', port, path: '/login.html', headers: { 'User-Agent': 'Mozilla/5.0' } })).status, 200);
+  tls.yonlendirmeAyarla('hepsi');
   const sayfa = await iste(http, { host: '127.0.0.1', port, path: '/login.html?x=1', headers: { 'User-Agent': 'Mozilla/5.0' } });
   assert.equal(sayfa.status, 302);
   assert.equal(sayfa.headers.location, `https://127.0.0.1:${hp}/login.html?x=1`);

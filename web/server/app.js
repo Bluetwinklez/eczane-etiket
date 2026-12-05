@@ -119,10 +119,12 @@ app.use(
 app.use('/api', require('./apiSinirlayici').sinirlayiciOlustur());
 // Fatura sayfa fotograflari kendi (daha buyuk) sinirlariyla routes/faturalar.js'te okunur
 const genelJson = express.json({ limit: '10mb' });
+const girissizJson = express.json({ limit: '256kb' });
 app.use((req, res, next) => {
   // Hasta istek formu kendi kucuk govde siniriyla routes/hastaIstek.js'te okunur
   if (req.method === 'POST' && (req.path === '/api/faturalar' || req.path.startsWith('/api/hasta-istek/') || /^\/api\/kalite\/sensor\/?$/.test(req.path))) return next();
-  genelJson(req, res, next);
+  // Giris yapmamis istekler (giris formu, Medula koprusu) kucuk govdeyle sinirlidir
+  (req.session && req.session.userId ? genelJson : girissizJson)(req, res, next);
 });
 app.use((req, res, next) => {
   req.body ??= {};
@@ -238,6 +240,10 @@ app.use((err, req, res, next) => {
   const { hataKaydet } = require('./hataGunlugu');
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Gönderilen veri çok büyük' });
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'İstek gövdesi okunamadı' });
+  // Yanlis turde deger (nesne, dizi, cok buyuk sayi) veritabanina baglanamadiysa bu istemci hatasidir
+  if (/cannot be bound to SQLite parameter|datatype mismatch|Unknown named parameter/i.test(String(err.message))) return res.status(400).json({ error: 'Gönderilen değerlerden biri geçersiz' });
+  // Baska kayitlarda kullanilan kayit silinemez (ornegin siparisi olan tedarikci)
+  if (/FOREIGN KEY constraint failed/i.test(String(err.message))) return res.status(409).json({ error: 'Bu kayıt başka kayıtlarda kullanıldığı için silinemez veya değiştirilemez' });
   hataKaydet('sunucu', err.message, { yol: `${req.method} ${req.originalUrl.split('?')[0]}`, yigin: String(err.stack || '').split('\n').slice(0, 6).join(' | ') });
   if (res.headersSent) return next(err);
   res.status(500).json({ error: 'Beklenmeyen bir hata oluştu. Destek ekranından hata raporu gönderebilirsiniz.' });
