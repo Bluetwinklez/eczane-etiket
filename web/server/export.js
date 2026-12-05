@@ -26,14 +26,10 @@ function sendCsv(res, filename, rows, columns) {
 const FONT_NORMAL = path.join(__dirname, 'fonts', 'DejaVuSans.ttf');
 const FONT_KALIN = path.join(__dirname, 'fonts', 'DejaVuSans-Bold.ttf');
 
-function sendPdf(res, filename, title, rows, columns) {
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-
+function tabloPdf(title, rows, columns) {
   const doc = new PDFDocument({ margin: 40, size: 'A4' });
   doc.registerFont('govde', FONT_NORMAL);
   doc.registerFont('kalin', FONT_KALIN);
-  doc.pipe(res);
 
   const sol = doc.page.margins.left;
   const genislik = doc.page.width - sol - doc.page.margins.right;
@@ -77,7 +73,26 @@ function sendPdf(res, filename, title, rows, columns) {
   });
   if (!rows.length) doc.font('govde').fontSize(10).fillColor('#555').text('Kayıt bulunamadı', sol, y + 8);
 
+  return doc;
+}
+
+function sendPdf(res, filename, title, rows, columns) {
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  const doc = tabloPdf(title, rows, columns);
+  doc.pipe(res);
   doc.end();
 }
 
-module.exports = { toCsv, sendCsv, sendPdf };
+function pdfOlustur(title, rows, columns) {
+  const doc = tabloPdf(title, rows, columns);
+  return new Promise((resolve, reject) => {
+    const parcalar = [];
+    doc.on('data', (p) => parcalar.push(p));
+    doc.on('error', reject);
+    doc.on('end', () => resolve(Buffer.concat(parcalar)));
+    doc.end();
+  });
+}
+
+module.exports = { toCsv, sendCsv, sendPdf, pdfOlustur };
