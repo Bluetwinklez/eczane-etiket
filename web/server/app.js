@@ -76,7 +76,7 @@ function oturumAnahtari() {
 
 // Express 4 varsayılanlarını mevcut API istemcileri için koru.
 app.set('query parser', 'extended');
-app.set('trust proxy', process.env.TRUST_PROXY === '1');
+app.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
 app.disable('x-powered-by');
 // Metin yanitlari (HTML, JS, CSS, JSON) sikistirilir; SSE akislarina dokunulmaz
 app.use(require('compression')({ filter: (req, res) => !/text\/event-stream/.test(String(res.getHeader('Content-Type') || '')) && require('compression').filter(req, res) }));
@@ -85,17 +85,16 @@ app.use(require('compression')({ filter: (req, res) => !/text\/event-stream/.tes
 app.use((req, res, next) => {
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('X-Frame-Options', 'SAMEORIGIN');
-  res.set('Content-Security-Policy', "frame-ancestors 'self'");
+  // OCR iscisinin WebAssembly derlemesine yalnizca kendi kaynak yanitinda izin verilir.
+  const scriptSrc = req.path === '/ocr/worker.min.js' ? "script-src 'self' 'wasm-unsafe-eval'" : "script-src 'self'";
+  res.set('Content-Security-Policy', [
+    "default-src 'self'", scriptSrc, "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:", "connect-src 'self'", "object-src 'none'",
+    "frame-ancestors 'self'", "base-uri 'self'", "form-action 'self'"
+  ].join('; '));
   res.set('Referrer-Policy', 'same-origin');
   res.set('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
-  if (process.env.COOKIE_SECURE === '1') res.set('Strict-Transport-Security', 'max-age=15552000');
-  next();
-});
-// Fatura sayfa fotograflari kendi (daha buyuk) sinirlariyla routes/faturalar.js'te okunur
-const genelJson = express.json({ limit: '10mb' });
-app.use((req, res, next) => (req.method === 'POST' && req.path === '/api/faturalar' ? next() : genelJson(req, res, next)));
-app.use((req, res, next) => {
-  req.body ??= {};
+  if (req.secure) res.set('Strict-Transport-Security', 'max-age=15552000');
   next();
 });
 app.use(
@@ -113,6 +112,15 @@ app.use(
     }
   })
 );
+
+app.use('/api', require('./apiSinirlayici').sinirlayiciOlustur());
+// Fatura sayfa fotograflari kendi (daha buyuk) sinirlariyla routes/faturalar.js'te okunur
+const genelJson = express.json({ limit: '10mb' });
+app.use((req, res, next) => (req.method === 'POST' && req.path === '/api/faturalar' ? next() : genelJson(req, res, next)));
+app.use((req, res, next) => {
+  req.body ??= {};
+  next();
+});
 
 app.use(require('./demoSpaces'));
 app.use(require('./mobileIdempotency'));

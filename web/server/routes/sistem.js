@@ -1,8 +1,9 @@
 const { yerelGun } = require('../zaman');
 const express = require('express');
 const path = require('path');
-const { db } = require('../db');
-const { requireRole } = require('../auth');
+const { db, ayarYaz } = require('../db');
+const { requireRole, yoneticiIkiAdimZorunlu } = require('../auth');
+const { demoHesabiMi } = require('../demo');
 const { TABLO_SIRASI, otomatikYedekleriListele } = require('../yedek');
 const paket = require('../../package.json');
 const { surumBilgisi, guncellemeKontrol } = require('../surum');
@@ -72,9 +73,23 @@ router.get('/durum', requireRole('admin'), (req, res) => {
     tablolar,
     son_yedek: yedekler[0] || null,
     yedek_sayisi: yedekler.length,
-    aktif_oturum: db.prepare("SELECT COUNT(*) AS c FROM oturumlar WHERE bitis > ?").get(Date.now()).c,
+    aktif_oturum: db.prepare("SELECT COUNT(*) AS c FROM oturumlar WHERE bitis > ? AND veri != '{}'").get(Date.now()).c,
     smtp: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
   });
+});
+
+router.get('/iki-adim-politikasi', requireRole('admin'), (req, res) => {
+  res.json({ zorunlu: yoneticiIkiAdimZorunlu(req.user) });
+});
+
+router.put('/iki-adim-politikasi', requireRole('admin'), (req, res) => {
+  const { zorunlu } = req.body;
+  if (typeof zorunlu !== 'boolean') return res.status(400).json({ error: 'Geçerli bir tercih seçin' });
+  if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabında kullanılamaz' });
+  if (zorunlu && !req.user.totp_aktif) return res.status(409).json({ error: 'Önce kendi hesabınızda iki adımlı girişi etkinleştirin' });
+  if (zorunlu && !req.session.ikiAdimDogrulandi) return res.status(409).json({ error: 'İki adımlı kodunuzla yeniden giriş yapın' });
+  ayarYaz('yonetici_iki_adim_zorunlu', zorunlu ? '1' : '0');
+  res.json({ zorunlu });
 });
 
 // ---- Kurulum kontrol listesi ve yedek sagligi (yonetici) ----

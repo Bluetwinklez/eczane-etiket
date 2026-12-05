@@ -1,7 +1,7 @@
 // Recete oku: fotograf (kamera/dosya) → tarayicida OCR (Tesseract.js, Turkce) → ilac eslestirme → satis sepeti.
 // Fotograf sunucuya gonderilmez; yalnizca okunan metin eslestirme icin gider.
 (function () {
-  const OCR_KUTUPHANE = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+  const OCR_KUTUPHANE = '/ocr/tesseract.min.js';
   let ocrYukleniyor = null;
   const ocrYukle = () => {
     if (window.Tesseract) return Promise.resolve(window.Tesseract);
@@ -12,7 +12,7 @@
         s.onload = () => tamam(window.Tesseract);
         s.onerror = () => {
           ocrYukleniyor = null;
-          hata(new Error('Okuma modülü yüklenemedi (ilk kullanımda internet gerekir). Metni elle yapıştırabilirsiniz.'));
+          hata(new Error('Okuma modülü yüklenemedi. Metni elle yapıştırabilirsiniz.'));
         };
         document.head.appendChild(s);
       });
@@ -134,10 +134,21 @@
           durum('Okuma modülü hazırlanıyor…');
           const T = await ocrYukle();
           const tuval = await goruntuHazirla(dosya);
-          const r = await T.recognize(tuval, 'tur', {
+          const isci = await T.createWorker('tur', 1, {
+            workerBlobURL: false,
+            workerPath: '/ocr/worker.min.js',
+            corePath: '/ocr/cekirdek/',
+            langPath: '/ocr/dil/',
             logger: (m) => m.status === 'recognizing text' && durum(`Okunuyor… %${Math.round(m.progress * 100)}`)
           });
-          document.getElementById('ro-metin').value = r.data.text;
+          let metin;
+          try {
+            metin = (await isci.recognize(tuval)).data.text;
+          } finally {
+            await isci.terminate();
+          }
+          if (!container.isConnected) return;
+          document.getElementById('ro-metin').value = metin;
           durum('Okundu. Metni kontrol edip "İlaçları bul"a basın.');
           await eslestir();
         } catch (err) {

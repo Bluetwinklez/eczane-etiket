@@ -1,4 +1,4 @@
-const { db, verifyPassword } = require('./db');
+const { db, ayarOku, verifyPassword } = require('./db');
 
 const MIN_SIFRE_UZUNLUGU = 8;
 
@@ -38,6 +38,14 @@ function sifreKuraliHatasi(sifre) {
   return null;
 }
 
+function yoneticiIkiAdimZorunlu(user) {
+  return user.rol === 'admin' && ayarOku('yonetici_iki_adim_zorunlu') === '1';
+}
+
+function oturumYanit(user) {
+  return { user: { ...toPublicUser(user), iki_adim_kurulum_gerekli: yoneticiIkiAdimZorunlu(user) && !user.totp_aktif } };
+}
+
 function oturumKullanicisiniYukle(req, res) {
   if (!req.session || !req.session.userId) {
     res.status(401).json({ error: 'Oturum açmanız gerekiyor' });
@@ -46,6 +54,10 @@ function oturumKullanicisiniYukle(req, res) {
   const user = findUserById(req.session.userId);
   if (!user || !user.aktif) {
     res.status(401).json({ error: 'Oturum geçersiz' });
+    return null;
+  }
+  if (yoneticiIkiAdimZorunlu(user) && user.totp_aktif && !req.session.ikiAdimDogrulandi) {
+    res.status(401).json({ error: 'İki adımlı doğrulamayı tamamlamak için yeniden giriş yapın.' });
     return null;
   }
   return user;
@@ -66,6 +78,9 @@ function requireLogin(req, res, next) {
   if (user.sifre_degistirilmeli) {
     return res.status(403).json({ error: 'Devam etmeden önce şifrenizi değiştirmelisiniz', kod: 'SIFRE_DEGISTIRILMELI' });
   }
+  if (yoneticiIkiAdimZorunlu(user) && !user.totp_aktif) {
+    return res.status(403).json({ error: 'İki adımlı giriş kurulumu gerekli', kod: 'IKI_ADIM_KURULUM' });
+  }
   req.user = user;
   next();
 }
@@ -83,6 +98,8 @@ module.exports = {
   findUserByUsername,
   findUserById,
   toPublicUser,
+  oturumYanit,
+  yoneticiIkiAdimZorunlu,
   login,
   requireLogin,
   requireOturum,

@@ -15,7 +15,7 @@ export default [
   { ignores: ['public/mobil/vendor/**'] },
   js.configs.recommended,
   {
-    files: ['server/**/*.js', 'tests/**/*.js'],
+    files: ['server/**/*.js', 'tests/**/*.js', 'e2e/**/*.cjs'],
     languageOptions: { sourceType: 'commonjs', globals: globals.node }
   },
   {

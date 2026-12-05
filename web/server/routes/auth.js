@@ -1,6 +1,6 @@
 const express = require('express');
 const { db, hashPassword, verifyPassword } = require('../db');
-const { login, toPublicUser, requireOturum, sifreKuraliHatasi } = require('../auth');
+const { login, oturumYanit, yoneticiIkiAdimZorunlu, requireOturum, requireLogin, sifreKuraliHatasi } = require('../auth');
 const sinirlayici = require('../girisSinirlayici');
 const { demoHesabiMi } = require('../demo');
 const T = require('../totp');
@@ -68,12 +68,14 @@ router.post('/login', (req, res) => {
     if (err) return res.status(500).json({ error: 'Oturum oluşturulamadı' });
     if (demoSpace) req.session.demoSpace = demoSpace;
     req.session.userId = user.id;
-    res.json({ user: toPublicUser(user) });
+    req.session.ikiAdimDogrulandi = Boolean(user.totp_aktif);
+    req.session.oturumCihazi = { tarayici: (req.get('user-agent') || '').slice(0, 250), ip: req.ip };
+    res.json(oturumYanit(user));
   });
 });
 
 // Self-service deletion requires the current password and preserves business records.
-router.post('/hesabi-sil', requireOturum, (req, res, next) => {
+router.post('/hesabi-sil', requireLogin, (req, res, next) => {
   if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabı silinemez' });
   if (typeof req.body.sifre !== 'string' || !verifyPassword(req.body.sifre, req.user.sifre_salt, req.user.sifre_hash)) {
     return res.status(400).json({ error: 'Mevcut şifre hatalı' });
@@ -92,7 +94,7 @@ router.post('/hesabi-sil', requireOturum, (req, res, next) => {
       }
     }
     db.prepare('DELETE FROM kullanicilar WHERE id = ?').run(req.user.id);
-    req.sessionStore.kullaniciOturumlariniSil(req.user.id);
+    req.sessionStore.kullaniciOturumlariniSil(req.user.id, req.sessionID, req.session.demoSpace);
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');
@@ -113,7 +115,33 @@ router.post('/logout', (req, res) => {
 });
 
 router.get('/me', requireOturum, (req, res) => {
-  res.json({ user: toPublicUser(req.user) });
+  res.json(oturumYanit(req.user));
+});
+
+router.get('/oturumlar', requireLogin, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const oturumlar = req.sessionStore.kullaniciOturumlari(req.user.id, req.session.demoSpace);
+  res.json(oturumlar.map(({ sid, kod, oturum }) => ({
+    kod, mevcut: sid === req.sessionID,
+    tarayici: oturum.oturumCihazi?.tarayici || null,
+    ip: oturum.oturumCihazi?.ip || null,
+    son_etkinlik: oturum.sonEtkinlik || null
+  })).sort((a, b) => Number(b.mevcut) - Number(a.mevcut) || b.son_etkinlik - a.son_etkinlik));
+});
+
+router.delete('/oturumlar', requireLogin, (req, res) => {
+  req.sessionStore.kullaniciOturumlariniSil(req.user.id, null, req.session.demoSpace);
+  res.clearCookie('eczanem.sid');
+  res.status(204).end();
+});
+
+router.delete('/oturumlar/:kod', requireLogin, (req, res) => {
+  const kayit = req.sessionStore.kullaniciOturumlari(req.user.id, req.session.demoSpace)
+    .find(({ kod }) => kod === req.params.kod);
+  if (!kayit) return res.status(404).json({ error: 'Oturum bulunamadı' });
+  req.sessionStore.kullaniciOturumlariniSil(req.user.id, null, req.session.demoSpace, kayit.kod);
+  if (kayit.sid === req.sessionID) res.clearCookie('eczanem.sid');
+  res.status(204).end();
 });
 
 // Ekran kilidini acmak icin mevcut kullanicinin sifresi dogrulanir (oturum yenilenmez).
@@ -136,21 +164,28 @@ router.get('/iki-adim', requireOturum, (req, res) => {
 });
 // Yeni sir uretilir; dogrulanana kadar yalnizca oturumda tutulur
 router.post('/iki-adim/baslat', requireOturum, (req, res) => {
+  res.set('Cache-Control', 'no-store');
   if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabında kullanılamaz' });
+  if (req.user.totp_aktif) return res.status(409).json({ error: 'İki adımlı giriş zaten etkin' });
   const sir = T.yeniSir();
   req.session.totpBekleyen = sir;
   res.json({ sir, otpauth: T.otpauth(sir, req.user.kullanici_adi) });
 });
 router.post('/iki-adim/etkinlestir', requireOturum, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.user.totp_aktif) return res.status(409).json({ error: 'İki adımlı giriş zaten etkin' });
   const sir = req.session.totpBekleyen;
   if (!sir) return res.status(400).json({ error: 'Önce kurulumu başlatın' });
   if (!T.dogrula(sir, req.body && req.body.kod)) return res.status(400).json({ error: 'Kod doğrulanamadı; telefonun saatinin doğru olduğundan emin olun' });
   const yedek = T.yedekKodlar();
   db.prepare('UPDATE kullanicilar SET totp_sirri = ?, totp_aktif = 1, totp_yedek = ? WHERE id = ?').run(sir, JSON.stringify(yedek.map(T.kodOzeti)), req.user.id);
   delete req.session.totpBekleyen;
+  req.session.ikiAdimDogrulandi = true;
+  req.sessionStore.kullaniciOturumlariniSil(req.user.id, req.sessionID, req.session.demoSpace);
   res.json({ aktif: true, yedek_kodlar: yedek });
 });
 router.post('/iki-adim/kapat', requireOturum, (req, res) => {
+  if (yoneticiIkiAdimZorunlu(req.user)) return res.status(403).json({ error: 'Yöneticiler için iki adımlı giriş zorunlu' });
   const { sifre } = req.body || {};
   if (!sifre || !verifyPassword(sifre, req.user.sifre_salt, req.user.sifre_hash)) return res.status(400).json({ error: 'Şifre hatalı' });
   db.prepare('UPDATE kullanicilar SET totp_sirri = NULL, totp_aktif = 0, totp_yedek = NULL WHERE id = ?').run(req.user.id);
@@ -178,11 +213,11 @@ router.post('/sifre-degistir', requireOturum, (req, res) => {
 
   // Diger cihazlardaki oturumlari sonlandir; mevcut oturum acik kalir.
   if (req.sessionStore && typeof req.sessionStore.kullaniciOturumlariniSil === 'function') {
-    req.sessionStore.kullaniciOturumlariniSil(req.user.id, req.sessionID);
+    req.sessionStore.kullaniciOturumlariniSil(req.user.id, req.sessionID, req.session.demoSpace);
   }
 
   const guncel = db.prepare('SELECT * FROM kullanicilar WHERE id = ?').get(req.user.id);
-  res.json({ user: toPublicUser(guncel) });
+  res.json(oturumYanit(guncel));
 });
 
 module.exports = router;

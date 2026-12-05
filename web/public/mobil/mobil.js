@@ -136,6 +136,7 @@
       if (url !== '/api/auth/me' && location.hash !== '#/giris') location.hash = '#/giris';
       const hata = new Error('Oturum sona erdi'); hata.durum = 401; throw hata;
     }
+    if (res.status === 403 && veri?.kod === 'IKI_ADIM_KURULUM') location.href = '../login.html?mobil=1';
     if (!res.ok) {
       const h = new Error((veri && veri.error) || 'Bir hata oluştu');
       h.durum = res.status;
@@ -397,6 +398,7 @@
           const me = await get('/api/auth/me');
           oturum.kullanici = me.user;
           toast('Şifre değiştirildi');
+          if (me.user.iki_adim_kurulum_gerekli) { location.href = '../login.html?mobil=1'; return; }
           location.hash = '#/ozet';
         } catch (err) {
           $('#giris-hata').innerHTML = hataKutusu(err);
@@ -433,6 +435,7 @@
         const r = await post('/api/auth/login', { kullanici_adi: $('#kad').value.trim(), sifre: $('#sif').value, kod: kodGoster ? $('#kod').value.trim() : undefined });
         oturum.kullanici = r.user;
         if (r.user.sifre_degistirilmeli) return girisEkrani(null, true);
+        if (r.user.iki_adim_kurulum_gerekli) { location.href = '../login.html?mobil=1'; return; }
         location.hash = '#/ozet';
       } catch (err) {
         demoForm.hidden = false;
@@ -1563,6 +1566,7 @@
         } else return girisEkrani();
       }
     }
+    if (oturum.kullanici.iki_adim_kurulum_gerekli) { location.href = '../login.html?mobil=1'; return; }
     yerelYaz('eczanem:kullanici', oturum.kullanici);
     kuyruguBosalt();
     (EKRANLAR[ad] || ozetEkrani)(new URLSearchParams(sorgu || ''));
