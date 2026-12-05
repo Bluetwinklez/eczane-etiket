@@ -1,3 +1,5 @@
+// Ayar dosyasi (web/.env) her seyden once okunur: diger moduller ortam degiskenlerini yuklenirken okur
+const ortamdanOkunan = require('./ortamDosyasi').yukle();
 const app = require('./app');
 const { otomatikYedeklemeyiBaslat } = require('./yedek');
 const { gunSonuZamanlayiciBaslat } = require('./gunSonuOzeti');
@@ -5,6 +7,8 @@ const { gunSonuZamanlayiciBaslat } = require('./gunSonuOzeti');
 const { hataKaydet } = require('./hataGunlugu');
 
 const PORT = process.env.PORT || 3000;
+// Yalnizca ayar adlari yazilir; degerler (sifreler) gunluge girmez
+if (ortamdanOkunan.length) console.log('Ayar dosyasindan okundu (.env): ' + ortamdanOkunan.join(', '));
 
 // Yakalanmayan hata: gunluge yazilip surec kapanir; Windows baslaticisi sunucuyu yeniden acar
 process.on('uncaughtException', (err) => {
@@ -31,7 +35,7 @@ require('./islemKaydi').kayitTemizligiBaslat();
   const { db: vt } = require('./db');
   const its = require('./kamu/its');
   const medula = require('./kamu/medula');
-  const { yerelGun, yerelSimdi } = require('./zaman');
+  const { yerelSimdi } = require('./zaman');
   setInterval(async () => {
     for (const { id } of vt.prepare('SELECT id FROM subeler').all()) {
       if (its.ayarlar(id).mod !== 'kapali') await its.gonder(id).catch((err) => console.error('ITS gonderim hatasi', err.message));
@@ -42,7 +46,7 @@ require('./islemKaydi').kayitTemizligiBaslat();
     if (saat < 8 || saat >= 23) return;
     for (const { id } of vt.prepare('SELECT id FROM subeler').all()) {
       const d = medula.durum(id);
-      if (d.otomatik && d.hazir && d.kayit_yapar) await medula.esitle(id, null, yerelGun()).catch((err) => console.error('Medula esitleme hatasi', err.message));
+      if (d.otomatik && d.hazir && d.kayit_yapar) await medula.otomatikEsitle(id).catch((err) => console.error('Medula esitleme hatasi', err.message));
     }
   }, 30 * 60 * 1000).unref();
 }

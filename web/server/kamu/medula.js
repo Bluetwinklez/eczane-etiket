@@ -38,6 +38,7 @@ function ayarKaydet(subeId, girdi) {
     a.eczane_kodu = k;
   }
   if (girdi.otomatik !== undefined) a.otomatik = Boolean(girdi.otomatik);
+  if (['test', 'canli'].includes(a.mod) && !a.eczane_kodu) throw new X.KamuHatasi('Bu bağlantı için Medula eczane kodu gerekli');
   ayarYaz(anahtar(subeId), JSON.stringify(a));
   return a;
 }
@@ -51,7 +52,16 @@ function kimlik(subeId) {
 
 function durum(subeId) {
   const a = ayarlar(subeId);
-  return { ...a, kimlik_var: Boolean(kimlik(subeId)), hazir: a.mod === 'deneme' || (a.mod !== 'kapali' && Boolean(kimlik(subeId)) && Boolean(a.eczane_kodu)), kayit_yapar: a.mod === 'canli' };
+  let sonHata = null;
+  try {
+    sonHata = JSON.parse(ayarOku('kamu:medula-hata:' + subeId) || 'null');
+  } catch {
+    sonHata = null;
+  }
+  return {
+    ...a, kimlik_var: Boolean(kimlik(subeId)), hazir: a.mod === 'deneme' || (a.mod !== 'kapali' && Boolean(kimlik(subeId)) && Boolean(a.eczane_kodu)),
+    kayit_yapar: a.mod === 'canli', son_hata: sonHata
+  };
 }
 
 const trTarih = (iso) => iso.split('-').reverse().join('.');
@@ -142,11 +152,11 @@ async function gunlukReceteler(subeId, tarih) {
   if (a.mod === 'kapali') throw new X.KamuHatasi('Medula bağlantısı kapalı');
   if (a.mod === 'deneme') return yanitiCoz(denemeVerisi(tarih));
   const k = kimlik(subeId);
-  if (!k) throw new X.KamuHatasi('Medula kullanıcı adı/şifresi ayarlı değil (.env: MEDULA_KULLANICI, MEDULA_SIFRE)');
-  if (!a.eczane_kodu) throw new X.KamuHatasi('Medula eczane kodu girilmemiş');
+  if (!k) throw new X.KamuHatasi('Medula kullanıcı adı/şifresi ayarlı değil (.env: MEDULA_KULLANICI, MEDULA_SIFRE)', null, 'ayar');
+  if (!a.eczane_kodu) throw new X.KamuHatasi('Medula eczane kodu girilmemiş', null, 'ayar');
   const govde = `<ser:gunlukStokBilgisiSorgulama><arg0><receteSonIslemTarihi>${trTarih(tarih)}</receteSonIslemTarihi><eczaneKodu>${Number(a.eczane_kodu)}</eczaneKodu></arg0></ser:gunlukStokBilgisiSorgulama>`;
   const xml = X.zarf(govde, { baslik: X.guvenlikBasligi(k.kullanici, k.sifre), ad: { ser: NS } });
-  const yanit = await X.soapGonder(ADRESLER[a.mod], xml, { ...k, soapAction: 'gunlukStokBilgisiSorgulama' });
+  const yanit = await X.soapGonder(ADRESLER[a.mod], xml, { ...k, soapAction: 'gunlukStokBilgisiSorgulama', tekrar: 2 });
   return yanitiCoz(yanit);
 }
 
@@ -274,9 +284,27 @@ async function esitle(subeId, kullaniciId, tarih) {
     };
   }
   const sonuc = aktar(subeId, kullaniciId, veri);
+  ayarYaz('kamu:medula-hata:' + subeId, '');
   ayarYaz('kamu:medula-son:' + subeId, JSON.stringify({ zaman: new Date().toISOString(), tarih, mod: a.mod, ...sonuc, satislar: undefined }));
   const donemUyarisi = sonuc.kapali_donem.length ? 'Kapalı döneme ait reçeteler aktarılmadı veya değiştirilmedi.' : null;
   return { ...sonuc, uyari: [veri.uyari, donemUyarisi].filter(Boolean).join(' ') || null, recete_sayisi: veri.receteler.length };
+}
+
+// Zamanlayicinin cagirdigi esitleme: gunun recetelerini alir; gunun ilk basarili turunda dunu de alir
+// (aksam gec girilen ya da sunucu kapaliyken kacan receteler). Hata olursa ekranda gorunsun diye saklanir.
+async function otomatikEsitle(subeId) {
+  const bugun = yerelGun();
+  const dunAnahtari = 'kamu:medula-dun:' + subeId;
+  const gunler = ayarOku(dunAnahtari) === bugun ? [bugun] : [yerelGun(-1), bugun];
+  try {
+    const sonuclar = [];
+    for (const g of gunler) sonuclar.push(await esitle(subeId, null, g));
+    ayarYaz(dunAnahtari, bugun);
+    return sonuclar;
+  } catch (err) {
+    ayarYaz('kamu:medula-hata:' + subeId, JSON.stringify({ zaman: new Date().toISOString(), mesaj: String(err.message).slice(0, 300) }));
+    throw err;
+  }
 }
 
 function sonEsitleme(subeId) {
@@ -287,4 +315,4 @@ function sonEsitleme(subeId) {
   }
 }
 
-module.exports = { ADRESLER, ayarlar, ayarKaydet, durum, gunlukReceteler, yanitiCoz, aktar, esitle, sonEsitleme, RECETE_TURU };
+module.exports = { ADRESLER, ayarlar, ayarKaydet, durum, gunlukReceteler, yanitiCoz, aktar, esitle, sonEsitleme, RECETE_TURU, otomatikEsitle };

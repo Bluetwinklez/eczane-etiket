@@ -89,6 +89,11 @@ router.post('/its/gonder', async (req, res) => {
   res.json(await its.gonder(req.user.sube_id));
 });
 
+// 5 denemede gonderilemeyenlerin hepsini yeniden dene
+router.post('/its/tekrar-hepsi', (req, res) => {
+  res.json({ alinan: its.takilanlariTekrarDene(req.user.sube_id) });
+});
+
 router.post('/its/:id/tekrar', (req, res) => {
   if (!its.tekrarDene(req.user.sube_id, req.params.id)) return res.status(404).json({ error: 'Tekrar denenecek bildirim bulunamadı' });
   res.json({ ok: true });

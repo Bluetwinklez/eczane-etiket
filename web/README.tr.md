@@ -195,6 +195,8 @@ Sunucu varsayılan olarak `http://localhost:3000` adresinde çalışır. **HTTPS
 | `SMTP_PASS`      | SMTP şifresi                                      |
 | `SMTP_FROM`      | Gönderen adresi (belirtilmezse `SMTP_USER` kullanılır) |
 
+Bu ayarlar ortam değişkeni olarak verilebilir ya da `web/.env` dosyasına yazılabilir (örnek: `web/.env.example`). Dosya sunucu açılırken okunur; depoya ve yedeklere girmez. Medula için `MEDULA_KULLANICI` / `MEDULA_SIFRE`, İTS için `ITS_KULLANICI` / `ITS_SIFRE` bu dosyaya yazılır (şubeye özel hesap için sona şube numarası eklenir: `ITS_KULLANICI_2`).
+
 SMTP ayarları tanımlanmazsa e-posta bildirimleri ve tüm SMS bildirimleri "simüle" durumuyla kayda geçer, gerçek gönderim yapılmaz.
 
 ## Rol Yetkileri
