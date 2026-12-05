@@ -1300,4 +1300,48 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_ileri_fiyat_bekleyen ON ileri_fiyatlar (durum, gecerlilik_tarihi);
 `);
 
+// Kamu baglantilari: Medula'dan aktarilan receteler (ayni recete iki kez satis olmasin) ve ITS bildirim kuyrugu
+db.exec(`
+  CREATE TABLE IF NOT EXISTS medula_receteler (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    recete_no TEXT NOT NULL,
+    recete_tarihi TEXT,
+    alim_tarihi TEXT,
+    recete_turu TEXT,
+    kapsam_turu INTEGER,
+    toplam REAL NOT NULL DEFAULT 0,
+    odenecek REAL NOT NULL DEFAULT 0,
+    katilim_payi REAL NOT NULL DEFAULT 0,
+    eczane_indirimi REAL NOT NULL DEFAULT 0,
+    satis_id INTEGER REFERENCES satislar(id) ON DELETE SET NULL,
+    silindi INTEGER NOT NULL DEFAULT 0,
+    aktarma TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (sube_id, recete_no)
+  );
+  CREATE TABLE IF NOT EXISTS its_bildirimleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    tip TEXT NOT NULL CHECK (tip IN ('alim', 'satis', 'satis_iptal', 'iade', 'devir', 'deaktivasyon')),
+    gtin TEXT NOT NULL,
+    seri_no TEXT NOT NULL,
+    parti_no TEXT,
+    skt TEXT,
+    satis_id INTEGER REFERENCES satislar(id) ON DELETE SET NULL,
+    togln TEXT,
+    ds TEXT,
+    belge TEXT,
+    karekod_hareket_id INTEGER,
+    durum TEXT NOT NULL DEFAULT 'bekliyor' CHECK (durum IN ('bekliyor', 'gonderildi', 'hata', 'reddedildi')),
+    deneme INTEGER NOT NULL DEFAULT 0,
+    sonraki_deneme TEXT,
+    uyari_kodu TEXT,
+    son_hata TEXT,
+    bildirim_no TEXT,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+    gonderim TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_its_bildirim_durum ON its_bildirimleri (sube_id, durum, id);
+`);
+
 module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, demoMetinleriniDuzelt };
