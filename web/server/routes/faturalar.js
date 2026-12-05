@@ -141,7 +141,7 @@ router.post('/', express.json({ limit: '30mb' }), (req, res) => {
 });
 
 // ---- e-Fatura / e-Arsiv XML (ya da zip) yukleme: birebir dogru veri ----
-function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false }) {
+function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = false }) {
   let f;
   try {
     f = dosyadanFatura(dosya);
@@ -174,10 +174,10 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false }) {
     kalemler
   });
   const ettn = veri.baslik.ettn?.trim().toLowerCase();
-  if (klasorden && !ettn) return { gecersiz: true, hata: 'Klasörden alınan faturada ETTN gerekli.' };
+  if ((klasorden || depodan) && !ettn) return { gecersiz: true, hata: 'Otomatik alınan faturada ETTN gerekli.' };
   db.exec('BEGIN IMMEDIATE');
   try {
-    if (ettn && db.prepare('SELECT id FROM faturalar WHERE ettn IS NOT NULL AND lower(trim(ettn)) = ? LIMIT 1').get(ettn)) {
+    if (ettn && db.prepare('SELECT id FROM faturalar WHERE sube_id = ? AND ettn IS NOT NULL AND lower(trim(ettn)) = ? LIMIT 1').get(subeId, ettn)) {
       db.exec('COMMIT');
       return { tekrar: true };
     }
@@ -187,7 +187,7 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false }) {
     kalemleriYaz(id, veri.kalemler);
     const uyarilar = [...(f.uyarilar || []), ...kontrolEt(veri).filter((u) => !/okunamadı/.test(u))];
     const durum = uyarilar.length ? 'kontrol' : 'okundu';
-    basligiYaz(id, veri.baslik, { okuyan: 'e-fatura', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, durum });
+    basligiYaz(id, veri.baslik, { okuyan: depodan ? 'depo' : 'e-fatura', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, durum });
     db.exec('COMMIT');
     return { id, durum };
   } catch (err) {
@@ -195,6 +195,63 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false }) {
     throw err;
   }
 }
+
+const depoFaturalari = require('../depolar/fatura');
+
+function depoSecimi(req, res, next) {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0 || !db.prepare('SELECT 1 FROM tedarikciler WHERE id = ?').get(id)) {
+    return res.status(404).json({ error: 'Depo bulunamadı' });
+  }
+  req.faturaDeposu = id;
+  next();
+}
+
+router.get('/depo/:id', depoSecimi, (req, res) => {
+  res.json(depoFaturalari.durum(req.user.sube_id, req.faturaDeposu, req.app.locals.depoFaturaAdaptorlari));
+});
+router.put('/depo/:id', requireRole('admin'), depoSecimi, (req, res) => {
+  const { mod, servis } = req.body;
+  if (!['kapali', 'deneme', 'canli'].includes(mod)) return res.status(400).json({ error: 'Geçersiz depo fatura modu' });
+  try {
+    depoFaturalari.ayarla(req.user.sube_id, req.faturaDeposu, mod, servis, req.app.locals.depoFaturaAdaptorlari);
+    res.json(depoFaturalari.durum(req.user.sube_id, req.faturaDeposu, req.app.locals.depoFaturaAdaptorlari));
+  } catch (err) {
+    if (err instanceof depoFaturalari.DepoFaturaHatasi) return res.status(400).json({ error: err.message });
+    throw err;
+  }
+});
+
+router.post('/depo/:id/cek', depoSecimi, async (req, res) => {
+  const { baslangic, bitis } = req.body;
+  if (!depoFaturalari.aralikGecerliMi(baslangic, bitis)) return res.status(400).json({ error: 'En fazla 31 günlük geçerli tarih aralığı girin' });
+  const subeId = req.user.sube_id;
+  const id = req.faturaDeposu;
+  const { mod, servis } = depoFaturalari.durum(subeId, id, req.app.locals.depoFaturaAdaptorlari);
+  if (mod === 'kapali') return res.status(409).json({ error: 'Depo fatura bağlantısı kapalı' });
+  if (mod === 'deneme') return res.json(depoFaturalari.denemeOnizle(baslangic));
+  if (process.env.ECZAM_DEMO === '1') return res.status(403).json({ error: 'Deneme sunucusunda canlı depo bağlantısı kapalı' });
+  let dosyalar;
+  try {
+    dosyalar = await depoFaturalari.faturalariGetir({ subeId, id, servis, baslangic, bitis }, req.app.locals.depoFaturaAdaptorlari);
+  } catch (err) {
+    if (err instanceof depoFaturalari.DepoFaturaHatasi) return res.status(502).json({ error: err.message });
+    throw err;
+  }
+  if (!db.prepare("SELECT 1 FROM kullanicilar WHERE id = ? AND sube_id = ? AND aktif = 1 AND rol IN ('admin','eczaci')").get(req.user.id, subeId)) {
+    return res.status(403).json({ error: 'Depo faturası aktarım yetkisi değişti' });
+  }
+  const etkin = depoFaturalari.durum(subeId, id, req.app.locals.depoFaturaAdaptorlari);
+  if (etkin.mod !== 'canli' || etkin.servis !== servis) return res.status(409).json({ error: 'İstek sırasında depo bağlantı ayarı değişti' });
+  const yanit = { eklenen: [], zaten_var: 0, hatalar: [] };
+  for (const [sira, dosya] of dosyalar.entries()) {
+    const r = xmlIceriAl(dosya, { subeId, kullaniciId: req.user.id, depodan: true });
+    if (r.tekrar) yanit.zaten_var++;
+    else if (r.gecersiz) yanit.hatalar.push({ sira: sira + 1, hata: 'Depo faturası okunamadı veya ETTN eksik' });
+    else yanit.eklenen.push(r.id);
+  }
+  res.json(yanit);
+});
 
 router.get('/klasor', (req, res) => {
   const K = require('../faturaKlasoru');
@@ -240,7 +297,7 @@ router.get('/', (req, res) => {
   const { where, p } = listeSorgusu(req);
   const satirlar = db
     .prepare(
-      `SELECT f.id, f.kaynak, f.klasorden, f.durum, f.mal_kabul_id, f.tedarikci_ad, f.fatura_no, f.tarih, f.kdv_haric, f.kdv, f.toplam, f.para_birimi, f.sayfa_sayisi, f.olusturma,
+      `SELECT f.id, f.kaynak, f.klasorden, f.okuyan, f.durum, f.mal_kabul_id, f.tedarikci_ad, f.fatura_no, f.tarih, f.kdv_haric, f.kdv, f.toplam, f.para_birimi, f.sayfa_sayisi, f.olusturma,
               (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = f.id) AS kalem_sayisi
        FROM faturalar f WHERE ${where} ORDER BY COALESCE(f.tarih, date(f.olusturma)) DESC, f.id DESC LIMIT 500`
     )

@@ -2,6 +2,18 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Depodan fatura al": "Fetch supplier invoices",
+    "Bağlantı modu": "Connection mode",
+    "Onaylı depo servisi": "Approved supplier service",
+    "Ayarı kaydet": "Save setting",
+    "Faturaları kontrol et": "Check invoices",
+    "Depo bağlantısı kapalı": "Supplier connection is off",
+    "Depo bağlantısı deneme modunda": "Supplier connection is in simulation mode",
+    "Depo bağlantısı canlı modda": "Supplier connection is live",
+    "Deneme önizlemesi. Fatura kaydedilmedi.": "Simulation preview. No invoice was saved.",
+    "Eklenen": "Added",
+    "Zaten var": "Already present",
+    "Depodan gelen": "From supplier",
     "Hızlı satış penceresini aç (F9)": "Open quick sale (F9)",
     "Çek / Senet": "Cheques / Notes",
     "Medula & İTS Bağlantısı": "Medula & ITS Connection",
