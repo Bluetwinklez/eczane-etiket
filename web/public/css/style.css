@@ -1020,3 +1020,20 @@ kbd {
 @media (prefers-reduced-motion: reduce) { #hs-fab, .hs-satir, .hs-bitti, .hs-pencere, .hs-perde { animation: none; transition: none; } }
 
 .skt-kart { margin: 8px 0; padding: 8px 12px; border-radius: 10px; background: var(--warning-soft); color: var(--text); font-size: 13px; line-height: 1.6; }
+
+.urun-secici { position: relative; }
+.urun-secici-sonuclar {
+  position: absolute;
+  z-index: 5;
+  inset-inline: 0;
+  max-height: 15rem;
+  overflow: auto;
+  background: var(--surface, #fff);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 20px #0002;
+}
+.urun-secici-sonuclar [role="option"] { padding: 8px 12px; cursor: pointer; }
+.urun-secici-sonuclar [role="option"]:hover,
+.urun-secici-sonuclar [aria-selected="true"] { background: var(--primary-soft, #e2ebf6); }

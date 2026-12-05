@@ -283,8 +283,8 @@
     });
   }
 
-  function topluFiyatModali(onUygulandi) {
-    const kategoriler = [...new Set(mevcutListe.map((i) => i.kategori).filter(Boolean))].sort();
+  async function topluFiyatModali(onUygulandi) {
+    const kategoriler = await Api.get('/api/ilaclar/filtreler');
     const modal = UI.openModal(`
       <h3 class="modal-genis">Toplu Fiyat Güncelleme</h3>
       <form id="tf-form" class="form-grid">
@@ -399,10 +399,23 @@
             <thead><tr><th>Ad</th><th>Barkod</th><th>Kategori</th><th class="num">Stok</th><th class="num">Satış Fiyatı</th><th>SKT</th><th></th></tr></thead>
             <tbody id="ilac-tbody"></tbody>
           </table>
+          <div class="toolbar">
+            <label for="ilac-sirala">Sıralama</label><select id="ilac-sirala">
+              <option value="ad">Ad (A–Z)</option><option value="ad_ters">Ad (Z–A)</option>
+              <option value="stok">Stok (azdan çoğa)</option><option value="stok_ters">Stok (çoktan aza)</option>
+              <option value="fiyat">Fiyat (düşükten yükseğe)</option><option value="fiyat_ters">Fiyat (yüksekten düşüğe)</option>
+            </select>
+            <button id="ilac-once" class="secondary" disabled>Önceki</button>
+            <span id="ilac-sayfa" role="status"></span>
+            <button id="ilac-sonra" class="secondary" disabled>Sonraki</button>
+          </div>
         </div>
       `;
 
-      const yenile = async (q) => {
+      let sayfa = 0;
+      let istek = 0;
+      const yenile = async (q, yeniSayfa = 0) => {
+        const numara = ++istek;
         // Arama kutusuna karekod okutulursa icindeki barkodla ara
         if (q && UI.karekodaBenziyor(q)) {
           try {
@@ -411,22 +424,32 @@
             /* cozulemezse oldugu gibi ara */
           }
         }
-        const params = new URLSearchParams();
+        const params = new URLSearchParams({ limit: '100', offset: String(yeniSayfa * 100), sirala: container.querySelector('#ilac-sirala').value });
         if (q) params.set('q', q);
         const tip = document.getElementById('ilac-tip-filtre').value;
         if (tip) params.set('urun_tipi', tip);
-        mevcutListe = await Api.get('/api/ilaclar?' + params.toString());
+        const { satirlar, toplam } = await Api.get('/api/ilaclar/ara?' + params);
+        if (numara !== istek || !container.querySelector('#ilac-tbody')) return;
+        sayfa = yeniSayfa;
+        mevcutListe = satirlar;
+        container.querySelector('#ilac-once').disabled = sayfa === 0;
+        container.querySelector('#ilac-sonra').disabled = (sayfa + 1) * 100 >= toplam;
+        container.querySelector('#ilac-sayfa').textContent = toplam ? `${sayfa * 100 + 1}–${Math.min((sayfa + 1) * 100, toplam)} / ${toplam}` : '0 ürün';
         const tbody = document.getElementById('ilac-tbody');
         tbody.innerHTML = mevcutListe.length
           ? mevcutListe.map((i) => satirHtml(i, ctx)).join('')
           : '<tr><td colspan="7" class="empty-state">Kayıt bulunamadı</td></tr>';
       };
 
+      const filtrele = (sayfa) => yenile(container.querySelector('#ilac-ara').value, sayfa).catch(err => UI.toast(err.message, 'error'));
+      container.querySelector('#ilac-sirala').onchange = () => filtrele(0);
+      container.querySelector('#ilac-once').onclick = () => filtrele(sayfa - 1);
+      container.querySelector('#ilac-sonra').onclick = () => filtrele(sayfa + 1);
       let aramaTimer;
       document.getElementById('ilac-tip-filtre').addEventListener('change', () => yenile(document.getElementById('ilac-ara').value));
-      document.getElementById('ilac-ara').addEventListener('input', (e) => {
+      document.getElementById('ilac-ara').addEventListener('input', () => {
         clearTimeout(aramaTimer);
-        aramaTimer = setTimeout(() => yenile(e.target.value), 250);
+        aramaTimer = setTimeout(() => filtrele(0), 250);
       });
 
       if (yazmaYetkisiVar(ctx)) {

@@ -235,7 +235,7 @@
           if (titck) {
             aramaListesi = q.length >= 2 ? (await Api.get('/api/titck/ara?aktif=1&q=' + encodeURIComponent(q))).map((r) => ({ ...r, titck: true })) : [];
           } else {
-            aramaListesi = (await Api.get('/api/ilaclar' + (q ? '?q=' + encodeURIComponent(q) : ''))).slice(0, 60);
+            aramaListesi = await Api.get('/api/ilaclar?limit=60&q=' + encodeURIComponent(q));
           }
         } catch (err) {
           aramaListesi = [];

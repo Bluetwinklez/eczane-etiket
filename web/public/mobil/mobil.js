@@ -915,47 +915,57 @@
         .map(([k, a]) => `<button class="hap ${filtre === k ? 'secili' : ''}" data-filtre="${k}">${a}</button>`)
         .join('')}</div>
       <p id="u-durum" role="status"></p><section class="kart" id="u-liste" style="padding:8px 18px"><div class="yukleniyor">Yükleniyor…</div></section><button class="hap" id="u-daha" hidden>Daha fazla göster</button>`);
+    const arama = $('#u-ara');
+    const hedef = $('#u-liste');
+    const durum = $('#u-durum');
+    const daha = $('#u-daha');
     let liste = [];
-    let uyari = null;
-    let yuklemeHatasi = '';
-    let limit = 80;
-    try {
-      const veri = await get('/api/ilaclar', { onbellek: true });
-      liste = Array.isArray(veri) ? veri : [];
-      if (veri.__onbellekten) $('#u-liste').insertAdjacentHTML('beforebegin', cevrimdisiNot(veri));
-      if (filtre === 'skt') uyari = await get('/api/ilaclar/uyarilar', { onbellek: true });
-    } catch (e) {
+    let toplam = 0;
+    let istek = 0;
+    let zaman;
+
+    async function yukle(devam = false) {
+      const numara = ++istek;
+      const q = arama.value.trim();
+      const offset = devam ? liste.length : 0;
+      const params = new URLSearchParams({ q, filtre, limit: '80', offset: String(offset) });
+      daha.disabled = true;
       try {
-        const k = yerel('onb:/api/ilaclar', null);
-        if (k) liste = k.veri;
-      } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
-      yuklemeHatasi = e.message;
+        const veri = await get('/api/ilaclar/ara?' + params, { onbellek: !q && !offset });
+        if (numara !== istek || !hedef.isConnected) return;
+        liste = devam ? liste.concat(veri.satirlar) : veri.satirlar;
+        toplam = veri.toplam;
+        durum.textContent = `${toplam} ürün · ${liste.length} gösteriliyor`;
+        if (veri.__onbellekten) durum.insertAdjacentHTML('afterend', cevrimdisiNot(veri));
+        hedef.innerHTML = liste.length
+          ? liste.map(i => `<button class="satir" data-id="${i.id}">
+              <div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)}${i.raf_konumu ? ' · ' + esc(i.raf_konumu) : ''}</small></div>
+              <span class="rozet ${i.stok <= 0 ? 'kirmizi' : i.stok <= i.kritik_stok ? 'sari' : 'yesil'}">${i.stok}</span></button>`).join('')
+          : `<div class="bos">${MASKOT}<p>Sonuç bulunamadı</p></div>`;
+      } catch (err) {
+        if (numara !== istek || !hedef.isConnected) return;
+        durum.textContent = `Veriler güncellenemedi: ${err.message}`;
+        if (!devam) {
+          liste = [];
+          toplam = 0;
+          hedef.innerHTML = hataKutusu(err);
+        }
+      } finally {
+        if (numara === istek && hedef.isConnected) {
+          daha.hidden = liste.length >= toplam;
+          daha.disabled = false;
+        }
+      }
     }
-    const sktIdler = uyari ? new Set((uyari.skt_yaklasan || []).map((x) => x.ilac_id || x.id)) : null;
-    const turkceKucuk = (m) => String(m || '').toLocaleLowerCase('tr-TR');
-    const ciz = () => {
-      const q = turkceKucuk($('#u-ara').value.trim());
-      let r = liste;
-      if (filtre === 'kritik') r = r.filter((i) => i.stok <= i.kritik_stok);
-      if (filtre === 'skt' && sktIdler) r = r.filter((i) => sktIdler.has(i.id));
-      if (q) r = r.filter((i) => turkceKucuk(i.ad).includes(q) || (i.barkod || '').includes(q) || turkceKucuk(i.etken_madde).includes(q) || turkceKucuk(i.kategori).includes(q));
-      $('#u-durum').textContent = yuklemeHatasi ? `Veriler güncellenemedi: ${yuklemeHatasi}` : `${r.length} ürün · ${Math.min(limit, r.length)} gösteriliyor`;
-      $('#u-daha').hidden = r.length <= limit;
-      $('#u-liste').innerHTML = r.length
-        ? r
-            .slice(0, limit)
-            .map(
-              (i) => `<button class="satir" data-id="${i.id}">
-                <div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)}${i.raf_konumu ? ' · ' + esc(i.raf_konumu) : ''}</small></div>
-                <span class="rozet ${i.stok <= 0 ? 'kirmizi' : i.stok <= i.kritik_stok ? 'sari' : 'yesil'}">${i.stok}</span></button>`
-            )
-            .join('')
-        : yuklemeHatasi ? hataKutusu({ message: yuklemeHatasi }) : `<div class="bos">${MASKOT}<p>Sonuç bulunamadı</p></div>`;
-    };
-    ciz();
-    $('#u-ara').addEventListener('input', () => { limit = 80; ciz(); });
-    if (sorgu && sorgu.get('ara') === '1') $('#u-ara').focus();
-    $('#u-daha').onclick = () => { limit += 80; ciz(); };
+    arama.addEventListener('input', () => {
+      clearTimeout(zaman);
+      istek++;
+      daha.disabled = true;
+      zaman = setTimeout(() => yukle(), 220);
+    });
+    if (sorgu && sorgu.get('ara') === '1') arama.focus();
+    daha.onclick = () => yukle(true);
+    await yukle();
     uyg.querySelectorAll('[data-filtre]').forEach((b) => b.addEventListener('click', () => (location.hash = '#/urunler' + (b.dataset.filtre ? '?filtre=' + b.dataset.filtre : ''))));
     $('#u-liste').addEventListener('click', (e) => {
       const b = e.target.closest('[data-id]');

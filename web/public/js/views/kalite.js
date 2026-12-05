@@ -77,12 +77,12 @@
   }
 
   async function geriCagirmaCiz(kutu) {
-    const [ilaclar, gecmis] = await Promise.all([Api.get('/api/ilaclar'), Api.get('/api/kalite/geri-cagirmalar')]);
+    const gecmis = await Api.get('/api/kalite/geri-cagirmalar');
     kutu.innerHTML = `
       <div class="card">
         <h3>Parti Sorgula</h3>
         <form id="gc-form" class="form-grid">
-          <div><label>Ürün</label><select name="ilac_id">${ilaclar.map((i) => `<option value="${i.id}">${UI.esc(i.ad)}</option>`).join('')}</select></div>
+          <div><label>Ürün</label>${window.UrunSecici.html({ name: 'ilac_id' })}</div>
           <div><label>Parti / Lot No</label><input name="parti_no" required placeholder="örn. LOT2026A" /></div>
           <div style="align-self:end"><button type="submit">Sorgula</button></div>
         </form>
@@ -104,6 +104,7 @@
         }</tbody></table>
       </div>`;
 
+    window.UrunSecici.kur(kutu);
     kutu.querySelector('#gc-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const ilacId = Number(e.target.ilac_id.value);
@@ -156,8 +157,8 @@
     });
   }
 
-  async function imhaCiz(kutu) {
-    const [adaylar, gecmis] = await Promise.all([Api.get('/api/kalite/imha-adaylari'), Api.get('/api/kalite/imhalar')]);
+  async function imhaCiz(kutu, offset = 0) {
+    const [adaylar, gecmis] = await Promise.all([Api.get('/api/kalite/imha-adaylari?limit=100&offset=' + offset), Api.get('/api/kalite/imhalar')]);
     kutu.innerHTML = `
       <div class="card">
         <h3>İmha Edilecek Ürünler</h3>
@@ -203,6 +204,10 @@
         }</tbody></table>
       </div>`;
 
+    kutu.insertAdjacentHTML('beforeend', `<div class="toolbar"><button class="secondary" id="imha-once" ${offset ? '' : 'disabled'}>Önceki adaylar</button><button class="secondary" id="imha-sonra" ${adaylar.length === 100 ? '' : 'disabled'}>Sonraki adaylar</button></div>`);
+    const ac = (sayfa) => imhaCiz(kutu, sayfa).catch(err => UI.toast(err.message, 'error'));
+    kutu.querySelector('#imha-once').onclick = () => ac(offset - 100);
+    kutu.querySelector('#imha-sonra').onclick = () => ac(offset + 100);
     const form = kutu.querySelector('#imha-form');
     if (!form) return;
     form.addEventListener('submit', async (e) => {

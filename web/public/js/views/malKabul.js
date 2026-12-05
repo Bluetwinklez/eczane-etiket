@@ -1,5 +1,4 @@
 (function () {
-  let ilaclar = [];
   let satirlar = [];
   let faturaVkn = null; // e-faturadan gelen tedarikci vergi no (kayitta tedarikciye islenir)
   let faturaId = null; // Alis Faturalari ekranindan gelen fatura (kayitta mal kabule baglanir)
@@ -15,9 +14,8 @@
     tbody.innerHTML = satirlar.length
       ? satirlar
           .map((s, i) => {
-            const ilac = ilaclar.find((x) => x.id === s.ilac_id);
             return `<tr>
-              <td>${UI.esc(ilac ? ilac.ad : '?')}</td>
+              <td>${UI.esc(s.ilac_adi || '?')}</td>
               <td><input type="number" min="1" data-i="${i}" data-alan="adet" value="${s.adet}" style="width:70px" /></td>
               <td><input type="number" min="0" data-i="${i}" data-alan="mf" value="${s.mf}" style="width:60px" title="Mal fazlası (bedelsiz)" /></td>
               <td><input type="number" min="0" step="0.01" data-i="${i}" data-alan="alis_fiyati" value="${s.alis_fiyati}" style="width:90px" /></td>
@@ -40,7 +38,7 @@
   }
 
   function satirEkle(ilac, ek) {
-    satirlar.push({ ilac_id: ilac.id, adet: 1, mf: 0, alis_fiyati: ilac.alis_fiyati, parti_no: '', skt: '', ...ek });
+    satirlar.push({ ilac_id: ilac.id, ilac_adi: ilac.ad, adet: 1, mf: 0, alis_fiyati: ilac.alis_fiyati, parti_no: '', skt: '', ...ek });
     satirlariCiz();
   }
 
@@ -72,7 +70,6 @@
         Api.get('/api/siparisler'),
         Api.get('/api/mal-kabul')
       ]);
-      ilaclar = await Api.get('/api/ilaclar');
       const bekleyen = siparisler.filter((s) => s.durum === 'beklemede' || s.durum === 'gonderildi');
 
       container.innerHTML = `
@@ -87,7 +84,7 @@
           </div>
           <div class="form-grid" style="margin-top:8px">
             <div><label>Karekod / Barkod Okut</label><input id="mk-okut" placeholder="Okutun ve Enter (ürün, parti, SKT dolar)" /></div>
-            <div><label>veya Ürün Seç</label><select id="mk-ilac">${ilaclar.map((i) => `<option value="${i.id}">${UI.esc(i.ad)}</option>`).join('')}</select></div>
+            <div><label>veya Ürün Seç</label>${window.UrunSecici.html({ id: 'mk-ilac' })}</div>
             <div><label>&nbsp;</label><button type="button" class="secondary" id="mk-ekle">+ Ekle</button></div>
           </div>
           <div class="tablo-kaydir" style="margin-top:10px">
@@ -120,9 +117,11 @@
       `;
       satirlariCiz();
 
+      window.UrunSecici.kur(container);
       document.getElementById('mk-ekle').addEventListener('click', () => {
-        const ilac = ilaclar.find((i) => i.id === Number(document.getElementById('mk-ilac').value));
+        const ilac = window.UrunSecici.al(document.getElementById('mk-ilac'));
         if (ilac) satirEkle(ilac);
+        else UI.toast('Ürün seçin', 'error');
       });
       document.getElementById('mk-okut').addEventListener('keydown', async (e) => {
         if (e.key !== 'Enter') return;
@@ -146,7 +145,8 @@
               ek.karekodlar = [metin];
             }
           }
-          const ilac = ilaclar.find((i) => i.barkod === barkod);
+          const { satirlar: eslesen } = await Api.get('/api/ilaclar/ara?limit=1&barkod=' + encodeURIComponent(barkod));
+          const ilac = eslesen[0];
           if (!ilac) {
             UI.toast(`Ürün kayıtlı değil (barkod ${barkod})`, 'error');
             return;
@@ -168,7 +168,7 @@
         if (!e.target.value) return;
         const s = await Api.get(`/api/siparisler/${e.target.value}`);
         document.getElementById('mk-tedarikci').value = s.tedarikci_id || '';
-        satirlar = s.kalemler.map((k) => ({ ilac_id: k.ilac_id, adet: k.istenen_adet, mf: 0, alis_fiyati: k.tahmini_birim_fiyat, parti_no: '', skt: '' }));
+        satirlar = s.kalemler.map((k) => ({ ilac_id: k.ilac_id, ilac_adi: k.ilac_adi, adet: k.istenen_adet, mf: 0, alis_fiyati: k.tahmini_birim_fiyat, parti_no: '', skt: '' }));
         satirlariCiz();
       });
       const tbody = document.getElementById('mk-satirlar');
@@ -214,7 +214,6 @@
           const rozet = Math.abs(y) < 1 ? '' : ` <span class="badge ${y > 0 ? 'danger' : 'ok'}">${y > 0 ? '▲' : '▼'} %${Math.abs(Math.round(y * 10) / 10).toLocaleString('tr-TR')}</span>`;
           return UI.tl(s.onceki_alis) + rozet;
         };
-        const ilacSecenek = (secili) => `<option value="">— eşleşmedi, atla —</option>${ilaclar.map((i) => `<option value="${i.id}" ${secili === i.id ? 'selected' : ''}>${UI.esc(i.ad)}</option>`).join('')}`;
         const modal = UI.openModal(`
           <h3 class="modal-genis">e-Fatura önizleme</h3>
           <p class="form-ipucu"><b>${UI.esc(f.tedarikci.ad || '-')}</b> (VKN ${UI.esc(f.tedarikci.vkn || '-')}) · Fatura ${UI.esc(f.no || '-')} · ${UI.esc(f.tarih || '')} · Ödenecek ${UI.tl(f.odenecek)} (KDV ${UI.tl(f.kdv)})</p>
@@ -229,12 +228,17 @@
             .map(
               (s, i) => `<tr><td>${UI.esc(s.ad)}</td><td>${UI.esc(s.barkod || '-')}</td><td class="num">${s.adet}</td><td class="num">${s.mf || '-'}</td>
                 <td class="num ef-fiyat" data-i="${i}">${UI.tl(s.birim_fiyat_kdv_dahil)}</td><td class="num ef-degisim" data-i="${i}">${degisim(s, true)}</td><td>${UI.esc([s.parti_no, s.skt].filter(Boolean).join(' / ') || '-')}</td>
-                <td><select data-ef="${i}" style="max-width:260px">${ilacSecenek(s.ilac_id)}</select>
+                <td>${window.UrunSecici.html({ id: 'ef-' + i, gerekli: false })}
                   ${!s.ilac_id && s.titck ? `<br><button type="button" class="secondary" data-ef-titck="${i}" style="margin-top:4px">TİTCK'dan kataloğa ekle</button>` : ''}
                   ${s.ilac_id && s.eslesme === 'ad' ? '<br><small class="form-ipucu">adla eşleşti, kontrol edin</small>' : ''}</td></tr>`
             )
             .join('')}</tbody></table></div>
           <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="button" id="ef-aktar">Forma aktar</button></div>`);
+        const seciciler = v.satirlar.map((satir, i) => {
+          const secici = window.UrunSecici.bagla(modal.querySelector('#ef-' + i).closest('[data-urun-secici]'));
+          if (satir.ilac_id) secici.sec({ id: satir.ilac_id, ad: satir.ilac_adi });
+          return secici;
+        });
         modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
         modal.querySelector('#ef-fiyat').addEventListener('change', (e) => {
           kdvDahil = e.target.value === 'dahil';
@@ -269,12 +273,7 @@
           if (fiyat === null) return;
           try {
             const r = await Api.post('/api/titck/urune-ekle', { barkod: s.titck.barkod, satis_fiyati: Number(String(fiyat).replace(',', '.')), alis_fiyati: s.birim_fiyat_kdv_dahil });
-            ilaclar.push({ id: r.id, ad: r.ad, alis_fiyati: s.birim_fiyat_kdv_dahil });
-            s.ilac_id = r.id;
-            modal.querySelectorAll('select[data-ef]').forEach((sel) => {
-              const i = Number(sel.dataset.ef);
-              sel.innerHTML = ilacSecenek(v.satirlar[i].ilac_id || Number(sel.value) || null);
-            });
+            seciciler[Number(b.dataset.efTitck)].sec(r);
             b.remove();
             UI.toast('Ürün kataloğa eklendi', 'success');
           } catch (err) {
@@ -283,11 +282,11 @@
         });
         modal.querySelector('#ef-aktar').addEventListener('click', () => {
           const yeni = [];
-          modal.querySelectorAll('select[data-ef]').forEach((sel) => {
-            const s = v.satirlar[Number(sel.dataset.ef)];
-            const ilacId = Number(sel.value);
-            if (!ilacId || !(s.adet > 0)) return;
-            yeni.push({ ilac_id: ilacId, adet: s.adet, mf: s.mf || 0, alis_fiyati: kdvDahil ? s.birim_fiyat_kdv_dahil : s.birim_fiyat_kdv_haric, parti_no: s.parti_no || '', skt: s.skt || '' });
+          seciciler.forEach((secici, i) => {
+            const s = v.satirlar[i];
+            const ilac = secici.urun();
+            if (!ilac || !(s.adet > 0)) return;
+            yeni.push({ ilac_id: ilac.id, ilac_adi: ilac.ad, adet: s.adet, mf: s.mf || 0, alis_fiyati: kdvDahil ? s.birim_fiyat_kdv_dahil : s.birim_fiyat_kdv_haric, parti_no: s.parti_no || '', skt: s.skt || '' });
           });
           if (!yeni.length) return UI.toast('Aktarılacak eşleşmiş satır yok', 'error');
           satirlar = yeni;

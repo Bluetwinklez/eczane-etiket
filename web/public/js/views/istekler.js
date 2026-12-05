@@ -8,7 +8,7 @@
 
   const view = {
     async render(container) {
-      const [musteriler, ilaclar] = await Promise.all([Api.get('/api/musteriler'), Api.get('/api/ilaclar')]);
+      const musteriler = await Api.get('/api/musteriler');
       container.innerHTML = `
         <div class="card">
           <h3>Yeni İstek / Eksik Kaydı</h3>
@@ -16,7 +16,7 @@
             <div><label>Kayıtlı Müşteri</label><select name="musteri_id"><option value="">- Kayıtsız müşteri -</option>${musteriler.map((m) => `<option value="${m.id}">${UI.esc(m.ad_soyad)}</option>`).join('')}</select></div>
             <div class="ist-kayitsiz"><label>Müşteri Adı</label><input name="musteri_adi" /></div>
             <div class="ist-kayitsiz"><label>Telefon</label><input name="telefon" /></div>
-            <div><label>Ürün (katalogdan)</label><select name="ilac_id"><option value="">- Katalogda yok -</option>${ilaclar.map((i) => `<option value="${i.id}">${UI.esc(i.ad)} (stok ${i.stok})</option>`).join('')}</select></div>
+            <div><label>Ürün (katalogdan)</label>${window.UrunSecici.html({ name: 'ilac_id', gerekli: false })}</div>
             <div><label>veya Ürün Adı</label><input name="urun_adi" placeholder="Katalogda olmayan ürün" /></div>
             <div><label>Adet</label><input name="adet" type="number" min="1" value="1" /></div>
             <div style="grid-column:1/-1"><label>Not</label><input name="notlar" /></div>
@@ -40,6 +40,7 @@
         </div>
       `;
 
+      window.UrunSecici.kur(container);
       const form = document.getElementById('ist-form');
       const kayitsizGuncelle = () => form.querySelectorAll('.ist-kayitsiz').forEach((el) => (el.hidden = Boolean(form.musteri_id.value)));
       form.musteri_id.addEventListener('change', kayitsizGuncelle);

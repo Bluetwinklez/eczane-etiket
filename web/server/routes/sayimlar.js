@@ -1,5 +1,6 @@
 const express = require('express');
 const { db } = require('../db');
+const { sqlTurkceKucuk } = require('../aramaMetni');
 const { partiGiris, partiCikis } = require('../partiler');
 const { URUN_TIPLERI } = require('../sabitler');
 
@@ -21,7 +22,7 @@ function sayimGetir(id, req) {
 }
 
 // Kapsam: { kategori } veya { urun_tipi } ya da bos (tum urunler)
-function kapsamdakiUrunler(sayim) {
+function kapsamSorgusu(sayim) {
   const kapsam = sayim.kapsam ? JSON.parse(sayim.kapsam) : {};
   let sql = `
     SELECT i.id, i.ad, i.barkod, i.kategori, i.urun_tipi, i.alis_fiyati, COALESCE(st.stok, 0) AS sistem_stok,
@@ -39,8 +40,7 @@ function kapsamdakiUrunler(sayim) {
     sql += ' AND i.urun_tipi = ?';
     params.push(kapsam.urun_tipi);
   }
-  sql += ' ORDER BY i.ad';
-  return db.prepare(sql).all(...params);
+  return { sql, params };
 }
 
 router.get('/', (req, res) => {
@@ -83,24 +83,31 @@ router.post('/', (req, res) => {
 router.get('/:id', (req, res) => {
   const sayim = sayimGetir(req.params.id, req);
   if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
-  const urunler = kapsamdakiUrunler(sayim).map((u) => {
+  const temel = kapsamSorgusu(sayim);
+  const kapali = sayim.durum === 'tamamlandi';
+  const sayfali = req.query.limit !== undefined;
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+  const filtre = q ? ` AND (instr(${sqlTurkceKucuk('i.ad')},?)>0 OR instr(i.barkod,?)>0)` : '';
+  const filtreParametreleri = q ? [q.toLocaleLowerCase('tr-TR'), q] : [];
+  const gorunenSql = temel.sql + (kapali ? ' AND k.sayilan IS NOT NULL' : '') + filtre;
+  const gorunenParametreler = [...temel.params, ...filtreParametreleri];
+  const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
+  const offset = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
+  const urunler = db.prepare(gorunenSql + ' ORDER BY i.ad COLLATE NOCASE, i.id' + (sayfali ? ' LIMIT ? OFFSET ?' : ''))
+    .all(...gorunenParametreler, ...(sayfali ? [limit, offset] : [])).map((u) => {
     // Acik sayimda fark guncel stoga gore; tamamlanmista kapanistaki kayda gore
     const fark = sayim.durum === 'tamamlandi' ? u.kayitli_fark : u.sayilan == null ? null : u.sayilan - u.sistem_stok;
     return { ...u, fark, fark_degeri: fark == null ? null : Math.round(fark * u.alis_fiyati * 100) / 100 };
   });
-  const sayilanlar = urunler.filter((u) => u.sayilan != null);
-  res.json({
-    ...sayim,
-    kapsam: sayim.kapsam ? JSON.parse(sayim.kapsam) : null,
-    urunler: sayim.durum === 'tamamlandi' ? sayilanlar : urunler,
-    ozet: {
-      toplam_urun: urunler.length,
-      sayilan_urun: sayilanlar.length,
-      fazla: sayilanlar.filter((u) => u.fark > 0).length,
-      eksik: sayilanlar.filter((u) => u.fark < 0).length,
-      fark_degeri: Math.round(sayilanlar.reduce((t, u) => t + (u.fark_degeri || 0), 0) * 100) / 100
-    }
-  });
+  const fark = kapali ? 'kayitli_fark' : '(sayilan - sistem_stok)';
+  const ozet = db.prepare(`
+    SELECT COUNT(*) AS toplam_urun, COUNT(sayilan) AS sayilan_urun,
+           COALESCE(SUM(${fark}>0),0) AS fazla, COALESCE(SUM(${fark}<0),0) AS eksik,
+           ROUND(COALESCE(SUM(ROUND(${fark}*alis_fiyati,2)),0),2) AS fark_degeri
+    FROM (${temel.sql})`
+  ).get(...temel.params);
+  const toplam = sayfali ? db.prepare(`SELECT COUNT(*) AS n FROM (${gorunenSql})`).get(...gorunenParametreler).n : urunler.length;
+  res.json({ ...sayim, kapsam: sayim.kapsam ? JSON.parse(sayim.kapsam) : null, urunler, ozet, toplam });
 });
 
 // Sayilan adedi yazar; arti: true ise mevcut sayima ekler (barkod okutma)
@@ -110,7 +117,8 @@ router.put('/:id/kalemler', (req, res) => {
   if (sayim.durum !== 'acik') return res.status(400).json({ error: 'Sayım kapanmış' });
 
   const ilacId = Number(req.body.ilac_id);
-  if (!kapsamdakiUrunler(sayim).some((u) => u.id === ilacId)) {
+  const kapsam = kapsamSorgusu(sayim);
+  if (!db.prepare(kapsam.sql + ' AND i.id=?').get(...kapsam.params, ilacId)) {
     return res.status(400).json({ error: 'Ürün bu sayımın kapsamında değil' });
   }
   if (req.body.sayilan === null || req.body.sayilan === '') {

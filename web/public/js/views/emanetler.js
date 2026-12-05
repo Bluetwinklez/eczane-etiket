@@ -1,7 +1,6 @@
 (function () {
   const view = {
     async render(container) {
-      const ilaclar = await Api.get('/api/ilaclar');
       container.innerHTML = `
         <div class="card">
           <h3>Yeni Emanet Kaydı</h3>
@@ -9,7 +8,7 @@
             <div><label>Yön</label><select name="yon"><option value="alinan">Alınan (başka eczaneden aldık)</option><option value="verilen">Verilen (başka eczaneye verdik)</option></select></div>
             <div><label>Karşı Eczane</label><input name="karsi_eczane" list="em-eczaneler" required /><datalist id="em-eczaneler"></datalist></div>
             <div><label>Telefon</label><input name="telefon" /></div>
-            <div><label>Ürün</label><select name="ilac_id">${ilaclar.map((i) => `<option value="${i.id}">${UI.esc(i.ad)} (stok ${i.stok})</option>`).join('')}</select></div>
+            <div><label>Ürün</label>${window.UrunSecici.html({ name: 'ilac_id' })}</div>
             <div><label>Adet</label><input name="adet" type="number" min="1" value="1" required /></div>
             <div><label>Not</label><input name="notlar" /></div>
             <div><button type="submit">Kaydet</button></div>
@@ -61,6 +60,7 @@
           : '<tr><td colspan="8" class="empty-state">Kayıt yok</td></tr>';
       };
 
+      window.UrunSecici.kur(container);
       document.getElementById('em-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
