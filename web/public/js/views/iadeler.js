@@ -34,7 +34,7 @@
       .join('');
 
     const modal = UI.openModal(`
-      <h3 class="modal-genis">İade — Satış #${satis.id}</h3>
+      <h3 class="modal-genis">İade — Satış #${satis.id}</h3><p><button type="button" class="secondary" data-satis-belgeleri>${WebDil.t('Belgeler')}</button></p>
       <p class="form-ipucu">${UI.tarih(satis.tarih)} · ${ODEME_ETIKETI[satis.odeme_tipi] || satis.odeme_tipi}${satis.musteri_adi ? ' · ' + UI.esc(satis.musteri_adi) : ''} · Toplam ${UI.tl(satis.toplam_tutar)}</p>
       <div class="tablo-kaydir">
         <table>
@@ -57,6 +57,11 @@
         ${iadeEdilebilir.length ? '<button class="danger" data-action="iade">İadeyi Onayla</button>' : ''}
       </div>
     `);
+    modal.querySelector('[data-satis-belgeleri]').addEventListener('click', () => {
+      UI.closeModal(modal);
+      window.EczamBelgeler.ac('recete', Number(satisId));
+    });
+
 
     const toplamGuncelle = () => {
       let t = 0;

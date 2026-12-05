@@ -15,6 +15,7 @@ const TABLO_SIRASI = [
   'mobil_istekler',
   'ilaclar',
   'katalog_degisiklikleri',
+  'musteri_gruplari',
   'musteriler',
   'tedarikciler',
   'ilac_stok',
@@ -56,6 +57,7 @@ const TABLO_SIRASI = [
   'hasta_istek_baglantilari',
   'hasta_istek_takip',
   'emanetler',
+  'emanet_karekodlari',
   'satis_hedefleri',
   'vardiyalar',
   'vardiya_notlari',
@@ -70,6 +72,8 @@ const TABLO_SIRASI = [
   'ilac_bilgi',
   'fiyat_hareketleri',
   'hasta_raporlari',
+  'belgeler',
+  'belge_erisimleri',
   'musteri_olcumleri',
   'depo_iadeleri',
   'depo_iade_kalemleri',
@@ -166,7 +170,9 @@ function yedegiDogrula(dosya) {
   if (!yol) throw new YedekHatasi('Yedek bulunamadı');
   let tablolar;
   try {
-    tablolar = JSON.parse(fs.readFileSync(yol, 'utf8'))?.tablolar;
+    const veri = JSON.parse(fs.readFileSync(yol, 'utf8'));
+    tablolar = veri.tablolar;
+    require('./belgeDosyalari').yuklemeyeHazirla(tablolar, veri.belge_dosyalari);
   } catch {
     throw new YedekHatasi('Yedek dosyası okunamadı veya JSON biçimi bozuk.');
   }
@@ -226,7 +232,9 @@ function yedekTestiKaydet(dosya) {
 function yedekVerisi() {
   const tablolar = {};
   for (const tablo of TABLO_SIRASI) tablolar[tablo] = db.prepare(`SELECT * FROM ${tablo}`).all();
-  return { yedek_surumu: 2, olusturma_tarihi: new Date().toISOString(), tablolar };
+  const belgeler = require('./belgeDosyalari');
+  const belge_dosyalari = belgeler.yedegeDahilMi() ? belgeler.yedekle(tablolar.belgeler) : undefined;
+  return { yedek_surumu: 2, olusturma_tarihi: new Date().toISOString(), tablolar, belge_dosyalari };
 }
 
 function yedekDizini() {
