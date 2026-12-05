@@ -190,6 +190,7 @@
     const testZamani = gun ? `${gun} gün önce` : 'bugün';
     kart.innerHTML = `<h3>Yedek sağlığı <span class="badge ${R[0]}">${R[1]}</span></h3>
       <ul style="list-style:none;padding:0;margin:0;line-height:1.9">
+        ${satir(y.yerel_sifreli ? true : null, UI.esc(WebDil.t(y.yerel_sifreli ? 'Yerel yedek şifrelemesi açık' : 'Yerel yedek şifrelemesi kapalı. Sunucuda ECZAM_YEDEK_SIFRESI tanımlayın.')))}
         ${satir(y.otomatik_acik, y.otomatik_acik ? 'Otomatik yedek açık (günde bir)' : 'Otomatik yedek kapalı (ECZANEM_OTOMATIK_YEDEK=0)')}
         ${satir(y.son ? (y.yas_saat <= 26 ? true : null) : false, y.son ? `Son yedek ${y.yas_saat} saat önce · ${(y.son.boyut / 1048576).toFixed(1)} MB · toplam ${y.yedek_sayisi} yedek` : 'Henüz yedek yok')}
         ${y.son ? satir(y.gecerli, y.gecerli ? `Son yedek dosyası okunabiliyor (${(y.kayit_sayisi || 0).toLocaleString('tr-TR')} kayıt)` : UI.esc(y.dogrulama_hatasi || `Eksik tablolar: ${y.eksik_tablolar.join(', ')}`)) : ''}

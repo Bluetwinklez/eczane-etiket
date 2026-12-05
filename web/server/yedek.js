@@ -78,7 +78,7 @@ const TABLO_SIRASI = [
   'duyurular'
 ];
 
-const DOSYA_DESENI = /^eczanem-otomatik-\d{4}-\d{2}-\d{2}-\d{6}\.json$/;
+const DOSYA_DESENI = /^eczanem-otomatik-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{3})?\.(?:json|eczam)$/;
 const GUN_MS = 24 * 60 * 60 * 1000;
 
 // Her kurulumun yedeginde cekirdek tablolar bulunur. Bos bir katalog da gecerlidir.
@@ -158,15 +158,21 @@ function geriYukle(tablolar) {
   }
 }
 
+const yerelYedekSifresi = () => process.env.ECZAM_YEDEK_SIFRESI || '';
+const yerelYedekSifreliMi = () => Boolean(yerelYedekSifresi());
+function yerelYedekOku(yol) {
+  return JSON.parse(require('./bulutYedek').yedegiAc(fs.readFileSync(yol), yerelYedekSifresi()));
+}
+
 // Sadece sema kopyalanir. Geri yukleme gecici veritabani baglaminda calisir.
 function yedegiDogrula(dosya) {
   const yol = yedekDosyaYolu(dosya);
   if (!yol) throw new YedekHatasi('Yedek bulunamadı');
   let tablolar;
   try {
-    tablolar = JSON.parse(fs.readFileSync(yol, 'utf8'))?.tablolar;
-  } catch {
-    throw new YedekHatasi('Yedek dosyası okunamadı veya JSON biçimi bozuk.');
+    tablolar = yerelYedekOku(yol)?.tablolar;
+  } catch (err) {
+    throw new YedekHatasi(err.kullanici ? err.message : 'Yedek dosyası okunamadı veya JSON biçimi bozuk.');
   }
   const dizin = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-yedek-test-'));
   let gecici;
@@ -245,7 +251,7 @@ function otomatikYedekleriListele() {
       const st = fs.statSync(path.join(dizin, f));
       return { dosya: f, boyut: st.size, tarih: st.mtime.toISOString() };
     })
-    .sort((a, b) => (a.dosya < b.dosya ? 1 : -1));
+    .sort((a, b) => b.tarih.localeCompare(a.tarih) || b.dosya.localeCompare(a.dosya));
 }
 
 // Yalnizca bizim urettigimiz dosya adlarina izin verilir (dizin disina cikilamaz)
@@ -269,12 +275,23 @@ function otomatikYedekAl({ zorla = false } = {}) {
     // Windows'ta POSIX izinleri yok sayilir
   }
   const damga = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-  const dosya = `eczanem-otomatik-${damga.slice(0, 4)}-${damga.slice(4, 6)}-${damga.slice(6, 8)}-${damga.slice(9, 15)}.json`;
-  const gecici = path.join(dizin, dosya + '.tmp');
-  // Yarim kalmis dosya birakmamak icin once gecici dosyaya yazilip yeniden adlandirilir
+  const ad = `eczanem-otomatik-${damga.slice(0, 4)}-${damga.slice(4, 6)}-${damga.slice(6, 8)}-${damga.slice(9, 15)}`;
+  const sifre = yerelYedekSifresi();
+  const uzanti = sifre ? '.eczam' : '.json';
+  let dosya = ad + uzanti;
+  for (let sayi = 1; fs.existsSync(path.join(dizin, dosya)); sayi++) {
+    if (sayi > 999) throw new YedekHatasi('Bu saniyede yeni yedek dosyası oluşturulamadı');
+    dosya = ad + '-' + String(sayi).padStart(3, '0') + uzanti;
+  }
+  const gecici = path.join(dizin, dosya + '.' + randomUUID() + '.tmp');
   const metin = JSON.stringify(yedekVerisi());
-  fs.writeFileSync(gecici, metin, { mode: 0o600 });
-  fs.renameSync(gecici, path.join(dizin, dosya));
+  const veri = sifre ? require('./bulutYedek').sifrele(metin, sifre) : metin;
+  try {
+    fs.writeFileSync(gecici, veri, { mode: 0o600, flag: 'wx' });
+    fs.renameSync(gecici, path.join(dizin, dosya));
+  } finally {
+    fs.rmSync(gecici, { force: true });
+  }
   ayarYaz('son_otomatik_yedek', String(Date.now()));
   const sonTest = sonYedekDogrulama();
   if (!sonTest || Date.now() - Date.parse(sonTest.zaman) >= 7 * GUN_MS) yedekTestiKaydet(dosya);
@@ -311,4 +328,4 @@ function otomatikYedeklemeyiBaslat() {
   return zamanlayici;
 }
 
-module.exports = { YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, otomatikYedekAl, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };
+module.exports = { yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, otomatikYedekAl, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };

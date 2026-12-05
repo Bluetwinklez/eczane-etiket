@@ -4,7 +4,7 @@
       container.innerHTML = `
         <div class="card">
           <h3>Veritabanını Dışa Aktar</h3>
-          <p style="color:var(--text-muted);font-size:13px">Tüm tablolar (şubeler, kullanıcılar, ilaçlar, satışlar, vb.) tek bir JSON dosyası olarak indirilir.</p>
+          <p style="color:var(--text-muted);font-size:13px">${WebDil.t('Yerel yedek şifrelemesi açıksa .eczam, kapalıysa JSON dosyası indirilir.')}</p>
           <a href="/api/yedekleme/export" download="eczanem-yedek.json"><button type="button">Yedeği İndir</button></a>
         </div>
         <div class="card">
