@@ -222,6 +222,19 @@
         { alan: 'alis_degeri', baslik: WebDil.t("Alış Değeri"), tl: true }
       ]
     },
+    envanter: {
+      baslik: WebDil.t('Tarihli Envanter'),
+      envanter: true,
+      kolonlar: [
+        { alan: 'urun', baslik: WebDil.t('Ürün') },
+        { alan: 'barkod', baslik: WebDil.t('Barkod') },
+        { alan: 'stok', baslik: WebDil.t('Stok adedi') },
+        { alan: 'birim_maliyet', baslik: WebDil.t('Birim Maliyet'), tl: true },
+        { alan: 'toplam_deger', baslik: WebDil.t('Toplam değer'), tl: true },
+        { alan: 'maliyet_dayanagi', baslik: WebDil.t('Maliyet dayanağı'), cevir: true },
+        { alan: 'stok_dayanagi', baslik: WebDil.t('Stok dayanağı'), cevir: true }
+      ]
+    },
     'stok-degeri': {
       baslik: WebDil.t("Stok Değeri Raporu"),
       kolonlar: [
@@ -264,7 +277,9 @@
     return {
       periyot: document.getElementById('rapor-periyot')?.value,
       baslangic: document.getElementById('rapor-baslangic')?.value,
-      bitis: document.getElementById('rapor-bitis')?.value
+      bitis: document.getElementById('rapor-bitis')?.value,
+      tarih: document.getElementById('rapor-envanter-tarih')?.value,
+      yontem: document.getElementById('rapor-envanter-yontem')?.value
     };
   }
 
@@ -274,12 +289,15 @@
     if (f.periyot) params.set('periyot', f.periyot);
     if (f.baslangic) params.set('baslangic', f.baslangic);
     if (f.bitis) params.set('bitis', f.bitis);
+    if (f.tarih) params.set('tarih', f.tarih);
+    if (f.yontem) params.set('yontem', f.yontem);
     if (extra) Object.entries(extra).forEach(([k, v]) => params.set(k, v));
     return params.toString();
   }
 
   function hucre(kolon, deger) {
-    if (kolon.tl) return UI.tl(deger);
+    if (kolon.cevir) return UI.esc(WebDil.t(deger));
+    if (kolon.tl) return deger == null ? '—' : UI.tl(deger);
     const tarihAlani = /(?:tarih|skt|son_satis|son_alim)/.test(kolon.alan);
     return UI.esc(tarihAlani && WebDil.dil === 'en' ? UI.tarih(deger) : deger ?? '-');
   }
@@ -327,6 +345,14 @@
       html += `
         <div><label for="rapor-baslangic">${WebDil.t("Başlangıç")}</label><input type="date" id="rapor-baslangic" /></div>
         <div><label for="rapor-bitis">${WebDil.t("Bitiş")}</label><input type="date" id="rapor-bitis" /></div>`;
+    }
+    if (tanim.envanter) {
+      const bugun = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' }).format(new Date());
+      html += `<div><label for="rapor-envanter-tarih">${WebDil.t('Envanter tarihi')}</label>
+        <input type="date" id="rapor-envanter-tarih" value="${bugun}" max="${bugun}"></div>
+        <div><label for="rapor-envanter-yontem">${WebDil.t('Maliyet yöntemi')}</label>
+        <select id="rapor-envanter-yontem"><option value="son_alis">${WebDil.t('Son alış')}</option>
+        <option value="agirlikli_ortalama">${WebDil.t('Alış miktarı ağırlıklı ortalama')}</option></select></div>`;
     }
     alan.innerHTML = html;
   }

@@ -162,7 +162,7 @@ db.exec(`
     tedarikci_id INTEGER NOT NULL REFERENCES tedarikciler(id),
     sube_id INTEGER NOT NULL REFERENCES subeler(id),
     kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
-    durum TEXT NOT NULL DEFAULT 'beklemede' CHECK (durum IN ('beklemede', 'gonderildi', 'teslim_alindi', 'iptal')),
+    durum TEXT NOT NULL DEFAULT 'beklemede' CHECK (durum IN ('beklemede', 'gonderildi', 'kismi_teslim', 'teslim_alindi', 'iptal')),
     notlar TEXT,
     olusturma_tarihi TEXT NOT NULL DEFAULT (datetime('now')),
     teslim_tarihi TEXT
@@ -436,6 +436,40 @@ db.exec(`
 `);
 sutunEkleGerekirse('tedarikciler', 'vade_gun', 'INTEGER NOT NULL DEFAULT 30');
 sutunEkleGerekirse('siparisler', 'depo_siparis_no', 'TEXT');
+// SQLite CHECK degisikligi icin tabloyu ayni kolonlar ve kimliklerle yeniden kur.
+const siparisSemasi = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'siparisler'").get().sql;
+if (!siparisSemasi.includes("'kismi_teslim'")) {
+  const sira = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'siparisler'").get()?.seq ?? 0;
+  db.exec('PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;');
+  try {
+    db.exec(siparisSemasi.replace('CREATE TABLE siparisler', 'CREATE TABLE siparisler_yeni')
+      .replace("'gonderildi', 'teslim_alindi'", "'gonderildi', 'kismi_teslim'"));
+    db.exec('INSERT INTO siparisler_yeni SELECT * FROM siparisler; DROP TABLE siparisler; ALTER TABLE siparisler_yeni RENAME TO siparisler;');
+    if (sira) {
+      db.prepare("DELETE FROM sqlite_sequence WHERE name = 'siparisler'").run();
+      db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('siparisler', ?)").run(sira);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+if (!db.prepare('PRAGMA table_info(siparis_kalemleri)').all().some((k) => k.name === 'teslim_alinan')) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    sutunEkleGerekirse('siparis_kalemleri', 'teslim_alinan', 'INTEGER NOT NULL DEFAULT 0');
+    db.exec("UPDATE siparis_kalemleri SET teslim_alinan = istenen_adet WHERE siparis_id IN (SELECT id FROM siparisler WHERE durum = 'teslim_alindi')");
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+sutunEkleGerekirse('siparisler', 'kapatma_gerekcesi', 'TEXT');
+
 sutunEkleGerekirse('tedarikciler', 'vergi_no', 'TEXT');
 sutunEkleGerekirse('kasa_kapanislari', 'kasa_giris_sistem', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('kasa_kapanislari', 'kasa_cikis_sistem', 'REAL NOT NULL DEFAULT 0');
@@ -548,6 +582,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_fatura ON fatura_kalemleri (fatura_id);
 `);
 sutunEkleGerekirse('faturalar', 'mal_kabul_id', 'INTEGER REFERENCES mal_kabulleri(id) ON DELETE SET NULL');
+sutunEkleGerekirse('faturalar', 'siparis_id', 'INTEGER REFERENCES siparisler(id) ON DELETE SET NULL');
 sutunEkleGerekirse('faturalar', 'klasorden', 'INTEGER NOT NULL DEFAULT 0');
 db.exec("CREATE INDEX IF NOT EXISTS idx_faturalar_ettn ON faturalar (lower(trim(ettn))) WHERE ettn IS NOT NULL");
 
@@ -585,6 +620,20 @@ db.exec(`
     fark INTEGER,
     UNIQUE (sayim_id, ilac_id)
   );
+
+  CREATE TABLE IF NOT EXISTS sayim_karekodlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,
+    gtin TEXT NOT NULL,
+    seri_no TEXT NOT NULL,
+    parti_no TEXT,
+    skt TEXT,
+    ilac_id INTEGER REFERENCES ilaclar(id) ON DELETE SET NULL,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    zaman TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (sayim_id, gtin, seri_no)
+  );
+  CREATE INDEX IF NOT EXISTS idx_sayim_karekodlari_urun ON sayim_karekodlari (sayim_id, ilac_id);
 
   -- Subeler arasi transfer: gonderimde kaynaktan duser, teslimde hedefe ayni
   -- parti/SKT ile girer
@@ -732,6 +781,12 @@ db.exec(`
     tarih TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
+sutunEkleGerekirse('mal_kabulleri', 'fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');
+sutunEkleGerekirse('mal_kabul_kalemleri', 'siparis_kalem_id', 'INTEGER REFERENCES siparis_kalemleri(id) ON DELETE SET NULL');
+db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_fatura ON mal_kabulleri(fatura_id)');
+sutunEkleGerekirse('sayimlar', 'tur', "TEXT NOT NULL DEFAULT 'adet' CHECK (tur IN ('adet', 'karekod'))");
+sutunEkleGerekirse('sayimlar', 'its_stok_listesi', 'TEXT');
+
 
 // Etken madde ciftleri arasindaki bilinen etkilesimler (madde_a < madde_b sirali saklanir)
 db.exec(`
@@ -1322,6 +1377,22 @@ db.exec(`
 
 // Kamu baglantilari: Medula'dan aktarilan receteler (ayni recete iki kez satis olmasin) ve ITS bildirim kuyrugu
 db.exec(`
+  CREATE TABLE IF NOT EXISTS sgk_donemleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    donem TEXT NOT NULL,
+    durum TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('acik', 'kontrol', 'kapandi')),
+    recete_sayisi INTEGER NOT NULL DEFAULT 0,
+    toplam REAL NOT NULL DEFAULT 0,
+    odenecek REAL NOT NULL DEFAULT 0,
+    katilim_payi REAL NOT NULL DEFAULT 0,
+    eczane_indirimi REAL NOT NULL DEFAULT 0,
+    kapatan_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    kapanis TEXT,
+    karar_gerekcesi TEXT,
+    anlik_kayit TEXT,
+    UNIQUE (sube_id, donem)
+  );
   CREATE TABLE IF NOT EXISTS medula_receteler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
@@ -1364,6 +1435,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_its_bildirim_durum ON its_bildirimleri (sube_id, durum, id);
 `);
 // Deneme modunda olusan kayitlar gercek bildirimlerden ayri tutulur; canliya gecince gonderilmez
+sutunEkleGerekirse('medula_receteler', 'donem_id', 'INTEGER REFERENCES sgk_donemleri(id) ON DELETE SET NULL');
 sutunEkleGerekirse('its_bildirimleri', 'deneme_kaydi', 'INTEGER NOT NULL DEFAULT 0');
 
 sutunEkleGerekirse('ilaclar', 'guncelleme', 'TEXT');
