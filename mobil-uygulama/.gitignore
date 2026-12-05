@@ -10,3 +10,10 @@ ios/App/App/config.xml
 *.xcarchive
 *.ipa
 .DS_Store
+
+# Android derleme ve imzalama dosyalari
+*.apk
+*.aab
+*.jks
+*.keystore
+key.properties

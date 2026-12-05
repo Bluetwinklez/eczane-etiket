@@ -67,3 +67,20 @@ This app does not give medical advice or diagnose.
 - **Gizlilik politikası URL'si:** https://github.com/Bluetwinklez/eczane-etiket/blob/main/docs/PRIVACY.md
 - **Pazarlama URL'si:** boş
 - **İletişim e-postası:** privacy@example.com
+
+## Google Play
+
+- **Uygulama adı:** Eczam
+- **Kısa açıklama:** Eczanede stok, barkod, fatura ve satış işlemlerini telefonunuzdan yönetin.
+- **Kategori:** İş
+- **Paket adı:** `com.bluetwinklez.eczam`
+- **Alt Android sürümü:** Android 8.0 (API 26)
+- **Gizlilik politikası:** https://github.com/Bluetwinklez/eczane-etiket/blob/main/docs/PRIVACY.md
+
+Uzun açıklama için üstteki Türkçe ve İngilizce App Store metinleri Eczam sunucusu bağlantısı, kamera ve paylaşım özelliklerini kapsar. Android cihaz görsellerini Play Console’daki görsel alanlarına ekleyin.
+
+### İç test
+
+Google Play’de uygulama kaydını oluşturup Play App Signing’i etkinleştirin. Test kullanıcılarını iç test kanalına ekleyin. Manuel başlatılan **Android Play Console iç test** iş akışı, imzalı AAB’yi yalnızca iç test kanalına yükler.
+
+GitHub Secrets altında `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` ve `ANDROID_PLAY_SERVICE_ACCOUNT_BASE64` gerekir. Play hizmet hesabına ilgili uygulamanın iç test sürümü yetkisini verin. Android derleme kontrolünün ürettiği imzasız debug APK’yı geliştirme cihazına kurmak için Android SDK’nın debug anahtarıyla imzalayın.

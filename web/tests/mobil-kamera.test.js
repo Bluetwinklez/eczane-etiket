@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 test('scanner requests rear HD video, filters repeats, exposes controls and releases camera', async () => {
  const source = fs.readFileSync(path.join(__dirname, '../public/mobil/mobil.js'), 'utf8');
- const code = source.slice(source.indexOf('  async function kameraBaslat'), source.indexOf('  // ---------- Tarama'));
+ const code = source.slice(source.indexOf('  const androidEklenti'), source.indexOf('  // ---------- Tarama'));
  let callback, constraints, resets = 0, observer;
  const applied = [], read = [];
  const track = { getCapabilities: () => ({ torch: true, zoom: { min: 1, max: 4, step: 0.1 } }), getSettings: () => ({ zoom: 1 }), applyConstraints: async (v) => applied.push(v) };
