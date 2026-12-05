@@ -16,7 +16,10 @@ module.exports = function demoSpaces(req, res, next) {
   const now = Date.now();
   // Reclaim expired sessions and cap disk use instead of growing indefinitely.
   for (const file of fs.readdirSync(directory)) {
-    if (file !== 'template.db' && fs.statSync(path.join(directory, file)).mtimeMs < now - 8 * 3600000) fs.unlinkSync(path.join(directory, file));
+    if (/^[a-f0-9]{32}\.db$/.test(file) && fs.statSync(path.join(directory, file)).mtimeMs < now - 8 * 3600000) {
+      fs.unlinkSync(path.join(directory, file));
+      fs.rmSync(path.join(directory, 'belgeler', file), { recursive: true, force: true });
+    }
   }
   let id = req.session.demoSpace;
   if (!/^[a-f0-9]{32}$/.test(id || '')) id = crypto.randomBytes(16).toString('hex');
