@@ -332,6 +332,10 @@ router.put('/:id', (req, res) => {
   if (existing.anonimlestirme_tarihi) return res.status(409).json({ error: 'Anonimleştirilen müşteri kartı düzenlenemez.' });
   const { veri, hata } = musteriAlanlari(req.body, existing);
   if (hata) return res.status(400).json({ error: hata });
+  // Veresiye limitini yalnizca eczaci/yonetici degistirir (kasiyer kendi satisi icin limiti kaldiramasin)
+  if (req.user.rol === 'kasiyer' && (veri.veresiye_limiti ?? null) !== (existing.veresiye_limiti ?? null)) {
+    return res.status(403).json({ error: 'Veresiye limitini yalnızca eczacı veya yönetici değiştirebilir' });
+  }
   const kolonlar = Object.keys(veri);
   db.prepare(`UPDATE musteriler SET ${kolonlar.map((k) => k + ' = ?').join(', ')} WHERE id = ?`)
     .run(...Object.values(veri), existing.id);

@@ -7,7 +7,10 @@ function toCsv(rows, columns) {
     columns
       .map((c) => {
         const value = row[c.alan];
-        const text = value == null ? '' : String(value).replace(/;/g, ',');
+        let text = value == null ? '' : String(value).replace(/;/g, ',');
+        // Excel formul enjeksiyonu: =, +, -, @ ile baslayan METIN hucreleri formul olarak calismasin
+        // (sayilar ve negatif tutarlar oldugu gibi kalir)
+        if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text) && !/^[+-]?\d+([.,]\d+)?$/.test(text)) text = "'" + text;
         return text.includes('\n') ? `"${text.replace(/"/g, '""')}"` : text;
       })
       .join(';')
