@@ -160,3 +160,6 @@
 
 /* Genis tablolar kartin icinde yatay kaysin (kart disina tasmasin) */
 :root[data-tasarim="cam"] .card:has(> table) { overflow-x: auto; }
+
+/* Secili sekmenin yazisi koyu zeminde okunur olsun (ustteki genel renk kurali eziyordu) */
+:root[data-tasarim="cam"] .sekme.aktif { color: var(--btn-fg); }

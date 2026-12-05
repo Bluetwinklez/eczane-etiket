@@ -296,7 +296,7 @@
           else if (aktif === 'geri') await geriCagirmaCiz(kutu);
           else await imhaCiz(kutu);
         } catch (err) {
-          kutu.innerHTML = `<div class="empty-state">Hata: ${UI.esc(err.message)}</div>`;
+          kutu.innerHTML = `<div class="empty-state hata">Hata: ${UI.esc(err.message)}</div>`;
         }
       };
       await ciz();
