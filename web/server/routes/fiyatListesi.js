@@ -155,5 +155,106 @@ router.post('/uygula', yonetici, (req, res) => {
   res.json({ uygulanan: uygula(idler) });
 });
 
+// ---- Ileri tarihli fiyat: yeni fiyat belirtilen gun satis fiyatina kendiliginden gecer ----
+const TARIH = /^\d{4}-\d{2}-\d{2}$/;
+const bugunYerel = () => yerelSimdi().toISOString().slice(0, 10);
+
+function ileriFiyatlariUygula(bugun = bugunYerel()) {
+  const vadesi = db
+    .prepare(
+      `SELECT f.id, f.ilac_id, f.yeni_fiyat, i.satis_fiyati FROM ileri_fiyatlar f JOIN ilaclar i ON i.id = f.ilac_id
+       WHERE f.durum = 'bekliyor' AND f.gecerlilik_tarihi <= ? ORDER BY f.gecerlilik_tarihi, f.id`
+    )
+    .all(bugun);
+  if (!vadesi.length) return 0;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const f of vadesi) {
+      if (Math.abs(f.yeni_fiyat - f.satis_fiyati) >= 0.005) {
+        db.prepare('UPDATE ilaclar SET satis_fiyati = ? WHERE id = ?').run(f.yeni_fiyat, f.ilac_id);
+        db.prepare('INSERT INTO fiyat_gecmisi (ilac_id, eski_fiyat, yeni_fiyat) VALUES (?, ?, ?)').run(f.ilac_id, f.satis_fiyati, f.yeni_fiyat);
+      }
+      db.prepare("UPDATE ileri_fiyatlar SET durum = 'uygulandi', uygulama_zamani = datetime('now') WHERE id = ?").run(f.id);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return vadesi.length;
+}
+
+function ileriFiyatEkle(ilacId, yeniFiyat, tarih, kaynak, kullaniciId) {
+  // Ayni urunun bekleyen eski plani yenisiyle degisir
+  db.prepare("UPDATE ileri_fiyatlar SET durum = 'iptal' WHERE ilac_id = ? AND durum = 'bekliyor'").run(ilacId);
+  return db
+    .prepare('INSERT INTO ileri_fiyatlar (ilac_id, yeni_fiyat, gecerlilik_tarihi, kaynak, kullanici_id) VALUES (?, ?, ?, ?, ?)')
+    .run(ilacId, yeniFiyat, tarih, kaynak, kullaniciId).lastInsertRowid;
+}
+
+function ileriListe() {
+  return db
+    .prepare(
+      `SELECT f.id, f.ilac_id, i.ad, i.barkod, i.satis_fiyati AS mevcut_fiyat, f.yeni_fiyat, f.gecerlilik_tarihi, f.kaynak
+       FROM ileri_fiyatlar f JOIN ilaclar i ON i.id = f.ilac_id
+       WHERE f.durum = 'bekliyor' ORDER BY f.gecerlilik_tarihi, i.ad`
+    )
+    .all()
+    .map((r) => ({
+      ...r,
+      fark: yuvarla(r.yeni_fiyat - r.mevcut_fiyat),
+      yuzde: r.mevcut_fiyat > 0 ? Math.round(((r.yeni_fiyat - r.mevcut_fiyat) / r.mevcut_fiyat) * 1000) / 10 : null
+    }));
+}
+
+router.get('/ileri', (req, res) => {
+  ileriFiyatlariUygula();
+  res.json(ileriListe());
+});
+
+// Fiyat listesindeki farklari ileri bir tarihte uygula (ornegin zam gunu)
+router.post('/planla', yonetici, (req, res) => {
+  const idler = Array.isArray(req.body && req.body.idler) ? req.body.idler.map(Number).filter((n) => n > 0) : [];
+  const tarih = String((req.body && req.body.tarih) || '');
+  if (!idler.length) return res.status(400).json({ error: 'Ürün seçin' });
+  if (!TARIH.test(tarih)) return res.status(400).json({ error: 'Geçerlilik tarihi geçersiz' });
+  if (tarih <= bugunYerel()) return res.json({ uygulanan: uygula(idler), planlanan: 0 });
+  const farklar = new Map(fiyatFarklari().map((f) => [f.id, f]));
+  let planlanan = 0;
+  db.exec('BEGIN');
+  try {
+    for (const id of idler) {
+      const f = farklar.get(id);
+      if (!f) continue;
+      ileriFiyatEkle(f.id, f.liste_psf, tarih, 'fiyat listesi', req.user.id);
+      planlanan++;
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  res.json({ uygulanan: [], planlanan });
+});
+
+// Tek urun icin elle ileri tarihli fiyat
+router.post('/ileri', yonetici, (req, res) => {
+  const ilacId = Number(req.body && req.body.ilac_id);
+  const fiyat = Number(req.body && req.body.yeni_fiyat);
+  const tarih = String((req.body && req.body.tarih) || '');
+  if (!db.prepare('SELECT 1 FROM ilaclar WHERE id = ?').get(ilacId)) return res.status(404).json({ error: 'Ürün bulunamadı' });
+  if (!(fiyat > 0) || fiyat > 1e7) return res.status(400).json({ error: 'Fiyat geçersiz' });
+  if (!TARIH.test(tarih) || tarih <= bugunYerel()) return res.status(400).json({ error: 'Geçerlilik tarihi yarından sonra olmalı' });
+  const id = ileriFiyatEkle(ilacId, yuvarla(fiyat), tarih, 'elle', req.user.id);
+  res.status(201).json({ id });
+});
+
+router.delete('/ileri/:id', yonetici, (req, res) => {
+  const r = db.prepare("UPDATE ileri_fiyatlar SET durum = 'iptal' WHERE id = ? AND durum = 'bekliyor'").run(req.params.id);
+  if (!r.changes) return res.status(404).json({ error: 'Bekleyen fiyat bulunamadı' });
+  res.json({ ok: true });
+});
+
 module.exports = router;
 module.exports.fiyatFarklari = fiyatFarklari;
+module.exports.ileriFiyatlariUygula = ileriFiyatlariUygula;

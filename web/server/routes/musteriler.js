@@ -171,6 +171,99 @@ router.get('/:id/puan', (req, res) => {
   res.json({ bakiye: sadakat.puanBakiyesi(Number(req.params.id)), hareketler });
 });
 
+// ---- Cift kayitlar ve kart birlestirme ----
+const telefonAnahtari = (t) => String(t || '').replace(/\D/g, '').slice(-10);
+const adAnahtari = (a) => String(a || '').toLocaleUpperCase('tr-TR').replace(/\s+/g, ' ').trim();
+
+// Ayni TC, ayni telefon ya da ayni ad + dogum tarihi olan kartlar
+router.get('/cift-kayitlar', requireRole('admin', 'eczaci'), (req, res) => {
+  const kartlar = db
+    .prepare(
+      `SELECT m.id, m.ad_soyad, m.telefon, m.tc_no, m.dogum_tarihi, m.olusturma_tarihi,
+              (SELECT COUNT(*) FROM satislar s WHERE s.musteri_id = m.id) AS satis_sayisi
+       FROM musteriler m WHERE m.anonimlestirme_tarihi IS NULL ORDER BY m.id`
+    )
+    .all();
+  const gruplar = [];
+  const goruldu = new Set();
+  const ekle = (neden, anahtar) => {
+    const harita = new Map();
+    for (const k of kartlar) {
+      const a = anahtar(k);
+      if (!a) continue;
+      if (!harita.has(a)) harita.set(a, []);
+      harita.get(a).push(k);
+    }
+    for (const liste of harita.values()) {
+      if (liste.length < 2) continue;
+      const imza = liste.map((k) => k.id).join(',');
+      if (goruldu.has(imza)) continue;
+      goruldu.add(imza);
+      gruplar.push({ neden, musteriler: liste });
+    }
+  };
+  ekle('Aynı TC kimlik no', (k) => (/^\d{11}$/.test(String(k.tc_no || '').trim()) ? String(k.tc_no).trim() : null));
+  ekle('Aynı telefon', (k) => {
+    const t = telefonAnahtari(k.telefon);
+    return t.length === 10 ? t : null;
+  });
+  ekle('Aynı ad ve doğum tarihi', (k) => (k.dogum_tarihi ? adAnahtari(k.ad_soyad) + '|' + k.dogum_tarihi : null));
+  ekle('Aynı ad soyad', (k) => {
+    const a = adAnahtari(k.ad_soyad);
+    return a.includes(' ') ? a : null;
+  });
+  res.json(gruplar.slice(0, 200));
+});
+
+// kaynak kartin tum kayitlari (satis, veresiye, puan, rapor, olcum...) hedef karta tasinir, kaynak silinir
+router.post('/:id/birlestir', requireRole('admin', 'eczaci'), (req, res) => {
+  const hedef = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(req.params.id);
+  const kaynak = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(Number(req.body && req.body.kaynak_id));
+  if (!hedef || !kaynak) return res.status(404).json({ error: 'Müşteri bulunamadı' });
+  if (hedef.id === kaynak.id) return res.status(400).json({ error: 'Kart kendisiyle birleştirilemez' });
+  if (hedef.anonimlestirme_tarihi || kaynak.anonimlestirme_tarihi) {
+    return res.status(409).json({ error: 'Anonimleştirilmiş kart birleştirilemez' });
+  }
+  const hedefTc = String(hedef.tc_no || '').trim();
+  const kaynakTc = String(kaynak.tc_no || '').trim();
+  if (hedefTc && kaynakTc && hedefTc !== kaynakTc) {
+    return res.status(409).json({ error: 'İki kartın TC kimlik numarası farklı; aynı kişi olmayabilir' });
+  }
+  const tablolar = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name);
+  const tasinan = {};
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const tablo of tablolar) {
+      for (const fk of db.prepare(`PRAGMA foreign_key_list("${tablo}")`).all()) {
+        if (fk.table !== 'musteriler') continue;
+        // UNIQUE cakisan satirlar (ornegin ayni donemin hatirlatmasi) hedefte zaten var; kopyasi silinir
+        const n = db.prepare(`UPDATE OR IGNORE "${tablo}" SET "${fk.from}" = ? WHERE "${fk.from}" = ?`).run(hedef.id, kaynak.id).changes;
+        db.prepare(`DELETE FROM "${tablo}" WHERE "${fk.from}" = ?`).run(kaynak.id);
+        if (n) tasinan[tablo] = (tasinan[tablo] || 0) + n;
+      }
+    }
+    // Hedefte bos olan alanlar kaynaktan tamamlanir; saglik notlari birlestirilir
+    const doldur = ['telefon', 'email', 'tc_no', 'adres', 'dogum_tarihi', 'gebelik_durumu', 'veresiye_limiti'];
+    const alan = {};
+    for (const k of doldur) if ((hedef[k] == null || hedef[k] === '') && kaynak[k] != null && kaynak[k] !== '') alan[k] = kaynak[k];
+    if (kaynak.saglik_notu && kaynak.saglik_notu !== hedef.saglik_notu) {
+      alan.saglik_notu = [hedef.saglik_notu, kaynak.saglik_notu].filter(Boolean).join('\n');
+    }
+    if (!hedef.acik_riza_tarihi && kaynak.acik_riza_tarihi) {
+      Object.assign(alan, { acik_riza_tarihi: kaynak.acik_riza_tarihi, acik_riza_kapsami: kaynak.acik_riza_kapsami, riza_kaynagi: kaynak.riza_kaynagi, ileti_izni: kaynak.ileti_izni });
+    }
+    // Once kaynak silinir: TC gibi benzersiz alanlar hedefe tasinabilsin
+    db.prepare('DELETE FROM musteriler WHERE id = ?').run(kaynak.id);
+    const kolonlar = Object.keys(alan);
+    if (kolonlar.length) db.prepare(`UPDATE musteriler SET ${kolonlar.map((k) => k + ' = ?').join(', ')} WHERE id = ?`).run(...Object.values(alan), hedef.id);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  res.json({ musteri: db.prepare('SELECT * FROM musteriler WHERE id = ?').get(hedef.id), tasinan });
+});
+
 router.get('/:id', (req, res) => {
   const row = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Müşteri bulunamadı' });

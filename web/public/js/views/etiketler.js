@@ -76,6 +76,7 @@
             <span class="form-ipucu" style="margin:0">Depo, firma ya da TİTCK listesi: barkod + PSF (DSF, KF de olabilir) sütunları yeterli.</span>
           </div>
           <div id="fl-farklar" style="margin-top:10px"></div>
+          <div id="fl-ileri" style="margin-top:10px"></div>
         </div>` : ''}
         <div class="etiket-duzen">
           <div class="card etiket-panel">
@@ -179,12 +180,39 @@
             ${farklar.map((f) => `<tr><td><input type="checkbox" class="fl-sec" value="${f.id}" checked style="width:auto" /></td><td>${UI.esc(f.ad)}</td><td class="num">${UI.tl(f.satis_fiyati)}</td><td class="num"><b>${UI.tl(f.liste_psf)}</b></td>
               <td class="num"><span class="badge ${f.fark > 0 ? 'warn' : 'ok'}">${f.fark > 0 ? '+' : ''}${UI.tl(f.fark)}${f.yuzde != null ? ` (%${f.yuzde.toLocaleString('tr-TR')})` : ''}</span></td><td>${UI.esc(f.tarih)}</td></tr>`).join('')}
             </tbody></table></div>
-            <div style="margin-top:8px"><button id="fl-uygula">Seçilenleri satış fiyatına uygula ve etiketlerini seç</button></div>`
+            <div class="toolbar" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button id="fl-uygula">Seçilenleri satış fiyatına uygula ve etiketlerini seç</button>
+              <span class="form-ipucu">ya da zam/indirim gününde:</span><input type="date" id="fl-tarih" style="width:auto" /><button class="secondary" id="fl-planla">O gün uygula</button></div>`
           : '<p class="form-ipucu" style="margin:0">Satış fiyatları yüklenen liste ile uyumlu.</p>';
         hedef.insertAdjacentHTML('beforeend', `<div class="toolbar"><button class="secondary" id="fl-once" ${offset ? '' : 'disabled'}>Önceki</button><button class="secondary" id="fl-sonra" ${farklar.length === 100 ? '' : 'disabled'}>Sonraki</button></div>`);
         const ac = (sayfa) => farklariCiz(sayfa).catch(err => UI.toast(err.message, 'error'));
         hedef.querySelector('#fl-once').onclick = () => ac(offset - 100);
         hedef.querySelector('#fl-sonra').onclick = () => ac(offset + 100);
+      };
+      // Ileri tarihli fiyatlar: belirtilen gun satis fiyatina kendiliginden gecer
+      const ileriCiz = async () => {
+        const hedef = document.getElementById('fl-ileri');
+        if (!hedef) return;
+        const liste = await Api.get('/api/fiyat-listesi/ileri');
+        if (!hedef.isConnected) return;
+        hedef.innerHTML = liste.length
+          ? `<h4 style="margin:6px 0">📅 İleri tarihli fiyatlar (${liste.length})</h4>
+            <div class="tablo-kaydir" style="max-height:30vh;overflow-y:auto"><table><thead><tr><th>Tarih</th><th>Ürün</th><th class="num">Şimdi</th><th class="num">O gün</th><th class="num">Fark</th><th></th></tr></thead><tbody>
+            ${liste.map((f) => `<tr><td>${UI.esc(f.gecerlilik_tarihi)}</td><td>${UI.esc(f.ad)}</td><td class="num">${UI.tl(f.mevcut_fiyat)}</td><td class="num"><b>${UI.tl(f.yeni_fiyat)}</b></td>
+              <td class="num"><span class="badge ${f.fark > 0 ? 'warn' : 'ok'}">${f.fark > 0 ? '+' : ''}${UI.tl(f.fark)}${f.yuzde != null ? ` (%${f.yuzde.toLocaleString('tr-TR')})` : ''}</span></td>
+              <td class="actions-col"><button type="button" class="secondary" data-ileri-iptal="${f.id}">İptal</button></td></tr>`).join('')}
+            </tbody></table></div>
+            <p class="form-ipucu" style="margin:4px 0 0">Fiyatlar o günün ilk saatinde kendiliğinden değişir. Etiketleri o sabah "değişen fiyatlar" seçeneğiyle yazdırabilirsiniz.</p>`
+          : '';
+        hedef.querySelectorAll('[data-ileri-iptal]').forEach((b) =>
+          b.addEventListener('click', async () => {
+            try {
+              await Api.del('/api/fiyat-listesi/ileri/' + b.dataset.ileriIptal);
+              await ileriCiz();
+            } catch (err) {
+              UI.toast(err.message, 'error');
+            }
+          })
+        );
       };
       const uygulandi = async (idler) => {
         for (let i = 0; i < idler.length; i += 100) {
@@ -201,6 +229,7 @@
       };
       if (yazma) {
         await farklariCiz();
+        await ileriCiz();
         document.getElementById('fl-dosya').addEventListener('change', async (e) => {
           const f = e.target.files[0];
           if (!f) return;
@@ -221,6 +250,21 @@
           if (e.target.id === 'fl-hepsi') container.querySelectorAll('.fl-sec').forEach((cb) => (cb.checked = e.target.checked));
         });
         document.getElementById('fl-farklar').addEventListener('click', async (e) => {
+          if (e.target.id === 'fl-planla') {
+            const idler = [...container.querySelectorAll('.fl-sec:checked')].map((cb) => Number(cb.value));
+            const tarih = container.querySelector('#fl-tarih').value;
+            if (!idler.length) return UI.toast('Ürün seçin', 'error');
+            if (!tarih) return UI.toast('Tarih seçin', 'error');
+            try {
+              const r = await Api.post('/api/fiyat-listesi/planla', { idler, tarih });
+              if (r.uygulanan.length) await uygulandi(r.uygulanan);
+              else UI.toast(`${r.planlanan} ürünün fiyatı ${tarih} günü değişecek`, 'success');
+              await ileriCiz();
+            } catch (err) {
+              UI.toast(err.message, 'error');
+            }
+            return;
+          }
           if (e.target.id !== 'fl-uygula') return;
           const idler = [...container.querySelectorAll('.fl-sec:checked')].map((cb) => Number(cb.value));
           if (!idler.length) return UI.toast('Ürün seçin', 'error');

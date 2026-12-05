@@ -3,6 +3,13 @@ const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
     "Hızlı satış penceresini aç (F9)": "Open quick sale (F9)",
+    "Çek / Senet": "Cheques / Notes",
+    "Çek / Senet Takibi": "Cheque and Note Tracking",
+    "Reçete Kayıt Defteri": "Prescription Register",
+    "Doktor Bazında Reçete Raporu": "Prescriptions by Doctor",
+    "Sıra": "No.",
+    "Son Reçete": "Last Prescription",
+    "En Çok Yazılan": "Most Prescribed",
     "💵 Nakit": "💵 Cash",
     "💳 Kart": "💳 Card",
     "📒 Veresiye": "📒 On account",

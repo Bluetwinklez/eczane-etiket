@@ -1091,9 +1091,30 @@
     tarayici = null;
   }
   let sayimModu = null; // { id }
-  async function sayimaEkle(sayimId, ilac) {
+  // Sayimda renkli uyari: yesil = sorun yok, turuncu = miadi 6 aydan az, kirmizi = katalogda yok / miadi gecmis
+  function sayimSinyali(renk, metin) {
+    const kutu = $('#sayim-sinyal');
+    if (!kutu) return;
+    kutu.hidden = false;
+    kutu.className = 'sayim-sinyal ' + renk;
+    kutu.textContent = metin;
+    if (navigator.vibrate) navigator.vibrate(renk === 'yesil' ? 40 : [120, 60, 120]);
+  }
+  function sktRengi(skt) {
+    if (!skt) return null;
+    const bugun = new Date().toISOString().slice(0, 10);
+    if (skt < bugun) return 'kirmizi';
+    const alti = new Date();
+    alti.setMonth(alti.getMonth() + 6);
+    return skt < alti.toISOString().slice(0, 10) ? 'turuncu' : 'yesil';
+  }
+  async function sayimaEkle(sayimId, ilac, karekodSkt = null) {
     const r = await kuyruklaGonder('PUT', `/api/sayimlar/${sayimId}/kalemler`, { ilac_id: ilac.id, sayilan: 1, arti: true }, `Sayım +1: ${ilac.ad}`);
     toast(r.kuyrukta ? 'Sıraya alındı' : `${ilac.ad}: sayılan ${r.sayilan ?? '+1'}`);
+    // Karekoddaki SKT o kutunun kendi tarihidir; yoksa raftaki en yakin parti
+    const skt = karekodSkt || r.en_yakin_skt || null;
+    const renk = sktRengi(skt) || 'yesil';
+    sayimSinyali(renk, renk === 'kirmizi' ? `${ilac.ad}: MİADI GEÇMİŞ (${skt})` : renk === 'turuncu' ? `${ilac.ad}: miadı yakın (${skt})` : `${ilac.ad} ✓${skt ? ' · SKT ' + skt : ''}`);
   }
 
   async function barkodCoz(metin) {
@@ -1115,7 +1136,7 @@
       'Tara',
       'tara',
       `<div class="cipler"><button class="hap secili" data-mod="notlar">Notlar</button><button class="hap" data-mod="sorgu">Sorgu</button>${yonetici ? '<button class="hap" data-mod="sayim">Sayım</button>' : ''}</div>
-      <div id="sayim-bilgi"></div><button class="hap" id="qr-toplu">Toplu okumayı aç</button><button class="hap" id="qr-liste" hidden>Okunan kodlar (0)</button>
+      <div id="sayim-bilgi"></div><div id="sayim-sinyal" class="sayim-sinyal" role="status" hidden></div><button class="hap" id="qr-toplu">Toplu okumayı aç</button><button class="hap" id="qr-liste" hidden>Okunan kodlar (0)</button>
       <div class="kamera kapali" id="kamera"><div>Kamera hazırlanıyor…</div></div>
       <form id="elle-form" style="display:flex;gap:10px">
         <input class="alan" id="elle" inputmode="search" placeholder="Barkod yazın veya karekod yapıştırın" aria-label="Barkod" autocomplete="off" />
@@ -1131,6 +1152,7 @@
       const kutu = $('#sayim-bilgi');
       if (mod !== 'sayim') {
         sayimModu = null;
+        if ($('#sayim-sinyal')) $('#sayim-sinyal').hidden = true;
         kutu.innerHTML = mod === 'notlar' ? '<p>Okunan kodu Notlar’a göndermek için paylaşım menüsünden Notlar’ı seçin. Kod Eczam’a kaydedilmez.</p>' : '';
         return;
       }
@@ -1205,7 +1227,11 @@
       sonZaman = simdi;
       if (navigator.vibrate) navigator.vibrate(40);
       try {
-        const { ilac, liste } = await barkodCoz(metin);
+        const { ilac, liste, ek } = await barkodCoz(metin);
+        if (!ilac && sayimModu) {
+          sayimSinyali('kirmizi', 'Katalogda yok: ' + metin.slice(0, 40));
+          if (!(liste && liste.length)) return;
+        }
         if (!ilac) {
           if (liste && liste.length) {
             const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik)">Eşleşenler</h2>${liste
@@ -1223,7 +1249,7 @@
           return;
         }
         if (sayimModu) {
-          await sayimaEkle(sayimModu.id, ilac);
+          await sayimaEkle(sayimModu.id, ilac, ek && ek.karekod ? ek.karekod.skt : null);
         } else {
           urunKarti(ilac, { sayimId: null });
         }

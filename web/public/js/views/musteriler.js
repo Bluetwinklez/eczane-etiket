@@ -194,6 +194,7 @@
           <input id="musteri-ara" placeholder="Müşteri ara..." style="max-width:320px" />
           <div class="spacer"></div>
           ${ctx && ctx.user.rol === 'admin' ? '<button class="secondary" id="sadakat-ayar-btn">Puan Ayarları</button>' : ''}
+          ${ctx && ['admin', 'eczaci'].includes(ctx.user.rol) ? '<button class="secondary" id="cift-kayit-btn">Çift kayıtları birleştir</button>' : ''}
           ${ctx && ['admin', 'eczaci'].includes(ctx.user.rol) ? '<a class="hap-link ikincil-link" href="/api/musteriler/disa-aktar" download>CSV Dışa Aktar</a>' : ''}
           <button id="yeni-musteri-btn">+ Yeni Müşteri</button>
         </div>
@@ -320,6 +321,41 @@
             UI.toast(err.message, 'error');
           }
         });
+      });
+
+      // Ayni kisinin iki karti: satis, veresiye, puan ve raporlari tek kartta toplanir
+      document.getElementById('cift-kayit-btn')?.addEventListener('click', async () => {
+        const modal = UI.openModal('<h3 class="modal-genis">Çift kayıtlar</h3><div id="ck-govde">Aranıyor…</div><div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Kapat</button></div>');
+        modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+        const ciz = async () => {
+          const gruplar = await Api.get('/api/musteriler/cift-kayitlar');
+          const govde = modal.querySelector('#ck-govde');
+          if (!govde) return;
+          govde.innerHTML = gruplar.length
+            ? `<p class="form-ipucu">Kalacak kartı seçin; diğer kartın satışları, veresiyesi, puanı, raporları ve ölçümleri ona taşınır, boş alanları doldurulur, eski kart silinir.</p>
+              ${gruplar.map((g, gi) => `<div class="card" style="margin:8px 0"><b>${UI.esc(g.neden)}</b>
+                <table><tbody>${g.musteriler.map((m, i) => `<tr><td><input type="radio" name="ck-${gi}" value="${m.id}" ${i === 0 ? 'checked' : ''} style="width:auto" /></td>
+                  <td>${UI.esc(m.ad_soyad)}</td><td>${UI.esc(m.telefon || '')}</td><td>${UI.esc(m.tc_no || '')}</td><td>${m.satis_sayisi} satış</td><td><small>#${m.id}</small></td></tr>`).join('')}</tbody></table>
+                <button type="button" data-ck-grup="${gi}">Seçilen kartta birleştir</button></div>`).join('')}`
+            : '<p>Çift kayıt bulunamadı 👍</p>';
+          govde.querySelectorAll('[data-ck-grup]').forEach((b) =>
+            b.addEventListener('click', async () => {
+              const g = gruplar[Number(b.dataset.ckGrup)];
+              const hedef = Number(govde.querySelector(`input[name="ck-${b.dataset.ckGrup}"]:checked`).value);
+              const kaynaklar = g.musteriler.filter((m) => m.id !== hedef);
+              if (!(await UI.confirmSil(`${kaynaklar.map((m) => m.ad_soyad).join(', ')} kartı #${hedef} ile birleştirilecek ve silinecek. Devam edilsin mi?`))) return;
+              try {
+                for (const k of kaynaklar) await Api.post(`/api/musteriler/${hedef}/birlestir`, { kaynak_id: k.id });
+                UI.toast('Kartlar birleştirildi', 'success');
+                await ciz();
+                yenile(document.getElementById('musteri-ara')?.value || '');
+              } catch (err) {
+                UI.toast(err.message, 'error');
+              }
+            })
+          );
+        };
+        ciz().catch((err) => UI.toast(err.message, 'error'));
       });
 
       document.getElementById('yeni-musteri-btn').addEventListener('click', () => {
