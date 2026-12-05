@@ -381,6 +381,87 @@ async function init() {
     });
   });
 
+  // Iki adimli dogrulama: Google/Microsoft Authenticator ile 6 haneli kod
+  document.getElementById('iki-adim-btn').insertAdjacentHTML('afterbegin', Ikon.svg('kilit') + ' ');
+  document.getElementById('iki-adim-btn').addEventListener('click', async () => {
+    menuKapat();
+    let d;
+    try {
+      d = await Api.get('/api/auth/iki-adim');
+    } catch (err) {
+      return UI.toast(err.message, 'error');
+    }
+    if (d.aktif) {
+      const m = UI.openModal(`<h3>🔐 İki adımlı giriş açık</h3>
+        <p>Girişte şifrenizden sonra doğrulama uygulamasındaki kod istenir. Kalan yedek kod: <b>${d.yedek_kalan}</b>.</p>
+        <form id="ia-kapat-form"><label>Kapatmak için şifreniz</label><input name="sifre" type="password" autocomplete="current-password" required />
+        <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit" class="danger">İki adımlı girişi kapat</button></div></form>`);
+      m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+      m.querySelector('#ia-kapat-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await Api.post('/api/auth/iki-adim/kapat', { sifre: new FormData(e.target).get('sifre') });
+          UI.toast('İki adımlı giriş kapatıldı', 'success');
+          UI.closeModal(m);
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+      return;
+    }
+    let k;
+    try {
+      k = await Api.post('/api/auth/iki-adim/baslat');
+    } catch (err) {
+      return UI.toast(err.message, 'error');
+    }
+    const m = UI.openModal(`<h3 class="modal-genis">🔐 İki adımlı giriş kur</h3>
+      <ol style="padding-left:18px;line-height:1.7;margin-top:0">
+        <li>Telefona <b>Google Authenticator</b> ya da <b>Microsoft Authenticator</b> uygulamasını kurun.</li>
+        <li>Uygulamada "+" → <b>QR kodu tara</b> ile aşağıdaki kodu okutun (ya da "kurulum anahtarı gir" ile anahtarı yazın).</li>
+        <li>Uygulamanın gösterdiği 6 haneli kodu girip onaylayın.</li></ol>
+      <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+        <div id="ia-qr" style="width:200px;height:200px;background:#fff;border-radius:12px;display:grid;place-items:center;padding:8px"><small class="form-ipucu">QR hazırlanıyor…</small></div>
+        <div style="flex:1;min-width:200px"><label>Kurulum anahtarı</label><code style="display:block;font-size:15px;letter-spacing:1px;word-break:break-all;padding:8px;background:var(--surface-2);border-radius:8px">${k.sir.replace(/(.{4})/g, '$1 ').trim()}</code>
+          <form id="ia-form" style="margin-top:10px"><label>Uygulamadaki kod</label><input name="kod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required style="font-size:20px;letter-spacing:4px" />
+          <div class="modal-actions" style="justify-content:flex-start"><button type="submit">Etkinleştir</button><button type="button" class="secondary" data-action="kapat">Vazgeç</button></div></form></div>
+      </div>`);
+    m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+    // QR: mobil arayuzdeki ZXing kutuphanesiyle (sunucuya istek gitmez)
+    const qrCiz = () => {
+      try {
+        const svg = new ZXing.BrowserQRCodeSvgWriter().write(k.otpauth, 184, 184);
+        const kutu = m.querySelector('#ia-qr');
+        kutu.innerHTML = '';
+        kutu.appendChild(svg);
+      } catch {
+        m.querySelector('#ia-qr').innerHTML = '<small class="form-ipucu">QR çizilemedi; anahtarı elle girin.</small>';
+      }
+    };
+    if (window.ZXing) qrCiz();
+    else {
+      const sc = document.createElement('script');
+      sc.src = 'mobil/vendor/zxing.min.js';
+      sc.onload = qrCiz;
+      sc.onerror = qrCiz;
+      document.head.appendChild(sc);
+    }
+    m.querySelector('#ia-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const r = await Api.post('/api/auth/iki-adim/etkinlestir', { kod: new FormData(e.target).get('kod') });
+        m.querySelector('.modal').innerHTML = `<h3>✅ İki adımlı giriş açıldı</h3>
+          <p>Telefonunuzu kaybederseniz bu <b>yedek kodlarla</b> girebilirsiniz (her biri bir kez). Yazdırıp güvenli bir yerde saklayın; bir daha gösterilmez.</p>
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;font-family:monospace;font-size:16px;padding:10px;background:var(--surface-2);border-radius:10px">${r.yedek_kodlar.map((x) => `<span>${x}</span>`).join('')}</div>
+          <div class="modal-actions"><button class="secondary" id="ia-yazdir">Yazdır</button><button data-action="tamam">Kaydettim</button></div>`;
+        m.querySelector('[data-action="tamam"]').addEventListener('click', () => UI.closeModal(m));
+        m.querySelector('#ia-yazdir').addEventListener('click', () => window.print());
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
+  });
+
   document.getElementById('logout-btn').addEventListener('click', async () => {
     await Api.post('/api/auth/logout');
     window.location.href = 'login.html';

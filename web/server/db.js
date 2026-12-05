@@ -209,6 +209,10 @@ sutunEkleGerekirse('satislar', 'ara_toplam', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('satislar', 'indirim_tutari', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('musteriler', 'saglik_notu', 'TEXT');
 sutunEkleGerekirse('kullanicilar', 'sifre_degistirilmeli', 'INTEGER NOT NULL DEFAULT 0');
+// Iki adimli dogrulama (TOTP): sir ve tek kullanimlik yedek kod ozetleri
+sutunEkleGerekirse('kullanicilar', 'totp_sirri', 'TEXT');
+sutunEkleGerekirse('kullanicilar', 'totp_aktif', 'INTEGER NOT NULL DEFAULT 0');
+sutunEkleGerekirse('kullanicilar', 'totp_yedek', 'TEXT');
 sutunEkleGerekirse('ilaclar', 'urun_tipi', "TEXT NOT NULL DEFAULT 'ilac'");
 
 db.exec(`

@@ -292,6 +292,8 @@
     { k: 'muhasebe', ad: 'Muhasebe', ikon: 'hesap', renk: 'bg-mor', yetkili: true },
     { k: 'mal-kabul', ad: 'Mal kabul', ikon: 'kamyon', renk: 'bg-turuncu', yetkili: true },
     { k: 'fatura-tara', ad: 'Fatura tara', ikon: 'fatura', renk: 'bg-sari', yetkili: true },
+    { k: 'hatirlatma', ad: 'Hatırlatma', ikon: 'zil', renk: 'bg-pembe' },
+    { k: 'gun-sonu', ad: 'Gün sonu', ikon: 'grafik', renk: 'bg-mor', yetkili: true },
     { k: 'siparisler', ad: 'Siparişler', ikon: 'siparis', renk: 'bg-krem', yetkili: true },
     { k: 'oneri', ad: 'Öneriler', ikon: 'ampul', renk: 'bg-yesil' }
   ];
@@ -410,6 +412,7 @@
       <form id="giris-form">
         <label class="etiket" for="kad">Kullanıcı adı</label><input class="alan" id="kad" autocomplete="username" autocapitalize="none" required />
         <label class="etiket" for="sif" style="margin-top:12px">Şifre</label><input class="alan" id="sif" type="password" autocomplete="current-password" required />
+        <div id="kod-alan" hidden><label class="etiket" for="kod" style="margin-top:12px">Doğrulama kodu</label><input class="alan" id="kod" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="6 haneli kod" /></div>
         <button class="hap siyah" style="margin-top:18px" type="submit">Giriş Yap</button>
       </form><div id="giris-demo"></div></div>`;
     // Demo sunucusunda (herkese acik demo hesabi) giris ekrani atlanir; gercek eczane sunucularinda giris zorunludur.
@@ -426,14 +429,23 @@
       if (dugme.disabled) return;
       dugme.disabled = true;
       try {
-        const r = await post('/api/auth/login', { kullanici_adi: $('#kad').value.trim(), sifre: $('#sif').value });
+        const kodGoster = !$('#kod-alan').hidden;
+        const r = await post('/api/auth/login', { kullanici_adi: $('#kad').value.trim(), sifre: $('#sif').value, kod: kodGoster ? $('#kod').value.trim() : undefined });
         oturum.kullanici = r.user;
         if (r.user.sifre_degistirilmeli) return girisEkrani(null, true);
         location.hash = '#/ozet';
       } catch (err) {
         demoForm.hidden = false;
-        $('#giris-hata').innerHTML = hataKutusu(err);
         dugme.disabled = false;
+        // Iki adimli dogrulama: kod alani acilir
+        if (err.kod === 'IKI_ADIM') {
+          const ilk = $('#kod-alan').hidden;
+          $('#kod-alan').hidden = false;
+          $('#kod').focus();
+          $('#giris-hata').innerHTML = ilk ? '' : hataKutusu(err);
+          return;
+        }
+        $('#giris-hata').innerHTML = hataKutusu(err);
       }
     }
     demoForm.addEventListener('submit', (e) => {
@@ -1205,8 +1217,8 @@
         <div class="ai-oneriler" id="ai-oneriler">${AI_ONERILER.map((o) => `<button type="button" data-oneri="${esc(o)}">${esc(o)}</button>`).join('')}</div>
         <div class="ai-kutu">
           <div class="ust"><span>Eczanenizin verisiyle yanıtlar</span><span>${durum.saglayici === 'openai' ? 'ChatGPT ile' : 'Claude ile'}</span></div>
-          <form id="ai-form"><textarea id="ai-metin" rows="1" maxlength="2000" placeholder="Bir şey sorun…" aria-label="Asistana soru" ${durum.etkin ? '' : 'disabled'}></textarea>
-          <button class="ai-gonder" type="submit" aria-label="Gönder" ${durum.etkin ? '' : 'disabled'}>${svg('gonder')}</button></form>
+          <form id="ai-form"><button class="ai-mikrofon" type="button" id="ai-mik" aria-label="Sesli sor">🎤</button><textarea id="ai-metin" rows="1" maxlength="2000" placeholder="${durum.etkin ? 'Bir şey sorun ya da 🎤 ile söyleyin…' : '"Parol stok kaç?" gibi sorun ya da 🎤'}" aria-label="Asistana soru"></textarea>
+          <button class="ai-gonder" type="submit" aria-label="Gönder">${svg('gonder')}</button></form>
         </div>
       </div>`,
       { geri: true }
@@ -1249,9 +1261,41 @@
       });
       window.scrollTo(0, document.body.scrollHeight);
     };
+    // Sesli yanit: soru sesle sorulduysa cevap da okunur (Turkce ses varsa)
+    let sesliMod = false;
+    const oku = (yazi) => {
+      if (!sesliMod || !window.speechSynthesis) return;
+      try {
+        speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(String(yazi).replace(/[*_#`]/g, '').slice(0, 600));
+        u.lang = 'tr-TR';
+        const ses = speechSynthesis.getVoices().find((v) => /^tr/i.test(v.lang));
+        if (ses) u.voice = ses;
+        speechSynthesis.speak(u);
+      } catch { /* ses yoksa sessiz */ }
+    };
+    // Yapay zekasiz hizli cevap: "Parol stok kaç", "Majezik fiyatı", "Voltaren nerede"
+    const hizliCevap = async (soru) => {
+      const k = soru.toLocaleLowerCase('tr-TR');
+      if (!/(stok|kaç|kac|fiyat|kaça|kaca|raf|nerede|var mı|var mi|kaldı|kaldi)/.test(k)) return null;
+      // Turkce harflerde \b calismadigindan kelime kelime suzulur
+      const DOLGU = new Set(['stokta', 'stoğu', 'stogu', 'stok', 'kaç', 'kac', 'tane', 'adet', 'kaldı', 'kaldi', 'var', 'mı', 'mi', 'mu', 'mü', 'fiyatı', 'fiyati', 'fiyat', 'ne', 'kadar', 'kaça', 'kaca', 'para', 'rafı', 'rafi', 'raf', 'nerede', 'hangi', 'rafta', 'lira', 'tl', 'acaba', 'bizde']);
+      const ad = k
+        .replace(/[?.!,]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w && !DOLGU.has(w))
+        .join(' ')
+        .trim();
+      if (ad.length < 3) return null;
+      const liste = await get('/api/ilaclar?q=' + encodeURIComponent(ad)).catch(() => []);
+      if (!liste.length) return { metin: `"${ad}" adında ürün bulamadım.`, urunler: [] };
+      const u = liste[0];
+      const metin = `${u.ad}: stokta ${u.stok} adet, fiyatı ${tl(u.satis_fiyati)}${u.raf_konumu ? `, raf ${u.raf_konumu}` : ''}${u.stok <= 0 ? '. Stokta yok!' : u.stok <= u.kritik_stok ? '. Kritik stokta.' : '.'}${liste.length > 1 ? ` (${liste.length - 1} benzer ürün daha var)` : ''}`;
+      return { metin, urunler: liste.slice(0, 4).map((x) => ({ id: x.id, ad: x.ad, stok: x.stok, satis_fiyati: x.satis_fiyati, gorsel_surum: x.gorsel_surum })) };
+    };
     const gonder = async (soru) => {
       soru = String(soru || '').trim();
-      if (!soru || bekliyor || !durum.etkin) return;
+      if (!soru || bekliyor) return;
       aiGecmis.push({ rol: 'kullanici', metin: soru, zaman: Date.now() });
       bekliyor = true;
       $('#ai-oneriler').hidden = true;
@@ -1259,8 +1303,14 @@
       metin.style.height = '';
       ciz();
       try {
-        const r = await post('/api/asistan', { mesajlar: aiGecmis.filter((m) => !m.hata).map(({ rol, metin }) => ({ rol, metin })) });
-        aiGecmis.push({ rol: 'asistan', metin: r.yanit, urunler: r.urunler || [], zaman: Date.now() });
+        const h = await hizliCevap(soru);
+        if (h) aiGecmis.push({ rol: 'asistan', metin: h.metin, urunler: h.urunler, zaman: Date.now(), hizli: true });
+        else if (!durum.etkin) aiGecmis.push({ rol: 'asistan', metin: 'Bunu yanıtlamak için yapay zeka bağlantısı gerekiyor. Stok, fiyat ve raf sorularını ("Parol stok kaç?") yapay zeka olmadan da yanıtlayabilirim.', hata: true, zaman: Date.now() });
+        else {
+          const r = await post('/api/asistan', { mesajlar: aiGecmis.filter((m) => !m.hata && !m.hizli).map(({ rol, metin }) => ({ rol, metin })) });
+          aiGecmis.push({ rol: 'asistan', metin: r.yanit, urunler: r.urunler || [], zaman: Date.now() });
+        }
+        oku(aiGecmis[aiGecmis.length - 1].metin);
       } catch (e) {
         aiGecmis.push({ rol: 'asistan', metin: e.cevrimdisi ? 'İnternet bağlantısı yok. Bağlanınca tekrar deneyin.' : e.message, hata: true, zaman: Date.now() });
       }
@@ -1268,6 +1318,41 @@
       // Ekran degistiyse cizme
       if (document.body.contains(sohbet)) ciz();
     };
+    // Mikrofon: tarayicinin konusma tanima ozelligi; yoksa klavyedeki dikte tusuna yonlendirilir
+    const Tanima = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let dinleyici = null;
+    $('#ai-mik').addEventListener('click', () => {
+      const dugme = $('#ai-mik');
+      if (!Tanima) {
+        metin.focus();
+        return toast('Bu cihazda doğrudan sesli giriş yok; klavyedeki 🎤 (dikte) tuşuyla konuşabilirsiniz');
+      }
+      if (dinleyici) return dinleyici.stop();
+      dinleyici = new Tanima();
+      dinleyici.lang = 'tr-TR';
+      dinleyici.interimResults = true;
+      dinleyici.maxAlternatives = 1;
+      dugme.classList.add('dinliyor');
+      dinleyici.onresult = (e) => {
+        const son = e.results[e.results.length - 1];
+        metin.value = [...e.results].map((r) => r[0].transcript).join(' ');
+        if (son.isFinal) {
+          sesliMod = true;
+          gonder(metin.value);
+        }
+      };
+      dinleyici.onerror = (e) => toast(e.error === 'not-allowed' ? 'Mikrofon izni verilmedi' : 'Ses anlaşılamadı, tekrar deneyin');
+      dinleyici.onend = () => {
+        dugme.classList.remove('dinliyor');
+        dinleyici = null;
+      };
+      try {
+        dinleyici.start();
+      } catch {
+        dugme.classList.remove('dinliyor');
+        dinleyici = null;
+      }
+    });
     $('#ai-form').addEventListener('submit', (e) => {
       e.preventDefault();
       gonder(metin.value);
