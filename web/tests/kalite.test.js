@@ -105,7 +105,8 @@ test('sensör belirteci, tekrar güvenliği, günlük özet ve eşik bildirimi',
     assert.deepEqual(push, [{ tur: 'sicaklik', sube: 1 }]);
     const { data: olcum } = await admin.get('/api/kalite/sicaklik?gun=14&limit=1');
     assert.equal(olcum.kayitlar.length, 1);
-    assert.equal(olcum.kayitlar[0].nem, 36);
+    const kayitlar = (await admin.get('/api/kalite/sicaklik?gun=14')).data.kayitlar;
+    assert.equal(kayitlar.find((k) => k.sensor_id === id && k.sicaklik === 11).nem, 36);
     assert.ok(olcum.gunler.some((g) => g.max === 11));
     const csv = await admin.get('/api/kalite/sicaklik?format=csv');
     assert.match(csv.data, /Soğuk dolap.*Sensör/);
