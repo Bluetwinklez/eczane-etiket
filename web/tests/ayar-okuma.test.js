@@ -41,7 +41,7 @@ test('JSON ayar okuma: bozuk kayit bos nesne, yanlis tipteki alan varsayilan', (
   assert.deepEqual(nesneOku('{"a":1}'), { a: 1 });
   const V = { aktif: false, adres: '', saat: '21:00', sakla: 30, son: null };
   assert.deepEqual(
-    tipliBirlestir(V, { aktif: 'evet', adres: 5, saat: '25:99', sakla: 1e999, son: { x: 1 }, ek: 'kalir' }, { saat: (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v) }),
+    tipliBirlestir(V, { aktif: 'evet', adres: 5, saat: '25:99', sakla: Infinity, son: { x: 1 }, ek: 'kalir' }, { saat: (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v) }),
     { ...V, son: { x: 1 }, ek: 'kalir' }
   );
   assert.deepEqual(tipliBirlestir(V, { aktif: true, adres: 'a@b.c', saat: '08:30', sakla: 7 }), { aktif: true, adres: 'a@b.c', saat: '08:30', sakla: 7, son: null });
