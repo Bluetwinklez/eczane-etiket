@@ -9,7 +9,8 @@
     "dev": "node --watch server/index.js",
     "test": "node --test --no-warnings=ExperimentalWarning \"tests/**/*.test.js\"",
     "lint": "eslint .",
-    "test:csp": "node --test e2e/csp.test.cjs"
+    "test:csp": "node --test e2e/csp.test.cjs",
+    "test:e2e": "playwright test --trace off"
   },
   "engines": {
     "node": ">=22.5.0"
@@ -27,6 +28,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@playwright/test": "1.65.2",
     "eslint": "^9.39.5",
     "globals": "^17.15.0",
     "playwright": "^1.65.2"
