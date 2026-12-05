@@ -1,0 +1,91 @@
+const { db } = require('./db');
+const { yerelGun } = require('./zaman');
+
+const { sqlTurkceKucuk } = require('./aramaMetni');
+
+const SIRALAR = {
+  ad: 'i.ad COLLATE NOCASE, i.id',
+  ad_ters: 'i.ad COLLATE NOCASE DESC, i.id',
+  fiyat: 'i.satis_fiyati, i.id',
+  fiyat_ters: 'i.satis_fiyati DESC, i.id',
+  stok: 'stok, i.id',
+  stok_ters: 'stok DESC, i.id',
+  skt: 'en_yakin_skt IS NULL, en_yakin_skt, i.id'
+};
+
+
+function sayiAl(deger, varsayilan, enAz, enCok) {
+  const sayi = Number(deger);
+  return Number.isSafeInteger(sayi) ? Math.max(enAz, Math.min(enCok, sayi)) : varsayilan;
+}
+
+function katalogSayfasi(sube, sorgu, rol, toplamIste = true) {
+  const q = typeof sorgu.q === 'string' ? sorgu.q.trim().slice(0, 120) : '';
+  const limit = sayiAl(sorgu.limit, 100, 1, 100);
+  const offset = sayiAl(sorgu.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+  const stok = sube
+    ? 'COALESCE((SELECT s.stok FROM ilac_stok s WHERE s.ilac_id=i.id AND s.sube_id=?),0)'
+    : 'COALESCE((SELECT SUM(s.stok) FROM ilac_stok s WHERE s.ilac_id=i.id),0)';
+  const parti = `p.ilac_id=i.id AND p.miktar>0${sube ? ' AND p.sube_id=?' : ''}`;
+  const subeParametre = sube ? [sube] : [];
+  const kosullar = [];
+  const params = [];
+  if (typeof sorgu.idler === 'string') {
+    const idler = sorgu.idler.split(',').slice(0, 100).map(Number).filter(id => Number.isSafeInteger(id) && id > 0);
+    kosullar.push(idler.length ? `i.id IN (${idler.map(() => '?').join(',')})` : '0');
+    params.push(...idler);
+  }
+  if (sorgu.id != null) {
+    kosullar.push('i.id=?');
+    params.push(sayiAl(sorgu.id, 0, 0, Number.MAX_SAFE_INTEGER));
+  }
+  if (typeof sorgu.barkod === 'string') {
+    if (sorgu.barkod.length <= 100) {
+      kosullar.push('i.barkod=?');
+      params.push(sorgu.barkod);
+    } else {
+      kosullar.push('0');
+    }
+  }
+  if (q) {
+    const aranan = q.toLocaleLowerCase('tr-TR');
+    kosullar.push(`(instr(i.arama_metni, ?)>0 OR ${sqlTurkceKucuk('i.raf_konumu')}=?)`);
+    params.push(aranan, aranan);
+  }
+  if (typeof sorgu.urun_tipi === 'string' && sorgu.urun_tipi) {
+    kosullar.push('i.urun_tipi=?');
+    params.push(sorgu.urun_tipi);
+  }
+  if (sorgu.hizli === '1') kosullar.push('i.hizli_tus=1');
+  if (sorgu.filtre === 'recetesiz') kosullar.push('i.receteli=0');
+  if (sorgu.filtre === 'stokta' || sorgu.filtre === 'kritik') {
+    kosullar.push(sorgu.filtre === 'stokta' ? `${stok}>0` : `${stok}<=i.kritik_stok`);
+    params.push(...subeParametre);
+  }
+  if (sorgu.filtre === 'skt') {
+    kosullar.push(`EXISTS(SELECT 1 FROM ilac_partileri p WHERE ${parti} AND p.skt<=?)`);
+    params.push(...subeParametre, yerelGun(30));
+  }
+  if (sorgu.degisen_gun !== undefined) {
+    kosullar.push("EXISTS(SELECT 1 FROM fiyat_gecmisi f WHERE f.ilac_id=i.id AND f.tarih>=datetime('now', ?))");
+    params.push(`-${sayiAl(sorgu.degisen_gun, 7, 1, 365)} days`);
+  }
+  const where = kosullar.length ? 'WHERE ' + kosullar.join(' AND ') : '';
+  const sirala = typeof sorgu.sirala === 'string' && Object.hasOwn(SIRALAR, sorgu.sirala) ? SIRALAR[sorgu.sirala] : SIRALAR.ad;
+  const fiyatGunu = sayiAl(sorgu.fiyat_gun, 0, 0, 365);
+  const fiyatAlan = fiyatGunu ? ", EXISTS(SELECT 1 FROM fiyat_gecmisi f WHERE f.ilac_id=i.id AND f.tarih>=datetime('now', ?)) AS fiyat_degisti" : '';
+  const satirlar = db.prepare(
+    `SELECT i.*, ${stok} AS stok,
+            (SELECT MIN(p.skt) FROM ilac_partileri p WHERE ${parti}) AS en_yakin_skt,
+            (SELECT COUNT(*) FROM ilac_partileri p WHERE ${parti}) AS aktif_parti_sayisi${fiyatAlan}
+     FROM ilaclar i ${where} ORDER BY ${sirala} LIMIT ? OFFSET ?`
+  ).all(...subeParametre, ...subeParametre, ...subeParametre, ...(fiyatGunu ? [`-${fiyatGunu} days`] : []), ...params, limit, offset);
+  for (const satir of satirlar) {
+    delete satir.arama_metni;
+    if (rol === 'kasiyer') delete satir.alis_fiyati;
+  }
+  const toplam = toplamIste ? db.prepare(`SELECT COUNT(*) AS n FROM ilaclar i ${where}`).get(...params).n : null;
+  return { satirlar, toplam };
+}
+
+module.exports = { katalogSayfasi };

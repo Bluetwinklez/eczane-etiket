@@ -98,30 +98,25 @@ router.get('/aktif', (req, res) => {
 // kampanyasi olan urunler listelenmez.
 router.get('/skt-onerileri', requireRole('admin', 'eczaci'), (req, res) => {
   const bugun = yerelGun();
-  const rows = db
-    .prepare(
-      `SELECT i.id AS ilac_id, i.ad, i.satis_fiyati, MIN(p.skt) AS skt, SUM(p.miktar) AS miktar,
-              CAST(julianday(MIN(p.skt)) - julianday(?) AS INTEGER) AS kalan_gun
-       FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
-       WHERE p.sube_id = ? AND p.miktar > 0 AND p.skt IS NOT NULL AND i.receteli = 0
-         AND p.skt >= ? AND p.skt <= date(?, '+60 days')
-       GROUP BY i.id ORDER BY skt`
-    )
-    .all(bugun, req.user.sube_id, bugun, bugun);
-  const aktifHedefler = new Set(
-    db
-      .prepare(
-        `SELECT hedef_deger FROM kampanyalar WHERE aktif = 1 AND hedef_tip = 'urun'
-         AND (bitis IS NULL OR bitis >= ?)`
-      )
-      .all(bugun)
-      .map((k) => String(k.hedef_deger))
+  const sayfali = req.query.limit !== undefined;
+  const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
+  const offset = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
+  const sorgu = db.prepare(
+    `SELECT i.id AS ilac_id, i.ad, i.satis_fiyati, MIN(p.skt) AS skt, SUM(p.miktar) AS miktar,
+            CAST(julianday(MIN(p.skt)) - julianday(?) AS INTEGER) AS kalan_gun
+     FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
+     WHERE p.sube_id = ? AND p.miktar > 0 AND p.skt IS NOT NULL AND i.receteli = 0
+       AND p.skt >= ? AND p.skt <= date(?, '+60 days')
+       AND NOT EXISTS (
+         SELECT 1 FROM kampanyalar k WHERE k.aktif = 1 AND k.hedef_tip = 'urun'
+           AND k.hedef_deger = CAST(i.id AS TEXT) AND (k.bitis IS NULL OR k.bitis >= ?)
+       )
+     GROUP BY i.id ORDER BY skt, i.id${sayfali ? ' LIMIT ? OFFSET ?' : ''}`
   );
-  res.json(
-    rows
-      .filter((r) => !aktifHedefler.has(String(r.ilac_id)))
-      .map((r) => ({ ...r, onerilen_yuzde: r.kalan_gun <= 15 ? 30 : r.kalan_gun <= 30 ? 20 : 10 }))
-  );
+  const rows = sorgu.all(bugun, req.user.sube_id, bugun, bugun, bugun, ...(sayfali ? [limit + 1, offset] : []));
+  const satirlar = (sayfali ? rows.slice(0, limit) : rows)
+    .map((r) => ({ ...r, onerilen_yuzde: r.kalan_gun <= 15 ? 30 : r.kalan_gun <= 30 ? 20 : 10 }));
+  res.json(sayfali ? { satirlar, devam: rows.length > limit } : satirlar);
 });
 
 router.post('/', requireRole('admin', 'eczaci'), (req, res) => {

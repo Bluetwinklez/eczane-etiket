@@ -74,16 +74,16 @@ function tabloOku(tampon) {
 const yuvarla = (n) => Math.round(n * 100) / 100;
 
 // Son fiyat hareketindeki PSF'si satis fiyatindan farkli urunler
-function fiyatFarklari() {
+function fiyatFarklari(sayfalama = null) {
   return db
     .prepare(
       `SELECT i.id, i.ad, i.barkod, i.satis_fiyati, h.psf AS liste_psf, h.tarih, h.kaynak
        FROM ilaclar i
        JOIN fiyat_hareketleri h ON h.id = (SELECT id FROM fiyat_hareketleri WHERE ilac_id = i.id AND psf IS NOT NULL ORDER BY tarih DESC, id DESC LIMIT 1)
        WHERE ABS(h.psf - i.satis_fiyati) >= 0.005
-       ORDER BY i.ad`
+       ORDER BY i.ad, i.id${sayfalama ? ' LIMIT ? OFFSET ?' : ''}`
     )
-    .all()
+    .all(...(sayfalama || []))
     .map((r) => ({ ...r, fark: yuvarla(r.liste_psf - r.satis_fiyati), yuzde: r.satis_fiyati > 0 ? Math.round(((r.liste_psf - r.satis_fiyati) / r.satis_fiyati) * 1000) / 10 : null }));
 }
 
@@ -109,7 +109,11 @@ function uygula(idler) {
   return uygulanan;
 }
 
-router.get('/farklar', (req, res) => res.json(fiyatFarklari()));
+router.get('/farklar', (req, res) => {
+  const offset = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
+  const sayfalama = req.query.limit === undefined ? null : [100, offset];
+  res.json(fiyatFarklari(sayfalama));
+});
 
 router.post('/yukle', yonetici, express.raw({ type: 'application/octet-stream', limit: '30mb' }), (req, res) => {
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Dosya gönderilmedi' });
