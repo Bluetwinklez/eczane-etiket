@@ -98,3 +98,77 @@ test('analiz, onizleme ve aktarim; tekrar aktarimda mukerrer olusmaz', async () 
     await s.kapat();
   }
 });
+
+test('eşleştirme profili ve arka plan aktarımı dosya veritabanında güvenle çalışır', async () => {
+  const { randomBytes } = require('node:crypto');
+  const { once } = require('node:events');
+  const { mkdtempSync, rmSync } = require('node:fs');
+  const { tmpdir } = require('node:os');
+  const { DatabaseSync } = require('node:sqlite');
+  const app = require('../server/app');
+  const { db, dbContext } = require('../server/db');
+  const { createServer } = require('node:http');
+  const dizin = mkdtempSync(path.join(tmpdir(), 'eczam-veri-tasima-'));
+  const dosya = path.join(dizin, 'eczane.db');
+  db.prepare('VACUUM INTO ?').run(dosya);
+  const baglanti = new DatabaseSync(dosya);
+  baglanti.exec('PRAGMA foreign_keys = ON');
+  const server = createServer((req, res) => dbContext.run(baglanti, () => app(req, res)));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const base = 'http://127.0.0.1:' + server.address().port;
+    const admin = await girisliIstemci(base, 'admin');
+    const kasiyer = await girisliIstemci(base, 'kasiyer');
+    const yukle = async (ad, satirlar) => (await fetch(base + '/api/veri-tasima/analiz?ad=' + ad, {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Cookie: admin.cerez() }, body: satirlar
+    })).json();
+    const baslik = 'Katalog Kodu;Listelenen Metin;Kutu Adedi';
+    const ilk = await yukle('ornek.csv', baslik + '\n999990000001;Örnek;3');
+    const eslestirme = { 0: 'barkod', 1: 'ad', 2: 'stok' };
+    const profil = { id: 0, tur: 'urun', eslestirme, token: ilk.token, ad: 'Eczane dışa aktarımı' };
+    assert.equal((await kasiyer.post('/api/veri-tasima/profil', profil)).status, 403);
+    assert.equal((await admin.post('/api/veri-tasima/profil', { ...profil, eslestirme: { 0: 'ad', 1: 'ad' } })).status, 400);
+    assert.equal((await admin.post('/api/veri-tasima/profil', profil)).status, 200);
+    const satirlar = Array.from({ length: 4005 }, (_, i) => `99001${String(i).padStart(8, '0')};Dosya ürünü ${i};3`);
+    const veri = await yukle('yenikatalog.csv', [baslik.toLocaleUpperCase('tr-TR'), ...satirlar].join('\n'));
+    assert.equal(veri.tablolar[0].profil_adi, profil.ad);
+    assert.deepEqual(veri.tablolar[0].eslestirme, eslestirme);
+    baglanti.exec(`CREATE TRIGGER aktarim_hata BEFORE INSERT ON ilaclar WHEN NEW.ad = 'Dosya ürünü 2050'
+      BEGIN SELECT RAISE(ABORT, 'aktarim testi'); END;`);
+    const isOlustur = () => ({
+      is_id: randomBytes(18).toString('hex'), token: veri.token, stok_uzerine_yaz: false,
+      islemler: [{ id: 0, tur: 'urun', eslestirme }]
+    });
+    const durumYolu = (is) => '/api/veri-tasima/aktarim/' + is.is_id;
+    const bitmesiniBekle = async (is) => {
+      for (let i = 0; i < 150; i++) {
+        const cevap = await admin.get(durumYolu(is));
+        assert.equal(cevap.status, 200, JSON.stringify(cevap.data));
+        const r = cevap.data;
+        if (r.durum !== 'suruyor') return r;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      assert.fail('Arka plan aktarımı zamanında tamamlanmadı');
+    };
+    const hatali = isOlustur();
+    assert.equal((await admin.post('/api/veri-tasima/aktarim', hatali)).status, 202);
+    assert.equal((await kasiyer.get(durumYolu(hatali))).status, 403);
+    assert.match((await bitmesiniBekle(hatali)).sonuclar[0].hata, /hiçbir kaydı değiştirilmedi/);
+    assert.equal(baglanti.prepare("SELECT COUNT(*) AS n FROM ilaclar WHERE ad LIKE 'Dosya ürünü %'").get().n, 0);
+    baglanti.exec('DROP TRIGGER aktarim_hata');
+
+    const saglam = isOlustur();
+    assert.equal((await admin.post('/api/veri-tasima/aktarim', saglam)).status, 202);
+    assert.equal((await admin.post('/api/veri-tasima/aktarim', saglam)).status, 202);
+    const tamam = await bitmesiniBekle(saglam);
+    assert.equal(tamam.islenen, 4005);
+    assert.equal(tamam.sonuclar[0].eklendi, 4005);
+    assert.equal(baglanti.prepare("SELECT SUM(s.stok) AS toplam FROM ilac_stok s JOIN ilaclar i ON i.id = s.ilac_id WHERE i.ad LIKE 'Dosya ürünü %'").get().toplam, 12015);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    baglanti.close();
+    rmSync(dizin, { force: true, recursive: true });
+  }
+});

@@ -9,6 +9,7 @@ const TABLO_SIRASI = [
   'subeler',
   'kullanicilar',
   'bildirim_cihazlari',
+  'veri_tasima_profilleri',
   'mobil_istekler',
   'ilaclar',
   'musteriler',

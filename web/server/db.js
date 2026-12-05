@@ -1202,4 +1202,21 @@ db.exec(`CREATE TABLE IF NOT EXISTS mobil_istekler (
   PRIMARY KEY (kullanici_id, anahtar)
 )`);
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS veri_tasima_profilleri (
+    kullanici_id INTEGER NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
+    baslik_imzasi TEXT NOT NULL,
+    ad TEXT NOT NULL,
+    tur TEXT NOT NULL CHECK (tur IN ('urun', 'musteri', 'tedarikci')),
+    eslestirme TEXT NOT NULL,
+    PRIMARY KEY (kullanici_id, baslik_imzasi)
+  );
+  CREATE INDEX IF NOT EXISTS idx_vt_ilac_adi ON ilaclar (lower(ad));
+  CREATE INDEX IF NOT EXISTS idx_vt_musteri_adi ON musteriler (lower(ad_soyad));
+  CREATE INDEX IF NOT EXISTS idx_vt_musteri_tc ON musteriler (tc_no);
+  CREATE INDEX IF NOT EXISTS idx_vt_musteri_tel ON musteriler (telefon);
+  CREATE INDEX IF NOT EXISTS idx_vt_tedarikci_adi ON tedarikciler (lower(firma_adi));
+  CREATE INDEX IF NOT EXISTS idx_vt_tedarikci_vergi ON tedarikciler (vergi_no);
+`);
+
 module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, demoMetinleriniDuzelt };
