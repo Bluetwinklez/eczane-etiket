@@ -39,9 +39,11 @@ function sifrele(metin, sifre) {
   return Buffer.concat([IMZA, tuz, iv, c.getAuthTag(), govde]);
 }
 
+const sifreliYedekMi = (tampon) => tampon.subarray(0, IMZA.length).equals(IMZA);
+
 // Sifreli (.eczam), gzip (.json.gz) ya da duz JSON yedegi metne cevirir
 function yedegiAc(tampon, sifre) {
-  if (tampon.subarray(0, IMZA.length).equals(IMZA)) {
+  if (sifreliYedekMi(tampon)) {
     if (!sifre) {
       const e = new Error('Bu yedek şifreli; şifreyi girin');
       e.kullanici = true;
@@ -120,4 +122,4 @@ function bulutaYaz(metin, simdi = new Date()) {
   return sonuc;
 }
 
-module.exports = { ayarlar, ayarlariYaz, disaAcik, sifrele, yedegiAc, klasorAdaylari, bulutYedekleri, bulutaYaz };
+module.exports = { sifreliYedekMi, ayarlar, ayarlariYaz, disaAcik, sifrele, yedegiAc, klasorAdaylari, bulutYedekleri, bulutaYaz };

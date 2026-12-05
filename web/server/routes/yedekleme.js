@@ -35,9 +35,10 @@ router.get('/otomatik/:dosya', (req, res) => {
 });
 
 // Dogrulama -> guvenlik yedegi -> geri yukleme. Dogrulama hatasinda hicbir sey degismez.
-function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari) {
+function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi) {
   let yerlestir;
   try {
+    tablolar = require('../totpYedek').yedekTotpAc(tablolar, totpKasasi);
     yedekDogrula(tablolar);
     yerlestir = require('../belgeDosyalari').yuklemeyeHazirla(tablolar, belgeDosyalari);
   } catch (err) {
@@ -64,8 +65,8 @@ function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari) {
 }
 
 router.post('/import', (req, res) => {
-  const { tablolar, belge_dosyalari } = req.body || {};
-  geriYukleVeYanitla(res, tablolar, {}, belge_dosyalari);
+  const { tablolar, belge_dosyalari, totp_kasasi } = req.body || {};
+  geriYukleVeYanitla(res, tablolar, {}, belge_dosyalari, totp_kasasi);
 });
 
 // Dosyayla geri yukleme: duz JSON, .json.gz ya da sifreli .eczam (sifre X-Yedek-Sifre basliginda)
@@ -78,7 +79,7 @@ router.post('/import-dosya', express.raw({ type: 'application/octet-stream', lim
     return res.status(400).json({ error: err.kullanici ? err.message : 'Geçersiz yedek dosyası' });
   }
   if (!veri || typeof veri.tablolar !== 'object') return res.status(400).json({ error: 'Geçersiz yedek dosyası' });
-  geriYukleVeYanitla(res, veri.tablolar, { olusturma_tarihi: veri.olusturma_tarihi || null }, veri.belge_dosyalari);
+  geriYukleVeYanitla(res, veri.tablolar, { olusturma_tarihi: veri.olusturma_tarihi || null }, veri.belge_dosyalari, veri.totp_kasasi);
 });
 
 // Bulut yedegi (esitleme klasoru) ayarlari
