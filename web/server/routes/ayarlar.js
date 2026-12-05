@@ -15,7 +15,10 @@ function isletmeAyarlari() {
   } catch {
     kayitli = {};
   }
-  return { ...VARSAYILAN, ...kayitli };
+  // Kayitli deger bozuksa (elle degistirilmis veri, eski yedek) varsayilana donulur: kasiyere sinirsiz indirim acilmasin
+  const limit = kayitli && typeof kayitli === 'object' ? kayitli.kasiyer_indirim_limiti : undefined;
+  const gecerli = typeof limit === 'number' && Number.isFinite(limit) && limit >= 0 && limit <= 100;
+  return { ...VARSAYILAN, ...(gecerli ? { kasiyer_indirim_limiti: limit } : {}) };
 }
 
 router.get('/', (req, res) => res.json(isletmeAyarlari()));
