@@ -96,7 +96,7 @@ function anonimlestir(idler) {
     let sayi = 0;
     for (const id of idler) {
       const { changes } = db.prepare(
-        `UPDATE musteriler SET ad_soyad = ?, telefon = NULL, email = NULL, tc_no = NULL, adres = NULL,
+        `UPDATE musteriler SET ad_soyad = ?, telefon = NULL, email = NULL, tc_no = NULL, adres = NULL, grup_id = NULL,
           saglik_notu = NULL, dogum_tarihi = NULL, gebelik_durumu = NULL, ileti_izni = 0,
           acik_riza_tarihi = NULL, acik_riza_kapsami = NULL, riza_kaynagi = NULL,
           anonimlestirme_tarihi = datetime('now') WHERE id = ? AND anonimlestirme_tarihi IS NULL`

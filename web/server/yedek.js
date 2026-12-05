@@ -15,6 +15,7 @@ const TABLO_SIRASI = [
   'mobil_istekler',
   'ilaclar',
   'katalog_degisiklikleri',
+  'musteri_gruplari',
   'musteriler',
   'tedarikciler',
   'ilac_stok',

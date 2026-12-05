@@ -142,6 +142,7 @@ app.use('/api/satislar', requireLogin, satislarRoutes);
 const kvkk = require('./routes/kvkk');
 app.use('/api/musteriler/kvkk', requireLogin, requireRole('admin'), kvkk.router);
 app.use('/api/musteriler', requireLogin, musterilerRoutes);
+app.use('/api/musteri-gruplari', requireLogin, requireRole('admin', 'eczaci'), require('./routes/musteriGruplari'));
 app.get('/kvkk-aydinlatma.html', kvkk.aydinlatma);
 app.use('/api/tedarikciler', requireLogin, tedarikcilerRoutes);
 app.use('/api/raporlar', requireLogin, requireRole('admin', 'eczaci'), raporlarRoutes);

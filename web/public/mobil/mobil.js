@@ -97,7 +97,7 @@
   let cevrimiciMi = navigator.onLine;
 
   // Kisisel/saglik verisi (hasta kartlari, veresiye) telefonda kalici saklanmaz; diger onbellek 3 gunle sinirli
-  const HASSAS_ONBELLEK = /^\/api\/(musteriler|veresiye|takip|hatirlatmalar)(\/|\?|$)/;
+  const HASSAS_ONBELLEK = /^\/api\/(musteriler|musteri-gruplari|veresiye|takip|hatirlatmalar)(\/|\?|$)/;
   const ONBELLEK_OMRU = 3 * 24 * 3600 * 1000;
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith('onb:') && HASSAS_ONBELLEK.test(key.slice(4))) localStorage.removeItem(key);

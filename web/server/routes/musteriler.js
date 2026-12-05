@@ -224,6 +224,13 @@ router.post('/:id/birlestir', requireRole('admin', 'eczaci'), (req, res) => {
   if (hedef.anonimlestirme_tarihi || kaynak.anonimlestirme_tarihi) {
     return res.status(409).json({ error: 'Anonimleştirilmiş kart birleştirilemez' });
   }
+  if (hedef.grup_id && kaynak.grup_id && hedef.grup_id !== kaynak.grup_id) {
+    return res.status(409).json({ error: 'Farklı gruplardaki kartları birleştirmeden önce grup üyeliğini düzeltin' });
+  }
+  if (req.user.rol !== 'admin' && [hedef.grup_id, kaynak.grup_id].filter(Boolean).some((id) =>
+    !db.prepare('SELECT 1 FROM musteri_gruplari WHERE id = ? AND sube_id = ?').get(id, req.user.sube_id))) {
+    return res.status(404).json({ error: 'Müşteri grubu bulunamadı' });
+  }
   const hedefTc = String(hedef.tc_no || '').trim();
   const kaynakTc = String(kaynak.tc_no || '').trim();
   if (hedefTc && kaynakTc && hedefTc !== kaynakTc) {
@@ -243,7 +250,7 @@ router.post('/:id/birlestir', requireRole('admin', 'eczaci'), (req, res) => {
       }
     }
     // Hedefte bos olan alanlar kaynaktan tamamlanir; saglik notlari birlestirilir
-    const doldur = ['telefon', 'email', 'tc_no', 'adres', 'dogum_tarihi', 'gebelik_durumu', 'veresiye_limiti'];
+    const doldur = ['telefon', 'email', 'tc_no', 'adres', 'dogum_tarihi', 'gebelik_durumu', 'veresiye_limiti', 'grup_id'];
     const alan = {};
     for (const k of doldur) if ((hedef[k] == null || hedef[k] === '') && kaynak[k] != null && kaynak[k] !== '') alan[k] = kaynak[k];
     if (kaynak.saglik_notu && kaynak.saglik_notu !== hedef.saglik_notu) {
@@ -262,6 +269,31 @@ router.post('/:id/birlestir', requireRole('admin', 'eczaci'), (req, res) => {
     throw err;
   }
   res.json({ musteri: db.prepare('SELECT * FROM musteriler WHERE id = ?').get(hedef.id), tasinan });
+});
+
+router.get('/:id/adres-etiketi', requireRole('admin', 'eczaci'), (req, res) => {
+  const m = db.prepare('SELECT ad_soyad, adres FROM musteriler WHERE id = ? AND anonimlestirme_tarihi IS NULL').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Müşteri bulunamadı' });
+  if (!m.adres?.trim()) return res.status(400).json({ error: 'Müşteri kartında adres yok' });
+  const format = req.query.format || 'termal';
+  if (!['termal', 'a4'].includes(format)) return res.status(400).json({ error: 'Etiket biçimi termal veya A4 olmalı' });
+  const PDFDocument = require('pdfkit');
+  const path = require('node:path');
+  const doc = new PDFDocument({ size: format === 'a4' ? 'A4' : [170, 113], margin: format === 'a4' ? 36 : 8 });
+  doc.registerFont('govde', path.join(__dirname, '..', 'fonts', 'DejaVuSans.ttf'));
+  const dar = format === 'termal';
+  const alici = doc.font('govde').fontSize(dar ? 9 : 16);
+  const genislik = doc.page.width - 2 * doc.page.margins.left;
+  const metin = m.ad_soyad.trim() + '\n' + m.adres.trim();
+  if (dar && alici.heightOfString(metin, { width: genislik }) > doc.page.height - 2 * doc.page.margins.top) {
+    doc.end();
+    return res.status(400).json({ error: 'Adres termal etikete sığmıyor. A4 biçimini kullanın.' });
+  }
+  res.set('Cache-Control', 'no-store');
+  res.attachment('adres-etiketi.pdf').type('application/pdf');
+  doc.pipe(res);
+  alici.text(metin, { width: genislik });
+  doc.end();
 });
 
 router.get('/:id', (req, res) => {

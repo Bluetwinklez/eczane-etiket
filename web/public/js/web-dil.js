@@ -2,6 +2,21 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Aile ve kurum hesapları": "Family and organization accounts",
+    "Grup adı": "Group name",
+    "Aile": "Family",
+    "Kurum": "Organization",
+    "Ortak veresiye limiti": "Shared credit limit",
+    "Grup oluştur": "Create group",
+    "Ortak hesap seçin": "Choose a shared account",
+    "Ortak bakiye": "Shared balance",
+    "Üyeliği kaldır": "Remove member",
+    "Üye ara": "Find a member",
+    "Üye ekle": "Add member",
+    "Ortak hesaptan tahsil et": "Collect shared account payment",
+    "Ortak hesap tahsilatı kaydedildi": "Shared account payment recorded",
+    "Adres etiketi (termal)": "Address label (thermal)",
+    "Adres etiketi (A4)": "Address label (A4)",
     "Hızlı satış penceresini aç (F9)": "Open quick sale (F9)",
     "Çek / Senet": "Cheques / Notes",
     "Medula & İTS Bağlantısı": "Medula & ITS Connection",
