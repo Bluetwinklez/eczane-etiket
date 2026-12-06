@@ -20,7 +20,7 @@
     return `
       <div class="card">
         <h3>${baslik} (${rows.length})</h3>
-        <table>
+        <table class="mobil-dar">
           <thead><tr><th>İlaç</th><th class="num">Stok</th><th class="num">Kritik Sınır</th><th>SKT</th></tr></thead>
           <tbody>${satirlar}</tbody>
         </table>

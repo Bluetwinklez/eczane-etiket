@@ -827,6 +827,10 @@ sutunEkleGerekirse('mal_kabul_kalemleri', 'siparis_kalem_id', 'INTEGER REFERENCE
 db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_fatura ON mal_kabulleri(fatura_id)');
 sutunEkleGerekirse('sayimlar', 'tur', "TEXT NOT NULL DEFAULT 'adet' CHECK (tur IN ('adet', 'karekod'))");
 sutunEkleGerekirse('sayimlar', 'its_stok_listesi', 'TEXT');
+// Sayimdan sonra, sayim kapatilmadan once olan stok hareketleri (satis, mal kabul) kapanista hesaba katilir:
+// hareket_sinir = urun sayildigi andaki son stok hareketi; sonraki_hareket = kapanista bulunan net fark
+sutunEkleGerekirse('sayim_kalemleri', 'hareket_sinir', 'INTEGER');
+sutunEkleGerekirse('sayim_kalemleri', 'sonraki_hareket', 'INTEGER');
 sutunEkleGerekirse('emanetler', 'karsi_gln', 'TEXT');
 sutunEkleGerekirse('emanetler', 'kabul_durumu', "TEXT NOT NULL DEFAULT 'bekliyor' CHECK (kabul_durumu IN ('bekliyor', 'kabul', 'ret'))");
 sutunEkleGerekirse('emanetler', 'kabul_zamani', 'TEXT');

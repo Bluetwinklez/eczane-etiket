@@ -1065,3 +1065,66 @@ kbd {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-lg);
 }
 .actions-col .satir-menu-liste button { margin: 0; padding: 8px 12px; font-size: 13px; text-align: left; border-radius: var(--radius-sm); }
+
+/* ---- Gorsel duzeltmeler (ekran incelemesi) ---- */
+/* Menude secili oge kaydirilinca kenara yapismasin: ustunde/altinda bir oge kadar bosluk kalir */
+.sidebar nav a { scroll-margin-block: 44px; }
+/* Telefonda ilac listesi: yalnizca ad gorunuyordu; barkod, kategori ve SKT gizlenir ki stok ve fiyat sigsin */
+@media (max-width: 800px) {
+  .ilac-tablo th:nth-child(2), .ilac-tablo td:nth-child(2),
+  .ilac-tablo th:nth-child(3), .ilac-tablo td:nth-child(3),
+  .ilac-tablo th:nth-child(6), .ilac-tablo td:nth-child(6) { display: none; }
+  .card table.ilac-tablo td:first-child { white-space: normal; min-width: 108px; max-width: 124px; }
+  .card table.ilac-tablo th, .card table.ilac-tablo td { padding-left: 8px; padding-right: 8px; }
+}
+/* Etiket ekrani dar ekranda saga tasmasin */
+.etiket-duzen > * { min-width: 0; }
+@media (max-width: 900px) { .etiket-duzen { grid-template-columns: minmax(0, 1fr); } }
+/* Hizli satis dugmesi listenin son satirini ortmesin: icerigin altinda dugme kadar bosluk */
+body:has(#hs-fab:not([hidden])) .content { padding-bottom: 96px; }
+@media (max-width: 760px) { body:has(#hs-fab:not([hidden])) .content { padding-bottom: 168px; } }
+
+/* Kurulum listesi kapali gelebilir (hidden, grid gorunumunu ezer) */
+.kurulum-liste[hidden] { display: none; }
+/* Telefonda satis ekrani: altta sabit sepet ozeti */
+.pos-sepet-cubuk { display: none; }
+@media (max-width: 800px) {
+  .pos-sepet-cubuk:not([hidden]) {
+    display: flex; align-items: center; gap: 10px; position: fixed; left: 14px; right: 14px; bottom: 92px; z-index: 840;
+    padding: 12px 18px; border-radius: 999px; font-size: 15px; box-shadow: 0 10px 28px rgba(26, 115, 232, 0.35);
+  }
+  .pos-sepet-cubuk svg { width: 18px; height: 18px; flex: none; }
+  .pos-sepet-cubuk .badge { background: #fff; color: var(--btn-bg); }
+  .pos-sepet-cubuk b { margin-left: auto; }
+}
+
+/* Hizli satis dugmesindeki cizgi simge */
+.hs-fab-ikon { display: inline-flex; }
+.hs-fab-ikon svg { width: 18px; height: 18px; display: block; }
+/* Telefonda ana listeler: ikincil sutunlar gizlenir, ad sutunu alt satira gecebilir, bosluklar daralir */
+@media (max-width: 800px) {
+  .card table.mobil-dar th, .card table.mobil-dar td { padding-left: 8px; padding-right: 8px; }
+  .card table.mobil-dar td:first-child { white-space: normal; min-width: 96px; }
+  .musteri-tablo th:nth-child(2), .musteri-tablo td:nth-child(2),
+  .musteri-tablo th:nth-child(4), .musteri-tablo td:nth-child(4),
+  .veresiye-tablo th:nth-child(2), .veresiye-tablo td:nth-child(2),
+  .veresiye-tablo th:nth-child(4), .veresiye-tablo td:nth-child(4),
+  .veresiye-tablo th:nth-child(6), .veresiye-tablo td:nth-child(6),
+  .fatura-tablo th:nth-child(3), .fatura-tablo td:nth-child(3),
+  .fatura-tablo th:nth-child(4), .fatura-tablo td:nth-child(4),
+  .fatura-tablo th:nth-child(5), .fatura-tablo td:nth-child(5),
+  .fatura-tablo th:nth-child(6), .fatura-tablo td:nth-child(6) { display: none; }
+  /* Dokunma hedefleri: parmakla basilabilir yukseklik */
+  .content button, .content .dugme, .content a.hap-link, .content select,
+  .content input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]) { min-height: 38px; }
+  .content input[type="checkbox"], .content input[type="radio"] { width: 20px; height: 20px; }
+}
+/* Telefonda satis ekrani: arama sonucu tablosu karti ekranin disina itmesin (tablo kendi icinde kayar) */
+.pos-layout > * { min-width: 0; }
+@media (max-width: 800px) { .pos-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 800px) {
+  /* Arama sonucunda barkod gizlenir ki stok ve fiyat kaydirmadan gorunsun */
+  .pos-layout table:has(#arama-tbody) th:nth-child(2), #arama-tbody td:nth-child(2):not([colspan]) { display: none; }
+  .pos-layout table:has(#arama-tbody) th, #arama-tbody td { padding-left: 8px; padding-right: 8px; }
+  #arama-tbody td:first-child { white-space: normal; }
+}

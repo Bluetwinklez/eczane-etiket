@@ -12,7 +12,7 @@ const { atcAnaGrup } = require('../titck');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
-const TARIH = /^\d{4}-\d{2}-\d{2}$/;
+const TARIH = require('../zaman').GUN_DENETIMI;
 
 const BILGI_BOS = {
   atc_kodu: null, endikasyon: null, tablet_renk: null, tablet_sekil: null, tablet_yazi: null, tablet_centik: null, tablet_seffaf: 0,

@@ -32,6 +32,9 @@ router.get('/', (req, res) => {
 router.post('/', (req, res) => {
   const { baslik, aciklama, atanan_kullanici_id, oncelik } = req.body;
   if (typeof baslik !== 'string' || !baslik.trim()) return res.status(400).json({ error: 'Başlık zorunludur' });
+  if (baslik.trim().length > 200 || (aciklama != null && (typeof aciklama !== 'string' || aciklama.length > 2000))) {
+    return res.status(400).json({ error: 'Başlık en fazla 200, açıklama en fazla 2000 karakter olabilir' });
+  }
   if (oncelik && !['dusuk', 'orta', 'yuksek'].includes(oncelik)) {
     return res.status(400).json({ error: 'Geçersiz öncelik' });
   }

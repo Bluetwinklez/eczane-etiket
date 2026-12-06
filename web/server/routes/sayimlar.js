@@ -24,17 +24,26 @@ function sayimGetir(id, req) {
   return subeErisimi(req, sayim) ? sayim : null;
 }
 
+// Urun sayildiktan sonra olan net stok hareketi (giris arti, cikis eksi). Sayim surerken satis ya da mal kabul
+// yapilirsa sayilan adet eskimis olur; beklenen stok = sayilan + bu net hareket.
+const SONRAKI_NET = `COALESCE((SELECT SUM(CASE WHEN h.tip = 'giris' THEN h.adet ELSE -h.adet END) FROM stok_hareketleri h
+  WHERE h.ilac_id = ? AND h.sube_id = ? AND h.id > ?), 0)`;
+const sonrakiNet = (ilacId, subeId, sinir) => (sinir == null ? 0 : db.prepare(`SELECT ${SONRAKI_NET} AS n`).get(ilacId, subeId, sinir).n);
+const sonHareket = () => db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM stok_hareketleri').get().id;
+
 // Kapsam: { kategori } veya { urun_tipi } ya da bos (tum urunler)
 function kapsamSorgusu(sayim) {
   const kapsam = sayim.kapsam ? JSON.parse(sayim.kapsam) : {};
   let sql = `
     SELECT i.id, i.ad, i.barkod, i.kategori, i.urun_tipi, i.alis_fiyati, COALESCE(st.stok, 0) AS sistem_stok,
-           k.sayilan, k.fark AS kayitli_fark, k.sistem_stok AS kapanis_stok
+           k.sayilan, k.fark AS kayitli_fark, k.sistem_stok AS kapanis_stok, k.sonraki_hareket AS kapanis_sonraki,
+           CASE WHEN k.hareket_sinir IS NULL THEN 0 ELSE COALESCE((SELECT SUM(CASE WHEN h.tip = 'giris' THEN h.adet ELSE -h.adet END)
+             FROM stok_hareketleri h WHERE h.ilac_id = i.id AND h.sube_id = ? AND h.id > k.hareket_sinir), 0) END AS sonraki
     FROM ilaclar i
     LEFT JOIN ilac_stok st ON st.ilac_id = i.id AND st.sube_id = ?
     LEFT JOIN sayim_kalemleri k ON k.ilac_id = i.id AND k.sayim_id = ?
     WHERE 1=1`;
-  const params = [sayim.sube_id, sayim.id];
+  const params = [sayim.sube_id, sayim.sube_id, sayim.id];
   if (kapsam.kategori) {
     sql += ' AND i.kategori = ?';
     params.push(kapsam.kategori);
@@ -99,10 +108,11 @@ router.get('/:id', (req, res) => {
   const urunler = db.prepare(gorunenSql + ' ORDER BY i.ad COLLATE NOCASE, i.id' + (sayfali ? ' LIMIT ? OFFSET ?' : ''))
     .all(...gorunenParametreler, ...(sayfali ? [limit, offset] : [])).map((u) => {
     // Acik sayimda fark guncel stoga gore; tamamlanmista kapanistaki kayda gore
-    const fark = sayim.durum === 'tamamlandi' ? u.kayitli_fark : u.sayilan == null ? null : u.sayilan - u.sistem_stok;
-    return { ...u, fark, fark_degeri: fark == null ? null : Math.round(fark * u.alis_fiyati * 100) / 100 };
+    // Sayildiktan sonraki satis/giris hesaba katilir: fark = (sayilan + sonraki hareket) - sistem
+    const fark = sayim.durum === 'tamamlandi' ? u.kayitli_fark : u.sayilan == null ? null : Math.max(0, u.sayilan + u.sonraki) - u.sistem_stok;
+    return { ...u, sonraki: kapali ? u.kapanis_sonraki ?? 0 : u.sonraki, kapanis_sonraki: undefined, fark, fark_degeri: fark == null ? null : Math.round(fark * u.alis_fiyati * 100) / 100 };
   });
-  const fark = kapali ? 'kayitli_fark' : '(sayilan - sistem_stok)';
+  const fark = kapali ? 'kayitli_fark' : '(MAX(0, sayilan + sonraki) - sistem_stok)';
   const ozet = db.prepare(`
     SELECT COUNT(*) AS toplam_urun, COUNT(sayilan) AS sayilan_urun,
            COALESCE(SUM(${fark}>0),0) AS fazla, COALESCE(SUM(${fark}<0),0) AS eksik,
@@ -138,12 +148,13 @@ router.put('/:id/karekod', (req, res) => {
     }
     const ekle = db.prepare(`INSERT INTO sayim_karekodlari (sayim_id, gtin, seri_no, parti_no, skt, ilac_id, kullanici_id)
       VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sayim_id, gtin, seri_no) DO NOTHING`);
-    const artir = db.prepare(`INSERT INTO sayim_kalemleri (sayim_id, ilac_id, sayilan) VALUES (?, ?, 1)
-      ON CONFLICT(sayim_id, ilac_id) DO UPDATE SET sayilan = sayilan + 1 RETURNING sayilan`);
+    const sinir = sonHareket();
+    const artir = db.prepare(`INSERT INTO sayim_kalemleri (sayim_id, ilac_id, sayilan, hareket_sinir) VALUES (?, ?, 1, ?)
+      ON CONFLICT(sayim_id, ilac_id) DO UPDATE SET sayilan = sayilan + 1, hareket_sinir = excluded.hareket_sinir RETURNING sayilan`);
     const oku = db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?');
     const sonuclar = hazir.map((k) => {
       const yeni = Boolean(ekle.run(sayim.id, k.gtin, k.seri_no, k.parti_no, k.skt, k.ilac.id, req.user.id).changes);
-      const kSatir = (yeni ? artir : oku).get(sayim.id, k.ilac.id);
+      const kSatir = yeni ? artir.get(sayim.id, k.ilac.id, sinir) : oku.get(sayim.id, k.ilac.id);
       return { ilac_id: k.ilac.id, ilac_adi: k.ilac.ad, skt: k.skt, sayilan: kSatir?.sayilan ?? 0, zaten_sayildi: !yeni };
     });
     db.prepare("UPDATE sayimlar SET tur = 'karekod' WHERE id = ?").run(sayim.id);
@@ -220,16 +231,18 @@ router.put('/:id/kalemler', (req, res) => {
   const miktar = Number(req.body.sayilan);
   if (!Number.isInteger(miktar) || miktar < 0) return res.status(400).json({ error: 'Sayılan adet 0 veya pozitif tam sayı olmalı' });
 
+  // Sayilan adet o anki rafi gosterir: sonraki stok hareketleri bu andan itibaren izlenir
+  const sinir = sonHareket();
   if (req.body.arti) {
     db.prepare(
-      `INSERT INTO sayim_kalemleri (sayim_id, ilac_id, sayilan) VALUES (?, ?, ?)
-       ON CONFLICT(sayim_id, ilac_id) DO UPDATE SET sayilan = sayilan + excluded.sayilan`
-    ).run(sayim.id, ilacId, miktar);
+      `INSERT INTO sayim_kalemleri (sayim_id, ilac_id, sayilan, hareket_sinir) VALUES (?, ?, ?, ?)
+       ON CONFLICT(sayim_id, ilac_id) DO UPDATE SET sayilan = sayilan + excluded.sayilan, hareket_sinir = excluded.hareket_sinir`
+    ).run(sayim.id, ilacId, miktar, sinir);
   } else {
     db.prepare(
-      `INSERT INTO sayim_kalemleri (sayim_id, ilac_id, sayilan) VALUES (?, ?, ?)
-       ON CONFLICT(sayim_id, ilac_id) DO UPDATE SET sayilan = excluded.sayilan`
-    ).run(sayim.id, ilacId, miktar);
+      `INSERT INTO sayim_kalemleri (sayim_id, ilac_id, sayilan, hareket_sinir) VALUES (?, ?, ?, ?)
+       ON CONFLICT(sayim_id, ilac_id) DO UPDATE SET sayilan = excluded.sayilan, hareket_sinir = excluded.hareket_sinir`
+    ).run(sayim.id, ilacId, miktar, sinir);
   }
   const k = db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?').get(sayim.id, ilacId);
   // Telefonla sayimda renkli uyari icin: bu subedeki en yakin SKT (stokta olan partiler)
@@ -251,13 +264,17 @@ router.post('/:id/tamamla', (req, res) => {
     const stokOku = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?');
     for (const k of kalemler) {
       const sistem = (stokOku.get(k.ilac_id, sayim.sube_id) || { stok: 0 }).stok;
-      const fark = k.sayilan - sistem;
-      db.prepare('UPDATE sayim_kalemleri SET sistem_stok = ?, fark = ? WHERE id = ?').run(sistem, fark, k.id);
+      // Urun sayildiktan sonra satis ya da giris olduysa sayilan adet eskidir: stok sayilana degil,
+      // sayilan + sonraki net harekete cekilir (yoksa sayimdan sonra satilan kutular stoga geri eklenirdi)
+      const sonraki = sonrakiNet(k.ilac_id, sayim.sube_id, k.hareket_sinir);
+      const beklenen = Math.max(0, k.sayilan + sonraki);
+      const fark = beklenen - sistem;
+      db.prepare('UPDATE sayim_kalemleri SET sistem_stok = ?, fark = ?, sonraki_hareket = ? WHERE id = ?').run(sistem, fark, sonraki, k.id);
       if (fark === 0) continue;
       db.prepare(
         `INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, ?)
          ON CONFLICT(ilac_id, sube_id) DO UPDATE SET stok = excluded.stok`
-      ).run(k.ilac_id, sayim.sube_id, k.sayilan);
+      ).run(k.ilac_id, sayim.sube_id, beklenen);
       if (fark > 0) partiGiris(k.ilac_id, sayim.sube_id, fark, { kaynak: `sayım #${sayim.id}` });
       else partiCikis(k.ilac_id, sayim.sube_id, -fark);
       db.prepare('INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, ?, ?, ?)').run(

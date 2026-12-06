@@ -13,7 +13,7 @@
     const renk = !h.hedef ? 'var(--border)' : h.yuzde >= 100 ? 'var(--success)' : h.yuzde >= 70 ? 'var(--primary)' : 'var(--warning)';
     return `
       <div class="card">
-        <h3>🎯 ${ayAdi(h.ay)} Satış Hedefi</h3>
+        <h3>${ayAdi(h.ay)} Satış Hedefi</h3>
         ${
           h.hedef
             ? `<div class="hedef-cubuk"><div style="width:${yuzde}%;background:${renk}"></div></div>

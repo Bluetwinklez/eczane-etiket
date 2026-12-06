@@ -90,6 +90,9 @@ router.post('/', (req, res) => {
   if (!db.prepare('SELECT id FROM subeler WHERE id = ?').get(hedef)) return res.status(400).json({ error: 'Hedef şube bulunamadı' });
   if (hedef === kaynak) return res.status(400).json({ error: 'Kaynak ve hedef şube aynı olamaz' });
 
+  if (req.body.aciklama != null && (typeof req.body.aciklama !== 'string' || req.body.aciklama.length > 300)) {
+    return res.status(400).json({ error: 'Açıklama en fazla 300 karakterlik metin olmalı' });
+  }
   const kalemler = Array.isArray(req.body.kalemler) ? req.body.kalemler : [];
   const birlesik = new Map();
   for (const k of kalemler) {

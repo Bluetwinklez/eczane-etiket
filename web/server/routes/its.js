@@ -9,7 +9,7 @@ const { TIP_ADI, gtinAnahtar } = require('../its');
 const { karekodCoz } = require('../karekod');
 
 const router = express.Router();
-const TARIH = /^\d{4}-\d{2}-\d{2}$/;
+const TARIH = require('../zaman').GUN_DENETIMI;
 const gunSql = `date(h.tarih, '${sqlSaatFarki()}')`;
 
 function subeOku(req) {

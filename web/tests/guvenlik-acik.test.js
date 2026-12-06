@@ -144,3 +144,123 @@ test('bozuk veri 500 yerine anlasilir hata doner; kullanilan tedarikci silinemez
   assert.equal(sil.status, 409);
   assert.match(sil.data.error, /kullanıldığı için/);
 });
+
+test('stok, transfer, emanet ve kasa hareketi: bozuk metin ya da olmayan sube sunucu hatasi vermez, kayit olusmaz', async () => {
+  const stokOnce = (await admin.get('/api/ilaclar/1')).data.stok;
+  const denemeler = [
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1, sube_id: 9999 }, 404],
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1, sube_id: 'abc' }, 404],
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1, aciklama: { a: 1 } }, 400],
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1, aciklama: 'x'.repeat(301) }, 400],
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1, parti_no: { a: 1 } }, 400],
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1, skt: 20300101 }, 400],
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1e15 }, 400],
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1000001 }, 400],
+    ['post', '/api/transferler', { hedef_sube_id: 2, kalemler: [{ ilac_id: 1, adet: 1 }], aciklama: { a: 1 } }, 400],
+    ['post', '/api/transferler', { hedef_sube_id: 2, kalemler: [{ ilac_id: 1, adet: 1 }], aciklama: 'x'.repeat(301) }, 400],
+    ['post', '/api/emanetler', { yon: 'alinan', karsi_eczane: 'X', ilac_id: 1, adet: 1, telefon: { a: 1 } }, 400],
+    ['post', '/api/emanetler', { yon: 'alinan', karsi_eczane: 'X', ilac_id: 1, adet: 1, notlar: [1] }, 400],
+    ['post', '/api/emanetler', { yon: 'alinan', karsi_eczane: { a: 1 }, ilac_id: 1, adet: 1 }, 400],
+    ['post', '/api/kasa-kapanislari/hareketler', { tip: 'giris', tutar: 1, aciklama: { a: 1 } }, 400]
+  ];
+  for (const [yontem, yol, govde, beklenen] of denemeler) {
+    const r = await admin[yontem](yol, govde);
+    assert.equal(r.status, beklenen, `${yol} ${JSON.stringify(govde).slice(0, 80)} -> ${JSON.stringify(r.data)}`);
+  }
+  assert.equal((await admin.get('/api/ilaclar/1')).data.stok, stokOnce, 'reddedilen istekler stogu degistirmedi');
+  // Gecerli istekler calismaya devam eder
+  assert.equal((await admin.post('/api/ilaclar/1/stok', { tip: 'giris', adet: 2, aciklama: 'Sayım farkı', parti_no: 'GV1', skt: '2031-05-31' })).status, 200);
+  assert.equal((await admin.post('/api/ilaclar/1/stok', { tip: 'cikis', adet: 2, sube_id: 1 })).status, 200);
+  assert.equal((await admin.post('/api/kasa-kapanislari/hareketler', { tip: 'giris', tutar: 1, aciklama: 'Bozuk para' })).status, 201);
+  const emanet = await admin.post('/api/emanetler', { yon: 'alinan', karsi_eczane: 'Komşu Eczane', ilac_id: 1, adet: 1, telefon: '0212 000 00 00', notlar: 'yarın iade' });
+  assert.equal(emanet.status, 201, JSON.stringify(emanet.data));
+});
+
+test('takvimde olmayan tarih (2026-13-45, 2026-02-30) kabul edilmez', async () => {
+  const { gecerliGun, GUN_DENETIMI } = require('../server/zaman');
+  for (const iyi of ['2026-12-06', '2028-02-29', '0001-01-01', '9999-12-31']) assert.equal(gecerliGun(iyi), true, iyi);
+  for (const kotu of ['2026-13-45', '2026-02-30', '2027-02-29', '2026-00-10', '2026-1-1', '06.12.2026', '', null, undefined, 20261206, {}, ['2026-12-06']]) {
+    assert.equal(gecerliGun(kotu), false, String(kotu));
+    assert.equal(GUN_DENETIMI.test(kotu), false, String(kotu));
+  }
+  const cek = (vade, duzenleme) => admin.post('/api/cek-senet', { tur: 'cek', yon: 'alinan', taraf: 'Deneme', tutar: 100, vade_tarihi: vade, duzenleme_tarihi: duzenleme });
+  assert.equal((await cek('2026-13-45')).status, 400);
+  assert.equal((await cek('2026-02-30')).status, 400);
+  assert.equal((await cek('2027-01-15', '2026-02-31')).status, 400);
+  assert.equal((await cek('2027-01-15', '2026-12-01')).status, 201);
+  assert.equal((await admin.post('/api/ilaclar/1/stok', { tip: 'giris', adet: 1, skt: '2030-02-30' })).status, 400);
+  assert.equal((await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 1 }], recete_tarihi: '2026-13-01' })).status, 400);
+});
+
+test('musteri karti: gecersiz ya da tekrarli TC ve bozuk metin kabul edilmez; eski bozuk TCli karta satis yapilabilir', async () => {
+  const { db } = require('../server/db');
+  const yeni = (govde) => admin.post('/api/musteriler', govde);
+  for (const tc_no of ['abc', '12345', '01234567890', '123456789012', { a: 1 }, 1.5]) {
+    assert.equal((await yeni({ ad_soyad: 'TC Deneme', tc_no })).status, 400, JSON.stringify(tc_no));
+  }
+  const ilk = await yeni({ ad_soyad: 'Ayşe Örnek', tc_no: ' 10000000146 ' });
+  assert.equal(ilk.status, 201, JSON.stringify(ilk.data));
+  assert.equal(ilk.data.tc_no, '10000000146', 'bosluklar atilir');
+  const ayni = await yeni({ ad_soyad: 'Ayşe Ornek', tc_no: '10000000146' });
+  assert.equal(ayni.status, 409);
+  assert.match(ayni.data.error, /Ayşe Örnek/);
+  assert.equal((await yeni({ ad_soyad: 'Sayı TC', tc_no: 10000000146 })).status, 409, 'sayi olarak gelen TC de ayni sayilir');
+  const sayi = await yeni({ ad_soyad: 'Sayı TC', tc_no: 20000000292 });
+  assert.equal(sayi.status, 201);
+  assert.equal(sayi.data.tc_no, '20000000292', 'sayi metne cevrilir (".0" eklenmez)');
+  // Baska kartin TCsi guncellemeyle de alinamaz; kendi TCsi degismeden kart duzenlenebilir
+  assert.equal((await admin.put(`/api/musteriler/${sayi.data.id}`, { ad_soyad: 'Sayı TC', tc_no: '10000000146' })).status, 409);
+  assert.equal((await admin.put(`/api/musteriler/${ilk.data.id}`, { ad_soyad: 'Ayşe Örnek', tc_no: '10000000146', telefon: '0555 000 00 00' })).status, 200);
+
+  for (const govde of [{ ad_soyad: 'x'.repeat(121) }, { ad_soyad: 'A', telefon: { a: 1 } }, { ad_soyad: 'A', telefon: 'x'.repeat(41) }, { ad_soyad: 'A', email: 'degil' },
+    { ad_soyad: 'A', adres: 'x'.repeat(501) }, { ad_soyad: 'A', saglik_notu: ['x'] }]) {
+    assert.equal((await yeni(govde)).status, 400, JSON.stringify(govde).slice(0, 60));
+  }
+  assert.equal((await yeni({ ad_soyad: 'E Posta', email: 'hasta@ornek.com', adres: 'Örnek Mah. 1. Sk.' })).status, 201);
+
+  // Baska programdan gelmis bozuk TCli eski kart: duzenlenebilir ve o musteriye satis yapilabilir
+  const eski = Number(db.prepare("INSERT INTO musteriler (ad_soyad, tc_no) VALUES ('Eski Kayıt', 'TC-YOK')").run().lastInsertRowid);
+  assert.equal((await admin.put(`/api/musteriler/${eski}`, { ad_soyad: 'Eski Kayıt', tc_no: 'TC-YOK', telefon: '0212 000 00 00' })).status, 200, 'degismeyen eski TC engel olmaz');
+  const satis = await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 1 }], musteri_id: eski });
+  assert.equal(satis.status, 201, JSON.stringify(satis.data));
+  assert.equal(satis.data.hasta_tc ?? null, null, 'bozuk TC satisa yazilmaz');
+  assert.equal((await admin.put(`/api/musteriler/${eski}`, { ad_soyad: 'Eski Kayıt', tc_no: 'YENI-BOZUK' })).status, 400, 'yeni girilen TC denetlenir');
+});
+
+test('gider, gorev, kalite, olcum, kullanici ve kampanya: bozuk tarih, dev tutar ve nesne metin kabul edilmez', async () => {
+  const N = { a: 1 };
+  const partiId = require('../server/db').db.prepare('SELECT id FROM ilac_partileri WHERE sube_id = 1 AND miktar > 0 LIMIT 1').get().id;
+  const denemeler = [
+    ['/api/giderler', { kategori: 'kira', tutar: 1, tarih: '2026-13-45' }],
+    ['/api/giderler', { kategori: 'kira', tutar: 1, tarih: '2026-02-30' }],
+    ['/api/giderler', { kategori: 'kira', tutar: 1e300, tarih: '2026-12-01' }],
+    ['/api/giderler', { kategori: 'kira', tutar: 1, tarih: '2026-12-01', aciklama: 'x'.repeat(501) }],
+    ['/api/gorevler', { baslik: 'x'.repeat(201) }],
+    ['/api/gorevler', { baslik: 'x', aciklama: 'x'.repeat(2001) }],
+    ['/api/kalite/sicaklik', { sicaklik: 5, dolap: N }],
+    ['/api/kalite/sicaklik', { sicaklik: 5, notlar: N }],
+    ['/api/kalite/imhalar', { yontem: 'diger', tanik: N, kalemler: [{ parti_id: partiId, adet: 1 }] }],
+    ['/api/kalite/imhalar', { yontem: 'diger', aciklama: 'x'.repeat(501), kalemler: [{ parti_id: partiId, adet: 1 }] }],
+    ['/api/kullanicilar', { kullanici_adi: 'nesne1', sifre: 'IlkSifre2026', ad_soyad: N, rol: 'kasiyer', sube_id: 1 }],
+    ['/api/kullanicilar', { kullanici_adi: N, sifre: 'IlkSifre2026', ad_soyad: 'A B', rol: 'kasiyer', sube_id: 1 }],
+    ['/api/kampanyalar', { ad: N, tip: 'yuzde', hedef_tip: 'tumu', indirim_yuzdesi: 10 }],
+    ['/api/kampanyalar', { ad: 'x'.repeat(121), tip: 'yuzde', hedef_tip: 'tumu', indirim_yuzdesi: 10 }]
+  ];
+  for (const [yol, govde] of denemeler) {
+    const r = await admin.post(yol, govde);
+    assert.equal(r.status, 400, `${yol} ${JSON.stringify(govde).slice(0, 70)} -> ${r.status} ${JSON.stringify(r.data).slice(0, 80)}`);
+  }
+  // Olcum notu nesne gelirse "[object Object]" yazilmaz
+  const musteri = (await admin.post('/api/musteriler', { ad_soyad: 'Ölçüm Hastası' })).data;
+  const olcum = await admin.post('/api/takip/olcumler', { musteri_id: musteri.id, tip: 'tansiyon', deger1: 120, deger2: 80, notlar: N });
+  assert.equal(olcum.status, 201, JSON.stringify(olcum.data));
+  assert.equal(olcum.data.notlar, null);
+  // Gecerli kayitlar calismaya devam eder
+  const gider = await admin.post('/api/giderler', { kategori: 'kira', tutar: '1500,5'.replace(',', '.'), tarih: '2026-12-01', aciklama: 'Aralık kirası' });
+  assert.equal(gider.status, 201, JSON.stringify(gider.data));
+  assert.equal(gider.data.tutar, 1500.5);
+  assert.equal((await admin.put(`/api/giderler/${gider.data.id}`, { kategori: 'kira', tutar: 1600, tarih: '2026-13-01' })).status, 400);
+  assert.equal((await admin.post('/api/gorevler', { baslik: 'Raf düzeni', aciklama: 'Üst raflar' })).status, 201);
+  assert.equal((await admin.post('/api/kalite/sicaklik', { sicaklik: 5, dolap: 'Aşı dolabı', notlar: 'sabah' })).status, 201);
+  assert.equal((await admin.post('/api/kampanyalar', { ad: 'Kış kampanyası', tip: 'yuzde', hedef_tip: 'tumu', indirim_yuzdesi: 10 })).status, 201);
+});

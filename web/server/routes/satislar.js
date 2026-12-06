@@ -194,13 +194,14 @@ router.post('/', (req, res) => {
     recete_turu: req.body.recete_turu || null,
     recete_tarihi: typeof req.body.recete_tarihi === 'string' && req.body.recete_tarihi ? req.body.recete_tarihi : null,
     doktor_adi: req.body.doktor_adi ? String(req.body.doktor_adi).trim() : null,
-    hasta_tc: req.body.hasta_tc ? String(req.body.hasta_tc).trim() : (musteri && musteri.tc_no) || null
+    // Karttaki TC yalnizca gecerliyse kullanilir: baska programdan gelmis bozuk TC'li musteriye de satis yapilabilsin
+    hasta_tc: req.body.hasta_tc ? String(req.body.hasta_tc).trim() : (musteri && /^[1-9]\d{10}$/.test(String(musteri.tc_no || '').trim()) ? String(musteri.tc_no).trim() : null)
   };
   if (recete.recete_turu && !Object.prototype.hasOwnProperty.call(RECETE_TURLERI, recete.recete_turu)) {
     return res.status(400).json({ error: 'Geçersiz reçete türü' });
   }
   if (req.body.recete_tarihi && !recete.recete_tarihi) return res.status(400).json({ error: 'Reçete tarihi geçersiz' });
-  if (recete.recete_tarihi && !/^\d{4}-\d{2}-\d{2}$/.test(recete.recete_tarihi)) {
+  if (recete.recete_tarihi && !require('../zaman').gecerliGun(recete.recete_tarihi)) {
     return res.status(400).json({ error: 'Reçete tarihi geçersiz' });
   }
   if (recete.hasta_tc && !/^[1-9]\d{10}$/.test(recete.hasta_tc)) return res.status(400).json({ error: 'Hasta TC kimlik no 11 haneli olmalı' });

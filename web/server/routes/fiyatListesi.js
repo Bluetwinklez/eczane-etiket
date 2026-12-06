@@ -156,7 +156,7 @@ router.post('/uygula', yonetici, (req, res) => {
 });
 
 // ---- Ileri tarihli fiyat: yeni fiyat belirtilen gun satis fiyatina kendiliginden gecer ----
-const TARIH = /^\d{4}-\d{2}-\d{2}$/;
+const TARIH = require('../zaman').GUN_DENETIMI;
 const bugunYerel = () => yerelSimdi().toISOString().slice(0, 10);
 
 function ileriFiyatlariUygula(bugun = bugunYerel()) {

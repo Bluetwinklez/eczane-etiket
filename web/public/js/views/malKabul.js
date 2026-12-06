@@ -76,7 +76,7 @@
       <tbody>${k.kalemler
         .map(
           (x) => `<tr><td>${UI.esc(x.ilac_adi)}</td><td class="num">${x.adet}</td><td class="num">${x.mf || '-'}</td><td class="num">${UI.tl(x.alis_fiyati)}</td>
-            <td class="num">${UI.tl(x.birim_maliyet)}</td><td>${UI.esc(x.parti_no || '-')}</td><td>${x.skt || '-'}</td></tr>`
+            <td class="num">${UI.tl(x.birim_maliyet)}</td><td>${UI.esc(x.parti_no || '-')}</td><td>${UI.tarih(x.skt)}</td></tr>`
         )
         .join('')}</tbody></table>
       <div class="cart-total"><span>Fatura Toplamı</span><span>${UI.tl(k.toplam_tutar)}</span></div>
@@ -447,7 +447,7 @@
   // Alis fiyati degisen urunlerde satis fiyati onerisi (mevcut marj korunur)
   function fiyatOnerisiGoster(liste) {
     const m = UI.openModal(`
-      <h3 class="modal-genis">💹 Alış fiyatı değişen ürünler</h3>
+      <h3 class="modal-genis">Alış fiyatı değişen ürünler</h3>
       <p class="form-ipucu" style="margin-top:0">Önerilen satış fiyatı, ürünün mevcut kâr oranını koruyacak şekilde hesaplandı (0,50 TL'ye yuvarlandı). İstediklerinizi seçip düzeltebilirsiniz.</p>
       <div class="tablo-kaydir"><table><thead><tr><th></th><th>Ürün</th><th class="num">Eski alış</th><th class="num">Yeni alış</th><th class="num">Değişim</th><th class="num">Satış</th><th>Yeni satış</th></tr></thead><tbody>
       ${liste

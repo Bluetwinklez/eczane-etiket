@@ -10,7 +10,7 @@ const { KamuHatasi } = require('../kamu/xml');
 
 const router = express.Router();
 const yonetici = requireRole('admin');
-const TARIH = /^\d{4}-\d{2}-\d{2}$/;
+const TARIH = require('../zaman').GUN_DENETIMI;
 
 function hata(res, err) {
   if (err instanceof KamuHatasi) return res.status(err.kod && /^\d{3}$/.test(err.kod) ? 502 : 400).json({ error: err.message, kod: err.kod });

@@ -377,7 +377,7 @@ router.put('/:id/durum', (req, res) => {
     // Teslimde her kalem icin parti no / SKT girilebilir: partiler: { [kalem_id]: { parti_no, skt } }
     const partiBilgisi = req.body.partiler && typeof req.body.partiler === 'object' ? req.body.partiler : {};
     for (const bilgi of Object.values(partiBilgisi)) {
-      if (bilgi && bilgi.skt && !/^\d{4}-\d{2}-\d{2}$/.test(bilgi.skt)) {
+      if (bilgi && bilgi.skt && !require('../zaman').gecerliGun(bilgi.skt)) {
         return res.status(400).json({ error: 'SKT YYYY-AA-GG formatında olmalı' });
       }
     }

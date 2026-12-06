@@ -30,7 +30,7 @@
         <p class="form-ipucu">"2x1 tok", "3x5 ml", "1x1 sabah aç 7 gün" gibi kısaltmalar etikette açık cümleye çevrilir.</p>
         <div id="ke-sayfa" class="yazdirilabilir"></div>
       </div>
-      <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t("Kapat")}</button><button type="button" class="secondary" data-action="masaustu">${WebDil.t("Masaüstüne kopyala")}</button><button type="button" data-action="yazdir">${WebDil.t("🖨️ Yazdır")}</button></div>`);
+      <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t("Kapat")}</button><button type="button" class="secondary" data-action="masaustu">${WebDil.t("Masaüstüne kopyala")}</button><button type="button" data-action="yazdir">${WebDil.t("Yazdır")}</button></div>`);
     const ciz = () => {
       const boyut = modal.querySelector('#ke-boyut').value;
       const etiketler = [];

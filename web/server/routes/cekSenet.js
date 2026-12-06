@@ -4,7 +4,7 @@ const { db } = require('../db');
 const { yerelGun } = require('../zaman');
 
 const router = express.Router();
-const TARIH = /^\d{4}-\d{2}-\d{2}$/;
+const TARIH = require('../zaman').GUN_DENETIMI;
 const DURUMLAR = ['portfoyde', 'tahsil_edildi', 'odendi', 'ciro_edildi', 'karsiliksiz', 'iade'];
 const yuvarla = (n) => Math.round(n * 100) / 100;
 

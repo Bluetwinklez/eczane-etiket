@@ -17,6 +17,10 @@ router.get('/:id', (req, res) => {
 
 router.post('/', (req, res) => {
   const { kullanici_adi, sifre, ad_soyad, rol, sube_id } = req.body;
+  if ([kullanici_adi, sifre, ad_soyad].some((v) => v != null && typeof v !== 'string') ||
+      (typeof ad_soyad === 'string' && ad_soyad.trim().length > 120) || (typeof kullanici_adi === 'string' && kullanici_adi.trim().length > 60)) {
+    return res.status(400).json({ error: 'Kullanıcı adı, şifre ve ad soyad metin olmalı (ad soyad en fazla 120 karakter)' });
+  }
   if (!kullanici_adi || !sifre || !ad_soyad || !rol) {
     return res.status(400).json({ error: 'Kullanıcı adı, şifre, ad soyad ve rol zorunludur' });
   }
@@ -49,6 +53,9 @@ router.put('/:id', (req, res) => {
   if (!existing) return res.status(404).json({ error: 'Kullanıcı bulunamadı' });
 
   const { ad_soyad, rol, sube_id, aktif, sifre } = req.body;
+  if ((ad_soyad != null && (typeof ad_soyad !== 'string' || ad_soyad.trim().length > 120)) || (sifre != null && typeof sifre !== 'string')) {
+    return res.status(400).json({ error: 'Ad soyad ve şifre metin olmalı (ad soyad en fazla 120 karakter)' });
+  }
   if (!ad_soyad || !rol) return res.status(400).json({ error: 'Ad soyad ve rol zorunludur' });
   if (!['admin', 'eczaci', 'kasiyer'].includes(rol)) {
     return res.status(400).json({ error: 'Geçersiz rol' });

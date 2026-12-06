@@ -15,7 +15,7 @@
       <div class="raf-ad">${UI.esc(ilac.ad)}</div>
       <div class="raf-fiyat"><span class="raf-lira">${Number(lira).toLocaleString('tr-TR')}</span><span class="raf-kurus">,${kurus} TL</span></div>
       ${ilac.barkod ? `<div class="raf-barkod">${Barkod.svg(ilac.barkod, { yukseklik: 34 })}<div class="raf-barkod-no">${UI.esc(ilac.barkod)}</div></div>` : ''}
-      <div class="raf-alt">${UI.esc(ilac.uretici || '')}${ilac.receteli ? ' · Reçeteli' : ''}${ilac.skt ? `SKT yakın · ${UI.esc(ilac.skt)}<br>Kampanya sonu: ${UI.esc(ilac.bitis)}` : ''}</div>
+      <div class="raf-alt">${UI.esc(ilac.uretici || '')}${ilac.receteli ? ' · Reçeteli' : ''}${ilac.skt ? `SKT yakın · ${UI.tarih(ilac.skt)}<br>Kampanya sonu: ${UI.tarih(ilac.bitis)}` : ''}</div>
     </div>`;
   }
 
@@ -99,7 +99,7 @@
               <select id="et-boyut" aria-label="Etiket boyutu" style="max-width:200px">${Object.entries(BOYUTLAR).map(([v, b]) => `<option value="${v}" ${v === 'orta' ? 'selected' : ''}>${b.ad}</option>`).join('')}</select>
               <span id="et-sayac" class="form-ipucu" style="margin:0"></span>
               <div class="spacer"></div>
-              <button id="et-yazdir">🖨️ Yazdır</button>
+              <button id="et-yazdir">Yazdır</button>
             </div>
             <div id="etiket-sayfa"></div>
             <p class="form-ipucu">A4 kâğıda basılır. Geçerli EAN-13 barkodlar EAN-13, diğerleri Code 128 olarak çizilir; ikisini de barkod okuyucular okur.</p>
@@ -178,7 +178,7 @@
           ? `<p style="margin:0 0 6px">Bu sayfada liste fiyatı farklı <b>${farklar.length} ürün</b>.</p>
             <div class="tablo-kaydir" style="max-height:40vh;overflow-y:auto"><table><thead><tr><th><input type="checkbox" id="fl-hepsi" aria-label="Tümünü seç" checked style="width:auto" /></th><th>Ürün</th><th class="num">Satış</th><th class="num">Liste (PSF)</th><th class="num">Fark</th><th>Liste tarihi</th></tr></thead><tbody>
             ${farklar.map((f) => `<tr><td><input type="checkbox" class="fl-sec" value="${f.id}" aria-label="${UI.esc(f.ad)}: fiyatı uygula" checked style="width:auto" /></td><td>${UI.esc(f.ad)}</td><td class="num">${UI.tl(f.satis_fiyati)}</td><td class="num"><b>${UI.tl(f.liste_psf)}</b></td>
-              <td class="num"><span class="badge ${f.fark > 0 ? 'warn' : 'ok'}">${f.fark > 0 ? '+' : ''}${UI.tl(f.fark)}${f.yuzde != null ? ` (%${f.yuzde.toLocaleString('tr-TR')})` : ''}</span></td><td>${UI.esc(f.tarih)}</td></tr>`).join('')}
+              <td class="num"><span class="badge ${f.fark > 0 ? 'warn' : 'ok'}">${f.fark > 0 ? '+' : ''}${UI.tl(f.fark)}${f.yuzde != null ? ` (%${f.yuzde.toLocaleString('tr-TR')})` : ''}</span></td><td>${UI.tarih(f.tarih)}</td></tr>`).join('')}
             </tbody></table></div>
             <div class="toolbar" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button id="fl-uygula">Seçilenleri satış fiyatına uygula ve etiketlerini seç</button>
               <span class="form-ipucu">ya da zam/indirim gününde:</span><input type="date" id="fl-tarih" aria-label="Uygulama tarihi" style="width:auto" /><button class="secondary" id="fl-planla">O gün uygula</button></div>`
@@ -195,9 +195,9 @@
         const liste = await Api.get('/api/fiyat-listesi/ileri');
         if (!hedef.isConnected) return;
         hedef.innerHTML = liste.length
-          ? `<h4 style="margin:6px 0">📅 İleri tarihli fiyatlar (${liste.length})</h4>
+          ? `<h4 style="margin:6px 0">İleri tarihli fiyatlar (${liste.length})</h4>
             <div class="tablo-kaydir" style="max-height:30vh;overflow-y:auto"><table><thead><tr><th>Tarih</th><th>Ürün</th><th class="num">Şimdi</th><th class="num">O gün</th><th class="num">Fark</th><th></th></tr></thead><tbody>
-            ${liste.map((f) => `<tr><td>${UI.esc(f.gecerlilik_tarihi)}</td><td>${UI.esc(f.ad)}</td><td class="num">${UI.tl(f.mevcut_fiyat)}</td><td class="num"><b>${UI.tl(f.yeni_fiyat)}</b></td>
+            ${liste.map((f) => `<tr><td>${UI.tarih(f.gecerlilik_tarihi)}</td><td>${UI.esc(f.ad)}</td><td class="num">${UI.tl(f.mevcut_fiyat)}</td><td class="num"><b>${UI.tl(f.yeni_fiyat)}</b></td>
               <td class="num"><span class="badge ${f.fark > 0 ? 'warn' : 'ok'}">${f.fark > 0 ? '+' : ''}${UI.tl(f.fark)}${f.yuzde != null ? ` (%${f.yuzde.toLocaleString('tr-TR')})` : ''}</span></td>
               <td class="actions-col"><button type="button" class="secondary" data-ileri-iptal="${f.id}">İptal</button></td></tr>`).join('')}
             </tbody></table></div>
@@ -258,7 +258,7 @@
             try {
               const r = await Api.post('/api/fiyat-listesi/planla', { idler, tarih });
               if (r.uygulanan.length) await uygulandi(r.uygulanan);
-              else UI.toast(`${r.planlanan} ürünün fiyatı ${tarih} günü değişecek`, 'success');
+              else UI.toast(`${r.planlanan} ürünün fiyatı ${UI.tarih(tarih)} günü değişecek`, 'success');
               await ileriCiz();
             } catch (err) {
               UI.toast(err.message, 'error');

@@ -34,7 +34,14 @@ test('dil tercihi saklanir, Turkce tarih ve para gorunumu korunur', () => {
   const tr = arayuz(depo);
   assert.equal(tr.document.documentElement.lang, 'tr');
   assert.equal(tr.UI.tl(1234.5), '1.234,50 TL');
-  assert.equal(tr.UI.tarih('2026-12-05'), '2026-12-05');
+  // Turkce gosterim GG.AA.YYYY; ay donemi ve tarih olmayan metin oldugu gibi (kacislanarak) kalir
+  assert.equal(tr.UI.tarih('2026-12-05'), '05.12.2026');
+  assert.match(tr.UI.tarih('2026-12-05 09:07:00'), /^\d{2}\.12\.2026 \d{2}:07$/);
+  assert.equal(tr.UI.tarih('2026-12-05 09:07:00').length, 16, 'tarih ilk 10, saat son 5 karakter');
+  assert.equal(tr.UI.tarih('2026-12'), '2026-12');
+  assert.equal(tr.UI.tarih('09:30'), '09:30');
+  assert.equal(tr.UI.tarih(''), '-');
+  assert.equal(tr.UI.tarih('<b>x</b>'), '&lt;b&gt;x&lt;/b&gt;');
   assert.equal(tr.WebDil.ayarla('en'), true);
   assert.equal(tr.yenileme(), 1);
   const en = arayuz(depo);

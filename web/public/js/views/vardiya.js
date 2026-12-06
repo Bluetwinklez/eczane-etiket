@@ -21,14 +21,14 @@
     if (v.tip === 'izin') return '<span class="badge muted">İzin</span>';
     if (v.tip === 'rapor') return '<span class="badge warn">Rapor</span>';
     const bitis = v.bitis === '00:00' ? '24:00' : v.bitis;
-    return `<span class="vardiya-saat">${v.baslangic}–${bitis}</span><small>${v.sure} sa</small>`;
+    return `<span class="vardiya-saat">${UI.tarih(v.baslangic)}–${UI.tarih(bitis)}</span><small>${v.sure} sa</small>`;
   }
 
   function vardiyaModali(kisi, tarih, mevcut, onDegisti) {
     const modal = UI.openModal(`
-      <h3>${UI.esc(kisi.ad_soyad)} · ${tarih}</h3>
+      <h3>${UI.esc(kisi.ad_soyad)} · ${UI.tarih(tarih)}</h3>
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">
-        ${HAZIR.map((h, i) => `<button type="button" class="secondary" data-hazir="${i}">${h.ad}${h.baslangic ? ` <small>${h.baslangic}–${h.bitis === '08:30' ? '08:30' : h.bitis}</small>` : ''}</button>`).join('')}
+        ${HAZIR.map((h, i) => `<button type="button" class="secondary" data-hazir="${i}">${h.ad}${h.baslangic ? ` <small>${UI.tarih(h.baslangic)}–${h.bitis === '08:30' ? '08:30' : h.bitis}</small>` : ''}</button>`).join('')}
       </div>
       <form id="vardiya-form" class="form-grid">
         <div><label>Başlangıç</label><input name="baslangic" type="time" value="${mevcut && mevcut.baslangic ? mevcut.baslangic : '08:30'}" /></div>
@@ -102,7 +102,7 @@
           </table>
         </div>
         <div class="card">
-          <h3>📝 Vardiya Devir Notları</h3>
+          <h3>Vardiya Devir Notları</h3>
           <form id="not-form" class="toolbar" style="margin:0 0 10px">
             <input name="metin" placeholder="Sonraki vardiyaya not (örn. Ahmet bey'in ilacı öğleden sonra gelecek)" />
             <button type="submit">Ekle</button>

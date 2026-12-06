@@ -7,7 +7,7 @@ const { yerelSimdi } = require('../zaman');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
-const TARIH = /^\d{4}-\d{2}-\d{2}$/;
+const TARIH = require('../zaman').GUN_DENETIMI;
 const bugun = () => yerelSimdi().toISOString().slice(0, 10);
 const gunEkle = (t, n) => new Date(Date.parse(t + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 // Takvimde gercekten var olan gun mu? ("2026-13-01", "2026-02-30" reddedilir)
@@ -16,7 +16,8 @@ function tarihGecerli(t) {
   const d = new Date(t + 'T00:00:00Z');
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 }
-const metin = (v, n) => (v == null ? null : String(v).trim().slice(0, n) || null);
+// Yalnizca metin ya da sayi kabul edilir: nesne gelirse "[object Object]" yazilmaz
+const metin = (v, n) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, n) || null : null);
 
 // ---- Raporlar ----
 function raporDurumu(r, b = bugun()) {

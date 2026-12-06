@@ -54,15 +54,21 @@ const UI = (function () {
       const d = new Date(s.replace(' ', 'T') + (/Z|[+-]\d{2}:?\d{2}$/.test(s) ? '' : 'Z'));
       if (!Number.isNaN(d.getTime())) {
         if (WebDil.dil === 'en') return WebDil.tarih(d, true);
+        // Turkce gosterim: GG.AA.YYYY SS:DD (uzunluk eski bicimle ayni: tarih ilk 10, saat son 5 karakter)
         const p = (n) => String(n).padStart(2, '0');
-        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+        return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
       }
     }
-    if (WebDil.dil === 'en' && /^\d{4}-\d{2}-\d{2}$/.test(s)) {
-      const gun = new Date(s + 'T00:00:00Z');
-      if (!Number.isNaN(gun.getTime())) return WebDil.tarih(gun);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      if (WebDil.dil === 'en') {
+        const gun = new Date(s + 'T00:00:00Z');
+        if (!Number.isNaN(gun.getTime())) return WebDil.tarih(gun);
+      }
+      // Yalnizca tarih (SKT, vade, fatura tarihi): GG.AA.YYYY
+      return `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}`;
     }
-    return s.replace('T', ' ').slice(0, 16);
+    // Ay donemi (YYYY-AA) ve diger metinler oldugu gibi kalir
+    return esc(s.replace('T', ' ').slice(0, 16));
   }
 
   function pencereOdagi(pencere, baslangic = null) {

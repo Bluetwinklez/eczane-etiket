@@ -32,7 +32,7 @@
           </select>
           <label style="margin:0">içinde bitecek / bitmiş ilaçlar</label>
           <div class="spacer"></div>
-          <button class="secondary" id="hat-toplu-wa" title="Hatırlatılmamış müşterilere WhatsApp'ta hazır mesajı sırayla açar">💬 Toplu WhatsApp</button>
+          <button class="secondary" id="hat-toplu-wa" title="Hatırlatılmamış müşterilere WhatsApp'ta hazır mesajı sırayla açar">Toplu WhatsApp</button>
         </div>
         <div class="stat-row" id="hat-ozet"></div>
         <div class="card">
@@ -62,7 +62,7 @@
                   <td>${UI.esc(r.ilac_adi)}</td>
                   <td>${r.son_alim}</td>
                   <td class="num">${r.adet} × ${r.kutu_gun} gün</td>
-                  <td>${r.bitis_tarihi}</td>
+                  <td>${UI.tarih(r.bitis_tarihi)}</td>
                   <td>${kalanRozeti(r)} ${r.hatirlatildi ? `<span class="badge ok" title="${UI.tarih(r.hatirlatildi)}">Hatırlatıldı</span>` : ''}</td>
                   <td class="actions-col">${EczamWA.dugme(r.telefon, EczamWA.SABLONLAR.ilacBitis({ ad: r.ad_soyad, ilac: r.ilac_adi, tarih: r.bitis_tarihi, gecti: r.kalan_gun < 0 }))} ${
                     r.hatirlatildi

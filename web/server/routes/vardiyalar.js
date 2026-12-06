@@ -4,7 +4,7 @@ const { requireRole } = require('../auth');
 const { yerelSimdi } = require('../zaman');
 
 const router = express.Router();
-const TARIH = /^\d{4}-\d{2}-\d{2}$/;
+const TARIH = require('../zaman').GUN_DENETIMI;
 const SAAT = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function gunEkle(tarih, n) {

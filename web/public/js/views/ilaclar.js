@@ -37,7 +37,7 @@
         <td>${UI.esc(ilac.kategori || '-')}</td>
         <td class="num">${ilac.stok} ${stokRozeti}</td>
         <td class="num">${UI.tl(ilac.satis_fiyati)}</td>
-        <td class="nowrap">${UI.esc(ilac.en_yakin_skt || '-')}${ilac.aktif_parti_sayisi > 1 ? ` <span class="badge muted" title="Elde stoğu olan parti sayısı">${ilac.aktif_parti_sayisi} parti</span>` : ''}</td>
+        <td class="nowrap">${UI.tarih(ilac.en_yakin_skt)}${ilac.aktif_parti_sayisi > 1 ? ` <span class="badge muted" title="Elde stoğu olan parti sayısı">${ilac.aktif_parti_sayisi} parti</span>` : ''}</td>
         <td class="actions-col">${aksiyonlar}</td>
       </tr>
     `;
@@ -174,7 +174,7 @@
           .map(
             (p, idx) => `<tr>
               <td>${UI.esc(p.parti_no || '-')} ${idx === 0 ? '<span class="badge ok" title="Satışta ilk bu partiden düşülür">Sıradaki</span>' : ''}</td>
-              <td>${UI.esc(p.skt || '-')} ${partiSktRozeti(p.skt)}</td>
+              <td>${UI.tarih(p.skt)} ${partiSktRozeti(p.skt)}</td>
               <td class="num">${p.miktar} / ${p.giris_miktari}</td>
               <td>${UI.esc(p.kaynak || '-')}</td>
               <td>${UI.tarih(p.giris_tarihi)}</td>
@@ -396,7 +396,7 @@
           ${yazmaYetkisiVar(ctx) ? '<a class="hap-link ikincil-link" href="/api/ilaclar/disa-aktar" download>CSV Dışa Aktar</a><button class="secondary" id="ice-aktar-btn">CSV İçe Aktar</button><button class="secondary" id="toplu-fiyat-btn">Toplu Fiyat</button><button id="yeni-ilac-btn">+ Yeni İlaç</button>' : ''}
         </div>
         <div class="card">
-          <table>
+          <table class="ilac-tablo">
             <thead><tr><th>Ad</th><th>Barkod</th><th>Kategori</th><th class="num">Stok</th><th class="num">Satış Fiyatı</th><th>SKT</th><th></th></tr></thead>
             <tbody id="ilac-tbody"></tbody>
           </table>

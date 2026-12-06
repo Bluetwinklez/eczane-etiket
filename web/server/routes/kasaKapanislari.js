@@ -137,7 +137,7 @@ router.get('/hareketler', (req, res) => {
 router.post('/hareketler', (req, res) => {
   const { tip } = req.body;
   const tutar = Math.round(Number(req.body.tutar) * 100) / 100;
-  const aciklama = String(req.body.aciklama || '').trim();
+  const aciklama = typeof req.body.aciklama === 'string' ? req.body.aciklama.trim() : '';
   if (!['giris', 'cikis'].includes(tip)) return res.status(400).json({ error: 'Hareket tipi giriş veya çıkış olmalı' });
   if (!(tutar > 0)) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
   if (!aciklama) return res.status(400).json({ error: 'Açıklama zorunludur' });

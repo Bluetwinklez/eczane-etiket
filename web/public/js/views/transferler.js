@@ -34,7 +34,7 @@
         ${t.teslim_tarihi ? ` · ${t.durum === 'iptal' ? 'İptal' : 'Teslim'}: ${UI.tarih(t.teslim_tarihi)} (${UI.esc(t.teslim_alan || '-')})` : ''}</p>
       ${t.aciklama ? `<p>${UI.esc(t.aciklama)}</p>` : ''}
       <table><thead><tr><th>Ürün</th><th>Parti No</th><th>SKT</th><th class="num">Adet</th></tr></thead>
-      <tbody>${t.kalemler.map((k) => `<tr><td>${UI.esc(k.ilac_adi)}</td><td>${UI.esc(k.parti_no || '-')}</td><td>${k.skt || '-'}</td><td class="num">${k.adet}</td></tr>`).join('')}</tbody></table>
+      <tbody>${t.kalemler.map((k) => `<tr><td>${UI.esc(k.ilac_adi)}</td><td>${UI.esc(k.parti_no || '-')}</td><td>${UI.tarih(k.skt)}</td><td class="num">${k.adet}</td></tr>`).join('')}</tbody></table>
       <div class="modal-actions">
         ${iptalEdebilir ? '<button class="danger" data-action="iptal">İptal Et (stok geri döner)</button>' : ''}
         ${teslimAlabilir ? '<button data-action="teslim">Teslim Al</button>' : ''}
@@ -124,7 +124,7 @@
       container.innerHTML = `
         ${
           gelen.length
-            ? `<div class="card" style="border-left:4px solid var(--warning)"><h3>📦 Teslim bekleyen ${gelen.length} transfer var</h3>
+            ? `<div class="card" style="border-left:4px solid var(--warning)"><h3>Teslim bekleyen ${gelen.length} transfer var</h3>
                 ${gelen.map((t) => `<button class="secondary" data-detay="${t.id}">#${t.id} · ${UI.esc(t.kaynak_sube)} · ${t.toplam_adet} adet</button>`).join(' ')}</div>`
             : ''
         }

@@ -29,7 +29,7 @@ router.post('/duyurular', requireRole('admin', 'eczaci'), (req, res) => {
   const baslik = String(req.body.baslik || '').trim();
   if (!baslik) return res.status(400).json({ error: 'Başlık zorunludur' });
   const bitis = req.body.bitis || null;
-  if (bitis && !/^\d{4}-\d{2}-\d{2}$/.test(bitis)) return res.status(400).json({ error: 'Bitiş tarihi geçersiz' });
+  if (bitis && !require('../zaman').gecerliGun(bitis)) return res.status(400).json({ error: 'Bitiş tarihi geçersiz' });
   // Yalnizca yonetici tum subelere duyuru yapabilir
   const subeId = req.body.tum_subeler && req.user.rol === 'admin' ? null : req.user.sube_id;
   const info = db

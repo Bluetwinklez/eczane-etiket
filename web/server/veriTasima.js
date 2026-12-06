@@ -2,7 +2,7 @@
 // sonra eslestirilmis satirlari mukerrer kontroluyle Eczam veritabanina aktarir.
 const { createHash } = require('node:crypto');
 const { db } = require('./db');
-const { partiGiris } = require('./partiler');
+const { partiGiris, partiCikis } = require('./partiler');
 
 const kucuk = (s) =>
   String(s || '')
@@ -275,6 +275,8 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, fiyatGuncell
         const fark = yeni - eski;
         hareket.run(id, subeId, fark > 0 ? 'giris' : 'cikis', Math.abs(fark), 'Veri taşıma (devir stoğu)');
         if (fark > 0) partiGiris(id, subeId, fark, { parti_no: metin(r.parti_no, 40), skt, kaynak: 'veri taşıma' });
+        // Stok azaltiliyorsa partiler de azalir: yoksa parti toplami stoktan fazla kalir (SKT ve parti ekranlari yanlis gosterir)
+        else partiCikis(id, subeId, -fark);
         sonuc.stok_girisi += fark;
       }
     }

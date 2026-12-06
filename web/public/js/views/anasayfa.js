@@ -262,7 +262,7 @@ const AnaSayfaView = (() => {
           .slice(0, 5)
           .map((x) =>
             x.tur === 'dolmus'
-              ? `<li><span class="islem-metin"><b>${UI.esc(x.ad)}</b><small>${x.parti_no ? 'Parti ' + UI.esc(x.parti_no) : 'Partisiz'} · ${x.miktar} adet · SKT ${UI.esc(x.skt)}</small></span><span class="oneri-etiket tehlike">Süresi geçti</span></li>`
+              ? `<li><span class="islem-metin"><b>${UI.esc(x.ad)}</b><small>${x.parti_no ? 'Parti ' + UI.esc(x.parti_no) : 'Partisiz'} · ${x.miktar} adet · SKT ${UI.tarih(x.skt)}</small></span><span class="oneri-etiket tehlike">Süresi geçti</span></li>`
               : `<li><span class="islem-metin"><b>${UI.esc(x.ad)}</b><small>${x.fazla} adet SKT'ye (${x.kalan_gun} gün) kadar satılamayabilir${x.tahmini_zarar !== undefined ? ` · olası zarar ${UI.tl(x.tahmini_zarar)}` : ''}</small></span>${
                   x.kampanya_var
                     ? '<span class="oneri-etiket iyi">Kampanya aktif</span>'
@@ -333,7 +333,7 @@ const AnaSayfaView = (() => {
 
     const ekipHtml = calisanlar.length
       ? calisanlar
-          .map((v) => `<span class="avatar buyuk" style="background:${avatarTonu(v.ad_soyad)}" title="${UI.esc(v.ad_soyad)} · ${v.baslangic}–${v.bitis}">${UI.esc(basHarfler(v.ad_soyad))}</span>`)
+          .map((v) => `<span class="avatar buyuk" style="background:${avatarTonu(v.ad_soyad)}" title="${UI.esc(v.ad_soyad)} · ${v.baslangic}–${UI.tarih(v.bitis)}">${UI.esc(basHarfler(v.ad_soyad))}</span>`)
           .join('')
       : '<span class="ekip-bos">Bugün için vardiya girilmemiş</span>';
 
@@ -362,7 +362,7 @@ const AnaSayfaView = (() => {
                 ? `<ul>${duyurular
                     .map(
                       (d) => `<li class="${d.onemli ? 'onemli' : ''}"><div><b>${UI.esc(d.baslik)}</b>${d.metin ? `<span>${UI.esc(d.metin)}</span>` : ''}
-                        <small>${UI.esc(d.yazan || '')} · ${UI.tarih(d.tarih).slice(0, 10)}${d.sube_id === null ? ' · tüm şubeler' : ''}${d.bitis ? ` · ${d.bitis} tarihine kadar` : ''}</small></div>
+                        <small>${UI.esc(d.yazan || '')} · ${UI.tarih(d.tarih).slice(0, 10)}${d.sube_id === null ? ' · tüm şubeler' : ''}${d.bitis ? ` · ${UI.tarih(d.bitis)} tarihine kadar` : ''}</small></div>
                         ${yoneticiMi ? `<button type="button" class="secondary" data-duyuru-sil="${d.id}" aria-label="Duyuruyu sil">Sil</button>` : ''}</li>`
                     )
                     .join('')}</ul>`
@@ -525,7 +525,7 @@ const AnaSayfaView = (() => {
     const cubuk = document.createElement('div');
     cubuk.className = 'gorunum-cubugu';
     cubuk.innerHTML = `<div role="group" aria-label="Ana sayfa görünümü"><small>Görünüm</small>
-      <button type="button" data-g="gosterge" class="${aktif === 'gosterge' ? 'aktif' : ''}" aria-pressed="${aktif === 'gosterge'}">✦ Gösterge</button>
+      <button type="button" data-g="gosterge" class="${aktif === 'gosterge' ? 'aktif' : ''}" aria-pressed="${aktif === 'gosterge'}">Gösterge</button>
       <button type="button" data-g="klasik" class="${aktif === 'klasik' ? 'aktif' : ''}" aria-pressed="${aktif === 'klasik'}">▦ Klasik</button></div>`;
     cubuk.querySelectorAll('button').forEach((b) =>
       b.addEventListener('click', () => {
@@ -568,15 +568,36 @@ const AnaSayfaView = (() => {
     }
     if (k.tamamlanan < k.toplam && !gizli) {
       const yuzde = Math.round((k.tamamlanan / k.toplam) * 100);
+      // Liste kapali gelir (ciro ve satis kartlari ilk ekranda gorunsun); acik birakildiysa oyle hatirlanir
+      let acik = false;
+      try {
+        acik = localStorage.getItem('eczam:kurulum-acik') === '1';
+      } catch {
+        /* depolama yok */
+      }
       kutu.innerHTML += `<div class="card kurulum-karti" style="margin-bottom:14px">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0;flex:1">🚀 Kurulumu tamamlayın <small class="form-ipucu">${k.tamamlanan}/${k.toplam}</small></h3><button class="secondary" id="kurulum-gizle">Gizle</button></div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0;flex:1">Kurulumu tamamlayın <small class="form-ipucu">${k.tamamlanan}/${k.toplam}</small></h3><button class="secondary" id="kurulum-ac" aria-expanded="${acik}" aria-controls="kurulum-adimlar">${acik ? 'Adımları gizle' : 'Adımları göster'}</button><button class="secondary" id="kurulum-gizle">Gizle</button></div>
         <div class="kurulum-cubuk"><div style="width:${yuzde}%"></div></div>
-        <ul class="kurulum-liste">${k.adimlar
+        <ul class="kurulum-liste" id="kurulum-adimlar"${acik ? '' : ' hidden'}>${k.adimlar
           .map((a) => `<li class="${a.tamam ? 'tamam' : ''}"><span>${a.tamam ? '✅' : a.istege_bagli ? '◻️' : '⭕'}</span><div><b>${UI.esc(a.ad)}</b>${a.istege_bagli ? ' <small class="form-ipucu">isteğe bağlı</small>' : ''}<br><small class="form-ipucu">${UI.esc(a.aciklama)}</small></div>${a.tamam ? '' : `<a class="dugme secondary" href="#${a.hedef}">Aç</a>`}</li>`)
           .join('')}</ul></div>`;
     }
     if (!kutu.innerHTML) return;
     container.prepend(kutu);
+    const ac = kutu.querySelector('#kurulum-ac');
+    if (ac)
+      ac.addEventListener('click', () => {
+        const liste = kutu.querySelector('#kurulum-adimlar');
+        const acilacak = liste.hidden;
+        liste.hidden = !acilacak;
+        ac.setAttribute('aria-expanded', String(acilacak));
+        ac.textContent = acilacak ? 'Adımları gizle' : 'Adımları göster';
+        try {
+          localStorage.setItem('eczam:kurulum-acik', acilacak ? '1' : '0');
+        } catch {
+          /* depolama yok */
+        }
+      });
     const gizle = kutu.querySelector('#kurulum-gizle');
     if (gizle)
       gizle.addEventListener('click', () => {

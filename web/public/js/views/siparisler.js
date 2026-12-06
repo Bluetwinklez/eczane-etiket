@@ -116,7 +116,7 @@
       </table>
       ${teslimAlinabilir ? '<p class="form-ipucu">Parti No ve SKT boş bırakılırsa ilacın varsayılan SKT\'si kullanılır.</p>' : ''}
       <div class="cart-total"><span>Tahmini Toplam</span><span>${UI.tl(toplam)}</span></div>
-      <div class="sp-gonder"><span class="form-ipucu">Depoya gönder:</span><a class="hap-link" href="/api/siparisler/${detay.id}/form" target="_blank" rel="noopener">Sipariş formu (PDF) ${Ikon.svg('ok')}</a><a class="hap-link" href="/api/siparisler/${detay.id}/csv" download title="Depo B2B portalındaki dosyadan sipariş ekranına yüklenir (barkod + adet)">Depo dosyası (CSV)</a>${detay.durum !== 'iptal' ? `<button class="secondary" data-action="eposta" title="${UI.esc(detay.tedarikci_email || 'Tedarikçide e-posta yok')}">✉️ E-postayla gönder</button>` : ''}</div>
+      <div class="sp-gonder"><span class="form-ipucu">Depoya gönder:</span><a class="hap-link" href="/api/siparisler/${detay.id}/form" target="_blank" rel="noopener">Sipariş formu (PDF) ${Ikon.svg('ok')}</a><a class="hap-link" href="/api/siparisler/${detay.id}/csv" download title="Depo B2B portalındaki dosyadan sipariş ekranına yüklenir (barkod + adet)">Depo dosyası (CSV)</a>${detay.durum !== 'iptal' ? `<button class="secondary" data-action="eposta" title="${UI.esc(detay.tedarikci_email || 'Tedarikçide e-posta yok')}">E-postayla gönder</button>` : ''}</div>
       <div class="modal-actions">${aksiyonlar.join('')}<button class="secondary" data-action="kapat">Kapat</button></div>
     `);
 
@@ -191,7 +191,7 @@
     const canliDepolar = new Set(depolar.filter((d) => d.fiyat_stok).map((d) => d.id));
     const tedSecenek = (sec) => `<option value="">— depo seçin —</option>${tedarikciler.map((t) => `<option value="${t.id}" ${sec === t.id ? 'selected' : ''}>${UI.esc(t.firma_adi)}</option>`).join('')}`;
     const m = UI.openModal(`
-      <h3 class="modal-genis">🤖 Otomatik sipariş listesi</h3>
+      <h3 class="modal-genis">Otomatik sipariş listesi</h3>
       <p class="form-ipucu" style="margin-top:0">Satış hızına göre <select id="os-gun" style="width:auto;display:inline-block">${[3, 7, 14, 30].map((g) => `<option value="${g}" ${g === v.gun ? 'selected' : ''}>${g} gün</option>`).join('')}</select> içinde bitecek ürünler, 30 günlük ihtiyaç kadar önerildi. Yoldaki (bekleyen) siparişler düşüldü. Her ürün son 6 ayda <b>en ucuza aldığınız depoya</b> göre gruplandı.</p>
       ${
         v.gruplar.length
@@ -289,13 +289,13 @@
         ${
           oneriler.length
             ? `<div class="card" style="border-left:4px solid var(--warning)">
-                <h3>⚠️ ${oneriler.length} ürün için sipariş önerisi var</h3>
+                <h3>${oneriler.length} ürün için sipariş önerisi var</h3>
                 <p style="color:var(--text-muted);font-size:13px;margin:0">Yeni sipariş oluştururken bu ilaçlar otomatik önerilecek.</p>
               </div>`
             : ''
         }
         <div class="card" id="mev-kart">
-          <h3 style="margin-top:0">📈 Mevsimsel tahmin — önümüzdeki 30 gün</h3>
+          <h3 style="margin-top:0">Mevsimsel tahmin — önümüzdeki 30 gün</h3>
           <p class="form-ipucu" style="margin-top:0">${mevsimsel.sezonlar.length ? `Bu dönemin sezonu: <b>${mevsimsel.sezonlar.map(UI.esc).join(', ')}</b>. ` : ''}Son 30 günlük satış, geçen yılın aynı döneminde görülen artışla (yoksa sezon takvimiyle) çarpılır; stoğu yetmeyecek ürünler önerilir.</p>
           ${mevsimsel.kategoriler.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${mevsimsel.kategoriler.slice(0, 8).map((k) => `<span class="badge ${k.degisim > 10 ? 'warn' : k.degisim < -10 ? 'muted' : 'ok'}">${UI.esc(k.kategori)} ${k.degisim == null ? 'yeni' : (k.degisim > 0 ? '+' : '') + k.degisim.toLocaleString('tr-TR') + '%'}</span>`).join('')}</div>` : ''}
           ${
@@ -309,7 +309,7 @@
         </div>
         <div class="toolbar">
           <div class="spacer"></div>
-          <button class="secondary" id="oto-siparis-btn">🤖 Otomatik sipariş listesi</button>
+          <button class="secondary" id="oto-siparis-btn">Otomatik sipariş listesi</button>
           <button id="yeni-siparis-btn">+ Yeni Sipariş</button>
         </div>
         <div class="card">
