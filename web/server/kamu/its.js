@@ -26,10 +26,11 @@ function ayarlar(subeId) {
   }
   return {
     mod: ['kapali', 'deneme', 'canli'].includes(a.mod) ? a.mod : 'kapali',
-    gln: a.gln || '',
-    elden_gln: a.elden_gln || '',
-    adresler: Object.fromEntries(Object.keys(SERVISLER).map((t) => [t, (a.adresler && a.adresler[t]) || ''])),
-    bildirimler: { alim: true, satis: true, satis_iptal: true, ...(a.bildirimler || {}) }
+    // Kayit bozuksa (elle degistirilmis veri, eski yedek) yanlis tipteki deger istege yazilmaz: alan bos sayilir
+    gln: typeof a.gln === 'string' && GLN.test(a.gln) ? a.gln : '',
+    elden_gln: typeof a.elden_gln === 'string' && GLN.test(a.elden_gln) ? a.elden_gln : '',
+    adresler: Object.fromEntries(Object.keys(SERVISLER).map((t) => [t, a.adresler && typeof a.adresler[t] === 'string' ? a.adresler[t] : ''])),
+    bildirimler: Object.fromEntries(['alim', 'satis', 'satis_iptal'].map((t) => [t, !(a.bildirimler && a.bildirimler[t] === false)]))
   };
 }
 const GLN = /^\d{13}$/;

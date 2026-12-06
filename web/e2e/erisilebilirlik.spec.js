@@ -96,3 +96,21 @@ test('ekran değiştiğinde geç gelen yedek ayarı yanıtı yeni sayfayı etkil
     yanitVer();
   }
 });
+
+test('menü sonradan boyut değiştirirse seçili işaret seçili ögenin altında kalır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base);
+  await page.locator('#nav a[data-key="ilaclar"]').click();
+  await expect(page.locator('#content table').first()).toBeVisible();
+  const fark = () => page.evaluate(() => {
+    const a = globalThis.document.querySelector('#nav a.active');
+    const g = globalThis.document.querySelector('#nav .nav-gosterge');
+    return { ust: parseFloat(g.style.top) - a.offsetTop, boy: parseFloat(g.style.height) - a.offsetHeight, yer: a.offsetTop };
+  });
+  const once = await fark();
+  expect(once).toMatchObject({ ust: 0, boy: 0 });
+  // Geç yüklenen yazı tipi ya da rozet gibi: üstteki bir öge büyür, seçili öge aşağı kayar
+  await page.evaluate(() => { globalThis.document.querySelector('#nav a').style.paddingBottom = '40px'; });
+  await expect.poll(async () => (await fark()).yer).toBeGreaterThan(once.yer);
+  await expect.poll(fark).toMatchObject({ ust: 0, boy: 0 });
+});

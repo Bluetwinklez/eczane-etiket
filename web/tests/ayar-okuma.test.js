@@ -90,3 +90,60 @@ test('bozuk e-Arsiv ayari sonraki testleri etkilemesin diye temizlenir', () => {
   ayarYaz('e_arsiv', '');
   assert.ok(require('../server/eArsiv').ayarlar().kdv);
 });
+
+test('gecerli kayitli rapor saati korunur, gecersizi varsayilana doner', () => {
+  const gunSonu = require('../server/gunSonuOzeti');
+  const aylik = require('../server/aylikRapor');
+  for (const saat of ['00:00', '07:05', '19:30', '23:59']) {
+    ayarYaz('gun_sonu_eposta', JSON.stringify({ aktif: true, adres: 'a@b.c', saat }));
+    assert.equal(gunSonu.ayarlariOku().saat, saat);
+    ayarYaz('aylik_yonetici_raporu:1', JSON.stringify({ aktif: true, adres: 'a@b.c', saat }));
+    assert.equal(aylik.ayarGetir(1).saat, saat);
+  }
+  for (const saat of ['24:00', '7:5', '12:60', 'dd:dd', '1d:3d', 930]) {
+    ayarYaz('gun_sonu_eposta', JSON.stringify({ saat }));
+    assert.equal(gunSonu.ayarlariOku().saat, '21:00', String(saat));
+    ayarYaz('aylik_yonetici_raporu:1', JSON.stringify({ saat }));
+    assert.equal(aylik.ayarGetir(1).saat, '08:00', String(saat));
+  }
+  ayarYaz('gun_sonu_eposta', '{}');
+  ayarYaz('aylik_yonetici_raporu:1', '{}');
+});
+
+test('bozuk Medula ve ITS kaydi istege yazilmaz, baglanti kapali sayilir', () => {
+  const medula = require('../server/kamu/medula');
+  const its = require('../server/kamu/its');
+  for (const bozuk of ['{bozuk', '[1]', '"x"', '5', '{"mod":"acik","eczane_kodu":"<a>","otomatik":"evet"}', '{"mod":{},"eczane_kodu":{"x":1}}']) {
+    ayarYaz('kamu:medula:1', bozuk);
+    assert.deepEqual(medula.ayarlar(1), { mod: 'kapali', eczane_kodu: '', otomatik: false }, bozuk);
+  }
+  ayarYaz('kamu:medula:1', '{"mod":"test","eczane_kodu":12345,"otomatik":true}');
+  assert.deepEqual(medula.ayarlar(1), { mod: 'test', eczane_kodu: '12345', otomatik: true }, 'sayi olarak kayitli kod metne cevrilir');
+
+  ayarYaz('kamu:its:1', '{"mod":"canli","gln":"<FR>1</FR>","elden_gln":8680000000000,"adresler":{"satis":{"x":1},"alim":5},"bildirimler":"hepsi"}');
+  const a = its.ayarlar(1);
+  assert.equal(a.gln, '');
+  assert.equal(a.elden_gln, '');
+  assert.ok(Object.values(a.adresler).every((v) => v === ''), JSON.stringify(a.adresler));
+  assert.deepEqual(a.bildirimler, { alim: true, satis: true, satis_iptal: true });
+  ayarYaz('kamu:its:1', '{"mod":"deneme","gln":"8680000000001","elden_gln":"8680000000002","bildirimler":{"satis":false,"alim":0}}');
+  const b = its.ayarlar(1);
+  assert.equal(b.gln, '8680000000001');
+  assert.equal(b.elden_gln, '8680000000002');
+  assert.deepEqual(b.bildirimler, { alim: true, satis: false, satis_iptal: true });
+  for (const bozuk of ['{bozuk', 'null', '[]']) {
+    ayarYaz('kamu:its:1', bozuk);
+    assert.equal(its.ayarlar(1).mod, 'kapali', bozuk);
+  }
+  ayarYaz('kamu:medula:1', '{}');
+  ayarYaz('kamu:its:1', '{}');
+});
+
+test('ileri tarihli ya da bozuk son yedek zamani otomatik yedegi durdurmaz', () => {
+  const yedek = require('../server/yedek');
+  for (const bozuk of [String(Date.now() + 365 * 86400000), 'abc', '-5', 'Infinity']) {
+    ayarYaz('son_otomatik_yedek', bozuk);
+    assert.equal(yedek.otomatikYedekAl().alindi, true, bozuk);
+  }
+  assert.equal(yedek.otomatikYedekAl().alindi, false, 'az once alindiysa yeniden alinmaz');
+});

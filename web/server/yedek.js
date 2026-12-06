@@ -298,7 +298,9 @@ function yedekDosyaYolu(dosya) {
 
 // Son otomatik yedekten 24 saat gectiyse (veya zorla) yeni yedek alir, eskileri siler
 function otomatikYedekAl({ zorla = false } = {}) {
-  const son = Number(ayarOku('son_otomatik_yedek') || 0);
+  // Bozuk ya da ileri tarihli kayit (bilgisayar saati bir sure ileri kalmissa) yedeklemeyi durdurmasin
+  const kayitliSon = Number(ayarOku('son_otomatik_yedek') || 0);
+  const son = Number.isFinite(kayitliSon) && kayitliSon > 0 && kayitliSon <= Date.now() ? kayitliSon : 0;
   if (!zorla && Date.now() - son < GUN_MS) return { alindi: false, sebep: 'son 24 saat icinde alinmis' };
 
   const dizin = yedekDizini();

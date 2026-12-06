@@ -13,7 +13,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</
 
 function ayarlariOku() {
   const { nesneOku, tipliBirlestir } = require('./ayarJson');
-  return tipliBirlestir(VARSAYILAN, nesneOku(ayarOku(AYAR)), { saat: (v) => /^([01]d|2[0-3]):[0-5]d$/.test(v) });
+  return tipliBirlestir(VARSAYILAN, nesneOku(ayarOku(AYAR)), { saat: (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v) });
 }
 function ayarlariYaz(yeni) {
   const a = { ...ayarlariOku(), ...yeni };
