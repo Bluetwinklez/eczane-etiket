@@ -198,12 +198,14 @@ async function gonder(subeId) {
          gonderim = datetime('now'), sonraki_deneme = ? WHERE id = ?`
     );
     const belirsizYap = db.prepare('UPDATE its_bildirimleri SET belirsiz = 1 WHERE id = ?');
+    const belirsizYaz = db.prepare('UPDATE its_bildirimleri SET belirsiz = ? WHERE id = ?');
     const sonra = (dk) => new Date(Date.now() + dk * 60000).toISOString().replace('T', ' ').slice(0, 19);
     for (const tumGrup of gruplar) {
       const grup = tumGrup.filter((u) => !eskisiBekliyor(u));
       if (!grup.length) continue;
       const tip = grup[0].tip;
       ozet.gonderilen += grup.length;
+      let yolda = false;
       try {
         let sonuc;
         if (a.mod === 'deneme') {
@@ -215,9 +217,18 @@ async function gonder(subeId) {
           if (!a.adresler[tip]) throw new X.KamuHatasi(`${SERVISLER[tip].ad} servis adresi girilmemiş`, null, 'ayar');
           if (!itsAdresiUygun(a.adresler[tip])) throw new X.KamuHatasi(`${SERVISLER[tip].ad} servis adresi resmi İTS adresi değil`, null, 'ayar');
           if (['satis', 'satis_iptal'].includes(tip) && !a.elden_gln) throw new X.KamuHatasi('Elden satış GLN numarası girilmemiş', null, 'ayar');
-          sonuc = sonuclariCoz(await X.soapGonder(a.adresler[tip], istekGovdesi(tip, a, grup), k));
+          const istek = istekGovdesi(tip, a, grup);
+          // Istek yola cikmadan once isaretlenir: yanit gelmeden program kapanirsa (elektrik kesintisi, cokme)
+          // bildirim ITS'ye ulasmis olabilir; sonraki red buna gore aciklanir. Kesin yanit gelince isaret kalkar.
+          for (const u of grup) belirsizYap.run(u.id);
+          yolda = true;
+          const yanit = await X.soapGonder(a.adresler[tip], istek, k);
+          sonuc = sonuclariCoz(yanit);
           // Hic urun sonucu yoksa yanit anlasilmamistir (ornegin ara sunucu sayfasi): reddedildi sayilmaz, tekrar denenir
-          if (!sonuc.urunler.length) throw new X.KamuHatasi('İTS yanıtı anlaşılamadı (ürün sonucu yok)');
+          // Anlasilmayan yanitta bildirim ITS'ye ulasmis olabilir: isaret kalir
+          if (!sonuc.urunler.length) throw Object.assign(new X.KamuHatasi('İTS yanıtı anlaşılamadı (ürün sonucu yok)'), { anlasilmadi: true });
+          for (const u of grup) belirsizYaz.run(0, u.id);
+          yolda = false;
         }
         for (const u of grup) {
           const r = sonuc.urunler.find((x) => x.seri_no === String(u.seri_no).trim() && x.gtin === String(u.gtin).replace(/^0+/, ''));
@@ -246,6 +257,8 @@ async function gonder(subeId) {
           const mesaj = String(err.message).slice(0, 300);
           // Istek gitmis ama yanit gelmemis olabilir: sonraki red buna gore aciklanir
           if (err.tur === 'baglanti') belirsizYap.run(u.id);
+          // Servis kesin bir hata yaniti verdi: bildirim islenmedi, onceki isaret neyse o kalir
+          else if (yolda && !err.anlasilmadi) belirsizYaz.run(u.belirsiz ? 1 : 0, u.id);
           if (gecici) ertele.run(err.kod || null, mesaj, sonra(Math.min(dk, 60)), u.id);
           else isaretle.run('hata', err.kod || null, mesaj, null, sonra(dk), u.id);
         }
