@@ -500,7 +500,7 @@ async function init() {
       return UI.toast(err.message, 'error');
     }
     if (d.aktif) {
-      const m = UI.openModal(`<h3>🔐 İki adımlı giriş açık</h3>
+      const m = UI.openModal(`<h3>İki adımlı giriş açık</h3>
         <p>Girişte şifrenizden sonra doğrulama uygulamasındaki kod istenir. Kalan yedek kod: <b>${d.yedek_kalan}</b>.</p>
         <form id="ia-kapat-form"><label>Kapatmak için şifreniz</label><input name="sifre" type="password" autocomplete="current-password" required />
         <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t("Vazgeç")}</button><button type="submit" class="danger">${WebDil.t("İki adımlı girişi kapat")}</button></div></form>`);
@@ -536,7 +536,7 @@ async function init() {
         return UI.toast(/şifrenizi girin/.test(err2.message) ? 'Şifre hatalı' : err2.message, 'error');
       }
     }
-    const m = UI.openModal(`<h3 class="modal-genis">🔐 İki adımlı giriş kur</h3>
+    const m = UI.openModal(`<h3 class="modal-genis">İki adımlı giriş kur</h3>
       <ol style="padding-left:18px;line-height:1.7;margin-top:0">
         <li>Telefona <b>Google Authenticator</b> ya da <b>Microsoft Authenticator</b> uygulamasını kurun.</li>
         <li>Uygulamada "+" → <b>QR kodu tara</b> ile aşağıdaki kodu okutun (ya da "kurulum anahtarı gir" ile anahtarı yazın).</li>
@@ -571,7 +571,7 @@ async function init() {
       e.preventDefault();
       try {
         const r = await Api.post('/api/auth/iki-adim/etkinlestir', { kod: new FormData(e.target).get('kod') });
-        m.querySelector('.modal').innerHTML = `<h3>✅ İki adımlı giriş açıldı</h3>
+        m.querySelector('.modal').innerHTML = `<h3>İki adımlı giriş açıldı</h3>
           <p>Telefonunuzu kaybederseniz bu <b>yedek kodlarla</b> girebilirsiniz (her biri bir kez). Yazdırıp güvenli bir yerde saklayın; bir daha gösterilmez.</p>
           <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;font-family:monospace;font-size:16px;padding:10px;background:var(--surface-2);border-radius:10px">${r.yedek_kodlar.map((x) => `<span>${x}</span>`).join('')}</div>
           <div class="modal-actions"><button class="secondary" id="ia-yazdir">${WebDil.t("Yazdır")}</button><button data-action="tamam">${WebDil.t("Kaydettim")}</button></div>`;

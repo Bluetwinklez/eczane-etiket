@@ -73,7 +73,7 @@
       return;
     }
     const acik = panel.dataset.kapali !== '1';
-    panel.innerHTML = `<details class="pos-oneri" ${acik ? 'open' : ''}><summary>${WebDil.t("💡 Satış önerileri")} <span class="badge muted">${liste.length + skt.length}</span></summary>
+    panel.innerHTML = `<details class="pos-oneri" ${acik ? 'open' : ''}><summary>${WebDil.t("Satış önerileri")} <span class="badge muted">${liste.length + skt.length}</span></summary>
       ${window.EczamSktKart ? window.EczamSktKart(skt) : ''}
       ${liste
         .map(
@@ -113,7 +113,7 @@
       return UI.toast(err.message, 'error');
     }
     const m = UI.openModal(`
-      <h3 class="modal-genis">${WebDil.t("📲 Hastaya kullanım notu")}</h3>
+      <h3 class="modal-genis">${WebDil.t("Hastaya kullanım notu")}</h3>
       <div class="form-grid"><div><label>${WebDil.t("Telefon")}</label><input id="hn-tel" type="tel" value="${UI.esc(not.telefon || '')}" placeholder="05xx xxx xx xx" /></div></div>
       <label style="margin-top:8px">${WebDil.t("Mesaj")}</label><textarea id="hn-metin" rows="12">${UI.esc(not.metin)}</textarea>
       <div class="modal-actions"><button class="secondary" data-action="kapat">${WebDil.t("Kapat")}</button><button class="secondary" id="hn-kopya">${WebDil.t("Kopyala")}</button><button id="hn-wa">${WebDil.t("WhatsApp'ta aç")}</button></div>`);
@@ -264,6 +264,17 @@
       puanKutu.hidden = true;
     }
     document.getElementById('sepet-toplam').textContent = UI.tl(h.toplam_tutar);
+    sepetCubugunuGuncelle(h.toplam_tutar);
+  }
+
+  // Telefonda sepet ekranin altinda kalir: urun eklenince altta kac kalem ve toplam gorunur, dokununca sepete iner
+  function sepetCubugunuGuncelle(toplam) {
+    const cubuk = document.getElementById('pos-sepet-cubuk');
+    if (!cubuk) return;
+    const adet = sepet.reduce((t, k) => t + (Number(k.adet) || 0), 0);
+    cubuk.hidden = !sepet.length;
+    cubuk.querySelector('.pos-sepet-cubuk-adet').textContent = String(adet);
+    cubuk.querySelector('.pos-sepet-cubuk-tutar').textContent = UI.tl(toplam);
   }
 
   // Kampanya indirimlerini sunucudaki ayni hesapla gosterir; eski yanitlar yok sayilir
@@ -340,12 +351,12 @@
         return;
       }
       if (sonuc.skt_gecmis) {
-        UI.toast(`${sonuc.ilac.ad}: kutunun SKT'si geçmiş (${sonuc.karekod.skt}). Satılamaz!`, 'error');
+        UI.toast(`${sonuc.ilac.ad}: kutunun SKT'si geçmiş (${UI.tarih(sonuc.karekod.skt)}). Satılamaz!`, 'error');
         return;
       }
       sepeteEkle(sonuc.ilac);
       if (sonuc.karekod.seri_no) sepetKarekod.push({ kod: metin.trim(), ilac_id: sonuc.ilac.id });
-      const bilgi = [sonuc.karekod.parti_no && `Parti ${sonuc.karekod.parti_no}`, sonuc.karekod.skt && `SKT ${sonuc.karekod.skt}`]
+      const bilgi = [sonuc.karekod.parti_no && `Parti ${sonuc.karekod.parti_no}`, sonuc.karekod.skt && `SKT ${UI.tarih(sonuc.karekod.skt)}`]
         .filter(Boolean)
         .join(' · ');
       UI.toast(`${sonuc.ilac.ad} eklendi${bilgi ? ' — ' + bilgi : ''}`, 'success');
@@ -425,6 +436,9 @@
       sepetKarekod = [];
 
       container.innerHTML = `
+        <button type="button" id="pos-sepet-cubuk" class="pos-sepet-cubuk" hidden aria-label="${WebDil.t("Sepete git")}">
+          ${Ikon.svg('satis')}<span>${WebDil.t("Sepet")}</span><span class="pos-sepet-cubuk-adet badge">0</span><b class="pos-sepet-cubuk-tutar"></b>
+        </button>
         <div class="pos-layout">
           <div>
             <div class="card">
@@ -438,7 +452,7 @@
               }
               <div style="display:flex;gap:8px;align-items:center">
                 <input id="pos-arama" aria-label="${WebDil.dil === 'en' ? 'Search for a product' : 'Ürün ara'}" placeholder="${WebDil.t("İlaç adı, barkod veya karekod okutun...")}" autofocus style="flex:1" />
-                <a href="#recete-oku" title="${WebDil.t("Reçete fotoğrafından ürünleri sepete ekle")}"><button type="button" class="secondary">${WebDil.t("📷 Reçete oku")}</button></a>
+                <a href="#recete-oku" title="${WebDil.t("Reçete fotoğrafından ürünleri sepete ekle")}"><button type="button" class="secondary">${WebDil.t("Reçete oku")}</button></a>
               </div>
               <table style="margin-top:12px">
                 <thead><tr><th>${WebDil.t("Ad")}</th><th>${WebDil.t("Barkod")}</th><th class="num">${WebDil.t("Stok")}</th><th class="num">${WebDil.t("Fiyat")}</th></tr></thead>
@@ -451,9 +465,9 @@
               <div class="toolbar" style="margin:0 0 6px">
                 <h3 style="margin:0">${WebDil.t("Sepet")}</h3>
                 <div class="spacer"></div>
-                <button class="secondary" id="pos-beklet" title="${WebDil.t("Sepeti beklet (F8)")}">${WebDil.t("⏸ Beklet")}</button>
+                <button class="secondary" id="pos-beklet" title="${WebDil.t("Sepeti beklet (F8)")}">${WebDil.t("Beklet")}</button>
                 <button class="secondary" id="pos-bekleyenler">${WebDil.t("Bekleyenler")} <span class="badge muted" id="pos-bekleyen-sayi">0</span></button>
-                <button class="secondary" id="pos-musteri-ekrani" title="${WebDil.t("İkinci monitör ya da tabletteki müşteri ekranı")}">${WebDil.t("🖥️ Müşteri ekranı")}</button>
+                <button class="secondary" id="pos-musteri-ekrani" title="${WebDil.t("İkinci monitör ya da tabletteki müşteri ekranı")}">${WebDil.t("Müşteri ekranı")}</button>
               </div>
               ${
                 aktifKampanyalar.length
@@ -637,6 +651,9 @@
         if (ilac) sepeteEkle(ilac);
       });
 
+      document.getElementById('pos-sepet-cubuk').addEventListener('click', () => {
+        document.getElementById('sepet-liste').closest('.card').scrollIntoView({ block: 'start', behavior: 'smooth' });
+      });
       document.getElementById('sepet-liste').addEventListener('input', (e) => {
         if (e.target.classList.contains('sepet-kullanim')) {
           sepet[Number(e.target.dataset.idx)].kullanim = e.target.value;
@@ -824,7 +841,7 @@
               ${satis.kazanilan_puan > 0 ? `<p class="form-ipucu">${WebDil.t("Kazanılan puan:")} <b>${satis.kazanilan_puan}</b></p>` : ''}
               ${uyariMetni}
             </div>
-            <div class="modal-actions" style="flex-wrap:wrap"><button class="secondary" data-action="not">${WebDil.t("📲 Kullanım notu gönder")}</button><button class="secondary" data-action="fatura">${WebDil.t("🧾 e-Arşiv fatura")}</button><button class="secondary" data-action="etiket">${WebDil.t("🏷️ Kullanım etiketi")}</button>${['admin', 'eczaci'].includes(ctx?.user?.rol) ? `<button class="secondary" data-action="belgeler">${WebDil.t('Belgeler')}</button>` : ''}<button class="secondary" data-action="yazdir">${WebDil.t("Fiş Yazdır")}</button><button data-action="kapat">${WebDil.t("Tamam")}</button></div>
+            <div class="modal-actions" style="flex-wrap:wrap"><button class="secondary" data-action="not">${WebDil.t("Kullanım notu gönder")}</button><button class="secondary" data-action="fatura">${WebDil.t("e-Arşiv fatura")}</button><button class="secondary" data-action="etiket">${WebDil.t("Kullanım etiketi")}</button>${['admin', 'eczaci'].includes(ctx?.user?.rol) ? `<button class="secondary" data-action="belgeler">${WebDil.t('Belgeler')}</button>` : ''}<button class="secondary" data-action="yazdir">${WebDil.t("Fiş Yazdır")}</button><button data-action="kapat">${WebDil.t("Tamam")}</button></div>
           `);
           modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
           modal.querySelector('[data-action="belgeler"]')?.addEventListener('click', () => {

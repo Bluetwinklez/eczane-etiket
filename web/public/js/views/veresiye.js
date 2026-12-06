@@ -91,7 +91,7 @@
         </div>
         <div class="stat-row" id="veresiye-ozet"></div>
         <div class="card">
-          <table>
+          <table class="veresiye-tablo mobil-dar">
             <thead><tr><th>Müşteri</th><th>Telefon</th><th class="num">Borç</th><th class="num">Limit</th><th>Bekleyen</th><th>Son Hareket</th><th></th></tr></thead>
             <tbody id="veresiye-tbody"></tbody>
           </table>

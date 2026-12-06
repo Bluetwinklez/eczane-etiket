@@ -18,7 +18,7 @@
         <tr><th style="width:200px">Durum</th><td>${a.aktif ? '<span class="badge ok">Ödenir</span>' : `<span class="badge danger">Pasif</span> ${UI.esc(a.pasif_tarihi || '')}`} ${a.durum ? `· ${UI.esc(a.durum)}` : ''}</td></tr>
         <tr><th>Kamu no</th><td>${UI.esc(a.kamu_no || '-')}</td></tr>
         <tr><th>Eşdeğer grubu</th><td>${UI.esc(a.esdeger_grup || '-')}${a.referans_grup ? ` · Terapötik referans: ${UI.esc(a.referans_grup)}` : ''}</td></tr>
-        ${a.giris_tarihi ? `<tr><th>Listeye giriş</th><td>${UI.esc(a.giris_tarihi)}</td></tr>` : ''}
+        ${a.giris_tarihi ? `<tr><th>Listeye giriş</th><td>${UI.tarih(a.giris_tarihi)}</td></tr>` : ''}
         <tr><th>Kamu kurum iskontosu</th><td>${
           isk && isk.oran != null
             ? `<b>%${isk.oran}</b> <small class="form-ipucu">(DSF ${UI.tl(d.ilac.depocu_fiyati)} → ${UI.esc(isk.bantlar[isk.secili].etiket)} bandı)</small>`
@@ -63,7 +63,7 @@
       html += `<h4 style="margin:16px 0 6px">Sağlık raporu ile verilebilir (EK-4/F)</h4>
         ${d.ek4f.map((k) => `<div class="card" style="white-space:pre-wrap;margin-bottom:6px">${UI.esc(k.metin)}</div>`).join('')}`;
     }
-    html += `<p class="form-ipucu" style="margin-top:12px">Kaynak: SGK SUT EK-4 listeleri${d.durum.liste_tarihi ? ` (${UI.esc(d.durum.liste_tarihi)})` : ''}. Otomatik eşleştirme yardımcıdır; kesin karar için güncel SUT ve Medula esastır.</p>`;
+    html += `<p class="form-ipucu" style="margin-top:12px">Kaynak: SGK SUT EK-4 listeleri${d.durum.liste_tarihi ? ` (${UI.tarih(d.durum.liste_tarihi)})` : ''}. Otomatik eşleştirme yardımcıdır; kesin karar için güncel SUT ve Medula esastır.</p>`;
     return html;
   }
 
@@ -120,7 +120,7 @@
               <label class="dugme secondary"><input type="file" id="sut-dosya" accept=".zip,.xlsx,.doc,.docx" hidden />Dosya yükle</label>`
           : '';
         document.getElementById('sut-durum').innerHTML = yuklu
-          ? `<b>SGK SUT listeleri</b>${d.liste_tarihi ? ` (${UI.esc(d.liste_tarihi)})` : ''}: EK-4/A ${sayi(d.ek4a)} ilaç · EK-4/D ${sayi(d.ek4d_grup)} hastalık, ${sayi(d.ek4d_icd)} ICD-10 kodu · EK-4/E ${sayi(d.ek4e)} kural · EK-4/F ${sayi(d.ek4f)} madde
+          ? `<b>SGK SUT listeleri</b>${d.liste_tarihi ? ` (${UI.tarih(d.liste_tarihi)})` : ''}: EK-4/A ${sayi(d.ek4a)} ilaç · EK-4/D ${sayi(d.ek4d_grup)} hastalık, ${sayi(d.ek4d_icd)} ICD-10 kodu · EK-4/E ${sayi(d.ek4e)} kural · EK-4/F ${sayi(d.ek4f)} madde
              <small class="form-ipucu">· yüklenme ${UI.esc(d.yuklenme || '-')}</small>${dugmeler}`
           : `<b>SGK SUT listeleri yüklü değil.</b> SGK'nın "Güncel 2013 SUT" zip dosyasını (sgk.gov.tr → Duyurular) ya da EK-4A (.xlsx), EK-4D/EK-4F (.doc), EK-4E (.docx) dosyalarını yükleyin.${dugmeler}`;
         const indir = document.getElementById('sut-indir');

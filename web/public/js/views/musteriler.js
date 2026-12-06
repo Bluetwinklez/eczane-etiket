@@ -150,7 +150,7 @@
     const modal = UI.openModal(`
       <div class="kullanim-karti yazdirilabilir">
         <h2 class="modal-genis">İlaç Kullanım Kartı</h2>
-        <p><b>${UI.esc(k.musteri.ad_soyad)}</b> · TC: ${tcMaskeli} · ${k.tarih}</p>
+        <p><b>${UI.esc(k.musteri.ad_soyad)}</b> · TC: ${tcMaskeli} · ${UI.tarih(k.tarih)}</p>
         ${k.musteri.saglik_notu ? `<p>⚕ <b>Sağlık notu:</b> ${UI.esc(k.musteri.saglik_notu)}</p>` : ''}
         <table>
           <thead><tr><th>İlaç</th><th>Etken Madde</th><th>Nasıl Kullanılır</th><th>Son Alım</th></tr></thead>
@@ -290,7 +290,7 @@
           <div class="card" id="dogum-kart"></div>
         </div>
         <div class="card">
-          <table>
+          <table class="musteri-tablo mobil-dar">
             <thead><tr><th>Ad Soyad</th><th>Segment</th><th>Telefon</th><th>E-posta</th><th class="num">Puan</th><th></th></tr></thead>
             <tbody id="musteri-tbody"></tbody>
           </table>
@@ -316,7 +316,7 @@
       const dogumGunleriniYukle = async () => {
         const liste = await Api.get('/api/musteriler/dogum-gunleri?gun=7');
         document.getElementById('dogum-kart').innerHTML = `
-          <h3>🎂 Yaklaşan Doğum Günleri</h3>
+          <h3>Yaklaşan Doğum Günleri</h3>
           ${
             liste.length
               ? `<ul class="dogum-liste">${liste

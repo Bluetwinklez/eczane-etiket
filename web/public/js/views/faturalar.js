@@ -101,16 +101,16 @@
           <div><label>Bitiş</label><input id="fa-bit" type="date" value="${f.bit}" /></div>
           <div style="flex:1;min-width:160px"><label>Ara</label><input id="fa-q" placeholder="Tedarikçi, fatura no, VKN" value="${UI.esc(f.q)}" /></div>
           <a class="dugme" id="fa-excel" href="/api/faturalar/excel?${qs}" download>⬇ Excel'e aktar</a>
-          <label class="dugme secondary">📷 Fotoğraf yükle<input id="fa-foto" type="file" accept="image/*" multiple hidden /></label>
+          <label class="dugme secondary">Fotoğraf yükle<input id="fa-foto" type="file" accept="image/*" multiple hidden /></label>
           <button class="secondary" type="button" id="fa-depodan">${WebDil.t('Depodan fatura al')}</button>
-          <label class="dugme secondary">🧾 e-Fatura XML<input id="fa-xml" type="file" accept=".xml,.zip,application/xml,text/xml,application/zip" hidden /></label>
+          <label class="dugme secondary">e-Fatura XML<input id="fa-xml" type="file" accept=".xml,.zip,application/xml,text/xml,application/zip" hidden /></label>
         </div>
         <p class="form-ipucu" style="margin-top:0">Telefonda <b>Fatura Tara</b> ile çektiğiniz faturalar buraya düşer; yapay zeka tedarikçiyi, tarihi, toplamları ve her ürün satırını okuyup tabloya döker. Faturadaki karekod okunursa fatura no, tarih ve toplamlar ondan alınır. Satırları kontrol edip onaylayın; Excel'e aktar seçili dönemin özetini ve tüm kalemlerini iki sayfa halinde indirir.</p>
         ${klasor.aktif ? `<p class="form-ipucu" id="fa-klasor-durum">Gelen fatura klasörü açık.${klasor.son ?
           ` Son tarama: ${UI.tarih(klasor.son.tarih)} · ${klasor.son.alinan} alındı · ${klasor.son.tekrar} tekrar · ${klasor.son.hatali} hatalı.${klasor.son.hata ? ' ' + UI.esc(klasor.son.hata) : ''}` : ' Henüz tarama yapılmadı.'}</p>` : ''}
         ${
           liste.length
-            ? `<div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Tedarikçi</th><th>Fatura no</th><th class="num">Kalem</th><th class="num">KDV hariç</th><th class="num">KDV</th><th class="num">Toplam</th><th>Durum</th></tr></thead><tbody>
+            ? `<div class="tablo-kaydir"><table class="fatura-tablo mobil-dar"><thead><tr><th>Tarih</th><th>Tedarikçi</th><th>Fatura no</th><th class="num">Kalem</th><th class="num">KDV hariç</th><th class="num">KDV</th><th class="num">Toplam</th><th>Durum</th></tr></thead><tbody>
               ${liste
                 .map(
                   (x) => `<tr class="tiklanir" data-id="${x.id}" style="cursor:pointer">
@@ -221,7 +221,7 @@
         <button class="secondary" id="fa-geri">← Faturalar</button>
         <h3 style="margin:0;flex:1">${UI.esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${UI.esc(f.fatura_no)}` : ''} ${rozet(f.durum)}</h3>
         <span class="form-ipucu">${KAYNAK[f.kaynak] || ''}${f.klasorden ? ' · Klasörden gelen' : ''}${f.okuyan ? ` · okuyan: ${UI.esc(f.okuyan)}` : ''}${f.qr ? ' · karekod ✓' : ''}</span>
-        ${f.mal_kabul_id ? `<span class="badge ok" title="Stoğa işlendi">📦 Mal kabul #${f.mal_kabul_id}</span>` : f.kalemler.length ? '<button id="fa-stok">📦 Stoğa al</button>' : ''}
+        ${f.mal_kabul_id ? `<span class="badge ok" title="Stoğa işlendi">📦 Mal kabul #${f.mal_kabul_id}</span>` : f.kalemler.length ? '<button id="fa-stok">Stoğa al</button>' : ''}
         <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
         ${f.kaynak === 'foto' ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
         <button class="secondary" id="fa-sil">Sil</button>
@@ -252,7 +252,7 @@
             <tfoot><tr><td colspan="${KOLON.length + 1}" id="fa-ozet" class="form-ipucu"></td></tr></tfoot></table></div>
           <div class="modal-actions" style="justify-content:space-between;flex-wrap:wrap">
             <button type="button" class="secondary" id="fa-ekle">+ Satır ekle</button>
-            <span style="display:flex;gap:8px"><button type="submit">Kaydet</button><button type="submit" data-onay="1">✓ Kaydet ve onayla</button></span>
+            <span style="display:flex;gap:8px"><button type="submit">Kaydet</button><button type="submit" data-onay="1">Kaydet ve onayla</button></span>
           </div>
         </form>
       </div>`;

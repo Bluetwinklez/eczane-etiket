@@ -16,7 +16,7 @@
           <div><b>Depo</b><br>${UI.esc(d.firma_adi || 'Belirtilmemiş')}<br><small>${d.vergi_no ? 'VKN ' + UI.esc(d.vergi_no) : ''} ${UI.esc(d.tedarikci_telefon || '')}</small></div>
         </div>
         <table><thead><tr><th>Ürün</th><th>Barkod</th><th>Parti</th><th>SKT</th><th class="num">Adet</th><th class="num">Birim</th><th class="num">Tutar</th></tr></thead><tbody>
-          ${d.kalemler.map((k) => `<tr><td>${UI.esc(k.ad)}</td><td>${UI.esc(k.barkod || '-')}</td><td>${UI.esc(k.parti_no || '-')}</td><td>${UI.esc(k.skt || '-')}</td><td class="num">${k.adet}</td><td class="num">${UI.tl(k.birim_maliyet)}</td><td class="num">${UI.tl(k.tutar)}</td></tr>`).join('')}
+          ${d.kalemler.map((k) => `<tr><td>${UI.esc(k.ad)}</td><td>${UI.esc(k.barkod || '-')}</td><td>${UI.esc(k.parti_no || '-')}</td><td>${UI.tarih(k.skt)}</td><td class="num">${k.adet}</td><td class="num">${UI.tl(k.birim_maliyet)}</td><td class="num">${UI.tl(k.tutar)}</td></tr>`).join('')}
           <tr><td colspan="6"><b>Toplam</b></td><td class="num"><b>${UI.tl(d.toplam)}</b></td></tr>
         </tbody></table>
         ${d.aciklama ? `<p>${UI.esc(d.aciklama)}</p>` : ''}
@@ -56,7 +56,7 @@
                 .map(
                   (k) => `<tr><td><input type="checkbox" class="di-sec" data-g="${gi}" data-parti="${k.parti_id}" style="width:auto" /></td>
                   <td>${UI.esc(k.ad)}${k.eslesme === 'son_alis' ? ' <small class="form-ipucu" title="Parti numarasıyla mal kabul bulunamadı">(son alış deposu)</small>' : ''}</td>
-                  <td>${UI.esc(k.parti_no || '-')}</td><td>${UI.esc(k.skt)}</td><td>${kalanRozet(k)}</td><td class="num">${k.miktar}</td>
+                  <td>${UI.esc(k.parti_no || '-')}</td><td>${UI.tarih(k.skt)}</td><td>${kalanRozet(k)}</td><td class="num">${k.miktar}</td>
                   <td class="num"><input type="number" class="di-adet" data-parti="${k.parti_id}" min="1" max="${k.miktar}" value="${k.miktar}" style="width:70px" /></td>
                   <td class="num">${UI.tl(k.birim_maliyet)}</td></tr>`
                 )

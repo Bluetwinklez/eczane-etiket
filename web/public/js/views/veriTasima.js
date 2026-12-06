@@ -114,7 +114,7 @@
                   }</small></td></tr>`
               )
               .join('')}</tbody></table></div>
-            <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="vt-yerel-oku">⚡ Seçilenleri oku ve otomatik eşleştir</button></div>`
+            <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="vt-yerel-oku">Seçilenleri oku ve otomatik eşleştir</button></div>`
           : '<p class="form-ipucu">Okunabilecek veri kaynağı bulunamadı. Eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.</p>'
       }`;
     const oku = kutu.querySelector('#vt-yerel-oku');
@@ -136,7 +136,7 @@
           UI.toast(err.message, 'error');
         }
         oku.disabled = false;
-        oku.textContent = '⚡ Seçilenleri oku ve otomatik eşleştir';
+        oku.textContent = 'Seçilenleri oku ve otomatik eşleştir';
       });
   }
 

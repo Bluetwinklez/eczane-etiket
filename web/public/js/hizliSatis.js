@@ -15,9 +15,9 @@
       })
       .join('');
   const ODEMELER = [
-    ['nakit', WebDil.t("💵 Nakit")],
-    ['kredi_karti', WebDil.t("💳 Kart")],
-    ['veresiye', WebDil.t("📒 Veresiye")]
+    ['nakit', WebDil.t("Nakit")],
+    ['kredi_karti', WebDil.t("Kart")],
+    ['veresiye', WebDil.t("Veresiye")]
   ];
   const RECETE = { kirmizi: WebDil.t("Kırmızı"), yesil: WebDil.t("Yeşil"), mor: WebDil.t("Mor"), turuncu: WebDil.t("Turuncu") };
   const d = { sepet: [], karekodlar: [], musteri: null, odeme: 'nakit', recete: {}, acik: false, sonSatis: null };
@@ -39,7 +39,7 @@
     b.type = 'button';
     b.title = 'Hızlı satış (F9)';
     b.setAttribute('aria-label', WebDil.t("Hızlı satış penceresini aç (F9)"));
-    b.innerHTML = `<span aria-hidden="true">🛒</span><span class="hs-fab-yazi">${WebDil.t("Hızlı satış")}</span><span class="hs-fab-sayi" hidden></span>`;
+    b.innerHTML = `<span aria-hidden="true" class="hs-fab-ikon">${Ikon.svg('satis')}</span><span class="hs-fab-yazi">${WebDil.t("Hızlı satış")}</span><span class="hs-fab-sayi" hidden></span>`;
     b.addEventListener('click', ac);
     document.body.appendChild(b);
     const goster = () => {
@@ -65,7 +65,7 @@
     kok = document.createElement('div');
     kok.className = 'hs-perde';
     kok.innerHTML = `<div class="hs-pencere" role="dialog" aria-modal="true" aria-label="${WebDil.t("Hızlı satış")}">
-      <div class="hs-ust"><b>${WebDil.t("🛒 Hızlı satış")}</b><span class="form-ipucu">${WebDil.t("Barkodu okutun ya da arayın · Enter ekler · Ctrl+Enter satar · Esc kapatır")}</span><button type="button" class="secondary hs-kapat" aria-label="${WebDil.t("Kapat")}">✕</button></div>
+      <div class="hs-ust"><b>${WebDil.t("Hızlı satış")}</b><span class="form-ipucu">${WebDil.t("Barkodu okutun ya da arayın · Enter ekler · Ctrl+Enter satar · Esc kapatır")}</span><button type="button" class="secondary hs-kapat" aria-label="${WebDil.t("Kapat")}">✕</button></div>
       <div class="hs-govde">
         <div class="hs-sol">
           <div class="hs-ara-kutu"><input id="hs-ara" aria-label="${WebDil.dil === 'en' ? 'Search for a product' : 'Ürün ara'}" autocomplete="off" placeholder="${WebDil.t("Ürün adı, barkod ya da karekod…")}" /><div id="hs-sonuc" class="hs-sonuc" hidden></div></div>
@@ -179,7 +179,7 @@
         const r = await UI.karekodSorgula(q);
         if (!r.ilac) throw new Error('Karekoddaki ürün katalogda yok');
         if (r.seri_durum === 'satis') throw new Error(`Seri ${r.karekod.seri_no} daha önce satılmış görünüyor`);
-        if (r.karekod.skt && r.karekod.skt < UI.bugun()) throw new Error(`Bu kutunun miadı geçmiş (${r.karekod.skt})`);
+        if (r.karekod.skt && r.karekod.skt < UI.bugun()) throw new Error(`Bu kutunun miadı geçmiş (${UI.tarih(r.karekod.skt)})`);
         if (d.karekodlar.some((k) => k.kod === q)) throw new Error('Bu kutu zaten sepette');
         d.karekodlar.push({ kod: q, ilac_id: r.ilac.id });
         return ekle(r.ilac);
@@ -250,7 +250,7 @@
       const s = d.sonSatis;
       sepet.innerHTML = `<div class="hs-bitti"><div class="hs-bitti-ikon">✓</div><h3>${WebDil.t("Satış tamamlandı")}</h3><p>${WebDil.t("Fiş")} #${s.id} · <b>${UI.tl(s.toplam_tutar)}</b></p>
         ${(s.kritik_stok_uyarisi || []).length ? `<p class="form-ipucu">${WebDil.t("Kritik stok:")} ${s.kritik_stok_uyarisi.map((u) => esc(u.ad || u)).join(', ')}</p>` : ''}
-        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button type="button" class="secondary" id="hs-not">${WebDil.t("📲 Kullanım notu gönder")}</button><button type="button" class="secondary" id="hs-etiket">${WebDil.t("🏷️ Kullanım etiketi")}</button><button type="button" id="hs-yeni">${WebDil.t("Yeni satış")}</button></div></div>`;
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button type="button" class="secondary" id="hs-not">${WebDil.t("Kullanım notu gönder")}</button><button type="button" class="secondary" id="hs-etiket">${WebDil.t("Kullanım etiketi")}</button><button type="button" id="hs-yeni">${WebDil.t("Yeni satış")}</button></div></div>`;
       $('#hs-not').addEventListener('click', () => hastaNotu(s.id));
       $('#hs-etiket').addEventListener('click', () => window.KullanimEtiketleriAc && window.KullanimEtiketleriAc(s.id));
       $('#hs-yeni').addEventListener('click', () => {

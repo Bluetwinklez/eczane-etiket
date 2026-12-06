@@ -12,7 +12,7 @@
           <div id="zr-ozet"></div>
         </div>
         <div class="card">
-          <div class="kart-bas"><h3>Gün İçi Kasa Hareketleri</h3><button type="button" class="secondary" id="x-raporu-btn">🧾 X Raporu (ara rapor)</button></div>
+          <div class="kart-bas"><h3>Gün İçi Kasa Hareketleri</h3><button type="button" class="secondary" id="x-raporu-btn">X Raporu (ara rapor)</button></div>
           <form id="kh-form" class="form-grid">
             <div><label>Tip</label><select name="tip"><option value="giris">Kasaya giriş (bozuk para, avans iadesi)</option><option value="cikis">Kasadan çıkış (fatura ödemesi, avans, banka)</option></select></div>
             <div><label>Tutar (TL)</label><input name="tutar" type="number" step="0.01" min="0.01" required /></div>
@@ -37,7 +37,7 @@
         const ozetDiv = container.querySelector('#zr-ozet');
 
         if (ozet.zaten_kapatildi) {
-          ozetDiv.innerHTML = `<div class="empty-state">${tarih} için kasa zaten kapatılmış. Geçmiş listesinden detayları görebilirsiniz.</div>`;
+          ozetDiv.innerHTML = `<div class="empty-state">${UI.tarih(tarih)} için kasa zaten kapatılmış. Geçmiş listesinden detayları görebilirsiniz.</div>`;
           return;
         }
 
@@ -99,7 +99,7 @@
           ? rows
               .map(
                 (k) => `<tr>
-                  <td>${k.tarih}</td>
+                  <td>${UI.tarih(k.tarih)}</td>
                   <td>${UI.esc(k.sube_adi || '-')}</td>
                   <td class="num">${UI.tl(k.toplam_sistem)}</td>
                   <td class="num">${UI.tl(k.nakit_sayilan)}</td>
@@ -155,7 +155,7 @@
           const x = await Api.get('/api/kasa-kapanislari/x-raporu');
           const modal = UI.openModal(`
             <div class="modal-genis yazdirilabilir">
-              <h3>X Raporu — ${x.tarih} ${new Date(x.olusturma).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</h3>
+              <h3>X Raporu — ${UI.tarih(x.tarih)} ${new Date(x.olusturma).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</h3>
               <p class="form-ipucu">Ara rapordur; kasayı kapatmaz.${x.zaten_kapatildi ? ' (Bugünün kasası kapatılmış.)' : ''}</p>
               <table><tbody>
                 <tr><td>Satış adedi</td><td class="num">${x.satis_adedi}</td></tr>

@@ -20,7 +20,7 @@
         : `<span class="badge muted">Kullanıcı adı/şifre yok</span> <small>Eczam'ın kurulu olduğu bilgisayarda <b>web</b> klasöründeki <b>.env</b> dosyasına ${adlar} yazın, sonra Eczam'ı yeniden başlatın (örnek dosya: .env.example). Şifre programa ve yedeklere yazılmaz.</small>`;
       container.innerHTML = `
         <div class="card">
-          <h3>💊 Medula (SGK) — günün reçeteleri</h3>
+          <h3>Medula (SGK) — günün reçeteleri</h3>
           <p class="form-ipucu">Medula'ya girdiğiniz reçeteler (ilaç, adet, tutar, karekod) SGK'nın resmi "Eczane Stok Bilgileri" servisinden alınır. Yalnızca <b>Canlı</b> bağlantıda her reçete satış olarak kaydedilir ve stoktan düşer; deneme ve test sunucusunda yalnızca önizleme gösterilir. Aynı reçete iki kez alınmaz.</p>
           <p>Durum: <b>${MOD_ADI[m.mod]}</b> · Eczane kodu: <b>${UI.esc(m.eczane_kodu || '-')}</b> · ${kimlikNotu(m.kimlik_var, 'MEDULA_KULLANICI ve MEDULA_SIFRE')}</p>
           ${admin ? `<form id="md-ayar" class="form-grid">
@@ -38,7 +38,7 @@
         </div>
 
         <div class="card">
-          <h3>📦 İTS (İlaç Takip Sistemi) bildirimleri</h3>
+          <h3>İTS (İlaç Takip Sistemi) bildirimleri</h3>
           <p class="form-ipucu">Karekod okutarak yaptığınız mal kabul (alım), elden satış ve satış iadesi (satış iptali) kendiliğinden İTS'ye bildirilir. SGK reçeteli satışların bildirimini Medula yapar. Hatalılar artan aralıkla tekrar denenir; reddedilenler aşağıda listelenir.</p>
           <p>Durum: <b>${MOD_ADI[i.mod]}</b> · GLN: <b>${UI.esc(i.gln || '-')}</b> · ${kimlikNotu(i.kimlik_var, 'ITS_KULLANICI ve ITS_SIFRE')}
             ${i.mod === 'canli' && i.eksik_adres.length ? `<br><span class="badge warn">Servis adresi eksik: ${i.eksik_adres.map((t) => UI.esc(d.its_servisleri[t])).join(', ')}</span>` : ''}</p>

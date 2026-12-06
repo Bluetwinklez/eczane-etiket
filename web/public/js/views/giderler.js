@@ -99,7 +99,7 @@
           ? liste
               .map(
                 (g) => `<tr>
-                  <td>${UI.esc(g.tarih)}</td>
+                  <td>${UI.tarih(g.tarih)}</td>
                   <td><span class="badge muted">${KATEGORI_ETIKET[g.kategori] || g.kategori}</span></td>
                   <td>${UI.esc(g.aciklama || '-')}</td>
                   <td class="num">${UI.tl(g.tutar)}</td>

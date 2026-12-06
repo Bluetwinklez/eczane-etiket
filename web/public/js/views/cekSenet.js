@@ -14,7 +14,7 @@
       <p style="margin:4px 0"><b>${UI.tl(o.toplam)}</b> · ${o.adet} belge</p>
       <p class="form-ipucu" style="margin:2px 0">Vadesi geçen: <b style="color:${o.vadesi_gecen ? 'var(--danger)' : 'inherit'}">${UI.tl(o.vadesi_gecen)}</b></p>
       <p class="form-ipucu" style="margin:2px 0">7 gün içinde: <b>${UI.tl(o.yedi_gun)}</b></p>
-      <p class="form-ipucu" style="margin:2px 0">Ortalama vade: <b>${o.ortalama_vade ? `${UI.esc(o.ortalama_vade.tarih)} (${o.ortalama_vade.gun} gün)` : '-'}</b></p>
+      <p class="form-ipucu" style="margin:2px 0">Ortalama vade: <b>${o.ortalama_vade ? `${UI.tarih(o.ortalama_vade.tarih)} (${o.ortalama_vade.gun} gün)` : '-'}</b></p>
     </div>`;
   }
 
@@ -63,10 +63,10 @@
                 const secenek = b.durum === 'portfoyde'
                   ? `<select data-cs-durum="${b.id}"><option value="">İşlem…</option>${SONRAKI[b.yon].map((d) => `<option value="${d}">${DURUM[d]}</option>`).join('')}</select>`
                   : `<button type="button" class="secondary" data-cs-geri="${b.id}">Portföye al</button>`;
-                return `<tr><td style="${renk}">${UI.esc(b.vade_tarihi)}${b.durum === 'portfoyde' ? `<br><small>${gecti ? `${-b.kalan_gun} gün geçti` : `${b.kalan_gun} gün kaldı`}</small>` : ''}</td>
+                return `<tr><td style="${renk}">${UI.tarih(b.vade_tarihi)}${b.durum === 'portfoyde' ? `<br><small>${gecti ? `${-b.kalan_gun} gün geçti` : `${b.kalan_gun} gün kaldı`}</small>` : ''}</td>
                   <td>${b.tur === 'cek' ? 'Çek' : 'Senet'}</td><td>${b.yon === 'alinan' ? 'Alınan' : 'Verilen'}</td>
                   <td>${UI.esc(b.taraf)}${b.banka ? `<br><small>${UI.esc(b.banka)}</small>` : ''}</td><td>${UI.esc(b.belge_no || '')}</td>
-                  <td class="num">${UI.tl(b.tutar)}</td><td>${DURUM[b.durum]}${b.durum_tarihi ? `<br><small>${UI.esc(b.durum_tarihi)}</small>` : ''}</td>
+                  <td class="num">${UI.tl(b.tutar)}</td><td>${DURUM[b.durum]}${b.durum_tarihi ? `<br><small>${UI.tarih(b.durum_tarihi)}</small>` : ''}</td>
                   <td class="actions-col">${secenek}</td></tr>`;
               })
               .join('')

@@ -64,7 +64,7 @@
           h.length
             ? h
                 .map(
-                  (x) => `<tr><td>${UI.esc(x.tarih)}</td><td class="num">${sayi(x.isf)}</td><td class="num">${sayi(x.dsf)}</td>
+                  (x) => `<tr><td>${UI.tarih(x.tarih)}</td><td class="num">${sayi(x.isf)}</td><td class="num">${sayi(x.dsf)}</td>
                   <td class="num">${sayi(x.psf)} ${x.psf_yon === 'artis' ? '<span style="color:var(--danger)">▲</span>' : x.psf_yon === 'dusus' ? '<span style="color:var(--success)">▼</span>' : ''}</td>
                   <td class="num">${sayi(x.kf)}</td><td class="num">${sayi(x.ko)}</td><td class="num">${sayi(x.ff)}</td><td class="num">${x.ki == null ? '-' : '%' + x.ki}</td><td>${UI.esc(x.kaynak || '')}</td></tr>`
                 )

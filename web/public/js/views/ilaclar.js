@@ -37,7 +37,7 @@
         <td>${UI.esc(ilac.kategori || '-')}</td>
         <td class="num">${ilac.stok} ${stokRozeti}</td>
         <td class="num">${UI.tl(ilac.satis_fiyati)}</td>
-        <td class="nowrap">${UI.esc(ilac.en_yakin_skt || '-')}${ilac.aktif_parti_sayisi > 1 ? ` <span class="badge muted" title="Elde stoğu olan parti sayısı">${ilac.aktif_parti_sayisi} parti</span>` : ''}</td>
+        <td class="nowrap">${UI.tarih(ilac.en_yakin_skt)}${ilac.aktif_parti_sayisi > 1 ? ` <span class="badge muted" title="Elde stoğu olan parti sayısı">${ilac.aktif_parti_sayisi} parti</span>` : ''}</td>
         <td class="actions-col">${aksiyonlar}</td>
       </tr>
     `;
@@ -174,7 +174,7 @@
           .map(
             (p, idx) => `<tr>
               <td>${UI.esc(p.parti_no || '-')} ${idx === 0 ? '<span class="badge ok" title="Satışta ilk bu partiden düşülür">Sıradaki</span>' : ''}</td>
-              <td>${UI.esc(p.skt || '-')} ${partiSktRozeti(p.skt)}</td>
+              <td>${UI.tarih(p.skt)} ${partiSktRozeti(p.skt)}</td>
               <td class="num">${p.miktar} / ${p.giris_miktari}</td>
               <td>${UI.esc(p.kaynak || '-')}</td>
               <td>${UI.tarih(p.giris_tarihi)}</td>

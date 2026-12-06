@@ -98,7 +98,7 @@
                     <td class="actions-col">
                       <button class="secondary" data-action="duzenle" data-id="${k.id}">Düzenle</button>
                       ${k.id !== ctx.user.id ? `<button class="secondary" data-action="oturumlari-kapat" data-id="${k.id}">Oturumları kapat</button>` : ''}
-                      ${k.totp_aktif && k.id !== ctx.user.id ? `<button class="secondary" data-action="iki-adim" data-id="${k.id}" title="Telefonunu kaybeden kullanıcının iki adımlı girişini kapatır">🔐 2 adımı sıfırla</button>` : ''}
+                      ${k.totp_aktif && k.id !== ctx.user.id ? `<button class="secondary" data-action="iki-adim" data-id="${k.id}" title="Telefonunu kaybeden kullanıcının iki adımlı girişini kapatır">2 adımı sıfırla</button>` : ''}
                       ${k.id !== ctx.user.id ? `<button class="danger" data-action="sil" data-id="${k.id}">Sil</button>` : ''}
                     </td>
                   </tr>`

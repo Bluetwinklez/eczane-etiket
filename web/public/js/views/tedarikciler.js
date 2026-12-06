@@ -76,8 +76,8 @@
             c.acik_faturalar.length
               ? c.acik_faturalar
                   .map(
-                    (f) => `<tr><td>${UI.esc(f.belge_no || f.aciklama || '-')}</td><td>${f.belge_tarihi || '-'}</td>
-                      <td>${f.vade_tarihi || '-'} ${f.vade_tarihi && f.vade_tarihi < bugun ? '<span class="badge danger">Gecikti</span>' : ''}</td>
+                    (f) => `<tr><td>${UI.esc(f.belge_no || f.aciklama || '-')}</td><td>${UI.tarih(f.belge_tarihi)}</td>
+                      <td>${UI.tarih(f.vade_tarihi)} ${f.vade_tarihi && f.vade_tarihi < bugun ? '<span class="badge danger">Gecikti</span>' : ''}</td>
                       <td class="num">${UI.tl(f.tutar)}</td><td class="num">${UI.tl(f.kalan)}</td></tr>`
                   )
                   .join('')
@@ -188,7 +188,7 @@
               ? `<table><thead><tr><th>Vade</th><th>Tedarikçi</th><th>Belge</th><th class="num">Kalan</th></tr></thead><tbody>
                   ${v.liste
                     .map(
-                      (f) => `<tr><td>${f.vade} ${f.gecikmis ? '<span class="badge danger">Gecikti</span>' : ''}</td><td>${UI.esc(f.firma_adi)}</td>
+                      (f) => `<tr><td>${UI.tarih(f.vade)} ${f.gecikmis ? '<span class="badge danger">Gecikti</span>' : ''}</td><td>${UI.esc(f.firma_adi)}</td>
                         <td>${UI.esc(f.belge_no || f.aciklama || '-')}</td><td class="num">${UI.tl(f.kalan)}</td></tr>`
                     )
                     .join('')}</tbody></table>`

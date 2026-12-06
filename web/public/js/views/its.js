@@ -71,8 +71,8 @@
             document.getElementById('its-tbody').innerHTML = v.satirlar.length
               ? v.satirlar
                   .map(
-                    (s) => `<tr><td>${UI.esc(s.tarih)}</td><td><span class="badge ${ISLEM_ROZET[s.tip]}">${s.islem}</span></td><td>${UI.esc(s.ilac_adi || s.gtin)}</td>
-                      <td>${UI.esc(s.seri_no)}</td><td>${UI.esc(s.parti_no || '-')}</td><td>${UI.esc(s.skt || '-')}</td><td>${UI.esc(s.belge || '-')}</td></tr>`
+                    (s) => `<tr><td>${UI.tarih(s.tarih)}</td><td><span class="badge ${ISLEM_ROZET[s.tip]}">${s.islem}</span></td><td>${UI.esc(s.ilac_adi || s.gtin)}</td>
+                      <td>${UI.esc(s.seri_no)}</td><td>${UI.esc(s.parti_no || '-')}</td><td>${UI.tarih(s.skt)}</td><td>${UI.esc(s.belge || '-')}</td></tr>`
                   )
                   .join('')
               : '<tr><td colspan="7" class="empty-state">Kayıt yok. Satışta veya mal kabulde karekod okutunca burada görünür.</td></tr>';
