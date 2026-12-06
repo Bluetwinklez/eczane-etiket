@@ -341,6 +341,27 @@ function musteriAlanlari(govde, mevcut = {}) {
   if (hastaHatasi) return { hata: hastaHatasi };
   const limit = 'veresiye_limiti' in govde ? limitOku(govde.veresiye_limiti) : mevcut.veresiye_limiti ?? null;
   if (Number.isNaN(limit)) return { hata: 'Geçersiz veresiye limiti' };
+  // Metin alanlari: tur ve uzunluk (kart ekranlari ve etiketler tasmasin, sayi/nesne yazilmasin)
+  if (ad_soyad.trim().length > 120) return { hata: 'Ad soyad en fazla 120 karakter olabilir' };
+  for (const [alan, ad, sinir] of [['telefon', 'Telefon', 40], ['email', 'E-posta', 200], ['adres', 'Adres', 500], ['saglik_notu', 'Sağlık notu', 2000]]) {
+    const v = govde[alan];
+    if (v == null || v === '') continue;
+    if (typeof v !== 'string' || v.length > sinir) return { hata: `${ad} en fazla ${sinir} karakterlik metin olmalı` };
+  }
+  if (govde.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(govde.email.trim())) return { hata: 'E-posta adresi geçersiz' };
+  // TC: yalnizca yeni girilen ya da degistirilen deger denetlenir (baska programdan gelmis eski kayit duzenlenebilsin).
+  // Gecersiz TC'li karta sonradan satis yapilamiyordu; ayni TC ile ikinci kart da acilamaz.
+  let tc = govde.tc_no;
+  if (typeof tc === 'number' && Number.isSafeInteger(tc)) tc = String(tc);
+  if (tc != null && tc !== '') {
+    if (typeof tc !== 'string') return { hata: 'TC kimlik no 11 haneli olmalı' };
+    tc = tc.trim();
+    if (tc !== String(mevcut.tc_no ?? '')) {
+      if (!/^[1-9][0-9]{10}$/.test(tc)) return { hata: 'TC kimlik no 11 haneli olmalı (0 ile başlayamaz)' };
+      const ayni = db.prepare('SELECT id, ad_soyad FROM musteriler WHERE tc_no = ? AND id != ?').get(tc, mevcut.id ?? 0);
+      if (ayni) return { hata: `Bu TC kimlik no ile kayıtlı bir kart var: ${ayni.ad_soyad}. Yeni kart açmak yerine o kartı kullanın.`, kod: 409 };
+    }
+  }
   const riza = rizaHazirla(govde, mevcut);
   if (riza.hata) return riza;
   return {
@@ -348,7 +369,7 @@ function musteriAlanlari(govde, mevcut = {}) {
       ad_soyad: ad_soyad.trim(),
       telefon: govde.telefon || null,
       email: govde.email || null,
-      tc_no: govde.tc_no || null,
+      tc_no: tc || null,
       adres: govde.adres || null,
       saglik_notu: 'saglik_notu' in govde ? govde.saglik_notu || null : mevcut.saglik_notu ?? null,
       veresiye_limiti: limit,
@@ -364,8 +385,8 @@ function musteriAlanlari(govde, mevcut = {}) {
 }
 
 router.post('/', (req, res) => {
-  const { veri, hata } = musteriAlanlari(req.body);
-  if (hata) return res.status(400).json({ error: hata });
+  const { veri, hata, kod } = musteriAlanlari(req.body);
+  if (hata) return res.status(kod || 400).json({ error: hata });
   const kolonlar = Object.keys(veri);
   const info = db.prepare(`INSERT INTO musteriler (${kolonlar.join(', ')}) VALUES (${kolonlar.map(() => '?').join(', ')})`)
     .run(...Object.values(veri));
@@ -376,8 +397,8 @@ router.put('/:id', (req, res) => {
   const existing = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Müşteri bulunamadı' });
   if (existing.anonimlestirme_tarihi) return res.status(409).json({ error: 'Anonimleştirilen müşteri kartı düzenlenemez.' });
-  const { veri, hata } = musteriAlanlari(req.body, existing);
-  if (hata) return res.status(400).json({ error: hata });
+  const { veri, hata, kod } = musteriAlanlari(req.body, existing);
+  if (hata) return res.status(kod || 400).json({ error: hata });
   // Veresiye limitini yalnizca eczaci/yonetici degistirir (kasiyer kendi satisi icin limiti kaldiramasin)
   if (req.user.rol === 'kasiyer' && (veri.veresiye_limiti ?? null) !== (existing.veresiye_limiti ?? null)) {
     return res.status(403).json({ error: 'Veresiye limitini yalnızca eczacı veya yönetici değiştirebilir' });

@@ -191,3 +191,38 @@ test('takvimde olmayan tarih (2026-13-45, 2026-02-30) kabul edilmez', async () =
   assert.equal((await admin.post('/api/ilaclar/1/stok', { tip: 'giris', adet: 1, skt: '2030-02-30' })).status, 400);
   assert.equal((await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 1 }], recete_tarihi: '2026-13-01' })).status, 400);
 });
+
+test('musteri karti: gecersiz ya da tekrarli TC ve bozuk metin kabul edilmez; eski bozuk TCli karta satis yapilabilir', async () => {
+  const { db } = require('../server/db');
+  const yeni = (govde) => admin.post('/api/musteriler', govde);
+  for (const tc_no of ['abc', '12345', '01234567890', '123456789012', { a: 1 }, 1.5]) {
+    assert.equal((await yeni({ ad_soyad: 'TC Deneme', tc_no })).status, 400, JSON.stringify(tc_no));
+  }
+  const ilk = await yeni({ ad_soyad: 'Ayşe Örnek', tc_no: ' 10000000146 ' });
+  assert.equal(ilk.status, 201, JSON.stringify(ilk.data));
+  assert.equal(ilk.data.tc_no, '10000000146', 'bosluklar atilir');
+  const ayni = await yeni({ ad_soyad: 'Ayşe Ornek', tc_no: '10000000146' });
+  assert.equal(ayni.status, 409);
+  assert.match(ayni.data.error, /Ayşe Örnek/);
+  assert.equal((await yeni({ ad_soyad: 'Sayı TC', tc_no: 10000000146 })).status, 409, 'sayi olarak gelen TC de ayni sayilir');
+  const sayi = await yeni({ ad_soyad: 'Sayı TC', tc_no: 20000000292 });
+  assert.equal(sayi.status, 201);
+  assert.equal(sayi.data.tc_no, '20000000292', 'sayi metne cevrilir (".0" eklenmez)');
+  // Baska kartin TCsi guncellemeyle de alinamaz; kendi TCsi degismeden kart duzenlenebilir
+  assert.equal((await admin.put(`/api/musteriler/${sayi.data.id}`, { ad_soyad: 'Sayı TC', tc_no: '10000000146' })).status, 409);
+  assert.equal((await admin.put(`/api/musteriler/${ilk.data.id}`, { ad_soyad: 'Ayşe Örnek', tc_no: '10000000146', telefon: '0555 000 00 00' })).status, 200);
+
+  for (const govde of [{ ad_soyad: 'x'.repeat(121) }, { ad_soyad: 'A', telefon: { a: 1 } }, { ad_soyad: 'A', telefon: 'x'.repeat(41) }, { ad_soyad: 'A', email: 'degil' },
+    { ad_soyad: 'A', adres: 'x'.repeat(501) }, { ad_soyad: 'A', saglik_notu: ['x'] }]) {
+    assert.equal((await yeni(govde)).status, 400, JSON.stringify(govde).slice(0, 60));
+  }
+  assert.equal((await yeni({ ad_soyad: 'E Posta', email: 'hasta@ornek.com', adres: 'Örnek Mah. 1. Sk.' })).status, 201);
+
+  // Baska programdan gelmis bozuk TCli eski kart: duzenlenebilir ve o musteriye satis yapilabilir
+  const eski = Number(db.prepare("INSERT INTO musteriler (ad_soyad, tc_no) VALUES ('Eski Kayıt', 'TC-YOK')").run().lastInsertRowid);
+  assert.equal((await admin.put(`/api/musteriler/${eski}`, { ad_soyad: 'Eski Kayıt', tc_no: 'TC-YOK', telefon: '0212 000 00 00' })).status, 200, 'degismeyen eski TC engel olmaz');
+  const satis = await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 1 }], musteri_id: eski });
+  assert.equal(satis.status, 201, JSON.stringify(satis.data));
+  assert.equal(satis.data.hasta_tc ?? null, null, 'bozuk TC satisa yazilmaz');
+  assert.equal((await admin.put(`/api/musteriler/${eski}`, { ad_soyad: 'Eski Kayıt', tc_no: 'YENI-BOZUK' })).status, 400, 'yeni girilen TC denetlenir');
+});
