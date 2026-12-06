@@ -77,7 +77,11 @@ router.post('/', (req, res) => {
   const { yon, karsi_eczane, telefon, ilac_id, notlar } = req.body;
   const adet = Number(req.body.adet);
   if (!['alinan', 'verilen'].includes(yon)) return res.status(400).json({ error: 'Yön alınan veya verilen olmalı' });
-  if (!String(karsi_eczane || '').trim()) return res.status(400).json({ error: 'Karşı eczane adı zorunlu' });
+  if (typeof karsi_eczane !== 'string' || !karsi_eczane.trim() || karsi_eczane.length > 120) return res.status(400).json({ error: 'Karşı eczane adı zorunlu (en fazla 120 karakter)' });
+  if ((telefon != null && !((typeof telefon === 'string' || typeof telefon === 'number') && String(telefon).length <= 40)) ||
+      (notlar != null && (typeof notlar !== 'string' || notlar.length > 500))) {
+    return res.status(400).json({ error: 'Telefon ya da not geçersiz' });
+  }
   if (!Number.isInteger(adet) || adet < 1) return res.status(400).json({ error: 'Adet geçersiz' });
   const ilac = db.prepare('SELECT id, ad, barkod FROM ilaclar WHERE id = ?').get(ilac_id);
   if (!ilac) return res.status(404).json({ error: 'Ürün bulunamadı' });

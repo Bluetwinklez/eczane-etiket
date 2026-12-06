@@ -172,3 +172,21 @@ test('eşleştirme profili ve arka plan aktarımı dosya veritabanında güvenle
     rmSync(dizin, { force: true, recursive: true });
   }
 });
+
+test('stok uzerine yazilarak azaltilirsa partiler de azalir (parti toplami stokla ayni kalir)', async () => {
+  const { aktar } = require('../server/veriTasima');
+  const { db } = require('../server/db');
+  const ilac = db.prepare('SELECT i.id, i.barkod, s.stok FROM ilaclar i JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = 1 WHERE i.barkod IS NOT NULL AND s.stok >= 10 LIMIT 1').get();
+  const partiToplami = () => db.prepare('SELECT COALESCE(SUM(miktar), 0) AS n FROM ilac_partileri WHERE ilac_id = ? AND sube_id = 1').get(ilac.id).n;
+  const stok = () => db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(ilac.id).stok;
+  assert.equal(partiToplami(), ilac.stok, 'baslangicta uyumlu');
+  const calistir = (adet, uzerine) => aktar('urun', { satirlar: [[ilac.barkod, String(adet)]] }, { 0: 'barkod', 1: 'stok' }, { subeId: 1, kullaniciId: 1, stokUzerineYaz: uzerine, fiyatGuncelle: false });
+  calistir(ilac.stok - 7, true);
+  assert.equal(stok(), ilac.stok - 7);
+  assert.equal(partiToplami(), ilac.stok - 7, 'azaltmada partiler de duser');
+  calistir(ilac.stok + 4, true);
+  assert.equal(stok(), ilac.stok + 4);
+  assert.equal(partiToplami(), ilac.stok + 4, 'artirmada parti eklenir');
+  calistir(ilac.stok, true);
+  assert.equal(partiToplami(), ilac.stok);
+});

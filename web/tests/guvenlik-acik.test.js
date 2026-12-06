@@ -144,3 +144,34 @@ test('bozuk veri 500 yerine anlasilir hata doner; kullanilan tedarikci silinemez
   assert.equal(sil.status, 409);
   assert.match(sil.data.error, /kullanıldığı için/);
 });
+
+test('stok, transfer, emanet ve kasa hareketi: bozuk metin ya da olmayan sube sunucu hatasi vermez, kayit olusmaz', async () => {
+  const stokOnce = (await admin.get('/api/ilaclar/1')).data.stok;
+  const denemeler = [
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1, sube_id: 9999 }, 404],
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1, sube_id: 'abc' }, 404],
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1, aciklama: { a: 1 } }, 400],
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1, aciklama: 'x'.repeat(301) }, 400],
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1, parti_no: { a: 1 } }, 400],
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1, skt: 20300101 }, 400],
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1e15 }, 400],
+    ['post', '/api/ilaclar/1/stok', { tip: 'giris', adet: 1000001 }, 400],
+    ['post', '/api/transferler', { hedef_sube_id: 2, kalemler: [{ ilac_id: 1, adet: 1 }], aciklama: { a: 1 } }, 400],
+    ['post', '/api/transferler', { hedef_sube_id: 2, kalemler: [{ ilac_id: 1, adet: 1 }], aciklama: 'x'.repeat(301) }, 400],
+    ['post', '/api/emanetler', { yon: 'alinan', karsi_eczane: 'X', ilac_id: 1, adet: 1, telefon: { a: 1 } }, 400],
+    ['post', '/api/emanetler', { yon: 'alinan', karsi_eczane: 'X', ilac_id: 1, adet: 1, notlar: [1] }, 400],
+    ['post', '/api/emanetler', { yon: 'alinan', karsi_eczane: { a: 1 }, ilac_id: 1, adet: 1 }, 400],
+    ['post', '/api/kasa-kapanislari/hareketler', { tip: 'giris', tutar: 1, aciklama: { a: 1 } }, 400]
+  ];
+  for (const [yontem, yol, govde, beklenen] of denemeler) {
+    const r = await admin[yontem](yol, govde);
+    assert.equal(r.status, beklenen, `${yol} ${JSON.stringify(govde).slice(0, 80)} -> ${JSON.stringify(r.data)}`);
+  }
+  assert.equal((await admin.get('/api/ilaclar/1')).data.stok, stokOnce, 'reddedilen istekler stogu degistirmedi');
+  // Gecerli istekler calismaya devam eder
+  assert.equal((await admin.post('/api/ilaclar/1/stok', { tip: 'giris', adet: 2, aciklama: 'Sayım farkı', parti_no: 'GV1', skt: '2031-05-31' })).status, 200);
+  assert.equal((await admin.post('/api/ilaclar/1/stok', { tip: 'cikis', adet: 2, sube_id: 1 })).status, 200);
+  assert.equal((await admin.post('/api/kasa-kapanislari/hareketler', { tip: 'giris', tutar: 1, aciklama: 'Bozuk para' })).status, 201);
+  const emanet = await admin.post('/api/emanetler', { yon: 'alinan', karsi_eczane: 'Komşu Eczane', ilac_id: 1, adet: 1, telefon: '0212 000 00 00', notlar: 'yarın iade' });
+  assert.equal(emanet.status, 201, JSON.stringify(emanet.data));
+});

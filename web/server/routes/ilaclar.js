@@ -639,8 +639,16 @@ router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => {
   const subeId = req.user.rol === 'admin' && req.body.sube_id ? Number(req.body.sube_id) : req.user.sube_id;
   const { tip, adet, aciklama, parti_no, skt, parti_id } = req.body;
   const miktar = Number(adet);
-  if (!['giris', 'cikis'].includes(tip) || !Number.isInteger(miktar) || miktar <= 0) {
+  if (!['giris', 'cikis'].includes(tip) || !Number.isInteger(miktar) || miktar <= 0 || miktar > 1000000) {
     return res.status(400).json({ error: 'Geçersiz stok hareketi' });
+  }
+  if (!Number.isSafeInteger(subeId) || !db.prepare('SELECT 1 FROM subeler WHERE id = ?').get(subeId)) {
+    return res.status(404).json({ error: 'Şube bulunamadı' });
+  }
+  if ((aciklama != null && (typeof aciklama !== 'string' || aciklama.length > 300)) ||
+      (parti_no != null && !((typeof parti_no === 'string' || typeof parti_no === 'number') && String(parti_no).length <= 100)) ||
+      (skt != null && typeof skt !== 'string')) {
+    return res.status(400).json({ error: 'Açıklama, parti no ya da SKT geçersiz' });
   }
   if (skt && !/^\d{4}-\d{2}-\d{2}$/.test(skt)) {
     return res.status(400).json({ error: 'SKT YYYY-AA-GG formatında olmalı' });
