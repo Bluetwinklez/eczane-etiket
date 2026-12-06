@@ -322,6 +322,18 @@ test('Medula: eczane kodu olmadan canli/test acilmaz', async () => {
   assert.equal((await admin.put('/api/kamu/medula/ayar', { eczane_kodu: '' })).status, 400, 'canlidayken kod silinemez');
 });
 
+test('Medula: taninmayan yanit recete yok sayilmaz; sayisal harfler cozulur', () => {
+  const X = require('../server/kamu/xml');
+  for (const kotu of ['', '<html><body>Bakım</body></html>', '<S:Envelope><S:Body></S:Body></S:Envelope>']) {
+    assert.throws(() => medula.yanitiCoz(kotu), (e) => e.tur === 'baglanti' && /tanınmadı/.test(e.message));
+  }
+  // Bos gun gecerlidir
+  assert.deepEqual(medula.yanitiCoz('<a><gunlukStokBilgisiSorgulamaReturn><sonucKodu>0</sonucKodu></gunlukStokBilgisiSorgulamaReturn></a>').receteler, []);
+  assert.equal(X.deger('<a><b>&#350;&#252;kr&#xFC; &amp;#65; &lt;x&gt; &#0; &#xD800;</b></a>', 'b'), 'Şükrü &#65; <x> &#0; &#xD800;');
+  const v = medula.yanitiCoz('<gunlukStokBilgisiSorgulamaReturn><sonucKodu>0</sonucKodu><receteIlacListesi><receteNo>R1</receteNo><barkod>869</barkod><ilacAdi>&#304;la&#231;</ilacAdi></receteIlacListesi></gunlukStokBilgisiSorgulamaReturn>');
+  assert.equal(v.receteler[0].ilaclar[0].ad, 'İlaç');
+});
+
 test('Medula: kendiliginden alma gunun ilk turunda dunu de alir; hata ekrana yazilir, basarida silinir', async () => {
   const bos = '<x><gunlukStokBilgisiSorgulamaReturn><sonucKodu>0</sonucKodu><sonucMesaji>ok</sonucMesaji></gunlukStokBilgisiSorgulamaReturn></x>';
   const gunler = () => istekler.map((i) => /<receteSonIslemTarihi>([^<]+)</.exec(i.body)[1]);
@@ -348,6 +360,29 @@ test('Medula: kendiliginden alma gunun ilk turunda dunu de alir; hata ekrana yaz
     istekler = [];
     await medula.otomatikEsitle(1);
     assert.deepEqual(gunler(), [tr(yerelGun())], 'ayni gun icinde yalnizca bugun');
+
+    // Sunucu 4 gun kapali kaldi: son basarili gunden bugune kadar hepsi alinir
+    const { ayarYaz } = require('../server/db');
+    ayarYaz('kamu:medula-dun:1', yerelGun(-4));
+    istekler = [];
+    await medula.otomatikEsitle(1);
+    assert.deepEqual(gunler(), [-4, -3, -2, -1, 0].map((n) => tr(yerelGun(n))));
+    // Cok eski (ya da bozuk) kayit: en cok 7 gun geriye gidilir
+    assert.equal(medula.alinacakGunler('2020-01-01', yerelGun()).length, 8);
+    assert.deepEqual(medula.alinacakGunler('bozuk', yerelGun()), [yerelGun(-1), yerelGun()]);
+    assert.deepEqual(medula.alinacakGunler(null, yerelGun()), [yerelGun(-1), yerelGun()]);
+    assert.deepEqual(medula.alinacakGunler('2999-01-01', yerelGun()), [yerelGun(-1), yerelGun()], 'ilerideki tarih yok sayilir');
+
+    // Yarida kesilirse ilerleme saklanir: kalan gunler sonraki turda alinir
+    ayarYaz('kamu:medula-dun:1', yerelGun(-3));
+    istekler = [];
+    let sira = 0;
+    cevap = () => (++sira === 2 ? '<html><body>Bakim</body></html>' : bos);
+    await assert.rejects(medula.otomatikEsitle(1), /tanınmadı/);
+    assert.equal(ayarOku('kamu:medula-dun:1'), yerelGun(-3), 'ilk gun alindi, ikincide durdu');
+    d = (await admin.get('/api/kamu/durum')).data.medula;
+    assert.match(d.son_hata.mesaj, /tanınmadı/);
+    cevap = () => bos;
   } finally {
     delete process.env.MEDULA_KULLANICI;
     delete process.env.MEDULA_SIFRE;
