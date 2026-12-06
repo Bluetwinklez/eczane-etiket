@@ -4,8 +4,14 @@
 const kacis = (v) =>
   String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
+// Sayisal harf (&#350; ya da &#x15E;): servisler Turkce harfleri boyle gonderebilir. Gecersiz kod oldugu gibi kalir.
+const harf = (tam, onalti, onluk) => {
+  const n = onalti ? parseInt(onalti, 16) : Number(onluk);
+  const gecerli = n === 9 || n === 10 || n === 13 || (n >= 32 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff));
+  return gecerli ? String.fromCodePoint(n) : tam;
+};
 const coz = (v) =>
-  String(v).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  String(v).replace(/&#(?:[xX]([0-9a-fA-F]{1,6})|(\d{1,7}));/g, harf).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 
 // <tag>, <ns:tag> ya da <tag xmlns="..."> bloklarinin ic metinleri
 function bloklar(xml, etiket) {

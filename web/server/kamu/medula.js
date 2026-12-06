@@ -94,8 +94,13 @@ function varsaTutar(xml, alan) {
 }
 
 function yanitiCoz(xml) {
-  const kok = X.bloklar(xml, 'gunlukStokBilgisiSorgulamaReturn')[0] ?? xml;
+  const donus = X.bloklar(xml, 'gunlukStokBilgisiSorgulamaReturn')[0];
+  const kok = donus ?? xml;
   const sonucKodu = X.deger(kok, 'sonucKodu');
+  // Beklenen yanit degilse (bos govde, bakim sayfasi, baska bir servis) "recete yok" sayilmaz: hata verilir
+  if (donus === undefined && sonucKodu === null && !/<(?:[\w.-]+:)?recete(?:Listesi|IlacListesi|SilinenListesi)[\s>]/.test(String(xml))) {
+    throw new X.KamuHatasi('Medula yanıtı tanınmadı; reçeteler alınmadı. Servis bakımda olabilir, daha sonra tekrar denenecek', null, 'baglanti');
+  }
   if (sonucKodu && sonucKodu !== '0' && sonucKodu !== '0000') {
     throw new X.KamuHatasi('Medula: ' + (X.deger(kok, 'sonucMesaji') || 'sorgu hatalı (' + sonucKodu + ')'), sonucKodu);
   }
@@ -321,15 +326,30 @@ async function esitle(subeId, kullaniciId, tarih) {
 }
 
 // Zamanlayicinin cagirdigi esitleme: gunun recetelerini alir; gunun ilk basarili turunda dunu de alir
-// (aksam gec girilen ya da sunucu kapaliyken kacan receteler). Hata olursa ekranda gorunsun diye saklanir.
+// (aksam gec girilen receteler). Sunucu gunlerce kapali kaldiysa (tatil, ariza) son basarili gunden
+// bugune kadar, en cok 7 gun geriye alinir. Hata olursa ekranda gorunsun diye saklanir.
+const TELAFI_GUN = 7;
+function alinacakGunler(sonBasarili, bugun) {
+  if (sonBasarili === bugun) return [bugun];
+  const gunler = [];
+  for (let i = TELAFI_GUN; i >= 0; i--) {
+    const g = yerelGun(-i);
+    // Son basarili gun de yeniden alinir: o gun gec girilen receteler kacmasin (alinmis olanlar atlanir)
+    if (i <= 1 || (/^\d{4}-\d{2}-\d{2}$/.test(String(sonBasarili)) && g >= sonBasarili && sonBasarili < bugun)) gunler.push(g);
+  }
+  return gunler;
+}
 async function otomatikEsitle(subeId) {
   const bugun = yerelGun();
   const dunAnahtari = 'kamu:medula-dun:' + subeId;
-  const gunler = ayarOku(dunAnahtari) === bugun ? [bugun] : [yerelGun(-1), bugun];
+  const gunler = alinacakGunler(ayarOku(dunAnahtari), bugun);
   try {
     const sonuclar = [];
-    for (const g of gunler) sonuclar.push(await esitle(subeId, null, g));
-    ayarYaz(dunAnahtari, bugun);
+    for (const g of gunler) {
+      sonuclar.push(await esitle(subeId, null, g));
+      // Ilerleme gun gun saklanir: yarida kesilirse kalan gunler sonraki turda alinir
+      ayarYaz(dunAnahtari, g);
+    }
     return sonuclar;
   } catch (err) {
     ayarYaz('kamu:medula-hata:' + subeId, JSON.stringify({ zaman: new Date().toISOString(), mesaj: String(err.message).slice(0, 300) }));
@@ -345,4 +365,4 @@ function sonEsitleme(subeId) {
   }
 }
 
-module.exports = { ADRESLER, ayarlar, ayarKaydet, durum, gunlukReceteler, yanitiCoz, aktar, esitle, sonEsitleme, RECETE_TURU, otomatikEsitle };
+module.exports = { ADRESLER, ayarlar, ayarKaydet, durum, gunlukReceteler, yanitiCoz, aktar, esitle, sonEsitleme, RECETE_TURU, otomatikEsitle, alinacakGunler };
