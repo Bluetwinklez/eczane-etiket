@@ -197,6 +197,7 @@ async function gonder(subeId) {
       `UPDATE its_bildirimleri SET durum = 'hata', uyari_kodu = ?, son_hata = ?, deneme = MIN(deneme + 1, ${EN_COK_DENEME - 1}),
          gonderim = datetime('now'), sonraki_deneme = ? WHERE id = ?`
     );
+    const belirsizYap = db.prepare('UPDATE its_bildirimleri SET belirsiz = 1 WHERE id = ?');
     const sonra = (dk) => new Date(Date.now() + dk * 60000).toISOString().replace('T', ' ').slice(0, 19);
     for (const tumGrup of gruplar) {
       const grup = tumGrup.filter((u) => !eskisiBekliyor(u));
@@ -228,7 +229,11 @@ async function gonder(subeId) {
           } else {
             ozet.hatali++;
             // Urun bazli red: tekrar denemek ise yaramaz; eczaci kontrol eder
-            isaretle.run('reddedildi', kod, kod ? KODLAR[kod] || 'İTS uyarı kodu ' + kod : 'Yanıtta bu ürün yok', sonuc.bildirim_no, null, u.id);
+            // Onceki denemede yanit alinamadiysa bildirim ITS'ye o zaman ulasmis olabilir: bu red "zaten bildirildi"
+            // anlamina gelebilir. Kod tahmin edilmez; eczaciya ITS ekranindan bakmasi soylenir.
+            const neden = kod ? KODLAR[kod] || 'İTS uyarı kodu ' + kod : 'Yanıtta bu ürün yok';
+            const not = u.belirsiz ? ' — Önceki denemede İTS yanıt vermemişti; bildirim o sırada ulaşmış olabilir. İTS ekranından kutunun durumuna bakın.' : '';
+            isaretle.run('reddedildi', kod, (neden + not).slice(0, 300), sonuc.bildirim_no, null, u.id);
           }
         }
       } catch (err) {
@@ -239,6 +244,8 @@ async function gonder(subeId) {
           // Artan bekleme ile tekrar denenir (5, 15, 45 dk...); gecici hatada en fazla 60 dk
           const dk = 5 * Math.pow(3, u.deneme);
           const mesaj = String(err.message).slice(0, 300);
+          // Istek gitmis ama yanit gelmemis olabilir: sonraki red buna gore aciklanir
+          if (err.tur === 'baglanti') belirsizYap.run(u.id);
           if (gecici) ertele.run(err.kod || null, mesaj, sonra(Math.min(dk, 60)), u.id);
           else isaretle.run('hata', err.kod || null, mesaj, null, sonra(dk), u.id);
         }

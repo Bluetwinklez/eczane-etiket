@@ -1324,6 +1324,8 @@ sutunEkleGerekirse('medula_receteler', 'kamu_fiyat_farki', 'REAL');
 sutunEkleGerekirse('satis_kalemleri', 'kamu_fiyati', 'REAL');
 sutunEkleGerekirse('medula_receteler', 'donem_id', 'INTEGER REFERENCES sgk_donemleri(id) ON DELETE SET NULL');
 sutunEkleGerekirse('its_bildirimleri', 'deneme_kaydi', 'INTEGER NOT NULL DEFAULT 0');
+// Istek gonderildi ama yanit alinamadi (zaman asimi, baglanti koptu): bildirim ITS'ye ulasmis olabilir
+sutunEkleGerekirse('its_bildirimleri', 'belirsiz', 'INTEGER NOT NULL DEFAULT 0');
 
 sutunEkleGerekirse('ilaclar', 'guncelleme', 'TEXT');
 sutunEkleGerekirse('satislar', 'cevrimdisi_ozet', 'TEXT');
