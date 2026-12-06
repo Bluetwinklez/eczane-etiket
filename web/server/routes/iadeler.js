@@ -87,12 +87,24 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'İade edilecek kalem seçin' });
   }
 
+  if (neden != null && (typeof neden !== 'string' || neden.length > 500)) {
+    return res.status(400).json({ error: 'İade nedeni en fazla 500 karakterlik metin olmalı' });
+  }
+
   const mevcutKalemler = iadeEdilebilirKalemler(satis);
-  const secilen = [];
+  // Ayni kalem istekte birden fazla kez gelirse adetler toplanir: her satir tek tek sinirin altinda kalip
+  // toplamda satilandan fazlasi iade edilemesin
+  const istenen = new Map();
   for (const k of kalemler) {
+    if (!k || typeof k !== 'object') return res.status(400).json({ error: 'Geçersiz iade kalemi' });
     const adet = Number(k.adet);
     if (!Number.isInteger(adet) || adet <= 0) continue;
-    const kalem = mevcutKalemler.find((m) => m.id === Number(k.satis_kalem_id));
+    const kalemId = Number(k.satis_kalem_id);
+    istenen.set(kalemId, (istenen.get(kalemId) || 0) + adet);
+  }
+  const secilen = [];
+  for (const [kalemId, adet] of istenen) {
+    const kalem = mevcutKalemler.find((m) => m.id === kalemId);
     if (!kalem) return res.status(400).json({ error: 'Kalem bu satışa ait değil' });
     if (adet > kalem.iade_edilebilir_adet) {
       return res.status(400).json({ error: `${kalem.ilac_adi}: en fazla ${kalem.iade_edilebilir_adet} adet iade edilebilir` });

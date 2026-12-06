@@ -90,3 +90,25 @@ test('kar-zarar ve iade raporlari iadeleri gosterir', async () => {
   assert.ok(rapor.length >= 4);
   assert.ok(rapor.some((r) => r.stoga_alindi === 'Hayir'));
 });
+
+test('ayni kalem istekte iki kez gelirse adetler toplanir: satilandan fazlasi iade edilemez', async () => {
+  const stok = async () => (await admin.get('/api/ilaclar/1')).data.stok;
+  const once = await stok();
+  const satis = (await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 3 }] })).data;
+  const kalem = satis.kalemler[0].id;
+  const fazla = await admin.post('/api/iadeler', { satis_id: satis.id, kalemler: [{ satis_kalem_id: kalem, adet: 2 }, { satis_kalem_id: kalem, adet: 2 }] });
+  assert.equal(fazla.status, 400, JSON.stringify(fazla.data));
+  assert.equal(await stok(), once - 3, 'reddedilen iade stogu degistirmez');
+  // Toplami siniri asmayan tekrar kabul edilir ve tek kalem olarak yazilir
+  const tamam = await admin.post('/api/iadeler', { satis_id: satis.id, kalemler: [{ satis_kalem_id: kalem, adet: 1 }, { satis_kalem_id: kalem, adet: 2 }] });
+  assert.equal(tamam.status, 201, JSON.stringify(tamam.data));
+  assert.equal(tamam.data.kalemler.length, 1);
+  assert.equal(tamam.data.kalemler[0].adet, 3);
+  assert.equal(tamam.data.toplam_tutar, satis.toplam_tutar, 'iade tutari satis tutarini asmaz');
+  assert.equal(await stok(), once);
+  // Bozuk kalem ve bozuk neden programi cokertmez
+  for (const govde of [{ kalemler: [null] }, { kalemler: ['x'] }, { kalemler: [{ satis_kalem_id: kalem, adet: 1 }], neden: { a: 1 } }, { kalemler: [{ satis_kalem_id: kalem, adet: 1 }], neden: 'x'.repeat(501) }]) {
+    const r = await admin.post('/api/iadeler', { satis_id: satis.id, ...govde });
+    assert.equal(r.status, 400, JSON.stringify(govde));
+  }
+});
