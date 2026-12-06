@@ -409,3 +409,39 @@ test('Medula: tek bozuk recete digerlerini engellemez; kendisi geri alinir ve bi
     await admin.put('/api/kamu/medula/ayar', { mod: 'kapali' });
   }
 });
+
+test('ITS: yanit kaybolduktan sonra gelen red, bildirimin ulasmis olabilecegini soyler', async () => {
+  its.ayarKaydet(1, {
+    mod: 'canli', gln: '8680001000001', elden_gln: '0869000000000',
+    adresler: { deaktivasyon: 'https://its2.saglik.gov.tr/Deaktivasyon' }
+  });
+  process.env.ITS_KULLANICI = 'e';
+  process.env.ITS_SIFRE = 's';
+  try {
+    temizle();
+    const a = ekle('YK1');
+    // 1. deneme: istek gitti, yanit gelmedi
+    cevap = () => {
+      throw Object.assign(new Error('zaman'), { name: 'TimeoutError' });
+    };
+    await its.gonder(1);
+    assert.equal(satir(a).durum, 'hata');
+    assert.equal(satir(a).belirsiz, 1);
+    // 2. deneme: ITS urunu reddediyor
+    simdiDene();
+    cevap = (url, s) => itsCevabi(seriler(s.body), '10219');
+    await its.gonder(1);
+    assert.equal(satir(a).durum, 'reddedildi');
+    assert.match(satir(a).son_hata, /ulaşmış olabilir/);
+
+    // Yanit kaybi yasanmayan kutuda bu not yok
+    const b = ekle('YK2');
+    await its.gonder(1);
+    assert.equal(satir(b).durum, 'reddedildi');
+    assert.doesNotMatch(satir(b).son_hata, /ulaşmış olabilir/);
+  } finally {
+    delete process.env.ITS_KULLANICI;
+    delete process.env.ITS_SIFRE;
+    its.ayarKaydet(1, { mod: 'kapali' });
+  }
+});
