@@ -191,9 +191,12 @@ function gostergeyiTasi(hedef, animasyonlu) {
   const hareketAz = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!animasyonlu || hareketAz || !eskiBoy || eskiUst === ust) {
     delete gosterge.dataset.faz;
+    nav.classList.remove('hap-kayiyor');
     gosterge.style.top = ust + 'px';
     gosterge.style.height = boy + 'px';
   } else {
+    // Kayarken secili ogenin kendi zemini kalkar (hap gorunsun); bitince geri gelir
+    nav.classList.add('hap-kayiyor');
     const bas = Math.min(eskiUst, ust);
     const son = Math.max(eskiUst + eskiBoy, ust + boy);
     gosterge.dataset.faz = 'uzat';
@@ -204,6 +207,10 @@ function gostergeyiTasi(hedef, animasyonlu) {
       gosterge.dataset.faz = 'otur';
       gosterge.style.top = hedef.offsetTop + 'px';
       gosterge.style.height = hedef.offsetHeight + 'px';
+      gostergeZamanlayici = setTimeout(() => {
+        delete gosterge.dataset.faz;
+        nav.classList.remove('hap-kayiyor');
+      }, 440);
     }, 150);
   }
   gostergeIzle(nav, hedef);

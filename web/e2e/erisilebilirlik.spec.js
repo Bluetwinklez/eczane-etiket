@@ -99,6 +99,54 @@ test('ekran değiştiğinde geç gelen yedek ayarı yanıtı yeni sayfayı etkil
   }
 });
 
+test('menü seçilince yazı ve zemin aynı anda değişir (arada okunmaz renk görünmez)', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base);
+  await expect(page.locator('#content .card').first()).toBeVisible();
+  for (const ekran of ['ilaclar', 'raporlar']) {
+    await page.locator(`#nav a[data-key="${ekran}"]`).hover();
+    // Tıklamadan sonra 600 ms boyunca her fırsatta seçili ögenin yazı ve zemin rengi okunur
+    const renkler = await page.evaluate(async (key) => {
+      const a = globalThis.document.querySelector(`#nav a[data-key="${key}"]`);
+      const gorulen = new Set();
+      const al = () => {
+        if (!a.classList.contains('active')) return;
+        gorulen.add(globalThis.getComputedStyle(a.querySelector('span')).color + ' / ' + globalThis.getComputedStyle(a).backgroundColor);
+      };
+      const gozcu = new globalThis.MutationObserver(al);
+      gozcu.observe(a, { attributes: true });
+      a.click();
+      const bitis = globalThis.performance.now() + 600;
+      await new Promise((bitti) => {
+        const dongu = () => {
+          al();
+          if (globalThis.performance.now() < bitis) globalThis.setTimeout(dongu, 0);
+          else bitti();
+        };
+        dongu();
+      });
+      gozcu.disconnect();
+      return [...gorulen];
+    }, ekran);
+    expect(renkler, ekran).toHaveLength(1);
+  }
+});
+
+test('klasik görünümde seçili menü ögesi kendi zeminini taşır', async ({ page, eczam }) => {
+  await page.addInitScript(() => globalThis.localStorage.setItem('eczanem-tasarim', 'klasik'));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base);
+  await page.locator('#nav a[data-key="raporlar"]').click();
+  await expect(page.locator('#rapor-tip')).toBeVisible();
+  // İşaret (hap) yanlış yere düşse bile yazının altında zemin kalır
+  await expect.poll(() => page.evaluate(() => {
+    const g = globalThis.document.querySelector('#nav .nav-gosterge');
+    g.style.top = '0px';
+    g.style.height = '0px';
+    return globalThis.getComputedStyle(globalThis.document.querySelector('#nav a.active')).backgroundImage;
+  })).toMatch(/gradient/);
+});
+
 test('menü sonradan boyut değiştirirse seçili işaret seçili ögenin altında kalır', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base);
