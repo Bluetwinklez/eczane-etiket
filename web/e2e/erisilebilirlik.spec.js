@@ -7,7 +7,9 @@ async function ihlalOlmamali(page, alan) {
   const tarama = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']);
   if (alan) tarama.include(alan);
   const { violations } = await tarama.analyze();
-  expect(violations.map((v) => ({ id: v.id, alan: v.nodes.map((n) => n.target) }))).toEqual([]);
+  // Hata olursa tarayicinin gordugu renkler ve oran da yazilir (yalnizca secici yetmiyor: neden okunmadigi gorunsun)
+  const olcum = (n) => n.any.map((k) => k.data).filter((d) => d && d.contrastRatio).map((d) => `${d.fgColor} / ${d.bgColor} = ${d.contrastRatio}`);
+  expect(violations.map((v) => ({ id: v.id, alan: v.nodes.map((n) => n.target), olcum: v.nodes.flatMap(olcum) }))).toEqual([]);
 }
 
 test('giriş, ana sayfa, kasa, katalog ve raporlar erişilebilirlik taramasından geçer', async ({ page, eczam }) => {
