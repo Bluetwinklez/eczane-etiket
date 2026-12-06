@@ -62,14 +62,50 @@ test('sayim: fazla ve eksik farklari stoga ve partilere islenir, sayilmayanlara 
   assert.equal((await admin.put(`/api/sayimlar/${s.id}/kalemler`, { ilac_id: a.id, sayilan: 1 })).status, 400, 'kapali sayim');
 });
 
-test('fark tamamlama anindaki stoga gore hesaplanir (arada satis olursa)', async () => {
-  const s = (await admin.post('/api/sayimlar', {})).data;
-  const urun = (await admin.get('/api/ilaclar/1')).data;
-  await admin.put(`/api/sayimlar/${s.id}/kalemler`, { ilac_id: 1, sayilan: urun.stok - 2 });
+test('sayildiktan sonraki satis ve giris hesaba katilir: satilan kutu stoga geri eklenmez, eksik gizlenmez', async () => {
+  const stok = async (id) => (await admin.get(`/api/ilaclar/${id}`)).data.stok;
+  const urun = async (sayimId, id) => (await admin.get(`/api/sayimlar/${sayimId}`)).data.urunler.find((u) => u.id === id);
+
+  // 1) Raf tam sayildi, sonra 3 kutu satildi: stok sayilana geri cekilmez
+  let s = (await admin.post('/api/sayimlar', {})).data;
+  const bas = await stok(1);
+  await admin.put(`/api/sayimlar/${s.id}/kalemler`, { ilac_id: 1, sayilan: bas });
+  await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 3 }] });
+  let u = await urun(s.id, 1);
+  assert.equal(u.sonraki, -3, 'acik sayimda sonraki hareket gorunur');
+  assert.equal(u.fark, 0, 'sayimdan sonraki satis fark sayilmaz');
+  assert.equal((await admin.post(`/api/sayimlar/${s.id}/tamamla`, {})).status, 200);
+  assert.equal(await stok(1), bas - 3, 'satilan kutular stoga geri eklenmedi');
+  assert.equal(await partiToplami(1), bas - 3, 'partiler stokla uyumlu');
+  u = await urun(s.id, 1);
+  assert.equal(u.fark, 0);
+  assert.equal(u.sonraki, -3, 'kapanista kaydedilir');
+
+  // 2) Rafta 2 kutu eksik sayildi, sonra 2 kutu satildi: eksik gizlenmez
+  s = (await admin.post('/api/sayimlar', {})).data;
+  const once = await stok(1);
+  await admin.put(`/api/sayimlar/${s.id}/kalemler`, { ilac_id: 1, sayilan: once - 2 });
   await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 2 }] });
+  assert.equal((await urun(s.id, 1)).fark, -2);
   await admin.post(`/api/sayimlar/${s.id}/tamamla`, {});
-  const sonuc = (await admin.get(`/api/sayimlar/${s.id}`)).data;
-  assert.equal(sonuc.urunler.find((u) => u.id === 1).fark, 0, 'satis sonrasi stok sayilanla esit');
+  assert.equal(await stok(1), once - 4, 'eksik 2 + satilan 2');
+  assert.equal((await urun(s.id, 1)).fark, -2, 'eksik kayda gecer');
+
+  // 3) Satis sayimdan once olduysa ek duzeltme yok; sayildiktan sonraki stok girisi eklenir
+  s = (await admin.post('/api/sayimlar', {})).data;
+  await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 1 }] });
+  const raf = await stok(1);
+  await admin.put(`/api/sayimlar/${s.id}/kalemler`, { ilac_id: 1, sayilan: raf });
+  assert.equal((await urun(s.id, 1)).sonraki, 0);
+  await admin.post('/api/ilaclar/1/stok', { tip: 'giris', adet: 5, parti_no: 'SY1', skt: '2031-01-31' });
+  assert.equal((await urun(s.id, 1)).sonraki, 5);
+  // Yeniden sayilirsa sonraki hareket sifirlanir
+  await admin.put(`/api/sayimlar/${s.id}/kalemler`, { ilac_id: 1, sayilan: raf + 5 });
+  assert.equal((await urun(s.id, 1)).sonraki, 0);
+  await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 1 }] });
+  await admin.post(`/api/sayimlar/${s.id}/tamamla`, {});
+  assert.equal(await stok(1), raf + 4);
+  assert.equal((await urun(s.id, 1)).fark, 0);
 });
 
 test('bos sayim tamamlanamaz, iptal edilebilir', async () => {

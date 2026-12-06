@@ -9,8 +9,10 @@
 
   function farkHucre(u) {
     if (u.fark == null) return '<span class="badge muted">Sayılmadı</span>';
-    if (u.fark === 0) return '<span class="badge ok">Eşit</span>';
-    return `<span class="badge ${u.fark > 0 ? 'warn' : 'danger'}">${u.fark > 0 ? '+' : ''}${u.fark}</span>`;
+    // Urun sayildiktan sonra satis ya da giris olduysa fark buna gore duzeltilmistir; kullaniciya gosterilir
+    const sonra = u.sonraki ? ` <small class="muted" title="Bu ürün sayıldıktan sonraki satış ve girişler farka dahil edildi">sayımdan sonra ${u.sonraki > 0 ? '+' : ''}${Number(u.sonraki)}</small>` : '';
+    if (u.fark === 0) return '<span class="badge ok">Eşit</span>' + sonra;
+    return `<span class="badge ${u.fark > 0 ? 'warn' : 'danger'}">${u.fark > 0 ? '+' : ''}${u.fark}</span>` + sonra;
   }
 
   function kapsamMetni(kapsam) {
@@ -122,6 +124,8 @@
     };
 
     const satiriGuncelle = (u) => {
+      // Yeni sayilan adet o anki rafi gosterir: sonraki hareket sifirdan baslar
+      u.sonraki = 0;
       u.fark = u.sayilan == null ? null : u.sayilan - u.sistem_stok;
       const tr = container.querySelector(`tr[data-satir="${u.id}"]`);
       if (tr) {
@@ -235,7 +239,7 @@
 
     document.getElementById('sayim-tamamla').addEventListener('click', async () => {
       const { sayilan_urun, fazla, eksik } = s.ozet;
-      if (!window.confirm(`${sayilan_urun} ürün sayıldı, ${fazla + eksik} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek. Onaylıyor musunuz?`)) return;
+      if (!window.confirm(`${sayilan_urun} ürün sayıldı, ${fazla + eksik} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek (sayımdan sonraki satış ve girişler hesaba katılır). Onaylıyor musunuz?`)) return;
       try {
         await Api.post(`/api/sayimlar/${s.id}/tamamla`, {});
         UI.toast('Sayım tamamlandı, stoklar düzeltildi', 'success');
