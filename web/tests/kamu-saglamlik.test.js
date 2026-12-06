@@ -445,6 +445,63 @@ test('Medula: tek bozuk recete digerlerini engellemez; kendisi geri alinir ve bi
   }
 });
 
+test('ITS: istek yoldayken kayit isaretlidir (program kapanirsa iz kalir); kesin yanitta isaret kalkar', async () => {
+  its.ayarKaydet(1, {
+    mod: 'canli', gln: '8680001000001', elden_gln: '0869000000000',
+    adresler: { deaktivasyon: 'https://its2.saglik.gov.tr/Deaktivasyon' }
+  });
+  process.env.ITS_KULLANICI = 'e';
+  process.env.ITS_SIFRE = 's';
+  try {
+    temizle();
+    const a = ekle('YL1');
+    let yoldayken = null;
+    cevap = (url, s) => {
+      yoldayken = satir(a).belirsiz;
+      return itsCevabi(seriler(s.body));
+    };
+    await its.gonder(1);
+    assert.equal(yoldayken, 1, 'istek gonderilirken isaretli');
+    assert.equal(satir(a).durum, 'gonderildi');
+    assert.equal(satir(a).belirsiz, 0);
+
+    // Program istek yoldayken kapandi: kayit "bekliyor + isaretli" kalir; sonraki red aciklamali olur
+    const b = ekle('YL2');
+    db.prepare('UPDATE its_bildirimleri SET belirsiz = 1 WHERE id = ?').run(b);
+    cevap = (url, s) => itsCevabi(seriler(s.body), '10219');
+    await its.gonder(1);
+    assert.equal(satir(b).durum, 'reddedildi');
+    assert.match(satir(b).son_hata, /ulaşmış olabilir/);
+    assert.equal(satir(b).belirsiz, 0, 'kesin yanittan sonra isaret kalkar');
+
+    // Servis hata yaniti (Fault) verdi: bildirim islenmedi, isaret kalmaz
+    const c = ekle('YL3');
+    cevap = () => ({ status: 500, govde: '<S:Envelope><S:Body><S:Fault><faultstring>Hata</faultstring></S:Fault></S:Body></S:Envelope>' });
+    await its.gonder(1);
+    assert.equal(satir(c).durum, 'hata');
+    assert.equal(satir(c).belirsiz, 0);
+
+    // Anlasilmayan yanit (ara sunucu sayfasi): bildirim ulasmis olabilir, isaret kalir
+    const e = ekle('YL5');
+    cevap = () => '<html><body>Tamam</body></html>';
+    await its.gonder(1);
+    assert.equal(satir(e).durum, 'hata');
+    assert.equal(satir(e).belirsiz, 1);
+
+    // Ayar eksikse istek hic gitmez: isaret konmaz
+    temizle();
+    delete process.env.ITS_SIFRE;
+    const d = ekle('YL4');
+    await its.gonder(1);
+    assert.equal(satir(d).belirsiz, 0);
+  } finally {
+    delete process.env.ITS_KULLANICI;
+    delete process.env.ITS_SIFRE;
+    temizle();
+    its.ayarKaydet(1, { mod: 'kapali' });
+  }
+});
+
 test('ITS: yanit kaybolduktan sonra gelen red, bildirimin ulasmis olabilecegini soyler', async () => {
   its.ayarKaydet(1, {
     mod: 'canli', gln: '8680001000001', elden_gln: '0869000000000',
