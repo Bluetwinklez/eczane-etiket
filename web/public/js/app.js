@@ -215,7 +215,9 @@ function gostergeyiTasi(hedef, animasyonlu) {
   }
   gostergeIzle(nav, hedef);
   const navKutu = nav.getBoundingClientRect(), ogeKutu = hedef.getBoundingClientRect();
-  if (ogeKutu.top < navKutu.top || ogeKutu.bottom > navKutu.bottom) hedef.scrollIntoView({ block: 'nearest' });
+  // Kenara yapisik kalmasin (CSS scroll-margin kadar pay): altta/ustte baska ogeler oldugu gorunsun
+  const pay = 40;
+  if (ogeKutu.top < navKutu.top + pay || ogeKutu.bottom > navKutu.bottom - pay) hedef.scrollIntoView({ block: 'nearest' });
 }
 
 function gostergeyiYenile() {
