@@ -75,7 +75,8 @@
     background: linear-gradient(120deg, #ff9a5c 0%, #f26b1d 55%, #e2551a 100%);
     box-shadow: 0 8px 24px rgba(242, 107, 29, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   }
-  :root[data-tasarim="cam"] .sidebar a.active, :root[data-tasarim="cam"] .sidebar a.active:hover { background: transparent; color: #fff; transform: none; }
+  :root[data-tasarim="cam"] .sidebar a.active, :root[data-tasarim="cam"] .sidebar a.active:hover { background: linear-gradient(120deg, #ff9a5c 0%, #f26b1d 55%, #e2551a 100%); color: #fff; transform: none; }
+  :root[data-tasarim="cam"] .sidebar nav.hap-kayiyor a.active, :root[data-tasarim="cam"] .sidebar nav.hap-kayiyor a.active:hover { background: transparent; }
   :root[data-tasarim="cam"] .sidebar a.active svg { color: #fff; }
 }
 
