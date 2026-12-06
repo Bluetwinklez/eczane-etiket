@@ -36,13 +36,13 @@ test('gecerli ayarlar uyari vermez; ornek dosyadaki ornek degerler gecerlidir', 
   assert.deepEqual(denetle({}), []);
   assert.deepEqual(denetle({
     PORT: '3000', ECZANEM_SAAT_FARKI: '3', MEDULA_KULLANICI: 'a', MEDULA_SIFRE: 'b', ITS_KULLANICI_2: 'a', ITS_SIFRE_2: 'b',
-    SMS_SAGLAYICI: 'netgsm', NETGSM_KULLANICI: 'a', NETGSM_SIFRE: 'b', NETGSM_BASLIK: 'c', ECZAM_DEPO_KIMLIK_SELCUK_SIFRE: 'x',
+    SMS_SAGLAYICI: 'netgsm', NETGSM_KULLANICI: 'a', NETGSM_SIFRE: 'b', NETGSM_BASLIK: 'ECZANE', ECZAM_DEPO_KIMLIK_SELCUK_SIFRE: 'x',
     PATH: '/usr/bin', SMTP_PORT: '', ECZAM_YEDEK_SIFRESI: 'uzun-bir-sifre'
   }), []);
   const ornek = fs.readFileSync(path.join(__dirname, '..', '.env.example'), 'utf8');
   const degerler = Object.fromEntries([...ornek.matchAll(/^#([A-Z][A-Z0-9_]*)=(.+)$/gm)].map((m) => [m[1], m[2]]));
   assert.ok(Object.keys(degerler).length >= 10);
-  assert.deepEqual(denetle({ ...degerler, NETGSM_KULLANICI: 'a', NETGSM_SIFRE: 'b', NETGSM_BASLIK: 'c' }), []);
+  assert.deepEqual(denetle({ ...degerler, NETGSM_KULLANICI: 'a', NETGSM_SIFRE: 'b', NETGSM_BASLIK: 'ECZANE' }), []);
 });
 
 test('yazim hatasi, gecersiz deger ve yarim ayar uyari verir; uyarida deger gecmez', () => {

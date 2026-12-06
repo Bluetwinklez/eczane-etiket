@@ -26,10 +26,11 @@ function ayarlar(subeId) {
   }
   return {
     mod: ['kapali', 'deneme', 'canli'].includes(a.mod) ? a.mod : 'kapali',
-    gln: a.gln || '',
-    elden_gln: a.elden_gln || '',
-    adresler: Object.fromEntries(Object.keys(SERVISLER).map((t) => [t, (a.adresler && a.adresler[t]) || ''])),
-    bildirimler: { alim: true, satis: true, satis_iptal: true, ...(a.bildirimler || {}) }
+    // Kayit bozuksa (elle degistirilmis veri, eski yedek) yanlis tipteki deger istege yazilmaz: alan bos sayilir
+    gln: typeof a.gln === 'string' && GLN.test(a.gln) ? a.gln : '',
+    elden_gln: typeof a.elden_gln === 'string' && GLN.test(a.elden_gln) ? a.elden_gln : '',
+    adresler: Object.fromEntries(Object.keys(SERVISLER).map((t) => [t, a.adresler && typeof a.adresler[t] === 'string' ? a.adresler[t] : ''])),
+    bildirimler: Object.fromEntries(['alim', 'satis', 'satis_iptal'].map((t) => [t, !(a.bildirimler && a.bildirimler[t] === false)]))
   };
 }
 const GLN = /^\d{13}$/;
@@ -159,9 +160,25 @@ async function gonder(subeId) {
     const a = ayarlar(subeId);
     if (a.mod === 'kapali') return ozet;
     const bekleyen = db.prepare(
-      `SELECT * FROM its_bildirimleri WHERE sube_id = ? AND durum IN ('bekliyor', 'hata') AND deneme < ${EN_COK_DENEME}
-       AND deneme_kaydi = ? AND (sonraki_deneme IS NULL OR sonraki_deneme <= datetime('now')) ORDER BY id LIMIT 500`
+      // Kutu basina sira korunur: ayni kutunun daha eski bir bildirimi hala gonderilemediyse (beklemede ya da takili)
+      // sonraki bildirimi (ornegin satisin iptali) one gecmez; yoksa ITS iptali reddeder, satis sonradan gecer
+      // ve kutu ITS'de satilmis kalir.
+      `SELECT * FROM its_bildirimleri b WHERE sube_id = ? AND durum IN ('bekliyor', 'hata') AND deneme < ${EN_COK_DENEME}
+       AND deneme_kaydi = ? AND (sonraki_deneme IS NULL OR sonraki_deneme <= datetime('now'))
+       AND NOT EXISTS (SELECT 1 FROM its_bildirimleri o WHERE o.sube_id = b.sube_id AND o.gtin = b.gtin AND o.seri_no = b.seri_no
+         AND o.id < b.id AND o.deneme_kaydi = b.deneme_kaydi AND o.durum IN ('bekliyor', 'hata')
+         AND (o.deneme >= ${EN_COK_DENEME} OR o.sonraki_deneme > datetime('now')))
+       ORDER BY id LIMIT 500`
     ).all(subeId, a.mod === 'deneme' ? 1 : 0);
+    const kutu = (u) => `${u.gtin}|${u.seri_no}`;
+    // Kutu basina henuz sonuclanmamis bildirimler: bir kutunun bildirimi, daha eskisi sonuclanmadan gonderilmez
+    // (gruplar tipe gore kuruldugundan sira kendiliginden korunmaz); bekleyen bir sonraki tura kalir
+    const sonuclanmamis = new Map();
+    for (const b of bekleyen) {
+      if (!sonuclanmamis.has(kutu(b))) sonuclanmamis.set(kutu(b), new Set());
+      sonuclanmamis.get(kutu(b)).add(b.id);
+    }
+    const eskisiBekliyor = (u) => [...sonuclanmamis.get(kutu(u))].some((id) => id < u.id);
     const anahtarlar = new Map();
     for (const b of bekleyen) {
       const g = `${b.tip}|${b.togln || ''}|${b.ds || ''}|${b.tip === 'satis' ? b.satis_id || '' : ''}`;
@@ -181,7 +198,9 @@ async function gonder(subeId) {
          gonderim = datetime('now'), sonraki_deneme = ? WHERE id = ?`
     );
     const sonra = (dk) => new Date(Date.now() + dk * 60000).toISOString().replace('T', ' ').slice(0, 19);
-    for (const grup of gruplar) {
+    for (const tumGrup of gruplar) {
+      const grup = tumGrup.filter((u) => !eskisiBekliyor(u));
+      if (!grup.length) continue;
       const tip = grup[0].tip;
       ozet.gonderilen += grup.length;
       try {
@@ -202,6 +221,7 @@ async function gonder(subeId) {
         for (const u of grup) {
           const r = sonuc.urunler.find((x) => x.seri_no === String(u.seri_no).trim() && x.gtin === String(u.gtin).replace(/^0+/, ''));
           const kod = r ? r.kod : null;
+          sonuclanmamis.get(kutu(u)).delete(u.id);
           if (kod === '00000') {
             ozet.basarili++;
             isaretle.run('gonderildi', kod, null, sonuc.bildirim_no, null, u.id);

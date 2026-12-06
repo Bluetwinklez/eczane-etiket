@@ -127,6 +127,10 @@ function navOlustur() {
       return `${baslik}<a href="#${item.key}" data-key="${item.key}"${g} title="${item.label}">${Ikon.svg(item.key)}<span>${item.label}</span></a>`;
     })
     .join('');
+  // Ogeler yenilendi: boyut gozcusu yeni ogelere yeniden baglanir
+  if (gostergeGozcu) gostergeGozcu.disconnect();
+  gostergeGozcu = null;
+  gostergeIzlenen = null;
 }
 
 // Telefondaki alt sekme cubugu: en sik kullanilan sayfalar + tum menuyu acan dugme
@@ -196,11 +200,13 @@ function gostergeyiTasi(hedef, animasyonlu) {
     gosterge.style.top = bas + 'px';
     gosterge.style.height = son - bas + 'px';
     gostergeZamanlayici = setTimeout(() => {
+      // Bu arada yerlesim degismis olabilir: hedefin guncel yeri olculur
       gosterge.dataset.faz = 'otur';
-      gosterge.style.top = ust + 'px';
-      gosterge.style.height = boy + 'px';
+      gosterge.style.top = hedef.offsetTop + 'px';
+      gosterge.style.height = hedef.offsetHeight + 'px';
     }, 150);
   }
+  gostergeIzle(nav, hedef);
   const navKutu = nav.getBoundingClientRect(), ogeKutu = hedef.getBoundingClientRect();
   if (ogeKutu.top < navKutu.top || ogeKutu.bottom > navKutu.bottom) hedef.scrollIntoView({ block: 'nearest' });
 }
@@ -208,6 +214,28 @@ function gostergeyiTasi(hedef, animasyonlu) {
 function gostergeyiYenile() {
   const aktif = document.querySelector('#nav a.active');
   if (aktif) gostergeyiTasi(aktif, false);
+}
+
+// Hap bir kez olculup yerlestirilir; menu sonradan boyut degistirirse (gec yuklenen kalin yazi tipi,
+// rozet, kenar cubugu genisligi) secili yazi zeminsiz kalirdi. Boyut degisince hap yeniden hizalanir.
+let gostergeGozcu = null;
+let gostergeIzlenen = null;
+function gostergeIzle(nav, hedef) {
+  if (typeof ResizeObserver !== 'function' || gostergeIzlenen === hedef) return;
+  if (!gostergeGozcu) {
+    gostergeGozcu = new ResizeObserver(() => {
+      const aktif = nav.querySelector('a.active');
+      const gosterge = nav.querySelector('.nav-gosterge');
+      if (!aktif || !gosterge || gosterge.dataset.faz === 'uzat') return; // uzama bitince guncel yer olculur
+      if (parseFloat(gosterge.style.top) !== aktif.offsetTop || parseFloat(gosterge.style.height) !== aktif.offsetHeight) {
+        gostergeyiTasi(aktif, false);
+      }
+    });
+    gostergeGozcu.observe(nav);
+  }
+  // Secili ogenin ustundeki ogeler onu asagi iter: hepsi, ic bosluk dahil olculerek izlenir (oge sayisi kucuk ve sabit)
+  if (!gostergeIzlenen) nav.querySelectorAll('a, .nav-grup').forEach((el) => gostergeGozcu.observe(el, { box: 'border-box' }));
+  gostergeIzlenen = hedef;
 }
 
 const VIEW_MAP = {

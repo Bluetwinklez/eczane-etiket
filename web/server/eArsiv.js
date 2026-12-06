@@ -27,13 +27,10 @@ const para = (n) => y2(n).toFixed(2);
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 function ayarlar() {
-  let kayitli = {};
-  try {
-    kayitli = JSON.parse(ayarOku(AYAR) || '{}');
-  } catch {
-    /* bozuk ayar varsayilana doner */
-  }
-  return { ...VARSAYILAN, ...kayitli, kdv: { ...VARSAYILAN.kdv, ...(kayitli.kdv || {}) } };
+  const { nesneOku } = require('./ayarJson');
+  const kayitli = nesneOku(ayarOku(AYAR));
+  const kdv = kayitli.kdv && typeof kayitli.kdv === 'object' && !Array.isArray(kayitli.kdv) ? kayitli.kdv : {};
+  return { ...VARSAYILAN, ...kayitli, kdv: { ...VARSAYILAN.kdv, ...kdv } };
 }
 
 function ayarlariYaz(girdi) {

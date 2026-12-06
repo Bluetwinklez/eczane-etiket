@@ -13,11 +13,8 @@ const DESEN = /^Eczam-yedek-\d{4}-\d{2}-\d{2}-\d{6}\.(eczam|json\.gz)$/;
 const VARSAYILAN = { aktif: false, klasor: '', sifre: '', sakla: 30, son: null };
 
 function ayarlar() {
-  try {
-    return { ...VARSAYILAN, ...JSON.parse(ayarOku(AYAR) || '{}') };
-  } catch {
-    return { ...VARSAYILAN };
-  }
+  const { nesneOku, tipliBirlestir } = require('./ayarJson');
+  return tipliBirlestir(VARSAYILAN, nesneOku(ayarOku(AYAR)), { sakla: (v) => Number.isInteger(v) && v >= 1 && v <= 3650 });
 }
 function ayarlariYaz(yeni) {
   const a = { ...ayarlar(), ...yeni };

@@ -13,7 +13,11 @@ const para = (t) => Math.round(t * 100);
 
 const servisler = (req) => ({ ...ORTAM, ...(process.env.NODE_ENV === 'test' ? req.app.locals.okcTestAdaptorlari : {}) });
 const ayarAnahtari = (sube) => 'okc:' + sube;
-const ayar = (sube) => JSON.parse(ayarOku(ayarAnahtari(sube)) || '{"mod":"kapali"}');
+// Bozuk kayitta OKC kapali sayilir (program cokmez, yanlis cihaza fis gitmez)
+const ayar = (sube) => {
+  const a = require('../ayarJson').nesneOku(ayarOku(ayarAnahtari(sube)));
+  return ['kapali', 'deneme', 'canli'].includes(a.mod) ? a : { mod: 'kapali' };
+};
 const islemOku = (id) => db.prepare('SELECT * FROM okc_islemleri WHERE satis_id = ?').get(id);
 const izinli = (req, a) => process.env.ECZAM_DEMO !== '1' && Object.hasOwn(servisler(req), a.servis);
 

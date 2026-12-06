@@ -4,8 +4,12 @@ const { db, ayarOku, ayarYaz } = require('./db');
 const VARSAYILAN = { kazanim_orani: 1, puan_degeri: 0.01, aktif: true };
 
 function ayarlar() {
-  const ham = ayarOku('sadakat_ayarlari');
-  return ham ? { ...VARSAYILAN, ...JSON.parse(ham) } : { ...VARSAYILAN };
+  // Bozuk kayitta varsayilana donulur: eksi ya da asiri oran puan/indirim hesabini bozmasin (kayit kurallariyla ayni sinirlar)
+  const { nesneOku, tipliBirlestir } = require('./ayarJson');
+  return tipliBirlestir(VARSAYILAN, nesneOku(ayarOku('sadakat_ayarlari')), {
+    kazanim_orani: (v) => v >= 0 && v <= 100,
+    puan_degeri: (v) => v > 0 && v <= 10
+  });
 }
 
 function ayarlariKaydet(yeni) {
