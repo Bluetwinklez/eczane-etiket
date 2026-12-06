@@ -22,11 +22,8 @@ function ayAraligi(ay) {
 }
 
 function ayarGetir(sube) {
-  try {
-    return { ...VARSAYILAN, ...JSON.parse(ayarOku(ANAHTAR + sube) || '{}') };
-  } catch {
-    return { ...VARSAYILAN };
-  }
+  const { nesneOku, tipliBirlestir } = require('./ayarJson');
+  return tipliBirlestir(VARSAYILAN, nesneOku(ayarOku(ANAHTAR + sube)), { saat: (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v) });
 }
 
 function ayarKaydet(sube, ayar) {

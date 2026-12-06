@@ -24,7 +24,7 @@ function ayarlar(subeId) {
   } catch {
     a = {};
   }
-  return { mod: ['kapali', 'deneme', 'test', 'canli'].includes(a.mod) ? a.mod : 'kapali', eczane_kodu: a.eczane_kodu || '', otomatik: Boolean(a.otomatik) };
+  return { mod: ['kapali', 'deneme', 'test', 'canli'].includes(a.mod) ? a.mod : 'kapali', eczane_kodu: /^\d{1,8}$/.test(String(a.eczane_kodu ?? '')) ? String(a.eczane_kodu) : '', otomatik: a.otomatik === true };
 }
 function ayarKaydet(subeId, girdi) {
   const a = ayarlar(subeId);

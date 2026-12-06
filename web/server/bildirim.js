@@ -50,7 +50,36 @@ async function smsGonder(telefon, mesaj) {
   const metin = String(mesaj || '').slice(0, 900);
   if (!metin.trim()) throw new Error('Mesaj boş');
   const sinyal = AbortSignal.timeout(15000);
+  if (saglayici === 'netgsm' && String(process.env.NETGSM_YONTEM || '').toLowerCase() !== 'get') {
+    // Netgsm REST v2 (resmi belge: netgsm.com.tr/dokuman): kullanici adi/sifre Basic baslikta gider,
+    // adres satirinda (vekil sunucu ve erisim gunluklerinde) gorunmez.
+    const yanit = await fetchFn('https://api.netgsm.com.tr/sms/rest/v2/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Basic ' + Buffer.from(`${process.env.NETGSM_KULLANICI}:${process.env.NETGSM_SIFRE}`).toString('base64')
+      },
+      // encoding TR: Turkce harfler korunur (verilmezse dusurulur); TR kodlamada sinir 883 karakter
+      body: JSON.stringify({ msgheader: process.env.NETGSM_BASLIK, encoding: 'TR', messages: [{ msg: metin.slice(0, 880), no }] }),
+      signal: sinyal,
+      redirect: 'error'
+    });
+    const govde = String(await yanit.text()).trim();
+    let veri = null;
+    try {
+      veri = JSON.parse(govde);
+    } catch {
+      veri = null;
+    }
+    // Yanit JSON degilse eski duz metin bicimi ("00 123") okunur
+    const kod = String(veri && veri.code != null ? veri.code : govde.split(/\s+/)[0]);
+    if (!['00', '01', '02'].includes(kod)) {
+      throw new Error('Netgsm: ' + (NETGSM_HATA[Number(kod)] || 'gönderilemedi (' + (/^\d{1,3}$/.test(kod) ? kod : 'HTTP ' + yanit.status) + ')'));
+    }
+    return { saglayici, kimlik: (veri && veri.jobid != null ? String(veri.jobid) : govde.split(/\s+/)[1]) || null };
+  }
   if (saglayici === 'netgsm') {
+    // Eski yontem (NETGSM_YONTEM=get): yalnizca yeni yontem hesabinizda calismazsa kullanin; sifre adres satirinda gider
     const p = new URLSearchParams({
       usercode: process.env.NETGSM_KULLANICI, password: process.env.NETGSM_SIFRE,
       gsmno: no, message: metin, msgheader: process.env.NETGSM_BASLIK, dil: 'TR'

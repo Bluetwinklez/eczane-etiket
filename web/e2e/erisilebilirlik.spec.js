@@ -7,7 +7,9 @@ async function ihlalOlmamali(page, alan) {
   const tarama = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']);
   if (alan) tarama.include(alan);
   const { violations } = await tarama.analyze();
-  expect(violations.map((v) => ({ id: v.id, alan: v.nodes.map((n) => n.target) }))).toEqual([]);
+  // Hata olursa tarayicinin gordugu renkler ve oran da yazilir (yalnizca secici yetmiyor: neden okunmadigi gorunsun)
+  const olcum = (n) => n.any.map((k) => k.data).filter((d) => d && d.contrastRatio).map((d) => `${d.fgColor} / ${d.bgColor} = ${d.contrastRatio}`);
+  expect(violations.map((v) => ({ id: v.id, alan: v.nodes.map((n) => n.target), olcum: v.nodes.flatMap(olcum) }))).toEqual([]);
 }
 
 test('giriş, ana sayfa, kasa, katalog ve raporlar erişilebilirlik taramasından geçer', async ({ page, eczam }) => {
@@ -95,4 +97,22 @@ test('ekran değiştiğinde geç gelen yedek ayarı yanıtı yeni sayfayı etkil
   } finally {
     yanitVer();
   }
+});
+
+test('menü sonradan boyut değiştirirse seçili işaret seçili ögenin altında kalır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base);
+  await page.locator('#nav a[data-key="ilaclar"]').click();
+  await expect(page.locator('#content table').first()).toBeVisible();
+  const fark = () => page.evaluate(() => {
+    const a = globalThis.document.querySelector('#nav a.active');
+    const g = globalThis.document.querySelector('#nav .nav-gosterge');
+    return { ust: parseFloat(g.style.top) - a.offsetTop, boy: parseFloat(g.style.height) - a.offsetHeight, yer: a.offsetTop };
+  });
+  const once = await fark();
+  expect(once).toMatchObject({ ust: 0, boy: 0 });
+  // Geç yüklenen yazı tipi ya da rozet gibi: üstteki bir öge büyür, seçili öge aşağı kayar
+  await page.evaluate(() => { globalThis.document.querySelector('#nav a').style.paddingBottom = '40px'; });
+  await expect.poll(async () => (await fark()).yer).toBeGreaterThan(once.yer);
+  await expect.poll(fark).toMatchObject({ ust: 0, boy: 0 });
 });

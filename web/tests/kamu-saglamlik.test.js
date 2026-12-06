@@ -248,6 +248,72 @@ test('ITS: ayni subenin gonderimi ust uste binmez; eksik ayar deneme hakkini bit
   }
 });
 
+test('ITS: ayni kutunun bildirimleri sirayla gider; satis gecmeden iptali gonderilmez', async () => {
+  its.ayarKaydet(1, {
+    mod: 'canli', gln: '8680001000001', elden_gln: '0869000000000',
+    adresler: { satis: 'https://its2.saglik.gov.tr/EczaneSatis', satis_iptal: 'https://its2.saglik.gov.tr/EczaneSatisIptal' }
+  });
+  process.env.ITS_KULLANICI = 'e';
+  process.env.ITS_SIFRE = 's';
+  try {
+    temizle();
+    // J kutusu: satis + iptal; K kutusu: iptal grubu J'nin iptaliyle basladigi icin K'nin satisindan once siraya girer
+    const satisAc = async () => (await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 1 }] })).data.id;
+    const [s1, s2, s3] = [await satisAc(), await satisAc(), await satisAc()];
+    assert.ok(s1 && s2 && s3);
+    const jSatis = ekle('J', 'satis', { satisId: s1 });
+    const jIptal = ekle('J', 'satis_iptal');
+    const kSatis = ekle('K', 'satis', { satisId: s2 });
+    const kIptal = ekle('K', 'satis_iptal');
+    // 1. tur: satis servisi hata verir, iptal servisi calisir
+    cevap = (url, s) => (/EczaneSatisIptal/.test(url) ? itsCevabi(seriler(s.body)) : { status: 500, govde: '<Fault><faultstring>gecici</faultstring></Fault>' });
+    await its.gonder(1);
+    assert.deepEqual(istekler.filter((i) => /EczaneSatisIptal/.test(i.url)).map((i) => seriler(i.body)), [], 'satisi gecmeyen kutunun iptali gonderilmez');
+    assert.equal(satir(jSatis).durum, 'hata');
+    assert.equal(satir(kSatis).durum, 'hata');
+    assert.equal(satir(jIptal).durum, 'bekliyor');
+    assert.equal(satir(kIptal).durum, 'bekliyor');
+
+    // 2. tur: satislar beklemede (sonraki_deneme ileride); iptaller yine one gecmez
+    istekler = [];
+    cevap = (url, s) => itsCevabi(seriler(s.body));
+    await its.gonder(1);
+    assert.equal(istekler.length, 0, 'eskisi beklemedeyken sonraki bildirim gitmez');
+
+    // 3. tur: bekleme doldu; once satislar, sonra iptaller gider
+    simdiDene();
+    await its.gonder(1);
+    const sira = istekler.map((i) => [/EczaneSatisIptal/.test(i.url) ? 'iptal' : 'satis', seriler(i.body).join(',')]);
+    assert.deepEqual(sira.filter(([t]) => t === 'satis').map(([, x]) => x).sort(), ['J', 'K']);
+    for (const kutu of ['J', 'K']) {
+      const satisSira = sira.findIndex(([t, x]) => t === 'satis' && x.split(',').includes(kutu));
+      const iptalSira = sira.findIndex(([t, x]) => t === 'iptal' && x.split(',').includes(kutu));
+      assert.ok(iptalSira === -1 || satisSira < iptalSira, kutu + ': ' + JSON.stringify(sira));
+    }
+    await its.gonder(1);
+    for (const id of [jSatis, jIptal, kSatis, kIptal]) assert.equal(satir(id).durum, 'gonderildi', String(id));
+
+    // Takilan (5 deneme) satis da iptalini bekletir; "tekrar dene" ile ikisi de gider
+    temizle();
+    const tSatis = ekle('T', 'satis', { satisId: s3 });
+    const tIptal = ekle('T', 'satis_iptal');
+    db.prepare("UPDATE its_bildirimleri SET durum = 'hata', deneme = 5 WHERE id = ?").run(tSatis);
+    istekler = [];
+    await its.gonder(1);
+    assert.equal(istekler.length, 0);
+    assert.equal(satir(tIptal).durum, 'bekliyor');
+    assert.equal(its.takilanlariTekrarDene(1), 1);
+    await its.gonder(1);
+    await its.gonder(1);
+    assert.equal(satir(tSatis).durum, 'gonderildi');
+    assert.equal(satir(tIptal).durum, 'gonderildi');
+  } finally {
+    delete process.env.ITS_KULLANICI;
+    delete process.env.ITS_SIFRE;
+    its.ayarKaydet(1, { mod: 'kapali' });
+  }
+});
+
 test('Medula: eczane kodu olmadan canli/test acilmaz', async () => {
   assert.equal((await admin.put('/api/kamu/medula/ayar', { mod: 'canli' })).status, 400);
   assert.equal((await admin.put('/api/kamu/medula/ayar', { mod: 'test' })).status, 400);
