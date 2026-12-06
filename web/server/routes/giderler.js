@@ -1,4 +1,4 @@
-const { yerelGun } = require('../zaman');
+const { yerelGun, gecerliGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { subeErisimi } = require('../subeErisim');
@@ -51,12 +51,15 @@ router.post('/', (req, res) => {
   if (!KATEGORILER.includes(kategori)) {
     return res.status(400).json({ error: 'Geçersiz gider kategorisi' });
   }
-  if (tarih != null && tarih !== '' && !(typeof tarih === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(tarih))) {
-    return res.status(400).json({ error: 'Tarih YYYY-AA-GG biçiminde olmalı' });
+  if (tarih != null && tarih !== '' && !gecerliGun(tarih)) {
+    return res.status(400).json({ error: 'Tarih YYYY-AA-GG biçiminde, gerçek bir gün olmalı' });
   }
-  const tutarSayi = Number(tutar);
-  if (!Number.isFinite(tutarSayi) || tutarSayi <= 0) {
+  const tutarSayi = Math.round(Number(tutar) * 100) / 100;
+  if (!Number.isFinite(tutarSayi) || tutarSayi <= 0 || tutarSayi > 1e9) {
     return res.status(400).json({ error: 'Geçerli bir tutar girin' });
+  }
+  if (aciklama != null && (typeof aciklama !== 'string' || aciklama.length > 500)) {
+    return res.status(400).json({ error: 'Açıklama en fazla 500 karakterlik metin olmalı' });
   }
 
   const info = db
@@ -74,12 +77,15 @@ router.put('/:id', (req, res) => {
   if (!KATEGORILER.includes(kategori)) {
     return res.status(400).json({ error: 'Geçersiz gider kategorisi' });
   }
-  if (tarih != null && tarih !== '' && !(typeof tarih === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(tarih))) {
-    return res.status(400).json({ error: 'Tarih YYYY-AA-GG biçiminde olmalı' });
+  if (tarih != null && tarih !== '' && !gecerliGun(tarih)) {
+    return res.status(400).json({ error: 'Tarih YYYY-AA-GG biçiminde, gerçek bir gün olmalı' });
   }
-  const tutarSayi = Number(tutar);
-  if (!Number.isFinite(tutarSayi) || tutarSayi <= 0) {
+  const tutarSayi = Math.round(Number(tutar) * 100) / 100;
+  if (!Number.isFinite(tutarSayi) || tutarSayi <= 0 || tutarSayi > 1e9) {
     return res.status(400).json({ error: 'Geçerli bir tutar girin' });
+  }
+  if (aciklama != null && (typeof aciklama !== 'string' || aciklama.length > 500)) {
+    return res.status(400).json({ error: 'Açıklama en fazla 500 karakterlik metin olmalı' });
   }
 
   db.prepare('UPDATE giderler SET kategori=?, aciklama=?, tutar=?, tarih=? WHERE id=?').run(

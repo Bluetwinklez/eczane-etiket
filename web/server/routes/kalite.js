@@ -137,6 +137,10 @@ router.post('/imhalar', yonetici, (req, res) => {
   const kalemler = Array.isArray(req.body.kalemler) ? req.body.kalemler : [];
   if (!kalemler.length) return res.status(400).json({ error: 'En az bir kalem seçin' });
   if (!IMHA_YONTEMLERI.includes(req.body.yontem)) return res.status(400).json({ error: 'Geçersiz imha yöntemi' });
+  for (const [alan, sinir] of [['tanik', 120], ['aciklama', 500]]) {
+    const v = req.body[alan];
+    if (v != null && (typeof v !== 'string' || v.length > sinir)) return res.status(400).json({ error: 'Tanık ya da açıklama geçersiz' });
+  }
 
   const partiGetir = db.prepare(
     `SELECT p.*, i.ad AS ilac_adi, i.alis_fiyati FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id WHERE p.id = ? AND p.sube_id = ?`
@@ -263,6 +267,8 @@ router.post('/sicaklik', (req, res) => {
   if (req.body.sicaklik === '' || req.body.sicaklik == null || !Number.isFinite(sicaklik) || sicaklik < -30 || sicaklik > 50) {
     return res.status(400).json({ error: 'Sıcaklık -30 ile 50 °C arasında bir sayı olmalı' });
   }
+  const metinMi = (v, sinir) => v == null || (typeof v === 'string' && v.length <= sinir);
+  if (!metinMi(req.body.dolap, 40) || !metinMi(req.body.notlar, 300)) return res.status(400).json({ error: 'Dolap adı ya da not geçersiz' });
   const dolap = String(req.body.dolap || 'Buzdolabı').trim().slice(0, 40) || 'Buzdolabı';
   const araliktaDegil = sicaklik < SICAKLIK_MIN || sicaklik > SICAKLIK_MAX ? 1 : 0;
   const info = db

@@ -37,7 +37,8 @@ const LISTE_SQL = `
 
 function dogrula(body) {
   const { ad, tip, hedef_tip, hedef_deger, indirim_yuzdesi, al_adet, ode_adet, baslangic, bitis } = body;
-  if (!ad || !String(ad).trim()) return 'Kampanya adı zorunludur';
+  if (typeof ad !== 'string' || !ad.trim()) return 'Kampanya adı zorunludur';
+  if (ad.trim().length > 120) return 'Kampanya adı en fazla 120 karakter olabilir';
   if (!['yuzde', 'x_al_y_ode'].includes(tip)) return 'Geçersiz kampanya tipi';
   if (!['tumu', 'urun', 'kategori', 'urun_tipi'].includes(hedef_tip)) return 'Geçersiz hedef tipi';
   if (hedef_tip === 'urun') {

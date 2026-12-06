@@ -16,7 +16,8 @@ function tarihGecerli(t) {
   const d = new Date(t + 'T00:00:00Z');
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 }
-const metin = (v, n) => (v == null ? null : String(v).trim().slice(0, n) || null);
+// Yalnizca metin ya da sayi kabul edilir: nesne gelirse "[object Object]" yazilmaz
+const metin = (v, n) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, n) || null : null);
 
 // ---- Raporlar ----
 function raporDurumu(r, b = bugun()) {
