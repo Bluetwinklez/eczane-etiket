@@ -329,7 +329,7 @@ const { rizaHazirla } = require('../kvkk');
 const GEBELIK_DURUMLARI = ['gebe', 'emziren'];
 function hastaAlanlariHatasi(govde) {
   const t = govde.dogum_tarihi;
-  if (t && (!/^\d{4}-\d{2}-\d{2}$/.test(t) || t > yerelGun())) return 'Doğum tarihi geçersiz';
+  if (t && (!require('../zaman').gecerliGun(t) || t > yerelGun())) return 'Doğum tarihi geçersiz';
   if (govde.gebelik_durumu && !GEBELIK_DURUMLARI.includes(govde.gebelik_durumu)) return 'Geçersiz gebelik durumu';
   return null;
 }

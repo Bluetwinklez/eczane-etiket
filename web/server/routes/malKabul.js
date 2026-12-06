@@ -8,7 +8,7 @@ const { subeErisimi } = require('../subeErisim');
 const { sadelestir } = require('../ilacBilgi');
 
 const router = express.Router();
-const TARIH = /^\d{4}-\d{2}-\d{2}$/;
+const TARIH = require('../zaman').GUN_DENETIMI;
 
 function yuvarla(n) {
   return Math.round(n * 100) / 100;

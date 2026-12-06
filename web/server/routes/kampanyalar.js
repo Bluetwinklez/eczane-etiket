@@ -7,7 +7,7 @@ const { aktifKampanyalar, kampanyaIndirimi, sktKampanyalariniKapat } = require('
 
 const router = express.Router();
 
-const TARIH_DESENI = /^\d{4}-\d{2}-\d{2}$/;
+const TARIH_DESENI = require('../zaman').GUN_DENETIMI;
 
 function durumHesapla(k, bugun) {
   if (!k.aktif) return 'pasif';

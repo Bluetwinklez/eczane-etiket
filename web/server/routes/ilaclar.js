@@ -650,7 +650,7 @@ router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => {
       (skt != null && typeof skt !== 'string')) {
     return res.status(400).json({ error: 'Açıklama, parti no ya da SKT geçersiz' });
   }
-  if (skt && !/^\d{4}-\d{2}-\d{2}$/.test(skt)) {
+  if (skt && !require('../zaman').gecerliGun(skt)) {
     return res.status(400).json({ error: 'SKT YYYY-AA-GG formatında olmalı' });
   }
 

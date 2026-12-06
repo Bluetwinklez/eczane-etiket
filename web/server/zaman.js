@@ -26,4 +26,13 @@ function yerelGun(gunFarki = 0) {
   return tarih.toISOString().slice(0, 10);
 }
 
-module.exports = { saatFarki, sqlSaatFarki, yerelSimdi, sqlYerelGun, yerelGun };
+// YYYY-AA-GG biciminde ve takvimde gercekten var olan bir gun mu? ("2026-13-45" ya da "2026-02-30" degildir)
+function gecerliGun(metin) {
+  if (typeof metin !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(metin)) return false;
+  const t = new Date(metin + 'T00:00:00Z');
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === metin;
+}
+// Duzenli ifade gibi kullanilir (GUN_DENETIMI.test(deger)): yalnizca bicime degil takvime de bakar
+const GUN_DENETIMI = Object.freeze({ test: gecerliGun });
+
+module.exports = { saatFarki, sqlSaatFarki, yerelSimdi, sqlYerelGun, yerelGun, gecerliGun, GUN_DENETIMI };

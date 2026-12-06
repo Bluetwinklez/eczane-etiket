@@ -200,7 +200,7 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'Geçersiz reçete türü' });
   }
   if (req.body.recete_tarihi && !recete.recete_tarihi) return res.status(400).json({ error: 'Reçete tarihi geçersiz' });
-  if (recete.recete_tarihi && !/^\d{4}-\d{2}-\d{2}$/.test(recete.recete_tarihi)) {
+  if (recete.recete_tarihi && !require('../zaman').gecerliGun(recete.recete_tarihi)) {
     return res.status(400).json({ error: 'Reçete tarihi geçersiz' });
   }
   if (recete.hasta_tc && !/^[1-9]\d{10}$/.test(recete.hasta_tc)) return res.status(400).json({ error: 'Hasta TC kimlik no 11 haneli olmalı' });

@@ -6,7 +6,7 @@ const { smtpYapilandirilmisMi } = require('../bildirim');
 const { yerelSimdi } = require('../zaman');
 
 const router = express.Router();
-const TARIH = /^\d{4}-\d{2}-\d{2}$/;
+const TARIH = require('../zaman').GUN_DENETIMI;
 const EPOSTA = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 router.get('/ayar', requireRole('admin'), (req, res) => res.json({ ...G.ayarlariOku(), smtp: smtpYapilandirilmisMi() }));

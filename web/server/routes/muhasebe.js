@@ -8,7 +8,7 @@ const { sqlSaatFarki, yerelSimdi, sqlYerelGun } = require('../zaman');
 const { cariBakiye, acikFaturalar } = require('./tedarikciler');
 
 const router = express.Router();
-const TARIH = /^\d{4}-\d{2}-\d{2}$/;
+const TARIH = require('../zaman').GUN_DENETIMI;
 const y2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const gunSql = (alan) => `date(${alan}, '${sqlSaatFarki()}')`;
 

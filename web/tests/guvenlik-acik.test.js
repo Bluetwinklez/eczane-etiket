@@ -175,3 +175,19 @@ test('stok, transfer, emanet ve kasa hareketi: bozuk metin ya da olmayan sube su
   const emanet = await admin.post('/api/emanetler', { yon: 'alinan', karsi_eczane: 'Komşu Eczane', ilac_id: 1, adet: 1, telefon: '0212 000 00 00', notlar: 'yarın iade' });
   assert.equal(emanet.status, 201, JSON.stringify(emanet.data));
 });
+
+test('takvimde olmayan tarih (2026-13-45, 2026-02-30) kabul edilmez', async () => {
+  const { gecerliGun, GUN_DENETIMI } = require('../server/zaman');
+  for (const iyi of ['2026-12-06', '2028-02-29', '0001-01-01', '9999-12-31']) assert.equal(gecerliGun(iyi), true, iyi);
+  for (const kotu of ['2026-13-45', '2026-02-30', '2027-02-29', '2026-00-10', '2026-1-1', '06.12.2026', '', null, undefined, 20261206, {}, ['2026-12-06']]) {
+    assert.equal(gecerliGun(kotu), false, String(kotu));
+    assert.equal(GUN_DENETIMI.test(kotu), false, String(kotu));
+  }
+  const cek = (vade, duzenleme) => admin.post('/api/cek-senet', { tur: 'cek', yon: 'alinan', taraf: 'Deneme', tutar: 100, vade_tarihi: vade, duzenleme_tarihi: duzenleme });
+  assert.equal((await cek('2026-13-45')).status, 400);
+  assert.equal((await cek('2026-02-30')).status, 400);
+  assert.equal((await cek('2027-01-15', '2026-02-31')).status, 400);
+  assert.equal((await cek('2027-01-15', '2026-12-01')).status, 201);
+  assert.equal((await admin.post('/api/ilaclar/1/stok', { tip: 'giris', adet: 1, skt: '2030-02-30' })).status, 400);
+  assert.equal((await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 1 }], recete_tarihi: '2026-13-01' })).status, 400);
+});

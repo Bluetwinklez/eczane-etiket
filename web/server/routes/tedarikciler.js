@@ -5,7 +5,7 @@ const { requireRole } = require('../auth');
 
 const yonetici = requireRole('admin', 'eczaci');
 const yuvarla = (n) => Math.round(n * 100) / 100;
-const TARIH = /^\d{4}-\d{2}-\d{2}$/;
+const TARIH = require('../zaman').GUN_DENETIMI;
 
 function vadeGunOku(deger, varsayilan) {
   if (deger === undefined) return varsayilan;
