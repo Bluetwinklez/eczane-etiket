@@ -30,7 +30,7 @@ router.post('/', requireRole('admin'), (req, res) => {
   if (hata) return res.status(400).json({ error: hata });
 
   // Tek islem: binlerce urunun stok satiri hizli yazilir, yarida kalirsa yarim sube olusmaz
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   let id;
   try {
     id = Number(

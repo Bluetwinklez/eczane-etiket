@@ -108,7 +108,7 @@ router.post('/', yonetici, (req, res) => {
   }
   const toplam = y2(hazir.reduce((t, h) => t + h.adet * h.birim, 0));
   const depoAdi = tedarikciId ? db.prepare('SELECT firma_adi FROM tedarikciler WHERE id = ?').get(tedarikciId).firma_adi : 'depo';
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const iadeId = Number(
       db

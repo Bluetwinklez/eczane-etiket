@@ -176,7 +176,7 @@ router.post('/oneri', (req, res) => {
     hazir.set(g, k.liste);
   }
   const olusan = [];
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const sip = db.prepare('INSERT INTO siparisler (tedarikci_id, sube_id, kullanici_id, notlar) VALUES (?, ?, ?, ?)');
     const kalem = db.prepare('INSERT INTO siparis_kalemleri (siparis_id, ilac_id, ilac_adi, istenen_adet, tahmini_birim_fiyat) VALUES (?, ?, ?, ?, ?)');
@@ -342,7 +342,7 @@ router.post('/', (req, res) => {
   if (k.hata) return res.status(k.kod).json({ error: k.hata });
   const hazirlanmis = k.liste;
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const info = db
       .prepare('INSERT INTO siparisler (tedarikci_id, sube_id, kullanici_id, notlar) VALUES (?, ?, ?, ?)')
@@ -402,7 +402,7 @@ router.put('/:id/durum', (req, res) => {
         return res.status(400).json({ error: 'SKT YYYY-AA-GG formatında olmalı' });
       }
     }
-    db.exec('BEGIN');
+    db.exec('BEGIN IMMEDIATE');
     try {
       for (const kalem of kalemler) {
         const mevcut = db

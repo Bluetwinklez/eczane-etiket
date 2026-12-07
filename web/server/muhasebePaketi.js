@@ -163,7 +163,7 @@ function kasayiHazirla(kasaHesapla, sube, bas, bit) {
 
 function paketVerisiniOku(sube, bas, bit) {
   const { ozetHesapla, kasaHesapla } = require('./routes/muhasebe');
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const kitaplar = {
       satislar: satislariHazirla(sube, bas, bit),

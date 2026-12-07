@@ -92,7 +92,7 @@ function uygula(idler) {
   const gecmis = db.prepare('INSERT INTO fiyat_gecmisi (ilac_id, eski_fiyat, yeni_fiyat) VALUES (?, ?, ?)');
   const guncelle = db.prepare('UPDATE ilaclar SET satis_fiyati = ? WHERE id = ?');
   const uygulanan = [];
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     for (const id of idler) {
       const f = farklar.get(Number(id));
@@ -129,7 +129,7 @@ router.post('/yukle', yonetici, express.raw({ type: 'application/octet-stream', 
   const alanlar = ['depocu_fiyati', 'kamu_fiyati', 'imalatci_fiyati', 'psf'];
   let eslesen = 0;
   let degisen = 0;
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     for (const k of c.kayitlar) {
       const ilac = barkodla.get(k.barkod);
@@ -221,7 +221,7 @@ router.post('/planla', yonetici, (req, res) => {
   if (tarih <= bugunYerel()) return res.json({ uygulanan: uygula(idler), planlanan: 0 });
   const farklar = new Map(fiyatFarklari().map((f) => [f.id, f]));
   let planlanan = 0;
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     for (const id of idler) {
       const f = farklar.get(id);

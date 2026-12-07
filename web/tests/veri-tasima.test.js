@@ -276,3 +276,18 @@ test('aktarimda geliş fiyatı birim maliyettir; alış toplamı otomatik birim 
     await s.kapat();
   }
 });
+
+test('veri tasima yazma kilidini en basta alir (BEGIN IMMEDIATE): kasada esanli satis aktarimi dusurmesin', async () => {
+  // Ertelenmis BEGIN'de once okunup sonra yazilir; arada baska bir baglanti (kasadaki satis, oturum kaydi) yazarsa
+  // WAL'da busy_timeout'a bakilmadan "database is locked" ile tablo aktarilamazdi (CI'da Bilgisayari tara testi boyle dustu).
+  const { baseDb, dbContext } = require('../server/db');
+  const V = require('../server/veriTasima');
+  const komutlar = [];
+  // db bir yonlendiricidir (dbContext'e bakar); gercek baglanti baseDb izlenir
+  const izleyici = new Proxy(baseDb, { get: (h, k) => (k === 'exec' ? (sql) => { komutlar.push(sql); return h.exec(sql); } : (typeof h[k] === 'function' ? h[k].bind(h) : h[k])) });
+  dbContext.run(izleyici, () => {
+    V.aktar('urun', { basliklar: [], satirlar: [['Kilit Deneme', '86900000770011', 10, 1]] }, { 0: 'ad', 1: 'barkod', 2: 'satis_fiyati', 3: 'stok' }, { subeId: 1, kullaniciId: 1 });
+    V.katalogDuzenle();
+  });
+  assert.deepEqual(komutlar.filter((k) => /^BEGIN/.test(k)), ['BEGIN IMMEDIATE', 'BEGIN IMMEDIATE']);
+});

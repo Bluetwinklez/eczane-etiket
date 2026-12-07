@@ -250,7 +250,7 @@ router.post('/:id/kapat', (req, res) => {
     return res.status(400).json({ error: 'Geri vermek için stok yetersiz' });
   }
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     if (sekil === 'urun_iade') {
       stokDegistir(e.ilac_id, e.sube_id, e.yon === 'alinan' ? -e.adet : e.adet, `Emanet #${e.id} kapanış (${e.karsi_eczane})`);

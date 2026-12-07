@@ -259,7 +259,7 @@ router.post('/:id/tamamla', (req, res) => {
   const kalemler = db.prepare('SELECT * FROM sayim_kalemleri WHERE sayim_id = ?').all(sayim.id);
   if (!kalemler.length) return res.status(400).json({ error: 'Hiç ürün sayılmamış' });
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const stokOku = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?');
     for (const k of kalemler) {

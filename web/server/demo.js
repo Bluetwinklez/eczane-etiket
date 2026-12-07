@@ -61,7 +61,7 @@ function ornekSatislar({ gunSayisi = 40, rastgele = Math.random, simdi = Date.no
   const odemeler = ['nakit', 'nakit', 'kredi_karti', 'kredi_karti', 'sgk'];
   const simdiTarih = new Date(simdi);
   let sayi = 0;
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     for (let gun = 0; gun <= gunSayisi; gun++) {
       for (let saat = 9; saat < 22; saat++) {

@@ -135,3 +135,15 @@ test('CSV ice aktarma takvimde olmayan SKTyi, dev fiyat ve adedi, uzun adi redde
   assert.deepEqual(islem, ['hata', 'hata', 'hata', 'hata', 'hata', 'yeni']);
   assert.equal(r.satirlar[5].alanlar.skt, '2028-02-29', 'artik yil gunu gecerli');
 });
+
+test('urun adi ve barkoddaki gorunmez denetim karakterleri temizlenir; okutulan barkod urunu bulur', async () => {
+  const r = await admin.post('/api/ilaclar', { ad: 'Gorunmez\u000bAd\u001d', barkod: '8690000099001\u001d', kategori: 'Vit\u0007amin', satis_fiyati: 5 });
+  assert.equal(r.status, 201);
+  assert.equal(r.data.ad, 'Gorunmez Ad');
+  assert.equal(r.data.barkod, '8690000099001');
+  assert.equal(r.data.kategori, 'Vit amin');
+  const bulunan = (await admin.get('/api/ilaclar?q=8690000099001')).data;
+  assert.ok(bulunan.some((u) => u.id === r.data.id), 'okutulan barkodla bulunur');
+  assert.equal((await admin.post('/api/ilaclar', { ad: '\u001d\u0007', satis_fiyati: 5 })).status, 400, 'yalnizca gorunmez karakterden olusan ad kabul edilmez');
+  assert.equal((await admin.put(`/api/ilaclar/${r.data.id}`, { ad: '\u001d' })).status, 400);
+});

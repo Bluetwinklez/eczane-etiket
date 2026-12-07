@@ -126,7 +126,7 @@ router.post('/satis-fiyatlari', (req, res) => {
     if (!bul.get(Number(f.ilac_id))) return res.status(404).json({ error: `Ürün bulunamadı: ${f.ilac_id}` });
     if (!Number.isFinite(fiyat) || fiyat <= 0) return res.status(400).json({ error: 'Satış fiyatı geçersiz' });
   }
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     let adet = 0;
     for (const f of liste) {

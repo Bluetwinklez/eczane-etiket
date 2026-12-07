@@ -37,7 +37,7 @@ function bantlar() {
 // Ayrismis listeleri kaydeder; yalnizca dosyada bulunan listeler degistirilir
 function kaydet(c) {
   const ozet = {};
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     if (c.ek4a) {
       db.exec('DELETE FROM sgk_ek4a');

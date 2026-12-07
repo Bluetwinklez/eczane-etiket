@@ -112,7 +112,7 @@ router.post('/its/bildirim', requireRole('admin', 'eczaci'), (req, res) => {
   const { kayitlar, hata: kodHata } = kodlariCoz(b.karekodlar);
   if (kodHata) return res.status(400).json({ error: kodHata });
   if (!kayitlar.length) return res.status(400).json({ error: 'Karekod okutun' });
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     for (const k of kayitlar) {
       its.kuyrugaEkle({

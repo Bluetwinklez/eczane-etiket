@@ -138,7 +138,9 @@ test('fatura öncesi iade edilen ürün faturaya girmez, tutar iade kadar azalı
 
 test('e-Arşiv XML ürün adındaki görünmez denetim karakterini taşımaz', async () => {
   await admin.put('/api/e-arsiv/ayarlar', AYAR);
-  const id = (await admin.post('/api/ilaclar', { ad: 'Gorunmez\u000bKarakter', satis_fiyati: 10, stok: 5 })).data.id;
+  // Urun kartı artik denetim karakterini girişte temizler; eski kayitta kalmis olabilecek ad dogrudan yazilir
+  const id = (await admin.post('/api/ilaclar', { ad: 'Gorunmez Karakter', satis_fiyati: 10, stok: 5 })).data.id;
+  db.prepare('UPDATE ilaclar SET ad = ? WHERE id = ?').run('Gorunmez\u000bKarakter', id);
   const satis = (await admin.post('/api/satislar', { kalemler: [{ ilac_id: id, adet: 1 }] })).data;
   assert.equal((await admin.post(`/api/e-arsiv/satis/${satis.id}`, {})).status, 201);
   const xml = await (await fetch(`${sunucu.base}/api/e-arsiv/satis/${satis.id}/xml`, { headers: { cookie: admin.cerez() } })).text();

@@ -81,7 +81,7 @@ router.post('/geri-cagirmalar', yonetici, (req, res) => {
   const { partiler, satislar } = geriCagirmaSorgu(ilacId, partiNo, req.user.sube_id);
   if (!partiler.length) return res.status(404).json({ error: 'Bu parti numarası kayıtlı değil' });
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const info = db
       .prepare('INSERT INTO geri_cagirmalar (sube_id, ilac_id, parti_no, aciklama, etkilenen_satis, kullanici_id) VALUES (?, ?, ?, ?, ?, ?)')
@@ -159,7 +159,7 @@ router.post('/imhalar', yonetici, (req, res) => {
     hazir.push({ parti, adet });
   }
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const info = db
       .prepare('INSERT INTO imhalar (sube_id, yontem, tanik, aciklama, kullanici_id) VALUES (?, ?, ?, ?, ?)')
