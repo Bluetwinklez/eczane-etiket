@@ -2816,8 +2816,9 @@ class App(tk.Tk):
             return
         self.clipboard_clear()
         self.clipboard_append(text)
-        # Medula pano izleyicisi kendi kopyaladığımız metni reçete sanmasın
-        self._last_medula_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        # Medula pano izleyicisi kendi kopyaladığımız metni reçete sanıp "yazdırılsın mı?" diye sormasın
+        # (izleyiciyle aynı özet: _poll_clipboard_for_medula)
+        self._last_medula_hash = hashlib.md5(text.encode("utf-8", errors="ignore")).hexdigest()
         self._show_status("✓ Talimat panoya kopyalandı.")
 
     def _update_fit_label(self):

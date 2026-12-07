@@ -144,6 +144,27 @@ def test_talimat_panoya_kopyalanir(app):
     assert app.clipboard_get() == "Günde 3x1 aç karnına"
 
 
+def test_kopyalanan_talimat_medula_recetesi_sanilmaz(app, monkeypatch):
+    """Pano izleyicisi kendi kopyaladığımız metni reçete diye içeri alıp soru penceresi açmamalı."""
+    from eczane_etiket import medula_watcher
+
+    cagrilar = []
+    monkeypatch.setattr(medula_watcher, "is_medula_prescription_text", lambda _t: True)
+    monkeypatch.setattr(app, "_handle_auto_medula_rx", lambda *a, **k: cagrilar.append(a))
+    monkeypatch.setattr(app, "after", lambda *a, **k: None)  # izleyici kendini yeniden kurmasın
+    app.auto_medula_var.set(True)
+    app.instructions_text.insert("1.0", "Günde 2x1 tok karnına yutulacak, 10 gün kullanılacak")
+    app._copy_instruction()
+    app._poll_clipboard_for_medula()
+    assert cagrilar == []
+
+    # Karşılaştırma: dışarıdan kopyalanan başka bir metin yakalanır (denetim gerçekten çalışıyor)
+    app.clipboard_clear()
+    app.clipboard_append("Başka programdan kopyalanan uzun reçete metni")
+    app._poll_clipboard_for_medula()
+    assert len(cagrilar) == 1
+
+
 def test_temizlenen_form_geri_gelir(app):
     app.drug_var.set("PAROL 500MG 20 TABLET")
     app._on_drug_selected()
