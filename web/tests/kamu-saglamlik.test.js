@@ -537,3 +537,13 @@ test('ITS: yanit kaybolduktan sonra gelen red, bildirimin ulasmis olabilecegini 
     its.ayarKaydet(1, { mod: 'kapali' });
   }
 });
+
+test('SOAP: XML 1.0 da yasak denetim karakterleri ve eslesmemis vekil yarisi zarfa girmez', () => {
+  const { kacis, zarf } = require('../server/kamu/xml');
+  // Yapistirilan aciklamada dikey sekme, NUL, GS ve yarim emoji
+  assert.equal(kacis('Hasarlı\u000b kutu\u0000 <iade> & \u001d not\uD83D'), 'Hasarlı kutu &lt;iade&gt; &amp;  not');
+  assert.equal(kacis('Satır\tsekme\nŞİ 😀'), 'Satır\tsekme\nŞİ 😀', 'izinli karakterler ve tam emoji kalir');
+  const xml = zarf(`<ISACIKLAMA>${kacis('a\u0001b')}</ISACIKLAMA>`);
+  // eslint-disable-next-line no-control-regex -- denetim karakteri aranir
+  assert.ok(!/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(xml));
+});
