@@ -60,8 +60,11 @@ router.get('/export', (req, res) => {
 
 router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
   const { tarih, notlar } = req.body;
-  if (typeof tarih !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(tarih)) {
+  if (!require('../zaman').gecerliGun(tarih)) {
     return res.status(400).json({ error: 'Geçerli bir tarih girin (YYYY-MM-DD)' });
+  }
+  if (notlar != null && (typeof notlar !== 'string' || notlar.length > 300)) {
+    return res.status(400).json({ error: 'Not en fazla 300 karakterlik metin olmalı' });
   }
 
   try {

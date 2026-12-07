@@ -264,3 +264,28 @@ test('gider, gorev, kalite, olcum, kullanici ve kampanya: bozuk tarih, dev tutar
   assert.equal((await admin.post('/api/kalite/sicaklik', { sicaklik: 5, dolap: 'Aşı dolabı', notlar: 'sabah' })).status, 201);
   assert.equal((await admin.post('/api/kampanyalar', { ad: 'Kış kampanyası', tip: 'yuzde', hedef_tip: 'tumu', indirim_yuzdesi: 10 })).status, 201);
 });
+
+test('tedarikci hareketi, alis iadesi ve nobet: akil disi tutar, olmayan gun ve nesne metin kabul edilmez', async () => {
+  const N = { a: 1 };
+  const ted = (await admin.post('/api/tedarikciler', { firma_adi: 'Sınır Deposu' })).data;
+  const bakiyeOnce = (await admin.post('/api/muhasebe/alis-iadesi', { tedarikci_id: ted.id, tutar: 1 })).data.bakiye;
+  const denemeler = [
+    ['/api/muhasebe/alis-iadesi', { tedarikci_id: ted.id, tutar: 1e300 }],
+    ['/api/muhasebe/alis-iadesi', { tedarikci_id: ted.id, tutar: 1e9 + 1 }],
+    [`/api/tedarikciler/${ted.id}/hareketler`, { tip: 'odeme', tutar: 1e300 }],
+    [`/api/tedarikciler/${ted.id}/hareketler`, { tip: 'fatura', tutar: 1e10 }],
+    [`/api/tedarikciler/${ted.id}/hareketler`, { tip: 'odeme', tutar: 5, belge_no: N }],
+    [`/api/tedarikciler/${ted.id}/hareketler`, { tip: 'odeme', tutar: 5, aciklama: 'x'.repeat(501) }],
+    ['/api/nobetler', { tarih: '2026-13-45' }],
+    ['/api/nobetler', { tarih: '2027-02-30' }],
+    ['/api/nobetler', { tarih: '2027-01-05', notlar: N }]
+  ];
+  for (const [yol, govde] of denemeler) {
+    const r = await admin.post(yol, govde);
+    assert.equal(r.status, 400, `${yol} ${JSON.stringify(govde)} -> ${r.status} ${JSON.stringify(r.data).slice(0, 80)}`);
+  }
+  const hareket = await admin.post(`/api/tedarikciler/${ted.id}/hareketler`, { tip: 'fatura', tutar: 2500.75, belge_no: 'A-12', aciklama: 'Aralık faturası' });
+  assert.equal(hareket.status, 201, JSON.stringify(hareket.data));
+  assert.ok(Number.isFinite(hareket.data.bakiye) && Math.abs(hareket.data.bakiye - (bakiyeOnce + 2500.75)) < 0.001, 'bakiye reddedilen isteklerden etkilenmedi');
+  assert.equal((await admin.post('/api/nobetler', { tarih: '2027-01-05', notlar: 'Gece nöbeti' })).status, 201);
+});
