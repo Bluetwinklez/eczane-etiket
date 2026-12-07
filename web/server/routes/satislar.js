@@ -24,7 +24,18 @@ function resolveSubeId(req, queryValue) {
 }
 
 // Sepeti dogrular ve stoklari kontrol eder; hata varsa { hata, kod } doner.
+// Vadesi gelen ileri tarihli fiyatlar (zam gunu) satistan once uygulanir: saatlik zamanlayiciyi beklerken
+// gece 00:00'dan sonra eski fiyattan satis yapilmasin
+function ileriFiyatlariGuncelle() {
+  try {
+    require('./fiyatListesi').ileriFiyatlariUygula();
+  } catch (err) {
+    console.error('Ileri fiyat uygulanamadi', err.message);
+  }
+}
+
 function sepetiHazirla(kalemler, subeId) {
+  ileriFiyatlariGuncelle();
   if (!Array.isArray(kalemler) || kalemler.length === 0) {
     return { kod: 400, hata: 'Sepet boş olamaz' };
   }
