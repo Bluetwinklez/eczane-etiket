@@ -3,6 +3,8 @@
 const { createHash } = require('node:crypto');
 const { db } = require('./db');
 const { partiGiris, partiCikis } = require('./partiler');
+const { gecerliGun } = require('./zaman');
+const { URUN_SINIRLARI } = require('./sabitler');
 
 const kucuk = (s) =>
   String(s || '')
@@ -121,11 +123,18 @@ function sayi(v) {
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
 }
+// Bir milyar TL ustu tutar bozuk hucredir (yanlis sutun, bilimsel gosterim); aktarilmaz
+const EN_BUYUK_TUTAR = 1e9;
 const para = (v) => {
   const n = sayi(v);
-  return n === null ? null : Math.round(n * 100) / 100;
+  return n === null || Math.abs(n) > EN_BUYUK_TUTAR ? null : Math.round(n * 100) / 100;
 };
+// Takvimde olmayan gun (31.02.1980, 13/2027) null doner; yanlis tarih SKT ve dogum gunu listelerini bozmasin
 function tarih(v) {
+  const gun = tarihCoz(v);
+  return gun && gecerliGun(gun) ? gun : null;
+}
+function tarihCoz(v) {
   if (v === null || v === undefined || v === '') return null;
   if (typeof v === 'number' || /^\d{5}(\.\d+)?$/.test(String(v))) {
     const n = Number(v);
@@ -165,6 +174,15 @@ function telefonTemiz(v) {
   if (/^90\d{10}$/.test(d)) return '0' + d.slice(2);
   if (/^5\d{9}$/.test(d)) return '0' + d;
   return d.length >= 7 ? d : null;
+}
+
+// Devir bakiyesi okunamazsa (metin, 1 milyar TL ustu) sessizce atlanmaz; satir numarasiyla bildirilir
+function bakiyeOku(r, sonuc) {
+  const bakiye = para(r.bakiye);
+  // "-", "Yok" gibi rakamsiz hucre bos sayilir (disa aktarimlarda sifir boyle yazilir)
+  const bos = r.bakiye === null || r.bakiye === undefined || !/\d/.test(String(r.bakiye));
+  if (bakiye === null && !bos && sonuc.hatalar.length < 50) sonuc.hatalar.push(`Satır ${r._satir}: bakiye "${String(r.bakiye).slice(0, 30)}" okunamadı, aktarılmadı.`);
+  return bakiye;
 }
 
 // Bir tablonun satirlarini, eslestirmeye gore alan nesnelerine cevirir
@@ -218,9 +236,15 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, fiyatGuncell
       continue;
     }
     gorulen.add(anahtar);
-    const satis = para(r.satis_fiyati);
-    const alis = para(r.alis_fiyati);
-    const stok = r.stok === undefined ? null : sayi(r.stok);
+    // Urun kartindaki sinirlar: 10 milyon TL ustu fiyat, 1 milyon ustu adet bozuk hucredir (yanlis sutun)
+    const sinirli = (deger, sinir, ad) => {
+      if (deger === null || Math.abs(deger) <= sinir) return deger;
+      if (sonuc.hatalar.length < 50) sonuc.hatalar.push(`Satır ${r._satir}: ${ad} "${deger}" çok büyük, aktarılmadı.`);
+      return null;
+    };
+    const satis = sinirli(para(r.satis_fiyati), URUN_SINIRLARI.EN_YUKSEK_FIYAT, 'satış fiyatı');
+    const alis = sinirli(para(r.alis_fiyati), URUN_SINIRLARI.EN_YUKSEK_FIYAT, 'alış fiyatı');
+    const stok = r.stok === undefined ? null : sinirli(sayi(r.stok), URUN_SINIRLARI.EN_BUYUK_ADET, 'stok');
     const skt = tarih(r.skt);
     // Once barkod; barkodla bulunamazsa ayni adli ve barkodu olmayan (ya da dosyada barkodu olmayan) urun
     let mevcut = barkod ? barkodla.get(barkod) : null;
@@ -261,7 +285,7 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, fiyatGuncell
       }
       const rtur = r.recete_turu !== undefined ? receteTuru(r.recete_turu) : null;
       id = Number(
-        ekle.run(ad, barkod, metin(r.kategori, 80), metin(r.uretici, 120), r.receteli !== undefined ? evetMi(r.receteli) : rtur ? 1 : 0, rtur, Math.max(0, Math.round(sayi(r.kritik_stok) ?? 5)), alis ?? 0, satis ?? 0, skt, metin(r.etken_madde, 200), metin(r.raf_konumu, 40)).lastInsertRowid
+        ekle.run(ad, barkod, metin(r.kategori, 80), metin(r.uretici, 120), r.receteli !== undefined ? evetMi(r.receteli) : rtur ? 1 : 0, rtur, Math.min(URUN_SINIRLARI.EN_BUYUK_ADET, Math.max(0, Math.round(sayi(r.kritik_stok) ?? 5))), alis ?? 0, satis ?? 0, skt, metin(r.etken_madde, 200), metin(r.raf_konumu, 40)).lastInsertRowid
       );
       sonuc.eklendi++;
     }
@@ -289,7 +313,7 @@ function musteriAktar(satirlar, { subeId, kullaniciId, kuru }) {
   const sonuc = { eklendi: 0, guncellendi: 0, atlandi: 0, bakiye_aktarilan: 0, hatalar: [] };
   const tcIle = db.prepare('SELECT * FROM musteriler WHERE tc_no = ?');
   const telIle = db.prepare('SELECT * FROM musteriler WHERE telefon = ?');
-  const adIle = db.prepare('SELECT * FROM musteriler WHERE lower(ad_soyad) = lower(?) LIMIT 1');
+  const adIle = db.prepare('SELECT * FROM musteriler WHERE lower(ad_soyad) = lower(?)');
   const ekle = db.prepare('INSERT INTO musteriler (ad_soyad, telefon, email, tc_no, adres, dogum_tarihi, saglik_notu) VALUES (?, ?, ?, ?, ?, ?, ?)');
   const cari = db.prepare("INSERT INTO cari_hareketler (musteri_id, sube_id, tip, tutar, aciklama, kullanici_id) VALUES (?, ?, ?, ?, 'Veri taşıma: devir bakiyesi', ?)");
   const devirVar = db.prepare("SELECT 1 FROM cari_hareketler WHERE musteri_id = ? AND aciklama = 'Veri taşıma: devir bakiyesi'");
@@ -300,15 +324,23 @@ function musteriAktar(satirlar, { subeId, kullaniciId, kuru }) {
       continue;
     }
     let tc = rakam(r.tc_no);
-    if (tc && tc.length !== 11) tc = null;
+    if (tc && !/^[1-9][0-9]{10}$/.test(tc)) tc = null;
     const tel = telefonTemiz(r.telefon);
-    const mevcut = (tc && tcIle.get(tc)) || (tel && telIle.get(tel)) || adIle.get(ad);
+    // TC ayniysa ayni kisidir. Telefon ya da ad tek basina yetmez: ayni telefonu kullanan aile bireyi
+    // baskasinin kartina (veresiyesi, saglik notu, TC'si ile) yazilmasin. Telefonla eslesmede ad da ayni olmali,
+    // adla eslesmede TC ya da telefon celismemeli.
+    const ayniAd = (m) => kucuk(m.ad_soyad) === kucuk(ad);
+    const celismez = (m) => (!tc || !m.tc_no || m.tc_no === tc) && (!tel || !m.telefon || m.telefon === tel);
+    const mevcut =
+      (tc && tcIle.get(tc)) ||
+      (tel && telIle.all(tel).find((m) => ayniAd(m) && celismez(m))) ||
+      adIle.all(ad).find(celismez);
     if (kuru) {
       mevcut ? sonuc.guncellendi++ : sonuc.eklendi++;
       continue;
     }
-    if (mevcut && kucuk(mevcut.ad_soyad) !== kucuk(ad) && sonuc.hatalar.length < 50)
-      sonuc.hatalar.push(`Satır ${r._satir}: "${ad}" ${tc && mevcut.tc_no === tc ? 'TC' : 'telefon'} ile mevcut "${mevcut.ad_soyad}" kaydıyla eşleşti; kontrol edin.`);
+    if (mevcut && !ayniAd(mevcut) && sonuc.hatalar.length < 50)
+      sonuc.hatalar.push(`Satır ${r._satir}: "${ad}" TC ile mevcut "${mevcut.ad_soyad}" kaydıyla eşleşti; kontrol edin.`);
     let id;
     if (mevcut) {
       id = mevcut.id;
@@ -332,7 +364,7 @@ function musteriAktar(satirlar, { subeId, kullaniciId, kuru }) {
       sonuc.eklendi++;
     }
     // Veresiye devir bakiyesi bir kez islenir (tekrar aktarimda cift sayilmaz)
-    const bakiye = para(r.bakiye);
+    const bakiye = bakiyeOku(r, sonuc);
     if (bakiye && Math.abs(bakiye) >= 0.01 && !devirVar.get(id)) {
       cari.run(id, subeId, bakiye > 0 ? 'borc' : 'tahsilat', Math.abs(bakiye), kullaniciId);
       sonuc.bakiye_aktarilan += bakiye;
@@ -345,7 +377,7 @@ function musteriAktar(satirlar, { subeId, kullaniciId, kuru }) {
 function tedarikciAktar(satirlar, { subeId, kullaniciId, kuru }) {
   const sonuc = { eklendi: 0, guncellendi: 0, atlandi: 0, bakiye_aktarilan: 0, hatalar: [] };
   const vknIle = db.prepare('SELECT * FROM tedarikciler WHERE vergi_no = ?');
-  const adIle = db.prepare('SELECT * FROM tedarikciler WHERE lower(firma_adi) = lower(?) LIMIT 1');
+  const adIle = db.prepare('SELECT * FROM tedarikciler WHERE lower(firma_adi) = lower(?)');
   const ekle = db.prepare('INSERT INTO tedarikciler (firma_adi, yetkili, telefon, email, vergi_no, vade_gun) VALUES (?, ?, ?, ?, ?, ?)');
   const hareket = db.prepare("INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, aciklama, kullanici_id) VALUES (?, ?, ?, ?, 'Veri taşıma: devir bakiyesi', ?)");
   const devirVar = db.prepare("SELECT 1 FROM tedarikci_hareketleri WHERE tedarikci_id = ? AND aciklama = 'Veri taşıma: devir bakiyesi'");
@@ -357,7 +389,8 @@ function tedarikciAktar(satirlar, { subeId, kullaniciId, kuru }) {
     }
     let vkn = rakam(r.vergi_no);
     if (vkn && !/^\d{10,11}$/.test(vkn)) vkn = null;
-    const mevcut = (vkn && vknIle.get(vkn)) || adIle.get(ad);
+    // Ayni adli ama farkli vergi numarali firma baska firmadir; bakiyesi ona yazilmaz
+    const mevcut = (vkn && vknIle.get(vkn)) || adIle.all(ad).find((t) => !vkn || !t.vergi_no || t.vergi_no === vkn);
     if (kuru) {
       mevcut ? sonuc.guncellendi++ : sonuc.eklendi++;
       continue;
@@ -384,7 +417,7 @@ function tedarikciAktar(satirlar, { subeId, kullaniciId, kuru }) {
       sonuc.eklendi++;
     }
     // Depoya borcumuz: 'fatura' (borc artar), alacak: 'odeme'
-    const bakiye = para(r.bakiye);
+    const bakiye = bakiyeOku(r, sonuc);
     if (bakiye && Math.abs(bakiye) >= 0.01 && !devirVar.get(id)) {
       hareket.run(id, subeId, bakiye > 0 ? 'fatura' : 'odeme', Math.abs(bakiye), kullaniciId);
       sonuc.bakiye_aktarilan += bakiye;

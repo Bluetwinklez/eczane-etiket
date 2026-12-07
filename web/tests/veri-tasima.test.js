@@ -190,3 +190,57 @@ test('stok uzerine yazilarak azaltilirsa partiler de azalir (parti toplami stokl
   calistir(ilac.stok, true);
   assert.equal(partiToplami(), ilac.stok);
 });
+
+test('ayni telefonu kullanan aile bireyi baskasinin kartina yazilmaz; bozuk tarih ve dev bakiye aktarilmaz', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const { db } = require('../server/db');
+    const { aktar } = require('../server/veriTasima');
+    const anne = Number(db.prepare("INSERT INTO musteriler (ad_soyad, telefon) VALUES ('Fatma Aile', '05551230001')").run().lastInsertRowid);
+    const firma = Number(db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Ortak Ad Deposu', '1234567890')").run().lastInsertRowid);
+    const es = { 0: 'ad_soyad', 1: 'telefon', 2: 'dogum_tarihi', 3: 'saglik_notu', 4: 'bakiye' };
+    const satirlar = [
+      ['Mehmet Aile', '0555 123 00 01', '31.02.1980', 'Penisilin alerjisi', 250],
+      ['Fatma Aile', '05551230001', '13/2027', '', 1e300]
+    ];
+    const r = aktar('musteri', { basliklar: [], satirlar }, es, { subeId: 1, kullaniciId: 1 });
+    assert.equal(r.eklendi, 1, 'Mehmet yeni kart olur');
+    assert.match(r.hatalar.join(' '), /Satır 3: bakiye/);
+
+    const fatma = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(anne);
+    assert.equal(fatma.saglik_notu, null, 'Mehmetin saglik notu Fatmaya yazilmaz');
+    assert.equal(fatma.dogum_tarihi, null, '13/2027 gecersiz');
+    const mehmet = db.prepare("SELECT * FROM musteriler WHERE ad_soyad = 'Mehmet Aile'").get();
+    assert.equal(mehmet.telefon, '05551230001');
+    assert.equal(mehmet.dogum_tarihi, null, '31.02.1980 gecersiz');
+    const borclar = db
+      .prepare("SELECT musteri_id, tutar FROM cari_hareketler WHERE aciklama = 'Veri taşıma: devir bakiyesi' AND musteri_id IN (?, ?)")
+      .all(anne, mehmet.id);
+    assert.deepEqual(borclar.map((b) => [b.musteri_id, b.tutar]), [[mehmet.id, 250]], 'veresiye Mehmete yazilir, dev bakiye aktarilmaz');
+
+    const t = aktar('tedarikci', { basliklar: [], satirlar: [['Ortak Ad Deposu', '9876543210', 1000]] }, { 0: 'firma_adi', 1: 'vergi_no', 2: 'bakiye' }, { subeId: 1, kullaniciId: 1 });
+    assert.equal(t.eklendi, 1, 'farkli vergi numarali ayni adli firma ayri kayit');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tedarikci_hareketleri WHERE tedarikci_id = ?').get(firma).n, 0);
+  } finally {
+    await s.kapat();
+  }
+});
+
+test('urun aktariminda dev stok ve fiyat aktarilmaz, satir numarasiyla bildirilir; bozuk SKT bos kalir', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const { db } = require('../server/db');
+    const { aktar } = require('../server/veriTasima');
+    const es = { 0: 'ad', 1: 'barkod', 2: 'satis_fiyati', 3: 'stok', 4: 'skt' };
+    const r = aktar('urun', { basliklar: [], satirlar: [['Dev Stok Urun', '86900000990011', 10, 1e12, '31.02.2027'], ['Dev Fiyat Urun', '86900000990028', 5e8, 5, '2027-12-31']] }, es, { subeId: 1, kullaniciId: 1 });
+    assert.match(r.hatalar.join(' '), /Satır 2: stok/);
+    assert.match(r.hatalar.join(' '), /Satır 3: satış fiyatı/);
+    const stoklu = db.prepare("SELECT i.skt, s.stok FROM ilaclar i LEFT JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = 1 WHERE i.ad = 'Dev Stok Urun'").get();
+    assert.equal(stoklu.skt, null);
+    assert.ok(!stoklu.stok, 'dev stok yazilmaz');
+    assert.equal(db.prepare("SELECT satis_fiyati FROM ilaclar WHERE ad = 'Dev Fiyat Urun'").get().satis_fiyati, 0);
+    assert.equal(r.stok_girisi, 5);
+  } finally {
+    await s.kapat();
+  }
+});
