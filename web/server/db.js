@@ -16,8 +16,11 @@ const db = new Proxy(baseDb, { get(target, key) {
   return typeof value === 'function' ? value.bind(current) : value;
 } });
 
+// busy_timeout: veri tasima isci ipligi ya da yedekleme yazarken kasadaki satis aninda "database is locked"
+// hatasi almasin, kilit birakilana kadar (en cok 5 sn) beklesin
 db.exec(`
   PRAGMA foreign_keys = ON;
+  PRAGMA busy_timeout = 5000;
 
   CREATE TABLE IF NOT EXISTS subeler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

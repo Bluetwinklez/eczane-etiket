@@ -19,7 +19,7 @@ const test = temelTest.extend({
     const dosya = join(dizin, 'eczane.db');
     db.prepare('VACUUM INTO ?').run(dosya);
     const veritabani = new DatabaseSync(dosya);
-    veritabani.exec('PRAGMA foreign_keys = ON');
+    veritabani.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
     const sifre = randomBytes(20).toString('hex');
     const { hash, salt } = hashPassword(sifre);
     veritabani.prepare(`UPDATE kullanicilar SET sifre_hash = ?, sifre_salt = ?, sifre_degistirilmeli = 0

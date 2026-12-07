@@ -438,7 +438,9 @@ const AKTARICI = { urun: urunAktar, musteri: musteriAktar, tedarikci: tedarikciA
 function aktar(tur, tablo, eslestirme, secenekler) {
   const satirlar = satirNesneleri(tablo, eslestirme, secenekler.ilerleme);
   if (secenekler.kuru) return AKTARICI[tur](satirlar, secenekler);
-  db.exec('BEGIN');
+  // IMMEDIATE: yazma kilidi bastan alinir. Ertelenmis BEGIN'de once okunup sonra yazilirken baska bir baglanti
+  // (kasadaki satis, oturum kaydi) araya yazarsa WAL'da bekleme suresine bakilmadan "database is locked" ile duser.
+  db.exec('BEGIN IMMEDIATE');
   try {
     const s = AKTARICI[tur](satirlar, secenekler);
     db.exec('COMMIT');
@@ -479,7 +481,7 @@ function otomatikSecim(ozetler) {
 function katalogDuzenle() {
   const { atcAnaGrup } = require('./titck');
   const sonuc = { ad_duzeltilen: 0, titck_tamamlanan: 0, recete_turu: 0, kategori: 0 };
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     // Fazla bosluklari temizle
     for (const u of db.prepare("SELECT id, ad FROM ilaclar WHERE ad LIKE '%  %' OR ad <> trim(ad)").all()) {
