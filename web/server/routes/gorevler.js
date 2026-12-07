@@ -4,6 +4,21 @@ const { subeErisimi } = require('../subeErisim');
 
 const router = express.Router();
 
+const ONCELIKLER = ['dusuk', 'orta', 'yuksek'];
+// Gorev yalnizca ayni subedeki aktif bir calisana atanir; bos deger "kimseye atanmadi" demektir
+function atananHatasi(deger, subeId) {
+  if (deger === undefined || deger === null || deger === '' || deger === 0) return null;
+  const id = Number(deger);
+  const gecerli = (typeof deger === 'number' || typeof deger === 'string') && Number.isSafeInteger(id) && id > 0
+    && db.prepare('SELECT 1 FROM kullanicilar WHERE id = ? AND sube_id = ? AND aktif = 1').get(id, subeId);
+  return gecerli ? null : 'Görevin atanacağı kişi bu şubede bulunamadı';
+}
+function metinHatasi(baslik, aciklama) {
+  if (baslik != null && (typeof baslik !== 'string' || baslik.trim().length > 200)) return 'Başlık en fazla 200 karakterlik yazı olmalı';
+  if (aciklama != null && (typeof aciklama !== 'string' || aciklama.length > 2000)) return 'Açıklama en fazla 2000 karakterlik yazı olmalı';
+  return null;
+}
+
 router.get('/ekip', (req, res) => {
   const rows = db
     .prepare('SELECT id, ad_soyad, rol FROM kullanicilar WHERE sube_id = ? AND aktif = 1 ORDER BY ad_soyad')
@@ -35,9 +50,11 @@ router.post('/', (req, res) => {
   if (baslik.trim().length > 200 || (aciklama != null && (typeof aciklama !== 'string' || aciklama.length > 2000))) {
     return res.status(400).json({ error: 'Başlık en fazla 200, açıklama en fazla 2000 karakter olabilir' });
   }
-  if (oncelik && !['dusuk', 'orta', 'yuksek'].includes(oncelik)) {
+  if (oncelik && !ONCELIKLER.includes(oncelik)) {
     return res.status(400).json({ error: 'Geçersiz öncelik' });
   }
+  const atanan = atananHatasi(atanan_kullanici_id, req.user.sube_id);
+  if (atanan) return res.status(400).json({ error: atanan });
 
   const info = db
     .prepare(
@@ -54,7 +71,12 @@ router.put('/:id', (req, res) => {
   if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Görev bulunamadı' });
 
   const { baslik, aciklama, atanan_kullanici_id, oncelik, durum } = req.body;
-  if (baslik != null && typeof baslik !== 'string') return res.status(400).json({ error: 'Başlık geçersiz' });
+  // Guncellemede de olusturmadaki kurallar gecerli (once uzunluk siniri yoktu, yanlis oncelik 500 veriyordu)
+  const metin = metinHatasi(baslik, aciklama);
+  if (metin) return res.status(400).json({ error: metin });
+  if (oncelik && !ONCELIKLER.includes(oncelik)) return res.status(400).json({ error: 'Geçersiz öncelik' });
+  const atanan = atananHatasi(atanan_kullanici_id, mevcut.sube_id);
+  if (atanan) return res.status(400).json({ error: atanan });
   if (durum && !['bekliyor', 'tamamlandi'].includes(durum)) {
     return res.status(400).json({ error: 'Geçersiz durum' });
   }

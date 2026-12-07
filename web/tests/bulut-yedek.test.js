@@ -37,6 +37,10 @@ test('bulut klasörüne şifreli günlük yedek ve şifreli dosyadan geri yükle
   assert.equal((await eczaci.get('/api/yedekleme/bulut')).status, 403);
   assert.equal((await admin.put('/api/yedekleme/bulut', { klasor: 'goreli/yol' })).status, 400);
   assert.equal((await admin.put('/api/yedekleme/bulut', { sifre: 'kisa' })).status, 400);
+  for (const bozuk of [{ sifre: { a: 1 } }, { sifre: ['uzun-bir-sifre-123'] }, { sifre: 1234567890 }, { sifre: 'x'.repeat(201) }, { klasor: { a: 1 } }, { klasor: ['x'] }]) {
+    assert.equal((await admin.put('/api/yedekleme/bulut', bozuk)).status, 400, JSON.stringify(bozuk).slice(0, 40));
+  }
+  assert.equal(B.ayarlar().sifre || '', '', 'bozuk girdi sifre olarak kaydedilmedi');
   assert.equal((await admin.put('/api/yedekleme/bulut', { aktif: true, klasor: '' })).status, 400);
   const a = await admin.put('/api/yedekleme/bulut', { aktif: true, klasor, sifre: 'Eczane-Yedek-2026', sakla: 2 });
   assert.equal(a.status, 200, JSON.stringify(a.data));
