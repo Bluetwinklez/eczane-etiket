@@ -4,7 +4,7 @@
 
 [![CI Test Suite](https://github.com/Bluetwinklez/eczane-etiket/actions/workflows/test.yml/badge.svg)](https://github.com/Bluetwinklez/eczane-etiket/actions/workflows/test.yml)
 [![Build & Release](https://github.com/Bluetwinklez/eczane-etiket/actions/workflows/release.yml/badge.svg)](https://github.com/Bluetwinklez/eczane-etiket/actions/workflows/release.yml)
-[![Sürüm](https://img.shields.io/badge/Sürüm-v1.9.0-blueviolet.svg)](CHANGELOG.md)
+[![Sürüm](https://img.shields.io/badge/Sürüm-v1.10.0-blueviolet.svg)](CHANGELOG.md)
 [![Python Sürümü](https://img.shields.io/badge/Python-3.11%20%7C%203.12-blue.svg)](https://www.python.org/)
 [![Testler](https://img.shields.io/badge/Testler-145%20Geçti%20(%25100)-brightgreen.svg)]()
 [![Lisans: MIT](https://img.shields.io/badge/Lisans-MIT-green.svg)](LICENSE)
@@ -133,7 +133,7 @@ Uygulamayı çalıştırmak için ihtiyacınıza uygun 3 pratik yöntemden birin
 1. Bu depoyu indirin: Sayfanın sağ üstündeki yeşil **"Code"** butonuna basıp **"Download ZIP"** seçeneğini seçin ya da [GitHub Releases](https://github.com/Bluetwinklez/eczane-etiket/releases) sayfasından son sürümü indirin.
 2. Arşivi masaüstünüze veya dilediğiniz bir klasöre çıkartın.
 3. Klasör içindeki **`baslat.bat`** dosyasına çift tıklayın.
-   - *Gerekli Python sanal ortamı ve kütüphaneler ilk çalıştırmada otomatik kurulur ve program saniyeler içinde açılır.*
+   - *Bilgisayarda Python yoksa `baslat.bat` onu kendisi kurar (yönetici yetkisi gerekmez; indirilen kurucunun özeti ve dijital imzası doğrulanır). Sanal ortam ve kütüphaneler de ilk çalıştırmada otomatik kurulur; ilk açılış internet hızına göre birkaç dakika sürebilir.*
 
 ---
 

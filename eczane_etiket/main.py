@@ -32,10 +32,14 @@ from . import (
     theme,
     toast,
     translator,
+    ui_extras,
     z_report,
 )
 from .label_pdf import LabelEntry, build_label_pdf, format_label_footer, get_system_printers, print_pdf
 from .toast import show_toast
+
+RIGHT_PANEL_WIDTH = 400  # önizleme ve geçmiş sütunu
+AUTOSAVE_MS = 15000  # yarım kalan form bu aralıkla taslağa yazılır
 
 _ICON_PNG = os.path.join(os.path.dirname(__file__), "icons", "app_icon.png")
 _END_DATE_RE = re.compile(r"^\d{2}\.\d{2}\.\d{4}$")
@@ -61,8 +65,13 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Eczane İlaç Etiketi Programı")
-        self.geometry("850x670")
-        self.minsize(820, 580)
+        # Pencere ve yazı boyutu: son kullanılan hali hatırlanır; ilk açılışta ekranı kaplar
+        self._ui_settings = ui_extras.load_ui_settings()
+        self._apply_ui_scale(self._ui_settings["ui_scale"])
+        self._apply_initial_geometry()
+        self.minsize(ui_extras.MIN_WIDTH, ui_extras.MIN_HEIGHT)
+        self._last_cleared = None
+        self._history_all = []
 
         self.active_profile = profiles.get_active_profile()
         saved_theme = self.active_profile.get("theme", "light")
@@ -103,6 +112,7 @@ class App(tk.Tk):
         self.medula_server.start()
         self.protocol("WM_DELETE_WINDOW", self._on_app_close)
 
+        self._build_menubar()
         self._build_layout()
         self._refresh_instruction_buttons(data.DEFAULT_FORM)
         self._refresh_history_list()
@@ -140,7 +150,18 @@ class App(tk.Tk):
         self.bind("<Control-m>", lambda e: self._quick_paste_from_clipboard())
         self.bind("<Control-M>", lambda e: self._quick_paste_from_clipboard())
 
+        # Yeni kolaylık kısayolları
+        for seq in ("<Control-k>", "<Control-K>"):
+            self.bind(seq, lambda e: self._open_command_palette())
+        for seq in ("<Control-l>", "<Control-L>"):
+            self.bind(seq, lambda e: self._reprint_last())
+        for seq in ("<Control-Shift-z>", "<Control-Shift-Z>"):
+            self.bind(seq, lambda e: self._restore_last_cleared())
+        self.bind("<Alt-Return>", lambda e: self._toggle_fullscreen())
+
         self.after(150, self._maybe_first_run_setup)
+        self.after(400, self._offer_draft_restore)
+        self.after(AUTOSAVE_MS, self._autosave_draft)
 
     def _set_app_icon(self):
         """Pencere ikonunu ayarlar."""
@@ -240,63 +261,12 @@ class App(tk.Tk):
 
         btn_box = ttk.Frame(header, style="Header.TFrame")
         btn_box.pack(side="right")
+        # Üst çubukta yalnızca sık kullanılanlar durur; diğer her şey menüde ve Ctrl+K komut aramasında
         ttk.Button(btn_box, text="⚙️ Admin", style="Header.TButton", command=self._open_admin_panel).pack(side="right", padx=(4, 0))
         ttk.Button(btn_box, text="📊 Dashboard", style="Header.TButton", command=self._open_dashboard).pack(side="right", padx=(4, 0))
         ttk.Button(btn_box, text="📑 Z-Raporu", style="Header.TButton", command=self._on_z_report).pack(side="right", padx=(4, 0))
         ttk.Button(btn_box, text="💬 WhatsApp", style="Header.TButton", command=self._open_counseling_dialog).pack(side="right", padx=(4, 0))
-        ttk.Button(btn_box, text="🧾 Fiş Bas (F9)", style="Header.TButton", command=self._on_print_receipt).pack(side="right", padx=(4, 0))
-        ttk.Button(btn_box, text="⌨️ Kısayollar", style="Header.TButton", command=self._show_shortcut_help).pack(side="right", padx=(4, 0))
-        ttk.Button(btn_box, text="ℹ️ Hakkında", style="Header.TButton", command=self._show_about).pack(side="right", padx=(4, 0))
-        ttk.Button(btn_box, text="🧪 Test", style="Header.TButton", command=self._print_test_label).pack(side="right", padx=(4, 0))
-        ttk.Button(btn_box, text="🧹 Temizle", style="Header.TButton", command=self._clear_form).pack(side="right", padx=(4, 0))
-
-        # Hızlı Şablon Boyut Seçici (Header Üzerinde)
-        template_names = list(profiles.LABEL_TEMPLATES.values())
-        cur_tpl_key = self.active_profile.get("label_template", "thermal_50x30")
-        self.header_template_var = tk.StringVar(value=profiles.LABEL_TEMPLATES.get(cur_tpl_key, template_names[0]))
-        ttk.Label(btn_box, text="📏", background=theme.BG_HEADER, foreground="#94a3b8", font=(theme.FONT_FAMILY, 9)).pack(side="right", padx=(8, 2))
-        self.header_template_combo = ttk.Combobox(
-            btn_box,
-            textvariable=self.header_template_var,
-            values=template_names,
-            width=21,
-            state="readonly",
-        )
-        self.header_template_combo.pack(side="right", padx=(0, 4))
-        self.header_template_combo.bind("<<ComboboxSelected>>", self._on_header_template_selected)
-
-        # Çoklu Dil Seçici (Header Üzerinde)
-        self.header_lang_var = tk.StringVar(value="🇹🇷 Türkçe")
-        self.header_lang_combo = ttk.Combobox(
-            btn_box,
-            textvariable=self.header_lang_var,
-            values=["🇹🇷 Türkçe", "🇬🇧 English", "🇸🇾 العربية", "🇩🇪 Deutsch", "🇷🇺 Русский"],
-            width=10,
-            state="readonly",
-        )
-        self.header_lang_combo.pack(side="right", padx=(0, 4))
-        self.header_lang_combo.bind("<<ComboboxSelected>>", self._on_language_selected)
-
-        # Tema Seçici (Header Üzerinde)
-        theme_names_rev = {
-            "light": "☀️ Gündüz",
-            "dark": "🌙 Gece Nöbeti",
-            "emerald": "🌿 Eczane Yeşili",
-            "ocean": "🌊 Okyanus",
-            "cosmic": "🌌 Kozmik",
-        }
-        init_theme_name = theme_names_rev.get(self.active_profile.get("theme", "light"), "☀️ Gündüz")
-        self.theme_var = tk.StringVar(value=init_theme_name)
-        ttk.Label(btn_box, text="🎨", background=theme.BG_HEADER, foreground="#94a3b8", font=(theme.FONT_FAMILY, 9)).pack(side="right", padx=(6, 2))
-        self.theme_combo = ttk.Combobox(
-            btn_box,
-            textvariable=self.theme_var,
-            values=["☀️ Gündüz", "🌙 Gece Nöbeti", "🌿 Eczane Yeşili", "🌊 Okyanus", "🌌 Kozmik"],
-            width=13,
-            state="readonly",
-        )
-        self.theme_combo.pack(side="right", padx=(0, 4))
-        self.theme_combo.bind("<<ComboboxSelected>>", self._on_theme_selected)
+        ttk.Button(btn_box, text="🔎 Komut Ara (Ctrl+K)", style="Header.TButton", command=self._open_command_palette).pack(side="right", padx=(4, 0))
 
         title_frame = ttk.Frame(header, style="Header.TFrame")
         title_frame.pack(side="left")
@@ -313,24 +283,56 @@ class App(tk.Tk):
         self.profile_badge.pack(side="left", padx=(12, 0))
         self._update_profile_display()
 
-        # 2. Ana Gövde (Grid Yerleşimi: Sol Form, Sağ Önizleme)
-        body = ttk.Frame(self, padding=10)
-        body.pack(fill="both", expand=True)
+        # 1.5. Ayar satırı: etiket boyutu, dil, tema, yazı boyutu
+        toolbar = ttk.Frame(self, style="Card.TFrame", padding=(12, 6))
+        toolbar.pack(fill="x")
 
-        body.columnconfigure(0, weight=6)
-        body.columnconfigure(1, weight=4)
-        body.rowconfigure(0, weight=1)
+        # Sağdaki düğmeler önce yerleşir: dar ekranda kesilen onlar olmasın
+        ttk.Button(toolbar, text="⌨️ Kısayollar (F1)", command=self._show_shortcut_help).pack(side="right")
+        ttk.Button(toolbar, text="🧪 Test Etiketi", command=self._print_test_label).pack(side="right", padx=(0, 6))
 
-        left = ttk.Frame(body)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        template_names = list(profiles.LABEL_TEMPLATES.values())
+        cur_tpl_key = self.active_profile.get("label_template", "thermal_50x30")
+        self.header_template_var = tk.StringVar(value=profiles.LABEL_TEMPLATES.get(cur_tpl_key, template_names[0]))
+        ttk.Label(toolbar, text="📏 Etiket boyutu:", style="Card.TLabel").pack(side="left")
+        self.header_template_combo = ttk.Combobox(toolbar, textvariable=self.header_template_var, values=template_names, width=23, state="readonly")
+        self.header_template_combo.pack(side="left", padx=(4, 14))
+        self.header_template_combo.bind("<<ComboboxSelected>>", self._on_header_template_selected)
 
-        right = ttk.Frame(body)
-        right.grid(row=0, column=1, sticky="nsew")
+        self.header_lang_var = tk.StringVar(value="🇹🇷 Türkçe")
+        ttk.Label(toolbar, text="🌐 Etiket dili:", style="Card.TLabel").pack(side="left")
+        self.header_lang_combo = ttk.Combobox(
+            toolbar,
+            textvariable=self.header_lang_var,
+            values=["🇹🇷 Türkçe", "🇬🇧 English", "🇸🇾 العربية", "🇩🇪 Deutsch", "🇷🇺 Русский"],
+            width=10,
+            state="readonly",
+        )
+        self.header_lang_combo.pack(side="left", padx=(4, 14))
+        self.header_lang_combo.bind("<<ComboboxSelected>>", self._on_language_selected)
 
-        self._build_form(left)
-        self._build_preview_and_history(right)
+        theme_names_rev = {
+            "light": "☀️ Gündüz",
+            "dark": "🌙 Gece Nöbeti",
+            "emerald": "🌿 Eczane Yeşili",
+            "ocean": "🌊 Okyanus",
+            "cosmic": "🌌 Kozmik",
+        }
+        init_theme_name = theme_names_rev.get(self.active_profile.get("theme", "light"), "☀️ Gündüz")
+        self.theme_var = tk.StringVar(value=init_theme_name)
+        ttk.Label(toolbar, text="🎨 Tema:", style="Card.TLabel").pack(side="left")
+        self.theme_combo = ttk.Combobox(toolbar, textvariable=self.theme_var, values=list(theme_names_rev.values()), width=13, state="readonly")
+        self.theme_combo.pack(side="left", padx=(4, 14))
+        self.theme_combo.bind("<<ComboboxSelected>>", self._on_theme_selected)
 
-        # 3. Alt Durum Çubuğu (Status Bar)
+        self.ui_scale_var = tk.StringVar(value=f"%{self._ui_settings['ui_scale']}")
+        ttk.Label(toolbar, text="🔠 Yazı boyutu:", style="Card.TLabel").pack(side="left")
+        self.ui_scale_combo = ttk.Combobox(toolbar, textvariable=self.ui_scale_var, values=[f"%{v}" for v in ui_extras.UI_SCALES], width=6, state="readonly")
+        self.ui_scale_combo.pack(side="left", padx=(4, 0))
+        self.ui_scale_combo.bind("<<ComboboxSelected>>", self._on_ui_scale_selected)
+
+
+        # 3. Alt Durum Çubuğu (gövdeden önce yerleştirilir ki küçük ekranda da görünür kalsın)
         status_bar = ttk.Frame(self, padding=(12, 4))
         status_bar.pack(fill="x", side="bottom")
         self.status_label = ttk.Label(status_bar, text="● Sistem Hazır", style="Status.TLabel", foreground="#047857")
@@ -338,14 +340,47 @@ class App(tk.Tk):
 
         shortcuts_hint = ttk.Label(
             status_bar,
-            text="⌨️ F1: Kısayollar  |  F2: Barkod  |  F3: İlaç  |  F4: Hasta  |  F6: Doz  |  F7: Aç/Tok  |  F9: Fiş  |  F11: Dashboard  |  F12: Yazdır",
+            text="⌨️ F1: Kısayollar  |  Ctrl+K: Komut ara  |  F2: Barkod  |  F3: İlaç  |  F4: Hasta  |  F12: Yazdır",
             style="Status.TLabel",
             cursor="hand2",
         )
         shortcuts_hint.pack(side="right")
         shortcuts_hint.bind("<Button-1>", lambda e: self._show_shortcut_help())
+        # Günlük sayaç: bugün kaç etiket, kaç hasta
+        self.today_label = ttk.Label(status_bar, text="", style="Status.TLabel")
+        self.today_label.pack(side="right", padx=(0, 18))
+
+        # 2. Ana Gövde: solda kaydırılabilir form, sağda sabit genişlikte önizleme ve geçmiş
+        body = ttk.Frame(self, padding=10)
+        body.pack(fill="both", expand=True)
+
+        body.columnconfigure(0, weight=1)
+        body.columnconfigure(1, weight=0, minsize=RIGHT_PANEL_WIDTH)
+        body.rowconfigure(0, weight=1)
+
+        left = ttk.Frame(body)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+
+        right = ttk.Frame(body, width=RIGHT_PANEL_WIDTH)
+        right.grid(row=0, column=1, sticky="nsew")
+        right.pack_propagate(False)
+
+        self._build_form(left)
+        self._build_preview_and_history(right)
 
     def _build_form(self, parent):
+        # Eylem çubuğu önce ayrılır: form ne kadar uzun olursa olsun Yazdır düğmesi görünür kalır
+        self._action_bar_host = ttk.Frame(parent)
+        self._action_bar_host.pack(side="bottom", fill="x")
+        parent = self._make_scrollable(parent)
+
+        # 0. Yarım kalan etiket bandı (taslak varsa görünür)
+        self.draft_banner = tk.Frame(parent, bg="#eff6ff", highlightbackground="#3b82f6", highlightthickness=1, padx=8, pady=5)
+        self.draft_banner_label = tk.Label(self.draft_banner, text="", bg="#eff6ff", fg="#1e3a8a", font=(theme.FONT_FAMILY, 9, "bold"), anchor="w")
+        self.draft_banner_label.pack(side="left", fill="x", expand=True)
+        ttk.Button(self.draft_banner, text="Sil", command=self._discard_draft).pack(side="right")
+        ttk.Button(self.draft_banner, text="↩ Geri yükle", style="Primary.TButton", command=self._restore_draft).pack(side="right", padx=(0, 6))
+
         # 1. Mod Seçici Bar
         top_bar = ttk.Frame(parent, style="Card.TFrame", padding=(10, 6))
         top_bar.pack(fill="x", pady=(0, 6))
@@ -372,6 +407,10 @@ class App(tk.Tk):
         ttk.Button(
             top_bar, text="📋 Panodan Çek (Ctrl+M)", command=self._quick_paste_from_clipboard
         ).pack(side="right", padx=(0, 6))
+
+        # 1.2. Sık kullanılan ilaçlar (geçmişten; tek tıkla forma gelir)
+        self.fav_frame = ttk.Frame(parent, style="Card.TFrame", padding=(10, 4))
+        self._fav_top_bar = top_bar
 
         # 1.5. Klinik İlaç Güvenlik & Etkileşim Uyarı Afişi (Dinamik)
         self.safety_banner_frame = tk.Frame(parent, bg="#fffbeb", highlightbackground="#f59e0b", highlightthickness=1, padx=8, pady=5)
@@ -419,6 +458,7 @@ class App(tk.Tk):
         self.patient_combo = ttk.Combobox(patient_frame, textvariable=self.patient_var, values=history.get_recent_patients())
         self.patient_combo.pack(side="left", fill="x", expand=True)
         self.patient_combo.bind("<<ComboboxSelected>>", self._on_patient_selected)
+        ttk.Button(patient_frame, text="🕘", width=3, command=self._open_patient_history).pack(side="left", padx=(3, 0))
 
         ttk.Label(form_card, text="Personel:", style="CardBold.TLabel").grid(row=1, column=2, sticky="w", pady=4)
         self.staff_var = tk.StringVar()
@@ -509,12 +549,16 @@ class App(tk.Tk):
             btn.pack(side="left", padx=1)
             self.food_buttons[key] = btn
 
-        ttk.Label(d_row, text="Doz:", style="CardBold.TLabel").pack(side="left", padx=(6, 3))
+        # İkinci satır: doz, saat ve besin uyarısı (dar ekranda taşmasın)
+        d_row2 = ttk.Frame(dose_box, style="Card.TFrame")
+        d_row2.pack(fill="x", pady=(4, 0))
+        ttk.Label(d_row2, text="Doz:", style="CardBold.TLabel").pack(side="left", padx=(0, 3))
         for mult in ("1x1", "2x1", "3x1", "4x1"):
-            ttk.Button(d_row, text=mult, style="Pill.TButton", command=lambda m=mult: self._set_quick_dose_multiplier(m)).pack(side="left", padx=1)
+            ttk.Button(d_row2, text=mult, style="Pill.TButton", command=lambda m=mult: self._set_quick_dose_multiplier(m)).pack(side="left", padx=1)
+        ttk.Button(d_row2, text="🕐 Saat Ekle", command=self._add_dose_clock).pack(side="left", padx=(8, 0))
 
         # Besin Etkileşim Menüsü
-        food_hint_btn = ttk.Menubutton(d_row, text="🍎 Besin Uyarısı")
+        food_hint_btn = ttk.Menubutton(d_row2, text="🍎 Besin Uyarısı")
         food_menu = tk.Menu(food_hint_btn, tearoff=0)
         for title, hint in data.FOOD_INTERACTIONS:
             food_menu.add_command(
@@ -556,6 +600,13 @@ class App(tk.Tk):
 
         self.instructions_text.bind("<Tab>", _handle_tab_key)
         self.instructions_text.bind("<Shift-Tab>", _handle_shift_tab_key)
+
+        # Talimat etikete sığıyor mu + panoya kopyala
+        instr_bar = ttk.Frame(instr_card, style="Card.TFrame")
+        instr_bar.pack(fill="x", pady=(4, 0))
+        self.fit_label = ttk.Label(instr_bar, text="", style="Muted.TLabel")
+        self.fit_label.pack(side="left")
+        ttk.Button(instr_bar, text="📋 Kopyala", command=self._copy_instruction).pack(side="right")
 
         # 4.5. Özel Eczane Uyarı Etiketleri Çipleri
         warn_card = ttk.LabelFrame(parent, text=" ⚠️ Özel Eczane Uyarı Etiketleri (Tıkla & Ekle) ", padding=4)
@@ -633,12 +684,12 @@ class App(tk.Tk):
         ttk.Button(batch_btns, text="🧹 Temizle", width=8, command=self._clear_batch).pack(side="left", padx=(4, 0))
 
         # 7. SABİT BİRİNCİL EYLEM ÇUBUĞU (ASLA EKRANDAN TAŞMAZ)
-        action_bar = ttk.Frame(parent, padding=(0, 4))
-        action_bar.pack(fill="x", side="bottom")
+        action_bar = ttk.Frame(self._action_bar_host, padding=(0, 6, 0, 0))
+        action_bar.pack(fill="x")
 
         self.print_btn = ttk.Button(
             action_bar,
-            text="🖨️  Yazdır (F12 / Ctrl+P)",
+            text="🖨️  Yazdır (F12)",
             style="Success.TButton",
             command=self._on_print,
         )
@@ -646,32 +697,26 @@ class App(tk.Tk):
 
         ttk.Button(
             action_bar,
-            text="🧾  Fiş / Makbuz (F9)",
+            text="🧾 Fiş (F9)",
             command=self._on_print_receipt,
         ).pack(side="left", padx=(6, 0))
 
         ttk.Button(
             action_bar,
-            text="📊  Dashboard (F11)",
-            command=self._open_dashboard,
-        ).pack(side="left", padx=(6, 0))
-
-        ttk.Button(
-            action_bar,
-            text="📄  Çizelge (F8)",
+            text="📄 Çizelge (F8)",
             command=self._on_print_patient_schedule,
         ).pack(side="left", padx=(6, 0))
 
         ttk.Button(
             action_bar,
-            text="💾  PDF (Ctrl+S)",
+            text="💾 PDF",
             style="Primary.TButton",
             command=self._on_save_pdf,
         ).pack(side="left", padx=(6, 0))
 
         ttk.Button(
             action_bar,
-            text="🧹  Temizle (Esc)",
+            text="🧹 Temizle",
             command=self._clear_form,
         ).pack(side="left", padx=(6, 0))
 
@@ -682,7 +727,7 @@ class App(tk.Tk):
             action_bar,
             textvariable=self.selected_printer_var,
             values=sys_printers,
-            width=16,
+            width=14,
             state="readonly",
         )
         self.printer_combo.pack(side="left", padx=(0, 4))
@@ -711,8 +756,8 @@ class App(tk.Tk):
 
         self.preview_text = tk.Text(
             self.sticker_frame,
-            width=25,
-            height=14,
+            width=40,
+            height=13,
             wrap="word",
             bg="#ffffff",
             fg=theme.TEXT_PRIMARY,
@@ -731,25 +776,37 @@ class App(tk.Tk):
         history_card = ttk.LabelFrame(parent, text=" 🕒 Son Yazdırılanlar ", padding=6)
         history_card.pack(fill="both", expand=True, pady=(6, 0))
 
+        # Geçmişte arama: hasta ya da ilaç adı
+        search_row = ttk.Frame(history_card, style="Card.TFrame")
+        search_row.pack(fill="x", pady=(0, 4))
+        ttk.Label(search_row, text="🔎", style="Card.TLabel").pack(side="left")
+        self.history_search_var = tk.StringVar()
+        self.history_search_entry = ttk.Entry(search_row, textvariable=self.history_search_var)
+        self.history_search_entry.pack(side="left", fill="x", expand=True, padx=(4, 0))
+        self.history_search_var.trace_add("write", lambda *a: self._apply_history_filter())
+
         columns = ("time", "patient", "drug")
         self.history_tree = ttk.Treeview(history_card, columns=columns, show="headings", height=8)
         self.history_tree.heading("time", text="Saat")
         self.history_tree.heading("patient", text="Hasta")
         self.history_tree.heading("drug", text="İlaç")
-        self.history_tree.column("time", width=55, stretch=False)
-        self.history_tree.column("patient", width=95)
-        self.history_tree.column("drug", width=120)
-        self.history_tree.pack(fill="both", expand=True)
+        self.history_tree.column("time", width=86, stretch=False)
+        self.history_tree.column("patient", width=110)
+        self.history_tree.column("drug", width=160)
         self.history_tree.bind("<Double-Button-1>", self._on_history_double_click)
 
+        # Düğme satırı önce (alta) yerleşir: liste ne kadar uzun olursa olsun görünür kalır
         hist_btn_bar = ttk.Frame(history_card, style="Card.TFrame")
-        hist_btn_bar.pack(fill="x", pady=(4, 0))
+        hist_btn_bar.pack(fill="x", pady=(4, 0), side="bottom")
+        self.history_tree.pack(fill="both", expand=True)
         ttk.Button(hist_btn_bar, text="🔁 Tekrar Yazdır", style="Primary.TButton", command=self._reprint_selected_history).pack(side="left")
         ttk.Label(
             hist_btn_bar,
             text="💡 Çift tıkla yükle",
             style="Muted.TLabel",
         ).pack(side="right")
+        self.history_count_label = ttk.Label(hist_btn_bar, text="", style="Muted.TLabel")
+        self.history_count_label.pack(side="right", padx=(0, 8))
 
     def _configure_preview_tags(self, widget):
         widget.tag_configure("banner", background=theme.BG_LABEL_NAVY, foreground="#ffffff", justify="center", font=(theme.FONT_FAMILY, 8, "bold"), spacing1=2, spacing3=2)
@@ -771,14 +828,19 @@ class App(tk.Tk):
     # ------------------------------------------------------------------
     def _on_mode_change(self):
         if self.batch_mode.get():
-            self.batch_frame.pack(fill="both", pady=(0, 8), before=self.print_btn.master)
-            self.print_btn.config(text="🖨️  Toplu Etiketleri Yazdır (Ctrl+P)")
+            self.batch_frame.pack(fill="both", pady=(0, 8))
+            self.print_btn.config(text="🖨️  Toplu Yazdır (F12)")
         else:
             self.batch_frame.pack_forget()
-            self.print_btn.config(text="🖨️  Etiketi Yazdır (Ctrl+P)")
+            self.print_btn.config(text="🖨️  Yazdır (F12)")
 
     def _clear_form(self):
         """Formdaki tüm girdi alanlarını sıfırlar."""
+        # Yanlışlıkla temizlenen form Ctrl+Shift+Z ile geri gelir
+        snapshot = self._form_snapshot()
+        if not ui_extras.snapshot_is_empty(snapshot):
+            self._last_cleared = snapshot
+        ui_extras.clear_draft()
         self.barcode_var.set("")
         self.patient_var.set("")
         self.drug_var.set("")
@@ -820,7 +882,7 @@ class App(tk.Tk):
 
         self._refresh_preview()
         self._barcode_entry.focus_set()
-        self._show_status("Form temizlendi, yeni etiket için hazır.")
+        self._show_status("Form temizlendi, yeni etiket için hazır." + (" (Geri al: Ctrl+Shift+Z)" if self._last_cleared else ""))
 
     def _on_patient_selected(self, event=None):
         """Kayıtlı hastalar combobox'ından bir hasta seçildiğinde geçmiş notları yükler."""
@@ -915,7 +977,7 @@ class App(tk.Tk):
         """POS ve tezgâh klavye kısayolları kılavuzu modal penceresi."""
         top = tk.Toplevel(self)
         top.title("⌨️ Hızlı POS & Klavye Kısayolları")
-        top.geometry("560x450")
+        top.geometry("620x560")
         top.minsize(500, 380)
         top.configure(bg=theme.BG_CARD)
 
@@ -947,6 +1009,10 @@ class App(tk.Tk):
             ("Esc / Ctrl+N", "Formu Temizle ve Sıfırla", "Form İptal"),
             ("Ctrl+M", "Medula Reçetesini Panodan Aktar & Yazdır", "Medula Hızlı Aktarım"),
             ("Alt + Yukarı / Aşağı", "Reçete Listesi Satırını Sırala", "Toplu Mod"),
+            ("Ctrl+K", "Komut Ara (tüm işlemler tek yerden)", "Hızlı Erişim"),
+            ("Ctrl+L", "Son Basılan Etiketi Tekrar Yazdır", "Yazdırma"),
+            ("Ctrl+Shift+Z", "Temizlenen Formu Geri Getir", "Geri Al"),
+            ("Alt+Enter", "Tam Ekran Aç / Kapat", "Görünüm"),
         ]
         for key, act, scope in shortcuts:
             tree.insert("", "end", values=(key, act, scope))
@@ -1184,6 +1250,8 @@ class App(tk.Tk):
             txt.configure(bg=bg_card, fg=text_primary, insertbackground=text_primary)
         if hasattr(self, "sticker_frame"):
             self.sticker_frame.configure(highlightbackground=border)
+        if hasattr(self, "_form_canvas"):
+            self._form_canvas.configure(bg=self.theme_colors.get("bg_app", bg_card))
 
     def _toggle_pediatric_mode(self):
         is_pediatric = not self.pediatric_mode.get()
@@ -1697,6 +1765,7 @@ class App(tk.Tk):
     def _refresh_preview(self):
         entry = self._build_current_entry()
         self._render_preview(self.preview_text, entry)
+        self._update_fit_label()
 
     def _render_preview(self, widget, entry: LabelEntry):
         widget.configure(state="normal")
@@ -1923,6 +1992,11 @@ class App(tk.Tk):
 
     def _on_app_close(self):
         """Program kapatılırken arka plan servislerini temizler."""
+        try:
+            self._save_window_state()
+            ui_extras.save_draft(self._form_snapshot())
+        except Exception:
+            pass
         if hasattr(self, "medula_server") and self.medula_server:
             try:
                 self.medula_server.stop()
@@ -2319,6 +2393,9 @@ class App(tk.Tk):
             staff.add_staff(entries[0].staff_name)
         self.drug_list = data.load_drug_list()
         self._refresh_history_list()
+        # Etiket basıldı: yarım kalan taslak artık gerekmez
+        ui_extras.clear_draft()
+        self.draft_banner.pack_forget()
 
     def _on_print(self):
         entries = self._entries_to_print()
@@ -2384,8 +2461,21 @@ class App(tk.Tk):
         messagebox.showinfo("Kaydedildi", f"Etiket PDF olarak kaydedildi:\n{path}")
 
     def _refresh_history_list(self):
+        full = history.load_history()
+        self._history_all = full[:300]
+        if hasattr(self, "today_label"):
+            self.today_label.config(text="📅 " + ui_extras.summary_text(ui_extras.today_summary(full)))
+        self._refresh_favorites(full)
+        self._apply_history_filter()
+
+    def _apply_history_filter(self):
+        """Arama kutusuna göre geçmiş listesini doldurur (boşsa son 50 kayıt)."""
+        query = self.history_search_var.get() if hasattr(self, "history_search_var") else ""
+        matches = ui_extras.filter_history(self._history_all, query)
         self.history_tree.delete(*self.history_tree.get_children())
-        self._history_records = history.load_history()[:50]
+        self._history_records = matches[:50]
+        if hasattr(self, "history_count_label"):
+            self.history_count_label.config(text=f"{len(matches)} kayıt" if query.strip() else "")
         for r in self._history_records:
             ts = r.get("timestamp", "")
             time_display = ts
@@ -2405,47 +2495,50 @@ class App(tk.Tk):
             return
         index = self.history_tree.index(selection[0])
         if 0 <= index < len(self._history_records):
-            record = self._history_records[index]
-            self.diagnosis_var.set("")
-            self.purpose_var.set("")
-            self.note_var.set("")
-            self.storage_var.set("")
-            self.package_var.set("")
+            self._load_record_into_form(self._history_records[index])
+
+    def _load_record_into_form(self, record: dict):
+        """Bir geçmiş kaydını forma yükler (geçmiş listesi ve hasta geçmişi penceresi kullanır)."""
+        self.diagnosis_var.set("")
+        self.purpose_var.set("")
+        self.note_var.set("")
+        self.storage_var.set("")
+        self.package_var.set("")
+        self.detail_text.delete("1.0", "end")
+
+        self.patient_var.set(record.get("patient_name") or "")
+        self.drug_var.set(record.get("drug_name") or "")
+        self.package_var.set(record.get("package_info") or "")
+        self._on_drug_selected()
+
+        self.purpose_var.set(record.get("kullanim_amaci_tani") or self.purpose_var.get())
+        if record.get("instructions"):
+            self.instructions_text.delete("1.0", "end")
+            self.instructions_text.insert("1.0", record.get("instructions"))
+        if record.get("detail_note"):
             self.detail_text.delete("1.0", "end")
+            self.detail_text.insert("1.0", record.get("detail_note"))
+        if record.get("storage_note"):
+            self.storage_var.set(record.get("storage_note"))
+        self.note_var.set(record.get("patient_note") or "")
+        self.end_date_var.set(record.get("end_date") or "")
+        if record.get("refill_date"):
+            self.refill_date_var.set(record.get("refill_date"))
+        self.staff_var.set(record.get("staff_name") or "")
 
-            self.patient_var.set(record.get("patient_name") or "")
-            self.drug_var.set(record.get("drug_name") or "")
-            self.package_var.set(record.get("package_info") or "")
-            self._on_drug_selected()
+        # Uyarı çipleri ve barkod ayarlarını geri yükle
+        self.active_warning_tags.clear()
+        saved_tags = record.get("warning_tags") or []
+        for t in saved_tags:
+            self.active_warning_tags.add(t)
+        for k, btn in self.warning_chip_buttons.items():
+            btn.configure(style="ActiveWarningChip.TButton" if k in self.active_warning_tags else "WarningChip.TButton")
 
-            self.purpose_var.set(record.get("kullanim_amaci_tani") or self.purpose_var.get())
-            if record.get("instructions"):
-                self.instructions_text.delete("1.0", "end")
-                self.instructions_text.insert("1.0", record.get("instructions"))
-            if record.get("detail_note"):
-                self.detail_text.delete("1.0", "end")
-                self.detail_text.insert("1.0", record.get("detail_note"))
-            if record.get("storage_note"):
-                self.storage_var.set(record.get("storage_note"))
-            self.note_var.set(record.get("patient_note") or "")
-            self.end_date_var.set(record.get("end_date") or "")
-            if record.get("refill_date"):
-                self.refill_date_var.set(record.get("refill_date"))
-            self.staff_var.set(record.get("staff_name") or "")
+        if "print_barcode" in record:
+            self.print_barcode_var.set(bool(record["print_barcode"]))
 
-            # Uyarı çipleri ve barkod ayarlarını geri yükle
-            self.active_warning_tags.clear()
-            saved_tags = record.get("warning_tags") or []
-            for t in saved_tags:
-                self.active_warning_tags.add(t)
-            for k, btn in self.warning_chip_buttons.items():
-                btn.configure(style="ActiveWarningChip.TButton" if k in self.active_warning_tags else "WarningChip.TButton")
-
-            if "print_barcode" in record:
-                self.print_barcode_var.set(bool(record["print_barcode"]))
-
-            self._refresh_preview()
-            self._show_status(f"✓ '{record.get('drug_name')}' geçmiş kaydı yüklendi.")
+        self._refresh_preview()
+        self._show_status(f"✓ '{record.get('drug_name')}' geçmiş kaydı yüklendi.")
 
     def _reprint_selected_history(self):
         """Geçmiş listesinden seçilen kaydı doğrudan tekrar yazdırır."""
@@ -2485,6 +2578,453 @@ class App(tk.Tk):
                 return
             self._log_and_bump([entry])
             self._show_status(f"✓ '{entry.drug_name}' etiketi geçmişten tekrar yazdırıldı.")
+
+    # ------------------------------------------------------------------
+    # Pencere, yazı boyutu ve menü
+    # ------------------------------------------------------------------
+    def _apply_ui_scale(self, percent: int):
+        """Yazı boyutunu ayarlar (Tk ölçeği). Pencere kurulmadan önce çağrılır."""
+        try:
+            if not hasattr(self, "_base_tk_scaling"):
+                self._base_tk_scaling = float(self.tk.call("tk", "scaling"))
+            self.tk.call("tk", "scaling", self._base_tk_scaling * ui_extras.normalize_ui_scale(percent) / 100.0)
+        except tk.TclError:
+            pass
+
+    def _apply_initial_geometry(self):
+        screen_w, screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
+        saved = self._ui_settings.get("geometry")
+        if saved and ui_extras.valid_geometry(saved, screen_w, screen_h):
+            self.geometry(saved)
+        else:
+            self.geometry(ui_extras.initial_geometry(screen_w, screen_h))
+        if self._ui_settings.get("maximized"):
+            self._set_maximized(True)
+
+    def _set_maximized(self, on: bool):
+        try:
+            self.state("zoomed" if on else "normal")  # Windows / macOS
+        except tk.TclError:
+            try:
+                self.attributes("-zoomed", bool(on))  # Linux
+            except tk.TclError:
+                pass
+
+    def _is_maximized(self) -> bool:
+        try:
+            if self.state() == "zoomed":
+                return True
+        except tk.TclError:
+            pass
+        try:
+            return bool(self.attributes("-zoomed"))
+        except tk.TclError:
+            return False
+
+    def _save_window_state(self):
+        maximized = self._is_maximized()
+        changes = {"maximized": maximized}
+        if not maximized and not self.attributes("-fullscreen"):
+            changes["geometry"] = self.geometry()
+        self._ui_settings = ui_extras.save_ui_settings(**changes)
+
+    def _toggle_fullscreen(self):
+        try:
+            self.attributes("-fullscreen", not self.attributes("-fullscreen"))
+        except tk.TclError:
+            pass
+
+    def _on_ui_scale_selected(self, event=None):
+        percent = ui_extras.normalize_ui_scale(self.ui_scale_var.get().lstrip("%"))
+        self._ui_settings = ui_extras.save_ui_settings(ui_scale=percent)
+        self.ui_scale_var.set(f"%{percent}")
+        self._show_status(f"Yazı boyutu %{percent} olarak kaydedildi; program yeniden açıldığında uygulanır.")
+
+    def _build_menubar(self):
+        """Üst menü: bütün işlemler düzenli başlıklar altında."""
+        bar = tk.Menu(self, tearoff=0)
+
+        dosya = tk.Menu(bar, tearoff=0)
+        dosya.add_command(label="Etiketi Yazdır", accelerator="F12", command=self._on_print)
+        dosya.add_command(label="PDF Olarak Kaydet", accelerator="Ctrl+S", command=self._on_save_pdf)
+        dosya.add_command(label="Son Etiketi Tekrar Yazdır", accelerator="Ctrl+L", command=self._reprint_last)
+        dosya.add_separator()
+        dosya.add_command(label="Fiş / Makbuz Bas", accelerator="F9", command=self._on_print_receipt)
+        dosya.add_command(label="Hasta Kullanım Çizelgesi (A4)", accelerator="F8", command=self._on_print_patient_schedule)
+        dosya.add_command(label="Gün Sonu Z-Raporu", command=self._on_z_report)
+        dosya.add_command(label="Test Etiketi Bas", command=self._print_test_label)
+        dosya.add_separator()
+        dosya.add_command(label="Çıkış", command=self._on_app_close)
+        bar.add_cascade(label="Dosya", menu=dosya)
+
+        duzen = tk.Menu(bar, tearoff=0)
+        duzen.add_command(label="Formu Temizle", accelerator="Esc", command=self._clear_form)
+        duzen.add_command(label="Temizlenen Formu Geri Getir", accelerator="Ctrl+Shift+Z", command=self._restore_last_cleared)
+        duzen.add_command(label="Talimatı Panoya Kopyala", command=self._copy_instruction)
+        duzen.add_command(label="Talimata Doz Saati Ekle", command=self._add_dose_clock)
+        duzen.add_separator()
+        duzen.add_command(label="Reçeteyi Panodan Çek", accelerator="Ctrl+M", command=self._quick_paste_from_clipboard)
+        duzen.add_command(label="Medula Çekim Penceresi", command=self._open_medula_bridge_dialog)
+        bar.add_cascade(label="Düzen", menu=duzen)
+
+        gorunum = tk.Menu(bar, tearoff=0)
+        gorunum.add_command(label="Önizlemeyi Büyüt", command=self._open_zoom_preview)
+        gorunum.add_command(label="Tam Ekran", accelerator="Alt+Enter", command=self._toggle_fullscreen)
+        gorunum.add_command(label="Ekranı Kapla", command=lambda: self._set_maximized(True))
+        bar.add_cascade(label="Görünüm", menu=gorunum)
+
+        araclar = tk.Menu(bar, tearoff=0)
+        araclar.add_command(label="Komut Ara…", accelerator="Ctrl+K", command=self._open_command_palette)
+        araclar.add_command(label="Hastanın Önceki İlaçları", command=self._open_patient_history)
+        araclar.add_separator()
+        araclar.add_command(label="Dashboard", accelerator="F11", command=self._open_dashboard)
+        araclar.add_command(label="WhatsApp / SMS Danışmanlık Metni", command=self._open_counseling_dialog)
+        araclar.add_command(label="Admin Paneli", command=self._open_admin_panel)
+        bar.add_cascade(label="Araçlar", menu=araclar)
+
+        yardim = tk.Menu(bar, tearoff=0)
+        yardim.add_command(label="Klavye Kısayolları", accelerator="F1", command=self._show_shortcut_help)
+        yardim.add_command(label="Hakkında", command=self._show_about)
+        bar.add_cascade(label="Yardım", menu=yardim)
+
+        self.config(menu=bar)
+        self.menubar = bar
+
+    def _make_scrollable(self, parent):
+        """Formu kaydırılabilir yapar: küçük ekranda alt bölümler kesilmez. İçerik çerçevesini döndürür."""
+        canvas = tk.Canvas(parent, highlightthickness=0, borderwidth=0, bg=theme.BG_APP)
+        bar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
+        inner = ttk.Frame(canvas)
+        window = canvas.create_window((0, 0), window=inner, anchor="nw")
+        canvas.configure(yscrollcommand=bar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        self._form_canvas = canvas
+        self._form_scrollbar = bar
+
+        def _sync(_event=None):
+            canvas.configure(scrollregion=canvas.bbox("all"))
+            # Kaydırma çubuğu yalnızca içerik sığmadığında görünür
+            needs = inner.winfo_reqheight() > canvas.winfo_height() + 2
+            if needs and not bar.winfo_ismapped():
+                bar.pack(side="right", fill="y")
+            elif not needs and bar.winfo_ismapped():
+                bar.pack_forget()
+                canvas.yview_moveto(0)
+
+        inner.bind("<Configure>", _sync)
+        canvas.bind("<Configure>", lambda e: (canvas.itemconfigure(window, width=e.width), _sync()))
+
+        def _wheel(event):
+            # Liste, metin ve açılır kutular kendi kaydırmasını yapar
+            try:
+                if event.widget.winfo_class() in ("Treeview", "Text", "Listbox", "TCombobox"):
+                    return
+                if event.widget.winfo_toplevel() is not self or not bar.winfo_ismapped():
+                    return
+            except (AttributeError, tk.TclError):
+                return
+            step = -1 if (getattr(event, "num", 0) == 4 or getattr(event, "delta", 0) > 0) else 1
+            canvas.yview_scroll(step * 2, "units")
+
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.bind_all(seq, _wheel, add="+")
+        return inner
+
+    # ------------------------------------------------------------------
+    # Sık kullanılanlar, hasta geçmişi, doz saati, kopyalama, sığma
+    # ------------------------------------------------------------------
+    def _refresh_favorites(self, records=None):
+        if not hasattr(self, "fav_frame"):
+            return
+        names = ui_extras.top_drugs(records if records is not None else history.load_history(), limit=6)
+        for child in self.fav_frame.winfo_children():
+            child.destroy()
+        if not names:
+            self.fav_frame.pack_forget()
+            return
+        ttk.Label(self.fav_frame, text="⭐ Sık kullanılan:", style="CardBold.TLabel").pack(side="left", padx=(0, 6))
+        for name in names:
+            short = name if len(name) <= 24 else name[:23] + "…"
+            ttk.Button(self.fav_frame, text=short, style="Pill.TButton", command=lambda n=name: self._pick_favorite(n)).pack(side="left", padx=1)
+        if not self.fav_frame.winfo_ismapped():
+            self.fav_frame.pack(fill="x", pady=(0, 6), after=self._fav_top_bar)
+
+    def _pick_favorite(self, name: str):
+        self.drug_var.set(name)
+        self._on_drug_selected()
+        self._show_status(f"✓ '{name}' seçildi.")
+
+    def _open_patient_history(self):
+        """Hastanın önceki etiketlerini listeler; çift tıkla forma yükler."""
+        name = self.patient_var.get().strip()
+        if not name:
+            self._show_status("Önce hasta adını yazın ya da seçin.", is_error=True)
+            self.patient_combo.focus_set()
+            return
+        records = history.get_patient_last_entries(name, limit=40)
+        if not records:
+            self._show_status(f"'{name}' için önceki etiket bulunamadı.", is_error=True)
+            return
+        top = tk.Toplevel(self)
+        top.title(f"{name} — önceki ilaçlar")
+        top.geometry("760x420")
+        top.transient(self)
+        card = ttk.Frame(top, style="Card.TFrame", padding=12)
+        card.pack(fill="both", expand=True)
+        ttk.Label(card, text=f"🕘 {name}: son {len(records)} etiket", font=(theme.FONT_FAMILY, 11, "bold"), style="Card.TLabel").pack(anchor="w", pady=(0, 8))
+        cols = ("date", "drug", "instr")
+        tree = ttk.Treeview(card, columns=cols, show="headings", height=12)
+        for col, title, width in zip(cols, ("Tarih", "İlaç", "Kullanım Talimatı"), (110, 240, 360)):
+            tree.heading(col, text=title)
+            tree.column(col, width=width)
+        for record in records:
+            ts = str(record.get("timestamp") or "")
+            tree.insert("", "end", values=(ts[:16].replace("T", " "), record.get("drug_name") or "", record.get("instructions") or ""))
+        tree.pack(fill="both", expand=True)
+
+        def _load(_event=None):
+            selected = tree.selection()
+            if not selected:
+                return
+            self._load_record_into_form(records[tree.index(selected[0])])
+            top.destroy()
+
+        tree.bind("<Double-Button-1>", _load)
+        tree.bind("<Return>", _load)
+        buttons = ttk.Frame(card, style="Card.TFrame")
+        buttons.pack(fill="x", pady=(8, 0))
+        ttk.Button(buttons, text="Forma Yükle", style="Primary.TButton", command=_load).pack(side="left")
+        ttk.Button(buttons, text="Kapat", command=top.destroy).pack(side="right")
+        self._patient_history_window = top
+
+    def _add_dose_clock(self):
+        """Talimata saat bilgisini ekler: seçili zamanlara ya da "2x1" gibi doz sayısına göre."""
+        current = self.instructions_text.get("1.0", "end").strip()
+        clock = ui_extras.dose_clock_text(self.dose_times, ui_extras.doses_per_day(current))
+        if not clock:
+            self._show_status("Saat eklemek için doz zamanı seçin ya da talimata '2x1' gibi bir doz yazın.", is_error=True)
+            return
+        self.instructions_text.delete("1.0", "end")
+        self.instructions_text.insert("1.0", ui_extras.with_dose_clock(current, clock))
+        self._refresh_preview()
+        self._show_status(f"✓ {clock} talimata eklendi.")
+
+    def _copy_instruction(self):
+        text = self.instructions_text.get("1.0", "end").strip()
+        if not text:
+            self._show_status("Kopyalanacak talimat yok.", is_error=True)
+            return
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        # Medula pano izleyicisi kendi kopyaladığımız metni reçete sanmasın
+        self._last_medula_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        self._show_status("✓ Talimat panoya kopyalandı.")
+
+    def _update_fit_label(self):
+        if not hasattr(self, "fit_label"):
+            return
+        status = ui_extras.fit_status(self.instructions_text.get("1.0", "end"), self.active_profile.get("label_template"))
+        colors = {"ok": theme.TEXT_MUTED, "warn": "#b45309", "over": "#b91c1c"}
+        self.fit_label.config(text=ui_extras.fit_text(status), foreground=colors[status["level"]])
+
+    # ------------------------------------------------------------------
+    # Taslak ve geri alma
+    # ------------------------------------------------------------------
+    def _form_snapshot(self) -> dict:
+        return {
+            "patient": self.patient_var.get(),
+            "drug": self.drug_var.get(),
+            "package": self.package_var.get(),
+            "purpose": self.purpose_var.get(),
+            "note": self.note_var.get(),
+            "end_date": self.end_date_var.get(),
+            "refill_date": self.refill_date_var.get(),
+            "storage": self.storage_var.get(),
+            "staff": self.staff_var.get(),
+            "lot": self.lot_var.get(),
+            "skt": self.skt_var.get(),
+            "instructions": self.instructions_text.get("1.0", "end").strip(),
+            "detail": self.detail_text.get("1.0", "end").strip(),
+            "copies": self._safe_copies(),
+            "warning_tags": sorted(self.active_warning_tags),
+            "dose_times": dict(self.dose_times),
+            "food_status": self.food_status.get(),
+            "print_barcode": bool(self.print_barcode_var.get()),
+        }
+
+    def _safe_copies(self) -> int:
+        try:
+            return int(self.copies_var.get())
+        except (tk.TclError, ValueError):
+            return 1
+
+    def _apply_form_snapshot(self, snapshot: dict):
+        snap = ui_extras.clean_snapshot(snapshot)
+        if snap is None:
+            return False
+        for var, key in (
+            (self.patient_var, "patient"), (self.drug_var, "drug"), (self.package_var, "package"),
+            (self.purpose_var, "purpose"), (self.note_var, "note"), (self.end_date_var, "end_date"),
+            (self.refill_date_var, "refill_date"), (self.storage_var, "storage"), (self.staff_var, "staff"),
+            (self.lot_var, "lot"), (self.skt_var, "skt"),
+        ):
+            var.set(snap[key])
+        self.copies_var.set(snap["copies"])
+        for widget, key in ((self.instructions_text, "instructions"), (self.detail_text, "detail")):
+            widget.delete("1.0", "end")
+            widget.insert("1.0", snap[key])
+        self.active_warning_tags = set(t for t in snap["warning_tags"] if t in self.warning_chip_buttons)
+        for key, btn in self.warning_chip_buttons.items():
+            btn.configure(style="ActiveWarningChip.TButton" if key in self.active_warning_tags else "WarningChip.TButton")
+        for key, btn in self.dose_time_buttons.items():
+            self.dose_times[key] = snap["dose_times"].get(key, False)
+            btn.configure(style="ActiveTimeChip.TButton" if self.dose_times[key] else "TimeChip.TButton")
+        self.food_status.set(snap["food_status"])
+        for key, btn in self.food_buttons.items():
+            btn.configure(style="ActiveTimeChip.TButton" if key == snap["food_status"] else "TimeChip.TButton")
+        self.print_barcode_var.set(snap["print_barcode"])
+        self._refresh_preview()
+        return True
+
+    def _autosave_draft(self):
+        """Yarım kalan formu belirli aralıklarla diske yazar (elektrik kesilse de kaybolmasın)."""
+        try:
+            ui_extras.save_draft(self._form_snapshot())
+        except Exception:
+            pass
+        self.after(AUTOSAVE_MS, self._autosave_draft)
+
+    def _offer_draft_restore(self):
+        draft = ui_extras.load_draft()
+        if not draft or not ui_extras.snapshot_is_empty(self._form_snapshot()):
+            return
+        self._pending_draft = draft
+        self.draft_banner_label.config(text=f"📝 Yarım kalan etiket bulundu: {ui_extras.draft_title(draft)}")
+        self.draft_banner.pack(fill="x", pady=(0, 6), before=self._fav_top_bar)
+
+    def _restore_draft(self):
+        draft = getattr(self, "_pending_draft", None)
+        self.draft_banner.pack_forget()
+        if draft and self._apply_form_snapshot(draft):
+            self._show_status("✓ Yarım kalan etiket geri yüklendi.")
+        self._pending_draft = None
+
+    def _discard_draft(self):
+        self._pending_draft = None
+        ui_extras.clear_draft()
+        self.draft_banner.pack_forget()
+        self._show_status("Yarım kalan etiket silindi.")
+
+    def _restore_last_cleared(self):
+        if not self._last_cleared:
+            self._show_status("Geri getirilecek temizlenmiş form yok.", is_error=True)
+            return
+        snapshot, self._last_cleared = self._last_cleared, None
+        self._apply_form_snapshot(snapshot)
+        self._show_status("✓ Temizlenen form geri getirildi.")
+
+    def _reprint_last(self):
+        """En son basılan etiketi tekrar yazdırır."""
+        if hasattr(self, "history_search_var") and self.history_search_var.get():
+            self.history_search_var.set("")
+        items = self.history_tree.get_children()
+        if not items:
+            self._show_status("Henüz basılmış etiket yok.", is_error=True)
+            return
+        self.history_tree.selection_set(items[0])
+        self._reprint_selected_history()
+
+    # ------------------------------------------------------------------
+    # Komut arama (Ctrl+K)
+    # ------------------------------------------------------------------
+    def _command_list(self) -> list:
+        return [
+            ("Etiketi yazdır", "F12", self._on_print),
+            ("PDF olarak kaydet", "Ctrl+S", self._on_save_pdf),
+            ("Son etiketi tekrar yazdır", "Ctrl+L", self._reprint_last),
+            ("Formu temizle", "Esc", self._clear_form),
+            ("Temizlenen formu geri getir", "Ctrl+Shift+Z", self._restore_last_cleared),
+            ("Fiş / makbuz bas", "F9", self._on_print_receipt),
+            ("Hasta kullanım çizelgesi (A4)", "F8", self._on_print_patient_schedule),
+            ("Gün sonu Z-raporu", "", self._on_z_report),
+            ("Test etiketi bas", "", self._print_test_label),
+            ("Reçeteyi panodan çek (Medula)", "Ctrl+M", self._quick_paste_from_clipboard),
+            ("Medula çekim penceresi", "", self._open_medula_bridge_dialog),
+            ("Hastanın önceki ilaçları", "", self._open_patient_history),
+            ("Talimata doz saati ekle", "", self._add_dose_clock),
+            ("Talimatı panoya kopyala", "", self._copy_instruction),
+            ("WhatsApp / SMS danışmanlık metni", "", self._open_counseling_dialog),
+            ("Majistral (eczanede hazırlanan) mod", "", self._apply_majistral_mode),
+            ("Pediatrik (çocuk) modu aç / kapat", "", self._toggle_pediatric_mode),
+            ("Önizlemeyi büyüt", "", self._open_zoom_preview),
+            ("Tam ekran aç / kapat", "Alt+Enter", self._toggle_fullscreen),
+            ("Dashboard (özet panel)", "F11", self._open_dashboard),
+            ("Admin paneli (ilaç listesi, stok, yedek, profil)", "", self._open_admin_panel),
+            ("Klavye kısayolları", "F1", self._show_shortcut_help),
+            ("Hakkında", "", self._show_about),
+        ]
+
+    def _open_command_palette(self):
+        """Bütün işlemleri yazarak bulup çalıştırmak için küçük arama penceresi."""
+        existing = getattr(self, "_palette", None)
+        if existing is not None and existing.winfo_exists():
+            existing.lift()
+            return
+        top = tk.Toplevel(self)
+        top.title("Komut Ara")
+        top.transient(self)
+        top.geometry(f"520x380+{self.winfo_rootx() + max(40, (self.winfo_width() - 520) // 2)}+{self.winfo_rooty() + 90}")
+        card = ttk.Frame(top, style="Card.TFrame", padding=12)
+        card.pack(fill="both", expand=True)
+        ttk.Label(card, text="🔎 Ne yapmak istiyorsunuz?", font=(theme.FONT_FAMILY, 11, "bold"), style="Card.TLabel").pack(anchor="w")
+        query = tk.StringVar()
+        entry = ttk.Entry(card, textvariable=query)
+        entry.pack(fill="x", pady=(6, 6))
+        box = tk.Listbox(card, activestyle="none", font=(theme.FONT_FAMILY, 10), height=12, exportselection=False)
+        box.pack(fill="both", expand=True)
+        ttk.Label(card, text="↑↓ seç · Enter çalıştır · Esc kapat", style="Muted.TLabel").pack(anchor="w", pady=(6, 0))
+        commands = self._command_list()
+        shown = []
+
+        def _fill(*_):
+            shown[:] = ui_extras.filter_commands(commands, query.get())
+            box.delete(0, "end")
+            for name, key, _fn in shown:
+                box.insert("end", f"{name}   [{key}]" if key else name)
+            if shown:
+                box.selection_set(0)
+
+        def _move(delta):
+            if not shown:
+                return "break"
+            current = box.curselection()
+            index = min(len(shown) - 1, max(0, (current[0] if current else 0) + delta))
+            box.selection_clear(0, "end")
+            box.selection_set(index)
+            box.see(index)
+            return "break"
+
+        def _run(_event=None):
+            current = box.curselection()
+            if not shown or not current:
+                return "break"
+            action = shown[current[0]][2]
+            top.destroy()
+            self.after(10, action)
+            return "break"
+
+        query.trace_add("write", _fill)
+        entry.bind("<Down>", lambda e: _move(1))
+        entry.bind("<Up>", lambda e: _move(-1))
+        entry.bind("<Return>", _run)
+        box.bind("<Double-Button-1>", _run)
+        box.bind("<Return>", _run)
+        top.bind("<Escape>", lambda e: top.destroy())
+        _fill()
+        entry.focus_set()
+        self._palette = top
+        self._palette_query = query
+        self._palette_run = _run
 
     def _show_about(self):
         messagebox.showinfo(
