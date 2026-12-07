@@ -23,6 +23,34 @@ test('bozuk kasiyer indirim limiti varsayilana doner', async () => {
   assert.equal((await admin.put('/api/ayarlar', { kasiyer_indirim_limiti: 0 })).status, 200);
   assert.equal(isletmeAyarlari().kasiyer_indirim_limiti, 0, 'sifir gecerli bir limittir');
   await admin.put('/api/ayarlar', { kasiyer_indirim_limiti: 10 });
+  // Bos birakilan alan limiti sifirlamaz
+  for (const bos of ['', '  ', null, [5], true, { a: 1 }]) {
+    assert.equal((await admin.put('/api/ayarlar', { kasiyer_indirim_limiti: bos })).status, 400, JSON.stringify(bos));
+  }
+  assert.equal(isletmeAyarlari().kasiyer_indirim_limiti, 10);
+  assert.equal((await admin.put('/api/ayarlar', { kasiyer_indirim_limiti: '15' })).status, 200, 'sayi yazisi kabul edilir');
+  await admin.put('/api/ayarlar', { kasiyer_indirim_limiti: 10 });
+});
+
+test('gorev guncelleme: yanlis oncelik, uzun metin ve baska subedeki kisi reddedilir', async () => {
+  const { db } = require('../server/db');
+  const gorev = (await admin.post('/api/gorevler', { baslik: 'Raf duzeni', aciklama: 'Ilk hali' })).data;
+  const baskaSube = Number(db.prepare("INSERT INTO subeler (ad) VALUES ('Gorev Deneme Subesi')").run().lastInsertRowid);
+  const yabanci = Number(db.prepare("INSERT INTO kullanicilar (kullanici_adi, sifre_hash, sifre_salt, ad_soyad, rol, sube_id) VALUES ('gorev-yabanci', 'x', 'x', 'Yabanci Calisan', 'kasiyer', ?)").run(baskaSube).lastInsertRowid);
+  const bozuklar = [{ oncelik: 'acil' }, { oncelik: { a: 1 } }, { baslik: 'y'.repeat(201) }, { aciklama: 'z'.repeat(2001) }, { aciklama: { a: 1 } }, { atanan_kullanici_id: 999999 }, { atanan_kullanici_id: { a: 1 } }, { atanan_kullanici_id: yabanci }];
+  for (const bozuk of bozuklar) {
+    assert.equal((await admin.put(`/api/gorevler/${gorev.id}`, bozuk)).status, 400, JSON.stringify(bozuk).slice(0, 50));
+  }
+  assert.equal((await admin.post('/api/gorevler', { baslik: 'Yeni', atanan_kullanici_id: yabanci })).status, 400);
+  assert.equal((await admin.post('/api/gorevler', { baslik: 'Yeni', atanan_kullanici_id: 999999 })).status, 400);
+  const sonra = db.prepare('SELECT * FROM gorevler WHERE id = ?').get(gorev.id);
+  assert.deepEqual([sonra.baslik, sonra.aciklama, sonra.oncelik, sonra.atanan_kullanici_id], ['Raf duzeni', 'Ilk hali', 'orta', null]);
+
+  const ben = db.prepare("SELECT id FROM kullanicilar WHERE kullanici_adi = 'admin'").get().id;
+  const iyi = await admin.put(`/api/gorevler/${gorev.id}`, { oncelik: 'yuksek', atanan_kullanici_id: String(ben), aciklama: 'Yeni hali' });
+  assert.equal(iyi.status, 200);
+  assert.deepEqual([iyi.data.oncelik, iyi.data.atanan_kullanici_id, iyi.data.aciklama], ['yuksek', ben, 'Yeni hali']);
+  assert.equal((await admin.put(`/api/gorevler/${gorev.id}`, { atanan_kullanici_id: '' })).data.atanan_kullanici_id, null, 'bos deger atamayi kaldirir');
 });
 
 test('musteri ekrani: ozel karakterli yanlis anahtar 403 doner (500 degil)', async () => {

@@ -24,7 +24,9 @@ function isletmeAyarlari() {
 router.get('/', (req, res) => res.json(isletmeAyarlari()));
 
 router.put('/', requireRole('admin'), (req, res) => {
-  const limit = Number(req.body.kasiyer_indirim_limiti);
+  // Bos birakilan alan (null, '') 0 sayilmaz: kasiyerin indirim hakki yanlislikla sifirlanmasin
+  const ham = req.body.kasiyer_indirim_limiti;
+  const limit = typeof ham === 'number' || (typeof ham === 'string' && ham.trim() !== '') ? Number(ham) : NaN;
   if (!(Number.isFinite(limit) && limit >= 0 && limit <= 100)) {
     return res.status(400).json({ error: 'Kasiyer indirim limiti 0-100 arasında olmalı' });
   }

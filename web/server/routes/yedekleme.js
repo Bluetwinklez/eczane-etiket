@@ -101,7 +101,9 @@ router.put('/bulut', (req, res) => {
   const b = req.body || {};
   const yeni = {};
   if ('klasor' in b) {
+    if (b.klasor != null && typeof b.klasor !== 'string') return res.status(400).json({ error: 'Klasör yolu yazı olmalı' });
     const k = String(b.klasor || '').trim();
+    if (k.length > 500) return res.status(400).json({ error: 'Klasör yolu çok uzun' });
     if (k && !path.isAbsolute(k)) return res.status(400).json({ error: 'Klasör tam yol olmalı (örn. C:\\Users\\Ad\\OneDrive\\Eczam Yedekleri)' });
     if (k) {
       try {
@@ -117,8 +119,10 @@ router.put('/bulut', (req, res) => {
   }
   if (b.sifre_kaldir) yeni.sifre = '';
   else if (b.sifre) {
-    if (String(b.sifre).length < 8) return res.status(400).json({ error: 'Yedek şifresi en az 8 karakter olmalı' });
-    yeni.sifre = String(b.sifre);
+    // Yazi olmayan deger "[object Object]" sifresine donusurdu: eczaci bildigi sifreyle yedegi acamazdi
+    if (typeof b.sifre !== 'string' || b.sifre.length < 8) return res.status(400).json({ error: 'Yedek şifresi en az 8 karakter olmalı' });
+    if (b.sifre.length > 200) return res.status(400).json({ error: 'Yedek şifresi en fazla 200 karakter olabilir' });
+    yeni.sifre = b.sifre;
   }
   if ('sakla' in b) {
     const n = Number(b.sakla);
