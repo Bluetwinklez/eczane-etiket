@@ -67,3 +67,25 @@ test('KVKK rızası, dışa aktarım, kayıt temizliği ve saklama süresi', asy
     await s.kapat();
   }
 });
+
+test('KVKK: müşteriye bağlı çek/senet kişisel veri kopyasına girer; vadesi gelmemiş çeki olan müşteri saklama listesine düşmez', async () => {
+  const s = await sunucuBaslat();
+  const yol = '/api/musteriler/kvkk';
+  try {
+    const admin = await girisliIstemci(s.base, 'admin');
+    const cekli = Number(db.prepare("INSERT INTO musteriler (ad_soyad, olusturma_tarihi) VALUES ('Çekli eski kart', '2001-01-01')").run().lastInsertRowid);
+    db.prepare(`INSERT INTO cek_senetler (sube_id, tur, yon, taraf, musteri_id, belge_no, banka, tutar, vade_tarihi, olusturma)
+      VALUES (1, 'cek', 'alinan', 'Çekli eski kart', ?, 'CK-778899', 'Örnek Bankası', 2500, date('now', '+30 days'), '2001-01-01 10:00:00')`).run(cekli);
+
+    const kopya = (await admin.post(`${yol}/${cekli}/disa-aktar/json`)).data;
+    assert.equal(kopya.cek_senetler.length, 1);
+    assert.equal(kopya.cek_senetler[0].belge_no, 'CK-778899');
+
+    assert.equal((await admin.put(yol + '/saklama', { yil: 10 })).status, 200);
+    const adaylar = (await admin.get(yol + '/saklama')).data.satirlar;
+    assert.ok(!adaylar.some((m) => m.id === cekli), 'vadesi gelecek çeki olan müşteri anonimleştirme adayı değil');
+    assert.equal((await admin.post(yol + '/saklama/anonimlestir', { idler: [cekli] })).status, 409);
+  } finally {
+    await s.kapat();
+  }
+});

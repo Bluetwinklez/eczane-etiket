@@ -51,3 +51,12 @@ test('aylik hedef: gerceklesen satis - iade, yuzde ve gunluk gereken', async () 
   const sil = (await admin.put('/api/hedefler', { ay: bos.ay, hedef_tutar: null })).data;
   assert.equal(sil.hedef, null);
 });
+
+test('aylik hedef: sonsuz ya da 1 milyar TL ustu tutar reddedilir', async () => {
+  const ay = (await admin.get('/api/hedefler/aktif')).data.ay;
+  for (const hedef_tutar of ['Infinity', 1e300, 2e9]) {
+    assert.equal((await admin.put('/api/hedefler', { ay, hedef_tutar })).status, 400, String(hedef_tutar));
+  }
+  assert.equal((await admin.put('/api/hedefler', { ay, hedef_tutar: 1e9 })).status, 200);
+  await admin.put('/api/hedefler', { ay, hedef_tutar: null });
+});
