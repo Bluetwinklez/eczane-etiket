@@ -4,6 +4,9 @@ const { requireRole } = require('../auth');
 const { etkilesimleriBul, alerjiKontrol, hastaUyarilari, ciftAnahtari, normallestir } = require('../etkilesim');
 
 const router = express.Router();
+const SEPET_SINIRI = 100;
+const MADDE_UZUNLUK = 150;
+const ACIKLAMA_UZUNLUK = 1000;
 
 router.get('/', (req, res) => {
   res.json(db.prepare("SELECT * FROM etkilesimler ORDER BY CASE seviye WHEN 'ciddi' THEN 0 WHEN 'orta' THEN 1 ELSE 2 END, madde_a").all());
@@ -11,7 +14,7 @@ router.get('/', (req, res) => {
 
 // Sepet (ve secildiyse musterinin son 90 gunluk alimlari) icin etkilesim kontrolu
 router.post('/kontrol', (req, res) => {
-  const ids = [...new Set((Array.isArray(req.body.ilac_ids) ? req.body.ilac_ids : []).map(Number).filter(Boolean))];
+  const ids = [...new Set((Array.isArray(req.body.ilac_ids) ? req.body.ilac_ids : []).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))].slice(0, SEPET_SINIRI);
   const getir = db.prepare(
     `SELECT i.id, i.ad, i.etken_madde, i.gebelik_uyari, i.min_yas, i.yasli_uyari, COALESCE(b.atc_kodu, t.atc_kodu) AS atc_kodu
      FROM ilaclar i LEFT JOIN ilac_bilgi b ON b.ilac_id = i.id LEFT JOIN titck_ilaclar t ON t.barkod = i.barkod WHERE i.id = ?`
@@ -50,17 +53,21 @@ router.post('/kontrol', (req, res) => {
 });
 
 router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
+  const { seviye, aciklama } = req.body;
+  // Yazi olmayan deger (nesne, liste) "[object Object]" adli madde olarak kaydedilmesin
+  if (typeof req.body.madde_a !== 'string' || typeof req.body.madde_b !== 'string') return res.status(400).json({ error: 'İki farklı etken madde girin' });
   const a = normallestir(req.body.madde_a);
   const b = normallestir(req.body.madde_b);
-  const { seviye, aciklama } = req.body;
   if (!a || !b || a === b) return res.status(400).json({ error: 'İki farklı etken madde girin' });
+  if (a.length > MADDE_UZUNLUK || b.length > MADDE_UZUNLUK) return res.status(400).json({ error: `Etken madde adı en fazla ${MADDE_UZUNLUK} karakter olabilir` });
   if (!['ciddi', 'orta', 'hafif'].includes(seviye)) return res.status(400).json({ error: 'Geçersiz seviye' });
-  if (!aciklama || !String(aciklama).trim()) return res.status(400).json({ error: 'Açıklama zorunludur' });
+  if (typeof aciklama !== 'string' || !aciklama.trim()) return res.status(400).json({ error: 'Açıklama zorunludur' });
+  if (aciklama.trim().length > ACIKLAMA_UZUNLUK) return res.status(400).json({ error: `Açıklama en fazla ${ACIKLAMA_UZUNLUK} karakter olabilir` });
   const [x, y] = ciftAnahtari(a, b);
   try {
     const info = db
       .prepare('INSERT INTO etkilesimler (madde_a, madde_b, seviye, aciklama) VALUES (?, ?, ?, ?)')
-      .run(x, y, seviye, String(aciklama).trim());
+      .run(x, y, seviye, aciklama.trim());
     res.status(201).json(db.prepare('SELECT * FROM etkilesimler WHERE id = ?').get(info.lastInsertRowid));
   } catch (err) {
     if (String(err.message).includes('UNIQUE')) return res.status(409).json({ error: 'Bu etkileşim zaten kayıtlı' });

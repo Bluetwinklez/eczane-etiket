@@ -40,6 +40,10 @@ test('SGK mali raporu satis fiyat anlik kaydini ve elle girilen tahsilati ayirir
     v = (await eczaci.put(url + '/tahsilat', { kalem: 'kamu_fiyat_farki', tutar: 1.25 })).data;
     assert.deepEqual([v.ozet[2].beklenen, v.ozet[2].alinan, v.ozet[2].fark], [2, 1.25, -0.75]);
     assert.equal((await eczaci.put(url + '/tahsilat', { kalem: 'kamu_fiyat_farki', tutar: -1 })).status, 400);
+    for (const tutar of [1e12, [5], true, { a: 1 }, '', '  ', 'abc']) {
+      assert.equal((await eczaci.put(url + '/tahsilat', { kalem: 'kamu_fiyat_farki', tutar })).status, 400, JSON.stringify(tutar));
+    }
+    assert.equal((await eczaci.get(url)).data.ozet.find((x) => x.kod === 'kamu_fiyat_farki').alinan, 1.25, 'bozuk girdi kayitli tahsilati degistirmedi');
   } finally {
     await s.kapat();
   }

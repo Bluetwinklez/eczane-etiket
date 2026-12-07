@@ -7,7 +7,7 @@ const path = require('path');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { dosyadanFatura, netBirim } = require('../eFatura');
-const { qrCoz, normalize, kontrolEt, yapayZekaIleOku } = require('../faturaOku');
+const { qrCoz, normalize, kontrolEt, duzeltmeHatasi, yapayZekaIleOku } = require('../faturaOku');
 const { asistanEtkinMi } = require('../asistan');
 const { turBul } = require('../urunGorsel');
 const { xlsxYaz } = require('../xlsxYaz');
@@ -76,6 +76,12 @@ function basligiYaz(id, b, ek = {}) {
   if (!set.length) return;
   db.prepare(`UPDATE faturalar SET ${set.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...set.map((k) => (alanlar[k] === undefined ? null : alanlar[k])), id);
 }
+
+// Program okuma surerken kapandiysa fatura sonsuza dek "Okunuyor" kalmasin: acilista hataya cevrilir
+function yaridaKalanlariKapat() {
+  return db.prepare("UPDATE faturalar SET durum = 'hata', hata = ? WHERE durum = 'okunuyor'").run('Okuma yarıda kaldı (program yeniden başladı). "Yeniden oku"ya basın.').changes;
+}
+if (process.env.ECZAM_DEMO !== '1') yaridaKalanlariKapat();
 
 // Arka planda yapay zekayla oku (istek hemen doner; ekran durumu yoklar)
 async function okut(app, id) {
@@ -478,9 +484,9 @@ router.put('/:id', (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
   const b = req.body || {};
-  if (b.kalemler !== undefined && !Array.isArray(b.kalemler)) return res.status(400).json({ error: 'Kalemler liste olmalı' });
+  const girdiHatasi = duzeltmeHatasi(b);
+  if (girdiHatasi) return res.status(400).json({ error: girdiHatasi });
   const veri = normalize({ ...f, ...b, kalemler: b.kalemler !== undefined ? b.kalemler : kalemlerGetir(f.id).map((k) => ({ ...k })) });
-  if (b.tarih && !veri.baslik.tarih) return res.status(400).json({ error: 'Tarih YYYY-AA-GG biçiminde olmalı' });
   db.exec('BEGIN IMMEDIATE');
   try {
     if (b.kalemler !== undefined) kalemleriYaz(f.id, veri.kalemler);
@@ -498,6 +504,10 @@ router.post('/:id/yeniden-oku', (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
   if (f.kaynak !== 'foto' || !sayfalar(f.id).length) return res.status(400).json({ error: 'Bu faturanın fotoğrafı yok' });
+  // Okuma surerken ikinci kez baslatilirsa yapay zekaya iki kez para odenir, sonuclar birbirini ezer
+  if (f.durum === 'okunuyor') return res.status(409).json({ error: 'Fatura şu anda okunuyor; bitmesini bekleyin.' });
+  // Stoga alinmis faturanin satirlari yeniden okumayla degismez: mal kabul kaydiyla uyusmaz hale gelirdi
+  if (f.mal_kabul_id) return res.status(409).json({ error: `Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa alındı; yeniden okunamaz.` });
   if (!asistanEtkinMi()) return res.status(503).json({ error: 'Yapay zeka bağlı değil. Sistem → Yapay Zeka Bağlantısı bölümünden bağlayın.' });
   basligiYaz(f.id, {}, { durum: 'okunuyor', hata: null });
   setImmediate(() => okut(req.app, f.id));
@@ -514,4 +524,5 @@ router.delete('/:id', (req, res) => {
 
 module.exports = router;
 module.exports.xmlIceriAl = xmlIceriAl;
+module.exports.yaridaKalanlariKapat = yaridaKalanlariKapat;
 module.exports.depoKarsilastirma = depoKarsilastirma;

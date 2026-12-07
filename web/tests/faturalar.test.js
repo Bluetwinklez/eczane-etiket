@@ -154,3 +154,112 @@ test('yapay zeka bagli degilken QR basligiyla kaydedilir, okuma hatasi kullanici
     await s.kapat();
   }
 });
+
+test('fatura duzeltmesi: olmayan tarih, eksi ya da dev sayi ve nesne alanlar reddedilir, fatura bozulmaz', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const eczaci = await girisliIstemci(s.base, 'eczaci');
+    // Ornek XML onceki testte alinmis olabilir (ayni ETTN ikinci kez alinmaz)
+    await fetch(`${s.base}/api/faturalar/xml`, { method: 'POST', headers: { Cookie: eczaci.cerez(), 'Content-Type': 'application/xml' }, body: XML });
+    const { id } = (await eczaci.get('/api/faturalar')).data.find((f) => f.kaynak === 'xml');
+    const once = (await eczaci.get(`/api/faturalar/${id}`)).data;
+    const satir = { urun_adi: 'Deneme', miktar: 2, birim_fiyat: 10, tutar: 20 };
+    const bozuklar = [
+      { tarih: '2026-02-31' },
+      { tarih: '2026-13-01' },
+      { tarih: 20260101 },
+      { tedarikci_ad: { a: 1 } },
+      { fatura_no: ['x'] },
+      { notlar: 'n'.repeat(301) },
+      { toplam: -5e300 },
+      { kdv: 'abc' },
+      { kdv_haric: { x: 1 } },
+      { kalemler: 'liste degil' },
+      { kalemler: ['yazi'] },
+      { kalemler: [null] },
+      { kalemler: [{ ...satir, urun_adi: { a: 1 } }] },
+      { kalemler: [{ ...satir, miktar: -5 }] },
+      { kalemler: [{ ...satir, miktar: 1e300 }] },
+      { kalemler: [{ ...satir, mf: -2 }] },
+      { kalemler: [{ ...satir, tutar: 1e300 }] },
+      { kalemler: [{ ...satir, kdv_orani: 9999 }] },
+      { kalemler: [{ ...satir, iskonto_orani: 500 }] },
+      { kalemler: [{ ...satir, barkod: { x: 1 } }] }
+    ];
+    for (const bozuk of bozuklar) {
+      const p = await eczaci.put(`/api/faturalar/${id}`, bozuk);
+      assert.equal(p.status, 400, JSON.stringify(bozuk));
+    }
+    const sonra = (await eczaci.get(`/api/faturalar/${id}`)).data;
+    assert.equal(sonra.tarih, once.tarih);
+    assert.equal(sonra.tedarikci_ad, once.tedarikci_ad);
+    assert.equal(sonra.toplam, once.toplam);
+    assert.equal(sonra.kalemler.length, once.kalemler.length);
+
+    // Dogru duzeltme calismaya devam eder; Turkce yazilan sayi ve bos satir kabul edilir
+    const iyi = await eczaci.put(`/api/faturalar/${id}`, { tarih: '2028-02-29', toplam: '1.234,50', kalemler: [{ ...satir, miktar: '2', iskonto_orani: '' }, { urun_adi: '' }] });
+    assert.equal(iyi.status, 200);
+    const son = (await eczaci.get(`/api/faturalar/${id}`)).data;
+    assert.equal(son.tarih, '2028-02-29');
+    assert.equal(son.toplam, 1234.5);
+    assert.equal(son.kalemler.length, 1);
+  } finally {
+    await s.kapat();
+  }
+});
+
+test('okunan veride takvimde olmayan tarih ve aralik disi sayilar bos birakilir', () => {
+  const { normalize } = require('../server/faturaOku');
+  assert.equal(qrCoz(JSON.stringify({ no: 'A1', tarih: '31.02.2026' })).tarih, null);
+  const v = normalize({
+    tarih: '2026-02-30', tedarikci_ad: { a: 1 }, toplam: 1e300,
+    kalemler: [{ urun_adi: 'A', miktar: -3, mf: 1e9, birim_fiyat: 12.5, kdv_orani: 1000, tutar: -40 }, { urun_adi: ['x'], miktar: 1 }]
+  });
+  assert.equal(v.baslik.tarih, null);
+  assert.equal(v.baslik.tedarikci_ad, null);
+  assert.equal(v.baslik.toplam, null);
+  assert.equal(v.kalemler.length, 1, 'adi yazi olmayan satir alinmaz');
+  assert.deepEqual([v.kalemler[0].miktar, v.kalemler[0].mf, v.kalemler[0].birim_fiyat, v.kalemler[0].kdv_orani, v.kalemler[0].tutar], [null, null, 12.5, null, -40]);
+});
+
+test('yeniden okuma: suren okuma ikinci kez baslamaz, stoga alinan fatura okunmaz, yarida kalan okuma acilista kapanir', async () => {
+  const { db } = require('../server/db');
+  const { yaridaKalanlariKapat } = require('../server/routes/faturalar');
+  process.env.ANTHROPIC_API_KEY = 'test-anahtar';
+  let cagri = 0;
+  let birak;
+  app.locals.faturaOkuyucu = () => new Promise((coz) => {
+    cagri += 1;
+    birak = () => coz({ okuyan: 'test', veri: { baslik: { fatura_no: 'Y1', tarih: '2026-01-05' }, kalemler: [] } });
+  });
+  const s = await sunucuBaslat();
+  try {
+    const eczaci = await girisliIstemci(s.base, 'eczaci');
+    const { id } = (await eczaci.post('/api/faturalar', { sayfalar: [SAYFA] })).data;
+    await bekle(() => cagri === 1);
+    const ikinci = await eczaci.post(`/api/faturalar/${id}/yeniden-oku`);
+    assert.equal(ikinci.status, 409);
+    assert.equal(cagri, 1, 'yapay zeka ikinci kez cagrilmadi');
+    birak();
+    await bekle(async () => (await eczaci.get(`/api/faturalar/${id}`)).data.durum !== 'okunuyor');
+
+    // Program okuma surerken kapanmis gibi
+    db.prepare("UPDATE faturalar SET durum = 'okunuyor' WHERE id = ?").run(id);
+    assert.equal(yaridaKalanlariKapat(), 1);
+    const f = (await eczaci.get(`/api/faturalar/${id}`)).data;
+    assert.equal(f.durum, 'hata');
+    assert.match(f.hata, /yarıda kaldı/);
+
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.prepare('UPDATE faturalar SET mal_kabul_id = 77 WHERE id = ?').run(id);
+    db.exec('PRAGMA foreign_keys = ON');
+    const stoklu = await eczaci.post(`/api/faturalar/${id}/yeniden-oku`);
+    assert.equal(stoklu.status, 409);
+    assert.match(stoklu.data.error, /mal kabul #77/);
+    assert.equal(cagri, 1);
+  } finally {
+    delete process.env.ANTHROPIC_API_KEY;
+    delete app.locals.faturaOkuyucu;
+    await s.kapat();
+  }
+});

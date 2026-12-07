@@ -76,3 +76,33 @@ test('ilac etken maddesi kaydedilir ve aramada bulunur', async () => {
   const r = await kasiyer.post('/api/etkilesimler/kontrol', { ilac_ids: [yeni.data.id, ID[CIPRALEX]] });
   assert.equal(r.data.etkilesimler[0].seviye, 'ciddi');
 });
+
+test('etkilesim kurali: nesne ya da cok uzun madde ve aciklama kaydedilmez', async () => {
+  const sayi = async () => (await admin.get('/api/etkilesimler')).data.length;
+  const once = await sayi();
+  const gecerli = { madde_a: 'deneme a', madde_b: 'deneme b', seviye: 'orta', aciklama: 'Birlikte verilmez' };
+  const bozuklar = [
+    { madde_a: { x: 1 } },
+    { madde_b: ['y'] },
+    { madde_a: 12345 },
+    { madde_a: 'a'.repeat(151) },
+    { aciklama: { z: 1 } },
+    { aciklama: ['x'] },
+    { aciklama: 'x'.repeat(1001) }
+  ];
+  for (const bozuk of bozuklar) {
+    const r = await admin.post('/api/etkilesimler', { ...gecerli, ...bozuk });
+    assert.equal(r.status, 400, JSON.stringify(bozuk).slice(0, 60));
+  }
+  assert.equal(await sayi(), once, 'hicbiri kaydedilmedi');
+  assert.equal((await admin.post('/api/etkilesimler', gecerli)).status, 201);
+});
+
+test('etkilesim kontrolu cok uzun sepet listesinde ilk 100 urune bakar', async () => {
+  const hepsi = Object.values(ID);
+  const r = await kasiyer.post('/api/etkilesimler/kontrol', { ilac_ids: [...Array.from({ length: 150 }, (_, i) => 900000 + i), ID[ASPIRIN], ID[NUROFEN], ...hepsi] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data.etkilesimler, [], '100. siradan sonraki urunler islenmez');
+  const kisa = await kasiyer.post('/api/etkilesimler/kontrol', { ilac_ids: [ID[ASPIRIN], ID[NUROFEN], -3, 2.5, 'x'] });
+  assert.ok(kisa.data.etkilesimler.length > 0, 'normal sepet calisir');
+});
