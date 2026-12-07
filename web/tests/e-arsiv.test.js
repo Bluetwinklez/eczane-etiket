@@ -112,3 +112,37 @@ test('kimligi olmayan musteriye nihai tuketici olarak kesilir, numara artar; lis
   assert.equal((await kasiyer.post(`/api/e-arsiv/satis/${yabanci}`, {})).status, 403);
   assert.equal((await admin.post('/api/e-arsiv/satis/999999', {})).status, 404);
 });
+
+test('fatura öncesi iade edilen ürün faturaya girmez, tutar iade kadar azalır; tamamı iade edilmişse fatura kesilmez', async () => {
+  await admin.put('/api/e-arsiv/ayarlar', AYAR);
+  const satis = (await admin.post('/api/satislar', { kalemler: [{ ilac_id: ilac, adet: 3 }, { ilac_id: krem, adet: 1 }] })).data;
+  const ilacKalemi = satis.kalemler.find((k) => k.ilac_id === ilac);
+  const kremKalemi = satis.kalemler.find((k) => k.ilac_id === krem);
+  const iade = (await admin.post('/api/iadeler', { satis_id: satis.id, kalemler: [{ satis_kalem_id: ilacKalemi.id, adet: 1 }, { satis_kalem_id: kremKalemi.id, adet: 1 }] })).data;
+
+  const r = await admin.post(`/api/e-arsiv/satis/${satis.id}`, {});
+  assert.equal(r.status, 201);
+  assert.equal(r.data.toplam, Math.round((satis.toplam_tutar - iade.toplam_tutar) * 100) / 100);
+  const xml = await (await fetch(`${sunucu.base}/api/e-arsiv/satis/${satis.id}/xml`, { headers: { cookie: admin.cerez() } })).text();
+  const coz = faturaCoz(xml);
+  assert.equal(coz.satirlar.length, 1, 'tamami iade edilen krem faturada yok');
+  assert.equal(coz.satirlar[0].adet, 2);
+  assert.match(xml, /iade edilen ürünler faturaya dahil edilmedi/);
+
+  const tam = (await admin.post('/api/satislar', { kalemler: [{ ilac_id: ilac, adet: 1 }] })).data;
+  await admin.post('/api/iadeler', { satis_id: tam.id, kalemler: [{ satis_kalem_id: tam.kalemler[0].id, adet: 1 }] });
+  const red = await admin.post(`/api/e-arsiv/satis/${tam.id}`, {});
+  assert.equal(red.status, 400);
+  assert.match(red.data.error, /iade/);
+});
+
+test('e-Arşiv XML ürün adındaki görünmez denetim karakterini taşımaz', async () => {
+  await admin.put('/api/e-arsiv/ayarlar', AYAR);
+  const id = (await admin.post('/api/ilaclar', { ad: 'Gorunmez\u000bKarakter', satis_fiyati: 10, stok: 5 })).data.id;
+  const satis = (await admin.post('/api/satislar', { kalemler: [{ ilac_id: id, adet: 1 }] })).data;
+  assert.equal((await admin.post(`/api/e-arsiv/satis/${satis.id}`, {})).status, 201);
+  const xml = await (await fetch(`${sunucu.base}/api/e-arsiv/satis/${satis.id}/xml`, { headers: { cookie: admin.cerez() } })).text();
+  // eslint-disable-next-line no-control-regex -- denetim karakteri aranir
+  assert.ok(!/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(xml));
+  assert.match(xml, /GorunmezKarakter/);
+});
