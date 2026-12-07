@@ -16,11 +16,17 @@ function gunlukYolu() {
 const bellek = [];
 const diskeYaz = () => process.env.ECZANEM_DB_PATH !== ':memory:' || Boolean(process.env.ECZANEM_HATA_GUNLUGU);
 
-// Gunluge sifre/oturum bilgisi dusmesin
+// Gunluge sifre, oturum, API anahtari ve kisisel veri (TC, telefon, e-posta, IBAN) dusmesin:
+// bu metin "Hata raporu" ekranindan kopyalanip destege gonderilir
+const { metniGizle } = require('./kisiselVeriMaske');
 function temizle(metin) {
-  return String(metin == null ? '' : metin)
-    .replace(/("?(sifre|password|yeni_sifre|mevcut_sifre|token|cookie)"?\s*[:=]\s*)("[^"]*"|\S+)/gi, '$1"***"')
-    .slice(0, 4000);
+  const s = String(metin == null ? '' : metin)
+    .slice(0, 8000)
+    // Once "Bearer xyz" ve anahtar bicimleri: "Authorization: Bearer xyz" icinde yalnizca "Bearer" gizlenip anahtar kalmasin
+    .replace(/\b(Bearer|Basic)\s+[\w.~+/=-]+/gi, '$1 ***')
+    .replace(/\bsk-(?:ant-|proj-)?[\w-]{16,}/g, 'sk-***')
+    .replace(/("?(sifre|parola|password|yeni_sifre|mevcut_sifre|token|cookie|authorization|anahtar|api_?key|secret|gizli)"?\s*[:=]\s*)("[^"]*"|\S+)/gi, '$1"***"');
+  return metniGizle(s).slice(0, 4000);
 }
 
 function hataKaydet(kaynak, mesaj, ek = {}) {

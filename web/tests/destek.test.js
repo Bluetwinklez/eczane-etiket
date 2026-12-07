@@ -94,3 +94,22 @@ test('Windows kurulum dosyaları: CRLF, BOM ve birbirine verdikleri adlar', () =
   assert.ok(fs.readFileSync(path.join(klasor, 'eczam-gizli-baslat.vbs')).every((byte) => byte <= 0x7f), 'VBS yalnız ASCII olmalı');
   assert.match(ps1.toString(), /npm\.cmd ci/, 'yürütme ilkesi npm.ps1\'i engellemesin diye npm.cmd kullanılır');
 });
+
+test('hata günlüğü API anahtarını, Bearer anahtarını, TC, telefon ve e-postayı yazmaz', () => {
+  const k = hataKaydet('sunucu', 'Anthropic 401: Authorization: Bearer eyJhbGciOi.abc-def key=sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV', {
+    detay: 'hasta 10000000146 tel 0532 111 22 33 posta hasta@ornek.com {"anahtar":"gizlianahtar"}'
+  });
+  const metin = JSON.stringify(k);
+  for (const sizan of ['eyJhbGciOi', 'sk-ant-api03', 'ABCDEFGHIJKLMNOPQRSTUV', '10000000146', '111 22 33', 'hasta@ornek.com', 'gizlianahtar']) {
+    assert.ok(!metin.includes(sizan), `${sizan} günlüğe yazılmamalı: ${metin}`);
+  }
+  assert.match(k.detay, /\[TC\].*\[TELEFON\].*\[E-POSTA\]/);
+});
+
+test('tarayıcı hata kaydı kullanıcı başına saatte 60 ile sınırlı; günlük taşırılamaz', async () => {
+  const eczaci = await girisliIstemci(sunucu.base, 'eczaci');
+  let son;
+  for (let i = 0; i < 61; i++) son = await eczaci.post('/api/sistem/istemci-hata', { mesaj: 'tasma ' + i });
+  assert.equal(son.status, 429);
+  assert.equal((await kasiyer.post('/api/sistem/istemci-hata', { mesaj: 'baska kullanici' })).status, 201, 'sinir kullanici basina');
+});
