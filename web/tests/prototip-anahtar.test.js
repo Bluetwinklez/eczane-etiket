@@ -32,7 +32,9 @@ test('tum POST/PUT govdelerinde ve GET sorgularinda prototip adlari 500 uretmez'
     const m = app.match(new RegExp("app\\.use\\('/api/([a-z-]+)'[^\\n]*\\b" + ad + 'Routes\\)'));
     if (m) bolumler.push([m[1], dosya]);
   }
-  const ATLA = /sifre|cikis|yedek|geri-yukle|sifirla|guncelleme|logout|oturum|2fa|iki-adim|kurulum|demo|asistan|urun-rehberi|faturalar/;
+  // Oturumu bozan, veri silen ya da dis servise (SGK, TITCK, depo, e-posta, SMS, Medula/ITS, yazar kasa) baglanan adresler
+  // taranmaz: test internete cikmamali (CI'da gercek SGK sunucusuna istek gidip 502 donuyordu)
+  const ATLA = /sifre|cikis|yedek|geri-yukle|sifirla|guncelleme|logout|oturum|2fa|iki-adim|kurulum|demo|asistan|urun-rehberi|faturalar|\/indir|eposta|depo-gonder|fiyat-stok|sms-test|esitle|its\/gonder|its\/tekrar|gun-sonu\/gonder|okc\/satis/;
   const hatalar = [];
   for (const [on, dosya] of bolumler) {
     let src;
@@ -47,7 +49,8 @@ test('tum POST/PUT govdelerinde ve GET sorgularinda prototip adlari 500 uretmez'
         const r = m[1] === 'get'
           ? await admin.get(url + '?' + [...alanlar].map((a) => `${a}=${ad}`).join('&'))
           : await admin[m[1]](url, govde);
-        if (r.status >= 500) hatalar.push(`${m[1]} ${url} ${ad} -> ${r.status}`);
+        // 500 = sunucudaki yakalanmamis hata; 502/503 dis servis yanitidir
+        if (r.status === 500) hatalar.push(`${m[1]} ${url} ${ad} -> ${r.status}`);
       }
     }
   }
