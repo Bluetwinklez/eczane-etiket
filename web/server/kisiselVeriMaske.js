@@ -4,7 +4,8 @@
 // indirilecek model ya da internet gerekmez.
 // Gizlenenler: TC kimlik no, telefon, e-posta, IBAN ve kayitli musterilerin ad soyadi.
 // Siniri: kayitli olmayan bir kisinin adini (ornegin "Ayse hanim") taniyamaz.
-const { db } = require('./db');
+// db yalnizca musteri adlari gerektiginde yuklenir: hata gunlugu gibi erken yuklenen moduller de kurallari kullanir
+const vt = () => require('./db').db;
 
 // toLocaleLowerCase('tr-TR') cok yavas; Turkce I/İ elle cevrilip hizli donusum kullanilir
 const kucuk = (s) => s.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase();
@@ -28,7 +29,7 @@ const KURALLAR = [
 const AYRAC = '\u001f';
 let onbellek = { adlar: null, harita: new Map() };
 function musteriAdlari() {
-  const { adlar } = db
+  const { adlar } = vt()
     .prepare(
       `SELECT group_concat(ad_soyad, char(31)) AS adlar FROM musteriler
        WHERE ad_soyad LIKE '% %' AND length(trim(ad_soyad)) >= 5 AND anonimlestirme_tarihi IS NULL`

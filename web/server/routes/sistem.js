@@ -138,10 +138,22 @@ router.post('/yedek-saglik/test', requireRole('admin'), (req, res) => {
 // ---- Destek: hata raporu, tarayici hatasi kaydi, guncelleme kontrolu ----
 router.get('/surum', (req, res) => res.json({ ...surumBilgisi(), node: process.version, platform: process.platform }));
 
-// Tarayicida yakalanan hata (kullanici bildirmeden de kaydedilir); her istek kisa tutulur
+// Tarayicida yakalanan hata (kullanici bildirmeden de kaydedilir); her istek kisa tutulur.
+// Kullanici basina saatte en fazla 60 kayit: elle gonderilen yigin kayit gunlugu dondurup
+// gercek sunucu hatalarini silmesin (tarayici zaten sayfa basina 10 gonderir).
+const ISTEMCI_HATA_SINIRI = 60;
+const istemciHataSayaci = new Map();
 router.post('/istemci-hata', (req, res) => {
   const b = req.body || {};
   if (!b.mesaj) return res.status(400).json({ error: 'Mesaj gerekli' });
+  const saat = Math.floor(Date.now() / 3600000);
+  const sayac = istemciHataSayaci.get(req.user.id);
+  if (!sayac || sayac.saat !== saat) {
+    if (istemciHataSayaci.size > 5000) istemciHataSayaci.clear();
+    istemciHataSayaci.set(req.user.id, { saat, sayi: 1 });
+  } else if (++sayac.sayi > ISTEMCI_HATA_SINIRI) {
+    return res.status(429).json({ error: 'Çok fazla hata kaydı gönderildi' });
+  }
   hataKaydet('tarayici', b.mesaj, { sayfa: b.sayfa || '', yigin: b.yigin || '', kullanici: req.user.kullanici_adi });
   res.status(201).json({ ok: true });
 });
