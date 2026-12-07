@@ -44,7 +44,7 @@ function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi, 
   } catch (err) {
     return res.status(400).json({ error: err.message });
   }
-  let guvenlik = null;
+  let guvenlik;
   try {
     guvenlik = otomatikYedekAl({ zorla: true }).dosya;
   } catch (err) {

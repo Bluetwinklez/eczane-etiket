@@ -19,6 +19,8 @@ const OCR_DOSYALARI = {
   '/ocr/worker.min.js': path.join(ocrKutuphane, 'dist', 'worker.min.js'),
   '/ocr/cekirdek/tesseract-core-lstm.wasm.js': path.join(ocrCekirdek, 'tesseract-core-lstm.wasm.js'),
   '/ocr/cekirdek/tesseract-core-simd-lstm.wasm.js': path.join(ocrCekirdek, 'tesseract-core-simd-lstm.wasm.js'),
+  // tesseract.js 7: "relaxed SIMD" destekleyen tarayicilar (guncel Chrome/Edge) bu cekirdegi ister; yoksa okuma hic baslamaz
+  '/ocr/cekirdek/tesseract-core-relaxedsimd-lstm.wasm.js': path.join(ocrCekirdek, 'tesseract-core-relaxedsimd-lstm.wasm.js'),
   '/ocr/dil/tur.traineddata.gz': path.join(ocrDil, '4.0.0_best_int', 'tur.traineddata.gz')
 };
 

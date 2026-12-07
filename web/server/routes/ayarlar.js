@@ -9,7 +9,7 @@ const VARSAYILAN = { kasiyer_indirim_limiti: 10 };
 
 function isletmeAyarlari() {
   const ham = ayarOku('isletme_ayarlari');
-  let kayitli = {};
+  let kayitli;
   try {
     kayitli = ham ? JSON.parse(ham) : {};
   } catch {

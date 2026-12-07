@@ -20,7 +20,7 @@ function sayi(sql, ...p) {
 
 // Son otomatik yedek dosyasini acip butunlugunu dogrular
 function yedekSaglik() {
-  let liste = [];
+  let liste;
   try {
     liste = otomatikYedekleriListele();
   } catch {

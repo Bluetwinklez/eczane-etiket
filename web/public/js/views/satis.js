@@ -57,7 +57,7 @@
       return;
     }
     let liste;
-    let skt = [];
+    let skt;
     try {
       [liste, skt] = await Promise.all([
         Api.post('/api/urun-rehberi/sepet', { ilac_ids: sepet.map((k) => k.ilac_id) }),

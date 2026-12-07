@@ -52,7 +52,7 @@ router.get('/durum', requireRole('admin'), (req, res) => {
   const boyut = db.prepare('PRAGMA page_size').get().page_size;
   const tablolar = TABLO_SIRASI.map((t) => ({ tablo: t, kayit: db.prepare(`SELECT COUNT(*) AS c FROM ${t}`).get().c }))
     .sort((a, b) => b.kayit - a.kayit);
-  let yedekler = [];
+  let yedekler;
   try {
     yedekler = otomatikYedekleriListele();
   } catch {

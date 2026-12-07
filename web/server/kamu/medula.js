@@ -18,7 +18,7 @@ const RECETE_TURU = { 1: 'beyaz', 2: 'kirmizi', 3: 'turuncu', 4: 'mor', 5: 'yesi
 
 const anahtar = (subeId) => 'kamu:medula:' + subeId;
 function ayarlar(subeId) {
-  let a = {};
+  let a;
   try {
     a = JSON.parse(ayarOku(anahtar(subeId)) || '{}') || {};
   } catch {
@@ -52,7 +52,7 @@ function kimlik(subeId) {
 
 function durum(subeId) {
   const a = ayarlar(subeId);
-  let sonHata = null;
+  let sonHata;
   try {
     sonHata = JSON.parse(ayarOku('kamu:medula-hata:' + subeId) || 'null');
   } catch {
@@ -186,7 +186,7 @@ function ilacBulVeyaAc(barkod, ad) {
   const ilac = db.prepare('SELECT * FROM ilaclar WHERE barkod = ?').get(String(barkod)) ||
     db.prepare("SELECT * FROM ilaclar WHERE barkod IS NOT NULL AND ltrim(barkod, '0') = ?").get(anahtarG);
   if (ilac) return { ilac, yeni: false };
-  let titck = null;
+  let titck;
   try {
     titck = db.prepare("SELECT ad, firma, recete_turu FROM titck_ilaclar WHERE ltrim(barkod, '0') = ?").get(anahtarG);
   } catch {
