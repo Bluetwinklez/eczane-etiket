@@ -114,6 +114,10 @@ router.post('/ilac-bitis/gonder', async (req, res) => {
   if (ozel.length > 459) return res.status(400).json({ error: 'Mesaj en fazla 459 karakter olabilir' });
   const mesaj = ozel || varsayilanMesaj(kayit, sube ? sube.ad : 'Eczaneniz');
   const musteri = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(musteriId);
+  // Serbest metinli ileti yalnizca ileti izni vermis musteriye gider (Bildirimler ekranindaki kuralla ayni)
+  if (ozel && kanal !== 'whatsapp' && !musteri.ileti_izni) {
+    return res.status(409).json({ error: 'Müşterinin ileti izni yok; yalnızca hazır hatırlatma metni gönderilebilir' });
+  }
 
   // Once donemi isaretle: ayni anda iki kez basilirsa ikinci istek UNIQUE ile reddedilir
   let isaretId;

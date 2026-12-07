@@ -1,4 +1,7 @@
-const { URUN_TIPLERI } = require('./sabitler');
+const { URUN_TIPLERI, URUN_SINIRLARI } = require('./sabitler');
+const { gecerliGun } = require('./zaman');
+
+const { EN_YUKSEK_FIYAT, EN_BUYUK_ADET, METIN: METIN_SINIRLARI } = URUN_SINIRLARI;
 
 // Basit ama dogru CSV ayristirici: tirnakli alanlar, "" kacisi, BOM, \r\n
 function csvAyristir(metin) {
@@ -96,10 +99,10 @@ function urunTipiCoz(metin) {
 function tarihCoz(metin) {
   const s = String(metin).trim();
   if (!s) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
   const m = s.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
-  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-  return undefined;
+  const gun = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : s;
+  // 31.02.2027 gibi takvimde olmayan gun kabul edilmez
+  return gecerliGun(gun) ? gun : undefined;
 }
 
 // Her satiri { alanlar, hatalar } olarak cozer; yalnizca dolu hucreler alana yazilir
@@ -123,11 +126,11 @@ function satirlariCoz(metin) {
       if (ham === '') return;
       if (['alis_fiyati', 'satis_fiyati'].includes(alan)) {
         const n = sayi(ham);
-        if (Number.isNaN(n) || n < 0) hatalar.push(`${alan} geçersiz: "${ham}"`);
+        if (Number.isNaN(n) || n < 0 || n > EN_YUKSEK_FIYAT) hatalar.push(`${alan} geçersiz: "${ham}"`);
         else alanlar[alan] = Math.round(n * 100) / 100;
       } else if (['kritik_stok', 'kutu_gun'].includes(alan)) {
         const n = sayi(ham);
-        if (!Number.isInteger(n) || n < 0 || (alan === 'kutu_gun' && (n < 1 || n > 365))) hatalar.push(`${alan} geçersiz: "${ham}"`);
+        if (!Number.isInteger(n) || n < 0 || n > EN_BUYUK_ADET || (alan === 'kutu_gun' && (n < 1 || n > 365))) hatalar.push(`${alan} geçersiz: "${ham}"`);
         else alanlar[alan] = n;
       } else if (alan === 'receteli') {
         const v = evetHayir(ham);
@@ -141,6 +144,8 @@ function satirlariCoz(metin) {
         const v = tarihCoz(ham);
         if (!v) hatalar.push(`SKT geçersiz: "${ham}"`);
         else alanlar.skt = v;
+      } else if (METIN_SINIRLARI[alan] && ham.length > METIN_SINIRLARI[alan]) {
+        hatalar.push(`${alan} en fazla ${METIN_SINIRLARI[alan]} karakter olabilir`);
       } else if (alan === 'etken_madde') {
         alanlar.etken_madde = ham.toLocaleLowerCase('tr-TR').split(/[,+;/]/).map((m) => m.trim()).filter(Boolean).join(', ');
       } else {

@@ -65,6 +65,9 @@ router.put('/', requireRole('admin', 'eczaci'), (req, res) => {
   if (!kisi) return res.status(404).json({ error: 'Personel bu şubede bulunamadı' });
   if (!TARIH.test(String(tarih))) return res.status(400).json({ error: 'Tarih geçersiz' });
   if (!['calisma', 'izin', 'rapor'].includes(tip)) return res.status(400).json({ error: 'Geçersiz vardiya tipi' });
+  if (notlar != null && (typeof notlar !== 'string' || notlar.length > 500)) {
+    return res.status(400).json({ error: 'Vardiya notu en fazla 500 karakterlik bir metin olmalı' });
+  }
   if (tip === 'calisma' && (!SAAT.test(String(baslangic)) || !SAAT.test(String(bitis)))) {
     return res.status(400).json({ error: 'Çalışma için başlangıç ve bitiş saati SS:DD olmalı' });
   }
@@ -72,7 +75,7 @@ router.put('/', requireRole('admin', 'eczaci'), (req, res) => {
     `INSERT INTO vardiyalar (sube_id, kullanici_id, tarih, tip, baslangic, bitis, notlar) VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(kullanici_id, tarih) DO UPDATE SET tip = excluded.tip, baslangic = excluded.baslangic,
        bitis = excluded.bitis, notlar = excluded.notlar, sube_id = excluded.sube_id`
-  ).run(req.user.sube_id, kisi.id, tarih, tip, tip === 'calisma' ? baslangic : null, tip === 'calisma' ? bitis : null, notlar || null);
+  ).run(req.user.sube_id, kisi.id, tarih, tip, tip === 'calisma' ? baslangic : null, tip === 'calisma' ? bitis : null, (notlar || '').trim() || null);
   const v = db.prepare('SELECT * FROM vardiyalar WHERE kullanici_id = ? AND tarih = ?').get(kisi.id, tarih);
   res.json({ ...v, sure: v.tip === 'calisma' ? sureSaat(v.baslangic, v.bitis) : 0 });
 });
@@ -119,7 +122,8 @@ router.get('/notlar', (req, res) => {
 });
 
 router.post('/notlar', (req, res) => {
-  const metin = String(req.body.metin || '').trim();
+  // Nesne gelirse "[object Object]" yazilmasin
+  const metin = typeof req.body.metin === 'string' ? req.body.metin.trim() : '';
   if (!metin) return res.status(400).json({ error: 'Not boş olamaz' });
   const info = db
     .prepare('INSERT INTO vardiya_notlari (sube_id, kullanici_id, metin) VALUES (?, ?, ?)')
