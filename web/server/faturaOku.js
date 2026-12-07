@@ -6,6 +6,10 @@ const Anthropic = require('@anthropic-ai/sdk');
 const OpenAI = require('openai');
 const { anahtarBilgisi } = require('./asistanAnahtar');
 const { varsayilanIstemci, MODEL } = require('./asistan');
+const { gecerliGun } = require('./zaman');
+
+// Okunan ya da elle girilen fatura alanlarinin kabul edilen araliklari
+const SINIR = { TUTAR: 1e9, MIKTAR: 1e6, ORAN: 100, METIN: 300, KALEM: 500 };
 
 const y2 = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? null : Math.round(Number(n) * 100) / 100);
 
@@ -45,7 +49,9 @@ function qrCoz(metin) {
     }
   }
   const tarih = String(k.tarih || '').trim();
-  const tarihIso = /^\d{4}-\d{2}-\d{2}/.test(tarih) ? tarih.slice(0, 10) : /^(\d{2})[./](\d{2})[./](\d{4})/.test(tarih) ? tarih.replace(/^(\d{2})[./](\d{2})[./](\d{4}).*/, '$3-$2-$1') : null;
+  const tarihHam = /^\d{4}-\d{2}-\d{2}/.test(tarih) ? tarih.slice(0, 10) : /^(\d{2})[./](\d{2})[./](\d{4})/.test(tarih) ? tarih.replace(/^(\d{2})[./](\d{2})[./](\d{4}).*/, '$3-$2-$1') : null;
+  // Takvimde olmayan gun (31.02 gibi) tarih sayilmaz
+  const tarihIso = tarihHam && gecerliGun(tarihHam) ? tarihHam : null;
   return {
     tedarikci_vkn: k.vkntckn ? String(k.vkntckn) : null,
     alici_vkn: k.avkntckn ? String(k.avkntckn) : null,
@@ -164,38 +170,87 @@ async function yapayZekaIleOku({ gorseller, qr = null, client = varsayilanIstemc
 
 // Model ciktisini veritabanina uygun hale getir (sayilar, bos alanlar, QR ile tamamlama)
 function normalize(v, qr = null) {
-  const s = (x) => (x === null || x === undefined || String(x).trim() === '' ? null : String(x).trim().slice(0, 300));
+  // Yalnizca yazi ve sayi metne cevrilir: nesne ya da liste "[object Object]" olarak kaydedilmez
+  const s = (x) => ((typeof x !== 'string' && typeof x !== 'number') || String(x).trim() === '' ? null : String(x).trim().slice(0, SINIR.METIN));
+  // Aralik disindaki sayi (eksi miktar, 1e300 gibi) okunamamis sayilir
+  const aralik = (x, alt, ust) => {
+    const n = sayiCoz(x);
+    return n !== null && n >= alt && n <= ust ? n : null;
+  };
+  const tutar = (x) => y2(aralik(x, -SINIR.TUTAR, SINIR.TUTAR));
+  const miktar = (x) => aralik(x, 0, SINIR.MIKTAR);
+  const oran = (x) => y2(aralik(x, 0, SINIR.ORAN));
   const kalemler = (Array.isArray(v && v.kalemler) ? v.kalemler : [])
     .filter((k) => k && s(k.urun_adi))
-    .slice(0, 500)
+    .slice(0, SINIR.KALEM)
     .map((k) => ({
       urun_adi: s(k.urun_adi),
       barkod: s(k.barkod) && String(k.barkod).replace(/\D/g, '').slice(0, 20) || null,
-      miktar: sayiCoz(k.miktar),
-      mf: sayiCoz(k.mf),
+      miktar: miktar(k.miktar),
+      mf: miktar(k.mf),
       birim: s(k.birim),
-      birim_fiyat: y2(sayiCoz(k.birim_fiyat)),
-      iskonto_orani: y2(sayiCoz(k.iskonto_orani)),
-      kdv_orani: y2(sayiCoz(k.kdv_orani)),
-      kdv_tutari: y2(sayiCoz(k.kdv_tutari)),
-      tutar: y2(sayiCoz(k.tutar))
+      birim_fiyat: tutar(k.birim_fiyat),
+      iskonto_orani: oran(k.iskonto_orani),
+      kdv_orani: oran(k.kdv_orani),
+      kdv_tutari: tutar(k.kdv_tutari),
+      tutar: tutar(k.tutar)
     }));
   const baslik = {
     tedarikci_ad: s(v && v.tedarikci_ad),
     tedarikci_vkn: s(v && v.tedarikci_vkn),
     fatura_no: s(v && v.fatura_no),
-    tarih: s(v && v.tarih) && /^\d{4}-\d{2}-\d{2}$/.test(s(v.tarih)) ? s(v.tarih) : null,
+    tarih: s(v && v.tarih) && gecerliGun(s(v.tarih)) ? s(v.tarih) : null,
     ettn: s(v && v.ettn),
     para_birimi: (s(v && v.para_birimi) || 'TRY').toUpperCase().slice(0, 3),
-    kdv_haric: y2(sayiCoz(v && v.kdv_haric)),
-    iskonto: y2(sayiCoz(v && v.iskonto)),
-    kdv: y2(sayiCoz(v && v.kdv)),
-    toplam: y2(sayiCoz(v && v.toplam)),
+    kdv_haric: tutar(v && v.kdv_haric),
+    iskonto: tutar(v && v.iskonto),
+    kdv: tutar(v && v.kdv),
+    toplam: tutar(v && v.toplam),
     notlar: s(v && v.notlar)
   };
   // QR kesin veridir: bos ya da celisen basliklarda QR kazanir
   if (qr) for (const a of ['tedarikci_vkn', 'fatura_no', 'tarih', 'ettn', 'para_birimi', 'kdv_haric', 'kdv', 'toplam']) if (qr[a] !== null && qr[a] !== undefined) baslik[a] = qr[a];
   return { baslik, kalemler };
+}
+
+// Kullanicinin elle gonderdigi duzeltme: bozuk alan sessizce bosaltilmaz, hangi alanin yanlis oldugu soylenir
+const BASLIK_METIN = { tedarikci_ad: 'Tedarikçi adı', tedarikci_vkn: 'VKN', fatura_no: 'Fatura no', ettn: 'ETTN', para_birimi: 'Para birimi', notlar: 'Not' };
+const BASLIK_TUTAR = { kdv_haric: 'KDV hariç toplam', iskonto: 'İskonto', kdv: 'KDV', toplam: 'Toplam' };
+const KALEM_SAYI = {
+  miktar: ['miktar', 0, SINIR.MIKTAR], mf: ['MF', 0, SINIR.MIKTAR], birim_fiyat: ['birim fiyat', -SINIR.TUTAR, SINIR.TUTAR],
+  iskonto_orani: ['iskonto yüzdesi', 0, SINIR.ORAN], kdv_orani: ['KDV yüzdesi', 0, SINIR.ORAN],
+  kdv_tutari: ['KDV tutarı', -SINIR.TUTAR, SINIR.TUTAR], tutar: ['tutar', -SINIR.TUTAR, SINIR.TUTAR]
+};
+const bos = (x) => x === null || x === undefined || x === '';
+const metinMi = (x) => typeof x === 'string' || typeof x === 'number';
+function sayiHatasi(x, alt, ust) {
+  if (bos(x)) return false;
+  if (!metinMi(x)) return true;
+  const n = sayiCoz(x);
+  return n === null || n < alt || n > ust;
+}
+function duzeltmeHatasi(b) {
+  for (const [alan, ad] of Object.entries(BASLIK_METIN)) {
+    if (bos(b[alan])) continue;
+    if (!metinMi(b[alan])) return `${ad} yazı olmalı`;
+    if (String(b[alan]).length > SINIR.METIN) return `${ad} en fazla ${SINIR.METIN} karakter olabilir`;
+  }
+  for (const [alan, ad] of Object.entries(BASLIK_TUTAR)) if (sayiHatasi(b[alan], -SINIR.TUTAR, SINIR.TUTAR)) return `${ad} geçerli bir tutar olmalı`;
+  if (!bos(b.tarih) && !(typeof b.tarih === 'string' && gecerliGun(b.tarih.trim()))) return 'Tarih YYYY-AA-GG biçiminde, takvimde olan bir gün olmalı';
+  if (b.kalemler === undefined) return null;
+  if (!Array.isArray(b.kalemler)) return 'Kalemler liste olmalı';
+  if (b.kalemler.length > SINIR.KALEM) return `Bir faturada en fazla ${SINIR.KALEM} satır olabilir`;
+  for (const [i, k] of b.kalemler.entries()) {
+    const sira = `${i + 1}. satır`;
+    if (!k || typeof k !== 'object' || Array.isArray(k)) return `${sira} geçersiz`;
+    for (const alan of ['urun_adi', 'barkod', 'birim']) {
+      if (bos(k[alan])) continue;
+      if (!metinMi(k[alan])) return `${sira}: ${alan === 'urun_adi' ? 'ürün adı' : alan} yazı olmalı`;
+      if (String(k[alan]).length > SINIR.METIN) return `${sira}: ${alan === 'urun_adi' ? 'ürün adı' : alan} çok uzun`;
+    }
+    for (const [alan, [ad, alt, ust]] of Object.entries(KALEM_SAYI)) if (sayiHatasi(k[alan], alt, ust)) return `${sira}: ${ad} geçersiz`;
+  }
+  return null;
 }
 
 // Tutarlilik kontrolleri: kullanicinin bakmasi gereken yerler
@@ -219,4 +274,4 @@ function kontrolEt({ baslik, kalemler }) {
 
 const AnthropicHata = Anthropic.APIError;
 const OpenAIHata = OpenAI.APIError;
-module.exports = { qrCoz, sayiCoz, normalize, kontrolEt, yapayZekaIleOku, SEMA, AnthropicHata, OpenAIHata };
+module.exports = { qrCoz, sayiCoz, normalize, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, SEMA, AnthropicHata, OpenAIHata };

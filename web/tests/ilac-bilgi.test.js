@@ -104,6 +104,9 @@ test('listeden ürün ekleme: ad, firma, ATC grubu ve reçete türü dolar; tekr
   assert.equal((await kasiyer.post('/api/titck/urune-ekle', { barkod: '8699504010081', satis_fiyati: 50 })).status, 403);
   assert.equal((await admin.post('/api/titck/urune-ekle', { barkod: '8690000000011' })).status, 400, 'fiyat zorunlu');
   assert.equal((await admin.post('/api/titck/urune-ekle', { barkod: '8699504010012', satis_fiyati: 5 })).status, 409);
+  for (const bozuk of [{ satis_fiyati: null }, { satis_fiyati: '' }, { satis_fiyati: [5] }, { satis_fiyati: '1e999' }, { satis_fiyati: 1e300 }, { satis_fiyati: -1 }, { satis_fiyati: 10, alis_fiyati: -5 }, { satis_fiyati: 10, alis_fiyati: '1e999' }, { satis_fiyati: 10, alis_fiyati: { a: 1 } }]) {
+    assert.equal((await admin.post('/api/titck/urune-ekle', { barkod: '8690000000011', ...bozuk })).status, 400, JSON.stringify(bozuk));
+  }
   const e = await admin.post('/api/titck/urune-ekle', { barkod: '8690000000011', satis_fiyati: 31.5 });
   assert.equal(e.status, 201);
   const ilac = (await admin.get(`/api/ilaclar/${e.data.id}`)).data;

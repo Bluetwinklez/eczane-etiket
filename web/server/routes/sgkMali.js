@@ -7,6 +7,7 @@ const { sendCsv, sendPdf } = require('../export');
 const router = express.Router();
 const KALEMLER = { majistral_tutar: 'Majistral', muayene_ucreti: 'Muayene ücreti', kamu_fiyat_farki: 'Kamu fiyat farkı' };
 const kurus = (t) => Math.round(t * 100);
+const EN_YUKSEK_TAHSILAT = 1e9;
 
 router.param('donem', (req, res, next, donem) => {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(donem) || donem > yerelGun().slice(0, 7)) return res.status(400).json({ error: 'Geçerli bir dönem seçin' });
@@ -77,8 +78,10 @@ router.put('/:donem/tahsilat', (req, res) => {
   if (tutar === null) db.prepare('DELETE FROM sgk_mali_tahsilatlar WHERE sube_id = ? AND donem = ? AND kalem = ?')
     .run(req.maliSube, req.params.donem, kalem);
   else {
-    const miktar = kurus(Number(tutar));
-    if (tutar === '' || tutar === undefined || !Number.isSafeInteger(miktar) || miktar < 0) return res.status(400).json({ error: 'Geçerli bir tahsilat tutarı girin' });
+    // Yalnizca sayi ya da sayi yazisi: [5] ve true gibi degerler tutar sayilmaz; ust sinir 1 milyar TL
+    const sayiMi = typeof tutar === 'number' || (typeof tutar === 'string' && tutar.trim() !== '');
+    const miktar = sayiMi ? kurus(Number(tutar)) : NaN;
+    if (!Number.isSafeInteger(miktar) || miktar < 0 || miktar > EN_YUKSEK_TAHSILAT * 100) return res.status(400).json({ error: 'Geçerli bir tahsilat tutarı girin' });
     db.prepare(`INSERT INTO sgk_mali_tahsilatlar (sube_id, donem, kalem, tutar, kullanici_id)
       VALUES (?, ?, ?, ?, ?) ON CONFLICT(sube_id, donem, kalem) DO UPDATE SET
         tutar = excluded.tutar, kullanici_id = excluded.kullanici_id, tarih = datetime('now')`)

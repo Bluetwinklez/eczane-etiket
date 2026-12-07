@@ -5,6 +5,7 @@ const { requireRole } = require('../auth');
 const { listeyiCoz, sonListeyiIndir, atcAnaGrup } = require('../titck');
 const { kucuk } = require('../ilacBilgi');
 const { yerelSimdi } = require('../zaman');
+const { URUN_SINIRLARI } = require('../sabitler');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
@@ -116,8 +117,17 @@ router.post('/urune-ekle', yonetici, (req, res) => {
   const t = db.prepare('SELECT * FROM titck_ilaclar WHERE barkod = ?').get(barkod);
   if (!t) return res.status(404).json({ error: 'Bu barkod TİTCK listesinde yok' });
   if (db.prepare('SELECT id FROM ilaclar WHERE barkod = ?').get(barkod)) return res.status(409).json({ error: 'Bu barkod zaten kayıtlı' });
-  const fiyat = Number(req.body.satis_fiyati);
-  if (!(fiyat >= 0)) return res.status(400).json({ error: 'Satış fiyatını girin' });
+  // Urun kartindaki fiyat kurallari burada da gecerli: bos (null, '') fiyat 0 TL sayilmaz, Infinity ya da dev fiyat girmez
+  const fiyatOku = (v) => {
+    if (typeof v !== 'number' && !(typeof v === 'string' && v.trim() !== '')) return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 && n <= URUN_SINIRLARI.EN_YUKSEK_FIYAT ? n : null;
+  };
+  const fiyat = fiyatOku(req.body.satis_fiyati);
+  if (fiyat === null) return res.status(400).json({ error: 'Geçerli bir satış fiyatı girin' });
+  const alisVar = req.body.alis_fiyati !== undefined && req.body.alis_fiyati !== null && req.body.alis_fiyati !== '';
+  const alis = alisVar ? fiyatOku(req.body.alis_fiyati) : 0;
+  if (alis === null) return res.status(400).json({ error: 'Geçerli bir alış fiyatı girin' });
 
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -127,7 +137,7 @@ router.post('/urune-ekle', yonetici, (req, res) => {
           `INSERT INTO ilaclar (ad, barkod, kategori, uretici, receteli, kritik_stok, alis_fiyati, satis_fiyati, urun_tipi, recete_turu)
            VALUES (?, ?, ?, ?, 1, 10, ?, ?, 'ilac', ?)`
         )
-        .run(t.ad, t.barkod, atcAnaGrup(t.atc_kodu), t.firma, Number(req.body.alis_fiyati) || 0, fiyat, t.recete_turu).lastInsertRowid
+        .run(t.ad, t.barkod, atcAnaGrup(t.atc_kodu), t.firma, alis, fiyat, t.recete_turu).lastInsertRowid
     );
     const stokEkle = db.prepare('INSERT OR IGNORE INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, 0)');
     for (const s of db.prepare('SELECT id FROM subeler').all()) stokEkle.run(id, s.id);
