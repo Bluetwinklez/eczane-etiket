@@ -174,3 +174,37 @@ test('oneriler: kasiyer yanıtında kâr, sermaye ve zarar yok', async () => {
     await s.kapat();
   }
 });
+
+test('asistan: yazilan TC, telefon, e-posta, IBAN ve kayitli musteri adi saglayiciya gitmez', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test-anahtar';
+  const s = await sunucuBaslat();
+  const sahte = sahteIstemci(async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Genel bilgi verebilirim.' }] }));
+  app.locals.asistanIstemcisi = sahte;
+  try {
+    const { db } = require('../server/db');
+    db.prepare("INSERT INTO musteriler (ad_soyad, telefon) VALUES ('Gizli Hastaoğlu', '05329998877')").run();
+    const c = await girisliIstemci(s.base, 'kasiyer');
+    const soru =
+      "GİZLİ HASTAOĞLU'nun TC'si 10000000146, tel 0532 999 88 77, e-posta gizli@ornek.com, " +
+      'IBAN TR12 0006 1005 1978 6457 8413 26. Parol 8699504010012 ile birlikte alınır mı?';
+    const r = await c.post('/api/asistan', { mesajlar: [{ rol: 'kullanici', metin: soru }] });
+    assert.equal(r.status, 200);
+    const giden = JSON.stringify(sahte.cagrilar[0].messages);
+    for (const gizli of ['Gizli', 'GİZLİ', 'HASTAOĞLU', '10000000146', '999 88 77', 'gizli@ornek.com', 'TR12 0006']) {
+      assert.ok(!giden.includes(gizli), `${gizli} gitmemeli: ${giden}`);
+    }
+    for (const yer of ["[HASTA]'nun", '[TC]', '[TELEFON]', '[E-POSTA]', '[IBAN]', 'Parol 8699504010012']) assert.ok(giden.includes(yer), yer);
+    assert.match(sahte.cagrilar[0].system[0].text, /\[HASTA\]/, 'model yer tutuculari bilir');
+  } finally {
+    delete app.locals.asistanIstemcisi;
+    await s.kapat();
+  }
+});
+
+test('kisisel veri gizleme: barkod, tarih ve fiyat bozulmaz; yalnizca tam ad eslesir', () => {
+  const { metniGizle } = require('../server/kisiselVeriMaske');
+  const adlar = new Map([['ali', [['ali', 'veli']]]]);
+  assert.equal(metniGizle('Barkod 8699504010012, SKT 2026-12-07, fiyat 1.234,50 ₺, 30 tablet', adlar), 'Barkod 8699504010012, SKT 2026-12-07, fiyat 1.234,50 ₺, 30 tablet');
+  assert.equal(metniGizle('Ali Velioğlu geldi, Ali Veli gitti. Ali kaldı.', adlar), 'Ali Velioğlu geldi, [HASTA] gitti. Ali kaldı.');
+  assert.equal(metniGizle('Ara: +90 (212) 555-12-12 veya 05321234567', adlar), 'Ara: [TELEFON] veya [TELEFON]');
+});
