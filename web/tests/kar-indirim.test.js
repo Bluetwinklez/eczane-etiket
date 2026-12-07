@@ -90,3 +90,19 @@ for (const [ilacId, stogaAl, iadeGunu] of [[1, true, '2026-01-15'], [2, false, '
     yakin(urun.kar, beklenenKar, 'ürün kârı');
   });
 }
+
+test('vadesi gelen ileri tarihli fiyat satistan once uygulanir (saatlik zamanlayiciyi beklemez)', async () => {
+  const { db: v } = require('../server/db');
+  const eski = v.prepare('SELECT satis_fiyati FROM ilaclar WHERE id = 4').get().satis_fiyati;
+  const yeni = Math.round((eski + 7.25) * 100) / 100;
+  // Zam bugun yururluge girdi; zamanlayici henuz calismadi
+  v.prepare("INSERT INTO ileri_fiyatlar (ilac_id, yeni_fiyat, gecerlilik_tarihi, kaynak) VALUES (4, ?, ?, 'elle')").run(yeni, gun);
+  const onizleme = (await admin.post('/api/satislar/onizleme', { kalemler: [{ ilac_id: 4, adet: 1 }] })).data;
+  assert.equal(onizleme.kalemler[0].birim_fiyat, yeni, 'onizleme yeni fiyati gosterir');
+  const satis = (await admin.post('/api/satislar', { kalemler: [{ ilac_id: 4, adet: 1 }] })).data;
+  assert.equal(satis.kalemler[0].birim_fiyat, yeni, 'satis yeni fiyattan yapilir');
+  assert.equal(v.prepare("SELECT durum FROM ileri_fiyatlar WHERE ilac_id = 4 ORDER BY id DESC").get().durum, 'uygulandi');
+  // Yarina planlanan fiyat bugun uygulanmaz
+  v.prepare("INSERT INTO ileri_fiyatlar (ilac_id, yeni_fiyat, gecerlilik_tarihi, kaynak) VALUES (4, 999, ?, 'elle')").run(yerelGun(1));
+  assert.equal((await admin.post('/api/satislar', { kalemler: [{ ilac_id: 4, adet: 1 }] })).data.kalemler[0].birim_fiyat, yeni);
+});
