@@ -53,3 +53,40 @@ test('indirimsiz satista kar raporlari degismez', async () => {
   yakin(uk.ciro, satis.toplam_tutar, 'ciro');
   yakin(uk.kar, beklenen, 'kar');
 });
+
+for (const [ilacId, stogaAl, iadeGunu] of [[1, true, '2026-01-15'], [2, false, '2026-01-16']]) {
+  test(`önceki gün satılan ürünün iadesi, satışsız günde ürüne yansır (stoğa dönüş: ${stogaAl})`, async () => {
+    const cevap = await admin.post('/api/satislar', { kalemler: [{ ilac_id: ilacId, adet: 1 }] });
+    assert.equal(cevap.status, 201, JSON.stringify(cevap.data));
+    const satis = cevap.data;
+    const kalem = satis.kalemler[0];
+    db.prepare('UPDATE satislar SET tarih = ? WHERE id = ?').run('2026-01-14 12:00:00', satis.id);
+
+    const iade = await admin.post('/api/iadeler', {
+      satis_id: satis.id,
+      stoga_geri_al: stogaAl,
+      kalemler: [{ satis_kalem_id: kalem.id, adet: 1 }]
+    });
+    assert.equal(iade.status, 201, JSON.stringify(iade.data));
+    db.prepare('UPDATE iadeler SET tarih = ? WHERE satis_id = ?').run(iadeGunu + ' 12:00:00', satis.id);
+
+    const q = `?baslangic=${iadeGunu}&bitis=${iadeGunu}`;
+    const beklenenMaliyet = stogaAl ? -kalem.alis_fiyati : 0;
+    const beklenenKar = -satis.toplam_tutar - beklenenMaliyet;
+    const gunRapor = await admin.get('/api/raporlar/kar-zarar' + q);
+    assert.equal(gunRapor.status, 200);
+    yakin(gunRapor.data[0].kar, beklenenKar, 'günlük kâr');
+    const urunRapor = await admin.get('/api/raporlar/urun-kar' + q);
+    assert.equal(urunRapor.status, 200);
+    const urun = urunRapor.data.find((r) => r.ilac_id === ilacId);
+    assert.ok(urun, 'satışsız günde iade edilen ürün bulunmalı');
+    assert.equal(urun.ilac_adi, kalem.ilac_adi);
+    assert.equal(urun.adet, 0);
+    assert.equal(urun.zararina_adet, 0);
+    assert.equal(urun.marj, null);
+    yakin(urun.iade, satis.toplam_tutar, 'iade tutarı');
+    yakin(urun.ciro, -satis.toplam_tutar, 'net ciro');
+    yakin(urun.maliyet, beklenenMaliyet, 'net maliyet');
+    yakin(urun.kar, beklenenKar, 'ürün kârı');
+  });
+}

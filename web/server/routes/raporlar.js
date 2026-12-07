@@ -492,11 +492,18 @@ function urunKar(subeId, baslangic, bitis) {
   const satirlar = db.prepare(sql).all(...params);
   // Iadeler: iade tutari ciroyu azaltir; stoga geri alinan urunun maliyeti geri kazanilir (kar-zarar raporuyla ayni kural)
   const iade = tarihFiltresi(baslangic, bitis);
-  let iadeSql = `SELECT ik.ilac_id, SUM(ik.tutar) AS tutar,
+  let iadeSql = `SELECT ik.ilac_id, MAX(ik.ilac_adi) AS ilac_adi, SUM(ik.tutar) AS tutar,
       SUM(CASE WHEN i.stoga_alindi = 1 THEN ik.alis_fiyati * ik.adet ELSE 0 END) AS geri_maliyet
     FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id WHERE 1=1 ${iade.kosul.replace(/sa\.tarih/g, 'i.tarih')}`;
   if (subeId) (iadeSql += ' AND i.sube_id = ?'), iade.params.push(subeId);
   const iadeler = new Map(db.prepare(iadeSql + ' GROUP BY ik.ilac_id').all(...iade.params).map((r) => [r.ilac_id, r]));
+  // Satis ve iade farkli rapor donemlerine dusebilir; satisi olmayan iadeleri de goster.
+  const satisUrunleri = new Set(satirlar.map((r) => r.ilac_id));
+  for (const i of iadeler.values()) {
+    if (!satisUrunleri.has(i.ilac_id)) {
+      satirlar.push({ ilac_id: i.ilac_id, ilac_adi: i.ilac_adi, adet: 0, ciro: 0, maliyet: 0, zararina_adet: 0 });
+    }
+  }
   const r2 = (n) => Math.round(n * 100) / 100;
   return satirlar
     .map((r) => {
