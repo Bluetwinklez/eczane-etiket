@@ -1,8 +1,12 @@
 // Kamu servisleri (SGK Medula, TITCK ITS) icin kucuk SOAP yardimcilari.
 // Yanitlar duz, tekrarlanan elemanlardan olusur; tam bir XML ayristiricisi gerekmez.
 
+// XML 1.0'da yasak karakterler (yapistirilan metindeki gorunmez denetim karakterleri, eslesmemis vekil yarisi)
+// atilir: biri bile kalsa servis tum zarfi "gecersiz XML" diye reddeder
+// eslint-disable-next-line no-control-regex -- denetim karakterlerini bulmak bu ifadenin isi
+const YASAK = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const kacis = (v) =>
-  String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+  String(v ?? '').replace(YASAK, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
 // Sayisal harf (&#350; ya da &#x15E;): servisler Turkce harfleri boyle gonderebilir. Gecersiz kod oldugu gibi kalir.
 const harf = (tam, onalti, onluk) => {
