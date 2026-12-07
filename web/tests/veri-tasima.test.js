@@ -244,3 +244,35 @@ test('urun aktariminda dev stok ve fiyat aktarilmaz, satir numarasiyla bildirili
     await s.kapat();
   }
 });
+
+test('aktarimda geliş fiyatı birim maliyettir; alış toplamı otomatik birim fiyat olmaz', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const admin = await girisliIstemci(s.base, 'admin');
+    const aktar = async (barkod, basliklar, degerler, ozelEslesme) => {
+      const belge = Buffer.from('Barkod;Ürün Adı;Stok;' + basliklar + '\n' + barkod + ';Sentetik ' + barkod + ';5;' + degerler);
+      const yanit = await fetch(s.base + '/api/veri-tasima/analiz?ad=stok-ornek.csv', {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Cookie: admin.cerez() }, body: belge
+      });
+      assert.equal(yanit.status, 200);
+      const { token, tablolar:[tablo] } = await yanit.json();
+      const islem = { id: tablo.id, tur: 'urun', eslestirme: ozelEslesme || tablo.eslestirme };
+      const onizleme = await admin.post('/api/veri-tasima/onizle', { token, ...islem });
+      assert.equal(onizleme.status, 200);
+      assert.equal(onizleme.data.eklendi, 1);
+      const aktarim = await admin.post('/api/veri-tasima/aktar', { token, islemler:[islem] });
+      assert.equal(aktarim.status, 200);
+      const urun = (await admin.get('/api/ilaclar')).data.find((x) => x.barkod === barkod);
+      assert.equal(urun.stok, 5);
+      return [urun.alis_fiyati, urun.satis_fiyati];
+    };
+    assert.deepEqual(await aktar('999998001001', 'Geliş Fiyatı;Satış Fiyatı;Alış Tutarı', '12;20;60'), [12,20]);
+    assert.deepEqual(await aktar('999998001002', 'Geliş Fiyatı', '12'), [12,0]);
+    assert.deepEqual(await aktar('999998001003', 'Alış Tutarı', '60'), [0,0]);
+    assert.deepEqual(await aktar('999998001004', 'Birim Alış Fiyatı;Toplam Satış Fiyatı', '12;100'), [12,0]);
+    assert.deepEqual(await aktar('999998001005', 'Alış Tutarı', '12',
+      { 0:'barkod', 1:'ad', 2:'stok', 3:'alis_fiyati' }), [12,0], 'açık eşleştirme korunur');
+  } finally {
+    await s.kapat();
+  }
+});

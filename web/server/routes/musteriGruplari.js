@@ -20,11 +20,12 @@ router.get('/', (req, res) => {
 });
 
 router.post('/', (req, res) => {
-  const ad = String(req.body.ad || '').trim().slice(0, 120);
+  // Nesne gelirse "[object Object]" adli grup acilmasin; limit 1 milyar TL'yi gecmez
+  const ad = typeof req.body.ad === 'string' ? req.body.ad.trim().slice(0, 120) : '';
   const tur = req.body.tur;
   const deger = req.body.limit;
   const limit = deger == null || deger === '' ? null : Math.round(Number(deger) * 100) / 100;
-  if (!ad || !['aile', 'kurum'].includes(tur) || (limit !== null && (!Number.isFinite(limit) || limit < 0))) {
+  if (!ad || !['aile', 'kurum'].includes(tur) || (limit !== null && (!Number.isFinite(limit) || limit < 0 || limit > 1e9))) {
     return res.status(400).json({ error: 'Grup adını, türünü ve geçerli bir limit girin' });
   }
   const r = db.prepare('INSERT INTO musteri_gruplari (sube_id, ad, tur, "limit") VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING')

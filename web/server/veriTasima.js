@@ -21,7 +21,7 @@ const ALANLAR = {
     ad: ['ilac adi', 'urun adi', 'malzeme adi', 'stok adi', 'mal adi', 'urun', 'ilac', 'adi', 'ad', 'aciklama', 'isim', 'name', 'urunadi', 'ilacadi', 'stokadi'],
     barkod: ['barkod', 'barkod no', 'barkodu', 'ean', 'gtin', 'barcode', 'karekod', 'barkodno'],
     satis_fiyati: ['psf', 'satis fiyati', 'perakende satis fiyati', 'perakende fiyat', 'satis', 'fiyat', 'kdv dahil satis', 'etiket fiyati', 'satisfiyati', 'price'],
-    alis_fiyati: ['alis fiyati', 'alis', 'maliyet', 'son alis fiyati', 'depocu fiyati', 'birim maliyet', 'alisfiyati', 'cost'],
+    alis_fiyati: ['alis fiyati', 'gelis fiyati', 'birim gelis fiyati', 'gelisfiyati', 'birim alis tutari', 'alis', 'maliyet', 'son alis fiyati', 'depocu fiyati', 'birim maliyet', 'alisfiyati', 'cost'],
     stok: ['stok', 'mevcut', 'miktar', 'eldeki', 'stok miktari', 'adet', 'kalan', 'envanter', 'stokmiktari', 'qty', 'quantity'],
     kategori: ['kategori', 'grup', 'urun grubu', 'sinif', 'tur', 'cinsi'],
     uretici: ['firma', 'uretici', 'imalatci', 'firma adi', 'uretici firma', 'marka'],
@@ -65,6 +65,12 @@ const IPUCU = {
 function alanBul(tur, baslik) {
   const b = kucuk(baslik);
   if (!b) return null;
+  // Satır toplamını birim fiyat veya stok adedi sanma; açık eşleştirmeler ayrı işlenir.
+  if (tur === 'urun' && (
+    /\b(ciro|deger|degeri)\b/.test(b) ||
+    (/\btoplam\b/.test(b) && /\b(alis|gelis|satis|fiyat|fiyati|maliyet|bedel|bedeli|tutar|tutari)\b/.test(b)) ||
+    (/\b(tutar|tutari|bedel|bedeli)\b/.test(b) && !/\bbirim\b/.test(b))
+  )) return null;
   let enIyi = null;
   let puan = 0;
   for (const [alan, adlar] of Object.entries(ALANLAR[tur])) {

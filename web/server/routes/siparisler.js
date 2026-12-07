@@ -8,7 +8,39 @@ const depo = require('../depolar');
 const { stokYeterlilik } = require('../stokAnaliz');
 
 const { mevsimselTahmin } = require('../mevsimsel');
+const { URUN_SINIRLARI } = require('../sabitler');
 const router = express.Router();
+
+// Siparis kalemleri: adet 1..1 milyon tam sayi (kesirli kutu siparis edilmez), tahmini fiyat bos ya da 0..10 milyon.
+// Ayni urun iki satirda gelirse adetler toplanir (teslimde tek satir olarak islenir, satir siniri toplamda gecerli).
+function kalemleriHazirla(kalemler) {
+  if (!Array.isArray(kalemler) || !kalemler.length || kalemler.some((k) => !k || typeof k !== 'object')) {
+    return { hata: 'En az bir ilaç eklemelisiniz', kod: 400 };
+  }
+  const ilacBul = db.prepare('SELECT id, ad, alis_fiyati FROM ilaclar WHERE id = ?');
+  const urunler = new Map();
+  for (const k of kalemler) {
+    const adet = Number(k.istenen_adet);
+    const fiyatHam = k.tahmini_birim_fiyat;
+    const fiyatBos = fiyatHam === undefined || fiyatHam === null || fiyatHam === '';
+    const fiyat = fiyatBos ? null : typeof fiyatHam === 'number' || typeof fiyatHam === 'string' ? Number(fiyatHam) : NaN;
+    if (!Number.isInteger(adet) || adet <= 0 || adet > URUN_SINIRLARI.EN_BUYUK_ADET ||
+        (!fiyatBos && !(Number.isFinite(fiyat) && fiyat >= 0 && fiyat <= URUN_SINIRLARI.EN_YUKSEK_FIYAT))) {
+      return { hata: 'Geçersiz sipariş kalemi: adet tam sayı, fiyat 0 ile 10 milyon arasında olmalı', kod: 400 };
+    }
+    const ilac = Number.isSafeInteger(Number(k.ilac_id)) ? ilacBul.get(Number(k.ilac_id)) : null;
+    if (!ilac) return { hata: `İlaç bulunamadı: ${String(k.ilac_id).slice(0, 20)}`, kod: 404 };
+    const onceki = urunler.get(ilac.id);
+    if (onceki) {
+      onceki.adet += adet;
+      if (onceki.adet > URUN_SINIRLARI.EN_BUYUK_ADET) return { hata: 'Geçersiz sipariş kalemi: adet tam sayı, fiyat 0 ile 10 milyon arasında olmalı', kod: 400 };
+    } else {
+      urunler.set(ilac.id, { ilac, adet, fiyat: fiyatBos || !fiyat ? ilac.alis_fiyati : fiyat });
+    }
+  }
+  return { liste: [...urunler.values()] };
+}
+const notOku = (v) => (v == null || v === '' ? { not: null } : typeof v === 'string' && v.length <= 500 ? { not: v.trim() || null } : { hata: 'Not en fazla 500 karakterlik metin olmalı' });
 
 // Akilli siparis onerisi: son 30 gunun net satis hizina (iadeler dusulur) gore
 // stogun kac gun yetecegi hesaplanir (bkz. ../stokAnaliz.js). Kritik stok altinda
@@ -136,12 +168,12 @@ router.post('/oneri', (req, res) => {
   const gecerli = gruplar.filter((g) => g && g.tedarikci_id && Array.isArray(g.kalemler) && g.kalemler.length);
   if (!gecerli.length) return res.status(400).json({ error: 'Depo seçili ve ürünü olan grup yok' });
   const tedarikci = db.prepare('SELECT id FROM tedarikciler WHERE id = ?');
-  const ilacBul = db.prepare('SELECT id, ad, alis_fiyati FROM ilaclar WHERE id = ?');
+  const hazir = new Map();
   for (const g of gecerli) {
     if (!tedarikci.get(Number(g.tedarikci_id))) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
-    for (const k of g.kalemler) {
-      if (!k || typeof k !== 'object' || !ilacBul.get(Number(k.ilac_id)) || !(Number(k.istenen_adet) > 0)) return res.status(400).json({ error: 'Geçersiz sipariş kalemi' });
-    }
+    const k = kalemleriHazirla(g.kalemler);
+    if (k.hata) return res.status(400).json({ error: k.kod === 404 ? 'Geçersiz sipariş kalemi' : k.hata });
+    hazir.set(g, k.liste);
   }
   const olusan = [];
   db.exec('BEGIN');
@@ -150,10 +182,7 @@ router.post('/oneri', (req, res) => {
     const kalem = db.prepare('INSERT INTO siparis_kalemleri (siparis_id, ilac_id, ilac_adi, istenen_adet, tahmini_birim_fiyat) VALUES (?, ?, ?, ?, ?)');
     for (const g of gecerli) {
       const id = Number(sip.run(Number(g.tedarikci_id), req.user.sube_id, req.user.id, 'Otomatik sipariş önerisinden').lastInsertRowid);
-      for (const k of g.kalemler) {
-        const ilac = ilacBul.get(Number(k.ilac_id));
-        kalem.run(id, ilac.id, ilac.ad, Math.round(Number(k.istenen_adet)), Number(k.tahmini_birim_fiyat) || ilac.alis_fiyati);
-      }
+      for (const { ilac, adet, fiyat } of hazir.get(g)) kalem.run(id, ilac.id, ilac.ad, adet, fiyat);
       olusan.push(id);
     }
     db.exec('COMMIT');
@@ -301,31 +330,23 @@ router.get('/:id', (req, res) => {
 });
 
 router.post('/', (req, res) => {
-  const { tedarikci_id, notlar, kalemler } = req.body;
+  const { tedarikci_id, kalemler } = req.body;
   if (!tedarikci_id) return res.status(400).json({ error: 'Tedarikçi seçimi zorunludur' });
-  if (!Array.isArray(kalemler) || kalemler.length === 0 || kalemler.some((k) => !k || typeof k !== 'object')) {
-    return res.status(400).json({ error: 'En az bir ilaç eklemelisiniz' });
-  }
+  const not = notOku(req.body.notlar);
+  if (not.hata) return res.status(400).json({ error: not.hata });
+  const k = kalemleriHazirla(kalemler);
+  if (k.hata && k.kod === 400) return res.status(400).json({ error: k.hata });
 
-  const tedarikci = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(tedarikci_id);
+  const tedarikci = Number.isSafeInteger(Number(tedarikci_id)) ? db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(Number(tedarikci_id)) : null;
   if (!tedarikci) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
-
-  const hazirlanmis = [];
-  for (const k of kalemler) {
-    const adet = Number(k.istenen_adet);
-    if (!k.ilac_id || !Number.isFinite(adet) || adet <= 0) {
-      return res.status(400).json({ error: 'Geçersiz sipariş kalemi' });
-    }
-    const ilac = db.prepare('SELECT * FROM ilaclar WHERE id = ?').get(k.ilac_id);
-    if (!ilac) return res.status(404).json({ error: `İlaç bulunamadı: ${k.ilac_id}` });
-    hazirlanmis.push({ ilac, adet, fiyat: Number(k.tahmini_birim_fiyat) || ilac.alis_fiyati });
-  }
+  if (k.hata) return res.status(k.kod).json({ error: k.hata });
+  const hazirlanmis = k.liste;
 
   db.exec('BEGIN');
   try {
     const info = db
       .prepare('INSERT INTO siparisler (tedarikci_id, sube_id, kullanici_id, notlar) VALUES (?, ?, ?, ?)')
-      .run(tedarikci_id, req.user.sube_id, req.user.id, notlar || null);
+      .run(tedarikci.id, req.user.sube_id, req.user.id, not.not);
     const siparisId = info.lastInsertRowid;
 
     const insertKalem = db.prepare(
