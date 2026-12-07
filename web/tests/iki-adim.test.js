@@ -67,3 +67,25 @@ test('iki adimli giris: kurulum, kodla giris, yedek kod, yonetici sifirlama', as
     await s.kapat();
   }
 });
+
+test('bozuk kayitli yedek kod listesi girisi ve ayar ekranini 500 ile dusurmez', async () => {
+  const { db } = require('../server/db');
+  const s = await sunucuBaslat();
+  try {
+    const kasiyer = await girisliIstemci(s.base, 'kasiyer');
+    const k = (await kasiyer.post('/api/auth/iki-adim/baslat')).data;
+    const et = (await kasiyer.post('/api/auth/iki-adim/etkinlestir', { kod: T.kodUret(k.sir) })).data;
+    assert.equal(et.aktif, true);
+    for (const bozuk of ['{bozuk', '"metin"', '{"a":1}', '[1, null, {"x": 2}]']) {
+      db.prepare("UPDATE kullanicilar SET totp_yedek = ? WHERE kullanici_adi = 'kasiyer'").run(bozuk);
+      const durum = await kasiyer.get('/api/auth/iki-adim');
+      assert.equal(durum.status, 200, bozuk);
+      assert.equal(durum.data.yedek_kalan, 0, bozuk);
+      // Yedek kod biciminde bir kodla giris denemesi: hata 401 olmali, 500 degil
+      const giris = await istemci(s.base).post('/api/auth/login', { kullanici_adi: 'kasiyer', sifre: 'kasiyerYeni2026', kod: 'ABCD-2345' });
+      assert.equal(giris.status, 401, bozuk);
+    }
+  } finally {
+    await s.kapat();
+  }
+});

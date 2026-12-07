@@ -129,3 +129,80 @@ def test_get_system_printers_returns_list():
     assert isinstance(printers, list)
     # Hata fırlatmamalı ve liste tipinde dönmeli
 
+
+
+def test_drug_header_does_not_repeat_package_already_in_name():
+    from eczane_etiket.label_pdf import drug_header
+
+    assert drug_header("AUGMENTIN BID 1000MG 14 TABLET", "14 Tablet") == "AUGMENTIN BID 1000MG 14 TABLET"
+    assert drug_header("PAROL 500MG 20 TABLET", "20 tablet") == "PAROL 500MG 20 TABLET"
+    assert drug_header("CALPOL ŞURUP", "150 ml") == "CALPOL ŞURUP 150 ml"
+    assert drug_header("CALPOL ŞURUP", "150 ml", parens=True) == "CALPOL ŞURUP (150 ml)"
+    assert drug_header("İBUCOLD 30 TABLET İLAÇ", "30 TABLET") == "İBUCOLD 30 TABLET İLAÇ", "Türkçe büyük harf"
+    assert drug_header("Parol", "") == "Parol"
+    assert drug_header("", "20 Tablet") == "20 Tablet"
+    assert drug_header(None, None) == ""
+
+
+def _cizilen_yazilar(entry, boyut_mm):
+    """Etiketi çizer ve basılan her yazının (metin, sol, sağ, alt) konumunu döndürür."""
+    import io
+
+    from reportlab.lib.units import mm
+    from reportlab.pdfgen import canvas
+
+    from eczane_etiket import label_pdf
+
+    w, h = boyut_mm[0] * mm, boyut_mm[1] * mm
+    c = canvas.Canvas(io.BytesIO(), pagesize=(w, h))
+    kayit = []
+    asil = c.drawString
+
+    def drawString(x, y, text, *a, **k):
+        kayit.append((text, x, x + c.stringWidth(text, c._fontname, c._fontsize), y))
+        return asil(x, y, text, *a, **k)
+
+    c.drawString = drawString
+    label_pdf._draw_single_label(c, 0, 0, w, h, SAMPLE_PROFILE, entry)
+    return kayit, w, h
+
+
+def test_uzun_ilac_adi_ve_talimat_etiketin_disina_tasmaz_ve_ust_uste_binmez():
+    entry = LabelEntry(
+        drug_name="AMOKSİSİLİN KLAVULANİK ASİT SÜSPANSİYON HAZIRLAMAK İÇİN KURU TOZ 400MG/57MG 70ML",
+        package_info="70 ml şişe",
+        kullanim_amaci_tani="Üst solunum yolu enfeksiyonu, orta kulak iltihabı ve sinüzit tedavisi",
+        instructions="Günde 2x1 ölçek (5 ml) tok karnına, 12 saat arayla, 10 gün boyunca aksatmadan kullanınız. "
+        "Kullanmadan önce çalkalayınız. Buzdolabında saklayınız. Tedavi bitmeden bırakmayınız.",
+        patient_name="Mehmet Abdülkadiroğlu Karahasanoğulları Efendioğlu",
+        patient_note="Penisilin alerjisi sorgulandı, daha önce döküntü öyküsü var",
+        detail_note="Bakteri kaynaklı enfeksiyonları tedavi etmek için kullanılan bir antibiyotiktir.",
+        storage_note="Sulandırıldıktan sonra buzdolabında saklayınız, 7 gün içinde kullanınız.",
+        warning_tags=["Çalkalayınız", "Soğuk Zincir"],
+        end_date="17.12.2026",
+        refill_date="17.12.2026",
+    )
+    for boyut in ((50, 30), (60, 40), (80, 50)):
+        yazilar, w, h = _cizilen_yazilar(entry, boyut)
+        assert yazilar
+        for metin, sol, sag, alt in yazilar:
+            assert sol >= -0.5 and sag <= w + 0.5, f"{boyut}: etiketin dışına taşıyor: {metin!r}"
+            assert 0 <= alt <= h, f"{boyut}: {metin!r}"
+        # Aynı satıra (aynı yükseklik) basılan iki yazı yatayda çakışmamalı (ad ile tarih gibi)
+        for i, (m1, s1, e1, y1) in enumerate(yazilar):
+            for m2, s2, e2, y2 in yazilar[i + 1:]:
+                if abs(y1 - y2) < 2.0:
+                    assert e1 <= s2 + 0.5 or e2 <= s1 + 0.5, f"{boyut}: üst üste: {m1!r} / {m2!r}"
+        # Eczane adı alt bantta, talimat ondan yukarıda kalır
+        alt_bant = [y for m, _, _, y in yazilar if "ABC ECZANESİ" in m]
+        talimat = [y for m, _, _, y in yazilar if "ÖLÇEK" in m or "KULLANINIZ" in m or "…" in m and m.isupper()]
+        assert alt_bant and talimat and min(talimat) > max(alt_bant) + 3, f"{boyut}: talimat alt banda taşıyor"
+
+
+def test_kisa_ilac_adinda_tarih_ayni_satirda_kalir():
+    entry = LabelEntry(drug_name="PAROL 500MG 20 TABLET", instructions="Günde 3x1")
+    yazilar, w, _h = _cizilen_yazilar(entry, (50, 30))
+    ad = next(y for m, _, _, y in yazilar if m.startswith("PAROL"))
+    tarih = next((s, e, y) for m, s, e, y in yazilar if m[:2].isdigit() and "." in m[:6])
+    assert abs(tarih[2] - ad) < 0.1, "ad ile tarih aynı satırda"
+    assert tarih[1] <= w

@@ -399,3 +399,18 @@ def test_majistral_formulu_etikete_aktarilir(app):
     assert "Çalkalayınız" in app.active_warning_tags
     assert app.end_date_var.get() == (dt.date.today() + dt.timedelta(days=30)).strftime("%d.%m.%Y"), "sulu haricen: 30 gün"
     assert app.purpose_var.get().startswith("HARİCEN KULLANILIR")
+
+
+def test_onizlemede_ambalaj_yinelenmez_ve_renkli_serit_tek_satirdir(app):
+    app.drug_var.set("AUGMENTIN BID 1000MG 14 TABLET")
+    app._on_drug_selected()
+    app._toggle_warning_chip("Çalkalayınız")
+    app._refresh_preview()
+    metin = app.preview_text.get("1.0", "end")
+    assert "14 TABLET 14 Tablet" not in metin
+    assert metin.count("14 TABLET") == 1
+    for etiket in ("banner", "warning_badge"):
+        aralik = app.preview_text.tag_ranges(etiket)
+        assert aralik, etiket
+        bas, son = (str(x) for x in aralik[:2])
+        assert int(son.split(".")[0]) - int(bas.split(".")[0]) <= 1, f"{etiket} şeridi tek satırı kaplar"

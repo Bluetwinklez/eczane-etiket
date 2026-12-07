@@ -37,7 +37,7 @@ from . import (
     ui_extras,
     z_report,
 )
-from .label_pdf import LabelEntry, build_label_pdf, format_label_footer, get_system_printers, print_pdf
+from .label_pdf import LabelEntry, build_label_pdf, drug_header, format_label_footer, get_system_printers, print_pdf
 from .toast import show_toast
 
 RIGHT_PANEL_WIDTH = 400  # önizleme ve geçmiş sütunu
@@ -1801,9 +1801,7 @@ class App(tk.Tk):
         if entry.patient_note:
             widget.insert("end", f"⚠️ Not: {entry.patient_note}\n", "warning")
 
-        header = entry.drug_name or "(İlaç Seçilmedi)"
-        if entry.package_info:
-            header += f" {entry.package_info}"
+        header = drug_header(entry.drug_name, entry.package_info) or "(İlaç Seçilmedi)"
         date_str = _dt.datetime.now().strftime("%d.%m.%Y %H:%M")
         if entry.end_date:
             date_str += f"  Bitiş: {entry.end_date}"
@@ -1813,10 +1811,13 @@ class App(tk.Tk):
         widget.insert("end", f"{date_str}\n\n", "small_date")
 
         if entry.kullanim_amaci_tani:
-            widget.insert("end", f"  {entry.kullanim_amaci_tani.upper()}  \n\n", "banner")
+            # Renkli şerit yalnızca yazının satırını kaplar; ardındaki boş satır renksizdir
+            widget.insert("end", f"  {entry.kullanim_amaci_tani.upper()}  \n", "banner")
+            widget.insert("end", "\n", "small_date")
 
         if entry.warning_tags:
-            widget.insert("end", f" ⚠️  {' • '.join(entry.warning_tags)} \n\n", "warning_badge")
+            widget.insert("end", f" ⚠️  {' • '.join(entry.warning_tags)} \n", "warning_badge")
+            widget.insert("end", "\n", "small_date")
 
         if entry.instructions:
             widget.insert("end", f"{entry.instructions.upper()}\n\n", "instructions_bold")

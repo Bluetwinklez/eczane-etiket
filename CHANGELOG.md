@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.11.1]
+
+- **Basılan etikette uzun ilaç adı:** ad etiketin dışına taşıyor, tarih de adın üstüne basılıyordu. Artık ad en fazla iki satıra bölünür, tarih altına yazılır.
+- **Kullanım amacı şeridi:** uzun yazı iki yandan kırpılıyordu; artık sığmayan kısım "…" ile kesilir. Uzun hasta adı da etiket dışına taşmaz.
+- **Talimat alt banda taşmaz:** çok uzun talimat eczane adının yazdığı alt bandın üstüne binmez; sığana kadar küçülür.
+- **Ambalaj iki kez yazılmaz:** "AUGMENTIN ... 14 TABLET 14 Tablet" yerine ad bir kez yazılır (önizleme, etiket ve çizelge).
+- Önizlemede renkli şeritler artık tek satır yüksekliğinde.
+
 ## [1.11.0]
 
 - **Yeni görünüm (varsayılan tema "Güneş"):**
