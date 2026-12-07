@@ -52,6 +52,8 @@ function musteriVerisi(musteri) {
   for (const tablo of ['satis_kalemleri', 'satis_odemeleri', 'iadeler', 'e_arsiv_faturalari']) {
     tablolar[tablo] = db.prepare(`SELECT * FROM ${tablo} WHERE satis_id IN (${satisSecimi}) ORDER BY id`).all(id, tc || null);
   }
+  // Musteriye bagli cek/senet (taraf adi, belge no, banka, tutar) de kisisel veri kopyasina girer
+  tablolar.cek_senetler = db.prepare('SELECT * FROM cek_senetler WHERE musteri_id = ? ORDER BY id').all(id);
   tablolar.bekleyen_sepetler = db.prepare(
     "SELECT id, etiket, veri, tarih FROM bekleyen_sepetler WHERE json_valid(veri) AND CAST(json_extract(veri, '$.musteri_id') AS TEXT) = ?"
   ).all(String(id));
@@ -80,7 +82,10 @@ function saklamaAdaylari(limit = 100) {
          date(m.olusturma_tarihi),
          COALESCE(date(m.kvkk_guncelleme), ''),
          COALESCE((SELECT MAX(date(s.tarih)) FROM satislar s WHERE s.musteri_id = m.id), ''),
-         ${MUSTERI_TABLOLARI.map(t => `COALESCE((SELECT MAX(date(r.tarih)) FROM ${t} r WHERE r.musteri_id = m.id), '')`).join(',\n         ')}
+         ${MUSTERI_TABLOLARI.map(t => `COALESCE((SELECT MAX(date(r.tarih)) FROM ${t} r WHERE r.musteri_id = m.id), '')`).join(',\n         ')},
+         -- Vadesi gelmemis ya da yeni islem gormus cek/senet de etkinliktir: bu musteri saklama suresi dolmus sayilmaz
+         COALESCE((SELECT MAX(MAX(date(c.olusturma), COALESCE(date(c.vade_tarihi), ''), COALESCE(date(c.durum_tarihi), '')))
+           FROM cek_senetler c WHERE c.musteri_id = m.id), '')
        ) AS son_islem
        FROM musteriler m WHERE m.anonimlestirme_tarihi IS NULL
      )

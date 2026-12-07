@@ -63,7 +63,8 @@ router.put('/', requireRole('admin', 'eczaci'), (req, res) => {
     db.prepare('DELETE FROM satis_hedefleri WHERE sube_id = ? AND ay = ?').run(req.user.sube_id, ay);
     return res.json(hedefDurumu(req.user.sube_id, ay));
   }
-  if (!(hedef > 0)) return res.status(400).json({ error: 'Hedef tutarı pozitif olmalı' });
+  // Sonsuz ya da dev tutar (Infinity, 1e300) yuzdeyi ve gunluk gerekeni anlamsiz yapar; 1 milyar TL ust sinir
+  if (!(Number.isFinite(hedef) && hedef > 0 && hedef <= 1e9)) return res.status(400).json({ error: 'Hedef tutarı 0 ile 1 milyar TL arasında olmalı' });
   db.prepare(
     `INSERT INTO satis_hedefleri (sube_id, ay, hedef_tutar) VALUES (?, ?, ?)
      ON CONFLICT(sube_id, ay) DO UPDATE SET hedef_tutar = excluded.hedef_tutar`

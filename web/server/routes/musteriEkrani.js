@@ -68,11 +68,17 @@ kasa.get('/anahtar', requireRole('admin', 'eczaci'), (req, res) => {
   res.json({ anahtar, adres: `/musteri-ekrani.html#${anahtar}` });
 });
 
-// Anahtarli, girissiz canli akis (tablet / ikinci ekran)
+// Anahtarli, girissiz canli akis (tablet / ikinci ekran).
+// Anahtar tabletin adres satirinda gorunur; ele gecen anahtarla sinirsiz baglanti acilip sunucu yorulmasin diye
+// sube basina ayni anda en fazla bu kadar ekran baglanabilir (bir eczanede 1-3 ekran olur).
+const EN_FAZLA_EKRAN = 10;
 const akis = express.Router();
 akis.get('/', (req, res) => {
   const sube = anahtardanSube(String(req.query.anahtar || ''));
   if (!sube) return res.status(403).json({ error: 'Geçersiz ekran anahtarı' });
+  if ((dinleyiciler.get(sube.id) || new Set()).size >= EN_FAZLA_EKRAN) {
+    return res.status(429).json({ error: 'Bu şubeye çok fazla müşteri ekranı bağlı. Kullanılmayan ekranları kapatın ya da ekran adresini yenileyin.' });
+  }
   res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
   res.write(`data: ${JSON.stringify(durumlar.get(sube.id) || { durum: 'bos', kalemler: [], toplam: 0, sube: sube.ad })}\n\n`);
   if (!dinleyiciler.has(sube.id)) dinleyiciler.set(sube.id, new Set());
@@ -84,4 +90,4 @@ akis.get('/', (req, res) => {
   });
 });
 
-module.exports = { kasa: [requireLogin, kasa], akis };
+module.exports = { kasa: [requireLogin, kasa], akis, EN_FAZLA_EKRAN };

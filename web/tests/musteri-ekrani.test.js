@@ -69,3 +69,24 @@ test('müşteri ekranı: anahtarlı canlı akış, kişisel veri yok, adres yeni
   assert.equal((await fetch(`${sunucu.base}/api/musteri-ekrani/akis?anahtar=${anahtar}`)).status, 403);
   akis.kapat();
 });
+
+test('müşteri ekranı: bir şubeye aynı anda en fazla 10 ekran bağlanır; kapanan ekranın yeri açılır', async () => {
+  const { EN_FAZLA_EKRAN } = require('../server/routes/musteriEkrani');
+  const eczaci = await girisliIstemci(sunucu.base, 'eczaci');
+  const { anahtar } = (await eczaci.get('/api/musteri-ekrani/anahtar')).data;
+  const url = `${sunucu.base}/api/musteri-ekrani/akis?anahtar=${anahtar}`;
+  const acik = [];
+  for (let i = 0; i < EN_FAZLA_EKRAN; i++) {
+    const a = akisAc(url);
+    await a.sonraki();
+    acik.push(a);
+  }
+  const fazla = await fetch(url);
+  assert.equal(fazla.status, 429);
+  acik.pop().kapat();
+  await new Promise((r) => setTimeout(r, 100));
+  const yeni = akisAc(url);
+  assert.equal((await yeni.yanitP).status, 200, 'kapanan ekranin yeri acilir');
+  yeni.kapat();
+  for (const a of acik) a.kapat();
+});
