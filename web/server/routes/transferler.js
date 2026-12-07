@@ -164,7 +164,7 @@ function transferiKapat(req, res, yeniDurum) {
   // Teslimde hedefe, iptalde kaynaga ayni parti/SKT ile girer
   const subeId = teslim ? t.hedef_sube_id : t.kaynak_sube_id;
   const aciklama = teslim ? `Transfer #${t.id} <- ${t.kaynak_sube}` : `Transfer #${t.id} iptal`;
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     for (const k of t.kalemler) {
       stokDegistir(k.ilac_id, subeId, k.adet, 'giris', aciklama);

@@ -283,7 +283,7 @@ router.post('/', (req, res) => {
     }
   }
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const satisInfo = db
       .prepare(

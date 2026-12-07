@@ -86,7 +86,7 @@ async function okut(app, id) {
     const gorseller = sayfalar(id).map((s) => ({ tur: s.tur, veri: fs.readFileSync(s.yol) }));
     const okuyucu = app.locals.faturaOkuyucu || ((g) => yapayZekaIleOku(g));
     const { veri, okuyan } = await okuyucu({ gorseller, qr });
-    db.exec('BEGIN');
+    db.exec('BEGIN IMMEDIATE');
     try {
       kalemleriYaz(id, veri.kalemler);
       const uyarilar = kontrolEt(veri);
@@ -481,7 +481,7 @@ router.put('/:id', (req, res) => {
   if (b.kalemler !== undefined && !Array.isArray(b.kalemler)) return res.status(400).json({ error: 'Kalemler liste olmalı' });
   const veri = normalize({ ...f, ...b, kalemler: b.kalemler !== undefined ? b.kalemler : kalemlerGetir(f.id).map((k) => ({ ...k })) });
   if (b.tarih && !veri.baslik.tarih) return res.status(400).json({ error: 'Tarih YYYY-AA-GG biçiminde olmalı' });
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     if (b.kalemler !== undefined) kalemleriYaz(f.id, veri.kalemler);
     const uyarilar = kontrolEt(veri);

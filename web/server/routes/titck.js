@@ -42,7 +42,7 @@ function atcDoldur() {
 function listeyiKaydet(tampon) {
   const cozum = listeyiCoz(tampon);
   if (cozum.hata) return { hata: cozum.hata };
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     db.exec('DELETE FROM titck_ilaclar');
     const ekle = db.prepare('INSERT INTO titck_ilaclar (barkod, ad, atc_kodu, atc_adi, firma, recete_turu, durum, temel_ilac) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
@@ -119,7 +119,7 @@ router.post('/urune-ekle', yonetici, (req, res) => {
   const fiyat = Number(req.body.satis_fiyati);
   if (!(fiyat >= 0)) return res.status(400).json({ error: 'Satış fiyatını girin' });
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const id = Number(
       db

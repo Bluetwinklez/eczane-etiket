@@ -110,7 +110,7 @@ router.post('/hesabi-sil', requireLogin, (req, res, next) => {
   if (req.user.rol === 'admin' && db.prepare("SELECT COUNT(*) AS n FROM kullanicilar WHERE rol='admin' AND aktif=1 AND id != ?").get(req.user.id).n === 0) {
     return res.status(409).json({ error: 'Önce başka bir aktif yönetici oluşturun; son yönetici silinemez.' });
   }
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const quote = (v) => '"' + v.replace(/"/g, '""') + '"';
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();

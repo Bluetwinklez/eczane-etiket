@@ -275,7 +275,7 @@ router.post('/ice-aktar', requireRole('admin', 'eczaci'), (req, res) => {
   if (req.body.onizleme) return res.json({ ozet, satirlar: plan, taninan_sutunlar: cozum.sutunlar });
   if (ozet.hata) return res.status(400).json({ error: `${ozet.hata} satırda hata var; önce düzeltin`, ozet, satirlar: plan });
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const subeler = db.prepare('SELECT id FROM subeler').all();
     const stokEkle = db.prepare('INSERT OR IGNORE INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, 0)');
@@ -388,7 +388,7 @@ router.post('/toplu-fiyat', requireRole('admin', 'eczaci'), (req, res) => {
   const asan = degisiklikler.find((d) => d.yeni_satis > EN_YUKSEK_FIYAT || d.yeni_alis > EN_YUKSEK_FIYAT);
   if (asan) return res.status(400).json({ error: `"${asan.ad}" için yeni fiyat 10 milyon TL sınırını aşıyor` });
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const guncelle = db.prepare('UPDATE ilaclar SET satis_fiyati = ?, alis_fiyati = ? WHERE id = ?');
     const gecmis = db.prepare('INSERT INTO fiyat_gecmisi (ilac_id, eski_fiyat, yeni_fiyat) VALUES (?, ?, ?)');
@@ -543,7 +543,7 @@ router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
   if (!urunTipiGecerliMi(urun_tipi)) return res.status(400).json({ error: 'Geçersiz ürün tipi' });
   if (bosMu(satis_fiyati)) return res.status(400).json({ error: 'Geçerli bir satış fiyatı girin' });
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const info = db
       .prepare(
@@ -635,7 +635,7 @@ router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
     etken_madde: gelen('etken_madde') ? etkenMaddeNormallestir(govde.etken_madde) : existing.etken_madde
   };
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     db.prepare(
       `UPDATE ilaclar SET ad=?, barkod=?, kategori=?, uretici=?, receteli=?, kritik_stok=?, alis_fiyati=?, satis_fiyati=?, skt=?, urun_tipi=?,
@@ -735,7 +735,7 @@ router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => {
     if (parti.miktar < miktar) return res.status(400).json({ error: `Partide yeterli miktar yok (kalan: ${parti.miktar})` });
   }
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     db.prepare(
       `INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, ?)

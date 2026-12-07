@@ -140,7 +140,7 @@ function yedekDogrula(tablolar) {
 function geriYukle(tablolar, ayarlar) {
   const { eksik, bilinmeyen, kolonlar } = yedekDogrula(tablolar);
   db.exec('PRAGMA foreign_keys = OFF');
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     ayarYaz('katalog_geri_yukleniyor', '1');
     for (const tablo of [...TABLO_SIRASI].reverse()) {

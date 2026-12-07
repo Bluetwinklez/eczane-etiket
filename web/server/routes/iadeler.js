@@ -136,7 +136,7 @@ router.post('/', (req, res) => {
     karekodIlac.push(kayit.ilac_id);
   }
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     const iadeId = Number(
       db

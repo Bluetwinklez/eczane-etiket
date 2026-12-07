@@ -139,7 +139,7 @@ router.post('/derma-siniflandir', yonetici, (req, res) => {
   const oneriler = adaylar.map((u) => ({ ...u, tahmin: B.dermaTahmin(u.ad) }));
   const atanacak = oneriler.filter((o) => o.tahmin);
   if (!req.body.onizleme) {
-    db.exec('BEGIN');
+    db.exec('BEGIN IMMEDIATE');
     try {
       const ekle = db.prepare('INSERT OR IGNORE INTO ilac_bilgi (ilac_id) VALUES (?)');
       const yaz = db.prepare("UPDATE ilac_bilgi SET derma_ana = ?, derma_alt = ?, guncelleme = datetime('now') WHERE ilac_id = ?");
@@ -290,7 +290,7 @@ router.post('/ice-aktar', yonetici, (req, res) => {
   if (ozet.hata) return res.status(400).json({ error: `${ozet.hata} satırda hata var; önce düzeltin`, ozet, satirlar: plan.filter((p) => p.islem === 'hata') });
 
   const bilgiAlanlari = Object.keys(BILGI_BOS);
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     for (const p of plan.filter((x) => x.islem === 'guncelle')) {
       db.prepare('INSERT OR IGNORE INTO ilac_bilgi (ilac_id) VALUES (?)').run(p.ilac_id);
@@ -505,7 +505,7 @@ router.put('/:id', yonetici, (req, res) => {
     yeni.derma_alt = alt;
   }
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     db.prepare('INSERT OR IGNORE INTO ilac_bilgi (ilac_id) VALUES (?)').run(ilac.id);
     const set = Object.keys(yeni);
