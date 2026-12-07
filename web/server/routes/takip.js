@@ -117,7 +117,8 @@ router.get('/olcumler', (req, res) => {
 
 router.post('/olcumler', (req, res) => {
   const b = req.body || {};
-  const tip = TIPLER[b.tip];
+  // Object.hasOwn: "toString", "constructor" gibi adlar olcum tipi sayilip 500'e yol acmasin
+  const tip = typeof b.tip === 'string' && Object.hasOwn(TIPLER, b.tip) ? TIPLER[b.tip] : null;
   if (!tip) return res.status(400).json({ error: 'Geçersiz ölçüm tipi' });
   if (!db.prepare('SELECT id FROM musteriler WHERE id = ?').get(b.musteri_id)) return res.status(404).json({ error: 'Müşteri bulunamadı' });
   const d1 = Number(String(b.deger1 ?? '').replace(',', '.'));

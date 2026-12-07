@@ -443,7 +443,7 @@ router.get('/:id/hasta-maliyet', (req, res) => {
   const adet = Number(req.query.adet || 1);
   if (!Number.isInteger(adet) || adet < 1 || adet > 99) return res.status(400).json({ error: 'Adet 1-99 arasında olmalı' });
   const hasta = req.query.hasta || 'aktif';
-  if (!(hasta in B.KATILIM_ORANLARI)) return res.status(400).json({ error: 'Geçersiz hasta türü' });
+  if (typeof hasta !== 'string' || !Object.hasOwn(B.KATILIM_ORANLARI, hasta)) return res.status(400).json({ error: 'Geçersiz hasta türü' });
   const sonuc = bilgi && B.hastaMaliyeti({ psf: ilac.satis_fiyati, kamuFiyati: bilgi.kamu_fiyati, kamuOdenecek: bilgi.kamu_odenecek, adet, hasta });
   if (!sonuc) return res.status(409).json({ error: 'Bu ürün için kamu fiyatı girilmemiş; önce ilaç kartından veya CSV ile ekleyin' });
   res.json({ ...sonuc, uyari: 'Tahmini hesaptır; katılım payı oranları mevzuata göre değişebilir.' });

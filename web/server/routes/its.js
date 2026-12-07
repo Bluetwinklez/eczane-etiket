@@ -70,7 +70,7 @@ router.get('/hareketler', (req, res) => {
   const bas = req.query.baslangic || bugun.slice(0, 8) + '01';
   const bit = req.query.bitis || bugun;
   if (!TARIH.test(bas) || !TARIH.test(bit)) return res.status(400).json({ error: 'Tarihler YYYY-AA-GG biçiminde olmalı' });
-  if (req.query.tip && !TIP_ADI[req.query.tip]) return res.status(400).json({ error: 'Geçersiz işlem tipi' });
+  if (req.query.tip && !(typeof req.query.tip === 'string' && Object.hasOwn(TIP_ADI, req.query.tip))) return res.status(400).json({ error: 'Geçersiz işlem tipi' });
   const satirlar = hareketleriGetir(subeOku(req), { bas, bit, tip: req.query.tip, seri: req.query.seri_no });
   const ad = `its-hareket-defteri-${bas}_${bit}`;
   if (req.query.format === 'csv') return sendCsv(res, ad + '.csv', satirlar, KOLONLAR);

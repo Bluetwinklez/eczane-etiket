@@ -146,3 +146,15 @@ test('e-Arşiv XML ürün adındaki görünmez denetim karakterini taşımaz', a
   assert.ok(!/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(xml));
   assert.match(xml, /GorunmezKarakter/);
 });
+
+test('e-Arşiv alıcı bilgisi metin olmalı; nesne "[object Object]" olarak faturaya yazılmaz', async () => {
+  await admin.put('/api/e-arsiv/ayarlar', AYAR);
+  const satis = (await admin.post('/api/satislar', { kalemler: [{ ilac_id: ilac, adet: 1 }] })).data;
+  for (const alici of [{ ad_soyad: { x: 1 } }, { adres: ['a'] }, { ad_soyad: 'a'.repeat(121) }, { tc_no: 12345678901 }]) {
+    const r = await kasiyer.post(`/api/e-arsiv/satis/${satis.id}`, { alici });
+    assert.equal(r.status, 400, JSON.stringify(alici).slice(0, 50));
+  }
+  const dogru = await kasiyer.post(`/api/e-arsiv/satis/${satis.id}`, { alici: { ad_soyad: 'Zeynep Ak', tc_no: '10000000146', il: 'Ankara' } });
+  assert.equal(dogru.status, 201);
+  assert.equal(dogru.data.alici_ad, 'Zeynep Ak');
+});
