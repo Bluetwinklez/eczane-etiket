@@ -5,6 +5,30 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.10.0]
+
+- **Ana ekran yeniden düzenlendi:**
+  - Pencere artık ekranı kaplayarak açılır; boyutu ve konumu hatırlanır (önceden 850x670 açılıyor, içerik kesiliyordu).
+  - Üst çubuk sadeleşti: sık kullanılan beş düğme kaldı, diğer her şey **Dosya / Düzen / Görünüm / Araçlar / Yardım** menüsüne taşındı. Başlık ve eczane adı artık ekrandan taşmıyor.
+  - Etiket boyutu, etiket dili, tema ve yazı boyutu tek bir ayar satırında.
+  - Form kaydırılabilir; **Yazdır** düğmesi küçük ekranda da hep görünür.
+  - Önizleme ve geçmiş sütunu sabit genişlikte (önceden daracık kalıyordu).
+- **Yeni kolaylıklar:**
+  - **Komut Ara (Ctrl+K):** bütün işlemler yazarak bulunup çalıştırılır.
+  - **Sık kullanılan ilaçlar:** en çok etiketi basılan ilaçlar tek tıkla forma gelir.
+  - **Hastanın önceki ilaçları (🕘):** hastanın eski etiketleri listelenir, çift tıkla forma yüklenir.
+  - **Geçmişte arama:** "Son Yazdırılanlar" listesi hasta ya da ilaç adına göre süzülür.
+  - **Günlük sayaç:** alt çubukta bugün basılan etiket ve hasta sayısı.
+  - **Doz saati ekle (🕐):** talimata "Saat: 08:00 - 20:00" gibi saat bilgisi eklenir.
+  - **Etikete sığma uyarısı:** talimat seçili etiket boyutuna sığmayacaksa kırmızı uyarı.
+  - **Talimatı panoya kopyala.**
+  - **Yarım kalan etiket kaybolmaz:** form 15 saniyede bir taslağa yazılır; program kapanır ya da elektrik kesilirse açılışta "Geri yükle" bandı çıkar.
+  - **Temizlenen formu geri getir (Ctrl+Shift+Z).**
+  - **Son etiketi tekrar yazdır (Ctrl+L).**
+  - **Yazı boyutu (%90–%150)** ve **tam ekran (Alt+Enter).**
+- **Python yoksa otomatik kurulum:** `baslat.bat`, bilgisayarda Python 3.11+ bulamazsa önce winget ile, olmazsa python.org'daki resmi kurucuyla kendisi kurar. İndirilen kurucunun SHA-256 özeti ve dijital imzası doğrulanmadan çalıştırılmaz; yönetici yetkisi gerekmez.
+- Testler kullanıcının gerçek veri klasörüne (`~/.eczane_etiket`) artık dokunmuyor.
+
 ## [1.8.0]
 
 - **30 Görsel/UX ve 30 Kodlama/Arka Uç Yeniliği (Büyük V2 Güncellemesi):**

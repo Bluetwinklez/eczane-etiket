@@ -2,7 +2,13 @@ import os
 import sys
 import time
 
+import tempfile
+
 import pytest
+
+# Testler kullanicinin gercek veri klasorune (~/.eczane_etiket) dokunmasin: taslak, pencere ayari ve
+# gecmis dosyalari gecici bir klasore yazilir. Paket iceri aktarilmadan once ayarlanmalidir.
+os.environ.setdefault("ECZANE_ETIKET_DATA_DIR", tempfile.mkdtemp(prefix="eczane-etiket-test-"))
 
 def _configure_tcl_tk():
     """Ensure TCL_LIBRARY and TK_LIBRARY are robustly configured across local and CI environments."""

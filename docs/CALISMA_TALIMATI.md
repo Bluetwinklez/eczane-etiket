@@ -4,7 +4,7 @@ Bu dosya, eczacının (proje sahibinin) bu projede yapay zekâ yardımcılarınd
 
 ## 1. Amaç
 
-Eczam'ı (web paneli, telefon uygulaması, Medula/İTS bağlantısı) sürekli ve onay beklemeden geliştir. Her turda:
+Eczam'ı (web paneli, telefon uygulaması, Medula/İTS bağlantısı) ve banko bilgisayarındaki **Eczane Etiket** programını (`eczane_etiket/`, Python/Tkinter) sürekli ve onay beklemeden geliştir. Her turda:
 
 - hataları, eksikleri, güvenlik ve sistem açıklarını bul ve düzelt;
 - var olan özellikleri iyileştir, işe yarar yeni özellikler ekle;
@@ -12,6 +12,7 @@ Eczam'ı (web paneli, telefon uygulaması, Medula/İTS bağlantısı) sürekli v
 - Medula ve İTS bağlantısını güçlendir;
 - arayüzü (masaüstü ve telefon) gözle kontrol et, kusurları düzelt;
 - rakip programlar (Botanik, Eczanem, Farmakom) ve açık kaynak eczane projelerinden eksik ya da işe yarar fikirleri araştır, uygun olanları ekle.
+- Eczane Etiket programına da bak: arayüzü çalıştırıp ekran görüntüsüyle kontrol et, hataları düzelt, işe yarar özellik ekle. Python testleri: `xvfb-run -a python -m pytest -q` (Tkinter gerekir). `baslat.bat` yalnızca Windows'ta çalışır; burada denenemez, bunu raporda söyle.
 
 "Hata yapma": her değişikliği test et, doğrulamadan "çalışıyor" deme.
 
