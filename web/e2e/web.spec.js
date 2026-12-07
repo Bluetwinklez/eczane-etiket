@@ -1,4 +1,6 @@
 const { join } = require('node:path');
+const { mkdtempSync, mkdirSync, copyFileSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 const { test, expect, girisYap } = require('./yardimcilar');
 const { kodUret } = require('../server/totp');
 
@@ -111,5 +113,31 @@ test('yönetici menüsündeki bütün sayfalar konsol hatası vermeden açılır
       await expect(page.locator('#content > .empty-state').filter({ hasText: /^Hata:/ })).toHaveCount(0);
       expect(hatalar.splice(0), anahtar).toEqual([]);
     });
+  }
+});
+
+test('Veri Taşıma: "Bilgisayarı tara" eczane programı klasörünü bulur, okur, eşleştirir ve aktarır', async ({ page, eczam }) => {
+  // Sahte bir Botanik kurulumu: program klasöründe eski programdan kalan stok/hasta listesi
+  const kok = mkdtempSync(join(tmpdir(), 'eczam-tarama-'));
+  mkdirSync(join(kok, 'Botanik', 'Veri'), { recursive: true });
+  copyFileSync(ornek('tasima/stok.xls'), join(kok, 'Botanik', 'Veri', 'stok.xls'));
+  const oncekiKok = process.env.ECZAM_TARAMA_KOKLERI;
+  process.env.ECZAM_TARAMA_KOKLERI = kok;
+  try {
+    await girisYap(page.request, eczam);
+    await page.goto(eczam.base + '/#veri-tasima');
+    await page.getByRole('button', { name: 'Bilgisayarı tara' }).click();
+    await expect(page.locator('#vt-yerel')).toContainText('Botanik');
+    await expect(page.locator('#vt-yerel')).toContainText('stok.xls');
+    await page.locator('#vt-yerel-oku').click();
+    await expect(page.locator('#vt-govde')).toContainText('Otomatik seçildi');
+    page.once('dialog', (d) => d.accept());
+    await page.locator('#vt-aktar').click();
+    await expect(page.locator('.modal').last()).toContainText('Aktarım tamamlandı');
+    expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM ilaclar WHERE ad = 'ŞURUP ÇOCUK İĞDE'").get().n).toBe(1);
+  } finally {
+    if (oncekiKok === undefined) delete process.env.ECZAM_TARAMA_KOKLERI;
+    else process.env.ECZAM_TARAMA_KOKLERI = oncekiKok;
+    rmSync(kok, { recursive: true, force: true });
   }
 });

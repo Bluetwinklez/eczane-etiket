@@ -24,7 +24,9 @@ const NIHAI_TUKETICI = '11111111111';
 
 const y2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const para = (n) => y2(n).toFixed(2);
-const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// Medula/ITS ile ayni kacis: XML'de yasak denetim karakterleri de atilir (urun adinda ya da adreste kalan
+// gorunmez bir karakter faturanin tamamini gecersiz yapar, entegrator reddeder)
+const esc = require('./kamu/xml').kacis;
 
 function ayarlar() {
   const { nesneOku } = require('./ayarJson');
@@ -212,10 +214,23 @@ function faturaOlustur(satisId, { kullaniciId = null, alici: aliciGirdi = null, 
     .prepare('SELECT s.*, m.ad_soyad, m.tc_no, m.adres AS m_adres, m.email AS m_email FROM satislar s LEFT JOIN musteriler m ON m.id = s.musteri_id WHERE s.id = ?')
     .get(satisId);
   if (!satis) throw Object.assign(new Error('Satış bulunamadı'), { durum: 404 });
+  // Fatura kesilmeden once yapilan iadeler dusulur: iade edilen mal faturada yer almaz, tutar iade kadar azalir
+  const iadeAdetleri = new Map(
+    db.prepare(
+      `SELECT ik.satis_kalem_id AS id, SUM(ik.adet) AS adet FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id
+       WHERE i.satis_id = ? GROUP BY ik.satis_kalem_id`
+    ).all(satisId).map((r) => [r.id, r.adet])
+  );
+  const iadeTutari = db.prepare('SELECT COALESCE(SUM(toplam_tutar), 0) AS t FROM iadeler WHERE satis_id = ?').get(satisId).t;
   const kalemler = db
     .prepare('SELECT k.*, i.barkod, i.urun_tipi FROM satis_kalemleri k LEFT JOIN ilaclar i ON i.id = k.ilac_id WHERE k.satis_id = ? ORDER BY k.id')
-    .all(satisId);
-  if (!kalemler.length || !(satis.toplam_tutar > 0)) throw Object.assign(new Error('Tutarı olmayan satışa fatura kesilemez'), { kullanici: true });
+    .all(satisId)
+    .map((k) => ({ ...k, adet: k.adet - (iadeAdetleri.get(k.id) || 0) }))
+    .filter((k) => k.adet > 0);
+  const netToplam = y2(satis.toplam_tutar - iadeTutari);
+  if (!kalemler.length || !(netToplam > 0)) {
+    throw Object.assign(new Error(iadeTutari > 0 ? 'Tamamı iade edilmiş satışa fatura kesilemez' : 'Tutarı olmayan satışa fatura kesilemez'), { kullanici: true });
+  }
 
   const g = aliciGirdi || {};
   const aliciAd = String(g.ad_soyad || satis.ad_soyad || '').trim();
@@ -241,11 +256,12 @@ function faturaOlustur(satisId, { kullaniciId = null, alici: aliciGirdi = null, 
     telefon: a.telefon,
     eposta: a.eposta
   };
-  const satirlar = satirlariHesapla(kalemler, satis.toplam_tutar, a.kdv);
+  const satirlar = satirlariHesapla(kalemler, netToplam, a.kdv);
   const yerel = simdi.toISOString(); // yerel saat (UTC+fark) olarak verilir
   const tarih = yerel.slice(0, 10);
   const saat = yerel.slice(11, 19);
   const notlar = [`Eczam satış no: ${satis.id}`];
+  if (iadeTutari > 0) notlar.push('Satıştan fatura öncesinde iade edilen ürünler faturaya dahil edilmedi.');
   if (satis.sgk_recete) notlar.push('SGK reçeteli satış: bu fatura hastanın ödediği tutar içindir; SGK payı aylık SGK faturasıyla kesilir.');
 
   db.exec('BEGIN IMMEDIATE');
