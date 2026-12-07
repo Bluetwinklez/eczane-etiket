@@ -29,6 +29,15 @@ function sifreKontrol(req, sifre) {
   sinirlayici.sifirla(req.ip, anahtar);
   return 'tamam';
 }
+// Kayitli yedek kod listesi bozuksa (elle degistirilmis veri, eski yedek) bos sayilir: giris ve ayar ekrani 500 vermesin
+function yedekKodListesi(user) {
+  try {
+    const liste = JSON.parse(user.totp_yedek || '[]');
+    return Array.isArray(liste) ? liste.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 const COK_DENEME = { error: 'Çok fazla hatalı deneme. 15 dakika sonra tekrar deneyin.' };
 const SIFRE_TAZE_MS = 10 * 60 * 1000;
 
@@ -74,7 +83,7 @@ router.post('/login', (req, res) => {
       gecti = r.changes === 1;
     }
     if (!gecti && /^[A-Za-z2-7]{4}-?[A-Za-z2-7]{4}$/.test(kod)) {
-      const yedek = JSON.parse(user.totp_yedek || '[]');
+      const yedek = yedekKodListesi(user);
       const oz = T.kodOzeti(kod);
       if (yedek.includes(oz)) {
         gecti = true;
@@ -197,7 +206,7 @@ router.post('/kilit-ac', requireOturum, (req, res) => {
 
 // ---- Iki adimli dogrulama ayarlari (kendi hesabi) ----
 router.get('/iki-adim', requireOturum, (req, res) => {
-  res.json({ aktif: Boolean(req.user.totp_aktif), yedek_kalan: req.user.totp_aktif ? JSON.parse(req.user.totp_yedek || '[]').length : 0 });
+  res.json({ aktif: Boolean(req.user.totp_aktif), yedek_kalan: req.user.totp_aktif ? yedekKodListesi(req.user).length : 0 });
 });
 // Yeni sir uretilir; dogrulanana kadar yalnizca oturumda tutulur
 router.post('/iki-adim/baslat', requireOturum, (req, res) => {

@@ -158,6 +158,15 @@ def _wrap_text(c: canvas.Canvas, text: str, font_name: str, font_size: float, ma
     return lines
 
 
+def _fit_text(c: canvas.Canvas, text: str, font_name: str, font_size: float, max_width: float) -> str:
+    """Metin verilen genişliğe sığmıyorsa sonunu "…" ile keser (etiketin dışına taşmasın)."""
+    if c.stringWidth(text, font_name, font_size) <= max_width:
+        return text
+    while len(text) > 1 and c.stringWidth(text + "…", font_name, font_size) > max_width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
 def _draw_banner(c: canvas.Canvas, x: float, y: float, width: float, height: float, text: str, font_size: float) -> None:
     c.setFillColorRGB(*BANNER_COLOR)
     c.rect(x, y, width, height, fill=1, stroke=0)
@@ -165,10 +174,27 @@ def _draw_banner(c: canvas.Canvas, x: float, y: float, width: float, height: flo
     display_text = text.upper()
     while c.stringWidth(display_text, FONT_BOLD, font_size) > width - 4 * mm and font_size > 4:
         font_size -= 0.5
+    # En küçük yazıda da sığmıyorsa kesilir; iki yandan kırpılmış yarım harfler basılmaz
+    display_text = _fit_text(c, display_text, FONT_BOLD, font_size, width - 2 * mm)
     c.setFont(FONT_BOLD, font_size)
     text_width = c.stringWidth(display_text, FONT_BOLD, font_size)
     c.drawString(x + (width - text_width) / 2, y + height / 2 - font_size / 3, display_text)
     c.setFillColorRGB(*BLACK)
+
+
+def drug_header(drug_name: str, package_info: str = "", parens: bool = False) -> str:
+    """İlaç adı + ambalaj. Ambalaj adın içinde zaten geçiyorsa ("... 14 TABLET" + "14 Tablet") yinelenmez."""
+    name = (drug_name or "").strip()
+    package = (package_info or "").strip()
+    if not package:
+        return name
+
+    def fold(text: str) -> str:
+        return "".join(text.replace("İ", "i").replace("I", "ı").lower().split())
+
+    if fold(package) in fold(name):
+        return name
+    return f"{name} ({package})" if parens else f"{name} {package}".strip()
 
 
 def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: float, profile: dict, entry: LabelEntry) -> None:
@@ -176,9 +202,7 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
     pad = 1.5 * mm
     cursor_y = oy + h - pad
 
-    header = entry.drug_name
-    if entry.package_info:
-        header = f"{entry.drug_name} {entry.package_info}"
+    header = drug_header(entry.drug_name, entry.package_info)
     date_str = _dt.datetime.now().strftime("%d.%m.%Y %H:%M")
     if entry.end_date:
         date_str += f"  Bitiş: {entry.end_date}"
@@ -192,7 +216,7 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
     if entry.patient_name:
         size = 4.5
         c.setFont(FONT_REGULAR, size)
-        c.drawString(ox + pad, cursor_y - size, "Hasta: " + entry.patient_name)
+        c.drawString(ox + pad, cursor_y - size, _fit_text(c, "Hasta: " + entry.patient_name, FONT_REGULAR, size, w - pad * 2))
         cursor_y -= (size + 1.0)
 
     # Hasta notu / bilinen alerji (varsa) — bilgi amaçlıdır, otomatik kontrol yapılmaz.
@@ -210,13 +234,28 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
     date_width = c.stringWidth(date_str, FONT_REGULAR, date_font_size)
     header_font_size = 6
     max_header_width = w - pad * 2 - date_width - 2 * mm
-    while c.stringWidth(header, FONT_BOLD, header_font_size) > max_header_width and header_font_size > 4:
+    while c.stringWidth(header, FONT_BOLD, header_font_size) > max_header_width and header_font_size > 5:
         header_font_size -= 0.5
-    c.setFont(FONT_BOLD, header_font_size)
-    c.drawString(ox + pad, cursor_y - header_font_size, header)
-    c.setFont(FONT_REGULAR, date_font_size)
-    c.drawString(ox + w - pad - date_width, cursor_y - header_font_size, date_str)
-    cursor_y -= (header_font_size + 1.4)
+    if c.stringWidth(header, FONT_BOLD, header_font_size) <= max_header_width:
+        c.setFont(FONT_BOLD, header_font_size)
+        c.drawString(ox + pad, cursor_y - header_font_size, header)
+        c.setFont(FONT_REGULAR, date_font_size)
+        c.drawString(ox + w - pad - date_width, cursor_y - header_font_size, date_str)
+        cursor_y -= (header_font_size + 1.4)
+    else:
+        # Uzun ilaç adı tarihle aynı satıra sığmaz: ad tam genişlikte en fazla iki satır, tarih altında.
+        # (Önce ad etiketin dışına taşıyor, tarih de adın üstüne basılıyordu.)
+        header_font_size = 5
+        name_lines = _wrap_text(c, header, FONT_BOLD, header_font_size, w - pad * 2)
+        if len(name_lines) > 2:
+            name_lines = [name_lines[0], " ".join(name_lines[1:])]
+        c.setFont(FONT_BOLD, header_font_size)
+        for line in name_lines:
+            c.drawString(ox + pad, cursor_y - header_font_size, _fit_text(c, line, FONT_BOLD, header_font_size, w - pad * 2))
+            cursor_y -= (header_font_size + 0.6)
+        c.setFont(FONT_REGULAR, date_font_size)
+        c.drawString(ox + pad, cursor_y - date_font_size, _fit_text(c, date_str, FONT_REGULAR, date_font_size, w - pad * 2))
+        cursor_y -= (date_font_size + 1.4)
 
     # Koyu bant: kullanım amacı / tanı — "NEDEN kullanılır" (kısa)
     if entry.kullanim_amaci_tani:
@@ -264,6 +303,15 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
             if len(lines) <= 3 or font_size <= 4:
                 break
             font_size -= 0.3
+        # Alt banda taşmasın: kalan yüksekliğe sığana kadar küçült, yine sığmazsa son satırı "…" ile bitir
+        kalan = cursor_y - footer_top
+        while font_size > 3.6 and len(lines) * font_size > kalan:
+            font_size -= 0.3
+            lines = _wrap_text(c, instr, FONT_BOLD, font_size, w - pad * 2)
+        sigan = max(1, int(kalan // font_size))
+        if len(lines) > sigan:
+            lines = lines[:sigan]
+            lines[-1] = _fit_text(c, lines[-1] + " …", FONT_BOLD, font_size, w - pad * 2)
         c.setFont(FONT_BOLD, font_size)
         for line in lines:
             cursor_y -= font_size
@@ -585,9 +633,7 @@ def build_patient_schedule_pdf(
         # 1. İlaç Adı
         c.setFillColorRGB(0.10, 0.15, 0.25)
         c.setFont(FONT_BOLD, 8)
-        drug_label = entry.drug_name
-        if entry.package_info:
-            drug_label += f" ({entry.package_info})"
+        drug_label = drug_header(entry.drug_name, entry.package_info, parens=True)
         while c.stringWidth(drug_label, FONT_BOLD, 8) > col_widths[0] - 4 * mm and len(drug_label) > 10:
             drug_label = drug_label[:-3] + "…"
         c.drawString(cur_x + 2 * mm, cursor_y - 5.5 * mm, drug_label)
