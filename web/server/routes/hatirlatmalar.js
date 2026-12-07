@@ -46,7 +46,7 @@ function bitisTahminleri(subeId) {
     JOIN satislar sa ON sa.id = sk.satis_id
     WHERE sa.musteri_id = ? AND sk.ilac_id = ? AND ${sqlYerelGun('sa.tarih')} = ?`);
   const detay = db.prepare(`
-    SELECT m.ad_soyad, m.telefon, m.email, i.ad AS ilac_adi, i.kutu_gun
+    SELECT m.ad_soyad, m.telefon, m.email, m.ileti_izni, i.ad AS ilac_adi, i.kutu_gun
     FROM musteriler m, ilaclar i WHERE m.id = ? AND i.id = ?`);
   const hatirlatma = db.prepare(
     'SELECT tarih FROM ilac_hatirlatmalari WHERE musteri_id = ? AND ilac_id = ? AND bitis_tarihi = ?'
@@ -66,6 +66,7 @@ function bitisTahminleri(subeId) {
       ad_soyad: d.ad_soyad,
       telefon: d.telefon,
       email: d.email,
+      ileti_izni: Boolean(d.ileti_izni),
       ilac_id: r.ilac_id,
       ilac_adi: d.ilac_adi,
       son_alim: r.son_alim,
@@ -114,9 +115,10 @@ router.post('/ilac-bitis/gonder', async (req, res) => {
   if (ozel.length > 459) return res.status(400).json({ error: 'Mesaj en fazla 459 karakter olabilir' });
   const mesaj = ozel || varsayilanMesaj(kayit, sube ? sube.ad : 'Eczaneniz');
   const musteri = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(musteriId);
-  // Serbest metinli ileti yalnizca ileti izni vermis musteriye gider (Bildirimler ekranindaki kuralla ayni)
-  if (ozel && kanal !== 'whatsapp' && !musteri.ileti_izni) {
-    return res.status(409).json({ error: 'Müşterinin ileti izni yok; yalnızca hazır hatırlatma metni gönderilebilir' });
+  // Hatirlatmada ilac adi gecer (saglik verisi): SMS ve e-posta, hazir metin de olsa, yalnizca ileti izni vermis musteriye gider.
+  // WhatsApp iletisini eczaci kendi telefonundan elle gonderir; burada yalnizca isaretlenir.
+  if (kanal !== 'whatsapp' && !musteri.ileti_izni) {
+    return res.status(409).json({ error: 'Müşterinin ileti izni yok. Müşteri kartından izni işaretleyin; izin olmadan SMS ya da e-posta gönderilmez.' });
   }
 
   // Once donemi isaretle: ayni anda iki kez basilirsa ikinci istek UNIQUE ile reddedilir

@@ -42,6 +42,17 @@ test('bitis tarihi son alim ve kutu sayisindan hesaplanir', async () => {
 });
 
 test('hatirlatma gonderilir ve ayni donem icin tekrar gonderilemez', async () => {
+  // Hatirlatmada ilac adi gecer: SMS/e-posta yalnizca ileti izni vermis musteriye gider
+  const izinsiz = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteriId, ilac_id: ilacId, kanal: 'sms' });
+  assert.equal(izinsiz.status, 409);
+  assert.match(izinsiz.data.error, /ileti izni yok/);
+  let satir = (await admin.get('/api/hatirlatmalar/ilac-bitis?gun=7')).data.find((r) => r.ilac_id === ilacId);
+  assert.equal(satir.ileti_izni, false);
+  assert.ok(!satir.hatirlatildi, 'reddedilen gonderim donemi isaretlemez');
+  db.prepare('UPDATE musteriler SET ileti_izni = 1 WHERE id = ?').run(musteriId);
+  satir = (await admin.get('/api/hatirlatmalar/ilac-bitis?gun=7')).data.find((r) => r.ilac_id === ilacId);
+  assert.equal(satir.ileti_izni, true);
+
   const ilk = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteriId, ilac_id: ilacId, kanal: 'sms' });
   assert.equal(ilk.status, 201);
   assert.match(ilk.data.bildirim.mesaj, /Kronik Ilac/);

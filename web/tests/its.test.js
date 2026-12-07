@@ -120,3 +120,46 @@ test('stok eşitleme: farklar, eşleşenler ve tanımsız GTIN ayrılır', async
   assert.equal((await admin.post('/api/its/karsilastir', { metin: '' })).status, 400);
   assert.equal((await kasiyer.post('/api/its/karsilastir', { metin: 'x' })).status, 403);
 });
+
+test('karekodlu satışın stoğa iadesi karekod ister; okunmuyorsa neden yazılarak geçilir', async () => {
+  const satis = await admin.post('/api/satislar', { kalemler: [{ ilac_id: ilacId, adet: 3 }], karekodlar: [kod('Z1'), kod('Z2')] });
+  assert.equal(satis.status, 201);
+  const bilgi = (await admin.get(`/api/iadeler/satis/${satis.data.id}`)).data;
+  const kalemId = bilgi.kalemler[0].id;
+  assert.equal(bilgi.kalemler[0].karekod_adet, 2, 'ekran kac kutunun karekodlu oldugunu bilir');
+  const iade = (istemci, govde) => istemci.post('/api/iadeler', { satis_id: satis.data.id, kalemler: [{ satis_kalem_id: kalemId, adet: 1 }], ...govde });
+
+  const okutmadan = await admin.post('/api/iadeler', { satis_id: satis.data.id, kalemler: [{ satis_kalem_id: kalemId, adet: 1 }] });
+  assert.equal(okutmadan.status, 400);
+  assert.equal(okutmadan.data.karekod_gerekli, true);
+  assert.match(okutmadan.data.error, /karekodunu okutun/);
+  assert.equal((await iade(admin, { karekodlar: [kod('Z1'), kod('Z2')] })).status, 400, '1 kutu iadesinde 2 karekod olmaz');
+
+  // Okunmuyor: neden zorunlu (iadeyi zaten yalnizca eczaci/yonetici yapar)
+  assert.equal((await iade(kasiyer, { karekod_okunmuyor: true, neden: 'Karekod yırtık' })).status, 403);
+  assert.equal((await iade(admin, { karekod_okunmuyor: true })).status, 400);
+  assert.equal((await iade(admin, { karekod_okunmuyor: true, neden: '   ' })).status, 400);
+  assert.equal((await admin.get(`/api/iadeler/satis/${satis.data.id}`)).data.kalemler[0].iade_edilen_adet, 0, 'reddedilen iadeler kaydedilmedi');
+
+  // Stoga donmeyen (bozuk) kutu icin okutma gerekmez
+  assert.equal((await iade(admin, { stoga_geri_al: false })).status, 201);
+
+  // Okutarak iade: seri yeniden satilabilir olur
+  const okutarak = await iade(admin, { karekodlar: [kod('Z1')] });
+  assert.equal(okutarak.status, 201);
+  assert.equal((await admin.get('/api/ilaclar/karekod?kod=' + encodeURIComponent(kod('Z1')))).data.seri_durum, 'iade');
+  assert.equal((await admin.get(`/api/iadeler/satis/${satis.data.id}`)).data.kalemler[0].karekod_adet, 1);
+
+  // Son kutu: karekod okunmuyor, yonetici nedenle gecer; neden iade kaydinda gorunur
+  const karekodsuz = await iade(admin, { karekod_okunmuyor: true, neden: 'Karekod yırtık' });
+  assert.equal(karekodsuz.status, 201);
+  const kayit = (await admin.get('/api/iadeler')).data.find((x) => x.id === karekodsuz.data.id);
+  assert.equal(kayit.neden, '[Karekod okunmadı] Karekod yırtık');
+});
+
+test('karekodsuz satışın iadesi eskisi gibi karekod istemez', async () => {
+  const satis = await admin.post('/api/satislar', { kalemler: [{ ilac_id: ilacId, adet: 1 }] });
+  const bilgi = (await admin.get(`/api/iadeler/satis/${satis.data.id}`)).data;
+  assert.equal(bilgi.kalemler[0].karekod_adet, 0);
+  assert.equal((await admin.post('/api/iadeler', { satis_id: satis.data.id, kalemler: [{ satis_kalem_id: bilgi.kalemler[0].id, adet: 1 }] })).status, 201);
+});

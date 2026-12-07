@@ -897,6 +897,9 @@ window.EczamEklenti = (M) => {
     try {
       const sat = await get('/api/iadeler/satis/' + satisId);
       const secim = new Map(); // kalem id -> iade adedi
+      // Karekodu okutularak satilmis kutu stoga donerken karekodu yeniden okutulur
+      const karekodlu = sat.kalemler.some((k) => k.karekod_adet > 0 && k.iade_edilebilir_adet > 0);
+      const form = { stoga: true, neden: '', karekodlar: '', okunmuyor: false };
       const ciz = () => {
         const toplam = sat.kalemler.reduce((t, k) => t + (secim.get(k.id) || 0) * k.birim_iade_tutari, 0);
         $('.sayfa', perde).innerHTML = `<div class="tutamak"></div><button type="button" class="sayfa-kapat" aria-label="Kapat">×</button>
@@ -911,11 +914,23 @@ window.EczamEklenti = (M) => {
                 : `<div class="satir"><div class="ad" style="opacity:.6">${esc(k.ilac_adi)}<small>Tamamı iade edilmiş</small></div></div>`
             )
             .join('')}
-          <label class="satir" style="cursor:pointer"><input type="checkbox" id="ia-stok" checked style="width:22px;height:22px" /><div class="ad">Ürünleri stoğa geri al</div></label>
-          <input class="alan" id="ia-neden" placeholder="İade nedeni (isteğe bağlı)" aria-label="İade nedeni" autocomplete="off" style="margin-top:6px" />
+          <label class="satir" style="cursor:pointer"><input type="checkbox" id="ia-stok" ${form.stoga ? 'checked' : ''} style="width:22px;height:22px" /><div class="ad">Ürünleri stoğa geri al</div></label>
+          ${
+            karekodlu
+              ? `<textarea class="alan" id="ia-karekod" rows="3" placeholder="Karekodlu kutuların karekodu (her satıra bir kutu)" aria-label="Karekodlar" autocomplete="off" spellcheck="false" style="margin-top:6px">${esc(form.karekodlar)}</textarea>
+                 <p class="alt-yazi">Karekod okutulmazsa kutu "satılmış" kalır ve yeniden satılamaz.</p>
+                 ${yonetici() ? `<label class="satir" style="cursor:pointer"><input type="checkbox" id="ia-karekodsuz" ${form.okunmuyor ? 'checked' : ''} style="width:22px;height:22px" /><div class="ad">Karekod okunmuyor<small>Okutmadan iade et; nedenini yazın</small></div></label>` : ''}`
+              : ''
+          }
+          <input class="alan" id="ia-neden" placeholder="İade nedeni (isteğe bağlı)" aria-label="İade nedeni" autocomplete="off" style="margin-top:6px" value="${esc(form.neden)}" />
           <div class="kart bg-mercan" style="margin-top:12px"><h2>İade tutarı</h2><div class="tutar">${tl(toplam)}</div></div>
           <div style="display:grid;gap:10px;margin-top:12px"><button class="hap siyah" id="ia-onayla" ${toplam > 0 ? '' : 'disabled'}>İadeyi tamamla</button><button class="hap" id="ia-kapat">Vazgeç</button></div>`;
         $('#ia-kapat', perde).onclick = kapat;
+        // Adet dugmeleri ekrani yeniden cizer; yazilanlar kaybolmasin
+        $('#ia-stok', perde).onchange = (e) => (form.stoga = e.target.checked);
+        $('#ia-neden', perde).oninput = (e) => (form.neden = e.target.value);
+        if ($('#ia-karekod', perde)) $('#ia-karekod', perde).oninput = (e) => (form.karekodlar = e.target.value);
+        if ($('#ia-karekodsuz', perde)) $('#ia-karekodsuz', perde).onchange = (e) => (form.okunmuyor = e.target.checked);
         perde.querySelectorAll('[data-arti]').forEach((b) => (b.onclick = () => {
           const k = sat.kalemler.find((x) => x.id === Number(b.dataset.arti));
           if ((secim.get(k.id) || 0) < k.iade_edilebilir_adet) secim.set(k.id, (secim.get(k.id) || 0) + 1);
@@ -935,6 +950,7 @@ window.EczamEklenti = (M) => {
               satis_id: sat.id,
               stoga_geri_al: stoga,
               neden: neden || undefined,
+              ...(karekodlu ? { karekodlar: form.karekodlar.split(/\r?\n/).map((x) => x.trim()).filter(Boolean), karekod_okunmuyor: form.okunmuyor || undefined } : {}),
               kalemler: [...secim].filter(([, adet]) => adet > 0).map(([satis_kalem_id, adet]) => ({ satis_kalem_id, adet }))
             });
             kapat();
