@@ -24,7 +24,7 @@ Ne oldu? (Varsa hata mesajı veya ekran görüntüsü ekleyin)
 
 ### 💻 Sistem ve Ortam Bilgileri
 - **İşletim Sistemi:** [ör. Windows 11, Windows 10, Ubuntu 22.04, macOS]
-- **Python Sürümü:** [ör. 3.10, 3.11, 3.12]
+- **Python Sürümü:** [ör. 3.11, 3.12]
 - **Yazıcı Modeli:** [ör. Xprinter XP-365B, Zebra ZD220, Argox OS-214, A4 Lazer]
 - **Etiket Boyutu:** [ör. 50x30 mm, 60x40 mm, 80x50 mm, A4]
 - **Uygulama Sürümü:** [ör. v1.6.0]

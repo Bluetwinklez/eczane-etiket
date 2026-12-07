@@ -45,7 +45,7 @@ test('whatsapp icin telefon gerekir; gecersiz kanal reddedilir', async () => {
   assert.equal(k.status, 400);
 });
 
-test('ozel metinli sms hatirlatmasi ileti izni olmayan musteriye gitmez; hazir metin gider', async () => {
+test('ileti izni olmayan musteriye ozel ya da hazir metinli sms gitmez; whatsapp isaretlenebilir', async () => {
   const { musteri, ilac } = await takipliMusteri('Izinsiz Hasta', '05321114455');
   const ozel = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteri, ilac_id: ilac, kanal: 'sms', mesaj: 'Kampanyamız var, uğrayın' });
   assert.equal(ozel.status, 409);
@@ -53,8 +53,11 @@ test('ozel metinli sms hatirlatmasi ileti izni olmayan musteriye gitmez; hazir m
   assert.ok(!kayit.hatirlatildi, 'reddedilen gonderim donemi isaretlemez');
 
   const hazir = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteri, ilac_id: ilac, kanal: 'sms' });
-  assert.equal(hazir.status, 201);
-  assert.match(hazir.data.bildirim.mesaj, /Izinsiz Hasta Ilaci/);
+  assert.equal(hazir.status, 409, 'hazir metinde de ilac adi gecer');
+  // WhatsApp iletisini eczaci kendi telefonundan gonderir; burada yalnizca isaretlenir
+  const wa = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteri, ilac_id: ilac, kanal: 'whatsapp' });
+  assert.equal(wa.status, 201);
+  assert.match(wa.data.bildirim.mesaj, /Izinsiz Hasta Ilaci/);
 });
 
 test('ileti izni olan musteriye ozel metin gider', async () => {

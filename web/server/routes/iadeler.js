@@ -39,6 +39,14 @@ function iadeEdilebilirKalemler(satis) {
     }));
 }
 
+// Bu satista karekodu okutularak satilmis ve hala "satilmis" duran kutu sayisi (ilac basina)
+function acikSeriSayilari(satisId) {
+  const sayim = new Map();
+  const satirlar = db.prepare("SELECT DISTINCT gtin, seri_no, ilac_id FROM karekod_hareketleri WHERE satis_id = ? AND tip = 'satis'").all(satisId);
+  for (const r of satirlar) if (seriDurumu(r.gtin, r.seri_no) === 'satis') sayim.set(r.ilac_id, (sayim.get(r.ilac_id) || 0) + 1);
+  return sayim;
+}
+
 // Iade icin satis bilgisi: fis numarasiyla aranir
 router.get('/satis/:satisId', (req, res) => {
   const satis = db
@@ -52,7 +60,9 @@ router.get('/satis/:satisId', (req, res) => {
     return res.status(403).json({ error: 'Başka şubenin satışı' });
   }
   const iadeler = db.prepare('SELECT * FROM iadeler WHERE satis_id = ? ORDER BY tarih').all(satis.id);
-  res.json({ ...satis, kalemler: iadeEdilebilirKalemler(satis), iadeler });
+  // karekod_adet: stoga geri alinirken karekodu okutulmasi gereken kutu sayisinin ust siniri
+  const seriler = acikSeriSayilari(satis.id);
+  res.json({ ...satis, kalemler: iadeEdilebilirKalemler(satis).map((k) => ({ ...k, karekod_adet: seriler.get(k.ilac_id) || 0 })), iadeler });
 });
 
 router.get('/', (req, res) => {
@@ -136,6 +146,29 @@ router.post('/', (req, res) => {
     karekodIlac.push(kayit.ilac_id);
   }
 
+  // Karekodla satilmis kutu stoga donuyorsa karekodu okutulur; yoksa seri "satilmis" kalir ve kutu yeniden satilamaz.
+  // Karekod okunmuyorsa (yirtik, silik) yalnizca eczaci/yonetici neden yazarak okutmadan gecebilir.
+  const okunmuyor = req.body.karekod_okunmuyor === true;
+  if (okunmuyor) {
+    if (req.user.rol === 'kasiyer') return res.status(403).json({ error: 'Karekod okutmadan iadeyi yalnızca eczacı ya da yönetici yapabilir' });
+    if (!neden || !neden.trim()) return res.status(400).json({ error: 'Karekod okutulmadan iade için iade nedenini yazın' });
+  }
+  const iadeAdedi = new Map();
+  for (const { kalem, adet } of secilen) iadeAdedi.set(kalem.ilac_id, (iadeAdedi.get(kalem.ilac_id) || 0) + adet);
+  const okutulan = new Map();
+  for (const id of karekodIlac) okutulan.set(id, (okutulan.get(id) || 0) + 1);
+  const seriler = acikSeriSayilari(satis.id);
+  for (const [ilacId, adet] of iadeAdedi) {
+    const ad = secilen.find((x) => x.kalem.ilac_id === ilacId).kalem.ilac_adi;
+    const okunan = okutulan.get(ilacId) || 0;
+    if (okunan > adet) return res.status(400).json({ error: `${ad}: ${adet} kutu iade ediliyor ama ${okunan} karekod okutuldu` });
+    const gereken = Math.min(adet, seriler.get(ilacId) || 0);
+    if (stogaAl && !okunmuyor && okunan < gereken) {
+      return res.status(400).json({ error: `${ad}: bu satışta karekodu okutulmuş ${gereken} kutu stoğa dönüyor; kutuların karekodunu okutun (${okunan} okutuldu)`, karekod_gerekli: true });
+    }
+  }
+  const kayitNedeni = okunmuyor ? `[Karekod okunmadı] ${neden.trim()}`.slice(0, 500) : neden || null;
+
   db.exec('BEGIN IMMEDIATE');
   try {
     const iadeId = Number(
@@ -144,7 +177,7 @@ router.post('/', (req, res) => {
           `INSERT INTO iadeler (satis_id, sube_id, kullanici_id, toplam_tutar, odeme_tipi, stoga_alindi, neden)
            VALUES (?, ?, ?, ?, ?, ?, ?)`
         )
-        .run(satis.id, satis.sube_id, req.user.id, toplam, satis.odeme_tipi, stogaAl ? 1 : 0, neden || null).lastInsertRowid
+        .run(satis.id, satis.sube_id, req.user.id, toplam, satis.odeme_tipi, stogaAl ? 1 : 0, kayitNedeni).lastInsertRowid
     );
 
     const insertKalem = db.prepare(

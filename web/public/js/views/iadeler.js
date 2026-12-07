@@ -18,10 +18,13 @@
       return;
     }
     const iadeEdilebilir = satis.kalemler.filter((k) => k.iade_edilebilir_adet > 0);
+    // Karekodu okutularak satilmis kutu stoga donerken karekodu yeniden okutulur
+    const karekodlu = iadeEdilebilir.some((k) => k.karekod_adet > 0);
+    const yonetici = ['admin', 'eczaci'].includes(CURRENT_USER.rol);
     const satirlar = satis.kalemler
       .map(
         (k) => `<tr>
-          <td>${UI.esc(k.ilac_adi)}${k.kampanya_adi ? `<br /><small>${UI.esc(k.kampanya_adi)}</small>` : ''}</td>
+          <td>${UI.esc(k.ilac_adi)}${k.kampanya_adi ? `<br /><small>${UI.esc(k.kampanya_adi)}</small>` : ''}${k.karekod_adet > 0 && k.iade_edilebilir_adet > 0 ? `<br /><span class="badge warn">Karekodlu: ${k.karekod_adet} kutu</span>` : ''}</td>
           <td class="num">${k.adet}${k.iade_edilen_adet ? ` <small>(${k.iade_edilen_adet} iade)</small>` : ''}</td>
           <td class="num">${UI.tl(k.birim_iade_tutari)}</td>
           <td class="num">${
@@ -48,6 +51,16 @@
               <div><label>İade Nedeni</label><input id="iade-neden" placeholder="örn. Yanlış ürün, hekim değişikliği" /></div>
             </div>
             <label><input type="checkbox" id="iade-stoga" style="width:auto" checked /> Ürün sağlam ve ambalajı açılmamış — stoğa geri al</label>
+            ${
+              karekodlu
+                ? `<div id="iade-karekod-alani" style="margin-top:10px">
+                    <label for="iade-karekodlar">Karekodlar (stoğa dönen her karekodlu kutu için bir satır)</label>
+                    <textarea id="iade-karekodlar" rows="3" placeholder="Kutunun karekodunu okutun" autocomplete="off" spellcheck="false"></textarea>
+                    <p class="form-ipucu">Karekod okutulmazsa kutu sistemde "satılmış" kalır ve yeniden satılamaz.</p>
+                    ${yonetici ? '<label><input type="checkbox" id="iade-karekodsuz" style="width:auto" /> Karekod okunmuyor (yırtık / silik) — okutmadan iade et; iade nedenini yazın</label>' : ''}
+                  </div>`
+                : ''
+            }
             <p class="form-ipucu">${iadeYontemiMetni(satis.odeme_tipi)}</p>
             <div class="cart-total"><span>İade Tutarı</span><span id="iade-toplam">0,00 TL</span></div>`
           : '<div class="empty-state">Bu satışın iade edilebilir kalemi kalmadı.</div>'
@@ -90,7 +103,13 @@
             satis_id: satis.id,
             kalemler,
             neden: modal.querySelector('#iade-neden').value || null,
-            stoga_geri_al: modal.querySelector('#iade-stoga').checked
+            stoga_geri_al: modal.querySelector('#iade-stoga').checked,
+            ...(karekodlu
+              ? {
+                  karekodlar: modal.querySelector('#iade-karekodlar').value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
+                  karekod_okunmuyor: Boolean(modal.querySelector('#iade-karekodsuz')?.checked) || undefined
+                }
+              : {})
           });
           UI.toast(`İade #${iade.id} kaydedildi: ${UI.tl(iade.toplam_tutar)}`, 'success');
           UI.closeModal(modal);

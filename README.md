@@ -17,7 +17,7 @@ The applications have separate startup and packaging paths. Installing the Pytho
 
 ## Desktop quick start
 
-Use Python 3.10 or newer with Tk support (Linux distributions may require `python3-tk`):
+Use Python 3.11 or newer with Tk support (Linux distributions may require `python3-tk`):
 
 ```bash
 git clone https://github.com/Bluetwinklez/eczane-etiket.git
@@ -66,7 +66,7 @@ cd web
 npm test
 ```
 
-Python CI covers Windows/Ubuntu and Python 3.10–3.12. The web suite is independent. Automated tests do not certify printer hardware, Medula access, official service integration, regulatory compliance or real patient-data deployment.
+Python CI covers Windows/Ubuntu and Python 3.11–3.12. The web suite is independent. Automated tests do not certify printer hardware, Medula access, official service integration, regulatory compliance or real patient-data deployment.
 
 ## Privacy and support
 

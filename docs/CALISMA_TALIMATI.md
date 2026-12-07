@@ -59,7 +59,12 @@ Her tur sonunda kısa ve basit Türkçe ("mala anlatır gibi"):
 
 Bulacak bir şey yoksa uydurma: "bu turda sorun bulmadım" de.
 
-## 6. Açık sorular (eczacının kararı)
+## 6. Eczacının verdiği kararlar
 
-- Karekodlu satış, kutular okutulmadan stoğa iade edilirse kutunun serisi "satılmış" kalıyor; o kutu okutularak yeniden satılamıyor. İadede okutma zorunlu olsun mu?
-- İlaç bitiş hatırlatmasının hazır metni (ilaç adı geçer) ileti izni olmayan müşteriye de SMS/e-posta ile gidebiliyor. Özel metin artık izin istiyor. Hazır metin için de izin şartı olsun mu?
+- Karekodlu satış stoğa iade edilirken kutuların karekodu okutulur. Karekod okunmuyorsa (yırtık, silik) iade nedeni yazılarak okutmadan geçilebilir; iade kaydında "[Karekod okunmadı]" notu kalır.
+- İlaç bitiş hatırlatması (hazır metin dahil) SMS ve e-posta ile yalnızca ileti izni vermiş müşteriye gider. WhatsApp iletisini eczacı kendi telefonundan gönderir; izin şartı aranmaz.
+- Eski etiket programı Python 3.11 ve üstünü ister; Python 3.10 desteklenmez (Pillow güvenlik açıkları).
+
+## 7. Açık sorular (eczacının kararı)
+
+Şu anda açık soru yok.

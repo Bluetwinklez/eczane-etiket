@@ -67,8 +67,10 @@
                   <td class="actions-col">${EczamWA.dugme(r.telefon, EczamWA.SABLONLAR.ilacBitis({ ad: r.ad_soyad, ilac: r.ilac_adi, tarih: r.bitis_tarihi, gecti: r.kalan_gun < 0 }))} ${
                     r.hatirlatildi
                       ? ''
-                      : `<button class="secondary" data-idx="${idx}" data-kanal="sms" ${r.telefon ? '' : 'disabled title="Telefon yok"'}>SMS</button>
+                      : r.ileti_izni
+                        ? `<button class="secondary" data-idx="${idx}" data-kanal="sms" ${r.telefon ? '' : 'disabled title="Telefon yok"'}>SMS</button>
                          <button class="secondary" data-idx="${idx}" data-kanal="email" ${r.email ? '' : 'disabled title="E-posta yok"'}>E-posta</button>`
+                        : '<span class="badge muted" title="Müşteri kartından ileti iznini işaretleyin; izin olmadan SMS ve e-posta gönderilmez">İleti izni yok</span>'
                   }</td>
                 </tr>`
               )
