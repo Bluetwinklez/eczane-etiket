@@ -499,7 +499,12 @@ router.get('/:id/fiyat-gecmisi', (req, res) => {
 // Urun kartindaki serbest metinler: tur ve uzunluk denetimi (nesne gelince 500, dev metin gelince sismis kayit olmasin)
 const ALAN_ADLARI = { ad: 'İlaç adı', barkod: 'Barkod', kategori: 'Kategori', uretici: 'Üretici', etken_madde: 'Etken madde', parti_no: 'Parti no' };
 const bosMu = (v) => v === undefined || v === null || v === '';
-const metinVeyaNull = (v) => (bosMu(v) ? null : String(v).trim() || null);
+// Gorunmez denetim karakterleri (okuyucunun ekledigi GS, yapistirmadan gelen dikey sekme) bosluga cevrilir:
+// barkodda kalirsa okutulan barkod urunu bulamaz, adda kalirsa fatura/XML bozulur
+// eslint-disable-next-line no-control-regex -- denetim karakterleri temizlenir
+const DENETIM = /[\u0000-\u001F\u007F]+/g;
+const temizMetin = (v) => String(v).replace(DENETIM, ' ').replace(/\s+/g, ' ').trim();
+const metinVeyaNull = (v) => (bosMu(v) ? null : temizMetin(v) || null);
 const govdeAl = (req) => (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
 
 // Yalnizca gonderilen alanlari denetler; hata metni ya da null doner
@@ -511,7 +516,7 @@ function urunAlanHatasi(govde) {
     if (typeof v !== 'string' && !(sayiOlabilir && Number.isFinite(v))) return `${ALAN_ADLARI[alan]} metin olmalı`;
     if (String(v).length > sinir) return `${ALAN_ADLARI[alan]} en fazla ${sinir} karakter olabilir`;
   }
-  if (Object.hasOwn(govde, 'ad') && (typeof govde.ad !== 'string' || !govde.ad.trim())) return 'İlaç adı zorunludur';
+  if (Object.hasOwn(govde, 'ad') && (typeof govde.ad !== 'string' || !temizMetin(govde.ad))) return 'İlaç adı zorunludur';
   // Bicim yetmez: 2026-02-30 gibi takvimde olmayan gun SKT siralamasini ve uyarilarini bozar
   if (!bosMu(govde.skt) && !gecerliGun(govde.skt)) return 'SKT YYYY-AA-GG formatında olmalı';
   for (const [alan, ad] of [['kritik_stok', 'Kritik stok'], ['stok', 'Başlangıç stoku']]) {
@@ -528,7 +533,7 @@ function urunAlanHatasi(govde) {
 router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
   const govde = govdeAl(req);
   const { ad, receteli, kritik_stok, alis_fiyati, satis_fiyati, skt, stok, urun_tipi, etken_madde } = govde;
-  if (typeof ad !== 'string' || !ad.trim()) return res.status(400).json({ error: 'İlaç adı zorunludur' });
+  if (typeof ad !== 'string' || !temizMetin(ad)) return res.status(400).json({ error: 'İlaç adı zorunludur' });
   const alanHatasi = urunAlanHatasi(govde);
   if (alanHatasi) return res.status(400).json({ error: alanHatasi });
   const kutuGun = kutuGunOku(govde.kutu_gun);
@@ -546,7 +551,7 @@ router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
-        ad.trim(),
+        temizMetin(ad),
         metinVeyaNull(govde.barkod),
         metinVeyaNull(govde.kategori),
         metinVeyaNull(govde.uretici),
@@ -617,7 +622,7 @@ router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
 
   const receteli = gelen('receteli') ? govde.receteli : existing.receteli;
   const yeni = {
-    ad: gelen('ad') ? govde.ad.trim() : existing.ad,
+    ad: gelen('ad') ? temizMetin(govde.ad) : existing.ad,
     barkod: gelen('barkod') ? metinVeyaNull(govde.barkod) : existing.barkod,
     kategori: gelen('kategori') ? metinVeyaNull(govde.kategori) : existing.kategori,
     uretici: gelen('uretici') ? metinVeyaNull(govde.uretici) : existing.uretici,
