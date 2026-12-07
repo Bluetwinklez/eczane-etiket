@@ -61,3 +61,17 @@ test('devir notlari: herkes ekler, tamamlandi isaretlenir', async () => {
   const liste = (await kasiyer.get('/api/vardiyalar/notlar')).data;
   assert.equal(liste.find((x) => x.id === n.id).tamamlandi, 1);
 });
+
+test('vardiya ve vardiya notu nesne ya da dev metin kabul etmez', async () => {
+  const k = personel.find((p) => p.rol === 'kasiyer');
+  const nesne = await admin.put('/api/vardiyalar', { kullanici_id: k.id, tarih: '2026-11-02', baslangic: '08:00', bitis: '17:00', notlar: { x: 1 } });
+  assert.equal(nesne.status, 400);
+  const uzun = await admin.put('/api/vardiyalar', { kullanici_id: k.id, tarih: '2026-11-02', baslangic: '08:00', bitis: '17:00', notlar: 'x'.repeat(501) });
+  assert.equal(uzun.status, 400);
+  const dogru = await admin.put('/api/vardiyalar', { kullanici_id: k.id, tarih: '2026-11-02', baslangic: '08:00', bitis: '17:00', notlar: ' Kasa 2 ' });
+  assert.equal(dogru.data.notlar, 'Kasa 2');
+
+  assert.equal((await kasiyer.post('/api/vardiyalar/notlar', { metin: { x: 1 } })).status, 400);
+  const notlar = (await kasiyer.get('/api/vardiyalar/notlar')).data;
+  assert.ok(!notlar.some((n) => n.metin === '[object Object]'));
+});

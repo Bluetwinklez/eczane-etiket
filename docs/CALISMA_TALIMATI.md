@@ -62,3 +62,4 @@ Bulacak bir şey yoksa uydurma: "bu turda sorun bulmadım" de.
 ## 6. Açık sorular (eczacının kararı)
 
 - Karekodlu satış, kutular okutulmadan stoğa iade edilirse kutunun serisi "satılmış" kalıyor; o kutu okutularak yeniden satılamıyor. İadede okutma zorunlu olsun mu?
+- İlaç bitiş hatırlatmasının hazır metni (ilaç adı geçer) ileti izni olmayan müşteriye de SMS/e-posta ile gidebiliyor. Özel metin artık izin istiyor. Hazır metin için de izin şartı olsun mu?

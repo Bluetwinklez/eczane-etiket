@@ -1,10 +1,10 @@
-const { yerelGun } = require('../zaman');
+const { yerelGun, gecerliGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { katalogSayfasi } = require('../katalog');
 const { sendCsv } = require('../export');
 const { requireRole } = require('../auth');
-const { URUN_TIPLERI, RECETE_TURLERI } = require('../sabitler');
+const { URUN_TIPLERI, RECETE_TURLERI, URUN_SINIRLARI } = require('../sabitler');
 const { partiGiris, partiCikis, partiMiktariniKontrolEt, FEFO_SIRASI } = require('../partiler');
 const { karekodCoz } = require('../karekod');
 const { seriDurumu } = require('../its');
@@ -223,7 +223,7 @@ router.get('/ice-aktar/sablon', (req, res) => {
 });
 
 // Fiyat: bos birakilabilir; yazildiysa 0 ile 10 milyon arasinda bir sayi olmali (yanlis tusla dev fiyat girilmesin)
-const EN_YUKSEK_FIYAT = 1e7;
+const { EN_YUKSEK_FIYAT, EN_BUYUK_ADET, METIN: METIN_SINIRLARI } = URUN_SINIRLARI;
 function fiyatGecerli(deger) {
   if (deger == null || deger === '') return true;
   if (typeof deger !== 'number' && typeof deger !== 'string') return false;
@@ -326,7 +326,8 @@ const YUVARLAMALAR = {
   yarim: (f) => Math.round(f * 2) / 2,
   lira: (f) => Math.round(f),
   // Psikolojik fiyat: 123,40 -> 122,90 / 123,90 (en yakin ,90)
-  doksan: (f) => Math.max(0.9, Math.round(f + 0.1) - 0.1)
+  // 0 TL'lik urun (numune, hizmet) yuzdeyle 0,90 TL'ye cikmasin
+  doksan: (f) => (f > 0 ? Math.max(0.9, Math.round(f + 0.1) - 0.1) : 0)
 };
 
 function topluFiyatHedefleri(hedef) {
@@ -353,7 +354,9 @@ router.post('/toplu-fiyat', requireRole('admin', 'eczaci'), (req, res) => {
   const { hedef, onizleme } = req.body;
   const yuzde = Number(req.body.yuzde);
   const alan = req.body.alan || 'satis';
-  const yuvarla = YUVARLAMALAR[req.body.yuvarlama || 'kurus'];
+  // Object.hasOwn: "toString" gibi bir ad tum fiyatlari "[object Undefined]" metnine cevirmesin
+  const yuvarlamaAdi = req.body.yuvarlama || 'kurus';
+  const yuvarla = typeof yuvarlamaAdi === 'string' && Object.hasOwn(YUVARLAMALAR, yuvarlamaAdi) ? YUVARLAMALAR[yuvarlamaAdi] : null;
   if (!Number.isFinite(yuzde) || yuzde === 0 || yuzde < -90 || yuzde > 500) {
     return res.status(400).json({ error: 'Yüzde -90 ile 500 arasında ve sıfırdan farklı olmalı' });
   }
@@ -382,6 +385,8 @@ router.post('/toplu-fiyat', requireRole('admin', 'eczaci'), (req, res) => {
 
   if (onizleme) return res.json({ urun_sayisi: degisiklikler.length, degisiklikler });
   if (!degisiklikler.length) return res.status(400).json({ error: 'Hedefte ürün yok' });
+  const asan = degisiklikler.find((d) => d.yeni_satis > EN_YUKSEK_FIYAT || d.yeni_alis > EN_YUKSEK_FIYAT);
+  if (asan) return res.status(400).json({ error: `"${asan.ad}" için yeni fiyat 10 milyon TL sınırını aşıyor` });
 
   db.exec('BEGIN');
   try {
@@ -491,21 +496,47 @@ router.get('/:id/fiyat-gecmisi', (req, res) => {
   res.json(rows);
 });
 
-const sktGecerli = (s) => typeof s === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s);
+// Urun kartindaki serbest metinler: tur ve uzunluk denetimi (nesne gelince 500, dev metin gelince sismis kayit olmasin)
+const ALAN_ADLARI = { ad: 'İlaç adı', barkod: 'Barkod', kategori: 'Kategori', uretici: 'Üretici', etken_madde: 'Etken madde', parti_no: 'Parti no' };
+const bosMu = (v) => v === undefined || v === null || v === '';
+const metinVeyaNull = (v) => (bosMu(v) ? null : String(v).trim() || null);
+const govdeAl = (req) => (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
+
+// Yalnizca gonderilen alanlari denetler; hata metni ya da null doner
+function urunAlanHatasi(govde) {
+  for (const [alan, sinir] of Object.entries(METIN_SINIRLARI)) {
+    const v = govde[alan];
+    if (bosMu(v)) continue;
+    const sayiOlabilir = alan === 'barkod' || alan === 'parti_no';
+    if (typeof v !== 'string' && !(sayiOlabilir && Number.isFinite(v))) return `${ALAN_ADLARI[alan]} metin olmalı`;
+    if (String(v).length > sinir) return `${ALAN_ADLARI[alan]} en fazla ${sinir} karakter olabilir`;
+  }
+  if (Object.hasOwn(govde, 'ad') && (typeof govde.ad !== 'string' || !govde.ad.trim())) return 'İlaç adı zorunludur';
+  // Bicim yetmez: 2026-02-30 gibi takvimde olmayan gun SKT siralamasini ve uyarilarini bozar
+  if (!bosMu(govde.skt) && !gecerliGun(govde.skt)) return 'SKT YYYY-AA-GG formatında olmalı';
+  for (const [alan, ad] of [['kritik_stok', 'Kritik stok'], ['stok', 'Başlangıç stoku']]) {
+    const v = govde[alan];
+    if (bosMu(v)) continue;
+    const n = typeof v === 'number' || typeof v === 'string' ? Number(v) : NaN;
+    if (!Number.isInteger(n) || n < 0 || n > EN_BUYUK_ADET) return `${ad} 0 ile ${EN_BUYUK_ADET} arasında tam sayı olmalı`;
+  }
+  if (!fiyatGecerli(govde.alis_fiyati)) return 'Geçerli bir alış fiyatı girin';
+  if (!fiyatGecerli(govde.satis_fiyati)) return 'Geçerli bir satış fiyatı girin';
+  return null;
+}
 
 router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
-  const { ad, barkod, kategori, uretici, receteli, kritik_stok, alis_fiyati, satis_fiyati, skt, stok, urun_tipi, etken_madde } = req.body;
+  const govde = govdeAl(req);
+  const { ad, receteli, kritik_stok, alis_fiyati, satis_fiyati, skt, stok, urun_tipi, etken_madde } = govde;
   if (typeof ad !== 'string' || !ad.trim()) return res.status(400).json({ error: 'İlaç adı zorunludur' });
-  if (skt && !sktGecerli(skt)) return res.status(400).json({ error: 'SKT YYYY-AA-GG formatında olmalı' });
-  const kutuGun = kutuGunOku(req.body.kutu_gun);
+  const alanHatasi = urunAlanHatasi(govde);
+  if (alanHatasi) return res.status(400).json({ error: alanHatasi });
+  const kutuGun = kutuGunOku(govde.kutu_gun);
   if (Number.isNaN(kutuGun)) return res.status(400).json({ error: 'Kutu süresi 1-365 gün arasında olmalı' });
-  const receteTuru = receteTuruOku(req.body.recete_turu);
+  const receteTuru = receteTuruOku(govde.recete_turu);
   if (Number.isNaN(receteTuru)) return res.status(400).json({ error: 'Geçersiz reçete türü' });
   if (!urunTipiGecerliMi(urun_tipi)) return res.status(400).json({ error: 'Geçersiz ürün tipi' });
-  if (satis_fiyati == null || !fiyatGecerli(satis_fiyati)) {
-    return res.status(400).json({ error: 'Geçerli bir satış fiyatı girin' });
-  }
-  if (!fiyatGecerli(req.body.alis_fiyati)) return res.status(400).json({ error: 'Geçerli bir alış fiyatı girin' });
+  if (bosMu(satis_fiyati)) return res.status(400).json({ error: 'Geçerli bir satış fiyatı girin' });
 
   db.exec('BEGIN');
   try {
@@ -516,11 +547,11 @@ router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
       )
       .run(
         ad.trim(),
-        barkod || null,
-        kategori || null,
-        uretici || null,
+        metinVeyaNull(govde.barkod),
+        metinVeyaNull(govde.kategori),
+        metinVeyaNull(govde.uretici),
         receteli || receteTuru ? 1 : 0,
-        Number(kritik_stok) || 10,
+        bosMu(kritik_stok) ? 10 : Number(kritik_stok),
         Number(alis_fiyati) || 0,
         Number(satis_fiyati),
         skt || null,
@@ -529,28 +560,35 @@ router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
         kutuGun,
         receteTuru
       );
+    const yeniId = Number(info.lastInsertRowid);
 
     const subeler = db.prepare('SELECT id FROM subeler').all();
-    const baslangicStok = Number(stok) || 0;
+    const baslangicStok = bosMu(stok) ? 0 : Number(stok);
     const insertStok = db.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, ?)');
     for (const sube of subeler) {
-      insertStok.run(info.lastInsertRowid, sube.id, sube.id === req.user.sube_id ? baslangicStok : 0);
+      insertStok.run(yeniId, sube.id, sube.id === req.user.sube_id ? baslangicStok : 0);
     }
     if (baslangicStok > 0) {
-      partiGiris(Number(info.lastInsertRowid), req.user.sube_id, baslangicStok, {
-        parti_no: req.body.parti_no,
+      partiGiris(yeniId, req.user.sube_id, baslangicStok, {
+        parti_no: govde.parti_no,
         skt: skt || null,
         kaynak: 'acilis'
       });
+      // Acilis stoku da hareket defterine girer: kontrollu ilac defteri ve tarihli envanter bakiyeyi bundan kurar
+      db.prepare("INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, 'giris', ?, 'Açılış stoku')").run(
+        yeniId,
+        req.user.sube_id,
+        baslangicStok
+      );
     }
-    const ekHata = ekAlanlariKaydet(Number(info.lastInsertRowid), req.body);
+    const ekHata = ekAlanlariKaydet(yeniId, govde);
     if (ekHata) {
       db.exec('ROLLBACK');
       return res.status(400).json({ error: ekHata });
     }
     db.exec('COMMIT');
 
-    const created = katalogSayfasi(req.user.sube_id, { id: Number(info.lastInsertRowid), limit: 1 }, req.user.rol, false).satirlar[0];
+    const created = katalogSayfasi(req.user.sube_id, { id: yeniId, limit: 1 }, req.user.rol, false).satirlar[0];
     res.status(201).json(created);
   } catch (err) {
     db.exec('ROLLBACK');
@@ -565,56 +603,70 @@ router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
   const existing = db.prepare('SELECT * FROM ilaclar WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'İlaç bulunamadı' });
 
-  const { ad, barkod, kategori, uretici, receteli, kritik_stok, alis_fiyati, satis_fiyati, skt, urun_tipi, etken_madde } = req.body;
-  if (typeof ad !== 'string' || !ad.trim()) return res.status(400).json({ error: 'İlaç adı zorunludur' });
-  if (skt && !sktGecerli(skt)) return res.status(400).json({ error: 'SKT YYYY-AA-GG formatında olmalı' });
-  // kutu_gun gonderilmezse mevcut deger korunur
-  const kutuGun = 'kutu_gun' in req.body ? kutuGunOku(req.body.kutu_gun) : existing.kutu_gun;
+  const govde = govdeAl(req);
+  const alanHatasi = urunAlanHatasi(govde);
+  if (alanHatasi) return res.status(400).json({ error: alanHatasi });
+  // Gonderilmeyen alan eski degerini korur: eksik govdeli bir istek fiyati 0'a, barkodu bosa cekmesin
+  const gelen = (alan) => Object.hasOwn(govde, alan);
+  if (gelen('satis_fiyati') && bosMu(govde.satis_fiyati)) return res.status(400).json({ error: 'Geçerli bir satış fiyatı girin' });
+  const kutuGun = gelen('kutu_gun') ? kutuGunOku(govde.kutu_gun) : existing.kutu_gun;
   if (Number.isNaN(kutuGun)) return res.status(400).json({ error: 'Kutu süresi 1-365 gün arasında olmalı' });
-  const receteTuru = 'recete_turu' in req.body ? receteTuruOku(req.body.recete_turu) : existing.recete_turu;
+  const receteTuru = gelen('recete_turu') ? receteTuruOku(govde.recete_turu) : existing.recete_turu;
   if (Number.isNaN(receteTuru)) return res.status(400).json({ error: 'Geçersiz reçete türü' });
-  if (!urunTipiGecerliMi(urun_tipi)) return res.status(400).json({ error: 'Geçersiz ürün tipi' });
-  if (!fiyatGecerli(satis_fiyati)) return res.status(400).json({ error: 'Geçerli bir satış fiyatı girin' });
-  if (!fiyatGecerli(alis_fiyati)) return res.status(400).json({ error: 'Geçerli bir alış fiyatı girin' });
+  if (!urunTipiGecerliMi(govde.urun_tipi)) return res.status(400).json({ error: 'Geçersiz ürün tipi' });
+
+  const receteli = gelen('receteli') ? govde.receteli : existing.receteli;
+  const yeni = {
+    ad: gelen('ad') ? govde.ad.trim() : existing.ad,
+    barkod: gelen('barkod') ? metinVeyaNull(govde.barkod) : existing.barkod,
+    kategori: gelen('kategori') ? metinVeyaNull(govde.kategori) : existing.kategori,
+    uretici: gelen('uretici') ? metinVeyaNull(govde.uretici) : existing.uretici,
+    receteli: receteli || receteTuru ? 1 : 0,
+    kritik_stok: gelen('kritik_stok') ? (bosMu(govde.kritik_stok) ? 10 : Number(govde.kritik_stok)) : existing.kritik_stok,
+    alis_fiyati: gelen('alis_fiyati') ? Number(govde.alis_fiyati) || 0 : existing.alis_fiyati,
+    satis_fiyati: gelen('satis_fiyati') ? Number(govde.satis_fiyati) : existing.satis_fiyati,
+    skt: gelen('skt') ? govde.skt || null : existing.skt,
+    urun_tipi: govde.urun_tipi || existing.urun_tipi,
+    etken_madde: gelen('etken_madde') ? etkenMaddeNormallestir(govde.etken_madde) : existing.etken_madde
+  };
 
   db.exec('BEGIN');
   try {
-    const yeniSatisFiyati = Number(satis_fiyati) || 0;
     db.prepare(
       `UPDATE ilaclar SET ad=?, barkod=?, kategori=?, uretici=?, receteli=?, kritik_stok=?, alis_fiyati=?, satis_fiyati=?, skt=?, urun_tipi=?,
        etken_madde=?, kutu_gun=?, recete_turu=? WHERE id=?`
     ).run(
-      ad.trim(),
-      barkod || null,
-      kategori || null,
-      uretici || null,
-      receteli || receteTuru ? 1 : 0,
-      Number(kritik_stok) || 10,
-      Number(alis_fiyati) || 0,
-      yeniSatisFiyati,
-      skt || null,
-      urun_tipi || existing.urun_tipi,
-      etken_madde === undefined ? existing.etken_madde : etkenMaddeNormallestir(etken_madde),
+      yeni.ad,
+      yeni.barkod,
+      yeni.kategori,
+      yeni.uretici,
+      yeni.receteli,
+      yeni.kritik_stok,
+      yeni.alis_fiyati,
+      yeni.satis_fiyati,
+      yeni.skt,
+      yeni.urun_tipi,
+      yeni.etken_madde,
       kutuGun,
       receteTuru,
-      req.params.id
+      existing.id
     );
 
-    if (yeniSatisFiyati !== existing.satis_fiyati) {
+    if (yeni.satis_fiyati !== existing.satis_fiyati) {
       db.prepare('INSERT INTO fiyat_gecmisi (ilac_id, eski_fiyat, yeni_fiyat) VALUES (?, ?, ?)').run(
-        req.params.id,
+        existing.id,
         existing.satis_fiyati,
-        yeniSatisFiyati
+        yeni.satis_fiyati
       );
     }
-    const ekHata = ekAlanlariKaydet(Number(req.params.id), req.body);
+    const ekHata = ekAlanlariKaydet(existing.id, govde);
     if (ekHata) {
       db.exec('ROLLBACK');
       return res.status(400).json({ error: ekHata });
     }
     db.exec('COMMIT');
 
-    const updated = katalogSayfasi(req.user.sube_id, { id: req.params.id, limit: 1 }, req.user.rol, false).satirlar[0];
+    const updated = katalogSayfasi(req.user.sube_id, { id: existing.id, limit: 1 }, req.user.rol, false).satirlar[0];
     res.json(updated);
   } catch (err) {
     db.exec('ROLLBACK');
@@ -626,9 +678,17 @@ router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
 });
 
 router.delete('/:id', requireRole('admin'), (req, res) => {
-  const existing = db.prepare('SELECT * FROM ilaclar WHERE id = ?').get(req.params.id);
+  const existing = db.prepare('SELECT id FROM ilaclar WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'İlaç bulunamadı' });
-  db.prepare('DELETE FROM ilaclar WHERE id = ?').run(req.params.id);
+  // Raftaki mal kayitsiz kaybolmasin: once stok cikisi yapilir (hareket defterine yazilir), sonra silinir
+  const { stokta } = db
+    .prepare('SELECT COALESCE(SUM(CASE WHEN stok > 0 THEN stok ELSE 0 END), 0) AS stokta FROM ilac_stok WHERE ilac_id = ?')
+    .get(existing.id);
+  if (stokta > 0) {
+    return res.status(409).json({ error: `Bu üründen stokta ${stokta} adet var. Silmeden önce stok çıkışı yapın.` });
+  }
+  db.prepare('DELETE FROM ilaclar WHERE id = ?').run(existing.id);
+  urunGorsel.sil(existing.id);
   res.status(204).end();
 });
 
@@ -650,7 +710,7 @@ router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => {
       (skt != null && typeof skt !== 'string')) {
     return res.status(400).json({ error: 'Açıklama, parti no ya da SKT geçersiz' });
   }
-  if (skt && !require('../zaman').gecerliGun(skt)) {
+  if (skt && !gecerliGun(skt)) {
     return res.status(400).json({ error: 'SKT YYYY-AA-GG formatında olmalı' });
   }
 

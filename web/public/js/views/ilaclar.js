@@ -104,7 +104,7 @@
       uretici: fd.get('uretici') || null,
       alis_fiyati: Number(fd.get('alis_fiyati')) || 0,
       satis_fiyati: Number(fd.get('satis_fiyati')) || 0,
-      kritik_stok: Number(fd.get('kritik_stok')) || 10,
+      kritik_stok: fd.get('kritik_stok') === '' ? null : Number(fd.get('kritik_stok')),
       skt: fd.get('skt') || null,
       stok: fd.has('stok') ? Number(fd.get('stok')) || 0 : undefined,
       parti_no: fd.has('parti_no') ? fd.get('parti_no') || null : undefined,

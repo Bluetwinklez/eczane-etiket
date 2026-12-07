@@ -4,7 +4,7 @@ const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { csvAyristir } = require('../csvIceAktar');
-const { URUN_TIPLERI } = require('../sabitler');
+const { URUN_TIPLERI, URUN_SINIRLARI } = require('../sabitler');
 const { maddeleriAyir } = require('../etkilesim');
 const B = require('../ilacBilgi');
 const { yerelSimdi } = require('../zaman');
@@ -206,14 +206,28 @@ const SUTUNLAR = {
   tarih: ['tarih', 'fiyattarihi']
 };
 const SAYISAL = ['imalatci_fiyati', 'depocu_fiyati', 'psf', 'kamu_fiyati', 'kamu_odenecek', 'kurum_iskontosu'];
+// Fiyatlar 10 milyon TL'yi, kurum iskontosu %100'u gecemez (yanlis tusla dev deger hasta payini bozmasin)
+const SAYI_SINIRI = { kurum_iskontosu: 100 };
+const sayiAlanOku = (alan, deger) => {
+  const n = B.sayiOku(deger);
+  return n !== null && !Number.isNaN(n) && n > (SAYI_SINIRI[alan] ?? URUN_SINIRLARI.EN_YUKSEK_FIYAT) ? NaN : n;
+};
+// Serbest metin alanlari: en fazla bu kadar karakter tutulur
+const METIN_UZUNLUK = { atc_kodu: 10, endikasyon: 300, tablet_yazi: 60, sut_notu: 4000 };
+const atcGecerli = (kod) => /^[A-Z]\d{2}([A-Z]([A-Z]\d{0,2})?)?$/.test(kod) || /^[A-Z]\d{2}[A-Z]{2}\d{2}$/.test(kod);
 const BOOL = (v) => ['1', 'evet', 'var', 'true', 'e'].includes(B.kucuk(v));
 
 function satirCoz(deger, alan) {
   const v = deger === undefined ? '' : String(deger).trim();
   if (SAYISAL.includes(alan)) {
-    const n = B.sayiOku(v);
-    return Number.isNaN(n) ? { hata: `${alan} sayı olmalı` } : { deger: n };
+    const n = sayiAlanOku(alan, v);
+    return Number.isNaN(n) ? { hata: `${alan} geçerli bir sayı olmalı` } : { deger: n };
   }
+  if (alan === 'atc_kodu') {
+    const kod = v.toUpperCase();
+    return kod && !atcGecerli(kod) ? { hata: `ATC kodu geçersiz: ${v.slice(0, 20)}` } : { deger: kod || null };
+  }
+  if (METIN_UZUNLUK[alan]) return { deger: v.slice(0, METIN_UZUNLUK[alan]) || null };
   if (alan === 'tablet_renk') return B.listeOku(v, B.RENKLER, 'renk');
   if (alan === 'tablet_sekil') {
     const s = B.kucuk(v);
@@ -444,7 +458,7 @@ router.put('/:id', yonetici, (req, res) => {
 
   for (const alan of ['imalatci_fiyati', 'depocu_fiyati', 'kamu_fiyati', 'kamu_odenecek', 'kurum_iskontosu']) {
     if (!(alan in b)) continue;
-    const n = B.sayiOku(b[alan]);
+    const n = sayiAlanOku(alan, b[alan]);
     if (Number.isNaN(n)) return hata(`${alan} geçerli bir sayı olmalı`);
     yeni[alan] = n;
   }
@@ -470,18 +484,22 @@ router.put('/:id', yonetici, (req, res) => {
     if (Number.isNaN(u)) return hata(`${alan} http:// veya https:// ile başlamalı`);
     yeni[alan] = u;
   }
-  for (const [alan, uzunluk] of [['atc_kodu', 10], ['endikasyon', 300], ['tablet_yazi', 60], ['sut_notu', 4000]]) {
-    if (alan in b) yeni[alan] = String(b[alan] || '').trim().slice(0, uzunluk) || null;
+  for (const [alan, uzunluk] of Object.entries(METIN_UZUNLUK)) {
+    if (!(alan in b)) continue;
+    // Nesne gelirse "[object Object]" yazilmasin
+    if (b[alan] != null && typeof b[alan] !== 'string') return hata(`${alan} metin olmalı`);
+    yeni[alan] = String(b[alan] || '').trim().slice(0, uzunluk) || null;
   }
   if ('atc_kodu' in yeni && yeni.atc_kodu) {
     yeni.atc_kodu = yeni.atc_kodu.toUpperCase();
-    if (!/^[A-Z]\d{2}([A-Z]([A-Z]\d{0,2})?)?$/.test(yeni.atc_kodu) && !/^[A-Z]\d{2}[A-Z]{2}\d{2}$/.test(yeni.atc_kodu)) return hata('ATC kodu geçersiz (örn. N02BE01)');
+    if (!atcGecerli(yeni.atc_kodu)) return hata('ATC kodu geçersiz (örn. N02BE01)');
   }
   for (const alan of ['tablet_seffaf', 'sgk_kapsaminda']) if (alan in b) yeni[alan] = b[alan] ? 1 : 0;
   if ('derma_ana' in b || 'derma_alt' in b) {
     const ana = b.derma_ana || null;
     const alt = b.derma_alt || null;
-    if (ana && !B.DERMA_AGACI[ana]) return hata('Geçersiz dermokozmetik kategorisi');
+    // Object.hasOwn: "toString", "constructor" gibi adlar kategori sayilmasin
+    if (ana && (typeof ana !== 'string' || !Object.hasOwn(B.DERMA_AGACI, ana))) return hata('Geçersiz dermokozmetik kategorisi');
     if (alt && (!ana || !B.DERMA_AGACI[ana].includes(alt))) return hata('Alt kategori seçilen ana kategoriye ait değil');
     yeni.derma_ana = ana;
     yeni.derma_alt = alt;

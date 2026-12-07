@@ -218,3 +218,30 @@ test('yardımcılar: sayı ve bağlantı doğrulama', () => {
   assert.equal(urlOku('https://a.b/c'), 'https://a.b/c');
   assert.ok(Number.isNaN(urlOku('ftp://a.b')));
 });
+
+test('ilaç kartı: nesne metin olarak yazılmaz, toString kategori sayılmaz, dev fiyat ve %100 üstü iskonto reddedilir', async () => {
+  const kaydet = (govde) => admin.put(`/api/ilac-bilgi/${parolId}`, govde);
+  for (const govde of [
+    { endikasyon: { x: 1 } },
+    { sut_notu: ['a'] },
+    { derma_ana: 'toString' },
+    { derma_ana: 'constructor', derma_alt: 'x' },
+    { kamu_fiyati: 1e300 },
+    { imalatci_fiyati: 20000000 },
+    { kurum_iskontosu: 500 }
+  ]) {
+    assert.equal((await kaydet(govde)).status, 400, JSON.stringify(govde));
+  }
+  const kart = (await admin.get(`/api/ilac-bilgi/${parolId}`)).data.bilgi;
+  assert.notEqual(kart.endikasyon, '[object Object]');
+  assert.notEqual(kart.derma_ana, 'toString');
+  assert.equal((await kaydet({ kurum_iskontosu: 100, kamu_fiyati: 9999999 })).status, 200, 'sinirdaki degerler gecer');
+});
+
+test('ilaç bilgisi CSV: geçersiz ATC ve dev fiyat hata olur, uzun metin kısaltılır', async () => {
+  const csv = `barkod;atc;KF;sut\n8699504010012;N02BE01X99;40;x\n8699504010043;M01AE01;99999999;x\n8699504010012;n02be01;40;${'s'.repeat(5000)}`;
+  const on = (await admin.post('/api/ilac-bilgi/ice-aktar', { csv, onizleme: true })).data;
+  assert.deepEqual(on.satirlar.map((s) => s.islem), ['hata', 'hata', 'guncelle']);
+  assert.equal(on.satirlar[2].alanlar.atc_kodu, 'N02BE01', 'kucuk harf buyutulur');
+  assert.equal(on.satirlar[2].alanlar.sut_notu.length, 4000);
+});

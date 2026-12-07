@@ -44,3 +44,23 @@ test('whatsapp icin telefon gerekir; gecersiz kanal reddedilir', async () => {
   const k = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteri, ilac_id: ilac, kanal: 'faks' });
   assert.equal(k.status, 400);
 });
+
+test('ozel metinli sms hatirlatmasi ileti izni olmayan musteriye gitmez; hazir metin gider', async () => {
+  const { musteri, ilac } = await takipliMusteri('Izinsiz Hasta', '05321114455');
+  const ozel = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteri, ilac_id: ilac, kanal: 'sms', mesaj: 'Kampanyamız var, uğrayın' });
+  assert.equal(ozel.status, 409);
+  const kayit = (await admin.get('/api/hatirlatmalar/ilac-bitis?gun=7')).data.find((x) => x.ilac_id === ilac);
+  assert.ok(!kayit.hatirlatildi, 'reddedilen gonderim donemi isaretlemez');
+
+  const hazir = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteri, ilac_id: ilac, kanal: 'sms' });
+  assert.equal(hazir.status, 201);
+  assert.match(hazir.data.bildirim.mesaj, /Izinsiz Hasta Ilaci/);
+});
+
+test('ileti izni olan musteriye ozel metin gider', async () => {
+  const { musteri, ilac } = await takipliMusteri('Izinli Hasta', '05321116677');
+  db.prepare('UPDATE musteriler SET ileti_izni = 1 WHERE id = ?').run(musteri);
+  const r = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteri, ilac_id: ilac, kanal: 'sms', mesaj: 'İlacınız bitmek üzere' });
+  assert.equal(r.status, 201);
+  assert.equal(r.data.bildirim.mesaj, 'İlacınız bitmek üzere');
+});
