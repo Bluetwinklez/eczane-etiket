@@ -448,7 +448,7 @@ router.post('/alis-iadesi', requireRole('admin', 'eczaci'), (req, res) => {
   const t = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.body.tedarikci_id);
   if (!t) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
   const tutar = y2(req.body.tutar);
-  if (!(tutar > 0)) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
+  if (!(tutar > 0) || tutar > 1e9) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
   const belgeTarihi = req.body.belge_tarihi || yerelBugun();
   if (!TARIH.test(belgeTarihi)) return res.status(400).json({ error: 'Belge tarihi geçersiz' });
   const info = db

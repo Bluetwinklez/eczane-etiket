@@ -96,7 +96,14 @@ router.post('/:id/hareketler', yonetici, (req, res) => {
   const { tip } = req.body;
   const tutar = yuvarla(Number(req.body.tutar));
   if (!['fatura', 'odeme'].includes(tip)) return res.status(400).json({ error: 'Hareket tipi fatura veya ödeme olmalı' });
-  if (!(tutar > 0)) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
+  // Ust sinir: tek hareketle akil disi bir tutar cari bakiyeyi kullanilamaz hale getirmesin
+  if (!(tutar > 0) || tutar > 1e9) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
+  for (const [alan, sinir] of [['belge_no', 60], ['aciklama', 500]]) {
+    const v = req.body[alan];
+    if (v != null && !((typeof v === 'string' || typeof v === 'number') && String(v).length <= sinir)) {
+      return res.status(400).json({ error: 'Belge no ya da açıklama geçersiz' });
+    }
+  }
   const belgeTarihi = req.body.belge_tarihi || yerelGun();
   if (!TARIH.test(belgeTarihi)) return res.status(400).json({ error: 'Belge tarihi geçersiz' });
   let vade = null;

@@ -6,6 +6,13 @@ const { sqlSaatFarki, yerelGun, sqlYerelGun } = require('../zaman');
 
 const router = express.Router();
 
+// Kalemin gercek (tahsil edilen) cirosu: satis_kalemleri.ara_toplam kampanya sonrasi tutardir; satis geneline
+// uygulanan yuzde indirim ve puanla odenen kisim kaleme yazilmaz. Kar raporlari bunu saymazsa indirimli satis
+// karli, zararina satis karli gorunur. Oran iade hesabiyla aynidir (routes/iadeler.js genelIndirimCarpani).
+const INDIRIM_CARPANI = `(CASE WHEN sa.ara_toplam - COALESCE(sa.kampanya_indirimi, 0) > 0
+  THEN 1.0 - (COALESCE(sa.indirim_tutari, 0) + COALESCE(sa.puan_indirimi, 0)) / (sa.ara_toplam - COALESCE(sa.kampanya_indirimi, 0)) ELSE 1 END)`;
+const netCiro = (k = 'sk') => `(${k}.ara_toplam * ${INDIRIM_CARPANI})`;
+
 function resolveSubeId(req, queryValue) {
   if (req.user.rol === 'admin' && queryValue) {
     return queryValue === 'all' ? null : Number(queryValue);
@@ -67,7 +74,7 @@ router.get('/en-cok-satan', (req, res) => {
   const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
 
   let sql = `
-    SELECT sk.ilac_adi, SUM(sk.adet) AS toplam_adet, SUM(sk.ara_toplam) AS toplam_ciro
+    SELECT sk.ilac_adi, SUM(sk.adet) AS toplam_adet, ROUND(SUM(${netCiro()}), 2) AS toplam_ciro
     FROM satis_kalemleri sk
     JOIN satislar sa ON sa.id = sk.satis_id
     WHERE 1=1 ${kosul}
@@ -120,9 +127,9 @@ router.get('/kar-zarar', (req, res) => {
 
   let sql = `
     SELECT strftime('%Y-%m-%d', sa.tarih, '${sqlSaatFarki()}') AS tarih,
-           SUM(sk.ara_toplam) AS toplam_satis,
+           SUM(${netCiro()}) AS toplam_satis,
            SUM(sk.alis_fiyati * sk.adet) AS toplam_maliyet,
-           SUM(sk.ara_toplam - sk.alis_fiyati * sk.adet) AS kar
+           SUM(${netCiro()} - sk.alis_fiyati * sk.adet) AS kar
     FROM satis_kalemleri sk
     JOIN satislar sa ON sa.id = sk.satis_id
     WHERE 1=1 ${kosul}
@@ -439,9 +446,9 @@ function personelPerformansi(subeId, baslangic, bitis) {
            COUNT(sa.id) AS satis_adedi,
            SUM(sa.toplam_tutar) AS toplam_ciro,
            ROUND(AVG(sa.toplam_tutar), 2) AS ortalama_sepet,
-           ROUND(SUM((SELECT SUM(k.ara_toplam - k.alis_fiyati * k.adet) FROM satis_kalemleri k WHERE k.satis_id = sa.id)), 2) AS brut_kar,
+           ROUND(SUM((SELECT SUM(${netCiro('k')} - k.alis_fiyati * k.adet) FROM satis_kalemleri k WHERE k.satis_id = sa.id)), 2) AS brut_kar,
            SUM((SELECT COUNT(*) FROM satis_kalemleri k WHERE k.satis_id = sa.id AND k.oneri = 1)) AS oneri_adedi,
-           ROUND(COALESCE(SUM((SELECT SUM(k.ara_toplam) FROM satis_kalemleri k WHERE k.satis_id = sa.id AND k.oneri = 1)), 0), 2) AS oneri_cirosu,
+           ROUND(COALESCE(SUM((SELECT SUM(${netCiro('k')}) FROM satis_kalemleri k WHERE k.satis_id = sa.id AND k.oneri = 1)), 0), 2) AS oneri_cirosu,
            ROUND(AVG((SELECT COUNT(*) FROM satis_kalemleri k WHERE k.satis_id = sa.id)), 2) AS sepet_kalem
     FROM satislar sa
     JOIN kullanicilar u ON u.id = sa.kullanici_id
@@ -476,15 +483,33 @@ function urunKar(subeId, baslangic, bitis) {
   const { kosul, params } = tarihFiltresi(baslangic, bitis);
   let sql = `
     SELECT sk.ilac_id, MAX(sk.ilac_adi) AS ilac_adi, SUM(sk.adet) AS adet,
-           ROUND(SUM(sk.ara_toplam), 2) AS ciro, ROUND(SUM(sk.alis_fiyati * sk.adet), 2) AS maliyet,
-           ROUND(SUM(sk.ara_toplam - sk.alis_fiyati * sk.adet), 2) AS kar,
-           ROUND(CASE WHEN SUM(sk.ara_toplam) > 0 THEN 100.0 * SUM(sk.ara_toplam - sk.alis_fiyati * sk.adet) / SUM(sk.ara_toplam) END, 1) AS marj,
-           SUM(CASE WHEN sk.ara_toplam < sk.alis_fiyati * sk.adet THEN sk.adet ELSE 0 END) AS zararina_adet
+           SUM(${netCiro()}) AS ciro, SUM(sk.alis_fiyati * sk.adet) AS maliyet,
+           SUM(CASE WHEN ${netCiro()} < sk.alis_fiyati * sk.adet - 0.005 THEN sk.adet ELSE 0 END) AS zararina_adet
     FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
     WHERE 1=1 ${kosul}`;
   if (subeId) (sql += ' AND sa.sube_id = ?'), params.push(subeId);
-  sql += ' GROUP BY sk.ilac_id ORDER BY (kar < 0) DESC, kar DESC LIMIT 1000';
-  return db.prepare(sql).all(...params).map((r) => ({ ...r, durum: r.kar < 0 ? 'ZARAR' : r.zararina_adet > 0 ? 'Kısmen zarar' : r.marj !== null && r.marj < 10 ? 'Düşük marj' : '' }));
+  sql += ' GROUP BY sk.ilac_id';
+  const satirlar = db.prepare(sql).all(...params);
+  // Iadeler: iade tutari ciroyu azaltir; stoga geri alinan urunun maliyeti geri kazanilir (kar-zarar raporuyla ayni kural)
+  const iade = tarihFiltresi(baslangic, bitis);
+  let iadeSql = `SELECT ik.ilac_id, SUM(ik.tutar) AS tutar,
+      SUM(CASE WHEN i.stoga_alindi = 1 THEN ik.alis_fiyati * ik.adet ELSE 0 END) AS geri_maliyet
+    FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id WHERE 1=1 ${iade.kosul.replace(/sa\.tarih/g, 'i.tarih')}`;
+  if (subeId) (iadeSql += ' AND i.sube_id = ?'), iade.params.push(subeId);
+  const iadeler = new Map(db.prepare(iadeSql + ' GROUP BY ik.ilac_id').all(...iade.params).map((r) => [r.ilac_id, r]));
+  const r2 = (n) => Math.round(n * 100) / 100;
+  return satirlar
+    .map((r) => {
+      const i = iadeler.get(r.ilac_id);
+      const ciro = r.ciro - (i ? i.tutar : 0);
+      const maliyet = r.maliyet - (i ? i.geri_maliyet : 0);
+      const kar = r2(ciro - maliyet);
+      const marj = ciro > 0.005 ? Math.round((1000 * (ciro - maliyet)) / ciro) / 10 : null;
+      return { ...r, ciro: r2(ciro), maliyet: r2(maliyet), kar, marj, iade: r2(i ? i.tutar : 0),
+        durum: kar < -0.005 ? 'ZARAR' : r.zararina_adet > 0 ? 'Kısmen zarar' : marj !== null && marj < 10 ? 'Düşük marj' : '' };
+    })
+    .sort((a, b) => (b.kar < 0) - (a.kar < 0) || b.kar - a.kar)
+    .slice(0, 1000);
 }
 router.get('/urun-kar', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
@@ -516,7 +541,7 @@ router.get('/depo-kar', (req, res) => {
       .map((r) => [r.ilac_id, r])
   );
   let sql = `
-    SELECT sk.ilac_id, SUM(sk.adet) AS adet, SUM(sk.ara_toplam) AS ciro, SUM(sk.alis_fiyati * sk.adet) AS maliyet
+    SELECT sk.ilac_id, SUM(sk.adet) AS adet, SUM(${netCiro()}) AS ciro, SUM(sk.alis_fiyati * sk.adet) AS maliyet
     FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id WHERE 1=1 ${kosul}`;
   if (subeId) (sql += ' AND sa.sube_id = ?'), params.push(subeId);
   sql += ' GROUP BY sk.ilac_id';
@@ -554,8 +579,8 @@ router.get('/urun-tipi', (req, res) => {
   let sql = `
     SELECT COALESCE(i.urun_tipi, 'ilac') AS urun_tipi,
            SUM(sk.adet) AS toplam_adet,
-           SUM(sk.ara_toplam) AS toplam_ciro,
-           SUM(sk.ara_toplam - sk.alis_fiyati * sk.adet) AS brut_kar
+           SUM(${netCiro()}) AS toplam_ciro,
+           SUM(${netCiro()} - sk.alis_fiyati * sk.adet) AS brut_kar
     FROM satis_kalemleri sk
     JOIN satislar sa ON sa.id = sk.satis_id
     JOIN ilaclar i ON i.id = sk.ilac_id
@@ -593,8 +618,8 @@ router.get('/kampanya-performansi', (req, res) => {
            COUNT(DISTINCT sk.satis_id) AS satis_adedi,
            SUM(sk.adet) AS toplam_adet,
            SUM(sk.kalem_indirimi) AS toplam_indirim,
-           SUM(sk.ara_toplam) AS net_ciro,
-           SUM(sk.ara_toplam - sk.alis_fiyati * sk.adet) AS brut_kar
+           SUM(${netCiro()}) AS net_ciro,
+           SUM(${netCiro()} - sk.alis_fiyati * sk.adet) AS brut_kar
     FROM satis_kalemleri sk
     JOIN satislar sa ON sa.id = sk.satis_id
     WHERE sk.kampanya_adi IS NOT NULL ${kosul}`;
@@ -652,8 +677,8 @@ router.get('/abc', (req, res) => {
   const baslangic = req.query.baslangic || yerelGun(-90);
   const { kosul, params } = tarihFiltresi(baslangic, req.query.bitis);
   let sql = `
-    SELECT sk.ilac_id, i.ad, SUM(sk.adet) AS adet, SUM(sk.ara_toplam) AS ciro,
-           SUM(sk.ara_toplam - sk.alis_fiyati * sk.adet) AS brut_kar
+    SELECT sk.ilac_id, i.ad, SUM(sk.adet) AS adet, SUM(${netCiro()}) AS ciro,
+           SUM(${netCiro()} - sk.alis_fiyati * sk.adet) AS brut_kar
     FROM satis_kalemleri sk
     JOIN satislar sa ON sa.id = sk.satis_id
     JOIN ilaclar i ON i.id = sk.ilac_id
