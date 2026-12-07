@@ -38,7 +38,7 @@ function listeOku(deger, izinli, ad) {
 // fiyat farki = PSF'nin kamu fiyatini asan kismi; katilim payi = oran x kamu odenecek tutar.
 function hastaMaliyeti({ psf, kamuFiyati, kamuOdenecek, adet = 1, hasta = 'aktif' }) {
   if (!(kamuFiyati > 0)) return null;
-  const oran = KATILIM_ORANLARI[hasta];
+  const oran = Object.hasOwn(KATILIM_ORANLARI, hasta) ? KATILIM_ORANLARI[hasta] : undefined;
   if (oran === undefined) return null;
   const ko = kamuOdenecek > 0 ? kamuOdenecek : kamuFiyati;
   const fark = Math.max(0, psf - kamuFiyati);

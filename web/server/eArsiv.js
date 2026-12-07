@@ -232,7 +232,14 @@ function faturaOlustur(satisId, { kullaniciId = null, alici: aliciGirdi = null, 
     throw Object.assign(new Error(iadeTutari > 0 ? 'Tamamı iade edilmiş satışa fatura kesilemez' : 'Tutarı olmayan satışa fatura kesilemez'), { kullanici: true });
   }
 
-  const g = aliciGirdi || {};
+  const g = aliciGirdi && typeof aliciGirdi === 'object' && !Array.isArray(aliciGirdi) ? aliciGirdi : {};
+  // Kasada elle girilen alici bilgisi: metin ve makul uzunlukta olmali (nesne "[object Object]" olarak faturaya yazilmasin)
+  for (const [alan, sinir] of [['ad_soyad', 120], ['tc_no', 11], ['adres', 300], ['il', 60], ['ilce', 60], ['eposta', 120]]) {
+    const v = g[alan];
+    if (v != null && v !== '' && (typeof v !== 'string' || v.trim().length > sinir)) {
+      throw Object.assign(new Error(`Alıcı bilgisi geçersiz: ${alan} en fazla ${sinir} karakterlik metin olmalı`), { kullanici: true });
+    }
+  }
   const aliciAd = String(g.ad_soyad || satis.ad_soyad || '').trim();
   let aliciKimlik = String(g.tc_no || satis.tc_no || '').replace(/\D/g, '');
   if (!/^(\d{10}|\d{11})$/.test(aliciKimlik)) aliciKimlik = NIHAI_TUKETICI;
