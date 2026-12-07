@@ -4,12 +4,15 @@
 // - Model yalnizca bu dosyadaki salt-okunur araclarla eczane verisine ulasir: urun/stok/fiyat,
 //   satis ozeti, stok bitis tahmini, SKT ve olu stok. Musteri/hasta kisisel verisi (ad, telefon,
 //   TC, recete) araclara hic eklenmedi; KVKK geregi bu veriler Anthropic'e gonderilmez.
+// - Kullanicinin yazdigi metindeki kisisel veri de (TC, telefon, e-posta, IBAN, kayitli musteri adi)
+//   saglayiciya gitmeden gizlenir (kisiselVeriMaske.js).
 const Anthropic = require('@anthropic-ai/sdk');
 const OpenAI = require('openai');
 const { betaTool } = require('@anthropic-ai/sdk/helpers/beta/json-schema');
 const { db } = require('./db');
 const { oneriler, rolIcinSuz, maliyetGorebilirMi } = require('./oneriler');
 const { sqlSaatFarki, yerelSimdi } = require('./zaman');
+const { mesajlariGizle } = require('./kisiselVeriMaske');
 const { anahtarBilgisi } = require('./asistanAnahtar');
 
 const MODEL = () => process.env.ECZAM_AI_MODEL || 'claude-opus-5-5';
@@ -27,6 +30,7 @@ Sınırlar:
 - Teşhis koyma ve kişiye özel doz önerme. Sağlıkla ilgili sorularda genel bilgi ver ve kararın eczacıya/hekime ait olduğunu kısaca hatırlat. Acil belirtilerde (nefes darlığı, göğüs ağrısı, bilinç kaybı vb.) 112'yi önerebilirsin.
 - Reçeteli ilaçları reçetesiz verme yolları önerme.
 - Müşteri ve hasta kişisel verilerine (ad, telefon, TC, reçete) erişimin yok; istenirse bunun eczane programının ilgili ekranından bakılması gerektiğini söyle.
+- Mesajlardaki [HASTA], [TC], [TELEFON], [E-POSTA], [IBAN] yer tutucuları eczane programının gizlediği kişisel verilerdir; asıllarını tahmin etmeye ya da sormaya çalışma, soruyu bu bilgiler olmadan yanıtla.
 - Araçlar yalnızca kullanıcının rolünün görebildiği veriyi döner. Bir araçta kâr, maliyet veya zarar alanı yoksa bu kullanıcı o bilgiyi göremez; tahmin etme veya başka rakamlardan hesaplamaya çalışma, yetkili kişiye (eczacı/yönetici) sorulmasını söyle.
 
 Yanıt biçimi:
@@ -219,7 +223,9 @@ async function openaiSor({ subeId, rol, mesajlar, client, bulunanUrunler, model 
   return '';
 }
 
-async function asistanaSor({ subeId, rol, mesajlar, client = varsayilanIstemci() }) {
+async function asistanaSor({ subeId, rol, mesajlar: hamMesajlar, client = varsayilanIstemci() }) {
+  // KVKK: kullanicinin yazdigi TC, telefon, e-posta, IBAN ve kayitli musteri adlari saglayiciya gitmeden gizlenir
+  const mesajlar = mesajlariGizle(hamMesajlar);
   const bulunanUrunler = new Map();
   const { saglayici, model } = anahtarBilgisi();
   const yanit =
