@@ -586,6 +586,7 @@
         <h2>${DONEM_BASLIK[donem]}</h2>
         <div class="tutar">${tl(d.toplam)}</div>
         <div class="fark">${d.adet} satış · ${esc(farkMetni(d.toplam, d.onceki.toplam, d.donem))}</div>
+        ${d.iade > 0 ? `<div class="fark">İade ${tl(d.iade)} · Net ${tl(d.net)}</div>` : ''}
         <a class="hap" href="#/satis">Satışa git</a>
         ${ILAC_KUTUSU.replace('<svg', '<svg class="resim"')}
       </div>

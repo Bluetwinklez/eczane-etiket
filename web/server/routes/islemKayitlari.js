@@ -7,7 +7,8 @@ const router = express.Router();
 
 router.get('/', (req, res) => {
   const { kullanici_id, kaynak, yontem, baslangic, bitis, sadece_hatalar } = req.query;
-  const limit = Math.min(Number(req.query.limit) || 200, 2000);
+  // 1-2000 arasi: eksi deger SQLite'ta "sinirsiz" demektir, tum kayitlar tek istekte donmesin
+  const limit = Math.min(2000, Math.max(1, Math.floor(Number(req.query.limit)) || 200));
 
   const kosullar = [];
   const params = [];

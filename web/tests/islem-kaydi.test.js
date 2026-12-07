@@ -76,3 +76,14 @@ test('yedek geri yukleme kaydi sadece tablo ozetini tutar ve kayitlar silinmez',
   assert.match(rows[0].detay, /"ilaclar":\d+/);
   assert.ok(rows[0].detay.length < 500);
 });
+
+test('islem kaydi listesi eksi limitle sinirsiz donmez; en fazla 2000 kayit', async () => {
+  const { db } = require('../server/db');
+  const ekle = db.prepare("INSERT INTO islem_kayitlari (kullanici_adi, yontem, yol, durum_kodu) VALUES ('deneme', 'POST', '/api/x', 200)");
+  db.exec('BEGIN');
+  for (let i = 0; i < 2100; i++) ekle.run();
+  db.exec('COMMIT');
+  assert.equal((await admin.get('/api/islem-kayitlari?limit=-5')).data.length, 1);
+  assert.equal((await admin.get('/api/islem-kayitlari?limit=99999')).data.length, 2000);
+  assert.equal((await admin.get('/api/islem-kayitlari')).data.length, 200);
+});

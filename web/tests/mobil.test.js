@@ -49,6 +49,27 @@ test('mobil özet: oturum ister, dönem kıyası ve serileri verir', async () =>
   assert.ok(typeof g.kritik_stok === 'number' && typeof g.skt_yakin === 'number');
 });
 
+test('mobil özet: indirimli satışta reçeteli + reçetesiz satış toplamına eşit; iade ve net görünür', async () => {
+  const once = (await admin.get('/api/mobil/ozet?donem=gun')).data;
+  const recetesiz = db.prepare('SELECT id FROM ilaclar WHERE receteli = 0 AND recete_turu IS NULL LIMIT 1').get().id;
+  const receteli = (await admin.post('/api/ilaclar', { ad: 'Mobil Receteli', satis_fiyati: 100, stok: 5, receteli: true })).data.id;
+  const s = (await admin.post('/api/satislar', { kalemler: [{ ilac_id: recetesiz, adet: 2 }, { ilac_id: receteli, adet: 1 }], indirim_yuzdesi: 10 })).data;
+  assert.ok(s.indirim_tutari > 0, 'satis geneli indirim uygulandi');
+
+  const g = (await admin.get('/api/mobil/ozet?donem=gun')).data;
+  const yuvarla = (n) => Math.round(n * 100) / 100;
+  assert.equal(yuvarla(g.toplam - once.toplam), s.toplam_tutar);
+  assert.equal(yuvarla(g.receteli + g.recetesiz - once.receteli - once.recetesiz), s.toplam_tutar, 'kartlar indirimli tutari gosterir');
+  assert.equal(yuvarla(g.receteli - once.receteli), 90, '100 TL receteli urun %10 indirimle 90 TL');
+
+  const kalem = s.kalemler.find((k) => k.ilac_id === receteli);
+  const iade = (await admin.post('/api/iadeler', { satis_id: s.id, kalemler: [{ satis_kalem_id: kalem.id, adet: 1 }] })).data;
+  const sonra = (await admin.get('/api/mobil/ozet?donem=gun')).data;
+  assert.equal(yuvarla(sonra.iade - (once.iade || 0)), iade.toplam_tutar);
+  assert.equal(sonra.net, yuvarla(sonra.toplam - sonra.iade));
+  assert.equal(sonra.toplam, g.toplam, 'satis toplami degismez, iade ayri gosterilir');
+});
+
 test('mobil özet: yönetici tüm şubeleri, kasiyer yalnız kendi şubesini görür', async () => {
   assert.equal((await admin.get('/api/mobil/ozet')).data.subeler.length, 2);
   const k = (await kasiyer.get('/api/mobil/ozet')).data.subeler;
