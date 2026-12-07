@@ -6,12 +6,8 @@ const { sqlSaatFarki, yerelGun, sqlYerelGun } = require('../zaman');
 
 const router = express.Router();
 
-// Kalemin gercek (tahsil edilen) cirosu: satis_kalemleri.ara_toplam kampanya sonrasi tutardir; satis geneline
-// uygulanan yuzde indirim ve puanla odenen kisim kaleme yazilmaz. Kar raporlari bunu saymazsa indirimli satis
-// karli, zararina satis karli gorunur. Oran iade hesabiyla aynidir (routes/iadeler.js genelIndirimCarpani).
-const INDIRIM_CARPANI = `(CASE WHEN sa.ara_toplam - COALESCE(sa.kampanya_indirimi, 0) > 0
-  THEN 1.0 - (COALESCE(sa.indirim_tutari, 0) + COALESCE(sa.puan_indirimi, 0)) / (sa.ara_toplam - COALESCE(sa.kampanya_indirimi, 0)) ELSE 1 END)`;
-const netCiro = (k = 'sk') => `(${k}.ara_toplam * ${INDIRIM_CARPANI})`;
+// Kalemin gercek cirosu (satis geneli indirim ve puan dahil): server/netCiro.js
+const { netCiro } = require('../netCiro');
 
 function resolveSubeId(req, queryValue) {
   if (req.user.rol === 'admin' && queryValue) {

@@ -1,6 +1,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { sqlSaatFarki, yerelSimdi, yerelGun } = require('../zaman');
+const { netCiro } = require('../netCiro');
 
 const router = express.Router();
 
@@ -38,15 +39,27 @@ function ciroOzeti(subeId, bas, bit) {
        WHERE sube_id = ? AND date(tarih, ?) BETWEEN ? AND ?`
     )
     .get(subeId, fark, bas, bit);
+  // Receteli/recetesiz ayrimi satis geneli indirim ve puan dusulmus tutarla: ikisinin toplami satis toplamina esit olur
   const k = db
     .prepare(
-      `SELECT COALESCE(SUM(CASE WHEN i.receteli = 1 OR i.recete_turu IS NOT NULL THEN sk.ara_toplam END), 0) AS receteli,
-              COALESCE(SUM(CASE WHEN i.receteli = 0 AND i.recete_turu IS NULL THEN sk.ara_toplam END), 0) AS recetesiz
+      `SELECT COALESCE(SUM(CASE WHEN i.receteli = 1 OR i.recete_turu IS NOT NULL THEN ${netCiro()} END), 0) AS receteli,
+              COALESCE(SUM(CASE WHEN i.receteli = 0 AND i.recete_turu IS NULL THEN ${netCiro()} END), 0) AS recetesiz
        FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id JOIN ilaclar i ON i.id = sk.ilac_id
        WHERE sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN ? AND ?`
     )
     .get(subeId, fark, bas, bit);
-  return { adet: s.adet, toplam: yuvarla(s.toplam), receteli: yuvarla(k.receteli), recetesiz: yuvarla(k.recetesiz) };
+  // Donemde yapilan iadeler (gun sonu raporundaki "Iade" ile ayni): net = satis - iade
+  const iade = db
+    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS t FROM iadeler WHERE sube_id = ? AND date(tarih, ?) BETWEEN ? AND ?`)
+    .get(subeId, fark, bas, bit).t;
+  return {
+    adet: s.adet,
+    toplam: yuvarla(s.toplam),
+    receteli: yuvarla(k.receteli),
+    recetesiz: yuvarla(k.recetesiz),
+    iade: yuvarla(iade),
+    net: yuvarla(s.toplam - iade)
+  };
 }
 
 // Cubuk grafik serisi: gun -> son 7 gun, hafta -> son 8 hafta, ay -> son 6 ay
