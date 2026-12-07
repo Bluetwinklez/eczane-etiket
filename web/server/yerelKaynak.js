@@ -237,7 +237,7 @@ async function tara() {
     }
   }
   for (const sunucu of sqlOrnekleri) {
-    let tablolar = [];
+    let tablolar;
     try {
       tablolar = dizi(await powershell('sqlListele', { sunucu }));
     } catch {

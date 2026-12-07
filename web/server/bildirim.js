@@ -65,7 +65,7 @@ async function smsGonder(telefon, mesaj) {
       redirect: 'error'
     });
     const govde = String(await yanit.text()).trim();
-    let veri = null;
+    let veri;
     try {
       veri = JSON.parse(govde);
     } catch {
