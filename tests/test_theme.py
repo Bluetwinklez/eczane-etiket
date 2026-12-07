@@ -61,5 +61,20 @@ def test_theme_switching_logic(monkeypatch):
     assert root.cfg.get("bg") == "#f1f5f9"
 
     # Geçersiz tema anahtarında güvenle light'a düşmeli
+    # Bilinmeyen tema adı varsayılan temaya düşer
     fallback = theme.apply_theme(root, "non_existent_theme")
-    assert fallback["bg_app"] == "#f1f5f9"
+    assert fallback["key"] == theme.DEFAULT_THEME
+    assert fallback["bg_app"] == theme.THEMES[theme.DEFAULT_THEME]["bg_app"]
+
+
+def test_canli_temalar_tanimli_ve_secicide_gorunur():
+    for anahtar in ("sun", "sky", "coral", "lila"):
+        palet = theme.THEMES[anahtar]
+        assert palet["vivid"] is True
+        for alan in ("bg_app", "bg_card", "primary", "success", "accent", "accent_text", "tree_select_bg"):
+            assert palet[alan].startswith("#") and len(palet[alan]) == 7, (anahtar, alan)
+        assert anahtar in theme.THEME_LABELS
+    assert set(theme.THEME_LABELS) == set(theme.THEMES), "her temanın seçicide bir adı var"
+    assert theme.DEFAULT_THEME == "sun"
+    assert theme.theme_key_for_label(theme.THEME_LABELS["sky"]) == "sky"
+    assert theme.theme_key_for_label("bilinmeyen ad") == theme.DEFAULT_THEME

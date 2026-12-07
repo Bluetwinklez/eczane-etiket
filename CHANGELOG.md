@@ -5,6 +5,24 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.11.0]
+
+- **Yeni görünüm (varsayılan tema "Güneş"):**
+  - Dört canlı tema: 🌼 Güneş (krem, sarı, kömür), 🌤️ Gökyüzü (mavi, siyah), 🍑 Mercan, 🪻 Lila. Eski temalar da duruyor.
+  - Üst çubukta hap şeklinde bölüm menüsü (seçili bölüm koyu), büyük karşılama başlığı ve günün sayıları (bugün etiket, bugün hasta, kayıtlı ilaç).
+  - Bütün düğmeler ve kartlar yuvarlak köşeli; etiket önizlemesi koyu vurgu kartında.
+  - Pencere daralınca önizleme sütunu küçülür, form alanları tek sütuna iner; hiçbir alan kesilmez.
+- **İlaç Rehberi (Ctrl+R):** program artık yalnızca etiket basmıyor.
+  - **İlaç Bilgisi:** 31 sık kullanılan etken madde / ilaç grubu için kullanım, genel doz, nasıl alınır, yan etkiler, dikkat edilecekler, gebelik, etkileşimler, reçete türü ve rapor gerekliliği. Piyasa adıyla da bulunur. Her karta eczane notu eklenebilir.
+  - **Rapor Kuralları:** 12 ilaç grubu için SUT genel özeti (kim rapor düzenler, hangi koşullar aranır, ilgili SUT maddesi).
+  - **Reçete Türleri:** normal, yeşil, kırmızı, turuncu, mor ve izlemeye tabi ilaçlar.
+  - **Majistral:** 12 yaygın formül; bileşim istenen miktara ölçeklenir, hazırlama adımları, saklama, önerilen son kullanma. "Etikete Aktar" ile etiket formu tek tıkla dolar.
+  - **Hesaplar:** yüzde, seyreltme (C1×V1 = C2×V2), alligasyon ve kiloya göre çocuk dozu.
+  - **Etkileşim:** yazılan ilaçlar arasında ilaç–ilaç, besin ve 65 yaş üstü uyarıları.
+  - İlaç seçilince formun altında kısa not çıkar: etken madde, özel reçete türü, rapor maddesi.
+  - Rehberdeki bilgiler genel özettir; ürünün KÜB/KT'si, Medula provizyonu ve güncel SUT esastır (ekranda da yazar).
+- Kopyalanan talimatın Medula reçetesi sanılıp soru penceresi açması düzeltildi.
+
 ## [1.10.0]
 
 - **Ana ekran yeniden düzenlendi:**

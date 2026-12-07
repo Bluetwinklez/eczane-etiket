@@ -35,7 +35,7 @@ class Profile:
     pin_hash: Optional[str] = None
     label_template: str = DEFAULT_LABEL_TEMPLATE
     qr_enabled: bool = False  # yalnızca a4_grid_6 şablonunda gösterilir (bkz. label_pdf.py)
-    theme: str = "light"
+    theme: str = "sun"
     default_printer: Optional[str] = None
 
     def to_dict(self) -> dict:
@@ -114,7 +114,7 @@ def add_profile(
     phone: str = "",
     logo_path: Optional[str] = None,
     label_template: str = DEFAULT_LABEL_TEMPLATE,
-    theme: str = "light",
+    theme: str = "sun",
     default_printer: Optional[str] = None,
 ) -> dict:
     state = load_state()

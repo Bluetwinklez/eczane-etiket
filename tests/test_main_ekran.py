@@ -38,7 +38,8 @@ def _kayit(hasta, ilac, talimat="Günde 2x1 tok karnına yutulacak"):
 def test_pencere_kucuk_acilmaz_ve_onizleme_sutunu_dar_kalmaz(app):
     assert app.minsize() == (ui_extras.MIN_WIDTH, ui_extras.MIN_HEIGHT)
     assert app.winfo_width() >= ui_extras.MIN_WIDTH
-    assert app.history_tree.master.master.winfo_width() >= RIGHT_PANEL_WIDTH - 2, "sağ sütun sabit genişlikte"
+    sag = app.history_tree.master.master.winfo_width()
+    assert 298 <= sag <= RIGHT_PANEL_WIDTH + 2, "sağ sütun pencereye göre 300-400 arası sabit genişlikte"
     assert app.print_btn.winfo_ismapped(), "Yazdır düğmesi her zaman görünür"
     assert app.print_btn.winfo_toplevel() is app
     # Üst çubuk taşmaz: başlık rozeti ekranda
@@ -267,3 +268,134 @@ def test_yazi_boyutu_ve_pencere_durumu_kaydedilir(app):
 def test_son_etiket_tekrar_yazdirma_gecmis_bosken_uyarir(app):
     app._reprint_last()
     assert "Henüz basılmış etiket yok" in app.status_label.cget("text")
+
+
+def test_dar_pencerede_form_tek_sutuna_iner_genis_pencerede_geri_doner(app):
+    barkod = app._barcode_entry.master
+    ilac = app.drug_combo
+    app._reflow_form(True)
+    app.update()
+    assert int(ilac.grid_info()["row"]) == 0 and int(ilac.grid_info()["column"]) == 1
+    assert int(barkod.grid_info()["row"]) == 1 and int(barkod.grid_info()["column"]) == 1, "barkod alanı alt satıra iner"
+    assert int(app.rehber_hint.grid_info()["row"]) == 10, "tam satır bilgi notu en altta kalır"
+    app._reflow_form(False)
+    app.update()
+    assert int(barkod.grid_info()["row"]) == 0 and int(barkod.grid_info()["column"]) == 3
+    assert int(app.rehber_hint.grid_info()["row"]) == 5
+
+
+def test_karsilama_satiri_eczane_adini_ve_gunun_sayilarini_gosterir(app):
+    app.active_profile = {**app.active_profile, "name": "Deneme Eczanesi", "phone": "0212 000 00 00"}
+    app._update_profile_display()
+    assert app.hero_title.cget("text") == "Merhaba, Deneme Eczanesi"
+    assert "0212 000 00 00" in app.profile_badge.cget("text")
+    _kayit("Ayşe Yılmaz", "PAROL 500MG 20 TABLET")
+    _kayit("Ayşe Yılmaz", "MAJEZIK 100MG 30 TABLET")
+    app._refresh_history_list()
+    assert app.hero_numbers["labels"].cget("text") == "2"
+    assert app.hero_numbers["patients"].cget("text") == "1"
+    assert app.hero_numbers["drugs"].cget("text") == str(len(app.drug_list))
+
+
+def test_butun_temalar_uygulanir_ve_dugmeler_yuvarlak_olur(app):
+    from tkinter import ttk
+
+    from eczane_etiket import theme
+
+    for anahtar in theme.THEMES:
+        app._switch_theme(anahtar)
+        app.update()
+        assert app.theme_colors["key"] == anahtar
+        yerlesim = str(ttk.Style().layout("Success.TButton"))
+        assert "Round" in yerlesim and "Success.TButton.bg" in yerlesim, anahtar
+        assert "card" in str(ttk.Style().layout("TLabelframe")), anahtar
+    app._switch_theme(theme.DEFAULT_THEME)
+
+
+def test_ilac_secilince_rehber_ozeti_gorunur(app):
+    app.drug_var.set("LIPITOR 20MG 30 TABLET")
+    app._refresh_preview()
+    metin = app.rehber_hint.cget("text")
+    assert "Atorvastatin" in metin and "SUT 4.2.28" in metin
+    app.drug_var.set("XANAX 0.5MG")
+    app._refresh_preview()
+    assert "Yeşil reçete" in app.rehber_hint.cget("text")
+    app.drug_var.set("PAROL 500MG 20 TABLET")
+    app._refresh_preview()
+    assert "Rapor gerekmez" in app.rehber_hint.cget("text")
+    app.drug_var.set("Tanınmayan Ürün")
+    app._refresh_preview()
+    assert app.rehber_hint.cget("text") == ""
+
+
+def test_rehber_penceresi_ilac_rapor_majistral_ve_hesap(app):
+    pencere = app._open_rehber_for_drug()
+    app.update()
+    assert pencere.ilac_liste.size() == len(__import__("eczane_etiket").rehber.ETKEN_MADDELER), "ilaç yokken bütün liste"
+
+    app.drug_var.set("LIPITOR 20MG 30 TABLET")
+    assert app._open_rehber_for_drug() is pencere, "ikinci kez açılınca aynı pencere kullanılır"
+    app.update()
+    metin = pencere.ilac_metin.get("1.0", "end")
+    assert metin.startswith("Atorvastatin") and "Kas ağrısı" in metin and "SUT 4.2.28" in metin
+
+    # Eczacı notu kaydedilir ve yeniden açılınca gelir
+    pencere.ilac_not.insert("1.0", "Bizde 20 mg stokta")
+    pencere._ilac_not_kaydet()
+    pencere._ilac_goster()
+    assert pencere.ilac_not.get("1.0", "end").strip() == "Bizde 20 mg stokta"
+
+    # Rapor kuralına geçiş
+    pencere._ilac_rapora_git()
+    app.update()
+    assert "Kolesterol düşürücüler" in pencere.rapor_metin.get("1.0", "end")
+    pencere.rapor_arama.set("insulin")
+    app.update()
+    assert "Diyabet" in pencere.rapor_metin.get("1.0", "end")
+    pencere.rapor_arama.set("olmayan grup xyz")
+    app.update()
+    assert "Sonuç bulunamadı" in pencere.rapor_metin.get("1.0", "end")
+
+    # Majistral: miktar değişince bileşim ölçeklenir, bozuk miktarda uyarı çıkar
+    pencere.goster("majistral", "salisilik")
+    pencere.maj_miktar.set("30")
+    app.update()
+    govde = pencere.maj_metin.get("1.0", "end")
+    assert "Salisilik asit: 0.6 g" in govde and "Beyaz vazelin: 29.4 g" in govde
+    pencere.maj_miktar.set("abc")
+    app.update()
+    assert "Geçerli bir toplam miktar" in pencere.maj_metin.get("1.0", "end")
+
+    # Hesaplar: sonuç anında güncellenir, bozuk girdide hata yazısı çıkar
+    degiskenler, sonuc = pencere.hesap["yuzde"]
+    degiskenler[0].set("5")
+    degiskenler[1].set("200")
+    assert "Etken madde: 10" in sonuc.cget("text")
+    degiskenler[0].set("150")
+    assert sonuc.cget("text").startswith("⚠")
+
+    # Etkileşim
+    pencere.etk_giris.insert("1.0", "Coraspin, Voltaren")
+    pencere._etk_kontrol()
+    assert "CRITICAL" in pencere.etk_metin.get("1.0", "end")
+    pencere.etk_giris.delete("1.0", "end")
+    pencere._etk_kontrol()
+    assert "en az bir ilaç" in pencere.etk_metin.get("1.0", "end")
+    pencere.destroy()
+
+
+def test_majistral_formulu_etikete_aktarilir(app):
+    import datetime as dt
+
+    pencere = app._open_rehber("majistral", "kalamin")
+    pencere.maj_miktar.set("60")
+    app.update()
+    pencere._maj_etikete_aktar()
+    app.update()
+    assert not pencere.winfo_exists()
+    assert app.drug_var.get() == "Kalamin losyonu"
+    assert app.package_var.get() == "60 g/ml"
+    assert "çalkalayınız" in app.instructions_text.get("1.0", "end").lower()
+    assert "Çalkalayınız" in app.active_warning_tags
+    assert app.end_date_var.get() == (dt.date.today() + dt.timedelta(days=30)).strftime("%d.%m.%Y"), "sulu haricen: 30 gün"
+    assert app.purpose_var.get().startswith("HARİCEN KULLANILIR")

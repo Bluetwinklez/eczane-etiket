@@ -156,7 +156,187 @@ THEMES = {
         "tree_select_bg": "#1e2742",
         "tree_select_fg": "#00f2fe",
     },
+    # Canlı temalar: sıcak zemin, kömür rengi düğmeler, tek bir canlı vurgu rengi, yuvarlak köşeler
+    "sun": {
+        "name": "🌼 Güneş (Sarı & Kömür)",
+        "vivid": True,
+        "bg_app": "#f3eedb",
+        "bg_card": "#fffdf6",
+        "bg_card_hover": "#fbf6e3",
+        "bg_header": "#26262a",
+        "bg_label_navy": "#26262a",
+        "primary": "#26262a",
+        "primary_hover": "#3a3a40",
+        "primary_active": "#111113",
+        "success": "#f7cf47",
+        "success_hover": "#f2c12e",
+        "success_active": "#dba514",
+        "danger": "#d9483b",
+        "danger_hover": "#b93a2f",
+        "secondary": "#7a756a",
+        "secondary_hover": "#5c584f",
+        "secondary_light": "#efe8d0",
+        "border": "#ddd5bb",
+        "border_light": "#ebe4cc",
+        "border_focus": "#dba514",
+        "text_primary": "#1f1f22",
+        "text_secondary": "#5c584f",
+        "text_muted": "#a39d8c",
+        "text_white": "#ffffff",
+        "tree_select_bg": "#fbe9a6",
+        "tree_select_fg": "#1f1f22",
+        "accent": "#f7cf47",
+        "accent_text": "#1f1f22",
+    },
+    "sky": {
+        "name": "🌤️ Gökyüzü (Mavi & Siyah)",
+        "vivid": True,
+        "bg_app": "#cfe3f7",
+        "bg_card": "#ffffff",
+        "bg_card_hover": "#eef5fd",
+        "bg_header": "#151515",
+        "bg_label_navy": "#151515",
+        "primary": "#151515",
+        "primary_hover": "#2b2b2b",
+        "primary_active": "#000000",
+        "success": "#ffc93c",
+        "success_hover": "#f5b81f",
+        "success_active": "#dc9f0a",
+        "danger": "#d9483b",
+        "danger_hover": "#b93a2f",
+        "secondary": "#7a756a",
+        "secondary_hover": "#5c584f",
+        "secondary_light": "#e3eefa",
+        "border": "#bcd4ee",
+        "border_light": "#dbe8f6",
+        "border_focus": "#dc9f0a",
+        "text_primary": "#1f1f22",
+        "text_secondary": "#5c584f",
+        "text_muted": "#8aa0b8",
+        "text_white": "#ffffff",
+        "tree_select_bg": "#d6e8fb",
+        "tree_select_fg": "#1f1f22",
+        "accent": "#ffc93c",
+        "accent_text": "#1f1f22",
+    },
+    "sky": {
+        "name": "🌤️ Gökyüzü (Mavi & Siyah)",
+        "vivid": True,
+        "bg_app": "#cfe3f7",
+        "bg_card": "#ffffff",
+        "bg_card_hover": "#eef5fd",
+        "bg_header": "#151515",
+        "bg_label_navy": "#151515",
+        "primary": "#151515",
+        "primary_hover": "#2b2b2b",
+        "primary_active": "#000000",
+        "success": "#ffc93c",
+        "success_hover": "#f5b81f",
+        "success_active": "#dc9f0a",
+        "danger": "#d9483b",
+        "danger_hover": "#b93a2f",
+        "secondary": "#7a756a",
+        "secondary_hover": "#5c584f",
+        "secondary_light": "#e3eefa",
+        "border": "#bcd4ee",
+        "border_light": "#dbe8f6",
+        "border_focus": "#dc9f0a",
+        "text_primary": "#1f1f22",
+        "text_secondary": "#5c584f",
+        "text_muted": "#8aa0b8",
+        "text_white": "#ffffff",
+        "tree_select_bg": "#d6e8fb",
+        "tree_select_fg": "#1f1f22",
+        "accent": "#ffc93c",
+        "accent_text": "#1f1f22",
+    },
+    "coral": {
+        "name": "🍑 Mercan (Şeftali & Lacivert)",
+        "vivid": True,
+        "bg_app": "#f8ece6",
+        "bg_card": "#fffaf7",
+        "bg_card_hover": "#fdf1ea",
+        "bg_header": "#1f2a44",
+        "bg_label_navy": "#1f2a44",
+        "primary": "#1f2a44",
+        "primary_hover": "#2f3d5f",
+        "primary_active": "#141c30",
+        "success": "#ff8a65",
+        "success_hover": "#f9744b",
+        "success_active": "#e25a31",
+        "danger": "#d9483b",
+        "danger_hover": "#b93a2f",
+        "secondary": "#7a756a",
+        "secondary_hover": "#5c584f",
+        "secondary_light": "#f6e2d8",
+        "border": "#ecd2c5",
+        "border_light": "#f4e1d7",
+        "border_focus": "#e25a31",
+        "text_primary": "#1f1f22",
+        "text_secondary": "#5c584f",
+        "text_muted": "#b09a8f",
+        "text_white": "#ffffff",
+        "tree_select_bg": "#ffd9cb",
+        "tree_select_fg": "#1f1f22",
+        "accent": "#ff8a65",
+        "accent_text": "#1f1f22",
+    },
+    "lila": {
+        "name": "🪻 Lila (Mor & Krem)",
+        "vivid": True,
+        "bg_app": "#f1ecf7",
+        "bg_card": "#fdfbff",
+        "bg_card_hover": "#f6f0fc",
+        "bg_header": "#2d2440",
+        "bg_label_navy": "#2d2440",
+        "primary": "#2d2440",
+        "primary_hover": "#40345a",
+        "primary_active": "#1c162a",
+        "success": "#b794f6",
+        "success_hover": "#a57cf0",
+        "success_active": "#8b5cf6",
+        "danger": "#d9483b",
+        "danger_hover": "#b93a2f",
+        "secondary": "#7a756a",
+        "secondary_hover": "#5c584f",
+        "secondary_light": "#e9e1f4",
+        "border": "#d9cdea",
+        "border_light": "#e8dff4",
+        "border_focus": "#8b5cf6",
+        "text_primary": "#1f1f22",
+        "text_secondary": "#5c584f",
+        "text_muted": "#a79bb8",
+        "text_white": "#ffffff",
+        "tree_select_bg": "#e4d6fb",
+        "tree_select_fg": "#1f1f22",
+        "accent": "#b794f6",
+        "accent_text": "#1f1f22",
+    },
 }
+
+# Tema seçicilerde görünen kısa adlar (canlı temalar önce)
+THEME_LABELS = {
+    "sun": "🌼 Güneş",
+    "sky": "🌤️ Gökyüzü",
+    "sky": "🌤️ Gökyüzü",
+    "coral": "🍑 Mercan",
+    "lila": "🪻 Lila",
+    "light": "☀️ Gündüz",
+    "dark": "🌙 Gece Nöbeti",
+    "emerald": "🌿 Eczane Yeşili",
+    "ocean": "🌊 Okyanus",
+    "cosmic": "🌌 Kozmik",
+}
+DEFAULT_THEME = "sun"
+
+
+def theme_key_for_label(label: str) -> str:
+    """Seçicideki addan tema anahtarını bulur; bilinmiyorsa varsayılan tema."""
+    for key, value in THEME_LABELS.items():
+        if value == label:
+            return key
+    return DEFAULT_THEME
+
 
 # Varsayılan modül seviyesi renk değişkenleri (Geriye uyumluluk için)
 BG_APP = THEMES["light"]["bg_app"]
@@ -213,7 +393,7 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     enable_high_dpi()
 
     if theme_key not in THEMES:
-        theme_key = "light"
+        theme_key = DEFAULT_THEME
     t = THEMES[theme_key]
 
     # Modül seviyesi değişkenleri güncelle
@@ -265,6 +445,7 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     style.configure("CardBold.TLabel", background=BG_CARD, foreground=TEXT_PRIMARY, font=font_bold)
     style.configure("HeaderTitle.TLabel", background=BG_HEADER, foreground=TEXT_WHITE, font=font_title)
     style.configure("HeaderBadge.TLabel", background="#1e293b" if theme_key != "emerald" else "#065f46", foreground="#38bdf8" if theme_key != "emerald" else "#a7f3d0", font=font_bold, padding=(8, 4))
+    style.configure("HeaderMuted.TLabel", background=BG_HEADER, foreground="#a8a8b3", font=font_small)
     style.configure("Muted.TLabel", background=BG_CARD, foreground=TEXT_MUTED, font=font_small)
     style.configure("Status.TLabel", background=BG_APP, foreground=TEXT_SECONDARY, font=font_small)
 
@@ -605,6 +786,30 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
         foreground=[("selected", PRIMARY), ("active", TEXT_PRIMARY)],
     )
 
+    # Karşılama satırı ve koyu vurgu kartı stilleri (bütün temalarda)
+    style.configure("Hero.TLabel", background=BG_APP, foreground=TEXT_PRIMARY, font=(FONT_FAMILY, 22))
+    style.configure("HeroNum.TLabel", background=BG_APP, foreground=TEXT_PRIMARY, font=(FONT_FAMILY, 24))
+    style.configure("HeroSub.TLabel", background=BG_APP, foreground=TEXT_SECONDARY, font=font_small)
+    style.configure("RoundCard.TFrame", background=BG_CARD)
+    style.configure("DarkCard.TFrame", background=BG_LABEL_NAVY)
+    style.configure("OnDark.TLabel", background=BG_LABEL_NAVY, foreground="#b9b9c3", font=font_small)
+    style.configure("Dark.TLabelframe", background=BG_LABEL_NAVY, bordercolor=BG_LABEL_NAVY, lightcolor=BG_LABEL_NAVY, darkcolor=BG_LABEL_NAVY, relief="solid", borderwidth=1)
+    style.configure("Dark.TLabelframe.Label", background=BG_LABEL_NAVY, foreground="#ffffff", font=font_bold)
+    for name, bg, fg, hover in (
+        ("HeaderActive.TButton", PRIMARY, TEXT_WHITE, PRIMARY_HOVER),
+        ("Logo.TButton", BG_HEADER, TEXT_WHITE, BG_HEADER),
+        ("OnDark.TButton", SUCCESS, TEXT_WHITE, SUCCESS_HOVER),
+    ):
+        style.configure(name, background=bg, foreground=fg, font=font_bold, borderwidth=0, relief="flat", padding=(12, 5))
+        style.map(name, background=[("pressed", hover), ("active", hover)], foreground=[("pressed", fg), ("active", fg)])
+    style.configure("Logo.TButton", font=(FONT_FAMILY, 12), borderwidth=1, bordercolor="#8a8a94", padding=(14, 5))
+    style.configure("Header.TButton", font=font_main, padding=(12, 5))
+
+    if t.get("vivid"):
+        _apply_vivid_overrides(style, t)
+    _apply_rounded_buttons(root, style)
+    _apply_rounded_cards(root, style)
+
     return {
         "key": theme_key,
         "name": t["name"],
@@ -619,3 +824,157 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
         "text_secondary": TEXT_SECONDARY,
         "font_family": FONT_FAMILY,
     }
+
+
+# ---------------------------------------------------------------------------
+# Canlı temalar ve yuvarlak düğmeler
+# ---------------------------------------------------------------------------
+BUTTON_STYLES = (
+    "TButton", "Primary.TButton", "Success.TButton", "Header.TButton", "Pill.TButton", "ActivePill.TButton",
+    "TimeChip.TButton", "ActiveTimeChip.TButton", "WarningChip.TButton", "ActiveWarningChip.TButton",
+    "Majistral.TButton", "Pediatric.TButton", "ActivePediatric.TButton", "Danger.TButton", "Accent.TButton",
+    "HeaderActive.TButton", "Logo.TButton", "OnDark.TButton",
+)
+# Düğmenin arkasında kalan (köşelerde görünen) zemin: üst çubuk, koyu kart ya da normal kart
+BUTTON_BEHIND = {"Header.TButton": "header", "HeaderActive.TButton": "header", "Logo.TButton": "header", "OnDark.TButton": "dark"}
+CARD_RADIUS = 16
+BUTTON_RADIUS = 9
+_rounded_generation = 0
+
+
+def _apply_vivid_overrides(style, t: dict) -> None:
+    """Canlı temalarda sabit (mavi tonlu) düğme renklerini temanın kendi renkleriyle değiştirir."""
+    global BG_HEADER
+    BG_HEADER = t["bg_app"]
+    dark, dark_h, dark_a = t["primary"], t["primary_hover"], t["primary_active"]
+    accent, accent_h, accent_a = t["success"], t["success_hover"], t["success_active"]
+    ink = t["accent_text"]
+    card, soft, border = t["bg_card"], t["secondary_light"], t["border"]
+
+    def renk(name, bg, fg, hover, pressed, fg_hover=None, bordercolor=None):
+        style.configure(name, background=bg, foreground=fg, bordercolor=bordercolor or bg)
+        style.map(
+            name,
+            background=[("pressed", pressed), ("active", hover)],
+            foreground=[("pressed", fg_hover or fg), ("active", fg_hover or fg)],
+            bordercolor=[("active", bordercolor or hover)],
+        )
+
+    renk("TButton", soft, ink, border, border, bordercolor=border)
+    renk("Primary.TButton", dark, "#ffffff", dark_h, dark_a)
+    renk("Success.TButton", accent, ink, accent_h, accent_a)
+    renk("Accent.TButton", accent, ink, accent_h, accent_a)
+    # Açık üst çubuk: beyaz hap düğmeler, seçili bölüm koyu
+    style.configure("Header.TFrame", background=t["bg_app"])
+    renk("Header.TButton", card, ink, t["tree_select_bg"], accent)
+    renk("HeaderActive.TButton", dark, "#ffffff", dark_h, dark_a)
+    renk("Logo.TButton", t["bg_app"], ink, t["bg_app"], t["bg_app"], bordercolor=ink)
+    style.configure("Logo.TButton", borderwidth=1)
+    renk("OnDark.TButton", accent, ink, accent_h, accent_a)
+    style.configure("HeaderTitle.TLabel", background=t["bg_app"], foreground=ink)
+    style.configure("HeaderMuted.TLabel", background=t["bg_app"], foreground=t["text_muted"])
+    renk("Pill.TButton", card, ink, t["tree_select_bg"], accent, bordercolor=border)
+    renk("ActivePill.TButton", accent, ink, accent_h, accent_a)
+    renk("TimeChip.TButton", card, t["text_secondary"], t["tree_select_bg"], accent, fg_hover=ink, bordercolor=border)
+    renk("ActiveTimeChip.TButton", dark, "#ffffff", dark_h, dark_a)
+    style.configure("HeaderBadge.TLabel", background=accent, foreground=ink)
+    style.configure("TLabelframe.Label", foreground=ink)
+    style.map("TNotebook.Tab", foreground=[("selected", ink), ("active", ink)])
+
+
+def _rounded_photo(root, fill: str, outline, radius: int, behind: str = "#ffffff"):
+    """Köşeleri yuvarlak, kenarları yumuşatılmış küçük bir resim (9 parçalı düğme zemini için).
+
+    Resim saydam değildir: köşelerin dışı `behind` rengiyle doldurulur. Saydam resimler bazı
+    ekran sunucularında çok yavaş çizildiği için arka plan rengi resme işlenir.
+    """
+    from PIL import Image, ImageDraw, ImageTk
+
+    scale = 4
+    size = (radius * 2 + 3) * scale
+    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle(
+        (0, 0, size - 1, size - 1),
+        radius=radius * scale,
+        fill=fill,
+        outline=outline or fill,
+        width=scale if outline else 0,
+    )
+    image = image.resize((size // scale, size // scale), Image.LANCZOS)
+    opaque = Image.new("RGB", image.size, behind)
+    opaque.paste(image, mask=image.split()[3])
+    return ImageTk.PhotoImage(opaque, master=root)
+
+
+def _apply_rounded_buttons(root, style) -> bool:
+    """Bütün düğme stillerine yuvarlak köşeli zemin verir. Yapılamazsa (Pillow/Tk yoksa) düz kalır."""
+    global _rounded_generation
+    if not hasattr(style, "element_create") or not hasattr(root, "tk"):
+        return False
+    try:
+        _rounded_generation += 1
+        images = []
+        for name in BUTTON_STYLES:
+            normal = style.lookup(name, "background") or style.lookup("TButton", "background")
+            if not normal:
+                continue
+            hover = style.lookup(name, "background", ["active"]) or normal
+            pressed = style.lookup(name, "background", ["pressed"]) or hover
+            border = style.lookup(name, "bordercolor") or None
+            if not border or str(style.lookup(name, "borderwidth")) in ("", "0"):
+                border = None
+            focus = style.lookup("TEntry", "bordercolor", ["focus"]) or BORDER_FOCUS
+            behind = {"header": BG_HEADER, "dark": BG_LABEL_NAVY}.get(BUTTON_BEHIND.get(name), BG_CARD)
+            edge = str(border) if border else None
+            pics = [
+                _rounded_photo(root, str(normal), edge, BUTTON_RADIUS, behind),
+                _rounded_photo(root, str(hover), edge, BUTTON_RADIUS, behind),
+                _rounded_photo(root, str(pressed), None, BUTTON_RADIUS, behind),
+                _rounded_photo(root, str(normal), str(focus), BUTTON_RADIUS, behind),
+            ]
+            images.extend(pics)
+            element = f"Round{_rounded_generation}.{name}.bg"
+            style.element_create(
+                element, "image", pics[0],
+                ("pressed", pics[2]), ("active", pics[1]), ("focus", pics[3]),
+                border=BUTTON_RADIUS, padding=0, sticky="nsew",
+            )
+            style.layout(
+                name,
+                [(element, {"sticky": "nsew", "children": [
+                    ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]})
+                ]})],
+            )
+            # Düğmenin kendi (köşeli) zemini bulunduğu kartın rengine çekilir; renk artık resimden gelir
+            style.configure(name, anchor="center", background=behind, relief="flat", borderwidth=0)
+            style.map(name, background=[("pressed", behind), ("active", behind)])
+        # Resimler çöp toplanmasın diye pencereye bağlanır (eski temanınkiler de tutulur)
+        kept = getattr(root, "_rounded_button_images", [])
+        root._rounded_button_images = (kept + images)[-600:]
+        return True
+    except Exception:
+        return False
+
+
+def _apply_rounded_cards(root, style) -> bool:
+    """Kartlara (bölüm çerçeveleri ve tek satırlık şeritler) yuvarlak köşe verir."""
+    if not hasattr(style, "element_create") or not hasattr(root, "tk"):
+        return False
+    try:
+        gen = _rounded_generation
+        card = _rounded_photo(root, BG_CARD, BORDER_LIGHT, CARD_RADIUS, BG_APP)
+        dark = _rounded_photo(root, BG_LABEL_NAVY, None, CARD_RADIUS, BG_APP)
+        root._rounded_button_images = getattr(root, "_rounded_button_images", []) + [card, dark]
+        for element, image in ((f"Round{gen}.card", card), (f"Round{gen}.darkcard", dark)):
+            style.element_create(element, "image", image, border=CARD_RADIUS, padding=2, sticky="nsew")
+        style.layout("RoundCard.TFrame", [(f"Round{gen}.card", {"sticky": "nsew"})])
+        style.configure("RoundCard.TFrame", background=BG_APP)
+        # Bölüm başlığı kartın üstünde durur; kartın köşelerinde uygulama zemini görünür
+        for name, element in (("TLabelframe", f"Round{gen}.card"), ("Dark.TLabelframe", f"Round{gen}.darkcard")):
+            style.layout(name, [(element, {"sticky": "nsew"})])
+            style.configure(name, background=BG_APP, labeloutside=True, labelmargins=(8, 2, 0, 3), borderwidth=0, relief="flat")
+            style.configure(name + ".Label", background=BG_APP, foreground=TEXT_PRIMARY, font=(FONT_FAMILY, 10, "bold"))
+        return True
+    except Exception:
+        return False
