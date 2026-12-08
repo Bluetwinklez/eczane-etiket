@@ -101,3 +101,7 @@ credentials.local.json
 # Playwright yerel test ciktilari
 web/test-results/
 web/playwright-report/
+
+# Kurulum sihirbazı derleme çıktıları
+/paket/
+/cikti/

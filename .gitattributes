@@ -5,3 +5,6 @@
 *.ico binary
 render.yaml text eol=lf
 docs/STORE_LISTING.md text eol=lf
+*.bmp binary
+*.iss text eol=crlf
+kurulum/sihirbaz/bilgi.txt text eol=crlf

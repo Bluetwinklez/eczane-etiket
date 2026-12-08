@@ -100,6 +100,22 @@ Bu tablo teknik bir özettir, hukuki görüş değildir; KVKK yükümlülükleri
 
 Eczam web programı bilgisayarınızda çalışır; tarayıcıdan ve aynı ağdaki telefondan (Eczam Mobil) kullanılır. Veriler yalnızca bu bilgisayarda tutulur.
 
+### Kurulum sihirbazı (önerilen)
+
+**[Sürümler sayfasından](https://github.com/Bluetwinklez/eczane-etiket/releases/latest) `Eczam-Kurulum.exe` dosyasını indirip çift tıklayın.** Tek dosya; içinde Eczam Programı, Eczane Etiket ve gereken her şey vardır.
+
+- İnternet, Node.js, Python ya da Git gerekmez. Yönetici yetkisi istemez.
+- Sihirbaz hangi programların kurulacağını, masaüstü kısayollarını ve sunucunun bilgisayar açılınca başlamasını sorar.
+- Daha önce kurduysanız üzerine kurun: veritabanı (`web\data`), yedekler ve ayarlar (`web\.env`) korunur.
+- Eski yöntemle (aşağıdaki PowerShell betiği) kurulmuş bir Eczam varsa sihirbaz verilerinizi yeni kuruluma taşımayı önerir; eski klasörü silmez.
+- Kaldırırken verileriniz size sorulmadan silinmez.
+- Güncelleme: Başlat menüsündeki **Eczam Güncelle** indirme sayfasını açar; yeni `Eczam-Kurulum.exe` dosyasını çalıştırmanız yeterlidir.
+- Windows "bilinmeyen yayıncı" uyarısı gösterebilir (dosya dijital olarak imzalı değildir): **Ek bilgi → Yine de çalıştır**. İndirdiğiniz dosyanın SHA-256 özetini aynı sayfadaki `.sha256` dosyasıyla karşılaştırabilirsiniz.
+
+Kurulum dosyası her derlemede GitHub'ın Windows makinesinde gerçekten kurulup denenir (kurulum, sunucunun açılması, üzerine kurulum, kaldırma, veri taşıma). Kendiniz derlemek için: `kurulum\sihirbaz\paket-hazirla.ps1`, ardından Inno Setup ile `kurulum\sihirbaz\eczam.iss`.
+
+### PowerShell betiğiyle kurulum (geliştiriciler için)
+
 **Kurulum (bir kez):** Başlat menüsünde **PowerShell** açın, aşağıdaki iki satırı yapıştırıp Enter'a basın:
 
 ```powershell
