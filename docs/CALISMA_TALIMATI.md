@@ -85,7 +85,9 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 
 - **Reçete Kontrol, adım d (çapraz satış):** `capraz_satis_kurallari` (öner/kaçın; tetik: tanı, etken madde, şikâyet, kronik hastalık), `/api/capraz-satis` (oneri, secenekler, kurallar). Yalnızca katalogdaki reçetesiz ürünler önerilir; kaçınma kuralları ve `etkilesimler` ürünü "kaçınılacak" listesine alır. Reçete sonucunda öneriler, Reçete Kontrol'de "Reçetesiz müşteri için öneri" formu ve kural ekranı. 16 hazır kural "doğrulanmadı".
 
-Sıradaki: Alış Faturaları f'nin kalanı (telefon uygulamasında küçük resim, görüntüleyici ve PDF); Stok Analizi fikirleri; Reçete Kontrol f (yalnızca canlı Medula ile, anahtarın arkasında).
+- **Alış Faturaları, adım f (tamam):** telefon uygulamasının "Fatura Tara" ekranında PDF yükleme (pdf.js, en fazla 6 sayfa), son faturalarda küçük resim ve dokununca tam ekran görüntüleyici (sayfa, büyüt, döndür). `sw.js` önbelleği v50.
+
+Sıradaki: Stok Analizi fikirleri (analizden sipariş taslağı, geçen yılla karşılaştırma, kategori/tedarikçi görünümü, haftalık bildirim, ana sayfa satırı); Reçete Kontrol f (yalnızca canlı Medula ile, anahtarın arkasında).
 
 ## 9. Bu bilgisayardan da çalışılıyor
 

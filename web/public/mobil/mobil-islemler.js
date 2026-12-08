@@ -997,6 +997,81 @@ window.EczamEklenti = (M) => {
     }
   }
 
+  // PDF fatura: sayfalar telefonda pdf.js ile resme cevrilir (web paneliyle ayni kutuphane, sunucudan /pdf/)
+  let pdfKutuphanesi = null;
+  async function pdfSayfalari(dosya, enFazla) {
+    if (!pdfKutuphanesi) {
+      pdfKutuphanesi = await import(new URL('/pdf/pdf.min.mjs', location.href).href);
+      pdfKutuphanesi.GlobalWorkerOptions.workerSrc = new URL('/pdf/pdf.worker.min.mjs', location.href).href;
+    }
+    const belge = await pdfKutuphanesi.getDocument({ data: new Uint8Array(await dosya.arrayBuffer()), isEvalSupported: false }).promise;
+    const sayfalar = [];
+    try {
+      for (let n = 1; n <= Math.min(belge.numPages, enFazla); n++) {
+        const sayfa = await belge.getPage(n);
+        const ham = sayfa.getViewport({ scale: 1 });
+        const viewport = sayfa.getViewport({ scale: Math.min(3, 1800 / Math.max(ham.width, ham.height)) });
+        const c = document.createElement('canvas');
+        c.width = Math.round(viewport.width);
+        c.height = Math.round(viewport.height);
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, c.width, c.height);
+        await sayfa.render({ canvasContext: g, viewport }).promise;
+        sayfalar.push(c.toDataURL('image/jpeg', 0.85));
+      }
+      return { sayfalar, toplam: belge.numPages };
+    } finally {
+      belge.destroy();
+    }
+  }
+
+  // Taranan fatura goruntuleyicisi: tam ekran, sayfa degistir, buyut (genislik; scale() kullanilmaz), dondur
+  function faturaGoruntule(f) {
+    document.querySelector('.ft-gorucu')?.remove();
+    let sayfa = 1;
+    let aci = 0;
+    let buyuk = false;
+    const kok = document.createElement('div');
+    kok.className = 'ft-gorucu';
+    kok.setAttribute('role', 'dialog');
+    kok.setAttribute('aria-modal', 'true');
+    kok.innerHTML = `
+      <div class="ft-gorucu-ust"><b>${esc(f.tedarikci_ad || 'Fatura')}${f.fatura_no ? ' · ' + esc(f.fatura_no) : ''}</b><button type="button" data-g="kapat" aria-label="Kapat">✕</button></div>
+      <div class="ft-gorucu-alan"><img alt="Fatura sayfası" /></div>
+      <div class="ft-gorucu-alt">
+        <button type="button" data-g="geri" aria-label="Önceki sayfa">◀</button>
+        <span class="ft-gorucu-sayfa"></span>
+        <button type="button" data-g="ileri" aria-label="Sonraki sayfa">▶</button>
+        <button type="button" data-g="buyut" aria-label="Büyüt">🔍</button>
+        <button type="button" data-g="dondur" aria-label="Döndür">⟳</button>
+      </div>`;
+    const img = kok.querySelector('img');
+    const ciz = () => {
+      img.src = `/api/faturalar/${f.id}/sayfa/${sayfa}?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}`;
+      img.style.transform = aci ? `rotate(${aci}deg)` : '';
+      img.classList.toggle('buyuk', buyuk);
+      kok.querySelector('.ft-gorucu-sayfa').textContent = `Sayfa ${sayfa} / ${f.sayfa_sayisi}`;
+      kok.querySelector('[data-g=geri]').disabled = sayfa <= 1;
+      kok.querySelector('[data-g=ileri]').disabled = sayfa >= f.sayfa_sayisi;
+    };
+    kok.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-g]');
+      if (!b) return;
+      const g = b.dataset.g;
+      if (g === 'kapat') return kok.remove();
+      if (g === 'geri' && sayfa > 1) sayfa--;
+      if (g === 'ileri' && sayfa < f.sayfa_sayisi) sayfa++;
+      if (g === 'geri' || g === 'ileri') aci = 0;
+      if (g === 'buyut') buyuk = !buyuk;
+      if (g === 'dondur') aci = (aci + 90) % 360;
+      ciz();
+    });
+    document.body.appendChild(kok);
+    ciz();
+    kok.querySelector('[data-g=kapat]').focus();
+  }
+
   async function faturaTaraEkrani() {
     if (!yonetici()) return cerceve('Fatura Tara', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
     kamerayiKapat();
@@ -1008,6 +1083,7 @@ window.EczamEklenti = (M) => {
        <div style="display:flex;gap:10px;margin:12px 0">
          <label class="hap" style="flex:1;text-align:center;background:var(--ana);color:#fff">📷 Sayfa çek<input id="ft-foto" type="file" accept="image/*" capture="environment" hidden /></label>
          <label class="hap" style="flex:1;text-align:center">🖼 Galeriden<input id="ft-galeri" type="file" accept="image/*" multiple hidden /></label>
+         <label class="hap" style="flex:1;text-align:center">📄 PDF<input id="ft-pdf" type="file" accept="application/pdf" hidden /></label>
        </div>
        <div id="ft-qr"></div>
        <div class="kamera kapali" id="ft-kamera" hidden></div>
@@ -1069,6 +1145,22 @@ window.EczamEklenti = (M) => {
     };
     $('#ft-foto').addEventListener('change', (e) => ekle(e.target.files).then(() => (e.target.value = '')));
     $('#ft-galeri').addEventListener('change', (e) => ekle(e.target.files).then(() => (e.target.value = '')));
+    $('#ft-pdf').addEventListener('change', async (e) => {
+      const d = e.target.files[0];
+      e.target.value = '';
+      if (!d) return;
+      const kalan = 6 - fatura.sayfalar.length;
+      if (kalan <= 0) return toast('En fazla 6 sayfa');
+      toast('PDF sayfaları hazırlanıyor…');
+      try {
+        const r = await pdfSayfalari(d, kalan);
+        fatura.sayfalar.push(...r.sayfalar);
+        if (r.toplam > r.sayfalar.length) toast(`PDF'in ilk ${r.sayfalar.length} sayfası eklendi (en fazla 6 sayfa)`);
+      } catch {
+        toast('PDF açılamadı');
+      }
+      sayfalarCiz();
+    });
     $('#ft-gonder').addEventListener('click', async (e) => {
       const b = e.target;
       b.disabled = true;
@@ -1101,11 +1193,17 @@ window.EczamEklenti = (M) => {
           ? listeKart(
               liste
                 .map(
-                  (f) => `<div class="satir"><div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${tarihKisa(f.tarih || f.olusturma)} · ${f.kalem_sayisi} kalem${f.toplam !== null ? ` · ${tl(f.toplam)}` : ''}</small></div><span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span></div>`
+                  (f) => `<div class="satir"${f.sayfa_sayisi ? ` data-fatura="${f.id}" role="button" tabindex="0" style="cursor:pointer"` : ''}>${f.sayfa_sayisi ? `<img class="ft-kucuk" src="/api/faturalar/${f.id}/sayfa/1?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}" alt="" loading="lazy" />` : ''}<div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${tarihKisa(f.tarih || f.olusturma)} · ${f.kalem_sayisi} kalem${f.toplam !== null ? ` · ${tl(f.toplam)}` : ''}${f.mal_kabul_id ? ' · stokta' : ''}</small></div><span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span></div>`
                 )
                 .join('')
             )
           : bos('Henüz fatura yok');
+        // Kucuk resme dokununca fatura buyuk acilir
+        kutu.querySelectorAll('[data-fatura]').forEach((el) => {
+          const ac = () => faturaGoruntule(liste.find((f) => f.id === Number(el.dataset.fatura)));
+          el.addEventListener('click', ac);
+          el.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), ac()));
+        });
         if (liste.some((f) => f.durum === 'okunuyor')) setTimeout(sonCiz, 4000);
       } catch (err) {
         kutu.innerHTML = hataKutusu(err);
