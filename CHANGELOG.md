@@ -5,6 +5,11 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.2]
+
+- **Etikette Türkçe büyük harf:** kullanım şekli, tanı şeridi ve eczane adı büyütülürken "i" harfi noktasız basılıyordu ("GÜNDE IKI KEZ", "ENFEKSIYONU", "ŞIFA ECZANESI"). Artık "GÜNDE İKİ KEZ", "ENFEKSİYONU", "ŞİFA ECZANESİ". Önizleme, teslim fişi, gün sonu özeti ve hasta mesajı da düzeldi. Etiket dili İngilizce ya da Almanca seçilmişse o dilin kuralı uygulanır.
+- **Aramalar:** hasta ve stok aramasında büyük/küçük ve Türkçe harf farkı gözetilmez; "ışık" yazınca "IŞIK YILDIZ", "ali celik" yazınca "ALİ ÇELİK" bulunur. Aynı hasta iki farklı yazımla iki ayrı kişi sayılmaz.
+
 ## [1.14.1]
 
 - **Ayarlar penceresi:** başlığı "Etiket Programı Ayarları" oldu (eczane programıyla karışıyordu). Sekme adları kısaldı, dar pencerede yarım kesilmiyor. Yazıların arkasındaki farklı renkli kutular gitti. "Kapat" düğmesi pencere kısa kalsa da görünür. Özet sekmesi kaydırılabilir. Pencere ekran boyutuna göre açılır.

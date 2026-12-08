@@ -9,6 +9,8 @@ Eczanenin hastasına tek tıkla gönderebileceği:
 
 from typing import List
 
+from .metin import tr_upper
+
 
 def generate_patient_whatsapp_summary(
     patient_name: str,
@@ -20,7 +22,7 @@ def generate_patient_whatsapp_summary(
     p_title = patient_name.strip() if patient_name else "Değerli Hastamız"
 
     lines = [
-        f"🏥 *{pharmacy_name.upper()}*",
+        f"🏥 *{tr_upper(pharmacy_name)}*",
         f"Sayın *{p_title}*, reçetenizdeki ilaçların doğru ve güvenli kullanım bilgileri aşağıda yer almaktadır:\n",
     ]
 

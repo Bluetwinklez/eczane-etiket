@@ -27,6 +27,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
+from .metin import tr_upper
+
 BANNER_COLOR = (0.10, 0.16, 0.30)  # koyu lacivert
 WHITE = (1, 1, 1)
 BLACK = (0, 0, 0)
@@ -136,7 +138,7 @@ def _vurgula_doz_zamani(text: str) -> str:
     for w in words:
         stripped = w.strip(",.;:")
         if stripped.casefold() in DOZ_ZAMANI_KELIMELERI:
-            out.append(w.upper())
+            out.append(tr_upper(w))
         else:
             out.append(w)
     return " ".join(out)
@@ -171,7 +173,7 @@ def _draw_banner(c: canvas.Canvas, x: float, y: float, width: float, height: flo
     c.setFillColorRGB(*BANNER_COLOR)
     c.rect(x, y, width, height, fill=1, stroke=0)
     c.setFillColorRGB(*WHITE)
-    display_text = text.upper()
+    display_text = tr_upper(text)
     while c.stringWidth(display_text, FONT_BOLD, font_size) > width - 4 * mm and font_size > 4:
         font_size -= 0.5
     # En küçük yazıda da sığmıyorsa kesilir; iki yandan kırpılmış yarım harfler basılmaz
@@ -296,7 +298,7 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
 
     # Ana talimat (kalın, büyük, vurgulu) — "NASIL kullanılır"; gerekirse sığana kadar küçültülür
     if entry.instructions:
-        instr = _vurgula_doz_zamani(entry.instructions.upper())
+        instr = _vurgula_doz_zamani(tr_upper(entry.instructions))
         font_size = 5.8
         while font_size > 4:
             lines = _wrap_text(c, instr, FONT_BOLD, font_size, w - pad * 2)
@@ -570,7 +572,7 @@ def build_patient_schedule_pdf(
 
     c.setFillColorRGB(*WHITE)
     c.setFont(FONT_BOLD, 13)
-    header_title = f"{pharmacy_name.upper()} — HASTA İLAÇ KULLANIM ÇİZELGESİ"
+    header_title = f"{tr_upper(pharmacy_name)} — HASTA İLAÇ KULLANIM ÇİZELGESİ"
     c.drawCentredString(margin + usable_w / 2.0, cursor_y - 10 * mm, header_title)
     cursor_y -= (banner_h + 2 * mm)
 
@@ -582,7 +584,7 @@ def build_patient_schedule_pdf(
 
     c.setFillColorRGB(0.08, 0.20, 0.40)
     c.setFont(FONT_BOLD, 10)
-    display_patient = patient_name.strip().upper() if patient_name else "SAYIN HASTAMIZ"
+    display_patient = tr_upper(patient_name.strip()) if patient_name else "SAYIN HASTAMIZ"
     c.drawString(margin + 4 * mm, cursor_y - 5.5 * mm, f"HASTA: {display_patient}")
 
     c.setFont(FONT_REGULAR, 8.5)

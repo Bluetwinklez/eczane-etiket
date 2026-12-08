@@ -5,6 +5,7 @@ import datetime as _dt
 from typing import Optional
 
 from .jsonutil import read_json, write_json
+from .metin import tr_fold
 from .paths import HISTORY_FILE
 
 
@@ -55,11 +56,11 @@ def load_history(date_from: Optional[str] = None, date_to: Optional[str] = None)
 
 def search_by_patient(patient_name: str) -> list:
     """Hasta adına göre (alt dize, büyük/küçük harf duyarsız) geçmiş arar."""
-    query = patient_name.strip().casefold()
+    query = tr_fold(patient_name)
     if not query:
         return []
     history = _records()
-    matches = [r for r in history if query in (r.get("patient_name") or "").casefold()]
+    matches = [r for r in history if query in tr_fold(r.get("patient_name"))]
     return list(reversed(matches))
 
 
@@ -101,8 +102,8 @@ def get_recent_patients(limit: int = 50) -> list[str]:
     seen = set()
     for record in reversed(history):
         name = (record.get("patient_name") or "").strip()
-        if name and name.casefold() not in seen:
-            seen.add(name.casefold())
+        if name and tr_fold(name) not in seen:
+            seen.add(tr_fold(name))
             patients.append(name)
             if len(patients) >= limit:
                 break

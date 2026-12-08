@@ -39,6 +39,7 @@ from . import (
     z_report,
 )
 from .label_pdf import LabelEntry, build_label_pdf, drug_header, format_label_footer, get_system_printers, print_pdf
+from .metin import tr_upper
 from .toast import show_toast
 
 RIGHT_PANEL_WIDTH = 400  # önizleme ve geçmiş sütunu
@@ -1838,7 +1839,7 @@ class App(tk.Tk):
 
         if entry.kullanim_amaci_tani:
             # Renkli şerit yalnızca yazının satırını kaplar; ardındaki boş satır renksizdir
-            widget.insert("end", f"  {entry.kullanim_amaci_tani.upper()}  \n", "banner")
+            widget.insert("end", f"  {tr_upper(entry.kullanim_amaci_tani)}  \n", "banner")
             widget.insert("end", "\n", "small_date")
 
         if entry.warning_tags:
@@ -1846,7 +1847,7 @@ class App(tk.Tk):
             widget.insert("end", "\n", "small_date")
 
         if entry.instructions:
-            widget.insert("end", f"{entry.instructions.upper()}\n\n", "instructions_bold")
+            widget.insert("end", f"{tr_upper(entry.instructions)}\n\n", "instructions_bold")
 
 
         if entry.detail_note:

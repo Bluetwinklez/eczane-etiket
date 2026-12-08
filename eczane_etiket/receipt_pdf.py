@@ -18,6 +18,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
+from .metin import tr_upper
+
 _FONTS_DIR = os.path.join(os.path.dirname(__file__), "fonts")
 FONT_REGULAR = "Helvetica"
 FONT_BOLD = "Helvetica-Bold"
@@ -206,7 +208,7 @@ def _build_thermal_receipt(filename, pharmacy_name, phone, items, patient_name, 
     y = height - 8 * mm
 
     c.setFont(FONT_BOLD, 12)
-    c.drawCentredString(width / 2, y, fit_text(pharmacy_name.upper(), FONT_BOLD, 12, printable))
+    c.drawCentredString(width / 2, y, fit_text(tr_upper(pharmacy_name), FONT_BOLD, 12, printable))
     y -= 4.5 * mm
     if phone:
         c.setFont(FONT_REGULAR, 8)
@@ -229,7 +231,7 @@ def _build_thermal_receipt(filename, pharmacy_name, phone, items, patient_name, 
     y -= _T_LINE
     if patient_name:
         c.setFont(FONT_BOLD, 7.5)
-        c.drawString(margin, y, fit_text(f"Hasta : {patient_name.upper()}", FONT_BOLD, 7.5, printable))
+        c.drawString(margin, y, fit_text(f"Hasta : {tr_upper(patient_name)}", FONT_BOLD, 7.5, printable))
         y -= _T_LINE
     if staff_name:
         c.setFont(FONT_REGULAR, 7.5)
@@ -325,7 +327,7 @@ def _build_a4_receipt(filename, pharmacy_name, phone, items, patient_name, rcp_i
         c.rect(0, h - 30 * mm, w, 30 * mm, fill=1, stroke=0)
         c.setFillColorRGB(1, 1, 1)
         c.setFont(FONT_BOLD, 18)
-        c.drawString(left, h - 16 * mm, fit_text(pharmacy_name.upper(), FONT_BOLD, 18, w - 110 * mm))
+        c.drawString(left, h - 16 * mm, fit_text(tr_upper(pharmacy_name), FONT_BOLD, 18, w - 110 * mm))
         c.setFont(FONT_REGULAR, 10)
         sub = "İlaç Teslim Fişi" if not phone else f"Tel: {phone}   |   İlaç Teslim Fişi"
         c.drawString(left, h - 23 * mm, fit_text(sub, FONT_REGULAR, 10, w - 110 * mm))
@@ -338,7 +340,7 @@ def _build_a4_receipt(filename, pharmacy_name, phone, items, patient_name, rcp_i
             c.roundRect(left, y - 14 * mm, w - 40 * mm, 18 * mm, 3 * mm, fill=1, stroke=0)
             c.setFillColorRGB(0.1, 0.15, 0.25)
             c.setFont(FONT_BOLD, 11)
-            patient = patient_name.upper() if patient_name else "(belirtilmemiş)"
+            patient = tr_upper(patient_name) if patient_name else "(belirtilmemiş)"
             c.drawString(left + 5 * mm, y - 3 * mm, fit_text(f"Hasta: {patient}", FONT_BOLD, 11, w - 50 * mm))
             c.setFont(FONT_REGULAR, 10)
             c.drawString(left + 5 * mm, y - 10 * mm, fit_text(f"Teslim eden: {staff_name or 'Eczacı'}", FONT_REGULAR, 10, w - 50 * mm))

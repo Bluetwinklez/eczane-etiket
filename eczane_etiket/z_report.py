@@ -19,6 +19,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
 from . import history, stats
+from .metin import tr_upper
 from .receipt_pdf import fit_text, money
 
 _FONTS_DIR = os.path.join(os.path.dirname(__file__), "fonts")
@@ -95,7 +96,7 @@ def build_z_report_pdf(filename: str, profile: dict, target_date: Optional[str] 
     c.rect(0, h - 32 * mm, w, 32 * mm, fill=1, stroke=0)
     c.setFillColorRGB(1, 1, 1)
     c.setFont(FONT_BOLD, 18)
-    c.drawString(left, h - 16 * mm, fit_text(pharmacy_name.upper(), FONT_BOLD, 18, w - 110 * mm))
+    c.drawString(left, h - 16 * mm, fit_text(tr_upper(pharmacy_name), FONT_BOLD, 18, w - 110 * mm))
     c.setFont(FONT_REGULAR, 10)
     sub = "GÜN SONU ÖZETİ" if not phone else f"Tel: {phone}   |   GÜN SONU ÖZETİ"
     c.drawString(left, h - 24 * mm, fit_text(sub, FONT_REGULAR, 10, w - 110 * mm))
