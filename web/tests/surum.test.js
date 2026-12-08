@@ -89,7 +89,11 @@ test('sihirbaz: eski etiket paketi, eksik özet, ön sürüm ve bozuk yanıt yan
 
 test('sihirbaz: etiketsiz deneme kopyası ağ isteği veya eski sürüme dönüş önermez', async () => {
   let cagrildi = false;
-  const x = await guncellemeKontrol(async () => { cagrildi = true; }, { ...SIHIRBAZ, etiket: null });
+  const k = klasor(JSON.stringify({ commit: COMMIT, kurulum: 'sihirbaz', etiket: '1.7.0', yayinEtiketi: null }));
+  const yerel = kurulumBilgisi(k);
+  assert.equal(yerel.kurulum, 'sihirbaz');
+  assert.equal(yerel.etiket, null);
+  const x = await guncellemeKontrol(async () => { cagrildi = true; }, yerel);
   assert.equal(cagrildi, false);
   assert.equal(x.durum, 'bilinmiyor');
 });
