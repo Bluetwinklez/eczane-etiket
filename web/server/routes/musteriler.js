@@ -139,12 +139,15 @@ router.post('/:id/dogum-gunu-mesaji', async (req, res) => {
 // Sadakat puani ayarlari (herkes okur, yalnizca admin degistirir)
 router.get('/sadakat/ayarlar', (req, res) => res.json(sadakat.ayarlar()));
 router.put('/sadakat/ayarlar', requireRole('admin'), (req, res) => {
-  const kazanim = Number(req.body.kazanim_orani);
-  const deger = Number(req.body.puan_degeri);
+  const { kazanim_orani, puan_degeri, aktif = true } = req.body;
+  const sayi = (v) => typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : NaN;
+  const kazanim = sayi(kazanim_orani);
+  const deger = sayi(puan_degeri);
   if (!(kazanim >= 0 && kazanim <= 100) || !(deger > 0 && deger <= 10)) {
     return res.status(400).json({ error: 'Kazanım oranı 0-100, puan değeri 0-10 TL arasında olmalı' });
   }
-  res.json(sadakat.ayarlariKaydet({ kazanim_orani: kazanim, puan_degeri: deger, aktif: req.body.aktif !== false }));
+  if (typeof aktif !== 'boolean') return res.status(400).json({ error: 'Sadakat durumu geçersiz' });
+  res.json(sadakat.ayarlariKaydet({ kazanim_orani: kazanim, puan_degeri: deger, aktif }));
 });
 
 // Hasta ilac kullanim karti: son `gun` gunde alinan ilaclar, son kullanim talimati,

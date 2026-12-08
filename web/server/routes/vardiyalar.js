@@ -132,9 +132,11 @@ router.post('/notlar', (req, res) => {
 });
 
 router.put('/notlar/:id', (req, res) => {
+  const { tamamlandi } = req.body;
+  if (typeof tamamlandi !== 'boolean') return res.status(400).json({ error: 'Not durumu geçersiz' });
   const info = db
     .prepare('UPDATE vardiya_notlari SET tamamlandi = ? WHERE id = ? AND sube_id = ?')
-    .run(req.body.tamamlandi ? 1 : 0, req.params.id, req.user.sube_id);
+    .run(tamamlandi ? 1 : 0, req.params.id, req.user.sube_id);
   if (!info.changes) return res.status(404).json({ error: 'Not bulunamadı' });
   res.json(db.prepare('SELECT * FROM vardiya_notlari WHERE id = ?').get(req.params.id));
 });

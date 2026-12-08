@@ -1,0 +1,118 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { sunucuBaslat, girisliIstemci } = require('./helpers');
+
+let sunucu;
+let admin;
+
+before(async () => {
+  sunucu = await sunucuBaslat();
+  admin = await girisliIstemci(sunucu.base, 'admin');
+});
+after(() => sunucu.kapat());
+
+function gecersiz(yanit, mesaj) {
+  assert.equal(yanit.status, 400, JSON.stringify(yanit.data));
+  assert.match(yanit.data.error, mesaj);
+}
+
+test('ürün isteğinde açıkça gönderilen sıfır veya mantıksal değer adede dönüşmez', async () => {
+  const istek = { musteri_adi: 'Deneme Müşteri', urun_adi: 'Deneme Ürün' };
+  for (const adet of [0, true, [2], '', null]) {
+    gecersiz(await admin.post('/api/istekler', { ...istek, adet }), /adet/i);
+  }
+  const olusan = await admin.post('/api/istekler', istek);
+  assert.equal(olusan.status, 201);
+  assert.equal(olusan.data.adet, 1);
+});
+
+test('stok sayımında yanlış türdeki veya boşluklardan oluşan adet kaydedilmez', async () => {
+  const sayim = await admin.post('/api/sayimlar', {});
+  assert.equal(sayim.status, 201);
+  const yol = `/api/sayimlar/${sayim.data.id}/kalemler`;
+  for (const sayilan of [true, [2], '   ']) {
+    gecersiz(await admin.put(yol, { ilac_id: 1, sayilan }), /adet/i);
+  }
+  for (const ilac_id of [true, [1]]) {
+    gecersiz(await admin.put(yol, { ilac_id, sayilan: 1 }), /ürün/i);
+  }
+  const sifir = await admin.put(yol, { ilac_id: 1, sayilan: 0 });
+  assert.equal(sifir.status, 200);
+  assert.equal(sifir.data.sayilan, 0);
+  assert.equal((await admin.put(yol, { ilac_id: 1, sayilan: '' })).data.sayilan, null);
+});
+
+test('tedarikçi vadesi boş veya mantıksal değerle değiştirilmez', async () => {
+  const tedarikci = { firma_adi: 'Deneme Deposu' };
+  const yeni = await admin.post('/api/tedarikciler', tedarikci);
+  assert.equal(yeni.status, 201);
+  assert.equal(yeni.data.vade_gun, 30);
+  const yol = `/api/tedarikciler/${yeni.data.id}`;
+  for (const vade_gun of [true, [2], '', null]) {
+    const girdi = { ...tedarikci, vade_gun };
+    gecersiz(await admin.post('/api/tedarikciler', girdi), /vade/i);
+    gecersiz(await admin.put(yol, girdi), /vade/i);
+  }
+  assert.equal((await admin.get(yol)).data.vade_gun, 30);
+  assert.equal((await admin.put(yol, { ...tedarikci, vade_gun: 0 })).data.vade_gun, 0);
+});
+
+test('sadakat ayarlarında yanlış türler oran, puan veya etkinlik durumuna dönüşmez', async () => {
+  const yol = '/api/musteriler/sadakat/ayarlar';
+  const ayar = { kazanim_orani: 0, puan_degeri: 0.5, aktif: false };
+  const kayit = await admin.put(yol, ayar);
+  assert.equal(kayit.status, 200);
+  for (const [alan, deger, mesaj] of [
+    ['kazanim_orani', null, /oran/i], ['kazanim_orani', '', /oran/i],
+    ['puan_degeri', true, /puan/i], ['puan_degeri', [2], /puan/i],
+    ['aktif', 'hayır', /durum/i], ['aktif', 0, /durum/i]
+  ]) {
+    gecersiz(await admin.put(yol, { ...ayar, [alan]: deger }), mesaj);
+  }
+  assert.deepEqual((await admin.get(yol)).data, kayit.data);
+});
+
+test('vardiya notu yalnızca açık tamamlandı veya tamamlanmadı seçimiyle değişir', async () => {
+  const not = await admin.post('/api/vardiyalar/notlar', { metin: 'Rafı kontrol et' });
+  assert.equal(not.status, 201);
+  const yol = `/api/vardiyalar/notlar/${not.data.id}`;
+  for (const tamamlandi of ['hayır', {}, 1, null, undefined]) {
+    gecersiz(await admin.put(yol, { tamamlandi }), /durum/i);
+  }
+  assert.equal((await admin.put(yol, { tamamlandi: true })).data.tamamlandi, 1);
+  assert.equal((await admin.put(yol, { tamamlandi: false })).data.tamamlandi, 0);
+});
+
+test('dolap sıcaklığında mantıksal değer veya dizi ölçüm olarak kaydedilmez', async () => {
+  const yol = '/api/kalite/sicaklik';
+  for (const sicaklik of [true, [4], '   ']) {
+    gecersiz(await admin.post(yol, { sicaklik }), /sıcaklık/i);
+  }
+  const olcum = await admin.post(yol, { sicaklik: '4.5' });
+  assert.equal(olcum.status, 201);
+  assert.equal(olcum.data.sicaklik, 4.5);
+});
+
+test('reçete okuma metin olmayan girdileri çözümlemez', async () => {
+  for (const metin of [{ a: 1 }, ['PAROL 500 MG'], 8699525095328, true]) {
+    gecersiz(await admin.post('/api/recete-oku', { metin }), /metni/i);
+  }
+  const okunan = await admin.post('/api/recete-oku', { metin: 'PAROL 500 MG 20 TABLET 3x1' });
+  assert.equal(okunan.status, 200);
+  assert.equal(okunan.data.kalemler.length, 1);
+});
+
+test('duyuruda yanlış türler başlığı, bitişi veya yayın kapsamını değiştirmez', async () => {
+  const yol = '/api/sistem/duyurular';
+  const duyuru = { baslik: 'Deneme Duyurusu', metin: 'Mesaj', bitis: '', tum_subeler: false, onemli: false };
+  for (const [alan, deger, mesaj] of [
+    ['baslik', { a: 1 }, /başlık/i], ['metin', ['Mesaj'], /metni/i],
+    ['bitis', 0, /bitiş/i], ['tum_subeler', 'hayır', /şube/i], ['onemli', {}, /önem/i]
+  ]) {
+    gecersiz(await admin.post(yol, { ...duyuru, [alan]: deger }), mesaj);
+  }
+  const kayit = await admin.post(yol, duyuru);
+  assert.equal(kayit.status, 201);
+  assert.equal(kayit.data.sube_id, 1);
+  assert.equal(kayit.data.bitis, null);
+});

@@ -48,7 +48,8 @@ router.get('/', (req, res) => {
 
 router.post('/', (req, res) => {
   const { musteri_id, musteri_adi, telefon, ilac_id, urun_adi, notlar } = req.body;
-  const adet = Number(req.body.adet || 1);
+  const hamAdet = req.body.adet === undefined ? 1 : req.body.adet;
+  const adet = typeof hamAdet === 'number' || typeof hamAdet === 'string' ? Number(hamAdet) : NaN;
   if (!Number.isInteger(adet) || adet < 1 || adet > 100000) return res.status(400).json({ error: 'Adet geçersiz' });
   let ilac = null;
   if (ilac_id) {

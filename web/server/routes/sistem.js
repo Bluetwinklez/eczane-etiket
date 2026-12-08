@@ -26,15 +26,19 @@ router.get('/duyurular', (req, res) => {
 });
 
 router.post('/duyurular', requireRole('admin', 'eczaci'), (req, res) => {
-  const baslik = String(req.body.baslik || '').trim();
+  const { metin, onemli = false, tum_subeler = false } = req.body;
+  const baslik = typeof req.body.baslik === 'string' ? req.body.baslik.trim() : '';
   if (!baslik) return res.status(400).json({ error: 'Başlık zorunludur' });
-  const bitis = req.body.bitis || null;
-  if (bitis && !require('../zaman').gecerliGun(bitis)) return res.status(400).json({ error: 'Bitiş tarihi geçersiz' });
+  if (metin != null && typeof metin !== 'string') return res.status(400).json({ error: 'Duyuru metni geçersiz' });
+  const bitis = req.body.bitis === '' ? null : req.body.bitis ?? null;
+  if (bitis !== null && !require('../zaman').gecerliGun(bitis)) return res.status(400).json({ error: 'Bitiş tarihi geçersiz' });
+  if (typeof onemli !== 'boolean') return res.status(400).json({ error: 'Önem seçimi geçersiz' });
+  if (typeof tum_subeler !== 'boolean') return res.status(400).json({ error: 'Şube seçimi geçersiz' });
   // Yalnizca yonetici tum subelere duyuru yapabilir
-  const subeId = req.body.tum_subeler && req.user.rol === 'admin' ? null : req.user.sube_id;
+  const subeId = tum_subeler && req.user.rol === 'admin' ? null : req.user.sube_id;
   const info = db
     .prepare('INSERT INTO duyurular (sube_id, baslik, metin, onemli, bitis, kullanici_id) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(subeId, baslik.slice(0, 120), String(req.body.metin || '').trim().slice(0, 1000) || null, req.body.onemli ? 1 : 0, bitis, req.user.id);
+    .run(subeId, baslik.slice(0, 120), metin?.trim().slice(0, 1000) || null, onemli ? 1 : 0, bitis, req.user.id);
   res.status(201).json(db.prepare('SELECT * FROM duyurular WHERE id = ?').get(info.lastInsertRowid));
 });
 

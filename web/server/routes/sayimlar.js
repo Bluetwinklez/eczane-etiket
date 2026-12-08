@@ -220,7 +220,9 @@ router.put('/:id/kalemler', (req, res) => {
   if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
   if (sayim.durum !== 'acik') return res.status(400).json({ error: 'Sayım kapanmış' });
 
-  const ilacId = Number(req.body.ilac_id);
+  const hamIlacId = req.body.ilac_id;
+  const ilacId = typeof hamIlacId === 'number' || typeof hamIlacId === 'string' ? Number(hamIlacId) : NaN;
+  if (!Number.isSafeInteger(ilacId) || ilacId <= 0) return res.status(400).json({ error: 'Ürün seçimi geçersiz' });
   const kapsam = kapsamSorgusu(sayim);
   if (!db.prepare(kapsam.sql + ' AND i.id=?').get(...kapsam.params, ilacId)) {
     return res.status(400).json({ error: 'Ürün bu sayımın kapsamında değil' });
@@ -232,7 +234,8 @@ router.put('/:id/kalemler', (req, res) => {
     db.prepare('DELETE FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?').run(sayim.id, ilacId);
     return res.json({ ilac_id: ilacId, sayilan: null });
   }
-  const miktar = Number(req.body.sayilan);
+  const sayilan = req.body.sayilan;
+  const miktar = typeof sayilan === 'number' || (typeof sayilan === 'string' && sayilan.trim() !== '') ? Number(sayilan) : NaN;
   if (!Number.isInteger(miktar) || miktar < 0) return res.status(400).json({ error: 'Sayılan adet 0 veya pozitif tam sayı olmalı' });
   // Adet kutusuna yanlislikla barkod okutulursa (13 haneli sayi) stok trilyonlara cekilmesin
   const onceki = req.body.arti ? db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?').get(sayim.id, ilacId)?.sayilan || 0 : 0;

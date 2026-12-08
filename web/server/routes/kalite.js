@@ -267,8 +267,9 @@ router.get('/sicaklik', (req, res) => {
 });
 
 router.post('/sicaklik', (req, res) => {
-  const sicaklik = Number(req.body.sicaklik);
-  if (req.body.sicaklik === '' || req.body.sicaklik == null || !Number.isFinite(sicaklik) || sicaklik < -30 || sicaklik > 50) {
+  const ham = req.body.sicaklik;
+  const sicaklik = typeof ham === 'number' || (typeof ham === 'string' && ham.trim() !== '') ? Number(ham) : NaN;
+  if (!Number.isFinite(sicaklik) || sicaklik < -30 || sicaklik > 50) {
     return res.status(400).json({ error: 'Sıcaklık -30 ile 50 °C arasında bir sayı olmalı' });
   }
   const metinMi = (v, sinir) => v == null || (typeof v === 'string' && v.length <= sinir);

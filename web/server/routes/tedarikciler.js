@@ -9,6 +9,7 @@ const TARIH = require('../zaman').GUN_DENETIMI;
 
 function vadeGunOku(deger, varsayilan) {
   if (deger === undefined) return varsayilan;
+  if (typeof deger !== 'number' && !(typeof deger === 'string' && deger.trim())) return NaN;
   const n = Number(deger);
   return Number.isInteger(n) && n >= 0 && n <= 365 ? n : NaN;
 }
