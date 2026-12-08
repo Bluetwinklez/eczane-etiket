@@ -46,9 +46,16 @@ class ApiConfig:
 
 def load_api_config() -> ApiConfig:
     raw = read_json(API_CONFIG_FILE, None)
-    if not raw:
+    if not isinstance(raw, dict) or not raw:
         return ApiConfig()
-    return ApiConfig(**raw)
+    # Bilinmeyen anahtar ya da yanlış türdeki değer ayarı bozmasın; yalnızca bilinen metin alanları alınır
+    varsayilan = ApiConfig()
+    alanlar = {}
+    for ad in asdict(varsayilan):
+        deger = raw.get(ad)
+        if isinstance(deger, str) or (deger is None and getattr(varsayilan, ad) is None):
+            alanlar[ad] = deger
+    return ApiConfig(**alanlar)
 
 
 def save_api_config(config: ApiConfig) -> None:

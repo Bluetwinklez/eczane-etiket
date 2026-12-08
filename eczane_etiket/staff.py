@@ -5,7 +5,15 @@ from .paths import STAFF_FILE
 
 
 def load_staff() -> list:
-    return read_json(STAFF_FILE, [])
+    """Yalnızca boş olmayan isimler; dosya liste değilse (bozuk ya da elle değiştirilmiş) boş liste."""
+    ham = read_json(STAFF_FILE, [])
+    if not isinstance(ham, list):
+        return []
+    sonuc = []
+    for ad in ham:
+        if isinstance(ad, str) and ad.strip() and ad.strip() not in sonuc:
+            sonuc.append(ad.strip()[:100])
+    return sonuc
 
 
 def save_staff(names: list) -> None:
