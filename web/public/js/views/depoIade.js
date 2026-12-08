@@ -91,7 +91,7 @@
         const form = e.target.closest('[data-form]');
         if (form) return formAc(Number(form.dataset.form));
         const btn = e.target.closest('.di-iade');
-        if (!btn) return;
+        if (!btn || btn.disabled) return;
         const gi = btn.dataset.g;
         const g = veri.gruplar[Number(gi)];
         const kalemler = [...container.querySelectorAll(`.di-sec[data-g="${gi}"]:checked`)].map((c) => ({
@@ -100,14 +100,19 @@
         }));
         if (!kalemler.length) return UI.toast('İade edilecek partileri seçin', 'error');
         if (!confirm(`${kalemler.length} parti ${g.tedarikci_adi} için iade edilecek ve stoktan düşülecek. Onaylıyor musunuz?`)) return;
+        btn.disabled = true;
+        let kaydedildi = false;
         try {
           const r = await Api.post('/api/depo-iade', { tedarikci_id: g.tedarikci_id, kalemler, belge_no: container.querySelector(`.di-belge[data-g="${gi}"]`).value || null });
+          kaydedildi = true;
           UI.toast(`İade kaydedildi (${UI.tl(r.toplam)})`, 'success');
           await yenile();
           await gecmisCiz();
           formAc(r.id);
         } catch (err) {
           UI.toast(err.message, 'error');
+        } finally {
+          if (!kaydedildi) btn.disabled = false;
         }
       });
       await yenile();

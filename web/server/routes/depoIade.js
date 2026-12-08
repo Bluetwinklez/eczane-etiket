@@ -4,14 +4,13 @@ const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { partiCikis } = require('../partiler');
-const { yerelSimdi, yerelGun } = require('../zaman');
+const { yerelGun } = require('../zaman');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
 // Iade adaylari ve iade kayitlari alis maliyeti icerir: kasiyer goremez
 router.use(yonetici);
 const y2 = (n) => Math.round(n * 100) / 100;
-const bugun = () => yerelSimdi().toISOString().slice(0, 10);
 
 // Partinin hangi depodan geldigi: ayni parti numarali mal kabul; yoksa urunun son mal kabulu
 function partiKaynagi(p, subeId) {
@@ -43,7 +42,7 @@ router.get('/adaylar', (req, res) => {
     .all(req.user.sube_id, sinir);
   const tedarikciler = new Map(db.prepare('SELECT id, firma_adi FROM tedarikciler').all().map((t) => [t.id, t.firma_adi]));
   const gruplar = new Map();
-  const b = bugun();
+  const b = yerelGun();
   for (const p of partiler) {
     const k = partiKaynagi(p, req.user.sube_id);
     const anahtar = k.tedarikci_id || 0;
@@ -91,14 +90,18 @@ router.post('/', yonetici, (req, res) => {
   if (tedarikciId && !db.prepare('SELECT id FROM tedarikciler WHERE id = ?').get(tedarikciId)) return res.status(404).json({ error: 'Depo bulunamadı' });
   const kalemler = Array.isArray(b.kalemler) ? b.kalemler : [];
   if (!kalemler.length) return res.status(400).json({ error: 'İade edilecek ürün seçin' });
+  if (b.belge_no != null && typeof b.belge_no !== 'string' && typeof b.belge_no !== 'number') {
+    return res.status(400).json({ error: 'Belge numarası geçersiz' });
+  }
+  const belgeNo = String(b.belge_no ?? '').trim() || null;
   const sube = req.user.sube_id;
   const hazir = [];
   for (const k of kalemler) {
     if (!k || typeof k !== 'object') return res.status(400).json({ error: 'Geçersiz kalem' });
-    const adet = Number(k.adet);
+    const adet = typeof k.adet === 'string' ? Number(k.adet) : k.adet;
     const p = db.prepare('SELECT p.*, i.ad, i.alis_fiyati FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id WHERE p.id = ? AND p.sube_id = ?').get(Number(k.parti_id), sube);
     if (!p) return res.status(404).json({ error: 'Parti bulunamadı' });
-    if (!Number.isInteger(adet) || adet < 1 || adet > p.miktar) return res.status(400).json({ error: `${p.ad}: iade adedi 1-${p.miktar} olmalı` });
+    if (!Number.isSafeInteger(adet) || adet < 1) return res.status(400).json({ error: 'Geçersiz iade adedi' });
     // Ayni parti iki satirda yazilirsa eldekinden fazla mal iade edilmis gorunur
     if (hazir.some((h) => h.p.id === p.id)) return res.status(400).json({ error: `${p.ad}: aynı parti iki kez yazılamaz` });
     const kaynak = partiKaynagi(p, sube);
@@ -110,15 +113,24 @@ router.post('/', yonetici, (req, res) => {
   const depoAdi = tedarikciId ? db.prepare('SELECT firma_adi FROM tedarikciler WHERE id = ?').get(tedarikciId).firma_adi : 'depo';
   db.exec('BEGIN IMMEDIATE');
   try {
+    if (belgeNo && db.prepare('SELECT 1 FROM depo_iadeleri WHERE sube_id = ? AND tedarikci_id IS ? AND trim(belge_no) = ?')
+      .get(sube, tedarikciId, belgeNo)) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: 'Bu iade belgesi zaten kaydedilmiş' });
+    }
     const iadeId = Number(
       db
         .prepare('INSERT INTO depo_iadeleri (sube_id, tedarikci_id, belge_no, toplam, aciklama, kullanici_id) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(sube, tedarikciId, b.belge_no || null, toplam, b.aciklama || null, req.user.id).lastInsertRowid
+        .run(sube, tedarikciId, belgeNo, toplam, b.aciklama || null, req.user.id).lastInsertRowid
     );
     const kalem = db.prepare('INSERT INTO depo_iade_kalemleri (iade_id, ilac_id, parti_id, parti_no, skt, adet, birim_maliyet) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const stokDus = db.prepare('UPDATE ilac_stok SET stok = stok - ? WHERE ilac_id = ? AND sube_id = ? AND stok >= ?');
     for (const h of hazir) {
-      partiCikis(h.p.ilac_id, sube, h.adet, h.p.id);
-      db.prepare('UPDATE ilac_stok SET stok = MAX(0, stok - ?) WHERE ilac_id = ? AND sube_id = ?').run(h.adet, h.p.ilac_id, sube);
+      const [cikis] = partiCikis(h.p.ilac_id, sube, h.adet, h.p.id);
+      if (cikis?.adet !== h.adet || !stokDus.run(h.adet, h.p.ilac_id, sube, h.adet).changes) {
+        db.exec('ROLLBACK');
+        return res.status(400).json({ error: `${h.p.ad}: iade için parti veya şube stoku yetersiz` });
+      }
       db.prepare("INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, 'cikis', ?, ?)").run(
         h.p.ilac_id, sube, h.adet, `Depoya iade (${depoAdi}) #${iadeId}${h.p.parti_no ? ' · parti ' + h.p.parti_no : ''}`
       );
@@ -129,7 +141,7 @@ router.post('/', yonetici, (req, res) => {
       db.prepare(
         `INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, odeme_sekli, aciklama, kullanici_id)
          VALUES (?, ?, 'odeme', ?, ?, ?, 'iade', ?, ?)`
-      ).run(tedarikciId, sube, toplam, b.belge_no || `IADE-${iadeId}`, bugun(), `Miadı yaklaşan ürün iadesi #${iadeId}`, req.user.id);
+      ).run(tedarikciId, sube, toplam, belgeNo || `IADE-${iadeId}`, yerelGun(), `Miadı yaklaşan ürün iadesi #${iadeId}`, req.user.id);
     }
     db.exec('COMMIT');
     res.status(201).json({ id: iadeId, toplam });

@@ -97,7 +97,9 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 
 - **Etiket programı incelemesi:** `diagnostics.py` incelendi, sorun bulunmadı. `translator.py` düzeltildi (1.14.10): doz `clinical.parse_daily_dose` ile, sözcükler `tr_fold` ile tam sözcük olarak.
 
-Sıradaki: İlaç Rehberi penceresi küçük ekranda ve her temada; her turun tam taraması.
+- **İlaç Rehberi küçük ekranda ve her temada (1.14.11, #213):** alttaki uyarı her boyutta görünür, Hesaplar sekmesi kaydırılır, küçük ekranda pencere taşmaz; tüm temalarda ekran görüntüsüyle bakıldı. Aynı PR'da `admin_panel.py`, `drug_api.py`, `stats.py`, `stock.py` düzeltmeleri ve 8 web ucunda tür denetimi.
+
+Sıradaki: transfer/emanet/depoya iade iş senaryoları (web); `pricing.py`, `z_report.py`, `receipt_pdf.py`, `backup.py` incelemesi (etiket); her turun tam taraması.
 
 ## 9. Bu bilgisayardan da çalışılıyor
 

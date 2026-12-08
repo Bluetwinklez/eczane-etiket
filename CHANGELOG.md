@@ -5,6 +5,16 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.12]
+
+- **Yedekleme:** yedek dosyası yazılırken hata olursa (disk dolu, kilitli dosya) yarım yedek kalmaz, eski yedek bozulmaz. Geri yükleme yarıda kalırsa önceki dosyalar geri konur; bozuk sıkıştırılmış arşiv anlaşılır hata verir.
+- **Z raporu ve fiş PDF'i:** PDF yazılırken hata olursa eski dosya bozulmaz. Gece yarısında alınan Z raporunda tarih ile saat birbirini tutar. Bozuk geçmiş kaydı Z raporunu çökertmez.
+- **Tutarlar:** fişte ve fiyat hesabında kuruşlar doğru yuvarlanır (10,125 TL → 10,13 TL); bozuk ya da eksi fiyat/adet eksi tutar üretmez.
+- **Eczam web paneli (kurulumla gelir):**
+  - **Transfer:** iptal edilen transfer teslim alınınca hedef şubeye stok eklenmez.
+  - **Emanet:** kısmi iade ile mahsup birlikte yapılınca iade sayısı yanlış görünmez. Yanlış partiden stok düşülmez. Aynı kapanış iki kez stok hareketi yazmaz.
+  - **Depoya iade:** aynı iade belgesi iki kez stoktan düşülüp cariye yazılamaz. Stok yetmezse iade kaydedilmez. Düğmeye iki kez basmak iki iade açmaz.
+
 ## [1.14.11]
 
 - **İlaç Rehberi küçük ekranda:** pencere en küçük boyuta (860×560) inince alttaki "bu bilgiler genel özettir" uyarısı tamamen kayboluyordu; artık her boyutta en altta görünür. Hesaplar sekmesinde çocuk dozu kartının son alanı ve sonucu kesiliyordu; sekme artık kaydırılabilir.

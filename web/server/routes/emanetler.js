@@ -9,13 +9,13 @@ const { URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
 
 const router = express.Router();
 
-function stokDegistir(ilacId, subeId, fark, aciklama, kutu) {
+function stokDegistir(ilacId, subeId, fark, aciklama, kutu, cikisPartiId) {
   db.prepare(
     `INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, ?)
      ON CONFLICT(ilac_id, sube_id) DO UPDATE SET stok = stok + excluded.stok`
   ).run(ilacId, subeId, fark);
   if (fark > 0) partiGiris(ilacId, subeId, fark, { kaynak: aciklama, parti_no: kutu?.parti_no, skt: kutu?.skt });
-  else partiCikis(ilacId, subeId, -fark);
+  else partiCikis(ilacId, subeId, -fark, cikisPartiId);
   db.prepare('INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, ?, ?, ?)').run(
     ilacId,
     subeId,
@@ -33,8 +33,8 @@ function stokYeterliMi(ilacId, subeId, adet) {
 const kayitOku = (id) => db.prepare('SELECT * FROM emanetler WHERE id = ?').get(id);
 const subeOku = (req) => req.user.rol === 'admin' && req.query.sube_id ? Number(req.query.sube_id) : req.user.sube_id;
 
-function seriHareketi(e, k, giris, kullaniciId) {
-  stokDegistir(e.ilac_id, e.sube_id, giris ? 1 : -1, `Emanet #${e.id}`, k);
+function seriHareketi(e, k, giris, kullaniciId, cikisPartiId) {
+  stokDegistir(e.ilac_id, e.sube_id, giris ? 1 : -1, `Emanet #${e.id}`, k, cikisPartiId);
   hareketYaz({ subeId: e.sube_id, tip: giris ? 'giris' : 'satis', k: { ...k, gtin: k.gtin.padStart(14, '0') },
     ilacId: e.ilac_id, kullaniciId, itsBildir: false });
 }
@@ -76,7 +76,7 @@ router.get('/', (req, res) => {
 
 router.post('/', (req, res) => {
   const { yon, karsi_eczane, telefon, ilac_id, notlar } = req.body;
-  const adet = Number(req.body.adet);
+  const adet = typeof req.body.adet === 'string' ? Number(req.body.adet) : req.body.adet;
   if (!['alinan', 'verilen'].includes(yon)) return res.status(400).json({ error: 'Yön alınan veya verilen olmalı' });
   if (typeof karsi_eczane !== 'string' || !karsi_eczane.trim() || karsi_eczane.length > 120) return res.status(400).json({ error: 'Karşı eczane adı zorunlu (en fazla 120 karakter)' });
   if ((telefon != null && !((typeof telefon === 'string' || typeof telefon === 'number') && String(telefon).length <= 40)) ||
@@ -190,9 +190,11 @@ router.put('/:id/kabul', (req, res) => {
   const durum = req.body.durum;
   if (!['kabul', 'ret'].includes(durum)) return res.status(400).json({ error: 'Kabul veya ret seçin' });
   if (!e.karsi_gln || e.durum !== 'acik') return res.status(409).json({ error: 'Bu kayıt için karşı taraf yanıtı kaydedilemez' });
-  db.prepare("UPDATE emanetler SET kabul_durumu = ?, kabul_zamani = datetime('now'), kabul_kullanici_id = ? WHERE id = ?")
-    .run(durum, req.user.id, e.id);
-  res.json(kayitOku(e.id));
+  const sonuc = db.prepare(`UPDATE emanetler SET kabul_durumu = ?, kabul_zamani = datetime('now'), kabul_kullanici_id = ?
+    WHERE id = ? AND durum = 'acik' AND kabul_durumu <> ?`).run(durum, req.user.id, e.id, durum);
+  const guncel = kayitOku(e.id);
+  if (!sonuc.changes && guncel?.durum !== 'acik') return res.status(409).json({ error: 'Bu kayıt için karşı taraf yanıtı kaydedilemez' });
+  res.json(guncel);
 });
 
 router.post('/:id/kismi-kapat', (req, res) => {
@@ -222,14 +224,26 @@ router.post('/:id/kismi-kapat', (req, res) => {
       return res.status(409).json({ error: 'Kutunun son karekod hareketi iadeye uygun değil' });
     }
     const guncelle = db.prepare("UPDATE emanet_karekodlari SET durum = 'geri_geldi' WHERE id = ?");
+    const partiBul = db.prepare(`SELECT p.id FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
+      WHERE p.ilac_id = ? AND p.sube_id = ? AND p.parti_no IS ? AND p.skt IS COALESCE(?, i.skt) AND p.miktar >= 1
+      ORDER BY p.id LIMIT 1`);
     for (const k of yeni) {
-      seriHareketi(e, k, e.yon === 'verilen', req.user.id);
+      let cikisPartiId;
+      if (e.yon === 'alinan' && (k.parti_no || k.skt)) {
+        cikisPartiId = partiBul.get(e.ilac_id, e.sube_id, k.parti_no, k.skt)?.id;
+        if (!cikisPartiId) {
+          db.exec('ROLLBACK');
+          return res.status(409).json({ error: 'İade edilen kutunun parti stoku yetersiz' });
+        }
+      }
+      seriHareketi(e, k, e.yon === 'verilen', req.user.id, cikisPartiId);
       guncelle.run(k.id);
     }
-    const kalan = db.prepare("SELECT COUNT(*) AS n FROM emanet_karekodlari WHERE emanet_id = ? AND durum = 'gitti'").get(e.id).n;
+    const { kalan, iade_adedi } = db.prepare(`SELECT COUNT(CASE WHEN durum = 'gitti' THEN 1 END) AS kalan,
+      COUNT(CASE WHEN durum = 'geri_geldi' THEN 1 END) AS iade_adedi FROM emanet_karekodlari WHERE emanet_id = ?`).get(e.id);
     if (!kalan && yeni.length) db.prepare("UPDATE emanetler SET durum = 'kapandi', kapanis_sekli = 'urun_iade', kapanis_tarihi = datetime('now') WHERE id = ?").run(e.id);
     db.exec('COMMIT');
-    res.json({ ...kayitOku(e.id), iade_adedi: e.adet - kalan, kalan });
+    res.json({ ...kayitOku(e.id), iade_adedi, kalan });
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
@@ -247,17 +261,22 @@ router.post('/:id/kapat', (req, res) => {
   if (sekil === 'urun_iade' && db.prepare('SELECT 1 FROM emanet_karekodlari WHERE emanet_id = ?').get(e.id)) {
     return res.status(409).json({ error: 'Seri numaralı emaneti okutulan kutularla kapatın' });
   }
-  if (sekil === 'urun_iade' && e.yon === 'alinan' && !stokYeterliMi(e.ilac_id, e.sube_id, e.adet)) {
-    return res.status(400).json({ error: 'Geri vermek için stok yetersiz' });
-  }
-
   db.exec('BEGIN IMMEDIATE');
   try {
+    const sonuc = db.prepare(`UPDATE emanetler SET durum = 'kapandi', kapanis_sekli = ?, kapanis_tarihi = datetime('now')
+      WHERE id = ? AND durum = 'acik'`).run(sekil, e.id);
+    if (!sonuc.changes) {
+      db.exec('ROLLBACK');
+      return res.status(400).json({ error: 'Emanet zaten kapanmış' });
+    }
     if (sekil === 'urun_iade') {
+      if (e.yon === 'alinan' && !stokYeterliMi(e.ilac_id, e.sube_id, e.adet)) {
+        db.exec('ROLLBACK');
+        return res.status(400).json({ error: 'Geri vermek için stok yetersiz' });
+      }
       stokDegistir(e.ilac_id, e.sube_id, e.yon === 'alinan' ? -e.adet : e.adet, `Emanet #${e.id} kapanış (${e.karsi_eczane})`);
     }
     if (sekil === 'mahsup') db.prepare("UPDATE emanet_karekodlari SET durum = 'mahsup' WHERE emanet_id = ? AND durum = 'gitti'").run(e.id);
-    db.prepare("UPDATE emanetler SET durum = 'kapandi', kapanis_sekli = ?, kapanis_tarihi = datetime('now') WHERE id = ?").run(sekil, e.id);
     db.exec('COMMIT');
   } catch {
     db.exec('ROLLBACK');
