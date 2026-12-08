@@ -17,6 +17,7 @@ import secrets
 from urllib.parse import urlsplit
 from pathlib import Path
 from .paths import ensure_data_dir
+from .metin import tr_fold
 
 import hashlib
 import http.server
@@ -42,13 +43,19 @@ MEDULA_PATTERNS = [
 
 _DOSAGE_LINE_RE = re.compile(r"\b\d+\s*[xX\*]\s*\d+\b")
 
+# Bir Medula reçete ekranının metni birkaç bin karakterdir. Panoya kopyalanan çok büyük metin
+# (Excel sayfası, günlük dosyası) reçete sayılmaz ve her pano yoklamasında baştan taranmaz.
+MAX_CLIPBOARD_CHARS = 200_000
+
 
 def is_medula_prescription_text(text: str) -> bool:
     """Verilen metnin Medula reçetesi veya çoklu ilaç dökümü olup olmadığını belirler."""
-    if not text or len(text.strip()) < 15:
+    if not isinstance(text, str) or len(text) > MAX_CLIPBOARD_CHARS or len(text.strip()) < 15:
         return False
 
-    t_lower = text.lower()
+    # Medula başlıkları BÜYÜK harflidir; .lower() "İ"yi "i" + birleşen nokta yapar ve "KİMLİK", "İLAÇ"
+    # hiç eşleşmezdi. tr_fold Türkçe harfleri sadeleştirir ("kimlik", "ilac"); satırlar korunur.
+    t_lower = "\n".join(tr_fold(line) for line in text.splitlines())
 
     # 1. Doğrudan Medula anahtar kelime eşleşmesi
     matches = sum(1 for p in MEDULA_PATTERNS if p.search(t_lower))
@@ -64,7 +71,7 @@ def is_medula_prescription_text(text: str) -> bool:
 
     pharma_words = (
         "tablet", "tb", "şurup", "surup", "kapsül", "kapsul", "mg", "günde",
-        "gunde", "damla", "merhem", "krem", "flakon", "kutu", "poset", "saşe"
+        "gunde", "damla", "merhem", "krem", "flakon", "kutu", "poset", "saşe", "sase"
     )
     if dose_lines >= 1 and any(w in t_lower for w in pharma_words):
         return True

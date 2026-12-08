@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.4]
+
+- **Medula pano izleyicisi BÜYÜK harfli Medula metnini tanır:** Medula ekranındaki başlıklar ("T.C. KİMLİK NO", "TESLİM ALAN", "İLAÇ ADI", "KULLANIM PERİYODU") büyük harfle kopyalanınca "İ" harfi yüzünden eşleşmiyor, reçete otomatik yakalanmıyordu. Artık Türkçe harf kuralıyla karşılaştırılıyor.
+- **Çok büyük pano metni:** panoya Excel sayfası ya da günlük dosyası gibi çok büyük (200.000 karakterden uzun) bir metin kopyalanınca izleyici onu her 800 ms'de baştan taramaz ve reçete saymaz.
+- **Tedavi bitiş tarihi:** kesirli ve birimli dozlar doğru hesaplanır. "3x1/2" günde 3 tablet sayılıp bitiş tarihi erken basılıyordu (30 tablette 10 gün yerine artık 20 gün); "2x1,5", "günde 2 defa yarım", "2x1 ölçek" (100 ml şurupta 50 gün yerine 10 gün) ve "3x yarım ölçek" de düzeldi. Okunamayan talimatta eski davranış sürer.
+
 ## [1.14.3]
 
 - **Hızlı Yapıştır (reçete metni):** yalnızca sıra numarası ("1.", "2)"), listede olmayan bir barkod, çizgi ya da tutar olan satırlar artık adı boş ilaç olarak listeye düşmüyor. Medula'dan ya da başka yerden kopyalanan metindeki görünmez karakterler (BOM, yön işaretleri) temizleniyor; bu yüzden eşleşmeyen ilaçlar artık eşleşiyor ve etikete görünmez karakter gitmiyor. İlaç eşleştirmesi Türkçe harf kuralıyla yapılıyor.

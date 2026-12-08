@@ -69,9 +69,12 @@ function tanilar(v, ad) {
 // Etken madde katalogda yoksa TITCK listesindeki ATC adi (cogunlukla etken madde, Ingilizce) kullanilir
 const ILAC_SECIM = `SELECT i.id, i.ad, i.barkod, COALESCE(NULLIF(TRIM(i.etken_madde), ''), t.atc_adi) AS etken_madde
   FROM ilaclar i LEFT JOIN titck_ilaclar t ON t.barkod = i.barkod`;
-const ilacGetir = db.prepare(`${ILAC_SECIM} WHERE i.id = ?`);
-const barkodIlac = db.prepare(`${ILAC_SECIM} WHERE i.barkod = ?`);
-const titckBarkod = db.prepare('SELECT NULL AS id, ad, barkod, atc_adi AS etken_madde FROM titck_ilaclar WHERE barkod = ?');
+// Sorgular her cagrida hazirlanir: modul yuklenirken hazirlanan sorgu ana veritabanina baglanir,
+// demo modunda (her ziyaretcinin kendi veritabani) ilac yanlis veritabaninda aranirdi.
+const sorgu = (sql) => ({ get: (...p) => db.prepare(sql).get(...p) });
+const ilacGetir = sorgu(`${ILAC_SECIM} WHERE i.id = ?`);
+const barkodIlac = sorgu(`${ILAC_SECIM} WHERE i.barkod = ?`);
+const titckBarkod = sorgu('SELECT NULL AS id, ad, barkod, atc_adi AS etken_madde FROM titck_ilaclar WHERE barkod = ?');
 
 // Istek govdesinden dogrulanmis recete girdisi
 function girdiCoz(b) {

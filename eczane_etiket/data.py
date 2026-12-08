@@ -12,6 +12,7 @@ import datetime as _dt
 import re
 from typing import Optional
 
+from . import clinical
 from .jsonutil import read_json, write_json
 from .paths import DRUGS_FILE, TEMPLATES_FILE
 
@@ -600,6 +601,25 @@ def calculate_refill_date(package_info: str, instructions: str, start_date: Opti
 
     if total_units <= 0:
         return None
+
+    # Kesirli ve birimli dozlar ("2x1,5", "3x1/2", "günde 2 defa yarım", "3x5 ml", "3xYarım Ölçek")
+    # clinical.parse_daily_dose ile okunur; eskiden "3x1/2" günde 3 tablet sayılıp bitiş tarihi erken basılıyordu.
+    parsed = clinical.parse_daily_dose(instructions or "")
+    package_is_ml = bool(re.search(r"\d\s*ml\b", package_info or "", re.IGNORECASE))
+    daily_units = None
+    if parsed:
+        unit = parsed["unit"]
+        per_day = parsed["freq"] * parsed["per_dose"]
+        if package_is_ml and unit == "ml":
+            daily_units = per_day
+        elif package_is_ml and unit in ("olcek", "kasik"):
+            daily_units = per_day * 5  # 1 ölçek / kaşık = 5 ml
+        elif not package_is_ml and unit in ("", "tablet", "tb", "kapsul", "kap", "draje", "adet"):
+            daily_units = per_day
+    if daily_units:
+        days = int(total_units / daily_units + 1e-9)
+        refill = start_date + _dt.timedelta(days=max(1, days))
+        return refill.strftime("%d.%m.%Y")
 
     dose_match = re.search(r"(\d+)\s*[xX\*]\s*(\d+)", instructions or "")
     if dose_match:

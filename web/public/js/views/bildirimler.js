@@ -95,6 +95,11 @@
 
       const tf = document.getElementById('toplu-form');
       const tGonder = document.getElementById('toplu-gonder');
+      // Toplu mesaji sunucu yalnizca yonetici ve eczaciya izin verir; kasiyer formu doldurup 403 almasin
+      if (typeof CURRENT_USER !== 'undefined' && CURRENT_USER && CURRENT_USER.rol === 'kasiyer') {
+        tf.querySelectorAll('select, textarea, button').forEach((el) => (el.disabled = true));
+        document.getElementById('toplu-sonuc').innerHTML = '<p class="form-ipucu">Toplu mesajı yalnızca eczacı ya da yönetici gönderebilir.</p>';
+      }
       const govde = (onizleme) => ({ segment: tf.segment.value, kanal: tf.kanal.value, mesaj: tf.mesaj.value, onizleme });
       tf.addEventListener('input', () => {
         tGonder.disabled = true;

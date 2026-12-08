@@ -26,10 +26,15 @@ test('elle fatura: bos acilir, satirlar girilip onaylanir; kasiyer acamaz', asyn
   assert.equal(f.durum, 'bekliyor');
   assert.equal(f.sayfa_sayisi, 0);
   assert.equal((await eczaci.post(`/api/faturalar/${r.data.id}/yeniden-oku`)).status, 400, 'fotografi olmayan fatura okunamaz');
-  const d = await eczaci.put(`/api/faturalar/${r.data.id}`, {
+  const govde = {
     tedarikci_ad: 'Elle Deposu', fatura_no: 'EL-9', tarih: '2026-12-08', kdv_haric: 100, kdv: 10, toplam: 110,
     kalemler: [{ urun_adi: 'PAROL 500 MG', miktar: 2, birim_fiyat: 50, kdv_orani: 10, kdv_tutari: 10, tutar: 100 }], onayla: true
-  });
+  };
+  // Barkodsuz satir kataloga bagli degil: kontrol listesi isaretlenmeden onaylanmaz
+  const ret = await eczaci.put(`/api/faturalar/${r.data.id}`, govde);
+  assert.equal(ret.status, 409);
+  assert.deepEqual(ret.data.eksik, ['katalog']);
+  const d = await eczaci.put(`/api/faturalar/${r.data.id}`, { ...govde, kontrol_onay: ret.data.eksik });
   assert.equal(d.status, 200, JSON.stringify(d.data));
   f = (await eczaci.get(`/api/faturalar/${r.data.id}`)).data;
   assert.equal(f.durum, 'onaylandi');

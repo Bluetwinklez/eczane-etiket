@@ -1,4 +1,4 @@
-/* global document -- page.evaluate icindeki kod tarayicida calisir */
+/* global document, getComputedStyle -- page.evaluate icindeki kod tarayicida calisir */
 // Stok Analizi ekrani: kartlar suzgec olarak calisir, SKT sekmesi partileri gosterir, siralama ve arama,
 // Excel baglantisi donemi izler; telefon genisliginde yatay tasma olmaz.
 const { join } = require('node:path');
@@ -82,4 +82,15 @@ test('stok analizi ekrani: suzgec kartlari, SKT takibi, siralama, Excel ve telef
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await goruntu(page, 'stok-analizi-telefon.png');
   expect(hatalar).toEqual([]);
+});
+
+test('stok analizi: siralanabilen sutun basliklari diger basliklarla ayni yazi bicimindedir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1366, height: 820 });
+  await page.goto(eczam.base + '/#stok-analizi');
+  const dugme = page.locator('th .fa-sirala').first();
+  await expect(dugme).toBeVisible();
+  // Tarayici dugmeye text-transform: none verir; baslik buyuk harfliyse dugme de oyle gorunmeli
+  const [th, btn] = await dugme.evaluate((b) => [getComputedStyle(b.closest('th')).textTransform, getComputedStyle(b).textTransform]);
+  expect(btn).toBe(th);
 });

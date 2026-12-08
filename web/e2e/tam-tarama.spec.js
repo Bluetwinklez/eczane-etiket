@@ -82,3 +82,19 @@ for (const rol of ['admin', 'eczaci', 'kasiyer']) {
     expect(sorunlar, sorunlar.join('\n')).toEqual([]);
   });
 }
+
+test('kasiyer toplu mesaj formunu kullanamaz (sunucu da 403 verir), eczaci kullanabilir', async ({ page, eczam }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await rolIleGir(page, eczam, 'kasiyer');
+  await page.goto(eczam.base + '/#bildirimler');
+  await expect(page.locator('#toplu-form textarea[name=mesaj]')).toBeDisabled();
+  await expect(page.locator('#toplu-onizle')).toBeDisabled();
+  await expect(page.locator('#toplu-sonuc')).toContainText('yalnızca eczacı ya da yönetici');
+  const yanit = await page.request.post(eczam.base + '/api/bildirimler/toplu', { data: { segment: 'tum', kanal: 'sms', mesaj: 'x', onizleme: true } });
+  expect(yanit.status()).toBe(403);
+  await page.request.post(eczam.base + '/api/auth/logout');
+  await rolIleGir(page, eczam, 'eczaci');
+  await page.goto(eczam.base + '/#bildirimler');
+  await page.reload();
+  await expect(page.locator('#toplu-form textarea[name=mesaj]')).toBeEnabled();
+});
