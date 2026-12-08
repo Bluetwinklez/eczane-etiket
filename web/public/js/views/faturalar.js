@@ -474,7 +474,7 @@
     k.alis_degisim === null || k.alis_degisim === undefined || Math.abs(k.alis_degisim) < 1
       ? ''
       : `<span class="badge ${k.alis_degisim > 0 ? 'danger' : 'ok'}" title="Katalogdaki alış ${UI.tl(k.katalog_alis)} → bu faturada ${UI.tl(k.birim_maliyet)} (MF dahil)">${k.alis_degisim > 0 ? '▲' : '▼'} %${Math.abs(k.alis_degisim).toLocaleString('tr-TR')}</span> `;
-  const satirHtml = (k) => `<tr>${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}" /></td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)}${k.ilac_id ? '<span class="badge ok" title="Barkod katalogdaki ürünle eşleşti">Katalog</span>' : ''} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button></td></tr>`;
+  const satirHtml = (k) => `<tr data-ilac="${Number(k.ilac_id) || ''}">${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}" /></td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)}${k.ilac_id ? '<span class="badge ok" title="Katalogdaki ürüne bağlı (barkodla ya da elle)">Katalog</span>' : ''} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button></td></tr>`;
 
   function fiyatOzeti(f) {
     const d = f.kalemler.filter((k) => k.alis_degisim !== null && k.alis_degisim !== undefined && Math.abs(k.alis_degisim) >= 1);
@@ -487,6 +487,35 @@
         .join('')}</ul><small class="form-ipucu">Stoğa alırken satış fiyatı için öneri sunulur.</small></div>`;
   }
 
+  // ---- Onaydan once kontrol listesi ----
+  // Sorunsuz maddeler isaretli gelir; sorunlu her madde eczaci isaretlemeden "Kaydet ve onayla" acilmaz (sunucu da denetler).
+  function kontrolKartiHtml(maddeler, kilitli) {
+    const madde = (m) => {
+      const satirlar =
+        m.kod === 'katalog' && m.satirlar && m.satirlar.length && !kilitli
+          ? `<ul style="margin:4px 0 0;padding-left:18px">${m.satirlar
+              .map(
+                (s) =>
+                  `<li>${s.sira}. ${UI.esc(s.urun_adi)}${s.barkod ? ` <small class="form-ipucu">(${UI.esc(s.barkod)})</small>` : ''}: ${
+                    s.oneriler.length
+                      ? s.oneriler.map((o) => `<button type="button" class="secondary" data-bagla="${s.sira}" data-ilac-id="${o.id}" title="Bu satırı katalogdaki ürüne bağla">🔗 ${UI.esc(o.ad)}</button>`).join(' ')
+                      : '<span class="form-ipucu">Katalogda benzer adlı ürün bulunamadı.</span>'
+                  }</li>`
+              )
+              .join('')}${m.kalan ? `<li class="form-ipucu">+${m.kalan} satır daha</li>` : ''}</ul>`
+          : m.detay.length
+            ? `<ul style="margin:4px 0 0;padding-left:18px">${m.detay.map((d) => `<li>${UI.esc(d)}</li>`).join('')}</ul>`
+            : '';
+      return `<li style="list-style:none;margin:6px 0"><label style="display:flex;gap:8px;align-items:flex-start;font-weight:normal">
+        <input type="checkbox" data-kontrol="${UI.esc(m.kod)}" ${m.sorun ? '' : 'checked disabled'} ${kilitli ? 'disabled' : ''} style="width:auto;margin-top:3px" />
+        <span>${m.sorun ? '⚠️' : '✅'} <b>${UI.esc(m.sorun ? m.sorun_baslik || m.baslik : m.baslik)}</b>${m.sorun ? ' <small class="form-ipucu">— kontrol ettiyseniz işaretleyin</small>' : ''}</span></label>${satirlar}</li>`;
+    };
+    const sorunlu = maddeler.filter((m) => m.sorun).length;
+    return `<b>Onaydan önce kontrol listesi</b> ${sorunlu ? `<span class="badge warn">${sorunlu} madde gözden geçirilecek</span>` : '<span class="badge ok">Sorun bulunmadı</span>'}
+      <ul style="margin:6px 0 0;padding:0">${maddeler.map(madde).join('')}</ul>
+      ${sorunlu && !kilitli ? '<small class="form-ipucu">Sorunlu maddeleri faturayla karşılaştırıp işaretleyin; işaretlenmeden fatura onaylanamaz.</small>' : ''}`;
+  }
+
   async function ayrintiCiz(container, view) {
     const f = await Api.get(`/api/faturalar/${view.acik}`);
     const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => `/api/faturalar/${f.id}/sayfa/${i + 1}?v=${encodeURIComponent(f.guncelleme || '')}`);
@@ -496,7 +525,7 @@
         <button class="secondary" id="fa-geri">← Faturalar</button>
         <h3 style="margin:0;flex:1">${UI.esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${UI.esc(f.fatura_no)}` : ''} ${rozet(f.durum)}</h3>
         <span class="form-ipucu">${KAYNAK[f.kaynak] || ''}${f.klasorden ? ' · Klasörden gelen' : ''}${f.okuyan ? ` · okuyan: ${UI.esc(f.okuyan)}` : ''}${f.qr ? ' · karekod ✓' : ''}</span>
-        ${f.mal_kabul_id ? `<span class="badge ok" title="Stoğa işlendi">📦 Mal kabul #${f.mal_kabul_id}</span>` : f.kalemler.length ? '<button id="fa-stok">Stoğa al</button>' : ''}
+        ${f.mal_kabul_id ? `<button type="button" class="secondary" id="fa-stok-alindi" disabled title="Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa işlendi">📦 Stoğa alındı (mal kabul #${f.mal_kabul_id})</button>` : f.kalemler.length ? '<button id="fa-stok">Stoğa al</button>' : ''}
         <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
         ${f.kaynak === 'foto' ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
         <button class="secondary" id="fa-sil">Sil</button>
@@ -506,6 +535,8 @@
       ${!f.kalemler.length && f.durum !== 'okunuyor' && !f.mal_kabul_id ? `<div class="card" id="fa-elle-kart" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <span style="flex:1;min-width:200px">${f.kaynak === 'elle' ? 'Bu fatura elle giriliyor.' : 'Bu faturanın satırları okunamadı ya da henüz okunmadı.'} Tedarikçi, fatura no ve tutarları yazıp satırları tek tek girebilirsiniz.</span>
         <button type="button" id="fa-elle-gir">✍️ Satırları elle gir</button></div>` : ''}
+      ${f.mal_kabul_id ? `<div class="card" style="margin-bottom:12px">📦 Bu fatura stoğa alındı; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}</div>` : ''}
+      ${f.kalemler.length && f.durum !== 'okunuyor' ? '<div class="card" id="fa-kontrol" style="margin-bottom:12px"><span class="form-ipucu">Kontrol listesi hazırlanıyor…</span></div>' : ''}
       ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
       <div style="display:grid;grid-template-columns:${sayfalar.length ? 'minmax(240px,380px) 1fr' : '1fr'};gap:14px;align-items:start" class="fa-izgara">
@@ -530,7 +561,7 @@
             <tfoot><tr><td colspan="${KOLON.length + 1}" id="fa-ozet" class="form-ipucu"></td></tr></tfoot></table></div>
           <div class="modal-actions" style="justify-content:space-between;flex-wrap:wrap">
             <button type="button" class="secondary" id="fa-ekle">+ Satır ekle</button>
-            <span style="display:flex;gap:8px"><button type="submit">Kaydet</button><button type="submit" data-onay="1">Kaydet ve onayla</button></span>
+            <span style="display:flex;gap:8px;align-items:center">${f.durum === 'onaylandi' && f.onay_kontrol && !f.mal_kabul_id ? `<small class="form-ipucu">Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} · ${UI.tarih(f.onay_kontrol.zaman)}</small>` : ''}<button type="submit" ${f.mal_kabul_id ? 'disabled' : ''}>Kaydet</button><button type="submit" data-onay="1" id="fa-onayla" ${f.mal_kabul_id ? 'disabled' : ''}>Kaydet ve onayla</button></span>
           </div>
         </form>
       </div>`;
@@ -581,14 +612,18 @@
       e.preventDefault();
       const v = Object.fromEntries(new FormData(form));
       const kalemler = [...govde.querySelectorAll('tr')]
-        .map((tr) => Object.fromEntries([...tr.querySelectorAll('[data-a]')].map((i) => [i.dataset.a, i.value])))
+        .map((tr) => ({ ...Object.fromEntries([...tr.querySelectorAll('[data-a]')].map((i) => [i.dataset.a, i.value])), ilac_id: Number(tr.dataset.ilac) || null }))
         .filter((k) => k.urun_adi.trim());
+      const onayla = Boolean(e.submitter && e.submitter.dataset.onay);
+      const kontrol_onay = [...container.querySelectorAll('#fa-kontrol [data-kontrol]:checked')].map((c) => c.dataset.kontrol);
       try {
-        await Api.put(`/api/faturalar/${f.id}`, { ...v, kalemler, onayla: Boolean(e.submitter && e.submitter.dataset.onay) });
-        UI.toast('Fatura kaydedildi', 'success');
+        await Api.put(`/api/faturalar/${f.id}`, { ...v, kalemler, onayla, kontrol_onay });
+        UI.toast(onayla ? 'Fatura onaylandı' : 'Fatura kaydedildi', 'success');
         ayrintiCiz(container, view);
       } catch (err) {
         UI.toast(err.message, 'error');
+        // Duzeltmelerden sonra yeni bir sorun cikti: liste sunucunun gordugu haliyle yenilenir (formdaki yazilanlar kalir)
+        if (err.data && Array.isArray(err.data.maddeler)) kontrolCiz(err.data.maddeler);
       }
     });
     container.querySelector('#fa-geri').addEventListener('click', () => {
@@ -622,6 +657,41 @@
       view.acik = null;
       view.render(view.kok || container);
     });
+    const kontrolKutu = container.querySelector('#fa-kontrol');
+    const onayDugmesi = form.querySelector('#fa-onayla');
+    // Sorunlu maddelerin hepsi isaretlenmeden onay dugmesi kapali kalir
+    const onayDurumu = () => {
+      if (!kontrolKutu || f.mal_kabul_id) return;
+      const eksik = [...kontrolKutu.querySelectorAll('[data-kontrol]:not(:checked)')].length;
+      onayDugmesi.disabled = eksik > 0;
+      onayDugmesi.title = eksik ? 'Önce kontrol listesindeki sorunlu maddeleri işaretleyin' : '';
+    };
+    function kontrolCiz(maddeler) {
+      if (!kontrolKutu) return;
+      kontrolKutu.innerHTML = kontrolKartiHtml(maddeler, Boolean(f.mal_kabul_id));
+      if (f.durum === 'onaylandi' && f.onay_kontrol) kontrolKutu.querySelectorAll('[data-kontrol]').forEach((c) => (c.checked = true));
+      onayDurumu();
+    }
+    if (kontrolKutu) {
+      kontrolKutu.addEventListener('change', onayDurumu);
+      kontrolKutu.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-bagla]');
+        if (!b) return;
+        b.disabled = true;
+        try {
+          await Api.put(`/api/faturalar/${f.id}/kalem/${b.dataset.bagla}/ilac`, { ilac_id: Number(b.dataset.ilacId) });
+          UI.toast('Satır katalogdaki ürüne bağlandı', 'success');
+          ayrintiCiz(container, view);
+        } catch (err) {
+          b.disabled = false;
+          UI.toast(err.message, 'error');
+        }
+      });
+      Api.get(`/api/faturalar/${f.id}/kontrol`)
+        .then((k) => kontrolCiz(k.maddeler))
+        .catch(() => (kontrolKutu.innerHTML = '<span class="form-ipucu">Kontrol listesi yüklenemedi.</span>'));
+    }
+    if (f.mal_kabul_id) form.querySelectorAll('input, button').forEach((el) => (el.disabled = true));
     if (f.durum === 'okunuyor') yoklamayiKur(container, () => ayrintiCiz(container, view).catch(() => {}));
   }
 

@@ -93,7 +93,11 @@ test('fatura tarama: telefon gonderir, yapay zeka okur, web duzeltir, Excel indi
     assert.ok(f2.uyarilar.length > 0);
     assert.equal((await eczaci.put(`/api/faturalar/${f.id}`, { tarih: '03/12/2026' })).status, 400);
     kalemler[1].tutar = 400;
-    assert.equal((await eczaci.put(`/api/faturalar/${f.id}`, { kalemler, tedarikci_ad: 'Selçuk Ecza', onayla: true })).status, 200);
+    // Onaydan once kontrol listesi: sorunlu maddeler isaretlenmeden onay reddedilir
+    const ret = await eczaci.put(`/api/faturalar/${f.id}`, { kalemler, tedarikci_ad: 'Selçuk Ecza', onayla: true });
+    assert.equal(ret.status, 409);
+    assert.ok(ret.data.eksik.length > 0);
+    assert.equal((await eczaci.put(`/api/faturalar/${f.id}`, { kalemler, tedarikci_ad: 'Selçuk Ecza', onayla: true, kontrol_onay: ret.data.eksik })).status, 200);
     assert.equal((await eczaci.get(`/api/faturalar/${f.id}`)).data.durum, 'onaylandi');
 
     // e-Fatura XML yukleme

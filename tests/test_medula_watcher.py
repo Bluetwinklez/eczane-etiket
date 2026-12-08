@@ -103,3 +103,23 @@ def test_web_labels_preserve_approved_text_and_copies():
     rows[0]["adet"] = 0
     with pytest.raises(ValueError):
         medula_watcher.label_rows(medula_watcher.LABEL_PREFIX + json.dumps(rows))
+
+
+def test_medula_text_in_turkish_capitals_is_recognised():
+    # Medula ekrani basliklari BUYUK harfle yazar; Python'un .lower()'i "İ"yi "i" + birlesen nokta yapar,
+    # bu yuzden "KİMLİK", "TESLİM", "İLAÇ", "PERİYODU" eskiden hic eslesmiyordu.
+    assert medula_watcher.is_medula_prescription_text("T.C. KİMLİK NO: 12345678901\nTESLİM ALAN: AYŞE YILMAZ")
+    assert medula_watcher.is_medula_prescription_text("İLAÇ ADI: XYZ\nKULLANIM PERİYODU: GÜNLÜK")
+    assert medula_watcher.is_medula_prescription_text("REÇETE NO: 1A2B3C\nPAROL 500 MG 20 TABLET 3X1")
+    # Tek baslik + doz satiri olmayan sade metin reçete sayilmaz
+    assert not medula_watcher.is_medula_prescription_text("TESLİM ALAN: AYŞE YILMAZ ve bir not daha")
+
+
+def test_huge_or_garbage_clipboard_is_not_a_prescription():
+    # Panoya kopyalanan cok buyuk metin (Excel sayfasi, log dosyasi) her 800 ms'de taranmaz
+    dev = ("T.C. Kimlik No: 1\nHasta Adı: X\nPAROL 500 MG 3x1\n" * 20000)
+    assert len(dev) > medula_watcher.MAX_CLIPBOARD_CHARS
+    assert not medula_watcher.is_medula_prescription_text(dev)
+    assert not medula_watcher.is_medula_prescription_text("\x00\x01\x02" * 100)
+    assert not medula_watcher.is_medula_prescription_text("")
+    assert not medula_watcher.is_medula_prescription_text(None)

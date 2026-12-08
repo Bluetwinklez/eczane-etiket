@@ -1139,7 +1139,7 @@ body:has(#hs-fab:not([hidden])) .content { padding-bottom: 96px; }
 .fa-kucuk-yok { display: inline-flex; width: 44px; height: 56px; align-items: center; justify-content: center; border: 1px dashed var(--border); border-radius: 6px; color: var(--text-muted); }
 .fa-sayfa-resim { width: 100%; margin-bottom: 8px; border-radius: 8px; }
 .fa-sayfa-resim img { width: 100%; display: block; }
-.fa-sirala { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-weight: inherit; color: inherit; cursor: pointer; min-height: 0; box-shadow: none; }
+.fa-sirala { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-weight: inherit; color: inherit; cursor: pointer; min-height: 0; box-shadow: none; text-transform: inherit; letter-spacing: inherit; }
 .fa-sirala:hover { text-decoration: underline; background: none; }
 th.num .fa-sirala { text-align: right; width: 100%; }
 #fa-kalemler tr.fa-secili td { background: var(--accent-mint-bg, rgba(0, 0, 0, .05)); }

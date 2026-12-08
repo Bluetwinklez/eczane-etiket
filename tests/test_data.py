@@ -186,3 +186,22 @@ def test_extract_package_info():
     assert data.extract_package_info("") is None
 
 
+
+
+def test_calculate_refill_date_fractional_and_liquid_doses():
+    import datetime as dt
+    start = dt.date(2026, 1, 1)
+    # 30 tablet, 2x1,5 = günde 3 tablet -> 10 gün (eskiden 2x1 okunup 15 gün)
+    assert data.calculate_refill_date("30 Tablet", "Günde 2x1,5 tok karnına", start_date=start) == "11.01.2026"
+    # 30 tablet, 3x1/2 = günde 1,5 tablet -> 20 gün (eskiden günde 3 sayılıp 10 gün)
+    assert data.calculate_refill_date("30 Tablet", "Günde 3x1/2", start_date=start) == "21.01.2026"
+    # 20 tablet, günde 2 defa yarım = günde 1 tablet -> 20 gün
+    assert data.calculate_refill_date("20 Tablet", "Günde 2 defa yarım tablet", start_date=start) == "21.01.2026"
+    # 100 ml şurup, 3x5 ml = günde 15 ml -> 6 gün (eskiden 3x5 "15 birim" sayılıyordu; aynı sonuç)
+    assert data.calculate_refill_date("100 ml", "Günde 3x5 ml", start_date=start) == "07.01.2026"
+    # 150 ml, 3x yarım ölçek (2,5 ml) = günde 7,5 ml -> 20 gün (eskiden okunamayıp 150 gün)
+    assert data.calculate_refill_date("150 ml", "Günde 3xYarım Ölçek (2.5 ml) tok karnına", start_date=start) == "21.01.2026"
+    # 100 ml, 2x1 ölçek = günde 10 ml -> 10 gün (eskiden günde 2 "ml" sayılıp 50 gün)
+    assert data.calculate_refill_date("100 ml", "Günde 2x1 Ölçek", start_date=start) == "11.01.2026"
+    # BÜYÜK harfle yazılmış talimat da okunur
+    assert data.calculate_refill_date("30 TABLET", "GÜNDE 3X1/2", start_date=start) == "21.01.2026"

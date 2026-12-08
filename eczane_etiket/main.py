@@ -2066,7 +2066,8 @@ class App(tk.Tk):
         try:
             if getattr(self, "auto_medula_var", None) and self.auto_medula_var.get():
                 clip_text = self.clipboard_get().strip()
-                if len(clip_text) >= 15:
+                # Çok büyük pano metni (Excel sayfası vb.) her 800 ms'de özetlenip taranmaz
+                if 15 <= len(clip_text) <= medula_watcher.MAX_CLIPBOARD_CHARS:
                     text_hash = hashlib.md5(clip_text.encode("utf-8", errors="ignore")).hexdigest()
                     if text_hash != self._last_medula_hash:
                         self._last_medula_hash = text_hash

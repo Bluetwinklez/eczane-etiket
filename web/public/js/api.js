@@ -40,6 +40,7 @@ const Api = (function () {
       const message = (data && data.error) || 'Bir hata oluştu';
       const err = new Error(message);
       err.status = res.status;
+      err.data = data;
       throw err;
     }
     return data;
