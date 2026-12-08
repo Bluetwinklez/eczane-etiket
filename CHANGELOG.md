@@ -5,6 +5,17 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.0]
+
+- **Doz aşımı ve etkileşim uyarıları güvenilir hâle geldi:**
+  - Adı Türkçe büyük harfle yazılmış ilaçlarda ("KLACİD", "LİPİTOR", "DİAFORMİN", "İBUPROFEN") hiçbir uyarı çıkmıyordu; düzeltildi.
+  - Kullanım şekli elle yazılırken ya da doz düğmeleriyle değişince de doz aşımı denetlenir (eskiden yalnızca ilaç seçilirken bakılıyordu).
+  - "2x1,5", "3x1/2", "günde 2 defa yarım", "8 saatte bir 2 tablet", "3x5 ml" biçimleri okunur (eskiden "1,5" 1 sayılıyor, "saatte bir" hiç okunmuyordu).
+  - İlaç dozu doğru okunur: "875/125 MG" 875 mg (eskiden 125), "1 G" 1000 mg, "0,5 MG" 0,5 mg (eskiden 5). Şurupta "mg/5 ml" hesaba katılır.
+  - Adda doz yazmıyorsa 500 mg varsayılır ve uyarıda bu açıkça belirtilir; damla, puf ya da dozu bilinmeyen şurupta tahmin yürütülmez.
+- **Uyarı şeridi:** aynı uyarı iki kez yazılmaz; en ağır uyarı (KRİTİK) başta gelir; sığmayanlar için "+2 uyarı daha" yazar (eskiden ilk üçten sonrası sessizce gizleniyordu). Düzeyler Türkçe. Ses yalnızca uyarı değişince çalar. Şerit sola yaslı ve pencere genişliğine göre satır kırar.
+- **Üst menü:** dar pencerede sığmayan bölümler yarım kesilmek yerine "⋯" menüsüne taşınır ("Dashboard" yarım görünüyor, "Gün Sonu" hiç görünmüyordu).
+
 ## [1.13.0]
 
 - **Uydurma tutar kaldırıldı:** program ilaç fiyatı tutmadığı hâlde her etiketi 95 TL sayıp "günlük ciro" gösteriyor, hastaya verilen fişe de aynı tutarı yazıyordu. Artık tutar ve ciro yalnızca kayıtta gerçek fiyat varsa görünür.

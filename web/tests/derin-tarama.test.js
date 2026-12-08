@@ -113,3 +113,23 @@ test('isletme ayarlari yedege girer ve geri yuklenir; gizli anahtarlar girmez', 
   yedek.geriYukle(veri.tablolar);
   assert.equal(JSON.parse(ayarOku('isletme_ayarlari')).kasiyer_indirim_limiti, 33);
 });
+
+test('adet ve tutar kutusuna barkod gibi dev sayi yazilamaz (mal kabul, kasa, istek)', async () => {
+  const BARKOD = 8699525095328;
+  const ilac = (await admin.post('/api/ilaclar', { ad: 'Dev Sayi Urunu', satis_fiyati: 10 })).data;
+  const kabul = (kalem) => admin.post('/api/mal-kabul', { tedarikci_id: 1, kalemler: [{ ilac_id: ilac.id, alis_fiyati: 5, ...kalem }] });
+  assert.equal((await kabul({ adet: BARKOD })).status, 400);
+  assert.equal((await kabul({ adet: 1000001 })).status, 400);
+  assert.equal((await kabul({ adet: 1, mf: BARKOD })).status, 400);
+  assert.equal((await admin.get(`/api/ilaclar/${ilac.id}`)).data.stok, 0, 'reddedilen mal kabul stoga yazilmaz');
+  assert.equal((await kabul({ adet: 2, mf: 1 })).status, 201);
+  assert.equal((await admin.get(`/api/ilaclar/${ilac.id}`)).data.stok, 3);
+
+  const hareket = (tutar) => kasiyer.post('/api/kasa-kapanislari/hareketler', { tip: 'giris', tutar, aciklama: 'Deneme' });
+  assert.equal((await hareket(BARKOD)).status, 400);
+  assert.equal((await hareket(1e15)).status, 400);
+  assert.notEqual((await hareket(12.5)).status, 400, 'olagan tutar reddedilmez (kasa kapaliysa 409 doner)');
+  assert.equal((await kasiyer.post('/api/kasa-kapanislari', { nakit_sayilan: BARKOD })).status, 400);
+
+  assert.equal((await kasiyer.post('/api/istekler', { urun_adi: 'Deneme', musteri_adi: 'Ali', adet: BARKOD })).status, 400);
+});

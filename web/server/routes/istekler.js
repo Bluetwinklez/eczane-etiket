@@ -49,7 +49,7 @@ router.get('/', (req, res) => {
 router.post('/', (req, res) => {
   const { musteri_id, musteri_adi, telefon, ilac_id, urun_adi, notlar } = req.body;
   const adet = Number(req.body.adet || 1);
-  if (!Number.isInteger(adet) || adet < 1) return res.status(400).json({ error: 'Adet geçersiz' });
+  if (!Number.isInteger(adet) || adet < 1 || adet > 100000) return res.status(400).json({ error: 'Adet geçersiz' });
   let ilac = null;
   if (ilac_id) {
     ilac = db.prepare('SELECT id, ad FROM ilaclar WHERE id = ?').get(ilac_id);

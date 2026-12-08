@@ -3,6 +3,7 @@ const { db } = require('../db');
 const { sqlSaatFarki, yerelGun, sqlYerelGun } = require('../zaman');
 
 const router = express.Router();
+const EN_YUKSEK_KASA_TUTARI = 1e9;
 
 function resolveSubeId(req, queryValue) {
   if (req.user.rol === 'admin' && queryValue) {
@@ -139,7 +140,8 @@ router.post('/hareketler', (req, res) => {
   const tutar = Math.round(Number(req.body.tutar) * 100) / 100;
   const aciklama = typeof req.body.aciklama === 'string' ? req.body.aciklama.trim() : '';
   if (!['giris', 'cikis'].includes(tip)) return res.status(400).json({ error: 'Hareket tipi giriş veya çıkış olmalı' });
-  if (!(tutar > 0)) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
+  // Ust sinir: tutar kutusuna yanlislikla barkod ya da telefon yazilirsa kasa raporu bozulmasin
+  if (!(tutar > 0) || tutar > EN_YUKSEK_KASA_TUTARI) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
   if (!aciklama) return res.status(400).json({ error: 'Açıklama zorunludur' });
   if (kasaKapaliMi(req.user.sube_id, bugun())) return res.status(409).json({ error: 'Bugünün kasası kapatıldı; hareket eklenemez' });
   const info = db
@@ -224,7 +226,7 @@ router.post('/', (req, res) => {
   }
   if (tarih > yerelGun()) return res.status(400).json({ error: 'İleri tarihli kasa kapanışı yapılamaz' });
   const nakitSayilan = Number(req.body.nakit_sayilan);
-  if (!Number.isFinite(nakitSayilan) || nakitSayilan < 0) {
+  if (!Number.isFinite(nakitSayilan) || nakitSayilan < 0 || nakitSayilan > EN_YUKSEK_KASA_TUTARI) {
     return res.status(400).json({ error: 'Geçerli bir sayılan nakit tutarı girin' });
   }
 

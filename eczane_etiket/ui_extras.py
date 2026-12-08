@@ -325,3 +325,20 @@ def filter_commands(commands: Iterable, query: str) -> list:
             starts = 0 if _plain(command[0]).startswith(words[0]) else 1
             scored.append((starts, index, command))
     return [command for _, _, command in sorted(scored, key=lambda item: item[:2])]
+
+
+def nav_fit(widths: list, available: float, more_width: float = 0) -> int:
+    """Üst menüde kaç bölüm düğmesinin sığdığını döner.
+
+    Hepsi sığıyorsa hepsi; sığmıyorsa "⋯" düğmesine de yer bırakılarak baştan kaç tanesi.
+    """
+    if sum(widths) <= available:
+        return len(widths)
+    used = more_width
+    count = 0
+    for width in widths:
+        if used + width > available:
+            break
+        used += width
+        count += 1
+    return count
