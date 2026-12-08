@@ -112,3 +112,33 @@ test('recete kontrol ekrani uctan uca', async ({ page, eczam }) => {
   await goruntu(page, 'recete-kontrol-telefon.png');
   expect(hatalar).toEqual([]);
 });
+
+test('recete kontrol: bekleyenler Medula deneme modundan doldurulur, EK-4/D muafiyeti gorunur', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  // Deneme modu ag kullanmaz: katalogdaki ilk iki ilacla "DENEME<tarih>" numarali ornek recete verir
+  expect((await page.request.put(eczam.base + '/api/kamu/medula/ayar', { data: { mod: 'deneme' } })).status()).toBe(200);
+  const bugun = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10).replace(/-/g, '');
+  db.prepare("INSERT INTO recete_kontrolleri (sube_id, recete_no, olusturan_id) VALUES (1, ?, 1)").run('DENEME' + bugun);
+  // Kucuk bir EK-4/D ornegi: katalogdaki ilk ilacin etken maddesi bir muafiyet grubunda
+  const ilk = db.prepare("SELECT ad, etken_madde FROM ilaclar WHERE barkod IS NOT NULL AND barkod <> '' ORDER BY id LIMIT 1").get();
+  const g = Number(db.prepare("INSERT INTO sgk_ek4d_gruplar (kod, ana, baslik, araliklar) VALUES ('9.9', 'Deneme', 'Deneme grubu (Z99)', ?)").run(JSON.stringify([{ bas: 'Z99', son: 'Z99' }])).lastInsertRowid);
+  db.prepare('INSERT INTO sgk_ek4d_ilaclar (grup_id, no, ad) VALUES (?, ?, ?)').run(g, '1', ilk.etken_madde);
+
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await page.goto(eczam.base + '/#recete-kontrol');
+  const dugme = page.locator('#rk-medula');
+  await expect(dugme).toContainText("Medula'dan doldur (1)");
+  await dugme.click();
+  await expect(page.locator('.toast').last()).toContainText('1 reçete dolduruldu');
+  await expect(page.locator('#rk-medula')).toHaveCount(0);
+  await page.locator('#rk-liste tr', { hasText: 'DENEME' + bugun }).click();
+  const sonuc = page.locator('#rk-sonuc');
+  await expect(sonuc).toBeVisible();
+  await expect(sonuc).toContainText(ilk.ad);
+  await expect(sonuc).toContainText('SUT EK-4/D 9.9 Deneme grubu');
+  await goruntu(page, 'recete-kontrol-medula.png');
+  expect(hatalar).toEqual([]);
+});

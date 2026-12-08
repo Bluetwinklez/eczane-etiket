@@ -1,0 +1,119 @@
+// Recete Kontrol: bekleyen numaralarin Medula'dan doldurulmasi (sahte Medula sunucusuyla; canli Medula denenmedi).
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const kamuXml = require('../server/kamu/xml');
+const { db } = require('../server/db');
+
+let sunucu;
+let admin;
+let eczaci;
+let kasiyer;
+let istekler = [];
+let cevap = () => '';
+
+before(async () => {
+  sunucu = await sunucuBaslat();
+  admin = await girisliIstemci(sunucu.base, 'admin');
+  eczaci = await girisliIstemci(sunucu.base, 'eczaci');
+  kasiyer = await girisliIstemci(sunucu.base, 'kasiyer');
+  kamuXml.ayarla({
+    fetch: async (url, secenek) => {
+      istekler.push({ url, ...secenek });
+      const c = cevap(url, secenek);
+      return { ok: c.status ? c.status < 400 : true, status: c.status || 200, text: async () => c.govde ?? c };
+    }
+  });
+});
+after(async () => {
+  delete process.env.MEDULA_KULLANICI;
+  delete process.env.MEDULA_SIFRE;
+  await sunucu.kapat();
+});
+
+const yanit = (no, ilaclar) => `<?xml version="1.0"?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body>
+  <ns2:gunlukStokBilgisiSorgulamaResponse xmlns:ns2="http://servisler.ws.eczane.gss.sgk.gov.tr"><gunlukStokBilgisiSorgulamaReturn>
+    <sonucKodu>0</sonucKodu><sonucMesaji>İşlem başarılı</sonucMesaji>
+    <receteListesi><receteNo>${no}</receteNo><receteTarihi>05.12.2026</receteTarihi><ilacAlimTarihi>05.12.2026</ilacAlimTarihi><kapsamTuru>1</kapsamTuru>
+      <receteTuru>1</receteTuru><toplamTutar>100</toplamTutar><odenecekTutar>90</odenecekTutar></receteListesi>
+    ${ilaclar.map((i) => `<receteIlacListesi><receteNo>${no}</receteNo><barkod>${i.barkod}</barkod><adet>${i.adet}</adet><raporlu>${i.raporlu ? 'E' : 'H'}</raporlu><toplamTutar>50</toplamTutar><ilacAdi>${i.ad}</ilacAdi></receteIlacListesi>`).join('')}
+  </gunlukStokBilgisiSorgulamaReturn></ns2:gunlukStokBilgisiSorgulamaResponse></S:Body></S:Envelope>`;
+
+const kayit = async (no) => {
+  const l = (await eczaci.get('/api/recete-kontrol?q=' + no)).data.liste[0];
+  return (await eczaci.get('/api/recete-kontrol/' + l.id)).data;
+};
+
+test('bekleyen numara: Medula kapaliyken aga cikilmaz; baglanti hazirsa doldurulur, kontrol edilir', async () => {
+  const parol = db.prepare("SELECT id, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+  const l = await eczaci.post('/api/recete-kontrol/liste', { metin: 'Bugünküler: 1A2B3C, ZZ9Z9Z' });
+  assert.equal(l.status, 201);
+
+  // Kapali: yalnizca yerel kayitlara bakilir, istek gitmez
+  istekler = [];
+  let r = await eczaci.post('/api/recete-kontrol/medula-doldur', {});
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(istekler.length, 0);
+  assert.deepEqual(r.data.doldurulan, []);
+  assert.deepEqual(r.data.bulunamayan.sort(), ['1A2B3C', 'ZZ9Z9Z']);
+  assert.match(r.data.uyari, /Medula bağlantısı kurulu değil/);
+
+  // Bozuk girdi
+  assert.equal((await eczaci.post('/api/recete-kontrol/medula-doldur', { gun: 0 })).status, 400);
+  assert.equal((await eczaci.post('/api/recete-kontrol/medula-doldur', { gun: 8 })).status, 400);
+  assert.equal((await eczaci.post('/api/recete-kontrol/medula-doldur', { ids: 'x' })).status, 400);
+  assert.equal((await eczaci.post('/api/recete-kontrol/medula-doldur', { ids: [1.5] })).status, 400);
+
+  // Hazir (kullanici bilgileri ve eczane kodu var): son gunler sorgulanir
+  await admin.put('/api/kamu/medula/ayar', { mod: 'test', eczane_kodu: '12345678' });
+  process.env.MEDULA_KULLANICI = '1234567890';
+  process.env.MEDULA_SIFRE = 'deneme';
+  cevap = () => yanit('1A2B3C', [{ barkod: parol.barkod, adet: 2, ad: 'PAROL 500 MG', raporlu: false }, { barkod: '8690000000777', adet: 1, ad: 'BİLİNMEYEN İLAÇ', raporlu: true }]);
+  istekler = [];
+  r = await eczaci.post('/api/recete-kontrol/medula-doldur', { gun: 2 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(istekler.length, 2, 'ZZ9Z9Z bulunamadigi icin iki gun de sorgulanir');
+  assert.match(istekler[0].url, /sgkt\.sgk\.gov\.tr/, 'test modunda SGK test sunucusu');
+  assert.match(istekler[0].body, /<eczaneKodu>12345678<\/eczaneKodu>/);
+  assert.deepEqual(r.data.doldurulan.map((d) => [d.recete_no, d.kaynak, d.ilac_sayisi]), [['1A2B3C', 'medula', 2]]);
+  assert.deepEqual(r.data.bulunamayan, ['ZZ9Z9Z']);
+  assert.equal(r.data.medula.sorgulanan_gun.length, 2);
+  const k = await kayit('1A2B3C');
+  assert.equal(k.recete_tarihi, '2026-12-05');
+  assert.equal(k.rapor.var, true, 'raporlu ilac -> recetede rapor var');
+  assert.equal(k.kalemler[0].ilac_id, parol.id);
+  assert.equal(k.kalemler[0].adet, 2);
+  assert.equal(k.kalemler[1].ad, 'BİLİNMEYEN İLAÇ');
+  assert.ok(k.sonuc, 'kontrol edildi');
+  // Test modu canli kayit yapmaz: satis olusmaz
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM medula_receteler WHERE recete_no = '1A2B3C'").get().n, 0);
+
+  // Dolu kayit ikinci kez doldurulmaz (elle girilen bilgiler ezilmez)
+  r = await eczaci.post('/api/recete-kontrol/medula-doldur', { gun: 1 });
+  assert.deepEqual(r.data.doldurulan, []);
+
+  // Medula hatasi: 500 degil, anlasilir uyari
+  cevap = () => ({ status: 500, govde: '<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault><faultcode>S:Client</faultcode><faultstring>Kullanıcı adı veya şifre hatalı</faultstring></S:Fault></S:Body></S:Envelope>' });
+  r = await eczaci.post('/api/recete-kontrol/medula-doldur', { gun: 1 });
+  assert.equal(r.status, 200);
+  assert.match(r.data.uyari, /Medula sorgusu başarısız/);
+  assert.deepEqual(r.data.bulunamayan, ['ZZ9Z9Z']);
+});
+
+test('daha once Medula ile satis olarak alinmis recete agsiz doldurulur; kasiyer de doldurabilir', async () => {
+  const parol = db.prepare("SELECT id, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+  await admin.put('/api/kamu/medula/ayar', { mod: 'canli', eczane_kodu: '12345678' });
+  cevap = () => yanit('YR3L01', [{ barkod: parol.barkod, adet: 1, ad: 'PAROL 500 MG', raporlu: false }]);
+  const e = await admin.post('/api/kamu/medula/esitle', { tarih: '2026-12-05' });
+  assert.equal(e.data.aktarilan, 1, JSON.stringify(e.data));
+  await admin.put('/api/kamu/medula/ayar', { mod: 'kapali' });
+  await eczaci.post('/api/recete-kontrol/liste', { metin: 'YR3L01' });
+  istekler = [];
+  const r = await kasiyer.post('/api/recete-kontrol/medula-doldur', {});
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(istekler.length, 0);
+  assert.deepEqual(r.data.doldurulan.map((d) => [d.recete_no, d.kaynak]), [['YR3L01', 'yerel']]);
+  const k = await kayit('YR3L01');
+  assert.equal(k.kalemler[0].ilac_id, parol.id);
+  assert.equal(k.recete_tarihi, '2026-12-05');
+});

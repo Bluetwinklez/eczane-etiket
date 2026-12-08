@@ -59,6 +59,7 @@
         <div class="toolbar" style="margin:8px 0 0;flex-wrap:wrap">
           <button type="button" class="secondary" id="rk-toplu" ${durum.secimler.size ? '' : 'disabled'}>Seçilenleri kontrol et (<span id="rk-secim-sayi">${durum.secimler.size}</span>)</button>
           <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="rk-atla" ${durum.atla ? 'checked' : ''} /> "Kendim kontrol ettim" denenleri atla</label>
+          ${d.sayac.bekleyen ? `<button type="button" class="secondary" id="rk-medula" title="Bekleyen numaraların ilaçlarını Medula'dan (ya da daha önce alınmış reçetelerden) doldurur">⬇ Bekleyenleri Medula'dan doldur (${d.sayac.bekleyen})</button>` : ''}
         </div>${d.fazla ? `<p class="form-ipucu">İlk ${d.sinir} kayıt gösteriliyor; aramayı daraltın.</p>` : ''}`
       : '<div class="empty-state">Bu süzgece uyan reçete yok.</div>';
   }
@@ -332,6 +333,14 @@
           UI.toast(`${d.eklenen.length} reçete listeye eklendi${d.atlanan.length ? `, ${d.atlanan.length} zaten vardı` : ''}`);
           $('#rk-numara-metin').value = '';
           durum.suzgec = 'bekleyen';
+          await listeYukle();
+        } else if (t.id === 'rk-medula') {
+          t.disabled = true;
+          const d = await Api.post('/api/recete-kontrol/medula-doldur', {});
+          const parca = [`${d.doldurulan.length} reçete dolduruldu ve kontrol edildi`];
+          if (d.bulunamayan.length) parca.push(`${d.bulunamayan.length} reçete bulunamadı`);
+          if (d.hatali.length) parca.push(`${d.hatali.length} reçete okunamadı`);
+          UI.toast(parca.join(', ') + (d.uyari ? '. ' + d.uyari : ''), d.doldurulan.length ? 'success' : 'info');
           await listeYukle();
         } else if (t.id === 'rk-toplu') {
           t.disabled = true;
