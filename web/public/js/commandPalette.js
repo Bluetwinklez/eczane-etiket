@@ -10,6 +10,7 @@
     { key: 'depo-iade', etiket: 'Depoya iade (miadı yaklaşan ürünler, iade formu)', ikon: '↩️' },
     { key: 'recete-oku', etiket: 'Reçete oku (fotoğraftan sepete)', ikon: '📷' },
     { key: 'recete-kontrol', etiket: 'Reçete kontrol (rapor, tanı, doz)', ikon: '✅' },
+    { key: 'stok-analizi', etiket: 'Stok analizi (çok satan, satmayan, SKT)', ikon: '📊', roller: ['admin', 'eczaci'] },
     { key: 'iadeler', etiket: 'Satış İadeleri', ikon: '↩️', roller: ['admin', 'eczaci'] },
     { key: 'musteriler', etiket: 'Müşteriler', ikon: '👤' },
     { key: 'hatirlatmalar', etiket: 'İlaç Hatırlatmaları', ikon: '⏰' },
