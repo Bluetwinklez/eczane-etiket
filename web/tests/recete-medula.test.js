@@ -157,3 +157,43 @@ test('basvuru sayfalari: hazir kayitlar dogrulanmamis gelir; eczaci duzeltir ve 
   assert.equal((await kasiyer.del(`/api/recete-kontrol/basvuru/${y.data.id}`)).status, 403);
   assert.equal((await eczaci.del(`/api/recete-kontrol/basvuru/${y.data.id}`)).status, 204);
 });
+
+test('adim f: anahtar aciksa canli Medula esitlemesindeki receteler otomatik kontrol edilir; kapaliysa eklenmez', async () => {
+  const parol = db.prepare("SELECT id, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+  await admin.put('/api/kamu/medula/ayar', { mod: 'canli', eczane_kodu: '12345678' });
+  process.env.MEDULA_KULLANICI = '1234567890';
+  process.env.MEDULA_SIFRE = 'deneme';
+  const say = (no) => db.prepare('SELECT COUNT(*) AS n FROM recete_kontrolleri WHERE recete_no = ?').get(no).n;
+  // Kapali (varsayilan): esitleme recete kontrol kaydi acmaz
+  assert.equal((await eczaci.get('/api/recete-kontrol/kurallar')).data.ayar.medula_otomatik, false);
+  cevap = () => yanit('OTO1AA', [{ barkod: parol.barkod, adet: 1, ad: 'PAROL 500 MG', raporlu: false }]);
+  let e = await admin.post('/api/kamu/medula/esitle', { tarih: '2026-12-04' });
+  assert.equal(e.status, 200, JSON.stringify(e.data));
+  assert.equal(say('OTO1AA'), 0);
+  assert.equal(e.data.recete_kontrol.kapali, true);
+  // Acik: yeni recete eklenir ve kontrol edilir; bekleyen kayit doldurulur
+  assert.equal((await admin.put('/api/recete-kontrol/ayar', { medula_otomatik: true })).status, 200);
+  await eczaci.post('/api/recete-kontrol/liste', { metin: 'OTO3CC' });
+  cevap = () => yanit('OTO2BB', [{ barkod: parol.barkod, adet: 2, ad: 'PAROL 500 MG', raporlu: true }]).replace('</gunlukStokBilgisiSorgulamaReturn>',
+    '<receteListesi><receteNo>OTO3CC</receteNo><receteTarihi>05.12.2026</receteTarihi><ilacAlimTarihi>05.12.2026</ilacAlimTarihi><receteTuru>1</receteTuru><toplamTutar>10</toplamTutar><odenecekTutar>10</odenecekTutar></receteListesi>' +
+    `<receteIlacListesi><receteNo>OTO3CC</receteNo><barkod>${parol.barkod}</barkod><adet>1</adet><raporlu>H</raporlu><toplamTutar>10</toplamTutar><ilacAdi>PAROL</ilacAdi></receteIlacListesi></gunlukStokBilgisiSorgulamaReturn>`);
+  e = await admin.post('/api/kamu/medula/esitle', { tarih: '2026-12-05' });
+  assert.equal(e.status, 200, JSON.stringify(e.data));
+  assert.deepEqual(e.data.recete_kontrol, { eklenen: 1, doldurulan: 1, atlanan: 0, hatali: 0 });
+  const k = db.prepare("SELECT * FROM recete_kontrolleri WHERE recete_no = 'OTO2BB'").get();
+  assert.ok(k.sonuc);
+  assert.equal(JSON.parse(k.rapor).var, true);
+  assert.equal(JSON.parse(k.kalemler)[0].ilac_id, parol.id);
+  assert.equal(say('OTO3CC'), 1, 'bekleyen kayit doldurulur, yenisi acilmaz');
+  assert.ok(db.prepare("SELECT sonuc FROM recete_kontrolleri WHERE recete_no = 'OTO3CC'").get().sonuc);
+  // Ikinci esitleme ayni receteleri yeniden eklemez
+  await admin.post('/api/kamu/medula/esitle', { tarih: '2026-12-05' });
+  assert.equal(say('OTO2BB'), 1);
+  // Test modunda (canli degil) hic calismaz
+  await admin.put('/api/kamu/medula/ayar', { mod: 'test' });
+  cevap = () => yanit('OTO4DD', [{ barkod: parol.barkod, adet: 1, ad: 'PAROL', raporlu: false }]);
+  await admin.post('/api/kamu/medula/esitle', { tarih: '2026-12-06' });
+  assert.equal(say('OTO4DD'), 0);
+  await admin.put('/api/recete-kontrol/ayar', { medula_otomatik: false });
+  await admin.put('/api/kamu/medula/ayar', { mod: 'kapali' });
+});

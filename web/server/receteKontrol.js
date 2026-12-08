@@ -34,6 +34,11 @@ const EK_KONTROLLER = {
     aciklama: 'Reçete yazıldıktan sonra ayarlardaki iş günü sayısından fazla geçmiş mi (hafta sonları sayılmaz, resmi tatiller bilinmez).',
     kapatilinca: 'Eski tarihli reçete uyarılmaz.'
   },
+  medula_otomatik: {
+    ad: 'Medula reçetelerini otomatik kontrol et',
+    aciklama: `Canlı Medula bağlantısıyla alınan her yeni reçete bu listeye eklenir ve hemen kontrol edilir (ilaçlar, adet, tarih ve raporlu bilgisi; tanı ve hasta bilgisi Medula'dan gelmez). Yalnızca Medula modu "canlı" iken çalışır; varsayılan kapalıdır.`,
+    kapatilinca: `Medula reçeteleri yalnızca elle (numara yapıştırıp "Medula'dan doldur") kontrol edilir.`
+  },
   taninmayan: {
     ad: 'Tanınmayan ilaç',
     aciklama: 'Etken maddesi bilinmeyen ilaçlar "İncele" olarak işaretlenir.',
@@ -53,6 +58,7 @@ const VARSAYILAN_AYAR = {
   yas_cinsiyet: true,
   recete_suresi: true,
   taninmayan: true,
+  medula_otomatik: false,
   sut_listeleri: true,
   recete_gecerlilik_is_gunu: 3
 };
