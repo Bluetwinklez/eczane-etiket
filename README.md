@@ -49,7 +49,7 @@ npm ci
 npm start
 ```
 
-Open http://localhost:3000. Follow [the web application guide](web/README.md) for first-run credentials, password changes, roles, configuration and backups. The Windows installer is `kurulum/eczam-kur.ps1`; review it before running it because it installs dependencies and configures startup shortcuts.
+Open http://localhost:3000. Follow [the web application guide](web/README.md) for first-run credentials, password changes, roles, configuration and backups. On Windows, the source setup script is `kurulum/eczam-kur.ps1`; review it before running it because it installs dependencies and configures startup shortcuts. The new all-in-one setup is a [tested CI artifact](https://github.com/Bluetwinklez/eczane-etiket/actions/runs/48006783897), not a stable release download yet. The older `EczaneEtiket.exe` release asset is the label application only.
 
 For mobile access, connect to the same trusted network and use the server's LAN address with `/mobil`. Configure the same server address in the Capacitor shell. Do not expose an unconfigured local server directly to the public internet. Mobile installation and iOS signing instructions are in [mobil-uygulama/README.md](mobil-uygulama/README.md).
 

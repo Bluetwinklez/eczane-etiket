@@ -83,12 +83,19 @@ if (-not $EtiketsizHazirla) {
   if (-not (Test-Path (Join-Path $Cikti 'etiket\EczaneEtiket.exe'))) { Dur 'EczaneEtiket.exe oluşmadı' }
 }
 
-# 5) Sürüm bilgisi: kurulu programda "güncelleme var mı" denetimi bu dosyadaki commit ile yapılır
+# 5) Sürüm bilgisi: kurulu programda "güncelleme var mı" denetimi yalnızca paketin doğrulanmış yayın etiketi ile yapılır
 $commit = (& git -C $Kok rev-parse HEAD).Trim()
 $webSurum = (Get-Content (Join-Path $Kok 'web\package.json') -Raw | ConvertFrom-Json).version
 $etiketSurum = ''
 if ((Get-Content (Join-Path $Kok 'eczane_etiket\__init__.py') -Raw) -match '__version__\s*=\s*"([^"]+)"') { $etiketSurum = $Matches[1] }
-$bilgi = [ordered]@{ surum = $webSurum; etiket = $etiketSurum; commit = $commit; tarih = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); kurulum = 'sihirbaz' }
+$etiket = $null
+if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cmatch '^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$') {
+  $ref = 'refs/tags/' + $env:GITHUB_REF_NAME + '^{commit}'
+  $etiketCommit = & git -C $Kok rev-parse --verify $ref
+  if ($LASTEXITCODE -ne 0 -or $etiketCommit -ne $commit) { Dur 'Yayın etiketi derlenen commit ile eşleşmiyor' }
+  $etiket = $env:GITHUB_REF_NAME
+}
+$bilgi = [ordered]@{ surum = $webSurum; etiket = $etiketSurum; commit = $commit; tarih = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); kurulum = 'sihirbaz'; etiket = $etiket }
 [IO.File]::WriteAllText((Join-Path $Cikti 'surum.json'), ($bilgi | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
 
 Yaz "Paket hazır: $Cikti"

@@ -63,6 +63,11 @@ try {
   $surum = Get-Content -LiteralPath (Join-Path $Hedef 'surum.json') -Raw | ConvertFrom-Json
   Dogrula ($surum.commit -match '^[0-9a-f]{40}$') "surum.json commit: $($surum.commit)"
   Dogrula ($surum.kurulum -eq 'sihirbaz') 'surum.json kurulum türü'
+  if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cmatch '^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$') {
+    Dogrula ($surum.etiket -ceq $env:GITHUB_REF_NAME) 'surum.json kararlı yayın etiketi'
+  } else {
+    Dogrula ($null -eq $surum.etiket) 'deneme paketinin kararlı yayın etiketi yok'
+  }
   $kayit = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{1A8B31AA-6576-4F25-9BAA-F4C2EDEE943A}_is1'
   Dogrula ($kayit.DisplayName -eq 'Eczam') '"Program ekle/kaldır" kaydı'
 
