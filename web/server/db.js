@@ -1439,4 +1439,27 @@ function baslangicReceteKurallari() {
 }
 baslangicReceteKurallari();
 
-module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, baslangicReceteKurallari, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
+// Recete Kontrol basvuru sayfalari: Medula uyarilari ve "hangi brans hangi raporu yazar".
+// Genel bilgiden yazildi; eczaci dogrulayana kadar "dogrulanmadi" rozetiyle gosterilir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS recete_basvuru (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tur TEXT NOT NULL CHECK (tur IN ('medula_uyari', 'brans_rapor')),
+    kod TEXT,
+    baslik TEXT NOT NULL,
+    metin TEXT,
+    kaynak TEXT NOT NULL DEFAULT 'eczaci' CHECK (kaynak IN ('baslangic', 'eczaci')),
+    baslangic_kod TEXT UNIQUE,
+    dogrulandi INTEGER NOT NULL DEFAULT 0,
+    guncelleyen_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
+// Eksik hazir basvuru kayitlarini ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir
+function baslangicBasvuru() {
+  const ekle = db.prepare("INSERT OR IGNORE INTO recete_basvuru (tur, baslik, metin, kaynak, baslangic_kod) VALUES (?, ?, ?, 'baslangic', ?)");
+  for (const k of require('./receteBasvuru').BASLANGIC) ekle.run(k.tur, k.baslik, k.metin, k.kod);
+}
+baslangicBasvuru();
+
+module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };

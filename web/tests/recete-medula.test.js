@@ -117,3 +117,43 @@ test('daha once Medula ile satis olarak alinmis recete agsiz doldurulur; kasiyer
   assert.equal(k.kalemler[0].ilac_id, parol.id);
   assert.equal(k.recete_tarihi, '2026-12-05');
 });
+
+test('basvuru sayfalari: hazir kayitlar dogrulanmamis gelir; eczaci duzeltir ve ekler, kasiyer yalnizca okur', async () => {
+  const l = (await kasiyer.get('/api/recete-kontrol/basvuru')).data;
+  assert.equal(l.turler.medula_uyari, 'Medula uyarıları');
+  const uyari = l.kayitlar.filter((x) => x.tur === 'medula_uyari');
+  const brans = l.kayitlar.filter((x) => x.tur === 'brans_rapor');
+  assert.ok(uyari.length >= 8);
+  assert.ok(brans.length >= 5);
+  assert.ok(l.kayitlar.every((x) => x.kaynak === 'baslangic' && x.dogrulandi === 0), 'hazir kayitlar dogrulanmamis');
+  assert.ok(uyari.every((x) => x.kod === null), 'uydurma Medula kodu yok');
+  assert.ok(brans.some((x) => /Klopidogrel/.test(x.baslik) && /kardiyoloji/.test(x.metin)));
+  // Arama Turkce harf farki gozetmez
+  assert.ok((await kasiyer.get('/api/recete-kontrol/basvuru?q=' + encodeURIComponent('RAPOR BULUNAMADI'))).data.kayitlar.some((x) => x.baslangic_kod === 'm-rapor-yok'));
+  assert.equal((await kasiyer.get('/api/recete-kontrol/basvuru?tur=yok')).status, 400);
+  assert.equal((await kasiyer.get('/api/recete-kontrol/basvuru?tur=brans_rapor')).data.kayitlar.length, brans.length);
+
+  const hazir = uyari[0];
+  assert.equal((await kasiyer.put(`/api/recete-kontrol/basvuru/${hazir.id}`, { baslik: 'x' })).status, 403);
+  const d = await eczaci.put(`/api/recete-kontrol/basvuru/${hazir.id}`, { kod: '1234', baslik: hazir.baslik, metin: 'Eczanemizde kontrol: e-reçete tarihine bakın.', dogrulandi: true });
+  assert.equal(d.status, 200, JSON.stringify(d.data));
+  assert.equal(d.data.dogrulandi, 1);
+  assert.equal(d.data.kod, '1234');
+  assert.ok(d.data.guncelleyen);
+  assert.equal(d.data.tur, 'medula_uyari', 'tur degistirilemez');
+  assert.equal((await eczaci.del(`/api/recete-kontrol/basvuru/${hazir.id}`)).status, 409, 'hazir kayit silinmez');
+
+  // Bozuk girdi
+  assert.equal((await eczaci.post('/api/recete-kontrol/basvuru', { tur: 'baska', baslik: 'x' })).status, 400);
+  assert.equal((await eczaci.post('/api/recete-kontrol/basvuru', { tur: 'brans_rapor', baslik: '' })).status, 400);
+  assert.equal((await eczaci.post('/api/recete-kontrol/basvuru', { tur: 'brans_rapor', baslik: 'x', metin: 'a'.repeat(2001) })).status, 400);
+  assert.equal((await eczaci.post('/api/recete-kontrol/basvuru', { tur: 'brans_rapor', baslik: { a: 1 } })).status, 400);
+  assert.equal((await eczaci.post('/api/recete-kontrol/basvuru', { tur: 'brans_rapor', baslik: 'x', dogrulandi: 'evet' })).status, 400);
+  assert.equal((await eczaci.put('/api/recete-kontrol/basvuru/999999', { baslik: 'x' })).status, 404);
+
+  const y = await eczaci.post('/api/recete-kontrol/basvuru', { tur: 'brans_rapor', baslik: 'Statinler', metin: 'Kardiyoloji, iç hastalıkları (SUT 4.2.28 — eczacı doğruladı)', dogrulandi: true });
+  assert.equal(y.status, 201);
+  assert.equal(y.data.kaynak, 'eczaci');
+  assert.equal((await kasiyer.del(`/api/recete-kontrol/basvuru/${y.data.id}`)).status, 403);
+  assert.equal((await eczaci.del(`/api/recete-kontrol/basvuru/${y.data.id}`)).status, 204);
+});

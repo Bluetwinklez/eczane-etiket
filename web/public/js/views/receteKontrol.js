@@ -412,8 +412,10 @@
     kok.addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = e.target;
+      // form.id yerine getAttribute: formda adi "id" olan alan varsa form.id o alani dondurur (kural formu hic kaydetmiyordu)
+      const fid = f.getAttribute('id');
       try {
-        if (f.id === 'rk-form') {
+        if (fid === 'rk-form') {
           const g = formOku();
           if (!g.kalemler.length) return UI.toast('En az bir ilaç ekleyin', 'error');
           const duzenle = durum.secili && durum.secili.id;
@@ -422,10 +424,10 @@
           formDoldur(r);
           sonucCiz(r);
           UI.toast(`Sonuç: ${SONUC[r.sonuc].ad}`);
-        } else if (f.id === 'rk-not-form') {
+        } else if (fid === 'rk-not-form') {
           await Api.post(`/api/recete-kontrol/${durum.secili.id}/not`, { metin: f.elements.metin.value });
           sonucCiz(await Api.get(`/api/recete-kontrol/${durum.secili.id}`));
-        } else if (f.id === 'rk-kural-form') {
+        } else if (fid === 'rk-kural-form') {
           const v = (n) => f.elements[n].value.trim();
           const sayi = (n) => (v(n) === '' ? null : Number(v(n)));
           const govde = {
@@ -447,7 +449,7 @@
       }
     });
     kok.addEventListener('reset', (e) => {
-      if (e.target.id === 'rk-kural-form') {
+      if (e.target.getAttribute('id') === 'rk-kural-form') {
         e.target.elements.id.value = '';
         $('#rk-kural-kaydet').textContent = '+ Kural ekle';
       }
@@ -463,10 +465,119 @@
     });
   }
 
+  // ---- Basvuru: Medula uyarilari ve "hangi brans hangi raporu yazar" (dogrulanmamis, duzenlenebilir) ----
+  async function basvuruCiz() {
+    const el = $('#rk-basvuru');
+    const d = await Api.get(`/api/recete-kontrol/basvuru?tur=${durum.bvTur}&q=${encodeURIComponent(durum.bvQ)}`);
+    durum.bvKayitlar = d.kayitlar;
+    const y = durum.yazabilir;
+    const kayit = (k) => `<div style="padding:10px 0;border-bottom:1px solid var(--border)">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          ${k.dogrulandi ? '<span class="badge ok">Doğrulandı</span>' : '<span class="badge warn">Doğrulanmadı</span>'}
+          ${k.kod ? `<span class="badge muted">${esc(k.kod)}</span>` : ''}
+          <b style="flex:1;min-width:180px">${esc(k.baslik)}</b>
+          ${y ? `<button type="button" class="secondary" data-bv-duzenle="${k.id}">Düzenle</button>` : ''}
+          ${y && k.kaynak === 'eczaci' ? `<button type="button" class="secondary" data-bv-sil="${k.id}">Sil</button>` : ''}
+        </div>
+        ${k.metin ? `<div style="margin-top:4px">${esc(k.metin)}</div>` : ''}
+        <small class="form-ipucu">${k.kaynak === 'baslangic' ? 'Hazır gelen kayıt' : 'Eczanenin eklediği kayıt'}${k.guncelleyen ? ` · son düzenleyen: ${esc(k.guncelleyen)} (${UI.tarih(k.guncelleme)})` : ''}</small>
+      </div>`;
+    el.innerHTML = `
+      <p class="form-ipucu" style="margin-top:0">Bu sayfalar genel bilgiden yazıldı; <b>resmi SGK metni değildir</b>. Medula'da gördüğünüz kodu ve mesajı yazıp, kontrol ettiğiniz kaydı "Doğruladım" diye işaretleyin.</p>
+      <div class="toolbar" style="margin:0 0 8px;flex-wrap:wrap">
+        ${Object.entries(d.turler)
+          .map(([tur, ad]) => `<button type="button" class="secondary" data-bv-tur="${tur}" aria-pressed="${durum.bvTur === tur}" ${durum.bvTur === tur ? 'style="outline:2px solid var(--primary)"' : ''}>${esc(ad)}</button>`)
+          .join('')}
+        <input type="search" id="rk-bv-ara" value="${esc(durum.bvQ)}" placeholder="Ara (ör. rapor, doz, kardiyoloji)" aria-label="Başvuruda ara" maxlength="50" style="flex:1;min-width:160px" />
+      </div>
+      <div id="rk-bv-liste">${d.kayitlar.length ? d.kayitlar.map(kayit).join('') : '<div class="empty-state">Bu aramaya uyan kayıt yok.</div>'}</div>
+      ${
+        y
+          ? `<form id="rk-bv-form" class="form-grid" style="margin-top:12px">
+          <input type="hidden" name="id" />
+          <div><label>Kod (isteğe bağlı)</label><input name="kod" maxlength="30" placeholder="${durum.bvTur === 'medula_uyari' ? "Medula'daki uyarı kodu" : 'ör. SUT maddesi'}" /></div>
+          <div style="grid-column:span 2"><label>Başlık</label><input name="baslik" maxlength="200" required placeholder="${durum.bvTur === 'medula_uyari' ? 'Medula mesajı' : 'İlaç ya da ilaç grubu'}" /></div>
+          <div style="grid-column:1/-1"><label>${durum.bvTur === 'medula_uyari' ? 'Ne kontrol edilir' : 'Raporu yazabilen branşlar ve koşullar'}</label><textarea name="metin" rows="3" maxlength="2000"></textarea></div>
+          <div><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="dogrulandi" style="width:auto" /> Doğruladım (resmi metinle karşılaştırdım)</label></div>
+          <div><button type="submit" id="rk-bv-kaydet">+ Kayıt ekle</button> <button type="reset" class="secondary">Temizle</button></div>
+        </form>`
+          : ''
+      }`;
+  }
+
+  function basvuruBagla() {
+    const kart = $('#rk-basvuru-kart');
+    kart.addEventListener('toggle', () => {
+      if (kart.open && !durum.bvYuklendi) {
+        durum.bvYuklendi = true;
+        basvuruCiz().catch((err) => UI.toast(err.message, 'error'));
+      }
+    });
+    kart.addEventListener('click', async (e) => {
+      const t = e.target.closest('button');
+      if (!t) return;
+      try {
+        if (t.dataset.bvTur) {
+          durum.bvTur = t.dataset.bvTur;
+          await basvuruCiz();
+        } else if (t.dataset.bvDuzenle) {
+          const k = durum.bvKayitlar.find((x) => x.id === Number(t.dataset.bvDuzenle));
+          const f = $('#rk-bv-form');
+          if (!k || !f) return;
+          f.elements.id.value = k.id;
+          f.elements.kod.value = k.kod || '';
+          f.elements.baslik.value = k.baslik;
+          f.elements.metin.value = k.metin || '';
+          f.elements.dogrulandi.checked = !!k.dogrulandi;
+          $('#rk-bv-kaydet').textContent = 'Değişikliği kaydet';
+          f.elements.baslik.focus();
+        } else if (t.dataset.bvSil) {
+          if (!confirm('Bu kayıt silinsin mi?')) return;
+          await Api.del(`/api/recete-kontrol/basvuru/${t.dataset.bvSil}`);
+          await basvuruCiz();
+        }
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
+    kart.addEventListener('submit', async (e) => {
+      if (e.target.getAttribute('id') !== 'rk-bv-form') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const f = e.target;
+      const govde = { tur: durum.bvTur, kod: f.elements.kod.value.trim() || null, baslik: f.elements.baslik.value.trim(), metin: f.elements.metin.value.trim() || null, dogrulandi: f.elements.dogrulandi.checked };
+      try {
+        if (f.elements.id.value) await Api.put(`/api/recete-kontrol/basvuru/${f.elements.id.value}`, govde);
+        else await Api.post('/api/recete-kontrol/basvuru', govde);
+        UI.toast('Kayıt kaydedildi', 'success');
+        await basvuruCiz();
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
+    kart.addEventListener('reset', (e) => {
+      if (e.target.getAttribute('id') !== 'rk-bv-form') return;
+      e.target.elements.id.value = '';
+      $('#rk-bv-kaydet').textContent = '+ Kayıt ekle';
+    });
+    let zaman;
+    kart.addEventListener('input', (e) => {
+      if (e.target.id !== 'rk-bv-ara') return;
+      clearTimeout(zaman);
+      zaman = setTimeout(async () => {
+        durum.bvQ = e.target.value.trim();
+        await basvuruCiz().catch((err) => UI.toast(err.message, 'error'));
+        const ara = $('#rk-bv-ara');
+        ara.focus();
+        ara.setSelectionRange(ara.value.length, ara.value.length);
+      }, 300);
+    });
+  }
+
   const view = {
     async render(container, ctx) {
       kok = container;
-      durum = { suzgec: '', q: '', liste: [], secili: null, kalemler: [], yazabilir: ctx.user.rol === 'admin' || ctx.user.rol === 'eczaci', kurallar: [], secimler: new Set(), atla: true };
+      durum = { suzgec: '', q: '', liste: [], secili: null, kalemler: [], yazabilir: ctx.user.rol === 'admin' || ctx.user.rol === 'eczaci', kurallar: [], secimler: new Set(), atla: true, bvTur: 'medula_uyari', bvQ: '', bvKayitlar: [], bvYuklendi: false };
       container.innerHTML = `
         <div class="card" style="border-left:4px solid var(--warning)">
           <p style="margin:0;font-size:13px">⚠️ Reçete kontrolü <b>karar desteğidir, resmi SGK kararı değildir</b>. Hazır gelen kurallar genel bilgiden yazılmıştır ve
@@ -515,10 +626,12 @@
           </form>
         </div>
         <div class="card" id="rk-sonuc" hidden></div>
-        <details class="card"><summary><b>Kurallar ve genel kontroller</b></summary><div id="rk-kurallar" style="margin-top:10px"></div></details>`;
+        <details class="card"><summary><b>Kurallar ve genel kontroller</b></summary><div id="rk-kurallar" style="margin-top:10px"></div></details>
+        <details class="card" id="rk-basvuru-kart"><summary><b>Başvuru: Medula uyarıları ve hangi branş hangi raporu yazar</b></summary><div id="rk-basvuru" style="margin-top:10px"></div></details>`;
       window.UrunSecici.kur(container);
       formDoldur(null);
       await olayBagla();
+      basvuruBagla();
       await Promise.all([listeYukle(), kurallariCiz()]);
     }
   };

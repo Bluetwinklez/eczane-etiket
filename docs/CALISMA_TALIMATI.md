@@ -69,3 +69,18 @@ Bulacak bir şey yoksa uydurma: "bu turda sorun bulmadım" de.
 ## 7. Açık sorular (eczacının kararı)
 
 Şu anda açık soru yok.
+
+## 8. Biten adımlar (zamanlayıcı komutundaki "yapılacaklar" listesine ek)
+
+Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. **Yeniden yapma.**
+
+- **Alış Faturaları, adım e (onaydan önce kontrol listesi):** #201. Satır toplamları, KDV oranı, aynı numaralı fatura, kataloga bağlanmayan ürün (ada göre öneri, tek tıkla bağlama), fiyat değişimi. Sunucu da denetler. Stoğa alınmış fatura düzenlenemez; "Stoğa al" pasif görünür (adım f'nin bir parçası).
+- **Reçete Kontrol, adım a (Medula'dan doldurma):** `POST /api/recete-kontrol/medula-doldur`. Önce `medula_receteler`'e, bulunamazsa bağlantı hazırsa son 1–7 günün Medula sorgusuna bakar. Testi: `tests/recete-medula.test.js`.
+- **Reçete Kontrol, adım b (SUT EK-4/D, EK-4/F):** #202 (`web/server/sutEslesme.js`).
+- **Reçete Kontrol, adım c (başvuru sayfaları):** `recete_basvuru` tablosu, `/api/recete-kontrol/basvuru`. Medula uyarıları ve branş–rapor listesi, hazır kayıtlar "doğrulanmadı", Medula kod numaraları kasten boş.
+
+Sıradaki: Reçete Kontrol d (çapraz satış) ve e (görev etiketleri); Alış Faturaları f'nin kalanları (tedarikçi bazında aylık toplam, detayda klavye kısayolları, telefonda küçük resim/görüntüleyici/PDF).
+
+## 9. Bu bilgisayardan da çalışılıyor
+
+Eczacının bilgisayarındaki yerel oturum da aynı dalda çalışıyor ve sürümleri (GitHub Releases) oradan yayınlıyor. Dalda senin yapmadığın commit görürsen ezmeden önce ne olduğuna bak; açık PR'ı birleşmeden dalı zorla değiştirme.
