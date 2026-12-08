@@ -7,7 +7,10 @@ kopyası alınır, en son dosyalar değiştirilir. Bozuk bir arşiv hiçbir şey
 import datetime as _dt
 import json
 import os
+from pathlib import Path
+import tempfile
 import zipfile
+import zlib
 
 from . import paths
 from .paths import (
@@ -51,10 +54,22 @@ def _backup_paths() -> list:
 
 def create_backup(zip_path: str) -> str:
     ensure_data_dir()
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        for file_path in _backup_paths():
-            if file_path.exists():
-                zf.write(file_path, arcname=file_path.name)
+    target = Path(zip_path)
+    parent = target.parent if str(target.parent) else Path(".")
+    fd, tmp_path = tempfile.mkstemp(dir=str(parent), prefix=f".{target.name}.", suffix=".tmp")
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zf:
+            for file_path in _backup_paths():
+                if file_path.exists():
+                    zf.write(file_path, arcname=file_path.name)
+        os.replace(tmp_path, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
     return zip_path
 
 
@@ -94,7 +109,7 @@ def restore_backup(zip_path: str) -> list:
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
             contents = _validated_members(zf, targets)
-    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, EOFError) as exc:
+    except (zipfile.BadZipFile, zlib.error, OSError, RuntimeError, NotImplementedError, EOFError) as exc:
         raise BackupError("Seçilen dosya geçerli bir yedek (.zip) değil ya da okunamıyor.") from exc
     if not contents:
         raise BackupError("Bu arşivde programın yedek dosyalarından hiçbiri yok; geri yükleme yapılmadı.")
@@ -106,15 +121,50 @@ def restore_backup(zip_path: str) -> list:
         create_backup(str(safety))
         last_safety_backup = str(safety)
 
-    restored = []
-    for name, raw in contents.items():
-        target = targets[name]
-        temp = target.with_name(target.name + ".tmp")
-        with open(temp, "wb") as f:
-            f.write(raw)
-        os.replace(temp, target)
-        restored.append(name)
-    return restored
+    temps = {}
+    originals = {}
+    replaced = []
+    try:
+        for name, raw in contents.items():
+            target = targets[name]
+            fd, tmp_path = tempfile.mkstemp(dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(raw)
+            except BaseException:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+                raise
+            temps[name] = tmp_path
+
+        restored = []
+        for name, tmp_path in temps.items():
+            target = targets[name]
+            originals[name] = target.read_bytes() if target.exists() else None
+            os.replace(tmp_path, target)
+            replaced.append(name)
+            restored.append(name)
+        return restored
+    except BaseException:
+        for name, tmp_path in temps.items():
+            if name not in replaced:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+        for name in reversed(replaced):
+            target = targets[name]
+            old_bytes = originals.get(name)
+            try:
+                if old_bytes is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    target.write_bytes(old_bytes)
+            except OSError:
+                pass
+        raise
 
 
 # ---------------------------------------------------------------------------
@@ -138,9 +188,7 @@ def auto_backup(today=None, keep: int = AUTO_KEEP):
     target = folder / f"{AUTO_PREFIX}{day}.zip"
     created = None
     if not target.exists():
-        temp = folder / f"{AUTO_PREFIX}{day}.zip.tmp"
-        create_backup(str(temp))
-        os.replace(temp, target)
+        create_backup(str(target))
         created = str(target)
     # Eskiler silinir (ad tarih sıralı olduğu için alfabetik sıra tarih sırasıdır)
     existing = sorted(p for p in folder.glob(f"{AUTO_PREFIX}*.zip") if p.is_file())
