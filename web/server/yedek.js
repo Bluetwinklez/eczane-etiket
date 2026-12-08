@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { DatabaseSync } = require('node:sqlite');
-const { db, dbContext, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru } = require('./db');
+const { db, dbContext, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis } = require('./db');
 const { partileriEsitle } = require('./partiler');
 
 const TABLO_SIRASI = [
@@ -30,6 +30,7 @@ const TABLO_SIRASI = [
   'recete_kontrolleri',
   'recete_kontrol_notlari',
   'recete_basvuru',
+  'capraz_satis_kurallari',
   'sgk_mali_tahsilatlar',
   'its_bildirimleri',
   'bildirimler',
@@ -168,6 +169,7 @@ function geriYukle(tablolar, ayarlar) {
     // Recete kontrol kurallari olmayan eski yedeklerde hazir kurallar yeniden eklenir
     baslangicReceteKurallari();
     baslangicBasvuru();
+    baslangicCaprazSatis();
     // Iliski butunlugu: kirik baglanti varsa hicbir sey degismeden geri alinir
     const kirik = db.prepare('PRAGMA foreign_key_check').all();
     if (kirik.length) {

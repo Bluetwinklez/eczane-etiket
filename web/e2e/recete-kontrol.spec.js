@@ -225,3 +225,60 @@ test('recete kontrolden etiketli gorev acilir; Gorevler sayfasinda etiketle suzu
   await goruntu(page, 'gorevler-etiket.png');
   expect(hatalar).toEqual([]);
 });
+
+test('capraz satis: recete sonucunda oneri, recetesiz musteri formu ve kurallar; telefonda tasma yok', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  db.prepare("INSERT INTO ilaclar (ad, receteli) VALUES ('Reflor Probiyotik 10 Kapsül', 0)").run();
+  db.prepare("INSERT INTO ilaclar (ad, receteli) VALUES ('Sterimar Deniz Suyu Spreyi', 0)").run();
+  db.prepare("INSERT INTO ilaclar (ad, etken_madde, receteli) VALUES ('Sudafed Psödoefedrin', 'psödoefedrin', 0)").run();
+  const augmentin = db.prepare("SELECT id FROM ilaclar WHERE ad LIKE 'Augmentin%'").get().id;
+  const r = await page.request.post(eczam.base + '/api/recete-kontrol', { data: { recete_no: '9CAPRAZ', kalemler: [{ ilac_id: augmentin }] } });
+  expect(r.status()).toBe(201);
+
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(eczam.base + '/#recete-kontrol');
+  await page.locator('#rk-liste tr', { hasText: '9CAPRAZ' }).click();
+  const capraz = page.locator('#rk-capraz');
+  await expect(capraz).toContainText('Reflor Probiyotik');
+  await expect(capraz).toContainText('bağırsak florasını');
+  await expect(capraz.locator('.badge', { hasText: 'Doğrulanmadı' }).first()).toBeVisible();
+
+  // Recetesiz musteri: burun tikanikligi + yuksek tansiyon
+  await page.locator('#rk-cs-form-kart summary').click();
+  const f = page.locator('#cs-form');
+  await f.getByLabel('Burun tıkanıklığı').check();
+  await f.getByLabel('Yüksek tansiyon').check();
+  await f.getByRole('button', { name: 'Öneri getir' }).click();
+  const sonuc = page.locator('#cs-sonuc');
+  await expect(sonuc).toContainText('Sterimar Deniz Suyu');
+  await expect(sonuc).toContainText('Kaçınılacak ürünler');
+  await expect(sonuc).toContainText('Sudafed Psödoefedrin');
+
+  // Kurallar: hazir kural kapatilir
+  await page.locator('#rk-cs-kural-kart summary').click();
+  const kurallar = page.locator('#rk-cs-kurallar');
+  await expect(kurallar).toContainText('probiyotik');
+  const satir = kurallar.locator('tbody tr', { hasText: 'Boğaz ağrısı' });
+  await satir.locator('[data-cs-ac]').uncheck();
+  await expect.poll(() => db.prepare("SELECT aktif FROM capraz_satis_kurallari WHERE baslangic_kod = 'bogaz-pastil'").get().aktif).toBe(0);
+  // Yeni kural ekle
+  const kf = page.locator('#cs-kural-form');
+  await kf.locator('[name=tetik_tur]').selectOption('etken');
+  await kf.locator('[name=tetik]').fill('metoprolol');
+  await kf.locator('[name=urun_anahtar]').fill('tansiyon aleti');
+  await kf.locator('[name=gerekce]').fill('Deneme: evde tansiyon takibi');
+  await kf.locator('#cs-kural-kaydet').click();
+  await expect.poll(() => db.prepare("SELECT COUNT(*) AS n FROM capraz_satis_kurallari WHERE gerekce = 'Deneme: evde tansiyon takibi'").get().n).toBe(1);
+  await goruntu(page, 'capraz-satis.png');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.locator('#rk-cs-form-kart summary').click();
+  await expect(page.locator('#cs-form')).toBeVisible();
+  const tasma = await page.locator('#rk-cs-form-kart').evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(tasma).toBeLessThanOrEqual(1);
+  expect(hatalar).toEqual([]);
+});
