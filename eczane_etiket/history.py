@@ -4,7 +4,7 @@ import csv
 import datetime as _dt
 from typing import Optional
 
-from .jsonutil import read_json, write_json
+from .jsonutil import keep_broken_copy, read_json, write_json
 from .metin import tr_fold
 from .paths import HISTORY_FILE
 
@@ -15,6 +15,9 @@ def log_label(entry: dict) -> None:
     entry: {patient_name, drug_name, kullanim_amaci_tani, instructions, staff_name}
     Tarih/saat otomatik eklenir.
     """
+    ham = read_json(HISTORY_FILE, None)
+    if HISTORY_FILE.exists() and not isinstance(ham, list):
+        keep_broken_copy(HISTORY_FILE)
     history = _records()
     record = dict(entry)
     record["timestamp"] = _dt.datetime.now().isoformat(timespec="seconds")
@@ -43,11 +46,17 @@ def load_history(date_from: Optional[str] = None, date_to: Optional[str] = None)
     if not date_from and not date_to:
         return list(reversed(history))
 
+    end = date_to
+    if end and len(end) == 10 and "T" not in end:
+        end = f"{end}T23:59:59.999999"
+
     def in_range(record: dict) -> bool:
         ts = record.get("timestamp", "")
+        if not ts:
+            return False
         if date_from and ts < date_from:
             return False
-        if date_to and ts > date_to:
+        if end and ts > end:
             return False
         return True
 
@@ -68,7 +77,7 @@ def group_by_patient() -> dict:
     history = _records()
     grouped: dict = {}
     for record in history:
-        patient = record.get("patient_name") or "(Hasta adı girilmemiş)"
+        patient = str(record.get("patient_name") or "").strip() or "(Hasta adı girilmemiş)"
         grouped.setdefault(patient, []).append(record)
     return grouped
 
@@ -101,7 +110,7 @@ def get_recent_patients(limit: int = 50) -> list[str]:
     patients = []
     seen = set()
     for record in reversed(history):
-        name = (record.get("patient_name") or "").strip()
+        name = str(record.get("patient_name") or "").strip()
         if name and tr_fold(name) not in seen:
             seen.add(tr_fold(name))
             patients.append(name)

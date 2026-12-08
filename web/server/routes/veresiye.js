@@ -75,29 +75,59 @@ router.get('/:musteriId', (req, res) => {
 });
 
 router.post('/:musteriId/tahsilat', (req, res) => {
-  const musteri = db.prepare('SELECT id FROM musteriler WHERE id = ?').get(req.params.musteriId);
-  if (!musteri) return res.status(404).json({ error: 'Müşteri bulunamadı' });
-
+  const { istek_id: istekId } = req.body;
+  const subeId = req.user.sube_id;
   const tutar = yuvarla(Number(req.body.tutar));
   if (!(tutar > 0)) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
   const odemeTipi = req.body.odeme_tipi || 'nakit';
   if (!['nakit', 'kredi_karti'].includes(odemeTipi)) return res.status(400).json({ error: 'Geçersiz ödeme tipi' });
-
-  const bakiye = musteriBakiyesi(musteri.id);
-  if (tutar > bakiye + 0.001) {
-    return res.status(400).json({ error: `Tahsilat borçtan fazla olamaz (borç: ${bakiye.toFixed(2)} TL)` });
+  if (istekId != null && (typeof istekId !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/.test(istekId))) {
+    return res.status(400).json({ error: 'Geçersiz tahsilat kimliği' });
   }
+  const aciklama = req.body.aciklama || 'Tahsilat';
 
-  const id = cariHareketEkle({
-    musteri_id: musteri.id,
-    sube_id: req.user.sube_id,
-    tip: 'tahsilat',
-    tutar,
-    odeme_tipi: odemeTipi,
-    aciklama: req.body.aciklama || 'Tahsilat',
-    kullanici_id: req.user.id
-  });
-  res.status(201).json({ id, bakiye: musteriBakiyesi(musteri.id) });
+  db.exec('BEGIN IMMEDIATE');
+  let kaydedildi = false;
+  try {
+    const musteri = db.prepare('SELECT id, anonimlestirme_tarihi FROM musteriler WHERE id = ?').get(req.params.musteriId);
+    if (!musteri) return res.status(404).json({ error: 'Müşteri bulunamadı' });
+    if (musteri.anonimlestirme_tarihi) {
+      return res.status(409).json({ error: 'Anonimleştirilen müşteri kartına tahsilat eklenemez' });
+    }
+
+    const bakiye = musteriBakiyesi(musteri.id);
+    if (istekId != null) {
+      const onceki = db.prepare(
+        'SELECT id, musteri_id, tutar, odeme_tipi, aciklama, kullanici_id FROM cari_hareketler WHERE sube_id = ? AND tahsilat_istek_id = ?'
+      ).get(subeId, istekId);
+      if (onceki) {
+        if (onceki.musteri_id !== musteri.id || onceki.tutar !== tutar || onceki.odeme_tipi !== odemeTipi ||
+            onceki.aciklama !== aciklama || onceki.kullanici_id !== req.user.id) {
+          return res.status(409).json({ error: 'Tahsilat kimliği başka bir işlem için kullanılmış' });
+        }
+        return res.json({ id: onceki.id, bakiye });
+      }
+    }
+    if (tutar > bakiye + 0.001) {
+      return res.status(400).json({ error: `Tahsilat borçtan fazla olamaz (borç: ${bakiye.toFixed(2)} TL)` });
+    }
+    const id = cariHareketEkle({
+      musteri_id: musteri.id,
+      sube_id: subeId,
+      tip: 'tahsilat',
+      tutar,
+      odeme_tipi: odemeTipi,
+      aciklama,
+      kullanici_id: req.user.id,
+      tahsilat_istek_id: istekId
+    });
+    const kalanBakiye = musteriBakiyesi(musteri.id);
+    db.exec('COMMIT');
+    kaydedildi = true;
+    res.status(201).json({ id, bakiye: kalanBakiye });
+  } finally {
+    if (!kaydedildi) db.exec('ROLLBACK');
+  }
 });
 
 module.exports = router;

@@ -13,7 +13,7 @@ import re
 from typing import Optional
 
 from . import clinical
-from .jsonutil import read_json, write_json
+from .jsonutil import keep_broken_copy, read_json, write_json
 from .metin import tr_fold
 from .paths import DRUGS_FILE, TEMPLATES_FILE
 
@@ -310,16 +310,26 @@ def _seed_as_dicts() -> list:
     return [d.to_dict() for d in DRUGS_SEED]
 
 
+def _safe_use_count(value) -> int:
+    if isinstance(value, bool):
+        return 0
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _normalize_drug_dict(d: dict) -> dict:
-    name = d.get("name", "")
-    form = d.get("form", "tablet")
+    raw_name = d.get("name")
+    name = raw_name if isinstance(raw_name, str) else ""
+    form = d.get("form") if isinstance(d.get("form"), str) and d.get("form") else "tablet"
     if form == "merhem":
         form = "merhem_krem"
     kullanim_amaci = d.get("kullanim_amaci") or d.get("banner")
     kisa_prospektus = d.get("kisa_prospektus") or d.get("detail")
     saklama_kosulu = d.get("saklama_kosulu") or DEFAULT_SAKLAMA_KOSULU
     barcode = d.get("barcode")
-    use_count = d.get("use_count", d.get("usage_count", 0))
+    use_count = _safe_use_count(d.get("use_count", d.get("usage_count", 0)))
     return {
         "name": name,
         "form": form,
@@ -362,12 +372,14 @@ def update_drug(old_name: str, **fields) -> Optional[dict]:
 
 def bump_use_count(drug_name: str) -> None:
     ham = read_json(DRUGS_FILE, None)
+    if DRUGS_FILE.exists() and not isinstance(ham, list):
+        keep_broken_copy(DRUGS_FILE)
     # load_drug_list ile ayni kural: liste degilse seed listesi, listedeki sozluk olmayan kayitlar atlanir
     drugs = [d for d in ham if isinstance(d, dict)] if isinstance(ham, list) else _seed_as_dicts()
     found = False
     for d in drugs:
         if d.get("name") == drug_name:
-            d["use_count"] = d.get("use_count", 0) + 1
+            d["use_count"] = _safe_use_count(d.get("use_count", 0)) + 1
             found = True
             break
     if found:
@@ -401,27 +413,25 @@ def search_drugs(query: str, drugs: Optional[list] = None) -> list:
     """
     if drugs is None:
         drugs = load_drug_list()
-    q = query.strip()
+    q = str(query or "").strip()
     if not q:
         return drugs
 
-    q_case = q.casefold()
-    q_norm = turkish_normalize(q)
+    q_norm = tr_fold(q)
 
     matched = []
     for d in drugs:
-        name = d["name"]
-        name_case = name.casefold()
-        name_norm = turkish_normalize(name)
+        name = str(d.get("name") or "")
+        name_norm = tr_fold(name)
 
-        if q_case in name_case or q_norm in name_norm:
-            if name_case == q_case or name_norm == q_norm:
+        if q_norm in name_norm:
+            if name_norm == q_norm:
                 score = 0
-            elif name_case.startswith(q_case) or name_norm.startswith(q_norm):
+            elif name_norm.startswith(q_norm):
                 score = 1
             else:
                 score = 2
-            matched.append((score, -d.get("use_count", 0), d))
+            matched.append((score, -_safe_use_count(d.get("use_count", 0)), d))
 
     matched.sort(key=lambda x: (x[0], x[1]))
     return [item[2] for item in matched]
@@ -431,25 +441,19 @@ def find_drug(name: str, drugs: Optional[list] = None) -> Optional[dict]:
     """İlaç adına göre tam, büyük/küçük harf duyarsız ve Türkçe normalize arama yapar."""
     if drugs is None:
         drugs = load_drug_list()
-    target = name.strip()
+    target = str(name or "").strip()
     if not target:
         return None
 
     # 1. Birebir tam eşleşme
     for d in drugs:
-        if d["name"] == target:
+        if d.get("name") == target:
             return d
 
-    # 2. Casefold eşleşme
-    target_case = target.casefold()
+    # 2. Türkçe büyük/küçük harf duyarsız eşleşme
+    target_norm = tr_fold(target)
     for d in drugs:
-        if d["name"].casefold() == target_case:
-            return d
-
-    # 3. Türkçe normalize eşleşme
-    target_norm = turkish_normalize(target)
-    for d in drugs:
-        if turkish_normalize(d["name"]) == target_norm:
+        if tr_fold(d.get("name")) == target_norm:
             return d
 
     return None
@@ -575,12 +579,20 @@ def extract_package_info(drug_name: str) -> Optional[str]:
         return None
     raw = drug_name.strip()
     pat = re.compile(
-        r"(?<!/)\b(\d+(?:[.,]\d+)?\s*(?:film\s+tablet|çiğneme\s+tableti|ciğneme\s+tableti|cigneme\s+tableti|tablet[i]?|tb|kapsül[ü]?|kapsul|draje|saşe|sase|ölçek|olcek|ml|gr|gram|adet))\b",
+        r"(?<!/)\b(\d+(?:[.,]\d+)?\s*(?:"
+        r"f[iİIı]lm\s+tablet|"
+        r"[çÇcC][iİIı][ğĞgG]neme\s+tablet[iİIı]|"
+        r"tablet[iİIı]?|tb|"
+        r"kaps[üÜuU]l[üÜuU]?|"
+        r"draje|sa[şŞsS]e|"
+        r"[öÖoO]l[çÇcC]ek|"
+        r"ml|gr|gram|adet"
+        r"))\b",
         re.IGNORECASE,
     )
     matches = pat.findall(raw)
     if matches:
-        return matches[-1].strip().title()
+        return matches[-1].strip().replace("İ", "i").title()
     return None
 
 
@@ -658,19 +670,19 @@ def parse_dose_grid(instructions: str) -> dict[str, str]:
     if not instructions:
         return grid
 
-    raw = instructions.lower()
+    raw = tr_fold(instructions)
     qty = "1"
-    qty_match = re.search(r"(?:günde\s+)?(?:\d+\s*[xX\*]\s*)?(\d+(?:[.,/]\d+)?)\s*(?:tablet|tb|ölçek|kapsül|damla|puf|saşe)?", raw)
+    qty_match = re.search(r"(?:gunde\s+)?(?:\d+\s*[x\*]\s*)?(\d+(?:[.,/]\d+)?)\s*(?:tablet|tb|olcek|kapsul|damla|puf|sase)?", raw)
     if qty_match and qty_match.group(1):
-        q = qty_match.group(1).replace(",", "/")
-        if q in ("0.5", "1/2", "0,5"):
+        q = qty_match.group(1)
+        if q.replace(",", ".") in ("0.5", "1/2"):
             qty = "½"
         else:
             qty = q
 
     has_sabah = "sabah" in raw
-    has_ogle = "öğle" in raw or "ogle" in raw
-    has_aksam = "akşam" in raw or "aksam" in raw
+    has_ogle = "ogle" in raw
+    has_aksam = "aksam" in raw
     has_gece = "gece" in raw or "yatarken" in raw
 
     if has_sabah or has_ogle or has_aksam or has_gece:
@@ -683,11 +695,11 @@ def parse_dose_grid(instructions: str) -> dict[str, str]:
         if has_gece:
             grid["gece"] = qty
     else:
-        m = re.search(r"(\d+)\s*[xX\*]\s*(\d+(?:[.,/]\d+)?)", raw)
+        m = re.search(r"(\d+)\s*[x\*]\s*(\d+(?:[.,/]\d+)?)", raw)
         if m:
             freq = int(m.group(1))
-            val = m.group(2).replace(",", "/")
-            if val == "1/2":
+            val = m.group(2)
+            if val.replace(",", ".") in ("0.5", "1/2"):
                 val = "½"
             if freq == 1:
                 grid["sabah"] = val
@@ -757,7 +769,7 @@ def check_drug_safety_warnings(selected_drug_name: str, existing_drug_names: lis
     if not selected_drug_name or not existing_drug_names:
         return []
 
-    sel_norm = turkish_normalize(selected_drug_name).upper()
+    sel_norm = tr_fold(selected_drug_name)
     sel_classes = get_drug_safety_classes(selected_drug_name)
     if not sel_classes:
         return []
@@ -768,10 +780,10 @@ def check_drug_safety_warnings(selected_drug_name: str, existing_drug_names: lis
     for other in existing_drug_names:
         if not other:
             continue
-        other_norm = turkish_normalize(other).upper()
-        if other_norm == sel_norm or other in seen_other_names:
+        other_norm = tr_fold(other)
+        if not other_norm or other_norm == sel_norm or other_norm in seen_other_names:
             continue
-        seen_other_names.add(other)
+        seen_other_names.add(other_norm)
 
         other_classes = get_drug_safety_classes(other)
         if not other_classes:

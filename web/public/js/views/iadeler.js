@@ -26,10 +26,10 @@
         (k) => `<tr>
           <td>${UI.esc(k.ilac_adi)}${k.kampanya_adi ? `<br /><small>${UI.esc(k.kampanya_adi)}</small>` : ''}${k.karekod_adet > 0 && k.iade_edilebilir_adet > 0 ? `<br /><span class="badge warn">Karekodlu: ${k.karekod_adet} kutu</span>` : ''}</td>
           <td class="num">${k.adet}${k.iade_edilen_adet ? ` <small>(${k.iade_edilen_adet} iade)</small>` : ''}</td>
-          <td class="num">${UI.tl(k.birim_iade_tutari)}</td>
+          <td class="num">${UI.tl(Math.max(0, k.satir_iade_tutari - k.iade_edilen_tutar))}</td>
           <td class="num">${
             k.iade_edilebilir_adet > 0
-              ? `<input type="number" class="iade-adet" data-kalem="${k.id}" data-birim="${k.birim_iade_tutari}" min="0" max="${k.iade_edilebilir_adet}" value="0" style="width:80px" />`
+              ? `<input type="number" class="iade-adet" data-kalem="${k.id}" min="0" max="${k.iade_edilebilir_adet}" value="0" style="width:80px" />`
               : '<span class="badge muted">Tamamı iade</span>'
           }</td>
         </tr>`
@@ -41,7 +41,7 @@
       <p class="form-ipucu">${UI.tarih(satis.tarih)} · ${ODEME_ETIKETI[satis.odeme_tipi] || satis.odeme_tipi}${satis.musteri_adi ? ' · ' + UI.esc(satis.musteri_adi) : ''} · Toplam ${UI.tl(satis.toplam_tutar)}</p>
       <div class="tablo-kaydir">
         <table>
-          <thead><tr><th>Ürün</th><th class="num">Satılan</th><th class="num">Birim İade</th><th class="num">İade Adedi</th></tr></thead>
+          <thead><tr><th>Ürün</th><th class="num">Satılan</th><th class="num">Kalan İade Tutarı</th><th class="num">İade Adedi</th></tr></thead>
           <tbody>${satirlar}</tbody>
         </table>
       </div>
@@ -76,13 +76,20 @@
     });
 
 
+    const kalemler = new Map(satis.kalemler.map((k) => [k.id, k]));
+    const kalanKurus = Math.max(0, Math.round(satis.toplam_tutar * 100) -
+      satis.kalemler.reduce((toplam, k) => toplam + Math.round(k.iade_edilen_tutar * 100), 0));
     const toplamGuncelle = () => {
-      let t = 0;
+      let kurus = 0;
       modal.querySelectorAll('.iade-adet').forEach((inp) => {
-        t += (Number(inp.value) || 0) * Number(inp.dataset.birim);
+        const adet = Number(inp.value);
+        const k = kalemler.get(Number(inp.dataset.kalem));
+        if (!Number.isInteger(adet) || adet <= 0 || adet > k.iade_edilebilir_adet) return;
+        const hedef = Math.round(Math.round(k.satir_iade_tutari * 100) * (adet + k.iade_edilen_adet) / k.adet);
+        kurus += Math.max(0, hedef - Math.round(k.iade_edilen_tutar * 100));
       });
       const el = modal.querySelector('#iade-toplam');
-      if (el) el.textContent = UI.tl(t);
+      if (el) el.textContent = UI.tl(Math.min(kalanKurus, kurus) / 100);
     };
     modal.querySelectorAll('.iade-adet').forEach((inp) => inp.addEventListener('input', toplamGuncelle));
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));

@@ -61,12 +61,12 @@ router.get('/', (req, res) => {
 
 router.post('/', (req, res) => {
   const b = req.body || {};
-  const tutar = Number(b.tutar);
+  const tutar = typeof b.tutar === 'number' || typeof b.tutar === 'string' ? Number(b.tutar) : NaN;
   if (!['cek', 'senet'].includes(b.tur)) return res.status(400).json({ error: 'Tür çek veya senet olmalı' });
   if (!['alinan', 'verilen'].includes(b.yon)) return res.status(400).json({ error: 'Yön alınan veya verilen olmalı' });
   const taraf = String(b.taraf || '').trim().slice(0, 200);
   if (!taraf) return res.status(400).json({ error: 'Kimden alındığı / kime verildiği zorunlu' });
-  if (!(tutar > 0) || tutar > 1e9) return res.status(400).json({ error: 'Tutar geçersiz' });
+  if (!(yuvarla(tutar) > 0) || tutar > 1e9) return res.status(400).json({ error: 'Tutar geçersiz' });
   if (!TARIH.test(String(b.vade_tarihi || ''))) return res.status(400).json({ error: 'Vade tarihi geçersiz' });
   if (b.duzenleme_tarihi && !TARIH.test(String(b.duzenleme_tarihi))) return res.status(400).json({ error: 'Düzenleme tarihi geçersiz' });
   const tedarikciId = b.tedarikci_id ? Number(b.tedarikci_id) : null;
@@ -102,10 +102,15 @@ router.put('/:id/durum', (req, res) => {
     ? ['portfoyde', 'tahsil_edildi', 'ciro_edildi', 'karsiliksiz', 'iade']
     : ['portfoyde', 'odendi', 'karsiliksiz', 'iade'];
   if (!izinli.includes(durum)) return res.status(400).json({ error: 'Bu belge için geçersiz durum' });
+  if (durum === belge.durum) return res.json(belge);
+  if (belge.durum !== 'portfoyde' && durum !== 'portfoyde') {
+    return res.status(409).json({ error: 'Yeni işlem için belgeyi önce portföye alın' });
+  }
   const not = req.body.aciklama ? String(req.body.aciklama).trim().slice(0, 500) : null;
-  db.prepare(
-    `UPDATE cek_senetler SET durum = ?, durum_tarihi = ?, aciklama = COALESCE(?, aciklama) WHERE id = ?`
-  ).run(durum, durum === 'portfoyde' ? null : yerelGun(), not, belge.id);
+  const sonuc = db.prepare(
+    `UPDATE cek_senetler SET durum = ?, durum_tarihi = ?, aciklama = COALESCE(?, aciklama) WHERE id = ? AND durum = ?`
+  ).run(durum, durum === 'portfoyde' ? null : yerelGun(), not, belge.id, belge.durum);
+  if (!sonuc.changes) return res.status(409).json({ error: 'Belgenin durumu değişti; listeyi yenileyin' });
   res.json(db.prepare('SELECT * FROM cek_senetler WHERE id = ?').get(belge.id));
 });
 

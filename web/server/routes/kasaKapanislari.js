@@ -1,6 +1,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { sqlSaatFarki, yerelGun, sqlYerelGun } = require('../zaman');
+const { yuvarla } = require('../cari');
 
 const router = express.Router();
 const EN_YUKSEK_KASA_TUTARI = 1e9;
@@ -74,13 +75,16 @@ function gununOzeti(subeId, tarih) {
   const karmaIadeler = db
     .prepare(
       `SELECT i.toplam_tutar,
+              (SELECT COALESCE(SUM(toplam_tutar), 0) FROM iadeler
+               WHERE satis_id = i.satis_id AND odeme_tipi = 'karma' AND id < i.id) AS onceki_iade,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id AND odeme_tipi = 'nakit') AS nakit,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id) AS toplam
        FROM iadeler i WHERE i.sube_id = ? AND ${sqlYerelGun('i.tarih')} = ? AND i.odeme_tipi = 'karma'`
     )
     .all(subeId, tarih);
   for (const k of karmaIadeler) {
-    const nakitPay = k.toplam ? Math.round(k.toplam_tutar * (k.nakit / k.toplam) * 100) / 100 : 0;
+    const oran = k.toplam ? k.nakit / k.toplam : 0;
+    const nakitPay = yuvarla((k.onceki_iade + k.toplam_tutar) * oran) - yuvarla(k.onceki_iade * oran);
     ozet.iade += k.toplam_tutar;
     ozet.nakit -= nakitPay;
     ozet.kart -= k.toplam_tutar - nakitPay;
@@ -195,7 +199,12 @@ router.get('/ozet', (req, res) => {
   const mevcutKapanis = db
     .prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?')
     .get(subeId, tarih);
-  res.json({ ...gununOzeti(subeId, tarih), tarih, zaten_kapatildi: Boolean(mevcutKapanis) });
+  const ozet = gununOzeti(subeId, tarih);
+  const alanlar = ['nakit', 'kart', 'sgk', 'veresiye', 'tahsilat', 'iade', 'toplam'];
+  const fark = mevcutKapanis && Object.fromEntries(alanlar.map((alan) => [
+    alan, yuvarla(ozet[alan] - mevcutKapanis[alan + '_sistem'])
+  ]));
+  res.json({ ...ozet, tarih, zaten_kapatildi: Boolean(mevcutKapanis), kapanis_farki: fark || null });
 });
 
 router.get('/', (req, res) => {

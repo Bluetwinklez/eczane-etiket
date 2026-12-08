@@ -37,7 +37,12 @@
         const ozetDiv = container.querySelector('#zr-ozet');
 
         if (ozet.zaten_kapatildi) {
-          ozetDiv.innerHTML = `<div class="empty-state">${UI.tarih(tarih)} için kasa zaten kapatılmış. Geçmiş listesinden detayları görebilirsiniz.</div>`;
+          const etiketler = { nakit: 'Nakit', kart: 'Kart', sgk: 'SGK', veresiye: 'Veresiye', tahsilat: 'Tahsilat', iade: 'İade', toplam: 'Ciro' };
+          const farklar = Object.entries(ozet.kapanis_farki || {})
+            .filter(([, tutar]) => tutar !== 0)
+            .map(([alan, tutar]) => `${etiketler[alan]} ${tutar > 0 ? '+' : ''}${UI.tl(tutar)}`);
+          ozetDiv.innerHTML = `<div class="empty-state">${UI.tarih(tarih)} için kasa zaten kapatılmış. Geçmiş listesinden detayları görebilirsiniz.</div>
+            ${farklar.length ? `<p class="form-ipucu"><strong>Kayıtlı kapanışa göre güncel fark:</strong> ${farklar.join(' · ')}</p>` : ''}`;
           return;
         }
 

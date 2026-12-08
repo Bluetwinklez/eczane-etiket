@@ -99,7 +99,10 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 
 - **İlaç Rehberi küçük ekranda ve her temada (1.14.11, #213):** alttaki uyarı her boyutta görünür, Hesaplar sekmesi kaydırılır, küçük ekranda pencere taşmaz; tüm temalarda ekran görüntüsüyle bakıldı. Aynı PR'da `admin_panel.py`, `drug_api.py`, `stats.py`, `stock.py` düzeltmeleri ve 8 web ucunda tür denetimi.
 
-Sıradaki: transfer/emanet/depoya iade iş senaryoları (web); `pricing.py`, `z_report.py`, `receipt_pdf.py`, `backup.py` incelemesi (etiket); her turun tam taraması.
+- **Transfer, emanet, depoya iade (1.14.12, #214):** stok denetimi işlem içinde, iptal edilen transfer stok eklemez, aynı depo iade belgesi iki kez işlenmez. Etiket: `backup.py`, `receipt_pdf.py`, `z_report.py` güvenli yazma, `pricing.py` kuruş yuvarlama.
+- **Veresiye, çek/senet, kasa kapanışı, satış iadesi (1.14.13):** veresiye tahsilatında `istek_id` (`cari_hareketler.tahsilat_istek_id`, tekrar gönderimde tek kayıt); çek/senet durumu yalnızca portföyden değişir; kapanıştan sonraki fark `kapanis_farki` ile görünür; satış iadesi ödenen tutarı kuruşu kuruşuna satırlara paylaştırır. Etiket: `jsonutil.write_json` güvenli yazma, `data.py` doz ızgarası (2x1,5), `history.py` bitiş günü, `profiles.py`, `label_pdf.py` uzun sözcük.
+
+Sıradaki: sipariş ve mal kabul iş senaryoları (kısmi teslim, aynı satırın iki kez gelmesi), müşteri/sadakat puanı (web); `stats.py`, `dashboard.py`, `medula_watcher.py`, `prescription_parser.py` incelemesi (etiket); her turun tam taraması.
 
 ## 9. Bu bilgisayardan da çalışılıyor
 

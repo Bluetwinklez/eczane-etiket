@@ -27,7 +27,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
-from .metin import tr_upper
+from .metin import tr_fold, tr_upper
 
 BANNER_COLOR = (0.10, 0.16, 0.30)  # koyu lacivert
 WHITE = (1, 1, 1)
@@ -144,17 +144,35 @@ def _vurgula_doz_zamani(text: str) -> str:
     return " ".join(out)
 
 
+def _split_long_word(c: canvas.Canvas, word: str, font_name: str, font_size: float, max_width: float) -> list:
+    """Tek başına satır genişliğini aşan boşluksuz kelimeyi karakter sınırından böler."""
+    if max_width <= 0 or c.stringWidth(word, font_name, font_size) <= max_width:
+        return [word]
+    parts = []
+    chunk = ""
+    for ch in word:
+        if chunk and c.stringWidth(chunk + ch, font_name, font_size) > max_width:
+            parts.append(chunk)
+            chunk = ch
+        else:
+            chunk += ch
+    if chunk:
+        parts.append(chunk)
+    return parts
+
+
 def _wrap_text(c: canvas.Canvas, text: str, font_name: str, font_size: float, max_width: float) -> list:
-    words = text.split()
+    words = str(text or "").split()
     lines = []
     current = ""
     for word in words:
-        candidate = f"{current} {word}".strip()
-        if c.stringWidth(candidate, font_name, font_size) <= max_width or not current:
-            current = candidate
-        else:
-            lines.append(current)
-            current = word
+        for part in _split_long_word(c, word, font_name, font_size, max_width):
+            candidate = f"{current} {part}".strip()
+            if c.stringWidth(candidate, font_name, font_size) <= max_width or not current:
+                current = candidate
+            else:
+                lines.append(current)
+                current = part
     if current:
         lines.append(current)
     return lines
@@ -191,10 +209,7 @@ def drug_header(drug_name: str, package_info: str = "", parens: bool = False) ->
     if not package:
         return name
 
-    def fold(text: str) -> str:
-        return "".join(text.replace("İ", "i").replace("I", "ı").lower().split())
-
-    if fold(package) in fold(name):
+    if tr_fold(package).replace(" ", "") in tr_fold(name).replace(" ", ""):
         return name
     return f"{name} ({package})" if parens else f"{name} {package}".strip()
 
@@ -363,7 +378,7 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
         lot_str = "  |  ".join(lot_exp)
         c.setFont(FONT_REGULAR, 4.0)
         c.setFillColorRGB(0.35, 0.40, 0.50)
-        c.drawString(ox + pad, cursor_y - 4.0, lot_str)
+        c.drawString(ox + pad, cursor_y - 4.0, _fit_text(c, lot_str, FONT_REGULAR, 4.0, w - pad * 2))
         c.setFillColorRGB(*BLACK)
         cursor_y -= 4.5
 
@@ -382,7 +397,7 @@ def format_label_footer(profile: dict) -> str:
     if not profile:
         return ""
     name = (profile.get("name") or "").strip()
-    if name.lower() in ("eczanem", "eczane"):
+    if tr_fold(name) in ("eczanem", "eczane"):
         name = ""
     phone = (profile.get("phone") or "").strip()
 

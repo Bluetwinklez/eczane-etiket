@@ -5,6 +5,19 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.13]
+
+- **Doz ızgarası:** "Günde 2x1,5" talimatı ızgarada "1/5" (beşte bir) görünüyordu; artık "1,5". "2x0,5" de "½" görünür.
+- **Geçmiş:** tarih süzgecinde bitiş günü seçilince o günün kayıtları listeye gelmiyordu; düzeldi.
+- **Dosyalar:** ilaç listesi, geçmiş ve profil dosyaları yazılırken hata olursa eski dosya bozulmaz; bozuk dosyanın kopyası saklanır.
+- **Profiller:** profil düzenlenirken kimliği silinip profilin kaybolması önlendi; bozuk PIN kaydı programı çökertmez.
+- **Etiket:** boşluksuz çok uzun bir ilaç adı ya da parti/SKT satırı etiketten taşmaz.
+- **Eczam web paneli (kurulumla gelir):**
+  - **Veresiye:** tahsilat düğmesine iki kez basınca ya da bağlantı tekrar gönderince tahsilat iki kez yazılmaz.
+  - **Çek/senet:** `0,001 TL` sunucu hatası vermez; iade edilmiş belge doğrudan tahsil edilemez.
+  - **Kasa kapanışı:** kapanıştan sonra gelen satış ve iade, kayıtlı kapanışa göre fark olarak görünür.
+  - **Satış iadesi:** indirimli satışta parça parça iade ödenen tutarı aşmaz (1,01 TL'lik satışa 1,02 TL iade); karma ödemede kuruşlar doğru kanala düşer.
+
 ## [1.14.12]
 
 - **Yedekleme:** yedek dosyası yazılırken hata olursa (disk dolu, kilitli dosya) yarım yedek kalmaz, eski yedek bozulmaz. Geri yükleme yarıda kalırsa önceki dosyalar geri konur; bozuk sıkıştırılmış arşiv anlaşılır hata verir.
