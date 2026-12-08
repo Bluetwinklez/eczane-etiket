@@ -70,3 +70,20 @@ test('kullanici: satis yapmis kullanici silinmez, pasif yapilir', async () => {
   const pasif = await admin.put(`/api/kullanicilar/${kas.id}`, { ad_soyad: kas.ad_soyad, rol: 'kasiyer', aktif: false });
   assert.equal(pasif.data.aktif, 0);
 });
+
+test('erisilebilirlik: rol verilmemis div/span uzerinde aria-label kalmaz', () => {
+  // Rol olmayan bir kutuya aria-label yazmak ekran okuyucuda yok sayilir ve tarayici denetiminde hata verir.
+  // Ana sayfadaki "Yukleniyor" halkasi yuzunden tarayici testi ara sira kirmizi oluyordu (yuklenme anina denk gelince).
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const kok = path.join(__dirname, '..', 'public');
+  const dosyalar = fs.readdirSync(kok, { recursive: true }).filter((d) => /\.(js|html)$/.test(d) && !String(d).includes('vendor'));
+  const hatali = [];
+  for (const d of dosyalar) {
+    const metin = fs.readFileSync(path.join(kok, String(d)), 'utf8');
+    for (const m of metin.matchAll(/<(div|span)\b[^>]*\baria-label=[^>]*>/g)) {
+      if (!/\brole=/.test(m[0])) hatali.push(`${d}: ${m[0].slice(0, 90)}`);
+    }
+  }
+  assert.deepEqual(hatali, []);
+});

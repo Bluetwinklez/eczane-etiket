@@ -853,7 +853,7 @@
         .join('');
       return `<h3>Satış hızı</h3>
         <div class="satir"><div class="ad">Son 30 günde ${analiz.son_30_gun_satis} adet<small>günde ~${ondalik(analiz.gunluk_ortalama)} adet${analiz.yetecek_gun !== null ? ` · stok ~${analiz.yetecek_gun} gün yeter` : ' · satış yok'}</small></div></div>
-        <div style="display:flex;gap:8px;align-items:flex-end;height:70px;margin:6px 0 2px" aria-label="Haftalık satış">${bar}</div>
+        <div style="display:flex;gap:8px;align-items:flex-end;height:70px;margin:6px 0 2px" role="img" aria-label="Haftalık satış">${bar}</div>
         <small style="color:var(--gri);font-weight:600">Son 4 hafta (eskiden yeniye)</small>`;
     };
     const stokRenk = ilac.stok <= 0 ? 'kirmizi' : ilac.stok <= ilac.kritik_stok ? 'sari' : 'yesil';
@@ -1400,7 +1400,7 @@
                     : ''
                 }<span class="saat">${saatYaz(m.zaman)}</span></div></div>`
           )
-          .join('') + (bekliyor ? `<div class="balon-satir"><span class="mini-maskot">${AI_MASKOT}</span><div class="balon asistan yaziyor" aria-label="Yazıyor"><span></span><span></span><span></span></div></div>` : '');
+          .join('') + (bekliyor ? `<div class="balon-satir"><span class="mini-maskot">${AI_MASKOT}</span><div class="balon asistan yaziyor" role="status" aria-label="Yazıyor"><span></span><span></span><span></span></div></div>` : '');
       sohbet.querySelectorAll('[data-ai-urun]').forEach((b) => {
         b.onclick = async () => {
           const [i, j] = b.dataset.aiUrun.split(':').map(Number);

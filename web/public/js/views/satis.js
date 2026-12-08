@@ -444,7 +444,7 @@
             <div class="card">
               ${
                 hizliUrunler.length
-                  ? `<div class="hizli-tuslar" aria-label="${WebDil.t("Hızlı ürünler")}">${hizliUrunler
+                  ? `<div class="hizli-tuslar" role="group" aria-label="${WebDil.t("Hızlı ürünler")}">${hizliUrunler
                       .slice(0, 12)
                       .map((u) => `<button type="button" class="hizli-tus" data-hizli="${u.id}" ${u.stok <= 0 ? 'disabled title="Stok yok"' : ''}><b>${UI.esc(u.ad)}</b><span>${UI.tl(u.satis_fiyati)}</span></button>`)
                       .join('')}</div>`
