@@ -1110,10 +1110,11 @@ body:has(#hs-fab:not([hidden])) .content { padding-bottom: 96px; }
   .veresiye-tablo th:nth-child(2), .veresiye-tablo td:nth-child(2),
   .veresiye-tablo th:nth-child(4), .veresiye-tablo td:nth-child(4),
   .veresiye-tablo th:nth-child(6), .veresiye-tablo td:nth-child(6),
-  .fatura-tablo th:nth-child(3), .fatura-tablo td:nth-child(3),
+  /* Ilk sutun kucuk resim: telefonda fatura no, kalem, KDV haric ve KDV gizlenir (tarih, tedarikci, toplam, durum kalir) */
   .fatura-tablo th:nth-child(4), .fatura-tablo td:nth-child(4),
   .fatura-tablo th:nth-child(5), .fatura-tablo td:nth-child(5),
-  .fatura-tablo th:nth-child(6), .fatura-tablo td:nth-child(6) { display: none; }
+  .fatura-tablo th:nth-child(6), .fatura-tablo td:nth-child(6),
+  .fatura-tablo th:nth-child(7), .fatura-tablo td:nth-child(7) { display: none; }
   /* Dokunma hedefleri: parmakla basilabilir yukseklik */
   .content button, .content .dugme, .content a.hap-link, .content select,
   .content input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]) { min-height: 38px; }
@@ -1127,4 +1128,32 @@ body:has(#hs-fab:not([hidden])) .content { padding-bottom: 96px; }
   .pos-layout table:has(#arama-tbody) th:nth-child(2), #arama-tbody td:nth-child(2):not([colspan]) { display: none; }
   .pos-layout table:has(#arama-tbody) th, #arama-tbody td { padding-left: 8px; padding-right: 8px; }
   #arama-tbody td:first-child { white-space: normal; }
+}
+
+/* ---- Alis faturalari: kucuk resim, goruntuleyici, surukle-birak (renkler mevcut tema degiskenlerinden) ---- */
+.fatura-tablo-resimli td.fa-kucuk { width: 52px; padding-top: 6px; padding-bottom: 6px; }
+.fa-kucuk-resim, .fa-sayfa-resim { display: block; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--card-bg, transparent); cursor: zoom-in; overflow: hidden; }
+.fa-kucuk-resim { width: 44px; height: 56px; }
+.fa-kucuk-resim img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+.fa-kucuk-resim:hover, .fa-kucuk-resim:focus-visible, .fa-sayfa-resim:hover, .fa-sayfa-resim:focus-visible { outline: 2px solid var(--btn-bg); outline-offset: 1px; }
+.fa-kucuk-yok { display: inline-flex; width: 44px; height: 56px; align-items: center; justify-content: center; border: 1px dashed var(--border); border-radius: 6px; color: var(--text-muted); }
+.fa-sayfa-resim { width: 100%; margin-bottom: 8px; border-radius: 8px; }
+.fa-sayfa-resim img { width: 100%; display: block; }
+.fa-sirala { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-weight: inherit; color: inherit; cursor: pointer; min-height: 0; box-shadow: none; }
+.fa-sirala:hover { text-decoration: underline; background: none; }
+th.num .fa-sirala { text-align: right; width: 100%; }
+#fa-kalemler tr.fa-secili td { background: var(--accent-mint-bg, rgba(0, 0, 0, .05)); }
+.fa-birak { outline: 3px dashed var(--btn-bg); outline-offset: -6px; }
+.gizli-metin { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.fa-gorucu { position: fixed; inset: 0; z-index: 2000; display: flex; flex-direction: column; background: rgba(10, 14, 22, .92); }
+.fa-gorucu-ust { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px; background: var(--card-bg, #fff); border-bottom: 1px solid var(--border); }
+.fa-gorucu-ust button, .fa-gorucu-ust .dugme { padding: 6px 10px; min-height: 0; }
+.fa-gorucu-baslik { max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fa-gorucu-alan { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 12px; }
+.fa-gorucu-kutu { position: relative; flex: none; margin: auto; }
+.fa-gorucu-kutu img { position: absolute; left: 50%; top: 50%; max-width: none; transform-origin: center; transition: transform .15s ease; background: #fff; box-shadow: 0 8px 30px rgba(0, 0, 0, .4); }
+@media (max-width: 760px) {
+  .fa-gorucu-ust { gap: 4px; padding: 6px; }
+  .fa-gorucu-baslik { max-width: 100%; flex-basis: 100%; }
+  .fa-gorucu-alan { padding: 6px; }
 }

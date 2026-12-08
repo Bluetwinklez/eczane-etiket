@@ -1,0 +1,131 @@
+/* global document -- page.evaluate icindeki kod tarayicida calisir */
+// Alis faturalari: fotograf yuklenir (yapay zeka okuyucusu fikstürde taklit edilir), listede kucuk resim gorunur,
+// goruntuleyici acilir (buyut, dondur, sayfa, Esc), suzgec ve siralama calisir, Excel suzgecle ayni adresi kullanir.
+const { join } = require('node:path');
+const { mkdirSync } = require('node:fs');
+const { test, expect, girisYap } = require('./yardimcilar');
+
+const GORUNTU = process.env.ECZAM_TARAMA_KLASORU || '';
+
+// Iki sayfalik fatura: tarayicida cizilen gercek JPEG'ler (sunucu yalnizca gercek resim kabul eder)
+async function faturaResimleri(page) {
+  return page.evaluate(() => [1, 2].map((n) => {
+    const c = document.createElement('canvas');
+    c.width = 600;
+    c.height = 840;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, 600, 840);
+    g.fillStyle = '#123';
+    g.font = '28px sans-serif';
+    g.fillText(`DENEME DEPOSU — SAYFA ${n}`, 40, 80);
+    for (let i = 0; i < 12; i++) g.fillRect(40, 140 + i * 50, 520, 4);
+    return c.toDataURL('image/jpeg', 0.8);
+  }));
+}
+
+test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1366, height: 820 });
+  await page.goto(eczam.base + '/#faturalar');
+  await expect(page.locator('#fa-liste-kart')).toBeVisible();
+
+  // Fotografla yuklenen fatura (okuyucu fikstürde taklit) ve bir de e-Fatura XML'i
+  const sayfalar = await faturaResimleri(page);
+  const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+  expect(yanit.status()).toBe(201);
+  const { id } = await yanit.json();
+  await expect.poll(() => eczam.veritabani.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).not.toBe('okunuyor');
+  await page.reload();
+
+  const satir = page.locator(`tr[data-id="${id}"]`);
+  await expect(satir).toContainText('Deneme Deposu');
+  const kucuk = satir.locator('.fa-kucuk-resim img');
+  await expect(kucuk).toBeVisible();
+  await expect.poll(() => kucuk.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+  await expect(page.locator('.kpi-satir')).toContainText('Onay bekleyen');
+  if (GORUNTU) {
+    mkdirSync(GORUNTU, { recursive: true });
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: join(GORUNTU, 'fatura-liste.png') });
+  }
+
+  // Kucuk resim goruntuleyiciyi acar; satir ayrintisi acilmaz
+  await satir.locator('.fa-kucuk-resim').click();
+  const gorucu = page.locator('.fa-gorucu');
+  await expect(gorucu).toBeVisible();
+  await expect(page.locator('#fa-form')).toHaveCount(0);
+  await expect(gorucu.locator('.fa-gorucu-sayfa')).toContainText('Sayfa 1 / 2');
+  const resim = gorucu.locator('.fa-gorucu-alan img');
+  await expect.poll(() => resim.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+  await gorucu.getByRole('button', { name: '+' }).click();
+  await gorucu.getByRole('button', { name: /Döndür/ }).click();
+  await expect(gorucu).toHaveAttribute('data-aci', '90');
+  await expect(gorucu).toHaveAttribute('data-olcek', '1.25');
+  await expect(resim).toHaveAttribute('style', /rotate\(90deg\)/);
+  // Dondurulen resim alanin disina tasmaz: kutu en/boy yer degistirmis olmali (yatay)
+  const kutu = await gorucu.locator('.fa-gorucu-kutu').boundingBox();
+  expect(kutu.width).toBeGreaterThan(kutu.height);
+  expect(kutu.x).toBeGreaterThanOrEqual(0);
+  await page.keyboard.press('ArrowRight');
+  await expect(gorucu.locator('.fa-gorucu-sayfa')).toContainText('Sayfa 2 / 2');
+  await expect(resim).toHaveAttribute('src', new RegExp(`/api/faturalar/${id}/sayfa/2`));
+  await expect.poll(() => resim.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+  await page.keyboard.press('r');
+  await page.keyboard.press('r');
+  await page.keyboard.press('r');
+  await expect(gorucu).toHaveAttribute('data-aci', '0');
+  await page.keyboard.press('0');
+  await expect(gorucu).toHaveAttribute('data-olcek', '1');
+  if (GORUNTU) await page.screenshot({ path: join(GORUNTU, 'fatura-gorucu.png') });
+  await page.keyboard.press('Escape');
+  await expect(gorucu).toHaveCount(0);
+
+  // Suzgec: okunamayanlar (yok) ve tedarikci
+  await page.locator('#fa-durum').selectOption('hata');
+  await expect(page.locator(`tr[data-id="${id}"]`)).toHaveCount(0);
+  await expect(page.locator('#fa-excel')).toHaveAttribute('href', /durum=hata/);
+  await page.locator('#fa-durum').selectOption('');
+  await page.locator('#fa-tedarikci').selectOption('Deneme Deposu');
+  await expect(page.locator(`tr[data-id="${id}"]`)).toBeVisible();
+  await expect(page.locator('#fa-csv')).toHaveAttribute('href', /tedarikci=Deneme/);
+
+  // Siralama: basliga tiklayinca yon degisir, Excel ayni sirayla aktarir
+  await page.locator('[data-sirala="toplam"]').click();
+  await expect(page.locator('[data-sirala="toplam"]')).toContainText('▼');
+  await page.locator('[data-sirala="toplam"]').click();
+  await expect(page.locator('[data-sirala="toplam"]')).toContainText('▲');
+  await expect(page.locator('#fa-excel')).toHaveAttribute('href', /sirala=toplam&yon=artan/);
+  const indirme = page.waitForEvent('download');
+  await page.locator('#fa-excel').click();
+  expect((await indirme).suggestedFilename()).toMatch(/^faturalar-.*\.xlsx$/);
+
+  // Ayrintida sayfa resmi goruntuleyiciyi acar; kalem satiri secilince vurgulanir
+  await page.locator(`tr[data-id="${id}"] td:nth-child(3)`).click();
+  await expect(page.locator('#fa-form')).toBeVisible();
+  await page.locator('#fa-kalemler tbody tr').first().locator('input').first().focus();
+  await expect(page.locator('#fa-kalemler tbody tr').first()).toHaveClass(/fa-secili/);
+  await page.locator('[data-sayfa="2"]').click();
+  await expect(page.locator('.fa-gorucu .fa-gorucu-sayfa')).toContainText('Sayfa 2 / 2');
+  await page.locator('.fa-gorucu').getByRole('button', { name: /Kapat/ }).click();
+  await expect(page.locator('.fa-gorucu')).toHaveCount(0);
+});
+
+test('fatura listesi telefonda tasmaz; yapay zeka yoksa uyari gorunur', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const onceki = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(eczam.base + '/#faturalar');
+    await expect(page.locator('#fa-yz-uyari')).toContainText('Yapay Zeka Bağlantısı');
+    const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(tasma).toBeLessThanOrEqual(4);
+    if (GORUNTU) {
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: join(GORUNTU, 'fatura-telefon.png'), fullPage: true });
+    }
+  } finally {
+    process.env.ANTHROPIC_API_KEY = onceki;
+  }
+});
