@@ -167,6 +167,7 @@ app.use('/api/sgk-mali', requireLogin, requireRole('admin', 'eczaci'), require('
 app.use('/api/sgk-donem', requireLogin, requireRole('admin', 'eczaci'), require('./routes/sgkDonem'));
 app.use('/api/recete-oku', requireLogin, receteOkuRoutes);
 app.use('/api/recete-kontrol', requireLogin, require('./routes/receteKontrol'));
+app.use('/api/capraz-satis', requireLogin, require('./routes/caprazSatis'));
 app.use('/api/stok-analizi', requireLogin, requireRole('admin', 'eczaci'), require('./routes/stokAnalizi'));
 app.use('/api/fiyat-listesi', requireLogin, fiyatListesiRoutes);
 app.use('/api/depo-iade', requireLogin, depoIadeRoutes);

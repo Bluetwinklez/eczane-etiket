@@ -182,7 +182,9 @@
         <input name="metin" maxlength="1000" placeholder="Not ekle (ör. doktor aranacak, rapor bekleniyor)" aria-label="Not" required style="flex:1" />
         <button type="submit" class="secondary">Not ekle</button>
       </form>
-      <p class="form-ipucu">Kayıt: ${esc(r.olusturan || '')} · ${UI.tarih(r.olusturma)}</p>`;
+      <p class="form-ipucu">Kayıt: ${esc(r.olusturan || '')} · ${UI.tarih(r.olusturma)}</p>
+      ${r.kalemler.length ? '<h4 style="margin:12px 0 4px">🛒 Çapraz satış</h4><div id="rk-capraz"></div>' : ''}`;
+    if (r.kalemler.length) window.CaprazSatis.receteIcin(el.querySelector('#rk-capraz'), r);
     kok.querySelectorAll('#rk-liste tr[data-id]').forEach((tr) => tr.classList.toggle('fa-secili', Number(tr.dataset.id) === r.id));
   }
 
@@ -665,11 +667,29 @@
         </div>
         <div class="card" id="rk-sonuc" hidden></div>
         <details class="card"><summary><b>Kurallar ve genel kontroller</b></summary><div id="rk-kurallar" style="margin-top:10px"></div></details>
+        <details class="card" id="rk-cs-form-kart"><summary><b>🛒 Reçetesiz müşteri için öneri</b></summary><div id="rk-cs-form" style="margin-top:10px"></div></details>
+        <details class="card" id="rk-cs-kural-kart"><summary><b>Çapraz satış kuralları</b></summary><div id="rk-cs-kurallar" style="margin-top:10px"></div></details>
         <details class="card" id="rk-basvuru-kart"><summary><b>Başvuru: Medula uyarıları ve hangi branş hangi raporu yazar</b></summary><div id="rk-basvuru" style="margin-top:10px"></div></details>`;
       window.UrunSecici.kur(container);
       formDoldur(null);
       await olayBagla();
       basvuruBagla();
+      // Capraz satis kartlari acilinca yuklenir
+      const csForm = $('#rk-cs-form-kart');
+      csForm.addEventListener('toggle', () => {
+        if (csForm.open && !csForm.dataset.yuklendi) {
+          csForm.dataset.yuklendi = '1';
+          window.CaprazSatis.formCiz($('#rk-cs-form')).catch((err) => UI.toast(err.message, 'error'));
+        }
+      });
+      const csKural = $('#rk-cs-kural-kart');
+      window.CaprazSatis.kurallarBagla($('#rk-cs-kurallar'), durum.yazabilir);
+      csKural.addEventListener('toggle', () => {
+        if (csKural.open && !csKural.dataset.yuklendi) {
+          csKural.dataset.yuklendi = '1';
+          window.CaprazSatis.kurallarCiz($('#rk-cs-kurallar'), durum.yazabilir).catch((err) => UI.toast(err.message, 'error'));
+        }
+      });
       await Promise.all([listeYukle(), kurallariCiz()]);
     }
   };

@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.7]
+
+- Etiket programında değişiklik yok; bu sürüm kurulumdaki **Eczam web paneli** için:
+  - **Çapraz satış:** reçetedeki tanı ve etken maddeye, reçetesiz müşteride yaş grubu, şikâyet ve kronik hastalığa göre katalogdaki reçetesiz ürünlerden öneri; kaçınma kuralları ve etkileşim listesine takılan ürünler "kaçınılacak" olarak gösterilir. Hazır kurallar doğrulanmamıştır, eczacı düzenler.
+  - **Alış faturaları:** tedarikçi bazında aylık toplam; fatura ayrıntısında klavye kısayolları (Ctrl+S, Ctrl+Enter, Alt+N, Esc).
+
 ## [1.14.6]
 
 - **İlaç güvenliği uyarıları Türkçe büyük harfte de çalışır:** ilaç adı Türkçe klavyeyle ya da Medula'dan BÜYÜK harfle gelince ("MAJEZİK", "COUMADİN", "KLACİD") "İ" harfi yüzünden ilacın sınıfı bulunamıyor, örneğin kan sulandırıcı + ağrı kesici "ciddi kanama riski" uyarısı hiç çıkmıyordu. Artık yazımdan bağımsız eşleşir.

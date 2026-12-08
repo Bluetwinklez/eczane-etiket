@@ -1466,4 +1466,33 @@ function baslangicBasvuru() {
 }
 baslangicBasvuru();
 
-module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
+// Capraz satis kurallari: tani / etken madde / sikayet / kronik hastaliga gore katalogdan oneri ya da kacinma.
+// Hazir kurallar genel bilgiden yazildi; eczaci dogrulayana kadar "dogrulanmadi" rozetiyle gosterilir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS capraz_satis_kurallari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tur TEXT NOT NULL CHECK (tur IN ('oneri', 'kacinma')),
+    tetik_tur TEXT NOT NULL CHECK (tetik_tur IN ('tani', 'etken', 'sikayet', 'kronik')),
+    tetik TEXT NOT NULL,
+    urun_anahtar TEXT NOT NULL,
+    gerekce TEXT NOT NULL,
+    yas_gruplari TEXT,
+    cinsiyet TEXT CHECK (cinsiyet IN ('K', 'E')),
+    aktif INTEGER NOT NULL DEFAULT 1,
+    kaynak TEXT NOT NULL DEFAULT 'eczaci' CHECK (kaynak IN ('baslangic', 'eczaci')),
+    baslangic_kod TEXT UNIQUE,
+    dogrulandi INTEGER NOT NULL DEFAULT 0,
+    guncelleyen_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
+function baslangicCaprazSatis() {
+  const ekle = db.prepare(
+    `INSERT OR IGNORE INTO capraz_satis_kurallari (tur, tetik_tur, tetik, urun_anahtar, gerekce, yas_gruplari, kaynak, baslangic_kod)
+     VALUES (?, ?, ?, ?, ?, ?, 'baslangic', ?)`
+  );
+  for (const k of require('./caprazSatisVeri').BASLANGIC) ekle.run(k.tur, k.tetik_tur, k.tetik, k.urun_anahtar, k.gerekce, k.yas_gruplari || null, k.kod);
+}
+baslangicCaprazSatis();
+
+module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };

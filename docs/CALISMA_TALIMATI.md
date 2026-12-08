@@ -83,7 +83,9 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 
 - **Alış Faturaları, adım f (kısmen):** tedarikçi bazında aylık toplam (`GET /api/faturalar/aylik?yil=`, Faturalar sayfasında kart) ve ayrıntıda klavye kısayolları (Ctrl+S, Ctrl+Enter, Alt+N, Esc).
 
-Sıradaki: Reçete Kontrol d (çapraz satış); Alış Faturaları f'nin kalanı (telefon uygulamasında küçük resim, görüntüleyici ve PDF).
+- **Reçete Kontrol, adım d (çapraz satış):** `capraz_satis_kurallari` (öner/kaçın; tetik: tanı, etken madde, şikâyet, kronik hastalık), `/api/capraz-satis` (oneri, secenekler, kurallar). Yalnızca katalogdaki reçetesiz ürünler önerilir; kaçınma kuralları ve `etkilesimler` ürünü "kaçınılacak" listesine alır. Reçete sonucunda öneriler, Reçete Kontrol'de "Reçetesiz müşteri için öneri" formu ve kural ekranı. 16 hazır kural "doğrulanmadı".
+
+Sıradaki: Alış Faturaları f'nin kalanı (telefon uygulamasında küçük resim, görüntüleyici ve PDF); Stok Analizi fikirleri; Reçete Kontrol f (yalnızca canlı Medula ile, anahtarın arkasında).
 
 ## 9. Bu bilgisayardan da çalışılıyor
 
