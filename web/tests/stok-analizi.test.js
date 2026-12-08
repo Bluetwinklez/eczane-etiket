@@ -112,7 +112,7 @@ test('stok analizi Excel: ozet, urunler ve SKT sayfalari okunur', async () => {
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-disposition'), /stok-analizi-30-gun/);
   const kitap = xlsxOku(Buffer.from(await r.arrayBuffer()));
-  assert.deepEqual(kitap.map((k) => k.ad), ['Özet', 'Ürünler', 'SKT']);
+  assert.deepEqual(kitap.map((k) => k.ad), ['Özet', 'Ürünler', 'SKT', 'Kategoriler', 'Tedarikçiler']);
   const urunler = kitap[1].satirlar;
   const hizli = urunler.find((x) => x[0] === 'SA HIZLI');
   assert.ok(hizli, 'urun satiri var');
@@ -156,4 +156,52 @@ test('stok analizi ana sayfa ozeti: bitecek, SKT riski ve satmayan sayilari; kas
   assert.deepEqual(r.data, { gun: 30, bitecek: tam.bitecek, skt_riskli: tam.skt_riskli, skt_risk_deger: tam.skt_risk_deger, satmayan: tam.satmayan, satmayan_deger: tam.satmayan_deger });
   assert.ok(r.data.bitecek >= 1);
   assert.equal((await kasiyer.get('/api/stok-analizi/ozet')).status, 403);
+});
+
+test('gecen yilin ayni donemi: mevsimsel urun "Gecen yil daha cok" etiketi alir; Excel sutunu', async () => {
+  urun('SA MEVSİM', 4, 3);
+  sat('SA MEVSİM', 3, 5);
+  sat('SA MEVSİM', 20, 365 + 10); // gecen yil ayni 30 gunluk donem
+  sat('SA MEVSİM', 50, 365 + 45); // gecen yil donem disi: sayilmaz
+  const r = (await eczaci.get('/api/stok-analizi?gun=30')).data;
+  const u = r.urunler.find((x) => x.ad === 'SA MEVSİM');
+  assert.equal(u.adet, 3);
+  assert.equal(u.gecen_yil_adet, 20);
+  assert.equal(u.gecen_yil_degisim, -85);
+  assert.ok(u.etiketler.includes('gecen_yil_yuksek'), u.etiketler.join());
+  assert.ok(!r.urunler.find((x) => x.ad === 'SA HIZLI').etiketler.includes('gecen_yil_yuksek'));
+  assert.ok(r.ozet.gecen_yil_yuksek >= 1);
+  assert.equal(r.etiket_adlari.gecen_yil_yuksek, 'Geçen yıl daha çok');
+  const x = await fetch(`${sunucu.base}/api/stok-analizi/excel?gun=30`, { headers: { Cookie: eczaci.cerez() } });
+  const sayfalar = xlsxOku(Buffer.from(await x.arrayBuffer()));
+  const urunler = (sayfalar.find ? sayfalar.find((s) => s.ad === 'Ürünler') : sayfalar['Ürünler']);
+  const satirlar = urunler.satirlar || urunler;
+  const baslik = satirlar[0];
+  const i = baslik.indexOf('Geçen yıl aynı dönem');
+  assert.ok(i > 0, JSON.stringify(baslik));
+  assert.equal(Number(satirlar.find((s) => s[0] === 'SA MEVSİM')[i]), 20);
+});
+
+test('kategori ve tedarikci bazinda toplamlar; Excel sayfalari', async () => {
+  db.prepare("UPDATE ilaclar SET kategori = 'SA Kategori' WHERE id IN (?, ?)").run(ID['SA HIZLI'], ID['SA OLU']);
+  const ted = Number(db.prepare("INSERT INTO tedarikciler (firma_adi) VALUES ('SA Son Depo')").run().lastInsertRowid);
+  const mk = Number(db.prepare("INSERT INTO mal_kabulleri (sube_id, tedarikci_id, kullanici_id) VALUES (1, ?, 1)").run(ted).lastInsertRowid);
+  db.prepare('INSERT INTO mal_kabul_kalemleri (mal_kabul_id, ilac_id, adet, mf, alis_fiyati, birim_maliyet) VALUES (?, ?, 1, 0, 5, 5)').run(mk, ID['SA HIZLI']);
+  const r = (await eczaci.get('/api/stok-analizi?gun=30')).data;
+  const k = r.kategoriler.find((g) => g.ad === 'SA Kategori');
+  assert.equal(k.urun, 2);
+  assert.equal(k.adet, 50);
+  assert.equal(k.satmayan, 1, 'SA OLU satmiyor');
+  assert.equal(k.satmayan_deger, 200);
+  assert.equal(k.bitecek, 1);
+  const t = r.tedarikciler.find((g) => g.ad === 'SA Son Depo');
+  assert.equal(t.urun, 1);
+  assert.equal(r.urunler.find((u) => u.ad === 'SA HIZLI').tedarikci, 'SA Son Depo');
+  assert.ok(r.tedarikciler.some((g) => g.ad === 'Alım kaydı yok'));
+  // Toplamlar urunlerle tutarli
+  assert.equal(r.kategoriler.reduce((a, g) => a + g.urun, 0), r.urunler.length);
+  const x = await fetch(`${sunucu.base}/api/stok-analizi/excel?gun=30`, { headers: { Cookie: eczaci.cerez() } });
+  const sayfalar = xlsxOku(Buffer.from(await x.arrayBuffer()));
+  const adlar = Array.isArray(sayfalar) ? sayfalar.map((s) => s.ad) : Object.keys(sayfalar);
+  assert.ok(adlar.includes('Kategoriler') && adlar.includes('Tedarikçiler'), adlar.join());
 });
