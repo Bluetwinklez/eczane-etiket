@@ -327,7 +327,40 @@
             ${o.adet > liste.length ? `<p class="form-ipucu">İlk ${liste.length} fatura gösteriliyor (toplam ${o.adet}). Kartlardaki toplamlar ve Excel hepsini kapsar; daha az görmek için süzgeç kullanın.</p>` : ''}`
             : '<p class="form-ipucu">Bu süzgeçle fatura yok. Telefondan <b>Fatura Tara</b> ile, yukarıdan fotoğraf / XML yükleyerek ya da fotoğrafı bu alana sürükleyerek ekleyin.</p>'
         }
-      </div>`;
+      </div>
+      <details class="card" id="fa-aylik-kart" ${view.aylikAcik ? 'open' : ''}><summary><b>📅 Tedarikçi bazında aylık toplam</b></summary><div id="fa-aylik" style="margin-top:10px"></div></details>`;
+
+    // Tedarikci bazinda aylik toplamlar: kart acilinca yuklenir (fatura tarihine gore; okunamayan faturalar sayilmaz)
+    const AYLAR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+    const aylikCiz = async () => {
+      const yer = container.querySelector('#fa-aylik');
+      const buYil = new Date().getFullYear();
+      view.aylikYil = view.aylikYil || buYil;
+      const d = await Api.get(`/api/faturalar/aylik?yil=${view.aylikYil}`);
+      const tl = (n) => (n ? UI.tl(n) : '<span class="form-ipucu">—</span>');
+      yer.innerHTML = `
+        <div class="toolbar" style="margin:0 0 8px"><label for="fa-aylik-yil" style="margin:0">Yıl</label>
+          <select id="fa-aylik-yil" style="width:auto">${Array.from({ length: 6 }, (_, i) => buYil - i).map((y) => `<option ${y === d.yil ? 'selected' : ''}>${y}</option>`).join('')}</select>
+          <small class="form-ipucu">Fatura tarihine göre; okunamayan faturalar sayılmaz.</small></div>
+        ${
+          d.tedarikciler.length
+            ? `<div class="tablo-kaydir"><table><thead><tr><th>Tedarikçi</th>${AYLAR.map((a) => `<th class="num">${a}</th>`).join('')}<th class="num">Toplam</th></tr></thead><tbody>
+              ${d.tedarikciler.map((t) => `<tr><td>${UI.esc(t.ad)}${t.vkn ? `<br><small class="form-ipucu">VKN ${UI.esc(t.vkn)} · ${t.adet} fatura</small>` : `<br><small class="form-ipucu">${t.adet} fatura</small>`}</td>${t.aylar.map((x) => `<td class="num">${tl(x)}</td>`).join('')}<td class="num"><b>${UI.tl(t.toplam)}</b></td></tr>`).join('')}
+              </tbody><tfoot><tr><td><b>Toplam</b></td>${d.ay_toplam.map((x) => `<td class="num"><b>${tl(x)}</b></td>`).join('')}<td class="num"><b>${UI.tl(d.genel)}</b></td></tr></tfoot></table></div>
+              ${d.kalan ? `<p class="form-ipucu">+${d.kalan} tedarikçi daha (en yüksek toplamlı ${d.tedarikciler.length} tedarikçi gösteriliyor).</p>` : ''}`
+            : `<p class="form-ipucu">${d.yil} yılında fatura yok.</p>`
+        }`;
+      yer.querySelector('#fa-aylik-yil').addEventListener('change', (e) => {
+        view.aylikYil = Number(e.target.value);
+        aylikCiz().catch((err) => UI.toast(err.message, 'error'));
+      });
+    };
+    const aylikKart = container.querySelector('#fa-aylik-kart');
+    aylikKart.addEventListener('toggle', () => {
+      view.aylikAcik = aylikKart.open;
+      if (aylikKart.open) aylikCiz().catch((err) => UI.toast(err.message, 'error'));
+    });
+    if (view.aylikAcik) aylikCiz().catch((err) => UI.toast(err.message, 'error'));
 
     const yenile = () => listeCiz(container, view).catch((e) => UI.toast(e.message, 'error'));
     container.querySelector('#fa-depodan').addEventListener('click', () =>
@@ -560,7 +593,8 @@
             <tbody>${f.kalemler.map(satirHtml).join('')}</tbody>
             <tfoot><tr><td colspan="${KOLON.length + 1}" id="fa-ozet" class="form-ipucu"></td></tr></tfoot></table></div>
           <div class="modal-actions" style="justify-content:space-between;flex-wrap:wrap">
-            <button type="button" class="secondary" id="fa-ekle">+ Satır ekle</button>
+            <button type="button" class="secondary" id="fa-ekle" title="Alt+N">+ Satır ekle</button>
+            <small class="form-ipucu" id="fa-kisayollar">Kısayollar: Ctrl+S kaydet · Ctrl+Enter kaydet ve onayla · Alt+N satır ekle · Esc listeye dön (bir alana yazmıyorken)</small>
             <span style="display:flex;gap:8px;align-items:center">${f.durum === 'onaylandi' && f.onay_kontrol && !f.mal_kabul_id ? `<small class="form-ipucu">Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} · ${UI.tarih(f.onay_kontrol.zaman)}</small>` : ''}<button type="submit" ${f.mal_kabul_id ? 'disabled' : ''}>Kaydet</button><button type="submit" data-onay="1" id="fa-onayla" ${f.mal_kabul_id ? 'disabled' : ''}>Kaydet ve onayla</button></span>
           </div>
         </form>
@@ -626,6 +660,33 @@
         if (err.data && Array.isArray(err.data.maddeler)) kontrolCiz(err.data.maddeler);
       }
     });
+    // Klavye kisayollari (ayrinti acikken). Sayfa yeniden cizilince eski dinleyici kendini kaldirir.
+    const kisayol = (e) => {
+      if (!form.isConnected) {
+        document.removeEventListener('keydown', kisayol);
+        return;
+      }
+      // Goruntuleyici ya da pencere aciksa kisayollar onlarindir
+      if (document.querySelector('.fa-gorucu, .modal-backdrop')) return;
+      const ctrl = e.ctrlKey || e.metaKey;
+      const tikla = (secici) => {
+        const b = form.querySelector(secici);
+        if (b && !b.disabled) {
+          e.preventDefault();
+          b.click();
+        }
+      };
+      if (ctrl && (e.key === 's' || e.key === 'S')) tikla('button[type=submit]:not([data-onay])');
+      else if (ctrl && e.key === 'Enter') tikla('#fa-onayla');
+      else if (e.altKey && (e.key === 'n' || e.key === 'N')) tikla('#fa-ekle');
+      // Esc bir alana yazarken basilirsa kaydedilmemis duzeltmeler kaybolmasin: yalnizca odak alanda degilken
+      else if (e.key === 'Escape' && !ctrl && !e.altKey && !(document.activeElement && document.activeElement.matches('input, textarea, select'))) {
+        e.preventDefault();
+        container.querySelector('#fa-geri').click();
+      }
+    };
+    document.addEventListener('keydown', kisayol);
+
     container.querySelector('#fa-geri').addEventListener('click', () => {
       view.acik = null;
       view.render(view.kok || container);
