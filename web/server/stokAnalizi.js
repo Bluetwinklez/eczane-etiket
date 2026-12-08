@@ -61,6 +61,8 @@ function sktRiski(partiler, gunluk, bugun) {
 function stokAnalizi(subeId, gun, bugun) {
   const simdi = donemSatis(subeId, gun, 0);
   const once = donemSatis(subeId, gun * 2, gun);
+  // Gecen yilin ayni donemi (mevsimsel urunler): [bugun - 365 - gun, bugun - 365)
+  const gecenYil = donemSatis(subeId, 365 + gun, 365);
   const sonSatis = new Map(
     db
       .prepare(
@@ -89,7 +91,8 @@ function stokAnalizi(subeId, gun, bugun) {
   for (const u of urunler) {
     const v = simdi.get(u.id) || { adet: 0, ciro: 0, kar: 0 };
     const o = once.get(u.id) || { adet: 0 };
-    if (u.stok <= 0 && !v.adet && !o.adet) continue;
+    const gy = gecenYil.get(u.id) || { adet: 0 };
+    if (u.stok <= 0 && !v.adet && !o.adet && !gy.adet) continue;
     const gunluk = v.adet / gun;
     const yetecek = gunluk > 0 ? Math.floor(Math.max(0, u.stok) / gunluk) : null;
     const risk = sktRiski(partiler.get(u.id) || [], gunluk, bugun);
@@ -121,6 +124,8 @@ function stokAnalizi(subeId, gun, bugun) {
       adet: v.adet,
       onceki_adet: o.adet,
       degisim: o.adet ? Math.round(((v.adet - o.adet) / o.adet) * 100) : null,
+      gecen_yil_adet: gy.adet,
+      gecen_yil_degisim: gy.adet ? Math.round(((v.adet - gy.adet) / gy.adet) * 100) : null,
       ciro: y2(v.ciro),
       kar: y2(v.kar),
       gunluk: y2(gunluk),
@@ -159,6 +164,8 @@ function stokAnalizi(subeId, gun, bugun) {
     if (u.yetecek_gun !== null && u.yetecek_gun > YAVAS_GUN) etiket.push('yavas');
     if (u.degisim !== null && u.degisim >= 50 && u.adet >= 5) etiket.push('yukselen');
     if (u.degisim !== null && u.degisim <= -50 && u.onceki_adet >= 5) etiket.push('dusen');
+    // Gecen yil bu donemde en az iki kati satmis (mevsimsel): stok ve sipariste hatirlatma
+    if (u.gecen_yil_adet >= 5 && u.gecen_yil_adet >= 2 * u.adet) etiket.push('gecen_yil_yuksek');
     u.etiketler = etiket;
   }
   sonuc.sort((a, b) => b.adet - a.adet || b.stok_degeri - a.stok_degeri || a.ad.localeCompare(b.ad, 'tr'));
@@ -174,6 +181,8 @@ function stokAnalizi(subeId, gun, bugun) {
     ciro: topla('ciro'),
     kar: topla('kar'),
     satilan_adet: sonuc.reduce((t, u) => t + u.adet, 0),
+    gecen_yil_satilan: sonuc.reduce((t, u) => t + u.gecen_yil_adet, 0),
+    gecen_yil_yuksek: say('gecen_yil_yuksek'),
     cok_satan: say('cok_satan'),
     satmayan: satmayan.length,
     satmayan_deger: topla('stok_degeri', satmayan),
@@ -184,7 +193,42 @@ function stokAnalizi(subeId, gun, bugun) {
     miadi_gecmis: say('miadi_gecmis'),
     ilk10_pay: toplamCiro ? Math.round((satan.slice(0, 10).reduce((t, u) => t + u.ciro, 0) / toplamCiro) * 1000) / 10 : 0
   };
-  return { ozet, urunler: sonuc, skt: sktListe, esikler: { bitecek: BITECEK_GUN, yavas: YAVAS_GUN, skt_ufuk: SKT_UFUK } };
+  // Kategori ve tedarikci (urunun en son alindigi depo, bu subede) bazinda toplamlar
+  const sonDepo = new Map(
+    db
+      .prepare(
+        `SELECT mkk.ilac_id, COALESCE(t.firma_adi, 'Belirtilmemiş') AS tedarikci
+         FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id LEFT JOIN tedarikciler t ON t.id = mk.tedarikci_id
+         WHERE mk.sube_id = ? AND mk.id = (SELECT MAX(mk2.id) FROM mal_kabul_kalemleri k2 JOIN mal_kabulleri mk2 ON mk2.id = k2.mal_kabul_id WHERE k2.ilac_id = mkk.ilac_id AND mk2.sube_id = mk.sube_id)`
+      )
+      .all(subeId)
+      .map((r) => [r.ilac_id, r.tedarikci])
+  );
+  const grupla = (anahtarFn) => {
+    const m = new Map();
+    for (const u of sonuc) {
+      const a = anahtarFn(u);
+      if (!m.has(a)) m.set(a, { ad: a, urun: 0, adet: 0, ciro: 0, kar: 0, stok_degeri: 0, satmayan: 0, satmayan_deger: 0, bitecek: 0, skt_risk_deger: 0 });
+      const g = m.get(a);
+      g.urun++;
+      g.adet += u.adet;
+      g.ciro = y2(g.ciro + u.ciro);
+      g.kar = y2(g.kar + u.kar);
+      g.stok_degeri = y2(g.stok_degeri + u.stok_degeri);
+      g.skt_risk_deger = y2(g.skt_risk_deger + u.skt_risk_deger);
+      if (u.etiketler.includes('satmayan')) {
+        g.satmayan++;
+        g.satmayan_deger = y2(g.satmayan_deger + u.stok_degeri);
+      }
+      if (u.etiketler.includes('bitecek') || u.etiketler.includes('tukendi')) g.bitecek++;
+    }
+    return [...m.values()].sort((a, b) => b.ciro - a.ciro || b.stok_degeri - a.stok_degeri || a.ad.localeCompare(b.ad, 'tr'));
+  };
+  for (const u of sonuc) u.tedarikci = sonDepo.get(u.id) || null;
+  const kategoriler = grupla((u) => (u.kategori && String(u.kategori).trim()) || 'Kategorisiz');
+  const tedarikciler = grupla((u) => u.tedarikci || 'Alım kaydı yok');
+
+  return { ozet, urunler: sonuc, skt: sktListe, kategoriler, tedarikciler, esikler: { bitecek: BITECEK_GUN, yavas: YAVAS_GUN, skt_ufuk: SKT_UFUK } };
 }
 
 module.exports = { stokAnalizi, sktRiski, DONEMLER };

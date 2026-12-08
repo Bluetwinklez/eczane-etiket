@@ -14,7 +14,8 @@ function donem(req) {
 
 const ETIKET_ADI = {
   cok_satan: 'Çok satan', satmayan: 'Satmayan', bitecek: 'Bitecek', tukendi: 'Tükendi', yavas: 'Yavaş gidiyor',
-  skt_riskli: 'SKT riski', miadi_gecmis: 'Miadı geçmiş', yukselen: 'Satışı artıyor', dusen: 'Satışı düşüyor'
+  skt_riskli: 'SKT riski', miadi_gecmis: 'Miadı geçmiş', yukselen: 'Satışı artıyor', dusen: 'Satışı düşüyor',
+  gecen_yil_yuksek: 'Geçen yıl daha çok'
 };
 
 router.get('/', (req, res) => {
@@ -63,22 +64,29 @@ router.get('/siparis-onerisi', (req, res) => {
   res.json({ gun, hedef, hedefler: HEDEF_GUNLER, urun_sayisi: secilen.length, gruplar: siparisOnerisi(req.user.sube_id, hedef, secilen) });
 });
 
+const GRUP_GENISLIK = [30, 8, 12, 12, 12, 14, 10, 14, 10, 14];
+const grupSatirlari = (ad, liste, gun) => [
+  [ad, 'Ürün', `Satış (${gun} gün)`, 'Ciro', 'Brüt kâr', 'Stok değeri (alış)', 'Satmayan ürün', 'Satmayan stok değeri', 'Bitecek / tükenen', 'SKT riski (TL)'],
+  ...liste.map((g) => [g.ad, g.urun, g.adet, g.ciro, g.kar, g.stok_degeri, g.satmayan, g.satmayan_deger, g.bitecek, g.skt_risk_deger])
+];
+
 router.get('/excel', (req, res) => {
   const gun = donem(req);
   if (!gun) return res.status(400).json({ error: `Dönem ${DONEMLER.join(', ')} günden biri olmalı` });
   const v = stokAnalizi(req.user.sube_id, gun, yerelGun());
   const urun = [[
-    'Ürün', 'Barkod', 'Kategori', 'Durum', 'ABC', 'Stok', 'Stok değeri (alış)', `Son ${gun} gün satış`, `Önceki ${gun} gün`, 'Değişim %',
+    'Ürün', 'Barkod', 'Kategori', 'Durum', 'ABC', 'Stok', 'Stok değeri (alış)', `Son ${gun} gün satış`, `Önceki ${gun} gün`, 'Değişim %', 'Geçen yıl aynı dönem', 'Geçen yıla göre %',
     'Ciro', 'Brüt kâr', 'Günlük satış', 'Kaç gün yeter', 'Son satış', 'En yakın SKT', 'SKT riski (adet)', 'SKT riski (TL)'
   ]];
   for (const u of v.urunler) {
-    urun.push([u.ad, u.barkod, u.kategori, u.etiketler.map((e) => ETIKET_ADI[e]).join(', '), u.abc, u.stok, u.stok_degeri, u.adet, u.onceki_adet, u.degisim,
+    urun.push([u.ad, u.barkod, u.kategori, u.etiketler.map((e) => ETIKET_ADI[e]).join(', '), u.abc, u.stok, u.stok_degeri, u.adet, u.onceki_adet, u.degisim, u.gecen_yil_adet, u.gecen_yil_degisim,
       u.ciro, u.kar, u.gunluk, u.yetecek_gun, u.son_satis, u.en_yakin_skt, u.skt_risk_adet, u.skt_risk_deger]);
   }
   const skt = [['Ürün', 'Parti', 'SKT', 'Kalan gün', 'Miktar', 'Satış hızıyla satılır', 'Riskli adet', 'Riskli tutar (alış)', 'Öneri'],
     ...v.skt.map((p) => [p.ad, p.parti_no, p.skt, p.kalan_gun, p.miktar, p.satilabilir, p.risk, p.risk_deger, p.oneri])];
   const o = v.ozet;
   const ozet = [['Gösterge', 'Değer'], ['Dönem (gün)', gun], ['Ürün', o.urun], ['Stok değeri (alış)', o.stok_degeri], ['Ciro', o.ciro], ['Brüt kâr', o.kar],
+    ['Geçen yıl aynı dönem satış (adet)', o.gecen_yil_satilan], ['Geçen yıl daha çok satan ürün', o.gecen_yil_yuksek],
     ['Çok satan', o.cok_satan], ['Satmayan', o.satmayan], ['Satmayan stok değeri', o.satmayan_deger], ['Bitecek / tükenen', o.bitecek],
     ['Yavaş giden', o.yavas], ['SKT riskli ürün', o.skt_riskli], ['SKT riskli tutar', o.skt_risk_deger], ['Miadı geçmiş ürün', o.miadi_gecmis],
     ['İlk 10 ürünün ciro payı (%)', o.ilk10_pay], ['Not', 'Tahminler geçmiş satış hızına dayanır; kesin değildir.']];
@@ -86,8 +94,10 @@ router.get('/excel', (req, res) => {
   res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(
     xlsxYaz([
       { ad: 'Özet', satirlar: ozet, genislikler: [30, 18] },
-      { ad: 'Ürünler', satirlar: urun, genislikler: [36, 15, 16, 28, 5, 8, 14, 12, 12, 9, 12, 12, 10, 10, 12, 12, 10, 12] },
-      { ad: 'SKT', satirlar: skt, genislikler: [36, 14, 12, 9, 8, 12, 10, 14, 60] }
+      { ad: 'Ürünler', satirlar: urun, genislikler: [36, 15, 16, 28, 5, 8, 14, 12, 12, 9, 12, 10, 12, 12, 10, 10, 12, 12, 10, 12] },
+      { ad: 'SKT', satirlar: skt, genislikler: [36, 14, 12, 9, 8, 12, 10, 14, 60] },
+      { ad: 'Kategoriler', satirlar: grupSatirlari('Kategori', v.kategoriler, gun), genislikler: GRUP_GENISLIK },
+      { ad: 'Tedarikçiler', satirlar: grupSatirlari('Tedarikçi (son alım)', v.tedarikciler, gun), genislikler: GRUP_GENISLIK }
     ])
   );
 });

@@ -138,3 +138,22 @@ test('ana sayfa: yonetici "Yapilacaklar"da stok durumu satirini gorur ve Stok An
   await satir.getByRole('link').click();
   await expect(page).toHaveURL(/#stok-analizi/);
 });
+
+test('stok analizi: kategori / tedarikci sekmesi ve "Gecen yil daha cok" karti; telefonda yatay tasma yok', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(eczam.base + '/#stok-analizi');
+  await expect(page.locator('#sa-kartlar')).toContainText('Geçen yıl daha çok');
+  await page.getByRole('button', { name: 'Kategori / Tedarikçi' }).click();
+  const icerik = page.locator('#sa-icerik');
+  await expect(icerik).toContainText('Kategoriye göre');
+  await expect(icerik).toContainText('Tedarikçiye göre');
+  await expect(icerik).toContainText('Ağrı Kesici');
+  await goruntu(page, 'stok-analizi-grup.png');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(tasma).toBeLessThanOrEqual(1);
+  expect(hatalar).toEqual([]);
+});
