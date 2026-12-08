@@ -20,8 +20,8 @@ function Dogrula([bool]$kosul, [string]$m) {
   if (-not $kosul) { throw "BAŞARISIZ: $m" }
   Write-Host "  tamam: $m"
 }
-function Var([string]$yol) { Dogrula (Test-Path -LiteralPath $yol) "var: $yol" }
-function Yok([string]$yol) { Dogrula (-not (Test-Path -LiteralPath $yol)) "yok: $yol" }
+function DosyaVar([string]$yol) { Dogrula (Test-Path -LiteralPath $yol) "var: $yol" }
+function DosyaYok([string]$yol) { Dogrula (-not (Test-Path -LiteralPath $yol)) "yok: $yol" }
 function SunucuAcik {
   try { return (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 $Saglik).StatusCode -eq 200 } catch { return $false }
 }
@@ -49,17 +49,17 @@ try {
       'web\package.json', 'web\node_modules\express\package.json', 'etiket\EczaneEtiket.exe',
       'kurulum\eczam-baslat.bat', 'kurulum\eczam-sunucu.bat', 'kurulum\eczam-durdur.bat',
       'kurulum\eczam-guncelle.bat', 'kurulum\eczam-gizli-baslat.vbs', 'kurulum\eczam.ico') {
-    Var (Join-Path $Hedef $d)
+    DosyaVar (Join-Path $Hedef $d)
   }
   # Kuruluma girmemesi gerekenler: testler, geliştirme paketleri, ayar ve veri dosyaları
   foreach ($d in 'web\tests', 'web\e2e', 'web\.env', 'web\data\eczane.db', 'web\node_modules\eslint', 'web\node_modules\playwright', '.git') {
-    Yok (Join-Path $Hedef $d)
+    DosyaYok (Join-Path $Hedef $d)
   }
-  Var (Join-Path $Masaustu 'Eczam.lnk')
-  Var (Join-Path $Masaustu 'Eczane Etiket.lnk')
-  Var (Join-Path $Acilis 'Eczam Sunucu.lnk')
-  Var (Join-Path $Baslat 'Eczam.lnk')
-  Var (Join-Path $Baslat 'Eczam Güncelle.lnk')
+  DosyaVar (Join-Path $Masaustu 'Eczam.lnk')
+  DosyaVar (Join-Path $Masaustu 'Eczane Etiket.lnk')
+  DosyaVar (Join-Path $Acilis 'Eczam Sunucu.lnk')
+  DosyaVar (Join-Path $Baslat 'Eczam.lnk')
+  DosyaVar (Join-Path $Baslat 'Eczam Güncelle.lnk')
   $surum = Get-Content -LiteralPath (Join-Path $Hedef 'surum.json') -Raw | ConvertFrom-Json
   Dogrula ($surum.commit -match '^[0-9a-f]{40}$') "surum.json commit: $($surum.commit)"
   Dogrula ($surum.kurulum -eq 'sihirbaz') 'surum.json kurulum türü'
@@ -71,7 +71,7 @@ try {
   Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$(Join-Path $Hedef 'kurulum\eczam-gizli-baslat.vbs')`""
   if (-not (SunucuBekle)) { GunlukGoster $Hedef; throw 'Sunucu 90 saniyede açılmadı' }
   Dogrula $true 'sağlık denetimi 200 döndü'
-  Var (Join-Path $Hedef 'web\data\eczane.db')
+  DosyaVar (Join-Path $Hedef 'web\data\eczane.db')
   $sayfa = Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 'http://localhost:3000/'
   Dogrula ($sayfa.StatusCode -eq 200 -and $sayfa.Content.Length -gt 500) 'ana sayfa geliyor'
   $node = Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -eq (Join-Path $Hedef 'node\node.exe') }
@@ -90,10 +90,10 @@ try {
   Kur $Hedef (Join-Path $Gecici 'kurulum-2.log')
   Dogrula ($etiket.HasExited) 'kurulum, açık etiket programını kapattı'
   Dogrula ((Get-Content -LiteralPath (Join-Path $Hedef 'web\.env') -Raw).Trim() -eq 'DENEME_AYARI=korunmali') 'web\.env korundu'
-  Var (Join-Path $Hedef 'web\data\isaret.txt')
+  DosyaVar (Join-Path $Hedef 'web\data\isaret.txt')
   Dogrula ((Get-Item -LiteralPath (Join-Path $Hedef 'web\data\eczane.db')).Length -ge $dbBoyut) 'veritabanı korundu'
-  Yok (Join-Path $Hedef 'web\server\eski-surumden-kalan.js')
-  Var (Join-Path $Hedef 'web\node_modules\express\package.json')
+  DosyaYok (Join-Path $Hedef 'web\server\eski-surumden-kalan.js')
+  DosyaVar (Join-Path $Hedef 'web\node_modules\express\package.json')
   Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$(Join-Path $Hedef 'kurulum\eczam-gizli-baslat.vbs')`""
   if (-not (SunucuBekle)) { GunlukGoster $Hedef; throw 'Üzerine kurulumdan sonra sunucu açılmadı' }
   Dogrula $true 'üzerine kurulumdan sonra sunucu açıldı'
@@ -102,13 +102,13 @@ try {
   $kaldir = Start-Process -FilePath (Join-Path $Hedef 'unins000.exe') -Wait -PassThru -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
   for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath (Join-Path $Hedef 'unins000.exe')); $i++) { Start-Sleep 1 }
   Dogrula ($kaldir.ExitCode -eq 0) 'kaldırma 0 koduyla bitti'
-  foreach ($d in 'unins000.exe', 'node\node.exe', 'web\server', 'web\node_modules', 'etiket', 'kurulum\eczam-baslat.bat') { Yok (Join-Path $Hedef $d) }
-  Var (Join-Path $Hedef 'web\data\eczane.db')
-  Var (Join-Path $Hedef 'web\data\isaret.txt')
-  Var (Join-Path $Hedef 'web\.env')
-  Yok (Join-Path $Masaustu 'Eczam.lnk')
-  Yok (Join-Path $Acilis 'Eczam Sunucu.lnk')
-  Yok $Baslat
+  foreach ($d in 'unins000.exe', 'node\node.exe', 'web\server', 'web\node_modules', 'etiket', 'kurulum\eczam-baslat.bat') { DosyaYok (Join-Path $Hedef $d) }
+  DosyaVar (Join-Path $Hedef 'web\data\eczane.db')
+  DosyaVar (Join-Path $Hedef 'web\data\isaret.txt')
+  DosyaVar (Join-Path $Hedef 'web\.env')
+  DosyaYok (Join-Path $Masaustu 'Eczam.lnk')
+  DosyaYok (Join-Path $Acilis 'Eczam Sunucu.lnk')
+  DosyaYok $Baslat
   Start-Sleep 3
   Dogrula (-not (SunucuAcik)) 'kaldırma sunucuyu durdurdu'
 
@@ -122,9 +122,9 @@ try {
   $Yeni = Join-Path $Gecici 'Eczam Taşıma Denemesi'
   Kur $Yeni (Join-Path $Gecici 'kurulum-3.log')
   Dogrula ((Get-Item -LiteralPath (Join-Path $Yeni 'web\data\eczane.db')).Length -eq (Get-Item -LiteralPath (Join-Path $Eski 'web\data\eczane.db')).Length) 'veritabanı taşındı'
-  Var (Join-Path $Yeni 'web\data\yedekler\eski-yedek.db')
+  DosyaVar (Join-Path $Yeni 'web\data\yedekler\eski-yedek.db')
   Dogrula ((Get-Content -LiteralPath (Join-Path $Yeni 'web\.env') -Raw).Trim() -eq 'ESKI_AYAR=tasinmali') 'web\.env taşındı'
-  Var (Join-Path $Eski 'web\data\eczane.db')
+  DosyaVar (Join-Path $Eski 'web\data\eczane.db')
   Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$(Join-Path $Yeni 'kurulum\eczam-gizli-baslat.vbs')`""
   if (-not (SunucuBekle)) { GunlukGoster $Yeni; throw 'Taşınan veriyle sunucu açılmadı' }
   Dogrula $true 'taşınan veritabanıyla sunucu açıldı'
