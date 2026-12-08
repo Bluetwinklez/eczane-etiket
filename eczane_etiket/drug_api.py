@@ -20,6 +20,7 @@ from typing import Optional
 
 from .data import Drug
 from .jsonutil import read_json, write_json
+from .metin import tr_fold
 from .paths import API_CONFIG_FILE
 
 DEFAULT_TIMEOUT_SECONDS = 8
@@ -69,13 +70,33 @@ def _pick_field(record: dict, keys: list) -> Optional[str]:
     return None
 
 
+_FORM_ALIASES = {
+    "krem": "merhem_krem",
+    "merhem": "merhem_krem",
+    "merhem / krem": "merhem_krem",
+    "merhem/krem": "merhem_krem",
+    "pomad": "merhem_krem",
+    "jel": "merhem_krem",
+    "fitil": "supozituvar",
+}
+
+
+def _normalize_form(raw_form: Optional[str]) -> str:
+    folded = tr_fold(raw_form)
+    if not folded:
+        return "tablet"
+    return _FORM_ALIASES.get(folded, folded)
+
+
 def _record_to_drug(record: dict) -> Optional[Drug]:
+    if not isinstance(record, dict):
+        return None
     name = _pick_field(record, FIELD_CANDIDATES["name"])
     if not name:
         return None
-    form = _pick_field(record, FIELD_CANDIDATES["form"]) or "tablet"
+    form = _normalize_form(_pick_field(record, FIELD_CANDIDATES["form"]))
     kullanim_amaci = _pick_field(record, FIELD_CANDIDATES["kullanim_amaci"])
-    return Drug(name=name.strip(), form=form.strip().lower(), kullanim_amaci=kullanim_amaci)
+    return Drug(name=name.strip(), form=form, kullanim_amaci=kullanim_amaci)
 
 
 def fetch_drug_list(config: Optional[ApiConfig] = None, max_pages: int = 200) -> list:
@@ -104,22 +125,32 @@ def fetch_drug_list(config: Optional[ApiConfig] = None, max_pages: int = 200) ->
                 timeout=DEFAULT_TIMEOUT_SECONDS,
             )
             if resp.status_code != 200:
-                break
+                return []
             payload = resp.json()
+            if not isinstance(payload, dict):
+                return []
             records = payload.get("data", [])
+            if not isinstance(records, list):
+                return []
             if not records:
                 break
             for record in records:
+                if not isinstance(record, dict):
+                    continue
                 drug = _record_to_drug(record)
                 if drug:
                     drugs.append(drug.to_dict())
-            total_pages = payload.get("totalPages", page)
+            raw_total = payload.get("totalPages", page)
+            try:
+                total_pages = int(raw_total) if raw_total is not None else page
+            except (TypeError, ValueError):
+                total_pages = page
             if page >= total_pages:
                 break
             page += 1
     except Exception:
-        # Ağ hatası, zaman aşımı, JSON parse hatası vb. — sessizce boş dön.
-        return drugs if drugs else []
+        # Ağ hatası, zaman aşımı, JSON parse hatası vb. — kısmi liste dönme, önbellek ezilmesin.
+        return []
 
     return drugs
 

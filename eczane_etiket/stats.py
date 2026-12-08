@@ -14,6 +14,7 @@ from collections import Counter
 from typing import Optional
 
 from .history import load_history
+from .metin import tr_fold
 from .stock import get_expiring_items, get_low_stock_items, load_stock
 
 DEFAULT_DAYS = 7
@@ -48,7 +49,7 @@ def patient_count(day: Optional[str] = None, records: Optional[list] = None) -> 
     for record in records:
         if (record.get("timestamp") or "")[:10] != target_day:
             continue
-        name = " ".join(str(record.get("patient_name") or "").split()).casefold()
+        name = tr_fold(record.get("patient_name"))
         if name:
             names.add(name)
     return len(names)

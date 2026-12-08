@@ -6,8 +6,9 @@ const { receteyiCoz } = require('../receteOku');
 const router = express.Router();
 
 router.post('/', (req, res) => {
-  const metin = String((req.body && req.body.metin) || '');
-  if (metin.trim().length < 3) return res.status(400).json({ error: 'Reçete metni boş' });
+  const metin = req.body?.metin;
+  if (metin != null && typeof metin !== 'string') return res.status(400).json({ error: 'Reçete metni geçersiz' });
+  if (!metin || metin.trim().length < 3) return res.status(400).json({ error: 'Reçete metni boş' });
   if (metin.length > 20000) return res.status(400).json({ error: 'Metin çok uzun' });
   const katalog = db
     .prepare(

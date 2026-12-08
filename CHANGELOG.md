@@ -5,6 +5,17 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.11]
+
+- **İlaç Rehberi küçük ekranda:** pencere en küçük boyuta (860×560) inince alttaki "bu bilgiler genel özettir" uyarısı tamamen kayboluyordu; artık her boyutta en altta görünür. Hesaplar sekmesinde çocuk dozu kartının son alanı ve sonucu kesiliyordu; sekme artık kaydırılabilir.
+- Küçük ekranlı bilgisayarlarda (ör. 1024×600) İlaç Rehberi ekrandan büyük açılmaz.
+- **Profil PIN kodu:** PIN penceresinde "İptal"e basınca ya da pencere kapatılınca profilin PIN kilidi siliniyordu; artık hiçbir şey değişmez.
+- **İlaç listesi güncellemesi:** güncelleme yarıda kesilirse (ağ hatası, zaman aşımı) yerel ilaç listesi yarım listeyle eziliyordu; artık eski liste korunur. API'den büyük harfle gelen Türkçe form adları (ŞURUP, KAPSÜL) şablonlarla eşleşir.
+- **Gösterge:** "Bugünkü hasta" sayısında "İsmail" ile "ismail" iki ayrı kişi sayılıyordu; düzeldi.
+- **Stok:** miktar kutusu boş, harf ya da eksi bırakılınca program hata veriyordu; artık uyarı çıkar. Türkçe Excel'den kaydedilen (noktalı virgüllü, Windows-1254) stok CSV dosyaları okunur; okunamayan dosyada hata mesajı çıkar. Kimliği eksik stok kaydı her açılışta yeni kimlik alıp SKT/düzenle/sil işlemlerini bozuyordu; düzeldi.
+- **Geçmiş:** "Sıfırla" tarih süzgecini de temizler; CSV dışa aktarma kilitli dosyada çökmez.
+- **Eczam web paneli (kurulumla gelir):** sayım, müşteri isteği, sadakat ayarları, tedarikçi vadesi, vardiya notu, dolap sıcaklığı, duyuru ve reçete okumada yanlış türdeki değerler (ör. 0 adet, boş sayım) artık sessizce kabul edilmiyor.
+
 ## [1.14.10]
 
 - **Yabancı dilde etiket talimatı (çeviri) doğru dozu yazar:** "Günde 2x1,5" İngilizcede "1 dose", "Günde 12x1" "1 time a day" olarak çevriliyordu. Artık kesirli ve birimli dozlar ("2x1,5", "3x1/2", "3x yarım ölçek", "8 saatte bir 2 tablet") doğru çevrilir; talimatta miktar yazmıyorsa miktar uydurulmaz.

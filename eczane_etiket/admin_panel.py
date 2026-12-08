@@ -170,6 +170,8 @@ def _build_profiles_tab(notebook):
         if not pid:
             return
         pin = simpledialog.askstring("PIN Ayarla", "Yeni PIN (boş bırakırsanız kilit kaldırılır):", show="*")
+        if pin is None:
+            return
         profile = next((p for p in profiles.load_profiles() if p["id"] == pid), None)
         if profile is None:
             return
@@ -572,7 +574,7 @@ def _build_stock_tab(notebook):
                 if tr_fold(c_val) in tr_fold(i.get("name")) or tr_fold(c_val) in tr_fold(i.get("note"))
             ]
 
-        grouped = stock.get_expiring_items()
+        grouped = stock.get_expiring_items(items=items)
         expired_ids = {i["id"] for i in grouped["expired"]}
         expiring_ids = {i["id"] for i in grouped["expiring_soon"]}
         low_ids = {i["id"] for i in stock.get_low_stock_items(items)}
@@ -642,9 +644,14 @@ def _build_stock_tab(notebook):
 
     def import_csv():
         path = filedialog.askopenfilename(filetypes=[("CSV Dosyaları", "*.csv")])
-        if path:
+        if not path:
+            return
+        try:
             stock.import_stock_csv(path)
-            refresh()
+        except (OSError, UnicodeError) as exc:
+            messagebox.showerror("İçe Aktarma Hatası", f"CSV dosyası okunamadı: {exc}")
+            return
+        refresh()
 
     btns = ttk.Frame(frame, style="Card.TFrame")
     btns.pack(fill="x", pady=(8, 0))
@@ -699,8 +706,15 @@ def _open_stock_dialog(existing_item: dict = None, on_save=None):
         if not name:
             messagebox.showwarning("Eksik Bilgi", "Lütfen ürün adını girin.")
             return
-        qty = qty_var.get()
-        min_qty = min_qty_var.get()
+        try:
+            qty = qty_var.get()
+            min_qty = min_qty_var.get()
+        except (tk.TclError, ValueError):
+            messagebox.showwarning("Geçersiz Değer", "Miktar ve min. stok eşiği 0 veya daha büyük tam sayı olmalıdır.")
+            return
+        if qty < 0 or min_qty < 0:
+            messagebox.showwarning("Geçersiz Değer", "Miktar ve min. stok eşiği eksi olamaz.")
+            return
         expiry = expiry_var.get().strip()
         note = note_var.get().strip()
 
@@ -786,11 +800,21 @@ def _build_history_tab(notebook):
         date_to = date_to_var.get().strip() or None
         if date_to:
             date_to = f"{date_to}T23:59:59"
-        history.export_history_csv(path, date_from=date_from, date_to=date_to)
+        try:
+            history.export_history_csv(path, date_from=date_from, date_to=date_to)
+        except OSError as exc:
+            messagebox.showerror("Dışa Aktarma Hatası", f"Geçmiş CSV dosyası yazılamadı: {exc}")
+            return
         messagebox.showinfo("Dışa Aktarıldı", f"Geçmiş CSV dosyası kaydedildi:\n{path}")
 
+    def reset_filters():
+        search_var.set("")
+        date_from_var.set("")
+        date_to_var.set("")
+        refresh()
+
     ttk.Button(filter_box, text="Filtrele", style="Primary.TButton", command=do_filter).pack(side="left", padx=4)
-    ttk.Button(filter_box, text="Sıfırla", command=lambda: refresh()).pack(side="left", padx=4)
+    ttk.Button(filter_box, text="Sıfırla", command=reset_filters).pack(side="left", padx=4)
     ttk.Button(filter_box, text="📊 CSV Dışa Aktar", command=export_csv).pack(side="right")
 
     search_var.trace_add("write", lambda *a: do_search())

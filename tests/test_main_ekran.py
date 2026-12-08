@@ -414,3 +414,61 @@ def test_onizlemede_ambalaj_yinelenmez_ve_renkli_serit_tek_satirdir(app):
         assert aralik, etiket
         bas, son = (str(x) for x in aralik[:2])
         assert int(son.split(".")[0]) - int(bas.split(".")[0]) <= 1, f"{etiket} şeridi tek satırı kaplar"
+
+
+def _rehberi_kapat(app):
+    mevcut = getattr(app, "_rehber_penceresi", None)
+    if mevcut is not None and mevcut.winfo_exists():
+        mevcut.destroy()
+    app._rehber_penceresi = None
+    app.update()
+
+
+def test_rehber_kucuk_pencerede_uyari_gorunur_ve_hesaplar_kaydirilir(app):
+    """En küçük boyutta genel uyarı satırı kaybolmaz; Hesaplar sekmesinin son kartı kaydırılarak görülür."""
+    _rehberi_kapat(app)
+    pencere = app._open_rehber_for_drug()
+    genislik, yukseklik = pencere.minsize()
+    pencere.geometry(f"{genislik}x{yukseklik}")
+    pencere.update()
+
+    # Uyarı, sekmelerden önce alta yerleştirilir: pencere ne kadar küçülürse küçülsün yeri ayrılır
+    from eczane_etiket import rehber
+
+    uyari = [w for w in pencere.pack_slaves() if w.winfo_class() == "TLabel" and rehber.GENEL_UYARI in str(w.cget("text"))]
+    assert len(uyari) == 1
+    uyari = uyari[0]
+    assert uyari.winfo_ismapped() and uyari.winfo_height() > 1
+    alt = uyari.winfo_y() + uyari.winfo_height()
+    assert alt <= pencere.winfo_height(), (alt, pencere.winfo_height())
+    sira = pencere.pack_slaves()
+    assert sira.index(uyari) < sira.index(pencere.defter), "uyarı sekmelerden önce yerleşir"
+
+    # Hesaplar: içerik kaydırılabilir alanda; en alttaki çocuk dozu sonucu kaydırınca görünür
+    pencere.goster("hesap")
+    pencere.update()
+    tuval = pencere.hesap_tuval
+    ic = tuval.nametowidget(tuval.itemcget(tuval.find_all()[0], "window"))
+    assert tuval.bbox("all")[3] >= ic.winfo_reqheight()
+    tuval.yview_moveto(1.0)
+    pencere.update()
+    _degiskenler, sonuc = pencere.hesap["cocuk"]
+    sonuc_alt = sonuc.winfo_rooty() + sonuc.winfo_height()
+    assert sonuc.winfo_rooty() >= tuval.winfo_rooty() - 1
+    assert sonuc_alt <= tuval.winfo_rooty() + tuval.winfo_height() + 1, (sonuc_alt, tuval.winfo_rooty(), tuval.winfo_height())
+    _rehberi_kapat(app)
+
+
+def test_rehber_kucuk_ekranda_ekrandan_buyuk_acilmaz(app, monkeypatch):
+    from eczane_etiket import rehber_ui
+
+    _rehberi_kapat(app)
+    monkeypatch.setattr(rehber_ui.RehberPenceresi, "winfo_screenwidth", lambda self: 1024)
+    monkeypatch.setattr(rehber_ui.RehberPenceresi, "winfo_screenheight", lambda self: 600)
+    pencere = app._open_rehber_for_drug()
+    pencere.update_idletasks()
+    boyut = pencere.geometry().split("+")[0]
+    genislik, yukseklik = (int(x) for x in boyut.split("x"))
+    assert genislik <= 1024 - 40 and yukseklik <= 600 - 80, boyut
+    assert pencere.minsize()[0] <= genislik and pencere.minsize()[1] <= yukseklik
+    _rehberi_kapat(app)

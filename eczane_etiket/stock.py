@@ -6,6 +6,8 @@ Gerçek zamanlı bir stok/ERP sistemi değildir — eczacının kendi girdiği
 
 import csv
 import datetime as _dt
+import io
+from pathlib import Path
 import uuid
 from typing import Optional
 
@@ -31,16 +33,24 @@ def load_stock() -> list:
     if not isinstance(items, list):
         return []
     clean = []
+    missing_id = False
     for item in items:
         if not isinstance(item, dict):
             continue
         item = dict(item)
-        item["id"] = str(item.get("id") or uuid.uuid4())
+        raw_id = item.get("id")
+        if not raw_id:
+            item["id"] = str(uuid.uuid4())
+            missing_id = True
+        else:
+            item["id"] = str(raw_id)
         item["name"] = str(item.get("name") or "")
         item["quantity"] = _whole(item.get("quantity"))
         item["min_quantity"] = _whole(item.get("min_quantity"))
         item["expiry_date"] = str(item.get("expiry_date") or "")
         clean.append(item)
+    if missing_id:
+        save_stock(clean)
     return clean
 
 
@@ -87,11 +97,11 @@ def _parse_date(value: str) -> Optional[_dt.date]:
     return None
 
 
-def get_expiring_items(days_threshold: int = DEFAULT_WARNING_DAYS) -> dict:
+def get_expiring_items(days_threshold: int = DEFAULT_WARNING_DAYS, items: Optional[list] = None) -> dict:
     """SKT durumuna göre üç gruba ayrılmış ürünleri döner: expired, expiring_soon, ok."""
     today = _dt.date.today()
     result = {"expired": [], "expiring_soon": [], "ok": []}
-    for item in load_stock():
+    for item in (items if items is not None else load_stock()):
         expiry = _parse_date(item.get("expiry_date", ""))
         if expiry is None:
             result["ok"].append(item)
@@ -125,32 +135,32 @@ def import_stock_csv(path: str, save: bool = True) -> list:
     note, min_quantity (hepsi Türkçe başlıklarla da desteklenir, hepsi opsiyonel
     name/quantity/expiry_date hariç)."""
     items = []
-    with open(path, "r", encoding="utf-8-sig", newline="") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            name = (row.get("name") or row.get("Ürün Adı") or "").strip()
-            if not name:
-                continue
-            try:
-                quantity = int(row.get("quantity") or row.get("Miktar") or 0)
-            except ValueError:
-                quantity = 0
-            try:
-                min_quantity = int(row.get("min_quantity") or row.get("Min Stok") or 0)
-            except ValueError:
-                min_quantity = 0
-            expiry = (row.get("expiry_date") or row.get("SKT") or "").strip()
-            note = (row.get("note") or row.get("Not") or "").strip()
-            items.append(
-                {
-                    "id": str(uuid.uuid4()),
-                    "name": name,
-                    "quantity": quantity,
-                    "expiry_date": expiry,
-                    "note": note,
-                    "min_quantity": min_quantity,
-                }
-            )
+    raw = Path(path).read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1254")
+    first_line = next((line for line in text.splitlines() if line.strip()), "")
+    delimiter = ";" if first_line.count(";") > first_line.count(",") else ","
+    reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
+    for row in reader:
+        name = (row.get("name") or row.get("Ürün Adı") or "").strip()
+        if not name:
+            continue
+        quantity = _whole(row.get("quantity") or row.get("Miktar"))
+        min_quantity = _whole(row.get("min_quantity") or row.get("Min Stok"))
+        expiry = (row.get("expiry_date") or row.get("SKT") or "").strip()
+        note = (row.get("note") or row.get("Not") or "").strip()
+        items.append(
+            {
+                "id": str(uuid.uuid4()),
+                "name": name,
+                "quantity": quantity,
+                "expiry_date": expiry,
+                "note": note,
+                "min_quantity": min_quantity,
+            }
+        )
     if save:
         existing = load_stock()
         save_stock(existing + items)
