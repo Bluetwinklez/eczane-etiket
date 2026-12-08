@@ -839,6 +839,44 @@ router.post(
   })
 );
 
+// Bu receteden gorev ac: baslik ve aciklama sorunlu ilaclarin nedenlerinden; etiketler eczacinin secimi
+router.post(
+  '/:id/gorev',
+  hataYakala((req, res) => {
+    const k = kayitGetir(req, req.params.id);
+    if (!k) return res.status(404).json({ error: 'Kayıt bulunamadı' });
+    const b = req.body || {};
+    const { etiketCoz } = require('../gorevEtiketleri');
+    const et = etiketCoz(b.etiketler);
+    if (et.hata) hata(et.hata);
+    if (b.oncelik != null && !['dusuk', 'orta', 'yuksek'].includes(b.oncelik)) hata('Geçersiz öncelik');
+    let atanan = null;
+    if (b.atanan_kullanici_id != null && b.atanan_kullanici_id !== '') {
+      atanan = Number(b.atanan_kullanici_id);
+      if (!Number.isSafeInteger(atanan) || !db.prepare('SELECT 1 FROM kullanicilar WHERE id = ? AND sube_id = ? AND aktif = 1').get(atanan, req.user.sube_id)) hata('Görevin atanacağı kişi bu şubede bulunamadı');
+    }
+    const not = metin(b.not, 'Not', 500);
+    const kalemler = jsonDizi(k.kalemler);
+    const sorunlu = kalemler.filter((x) => (x.elle_sonuc || x.sonuc) !== 'hata_yok');
+    const satirlar = [];
+    for (const n of jsonDizi(k.recete_nedenleri)) satirlar.push('- ' + n.metin);
+    for (const x of sorunlu) {
+      satirlar.push(`${x.ad}: ${RK.SONUC_ADLARI[x.elle_sonuc || x.sonuc] || ''}`);
+      for (const n of (x.nedenler || []).filter((n) => n.seviye === 'hatali' || n.seviye === 'incele').slice(0, 3)) satirlar.push('  - ' + n.metin);
+    }
+    if (not) satirlar.unshift(not);
+    let aciklama = satirlar.join('\n');
+    if (aciklama.length > 2000) aciklama = aciklama.slice(0, 1990) + '\n…';
+    const no = k.recete_no || '#' + k.id;
+    const baslik = (`Reçete ${no}` + (sorunlu.length ? `: ${sorunlu.map((x) => x.ad).slice(0, 2).join(', ')}${sorunlu.length > 2 ? ` +${sorunlu.length - 2}` : ''}` : '')).slice(0, 200);
+    const id = db
+      .prepare('INSERT INTO gorevler (sube_id, baslik, aciklama, atanan_kullanici_id, olusturan_kullanici_id, oncelik, etiketler, recete_kontrol_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(req.user.sube_id, baslik, aciklama || null, atanan, req.user.id, b.oncelik || (et.etiketler.includes('acil') ? 'yuksek' : 'orta'), JSON.stringify(et.etiketler), k.id).lastInsertRowid;
+    const g = db.prepare('SELECT * FROM gorevler WHERE id = ?').get(id);
+    res.status(201).json({ ...g, etiketler: et.etiketler });
+  })
+);
+
 router.delete('/:id', yonetici, (req, res) => {
   const k = kayitGetir(req, req.params.id);
   if (!k) return res.status(404).json({ error: 'Kayıt bulunamadı' });

@@ -205,3 +205,13 @@ def test_calculate_refill_date_fractional_and_liquid_doses():
     assert data.calculate_refill_date("100 ml", "Günde 2x1 Ölçek", start_date=start) == "11.01.2026"
     # BÜYÜK harfle yazılmış talimat da okunur
     assert data.calculate_refill_date("30 TABLET", "GÜNDE 3X1/2", start_date=start) == "21.01.2026"
+
+
+def test_drug_safety_classes_with_turkish_capitals():
+    # Medula'dan ya da Türkçe klavyeyle BÜYÜK harf yazılan adlarda "İ" vardır; eskiden hiçbir sınıf bulunmuyordu
+    assert data.get_drug_safety_classes("MAJEZİK 100 MG") == {"nsaii"}
+    assert data.get_drug_safety_classes("KLACİD 500 MG") == {"antibiyotik"}
+    assert data.get_drug_safety_classes("PLAVİX 75 MG") == {"kan_sulandirici"}
+    assert data.get_drug_safety_classes("augmentin bid") == {"antibiyotik"}
+    uyarilar = data.check_drug_safety_warnings("MAJEZİK 100 MG", ["COUMADİN 5 MG"])
+    assert any("KANAMA RİSKİ" in u for u in uyarilar)

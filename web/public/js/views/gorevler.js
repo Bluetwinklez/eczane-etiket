@@ -1,6 +1,11 @@
 (function () {
   let liste = [];
   let ekip = [];
+  let etiketler = {};
+  let suzgec = '';
+  // Etiket rozetleri: mevcut rozet renkleri (yeni renk/tema yok)
+  const ETIKET_SINIF = { sgk_ret: 'danger', acil: 'danger', rapor_bitiyor: 'warn', eksik_ilac: 'warn', doktor: 'muted', veresiye: 'muted' };
+  const etiketRozeti = (e) => (etiketler[e] ? `<span class="badge ${ETIKET_SINIF[e] || 'muted'}">${UI.esc(etiketler[e])}</span>` : '');
 
   const ONCELIK_ROZETI = {
     yuksek: '<span class="badge danger">Yüksek</span>',
@@ -14,6 +19,9 @@
       <form id="gorev-form">
         <div><label>Başlık</label><input name="baslik" required placeholder="örn. SKT kontrolü yap" /></div>
         <div><label>Açıklama (opsiyonel)</label><textarea name="aciklama" rows="2"></textarea></div>
+        <div><label>Etiketler</label><div style="display:flex;gap:10px;flex-wrap:wrap">
+          ${Object.entries(etiketler).map(([k, ad]) => `<label style="display:flex;gap:4px;align-items:center;margin:0"><input type="checkbox" name="etiket" value="${k}" style="width:auto" /> ${UI.esc(ad)}</label>`).join('')}
+        </div></div>
         <div class="form-grid">
           <div>
             <label>Atanan Kişi (opsiyonel)</label>
@@ -49,9 +57,11 @@
               <input type="checkbox" class="gorev-check" data-id="${g.id}" ${tamamlandi ? 'checked' : ''} style="width:auto" />
               <strong style="${tamamlandi ? 'text-decoration:line-through' : ''}">${UI.esc(g.baslik)}</strong>
             </label>
-            ${g.aciklama ? `<p style="margin:6px 0 0 26px;color:var(--text-muted);font-size:13px">${UI.esc(g.aciklama)}</p>` : ''}
+            ${g.aciklama ? `<p style="margin:6px 0 0 26px;color:var(--text-muted);font-size:13px;white-space:pre-line">${UI.esc(g.aciklama)}</p>` : ''}
             <div style="margin:8px 0 0 26px;display:flex;gap:6px;align-items:center;font-size:12px;color:var(--text-muted)">
               ${ONCELIK_ROZETI[g.oncelik] || ''}
+              ${(g.etiketler || []).map(etiketRozeti).join(' ')}
+              ${g.recete_kontrol_id ? '<span>· Reçete Kontrol kaydından</span>' : ''}
               ${g.atanan_adi ? `<span>→ ${UI.esc(g.atanan_adi)}</span>` : '<span>Atanmadı</span>'}
             </div>
           </div>
@@ -63,13 +73,15 @@
 
   const view = {
     async render(container) {
-      [liste, ekip] = await Promise.all([Api.get('/api/gorevler'), Api.get('/api/gorevler/ekip')]);
+      [liste, ekip, etiketler] = await Promise.all([Api.get('/api/gorevler' + (suzgec ? '?etiket=' + suzgec : '')), Api.get('/api/gorevler/ekip'), Api.get('/api/gorevler/etiketler')]);
 
       const bekleyenler = liste.filter((g) => g.durum === 'bekliyor');
       const tamamlananlar = liste.filter((g) => g.durum === 'tamamlandi');
 
       container.innerHTML = `
-        <div class="toolbar">
+        <div class="toolbar" style="flex-wrap:wrap">
+          <button type="button" class="secondary" data-suz="" aria-pressed="${!suzgec}" ${!suzgec ? 'style="outline:2px solid var(--primary)"' : ''}>Tümü</button>
+          ${Object.entries(etiketler).map(([k, ad]) => `<button type="button" class="secondary" data-suz="${k}" aria-pressed="${suzgec === k}" ${suzgec === k ? 'style="outline:2px solid var(--primary)"' : ''}>${UI.esc(ad)}</button>`).join('')}
           <div class="spacer"></div>
           <button id="yeni-gorev-btn">+ Yeni Görev</button>
         </div>
@@ -94,7 +106,8 @@
               baslik: fd.get('baslik'),
               aciklama: fd.get('aciklama') || null,
               atanan_kullanici_id: fd.get('atanan_kullanici_id') || null,
-              oncelik: fd.get('oncelik')
+              oncelik: fd.get('oncelik'),
+              etiketler: fd.getAll('etiket')
             });
             UI.toast('Görev oluşturuldu', 'success');
             UI.closeModal(modal);
@@ -104,6 +117,13 @@
           }
         });
       });
+
+      container.querySelectorAll('[data-suz]').forEach((b) =>
+        b.addEventListener('click', () => {
+          suzgec = b.dataset.suz;
+          view.render(container);
+        })
+      );
 
       document.getElementById('gorev-listesi').addEventListener('click', async (e) => {
         const check = e.target.closest('.gorev-check');

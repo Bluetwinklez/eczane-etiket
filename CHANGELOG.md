@@ -5,6 +5,11 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.6]
+
+- **İlaç güvenliği uyarıları Türkçe büyük harfte de çalışır:** ilaç adı Türkçe klavyeyle ya da Medula'dan BÜYÜK harfle gelince ("MAJEZİK", "COUMADİN", "KLACİD") "İ" harfi yüzünden ilacın sınıfı bulunamıyor, örneğin kan sulandırıcı + ağrı kesici "ciddi kanama riski" uyarısı hiç çıkmıyordu. Artık yazımdan bağımsız eşleşir.
+- **Eczam web paneli (kurulumla gelir):** Reçete Kontrol'de bekleyen numaralar Medula'dan doldurulur; Medula uyarıları ve "hangi branş hangi raporu yazar" başvuru sayfaları; görevlere etiket (SGK ret, Rapor bitiyor, Eksik ilaç, Doktor aranacak, Veresiye, Acil) ve "Bu reçeteden görev oluştur"; ekrandan kural ekleme düzeldi.
+
 ## [1.14.5]
 
 - **Bozuk ayar dosyaları programı durdurmuyor:** `profiles.json` elle değiştirilmiş, yarım kalmış ya da beklenmeyen biçimdeyse program açılışta çöküp hiç açılmıyordu. Artık kullanılabilen profiller korunur, kullanılamayanlar atlanır, hiç yoksa varsayılan "Eczanem" profili açılır; bozuk dosyanın bir kopyası `profiles.json.bozuk` adıyla saklanır. Yanlış türdeki PIN kaydı PIN sorgusunu çökertmez.

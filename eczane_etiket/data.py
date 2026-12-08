@@ -14,6 +14,7 @@ from typing import Optional
 
 from . import clinical
 from .jsonutil import read_json, write_json
+from .metin import tr_fold
 from .paths import DRUGS_FILE, TEMPLATES_FILE
 
 FORM_LABELS = {
@@ -740,11 +741,12 @@ def get_drug_safety_classes(drug_name: str) -> set[str]:
     """Bir ilacın dahil olduğu klinik güvenlik sınıflarını döndürür."""
     if not drug_name:
         return set()
-    upper = drug_name.upper()
+    # .upper() Türkçe "İ"yi korur ("MAJEZİK" != "MAJEZIK"); tr_fold iki yazımı da "majezik"e indirir
+    ad = tr_fold(drug_name)
     classes = set()
     for cls_key, cls_info in DRUG_SAFETY_CLASSES.items():
         for pat in cls_info["patterns"]:
-            if pat in upper:
+            if tr_fold(pat) in ad:
                 classes.add(cls_key)
                 break
     return classes

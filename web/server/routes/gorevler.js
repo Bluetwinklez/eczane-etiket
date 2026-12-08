@@ -1,6 +1,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { subeErisimi } = require('../subeErisim');
+const { ETIKETLER, etiketCoz, etiketOku } = require('../gorevEtiketleri');
 
 const router = express.Router();
 
@@ -26,8 +27,15 @@ router.get('/ekip', (req, res) => {
   res.json(rows);
 });
 
+router.get('/etiketler', (req, res) => res.json(ETIKETLER));
+
+const disari = (g) => (g ? { ...g, etiketler: etiketOku(g.etiketler) } : g);
+
 router.get('/', (req, res) => {
-  const { durum } = req.query;
+  const { durum, etiket } = req.query;
+  // Gecersiz durum ve etiket 400 (tekrarli parametreyi uygulama zaten genel olarak reddeder)
+  if (durum !== undefined && durum !== '' && !['bekliyor', 'tamamlandi'].includes(durum)) return res.status(400).json({ error: 'Geçersiz durum' });
+  if (etiket !== undefined && etiket !== '' && (typeof etiket !== 'string' || !Object.hasOwn(ETIKETLER, etiket))) return res.status(400).json({ error: 'Geçersiz etiket' });
   let sql = `
     SELECT g.*, a.ad_soyad AS atanan_adi, o.ad_soyad AS olusturan_adi
     FROM gorevler g
@@ -40,12 +48,18 @@ router.get('/', (req, res) => {
     sql += ' AND g.durum = ?';
     params.push(durum);
   }
+  if (etiket) {
+    sql += ' AND EXISTS (SELECT 1 FROM json_each(g.etiketler) WHERE value = ?)';
+    params.push(etiket);
+  }
   sql += " ORDER BY (g.durum = 'tamamlandi'), CASE g.oncelik WHEN 'yuksek' THEN 0 WHEN 'orta' THEN 1 ELSE 2 END, g.olusturma_tarihi DESC";
-  res.json(db.prepare(sql).all(...params));
+  res.json(db.prepare(sql).all(...params).map(disari));
 });
 
 router.post('/', (req, res) => {
   const { baslik, aciklama, atanan_kullanici_id, oncelik } = req.body;
+  const et = etiketCoz(req.body.etiketler);
+  if (et.hata) return res.status(400).json({ error: et.hata });
   if (typeof baslik !== 'string' || !baslik.trim()) return res.status(400).json({ error: 'Başlık zorunludur' });
   if (baslik.trim().length > 200 || (aciklama != null && (typeof aciklama !== 'string' || aciklama.length > 2000))) {
     return res.status(400).json({ error: 'Başlık en fazla 200, açıklama en fazla 2000 karakter olabilir' });
@@ -58,12 +72,12 @@ router.post('/', (req, res) => {
 
   const info = db
     .prepare(
-      `INSERT INTO gorevler (sube_id, baslik, aciklama, atanan_kullanici_id, olusturan_kullanici_id, oncelik)
-       VALUES (?, ?, ?, ?, ?, ?)`
+      `INSERT INTO gorevler (sube_id, baslik, aciklama, atanan_kullanici_id, olusturan_kullanici_id, oncelik, etiketler)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(req.user.sube_id, baslik.trim(), aciklama || null, atanan_kullanici_id || null, req.user.id, oncelik || 'orta');
+    .run(req.user.sube_id, baslik.trim(), aciklama || null, atanan_kullanici_id || null, req.user.id, oncelik || 'orta', JSON.stringify(et.etiketler));
 
-  res.status(201).json(db.prepare('SELECT * FROM gorevler WHERE id = ?').get(info.lastInsertRowid));
+  res.status(201).json(disari(db.prepare('SELECT * FROM gorevler WHERE id = ?').get(info.lastInsertRowid)));
 });
 
 router.put('/:id', (req, res) => {
@@ -80,6 +94,9 @@ router.put('/:id', (req, res) => {
   if (durum && !['bekliyor', 'tamamlandi'].includes(durum)) {
     return res.status(400).json({ error: 'Geçersiz durum' });
   }
+  // Etiketler gonderilmezse oldugu gibi kalir
+  const et = req.body.etiketler === undefined ? null : etiketCoz(req.body.etiketler);
+  if (et && et.hata) return res.status(400).json({ error: et.hata });
 
   db.prepare(
     `UPDATE gorevler SET
@@ -88,7 +105,8 @@ router.put('/:id', (req, res) => {
        atanan_kullanici_id = ?,
        oncelik = COALESCE(?, oncelik),
        durum = COALESCE(?, durum),
-       tamamlanma_tarihi = CASE WHEN ? = 'tamamlandi' THEN datetime('now') WHEN ? = 'bekliyor' THEN NULL ELSE tamamlanma_tarihi END
+       tamamlanma_tarihi = CASE WHEN ? = 'tamamlandi' THEN datetime('now') WHEN ? = 'bekliyor' THEN NULL ELSE tamamlanma_tarihi END,
+       etiketler = COALESCE(?, etiketler)
      WHERE id = ?`
   ).run(
     baslik ? baslik.trim() : null,
@@ -98,10 +116,11 @@ router.put('/:id', (req, res) => {
     durum || null,
     durum || '',
     durum || '',
+    et ? JSON.stringify(et.etiketler) : null,
     req.params.id
   );
 
-  res.json(db.prepare('SELECT * FROM gorevler WHERE id = ?').get(req.params.id));
+  res.json(disari(db.prepare('SELECT * FROM gorevler WHERE id = ?').get(req.params.id)));
 });
 
 router.delete('/:id', (req, res) => {
