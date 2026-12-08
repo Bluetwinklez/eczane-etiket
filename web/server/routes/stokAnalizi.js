@@ -23,6 +23,46 @@ router.get('/', (req, res) => {
   res.json({ ...stokAnalizi(req.user.sube_id, gun, yerelGun()), donemler: DONEMLER, etiket_adlari: ETIKET_ADI });
 });
 
+// Ana sayfa satiri: son 30 gunun ozeti (bitecek / tukenen, SKT riski, satmayan)
+router.get('/ozet', (req, res) => {
+  const o = stokAnalizi(req.user.sube_id, 30, yerelGun()).ozet;
+  res.json({ gun: 30, bitecek: o.bitecek, skt_riskli: o.skt_riskli, skt_risk_deger: o.skt_risk_deger, satmayan: o.satmayan, satmayan_deger: o.satmayan_deger });
+});
+
+// Analizden siparis onerisi: secilen urunler (ids) ya da "bitecek / tukendi" olanlar, hedef gun kadar yetecek miktar.
+// Siparisler ekranindaki otomatik oneriyle ayni depo secimi (son 180 gunde en ucuza alinan depo) ve yoldaki siparis dusumu.
+const HEDEF_GUNLER = [7, 14, 30, 60];
+router.get('/siparis-onerisi', (req, res) => {
+  const gun = donem(req);
+  if (!gun) return res.status(400).json({ error: `Dönem ${DONEMLER.join(', ')} günden biri olmalı` });
+  if (req.query.hedef !== undefined && typeof req.query.hedef !== 'string') return res.status(400).json({ error: 'Hedef gün geçersiz' });
+  const hedef = Number(req.query.hedef ?? 30);
+  if (!HEDEF_GUNLER.includes(hedef)) return res.status(400).json({ error: `Hedef gün ${HEDEF_GUNLER.join(', ')} olmalı` });
+  let ids = null;
+  if (req.query.ids !== undefined) {
+    if (typeof req.query.ids !== 'string') return res.status(400).json({ error: 'Ürün listesi geçersiz' });
+    ids = new Set(req.query.ids.split(',').filter(Boolean).slice(0, 500).map(Number));
+    if ([...ids].some((x) => !Number.isSafeInteger(x) || x <= 0)) return res.status(400).json({ error: 'Ürün listesi geçersiz' });
+  }
+  const v = stokAnalizi(req.user.sube_id, gun, yerelGun());
+  const secilen = v.urunler
+    .filter((u) => (ids ? ids.has(u.id) : u.etiketler.includes('bitecek') || u.etiketler.includes('tukendi')))
+    .filter((u) => u.adet > 0)
+    .map((u) => ({
+      ilac_id: u.id,
+      ad: u.ad,
+      stok: u.stok,
+      yetecek_gun: u.yetecek_gun,
+      gunluk_ortalama: u.gunluk,
+      // Hedef gun kadar yetecek miktardan eldeki stok dusulur; zaten yetiyorsa siparis edilmez
+      // Yuvarlanmis gunluk hiz yerine net satis adedinden (1,67 x 30 = 50,1 → 51 olmasin)
+      onerilen_adet: Math.ceil((u.adet * hedef) / gun - 1e-9) - Math.max(0, u.stok)
+    }))
+    .filter((u) => u.onerilen_adet > 0);
+  const { siparisOnerisi } = require('./siparisler');
+  res.json({ gun, hedef, hedefler: HEDEF_GUNLER, urun_sayisi: secilen.length, gruplar: siparisOnerisi(req.user.sube_id, hedef, secilen) });
+});
+
 router.get('/excel', (req, res) => {
   const gun = donem(req);
   if (!gun) return res.status(400).json({ error: `Dönem ${DONEMLER.join(', ')} günden biri olmalı` });

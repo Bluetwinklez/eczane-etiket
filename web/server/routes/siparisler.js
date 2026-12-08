@@ -116,7 +116,8 @@ function siparisFormu(id, sube) {
 }
 
 // ---- Otomatik siparis onerisi: bitmek uzere olan urunler, en ucuza aldiginiz depoya gore gruplanir ----
-function siparisOnerisi(subeId, gun) {
+// urunler verilirse (Stok Analizi'nden secilenler) onlar kullanilir; yoksa bitmek uzere olanlar
+function siparisOnerisi(subeId, gun, urunler = null) {
   const { bitmekUzere } = require('../oneriler');
   // Bekleyen (gonderilmis / beklemede) siparislerde zaten olan miktar dusulur
   const yolda = new Map(
@@ -137,7 +138,7 @@ function siparisOnerisi(subeId, gun) {
      GROUP BY mk.tedarikci_id ORDER BY maliyet, son DESC`
   );
   const gruplar = new Map();
-  for (const u of bitmekUzere(subeId, gun)) {
+  for (const u of urunler || bitmekUzere(subeId, gun)) {
     const adet = Math.max(0, u.onerilen_adet - (yolda.get(u.ilac_id) || 0));
     if (!adet) continue;
     const depolar = gecmis.all(u.ilac_id, subeId);
@@ -448,3 +449,4 @@ router.delete('/:id', (req, res) => {
 });
 
 module.exports = router;
+module.exports.siparisOnerisi = siparisOnerisi;

@@ -215,14 +215,22 @@
   async function render(container) {
     container.innerHTML = '<div class="gst gst-yukleniyor"><div class="gst-donen" role="status" aria-label="Yükleniyor"></div></div>';
     const yonetici = CURRENT_USER.rol === 'admin' || CURRENT_USER.rol === 'eczaci';
-    const [ozet, uyarilar, gorevler, hedef, ekip, recete] = await Promise.all([
+    const [ozet, uyarilar, gorevler, hedef, ekip, recete, stok] = await Promise.all([
       Api.get('/api/satislar/panel-ozet'),
       Api.get('/api/ilaclar/uyarilar').catch(() => ({ kritik_stok: [], skt_yaklasan: [] })),
       Api.get('/api/gorevler?durum=bekliyor').catch(() => []),
       Api.get('/api/hedefler/aktif').catch(() => null),
       Api.get('/api/vardiyalar/bugun').catch(() => []),
-      Api.get('/api/recete-kontrol/ozet').catch(() => null)
+      Api.get('/api/recete-kontrol/ozet').catch(() => null),
+      yonetici ? Api.get('/api/stok-analizi/ozet').catch(() => null) : Promise.resolve(null)
     ]);
+    // Stok durumu (son 30 gun): bitecek / tukenen, SKT riski ve satmayan urunler; ayrinti Stok Analizi'nde
+    const stokSatiri =
+      stok && (stok.bitecek || stok.skt_riskli || stok.satmayan)
+        ? `<li class="gst-stok"><span class="gst-gorev-ikon ${stok.bitecek ? 'yuksek' : ''}" aria-hidden="true">📦</span>
+          <div><small>Stok durumu · son 30 gün</small><b><a href="#stok-analizi">Bitecek / tükenen: ${stok.bitecek}</a></b>
+          <span>${stok.skt_riskli} ürün SKT riskli (${UI.tl(stok.skt_risk_deger)}) · ${stok.satmayan} ürün satmıyor</span></div></li>`
+        : '';
     // Bu ayki recete kontrolu: bekleyen ve hatali/incele olup henuz elle bakilmayan receteler
     const receteSatiri =
       recete && recete.toplam
@@ -345,7 +353,7 @@
         </div>
         <div class="gst-bolum-baslik"><h3>Yapılacaklar</h3><a href="#gorevler">tümü</a></div>
         <ul class="gst-gorevler">
-          ${receteSatiri}${
+          ${receteSatiri}${stokSatiri}${
             gorevler.length
               ? gorevler
                   .slice(0, 4)

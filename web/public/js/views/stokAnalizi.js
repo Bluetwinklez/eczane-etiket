@@ -47,11 +47,13 @@
     const q = durum.q.toLocaleLowerCase('tr-TR');
     const uyan = d.urunler.filter(etiketBelirle(durum.suzgec)).filter((u) => !q || `${u.ad} ${u.barkod || ''}`.toLocaleLowerCase('tr-TR').includes(q));
     uyan.sort(SIRALAR[durum.sira] || SIRALAR.adet);
+    durum.uyan = uyan;
     const baslik = (k, e) => `<th><button type="button" class="fa-sirala" data-sira="${k}" aria-pressed="${durum.sira === k}">${e}${durum.sira === k ? ' ▼' : ''}</button></th>`;
     kok.querySelector('#sa-icerik').innerHTML = `
       <div class="toolbar" style="margin:0 0 10px;flex-wrap:wrap">
         ${SUZGECLER.map(([k, e]) => `<button type="button" class="${durum.suzgec === k ? '' : 'secondary'}" data-suz="${k}" aria-pressed="${durum.suzgec === k}">${e}</button>`).join('')}
         <input type="search" id="sa-ara" placeholder="Ürün ya da barkod ara" aria-label="Ürün ara" value="${esc(durum.q)}" style="flex:1;min-width:180px" />
+        ${uyan.some((u) => u.gunluk > 0) ? '<button type="button" class="secondary" id="sa-siparis" title="Satış hızına göre bu listedeki ürünlerden taslak sipariş">🛒 Sipariş önerisi</button>' : ''}
       </div>
       ${
         uyan.length
@@ -154,6 +156,16 @@
           durum.sira = b.dataset.sira;
           ciz(container);
         } else if (b.dataset.kart) window.IlacKartiAc(Number(b.dataset.kart));
+        else if (b.id === 'sa-siparis') {
+          // Siparisler ekranindaki otomatik siparis penceresi bu urunlerle acilir (depo secimi, adet ve taslak orada)
+          const ids = durum.suzgec === 'bitecek' && !durum.q ? [] : durum.uyan.filter((u) => u.gunluk > 0).slice(0, 500).map((u) => u.id);
+          try {
+            sessionStorage.setItem('eczam:stok-siparis', JSON.stringify({ gun: durum.gun, ids }));
+          } catch {
+            return UI.toast('Tarayıcı geçici belleği kapalı; Siparişler → Otomatik sipariş ile devam edin.', 'error');
+          }
+          location.hash = '#siparisler';
+        }
       });
       container.querySelector('#sa-gun').addEventListener('change', (e) => {
         durum.gun = Number(e.target.value);

@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.8]
+
+- Etiket programında değişiklik yok; bu sürüm kurulumdaki **Eczam web paneli** ve telefon uygulaması için:
+  - **Telefonda Fatura Tara:** PDF fatura yükleme, son faturalarda küçük resim ve dokununca tam ekran görüntüleyici (sayfa, büyüt, döndür).
+  - **Stok Analizi:** "Sipariş önerisi" düğmesi; bitecek ya da süzülen ürünlerden, seçilen gün kadar yetecek miktarda, en ucuza alınan depoya göre taslak sipariş (eldeki stok ve yoldaki siparişler düşülür).
+  - **Ana sayfa:** "Yapılacaklar"da stok durumu (bitecek / tükenen, SKT riski, satmayan).
+
 ## [1.14.7]
 
 - Etiket programında değişiklik yok; bu sürüm kurulumdaki **Eczam web paneli** için:

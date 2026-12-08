@@ -123,6 +123,7 @@
 :root[data-tasarim="cam"][data-renk="mavi"]:not([data-theme="dark"]) :is(.gst-mini-istatistik, .gst-takvim-kutu, .gst-gorevler li) { background: rgba(255, 255, 255, 0.7); border-color: rgba(31, 90, 150, 0.08); }
 :root[data-tasarim="cam"][data-renk="mavi"]:not([data-theme="dark"]) :is(.gst-takvim-ust button:hover, .gst-takvim-izgara span:not(:empty):hover) { background: var(--ana-acik); }
 :root[data-tasarim="cam"][data-renk="mavi"]:not([data-theme="dark"]) .gst-gorev-ikon { background: var(--ana-acik); color: var(--ana-koyu); }
+:root[data-tasarim="cam"][data-renk="mavi"]:not([data-theme="dark"]) .gst-gorevler small { color: var(--ana-koyu); }
 :root[data-renk="mavi"] .gst-yildiz {
   background: radial-gradient(120% 90% at 80% 10%, rgba(124, 192, 245, 0.55), transparent 60%), linear-gradient(160deg, #1d4f86, #0f2c4d);
   box-shadow: 0 12px 30px rgba(31, 90, 150, 0.3);

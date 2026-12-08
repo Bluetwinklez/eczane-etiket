@@ -87,7 +87,9 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 
 - **Alış Faturaları, adım f (tamam):** telefon uygulamasının "Fatura Tara" ekranında PDF yükleme (pdf.js, en fazla 6 sayfa), son faturalarda küçük resim ve dokununca tam ekran görüntüleyici (sayfa, büyüt, döndür). `sw.js` önbelleği v50.
 
-Sıradaki: Stok Analizi fikirleri (analizden sipariş taslağı, geçen yılla karşılaştırma, kategori/tedarikçi görünümü, haftalık bildirim, ana sayfa satırı); Reçete Kontrol f (yalnızca canlı Medula ile, anahtarın arkasında).
+- **Stok Analizi, fikir 1 ve 5:** "🛒 Sipariş önerisi" (`GET /api/stok-analizi/siparis-onerisi`; Siparişler'deki otomatik sipariş penceresi bu ürünlerle açılır, hedef 7/14/30/60 gün) ve ana sayfa "Yapılacaklar"da stok durumu satırı (`GET /api/stok-analizi/ozet`, iki ana sayfa görünümünde de).
+
+Sıradaki: Stok Analizi fikir 2–4 (geçen yılla karşılaştırma, kategori/tedarikçi görünümü, haftalık bildirim); Reçete Kontrol f (yalnızca canlı Medula ile, anahtarın arkasında).
 
 ## 9. Bu bilgisayardan da çalışılıyor
 
