@@ -5,6 +5,19 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.12.0]
+
+- **Otomatik günlük yedek:** program her gün ilk açılışta verilerin yedeğini alır; son 7 günün yedeği veri klasöründeki `yedekler` altında saklanır.
+- **Güvenli geri yükleme:** yedek önce doğrulanır (bozuk, yanlış biçimli ya da aşırı büyük dosya reddedilir), sonra mevcut verinin kopyası alınır, en son dosyalar değiştirilir. Önceden bozuk bir arşiv çalışan veriyi silebiliyor, zip olmayan dosyada hiçbir ileti çıkmıyordu.
+- Yedek artık İlaç Rehberi'ne eklenen eczane notlarını ve ekran ayarlarını da içerir.
+- **İlaç listesi içe aktarma:**
+  - Türkçe Excel'in ürettiği noktalı virgülle ayrılmış ve Windows-1254 kodlu CSV dosyaları doğru okunur (önceden bütün satır tek sütun sanılıyordu).
+  - "Adet" ya da "Adres" sütunu ilaç adı sanılmaz.
+  - Boş ya da yanlış dosya mevcut listeyi silmez.
+  - Mevcut ilaçların kullanım sayısı ve dosyada boş bırakılan bilgileri korunur; aynı ad iki kez alınmaz.
+  - Excel'in sayı olarak tuttuğu barkodlar ("8699…0.0") düzeltilir.
+- İlaç listesi dosyası bozuksa program varsayılan listeyle açılır.
+
 ## [1.11.1]
 
 - **Basılan etikette uzun ilaç adı:** ad etiketin dışına taşıyor, tarih de adın üstüne basılıyordu. Artık ad en fazla iki satıra bölünür, tarih altına yazılır.

@@ -8,7 +8,7 @@ işler bu ayrı pencerede yer alır.
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from . import backup, dashboard, data, drug_api, drug_import, history, profiles, staff, stats, stock, theme
+from . import backup, dashboard, data, drug_api, drug_import, history, paths, profiles, staff, stats, stock, theme
 from .label_pdf import LABEL_SIZES_MM, get_system_printers
 from .profiles import LABEL_TEMPLATES
 
@@ -999,16 +999,28 @@ def _build_backup_tab(notebook):
     def do_backup():
         path = filedialog.asksaveasfilename(defaultextension=".zip", filetypes=[("Zip Arşivi", "*.zip")])
         if path:
-            backup.create_backup(path)
+            try:
+                backup.create_backup(path)
+            except OSError as exc:
+                messagebox.showerror("Yedek Alınamadı", f"Yedek dosyası yazılamadı: {exc}")
+                return
             messagebox.showinfo("Yedeklendi", f"Tüm veriler başarıyla yedeklendi:\n{path}")
 
     def do_restore():
         path = filedialog.askopenfilename(filetypes=[("Zip Arşivi", "*.zip")])
         if path and messagebox.askyesno("Geri Yükleme Onayı", "Mevcut yerel veriler yedekteki dosyalarla değiştirilecek.\n\nDevam etmek istiyor musunuz?"):
-            restored = backup.restore_backup(path)
+            try:
+                restored = backup.restore_backup(path)
+            except backup.BackupError as exc:
+                messagebox.showerror("Geri Yüklenemedi", f"{exc}\n\nMevcut verileriniz değişmedi.")
+                return
+            except OSError as exc:
+                messagebox.showerror("Geri Yüklenemedi", f"Dosyalar yazılamadı: {exc}")
+                return
+            onceki = f"\n\nÖnceki verilerinizin kopyası:\n{backup.last_safety_backup}" if backup.last_safety_backup else ""
             messagebox.showinfo(
                 "Geri Yüklendi",
-                f"Geri yüklenen dosyalar: {', '.join(restored) if restored else 'yok'}\n\n"
+                f"Geri yüklenen dosyalar: {', '.join(restored)}{onceki}\n\n"
                 "Değişikliklerin geçerli olması için programı yeniden başlatın.",
             )
 
@@ -1017,3 +1029,12 @@ def _build_backup_tab(notebook):
 
     ttk.Button(card, text="📦 Tam Yedek Al (.zip)", style="Primary.TButton", command=do_backup).pack(anchor="w", pady=6)
     ttk.Button(card, text="📥 Yedekten Geri Yükle", command=do_restore).pack(anchor="w", pady=6)
+
+    otomatik = backup.list_auto_backups()
+    ozet = (
+        f"🗓️ Otomatik günlük yedek açık: son {len(otomatik)} günün yedeği saklanıyor (en yenisi {otomatik[0][0]}).\n"
+        f"Klasör: {paths.DATA_DIR / backup.AUTO_DIR_NAME}"
+        if otomatik
+        else "🗓️ Otomatik günlük yedek açık: program her gün ilk açılışta yedek alır, son 7 gün saklanır."
+    )
+    ttk.Label(card, text=ozet, style="Muted.TLabel", justify="left", wraplength=700).pack(anchor="w", pady=(10, 0))

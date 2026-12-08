@@ -17,6 +17,7 @@ from typing import Optional
 
 from . import (
     __version__,
+    backup,
     clinical,
     counseling_msg,
     dashboard,
@@ -166,6 +167,7 @@ class App(tk.Tk):
 
         self.after(150, self._maybe_first_run_setup)
         self.after(400, self._offer_draft_restore)
+        self.after(3000, self._auto_backup)
         self.after(AUTOSAVE_MS, self._autosave_draft)
 
     def _set_app_icon(self):
@@ -2978,6 +2980,14 @@ class App(tk.Tk):
         self.print_barcode_var.set(snap["print_barcode"])
         self._refresh_preview()
         return True
+
+    def _auto_backup(self):
+        """Günde bir kez sessizce yedek alır (son 7 gün saklanır); hata olursa program etkilenmez."""
+        try:
+            if backup.auto_backup():
+                self._show_status("✓ Günlük otomatik yedek alındı (Ayarlar → Yedekleme).")
+        except Exception:
+            pass
 
     def _autosave_draft(self):
         """Yarım kalan formu belirli aralıklarla diske yazar (elektrik kesilse de kaybolmasın)."""

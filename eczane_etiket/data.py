@@ -337,7 +337,8 @@ def load_drug_list() -> list:
     if cached is None:
         drugs = _seed_as_dicts()
     else:
-        drugs = [_normalize_drug_dict(d) for d in cached if isinstance(d, dict)]
+        # Dosya liste değilse (bozuk ya da elle değiştirilmiş) program açılışta çökmesin
+        drugs = [_normalize_drug_dict(d) for d in cached if isinstance(d, dict)] if isinstance(cached, list) else _seed_as_dicts()
     return sorted(drugs, key=lambda d: d.get("use_count", 0), reverse=True)
 
 

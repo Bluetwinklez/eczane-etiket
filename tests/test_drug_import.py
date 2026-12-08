@@ -71,3 +71,64 @@ def test_import_drug_list_saves_when_requested(tmp_path, monkeypatch):
     drug_import.import_drug_list(str(csv_path), save=True)
     assert len(saved) == 1
     assert saved[0][0]["name"] == "Kayıt İlacı"
+
+
+def test_semicolon_and_cp1254_csv_from_turkish_excel(tmp_path, monkeypatch):
+    from eczane_etiket import data
+
+    monkeypatch.setattr(data, "DRUGS_FILE", tmp_path / "drugs.json")
+    csv_path = tmp_path / "excel.csv"
+    csv_path.write_bytes("Adet;İLAÇ ADI;Barkod\r\n5;ÇİĞNEME TABLETİ ŞEKERSİZ;8690000000011\r\n2;ÖKSÜRÜK ŞURUBU;\r\n".encode("cp1254"))
+    drugs = drug_import.import_drug_list(str(csv_path), save=False)
+    assert [d["name"] for d in drugs] == ["ÇİĞNEME TABLETİ ŞEKERSİZ", "ÖKSÜRÜK ŞURUBU"], "ayraç ve Türkçe harfler doğru okunur"
+    assert drugs[0]["barcode"] == "8690000000011"
+    assert drugs[1]["form"] == "surup"
+
+
+def test_name_column_is_not_confused_with_adet_or_adres():
+    assert drug_import.guess_column_mapping(["Adet", "Adres", "İlaç Adı"])["name"] == "İlaç Adı"
+    assert drug_import.guess_column_mapping(["Barkod Adedi", "Ürün Adı"])["name"] == "Ürün Adı"
+    assert drug_import.guess_column_mapping(["Ad", "Form"]) == {"name": "Ad", "form": "Form"}
+    assert "name" not in drug_import.guess_column_mapping(["Adet", "Adres", None, ""])
+
+
+def test_empty_or_wrong_file_does_not_wipe_existing_list(tmp_path, monkeypatch):
+    import pytest
+
+    from eczane_etiket import data
+
+    monkeypatch.setattr(data, "DRUGS_FILE", tmp_path / "drugs.json")
+    data.save_drug_list([{"name": "ESKİ İLAÇ", "form": "tablet", "use_count": 7}])
+    bos = tmp_path / "bos.csv"
+    bos.write_text("İlaç Adı,Barkod\n,\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="mevcut liste değiştirilmedi"):
+        drug_import.import_drug_list(str(bos))
+    assert [d["name"] for d in data.load_drug_list()] == ["ESKİ İLAÇ"]
+
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    wb.save(tmp_path / "bos.xlsx")
+    with pytest.raises(ValueError):
+        drug_import.import_drug_list(str(tmp_path / "bos.xlsx"))
+    assert [d["name"] for d in data.load_drug_list()] == ["ESKİ İLAÇ"]
+
+
+def test_import_keeps_use_count_and_details_and_drops_duplicates(tmp_path, monkeypatch):
+    from eczane_etiket import data
+
+    monkeypatch.setattr(data, "DRUGS_FILE", tmp_path / "drugs.json")
+    data.save_drug_list([{"name": "PAROL 500MG", "form": "tablet", "use_count": 12, "kullanim_amaci": "Ağrı kesici", "barcode": "8699525095328"}])
+    csv_path = tmp_path / "liste.csv"
+    csv_path.write_text("İlaç Adı;Barkod\nparol 500mg;\nPAROL 500MG;111\nYENİ İLAÇ;8690000000028\n", encoding="utf-8")
+    drugs = drug_import.import_drug_list(str(csv_path))
+    assert [d["name"] for d in drugs] == ["parol 500mg", "YENİ İLAÇ"], "aynı ad iki kez alınmaz"
+    assert drugs[0]["use_count"] == 12 and drugs[0]["kullanim_amaci"] == "Ağrı kesici" and drugs[0]["barcode"] == "8699525095328"
+    assert drugs[1].get("use_count", 0) == 0
+
+
+def test_excel_numeric_barcode_is_cleaned():
+    assert drug_import._clean_barcode(8699525095328.0) == "8699525095328"
+    assert drug_import._clean_barcode("8699525095328.0") == "8699525095328"
+    assert drug_import._clean_barcode(8699525095328) == "8699525095328"
+    assert drug_import._clean_barcode("  ") is None and drug_import._clean_barcode(None) is None and drug_import._clean_barcode(True) is None
