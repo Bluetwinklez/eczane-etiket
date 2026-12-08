@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { DatabaseSync } = require('node:sqlite');
-const { db, dbContext, ayarOku, ayarYaz } = require('./db');
+const { db, dbContext, ayarOku, ayarYaz, baslangicReceteKurallari } = require('./db');
 const { partileriEsitle } = require('./partiler');
 
 const TABLO_SIRASI = [
@@ -26,6 +26,9 @@ const TABLO_SIRASI = [
   'okc_islemleri',
   'sgk_donemleri',
   'medula_receteler',
+  'recete_kurallari',
+  'recete_kontrolleri',
+  'recete_kontrol_notlari',
   'sgk_mali_tahsilatlar',
   'its_bildirimleri',
   'bildirimler',
@@ -88,7 +91,7 @@ const TABLO_SIRASI = [
 
 // Yedege giren ayarlar: yalnizca isletme tercihleri. Oturum anahtari, ekran anahtarlari, baglanti
 // sifreleri ve gecici durum kayitlari bilerek disarida kalir.
-const YEDEKLENEN_AYARLAR = ['isletme_ayarlari', 'sadakat_ayarlari', 'kvkk_saklama_yili', 'yonetici_iki_adim_zorunlu', 'https_yonlendirme', 'e_arsiv'];
+const YEDEKLENEN_AYARLAR = ['isletme_ayarlari', 'sadakat_ayarlari', 'kvkk_saklama_yili', 'yonetici_iki_adim_zorunlu', 'https_yonlendirme', 'e_arsiv', 'recete_kontrol_ayar'];
 
 function ayarlariYedekle() {
   const ayarlar = {};
@@ -161,6 +164,8 @@ function geriYukle(tablolar, ayarlar) {
 
     // Parti icermeyen eski yedeklerde stoklar acilis partisine donusturulur
     partileriEsitle();
+    // Recete kontrol kurallari olmayan eski yedeklerde hazir kurallar yeniden eklenir
+    baslangicReceteKurallari();
     // Iliski butunlugu: kirik baglanti varsa hicbir sey degismeden geri alinir
     const kirik = db.prepare('PRAGMA foreign_key_check').all();
     if (kirik.length) {

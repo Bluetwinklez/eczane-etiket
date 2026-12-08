@@ -1,0 +1,547 @@
+// Recete kontrol: ilac bazinda rapor / tani / doz / yas-cinsiyet kontrolu, toplu is listesi, notlar ve elle sonuc.
+// Sonuclar karar destegidir; resmi SGK karari degildir. Kurallar eczacinin dogrulamasi icin duzenlenebilir.
+const express = require('express');
+const { db, ayarOku, ayarYaz } = require('../db');
+const { requireRole } = require('../auth');
+const { nesneOku, tipliBirlestir } = require('../ayarJson');
+const { yerelGun, gecerliGun, sqlYerelGun } = require('../zaman');
+const RK = require('../receteKontrol');
+
+const router = express.Router();
+const yonetici = requireRole('admin', 'eczaci');
+const KALEM_SINIRI = 20;
+const LISTE_SINIRI = 500;
+const NOT_UZUNLUK = 1000;
+const AYAR_ANAHTARI = 'recete_kontrol_ayar';
+const ICD = /^[A-Z][0-9]{2}(\.[0-9]{1,2})?$/;
+
+function ayarGetir() {
+  return tipliBirlestir(RK.VARSAYILAN_AYAR, nesneOku(ayarOku(AYAR_ANAHTARI)), {
+    recete_gecerlilik_is_gunu: (v) => Number.isInteger(v) && v >= 1 && v <= 60
+  });
+}
+
+class Hata extends Error {}
+const hata = (m) => {
+  throw new Hata(m);
+};
+
+function metin(v, ad, sinir, zorunlu = false) {
+  if (v == null || v === '') {
+    if (zorunlu) hata(`${ad} zorunludur`);
+    return null;
+  }
+  if (typeof v !== 'string') hata(`${ad} yazı olmalı`);
+  const t = v.trim();
+  if (!t && zorunlu) hata(`${ad} zorunludur`);
+  if (t.length > sinir) hata(`${ad} en fazla ${sinir} karakter olabilir`);
+  return t || null;
+}
+
+function sayi(v, ad, en, enFazla, tam = false) {
+  if (v == null || v === '') return null;
+  const n = typeof v === 'string' ? Number(v.replace(',', '.')) : v;
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < en || n > enFazla || (tam && !Number.isInteger(n))) hata(`${ad} ${en}–${enFazla} arasında ${tam ? 'tam ' : ''}bir sayı olmalı`);
+  return n;
+}
+
+function gun(v, ad) {
+  if (v == null || v === '') return null;
+  if (!gecerliGun(v)) hata(`${ad} geçerli bir tarih olmalı (YYYY-AA-GG)`);
+  return v;
+}
+
+function tanilar(v, ad) {
+  if (v == null || v === '') return [];
+  const ham = typeof v === 'string' ? v.split(/[\s,;]+/) : Array.isArray(v) ? v : hata(`${ad} liste ya da yazı olmalı`);
+  if (ham.length > 20) hata(`${ad} en fazla 20 kod olabilir`);
+  const sonuc = [];
+  for (const k of ham) {
+    if (typeof k !== 'string') hata(`${ad} yazı olmalı`);
+    const t = k.trim().toUpperCase().replace(/^([A-Z][0-9]{2})([0-9]{1,2})$/, '$1.$2');
+    if (!t) continue;
+    if (!ICD.test(t)) hata(`${ad}: "${k.slice(0, 20)}" geçerli bir ICD-10 kodu değil (örnek: E11 ya da I10.0)`);
+    if (!sonuc.includes(t)) sonuc.push(t);
+  }
+  return sonuc;
+}
+
+// Etken madde katalogda yoksa TITCK listesindeki ATC adi (cogunlukla etken madde, Ingilizce) kullanilir
+const ILAC_SECIM = `SELECT i.id, i.ad, i.barkod, COALESCE(NULLIF(TRIM(i.etken_madde), ''), t.atc_adi) AS etken_madde
+  FROM ilaclar i LEFT JOIN titck_ilaclar t ON t.barkod = i.barkod`;
+const ilacGetir = db.prepare(`${ILAC_SECIM} WHERE i.id = ?`);
+const barkodIlac = db.prepare(`${ILAC_SECIM} WHERE i.barkod = ?`);
+const titckBarkod = db.prepare('SELECT NULL AS id, ad, barkod, atc_adi AS etken_madde FROM titck_ilaclar WHERE barkod = ?');
+
+// Istek govdesinden dogrulanmis recete girdisi
+function girdiCoz(b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) hata('Geçersiz istek');
+  const r = b.rapor == null ? {} : b.rapor;
+  if (typeof r !== 'object' || Array.isArray(r)) hata('Rapor bilgisi geçersiz');
+  if (r.var != null && typeof r.var !== 'boolean') hata('Rapor var/yok bilgisi evet/hayır olmalı');
+  const cins = b.hasta_cinsiyet == null || b.hasta_cinsiyet === '' ? null : b.hasta_cinsiyet;
+  if (cins != null && cins !== 'K' && cins !== 'E') hata('Cinsiyet K ya da E olmalı');
+  if (b.kalemler != null && !Array.isArray(b.kalemler)) hata('İlaçlar liste olmalı');
+  const kalemlerHam = b.kalemler || [];
+  if (kalemlerHam.length > KALEM_SINIRI) hata(`Bir reçetede en fazla ${KALEM_SINIRI} ilaç olabilir`);
+  const recete_no = metin(b.recete_no, 'Reçete numarası', 20);
+  if (recete_no && !/^[0-9A-Za-z-]+$/.test(recete_no)) hata('Reçete numarası yalnızca harf ve rakam içerebilir');
+  const kalemler = kalemlerHam.map((k, i) => {
+    if (!k || typeof k !== 'object' || Array.isArray(k)) hata(`${i + 1}. ilaç geçersiz`);
+    let ilac = null;
+    if (k.ilac_id != null) {
+      const id = sayi(k.ilac_id, `${i + 1}. ilaç`, 1, Number.MAX_SAFE_INTEGER, true);
+      ilac = ilacGetir.get(id);
+      if (!ilac) hata(`${i + 1}. ilaç katalogda bulunamadı`);
+    }
+    const barkod = metin(k.barkod, `${i + 1}. ilacın barkodu`, 30);
+    if (!ilac && barkod) ilac = barkodIlac.get(barkod) || titckBarkod.get(barkod) || null;
+    const ad = metin(k.ad, `${i + 1}. ilacın adı`, 200) || (ilac && ilac.ad);
+    if (!ad) hata(`${i + 1}. ilacın adı ya da barkodu gerekli`);
+    return {
+      ilac_id: ilac && ilac.id ? ilac.id : null,
+      ad,
+      barkod: barkod || (ilac && ilac.barkod) || null,
+      etken_madde: metin(k.etken_madde, `${i + 1}. ilacın etken maddesi`, 200) || (ilac && ilac.etken_madde) || null,
+      kullanim: metin(k.kullanim, `${i + 1}. ilacın kullanımı`, 100),
+      gunluk_doz: sayi(k.gunluk_doz, `${i + 1}. ilacın günlük dozu`, 0, 1000000),
+      adet: sayi(k.adet, `${i + 1}. ilacın kutu adedi`, 1, 99, true)
+    };
+  });
+  return {
+    recete_no: recete_no ? recete_no.toUpperCase() : null,
+    recete_tarihi: gun(b.recete_tarihi, 'Reçete tarihi'),
+    hasta_yas: sayi(b.hasta_yas, 'Hasta yaşı', 0, 130, true),
+    hasta_cinsiyet: cins,
+    tanilar: tanilar(b.tanilar, 'Reçete tanıları'),
+    rapor: {
+      var: r.var === true,
+      bitis: gun(r.bitis, 'Rapor bitiş tarihi'),
+      brans: metin(r.brans, 'Rapor branşı', 100),
+      tanilar: tanilar(r.tanilar, 'Rapor tanıları')
+    },
+    kalemler
+  };
+}
+
+const kurallarGetir = () => db.prepare('SELECT * FROM recete_kurallari ORDER BY aktif DESC, ad').all();
+
+// Girdiyi kontrol eder; elle verilmis kalem sonuclari (ayni sirada, ayni ilac) korunabilir
+function calistir(girdi, onceki = []) {
+  const s = RK.kontrolEt({
+    recete: { tarih: girdi.recete_tarihi, tanilar: girdi.tanilar, hasta_yas: girdi.hasta_yas, hasta_cinsiyet: girdi.hasta_cinsiyet, rapor: girdi.rapor },
+    kalemler: girdi.kalemler,
+    kurallar: kurallarGetir(),
+    ayar: ayarGetir(),
+    bugun: yerelGun()
+  });
+  const kalemler = girdi.kalemler.map((k, i) => {
+    const o = onceki[i];
+    const elle = o && o.ad === k.ad && o.elle_sonuc ? o.elle_sonuc : null;
+    return { ...k, ...s.kalemler[i], elle_sonuc: elle, elle_kim: elle ? o.elle_kim : null, elle_zaman: elle ? o.elle_zaman : null };
+  });
+  return { sonuc: girdi.kalemler.length ? s.sonuc : null, recete_nedenleri: s.recete_nedenleri, kalemler };
+}
+
+// Elle degistirilmis kalem varsa gecerli sonuc yeniden hesaplanir
+function elleSonuc(kalemler, receteNedenleri) {
+  if (!kalemler.some((k) => k.elle_sonuc)) return null;
+  return RK.enKotu([...kalemler.map((k) => k.elle_sonuc || k.sonuc), ...receteNedenleri.map((n) => n.seviye)]);
+}
+
+function jsonDizi(ham) {
+  try {
+    const v = JSON.parse(ham);
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+function kayitGetir(req, id) {
+  const n = Number(id);
+  if (!Number.isSafeInteger(n) || n < 1) return null;
+  return db.prepare('SELECT * FROM recete_kontrolleri WHERE id = ? AND sube_id = ?').get(n, req.user.sube_id) || null;
+}
+
+function disari(k) {
+  const kim = db.prepare('SELECT ad_soyad, kullanici_adi FROM kullanicilar WHERE id = ?');
+  const ad = (id) => {
+    if (!id) return null;
+    const u = kim.get(id);
+    return u ? u.ad_soyad || u.kullanici_adi : null;
+  };
+  return {
+    id: k.id,
+    recete_no: k.recete_no,
+    recete_tarihi: k.recete_tarihi,
+    hasta_yas: k.hasta_yas,
+    hasta_cinsiyet: k.hasta_cinsiyet,
+    tanilar: jsonDizi(k.tanilar),
+    rapor: nesneOku(k.rapor),
+    kalemler: jsonDizi(k.kalemler),
+    recete_nedenleri: jsonDizi(k.recete_nedenleri),
+    oto_sonuc: k.sonuc,
+    elle_sonuc: k.elle_sonuc,
+    sonuc: k.elle_sonuc || k.sonuc,
+    kendim_kontrol: !!k.kendim_kontrol,
+    kontrol_eden: ad(k.kontrol_eden_id),
+    kontrol_zamani: k.kontrol_zamani,
+    olusturan: ad(k.olusturan_id),
+    olusturma: k.olusturma,
+    guncelleme: k.guncelleme,
+    notlar: db
+      .prepare('SELECT n.id, n.metin, n.zaman, COALESCE(u.ad_soyad, u.kullanici_adi) AS yazan FROM recete_kontrol_notlari n LEFT JOIN kullanicilar u ON u.id = n.kullanici_id WHERE n.kontrol_id = ? ORDER BY n.id')
+      .all(k.id)
+  };
+}
+
+function hataYakala(fn) {
+  return (req, res, next) => {
+    try {
+      return fn(req, res, next);
+    } catch (err) {
+      if (err instanceof Hata) return res.status(400).json({ error: err.message });
+      return next(err);
+    }
+  };
+}
+
+const GECERLI = 'COALESCE(elle_sonuc, sonuc)';
+const DURUM = {
+  bekleyen: 'sonuc IS NULL',
+  hatali: `${GECERLI} = 'hatali'`,
+  incele: `${GECERLI} = 'incele'`,
+  hata_yok: `${GECERLI} = 'hata_yok'`,
+  kendim: 'kendim_kontrol = 1',
+  kontrol_edilmedi: 'sonuc IS NOT NULL AND kendim_kontrol = 0'
+};
+const tek = (v) => (typeof v === 'string' ? v : '');
+
+router.get(
+  '/',
+  hataYakala((req, res) => {
+    const sube = req.user.sube_id;
+    const kosul = ['sube_id = ?'];
+    const p = [sube];
+    const bas = tek(req.query.bas);
+    const bit = tek(req.query.bit);
+    if (bas) {
+      if (!gecerliGun(bas)) hata('Başlangıç tarihi geçersiz');
+      kosul.push(`${sqlYerelGun('olusturma')} >= ?`);
+      p.push(bas);
+    }
+    if (bit) {
+      if (!gecerliGun(bit)) hata('Bitiş tarihi geçersiz');
+      kosul.push(`${sqlYerelGun('olusturma')} <= ?`);
+      p.push(bit);
+    }
+    const q = tek(req.query.q).trim().slice(0, 50);
+    if (q) {
+      kosul.push("(recete_no LIKE ? ESCAPE '\\' OR kalemler LIKE ? ESCAPE '\\')");
+      const k = '%' + q.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+      p.push(k.toUpperCase(), k);
+    }
+    const tabanKosul = kosul.join(' AND ');
+    const tabanP = [...p];
+    const durum = tek(req.query.durum);
+    if (durum) {
+      if (!Object.hasOwn(DURUM, durum)) hata('Geçersiz durum');
+      kosul.push(DURUM[durum]);
+    }
+    const satirlar = db
+      .prepare(`SELECT * FROM recete_kontrolleri WHERE ${kosul.join(' AND ')} ORDER BY id DESC LIMIT ${LISTE_SINIRI + 1}`)
+      .all(...p);
+    const sayac = db
+      .prepare(
+        `SELECT COUNT(*) AS toplam,
+                SUM(sonuc IS NULL) AS bekleyen,
+                SUM(${GECERLI} = 'hatali') AS hatali,
+                SUM(${GECERLI} = 'incele') AS incele,
+                SUM(${GECERLI} = 'hata_yok') AS hata_yok,
+                SUM(kendim_kontrol = 1) AS kendim
+         FROM recete_kontrolleri WHERE ${tabanKosul}`
+      )
+      .get(...tabanP);
+    for (const k of Object.keys(sayac)) sayac[k] = Number(sayac[k] || 0);
+    const kisiler = db
+      .prepare(
+        `SELECT COALESCE(u.ad_soyad, u.kullanici_adi, 'Silinmiş kullanıcı') AS kisi, COUNT(*) AS adet
+         FROM recete_kontrolleri r LEFT JOIN kullanicilar u ON u.id = r.kontrol_eden_id
+         WHERE r.sube_id = ? AND r.kendim_kontrol = 1 AND r.kontrol_zamani >= datetime('now', '-30 days')
+         GROUP BY r.kontrol_eden_id ORDER BY adet DESC`
+      )
+      .all(sube);
+    const liste = satirlar.slice(0, LISTE_SINIRI).map((k) => {
+      const kalemler = jsonDizi(k.kalemler);
+      return {
+        id: k.id,
+        recete_no: k.recete_no,
+        recete_tarihi: k.recete_tarihi,
+        ilaclar: kalemler.map((x) => x.ad),
+        sorunlu: kalemler.filter((x) => (x.elle_sonuc || x.sonuc) !== 'hata_yok').length,
+        sonuc: k.elle_sonuc || k.sonuc,
+        elle: !!k.elle_sonuc,
+        kendim_kontrol: !!k.kendim_kontrol,
+        olusturma: k.olusturma
+      };
+    });
+    res.json({ liste, fazla: satirlar.length > LISTE_SINIRI, sinir: LISTE_SINIRI, sayac, kisiler });
+  })
+);
+
+// Kurallar ve genel kontrol ayarlari
+router.get('/kurallar', (req, res) => {
+  res.json({ kurallar: kurallarGetir(), ek_kontroller: RK.EK_KONTROLLER, ayar: ayarGetir() });
+});
+
+function kuralCoz(b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) hata('Geçersiz istek');
+  const icd = metin(b.icd, 'ICD-10 grupları', 300);
+  if (icd) for (const k of RK.liste(icd)) if (!/^[A-Za-z][0-9]{0,2}(\.[0-9]{1,2})?$/.test(k)) hata(`"${k.slice(0, 20)}" geçerli bir ICD-10 başlangıcı değil (örnek: E11, J45, M8)`);
+  const minYas = sayi(b.min_yas, 'En az yaş', 0, 130, true);
+  const maxYas = sayi(b.max_yas, 'En fazla yaş', 0, 130, true);
+  if (minYas != null && maxYas != null && minYas > maxYas) hata('En az yaş en fazla yaştan büyük olamaz');
+  if (b.cinsiyet != null && b.cinsiyet !== '' && b.cinsiyet !== 'K' && b.cinsiyet !== 'E') hata('Cinsiyet K, E ya da boş olmalı');
+  for (const a of ['rapor_gerekli', 'aktif']) if (b[a] != null && typeof b[a] !== 'boolean') hata(`${a === 'aktif' ? 'Açık/kapalı' : 'Rapor gerekli'} bilgisi evet/hayır olmalı`);
+  const anahtar = metin(b.anahtar, 'Etken madde / anahtar kelime', 300, true);
+  if (!RK.liste(anahtar).some((x) => RK.katla(x).length >= 3)) hata('En az 3 harfli bir etken madde yazın');
+  return {
+    ad: metin(b.ad, 'Kural adı', 100, true),
+    anahtar,
+    rapor_gerekli: b.rapor_gerekli ? 1 : 0,
+    branslar: metin(b.branslar, 'Branşlar', 500),
+    icd: icd ? RK.liste(icd).map((x) => x.toUpperCase()).join(', ') : null,
+    max_gunluk_doz: sayi(b.max_gunluk_doz, 'En yüksek günlük doz', 0, 1000000),
+    doz_birimi: metin(b.doz_birimi, 'Doz birimi', 20),
+    min_yas: minYas,
+    max_yas: maxYas,
+    cinsiyet: b.cinsiyet || null,
+    aciklama: metin(b.aciklama, 'Açıklama', 1000),
+    aktif: b.aktif === false ? 0 : 1
+  };
+}
+
+router.post(
+  '/kurallar',
+  yonetici,
+  hataYakala((req, res) => {
+    const k = kuralCoz(req.body);
+    const info = db
+      .prepare(
+        `INSERT INTO recete_kurallari (ad, anahtar, rapor_gerekli, branslar, icd, max_gunluk_doz, doz_birimi, min_yas, max_yas, cinsiyet, aciklama, aktif, kaynak, guncelleyen_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'eczaci', ?)`
+      )
+      .run(k.ad, k.anahtar, k.rapor_gerekli, k.branslar, k.icd, k.max_gunluk_doz, k.doz_birimi, k.min_yas, k.max_yas, k.cinsiyet, k.aciklama, k.aktif, req.user.id);
+    res.status(201).json(db.prepare('SELECT * FROM recete_kurallari WHERE id = ?').get(info.lastInsertRowid));
+  })
+);
+
+router.put(
+  '/kurallar/:id',
+  yonetici,
+  hataYakala((req, res) => {
+    const id = Number(req.params.id);
+    const eski = Number.isSafeInteger(id) ? db.prepare('SELECT * FROM recete_kurallari WHERE id = ?').get(id) : null;
+    if (!eski) return res.status(404).json({ error: 'Kural bulunamadı' });
+    // Yalnizca ac/kapa istegi: diger alanlara dokunulmaz
+    const b = req.body || {};
+    if (b && typeof b === 'object' && Object.keys(b).length === 1 && Object.hasOwn(b, 'aktif')) {
+      if (typeof b.aktif !== 'boolean') hata('Açık/kapalı bilgisi evet/hayır olmalı');
+      db.prepare("UPDATE recete_kurallari SET aktif = ?, guncelleyen_id = ?, guncelleme = datetime('now') WHERE id = ?").run(b.aktif ? 1 : 0, req.user.id, id);
+    } else {
+      const k = kuralCoz(b);
+      db.prepare(
+        `UPDATE recete_kurallari SET ad = ?, anahtar = ?, rapor_gerekli = ?, branslar = ?, icd = ?, max_gunluk_doz = ?, doz_birimi = ?, min_yas = ?, max_yas = ?,
+         cinsiyet = ?, aciklama = ?, aktif = ?, duzenlendi = 1, guncelleyen_id = ?, guncelleme = datetime('now') WHERE id = ?`
+      ).run(k.ad, k.anahtar, k.rapor_gerekli, k.branslar, k.icd, k.max_gunluk_doz, k.doz_birimi, k.min_yas, k.max_yas, k.cinsiyet, k.aciklama, k.aktif, req.user.id, id);
+    }
+    res.json(db.prepare('SELECT * FROM recete_kurallari WHERE id = ?').get(id));
+  })
+);
+
+router.delete('/kurallar/:id', yonetici, (req, res) => {
+  const id = Number(req.params.id);
+  const k = Number.isSafeInteger(id) ? db.prepare('SELECT * FROM recete_kurallari WHERE id = ?').get(id) : null;
+  if (!k) return res.status(404).json({ error: 'Kural bulunamadı' });
+  // Baslangic kurali silinirse guncellemede geri gelir; kapatilmasi istenir
+  if (k.kaynak === 'baslangic') return res.status(409).json({ error: 'Hazır gelen kural silinemez; kapatabilir ya da düzeltebilirsiniz' });
+  db.prepare('DELETE FROM recete_kurallari WHERE id = ?').run(id);
+  res.status(204).end();
+});
+
+router.put(
+  '/ayar',
+  yonetici,
+  hataYakala((req, res) => {
+    const b = req.body;
+    if (!b || typeof b !== 'object' || Array.isArray(b)) hata('Geçersiz istek');
+    const yeni = ayarGetir();
+    for (const [k, v] of Object.entries(b)) {
+      if (!Object.hasOwn(RK.VARSAYILAN_AYAR, k)) hata('Bilinmeyen ayar');
+      if (k === 'recete_gecerlilik_is_gunu') yeni[k] = sayi(v, 'Reçete geçerlilik süresi', 1, 60, true) ?? RK.VARSAYILAN_AYAR[k];
+      else if (typeof v !== 'boolean') hata('Açık/kapalı bilgisi evet/hayır olmalı');
+      else yeni[k] = v;
+    }
+    ayarYaz(AYAR_ANAHTARI, JSON.stringify(yeni));
+    res.json(yeni);
+  })
+);
+
+// WhatsApp/Excel'den yapistirilan recete numaralarindan bekleyen is listesi
+router.post(
+  '/liste',
+  hataYakala((req, res) => {
+    const m = req.body && req.body.metin;
+    if (typeof m !== 'string' || !m.trim()) hata('Reçete numaralarını yapıştırın');
+    if (m.length > 20000) hata('Metin çok uzun');
+    const adaylar = [...new Set((m.toUpperCase().match(/\b[0-9A-Z]{6,8}\b/g) || []).filter((t) => /[0-9]/.test(t)))];
+    if (!adaylar.length) hata('Metinde reçete numarası bulunamadı (6-8 harf ve rakam)');
+    if (adaylar.length > 200) hata('Bir seferde en fazla 200 reçete numarası eklenebilir');
+    const varMi = db.prepare('SELECT 1 FROM recete_kontrolleri WHERE sube_id = ? AND recete_no = ?');
+    const ekle = db.prepare('INSERT INTO recete_kontrolleri (sube_id, recete_no, olusturan_id) VALUES (?, ?, ?)');
+    const eklenen = [];
+    const atlanan = [];
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const no of adaylar) {
+        if (varMi.get(req.user.sube_id, no)) atlanan.push(no);
+        else {
+          ekle.run(req.user.sube_id, no, req.user.id);
+          eklenen.push(no);
+        }
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+    res.status(201).json({ eklenen, atlanan });
+  })
+);
+
+router.post(
+  '/',
+  hataYakala((req, res) => {
+    const g = girdiCoz(req.body);
+    if (!g.kalemler.length) hata('En az bir ilaç girin');
+    const s = calistir(g);
+    const info = db
+      .prepare(
+        `INSERT INTO recete_kontrolleri (sube_id, recete_no, recete_tarihi, hasta_yas, hasta_cinsiyet, tanilar, rapor, kalemler, recete_nedenleri, sonuc, olusturan_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(req.user.sube_id, g.recete_no, g.recete_tarihi, g.hasta_yas, g.hasta_cinsiyet, JSON.stringify(g.tanilar), JSON.stringify(g.rapor), JSON.stringify(s.kalemler), JSON.stringify(s.recete_nedenleri), s.sonuc, req.user.id);
+    res.status(201).json(disari(db.prepare('SELECT * FROM recete_kontrolleri WHERE id = ?').get(info.lastInsertRowid)));
+  })
+);
+
+router.get('/:id', (req, res) => {
+  const k = kayitGetir(req, req.params.id);
+  if (!k) return res.status(404).json({ error: 'Kayıt bulunamadı' });
+  res.json(disari(k));
+});
+
+// Girdiyi degistirir (bekleyen bir numarayi doldurmak dahil) ve yeniden kontrol eder; elle verilen sonuclar sifirlanir
+router.put(
+  '/:id',
+  hataYakala((req, res) => {
+    const k = kayitGetir(req, req.params.id);
+    if (!k) return res.status(404).json({ error: 'Kayıt bulunamadı' });
+    const g = girdiCoz(req.body);
+    if (!g.kalemler.length) hata('En az bir ilaç girin');
+    if (!g.recete_no) g.recete_no = k.recete_no;
+    const s = calistir(g);
+    db.prepare(
+      `UPDATE recete_kontrolleri SET recete_no = ?, recete_tarihi = ?, hasta_yas = ?, hasta_cinsiyet = ?, tanilar = ?, rapor = ?, kalemler = ?, recete_nedenleri = ?,
+       sonuc = ?, elle_sonuc = NULL, kendim_kontrol = 0, kontrol_eden_id = NULL, kontrol_zamani = NULL, guncelleme = datetime('now') WHERE id = ?`
+    ).run(g.recete_no, g.recete_tarihi, g.hasta_yas, g.hasta_cinsiyet, JSON.stringify(g.tanilar), JSON.stringify(g.rapor), JSON.stringify(s.kalemler), JSON.stringify(s.recete_nedenleri), s.sonuc, k.id);
+    res.json(disari(db.prepare('SELECT * FROM recete_kontrolleri WHERE id = ?').get(k.id)));
+  })
+);
+
+// Guncel kurallarla yeniden kontrol (elle verilen sonuclar korunur)
+router.post('/:id/yeniden', (req, res) => {
+  const k = kayitGetir(req, req.params.id);
+  if (!k) return res.status(404).json({ error: 'Kayıt bulunamadı' });
+  const kalemler = jsonDizi(k.kalemler);
+  if (!kalemler.length) return res.status(409).json({ error: 'Bu reçeteye henüz ilaç girilmedi' });
+  const g = {
+    recete_tarihi: k.recete_tarihi,
+    tanilar: jsonDizi(k.tanilar),
+    hasta_yas: k.hasta_yas,
+    hasta_cinsiyet: k.hasta_cinsiyet,
+    rapor: nesneOku(k.rapor),
+    kalemler: kalemler.map((x) => ({ ilac_id: x.ilac_id, ad: x.ad, barkod: x.barkod, etken_madde: x.etken_madde, kullanim: x.kullanim, gunluk_doz: x.gunluk_doz, adet: x.adet }))
+  };
+  const s = calistir(g, kalemler);
+  db.prepare("UPDATE recete_kontrolleri SET kalemler = ?, recete_nedenleri = ?, sonuc = ?, elle_sonuc = ?, guncelleme = datetime('now') WHERE id = ?").run(
+    JSON.stringify(s.kalemler),
+    JSON.stringify(s.recete_nedenleri),
+    s.sonuc,
+    elleSonuc(s.kalemler, s.recete_nedenleri),
+    k.id
+  );
+  res.json(disari(db.prepare('SELECT * FROM recete_kontrolleri WHERE id = ?').get(k.id)));
+});
+
+// Bir ilacin sonucunu elle degistir; sonuc null ise otomatik sonuca doner
+router.put(
+  '/:id/sonuc',
+  hataYakala((req, res) => {
+    const k = kayitGetir(req, req.params.id);
+    if (!k) return res.status(404).json({ error: 'Kayıt bulunamadı' });
+    const b = req.body || {};
+    const kalemler = jsonDizi(k.kalemler);
+    const i = sayi(b.kalem, 'İlaç sırası', 0, KALEM_SINIRI, true);
+    if (i == null || i >= kalemler.length) hata('İlaç sırası geçersiz');
+    if (b.sonuc !== null && !RK.SONUCLAR.includes(b.sonuc)) hata('Sonuç hata_yok, incele, hatali ya da boş olmalı');
+    kalemler[i] = { ...kalemler[i], elle_sonuc: b.sonuc, elle_kim: b.sonuc ? req.user.ad_soyad || req.user.kullanici_adi : null, elle_zaman: b.sonuc ? new Date().toISOString() : null };
+    const nedenler = jsonDizi(k.recete_nedenleri);
+    db.prepare("UPDATE recete_kontrolleri SET kalemler = ?, elle_sonuc = ?, kontrol_eden_id = ?, kontrol_zamani = datetime('now'), guncelleme = datetime('now') WHERE id = ?").run(
+      JSON.stringify(kalemler),
+      elleSonuc(kalemler, nedenler),
+      req.user.id,
+      k.id
+    );
+    res.json(disari(db.prepare('SELECT * FROM recete_kontrolleri WHERE id = ?').get(k.id)));
+  })
+);
+
+router.post(
+  '/:id/kendim',
+  hataYakala((req, res) => {
+    const k = kayitGetir(req, req.params.id);
+    if (!k) return res.status(404).json({ error: 'Kayıt bulunamadı' });
+    const d = req.body && req.body.deger;
+    if (typeof d !== 'boolean') hata('Değer evet/hayır olmalı');
+    if (d && k.sonuc == null) return res.status(409).json({ error: 'Önce reçetenin ilaçlarını girip kontrol edin' });
+    db.prepare("UPDATE recete_kontrolleri SET kendim_kontrol = ?, kontrol_eden_id = ?, kontrol_zamani = CASE WHEN ? THEN datetime('now') ELSE NULL END, guncelleme = datetime('now') WHERE id = ?").run(
+      d ? 1 : 0,
+      d ? req.user.id : null,
+      d ? 1 : 0,
+      k.id
+    );
+    res.json(disari(db.prepare('SELECT * FROM recete_kontrolleri WHERE id = ?').get(k.id)));
+  })
+);
+
+router.post(
+  '/:id/not',
+  hataYakala((req, res) => {
+    const k = kayitGetir(req, req.params.id);
+    if (!k) return res.status(404).json({ error: 'Kayıt bulunamadı' });
+    const m = metin(req.body && req.body.metin, 'Not', NOT_UZUNLUK, true);
+    db.prepare('INSERT INTO recete_kontrol_notlari (kontrol_id, kullanici_id, metin) VALUES (?, ?, ?)').run(k.id, req.user.id, m);
+    res.status(201).json(disari(k));
+  })
+);
+
+router.delete('/:id', yonetici, (req, res) => {
+  const k = kayitGetir(req, req.params.id);
+  if (!k) return res.status(404).json({ error: 'Kayıt bulunamadı' });
+  db.prepare('DELETE FROM recete_kontrolleri WHERE id = ?').run(k.id);
+  res.status(204).end();
+});
+
+module.exports = router;
