@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.10]
+
+- **Yabancı dilde etiket talimatı (çeviri) doğru dozu yazar:** "Günde 2x1,5" İngilizcede "1 dose", "Günde 12x1" "1 time a day" olarak çevriliyordu. Artık kesirli ve birimli dozlar ("2x1,5", "3x1/2", "3x yarım ölçek", "8 saatte bir 2 tablet") doğru çevrilir; talimatta miktar yazmıyorsa miktar uydurulmaz.
+- **Açlık/tokluk yanlış eklenmez:** "Doktorun önerdiği şekilde" içindeki "tok" ya da "İlaç bitene kadar" içindeki "aç" yüzünden çeviriye "After meals" / "Before meals" ekleniyordu; artık yalnızca tam sözcük olarak aranır.
+- BÜYÜK harfle yazılmış talimatlarda "İÇİLECEK", "ÇİĞNENECEK", "DAMLATILACAK" gibi uygulama şekilleri tanınır.
+- **Eczam web paneli (kurulumla gelir):** Reçete Kontrol'de "Medula reçetelerini otomatik kontrol et" anahtarı (varsayılan kapalı; yalnızca canlı Medula ile).
+
 ## [1.14.9]
 
 - Etiket programında değişiklik yok; bu sürüm kurulumdaki **Eczam web paneli** için:

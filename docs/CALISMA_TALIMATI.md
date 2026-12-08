@@ -95,7 +95,9 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 
 - **Reçete Kontrol, adım f:** "Medula reçetelerini otomatik kontrol et" genel kontrolü (`medula_otomatik`, varsayılan kapalı). Yalnızca canlı Medula eşitlemesinden sonra çalışır (`kamu/medula.js` → `medulaReceteleriniKontrolEt`); kontrol edilmiş reçeteyi atlar, bekleyen kaydı doldurur. Canlı Medula'da denenmedi.
 
-Sıradaki: zamanlayıcı komutundaki etiket programı listesi (diagnostics.py, translator.py, İlaç Rehberi küçük ekran ve temalar) ve her turun tam taraması.
+- **Etiket programı incelemesi:** `diagnostics.py` incelendi, sorun bulunmadı. `translator.py` düzeltildi (1.14.10): doz `clinical.parse_daily_dose` ile, sözcükler `tr_fold` ile tam sözcük olarak.
+
+Sıradaki: İlaç Rehberi penceresi küçük ekranda ve her temada; her turun tam taraması.
 
 ## 9. Bu bilgisayardan da çalışılıyor
 
