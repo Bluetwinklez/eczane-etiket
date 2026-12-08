@@ -420,6 +420,63 @@ router.post(
   })
 );
 
+// Secilen receteleri guncel kurallarla toplu kontrol; istenirse "kendim kontrol ettim" denenler atlanir
+router.post(
+  '/toplu',
+  hataYakala((req, res) => {
+    const b = req.body || {};
+    if (!Array.isArray(b.ids) || !b.ids.length) hata('Kontrol edilecek reçeteleri seçin');
+    if (b.ids.length > 200) hata('Bir seferde en fazla 200 reçete kontrol edilebilir');
+    if (b.atla != null && typeof b.atla !== 'boolean') hata('Atla bilgisi evet/hayır olmalı');
+    const ids = [...new Set(b.ids.map((x) => (Number.isSafeInteger(x) && x > 0 ? x : hata('Reçete numarası geçersiz'))))];
+    const sonuc = { kontrol_edilen: 0, atlanan: 0, ilacsiz: 0, bulunamayan: 0, sonuclar: {} };
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const id of ids) {
+        const k = kayitGetir(req, id);
+        if (!k) sonuc.bulunamayan++;
+        else if (b.atla && k.kendim_kontrol) sonuc.atlanan++;
+        else {
+          const yeni = yenidenKontrolEt(k);
+          if (!yeni) sonuc.ilacsiz++;
+          else {
+            sonuc.kontrol_edilen++;
+            sonuc.sonuclar[id] = yeni.elle_sonuc || yeni.sonuc;
+          }
+        }
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+    res.json(sonuc);
+  })
+);
+
+// Ana sayfa karti: bu ayki (ya da ?ay=YYYY-AA) recete kontrol durumu
+router.get(
+  '/ozet',
+  hataYakala((req, res) => {
+    const ay = tek(req.query.ay) || yerelGun().slice(0, 7);
+    if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(ay)) hata('Ay YYYY-AA biçiminde olmalı');
+    const o = db
+      .prepare(
+        `SELECT COUNT(*) AS toplam,
+                SUM(sonuc IS NULL) AS bekleyen,
+                SUM(${GECERLI} = 'hatali') AS hatali,
+                SUM(${GECERLI} = 'incele') AS incele,
+                SUM(${GECERLI} = 'hata_yok') AS hata_yok,
+                SUM(kendim_kontrol = 1) AS kendim,
+                SUM(sonuc IS NOT NULL AND kendim_kontrol = 0 AND ${GECERLI} <> 'hata_yok') AS bakilacak
+         FROM recete_kontrolleri WHERE sube_id = ? AND substr(${sqlYerelGun('olusturma')}, 1, 7) = ?`
+      )
+      .get(req.user.sube_id, ay);
+    for (const k of Object.keys(o)) o[k] = Number(o[k] || 0);
+    res.json({ ay, ...o });
+  })
+);
+
 router.post(
   '/',
   hataYakala((req, res) => {
@@ -460,12 +517,10 @@ router.put(
   })
 );
 
-// Guncel kurallarla yeniden kontrol (elle verilen sonuclar korunur)
-router.post('/:id/yeniden', (req, res) => {
-  const k = kayitGetir(req, req.params.id);
-  if (!k) return res.status(404).json({ error: 'Kayıt bulunamadı' });
+// Guncel kurallarla yeniden kontrol (elle verilen sonuclar korunur); ilacsiz kayitta null doner
+function yenidenKontrolEt(k) {
   const kalemler = jsonDizi(k.kalemler);
-  if (!kalemler.length) return res.status(409).json({ error: 'Bu reçeteye henüz ilaç girilmedi' });
+  if (!kalemler.length) return null;
   const g = {
     recete_tarihi: k.recete_tarihi,
     tanilar: jsonDizi(k.tanilar),
@@ -482,7 +537,15 @@ router.post('/:id/yeniden', (req, res) => {
     elleSonuc(s.kalemler, s.recete_nedenleri),
     k.id
   );
-  res.json(disari(db.prepare('SELECT * FROM recete_kontrolleri WHERE id = ?').get(k.id)));
+  return db.prepare('SELECT * FROM recete_kontrolleri WHERE id = ?').get(k.id);
+}
+
+router.post('/:id/yeniden', (req, res) => {
+  const k = kayitGetir(req, req.params.id);
+  if (!k) return res.status(404).json({ error: 'Kayıt bulunamadı' });
+  const yeni = yenidenKontrolEt(k);
+  if (!yeni) return res.status(409).json({ error: 'Bu reçeteye henüz ilaç girilmedi' });
+  res.json(disari(yeni));
 });
 
 // Bir ilacin sonucunu elle degistir; sonuc null ise otomatik sonuca doner

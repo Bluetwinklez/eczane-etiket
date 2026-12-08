@@ -73,7 +73,11 @@ for (const rol of ['admin', 'eczaci', 'kasiyer']) {
         sorunlar.push(`${anahtar}: bozuk yazi "${durum.metin.slice(Math.max(0, yer - 50), yer + 40).replace(/\s+/g, ' ')}"`);
       }
       if (durum.tasma > 4) sorunlar.push(`${anahtar}: sayfa ${durum.tasma}px yana tasiyor (1366 genislikte)`);
-      if (GORUNTU) await page.screenshot({ path: join(GORUNTU, rol, anahtar + '.png') });
+      if (GORUNTU) {
+        // Sayfa yumusak belirerek acilir: goruntu animasyon bitince alinir (yarim soluk goruntu hata gibi gorunur)
+        await page.waitForTimeout(700);
+        await page.screenshot({ path: join(GORUNTU, rol, anahtar + '.png') });
+      }
     }
     expect(sorunlar, sorunlar.join('\n')).toEqual([]);
   });

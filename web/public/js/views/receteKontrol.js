@@ -18,7 +18,7 @@
     ['kendim', 'Kendim kontrol ettim', 'kendim']
   ];
 
-  let durum = { suzgec: '', q: '', liste: [], secili: null, kalemler: [], yazabilir: false };
+  let durum = { suzgec: '', q: '', liste: [], secili: null, kalemler: [], yazabilir: false, secimler: new Set(), atla: true };
   let kok;
 
   const $ = (s) => kok.querySelector(s);
@@ -35,6 +35,7 @@
       return;
     }
     durum.liste = d.liste;
+    durum.secimler = new Set([...durum.secimler].filter((id) => d.liste.some((r) => r.id === id)));
     $('#rk-sayaclar').innerHTML = SAYACLAR.map(([k, ad, alan]) => {
       const n = alan ? d.sayac[alan] : d.sayac.toplam - d.sayac.bekleyen - d.sayac.kendim;
       return `<button type="button" class="card rk-sayac${durum.suzgec === k ? ' secili' : ''}" data-suz="${k}" aria-pressed="${durum.suzgec === k}" style="margin:0;padding:14px;text-align:left;cursor:pointer;border-radius:var(--radius-lg);background:var(--surface);color:var(--text);font-weight:400${durum.suzgec === k ? ';outline:2px solid var(--primary)' : ''}">
@@ -44,16 +45,21 @@
       ? `<small class="form-ipucu">Son 30 günde "kendim kontrol ettim" diyenler: ${d.kisiler.map((k) => `${esc(k.kisi)} (${k.adet})`).join(', ')}</small>`
       : '';
     $('#rk-liste').innerHTML = d.liste.length
-      ? `<div class="tablo-kaydir"><table><thead><tr><th>Reçete no</th><th>Tarih</th><th>İlaçlar</th><th>Sonuç</th><th>Kontrol</th><th>Eklenme</th></tr></thead><tbody>
+      ? `<div class="tablo-kaydir"><table><thead><tr><th><input type="checkbox" id="rk-hepsi" aria-label="Tümünü seç" /></th><th>Reçete no</th><th>Tarih</th><th>İlaçlar</th><th>Sonuç</th><th>Kontrol</th><th>Eklenme</th></tr></thead><tbody>
         ${d.liste
           .map(
             (r) => `<tr data-id="${r.id}" tabindex="0" style="cursor:pointer"${durum.secili && durum.secili.id === r.id ? ' class="fa-secili"' : ''}>
+            <td><input type="checkbox" class="rk-sec" value="${r.id}" ${durum.secimler.has(r.id) ? 'checked' : ''} aria-label="${esc(r.recete_no || '#' + r.id)} seç" /></td>
             <td>${esc(r.recete_no || '—')}</td><td>${r.recete_tarihi ? UI.tarih(r.recete_tarihi) : '—'}</td>
             <td>${r.ilaclar.length ? esc(r.ilaclar.slice(0, 3).join(', ')) + (r.ilaclar.length > 3 ? ` <small class="form-ipucu">+${r.ilaclar.length - 3} ilaç daha</small>` : '') : '<small class="form-ipucu">İlaç girilmedi</small>'}</td>
             <td>${rozet(r.sonuc, r.elle)}${r.sorunlu ? ` <small class="form-ipucu">${r.sorunlu} ilaç</small>` : ''}</td>
             <td>${r.kendim_kontrol ? '<span class="badge ok">✔ Bakıldı</span>' : ''}</td><td>${UI.tarih(r.olusturma)}</td></tr>`
           )
-          .join('')}</tbody></table></div>${d.fazla ? `<p class="form-ipucu">İlk ${d.sinir} kayıt gösteriliyor; aramayı daraltın.</p>` : ''}`
+          .join('')}</tbody></table></div>
+        <div class="toolbar" style="margin:8px 0 0;flex-wrap:wrap">
+          <button type="button" class="secondary" id="rk-toplu" ${durum.secimler.size ? '' : 'disabled'}>Seçilenleri kontrol et (<span id="rk-secim-sayi">${durum.secimler.size}</span>)</button>
+          <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="rk-atla" ${durum.atla ? 'checked' : ''} /> "Kendim kontrol ettim" denenleri atla</label>
+        </div>${d.fazla ? `<p class="form-ipucu">İlk ${d.sinir} kayıt gösteriliyor; aramayı daraltın.</p>` : ''}`
       : '<div class="empty-state">Bu süzgece uyan reçete yok.</div>';
   }
 
@@ -280,6 +286,7 @@
 
   async function olayBagla() {
     kok.addEventListener('click', async (e) => {
+      if (e.target.matches('input[type=checkbox]')) return;
       const t = e.target.closest('button, tr[data-id]');
       if (!t) return;
       try {
@@ -326,6 +333,16 @@
           $('#rk-numara-metin').value = '';
           durum.suzgec = 'bekleyen';
           await listeYukle();
+        } else if (t.id === 'rk-toplu') {
+          t.disabled = true;
+          const d = await Api.post('/api/recete-kontrol/toplu', { ids: [...durum.secimler], atla: durum.atla });
+          const parca = [`${d.kontrol_edilen} reçete kontrol edildi`];
+          if (d.atlanan) parca.push(`${d.atlanan} atlandı`);
+          if (d.ilacsiz) parca.push(`${d.ilacsiz} reçetenin ilacı girilmemiş`);
+          UI.toast(parca.join(', '));
+          durum.secimler.clear();
+          await listeYukle();
+          if (durum.secili && Object.hasOwn(d.sonuclar, durum.secili.id)) sonucCiz(await Api.get(`/api/recete-kontrol/${durum.secili.id}`));
         } else if (t.id === 'rk-yeniden') sonucCiz(await Api.post(`/api/recete-kontrol/${durum.secili.id}/yeniden`));
         else if (t.id === 'rk-kopyala') {
           await navigator.clipboard.writeText(sonucMetni(durum.secili));
@@ -352,6 +369,22 @@
     });
     kok.addEventListener('change', async (e) => {
       const t = e.target;
+      if (t.classList.contains('rk-sec') || t.id === 'rk-hepsi' || t.id === 'rk-atla') {
+        if (t.id === 'rk-atla') durum.atla = t.checked;
+        else if (t.id === 'rk-hepsi') {
+          kok.querySelectorAll('.rk-sec').forEach((c) => {
+            c.checked = t.checked;
+            if (t.checked) durum.secimler.add(Number(c.value));
+            else durum.secimler.delete(Number(c.value));
+          });
+        } else if (t.checked) durum.secimler.add(Number(t.value));
+        else durum.secimler.delete(Number(t.value));
+        const b = $('#rk-toplu');
+        if (b) b.disabled = !durum.secimler.size;
+        const n = $('#rk-secim-sayi');
+        if (n) n.textContent = durum.secimler.size;
+        return;
+      }
       try {
         if (t.dataset.elle != null) sonucCiz(await Api.put(`/api/recete-kontrol/${durum.secili.id}/sonuc`, { kalem: Number(t.dataset.elle), sonuc: t.value || null }));
         else if (t.id === 'rk-kendim') sonucCiz(await Api.post(`/api/recete-kontrol/${durum.secili.id}/kendim`, { deger: t.checked }));
@@ -424,7 +457,7 @@
   const view = {
     async render(container, ctx) {
       kok = container;
-      durum = { suzgec: '', q: '', liste: [], secili: null, kalemler: [], yazabilir: ctx.user.rol === 'admin' || ctx.user.rol === 'eczaci', kurallar: [] };
+      durum = { suzgec: '', q: '', liste: [], secili: null, kalemler: [], yazabilir: ctx.user.rol === 'admin' || ctx.user.rol === 'eczaci', kurallar: [], secimler: new Set(), atla: true };
       container.innerHTML = `
         <div class="card" style="border-left:4px solid var(--warning)">
           <p style="margin:0;font-size:13px">⚠️ Reçete kontrolü <b>karar desteğidir, resmi SGK kararı değildir</b>. Hazır gelen kurallar genel bilgiden yazılmıştır ve

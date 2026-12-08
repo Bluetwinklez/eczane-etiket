@@ -324,3 +324,43 @@ test('yedek: recete kontrol kayitlari ve kurallari yedege girer; kurali olmayan 
   geriYukle(tablolar, null);
   assert.ok(db.prepare('SELECT COUNT(*) AS n FROM recete_kontrolleri').get().n > 0);
 });
+
+test('toplu kontrol: secilenler guncel kurallarla kontrol edilir; kendim kontrol ettim denenler istenirse atlanir', async () => {
+  const yap = async (doz) => (await eczaci.post('/api/recete-kontrol', { kalemler: [{ ad: 'PAROL', etken_madde: 'parasetamol', gunluk_doz: doz }] })).data.id;
+  const a = await yap(3500);
+  const b = await yap(3500);
+  const bos = (await eczaci.post('/api/recete-kontrol/liste', { metin: '9ZZ8YY7' })).data;
+  const bosId = (await eczaci.get('/api/recete-kontrol?q=9ZZ8YY7')).data.liste[0].id;
+  assert.equal(bos.eklenen.length, 1);
+  await eczaci.post(`/api/recete-kontrol/${b}/kendim`, { deger: true });
+  // Kural sikilasir: 3000 mg → iki recete de artik hatali olmali
+  const kural = db.prepare("SELECT id FROM recete_kurallari WHERE kod = 'parasetamol-doz'").get().id;
+  await eczaci.put(`/api/recete-kontrol/kurallar/${kural}`, { ad: 'Parasetamol günlük doz', anahtar: 'parasetamol, paracetamol', max_gunluk_doz: 3000, doz_birimi: 'mg' });
+  let r = await kasiyer.post('/api/recete-kontrol/toplu', { ids: [a, b, bosId, 999999], atla: true });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual({ k: r.data.kontrol_edilen, a: r.data.atlanan, i: r.data.ilacsiz, b: r.data.bulunamayan }, { k: 1, a: 1, i: 1, b: 1 });
+  assert.equal(r.data.sonuclar[a], 'hatali');
+  assert.equal((await eczaci.get(`/api/recete-kontrol/${b}`)).data.sonuc, 'hata_yok', 'atlanan degismedi');
+  r = await kasiyer.post('/api/recete-kontrol/toplu', { ids: [b], atla: false });
+  assert.equal(r.data.sonuclar[b], 'hatali');
+  await eczaci.put(`/api/recete-kontrol/kurallar/${kural}`, { ad: 'Parasetamol günlük doz', anahtar: 'parasetamol, paracetamol', max_gunluk_doz: 4000, doz_birimi: 'mg' });
+  for (const kotu of [{}, { ids: [] }, { ids: 'x' }, { ids: [1.5] }, { ids: ['1'] }, { ids: [-1] }, { ids: Array.from({ length: 201 }, (_, i) => i + 1) }, { ids: [a], atla: 'evet' }]) {
+    assert.equal((await kasiyer.post('/api/recete-kontrol/toplu', kotu)).status, 400, JSON.stringify(kotu).slice(0, 60));
+  }
+  // Baska subenin kaydi sayilmaz, degismez
+  const baska = Number(db.prepare("INSERT INTO recete_kontrolleri (sube_id, recete_no, kalemler, sonuc) VALUES (2, 'BASKA02', '[{\"ad\":\"PAROL\",\"etken_madde\":\"parasetamol\",\"gunluk_doz\":9999,\"sonuc\":\"hata_yok\",\"nedenler\":[]}]', 'hata_yok')").run().lastInsertRowid);
+  r = await eczaci.post('/api/recete-kontrol/toplu', { ids: [baska] });
+  assert.equal(r.data.bulunamayan, 1);
+  assert.equal(db.prepare('SELECT sonuc FROM recete_kontrolleri WHERE id = ?').get(baska).sonuc, 'hata_yok');
+});
+
+test('ozet: bu ayin sayilari subeye gore; ay bicimi denetlenir', async () => {
+  const r = await kasiyer.get('/api/recete-kontrol/ozet');
+  assert.equal(r.status, 200);
+  assert.equal(r.data.ay, bugun().slice(0, 7));
+  const elle = db.prepare(`SELECT COUNT(*) AS n FROM recete_kontrolleri WHERE sube_id = 1`).get().n;
+  assert.equal(r.data.toplam, elle, 'yalnizca bu subenin (hepsi bu ay olusturuldu)');
+  assert.ok(r.data.bakilacak <= r.data.toplam - r.data.bekleyen);
+  assert.equal((await kasiyer.get('/api/recete-kontrol/ozet?ay=2001-01')).data.toplam, 0);
+  for (const ay of ['2026-13', 'abc', '2026-1']) assert.equal((await kasiyer.get('/api/recete-kontrol/ozet?ay=' + ay)).status, 400, ay);
+});
