@@ -213,7 +213,7 @@
   }
 
   async function render(container) {
-    container.innerHTML = '<div class="gst gst-yukleniyor"><div class="gst-donen" aria-label="Yükleniyor"></div></div>';
+    container.innerHTML = '<div class="gst gst-yukleniyor"><div class="gst-donen" role="status" aria-label="Yükleniyor"></div></div>';
     const yonetici = CURRENT_USER.rol === 'admin' || CURRENT_USER.rol === 'eczaci';
     const [ozet, uyarilar, gorevler, hedef, ekip] = await Promise.all([
       Api.get('/api/satislar/panel-ozet'),
