@@ -382,6 +382,51 @@ router.get('/ozet', (req, res) => {
   res.json({ ...o, liste_siniri: 500, tedarikciler, yapay_zeka: asistanEtkinMi() });
 });
 
+// ---- Tedarikci bazinda aylik toplamlar (fatura tarihine gore; okunamayan faturalar sayilmaz) ----
+const AYLIK_TEDARIKCI_SINIRI = 100;
+router.get('/aylik', (req, res) => {
+  const ham = req.query.yil;
+  const buYil = Number(require('../zaman').yerelGun().slice(0, 4));
+  const yil = ham === undefined || ham === '' ? buYil : Number(ham);
+  if (typeof (ham ?? '') !== 'string' || !Number.isInteger(yil) || yil < 2000 || yil > buYil + 1) return res.status(400).json({ error: 'Yıl geçersiz' });
+  const satirlar = db
+    .prepare(
+      `SELECT COALESCE(NULLIF(trim(tedarikci_ad), ''), 'Tedarikçi yazılmamış') AS ad, NULLIF(trim(tedarikci_vkn), '') AS vkn,
+              CAST(substr(COALESCE(tarih, date(olusturma)), 6, 2) AS INTEGER) AS ay, COUNT(*) AS adet, COALESCE(SUM(toplam), 0) AS toplam
+       FROM faturalar
+       WHERE sube_id = ? AND durum <> 'hata' AND substr(COALESCE(tarih, date(olusturma)), 1, 4) = ?
+       GROUP BY 1, 2, 3`
+    )
+    .all(req.user.sube_id, String(yil));
+  // Ayni VKN'li tedarikci tek satir; VKN yoksa ada gore (buyuk/kucuk harf farki gozetilmez)
+  const gruplar = new Map();
+  for (const s of satirlar) {
+    const anahtar = s.vkn ? 'v:' + s.vkn : 'a:' + s.ad.toLocaleLowerCase('tr-TR');
+    if (!gruplar.has(anahtar)) gruplar.set(anahtar, { ad: s.ad, vkn: s.vkn, aylar: Array(12).fill(0), adet: 0, toplam: 0, adlar: new Map() });
+    const g = gruplar.get(anahtar);
+    const onceki = g.adlar.get(s.ad) || [0, 0];
+    g.adlar.set(s.ad, [onceki[0] + s.adet, onceki[1] + s.toplam]);
+    g.aylar[s.ay - 1] = y2(g.aylar[s.ay - 1] + s.toplam);
+    g.adet += s.adet;
+    g.toplam = y2(g.toplam + s.toplam);
+  }
+  // Gorunen ad: en cok faturada yazilan ad (esitse tutari buyuk olan)
+  for (const g of gruplar.values()) {
+    g.ad = [...g.adlar.entries()].sort((a, b) => b[1][0] - a[1][0] || b[1][1] - a[1][1] || a[0].localeCompare(b[0], 'tr'))[0][0];
+    delete g.adlar;
+  }
+  const hepsi = [...gruplar.values()].sort((a, b) => b.toplam - a.toplam || a.ad.localeCompare(b.ad, 'tr'));
+  const ayToplam = Array(12).fill(0);
+  for (const g of hepsi) g.aylar.forEach((t, i) => (ayToplam[i] = y2(ayToplam[i] + t)));
+  res.json({
+    yil,
+    tedarikciler: hepsi.slice(0, AYLIK_TEDARIKCI_SINIRI),
+    kalan: Math.max(0, hepsi.length - AYLIK_TEDARIKCI_SINIRI),
+    ay_toplam: ayToplam,
+    genel: y2(ayToplam.reduce((a, b) => a + b, 0))
+  });
+});
+
 // ---- Depo karsilastirmasi: ayni urunu hangi tedarikciden kaca aldiniz? ----
 // Kaynak: stoga girmis mal kabuller (MF dahil birim maliyet) + henuz stoga alinmamis faturalar.
 function depoKarsilastirma(subeId, aralik) {

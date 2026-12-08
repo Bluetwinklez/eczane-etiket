@@ -81,7 +81,9 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 
 - **Reçete Kontrol, adım e (ekip):** Görevlerde etiketler (SGK ret, Rapor bitiyor, Eksik ilaç, Doktor aranacak, Veresiye, Acil; `gorevler.etiketler`, `?etiket=` süzgeci) ve "Bu reçeteden görev oluştur" (`POST /api/recete-kontrol/:id/gorev`).
 
-Sıradaki: Reçete Kontrol d (çapraz satış); Alış Faturaları f'nin kalanları (tedarikçi bazında aylık toplam, detayda klavye kısayolları, telefonda küçük resim/görüntüleyici/PDF).
+- **Alış Faturaları, adım f (kısmen):** tedarikçi bazında aylık toplam (`GET /api/faturalar/aylik?yil=`, Faturalar sayfasında kart) ve ayrıntıda klavye kısayolları (Ctrl+S, Ctrl+Enter, Alt+N, Esc).
+
+Sıradaki: Reçete Kontrol d (çapraz satış); Alış Faturaları f'nin kalanı (telefon uygulamasında küçük resim, görüntüleyici ve PDF).
 
 ## 9. Bu bilgisayardan da çalışılıyor
 

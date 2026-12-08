@@ -90,3 +90,62 @@ test('fatura kontrol listesi: telefon genisliginde tasma yok; stoga alinan fatur
   await expect(page.locator('#fa-onayla')).toBeDisabled();
   await expect(page.locator('#fa-form [data-a=miktar]').first()).toBeDisabled();
 });
+
+test('faturalar: tedarikci bazinda aylik toplam karti; yil degisir, telefonda kart tasmaz', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const yil = new Date().getFullYear();
+  for (const [ad, tarih, toplam] of [['Aylık Deposu', `${yil}-02-10`, 120], ['Aylık Deposu', `${yil}-02-20`, 30], ['Diğer Depo', `${yil - 1}-05-05`, 77]]) {
+    const r = await page.request.post(eczam.base + '/api/faturalar/elle', { data: {} });
+    const id = (await r.json()).id;
+    await page.request.put(`${eczam.base}/api/faturalar/${id}`, { data: { tedarikci_ad: ad, fatura_no: ad + tarih, tarih, toplam } });
+  }
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(eczam.base + '/#faturalar');
+  const kart = page.locator('#fa-aylik-kart');
+  await kart.locator('summary').click();
+  const satir = kart.locator('tbody tr', { hasText: 'Aylık Deposu' });
+  await expect(satir).toContainText('150,00');
+  await expect(satir).toContainText('2 fatura');
+  await kart.locator('#fa-aylik-yil').selectOption(String(yil - 1));
+  await expect(kart.locator('tbody tr', { hasText: 'Diğer Depo' })).toContainText('77,00');
+  await expect(kart.locator('tbody tr', { hasText: 'Aylık Deposu' })).toHaveCount(0);
+  if (GORUNTU) {
+    mkdirSync(GORUNTU, { recursive: true });
+    await kart.screenshot({ path: join(GORUNTU, 'fatura-aylik-1366.png') });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.locator('#fa-aylik-kart summary').click();
+  await expect(page.locator('#fa-aylik table')).toBeVisible();
+  const tasma = await page.locator('#fa-aylik-kart').evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(tasma).toBeLessThanOrEqual(1);
+  expect(hatalar).toEqual([]);
+});
+
+test('fatura ayrintisi klavye kisayollari: Alt+N satir ekler, Ctrl+S kaydeder, Esc listeye doner', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const r = await page.request.post(eczam.base + '/api/faturalar/elle', { data: {} });
+  const id = (await r.json()).id;
+  await page.request.put(`${eczam.base}/api/faturalar/${id}`, { data: { tedarikci_ad: 'Kısayol Deposu', fatura_no: 'KS-1', tarih: '2026-12-08', kalemler: [{ urun_adi: 'İLK SATIR', miktar: 1, tutar: 10 }] } });
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator('#fa-liste-kart tbody tr', { hasText: 'KS-1' }).first().click();
+  const form = page.locator('#fa-form');
+  await expect(form).toBeVisible();
+  await expect(page.locator('#fa-kisayollar')).toContainText('Ctrl+S');
+  await form.locator('[name=notlar]').click();
+  await page.keyboard.press('Alt+n');
+  await expect(form.locator('#fa-kalemler tbody tr')).toHaveCount(2);
+  await form.locator('#fa-kalemler tbody tr').nth(1).locator('[data-a=urun_adi]').fill('KISAYOL SATIRI');
+  await page.keyboard.press('Control+s');
+  await expect.poll(() => eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM fatura_kalemleri WHERE fatura_id = ?').get(id).n).toBe(2);
+  // Alana yazarken Esc listeye dondurmez
+  await page.locator('#fa-form [name=notlar]').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#fa-form')).toBeVisible();
+  await page.locator('#fa-form h4').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#fa-liste-kart')).toBeVisible();
+});
