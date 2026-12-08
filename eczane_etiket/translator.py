@@ -11,6 +11,8 @@ yabancı hastalar ve turistler için 4 ana dile hatasız ve klinik standartlarda
 import re
 from typing import Dict, Optional
 
+from .metin import tr_fold
+
 # Sözlük tabanlı klinik talimat çevirileri
 TRANSLATIONS: Dict[str, Dict[str, str]] = {
     # Açlık / Tokluk
@@ -48,114 +50,133 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
     "çalkalayınız": {"en": "Shake well before use", "ar": "رج العبوة جيداً قبل الاستعمال", "de": "Vor Gebrauch gut schütteln", "ru": "Хорошо встряхнуть перед употреблением"},
 }
 
-DOSE_PATTERNS = [
-    (re.compile(r"\b1x1\b", re.I), {
-        "en": "1 time a day, 1 dose",
-        "ar": "مرة واحدة يومياً (جرعة 1)",
-        "de": "1-mal täglich 1 Dosis",
-        "ru": "1 раз в день по 1 дозе",
-    }),
-    (re.compile(r"\b2x1\b", re.I), {
-        "en": "2 times a day, 1 dose (every 12 hours)",
-        "ar": "مرتين يومياً (كل 12 ساعة)",
-        "de": "2-mal täglich 1 Dosis (alle 12 Stunden)",
-        "ru": "2 раза в день по 1 дозе (каждые 12 часов)",
-    }),
-    (re.compile(r"\b3x1\b", re.I), {
-        "en": "3 times a day, 1 dose (every 8 hours)",
-        "ar": "3 مرات يومياً (كل 8 ساعات)",
-        "de": "3-mal täglich 1 Dosis (alle 8 Stunden)",
-        "ru": "3 раза в день по 1 дозе (каждые 8 часов)",
-    }),
-    (re.compile(r"\b4x1\b", re.I), {
-        "en": "4 times a day, 1 dose (every 6 hours)",
-        "ar": "4 مرات يومياً (كل 6 ساعات)",
-        "de": "4-mal täglich 1 Dosis (alle 6 Stunden)",
-        "ru": "4 раза в день по 1 дозе (каждые 6 часов)",
-    }),
-    (re.compile(r"\b1x2\b", re.I), {
-        "en": "1 time a day, 2 doses together",
-        "ar": "مرة واحدة يومياً (جرعتان معاً)",
-        "de": "1-mal täglich 2 Dosen zusammen",
-        "ru": "1 раз в день по 2 дозы",
-    }),
-    (re.compile(r"günde\s*1\s*(?:kez|defa)?", re.I), {
-        "en": "1 time a day",
-        "ar": "مرة واحدة يومياً",
-        "de": "1-mal täglich",
-        "ru": "1 раз в день",
-    }),
-    (re.compile(r"günde\s*2\s*(?:kez|defa)?", re.I), {
-        "en": "2 times a day",
-        "ar": "مرتين يومياً",
-        "de": "2-mal täglich",
-        "ru": "2 раза в день",
-    }),
-    (re.compile(r"günde\s*3\s*(?:kez|defa)?", re.I), {
-        "en": "3 times a day",
-        "ar": "3 مرات يومياً",
-        "de": "3-mal täglich",
-        "ru": "3 раза в день",
-    }),
-    (re.compile(r"günde\s*4\s*(?:kez|defa)?", re.I), {
-        "en": "4 times a day",
-        "ar": "4 مرات يومياً",
-        "de": "4-mal täglich",
-        "ru": "4 раза в день",
-    }),
-]
+# Birimler: clinical.parse_daily_dose birim kodlari ("" = birimsiz doz)
+_UNITS = {
+    "": {"en": "dose", "de": "Dosis", "ru": "доза", "ar": "جرعة"},
+    "tablet": {"en": "tablet", "de": "Tablette", "ru": "таблетка", "ar": "قرص"},
+    "tb": {"en": "tablet", "de": "Tablette", "ru": "таблетка", "ar": "قرص"},
+    "kapsul": {"en": "capsule", "de": "Kapsel", "ru": "капсула", "ar": "كبسولة"},
+    "kap": {"en": "capsule", "de": "Kapsel", "ru": "капсула", "ar": "كبسولة"},
+    "draje": {"en": "coated tablet", "de": "Dragee", "ru": "драже", "ar": "حبة"},
+    "ml": {"en": "ml", "de": "ml", "ru": "мл", "ar": "مل"},
+    "olcek": {"en": "measuring spoon (5 ml)", "de": "Messlöffel (5 ml)", "ru": "мерная ложка (5 мл)", "ar": "ملعقة قياس (5 مل)"},
+    "kasik": {"en": "spoon (5 ml)", "de": "Löffel (5 ml)", "ru": "ложка (5 мл)", "ar": "ملعقة (5 مل)"},
+    "damla": {"en": "drops", "de": "Tropfen", "ru": "капли", "ar": "قطرات"},
+    "puf": {"en": "puffs", "de": "Hübe", "ru": "вдохи", "ar": "بخات"},
+    "adet": {"en": "unit", "de": "Stück", "ru": "шт.", "ar": "وحدة"},
+}
+
+
+def _number(value: float, lang: str) -> str:
+    if abs(value - 0.5) < 1e-9:
+        return "1/2"
+    if abs(value - 0.25) < 1e-9:
+        return "1/4"
+    if abs(value - round(value)) < 1e-9:
+        return str(int(round(value)))
+    text = f"{value:.2f}".rstrip("0").rstrip(".")
+    return text if lang == "en" else text.replace(".", ",")
+
+
+def _frequency(freq: float, lang: str) -> str:
+    """Günde kaç kez; tam sayı değilse "her N saatte bir"."""
+    if abs(freq - round(freq)) > 1e-9:
+        hours = _number(24 / freq, lang)
+        return {"en": f"every {hours} hours", "de": f"alle {hours} Stunden", "ru": f"каждые {hours} ч", "ar": f"كل {hours} ساعات"}[lang]
+    n = int(round(freq))
+    every = f" (every {24 // n} hours)" if lang == "en" and n > 1 and 24 % n == 0 else ""
+    if lang == "en":
+        return ("1 time a day" if n == 1 else f"{n} times a day") + every
+    if lang == "de":
+        return f"{n}-mal täglich" + (f" (alle {24 // n} Stunden)" if n > 1 and 24 % n == 0 else "")
+    if lang == "ru":
+        word = "раз" if n == 1 or n >= 5 else "раза"
+        return f"{n} {word} в день" + (f" (каждые {24 // n} часов)" if n > 1 and 24 % n == 0 else "")
+    return "مرة واحدة يومياً" if n == 1 else "مرتين يومياً" if n == 2 else f"{n} مرات يومياً"
+
+
+def _dose_text(instruction: str, lang: str) -> Optional[str]:
+    """"2x1,5", "3x1/2", "günde 3 kez 2 tablet", "8 saatte bir", "3x5 ml" → hedef dilde doz.
+
+    Doz okunamazsa None (yanlış doz yazmaktansa doz hiç yazılmaz)."""
+    from .clinical import parse_daily_dose
+
+    parsed = parse_daily_dose(instruction)
+    if not parsed:
+        return None
+    unit = _UNITS.get(parsed["unit"], _UNITS[""])[lang]
+    amount = _number(parsed["per_dose"], lang)
+    freq = _frequency(parsed["freq"], lang)
+    # Miktar talimatta yazmıyorsa ("günde 2 kez") uydurulmaz: yalnızca sıklık
+    folded = tr_fold(instruction)
+    explicit = re.search(r"\d+\s*[x*]\s*\S", folded) or re.search(r"(kez|defa|kere|sefer|saatte bir|saatte 1)\s*(\d|yarim|ceyrek|½|¼)", folded)
+    if not explicit:
+        return freq
+    if lang == "en":
+        plural = "s" if parsed["unit"] in ("", "tablet", "tb", "kapsul", "kap", "draje", "adet") and parsed["per_dose"] > 1 else ""
+        return f"{freq}, {amount} {unit}{plural} each time"
+    if lang == "de":
+        return f"{freq}, je {amount} {unit}"
+    if lang == "ru":
+        return f"{freq}, разовая доза: {amount} ({unit})"
+    return f"{freq}، الجرعة: {amount} ({unit})"
+
+
+def _has_word(folded: str, word: str) -> bool:
+    """Türkçe harf kuralıyla sadeleştirilmiş metinde tam sözcük (ör. "tok" "doktor" içinde sayılmaz)."""
+    return re.search(r"(?<![0-9a-z])" + re.escape(tr_fold(word)) + r"(?![0-9a-z])", folded) is not None
 
 
 def translate_instruction(text: str, target_lang: str = "en") -> str:
     """Verilen Türkçe talimat metnini hedef dile çevirir.
-    
+
     Desteklenen diller: 'en' (İngilizce), 'ar' (Arapça), 'de' (Almanca), 'ru' (Rusça).
-    Hedef dil 'tr' ise metin aynen döner.
+    Hedef dil 'tr' ise metin aynen döner. Doz kesirli ve birimli okunur ("2x1,5", "3x1/2", "3x5 ml");
+    okunamayan doz yazılmaz. Sözcükler Türkçe harf kuralıyla ve tam sözcük olarak aranır
+    ("DOKTOR" içindeki "tok" ya da "İLAÇ" içindeki "aç" tokluk/açlık sayılmaz; "İÇİLECEK" tanınır).
     """
     if not text or target_lang == "tr":
         return text
 
-    target_lang = target_lang.lower()
+    target_lang = str(target_lang).lower()
     if target_lang not in ("en", "ar", "de", "ru"):
         target_lang = "en"
 
-    lowered = text.lower()
+    folded = tr_fold(text)
     translated_parts = []
 
-    # 1. Doz sıklığı kalıbı (1x1, 2x1 vb.)
-    dose_found = False
-    for pattern, t_dict in DOSE_PATTERNS:
-        if pattern.search(lowered):
-            translated_parts.append(t_dict[target_lang])
-            dose_found = True
-            break
+    # 1. Doz (sıklık ve her seferde ne kadar)
+    dose = _dose_text(text, target_lang)
+    if dose:
+        translated_parts.append(dose)
 
     # 2. Doz zamanları
-    times = []
-    for t_key in ("sabah", "öğle", "akşam", "gece"):
-        if t_key in lowered:
-            times.append(TRANSLATIONS[t_key][target_lang])
+    times = [TRANSLATIONS[k][target_lang] for k in ("sabah", "öğle", "akşam", "gece") if _has_word(folded, k)]
     if times:
         translated_parts.append(" + ".join(times))
 
-    # 3. Açlık / Tokluk
-    if "tok" in lowered and "aç" not in lowered:
+    # 3. Açlık / Tokluk ("aç karnına", "tok karnına"; tek başına sözcük olarak)
+    tok = _has_word(folded, "tok")
+    ac = _has_word(folded, "aç")
+    if _has_word(folded, "fark etmez") or (tok and ac):
+        translated_parts.append(TRANSLATIONS["fark etmez"][target_lang])
+    elif tok:
         translated_parts.append(TRANSLATIONS["tok"][target_lang])
-    elif "aç" in lowered and "tok" not in lowered:
+    elif ac:
         translated_parts.append(TRANSLATIONS["aç"][target_lang])
 
     # 4. Uygulama Şekli
     for method_key in ("yutulacak", "emilecek", "çiğnenecek", "içilecek", "sürülecek", "damlatılacak", "solunacak"):
-        if method_key in lowered:
+        if _has_word(folded, method_key):
             translated_parts.append(TRANSLATIONS[method_key][target_lang])
             break
 
     # 5. Özel ikazlar
-    if "çalkala" in lowered:
+    if re.search(r"(?<![a-z])calkala", folded):
         translated_parts.append(TRANSLATIONS["çalkalayınız"][target_lang])
 
     if not translated_parts:
-        # Eşleşme yoksa İngilizce genel format ekle
+        # Eşleşme yoksa: hekim/eczacı talimatı + özgün metin
         prefix = {
             "en": "Take as directed by doctor/pharmacist: ",
             "ar": "حسب تعليمات الطبيب أو الصيدلي: ",
