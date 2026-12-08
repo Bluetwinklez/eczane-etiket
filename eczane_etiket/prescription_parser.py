@@ -14,10 +14,12 @@ her zaman gözden geçirip yazdırmadan önce düzeltmelidir.
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Optional
 
 from . import data
+from .metin import tr_fold
 
 _LEADING_NUMBER_RE = re.compile(r"^\s*\d+[\.\)\-]\s*")
 _SEPARATORS = (" - ", " – ", ": ", " : ")
@@ -113,9 +115,10 @@ def _split_name_and_instructions(line: str) -> tuple:
 def _match_drug(name_guess: str, drugs: list) -> Optional[dict]:
     if not name_guess:
         return None
-    q = name_guess.casefold()
+    # Türkçe harfler doğru katlanır: casefold "İ"yi "i̇" (noktalı) yapar, eşleşme kaçardı
+    q = tr_fold(name_guess)
     for d in drugs:
-        if d["name"].casefold() == q:
+        if tr_fold(d["name"]) == q:
             return d
 
     q_norm = data.turkish_normalize(name_guess)
@@ -123,17 +126,22 @@ def _match_drug(name_guess: str, drugs: list) -> Optional[dict]:
         if data.turkish_normalize(d["name"]) == q_norm:
             return d
 
-    contains = [d for d in drugs if q in d["name"].casefold() or d["name"].casefold() in q or q_norm in data.turkish_normalize(d["name"])]
+    contains = [d for d in drugs if q in tr_fold(d["name"]) or tr_fold(d["name"]) in q or q_norm in data.turkish_normalize(d["name"])]
     if len(contains) == 1:
         return contains[0]
 
     first_word = q.split()[0] if q.split() else q
     first_norm = data.turkish_normalize(first_word)
     if len(first_word) >= 3:
-        starts_with = [d for d in drugs if d["name"].casefold().startswith(first_word) or data.turkish_normalize(d["name"]).startswith(first_norm)]
+        starts_with = [d for d in drugs if tr_fold(d["name"]).startswith(first_word) or data.turkish_normalize(d["name"]).startswith(first_norm)]
         if len(starts_with) == 1:
             return starts_with[0]
     return None
+
+
+def _temizle(satir: str) -> str:
+    """Görünmez karakterleri (BOM, yön işaretleri, kontrol karakterleri) atar; sekme korunur."""
+    return "".join(c for c in satir if c == "\t" or unicodedata.category(c) not in ("Cc", "Cf"))
 
 
 def parse_prescription_text(text: str, drugs: Optional[list] = None) -> list:
@@ -147,7 +155,7 @@ def parse_prescription_text(text: str, drugs: Optional[list] = None) -> list:
         drugs = data.load_drug_list()
     results = []
     for raw_line in text.splitlines():
-        line = raw_line.strip()
+        line = _temizle(raw_line).strip()
         if not line:
             continue
         if is_metadata_line(line):
@@ -165,6 +173,10 @@ def parse_prescription_text(text: str, drugs: Optional[list] = None) -> list:
                     break
             line = line.replace(bc, " ").strip()
 
+        # Harf içermeyen satır (yalnızca sıra no, tanınmayan barkod, "-----", tutar) ilaç değildir
+        if not matched and not any(c.isalpha() for c in line):
+            continue
+
         name_guess, instructions = _split_name_and_instructions(line)
         if not matched:
             matched = _match_drug(name_guess, drugs)
@@ -172,7 +184,7 @@ def parse_prescription_text(text: str, drugs: Optional[list] = None) -> list:
         drug_name = matched["name"] if matched else name_guess
         results.append(
             ParsedLine(
-                raw_line=raw_line.strip(),
+                raw_line=_temizle(raw_line).strip(),
                 drug_name=drug_name,
                 instructions=instructions,
                 matched_drug=matched,
