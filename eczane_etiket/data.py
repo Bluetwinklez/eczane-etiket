@@ -370,7 +370,7 @@ def bump_use_count(drug_name: str) -> None:
 
 
 _TR_MAP = str.maketrans({
-    "İ": "i", "I": "ı", "ı": "i",
+    "İ": "i", "I": "i", "ı": "i",
     "Ğ": "g", "ğ": "g",
     "Ü": "u", "ü": "u",
     "Ş": "s", "ş": "s",

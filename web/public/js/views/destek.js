@@ -39,7 +39,10 @@
         <table><tbody>
           <tr><td style="color:var(--text-muted);width:34%">Sürüm</td><td>${UI.esc(surum.surum || '-')}${surum.kisa ? ` <span class="badge muted">${UI.esc(surum.kisa)}</span>` : ''}</td></tr>
           <tr><td style="color:var(--text-muted)">Node.js</td><td>${UI.esc(surum.node || '-')} · ${UI.esc(surum.platform || '')}</td></tr>
-          ${d ? `<tr><td style="color:var(--text-muted)">Güncelleme</td><td><span class="badge ${d[1]}">${UI.esc(d[0])}</span>${guncelleme.uzak && guncelleme.durum === 'yeni_surum_var' ? `<br><small class="form-ipucu">Son değişiklik: ${UI.esc(guncelleme.uzak.mesaj || '')}</small>` : ''}</td></tr>` : ''}
+          ${d ? `<tr><td style="color:var(--text-muted)">Güncelleme</td><td><span class="badge ${d[1]}">${UI.esc(d[0])}</span>${guncelleme.uzak && guncelleme.durum === 'yeni_surum_var'
+            ? `<br><small class="form-ipucu">${guncelleme.uzak.etiket ? 'Yayın: ' + UI.esc(guncelleme.uzak.etiket)
+              : 'Son değişiklik: ' + UI.esc(guncelleme.uzak.mesaj || '')}</small>`
+            : guncelleme.aciklama ? `<br><small class="form-ipucu">${UI.esc(guncelleme.aciklama)}</small>` : ''}</td></tr>` : ''}
           ${rapor ? `<tr><td style="color:var(--text-muted)">Kayıtlı hata</td><td>${rapor.hatalar.length ? `son ${rapor.hatalar.length} kayıt rapora eklenir` : 'yok'}</td></tr>` : ''}
         </tbody></table>`;
 
@@ -49,7 +52,7 @@
           `Zaman: ${new Date().toLocaleString('tr-TR')}`,
           `Sürüm: ${surum.surum || '-'} (${surum.kisa || 'commit yok'}) · Node ${surum.node || '-'} · ${surum.platform || ''}`,
           `Kullanıcı rolü: ${ctx.user.rol} · Tarayıcı: ${navigator.userAgent}`,
-          guncelleme ? `Güncelleme: ${guncelleme.durum}${guncelleme.uzak ? ` (GitHub ${guncelleme.uzak.kisa})` : ''}` : null,
+          guncelleme ? `Güncelleme: ${guncelleme.durum}${guncelleme.uzak ? ` (GitHub ${guncelleme.uzak.etiket || guncelleme.uzak.kisa})` : ''}` : null,
           '',
           '--- Kullanıcının anlattığı ---',
           document.getElementById('ds-anlat').value.trim() || '(boş)',

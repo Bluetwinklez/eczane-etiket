@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import backup, dashboard, data, drug_api, drug_import, history, paths, profiles, staff, stats, stock, theme
 from .label_pdf import LABEL_SIZES_MM, get_system_printers
+from .metin import tr_fold
 from .profiles import LABEL_TEMPLATES
 
 
@@ -560,15 +561,15 @@ def _build_stock_tab(notebook):
     def refresh():
         tree.delete(*tree.get_children())
         items = stock.load_stock()
-        query = search_var.get().strip().casefold()
+        query = tr_fold(search_var.get())
         if query:
-            items = [i for i in items if query in i.get("name", "").casefold()]
+            items = [i for i in items if query in tr_fold(i.get("name"))]
 
         c_val = cat_var.get()
         if c_val != "Tümü":
             items = [
                 i for i in items
-                if c_val.casefold() in i.get("name", "").casefold() or c_val.casefold() in i.get("note", "").casefold()
+                if tr_fold(c_val) in tr_fold(i.get("name")) or tr_fold(c_val) in tr_fold(i.get("note"))
             ]
 
         grouped = stock.get_expiring_items()

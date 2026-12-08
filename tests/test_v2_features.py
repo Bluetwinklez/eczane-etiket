@@ -118,7 +118,8 @@ def test_counseling_msg_generation():
         items=items,
     )
     assert "Ahmet Yılmaz" in summary
-    assert "ŞIFA ECZANESI" in summary.upper()
+    # Eczane adı Türkçe kurallarıyla büyütülür (eskiden "ŞIFA ECZANESI" yazıyordu)
+    assert "ŞİFA ECZANESİ" in summary
     assert "Parol 500mg" in summary
     assert "Augmentin 1000mg" in summary
     assert "15.10.2026" in summary
