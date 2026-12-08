@@ -5,6 +5,7 @@ const { gtinAnahtar, kodlariCoz, hareketYaz } = require('../its');
 const its = require('../kamu/its');
 const { subeErisimi } = require('../subeErisim');
 const { sendPdf, sendCsv } = require('../export');
+const { URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
 
 const router = express.Router();
 
@@ -82,7 +83,7 @@ router.post('/', (req, res) => {
       (notlar != null && (typeof notlar !== 'string' || notlar.length > 500))) {
     return res.status(400).json({ error: 'Telefon ya da not geçersiz' });
   }
-  if (!Number.isInteger(adet) || adet < 1) return res.status(400).json({ error: 'Adet geçersiz' });
+  if (!Number.isInteger(adet) || adet < 1 || adet > SINIRLAR.EN_BUYUK_ADET) return res.status(400).json({ error: 'Adet geçersiz' });
   const ilac = db.prepare('SELECT id, ad, barkod FROM ilaclar WHERE id = ?').get(ilac_id);
   if (!ilac) return res.status(404).json({ error: 'Ürün bulunamadı' });
   const { kayitlar, hata } = kodGirdisi(req.body.karekodlar);

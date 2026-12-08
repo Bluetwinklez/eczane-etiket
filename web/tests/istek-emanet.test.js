@@ -66,3 +66,13 @@ test('emanet: alinan stoga girer, geri verilince duser; verilen stoktan duser, m
   assert.equal((await admin.get('/api/emanetler')).data.eczaneler.length, 0);
   assert.equal((await kasiyer.get('/api/emanetler')).status, 403);
 });
+
+test('emanet: adet ust siniri (yanlis tusla dev adet stogu bozmasin)', async () => {
+  const ilac = (await admin.post('/api/ilaclar', { ad: 'Emanet Sinir Urunu', satis_fiyati: 10 })).data;
+  const gonder = (adet) => admin.post('/api/emanetler', { yon: 'alinan', karsi_eczane: 'Sınır Eczanesi', ilac_id: ilac.id, adet });
+  assert.equal((await gonder(1e15)).status, 400);
+  assert.equal((await gonder(1000001)).status, 400);
+  assert.equal((await admin.get(`/api/ilaclar/${ilac.id}`)).data.stok, 0, 'reddedilen emanet stoga yazilmaz');
+  assert.equal((await gonder(3)).status, 201);
+  assert.equal((await admin.get(`/api/ilaclar/${ilac.id}`)).data.stok, 3);
+});

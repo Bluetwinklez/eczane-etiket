@@ -17,17 +17,41 @@ from .history import load_history
 from .stock import get_expiring_items, get_low_stock_items, load_stock
 
 DEFAULT_DAYS = 7
-DEFAULT_ITEM_PRICE = 95.0  # Ortalama tahmini ilaç / işlem bedeli (₺)
 
 
 def _get_record_price(record: dict) -> float:
-    """Kaydın fiyatını veya varsayılan tahmini birim fiyatı döner."""
-    if "price" in record:
-        try:
-            return float(record["price"])
-        except (ValueError, TypeError):
-            pass
-    return DEFAULT_ITEM_PRICE
+    """Kayıtta gerçek bir fiyat varsa onu, yoksa 0 döner.
+
+    Program ilaç fiyatı tutmaz. Eskiden fiyatı olmayan her etiket 95 TL sayılıp
+    "ciro" diye gösteriliyordu; uydurma tutar göstermemek için kaldırıldı.
+    """
+    try:
+        price = float(record.get("price"))
+    except (ValueError, TypeError, AttributeError):
+        return 0.0
+    if price != price or price in (float("inf"), float("-inf")) or price < 0:
+        return 0.0
+    return price
+
+
+def has_prices(records: Optional[list] = None) -> bool:
+    """Kayıtların en az birinde gerçek fiyat var mı? Yoksa ciro hiç gösterilmez."""
+    records = records if records is not None else load_history()
+    return any(_get_record_price(r) > 0 for r in records)
+
+
+def patient_count(day: Optional[str] = None, records: Optional[list] = None) -> int:
+    """O gün (varsayılan: bugün) etiket basılan farklı hasta sayısı (adı boş kayıtlar sayılmaz)."""
+    records = records if records is not None else load_history()
+    target_day = day or _dt.date.today().isoformat()
+    names = set()
+    for record in records:
+        if (record.get("timestamp") or "")[:10] != target_day:
+            continue
+        name = " ".join(str(record.get("patient_name") or "").split()).casefold()
+        if name:
+            names.add(name)
+    return len(names)
 
 
 def top_drugs(limit: int = 10, records: Optional[list] = None) -> list:
@@ -113,7 +137,7 @@ def recent_transactions(limit: int = 15, records: Optional[list] = None) -> list
         ts = r.get("timestamp") or ""
         time_part = ts[11:16] if len(ts) >= 16 else "--:--"
         date_part = ts[:10] if len(ts) >= 10 else ""
-        price = _get_record_price(r)
+        price = _get_record_price(r) or None
         result.append({
             "id": r.get("id", ""),
             "timestamp": ts,
@@ -284,6 +308,8 @@ def summary(days: int = DEFAULT_DAYS) -> dict:
         "total": total_labels(records),
         "today_count": today_label_count(records),
         "today_turnover": daily_turnover(records=records),
+        "has_prices": has_prices(records),
+        "today_patients": patient_count(records=records),
         "turnover_by_day": turnover_by_day(days, records),
         "top_drugs": top_drugs(10, records),
         "top_staff": top_staff(10, records),
