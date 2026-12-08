@@ -394,6 +394,18 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 .ft-sayfa button { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 14px; }
 @keyframes ft-gir { from { opacity: 0; transform: scale(0.9); } }
 @media (prefers-reduced-motion: reduce) { .ft-sayfa { animation: none; } }
+/* Fatura listesinde kucuk resim ve tam ekran goruntuleyici (mevcut renk degiskenleri) */
+.ft-kucuk { width: 44px; height: 58px; object-fit: cover; border-radius: 8px; margin-right: 10px; flex: none; background: var(--krem, #f3efe6); }
+.ft-gorucu { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.92); color: #fff; display: flex; flex-direction: column; }
+.ft-gorucu-ust, .ft-gorucu-alt { display: flex; align-items: center; gap: 10px; padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top)); }
+.ft-gorucu-alt { justify-content: center; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+.ft-gorucu-ust b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ft-gorucu button { min-width: 44px; min-height: 44px; border-radius: 12px; border: 0; background: rgba(255, 255, 255, 0.15); color: #fff; font-size: 18px; }
+.ft-gorucu button:disabled { opacity: 0.35; }
+.ft-gorucu-alan { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: center; touch-action: pan-x pan-y pinch-zoom; }
+.ft-gorucu-alan img { width: 100%; height: auto; display: block; background: #fff; transition: transform 0.2s; }
+.ft-gorucu-alan img.buyuk { width: 220%; max-width: none; }
+.ft-gorucu-sayfa { min-width: 96px; text-align: center; font-size: 14px; }
 
 /* Urun rehberi (urun detayinda) */
 .rehber h3 { margin-top: 18px; }
