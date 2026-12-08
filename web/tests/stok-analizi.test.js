@@ -121,3 +121,39 @@ test('stok analizi Excel: ozet, urunler ve SKT sayfalari okunur', async () => {
   const skt = kitap[2].satirlar.filter((x) => x[0] === 'SA SKT');
   assert.deepEqual(skt.map((x) => x[1]), ['GECMIS', 'YAKIN', 'UZAK']);
 });
+
+test('stok analizinden siparis onerisi: hedef gun kadar, eldeki stok ve yoldaki siparis dusulur; yeterli olan onerilmez', async () => {
+  // SA HIZLI: son 30 gunde net 50 (gunde ~1,67), stok 10 → 30 gunluk ihtiyac 50 - 10 = 40
+  let r = await eczaci.get('/api/stok-analizi/siparis-onerisi?gun=30&hedef=30');
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const kalem = (d, ad) => d.gruplar.flatMap((g) => g.kalemler).find((k) => k.ad === ad);
+  assert.equal(kalem(r.data, 'SA HIZLI').istenen_adet, 40);
+  assert.ok(!kalem(r.data, 'SA OLU'), 'satisi olmayan onerilmez');
+  // Secilen urun: SA SKT gunde 1, stok 30 → 30 gunde yeter, onerilmez; 60 gunde 30 adet
+  r = await eczaci.get(`/api/stok-analizi/siparis-onerisi?gun=30&hedef=30&ids=${ID['SA SKT']}`);
+  assert.equal(r.data.urun_sayisi, 0);
+  r = await eczaci.get(`/api/stok-analizi/siparis-onerisi?gun=30&hedef=60&ids=${ID['SA SKT']},${ID['SA OLU']}`);
+  assert.equal(kalem(r.data, 'SA SKT').istenen_adet, 30);
+  assert.ok(!kalem(r.data, 'SA OLU'));
+  // Yoldaki siparis dusulur
+  const ted = Number(db.prepare("INSERT INTO tedarikciler (firma_adi) VALUES ('SA Deposu')").run().lastInsertRowid);
+  const sip = Number(db.prepare('INSERT INTO siparisler (tedarikci_id, sube_id, kullanici_id) VALUES (?, 1, 1)').run(ted).lastInsertRowid);
+  db.prepare("INSERT INTO siparis_kalemleri (siparis_id, ilac_id, ilac_adi, istenen_adet, tahmini_birim_fiyat) VALUES (?, ?, 'SA HIZLI', 15, 5)").run(sip, ID['SA HIZLI']);
+  r = await eczaci.get('/api/stok-analizi/siparis-onerisi?gun=30&hedef=30');
+  assert.equal(kalem(r.data, 'SA HIZLI').istenen_adet, 25);
+  assert.equal(kalem(r.data, 'SA HIZLI').yolda, 15);
+  db.prepare('DELETE FROM siparisler WHERE id = ?').run(sip);
+
+  for (const q of ['hedef=5', 'hedef=30&hedef=60', 'gun=7', 'ids=abc', 'ids=1,-2', 'ids=1&ids=2'])
+    assert.equal((await eczaci.get('/api/stok-analizi/siparis-onerisi?' + q)).status, 400, q);
+  assert.equal((await kasiyer.get('/api/stok-analizi/siparis-onerisi')).status, 403);
+});
+
+test('stok analizi ana sayfa ozeti: bitecek, SKT riski ve satmayan sayilari; kasiyer goremez', async () => {
+  const r = await eczaci.get('/api/stok-analizi/ozet');
+  assert.equal(r.status, 200);
+  const tam = (await eczaci.get('/api/stok-analizi?gun=30')).data.ozet;
+  assert.deepEqual(r.data, { gun: 30, bitecek: tam.bitecek, skt_riskli: tam.skt_riskli, skt_risk_deger: tam.skt_risk_deger, satmayan: tam.satmayan, satmayan_deger: tam.satmayan_deger });
+  assert.ok(r.data.bitecek >= 1);
+  assert.equal((await kasiyer.get('/api/stok-analizi/ozet')).status, 403);
+});

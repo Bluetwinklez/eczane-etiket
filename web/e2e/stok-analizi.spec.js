@@ -94,3 +94,47 @@ test('stok analizi: siralanabilen sutun basliklari diger basliklarla ayni yazi b
   const [th, btn] = await dugme.evaluate((b) => [getComputedStyle(b.closest('th')).textTransform, getComputedStyle(b).textTransform]);
   expect(btn).toBe(th);
 });
+
+test('stok analizi: bitecek urunlerden siparis onerisi Siparisler penceresinde acilir, taslak olusur', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const id = Number(db.prepare("INSERT INTO ilaclar (ad, barkod, alis_fiyati, satis_fiyati) VALUES ('SİPARİŞ DENEME 20 TB', '8690000777001', 10, 15)").run().lastInsertRowid);
+  db.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, 2)').run(id);
+  const sid = Number(db.prepare("INSERT INTO satislar (sube_id, ara_toplam, indirim_tutari, toplam_tutar, tarih) VALUES (1, 300, 0, 300, datetime('now', '-3 days'))").run().lastInsertRowid);
+  db.prepare("INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, ?, 'SİPARİŞ DENEME 20 TB', 30, 10, 10, 300)").run(sid, id);
+  const tedarikci = db.prepare('SELECT id, firma_adi FROM tedarikciler ORDER BY id LIMIT 1').get();
+
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(eczam.base + '/#stok-analizi');
+  await page.locator('#sa-icerik [data-suz="bitecek"]').click();
+  await expect(page.locator('#sa-icerik')).toContainText('SİPARİŞ DENEME 20 TB');
+  await page.locator('#sa-siparis').click();
+  const pencere = page.locator('.modal');
+  await expect(pencere).toContainText("Stok Analizi'nden");
+  // 30 gunde 30 satis, stok 2 → 30 gun icin 28
+  const satir = pencere.locator('tr', { hasText: 'SİPARİŞ DENEME 20 TB' });
+  await expect(satir.locator('.os-adet')).toHaveValue('28');
+  const grup = pencere.locator('[data-grup]', { hasText: 'SİPARİŞ DENEME 20 TB' });
+  await grup.locator('.os-ted').selectOption(String(tedarikci.id));
+  await grup.locator('.os-grup').check();
+  await pencere.locator('#os-olustur').click();
+  await expect.poll(() => db.prepare('SELECT k.istenen_adet FROM siparis_kalemleri k WHERE k.ilac_id = ?').get(id)?.istenen_adet).toBe(28);
+  expect(hatalar).toEqual([]);
+});
+
+test('ana sayfa: yonetici "Yapilacaklar"da stok durumu satirini gorur ve Stok Analizi\'ne gider', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const id = Number(db.prepare("INSERT INTO ilaclar (ad, barkod, alis_fiyati, satis_fiyati) VALUES ('ANA SAYFA BİTECEK', '8690000777002', 10, 15)").run().lastInsertRowid);
+  db.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, 1)').run(id);
+  const sid = Number(db.prepare("INSERT INTO satislar (sube_id, ara_toplam, indirim_tutari, toplam_tutar, tarih) VALUES (1, 100, 0, 100, datetime('now', '-2 days'))").run().lastInsertRowid);
+  db.prepare("INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, ?, 'ANA SAYFA BİTECEK', 10, 10, 10, 100)").run(sid, id);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(eczam.base + '/#anasayfa');
+  const satir = page.locator('.gst-stok');
+  await expect(satir).toContainText('Bitecek / tükenen');
+  await satir.getByRole('link').click();
+  await expect(page).toHaveURL(/#stok-analizi/);
+});

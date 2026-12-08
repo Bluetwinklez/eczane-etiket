@@ -181,10 +181,14 @@
   }
 
   // Bitmek uzere olan urunler, en ucuza alinan depoya gore gruplanmis taslak siparisler
-  async function otomatikSiparis(container, tedarikciler, gun = 7) {
+  // stok: Stok Analizi'nden gelen secim { gun: analiz donemi, ids: [] } (bos ids = bitecek / tukenenler); gun burada hedef gun olur
+  async function otomatikSiparis(container, tedarikciler, gun = 7, stok = null) {
     let v, depolar;
+    const adres = stok
+      ? `/api/stok-analizi/siparis-onerisi?gun=${stok.gun}&hedef=${gun}${stok.ids && stok.ids.length ? '&ids=' + stok.ids.join(',') : ''}`
+      : `/api/siparisler/oneri?gun=${gun}`;
     try {
-      [v, depolar] = await Promise.all([Api.get(`/api/siparisler/oneri?gun=${gun}`), Api.get('/api/siparisler/depolar')]);
+      [v, depolar] = await Promise.all([Api.get(adres), Api.get('/api/siparisler/depolar')]);
     } catch (err) {
       return UI.toast(err.message, 'error');
     }
@@ -192,7 +196,11 @@
     const tedSecenek = (sec) => `<option value="">— depo seçin —</option>${tedarikciler.map((t) => `<option value="${t.id}" ${sec === t.id ? 'selected' : ''}>${UI.esc(t.firma_adi)}</option>`).join('')}`;
     const m = UI.openModal(`
       <h3 class="modal-genis">Otomatik sipariş listesi</h3>
-      <p class="form-ipucu" style="margin-top:0">Satış hızına göre <select id="os-gun" style="width:auto;display:inline-block">${[3, 7, 14, 30].map((g) => `<option value="${g}" ${g === v.gun ? 'selected' : ''}>${g} gün</option>`).join('')}</select> içinde bitecek ürünler, 30 günlük ihtiyaç kadar önerildi. Yoldaki (bekleyen) siparişler düşüldü. Her ürün son 6 ayda <b>en ucuza aldığınız depoya</b> göre gruplandı.</p>
+      ${
+        stok
+          ? `<p class="form-ipucu" style="margin-top:0">Stok Analizi'nden (son ${stok.gun} günün satış hızı) ${stok.ids && stok.ids.length ? 'seçilen' : 'bitecek ve tükenen'} ürünler; <select id="os-gun" style="width:auto;display:inline-block">${v.hedefler.map((g) => `<option value="${g}" ${g === v.hedef ? 'selected' : ''}>${g} gün</option>`).join('')}</select> yetecek kadar önerildi (eldeki stok ve yoldaki siparişler düşüldü). Her ürün son 6 ayda <b>en ucuza aldığınız depoya</b> göre gruplandı.</p>`
+          : `<p class="form-ipucu" style="margin-top:0">Satış hızına göre <select id="os-gun" style="width:auto;display:inline-block">${[3, 7, 14, 30].map((g) => `<option value="${g}" ${g === v.gun ? 'selected' : ''}>${g} gün</option>`).join('')}</select> içinde bitecek ürünler, 30 günlük ihtiyaç kadar önerildi. Yoldaki (bekleyen) siparişler düşüldü. Her ürün son 6 ayda <b>en ucuza aldığınız depoya</b> göre gruplandı.</p>`
+      }
       ${
         v.gruplar.length
           ? v.gruplar
@@ -218,7 +226,7 @@
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
     m.querySelector('#os-gun').addEventListener('change', (e) => {
       UI.closeModal(m);
-      otomatikSiparis(container, tedarikciler, Number(e.target.value));
+      otomatikSiparis(container, tedarikciler, Number(e.target.value), stok);
     });
     for (const grup of m.querySelectorAll('[data-grup]')) {
       const secim = grup.querySelector('.os-ted');
@@ -344,6 +352,15 @@
         yeniSiparisModalGoster(() => view.render(container));
       });
       document.getElementById('oto-siparis-btn').addEventListener('click', () => otomatikSiparis(container, tedarikciler));
+      // Stok Analizi'nden "sipariş önerisi" ile gelindiyse pencere o urunlerle acilir
+      let stokSecim;
+      try {
+        stokSecim = JSON.parse(sessionStorage.getItem('eczam:stok-siparis') || 'null');
+        sessionStorage.removeItem('eczam:stok-siparis');
+      } catch {
+        stokSecim = null;
+      }
+      if (stokSecim && Number.isInteger(stokSecim.gun)) otomatikSiparis(container, tedarikciler, 30, { gun: stokSecim.gun, ids: Array.isArray(stokSecim.ids) ? stokSecim.ids.filter(Number.isInteger).slice(0, 500) : [] });
 
       const mevBtn = document.getElementById('mev-siparis');
       if (mevBtn) {
