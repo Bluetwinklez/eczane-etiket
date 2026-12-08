@@ -1,0 +1,190 @@
+// Stok Analizi sayfasi: hangi urun cok gidiyor, hangisi gitmiyor, hangisi bitecek, hangi partinin
+// miadi satilmadan dolacak. Satis hizi secilen donemin NET satisindan (stoga alinan iadeler dusulur) hesaplanir;
+// tahminler gecmis hiza dayanir, kesin degildir.
+const { db } = require('./db');
+const { netCiro } = require('./netCiro');
+const { sqlYerelGun } = require('./zaman');
+
+const DONEMLER = [30, 60, 90, 180, 365];
+const BITECEK_GUN = 7; // stok bu kadar gunden az yetiyorsa "bitecek"
+const YAVAS_GUN = 180; // stok bundan uzun yetiyorsa "yavas"
+const SKT_UFUK = 180; // SKT listesine girecek partiler: miadi gecmis ya da bu kadar gun icinde dolacak
+
+const y2 = (n) => Math.round(n * 100) / 100;
+const gunFarki = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
+
+function donemSatis(subeId, basKayma, bitKayma) {
+  // Donem [now-bas, now-bit): bit 0 ise bugun dahil
+  const sart = `sa.sube_id = ? AND sa.tarih >= datetime('now', ?) ${bitKayma ? "AND sa.tarih < datetime('now', ?)" : ''}`;
+  const p = [subeId, `-${basKayma} days`, ...(bitKayma ? [`-${bitKayma} days`] : [])];
+  const satis = db
+    .prepare(
+      `SELECT sk.ilac_id, SUM(sk.adet) AS adet, SUM(${netCiro()}) AS ciro, SUM(${netCiro()} - sk.alis_fiyati * sk.adet) AS kar
+       FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id WHERE ${sart} GROUP BY sk.ilac_id`
+    )
+    .all(...p);
+  const iadeSart = sart.replace(/sa\./g, 'ia.');
+  const iade = db
+    .prepare(
+      `SELECT ik.ilac_id, SUM(ik.adet) AS adet FROM iade_kalemleri ik JOIN iadeler ia ON ia.id = ik.iade_id
+       WHERE ia.stoga_alindi = 1 AND ${iadeSart} GROUP BY ik.ilac_id`
+    )
+    .all(...p);
+  const m = new Map();
+  for (const r of satis) m.set(r.ilac_id, { adet: r.adet, ciro: r.ciro || 0, kar: r.kar || 0 });
+  for (const r of iade) {
+    const v = m.get(r.ilac_id) || { adet: 0, ciro: 0, kar: 0 };
+    v.adet -= r.adet;
+    m.set(r.ilac_id, v);
+  }
+  for (const v of m.values()) v.adet = Math.max(0, v.adet);
+  return m;
+}
+
+// Partileri en yakin SKT'den baslayarak (FEFO) gunluk hizla satarsak her partiden ne kadari miadi dolmadan satilir
+function sktRiski(partiler, gunluk, bugun) {
+  let onceki = 0; // daha once satilacak partilerin tuketecegi gun sayisi (adet olarak)
+  return partiler.map((p) => {
+    const kalan = p.skt ? gunFarki(bugun, p.skt) : null;
+    let satilabilir;
+    if (kalan === null) satilabilir = p.miktar;
+    else if (kalan < 0) satilabilir = 0;
+    else {
+      const kapasite = Math.max(0, gunluk * kalan - onceki);
+      satilabilir = Math.min(p.miktar, Math.floor(kapasite));
+    }
+    onceki += satilabilir;
+    return { ...p, kalan_gun: kalan, satilabilir, risk: p.miktar - satilabilir };
+  });
+}
+
+function stokAnalizi(subeId, gun, bugun) {
+  const simdi = donemSatis(subeId, gun, 0);
+  const once = donemSatis(subeId, gun * 2, gun);
+  const sonSatis = new Map(
+    db
+      .prepare(
+        `SELECT sk.ilac_id, MAX(${sqlYerelGun('sa.tarih')}) AS gun FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
+         WHERE sa.sube_id = ? GROUP BY sk.ilac_id`
+      )
+      .all(subeId)
+      .map((r) => [r.ilac_id, r.gun])
+  );
+  const partiler = new Map();
+  for (const p of db
+    .prepare('SELECT id, ilac_id, parti_no, skt, miktar FROM ilac_partileri WHERE sube_id = ? AND miktar > 0 ORDER BY (skt IS NULL), skt, id')
+    .all(subeId)) {
+    if (!partiler.has(p.ilac_id)) partiler.set(p.ilac_id, []);
+    partiler.get(p.ilac_id).push(p);
+  }
+  const urunler = db
+    .prepare(
+      `SELECT i.id, i.ad, i.barkod, i.kategori, i.alis_fiyati, i.satis_fiyati, COALESCE(s.stok, 0) AS stok
+       FROM ilaclar i LEFT JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = ?`
+    )
+    .all(subeId);
+
+  const sonuc = [];
+  const sktListe = [];
+  for (const u of urunler) {
+    const v = simdi.get(u.id) || { adet: 0, ciro: 0, kar: 0 };
+    const o = once.get(u.id) || { adet: 0 };
+    if (u.stok <= 0 && !v.adet && !o.adet) continue;
+    const gunluk = v.adet / gun;
+    const yetecek = gunluk > 0 ? Math.floor(Math.max(0, u.stok) / gunluk) : null;
+    const risk = sktRiski(partiler.get(u.id) || [], gunluk, bugun);
+    // Risk yalnizca yakinda (SKT_UFUK gun icinde) miadi dolacak ya da dolmus partilerden sayilir; uzak SKT'li
+    // satmayan urun zaten "satmayan" olarak gorunur
+    const riskAdet = risk.filter((p) => p.kalan_gun !== null && p.kalan_gun <= SKT_UFUK).reduce((t, p) => t + p.risk, 0);
+    const gecmisAdet = risk.filter((p) => p.kalan_gun !== null && p.kalan_gun < 0).reduce((t, p) => t + p.miktar, 0);
+    const enYakin = risk.find((p) => p.skt);
+    for (const p of risk) {
+      if (p.kalan_gun === null || p.kalan_gun > SKT_UFUK) continue;
+      let oneri;
+      if (p.kalan_gun < 0) oneri = 'Miadı geçti: satıştan çekin, imha ya da depoya iade';
+      else if (p.risk > 0 && p.kalan_gun <= 90) oneri = 'Satış hızıyla yetişmez: depoya iade, şube transferi ya da indirim';
+      else if (p.risk > 0) oneri = 'Satış hızıyla tamamı satılamaz: kampanya düşünün, sipariş vermeyin';
+      else oneri = 'Satış hızıyla yetişir: önce bu partiyi verin (FEFO)';
+      sktListe.push({
+        ilac_id: u.id, ad: u.ad, parti_no: p.parti_no, skt: p.skt, kalan_gun: p.kalan_gun, miktar: p.miktar,
+        satilabilir: p.satilabilir, risk: p.risk, risk_deger: y2(p.risk * (u.alis_fiyati || 0)), oneri
+      });
+    }
+    sonuc.push({
+      id: u.id,
+      ad: u.ad,
+      barkod: u.barkod,
+      kategori: u.kategori,
+      stok: u.stok,
+      alis_fiyati: u.alis_fiyati,
+      stok_degeri: y2(Math.max(0, u.stok) * (u.alis_fiyati || 0)),
+      adet: v.adet,
+      onceki_adet: o.adet,
+      degisim: o.adet ? Math.round(((v.adet - o.adet) / o.adet) * 100) : null,
+      ciro: y2(v.ciro),
+      kar: y2(v.kar),
+      gunluk: y2(gunluk),
+      yetecek_gun: yetecek,
+      son_satis: sonSatis.get(u.id) || null,
+      satilmayan_gun: sonSatis.get(u.id) ? gunFarki(sonSatis.get(u.id), bugun) : null,
+      en_yakin_skt: enYakin ? enYakin.skt : null,
+      skt_risk_adet: riskAdet,
+      skt_risk_deger: y2(riskAdet * (u.alis_fiyati || 0)),
+      miadi_gecmis: gecmisAdet
+    });
+  }
+
+  // ABC: donem cirosuna gore (kumulatif %80 A, %95 B, kalani C; satisi olmayan "-")
+  const satan = sonuc.filter((u) => u.ciro > 0).sort((a, b) => b.ciro - a.ciro);
+  const toplamCiro = satan.reduce((t, u) => t + u.ciro, 0);
+  let kum = 0;
+  for (const u of satan) {
+    u.abc = kum < 80 ? 'A' : kum < 95 ? 'B' : 'C';
+    kum += toplamCiro ? (u.ciro / toplamCiro) * 100 : 0;
+  }
+  // Cok satan: adede gore ilk %10 (en az 5 urun) — satisi olanlar arasinda
+  const adetSira = sonuc.filter((u) => u.adet > 0).sort((a, b) => b.adet - a.adet || b.ciro - a.ciro);
+  const cokSatan = new Set(adetSira.slice(0, Math.max(5, Math.ceil(adetSira.length / 10))).map((u) => u.id));
+  adetSira.forEach((u, i) => (u.sira = i + 1));
+
+  for (const u of sonuc) {
+    u.abc = u.abc || '-';
+    const etiket = [];
+    if (u.miadi_gecmis > 0) etiket.push('miadi_gecmis');
+    if (u.skt_risk_adet > u.miadi_gecmis) etiket.push('skt_riskli');
+    if (u.stok > 0 && !u.adet) etiket.push('satmayan');
+    if (u.adet > 0 && u.stok <= 0) etiket.push('tukendi');
+    else if (u.yetecek_gun !== null && u.yetecek_gun < BITECEK_GUN) etiket.push('bitecek');
+    if (cokSatan.has(u.id)) etiket.push('cok_satan');
+    if (u.yetecek_gun !== null && u.yetecek_gun > YAVAS_GUN) etiket.push('yavas');
+    if (u.degisim !== null && u.degisim >= 50 && u.adet >= 5) etiket.push('yukselen');
+    if (u.degisim !== null && u.degisim <= -50 && u.onceki_adet >= 5) etiket.push('dusen');
+    u.etiketler = etiket;
+  }
+  sonuc.sort((a, b) => b.adet - a.adet || b.stok_degeri - a.stok_degeri || a.ad.localeCompare(b.ad, 'tr'));
+  sktListe.sort((a, b) => a.kalan_gun - b.kalan_gun || b.risk_deger - a.risk_deger);
+
+  const say = (e) => sonuc.filter((u) => u.etiketler.includes(e)).length;
+  const topla = (f, s = sonuc) => y2(s.reduce((t, u) => t + (u[f] || 0), 0));
+  const satmayan = sonuc.filter((u) => u.etiketler.includes('satmayan'));
+  const ozet = {
+    gun,
+    urun: sonuc.length,
+    stok_degeri: topla('stok_degeri'),
+    ciro: topla('ciro'),
+    kar: topla('kar'),
+    satilan_adet: sonuc.reduce((t, u) => t + u.adet, 0),
+    cok_satan: say('cok_satan'),
+    satmayan: satmayan.length,
+    satmayan_deger: topla('stok_degeri', satmayan),
+    bitecek: say('bitecek') + say('tukendi'),
+    yavas: say('yavas'),
+    skt_riskli: say('skt_riskli'),
+    skt_risk_deger: topla('skt_risk_deger'),
+    miadi_gecmis: say('miadi_gecmis'),
+    ilk10_pay: toplamCiro ? Math.round((satan.slice(0, 10).reduce((t, u) => t + u.ciro, 0) / toplamCiro) * 1000) / 10 : 0
+  };
+  return { ozet, urunler: sonuc, skt: sktListe, esikler: { bitecek: BITECEK_GUN, yavas: YAVAS_GUN, skt_ufuk: SKT_UFUK } };
+}
+
+module.exports = { stokAnalizi, sktRiski, DONEMLER };

@@ -498,6 +498,8 @@ const WebDil = (() => {
     "Reçete Oku": "Read prescription",
     "Reçete Oku (fotoğraftan)": "Read prescription photo",
     "Reçete Kontrol": "Prescription check",
+    "Stok Analizi": "Stock analysis",
+    "Stok Analizi (çok satan, satmayan, SKT)": "Stock analysis (best sellers, slow movers, expiry)",
     "Reçete Kontrol (rapor, tanı, doz)": "Prescription check (report, diagnosis, dose)",
     "Reçete Tarihi": "Prescription date",
     "Reçete Türü": "Prescription type",
