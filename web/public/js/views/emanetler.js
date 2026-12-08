@@ -11,7 +11,7 @@
             <div><label>${WebDil.t('Kutu karekodları (her satıra bir kutu)')}</label><textarea name="karekodlar" rows="3"></textarea></div>
             <div><label>Telefon</label><input name="telefon" /></div>
             <div><label>Ürün</label>${window.UrunSecici.html({ name: 'ilac_id' })}</div>
-            <div><label>Adet</label><input name="adet" type="number" min="1" value="1" required /></div>
+            <div><label>Adet</label><input name="adet" type="number" min="1" max="1000000" value="1" required /></div>
             <div><label>Not</label><input name="notlar" /></div>
             <div><button type="submit">Kaydet</button></div>
           </form>

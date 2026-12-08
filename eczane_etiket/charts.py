@@ -36,11 +36,12 @@ class CanvasChart(ttk.Frame):
 
     def _build_ui(self):
         # Üst Araç Çubuğu (Başlık + Bar/Çizgi Değiştirici)
-        top_bar = ttk.Frame(self)
+        top_bar = ttk.Frame(self, style="Card.TFrame")
         top_bar.pack(fill="x", pady=(0, 6))
 
         self.title_label = ttk.Label(
             top_bar,
+            style="Card.TLabel",
             text=self.title,
             font=(theme.FONT_FAMILY, 10, "bold"),
             foreground=theme.PRIMARY,
@@ -48,7 +49,7 @@ class CanvasChart(ttk.Frame):
         self.title_label.pack(side="left")
 
         # Butonlar
-        btn_box = ttk.Frame(top_bar)
+        btn_box = ttk.Frame(top_bar, style="Card.TFrame")
         btn_box.pack(side="right")
 
         self.btn_bar = ttk.Button(

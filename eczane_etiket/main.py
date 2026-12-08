@@ -285,7 +285,7 @@ class App(tk.Tk):
             ("Majistral", lambda: self._open_rehber("majistral")),
             ("Hesaplar", lambda: self._open_rehber("hesap")),
             ("Dashboard", self._open_dashboard),
-            ("Z-Raporu", self._on_z_report),
+            ("Gün Sonu", self._on_z_report),
         ):
             ttk.Button(nav, text=text, style="Header.TButton", command=command).pack(side="left", padx=1)
 
@@ -1033,7 +1033,7 @@ class App(tk.Tk):
             ("F6", "Hızlı Doz Döngüsü (1x1, 2x1, 3x1, 4x1)", "Doz Seçimi"),
             ("F7", "Aç / Tok Durumu Değiştir", "Yemek Durumu"),
             ("F8", "Hasta İlaç Kullanım Çizelgesi (A4)", "Raporlama"),
-            ("F9", "Satış Fişi / Teslim Makbuzu Bas", "Termal / A4 Fiş"),
+            ("F9", "İlaç Teslim Fişi Bas", "80 mm termal fiş"),
             ("F10 / Ctrl+Enter", "Reçete Listesine Ekle", "Toplu Mod"),
             ("F11 / Ctrl+D", "Dashboard / Özet Gösterge Paneli", "Analiz"),
             ("F12 / Ctrl+P", "Etiketi Yazıcıya Gönder", "Yazdırma"),
@@ -1073,7 +1073,7 @@ class App(tk.Tk):
         show_toast(self, f"Yemek durumu: {txt}", level="info", duration_ms=1600)
 
     def _on_print_receipt(self):
-        """F9: Termal POS Fişi veya A4 Teslim Makbuzu üretir ve yazdırır."""
+        """F9: 80 mm ilaç teslim fişi üretir. Program fiyat tutmadığı için tutar yazılmaz."""
         items = []
         if self.batch_mode.get() and self.batch_entries:
             for e in self.batch_entries:
@@ -1081,7 +1081,6 @@ class App(tk.Tk):
                     "name": e.drug_name,
                     "instructions": e.instructions,
                     "quantity": getattr(e, "copies", 1),
-                    "price": 95.0,
                 })
         else:
             drug = self.drug_var.get().strip() or "İlaç"
@@ -1090,13 +1089,12 @@ class App(tk.Tk):
                 "name": drug,
                 "instructions": instr,
                 "quantity": 1,
-                "price": 95.0,
             })
 
         patient = self.patient_var.get().strip() if hasattr(self, "patient_var") else ""
         staff_name = self.active_profile.get("name") or "Eczacı"
 
-        tmp_fd, tmp_path = tempfile.mkstemp(suffix="_makbuz.pdf")
+        tmp_fd, tmp_path = tempfile.mkstemp(suffix="_teslim_fisi.pdf")
         os.close(tmp_fd)
 
         try:
@@ -1109,8 +1107,8 @@ class App(tk.Tk):
                 format_type="thermal_80",
             )
             _beep_success()
-            show_toast(self, "🧾 Satış fişi / makbuz başarıyla üretildi!", level="success")
-            self._show_status("✓ Satış fişi / makbuz oluşturuldu.")
+            show_toast(self, "🧾 Teslim fişi hazırlandı.", level="success")
+            self._show_status("✓ Teslim fişi oluşturuldu.")
             try:
                 os.startfile(tmp_path)
             except Exception:
@@ -1219,21 +1217,21 @@ class App(tk.Tk):
         ttk.Button(btn_box, text="Kapat", command=top.destroy).pack(side="right")
 
     def _on_z_report(self):
-        """Günün Z-Raporunu oluşturur ve açar."""
+        """Gün sonu özetini oluşturur ve açar (yazarkasa Z raporu değildir)."""
         import tempfile
-        tmp_fd, tmp_path = tempfile.mkstemp(suffix="_z_raporu.pdf")
+        tmp_fd, tmp_path = tempfile.mkstemp(suffix="_gun_sonu.pdf")
         os.close(tmp_fd)
         try:
             z_report.build_z_report_pdf(tmp_path, self.active_profile)
             _beep_success()
-            show_toast(self, "📑 Gün Sonu Z-Raporu hazırlandı!", level="success")
+            show_toast(self, "📑 Gün sonu özeti hazırlandı.", level="success")
             try:
                 os.startfile(tmp_path)
             except Exception:
                 import subprocess
                 subprocess.Popen(["xdg-open", tmp_path])
         except Exception as e:
-            messagebox.showerror("Hata", f"Z-Raporu oluşturulamadı: {e}")
+            messagebox.showerror("Hata", f"Gün sonu özeti oluşturulamadı: {e}")
 
     def _toggle_preview_zoom(self):
         """Önizleme metin boyutunu döngüsel olarak büyütüp küçültür."""
@@ -2682,9 +2680,9 @@ class App(tk.Tk):
         dosya.add_command(label="PDF Olarak Kaydet", accelerator="Ctrl+S", command=self._on_save_pdf)
         dosya.add_command(label="Son Etiketi Tekrar Yazdır", accelerator="Ctrl+L", command=self._reprint_last)
         dosya.add_separator()
-        dosya.add_command(label="Fiş / Makbuz Bas", accelerator="F9", command=self._on_print_receipt)
+        dosya.add_command(label="Teslim Fişi Bas", accelerator="F9", command=self._on_print_receipt)
         dosya.add_command(label="Hasta Kullanım Çizelgesi (A4)", accelerator="F8", command=self._on_print_patient_schedule)
-        dosya.add_command(label="Gün Sonu Z-Raporu", command=self._on_z_report)
+        dosya.add_command(label="Gün Sonu Özeti", command=self._on_z_report)
         dosya.add_command(label="Test Etiketi Bas", command=self._print_test_label)
         dosya.add_separator()
         dosya.add_command(label="Çıkış", command=self._on_app_close)
@@ -3047,9 +3045,9 @@ class App(tk.Tk):
             ("Son etiketi tekrar yazdır", "Ctrl+L", self._reprint_last),
             ("Formu temizle", "Esc", self._clear_form),
             ("Temizlenen formu geri getir", "Ctrl+Shift+Z", self._restore_last_cleared),
-            ("Fiş / makbuz bas", "F9", self._on_print_receipt),
+            ("Teslim fişi bas", "F9", self._on_print_receipt),
             ("Hasta kullanım çizelgesi (A4)", "F8", self._on_print_patient_schedule),
-            ("Gün sonu Z-raporu", "", self._on_z_report),
+            ("Gün sonu özeti", "", self._on_z_report),
             ("Test etiketi bas", "", self._print_test_label),
             ("Reçeteyi panodan çek (Medula)", "Ctrl+M", self._quick_paste_from_clipboard),
             ("Medula çekim penceresi", "", self._open_medula_bridge_dialog),

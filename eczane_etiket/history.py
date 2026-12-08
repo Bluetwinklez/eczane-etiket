@@ -14,15 +14,31 @@ def log_label(entry: dict) -> None:
     entry: {patient_name, drug_name, kullanim_amaci_tani, instructions, staff_name}
     Tarih/saat otomatik eklenir.
     """
-    history = read_json(HISTORY_FILE, [])
+    history = _records()
     record = dict(entry)
     record["timestamp"] = _dt.datetime.now().isoformat(timespec="seconds")
     history.append(record)
     write_json(HISTORY_FILE, history)
 
 
-def load_history(date_from: Optional[str] = None, date_to: Optional[str] = None) -> list:
+def _records() -> list:
+    """Geçmiş dosyasındaki kayıtlar. Dosya elle bozulmuşsa (liste değilse ya da
+    içinde sözlük olmayan satır varsa) program çökmesin diye bunlar atlanır."""
     history = read_json(HISTORY_FILE, [])
+    if not isinstance(history, list):
+        return []
+    records = []
+    for record in history:
+        if not isinstance(record, dict):
+            continue
+        if not isinstance(record.get("timestamp"), str):
+            record = dict(record, timestamp="")
+        records.append(record)
+    return records
+
+
+def load_history(date_from: Optional[str] = None, date_to: Optional[str] = None) -> list:
+    history = _records()
     if not date_from and not date_to:
         return list(reversed(history))
 
@@ -42,13 +58,13 @@ def search_by_patient(patient_name: str) -> list:
     query = patient_name.strip().casefold()
     if not query:
         return []
-    history = read_json(HISTORY_FILE, [])
+    history = _records()
     matches = [r for r in history if query in (r.get("patient_name") or "").casefold()]
     return list(reversed(matches))
 
 
 def group_by_patient() -> dict:
-    history = read_json(HISTORY_FILE, [])
+    history = _records()
     grouped: dict = {}
     for record in history:
         patient = record.get("patient_name") or "(Hasta adı girilmemiş)"
@@ -80,7 +96,7 @@ def export_history_csv(path: str, date_from: Optional[str] = None, date_to: Opti
 
 def get_recent_patients(limit: int = 50) -> list[str]:
     """Son etiket basılan benzersiz hasta adlarını en yeniden eskiye doğru döndürür."""
-    history = read_json(HISTORY_FILE, [])
+    history = _records()
     patients = []
     seen = set()
     for record in reversed(history):

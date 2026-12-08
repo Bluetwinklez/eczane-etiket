@@ -443,6 +443,8 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     style.configure("TLabel", background=BG_APP, foreground=TEXT_PRIMARY, font=font_main)
     style.configure("Card.TLabel", background=BG_CARD, foreground=TEXT_PRIMARY, font=font_main)
     style.configure("CardBold.TLabel", background=BG_CARD, foreground=TEXT_PRIMARY, font=font_bold)
+    style.configure("Card.TRadiobutton", background=BG_CARD, foreground=TEXT_PRIMARY, font=font_main)
+    style.map("Card.TRadiobutton", background=[("active", BG_CARD)])
     style.configure("HeaderTitle.TLabel", background=BG_HEADER, foreground=TEXT_WHITE, font=font_title)
     style.configure("HeaderBadge.TLabel", background="#1e293b" if theme_key != "emerald" else "#065f46", foreground="#38bdf8" if theme_key != "emerald" else "#a7f3d0", font=font_bold, padding=(8, 4))
     style.configure("HeaderMuted.TLabel", background=BG_HEADER, foreground="#a8a8b3", font=font_small)

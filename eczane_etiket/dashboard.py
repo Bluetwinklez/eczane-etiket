@@ -1,6 +1,6 @@
 """Eczane Yönetici Dashboard & Özet Gösterge Paneli.
 
-- KPI Özet Kartları: Günlük ciro (₺), bugün basılan etiket sayısı, kritik stok & SKT uyarıları.
+- KPI Özet Kartları: bugünkü hasta sayısı (kayıtlarda gerçek fiyat varsa günlük ciro), bugün basılan etiket sayısı, kritik stok & SKT uyarıları.
 - Grafikli Trendler: CanvasChart ile entegre Bar ve Çizgi grafikler.
 - Responsive Düzen: Geniş ekranda 4 sütun, tablet/dar ekranda 2 sütun veya tek sütun.
 - Renkli Durum Etiketleri: Kritik (kırmızı), SKT yakın (sarı), normal (yeşil).
@@ -50,14 +50,14 @@ class DashboardView(ttk.Frame):
         self.last_update_lbl = ttk.Label(
             btn_box,
             text="",
-            style="Muted.TLabel",
+            style="Status.TLabel",
             font=(theme.FONT_FAMILY, 8),
         )
         self.last_update_lbl.pack(side="left", padx=(0, 10))
 
         ttk.Button(
             btn_box,
-            text="📑 Z-Raporu",
+            text="📑 Gün Sonu Özeti",
             command=self._generate_z_report,
         ).pack(side="left", padx=(0, 4))
 
@@ -89,33 +89,37 @@ class DashboardView(ttk.Frame):
         chart_card = ttk.Frame(content_split, style="Card.TFrame", padding=12)
         chart_card.pack(side="left", fill="both", expand=True, padx=(0, 6))
 
-        chart_header = ttk.Frame(chart_card)
+        chart_header = ttk.Frame(chart_card, style="Card.TFrame")
         chart_header.pack(fill="x", pady=(0, 6))
         ttk.Label(
             chart_header,
+            style="Card.TLabel",
             text="📈 Haftalık Trend Analizi",
             font=(theme.FONT_FAMILY, 11, "bold"),
             foreground=theme.PRIMARY,
         ).pack(side="left")
 
-        metric_selector = ttk.Frame(chart_header)
+        metric_selector = ttk.Frame(chart_header, style="Card.TFrame")
         metric_selector.pack(side="right")
         ttk.Radiobutton(
             metric_selector,
+            style="Card.TRadiobutton",
             text="Etiket Sayısı",
             value="counts",
             variable=self.chart_metric_var,
             command=self._update_chart,
         ).pack(side="left", padx=(0, 6))
-        ttk.Radiobutton(
+        # Ciro seçeneği yalnızca kayıtlarda gerçek fiyat varken gösterilir (refresh içinde).
+        self.turnover_radio = ttk.Radiobutton(
             metric_selector,
+            style="Card.TRadiobutton",
             text="Ciro (TL)",
             value="turnover",
             variable=self.chart_metric_var,
             command=self._update_chart,
-        ).pack(side="left")
+        )
 
-        self.chart_widget = CanvasChart(chart_card, height=210)
+        self.chart_widget = CanvasChart(chart_card, height=170, style="Card.TFrame")
         self.chart_widget.pack(fill="both", expand=True)
 
         # Sağ/Alt: Son İşlemler Tablosu
@@ -124,13 +128,14 @@ class DashboardView(ttk.Frame):
 
         ttk.Label(
             recent_card,
+            style="Card.TLabel",
             text="🕒 Son İşlemler (Canlı Akış)",
             font=(theme.FONT_FAMILY, 11, "bold"),
             foreground=theme.PRIMARY,
         ).pack(anchor="w", pady=(0, 6))
 
         cols = ("time", "patient", "drug", "price", "status")
-        self.recent_tree = ttk.Treeview(recent_card, columns=cols, show="headings", height=8)
+        self.recent_tree = ttk.Treeview(recent_card, columns=cols, show="headings", height=6)
         for col, heading, w in zip(
             cols,
             ("Zaman", "Hasta", "İlaç", "Tutar", "Durum"),
@@ -157,6 +162,7 @@ class DashboardView(ttk.Frame):
         insight_card.pack(side="left", fill="both", expand=True, padx=(0, 6))
         ttk.Label(
             insight_card,
+            style="Card.TLabel",
             text="💡 Öngörüler ve Uyarılar",
             font=(theme.FONT_FAMILY, 11, "bold"),
             foreground=theme.PRIMARY,
@@ -168,6 +174,7 @@ class DashboardView(ttk.Frame):
         drugs_card.pack(side="left", fill="both", expand=True, padx=(6, 0))
         ttk.Label(
             drugs_card,
+            style="Card.TLabel",
             text="🏆 En Çok Basılan İlaçlar",
             font=(theme.FONT_FAMILY, 11, "bold"),
             foreground=theme.PRIMARY,
@@ -180,12 +187,13 @@ class DashboardView(ttk.Frame):
         attention_card.pack(fill="x", pady=(12, 0))
         ttk.Label(
             attention_card,
+            style="Card.TLabel",
             text="⚠️ Dikkat Gerektiren Stoklar",
             font=(theme.FONT_FAMILY, 11, "bold"),
             foreground=theme.PRIMARY,
         ).pack(anchor="w", pady=(0, 6))
         att_cols = ("kind", "name", "detail", "qty")
-        self.attention_tree = ttk.Treeview(attention_card, columns=att_cols, show="headings", height=6)
+        self.attention_tree = ttk.Treeview(attention_card, columns=att_cols, show="headings", height=4)
         for col, heading, width in zip(att_cols, ("Durum", "Ürün", "Ayrıntı", "Miktar"), (110, 260, 220, 70)):
             self.attention_tree.heading(col, text=heading)
             self.attention_tree.column(col, width=width, anchor="w")
@@ -199,7 +207,7 @@ class DashboardView(ttk.Frame):
 
         # 4 Kart Tanımı: (İkon, Başlık, Varsayılan Değer, Alt Başlık, Renk)
         specs = [
-            ("💰", "GÜNLÜK CİRO", "₺ 0,00", "Bugünkü tahmini satış", "#059669"),
+            ("👥", "BUGÜNKÜ HASTA", "0 kişi", "Bugün etiket basılan hasta", "#059669"),
             ("🏷️", "BUGÜN BASILAN", "0 Adet", "Toplam etiket sayısı", "#2563eb"),
             ("⚠️", "KRİTİK STOK / SKT", "0 / 0", "Kritik & süresi yaklaşanlar", "#dc2626"),
             ("🏥", "AKTİF PROFİL", "Eczanem", "Sistem kayıtlı ilaç", "#7c3aed"),
@@ -208,23 +216,27 @@ class DashboardView(ttk.Frame):
         for icon, title, val, subtitle, accent_color in specs:
             card = ttk.Frame(self.cards_container, style="Card.TFrame", padding=12)
 
-            top_line = ttk.Frame(card)
+            top_line = ttk.Frame(card, style="Card.TFrame")
             top_line.pack(fill="x")
             ttk.Label(
                 top_line,
+                style="Card.TLabel",
                 text=icon,
                 font=(theme.FONT_FAMILY, 14),
             ).pack(side="left", padx=(0, 6))
 
-            ttk.Label(
+            title_lbl = ttk.Label(
                 top_line,
+                style="Card.TLabel",
                 text=title,
                 font=(theme.FONT_FAMILY, 8, "bold"),
                 foreground=theme.TEXT_MUTED,
-            ).pack(side="left")
+            )
+            title_lbl.pack(side="left")
 
             val_lbl = ttk.Label(
                 card,
+                style="Card.TLabel",
                 text=val,
                 font=(theme.FONT_FAMILY, 15, "bold"),
                 foreground=accent_color,
@@ -240,7 +252,7 @@ class DashboardView(ttk.Frame):
             sub_lbl.pack(anchor="w")
 
             self.card_widgets.append(card)
-            self.card_data_holders.append({"val": val_lbl, "sub": sub_lbl, "accent": accent_color})
+            self.card_data_holders.append({"val": val_lbl, "sub": sub_lbl, "title": title_lbl, "accent": accent_color})
 
     def _on_container_resize(self, event):
         """Responsive Grid: Ekran genişliğine göre 4 sütun, 2 sütun veya 1 sütun yapar."""
@@ -285,8 +297,26 @@ class DashboardView(ttk.Frame):
         active_prof = profiles.get_active_profile()
         prof_name = active_prof.get("name") or "Eczanem"
 
-        self.card_data_holders[0]["val"].config(text=f"₺ {today_turnover:,.2f}")
-        self.card_data_holders[0]["sub"].config(text=self._turnover_subtitle(today_count, today_turnover, s.get("yesterday_turnover", 0.0)))
+        # Program fiyat tutmaz: ciro yalnızca kayıtlarda gerçek fiyat varsa gösterilir,
+        # yoksa ilk kart bugünkü hasta sayısını verir (uydurma tutar gösterilmez).
+        has_prices = bool(s.get("has_prices"))
+        first = self.card_data_holders[0]
+        if has_prices:
+            first["title"].config(text="GÜNLÜK CİRO")
+            first["val"].config(text=f"₺ {today_turnover:,.2f}")
+            first["sub"].config(text=self._turnover_subtitle(today_count, today_turnover, s.get("yesterday_turnover", 0.0)))
+            if not self.turnover_radio.winfo_manager():
+                self.turnover_radio.pack(side="left")
+        else:
+            first["title"].config(text="BUGÜNKÜ HASTA")
+            first["val"].config(text=f"{s.get('today_patients', 0)} kişi")
+            first["sub"].config(text="Bugün etiket basılan hasta")
+            self.turnover_radio.pack_forget()
+            self.chart_metric_var.set("counts")
+        if self.recent_tree:
+            # Fiyat yokken boş "Tutar" sütunu yer kaplamasın
+            shown = ("time", "patient", "drug", "price", "status") if has_prices else ("time", "patient", "drug", "status")
+            self.recent_tree.configure(displaycolumns=shown)
 
         self.card_data_holders[1]["val"].config(text=f"{today_count} Adet")
         self.card_data_holders[1]["sub"].config(text=self._count_subtitle(s))
@@ -311,7 +341,7 @@ class DashboardView(ttk.Frame):
             self.recent_tree.delete(*self.recent_tree.get_children())
             recents = s.get("recent_transactions", [])
             for r in recents:
-                price_str = f"₺ {r['price']:,.2f}"
+                price_str = f"₺ {r['price']:,.2f}" if r.get("price") else "—"
                 time_str = r.get("display_time", "")[-5:] or "--:--"
                 self.recent_tree.insert(
                     "",
@@ -429,7 +459,7 @@ class DashboardView(ttk.Frame):
         from .z_report import build_z_report_pdf
         import tempfile, os
         active_prof = profiles.get_active_profile()
-        tmp_fd, tmp_path = tempfile.mkstemp(suffix="_z_raporu.pdf")
+        tmp_fd, tmp_path = tempfile.mkstemp(suffix="_gun_sonu.pdf")
         os.close(tmp_fd)
         try:
             build_z_report_pdf(tmp_path, active_prof)
@@ -440,7 +470,7 @@ class DashboardView(ttk.Frame):
                 subprocess.Popen(["xdg-open", tmp_path])
         except Exception as e:
             from tkinter import messagebox
-            messagebox.showerror("Hata", f"Z-Raporu oluşturulamadı: {e}")
+            messagebox.showerror("Hata", f"Gün sonu özeti oluşturulamadı: {e}")
 
     def _show_diagnostics(self):
         from .diagnostics import generate_diagnostic_summary_text
@@ -462,14 +492,36 @@ def open_dashboard_dialog(parent):
     """Ana ekrandan bağımsız veya modal Dashboard penceresi açar."""
     top = tk.Toplevel(parent)
     top.title("📊 Eczane Dashboard & Performans Paneli")
-    top.geometry("920x620")
+    # Pencere ekrana sığdığı kadar yüksek açılır; küçük ekranda alt kısım kesilmesin.
+    height = max(560, min(860, top.winfo_screenheight() - 90))
+    top.geometry(f"940x{height}+20+10")
     top.minsize(780, 520)
     top.configure(bg=theme.BG_APP)
 
-    dash = DashboardView(top, padding=14)
-    dash.pack(fill="both", expand=True)
-
-    bottom_bar = ttk.Frame(top, padding=(14, 0, 14, 12))
-    bottom_bar.pack(fill="x")
+    # Kapat düğmesi her zaman görünür kalsın diye önce alt çubuk yerleştirilir.
+    bottom_bar = ttk.Frame(top, padding=(14, 6, 14, 10))
+    bottom_bar.pack(side="bottom", fill="x")
     ttk.Button(bottom_bar, text="Kapat", command=top.destroy).pack(side="right")
+
+    # İçerik kaydırılabilir: küçük ekranda alttaki "Dikkat Gerektiren Stoklar" kesilmez.
+    canvas = tk.Canvas(top, bg=theme.BG_APP, highlightthickness=0)
+    scroll = ttk.Scrollbar(top, orient="vertical", command=canvas.yview)
+    canvas.configure(yscrollcommand=scroll.set)
+    scroll.pack(side="right", fill="y")
+    canvas.pack(side="left", fill="both", expand=True)
+
+    dash = DashboardView(canvas, padding=14)
+    window = canvas.create_window(0, 0, window=dash, anchor="nw")
+    dash.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+    canvas.bind("<Configure>", lambda e: canvas.itemconfigure(window, width=e.width))
+
+    def _wheel(event):
+        if dash.winfo_height() > canvas.winfo_height():
+            step = -1 if (getattr(event, "delta", 0) > 0 or getattr(event, "num", 0) == 4) else 1
+            canvas.yview_scroll(step, "units")
+
+    for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+        top.bind(sequence, _wheel)
+    top.dashboard_view = dash
+    top.dashboard_canvas = canvas
     return top

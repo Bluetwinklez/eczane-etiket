@@ -113,3 +113,26 @@ test('bos sayim tamamlanamaz, iptal edilebilir', async () => {
   assert.equal((await admin.post(`/api/sayimlar/${s.id}/tamamla`, {})).status, 400);
   assert.equal((await admin.post(`/api/sayimlar/${s.id}/iptal`, {})).data.durum, 'iptal');
 });
+
+test('sayim: adet kutusuna barkod gibi dev sayi yazilamaz, aciklama sinirli', async () => {
+  // Acik sayim varsa kapat (bu dosyadaki onceki testlerden kalmis olabilir)
+  for (const s of (await admin.get('/api/sayimlar')).data.filter((x) => x.durum === 'acik')) await admin.post(`/api/sayimlar/${s.id}/iptal`, {});
+  assert.equal((await admin.post('/api/sayimlar', { aciklama: 'x'.repeat(501) })).status, 400);
+  assert.equal((await admin.post('/api/sayimlar', { aciklama: { a: 1 } })).status, 400);
+  const sayim = (await admin.post('/api/sayimlar', { aciklama: '  Yıl sonu  ' })).data;
+  assert.equal(sayim.aciklama, 'Yıl sonu');
+  const ilac = (await admin.post('/api/ilaclar', { ad: 'Sayim Sinir Urunu', satis_fiyati: 10 })).data;
+  const yaz = (govde) => admin.put(`/api/sayimlar/${sayim.id}/kalemler`, { ilac_id: ilac.id, ...govde });
+
+  // 13 haneli barkod adet kutusuna okutulursa reddedilir (eskiden stok trilyonlara cekiliyordu)
+  const dev = await yaz({ sayilan: 8699525095328 });
+  assert.equal(dev.status, 400);
+  assert.match(dev.data.error, /barkod/);
+  assert.equal((await yaz({ sayilan: 1000001 })).status, 400);
+  assert.equal((await yaz({ sayilan: 1000000 })).data.sayilan, 1000000);
+  // Ustune ekleme de siniri asamaz (eskiden 500 hatasi veriyordu)
+  assert.equal((await yaz({ sayilan: 1, arti: true })).status, 400);
+  assert.equal((await yaz({ sayilan: 5 })).data.sayilan, 5);
+  assert.equal((await yaz({ sayilan: 3, arti: true })).data.sayilan, 8);
+  await admin.post(`/api/sayimlar/${sayim.id}/iptal`, {});
+});

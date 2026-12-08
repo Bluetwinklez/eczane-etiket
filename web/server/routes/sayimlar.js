@@ -7,7 +7,7 @@ const { karekodCoz } = require('../karekod');
 const { gtinAnahtar } = require('../its');
 const { itsListesiCoz } = require('./its');
 const { sendCsv } = require('../export');
-const { URUN_TIPLERI } = require('../sabitler');
+const { URUN_TIPLERI, URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
 
 const router = express.Router();
 
@@ -86,9 +86,13 @@ router.post('/', (req, res) => {
     }
     kapsam.urun_tipi = req.body.urun_tipi;
   }
+  const aciklama = req.body.aciklama;
+  if (aciklama != null && (typeof aciklama !== 'string' || aciklama.length > 500)) {
+    return res.status(400).json({ error: 'Açıklama en fazla 500 karakter olabilir' });
+  }
   const info = db
     .prepare('INSERT INTO sayimlar (sube_id, kullanici_id, kapsam, aciklama, tur) VALUES (?, ?, ?, ?, ?)')
-    .run(req.user.sube_id, req.user.id, Object.keys(kapsam).length ? JSON.stringify(kapsam) : null, req.body.aciklama || null, tur);
+    .run(req.user.sube_id, req.user.id, Object.keys(kapsam).length ? JSON.stringify(kapsam) : null, aciklama?.trim() || null, tur);
   res.status(201).json(db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(info.lastInsertRowid));
 });
 
@@ -230,6 +234,11 @@ router.put('/:id/kalemler', (req, res) => {
   }
   const miktar = Number(req.body.sayilan);
   if (!Number.isInteger(miktar) || miktar < 0) return res.status(400).json({ error: 'Sayılan adet 0 veya pozitif tam sayı olmalı' });
+  // Adet kutusuna yanlislikla barkod okutulursa (13 haneli sayi) stok trilyonlara cekilmesin
+  const onceki = req.body.arti ? db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?').get(sayim.id, ilacId)?.sayilan || 0 : 0;
+  if (miktar + onceki > SINIRLAR.EN_BUYUK_ADET) {
+    return res.status(400).json({ error: `Sayılan adet en fazla ${SINIRLAR.EN_BUYUK_ADET.toLocaleString('tr-TR')} olabilir. Adet kutusuna barkod okutmuş olabilirsiniz.` });
+  }
 
   // Sayilan adet o anki rafi gosterir: sonraki stok hareketleri bu andan itibaren izlenir
   const sinir = sonHareket();

@@ -5,6 +5,17 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.13.0]
+
+- **Uydurma tutar kaldırıldı:** program ilaç fiyatı tutmadığı hâlde her etiketi 95 TL sayıp "günlük ciro" gösteriyor, hastaya verilen fişe de aynı tutarı yazıyordu. Artık tutar ve ciro yalnızca kayıtta gerçek fiyat varsa görünür.
+  - Dashboard'un ilk kartı "Bugünkü hasta" sayısını gösterir; "Ciro" grafiği ve "Tutar" sütunu fiyat yokken gizlenir.
+  - F9 fişi "İlaç Teslim Fişi" oldu: ilaç, kullanım şekli, adet; altında "mali belge değildir" notu.
+  - "Z-Raporu" adı "Gün Sonu Özeti" oldu (yazarkasa Z raporu sanılmasın); "resmi rapor" ifadesi kaldırıldı.
+- **Teslim fişi düzeni:** uzun ilaç adı ve kullanım şekli kırpılmak yerine alt satıra geçer; termal fişin boyu içeriğe göre ayarlanır (uzun notlar kâğıdın dışında kalmıyordu); A4 fişte sütunlar üst üste binmez, 18'den fazla kalem artık atılmaz, yeni sayfaya geçer.
+- **Gün sonu özeti:** hasta sayısı ve "dikkat gerektiren stoklar" (SKT'si geçen, yaklaşan, azalan) eklendi; uzun ilaç adı adet sütununun üstüne binmez; başlıklardaki kare (□) işaretleri gitti; bozuk tarih verilince hata yerine bugünün özeti çıkar.
+- **Dashboard:** kart başlıklarının arkasındaki farklı renkli kutular düzeltildi; pencere ekrana göre boyutlanır ve kaydırılabilir, küçük ekranda "Kapat" düğmesi ve stok tablosu kesilmez.
+- Geçmiş ya da stok dosyası elle bozulmuşsa (liste değil, eksik alan, metin olarak yazılmış adet) ekranlar çökmez; bozuk satırlar atlanır.
+
 ## [1.12.0]
 
 - **Otomatik günlük yedek:** program her gün ilk açılışta verilerin yedeğini alır; son 7 günün yedeği veri klasöründeki `yedekler` altında saklanır.

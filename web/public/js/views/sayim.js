@@ -112,7 +112,7 @@
                 <td class="num">${s.durum === 'tamamlandi' ? u.kapanis_stok : u.sistem_stok}</td>
                 <td class="num">${
                   acik
-                    ? `<input type="number" min="0" class="sayim-adet" data-ilac="${u.id}" value="${u.sayilan ?? ''}" style="width:90px" />`
+                    ? `<input type="number" min="0" max="1000000" class="sayim-adet" data-ilac="${u.id}" value="${u.sayilan ?? ''}" style="width:90px" />`
                     : u.sayilan
                 }</td>
                 <td class="sayim-fark">${farkHucre(u)}</td>

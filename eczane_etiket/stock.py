@@ -15,8 +15,33 @@ from .paths import STOCK_FILE
 DEFAULT_WARNING_DAYS = 90
 
 
+def _whole(value) -> int:
+    """Miktarı tam sayıya çevirir; boş, bozuk ya da eksi değer 0 sayılır."""
+    try:
+        number = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return number if number > 0 else 0
+
+
 def load_stock() -> list:
-    return read_json(STOCK_FILE, [])
+    """Stok kayıtları. Dosya elle bozulmuşsa (liste değil, sözlük olmayan satır,
+    metin olarak yazılmış miktar) ekranlar çökmesin diye kayıtlar toparlanır."""
+    items = read_json(STOCK_FILE, [])
+    if not isinstance(items, list):
+        return []
+    clean = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        item = dict(item)
+        item["id"] = str(item.get("id") or uuid.uuid4())
+        item["name"] = str(item.get("name") or "")
+        item["quantity"] = _whole(item.get("quantity"))
+        item["min_quantity"] = _whole(item.get("min_quantity"))
+        item["expiry_date"] = str(item.get("expiry_date") or "")
+        clean.append(item)
+    return clean
 
 
 def save_stock(items: list) -> None:
