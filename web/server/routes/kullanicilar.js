@@ -15,6 +15,17 @@ router.get('/:id', (req, res) => {
   res.json(toPublicUser(row));
 });
 
+// Sube kimligini dogrular: bos ise varsayilan, dolu ise var olan bir sube olmali
+function subeCoz(deger, varsayilan) {
+  if (deger == null || deger === '') return { id: varsayilan ?? null };
+  const id = Number(deger);
+  if ((typeof deger !== 'number' && typeof deger !== 'string') || !Number.isInteger(id) || id < 1 ||
+      !db.prepare('SELECT 1 FROM subeler WHERE id = ?').get(id)) {
+    return { hata: 'Seçilen şube bulunamadı' };
+  }
+  return { id };
+}
+
 router.post('/', (req, res) => {
   const { kullanici_adi, sifre, ad_soyad, rol, sube_id } = req.body;
   if ([kullanici_adi, sifre, ad_soyad].some((v) => v != null && typeof v !== 'string') ||
@@ -29,6 +40,9 @@ router.post('/', (req, res) => {
   }
   const kuralHatasi = sifreKuraliHatasi(sifre);
   if (kuralHatasi) return res.status(400).json({ error: kuralHatasi });
+  // Sube secilmediyse kullanici, ekleyen yoneticinin subesine baglanir (subesiz kullanici satis yapamaz)
+  const sube = subeCoz(sube_id, req.user.sube_id);
+  if (sube.hata) return res.status(400).json({ error: sube.hata });
 
   try {
     const { hash, salt } = hashPassword(sifre);
@@ -37,7 +51,7 @@ router.post('/', (req, res) => {
         `INSERT INTO kullanicilar (kullanici_adi, sifre_hash, sifre_salt, ad_soyad, rol, sube_id, sifre_degistirilmeli)
          VALUES (?, ?, ?, ?, ?, ?, 1)`
       )
-      .run(kullanici_adi.trim(), hash, salt, ad_soyad.trim(), rol, sube_id || null);
+      .run(kullanici_adi.trim(), hash, salt, ad_soyad.trim(), rol, sube.id);
     const created = db.prepare('SELECT * FROM kullanicilar WHERE id = ?').get(info.lastInsertRowid);
     res.status(201).json(toPublicUser(created));
   } catch (err) {
@@ -60,6 +74,10 @@ router.put('/:id', (req, res) => {
   if (!['admin', 'eczaci', 'kasiyer'].includes(rol)) {
     return res.status(400).json({ error: 'Geçersiz rol' });
   }
+  if (aktif != null && typeof aktif !== 'boolean') return res.status(400).json({ error: 'Aktif alanı evet ya da hayır olmalı' });
+  // Sube gonderilmediyse mevcut sube korunur (eskiden ad degistirilince sube siliniyordu)
+  const sube = subeCoz(sube_id, existing.sube_id);
+  if (sube.hata) return res.status(400).json({ error: sube.hata });
   if (existing.id === req.user.id && aktif === false) {
     return res.status(400).json({ error: 'Kendi hesabınızı pasif hale getiremezsiniz' });
   }
@@ -76,7 +94,7 @@ router.put('/:id', (req, res) => {
   db.prepare('UPDATE kullanicilar SET ad_soyad=?, rol=?, sube_id=?, aktif=? WHERE id=?').run(
     ad_soyad.trim(),
     rol,
-    sube_id || null,
+    sube.id,
     aktif === false ? 0 : 1,
     req.params.id
   );
@@ -102,6 +120,11 @@ router.delete('/:id', (req, res) => {
   if (!existing) return res.status(404).json({ error: 'Kullanıcı bulunamadı' });
   if (existing.id === req.user.id) {
     return res.status(400).json({ error: 'Kendi hesabınızı silemezsiniz' });
+  }
+  // Satis yapmis kullanici silinirse satislarin kimin yaptigi bilgisi kaybolur (personel raporlari bozulur)
+  const satis = db.prepare('SELECT COUNT(*) AS n FROM satislar WHERE kullanici_id = ?').get(existing.id).n;
+  if (satis) {
+    return res.status(409).json({ error: `Bu kullanıcının ${satis} satış kaydı var. Silmek yerine pasif yapın; satış geçmişi korunur ve kullanıcı giriş yapamaz.` });
   }
   req.sessionStore.kullaniciOturumlariniSil(existing.id, null, req.session.demoSpace);
   db.prepare('DELETE FROM kullanicilar WHERE id = ?').run(req.params.id);

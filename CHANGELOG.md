@@ -5,6 +5,11 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.1]
+
+- **Ayarlar penceresi:** başlığı "Etiket Programı Ayarları" oldu (eczane programıyla karışıyordu). Sekme adları kısaldı, dar pencerede yarım kesilmiyor. Yazıların arkasındaki farklı renkli kutular gitti. "Kapat" düğmesi pencere kısa kalsa da görünür. Özet sekmesi kaydırılabilir. Pencere ekran boyutuna göre açılır.
+- Etikette saklama koşulu yazısı barkodun üstüne binmez (60x40 mm etikette çakışıyordu).
+
 ## [1.14.0]
 
 - **Doz aşımı ve etkileşim uyarıları güvenilir hâle geldi:**

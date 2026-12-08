@@ -88,11 +88,13 @@ router.put('/:id', (req, res) => {
     return res.status(400).json({ error: 'Açıklama en fazla 500 karakterlik metin olmalı' });
   }
 
+  // Tarih gonderilmediyse ya da bos geldiyse eski tarih korunur (eskiden bos tarih kaydediliyor,
+  // gider tarih suzgecli raporlardan dusuyordu)
   db.prepare('UPDATE giderler SET kategori=?, aciklama=?, tutar=?, tarih=? WHERE id=?').run(
     kategori,
     aciklama || null,
     tutarSayi,
-    tarih,
+    tarih || mevcut.tarih,
     req.params.id
   );
   res.json(db.prepare('SELECT * FROM giderler WHERE id = ?').get(req.params.id));

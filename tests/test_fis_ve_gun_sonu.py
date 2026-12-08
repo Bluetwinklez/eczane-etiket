@@ -245,3 +245,38 @@ def test_dashboard_fiyat_yokken_hasta_sayisi_gosterir(app_olusturucu, monkeypatc
         dash.destroy()
     finally:
         app.destroy()
+
+
+# ---- Ayarlar penceresi ----
+def test_ayarlar_penceresi_sekmeleri_ve_kapat_dugmesi(app_olusturucu):
+    from tkinter import ttk
+
+    from eczane_etiket import admin_panel
+
+    app = app_olusturucu(App)
+    try:
+        pencere = admin_panel.open_admin_panel(app)
+        app.update()
+        # Başlık "Eczane Yönetim" idi; eczane programıyla karışıyordu
+        assert pencere.title() == "Etiket Programı Ayarları"
+        defter = pencere.notebook
+        adlar = [defter.tab(i, "text") for i in range(defter.index("end"))]
+        assert len(adlar) == 10
+        # Uzun sekme adları dar pencerede yarım kesiliyordu ("Eczane Pr", "Geçmiş & Ra")
+        assert max(len(ad) for ad in adlar) <= 14, adlar
+        # Sekme içerikleri kart renginde olmalı; yoksa yazıların arkasında farklı renkli kutular çıkar
+        for i in range(1, defter.index("end")):
+            sayfa = defter.nametowidget(defter.tabs()[i])
+            assert str(sayfa.cget("style")) == "Card.TFrame", adlar[i]
+        # Özet sekmesi kaydırılabilir kap içinde
+        ozet = defter.nametowidget(defter.tabs()[0])
+        assert isinstance(ozet.dashboard, dashboard.DashboardView) and ozet.canvas.winfo_exists()
+        # Kapat düğmesi pencerenin altına sabitlenir (sekmelerden önce yerleştirilir)
+        alt = [w for w in pencere.winfo_children() if isinstance(w, ttk.Frame) and w.pack_info().get("side") == "bottom"]
+        assert alt and any(str(d.cget("text")) == "Kapat" for d in alt[0].winfo_children())
+        for i in range(defter.index("end")):
+            defter.select(i)
+            app.update()
+        pencere.destroy()
+    finally:
+        app.destroy()

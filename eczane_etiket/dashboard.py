@@ -488,24 +488,14 @@ class DashboardView(ttk.Frame):
         ttk.Button(card, text="Kapat", command=top.destroy).pack(pady=(10, 0))
 
 
-def open_dashboard_dialog(parent):
-    """Ana ekrandan bağımsız veya modal Dashboard penceresi açar."""
-    top = tk.Toplevel(parent)
-    top.title("📊 Eczane Dashboard & Performans Paneli")
-    # Pencere ekrana sığdığı kadar yüksek açılır; küçük ekranda alt kısım kesilmesin.
-    height = max(560, min(860, top.winfo_screenheight() - 90))
-    top.geometry(f"940x{height}+20+10")
-    top.minsize(780, 520)
-    top.configure(bg=theme.BG_APP)
+def scrollable_dashboard(parent):
+    """Dashboard'u dikey kaydırılabilir bir kap içinde kurar; (kap, dashboard) döner.
 
-    # Kapat düğmesi her zaman görünür kalsın diye önce alt çubuk yerleştirilir.
-    bottom_bar = ttk.Frame(top, padding=(14, 6, 14, 10))
-    bottom_bar.pack(side="bottom", fill="x")
-    ttk.Button(bottom_bar, text="Kapat", command=top.destroy).pack(side="right")
-
-    # İçerik kaydırılabilir: küçük ekranda alttaki "Dikkat Gerektiren Stoklar" kesilmez.
-    canvas = tk.Canvas(top, bg=theme.BG_APP, highlightthickness=0)
-    scroll = ttk.Scrollbar(top, orient="vertical", command=canvas.yview)
+    Küçük ekranda alttaki "Dikkat Gerektiren Stoklar" tablosu kesilmesin diye kullanılır.
+    """
+    kap = ttk.Frame(parent)
+    canvas = tk.Canvas(kap, bg=theme.BG_APP, highlightthickness=0)
+    scroll = ttk.Scrollbar(kap, orient="vertical", command=canvas.yview)
     canvas.configure(yscrollcommand=scroll.set)
     scroll.pack(side="right", fill="y")
     canvas.pack(side="left", fill="both", expand=True)
@@ -521,7 +511,30 @@ def open_dashboard_dialog(parent):
             canvas.yview_scroll(step, "units")
 
     for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-        top.bind(sequence, _wheel)
+        canvas.bind(sequence, _wheel)
+        dash.bind(sequence, _wheel)
+    kap.canvas = canvas
+    kap.dashboard = dash
+    return kap, dash
+
+
+def open_dashboard_dialog(parent):
+    """Ana ekrandan bağımsız veya modal Dashboard penceresi açar."""
+    top = tk.Toplevel(parent)
+    top.title("📊 Eczane Dashboard & Performans Paneli")
+    # Pencere ekrana sığdığı kadar yüksek açılır; küçük ekranda alt kısım kesilmesin.
+    height = max(560, min(860, top.winfo_screenheight() - 90))
+    top.geometry(f"940x{height}+20+10")
+    top.minsize(780, 520)
+    top.configure(bg=theme.BG_APP)
+
+    # Kapat düğmesi her zaman görünür kalsın diye önce alt çubuk yerleştirilir.
+    bottom_bar = ttk.Frame(top, padding=(14, 6, 14, 10))
+    bottom_bar.pack(side="bottom", fill="x")
+    ttk.Button(bottom_bar, text="Kapat", command=top.destroy).pack(side="right")
+
+    kap, dash = scrollable_dashboard(top)
+    kap.pack(side="left", fill="both", expand=True)
     top.dashboard_view = dash
-    top.dashboard_canvas = canvas
+    top.dashboard_canvas = kap.canvas
     return top
