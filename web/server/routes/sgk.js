@@ -4,6 +4,7 @@ const express = require('express');
 const { db, ayarOku, ayarYaz } = require('../db');
 const { requireRole } = require('../auth');
 const S = require('../sgk');
+const { gruplariGetir, ek4dEslesen, kuralEslesen } = require('../sutEslesme');
 const { yerelSimdi } = require('../zaman');
 
 const router = express.Router();
@@ -150,20 +151,6 @@ router.post('/indir', yonetici, async (req, res) => {
 });
 
 // ---- Arama yardimcilari ----
-function gruplariGetir(idler) {
-  if (!idler.length) return [];
-  const yer = idler.map(() => '?').join(',');
-  const gruplar = db.prepare(`SELECT * FROM sgk_ek4d_gruplar WHERE id IN (${yer}) ORDER BY id`).all(...idler);
-  const icdler = db.prepare(`SELECT grup_id, icd, ad FROM sgk_ek4d_icd WHERE grup_id IN (${yer})`).all(...idler);
-  const ilaclar = db.prepare(`SELECT grup_id, no, ad, endikasyon, kosul FROM sgk_ek4d_ilaclar WHERE grup_id IN (${yer}) ORDER BY rowid`).all(...idler);
-  return gruplar.map((g) => ({
-    ...g,
-    araliklar: JSON.parse(g.araliklar || '[]'),
-    icd: icdler.filter((x) => x.grup_id === g.id).map(({ icd, ad }) => ({ kod: icd, ad })),
-    ilaclar: ilaclar.filter((x) => x.grup_id === g.id).map(({ no, ad, endikasyon, kosul }) => ({ no, ad, endikasyon: !!endikasyon, kosul }))
-  }));
-}
-
 function katalog(subeId) {
   return db
     .prepare(
@@ -256,13 +243,7 @@ router.get('/ilac/:id', (req, res) => {
   // EK-4/D: hangi hastaliklarda katilim payindan muaf
   const anahtar = { anahtarlar: S.etkenAnahtarlari(ilac.etken_madde, ilac.atc_adi), atc: ilac.atc_kodu };
   const maddeler = db.prepare('SELECT grup_id, no, ad, endikasyon, kosul FROM sgk_ek4d_ilaclar').all();
-  const eslesen = new Map();
-  for (const m of maddeler) {
-    const tur = S.maddeEslesir(m.ad, anahtar);
-    if (!tur) continue;
-    const onceki = eslesen.get(m.grup_id);
-    if (!onceki || (onceki.eslesme === 'sinif' && tur === 'etken')) eslesen.set(m.grup_id, { ...m, endikasyon: !!m.endikasyon, eslesme: tur });
-  }
+  const eslesen = ek4dEslesen(anahtar, maddeler);
   const muafiyet = gruplariGetir([...eslesen.keys()]).map((g) => ({
     id: g.id, kod: g.kod, ana: g.ana, baslik: g.baslik, araliklar: g.araliklar, icd_sayisi: g.icd.length,
     tani_eslesmeleri: String(req.query.tanilar || '').slice(0,160).split(',').filter(k => k && S.icdKapsar(g,k)),
@@ -272,13 +253,7 @@ router.get('/ilac/:id', (req, res) => {
   // EK-4/E ve EK-4/F: etken madde metinde geciyorsa
   const kurallar = db.prepare('SELECT liste, grup, no, baslik, metin FROM sgk_kurallar').all();
   // Yalnizca madde basligi (ilac adlari) aranir; kosul metnindeki gecisler (or. "ASA ile birlikte") yanlis eslesme uretir
-  const uzun = anahtar.anahtarlar.filter((a) => a.length >= 5).map((a) => a.replace(/ /g, ''));
-  const kuralEslesen = uzun.length
-    ? kurallar.filter((k) => {
-        const f = S.fonetik(k.baslik || '').replace(/ /g, '');
-        return uzun.some((a) => f.includes(a));
-      })
-    : [];
+  const kuralUyan = kuralEslesen(anahtar, kurallar);
 
   res.json({
     durum,
@@ -288,9 +263,9 @@ router.get('/ilac/:id', (req, res) => {
     iskonto,
     esdegerler,
     muafiyet,
-    ek4e: kuralEslesen.filter((k) => k.liste === 'EK-4E'),
-    ek4e_aciklama: kuralEslesen.some((k) => k.liste === 'EK-4E') ? ayarOku('sgk_ek4e_aciklama') : null,
-    ek4f: kuralEslesen.filter((k) => k.liste === 'EK-4F')
+    ek4e: kuralUyan.filter((k) => k.liste === 'EK-4E'),
+    ek4e_aciklama: kuralUyan.some((k) => k.liste === 'EK-4E') ? ayarOku('sgk_ek4e_aciklama') : null,
+    ek4f: kuralUyan.filter((k) => k.liste === 'EK-4F')
   });
 });
 

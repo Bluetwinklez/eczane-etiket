@@ -6,6 +6,7 @@ const { requireRole } = require('../auth');
 const { nesneOku, tipliBirlestir } = require('../ayarJson');
 const { yerelGun, gecerliGun, sqlYerelGun } = require('../zaman');
 const RK = require('../receteKontrol');
+const { sutHazirla } = require('../sutEslesme');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
@@ -138,12 +139,61 @@ function calistir(girdi, onceki = []) {
     ayar: ayarGetir(),
     bugun: yerelGun()
   });
+  sutUygula(girdi, s);
   const kalemler = girdi.kalemler.map((k, i) => {
     const o = onceki[i];
     const elle = o && o.ad === k.ad && o.elle_sonuc ? o.elle_sonuc : null;
     return { ...k, ...s.kalemler[i], elle_sonuc: elle, elle_kim: elle ? o.elle_kim : null, elle_zaman: elle ? o.elle_zaman : null };
   });
   return { sonuc: girdi.kalemler.length ? s.sonuc : null, recete_nedenleri: s.recete_nedenleri, kalemler };
+}
+
+const ATC_SORGU = `SELECT COALESCE(b.atc_kodu, t.atc_kodu) AS atc_kodu, t.atc_adi FROM ilaclar i
+  LEFT JOIN ilac_bilgi b ON b.ilac_id = i.id LEFT JOIN titck_ilaclar t ON t.barkod = i.barkod`;
+const KISA = 400;
+
+// Yuklu resmi SUT listeleri: EK-4/F kurali "Incele" nedeni olur; EK-4/D muafiyeti bilgi olarak yazilir.
+// Liste yuklu degilse ya da kontrol kapaliysa hicbir sey eklenmez.
+function sutUygula(girdi, s) {
+  if (!ayarGetir().sut_listeleri || !girdi.kalemler.length) return;
+  const sut = sutHazirla();
+  if (!sut.yuklu) return;
+  const tanilar = [...new Set([...(girdi.tanilar || []), ...((girdi.rapor && girdi.rapor.tanilar) || [])])];
+  girdi.kalemler.forEach((k, i) => {
+    const ek = k.ilac_id
+      ? db.prepare(`${ATC_SORGU} WHERE i.id = ?`).get(k.ilac_id)
+      : k.barkod
+        ? db.prepare(`${ATC_SORGU} WHERE i.barkod = ?`).get(k.barkod) || db.prepare('SELECT atc_kodu, atc_adi FROM titck_ilaclar WHERE barkod = ?').get(k.barkod)
+        : null;
+    const b = sut.bilgi({ etken_madde: k.etken_madde, atc_kodu: ek && ek.atc_kodu, atc_adi: ek && ek.atc_adi }, tanilar);
+    const sk = s.kalemler[i];
+    sk.sut = b;
+    for (const f of b.ek4f) {
+      const metin = String(f.metin || '').replace(/\s+/g, ' ').trim();
+      sk.nedenler.push({
+        seviye: 'incele',
+        metin: `SUT EK-4/F ${f.no || ''} ${f.baslik || ''}: ${metin.length > KISA ? metin.slice(0, KISA) + '…' : metin}`.replace(/\s+/g, ' '),
+        kural_id: null,
+        kural_ad: 'SUT EK-4/F'
+      });
+    }
+    for (const g of b.ek4d) {
+      sk.nedenler.push({
+        seviye: 'bilgi',
+        metin: g.tani_eslesen.length
+          ? `SUT EK-4/D ${g.kod || ''} ${g.baslik}: tanı ${g.tani_eslesen.join(', ')} bu muafiyet grubunda (katılım payı alınmaz)`.replace(/\s+/g, ' ')
+          : `SUT EK-4/D ${g.kod || ''} ${g.baslik}: ilaç bu muafiyet grubunda var, ama reçete ya da rapor tanısı gruba girmiyor (katılım payı alınır)`.replace(/\s+/g, ' '),
+        kural_id: null,
+        kural_ad: 'SUT EK-4/D'
+      });
+    }
+    if (b.ek4f.length) {
+      // "Hata bulunamadi / kural yok" aciklamasi artik dogru degil
+      sk.nedenler = sk.nedenler.filter((n) => n.seviye !== 'hata_yok');
+      sk.sonuc = RK.enKotu(sk.nedenler.map((n) => n.seviye));
+    }
+  });
+  s.sonuc = RK.enKotu([...s.kalemler.map((k) => k.sonuc), ...s.recete_nedenleri.map((n) => n.seviye)]);
 }
 
 // Elle degistirilmis kalem varsa gecerli sonuc yeniden hesaplanir

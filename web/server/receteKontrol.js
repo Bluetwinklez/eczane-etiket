@@ -37,6 +37,11 @@ const EK_KONTROLLER = {
     ad: 'Tanınmayan ilaç',
     aciklama: 'Etken maddesi bilinmeyen ilaçlar "İncele" olarak işaretlenir.',
     kapatilinca: 'Etken maddesi bilinmeyen ilaçlar kural bulunmadığı için "Hata bulunamadı" görünür.'
+  },
+  sut_listeleri: {
+    ad: 'Resmi SUT listeleri',
+    aciklama: 'SUT / ICD-10 sayfasından yüklenen SGK listelerine bakar: EK-4/F\'te ilaca ait özel kural varsa "İncele" der ve kural metnini gösterir; EK-4/D\'de reçete ya da rapor tanısının ilacı katılım payından muaf tutan gruba girip girmediğini yazar.',
+    kapatilinca: 'EK-4/F kuralları ve EK-4/D muafiyet bilgisi gösterilmez; yalnızca eczanenin kendi kuralları uygulanır.'
   }
 };
 
@@ -47,6 +52,7 @@ const VARSAYILAN_AYAR = {
   yas_cinsiyet: true,
   recete_suresi: true,
   taninmayan: true,
+  sut_listeleri: true,
   recete_gecerlilik_is_gunu: 3
 };
 

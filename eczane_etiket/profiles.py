@@ -13,7 +13,9 @@ import uuid
 from dataclasses import asdict, dataclass
 from typing import Optional
 
-from .jsonutil import read_json, write_json
+from dataclasses import fields
+
+from .jsonutil import keep_broken_copy, read_json, write_json
 from .paths import PROFILES_FILE
 
 DEFAULT_LABEL_TEMPLATE = "thermal_50x30"
@@ -69,12 +71,47 @@ def _default_state() -> dict:
     return {"active_id": None, "profiles": []}
 
 
+_ALAN_TURLERI = {f.name: f.type for f in fields(Profile)}
+
+
+def _normalize_profile(raw) -> Optional[dict]:
+    """Elle değiştirilmiş ya da yarım kalmış profil kaydı programı çökertmesin:
+    kimliği olmayan kayıt atılır, eksik alanlar varsayılanla dolar, türü yanlış alan varsayılana döner."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("id"), str) or not raw["id"].strip():
+        return None
+    profil = Profile(id=raw["id"]).to_dict()
+    for ad, deger in raw.items():
+        if ad not in profil or ad == "id":
+            continue
+        tur = _ALAN_TURLERI[ad]
+        if tur in (str, "str") and isinstance(deger, str):
+            profil[ad] = deger
+        elif tur in (bool, "bool") and isinstance(deger, bool):
+            profil[ad] = deger
+        elif tur not in (str, "str", bool, "bool") and (deger is None or isinstance(deger, str)):
+            profil[ad] = deger
+    if profil["label_template"] not in LABEL_TEMPLATES:
+        profil["label_template"] = DEFAULT_LABEL_TEMPLATE
+    return profil
+
+
 def load_state() -> dict:
-    state = read_json(PROFILES_FILE, _default_state())
-    if not state.get("profiles"):
-        # İlk çalıştırma: boş bir varsayılan profil oluştur.
+    ham = read_json(PROFILES_FILE, None)
+    gecerli = isinstance(ham, dict) and isinstance(ham.get("profiles", []), list)
+    kayitlar = ham.get("profiles") or [] if gecerli else []
+    profiles = [p for p in (_normalize_profile(x) for x in kayitlar) if p]
+    # Dosya var ama okunamıyor, biçimi yanlış ya da bazı profil kayıtları kullanılamıyor: kopyası saklanır
+    bozuk = ham is not None and (not gecerli or len(profiles) != len(kayitlar))
+    active_id = ham.get("active_id") if gecerli and isinstance(ham.get("active_id"), str) else None
+    yeni = False
+    if not profiles:
+        # İlk çalıştırma (ya da kullanılamayan dosya): boş bir varsayılan profil oluştur.
         default_profile = Profile(id=str(uuid.uuid4()), name="Eczanem").to_dict()
-        state = {"active_id": default_profile["id"], "profiles": [default_profile]}
+        profiles, active_id, yeni = [default_profile], default_profile["id"], True
+    state = {"active_id": active_id, "profiles": profiles}
+    if bozuk:
+        keep_broken_copy(PROFILES_FILE)
+    if yeni or bozuk:
         write_json(PROFILES_FILE, state)
     return state
 

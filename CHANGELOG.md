@@ -5,6 +5,11 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.5]
+
+- **Bozuk ayar dosyaları programı durdurmuyor:** `profiles.json` elle değiştirilmiş, yarım kalmış ya da beklenmeyen biçimdeyse program açılışta çöküp hiç açılmıyordu. Artık kullanılabilen profiller korunur, kullanılamayanlar atlanır, hiç yoksa varsayılan "Eczanem" profili açılır; bozuk dosyanın bir kopyası `profiles.json.bozuk` adıyla saklanır. Yanlış türdeki PIN kaydı PIN sorgusunu çökertmez.
+- Personel listesi (`staff.json`), talimat şablonları (`templates.json`), ilaç API ayarı (`api_config.json`) ve ilaç listesindeki kullanım sayacı (`drugs.json`) da bozuk ya da yanlış biçimli dosyada çökmeden varsayılana döner.
+
 ## [1.14.4]
 
 - **Medula pano izleyicisi BÜYÜK harfli Medula metnini tanır:** Medula ekranındaki başlıklar ("T.C. KİMLİK NO", "TESLİM ALAN", "İLAÇ ADI", "KULLANIM PERİYODU") büyük harfle kopyalanınca "İ" harfi yüzünden eşleşmiyor, reçete otomatik yakalanmıyordu. Artık Türkçe harf kuralıyla karşılaştırılıyor.

@@ -286,7 +286,8 @@ DEFAULT_FORM = "tablet"
 
 
 def _load_templates_override() -> dict:
-    return read_json(TEMPLATES_FILE, {})
+    ham = read_json(TEMPLATES_FILE, {})
+    return ham if isinstance(ham, dict) else {}
 
 
 def get_instruction_templates(form: str) -> list:
@@ -359,10 +360,12 @@ def update_drug(old_name: str, **fields) -> Optional[dict]:
 
 
 def bump_use_count(drug_name: str) -> None:
-    drugs = read_json(DRUGS_FILE, None) or _seed_as_dicts()
+    ham = read_json(DRUGS_FILE, None)
+    # load_drug_list ile ayni kural: liste degilse seed listesi, listedeki sozluk olmayan kayitlar atlanir
+    drugs = [d for d in ham if isinstance(d, dict)] if isinstance(ham, list) else _seed_as_dicts()
     found = False
     for d in drugs:
-        if d["name"] == drug_name:
+        if d.get("name") == drug_name:
             d["use_count"] = d.get("use_count", 0) + 1
             found = True
             break
