@@ -610,6 +610,50 @@ function medulaGirdisi(v) {
   });
 }
 
+// Adim f: canli Medula esitlemesinden sonra cagrilir (kamu/medula.js). Anahtar kapaliysa hicbir sey yapmaz.
+// Recete zaten kontrol edildiyse atlanir; bekleyen (ilacsiz) kayit varsa doldurulur, yoksa yeni kayit acilir.
+function medulaReceteleriniKontrolEt(subeId, kullaniciId, receteler) {
+  const sonuc = { eklenen: 0, doldurulan: 0, atlanan: 0, hatali: 0 };
+  if (!ayarGetir().medula_otomatik) return { ...sonuc, kapali: true };
+  const varMi = db.prepare('SELECT * FROM recete_kontrolleri WHERE sube_id = ? AND recete_no = ? ORDER BY id LIMIT 1');
+  const ekle = db.prepare(
+    `INSERT INTO recete_kontrolleri (sube_id, recete_no, recete_tarihi, rapor, kalemler, recete_nedenleri, sonuc, olusturan_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  const doldur = db.prepare(
+    `UPDATE recete_kontrolleri SET recete_tarihi = ?, rapor = ?, kalemler = ?, recete_nedenleri = ?, sonuc = ?, guncelleme = datetime('now') WHERE id = ? AND sonuc IS NULL`
+  );
+  for (const r of receteler || []) {
+    const no = String(r.recete_no || '').toUpperCase();
+    if (!no) continue;
+    try {
+      const eski = varMi.get(subeId, no);
+      if (eski && eski.sonuc) {
+        sonuc.atlanan++;
+        continue;
+      }
+      const g = medulaGirdisi({ ...r, recete_no: no, raporlu: (r.ilaclar || []).some((x) => x.raporlu), ilaclar: (r.ilaclar || []).filter((x) => x.barkod || x.ad) });
+      if (!g.kalemler.length) {
+        sonuc.hatali++;
+        continue;
+      }
+      const s = calistir(g);
+      const args = [g.recete_tarihi, JSON.stringify(g.rapor), JSON.stringify(s.kalemler), JSON.stringify(s.recete_nedenleri), s.sonuc];
+      if (eski) {
+        doldur.run(...args, eski.id);
+        sonuc.doldurulan++;
+      } else {
+        ekle.run(subeId, no, ...args, kullaniciId || null);
+        sonuc.eklenen++;
+      }
+    } catch (err) {
+      // Bir recete bozuksa digerleri yine kontrol edilir; Medula aktarimi bundan etkilenmez
+      sonuc.hatali++;
+      console.error('Medula recetesi otomatik kontrol edilemedi', no, err.message);
+    }
+  }
+  return sonuc;
+}
+
 router.post('/medula-doldur', async (req, res, next) => {
   try {
     const b = req.body || {};
@@ -885,3 +929,4 @@ router.delete('/:id', yonetici, (req, res) => {
 });
 
 module.exports = router;
+module.exports.medulaReceteleriniKontrolEt = medulaReceteleriniKontrolEt;

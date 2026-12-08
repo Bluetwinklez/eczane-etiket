@@ -93,7 +93,9 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 
 - **Stok Analizi, fikir 4:** bildirim merkezinde "Bu hafta yeni stok uyarısı" (`server/stokHaftalik.js`; haftada bir analiz alınır, önceki haftayla karşılaştırılır, `stok_haftalik:<şube>` ayarında saklanır). Stok Analizi fikir listesi tamam.
 
-Sıradaki: Reçete Kontrol f (yalnızca canlı Medula ile, anahtarın arkasında).
+- **Reçete Kontrol, adım f:** "Medula reçetelerini otomatik kontrol et" genel kontrolü (`medula_otomatik`, varsayılan kapalı). Yalnızca canlı Medula eşitlemesinden sonra çalışır (`kamu/medula.js` → `medulaReceteleriniKontrolEt`); kontrol edilmiş reçeteyi atlar, bekleyen kaydı doldurur. Canlı Medula'da denenmedi.
+
+Sıradaki: zamanlayıcı komutundaki etiket programı listesi (diagnostics.py, translator.py, İlaç Rehberi küçük ekran ve temalar) ve her turun tam taraması.
 
 ## 9. Bu bilgisayardan da çalışılıyor
 

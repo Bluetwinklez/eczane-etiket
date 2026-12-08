@@ -316,6 +316,14 @@ async function esitle(subeId, kullaniciId, tarih) {
     };
   }
   const sonuc = aktar(subeId, kullaniciId, veri);
+  // Recete Kontrol adim f: anahtar aciksa yeni receteler otomatik kontrol edilir (yalnizca canli modda buraya gelinir)
+  try {
+    const hatali = new Set(sonuc.hatali.map((h) => h.recete_no));
+    const kapali = new Set(sonuc.kapali_donem.map((h) => h.recete_no));
+    sonuc.recete_kontrol = require('../routes/receteKontrol').medulaReceteleriniKontrolEt(subeId, kullaniciId, veri.receteler.filter((r) => !hatali.has(r.recete_no) && !kapali.has(r.recete_no)));
+  } catch (err) {
+    console.error('Recete kontrol otomatik calismadi', err.message);
+  }
   // Aktarilamayan recete varsa ekranda ve zilde gorunsun
   ayarYaz('kamu:medula-hata:' + subeId, sonuc.hatali.length
     ? JSON.stringify({ zaman: new Date().toISOString(), mesaj: `${sonuc.hatali.length} reçete aktarılamadı (${sonuc.hatali[0].recete_no}: ${sonuc.hatali[0].hata})`.slice(0, 300) })
