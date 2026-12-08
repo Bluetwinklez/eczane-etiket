@@ -497,6 +497,8 @@ const WebDil = (() => {
     "Reçete No": "Prescription number",
     "Reçete Oku": "Read prescription",
     "Reçete Oku (fotoğraftan)": "Read prescription photo",
+    "Reçete Kontrol": "Prescription check",
+    "Reçete Kontrol (rapor, tanı, doz)": "Prescription check (report, diagnosis, dose)",
     "Reçete Tarihi": "Prescription date",
     "Reçete Türü": "Prescription type",
     "Reçete/SGK İşlem Raporu": "Prescription / SGK transaction report",

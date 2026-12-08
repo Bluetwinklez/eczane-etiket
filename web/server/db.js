@@ -1373,4 +1373,66 @@ db.exec(`
 `);
 if (!ayarOku('katalog_seri')) ayarYaz('katalog_seri', crypto.randomUUID());
 
+// Recete kontrol: eczacinin duzenledigi kurallar, kontrol edilen receteler ve notlari.
+// Hasta adi/TC saklanmaz; yalnizca yas ve cinsiyet (kural icin gerekli).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS recete_kurallari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kod TEXT UNIQUE,
+    ad TEXT NOT NULL,
+    anahtar TEXT NOT NULL,
+    rapor_gerekli INTEGER NOT NULL DEFAULT 0,
+    branslar TEXT,
+    icd TEXT,
+    max_gunluk_doz REAL,
+    doz_birimi TEXT,
+    min_yas INTEGER,
+    max_yas INTEGER,
+    cinsiyet TEXT CHECK (cinsiyet IN ('K', 'E')),
+    aciklama TEXT,
+    aktif INTEGER NOT NULL DEFAULT 1,
+    kaynak TEXT NOT NULL DEFAULT 'eczaci' CHECK (kaynak IN ('baslangic', 'eczaci')),
+    duzenlendi INTEGER NOT NULL DEFAULT 0,
+    guncelleyen_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS recete_kontrolleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    recete_no TEXT,
+    recete_tarihi TEXT,
+    hasta_yas INTEGER,
+    hasta_cinsiyet TEXT,
+    tanilar TEXT NOT NULL DEFAULT '[]',
+    rapor TEXT NOT NULL DEFAULT '{}',
+    kalemler TEXT NOT NULL DEFAULT '[]',
+    recete_nedenleri TEXT NOT NULL DEFAULT '[]',
+    sonuc TEXT CHECK (sonuc IN ('hata_yok', 'incele', 'hatali')),
+    elle_sonuc TEXT CHECK (elle_sonuc IN ('hata_yok', 'incele', 'hatali')),
+    kendim_kontrol INTEGER NOT NULL DEFAULT 0,
+    kontrol_eden_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    kontrol_zamani TEXT,
+    olusturan_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_recete_kontrolleri_sube ON recete_kontrolleri (sube_id, olusturma);
+  CREATE TABLE IF NOT EXISTS recete_kontrol_notlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kontrol_id INTEGER NOT NULL REFERENCES recete_kontrolleri(id) ON DELETE CASCADE,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    metin TEXT NOT NULL,
+    zaman TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
+{
+  const ekle = db.prepare(
+    `INSERT OR IGNORE INTO recete_kurallari (kod, ad, anahtar, rapor_gerekli, branslar, icd, max_gunluk_doz, doz_birimi, aciklama, kaynak)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'baslangic')`
+  );
+  for (const k of require('./receteKontrol').BASLANGIC_KURALLARI) {
+    ekle.run(k.kod, k.ad, k.anahtar, k.rapor_gerekli || 0, k.branslar || null, k.icd || null, k.max_gunluk_doz ?? null, k.doz_birimi || null, k.aciklama || null);
+  }
+}
+
 module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
