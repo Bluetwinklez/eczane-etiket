@@ -10,6 +10,7 @@ penceresinde gösterilir.
 - **Doz ızgarası:** "Günde 2x1,5" talimatı ızgarada "1/5" (beşte bir) görünüyordu; artık "1,5". "2x0,5" de "½" görünür.
 - **Geçmiş:** tarih süzgecinde bitiş günü seçilince o günün kayıtları listeye gelmiyordu; düzeldi.
 - **Dosyalar:** ilaç listesi, geçmiş ve profil dosyaları yazılırken hata olursa eski dosya bozulmaz; bozuk dosyanın kopyası saklanır.
+- **Geçmiş dosyası:** elle düzenlenip alanlarına yanlış türde değer yazılmış (ör. hasta adı sayı, uyarılar liste değil) geçmiş kayıtları pano ve gün sonu özetini çökertmez; kayıtlar okunurken toparlanır.
 - **Profiller:** profil düzenlenirken kimliği silinip profilin kaybolması önlendi; bozuk PIN kaydı programı çökertmez.
 - **Etiket:** boşluksuz çok uzun bir ilaç adı ya da parti/SKT satırı etiketten taşmaz.
 - **Eczam web paneli (kurulumla gelir):**

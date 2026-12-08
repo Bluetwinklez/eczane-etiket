@@ -25,9 +25,26 @@ def log_label(entry: dict) -> None:
     write_json(HISTORY_FILE, history)
 
 
+# Etikete basılan metin alanları (main._log_and_bump ile aynı)
+_TEXT_FIELDS = (
+    "patient_name", "drug_name", "package_info", "kullanim_amaci_tani", "instructions", "detail_note",
+    "storage_note", "patient_note", "end_date", "refill_date", "staff_name", "barcode_value",
+)
+
+
+def _text(value):
+    """Metin alanı: metin ya da boş kalır; sayı metne çevrilir; liste/sözlük gibi değerler atılır."""
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    return None
+
+
 def _records() -> list:
-    """Geçmiş dosyasındaki kayıtlar. Dosya elle bozulmuşsa (liste değilse ya da
-    içinde sözlük olmayan satır varsa) program çökmesin diye bunlar atlanır."""
+    """Geçmiş dosyasındaki kayıtlar. Dosya elle bozulmuşsa (liste değilse, içinde sözlük
+    olmayan satır ya da yanlış türde alan varsa) program, pano ve gün sonu özeti çökmesin
+    diye kayıtlar toparlanır."""
     history = read_json(HISTORY_FILE, [])
     if not isinstance(history, list):
         return []
@@ -35,8 +52,17 @@ def _records() -> list:
     for record in history:
         if not isinstance(record, dict):
             continue
+        record = dict(record)
         if not isinstance(record.get("timestamp"), str):
-            record = dict(record, timestamp="")
+            record["timestamp"] = ""
+        for field in _TEXT_FIELDS:
+            if field in record:
+                record[field] = _text(record[field])
+        if "warning_tags" in record:
+            tags = record["warning_tags"]
+            record["warning_tags"] = [t for t in tags if isinstance(t, str)] if isinstance(tags, list) else []
+        if "print_barcode" in record and not isinstance(record["print_barcode"], bool):
+            record["print_barcode"] = False
         records.append(record)
     return records
 
