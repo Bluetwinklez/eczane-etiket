@@ -51,6 +51,13 @@ test('geri çağırma: partiden kime satıldığını bulur, kalan stoğu çeker
   assert.equal(sorgu.partiler[0].miktar, 7);
 
   assert.equal((await admin.post('/api/kalite/geri-cagirmalar', { ilac_id: ilac.id, parti_no: 'YOK' })).status, 404);
+  // Aciklama yazi olmali ve 500 karakteri asmamali: bozuk girdi "beklenmeyen hata" vermez, kayit ve stok degismez
+  for (const aciklama of [{ a: 1 }, ['x'], 5, 'y'.repeat(501)]) {
+    const r = await admin.post('/api/kalite/geri-cagirmalar', { ilac_id: ilac.id, parti_no: 'GC-1', stoktan_cek: true, aciklama });
+    assert.equal(r.status, 400, JSON.stringify(aciklama).slice(0, 30));
+  }
+  assert.equal(stok(ilac.id), 7);
+  assert.equal((await admin.get('/api/kalite/geri-cagirmalar')).data.length, 0);
   const g = (await admin.post('/api/kalite/geri-cagirmalar', { ilac_id: ilac.id, parti_no: 'GC-1', stoktan_cek: true, aciklama: 'TİTCK' })).data;
   assert.equal(g.stoktan_cekilen, 7);
   assert.equal(g.etkilenen_satis, 1);

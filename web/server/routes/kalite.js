@@ -78,6 +78,10 @@ router.post('/geri-cagirmalar', yonetici, (req, res) => {
   const partiNo = String(req.body.parti_no || '').trim();
   const ilac = db.prepare('SELECT id, ad FROM ilaclar WHERE id = ?').get(ilacId);
   if (!ilac || !partiNo) return res.status(400).json({ error: 'İlaç ve parti numarası zorunludur' });
+  const aciklama = req.body.aciklama;
+  if (aciklama != null && (typeof aciklama !== 'string' || aciklama.length > 500)) {
+    return res.status(400).json({ error: 'Açıklama en fazla 500 karakterlik yazı olmalı' });
+  }
   const { partiler, satislar } = geriCagirmaSorgu(ilacId, partiNo, req.user.sube_id);
   if (!partiler.length) return res.status(404).json({ error: 'Bu parti numarası kayıtlı değil' });
 
@@ -85,7 +89,7 @@ router.post('/geri-cagirmalar', yonetici, (req, res) => {
   try {
     const info = db
       .prepare('INSERT INTO geri_cagirmalar (sube_id, ilac_id, parti_no, aciklama, etkilenen_satis, kullanici_id) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(req.user.sube_id, ilacId, partiNo, req.body.aciklama || null, satislar.length, req.user.id);
+      .run(req.user.sube_id, ilacId, partiNo, (aciklama && aciklama.trim()) || null, satislar.length, req.user.id);
     const id = Number(info.lastInsertRowid);
     let cekilen = 0;
     if (req.body.stoktan_cek) {
