@@ -1456,6 +1456,10 @@ db.exec(`
   );
 `);
 // Eksik hazir basvuru kayitlarini ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir
+// Gorev etiketleri (SGK ret, Rapor bitiyor, ...) ve gorevin acildigi recete kontrolu
+sutunEkleGerekirse('gorevler', 'etiketler', "TEXT NOT NULL DEFAULT '[]'");
+sutunEkleGerekirse('gorevler', 'recete_kontrol_id', 'INTEGER REFERENCES recete_kontrolleri(id) ON DELETE SET NULL');
+
 function baslangicBasvuru() {
   const ekle = db.prepare("INSERT OR IGNORE INTO recete_basvuru (tur, baslik, metin, kaynak, baslangic_kod) VALUES (?, ?, ?, 'baslangic', ?)");
   for (const k of require('./receteBasvuru').BASLANGIC) ekle.run(k.tur, k.baslik, k.metin, k.kod);

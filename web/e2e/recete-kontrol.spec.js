@@ -195,3 +195,33 @@ test('recete kontrol: ekrandan kural eklenir ve duzeltilir (formdaki "id" alani 
   await expect.poll(() => eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM recete_kurallari WHERE ad = 'Deneme kuralı E2E'").get().n).toBe(1);
   await expect(page.locator('#rk-kurallar')).toContainText('Deneme kuralı E2E');
 });
+
+test('recete kontrolden etiketli gorev acilir; Gorevler sayfasinda etiketle suzulur', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const r = await page.request.post(eczam.base + '/api/recete-kontrol', { data: { recete_no: '8GOREV1', kalemler: [{ ad: 'PLAVIX 75 MG', etken_madde: 'klopidogrel' }] } });
+  expect(r.status()).toBe(201);
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await page.goto(eczam.base + '/#recete-kontrol');
+  await page.locator('#rk-liste tr', { hasText: '8GOREV1' }).click();
+  await page.locator('#rk-gorev').click();
+  const f = page.locator('#rk-gorev-form');
+  await f.getByLabel('Doktor aranacak').check();
+  await f.getByLabel('SGK ret').check();
+  await f.locator('[name=not]').fill('Hekimden rapor istenecek');
+  await f.getByRole('button', { name: 'Görevi oluştur' }).click();
+  await expect(page.locator('.toast').last()).toContainText('Görev oluşturuldu');
+
+  await page.goto(eczam.base + '/#gorevler');
+  const kart = page.locator('#gorev-listesi .card', { hasText: 'Reçete 8GOREV1' });
+  await expect(kart).toContainText('Doktor aranacak');
+  await expect(kart).toContainText('SGK ret');
+  await expect(kart).toContainText('Hekimden rapor istenecek');
+  await page.getByRole('button', { name: 'Veresiye', exact: true }).click();
+  await expect(page.locator('#gorev-listesi .card', { hasText: 'Reçete 8GOREV1' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'SGK ret', exact: true }).click();
+  await expect(page.locator('#gorev-listesi .card', { hasText: 'Reçete 8GOREV1' })).toHaveCount(1);
+  await goruntu(page, 'gorevler-etiket.png');
+  expect(hatalar).toEqual([]);
+});

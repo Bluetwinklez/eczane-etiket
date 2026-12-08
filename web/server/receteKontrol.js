@@ -4,6 +4,7 @@
 const { sadelestir } = require('./ilacBilgi');
 
 const SONUCLAR = ['hata_yok', 'incele', 'hatali'];
+const SONUC_ADLARI = { hata_yok: 'Hata bulunamadı', incele: 'İncele', hatali: 'Hatalı' };
 const AGIRLIK = { hata_yok: 0, incele: 1, hatali: 2 };
 
 // Genel kontroller: her biri kapatilabilir; kapatilinca ne olacagi ekranda gosterilir
@@ -190,4 +191,4 @@ const BASLANGIC_KURALLARI = [
   { kod: 'izotretinoin-rapor', ad: 'İzotretinoin raporu', anahtar: 'izotretinoin, isotretinoin', rapor_gerekli: 1, icd: 'L70', branslar: 'dermatoloji, deri ve zührevi hastalıkları', aciklama: 'Dermatoloji uzmanı raporu; kadın hastada gebelik önleme koşulları için KÜB’e bakın.' }
 ];
 
-module.exports = { kontrolEt, gunlukDozTahmin, isGunuFarki, kuralEslesir, enKotu, SONUCLAR, EK_KONTROLLER, VARSAYILAN_AYAR, BASLANGIC_KURALLARI, katla, liste };
+module.exports = { SONUC_ADLARI, kontrolEt, gunlukDozTahmin, isGunuFarki, kuralEslesir, enKotu, SONUCLAR, EK_KONTROLLER, VARSAYILAN_AYAR, BASLANGIC_KURALLARI, katla, liste };

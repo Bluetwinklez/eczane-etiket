@@ -171,6 +171,7 @@
         <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="rk-kendim" ${r.kendim_kontrol ? 'checked' : ''} ${r.oto_sonuc ? '' : 'disabled'} /> Kendim kontrol ettim</label>
         ${r.kendim_kontrol ? `<small class="form-ipucu">${esc(r.kontrol_eden || '')} · ${UI.tarih(r.kontrol_zamani)}</small>` : ''}
         <button type="button" class="secondary" id="rk-yeniden" ${r.oto_sonuc ? '' : 'disabled'}>Güncel kurallarla yeniden kontrol</button>
+        <button type="button" class="secondary" id="rk-gorev">Bu reçeteden görev oluştur</button>
         <button type="button" class="secondary" id="rk-kopyala">Sonucu kopyala</button>
         <button type="button" class="secondary" id="rk-yazdir">Yazdır</button>
         ${durum.yazabilir ? '<button type="button" class="secondary" id="rk-sil">Sil</button>' : ''}
@@ -353,6 +354,7 @@
           await listeYukle();
           if (durum.secili && Object.hasOwn(d.sonuclar, durum.secili.id)) sonucCiz(await Api.get(`/api/recete-kontrol/${durum.secili.id}`));
         } else if (t.id === 'rk-yeniden') sonucCiz(await Api.post(`/api/recete-kontrol/${durum.secili.id}/yeniden`));
+        else if (t.id === 'rk-gorev') await gorevAc(durum.secili);
         else if (t.id === 'rk-kopyala') {
           await navigator.clipboard.writeText(sonucMetni(durum.secili));
           UI.toast('Sonuç panoya kopyalandı');
@@ -462,6 +464,42 @@
         durum.q = e.target.value.trim();
         listeYukle();
       }, 300);
+    });
+  }
+
+  // ---- Bu receteden gorev: etiket (SGK ret, Doktor aranacak...), atanan kisi ve kisa not secilir ----
+  async function gorevAc(r) {
+    const [etiketler, ekip] = await Promise.all([Api.get('/api/gorevler/etiketler'), Api.get('/api/gorevler/ekip')]);
+    const m = UI.openModal(`
+      <h3>Reçete ${esc(r.recete_no || '#' + r.id)} için görev</h3>
+      <p class="form-ipucu">Başlık ve açıklamaya sorunlu ilaçlar ve nedenleri yazılır.</p>
+      <form id="rk-gorev-form">
+        <div><label>Etiketler</label><div style="display:flex;gap:10px;flex-wrap:wrap">
+          ${Object.entries(etiketler).map(([k, ad]) => `<label style="display:flex;gap:4px;align-items:center;margin:0"><input type="checkbox" name="etiket" value="${k}" style="width:auto" /> ${esc(ad)}</label>`).join('')}
+        </div></div>
+        <div class="form-grid">
+          <div><label>Atanan kişi</label><select name="atanan"><option value="">- Atanmadı -</option>${ekip.map((u) => `<option value="${u.id}">${esc(u.ad_soyad)}</option>`).join('')}</select></div>
+          <div><label>Öncelik</label><select name="oncelik"><option value="">Otomatik</option><option value="dusuk">Düşük</option><option value="orta">Orta</option><option value="yuksek">Yüksek</option></select></div>
+        </div>
+        <div><label>Not (isteğe bağlı)</label><input name="not" maxlength="500" placeholder="ör. Hasta öğleden sonra gelecek" /></div>
+        <div class="modal-actions"><button type="button" class="secondary" data-kapat>Vazgeç</button><button type="submit">Görevi oluştur</button></div>
+      </form>`);
+    m.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
+    m.querySelector('#rk-gorev-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        await Api.post(`/api/recete-kontrol/${r.id}/gorev`, {
+          etiketler: [...f.querySelectorAll('[name=etiket]:checked')].map((c) => c.value),
+          atanan_kullanici_id: f.elements.atanan.value ? Number(f.elements.atanan.value) : null,
+          oncelik: f.elements.oncelik.value || null,
+          not: f.elements.not.value.trim() || null
+        });
+        UI.closeModal(m);
+        UI.toast('Görev oluşturuldu (Görevler sayfasında)', 'success');
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
     });
   }
 

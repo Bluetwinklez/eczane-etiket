@@ -79,7 +79,9 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 - **Reçete Kontrol, adım b (SUT EK-4/D, EK-4/F):** #202 (`web/server/sutEslesme.js`).
 - **Reçete Kontrol, adım c (başvuru sayfaları):** `recete_basvuru` tablosu, `/api/recete-kontrol/basvuru`. Medula uyarıları ve branş–rapor listesi, hazır kayıtlar "doğrulanmadı", Medula kod numaraları kasten boş.
 
-Sıradaki: Reçete Kontrol d (çapraz satış) ve e (görev etiketleri); Alış Faturaları f'nin kalanları (tedarikçi bazında aylık toplam, detayda klavye kısayolları, telefonda küçük resim/görüntüleyici/PDF).
+- **Reçete Kontrol, adım e (ekip):** Görevlerde etiketler (SGK ret, Rapor bitiyor, Eksik ilaç, Doktor aranacak, Veresiye, Acil; `gorevler.etiketler`, `?etiket=` süzgeci) ve "Bu reçeteden görev oluştur" (`POST /api/recete-kontrol/:id/gorev`).
+
+Sıradaki: Reçete Kontrol d (çapraz satış); Alış Faturaları f'nin kalanları (tedarikçi bazında aylık toplam, detayda klavye kısayolları, telefonda küçük resim/görüntüleyici/PDF).
 
 ## 9. Bu bilgisayardan da çalışılıyor
 
