@@ -155,18 +155,24 @@ def test_ust_menu_sigmayan_bolumleri_menuye_tasir(app_olusturucu):
 
     app = app_olusturucu(App)
     try:
-        app.geometry("1440x860")
         app.update()
-        app._reflow_nav()
-        if app.winfo_width() >= 1400:  # küçük ekranlı sınama makinesinde pencere bu kadar genişleyemeyebilir
-            assert app._nav_shown == len(app._nav_items)
-            assert app._nav_more.winfo_manager() == ""
+        # Yazı tipi genişliği işletim sistemine göre değiştiği için pencere boyutuna güvenilmez:
+        # üst çubuğun genişliği, düğmelerin gerçek genişliklerinden hesaplanıp verilir.
+        header, logo, right_box = app._nav_parts
+        dugmeler = [d.winfo_reqwidth() + 2 for _, _, d in app._nav_items]
+        etiket = app._nav_items[0][2].master.winfo_children()[0].winfo_reqwidth() + 2
+        sabit = logo.winfo_reqwidth() + right_box.winfo_reqwidth() + 72 + etiket
 
-        app.geometry("1000x700")
-        app.update()
+        header.winfo_width = lambda: sabit + sum(dugmeler) + 50
         app._reflow_nav()
-        assert 0 < app._nav_shown < len(app._nav_items)
+        assert app._nav_shown == len(app._nav_items)
+        assert app._nav_more.winfo_manager() == ""
+
+        header.winfo_width = lambda: sabit + dugmeler[0] + dugmeler[1] + app._nav_more.winfo_reqwidth() + 2 + 5
+        app._reflow_nav()
+        assert app._nav_shown == 2
         assert app._nav_more.winfo_manager() == "pack"
+        assert [d.winfo_manager() for _, _, d in app._nav_items] == ["pack", "pack", "", "", "", ""]
         gizli = [metin for metin, _, _ in app._nav_items[app._nav_shown:]]
         menudeki = [app._nav_more_menu.entrycget(i, "label") for i in range(app._nav_more_menu.index("end") + 1)]
         assert menudeki == gizli and "Gün Sonu" in menudeki
