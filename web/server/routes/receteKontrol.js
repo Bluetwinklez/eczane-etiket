@@ -507,6 +507,192 @@ router.post(
   })
 );
 
+// ---- Basvuru sayfalari: Medula uyarilari ve "hangi brans hangi raporu yazar" ----
+// Hazir kayitlar dogrulanmamistir; eczaci duzeltir, "dogruladim" isaretler, kendi kaydini ekler.
+const { TURLER: BASVURU_TURLERI } = require('../receteBasvuru');
+
+function basvuruCoz(b, eski) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) hata('Geçersiz istek');
+  const tur = eski ? eski.tur : b.tur;
+  if (typeof tur !== 'string' || !Object.hasOwn(BASVURU_TURLERI, tur)) hata('Tür medula_uyari ya da brans_rapor olmalı');
+  if (b.dogrulandi != null && typeof b.dogrulandi !== 'boolean') hata('Doğrulandı bilgisi evet/hayır olmalı');
+  return {
+    tur,
+    kod: metin(b.kod, 'Kod', 30),
+    baslik: metin(b.baslik, 'Başlık', 200, true),
+    metin: metin(b.metin, 'Ne kontrol edilir', 2000),
+    dogrulandi: b.dogrulandi === true ? 1 : 0
+  };
+}
+
+const basvuruGetir = (id) => db.prepare('SELECT b.*, COALESCE(u.ad_soyad, u.kullanici_adi) AS guncelleyen FROM recete_basvuru b LEFT JOIN kullanicilar u ON u.id = b.guncelleyen_id WHERE b.id = ?').get(id);
+
+router.get(
+  '/basvuru',
+  hataYakala((req, res) => {
+    const tur = tek(req.query.tur);
+    if (tur && !Object.hasOwn(BASVURU_TURLERI, tur)) hata('Geçersiz tür');
+    const q = RK.katla(tek(req.query.q).slice(0, 50));
+    let satirlar = db
+      .prepare(`SELECT b.*, COALESCE(u.ad_soyad, u.kullanici_adi) AS guncelleyen FROM recete_basvuru b LEFT JOIN kullanicilar u ON u.id = b.guncelleyen_id ${tur ? 'WHERE b.tur = ?' : ''} ORDER BY b.tur, b.kaynak, b.baslik`)
+      .all(...(tur ? [tur] : []));
+    if (q) satirlar = satirlar.filter((x) => RK.katla(`${x.kod || ''} ${x.baslik} ${x.metin || ''}`).includes(q));
+    res.json({ turler: BASVURU_TURLERI, kayitlar: satirlar });
+  })
+);
+
+router.post(
+  '/basvuru',
+  yonetici,
+  hataYakala((req, res) => {
+    const k = basvuruCoz(req.body);
+    const id = db
+      .prepare("INSERT INTO recete_basvuru (tur, kod, baslik, metin, kaynak, dogrulandi, guncelleyen_id) VALUES (?, ?, ?, ?, 'eczaci', ?, ?)")
+      .run(k.tur, k.kod, k.baslik, k.metin, k.dogrulandi, req.user.id).lastInsertRowid;
+    res.status(201).json(basvuruGetir(id));
+  })
+);
+
+router.put(
+  '/basvuru/:id',
+  yonetici,
+  hataYakala((req, res) => {
+    const id = Number(req.params.id);
+    const eski = Number.isSafeInteger(id) ? basvuruGetir(id) : null;
+    if (!eski) return res.status(404).json({ error: 'Kayıt bulunamadı' });
+    const k = basvuruCoz(req.body, eski);
+    db.prepare("UPDATE recete_basvuru SET kod = ?, baslik = ?, metin = ?, dogrulandi = ?, guncelleyen_id = ?, guncelleme = datetime('now') WHERE id = ?").run(k.kod, k.baslik, k.metin, k.dogrulandi, req.user.id, id);
+    res.json(basvuruGetir(id));
+  })
+);
+
+router.delete('/basvuru/:id', yonetici, (req, res) => {
+  const id = Number(req.params.id);
+  const k = Number.isSafeInteger(id) ? basvuruGetir(id) : null;
+  if (!k) return res.status(404).json({ error: 'Kayıt bulunamadı' });
+  // Hazir kayit silinirse guncellemede geri gelir; duzeltilmesi istenir
+  if (k.kaynak === 'baslangic') return res.status(409).json({ error: 'Hazır gelen kayıt silinemez; düzeltebilirsiniz' });
+  db.prepare('DELETE FROM recete_basvuru WHERE id = ?').run(id);
+  res.status(204).end();
+});
+
+// ---- Bekleyen recete numaralarini Medula'dan doldur ----
+// Kaynak 1: daha once Medula'dan alinip satis olarak kaydedilmis receteler (medula_receteler; ag gerekmez).
+// Kaynak 2: Medula baglantisi hazirsa (kullanici bilgileri ve eczane kodu girilmis ya da deneme modu)
+// son gunlerin "gunluk stok bilgisi" sorgusu. Bu servis tani ve hasta bilgisi vermez: yalnizca ilaclar,
+// adetler, recete tarihi ve "raporlu" bilgisi doldurulur. Canli Medula'da denenmemistir.
+const MEDULA_GUN_SINIRI = 7;
+
+function yereldenMedula(subeId, no) {
+  const r = db.prepare('SELECT recete_no, recete_tarihi, satis_id FROM medula_receteler WHERE sube_id = ? AND recete_no = ? AND silindi = 0 ORDER BY id DESC LIMIT 1').get(subeId, no);
+  if (!r || !r.satis_id) return null;
+  const ilaclar = db
+    .prepare('SELECT k.ilac_id, k.ilac_adi AS ad, k.adet, i.barkod FROM satis_kalemleri k LEFT JOIN ilaclar i ON i.id = k.ilac_id WHERE k.satis_id = ? ORDER BY k.id')
+    .all(r.satis_id);
+  return { recete_no: r.recete_no, recete_tarihi: r.recete_tarihi, raporlu: false, ilaclar };
+}
+
+// Medula verisini Recete Kontrol girdisine cevirir (girdiCoz ile ayni dogrulamadan gecer)
+function medulaGirdisi(v) {
+  return girdiCoz({
+    recete_no: v.recete_no,
+    recete_tarihi: v.recete_tarihi || null,
+    rapor: v.raporlu ? { var: true } : null,
+    kalemler: v.ilaclar.slice(0, KALEM_SINIRI).map((i) => {
+      const ilac = i.ilac_id ? ilacGetir.get(i.ilac_id) : null;
+      return {
+        ilac_id: ilac ? ilac.id : null,
+        barkod: i.barkod ? String(i.barkod).slice(0, 30) : null,
+        ad: String(i.ad || (ilac && ilac.ad) || i.barkod || 'Medula ilacı').trim().slice(0, 200),
+        adet: Math.min(99, Math.max(1, Math.round(Number(i.adet) || 1)))
+      };
+    })
+  });
+}
+
+router.post('/medula-doldur', async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const sube = req.user.sube_id;
+    if (b.ids != null && !(Array.isArray(b.ids) && b.ids.length <= 200 && b.ids.every((x) => Number.isSafeInteger(x) && x > 0))) hata('Reçete seçimi geçersiz');
+    const gun = b.gun == null ? 3 : b.gun;
+    if (!Number.isInteger(gun) || gun < 1 || gun > MEDULA_GUN_SINIRI) hata(`Gün sayısı 1–${MEDULA_GUN_SINIRI} arasında olmalı`);
+    let bekleyen = db.prepare("SELECT * FROM recete_kontrolleri WHERE sube_id = ? AND sonuc IS NULL AND recete_no IS NOT NULL AND (kalemler IS NULL OR kalemler IN ('', '[]')) ORDER BY id LIMIT 500").all(sube);
+    if (b.ids) {
+      const secili = new Set(b.ids);
+      bekleyen = bekleyen.filter((k) => secili.has(k.id));
+    }
+    const medula = require('../kamu/medula');
+    const durum = medula.durum(sube);
+    const cevap = { doldurulan: [], bulunamayan: [], hatali: [], medula: { mod: durum.mod, hazir: durum.hazir, sorgulanan_gun: [] }, uyari: null };
+    if (!bekleyen.length) return res.json(cevap);
+
+    const bulunan = new Map();
+    for (const k of bekleyen) {
+      const v = yereldenMedula(sube, k.recete_no);
+      if (v) bulunan.set(k.recete_no, { veri: v, kaynak: 'yerel' });
+    }
+    const kalan = () => bekleyen.filter((k) => !bulunan.has(k.recete_no));
+    if (kalan().length && durum.hazir) {
+      for (let i = 0; i < gun && kalan().length; i++) {
+        const tarih = yerelGun(-i);
+        try {
+          const v = await medula.gunlukReceteler(sube, tarih);
+          cevap.medula.sorgulanan_gun.push(tarih);
+          for (const r of v.receteler) {
+            const no = String(r.recete_no || '').toUpperCase();
+            if (!bulunan.has(no)) bulunan.set(no, { veri: { ...r, recete_no: no, raporlu: r.ilaclar.some((x) => x.raporlu) }, kaynak: durum.mod === 'deneme' ? 'deneme' : 'medula' });
+          }
+        } catch (err) {
+          // Bir gunun sorgusu basarisiz: kalanlar denenmez, yerelden bulunanlar yine doldurulur
+          cevap.uyari = 'Medula sorgusu başarısız: ' + String(err.message).slice(0, 200);
+          break;
+        }
+      }
+    } else if (kalan().length) {
+      cevap.uyari = 'Medula bağlantısı kurulu değil (Medula & İTS Bağlantısı ekranı); yalnızca daha önce alınmış reçetelerden dolduruldu.';
+    }
+
+    const guncelle = db.prepare(
+      `UPDATE recete_kontrolleri SET recete_tarihi = ?, rapor = ?, kalemler = ?, recete_nedenleri = ?, sonuc = ?, guncelleme = datetime('now')
+       WHERE id = ? AND sonuc IS NULL`
+    );
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const k of bekleyen) {
+        const f = bulunan.get(k.recete_no);
+        if (!f) {
+          cevap.bulunamayan.push(k.recete_no);
+          continue;
+        }
+        let g;
+        try {
+          g = medulaGirdisi(f.veri);
+        } catch (err) {
+          if (!(err instanceof Hata)) throw err;
+          cevap.hatali.push({ recete_no: k.recete_no, hata: err.message });
+          continue;
+        }
+        if (!g.kalemler.length) {
+          cevap.hatali.push({ recete_no: k.recete_no, hata: 'Medula kaydında ilaç yok' });
+          continue;
+        }
+        const s = calistir(g);
+        const d = guncelle.run(g.recete_tarihi, JSON.stringify(g.rapor), JSON.stringify(s.kalemler), JSON.stringify(s.recete_nedenleri), s.sonuc, k.id);
+        if (d.changes) cevap.doldurulan.push({ id: k.id, recete_no: k.recete_no, kaynak: f.kaynak, sonuc: s.sonuc, ilac_sayisi: g.kalemler.length });
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+    res.json(cevap);
+  } catch (err) {
+    if (err instanceof Hata) return res.status(400).json({ error: err.message });
+    return next(err);
+  }
+});
+
 // Ana sayfa karti: bu ayki (ya da ?ay=YYYY-AA) recete kontrol durumu
 router.get(
   '/ozet',

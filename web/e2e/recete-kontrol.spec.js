@@ -112,3 +112,86 @@ test('recete kontrol ekrani uctan uca', async ({ page, eczam }) => {
   await goruntu(page, 'recete-kontrol-telefon.png');
   expect(hatalar).toEqual([]);
 });
+
+test('recete kontrol: bekleyenler Medula deneme modundan doldurulur, EK-4/D muafiyeti gorunur', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  // Deneme modu ag kullanmaz: katalogdaki ilk iki ilacla "DENEME<tarih>" numarali ornek recete verir
+  expect((await page.request.put(eczam.base + '/api/kamu/medula/ayar', { data: { mod: 'deneme' } })).status()).toBe(200);
+  const bugun = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10).replace(/-/g, '');
+  db.prepare("INSERT INTO recete_kontrolleri (sube_id, recete_no, olusturan_id) VALUES (1, ?, 1)").run('DENEME' + bugun);
+  // Kucuk bir EK-4/D ornegi: katalogdaki ilk ilacin etken maddesi bir muafiyet grubunda
+  const ilk = db.prepare("SELECT ad, etken_madde FROM ilaclar WHERE barkod IS NOT NULL AND barkod <> '' ORDER BY id LIMIT 1").get();
+  const g = Number(db.prepare("INSERT INTO sgk_ek4d_gruplar (kod, ana, baslik, araliklar) VALUES ('9.9', 'Deneme', 'Deneme grubu (Z99)', ?)").run(JSON.stringify([{ bas: 'Z99', son: 'Z99' }])).lastInsertRowid);
+  db.prepare('INSERT INTO sgk_ek4d_ilaclar (grup_id, no, ad) VALUES (?, ?, ?)').run(g, '1', ilk.etken_madde);
+
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await page.goto(eczam.base + '/#recete-kontrol');
+  const dugme = page.locator('#rk-medula');
+  await expect(dugme).toContainText("Medula'dan doldur (1)");
+  await dugme.click();
+  await expect(page.locator('.toast').last()).toContainText('1 reçete dolduruldu');
+  await expect(page.locator('#rk-medula')).toHaveCount(0);
+  await page.locator('#rk-liste tr', { hasText: 'DENEME' + bugun }).click();
+  const sonuc = page.locator('#rk-sonuc');
+  await expect(sonuc).toBeVisible();
+  await expect(sonuc).toContainText(ilk.ad);
+  await expect(sonuc).toContainText('SUT EK-4/D 9.9 Deneme grubu');
+  await goruntu(page, 'recete-kontrol-medula.png');
+  expect(hatalar).toEqual([]);
+});
+
+test('recete kontrol basvuru: Medula uyarilari ve brans listesi, duzenleme ve dogrulama; telefonda tasma yok', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await page.goto(eczam.base + '/#recete-kontrol');
+  const kart = page.locator('#rk-basvuru-kart');
+  await kart.locator('summary').click();
+  await expect(kart).toContainText('resmi SGK metni değildir');
+  await expect(kart.locator('#rk-bv-liste')).toContainText('Rapor bulunamadı ya da süresi bitmiş');
+  await expect(kart.locator('.badge', { hasText: 'Doğrulanmadı' }).first()).toBeVisible();
+
+  // Duzenle: Medula kodunu yaz, dogruladim isaretle
+  const satir = kart.locator('#rk-bv-liste > div', { hasText: 'Rapor bulunamadı ya da süresi bitmiş' });
+  await satir.getByRole('button', { name: 'Düzenle' }).click();
+  const f = kart.locator('#rk-bv-form');
+  await expect(f.locator('[name=baslik]')).toHaveValue('Rapor bulunamadı ya da süresi bitmiş');
+  await f.locator('[name=kod]').fill('9999');
+  await f.locator('[name=dogrulandi]').check();
+  await f.getByRole('button', { name: 'Değişikliği kaydet' }).click();
+  await expect(kart.locator('#rk-bv-liste > div', { hasText: 'Rapor bulunamadı' })).toContainText('Doğrulandı');
+  await expect(kart.locator('#rk-bv-liste > div', { hasText: 'Rapor bulunamadı' })).toContainText('9999');
+
+  // Brans sekmesi ve arama
+  await kart.getByRole('button', { name: 'Hangi branş hangi raporu yazar' }).click();
+  await expect(kart.locator('#rk-bv-liste')).toContainText('Klopidogrel');
+  await kart.locator('#rk-bv-ara').fill('İZOTRETİNOİN');
+  await expect(kart.locator('#rk-bv-liste > div')).toHaveCount(1);
+  await expect(kart.locator('#rk-bv-liste')).toContainText('dermatoloji');
+  await goruntu(page, 'recete-kontrol-basvuru.png');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.locator('#rk-basvuru-kart summary').click();
+  await expect(page.locator('#rk-bv-liste')).toContainText('Rapor bulunamadı');
+  const tasma = await page.locator('#rk-basvuru-kart').evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(tasma).toBeLessThanOrEqual(1);
+  expect(hatalar).toEqual([]);
+});
+
+test('recete kontrol: ekrandan kural eklenir ve duzeltilir (formdaki "id" alani form kimligini gizlemez)', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await page.goto(eczam.base + '/#recete-kontrol');
+  await page.locator('details', { hasText: 'Kurallar ve genel kontroller' }).locator('summary').first().click();
+  const f = page.locator('#rk-kural-form');
+  await f.locator('[name=ad]').fill('Deneme kuralı E2E');
+  await f.locator('[name=anahtar]').fill('rosuvastatin');
+  await f.locator('#rk-kural-kaydet').click();
+  await expect.poll(() => eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM recete_kurallari WHERE ad = 'Deneme kuralı E2E'").get().n).toBe(1);
+  await expect(page.locator('#rk-kurallar')).toContainText('Deneme kuralı E2E');
+});
