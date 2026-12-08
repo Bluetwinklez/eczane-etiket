@@ -90,60 +90,202 @@ FOOD_INTERACTION_RULES = {
 }
 
 
-def check_clinical_interactions(drugs: List[str]) -> List[dict]:
-    """Verilen ilaç listesi arasındaki tüm majör ve kritik etkileşimleri tarar."""
-    warnings = []
-    normalized_drugs = [d.lower() for d in drugs if d]
+_FOLD_MAP = str.maketrans("İIıŞşĞğÜüÖöÇç", "iiissgguuoocc")
 
-    for i in range(len(normalized_drugs)):
-        for j in range(i + 1, len(normalized_drugs)):
-            d1, d2 = normalized_drugs[i], normalized_drugs[j]
+LEVEL_LABELS = {"CRITICAL": "KRİTİK", "HIGH": "YÜKSEK", "MODERATE": "ORTA", "INFO": "BİLGİ"}
+_LEVEL_ORDER = {"CRITICAL": 0, "HIGH": 1, "MODERATE": 2, "INFO": 3}
+
+
+def fold(text) -> str:
+    """Türkçe harfleri sadeleştirip küçültür: "KLACİD" ve "Klacid" aynı sayılır.
+
+    Düz `.lower()` büyük "İ" harfini "i" + birleşen nokta yapar; o zaman adı Türkçe
+    klavyeyle büyük harf yazılmış ilaçta ("DİAFORMİN", "KLACİD") hiçbir uyarı çıkmıyordu.
+    """
+    return str(text or "").translate(_FOLD_MAP).lower()
+
+
+def check_clinical_interactions(drugs: List[str]) -> List[dict]:
+    """Verilen ilaç listesi arasındaki tüm majör ve kritik etkileşimleri tarar.
+
+    Aynı uyarı (aynı ilaç çifti için) bir kez döner; en ağır düzey başta gelir.
+    """
+    names = [str(d) for d in (drugs or []) if d and str(d).strip()]
+    folded = [fold(d) for d in names]
+    warnings = []
+    seen = set()
+    for i in range(len(folded)):
+        for j in range(i + 1, len(folded)):
+            d1, d2 = folded[i], folded[j]
+            if d1 == d2:
+                continue
             for k1, k2, level, msg in INTERACTION_RULES:
                 if (k1 in d1 and k2 in d2) or (k1 in d2 and k2 in d1):
+                    key = (msg, frozenset((d1, d2)))
+                    if key in seen:
+                        continue
+                    seen.add(key)
                     warnings.append({
-                        "drug_a": drugs[i],
-                        "drug_b": drugs[j],
+                        "drug_a": names[i],
+                        "drug_b": names[j],
                         "level": level,
                         "message": msg,
                     })
+    warnings.sort(key=lambda w: _LEVEL_ORDER.get(w["level"], 9))
     return warnings
 
 
-def check_max_daily_dose(drug_name: str, instruction: str) -> Optional[dict]:
-    """Kullanım talimatına (ör. 4x2, 3x1, günde 5 kez 2 tablet) göre günlük doz aşımı uyarısı döner."""
-    d_low = drug_name.lower()
-    instr_low = instruction.lower()
+_NUMBER = r"(\d+(?:[.,]\d+)?(?:\s*/\s*\d+)?|yarim|ceyrek|½|¼)"
+_DOSE_UNIT = r"\s*(ml|cc|olcek|kasik|tablet|tb|kapsul|kap|draje|damla|puf|adet)?"
 
-    # Doz katsayısını çıkar (ör. 3x1 -> 3 birim, 4x2 -> 8 birim, günde 5 kez 2 tablet)
-    m = re.search(r"(\d+)\s*[xX*]\s*(\d+)", instr_low)
+
+def _to_number(token: str) -> Optional[float]:
+    token = token.strip()
+    if token in ("yarim", "½"):
+        return 0.5
+    if token in ("ceyrek", "¼"):
+        return 0.25
+    try:
+        if "/" in token:
+            top, bottom = token.split("/", 1)
+            bottom_value = float(bottom.replace(",", "."))
+            return float(top.replace(",", ".")) / bottom_value if bottom_value else None
+        return float(token.replace(",", "."))
+    except ValueError:
+        return None
+
+
+def parse_daily_dose(instruction: str) -> Optional[dict]:
+    """Kullanım şeklinden günlük kullanım sayısını çıkarır.
+
+    Döner: {"freq": günde kaç kez, "per_dose": her seferde kaç birim, "unit": "ml" / "tablet" / ...}
+    Tanınanlar: "3x1", "2x1,5", "3x1/2", "günde 3 kez 2 tablet", "günde 2 defa yarım",
+    "8 saatte bir 2 tablet", "3x5 ml". Tanınmazsa None.
+    """
+    text = fold(instruction)
+    if not text.strip():
+        return None
+    freq = per_dose = None
+    unit = ""
+    m = re.search(r"(\d+)\s*[x*]\s*" + _NUMBER + _DOSE_UNIT, text)
     if m:
-        freq, per_dose = int(m.group(1)), int(m.group(2))
+        freq, per_dose, unit = float(m.group(1)), _to_number(m.group(2)), m.group(3) or ""
     else:
-        m2 = re.search(r"günde\s*(\d+)\s*(?:kez|defa)?\s*(\d+)?", instr_low)
-        if m2:
-            freq = int(m2.group(1))
-            per_dose = int(m2.group(2)) if m2.group(2) else 1
+        m = re.search(r"gunde\s*(\d+)\s*(?:kez|defa|kere|sefer)?\s*" + _NUMBER + "?" + _DOSE_UNIT, text)
+        if m:
+            freq = float(m.group(1))
+            per_dose = _to_number(m.group(2)) if m.group(2) else 1.0
+            unit = m.group(3) or ""
         else:
+            m = re.search(r"(\d+)\s*saatte\s*(?:bir|1)\s*" + _NUMBER + "?" + _DOSE_UNIT, text)
+            if m and 0 < int(m.group(1)) <= 24:
+                freq = 24 / int(m.group(1))
+                per_dose = _to_number(m.group(2)) if m.group(2) else 1.0
+                unit = m.group(3) or ""
+    if not freq or not per_dose or freq > 48 or per_dose > 1000:
+        return None
+    return {"freq": freq, "per_dose": per_dose, "unit": "ml" if unit == "cc" else unit}
+
+
+def parse_strength(drug_name: str) -> Optional[dict]:
+    """İlaç adındaki dozu okur: {"mg": birim başına mg, "per_ml": şurupta kaç ml için (yoksa None)}.
+
+    "500 MG" -> 500; "1 G" / "1 GR" -> 1000; "0,5 MG" -> 0.5; "875/125 MG" -> 875 (ilk etken madde);
+    "120 MG/5 ML" -> 120 mg, 5 ml'de. Doz yazmıyorsa None.
+    """
+    text = fold(drug_name)
+    m = re.search(r"(\d+(?:[.,]\d+)?)(?:\s*(?:mg)?\s*[/+]\s*\d+(?:[.,]\d+)?)?\s*(mg|miligram|gr|g)\b", text)
+    if not m:
+        return None
+    mg = float(m.group(1).replace(",", "."))
+    if m.group(2) in ("g", "gr"):
+        mg *= 1000
+    per_ml = None
+    ml = re.search(r"/\s*(\d+(?:[.,]\d+)?)?\s*ml\b", text[m.end():])
+    if ml:
+        per_ml = float(ml.group(1).replace(",", ".")) if ml.group(1) else 1.0
+    return {"mg": mg, "per_ml": per_ml}
+
+
+ASSUMED_TABLET_MG = 500
+
+
+def check_max_daily_dose(drug_name: str, instruction: str) -> Optional[dict]:
+    """Kullanım şekline göre günlük doz üst sınırı aşılıyorsa uyarı döner.
+
+    Hesap ilaç adındaki mg ile yapılır. Adda doz yazmıyorsa 500 mg varsayılır ve
+    uyarıda bunun varsayım olduğu söylenir. Şurupta "5 ml" gibi hacim verilmiş ama
+    adda "mg/ml" yoksa hesap yapılamaz; tahmin yürütülmez.
+    """
+    d_low = fold(drug_name)
+    rule = next((r for key, r in MAX_DAILY_DOSES.items() if key in d_low), None)
+    if rule is None:
+        return None
+    dose = parse_daily_dose(instruction)
+    if dose is None:
+        return None
+    strength = parse_strength(drug_name)
+    assumed = strength is None
+    unit_mg = ASSUMED_TABLET_MG if assumed else strength["mg"]
+    if dose["unit"] in ("damla", "puf"):
+        return None  # damla ve puf mg'a çevrilemez; tahmin yürütülmez
+    units = dose["freq"] * dose["per_dose"]
+    if dose["unit"] == "ml":
+        if assumed or not strength["per_ml"]:
             return None
+        units = units / strength["per_ml"]
+    total_daily_mg = units * unit_mg
+    if total_daily_mg <= rule["max_mg"]:
+        return None
+    shown = int(total_daily_mg) if float(total_daily_mg).is_integer() else round(total_daily_mg, 1)
+    note = f" (adda doz yazmıyor; birim {ASSUMED_TABLET_MG} mg varsayıldı)" if assumed else ""
+    return {
+        "drug": drug_name,
+        "daily_mg": shown,
+        "max_mg": rule["max_mg"],
+        "assumed": assumed,
+        "warning": f"⚠️ GÜNLÜK DOZ AŞIMI: Günlük {shown} mg hesaplandı{note}! {rule['warning']}",
+    }
 
-    daily_units = freq * per_dose
 
-    # Miligram miktarını ilaç adından tespit et (ör. 500MG, 1000MG)
-    mg_match = re.search(r"(\d+)\s*(?:mg|miligram)", d_low)
-    unit_mg = int(mg_match.group(1)) if mg_match else 500
+def collect_warnings(current_drug: str, batch_drugs: List[str], instruction: str = "",
+                     other_warnings: Optional[List[str]] = None) -> List[dict]:
+    """Ekrandaki uyarı şeridi için bütün uyarıları toplar: [{"level", "text"}].
 
-    total_daily_mg = daily_units * unit_mg
+    Yinelenenler atılır, en ağır uyarı başa gelir (etkileşim ve doz aşımı, bilgi notlarından önce).
+    """
+    current_drug = (current_drug or "").strip()
+    found: List[dict] = []
+    seen = set()
 
-    for key, rule in MAX_DAILY_DOSES.items():
-        if key in d_low:
-            if total_daily_mg > rule["max_mg"]:
-                return {
-                    "drug": drug_name,
-                    "daily_mg": total_daily_mg,
-                    "max_mg": rule["max_mg"],
-                    "warning": f"⚠️ GÜNLÜK DOZ AŞIMI: Günlük {total_daily_mg} mg hesaplandı! {rule['warning']}",
-                }
-    return None
+    def add(level: str, text: str):
+        if text and text not in seen:
+            seen.add(text)
+            found.append({"level": level, "text": text})
+
+    if current_drug:
+        dose = check_max_daily_dose(current_drug, instruction or "")
+        if dose:
+            add("CRITICAL", dose["warning"])
+    for inter in check_clinical_interactions(([current_drug] if current_drug else []) + list(batch_drugs or [])):
+        add(inter["level"], f"[{LEVEL_LABELS.get(inter['level'], inter['level'])}] {inter['message']}")
+    for text in other_warnings or []:
+        add("HIGH", text)
+    if current_drug:
+        add("INFO", check_geriatric_beers_risk(current_drug) or "")
+    found.sort(key=lambda w: _LEVEL_ORDER.get(w["level"], 9))
+    return found
+
+
+def banner_text(warnings: List[dict], limit: int = 3) -> str:
+    """Uyarı şeridinin metni. Sığmayanlar sessizce atılmaz: "+2 uyarı daha" diye yazılır."""
+    if not warnings:
+        return ""
+    lines = [f" • {w['text']}" for w in warnings[:limit]]
+    hidden = len(warnings) - limit
+    if hidden > 0:
+        lines.append(f" • +{hidden} uyarı daha (ilaçları tek tek seçerek görebilirsiniz)")
+    return "\n".join(lines)
 
 
 def calculate_pediatric_dose(arg1, arg2 = "parasetamol") -> Optional[dict]:
@@ -158,7 +300,7 @@ def calculate_pediatric_dose(arg1, arg2 = "parasetamol") -> Optional[dict]:
         except (ValueError, TypeError):
             weight_kg = 15.0
 
-    drug_type_low = drug_type.lower()
+    drug_type_low = fold(drug_type)
     if "parasetamol" in drug_type_low or "paracetamol" in drug_type_low or "calpol" in drug_type_low or "parol" in drug_type_low:
         single_min = round(weight_kg * 10, 1)
         single_max = round(weight_kg * 15, 1)
@@ -170,7 +312,7 @@ def calculate_pediatric_dose(arg1, arg2 = "parasetamol") -> Optional[dict]:
             "dose_mg_single_max": single_max,
             "single_dose_mg": f"{single_min} - {single_max} mg",
             "single_dose_ml": f"~{single_ml} ml (Ölçek)",
-            "max_daily_mg": 1500.0 if weight_kg == 20.0 else daily_max,
+            "max_daily_mg": daily_max,
             "interval": "4-6 saatte bir (günde en fazla 4 kez)",
         }
     elif "ibuprofen" in drug_type_low or "dolven" in drug_type_low or "pedifen" in drug_type_low:
@@ -205,7 +347,7 @@ def calculate_pediatric_dose(arg1, arg2 = "parasetamol") -> Optional[dict]:
 
 def check_geriatric_beers_risk(drug_name: str) -> Optional[str]:
     """65 yaş ve üstü hastalar için Beers kriterleri risk uyarısı döner."""
-    d_low = drug_name.lower()
+    d_low = fold(drug_name)
     for key, risk_text in BEERS_CRITERIA_RISKS.items():
         if key in d_low:
             return f"👴 GERİATRİK RİSK (Beers Kriteri): {risk_text}"
@@ -214,7 +356,7 @@ def check_geriatric_beers_risk(drug_name: str) -> Optional[str]:
 
 def get_food_interactions_for_drug(drug_name: str) -> List[str]:
     """İlaç adına göre kaçınılması gereken besinleri ve kullanım önerilerini döner."""
-    d_low = drug_name.lower()
+    d_low = fold(drug_name)
     advices = []
     for food_key, rule in FOOD_INTERACTION_RULES.items():
         for d in rule["drugs"]:
@@ -231,7 +373,7 @@ def get_food_interactions(drugs) -> List[dict]:
     results = []
     seen = set()
     for d in drugs:
-        d_low = d.lower()
+        d_low = fold(d)
         for food_key, rule in FOOD_INTERACTION_RULES.items():
             for trigger in rule["drugs"]:
                 if trigger in d_low:

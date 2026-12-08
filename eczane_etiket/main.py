@@ -269,7 +269,8 @@ class App(tk.Tk):
         header = ttk.Frame(self, style="Header.TFrame", padding=(16, 10))
         header.pack(fill="x")
 
-        ttk.Button(header, text="Eczane Etiket", style="Logo.TButton", command=self._show_about).pack(side="left")
+        logo = ttk.Button(header, text="Eczane Etiket", style="Logo.TButton", command=self._show_about)
+        logo.pack(side="left")
 
         right_box = ttk.Frame(header, style="Header.TFrame")
         right_box.pack(side="right")
@@ -279,6 +280,7 @@ class App(tk.Tk):
         nav = ttk.Frame(header, style="Header.TFrame")
         nav.pack(side="left", padx=(24, 0))
         ttk.Button(nav, text="Etiket", style="HeaderActive.TButton", command=lambda: self._barcode_entry.focus_set()).pack(side="left", padx=1)
+        self._nav_items = []
         for text, command in (
             ("İlaç Rehberi", self._open_rehber),
             ("Rapor Kuralları", lambda: self._open_rehber("rapor")),
@@ -287,7 +289,14 @@ class App(tk.Tk):
             ("Dashboard", self._open_dashboard),
             ("Gün Sonu", self._on_z_report),
         ):
-            ttk.Button(nav, text=text, style="Header.TButton", command=command).pack(side="left", padx=1)
+            button = ttk.Button(nav, text=text, style="Header.TButton", command=command)
+            button.pack(side="left", padx=1)
+            self._nav_items.append((text, command, button))
+        # Dar pencerede sığmayan bölümler yarım kesilmek yerine "⋯" menüsüne taşınır.
+        self._nav_more_menu = tk.Menu(self, tearoff=0)
+        self._nav_more = ttk.Menubutton(nav, text="⋯", style="Header.TButton", menu=self._nav_more_menu, width=2)
+        self._nav_parts = (header, logo, right_box)
+        header.bind("<Configure>", lambda e: self._reflow_nav())
 
         # 1.2. Karşılama satırı: büyük başlık ve günün sayıları
         hero = ttk.Frame(self, padding=(18, 2, 18, 6))
@@ -446,9 +455,13 @@ class App(tk.Tk):
             fg="#92400e",
             font=(theme.FONT_FAMILY, 8, "bold"),
             justify="left",
+            anchor="w",
             wraplength=460,
         )
         self.safety_banner_label.pack(side="left", fill="x", expand=True)
+        self.safety_banner_frame.bind(
+            "<Configure>", lambda e: self.safety_banner_label.configure(wraplength=max(200, e.width - 24))
+        )
 
         # 2. Etiket Bilgileri Kartı (Ergonomik 2 Sütunlu Grid)
         form_card = ttk.LabelFrame(parent, text=" 🏷️ İlaç ve Hasta Bilgileri ", padding=10)
@@ -947,33 +960,21 @@ class App(tk.Tk):
                     if w not in all_warnings:
                         all_warnings.append(w)
 
-        # 2. İleri Düzey Klinik Etkileşim Kontrolü
-        drugs_to_check = ([current_drug] if current_drug else []) + batch_drugs
-        for inter in clinical.check_clinical_interactions(drugs_to_check):
-            if inter["message"] not in all_warnings:
-                all_warnings.append(f"[{inter['level']}] {inter['message']}")
+        # Etkileşim, doz aşımı ve yaşlı hasta notları: yinelenenler atılır, en ağır uyarı başta.
+        instr = self.instructions_text.get("1.0", "end").strip() if current_drug else ""
+        warnings = clinical.collect_warnings(current_drug, batch_drugs, instr, all_warnings)
+        msg = clinical.banner_text(warnings)
 
-        # 3. Maksimum Günlük Doz Aşımı Kontrolü
-        if current_drug:
-            instr = self.instructions_text.get("1.0", "end").strip()
-            max_warn = clinical.check_max_daily_dose(current_drug, instr)
-            if max_warn and max_warn["warning"] not in all_warnings:
-                all_warnings.append(max_warn["warning"])
-
-        # 4. Geriatrik Beers Risk Kontrolü
-        if current_drug:
-            g_warn = clinical.check_geriatric_beers_risk(current_drug)
-            if g_warn and g_warn not in all_warnings:
-                all_warnings.append(g_warn)
-
-        if all_warnings:
-            _beep_warning()
-            msg = " • " + "\n • ".join(all_warnings[:3])
+        if msg:
+            # Her tuşta değil, yalnızca uyarı değiştiğinde sesle haber ver.
+            if msg != getattr(self, "_last_safety_text", ""):
+                _beep_warning()
             self.safety_banner_label.config(text=msg)
             if hasattr(self, "form_card") and self.form_card:
                 self.safety_banner_frame.pack(fill="x", pady=(0, 6), before=self.form_card)
         else:
             self.safety_banner_frame.pack_forget()
+        self._last_safety_text = msg
 
     def _on_print_patient_schedule(self):
         """Reçetedeki tüm ilaçlar için 'Hasta İlaç Kullanım Çizelgesi (A4)' oluşturur ve açar."""
@@ -1786,11 +1787,36 @@ class App(tk.Tk):
             copies=copies,
         )
 
+    def _reflow_nav(self):
+        """Üst menüde pencereye sığan bölümleri gösterir, kalanını "⋯" menüsüne koyar."""
+        header, logo, right_box = self._nav_parts
+        available = header.winfo_width() - logo.winfo_reqwidth() - right_box.winfo_reqwidth() - 24 - 32 - 16
+        widths = [button.winfo_reqwidth() + 2 for _, _, button in self._nav_items]
+        fixed = self.nametowidget(self._nav_items[0][2].winfo_parent()).winfo_children()[0].winfo_reqwidth() + 2
+        shown = ui_extras.nav_fit(widths, available - fixed, self._nav_more.winfo_reqwidth() + 2)
+        if shown == getattr(self, "_nav_shown", None):
+            return
+        self._nav_shown = shown
+        self._nav_more.pack_forget()
+        self._nav_more_menu.delete(0, "end")
+        for index, (text, command, button) in enumerate(self._nav_items):
+            button.pack_forget()
+            if index < shown:
+                button.pack(side="left", padx=1)
+            else:
+                self._nav_more_menu.add_command(label=text, command=command)
+        if shown < len(self._nav_items):
+            self._nav_more.pack(side="left", padx=1)
+
     def _refresh_preview(self):
         entry = self._build_current_entry()
         self._render_preview(self.preview_text, entry)
         self._update_fit_label()
         self._update_rehber_hint()
+        # Kullanım şekli elle yazıldığında ya da doz düğmeleriyle değiştiğinde de doz aşımı denetlensin
+        # (eskiden uyarı yalnızca ilaç seçilirken hesaplanıyordu).
+        if hasattr(self, "instructions_text"):
+            self._update_safety_warnings()
 
     def _render_preview(self, widget, entry: LabelEntry):
         widget.configure(state="normal")

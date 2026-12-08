@@ -9,6 +9,7 @@ const { sadelestir } = require('../ilacBilgi');
 
 const router = express.Router();
 const TARIH = require('../zaman').GUN_DENETIMI;
+const { EN_BUYUK_ADET } = require('../sabitler').URUN_SINIRLARI;
 
 function yuvarla(n) {
   return Math.round(n * 100) / 100;
@@ -265,8 +266,9 @@ router.post('/', (req, res) => {
     const adet = Number(k.adet);
     const mf = Number(k.mf || 0);
     const alis = Number(k.alis_fiyati);
-    if (!Number.isInteger(adet) || adet < 0 || (!adet && !mf)) return res.status(400).json({ error: `${ilac.ad}: adet geçersiz` });
-    if (!Number.isInteger(mf) || mf < 0) return res.status(400).json({ error: `${ilac.ad}: mal fazlası geçersiz` });
+    // Ust sinir: adet kutusuna barkod okutulursa (13 haneli sayi) stok trilyonlara cikmasin
+    if (!Number.isInteger(adet) || adet < 0 || adet > EN_BUYUK_ADET || (!adet && !mf)) return res.status(400).json({ error: `${ilac.ad}: adet geçersiz (en fazla ${EN_BUYUK_ADET.toLocaleString('tr-TR')})` });
+    if (!Number.isInteger(mf) || mf < 0 || mf > EN_BUYUK_ADET) return res.status(400).json({ error: `${ilac.ad}: mal fazlası geçersiz` });
     if (!Number.isFinite(alis) || alis < 0 || alis > 1e7) return res.status(400).json({ error: `${ilac.ad}: alış fiyatı geçersiz` });
     if (k.skt && !TARIH.test(k.skt)) return res.status(400).json({ error: `${ilac.ad}: SKT geçersiz` });
     // Karekodlu kutular: seri no urunle eslesmeli, zaten stokta olan kutu tekrar girilemez
