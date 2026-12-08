@@ -2,6 +2,8 @@
 chcp 65001 >nul
 title Eczam Güncelle
 cd /d "%~dp0.."
+rem Kurulum sihirbazıyla kurulduysa (git klasörü yok) güncelleme yeni kurulum dosyasıyla yapılır.
+if not exist ".git" goto sihirbaz
 echo === Eczam güncelleniyor ===
 echo.
 echo 1/4 Sunucu durduruluyor...
@@ -57,3 +59,13 @@ echo Veritabanınız korunuyor; program eski sürümle açılıyor.
 call "%~dp0eczam-baslat.bat"
 pause
 exit /b 1
+
+:sihirbaz
+echo Eczam bu bilgisayara kurulum sihirbazıyla kurulmuş.
+echo.
+echo Güncellemek için açılan sayfadan yeni Eczam-Kurulum.exe dosyasını indirip çalıştırın.
+echo Üzerine kurulur; veritabanınız, yedekleriniz ve ayarlarınız korunur.
+echo.
+start "" https://github.com/Bluetwinklez/eczane-etiket/releases/latest
+pause
+exit /b 0

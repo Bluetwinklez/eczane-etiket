@@ -26,21 +26,17 @@ a = Analysis(
 )
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    a.binaries,
-    a.zipfiles,
-    a.datas,
-    [],
+# Kurulum sihirbazı için klasör biçimi (ECZANE_ETIKET_KLASOR=1): tek dosyalı sürüm her açılışta
+# kendini geçici klasöre açtığı için yavaş başlar; kurulu programda dosyalar zaten diskte durur.
+import os
+
+KLASOR_BICIMI = os.environ.get('ECZANE_ETIKET_KLASOR') == '1'
+ORTAK = dict(
     name='EczaneEtiket',
     icon='eczane_etiket/icons/app_icon.ico',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
-    upx_exclude=[],
-    runtime_tmpdir=None,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -48,3 +44,20 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
 )
+
+if KLASOR_BICIMI:
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, upx=False, **ORTAK)
+    coll = COLLECT(exe, a.binaries, a.zipfiles, a.datas, strip=False, upx=False, name='EczaneEtiket')
+else:
+    exe = EXE(
+        pyz,
+        a.scripts,
+        a.binaries,
+        a.zipfiles,
+        a.datas,
+        [],
+        upx=True,
+        upx_exclude=[],
+        runtime_tmpdir=None,
+        **ORTAK,
+    )

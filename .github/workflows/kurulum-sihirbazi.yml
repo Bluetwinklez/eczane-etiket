@@ -1,0 +1,124 @@
+# Eczam-Kurulum.exe: tek dosyalık kurulum sihirbazı (Eczam paneli + gömülü Node.js + Eczane Etiket).
+# Derlenen dosya aynı makinede gerçekten kurulup denenir (kurulum\sihirbaz\deneme.ps1).
+name: Kurulum Sihirbazi
+
+on:
+  push:
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "kurulum/**"
+      - "eczane_etiket.spec"
+      - "run_app.py"
+      - "requirements*.txt"
+      - "web/package.json"
+      - "web/package-lock.json"
+      - "web/server/surum.js"
+      - "web/server/index.js"
+      - ".github/workflows/kurulum-sihirbazi.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kurulum-sihirbazi-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  derle:
+    name: Eczam-Kurulum.exe (derle ve dene)
+    runs-on: windows-latest
+    timeout-minutes: 40
+
+    steps:
+    - name: Check out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # Erisim anahtari .git klasorunde kalmasin (hicbir adim git push yapmiyor)
+        persist-credentials: false
+
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "24.x"
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+
+    - name: Set up Python 3.12
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.12"
+        cache: pip
+
+    - name: Python paketleri
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt -r requirements-dev.txt
+
+    - name: Paketi hazirla
+      shell: pwsh
+      run: ./kurulum/sihirbaz/paket-hazirla.ps1
+
+    - name: Inno Setup ile derle
+      shell: pwsh
+      run: |
+        $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+        if (-not (Test-Path $iscc)) {
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup kurulamadi' }
+        }
+        $gun = (Get-Date).ToUniversalTime()
+        $surum = '{0}.{1}.{2}' -f $gun.Year, $gun.Month, $gun.Day
+        & $iscc "/DSurum=$surum" "/DSurumSayi=$surum.${{ github.run_number }}" kurulum\sihirbaz\eczam.iss
+        if ($LASTEXITCODE -ne 0) { throw 'Inno Setup derlemesi basarisiz' }
+        $dosya = Get-Item cikti\Eczam-Kurulum.exe
+        $ozet = (Get-FileHash -Algorithm SHA256 $dosya).Hash.ToLower()
+        "$ozet  Eczam-Kurulum.exe" | Set-Content -Encoding ascii cikti\Eczam-Kurulum.exe.sha256
+        "Eczam-Kurulum.exe: {0:N1} MB, SHA-256 {1}" -f ($dosya.Length / 1MB), $ozet | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+    - name: Kurulumu gercekten dene (kur, ac, uzerine kur, kaldir, veri tasi)
+      shell: pwsh
+      run: ./kurulum/sihirbaz/deneme.ps1 -Kurulum cikti\Eczam-Kurulum.exe
+
+    - name: Kurulum gunluklerini yukle (hata olursa)
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: kurulum-gunlukleri
+        path: ${{ runner.temp }}/kurulum-*.log
+        if-no-files-found: ignore
+
+    - name: Kurulum dosyasini yukle
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: Eczam-Kurulum
+        path: |
+          cikti/Eczam-Kurulum.exe
+          cikti/Eczam-Kurulum.exe.sha256
+        if-no-files-found: error
+
+  yayinla:
+    name: Surume ekle
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: derle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+    - name: Kurulum dosyasini surum sayfasina ekle
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        ETIKET: ${{ github.ref_name }}
+      run: |
+        gh run download "${{ github.run_id }}" -n Eczam-Kurulum -D cikti
+        # Surum sayfasini release.yml de olusturur; hangisi once biterse o olusturur
+        for deneme in 1 2 3 4 5 6; do
+          if gh release view "$ETIKET" >/dev/null 2>&1; then break; fi
+          gh release create "$ETIKET" --generate-notes >/dev/null 2>&1 && break
+          sleep 10
+        done
+        gh release upload "$ETIKET" cikti/Eczam-Kurulum.exe cikti/Eczam-Kurulum.exe.sha256 --clobber

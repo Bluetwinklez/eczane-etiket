@@ -1,7 +1,7 @@
 (function () {
   const DURUM_METNI = {
     guncel: ['Program güncel', 'ok'],
-    yeni_surum_var: ['Yeni sürüm var: masaüstündeki “Eczam Güncelle” kısayoluna çift tıklayın', 'warn'],
+    yeni_surum_var: ['Yeni sürüm var: “Eczam Güncelle” kısayolunu açın (masaüstünde ya da Başlat menüsünde)', 'warn'],
     kontrol_edilemedi: ['Güncelleme kontrol edilemedi', 'muted'],
     bilinmiyor: ['Güncelleme durumu bilinmiyor', 'muted']
   };
