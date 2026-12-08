@@ -1425,7 +1425,8 @@ db.exec(`
     zaman TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
-{
+// Eksik hazir kurallari ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir
+function baslangicReceteKurallari() {
   const ekle = db.prepare(
     `INSERT OR IGNORE INTO recete_kurallari (kod, ad, anahtar, rapor_gerekli, branslar, icd, max_gunluk_doz, doz_birimi, aciklama, kaynak)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'baslangic')`
@@ -1434,5 +1435,6 @@ db.exec(`
     ekle.run(k.kod, k.ad, k.anahtar, k.rapor_gerekli || 0, k.branslar || null, k.icd || null, k.max_gunluk_doz ?? null, k.doz_birimi || null, k.aciklama || null);
   }
 }
+baslangicReceteKurallari();
 
-module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
+module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, baslangicReceteKurallari, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };

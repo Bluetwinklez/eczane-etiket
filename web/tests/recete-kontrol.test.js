@@ -308,3 +308,19 @@ test('kotu girdiler 400 verir, 500 vermez', async () => {
   assert.equal((await eczaci.post(`/api/recete-kontrol/${kayit.id}/not`, { metin: '' })).status, 400);
   assert.equal((await eczaci.post(`/api/recete-kontrol/${kayit.id}/not`, { metin: 'x'.repeat(1001) })).status, 400);
 });
+
+test('yedek: recete kontrol kayitlari ve kurallari yedege girer; kurali olmayan eski yedekte hazir kurallar geri gelir', () => {
+  const { yedekVerisi, geriYukle, TABLO_SIRASI } = require('../server/yedek');
+  for (const t of ['recete_kurallari', 'recete_kontrolleri', 'recete_kontrol_notlari']) assert.ok(TABLO_SIRASI.includes(t), t);
+  const v = yedekVerisi();
+  const tablolar = v.tablolar || v;
+  assert.ok(tablolar.recete_kurallari.length >= RK.BASLANGIC_KURALLARI.length);
+  const eski = { ...tablolar };
+  delete eski.recete_kurallari;
+  delete eski.recete_kontrolleri;
+  delete eski.recete_kontrol_notlari;
+  geriYukle(eski, null);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM recete_kurallari WHERE kaynak = 'baslangic'").get().n, RK.BASLANGIC_KURALLARI.length);
+  geriYukle(tablolar, null);
+  assert.ok(db.prepare('SELECT COUNT(*) AS n FROM recete_kontrolleri').get().n > 0);
+});
