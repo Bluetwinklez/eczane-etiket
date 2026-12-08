@@ -106,3 +106,31 @@ def test_medula_headers_and_footers_skipped():
 
 
 
+
+
+def test_bos_ve_harfsiz_satirlar_ilac_sayilmaz():
+    # Yalnizca sira no, taninmayan barkod, cizgi ve tutar satirlari bos adli ilac uretmemeli
+    text = "1.\n2)\n3-\n8699999999999\n--------\n=====\n123\n45,6\n1- PAROL 500 MG 20 TABLET 3x1"
+    result = prescription_parser.parse_prescription_text(text, DRUGS)
+    assert len(result) == 1
+    assert result[0].matched_drug is not None and result[0].drug_name.startswith("PAROL")
+
+
+def test_bilinen_barkod_tek_basina_ilac_olur():
+    bc = next(d["barcode"] for d in DRUGS if d.get("barcode"))
+    result = prescription_parser.parse_prescription_text(bc, DRUGS)
+    assert len(result) == 1 and result[0].matched_drug is not None
+
+
+def test_gorunmez_karakterler_temizlenir_ve_eslesme_bozulmaz():
+    text = "﻿‮PAROL 500 MG 20 TABLET\x00 - 3x1"
+    result = prescription_parser.parse_prescription_text(text, DRUGS)
+    assert len(result) == 1
+    assert result[0].matched_drug is not None
+    assert "﻿" not in result[0].raw_line and "‮" not in result[0].raw_line and "\x00" not in result[0].raw_line
+
+
+def test_turkce_buyuk_i_ile_eslesir():
+    drugs = [{"name": "İBUFEN 400 MG"}, {"name": "IŞIKLI DENEME"}]
+    assert prescription_parser.parse_prescription_text("ibufen 400 mg 2x1", drugs)[0].matched_drug["name"] == "İBUFEN 400 MG"
+    assert prescription_parser.parse_prescription_text("işıklı deneme", drugs)[0].matched_drug["name"] == "IŞIKLI DENEME"

@@ -144,6 +144,14 @@ router.post('/', express.json({ limit: '30mb' }), (req, res) => {
   res.status(201).json({ id, durum: yz ? 'okunuyor' : 'bekliyor', qr: Boolean(qr) });
 });
 
+// ---- Fotografi ya da XML'i olmayan fatura: bos acilir, satirlar elle girilir ----
+router.post('/elle', (req, res) => {
+  const id = Number(
+    db.prepare("INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum) VALUES (?, ?, 'elle', 'bekliyor')").run(req.user.sube_id, req.user.id).lastInsertRowid
+  );
+  res.status(201).json({ id, durum: 'bekliyor' });
+});
+
 // ---- e-Fatura / e-Arsiv XML (ya da zip) yukleme: birebir dogru veri ----
 function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = false }) {
   let f;

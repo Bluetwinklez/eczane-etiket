@@ -26,6 +26,58 @@
     return c.toDataURL('image/jpeg', 0.85);
   }
 
+  // PDF faturanin sayfalari tarayicida JPEG'e cevrilir (en fazla `enFazla` sayfa); boylece goruntuleyici,
+  // kucuk resim ve yapay zeka okumasi fotografla ayni yoldan gider.
+  let pdfKutuphanesi = null;
+  async function pdfSayfalari(dosya, enFazla) {
+    if (!pdfKutuphanesi) {
+      pdfKutuphanesi = await import(new URL('pdf/pdf.min.mjs', location.href).href);
+      pdfKutuphanesi.GlobalWorkerOptions.workerSrc = new URL('pdf/pdf.worker.min.mjs', location.href).href;
+    }
+    const belge = await pdfKutuphanesi.getDocument({ data: new Uint8Array(await dosya.arrayBuffer()), isEvalSupported: false }).promise;
+    const sayfalar = [];
+    try {
+      for (let n = 1; n <= Math.min(belge.numPages, enFazla); n++) {
+        const sayfa = await belge.getPage(n);
+        const ham = sayfa.getViewport({ scale: 1 });
+        const viewport = sayfa.getViewport({ scale: Math.min(3, 1800 / Math.max(ham.width, ham.height)) });
+        const c = document.createElement('canvas');
+        c.width = Math.round(viewport.width);
+        c.height = Math.round(viewport.height);
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, c.width, c.height);
+        await sayfa.render({ canvasContext: g, viewport }).promise;
+        sayfalar.push(c.toDataURL('image/jpeg', 0.85));
+      }
+      return { sayfalar, toplam: belge.numPages };
+    } finally {
+      belge.destroy();
+    }
+  }
+
+  // Yukleme ilerlemesi gosterilebilsin diye XMLHttpRequest (fetch yukleme ilerlemesi vermez)
+  function ilerlemeliGonder(url, govde, ilerleme) {
+    return new Promise((coz, reddet) => {
+      const x = new XMLHttpRequest();
+      x.open('POST', url);
+      x.setRequestHeader('Content-Type', 'application/json');
+      x.upload.onprogress = (e) => e.lengthComputable && ilerleme(e.loaded / e.total);
+      x.onload = () => {
+        let d = null;
+        try {
+          d = JSON.parse(x.responseText);
+        } catch {
+          /* bos yanit */
+        }
+        if (x.status >= 200 && x.status < 300) coz(d);
+        else reddet(new Error((d && d.error) || 'Fatura gönderilemedi'));
+      };
+      x.onerror = () => reddet(new Error('Sunucuya ulaşılamıyor; bağlantıyı kontrol edin'));
+      x.send(JSON.stringify(govde));
+    });
+  }
+
   let yoklama = null;
   function yoklamayiKur(container, fn) {
     clearTimeout(yoklama);
@@ -238,10 +290,12 @@
           <div style="flex:1;min-width:160px"><label for="fa-q">Ara</label><input id="fa-q" placeholder="Tedarikçi, fatura no, VKN, ürün ya da barkod" value="${UI.esc(f.q || '')}" /></div>
           <a class="dugme" id="fa-excel" href="/api/faturalar/excel?${qs}" download>⬇ Excel'e aktar</a>
           <a class="dugme secondary" id="fa-csv" href="/api/faturalar/csv?${qs}" download title="Kalemler, tek dosya">CSV</a>
-          <label class="dugme secondary">Fotoğraf yükle<input id="fa-foto" type="file" accept="image/*" multiple hidden /></label>
+          <label class="dugme secondary">Fotoğraf / PDF yükle<input id="fa-foto" type="file" accept="image/*,application/pdf,.pdf" multiple hidden /></label>
+          <button class="secondary" type="button" id="fa-elle">✍️ Elle fatura gir</button>
           <button class="secondary" type="button" id="fa-depodan">${WebDil.t('Depodan fatura al')}</button>
           <label class="dugme secondary">e-Fatura XML<input id="fa-xml" type="file" accept=".xml,.zip,application/xml,text/xml,application/zip" hidden /></label>
         </div>
+        <div id="fa-yukleme" role="status" hidden><div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><progress max="1" style="flex:1" aria-label="Yükleme"></progress><span class="form-ipucu"></span></div></div>
         ${yzUyarisi(o)}
         <div class="kpi-satir" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px">
           ${kart('Fatura', o.adet)}
@@ -261,7 +315,7 @@
                 .map(
                   (x) => `<tr class="tiklanir" data-id="${x.id}" style="cursor:pointer">
                     <td class="fa-kucuk">${x.sayfa_sayisi > 0
-                      ? `<button type="button" class="fa-kucuk-resim" data-gor="${x.id}" title="Faturayı büyük aç"><img loading="lazy" src="/api/faturalar/${x.id}/sayfa/1" alt="${UI.esc((x.tedarikci_ad || 'Fatura') + ' ' + (x.fatura_no || ''))} küçük resim" /></button>`
+                      ? `<button type="button" class="fa-kucuk-resim secondary" data-gor="${x.id}" title="Faturayı büyük aç"><img loading="lazy" src="/api/faturalar/${x.id}/sayfa/1" alt="${UI.esc((x.tedarikci_ad || 'Fatura') + ' ' + (x.fatura_no || ''))} küçük resim" /></button>`
                       : `<span class="fa-kucuk-yok" title="${x.kaynak === 'xml' ? 'e-Fatura (görüntü yok)' : 'Görüntü yok'}">${x.kaynak === 'xml' ? '🧾' : '—'}</span>`}</td>
                     <td>${UI.esc(x.tarih || x.olusturma.slice(0, 10))}<br><small class="form-ipucu">${KAYNAK[x.kaynak] || ''}${x.okuyan === 'depo' ? ' · ' + WebDil.t('Depodan gelen') : ''}${x.klasorden ? ' · <span class="badge muted">Klasörden gelen</span>' : ''}${x.sayfa_sayisi > 1 ? ` · ${x.sayfa_sayisi} sayfa` : ''}</small></td>
                     <td>${UI.esc(x.tedarikci_ad || '—')}</td><td>${UI.esc(x.fatura_no || '—')}</td>
@@ -316,23 +370,60 @@
       })
     );
     async function fotoGonder(dosyalar) {
-      const resimler = [...dosyalar].filter((d) => /^image\//.test(d.type));
-      if (!resimler.length) {
-        UI.toast('Yalnızca fotoğraf (JPEG, PNG, WebP) gönderilebilir. PDF faturayı e-Fatura XML olarak ya da fotoğrafını çekerek ekleyin.', 'error');
+      const secilen = [...dosyalar].filter((d) => /^image\//.test(d.type) || d.type === 'application/pdf' || /\.pdf$/i.test(d.name));
+      if (!secilen.length) {
+        UI.toast('Yalnızca fotoğraf (JPEG, PNG, WebP) ya da PDF gönderilebilir. e-Fatura için "e-Fatura XML" düğmesini kullanın.', 'error');
         return;
       }
-      if (resimler.length > 6) UI.toast('Bir faturada en fazla 6 sayfa olabilir; ilk 6 fotoğraf gönderildi.');
+      const durum = container.querySelector('#fa-yukleme');
+      const cubuk = durum.querySelector('progress');
+      const yazi = durum.querySelector('span');
+      const goster = (metin, oran) => {
+        durum.hidden = false;
+        yazi.textContent = metin;
+        if (oran == null) cubuk.removeAttribute('value');
+        else cubuk.value = oran;
+      };
       try {
-        UI.toast(`Fatura gönderiliyor (${Math.min(6, resimler.length)} sayfa)…`);
-        const sayfalar = await Promise.all(resimler.slice(0, 6).map(kucult));
-        const r = await Api.post('/api/faturalar', { sayfalar });
+        const sayfalar = [];
+        let fazla = false;
+        for (const d of secilen) {
+          const kalan = 6 - sayfalar.length;
+          if (kalan <= 0) {
+            fazla = true;
+            break;
+          }
+          if (/^image\//.test(d.type)) {
+            goster(`Fotoğraf hazırlanıyor: ${d.name}`, null);
+            sayfalar.push(await kucult(d));
+          } else {
+            goster(`PDF sayfaları hazırlanıyor: ${d.name}`, null);
+            const p = await pdfSayfalari(d, kalan);
+            sayfalar.push(...p.sayfalar);
+            if (p.toplam > p.sayfalar.length) fazla = true;
+          }
+        }
+        if (fazla) UI.toast('Bir faturada en fazla 6 sayfa olabilir; ilk 6 sayfa gönderildi.');
+        goster(`Gönderiliyor (${sayfalar.length} sayfa)… %0`, 0);
+        const r = await ilerlemeliGonder('/api/faturalar', { sayfalar }, (o) => goster(`Gönderiliyor (${sayfalar.length} sayfa)… %${Math.round(o * 100)}`, o));
         view.acik = r.id;
+        view.render(view.kok || container);
+      } catch (err) {
+        durum.hidden = true;
+        UI.toast(/PDF|Invalid|password/i.test(err.name + err.message) && !/gönderil|Sunucu/.test(err.message) ? 'PDF açılamadı (bozuk ya da şifreli olabilir).' : err.message, 'error');
+      }
+    }
+    container.querySelector('#fa-foto').addEventListener('change', (e) => fotoGonder(e.target.files));
+    container.querySelector('#fa-elle').addEventListener('click', async () => {
+      try {
+        const r = await Api.post('/api/faturalar/elle', {});
+        view.acik = r.id;
+        view.elleBasla = true;
         view.render(view.kok || container);
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    }
-    container.querySelector('#fa-foto').addEventListener('change', (e) => fotoGonder(e.target.files));
+    });
     // Surukle-birak: fotograflar tek fatura (cok sayfali) olarak gonderilir
     const birakma = container.querySelector('#fa-liste-kart');
     birakma.addEventListener('dragover', (e) => {
@@ -412,10 +503,13 @@
       </div>
       ${f.durum === 'okunuyor' ? '<div class="card" style="margin-bottom:12px">⏳ Yapay zeka faturayı okuyor; sayfa birkaç saniyede kendini yenileyecek.</div>' : ''}
       ${f.hata ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--danger)">${UI.esc(f.hata)}</div>` : ''}
+      ${!f.kalemler.length && f.durum !== 'okunuyor' && !f.mal_kabul_id ? `<div class="card" id="fa-elle-kart" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <span style="flex:1;min-width:200px">${f.kaynak === 'elle' ? 'Bu fatura elle giriliyor.' : 'Bu faturanın satırları okunamadı ya da henüz okunmadı.'} Tedarikçi, fatura no ve tutarları yazıp satırları tek tek girebilirsiniz.</span>
+        <button type="button" id="fa-elle-gir">✍️ Satırları elle gir</button></div>` : ''}
       ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
       <div style="display:grid;grid-template-columns:${sayfalar.length ? 'minmax(240px,380px) 1fr' : '1fr'};gap:14px;align-items:start" class="fa-izgara">
-        ${sayfalar.length ? `<div class="card" style="position:sticky;top:12px;max-height:85vh;overflow:auto;padding:8px"><div class="form-ipucu" style="margin:0 0 6px">Resme tıklayınca büyür; yakınlaştırıp döndürebilirsiniz.</div>${sayfalar.map((u, i) => `<button type="button" class="fa-sayfa-resim" data-sayfa="${i + 1}" title="Sayfa ${i + 1} — büyük aç"><img src="${u}" alt="Fatura sayfa ${i + 1}" loading="lazy" /></button>`).join('')}</div>` : ''}
+        ${sayfalar.length ? `<div class="card" style="position:sticky;top:12px;max-height:85vh;overflow:auto;padding:8px"><div class="form-ipucu" style="margin:0 0 6px">Resme tıklayınca büyür; yakınlaştırıp döndürebilirsiniz.</div>${sayfalar.map((u, i) => `<button type="button" class="fa-sayfa-resim secondary" data-sayfa="${i + 1}" title="Sayfa ${i + 1} — büyük aç"><img src="${u}" alt="Fatura sayfa ${i + 1}" loading="lazy" /></button>`).join('')}</div>` : ''}
         <form id="fa-form" class="card" style="min-width:0">
           <div class="form-grid">
             ${alan('tedarikci_ad', 'Tedarikçi', 'text', 'maxlength="200"')}
@@ -473,6 +567,16 @@
       govde.insertAdjacentHTML('beforeend', satirHtml({}));
       govde.lastElementChild.querySelector('input').focus();
     });
+    const elleGir = () => {
+      container.querySelector('#fa-elle-kart')?.remove();
+      if (!govde.querySelector('tr')) form.querySelector('#fa-ekle').click();
+      form.elements.tedarikci_ad.focus();
+    };
+    container.querySelector('#fa-elle-gir')?.addEventListener('click', elleGir);
+    if (view.elleBasla) {
+      view.elleBasla = false;
+      elleGir();
+    }
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const v = Object.fromEntries(new FormData(form));

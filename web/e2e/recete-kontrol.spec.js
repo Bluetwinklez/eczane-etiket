@@ -74,6 +74,24 @@ test('recete kontrol ekrani uctan uca', async ({ page, eczam }) => {
   await expect(sonuc).toContainText('henüz ilaç girilmedi');
   await expect(page.locator('#rk-form-baslik')).toContainText('düzenle');
 
+  // Toplu kontrol: tumunu sec → secilenleri kontrol et; bekleyenler "ilaci girilmemis" sayilir
+  await page.locator('[data-suz=""]').click();
+  await expect(page.locator('#rk-liste tr[data-id]')).toHaveCount(3);
+  await expect(page.locator('#rk-toplu')).toBeDisabled();
+  await page.locator('#rk-hepsi').check();
+  await expect(page.locator('#rk-secim-sayi')).toHaveText('3');
+  await page.locator('#rk-atla').uncheck();
+  await page.locator('#rk-toplu').click();
+  await expect(page.locator('.toast').last()).toContainText('1 reçete kontrol edildi, 2 reçetenin ilacı girilmemiş');
+
+  // Ana sayfa (gosterge gorunumu) Yapilacaklar: bu ayki recete kontrol satiri
+  await page.goto(eczam.base + '/#anasayfa');
+  const satir = page.locator('.gst-recete');
+  await expect(satir).toContainText('Bakılacak reçete: 2'); // hatali olan "kendim kontrol ettim" ile isaretli
+  await expect(satir).toContainText('3 reçete · 1 hatalı');
+  await satir.locator('a[href="#recete-kontrol"]').click();
+  await expect(page.locator('#rk-sayaclar')).toBeVisible();
+
   // Kurallar: hazir kural "dogrulanmadi" rozetiyle gorunur; kapatilip acilir
   await page.getByText('Kurallar ve genel kontroller').click();
   const kurallar = page.locator('#rk-kurallar');

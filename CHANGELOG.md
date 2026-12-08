@@ -5,6 +5,10 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.3]
+
+- **Hızlı Yapıştır (reçete metni):** yalnızca sıra numarası ("1.", "2)"), listede olmayan bir barkod, çizgi ya da tutar olan satırlar artık adı boş ilaç olarak listeye düşmüyor. Medula'dan ya da başka yerden kopyalanan metindeki görünmez karakterler (BOM, yön işaretleri) temizleniyor; bu yüzden eşleşmeyen ilaçlar artık eşleşiyor ve etikete görünmez karakter gitmiyor. İlaç eşleştirmesi Türkçe harf kuralıyla yapılıyor.
+
 ## [1.14.2]
 
 - **Etikette Türkçe büyük harf:** kullanım şekli, tanı şeridi ve eczane adı büyütülürken "i" harfi noktasız basılıyordu ("GÜNDE IKI KEZ", "ENFEKSIYONU", "ŞIFA ECZANESI"). Artık "GÜNDE İKİ KEZ", "ENFEKSİYONU", "ŞİFA ECZANESİ". Önizleme, teslim fişi, gün sonu özeti ve hasta mesajı da düzeldi. Etiket dili İngilizce ya da Almanca seçilmişse o dilin kuralı uygulanır.

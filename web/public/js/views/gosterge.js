@@ -215,13 +215,21 @@
   async function render(container) {
     container.innerHTML = '<div class="gst gst-yukleniyor"><div class="gst-donen" role="status" aria-label="Yükleniyor"></div></div>';
     const yonetici = CURRENT_USER.rol === 'admin' || CURRENT_USER.rol === 'eczaci';
-    const [ozet, uyarilar, gorevler, hedef, ekip] = await Promise.all([
+    const [ozet, uyarilar, gorevler, hedef, ekip, recete] = await Promise.all([
       Api.get('/api/satislar/panel-ozet'),
       Api.get('/api/ilaclar/uyarilar').catch(() => ({ kritik_stok: [], skt_yaklasan: [] })),
       Api.get('/api/gorevler?durum=bekliyor').catch(() => []),
       Api.get('/api/hedefler/aktif').catch(() => null),
-      Api.get('/api/vardiyalar/bugun').catch(() => [])
+      Api.get('/api/vardiyalar/bugun').catch(() => []),
+      Api.get('/api/recete-kontrol/ozet').catch(() => null)
     ]);
+    // Bu ayki recete kontrolu: bekleyen ve hatali/incele olup henuz elle bakilmayan receteler
+    const receteSatiri =
+      recete && recete.toplam
+        ? `<li class="gst-recete"><span class="gst-gorev-ikon ${recete.bekleyen + recete.bakilacak ? 'yuksek' : ''}" aria-hidden="true">℞</span>
+          <div><small>Reçete kontrol · bu ay</small><b><a href="#recete-kontrol">Bakılacak reçete: ${recete.bekleyen + recete.bakilacak}</a></b>
+          <span>${recete.toplam} reçete · ${recete.hatali} hatalı · ${recete.incele} incele · ${recete.bekleyen} bekliyor</span></div></li>`
+        : '';
 
     const g = ozet.gunluk;
     const bugun = g[g.length - 1];
@@ -337,7 +345,7 @@
         </div>
         <div class="gst-bolum-baslik"><h3>Yapılacaklar</h3><a href="#gorevler">tümü</a></div>
         <ul class="gst-gorevler">
-          ${
+          ${receteSatiri}${
             gorevler.length
               ? gorevler
                   .slice(0, 4)

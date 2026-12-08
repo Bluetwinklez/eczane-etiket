@@ -24,6 +24,13 @@ const OCR_DOSYALARI = {
   '/ocr/dil/tur.traineddata.gz': path.join(ocrDil, '4.0.0_best_int', 'tur.traineddata.gz')
 };
 
+// PDF faturalar tarayicida resme cevrilir (pdf.js); yalnizca tarayici derlemesi sunulur
+const pdfKutuphane = path.dirname(require.resolve('pdfjs-dist/package.json'));
+const PDF_DOSYALARI = {
+  '/pdf/pdf.min.mjs': path.join(pdfKutuphane, 'build', 'pdf.min.mjs'),
+  '/pdf/pdf.worker.min.mjs': path.join(pdfKutuphane, 'build', 'pdf.worker.min.mjs')
+};
+
 function dosyalar(klasor) {
   return fs.readdirSync(klasor, { withFileTypes: true }).flatMap((d) => {
     const yol = path.join(klasor, d.name);
@@ -58,6 +65,13 @@ function statikSunucu() {
 
   for (const [adres, dosya] of Object.entries(OCR_DOSYALARI)) {
     router.get(adres, (req, res, next) => {
+      res.sendFile(dosya, { maxAge: '7d' }, (err) => { if (err) next(err); });
+    });
+  }
+  for (const [adres, dosya] of Object.entries(PDF_DOSYALARI)) {
+    router.get(adres, (req, res, next) => {
+      // Modul betigi: tarayici yalnizca JavaScript turuyle yukler
+      res.type('text/javascript');
       res.sendFile(dosya, { maxAge: '7d' }, (err) => { if (err) next(err); });
     });
   }

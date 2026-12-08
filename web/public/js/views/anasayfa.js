@@ -298,7 +298,7 @@ const AnaSayfaView = (() => {
     const buAy = UI.bugun().slice(0, 7);
     const yoneticiMi = CURRENT_USER.rol === 'admin' || CURRENT_USER.rol === 'eczaci';
 
-    const [ozet, uyarilar, gorevler, nobetler, siparisler, hedef, ekip, duyurular, oneri] = await Promise.all([
+    const [ozet, uyarilar, gorevler, nobetler, siparisler, hedef, ekip, duyurular, oneri, receteOzet] = await Promise.all([
       Api.get('/api/satislar/panel-ozet'),
       Api.get('/api/ilaclar/uyarilar'),
       Api.get('/api/gorevler?durum=bekliyor'),
@@ -307,7 +307,8 @@ const AnaSayfaView = (() => {
       Api.get('/api/hedefler/aktif').catch(() => null),
       Api.get('/api/vardiyalar/bugun').catch(() => []),
       Api.get('/api/sistem/duyurular').catch(() => []),
-      Api.get('/api/oneriler').catch(() => null)
+      Api.get('/api/oneriler').catch(() => null),
+      Api.get('/api/recete-kontrol/ozet').catch(() => null)
     ]);
 
     const g = ozet.gunluk;
@@ -347,6 +348,10 @@ const AnaSayfaView = (() => {
 
     const bekleyen = [
       { ikon: 'gorevler', ad: 'Bekleyen görev', sayi: gorevler.length, link: '#gorevler', alt: gorevler[0] ? gorevler[0].baslik : 'Hepsi tamam' },
+      ...(receteOzet && receteOzet.toplam
+        ? [{ ikon: 'recete-kontrol', ad: 'Bakılacak reçete (bu ay)', sayi: receteOzet.bekleyen + receteOzet.bakilacak, link: '#recete-kontrol',
+            alt: `${receteOzet.toplam} reçete · ${receteOzet.hatali} hatalı · ${receteOzet.incele} incele · ${receteOzet.bekleyen} bekliyor` }]
+        : []),
       { ikon: 'nobetler', ad: 'Bu ayki nöbet', sayi: nobetler.length, link: '#nobetler', alt: nobetler[0] ? 'İlki: ' + nobetler[0].tarih : 'Kayıt yok' },
       ...(yoneticiMi
         ? [{ ikon: 'siparisler', ad: 'Bekleyen sipariş', sayi: siparisler.length, link: '#siparisler', alt: siparisler[0] ? '#' + siparisler[0].id + ' ' + (siparisler[0].tedarikci_adi || '') : 'Sipariş yok' }]
