@@ -1,3 +1,4 @@
+/* global NAV, TITLES, menuIcinRolUygunMu, location, document, window -- page.evaluate icindeki kod tarayicida calisir */
 // Butun sayfalar uc rolle tek tek acilir: sunucu hatasi, tarayici hatasi, "undefined" / "NaN" gibi
 // bozuk yazi ve yatay tasma aranir. ECZAM_TARAMA_KLASORU verilirse her sayfanin goruntusu kaydedilir.
 const { join } = require('node:path');

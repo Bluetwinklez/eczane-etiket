@@ -257,6 +257,8 @@ def test_ayarlar_penceresi_sekmeleri_ve_kapat_dugmesi(app_olusturucu):
     try:
         pencere = admin_panel.open_admin_panel(app)
         app.update()
+        # Başlık "Eczane Yönetim" idi; eczane programıyla karışıyordu
+        assert pencere.title() == "Etiket Programı Ayarları"
         defter = pencere.notebook
         adlar = [defter.tab(i, "text") for i in range(defter.index("end"))]
         assert len(adlar) == 10

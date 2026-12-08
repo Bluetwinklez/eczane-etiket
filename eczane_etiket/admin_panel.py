@@ -15,7 +15,7 @@ from .profiles import LABEL_TEMPLATES
 
 def open_admin_panel(parent, on_close=None):
     win = tk.Toplevel(parent)
-    win.title("Eczane Yönetim & Admin Paneli")
+    win.title("Etiket Programı Ayarları")
     # Pencere ekrana göre boyutlanır: geniş ekranda sekme adları ve tablolar rahat sığar,
     # küçük ekranda pencere ekranın dışına taşmaz.
     genislik = max(880, min(1180, win.winfo_screenwidth() - 40))
@@ -26,7 +26,7 @@ def open_admin_panel(parent, on_close=None):
 
     header = ttk.Frame(win, style="Header.TFrame", padding=(16, 10))
     header.pack(fill="x")
-    ttk.Label(header, text="⚙️ Eczane Yönetim ve Ayarlar", style="HeaderTitle.TLabel").pack(side="left")
+    ttk.Label(header, text="⚙️ Etiket Programı Ayarları", style="HeaderTitle.TLabel").pack(side="left")
 
     def _close():
         if on_close:
