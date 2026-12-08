@@ -12,7 +12,7 @@ module.exports = defineConfig({
     launchOptions: process.env.ECZAM_CHROMIUM_PATH ? { executablePath: process.env.ECZAM_CHROMIUM_PATH } : {}
   },
   projects: [
-    { name: 'web', testMatch: ['web.spec.js', 'erisilebilirlik.spec.js', 'tam-tarama.spec.js'], use: { ...devices['Desktop Chrome'] } },
+    { name: 'web', testMatch: ['web.spec.js', 'erisilebilirlik.spec.js', 'tam-tarama.spec.js', 'fatura-goruntuleyici.spec.js'], use: { ...devices['Desktop Chrome'] } },
     { name: 'iPhone 13', testMatch: 'mobil.spec.js', use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' } }
   ]
 });
