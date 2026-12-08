@@ -16,13 +16,28 @@ from .profiles import LABEL_TEMPLATES
 def open_admin_panel(parent, on_close=None):
     win = tk.Toplevel(parent)
     win.title("Eczane Yönetim & Admin Paneli")
-    win.geometry("980x680")
+    # Pencere ekrana göre boyutlanır: geniş ekranda sekme adları ve tablolar rahat sığar,
+    # küçük ekranda pencere ekranın dışına taşmaz.
+    genislik = max(880, min(1180, win.winfo_screenwidth() - 40))
+    yukseklik = max(560, min(780, win.winfo_screenheight() - 90))
+    win.geometry(f"{genislik}x{yukseklik}+20+10")
     win.minsize(880, 560)
     win.configure(bg=theme.BG_APP)
 
     header = ttk.Frame(win, style="Header.TFrame", padding=(16, 10))
     header.pack(fill="x")
     ttk.Label(header, text="⚙️ Eczane Yönetim ve Ayarlar", style="HeaderTitle.TLabel").pack(side="left")
+
+    def _close():
+        if on_close:
+            on_close()
+        win.destroy()
+
+    # Kapat düğmesi sekmelerden önce yerleştirilir: pencere kısa kalsa da görünür kalır.
+    bottom_bar = ttk.Frame(win, padding=(10, 0, 10, 10))
+    bottom_bar.pack(side="bottom", fill="x")
+    ttk.Button(bottom_bar, text="Kapat", command=_close).pack(side="right")
+    win.protocol("WM_DELETE_WINDOW", _close)
 
     notebook = ttk.Notebook(win)
     notebook.pack(fill="both", expand=True, padx=10, pady=10)
@@ -38,15 +53,8 @@ def open_admin_panel(parent, on_close=None):
     _build_api_tab(notebook)
     _build_backup_tab(notebook)
 
-    def _close():
-        if on_close:
-            on_close()
-        win.destroy()
-
-    bottom_bar = ttk.Frame(win, padding=(10, 0, 10, 10))
-    bottom_bar.pack(fill="x")
-    ttk.Button(bottom_bar, text="Kapat", command=_close).pack(side="right")
-    win.protocol("WM_DELETE_WINDOW", _close)
+    win.notebook = notebook
+    return win
 
 
 # ----------------------------------------------------------------------
@@ -79,16 +87,17 @@ def _ask_choice(title, prompt, choices, current=None):
 # 0. Dashboard (Özet Gösterge Paneli) Sekmesi
 # ----------------------------------------------------------------------
 def _build_dashboard_tab(notebook):
-    dash = dashboard.DashboardView(notebook, padding=12)
-    notebook.add(dash, text="📊 Dashboard")
+    # Kaydırılabilir: küçük ekranda alttaki "Dikkat Gerektiren Stoklar" kesilmez
+    kap, _dash = dashboard.scrollable_dashboard(notebook)
+    notebook.add(kap, text="📊 Özet")
 
 
 # ----------------------------------------------------------------------
 # 1. Profiller Sekmesi
 # ----------------------------------------------------------------------
 def _build_profiles_tab(notebook):
-    frame = ttk.Frame(notebook, padding=12)
-    notebook.add(frame, text="🏥 Eczane Profilleri")
+    frame = ttk.Frame(notebook, style="Card.TFrame", padding=12)
+    notebook.add(frame, text="🏥 Profiller")
 
     columns = ("name", "phone", "template", "printer", "theme", "pin", "qr")
     tree = ttk.Treeview(frame, columns=columns, show="headings", height=12)
@@ -194,7 +203,7 @@ def _build_profiles_tab(notebook):
         )
         refresh()
 
-    btns = ttk.Frame(frame)
+    btns = ttk.Frame(frame, style="Card.TFrame")
     btns.pack(fill="x", pady=(8, 0))
     ttk.Button(btns, text="➕ Yeni Ekle", style="Primary.TButton", command=add_profile).pack(side="left", padx=(0, 4))
     ttk.Button(btns, text="✏️ Düzenle", command=edit_profile).pack(side="left", padx=4)
@@ -307,11 +316,11 @@ def _open_profile_dialog(existing_profile: dict = None, on_save=None):
 # 2. İlaç Listesi Sekmesi (Arama ve Düzenleme Eklendi)
 # ----------------------------------------------------------------------
 def _build_drugs_tab(notebook):
-    frame = ttk.Frame(notebook, padding=12)
-    notebook.add(frame, text="💊 İlaç Listesi")
+    frame = ttk.Frame(notebook, style="Card.TFrame", padding=12)
+    notebook.add(frame, text="💊 İlaçlar")
 
     # Arama çubuğu
-    search_frame = ttk.Frame(frame)
+    search_frame = ttk.Frame(frame, style="Card.TFrame")
     search_frame.pack(fill="x", pady=(0, 8))
     ttk.Label(search_frame, text="🔍 İlaç Ara:", style="CardBold.TLabel").pack(side="left")
     search_var = tk.StringVar()
@@ -396,7 +405,7 @@ def _build_drugs_tab(notebook):
             )
         refresh()
 
-    btns = ttk.Frame(frame)
+    btns = ttk.Frame(frame, style="Card.TFrame")
     btns.pack(fill="x", pady=(8, 0))
     ttk.Button(btns, text="➕ Yeni İlaç Ekle", style="Primary.TButton", command=add_drug).pack(side="left", padx=(0, 4))
     ttk.Button(btns, text="✏️ Düzenle", command=edit_drug).pack(side="left", padx=4)
@@ -508,11 +517,11 @@ def _open_drug_dialog(existing_drug: dict = None, on_save=None):
 # 3. Stok / SKT Takip Sekmesi (Düzenleme ve Filtre Eklendi)
 # ----------------------------------------------------------------------
 def _build_stock_tab(notebook):
-    frame = ttk.Frame(notebook, padding=12)
-    notebook.add(frame, text="📦 Stok & SKT Takibi")
+    frame = ttk.Frame(notebook, style="Card.TFrame", padding=12)
+    notebook.add(frame, text="📦 Stok & SKT")
 
     # Üst Filtre Barı
-    filter_bar = ttk.Frame(frame)
+    filter_bar = ttk.Frame(frame, style="Card.TFrame")
     filter_bar.pack(fill="x", pady=(0, 8))
 
     ttk.Label(filter_bar, text="🔍 Ürün Ara:", style="CardBold.TLabel").pack(side="left")
@@ -532,10 +541,10 @@ def _build_stock_tab(notebook):
     cat_combo.bind("<<ComboboxSelected>>", lambda e: refresh())
 
     current_filter = tk.StringVar(value="all")
-    ttk.Radiobutton(filter_bar, text="Tümü", value="all", variable=current_filter, command=lambda: refresh()).pack(side="left")
-    ttk.Radiobutton(filter_bar, text="⚠️ SKT Yaklaşanlar", value="expiring", variable=current_filter, command=lambda: refresh()).pack(side="left", padx=(6, 0))
-    ttk.Radiobutton(filter_bar, text="⛔ Süresi Geçenler", value="expired", variable=current_filter, command=lambda: refresh()).pack(side="left", padx=(6, 0))
-    ttk.Radiobutton(filter_bar, text="📉 Düşük Stok", value="low", variable=current_filter, command=lambda: refresh()).pack(side="left", padx=(6, 0))
+    ttk.Radiobutton(filter_bar, style="Card.TRadiobutton", text="Tümü", value="all", variable=current_filter, command=lambda: refresh()).pack(side="left")
+    ttk.Radiobutton(filter_bar, style="Card.TRadiobutton", text="⚠️ SKT Yaklaşanlar", value="expiring", variable=current_filter, command=lambda: refresh()).pack(side="left", padx=(6, 0))
+    ttk.Radiobutton(filter_bar, style="Card.TRadiobutton", text="⛔ Süresi Geçenler", value="expired", variable=current_filter, command=lambda: refresh()).pack(side="left", padx=(6, 0))
+    ttk.Radiobutton(filter_bar, style="Card.TRadiobutton", text="📉 Düşük Stok", value="low", variable=current_filter, command=lambda: refresh()).pack(side="left", padx=(6, 0))
 
     columns = ("name", "quantity", "min_quantity", "expiry", "note", "status")
     tree = ttk.Treeview(frame, columns=columns, show="headings", height=14)
@@ -636,7 +645,7 @@ def _build_stock_tab(notebook):
             stock.import_stock_csv(path)
             refresh()
 
-    btns = ttk.Frame(frame)
+    btns = ttk.Frame(frame, style="Card.TFrame")
     btns.pack(fill="x", pady=(8, 0))
     ttk.Button(btns, text="➕ Yeni Stok Ekle", style="Primary.TButton", command=add_item).pack(side="left", padx=(0, 4))
     ttk.Button(btns, text="✏️ Düzenle", command=edit_item).pack(side="left", padx=4)
@@ -714,10 +723,10 @@ def _open_stock_dialog(existing_item: dict = None, on_save=None):
 # 4. Geçmiş & Raporlar Sekmesi
 # ----------------------------------------------------------------------
 def _build_history_tab(notebook):
-    frame = ttk.Frame(notebook, padding=12)
-    notebook.add(frame, text="🕒 Geçmiş & Raporlar")
+    frame = ttk.Frame(notebook, style="Card.TFrame", padding=12)
+    notebook.add(frame, text="🕒 Geçmiş")
 
-    filter_box = ttk.Frame(frame)
+    filter_box = ttk.Frame(frame, style="Card.TFrame")
     filter_box.pack(fill="x", pady=(0, 8))
 
     ttk.Label(filter_box, text="🔍 Hasta Ara:", style="CardBold.TLabel").pack(side="left")
@@ -791,18 +800,18 @@ def _build_history_tab(notebook):
 # 5. İstatistikler Sekmesi
 # ----------------------------------------------------------------------
 def _build_stats_tab(notebook):
-    frame = ttk.Frame(notebook, padding=12)
-    notebook.add(frame, text="📊 İstatistikler")
+    frame = ttk.Frame(notebook, style="Card.TFrame", padding=12)
+    notebook.add(frame, text="📈 İstatistik")
 
     summary_card = ttk.Frame(frame, style="Card.TFrame", padding=12)
     summary_card.pack(fill="x", pady=(0, 10))
-    summary_label = ttk.Label(summary_card, text="", font=(theme.FONT_FAMILY, 12, "bold"), foreground=theme.PRIMARY)
+    summary_label = ttk.Label(summary_card, text="", style="Card.TLabel", font=(theme.FONT_FAMILY, 12, "bold"), foreground=theme.PRIMARY)
     summary_label.pack(anchor="w")
 
-    lists_frame = ttk.Frame(frame)
+    lists_frame = ttk.Frame(frame, style="Card.TFrame")
     lists_frame.pack(fill="both", expand=True)
 
-    drugs_col = ttk.Frame(lists_frame)
+    drugs_col = ttk.Frame(lists_frame, style="Card.TFrame")
     drugs_col.pack(side="left", fill="both", expand=True, padx=(0, 6))
     ttk.Label(drugs_col, text="🏆 En Çok Basılan İlaçlar", style="CardBold.TLabel").pack(anchor="w", pady=(0, 4))
     drugs_tree = ttk.Treeview(drugs_col, columns=("drug", "count"), show="headings", height=12)
@@ -811,7 +820,7 @@ def _build_stats_tab(notebook):
     drugs_tree.column("count", width=60)
     drugs_tree.pack(fill="both", expand=True)
 
-    staff_col = ttk.Frame(lists_frame)
+    staff_col = ttk.Frame(lists_frame, style="Card.TFrame")
     staff_col.pack(side="left", fill="both", expand=True, padx=6)
     ttk.Label(staff_col, text="👤 Personel Aktivitesi", style="CardBold.TLabel").pack(anchor="w", pady=(0, 4))
     staff_tree = ttk.Treeview(staff_col, columns=("staff", "count"), show="headings", height=12)
@@ -820,7 +829,7 @@ def _build_stats_tab(notebook):
     staff_tree.column("count", width=60)
     staff_tree.pack(fill="both", expand=True)
 
-    days_col = ttk.Frame(lists_frame)
+    days_col = ttk.Frame(lists_frame, style="Card.TFrame")
     days_col.pack(side="left", fill="both", expand=True, padx=(6, 0))
     ttk.Label(days_col, text="📅 Son 7 Gün", style="CardBold.TLabel").pack(anchor="w", pady=(0, 4))
     days_tree = ttk.Treeview(days_col, columns=("day", "count"), show="headings", height=12)
@@ -850,11 +859,11 @@ def _build_stats_tab(notebook):
 # 6. Talimat Şablonları Sekmesi
 # ----------------------------------------------------------------------
 def _build_templates_tab(notebook):
-    frame = ttk.Frame(notebook, padding=12)
-    notebook.add(frame, text="⚡ Talimat Şablonları")
+    frame = ttk.Frame(notebook, style="Card.TFrame", padding=12)
+    notebook.add(frame, text="⚡ Şablonlar")
 
     form_var = tk.StringVar(value="tablet")
-    top_box = ttk.Frame(frame)
+    top_box = ttk.Frame(frame, style="Card.TFrame")
     top_box.pack(fill="x", pady=(0, 8))
     ttk.Label(top_box, text="Farmasötik Form Seçin:", style="CardBold.TLabel").pack(side="left")
     form_combo = ttk.Combobox(top_box, textvariable=form_var, values=list(data.FORM_LABELS.keys()), state="readonly", width=18)
@@ -890,7 +899,7 @@ def _build_templates_tab(notebook):
         data.save_instruction_templates(form_var.get(), templates)
         refresh()
 
-    btns = ttk.Frame(frame)
+    btns = ttk.Frame(frame, style="Card.TFrame")
     btns.pack(fill="x", pady=(8, 0))
     ttk.Button(btns, text="➕ Yeni Şablon Ekle", style="Primary.TButton", command=add_template).pack(side="left")
     ttk.Button(btns, text="🗑️ Sil", style="Danger.TButton", command=delete_template).pack(side="left", padx=(8, 0))
@@ -903,7 +912,7 @@ def _build_templates_tab(notebook):
 # 7. Personel Sekmesi
 # ----------------------------------------------------------------------
 def _build_staff_tab(notebook):
-    frame = ttk.Frame(notebook, padding=12)
+    frame = ttk.Frame(notebook, style="Card.TFrame", padding=12)
     notebook.add(frame, text="👥 Personel")
 
     tree = ttk.Treeview(frame, columns=("name",), show="headings", height=12)
@@ -931,7 +940,7 @@ def _build_staff_tab(notebook):
         staff.remove_staff(name)
         refresh()
 
-    btns = ttk.Frame(frame)
+    btns = ttk.Frame(frame, style="Card.TFrame")
     btns.pack(fill="x", pady=(8, 0))
     ttk.Button(btns, text="➕ Personel Ekle", style="Primary.TButton", command=add_name).pack(side="left")
     ttk.Button(btns, text="🗑️ Sil", style="Danger.TButton", command=delete_name).pack(side="left", padx=(8, 0))
@@ -943,8 +952,8 @@ def _build_staff_tab(notebook):
 # 8. İlaç Veri Kaynağı (API) Sekmesi
 # ----------------------------------------------------------------------
 def _build_api_tab(notebook):
-    frame = ttk.Frame(notebook, padding=16)
-    notebook.add(frame, text="🌐 Veri Kaynağı (API)")
+    frame = ttk.Frame(notebook, style="Card.TFrame", padding=16)
+    notebook.add(frame, text="🌐 Veri Kaynağı")
 
     ttk.Label(
         frame,
@@ -983,7 +992,7 @@ def _build_api_tab(notebook):
 # 9. Yedekleme Sekmesi
 # ----------------------------------------------------------------------
 def _build_backup_tab(notebook):
-    frame = ttk.Frame(notebook, padding=16)
+    frame = ttk.Frame(notebook, style="Card.TFrame", padding=16)
     notebook.add(frame, text="💾 Yedekleme")
 
     ttk.Label(

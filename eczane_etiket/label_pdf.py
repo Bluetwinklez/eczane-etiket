@@ -339,11 +339,13 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
             from reportlab.graphics.barcode import createBarcodeDrawing
             bw = min(30 * mm, w - pad * 2)
             bh = 3.6 * mm
-            if cursor_y - bh > footer_top:
+            # Üstteki yazının kuyruklu harfleri (ş, y, ı) barkodun üstüne binmesin
+            bosluk = 2.2
+            if cursor_y - bh - bosluk > footer_top:
                 clean_val = "".join(ch for ch in str(entry.barcode_value) if ch.isalnum())[:20]
                 if clean_val:
                     b_drawing = createBarcodeDrawing("Code128", value=clean_val, width=bw, height=bh, humanReadable=False)
-                    cursor_y -= (bh + 0.5)
+                    cursor_y -= (bh + bosluk)
                     bx = ox + (w - bw) / 2
                     renderPDF.draw(b_drawing, c, bx, cursor_y)
         except Exception:
