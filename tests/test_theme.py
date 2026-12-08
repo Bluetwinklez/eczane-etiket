@@ -75,6 +75,6 @@ def test_canli_temalar_tanimli_ve_secicide_gorunur():
             assert palet[alan].startswith("#") and len(palet[alan]) == 7, (anahtar, alan)
         assert anahtar in theme.THEME_LABELS
     assert set(theme.THEME_LABELS) == set(theme.THEMES), "her temanın seçicide bir adı var"
-    assert theme.DEFAULT_THEME == "sun"
+    assert theme.DEFAULT_THEME == "eczam"
     assert theme.theme_key_for_label(theme.THEME_LABELS["sky"]) == "sky"
     assert theme.theme_key_for_label("bilinmeyen ad") == theme.DEFAULT_THEME

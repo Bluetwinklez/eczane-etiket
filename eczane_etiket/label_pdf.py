@@ -29,7 +29,7 @@ from reportlab.pdfgen import canvas
 
 from .metin import tr_upper
 
-BANNER_COLOR = (0.10, 0.16, 0.30)  # koyu lacivert
+BANNER_COLOR = (0.055, 0.055, 0.05)  # termal 203 DPI yuksek kontrast murekkep (#0e0e0d)
 WHITE = (1, 1, 1)
 BLACK = (0, 0, 0)
 
@@ -100,35 +100,46 @@ class LabelEntry:
 
 
 def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, grid: dict) -> None:
-    """4 sütunlu (SABAH | ÖĞLE | AKŞAM | GECE) görsel doz çizelgesi tablosu çizer."""
+    """ClearRx 4 sütunlu (SABAH | ÖĞLE | AKŞAM | GECE) yüksek kontrastlı monokrom doz çizelgesi çizer."""
     cols = ["SABAH", "ÖĞLE", "AKŞAM", "GECE"]
     keys = ["sabah", "öğle", "akşam", "gece"]
     col_w = w / 4.0
+    mid_y = y + h * 0.50
 
-    c.setStrokeColorRGB(0.60, 0.65, 0.75)
-    c.setLineWidth(0.5)
+    # Dış çerçeve ve bölmeler: 203 DPI termal yazıcıda net siyah çizgi
+    c.setStrokeColorRGB(*BLACK)
+    c.setLineWidth(0.75)
     c.rect(x, y, w, h, fill=0, stroke=1)
-
-    mid_y = y + h * 0.44
+    c.setLineWidth(0.55)
     c.line(x, mid_y, x + w, mid_y)
-
     for i in range(1, 4):
         c.line(x + i * col_w, y, x + i * col_w, y + h)
 
-    c.setFont(FONT_BOLD, 3.8)
-    c.setFillColorRGB(0.20, 0.25, 0.35)
-    header_y = mid_y + (h * 0.56 - 3.8) / 2 + 0.3
-    for i, col_name in enumerate(cols):
-        tw = c.stringWidth(col_name, FONT_BOLD, 3.8)
-        c.drawString(x + i * col_w + (col_w - tw) / 2, header_y, col_name)
+    header_y = mid_y + (h * 0.50 - 3.9) / 2 + 0.4
+    val_y = y + (h * 0.50 - 5.4) / 2 + 0.6
 
-    c.setFont(FONT_BOLD, 4.8)
-    c.setFillColorRGB(*BLACK)
-    val_y = y + (h * 0.44 - 4.8) / 2 + 0.5
-    for i, key in enumerate(keys):
+    for i, (col_name, key) in enumerate(zip(cols, keys)):
         val = str(grid.get(key, "-")).strip() if grid else "-"
-        tw = c.stringWidth(val, FONT_BOLD, 4.8)
-        c.drawString(x + i * col_w + (col_w - tw) / 2, val_y, val)
+        aktif = val not in ("", "-", "—", "0")
+        cell_x = x + i * col_w
+
+        # Aktif doz sütununda koyu üst bant + beyaz başlık (ClearRx yüksek kontrast)
+        if aktif:
+            c.setFillColorRGB(*BANNER_COLOR)
+            c.rect(cell_x, mid_y, col_w, h * 0.50, fill=1, stroke=0)
+            c.setFillColorRGB(*WHITE)
+        else:
+            c.setFillColorRGB(0.35, 0.35, 0.35)
+
+        c.setFont(FONT_BOLD, 3.9)
+        tw = c.stringWidth(col_name, FONT_BOLD, 3.9)
+        c.drawString(cell_x + (col_w - tw) / 2, header_y, col_name)
+
+        c.setFont(FONT_BOLD, 5.4 if aktif else 4.4)
+        c.setFillColorRGB(*BLACK if aktif else (0.55, 0.55, 0.55))
+        goster = val if aktif else "—"
+        vw = c.stringWidth(goster, FONT_BOLD, 5.4 if aktif else 4.4)
+        c.drawString(cell_x + (col_w - vw) / 2, val_y, goster)
 
 
 def _vurgula_doz_zamani(text: str) -> str:
