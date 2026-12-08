@@ -95,7 +95,7 @@ if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cmatch '^v(0|[1-9]
   if ($LASTEXITCODE -ne 0 -or $etiketCommit -ne $commit) { Dur 'Yayın etiketi derlenen commit ile eşleşmiyor' }
   $etiket = $env:GITHUB_REF_NAME
 }
-$bilgi = [ordered]@{ surum = $webSurum; etiket = $etiketSurum; commit = $commit; tarih = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); kurulum = 'sihirbaz'; etiket = $etiket }
+$bilgi = [ordered]@{ surum = $webSurum; etiket = $etiketSurum; commit = $commit; tarih = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); kurulum = 'sihirbaz'; yayinEtiketi = $etiket }
 [IO.File]::WriteAllText((Join-Path $Cikti 'surum.json'), ($bilgi | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
 
 Yaz "Paket hazır: $Cikti"

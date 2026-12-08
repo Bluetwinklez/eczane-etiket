@@ -20,7 +20,7 @@ test('surum: kurulum sihirbazinin yazdigi surum.json okunur', () => {
   const k2 = klasor('{\r\n  "commit":  "' + COMMIT + '"\r\n}');
   assert.equal(kurulumBilgisi(k2).commit, COMMIT);
   assert.equal(kurulumBilgisi(k2).kurulum, null);
-  const k3 = klasor(JSON.stringify({ commit: COMMIT, kurulum: 'sihirbaz', etiket: 'v2.9.0' }));
+  const k3 = klasor(JSON.stringify({ commit: COMMIT, kurulum: 'sihirbaz', etiket: '1.7.0', yayinEtiketi: 'v2.9.0' }));
   assert.equal(kurulumBilgisi(k3).etiket, 'v2.9.0');
 });
 

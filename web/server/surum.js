@@ -52,7 +52,7 @@ function kurulumBilgisi(kok = KOK) {
       commit: v.commit,
       tarih: typeof v.tarih === 'string' ? v.tarih.slice(0, 40) : null,
       kurulum: v.kurulum === 'sihirbaz' ? 'sihirbaz' : null,
-      etiket: v.kurulum === 'sihirbaz' && KARARLI_ETIKET.test(v.etiket) ? v.etiket : null
+      etiket: v.kurulum === 'sihirbaz' && KARARLI_ETIKET.test(v.yayinEtiketi) ? v.yayinEtiketi : null
     };
   } catch {
     return null;
