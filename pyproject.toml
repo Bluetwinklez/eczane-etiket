@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eczane-etiket"
-version = "1.14.8"
+version = "1.14.9"
 description = "Local desktop pharmacy label printing and patient schedules"
 readme = "README.md"
 license = { text = "MIT" }

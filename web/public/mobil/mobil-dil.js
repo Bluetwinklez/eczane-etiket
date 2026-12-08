@@ -107,7 +107,7 @@
     // Bildirim
     '❄️ Soğuk zincir ölçümü gir': '❄️ Log cold-chain temperature', 'Soğuk zincir ölçümü': 'Cold-chain reading', 'Dolap': 'Fridge', 'Buzdolabı': 'Refrigerator', 'Sıcaklık (°C)': 'Temperature (°C)',
     'Kabul edilen aralık 2–8 °C.': 'Accepted range is 2–8 °C.', 'Kaydet': 'Save', 'Her şey yolunda! Bekleyen uyarı yok.': 'All good! No pending alerts.',
-    "SKT'si geçmiş parti": 'Expired batch', 'Elde stoğu olan, son kullanma tarihi geçmiş partiler; imha veya iade edin': 'Batches past their expiry date that are still in stock; destroy or return them',
+    'Bu hafta yeni stok uyarısı': 'New stock alerts this week', "SKT'si geçmiş parti": 'Expired batch', 'Elde stoğu olan, son kullanma tarihi geçmiş partiler; imha veya iade edin': 'Batches past their expiry date that are still in stock; destroy or return them',
     'Stoğu kritik sınırın altına düşen ürünler': 'Products below their critical stock level', '30 gün içinde SKT': 'Expires within 30 days',
     'Son kullanma tarihi yaklaşan partiler; önce bunları satın (FEFO)': 'Batches nearing expiry; sell these first (FEFO)', 'Soğuk zincir aralık dışı': 'Cold chain out of range',
     'Son 24 saatte 2-8 °C dışında ölçülen dolap sıcaklığı': 'Fridge temperature measured outside 2–8 °C in the last 24 hours', 'Bugün sıcaklık ölçülmedi': 'No temperature reading today',

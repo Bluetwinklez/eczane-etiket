@@ -53,6 +53,27 @@ function bildirimOgeleri(user) {
     link: '#stok'
   });
 
+  // Haftalik stok uyarisi (eczaci/yonetici): bu hafta yeni bitecek / tukenen ve SKT riskli urunler
+  if (yonetici) {
+    try {
+      const h = require('../stokHaftalik').haftalikStok(sube, bugun);
+      const parca = [];
+      if (h.yeni_bitecek) parca.push(`${h.yeni_bitecek} ürün bitecek / tükendi`);
+      if (h.yeni_skt) parca.push(`${h.yeni_skt} ürün SKT riskli`);
+      ekle({
+        kod: 'stok_haftalik',
+        baslik: 'Bu hafta yeni stok uyarısı',
+        aciklama: `${parca.join(', ')} (son 30 günün satış hızıyla)${h.ornek && h.ornek.length ? ': ' + h.ornek.join(', ') : ''}`,
+        sayi: h.yeni_bitecek + h.yeni_skt,
+        seviye: 'warn',
+        link: '#stok-analizi'
+      });
+    } catch (err) {
+      // Bildirim listesi stok hesabi yuzunden bozulmasin
+      console.error('Haftalik stok uyarisi hesaplanamadi', err.message);
+    }
+  }
+
   ekle({
     kod: 'sicaklik_aralik_disi',
     baslik: 'Soğuk zincir aralık dışı',
