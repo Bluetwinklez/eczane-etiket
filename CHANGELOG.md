@@ -5,6 +5,11 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.11]
+
+- **İlaç Rehberi küçük ekranda:** pencere en küçük boyuta (860×560) inince alttaki "bu bilgiler genel özettir" uyarısı tamamen kayboluyordu; artık her boyutta en altta görünür. Hesaplar sekmesinde çocuk dozu kartının son alanı ve sonucu kesiliyordu; sekme artık kaydırılabilir.
+- Küçük ekranlı bilgisayarlarda (ör. 1024×600) İlaç Rehberi ekrandan büyük açılmaz.
+
 ## [1.14.10]
 
 - **Yabancı dilde etiket talimatı (çeviri) doğru dozu yazar:** "Günde 2x1,5" İngilizcede "1 dose", "Günde 12x1" "1 time a day" olarak çevriliyordu. Artık kesirli ve birimli dozlar ("2x1,5", "3x1/2", "3x yarım ölçek", "8 saatte bir 2 tablet") doğru çevrilir; talimatta miktar yazmıyorsa miktar uydurulmaz.

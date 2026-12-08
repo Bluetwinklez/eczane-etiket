@@ -44,6 +44,39 @@ def _yaz(kutu, parcalar):
     kutu.yview_moveto(0)
 
 
+def _kaydirilabilir(parent):
+    """Dikey kaydırılabilir alan: içindeki çerçeveyi döndürür. Küçük ekranda içerik kesilmez, kaydırılır."""
+    dis = ttk.Frame(parent, style="Card.TFrame")
+    dis.pack(fill="both", expand=True)
+    tuval = tk.Canvas(dis, highlightthickness=0, borderwidth=0, bg=theme.BG_CARD)
+    cubuk = ttk.Scrollbar(dis, orient="vertical", command=tuval.yview)
+    tuval.configure(yscrollcommand=cubuk.set)
+    cubuk.pack(side="right", fill="y")
+    tuval.pack(side="left", fill="both", expand=True)
+    ic = ttk.Frame(tuval, style="Card.TFrame")
+    pencere_id = tuval.create_window(0, 0, window=ic, anchor="nw")
+    ic.bind("<Configure>", lambda e: tuval.configure(scrollregion=tuval.bbox("all")))
+    tuval.bind("<Configure>", lambda e: tuval.itemconfigure(pencere_id, width=e.width))
+
+    def tekerlek(e):
+        # Ana penceredeki tekerlek bağlamasını bozmamak için genel bağlamaya EKLENİR; yalnızca bu alanın
+        # içindeki (giriş kutusu dışındaki) olaylar kaydırılır. Pencere kapanınca hiçbir şey yapmaz.
+        try:
+            if not tuval.winfo_exists() or not str(e.widget).startswith(str(dis)):
+                return
+            if e.widget.winfo_class() in ("Text", "Listbox", "TCombobox"):
+                return
+        except (AttributeError, tk.TclError):
+            return
+        if tuval.yview() != (0.0, 1.0):
+            tuval.yview_scroll(-1 if (getattr(e, "delta", 0) > 0 or getattr(e, "num", 0) == 4) else 1, "units")
+
+    for olay in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+        tuval.bind_all(olay, tekerlek, add="+")
+    ic.tuval = tuval
+    return ic
+
+
 def _liste_detay(parent, sol_genislik=30):
     """Solda arama + liste, sağda ayrıntı. (arama_var, liste, sag_cerceve) döndürür."""
     govde = ttk.Frame(parent, style="Card.TFrame", padding=10)
@@ -69,14 +102,22 @@ class RehberPenceresi(tk.Toplevel):
         super().__init__(app)
         self.app = app
         self.title("📚 İlaç Rehberi")
-        self.geometry("1040x680")
-        self.minsize(860, 560)
+        # Küçük ekranda (ör. 1024x600) pencere ekrandan taşmasın
+        genislik = max(640, min(1040, self.winfo_screenwidth() - 40))
+        yukseklik = max(480, min(680, self.winfo_screenheight() - 80))
+        self.geometry(f"{genislik}x{yukseklik}")
+        self.minsize(min(860, genislik), min(560, yukseklik))
         self.configure(bg=theme.BG_APP)
 
         ust = ttk.Frame(self, style="Header.TFrame", padding=(14, 10))
         ust.pack(fill="x")
         ttk.Label(ust, text="📚 İlaç Rehberi", style="HeaderTitle.TLabel").pack(side="left")
         ttk.Label(ust, text="  ilaç bilgisi · rapor kuralları · majistral · hesaplar", style="HeaderMuted.TLabel").pack(side="left")
+
+        # Genel uyarı en altta ve sekmelerden ÖNCE yerleştirilir: pencere küçülünce sekmeler daralır, uyarı kaybolmaz
+        self.uyari_etiketi = ttk.Label(self, text="ℹ️ " + rehber.GENEL_UYARI, style="Status.TLabel", wraplength=1000, justify="left")
+        self.uyari_etiketi.pack(side="bottom", fill="x", padx=12, pady=(0, 8))
+        self.uyari_etiketi.bind("<Configure>", lambda e: self.uyari_etiketi.configure(wraplength=max(200, e.width - 8)))
 
         self.defter = ttk.Notebook(self)
         self.defter.pack(fill="both", expand=True, padx=10, pady=(10, 4))
@@ -94,7 +135,6 @@ class RehberPenceresi(tk.Toplevel):
             self._sekme[anahtar] = cerceve
             kur(cerceve)
 
-        ttk.Label(self, text="ℹ️ " + rehber.GENEL_UYARI, style="Status.TLabel", wraplength=1000, justify="left").pack(fill="x", padx=12, pady=(0, 8))
         self.bind("<Escape>", lambda e: self.destroy())
         self.goster(sekme, sorgu)
 
@@ -352,7 +392,9 @@ class RehberPenceresi(tk.Toplevel):
     # 5. Hesaplar
     # ------------------------------------------------------------------
     def _kur_hesap(self, parent):
-        govde = ttk.Frame(parent, style="Card.TFrame", padding=14)
+        ic = _kaydirilabilir(parent)
+        self.hesap_tuval = ic.tuval
+        govde = ttk.Frame(ic, style="Card.TFrame", padding=14)
         govde.pack(fill="both", expand=True)
         govde.columnconfigure(0, weight=1)
         govde.columnconfigure(1, weight=1)
