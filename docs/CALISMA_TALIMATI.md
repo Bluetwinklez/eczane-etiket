@@ -91,7 +91,9 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 
 - **Stok Analizi, fikir 2 ve 3:** geçen yılın aynı dönemi (`gecen_yil_adet`, "Geçen yıl daha çok" etiketi ve kartı, Excel sütunları) ve "Kategori / Tedarikçi" sekmesi (tedarikçi = ürünün bu şubede en son alındığı depo; Excel'de iki sayfa).
 
-Sıradaki: Stok Analizi fikir 4 (haftalık "bitecek / SKT riski" bildirimi, mevcut bildirim merkeziyle); Reçete Kontrol f (yalnızca canlı Medula ile, anahtarın arkasında).
+- **Stok Analizi, fikir 4:** bildirim merkezinde "Bu hafta yeni stok uyarısı" (`server/stokHaftalik.js`; haftada bir analiz alınır, önceki haftayla karşılaştırılır, `stok_haftalik:<şube>` ayarında saklanır). Stok Analizi fikir listesi tamam.
+
+Sıradaki: Reçete Kontrol f (yalnızca canlı Medula ile, anahtarın arkasında).
 
 ## 9. Bu bilgisayardan da çalışılıyor
 
