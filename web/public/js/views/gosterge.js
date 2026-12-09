@@ -290,6 +290,7 @@
     };
 
     // Sag panel: secili kartin ayrintisi; kart secili degilse gunun kasasi
+    const kapatDugmesi = '<button type="button" class="secondary v15-ins-kapat" aria-label="Ayrıntıyı kapat">✕</button>';
     const mufettisHtml = () => {
       const k = kartlar.find((x) => x.id === seciliId);
       const altButonlar = `
@@ -303,7 +304,7 @@
         </div>`;
       if (!k) {
         return `
-          <div class="v15-ins-head"><span class="v15-ins-name">Bugünkü kasa</span>
+          <div class="v15-ins-head"><div class="v15-ins-ust"><span class="v15-ins-name">Bugünkü kasa</span>${kapatDugmesi}</div>
             <div class="v15-ins-sub">Ayrıntı için tahtadan bir kart seçin.</div></div>
           <div class="v15-paybox">
             <div class="v15-pbr"><span>Satış adedi</span><b>${esc(buGun.adet || 0)} fiş</b></div>
@@ -313,7 +314,7 @@
       }
       return `
         <div class="v15-ins-head">
-          <div class="v15-ins-ust"><span class="v15-ins-name">${esc(k.ad)}</span><span class="v15-tag g">${esc(k.tur)}</span></div>
+          <div class="v15-ins-ust"><span class="v15-ins-name">${esc(k.ad)}</span><span class="v15-ins-sag"><span class="v15-tag g">${esc(k.tur)}</span>${kapatDugmesi}</span></div>
           <div class="v15-ins-sub mono">${esc(k.altBilgi)}</div>
         </div>
         <div class="v15-ins-item">
@@ -391,7 +392,7 @@
             <div class="v15-cols" id="v15-cols">${sutunCiz(aktifFiltre)}</div>
           </section>
 
-          <aside class="v15-ins" id="v15-ins" aria-label="Seçili kart">${mufettisHtml()}</aside>
+          <aside class="v15-ins" id="v15-ins" aria-label="Seçili kart"></aside>
         </div>
 
         <footer class="v15-footer" aria-label="Durum şeridi">
@@ -411,15 +412,40 @@
       </div>
     `;
 
+    // 1440 pikselden dar ekranda sag panel, karta tiklayinca sagdan acilan cekmecedir (kapat dugmesi ve Esc)
+    const panel = container.querySelector('#v15-ins');
+    const cekmeceMi = () => window.matchMedia('(max-width: 1439px)').matches;
+    let acanKart = null;
+    const cekmeceKapat = () => {
+      if (!panel.classList.contains('acik')) return;
+      panel.classList.remove('acik');
+      if (acanKart && document.body.contains(acanKart)) acanKart.focus();
+    };
+    const paneliCiz = () => {
+      panel.innerHTML = mufettisHtml();
+      panel.querySelector('.v15-ins-kapat').addEventListener('click', cekmeceKapat);
+    };
+    paneliCiz();
+    const escDinle = (e) => {
+      if (!document.body.contains(panel)) return document.removeEventListener('keydown', escDinle);
+      if (e.key === 'Escape' && panel.classList.contains('acik')) cekmeceKapat();
+    };
+    document.addEventListener('keydown', escDinle);
     const kartlariBagla = () => {
       container.querySelectorAll('.v15-card[data-kid]').forEach((el) => {
         el.addEventListener('click', () => {
-          seciliId = seciliId === el.dataset.kid ? null : el.dataset.kid;
+          const ayni = seciliId === el.dataset.kid;
+          seciliId = ayni && !cekmeceMi() ? null : el.dataset.kid;
           container.querySelectorAll('.v15-card[data-kid]').forEach((c) => {
             c.classList.toggle('selected', c.dataset.kid === seciliId);
             c.setAttribute('aria-pressed', String(c.dataset.kid === seciliId));
           });
-          container.querySelector('#v15-ins').innerHTML = mufettisHtml();
+          paneliCiz();
+          if (cekmeceMi()) {
+            acanKart = el;
+            panel.classList.add('acik');
+            panel.querySelector('.v15-ins-kapat').focus();
+          }
         });
       });
     };

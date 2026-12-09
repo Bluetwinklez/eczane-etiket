@@ -1,0 +1,128 @@
+/* global NAV, menuIcinRolUygunMu, location, document, window */
+// Gorunum: gece modunda ve klasik gorunumde butun sayfalarda okunmayan yazi yok; renk secenegi kaldirildi;
+// 1440 pikselden dar ekranda sag panel cekmece; yuzen dugme alt seridi ortmez; telefonda baslik kesilmez;
+// indirim yokken "-0,00 TL" yazmaz; oturum kilitliyken biterse yeniden giriste sifre ikinci kez sorulmaz.
+const { AxeBuilder } = require('@axe-core/playwright');
+const { test, expect, girisYap } = require('./yardimcilar');
+
+test.use({ reducedMotion: 'reduce' });
+
+async function kontrastIhlalleri(page) {
+  const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+  return violations.flatMap((v) => v.nodes.map((n) => {
+    const d = n.any.map((x) => x.data).find((x) => x && x.contrastRatio);
+    return `${n.target.join(' ')} ${d ? `${d.fgColor}/${d.bgColor}=${d.contrastRatio}` : ''}`;
+  }));
+}
+
+for (const [ad, ayar] of [['gece modu', { 'eczanem-tema': 'dark' }], ['klasik görünüm', { 'eczanem-tasarim': 'klasik' }]]) {
+  test(`${ad}: bütün sayfalarda yazı zemine göre okunur`, async ({ page, eczam }) => {
+    test.setTimeout(240000);
+    await page.addInitScript((a) => { for (const [k, v] of Object.entries(a)) localStorage.setItem(k, v); }, ayar);
+    await girisYap(page.request, eczam);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto(eczam.base + '/#anasayfa');
+    await page.waitForLoadState('networkidle');
+    const sayfalar = await page.evaluate(() => NAV.filter((n) => menuIcinRolUygunMu(n)).map((n) => n.key));
+    const sorunlar = [];
+    for (const key of sayfalar) {
+      await page.evaluate((k) => { location.hash = '#' + k; }, key);
+      await page.waitForTimeout(400);
+      await page.waitForLoadState('networkidle');
+      for (const s of await kontrastIhlalleri(page)) sorunlar.push(`${key}: ${s}`);
+    }
+    expect(sorunlar).toEqual([]);
+  });
+}
+
+test('renk seçeneği kaldırıldı: eski "turuncu" kaydı mavi paletle açılır, ayarlarda renk seçimi yok', async ({ page, eczam }) => {
+  await page.addInitScript(() => localStorage.setItem('eczanem-renk', 'turuncu'));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#anasayfa');
+  await expect(page.locator('html')).toHaveAttribute('data-renk', 'mavi');
+  expect(await kontrastIhlalleri(page)).toEqual([]);
+});
+
+test('1366 piksel: sağ panel karta tıklayınca sağdan açılır, Esc ile kapanır; 1440 pikselde tahtanın yanında durur', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  const sid = Number(vt.prepare("INSERT INTO satislar (sube_id, kullanici_id, ara_toplam, toplam_tutar, odeme_tipi) VALUES (1, 1, 12.5, 12.5, 'nakit')").run().lastInsertRowid);
+  vt.prepare("INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, 1, 'X', 1, 12.5, 1, 12.5)").run(sid);
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(eczam.base + '/#anasayfa');
+  const panel = page.locator('#v15-ins');
+  await expect(panel).toBeHidden();
+  const kart = page.locator(`.v15-card[data-kid="satis-${sid}"]`);
+  await kart.click();
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText('12,50');
+  const kutu = await panel.boundingBox();
+  expect(kutu.x + kutu.width).toBeLessThanOrEqual(1366 + 1);
+  expect(kutu.width).toBeLessThanOrEqual(400);
+  await expect(panel.locator('.v15-ins-kapat')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(kart).toBeFocused();
+  // Kapat dugmesi de kapatir
+  await kart.click();
+  await panel.locator('.v15-ins-kapat').click();
+  await expect(panel).toBeHidden();
+
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('.v15-ins-kapat')).toBeHidden();
+  const tahta = await page.locator('.v15-board').boundingBox();
+  const yan = await panel.boundingBox();
+  expect(yan.x).toBeGreaterThan(tahta.x + tahta.width - 1);
+});
+
+test('yüzen "Hızlı satış" düğmesi sayfanın sonunda alt şeridin ve sağ paneldeki düğmelerin üstüne binmez', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1600, height: 760 });
+  await page.goto(eczam.base + '/#anasayfa');
+  await expect(page.locator('#hs-fab')).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.locator('#content').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await page.waitForTimeout(200);
+  const ust = (a, b) => !(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y);
+  const fab = await page.locator('#hs-fab').boundingBox();
+  for (const secici of ['.v15-footer', '.v15-srow .v15-sbtn >> nth=-1', '.v15-f12']) {
+    const k = await page.locator(secici).boundingBox();
+    expect(ust(fab, k), secici).toBe(false);
+  }
+});
+
+test('telefonda sayfa başlığı kesilmez', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const ekran of ['anasayfa', 'ilaclar', 'musteriler']) {
+    await page.goto(eczam.base + '/#' + ekran);
+    const baslik = page.locator('#page-title');
+    await expect(baslik).not.toHaveText(/Yükleniyor/);
+    const kesik = await baslik.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+    expect(kesik, ekran).toBe(false);
+  }
+});
+
+test('kasada indirim yokken "-0,00 TL" yazmaz', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  await expect(page.locator('#pos-indirim-tutari')).toHaveText('0,00 TL');
+});
+
+test('oturum kilitliyken biterse yeniden girişte şifre ikinci kez sorulmaz; giriş sayfasını açmak kilidi atlatmaz', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#anasayfa');
+  await page.evaluate(() => sessionStorage.setItem('eczanem-kilitli', '1'));
+  // Oturum kilitliyken biter; giris sayfasini yalnizca acmak bayragi silmez
+  await page.request.post(eczam.base + '/api/auth/logout');
+  await page.goto(eczam.base + '/login.html');
+  await expect(page.locator('#kullanici_adi')).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem('eczanem-kilitli'))).toBe('1');
+  await page.fill('#kullanici_adi', 'admin');
+  await page.fill('#sifre', eczam.sifre);
+  await page.locator('#login-form button[type="submit"]').click();
+  await page.waitForURL(/index\.html|\/$|#/);
+  await expect(page.locator('.v15-board')).toBeVisible();
+  await expect(page.locator('#ekran-kilidi')).toHaveCount(0);
+});

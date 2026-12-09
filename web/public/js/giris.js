@@ -21,6 +21,11 @@ const hedef = new URLSearchParams(location.search).get('mobil') === '1' ? 'mobil
 const ikiAdimFormu = document.getElementById('iki-adim-form');
 
 async function girisiTamamla(user, sifre) {
+  // Sifre dogrulandi: oturum ekran kilitliyken bittiyse kilit bayragi kalkar (yoksa ana sayfa sifreyi ikinci kez sorar).
+  // Bayrak yalnizca basarili giristen sonra silinir; giris sayfasini acmak kilidi atlatmaz.
+  try {
+    sessionStorage.removeItem('eczanem-kilitli');
+  } catch { /* Depolama erisimi yoksa akis devam eder. */ }
   if (user.sifre_degistirilmeli) return sifreDegisimiGoster(sifre);
   if (!user.iki_adim_kurulum_gerekli) {
     window.location.href = hedef;
