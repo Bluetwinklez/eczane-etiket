@@ -14,6 +14,7 @@ const { xlsxYaz } = require('../xlsxYaz');
 const { sendCsv } = require('../export');
 const { onizlemeHazirla } = require('./malKabul');
 const { kontrolListesi, isaretsizSorunlar } = require('../faturaKontrol');
+const { kilitliyseReddet } = require('../donemKilidi');
 
 const router = express.Router();
 const EN_FAZLA_SAYFA = 6;
@@ -714,6 +715,8 @@ router.put('/:id', (req, res) => {
   if (f.mal_kabul_id) return res.status(409).json({ error: `Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa alındı; artık düzenlenemez.` });
   if (f.durum === 'okunuyor') return res.status(409).json({ error: 'Fatura şu anda okunuyor; bitmesini bekleyin.' });
   const b = req.body || {};
+  // Kilitli doneme ait fatura duzeltilemez; fatura kilitli bir tarihe de tasinamaz
+  if (kilitliyseReddet(res, f.tarih, typeof b.tarih === 'string' ? b.tarih : null)) return;
   const girdiHatasi = duzeltmeHatasi(b);
   if (girdiHatasi) return res.status(400).json({ error: girdiHatasi });
   if (b.kontrol_onay !== undefined && !(Array.isArray(b.kontrol_onay) && b.kontrol_onay.length <= 20 && b.kontrol_onay.every((x) => typeof x === 'string' && x.length <= 20)))
@@ -797,6 +800,7 @@ router.delete('/:id', (req, res) => {
   const malKabul = f.mal_kabul_id || db.prepare('SELECT id FROM mal_kabulleri WHERE fatura_id = ? AND sube_id = ? LIMIT 1').get(f.id, f.sube_id)?.id;
   if (malKabul) return res.status(409).json({ error: `Bu fatura mal kabul #${malKabul} ile stoğa alındı; silinemez.` });
   if (f.durum === 'okunuyor') return res.status(409).json({ error: 'Fatura şu anda okunuyor; bitmesini bekleyin.' });
+  if (kilitliyseReddet(res, f.tarih)) return;
   db.prepare('DELETE FROM faturalar WHERE id = ?').run(f.id);
   fs.rmSync(klasor(f.id), { recursive: true, force: true });
   res.status(204).end();

@@ -113,7 +113,8 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 
 - **Alış Faturaları, elle giriş (1.14.16, bu bilgisayardan):** barkoddan ürün ve son alış (`GET /api/faturalar/yardim/urun`), ada göre katalog (`/yardim/urun-ara`), tedarikçi listesi ve VKN (`/yardim/tedarikciler`), tutar/KDV otomatik hesap, "Toplamları satırlardan doldur", aralık dışı yüklenen fatura uyarısı (`/ozet` → `aralik_disi`), stoktaki ya da okunan fatura silinemez. Testler: `tests/fatura-elle-yardim.test.js`, `e2e/fatura-elle-giris.spec.js`.
 
-- **Mal kabul mükerrer fatura, kör kasa kapanışı, SKT etiketi (1.14.17, bu bilgisayardan):** siparişsiz aynı fatura no 409 `mukerrer` (`mukerrer_onay` ile geçer); `isletme_ayarlari.kor_kapanis` (kasiyere `/ozet` tutarsız, `/x-raporu` 403, geçmişte `_sistem`/`fark` yok); Raf Etiketleri'nde SKT etiketi. Rakip programlarla karşılaştırmada çıkan diğer eksikler: dövizli tahsilat, hediye çeki, özel/tamamlayıcı sigorta reçetesi, dönem kilidi, banka mutabakatı, ÜTS.
+- **Mal kabul mükerrer fatura, kör kasa kapanışı, SKT etiketi (1.14.17, bu bilgisayardan):** siparişsiz aynı fatura no 409 `mukerrer` (`mukerrer_onay` ile geçer); `isletme_ayarlari.kor_kapanis` (kasiyere `/ozet` tutarsız, `/x-raporu` 403, geçmişte `_sistem`/`fark` yok); Raf Etiketleri'nde SKT etiketi. Rakip programlarla karşılaştırmada çıkan diğer eksikler: dövizli tahsilat, hediye çeki, özel/tamamlayıcı sigorta reçetesi, banka mutabakatı, ÜTS.
+- **Dönem kilidi (1.14.18, bu bilgisayardan):** `server/donemKilidi.js`, ayar `donem_kilidi`, `GET/PUT /api/ayarlar/donem-kilidi`; giderler, tedarikçi hareketleri, alış iadesi, çek/senet, alış faturası PUT/DELETE kilitli günde 409. Muhasebe ekranında düğme.
 
 Sıradaki: kısmi teslim senaryoları, müşteri/sadakat puanı (web); her turun tam taraması. (`stats.py` incelendi: yüzde ekleri "%50'si", 20 işlemden azla yoğun saat önerisi yok, ilaç adları yazım farkı gözetmeden sayılır.)
 

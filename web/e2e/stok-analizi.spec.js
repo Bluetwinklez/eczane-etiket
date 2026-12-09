@@ -54,8 +54,10 @@ test('stok analizi ekrani: suzgec kartlari, SKT takibi, siralama, Excel ve telef
   await page.locator('[data-sira="stok_degeri"]').click();
   await expect(page.locator('#sa-icerik tbody tr').first()).toContainText('E2E RAFTA BEKLEYEN');
 
-  // SKT takibi
+  // SKT takibi. Aramaya yazip hemen sekme degistirilince gecikmeli arama urun listesini SKT tablosunun ustune cizmez
+  await page.locator('#sa-ara').fill('e2e');
   await page.locator('[data-sekme="skt"]').click();
+  await page.waitForTimeout(400);
   const satir = page.locator('#sa-icerik tr', { hasText: 'P-YAKIN' });
   await expect(satir).toContainText('E2E MIADI YAKIN');
   await expect(satir).toContainText('10 gün');
