@@ -148,6 +148,8 @@ test('klasik görünümde seçili menü ögesi kendi zeminini taşır', async ({
 });
 
 test('menü sonradan boyut değiştirirse seçili işaret seçili ögenin altında kalır', async ({ page, eczam }) => {
+  // İşaret (hap) klasik görünümde kullanılır; cam görünümde seçili öge kendi zeminini taşır, hap gizlidir
+  await page.addInitScript(() => globalThis.localStorage.setItem('eczanem-tasarim', 'klasik'));
   await girisYap(page.request, eczam);
   await page.goto(eczam.base);
   await page.locator('#nav a[data-key="ilaclar"]').click();

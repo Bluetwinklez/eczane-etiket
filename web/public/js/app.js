@@ -374,6 +374,8 @@ async function init() {
     document.getElementById('content').focus();
   });
   altCubukOlustur();
+  // Sol menudeki sistem durumu (Medula/ITS modu, son soguk zincir olcumu) her sayfada gorunur
+  if (window.EczamGosterge) window.EczamGosterge.sistemDurumu().catch(() => {});
   const menuAcBtn = document.getElementById('menu-ac-btn');
   menuAcBtn.innerHTML = Ikon.svg('menu');
   menuAcBtn.addEventListener('click', () => cekmeceAc(!document.body.classList.contains('cekmece-acik')));

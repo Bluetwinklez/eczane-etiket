@@ -18,9 +18,9 @@
   <div class="app-shell">
     <aside class="sidebar">
       <div class="sidebar-marka"><span id="logo-yer"></span><h2>Eczam<small>Programı</small></h2></div>
-      <div class="sb-durum" aria-label="Sistem durumu">
-        <div class="sb-durum-satir"><span class="sb-nokta" id="sb-kamu-nokta"></span><span id="sb-kamu-durum">Medula · İTS · ÖKC</span></div>
-        <div class="sb-durum-satir"><span class="sb-nokta" id="sb-soguk-nokta"></span><span id="sb-soguk-zincir">Soğuk Zincir kontrol ediliyor…</span></div>
+      <div class="sb-durum" role="group" aria-label="Sistem durumu">
+        <div class="sb-durum-satir" id="sb-kamu-satir" hidden><span class="sb-nokta gri" id="sb-kamu-nokta"></span><span id="sb-kamu-durum"></span></div>
+        <div class="sb-durum-satir" id="sb-soguk-satir" hidden><span class="sb-nokta gri" id="sb-soguk-nokta"></span><span id="sb-soguk-zincir"></span></div>
       </div>
       <button id="cp-ac-btn" class="cp-ac" type="button"><span id="cp-ikon"></span> <span data-web-dil="Hızlı ara">Hızlı ara</span><kbd>Ctrl+K</kbd></button>
       <nav id="nav" aria-label="Ana menü"></nav>
@@ -30,10 +30,10 @@
       <div class="topbar">
         <button class="ikon-btn menu-ac" id="menu-ac-btn" type="button" aria-label="Menüyü aç" aria-controls="nav"></button>
         <h1 id="page-title"> <span data-web-dil="Yükleniyor...">Yükleniyor...</span></h1>
-        <button class="ez-top-search" id="ez-top-search" type="button" aria-label="Hızlı ara">
+        <button class="ez-top-search" id="ez-top-search" type="button" aria-keyshortcuts="Control+K">
           <span class="ez-top-search-l">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <span>2D Karekod okutun, TC veya e-Reçete no...</span>
+            <span>Ara: ilaç, barkod, müşteri, sayfa…</span>
           </span>
           <span class="ez-kbd">Ctrl+K</span>
         </button>
