@@ -394,7 +394,7 @@ THEME_LABELS = {
     "ocean": "🌊 Okyanus",
     "cosmic": "🌌 Kozmik",
 }
-# Varsayılan tema: "eczam" temasının düğmeleri okunur hale gelene kadar eski açık tema (eczacının kararı bekleniyor)
+# Varsayılan tema: açık "Gündüz" teması (eczacının kararı, 9 Aralık 2026)
 DEFAULT_THEME = "light"
 
 # Eski / yeniden adlandırılan tema anahtarları: kayıtlı profiller bozulmasın diye yenisine yönlenir
