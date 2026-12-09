@@ -1343,6 +1343,38 @@ sutunEkleGerekirse('its_bildirimleri', 'belirsiz', 'INTEGER NOT NULL DEFAULT 0')
 
 sutunEkleGerekirse('ilaclar', 'guncelleme', 'TEXT');
 sutunEkleGerekirse('satislar', 'cevrimdisi_ozet', 'TEXT');
+// Hediye ceki: satilan cek musteriden onceden alinan paradir (ciro degil); kasada odeme olarak kullanilir.
+// Kullanilan tutar satisin cirosunu degistirmez, yalnizca kasaya giren nakit/kart o kadar az beklenir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS hediye_cekleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    kod TEXT NOT NULL UNIQUE,
+    tutar REAL NOT NULL CHECK (tutar > 0),
+    bakiye REAL NOT NULL CHECK (bakiye >= 0),
+    odeme_tipi TEXT NOT NULL CHECK (odeme_tipi IN ('nakit', 'kredi_karti')),
+    alici_adi TEXT,
+    son_kullanma TEXT,
+    durum TEXT NOT NULL DEFAULT 'aktif' CHECK (durum IN ('aktif', 'iptal')),
+    iptal_tarihi TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_hediye_cekleri_sube ON hediye_cekleri (sube_id, olusturma);
+  CREATE TABLE IF NOT EXISTS hediye_ceki_hareketleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cek_id INTEGER NOT NULL REFERENCES hediye_cekleri(id) ON DELETE CASCADE,
+    satis_id INTEGER REFERENCES satislar(id) ON DELETE SET NULL,
+    iade_id INTEGER REFERENCES iadeler(id) ON DELETE SET NULL,
+    tutar REAL NOT NULL,
+    aciklama TEXT,
+    tarih TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_hediye_ceki_hareketleri_cek ON hediye_ceki_hareketleri (cek_id);
+`);
+sutunEkleGerekirse('satislar', 'hediye_ceki_id', 'INTEGER REFERENCES hediye_cekleri(id) ON DELETE SET NULL');
+sutunEkleGerekirse('satislar', 'hediye_ceki_tutari', 'REAL NOT NULL DEFAULT 0');
+sutunEkleGerekirse('iadeler', 'hediye_ceki_tutari', 'REAL NOT NULL DEFAULT 0');
 db.exec(`
   CREATE TABLE IF NOT EXISTS katalog_degisiklikleri (
     sira INTEGER PRIMARY KEY AUTOINCREMENT,

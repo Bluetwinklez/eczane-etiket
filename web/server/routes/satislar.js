@@ -245,7 +245,25 @@ router.post('/', (req, res) => {
   if (puan.puan_hatasi) return res.status(400).json({ error: puan.puan_hatasi });
   hesap.toplam_tutar = Math.round((hesap.toplam_tutar - puan.puan_indirimi) * 100) / 100;
 
-  // Karma odeme: nakit + kart kirilimi toplamla birebir tutmali
+  // Hediye ceki: satisin tamami ya da bir kismi cekle odenir. Satis tutari (ciro) degismez; kalan nakit/kart ile odenir.
+  let cek = null;
+  let cekTutari = 0;
+  if (req.body.hediye_ceki_kodu != null && req.body.hediye_ceki_kodu !== '') {
+    if (typeof req.body.hediye_ceki_kodu !== 'string') return res.status(400).json({ error: 'Hediye çeki kodu geçersiz' });
+    if (!['nakit', 'kredi_karti', 'karma'].includes(odemeTipi) || sgk_recete) return res.status(400).json({ error: 'Hediye çeki yalnızca nakit ya da kartlı satışta kullanılır' });
+    if (cevrimdisiTutar !== undefined) return res.status(400).json({ error: 'Çevrimdışı satışta hediye çeki kullanılamaz' });
+    const bulunan = require('../hediyeCeki').kullanilabilirCek(subeId, req.body.hediye_ceki_kodu);
+    if (bulunan.hata) return res.status(bulunan.kod).json({ error: bulunan.hata });
+    cek = bulunan.cek;
+    const istenen = req.body.hediye_ceki_tutari;
+    cekTutari = Math.round((istenen == null || istenen === '' ? Math.min(cek.bakiye, hesap.toplam_tutar) : Number(istenen)) * 100) / 100;
+    if (!(cekTutari > 0) || cekTutari > cek.bakiye + 0.001 || cekTutari > hesap.toplam_tutar + 0.001) {
+      return res.status(400).json({ error: `Hediye çekinden en fazla ${Math.min(cek.bakiye, hesap.toplam_tutar).toFixed(2)} TL kullanılabilir` });
+    }
+  }
+  const odenecek = Math.round((hesap.toplam_tutar - cekTutari) * 100) / 100;
+
+  // Karma odeme: nakit + kart kirilimi (cekten kalan) tutarla birebir tutmali
   let odemeler = null;
   if (odemeTipi === 'karma') {
     odemeler = (Array.isArray(req.body.odemeler) ? req.body.odemeler : [])
@@ -257,8 +275,8 @@ router.post('/', (req, res) => {
     }
     if (odemeler.length < 2) return res.status(400).json({ error: 'Bölünmüş ödeme en az iki parçadan oluşmalı' });
     const toplam = odemeler.reduce((t, o) => t + o.tutar, 0);
-    if (Math.abs(toplam - hesap.toplam_tutar) > 0.009) {
-      return res.status(400).json({ error: `Ödemelerin toplamı (${toplam.toFixed(2)}) satış tutarına (${hesap.toplam_tutar.toFixed(2)}) eşit olmalı` });
+    if (Math.abs(toplam - odenecek) > 0.009) {
+      return res.status(400).json({ error: `Ödemelerin toplamı (${toplam.toFixed(2)}) ${cekTutari ? 'hediye çekinden kalan tutara' : 'satış tutarına'} (${odenecek.toFixed(2)}) eşit olmalı` });
     }
   }
 
@@ -363,6 +381,11 @@ router.post('/', (req, res) => {
       puanHareketi(musteri.id, puan.kazanilacak_puan, `Satış #${satisId} kazanım`, satisId);
     }
 
+    if (cek) {
+      db.prepare('UPDATE satislar SET hediye_ceki_id = ?, hediye_ceki_tutari = ? WHERE id = ?').run(cek.id, cekTutari, satisId);
+      require('../hediyeCeki').cekleOde(cek.id, satisId, cekTutari);
+    }
+
     if (odemeler) {
       const odemeEkle = db.prepare('INSERT INTO satis_odemeleri (satis_id, odeme_tipi, tutar) VALUES (?, ?, ?)');
       for (const o of odemeler) odemeEkle.run(satisId, o.odeme_tipi, o.tutar);
@@ -393,6 +416,7 @@ router.post('/', (req, res) => {
     res.status(201).json({ ...satis, kalemler: items, odemeler: odemeDokumu, kritik_stok_uyarisi: dusukStokUyarisi });
   } catch (err) {
     db.exec('ROLLBACK');
+    if (err.status === 409) return res.status(409).json({ error: err.message });
     // Neden hata gunlugune yazilir; yoksa kasada yalnizca "olusturulamadi" gorunur ve sebep kaybolur
     require('../hataGunlugu').hataKaydet('satis', err.message, { yigin: String(err.stack || '').split('\n').slice(0, 6).join(' | ') });
     res.status(500).json({ error: 'Satış oluşturulamadı' });

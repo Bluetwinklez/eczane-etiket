@@ -17,7 +17,7 @@
       ['vade_tarihi', 'Vade', 'metin'], ['tutar', 'Tutar'], ['kalan', 'Kalan'], ['durum', 'Durum', 'metin']
     ],
     kasa: [
-      ['tarih', 'Tarih'], ['nakit', 'Nakit'], ['kart', 'Kart'], ['sgk', 'SGK'], ['veresiye', 'Veresiye'], ['tahsilat', 'Tahsilat'],
+      ['tarih', 'Tarih'], ['nakit', 'Nakit'], ['kart', 'Kart'], ['sgk', 'SGK'], ['veresiye', 'Veresiye'], ['hediye_ceki', 'Hediye çeki'], ['tahsilat', 'Tahsilat'], ['cek_satis', 'Çek satışı'],
       ['iade', 'İade'], ['kasa_giris', 'Kasa giriş'], ['kasa_cikis', 'Kasa çıkış'], ['beklenen_nakit', 'Beklenen nakit'], ['kasa_farki', 'Kasa farkı']
     ]
   };

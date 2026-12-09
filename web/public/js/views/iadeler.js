@@ -118,7 +118,12 @@
                 }
               : {})
           });
-          UI.toast(`İade #${iade.id} kaydedildi: ${UI.tl(iade.toplam_tutar)}`, 'success');
+          UI.toast(
+            iade.hediye_ceki_tutari > 0
+              ? `İade #${iade.id} kaydedildi: ${UI.tl(iade.toplam_tutar)}. ${UI.tl(iade.hediye_ceki_tutari)} hediye çekine geri yüklendi; müşteriye ${UI.tl(iade.toplam_tutar - iade.hediye_ceki_tutari)} ödeyin.`
+              : `İade #${iade.id} kaydedildi: ${UI.tl(iade.toplam_tutar)}`,
+            'success'
+          );
           UI.closeModal(modal);
           onTamamlandi();
         } catch (err) {

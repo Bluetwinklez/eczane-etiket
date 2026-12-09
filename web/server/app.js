@@ -180,6 +180,7 @@ app.use('/api/musteri-ekrani', ...musteriEkrani.kasa);
 app.use('/api/its', requireLogin, requireRole('admin', 'eczaci'), itsRoutes);
 app.use('/api/muhasebe', requireLogin, requireRole('admin', 'eczaci'), muhasebeRoutes);
 app.use('/api/kampanyalar', requireLogin, kampanyalarRoutes);
+app.use('/api/hediye-cekleri', requireLogin, require('./routes/hediyeCekleri'));
 app.use('/api/veresiye', requireLogin, veresiyeRoutes);
 app.use('/api/iadeler', requireLogin, requireRole('admin', 'eczaci'), iadelerRoutes);
 app.use('/api/etkilesimler', requireLogin, etkilesimlerRoutes);

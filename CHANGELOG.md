@@ -5,6 +5,15 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.19]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Hediye çeki (yeni):** Satış → "Hediye Çekleri" sayfasında çek satılır (tutar, nakit ya da kart, isteğe bağlı alıcı ve son kullanma), "HC-XXXX-XXXX" kodu ve barkodlu çek yazdırılır. Kasada "Hediye çeki" alanına kod yazılıp uygulanır; satışın tamamı ya da bir kısmı çekle ödenir, kalan nakit, kart ya da bölünmüş ödemeyle alınır; para üstü kalan tutara göre hesaplanır.
+  - **Hesaplar:** çek satışı ciroya sayılmaz, parası kasaya (nakit) ya da POS'a (kart) girer; çek kullanılınca satışın cirosu tam yazılır, kasaya giren nakit/kart çekle ödenen kadar az beklenir. Kasa kapanışı, muhasebe kasa raporu ("Hediye çeki ile ödenen", "Hediye çeki satışı" sütunları) ve muhasebe paketi buna göre. İadede çekle ödenen pay çeke geri yüklenir, kalanı müşteriye ödenir. Kullanılmamış çeki yönetici iptal eder (para bugünün kasasından düşülür). Süresi dolan ya da iptal edilen çek kullanılamaz. Veresiye ve SGK satışında çek kullanılamaz.
+  - **ÖKC:** çekle ödenen kısım fişe ayrı ödeme satırı ("hediye_ceki") olarak gönderilir; gerçek cihazla denenmedi.
+
 ## [1.14.18]
 
 Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.

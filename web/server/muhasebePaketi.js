@@ -85,7 +85,7 @@ function satislariHazirla(sube, bas, bit) {
   const where = `s.sube_id = ? AND ${sqlYerelGun('s.tarih')} BETWEEN ? AND ?`;
   const param = [sube, bas, bit];
   const satislar = db.prepare(
-    `SELECT s.id, ${sqlYerelGun('s.tarih')} AS tarih, s.odeme_tipi, s.toplam_tutar, e.xml
+    `SELECT s.id, ${sqlYerelGun('s.tarih')} AS tarih, s.odeme_tipi, s.toplam_tutar, COALESCE(s.hediye_ceki_tutari, 0) AS hediye_ceki_tutari, e.xml
      FROM satislar s LEFT JOIN e_arsiv_faturalari e ON e.satis_id = s.id WHERE ${where} ORDER BY s.id`
   ).all(...param);
   const kalemler = db.prepare(
@@ -103,7 +103,13 @@ function satislariHazirla(sube, bas, bit) {
   for (const satis of satislar) {
     const kalemler = satisKdvSatirlari(satis, kalemlerId.get(satis.id) || [], oranlar);
     const odeme = satis.odeme_tipi === 'karma' && odemelerId.get(satis.id);
-    const bolumler = odeme || [{ odeme_tipi: satis.odeme_tipi, tutar: satis.toplam_tutar }];
+    // Hediye cekiyle odenen kisim ayri odeme turu olarak raporlanir
+    const cek = satis.hediye_ceki_tutari || 0;
+    const bolumler = [
+      ...(odeme || [{ odeme_tipi: satis.odeme_tipi, tutar: Math.round((satis.toplam_tutar - cek) * 100) / 100 }]),
+      ...(cek > 0 ? [{ odeme_tipi: 'hediye_ceki', tutar: cek }] : [])
+    ].filter((b) => b.tutar > 0);
+    if (!bolumler.length) bolumler.push({ odeme_tipi: satis.odeme_tipi, tutar: satis.toplam_tutar });
     const kalan = paylastir(kurus(satis.toplam_tutar), bolumler.map((r) => kurus(r.tutar)));
     for (const k of kalemler) {
       const paylar = paylastir(k.matrah + k.kdv, kalan);
