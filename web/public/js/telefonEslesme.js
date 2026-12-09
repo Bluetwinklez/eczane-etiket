@@ -67,7 +67,7 @@ const TelefonEslesme = (function () {
 
   // "Acik oturumlarim" penceresinin altinda bagli telefonlar
   async function cihazTablosu() {
-    let liste = [];
+    let liste;
     try {
       liste = await Api.get('/api/mobil-eslesme/cihazlar');
     } catch {
