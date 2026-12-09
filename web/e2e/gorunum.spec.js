@@ -114,7 +114,10 @@ test('oturum kilitliyken biterse yeniden girişte şifre ikinci kez sorulmaz; gi
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#anasayfa');
   await page.evaluate(() => sessionStorage.setItem('eczanem-kilitli', '1'));
-  // Oturum kilitliyken biter; giris sayfasini yalnizca acmak bayragi silmez
+  // Oturum kilitliyken biter; giris sayfasini yalnizca acmak bayragi silmez. Acik ana sayfa oturumun
+  // bittigini gorup kendisi de giris sayfasina yonlenir; yarismasin diye once sayfadan cikilir
+  // (sessionStorage ayni sekmede kalir).
+  await page.goto('about:blank');
   await page.request.post(eczam.base + '/api/auth/logout');
   await page.goto(eczam.base + '/login.html');
   await expect(page.locator('#kullanici_adi')).toBeVisible();
