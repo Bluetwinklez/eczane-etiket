@@ -134,7 +134,7 @@ router.post('/', (req, res) => {
   }
 });
 
-// Takas/emanet mutabakati: karsi eczaneyle acik kalemler ve bakiye (Botanik'teki "Takas Mutabakat")
+// Takas/emanet mutabakati: karsi eczaneyle acik kalemler ve bakiye
 // Karsi eczaneye imzalatmak icin PDF; ?format=csv ile tablo
 router.get('/mutabakat', (req, res) => {
   const eczane = String(req.query.eczane || '').trim();

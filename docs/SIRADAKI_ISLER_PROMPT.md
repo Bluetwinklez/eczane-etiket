@@ -25,7 +25,7 @@ Proje iki parçadan oluşur ve her turda ikisine de bakılmalıdır:
 ## Değişmez kurallar
 
 **Görünüm ve özellikler**
-- Canlı temalar ve yeni görünüm **yalnızca etiket programı içindir**. Eczam web panelinin ve telefon uygulamasının renk, tema ve görünümünü değiştirme (`web/public/css`, `tema-mavi.css`, `cam.css`, mobil CSS).
+- Web paneli ve telefon uygulamasında renk ve tema artık değiştirilebilir (eczacının 9 Aralık 2026 kararı; v15 görünümü kalıyor). Okunurluk (kontrast) testleri her zaman geçmeli.
   - Bozuk bir yerleşimi düzeltebilirsin.
   - Yeni web ekranları yalnızca mevcut sınıfları (`card`, `badge`, `dugme`, `secondary`, `form-grid`, `tablo-kaydir`, `kpi-satir`) ve tema değişkenlerini kullanır.
   - `tema-mavi.css`, `secondary` sınıfı olmayan her düğmeye hap şeklinde köşe verir. Resim ya da kart saran düğmeye `secondary` ekle.

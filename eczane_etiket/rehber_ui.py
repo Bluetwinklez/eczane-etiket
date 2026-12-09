@@ -89,7 +89,7 @@ def _liste_detay(parent, sol_genislik=30):
     liste = tk.Listbox(
         sol, width=sol_genislik, activestyle="none", exportselection=False, highlightthickness=0, relief="flat",
         font=(theme.FONT_FAMILY, 10), bg=theme.BG_CARD, fg=theme.TEXT_PRIMARY,
-        selectbackground=theme.PRIMARY, selectforeground="#ffffff",
+        selectbackground=theme.PRIMARY, selectforeground=theme.readable_text(theme.PRIMARY),
     )
     liste.pack(fill="both", expand=True)
     sag = ttk.Frame(govde, style="Card.TFrame")

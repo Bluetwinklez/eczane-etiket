@@ -4,13 +4,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-// Sahte "bilgisayar": C:\ yerine gecici kok; icinde Botanik klasoru ve veri dosyalari
+// Sahte "bilgisayar": C:\ yerine gecici kok; icinde eski eczane programi klasoru ve veri dosyalari
 const kok = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-tarama-'));
-const botanik = path.join(kok, 'Botanik EOS', 'Data');
-fs.mkdirSync(botanik, { recursive: true });
-fs.copyFileSync(path.join(__dirname, 'ornekler', 'tasima', 'stok.xls'), path.join(botanik, 'stok.xls'));
-fs.copyFileSync(path.join(__dirname, 'ornekler', 'tasima', 'stok.dbf'), path.join(botanik, 'ILAC.DBF'));
-fs.writeFileSync(path.join(botanik, 'yedek.bak'), 'x');
+const eskiProgram = path.join(kok, 'Eski Eczane Programi', 'Data');
+fs.mkdirSync(eskiProgram, { recursive: true });
+fs.copyFileSync(path.join(__dirname, 'ornekler', 'tasima', 'stok.xls'), path.join(eskiProgram, 'stok.xls'));
+fs.copyFileSync(path.join(__dirname, 'ornekler', 'tasima', 'stok.dbf'), path.join(eskiProgram, 'ILAC.DBF'));
+fs.writeFileSync(path.join(eskiProgram, 'yedek.bak'), 'x');
 fs.mkdirSync(path.join(kok, 'Oyunlar'));
 fs.writeFileSync(path.join(kok, 'Oyunlar', 'kayit.db'), 'x');
 fs.mkdirSync(path.join(kok, 'Eczam'));
@@ -23,12 +23,12 @@ const Y = require('../server/yerelKaynak');
 // Sahte PowerShell: kayit defteri + bir SQL Server veritabani
 const SQL_CSV = 'Hasta Adı Soyadı,TC Kimlik No,Cep Telefonu,Bakiye\n"Zeynep Kaya","","0533 444 55 66","75,50"\n"Ali Veli","","05445556677","0"\n';
 Y.powershellAyarla(async (islem, p) => {
-  if (islem === 'programlar') return { programlar: [{ DisplayName: 'Botanik Eczane Otomasyonu', InstallLocation: 'C:\\Botanik', DisplayVersion: '9.1' }, { DisplayName: 'Google Chrome' }], sql: ['SQLEXPRESS'] };
+  if (islem === 'programlar') return { programlar: [{ DisplayName: 'Örnek Eczane Otomasyonu', InstallLocation: 'C:\\OrnekEczane', DisplayVersion: '9.1' }, { DisplayName: 'Google Chrome' }], sql: ['SQLEXPRESS'] };
   if (islem === 'sqlListele') {
     assert.equal(p.sunucu, 'localhost\\SQLEXPRESS');
     return [
-      { veritabani: 'BotanikDB', sema: 'dbo', tablo: 'HASTA', satir: 2, sutunlar: 'ID|Hasta Adı Soyadı|TC Kimlik No|Cep Telefonu|Bakiye' },
-      { veritabani: 'BotanikDB', sema: 'dbo', tablo: 'LOG', satir: 5000, sutunlar: 'ID|Zaman|Mesaj' }
+      { veritabani: 'EczaneDB', sema: 'dbo', tablo: 'HASTA', satir: 2, sutunlar: 'ID|Hasta Adı Soyadı|TC Kimlik No|Cep Telefonu|Bakiye' },
+      { veritabani: 'EczaneDB', sema: 'dbo', tablo: 'LOG', satir: 5000, sutunlar: 'ID|Zaman|Mesaj' }
     ];
   }
   if (islem === 'sqlAktar') {
@@ -42,8 +42,8 @@ Y.powershellAyarla(async (islem, p) => {
 test('tarama: eczane klasorleri, kayit defteri ve SQL Server bulunur; ilgisiz ve kendi klasorumuz atlanir', async () => {
   const r = await Y.tara();
   assert.equal(r.destek, true);
-  assert.ok(r.programlar.some((p) => p.ad === 'Botanik EOS'));
-  assert.ok(r.programlar.some((p) => p.ad === 'Botanik Eczane Otomasyonu' && p.surum === '9.1'));
+  assert.ok(r.programlar.some((p) => p.ad === 'Eski Eczane Programi'));
+  assert.ok(r.programlar.some((p) => p.ad === 'Örnek Eczane Otomasyonu' && p.surum === '9.1'));
   assert.ok(!r.programlar.some((p) => /Chrome/.test(p.ad)));
   const adlar = r.kaynaklar.map((k) => k.ad);
   assert.ok(adlar.includes('stok.xls') && adlar.includes('ILAC.DBF'));
@@ -51,7 +51,7 @@ test('tarama: eczane klasorleri, kayit defteri ve SQL Server bulunur; ilgisiz ve
   assert.ok(!adlar.includes('eczane.db'), 'kendi kurulumumuz atlanir');
   assert.equal(r.kaynaklar.find((k) => k.ad === 'yedek.bak').okunur, false);
   const sql = r.kaynaklar.find((k) => k.tur === 'sqlserver');
-  assert.equal(sql.veritabani, 'BotanikDB');
+  assert.equal(sql.veritabani, 'EczaneDB');
   assert.deepEqual(sql.adaylar.map((a) => a.tablo), ['HASTA'], 'LOG gibi ilgisiz tablolar elenir');
   assert.equal(r.kaynaklar[0].tur, 'sqlserver', 'veritabani once onerilir');
 });

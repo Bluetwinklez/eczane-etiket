@@ -117,17 +117,17 @@ test('yönetici menüsündeki bütün sayfalar konsol hatası vermeden açılır
 });
 
 test('Veri Taşıma: "Bilgisayarı tara" eczane programı klasörünü bulur, okur, eşleştirir ve aktarır', async ({ page, eczam }) => {
-  // Sahte bir Botanik kurulumu: program klasöründe eski programdan kalan stok/hasta listesi
+  // Sahte bir eczane programı kurulumu: program klasöründe eski programdan kalan stok/hasta listesi
   const kok = mkdtempSync(join(tmpdir(), 'eczam-tarama-'));
-  mkdirSync(join(kok, 'Botanik', 'Veri'), { recursive: true });
-  copyFileSync(ornek('tasima/stok.xls'), join(kok, 'Botanik', 'Veri', 'stok.xls'));
+  mkdirSync(join(kok, 'Eczane Otomasyonu', 'Veri'), { recursive: true });
+  copyFileSync(ornek('tasima/stok.xls'), join(kok, 'Eczane Otomasyonu', 'Veri', 'stok.xls'));
   const oncekiKok = process.env.ECZAM_TARAMA_KOKLERI;
   process.env.ECZAM_TARAMA_KOKLERI = kok;
   try {
     await girisYap(page.request, eczam);
     await page.goto(eczam.base + '/#veri-tasima');
     await page.getByRole('button', { name: 'Bilgisayarı tara' }).click();
-    await expect(page.locator('#vt-yerel')).toContainText('Botanik');
+    await expect(page.locator('#vt-yerel')).toContainText('Eczane Otomasyonu');
     await expect(page.locator('#vt-yerel')).toContainText('stok.xls');
     await page.locator('#vt-yerel-oku').click();
     await expect(page.locator('#vt-govde')).toContainText('Otomatik seçildi');

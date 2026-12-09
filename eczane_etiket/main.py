@@ -38,7 +38,7 @@ from . import (
     ui_extras,
     z_report,
 )
-from .label_pdf import LabelEntry, build_label_pdf, drug_header, format_label_footer, get_system_printers, print_pdf
+from .label_pdf import LabelEntry, basilacak_doz_cizelgesi, build_label_pdf, drug_header, format_label_footer, get_system_printers, print_pdf
 from .metin import tr_upper
 from .toast import show_toast
 
@@ -258,7 +258,8 @@ class App(tk.Tk):
 
     def _show_status(self, message: str, is_error: bool = False):
         """Alt durum çubuğuna bilgi veya uyarı mesajı yazar."""
-        color = "#b91c1c" if is_error else "#047857"
+        renk = theme.status_colors()
+        color = renk["err_fg"] if is_error else renk["ok_fg"]
         self.status_label.config(text=message, foreground=color)
         self.after(5000, lambda: self.status_label.config(text="Hazır", foreground=theme.TEXT_SECONDARY))
 
@@ -350,7 +351,7 @@ class App(tk.Tk):
         self.header_lang_combo.bind("<<ComboboxSelected>>", self._on_language_selected)
 
         theme_names_rev = theme.THEME_LABELS
-        init_theme_name = theme_names_rev.get(self.active_profile.get("theme", theme.DEFAULT_THEME), theme_names_rev[theme.DEFAULT_THEME])
+        init_theme_name = theme_names_rev[theme.normalize_theme_key(self.active_profile.get("theme", theme.DEFAULT_THEME))]
         self.theme_var = tk.StringVar(value=init_theme_name)
         ttk.Label(toolbar, text="🎨 Tema:", style="Card.TLabel").pack(side="left")
         self.theme_combo = ttk.Combobox(toolbar, textvariable=self.theme_var, values=list(theme_names_rev.values()), width=13, state="readonly")
@@ -367,7 +368,7 @@ class App(tk.Tk):
         # 3. Alt Durum Çubuğu (gövdeden önce yerleştirilir ki küçük ekranda da görünür kalsın)
         status_bar = ttk.Frame(self, padding=(12, 4))
         status_bar.pack(fill="x", side="bottom")
-        self.status_label = ttk.Label(status_bar, text="● Sistem Hazır", style="Status.TLabel", foreground="#047857")
+        self.status_label = ttk.Label(status_bar, text="● Sistem Hazır", style="Status.TLabel", foreground=theme.status_colors()["ok_fg"])
         self.status_label.pack(side="left")
 
         shortcuts_hint = ttk.Label(
@@ -410,8 +411,9 @@ class App(tk.Tk):
         parent = self._make_scrollable(parent)
 
         # 0. Yarım kalan etiket bandı (taslak varsa görünür)
-        self.draft_banner = tk.Frame(parent, bg="#eff6ff", highlightbackground="#3b82f6", highlightthickness=1, padx=8, pady=5)
-        self.draft_banner_label = tk.Label(self.draft_banner, text="", bg="#eff6ff", fg="#1e3a8a", font=(theme.FONT_FAMILY, 9, "bold"), anchor="w")
+        renk = theme.status_colors()
+        self.draft_banner = tk.Frame(parent, bg=renk["info_bg"], highlightbackground=renk["info_border"], highlightthickness=1, padx=8, pady=5)
+        self.draft_banner_label = tk.Label(self.draft_banner, text="", bg=renk["info_bg"], fg=renk["info_fg"], font=(theme.FONT_FAMILY, 9, "bold"), anchor="w")
         self.draft_banner_label.pack(side="left", fill="x", expand=True)
         ttk.Button(self.draft_banner, text="Sil", command=self._discard_draft).pack(side="right")
         ttk.Button(self.draft_banner, text="↩ Geri yükle", style="Primary.TButton", command=self._restore_draft).pack(side="right", padx=(0, 6))
@@ -448,12 +450,12 @@ class App(tk.Tk):
         self._fav_top_bar = top_bar
 
         # 1.5. Klinik İlaç Güvenlik & Etkileşim Uyarı Afişi (Dinamik)
-        self.safety_banner_frame = tk.Frame(parent, bg="#fffbeb", highlightbackground="#f59e0b", highlightthickness=1, padx=8, pady=5)
+        self.safety_banner_frame = tk.Frame(parent, bg=renk["warn_bg"], highlightbackground=renk["warn_border"], highlightthickness=1, padx=8, pady=5)
         self.safety_banner_label = tk.Label(
             self.safety_banner_frame,
             text="",
-            bg="#fffbeb",
-            fg="#92400e",
+            bg=renk["warn_bg"],
+            fg=renk["warn_fg"],
             font=(theme.FONT_FAMILY, 8, "bold"),
             justify="left",
             anchor="w",
@@ -855,7 +857,7 @@ class App(tk.Tk):
         self.history_count_label.pack(side="right", padx=(0, 8))
 
     def _configure_preview_tags(self, widget):
-        widget.tag_configure("banner", background=theme.BG_LABEL_NAVY, foreground="#ffffff", justify="center", font=(theme.FONT_FAMILY, 8, "bold"), spacing1=2, spacing3=2)
+        widget.tag_configure("banner", background=theme.LABEL_PAPER["banner"], foreground=theme.LABEL_PAPER["banner_text"], justify="center", font=(theme.FONT_FAMILY, 8, "bold"), spacing1=2, spacing3=2)
         widget.tag_configure("drug_header", font=(theme.FONT_FAMILY, 10, "bold"), foreground="#0f172a")
         widget.tag_configure("small_date", font=(theme.FONT_FAMILY, 8), foreground="#64748b")
         widget.tag_configure("patient_info", font=(theme.FONT_FAMILY, 8, "bold"), foreground="#1e40af")
@@ -867,7 +869,7 @@ class App(tk.Tk):
         widget.tag_configure("refill_badge", background="#d1fae5", foreground="#065f46", font=(theme.FONT_FAMILY, 8, "bold"), justify="center", spacing1=2, spacing3=2)
         widget.tag_configure("barcode_sim", font=("Courier New", 9, "bold"), justify="center", foreground="#334155")
         widget.tag_configure("barcode_code", font=("Courier New", 7), justify="center", foreground="#64748b")
-        widget.tag_configure("footer_banner", background=theme.BG_LABEL_NAVY, foreground="#ffffff", justify="center", font=(theme.FONT_FAMILY, 8, "bold"), spacing1=2, spacing3=2)
+        widget.tag_configure("footer_banner", background=theme.LABEL_PAPER["banner"], foreground=theme.LABEL_PAPER["banner_text"], justify="center", font=(theme.FONT_FAMILY, 8, "bold"), spacing1=2, spacing3=2)
 
     # ------------------------------------------------------------------
     # Etkileşim ve Olaylar
@@ -1819,6 +1821,22 @@ class App(tk.Tk):
         if hasattr(self, "instructions_text"):
             self._update_safety_warnings()
 
+    @staticmethod
+    def _doz_cizelgesi_kutusu(parent, grid: dict) -> tk.Frame:
+        """Önizlemedeki 4 bölmeli doz çizelgesi; renkler etiket kağıdının renkleridir (temadan bağımsız)."""
+        kagit = theme.LABEL_PAPER
+        kutu = tk.Frame(parent, bg=kagit["ink"], padx=1, pady=1)
+        for i, (baslik, anahtar) in enumerate(zip(("SABAH", "ÖĞLE", "AKŞAM", "GECE"), ("sabah", "öğle", "akşam", "gece"))):
+            deger = str(grid.get(anahtar, "-")).strip()
+            dolu = deger not in ("", "-", "—", "0")
+            hucre = tk.Frame(kutu, bg=kagit["paper"])
+            hucre.grid(row=0, column=i, padx=(0 if i == 0 else 1, 0), sticky="nsew")
+            tk.Label(hucre, text=baslik, width=7, font=(theme.FONT_FAMILY, 7, "bold"),
+                     bg=kagit["ink"] if dolu else kagit["paper"], fg=kagit["paper"] if dolu else kagit["muted"]).pack(fill="x")
+            tk.Label(hucre, text=deger if dolu else "—", font=(theme.FONT_FAMILY, 9, "bold"),
+                     bg=kagit["paper"], fg=kagit["ink"] if dolu else kagit["muted"]).pack(fill="x")
+        return kutu
+
     def _render_preview(self, widget, entry: LabelEntry):
         widget.configure(state="normal")
         widget.delete("1.0", "end")
@@ -1849,6 +1867,11 @@ class App(tk.Tk):
         if entry.instructions:
             widget.insert("end", f"{tr_upper(entry.instructions)}\n\n", "instructions_bold")
 
+        # Doz çizelgesi: PDF'teki 4 bölmeli çizelgenin aynısı (siyah çerçeve, dolu bölmede koyu başlık)
+        cizelge = basilacak_doz_cizelgesi(entry)
+        if cizelge:
+            widget.window_create("end", window=self._doz_cizelgesi_kutusu(widget, cizelge))
+            widget.insert("end", "\n\n", "small_date")
 
         if entry.detail_note:
             widget.insert("end", f"{entry.detail_note}\n\n", "normal")
@@ -1864,10 +1887,10 @@ class App(tk.Tk):
         if lot_exp:
             widget.insert("end", f"📦 {' | '.join(lot_exp)}\n\n", "small_date")
 
-        if entry.print_barcode:
-            code = entry.barcode_value or "8699500000000"
+        # Barkod PDF'te yalnızca barkod değeri varsa basılır; önizleme de uydurma numara göstermez
+        if entry.print_barcode and entry.barcode_value:
             widget.insert("end", "||| | |||| | || ||| || |||||\n", "barcode_sim")
-            widget.insert("end", f"*{code}*\n\n", "barcode_code")
+            widget.insert("end", f"*{entry.barcode_value}*\n\n", "barcode_code")
 
         footer = format_label_footer(self.active_profile)
         if footer:
@@ -1896,10 +1919,10 @@ class App(tk.Tk):
         )
         text.pack(fill="both", expand=True)
         self._configure_preview_tags(text)
-        text.tag_configure("banner", background=theme.BG_LABEL_NAVY, foreground="#ffffff", justify="center", font=(theme.FONT_FAMILY, 11, "bold"), spacing1=4, spacing3=4)
+        text.tag_configure("banner", background=theme.LABEL_PAPER["banner"], foreground=theme.LABEL_PAPER["banner_text"], justify="center", font=(theme.FONT_FAMILY, 11, "bold"), spacing1=4, spacing3=4)
         text.tag_configure("drug_header", font=(theme.FONT_FAMILY, 14, "bold"), foreground="#0f172a")
         text.tag_configure("instructions_bold", font=(theme.FONT_FAMILY, 14, "bold"), justify="center", foreground="#0f172a", spacing1=6, spacing3=6)
-        text.tag_configure("footer_banner", background=theme.BG_LABEL_NAVY, foreground="#ffffff", justify="center", font=(theme.FONT_FAMILY, 11, "bold"), spacing1=4, spacing3=4)
+        text.tag_configure("footer_banner", background=theme.LABEL_PAPER["banner"], foreground=theme.LABEL_PAPER["banner_text"], justify="center", font=(theme.FONT_FAMILY, 11, "bold"), spacing1=4, spacing3=4)
         text.tag_configure("normal", font=(theme.FONT_FAMILY, 11))
         text.tag_configure("warning_badge", background="#fee2e2", foreground="#991b1b", font=(theme.FONT_FAMILY, 10, "bold"), justify="center", spacing1=3, spacing3=3)
         text.tag_configure("barcode_sim", font=("Courier New", 12, "bold"), justify="center", foreground="#334155")
@@ -2918,7 +2941,8 @@ class App(tk.Tk):
         if not hasattr(self, "fit_label"):
             return
         status = ui_extras.fit_status(self.instructions_text.get("1.0", "end"), self.active_profile.get("label_template"))
-        colors = {"ok": theme.TEXT_MUTED, "warn": "#b45309", "over": "#b91c1c"}
+        renk = theme.status_colors()
+        colors = {"ok": theme.TEXT_MUTED, "warn": renk["warn_text"], "over": renk["err_fg"]}
         self.fit_label.config(text=ui_extras.fit_text(status), foreground=colors[status["level"]])
 
     # ------------------------------------------------------------------
