@@ -64,9 +64,9 @@
   const view = {
     async render(container) {
       container.innerHTML = `
-        <div class="toolbar">
-          <input id="gider-baslangic" type="date" />
-          <input id="gider-bitis" type="date" />
+        <div class="toolbar" id="gider-suzgec" style="align-items:flex-end">
+          <div><label for="gider-baslangic">Başlangıç</label><input id="gider-baslangic" type="date" value="${UI.bugun().slice(0, 8)}01" /></div>
+          <div><label for="gider-bitis">Bitiş</label><input id="gider-bitis" type="date" value="${UI.bugun()}" /></div>
           <button id="gider-filtrele" class="secondary">Filtrele</button>
           <div class="spacer"></div>
           <button id="yeni-gider-btn">+ Yeni Gider</button>
@@ -114,6 +114,8 @@
       };
 
       document.getElementById('gider-filtrele').addEventListener('click', yenile);
+      // Tarih degisince liste kendiliginden yenilenir (Filtrele dugmesi de durur)
+      for (const id of ['gider-baslangic', 'gider-bitis']) document.getElementById(id).addEventListener('change', yenile);
       document.getElementById('yeni-gider-btn').addEventListener('click', () => {
         const modal = UI.openModal(formHtml(null));
         formuBagla(modal, null, yenile);
