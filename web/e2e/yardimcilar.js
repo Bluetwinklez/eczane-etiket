@@ -15,6 +15,9 @@ const { normalize } = require('../server/faturaOku');
 const test = temelTest.extend({
   eczam: async ({ browserName }, use) => {
     if (browserName !== 'chromium') throw new Error('Bu test Chromium üzerinde çalışır.');
+    // Butun testler bu surecteki tek sinirlayiciyi paylasir (hepsi 127.0.0.1, ayni yonetici kimligi):
+    // onceki testlerin istekleri bu testin dakikalik butcesinden dusmesin
+    app.locals.apiSinirlayici.sifirla();
     const dizin = mkdtempSync(join(tmpdir(), 'eczam-e2e-'));
     const dosya = join(dizin, 'eczane.db');
     db.prepare('VACUUM INTO ?').run(dosya);
