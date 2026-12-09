@@ -111,16 +111,18 @@
           <h3>Yetki Ayarları</h3>
           <form id="ayar-form" class="form-grid">
             <div><label>Kasiyerin uygulayabileceği en yüksek indirim (%)</label><input name="kasiyer_indirim_limiti" type="number" min="0" max="100" step="1" value="${ayarlar.kasiyer_indirim_limiti}" /></div>
+            <div style="align-self:end"><label style="display:flex;gap:8px;align-items:center;font-weight:normal"><input name="kor_kapanis" type="checkbox" style="width:auto" ${ayarlar.kor_kapanis ? 'checked' : ''} /> Kör kasa kapanışı</label></div>
             <div style="align-self:end"><button type="submit">Kaydet</button></div>
           </form>
           <p class="form-ipucu">Kampanya indirimleri bu limitten etkilenmez; limit yalnızca kasada elle girilen sepet indirimine uygulanır.</p>
+          <p class="form-ipucu">Kör kasa kapanışı açıkken kasiyer, kasadaki nakdi saymadan önce sistemin beklediği tutarı ve sonradan farkı görmez; X raporunu açamaz. Fark eczacı ve yöneticiye görünür.</p>
         </div>
       `;
 
       document.getElementById('ayar-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
-          await Api.put('/api/ayarlar', { kasiyer_indirim_limiti: Number(e.target.kasiyer_indirim_limiti.value) });
+          await Api.put('/api/ayarlar', { kasiyer_indirim_limiti: Number(e.target.kasiyer_indirim_limiti.value), kor_kapanis: e.target.kor_kapanis.checked });
           UI.toast('Ayarlar kaydedildi', 'success');
         } catch (err) {
           UI.toast(err.message, 'error');

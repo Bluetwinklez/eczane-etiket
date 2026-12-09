@@ -36,6 +36,32 @@
         const ozet = await Api.get('/api/kasa-kapanislari/ozet?tarih=' + tarih);
         const ozetDiv = container.querySelector('#zr-ozet');
 
+        // Kor kapanis: kasiyer once sayar, sistem tutarlarini ve farki gormez
+        if (ozet.kor) {
+          ozetDiv.innerHTML = ozet.zaten_kapatildi
+            ? `<div class="empty-state">${UI.tarih(tarih)} için kasa kapatıldı.</div>`
+            : `<p class="form-ipucu" id="zr-kor">Kör kapanış açık: kasadaki nakdi sayıp yazın. Sistemin beklediği tutar ve fark eczacıya gösterilir.</p>
+          <form id="zr-form">
+            <div class="form-grid"><div><label>Sayılan Nakit Tutarı (TL)</label><input name="nakit_sayilan" type="number" step="0.01" min="0" required /></div></div>
+            <div><label>Not (opsiyonel)</label><textarea name="not_metni" rows="2"></textarea></div>
+            <button type="submit">Kasayı Kapat</button>
+          </form>`;
+          container.querySelector('#x-raporu-btn').hidden = true;
+          container.querySelector('#zr-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            try {
+              await Api.post('/api/kasa-kapanislari', { tarih, nakit_sayilan: Number(fd.get('nakit_sayilan')), not_metni: fd.get('not_metni') || null });
+              UI.toast('Kasa kapatıldı. Sayım eczacıya iletildi.', 'success');
+              ozetYukle();
+              gecmisYukle();
+            } catch (err) {
+              UI.toast(err.message, 'error');
+            }
+          });
+          return;
+        }
+
         if (ozet.zaten_kapatildi) {
           const etiketler = { nakit: 'Nakit', kart: 'Kart', sgk: 'SGK', veresiye: 'Veresiye', tahsilat: 'Tahsilat', iade: 'İade', toplam: 'Ciro' };
           const farklar = Object.entries(ozet.kapanis_farki || {})
@@ -106,9 +132,9 @@
                 (k) => `<tr>
                   <td>${UI.tarih(k.tarih)}</td>
                   <td>${UI.esc(k.sube_adi || '-')}</td>
-                  <td class="num">${UI.tl(k.toplam_sistem)}</td>
+                  <td class="num">${k.toplam_sistem === undefined ? '—' : UI.tl(k.toplam_sistem)}</td>
                   <td class="num">${UI.tl(k.nakit_sayilan)}</td>
-                  <td class="num">${k.fark === 0 ? '<span class="badge ok">Tam</span>' : k.fark > 0 ? `<span class="badge warn">+${UI.tl(k.fark)}</span>` : `<span class="badge danger">${UI.tl(k.fark)}</span>`}</td>
+                  <td class="num">${k.fark === undefined ? '—' : k.fark === 0 ? '<span class="badge ok">Tam</span>' : k.fark > 0 ? `<span class="badge warn">+${UI.tl(k.fark)}</span>` : `<span class="badge danger">${UI.tl(k.fark)}</span>`}</td>
                   <td>${UI.esc(k.kapatan || '-')}</td>
                 </tr>`
               )
