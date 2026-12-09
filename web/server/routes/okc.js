@@ -34,7 +34,7 @@ router.put('/ayar', requireRole('admin'), (req, res) => {
 });
 
 router.param('satisId', (req, res, next, id) => {
-  const satis = db.prepare('SELECT id, sube_id, toplam_tutar, odeme_tipi, sgk_recete, okc_fis_no, COALESCE(hediye_ceki_tutari, 0) AS hediye_ceki_tutari FROM satislar WHERE id = ?').get(id);
+  const satis = db.prepare('SELECT id, sube_id, toplam_tutar, odeme_tipi, sgk_recete, okc_fis_no, COALESCE(hediye_ceki_tutari, 0) AS hediye_ceki_tutari, COALESCE(sigorta_tutari, 0) AS sigorta_tutari FROM satislar WHERE id = ?').get(id);
   if (!subeErisimi(req, satis)) return res.status(404).json({ error: 'Satış bulunamadı' });
   req.okcSatis = satis;
   next();
@@ -44,17 +44,19 @@ function istekHazirla(s, terminal, anahtar) {
   const kalemler = db.prepare(`SELECT k.*, i.urun_tipi FROM satis_kalemleri k LEFT JOIN ilaclar i ON i.id = k.ilac_id
     WHERE k.satis_id = ? ORDER BY k.id`).all(s.id);
   const cek = s.hediye_ceki_tutari || 0;
+  const sig = s.sigorta_tutari || 0;
   const odemeListesi = [
     ...(s.odeme_tipi === 'karma' ? db.prepare('SELECT odeme_tipi, tutar FROM satis_odemeleri WHERE satis_id = ? ORDER BY id')
-      .all(s.id) : [{ odeme_tipi: s.odeme_tipi, tutar: Math.round((s.toplam_tutar - cek) * 100) / 100 }]),
-    ...(cek > 0 ? [{ odeme_tipi: 'hediye_ceki', tutar: cek }] : [])
+      .all(s.id) : [{ odeme_tipi: s.odeme_tipi, tutar: Math.round((s.toplam_tutar - cek - sig) * 100) / 100 }]),
+    ...(cek > 0 ? [{ odeme_tipi: 'hediye_ceki', tutar: cek }] : []),
+    ...(sig > 0 ? [{ odeme_tipi: 'ozel_sigorta', tutar: sig }] : [])
   ].filter((o) => o.tutar > 0);
   const mali = satirlariHesapla(kalemler, s.toplam_tutar, ayarlar().kdv);
   return {
     terminal, islemId: anahtar, toplamKurus: para(s.toplam_tutar),
     kalemler: mali.map((k, i) => ({ urunKodu: String(kalemler[i].ilac_id || kalemler[i].id), adet: k.adet,
       tutarKurus: para(k.toplam), kdvBazPuan: para(k.kdv_orani) })),
-    odemeler: odemeListesi.map((o) => ({ tur: o.odeme_tipi === 'nakit' ? 'nakit' : o.odeme_tipi === 'hediye_ceki' ? 'hediye_ceki' : 'kart', tutarKurus: para(o.tutar) }))
+    odemeler: odemeListesi.map((o) => ({ tur: ['nakit', 'hediye_ceki', 'ozel_sigorta'].includes(o.odeme_tipi) ? o.odeme_tipi : 'kart', tutarKurus: para(o.tutar) }))
   };
 }
 

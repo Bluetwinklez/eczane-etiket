@@ -91,11 +91,13 @@ const TABLO_SIRASI = [
   'duyurular',
   'hediye_cekleri',
   'hediye_ceki_hareketleri',
+  'sigorta_kurumlari',
+  'sigorta_tahsilatlari',
 ];
 
 // Yedege giren ayarlar: yalnizca isletme tercihleri. Oturum anahtari, ekran anahtarlari, baglanti
 // sifreleri ve gecici durum kayitlari bilerek disarida kalir.
-const YEDEKLENEN_AYARLAR = ['isletme_ayarlari', 'sadakat_ayarlari', 'kvkk_saklama_yili', 'yonetici_iki_adim_zorunlu', 'https_yonlendirme', 'e_arsiv', 'recete_kontrol_ayar'];
+const YEDEKLENEN_AYARLAR = ['isletme_ayarlari', 'sadakat_ayarlari', 'kvkk_saklama_yili', 'yonetici_iki_adim_zorunlu', 'https_yonlendirme', 'e_arsiv', 'recete_kontrol_ayar', 'doviz_kurlari'];
 
 function ayarlariYedekle() {
   const ayarlar = {};

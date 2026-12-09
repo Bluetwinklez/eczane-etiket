@@ -1375,6 +1375,40 @@ db.exec(`
 sutunEkleGerekirse('satislar', 'hediye_ceki_id', 'INTEGER REFERENCES hediye_cekleri(id) ON DELETE SET NULL');
 sutunEkleGerekirse('satislar', 'hediye_ceki_tutari', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('iadeler', 'hediye_ceki_tutari', 'REAL NOT NULL DEFAULT 0');
+// Anlasmali ozel/tamamlayici sigorta: satisin bir kismini kurum oder (alacak), kalani hasta nakit/kartla oder.
+// Kurum payi ciroya dahildir, kasaya girmez; kurumdan tahsil edilince alacak kapanir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS sigorta_kurumlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    ad TEXT NOT NULL,
+    vergi_no TEXT,
+    odeme_vadesi_gun INTEGER,
+    aktif INTEGER NOT NULL DEFAULT 1,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_sigorta_kurumlari_ad ON sigorta_kurumlari (sube_id, ad);
+  CREATE TABLE IF NOT EXISTS sigorta_tahsilatlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    kurum_id INTEGER NOT NULL REFERENCES sigorta_kurumlari(id) ON DELETE CASCADE,
+    tutar REAL NOT NULL CHECK (tutar > 0),
+    tarih TEXT NOT NULL,
+    aciklama TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_sigorta_tahsilatlari_kurum ON sigorta_tahsilatlari (kurum_id, tarih);
+`);
+sutunEkleGerekirse('satislar', 'sigorta_kurum_id', 'INTEGER REFERENCES sigorta_kurumlari(id) ON DELETE SET NULL');
+sutunEkleGerekirse('satislar', 'sigorta_provizyon', 'TEXT');
+sutunEkleGerekirse('satislar', 'sigorta_tutari', 'REAL NOT NULL DEFAULT 0');
+sutunEkleGerekirse('iadeler', 'sigorta_tutari', 'REAL NOT NULL DEFAULT 0');
+// Dovizli nakit tahsilat: musteri nakdi yabanci parayla oder, para ustu TL verilir.
+// Satis TL'dir; dovizin TL karsiligi (satistaki kurla) nakit icindedir, kasada ayrica doviz olarak beklenir.
+sutunEkleGerekirse('satislar', 'doviz_cinsi', 'TEXT');
+sutunEkleGerekirse('satislar', 'doviz_tutari', 'REAL');
+sutunEkleGerekirse('satislar', 'doviz_kuru', 'REAL');
 db.exec(`
   CREATE TABLE IF NOT EXISTS katalog_degisiklikleri (
     sira INTEGER PRIMARY KEY AUTOINCREMENT,

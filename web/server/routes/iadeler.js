@@ -175,13 +175,15 @@ router.post('/', (req, res) => {
   try {
     // Hediye cekiyle odenen satisin iadesinde cekle odenen pay ceke geri yuklenir, kalani nakit/kart iade edilir
     const cekPayi = HC.iadePayi(satis, toplam);
+    // Ozel sigortali satista kurum payi alacaktan duser; hastaya yalnizca kendi odedigi pay geri verilir
+    const sigortaPayi = require('../ozelSigorta').iadePayi(satis, toplam);
     const iadeId = Number(
       db
         .prepare(
-          `INSERT INTO iadeler (satis_id, sube_id, kullanici_id, toplam_tutar, odeme_tipi, stoga_alindi, neden, hediye_ceki_tutari)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO iadeler (satis_id, sube_id, kullanici_id, toplam_tutar, odeme_tipi, stoga_alindi, neden, hediye_ceki_tutari, sigorta_tutari)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
-        .run(satis.id, satis.sube_id, req.user.id, toplam, satis.odeme_tipi, stogaAl ? 1 : 0, kayitNedeni, cekPayi).lastInsertRowid
+        .run(satis.id, satis.sube_id, req.user.id, toplam, satis.odeme_tipi, stogaAl ? 1 : 0, kayitNedeni, cekPayi, sigortaPayi).lastInsertRowid
     );
     if (cekPayi > 0) HC.ceketGeriYukle(satis.hediye_ceki_id, iadeId, satis.id, cekPayi);
 

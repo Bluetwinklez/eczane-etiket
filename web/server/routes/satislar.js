@@ -261,7 +261,32 @@ router.post('/', (req, res) => {
       return res.status(400).json({ error: `Hediye çekinden en fazla ${Math.min(cek.bakiye, hesap.toplam_tutar).toFixed(2)} TL kullanılabilir` });
     }
   }
-  const odenecek = Math.round((hesap.toplam_tutar - cekTutari) * 100) / 100;
+  // Anlasmali ozel sigorta: kurum payi alacak olur (ciro degismez), hasta kalanini oder
+  let sigorta = null;
+  if (req.body.sigorta_kurum_id != null && req.body.sigorta_kurum_id !== '') {
+    if (!['nakit', 'kredi_karti', 'karma'].includes(odemeTipi) || sgk_recete) return res.status(400).json({ error: 'Özel sigorta yalnızca nakit ya da kartlı satışta kullanılır' });
+    if (cevrimdisiTutar !== undefined) return res.status(400).json({ error: 'Çevrimdışı satışta özel sigorta kullanılamaz' });
+    const kurum = require('../ozelSigorta').kurumGetir(subeId, Number(req.body.sigorta_kurum_id));
+    if (!kurum || !kurum.aktif) return res.status(400).json({ error: 'Sigorta kurumu bulunamadı ya da pasif' });
+    const tutar = Math.round(Number(req.body.sigorta_tutari) * 100) / 100;
+    const enFazla = Math.round((hesap.toplam_tutar - cekTutari) * 100) / 100;
+    if (!(tutar > 0) || tutar > enFazla + 0.001) return res.status(400).json({ error: `Kurum payı 0 ile ${enFazla.toFixed(2)} TL arasında olmalı` });
+    const provizyon = req.body.sigorta_provizyon == null ? '' : String(req.body.sigorta_provizyon).trim();
+    if (provizyon.length > 50) return res.status(400).json({ error: 'Provizyon no en fazla 50 karakter' });
+    sigorta = { kurum, tutar, provizyon: provizyon || null };
+  }
+  const sigortaTutari = sigorta ? sigorta.tutar : 0;
+  const odenecek = Math.round((hesap.toplam_tutar - cekTutari - sigortaTutari) * 100) / 100;
+
+  // Dovizli nakit: musteri yabanci parayla oder, para ustu TL verilir
+  let doviz = null;
+  if (req.body.doviz && typeof req.body.doviz === 'object') {
+    if (odemeTipi !== 'nakit') return res.status(400).json({ error: 'Döviz yalnızca nakit ödemede alınır' });
+    if (cevrimdisiTutar !== undefined) return res.status(400).json({ error: 'Çevrimdışı satışta döviz alınamaz' });
+    if (!(odenecek > 0)) return res.status(400).json({ error: 'Ödenecek tutar yok; döviz alınamaz' });
+    doviz = require('../doviz').dovizHesapla(req.body.doviz.cins, req.body.doviz.tutar, odenecek);
+    if (doviz.hata) return res.status(400).json({ error: doviz.hata });
+  }
 
   // Karma odeme: nakit + kart kirilimi (cekten kalan) tutarla birebir tutmali
   let odemeler = null;
@@ -276,7 +301,7 @@ router.post('/', (req, res) => {
     if (odemeler.length < 2) return res.status(400).json({ error: 'Bölünmüş ödeme en az iki parçadan oluşmalı' });
     const toplam = odemeler.reduce((t, o) => t + o.tutar, 0);
     if (Math.abs(toplam - odenecek) > 0.009) {
-      return res.status(400).json({ error: `Ödemelerin toplamı (${toplam.toFixed(2)}) ${cekTutari ? 'hediye çekinden kalan tutara' : 'satış tutarına'} (${odenecek.toFixed(2)}) eşit olmalı` });
+      return res.status(400).json({ error: `Ödemelerin toplamı (${toplam.toFixed(2)}) ${cekTutari || sigortaTutari ? 'hastanın ödeyeceği tutara' : 'satış tutarına'} (${odenecek.toFixed(2)}) eşit olmalı` });
     }
   }
 
@@ -385,6 +410,12 @@ router.post('/', (req, res) => {
       db.prepare('UPDATE satislar SET hediye_ceki_id = ?, hediye_ceki_tutari = ? WHERE id = ?').run(cek.id, cekTutari, satisId);
       require('../hediyeCeki').cekleOde(cek.id, satisId, cekTutari);
     }
+    if (sigorta) {
+      db.prepare('UPDATE satislar SET sigorta_kurum_id = ?, sigorta_tutari = ?, sigorta_provizyon = ? WHERE id = ?').run(sigorta.kurum.id, sigorta.tutar, sigorta.provizyon, satisId);
+    }
+    if (doviz) {
+      db.prepare('UPDATE satislar SET doviz_cinsi = ?, doviz_tutari = ?, doviz_kuru = ? WHERE id = ?').run(doviz.cins, doviz.tutar, doviz.kur, satisId);
+    }
 
     if (odemeler) {
       const odemeEkle = db.prepare('INSERT INTO satis_odemeleri (satis_id, odeme_tipi, tutar) VALUES (?, ?, ?)');
@@ -413,7 +444,7 @@ router.post('/', (req, res) => {
       .map((k) => ({ ilac_id: k.ilac.id, ad: k.ilac.ad, kalan_stok: k.mevcutStok - k.adet }));
 
     const odemeDokumu = db.prepare('SELECT odeme_tipi, tutar FROM satis_odemeleri WHERE satis_id = ?').all(satisId);
-    res.status(201).json({ ...satis, kalemler: items, odemeler: odemeDokumu, kritik_stok_uyarisi: dusukStokUyarisi });
+    res.status(201).json({ ...satis, kalemler: items, odemeler: odemeDokumu, kritik_stok_uyarisi: dusukStokUyarisi, ...(doviz ? { doviz_tl: doviz.tl, doviz_para_ustu: doviz.para_ustu } : {}) });
   } catch (err) {
     db.exec('ROLLBACK');
     if (err.status === 409) return res.status(409).json({ error: err.message });
