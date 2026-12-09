@@ -55,18 +55,33 @@ def patient_count(day: Optional[str] = None, records: Optional[list] = None) -> 
     return len(names)
 
 
+def _say(records: list, alan: str, limit: int) -> list:
+    """Alanı büyük/küçük harf ve boşluk farkı gözetmeden sayar ("PAROL" ile "Parol" tek ilaç).
+
+    Görünen ad, o gruba ait en son (listede ilk) kayıttaki yazımdır.
+    """
+    counter: Counter = Counter()
+    gorunen: dict = {}
+    for r in records:
+        deger = r.get(alan)
+        if not isinstance(deger, str) or not deger.strip():
+            continue
+        anahtar = " ".join(tr_fold(deger).split())
+        counter[anahtar] += 1
+        gorunen.setdefault(anahtar, " ".join(deger.split()))
+    return [(gorunen[k], n) for k, n in counter.most_common(limit)]
+
+
 def top_drugs(limit: int = 10, records: Optional[list] = None) -> list:
     """En çok basılan ilaçları (ad, sayı) çiftleri halinde azalan sırada döner."""
     records = records if records is not None else load_history()
-    counter = Counter(r.get("drug_name") for r in records if r.get("drug_name"))
-    return counter.most_common(limit)
+    return _say(records, "drug_name", limit)
 
 
 def top_staff(limit: int = 10, records: Optional[list] = None) -> list:
     """En çok etiket basan personeli (ad, sayı) çiftleri halinde azalan sırada döner."""
     records = records if records is not None else load_history()
-    counter = Counter(r.get("staff_name") for r in records if r.get("staff_name"))
-    return counter.most_common(limit)
+    return _say(records, "staff_name", limit)
 
 
 def counts_by_day(days: int = DEFAULT_DAYS, records: Optional[list] = None) -> list:
@@ -220,7 +235,32 @@ def busiest_hour(days: int = 30, records: Optional[list] = None,
 
 
 def _fmt_pct(value: float) -> str:
-    return f"%{abs(value):.0f}".replace(".0", "")
+    return f"%{abs(value):.0f}"
+
+
+# Yüzdeden sonra gelen iyelik eki sayının okunuşuna uyar: %75'i, %50'si, %40'ı, %100'ü
+_BIRLER_EKI = {"1": "'i", "2": "'si", "3": "'ü", "4": "'ü", "5": "'i", "6": "'sı", "7": "'si", "8": "'i", "9": "'u"}
+_ONLAR_EKI = {"1": "'u", "2": "'si", "3": "'u", "4": "'ı", "5": "'si", "6": "'ı", "7": "'i", "8": "'i", "9": "'ı"}
+
+
+def _pct_iyelik(value: float) -> str:
+    """"%75'i", "%50'si", "%100'ü" gibi yüzdeyi doğru Türkçe ekiyle yazar."""
+    sayi = f"{abs(value):.0f}"
+    if sayi == "0":
+        ek = "'ı"
+    elif sayi[-1] != "0":
+        ek = _BIRLER_EKI[sayi[-1]]
+    elif len(sayi) >= 2 and sayi[-2] != "0":
+        ek = _ONLAR_EKI[sayi[-2]]
+    elif len(sayi) == 3:
+        ek = "'ü"  # yüz
+    else:
+        ek = "'i"  # bin
+    return f"%{sayi}{ek}"
+
+
+# En yoğun saat önerisi için gereken en az işlem: birkaç kayıtla "ek personel planlayın" denmez
+EN_YOGUN_SAAT_EN_AZ_ISLEM = 20
 
 
 def build_insights(data: dict) -> list:
@@ -254,15 +294,16 @@ def build_insights(data: dict) -> list:
         out.append({"level": "info", "text": f"Son {days} günde {cmp_['turnover']:,.2f} ₺ ciro var; öncesi için kayıt bulunmuyor."})
 
     peak = data.get("busiest_hour")
-    if peak:
+    toplam = round(peak["count"] / peak["share_pct"] * 100) if peak and peak.get("share_pct") else 0
+    if peak and toplam >= EN_YOGUN_SAAT_EN_AZ_ISLEM:
         out.append({
             "level": "info",
-            "text": f"En yoğun saat {peak['hour']:02d}:00–{(peak['hour'] + 1) % 24:02d}:00 (işlemlerin {_fmt_pct(peak['share_pct'])}'i). Bu saatte ek personel planlayın.",
+            "text": f"En yoğun saat {peak['hour']:02d}:00–{(peak['hour'] + 1) % 24:02d}:00 (işlemlerin {_pct_iyelik(peak['share_pct'])}). Bu saatte ek personel planlayın.",
         })
 
     yesterday = data.get("yesterday_turnover")
     today = data.get("today_turnover", 0.0)
-    if yesterday and today and today >= yesterday:
+    if yesterday and today and today > yesterday:
         out.append({"level": "good", "text": "Bugünkü ciro dünün toplamını geçti."})
 
     if not out:

@@ -214,7 +214,9 @@ def test_dashboard_ongoru_ve_kart_metinleri(app, monkeypatch):
             metinler.append(str(parca.cget("text")))
     birlesik = " ".join(metinler)
     assert dash.insights_frame.winfo_children(), "öngörü satırları çizilmeli"
-    assert "14:00–15:00" in birlesik
+    # 3 işlemle "en yoğun saat / ek personel" önerisi yapılmaz (en az 20 işlem gerekir)
+    assert "14:00–15:00" not in birlesik
+    assert "Bugünkü ciro dünün toplamını geçti" in birlesik
 
     # En çok basılan ilaçlar: PAROL (2) ilk sırada
     ilk_satir = dash.top_drugs_frame.winfo_children()[0]
