@@ -488,6 +488,7 @@ const WebDil = (() => {
     "Puan İndirimi": "Points discount",
     "Puan Kullan": "Use points",
     "Hediye Çekleri": "Gift vouchers",
+    "Banka Mutabakatı": "Bank reconciliation",
     "Hediye çeki": "Gift voucher",
     "Özel Sigorta": "Private insurance",
     "Özel sigorta": "Private insurance",
