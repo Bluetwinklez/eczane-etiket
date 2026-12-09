@@ -1,6 +1,7 @@
 // UBL-TR e-fatura / e-arsiv (XML) ayristirici: depo faturasini mal kabul satirlarina cevirir.
 // Disaridan paket kullanilmaz. DOCTYPE/varlik tanimi iceren belgeler reddedilir (XXE'ye karsi).
 const { zipDosyalari, dosyaOku } = require('./xlsxOku');
+const { gecerliGun } = require('./zaman');
 
 const VARLIK = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const coz = (s) =>
@@ -133,6 +134,10 @@ function faturaCoz(xml) {
   const tip = metin(yol(f, 'InvoiceTypeCode')).toUpperCase();
   if (tip === 'IADE') uyarilar.push('Bu bir iade faturası; mal kabul yerine alış iadesi olarak işlenmeli.');
   const para = metin(yol(f, 'DocumentCurrencyCode')) || 'TRY';
+  // Son odeme gunu: once odeme sekli (PaymentMeans), yoksa odeme kosulu (PaymentTerms). Takvimde olmayan gun alinmaz.
+  const vade = [yol(f, 'PaymentMeans', 'PaymentDueDate'), yol(f, 'PaymentTerms', 'PaymentDueDate')]
+    .map((d) => metin(d).slice(0, 10))
+    .find((d) => gecerliGun(d)) || null;
   if (para !== 'TRY') uyarilar.push(`Fatura para birimi ${para}; tutarlar TL olarak kontrol edilmeli.`);
   const satirToplami = y2(satirlar.reduce((t, s) => t + s.tutar + s.kdv_tutari, 0));
   if (odenecek && Math.abs(satirToplami - odenecek) > 1) uyarilar.push(`Satırların toplamı (${satirToplami.toFixed(2)}) ödenecek tutardan (${odenecek.toFixed(2)}) farklı; fatura geneli iskonto olabilir.`);
@@ -143,6 +148,7 @@ function faturaCoz(xml) {
       no: metin(yol(f, 'ID')),
       ettn: metin(yol(f, 'UUID')) || null,
       tarih: metin(yol(f, 'IssueDate')).slice(0, 10) || null,
+      vade,
       tip: tip || null,
       senaryo: metin(yol(f, 'ProfileID')) || null,
       para,

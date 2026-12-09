@@ -178,3 +178,21 @@ def test_ust_menu_sigmayan_bolumleri_menuye_tasir(app_olusturucu):
         assert menudeki == gizli and "Gün Sonu" in menudeki
     finally:
         app.destroy()
+
+
+def test_toplu_recetede_ayni_uyari_bir_kez(app_olusturucu, monkeypatch):
+    # İki NSAİİ toplu reçetede: şerit "ÇİFT NSAİİ" uyarısını bir kez yazar (eskiden ters sırayla iki kez)
+    from types import SimpleNamespace
+
+    app = app_olusturucu(App)
+    try:
+        monkeypatch.setattr("eczane_etiket.main._beep_warning", lambda: None)
+        app.drug_var.set("")
+        app.batch_entries = [SimpleNamespace(drug_name="MAJEZIK 100 MG"), SimpleNamespace(drug_name="ARVELES 25 MG")]
+        app._update_safety_warnings()
+        metin = app.safety_banner_label.cget("text")
+        assert metin.count("ÇİFT NSAİİ") == 1
+        assert "uyarı daha" not in metin
+    finally:
+        app.batch_entries = []
+        app.destroy()

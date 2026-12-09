@@ -760,7 +760,8 @@ def get_drug_safety_classes(drug_name: str) -> set[str]:
     classes = set()
     for cls_key, cls_info in DRUG_SAFETY_CLASSES.items():
         for pat in cls_info["patterns"]:
-            if tr_fold(pat) in ad:
+            # Ad bir sözcüğün başında aranır: "ETOL" B12 ampulü "BETOLVEX"in, "TAMOL" "KETAMOLIN"in içinde eşleşmesin
+            if re.search(r"(?<!\w)" + re.escape(tr_fold(pat)), ad):
                 classes.add(cls_key)
                 break
     return classes
@@ -815,6 +816,13 @@ def check_drug_safety_warnings(selected_drug_name: str, existing_drug_names: lis
                 f"birlikte alındığında gastrointestinal kanama riski belirgin şekilde artar!"
             )
 
+        # 3b. İki kan sulandırıcı / antiagregan birlikte (hekim bilerek yazmış olabilir: yine de kanama sorulur)
+        if "kan_sulandirici" in sel_classes and "kan_sulandirici" in other_classes:
+            warnings.append(
+                f"⚠️ İKİ KAN SULANDIRICI: {selected_drug_name} ve {other} birlikte girildi. Hekim bilerek birlikte "
+                f"yazmış olabilir; hastaya morarma, diş eti ya da burun kanaması gibi belirtileri sorun."
+            )
+
         # 4. Çift Antibiyotik
         if "antibiyotik" in sel_classes and "antibiyotik" in other_classes:
             warnings.append(
@@ -833,5 +841,20 @@ def check_drug_safety_warnings(selected_drug_name: str, existing_drug_names: lis
                 f"⚠️ ÇİFT ANTİHİSTAMİNİK: İki farklı alerji ilacı ({selected_drug_name} ve {other}) aşırı uyku ve sedasyon yapabilir."
             )
 
+    return warnings
+
+
+def batch_safety_warnings(drug_names: list[str]) -> list[str]:
+    """Toplu reçetedeki her ilaç çifti bir kez denetlenir.
+
+    Her ilacı ötekilerle ayrı ayrı denetlemek aynı çifti iki kez, adları ters sırayla yazar
+    ("A ve B", "B ve A"); uyarı şeridi aynı sorunu iki kez sayardı.
+    """
+    names = [n for n in (drug_names or []) if isinstance(n, str) and n.strip()]
+    warnings: list[str] = []
+    for i, name in enumerate(names):
+        for w in check_drug_safety_warnings(name, names[i + 1:]):
+            if w not in warnings:
+                warnings.append(w)
     return warnings
 

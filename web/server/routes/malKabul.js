@@ -247,6 +247,10 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'Tedarikçi bulunamadı' });
   }
   if (fatura_tarihi && !TARIH.test(fatura_tarihi)) return res.status(400).json({ error: 'Fatura tarihi geçersiz' });
+  // Faturada yazan vade (e-Fatura ya da Alis Faturalari ekrani) tedarikcinin varsayilan vade gununden once gelir
+  const vadeGirdisi = req.body.vade_tarihi;
+  if (vadeGirdisi != null && vadeGirdisi !== '' && !(typeof vadeGirdisi === 'string' && TARIH.test(vadeGirdisi))) return res.status(400).json({ error: 'Vade tarihi geçersiz' });
+  const faturaVadesi = (typeof vadeGirdisi === 'string' && vadeGirdisi) || (fatura?.vade_tarihi && TARIH.test(fatura.vade_tarihi) ? fatura.vade_tarihi : null);
 
   const bagliFatura = Boolean(siparis && fatura);
   const faturaKalemleri = bagliFatura ? faturaUrunleri(fatura.id) : new Map();
@@ -377,12 +381,12 @@ router.post('/', (req, res) => {
       db.prepare("UPDATE siparisler SET durum = ?, teslim_tarihi = CASE WHEN ? THEN datetime('now') ELSE NULL END WHERE id = ?")
         .run(tamam ? 'teslim_alindi' : 'kismi_teslim', Number(tamam), siparis.id);
     }
-    // Faturali mal kabul tedarikci cari hesabina borc olarak islenir (vade: fatura tarihi + tedarikci vade gunu)
+    // Faturali mal kabul tedarikci cari hesabina borc olarak islenir (vade: faturada yazan vade, yoksa fatura tarihi + tedarikci vade gunu)
     const tedarikciId = tedarikci_id || (siparis && siparis.tedarikci_id) || null;
     const tedarikci = tedarikciId ? db.prepare('SELECT id, vade_gun FROM tedarikciler WHERE id = ?').get(tedarikciId) : null;
     if (tedarikci && toplam > 0) {
       const cariTarihi = belgeTarihi || yerelGun();
-      const vade = new Date(new Date(cariTarihi + 'T00:00:00Z').getTime() + (tedarikci.vade_gun ?? 30) * 86400000).toISOString().slice(0, 10);
+      const vade = faturaVadesi || new Date(new Date(cariTarihi + 'T00:00:00Z').getTime() + (tedarikci.vade_gun ?? 30) * 86400000).toISOString().slice(0, 10);
       db.prepare(
         `INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, vade_tarihi, aciklama, mal_kabul_id, kullanici_id)
          VALUES (?, ?, 'fatura', ?, ?, ?, ?, ?, ?, ?)`

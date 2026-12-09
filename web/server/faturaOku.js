@@ -69,12 +69,13 @@ const bosOlabilir = (tur, aciklama) => ({ anyOf: [{ type: tur }, { type: 'null' 
 const SEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'ettn', 'para_birimi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'kalemler', 'notlar'],
+  required: ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'ettn', 'para_birimi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'kalemler', 'notlar'],
   properties: {
     tedarikci_ad: bosOlabilir('string', 'Satıcı/depo unvanı'),
     tedarikci_vkn: bosOlabilir('string', 'Satıcının VKN veya TCKN numarası'),
     fatura_no: bosOlabilir('string', 'Fatura numarası'),
     tarih: bosOlabilir('string', 'Fatura tarihi, YYYY-MM-DD'),
+    vade_tarihi: bosOlabilir('string', 'Faturada yazıyorsa son ödeme / vade tarihi, YYYY-MM-DD; yazmıyorsa null'),
     ettn: bosOlabilir('string', 'ETTN / UUID (e-fatura ise)'),
     para_birimi: bosOlabilir('string', 'Para birimi kodu, ör. TRY'),
     kdv_haric: bosOlabilir('number', 'KDV hariç toplam (mal/hizmet toplamı, iskonto sonrası)'),
@@ -200,6 +201,7 @@ function normalize(v, qr = null) {
     tedarikci_vkn: s(v && v.tedarikci_vkn),
     fatura_no: s(v && v.fatura_no),
     tarih: s(v && v.tarih) && gecerliGun(s(v.tarih)) ? s(v.tarih) : null,
+    vade_tarihi: s(v && v.vade_tarihi) && gecerliGun(s(v.vade_tarihi)) ? s(v.vade_tarihi) : null,
     ettn: s(v && v.ettn),
     para_birimi: (s(v && v.para_birimi) || 'TRY').toUpperCase().slice(0, 3),
     kdv_haric: tutar(v && v.kdv_haric),
@@ -237,6 +239,7 @@ function duzeltmeHatasi(b) {
   }
   for (const [alan, ad] of Object.entries(BASLIK_TUTAR)) if (sayiHatasi(b[alan], -SINIR.TUTAR, SINIR.TUTAR)) return `${ad} geçerli bir tutar olmalı`;
   if (!bos(b.tarih) && !(typeof b.tarih === 'string' && gecerliGun(b.tarih.trim()))) return 'Tarih YYYY-AA-GG biçiminde, takvimde olan bir gün olmalı';
+  if (!bos(b.vade_tarihi) && !(typeof b.vade_tarihi === 'string' && gecerliGun(b.vade_tarihi.trim()))) return 'Vade tarihi YYYY-AA-GG biçiminde, takvimde olan bir gün olmalı';
   if (b.kalemler === undefined) return null;
   if (!Array.isArray(b.kalemler)) return 'Kalemler liste olmalı';
   if (b.kalemler.length > SINIR.KALEM) return `Bir faturada en fazla ${SINIR.KALEM} satır olabilir`;
@@ -269,6 +272,7 @@ function kontrolEt({ baslik, kalemler }) {
   }
   if (!baslik.fatura_no) uyarilar.push('Fatura numarası okunamadı.');
   if (!baslik.tarih) uyarilar.push('Fatura tarihi okunamadı.');
+  if (baslik.tarih && baslik.vade_tarihi && baslik.vade_tarihi < baslik.tarih) uyarilar.push('Vade tarihi fatura tarihinden önce; tarihleri kontrol edin.');
   return uyarilar.slice(0, 20);
 }
 

@@ -960,11 +960,10 @@ class App(tk.Tk):
             all_warnings.extend(data.check_drug_safety_warnings(current_drug, batch_drugs))
 
         if len(batch_drugs) >= 2:
-            for i, d in enumerate(batch_drugs):
-                rest = batch_drugs[:i] + batch_drugs[i + 1:]
-                for w in data.check_drug_safety_warnings(d, rest):
-                    if w not in all_warnings:
-                        all_warnings.append(w)
+            # Her çift bir kez: aynı sorun ters sırayla ikinci kez yazılmaz
+            for w in data.batch_safety_warnings(batch_drugs):
+                if w not in all_warnings:
+                    all_warnings.append(w)
 
         # Etkileşim, doz aşımı ve yaşlı hasta notları: yinelenenler atılır, en ağır uyarı başta.
         instr = self.instructions_text.get("1.0", "end").strip() if current_drug else ""

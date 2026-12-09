@@ -215,3 +215,37 @@ def test_drug_safety_classes_with_turkish_capitals():
     assert data.get_drug_safety_classes("augmentin bid") == {"antibiyotik"}
     uyarilar = data.check_drug_safety_warnings("MAJEZİK 100 MG", ["COUMADİN 5 MG"])
     assert any("KANAMA RİSKİ" in u for u in uyarilar)
+
+
+def test_drug_safety_classes_match_word_start_only():
+    # Sınıf adı sözcüğün içinde eşleşmez: B12 ampulü BETOLVEX "ETOL" (NSAİİ) sayılıp
+    # kan sulandırıcıyla birlikte yanlış "ciddi kanama riski" uyarısı veriyordu
+    assert data.get_drug_safety_classes("BETOLVEX 1000 MCG 5 AMPUL") == set()
+    assert data.check_drug_safety_warnings("BETOLVEX 1000 MCG", ["CORASPIN 100 MG"]) == []
+    assert data.get_drug_safety_classes("KETAMOLIN") == set()
+    # Sözcük başında olan ad, ekli ya da tireli yazımla da bulunur
+    assert data.get_drug_safety_classes("ETOL FORT 400 MG") == {"nsaii"}
+    assert data.get_drug_safety_classes("A-FERIN FORTE") == {"parasetamol"}
+    assert data.get_drug_safety_classes("PAROLGIN") == {"parasetamol"}
+    assert data.get_drug_safety_classes("(PAROL) 500 MG") == {"parasetamol"}
+
+
+def test_two_blood_thinners_warn_once_per_pair():
+    uyarilar = data.check_drug_safety_warnings("CORASPIN 100 MG", ["PLAVİX 75 MG", "PAROL 500 MG"])
+    iki = [u for u in uyarilar if "İKİ KAN SULANDIRICI" in u]
+    assert len(iki) == 1 and "PLAVİX 75 MG" in iki[0]
+    # Tek kan sulandırıcıda bu uyarı çıkmaz
+    assert not any("İKİ KAN" in u for u in data.check_drug_safety_warnings("CORASPIN 100 MG", ["PAROL 500 MG"]))
+
+
+def test_batch_safety_warnings_each_pair_once():
+    # Toplu reçetede her ilaç ötekilerle ayrı denetlenince "MAJEZIK ve ARVELES" ile "ARVELES ve MAJEZIK"
+    # iki ayrı uyarı oluyordu; şerit aynı sorunu iki kez sayıyordu
+    ilaclar = ["CORASPIN 100", "PLAVIX 75", "MAJEZIK 100", "ARVELES 25"]
+    uyarilar = data.batch_safety_warnings(ilaclar)
+    assert sum("ÇİFT NSAİİ" in u for u in uyarilar) == 1
+    assert sum("İKİ KAN SULANDIRICI" in u for u in uyarilar) == 1
+    # Her kan sulandırıcı-NSAİİ çifti bir kez: 2 x 2 = 4
+    assert sum("CİDDİ KANAMA" in u for u in uyarilar) == 4
+    assert len(uyarilar) == 6
+    assert data.batch_safety_warnings([]) == [] and data.batch_safety_warnings(["", None, "PAROL"]) == []

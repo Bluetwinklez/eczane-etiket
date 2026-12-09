@@ -605,6 +605,8 @@ sutunEkleGerekirse('faturalar', 'siparis_id', 'INTEGER REFERENCES siparisler(id)
 sutunEkleGerekirse('faturalar', 'klasorden', 'INTEGER NOT NULL DEFAULT 0');
 // Onaydan once kontrol listesinde eczacinin isaretledigi maddeler: { kullanici, zaman, isaretlenen: [kod] }
 sutunEkleGerekirse('faturalar', 'onay_kontrol', 'TEXT');
+// Faturada yazan son odeme gunu (e-Fatura PaymentDueDate ya da elle). Mal kabulde cari hesabin vadesi bu olur.
+sutunEkleGerekirse('faturalar', 'vade_tarihi', 'TEXT');
 db.exec("CREATE INDEX IF NOT EXISTS idx_faturalar_ettn ON faturalar (lower(trim(ettn))) WHERE ettn IS NOT NULL");
 // Eski mukerrer belgeler silinmez. Eski veride cakisma varsa yeni kayitlar tetikleyiciyle korunur.
 if (!db.prepare(`SELECT 1 FROM faturalar WHERE trim(COALESCE(ettn, '')) <> ''

@@ -5,6 +5,17 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.27]
+
+- **Etiket programı:**
+  - İlaç güvenlik uyarılarında grup adı artık sözcüğün başında aranır. Önceden B12 ampulü "BETOLVEX" adının içinde "ETOL" geçtiği için ağrı kesici (NSAİİ) sayılıyor, CORASPIN ile birlikte girilince yanlış "ciddi kanama riski" uyarısı çıkıyordu.
+  - Toplu reçetede aynı uyarı (ör. iki ağrı kesici) artık bir kez yazılır; önceden ilaç adları ters sırayla ikinci kez sayılıyordu.
+  - Yeni bilgi uyarısı: iki kan sulandırıcı (ör. CORASPIN ve PLAVIX) birlikte girilince hastaya kanama belirtilerini sormanız hatırlatılır. Uyarı listesi genel bilgiden yazıldı, resmî bir kaynakla doğrulanmadı.
+- **Eczam web paneli (kurulumla gelir):**
+  - **Alış faturasında vade tarihi:** e-Fatura'daki son ödeme günü (PaymentDueDate) okunur; fotoğraftan okumada da yapay zekâ faturada yazıyorsa vadeyi alır. Vade fatura ekranında görülür ve düzeltilir, listede ("Vade 15.01.2027", stoğa alınmamış ve vadesi geçmişse "geçti") ve Excel'de görünür, vadeye göre sıralanır. Fatura tarihinden önceki vade uyarı verir.
+  - Fatura stoğa alınınca tedarikçi cari hesabına **faturadaki vadeyle** işlenir; faturada vade yoksa eskisi gibi fatura tarihi + tedarikçinin vade günü kullanılır. Stoğa alınmış faturanın ekranında cari durumu (açık / ödendi / vadesi geçti, kalan borç) görünür.
+  - Tarihler GG.AA.YYYY yazılır: fatura listesi, mal kabul geçmişi, e-Fatura önizlemesi ve Stok Hareketleri'ndeki kritik stok SKT'si önceden "2027-07-12" biçimindeydi.
+
 ## [1.14.26]
 
 - **Etiket programı:** yeni profil (ilk kurulum) artık eczacının kararındaki "☀️ Gündüz" temasıyla açılır; önceden sabit "Güneş" temasıyla açılıyordu. Var olan profiller kendi seçtikleri temada kalır.
