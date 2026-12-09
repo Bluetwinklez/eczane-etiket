@@ -96,6 +96,7 @@ Source: "{#Kaynak}\etiket\*"; DestDir: "{app}\etiket"; Flags: ignoreversion recu
 [Icons]
 Name: "{autoprograms}\Eczam\Eczam"; Filename: "{app}\kurulum\eczam-baslat.bat"; WorkingDir: "{app}\kurulum"; IconFilename: "{app}\kurulum\eczam.ico"; Comment: "Eczam Programını aç"; Flags: runminimized; Components: panel
 Name: "{autoprograms}\Eczam\Eczam Sunucusunu Durdur"; Filename: "{app}\kurulum\eczam-durdur.bat"; WorkingDir: "{app}\kurulum"; IconFilename: "{app}\kurulum\eczam.ico"; Components: panel
+Name: "{autoprograms}\Eczam\Telefon Bağlantısına İzin Ver"; Filename: "{app}\kurulum\eczam-guvenlik-duvari.bat"; WorkingDir: "{app}\kurulum"; IconFilename: "{app}\kurulum\eczam.ico"; Comment: "Windows Güvenlik Duvarında Eczam portlarını yerel ağa açar"; Components: panel
 Name: "{autoprograms}\Eczam\Eczam Güncelle"; Filename: "{app}\kurulum\eczam-guncelle.bat"; WorkingDir: "{app}\kurulum"; IconFilename: "{app}\kurulum\eczam.ico"; Components: panel
 Name: "{autoprograms}\Eczam\Eczane Etiket"; Filename: "{app}\etiket\EczaneEtiket.exe"; WorkingDir: "{app}\etiket"; Comment: "İlaç etiketi programı"; Components: etiket
 Name: "{autoprograms}\Eczam\Eczam'ı Kaldır"; Filename: "{uninstallexe}"
@@ -104,10 +105,12 @@ Name: "{autodesktop}\Eczane Etiket"; Filename: "{app}\etiket\EczaneEtiket.exe"; 
 Name: "{userstartup}\Eczam Sunucu"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\kurulum\eczam-gizli-baslat.vbs"""; WorkingDir: "{app}\kurulum"; IconFilename: "{app}\kurulum\eczam.ico"; Comment: "Eczam sunucusu (arka plan)"; Tasks: acilis; Components: panel
 
 [Run]
+Filename: "{app}\kurulum\eczam-guvenlik-duvari.bat"; Parameters: "sessiz"; WorkingDir: "{app}\kurulum"; Description: "Telefonun bağlanabilmesi için Windows Güvenlik Duvarında izin ver (yönetici onayı istenir)"; Flags: postinstall waituntilterminated skipifsilent runhidden; Components: panel
 Filename: "{app}\kurulum\eczam-baslat.bat"; WorkingDir: "{app}\kurulum"; Description: "Eczam Programını şimdi aç"; Flags: postinstall nowait skipifsilent shellexec runminimized; Components: panel
 Filename: "{app}\etiket\EczaneEtiket.exe"; WorkingDir: "{app}\etiket"; Description: "Eczane Etiket programını şimdi aç"; Flags: postinstall nowait skipifsilent unchecked; Components: etiket
 
 [UninstallRun]
+Filename: "{app}\kurulum\eczam-guvenlik-duvari.bat"; Parameters: "kaldir"; Flags: runhidden waituntilterminated; RunOnceId: "EczamGuvenlikDuvari"
 Filename: "{cmd}"; Parameters: "/c """"{app}\kurulum\eczam-durdur.bat"" sessiz"""; Flags: runhidden; RunOnceId: "EczamDurdur"
 
 [Code]
