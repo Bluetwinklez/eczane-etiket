@@ -342,7 +342,8 @@ body {
   .topbar h1#page-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; }
 }
 
-.content { padding: 18px 22px 24px !important; }
+/* Altta 96px: yüzen "Hızlı satış" düğmesi sayfanın son satırını örtmesin */
+.content { padding: 18px 22px 96px !important; }
 
 /* ==========================================================================
    2. BANKO TAHTASI (ana sayfa)

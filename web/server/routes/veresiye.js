@@ -1,5 +1,6 @@
 const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
+const { tutarOku } = require('../girdi');
 const { db } = require('../db');
 const { musteriBakiyesi, cariHareketEkle, yuvarla } = require('../cari');
 const { requireRole } = require('../auth');
@@ -143,7 +144,7 @@ router.post('/:musteriId/plan', yonetim, (req, res) => {
 router.post('/:musteriId/tahsilat', (req, res) => {
   const { istek_id: istekId } = req.body;
   const subeId = req.user.sube_id;
-  const tutar = yuvarla(Number(req.body.tutar));
+  const tutar = yuvarla(tutarOku(req.body.tutar));
   if (!(tutar > 0)) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
   const odemeTipi = req.body.odeme_tipi || 'nakit';
   if (!['nakit', 'kredi_karti'].includes(odemeTipi)) return res.status(400).json({ error: 'Geçersiz ödeme tipi' });

@@ -5,6 +5,16 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.24]
+
+- **Etiket programı:**
+  - "Medula Çekim" düğmesi bazı temalarda görünmüyor ya da okunmuyordu; artık her temada okunur.
+  - Koyu temayla açılışta "Kullanım Talimatı" ve "Neden Kullanılır" kutuları beyaz zeminde açık yazıyla kalıyordu; artık temanın renklerini alır.
+- **Eczam web paneli (kurulumla gelir):**
+  - Tutar alanlarına (hediye çeki, özel sigorta, veresiye ve sigorta tahsilatı, kasa hareketi, sayılan nakit) boş, dizi ya da doğru/yanlış değeri gönderilince kayıt artık reddedilir; önceden 0 TL ya da 1 TL sayılabiliyordu. Yazı alanına nesne gönderilince "[object Object]" kaydedilmez.
+  - Hata mesajlarındaki tutarlar Türkçe yazılır (ör. "1.234,50 TL").
+  - "Hızlı satış" yüzen düğmesi hiçbir sayfada sayfanın son satırını örtmez.
+
 ## [1.14.23]
 
 Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
