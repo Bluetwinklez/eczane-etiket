@@ -1,4 +1,5 @@
 const express = require('express');
+const { tutarOku } = require('../girdi');
 const { db } = require('../db');
 const { sqlSaatFarki, yerelGun, sqlYerelGun } = require('../zaman');
 const { yuvarla } = require('../cari');
@@ -168,7 +169,7 @@ router.get('/hareketler', (req, res) => {
 
 router.post('/hareketler', (req, res) => {
   const { tip } = req.body;
-  const tutar = Math.round(Number(req.body.tutar) * 100) / 100;
+  const tutar = Math.round(tutarOku(req.body.tutar) * 100) / 100;
   const aciklama = typeof req.body.aciklama === 'string' ? req.body.aciklama.trim() : '';
   if (!['giris', 'cikis'].includes(tip)) return res.status(400).json({ error: 'Hareket tipi giriş veya çıkış olmalı' });
   // Ust sinir: tutar kutusuna yanlislikla barkod ya da telefon yazilirsa kasa raporu bozulmasin
@@ -268,7 +269,8 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'Kapanış tarihi geçersiz' });
   }
   if (tarih > yerelGun()) return res.status(400).json({ error: 'İleri tarihli kasa kapanışı yapılamaz' });
-  const nakitSayilan = Number(req.body.nakit_sayilan);
+  // Bos birakilan kutu 0 sayilmaz: kapanis yanlislikla 0 TL nakitle kaydedilirdi
+  const nakitSayilan = tutarOku(req.body.nakit_sayilan);
   if (!Number.isFinite(nakitSayilan) || nakitSayilan < 0 || nakitSayilan > EN_YUKSEK_KASA_TUTARI) {
     return res.status(400).json({ error: 'Geçerli bir sayılan nakit tutarı girin' });
   }

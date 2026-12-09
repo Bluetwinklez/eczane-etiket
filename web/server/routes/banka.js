@@ -15,7 +15,8 @@ const hareketGetir = (req) => db.prepare('SELECT * FROM banka_hareketleri WHERE 
 function hesapGovdesi(b) {
   const ad = typeof b.ad === 'string' ? b.ad.trim() : '';
   if (!ad || ad.length > 80) return { hata: 'Hesap adı 1-80 karakter olmalı' };
-  const iban = b.iban ? String(b.iban).replace(/\s/g, '').toLocaleUpperCase('tr-TR') : null;
+  if (b.iban != null && b.iban !== '' && typeof b.iban !== 'string') return { hata: 'IBAN TR ile başlayan 26 karakter olmalı' };
+  const iban = b.iban ? b.iban.replace(/\s/g, '').toLocaleUpperCase('tr-TR') : null;
   if (iban && !/^TR\d{24}$/.test(iban)) return { hata: 'IBAN TR ile başlayan 26 karakter olmalı' };
   return { ad, iban, aktif: b.aktif === false || b.aktif === 0 ? 0 : 1 };
 }

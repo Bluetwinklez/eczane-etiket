@@ -1,5 +1,6 @@
 // Anlasmali ozel/tamamlayici sigorta kurumlari: tanim, kurum alacagi, satis dokumu ve tahsilat
 const express = require('express');
+const { tutarOku, metinOku } = require('../girdi');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { yerelGun, gecerliGun, sqlYerelGun } = require('../zaman');
@@ -24,11 +25,12 @@ router.get('/', yonetim, (req, res) => {
 function kurumGovdesi(b) {
   const ad = typeof b.ad === 'string' ? b.ad.trim() : '';
   if (!ad || ad.length > 120) return { hata: 'Kurum adı 1-120 karakter olmalı' };
+  if (b.vergi_no != null && typeof b.vergi_no !== 'string' && typeof b.vergi_no !== 'number') return { hata: 'Vergi no 10 ya da 11 haneli olmalı' };
   const vergi = b.vergi_no == null || b.vergi_no === '' ? null : String(b.vergi_no).trim();
   if (vergi && !/^\d{10,11}$/.test(vergi)) return { hata: 'Vergi no 10 ya da 11 haneli olmalı' };
   let vade = null;
   if (b.odeme_vadesi_gun != null && b.odeme_vadesi_gun !== '') {
-    vade = Number(b.odeme_vadesi_gun);
+    vade = tutarOku(b.odeme_vadesi_gun);
     if (!Number.isInteger(vade) || vade < 0 || vade > 365) return { hata: 'Ödeme vadesi 0-365 gün olmalı' };
   }
   return { ad, vergi, vade, aktif: b.aktif === false || b.aktif === 0 ? 0 : 1 };
@@ -107,12 +109,14 @@ router.post('/kurumlar/:id/tahsilat', yonetim, (req, res) => {
   const k = OS.kurumGetir(req.user.sube_id, req.params.id);
   if (!k) return res.status(404).json({ error: 'Kurum bulunamadı' });
   const b = req.body || {};
-  const tutar = y2(Number(b.tutar));
+  const tutar = y2(tutarOku(b.tutar));
   if (!(tutar > 0) || tutar > 100000000) return res.status(400).json({ error: 'Tutar geçersiz' });
   const tarih = b.tarih || yerelGun();
   if (!gecerliGun(tarih) || tarih > yerelGun()) return res.status(400).json({ error: 'Tarih geçersiz' });
   if (kilitliyseReddet(res, tarih)) return;
-  const aciklama = b.aciklama ? String(b.aciklama).trim().slice(0, 200) : null;
+  const aciklamaHam = metinOku(b.aciklama);
+  if (aciklamaHam === null) return res.status(400).json({ error: 'Açıklama metin olmalı' });
+  const aciklama = aciklamaHam ? aciklamaHam.slice(0, 200) : null;
   const id = db.prepare('INSERT INTO sigorta_tahsilatlari (sube_id, kurum_id, tutar, tarih, aciklama, kullanici_id) VALUES (?, ?, ?, ?, ?, ?)').run(req.user.sube_id, k.id, tutar, tarih, aciklama, req.user.id).lastInsertRowid;
   res.status(201).json(db.prepare('SELECT * FROM sigorta_tahsilatlari WHERE id = ?').get(id));
 });

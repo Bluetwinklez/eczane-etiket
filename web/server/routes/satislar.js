@@ -4,6 +4,8 @@ const { createHash } = require('node:crypto');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { sgkGruplari } = require('../sgkGruplari');
+
+const { tutarOku, tlMetni } = require('../girdi');
 const { subeErisimi } = require('../subeErisim');
 const { partiCikis } = require('../partiler');
 const { sepetHesapla } = require('../kampanyalar');
@@ -258,9 +260,9 @@ router.post('/', (req, res) => {
     if (bulunan.hata) return res.status(bulunan.kod).json({ error: bulunan.hata });
     cek = bulunan.cek;
     const istenen = req.body.hediye_ceki_tutari;
-    cekTutari = Math.round((istenen == null || istenen === '' ? Math.min(cek.bakiye, hesap.toplam_tutar) : Number(istenen)) * 100) / 100;
+    cekTutari = Math.round((istenen == null || istenen === '' ? Math.min(cek.bakiye, hesap.toplam_tutar) : tutarOku(istenen)) * 100) / 100;
     if (!(cekTutari > 0) || cekTutari > cek.bakiye + 0.001 || cekTutari > hesap.toplam_tutar + 0.001) {
-      return res.status(400).json({ error: `Hediye çekinden en fazla ${Math.min(cek.bakiye, hesap.toplam_tutar).toFixed(2)} TL kullanılabilir` });
+      return res.status(400).json({ error: `Hediye çekinden 0'dan büyük, en fazla ${tlMetni(Math.min(cek.bakiye, hesap.toplam_tutar))} kullanılabilir` });
     }
   }
   // Anlasmali ozel sigorta: kurum payi alacak olur (ciro degismez), hasta kalanini oder
@@ -270,10 +272,12 @@ router.post('/', (req, res) => {
     if (cevrimdisiTutar !== undefined) return res.status(400).json({ error: 'Çevrimdışı satışta özel sigorta kullanılamaz' });
     const kurum = require('../ozelSigorta').kurumGetir(subeId, Number(req.body.sigorta_kurum_id));
     if (!kurum || !kurum.aktif) return res.status(400).json({ error: 'Sigorta kurumu bulunamadı ya da pasif' });
-    const tutar = Math.round(Number(req.body.sigorta_tutari) * 100) / 100;
+    const tutar = Math.round(tutarOku(req.body.sigorta_tutari) * 100) / 100;
     const enFazla = Math.round((hesap.toplam_tutar - cekTutari) * 100) / 100;
-    if (!(tutar > 0) || tutar > enFazla + 0.001) return res.status(400).json({ error: `Kurum payı 0 ile ${enFazla.toFixed(2)} TL arasında olmalı` });
-    const provizyon = req.body.sigorta_provizyon == null ? '' : String(req.body.sigorta_provizyon).trim();
+    if (!(tutar > 0) || tutar > enFazla + 0.001) return res.status(400).json({ error: `Kurum payı 0 ile ${tlMetni(enFazla)} arasında olmalı` });
+    const provHam = req.body.sigorta_provizyon;
+    if (provHam != null && typeof provHam !== 'string' && typeof provHam !== 'number') return res.status(400).json({ error: 'Provizyon no metin olmalı' });
+    const provizyon = provHam == null ? '' : String(provHam).trim();
     if (provizyon.length > 50) return res.status(400).json({ error: 'Provizyon no en fazla 50 karakter' });
     sigorta = { kurum, tutar, provizyon: provizyon || null };
   }
@@ -322,7 +326,7 @@ router.post('/', (req, res) => {
       const yeniBakiye = musteriBakiyesi(musteri.id) + hesap.toplam_tutar;
       if (yeniBakiye > musteri.veresiye_limiti + 0.001) {
         return res.status(400).json({
-          error: `Veresiye limiti aşılıyor (limit: ${musteri.veresiye_limiti.toFixed(2)} TL, mevcut borç: ${musteriBakiyesi(musteri.id).toFixed(2)} TL)`
+          error: `Veresiye limiti aşılıyor (limit: ${tlMetni(musteri.veresiye_limiti)}, mevcut borç: ${tlMetni(musteriBakiyesi(musteri.id))})`
         });
       }
     }

@@ -77,6 +77,7 @@ Bulacak bir şey yoksa uydurma: "bu turda sorun bulmadım" de.
 
 Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. **Yeniden yapma.**
 
+- **1.14.24 (9 Aralık akşam turu):** tutar alanlarında bozuk girdi reddi (`web/server/girdi.js`), yüzen düğme sayfa sonunu örtmez, etiket programında "Medula Çekim" düğmesi ve koyu temada talimat kutuları okunur. agy'nin "Eczam v3" işi (`0a3ee8a`) ve v15 istemindeki bütün maddeler daha önce bitti (#215–#218, #232); yeniden yapma.
 - **Alış Faturaları, adım e (onaydan önce kontrol listesi):** #201. Satır toplamları, KDV oranı, aynı numaralı fatura, kataloga bağlanmayan ürün (ada göre öneri, tek tıkla bağlama), fiyat değişimi. Sunucu da denetler. Stoğa alınmış fatura düzenlenemez; "Stoğa al" pasif görünür (adım f'nin bir parçası).
 - **Reçete Kontrol, adım a (Medula'dan doldurma):** `POST /api/recete-kontrol/medula-doldur`. Önce `medula_receteler`'e, bulunamazsa bağlantı hazırsa son 1–7 günün Medula sorgusuna bakar. Testi: `tests/recete-medula.test.js`.
 - **Reçete Kontrol, adım b (SUT EK-4/D, EK-4/F):** #202 (`web/server/sutEslesme.js`).

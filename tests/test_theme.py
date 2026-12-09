@@ -75,7 +75,7 @@ def test_canli_temalar_tanimli_ve_secicide_gorunur():
             assert palet[alan].startswith("#") and len(palet[alan]) == 7, (anahtar, alan)
         assert anahtar in theme.THEME_LABELS
     assert set(theme.THEME_LABELS) == set(theme.THEMES), "her temanın seçicide bir adı var"
-    # "eczam" temasının düğmeleri okunur hale gelene kadar varsayılan eski açık tema (eczacının kararı bekleniyor)
+    # Varsayılan "Gündüz" teması (eczacının kararı, 9 Aralık 2026)
     assert theme.DEFAULT_THEME == "light"
     assert theme.theme_key_for_label(theme.THEME_LABELS["sky"]) == "sky"
     assert theme.theme_key_for_label("bilinmeyen ad") == theme.DEFAULT_THEME
@@ -121,3 +121,47 @@ def test_her_temada_dugme_ve_yazilar_okunur(monkeypatch):
         assert theme.contrast_ratio(stil.lookup("Success.TButton", "foreground"), stil.lookup("Success.TButton", "background")) >= 4.5
     finally:
         root.destroy()
+
+
+def test_vurgu_dugmesi_her_temada_gorunur_ve_okunur(monkeypatch):
+    """"Medula Çekim" (Accent.TButton) her temada kart renginden farklı zemin ve okunur yazı taşır."""
+    import tkinter as tk
+    from tkinter import ttk
+
+    import pytest
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("Tk ekranı yok")
+    try:
+        root.withdraw()
+        monkeypatch.setattr(theme, "_apply_rounded_buttons", lambda *a, **k: False)
+        stil = ttk.Style(root)
+        for anahtar in theme.THEMES:
+            renkler = theme.apply_theme(root, anahtar)
+            zemin = stil.lookup("Accent.TButton", "background")
+            yazi = stil.lookup("Accent.TButton", "foreground")
+            assert zemin and zemin.lower() != renkler["bg_card"].lower(), (anahtar, zemin)
+            assert theme.contrast_ratio(yazi, zemin) >= 4.5, (anahtar, yazi, zemin)
+            assert "Accent.TButton" in theme.SON_STIL_ADLARI
+    finally:
+        root.destroy()
+
+
+def test_koyu_temayla_acilista_talimat_alanlari_okunur(app_olusturucu, monkeypatch):
+    """Program koyu temayla açılınca talimat ve prospektüs yazı alanları beyaz zeminde açık yazı kalmaz."""
+    from eczane_etiket import main, profiles
+
+    aktif = dict(profiles.get_active_profile(), theme="eczam_dark")
+    monkeypatch.setattr(profiles, "get_active_profile", lambda: dict(aktif))
+    monkeypatch.setattr(main.profiles, "get_active_profile", lambda: dict(aktif))
+    uygulama = app_olusturucu(main.App)
+    try:
+        uygulama.update_idletasks()
+        for alan in (uygulama.instructions_text, uygulama.detail_text):
+            zemin, yazi = alan.cget("bg"), alan.cget("fg")
+            assert zemin.lower() == theme.THEMES["eczam_dark"]["bg_card"].lower(), zemin
+            assert theme.contrast_ratio(yazi, zemin) >= 4.5, (yazi, zemin)
+    finally:
+        uygulama.destroy()

@@ -650,6 +650,11 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
         foreground=[("pressed", TEXT_WHITE), ("active", TEXT_WHITE)],
     )
 
+    # Vurgu düğmesi (ör. "Medula Çekim"): canlı temalarda kendi rengini alır; diğerlerinde birincil renk.
+    # Önceden yalnızca canlı temalarda tanımlıydı, diğer temalarda beyaz zemin üstünde beyaz yazı kalıyordu.
+    style.configure("Accent.TButton", background=PRIMARY, foreground=TEXT_WHITE, font=(FONT_FAMILY, 9, "bold"), borderwidth=0, relief="flat", padding=(12, 6))
+    style.map("Accent.TButton", background=[("pressed", PRIMARY_ACTIVE), ("active", PRIMARY_HOVER)], foreground=[("pressed", TEXT_WHITE), ("active", TEXT_WHITE)])
+
     # Başarı / Yazdır Butonu
     style.configure(
         "Success.TButton",
@@ -959,6 +964,8 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     if t.get("vivid"):
         _apply_vivid_overrides(style, t)
     # Yuvarlak düğme resimlerinden önce: düğmenin gerçek zemini henüz stilde duruyor
+    # Yuvarlak düğme yapılan bütün stiller de denetlenir (yalnızca bu temada yapılandırılanlar değil)
+    stil_adlari.update(BUTTON_STYLES)
     okunurluk_duzelt(style, stil_adlari)
     global SON_STIL_ADLARI, AKTIF_KOYU
     SON_STIL_ADLARI = frozenset(stil_adlari)

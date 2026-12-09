@@ -129,3 +129,23 @@ test('oturum kilitliyken biterse yeniden girişte şifre ikinci kez sorulmaz; gi
   await expect(page.locator('.v15-board')).toBeVisible();
   await expect(page.locator('#ekran-kilidi')).toHaveCount(0);
 });
+
+test('yüzen "Hızlı satış" düğmesi hiçbir sayfada sayfanın son satırını örtmez', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1366, height: 700 });
+  for (const ekran of ['kasa-kapanisi', 'ilaclar', 'veresiye']) {
+    await page.goto(eczam.base + '/#' + ekran);
+    await expect(page.locator('#hs-fab')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    // Sayfanin en altina inilir; son ogenin alt kenari dugmenin ust kenarindan yukarida kalmali
+    const sonuc = await page.evaluate(() => {
+      const icerik = document.getElementById('content');
+      window.scrollTo(0, document.body.scrollHeight);
+      icerik.scrollTop = icerik.scrollHeight;
+      const ogeler = [...icerik.querySelectorAll('*')].filter((el) => el.offsetParent && el.getBoundingClientRect().height > 0);
+      const enAlt = Math.max(...ogeler.map((el) => el.getBoundingClientRect().bottom));
+      return { enAlt, fabUst: document.getElementById('hs-fab').getBoundingClientRect().top };
+    });
+    expect(sonuc.enAlt, ekran).toBeLessThanOrEqual(sonuc.fabUst);
+  }
+});
