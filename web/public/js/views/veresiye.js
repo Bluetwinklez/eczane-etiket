@@ -61,21 +61,33 @@
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
     const form = modal.querySelector('#tahsilat-form');
     if (form) {
+      const gonder = form.querySelector('button[type="submit"]');
+      let sonIstek;
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (gonder.disabled) return;
         const fd = new FormData(form);
+        const veri = {
+          tutar: Number(fd.get('tutar')),
+          odeme_tipi: fd.get('odeme_tipi'),
+          aciklama: fd.get('aciklama') || null
+        };
+        const ozet = JSON.stringify(veri);
+        if (sonIstek?.ozet !== ozet) {
+          const baytlar = crypto.getRandomValues(new Uint8Array(16));
+          sonIstek = { ozet, id: Array.from(baytlar, (b) => b.toString(16).padStart(2, '0')).join('') };
+        }
+        gonder.disabled = true;
         try {
-          const sonuc = await Api.post(`/api/veresiye/${musteriId}/tahsilat`, {
-            tutar: Number(fd.get('tutar')),
-            odeme_tipi: fd.get('odeme_tipi'),
-            aciklama: fd.get('aciklama') || null
-          });
+          const sonuc = await Api.post(`/api/veresiye/${musteriId}/tahsilat`, { ...veri, istek_id: sonIstek.id });
           UI.toast(`Tahsilat alındı. Kalan borç: ${UI.tl(sonuc.bakiye)}`, 'success');
           UI.closeModal(modal);
           onDegisti();
           detayGoster(musteriId, onDegisti);
         } catch (err) {
           UI.toast(err.message, 'error');
+        } finally {
+          gonder.disabled = false;
         }
       });
     }

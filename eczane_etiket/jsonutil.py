@@ -1,6 +1,8 @@
 """JSON dosyalarını okuma/yazma için ortak yardımcı fonksiyonlar."""
 
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -31,5 +33,27 @@ def keep_broken_copy(path: Path) -> None:
 
 def write_json(path: Path, data: Any) -> None:
     ensure_data_dir()
-    with path.open("w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=str(path.parent),
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as f:
+            tmp_path = Path(f.name)
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise

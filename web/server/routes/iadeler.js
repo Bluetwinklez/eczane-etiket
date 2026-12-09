@@ -4,6 +4,7 @@ const { partiGiris, partiyeGeriEkle } = require('../partiler');
 const { cariHareketEkle, yuvarla } = require('../cari');
 const { puanHareketi } = require('../sadakat');
 const { kodlariCoz, seriDurumu, gtinAnahtar, hareketYaz } = require('../its');
+const { subeErisimi } = require('../subeErisim');
 
 const router = express.Router();
 
@@ -14,29 +15,34 @@ function resolveSubeId(req, queryValue) {
   return req.user.sube_id;
 }
 
-// Satis geneli yuzde indirim, kampanya sonrasi tutar uzerinden uygulandigi
-// icin her kalemin net tutari bu oranla carpilir.
-// Puanla odenen kisim da para olarak iade edilmez (puan geri yuklenir).
-function genelIndirimCarpani(satis) {
-  const kampanyaSonrasi = satis.ara_toplam - (satis.kampanya_indirimi || 0);
-  const dusulen = (satis.indirim_tutari || 0) + (satis.puan_indirimi || 0);
-  if (!(kampanyaSonrasi > 0) || !dusulen) return 1;
-  return 1 - dusulen / kampanyaSonrasi;
-}
-
 function iadeEdilebilirKalemler(satis) {
-  const carpan = genelIndirimCarpani(satis);
-  return db
+  const kalemler = db
     .prepare(
-      `SELECT sk.*, COALESCE((SELECT SUM(ik.adet) FROM iade_kalemleri ik WHERE ik.satis_kalem_id = sk.id), 0) AS iade_edilen_adet
+      `SELECT sk.*,
+         COALESCE((SELECT SUM(ik.adet) FROM iade_kalemleri ik WHERE ik.satis_kalem_id = sk.id), 0) AS iade_edilen_adet,
+         COALESCE((SELECT SUM(ik.tutar) FROM iade_kalemleri ik WHERE ik.satis_kalem_id = sk.id), 0) AS iade_edilen_tutar
        FROM satis_kalemleri sk WHERE sk.satis_id = ? ORDER BY sk.id`
     )
-    .all(satis.id)
-    .map((k) => ({
+    .all(satis.id);
+  const odenen = Math.round(satis.toplam_tutar * 100);
+  const agirliklar = kalemler.map((k) => Math.round(k.ara_toplam * 100));
+  const toplamAgirlik = agirliklar.reduce((toplam, agirlik) => toplam + agirlik, 0);
+  let birikenAgirlik = 0;
+  let ayrilanKurus = 0;
+  // Satışta ödenen kuruşları satır sırasıyla paylaştır. Tüm payların toplamı ödenen tutara eşittir.
+  return kalemler.map((k, i) => {
+    birikenAgirlik += agirliklar[i];
+    const simdiki = toplamAgirlik ? Math.round(odenen * birikenAgirlik / toplamAgirlik) : 0;
+    const satirKurus = simdiki - ayrilanKurus;
+    ayrilanKurus = simdiki;
+    return {
       ...k,
+      iade_edilen_tutar: yuvarla(k.iade_edilen_tutar),
       iade_edilebilir_adet: k.adet - k.iade_edilen_adet,
-      birim_iade_tutari: yuvarla((k.ara_toplam * carpan) / k.adet)
-    }));
+      satir_iade_tutari: satirKurus / 100,
+      birim_iade_tutari: Math.round(satirKurus / k.adet) / 100
+    };
+  });
 }
 
 // Bu satista karekodu okutularak satilmis ve hala "satilmis" duran kutu sayisi (ilac basina)
@@ -55,10 +61,7 @@ router.get('/satis/:satisId', (req, res) => {
        LEFT JOIN musteriler m ON m.id = sa.musteri_id WHERE sa.id = ?`
     )
     .get(req.params.satisId);
-  if (!satis) return res.status(404).json({ error: 'Satış bulunamadı' });
-  if (req.user.rol !== 'admin' && satis.sube_id !== req.user.sube_id) {
-    return res.status(403).json({ error: 'Başka şubenin satışı' });
-  }
+  if (!subeErisimi(req, satis)) return res.status(404).json({ error: 'Satış bulunamadı' });
   const iadeler = db.prepare('SELECT * FROM iadeler WHERE satis_id = ? ORDER BY tarih').all(satis.id);
   // karekod_adet: stoga geri alinirken karekodu okutulmasi gereken kutu sayisinin ust siniri
   const seriler = acikSeriSayilari(satis.id);
@@ -89,10 +92,7 @@ router.post('/', (req, res) => {
   const stogaAl = req.body.stoga_geri_al !== false;
 
   const satis = db.prepare('SELECT * FROM satislar WHERE id = ?').get(satis_id);
-  if (!satis) return res.status(404).json({ error: 'Satış bulunamadı' });
-  if (req.user.rol !== 'admin' && satis.sube_id !== req.user.sube_id) {
-    return res.status(403).json({ error: 'Başka şubenin satışı iade edilemez' });
-  }
+  if (!subeErisimi(req, satis)) return res.status(404).json({ error: 'Satış bulunamadı' });
   if (!Array.isArray(kalemler) || kalemler.length === 0) {
     return res.status(400).json({ error: 'İade edilecek kalem seçin' });
   }
@@ -113,18 +113,19 @@ router.post('/', (req, res) => {
     istenen.set(kalemId, (istenen.get(kalemId) || 0) + adet);
   }
   const secilen = [];
+  const iadeEdilen = mevcutKalemler.reduce((t, k) => t + Math.round(k.iade_edilen_tutar * 100), 0);
+  let kalanKurus = Math.max(0, Math.round(satis.toplam_tutar * 100) - iadeEdilen);
   for (const [kalemId, adet] of istenen) {
     const kalem = mevcutKalemler.find((m) => m.id === kalemId);
     if (!kalem) return res.status(400).json({ error: 'Kalem bu satışa ait değil' });
     if (adet > kalem.iade_edilebilir_adet) {
       return res.status(400).json({ error: `${kalem.ilac_adi}: en fazla ${kalem.iade_edilebilir_adet} adet iade edilebilir` });
     }
-    // Kalemin son kalan adetleri iade ediliyorsa yuvarlama farki kalmasin diye kalan tutar kullanilir
-    const tutar =
-      adet === kalem.iade_edilebilir_adet
-        ? yuvarla(kalem.ara_toplam * genelIndirimCarpani(satis) - kalem.birim_iade_tutari * kalem.iade_edilen_adet)
-        : yuvarla(kalem.birim_iade_tutari * adet);
-    secilen.push({ kalem, adet, tutar: Math.max(0, tutar) });
+    // Kümülatif tutarı kuruşa yuvarla ve gerçekten ödenen önceki iadeleri düş.
+    const hedef = Math.round(Math.round(kalem.satir_iade_tutari * 100) * (adet + kalem.iade_edilen_adet) / kalem.adet);
+    const kurus = Math.min(kalanKurus, Math.max(0, hedef - Math.round(kalem.iade_edilen_tutar * 100)));
+    kalanKurus -= kurus;
+    secilen.push({ kalem, adet, tutar: kurus / 100 });
   }
   if (!secilen.length) return res.status(400).json({ error: 'İade edilecek kalem seçin' });
 

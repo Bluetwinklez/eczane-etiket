@@ -404,7 +404,8 @@ router.get('/', (req, res) => {
   const { baslangic, bitis, musteri_id } = req.query;
 
   let sql = `
-    SELECT sa.*, m.ad_soyad AS musteri_adi, k.ad_soyad AS satan_kullanici, s.ad AS sube_adi
+    SELECT sa.*, m.ad_soyad AS musteri_adi, k.ad_soyad AS satan_kullanici, s.ad AS sube_adi,
+      (SELECT COUNT(*) FROM satis_kalemleri sk WHERE sk.satis_id = sa.id) AS kalem_sayisi
     FROM satislar sa
     LEFT JOIN musteriler m ON m.id = sa.musteri_id
     LEFT JOIN kullanicilar k ON k.id = sa.kullanici_id
@@ -428,7 +429,11 @@ router.get('/', (req, res) => {
     sql += ' AND sa.musteri_id = ?';
     params.push(Number(musteri_id));
   }
-  sql += ' ORDER BY sa.tarih DESC LIMIT 500';
+  // ?limit=6 gibi kucuk listeler (ana sayfa) icin; gecersiz ya da tekrarlanan deger 500 sayilir
+  const limitHam = typeof req.query.limit === 'string' ? Number.parseInt(req.query.limit, 10) : NaN;
+  const limit = Number.isInteger(limitHam) && limitHam >= 1 && limitHam <= 500 ? limitHam : 500;
+  sql += ' ORDER BY sa.tarih DESC, sa.id DESC LIMIT ?';
+  params.push(limit);
 
   const rows = db.prepare(sql).all(...params);
   // Kasiyer hastanin TC kimlik numarasini listede de gormez (tek satis ekranindaki kuralla ayni)

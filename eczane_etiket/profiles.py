@@ -54,6 +54,7 @@ def _hash_pin(pin: str) -> str:
 def verify_pin(profile: dict, pin: str) -> bool:
     pin_hash = profile.get("pin_hash")
     if not pin_hash: return True
+    if not isinstance(pin_hash, str) or not isinstance(pin, str): return False
     if pin_hash.startswith("pbkdf2_sha256$"):
         try:
             _, iterations, salt_hex, expected_hex = pin_hash.split("$", 3)
@@ -96,18 +97,21 @@ def _normalize_profile(raw) -> Optional[dict]:
 
 
 def load_state() -> dict:
+    dosya_var = PROFILES_FILE.exists()
     ham = read_json(PROFILES_FILE, None)
     gecerli = isinstance(ham, dict) and isinstance(ham.get("profiles", []), list)
     kayitlar = ham.get("profiles") or [] if gecerli else []
     profiles = [p for p in (_normalize_profile(x) for x in kayitlar) if p]
     # Dosya var ama okunamıyor, biçimi yanlış ya da bazı profil kayıtları kullanılamıyor: kopyası saklanır
-    bozuk = ham is not None and (not gecerli or len(profiles) != len(kayitlar))
+    bozuk = dosya_var and (ham is None or not gecerli or len(profiles) != len(kayitlar))
     active_id = ham.get("active_id") if gecerli and isinstance(ham.get("active_id"), str) else None
     yeni = False
     if not profiles:
         # İlk çalıştırma (ya da kullanılamayan dosya): boş bir varsayılan profil oluştur.
         default_profile = Profile(id=str(uuid.uuid4()), name="Eczanem").to_dict()
         profiles, active_id, yeni = [default_profile], default_profile["id"], True
+    elif active_id not in {p["id"] for p in profiles}:
+        active_id = profiles[0]["id"]
     state = {"active_id": active_id, "profiles": profiles}
     if bozuk:
         keep_broken_copy(PROFILES_FILE)
@@ -127,6 +131,9 @@ def load_profiles() -> list:
 def save_profiles(profiles: list) -> None:
     state = load_state()
     state["profiles"] = profiles
+    ids = {p.get("id") for p in profiles if isinstance(p, dict)}
+    if state.get("active_id") not in ids:
+        state["active_id"] = profiles[0]["id"] if profiles and isinstance(profiles[0], dict) else None
     save_state(state)
 
 
@@ -173,6 +180,9 @@ def add_profile(
 
 def update_profile(profile_id: str, **changes) -> Optional[dict]:
     state = load_state()
+    changes.pop("id", None)
+    if "label_template" in changes and changes["label_template"] not in LABEL_TEMPLATES:
+        changes.pop("label_template")
     for profile in state["profiles"]:
         if profile["id"] == profile_id:
             profile.update(changes)

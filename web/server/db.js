@@ -383,6 +383,11 @@ db.exec(`
 `);
 
 sutunEkleGerekirse('satis_kalemi_partileri', 'iade_edilen', 'INTEGER NOT NULL DEFAULT 0');
+sutunEkleGerekirse('cari_hareketler', 'tahsilat_istek_id', 'TEXT');
+db.exec(`
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_cari_tahsilat_istek ON cari_hareketler (sube_id, tahsilat_istek_id)
+  WHERE tahsilat_istek_id IS NOT NULL;
+`);
 sutunEkleGerekirse('kasa_kapanislari', 'iade_sistem', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('ilaclar', 'etken_madde', 'TEXT');
 // Bir kutunun kac gun yettigi (kronik ilaclar icin bitis hatirlatmasi); bos = takip edilmez
