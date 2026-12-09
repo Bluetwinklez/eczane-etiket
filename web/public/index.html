@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="css/cam.css" />
   <link rel="stylesheet" href="css/tema-mavi.css" />
   <link rel="stylesheet" href="css/canli.css" />
+  <link rel="stylesheet" href="css/eczam-pro.css" />
   <script src="js/tema-baslangic.js"></script>
 </head>
 <body>
@@ -17,6 +18,10 @@
   <div class="app-shell">
     <aside class="sidebar">
       <div class="sidebar-marka"><span id="logo-yer"></span><h2>Eczam<small>Programı</small></h2></div>
+      <div class="sb-durum" aria-label="Sistem durumu">
+        <div class="sb-durum-satir"><span class="sb-nokta" id="sb-kamu-nokta"></span><span id="sb-kamu-durum">Medula · İTS · ÖKC</span></div>
+        <div class="sb-durum-satir"><span class="sb-nokta" id="sb-soguk-nokta"></span><span id="sb-soguk-zincir">Soğuk Zincir kontrol ediliyor…</span></div>
+      </div>
       <button id="cp-ac-btn" class="cp-ac" type="button"><span id="cp-ikon"></span> <span data-web-dil="Hızlı ara">Hızlı ara</span><kbd>Ctrl+K</kbd></button>
       <nav id="nav" aria-label="Ana menü"></nav>
       <button id="kenar-btn" class="kenar-btn" type="button" aria-label="Menüyü daralt" title="Menüyü daralt / genişlet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span data-web-dil="Daralt">Daralt</span></button>
@@ -25,7 +30,18 @@
       <div class="topbar">
         <button class="ikon-btn menu-ac" id="menu-ac-btn" type="button" aria-label="Menüyü aç" aria-controls="nav"></button>
         <h1 id="page-title"> <span data-web-dil="Yükleniyor...">Yükleniyor...</span></h1>
+        <button class="ez-top-search" id="ez-top-search" type="button" aria-label="Hızlı ara">
+          <span class="ez-top-search-l">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <span>2D Karekod okutun, TC veya e-Reçete no...</span>
+          </span>
+          <span class="ez-kbd">Ctrl+K</span>
+        </button>
         <div class="topbar-sag">
+          <a class="ez-top-cta" href="#satis" id="ez-yeni-satis-btn">+ Yeni Satış <span class="ez-cta-k">F2</span></a>
+          <button class="ikon-btn" id="ez-hizli-tema" type="button" aria-label="Gündüz / Gece Teması" title="Gündüz / Gece Teması">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
           <div class="zil-kutu">
             <button class="ikon-btn zil-btn" id="zil-btn" aria-label="Bildirim merkezi" title="Bildirim merkezi"><span id="zil-ikon"></span><span class="zil-sayi" id="zil-sayi" hidden>0</span></button>
             <div class="zil-panel" id="zil-panel" hidden></div>
