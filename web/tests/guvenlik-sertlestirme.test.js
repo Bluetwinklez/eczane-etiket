@@ -88,3 +88,20 @@ test('zorunlu yönetici 2FA kurulumu tamamlanana kadar yetkili API kapalı kalı
     await s.kapat();
   }
 });
+
+test('API limiti: sifirla() sayaclari bosaltir, sinirlar degismez (ayni surecteki bagimsiz test sunuculari icin)', () => {
+  const limit = sinirlayiciOlustur({ simdi: () => 1500, okumaSiniri: 1 });
+  const istek = () => {
+    let durum = 200;
+    limit({ method: 'GET', path: '/ilaclar', ip: '127.0.0.1', session: { userId: 1 } }, { set() {}, status(d) { durum = d; return this; }, json() {} }, () => {});
+    return durum;
+  };
+  assert.equal(istek(), 200);
+  assert.equal(istek(), 429);
+  limit.sifirla();
+  assert.equal(istek(), 200);
+  assert.equal(istek(), 429);
+  // Uygulama sinirlayiciyi app.locals uzerinden paylasir (e2e duzenegi her testte sifirlar)
+  const app = require('../server/app');
+  assert.equal(typeof app.locals.apiSinirlayici.sifirla, 'function');
+});

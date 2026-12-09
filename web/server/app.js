@@ -116,7 +116,8 @@ app.use(
   })
 );
 
-app.use('/api', require('./apiSinirlayici').sinirlayiciOlustur());
+app.locals.apiSinirlayici = require('./apiSinirlayici').sinirlayiciOlustur();
+app.use('/api', app.locals.apiSinirlayici);
 // Fatura sayfa fotograflari kendi (daha buyuk) sinirlariyla routes/faturalar.js'te okunur
 const genelJson = express.json({ limit: '10mb' });
 const girissizJson = express.json({ limit: '256kb' });

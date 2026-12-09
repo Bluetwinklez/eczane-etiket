@@ -227,3 +227,35 @@ test('kasada SKT\'si daha yakın parti varken başka partinin kutusu okutulursa 
   await page.locator('#pos-arama').press('Enter');
   await expect(page.locator('#sepet-liste')).toContainText('FEFO DENEME');
 });
+
+test('ana sayfa: SGK A/B/C şeridi yöneticide kayıtlara göre görünür; C sayılmaz, kasiyer görmez', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  const satis = (no, tutar) => {
+    const id = Number(vt.prepare("INSERT INTO satislar (sube_id, ara_toplam, toplam_tutar, odeme_tipi, recete_no) VALUES (1, ?, ?, 'sgk', ?)").run(tutar, tutar, no).lastInsertRowid);
+    vt.prepare("INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, 1, 'X', 1, ?, 1, ?)").run(id, tutar, tutar);
+  };
+  satis('E2ESGKA', 120);
+  vt.prepare(`INSERT INTO recete_kontrolleri (sube_id, recete_no, rapor) VALUES (1, 'E2ESGKA', '{"var":true}')`).run();
+  satis('E2ESGKB', 30);
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#anasayfa');
+  const serit = page.locator('.v15-sgk');
+  await expect(serit).toContainText('SGK reçete grupları');
+  await expect(serit.locator('.v15-fg').first()).toContainText('A 1 · 120,00');
+  await expect(serit.locator('.v15-fg').first()).toContainText('B 1 · 30,00');
+  await expect(serit.locator('.v15-fg').first()).toContainText('C —');
+  await expect(serit).toContainText('kayıtlara göre (Medula değil)');
+
+  await page.goto('about:blank'); // ayni adrese gitmek sayfayi yeniden yuklemez
+  const istekler = [];
+  page.on('request', (r) => istekler.push(r.url()));
+  const sifre = 'AbcSgk-kasiyer-7x!';
+  const { hash, salt } = hashPassword(sifre);
+  vt.prepare("UPDATE kullanicilar SET sifre_hash = ?, sifre_salt = ?, sifre_degistirilmeli = 0 WHERE kullanici_adi = 'kasiyer'").run(hash, salt);
+  await page.request.post(eczam.base + '/api/auth/logout');
+  await page.request.post(eczam.base + '/api/auth/login', { data: { kullanici_adi: 'kasiyer', sifre } });
+  await page.goto(eczam.base + '/#anasayfa');
+  await expect(page.locator('.v15-board')).toBeVisible();
+  await expect(page.locator('.v15-sgk')).toHaveCount(0);
+  expect(istekler.filter((u) => u.includes('sgk-gruplari'))).toEqual([]);
+});

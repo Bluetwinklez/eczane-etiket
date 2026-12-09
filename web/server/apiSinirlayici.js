@@ -5,7 +5,7 @@ function sinirlayiciOlustur({ simdi = Date.now, enCokAnahtar = 20000, ipSiniri =
   const sayaclar = new Map();
   let pencere;
 
-  return (req, res, next) => {
+  const sinirlayici = (req, res, next) => {
     const zaman = simdi();
     const dakika = Math.floor(zaman / DAKIKA);
     if (pencere !== dakika) {
@@ -33,6 +33,9 @@ function sinirlayiciOlustur({ simdi = Date.now, enCokAnahtar = 20000, ipSiniri =
     for (const [anahtar] of kotalar) sayaclar.set(anahtar, (sayaclar.get(anahtar) || 0) + 1);
     next();
   };
+  // Ayni surecte birbirinden bagimsiz sunucular calistiran testler icin: sayaclari bosaltir (sinirlar degismez)
+  sinirlayici.sifirla = () => sayaclar.clear();
+  return sinirlayici;
 }
 
 module.exports = { sinirlayiciOlustur };

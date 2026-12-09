@@ -72,7 +72,6 @@ Bulacak bir şey yoksa uydurma: "bu turda sorun bulmadım" de.
 
 ## 7. Açık sorular (eczacının kararı)
 
-- SGK A/B/C grubu şeridi: her reçetenin grubu hangi kurala göre belirlenecek (Medula'dan mı gelecek)?
 
 ## 8. Biten adımlar (zamanlayıcı komutundaki "yapılacaklar" listesine ek)
 
@@ -107,7 +106,7 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 - **Veresiye, çek/senet, kasa kapanışı, satış iadesi (1.14.13):** veresiye tahsilatında `istek_id` (`cari_hareketler.tahsilat_istek_id`, tekrar gönderimde tek kayıt); çek/senet durumu yalnızca portföyden değişir; kapanıştan sonraki fark `kapanis_farki` ile görünür; satış iadesi ödenen tutarı kuruşu kuruşuna satırlara paylaştırır. Etiket: `jsonutil.write_json` güvenli yazma, `data.py` doz ızgarası (2x1,5), `history.py` bitiş günü, `profiles.py`, `label_pdf.py` uzun sözcük.
 
 - **9 Aralık 2026 gece turu (#215–#218):** `main` yeşile döndü (doğrudan gönderilen v15 commit'lerinin kırdığı 1 birim ve 7 Playwright testi). Ana sayfa (`gosterge.js`) yeniden yazıldı: Medula/İTS durumu `hazir`/mod'a göre, satış kartı gerçek alanlarla (`/api/satislar` artık `limit` ve `kalem_sayisi`), günün özeti, kasiyere yetkisiz istek yok, F5/F10 yakalanmaz, `/api/emanetler` `{ emanetler }` biçimi okunur. Tur 3 (1.14.13) ve geçmiş dosyasında alan türü düzeltmesi birleşti. Rakip adları silindi, `titan_dark` → `oled_dark` (`THEME_ALIASES`). Etiket 1.14.14: doz çizelgesi PDF'e ve önizlemeye basılır, `theme.okunurluk_duzelt` her temada yazı/zemin kontrastını ≥4,5 tutar, varsayılan tema `light` (eczacı Gündüz dedi). Web görünüm: gece/klasik kontrast taraması `e2e/gorunum.spec.js`, renk seçeneği kaldırıldı, <1440 px çekmece. Yeni: ana sayfadan hızlı satış (`sessionStorage` `eczam-satisa-ekle`), kullanım etiketinde doz çizelgesi ve F10, kasada para üstü, emanet WhatsApp/SMS, yakın SKT'li parti uyarısı, Reçete Kontrol renk rozeti / SKT uyarısı / muadil.
-  - Yapılmayanlar: SGK A/B/C grubu şeridi (reçetenin grubu sistemde tutulmuyor; uydurulmadı), randevu hatırlatması (eczacı vazgeçti, 9 Aralık 2026). İlaç bitiş hatırlatması zaten var (Hatırlatmalar).
+  - Yapılmayanlar: randevu hatırlatması (eczacı vazgeçti, 9 Aralık 2026). İlaç bitiş hatırlatması zaten var (Hatırlatmalar).
 
 - **Etiket: `prescription_parser.py` ve `dashboard.py` incelemesi (bu bilgisayardan):** Medula başlık satırları ("Doktor Adı Soyadı:", "Hasta T.C. Kimlik No:", doğum tarihi, telefon, adres, rapor no…) artık ilaç sayılmıyor, "Tanılar:" tanı olarak okunuyor. Gösterge panelinde yazı renkleri `theme.okunur_vurgu` ile her temada ≥4,5 kontrast. `medula_watcher.py` 1.14.10 öncesinde incelendi.
 
@@ -120,6 +119,8 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 - **Banka mutabakatı ve ÜTS (1.14.21, bu bilgisayardan):** `server/bankaEkstre.js` (CSV/TXT ayrıştırma), `server/bankaMutabakat.js` (adaylar, otomatik eşleştirme; POS günü `muhasebe.kasaHesapla` kart sütunundan), `routes/banka.js`, tablolar `banka_hesaplari`, `banka_hareketleri` (UNIQUE hesap_id+anahtar). ÜTS: `routes/uts.js`, tablo `uts_bildirimleri`; bekleyen = urun_tipi medikal satış kalemi − iade, kaydı olmayan. Test: `tests/banka-mutabakati.test.js`, `tests/uts-defteri.test.js`, e2e aynı adlarla.
 - **Kargo etiketi (1.14.21, etiket programı):** `eczane_etiket/cargo_label.py` (PDF, doğrulama, gönderen hafızası `kargo_gonderen.json`), `cargo_ui.py` (pencere), `main.py` Dosya menüsü ve komut paleti. Test: `tests/test_cargo_label.py`, `tests/test_cargo_ui.py`.
 - **Veresiye taksit planı (1.14.22):** `server/odemePlani.js` (taksit bölme, ay ekleme, ödeme dağıtımı), `routes/veresiye.js` (`GET /planlar`, `POST /:musteriId/plan`, `DELETE /plan/:id`; kurma/iptal admin-eczacı), tablolar `odeme_planlari`, `odeme_plani_taksitleri`. Ödenen = plandan sonraki (id > baslangic_hareket_id) tahsilat + iade. Bildirim kodu `taksit_gecikmis`. Test: `tests/odeme-plani.test.js`, `e2e/odeme-plani.spec.js`.
+
+- **SGK A/B/C şeridi (1.14.23):** eczacı "A B C kuralına göre belirle" dedi. `web/server/sgkGruplari.js`, `GET /api/satislar/sgk-gruplari` (yönetici). A = raporlu (Reçete Kontrol `rapor.var` ya da süresi içindeki `hasta_raporlari` ilaç adı eşleşmesi), B = diğer, C = null (yatan hasta, kan ürünü, sıralı dağıtım bilgisi kayıtlarda yok). Medula kaydı olan reçetede tutar `medula_receteler.toplam`. Kural kaynağı kodda; doğrulanmadı, eczacı Medula dökümüyle karşılaştırmalı.
 
 Sıradaki: kısmi teslim senaryoları, müşteri/sadakat puanı (web); her turun tam taraması. (`stats.py` incelendi: yüzde ekleri "%50'si", 20 işlemden azla yoğun saat önerisi yok, ilaç adları yazım farkı gözetmeden sayılır.)
 

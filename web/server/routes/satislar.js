@@ -2,6 +2,8 @@ const express = require('express');
 const { grupBakiyesi } = require('../musteriGrubu');
 const { createHash } = require('node:crypto');
 const { db } = require('../db');
+const { requireRole } = require('../auth');
+const { sgkGruplari } = require('../sgkGruplari');
 const { subeErisimi } = require('../subeErisim');
 const { partiCikis } = require('../partiler');
 const { sepetHesapla } = require('../kampanyalar');
@@ -498,6 +500,18 @@ router.get('/', (req, res) => {
 
 // Ana sayfa paneli: son 14 gunun gunluk cirosu, son 30 / onceki 30 gun kategori dagilimi
 // ve son satislar. Gunler yerel saate gore gruplanir.
+// SGK recete gruplari (A/B/C), bugun ve bu ay: kayitlara gore (Medula fatura dokumu degil). Yalnizca yonetici.
+router.get('/sgk-gruplari', requireRole('admin', 'eczaci'), (req, res) => {
+  const bugun = yerelGun();
+  const subeId = req.user.sube_id;
+  res.json({
+    bugun: sgkGruplari(subeId, bugun, bugun),
+    ay: sgkGruplari(subeId, bugun.slice(0, 8) + '01', bugun),
+    kaynak: 'kayitlar',
+    c_ayirt_edilemiyor: true
+  });
+});
+
 router.get('/panel-ozet', (req, res) => {
   const fark = sqlSaatFarki();
   const subeId = req.user.sube_id;

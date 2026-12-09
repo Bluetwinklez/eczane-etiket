@@ -111,6 +111,19 @@
     return durum;
   }
 
+  // SGK recete gruplari (A/B/C), bugun ve bu ay. Kayitlara gore hesaplanir; Medula fatura dokumu degildir.
+  // C grubu (kan urunu, sirali dagitim) kayitlarda ayirt edilemez: "—" gosterilir, sayi uydurulmaz.
+  function sgkSeridi(sgk) {
+    if (!sgk || !sgk.bugun || !sgk.ay) return '';
+    const g = (o) => (o ? `<b>${esc(o.adet)}</b> · ${UI.tl(o.tutar)}` : '<b title="Kan ürünü ve sıralı dağıtım kayıtlarda ayırt edilemiyor">—</b>');
+    const satir = (ad, d) => `<span class="v15-sgk-donem">${ad}:</span>
+      <span>A ${g(d.A)}</span><span>B ${g(d.B)}</span><span>C ${g(d.C)}</span>`;
+    return `<div class="v15-sgk" role="group" aria-label="SGK reçete grupları">
+      <div class="v15-fg"><span class="v15-sgk-baslik">SGK reçete grupları</span>${satir('Bugün', sgk.bugun)}</div>
+      <div class="v15-fg">${satir('Bu ay', sgk.ay)}<small class="v15-sgk-not">kayıtlara göre (Medula değil)</small></div>
+    </div>`;
+  }
+
   function stokSatiri(stok) {
     if (!stok || !(stok.bitecek || stok.skt_riskli || stok.satmayan)) return '';
     return `<li class="gst-stok"><span class="gst-gorev-ikon ${stok.bitecek ? 'yuksek' : ''}" aria-hidden="true">📦</span>
@@ -135,7 +148,7 @@
     const yonetici = yoneticiMi();
     const bos = (v) => Promise.resolve(v);
 
-    const [ozet, uyarilar, emanetler, recete, sonSatislar, gorevler, nobetler, faturalar, hedef, stok, durum] = await Promise.all([
+    const [ozet, uyarilar, emanetler, recete, sonSatislar, gorevler, nobetler, faturalar, hedef, stok, durum, sgk] = await Promise.all([
       Api.get('/api/satislar/panel-ozet').catch(() => null),
       Api.get('/api/ilaclar/uyarilar').catch(() => null),
       yonetici ? Api.get('/api/emanetler').catch(() => []) : bos([]),
@@ -146,7 +159,8 @@
       yonetici ? Api.get('/api/faturalar').catch(() => []) : bos([]),
       Api.get('/api/hedefler/aktif').catch(() => null),
       yonetici ? Api.get('/api/stok-analizi/ozet').catch(() => null) : bos(null),
-      sistemDurumu().catch(() => ({ kamu: null, soguk: null }))
+      sistemDurumu().catch(() => ({ kamu: null, soguk: null })),
+      yonetici ? Api.get('/api/satislar/sgk-gruplari').catch(() => null) : bos(null)
     ]);
 
     const gunluk = ozet && Array.isArray(ozet.gunluk) && ozet.gunluk.length ? ozet.gunluk : [{ toplam: 0, adet: 0 }];
@@ -421,6 +435,7 @@
           <aside class="v15-ins" id="v15-ins" aria-label="Seçili kart"></aside>
         </div>
 
+        ${sgkSeridi(sgk)}
         <footer class="v15-footer" aria-label="Durum şeridi">
           <div class="v15-fg">
             ${kamu ? `<span class="v15-kamu"><span class="sb-nokta ${kamu.sinif}"></span><b>${esc(kamu.metin)}</b></span>` : ''}
