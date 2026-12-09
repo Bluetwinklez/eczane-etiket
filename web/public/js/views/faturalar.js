@@ -264,6 +264,19 @@
 
   const SIRALI = [['tarih', 'Tarih'], ['tedarikci', 'Tedarikçi'], ['fatura_no', 'Fatura no'], ['kalem', 'Kalem', 'num'], ['kdv_haric', 'KDV hariç', 'num'], ['kdv', 'KDV', 'num'], ['toplam', 'Toplam', 'num'], ['durum', 'Durum']];
   const DURUM_SECENEK = [['', 'Tüm durumlar'], ['kontrol', 'Kontrol edilecek'], ['okunuyor', 'Okunuyor'], ['hata', 'Okunamadı'], ['okundu', 'Okundu'], ['onaylandi', 'Onaylandı (stoğa alınmadı)'], ['stokta', 'Stoğa alındı']];
+  // Faturada yazan vade: stoga alinmamis ve vadesi gecmis faturada uyari (stoktakinin odemesi cari hesapta izlenir)
+  const vadeYazisi = (x) => {
+    if (!x.vade_tarihi) return '';
+    const gecti = !x.mal_kabul_id && x.vade_tarihi < bugun();
+    return `<br><small class="fa-vade ${gecti ? 'badge warn' : 'form-ipucu'}" title="Faturada yazan son ödeme günü">Vade ${UI.esc(UI.tarih(x.vade_tarihi))}${gecti ? ' · geçti' : ''}</small>`;
+  };
+  // Stoga alinmis faturanin tedarikci cari hesabindaki durumu (Tedarikciler ekranindaki odemelere gore)
+  const CARI_DURUM = { odendi: ['ok', 'Ödendi'], acik: ['muted', 'Açık'], gecikti: ['danger', 'Vadesi geçti'] };
+  const cariSatiri = (c) => {
+    if (!c) return '';
+    const [sinif, ad] = CARI_DURUM[c.durum] || CARI_DURUM.acik;
+    return `<div id="fa-cari" style="margin-top:6px">Cari hesap: <span class="badge ${sinif}">${ad}</span> · borç ${UI.tl(c.tutar)}${c.kalan > 0 ? ` · kalan <b>${UI.tl(c.kalan)}</b>` : ''}${c.vade_tarihi ? ` · vade ${UI.esc(UI.tarih(c.vade_tarihi))}` : ''} · <a href="#tedarikciler">Tedarikçiler</a></div>`;
+  };
   const durumRozeti = (x) => (x.mal_kabul_id ? `<span class="badge ok" title="Mal kabul #${x.mal_kabul_id}">📦 Stokta</span>` : rozet(x.durum));
 
   async function listeCiz(container, view) {
@@ -318,9 +331,9 @@
                     <td class="fa-kucuk">${x.sayfa_sayisi > 0
                       ? `<button type="button" class="fa-kucuk-resim secondary" data-gor="${x.id}" title="Faturayı büyük aç"><img loading="lazy" src="/api/faturalar/${x.id}/sayfa/1" alt="${UI.esc((x.tedarikci_ad || 'Fatura') + ' ' + (x.fatura_no || ''))} küçük resim" /></button>`
                       : `<span class="fa-kucuk-yok" title="${x.kaynak === 'xml' ? 'e-Fatura (görüntü yok)' : 'Görüntü yok'}">${x.kaynak === 'xml' ? '🧾' : '—'}</span>`}</td>
-                    <td>${UI.esc(x.tarih || x.olusturma.slice(0, 10))}<br><small class="form-ipucu">${KAYNAK[x.kaynak] || ''}${x.okuyan === 'depo' ? ' · ' + WebDil.t('Depodan gelen') : ''}${x.klasorden ? ' · <span class="badge muted">Klasörden gelen</span>' : ''}${x.sayfa_sayisi > 1 ? ` · ${x.sayfa_sayisi} sayfa` : ''}</small></td>
+                    <td>${UI.esc(UI.tarih(x.tarih || x.olusturma.slice(0, 10)))}<br><small class="form-ipucu">${KAYNAK[x.kaynak] || ''}${x.okuyan === 'depo' ? ' · ' + WebDil.t('Depodan gelen') : ''}${x.klasorden ? ' · <span class="badge muted">Klasörden gelen</span>' : ''}${x.sayfa_sayisi > 1 ? ` · ${x.sayfa_sayisi} sayfa` : ''}</small></td>
                     <td>${UI.esc(x.tedarikci_ad || '—')}</td><td>${UI.esc(x.fatura_no || '—')}</td>
-                    <td class="num">${x.kalem_sayisi}</td><td class="num">${x.kdv_haric !== null ? UI.tl(x.kdv_haric) : ''}</td><td class="num">${x.kdv !== null ? UI.tl(x.kdv) : ''}</td><td class="num"><b>${x.toplam !== null ? UI.tl(x.toplam) : ''}</b></td>
+                    <td class="num">${x.kalem_sayisi}</td><td class="num">${x.kdv_haric !== null ? UI.tl(x.kdv_haric) : ''}</td><td class="num">${x.kdv !== null ? UI.tl(x.kdv) : ''}</td><td class="num"><b>${x.toplam !== null ? UI.tl(x.toplam) : ''}</b>${vadeYazisi(x)}</td>
                     <td>${durumRozeti(x)}</td></tr>`
                 )
                 .join('')}
@@ -701,7 +714,7 @@
       ${!f.kalemler.length && f.durum !== 'okunuyor' && !f.mal_kabul_id ? `<div class="card" id="fa-elle-kart" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <span style="flex:1;min-width:200px">${f.kaynak === 'elle' ? 'Bu fatura elle giriliyor.' : 'Bu faturanın satırları okunamadı ya da henüz okunmadı.'} Tedarikçi, fatura no ve tutarları yazıp satırları tek tek girebilirsiniz.</span>
         <button type="button" id="fa-elle-gir">✍️ Satırları elle gir</button></div>` : ''}
-      ${f.mal_kabul_id ? `<div class="card" style="margin-bottom:12px">📦 Bu fatura stoğa alındı; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}</div>` : ''}
+      ${f.mal_kabul_id ? `<div class="card" style="margin-bottom:12px">📦 Bu fatura stoğa alındı; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}${cariSatiri(f.cari)}</div>` : ''}
       ${f.kalemler.length && f.durum !== 'okunuyor' ? '<div class="card" id="fa-kontrol" style="margin-bottom:12px"><span class="form-ipucu">Kontrol listesi hazırlanıyor…</span></div>' : ''}
       ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
@@ -713,6 +726,7 @@
             ${alan('tedarikci_vkn', 'VKN / TCKN', 'text', 'inputmode="numeric" maxlength="11"')}
             ${alan('fatura_no', 'Fatura no', 'text', 'maxlength="40"')}
             ${alan('tarih', 'Tarih', 'date')}
+            ${alan('vade_tarihi', 'Vade tarihi', 'date', 'title="Faturada yazan son ödeme günü; stoğa alınınca tedarikçi cari hesabına bu vadeyle işlenir"')}
             ${alan('ettn', 'ETTN', 'text', 'maxlength="60"')}
             ${alan('para_birimi', 'Para birimi', 'text', 'maxlength="3"')}
             ${alan('kdv_haric', 'KDV hariç', 'number')}

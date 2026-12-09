@@ -3,6 +3,7 @@
   let karsilastirma = null;
   let faturaVkn = null; // e-faturadan gelen tedarikci vergi no (kayitta tedarikciye islenir)
   let faturaId = null; // Alis Faturalari ekranindan gelen fatura (kayitta mal kabule baglanir)
+  let faturaVade = null; // faturada yazan vade (cari hesaba bu vadeyle islenir)
 
   function birimMaliyet(s) {
     const adet = Number(s.adet) || 0;
@@ -71,7 +72,7 @@
     const k = await Api.get(`/api/mal-kabul/${id}`);
     const modal = UI.openModal(`
       <h3 class="modal-genis">Mal Kabul #${k.id}</h3>
-      <p class="form-ipucu">${UI.esc(k.tedarikci_adi || 'Tedarikçi belirtilmedi')} · Fatura ${UI.esc(k.fatura_no || '-')} ${k.fatura_tarihi ? '(' + k.fatura_tarihi + ')' : ''} · ${UI.tarih(k.tarih)} · ${UI.esc(k.kullanici_adi || '')}${k.siparis_id ? ` · Sipariş #${k.siparis_id}` : ''}</p>
+      <p class="form-ipucu">${UI.esc(k.tedarikci_adi || 'Tedarikçi belirtilmedi')} · Fatura ${UI.esc(k.fatura_no || '-')} ${k.fatura_tarihi ? '(' + UI.tarih(k.fatura_tarihi) + ')' : ''} · ${UI.tarih(k.tarih)} · ${UI.esc(k.kullanici_adi || '')}${k.siparis_id ? ` · Sipariş #${k.siparis_id}` : ''}</p>
       <table><thead><tr><th>Ürün</th><th class="num">Adet</th><th class="num">MF</th><th class="num">Alış</th><th class="num">Birim Maliyet</th><th>Parti</th><th>SKT</th></tr></thead>
       <tbody>${k.kalemler
         .map(
@@ -90,6 +91,7 @@
       satirlar = [];
       faturaVkn = null;
       faturaId = null;
+      faturaVade = null;
       karsilastirma = null;
       const [tedarikciler, siparisler, gecmis] = await Promise.all([
         Api.get('/api/tedarikciler'),
@@ -294,7 +296,7 @@
         };
         const modal = UI.openModal(`
           <h3 class="modal-genis">e-Fatura önizleme</h3>
-          <p class="form-ipucu"><b>${UI.esc(f.tedarikci.ad || '-')}</b> (VKN ${UI.esc(f.tedarikci.vkn || '-')}) · Fatura ${UI.esc(f.no || '-')} · ${UI.esc(f.tarih || '')} · Ödenecek ${UI.tl(f.odenecek)} (KDV ${UI.tl(f.kdv)})</p>
+          <p class="form-ipucu"><b>${UI.esc(f.tedarikci.ad || '-')}</b> (VKN ${UI.esc(f.tedarikci.vkn || '-')}) · Fatura ${UI.esc(f.no || '-')} · ${f.tarih ? UI.esc(UI.tarih(f.tarih)) : ''}${f.vade ? ` · <span id="ef-vade">Vade ${UI.esc(UI.tarih(f.vade))}</span>` : ''} · Ödenecek ${UI.tl(f.odenecek)} (KDV ${UI.tl(f.kdv)})</p>
           ${v.uyarilar.length ? `<div style="padding:10px 14px;border-radius:10px;background:var(--warning-soft);color:var(--warning);margin-bottom:10px">${v.uyarilar.map((u) => '• ' + UI.esc(u)).join('<br>')}</div>` : ''}
           <div class="form-grid">
             <div><label>Tedarikçi</label><select id="ef-ted"><option value="">— seçin —</option>${tedarikciListesi.map((t) => `<option value="${t.id}" ${f.tedarikci.eslesen && f.tedarikci.eslesen.id === t.id ? 'selected' : ''}>${UI.esc(t.firma_adi)}</option>`).join('')}</select>
@@ -374,6 +376,7 @@
           if (f.tarih) document.getElementById('mk-tarih').value = f.tarih;
           faturaVkn = f.tedarikci.vkn || null;
           faturaId = v.fatura_id || null;
+          faturaVade = f.vade || null;
           if (v.siparis_id) seciliSiparis.value = String(v.siparis_id);
           try {
             await karsilastir();
@@ -418,6 +421,7 @@
             alis_fiyati_guncelle: document.getElementById('mk-alis-guncelle').checked,
             tedarikci_vkn: faturaVkn,
             fatura_id: faturaId,
+            vade_tarihi: faturaVade,
             fiyat_farki_notu: document.getElementById('mk-fiyat-notu').value,
             kalemler: satirlar.map((s) => ({ ...s, adet: Number(s.adet), mf: Number(s.mf) || 0, alis_fiyati: Number(s.alis_fiyati) }))
           });

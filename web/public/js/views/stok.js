@@ -13,7 +13,7 @@
           <td>${UI.esc(r.ad)}${r.parti_id ? ` <span class="badge muted">Parti ${UI.esc(r.parti_no || '#' + r.parti_id)}</span>` : ''}</td>
           <td class="num">${r.stok}</td>
           <td class="num">${r.kritik_stok}</td>
-          <td>${r.skt ? r.skt + (r.durum === 'sona_ermis' ? ' <span class="badge danger">Sona erdi</span>' : ' <span class="badge warn">Yaklaşıyor</span>') : '-'}</td>
+          <td>${r.skt ? UI.esc(UI.tarih(r.skt)) + (r.durum === 'sona_ermis' ? ' <span class="badge danger">Sona erdi</span>' : ' <span class="badge warn">Yaklaşıyor</span>') : '-'}</td>
         </tr>`
       )
       .join('');

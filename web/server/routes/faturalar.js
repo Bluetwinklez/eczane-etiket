@@ -15,6 +15,8 @@ const { sendCsv } = require('../export');
 const { onizlemeHazirla } = require('./malKabul');
 const { kontrolListesi, isaretsizSorunlar } = require('../faturaKontrol');
 const { kilitliyseReddet } = require('../donemKilidi');
+const { yerelGun } = require('../zaman');
+const { acikFaturalar } = require('./tedarikciler');
 
 const router = express.Router();
 const EN_FAZLA_SAYFA = 6;
@@ -83,7 +85,7 @@ function kalemleriYaz(faturaId, kalemler, baglantilar = []) {
 }
 function basligiYaz(id, b, ek = {}) {
   const alanlar = { ...b, ...ek, guncelleme: new Date().toISOString().slice(0, 19).replace('T', ' ') };
-  const izinli = ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'ettn', 'para_birimi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar', 'durum', 'okuyan', 'uyarilar', 'hata', 'guncelleme'];
+  const izinli = ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'ettn', 'para_birimi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar', 'durum', 'okuyan', 'uyarilar', 'hata', 'guncelleme'];
   const set = Object.keys(alanlar).filter((k) => izinli.includes(k));
   if (!set.length) return;
   db.prepare(`UPDATE faturalar SET ${set.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...set.map((k) => (alanlar[k] === undefined ? null : alanlar[k])), id);
@@ -193,6 +195,7 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = f
     tedarikci_vkn: b.tedarikci && b.tedarikci.vkn,
     fatura_no: b.no,
     tarih: b.tarih,
+    vade_tarihi: b.vade,
     ettn: b.ettn,
     para_birimi: b.para,
     kdv_haric: b.kdv_haric,
@@ -328,6 +331,7 @@ const SIRALAMA = {
   kdv_haric: 'COALESCE(kdv_haric, 0)',
   kdv: 'COALESCE(kdv, 0)',
   toplam: 'COALESCE(toplam, 0)',
+  vade: "COALESCE(vade_tarihi, '9999-12-31')",
   durum: 'durum'
 };
 const GUN_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -359,7 +363,7 @@ router.get('/', (req, res) => {
   const { where, p, sira } = listeSorgusu(req);
   const satirlar = db
     .prepare(
-      `SELECT id, kaynak, klasorden, okuyan, durum, mal_kabul_id, siparis_id, tedarikci_ad, fatura_no, tarih, kdv_haric, kdv, toplam, para_birimi, sayfa_sayisi, olusturma,
+      `SELECT id, kaynak, klasorden, okuyan, durum, mal_kabul_id, siparis_id, tedarikci_ad, fatura_no, tarih, vade_tarihi, kdv_haric, kdv, toplam, para_birimi, sayfa_sayisi, olusturma,
               (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id) AS kalem_sayisi
        FROM faturalar WHERE ${where} ORDER BY ${sira} LIMIT 500`
     )
@@ -549,15 +553,15 @@ function disaAktarimVerisi(req) {
   for (const f of faturalar) {
     const ks = kalemSorgu.all(f.id);
     const durum = f.mal_kabul_id ? 'Stoğa alındı' : DURUM_ADI[f.durum] || f.durum;
-    ozet.push([f.tarih, f.fatura_no, f.tedarikci_ad, f.tedarikci_vkn, f.ettn, f.kdv_haric, f.iskonto, f.kdv, f.toplam, f.para_birimi, ks.length, KAYNAK_ADI[f.kaynak] || f.kaynak, durum]);
+    ozet.push([f.tarih, f.fatura_no, f.tedarikci_ad, f.tedarikci_vkn, f.ettn, f.kdv_haric, f.iskonto, f.kdv, f.toplam, f.para_birimi, ks.length, KAYNAK_ADI[f.kaynak] || f.kaynak, durum, f.vade_tarihi]);
     for (const [a, v] of [['kdv_haric', f.kdv_haric], ['iskonto', f.iskonto], ['kdv', f.kdv], ['toplam', f.toplam]]) t[a] += Number(v) || 0;
     t.kalem += ks.length;
     for (const k of ks) kalemler.push([f.tarih, f.fatura_no, f.tedarikci_ad, k.sira, k.urun_adi, k.barkod, k.miktar, k.mf, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, KALEM_DAHIL(k)]);
   }
   const yuvarla = (n) => Math.round(n * 100) / 100;
-  return { faturalar, ozet, kalemler, toplam: ['TOPLAM', `${faturalar.length} fatura`, null, null, null, yuvarla(t.kdv_haric), yuvarla(t.iskonto), yuvarla(t.kdv), yuvarla(t.toplam), null, t.kalem, null, null] };
+  return { faturalar, ozet, kalemler, toplam: ['TOPLAM', `${faturalar.length} fatura`, null, null, null, yuvarla(t.kdv_haric), yuvarla(t.iskonto), yuvarla(t.kdv), yuvarla(t.toplam), null, t.kalem, null, null, null] };
 }
-const OZET_BASLIK = ['Tarih', 'Fatura No', 'Tedarikçi', 'VKN', 'ETTN', 'KDV Hariç', 'İskonto', 'KDV', 'Toplam', 'Para Birimi', 'Kalem Sayısı', 'Kaynak', 'Durum'];
+const OZET_BASLIK = ['Tarih', 'Fatura No', 'Tedarikçi', 'VKN', 'ETTN', 'KDV Hariç', 'İskonto', 'KDV', 'Toplam', 'Para Birimi', 'Kalem Sayısı', 'Kaynak', 'Durum', 'Vade Tarihi'];
 const KALEM_BASLIK = ['Tarih', 'Fatura No', 'Tedarikçi', 'Sıra', 'Ürün', 'Barkod', 'Miktar', 'MF', 'Birim', 'Birim Fiyat', 'İskonto %', 'KDV %', 'KDV Tutarı', 'Tutar (KDV Hariç)', 'Tutar (KDV Dahil)'];
 const dosyaAdi = (req, uzanti) => {
   const tarih = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(tekDeger(v)) ? tekDeger(v) : '');
@@ -569,7 +573,7 @@ router.get('/excel', (req, res) => {
   res.set('Content-Disposition', `attachment; filename="${dosyaAdi(req, 'xlsx')}"`);
   res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(
     xlsxYaz([
-      { ad: 'Faturalar', satirlar: [OZET_BASLIK, ...v.ozet, ...(v.ozet.length ? [v.toplam] : [])], genislikler: [12, 20, 34, 14, 38, 14, 12, 12, 14, 8, 8, 10, 14] },
+      { ad: 'Faturalar', satirlar: [OZET_BASLIK, ...v.ozet, ...(v.ozet.length ? [v.toplam] : [])], genislikler: [12, 20, 34, 14, 38, 14, 12, 12, 14, 8, 8, 10, 14, 12] },
       { ad: 'Kalemler', satirlar: [KALEM_BASLIK, ...v.kalemler], genislikler: [12, 20, 30, 6, 42, 16, 9, 6, 10, 12, 9, 7, 12, 16, 16] }
     ])
   );
@@ -664,7 +668,7 @@ router.get('/:id/mal-kabul-onizleme', (req, res) => {
     if (adet !== Number(k.miktar)) uyarilar.push(`${k.sira}. satır (${k.urun_adi}): miktar tam sayıya yuvarlandı.`);
     return { ad: k.urun_adi, barkod: k.barkod, adet, mf: Math.round(k.mf || 0), birim: k.birim, birim_fiyat_kdv_haric: n.haric || 0, birim_fiyat_kdv_dahil: n.dahil || 0, tutar: k.tutar, kdv_tutari: k.kdv_tutari, parti_no: null, skt: null };
   });
-  const v = onizlemeHazirla({ fatura: { no: f.fatura_no, ettn: f.ettn, tarih: f.tarih, para: f.para_birimi, tedarikci: { ad: f.tedarikci_ad, vkn: f.tedarikci_vkn }, kdv_haric: f.kdv_haric, kdv: f.kdv, odenecek: f.toplam }, satirlar, uyarilar }, req.user.sube_id, f.id);
+  const v = onizlemeHazirla({ fatura: { no: f.fatura_no, ettn: f.ettn, tarih: f.tarih, vade: f.vade_tarihi, para: f.para_birimi, tedarikci: { ad: f.tedarikci_ad, vkn: f.tedarikci_vkn }, kdv_haric: f.kdv_haric, kdv: f.kdv, odenecek: f.toplam }, satirlar, uyarilar }, req.user.sube_id, f.id);
   // Katalog eslesmesi: faturada barkodla eslesmis satir korunur
   v.satirlar.forEach((s, i) => {
     if (!s.ilac_id && kalemler[i].ilac_id) s.ilac_id = kalemler[i].ilac_id;
@@ -672,10 +676,21 @@ router.get('/:id/mal-kabul-onizleme', (req, res) => {
   res.json({ ...v, siparis_id: f.siparis_id });
 });
 
+// Stoga alinmis faturanin tedarikci cari hesabindaki durumu: vade, kalan borc (odemeler en eski vadeden kapatilir)
+function cariDurumu(f) {
+  if (!f.mal_kabul_id) return null;
+  const h = db.prepare("SELECT id, tedarikci_id, tutar, vade_tarihi FROM tedarikci_hareketleri WHERE mal_kabul_id = ? AND sube_id = ? AND tip = 'fatura' ORDER BY id LIMIT 1").get(f.mal_kabul_id, f.sube_id);
+  if (!h) return null;
+  const acik = acikFaturalar(h.tedarikci_id, f.sube_id).find((x) => x.id === h.id);
+  const kalan = acik ? y2(acik.kalan) : 0;
+  const durum = kalan <= 0.005 ? 'odendi' : h.vade_tarihi && h.vade_tarihi < yerelGun() ? 'gecikti' : 'acik';
+  return { tedarikci_id: h.tedarikci_id, tutar: y2(h.tutar), kalan, vade_tarihi: h.vade_tarihi || null, durum };
+}
+
 router.get('/:id', (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
-  res.json({ ...f, uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [], onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null, qr: Boolean(f.qr_veri), qr_veri: undefined, kalemler: fiyatBilgisiEkle(kalemlerGetir(f.id)) });
+  res.json({ ...f, cari: cariDurumu(f), uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [], onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null, qr: Boolean(f.qr_veri), qr_veri: undefined, kalemler: fiyatBilgisiEkle(kalemlerGetir(f.id)) });
 });
 
 router.get('/:id/sayfa/:n', (req, res) => {
@@ -692,7 +707,7 @@ router.get('/:id/excel', (req, res) => {
   const ks = kalemlerGetir(f.id);
   const bilgi = [
     ['Alan', 'Değer'],
-    ['Tedarikçi', f.tedarikci_ad], ['VKN', f.tedarikci_vkn], ['Fatura No', f.fatura_no], ['Tarih', f.tarih], ['ETTN', f.ettn],
+    ['Tedarikçi', f.tedarikci_ad], ['VKN', f.tedarikci_vkn], ['Fatura No', f.fatura_no], ['Tarih', f.tarih], ['Vade Tarihi', f.vade_tarihi], ['ETTN', f.ettn],
     ['KDV Hariç', f.kdv_haric], ['İskonto', f.iskonto], ['KDV', f.kdv], ['Toplam', f.toplam], ['Para Birimi', f.para_birimi]
   ];
   const tablo = [['Sıra', 'Ürün', 'Barkod', 'Miktar', 'MF', 'Birim', 'Birim Fiyat', 'İskonto %', 'KDV %', 'KDV Tutarı', 'Tutar (KDV Hariç)', 'Tutar (KDV Dahil)']];
