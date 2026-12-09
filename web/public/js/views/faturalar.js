@@ -305,6 +305,7 @@
           ${kart('Okunamayan', o.okunamayan, o.okunamayan ? ';color:var(--danger)' : '')}
           ${kart('Stoğa alınan', o.stokta)}
         </div>
+        ${o.aralik_disi ? `<div class="card" id="fa-aralik-disi" style="margin-bottom:12px;border-left:4px solid var(--info, var(--btn-bg));display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">Bu tarih aralığında yüklenen <b>${o.aralik_disi}</b> faturanın fatura tarihi başka bir döneme düşüyor; bu yüzden listede görünmüyor.</span><button type="button" class="secondary" id="fa-tarihsiz">Tarih süzgecini kaldır</button></div>` : ''}
         <p class="form-ipucu" style="margin-top:0">Telefonda <b>Fatura Tara</b> ile çektiğiniz ya da buraya <b>sürükleyip bıraktığınız</b> fatura fotoğrafları yapay zekayla okunup tabloya dökülür. Küçük resme tıklayınca fatura büyük açılır; satıra tıklayınca kalemler açılır. Excel ve CSV, ekranda süzdüğünüz faturaları aynı sırayla aktarır.</p>
         ${klasor.aktif ? `<p class="form-ipucu" id="fa-klasor-durum">Gelen fatura klasörü açık.${klasor.son ?
           ` Son tarama: ${UI.tarih(klasor.son.tarih)} · ${klasor.son.alinan} alındı · ${klasor.son.tekrar} tekrar · ${klasor.son.hatali} hatalı.${klasor.son.hata ? ' ' + UI.esc(klasor.son.hata) : ''}` : ' Henüz tarama yapılmadı.'}</p>` : ''}
@@ -363,6 +364,11 @@
     if (view.aylikAcik) aylikCiz().catch((err) => UI.toast(err.message, 'error'));
 
     const yenile = () => listeCiz(container, view).catch((e) => UI.toast(e.message, 'error'));
+    container.querySelector('#fa-tarihsiz')?.addEventListener('click', () => {
+      f.bas = '';
+      f.bit = '';
+      yenile();
+    });
     container.querySelector('#fa-depodan').addEventListener('click', () =>
       depodanFaturaAc(container, view, yenile).catch((e) => UI.toast(e.message, 'error')));
     for (const [id, alan] of [['#fa-bas', 'bas'], ['#fa-bit', 'bit'], ['#fa-durum', 'durum'], ['#fa-tedarikci', 'tedarikci']])
@@ -507,7 +513,8 @@
     k.alis_degisim === null || k.alis_degisim === undefined || Math.abs(k.alis_degisim) < 1
       ? ''
       : `<span class="badge ${k.alis_degisim > 0 ? 'danger' : 'ok'}" title="Katalogdaki alış ${UI.tl(k.katalog_alis)} → bu faturada ${UI.tl(k.birim_maliyet)} (MF dahil)">${k.alis_degisim > 0 ? '▲' : '▼'} %${Math.abs(k.alis_degisim).toLocaleString('tr-TR')}</span> `;
-  const satirHtml = (k) => `<tr data-ilac="${Number(k.ilac_id) || ''}">${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}" /></td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)}${k.ilac_id ? '<span class="badge ok" title="Katalogdaki ürüne bağlı (barkodla ya da elle)">Katalog</span>' : ''} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button></td></tr>`;
+  const OTOMATIK = ['tutar', 'kdv_tutari'];
+  const satirHtml = (k) => `<tr data-ilac="${Number(k.ilac_id) || ''}">${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} /></td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)}${k.ilac_id ? '<span class="badge ok" title="Katalogdaki ürüne bağlı (barkodla ya da elle)">Katalog</span>' : ''} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button></td></tr>`;
 
   function fiyatOzeti(f) {
     const d = f.kalemler.filter((k) => k.alis_degisim !== null && k.alis_degisim !== undefined && Math.abs(k.alis_degisim) >= 1);
@@ -549,6 +556,132 @@
       ${sorunlu && !kilitli ? '<small class="form-ipucu">Sorunlu maddeleri faturayla karşılaştırıp işaretleyin; işaretlenmeden fatura onaylanamaz.</small>' : ''}`;
   }
 
+  // ---- Elle satir girisi: otomatik hesap, barkoddan urun, ada gore katalog, tedarikci listesi ----
+  const y2 = (n) => Math.round(n * 100) / 100;
+  const deger = (tr, a) => tr.querySelector(`[data-a=${a}]`);
+  const bos = (el) => el.value.trim() === '';
+  // Tutar = miktar x birim fiyat x (1 - iskonto); KDV = tutar x oran. Elle yazilan tutar/KDV ezilmez (alan bosaltilinca yeniden otomatik).
+  function satiriHesapla(tr) {
+    const sayiAl = (a) => (bos(deger(tr, a)) ? null : Number(deger(tr, a).value));
+    const tutar = deger(tr, 'tutar');
+    const kdv = deger(tr, 'kdv_tutari');
+    const miktar = sayiAl('miktar');
+    const fiyat = sayiAl('birim_fiyat');
+    if (!tutar.dataset.elle && miktar !== null && fiyat !== null && Number.isFinite(miktar * fiyat)) {
+      const isk = sayiAl('iskonto_orani') || 0;
+      tutar.value = String(y2(miktar * fiyat * (1 - isk / 100)));
+    }
+    const oran = sayiAl('kdv_orani');
+    if (!kdv.dataset.elle && oran !== null && !bos(tutar) && Number.isFinite(Number(tutar.value) * oran)) kdv.value = String(y2((Number(tutar.value) * oran) / 100));
+  }
+  function satirYardimcilari(form, govde, ozet) {
+    const urunListesi = form.querySelector('#fa-urun-listesi');
+    const bulunan = new Map();
+    // Bos alanlari doldurur; yazilmis bir degere dokunmaz
+    const doldur = (tr, a, v) => {
+      const el = deger(tr, a);
+      if (el && bos(el) && v !== null && v !== undefined && v !== '') el.value = String(v);
+    };
+    async function bilgiGetir(tr, sorgu) {
+      try {
+        const d = await Api.get(`/api/faturalar/yardim/urun?${new URLSearchParams(sorgu)}`);
+        if (!tr.isConnected) return;
+        const u = d.urun;
+        const son = u ? u.son_alim : d.son_alim;
+        if (u) {
+          doldur(tr, 'urun_adi', u.ad);
+          doldur(tr, 'barkod', u.barkod);
+          tr.dataset.ilac = String(u.id);
+        }
+        if (son) {
+          doldur(tr, 'birim_fiyat', son.birim_fiyat);
+          doldur(tr, 'iskonto_orani', son.iskonto_orani);
+          doldur(tr, 'kdv_orani', son.kdv_orani);
+          doldur(tr, 'birim', son.birim);
+          deger(tr, 'birim_fiyat').title = `Son alış: ${UI.tl(son.birim_fiyat)}${son.tedarikci_ad ? ' · ' + son.tedarikci_ad : ''}${son.tarih ? ' · ' + son.tarih : ''}`;
+        }
+        if (!u && !son && sorgu.barkod) UI.toast('Bu barkod katalogda yok; ürün adını yazın.');
+        satiriHesapla(tr);
+        ozet();
+      } catch {
+        /* yardim alinamazsa elle girise devam edilir */
+      }
+    }
+    let aramaGecikme;
+    govde.addEventListener('input', (e) => {
+      const el = e.target.closest('[data-a]');
+      if (!el) return;
+      const tr = el.closest('tr');
+      const a = el.dataset.a;
+      if (OTOMATIK.includes(a)) {
+        if (bos(el)) delete el.dataset.elle;
+        else el.dataset.elle = '1';
+      }
+      if (['miktar', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'tutar'].includes(a)) satiriHesapla(tr);
+      if (a === 'urun_adi') {
+        // Ad degisince eski katalog baglantisi gecerli degil (barkod katalogdaysa sunucu yine baglar)
+        if (!bulunan.has(el.value)) delete tr.dataset.ilac;
+        // Listeden secildi: urun bilgisi hemen dolar (alandan cikmayi beklemeden)
+        else if (tr.dataset.ilac !== String(bulunan.get(el.value).id)) {
+          tr.dataset.ilac = String(bulunan.get(el.value).id);
+          bilgiGetir(tr, { ilac_id: bulunan.get(el.value).id });
+        }
+        clearTimeout(aramaGecikme);
+        const q = el.value.trim();
+        if (q.length >= 2 && !bulunan.has(el.value))
+          aramaGecikme = setTimeout(async () => {
+            const sonuc = await Api.get(`/api/faturalar/yardim/urun-ara?q=${encodeURIComponent(q)}`).catch(() => []);
+            for (const u of sonuc) bulunan.set(u.ad, u);
+            urunListesi.innerHTML = sonuc.map((u) => `<option value="${UI.esc(u.ad)}">${UI.esc(u.barkod || '')}</option>`).join('');
+          }, 250);
+      }
+    });
+    govde.addEventListener('change', (e) => {
+      const el = e.target.closest('[data-a]');
+      if (!el) return;
+      const tr = el.closest('tr');
+      if (el.dataset.a === 'barkod' && !bos(el)) bilgiGetir(tr, { barkod: el.value.trim() });
+      if (el.dataset.a === 'urun_adi' && bulunan.has(el.value) && tr.dataset.ilac !== String(bulunan.get(el.value).id)) {
+        const u = bulunan.get(el.value);
+        tr.dataset.ilac = String(u.id);
+        bilgiGetir(tr, { ilac_id: u.id });
+      }
+    });
+    // Barkod alaninda Enter (okuyucu Enter gonderir): formu gondermesin, miktara gecsin
+    govde.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('[data-a=barkod]')) {
+        e.preventDefault();
+        e.target.dispatchEvent(new Event('change', { bubbles: true }));
+        deger(e.target.closest('tr'), 'miktar').focus();
+      }
+    });
+    form.querySelector('#fa-toplam-doldur').addEventListener('click', () => {
+      let net = 0;
+      let kdv = 0;
+      govde.querySelectorAll('tr').forEach((tr) => {
+        net += Number(deger(tr, 'tutar').value) || 0;
+        kdv += Number(deger(tr, 'kdv_tutari').value) || 0;
+      });
+      form.elements.kdv_haric.value = String(y2(net));
+      form.elements.kdv.value = String(y2(kdv));
+      form.elements.toplam.value = String(y2(net + kdv));
+      UI.toast('Fatura toplamları satırlardan dolduruldu', 'success');
+    });
+    // Tedarikci listesi: secilince VKN bossa doldurulur
+    const tedarikciler = new Map();
+    Api.get('/api/faturalar/yardim/tedarikciler')
+      .then((liste) => {
+        for (const t of liste) tedarikciler.set(t.ad.toLocaleLowerCase('tr-TR'), t);
+        const dl = form.querySelector('#fa-tedarikci-listesi');
+        if (dl) dl.innerHTML = liste.map((t) => `<option value="${UI.esc(t.ad)}">${t.vkn ? 'VKN ' + UI.esc(t.vkn) : ''}</option>`).join('');
+      })
+      .catch(() => {});
+    form.elements.tedarikci_ad.addEventListener('change', () => {
+      const t = tedarikciler.get(form.elements.tedarikci_ad.value.trim().toLocaleLowerCase('tr-TR'));
+      if (t && t.vkn && !form.elements.tedarikci_vkn.value.trim()) form.elements.tedarikci_vkn.value = t.vkn;
+    });
+  }
+
   async function ayrintiCiz(container, view) {
     const f = await Api.get(`/api/faturalar/${view.acik}`);
     const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => `/api/faturalar/${f.id}/sayfa/${i + 1}?v=${encodeURIComponent(f.guncelleme || '')}`);
@@ -561,7 +694,7 @@
         ${f.mal_kabul_id ? `<button type="button" class="secondary" id="fa-stok-alindi" disabled title="Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa işlendi">📦 Stoğa alındı (mal kabul #${f.mal_kabul_id})</button>` : f.kalemler.length ? '<button id="fa-stok">Stoğa al</button>' : ''}
         <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
         ${f.kaynak === 'foto' ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
-        <button class="secondary" id="fa-sil">Sil</button>
+        ${f.mal_kabul_id || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
       </div>
       ${f.durum === 'okunuyor' ? '<div class="card" style="margin-bottom:12px">⏳ Yapay zeka faturayı okuyor; sayfa birkaç saniyede kendini yenileyecek.</div>' : ''}
       ${f.hata ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--danger)">${UI.esc(f.hata)}</div>` : ''}
@@ -576,7 +709,7 @@
         ${sayfalar.length ? `<div class="card" style="position:sticky;top:12px;max-height:85vh;overflow:auto;padding:8px"><div class="form-ipucu" style="margin:0 0 6px">Resme tıklayınca büyür; yakınlaştırıp döndürebilirsiniz.</div>${sayfalar.map((u, i) => `<button type="button" class="fa-sayfa-resim secondary" data-sayfa="${i + 1}" title="Sayfa ${i + 1} — büyük aç"><img src="${u}" alt="Fatura sayfa ${i + 1}" loading="lazy" /></button>`).join('')}</div>` : ''}
         <form id="fa-form" class="card" style="min-width:0">
           <div class="form-grid">
-            ${alan('tedarikci_ad', 'Tedarikçi', 'text', 'maxlength="200"')}
+            ${alan('tedarikci_ad', 'Tedarikçi', 'text', 'maxlength="200" list="fa-tedarikci-listesi" autocomplete="off"')}<datalist id="fa-tedarikci-listesi"></datalist><datalist id="fa-urun-listesi"></datalist>
             ${alan('tedarikci_vkn', 'VKN / TCKN', 'text', 'inputmode="numeric" maxlength="11"')}
             ${alan('fatura_no', 'Fatura no', 'text', 'maxlength="40"')}
             ${alan('tarih', 'Tarih', 'date')}
@@ -591,7 +724,7 @@
           <h4 style="margin:16px 0 6px">Kalemler (${f.kalemler.length})</h4>
           <div class="tablo-kaydir"><table id="fa-kalemler"><thead><tr>${KOLON.map(([, e]) => `<th>${e}</th>`).join('')}<th></th></tr></thead>
             <tbody>${f.kalemler.map(satirHtml).join('')}</tbody>
-            <tfoot><tr><td colspan="${KOLON.length + 1}" id="fa-ozet" class="form-ipucu"></td></tr></tfoot></table></div>
+            <tfoot><tr><td colspan="${KOLON.length + 1}"><span id="fa-ozet" class="form-ipucu"></span> <button type="button" class="secondary" id="fa-toplam-doldur" title="Faturanın KDV hariç, KDV ve ödenecek toplam alanlarını satırların toplamıyla doldurur">Toplamları satırlardan doldur</button></td></tr></tfoot></table></div>
           <div class="modal-actions" style="justify-content:space-between;flex-wrap:wrap">
             <button type="button" class="secondary" id="fa-ekle" title="Alt+N">+ Satır ekle</button>
             <small class="form-ipucu" id="fa-kisayollar">Kısayollar: Ctrl+S kaydet · Ctrl+Enter kaydet ve onayla · Alt+N satır ekle · Esc listeye dön (bir alana yazmıyorken)</small>
@@ -621,6 +754,7 @@
       form.querySelector('#fa-ozet').textContent = `Satırlar: KDV hariç ${UI.tl(net)} · KDV ${UI.tl(kdv)} · Toplam ${UI.tl(net + kdv)}`;
     };
     ozet();
+    satirYardimcilari(form, govde, ozet);
     govde.addEventListener('input', ozet);
     govde.addEventListener('click', (e) => {
       if (e.target.closest('[data-sil]')) {
@@ -635,6 +769,7 @@
     const elleGir = () => {
       container.querySelector('#fa-elle-kart')?.remove();
       if (!govde.querySelector('tr')) form.querySelector('#fa-ekle').click();
+      if (!form.elements.tarih.value) form.elements.tarih.value = bugun();
       form.elements.tedarikci_ad.focus();
     };
     container.querySelector('#fa-elle-gir')?.addEventListener('click', elleGir);
@@ -712,9 +847,14 @@
         }
         location.hash = '#mal-kabul';
       });
-    container.querySelector('#fa-sil').addEventListener('click', async () => {
+    container.querySelector('#fa-sil')?.addEventListener('click', async () => {
       if (!(await UI.confirmSil('Fatura ve fotoğrafları silinsin mi?'))) return;
-      await Api.del(`/api/faturalar/${f.id}`).catch((err) => UI.toast(err.message, 'error'));
+      try {
+        await Api.del(`/api/faturalar/${f.id}`);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+        return;
+      }
       view.acik = null;
       view.render(view.kok || container);
     });

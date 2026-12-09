@@ -5,6 +5,16 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.16]
+
+- **Eczane Etiket:**
+  - **Reçete yapıştırma (Hızlı Yapıştır):** Medula ekranındaki "Doktor Adı Soyadı:", "Hekim Adı:", "Uzm. Dr. …", "Hasta T.C. Kimlik No:", doğum tarihi, cinsiyet, reçete türü, branş, telefon, adres, rapor no gibi başlık satırları artık ilaç sayılmıyor (eskiden doktorun ya da hastanın bilgisiyle etiket taslağı çıkıyordu). "Tanılar:" tanı olarak okunuyor (#221).
+  - **Gösterge paneli (F11):** koyu temalarda öngörü yazıları ve kart rakamları, açık temalarda soluk kart başlıkları okunmuyordu; renkler tonu korunarak okunur hale getirildi (#221). Öngörülerde yüzde eki sayıya uyuyor ("%50'si", "%40'ı"); 20 işlemden azla "en yoğun saat / ek personel" önerisi yapılmıyor; "PAROL" ile "Parol" en çok basılanlarda tek ilaç sayılıyor (#222).
+- **Eczam web paneli (kurulumla gelir) — Alış Faturaları:**
+  - **Elle giriş:** barkod okutunca (ya da yazınca) katalogdaki ürünün adı ve bu eczanenin o ürünü son aldığı faturadaki birim fiyat, iskonto, KDV oranı ve birim dolar; okuyucunun Enter'ı imleci miktara geçirir. Ürün adıyla katalogda aranabilir, listeden seçilince aynı bilgiler dolar. Tutar (miktar × fiyat − iskonto) ve KDV kendiliğinden hesaplanır; elle yazılan tutar ezilmez. "Toplamları satırlardan doldur" fatura toplamlarını satırlardan doldurur. Tedarikçi, Tedarikçiler listesinden ve önceki faturalardan seçilir; VKN boşsa dolar. Elle açılan faturada tarih bugünle başlar.
+  - **Liste:** seçili tarih aralığında yüklenen ama fatura tarihi başka döneme düşen faturalar için uyarı ve "Tarih süzgecini kaldır" düğmesi (eskiden yüklenen eski tarihli fatura listede kayboluyordu).
+  - **Güvenlik:** stoğa alınmış (mal kabule bağlı) fatura ve okunmakta olan fatura silinemiyor; ekranda bu faturalarda "Sil" düğmesi yok. Okuma sürerken silinen faturaya okuma sonucu yazılmıyor.
+
 ## [1.14.15]
 
 Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde düzeltme ve yenilikler var.

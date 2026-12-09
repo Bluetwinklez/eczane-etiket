@@ -1,0 +1,83 @@
+// Alis faturasi elle giris: barkod okutunca katalogdaki urun ve son alis bilgisi dolar, tutar ve KDV hesaplanir,
+// ada gore katalog listesinden secilebilir, tedarikci secilince VKN dolar, toplamlar satirlardan doldurulur.
+// Stoga alinmis fatura silinemez; yuklenen ama baska doneme dusen fatura icin listede uyari cikar.
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { test, expect, girisYap } = require('./yardimcilar');
+
+test('fatura: elle giriste barkod, ada gore urun, otomatik tutar/KDV ve toplamlar', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  // Bir e-Fatura: son alis bilgisi ve tedarikci VKN'si buradan gelir (fatura tarihi 2026-10-03)
+  const xml = readFileSync(join(__dirname, '..', 'tests', 'ornekler', 'e-fatura-ornek.xml'));
+  const yukle = await page.request.post(eczam.base + '/api/faturalar/xml', { data: xml, headers: { 'Content-Type': 'application/xml' } });
+  expect(yukle.status()).toBe(201);
+
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await page.goto(eczam.base + '/#faturalar');
+  await expect(page.locator('#fa-liste-kart')).toBeVisible();
+  // Bu ay yuklendi ama fatura tarihi Ekim: listede yok, uyari var; tarih suzgeci kaldirilinca gorunur
+  const ekimDisi = new Date().toISOString().slice(0, 7) !== '2026-10';
+  if (ekimDisi) {
+    await expect(page.locator('#fa-aralik-disi')).toContainText('başka bir döneme');
+    await page.locator('#fa-tarihsiz').click();
+    await expect(page.locator('tr[data-id]')).toHaveCount(1);
+  }
+
+  await page.locator('#fa-elle').click();
+  await expect(page.locator('#fa-form')).toBeVisible();
+  // Tarih bugunle dolar
+  await expect(page.locator('#fa-form [name=tarih]')).not.toHaveValue('');
+
+  // Tedarikci listeden: VKN dolar
+  await page.locator('#fa-form [name=tedarikci_ad]').fill('Selçuk Ecza Deposu Tic. A.Ş.');
+  await page.locator('#fa-form [name=tedarikci_ad]').dispatchEvent('change');
+  await expect(page.locator('#fa-form [name=tedarikci_vkn]')).toHaveValue('4560012345');
+
+  // 1. satir: barkod okut (Enter) -> ad, fiyat, iskonto, KDV dolar; miktar yazilinca tutar ve KDV hesaplanir
+  const satir1 = page.locator('#fa-kalemler tbody tr').nth(0);
+  await satir1.locator('[data-a=barkod]').fill('8699504010012');
+  await satir1.locator('[data-a=barkod]').press('Enter');
+  await expect(satir1.locator('[data-a=urun_adi]')).toHaveValue('Parol 500mg 20 Tablet');
+  await expect(satir1.locator('[data-a=birim_fiyat]')).toHaveValue('15.5');
+  await expect(satir1.locator('[data-a=kdv_orani]')).toHaveValue('10');
+  await expect(satir1.locator('[data-a=miktar]')).toBeFocused();
+  await page.keyboard.type('10');
+  await expect(satir1.locator('[data-a=tutar]')).toHaveValue('149.99'); // 10 x 15,5 x (1 - %3,23)
+  await expect(satir1.locator('[data-a=kdv_tutari]')).toHaveValue('15');
+
+  // Elle yazilan tutar ezilmez
+  await satir1.locator('[data-a=tutar]').fill('150');
+  await satir1.locator('[data-a=miktar]').fill('11');
+  await expect(satir1.locator('[data-a=tutar]')).toHaveValue('150');
+
+  // 2. satir: ada gore katalog aramasi, listeden secilince bilgiler dolar
+  await page.keyboard.press('Alt+n');
+  const satir2 = page.locator('#fa-kalemler tbody tr').nth(1);
+  await satir2.locator('[data-a=urun_adi]').pressSequentially('nurof');
+  await expect(page.locator('#fa-urun-listesi option')).toHaveCount(1);
+  const ad = await page.locator('#fa-urun-listesi option').first().getAttribute('value');
+  await satir2.locator('[data-a=urun_adi]').fill(ad);
+  await expect(satir2.locator('[data-a=birim_fiyat]')).toHaveValue('27');
+  await expect(satir2).toHaveAttribute('data-ilac', /\d+/);
+  await satir2.locator('[data-a=miktar]').fill('2');
+  await expect(satir2.locator('[data-a=tutar]')).toHaveValue('54');
+  await expect(satir2.locator('[data-a=kdv_tutari]')).toHaveValue('5.4');
+
+  // Toplamlar satirlardan: 150 + 54 = 204; KDV 15 + 5,4 = 20,4
+  await page.locator('#fa-toplam-doldur').click();
+  await expect(page.locator('#fa-form [name=kdv_haric]')).toHaveValue('204');
+  await expect(page.locator('#fa-form [name=kdv]')).toHaveValue('20.4');
+  await expect(page.locator('#fa-form [name=toplam]')).toHaveValue('224.4');
+
+  await page.locator('#fa-form button[type=submit]:not([data-onay])').click();
+  await expect(page.locator('.toast', { hasText: 'Fatura kaydedildi' })).toBeVisible();
+  const id = eczam.veritabani.prepare("SELECT MAX(id) AS id FROM faturalar WHERE kaynak = 'elle'").get().id;
+  const kalemler = eczam.veritabani.prepare('SELECT urun_adi, barkod, miktar, tutar, kdv_tutari, ilac_id FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira').all(id);
+  expect(kalemler).toHaveLength(2);
+  expect(kalemler[0]).toMatchObject({ barkod: '8699504010012', miktar: 11, tutar: 150 });
+  expect(kalemler[1].ilac_id).toBeTruthy();
+  expect(eczam.veritabani.prepare('SELECT tedarikci_vkn, toplam FROM faturalar WHERE id = ?').get(id)).toEqual({ tedarikci_vkn: '4560012345', toplam: 224.4 });
+  expect(hatalar).toEqual([]);
+});
