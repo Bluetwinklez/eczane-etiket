@@ -1,7 +1,7 @@
 // Banka ekstresi (CSV/TXT) ayristirma: ayirac (; , sekme), baslik satiri, tarih (GG.AA.YYYY, GG/AA/YYYY, YYYY-AA-GG),
 // tutar tek sutun (+/-) ya da borc/alacak sutunlari; Turkce sayi bicimi (1.234,56) ve ingilizce (1,234.56).
 // Turkce harfleri sadelestirip kucuk harfe cevirir (baslik eslestirmek icin)
-const trFold = (m) => String(m || '').toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/[̀-ͯ]/g, '');
+const trFold = (m) => String(m || '').toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 const y2 = (n) => Math.round(n * 100) / 100;
 
@@ -104,7 +104,7 @@ function sutunBul(basliklar) {
 
 // -> { satirlar: [{ tarih, aciklama, tutar, bakiye, referans, sira }], atlanan, hata }
 function ekstreAyristir(icerik) {
-  const metin = String(icerik || '').replace(/^﻿/, '');
+  const metin = String(icerik || '').replace(/^\uFEFF/, '');
   const satirlar = metin.split(/\r?\n/).filter((s) => s.trim());
   if (satirlar.length < 2) return { hata: 'Dosyada başlık ve en az bir hareket satırı olmalı' };
   // Baslik: ilk 15 satirdan tarih ve tutar (ya da borc/alacak) sutunu bulunan ilk satir
@@ -143,7 +143,7 @@ function ekstreAyristir(icerik) {
   for (const satir of satirlar.slice(baslikNo + 1)) {
     const a = satirBol(satir, ayirac);
     const tarih = tarihCoz(a[sutun.tarih]);
-    let tutar = null;
+    let tutar;
     if (sutun.tutar >= 0) tutar = sayiCoz(a[sutun.tutar], stil);
     else {
       const borc = sayiCoz(a[sutun.borc], stil) || 0;

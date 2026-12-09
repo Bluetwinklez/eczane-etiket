@@ -183,6 +183,7 @@ app.use('/api/kampanyalar', requireLogin, kampanyalarRoutes);
 app.use('/api/hediye-cekleri', requireLogin, require('./routes/hediyeCekleri'));
 app.use('/api/ozel-sigorta', requireLogin, require('./routes/ozelSigorta'));
 app.use('/api/banka', requireLogin, requireRole('admin', 'eczaci'), require('./routes/banka'));
+app.use('/api/uts', requireLogin, requireRole('admin', 'eczaci'), require('./routes/uts'));
 app.use('/api/veresiye', requireLogin, veresiyeRoutes);
 app.use('/api/iadeler', requireLogin, requireRole('admin', 'eczaci'), iadelerRoutes);
 app.use('/api/etkilesimler', requireLogin, etkilesimlerRoutes);

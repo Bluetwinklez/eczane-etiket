@@ -1440,6 +1440,22 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_banka_hareketleri_hesap ON banka_hareketleri (hesap_id, tarih);
 `);
+// UTS (Urun Takip Sistemi) bildirim defteri: medikal urun satislari tuketiciye verme bildirimi icin izlenir.
+// Bildirim ÜTS'ye bu programdan canli yapilmaz; satir bildirildi/gerekmez olarak isaretlenir, lot/seri yazilir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS uts_bildirimleri (
+    satis_kalem_id INTEGER PRIMARY KEY REFERENCES satis_kalemleri(id) ON DELETE CASCADE,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    durum TEXT NOT NULL CHECK (durum IN ('bildirildi', 'gerekmez')),
+    lot TEXT,
+    seri TEXT,
+    uts_no TEXT,
+    notlar TEXT,
+    bildirim_tarihi TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
 db.exec(`
   CREATE TABLE IF NOT EXISTS katalog_degisiklikleri (
     sira INTEGER PRIMARY KEY AUTOINCREMENT,
