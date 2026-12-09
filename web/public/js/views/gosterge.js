@@ -118,7 +118,7 @@
     const g = (o) => (o ? `<b>${esc(o.adet)}</b> · ${UI.tl(o.tutar)}` : '<b title="Kan ürünü ve sıralı dağıtım kayıtlarda ayırt edilemiyor">—</b>');
     const satir = (ad, d) => `<span class="v15-sgk-donem">${ad}:</span>
       <span>A ${g(d.A)}</span><span>B ${g(d.B)}</span><span>C ${g(d.C)}</span>`;
-    return `<div class="v15-footer v15-sgk" aria-label="SGK reçete grupları">
+    return `<div class="v15-sgk" role="group" aria-label="SGK reçete grupları">
       <div class="v15-fg"><span class="v15-sgk-baslik">SGK reçete grupları</span>${satir('Bugün', sgk.bugun)}</div>
       <div class="v15-fg">${satir('Bu ay', sgk.ay)}<small class="v15-sgk-not">kayıtlara göre (Medula değil)</small></div>
     </div>`;
