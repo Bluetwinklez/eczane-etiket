@@ -22,6 +22,7 @@
 
   --ez-accent: #1d4ed8;
   --ez-accent-hover: #1e40af;
+  --ez-accent-fg: #1d4ed8; /* yazı olarak kullanılan vurgu rengi */
   --ez-accent-soft: rgba(37, 99, 235, 0.10);
   --ez-accent-border: rgba(37, 99, 235, 0.34);
   --ez-dot: #16a34a;
@@ -74,8 +75,9 @@
   --ez-muted: #94a3b8;
   --ez-meta: #8a94a7;
 
-  --ez-accent: #3b82f6;
-  --ez-accent-hover: #2563eb;
+  --ez-accent: #2563eb; /* beyaz yazılı düğme zemini: kontrast 5,2 */
+  --ez-accent-hover: #1d4ed8;
+  --ez-accent-fg: #93c5fd; /* koyu zeminde yazı olarak vurgu */
   --ez-accent-soft: rgba(59, 130, 246, 0.15);
   --ez-accent-border: rgba(59, 130, 246, 0.42);
   --ez-dot: #22c55e;
@@ -95,6 +97,12 @@
   --btn-fg: #ffffff;
   --btn-hover: var(--ez-accent-hover);
   --table-head: #10131a;
+  /* Eski ekranların renk değişkenleri gece modunda da koyu zemine uyar */
+  --success: var(--ez-green-fg);
+  --lime-soft: var(--ez-green-bg);
+  --warning: var(--ez-warn);
+  --warning-soft: var(--ez-warn-soft);
+  --danger-soft: var(--ez-crit-soft);
   --focus-ring: 0 0 0 3px rgba(59, 130, 246, 0.30);
 }
 
@@ -144,13 +152,14 @@ body {
   margin-bottom: 10px !important;
   border-bottom: 1px solid var(--ez-border-soft);
 }
-.sidebar-marka h2 {
+
+:root[data-tasarim="cam"] .sidebar-marka h2 {
   font-family: 'Bricolage Grotesque', 'Manrope', sans-serif !important;
   font-weight: 800 !important;
   letter-spacing: -0.025em !important;
   color: var(--ez-text) !important;
 }
-.sidebar-marka h2 small {
+:root[data-tasarim="cam"] .sidebar-marka h2 small {
   color: var(--ez-muted) !important;
   font-weight: 600 !important;
 }
@@ -193,8 +202,9 @@ body {
   .sidebar .cp-ac { display: none !important; }
 }
 
-.nav-grup { color: var(--ez-meta) !important; }
-.nav-grup::before { background: var(--ez-accent) !important; opacity: 0.6; }
+/* Klasik görünümde menü koyu zeminde kalır; bu renkler yalnızca cam (v15) görünümünde */
+:root[data-tasarim="cam"] .nav-grup { color: var(--ez-meta) !important; }
+:root[data-tasarim="cam"] .nav-grup::before { background: var(--ez-accent) !important; opacity: 0.6; }
 
 :root[data-tasarim="cam"] .sidebar a,
 :root[data-tasarim="cam"][data-renk="mavi"] .sidebar a {
@@ -213,13 +223,13 @@ body {
 :root[data-tasarim="cam"][data-renk="mavi"] .sidebar a.active,
 :root[data-tasarim="cam"][data-renk="mavi"] .sidebar a.active:hover {
   background: var(--ez-accent-soft) !important;
-  color: var(--ez-accent) !important;
+  color: var(--ez-accent-fg) !important;
   font-weight: 700 !important;
   box-shadow: inset 3px 0 0 var(--ez-accent) !important;
 }
 :root[data-tasarim="cam"] .sidebar a.active svg,
 :root[data-tasarim="cam"][data-renk="mavi"] .sidebar a.active svg {
-  color: var(--ez-accent) !important;
+  color: var(--ez-accent-fg) !important;
   opacity: 1 !important;
 }
 :root[data-tasarim="cam"] .nav-gosterge { display: none !important; }
@@ -326,6 +336,11 @@ body {
   .ez-top-search { display: none !important; }
   .ez-top-cta .ez-cta-k { display: none; }
 }
+/* Telefonda sayfa başlığı kesilmesin: "Yeni Satış" alt çubukta, tema seçimi kullanıcı menüsünde zaten var */
+@media (max-width: 600px) {
+  .ez-top-cta, #ez-hizli-tema { display: none !important; }
+  .topbar h1#page-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; }
+}
 
 .content { padding: 18px 22px 24px !important; }
 
@@ -375,8 +390,8 @@ body {
 }
 .v15-tool.active {
   background: var(--ez-accent-soft);
-  border-color: var(--ez-accent);
-  color: var(--ez-accent);
+  border-color: var(--ez-accent-fg);
+  color: var(--ez-accent-fg);
 }
 .v15-tool .tk {
   font-family: 'Cascadia Mono', Consolas, monospace;
@@ -409,9 +424,31 @@ body {
   gap: 16px;
   align-items: start;
 }
-@media (max-width: 1360px) {
-  .v15-main { grid-template-columns: 1fr; }
+/* 1440 pikselden dar ekranda sağ panel tahtayı daraltmaz: karta tıklayınca sağdan açılan çekmecedir */
+.v15-ins-kapat { display: none !important; }
+.v15-ins-sag { display: inline-flex; align-items: center; gap: 6px; }
+@media (min-width: 1440px) {
+  /* Panel kaydırırken görünür kalır ve alttaki yüzen "Hızlı satış" düğmesinin alanına inmez */
+  .v15-ins { position: sticky; top: 12px; max-height: calc(100vh - 62px - 24px - 84px); overflow-y: auto; }
 }
+@media (max-width: 1439px) {
+  .v15-main { grid-template-columns: 1fr; }
+  .v15-ins {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 900;
+    width: min(400px, 92vw); border-radius: 0 !important; overflow-y: auto;
+    transform: translateX(105%); visibility: hidden;
+    transition: transform 180ms ease, visibility 0s linear 180ms;
+    box-shadow: -12px 0 32px rgba(11, 14, 20, 0.18) !important;
+  }
+  .v15-ins.acik { transform: none; visibility: visible; transition: transform 180ms ease; }
+  .v15-ins-kapat {
+    display: inline-flex !important; align-items: center; justify-content: center;
+    width: 32px; height: 32px; padding: 0 !important; border-radius: 8px !important; font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) { .v15-ins, .v15-ins.acik { transition: none; } }
+/* Sayfanın sonunda yüzen "Hızlı satış" düğmesi alt şeridin üstüne binmez */
+.v15-wrap { padding-bottom: 76px; }
 
 .v15-board {
   display: flex;
@@ -473,7 +510,7 @@ body {
 }
 .v15-fpill.active {
   background: var(--ez-accent) !important;
-  border-color: var(--ez-accent) !important;
+  border-color: var(--ez-accent-fg) !important;
   color: #ffffff !important;
 }
 
@@ -614,7 +651,7 @@ body {
   padding: 2px 6px;
   border-radius: 5px;
 }
-.v15-tag.b { background: var(--ez-accent-soft); color: var(--ez-accent); }
+.v15-tag.b { background: var(--ez-accent-soft); color: var(--ez-accent-fg); }
 .v15-tag.g { background: var(--ez-green-bg); color: var(--ez-green-fg); }
 .v15-tag.a { background: var(--ez-warn-soft); color: var(--ez-warn); }
 .v15-tag.r { background: var(--ez-crit-soft); color: var(--ez-crit); }
@@ -702,7 +739,7 @@ body {
   color: var(--ez-muted);
   text-decoration: none;
 }
-.v15-otc:hover { border-color: var(--ez-accent); color: var(--ez-accent); }
+.v15-otc:hover { border-color: var(--ez-accent-fg); color: var(--ez-accent-fg); }
 
 .v15-paybox {
   padding: 12px 14px;
@@ -732,7 +769,7 @@ body {
   font-family: 'Bricolage Grotesque', 'Manrope', sans-serif;
   font-size: 28px;
   font-weight: 800;
-  color: var(--ez-accent);
+  color: var(--ez-accent-fg);
   line-height: 1;
 }
 
@@ -813,7 +850,7 @@ body {
   justify-content: center;
   text-decoration: none;
 }
-.v15-sbtn:hover { border-color: var(--ez-accent-border); color: var(--ez-accent); }
+.v15-sbtn:hover { border-color: var(--ez-accent-border); color: var(--ez-accent-fg); }
 
 /* Alt durum şeridi */
 .v15-footer {
@@ -845,7 +882,7 @@ button.v15-card {
 .v15-card.v15-bos { text-decoration: none; cursor: pointer; }
 .v15-csub-ara { margin-top: 4px; }
 .v15-ins-ust { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.v15-detay { color: var(--ez-accent); font-weight: 700; text-decoration: none; }
+.v15-detay { color: var(--ez-accent-fg); font-weight: 700; text-decoration: none; }
 .v15-pbnet-baslik { font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--ez-muted); }
 .v15-eylemler { display: flex; flex-direction: column; gap: 7px; }
 .v15-f12-k {
@@ -892,7 +929,7 @@ button.v15-card {
 .v15-ozet .gst-not a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .v15-yapilacak .gst-bolum-baslik { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .v15-yapilacak .gst-bolum-baslik h3 { margin: 0; font-size: 14px; font-weight: 800; color: var(--ez-text); }
-.v15-yapilacak .gst-bolum-baslik a { font-size: 12px; color: var(--ez-accent); }
+.v15-yapilacak .gst-bolum-baslik a { font-size: 12px; color: var(--ez-accent-fg); }
 .v15-yapilacak .gst-gorevler { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .v15-yapilacak .gst-gorevler li {
   display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 10px;
@@ -968,7 +1005,7 @@ main table td {
 :root[data-tasarim="cam"][data-renk="mavi"] .avatar,
 .avatar {
   background: var(--ez-accent-soft) !important;
-  color: var(--ez-accent) !important;
+  color: var(--ez-accent-fg) !important;
   border: 1px solid var(--ez-accent-border) !important;
 }
 .login-wrap { background: var(--ez-bg) !important; }
@@ -985,3 +1022,19 @@ main table td {
   border-radius: 10px !important;
   font-weight: 700 !important;
 }
+
+/* ==========================================================================
+   4. OKUNURLUK (gündüz ve gece): rozetler, tehlike düğmesi, dosya seçme düğmesi
+   ========================================================================== */
+.badge.ok, .badge.tip-takviye { background: var(--ez-green-bg) !important; color: var(--ez-green-fg) !important; }
+.badge.warn { background: var(--ez-warn-soft) !important; color: var(--ez-warn) !important; }
+.badge.danger { background: var(--ez-crit-soft) !important; color: var(--ez-crit) !important; }
+button.danger { background: #b91c1c !important; color: #ffffff !important; }
+button.danger:hover { background: #991b1b !important; }
+label.dugme:not(.secondary), a.dugme:not(.secondary) { color: #ffffff !important; }
+/* Kağıt görünümlü etiket alanında (beyaz) boş durum yazısı */
+.etiket-sayfa .empty-state, #etiket-sayfa .empty-state { color: #4b5567 !important; }
+/* Gece modunda içerikteki düz bağlantılar açık mavi (koyu mavi koyu zeminde okunmuyordu) */
+:root[data-theme="dark"] .content a:not([class]) { color: var(--ez-accent-fg); }
+/* Klasik görünüm: koyu menüdeki grup başlıkları */
+:root:not([data-tasarim="cam"]) .nav-grup { color: #a3a3a3 !important; }

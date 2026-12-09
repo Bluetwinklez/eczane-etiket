@@ -248,7 +248,8 @@
     const kampanyaSatiri = document.getElementById('pos-kampanya-satiri');
     kampanyaSatiri.hidden = !(h.kampanya_indirimi > 0);
     document.getElementById('pos-kampanya-tutari').textContent = '-' + UI.tl(h.kampanya_indirimi);
-    document.getElementById('pos-indirim-tutari').textContent = '-' + UI.tl(h.indirim_tutari);
+    // Indirim yokken "-0,00 TL" yerine "0,00 TL"
+    document.getElementById('pos-indirim-tutari').textContent = (h.indirim_tutari > 0 ? '-' : '') + UI.tl(h.indirim_tutari);
     const puanSatiri = document.getElementById('pos-puan-satiri');
     puanSatiri.hidden = !(h.puan_indirimi > 0);
     document.getElementById('pos-puan-tutari').textContent = '-' + UI.tl(h.puan_indirimi || 0);
@@ -520,7 +521,7 @@
                 <span>${WebDil.t("Kampanya İndirimi")}</span><span id="pos-kampanya-tutari">${WebDil.t("-0,00 TL")}</span>
               </div>
               <div class="cart-total" style="font-size:14px;font-weight:400;padding:0 0 6px;border-top:none;color:var(--danger)">
-                <span>${WebDil.t("İndirim")}</span><span id="pos-indirim-tutari">${WebDil.t("-0,00 TL")}</span>
+                <span>${WebDil.t("İndirim")}</span><span id="pos-indirim-tutari">${UI.tl(0)}</span>
               </div>
               <div class="cart-total" id="pos-puan-satiri" hidden style="font-size:14px;font-weight:400;padding:0 0 6px;border-top:none;color:var(--success)">
                 <span>${WebDil.t("Puan İndirimi")}</span><span id="pos-puan-tutari">${WebDil.t("-0,00 TL")}</span>
