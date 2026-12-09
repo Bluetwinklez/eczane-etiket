@@ -24,7 +24,8 @@ function satisDogrula(istek) {
   });
   const tahsilat = odemeler.map((o) => {
     const { tur, tutarKurus } = o || {};
-    if (!['nakit', 'kart'].includes(tur) || !TAM(tutarKurus) || tutarKurus === 0) throw new Error('ÖKC ödeme satırı geçersiz.');
+    // hediye_ceki: cihazin 'diger/hediye ceki' odeme tipine eslenir (canli cihazla denenmedi)
+    if (!['nakit', 'kart', 'hediye_ceki'].includes(tur) || !TAM(tutarKurus) || tutarKurus === 0) throw new Error('ÖKC ödeme satırı geçersiz.');
     return { tur, tutarKurus };
   });
   if (urunler.reduce((t, u) => t + u.tutarKurus, 0) !== toplamKurus ||

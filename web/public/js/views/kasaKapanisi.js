@@ -79,11 +79,17 @@
             <div class="stat-tile c-amber"><div class="label">SGK</div><div class="value">${UI.tl(ozet.sgk)}</div></div>
             <div class="stat-tile c-rose"><div class="label">Veresiye Satış</div><div class="value">${UI.tl(ozet.veresiye)}</div></div>
             ${ozet.iade > 0 ? `<div class="stat-tile c-amber"><div class="label">İadeler</div><div class="value">-${UI.tl(ozet.iade)}</div></div>` : ''}
+            ${ozet.hediye_ceki ? `<div class="stat-tile"><div class="label">Hediye çekiyle ödenen</div><div class="value">${UI.tl(ozet.hediye_ceki)}</div></div>` : ''}
             <div class="stat-tile"><div class="label">Toplam Ciro (${ozet.satis_adedi} satış)</div><div class="value">${UI.tl(ozet.toplam)}</div></div>
           </div>
           ${
             ozet.kasa_giris || ozet.kasa_cikis
               ? `<p class="form-ipucu">Beklenen nakde gün içi kasa hareketleri dahildir: giriş ${UI.tl(ozet.kasa_giris)}, çıkış ${UI.tl(ozet.kasa_cikis)}.</p>`
+              : ''
+          }
+          ${
+            ozet.cek_satis_nakit || ozet.cek_satis_kart
+              ? `<p class="form-ipucu">Beklenen tutarlara hediye çeki satışları dahildir (ciroya sayılmaz): nakit ${UI.tl(ozet.cek_satis_nakit)}, kart ${UI.tl(ozet.cek_satis_kart)}. Çekle ödenen satışların o kısmı kasaya girmez.</p>`
               : ''
           }
           ${

@@ -88,7 +88,9 @@ const TABLO_SIRASI = [
   'faturalar',
   'fatura_kalemleri',
   'urun_rehberi',
-  'duyurular'
+  'duyurular',
+  'hediye_cekleri',
+  'hediye_ceki_hareketleri',
 ];
 
 // Yedege giren ayarlar: yalnizca isletme tercihleri. Oturum anahtari, ekran anahtarlari, baglanti

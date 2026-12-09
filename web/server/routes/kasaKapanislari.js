@@ -18,15 +18,17 @@ function resolveSubeId(req, queryValue) {
 function gununOzeti(subeId, tarih) {
   const rows = db
     .prepare(
-      `SELECT odeme_tipi, SUM(toplam_tutar) AS toplam
+      `SELECT odeme_tipi, SUM(toplam_tutar - COALESCE(hediye_ceki_tutari, 0)) AS toplam, SUM(COALESCE(hediye_ceki_tutari, 0)) AS cek
        FROM satislar
        WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ?
        GROUP BY odeme_tipi`
     )
     .all(subeId, tarih);
 
-  const ozet = { nakit: 0, kart: 0, sgk: 0, veresiye: 0 };
+  const ozet = { nakit: 0, kart: 0, sgk: 0, veresiye: 0, hediye_ceki: 0 };
   for (const r of rows) {
+    // Hediye cekiyle odenen kisim kasaya girmez ama satisin cirosudur
+    ozet.hediye_ceki += r.cek || 0;
     if (r.odeme_tipi === 'nakit') ozet.nakit = r.toplam;
     else if (r.odeme_tipi === 'kredi_karti') ozet.kart = r.toplam;
     else if (r.odeme_tipi === 'sgk') ozet.sgk = r.toplam;
@@ -44,8 +46,8 @@ function gununOzeti(subeId, tarih) {
     if (k.odeme_tipi === 'nakit') ozet.nakit += k.toplam;
     else ozet.kart += k.toplam;
   }
-  // toplam: gunun satis cirosu (veresiye dahil)
-  ozet.toplam = ozet.nakit + ozet.kart + ozet.sgk + ozet.veresiye;
+  // toplam: gunun satis cirosu (veresiye ve hediye cekiyle odenen dahil)
+  ozet.toplam = ozet.nakit + ozet.kart + ozet.sgk + ozet.veresiye + ozet.hediye_ceki;
 
   // Veresiye tahsilatlari kasaya/POS'a girer: beklenen nakit ve karta eklenir
   const tahsilatlar = db
@@ -68,7 +70,7 @@ function gununOzeti(subeId, tarih) {
   // Gun icindeki iadeler: nakit/kart iadesi kasadan/POS'tan cikar, ciro da azalir
   const iadeler = db
     .prepare(
-      `SELECT odeme_tipi, SUM(toplam_tutar) AS toplam FROM iadeler
+      `SELECT odeme_tipi, SUM(toplam_tutar) AS toplam, SUM(COALESCE(hediye_ceki_tutari, 0)) AS cek FROM iadeler
        WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ? AND odeme_tipi != 'karma' GROUP BY odeme_tipi`
     )
     .all(subeId, tarih);
@@ -76,8 +78,8 @@ function gununOzeti(subeId, tarih) {
   // Bolunmus odemeli satisin iadesi, satistaki nakit/kart oraniyla dagitilir
   const karmaIadeler = db
     .prepare(
-      `SELECT i.toplam_tutar,
-              (SELECT COALESCE(SUM(toplam_tutar), 0) FROM iadeler
+      `SELECT i.toplam_tutar - COALESCE(i.hediye_ceki_tutari, 0) AS toplam_tutar, COALESCE(i.hediye_ceki_tutari, 0) AS cek,
+              (SELECT COALESCE(SUM(toplam_tutar - COALESCE(hediye_ceki_tutari, 0)), 0) FROM iadeler
                WHERE satis_id = i.satis_id AND odeme_tipi = 'karma' AND id < i.id) AS onceki_iade,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id AND odeme_tipi = 'nakit') AS nakit,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id) AS toplam
@@ -87,14 +89,17 @@ function gununOzeti(subeId, tarih) {
   for (const k of karmaIadeler) {
     const oran = k.toplam ? k.nakit / k.toplam : 0;
     const nakitPay = yuvarla((k.onceki_iade + k.toplam_tutar) * oran) - yuvarla(k.onceki_iade * oran);
-    ozet.iade += k.toplam_tutar;
+    ozet.iade += k.toplam_tutar + k.cek;
+    ozet.hediye_ceki -= k.cek;
     ozet.nakit -= nakitPay;
     ozet.kart -= k.toplam_tutar - nakitPay;
   }
   for (const i of iadeler) {
     ozet.iade += i.toplam;
-    if (i.odeme_tipi === 'nakit') ozet.nakit -= i.toplam;
-    else if (i.odeme_tipi === 'kredi_karti') ozet.kart -= i.toplam;
+    ozet.hediye_ceki -= i.cek || 0;
+    const kasadan = i.toplam - (i.cek || 0);
+    if (i.odeme_tipi === 'nakit') ozet.nakit -= kasadan;
+    else if (i.odeme_tipi === 'kredi_karti') ozet.kart -= kasadan;
     else if (i.odeme_tipi === 'sgk') ozet.sgk -= i.toplam;
     else if (i.odeme_tipi === 'veresiye') ozet.veresiye -= i.toplam;
   }
@@ -111,7 +116,12 @@ function gununOzeti(subeId, tarih) {
   ozet.kasa_giris = Math.round(hareket.giris * 100) / 100;
   ozet.kasa_cikis = Math.round(hareket.cikis * 100) / 100;
   ozet.nakit += ozet.kasa_giris - ozet.kasa_cikis;
-  for (const alan of ['nakit', 'kart', 'sgk', 'veresiye', 'toplam', 'iade']) {
+  const cs = require('../hediyeCeki').cekSatislariGunluk(subeId, sqlYerelGun, tarih, tarih)[tarih] || { satis_nakit: 0, satis_kart: 0, iptal_nakit: 0, iptal_kart: 0 };
+  ozet.cek_satis_nakit = Math.round((cs.satis_nakit - cs.iptal_nakit) * 100) / 100;
+  ozet.cek_satis_kart = Math.round((cs.satis_kart - cs.iptal_kart) * 100) / 100;
+  ozet.nakit += ozet.cek_satis_nakit;
+  ozet.kart += ozet.cek_satis_kart;
+  for (const alan of ['nakit', 'kart', 'sgk', 'veresiye', 'toplam', 'iade', 'hediye_ceki']) {
     ozet[alan] = Math.round(ozet[alan] * 100) / 100;
   }
   const satisAdedi = db

@@ -214,17 +214,26 @@ function gunlukHesapla(subeId, bas, bit) {
 // Kasa raporu: gunluk odeme kirilimi (nakit/kart/SGK/veresiye), tahsilat, iade, kasa giris-cikis
 function kasaHesapla(subeId, bas, bit) {
   const gunler = {};
-  const bos = (t) => ({ tarih: t, nakit: 0, kart: 0, sgk: 0, veresiye: 0, tahsilat: 0, iade: 0, kasa_giris: 0, kasa_cikis: 0 });
+  const bos = (t) => ({ tarih: t, nakit: 0, kart: 0, sgk: 0, veresiye: 0, hediye_ceki: 0, tahsilat: 0, iade: 0, kasa_giris: 0, kasa_cikis: 0, cek_satis: 0 });
   const gun = (t) => (gunler[t] ||= bos(t));
   const alanOf = (tip) => (tip === 'nakit' ? 'nakit' : tip === 'sgk' ? 'sgk' : tip === 'veresiye' ? 'veresiye' : 'kart');
 
   for (const r of db
     .prepare(
-      `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(toplam_tutar) AS t FROM satislar
+      `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(toplam_tutar - COALESCE(hediye_ceki_tutari, 0)) AS t FROM satislar
        WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND odeme_tipi != 'karma' GROUP BY g, odeme_tipi`
     )
     .all(subeId, bas, bit)) {
     gun(r.g)[alanOf(r.odeme_tipi)] += r.t;
+  }
+  // Hediye cekiyle odenen kisim: ciro ama kasaya girmez
+  for (const r of db
+    .prepare(
+      `SELECT ${gunSql('tarih')} AS g, SUM(hediye_ceki_tutari) AS t FROM satislar
+       WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND hediye_ceki_tutari > 0 GROUP BY g`
+    )
+    .all(subeId, bas, bit)) {
+    gun(r.g).hediye_ceki += r.t;
   }
   for (const r of db
     .prepare(
@@ -246,17 +255,18 @@ function kasaHesapla(subeId, bas, bit) {
   }
   for (const r of db
     .prepare(
-      `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(toplam_tutar) AS t FROM iadeler
+      `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(toplam_tutar) AS t, SUM(COALESCE(hediye_ceki_tutari, 0)) AS cek FROM iadeler
        WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND odeme_tipi != 'karma' GROUP BY g, odeme_tipi`
     )
     .all(subeId, bas, bit)) {
     const d = gun(r.g);
     d.iade += r.t;
-    d[alanOf(r.odeme_tipi)] -= r.t;
+    d.hediye_ceki -= r.cek;
+    d[alanOf(r.odeme_tipi)] -= r.t - r.cek;
   }
   for (const r of db
     .prepare(
-      `SELECT ${gunSql('i.tarih')} AS g, i.toplam_tutar AS t,
+      `SELECT ${gunSql('i.tarih')} AS g, i.toplam_tutar - COALESCE(i.hediye_ceki_tutari, 0) AS t, COALESCE(i.hediye_ceki_tutari, 0) AS cek,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id AND odeme_tipi = 'nakit') AS nakit,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id) AS toplam
        FROM iadeler i WHERE i.sube_id = ? AND ${gunSql('i.tarih')} BETWEEN ? AND ? AND i.odeme_tipi = 'karma'`
@@ -264,9 +274,17 @@ function kasaHesapla(subeId, bas, bit) {
     .all(subeId, bas, bit)) {
     const nakitPay = r.toplam ? y2(r.t * (r.nakit / r.toplam)) : 0;
     const d = gun(r.g);
-    d.iade += r.t;
+    d.iade += r.t + r.cek;
+    d.hediye_ceki -= r.cek;
     d.nakit -= nakitPay;
     d.kart -= r.t - nakitPay;
+  }
+  // Hediye ceki satisi/iptali: para kasaya (nakit) ya da POS'a (kart) girer/cikar; ciro degil
+  for (const [g, c] of Object.entries(require('../hediyeCeki').cekSatislariGunluk(subeId, gunSql, bas, bit))) {
+    const d = gun(g);
+    d.nakit += c.satis_nakit - c.iptal_nakit;
+    d.kart += c.satis_kart - c.iptal_kart;
+    d.cek_satis += c.satis_nakit + c.satis_kart - c.iptal_nakit - c.iptal_kart;
   }
   for (const r of db
     .prepare(
@@ -286,7 +304,7 @@ function kasaHesapla(subeId, bas, bit) {
     .map((d) => {
       const satirlar = {};
       for (const [k, v] of Object.entries(d)) satirlar[k] = k === 'tarih' ? v : y2(v);
-      satirlar.ciro = y2(d.nakit + d.kart + d.sgk + d.veresiye - d.tahsilat);
+      satirlar.ciro = y2(d.nakit + d.kart + d.sgk + d.veresiye + d.hediye_ceki - d.tahsilat - d.cek_satis);
       satirlar.beklenen_nakit = y2(d.nakit + d.kasa_giris - d.kasa_cikis);
       satirlar.kasa_farki = d.tarih in kapanislar ? y2(kapanislar[d.tarih]) : null;
       return satirlar;
@@ -354,7 +372,9 @@ const KASA_KOLON = [
   { baslik: 'Kart', alan: 'kart' },
   { baslik: 'SGK', alan: 'sgk' },
   { baslik: 'Veresiye', alan: 'veresiye' },
+  { baslik: 'Hediye çeki ile ödenen', alan: 'hediye_ceki' },
   { baslik: 'Tahsilat', alan: 'tahsilat' },
+  { baslik: 'Hediye çeki satışı', alan: 'cek_satis' },
   { baslik: 'İade', alan: 'iade' },
   { baslik: 'Kasa giriş', alan: 'kasa_giris' },
   { baslik: 'Kasa çıkış', alan: 'kasa_cikis' },
