@@ -76,7 +76,8 @@
   const view = {
     async render(container, ctx) {
       let ayarlar;
-      [liste, subeler, ayarlar] = await Promise.all([Api.get('/api/kullanicilar'), Api.get('/api/subeler'), Api.get('/api/ayarlar')]);
+      let doviz;
+      [liste, subeler, ayarlar, doviz] = await Promise.all([Api.get('/api/kullanicilar'), Api.get('/api/subeler'), Api.get('/api/ayarlar'), Api.get('/api/ayarlar/doviz-kurlari').catch(() => null)]);
 
       container.innerHTML = `
         <div class="toolbar">
@@ -118,6 +119,40 @@
           <p class="form-ipucu">Kör kasa kapanışı açıkken kasiyer, kasadaki nakdi saymadan önce sistemin beklediği tutarı ve sonradan farkı görmez; X raporunu açamaz. Fark eczacı ve yöneticiye görünür.</p>
         </div>
       `;
+
+      // Dovizli tahsilat kurlari (kasada nakit odemede doviz secilebilir)
+      if (doviz && ctx.user.rol === 'admin') {
+        const kart = document.createElement('div');
+        kart.className = 'card';
+        const ciz = (d) => {
+          kart.innerHTML = `<h3>Döviz kurları</h3>
+            <form id="doviz-form" class="form-grid">
+              ${d.cinsler.map((c) => `<div><label for="doviz-${c}">${c} (1 ${c} = ? TL)</label><input id="doviz-${c}" name="${c}" type="number" min="0" step="0.0001" value="${d.kurlar[c] ? d.kurlar[c].kur : ''}" placeholder="Kapalı" />${d.kurlar[c] && d.kurlar[c].guncelleme ? `<small class="form-ipucu">${d.kurlar[c].kaynak === 'tcmb' ? 'TCMB' : 'Elle'} · ${UI.tarih(d.kurlar[c].guncelleme)}</small>` : ''}</div>`).join('')}
+              <div style="align-self:end;display:flex;gap:6px"><button type="submit">Kaydet</button><button type="button" class="secondary" id="doviz-tcmb">TCMB'den al</button></div>
+            </form>
+            <p class="form-ipucu">Kur girilen döviz kasada nakit ödemede seçilebilir; para üstü TL verilir. Boş bırakılan döviz kapalıdır. TCMB'den alınan kur efektif alış kurudur.</p>`;
+          kart.querySelector('#doviz-form').onsubmit = async (e) => {
+            e.preventDefault();
+            const kurlar = Object.fromEntries(d.cinsler.map((c) => [c, e.target[c].value === '' ? null : Number(e.target[c].value)]));
+            try {
+              ciz(await Api.put('/api/ayarlar/doviz-kurlari', { kurlar }));
+              UI.toast('Döviz kurları kaydedildi', 'success');
+            } catch (err) {
+              UI.toast(err.message, 'error');
+            }
+          };
+          kart.querySelector('#doviz-tcmb').onclick = async () => {
+            try {
+              ciz(await Api.post('/api/ayarlar/doviz-kurlari/tcmb', {}));
+              UI.toast("Kurlar TCMB'den alındı", 'success');
+            } catch (err) {
+              UI.toast(err.message, 'error');
+            }
+          };
+        };
+        ciz(doviz);
+        container.appendChild(kart);
+      }
 
       document.getElementById('ayar-form').addEventListener('submit', async (e) => {
         e.preventDefault();

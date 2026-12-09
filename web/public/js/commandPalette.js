@@ -25,6 +25,7 @@
     { key: 'analiz', etiket: 'Satış Analizi & Hedef', ikon: '🎯' },
     { key: 'kasa-kapanisi', etiket: 'Kasa Kapanışı', ikon: '💰' },
     { key: 'hediye-cekleri', etiket: 'Hediye Çekleri', ikon: '🎁' },
+    { key: 'ozel-sigorta', etiket: 'Özel Sigorta', ikon: '🛡️', roller: ['admin', 'eczaci'] },
     { key: 'destek', etiket: 'Destek / Hata Bildir', ikon: '🛟' },
     { key: 'ilac-karti', etiket: 'İlaç Kartı', ikon: '💊' },
     { key: 'hasta-takip', etiket: 'Hasta Takibi (rapor, tansiyon, şeker)', ikon: '🩺' },

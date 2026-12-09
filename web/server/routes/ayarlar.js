@@ -58,5 +58,22 @@ router.put('/donem-kilidi', requireRole('admin'), (req, res) => {
   }
 });
 
+// Dovizli tahsilat kurlari: herkes okur (kasa), yonetici elle girer ya da TCMB'den alir
+const doviz = require('../doviz');
+router.get('/doviz-kurlari', (req, res) => res.json({ cinsler: doviz.CINSLER, kurlar: doviz.kurlarOku() }));
+router.put('/doviz-kurlari', requireRole('admin'), (req, res) => {
+  const r = doviz.kurlarYaz((req.body || {}).kurlar);
+  if (r.hata) return res.status(400).json({ error: r.hata });
+  res.json({ cinsler: doviz.CINSLER, kurlar: r.kurlar });
+});
+router.post('/doviz-kurlari/tcmb', requireRole('admin'), async (req, res) => {
+  try {
+    const r = await doviz.tcmbdenAl();
+    res.json({ cinsler: doviz.CINSLER, kurlar: r.kurlar });
+  } catch (err) {
+    res.status(502).json({ error: 'TCMB kurları alınamadı: ' + err.message });
+  }
+});
+
 module.exports = router;
 module.exports.isletmeAyarlari = isletmeAyarlari;

@@ -5,6 +5,15 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.20]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Dövizli nakit tahsilat (yeni):** Yönetici Kullanıcılar sayfasındaki "Döviz kurları" kartından USD, EUR ve GBP kurunu elle girer ya da "TCMB'den al" ile efektif alış kurunu alır. Kasada nakit ödemede para birimi seçilir; alınan döviz TL'ye çevrilir, para üstü TL verilir. Satış TL yazılır; döviz, cinsi, tutarı ve satış anındaki kurla saklanır. Kasa kapanışında beklenen nakit yalnızca TL'dir; kasada olması gereken döviz ayrıca gösterilir. Muhasebe kasa raporunda "Döviz (TL karşılığı)" sütunu var.
+  - **Anlaşmalı özel/tamamlayıcı sigorta (yeni):** Satış → "Özel Sigorta" sayfasında kurum tanımlanır (ad, vergi no, ödeme vadesi). Kasada "Özel sigorta" alanından kurum seçilir, kurum payı ve provizyon no girilir; hasta yalnızca kalanını nakit, kart ya da bölünmüş ödemeyle öder. Kurum payı ciroya dahildir, kasaya girmez; kurumdan alacak olarak izlenir. Kurum sayfasında alacak, tarih aralıklı satış dökümü (CSV) ve kurumdan gelen ödeme kaydı var. İadede kurum payı orantılı olarak alacaktan düşer, hastaya yalnızca kendi payı ödenir. Kasa kapanışı, muhasebe kasa raporu ("Özel sigorta payı" sütunu) ve muhasebe paketi buna göre; ödeme kaydı dönem kilidine uyar.
+  - **ÖKC:** kurum payı fişe ayrı ödeme satırı ("ozel_sigorta") olarak gönderilir; gerçek cihazla denenmedi.
+
 ## [1.14.19]
 
 Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.

@@ -79,12 +79,19 @@
             <div class="stat-tile c-amber"><div class="label">SGK</div><div class="value">${UI.tl(ozet.sgk)}</div></div>
             <div class="stat-tile c-rose"><div class="label">Veresiye Satış</div><div class="value">${UI.tl(ozet.veresiye)}</div></div>
             ${ozet.iade > 0 ? `<div class="stat-tile c-amber"><div class="label">İadeler</div><div class="value">-${UI.tl(ozet.iade)}</div></div>` : ''}
+            ${ozet.ozel_sigorta ? `<div class="stat-tile"><div class="label">Özel sigorta payı (alacak)</div><div class="value">${UI.tl(ozet.ozel_sigorta)}</div></div>` : ''}
+            ${(ozet.doviz || []).length ? `<div class="stat-tile"><div class="label">Kasada döviz</div><div class="value">${ozet.doviz.map((d) => `${d.tutar} ${UI.esc(d.cins)}`).join(' · ')}</div></div>` : ''}
             ${ozet.hediye_ceki ? `<div class="stat-tile"><div class="label">Hediye çekiyle ödenen</div><div class="value">${UI.tl(ozet.hediye_ceki)}</div></div>` : ''}
             <div class="stat-tile"><div class="label">Toplam Ciro (${ozet.satis_adedi} satış)</div><div class="value">${UI.tl(ozet.toplam)}</div></div>
           </div>
           ${
             ozet.kasa_giris || ozet.kasa_cikis
               ? `<p class="form-ipucu">Beklenen nakde gün içi kasa hareketleri dahildir: giriş ${UI.tl(ozet.kasa_giris)}, çıkış ${UI.tl(ozet.kasa_cikis)}.</p>`
+              : ''
+          }
+          ${
+            (ozet.doviz || []).length
+              ? `<p class="form-ipucu">Beklenen nakit yalnızca TL'dir. Dövizle alınan ödemelerin TL karşılığı (${UI.tl(ozet.doviz_tl)}, satış anındaki kurla) beklenen nakitten düşüldü; dövizi ayrıca sayın: ${ozet.doviz.map((d) => `${d.tutar} ${UI.esc(d.cins)}`).join(', ')}.</p>`
               : ''
           }
           ${

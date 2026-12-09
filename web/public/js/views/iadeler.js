@@ -118,9 +118,11 @@
                 }
               : {})
           });
+          const cekP = iade.hediye_ceki_tutari || 0;
+          const sigP = iade.sigorta_tutari || 0;
           UI.toast(
-            iade.hediye_ceki_tutari > 0
-              ? `İade #${iade.id} kaydedildi: ${UI.tl(iade.toplam_tutar)}. ${UI.tl(iade.hediye_ceki_tutari)} hediye çekine geri yüklendi; müşteriye ${UI.tl(iade.toplam_tutar - iade.hediye_ceki_tutari)} ödeyin.`
+            cekP > 0 || sigP > 0
+              ? `İade #${iade.id} kaydedildi: ${UI.tl(iade.toplam_tutar)}.${cekP > 0 ? ` ${UI.tl(cekP)} hediye çekine geri yüklendi.` : ''}${sigP > 0 ? ` ${UI.tl(sigP)} özel sigorta kurum payından düşüldü.` : ''} Müşteriye ${UI.tl(Math.round((iade.toplam_tutar - cekP - sigP) * 100) / 100)} ödeyin.`
               : `İade #${iade.id} kaydedildi: ${UI.tl(iade.toplam_tutar)}`,
             'success'
           );

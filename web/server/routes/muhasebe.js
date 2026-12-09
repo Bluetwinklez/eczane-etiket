@@ -214,13 +214,13 @@ function gunlukHesapla(subeId, bas, bit) {
 // Kasa raporu: gunluk odeme kirilimi (nakit/kart/SGK/veresiye), tahsilat, iade, kasa giris-cikis
 function kasaHesapla(subeId, bas, bit) {
   const gunler = {};
-  const bos = (t) => ({ tarih: t, nakit: 0, kart: 0, sgk: 0, veresiye: 0, hediye_ceki: 0, tahsilat: 0, iade: 0, kasa_giris: 0, kasa_cikis: 0, cek_satis: 0 });
+  const bos = (t) => ({ tarih: t, nakit: 0, kart: 0, sgk: 0, veresiye: 0, hediye_ceki: 0, ozel_sigorta: 0, doviz: 0, tahsilat: 0, iade: 0, kasa_giris: 0, kasa_cikis: 0, cek_satis: 0 });
   const gun = (t) => (gunler[t] ||= bos(t));
   const alanOf = (tip) => (tip === 'nakit' ? 'nakit' : tip === 'sgk' ? 'sgk' : tip === 'veresiye' ? 'veresiye' : 'kart');
 
   for (const r of db
     .prepare(
-      `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(toplam_tutar - COALESCE(hediye_ceki_tutari, 0)) AS t FROM satislar
+      `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(toplam_tutar - COALESCE(hediye_ceki_tutari, 0) - COALESCE(sigorta_tutari, 0)) AS t FROM satislar
        WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND odeme_tipi != 'karma' GROUP BY g, odeme_tipi`
     )
     .all(subeId, bas, bit)) {
@@ -234,6 +234,18 @@ function kasaHesapla(subeId, bas, bit) {
     )
     .all(subeId, bas, bit)) {
     gun(r.g).hediye_ceki += r.t;
+  }
+  // Ozel sigorta kurum payi: ciro ama kurumdan alacak; dovizli nakit: TL kasasi yerine doviz kasasina girer
+  for (const r of db
+    .prepare(
+      `SELECT ${gunSql('tarih')} AS g, SUM(COALESCE(sigorta_tutari, 0)) AS sig, SUM(CASE WHEN doviz_cinsi IS NOT NULL THEN ROUND(doviz_tutari * doviz_kuru, 2) ELSE 0 END) AS dvz
+       FROM satislar WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND (sigorta_tutari > 0 OR doviz_cinsi IS NOT NULL) GROUP BY g`
+    )
+    .all(subeId, bas, bit)) {
+    const d = gun(r.g);
+    d.ozel_sigorta += r.sig;
+    d.doviz += r.dvz;
+    d.nakit -= r.dvz;
   }
   for (const r of db
     .prepare(
@@ -255,18 +267,20 @@ function kasaHesapla(subeId, bas, bit) {
   }
   for (const r of db
     .prepare(
-      `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(toplam_tutar) AS t, SUM(COALESCE(hediye_ceki_tutari, 0)) AS cek FROM iadeler
+      `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(toplam_tutar) AS t, SUM(COALESCE(hediye_ceki_tutari, 0)) AS cek, SUM(COALESCE(sigorta_tutari, 0)) AS sig FROM iadeler
        WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND odeme_tipi != 'karma' GROUP BY g, odeme_tipi`
     )
     .all(subeId, bas, bit)) {
     const d = gun(r.g);
     d.iade += r.t;
     d.hediye_ceki -= r.cek;
-    d[alanOf(r.odeme_tipi)] -= r.t - r.cek;
+    d.ozel_sigorta -= r.sig;
+    d[alanOf(r.odeme_tipi)] -= r.t - r.cek - r.sig;
   }
   for (const r of db
     .prepare(
-      `SELECT ${gunSql('i.tarih')} AS g, i.toplam_tutar - COALESCE(i.hediye_ceki_tutari, 0) AS t, COALESCE(i.hediye_ceki_tutari, 0) AS cek,
+      `SELECT ${gunSql('i.tarih')} AS g, i.toplam_tutar - COALESCE(i.hediye_ceki_tutari, 0) - COALESCE(i.sigorta_tutari, 0) AS t, COALESCE(i.hediye_ceki_tutari, 0) AS cek,
+              COALESCE(i.sigorta_tutari, 0) AS sig,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id AND odeme_tipi = 'nakit') AS nakit,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id) AS toplam
        FROM iadeler i WHERE i.sube_id = ? AND ${gunSql('i.tarih')} BETWEEN ? AND ? AND i.odeme_tipi = 'karma'`
@@ -274,8 +288,9 @@ function kasaHesapla(subeId, bas, bit) {
     .all(subeId, bas, bit)) {
     const nakitPay = r.toplam ? y2(r.t * (r.nakit / r.toplam)) : 0;
     const d = gun(r.g);
-    d.iade += r.t + r.cek;
+    d.iade += r.t + r.cek + r.sig;
     d.hediye_ceki -= r.cek;
+    d.ozel_sigorta -= r.sig;
     d.nakit -= nakitPay;
     d.kart -= r.t - nakitPay;
   }
@@ -304,7 +319,7 @@ function kasaHesapla(subeId, bas, bit) {
     .map((d) => {
       const satirlar = {};
       for (const [k, v] of Object.entries(d)) satirlar[k] = k === 'tarih' ? v : y2(v);
-      satirlar.ciro = y2(d.nakit + d.kart + d.sgk + d.veresiye + d.hediye_ceki - d.tahsilat - d.cek_satis);
+      satirlar.ciro = y2(d.nakit + d.kart + d.sgk + d.veresiye + d.hediye_ceki + d.ozel_sigorta + d.doviz - d.tahsilat - d.cek_satis);
       satirlar.beklenen_nakit = y2(d.nakit + d.kasa_giris - d.kasa_cikis);
       satirlar.kasa_farki = d.tarih in kapanislar ? y2(kapanislar[d.tarih]) : null;
       return satirlar;
@@ -373,6 +388,8 @@ const KASA_KOLON = [
   { baslik: 'SGK', alan: 'sgk' },
   { baslik: 'Veresiye', alan: 'veresiye' },
   { baslik: 'Hediye çeki ile ödenen', alan: 'hediye_ceki' },
+  { baslik: 'Özel sigorta payı', alan: 'ozel_sigorta' },
+  { baslik: 'Döviz (TL karşılığı)', alan: 'doviz' },
   { baslik: 'Tahsilat', alan: 'tahsilat' },
   { baslik: 'Hediye çeki satışı', alan: 'cek_satis' },
   { baslik: 'İade', alan: 'iade' },
