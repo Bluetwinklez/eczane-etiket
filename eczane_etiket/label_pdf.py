@@ -100,7 +100,7 @@ class LabelEntry:
 
 
 def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, grid: dict) -> None:
-    """ClearRx 4 sütunlu (SABAH | ÖĞLE | AKŞAM | GECE) yüksek kontrastlı monokrom doz çizelgesi çizer."""
+    """4 bölmeli (SABAH | ÖĞLE | AKŞAM | GECE) yüksek kontrastlı monokrom doz çizelgesi çizer."""
     cols = ["SABAH", "ÖĞLE", "AKŞAM", "GECE"]
     keys = ["sabah", "öğle", "akşam", "gece"]
     col_w = w / 4.0
@@ -123,7 +123,7 @@ def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, gr
         aktif = val not in ("", "-", "—", "0")
         cell_x = x + i * col_w
 
-        # Aktif doz sütununda koyu üst bant + beyaz başlık (ClearRx yüksek kontrast)
+        # Aktif doz sütununda koyu üst bant + beyaz başlık (yüksek kontrast)
         if aktif:
             c.setFillColorRGB(*BANNER_COLOR)
             c.rect(cell_x, mid_y, col_w, h * 0.50, fill=1, stroke=0)
@@ -142,13 +142,27 @@ def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, gr
         c.drawString(cell_x + (col_w - vw) / 2, val_y, goster)
 
 
+def basilacak_doz_cizelgesi(entry: "LabelEntry") -> Optional[dict]:
+    """Etikete basılacak doz çizelgesi: kutucuk işaretli ve en az bir bölmede doz varsa."""
+    if not entry.print_dose_grid:
+        return None
+    grid = entry.dose_grid if isinstance(entry.dose_grid, dict) and entry.dose_grid else None
+    if grid is None and entry.instructions:
+        from .data import parse_dose_grid
+        grid = parse_dose_grid(entry.instructions)
+    if not grid:
+        return None
+    dolu = any(str(grid.get(k, "-")).strip() not in ("", "-", "—", "0") for k in ("sabah", "öğle", "akşam", "gece"))
+    return grid if dolu else None
+
+
 def _vurgula_doz_zamani(text: str) -> str:
     """Sabah/öğle/akşam gibi doz zamanı kelimelerini büyük harfle vurgular (emoji yok)."""
     words = text.split(" ")
     out = []
     for w in words:
         stripped = w.strip(",.;:")
-        if stripped.casefold() in DOZ_ZAMANI_KELIMELERI:
+        if tr_fold(stripped) in DOZ_ZAMANI_KELIMELERI:
             out.append(tr_upper(w))
         else:
             out.append(w)
@@ -294,7 +308,7 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
 
     # Özel Eczane Uyarı Etiketleri (Varsa: Çalkalayınız, Uyku Yapabilir vb.)
     if entry.warning_tags:
-        w_text = "⚠️ " + " • ".join(entry.warning_tags)
+        w_text = "! " + " • ".join(str(t) for t in entry.warning_tags)
         c.setFillColorRGB(0.80, 0.12, 0.12)
         c.setFont(FONT_BOLD, 4.3)
         w_lines = _wrap_text(c, w_text, FONT_BOLD, 4.3, w - pad * 2)
@@ -322,6 +336,21 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
             cursor_y -= 0.4
         cursor_y -= 0.6
 
+    # 4 bölmeli doz çizelgesi (SABAH | ÖĞLE | AKŞAM | GECE): işaretliyse talimatın hemen altına basılır.
+    # Yeri önceden ayrılır; talimat yazısı küçülür, alt bant ezilmez.
+    grid = basilacak_doz_cizelgesi(entry)
+    grid_h = 0.0
+    if grid:
+        grid_h = max(4.2 * mm, min(6.5 * mm, h * 0.2))
+        # Üstteki satırlar yeri doldurduysa çizelge küçülür; 4,2 mm'den az yer kaldıysa basılmaz
+        bos_yer = cursor_y - footer_top - 1.0
+        if bos_yer < 4.2 * mm:
+            grid = None
+            grid_h = 0.0
+        else:
+            grid_h = min(grid_h, bos_yer)
+    text_floor = footer_top + (grid_h + 1.0 if grid else 0.0)
+
     # Ana talimat (kalın, büyük, vurgulu) — "NASIL kullanılır"; gerekirse sığana kadar küçültülür
     if entry.instructions:
         instr = _vurgula_doz_zamani(tr_upper(entry.instructions))
@@ -332,7 +361,7 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
                 break
             font_size -= 0.3
         # Alt banda taşmasın: kalan yüksekliğe sığana kadar küçült, yine sığmazsa son satırı "…" ile bitir
-        kalan = cursor_y - footer_top
+        kalan = cursor_y - text_floor
         while font_size > 3.6 and len(lines) * font_size > kalan:
             font_size -= 0.3
             lines = _wrap_text(c, instr, FONT_BOLD, font_size, w - pad * 2)
@@ -347,6 +376,11 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
             c.drawString(ox + (w - line_width) / 2, cursor_y, line)
         cursor_y -= 1.0
 
+    if grid:
+        cursor_y -= grid_h
+        _draw_dose_grid(c, ox + pad, cursor_y, w - pad * 2, grid_h, grid)
+        c.setFillColorRGB(*BLACK)
+        cursor_y -= 1.0
 
     # Saklama koşulu — alt banta taşmayacak kadar satır basılır
     if entry.storage_note:

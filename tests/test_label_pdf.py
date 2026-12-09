@@ -206,3 +206,77 @@ def test_kisa_ilac_adinda_tarih_ayni_satirda_kalir():
     tarih = next((s, e, y) for m, s, e, y in yazilar if m[:2].isdigit() and "." in m[:6])
     assert abs(tarih[2] - ad) < 0.1, "ad ile tarih aynı satırda"
     assert tarih[1] <= w
+
+
+def _cizimleri_yakala(monkeypatch):
+    """PDF'e yazılan metinleri ve doz çizelgesinin yerini toplar (pdftotext gerektirmez, Windows'ta da çalışır)."""
+    from reportlab.pdfgen import canvas as rl_canvas
+
+    from eczane_etiket import label_pdf
+
+    yazilar, cizelgeler = [], []
+    asil_yaz, asil_orta = rl_canvas.Canvas.drawString, rl_canvas.Canvas.drawCentredString
+    asil_cizelge = label_pdf._draw_dose_grid
+
+    def yaz(self, x, y, text, *a, **k):
+        yazilar.append((str(text), y))
+        return asil_yaz(self, x, y, text, *a, **k)
+
+    def orta(self, x, y, text, *a, **k):
+        yazilar.append((str(text), y))
+        return asil_orta(self, x, y, text, *a, **k)
+
+    def cizelge(c, x, y, w, h, grid):
+        cizelgeler.append((y, h, dict(grid)))
+        return asil_cizelge(c, x, y, w, h, grid)
+
+    monkeypatch.setattr(rl_canvas.Canvas, "drawString", yaz)
+    monkeypatch.setattr(rl_canvas.Canvas, "drawCentredString", orta)
+    monkeypatch.setattr(label_pdf, "_draw_dose_grid", cizelge)
+    return yazilar, cizelgeler
+
+
+def test_doz_cizelgesi_her_termal_boyutta_basilir_alt_bandi_ezmez(monkeypatch, tmp_path):
+    from reportlab.lib.units import mm
+
+    for sablon in ("thermal_50x30", "thermal_60x40", "thermal_80x50"):
+        yazilar, cizelgeler = _cizimleri_yakala(monkeypatch)
+        entry = LabelEntry(
+            drug_name="AUGMENTIN BID 1000 MG 14 FILM TABLET",
+            kullanim_amaci_tani="Enfeksiyon",
+            instructions="Günde 2x1 sabah akşam tok karnına, kür bitene kadar düzenli kullanınız",
+            detail_note="Antibiyotik; doktorunuz söylemeden bırakmayınız.",
+            patient_name="Ayşe Yılmaz",
+            warning_tags=["Tok karnına"],
+            print_dose_grid=True,
+        )
+        profil = dict(SAMPLE_PROFILE, label_template=sablon)
+        build_label_pdf(profil, [entry], str(tmp_path / f"{sablon}.pdf"))
+        metinler = [t for t, _ in yazilar]
+        for bolme in ("SABAH", "ÖĞLE", "AKŞAM", "GECE"):
+            assert bolme in metinler, (sablon, bolme)
+        assert len(cizelgeler) == 1, sablon
+        y, h, grid = cizelgeler[0]
+        assert grid["sabah"] == "1" and grid["akşam"] == "1" and grid["öğle"] == "-"
+        # Alt bant (eczane adı) çizelgenin altında kalır: bant üstü = 0,75 mm + 3,6 mm + 1,3 pt
+        bant_ustu = 1.5 * mm * 0.5 + 3.6 * mm + 1.3
+        assert y >= bant_ustu - 0.01, (sablon, y, bant_ustu)
+        # Talimat yazısı çizelgenin üstünde kalır (üst üste binmez)
+        talimat_y = [yy for t, yy in yazilar if "GÜNDE" in t]
+        assert talimat_y and min(talimat_y) >= y + h - 0.01, sablon
+        monkeypatch.undo()
+
+
+def test_doz_cizelgesi_isaretli_degilse_ya_da_bossa_basilmaz(monkeypatch, tmp_path):
+    yazilar, cizelgeler = _cizimleri_yakala(monkeypatch)
+    build_label_pdf(SAMPLE_PROFILE, [LabelEntry(drug_name="PAROL", instructions="Günde 2x1 sabah akşam")], str(tmp_path / "a.pdf"))
+    build_label_pdf(SAMPLE_PROFILE, [LabelEntry(drug_name="KREM", instructions="Gerektiğinde sürünüz", print_dose_grid=True)], str(tmp_path / "b.pdf"))
+    assert cizelgeler == []
+    assert "SABAH" not in [t for t, _ in yazilar]
+
+
+def test_sayisiz_talimat_doz_cizelgesine_uydurma_doz_yazmaz():
+    from eczane_etiket.data import parse_dose_grid
+
+    assert parse_dose_grid("Gerektiğinde sürünüz") == {"sabah": "-", "öğle": "-", "akşam": "-", "gece": "-"}
+    assert parse_dose_grid("1 tablet")["sabah"] == "1"

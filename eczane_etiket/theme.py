@@ -2,10 +2,9 @@
 
 Sağlık/eczacılık standartlarına uygun modern, sade ve göz alıcı bir tasarım
 sistemi sunar. Windows High-DPI ekranlarda net görüntü sağlar.
-3 farklı tema seçeneği desteklenir:
-- light: Ferah Medikal (Modern Slate & Mavi)
-- dark: Gece Nöbeti (Dark Mode / Göz Yormayan Koyu Antrasit)
-- emerald: Eczane Yeşili (Geleneksel Sağlık Yeşili)
+Her temada "is_dark" alanı temanın koyu olup olmadığını söyler; sabit renk seçen yerler
+tema adına değil bu alana bakar. Düğme ve etiket yazıları, zemine göre okunur kalacak şekilde
+apply_theme sonunda denetlenir (kontrast en az 4,5).
 """
 
 import ctypes
@@ -48,6 +47,7 @@ THEMES = {
         "accent_text": "#0e0e0d",
     },
     "eczam_dark": {
+        "is_dark": True,
         "name": "Eczam v3 Gece (Obsidyen & Lime)",
         "vivid": True,
         "bg_app": "#11120f",
@@ -78,8 +78,9 @@ THEMES = {
         "accent": "#c6ef4e",
         "accent_text": "#0e0e0d",
     },
-    "titan_dark": {
-        "name": "Titan Gece (OLED Siyah & Mavi)",
+    "oled_dark": {
+        "is_dark": True,
+        "name": "OLED Gece (Siyah & Mavi)",
         "vivid": True,
         "bg_app": "#000000",
         "bg_card": "#0a0c10",
@@ -138,6 +139,7 @@ THEMES = {
         "tree_select_fg": "#1e3a8a",
     },
     "dark": {
+        "is_dark": True,
         "name": "🌙 Gece Nöbeti (Karanlık Mod)",
         "bg_app": "#0b1329",
         "bg_card": "#152238",
@@ -222,6 +224,7 @@ THEMES = {
         "tree_select_fg": "#0369a1",
     },
     "cosmic": {
+        "is_dark": True,
         "name": "🌌 Kozmik Gece (OLED Neon)",
         "bg_app": "#05070e",
         "bg_card": "#0c101c",
@@ -380,7 +383,7 @@ THEMES = {
 THEME_LABELS = {
     "eczam": "Eczam v3 (Gündüz)",
     "eczam_dark": "Eczam v3 (Gece)",
-    "titan_dark": "Titan OLED (Gece)",
+    "oled_dark": "OLED Gece",
     "sun": "🌼 Güneş",
     "sky": "🌤️ Gökyüzü",
     "coral": "🍑 Mercan",
@@ -391,7 +394,64 @@ THEME_LABELS = {
     "ocean": "🌊 Okyanus",
     "cosmic": "🌌 Kozmik",
 }
-DEFAULT_THEME = "eczam"
+# Varsayılan tema: "eczam" temasının düğmeleri okunur hale gelene kadar eski açık tema (eczacının kararı bekleniyor)
+DEFAULT_THEME = "light"
+
+# Eski / yeniden adlandırılan tema anahtarları: kayıtlı profiller bozulmasın diye yenisine yönlenir
+THEME_ALIASES = {"titan_dark": "oled_dark"}
+
+# Etiket kağıdının renkleri (önizleme ve PDF): temadan bağımsızdır, termal kağıt beyaz, baskı siyahtır
+LABEL_PAPER = {"paper": "#ffffff", "ink": "#000000", "muted": "#595959", "banner": "#000000", "banner_text": "#ffffff"}
+
+
+SON_STIL_ADLARI: frozenset = frozenset()
+AKTIF_KOYU = False
+
+
+def status_colors() -> dict:
+    """Bilgi / uyarı / tamam / hata şeritleri için etkin temaya uygun renkler (sabit açık renkler koyu temada parlamasın)."""
+    if AKTIF_KOYU:
+        return {"info_bg": "#172554", "info_fg": "#bfdbfe", "info_border": "#3b82f6",
+                "warn_bg": "#422006", "warn_fg": "#fde68a", "warn_border": "#f59e0b",
+                "ok_fg": "#4ade80", "err_fg": "#fca5a5", "warn_text": "#fbbf24"}
+    return {"info_bg": "#eff6ff", "info_fg": "#1e3a8a", "info_border": "#3b82f6",
+            "warn_bg": "#fffbeb", "warn_fg": "#92400e", "warn_border": "#f59e0b",
+            "ok_fg": "#047857", "err_fg": "#b91c1c", "warn_text": "#b45309"}
+
+
+def normalize_theme_key(key) -> str:
+    """Kayıtlı tema anahtarını geçerli bir anahtara çevirir (eski adlar yönlendirilir, bilinmeyen varsayılana düşer)."""
+    key = THEME_ALIASES.get(key, key) if isinstance(key, str) else None
+    return key if key in THEMES else DEFAULT_THEME
+
+
+def is_dark_theme(key) -> bool:
+    return bool(THEMES[normalize_theme_key(key)].get("is_dark"))
+
+
+def _parlaklik(renk: str) -> float:
+    renk = renk.lstrip("#")
+    if len(renk) == 3:
+        renk = "".join(ch * 2 for ch in renk)
+    kanallar = [int(renk[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    dogrusal = [k / 12.92 if k <= 0.03928 else ((k + 0.055) / 1.055) ** 2.4 for k in kanallar]
+    return 0.2126 * dogrusal[0] + 0.7152 * dogrusal[1] + 0.0722 * dogrusal[2]
+
+
+def contrast_ratio(on: str, arka: str) -> float:
+    """WCAG kontrast oranı (1–21). Geçersiz renkte 21 döner (denetim atlanır)."""
+    try:
+        a, b = sorted((_parlaklik(on), _parlaklik(arka)), reverse=True)
+    except (ValueError, TypeError, AttributeError):
+        return 21.0
+    return (a + 0.05) / (b + 0.05)
+
+
+def readable_text(arka: str, tercih=None) -> str:
+    """Zemine göre okunur yazı rengi: tercih edilen renk yetiyorsa o, yoksa siyah ya da beyazdan iyisi."""
+    if tercih and contrast_ratio(tercih, arka) >= 4.5:
+        return tercih
+    return "#ffffff" if contrast_ratio("#ffffff", arka) >= contrast_ratio("#000000", arka) else "#000000"
 
 
 def theme_key_for_label(label: str) -> str:
@@ -456,9 +516,9 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
 
     enable_high_dpi()
 
-    if theme_key not in THEMES:
-        theme_key = DEFAULT_THEME
+    theme_key = normalize_theme_key(theme_key)
     t = THEMES[theme_key]
+    koyu = bool(t.get("is_dark"))
 
     # Modül seviyesi değişkenleri güncelle
     BG_APP = t["bg_app"]
@@ -488,6 +548,7 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     root.configure(bg=BG_APP)
 
     style = ttk.Style()
+    stil_adlari = _stil_adlarini_kaydet(style)
     available_themes = style.theme_names()
     if "clam" in available_themes:
         style.theme_use("clam")
@@ -600,17 +661,17 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     # Hızlı Talimat Hap Butonları
     style.configure(
         "Pill.TButton",
-        background="#1e293b" if theme_key == "dark" else "#f8fafc",
-        foreground="#38bdf8" if theme_key == "dark" else "#1e40af",
+        background="#1e293b" if koyu else "#f8fafc",
+        foreground="#38bdf8" if koyu else "#1e40af",
         font=(FONT_FAMILY, 8, "bold"),
         borderwidth=1,
-        bordercolor="#334155" if theme_key == "dark" else "#bfdbfe",
+        bordercolor="#334155" if koyu else "#bfdbfe",
         relief="solid",
         padding=(8, 4),
     )
     style.map(
         "Pill.TButton",
-        background=[("pressed", PRIMARY_ACTIVE), ("active", "#0f172a" if theme_key == "dark" else "#eff6ff")],
+        background=[("pressed", PRIMARY_ACTIVE), ("active", "#0f172a" if koyu else "#eff6ff")],
         foreground=[("pressed", TEXT_WHITE), ("active", PRIMARY_HOVER)],
         bordercolor=[("active", PRIMARY)],
     )
@@ -634,18 +695,18 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     # Doz Zamanı Çipleri (Sabah / Öğle / Akşam / Gece)
     style.configure(
         "TimeChip.TButton",
-        background="#1e293b" if theme_key == "dark" else "#f1f5f9",
-        foreground="#94a3b8" if theme_key == "dark" else "#334155",
+        background="#1e293b" if koyu else "#f1f5f9",
+        foreground="#94a3b8" if koyu else "#334155",
         font=(FONT_FAMILY, 8, "bold"),
         borderwidth=1,
-        bordercolor="#334155" if theme_key == "dark" else "#cbd5e1",
+        bordercolor="#334155" if koyu else "#cbd5e1",
         relief="solid",
         padding=(6, 3),
     )
     style.map(
         "TimeChip.TButton",
-        background=[("pressed", "#0f172a"), ("active", "#0284c7" if theme_key == "dark" else "#e0f2fe")],
-        foreground=[("pressed", TEXT_WHITE), ("active", TEXT_WHITE if theme_key == "dark" else "#0369a1")],
+        background=[("pressed", "#0f172a"), ("active", "#0284c7" if koyu else "#e0f2fe")],
+        foreground=[("pressed", TEXT_WHITE), ("active", TEXT_WHITE if koyu else "#0369a1")],
         bordercolor=[("active", PRIMARY)],
     )
 
@@ -668,18 +729,18 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     # Uyarı Çipleri
     style.configure(
         "WarningChip.TButton",
-        background="#2e1a06" if theme_key == "dark" else "#fffbeb",
-        foreground="#fcd34d" if theme_key == "dark" else "#92400e",
+        background="#2e1a06" if koyu else "#fffbeb",
+        foreground="#fcd34d" if koyu else "#92400e",
         font=(FONT_FAMILY, 8),
         borderwidth=1,
-        bordercolor="#78350f" if theme_key == "dark" else "#fde68a",
+        bordercolor="#78350f" if koyu else "#fde68a",
         relief="solid",
         padding=(6, 3),
     )
     style.map(
         "WarningChip.TButton",
-        background=[("pressed", "#451a03"), ("active", "#78350f" if theme_key == "dark" else "#fef9c3")],
-        foreground=[("pressed", "#fef3c7"), ("active", "#fbbf24" if theme_key == "dark" else "#92400e")],
+        background=[("pressed", "#451a03"), ("active", "#78350f" if koyu else "#fef9c3")],
+        foreground=[("pressed", "#fef3c7"), ("active", "#fbbf24" if koyu else "#92400e")],
         bordercolor=[("active", "#f59e0b")],
     )
 
@@ -744,18 +805,18 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     # Tehlike / Sil Butonu
     style.configure(
         "Danger.TButton",
-        background="#450a0a" if theme_key == "dark" else "#fee2e2",
-        foreground="#fca5a5" if theme_key == "dark" else DANGER,
+        background="#450a0a" if koyu else "#fee2e2",
+        foreground="#fca5a5" if koyu else DANGER,
         font=font_bold,
         borderwidth=1,
-        bordercolor="#7f1d1d" if theme_key == "dark" else "#fca5a5",
+        bordercolor="#7f1d1d" if koyu else "#fca5a5",
         relief="solid",
         padding=(8, 4),
     )
     style.map(
         "Danger.TButton",
-        background=[("pressed", "#7f1d1d"), ("active", "#991b1b" if theme_key == "dark" else "#fef2f2")],
-        foreground=[("pressed", TEXT_WHITE), ("active", TEXT_WHITE if theme_key == "dark" else DANGER)],
+        background=[("pressed", "#7f1d1d"), ("active", "#991b1b" if koyu else "#fef2f2")],
+        foreground=[("pressed", TEXT_WHITE), ("active", TEXT_WHITE if koyu else DANGER)],
     )
 
     # Form Girdileri
@@ -873,6 +934,11 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
 
     if t.get("vivid"):
         _apply_vivid_overrides(style, t)
+    # Yuvarlak düğme resimlerinden önce: düğmenin gerçek zemini henüz stilde duruyor
+    okunurluk_duzelt(style, stil_adlari)
+    global SON_STIL_ADLARI, AKTIF_KOYU
+    SON_STIL_ADLARI = frozenset(stil_adlari)
+    AKTIF_KOYU = koyu
     _apply_rounded_buttons(root, style)
     _apply_rounded_cards(root, style)
 
@@ -890,6 +956,85 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
         "text_secondary": TEXT_SECONDARY,
         "font_family": FONT_FAMILY,
     }
+
+
+# ---------------------------------------------------------------------------
+# Okunurluk: yazı / zemin kontrastı
+# ---------------------------------------------------------------------------
+MIN_CONTRAST = 4.5
+
+
+def _stil_adlarini_kaydet(style) -> set:
+    """Bu temada yapılandırılan stil adlarını toplar (okunurluk denetimi hepsine bakar)."""
+    adlar: set = set()
+    asil = style.configure
+
+    def configure(name, *args, **kwargs):
+        adlar.add(name)
+        return asil(name, *args, **kwargs)
+
+    try:
+        style.configure = configure
+    except (AttributeError, TypeError):
+        pass
+    return adlar
+
+
+def _yazili_stil_mi(ad: str) -> bool:
+    son = ad.rsplit(".", 1)[-1]
+    return son in ("TButton", "TLabel", "Label", "TRadiobutton", "TCheckbutton", "Tab")
+
+
+def okunurluk_sorunlari(style, adlar) -> list:
+    """Yazısı zeminine göre okunmayan (kontrast < 4,5) stil ve durumları listeler."""
+    if not hasattr(style, "lookup"):
+        return []
+    sorunlar = []
+    for ad in sorted(adlar):
+        if not isinstance(ad, str):
+            continue
+        if _yazili_stil_mi(ad):
+            alanlar = (("background", "foreground"),)
+            durumlar = ([], ["active"], ["pressed"]) if ad.endswith("TButton") else ([],)
+        elif ad.rsplit(".", 1)[-1] in ("TEntry", "TCombobox", "TSpinbox"):
+            alanlar, durumlar = (("fieldbackground", "foreground"),), ([],)
+        else:
+            continue
+        for zemin_alani, yazi_alani in alanlar:
+            for durum in durumlar:
+                zemin = str(style.lookup(ad, zemin_alani, durum) or "")
+                yazi = str(style.lookup(ad, yazi_alani, durum) or "")
+                if not zemin.startswith("#") or not yazi.startswith("#"):
+                    continue
+                oran = contrast_ratio(yazi, zemin)
+                if oran < MIN_CONTRAST:
+                    sorunlar.append((ad, tuple(durum), yazi, zemin, round(oran, 2)))
+    return sorunlar
+
+
+def okunurluk_duzelt(style, adlar) -> list:
+    """Okunmayan yazıları zemine göre siyah ya da beyaza çeker; düzeltilenleri döndürür."""
+    sorunlar = okunurluk_sorunlari(style, adlar)
+    durum_duzeltmeleri: dict = {}
+    for ad, durum, yazi, zemin, _ in sorunlar:
+        yeni = readable_text(zemin)
+        if not durum:
+            alan = "foreground"
+            style.configure(ad, **{alan: yeni})
+        else:
+            durum_duzeltmeleri.setdefault(ad, {})[durum[0]] = yeni
+    for ad, duzeltme in durum_duzeltmeleri.items():
+        # Var olan eşlemeler (ör. "disabled") korunur; yalnızca okunmayan durumun rengi değişir
+        eslemeler = []
+        for kayit in style.map(ad, "foreground") or []:
+            *durumlar, renk = kayit
+            tek = durumlar[0] if len(durumlar) == 1 and isinstance(durumlar[0], str) else None
+            if tek in duzeltme:
+                renk = duzeltme.pop(tek)
+            eslemeler.append((*durumlar, renk))
+        eslemeler.extend((d, renk) for d, renk in duzeltme.items())
+        style.map(ad, foreground=eslemeler)
+    return sorunlar
 
 
 # ---------------------------------------------------------------------------

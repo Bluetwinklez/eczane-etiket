@@ -75,6 +75,49 @@ def test_canli_temalar_tanimli_ve_secicide_gorunur():
             assert palet[alan].startswith("#") and len(palet[alan]) == 7, (anahtar, alan)
         assert anahtar in theme.THEME_LABELS
     assert set(theme.THEME_LABELS) == set(theme.THEMES), "her temanın seçicide bir adı var"
-    assert theme.DEFAULT_THEME == "eczam"
+    # "eczam" temasının düğmeleri okunur hale gelene kadar varsayılan eski açık tema (eczacının kararı bekleniyor)
+    assert theme.DEFAULT_THEME == "light"
     assert theme.theme_key_for_label(theme.THEME_LABELS["sky"]) == "sky"
     assert theme.theme_key_for_label("bilinmeyen ad") == theme.DEFAULT_THEME
+
+
+def test_eski_tema_anahtari_yeni_adina_yonlenir_ve_koyu_temalar_isaretli():
+    assert "titan_dark" not in theme.THEMES
+    assert theme.normalize_theme_key("titan_dark") == "oled_dark"
+    assert theme.normalize_theme_key(None) == theme.DEFAULT_THEME
+    assert theme.normalize_theme_key(["x"]) == theme.DEFAULT_THEME
+    for anahtar in ("dark", "cosmic", "eczam_dark", "oled_dark"):
+        assert theme.is_dark_theme(anahtar), anahtar
+    for anahtar in ("light", "eczam", "emerald", "sun"):
+        assert not theme.is_dark_theme(anahtar), anahtar
+
+
+def test_her_temada_dugme_ve_yazilar_okunur(monkeypatch):
+    """Her temada düğme, etiket ve giriş kutularında yazı/zemin kontrastı en az 4,5."""
+    import tkinter as tk
+    from tkinter import ttk
+
+    import pytest
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("Tk ekranı yok")
+    try:
+        root.withdraw()
+        # Yuvarlak düğme resimleri düğmenin zeminini resme taşır; denetim gerçek zemin rengine bakar
+        monkeypatch.setattr(theme, "_apply_rounded_buttons", lambda *a, **k: False)
+        for anahtar in theme.THEMES:
+            theme.apply_theme(root, anahtar)
+            sorunlar = theme.okunurluk_sorunlari(ttk.Style(root), theme.SON_STIL_ADLARI)
+            assert sorunlar == [], (anahtar, sorunlar)
+            assert "TButton" in theme.SON_STIL_ADLARI and "Success.TButton" in theme.SON_STIL_ADLARI
+        # Bildirilen örnekler: gece temasında gri düğme yazısı açık, gündüz temasında "Yazdır" yazısı beyaz
+        stil = ttk.Style(root)
+        theme.apply_theme(root, "eczam_dark")
+        assert theme.contrast_ratio(stil.lookup("TButton", "foreground"), stil.lookup("TButton", "background")) >= 4.5
+        assert theme.contrast_ratio(stil.lookup("Header.TButton", "foreground"), stil.lookup("Header.TButton", "background")) >= 4.5
+        theme.apply_theme(root, "eczam")
+        assert theme.contrast_ratio(stil.lookup("Success.TButton", "foreground"), stil.lookup("Success.TButton", "background")) >= 4.5
+    finally:
+        root.destroy()

@@ -5,6 +5,18 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.14]
+
+- **Doz çizelgesi etikete basılır:** "Doz çizelgesi" işaretliyse 50×30, 60×40 ve 80×50 termal etikette talimatın altına 4 bölmeli çizelge (SABAH | ÖĞLE | AKŞAM | GECE) basılır. Yeri önceden ayrılır: talimat yazısı küçülür, alt bant (eczane adı) ezilmez. Daha önce çizelge hiç basılmıyordu.
+- **Canlı önizleme:** aynı çizelge önizlemede de görünür (siyah çerçeve, dolu bölmede koyu başlık). Barkod değeri yoksa önizleme uydurma barkod numarası göstermez.
+- **Sayısız talimat:** "Gerektiğinde sürünüz" gibi sayı içermeyen talimat çizelgeye "sabah 1" yazmıyordu; artık boş kalır.
+- **Okunmayan düğmeler:** "Eczam v3 (Gece)" temasında koyu zemin üstünde koyu yazılı düğmeler (Majistral, Hesaplar, Dashboard, Ayarlar, Test Etiketi, doz düğmeleri, hızlı talimatlar…) ve "Eczam v3 (Gündüz)" temasında koyu yeşil "Yazdır (F12)", "Medula Çekim", "Büyüt" düğmeleri okunuyor. Tema uygulanırken her düğme ve yazının zeminine göre kontrastı denetlenir (en az 4,5); yetmeyen yazı siyah ya da beyaza çekilir. Her tema için test var.
+- **Koyu temalar:** uyarı çipleri, açılır kutular ve zaman çipleri artık yalnızca "Gece Nöbeti" temasında değil, bütün koyu temalarda koyu renk alır (temada "is_dark" alanı).
+- **Durum şeritleri:** taslak ve güvenlik uyarısı şeritleri ile durum çubuğu yazısı koyu temada parlak açık zemin göstermez.
+- **Tema adı:** siyah-mavi OLED temanın adı "OLED Gece" oldu; bu temayı seçmiş profiller kendiliğinden yeni ada geçer.
+- **Varsayılan tema:** yeni kurulumda varsayılan tema yeniden "☀️ Gündüz" (eczacının kararı beklenirken güvenli seçim).
+- Etiket PDF'inde uyarı satırındaki emoji (bazı yazıcılarda kutu çıkıyordu) "!" oldu.
+
 ## [1.14.13]
 
 - **Doz ızgarası:** "Günde 2x1,5" talimatı ızgarada "1/5" (beşte bir) görünüyordu; artık "1,5". "2x0,5" de "½" görünür.

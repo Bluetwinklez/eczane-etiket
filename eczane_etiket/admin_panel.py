@@ -120,7 +120,7 @@ def _build_profiles_tab(notebook):
             pin_status = "Kilitli" if p.get("pin_hash") else "Yok"
             qr_status = "Açık" if p.get("qr_enabled") else "Kapalı"
             printer_disp = p.get("default_printer") or "(Varsayılan)"
-            th_disp = theme_names.get(p.get("theme", theme.DEFAULT_THEME), theme_names[theme.DEFAULT_THEME])
+            th_disp = theme_names[theme.normalize_theme_key(p.get("theme", theme.DEFAULT_THEME))]
             tree.insert(
                 "", "end", iid=p["id"],
                 values=(
@@ -261,8 +261,8 @@ def _open_profile_dialog(existing_profile: dict = None, on_save=None):
     # Tema Tercihi
     ttk.Label(form, text="Arayüz Teması:", style="CardBold.TLabel").grid(row=3, column=0, sticky="w", pady=6)
     theme_choices = {label: key for key, label in theme.THEME_LABELS.items()}
-    cur_th_key = existing_profile.get("theme", theme.DEFAULT_THEME) if is_edit else theme.DEFAULT_THEME
-    cur_th_label = theme.THEME_LABELS.get(cur_th_key, theme.THEME_LABELS[theme.DEFAULT_THEME])
+    cur_th_key = theme.normalize_theme_key(existing_profile.get("theme", theme.DEFAULT_THEME)) if is_edit else theme.DEFAULT_THEME
+    cur_th_label = theme.THEME_LABELS[cur_th_key]
     theme_var = tk.StringVar(value=cur_th_label)
     ttk.Combobox(form, textvariable=theme_var, values=list(theme_choices.keys()), state="readonly", width=30).grid(row=3, column=1, sticky="we", pady=6, padx=(8, 0))
 

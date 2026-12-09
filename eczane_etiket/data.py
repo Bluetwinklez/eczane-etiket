@@ -715,7 +715,9 @@ def parse_dose_grid(instructions: str) -> dict[str, str]:
                 grid["öğle"] = val
                 grid["akşam"] = val
                 grid["gece"] = val
-        else:
+        elif qty_match and qty_match.group(1):
+            # Yalnızca sayı yazılmış ("1 tablet"): tek doz sabaha konur. Hiç sayı yoksa
+            # ("gerektiğinde sürünüz") çizelge boş kalır; uydurma "sabah 1" basılmaz.
             grid["sabah"] = qty
 
     return grid
