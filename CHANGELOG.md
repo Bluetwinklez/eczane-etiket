@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.16]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **SGK reçete grupları:** ana sayfanın altında yöneticiye bugünkü ve bu ayki reçeteler A / B / C grubuna göre adet ve tutarla gösterilir. A: raporlu ilaç içeren reçete (Reçete Kontrol'de "rapor var" işareti ya da müşterinin süresi içindeki, satılan ilaçla eşleşen hasta raporu); B: geri kalan reçeteler. C (kan ürünü, sıralı dağıtım) kayıtlarda ayırt edilemediği için sayı yazılmaz ("—"). Medula'dan gelen reçetede tutar Medula'dan alınır. Şerit "kayıtlara göre (Medula değil)" diye işaretlidir; kural kamuya açık SGK kaynaklarından yazıldı, eczacı Medula fatura dökümüyle karşılaştırmalıdır.
+
 ## [1.14.15]
 
 Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde düzeltme ve yenilikler var.

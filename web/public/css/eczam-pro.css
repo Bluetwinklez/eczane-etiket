@@ -1058,3 +1058,8 @@ label.dugme:not(.secondary), a.dugme:not(.secondary) { color: #ffffff !important
 .v15-iletisim { display: flex; gap: 8px; }
 .v15-iletisim a { flex: 1; }
 .v15-iletisim button { width: 100%; }
+
+/* SGK reçete grupları şeridi (yönetici) */
+.v15-sgk .v15-sgk-baslik { font-weight: 800; color: var(--ez-text); }
+.v15-sgk .v15-sgk-donem { font-weight: 700; color: var(--ez-text-2); }
+.v15-sgk .v15-sgk-not { font-size: 12px; color: var(--ez-muted); font-style: italic; }
