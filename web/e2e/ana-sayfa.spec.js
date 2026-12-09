@@ -111,3 +111,119 @@ test('kasiyer ana sayfada yetkisi olmayan istegi atmaz, Emanet ve Mal Kabul bagl
   expect(await tusBas(page, 'F4')).toBe(false);
   await expect(page.locator('#sb-kamu-satir')).toBeHidden();
 });
+
+test('ana sayfadan hızlı satış: barkodla ürün eklenir, para üstü gerçek toplamla hesaplanır, ürünler kasadaki sepete geçer', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  const urun = vt.prepare("SELECT i.id, i.ad, i.barkod, i.satis_fiyati FROM ilaclar i JOIN ilac_stok s ON s.ilac_id = i.id WHERE s.stok > 3 AND i.barkod IS NOT NULL AND i.receteli = 0 ORDER BY i.id LIMIT 2").all();
+  expect(urun.length).toBe(2);
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(eczam.base + '/#anasayfa');
+  const ara = page.locator('#v15-urun-ara');
+  // Barkod okutulur (Enter): dogrudan eklenir; ayni barkod ikinci kez adedi arttirir
+  await ara.fill(urun[0].barkod);
+  await ara.press('Enter');
+  await expect(page.locator('#v15-hizli-sepet')).toContainText(urun[0].ad);
+  await ara.fill(urun[0].barkod);
+  await ara.press('Enter');
+  await expect(page.locator('#v15-hizli-sepet')).toContainText('× 2');
+  // Adla arama: sonuclardan secilir
+  await ara.fill(urun[1].ad.slice(0, 6));
+  await page.locator('.v15-urun', { hasText: urun[1].ad }).first().click();
+  const toplam = Math.round((urun[0].satis_fiyati * 2 + urun[1].satis_fiyati) * 100) / 100;
+  const tl = (n) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  await expect(page.locator('#v15-hizli-toplam')).toContainText(tl(toplam));
+  await page.locator('#v15-hizli-alinan').fill(String(Math.ceil(toplam) + 100));
+  await expect(page.locator('#v15-hizli-ustu')).toContainText(tl(Math.round((Math.ceil(toplam) + 100 - toplam) * 100) / 100));
+  await page.locator('#v15-hizli-alinan').fill('1');
+  await expect(page.locator('#v15-hizli-ustu')).toContainText('Eksik');
+  // Kasaya aktar: sepet bu urunlerle acilir, liste temizlenir
+  await page.locator('.v15-hizli-git').click();
+  await expect(page).toHaveURL(/#satis/);
+  const sepet = page.locator('#pos-sepet, .pos-sepet').first();
+  await expect(page.locator('#pos-ara-toplam')).toHaveText(new RegExp(tl(toplam).replace('.', '\\.')));
+  expect(await page.evaluate(() => globalThis.sessionStorage.getItem('eczam-satisa-ekle'))).toBeNull();
+  expect(sepet).toBeTruthy();
+});
+
+test('ana sayfa: seçili satış için kullanım etiketi (F10) 4 bölmeli doz çizelgesiyle açılır', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  const sid = Number(vt.prepare("INSERT INTO satislar (sube_id, kullanici_id, ara_toplam, toplam_tutar, odeme_tipi) VALUES (1, 1, 30, 30, 'nakit')").run().lastInsertRowid);
+  vt.prepare("INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, 1, 'PAROL 500 MG 20 TABLET', 1, 30, 1, 30)").run(sid);
+  vt.prepare("UPDATE satis_kalemleri SET kullanim = '2x1 tok' WHERE satis_id = ?").run(sid);
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(eczam.base + '/#anasayfa');
+  await page.locator(`.v15-card[data-kid="satis-${sid}"]`).click();
+  await page.locator('.v15-board h2').click(); // odak bir girdide olmasin
+  await page.keyboard.press('F10');
+  const modal = page.locator('.modal');
+  await expect(modal).toContainText('Kullanım etiketleri');
+  const etiket = modal.locator('.kullanim-etiket').first();
+  await expect(etiket.locator('.ke-cizelge')).toBeVisible();
+  await expect(etiket.locator('.ke-bolme.dolu')).toHaveCount(2);
+  await expect(etiket).toContainText('SABAH');
+  await expect(etiket).toContainText('GECE');
+  // Cizelge kapatilabilir
+  await modal.locator('#ke-cizelge').uncheck();
+  await expect(etiket.locator('.ke-cizelge')).toHaveCount(0);
+});
+
+test('kasada nakit ödemede alınan tutardan para üstü hesaplanır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  await expect(page.locator('#pos-nakit')).toBeHidden(); // sepet bos
+  await page.locator('#pos-arama').fill('Parol 500');
+  await page.locator('.pos-urun-sec').filter({ hasText: /Parol 500mg/ }).first().click();
+  await expect(page.locator('#sepet-liste')).toContainText(/Parol 500mg/);
+  await expect(page.locator('#sepet-toplam')).not.toHaveText('0,00 TL');
+  await expect(page.locator('#pos-nakit')).toBeVisible();
+  const toplam = Number((await page.locator('#sepet-toplam').innerText()).replace(/[^\d,]/g, '').replace(',', '.'));
+  await page.locator('#pos-nakit-alinan').fill('100');
+  const ustu = (100 - toplam).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  await expect(page.locator('#pos-para-ustu')).toContainText(`Para üstü: ${ustu}`);
+  await page.locator('#pos-nakit-alinan').fill('1');
+  await expect(page.locator('#pos-para-ustu')).toContainText('Eksik');
+  await page.locator('#pos-odeme').selectOption('kredi_karti');
+  await expect(page.locator('#pos-nakit')).toBeHidden();
+});
+
+test('açık emanet: ana sayfa kartından ve Emanet Defteri\'nden tek tıkla WhatsApp / SMS hazır metinle açılır', async ({ page, eczam }) => {
+  const id = Number(eczam.veritabani.prepare(`INSERT INTO emanetler (sube_id, yon, karsi_eczane, telefon, ilac_id, adet)
+    VALUES (1, 'verilen', 'Deniz Eczanesi', '0532 111 22 33', 1, 2)`).run().lastInsertRowid);
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(eczam.base + '/#anasayfa');
+  await page.locator(`.v15-card[data-kid="emanet-${id}"]`).click();
+  const panel = page.locator('#v15-ins');
+  await expect(panel.locator('a[href^="https://wa.me/905321112233?text="]')).toHaveCount(1);
+  await expect(panel.locator('a[href^="sms:+905321112233?body="]')).toHaveCount(1);
+  const href = await panel.locator('a[href^="https://wa.me/"]').getAttribute('href');
+  expect(decodeURIComponent(href)).toContain('emanet aldığınız 2 adet');
+  await page.goto(eczam.base + '/#emanetler');
+  await expect(page.locator('#content a[href^="https://wa.me/905321112233"]')).toHaveCount(1);
+  await expect(page.locator('#content a[href^="sms:+905321112233"]')).toHaveCount(1);
+});
+
+test('kasada SKT\'si daha yakın parti varken başka partinin kutusu okutulursa sorulur', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  const id = Number(vt.prepare("INSERT INTO ilaclar (ad, barkod, alis_fiyati, satis_fiyati) VALUES ('FEFO DENEME TABLET', '8699000000012', 5, 10)").run().lastInsertRowid);
+  vt.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, 10)').run(id);
+  vt.prepare("INSERT INTO ilac_partileri (ilac_id, sube_id, parti_no, skt, giris_miktari, miktar) VALUES (?, 1, 'YAKIN1', date('now', '+60 days'), 5, 5)").run(id);
+  vt.prepare("INSERT INTO ilac_partileri (ilac_id, sube_id, parti_no, skt, giris_miktari, miktar) VALUES (?, 1, 'UZAK9', '2029-06-30', 5, 5)").run(id);
+  const GS = '\x1d';
+  const kod = (seri) => `0108699000000012${'21' + seri}${GS}17290630${GS}10UZAK9`;
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  const mesajlar = [];
+  page.once('dialog', (d) => { mesajlar.push(d.message()); d.dismiss(); });
+  await page.locator('#pos-arama').fill(kod('S1'));
+  await page.locator('#pos-arama').press('Enter');
+  await expect.poll(() => mesajlar.length).toBe(1);
+  expect(mesajlar[0]).toContain('YAKIN1');
+  await expect(page.locator('#sepet-liste')).not.toContainText('FEFO DENEME');
+  page.once('dialog', (d) => d.accept());
+  await page.locator('#pos-arama').fill(kod('S2'));
+  await page.locator('#pos-arama').press('Enter');
+  await expect(page.locator('#sepet-liste')).toContainText('FEFO DENEME');
+});

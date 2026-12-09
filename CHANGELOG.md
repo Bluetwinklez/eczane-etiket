@@ -5,6 +5,19 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.15]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde düzeltme ve yenilikler var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Ana sayfa (banko tahtası):** Medula/İTS kapalıyken "bağlı" yazmıyor (yalnızca canlı modda ve ayarlar tamamsa "canlı mod"); sahte "#İTS", "doğrulandı", "termal etiket hazır" yazıları kaldırıldı. Satış kartı gerçek tutarı, kalem sayısını, ödeme tipini, yerel saati ve satanı gösteriyor. Günün özeti (ciro, satış, aylık hedef, stok uyarıları, Yapılacaklar) geri geldi. Kasiyer yetkisi olmayan bilgiyi istemiyor. F5 sayfayı yeniden yüklüyor. Açık emanetler artık görünüyor (#215 ve sonrası).
+  - **Hızlı satış:** ana sayfadan barkod okutarak ya da adla ürün eklenip "Alınan" tutara göre para üstü hesaplanıyor; "Satışa aktar" ile ürünler kasadaki sepete geçiyor. Kasada nakit ödemede de "Nakit alınan → Para üstü" var.
+  - **Kullanım etiketi:** 50×30 ve A4 etikette 4 bölmeli doz çizelgesi (SABAH | ÖĞLE | AKŞAM | GECE); ana sayfada seçili satış için "Kullanım etiketi" ve F10.
+  - **Emanet:** açık emanet için karşı eczaneye tek tıkla WhatsApp ya da SMS (hazır metin; eczacı gözden geçirip gönderir).
+  - **Kasa:** okutulan karekodlu kutudan daha yakın SKT'li parti stokta varsa sorulur.
+  - **Reçete Kontrol:** reçete rengi rozeti (kırmızı, mor, turuncu, yeşil; kataloga bağlı ilaçlardan), stoktaki partisi 30 gün içinde dolan ilaç için SKT uyarısı, tek tıkla muadil karşılaştırma.
+  - **Görünüm:** gece modunda ve klasik görünümde okunmayan yazı kalmadı; "Turuncu" renk seçeneği kaldırıldı; 1440 pikselden dar ekranda sağ panel çekmece; telefonda sayfa başlığı kesilmiyor; indirim yokken "-0,00 TL" yazmıyor; ekran kilitliyken oturum biterse şifre iki kez sorulmuyor.
+
 ## [1.14.14]
 
 - **Doz çizelgesi etikete basılır:** "Doz çizelgesi" işaretliyse 50×30, 60×40 ve 80×50 termal etikette talimatın altına 4 bölmeli çizelge (SABAH | ÖĞLE | AKŞAM | GECE) basılır. Yeri önceden ayrılır: talimat yazısı küçülür, alt bant (eczane adı) ezilmez. Daha önce çizelge hiç basılmıyordu.

@@ -490,6 +490,15 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .ke-termal .ke-kullanim { font-size: 9pt; }
 .ke-alt { display: flex; justify-content: space-between; font-size: 8pt; }
 .ke-eczane { font-size: 7pt; border-top: 0.3mm solid #000; padding-top: 0.5mm; }
+/* 4 bölmeli doz çizelgesi: etiket programının PDF'iyle aynı (siyah çerçeve, dolu bölmede koyu başlık) */
+.ke-cizelge { display: grid; grid-template-columns: repeat(4, 1fr); border: 0.3mm solid #000; margin: 0.6mm 0; }
+.ke-bolme { text-align: center; border-left: 0.2mm solid #000; line-height: 1.05; }
+.ke-bolme:first-child { border-left: 0; }
+.ke-bolme small { display: block; font-size: 5.5pt; font-weight: 700; color: #555; }
+.ke-bolme b { display: block; font-size: 8pt; color: #888; }
+.ke-bolme.dolu small { background: #000; color: #fff; }
+.ke-bolme.dolu b { color: #000; }
+.ke-termal .ke-kullanim { margin: 0.4mm 0; }
 @media print {
   .kullanim-etiket { border: none; }
   .ke-termal .kullanim-etiket { break-after: page; }
@@ -1157,3 +1166,6 @@ th.num .fa-sirala { text-align: right; width: 100%; }
   .fa-gorucu-baslik { max-width: 100%; flex-basis: 100%; }
   .fa-gorucu-alan { padding: 6px; }
 }
+
+.pos-nakit { margin-top: 6px; }
+.pos-nakit .form-ipucu { margin: 4px 0 0; font-size: 13px; }

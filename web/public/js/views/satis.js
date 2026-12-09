@@ -210,6 +210,23 @@
     const el = document.getElementById('pos-karma-kart');
     el.textContent = UI.tl(Math.max(0, kart));
     el.style.color = kart < 0 ? 'var(--danger)' : '';
+    paraUstuGuncelle();
+  }
+
+  // Nakit odemede "Alinan -> Para ustu": gercek sepet toplamiyla hesaplanir (satisa yazilmaz, kasiyere yardimdir)
+  function paraUstuGuncelle() {
+    const kutu = document.getElementById('pos-nakit');
+    if (!kutu) return;
+    kutu.hidden = document.getElementById('pos-odeme').value !== 'nakit' || !(sonToplam > 0);
+    const ham = document.getElementById('pos-nakit-alinan').value;
+    const sonuc = document.getElementById('pos-para-ustu');
+    const alinan = Number(ham);
+    if (ham === '' || !Number.isFinite(alinan) || alinan <= 0) {
+      sonuc.textContent = '';
+      return;
+    }
+    const fark = Math.round((alinan - sonToplam) * 100) / 100;
+    sonuc.innerHTML = fark >= 0 ? `${WebDil.t("Para üstü")}: <b>${UI.tl(fark)}</b>` : `${WebDil.t("Eksik")}: <b style="color:var(--danger)">${UI.tl(-fark)}</b>`;
   }
 
   // Musteri ekrani (ikinci monitor / tablet): sepet ve toplam canli gonderilir; kisisel bilgi gonderilmez
@@ -335,6 +352,21 @@
     sepetiCiz();
   }
 
+  // Okutulan kutudan daha once miadi dolacak bir parti stokta varsa (FEFO) eczaciya sorulur
+  async function yakinPartiOnayi(ilac, karekod) {
+    if (!karekod || !karekod.skt) return true;
+    const partiler = await Api.get(`/api/ilaclar/${ilac.id}/partiler`).catch(() => []);
+    const yakin = (Array.isArray(partiler) ? partiler : []).find(
+      (p) => p.skt && p.skt < karekod.skt && Number(p.miktar) > 0 && (!karekod.parti_no || p.parti_no !== karekod.parti_no)
+    );
+    if (!yakin) return true;
+    return window.confirm(
+      `${ilac.ad}: okutulan kutunun SKT'si ${UI.tarih(karekod.skt)}.\n` +
+        `Stokta SKT'si daha yakın parti var: ${yakin.parti_no ? 'Parti ' + yakin.parti_no + ', ' : ''}SKT ${UI.tarih(yakin.skt)} (${yakin.miktar} kutu).\n\n` +
+        'Yine de bu kutuyu satmak istiyor musunuz?'
+    );
+  }
+
   // Karekod okutulunca urunu sepete ekler; SKT'si gecmis kutunun satisini engeller
   async function karekodIleEkle(metin) {
     try {
@@ -355,6 +387,7 @@
         UI.toast(`${sonuc.ilac.ad}: kutunun SKT'si geçmiş (${UI.tarih(sonuc.karekod.skt)}). Satılamaz!`, 'error');
         return;
       }
+      if (!(await yakinPartiOnayi(sonuc.ilac, sonuc.karekod))) return;
       sepeteEkle(sonuc.ilac);
       if (sonuc.karekod.seri_no) sepetKarekod.push({ kod: metin.trim(), ilac_id: sonuc.ilac.id });
       const bilgi = [sonuc.karekod.parti_no && `Parti ${sonuc.karekod.parti_no}`, sonuc.karekod.skt && `SKT ${UI.tarih(sonuc.karekod.skt)}`]
@@ -501,6 +534,11 @@
                     <option value="veresiye">${WebDil.t("Veresiye (Cari Hesap)")}</option>
                     <option value="karma">${WebDil.t("Nakit + Kart (bölünmüş)")}</option>
                   </select>
+                  <div id="pos-nakit" class="pos-nakit" hidden>
+                    <label for="pos-nakit-alinan">${WebDil.t("Nakit Alınan")}</label>
+                    <input id="pos-nakit-alinan" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0,00" />
+                    <p class="form-ipucu" id="pos-para-ustu" aria-live="polite"></p>
+                  </div>
                   <div id="pos-karma" hidden style="margin-top:6px">
                     <label>${WebDil.t("Nakit Alınan")}</label>
                     <input id="pos-karma-nakit" type="number" min="0" step="0.01" placeholder="0,00" />
@@ -695,6 +733,7 @@
         onizlemeGuncelle();
       });
       document.getElementById('pos-karma-nakit').addEventListener('input', karmaGuncelle);
+      document.getElementById('pos-nakit-alinan').addEventListener('input', paraUstuGuncelle);
 
       document.getElementById('pos-musteri').addEventListener('change', async (e) => {
         document.getElementById('pos-puan-kullan').value = 0;
@@ -879,6 +918,23 @@
         return liste;
       };
       bekleyenSayisiniGuncelle();
+
+      // Ana sayfadaki "Satışa ürün ekle" kutusundan seçilen ürünler sepete bir kez aktarılır
+      // (fiyat ve stok satış sırasında sunucuda yine doğrulanır)
+      try {
+        const ham = sessionStorage.getItem('eczam-satisa-ekle');
+        if (ham) {
+          sessionStorage.removeItem('eczam-satisa-ekle');
+          const liste = JSON.parse(ham);
+          if (Array.isArray(liste)) {
+            for (const u of liste.slice(0, 50)) {
+              if (!u || !Number.isInteger(u.id) || typeof u.ad !== 'string') continue;
+              const adet = Math.min(99, Math.max(1, Number.parseInt(u.adet, 10) || 1));
+              for (let i = 0; i < adet; i++) sepeteEkle({ ...u, satis_fiyati: Number(u.satis_fiyati) || 0, stok: Number(u.stok) || 0 });
+            }
+          }
+        }
+      } catch { /* Bozuk kayit yok sayilir */ }
 
       document.getElementById('pos-musteri-ekrani').addEventListener('click', async () => {
         let a;

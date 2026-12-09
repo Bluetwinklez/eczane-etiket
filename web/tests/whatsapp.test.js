@@ -32,3 +32,16 @@ test('WhatsApp bağlantısı ve hazır mesajlar', () => {
   assert.match(d, /rel="noopener noreferrer"/);
   assert.equal(WA.dugme('', 'x'), '');
 });
+
+test('emanet iletisi: yone gore hazir metin, WhatsApp ve SMS bağlantısı; geçersiz numarada düğme yok', () => {
+  const WA = require('../public/js/whatsapp');
+  const verilen = WA.SABLONLAR.emanet({ ad: 'Deniz Eczanesi', ilac: 'Augmentin BID', adet: 2, tarih: '2026-12-01 10:00:00', yon: 'verilen' });
+  assert.match(verilen, /eczanemizden emanet aldığınız 2 adet Augmentin BID/);
+  assert.match(verilen, /01\.12\.2026/);
+  const alinan = WA.SABLONLAR.emanet({ ad: 'Deniz Eczanesi', ilac: 'X', adet: 1, tarih: '2026-12-01', yon: 'alinan' });
+  assert.match(alinan, /eczanenizden emanet aldığımız/);
+  assert.equal(WA.smsLink('0532 111 22 33', 'a b'), 'sms:+905321112233?body=a%20b');
+  assert.equal(WA.smsLink('123', 'x'), null);
+  assert.equal(WA.smsDugme('123', 'x'), '');
+  assert.match(WA.smsDugme('05321112233', 'x'), /href="sms:\+905321112233/);
+});

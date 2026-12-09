@@ -70,7 +70,9 @@ Bulacak bir şey yoksa uydurma: "bu turda sorun bulmadım" de.
 
 ## 7. Açık sorular (eczacının kararı)
 
-Şu anda açık soru yok.
+- Etiket programında varsayılan tema: şimdilik "☀️ Gündüz" (`light`). "Eczam v3" temalarının düğmeleri artık okunuyor; varsayılan olsun mu?
+- "Randevu hatırlatması": ne tür randevu (aşı, tansiyon/şeker ölçümü, ilaç teslimi…) ve kime hatırlatılacak?
+- SGK A/B/C grubu şeridi: her reçetenin grubu hangi kurala göre belirlenecek (Medula'dan mı gelecek)?
 
 ## 8. Biten adımlar (zamanlayıcı komutundaki "yapılacaklar" listesine ek)
 
@@ -103,6 +105,9 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 
 - **Transfer, emanet, depoya iade (1.14.12, #214):** stok denetimi işlem içinde, iptal edilen transfer stok eklemez, aynı depo iade belgesi iki kez işlenmez. Etiket: `backup.py`, `receipt_pdf.py`, `z_report.py` güvenli yazma, `pricing.py` kuruş yuvarlama.
 - **Veresiye, çek/senet, kasa kapanışı, satış iadesi (1.14.13):** veresiye tahsilatında `istek_id` (`cari_hareketler.tahsilat_istek_id`, tekrar gönderimde tek kayıt); çek/senet durumu yalnızca portföyden değişir; kapanıştan sonraki fark `kapanis_farki` ile görünür; satış iadesi ödenen tutarı kuruşu kuruşuna satırlara paylaştırır. Etiket: `jsonutil.write_json` güvenli yazma, `data.py` doz ızgarası (2x1,5), `history.py` bitiş günü, `profiles.py`, `label_pdf.py` uzun sözcük.
+
+- **9 Aralık 2026 gece turu (#215–#218):** `main` yeşile döndü (doğrudan gönderilen v15 commit'lerinin kırdığı 1 birim ve 7 Playwright testi). Ana sayfa (`gosterge.js`) yeniden yazıldı: Medula/İTS durumu `hazir`/mod'a göre, satış kartı gerçek alanlarla (`/api/satislar` artık `limit` ve `kalem_sayisi`), günün özeti, kasiyere yetkisiz istek yok, F5/F10 yakalanmaz, `/api/emanetler` `{ emanetler }` biçimi okunur. Tur 3 (1.14.13) ve geçmiş dosyasında alan türü düzeltmesi birleşti. Rakip adları silindi, `titan_dark` → `oled_dark` (`THEME_ALIASES`). Etiket 1.14.14: doz çizelgesi PDF'e ve önizlemeye basılır, `theme.okunurluk_duzelt` her temada yazı/zemin kontrastını ≥4,5 tutar, varsayılan tema `light` (karar bekliyor). Web görünüm: gece/klasik kontrast taraması `e2e/gorunum.spec.js`, renk seçeneği kaldırıldı, <1440 px çekmece. Yeni: ana sayfadan hızlı satış (`sessionStorage` `eczam-satisa-ekle`), kullanım etiketinde doz çizelgesi ve F10, kasada para üstü, emanet WhatsApp/SMS, yakın SKT'li parti uyarısı, Reçete Kontrol renk rozeti / SKT uyarısı / muadil.
+  - Yapılmayanlar: SGK A/B/C grubu şeridi (reçetenin grubu sistemde tutulmuyor; uydurulmadı), randevu hatırlatması (ne tür randevu olduğu eczacıya soruldu). İlaç bitiş hatırlatması zaten var (Hatırlatmalar).
 
 Sıradaki: sipariş ve mal kabul iş senaryoları (kısmi teslim, aynı satırın iki kez gelmesi), müşteri/sadakat puanı (web); `stats.py`, `dashboard.py`, `medula_watcher.py`, `prescription_parser.py` incelemesi (etiket); her turun tam taraması.
 

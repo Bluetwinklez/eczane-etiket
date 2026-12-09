@@ -24,6 +24,8 @@ const WebDil = (() => {
     "Açık miktarı kapat": "Close outstanding quantity",
     "Teslim alınan": "Received",
     "Eksik": "Shortage",
+    "Para üstü": "Change",
+    "4 bölmeli doz çizelgesi": "4-slot dose chart",
     "Fazla": "Surplus",
     "Fiyat farkı": "Price difference",
     "İskonto": "Discount",

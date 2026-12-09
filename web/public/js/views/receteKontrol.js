@@ -6,6 +6,21 @@
     incele: { ad: 'İncele', sinif: 'warn' },
     hatali: { ad: 'Hatalı', sinif: 'danger' }
   };
+  // Recete turu rengi (kataloga bagli ilaclardan): kirmizi, mor, turuncu, yesil; normal recetede rozet yok
+  const RENK = { kirmizi: 'Kırmızı reçete', mor: 'Mor reçete', turuncu: 'Turuncu reçete', yesil: 'Yeşil reçete' };
+  const renkRozeti = (t) => (Object.hasOwn(RENK, t) ? `<span class="badge recete-${t}">${RENK[t]}</span>` : '');
+  // Tek tikla muadil karsilastirma: ayni etken maddeli urunler stok ve fiyatiyla
+  async function muadilAc(ilacId, ad) {
+    const liste = await Api.get(`/api/ilaclar/${ilacId}/muadiller`);
+    UI.openModal(`<h3>${esc(ad)} — muadiller</h3>
+      <p class="form-ipucu">Aynı etken maddeli ürünler. Muadil değişimi reçete ve hekim kuralına uygun olmalıdır.</p>
+      ${liste.length
+        ? `<div class="tablo-kaydir"><table><thead><tr><th>Ürün</th><th class="num">Stok</th><th class="num">Fiyat</th><th class="num">Fark</th></tr></thead><tbody>
+          ${liste.map((m) => `<tr><td>${esc(m.ad)}</td><td class="num">${esc(m.stok)}</td><td class="num">${UI.tl(m.satis_fiyati)}</td><td class="num">${liste[0] ? UI.tl(m.satis_fiyati - liste[0].satis_fiyati) : ''}</td></tr>`).join('')}
+          </tbody></table></div>`
+        : '<div class="empty-state">Katalogda aynı etken maddeli başka ürün yok.</div>'}
+      <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Kapat</button></div>`);
+  }
   const rozet = (s, elle) =>
     s ? `<span class="badge ${SONUC[s].sinif}">${SONUC[s].ad}${elle ? ' ✋' : ''}</span>` : '<span class="badge muted">Bekliyor</span>';
   const SAYACLAR = [
@@ -50,7 +65,7 @@
           .map(
             (r) => `<tr data-id="${r.id}" tabindex="0" style="cursor:pointer"${durum.secili && durum.secili.id === r.id ? ' class="fa-secili"' : ''}>
             <td><input type="checkbox" class="rk-sec" value="${r.id}" ${durum.secimler.has(r.id) ? 'checked' : ''} aria-label="${esc(r.recete_no || '#' + r.id)} seç" /></td>
-            <td>${esc(r.recete_no || '—')}</td><td>${r.recete_tarihi ? UI.tarih(r.recete_tarihi) : '—'}</td>
+            <td>${esc(r.recete_no || '—')} ${renkRozeti(r.recete_turu)}</td><td>${r.recete_tarihi ? UI.tarih(r.recete_tarihi) : '—'}</td>
             <td>${r.ilaclar.length ? esc(r.ilaclar.slice(0, 3).join(', ')) + (r.ilaclar.length > 3 ? ` <small class="form-ipucu">+${r.ilaclar.length - 3} ilaç daha</small>` : '') : '<small class="form-ipucu">İlaç girilmedi</small>'}</td>
             <td>${rozet(r.sonuc, r.elle)}${r.sorunlu ? ` <small class="form-ipucu">${r.sorunlu} ilaç</small>` : ''}</td>
             <td>${r.kendim_kontrol ? '<span class="badge ok">✔ Bakıldı</span>' : ''}</td><td>${UI.tarih(r.olusturma)}</td></tr>`
@@ -144,18 +159,19 @@
     const sira = durum.liste.findIndex((x) => x.id === r.id);
     el.innerHTML = `
       <div class="toolbar" style="margin:0 0 8px;flex-wrap:wrap">
-        <h3 style="margin:0;flex:1">Reçete ${esc(r.recete_no || '#' + r.id)} ${rozet(r.sonuc, !!r.elle_sonuc)}</h3>
+        <h3 style="margin:0;flex:1">Reçete ${esc(r.recete_no || '#' + r.id)} ${renkRozeti(r.recete_turu)} ${rozet(r.sonuc, !!r.elle_sonuc)}</h3>
         <button type="button" class="secondary" data-git="-1" ${sira <= 0 ? 'disabled' : ''} aria-label="Önceki reçete">◀ Önceki</button>
         <button type="button" class="secondary" data-git="1" ${sira < 0 || sira >= durum.liste.length - 1 ? 'disabled' : ''} aria-label="Sonraki reçete">Sonraki ▶</button>
       </div>
       ${r.elle_sonuc ? `<p class="form-ipucu">Otomatik sonuç: ${SONUC[r.oto_sonuc].ad}. Elle değiştirilen ilaçlar ✋ ile gösterilir.</p>` : ''}
       ${r.recete_nedenleri.map((n) => `<div class="etkilesim orta">${esc(n.metin)}</div>`).join('')}
+      ${(r.skt_uyarilari || []).map((u) => `<div class="etkilesim ${u.gecmis ? 'yuksek' : 'orta'} rk-skt">SKT: ${esc(u.ad)} — stoktaki ${u.parti_no ? 'parti ' + esc(u.parti_no) + ', ' : ''}${esc(u.miktar)} kutunun SKT'si ${UI.tarih(u.skt)}${u.gecmis ? ' (geçmiş, verilmez)' : '; önce bu parti verilir'}.</div>`).join('')}
       ${
         r.kalemler.length
           ? `<div class="tablo-kaydir"><table><thead><tr><th>İlaç</th><th>Sonuç</th><th>Neden</th><th>Elle sonuç</th></tr></thead><tbody>
           ${r.kalemler
             .map(
-              (k, i) => `<tr><td>${esc(k.ad)}${k.etken_madde ? `<br><small class="form-ipucu">${esc(k.etken_madde)}</small>` : ''}${k.hesaplanan_doz != null ? `<br><small class="form-ipucu">Hesaplanan günlük doz: ${k.hesaplanan_doz}</small>` : ''}</td>
+              (k, i) => `<tr><td>${esc(k.ad)}${k.ilac_id ? ` <button type="button" class="secondary rk-muadil" data-muadil="${k.ilac_id}" aria-label="${esc(k.ad)} muadillerini karşılaştır">Muadiller</button>` : ''}${k.etken_madde ? `<br><small class="form-ipucu">${esc(k.etken_madde)}</small>` : ''}${k.hesaplanan_doz != null ? `<br><small class="form-ipucu">Hesaplanan günlük doz: ${k.hesaplanan_doz}</small>` : ''}</td>
               <td>${rozet(k.elle_sonuc || k.sonuc, !!k.elle_sonuc)}</td>
               <td><ul style="margin:0;padding-left:18px">${k.nedenler.map((n) => `<li>${esc(n.metin)}${n.kural_ad ? ` <small class="form-ipucu">(${esc(n.kural_ad)})</small>` : ''}</li>`).join('')}</ul>
                 ${k.elle_sonuc ? `<small class="form-ipucu">Elle: ${esc(k.elle_kim || '')} ${k.elle_zaman ? UI.tarih(k.elle_zaman) : ''}</small>` : ''}</td>
@@ -293,6 +309,11 @@
       if (e.target.matches('input[type=checkbox]')) return;
       const t = e.target.closest('button, tr[data-id]');
       if (!t) return;
+      if (t.dataset.muadil) {
+        e.stopPropagation();
+        const kalem = durum.secili && durum.secili.kalemler.find((k) => String(k.ilac_id) === t.dataset.muadil);
+        return muadilAc(Number(t.dataset.muadil), kalem ? kalem.ad : '').catch((err) => UI.toast(err.message, 'error'));
+      }
       try {
         if (t.dataset.suz != null) {
           durum.suzgec = t.dataset.suz;

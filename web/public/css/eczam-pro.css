@@ -1038,3 +1038,23 @@ label.dugme:not(.secondary), a.dugme:not(.secondary) { color: #ffffff !important
 :root[data-theme="dark"] .content a:not([class]) { color: var(--ez-accent-fg); }
 /* Klasik görünüm: koyu menüdeki grup başlıkları */
 :root:not([data-tasarim="cam"]) .nav-grup { color: #a3a3a3 !important; }
+
+/* Ana sayfa: satışa ürün ekle (barkod / ad), mini liste, para üstü */
+.v15-hizli { position: relative; display: flex; flex-direction: column; gap: 8px; }
+.v15-hizli input[type="search"] { width: 100%; height: 40px; border-radius: 10px; border: 1px dashed var(--ez-border-strong); background: var(--ez-surface); color: var(--ez-text); padding: 0 12px; font-size: 13px; }
+.v15-urun-sonuc { position: absolute; top: 44px; left: 0; right: 0; z-index: 40; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 10px; background: var(--ez-surface); border: 1px solid var(--ez-border); box-shadow: 0 10px 24px rgba(11, 14, 20, .12); }
+.v15-urun { display: flex !important; justify-content: space-between; gap: 10px; width: 100%; text-align: left; font-size: 13px; border-radius: 8px !important; }
+.v15-urun-yok { padding: 8px; color: var(--ez-muted); font-size: 12px; }
+.v15-hizli-sepet { padding: 10px 12px; border-radius: 11px; background: var(--ez-surface-2); border: 1px solid var(--ez-border); }
+.v15-hizli-liste { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.v15-hizli-liste li { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; font-size: 13px; color: var(--ez-text); }
+.v15-hizli-sil { width: 28px; height: 28px; padding: 0 !important; }
+.v15-hizli-alt { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 13px; color: var(--ez-muted); }
+.v15-hizli-alt b { color: var(--ez-text); }
+.v15-hizli-alt input { width: 96px; height: 30px; margin: 0 4px; text-align: right; }
+.v15-hizli-git { height: 36px; padding: 0 14px; margin-left: auto; }
+.v15-etiket-ac { display: flex !important; align-items: center; justify-content: center; gap: 8px; height: 36px; }
+.v15-etiket-ac .v15-f12-k { background: var(--ez-surface-2); }
+.v15-iletisim { display: flex; gap: 8px; }
+.v15-iletisim a { flex: 1; }
+.v15-iletisim button { width: 100%; }

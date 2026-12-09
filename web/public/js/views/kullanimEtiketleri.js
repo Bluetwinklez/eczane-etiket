@@ -17,6 +17,7 @@
         <div class="form-grid" style="margin-bottom:8px">
           <div><label>${WebDil.t("Etiket")}</label><select id="ke-boyut"><option value="a4">${WebDil.t("A4 etiket kâğıdı (3×8, 70×37 mm)")}</option><option value="termal">${WebDil.t("Termal etiket 50×30 mm")}</option></select></div>
           <div><label>${WebDil.t("Hasta adı")}</label><input id="ke-hasta" value="${UI.esc(v.musteri_adi || '')}" placeholder="${WebDil.t("İsteğe bağlı")}" /></div>
+          <div><label class="ke-cizelge-sec"><input type="checkbox" id="ke-cizelge" checked style="width:auto" /> ${WebDil.t("4 bölmeli doz çizelgesi")}</label></div>
         </div>
         <table><thead><tr><th></th><th>${WebDil.t("İlaç")}</th><th>${WebDil.t("Kullanım")}</th><th class="num">${WebDil.t("Etiket")}</th></tr></thead><tbody>
           ${kalemler
@@ -39,7 +40,7 @@
         const k = kalemler[Number(i)];
         const kullanim = labelText(modal.querySelector(`.ke-kullanim[data-i="${i}"]`).value, k.ilac_adi);
         const adet = Math.min(10, Math.max(1, Number(modal.querySelector(`.ke-adet[data-i="${i}"]`).value) || 1));
-        for (let n = 0; n < adet; n++) etiketler.push(KE.etiketHtml({ ilac: k.ilac_adi, kullanim, hasta: modal.querySelector('#ke-hasta').value.trim(), tarih, eczane: v.sube_adi || '', telefon: v.sube_telefon }));
+        for (let n = 0; n < adet; n++) etiketler.push(KE.etiketHtml({ ilac: k.ilac_adi, kullanim, hasta: modal.querySelector('#ke-hasta').value.trim(), tarih, eczane: v.sube_adi || '', telefon: v.sube_telefon, cizelge: modal.querySelector('#ke-cizelge').checked ? KE.dozCizelgesi(kullanim) : null }));
       });
       const sayfa = modal.querySelector('#ke-sayfa');
       sayfa.className = `yazdirilabilir kullanim-etiketleri ke-${boyut}`;

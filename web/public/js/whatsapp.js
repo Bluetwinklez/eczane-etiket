@@ -29,8 +29,20 @@
     raporBitis: ({ ad, ilac, tarih }) =>
       `Merhaba ${ad}, ${ilac ? ilac + ' için ' : ''}ilaç raporunuzun süresi ${tarihTr(tarih)} tarihinde doluyor. Yenileme için doktorunuza başvurmanızı hatırlatırız. ${kapanis}`,
     urunGeldi: ({ ad, urun }) => `Merhaba ${ad}, istediğiniz ${urun} eczanemize geldi. Uygun olduğunuzda alabilirsiniz. ${kapanis}`,
-    bakiye: ({ ad, tutar }) => `Merhaba ${ad}, eczanemizdeki hesap bakiyeniz ${tutar}. Bilginize sunarız. ${kapanis}`
+    bakiye: ({ ad, tutar }) => `Merhaba ${ad}, eczanemizdeki hesap bakiyeniz ${tutar}. Bilginize sunarız. ${kapanis}`,
+    // Eczaneler arasi emanet: verilen (biz verdik) ya da alinan (biz aldik) acik kayit icin hatirlatma
+    emanet: ({ ad, ilac, adet, tarih, yon }) =>
+      yon === 'alinan'
+        ? `Merhaba ${ad}, ${tarihTr(tarih)} tarihinde eczanenizden emanet aldığımız ${adet} adet ${ilac} için iade ya da mahsup konusunda görüşmek isteriz. İyi çalışmalar.`
+        : `Merhaba ${ad}, ${tarihTr(tarih)} tarihinde eczanemizden emanet aldığınız ${adet} adet ${ilac} için iade ya da mahsup konusunda hatırlatma yapmak isteriz. İyi çalışmalar.`
   };
+
+  // SMS uygulamasini hazir metinle acar (telefonda; bilgisayarda bagli telefon uygulamasi varsa)
+  function smsLink(tel, mesaj) {
+    const n = numara(tel);
+    if (!n) return null;
+    return `sms:+${n}${mesaj ? '?body=' + encodeURIComponent(mesaj) : ''}`;
+  }
 
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   // Tablo satirlari icin hazir dugme; numara gecersizse bos doner
@@ -41,7 +53,12 @@
       : '';
   }
 
-  const EczamWA = { numara, link, dugme, SABLONLAR };
+  function smsDugme(tel, mesaj, etiket = 'SMS') {
+    const u = smsLink(tel, mesaj);
+    return u ? `<a href="${esc(u)}" title="SMS uygulamasında hazır mesajla aç"><button type="button" class="secondary">${esc(etiket)}</button></a>` : '';
+  }
+
+  const EczamWA = { numara, link, dugme, smsLink, smsDugme, SABLONLAR };
   if (typeof module !== 'undefined' && module.exports) module.exports = EczamWA;
   else kok.EczamWA = EczamWA;
 })(typeof window !== 'undefined' ? window : globalThis);

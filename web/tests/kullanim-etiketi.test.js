@@ -37,3 +37,21 @@ test('satıştan kullanım etiketi verisi: eczane, hasta, kalem kullanımları',
   assert.deepEqual(e.kalemler.map((k) => [k.ilac_adi, k.adet, k.kullanim]), [[ilac.ad, 2, '3x1 tok']]);
   assert.equal((await kasiyer.get('/api/satislar/999999/kullanim-etiketleri')).status, 404);
 });
+
+test('doz cizelgesi: kisa yazim, acik cumle ve zaman kelimelerinden; sayisiz talimatta cizelge yok', () => {
+  const { dozCizelgesi, etiketHtml, kullanimMetni } = require('../public/js/kullanimEtiketi');
+  assert.deepEqual(dozCizelgesi('2x1 tok'), { sabah: '1', ogle: '', aksam: '1', gece: '' });
+  assert.deepEqual(dozCizelgesi('3x1'), { sabah: '1', ogle: '1', aksam: '1', gece: '' });
+  assert.deepEqual(dozCizelgesi('1x1 gece'), { sabah: '', ogle: '', aksam: '', gece: '1' });
+  assert.deepEqual(dozCizelgesi('2x1,5'), { sabah: '1,5', ogle: '', aksam: '1,5', gece: '' });
+  assert.deepEqual(dozCizelgesi('2x yarım'), { sabah: '½', ogle: '', aksam: '½', gece: '' });
+  // Etikette gorunen acik cumleden de ayni cizelge cikar
+  const cumle = kullanimMetni('2x1 sabah akşam tok', 'PAROL 500 MG TABLET');
+  assert.deepEqual(dozCizelgesi(cumle), { sabah: '1', ogle: '', aksam: '1', gece: '' });
+  assert.equal(dozCizelgesi('Gerektiğinde sürünüz'), null);
+  assert.equal(dozCizelgesi(''), null);
+  const html = etiketHtml({ ilac: 'PAROL', kullanim: cumle, tarih: '09.12.2026', eczane: 'E', cizelge: dozCizelgesi(cumle) });
+  for (const b of ['SABAH', 'ÖĞLE', 'AKŞAM', 'GECE']) assert.ok(html.includes(b), b);
+  assert.equal((html.match(/ke-bolme dolu/g) || []).length, 2);
+  assert.ok(!etiketHtml({ ilac: 'KREM', kullanim: 'Sürünüz', tarih: '', eczane: '' }).includes('ke-cizelge'));
+});
