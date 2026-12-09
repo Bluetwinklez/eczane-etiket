@@ -1,4 +1,4 @@
-/* global NAV, menuIcinRolUygunMu, location, document, window, sessionStorage, localStorage */
+/* global NAV, menuIcinRolUygunMu, location, document, window */
 // Gorunum: gece modunda ve klasik gorunumde butun sayfalarda okunmayan yazi yok; renk secenegi kaldirildi;
 // 1440 pikselden dar ekranda sag panel cekmece; yuzen dugme alt seridi ortmez; telefonda baslik kesilmez;
 // indirim yokken "-0,00 TL" yazmaz; oturum kilitliyken biterse yeniden giriste sifre ikinci kez sorulmaz.
