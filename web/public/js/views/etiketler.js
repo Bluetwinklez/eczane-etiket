@@ -19,13 +19,28 @@
     </div>`;
   }
 
+  // SKT (miad) etiketi: karekodsuz urunlerin kutusuna son kullanma tarihi (ay/yil) ve parti no
+  function sktEtiketHtml(ilac, skt, parti) {
+    const [yil, ay] = (skt || '').split('-');
+    return `<div class="raf-etiket skt-etiket">
+      <div class="raf-ad">${UI.esc(ilac.ad)}</div>
+      <div class="raf-fiyat"><span class="raf-kurus">SKT </span><span class="raf-lira">${ay && yil ? `${ay}/${yil}` : '__/____'}</span></div>
+      ${ilac.barkod ? `<div class="raf-barkod">${Barkod.svg(ilac.barkod, { yukseklik: 28 })}<div class="raf-barkod-no">${UI.esc(ilac.barkod)}</div></div>` : ''}
+      <div class="raf-alt">${parti ? `Parti: ${UI.esc(parti)}` : ''}</div>
+    </div>`;
+  }
+
   function onizlemeCiz() {
     const boyut = document.getElementById('et-boyut').value;
+    const tur = document.getElementById('et-tur').value;
+    const skt = document.getElementById('et-skt').value;
+    const parti = document.getElementById('et-parti').value.trim();
+    document.getElementById('et-skt-alanlari').style.display = tur === 'skt' ? 'contents' : 'none';
     const etiketler = [];
     for (const [id, adet] of secim) {
       const ilac = seciliUrunler.get(id);
       if (!ilac) continue;
-      for (let i = 0; i < adet; i++) etiketler.push(etiketHtml(ilac));
+      for (let i = 0; i < adet; i++) etiketler.push(tur === 'skt' ? sktEtiketHtml(ilac, skt, parti) : etiketHtml(ilac));
     }
     const sayfa = document.getElementById('etiket-sayfa');
     sayfa.className = `etiket-sayfa boyut-${boyut}`;
@@ -96,12 +111,15 @@
           </div>
           <div class="card">
             <div class="toolbar" style="margin:0 0 10px">
+              <select id="et-tur" aria-label="Etiket türü" style="max-width:200px"><option value="fiyat">Fiyat etiketi</option><option value="skt">SKT (miad) etiketi</option></select>
+              <span id="et-skt-alanlari" style="display:none"><input id="et-skt" type="month" aria-label="Son kullanma tarihi (ay/yıl)" style="width:auto" /><input id="et-parti" aria-label="Parti no" placeholder="Parti no (isteğe bağlı)" maxlength="30" style="max-width:170px" /></span>
               <select id="et-boyut" aria-label="Etiket boyutu" style="max-width:200px">${Object.entries(BOYUTLAR).map(([v, b]) => `<option value="${v}" ${v === 'orta' ? 'selected' : ''}>${b.ad}</option>`).join('')}</select>
               <span id="et-sayac" class="form-ipucu" style="margin:0"></span>
               <div class="spacer"></div>
               <button id="et-yazdir">Yazdır</button>
             </div>
             <div id="etiket-sayfa"></div>
+            <p class="form-ipucu">SKT etiketi karekodu olmayan ürünlerin kutusuna son kullanma tarihini yazmak içindir; ayı seçip ürünleri işaretleyin.</p>
             <p class="form-ipucu">A4 kâğıda basılır. Geçerli EAN-13 barkodlar EAN-13, diğerleri Code 128 olarak çizilir; ikisini de barkod okuyucular okur.</p>
           </div>
         </div>
@@ -139,6 +157,7 @@
       await yukle();
       onizlemeCiz();
       document.getElementById('et-boyut').addEventListener('change', onizlemeCiz);
+      for (const id of ['et-tur', 'et-skt', 'et-parti']) document.getElementById(id).addEventListener('input', onizlemeCiz);
       document.getElementById('et-tbody').addEventListener('change', (e) => {
         const id = Number(e.target.dataset.id);
         if (e.target.classList.contains('et-sec')) {

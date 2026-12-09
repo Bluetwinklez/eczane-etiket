@@ -5,6 +5,15 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.17]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde düzeltme ve yenilikler var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Mal kabul:** siparişe bağlı olmayan aynı fatura numarası (aynı tedarikçi) ikinci kez stoğa girmiyor; ekranda "Yine de stoğa kaydedilsin mi?" sorulur. "Kaydet" çift tıklamada iki kez gönderilmiyor (#224).
+  - **Kör kasa kapanışı (yeni ayar):** Kullanıcılar → Yetki Ayarları'ndan açılır. Açıkken kasiyer, kasadaki nakdi saymadan önce sistemin beklediği tutarı ve kapanıştan sonra farkı görmez, X raporunu açamaz; fark eczacı ve yöneticiye görünür. Varsayılan kapalı.
+  - **SKT (miad) etiketi:** Raf Etiketleri'nde "SKT (miad) etiketi" seçilince ay/yıl ve parti no girilip seçili ürünler için son kullanma tarihi etiketi basılır (karekodu olmayan ürünler için).
+
 ## [1.14.16]
 
 - **Eczane Etiket:**

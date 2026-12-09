@@ -4,6 +4,8 @@ const { sqlSaatFarki, yerelGun, sqlYerelGun } = require('../zaman');
 const { yuvarla } = require('../cari');
 
 const router = express.Router();
+// Kor kapanis acikken kasiyer, sayimdan once beklenen tutarlari ve kapanistan sonra farki gormez
+const korMu = (req) => req.user.rol === 'kasiyer' && require('./ayarlar').isletmeAyarlari().kor_kapanis;
 const EN_YUKSEK_KASA_TUTARI = 1e9;
 
 function resolveSubeId(req, queryValue) {
@@ -166,6 +168,7 @@ router.delete('/hareketler/:id', (req, res) => {
 
 // X raporu: kasayi kapatmadan gun icindeki ara durum (saatlik ve kasiyer kirilimi)
 router.get('/x-raporu', (req, res) => {
+  if (korMu(req)) return res.status(403).json({ error: 'Kör kasa kapanışı açık: ara rapor yalnızca eczacı ve yöneticiye açık.' });
   const subeId = req.user.sube_id;
   const tarih = bugun();
   const saatlik = db
@@ -199,6 +202,7 @@ router.get('/ozet', (req, res) => {
   const mevcutKapanis = db
     .prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?')
     .get(subeId, tarih);
+  if (korMu(req)) return res.json({ tarih, kor: true, zaten_kapatildi: Boolean(mevcutKapanis) });
   const ozet = gununOzeti(subeId, tarih);
   const alanlar = ['nakit', 'kart', 'sgk', 'veresiye', 'tahsilat', 'iade', 'toplam'];
   const fark = mevcutKapanis && Object.fromEntries(alanlar.map((alan) => [
@@ -222,7 +226,12 @@ router.get('/', (req, res) => {
     params.push(subeId);
   }
   sql += ' ORDER BY k.tarih DESC LIMIT 90';
-  res.json(db.prepare(sql).all(...params));
+  const satirlar = db.prepare(sql).all(...params);
+  // Kor kapanista kasiyer gecmiste de sistem tutarlarini ve farki gormez
+  if (korMu(req)) {
+    return res.json(satirlar.map((k) => Object.fromEntries(Object.entries(k).filter(([a]) => !a.endsWith('_sistem') && a !== 'fark'))));
+  }
+  res.json(satirlar);
 });
 
 router.post('/', (req, res) => {
@@ -273,6 +282,7 @@ router.post('/', (req, res) => {
     );
 
   const kapanis = db.prepare('SELECT * FROM kasa_kapanislari WHERE id = ?').get(info.lastInsertRowid);
+  if (korMu(req)) return res.status(201).json({ id: kapanis.id, tarih: kapanis.tarih, nakit_sayilan: kapanis.nakit_sayilan, kor: true });
   res.status(201).json(kapanis);
 });
 
