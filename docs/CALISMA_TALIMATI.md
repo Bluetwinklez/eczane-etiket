@@ -111,6 +111,8 @@ Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. *
 
 - **Etiket: `prescription_parser.py` ve `dashboard.py` incelemesi (bu bilgisayardan):** Medula başlık satırları ("Doktor Adı Soyadı:", "Hasta T.C. Kimlik No:", doğum tarihi, telefon, adres, rapor no…) artık ilaç sayılmıyor, "Tanılar:" tanı olarak okunuyor. Gösterge panelinde yazı renkleri `theme.okunur_vurgu` ile her temada ≥4,5 kontrast. `medula_watcher.py` 1.14.10 öncesinde incelendi.
 
+- **Alış Faturaları, elle giriş (1.14.16, bu bilgisayardan):** barkoddan ürün ve son alış (`GET /api/faturalar/yardim/urun`), ada göre katalog (`/yardim/urun-ara`), tedarikçi listesi ve VKN (`/yardim/tedarikciler`), tutar/KDV otomatik hesap, "Toplamları satırlardan doldur", aralık dışı yüklenen fatura uyarısı (`/ozet` → `aralik_disi`), stoktaki ya da okunan fatura silinemez. Testler: `tests/fatura-elle-yardim.test.js`, `e2e/fatura-elle-giris.spec.js`.
+
 Sıradaki: sipariş ve mal kabul iş senaryoları (kısmi teslim, aynı satırın iki kez gelmesi), müşteri/sadakat puanı (web); her turun tam taraması. (`stats.py` incelendi: yüzde ekleri "%50'si", 20 işlemden azla yoğun saat önerisi yok, ilaç adları yazım farkı gözetmeden sayılır.)
 
 ## 9. Bu bilgisayardan da çalışılıyor
