@@ -5,6 +5,11 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.26]
+
+- **Etiket programı:** yeni profil (ilk kurulum) artık eczacının kararındaki "☀️ Gündüz" temasıyla açılır; önceden sabit "Güneş" temasıyla açılıyordu. Var olan profiller kendi seçtikleri temada kalır.
+- **Eczam web paneli (kurulumla gelir):** Sistem Durumu sayfası ve kurulumdaki `surum.json` programın gerçek sürümünü gösterir; önceden hep "v1.0.0" yazıyordu (`web/package.json` sürümü hiç artırılmıyordu). Artık bir test üç sürümün (`eczane_etiket/__init__.py`, `pyproject.toml`, `web/package.json`) aynı olmasını denetler.
+
 ## [1.14.25]
 
 Etiket programının kendisi değişmedi; telefon uygulamasında ve kurulumla gelen Eczam web panelinde yenilik var.

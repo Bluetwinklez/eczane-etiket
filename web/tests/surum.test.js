@@ -98,3 +98,17 @@ test('sihirbaz: ağ kesintisi güncelleme olarak görünmez', async () => {
   const x = await guncellemeKontrol(async () => { throw Error('offline'); }, SIHIRBAZ);
   assert.equal(x.durum, 'kontrol_edilemedi');
 });
+
+test('web paketinin surumu programin surumuyle ayni (Sistem sayfasi ve kurulumdaki surum.json bunu gosterir)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const kok = path.join(__dirname, '..', '..');
+  const etiket = /__version__ = "([^"]+)"/.exec(fs.readFileSync(path.join(kok, 'eczane_etiket', '__init__.py'), 'utf8'))[1];
+  const pyproject = /^version = "([^"]+)"/m.exec(fs.readFileSync(path.join(kok, 'pyproject.toml'), 'utf8'))[1];
+  const web = JSON.parse(fs.readFileSync(path.join(kok, 'web', 'package.json'), 'utf8')).version;
+  const kilit = JSON.parse(fs.readFileSync(path.join(kok, 'web', 'package-lock.json'), 'utf8'));
+  assert.equal(pyproject, etiket);
+  assert.equal(web, etiket, 'web/package.json sürümü programın sürümüyle aynı olmalı');
+  assert.equal(kilit.version, etiket);
+  assert.equal(kilit.packages[''].version, etiket);
+});

@@ -18,6 +18,10 @@ from dataclasses import fields
 from .jsonutil import keep_broken_copy, read_json, write_json
 from .paths import PROFILES_FILE
 
+# Yeni profilin temasi: theme.DEFAULT_THEME ile ayni ("Gündüz", eczacinin karari). theme modulu tkinter yukledigi
+# icin burada ayrica yazilir; test ikisinin esit oldugunu denetler. Onceden sabit "sun" (Güneş) yaziliyordu.
+DEFAULT_PROFILE_THEME = "light"
+
 DEFAULT_LABEL_TEMPLATE = "thermal_50x30"
 
 LABEL_TEMPLATES = {
@@ -37,7 +41,7 @@ class Profile:
     pin_hash: Optional[str] = None
     label_template: str = DEFAULT_LABEL_TEMPLATE
     qr_enabled: bool = False  # yalnızca a4_grid_6 şablonunda gösterilir (bkz. label_pdf.py)
-    theme: str = "sun"
+    theme: str = DEFAULT_PROFILE_THEME
     default_printer: Optional[str] = None
 
     def to_dict(self) -> dict:
@@ -158,7 +162,7 @@ def add_profile(
     phone: str = "",
     logo_path: Optional[str] = None,
     label_template: str = DEFAULT_LABEL_TEMPLATE,
-    theme: str = "sun",
+    theme: str = DEFAULT_PROFILE_THEME,
     default_printer: Optional[str] = None,
 ) -> dict:
     state = load_state()
