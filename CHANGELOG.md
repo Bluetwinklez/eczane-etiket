@@ -11,6 +11,10 @@ Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web
 
 - **Eczam web paneli (kurulumla gelir):**
   - **Veresiye taksitlendirme (yeni):** Veresiye sayfasında müşterinin "Hesap / Tahsilat" penceresinde yönetici ya da eczacı borcun tamamını veya bir kısmını 2-24 taksite böler (ilk vade ve isteğe bağlı not). Taksitler her ay aynı gün vadelenir (ayın son günü korunur, 31 Ocak → 28/29 Şubat); kuruş farkı son taksite eklenir. Plandan sonra alınan tahsilatlar ve veresiye iadeleri en eski taksitten başlayarak düşülür; her taksit Ödendi, Kısmi, Bekliyor ya da Gecikti olarak görünür. Veresiye listesinde "Taksit" sütunu (geciken tutar ya da bir sonraki vade) ve "Taksiti Geciken" kutusu var; geciken taksit bildirim merkezine düşer. Bir müşterinin aynı anda tek açık planı olur; plan iptal edilebilir (borç değişmez). Kasiyer planı görür ve tahsilat alır, plan kuramaz.
+- **Telefon–bilgisayar bağlantısı:**
+  - **Güvenlik duvarı izni (yeni):** Kurulum, Windows Güvenlik Duvarında Eczam portlarını (3000 ve 3443; `.env` içinde değiştirildiyse o portlar) açmıyordu; ağ "Ortak" görünüyorsa ya da Windows'un sorusu kapatıldıysa telefon bilgisayarı hiç bulamıyordu. Kurulumun son sayfasında işaretli gelen "Telefonun bağlanabilmesi için Windows Güvenlik Duvarında izin ver" seçeneği yönetici onayı isteyip izni ekler. İzin yalnızca aynı yerel ağdaki cihazlara açılır, internete açılmaz. Başlat menüsünde "Eczam → Telefon Bağlantısına İzin Ver" kısayolu var. Program kaldırılınca izin de silinir.
+  - **Telefon uygulaması:** Otomatik taramaya telefon ve bilgisayar paylaşım (hotspot) ağları eklendi (192.168.43.x, 192.168.137.x, 172.20.10.x).
+  - **Bekleyen kayıtlar:** Wi-Fi açık ama bilgisayar kapalıyken telefonda bekleyen kayıtlar, bilgisayar açılınca kendiliğinden gitmiyordu. Artık telefon bekleyen kayıt varken dakikada bir bilgisayarı yokluyor ve ulaşınca kayıtları gönderiyor.
 
 ## [1.14.21]
 
