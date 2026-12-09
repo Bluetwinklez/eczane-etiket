@@ -1,5 +1,5 @@
-// Yerel veri bulucu: Eczam'in kuruldugu bilgisayarda yuklu eczane programlarini (Botanik, Eczanem,
-// Farmakom vb.) ve veri kaynaklarini bulur, okunabilenleri tabloya cevirir.
+// Yerel veri bulucu: Eczam'in kuruldugu bilgisayarda yuklu eczane programlarini ve
+// veri kaynaklarini bulur, okunabilenleri tabloya cevirir.
 //  - Klasor taramasi: program klasorlerindeki .dbf/.db/.xls/.csv/.sql/.mdb/.bak ... dosyalari
 //  - Windows "yuklu programlar" listesi (kayit defteri)
 //  - Yerel SQL Server orneklerindeki veritabanlari (Windows kimlik dogrulamasiyla, salt okunur SELECT)
@@ -14,7 +14,7 @@ const { execFile } = require('child_process');
 const { dosyadanTablolar } = require('./veriOkuyucu');
 const V = require('./veriTasima');
 
-const ANAHTAR = /botanik|eczanem|eczane|farmakom|farma|pharma|ecza|medula|ilac|ilaç|recete|reçete/i;
+const ANAHTAR = /eczanem|eczane|farmakom|farma|pharma|ecza|medula|ilac|ilaç|recete|reçete/i;
 const KENDIMIZ = /eczam/i; // kendi kurulumumuzu atla
 const VERI_UZANTI = new Set(['dbf', 'db', 'sqlite', 's3db', 'db3', 'xls', 'xlsx', 'csv', 'txt', 'sql', 'json', 'zip', 'mdb', 'accdb', 'bak', 'fdb', 'gdb', 'mdf']);
 const OKUNUR = new Set(['dbf', 'db', 'sqlite', 's3db', 'db3', 'xls', 'xlsx', 'csv', 'txt', 'sql', 'json', 'zip']);

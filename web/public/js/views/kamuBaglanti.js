@@ -58,7 +58,7 @@
               <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" name="b_satis_iptal" style="width:auto" ${i.bildirimler.satis_iptal ? 'checked' : ''} /> Satış iadesini bildir</label></div>
               <div style="align-self:end"><button type="submit">Kaydet</button></div>
             </form>
-            <p class="form-ipucu">Servis adresleri, İTS'nin eczanenize verdiği web servis (WSDL) adresleridir; Botanik/Eczanem gibi programların ayarlarında da aynı adresler bulunur.</p>
+            <p class="form-ipucu">Servis adresleri, İTS'nin eczanenize verdiği web servis (WSDL) adresleridir; kullandığınız diğer eczane programının ayarlarında da aynı adresler bulunur.</p>
           </details>` : ''}
           <details style="margin-top:8px"><summary>Elle bildirim (depoya iade, eczaneye devir, deaktivasyon)</summary>
             <form id="its-elle" class="form-grid" style="margin-top:8px">

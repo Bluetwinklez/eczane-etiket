@@ -11,7 +11,7 @@ Eczam'ı (web paneli, telefon uygulaması, Medula/İTS bağlantısı) ve banko b
 - tüm ayarları denetle (güvenli varsayılanlar, çalışan ayar ekranları);
 - Medula ve İTS bağlantısını güçlendir;
 - arayüzü (masaüstü ve telefon) gözle kontrol et, kusurları düzelt;
-- rakip programlar (Botanik, Eczanem, Farmakom) ve açık kaynak eczane projelerinden eksik ya da işe yarar fikirleri araştır, uygun olanları ekle.
+- başka eczane programları ve açık kaynak eczane projelerinden eksik ya da işe yarar fikirleri araştır, uygun olanları ekle.
 - Eczane Etiket programına da bak: arayüzü çalıştırıp ekran görüntüsüyle kontrol et, hataları düzelt, işe yarar özellik ekle. Python testleri: `xvfb-run -a python -m pytest -q` (Tkinter gerekir). `baslat.bat` yalnızca Windows'ta çalışır; burada denenemez, bunu raporda söyle.
 
 "Hata yapma": her değişikliği test et, doğrulamadan "çalışıyor" deme.
@@ -65,6 +65,8 @@ Bulacak bir şey yoksa uydurma: "bu turda sorun bulmadım" de.
 - Karekodlu satış stoğa iade edilirken kutuların karekodu okutulur. Karekod okunmuyorsa (yırtık, silik) iade nedeni yazılarak okutmadan geçilebilir; iade kaydında "[Karekod okunmadı]" notu kalır.
 - İlaç bitiş hatırlatması (hazır metin dahil) SMS ve e-posta ile yalnızca ileti izni vermiş müşteriye gider. WhatsApp iletisini eczacı kendi telefonundan gönderir; izin şartı aranmaz.
 - Eski etiket programı Python 3.11 ve üstünü ister; Python 3.10 desteklenmez (Pillow güvenlik açıkları).
+- Renk ve tema (9 Aralık 2026): web paneli ve telefon uygulamasında renk ve tema değiştirilebilir; v15 görünümü kalır. Okunurluk (kontrast) testleri her zaman geçmeli.
+- Rakip ürün adları (9 Aralık 2026): başka firmaların ürün adları kodda, yorumlarda, testlerde ve belgelerde kullanılmaz; yerine nötr adlar yazılır ("banko tahtası", "4 bölmeli doz çizelgesi", "durum şeridi", "eski eczane programı").
 
 ## 7. Açık sorular (eczacının kararı)
 

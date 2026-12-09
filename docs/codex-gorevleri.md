@@ -41,7 +41,7 @@ Bu rapor, projenin mevcut durumunu inceleyip (web paneli, iOS uygulaması, sunuc
 
 | # | Görev | Öncelik | Tahmini büyüklük | Neden |
 |---|---|---|---|---|
-| 1 | Büyük katalog performansı (sayfalama, sunucu tarafı arama) | **P0** | Orta-Büyük | Botanik'ten 20–50 bin ürün aktarılınca 10 ekran tüm listeyi çekiyor |
+| 1 | Büyük katalog performansı (sayfalama, sunucu tarafı arama) | **P0** | Orta-Büyük | Başka bir programdan 20–50 bin ürün aktarılınca 10 ekran tüm listeyi çekiyor |
 | 2 | Yedeği gerçekten geri yükleyerek doğrulama | **P0** | Küçük | Yedek "var" ama "açılıyor mu" bilinmiyor |
 | 3 | Güvenlik sertleştirme (CSP, genel hız sınırı, oturum/cihaz yönetimi, yöneticiye 2FA zorunluluğu) | **P0** | Orta | Sağlık verisi işleniyor |
 | 4 | KVKK araçları (açık rıza, veri dışa aktarma, anonimleştirme, saklama süresi) | **P0** | Orta | Özel nitelikli kişisel veri |
@@ -52,7 +52,7 @@ Bu rapor, projenin mevcut durumunu inceleyip (web paneli, iOS uygulaması, sunuc
 | 9 | Depo (B2B) sipariş/fiyat adaptör altyapısı | P1 | Orta | Sipariş şu an e-posta/CSV |
 | 10 | Şubeler arası stok dengeleme önerisi | P1 | Küçük | Bir şubede biten ürün diğerinde fazla |
 | 11 | SKT önerisinden tek tıkla kampanya + raf etiketi | P1 | Küçük | Öneri var, uygulaması elle |
-| 12 | Veri taşıma: eşleştirme profilleri (Botanik vb. şablonlar) | P1 | Küçük | Her aktarımda sütunları tekrar seçmek |
+| 12 | Veri taşıma: eşleştirme profilleri (eski program şablonları) | P1 | Küçük | Her aktarımda sütunları tekrar seçmek |
 | 13 | Uçtan uca (Playwright) testleri CI'a | P2 | Orta | Arayüz kırılmalarını yakalamak |
 | 14 | Web panelini çok dilli yapma (EN) | P2 | Orta | Mobil zaten çok dilli |
 | 15 | Hasta self-servis bağlantısı (ilaç isteği / "geldi mi?") | P2 | Orta | İstek defteri hastadan doğrudan dolsun |
@@ -203,7 +203,7 @@ Bu rapor, projenin mevcut durumunu inceleyip (web paneli, iOS uygulaması, sunuc
 ### Görev 12 — Veri taşıma eşleştirme profilleri (P1)
 
 - `server/veriTasima.js`: kullanıcının yaptığı sütun eşleşmesini "profil" olarak kaydet (başlık imzası → eşleşme). Aynı başlıklara sahip dosya gelince profil otomatik uygulanır.
-- Botanik, Farmakom vb. için **örnek** profiller: gerçek dışa aktarma dosyalarının başlıkları bilinmeden uydurma; kullanıcıdan gelen ilk gerçek dosyayla oluşturulacak şekilde "profili kaydet" düğmesi yeterli.
+- Eski eczane programları için **örnek** profiller: gerçek dışa aktarma dosyalarının başlıkları bilinmeden uydurma; kullanıcıdan gelen ilk gerçek dosyayla oluşturulacak şekilde "profili kaydet" düğmesi yeterli.
 - Büyük dosyalar (100 bin satır) için içe aktarmayı 2.000'lik partilerle yap, ilerleme çubuğu göster (şu an tek istek).
 
 ---
@@ -268,7 +268,7 @@ Bu rapor, projenin mevcut durumunu inceleyip (web paneli, iOS uygulaması, sunuc
 
 ## 3. Bilinen sınırlar / doğrulanmamış noktalar (geliştirirken dikkat)
 
-- **Veri taşıma** gerçek bir Botanik dışa aktarma dosyasıyla denenmedi; yalnızca LibreOffice ile üretilmiş `.xls`, DOS-857 `.dbf`, Windows-1254 `.csv` ve SQL dökümüyle test edildi. SQL Server `.bak`, Access `.mdb`, Firebird `.fdb` doğrudan okunamaz.
+- **Veri taşıma** başka bir eczane programının gerçek dışa aktarma dosyasıyla denenmedi; yalnızca LibreOffice ile üretilmiş `.xls`, DOS-857 `.dbf`, Windows-1254 `.csv` ve SQL dökümüyle test edildi. SQL Server `.bak`, Access `.mdb`, Firebird `.fdb` doğrudan okunamaz.
 - **Sesli asistan**: iOS uygulama içi tarayıcıda (WKWebView) konuşma tanıma API'si büyük olasılıkla yok; şu an klavye dikte tuşuna yönlendiriyor. Gerçek çözüm için Capacitor konuşma tanıma eklentisi (Capacitor 9 uyumluluğu kontrol edilmeli) — Görev 5/6 ile birlikte ele alınabilir.
 - **Ürün bilgileri (kullanım rehberi)**: Parol, Voltaren Emulgel, Talcid için örnek içerik elle yazıldı; yapay zekayla üretilenler dahil hepsi eczacı onayından geçmeli. "Eczacı onayladı" bayrağı ve onaysızları listeleyen ekran eklenebilir (küçük iş).
 - **Fatura okuma** gerçek yapay zeka anahtarıyla uçtan uca denenmedi (testler sahte okuyucu ile).

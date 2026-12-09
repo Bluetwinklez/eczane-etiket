@@ -1,4 +1,4 @@
-// Baska eczane programlarindan (Botanik, Farmakom vb.) alinan disa aktarma / yedek dosyalarini
+// Baska eczane programlarindan alinan disa aktarma / yedek dosyalarini
 // tablo listesine cevirir: [{ kaynak, basliklar, satirlar }]. Desteklenen bicimler:
 // .xlsx, eski .xls (BIFF8), HTML/metin olarak kaydedilmis .xls, .csv/.txt, .dbf (dBase/FoxPro),
 // SQLite yedekleri (.db/.sqlite), SQL dokumleri (INSERT INTO ...), .json ve bunlari iceren .zip.

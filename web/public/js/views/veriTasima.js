@@ -333,13 +333,13 @@
       if (!durum.alanlar) durum.alanlar = (await Api.get('/api/veri-tasima/alanlar')).alanlar;
       container.innerHTML = `
         <div class="card" style="margin-bottom:12px;border-left:4px solid var(--btn-bg)">
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:240px"><b>🔎 Bu bilgisayardaki eczane programından otomatik al</b><div class="form-ipucu">Botanik, Eczanem, Farmakom gibi programların klasörlerini, SQL Server ve Access veritabanlarını bulur; ürün, stok, hasta ve depo tablolarını kendisi seçip eşleştirir. Eski programdaki verilere dokunmaz, yalnızca okur. Eczam'ın eczane bilgisayarında çalışıyor olması gerekir.</div></div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:240px"><b>🔎 Bu bilgisayardaki eczane programından otomatik al</b><div class="form-ipucu">Bilgisayardaki eski eczane programlarının klasörlerini, SQL Server ve Access veritabanlarını bulur; ürün, stok, hasta ve depo tablolarını kendisi seçip eşleştirir. Eski programdaki verilere dokunmaz, yalnızca okur. Eczam'ın eczane bilgisayarında çalışıyor olması gerekir.</div></div>
           <button id="vt-yerel-tara">Bilgisayarı tara</button></div>
           <div id="vt-yerel"></div>
         </div>
         <div class="card" style="margin-bottom:12px">
           <h3 style="margin-top:0">…ya da dosya yükleyin</h3>
-          <p>Botanik, Farmakom ve benzeri eczane programlarından ya da Excel listelerinizden <b>ürün/stok</b>, <b>müşteri/hasta (veresiye bakiyesiyle)</b> ve <b>tedarikçi/depo (borç bakiyesiyle)</b> bilgilerini tekrar yazmadan aktarın. Dosyanın türü ve sütunları otomatik tanınır; aynı kayıt barkod, TC, telefon, vergi no ya da adla eşleşir, tekrar aktarımda kopya oluşmaz.</p>
+          <p>Eski eczane programınızdan ya da Excel listelerinizden <b>ürün/stok</b>, <b>müşteri/hasta (veresiye bakiyesiyle)</b> ve <b>tedarikçi/depo (borç bakiyesiyle)</b> bilgilerini tekrar yazmadan aktarın. Dosyanın türü ve sütunları otomatik tanınır; aynı kayıt barkod, TC, telefon, vergi no ya da adla eşleşir, tekrar aktarımda kopya oluşmaz.</p>
           <label class="vt-birak" id="vt-birak">
             <input type="file" id="vt-dosya" multiple hidden accept=".xlsx,.xlsm,.xls,.csv,.txt,.dbf,.zip,.json,.sql,.db,.sqlite,.s3db,.htm,.html" />
             <b>📂 Dosyaları buraya sürükleyin ya da tıklayıp seçin</b>

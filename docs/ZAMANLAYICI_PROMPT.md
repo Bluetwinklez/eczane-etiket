@@ -14,7 +14,7 @@ Aşağıdaki metin zamanlayıcının her turda çalıştırdığı komutun aynı
 FIRST: `git fetch origin main` and read `docs/CALISMA_TALIMATI.md` at FETCH_HEAD. It is the owner's instruction file (goals, how to work, how to ship, fixed rules, report format, decisions, open questions) and it wins over anything below if they disagree. Follow it.
 
 Owner rules from chat (always apply):
-- The vivid themes and new look are ONLY for the label program. Never change the look, colours or theme of the Eczam web panel or the phone app (`web/public/css`, `tema-mavi.css`, `cam.css`, mobile CSS). Fixing a broken layout there is fine; restyling is not. New web screens use the existing classes (`card`, `badge`, `dugme`, `secondary`, `form-grid`, `tablo-kaydir`, `kpi-satir`) and theme variables only. Note: `tema-mavi.css` gives every `button` without `.secondary` a pill radius; a button that wraps an image or a card must carry `secondary`.
+- Colours and themes of the web panel and phone app may be changed (owner decision, 9 Dec 2026; the v15 look stays). Contrast tests must always pass. Note: `tema-mavi.css` gives every `button` without `.secondary` a pill radius; a button that wraps an image or a card must carry `secondary`.
 - No subscription, payment, licence, credit or trial screens anywhere, now or later. The program is installed and works without limits. Default login: admin / admin123, changed at first login.
 - This session cannot create GitHub releases or tags (refused by design; do not work around it). The owner publishes releases from the GitHub page. When a release is worth publishing, say so in "Senden beklenen" with the exact tag (the label program `__version__`, e.g. v1.14.3) and the steps.
 
