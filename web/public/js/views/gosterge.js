@@ -15,6 +15,12 @@
     return Object.hasOwn(rota, tus) ? rota[tus] : null;
   }
 
+  // Ana sayfada secili satis: F10 ve "Kullanim etiketi" dugmesi bu satisin etiket penceresini acar
+  let seciliSatisId = null;
+  const etiketAc = (id) => {
+    if (id && typeof window.KullanimEtiketleriAc === 'function') window.KullanimEtiketleriAc(id);
+  };
+
   let globalBaglandi = false;
   function globalKisayollariBagla() {
     if (globalBaglandi) return;
@@ -29,6 +35,12 @@
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !anaSayfadaMi()) return;
       const tag = (e.target && e.target.tagName) || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'F10') {
+        if (!seciliSatisId || document.querySelector('.modal-backdrop, .modal')) return;
+        e.preventDefault();
+        etiketAc(seciliSatisId);
+        return;
+      }
       const rota = kisayolRotasi(e.key);
       if (!rota) return;
       e.preventDefault();
@@ -115,6 +127,7 @@
 
   async function render(container) {
     globalKisayollariBagla();
+    seciliSatisId = null;
     container.innerHTML = '<div class="gst gst-yukleniyor"><div class="gst-donen" role="status" aria-label="Yükleniyor"></div></div>';
 
     const bugun = new Date();
@@ -164,7 +177,7 @@
       const kalem = Number(s.kalem_sayisi) || 0;
       const odeme = ODEME[s.odeme_tipi] || s.odeme_tipi || '—';
       kartlar.push({
-        id: 'satis-' + s.id, sutun: 'gelen', satis: true,
+        id: 'satis-' + s.id, sutun: 'gelen', satis: true, satisId: s.id,
         tur: s.recete_no ? 'REÇETE' : 'SATIŞ',
         ad: s.musteri_adi || `Fiş #${s.id}`,
         adet: kalem,
@@ -324,7 +337,8 @@
         ${k.satis ? `<div class="v15-paybox">
           <div class="v15-pbr"><span>Ödeme</span><b>${esc(k.odeme)}</b></div>
           <div class="v15-pbnet"><span class="v15-pbnet-baslik">Tutar</span><strong class="mono">${UI.tl(k.tutar)}</strong></div>
-        </div>` : ''}
+        </div>
+        <button type="button" class="secondary v15-etiket-ac" data-satis="${k.satisId}">Kullanım etiketi <span class="v15-f12-k">F10</span></button>` : ''}
         ${altButonlar}`;
     };
 
@@ -389,6 +403,11 @@
                 ${yonetici ? '<button type="button" class="v15-fpill" data-filtre="emanet" aria-pressed="false">Emanet &amp; fatura</button>' : ''}
               </div>
             </div>
+            <form class="v15-hizli" id="v15-hizli" role="search" aria-label="Satışa ürün ekle">
+              <input id="v15-urun-ara" type="search" autocomplete="off" placeholder="+ Satışa ürün ekle: barkod ya da ürün adı" aria-label="Satışa eklenecek ürün: barkod ya da ürün adı" />
+              <div id="v15-urun-sonuc" class="v15-urun-sonuc" hidden></div>
+              <div id="v15-hizli-sepet" class="v15-hizli-sepet" aria-live="polite" hidden></div>
+            </form>
             <div class="v15-cols" id="v15-cols">${sutunCiz(aktifFiltre)}</div>
           </section>
 
@@ -423,7 +442,11 @@
     };
     const paneliCiz = () => {
       panel.innerHTML = mufettisHtml();
+      const k = kartlar.find((x) => x.id === seciliId);
+      seciliSatisId = k && k.satis ? k.satisId : null;
       panel.querySelector('.v15-ins-kapat').addEventListener('click', cekmeceKapat);
+      const etiketDugmesi = panel.querySelector('.v15-etiket-ac');
+      if (etiketDugmesi) etiketDugmesi.addEventListener('click', () => etiketAc(Number(etiketDugmesi.dataset.satis)));
     };
     paneliCiz();
     const escDinle = (e) => {
@@ -461,7 +484,126 @@
       });
     });
     kartlariBagla();
+    hizliSatisBagla(container);
   }
 
-  window.EczamGosterge = { render, sistemDurumu, kisayolRotasi, kamuOzeti, sogukOzeti };
+  // Ana sayfadan hizli satis hazirligi: urun barkod ya da adla bulunur, liste sessionStorage ile
+  // Satis ekranindaki sepete aktarilir. "Alinan" tutar girilince para ustu gercek toplamla hesaplanir.
+  const HIZLI_ANAHTAR = 'eczam-satisa-ekle';
+  const hizliListe = () => {
+    try {
+      const l = JSON.parse(sessionStorage.getItem(HIZLI_ANAHTAR) || '[]');
+      return Array.isArray(l) ? l.filter((u) => u && Number.isInteger(u.id)) : [];
+    } catch {
+      return [];
+    }
+  };
+  const hizliKaydet = (liste) => {
+    try {
+      if (liste.length) sessionStorage.setItem(HIZLI_ANAHTAR, JSON.stringify(liste));
+      else sessionStorage.removeItem(HIZLI_ANAHTAR);
+    } catch { /* Depolama yoksa liste yalnizca bu ekranda kalir */ }
+  };
+  const kurus = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  function hizliOzet(liste, alinan) {
+    const toplam = kurus(liste.reduce((t, u) => t + (Number(u.satis_fiyati) || 0) * (Number(u.adet) || 1), 0));
+    const al = Number(alinan);
+    if (!Number.isFinite(al) || al <= 0) return { toplam, paraUstu: null, eksik: null };
+    return al >= toplam ? { toplam, paraUstu: kurus(al - toplam), eksik: null } : { toplam, paraUstu: null, eksik: kurus(toplam - al) };
+  }
+
+  function hizliSatisBagla(container) {
+    const form = container.querySelector('#v15-hizli');
+    if (!form) return;
+    const girdi = form.querySelector('#v15-urun-ara');
+    const sonucKutu = form.querySelector('#v15-urun-sonuc');
+    const sepetKutu = form.querySelector('#v15-hizli-sepet');
+    let sonuclar = [];
+    let zamanlayici = null;
+    let istekNo = 0;
+    let alinan = '';
+
+    const sepetCiz = () => {
+      const liste = hizliListe();
+      sepetKutu.hidden = !liste.length;
+      if (!liste.length) return void (sepetKutu.innerHTML = '');
+      const o = hizliOzet(liste, alinan);
+      sepetKutu.innerHTML = `
+        <ul class="v15-hizli-liste">${liste.map((u, i) => `<li><span>${esc(u.ad)}${u.adet > 1 ? ` × ${u.adet}` : ''}</span><span class="mono">${UI.tl(kurus(u.satis_fiyati * (u.adet || 1)))}</span>
+          <button type="button" class="secondary v15-hizli-sil" data-sil="${i}" aria-label="${esc(u.ad)} listeden çıkar">✕</button></li>`).join('')}</ul>
+        <div class="v15-hizli-alt">
+          <span>Toplam: <b class="mono" id="v15-hizli-toplam">${UI.tl(o.toplam)}</b></span>
+          <label>Alınan: <input id="v15-hizli-alinan" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(alinan)}" /> ₺</label>
+          <span id="v15-hizli-ustu">${o.paraUstu != null ? `Para üstü: <b class="mono">${UI.tl(o.paraUstu)}</b>` : o.eksik != null ? `Eksik: <b class="mono v15-kritik">${UI.tl(o.eksik)}</b>` : ''}</span>
+          <a class="v15-f12 v15-hizli-git" href="#satis">Satışa aktar <span class="v15-f12-k">F2</span></a>
+        </div>`;
+      sepetKutu.querySelectorAll('[data-sil]').forEach((b) => b.addEventListener('click', () => {
+        const l = hizliListe();
+        l.splice(Number(b.dataset.sil), 1);
+        hizliKaydet(l);
+        sepetCiz();
+      }));
+      const alinanGirdi = sepetKutu.querySelector('#v15-hizli-alinan');
+      alinanGirdi.addEventListener('input', () => {
+        alinan = alinanGirdi.value;
+        const y = hizliOzet(hizliListe(), alinan);
+        sepetKutu.querySelector('#v15-hizli-ustu').innerHTML = y.paraUstu != null ? `Para üstü: <b class="mono">${UI.tl(y.paraUstu)}</b>`
+          : y.eksik != null ? `Eksik: <b class="mono v15-kritik">${UI.tl(y.eksik)}</b>` : '';
+      });
+    };
+
+    const ekle = (u) => {
+      if (!u) return;
+      if (!(Number(u.stok) > 0)) return UI.toast(`${u.ad}: stokta yok`, 'error');
+      const l = hizliListe();
+      const var_ = l.find((x) => x.id === u.id);
+      if (var_) var_.adet = Math.min(Number(u.stok), (var_.adet || 1) + 1);
+      else l.push({ id: u.id, ad: u.ad, satis_fiyati: Number(u.satis_fiyati) || 0, stok: Number(u.stok) || 0, receteli: u.receteli, recete_turu: u.recete_turu || null, urun_tipi: u.urun_tipi || 'ilac', adet: 1 });
+      hizliKaydet(l);
+      girdi.value = '';
+      sonucKutu.hidden = true;
+      sonuclar = [];
+      sepetCiz();
+      girdi.focus();
+    };
+
+    const ara = async () => {
+      const q = girdi.value.trim();
+      const no = ++istekNo;
+      if (q.length < 2) {
+        sonucKutu.hidden = true;
+        return;
+      }
+      const satirlar = await Api.get('/api/ilaclar?q=' + encodeURIComponent(q) + '&limit=6').catch(() => []);
+      if (no !== istekNo) return; // eski yanit yeni aramanin ustune yazmasin
+      sonuclar = Array.isArray(satirlar) ? satirlar : [];
+      sonucKutu.hidden = false;
+      sonucKutu.innerHTML = sonuclar.length
+        ? sonuclar.map((u, i) => `<button type="button" class="secondary v15-urun" data-i="${i}"><span>${esc(u.ad)}</span><span class="mono">${UI.tl(u.satis_fiyati)} · stok ${esc(u.stok)}</span></button>`).join('')
+        : '<div class="v15-urun-yok">Ürün bulunamadı</div>';
+      sonucKutu.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => ekle(sonuclar[Number(b.dataset.i)])));
+    };
+
+    girdi.addEventListener('input', () => {
+      clearTimeout(zamanlayici);
+      zamanlayici = setTimeout(ara, 250);
+    });
+    // Enter (barkod okuyucu da Enter gonderir) arama kutusunda yakalanir: formda "Alinan" kutusu da olunca
+    // tarayici formu kendiliginden gondermez
+    form.addEventListener('submit', (e) => e.preventDefault());
+    girdi.addEventListener('keydown', async (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      clearTimeout(zamanlayici);
+      await ara();
+      const q = girdi.value.trim();
+      // Barkod okutuldu ya da tek sonuc: dogrudan eklenir
+      const tam = sonuclar.find((u) => u.barkod && u.barkod === q);
+      if (tam) ekle(tam);
+      else if (sonuclar.length === 1) ekle(sonuclar[0]);
+    });
+    sepetCiz();
+  }
+
+  window.EczamGosterge = { render, sistemDurumu, kisayolRotasi, kamuOzeti, sogukOzeti, hizliOzet };
 })();
