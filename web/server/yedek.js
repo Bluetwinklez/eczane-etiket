@@ -93,6 +93,9 @@ const TABLO_SIRASI = [
   'hediye_ceki_hareketleri',
   'sigorta_kurumlari',
   'sigorta_tahsilatlari',
+  'banka_hesaplari',
+  'banka_hareketleri',
+  'uts_bildirimleri',
 ];
 
 // Yedege giren ayarlar: yalnizca isletme tercihleri. Oturum anahtari, ekran anahtarlari, baglanti

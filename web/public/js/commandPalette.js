@@ -25,6 +25,8 @@
     { key: 'analiz', etiket: 'Satış Analizi & Hedef', ikon: '🎯' },
     { key: 'kasa-kapanisi', etiket: 'Kasa Kapanışı', ikon: '💰' },
     { key: 'hediye-cekleri', etiket: 'Hediye Çekleri', ikon: '🎁' },
+    { key: 'banka-mutabakati', etiket: 'Banka Mutabakatı', ikon: '🏦', roller: ['admin', 'eczaci'] },
+    { key: 'uts', etiket: 'ÜTS Bildirim Defteri (medikal ürün)', ikon: '🩺', roller: ['admin', 'eczaci'] },
     { key: 'ozel-sigorta', etiket: 'Özel Sigorta', ikon: '🛡️', roller: ['admin', 'eczaci'] },
     { key: 'destek', etiket: 'Destek / Hata Bildir', ikon: '🛟' },
     { key: 'ilac-karti', etiket: 'İlaç Kartı', ikon: '💊' },

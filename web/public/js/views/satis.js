@@ -506,6 +506,9 @@
         Api.get('/api/ozel-sigorta/kurumlar').catch(() => []),
         Api.get('/api/ayarlar/doviz-kurlari').then((d) => d.kurlar || {}).catch(() => ({}))
       ]);
+      // Bu arada baska sayfaya gecildiyse (or. satis sonrasi yeniden cizim) eski kasa ekrani cizilmez:
+      // asagidaki document.getElementById cagrilari yeni sayfada bos doner
+      if (!container.isConnected) return;
       const dovizler = Object.keys(dovizKurlari).filter((c) => dovizKurlari[c]);
 
       container.innerHTML = `

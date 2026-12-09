@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.21]
+
+- **Kargo etiketi (yeni, etiket programı):** Dosya → "Kargo Etiketi…" (komut aramasında da var). Gönderen (eczane adı, adres, telefon; adres bir sonraki sefer için hatırlanır), alıcı (ad, adres, ilçe, il, telefon), paket sayısı, "Soğuk zincir +2/+8 °C" ve "Kırılır" uyarıları, not. 10x15 cm termal ya da A4'e (kesip yapıştırmak için) basılır; gönderi no Code 128 barkodla yazılır, paket sayısı kadar sayfa çıkar (Paket 1/3, 2/3…). Telefonlar 0 5XX XXX XX XX biçimine getirilir. Alıcı adı formdaki hastadan gelir. Kargo firmasının barkodunun yerine geçmez.
+- **Eczam web paneli (kurulumla gelir):**
+  - **Banka mutabakatı (yeni):** Rapor → "Banka Mutabakatı". Banka hesabı eklenir, internet bankacılığından indirilen ekstre (CSV/TXT) yüklenir. Okuyucu ";", "," ve sekme ayıracını, "Tarih/Tutar" ya da "Borç/Alacak" sütunlarını, 1.234,56 ve 1,234.56 sayı biçimlerini ve Türkçe karakterli (Windows-1254) dosyaları tanır. Aynı dosya tekrar yüklenince kayıt çoğalmaz. Tutarı ve tarihi (±5 gün) tek bir kayıtla tutan hareket kendiliğinden eşleşir. Adaylar: girişte POS günü (banka %5'e kadar komisyon kesmiş olabilir; fark notta yazar), özel sigorta ödemesi, alınan çek/senet; çıkışta tedarikçi ödemesi (havale/kart), gider, verilen çek/senet. Karşılığı olmayan hareket (banka masrafı, faiz) açıklama yazılarak kapatılır; eşleşme geri alınabilir.
+  - **ÜTS bildirim defteri (yeni):** Müşteri & Eczacılık → "ÜTS Defteri". Ürün tipi "Medikal Ürün" olan ürünlerin satışları bekleyen olarak listelenir; iade edilen adet düşer. Liste CSV olarak alınır (ürün no, lot/seri, adet, alıcı TC). ÜTS'de bildirim yapıldıktan sonra satır lot ya da seri no ile "bildirildi" ya da "gerekmez" olarak işaretlenir. Program ÜTS'ye kendisi bağlanmaz.
+  - **Kasa:** satış tamamlanınca kasa ekranı yeniden çizilirken hemen başka sayfaya geçilirse eski ekranın kodu yeni sayfada hata veriyordu ("innerHTML" hatası); artık sayfadan çıkıldıysa çizim durur.
+
 ## [1.14.20]
 
 Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.

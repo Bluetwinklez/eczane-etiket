@@ -1409,6 +1409,53 @@ sutunEkleGerekirse('iadeler', 'sigorta_tutari', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('satislar', 'doviz_cinsi', 'TEXT');
 sutunEkleGerekirse('satislar', 'doviz_tutari', 'REAL');
 sutunEkleGerekirse('satislar', 'doviz_kuru', 'REAL');
+// Banka mutabakati: ekstre hareketleri ice aktarilir, programdaki kayitlarla (POS gunu, tedarikci odemesi,
+// gider, cek/senet, ozel sigorta tahsilati) eslestirilir ya da aciklama yazilip kapatilir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS banka_hesaplari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    ad TEXT NOT NULL,
+    iban TEXT,
+    aktif INTEGER NOT NULL DEFAULT 1,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS banka_hareketleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    hesap_id INTEGER NOT NULL REFERENCES banka_hesaplari(id) ON DELETE CASCADE,
+    tarih TEXT NOT NULL,
+    aciklama TEXT,
+    tutar REAL NOT NULL,
+    bakiye REAL,
+    referans TEXT,
+    anahtar TEXT NOT NULL,
+    durum TEXT NOT NULL DEFAULT 'bekliyor' CHECK (durum IN ('bekliyor', 'eslesti', 'aciklandi')),
+    eslesme_tip TEXT,
+    eslesme_ref TEXT,
+    eslesme_notu TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (hesap_id, anahtar)
+  );
+  CREATE INDEX IF NOT EXISTS idx_banka_hareketleri_hesap ON banka_hareketleri (hesap_id, tarih);
+`);
+// UTS (Urun Takip Sistemi) bildirim defteri: medikal urun satislari tuketiciye verme bildirimi icin izlenir.
+// Bildirim ÜTS'ye bu programdan canli yapilmaz; satir bildirildi/gerekmez olarak isaretlenir, lot/seri yazilir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS uts_bildirimleri (
+    satis_kalem_id INTEGER PRIMARY KEY REFERENCES satis_kalemleri(id) ON DELETE CASCADE,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    durum TEXT NOT NULL CHECK (durum IN ('bildirildi', 'gerekmez')),
+    lot TEXT,
+    seri TEXT,
+    uts_no TEXT,
+    notlar TEXT,
+    bildirim_tarihi TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
 db.exec(`
   CREATE TABLE IF NOT EXISTS katalog_degisiklikleri (
     sira INTEGER PRIMARY KEY AUTOINCREMENT,
