@@ -450,3 +450,9 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 .ai-mikrofon.dinliyor { background: #e5484d; animation: mik-nabiz 1s ease-in-out infinite; }
 @keyframes mik-nabiz { 50% { box-shadow: 0 0 0 10px rgba(229, 72, 77, 0.2); } }
 @media (prefers-reduced-motion: reduce) { .ai-mikrofon.dinliyor { animation: none; } }
+/* Telefon eslestirme (sifresiz giris) */
+.eslesme { display: flex; flex-direction: column; gap: 10px; }
+.eslesme-baslik { font-family: var(--font-baslik); font-size: 20px; font-weight: 700; margin: 0; }
+.eslesme-kod { font-family: var(--font-baslik); font-size: 40px; font-weight: 800; letter-spacing: 4px; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.eslesme-bekle { opacity: .8; }
+.eslesme-gecis { background: none; border: 0; color: inherit; text-decoration: underline; font: inherit; padding: 8px 0; cursor: pointer; align-self: flex-start; }

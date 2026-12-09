@@ -70,3 +70,43 @@ test('iPhone görünümünde PDF fatura eklenir; listede küçük resim, dokunun
   await expect(page.getByText('PDF açılamadı')).toBeVisible();
   expect(hatalar).toEqual([]);
 });
+
+test('telefon şifresiz bağlanır: kod gösterir, bilgisayarda "İzin ver" denince açılır; demo hesabı yok', async ({ page, browser, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await page.goto(eczam.base + '/mobil/');
+  const kod = page.locator('.eslesme-kod');
+  await expect(kod).toHaveText(/^\d{3} \d{3}$/);
+  await expect(page.locator('#giris-form')).toBeHidden();
+  await expect(page.locator('#demo-gir')).toHaveCount(0);
+  const telefondaki = (await kod.textContent()).trim();
+
+  const pc = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'tr-TR' });
+  const pcSayfa = await pc.newPage();
+  await girisYap(pcSayfa.request, eczam);
+  await pcSayfa.goto(eczam.base + '/#anasayfa');
+  const pencere = pcSayfa.locator('.modal', { hasText: 'Telefon bağlanmak istiyor' });
+  await expect(pencere).toBeVisible({ timeout: 10000 });
+  await expect(pencere.locator('.eslesme-pc-kod')).toHaveText(telefondaki);
+  await pencere.getByRole('button', { name: 'İzin ver' }).click();
+
+  // Telefon sifre sormadan ozet ekranina gecer
+  await expect(page.locator('#giris-form')).toHaveCount(0, { timeout: 10000 });
+  await expect(page).toHaveURL(/#\/ozet/);
+  // Oturum kapansa da (cerez silinir) telefon anahtariyla yeniden kendisi girer
+  await page.context().clearCookies();
+  await page.goto(eczam.base + '/mobil/#/ozet');
+  await expect(page).toHaveURL(/#\/ozet/, { timeout: 10000 });
+  await expect(page.locator('.eslesme-kod')).toHaveCount(0);
+
+  // Bagli telefon "Acik oturumlarim"da gorunur ve kaldirilabilir
+  await pcSayfa.evaluate(() => globalThis.document.getElementById('oturumlar-btn').click());
+  const oturumlar = pcSayfa.locator('.modal', { hasText: 'Bağlı telefonlar' });
+  await expect(oturumlar).toContainText('iPhone');
+  pcSayfa.once('dialog', (d) => d.accept());
+  await oturumlar.getByRole('button', { name: 'Kaldır' }).click();
+  await expect(oturumlar.getByRole('button', { name: 'Kaldır' })).toHaveCount(0);
+  expect(eczam.veritabani.prepare("SELECT COUNT(*) AS c FROM mobil_cihazlar WHERE durum = 'onaylandi'").get().c).toBe(0);
+  await pc.close();
+  expect(hatalar).toEqual([]);
+});

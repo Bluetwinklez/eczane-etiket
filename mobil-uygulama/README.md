@@ -17,7 +17,7 @@ npm run ios:ac
 
 ## Connecting
 
-TestFlight mode (`ECZAM_MOBIL_ACILIS=demo npm run senkron`) opens the public demo directly, without discovery or address entry. The `?demo=1` launch automatically signs into the public sample account only when the server advertises demo mode. Internet is required; each demo browser session receives a separate sample database. Saved pharmacy addresses are preserved. Profile → change server (`?degistir=1`) still opens the connection tools. Regular builds use `ECZAM_MOBIL_ACILIS=eczane` by default and open the saved pharmacy or discover servers. The TestFlight workflow explicitly selects demo mode.
+The app has no demo mode: it always looks for the pharmacy's own Eczam computer on the local network (a saved address of the old public demo server is cleared). On first launch the phone pairs itself: it shows a 6-digit code, the person signed in on the pharmacy computer presses "İzin ver" in the "Telefon bağlanmak istiyor" window, and the phone opens with that account without a password. Paired phones are listed (and removable) under "Açık oturumlarım" on the computer; changing the password or closing all sessions unpairs them.
 
 On first launch the shell looks for an Eczam server on common private network ranges at port 3000 using `/api/health`. It saves a discovered server address and loads its `/mobil/` page. You can enter an address manually, including when discovery cannot find the server. An unreachable saved local address triggers rediscovery.
 

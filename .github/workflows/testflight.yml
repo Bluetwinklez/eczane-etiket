@@ -76,7 +76,7 @@ jobs:
           cd mobil-uygulama
           npm ci
           npm test
-          ECZAM_MOBIL_ACILIS=demo npm run senkron
+          npm run senkron
 
       - name: Dağıtım sertifikasını kur
         env:

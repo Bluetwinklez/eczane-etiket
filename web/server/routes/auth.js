@@ -4,6 +4,7 @@ const { login, oturumYanit, yoneticiIkiAdimZorunlu, requireOturum, requireLogin,
 const sinirlayici = require('../girisSinirlayici');
 const { demoHesabiMi } = require('../demo');
 const T = require('../totp');
+const eslesme = require('../mobilEslesme');
 
 const router = express.Router();
 
@@ -140,6 +141,30 @@ router.post('/hesabi-sil', requireLogin, (req, res, next) => {
     if (err) return next(err);
     res.clearCookie('eczanem.sid');
     res.status(204).end();
+  });
+});
+
+// Eslesmis telefon sifre sormadan girer (bkz. server/mobilEslesme.js). Normal, 8 saatlik bir oturum acilir;
+// hassas islemler (sifre isteyen uclar) yine sifre ister.
+router.post('/cihaz-giris', (req, res) => {
+  const durum = eslesme.anahtarDurumu((req.body || {}).anahtar);
+  if (durum.bekliyor) return res.status(202).json({ bekliyor: true, kod: durum.kod });
+  if (durum.reddedildi) return res.status(403).json({ error: 'Bu telefon bilgisayarda reddedildi', kod: 'CIHAZ_REDDEDILDI' });
+  if (durum.yok) return res.status(401).json({ error: 'Bu telefon eşleşmemiş', kod: 'CIHAZ_YOK' });
+  const user = db.prepare('SELECT * FROM kullanicilar WHERE id = ?').get(durum.cihaz.kullanici_id);
+  if (!user || !user.aktif) return res.status(401).json({ error: 'Hesap kapalı', kod: 'CIHAZ_YOK' });
+  if (user.sifre_degistirilmeli || (yoneticiIkiAdimZorunlu(user) && !user.totp_aktif)) {
+    return res.status(403).json({ error: 'Önce bilgisayarda giriş yapıp hesap kurulumunu tamamlayın', kod: 'HESAP_KURULUMU' });
+  }
+  if (user.totp_aktif && yoneticiIkiAdimZorunlu(user) && !durum.cihaz.iki_adim) {
+    return res.status(403).json({ error: 'Bu telefonu iki adımlı doğrulamayla açılmış bir oturumdan onaylayın', kod: 'CIHAZ_YOK' });
+  }
+  req.session.regenerate((err) => {
+    if (err) return res.status(500).json({ error: 'Oturum oluşturulamadı' });
+    req.session.userId = user.id;
+    req.session.ikiAdimDogrulandi = Boolean(durum.cihaz.iki_adim);
+    req.session.oturumCihazi = { tarayici: (req.get('user-agent') || '').slice(0, 250), ip: req.ip, telefon: durum.cihaz.ad };
+    res.json(oturumYanit(user));
   });
 });
 

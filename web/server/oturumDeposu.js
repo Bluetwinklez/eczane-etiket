@@ -89,6 +89,9 @@ class SqliteOturumDeposu extends session.Store {
       if (kayit.sid === haricSid || (kod && kayit.kod !== kod)) continue;
       silinen += iptal.run(kayit.sid).changes;
     }
+    // Butun oturumlar kapatilinca (sifre degisti, hesap kapatildi, "tum oturumlari kapat") eslesmis telefonlar da
+    // yeniden onay ister: telefonun anahtari sifresiz giris sagladigi icin bir oturum gibi sayilir
+    if (!kod) require('./mobilEslesme').kullaniciCihazlariniSil(userId);
     return silinen;
   }
 }

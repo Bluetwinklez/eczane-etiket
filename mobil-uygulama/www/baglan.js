@@ -6,8 +6,6 @@
   const ANAHTAR = 'eczanem:sunucu';
   const PORT = 3000;
   const HTTPS_PORT = 3443;
-  // Derleme sırasında hazirla.js tarafından ayarlanır.
-  const DOGRUDAN_DEMO = false;
   // Turkiye'deki modemlerin yaygin yerel aglari; en yaygin olan once taranir
   const AGLAR = [
     '192.168.1', '192.168.0', '192.168.2', '192.168.3', '192.168.4', '192.168.5',
@@ -16,8 +14,8 @@
     // Telefon/bilgisayar paylasimli erisim noktalari (Android, Windows, iPhone)
     '192.168.43', '192.168.137', '172.20.10',
   ];
-  // Herkese acik demo sunucusu (ornek veriler); render.yaml ile kurulur
-  const DEMO_ADRES = 'https://eczam-demo.onrender.com';
+  // Eski surumlerdeki demo sunucusu: uygulama artik ona baglanmaz; kayitliysa silinir ve eczane aranir
+  const ESKI_DEMO = /^https:\/\/eczam-demo\.onrender\.com$/;
   const ESZAMANLI = 64;
   const YOKLAMA_MS = 1200;
 
@@ -35,7 +33,6 @@
   const tekrarDugme = $('#tekrar-ara');
   const elleDugme = $('#elle');
   const aciklama = $('#aciklama');
-  const demoDugme = $('#demo');
 
   const oku = () => {
     try {
@@ -159,7 +156,7 @@
   }
 
   // Testler için dışa açılır (tarayıcıda zararsız)
-  window.EczamBaglan = { adresiHazirla, yerelAdresMi, agAdresleri, agiTara, guvenliAday, AGLAR, DEMO_ADRES };
+  window.EczamBaglan = { adresiHazirla, yerelAdresMi, agAdresleri, agiTara, guvenliAday, AGLAR, ESKI_DEMO };
 
   function ac(adres) {
     window.location.replace(adres + '/mobil/');
@@ -191,7 +188,6 @@
     islem += 1;
     dugme.disabled = false;
     dugme.textContent = 'Bağlan';
-    demoDugme.disabled = false;
     return islem;
   }
   function elleGirisGoster(deger) {
@@ -267,28 +263,6 @@
 
   elleDugme.addEventListener('click', () => elleGirisGoster(''));
 
-  // Demo: adres yazmadan ornek verili sunucuya baglanir. Ucretsiz sunucu uykudaysa uyanmasi ~1 dk surer.
-  demoDugme.addEventListener('click', async () => {
-    const kimlik = yeniIslem();
-    hata('');
-    form.hidden = true;
-    bulunanlar.hidden = true;
-    tekrarDugme.hidden = true;
-    demoDugme.disabled = true;
-    arama.hidden = false;
-    elleDugme.hidden = false;
-    aramaMetin.textContent = 'Demo açılıyor…';
-    aramaAyrinti.textContent = 'Demo sunucusu uykudaysa açılması bir dakika kadar sürebilir.';
-    aramaCubuk.style.width = '100%';
-    const tamam = await yokla(DEMO_ADRES, 75000);
-    if (kimlik !== islem) return;
-    demoDugme.disabled = false;
-    if (tamam) return kaydetVeAc(DEMO_ADRES);
-    arama.hidden = true;
-    hata('Demo sunucusuna ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.');
-    tekrarDugme.hidden = false;
-    elleDugme.hidden = false;
-  });
   tekrarDugme.addEventListener('click', () => aramayiBaslat());
 
   form.addEventListener('submit', async (e) => {
@@ -310,14 +284,12 @@
   // Kayitli sunucu varsa dogrudan ac; "?degistir=1" ile adres ekrani gosterilir
   const parametre = new URLSearchParams(location.search);
   const hamKayit = oku();
-  const kayitli = hamKayit ? adresiHazirla(hamKayit).adres || '' : '';
+  let kayitli = hamKayit ? adresiHazirla(hamKayit).adres || '' : '';
+  if (ESKI_DEMO.test(kayitli)) kayitli = '';
   if (hamKayit && !kayitli) yaz('');
   if (parametre.get('degistir') === '1') {
     yaz('');
     aramayiBaslat();
-  } else if (DOGRUDAN_DEMO) {
-    // Do not overwrite the pharmacy address or wait for LAN/health checks.
-    window.location.replace(DEMO_ADRES + '/mobil/?demo=1');
   } else if (kayitli) {
     const kimlik = yeniIslem();
     elleDugme.hidden = false;
