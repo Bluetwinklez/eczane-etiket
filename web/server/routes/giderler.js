@@ -46,6 +46,8 @@ router.get('/', (req, res) => {
   res.json(db.prepare(sql).all(...params));
 });
 
+const { kilitliyseReddet } = require('../donemKilidi');
+
 router.post('/', (req, res) => {
   const { kategori, aciklama, tutar, tarih } = req.body;
   if (!KATEGORILER.includes(kategori)) {
@@ -62,6 +64,7 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'Açıklama en fazla 500 karakterlik metin olmalı' });
   }
 
+  if (kilitliyseReddet(res, tarih || yerelGun())) return;
   const info = db
     .prepare('INSERT INTO giderler (sube_id, kategori, aciklama, tutar, tarih) VALUES (?, ?, ?, ?, ?)')
     .run(req.user.sube_id, kategori, aciklama || null, tutarSayi, tarih || yerelGun());
@@ -88,6 +91,7 @@ router.put('/:id', (req, res) => {
     return res.status(400).json({ error: 'Açıklama en fazla 500 karakterlik metin olmalı' });
   }
 
+  if (kilitliyseReddet(res, mevcut.tarih, tarih || mevcut.tarih)) return;
   // Tarih gonderilmediyse ya da bos geldiyse eski tarih korunur (eskiden bos tarih kaydediliyor,
   // gider tarih suzgecli raporlardan dusuyordu)
   db.prepare('UPDATE giderler SET kategori=?, aciklama=?, tutar=?, tarih=? WHERE id=?').run(
@@ -103,6 +107,7 @@ router.put('/:id', (req, res) => {
 router.delete('/:id', (req, res) => {
   const mevcut = db.prepare('SELECT * FROM giderler WHERE id = ?').get(req.params.id);
   if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Gider bulunamadı' });
+  if (kilitliyseReddet(res, mevcut.tarih)) return;
   db.prepare('DELETE FROM giderler WHERE id = ?').run(req.params.id);
   res.status(204).end();
 });

@@ -451,6 +451,7 @@ router.post('/alis-iadesi', requireRole('admin', 'eczaci'), (req, res) => {
   if (!(tutar > 0) || tutar > 1e9) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
   const belgeTarihi = req.body.belge_tarihi || yerelBugun();
   if (!TARIH.test(belgeTarihi)) return res.status(400).json({ error: 'Belge tarihi geçersiz' });
+  if (require('../donemKilidi').kilitliyseReddet(res, belgeTarihi)) return;
   const info = db
     .prepare(
       `INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, odeme_sekli, aciklama, kullanici_id)

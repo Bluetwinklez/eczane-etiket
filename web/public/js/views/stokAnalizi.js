@@ -132,11 +132,18 @@
     else urunTablosu(kok);
   }
 
+  let yuklemeNo = 0;
   async function yukle(kok) {
+    const no = ++yuklemeNo;
     kok.querySelector('#sa-icerik').innerHTML = '<div class="empty-state">Hesaplanıyor…</div>';
+    let gelen;
     try {
-      d = await Api.get(`/api/stok-analizi?gun=${durum.gun}`);
+      gelen = await Api.get(`/api/stok-analizi?gun=${durum.gun}`);
+      // Donem bu arada yeniden degistiyse eski cevap yenisinin ustune cizilmez
+      if (no !== yuklemeNo) return;
+      d = gelen;
     } catch (err) {
+      if (no !== yuklemeNo) return;
       kok.querySelector('#sa-icerik').innerHTML = `<div class="empty-state">${esc(err.message)}</div>`;
       return;
     }
@@ -169,6 +176,10 @@
           durum.sekme = 'urun';
           ciz(container);
         } else if (b.dataset.sekme) {
+          // Bekleyen arama iptal edilir ama yazilan metin kaybolmaz: hemen uygulanir
+          clearTimeout(zaman);
+          const ara = container.querySelector('#sa-ara');
+          if (ara) durum.q = ara.value.trim();
           durum.sekme = b.dataset.sekme;
           ciz(container);
         } else if (b.dataset.sira) {
@@ -196,8 +207,11 @@
         clearTimeout(zaman);
         zaman = setTimeout(() => {
           durum.q = e.target.value.trim();
+          // Bu arada baska sekmeye gecildiyse urun tablosu o sekmenin ustune cizilmez
+          if (durum.sekme !== 'urun') return;
           urunTablosu(container);
           const ara = container.querySelector('#sa-ara');
+          if (!ara) return;
           ara.focus();
           ara.setSelectionRange(ara.value.length, ara.value.length);
         }, 250);

@@ -45,5 +45,18 @@ router.put('/', requireRole('admin'), (req, res) => {
   res.json(yeni);
 });
 
+
+// Donem kilidi: kilit tarihine kadarki giderler, tedarikci hareketleri, cek/senet ve alis faturalari degistirilemez
+const donemKilidi = require('../donemKilidi');
+router.get('/donem-kilidi', (req, res) => res.json({ tarih: donemKilidi.kilitTarihi() }));
+router.put('/donem-kilidi', requireRole('admin'), (req, res) => {
+  try {
+    res.json({ tarih: donemKilidi.kilitAyarla((req.body || {}).tarih ?? null) });
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    throw err;
+  }
+});
+
 module.exports = router;
 module.exports.isletmeAyarlari = isletmeAyarlari;

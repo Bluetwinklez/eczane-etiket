@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.18]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Dönem kilidi (yeni):** Muhasebe → "🔒 Dönem kilidi". Yönetici muhasebeciye teslim ettiği dönemi kilitler; seçilen güne kadar (o gün dahil) giderler, tedarikçi cari hareketleri, alış iadesi, çek/senet ve alış faturaları eklenemez, değiştirilemez, silinemez; açık dönemdeki kayıt da kilitli bir tarihe taşınamaz. Satış ve mal kabul bugüne yazıldığı için etkilenmez. En geç dünün tarihi kilitlenebilir; kilidi yalnızca yönetici kaldırır.
+  - **Stok Analizi:** arama kutusuna yazıp hemen "SKT takibi" ya da "Kategori / Tedarikçi" sekmesine geçince gecikmeli arama ürün listesini o sekmenin üstüne çiziyordu; düzeldi. Dönem hızlı değiştirilince eski dönemin geç gelen sonucu yenisinin üstüne yazılmıyor.
+
 ## [1.14.17]
 
 Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde düzeltme ve yenilikler var.
