@@ -77,6 +77,7 @@ Bulacak bir şey yoksa uydurma: "bu turda sorun bulmadım" de.
 
 Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. **Yeniden yapma.**
 
+- **1.14.26 (9 Aralık gece turu):** tam tarama (3 rol, bütün sayfalar), bozuk girdi taraması (224 uç, 2.912 istek, 5xx yok), etiket programı 6 temada. Düzeltilen: yeni profil "Güneş" yerine "Gündüz" teması; Sistem sayfası "v1.0.0" yerine gerçek sürüm. **Sürüm artırırken `web/package.json` ve `web/package-lock.json` da artırılır** (`tests/surum.test.js` denetler).
 - **1.14.25 (9 Aralık gece):** telefon şifresiz eşleştirme (`web/server/mobilEslesme.js`, `routes/mobilEslesme.js`, `POST /api/auth/cihaz-giris`, tablo `mobil_cihazlar`; bilgisayarda `js/telefonEslesme.js`), demo telefon uygulamasından kaldırıldı (eczacının isteği). Demo sunucusu (`render.yaml`, `server/demo.js`) web sitesi için duruyor; telefon ona bağlanmaz.
 - **1.14.24 (9 Aralık akşam turu):** tutar alanlarında bozuk girdi reddi (`web/server/girdi.js`), yüzen düğme sayfa sonunu örtmez, etiket programında "Medula Çekim" düğmesi ve koyu temada talimat kutuları okunur. agy'nin "Eczam v3" işi (`0a3ee8a`) ve v15 istemindeki bütün maddeler daha önce bitti (#215–#218, #232); yeniden yapma.
 - **Alış Faturaları, adım e (onaydan önce kontrol listesi):** #201. Satır toplamları, KDV oranı, aynı numaralı fatura, kataloga bağlanmayan ürün (ada göre öneri, tek tıkla bağlama), fiyat değişimi. Sunucu da denetler. Stoğa alınmış fatura düzenlenemez; "Stoğa al" pasif görünür (adım f'nin bir parçası).

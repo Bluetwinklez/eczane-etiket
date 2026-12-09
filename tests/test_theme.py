@@ -77,6 +77,10 @@ def test_canli_temalar_tanimli_ve_secicide_gorunur():
     assert set(theme.THEME_LABELS) == set(theme.THEMES), "her temanın seçicide bir adı var"
     # Varsayılan "Gündüz" teması (eczacının kararı, 9 Aralık 2026)
     assert theme.DEFAULT_THEME == "light"
+    from eczane_etiket import profiles
+
+    assert profiles.DEFAULT_PROFILE_THEME == theme.DEFAULT_THEME, "yeni profil varsayılan temayla (Gündüz) açılır"
+    assert profiles.Profile(id="x").theme == theme.DEFAULT_THEME
     assert theme.theme_key_for_label(theme.THEME_LABELS["sky"]) == "sky"
     assert theme.theme_key_for_label("bilinmeyen ad") == theme.DEFAULT_THEME
 

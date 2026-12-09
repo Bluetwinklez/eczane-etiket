@@ -46,7 +46,7 @@ def test_eski_surumden_kalan_eksik_alanli_profil_bozuk_sayilmaz(tmp_path, monkey
     monkeypatch.setattr(profiles, "PROFILES_FILE", dosya)
     yaz(dosya, {"active_id": "x", "profiles": [{"id": "x", "name": "Deva"}]})
     p = profiles.get_active_profile()
-    assert p["name"] == "Deva" and p["theme"] == "sun"
+    assert p["name"] == "Deva" and p["theme"] == profiles.DEFAULT_PROFILE_THEME
     assert not (tmp_path / "profiles.json.bozuk").exists()
 
 
