@@ -134,3 +134,35 @@ def test_turkce_buyuk_i_ile_eslesir():
     drugs = [{"name": "İBUFEN 400 MG"}, {"name": "IŞIKLI DENEME"}]
     assert prescription_parser.parse_prescription_text("ibufen 400 mg 2x1", drugs)[0].matched_drug["name"] == "İBUFEN 400 MG"
     assert prescription_parser.parse_prescription_text("işıklı deneme", drugs)[0].matched_drug["name"] == "IŞIKLI DENEME"
+
+
+def test_medula_baslik_satirlari_ilac_sayilmaz():
+    """'Doktor Adı Soyadı: …' eskiden ilaç sanılıp doktorun adıyla etiket taslağı çıkıyordu."""
+    metin = "\n".join([
+        "Doktor Adı Soyadı: Ali Veli",
+        "HEKİM ADI: ALİ VELİ",
+        "Uzm. Dr. Ali Veli",
+        "Hasta T.C. Kimlik No: 11111111111",
+        "Doğum Tarihi: 01.01.1990",
+        "Cinsiyet: Kadın",
+        "Reçete Türü: Normal",
+        "Branş: Dahiliye",
+        "Telefon: 05000000000",
+        "Adres: Örnek Mah.",
+        "Rapor No: 1",
+        "Tanılar: J00 Akut nazofarenjit",
+        "PAROL 500MG 20 TABLET - Günde 3x1",
+    ])
+    sonuc = prescription_parser.parse_prescription_text(metin, DRUGS)
+    assert [s.drug_name for s in sonuc] == ["PAROL 500MG 20 TABLET"]
+
+
+def test_ilac_satirlari_baslik_sanilmaz():
+    for satir in ["TELFAST 120 MG - 1x1", "CEPHALEXIN 500 - 2x1", "YASMIN 21 TB - 1x1",
+                  "TANTUM VERDE - 3x1", "DRAMAMINE 50 MG - 1x1", "HASTALIK ÖNLEYİCİ 1x1"]:
+        assert not prescription_parser.is_metadata_line(satir), satir
+
+
+def test_tanilar_basligindan_tani_okunur():
+    meta = prescription_parser.extract_prescription_metadata("Hasta Adı: Ayşe\nTanılar: J00 Grip")
+    assert meta == {"patient_name": "Ayşe", "diagnosis": "J00 Grip"}

@@ -25,13 +25,28 @@ _LEADING_NUMBER_RE = re.compile(r"^\s*\d+[\.\)\-]\s*")
 _SEPARATORS = (" - ", " – ", ": ", " : ")
 
 # Reçete başlık/üstveri satırları (ilaç olarak algılanmamalıdır)
+_TANI_RE = re.compile(r"^(?:tan[ıi](?:lar[ıi]?)?|te[şs]his(?:ler)?)\s*[:\-]\s*(.+)$", re.IGNORECASE)
+
 _METADATA_PATTERNS = [
     re.compile(r"^(?:hasta\s*ad[ıi]\s*soyad[ıi]|hasta\s*ad[ıi]|hasta|say[ıi]n|ad[ıi]\s*soyad[ıi])\s*[:\-]\s*(.+)$", re.IGNORECASE),
+    # "Hasta T.C. Kimlik No:", "Hasta Yaşı:" gibi hastaya ait her başlık
+    re.compile(r"^hasta\b[^:]{0,30}:", re.IGNORECASE),
     re.compile(r"^(?:t\.?c\.?\s*(?:kimlik)?(?:\s*no)?)\s*[:\-]\s*(.+)$", re.IGNORECASE),
     re.compile(r"^(?:e-?re[çc]ete\s*no|re[çc]ete\s*no|protokol(?:\s*no)?|takip\s*no)\s*[:\-]\s*(.+)$", re.IGNORECASE),
     re.compile(r"^(?:re[çc]ete\s*tarihi|tarih)\s*[:\-]\s*(.+)$", re.IGNORECASE),
-    re.compile(r"^(?:doktor|hekim|dr\.?|uzm\.?\s*dr\.?|prof\.?\s*dr\.?|op\.?\s*dr\.?)\s*[:\-]\s*(.+)$", re.IGNORECASE),
-    re.compile(r"^(?:tan[ıi]|te[şs]his)\s*[:\-]\s*(.+)$", re.IGNORECASE),
+    # "Doktor Adı Soyadı:", "Hekim Adı:" — eskiden ilaç sanılıp doktorun adıyla etiket taslağı çıkıyordu
+    re.compile(r"^(?:doktor|hekim)(?:\s*ad[ıi])?(?:\s*soyad[ıi])?\s*[:\-]\s*(.+)$", re.IGNORECASE),
+    re.compile(r"^(?:dr\.?|uzm\.?\s*dr\.?|prof\.?\s*dr\.?|do[çc]\.?\s*dr\.?|op\.?\s*dr\.?)\s*[:\-]\s*(.+)$", re.IGNORECASE),
+    # Unvanla başlayan satır ("Dr. Ali Veli", "Uzm. Dr. ...") ilaç değil hekim adıdır
+    re.compile(r"^(?:(?:uzm|prof|do[çc]|op)\.?\s*)?dr\.\s*\S", re.IGNORECASE),
+    _TANI_RE,
+    # Medula reçete ekranındaki diğer başlıklar (hasta, hekim ve tesis bilgileri)
+    re.compile(
+        r"^(?:re[çc]ete\s*(?:alt\s*)?t[üu]r[üu]|do[ğg]um\s*tarihi|cinsiyet[iı]?|ya[şs][ıi]?|tesis(?:\s*(?:kodu|ad[ıi]))?"
+        r"|diploma(?:\s*no)?|tescil(?:\s*no)?|bran[şs][ıi]?|uzmanl[ıi]k|kapsam|kurum|telefon|tel|cep|adresi?"
+        r"|rapor\s*(?:no|tarihi|t[üu]r[üu])|ila[çc]\s*say[ıi]s[ıi]|provizyon\s*tipi|takip\s*tipi)\s*[:\-]",
+        re.IGNORECASE,
+    ),
     re.compile(r"^(?:sgk|medula|provizyon|sosyal\s+güvenlik\s+kurumu)", re.IGNORECASE),
     re.compile(r"^(?:s[ıi]ra\s+)?(?:barkod\s+)?(?:ila[çc]\s*ad[ıi])", re.IGNORECASE),
     re.compile(r"^(?:ila[çc]\s*kodu|kullan[ıi]m\s*dozu|kullan[ıi]m\s*periyodu|ila[çc]\s*a[çc][ıi]klama)", re.IGNORECASE),
@@ -70,7 +85,7 @@ def extract_prescription_metadata(text: str) -> dict:
         if p_match and not meta["patient_name"]:
             meta["patient_name"] = p_match.group(1).strip()
             continue
-        d_match = re.search(r"^(?:tan[ıi]|te[şs]his)\s*[:\-]\s*(.+)$", line, re.IGNORECASE)
+        d_match = _TANI_RE.search(line)
         if d_match and not meta["diagnosis"]:
             meta["diagnosis"] = d_match.group(1).strip()
     return meta
