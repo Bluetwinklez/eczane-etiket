@@ -187,3 +187,43 @@ test('kasada nakit ödemede alınan tutardan para üstü hesaplanır', async ({ 
   await page.locator('#pos-odeme').selectOption('kredi_karti');
   await expect(page.locator('#pos-nakit')).toBeHidden();
 });
+
+test('açık emanet: ana sayfa kartından ve Emanet Defteri\'nden tek tıkla WhatsApp / SMS hazır metinle açılır', async ({ page, eczam }) => {
+  const id = Number(eczam.veritabani.prepare(`INSERT INTO emanetler (sube_id, yon, karsi_eczane, telefon, ilac_id, adet)
+    VALUES (1, 'verilen', 'Deniz Eczanesi', '0532 111 22 33', 1, 2)`).run().lastInsertRowid);
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(eczam.base + '/#anasayfa');
+  await page.locator(`.v15-card[data-kid="emanet-${id}"]`).click();
+  const panel = page.locator('#v15-ins');
+  await expect(panel.locator('a[href^="https://wa.me/905321112233?text="]')).toHaveCount(1);
+  await expect(panel.locator('a[href^="sms:+905321112233?body="]')).toHaveCount(1);
+  const href = await panel.locator('a[href^="https://wa.me/"]').getAttribute('href');
+  expect(decodeURIComponent(href)).toContain('emanet aldığınız 2 adet');
+  await page.goto(eczam.base + '/#emanetler');
+  await expect(page.locator('#content a[href^="https://wa.me/905321112233"]')).toHaveCount(1);
+  await expect(page.locator('#content a[href^="sms:+905321112233"]')).toHaveCount(1);
+});
+
+test('kasada SKT\'si daha yakın parti varken başka partinin kutusu okutulursa sorulur', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  const id = Number(vt.prepare("INSERT INTO ilaclar (ad, barkod, alis_fiyati, satis_fiyati) VALUES ('FEFO DENEME TABLET', '8699000000012', 5, 10)").run().lastInsertRowid);
+  vt.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, 10)').run(id);
+  vt.prepare("INSERT INTO ilac_partileri (ilac_id, sube_id, parti_no, skt, giris_miktari, miktar) VALUES (?, 1, 'YAKIN1', date('now', '+60 days'), 5, 5)").run(id);
+  vt.prepare("INSERT INTO ilac_partileri (ilac_id, sube_id, parti_no, skt, giris_miktari, miktar) VALUES (?, 1, 'UZAK9', '2029-06-30', 5, 5)").run(id);
+  const GS = '\x1d';
+  const kod = (seri) => `0108699000000012${'21' + seri}${GS}17290630${GS}10UZAK9`;
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  const mesajlar = [];
+  page.once('dialog', (d) => { mesajlar.push(d.message()); d.dismiss(); });
+  await page.locator('#pos-arama').fill(kod('S1'));
+  await page.locator('#pos-arama').press('Enter');
+  await expect.poll(() => mesajlar.length).toBe(1);
+  expect(mesajlar[0]).toContain('YAKIN1');
+  await expect(page.locator('#sepet-liste')).not.toContainText('FEFO DENEME');
+  page.once('dialog', (d) => d.accept());
+  await page.locator('#pos-arama').fill(kod('S2'));
+  await page.locator('#pos-arama').press('Enter');
+  await expect(page.locator('#sepet-liste')).toContainText('FEFO DENEME');
+});

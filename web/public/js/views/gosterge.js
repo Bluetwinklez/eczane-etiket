@@ -159,7 +159,9 @@
 
     const kritikListe = uyarilar && Array.isArray(uyarilar.kritik_stok) ? uyarilar.kritik_stok : [];
     const sktListe = uyarilar && Array.isArray(uyarilar.skt_yaklasan) ? uyarilar.skt_yaklasan : [];
-    const emanetListe = (Array.isArray(emanetler) ? emanetler : []).filter((e) => e.durum === 'acik');
+    // /api/emanetler { emanetler: [...] } dondurur (eski surumler dizi dondurur)
+    const emanetHam = Array.isArray(emanetler) ? emanetler : emanetler && Array.isArray(emanetler.emanetler) ? emanetler.emanetler : [];
+    const emanetListe = emanetHam.filter((e) => e.durum === 'acik');
     const satisListe = Array.isArray(sonSatislar) ? sonSatislar.slice(0, 6) : [];
     const gorevListe = Array.isArray(gorevler) ? gorevler : [];
     const nobetListe = Array.isArray(nobetler) ? nobetler : [];
@@ -217,7 +219,11 @@
         kisi: em.kaydeden || '',
         zaman: gun(em.tarih),
         altBilgi: `Emanet #${em.id} · ${em.adet} adet`,
-        href: '#emanetler'
+        href: '#emanetler',
+        iletisim: em.telefon && window.EczamWA
+          ? window.EczamWA.dugme(em.telefon, window.EczamWA.SABLONLAR.emanet({ ad: em.karsi_eczane, ilac: em.ilac_adi, adet: em.adet, tarih: em.tarih, yon: em.yon }))
+            + window.EczamWA.smsDugme(em.telefon, window.EczamWA.SABLONLAR.emanet({ ad: em.karsi_eczane, ilac: em.ilac_adi, adet: em.adet, tarih: em.tarih, yon: em.yon }))
+          : ''
       });
     });
     faturaListe.slice(0, 1).forEach((f) => {
@@ -339,6 +345,7 @@
           <div class="v15-pbnet"><span class="v15-pbnet-baslik">Tutar</span><strong class="mono">${UI.tl(k.tutar)}</strong></div>
         </div>
         <button type="button" class="secondary v15-etiket-ac" data-satis="${k.satisId}">Kullanım etiketi <span class="v15-f12-k">F10</span></button>` : ''}
+        ${k.iletisim ? `<div class="v15-iletisim">${k.iletisim}</div>` : ''}
         ${altButonlar}`;
     };
 

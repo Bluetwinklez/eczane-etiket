@@ -1,4 +1,11 @@
 (function () {
+  // Acik emanet icin karsi eczaneye tek tikla WhatsApp / SMS (hazir metin; eczaci gozden gecirip gonderir)
+  function emanetIletisi(e) {
+    if (!e.telefon || !window.EczamWA) return '';
+    const mesaj = window.EczamWA.SABLONLAR.emanet({ ad: e.karsi_eczane, ilac: e.ilac_adi, adet: e.adet, tarih: e.tarih, yon: e.yon });
+    return window.EczamWA.dugme(e.telefon, mesaj) + window.EczamWA.smsDugme(e.telefon, mesaj);
+  }
+
   const view = {
     async render(container) {
       container.innerHTML = `
@@ -55,7 +62,8 @@
                     e.durum === 'acik'
                       ? `<button class="secondary" data-kapat="${e.id}" data-sekil="${e.karekod_sayisi ? 'karekod' : 'urun_iade'}">${e.yon === 'alinan' ? 'Geri verdik' : 'Geri geldi'}</button>
                          <button class="secondary" data-kapat="${e.id}" data-sekil="mahsup">Mahsup</button>
-                         ${e.karsi_gln ? `<button class="secondary" data-karsi="${e.id}">${WebDil.t('Karşı taraf yanıtını kaydet')}</button>` : ''}`
+                         ${e.karsi_gln ? `<button class="secondary" data-karsi="${e.id}">${WebDil.t('Karşı taraf yanıtını kaydet')}</button>` : ''}
+                         ${emanetIletisi(e)}`
                       : ''
                   }</td>
                 </tr>`

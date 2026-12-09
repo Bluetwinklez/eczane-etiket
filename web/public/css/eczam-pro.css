@@ -1055,3 +1055,6 @@ label.dugme:not(.secondary), a.dugme:not(.secondary) { color: #ffffff !important
 .v15-hizli-git { height: 36px; padding: 0 14px; margin-left: auto; }
 .v15-etiket-ac { display: flex !important; align-items: center; justify-content: center; gap: 8px; height: 36px; }
 .v15-etiket-ac .v15-f12-k { background: var(--ez-surface-2); }
+.v15-iletisim { display: flex; gap: 8px; }
+.v15-iletisim a { flex: 1; }
+.v15-iletisim button { width: 100%; }

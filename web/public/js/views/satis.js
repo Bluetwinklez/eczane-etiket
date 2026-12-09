@@ -352,6 +352,21 @@
     sepetiCiz();
   }
 
+  // Okutulan kutudan daha once miadi dolacak bir parti stokta varsa (FEFO) eczaciya sorulur
+  async function yakinPartiOnayi(ilac, karekod) {
+    if (!karekod || !karekod.skt) return true;
+    const partiler = await Api.get(`/api/ilaclar/${ilac.id}/partiler`).catch(() => []);
+    const yakin = (Array.isArray(partiler) ? partiler : []).find(
+      (p) => p.skt && p.skt < karekod.skt && Number(p.miktar) > 0 && (!karekod.parti_no || p.parti_no !== karekod.parti_no)
+    );
+    if (!yakin) return true;
+    return window.confirm(
+      `${ilac.ad}: okutulan kutunun SKT'si ${UI.tarih(karekod.skt)}.\n` +
+        `Stokta SKT'si daha yakın parti var: ${yakin.parti_no ? 'Parti ' + yakin.parti_no + ', ' : ''}SKT ${UI.tarih(yakin.skt)} (${yakin.miktar} kutu).\n\n` +
+        'Yine de bu kutuyu satmak istiyor musunuz?'
+    );
+  }
+
   // Karekod okutulunca urunu sepete ekler; SKT'si gecmis kutunun satisini engeller
   async function karekodIleEkle(metin) {
     try {
@@ -372,6 +387,7 @@
         UI.toast(`${sonuc.ilac.ad}: kutunun SKT'si geçmiş (${UI.tarih(sonuc.karekod.skt)}). Satılamaz!`, 'error');
         return;
       }
+      if (!(await yakinPartiOnayi(sonuc.ilac, sonuc.karekod))) return;
       sepeteEkle(sonuc.ilac);
       if (sonuc.karekod.seri_no) sepetKarekod.push({ kod: metin.trim(), ilac_id: sonuc.ilac.id });
       const bilgi = [sonuc.karekod.parti_no && `Parti ${sonuc.karekod.parti_no}`, sonuc.karekod.skt && `SKT ${UI.tarih(sonuc.karekod.skt)}`]

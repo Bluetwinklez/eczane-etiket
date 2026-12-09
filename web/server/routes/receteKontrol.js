@@ -217,6 +217,34 @@ function kayitGetir(req, id) {
   return db.prepare('SELECT * FROM recete_kontrolleri WHERE id = ? AND sube_id = ?').get(n, req.user.sube_id) || null;
 }
 
+// Recete turu (renk) recetedeki kataloga bagli ilaclarin turunden gelir: kirmizi > mor > turuncu > yesil > normal
+const RECETE_RENK_SIRASI = ['kirmizi', 'mor', 'turuncu', 'yesil'];
+function receteRengi(kalemler) {
+  const idler = kalemler.map((x) => Number(x && x.ilac_id)).filter((n) => Number.isSafeInteger(n) && n > 0);
+  if (!idler.length) return 'normal';
+  const turler = db
+    .prepare(`SELECT DISTINCT recete_turu FROM ilaclar WHERE id IN (${idler.map(() => '?').join(',')})`)
+    .all(...idler)
+    .map((r) => r.recete_turu);
+  return RECETE_RENK_SIRASI.find((t) => turler.includes(t)) || 'normal';
+}
+
+// Recetedeki ilaclarin bu subedeki stoklu partilerinden SKT'si 30 gun icinde dolanlar (FEFO: once bunlar verilir)
+function sktUyarilari(kalemler, subeId) {
+  const sinir = yerelGun(30);
+  const bugun = yerelGun();
+  const sorgu = db.prepare(`SELECT parti_no, skt, miktar FROM ilac_partileri
+    WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 AND skt IS NOT NULL AND skt <= ? ORDER BY skt, id LIMIT 1`);
+  const sonuc = [];
+  for (const x of kalemler) {
+    const id = Number(x && x.ilac_id);
+    if (!Number.isSafeInteger(id) || id < 1) continue;
+    const p = sorgu.get(id, subeId, sinir);
+    if (p) sonuc.push({ ilac_id: id, ad: x.ad, parti_no: p.parti_no, skt: p.skt, miktar: p.miktar, gecmis: p.skt < bugun });
+  }
+  return sonuc;
+}
+
 function disari(k) {
   const kim = db.prepare('SELECT ad_soyad, kullanici_adi FROM kullanicilar WHERE id = ?');
   const ad = (id) => {
@@ -233,6 +261,8 @@ function disari(k) {
     tanilar: jsonDizi(k.tanilar),
     rapor: nesneOku(k.rapor),
     kalemler: jsonDizi(k.kalemler),
+    recete_turu: receteRengi(jsonDizi(k.kalemler)),
+    skt_uyarilari: sktUyarilari(jsonDizi(k.kalemler), k.sube_id),
     recete_nedenleri: jsonDizi(k.recete_nedenleri),
     oto_sonuc: k.sonuc,
     elle_sonuc: k.elle_sonuc,
@@ -332,6 +362,7 @@ router.get(
         recete_no: k.recete_no,
         recete_tarihi: k.recete_tarihi,
         ilaclar: kalemler.map((x) => x.ad),
+        recete_turu: receteRengi(kalemler),
         sorunlu: kalemler.filter((x) => (x.elle_sonuc || x.sonuc) !== 'hata_yok').length,
         sonuc: k.elle_sonuc || k.sonuc,
         elle: !!k.elle_sonuc,
