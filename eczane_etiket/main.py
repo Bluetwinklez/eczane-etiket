@@ -1220,6 +1220,11 @@ class App(tk.Tk):
         ttk.Button(btn_box, text="📋 Panoya Kopyala", style="Primary.TButton", command=copy_to_clipboard).pack(side="left")
         ttk.Button(btn_box, text="Kapat", command=top.destroy).pack(side="right")
 
+    def _open_cargo_label(self):
+        """Kargo gönderi etiketi penceresini açar (alıcı adı formdaki hastadan gelir)."""
+        from . import cargo_ui
+        cargo_ui.open_cargo_dialog(self, self.active_profile, alici_adi=self.patient_var.get().strip())
+
     def _on_z_report(self):
         """Gün sonu özetini oluşturur ve açar (yazarkasa Z raporu değildir)."""
         import tempfile
@@ -2734,6 +2739,7 @@ class App(tk.Tk):
         dosya.add_command(label="Teslim Fişi Bas", accelerator="F9", command=self._on_print_receipt)
         dosya.add_command(label="Hasta Kullanım Çizelgesi (A4)", accelerator="F8", command=self._on_print_patient_schedule)
         dosya.add_command(label="Gün Sonu Özeti", command=self._on_z_report)
+        dosya.add_command(label="Kargo Etiketi…", command=self._open_cargo_label)
         dosya.add_command(label="Test Etiketi Bas", command=self._print_test_label)
         dosya.add_separator()
         dosya.add_command(label="Çıkış", command=self._on_app_close)
@@ -3100,6 +3106,7 @@ class App(tk.Tk):
             ("Teslim fişi bas", "F9", self._on_print_receipt),
             ("Hasta kullanım çizelgesi (A4)", "F8", self._on_print_patient_schedule),
             ("Gün sonu özeti", "", self._on_z_report),
+            ("Kargo etiketi", "", self._open_cargo_label),
             ("Test etiketi bas", "", self._print_test_label),
             ("Reçeteyi panodan çek (Medula)", "Ctrl+M", self._quick_paste_from_clipboard),
             ("Medula çekim penceresi", "", self._open_medula_bridge_dialog),
