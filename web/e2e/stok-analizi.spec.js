@@ -4,6 +4,8 @@
 const { join } = require('node:path');
 const { mkdirSync } = require('node:fs');
 const { test, expect, girisYap } = require('./yardimcilar');
+// SKT gunu eczanenin yerel gunune gore kurulur: gece 00:00-03:00 arasi UTC gunu bir gun geride kalir
+const { yerelGun } = require('../server/zaman');
 
 const GORUNTU = process.env.ECZAM_TARAMA_KLASORU || '';
 async function goruntu(page, ad) {
@@ -29,7 +31,7 @@ test('stok analizi ekrani: suzgec kartlari, SKT takibi, siralama, Excel ve telef
     const sid = Number(vt.prepare("INSERT INTO satislar (sube_id, ara_toplam, toplam_tutar, tarih) VALUES (1, ?, ?, datetime('now', '-2 days'))").run(adet * 10, adet * 10).lastInsertRowid);
     vt.prepare('INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, ?, ?, ?, 10, 5, ?)').run(sid, id, 'x', adet, adet * 10);
   }
-  vt.prepare("INSERT INTO ilac_partileri (ilac_id, sube_id, parti_no, skt, giris_miktari, miktar) VALUES (?, 1, 'P-YAKIN', date('now', '+10 days'), 20, 20)").run(skt);
+  vt.prepare("INSERT INTO ilac_partileri (ilac_id, sube_id, parti_no, skt, giris_miktari, miktar) VALUES (?, 1, 'P-YAKIN', ?, 20, 20)").run(skt, yerelGun(10));
 
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1366, height: 860 });
