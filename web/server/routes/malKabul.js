@@ -303,6 +303,17 @@ router.post('/', (req, res) => {
   const belgeTarihi = fatura?.tarih || fatura_tarihi || null;
 
   db.exec('BEGIN IMMEDIATE');
+  // Siparise bagli olmayan ayni fatura numarasi (ayni tedarikci) ikinci kez islenmez; eczaci "yine de kaydet" derse islenir
+  if (!siparis && belgeNo && req.body.mukerrer_onay !== true) {
+    const tedId = tedarikci_id ? Number(tedarikci_id) : null;
+    const onceki = db
+      .prepare('SELECT id FROM mal_kabulleri WHERE sube_id = ? AND fatura_no = ? AND (? IS NULL OR tedarikci_id IS NULL OR tedarikci_id = ?) ORDER BY id LIMIT 1')
+      .get(subeId, String(belgeNo), tedId, tedId);
+    if (onceki) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: `Bu fatura (${belgeNo}) daha önce mal kabul #${onceki.id} ile stoğa işlenmiş. Aynı ürünler ikinci kez stoğa girer.`, mukerrer: onceki.id });
+    }
+  }
   try {
     const siparisKalemleri = siparis ? db.prepare('SELECT * FROM siparis_kalemleri WHERE siparis_id = ? ORDER BY id').all(siparis.id) : [];
     const teslimYaz = db.prepare('UPDATE siparis_kalemleri SET teslim_alinan = ? WHERE id = ?');
