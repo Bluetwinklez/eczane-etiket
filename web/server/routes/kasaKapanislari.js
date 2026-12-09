@@ -4,6 +4,8 @@ const { sqlSaatFarki, yerelGun, sqlYerelGun } = require('../zaman');
 const { yuvarla } = require('../cari');
 
 const router = express.Router();
+// Kor kapanis acikken kasiyer, sayimdan once beklenen tutarlari ve kapanistan sonra farki gormez
+const korMu = (req) => req.user.rol === 'kasiyer' && require('./ayarlar').isletmeAyarlari().kor_kapanis;
 const EN_YUKSEK_KASA_TUTARI = 1e9;
 
 function resolveSubeId(req, queryValue) {
@@ -16,15 +18,20 @@ function resolveSubeId(req, queryValue) {
 function gununOzeti(subeId, tarih) {
   const rows = db
     .prepare(
-      `SELECT odeme_tipi, SUM(toplam_tutar) AS toplam
+      `SELECT odeme_tipi, SUM(toplam_tutar - COALESCE(hediye_ceki_tutari, 0) - COALESCE(sigorta_tutari, 0)) AS toplam, SUM(COALESCE(hediye_ceki_tutari, 0)) AS cek,
+              SUM(COALESCE(sigorta_tutari, 0)) AS sig
        FROM satislar
        WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ?
        GROUP BY odeme_tipi`
     )
     .all(subeId, tarih);
 
-  const ozet = { nakit: 0, kart: 0, sgk: 0, veresiye: 0 };
+  const ozet = { nakit: 0, kart: 0, sgk: 0, veresiye: 0, hediye_ceki: 0, ozel_sigorta: 0 };
   for (const r of rows) {
+    // Hediye cekiyle odenen kisim kasaya girmez ama satisin cirosudur
+    ozet.hediye_ceki += r.cek || 0;
+    // Ozel sigorta kurum payi: ciro, ama kurumdan alacak (kasaya girmez)
+    ozet.ozel_sigorta += r.sig || 0;
     if (r.odeme_tipi === 'nakit') ozet.nakit = r.toplam;
     else if (r.odeme_tipi === 'kredi_karti') ozet.kart = r.toplam;
     else if (r.odeme_tipi === 'sgk') ozet.sgk = r.toplam;
@@ -42,8 +49,8 @@ function gununOzeti(subeId, tarih) {
     if (k.odeme_tipi === 'nakit') ozet.nakit += k.toplam;
     else ozet.kart += k.toplam;
   }
-  // toplam: gunun satis cirosu (veresiye dahil)
-  ozet.toplam = ozet.nakit + ozet.kart + ozet.sgk + ozet.veresiye;
+  // toplam: gunun satis cirosu (veresiye ve hediye cekiyle odenen dahil)
+  ozet.toplam = ozet.nakit + ozet.kart + ozet.sgk + ozet.veresiye + ozet.hediye_ceki + ozet.ozel_sigorta;
 
   // Veresiye tahsilatlari kasaya/POS'a girer: beklenen nakit ve karta eklenir
   const tahsilatlar = db
@@ -66,7 +73,7 @@ function gununOzeti(subeId, tarih) {
   // Gun icindeki iadeler: nakit/kart iadesi kasadan/POS'tan cikar, ciro da azalir
   const iadeler = db
     .prepare(
-      `SELECT odeme_tipi, SUM(toplam_tutar) AS toplam FROM iadeler
+      `SELECT odeme_tipi, SUM(toplam_tutar) AS toplam, SUM(COALESCE(hediye_ceki_tutari, 0)) AS cek, SUM(COALESCE(sigorta_tutari, 0)) AS sig FROM iadeler
        WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ? AND odeme_tipi != 'karma' GROUP BY odeme_tipi`
     )
     .all(subeId, tarih);
@@ -74,8 +81,9 @@ function gununOzeti(subeId, tarih) {
   // Bolunmus odemeli satisin iadesi, satistaki nakit/kart oraniyla dagitilir
   const karmaIadeler = db
     .prepare(
-      `SELECT i.toplam_tutar,
-              (SELECT COALESCE(SUM(toplam_tutar), 0) FROM iadeler
+      `SELECT i.toplam_tutar - COALESCE(i.hediye_ceki_tutari, 0) - COALESCE(i.sigorta_tutari, 0) AS toplam_tutar, COALESCE(i.hediye_ceki_tutari, 0) AS cek,
+              COALESCE(i.sigorta_tutari, 0) AS sig,
+              (SELECT COALESCE(SUM(toplam_tutar - COALESCE(hediye_ceki_tutari, 0) - COALESCE(sigorta_tutari, 0)), 0) FROM iadeler
                WHERE satis_id = i.satis_id AND odeme_tipi = 'karma' AND id < i.id) AS onceki_iade,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id AND odeme_tipi = 'nakit') AS nakit,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id) AS toplam
@@ -85,14 +93,19 @@ function gununOzeti(subeId, tarih) {
   for (const k of karmaIadeler) {
     const oran = k.toplam ? k.nakit / k.toplam : 0;
     const nakitPay = yuvarla((k.onceki_iade + k.toplam_tutar) * oran) - yuvarla(k.onceki_iade * oran);
-    ozet.iade += k.toplam_tutar;
+    ozet.iade += k.toplam_tutar + k.cek + k.sig;
+    ozet.hediye_ceki -= k.cek;
+    ozet.ozel_sigorta -= k.sig;
     ozet.nakit -= nakitPay;
     ozet.kart -= k.toplam_tutar - nakitPay;
   }
   for (const i of iadeler) {
     ozet.iade += i.toplam;
-    if (i.odeme_tipi === 'nakit') ozet.nakit -= i.toplam;
-    else if (i.odeme_tipi === 'kredi_karti') ozet.kart -= i.toplam;
+    ozet.hediye_ceki -= i.cek || 0;
+    ozet.ozel_sigorta -= i.sig || 0;
+    const kasadan = i.toplam - (i.cek || 0) - (i.sig || 0);
+    if (i.odeme_tipi === 'nakit') ozet.nakit -= kasadan;
+    else if (i.odeme_tipi === 'kredi_karti') ozet.kart -= kasadan;
     else if (i.odeme_tipi === 'sgk') ozet.sgk -= i.toplam;
     else if (i.odeme_tipi === 'veresiye') ozet.veresiye -= i.toplam;
   }
@@ -109,7 +122,21 @@ function gununOzeti(subeId, tarih) {
   ozet.kasa_giris = Math.round(hareket.giris * 100) / 100;
   ozet.kasa_cikis = Math.round(hareket.cikis * 100) / 100;
   ozet.nakit += ozet.kasa_giris - ozet.kasa_cikis;
-  for (const alan of ['nakit', 'kart', 'sgk', 'veresiye', 'toplam', 'iade']) {
+  const cs = require('../hediyeCeki').cekSatislariGunluk(subeId, sqlYerelGun, tarih, tarih)[tarih] || { satis_nakit: 0, satis_kart: 0, iptal_nakit: 0, iptal_kart: 0 };
+  ozet.cek_satis_nakit = Math.round((cs.satis_nakit - cs.iptal_nakit) * 100) / 100;
+  ozet.cek_satis_kart = Math.round((cs.satis_kart - cs.iptal_kart) * 100) / 100;
+  ozet.nakit += ozet.cek_satis_nakit;
+  ozet.kart += ozet.cek_satis_kart;
+  // Dovizli nakit: dovizin TL karsiligi TL kasasindan dusulur (para ustu TL verildi), doviz ayri beklenir
+  ozet.doviz = db
+    .prepare(
+      `SELECT doviz_cinsi AS cins, ROUND(SUM(doviz_tutari), 2) AS tutar, ROUND(SUM(ROUND(doviz_tutari * doviz_kuru, 2)), 2) AS tl FROM satislar
+       WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ? AND doviz_cinsi IS NOT NULL GROUP BY doviz_cinsi ORDER BY doviz_cinsi`
+    )
+    .all(subeId, tarih);
+  ozet.doviz_tl = ozet.doviz.reduce((t, d) => t + d.tl, 0);
+  ozet.nakit -= ozet.doviz_tl;
+  for (const alan of ['nakit', 'kart', 'sgk', 'veresiye', 'toplam', 'iade', 'hediye_ceki', 'ozel_sigorta', 'doviz_tl']) {
     ozet[alan] = Math.round(ozet[alan] * 100) / 100;
   }
   const satisAdedi = db
@@ -166,6 +193,7 @@ router.delete('/hareketler/:id', (req, res) => {
 
 // X raporu: kasayi kapatmadan gun icindeki ara durum (saatlik ve kasiyer kirilimi)
 router.get('/x-raporu', (req, res) => {
+  if (korMu(req)) return res.status(403).json({ error: 'Kör kasa kapanışı açık: ara rapor yalnızca eczacı ve yöneticiye açık.' });
   const subeId = req.user.sube_id;
   const tarih = bugun();
   const saatlik = db
@@ -199,6 +227,7 @@ router.get('/ozet', (req, res) => {
   const mevcutKapanis = db
     .prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?')
     .get(subeId, tarih);
+  if (korMu(req)) return res.json({ tarih, kor: true, zaten_kapatildi: Boolean(mevcutKapanis) });
   const ozet = gununOzeti(subeId, tarih);
   const alanlar = ['nakit', 'kart', 'sgk', 'veresiye', 'tahsilat', 'iade', 'toplam'];
   const fark = mevcutKapanis && Object.fromEntries(alanlar.map((alan) => [
@@ -222,7 +251,12 @@ router.get('/', (req, res) => {
     params.push(subeId);
   }
   sql += ' ORDER BY k.tarih DESC LIMIT 90';
-  res.json(db.prepare(sql).all(...params));
+  const satirlar = db.prepare(sql).all(...params);
+  // Kor kapanista kasiyer gecmiste de sistem tutarlarini ve farki gormez
+  if (korMu(req)) {
+    return res.json(satirlar.map((k) => Object.fromEntries(Object.entries(k).filter(([a]) => !a.endsWith('_sistem') && a !== 'fark'))));
+  }
+  res.json(satirlar);
 });
 
 router.post('/', (req, res) => {
@@ -273,6 +307,7 @@ router.post('/', (req, res) => {
     );
 
   const kapanis = db.prepare('SELECT * FROM kasa_kapanislari WHERE id = ?').get(info.lastInsertRowid);
+  if (korMu(req)) return res.status(201).json({ id: kapanis.id, tarih: kapanis.tarih, nakit_sayilan: kapanis.nakit_sayilan, kor: true });
   res.status(201).json(kapanis);
 });
 

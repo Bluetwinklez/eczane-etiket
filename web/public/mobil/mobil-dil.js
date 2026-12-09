@@ -114,7 +114,7 @@
     'Soğuk zincir dolabı için bugün kayıt girilmedi': 'No reading was entered today for the cold-chain fridge', 'Bugün doğum günü olan müşteri': 'Customer birthday today',
     'Kutlama mesajı gönderebilirsiniz (ileti izni olanlara)': 'You can send a greeting (to customers who opted in)', 'İlacı biten müşteri': 'Customer running out of medicine',
     '3 gün içinde bitecek/bitmiş kronik ilaçlar, henüz hatırlatılmadı': 'Chronic medicines ending within 3 days or already finished, not yet reminded', 'İstenen ürün geldi': 'Requested product arrived',
-    'İstek defterindeki ürün stokta; müşteriye haber verin': 'A product from the request book is in stock; notify the customer', '30 günü geçen veresiye': 'Credit overdue by 30+ days',
+    'İstek defterindeki ürün stokta; müşteriye haber verin': 'A product from the request book is in stock; notify the customer', '30 günü geçen veresiye': 'Credit overdue by 30+ days', 'Taksiti geciken müşteri': 'Customers with overdue instalments', 'Ödeme planında vadesi geçmiş, ödenmemiş taksiti olan müşteriler': 'Customers whose payment plan has an unpaid instalment past its due date',
     'Son tahsilattan (yoksa ilk borçtan) bu yana 30 günü geçen açık hesaplar': 'Open accounts more than 30 days past the last payment (or first debt)', 'Dünün kasası kapatılmadı': "Yesterday's till was not closed",
     'Dün satış yapıldı ama gün sonu kasa kapanışı yapılmadı': 'Sales were made yesterday but the end-of-day closing was not done', 'Açık devir notu': 'Open handover note',
     'Vardiya devir notlarında tamamlanmamış işler': 'Unfinished tasks in shift handover notes', 'Bugün nöbetçisiniz': 'You are on duty today', 'Nöbet takviminde bugün işaretli': 'Marked on the duty calendar for today',

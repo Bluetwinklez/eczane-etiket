@@ -400,13 +400,17 @@
         });
       }
 
-      document.getElementById('mk-kaydet').addEventListener('click', async () => {
+      const kaydetDugmesi = document.getElementById('mk-kaydet');
+      kaydetDugmesi.addEventListener('click', async () => {
         if (!satirlar.length) {
           UI.toast('En az bir kalem ekleyin', 'error');
           return;
         }
-        try {
-          const k = await Api.post('/api/mal-kabul', {
+        // Cift tiklama ayni mal kabulu iki kez gondermesin
+        if (kaydetDugmesi.disabled) return;
+        kaydetDugmesi.disabled = true;
+        const gonder = (ek = {}) => Api.post('/api/mal-kabul', {
+            ...ek,
             tedarikci_id: Number(document.getElementById('mk-tedarikci').value) || null,
             siparis_id: Number(document.getElementById('mk-siparis').value) || null,
             fatura_no: document.getElementById('mk-fatura').value || null,
@@ -417,11 +421,23 @@
             fiyat_farki_notu: document.getElementById('mk-fiyat-notu').value,
             kalemler: satirlar.map((s) => ({ ...s, adet: Number(s.adet), mf: Number(s.mf) || 0, alis_fiyati: Number(s.alis_fiyati) }))
           });
+        try {
+          let k;
+          try {
+            k = await gonder();
+          } catch (err) {
+            // Ayni fatura daha once islenmis: eczaci bilerek onaylarsa yine kaydedilir
+            if (!(err.data && err.data.mukerrer)) throw err;
+            if (!(await UI.confirmSil(`${err.message} Yine de stoğa kaydedilsin mi?`))) return;
+            k = await gonder({ mukerrer_onay: true });
+          }
           UI.toast(`Mal kabul #${k.id} kaydedildi, stoğa işlendi`, 'success');
           await view.render(container);
           if (k.fiyat_onerileri && k.fiyat_onerileri.length) fiyatOnerisiGoster(k.fiyat_onerileri);
         } catch (err) {
           UI.toast(err.message, 'error');
+        } finally {
+          if (kaydetDugmesi.isConnected) kaydetDugmesi.disabled = false;
         }
       });
       container.querySelectorAll('[data-detay]').forEach((b) => b.addEventListener('click', () => detayGoster(Number(b.dataset.detay))));

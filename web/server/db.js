@@ -1343,6 +1343,145 @@ sutunEkleGerekirse('its_bildirimleri', 'belirsiz', 'INTEGER NOT NULL DEFAULT 0')
 
 sutunEkleGerekirse('ilaclar', 'guncelleme', 'TEXT');
 sutunEkleGerekirse('satislar', 'cevrimdisi_ozet', 'TEXT');
+// Hediye ceki: satilan cek musteriden onceden alinan paradir (ciro degil); kasada odeme olarak kullanilir.
+// Kullanilan tutar satisin cirosunu degistirmez, yalnizca kasaya giren nakit/kart o kadar az beklenir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS hediye_cekleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    kod TEXT NOT NULL UNIQUE,
+    tutar REAL NOT NULL CHECK (tutar > 0),
+    bakiye REAL NOT NULL CHECK (bakiye >= 0),
+    odeme_tipi TEXT NOT NULL CHECK (odeme_tipi IN ('nakit', 'kredi_karti')),
+    alici_adi TEXT,
+    son_kullanma TEXT,
+    durum TEXT NOT NULL DEFAULT 'aktif' CHECK (durum IN ('aktif', 'iptal')),
+    iptal_tarihi TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_hediye_cekleri_sube ON hediye_cekleri (sube_id, olusturma);
+  CREATE TABLE IF NOT EXISTS hediye_ceki_hareketleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cek_id INTEGER NOT NULL REFERENCES hediye_cekleri(id) ON DELETE CASCADE,
+    satis_id INTEGER REFERENCES satislar(id) ON DELETE SET NULL,
+    iade_id INTEGER REFERENCES iadeler(id) ON DELETE SET NULL,
+    tutar REAL NOT NULL,
+    aciklama TEXT,
+    tarih TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_hediye_ceki_hareketleri_cek ON hediye_ceki_hareketleri (cek_id);
+`);
+sutunEkleGerekirse('satislar', 'hediye_ceki_id', 'INTEGER REFERENCES hediye_cekleri(id) ON DELETE SET NULL');
+sutunEkleGerekirse('satislar', 'hediye_ceki_tutari', 'REAL NOT NULL DEFAULT 0');
+sutunEkleGerekirse('iadeler', 'hediye_ceki_tutari', 'REAL NOT NULL DEFAULT 0');
+// Anlasmali ozel/tamamlayici sigorta: satisin bir kismini kurum oder (alacak), kalani hasta nakit/kartla oder.
+// Kurum payi ciroya dahildir, kasaya girmez; kurumdan tahsil edilince alacak kapanir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS sigorta_kurumlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    ad TEXT NOT NULL,
+    vergi_no TEXT,
+    odeme_vadesi_gun INTEGER,
+    aktif INTEGER NOT NULL DEFAULT 1,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_sigorta_kurumlari_ad ON sigorta_kurumlari (sube_id, ad);
+  CREATE TABLE IF NOT EXISTS sigorta_tahsilatlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    kurum_id INTEGER NOT NULL REFERENCES sigorta_kurumlari(id) ON DELETE CASCADE,
+    tutar REAL NOT NULL CHECK (tutar > 0),
+    tarih TEXT NOT NULL,
+    aciklama TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_sigorta_tahsilatlari_kurum ON sigorta_tahsilatlari (kurum_id, tarih);
+`);
+sutunEkleGerekirse('satislar', 'sigorta_kurum_id', 'INTEGER REFERENCES sigorta_kurumlari(id) ON DELETE SET NULL');
+sutunEkleGerekirse('satislar', 'sigorta_provizyon', 'TEXT');
+sutunEkleGerekirse('satislar', 'sigorta_tutari', 'REAL NOT NULL DEFAULT 0');
+sutunEkleGerekirse('iadeler', 'sigorta_tutari', 'REAL NOT NULL DEFAULT 0');
+// Dovizli nakit tahsilat: musteri nakdi yabanci parayla oder, para ustu TL verilir.
+// Satis TL'dir; dovizin TL karsiligi (satistaki kurla) nakit icindedir, kasada ayrica doviz olarak beklenir.
+sutunEkleGerekirse('satislar', 'doviz_cinsi', 'TEXT');
+sutunEkleGerekirse('satislar', 'doviz_tutari', 'REAL');
+sutunEkleGerekirse('satislar', 'doviz_kuru', 'REAL');
+// Banka mutabakati: ekstre hareketleri ice aktarilir, programdaki kayitlarla (POS gunu, tedarikci odemesi,
+// gider, cek/senet, ozel sigorta tahsilati) eslestirilir ya da aciklama yazilip kapatilir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS banka_hesaplari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    ad TEXT NOT NULL,
+    iban TEXT,
+    aktif INTEGER NOT NULL DEFAULT 1,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS banka_hareketleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    hesap_id INTEGER NOT NULL REFERENCES banka_hesaplari(id) ON DELETE CASCADE,
+    tarih TEXT NOT NULL,
+    aciklama TEXT,
+    tutar REAL NOT NULL,
+    bakiye REAL,
+    referans TEXT,
+    anahtar TEXT NOT NULL,
+    durum TEXT NOT NULL DEFAULT 'bekliyor' CHECK (durum IN ('bekliyor', 'eslesti', 'aciklandi')),
+    eslesme_tip TEXT,
+    eslesme_ref TEXT,
+    eslesme_notu TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (hesap_id, anahtar)
+  );
+  CREATE INDEX IF NOT EXISTS idx_banka_hareketleri_hesap ON banka_hareketleri (hesap_id, tarih);
+`);
+// UTS (Urun Takip Sistemi) bildirim defteri: medikal urun satislari tuketiciye verme bildirimi icin izlenir.
+// Bildirim ÜTS'ye bu programdan canli yapilmaz; satir bildirildi/gerekmez olarak isaretlenir, lot/seri yazilir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS uts_bildirimleri (
+    satis_kalem_id INTEGER PRIMARY KEY REFERENCES satis_kalemleri(id) ON DELETE CASCADE,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    durum TEXT NOT NULL CHECK (durum IN ('bildirildi', 'gerekmez')),
+    lot TEXT,
+    seri TEXT,
+    uts_no TEXT,
+    notlar TEXT,
+    bildirim_tarihi TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
+
+// Veresiye odeme plani (taksit): musterinin borcu esit taksitlere bolunur.
+// Odenen tutar, plan kurulduktan sonraki (id > baslangic_hareket_id) tahsilat
+// ve iadelerden hesaplanir ve en eski taksitten baslanarak dagitilir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS odeme_planlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    musteri_id INTEGER NOT NULL REFERENCES musteriler(id) ON DELETE CASCADE,
+    toplam REAL NOT NULL CHECK (toplam > 0),
+    taksit_sayisi INTEGER NOT NULL CHECK (taksit_sayisi BETWEEN 2 AND 24),
+    baslangic_hareket_id INTEGER NOT NULL DEFAULT 0,
+    durum TEXT NOT NULL DEFAULT 'aktif' CHECK (durum IN ('aktif', 'iptal')),
+    notlar TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+    iptal_tarihi TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_odeme_planlari_musteri ON odeme_planlari (musteri_id, durum);
+  CREATE TABLE IF NOT EXISTS odeme_plani_taksitleri (
+    plan_id INTEGER NOT NULL REFERENCES odeme_planlari(id) ON DELETE CASCADE,
+    sira INTEGER NOT NULL,
+    vade TEXT NOT NULL,
+    tutar REAL NOT NULL CHECK (tutar > 0),
+    PRIMARY KEY (plan_id, sira)
+  );
+`);
 db.exec(`
   CREATE TABLE IF NOT EXISTS katalog_degisiklikleri (
     sira INTEGER PRIMARY KEY AUTOINCREMENT,

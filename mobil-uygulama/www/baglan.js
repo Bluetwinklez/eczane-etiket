@@ -13,6 +13,8 @@
     '192.168.1', '192.168.0', '192.168.2', '192.168.3', '192.168.4', '192.168.5',
     '192.168.10', '192.168.11', '192.168.100', '192.168.88', '192.168.178',
     '10.0.0', '10.0.1', '10.10.10', '172.16.0',
+    // Telefon/bilgisayar paylasimli erisim noktalari (Android, Windows, iPhone)
+    '192.168.43', '192.168.137', '172.20.10',
   ];
   // Herkese acik demo sunucusu (ornek veriler); render.yaml ile kurulur
   const DEMO_ADRES = 'https://eczam-demo.onrender.com';

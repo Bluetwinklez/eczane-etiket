@@ -17,7 +17,7 @@
       ['vade_tarihi', 'Vade', 'metin'], ['tutar', 'Tutar'], ['kalan', 'Kalan'], ['durum', 'Durum', 'metin']
     ],
     kasa: [
-      ['tarih', 'Tarih'], ['nakit', 'Nakit'], ['kart', 'Kart'], ['sgk', 'SGK'], ['veresiye', 'Veresiye'], ['tahsilat', 'Tahsilat'],
+      ['tarih', 'Tarih'], ['nakit', 'Nakit'], ['kart', 'Kart'], ['sgk', 'SGK'], ['veresiye', 'Veresiye'], ['hediye_ceki', 'Hediye çeki'], ['ozel_sigorta', 'Özel sigorta'], ['doviz', 'Döviz (TL)'], ['tahsilat', 'Tahsilat'], ['cek_satis', 'Çek satışı'],
       ['iade', 'İade'], ['kasa_giris', 'Kasa giriş'], ['kasa_cikis', 'Kasa çıkış'], ['beklenen_nakit', 'Beklenen nakit'], ['kasa_farki', 'Kasa farkı']
     ]
   };
@@ -148,8 +148,9 @@
   }
 
   const view = {
-    async render(container) {
+    async render(container, ctx) {
       const bugun = new Date();
+      const yonetici = ctx && ctx.user && ctx.user.rol === 'admin';
       const yerel = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
       let sekme = 'ozet';
 
@@ -163,7 +164,9 @@
           <a id="mh-pdf" style="text-decoration:none" download><button type="button" class="secondary">PDF</button></a>
           <button id="mh-paket">Aylık muhasebe paketi</button>
           <button id="mh-alis-iade">+ Alış iadesi</button>
+          <button type="button" class="secondary" id="mh-kilit" title="Muhasebeye kapatılan dönemin kayıtları değiştirilemez">🔒 Dönem kilidi</button>
         </div>
+        <p class="form-ipucu" id="mh-kilit-durum"></p>
         <div class="toolbar" id="mh-sekmeler">
           ${SEKMELER.map(([k, e]) => `<button class="secondary" data-sekme="${k}">${e}</button>`).join('')}
         </div>
@@ -191,6 +194,47 @@
         yenile();
       });
       document.getElementById('mh-filtre').addEventListener('click', yenile);
+
+      // Donem kilidi: kilit tarihine kadarki giderler, tedarikci hareketleri, cek/senet ve alis faturalari degistirilemez
+      const kilitDurumu = async () => {
+        const { tarih } = await Api.get('/api/ayarlar/donem-kilidi');
+        const yer = document.getElementById('mh-kilit-durum');
+        if (yer) yer.textContent = tarih ? `🔒 ${UI.tarih(tarih)} tarihine kadarki dönem kilitli: o güne kadarki giderler, tedarikçi hareketleri, çek/senet ve alış faturaları değiştirilemez.` : '';
+        return tarih;
+      };
+      kilitDurumu().catch(() => {});
+      container.querySelector('#mh-kilit').addEventListener('click', async () => {
+        const tarih = await kilitDurumu().catch(() => null);
+        const dun = yerel(new Date(Date.now() - 86400000));
+        const modal = UI.openModal(`
+          <h3>Dönem kilidi</h3>
+          <p class="hint">Muhasebeciye teslim ettiğiniz dönemi kilitleyin: seçtiğiniz güne kadar (o gün dahil) giderler, tedarikçi cari hareketleri, çek/senet ve alış faturaları eklenemez, değiştirilemez, silinemez. Satış ve mal kabul bugüne yazıldığı için etkilenmez.</p>
+          <form id="mh-kilit-form">
+            <div class="form-grid"><div><label>Kilit tarihi</label><input name="tarih" type="date" max="${dun}" value="${tarih || ''}" ${yonetici ? '' : 'disabled'} /></div></div>
+            ${yonetici ? '' : '<p class="form-ipucu">Kilidi yalnızca yönetici değiştirebilir.</p>'}
+            <div class="modal-actions">
+              <button type="button" class="secondary" data-action="kapat">Kapat</button>
+              ${yonetici && tarih ? '<button type="button" class="secondary" id="mh-kilit-kaldir">Kilidi kaldır</button>' : ''}
+              ${yonetici ? '<button type="submit">Kaydet</button>' : ''}
+            </div>
+          </form>`);
+        const kaydet = async (deger) => {
+          try {
+            await Api.put('/api/ayarlar/donem-kilidi', { tarih: deger });
+            UI.toast(deger ? 'Dönem kilitlendi' : 'Dönem kilidi kaldırıldı', 'success');
+            UI.closeModal(modal);
+            kilitDurumu().catch(() => {});
+          } catch (err) {
+            UI.toast(err.message, 'error');
+          }
+        };
+        modal.querySelector('[data-action=kapat]').addEventListener('click', () => UI.closeModal(modal));
+        modal.querySelector('#mh-kilit-kaldir')?.addEventListener('click', () => kaydet(null));
+        modal.querySelector('#mh-kilit-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          kaydet(e.target.tarih.value || null);
+        });
+      });
 
       container.querySelector('#mh-paket').addEventListener('click', () => {
         paketPenceresi(container.querySelector('#mh-bas').value.slice(0, 7)).catch((err) => UI.toast(err.message, 'error'));

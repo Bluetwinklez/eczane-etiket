@@ -45,7 +45,7 @@ def test_build_insights_uyari_ve_olumlu_durumlar():
     veri = {
         "stock_alerts": {"expired_count": 2, "low_stock_count": 3, "expiring_soon_count": 1},
         "comparison": {"days": 7, "turnover": 300.0, "turnover_change_pct": 100.0},
-        "busiest_hour": {"hour": 14, "count": 3, "share_pct": 75.0},
+        "busiest_hour": {"hour": 14, "count": 15, "share_pct": 75.0},  # 20 işlemin 15i
         "yesterday_turnover": 100.0,
         "today_turnover": 120.0,
     }
@@ -55,7 +55,7 @@ def test_build_insights_uyari_ve_olumlu_durumlar():
     assert "3 kalem kritik stok" in metin
     assert "1 kalemin SKT'si yaklaşıyor" in metin
     assert "cirosu öncekine göre %100 arttı" in metin
-    assert "14:00–15:00" in metin and "%75" in metin
+    assert "14:00–15:00" in metin and "işlemlerin %75'i)" in metin
     assert "Bugünkü ciro dünün toplamını geçti" in metin
     seviyeler = {i["level"] for i in ins}
     assert {"warn", "good", "info"} <= seviyeler
@@ -98,3 +98,30 @@ def test_attention_items_siralama_ve_ayrintilar():
     assert r[3]["detail"] == "Stok 2 / alt sınır 5"
     assert stats.attention_items(2, items, BUGUN)[1]["name"] == "Bugün"
     assert stats.attention_items(5, [], BUGUN) == []
+
+
+def test_yuzde_iyelik_eki_sayiya_uyar():
+    beklenen = {75: "%75'i", 50: "%50'si", 40: "%40'ı", 100: "%100'ü", 33: "%33'ü", 26: "%26'sı",
+                10: "%10'u", 9: "%9'u", 62: "%62'si", 60: "%60'ı", 70: "%70'i", 0: "%0'ı", 12.6: "%13'ü"}
+    for deger, yazi in beklenen.items():
+        assert stats._pct_iyelik(deger) == yazi, deger
+
+
+def test_az_kayitla_yogun_saat_onerisi_yapilmaz():
+    """2-3 kayıtla "Bu saatte ek personel planlayın" denmesi yanıltıcıydı."""
+    az = stats.build_insights({"busiest_hour": {"hour": 10, "count": 2, "share_pct": 66.7}})
+    assert not any("En yoğun saat" in i["text"] for i in az)
+    yeterli = stats.build_insights({"busiest_hour": {"hour": 10, "count": 10, "share_pct": 50.0}})
+    assert any("işlemlerin %50'si" in i["text"] for i in yeterli)
+
+
+def test_ciro_esitse_gecti_denmez():
+    ins = stats.build_insights({"yesterday_turnover": 100.0, "today_turnover": 100.0})
+    assert not any("geçti" in i["text"] for i in ins)
+
+
+def test_en_cok_basilanlar_yazim_farkini_birlestirir():
+    records = [{"drug_name": "Parol 500 mg"}, {"drug_name": "PAROL 500 MG"}, {"drug_name": "parol  500 mg"},
+               {"drug_name": "İBUFEN"}, {"drug_name": "ibufen"}, {"drug_name": ""}, {"drug_name": None}]
+    assert stats.top_drugs(5, records) == [("Parol 500 mg", 3), ("İBUFEN", 2)]
+    assert stats.top_staff(5, [{"staff_name": "Ayşe"}, {"staff_name": "AYŞE"}]) == [("Ayşe", 2)]

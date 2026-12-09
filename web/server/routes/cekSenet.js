@@ -59,6 +59,8 @@ router.get('/', (req, res) => {
   res.json({ belgeler, ozet });
 });
 
+const { kilitliyseReddet } = require('../donemKilidi');
+
 router.post('/', (req, res) => {
   const b = req.body || {};
   const tutar = typeof b.tutar === 'number' || typeof b.tutar === 'string' ? Number(b.tutar) : NaN;
@@ -69,6 +71,7 @@ router.post('/', (req, res) => {
   if (!(yuvarla(tutar) > 0) || tutar > 1e9) return res.status(400).json({ error: 'Tutar geçersiz' });
   if (!TARIH.test(String(b.vade_tarihi || ''))) return res.status(400).json({ error: 'Vade tarihi geçersiz' });
   if (b.duzenleme_tarihi && !TARIH.test(String(b.duzenleme_tarihi))) return res.status(400).json({ error: 'Düzenleme tarihi geçersiz' });
+  if (kilitliyseReddet(res, b.duzenleme_tarihi || yerelGun())) return;
   const tedarikciId = b.tedarikci_id ? Number(b.tedarikci_id) : null;
   if (tedarikciId && !db.prepare('SELECT 1 FROM tedarikciler WHERE id = ?').get(tedarikciId)) {
     return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
@@ -116,6 +119,8 @@ router.put('/:id/durum', (req, res) => {
 
 router.delete('/:id', (req, res) => {
   if (req.user.rol !== 'admin') return res.status(403).json({ error: 'Silmek için yönetici yetkisi gerekir' });
+  const belge = db.prepare('SELECT duzenleme_tarihi, olusturma FROM cek_senetler WHERE id = ? AND sube_id = ?').get(req.params.id, req.user.sube_id);
+  if (belge && kilitliyseReddet(res, belge.duzenleme_tarihi || belge.olusturma)) return;
   const r = db.prepare('DELETE FROM cek_senetler WHERE id = ? AND sube_id = ?').run(req.params.id, req.user.sube_id);
   if (!r.changes) return res.status(404).json({ error: 'Belge bulunamadı' });
   res.json({ ok: true });

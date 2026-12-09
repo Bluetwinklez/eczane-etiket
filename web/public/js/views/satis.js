@@ -181,6 +181,32 @@
   }
 
   let sonToplam = 0;
+  // Hediye ceki: kasada kodla uygulanir; satisin tamami ya da bir kismi cekle odenir (ciro degismez)
+  let hediyeCek = null;
+  const cekTutari = () => (hediyeCek ? Math.round(Math.min(hediyeCek.bakiye, sonToplam) * 100) / 100 : 0);
+  // Anlasmali ozel sigorta: kurum payi hastanin odeyecegi tutardan duser (ciro degismez)
+  let sigortaKurumlari = [];
+  const sigortaTutari = () => {
+    const kurum = document.getElementById('pos-sigorta-kurum');
+    if (!kurum || !kurum.value) return 0;
+    const t = Math.round((Number(document.getElementById('pos-sigorta-tutar').value) || 0) * 100) / 100;
+    return Math.max(0, Math.min(t, Math.round((sonToplam - cekTutari()) * 100) / 100));
+  };
+  const odenecekTutar = () => Math.round((sonToplam - cekTutari() - sigortaTutari()) * 100) / 100;
+  // Dovizli nakit: alinan tutar secilen dovizdedir, para ustu TL hesaplanir
+  let dovizKurlari = {};
+  const secilenDoviz = () => {
+    const sel = document.getElementById('pos-doviz-cins');
+    const cins = sel ? sel.value : '';
+    return cins && dovizKurlari[cins] ? { cins, kur: dovizKurlari[cins].kur } : null;
+  };
+  function cekBilgisiCiz() {
+    const bilgi = document.getElementById('pos-cek-bilgi');
+    if (!bilgi) return;
+    bilgi.innerHTML = hediyeCek
+      ? `${UI.esc(hediyeCek.kod)}: çekten <b>${UI.tl(cekTutari())}</b> · kalan ödeme <b>${UI.tl(odenecekTutar())}</b> <button type="button" class="secondary" id="pos-cek-kaldir">Kaldır</button>`
+      : '';
+  }
 
   // Sepette receteli urun varsa recete paneli acilir; ozel receteli (kirmizi/yesil/mor/turuncu)
   // urun varsa recete turu ona gore secilir ve kontrollu ilaclar icin uyari gosterilir
@@ -206,7 +232,7 @@
     if (!kutu) return;
     kutu.hidden = document.getElementById('pos-odeme').value !== 'karma';
     const nakit = Number(document.getElementById('pos-karma-nakit').value) || 0;
-    const kart = Math.round((sonToplam - nakit) * 100) / 100;
+    const kart = Math.round((odenecekTutar() - nakit) * 100) / 100;
     const el = document.getElementById('pos-karma-kart');
     el.textContent = UI.tl(Math.max(0, kart));
     el.style.color = kart < 0 ? 'var(--danger)' : '';
@@ -217,7 +243,8 @@
   function paraUstuGuncelle() {
     const kutu = document.getElementById('pos-nakit');
     if (!kutu) return;
-    kutu.hidden = document.getElementById('pos-odeme').value !== 'nakit' || !(sonToplam > 0);
+    kutu.hidden = document.getElementById('pos-odeme').value !== 'nakit' || !(odenecekTutar() > 0);
+    cekBilgisiCiz();
     const ham = document.getElementById('pos-nakit-alinan').value;
     const sonuc = document.getElementById('pos-para-ustu');
     const alinan = Number(ham);
@@ -225,7 +252,13 @@
       sonuc.textContent = '';
       return;
     }
-    const fark = Math.round((alinan - sonToplam) * 100) / 100;
+    const dv = secilenDoviz();
+    const alinanTl = dv ? Math.round(alinan * dv.kur * 100) / 100 : alinan;
+    const fark = Math.round((alinanTl - odenecekTutar()) * 100) / 100;
+    if (dv) {
+      sonuc.innerHTML = `${alinan} ${dv.cins} = <b>${UI.tl(alinanTl)}</b> (kur ${dv.kur}) · ` + (fark >= 0 ? `${WebDil.t("Para üstü")}: <b>${UI.tl(fark)}</b>` : `${WebDil.t("Eksik")}: <b style="color:var(--danger)">${UI.tl(-fark)}</b>`);
+      return;
+    }
     sonuc.innerHTML = fark >= 0 ? `${WebDil.t("Para üstü")}: <b>${UI.tl(fark)}</b>` : `${WebDil.t("Eksik")}: <b style="color:var(--danger)">${UI.tl(-fark)}</b>`;
   }
 
@@ -468,6 +501,15 @@
       const indirimLimiti = CURRENT_USER.rol === 'kasiyer' ? ayarlar.kasiyer_indirim_limiti : 100;
       sepet = [];
       sepetKarekod = [];
+      hediyeCek = null;
+      [sigortaKurumlari, dovizKurlari] = await Promise.all([
+        Api.get('/api/ozel-sigorta/kurumlar').catch(() => []),
+        Api.get('/api/ayarlar/doviz-kurlari').then((d) => d.kurlar || {}).catch(() => ({}))
+      ]);
+      // Bu arada baska sayfaya gecildiyse (or. satis sonrasi yeniden cizim) eski kasa ekrani cizilmez:
+      // asagidaki document.getElementById cagrilari yeni sayfada bos doner
+      if (!container.isConnected) return;
+      const dovizler = Object.keys(dovizKurlari).filter((c) => dovizKurlari[c]);
 
       container.innerHTML = `
         <button type="button" id="pos-sepet-cubuk" class="pos-sepet-cubuk" hidden aria-label="${WebDil.t("Sepete git")}">
@@ -536,9 +578,20 @@
                   </select>
                   <div id="pos-nakit" class="pos-nakit" hidden>
                     <label for="pos-nakit-alinan">${WebDil.t("Nakit Alınan")}</label>
+                    ${dovizler.length ? `<select id="pos-doviz-cins" aria-label="${WebDil.t("Para birimi")}" style="margin-bottom:4px"><option value="">TL</option>${dovizler.map((c) => `<option value="${c}">${c} (kur ${dovizKurlari[c].kur})</option>`).join('')}</select>` : ''}
                     <input id="pos-nakit-alinan" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0,00" />
                     <p class="form-ipucu" id="pos-para-ustu" aria-live="polite"></p>
                   </div>
+                  ${sigortaKurumlari.length ? `<details id="pos-sigorta" style="margin-top:6px"><summary>${WebDil.t("Özel sigorta")}</summary>
+                    <label for="pos-sigorta-kurum">${WebDil.t("Kurum")}</label>
+                    <select id="pos-sigorta-kurum"><option value="">—</option>${sigortaKurumlari.map((k) => `<option value="${k.id}">${UI.esc(k.ad)}</option>`).join('')}</select>
+                    <div style="display:flex;gap:6px;margin-top:4px"><input id="pos-sigorta-tutar" type="number" min="0" step="0.01" inputmode="decimal" placeholder="${WebDil.t("Kurum payı (TL)")}" aria-label="${WebDil.t("Kurum payı (TL)")}" /><input id="pos-sigorta-provizyon" placeholder="${WebDil.t("Provizyon no")}" aria-label="${WebDil.t("Provizyon no")}" maxlength="50" /></div>
+                    <p class="form-ipucu" id="pos-sigorta-bilgi" aria-live="polite" style="margin:4px 0 0"></p>
+                  </details>` : ''}
+                  <details id="pos-cek" style="margin-top:6px"><summary>${WebDil.t("Hediye çeki")}</summary>
+                    <div style="display:flex;gap:6px;margin-top:4px"><input id="pos-cek-kod" placeholder="HC-XXXX-XXXX" autocomplete="off" aria-label="${WebDil.t("Hediye çeki kodu")}" /><button type="button" class="secondary" id="pos-cek-uygula">${WebDil.t("Uygula")}</button></div>
+                    <p class="form-ipucu" id="pos-cek-bilgi" aria-live="polite" style="margin:4px 0 0"></p>
+                  </details>
                   <div id="pos-karma" hidden style="margin-top:6px">
                     <label>${WebDil.t("Nakit Alınan")}</label>
                     <input id="pos-karma-nakit" type="number" min="0" step="0.01" placeholder="0,00" />
@@ -733,7 +786,43 @@
         onizlemeGuncelle();
       });
       document.getElementById('pos-karma-nakit').addEventListener('input', karmaGuncelle);
+      const cekUygula = async () => {
+        const kod = document.getElementById('pos-cek-kod').value.trim();
+        if (!kod) return;
+        try {
+          hediyeCek = await Api.get(`/api/hediye-cekleri/kod/${encodeURIComponent(kod)}`);
+          UI.toast(`${WebDil.t("Hediye çeki bakiyesi")}: ${UI.tl(hediyeCek.bakiye)}`, 'success');
+        } catch (err) {
+          hediyeCek = null;
+          UI.toast(err.message, 'error');
+        }
+        paraUstuGuncelle();
+        karmaGuncelle();
+      };
+      document.getElementById('pos-cek-uygula').addEventListener('click', cekUygula);
+      document.getElementById('pos-cek-kod').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          cekUygula();
+        }
+      });
+      document.getElementById('pos-cek-bilgi').addEventListener('click', (e) => {
+        if (e.target.id !== 'pos-cek-kaldir') return;
+        hediyeCek = null;
+        document.getElementById('pos-cek-kod').value = '';
+        paraUstuGuncelle();
+        karmaGuncelle();
+      });
       document.getElementById('pos-nakit-alinan').addEventListener('input', paraUstuGuncelle);
+      document.getElementById('pos-doviz-cins')?.addEventListener('change', paraUstuGuncelle);
+      const sigortaGuncelle = () => {
+        const bilgi = document.getElementById('pos-sigorta-bilgi');
+        if (bilgi) bilgi.innerHTML = sigortaTutari() > 0 ? `${WebDil.t("Kurum payı")} <b>${UI.tl(sigortaTutari())}</b> · ${WebDil.t("hastanın ödeyeceği")} <b>${UI.tl(odenecekTutar())}</b>` : '';
+        paraUstuGuncelle();
+        karmaGuncelle();
+      };
+      document.getElementById('pos-sigorta-kurum')?.addEventListener('change', sigortaGuncelle);
+      document.getElementById('pos-sigorta-tutar')?.addEventListener('input', sigortaGuncelle);
 
       document.getElementById('pos-musteri').addEventListener('change', async (e) => {
         document.getElementById('pos-puan-kullan').value = 0;
@@ -780,7 +869,7 @@
         let odemeler;
         if (odemeTipi === 'karma') {
           const nakit = Math.round((Number(document.getElementById('pos-karma-nakit').value) || 0) * 100) / 100;
-          const kart = Math.round((sonToplam - nakit) * 100) / 100;
+          const kart = Math.round((odenecekTutar() - nakit) * 100) / 100;
           if (nakit <= 0 || kart <= 0) {
             UI.toast(WebDil.t("Bölünmüş ödemede nakit tutarı 0 ile toplam arasında olmalı"), 'error');
             document.getElementById('pos-karma-nakit').focus();
@@ -806,6 +895,13 @@
             sgk_recete: sgkRecete,
             indirim_yuzdesi: indirimYuzdesiOku(),
             odemeler,
+            ...(hediyeCek ? { hediye_ceki_kodu: hediyeCek.kod, hediye_ceki_tutari: cekTutari() } : {}),
+            ...(sigortaTutari() > 0
+              ? { sigorta_kurum_id: Number(document.getElementById('pos-sigorta-kurum').value), sigorta_tutari: sigortaTutari(), sigorta_provizyon: document.getElementById('pos-sigorta-provizyon').value.trim() || null }
+              : {}),
+            ...(odemeTipi === 'nakit' && secilenDoviz() && Number(document.getElementById('pos-nakit-alinan').value) > 0
+              ? { doviz: { cins: secilenDoviz().cins, tutar: Number(document.getElementById('pos-nakit-alinan').value) } }
+              : {}),
             puan_kullan: Number(document.getElementById('pos-puan-kullan').value) || 0,
             ...(document.getElementById('pos-recete-panel').hidden
               ? {}
@@ -878,6 +974,9 @@
                   ? `<p class="form-ipucu">Ödeme: ${satis.odemeler.map((o) => `${o.odeme_tipi === 'nakit' ? 'Nakit' : 'Kart'} ${UI.tl(o.tutar)}`).join(' + ')}</p>`
                   : ''
               }
+              ${satis.sigorta_tutari > 0 ? `<p class="form-ipucu">${WebDil.t("Özel sigorta kurum payı")}: <b>${UI.tl(satis.sigorta_tutari)}</b>${satis.sigorta_provizyon ? ` · ${WebDil.t("Provizyon")} ${UI.esc(satis.sigorta_provizyon)}` : ''}</p>` : ''}
+              ${satis.doviz_cinsi ? `<p class="form-ipucu">${WebDil.t("Döviz alındı")}: <b>${satis.doviz_tutari} ${satis.doviz_cinsi}</b> (${UI.tl(satis.doviz_tl)}) · ${WebDil.t("Para üstü")} <b>${UI.tl(satis.doviz_para_ustu)}</b></p>` : ''}
+              ${satis.hediye_ceki_tutari > 0 ? `<p class="form-ipucu">${WebDil.t("Hediye çekiyle ödenen")}: <b>${UI.tl(satis.hediye_ceki_tutari)}</b></p>` : ''}
               ${satis.kazanilan_puan > 0 ? `<p class="form-ipucu">${WebDil.t("Kazanılan puan:")} <b>${satis.kazanilan_puan}</b></p>` : ''}
               ${uyariMetni}
             </div>

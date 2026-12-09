@@ -5,12 +5,76 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
-## [1.14.16]
+## [1.14.23]
 
 Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
 
 - **Eczam web paneli (kurulumla gelir):**
   - **SGK reçete grupları:** ana sayfanın altında yöneticiye bugünkü ve bu ayki reçeteler A / B / C grubuna göre adet ve tutarla gösterilir. A: raporlu ilaç içeren reçete (Reçete Kontrol'de "rapor var" işareti ya da müşterinin süresi içindeki, satılan ilaçla eşleşen hasta raporu); B: geri kalan reçeteler. C (kan ürünü, sıralı dağıtım) kayıtlarda ayırt edilemediği için sayı yazılmaz ("—"). Medula'dan gelen reçetede tutar Medula'dan alınır. Şerit "kayıtlara göre (Medula değil)" diye işaretlidir; kural kamuya açık SGK kaynaklarından yazıldı, eczacı Medula fatura dökümüyle karşılaştırmalıdır.
+
+## [1.14.22]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Veresiye taksitlendirme (yeni):** Veresiye sayfasında müşterinin "Hesap / Tahsilat" penceresinde yönetici ya da eczacı borcun tamamını veya bir kısmını 2-24 taksite böler (ilk vade ve isteğe bağlı not). Taksitler her ay aynı gün vadelenir (ayın son günü korunur, 31 Ocak → 28/29 Şubat); kuruş farkı son taksite eklenir. Plandan sonra alınan tahsilatlar ve veresiye iadeleri en eski taksitten başlayarak düşülür; her taksit Ödendi, Kısmi, Bekliyor ya da Gecikti olarak görünür. Veresiye listesinde "Taksit" sütunu (geciken tutar ya da bir sonraki vade) ve "Taksiti Geciken" kutusu var; geciken taksit bildirim merkezine düşer. Bir müşterinin aynı anda tek açık planı olur; plan iptal edilebilir (borç değişmez). Kasiyer planı görür ve tahsilat alır, plan kuramaz.
+- **Telefon–bilgisayar bağlantısı:**
+  - **Güvenlik duvarı izni (yeni):** Kurulum, Windows Güvenlik Duvarında Eczam portlarını (3000 ve 3443; `.env` içinde değiştirildiyse o portlar) açmıyordu; ağ "Ortak" görünüyorsa ya da Windows'un sorusu kapatıldıysa telefon bilgisayarı hiç bulamıyordu. Kurulumun son sayfasında işaretli gelen "Telefonun bağlanabilmesi için Windows Güvenlik Duvarında izin ver" seçeneği yönetici onayı isteyip izni ekler. İzin yalnızca aynı yerel ağdaki cihazlara açılır, internete açılmaz. Başlat menüsünde "Eczam → Telefon Bağlantısına İzin Ver" kısayolu var. Program kaldırılınca izin de silinir.
+  - **Telefon uygulaması:** Otomatik taramaya telefon ve bilgisayar paylaşım (hotspot) ağları eklendi (192.168.43.x, 192.168.137.x, 172.20.10.x).
+  - **Bekleyen kayıtlar:** Wi-Fi açık ama bilgisayar kapalıyken telefonda bekleyen kayıtlar, bilgisayar açılınca kendiliğinden gitmiyordu. Artık telefon bekleyen kayıt varken dakikada bir bilgisayarı yokluyor ve ulaşınca kayıtları gönderiyor.
+
+## [1.14.21]
+
+- **Kargo etiketi (yeni, etiket programı):** Dosya → "Kargo Etiketi…" (komut aramasında da var). Gönderen (eczane adı, adres, telefon; adres bir sonraki sefer için hatırlanır), alıcı (ad, adres, ilçe, il, telefon), paket sayısı, "Soğuk zincir +2/+8 °C" ve "Kırılır" uyarıları, not. 10x15 cm termal ya da A4'e (kesip yapıştırmak için) basılır; gönderi no Code 128 barkodla yazılır, paket sayısı kadar sayfa çıkar (Paket 1/3, 2/3…). Telefonlar 0 5XX XXX XX XX biçimine getirilir. Alıcı adı formdaki hastadan gelir. Kargo firmasının barkodunun yerine geçmez.
+- **Eczam web paneli (kurulumla gelir):**
+  - **Banka mutabakatı (yeni):** Rapor → "Banka Mutabakatı". Banka hesabı eklenir, internet bankacılığından indirilen ekstre (CSV/TXT) yüklenir. Okuyucu ";", "," ve sekme ayıracını, "Tarih/Tutar" ya da "Borç/Alacak" sütunlarını, 1.234,56 ve 1,234.56 sayı biçimlerini ve Türkçe karakterli (Windows-1254) dosyaları tanır. Aynı dosya tekrar yüklenince kayıt çoğalmaz. Tutarı ve tarihi (±5 gün) tek bir kayıtla tutan hareket kendiliğinden eşleşir. Adaylar: girişte POS günü (banka %5'e kadar komisyon kesmiş olabilir; fark notta yazar), özel sigorta ödemesi, alınan çek/senet; çıkışta tedarikçi ödemesi (havale/kart), gider, verilen çek/senet. Karşılığı olmayan hareket (banka masrafı, faiz) açıklama yazılarak kapatılır; eşleşme geri alınabilir.
+  - **ÜTS bildirim defteri (yeni):** Müşteri & Eczacılık → "ÜTS Defteri". Ürün tipi "Medikal Ürün" olan ürünlerin satışları bekleyen olarak listelenir; iade edilen adet düşer. Liste CSV olarak alınır (ürün no, lot/seri, adet, alıcı TC). ÜTS'de bildirim yapıldıktan sonra satır lot ya da seri no ile "bildirildi" ya da "gerekmez" olarak işaretlenir. Program ÜTS'ye kendisi bağlanmaz.
+  - **Kasa:** satış tamamlanınca kasa ekranı yeniden çizilirken hemen başka sayfaya geçilirse eski ekranın kodu yeni sayfada hata veriyordu ("innerHTML" hatası); artık sayfadan çıkıldıysa çizim durur.
+
+## [1.14.20]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Dövizli nakit tahsilat (yeni):** Yönetici Kullanıcılar sayfasındaki "Döviz kurları" kartından USD, EUR ve GBP kurunu elle girer ya da "TCMB'den al" ile efektif alış kurunu alır. Kasada nakit ödemede para birimi seçilir; alınan döviz TL'ye çevrilir, para üstü TL verilir. Satış TL yazılır; döviz, cinsi, tutarı ve satış anındaki kurla saklanır. Kasa kapanışında beklenen nakit yalnızca TL'dir; kasada olması gereken döviz ayrıca gösterilir. Muhasebe kasa raporunda "Döviz (TL karşılığı)" sütunu var.
+  - **Anlaşmalı özel/tamamlayıcı sigorta (yeni):** Satış → "Özel Sigorta" sayfasında kurum tanımlanır (ad, vergi no, ödeme vadesi). Kasada "Özel sigorta" alanından kurum seçilir, kurum payı ve provizyon no girilir; hasta yalnızca kalanını nakit, kart ya da bölünmüş ödemeyle öder. Kurum payı ciroya dahildir, kasaya girmez; kurumdan alacak olarak izlenir. Kurum sayfasında alacak, tarih aralıklı satış dökümü (CSV) ve kurumdan gelen ödeme kaydı var. İadede kurum payı orantılı olarak alacaktan düşer, hastaya yalnızca kendi payı ödenir. Kasa kapanışı, muhasebe kasa raporu ("Özel sigorta payı" sütunu) ve muhasebe paketi buna göre; ödeme kaydı dönem kilidine uyar.
+  - **ÖKC:** kurum payı fişe ayrı ödeme satırı ("ozel_sigorta") olarak gönderilir; gerçek cihazla denenmedi.
+
+## [1.14.19]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Hediye çeki (yeni):** Satış → "Hediye Çekleri" sayfasında çek satılır (tutar, nakit ya da kart, isteğe bağlı alıcı ve son kullanma), "HC-XXXX-XXXX" kodu ve barkodlu çek yazdırılır. Kasada "Hediye çeki" alanına kod yazılıp uygulanır; satışın tamamı ya da bir kısmı çekle ödenir, kalan nakit, kart ya da bölünmüş ödemeyle alınır; para üstü kalan tutara göre hesaplanır.
+  - **Hesaplar:** çek satışı ciroya sayılmaz, parası kasaya (nakit) ya da POS'a (kart) girer; çek kullanılınca satışın cirosu tam yazılır, kasaya giren nakit/kart çekle ödenen kadar az beklenir. Kasa kapanışı, muhasebe kasa raporu ("Hediye çeki ile ödenen", "Hediye çeki satışı" sütunları) ve muhasebe paketi buna göre. İadede çekle ödenen pay çeke geri yüklenir, kalanı müşteriye ödenir. Kullanılmamış çeki yönetici iptal eder (para bugünün kasasından düşülür). Süresi dolan ya da iptal edilen çek kullanılamaz. Veresiye ve SGK satışında çek kullanılamaz.
+  - **ÖKC:** çekle ödenen kısım fişe ayrı ödeme satırı ("hediye_ceki") olarak gönderilir; gerçek cihazla denenmedi.
+
+## [1.14.18]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Dönem kilidi (yeni):** Muhasebe → "🔒 Dönem kilidi". Yönetici muhasebeciye teslim ettiği dönemi kilitler; seçilen güne kadar (o gün dahil) giderler, tedarikçi cari hareketleri, alış iadesi, çek/senet ve alış faturaları eklenemez, değiştirilemez, silinemez; açık dönemdeki kayıt da kilitli bir tarihe taşınamaz. Satış ve mal kabul bugüne yazıldığı için etkilenmez. En geç dünün tarihi kilitlenebilir; kilidi yalnızca yönetici kaldırır.
+  - **Stok Analizi:** arama kutusuna yazıp hemen "SKT takibi" ya da "Kategori / Tedarikçi" sekmesine geçince gecikmeli arama ürün listesini o sekmenin üstüne çiziyordu; düzeldi. Dönem hızlı değiştirilince eski dönemin geç gelen sonucu yenisinin üstüne yazılmıyor.
+
+## [1.14.17]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde düzeltme ve yenilikler var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Mal kabul:** siparişe bağlı olmayan aynı fatura numarası (aynı tedarikçi) ikinci kez stoğa girmiyor; ekranda "Yine de stoğa kaydedilsin mi?" sorulur. "Kaydet" çift tıklamada iki kez gönderilmiyor (#224).
+  - **Kör kasa kapanışı (yeni ayar):** Kullanıcılar → Yetki Ayarları'ndan açılır. Açıkken kasiyer, kasadaki nakdi saymadan önce sistemin beklediği tutarı ve kapanıştan sonra farkı görmez, X raporunu açamaz; fark eczacı ve yöneticiye görünür. Varsayılan kapalı.
+  - **SKT (miad) etiketi:** Raf Etiketleri'nde "SKT (miad) etiketi" seçilince ay/yıl ve parti no girilip seçili ürünler için son kullanma tarihi etiketi basılır (karekodu olmayan ürünler için).
+
+## [1.14.16]
+
+- **Eczane Etiket:**
+  - **Reçete yapıştırma (Hızlı Yapıştır):** Medula ekranındaki "Doktor Adı Soyadı:", "Hekim Adı:", "Uzm. Dr. …", "Hasta T.C. Kimlik No:", doğum tarihi, cinsiyet, reçete türü, branş, telefon, adres, rapor no gibi başlık satırları artık ilaç sayılmıyor (eskiden doktorun ya da hastanın bilgisiyle etiket taslağı çıkıyordu). "Tanılar:" tanı olarak okunuyor (#221).
+  - **Gösterge paneli (F11):** koyu temalarda öngörü yazıları ve kart rakamları, açık temalarda soluk kart başlıkları okunmuyordu; renkler tonu korunarak okunur hale getirildi (#221). Öngörülerde yüzde eki sayıya uyuyor ("%50'si", "%40'ı"); 20 işlemden azla "en yoğun saat / ek personel" önerisi yapılmıyor; "PAROL" ile "Parol" en çok basılanlarda tek ilaç sayılıyor (#222).
+- **Eczam web paneli (kurulumla gelir) — Alış Faturaları:**
+  - **Elle giriş:** barkod okutunca (ya da yazınca) katalogdaki ürünün adı ve bu eczanenin o ürünü son aldığı faturadaki birim fiyat, iskonto, KDV oranı ve birim dolar; okuyucunun Enter'ı imleci miktara geçirir. Ürün adıyla katalogda aranabilir, listeden seçilince aynı bilgiler dolar. Tutar (miktar × fiyat − iskonto) ve KDV kendiliğinden hesaplanır; elle yazılan tutar ezilmez. "Toplamları satırlardan doldur" fatura toplamlarını satırlardan doldurur. Tedarikçi, Tedarikçiler listesinden ve önceki faturalardan seçilir; VKN boşsa dolar. Elle açılan faturada tarih bugünle başlar.
+  - **Liste:** seçili tarih aralığında yüklenen ama fatura tarihi başka döneme düşen faturalar için uyarı ve "Tarih süzgecini kaldır" düğmesi (eskiden yüklenen eski tarihli fatura listede kayboluyordu).
+  - **Güvenlik:** stoğa alınmış (mal kabule bağlı) fatura ve okunmakta olan fatura silinemiyor; ekranda bu faturalarda "Sil" düğmesi yok. Okuma sürerken silinen faturaya okuma sonucu yazılmıyor.
 
 ## [1.14.15]
 

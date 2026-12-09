@@ -82,6 +82,24 @@ def test_paketlenen_betikler_depoda_var_ve_kisayollar_onlari_gosterir():
         assert hedef in adlar, hedef
 
 
+def test_telefon_baglantisi_icin_guvenlik_duvari_izni_yerel_agla_sinirli():
+    betik = _oku(KOK / "kurulum" / "eczam-guvenlik-duvari.bat")
+    ekle = [s for s in betik.splitlines() if "firewall add rule" in s]
+    assert len(ekle) == 1
+    # Yalnizca gelen TCP, yalnizca ayni yerel ag; program portlari .env'den okunabilir
+    assert "dir=in" in ekle[0] and "protocol=TCP" in ekle[0] and "remoteip=localsubnet" in ekle[0]
+    assert "localport=%PORT%,%HTTPS_PORT%" in ekle[0]
+    assert "-Verb RunAs" in betik and "net session" in betik
+    # Ayni ad once silinir: tekrar calistirmak kural cogaltmaz
+    assert betik.index("firewall delete rule") < betik.index("firewall add rule")
+    iss = _oku(ISS)
+    run = re.search(r"\[Run\](.*?)\n\[", iss, re.S).group(1)
+    satir = next(s for s in run.splitlines() if "eczam-guvenlik-duvari.bat" in s)
+    assert "postinstall" in satir and "skipifsilent" in satir and "unchecked" not in satir
+    assert re.search(r"\[UninstallRun\].*eczam-guvenlik-duvari\.bat\"; Parameters: \"kaldir\"", iss, re.S)
+    assert "Telefon Bağlantısına İzin Ver" in iss
+
+
 def test_gomulen_node_dogrulanmadan_kullanilmaz():
     paket = _oku(PAKET)
     surum = re.search(r"\$NodeSurum = '(\d+)\.(\d+)\.(\d+)'", paket)

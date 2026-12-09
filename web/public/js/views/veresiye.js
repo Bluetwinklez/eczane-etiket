@@ -7,6 +7,60 @@
     iade: '<span class="badge muted">İade</span>'
   };
 
+  const TAKSIT_ETIKETI = {
+    odendi: '<span class="badge ok">Ödendi</span>',
+    kismi: '<span class="badge warn">Kısmi</span>',
+    gecikti: '<span class="badge danger">Gecikti</span>',
+    bekliyor: '<span class="badge muted">Bekliyor</span>'
+  };
+
+  function ayaEkle(ay) {
+    const d = new Date();
+    d.setMonth(d.getMonth() + ay);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function planBolumu(d, yonetici) {
+    if (d.plan) {
+      const p = d.plan;
+      const satirlar = p.taksitler
+        .map(
+          (t) => `<tr>
+            <td>${t.sira}</td>
+            <td>${UI.tarih(t.vade)}</td>
+            <td class="num">${UI.tl(t.tutar)}</td>
+            <td class="num">${UI.tl(t.odenen)}</td>
+            <td>${TAKSIT_ETIKETI[t.durum] || t.durum}</td>
+          </tr>`
+        )
+        .join('');
+      return `<div class="card" id="plan-bolumu" style="margin:12px 0">
+          <h3 style="margin-bottom:8px">Ödeme Planı — ${p.taksit_sayisi} taksit</h3>
+          <p class="form-ipucu">Plan tutarı ${UI.tl(p.toplam)} · ödenen ${UI.tl(p.odenen)} · kalan ${UI.tl(p.kalan)}${
+            p.geciken_taksit ? ` · <b>${p.geciken_taksit} taksit gecikmiş (${UI.tl(p.geciken_tutar)})</b>` : ''
+          }${p.tamamlandi ? ' · <b>Plan tamamlandı</b>' : ''}</p>
+          <div class="tablo-kaydir"><table>
+            <thead><tr><th>#</th><th>Vade</th><th class="num">Taksit</th><th class="num">Ödenen</th><th>Durum</th></tr></thead>
+            <tbody>${satirlar}</tbody>
+          </table></div>
+          <p class="form-ipucu">Plandan sonra alınan tahsilatlar ve iadeler en eski taksitten başlayarak düşülür.${p.notlar ? ' Not: ' + UI.esc(p.notlar) : ''}</p>
+          ${yonetici ? `<button type="button" class="secondary" data-action="plan-iptal" data-plan="${p.id}">Planı İptal Et</button>` : ''}
+        </div>`;
+    }
+    if (!(d.bakiye > 0) || !yonetici) return '';
+    return `<form id="plan-form" class="card" style="margin:12px 0">
+        <h3 style="margin-bottom:8px">Taksitlendir</h3>
+        <div class="form-grid">
+          <div><label>Tutar (TL)</label><input name="toplam" type="number" step="0.01" min="2" max="${d.bakiye}" value="${d.bakiye}" required /></div>
+          <div><label>Taksit sayısı</label><input name="taksit_sayisi" type="number" min="2" max="24" step="1" value="3" required /></div>
+          <div><label>İlk vade</label><input name="ilk_vade" type="date" value="${ayaEkle(1)}" required /></div>
+          <div><label>Not</label><input name="notlar" maxlength="300" placeholder="opsiyonel" /></div>
+        </div>
+        <p class="form-ipucu">Taksitler her ay aynı gün vadelenir; kuruş farkı son taksite eklenir.</p>
+        <button type="submit">Planı Oluştur</button>
+      </form>`;
+  }
+
   function gecikmeRozeti(m) {
     if (m.bakiye <= 0) return '<span class="badge ok">Kapalı</span>';
     if (m.bekleyen_gun > 60) return `<span class="badge danger">${m.bekleyen_gun} gün</span>`;
@@ -14,7 +68,7 @@
     return `<span class="badge muted">${m.bekleyen_gun} gün</span>`;
   }
 
-  async function detayGoster(musteriId, onDegisti) {
+  async function detayGoster(musteriId, onDegisti, yonetici) {
     const d = await Api.get(`/api/veresiye/${musteriId}`);
     const satirlar = d.hareketler.length
       ? d.hareketler
@@ -50,6 +104,7 @@
             </form>`
           : ''
       }
+      ${planBolumu(d, yonetici)}
       <div class="tablo-kaydir">
         <table>
           <thead><tr><th>Tarih</th><th>İşlem</th><th>Açıklama</th><th class="num">Tutar</th><th class="num">Bakiye</th><th>Kullanıcı</th></tr></thead>
@@ -59,6 +114,47 @@
       <div class="modal-actions"><button class="secondary" data-action="kapat">Kapat</button></div>
     `);
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+    const planForm = modal.querySelector('#plan-form');
+    if (planForm) {
+      planForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = planForm.querySelector('button[type="submit"]');
+        if (btn.disabled) return;
+        const fd = new FormData(planForm);
+        btn.disabled = true;
+        try {
+          const p = await Api.post(`/api/veresiye/${musteriId}/plan`, {
+            toplam: Number(fd.get('toplam')),
+            taksit_sayisi: Number(fd.get('taksit_sayisi')),
+            ilk_vade: fd.get('ilk_vade'),
+            notlar: fd.get('notlar') || null
+          });
+          UI.toast(`Ödeme planı oluşturuldu: ${p.taksit_sayisi} taksit`, 'success');
+          UI.closeModal(modal);
+          onDegisti();
+          detayGoster(musteriId, onDegisti, yonetici);
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+    const iptalBtn = modal.querySelector('[data-action="plan-iptal"]');
+    if (iptalBtn) {
+      iptalBtn.addEventListener('click', async () => {
+        if (!(await UI.confirmSil('Ödeme planı iptal edilsin mi? Müşterinin borcu değişmez.'))) return;
+        try {
+          await Api.del(`/api/veresiye/plan/${iptalBtn.dataset.plan}`);
+          UI.toast('Ödeme planı iptal edildi', 'success');
+          UI.closeModal(modal);
+          onDegisti();
+          detayGoster(musteriId, onDegisti, yonetici);
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+    }
     const form = modal.querySelector('#tahsilat-form');
     if (form) {
       const gonder = form.querySelector('button[type="submit"]');
@@ -83,7 +179,7 @@
           UI.toast(`Tahsilat alındı. Kalan borç: ${UI.tl(sonuc.bakiye)}`, 'success');
           UI.closeModal(modal);
           onDegisti();
-          detayGoster(musteriId, onDegisti);
+          detayGoster(musteriId, onDegisti, yonetici);
         } catch (err) {
           UI.toast(err.message, 'error');
         } finally {
@@ -93,8 +189,17 @@
     }
   }
 
+  function taksitRozeti(plan) {
+    if (!plan) return '-';
+    if (plan.geciken_taksit) return `<span class="badge danger">${plan.geciken_taksit} gecikti · ${UI.tl(plan.geciken_tutar)}</span>`;
+    if (plan.sonraki_taksit) return `<span class="badge muted">${UI.tarih(plan.sonraki_taksit.vade)} · ${UI.tl(plan.sonraki_taksit.kalan)}</span>`;
+    return '<span class="badge ok">Tamamlandı</span>';
+  }
+
   const view = {
-    async render(container) {
+    async render(container, ctx) {
+      const rol = ctx && ctx.user ? ctx.user.rol : '';
+      const yonetici = rol === 'admin' || rol === 'eczaci';
       container.innerHTML = `
         <div class="toolbar">
           <input id="veresiye-ara" placeholder="Müşteri ara..." style="max-width:280px" />
@@ -104,10 +209,10 @@
         <div class="stat-row" id="veresiye-ozet"></div>
         <div class="card">
           <table class="veresiye-tablo mobil-dar">
-            <thead><tr><th>Müşteri</th><th>Telefon</th><th class="num">Borç</th><th class="num">Limit</th><th>Bekleyen</th><th>Son Hareket</th><th></th></tr></thead>
+            <thead><tr><th>Müşteri</th><th>Telefon</th><th class="num">Borç</th><th class="num">Limit</th><th>Bekleyen</th><th>Taksit</th><th>Son Hareket</th><th></th></tr></thead>
             <tbody id="veresiye-tbody"></tbody>
           </table>
-          <p class="form-ipucu">Bekleyen: son tahsilattan (yoksa ilk borçtan) bu yana geçen gün. Veresiye satış POS ekranında "Veresiye" ödeme tipiyle yapılır.</p>
+          <p class="form-ipucu">Taksit: ödeme planı olan müşterinin geciken taksiti ya da bir sonraki vadesi. Bekleyen: son tahsilattan (yoksa ilk borçtan) bu yana geçen gün. Veresiye satış POS ekranında "Veresiye" ödeme tipiyle yapılır.</p>
         </div>
       `;
 
@@ -123,12 +228,13 @@
                   <td class="num"><b>${UI.tl(m.bakiye)}</b></td>
                   <td class="num">${m.veresiye_limiti != null ? UI.tl(m.veresiye_limiti) : '-'}</td>
                   <td>${gecikmeRozeti(m)}</td>
+                  <td>${taksitRozeti(m.plan)}</td>
                   <td>${UI.tarih(m.son_hareket)}</td>
                   <td class="actions-col"><button class="secondary" data-musteri="${m.id}">Hesap / Tahsilat</button> ${m.bakiye > 0 ? EczamWA.dugme(m.telefon, EczamWA.SABLONLAR.bakiye({ ad: m.ad_soyad, tutar: UI.tl(m.bakiye) })) : ''}</td>
                 </tr>`
               )
               .join('')
-          : '<tr><td colspan="7" class="empty-state">Açık veresiye hesabı yok</td></tr>';
+          : '<tr><td colspan="8" class="empty-state">Açık veresiye hesabı yok</td></tr>';
       };
 
       const yenile = async () => {
@@ -139,6 +245,7 @@
           <div class="stat-tile c-rose"><div class="label">Toplam Alacak</div><div class="value">${UI.tl(o.toplam_alacak)}</div></div>
           <div class="stat-tile c-lilac"><div class="label">Borçlu Müşteri</div><div class="value">${o.borclu_musteri}</div></div>
           <div class="stat-tile c-amber"><div class="label">30 Günü Geçen</div><div class="value">${o.otuz_gun_ustu}</div></div>
+          <div class="stat-tile c-rose"><div class="label">Taksiti Geciken</div><div class="value">${o.geciken_taksitli || 0}</div></div>
           <div class="stat-tile c-mint"><div class="label">Bu Ay Tahsilat</div><div class="value">${UI.tl(o.bu_ay_tahsilat)}</div></div>
         `;
         ciz();
@@ -148,7 +255,7 @@
       document.getElementById('veresiye-tumu').addEventListener('change', yenile);
       container.addEventListener('click', (e) => {
         const btn = e.target.closest('button[data-musteri]');
-        if (btn) detayGoster(Number(btn.dataset.musteri), yenile);
+        if (btn) detayGoster(Number(btn.dataset.musteri), yenile, yonetici);
       });
 
       await yenile();

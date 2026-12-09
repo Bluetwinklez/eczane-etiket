@@ -170,16 +170,22 @@ router.post('/', (req, res) => {
   }
   const kayitNedeni = okunmuyor ? `[Karekod okunmadı] ${neden.trim()}`.slice(0, 500) : neden || null;
 
+  const HC = require('../hediyeCeki');
   db.exec('BEGIN IMMEDIATE');
   try {
+    // Hediye cekiyle odenen satisin iadesinde cekle odenen pay ceke geri yuklenir, kalani nakit/kart iade edilir
+    const cekPayi = HC.iadePayi(satis, toplam);
+    // Ozel sigortali satista kurum payi alacaktan duser; hastaya yalnizca kendi odedigi pay geri verilir
+    const sigortaPayi = require('../ozelSigorta').iadePayi(satis, toplam);
     const iadeId = Number(
       db
         .prepare(
-          `INSERT INTO iadeler (satis_id, sube_id, kullanici_id, toplam_tutar, odeme_tipi, stoga_alindi, neden)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO iadeler (satis_id, sube_id, kullanici_id, toplam_tutar, odeme_tipi, stoga_alindi, neden, hediye_ceki_tutari, sigorta_tutari)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
-        .run(satis.id, satis.sube_id, req.user.id, toplam, satis.odeme_tipi, stogaAl ? 1 : 0, kayitNedeni).lastInsertRowid
+        .run(satis.id, satis.sube_id, req.user.id, toplam, satis.odeme_tipi, stogaAl ? 1 : 0, kayitNedeni, cekPayi, sigortaPayi).lastInsertRowid
     );
+    if (cekPayi > 0) HC.ceketGeriYukle(satis.hediye_ceki_id, iadeId, satis.id, cekPayi);
 
     const insertKalem = db.prepare(
       `INSERT INTO iade_kalemleri (iade_id, satis_kalem_id, ilac_id, ilac_adi, adet, tutar, alis_fiyati)

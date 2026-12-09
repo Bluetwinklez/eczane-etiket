@@ -90,6 +90,7 @@ router.get('/:id/cari', yonetici, (req, res) => {
   res.json({ tedarikci: t, bakiye: cariBakiye(t.id, req.user.sube_id), acik_faturalar: acikFaturalar(t.id, req.user.sube_id), hareketler });
 });
 
+const { kilitliyseReddet } = require('../donemKilidi');
 const ODEME_SEKILLERI = ['havale', 'nakit', 'kredi_karti', 'cek', 'senet'];
 router.post('/:id/hareketler', yonetici, (req, res) => {
   const t = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
@@ -107,6 +108,7 @@ router.post('/:id/hareketler', yonetici, (req, res) => {
   }
   const belgeTarihi = req.body.belge_tarihi || yerelGun();
   if (!TARIH.test(belgeTarihi)) return res.status(400).json({ error: 'Belge tarihi geçersiz' });
+  if (kilitliyseReddet(res, belgeTarihi)) return;
   let vade = null;
   if (tip === 'fatura') {
     vade = req.body.vade_tarihi || new Date(new Date(belgeTarihi + 'T00:00:00Z').getTime() + t.vade_gun * 86400000).toISOString().slice(0, 10);
@@ -127,6 +129,7 @@ router.delete('/hareketler/:id', requireRole('admin'), (req, res) => {
   const h = db.prepare('SELECT * FROM tedarikci_hareketleri WHERE id = ? AND sube_id = ?').get(req.params.id, req.user.sube_id);
   if (!h) return res.status(404).json({ error: 'Hareket bulunamadı' });
   if (h.mal_kabul_id) return res.status(409).json({ error: 'Mal kabulden oluşan fatura buradan silinemez' });
+  if (kilitliyseReddet(res, h.belge_tarihi)) return;
   db.prepare('DELETE FROM tedarikci_hareketleri WHERE id = ?').run(h.id);
   res.status(204).end();
 });

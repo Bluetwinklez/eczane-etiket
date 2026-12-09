@@ -214,7 +214,9 @@ def test_dashboard_ongoru_ve_kart_metinleri(app, monkeypatch):
             metinler.append(str(parca.cget("text")))
     birlesik = " ".join(metinler)
     assert dash.insights_frame.winfo_children(), "öngörü satırları çizilmeli"
-    assert "14:00–15:00" in birlesik
+    # 3 işlemle "en yoğun saat / ek personel" önerisi yapılmaz (en az 20 işlem gerekir)
+    assert "14:00–15:00" not in birlesik
+    assert "Bugünkü ciro dünün toplamını geçti" in birlesik
 
     # En çok basılan ilaçlar: PAROL (2) ilk sırada
     ilk_satir = dash.top_drugs_frame.winfo_children()[0]
@@ -251,3 +253,45 @@ def test_dashboard_dikkat_gerektiren_stoklar_tablosu(app, monkeypatch):
     bos = [dash.attention_tree.item(i, "values") for i in dash.attention_tree.get_children()]
     assert len(bos) == 1 and "yok" in bos[0][1]
     dash.destroy()
+
+
+def _etiket_renkleri(widget):
+    for child in widget.winfo_children():
+        if child.winfo_class() == "TLabel":
+            renk = str(child.cget("foreground"))
+            if renk.startswith("#"):
+                yield child.cget("text"), renk
+        yield from _etiket_renkleri(child)
+
+
+@pytest.mark.parametrize("tema", ["oled_dark", "dark", "cosmic", "eczam_dark", "light"])
+def test_dashboard_yazilari_her_temada_okunur(app, monkeypatch, tema):
+    """Koyu temada sabit koyu kırmızı/yeşil/mavi yazılar (kontrast 1,8–3,4) okunmuyordu."""
+    ozet = {
+        "today_count": 3, "total": 3, "stock_alerts": {}, "by_day": [], "top_drugs": [],
+        "insights": [{"level": "warn", "text": "Uyarı"}, {"level": "good", "text": "İyi"}, {"level": "info", "text": "Bilgi"}],
+    }
+    monkeypatch.setattr(stats, "summary", lambda days=7: ozet)
+    theme.apply_theme(app, tema)
+    try:
+        dash = dashboard.DashboardView(app, padding=8)
+        dash.pack()
+        app.update()
+        bulunan = list(_etiket_renkleri(dash))
+        assert any(metin == "Uyarı" for metin, _ in bulunan)
+        for metin, renk in bulunan:
+            zemin = theme.BG_APP if "Gösterge Paneli" in str(metin) else theme.BG_CARD
+            assert theme.contrast_ratio(renk, zemin) >= 4.5, (tema, metin, renk)
+        dash.destroy()
+    finally:
+        theme.apply_theme(app, "light")
+
+
+def test_okunur_vurgu_tonu_koruyup_okunur_yapar():
+    assert theme.okunur_vurgu("#1e40af", "#ffffff") == "#1e40af"  # zaten okunuyor, değişmez
+    acik = theme.okunur_vurgu("#991b1b", "#0a0c10")
+    assert theme.contrast_ratio(acik, "#0a0c10") >= 4.5
+    r, g, b = (int(acik[i:i + 2], 16) for i in (1, 3, 5))
+    assert r > g and r > b  # hâlâ kırmızı tonunda
+    assert theme.contrast_ratio(theme.okunur_vurgu("#059669", "#ffffff"), "#ffffff") >= 4.5
+    assert theme.okunur_vurgu("geçersiz", "#ffffff") == "geçersiz"

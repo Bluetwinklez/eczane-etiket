@@ -259,6 +259,20 @@
   window.addEventListener('offline', () => {
     cevrimiciMi = false;
   });
+  // Wi-Fi acik ama bilgisayar kapaliyken 'online' olayi gelmez: bekleyen kayit varsa
+  // dakikada bir sunucuyu yoklar, ulasinca kuyrugu gonderir.
+  setInterval(async () => {
+    if (!oturum.kullanici || kuyrukIslemi || document.hidden) return;
+    if (!kuyrukOku().some((x) => x.kullaniciId === oturum.kullanici.id && !x.hata)) return;
+    if (!cevrimiciMi) {
+      try {
+        const r = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+        if (!r.ok) return;
+        cevrimiciMi = true;
+      } catch { return; }
+    }
+    kuyruguBosalt();
+  }, 60000);
 
   // ---------- Toast / sheet ----------
   let toastZ;

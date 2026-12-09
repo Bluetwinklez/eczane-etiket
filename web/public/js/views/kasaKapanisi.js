@@ -36,6 +36,32 @@
         const ozet = await Api.get('/api/kasa-kapanislari/ozet?tarih=' + tarih);
         const ozetDiv = container.querySelector('#zr-ozet');
 
+        // Kor kapanis: kasiyer once sayar, sistem tutarlarini ve farki gormez
+        if (ozet.kor) {
+          ozetDiv.innerHTML = ozet.zaten_kapatildi
+            ? `<div class="empty-state">${UI.tarih(tarih)} için kasa kapatıldı.</div>`
+            : `<p class="form-ipucu" id="zr-kor">Kör kapanış açık: kasadaki nakdi sayıp yazın. Sistemin beklediği tutar ve fark eczacıya gösterilir.</p>
+          <form id="zr-form">
+            <div class="form-grid"><div><label>Sayılan Nakit Tutarı (TL)</label><input name="nakit_sayilan" type="number" step="0.01" min="0" required /></div></div>
+            <div><label>Not (opsiyonel)</label><textarea name="not_metni" rows="2"></textarea></div>
+            <button type="submit">Kasayı Kapat</button>
+          </form>`;
+          container.querySelector('#x-raporu-btn').hidden = true;
+          container.querySelector('#zr-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            try {
+              await Api.post('/api/kasa-kapanislari', { tarih, nakit_sayilan: Number(fd.get('nakit_sayilan')), not_metni: fd.get('not_metni') || null });
+              UI.toast('Kasa kapatıldı. Sayım eczacıya iletildi.', 'success');
+              ozetYukle();
+              gecmisYukle();
+            } catch (err) {
+              UI.toast(err.message, 'error');
+            }
+          });
+          return;
+        }
+
         if (ozet.zaten_kapatildi) {
           const etiketler = { nakit: 'Nakit', kart: 'Kart', sgk: 'SGK', veresiye: 'Veresiye', tahsilat: 'Tahsilat', iade: 'İade', toplam: 'Ciro' };
           const farklar = Object.entries(ozet.kapanis_farki || {})
@@ -53,11 +79,24 @@
             <div class="stat-tile c-amber"><div class="label">SGK</div><div class="value">${UI.tl(ozet.sgk)}</div></div>
             <div class="stat-tile c-rose"><div class="label">Veresiye Satış</div><div class="value">${UI.tl(ozet.veresiye)}</div></div>
             ${ozet.iade > 0 ? `<div class="stat-tile c-amber"><div class="label">İadeler</div><div class="value">-${UI.tl(ozet.iade)}</div></div>` : ''}
+            ${ozet.ozel_sigorta ? `<div class="stat-tile"><div class="label">Özel sigorta payı (alacak)</div><div class="value">${UI.tl(ozet.ozel_sigorta)}</div></div>` : ''}
+            ${(ozet.doviz || []).length ? `<div class="stat-tile"><div class="label">Kasada döviz</div><div class="value">${ozet.doviz.map((d) => `${d.tutar} ${UI.esc(d.cins)}`).join(' · ')}</div></div>` : ''}
+            ${ozet.hediye_ceki ? `<div class="stat-tile"><div class="label">Hediye çekiyle ödenen</div><div class="value">${UI.tl(ozet.hediye_ceki)}</div></div>` : ''}
             <div class="stat-tile"><div class="label">Toplam Ciro (${ozet.satis_adedi} satış)</div><div class="value">${UI.tl(ozet.toplam)}</div></div>
           </div>
           ${
             ozet.kasa_giris || ozet.kasa_cikis
               ? `<p class="form-ipucu">Beklenen nakde gün içi kasa hareketleri dahildir: giriş ${UI.tl(ozet.kasa_giris)}, çıkış ${UI.tl(ozet.kasa_cikis)}.</p>`
+              : ''
+          }
+          ${
+            (ozet.doviz || []).length
+              ? `<p class="form-ipucu">Beklenen nakit yalnızca TL'dir. Dövizle alınan ödemelerin TL karşılığı (${UI.tl(ozet.doviz_tl)}, satış anındaki kurla) beklenen nakitten düşüldü; dövizi ayrıca sayın: ${ozet.doviz.map((d) => `${d.tutar} ${UI.esc(d.cins)}`).join(', ')}.</p>`
+              : ''
+          }
+          ${
+            ozet.cek_satis_nakit || ozet.cek_satis_kart
+              ? `<p class="form-ipucu">Beklenen tutarlara hediye çeki satışları dahildir (ciroya sayılmaz): nakit ${UI.tl(ozet.cek_satis_nakit)}, kart ${UI.tl(ozet.cek_satis_kart)}. Çekle ödenen satışların o kısmı kasaya girmez.</p>`
               : ''
           }
           ${
@@ -106,9 +145,9 @@
                 (k) => `<tr>
                   <td>${UI.tarih(k.tarih)}</td>
                   <td>${UI.esc(k.sube_adi || '-')}</td>
-                  <td class="num">${UI.tl(k.toplam_sistem)}</td>
+                  <td class="num">${k.toplam_sistem === undefined ? '—' : UI.tl(k.toplam_sistem)}</td>
                   <td class="num">${UI.tl(k.nakit_sayilan)}</td>
-                  <td class="num">${k.fark === 0 ? '<span class="badge ok">Tam</span>' : k.fark > 0 ? `<span class="badge warn">+${UI.tl(k.fark)}</span>` : `<span class="badge danger">${UI.tl(k.fark)}</span>`}</td>
+                  <td class="num">${k.fark === undefined ? '—' : k.fark === 0 ? '<span class="badge ok">Tam</span>' : k.fark > 0 ? `<span class="badge warn">+${UI.tl(k.fark)}</span>` : `<span class="badge danger">${UI.tl(k.fark)}</span>`}</td>
                   <td>${UI.esc(k.kapatan || '-')}</td>
                 </tr>`
               )

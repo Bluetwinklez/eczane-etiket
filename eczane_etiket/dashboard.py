@@ -40,7 +40,7 @@ class DashboardView(ttk.Frame):
             header_bar,
             text="📊 Eczane Özet Gösterge Paneli",
             font=(theme.FONT_FAMILY, 14, "bold"),
-            foreground=theme.PRIMARY,
+            foreground=theme.okunur_vurgu(theme.PRIMARY, theme.BG_APP),
         )
         title_lbl.pack(side="left")
 
@@ -96,7 +96,7 @@ class DashboardView(ttk.Frame):
             style="Card.TLabel",
             text="📈 Haftalık Trend Analizi",
             font=(theme.FONT_FAMILY, 11, "bold"),
-            foreground=theme.PRIMARY,
+            foreground=theme.okunur_vurgu(theme.PRIMARY, theme.BG_CARD),
         ).pack(side="left")
 
         metric_selector = ttk.Frame(chart_header, style="Card.TFrame")
@@ -131,7 +131,7 @@ class DashboardView(ttk.Frame):
             style="Card.TLabel",
             text="🕒 Son İşlemler (Canlı Akış)",
             font=(theme.FONT_FAMILY, 11, "bold"),
-            foreground=theme.PRIMARY,
+            foreground=theme.okunur_vurgu(theme.PRIMARY, theme.BG_CARD),
         ).pack(anchor="w", pady=(0, 6))
 
         cols = ("time", "patient", "drug", "price", "status")
@@ -165,7 +165,7 @@ class DashboardView(ttk.Frame):
             style="Card.TLabel",
             text="💡 Öngörüler ve Uyarılar",
             font=(theme.FONT_FAMILY, 11, "bold"),
-            foreground=theme.PRIMARY,
+            foreground=theme.okunur_vurgu(theme.PRIMARY, theme.BG_CARD),
         ).pack(anchor="w", pady=(0, 6))
         self.insights_frame = ttk.Frame(insight_card, style="Card.TFrame")
         self.insights_frame.pack(fill="x")
@@ -177,7 +177,7 @@ class DashboardView(ttk.Frame):
             style="Card.TLabel",
             text="🏆 En Çok Basılan İlaçlar",
             font=(theme.FONT_FAMILY, 11, "bold"),
-            foreground=theme.PRIMARY,
+            foreground=theme.okunur_vurgu(theme.PRIMARY, theme.BG_CARD),
         ).pack(anchor="w", pady=(0, 6))
         self.top_drugs_frame = ttk.Frame(drugs_card, style="Card.TFrame")
         self.top_drugs_frame.pack(fill="x")
@@ -190,7 +190,7 @@ class DashboardView(ttk.Frame):
             style="Card.TLabel",
             text="⚠️ Dikkat Gerektiren Stoklar",
             font=(theme.FONT_FAMILY, 11, "bold"),
-            foreground=theme.PRIMARY,
+            foreground=theme.okunur_vurgu(theme.PRIMARY, theme.BG_CARD),
         ).pack(anchor="w", pady=(0, 6))
         att_cols = ("kind", "name", "detail", "qty")
         self.attention_tree = ttk.Treeview(attention_card, columns=att_cols, show="headings", height=4)
@@ -230,7 +230,7 @@ class DashboardView(ttk.Frame):
                 style="Card.TLabel",
                 text=title,
                 font=(theme.FONT_FAMILY, 8, "bold"),
-                foreground=theme.TEXT_MUTED,
+                foreground=theme.okunur_vurgu(theme.TEXT_MUTED, theme.BG_CARD),
             )
             title_lbl.pack(side="left")
 
@@ -239,7 +239,7 @@ class DashboardView(ttk.Frame):
                 style="Card.TLabel",
                 text=val,
                 font=(theme.FONT_FAMILY, 15, "bold"),
-                foreground=accent_color,
+                foreground=theme.okunur_vurgu(accent_color, theme.BG_CARD),
             )
             val_lbl.pack(anchor="w", pady=(4, 2))
 
@@ -399,7 +399,7 @@ class DashboardView(ttk.Frame):
                 row,
                 text=item.get("text", ""),
                 style="Card.TLabel",
-                foreground=color,
+                foreground=theme.okunur_vurgu(color, theme.BG_CARD),
                 font=(theme.FONT_FAMILY, 9),
                 wraplength=380,
                 justify="left",

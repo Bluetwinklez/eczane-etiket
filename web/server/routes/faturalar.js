@@ -14,6 +14,7 @@ const { xlsxYaz } = require('../xlsxYaz');
 const { sendCsv } = require('../export');
 const { onizlemeHazirla } = require('./malKabul');
 const { kontrolListesi, isaretsizSorunlar } = require('../faturaKontrol');
+const { kilitliyseReddet } = require('../donemKilidi');
 
 const router = express.Router();
 const EN_FAZLA_SAYFA = 6;
@@ -103,6 +104,8 @@ async function okut(app, id) {
     const gorseller = sayfalar(id).map((s) => ({ tur: s.tur, veri: fs.readFileSync(s.yol) }));
     const okuyucu = app.locals.faturaOkuyucu || ((g) => yapayZekaIleOku(g));
     const { veri, okuyan } = await okuyucu({ gorseller, qr });
+    // Okuma surerken fatura silindiyse sonuc yazilmaz (sahipsiz satir kalmasin)
+    if (!db.prepare('SELECT 1 FROM faturalar WHERE id = ?').get(id)) return;
     db.exec('BEGIN IMMEDIATE');
     try {
       kalemleriYaz(id, veri.kalemler);
@@ -327,6 +330,7 @@ const SIRALAMA = {
   toplam: 'COALESCE(toplam, 0)',
   durum: 'durum'
 };
+const GUN_RE = /^\d{4}-\d{2}-\d{2}$/;
 const tekDeger = (v) => (typeof v === 'string' ? v.trim() : '');
 function listeSorgusu(req) {
   const kosul = ['sube_id = ?'];
@@ -379,7 +383,19 @@ router.get('/ozet', (req, res) => {
     `SELECT COALESCE(NULLIF(tedarikci_ad, ''), '—') AS ad, COUNT(*) AS adet, ROUND(COALESCE(SUM(toplam), 0), 2) AS toplam
      FROM faturalar WHERE sube_id = ? GROUP BY 1 ORDER BY adet DESC, ad LIMIT 200`
   ).all(req.user.sube_id);
-  res.json({ ...o, liste_siniri: 500, tedarikciler, yapay_zeka: asistanEtkinMi() });
+  // Bu aralikta yuklenen ama fatura tarihi baska doneme dusen faturalar listede gorunmez; ekranda haber verilir
+  let aralikDisi = 0;
+  const bas = tekDeger(req.query.bas);
+  const bit = tekDeger(req.query.bit);
+  if (GUN_RE.test(bas) || GUN_RE.test(bit)) {
+    const tarihsiz = listeSorgusu({ user: req.user, query: { ...req.query, bas: '', bit: '' } });
+    const b = GUN_RE.test(bas) ? bas : '0000-01-01';
+    const e = GUN_RE.test(bit) ? bit : '9999-12-31';
+    aralikDisi = db
+      .prepare(`SELECT COUNT(*) AS c FROM faturalar WHERE ${tarihsiz.where} AND date(olusturma) BETWEEN ? AND ? AND NOT (COALESCE(tarih, date(olusturma)) BETWEEN ? AND ?)`)
+      .get(...tarihsiz.p, b, e, b, e).c;
+  }
+  res.json({ ...o, liste_siniri: 500, tedarikciler, yapay_zeka: asistanEtkinMi(), aralik_disi: aralikDisi });
 });
 
 // ---- Tedarikci bazinda aylik toplamlar (fatura tarihine gore; okunamayan faturalar sayilmaz) ----
@@ -569,6 +585,70 @@ router.get('/csv', (req, res) => {
   sendCsv(res, dosyaAdi(req, 'csv'), satirlar, kolonlar);
 });
 
+// ---- Elle giris yardimcilari ----
+// Bu subede bu urunun en son faturadaki satiri: birim fiyat, iskonto, KDV orani ve birim onerisi icin
+function sonAlim(subeId, ilacId, barkod) {
+  if (!ilacId && !barkod) return null;
+  return (
+    db
+      .prepare(
+        `SELECT k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.birim, f.tedarikci_ad, COALESCE(f.tarih, date(f.olusturma)) AS tarih
+         FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id
+         WHERE f.sube_id = ? AND f.durum <> 'hata' AND k.birim_fiyat IS NOT NULL
+           AND ((? IS NOT NULL AND k.ilac_id = ?) OR (? IS NOT NULL AND k.barkod = ?))
+         ORDER BY COALESCE(f.tarih, date(f.olusturma)) DESC, f.id DESC, k.sira LIMIT 1`
+      )
+      .get(subeId, ilacId, ilacId, barkod, barkod) || null
+  );
+}
+const urunOzeti = (subeId, u) => ({ id: u.id, ad: u.ad, barkod: u.barkod, alis_fiyati: u.alis_fiyati || null, son_alim: sonAlim(subeId, u.id, u.barkod) });
+
+// Barkod ya da katalog numarasiyla urun: satir girerken ad, KDV ve son alis fiyati dolsun
+router.get('/yardim/urun', (req, res) => {
+  const barkod = tekDeger(req.query.barkod).slice(0, 40);
+  const id = Number(tekDeger(req.query.ilac_id));
+  const u = barkod
+    ? db.prepare('SELECT id, ad, barkod, alis_fiyati FROM ilaclar WHERE barkod = ?').get(barkod)
+    : Number.isSafeInteger(id) && id > 0
+      ? db.prepare('SELECT id, ad, barkod, alis_fiyati FROM ilaclar WHERE id = ?').get(id)
+      : null;
+  if (u) return res.json({ urun: urunOzeti(req.user.sube_id, u) });
+  // Katalogda yok: daha once bir faturada gelmisse oradaki bilgiler onerilir
+  res.json({ urun: null, son_alim: barkod ? sonAlim(req.user.sube_id, null, barkod) : null });
+});
+
+// Ada gore katalog aramasi (en fazla 10 urun)
+router.get('/yardim/urun-ara', (req, res) => {
+  const q = tekDeger(req.query.q).slice(0, 60).toLocaleLowerCase('tr-TR');
+  if (q.length < 2) return res.json([]);
+  const urunler = db
+    .prepare('SELECT id, ad, barkod, alis_fiyati FROM ilaclar WHERE instr(arama_metni, ?) > 0 ORDER BY instr(arama_metni, ?) = 1 DESC, ad LIMIT 10')
+    .all(q, q);
+  res.json(urunler.map((u) => ({ id: u.id, ad: u.ad, barkod: u.barkod })));
+});
+
+// Tedarikci secimi: Tedarikciler listesi ve daha once faturalarda gecen tedarikciler (VKN ile)
+router.get('/yardim/tedarikciler', (req, res) => {
+  const liste = new Map();
+  const ekle = (ad, vkn) => {
+    const temiz = String(ad || '').trim();
+    if (!temiz) return;
+    const anahtar = temiz.toLocaleLowerCase('tr-TR');
+    const v = String(vkn || '').trim() || null;
+    if (!liste.has(anahtar)) liste.set(anahtar, { ad: temiz, vkn: v });
+    else if (!liste.get(anahtar).vkn && v) liste.get(anahtar).vkn = v;
+  };
+  for (const t of db.prepare('SELECT firma_adi, vergi_no FROM tedarikciler ORDER BY firma_adi LIMIT 500').all()) ekle(t.firma_adi, t.vergi_no);
+  for (const f of db
+    .prepare(
+      `SELECT tedarikci_ad, tedarikci_vkn FROM faturalar WHERE sube_id = ? AND trim(COALESCE(tedarikci_ad, '')) <> ''
+       GROUP BY lower(trim(tedarikci_ad)) ORDER BY MAX(id) DESC LIMIT 500`
+    )
+    .all(req.user.sube_id))
+    ekle(f.tedarikci_ad, f.tedarikci_vkn);
+  res.json([...liste.values()].sort((a, b) => a.ad.localeCompare(b.ad, 'tr')));
+});
+
 // Mal kabul onizlemesi: Mal Kabul ekranindaki e-Fatura onizlemesiyle ayni bicim
 router.get('/:id/mal-kabul-onizleme', (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
@@ -635,6 +715,8 @@ router.put('/:id', (req, res) => {
   if (f.mal_kabul_id) return res.status(409).json({ error: `Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa alındı; artık düzenlenemez.` });
   if (f.durum === 'okunuyor') return res.status(409).json({ error: 'Fatura şu anda okunuyor; bitmesini bekleyin.' });
   const b = req.body || {};
+  // Kilitli doneme ait fatura duzeltilemez; fatura kilitli bir tarihe de tasinamaz
+  if (kilitliyseReddet(res, f.tarih, typeof b.tarih === 'string' ? b.tarih : null)) return;
   const girdiHatasi = duzeltmeHatasi(b);
   if (girdiHatasi) return res.status(400).json({ error: girdiHatasi });
   if (b.kontrol_onay !== undefined && !(Array.isArray(b.kontrol_onay) && b.kontrol_onay.length <= 20 && b.kontrol_onay.every((x) => typeof x === 'string' && x.length <= 20)))
@@ -714,6 +796,11 @@ router.post('/:id/yeniden-oku', (req, res) => {
 router.delete('/:id', (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  // Stoga alinmis fatura silinirse mal kabul kaydi faturasiz kalir; okunurken silinirse okuma sonucu sahipsiz satir yazardi
+  const malKabul = f.mal_kabul_id || db.prepare('SELECT id FROM mal_kabulleri WHERE fatura_id = ? AND sube_id = ? LIMIT 1').get(f.id, f.sube_id)?.id;
+  if (malKabul) return res.status(409).json({ error: `Bu fatura mal kabul #${malKabul} ile stoğa alındı; silinemez.` });
+  if (f.durum === 'okunuyor') return res.status(409).json({ error: 'Fatura şu anda okunuyor; bitmesini bekleyin.' });
+  if (kilitliyseReddet(res, f.tarih)) return;
   db.prepare('DELETE FROM faturalar WHERE id = ?').run(f.id);
   fs.rmSync(klasor(f.id), { recursive: true, force: true });
   res.status(204).end();
