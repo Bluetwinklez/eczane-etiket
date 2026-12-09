@@ -438,6 +438,8 @@
     veri && veri.__onbellekten ? `<div class="hata-kutu" style="background:var(--sari)">Çevrimdışı: ${new Date(veri.__onbellekten).toLocaleString(YEREL)} tarihli kayıt gösteriliyor.</div>` : '';
 
   // ---------- Ekran: giris ----------
+  const CIHAZ_ANAHTARI = 'eczam:cihaz-anahtar';
+  const uygulamaIcinde = () => Boolean(window.Capacitor?.getPlatform?.() && window.Capacitor.getPlatform() !== 'web') || /Ecza(nem|m)App\//.test(navigator.userAgent);
   function girisEkrani(mesaj, sifreDegis) {
     gezinme.hidden = true;
     document.body.classList.remove('ai-zemin');
@@ -472,23 +474,27 @@
       <h1 class="dev-baslik">Eczam<br />Mobil</h1>
       <p class="alt-yazi">Eczanenizi cebinizden izleyin.</p>
       <div id="giris-hata">${mesaj ? hataKutusu({ message: mesaj }) : ''}</div>
-      <form id="giris-form">
+      <div id="eslesme" class="eslesme" aria-live="polite" hidden></div>
+      <form id="giris-form" hidden>
         <label class="etiket" for="kad">Kullanıcı adı</label><input class="alan" id="kad" autocomplete="username" autocapitalize="none" required />
         <label class="etiket" for="sif" style="margin-top:12px">Şifre</label><input class="alan" id="sif" type="password" autocomplete="current-password" required />
         <div id="kod-alan" hidden><label class="etiket" for="kod" style="margin-top:12px">Doğrulama kodu</label><input class="alan" id="kod" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="6 haneli kod" /></div>
         <button class="hap siyah" style="margin-top:18px" type="submit">Giriş Yap</button>
-      </form><div id="giris-demo"></div></div>`;
-    // Demo sunucusunda (herkese acik demo hesabi) giris ekrani atlanir; gercek eczane sunucularinda giris zorunludur.
-    // Kullanici az once "Cikis yap" dediyse formu goster (yeniden otomatik girmesin).
+      </form>
+      <button class="eslesme-gecis" id="sifre-ile" type="button" hidden>Kullanıcı adı ve şifreyle gir</button></div>`;
+    // Kullanici az once "Cikis yap" dediyse telefon kendiliginden yeniden girmez
     let cikisYapildi = false;
     try {
       cikisYapildi = sessionStorage.getItem('eczam:cikis') === '1';
       sessionStorage.removeItem('eczam:cikis');
     } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
-    const otomatikDemo = !cikisYapildi;
-    const demoForm = $('#giris-form');
+    const form = $('#giris-form');
+    const eslesmeKutu = $('#eslesme');
+    const sifreIle = $('#sifre-ile');
+    const formuGoster = () => { form.hidden = false; sifreIle.hidden = true; };
+    sifreIle.onclick = () => { eslesmeDurdur(); eslesmeKutu.hidden = true; formuGoster(); $('#kad').focus(); };
     async function girisYap() {
-      const dugme = demoForm.querySelector('button');
+      const dugme = form.querySelector('button');
       if (dugme.disabled) return;
       dugme.disabled = true;
       try {
@@ -499,7 +505,7 @@
         if (r.user.iki_adim_kurulum_gerekli) { location.href = '../login.html?mobil=1'; return; }
         location.hash = '#/ozet';
       } catch (err) {
-        demoForm.hidden = false;
+        formuGoster();
         dugme.disabled = false;
         // Iki adimli dogrulama: kod alani acilir
         if (err.kod === 'IKI_ADIM') {
@@ -512,26 +518,124 @@
         $('#giris-hata').innerHTML = hataKutusu(err);
       }
     }
-    demoForm.addEventListener('submit', (e) => {
+    form.addEventListener('submit', (e) => {
       e.preventDefault();
       girisYap();
     });
+
+    // Sifresiz giris: telefon bilgisayara eslesir. Telefon bir anahtar uretir, bilgisayarda oturumu acik kullanici
+    // ekrandaki kodu "Izin ver" ile onaylar; sonra telefon o hesapla sifre sormadan girer (bkz. server/mobilEslesme.js).
+    let yoklama = null;
+    function eslesmeDurdur() { if (yoklama) clearTimeout(yoklama); yoklama = null; }
+    const anahtarOku = () => { try { return localStorage.getItem(CIHAZ_ANAHTARI) || ''; } catch { return ''; } };
+    const anahtarYaz = (v) => { try { if (v) localStorage.setItem(CIHAZ_ANAHTARI, v); else localStorage.removeItem(CIHAZ_ANAHTARI); } catch { /* Depolama kapalıysa şifreyle girilir. */ } };
+    function yeniAnahtar() {
+      const b = new Uint8Array(32);
+      crypto.getRandomValues(b);
+      return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    const cihazAdi = () => {
+      const ua = navigator.userAgent;
+      return /iPad/.test(ua) ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android telefon' : 'Telefon';
+    };
+    async function istek(url, govde) {
+      const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(govde) });
+      return { durum: r.status, veri: await r.json().catch(() => null) };
+    }
+    function eslesmeGoster(html) {
+      eslesmeKutu.hidden = false;
+      eslesmeKutu.innerHTML = html;
+      sifreIle.hidden = !form.hidden;
+    }
+    const kodBicim = (k) => esc(String(k).replace(/^(\d{3})(\d{3})$/, '$1 $2'));
+    async function eslesmeBaslat({ yeniden = false } = {}) {
+      eslesmeDurdur();
+      let anahtar = yeniden ? '' : anahtarOku();
+      eslesmeGoster('<p class="alt-yazi">Eczane bilgisayarına bağlanılıyor…</p>');
+      try {
+        if (anahtar) {
+          const r = await istek('/api/auth/cihaz-giris', { anahtar });
+          if (r.durum === 200) return girisTamam(r.veri);
+          if (r.durum === 202) return onayBekle(anahtar, r.veri.kod);
+          if (r.durum === 403 && r.veri?.kod === 'HESAP_KURULUMU') {
+            eslesmeKutu.hidden = true;
+            $('#giris-hata').innerHTML = hataKutusu({ message: r.veri.error });
+            return formuGoster();
+          }
+          if (r.durum === 403 && r.veri?.kod === 'CIHAZ_REDDEDILDI') {
+            anahtarYaz('');
+            eslesmeGoster(`<p class="alt-yazi">Bu telefon bilgisayarda reddedildi.</p><button class="hap" id="eslesme-yeniden" type="button">Yeniden iste</button>`);
+            $('#eslesme-yeniden').onclick = () => eslesmeBaslat({ yeniden: true });
+            return;
+          }
+          // Eslesme kaldirilmis ya da istegin suresi dolmus: yeni istek
+          anahtarYaz('');
+        }
+        anahtar = yeniAnahtar();
+        const r = await istek('/api/mobil-eslesme/istek', { anahtar, ad: cihazAdi() });
+        if (r.durum !== 201) {
+          // Internetteki sunucu ya da eslestirme kapali: yalnizca sifreyle giris
+          eslesmeKutu.hidden = true;
+          if (r.durum === 429) $('#giris-hata').innerHTML = hataKutusu({ message: r.veri?.error || 'Biraz sonra tekrar deneyin' });
+          return formuGoster();
+        }
+        anahtarYaz(anahtar);
+        onayBekle(anahtar, r.veri.kod);
+      } catch {
+        eslesmeKutu.hidden = true;
+        formuGoster();
+      }
+    }
+    function onayBekle(anahtar, kod) {
+      eslesmeGoster(`<p class="eslesme-baslik">Bilgisayarda onaylayın</p>
+        <p class="alt-yazi">Eczane bilgisayarındaki Eczam'da "Telefon bağlanmak istiyor" penceresi açılır. Kod aynıysa <b>İzin ver</b>'e basın. Telefon, orada oturumu açık kullanıcının hesabıyla açılır.</p>
+        <p class="eslesme-kod" aria-label="Eşleştirme kodu">${kodBicim(kod)}</p>
+        <p class="alt-yazi eslesme-bekle">Onay bekleniyor…</p>`);
+      const dene = async () => {
+        if (!document.body.contains(eslesmeKutu)) return;
+        try {
+          const r = await istek('/api/auth/cihaz-giris', { anahtar });
+          if (!document.body.contains(eslesmeKutu) || yoklama === null) return;
+          if (r.durum === 200) return girisTamam(r.veri);
+          if (r.durum !== 202) return eslesmeBaslat();
+        } catch { /* Bağlantı koptu: bir sonraki denemede yeniden sorulur. */ }
+        yoklama = setTimeout(dene, 2000);
+      };
+      yoklama = setTimeout(dene, 2000);
+    }
+    function girisTamam(veri) {
+      eslesmeDurdur();
+      oturum.kullanici = veri.user;
+      // Ayni adresteyse hashchange olmaz: yonlendirici elle cagrilir
+      if (location.hash === '#/ozet') yonlendir();
+      else location.hash = '#/ozet';
+    }
+
     fetch('/api/health', { cache: 'no-store' })
       .then((r) => r.json())
+      .catch(() => null)
       .then((h) => {
-        if (!h || !h.demo || !$('#giris-demo')) return;
-        $('#giris-demo').innerHTML = `<button class="hap" style="margin-top:12px;width:100%" type="button" id="demo-gir">Demo hesabıyla gir</button><p class="alt-yazi" style="margin-top:8px">${esc(h.demo.kullanici)} / ${esc(h.demo.sifre)} · örnek verilerle</p>`;
-        $('#demo-gir').onclick = () => {
-          $('#kad').value = h.demo.kullanici;
-          $('#sif').value = h.demo.sifre;
-          girisYap();
-        };
-        if (otomatikDemo && !mesaj) {
-          demoForm.hidden = true;
-          $('#demo-gir').click();
+        if (!document.body.contains(form)) return;
+        if (h && h.demo) {
+          // Demo sunucusu kaldirildi: uygulamadaysa eczanenin bilgisayarini aramaya don
+          if (uygulamaIcinde()) {
+            const kabuk = window.Capacitor?.getPlatform?.() === 'android' ? 'https://localhost' : 'capacitor://localhost';
+            location.replace(kabuk + '/index.html?degistir=1');
+            return;
+          }
+          return formuGoster();
         }
-      })
-      .catch(() => {});
+        if (cikisYapildi || mesaj) {
+          formuGoster();
+          if (anahtarOku()) {
+            eslesmeGoster('<button class="hap" id="eslesme-tekrar" type="button">Bu telefonla otomatik gir</button>');
+            sifreIle.hidden = true;
+            $('#eslesme-tekrar').onclick = () => { form.hidden = true; eslesmeBaslat(); };
+          }
+          return;
+        }
+        eslesmeBaslat();
+      });
   }
 
   // ---------- Ekran: ozet ----------

@@ -14,6 +14,7 @@ Mağaza metinleri: [`STORE_LISTING.md`](STORE_LISTING.md) · Gizlilik politikas�
 Eczam, **eczane çalışanları içindir**; her eczanenin kendi sunucusu vardır. Uygulama ilk açılışta sunucu adresini sorar. Bu yüzden:
 
 - Apple'ın inceleme ekibi uygulamayı deneyebilmek için **herkese açık bir HTTPS demo sunucu** ve **demo hesap** ister (bkz. 6. bölüm). Yerel ağ adresi çalışmaz.
+- **Dikkat (9 Aralık 2026, 1.14.25):** eczacının isteğiyle telefon uygulamasından demo kaldırıldı: "Demo ile dene" düğmesi yok, uygulama demo sunucusunu açınca eczane aramasına döner. Aşağıdaki 5. ve 6. bölümdeki inceleme yolu bu yüzden artık çalışmaz. App Store incelemesine göndermeden önce eczacı inceleme için başka bir yol seçmeli (ör. inceleme notunda ekran kaydı ya da geçici olarak açılan bir inceleme sunucusu).
 - "Web sitesini saran uygulama" olarak görülme riski vardır (Guideline 4.2). Önlemler: yerel bağlantı ekranı, kamerayla yerel barkod/karekod okuma, çevrimdışı önbellek ve kuyruk. Red gelirse en güçlü adım yerel bildirim (push) eklemektir.
 - Dağıtım yolu önerisi: önce **TestFlight**, sonra **Listelenmemiş (Unlisted) dağıtım** (arama sonuçlarında görünmez, bağlantıyla indirilir). Normal herkese açık yayın da mümkündür.
 

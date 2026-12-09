@@ -489,13 +489,16 @@ async function init() {
           <td><button type="button" class="secondary" data-oturum="${UI.esc(o.kod)}">Kapat</button></td>
         </tr>`).join('')}</tbody></table>
         <div class="modal-actions"><button type="button" class="danger" data-oturum="tumu">Tüm oturumları kapat</button></div>
+        <div id="bagli-telefonlar">${await TelefonEslesme.cihazTablosu()}</div>
       `);
       modal.addEventListener('click', async (e) => {
+        const telefon = e.target.closest('[data-telefon]');
+        if (telefon) return TelefonEslesme.cihazKaldir(telefon);
         const dugme = e.target.closest('[data-oturum]');
         if (!dugme) return;
         const kod = dugme.dataset.oturum;
         const tumu = kod === 'tumu';
-        if (tumu && !(await UI.confirmSil('Bu cihaz dahil tüm oturumlarınız kapatılsın mı?'))) return;
+        if (tumu && !(await UI.confirmSil('Bu cihaz dahil tüm oturumlarınız ve bağlı telefonlarınız kapatılsın mı?'))) return;
         try {
           await Api.del('/api/auth/oturumlar' + (tumu ? '' : '/' + encodeURIComponent(kod)));
           if (tumu || liste.some((o) => o.kod === kod && o.mevcut)) window.location.href = 'login.html';
@@ -613,6 +616,7 @@ async function init() {
   window.addEventListener('resize', gostergeyiYenile);
   if (document.fonts) document.fonts.ready.then(gostergeyiYenile);
   BildirimMerkezi.baslat();
+  TelefonEslesme.baslat(CURRENT_USER);
   SistemAraclari.baslat(CURRENT_USER);
   rotayiRenderEt();
 }

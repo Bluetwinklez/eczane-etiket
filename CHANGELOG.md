@@ -5,6 +5,16 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.25]
+
+Etiket programının kendisi değişmedi; telefon uygulamasında ve kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Telefon şifresiz bağlanır:** telefon uygulaması eczanenin Wi-Fi'sinde bilgisayarı bulur ve 6 haneli bir kod gösterir. Bilgisayarda oturumu açık kullanıcıya "Telefon bağlanmak istiyor" penceresi açılır; kod aynıysa "İzin ver" denir ve telefon o hesapla şifre sormadan açılır. Oturum süresi (8 saat) değişmedi; süre dolunca telefon kendi anahtarıyla yeniden girer. Şifre isteyen işlemler yine şifre ister.
+  - Eşleştirme yalnızca yerel ağdan istenebilir; istek 10 dakika geçerlidir, aynı yerden en fazla 3 bekleyen istek olur.
+  - Telefonun anahtarı sunucuda yalnızca özet olarak tutulur. Bağlı telefonlar bilgisayarda "Açık oturumlarım" penceresinde görünür ve kaldırılabilir. Şifre değişince, hesap kapatılınca ya da "Tüm oturumları kapat" denince telefonlar yeniden onay ister.
+  - Kullanıcı adı ve şifreyle giriş seçeneği duruyor.
+- **Demo kaldırıldı:** telefon uygulamasında "Demo ile dene" düğmesi yok; uygulama demo sunucusuna bağlanmaz, kayıtlıysa siler ve eczanenin bilgisayarını arar. Demo sunucusunda telefon demo hesabıyla kendiliğinden girmez; uygulamadaysa eczane aramasına döner. TestFlight derlemesi artık demoyla açılmaz.
+
 ## [1.14.24]
 
 - **Etiket programı:**

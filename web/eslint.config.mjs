@@ -9,7 +9,8 @@ const sharedScripts = {
   'ikonlar.js': 'Ikon',
   'views/anasayfa.js': 'AnaSayfaView',
   'sistemAraclari.js': 'SistemAraclari',
-  'bildirimMerkezi.js': 'BildirimMerkezi'
+  'bildirimMerkezi.js': 'BildirimMerkezi',
+  'telefonEslesme.js': 'TelefonEslesme'
 };
 
 export default [

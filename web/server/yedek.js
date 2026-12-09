@@ -11,6 +11,7 @@ const TABLO_SIRASI = [
   'aylik_rapor_gonderimleri',
   'kullanicilar',
   'bildirim_cihazlari',
+  'mobil_cihazlar',
   'veri_tasima_profilleri',
   'mobil_istekler',
   'ilaclar',

@@ -1051,6 +1051,24 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_bildirim_cihazlari_kullanici ON bildirim_cihazlari (kullanici_id);
 `);
+// Telefon eslestirme: telefon yerel agda bilgisayari bulur, bilgisayardaki oturum acik kullanici "Izin ver" der;
+// telefon o kullanicinin hesabiyla sifre sormadan girer. Telefonun anahtari sunucuda yalnizca ozet (SHA-256) olarak tutulur.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS mobil_cihazlar (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE CASCADE,
+    ad TEXT NOT NULL,
+    anahtar_ozet TEXT NOT NULL UNIQUE,
+    kod TEXT NOT NULL,
+    ip TEXT,
+    durum TEXT NOT NULL DEFAULT 'bekliyor' CHECK (durum IN ('bekliyor', 'onaylandi', 'reddedildi')),
+    iki_adim INTEGER NOT NULL DEFAULT 0,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+    karar_zamani TEXT,
+    son_kullanim TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_mobil_cihazlar_kullanici ON mobil_cihazlar (kullanici_id);
+`);
 // SGK SUT ilac listeleri (resmi dosyadan yuklenir, yeniden yuklenebilir oldugu icin yedege girmez)
 db.exec(`
   CREATE TABLE IF NOT EXISTS sgk_ek4a (

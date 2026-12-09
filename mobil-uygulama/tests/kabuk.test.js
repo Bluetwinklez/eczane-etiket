@@ -123,11 +123,8 @@ test('ilk açılış ekranı adres sormadan aramayla başlar', () => {
   assert.match(html, /<form id="form" novalidate hidden>/);
   assert.match(html, /id="elle"/);
   assert.match(html, /id="arama"/);
-  assert.match(html, /id="demo"[^>]*>Demo ile dene</);
-  const { DEMO_ADRES } = baglanYukle();
-  assert.match(DEMO_ADRES, /^https:\/\//, 'demo sunucusu HTTPS olmalı');
-  assert.match(oku('render.yaml'), new RegExp(`name: ${new URL(DEMO_ADRES).hostname.split('.')[0]}\\n`), 'render.yaml servis adı demo adresiyle aynı');
-  assert.match(oku('render.yaml'), /ECZAM_DEMO\n\s+value: "1"/);
+  // Demo kaldirildi: uygulama yalnizca eczanenin kendi bilgisayarina baglanir
+  assert.doesNotMatch(html, /id="demo"|Demo ile dene/);
   const js = oku('mobil-uygulama', 'www', 'baglan.js');
   assert.match(js, /\} else \{\n    aramayiBaslat\(\);\n  \}/);
 });
@@ -205,7 +202,7 @@ test('TestFlight iş akışı: üç mod ve gerekli secret adları', () => {
 });
 
 // Exercise delayed network responses against real connection-screen event handlers.
-function connectionScreen(saved = 'https://saved.example.com', { direct = false, search = '' } = {}) {
+function connectionScreen(saved = 'https://saved.example.com', { search = '' } = {}) {
   const elements = new Map();
   const element = () => ({
     events: {}, children: [], hidden: false, disabled: false, value: '', style: {},
@@ -228,7 +225,7 @@ function connectionScreen(saved = 'https://saved.example.com', { direct = false,
     setTimeout: () => 1, clearTimeout() {},
   };
   context.window = context;
-  vm.runInNewContext(oku('mobil-uygulama', 'www', 'baglan.js').replace(/const DOGRUDAN_DEMO = (?:true|false);/, `const DOGRUDAN_DEMO = ${direct};`), context);
+  vm.runInNewContext(oku('mobil-uygulama', 'www', 'baglan.js'), context);
   const reply = (request) => request.resolve({ ok: true, json: async () => ({ ok: true, uygulama: 'eczam' }) });
   return { get, pending, navigations, writes, reply };
 }
@@ -252,36 +249,6 @@ test('late saved-server response cannot override manual entry', async () => {
   await flushConnection();
   assert.deepEqual(s.navigations, []);
   assert.equal(s.get('#form').hidden, false);
-});
-
-test('late demo response cannot override a newly selected server', async () => {
-  const s = connectionScreen();
-  const demo = s.get('#demo').events.click();
-  s.get('#elle').events.click();
-  s.get('#adres').value = 'https://pharmacy.example.com';
-  const manual = s.get('#form').events.submit({ preventDefault() {} });
-  s.reply(s.pending[2]);
-  await manual;
-  s.reply(s.pending[1]);
-  await demo;
-  s.reply(s.pending[0]);
-  await flushConnection();
-  assert.deepEqual(s.navigations, ['https://pharmacy.example.com/mobil/']);
-  assert.deepEqual(s.writes, ['https://pharmacy.example.com']);
-});
-
-test('new demo selection supersedes a pending manual connection', async () => {
-  const s = connectionScreen();
-  s.get('#elle').events.click();
-  s.get('#adres').value = 'https://pharmacy.example.com';
-  const manual = s.get('#form').events.submit({ preventDefault() {} });
-  const demo = s.get('#demo').events.click();
-  s.reply(s.pending[1]);
-  await manual;
-  assert.deepEqual(s.navigations, []);
-  s.reply(s.pending[2]);
-  await demo;
-  assert.deepEqual(s.navigations, ['https://eczam-demo.onrender.com/mobil/']);
 });
 
 test('connection discovery prefers HTTPS and asks before upgrading a saved HTTP server', async () => {
@@ -313,20 +280,6 @@ test('stored address is normalized before health checks and navigation', async (
   assert.deepEqual(s.navigations, ['https://saved.example.com/mobil/']);
 });
 
-test('manual entry stays available while saved or demo servers are pending', async () => {
-  const s = connectionScreen();
-  assert.equal(s.get('#elle').hidden, false);
-  s.get('#elle').events.click();
-  const demo = s.get('#demo').events.click();
-  assert.equal(s.get('#elle').hidden, false);
-  s.get('#elle').events.click();
-  s.reply(s.pending[1]);
-  await demo;
-  assert.deepEqual(s.navigations, []);
-  assert.equal(s.get('#form').hidden, false);
-  assert.equal(s.get('#demo').disabled, false);
-});
-
 test('cancelled network scan cannot navigate after switching to manual entry', async () => {
   const s = connectionScreen('');
   assert.ok(s.pending.length > 0);
@@ -337,16 +290,11 @@ test('cancelled network scan cannot navigate after switching to manual entry', a
   assert.equal(s.get('#form').hidden, false);
 });
 
-for (const saved of ['', 'https://saved.example.com', 'http://192.168.1.20:3000']) {
-  test(`temporary direct startup bypasses connection checks: ${saved || 'new install'}`, () => {
-    const s = connectionScreen(saved, { direct: true });
-    assert.deepEqual(s.navigations, ['https://eczam-demo.onrender.com/mobil/?demo=1']);
-    assert.equal(s.pending.length, 0);
-    assert.deepEqual(s.writes, []);
-  });
-}
-test('explicit server switch keeps connection tools available in temporary mode', () => {
-  const s = connectionScreen('', { direct: true, search: '?degistir=1' });
+test('eski demo sunucusu kayitliysa silinir ve eczane aranir; demo dugmesi yok', () => {
+  const s = connectionScreen('https://eczam-demo.onrender.com');
   assert.deepEqual(s.navigations, []);
-  assert.ok(s.pending.length > 0);
+  assert.ok(s.pending.length > 0, 'yerel agda arama basladi');
+  assert.ok(s.pending.every((r) => !r.url.includes('onrender.com')), 'demo sunucusuna istek atilmaz');
+  assert.equal(oku('mobil-uygulama', 'www', 'baglan.js').includes('Demo ile dene'), false);
+  assert.equal(oku('.github', 'workflows', 'testflight.yml').includes('ECZAM_MOBIL_ACILIS=demo'), false, 'TestFlight derlemesi demoyla acilmaz');
 });

@@ -140,6 +140,7 @@ app.use('/api/kalite/sensor', require('./routes/sogukSensor'));
 app.use('/api', islemKaydiMiddleware);
 app.use('/api/medula-kopru', require('./routes/medulaKopru'));
 app.use('/api/auth', authRoutes);
+app.use('/api/mobil-eslesme', require('./routes/mobilEslesme').acik, require('./routes/mobilEslesme').oturumlu);
 app.use('/api/ilaclar', requireLogin, ilaclarRoutes);
 app.use('/api/satislar', requireLogin, satislarRoutes);
 app.use('/api/belgeler', requireLogin, requireRole('admin', 'eczaci'), require('./routes/belgeler'));
