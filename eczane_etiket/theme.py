@@ -454,6 +454,30 @@ def readable_text(arka: str, tercih=None) -> str:
     return "#ffffff" if contrast_ratio("#ffffff", arka) >= contrast_ratio("#000000", arka) else "#000000"
 
 
+def okunur_vurgu(renk: str, arka: str, esik: float = 4.5) -> str:
+    """Vurgu rengini tonunu koruyarak zemine göre açar ya da koyulaştırır (kontrast ≥ eşik).
+
+    Koyu temada "#991b1b" gibi koyu kırmızı yazı okunmaz; renk beyaza doğru açılır.
+    Geçersiz renkte rengin kendisi döner.
+    """
+    try:
+        if contrast_ratio(renk, arka) >= esik:
+            return renk
+        hedef = 255 if _parlaklik(arka) < 0.5 else 0
+        r = renk.lstrip("#")
+        if len(r) == 3:
+            r = "".join(ch * 2 for ch in r)
+        kanallar = [int(r[i:i + 2], 16) for i in (0, 2, 4)]
+    except (ValueError, TypeError, AttributeError):
+        return renk
+    for adim in range(1, 11):
+        oran = adim / 10
+        aday = "#" + "".join(f"{round(k + (hedef - k) * oran):02x}" for k in kanallar)
+        if contrast_ratio(aday, arka) >= esik:
+            return aday
+    return readable_text(arka)
+
+
 def theme_key_for_label(label: str) -> str:
     """Seçicideki addan tema anahtarını bulur; bilinmiyorsa varsayılan tema."""
     for key, value in THEME_LABELS.items():
