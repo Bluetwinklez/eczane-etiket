@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.22]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Veresiye taksitlendirme (yeni):** Veresiye sayfasında müşterinin "Hesap / Tahsilat" penceresinde yönetici ya da eczacı borcun tamamını veya bir kısmını 2-24 taksite böler (ilk vade ve isteğe bağlı not). Taksitler her ay aynı gün vadelenir (ayın son günü korunur, 31 Ocak → 28/29 Şubat); kuruş farkı son taksite eklenir. Plandan sonra alınan tahsilatlar ve veresiye iadeleri en eski taksitten başlayarak düşülür; her taksit Ödendi, Kısmi, Bekliyor ya da Gecikti olarak görünür. Veresiye listesinde "Taksit" sütunu (geciken tutar ya da bir sonraki vade) ve "Taksiti Geciken" kutusu var; geciken taksit bildirim merkezine düşer. Bir müşterinin aynı anda tek açık planı olur; plan iptal edilebilir (borç değişmez). Kasiyer planı görür ve tahsilat alır, plan kuramaz.
+
 ## [1.14.21]
 
 - **Kargo etiketi (yeni, etiket programı):** Dosya → "Kargo Etiketi…" (komut aramasında da var). Gönderen (eczane adı, adres, telefon; adres bir sonraki sefer için hatırlanır), alıcı (ad, adres, ilçe, il, telefon), paket sayısı, "Soğuk zincir +2/+8 °C" ve "Kırılır" uyarıları, not. 10x15 cm termal ya da A4'e (kesip yapıştırmak için) basılır; gönderi no Code 128 barkodla yazılır, paket sayısı kadar sayfa çıkar (Paket 1/3, 2/3…). Telefonlar 0 5XX XXX XX XX biçimine getirilir. Alıcı adı formdaki hastadan gelir. Kargo firmasının barkodunun yerine geçmez.

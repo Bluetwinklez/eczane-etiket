@@ -1456,6 +1456,32 @@ db.exec(`
     guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
+
+// Veresiye odeme plani (taksit): musterinin borcu esit taksitlere bolunur.
+// Odenen tutar, plan kurulduktan sonraki (id > baslangic_hareket_id) tahsilat
+// ve iadelerden hesaplanir ve en eski taksitten baslanarak dagitilir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS odeme_planlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    musteri_id INTEGER NOT NULL REFERENCES musteriler(id) ON DELETE CASCADE,
+    toplam REAL NOT NULL CHECK (toplam > 0),
+    taksit_sayisi INTEGER NOT NULL CHECK (taksit_sayisi BETWEEN 2 AND 24),
+    baslangic_hareket_id INTEGER NOT NULL DEFAULT 0,
+    durum TEXT NOT NULL DEFAULT 'aktif' CHECK (durum IN ('aktif', 'iptal')),
+    notlar TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+    iptal_tarihi TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_odeme_planlari_musteri ON odeme_planlari (musteri_id, durum);
+  CREATE TABLE IF NOT EXISTS odeme_plani_taksitleri (
+    plan_id INTEGER NOT NULL REFERENCES odeme_planlari(id) ON DELETE CASCADE,
+    sira INTEGER NOT NULL,
+    vade TEXT NOT NULL,
+    tutar REAL NOT NULL CHECK (tutar > 0),
+    PRIMARY KEY (plan_id, sira)
+  );
+`);
 db.exec(`
   CREATE TABLE IF NOT EXISTS katalog_degisiklikleri (
     sira INTEGER PRIMARY KEY AUTOINCREMENT,
