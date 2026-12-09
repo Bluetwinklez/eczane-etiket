@@ -6,6 +6,7 @@ const { bitisTahminleri } = require('./hatirlatmalar');
 const { acikFaturalar } = require('./tedarikciler');
 const { yaklasanDogumGunleri } = require('./musteriler');
 const { raporBitisSayisi } = require('./takip');
+const { acikPlanlar } = require('../odemePlani');
 
 const router = express.Router();
 
@@ -157,6 +158,14 @@ function bildirimOgeleri(user) {
        WHERE bakiye > 0.001 AND referans < datetime('now', '-30 days')`
     ),
     seviye: 'warn',
+    link: '#veresiye'
+  });
+  ekle({
+    kod: 'taksit_gecikmis',
+    baslik: 'Taksiti geciken müşteri',
+    aciklama: 'Ödeme planında vadesi geçmiş, ödenmemiş taksiti olan müşteriler',
+    sayi: acikPlanlar().filter((p) => p.geciken_taksit > 0).length,
+    seviye: 'danger',
     link: '#veresiye'
   });
   ekle({
