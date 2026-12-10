@@ -17,6 +17,7 @@ const { kontrolListesi, isaretsizSorunlar } = require('../faturaKontrol');
 const { kilitliyseReddet } = require('../donemKilidi');
 const { yerelGun } = require('../zaman');
 const { depoEkstreAyristir, karsilastir } = require('../depoEkstre');
+const { tarihCoz } = require('../bankaEkstre');
 const { acikFaturalar } = require('./tedarikciler');
 
 const router = express.Router();
@@ -201,9 +202,23 @@ router.post('/', express.json({ limit: '30mb' }), (req, res) => {
 });
 
 // ---- Fotografi ya da XML'i olmayan fatura: bos acilir, satirlar elle girilir ----
+// Elle fatura: bos acilir; depo ekstresinden gelince ust bilgiler (tedarikci, no, tarih, toplam, tip) dolu acilir
 router.post('/elle', (req, res) => {
+  const b = req.body || {};
+  const metin = (v, sinir) => (v === undefined || v === null || v === '' ? null : typeof v === 'string' && v.trim().length <= sinir ? v.trim() : undefined);
+  const ted = metin(b.tedarikci_ad, 200);
+  const no = metin(b.fatura_no, 60);
+  if (ted === undefined || no === undefined) return res.status(400).json({ error: 'Tedarikçi adı ya da fatura no geçersiz' });
+  if (b.tarih != null && !(typeof b.tarih === 'string' && GUN_RE.test(b.tarih) && tarihCoz(b.tarih) === b.tarih)) return res.status(400).json({ error: 'Tarih geçersiz' });
+  if (b.toplam != null && !(typeof b.toplam === 'number' && Number.isFinite(b.toplam) && b.toplam > 0 && b.toplam < 1e9)) return res.status(400).json({ error: 'Toplam geçersiz' });
+  if (b.belge_tipi != null && !BELGE_TIPLERI.includes(b.belge_tipi)) return res.status(400).json({ error: 'Belge tipi geçersiz' });
+  if (no && ted && db.prepare("SELECT 1 FROM faturalar WHERE sube_id = ? AND fatura_no = ? AND COALESCE(tedarikci_ad, '') = ?").get(req.user.sube_id, no, ted)) {
+    return res.status(409).json({ error: 'Bu tedarikçinin bu numaralı faturası zaten var', kod: 'mukerrer' });
+  }
   const id = Number(
-    db.prepare("INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum) VALUES (?, ?, 'elle', 'bekliyor')").run(req.user.sube_id, req.user.id).lastInsertRowid
+    db.prepare(
+      "INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam, belge_tipi) VALUES (?, ?, 'elle', 'bekliyor', ?, ?, ?, ?, ?)"
+    ).run(req.user.sube_id, req.user.id, ted, no, b.tarih || null, b.toplam == null ? null : Math.round(b.toplam * 100) / 100, b.belge_tipi || 'alis').lastInsertRowid
   );
   res.status(201).json({ id, durum: 'bekliyor' });
 });

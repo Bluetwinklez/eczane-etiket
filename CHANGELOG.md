@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.37]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Ekstre karşılaştırmasından elle fatura:** "Ekstrede var, sistemde yok" listesindeki her satırda "✍️ Elle gir" düğmesi var. Düğme, tedarikçi, fatura no, tarih ve tutarı ekstreden dolu bir elle fatura açar; geriye yalnızca kalemleri girmek kalır. Ekstrede alacak tarafında olan satır iade faturası olarak açılır.
+- Aynı tedarikçinin aynı numaralı faturası zaten varsa ikinci kez açılmaz.
+
 ## [1.14.36]
 
 Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.

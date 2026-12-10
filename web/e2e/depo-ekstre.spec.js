@@ -25,5 +25,11 @@ test('depo ekstresi faturalarla karsilastirilir', async ({ page, eczam }) => {
   await expect(sonuc).toContainText('1 fatura ekstrede yok');
   await expect(sonuc).toContainText('EK-2');
   await expect(sonuc).toContainText('1 ödeme');
+
+  // Sistemde olmayan fatura tek tikla elle girise acilir; ust bilgiler ekstreden dolar
+  await sonuc.locator('[data-ek-elle]').first().click();
+  await expect(page.locator('h3', { hasText: 'EK-5' })).toBeVisible();
+  const yeni = vt.prepare("SELECT tedarikci_ad, tarih, toplam, durum FROM faturalar WHERE fatura_no = 'EK-5'").get();
+  expect({ ...yeni }).toEqual({ tedarikci_ad: 'Ekstre Ecza Deposu', tarih: '2025-06-05', toplam: 99.9, durum: 'bekliyor' });
   expect(hatalar).toEqual([]);
 });
