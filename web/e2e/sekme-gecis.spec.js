@@ -38,6 +38,41 @@ async function ac(page, eczam, rota) {
   await kimliklerBenzersiz(page);
 }
 
+test('sayfa betiği ilk ziyarette yüklenir ve sonraki ziyarette yeniden istenmez', async ({ page, eczam }) => {
+  const istekler = [];
+  await page.route((url) => url.pathname === '/js/views/giderler.js', (route) => {
+    istekler.push(new URL(route.request().url()));
+    return route.continue();
+  });
+  await ac(page, eczam, 'anasayfa');
+  expect(istekler).toHaveLength(0);
+  await git(page, 'giderler');
+  await expect(page.locator('#gider-tbody')).toBeVisible();
+  expect(istekler).toHaveLength(1);
+  const uygulamaBetigi = await page.locator('script[src^="js/app.js"]').getAttribute('src');
+  const surum = new URL(uygulamaBetigi, eczam.base).searchParams.get('v');
+  expect(surum).toBeTruthy();
+  expect(istekler[0].searchParams.get('v')).toBe(surum);
+  await git(page, 'anasayfa');
+  await git(page, 'giderler');
+  await expect(page.locator('#gider-tbody')).toBeVisible();
+  expect(istekler).toHaveLength(1);
+});
+
+test('sayfa betiği isteği başarısız olunca bildirim ve yeniden deneme görünür', async ({ page, eczam }) => {
+  let istekSayisi = 0;
+  await page.route((url) => url.pathname === '/js/views/giderler.js', (route) => {
+    istekSayisi += 1;
+    return istekSayisi === 1 ? route.abort() : route.continue();
+  });
+  await ac(page, eczam, 'anasayfa');
+  await git(page, 'giderler');
+  await expect(page.locator('#toast-wrap')).toContainText('Sayfa betiği yüklenemedi.');
+  await page.getByRole('button', { name: 'Yeniden dene', exact: true }).click();
+  await expect(page.locator('#gider-tbody')).toBeVisible();
+  expect(istekSayisi).toBe(2);
+});
+
 test('menüdeki bütün sayfalarda arama veya pencere taslağı korunur', async ({ page, eczam }) => {
   test.setTimeout(180000);
   await ac(page, eczam, 'anasayfa');

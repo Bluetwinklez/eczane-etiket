@@ -260,65 +260,86 @@ function gostergeIzle(nav, hedef) {
   gostergeIzlenen = hedef;
 }
 
-const VIEW_MAP = {
-  anasayfa: AnaSayfaView,
-  ilaclar: () => Views.ilaclar,
-  stok: () => Views.stok,
-  sayim: () => Views.sayim,
-  transferler: () => Views.transferler,
-  etiketler: () => Views.etiketler,
-  kalite: () => Views.kalite,
-  'depo-iade': () => Views.depoIade,
-  satis: () => Views.satis,
-  'recete-oku': () => Views.receteOku,
-  'recete-kontrol': () => Views.receteKontrol,
-  'stok-analizi': () => Views.stokAnalizi,
-  iadeler: () => Views.iadeler,
-  musteriler: () => Views.musteriler,
-  hatirlatmalar: () => Views.hatirlatmalar,
-  istekler: () => Views.istekler,
-  emanetler: () => Views.emanetler,
-  tedarikciler: () => Views.tedarikciler,
-  siparisler: () => Views.siparisler,
-  'mal-kabul': malKabulGorunumu,
-  faturalar: () => Views.faturalar,
-  'sgk-donem': () => Views.sgkDonem,
-  raporlar: () => Views.raporlar,
-  analiz: () => Views.analiz,
-  'kasa-kapanisi': () => Views.kasaKapanisi,
-  'hediye-cekleri': () => Views.hediyeCekleri,
-  'banka-mutabakati': () => Views.bankaMutabakati,
-  'ozel-sigorta': () => Views.ozelSigorta,
-  'ilac-karti': () => Views.ilacKarti,
-  gezgin: () => Views.gezgin,
-  karsilastir: () => Views.karsilastir,
-  'ilac-tespit': () => Views.ilacTespit,
-  hesaplamalar: () => Views.hesaplamalar,
-  'hasta-takip': () => Views.hastaTakip,
-  sut: () => Views.sut,
-  its: () => Views.its,
-  uts: () => Views.utsDefteri,
-  'sgk-mali': () => Views.sgkMali,
-  muhasebe: () => Views.muhasebe,
-  'e-arsiv': () => Views.eArsiv,
-  giderler: () => Views.giderler,
-  'cek-senet': () => Views.cekSenet,
-  'kamu-baglanti': () => Views.kamuBaglanti,
-  kampanyalar: () => Views.kampanyalar,
-  veresiye: () => Views.veresiye,
-  etkilesimler: () => Views.etkilesimler,
-  gorevler: () => Views.gorevler,
-  nobetler: () => Views.nobetler,
-  vardiya: () => Views.vardiya,
-  bildirimler: () => Views.bildirimler,
-  kullanicilar: () => Views.kullanicilar,
-  subeler: () => Views.subeler,
-  yedekleme: () => Views.yedekleme,
-  'veri-tasima': () => Views.veriTasima,
-  'islem-kaydi': () => Views.islemKaydi,
-  sistem: () => Views.sistem,
-  destek: () => Views.destek
+// Varsa once bagimliliklar, gec yuklenen gorunumler icin en sonda Views kaydi.
+const SAYFA_BETIKLERI = {
+  ilaclar: ['ilaclar'],
+  stok: ['stok'],
+  sayim: ['sayim'],
+  transferler: ['transferler'],
+  etiketler: ['etiketler'],
+  kalite: ['kalite'],
+  'depo-iade': ['depoIade'],
+  'recete-oku': ['receteOku'],
+  'recete-kontrol': ['receteKontrol'],
+  'stok-analizi': ['stokAnalizi'],
+  iadeler: ['iadeler'],
+  musteriler: ['musteriler'],
+  hatirlatmalar: ['hatirlatmalar'],
+  istekler: ['istekler'],
+  emanetler: ['emanetler'],
+  tedarikciler: ['tedarikciler'],
+  siparisler: ['siparisler'],
+  'mal-kabul': ['malKabul'],
+  faturalar: ['faturalar'],
+  'sgk-donem': ['sgkDonem'],
+  raporlar: ['raporlar'],
+  analiz: ['analiz'],
+  'kasa-kapanisi': ['kasaKapanisi'],
+  'hediye-cekleri': ['hediyeCekleri'],
+  'banka-mutabakati': ['bankaMutabakati'],
+  'ozel-sigorta': ['ozelSigorta'],
+  'ilac-karti': ['urunRehberi', 'sut'],
+  gezgin: ['gezgin'],
+  karsilastir: ['karsilastir'],
+  'ilac-tespit': ['ilacTespit'],
+  hesaplamalar: ['hesaplamalar'],
+  'hasta-takip': ['hastaTakip'],
+  sut: ['sut'],
+  its: ['its'],
+  uts: ['utsDefteri'],
+  'sgk-mali': ['sgkMali'],
+  muhasebe: ['muhasebe'],
+  giderler: ['giderler'],
+  'cek-senet': ['cekSenet'],
+  'kamu-baglanti': ['kamuBaglanti'],
+  kampanyalar: ['kampanyalar'],
+  veresiye: ['veresiye'],
+  etkilesimler: ['etkilesimler'],
+  gorevler: ['gorevler'],
+  nobetler: ['nobetler'],
+  vardiya: ['vardiya'],
+  bildirimler: ['bildirimler'],
+  kullanicilar: ['kullanicilar'],
+  subeler: ['subeler'],
+  yedekleme: ['yedekleme'],
+  'veri-tasima': ['veriTasima'],
+  'islem-kaydi': ['islemKaydi'],
+  sistem: ['sistem'],
+  destek: ['destek']
 };
+
+const SAYFA_BETIK_ISTEKLERI = new Map();
+const SAYFA_BETIK_SURUMU = document.currentScript ? new URL(document.currentScript.src).search : '';
+
+function sayfaBetiginiYukle(ad) {
+  if (SAYFA_BETIK_ISTEKLERI.has(ad)) return SAYFA_BETIK_ISTEKLERI.get(ad);
+  const istek = new Promise((resolve, reject) => {
+    const betik = document.createElement('script');
+    betik.src = `js/views/${ad}.js${SAYFA_BETIK_SURUMU}`;
+    betik.async = false;
+    betik.onload = resolve;
+    betik.onerror = () => {
+      betik.remove();
+      reject(new Error(WebDil.t('Sayfa betiği yüklenemedi.')));
+    };
+    document.head.appendChild(betik);
+  }).catch((err) => {
+    SAYFA_BETIK_ISTEKLERI.delete(ad);
+    throw err;
+  });
+  SAYFA_BETIK_ISTEKLERI.set(ad, istek);
+  return istek;
+}
 
 // --- Yarim kalan is baska sayfaya gecince kaybolmasin -----------------------
 // Her sayfa icin bir kayit tutulur. Sayfadan cikilirken islem suruyorsa (mesgul),
@@ -595,6 +616,12 @@ function malKabulGorunumu() {
 
 let izlenenMalKabul;
 
+function sayfaHatasiniGoster(content, err) {
+  content.innerHTML = `<div class="empty-state hata">${WebDil.t("Hata:")} ${UI.esc(err.message)}<br /><button type="button" class="secondary" id="sayfa-yeniden">${WebDil.t("Yeniden dene")}</button></div>`;
+  // Sayfadan cikilmis olabilir; dugme kendi kutusunda aranir.
+  content.querySelector("#sayfa-yeniden").addEventListener("click", rotayiRenderEt);
+}
+
 async function rotayiRenderEt() {
   // Adres "#sayfa?alan=deger" olabilir (ornek: bildirimden suzgecli liste); sorgu sayfaya ctx.sorgu olarak gecer
   const [hashKey, hashSorgu = ''] = (location.hash || '#anasayfa').slice(1).split('?');
@@ -638,7 +665,26 @@ async function rotayiRenderEt() {
   const sayfa = { key, adres, content, mesgul: 0, izlenen: 0, bitti: false, bildir: false, alanlar: new Map(), pencereler: [] };
   aktifSayfa = sayfa;
   SAYFA_KAYITLARI.set(content, sayfa);
-  const view = typeof VIEW_MAP[key] === 'function' ? VIEW_MAP[key]() : VIEW_MAP[key];
+  const betikler = SAYFA_BETIKLERI[key];
+  if (betikler) {
+    try {
+      await Promise.all(betikler.map(sayfaBetiginiYukle));
+    } catch (err) {
+      if (aktifSayfa !== sayfa) return;
+      UI.toast(err.message, 'error');
+      sayfaHatasiniGoster(content, err);
+      return;
+    }
+    // Beklerken sayfa degistiyse eski gorunumu cizme.
+    if (aktifSayfa !== sayfa) return;
+  }
+  let view;
+  if (key === 'anasayfa') view = AnaSayfaView;
+  else if (key === 'satis') view = Views.satis;
+  else if (key === 'e-arsiv') view = Views.eArsiv;
+  else if (key === 'ilac-karti') view = Views.ilacKarti;
+  else if (key === 'mal-kabul') view = malKabulGorunumu();
+  else if (betikler) view = Views[betikler.at(-1)];
   if (!view) {
     content.innerHTML = `<div class="empty-state">${WebDil.t("Bu sayfa henüz hazır değil.")}</div>`;
     return;
@@ -647,9 +693,7 @@ async function rotayiRenderEt() {
     await SayfaIsleri.izle(content, () => view.render(content, { user: CURRENT_USER, sorgu }), false);
     if (aktifSayfa === sayfa && location.hash) sayfa.adres = location.hash;
   } catch (err) {
-    content.innerHTML = `<div class="empty-state hata">${WebDil.t("Hata:")} ${UI.esc(err.message)}<br /><button type="button" class="secondary" id="sayfa-yeniden">${WebDil.t("Yeniden dene")}</button></div>`;
-    // content sayfadan cikmis olabilir (kullanici bu arada baska sayfaya gecti): dugme kendi kutusunda aranir
-    content.querySelector("#sayfa-yeniden").addEventListener("click", rotayiRenderEt);
+    sayfaHatasiniGoster(content, err);
   }
 }
 
