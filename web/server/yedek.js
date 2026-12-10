@@ -88,6 +88,7 @@ const TABLO_SIRASI = [
   'e_arsiv_faturalari',
   'faturalar',
   'fatura_kalemleri',
+  'fatura_urun_hafizasi',
   'urun_rehberi',
   'duyurular',
   'hediye_cekleri',

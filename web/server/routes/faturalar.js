@@ -68,19 +68,57 @@ const barkodlaIlac = { get: (barkod) => db.prepare('SELECT id FROM ilaclar WHERE
 const idIleIlac = { get: (id) => db.prepare('SELECT id FROM ilaclar WHERE id = ?').get(id) };
 // baglantilar: satir sirasina gore elle kurulan katalog baglantilari (ilac_id).
 // Barkod katalogda bulunursa o kazanir; bulunmazsa elle baglanan urun korunur (kaydetme baglantiyi silmesin).
-function kalemleriYaz(faturaId, kalemler, baglantilar = []) {
+// Urun adi hafizasi: tedarikci VKN'si (yoksa adi) + satirin barkodu (yoksa adi). Turkce kucuk harf, bosluklar tek.
+const katla = (s) => String(s || '').toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ').trim();
+function tedarikciAnahtari(t) {
+  const vkn = String((t && t.tedarikci_vkn) || '').replace(/\D/g, '');
+  if (vkn.length >= 10) return 'v:' + vkn;
+  const ad = katla(t && t.tedarikci_ad);
+  return ad ? 'a:' + ad.slice(0, 200) : null;
+}
+const urunAnahtari = (k) => (k.barkod ? 'b:' + String(k.barkod).trim() : katla(k.urun_adi) ? 'a:' + katla(k.urun_adi).slice(0, 300) : null);
+function hafizadanIlac(ted, k) {
+  const u = urunAnahtari(k);
+  if (!ted || !u) return null;
+  const r = db.prepare('SELECT h.ilac_id AS id FROM fatura_urun_hafizasi h JOIN ilaclar i ON i.id = h.ilac_id WHERE h.tedarikci_anahtar = ? AND h.urun_anahtar = ?').get(ted, u);
+  return r || null;
+}
+function hafizayaYaz(ted, k, ilacId) {
+  const u = urunAnahtari(k);
+  if (!ted || !u) return;
+  if (ilacId === null) return void db.prepare('DELETE FROM fatura_urun_hafizasi WHERE tedarikci_anahtar = ? AND urun_anahtar = ?').run(ted, u);
+  db.prepare(
+    `INSERT INTO fatura_urun_hafizasi (tedarikci_anahtar, urun_anahtar, ilac_id) VALUES (?, ?, ?)
+     ON CONFLICT (tedarikci_anahtar, urun_anahtar) DO UPDATE SET
+       kullanim = CASE WHEN ilac_id = excluded.ilac_id THEN kullanim + 1 ELSE 1 END, ilac_id = excluded.ilac_id, guncelleme = datetime('now')`
+  ).run(ted, u, ilacId);
+}
+
+// tedarikci: { tedarikci_ad, tedarikci_vkn } (hafiza icin). Bagli satirin kaynagi: barkod > elle > hafiza.
+function kalemleriYaz(faturaId, kalemler, baglantilar = [], tedarikci = null) {
+  const ted = tedarikciAnahtari(tedarikci);
   db.prepare('DELETE FROM fatura_kalemleri WHERE fatura_id = ?').run(faturaId);
   const ekle = db.prepare(
-    `INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, mf, birim, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar, ilac_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, mf, birim, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar, ilac_id, ilac_kaynak)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   kalemler.forEach((k, i) => {
     let ilac = k.barkod ? barkodlaIlac.get(k.barkod) : null;
+    let kaynak = ilac ? 'barkod' : null;
     if (!ilac) {
       const elle = baglantilar[i];
       if (Number.isSafeInteger(elle) && elle > 0) ilac = idIleIlac.get(elle) || null;
+      if (ilac) kaynak = 'elle';
     }
-    ekle.run(faturaId, i + 1, k.urun_adi, k.barkod, k.miktar, k.mf || null, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, ilac ? ilac.id : null);
+    // Hafiza yalnizca baglanti hic gonderilmediyse: gecersiz bir urun numarasi gonderilirse satir bagsiz kalir
+    const elleGonderildi = baglantilar[i] !== null && baglantilar[i] !== undefined;
+    if (!ilac && !elleGonderildi) {
+      ilac = hafizadanIlac(ted, k);
+      if (ilac) kaynak = 'hafiza';
+    }
+    // Elle kurulan baglanti ogrenilir (hafizadan gelen baglanti tekrar yazilmaz: kullanim sayisi sisirilmesin)
+    if (kaynak === 'elle') hafizayaYaz(ted, k, ilac.id);
+    ekle.run(faturaId, i + 1, k.urun_adi, k.barkod, k.miktar, k.mf || null, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, ilac ? ilac.id : null, kaynak);
   });
 }
 function basligiYaz(id, b, ek = {}) {
@@ -110,7 +148,7 @@ async function okut(app, id) {
     if (!db.prepare('SELECT 1 FROM faturalar WHERE id = ?').get(id)) return;
     db.exec('BEGIN IMMEDIATE');
     try {
-      kalemleriYaz(id, veri.kalemler);
+      kalemleriYaz(id, veri.kalemler, [], veri.baslik);
       // Yeniden okunan satirlar icin eski onay isaretleri gecerli degildir
       db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(id);
       const uyarilar = kontrolEt(veri);
@@ -215,7 +253,7 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = f
     const id = Number(db.prepare(
       "INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum, klasorden, belge_tipi) VALUES (?, ?, 'xml', 'okundu', ?, ?)"
     ).run(subeId, kullaniciId, Number(klasorden), belgeTipi).lastInsertRowid);
-    kalemleriYaz(id, veri.kalemler);
+    kalemleriYaz(id, veri.kalemler, [], veri.baslik);
     const uyarilar = [...(f.uyarilar || []), ...kontrolEt(veri).filter((u) => !/okunamadı/.test(u))];
     const durum = uyarilar.length ? 'kontrol' : 'okundu';
     basligiYaz(id, veri.baslik, { okuyan: depodan ? 'depo' : 'e-fatura', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, durum });
@@ -758,7 +796,7 @@ router.put('/:id', (req, res) => {
   const onayla = Boolean(b.onayla);
   db.exec('BEGIN IMMEDIATE');
   try {
-    if (b.kalemler !== undefined) kalemleriYaz(f.id, veri.kalemler, baglantilar);
+    if (b.kalemler !== undefined) kalemleriYaz(f.id, veri.kalemler, baglantilar, veri.baslik);
     const uyarilar = kontrolEt(veri);
     if (onayla) {
       // Onaydan once kontrol listesi: sorunlu her madde eczaci tarafindan isaretlenmis olmali
@@ -795,13 +833,15 @@ router.put('/:id/kalem/:sira/ilac', (req, res) => {
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
   if (f.mal_kabul_id) return res.status(409).json({ error: `Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa alındı; artık düzenlenemez.` });
   const sira = Number(req.params.sira);
-  const kalem = Number.isSafeInteger(sira) ? db.prepare('SELECT id, barkod FROM fatura_kalemleri WHERE fatura_id = ? AND sira = ?').get(f.id, sira) : null;
+  const kalem = Number.isSafeInteger(sira) ? db.prepare('SELECT id, barkod, urun_adi FROM fatura_kalemleri WHERE fatura_id = ? AND sira = ?').get(f.id, sira) : null;
   if (!kalem) return res.status(404).json({ error: 'Satır bulunamadı' });
   const hedef = (req.body || {}).ilac_id;
   if (hedef !== null && !(Number.isSafeInteger(hedef) && hedef > 0)) return res.status(400).json({ error: 'Ürün seçin' });
   if (hedef !== null && !idIleIlac.get(hedef)) return res.status(404).json({ error: 'Ürün katalogda bulunamadı' });
   if (kalem.barkod && barkodlaIlac.get(kalem.barkod)) return res.status(409).json({ error: 'Bu satırın barkodu zaten katalogdaki bir ürünle eşleşiyor.' });
-  db.prepare('UPDATE fatura_kalemleri SET ilac_id = ? WHERE id = ?').run(hedef, kalem.id);
+  db.prepare('UPDATE fatura_kalemleri SET ilac_id = ?, ilac_kaynak = ? WHERE id = ?').run(hedef, hedef === null ? null : 'elle', kalem.id);
+  // Ayni tedarikcinin sonraki faturalarinda bu ad (ya da barkod) kendiliginden baglansin; baglanti kaldirilirsa unutulur
+  hafizayaYaz(tedarikciAnahtari(f), kalem, hedef);
   // Onaylanmis faturada baglanti degisirse isaretler gecersizlesir: yeniden kontrol edilsin
   if (f.durum === 'onaylandi') basligiYaz(f.id, {}, { durum: 'kontrol' });
   db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(f.id);

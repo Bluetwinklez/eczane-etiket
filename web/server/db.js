@@ -610,6 +610,20 @@ sutunEkleGerekirse('faturalar', 'vade_tarihi', 'TEXT');
 // Belge tipi: 'alis' (normal alis faturasi) ya da 'iade' (e-Fatura InvoiceTypeCode IADE ya da elle secilen).
 // Iade faturasi stoga alinmaz; toplamlarda alistan duser.
 sutunEkleGerekirse('faturalar', 'belge_tipi', "TEXT NOT NULL DEFAULT 'alis'");
+// Satirin kataloga nasil baglandigi: 'barkod', 'elle' ya da 'hafiza' (ayni tedarikcinin onceki faturasinda elle baglanan ad)
+sutunEkleGerekirse('fatura_kalemleri', 'ilac_kaynak', 'TEXT');
+// Tedarikci + urun adi (ya da katalogda olmayan barkod) -> katalogdaki urun. Eczaci bir satiri elle baglayinca ogrenilir,
+// ayni tedarikciden gelen sonraki faturalarda barkodla eslesmeyen satir kendiliginden baglanir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS fatura_urun_hafizasi (
+    tedarikci_anahtar TEXT NOT NULL,
+    urun_anahtar TEXT NOT NULL,
+    ilac_id INTEGER NOT NULL REFERENCES ilaclar(id) ON DELETE CASCADE,
+    kullanim INTEGER NOT NULL DEFAULT 1,
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (tedarikci_anahtar, urun_anahtar)
+  );
+`);
 db.exec("CREATE INDEX IF NOT EXISTS idx_faturalar_ettn ON faturalar (lower(trim(ettn))) WHERE ettn IS NOT NULL");
 // Eski mukerrer belgeler silinmez. Eski veride cakisma varsa yeni kayitlar tetikleyiciyle korunur.
 if (!db.prepare(`SELECT 1 FROM faturalar WHERE trim(COALESCE(ettn, '')) <> ''
