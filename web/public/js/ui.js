@@ -132,7 +132,7 @@ const UI = (function () {
       document.documentElement.removeAttribute('data-theme');
     }
     try {
-      localStorage.setItem('eczanem-tema', koyu ? 'dark' : 'light');
+      if (localStorage.getItem('eczanem-tema') !== 'sistem') localStorage.setItem('eczanem-tema', koyu ? 'dark' : 'light');
     } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     return koyu;
   }

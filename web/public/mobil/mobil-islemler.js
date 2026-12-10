@@ -195,6 +195,8 @@ window.EczamEklenti = (M) => {
   const sepet = new Map(); // ilac_id -> { ilac, adet }
   let sepetOdeme = 'nakit';
   let sepetMusteri = null;
+  let sepetIndirim = '';
+  let indirimLimiti = null;
   const ODEMELER = [['nakit', 'Nakit'], ['kredi_karti', 'Kart'], ['veresiye', 'Veresiye']];
   const sepetToplam = () => [...sepet.values()].reduce((t, k) => t + k.ilac.satis_fiyati * k.adet, 0);
 
@@ -214,6 +216,7 @@ window.EczamEklenti = (M) => {
   };
 
   function hizliSatisEkrani() {
+    indirimLimiti = null;
     cerceve(
       'Hızlı Satış',
       'satis',
@@ -231,6 +234,12 @@ window.EczamEklenti = (M) => {
       sepetCiz();
     });
     sepetCiz();
+    const ekran = $('#hs-alt');
+    get('/api/ayarlar').then((ayar) => {
+      if ($('#hs-alt') !== ekran) return;
+      indirimLimiti = oturum.kullanici.rol === 'kasiyer' ? ayar.kasiyer_indirim_limiti : 100;
+      sepetCiz();
+    }).catch(() => {});
   }
 
   function sepetCiz() {
@@ -262,6 +271,7 @@ window.EczamEklenti = (M) => {
       ? `<div class="cipler">${ODEMELER.map(([k, a]) => `<button class="hap ${sepetOdeme === k ? 'secili' : ''}" data-odeme="${k}">${a}</button>`).join('')}</div>
          <div class="satir" style="border-top:none"><div class="ad">Müşteri<small>${sepetMusteri ? esc(sepetMusteri.ad_soyad) : sepetOdeme === 'veresiye' ? 'Veresiye için müşteri seçin' : 'Perakende'}</small></div>
            <button class="hap" id="hs-musteri" type="button">${sepetMusteri ? 'Değiştir' : 'Seç'}</button></div>
+         ${Number.isFinite(indirimLimiti) ? `<label>İndirim (%)<input id="hs-indirim" class="alan" type="number" inputmode="decimal" min="0" max="${indirimLimiti}" step="any" value="${esc(sepetIndirim)}" /></label>` : ''}
          <div class="kart bg-yesil" style="margin-top:8px"><h2>Tahmini toplam</h2><div class="tutar">${tl(sepetToplam())}</div><div class="fark">Kampanya ve indirimler satışta uygulanır</div></div>
          <button class="hap siyah" id="hs-tamamla" style="margin-top:12px">Satışı tamamla</button>
          <button class="hap" id="hs-temizle" style="margin-top:10px;width:100%">Sepeti boşalt</button>`
@@ -275,26 +285,33 @@ window.EczamEklenti = (M) => {
     );
     const mus = $('#hs-musteri');
     if (mus) mus.onclick = () => musteriSec((m) => ((sepetMusteri = m), sepetCiz()));
+    const indirim = $('#hs-indirim');
+    if (indirim) indirim.oninput = () => { sepetIndirim = indirim.value; };
     const tem = $('#hs-temizle');
     if (tem)
       tem.onclick = () => {
         sepet.clear();
         sepetMusteri = null;
+        sepetIndirim = '';
         sepetCiz();
       };
     const tam = $('#hs-tamamla');
     if (tam)
       tam.onclick = async () => {
         if (sepetOdeme === 'veresiye' && !sepetMusteri) return toast('Veresiye için müşteri seçin');
+        if (indirim && !indirim.reportValidity()) return;
+        if (!indirim && Number(sepetIndirim) > 0) return toast('İndirimli satış için sunucu bağlantısı gerekir.');
         tam.disabled = true;
         try {
           const s = await mobilSatis({
             kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, oneri: k.oneri ? 1 : undefined })),
             odeme_tipi: sepetOdeme,
+            indirim_yuzdesi: indirim?.value ? Number(indirim.value) : undefined,
             musteri_id: sepetMusteri ? sepetMusteri.id : undefined
           }, kalemler);
           sepet.clear();
           sepetMusteri = null;
+          sepetIndirim = '';
           if (s.kuyrukta) {
             sepetCiz();
             return toast('Satış kuyruğa alındı. Bağlantı gelene kadar satış tamamlanmış sayılmaz.');
@@ -801,6 +818,12 @@ window.EczamEklenti = (M) => {
     } catch (e) {
       return cerceve('Günün Kasası', 'satis', hataKutusu(e), { geri: true });
     }
+    const kapanis = '<a class="hap" href="/#kasa-kapanisi" target="_blank" rel="noopener">Web kasa kapanışını aç</a>';
+    if (k.kor) {
+      const durum = k.zaten_kapatildi ? 'Kasa kapatıldı ✓' : 'Kasa henüz kapatılmadı';
+      return cerceve('Günün Kasası', 'satis', `${cevrimdisiNot(k)}
+        <div class="kart bg-krem"><h2>Kör kasa kapanışı</h2><p>${durum}</p>${kapanis}</div>`, { geri: true });
+    }
     const satirlar = [
       ['Nakit', k.nakit], ['Kart', k.kart], ['SGK', k.sgk], ['Veresiye', k.veresiye]
     ];
@@ -813,7 +836,7 @@ window.EczamEklenti = (M) => {
        <div class="kart bg-krem" style="padding:8px 16px">${satirlar.map(([a, v]) => `<div class="satir"><div class="ad">${a}</div><span class="rozet">${tl(v)}</span></div>`).join('')}
          ${k.tahsilat ? `<div class="satir"><div class="ad">Veresiye tahsilatı<small>Nakit/kart toplamına dahil</small></div><span class="rozet yesil">${tl(k.tahsilat)}</span></div>` : ''}
          ${k.iade ? `<div class="satir"><div class="ad">İadeler</div><span class="rozet kirmizi">${tl(k.iade)}</span></div>` : ''}</div>
-       <p class="alt-yazi">Kasa kapanışı bilgisayardan yapılır.</p>`,
+       ${kapanis}`,
       { geri: true }
     );
   }

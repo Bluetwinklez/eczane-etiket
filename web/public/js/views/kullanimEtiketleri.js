@@ -1,5 +1,6 @@
 // Satistan sonra kutulara yapistirilan kullanim etiketleri penceresi (satis ve hizli satis ekranlari acar).
 (function () {
+  const BOYUT_ANAHTARI = 'eczanem-etiket-boyutu';
   async function kullanimEtiketleriAc(satisId) {
     let v;
     try {
@@ -32,8 +33,11 @@
         <div id="ke-sayfa" class="yazdirilabilir"></div>
       </div>
       <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t("Kapat")}</button><button type="button" class="secondary" data-action="masaustu">${WebDil.t("Masaüstüne kopyala")}</button><button type="button" data-action="yazdir">${WebDil.t("Yazdır")}</button></div>`);
+    const boyutSecimi = modal.querySelector('#ke-boyut');
+    try { if (localStorage.getItem(BOYUT_ANAHTARI) === 'termal') boyutSecimi.value = 'termal'; }
+    catch { /* A4 varsayılanı kullanılır. */ }
     const ciz = () => {
-      const boyut = modal.querySelector('#ke-boyut').value;
+      const boyut = boyutSecimi.value;
       const etiketler = [];
       modal.querySelectorAll('.ke-sec:checked').forEach((cb) => {
         const i = cb.dataset.i;
@@ -48,6 +52,10 @@
     };
     modal.addEventListener('input', ciz);
     modal.addEventListener('change', (e) => {
+      if (e.target === boyutSecimi) {
+        try { localStorage.setItem(BOYUT_ANAHTARI, boyutSecimi.value); }
+        catch { /* Seçim bu pencere için uygulanır. */ }
+      }
       if (e.target.classList.contains('ke-kullanim')) e.target.value = labelText(e.target.value, kalemler[Number(e.target.dataset.i)].ilac_adi);
       ciz();
     });

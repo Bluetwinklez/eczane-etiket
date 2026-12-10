@@ -6,8 +6,7 @@ const vm = require('vm');
 
 const kaynak = fs.readFileSync(path.join(__dirname, '..', 'public', 'mobil', 'mobil-dil.js'), 'utf8');
 
-function yukle(dilKodu) {
-  const depo = dilKodu ? { 'eczanem:dil': dilKodu } : {};
+function yukle(dilKodu, depo = dilKodu ? { 'eczanem:dil': dilKodu } : {}) {
   const pencere = {
     navigator: { language: 'tr-TR' },
     localStorage: { getItem: (k) => (k in depo ? depo[k] : null), setItem: (k, v) => (depo[k] = v) },
@@ -21,7 +20,7 @@ function yukle(dilKodu) {
   return pencere;
 }
 
-test('dil seçimi: kayıtlı dil, yoksa cihaz dili', () => {
+test('dil seçimi: kayıtlı dil, yoksa Türkçe', () => {
   assert.equal(yukle().EczamDil.dil, 'tr');
   assert.equal(yukle('en').EczamDil.dil, 'en');
   assert.equal(yukle('en').EczamDil.yerel, 'en-US');
@@ -32,7 +31,19 @@ test('dil seçimi: kayıtlı dil, yoksa cihaz dili', () => {
     vm.runInNewContext(kaynak, p);
     return p.EczamDil.dil;
   })();
-  assert.equal(yabanci, 'en', 'Türkçe olmayan cihaz İngilizce açılır');
+  assert.equal(yabanci, 'tr', 'web ve telefon aynı dilde açılır');
+});
+
+test('aynı tarayıcıdaki web ve telefon dil ayarını paylaşır', () => {
+  const depo = { 'eczanem:dil': 'en' };
+  const web = fs.readFileSync(path.join(__dirname, '../public/js/web-dil.js'), 'utf8');
+  const pencere = yukle(null, depo);
+  vm.runInNewContext(web + '\nglobalThis.webDil = WebDil;', pencere);
+  assert.equal(pencere.webDil.dil, 'en');
+  pencere.webDil.ayarla('tr');
+  assert.equal(yukle(null, depo).EczamDil.dil, 'tr');
+  pencere.EczamDil.ayarla('en');
+  assert.equal(depo['eczam:web:dil'], 'en');
 });
 
 test('Türkçe modda metinler değişmez', () => {

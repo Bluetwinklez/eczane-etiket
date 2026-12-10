@@ -40,20 +40,20 @@
   margin-right: auto;
 }
 
-/* --- Dugmeler: ana dugme renk gecisli. :where ile oncelik dusuk tutulur; kendi sinifi olan dugmeler (urun
+/* --- Dugmeler: :where ile oncelik dusuk tutulur; kendi sinifi olan dugmeler (urun
    kisayollari, sekmeler, ikon dugmeleri) kendi gorunumunu korur. */
 :where(:root[data-renk="mavi"]) :where(.content, .modal) button:where(:not([class]), [class=""]):where(:not(:disabled)) {
-  background: linear-gradient(135deg, #1d6fc4 0%, #2f8fe6 100%);
-  box-shadow: 0 4px 12px rgba(47, 143, 230, 0.28);
+  background: var(--btn-bg);
+  box-shadow: var(--ez-shadow-btn);
 }
 :where(:root[data-renk="mavi"]) :where(.content, .modal) button:where(:not([class]), [class=""]):where(:not(:disabled)):hover {
-  background: linear-gradient(135deg, #175da8 0%, #1d6fc4 100%);
-  box-shadow: 0 6px 16px rgba(47, 143, 230, 0.36);
+  background: var(--btn-hover);
+  box-shadow: var(--ez-shadow-btn);
 }
 :root[data-renk="mavi"] button.secondary:hover, :root[data-renk="mavi"] a.dugme.secondary:hover {
   background: var(--ana-acik);
   border-color: var(--lime-strong);
-  color: var(--primary-dark);
+  color: var(--ez-accent-fg);
 }
 
 /* --- Kartlar ve tablolar */

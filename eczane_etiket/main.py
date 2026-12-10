@@ -39,7 +39,7 @@ from . import (
     ui_extras,
     z_report,
 )
-from .label_pdf import LabelEntry, basilacak_doz_cizelgesi, build_label_pdf, drug_header, format_label_footer, get_system_printers, print_pdf
+from .label_pdf import LabelEntry, basilacak_doz_cizelgesi, build_label_pdf, drug_header, format_label_footer, get_system_printers, load_profile_logo, print_pdf
 from .metin import tr_upper
 from .toast import show_toast
 
@@ -243,6 +243,9 @@ class App(tk.Tk):
         def save_and_close():
             name = name_var.get().strip()
             phone = phone_var.get().strip()
+            if not name or not phone:
+                messagebox.showwarning("Eksik bilgi", "Eczane adı ve telefon numarasını girin.", parent=top)
+                return
             profiles.update_profile(profile["id"], name=name, phone=phone)
             self.active_profile = profiles.get_active_profile()
             self._update_profile_display()
@@ -935,6 +938,7 @@ class App(tk.Tk):
         self.end_date_var.set("")
         self.refill_date_var.set("")
         self.copies_var.set(1)
+        self._talimat_cevirisi = None
         self.instructions_text.delete("1.0", "end")
         self.detail_text.delete("1.0", "end")
         self.storage_var.set("")
@@ -1193,15 +1197,21 @@ class App(tk.Tk):
             "🇷🇺 Русский": "ru",
         }
         code = mapping.get(val, "tr")
-        if code != "tr":
-            self._translate_instructions(code)
+        self._translate_instructions(code)
 
     def _translate_instructions(self, lang_code: str):
         """Kullanım talimatını seçilen yabancı dile çevirir."""
-        cur = self.instructions_text.get("1.0", "end").strip()
-        if not cur:
+        cur = self.instructions_text.get("1.0", "end-1c")
+        if not cur.strip():
+            self._talimat_cevirisi = None
             return
-        translated = translator.translate_instruction(cur, target_lang=lang_code)
+        onceki = getattr(self, "_talimat_cevirisi", None)
+        if lang_code == "tr" and (not onceki or cur != onceki[1]):
+            self._talimat_cevirisi = None
+            return
+        kaynak = onceki[0] if onceki and cur == onceki[1] else cur
+        translated = kaynak if lang_code == "tr" else translator.translate_instruction(kaynak.strip(), target_lang=lang_code)
+        self._talimat_cevirisi = None if lang_code == "tr" else (kaynak, translated)
         self.instructions_text.delete("1.0", "end")
         self.instructions_text.insert("1.0", translated)
         self._refresh_preview()
@@ -1295,15 +1305,18 @@ class App(tk.Tk):
         self._switch_theme(key)
 
     def _switch_theme(self, theme_key: str):
-        self.theme_colors = theme.apply_theme(self, theme_key)
-        self.configure(bg=self.theme_colors["bg_app"])
-        self._reapply_native_widget_themes()
-        self._configure_preview_tags(self.preview_text)
+        self._apply_profile_theme(theme_key)
         self._refresh_preview()
         if self.active_profile and self.active_profile.get("id"):
             self.active_profile["theme"] = theme_key
             profiles.update_profile(self.active_profile["id"], theme=theme_key)
         self._show_status(f"✓ Arayüz teması değiştirildi: {self.theme_var.get()}")
+
+    def _apply_profile_theme(self, theme_key: str):
+        self.theme_colors = theme.apply_theme(self, theme_key)
+        self.configure(bg=self.theme_colors["bg_app"])
+        self._reapply_native_widget_themes()
+        self._configure_preview_tags(self.preview_text)
 
     def _on_printer_selected(self, event=None):
         val = self.selected_printer_var.get()
@@ -2011,6 +2024,14 @@ class App(tk.Tk):
             widget.insert("end", f"*{entry.barcode_value}*\n\n", "barcode_code")
 
         footer = format_label_footer(self.active_profile)
+        logo = load_profile_logo(self.active_profile)
+        widget._label_logo = None
+        if logo is not None:
+            from PIL import ImageTk
+
+            logo.thumbnail((64, 22))
+            widget._label_logo = ImageTk.PhotoImage(logo, master=widget)
+            widget.image_create("end", image=widget._label_logo, padx=4)
         if footer:
             widget.insert("end", f"  {footer}  ", "footer_banner")
 
@@ -3362,6 +3383,12 @@ class App(tk.Tk):
     def _on_admin_panel_closed(self):
         self.active_profile = profiles.get_active_profile()
         self._update_profile_display()
+        self.selected_printer_var.set(self.active_profile.get("default_printer") or "(Varsayılan Yazıcı)")
+        sablon = self.active_profile.get("label_template", "thermal_50x30")
+        self.header_template_var.set(profiles.LABEL_TEMPLATES.get(sablon, profiles.LABEL_TEMPLATES["thermal_50x30"]))
+        tema = theme.normalize_theme_key(self.active_profile.get("theme", theme.DEFAULT_THEME))
+        self.theme_var.set(theme.THEME_LABELS[tema])
+        self._apply_profile_theme(tema)
         self.drug_list = data.load_drug_list()
         self.drug_combo["values"] = [d["name"] for d in self.drug_list]
         self.staff_combo["values"] = staff.load_staff()
