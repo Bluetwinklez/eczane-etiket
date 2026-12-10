@@ -147,6 +147,7 @@ THEMES = {
         "bg_header": "#07080b",
         "bg_label_navy": "#071022",
         "primary": "#2563eb",
+        "primary_fg": "#93c5fd",
         "primary_hover": "#1d4ed8",
         "primary_active": "#1e40af",
         "success": "#4ade80",
@@ -527,6 +528,7 @@ BG_HEADER = THEMES["light"]["bg_header"]
 BG_LABEL_NAVY = THEMES["light"]["bg_label_navy"]
 
 PRIMARY = THEMES["light"]["primary"]
+PRIMARY_FG = PRIMARY
 PRIMARY_HOVER = THEMES["light"]["primary_hover"]
 PRIMARY_ACTIVE = THEMES["light"]["primary_active"]
 
@@ -567,7 +569,7 @@ def enable_high_dpi():
 def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     """Tkinter penceresine ve ttk bileşenlerine belirtilen temayı uygular."""
     global BG_APP, BG_CARD, BG_CARD_HOVER, BG_HEADER, BG_LABEL_NAVY
-    global PRIMARY, PRIMARY_HOVER, PRIMARY_ACTIVE, SUCCESS, SUCCESS_HOVER, SUCCESS_ACTIVE
+    global PRIMARY, PRIMARY_FG, PRIMARY_HOVER, PRIMARY_ACTIVE, SUCCESS, SUCCESS_HOVER, SUCCESS_ACTIVE
     global DANGER, DANGER_HOVER, SECONDARY, SECONDARY_HOVER, SECONDARY_LIGHT
     global BORDER, BORDER_LIGHT, BORDER_FOCUS, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_WHITE
 
@@ -586,6 +588,7 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     BG_HEADER = t["bg_header"]
     BG_LABEL_NAVY = t["bg_label_navy"]
     PRIMARY = t["primary"]
+    PRIMARY_FG = t.get("primary_fg", PRIMARY)
     PRIMARY_HOVER = t["primary_hover"]
     PRIMARY_ACTIVE = t["primary_active"]
     SUCCESS = t["success"]

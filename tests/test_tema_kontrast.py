@@ -14,6 +14,8 @@ def test_tema_paletinin_kontrasti(anahtar):
         for zemin in ("bg_app", "bg_card")
     ]
     ciftler.extend(theme.BUTTON_COLORS[anahtar].values())
+    if anahtar == "dark":
+        ciftler.append((palet.get("primary_fg", palet["primary"]), palet["bg_card"]))
     for yazi, zemin in ciftler:
         assert re.fullmatch(r"#[0-9a-fA-F]{6}", yazi)
         assert re.fullmatch(r"#[0-9a-fA-F]{6}", zemin)
