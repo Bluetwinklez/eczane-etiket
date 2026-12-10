@@ -1,7 +1,8 @@
 const { yerelGun } = require('../zaman');
 const express = require('express');
 const path = require('path');
-const { db, ayarYaz } = require('../db');
+const fs = require('node:fs/promises');
+const { db, ayarOku, ayarYaz } = require('../db');
 const { requireRole, yoneticiIkiAdimZorunlu } = require('../auth');
 const { demoHesabiMi } = require('../demo');
 const { TABLO_SIRASI, otomatikYedekleriListele } = require('../yedek');
@@ -51,14 +52,42 @@ router.delete('/duyurular/:id', requireRole('admin', 'eczaci'), (req, res) => {
 });
 
 // ---- Sistem durumu (yonetici) ----
-router.get('/olcum', requireRole('admin'), (req, res) => {
+async function veritabaniDiskBoslugu() {
+  const { file } = db.prepare("SELECT file FROM pragma_database_list WHERE name = 'main'").get();
+  if (!file || typeof fs.statfs !== 'function') return null;
+  try {
+    const { bavail, bsize, frsize } = await fs.statfs(path.dirname(file));
+    return bavail * (frsize || bsize);
+  } catch {
+    return null;
+  }
+}
+
+function sonYedekHatasiOku() {
+  try {
+    const hata = JSON.parse(ayarOku('son_yedek_hatasi') || 'null');
+    if (typeof hata?.mesaj !== 'string' || !hata.mesaj) return null;
+    const zamanMs = Date.parse(hata.zaman);
+    return { zamanMs: Number.isFinite(zamanMs) ? zamanMs : null, mesaj: hata.mesaj };
+  } catch {
+    return null;
+  }
+}
+
+router.get('/olcum', requireRole('admin'), async (req, res) => {
   const { rss, heapUsed } = process.memoryUsage();
   const sayfa = db.prepare('PRAGMA page_count').get().page_count;
   const boyut = db.prepare('PRAGMA page_size').get().page_size;
+  const sonYedek = Number(ayarOku('son_otomatik_yedek'));
   res.set('Cache-Control', 'no-store').json({
     calismaSuresiSn: Math.floor(process.uptime()),
     bellek: { rss, heapUsed },
     veritabaniBoyutu: sayfa * boyut,
+    veritabaniKipi: db.prepare('PRAGMA journal_mode').get().journal_mode,
+    surum: paket.version,
+    sonBasariliYedekMs: sonYedek > 0 && Number.isFinite(new Date(sonYedek).getTime()) ? sonYedek : null,
+    sonYedekHatasi: sonYedekHatasiOku(),
+    bosDiskBayt: await veritabaniDiskBoslugu(),
     ...req.app.locals.olcum.ozet()
   });
 });
