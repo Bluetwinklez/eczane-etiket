@@ -5,6 +5,18 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.33]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde ve telefonda yenilik var.
+
+- **Fiyat farkı faturası:** Alış Faturaları'nda yeni belge tipi. Depo, daha önce gelen mal için fiyat farkını faturaladığında kullanılır.
+  - Mal gelmediği için stoğa alınmaz; "Stoğa al" kapalıdır, mal kabul de reddedilir.
+  - Ürünlerin son alış fiyatı hesabına katılmaz.
+  - Toplamlara alış gibi eklenir; özet kartında ayrıca gösterilir.
+  - Listede, ayrıntıda ve telefonda "Fiyat farkı" rozetiyle görünür; belge tipi süzgecinde seçilebilir. Excel ve muhasebe paketinde de "Fiyat farkı" yazar.
+  - Bildirim merkezindeki "stoğa alınmamış fatura" uyarısında sayılmaz.
+  - Borç tedarikçi hesabına kendiliğinden geçmez; Tedarikçiler ekranında fatura hareketi olarak işlenir.
+
 ## [1.14.32]
 
 Etiket programının kendisi değişmedi; telefon uygulamasında ve kurulumla gelen Eczam web panelinde yenilik var.

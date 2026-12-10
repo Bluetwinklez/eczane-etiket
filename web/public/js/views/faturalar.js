@@ -277,8 +277,10 @@
     const [sinif, ad] = CARI_DURUM[c.durum] || CARI_DURUM.acik;
     return `<div id="fa-cari" style="margin-top:6px">Cari hesap: <span class="badge ${sinif}">${ad}</span> · borç ${UI.tl(c.tutar)}${c.kalan > 0 ? ` · kalan <b>${UI.tl(c.kalan)}</b>` : ''}${c.vade_tarihi ? ` · vade ${UI.esc(UI.tarih(c.vade_tarihi))}` : ''} · <a href="#tedarikciler">Tedarikçiler</a></div>`;
   };
-  const TIP_SECENEK = [['', 'Tümü'], ['alis', 'Alış faturası'], ['iade', 'İade faturası']];
+  const TIP_SECENEK = [['', 'Tümü'], ['alis', 'Alış faturası'], ['iade', 'İade faturası'], ['fiyat_farki', 'Fiyat farkı faturası']];
   const IADE_ROZETI = '<span class="badge warn fa-iade" title="İade faturası: stoğa alınmaz, toplamlarda alıştan düşer">↩ İade</span>';
+  const FIYAT_FARKI_ROZETI = '<span class="badge muted fa-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz; borcu Tedarikçiler ekranında işlenir">± Fiyat farkı</span>';
+  const belgeRozeti = (tip) => (tip === 'iade' ? ' ' + IADE_ROZETI : tip === 'fiyat_farki' ? ' ' + FIYAT_FARKI_ROZETI : '');
   const durumRozeti = (x) => (x.mal_kabul_id ? `<span class="badge ok" title="Mal kabul #${x.mal_kabul_id}">📦 Stokta</span>` : rozet(x.durum));
 
   async function listeCiz(container, view) {
@@ -318,6 +320,7 @@
           ${kart(o.iade_adet ? 'Net toplam (iade düşüldü)' : 'Toplam (KDV dahil)', UI.tl(o.toplam))}
           ${kart('KDV', UI.tl(o.kdv))}
           ${o.iade_adet ? kart(`İade faturası (${o.iade_adet})`, UI.tl(o.iade_toplam)) : ''}
+          ${o.fiyat_farki_adet ? kart(`Fiyat farkı (${o.fiyat_farki_adet})`, UI.tl(o.fiyat_farki_toplam)) : ''}
           ${kart('Onay bekleyen', o.onay_bekleyen, o.onay_bekleyen ? ';color:var(--warning)' : '')}
           ${kart('Okunamayan', o.okunamayan, o.okunamayan ? ';color:var(--danger)' : '')}
           ${kart('Stoğa alınan', o.stokta)}
@@ -336,7 +339,7 @@
                       ? `<button type="button" class="fa-kucuk-resim secondary" data-gor="${x.id}" title="Faturayı büyük aç"><img loading="lazy" src="/api/faturalar/${x.id}/sayfa/1" alt="${UI.esc((x.tedarikci_ad || 'Fatura') + ' ' + (x.fatura_no || ''))} küçük resim" /></button>`
                       : `<span class="fa-kucuk-yok" title="${x.kaynak === 'xml' ? 'e-Fatura (görüntü yok)' : 'Görüntü yok'}">${x.kaynak === 'xml' ? '🧾' : '—'}</span>`}</td>
                     <td>${UI.esc(UI.tarih(x.tarih || x.olusturma.slice(0, 10)))}<br><small class="form-ipucu">${KAYNAK[x.kaynak] || ''}${x.okuyan === 'depo' ? ' · ' + WebDil.t('Depodan gelen') : ''}${x.klasorden ? ' · <span class="badge muted">Klasörden gelen</span>' : ''}${x.sayfa_sayisi > 1 ? ` · ${x.sayfa_sayisi} sayfa` : ''}</small></td>
-                    <td>${UI.esc(x.tedarikci_ad || '—')}</td><td>${UI.esc(x.fatura_no || '—')}${x.belge_tipi === 'iade' ? ' ' + IADE_ROZETI : ''}</td>
+                    <td>${UI.esc(x.tedarikci_ad || '—')}</td><td>${UI.esc(x.fatura_no || '—')}${belgeRozeti(x.belge_tipi)}</td>
                     <td class="num">${x.kalem_sayisi}</td><td class="num">${x.kdv_haric !== null ? UI.tl(x.kdv_haric) : ''}</td><td class="num">${x.kdv !== null ? UI.tl(x.kdv) : ''}</td><td class="num"><b>${x.toplam !== null ? UI.tl(x.toplam) : ''}</b>${vadeYazisi(x)}</td>
                     <td>${durumRozeti(x)}</td></tr>`
                 )
@@ -712,9 +715,9 @@
     container.innerHTML = `
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
         <button class="secondary" id="fa-geri">← Faturalar</button>
-        <h3 style="margin:0;flex:1">${UI.esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${UI.esc(f.fatura_no)}` : ''} ${rozet(f.durum)}${f.belge_tipi === 'iade' ? ' ' + IADE_ROZETI : ''}</h3>
+        <h3 style="margin:0;flex:1">${UI.esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${UI.esc(f.fatura_no)}` : ''} ${rozet(f.durum)}${belgeRozeti(f.belge_tipi)}</h3>
         <span class="form-ipucu">${KAYNAK[f.kaynak] || ''}${f.klasorden ? ' · Klasörden gelen' : ''}${f.okuyan ? ` · okuyan: ${UI.esc(f.okuyan)}` : ''}${f.qr ? ' · karekod ✓' : ''}</span>
-        ${f.mal_kabul_id ? `<button type="button" class="secondary" id="fa-stok-alindi" disabled title="Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa işlendi">📦 Stoğa alındı (mal kabul #${f.mal_kabul_id})</button>` : f.belge_tipi === 'iade' ? '<button type="button" class="secondary" id="fa-stok-iade" disabled title="İade faturası stoğa alınmaz. Ürünleri depoya geri gönderdiyseniz Depoya İade ekranından işleyin.">↩ İade faturası · stoğa alınmaz</button>' : f.kalemler.length ? '<button id="fa-stok">Stoğa al</button>' : ''}
+        ${f.mal_kabul_id ? `<button type="button" class="secondary" id="fa-stok-alindi" disabled title="Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa işlendi">📦 Stoğa alındı (mal kabul #${f.mal_kabul_id})</button>` : f.belge_tipi === 'iade' ? '<button type="button" class="secondary" id="fa-stok-iade" disabled title="İade faturası stoğa alınmaz. Ürünleri depoya geri gönderdiyseniz Depoya İade ekranından işleyin.">↩ İade faturası · stoğa alınmaz</button>' : f.belge_tipi === 'fiyat_farki' ? '<button type="button" class="secondary" id="fa-stok-fiyat-farki" disabled title="Fiyat farkı faturasında mal gelmez; borcu Tedarikçiler ekranında fatura olarak işleyin.">± Fiyat farkı · stoğa alınmaz</button>' : f.kalemler.length ? '<button id="fa-stok">Stoğa al</button>' : ''}
         <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
         ${f.kaynak === 'foto' ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
         ${f.mal_kabul_id || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
@@ -737,8 +740,8 @@
             ${alan('fatura_no', 'Fatura no', 'text', 'maxlength="40"')}
             ${alan('tarih', 'Tarih', 'date')}
             ${alan('vade_tarihi', 'Vade tarihi', 'date', 'title="Faturada yazan son ödeme günü; stoğa alınınca tedarikçi cari hesabına bu vadeyle işlenir"')}
-            <div><label for="fa-belge-tipi">Belge tipi</label><select id="fa-belge-tipi" name="belge_tipi" title="İade faturası stoğa alınmaz ve toplamlarda alıştan düşer">
-              <option value="alis" ${f.belge_tipi !== 'iade' ? 'selected' : ''}>Alış faturası</option><option value="iade" ${f.belge_tipi === 'iade' ? 'selected' : ''}>İade faturası</option></select></div>
+            <div><label for="fa-belge-tipi">Belge tipi</label><select id="fa-belge-tipi" name="belge_tipi" title="İade faturası stoğa alınmaz ve toplamlarda alıştan düşer. Fiyat farkı faturasında mal gelmez; stoğa alınmaz, toplama eklenir.">
+              <option value="alis" ${!['iade', 'fiyat_farki'].includes(f.belge_tipi) ? 'selected' : ''}>Alış faturası</option><option value="iade" ${f.belge_tipi === 'iade' ? 'selected' : ''}>İade faturası</option><option value="fiyat_farki" ${f.belge_tipi === 'fiyat_farki' ? 'selected' : ''}>Fiyat farkı faturası</option></select></div>
             ${alan('ettn', 'ETTN', 'text', 'maxlength="60"')}
             ${alan('para_birimi', 'Para birimi', 'text', 'maxlength="3"')}
             ${alan('kdv_haric', 'KDV hariç', 'number')}
