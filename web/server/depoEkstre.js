@@ -38,58 +38,92 @@ function sutunBul(basliklar) {
 // Fatura numarasi karsilastirmasi: bosluk, tire ve buyuk/kucuk harf farki yok sayilir
 const noAnahtar = (n) => String(n || '').toLocaleUpperCase('tr-TR').replace(/[^0-9A-ZÇĞİÖŞÜ]/g, '');
 
+// Excel tarihleri sayi olarak gelir (1900 duzeni, 1 = 1 Ocak 1900; 25569 = 1 Ocak 1970)
+function excelTarihi(n) {
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < 36526 || n > 73050) return null;
+  return new Date(Math.round((n - 25569) * 86400000)).toISOString().slice(0, 10);
+}
+// Excel okuyucusu hucreleri metin verir: "45810" gibi bes haneli (ondalikli olabilir) sayi Excel tarihidir
+const tarihHucre = (v) => {
+  if (typeof v === 'number') return excelTarihi(v);
+  const m = typeof v === 'string' ? /^\s*(\d{5})(\.\d+)?\s*$/.exec(v) : null;
+  return m ? excelTarihi(Number(m[1] + (m[2] || ''))) : tarihCoz(v);
+};
+// Hucre sayi ya da metin olabilir (Excel sayiyi sayi olarak verir; CSV'de "1.234,50" metindir)
+const sayiHucre = (v) => (typeof v === 'number' ? (Number.isFinite(v) ? Math.round(v * 100) / 100 : null) : sayiCoz(v));
+
+// Bir satiri (hucre dizisi) ekstre satirina cevirir; tarih ya da tutar yoksa null
+function satirCoz(a, sutun) {
+  const tarih = tarihHucre(a[sutun.tarih]);
+  let borc = 0;
+  let alacak = 0;
+  if (sutun.borc >= 0 && sutun.alacak >= 0) {
+    borc = Math.abs(sayiHucre(a[sutun.borc]) || 0);
+    alacak = Math.abs(sayiHucre(a[sutun.alacak]) || 0);
+  } else {
+    const t = sayiHucre(a[sutun.tutar]) || 0;
+    if (t > 0) borc = t;
+    else alacak = -t;
+  }
+  if (!tarih || (!borc && !alacak)) return null;
+  const metin = (i, sinir) => (i >= 0 && a[i] !== null && a[i] !== undefined ? String(a[i]).trim().slice(0, sinir) : '');
+  return { tarih, belge_no: metin(sutun.belge, 60) || null, aciklama: metin(sutun.aciklama, 200), borc, alacak };
+}
+
+const SUTUN_YETERLI = (s) => s.tarih >= 0 && ((s.borc >= 0 && s.alacak >= 0) || s.tutar >= 0);
+const EN_FAZLA_SATIR = 5000;
+
+// Hucre satirlarindan (metin ya da Excel) ekstre: ilk 20 satirda baslik aranir
+function satirlardanEkstre(hucreSatirlari) {
+  let baslikNo = -1;
+  let sutun = null;
+  for (let i = 0; i < Math.min(20, hucreSatirlari.length) && baslikNo < 0; i++) {
+    const adlar = hucreSatirlari[i].map((h) => (h === null || h === undefined ? '' : String(h)));
+    if (adlar.filter(Boolean).length < 3) continue;
+    const s = sutunBul(adlar);
+    if (SUTUN_YETERLI(s)) {
+      baslikNo = i;
+      sutun = s;
+    }
+  }
+  if (baslikNo < 0) return null;
+  const sonuc = [];
+  let atlanan = 0;
+  for (const a of hucreSatirlari.slice(baslikNo + 1)) {
+    if (!a.some((h) => h !== null && h !== undefined && String(h).trim() !== '')) continue;
+    const s = satirCoz(a, sutun);
+    if (!s) {
+      atlanan++;
+      continue;
+    }
+    sonuc.push(s);
+    if (sonuc.length >= EN_FAZLA_SATIR) break;
+  }
+  return { satirlar: sonuc, atlanan };
+}
+
+const BASLIK_HATASI = 'Başlık satırı bulunamadı: "Tarih" ile "Borç" ve "Alacak" (ya da "Tutar") sütunları olmalı';
+
+// Metin (CSV/TXT): ayirac (; sekme , |) en cok baslik bulduran olan secilir
 // -> { satirlar: [{ tarih, belge_no, aciklama, borc, alacak }], atlanan } ya da { hata }
 function depoEkstreAyristir(icerik) {
   const metin = String(icerik || '').replace(/^\uFEFF/, '');
   const satirlar = metin.split(/\r?\n/).filter((s) => s.trim());
   if (satirlar.length < 2) return { hata: 'Dosyada başlık ve en az bir satır olmalı' };
-  let baslikNo = -1;
-  let ayirac = ';';
-  let sutun = null;
-  for (let i = 0; i < Math.min(20, satirlar.length) && baslikNo < 0; i++) {
-    for (const a of [';', '\t', ',', '|']) {
-      const alanlar = satirBol(satirlar[i], a);
-      if (alanlar.length < 3) continue;
-      const s = sutunBul(alanlar);
-      if (s.tarih >= 0 && ((s.borc >= 0 && s.alacak >= 0) || s.tutar >= 0)) {
-        baslikNo = i;
-        ayirac = a;
-        sutun = s;
-        break;
-      }
-    }
+  for (const ayirac of [';', '\t', ',', '|']) {
+    const r = satirlardanEkstre(satirlar.map((s) => satirBol(s, ayirac)));
+    if (r && r.satirlar.length) return r;
   }
-  if (baslikNo < 0) return { hata: 'Başlık satırı bulunamadı: "Tarih" ile "Borç" ve "Alacak" (ya da "Tutar") sütunları olmalı' };
-  const sonuc = [];
-  let atlanan = 0;
-  for (const satir of satirlar.slice(baslikNo + 1)) {
-    const a = satirBol(satir, ayirac);
-    const tarih = tarihCoz(a[sutun.tarih]);
-    let borc = 0;
-    let alacak = 0;
-    if (sutun.borc >= 0 && sutun.alacak >= 0) {
-      borc = Math.abs(sayiCoz(a[sutun.borc]) || 0);
-      alacak = Math.abs(sayiCoz(a[sutun.alacak]) || 0);
-    } else {
-      const t = sayiCoz(a[sutun.tutar]) || 0;
-      if (t > 0) borc = t;
-      else alacak = -t;
-    }
-    if (!tarih || (!borc && !alacak)) {
-      atlanan++;
-      continue;
-    }
-    sonuc.push({
-      tarih,
-      belge_no: sutun.belge >= 0 ? (a[sutun.belge] || '').slice(0, 60) || null : null,
-      aciklama: sutun.aciklama >= 0 ? (a[sutun.aciklama] || '').slice(0, 200) : '',
-      borc,
-      alacak
-    });
-    if (sonuc.length > 5000) break;
+  return { hata: BASLIK_HATASI };
+}
+
+// Excel / HTML gibi dosyalardan okunan tablolar (veriOkuyucu): ekstre gibi gorunen ilk sayfa kullanilir
+function depoEkstreTablolardan(tablolar) {
+  for (const t of tablolar) {
+    const r = satirlardanEkstre([t.basliklar, ...t.satirlar]);
+    if (r && r.satirlar.length) return r;
   }
-  if (!sonuc.length) return { hata: 'Okunabilir satır bulunamadı' };
-  return { satirlar: sonuc, atlanan };
+  return { hata: BASLIK_HATASI };
 }
 
 const gunFarki = (a, b) => Math.abs(Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 86400000;
@@ -135,4 +169,4 @@ function karsilastir(ekstre, faturalar) {
   };
 }
 
-module.exports = { depoEkstreAyristir, karsilastir, noAnahtar };
+module.exports = { depoEkstreAyristir, depoEkstreTablolardan, karsilastir, noAnahtar, excelTarihi };

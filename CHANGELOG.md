@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.39]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Depo ekstresi Excel olarak da yüklenir:** Alış Faturaları > "Ekstre karşılaştır" artık `.xlsx` ve `.xls` dosyalarını da okuyor (depolar ekstreyi çoğunlukla Excel gönderir). Excel'in tarih sayıları (45810 gibi) tarihe çevrilir. CSV ve TXT eskisi gibi çalışır. Dosyada başlık satırı ilk 20 satırda aranır; ekstre gibi görünen ilk sayfa kullanılır.
+
 ## [1.14.38]
 
 Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde düzeltme var.
