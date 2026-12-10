@@ -127,3 +127,51 @@ test('Windows güncelleyicisi yedek hatasında Git çalıştırmadan eski kurulu
   assert.equal(fs.existsSync(path.join(dizin, 'git-calisti.txt')), false);
   assert.equal(fs.existsSync(path.join(dizin, 'yeniden-acildi.txt')), true);
 });
+
+test('PowerShell kurulumu yedek hata verirse Git pull çağırmaz, başarıda yedekten sonra çağırır', { skip: process.platform !== 'win32' }, (t) => {
+  const { dizin, kaynak } = deneme(t);
+  const server = path.join(dizin, 'web', 'server');
+  const veri = path.join(dizin, 'web', 'data');
+  for (const klasor of [server, veri, path.join(dizin, '.git')]) fs.mkdirSync(klasor, { recursive: true });
+  fs.copyFileSync(kaynak, path.join(veri, 'eczane.db'));
+  fs.copyFileSync(betik, path.join(server, 'guncelleme-yedegi.js'));
+  const hedef = path.join(veri, 'yedekler');
+  fs.writeFileSync(hedef, 'Hedefin klasör olmasını engelle.');
+  const kurulum = path.join(kok, 'kurulum', 'eczam-kur.ps1');
+  const sarmalayici = path.join(dizin, 'deneme.ps1');
+  fs.writeFileSync(sarmalayici, `
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    function Read-Host {}
+    function git {
+      $hedef = Join-Path $env:ECZAM_KLASOR 'web/data/yedekler'
+      $yedek = if (Test-Path -LiteralPath $hedef -PathType Container) { Get-ChildItem -LiteralPath $hedef -Filter '*.db' }
+      if (-not $yedek) { Write-Host 'PULL_YEDEKSIZ' } else { Write-Host 'PULL_YEDEKLI' }
+      $global:LASTEXITCODE = 7
+    }
+    & $env:ECZAM_TEST_KURULUM
+    exit $LASTEXITCODE
+  `);
+  const kur = () => spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', sarmalayici], {
+    encoding: 'utf8', timeout: 15000, env: { ...process.env, ECZANEM_DB_PATH: '', ECZAM_KLASOR: dizin, ECZAM_TEST_KURULUM: kurulum }
+  });
+  const hata = kur();
+  t.diagnostic(`Yedek hatasında Git çağrısı: ${(hata.stdout.match(/PULL_/g) || []).length}`);
+  assert.equal(hata.status, 1, hata.error?.message || hata.stderr);
+  assert.doesNotMatch(hata.stdout, /PULL_/);
+  assert.match(hata.stdout, /Güncelleme durduruldu.*yedeği alınamadı/);
+  fs.unlinkSync(hedef);
+  const basari = kur();
+  t.diagnostic(`Başarılı yedekte Git çağrısı: ${(basari.stdout.match(/PULL_/g) || []).length}`);
+  assert.match(basari.stdout, /PULL_YEDEKLI/, basari.stderr);
+  assert.doesNotMatch(basari.stdout, /PULL_YEDEKSIZ/);
+  assert.equal(fs.readdirSync(hedef).length, 1);
+
+  const ozelDb = 'özel veri.db';
+  fs.renameSync(path.join(veri, 'eczane.db'), path.join(veri, ozelDb));
+  fs.unlinkSync(path.join(hedef, fs.readdirSync(hedef)[0]));
+  fs.copyFileSync(path.join(kok, 'web', 'server', 'ortamDosyasi.js'), path.join(server, 'ortamDosyasi.js'));
+  fs.writeFileSync(path.join(dizin, 'web', '.env'), `ECZANEM_DB_PATH="data/${ozelDb}"\n`);
+  const ozel = kur();
+  assert.match(ozel.stdout, /PULL_YEDEKLI/, ozel.stderr);
+  assert.equal(fs.readdirSync(hedef).length, 1);
+});

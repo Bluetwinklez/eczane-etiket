@@ -1,5 +1,4 @@
 (function () {
-  let liste = [];
 
   function formHtml(m, adresEtiketi = false) {
     const x = m || {};
@@ -275,6 +274,10 @@
 
   const view = {
     async render(container, ctx) {
+      let liste = [];
+      let offset = 0;
+      let istek = 0;
+      const SAYFA_BOYUTU = 50;
       container.innerHTML = `
         <div class="toolbar">
           <input id="musteri-ara" placeholder="Müşteri ara..." style="max-width:320px" />
@@ -294,24 +297,35 @@
             <thead><tr><th>Ad Soyad</th><th>Segment</th><th>Telefon</th><th>E-posta</th><th class="num">Puan</th><th></th></tr></thead>
             <tbody id="musteri-tbody"></tbody>
           </table>
+          <div class="toolbar">
+            <button class="secondary" type="button" id="musteri-onceki" disabled>Önceki</button>
+            <span id="musteri-aralik" aria-live="polite"></span>
+            <button class="secondary" type="button" id="musteri-sonraki" disabled>Sonraki</button>
+          </div>
         </div>
       `;
+      const arama = container.querySelector('#musteri-ara');
+      const onceki = container.querySelector('#musteri-onceki');
+      const sonraki = container.querySelector('#musteri-sonraki');
 
       container.querySelector('#musteri-gruplari-btn')?.addEventListener('click', () => ortakHesaplar().catch((err) => UI.toast(err.message, 'error')));
       // Segmentler: hangi musteri sadik, hangisi kaybedilmek uzere; tiklayinca liste filtrelenir
       const SEGMENT_RENK = { sadik: 'ok', yeni: 'ok', risk: 'warn', kayip: 'danger', ara: 'muted', hic: 'muted' };
-      let segmentler = { ozet: {}, musteriler: [] };
       let segmentFiltre = null;
-      const segmentHaritasi = () => Object.fromEntries(segmentler.musteriler.map((m) => [m.id, m]));
-      const segmentleriYukle = async () => {
-        segmentler = await Api.get('/api/musteriler/segmentler');
-        document.getElementById('segment-kart').innerHTML = `
+      let segmentOzeti = {};
+      const segmentleriCiz = () => {
+        container.querySelector('#segment-kart').innerHTML = `
           <div class="kart-bas"><h3>Müşteri Segmentleri</h3>${segmentFiltre ? '<button type="button" class="secondary" data-segment="">Filtreyi kaldır</button>' : ''}</div>
-          <div class="segment-cipler">${Object.entries(segmentler.ozet)
+          <div class="segment-cipler">${Object.entries(segmentOzeti)
             .filter(([, v]) => v.sayi > 0)
             .map(([k, v]) => `<button type="button" class="segment-cip ${segmentFiltre === k ? 'aktif' : ''}" data-segment="${k}"><span class="badge ${SEGMENT_RENK[k]}">${v.sayi}</span> ${v.ad}</button>`)
             .join('')}</div>
           <p class="form-ipucu" style="margin-bottom:0">Sadık: son 45 günde alışveriş ve 6 ayda 4+ alım · Kaybedilmek üzere: 45-120 gündür gelmeyen · Kayıp: 120+ gün.</p>`;
+      };
+      const segmentleriYukle = async () => {
+        const { ozet } = await Api.get('/api/musteriler/segmentler?ozet=1');
+        segmentOzeti = ozet;
+        segmentleriCiz();
       };
       const dogumGunleriniYukle = async () => {
         const liste = await Api.get('/api/musteriler/dogum-gunleri?gun=7');
@@ -332,8 +346,8 @@
         const seg = e.target.closest('[data-segment]');
         if (seg) {
           segmentFiltre = seg.dataset.segment || null;
-          await segmentleriYukle();
-          yenile(document.getElementById('musteri-ara').value);
+          segmentleriCiz();
+          await yenile(arama.value, 0);
           return;
         }
         const kutla = e.target.closest('[data-kutla]');
@@ -348,17 +362,31 @@
         }
       });
 
-      const yenile = async (q) => {
-        liste = await Api.get('/api/musteriler' + (q ? '?q=' + encodeURIComponent(q) : ''));
-        const seg = segmentHaritasi();
-        if (segmentFiltre) liste = liste.filter((m) => seg[m.id] && seg[m.id].segment === segmentFiltre);
-        const tbody = document.getElementById('musteri-tbody');
+      const yenile = async (q = arama.value, yeniOffset = offset) => {
+        const sira = ++istek;
+        const params = new URLSearchParams({ q, limit: SAYFA_BOYUTU + 1, offset: yeniOffset, segmentler: '1' });
+        if (segmentFiltre) params.set('segment', segmentFiltre);
+        let rows;
+        try {
+          rows = await Api.get('/api/musteriler?' + params);
+        } catch (err) {
+          if (sira === istek) UI.toast(err.message, 'error');
+          return;
+        }
+        if (sira !== istek) return;
+        if (!rows.length && yeniOffset) return yenile(q, Math.max(0, yeniOffset - SAYFA_BOYUTU));
+        offset = yeniOffset;
+        liste = rows.slice(0, SAYFA_BOYUTU);
+        onceki.disabled = offset === 0;
+        sonraki.disabled = rows.length <= SAYFA_BOYUTU;
+        container.querySelector('#musteri-aralik').textContent = liste.length ? `${offset + 1}–${offset + liste.length}` : '';
+        const tbody = container.querySelector('#musteri-tbody');
         tbody.innerHTML = liste.length
           ? liste
               .map(
                 (m) => `<tr>
                   <td>${UI.esc(m.ad_soyad)} ${m.saglik_notu ? '<span class="badge danger" title="' + UI.esc(m.saglik_notu) + '">⚕ Sağlık Notu</span>' : ''}</td>
-                  <td>${seg[m.id] ? `<span class="badge ${SEGMENT_RENK[seg[m.id].segment]}" title="${seg[m.id].son_alim ? 'Son alım: ' + UI.esc(seg[m.id].son_alim.slice(0, 10)) : ''}">${seg[m.id].segment_adi}</span>` : '-'}</td>
+                  <td>${m.segment ? `<span class="badge ${SEGMENT_RENK[m.segment]}" title="${m.son_alim ? 'Son alım: ' + UI.esc(m.son_alim.slice(0, 10)) : ''}">${m.segment_adi}</span>` : '-'}</td>
                   <td>${UI.esc(m.telefon || '-')}</td>
                   <td>${UI.esc(m.email || '-')}</td>
                   <td class="num">${m.puan ? `<span class="badge ok">${m.puan}</span>` : '-'}</td>
@@ -379,10 +407,14 @@
       };
 
       let timer;
-      document.getElementById('musteri-ara').addEventListener('input', (e) => {
+      arama.addEventListener('input', () => {
+        istek++;
         clearTimeout(timer);
-        timer = setTimeout(() => yenile(e.target.value), 250);
+        onceki.disabled = sonraki.disabled = true;
+        timer = setTimeout(() => yenile(arama.value, 0), 250);
       });
+      onceki.addEventListener('click', () => yenile(arama.value, offset - SAYFA_BOYUTU));
+      sonraki.addEventListener('click', () => yenile(arama.value, offset + SAYFA_BOYUTU));
 
       document.getElementById('sadakat-ayar-btn')?.addEventListener('click', async () => {
         const a = await Api.get('/api/musteriler/sadakat/ayarlar');
@@ -494,9 +526,9 @@
       });
 
       const seed = UI.aramaSeedOku();
-      if (seed) document.getElementById('musteri-ara').value = seed;
+      if (seed) arama.value = seed;
       await Promise.all([segmentleriYukle(), dogumGunleriniYukle()]).catch(() => {});
-      await yenile(seed);
+      await yenile();
     }
   };
 

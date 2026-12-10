@@ -150,7 +150,7 @@
 
     const [ozet, uyarilar, emanetler, recete, sonSatislar, gorevler, nobetler, faturalar, hedef, stok, durum, sgk] = await Promise.all([
       Api.get('/api/satislar/panel-ozet').catch(() => null),
-      Api.get('/api/ilaclar/uyarilar').catch(() => null),
+      Api.get('/api/ilaclar/ozet?skt_ornek=1').catch(() => null),
       yonetici ? Api.get('/api/emanetler').catch(() => []) : bos([]),
       Api.get('/api/recete-kontrol/ozet').catch(() => null),
       Api.get('/api/satislar?limit=6').catch(() => []),
@@ -171,8 +171,8 @@
     const adetDegisim = degisim(buGun.adet, dun.adet);
     const hedefOran = hedef && hedef.hedef ? hedef.gerceklesen / hedef.hedef : null;
 
-    const kritikListe = uyarilar && Array.isArray(uyarilar.kritik_stok) ? uyarilar.kritik_stok : [];
-    const sktListe = uyarilar && Array.isArray(uyarilar.skt_yaklasan) ? uyarilar.skt_yaklasan : [];
+    const kritikSayi = uyarilar?.kritik_stok ?? 0;
+    const sktSayi = uyarilar?.skt_yaklasan ?? 0;
     // /api/emanetler { emanetler: [...] } dondurur (eski surumler dizi dondurur)
     const emanetHam = Array.isArray(emanetler) ? emanetler : emanetler && Array.isArray(emanetler.emanetler) ? emanetler.emanetler : [];
     const emanetListe = emanetHam.filter((e) => e.durum === 'acik');
@@ -255,7 +255,8 @@
     });
     faturaHatali.slice(0, 2).forEach((f) => kartlar.push(faturaKarti(f, true)));
     faturaBekleyen.slice(0, 3).forEach((f) => kartlar.push(faturaKarti(f, false)));
-    sktListe.slice(0, 1).forEach((x) => {
+    const x = uyarilar?.skt_ornek;
+    if (x) {
       kartlar.push({
         id: 'skt-' + x.parti_id, sutun: 'emanet', altGrup: 'depo', acil: true,
         tur: 'SKT',
@@ -267,7 +268,7 @@
         altBilgi: 'SKT uyarısı',
         href: yonetici ? '#depo-iade' : '#ilaclar'
       });
-    });
+    }
 
     let seciliId = null;
     let aktifFiltre = 'tumu';
@@ -318,7 +319,7 @@
           <div class="v15-chead"><span class="v15-cname">${yonetici ? 'Emanet, fatura &amp; SKT' : 'SKT uyarıları'}</span><span class="v15-ccnt">${s3a.length + s3b.length}</span></div>
           ${yonetici ? `<div class="v15-csub"><span>Açık emanetler</span><span class="mono">${emanetListe.length}</span></div>
           ${s3a.length ? s3a.map(kartHtml).join('') : bosKart('Açık emanet kaydı yok.', '#emanetler', 'Emanetler →')}
-          <div class="v15-csub v15-csub-ara"><span>Fatura &amp; SKT</span><span class="mono">${faturaListe.length + sktListe.length}</span></div>` : ''}
+          <div class="v15-csub v15-csub-ara"><span>Fatura &amp; SKT</span><span class="mono">${faturaListe.length + sktSayi}</span></div>` : ''}
           ${s3b.length ? s3b.map(kartHtml).join('') : bosKart(yonetici ? 'Onay bekleyen fatura veya yaklaşan SKT yok.' : 'Yaklaşan SKT yok.', yonetici ? '#faturalar?durum=onay_bekleyen' : '#ilaclar', yonetici ? 'Faturalar →' : '')}
         </div>`;
     };
@@ -398,8 +399,8 @@
               ${kpi('Satış', `${esc(buGun.adet || 0)} <small>adet</small>`, degisimRozet(adetDegisim))}
               ${kpi('Aylık hedef', hedefOran == null ? 'Hedef yok' : '%' + Math.round(hedefOran * 100),
                 hedefOran == null ? `<small class="gst-not">${yonetici ? '<a href="#analiz">Hedef belirle</a>' : 'Yönetici belirler'}</small>` : `<small class="gst-not">${UI.tl(hedef.gerceklesen)} / ${UI.tl(hedef.hedef)}</small>`)}
-              ${kpi('Stok uyarıları', esc(kritikListe.length + sktListe.length),
-                `<small class="gst-not"><a href="#ilaclar">${kritikListe.length} kritik stok</a> · <a href="${yonetici ? '#depo-iade' : '#ilaclar'}">${sktListe.length} SKT yakın</a></small>`)}
+              ${kpi('Stok uyarıları', esc(kritikSayi + sktSayi),
+                `<small class="gst-not"><a href="#ilaclar">${kritikSayi} kritik stok</a> · <a href="${yonetici ? '#depo-iade' : '#ilaclar'}">${sktSayi} SKT yakın</a></small>`)}
             </div>
             <div class="v15-yapilacak">
               <div class="gst-bolum-baslik"><h3>Yapılacaklar</h3><a href="#gorevler">tümü</a></div>
@@ -441,12 +442,12 @@
           <div class="v15-fg">
             ${kamu ? `<span class="v15-kamu"><span class="sb-nokta ${kamu.sinif}"></span><b>${esc(kamu.metin)}</b></span>` : ''}
             <span>Bu ay reçete: <b>${receteToplam}</b></span>
-            <span>Kritik stok: <b>${kritikListe.length}</b></span>
+            <span>Kritik stok: <b>${kritikSayi}</b></span>
           </div>
           <div class="v15-fg">
             <span>Günlük kasa: <b>${UI.tl(buGun.toplam || 0)}</b></span>
             ${yonetici ? `<span>Açık emanet: <b>${emanetListe.length}</b></span>` : ''}
-            <span>SKT (&lt;30 gün): <b class="v15-kritik">${sktListe.length}</b></span>
+            <span>SKT (&lt;30 gün): <b class="v15-kritik">${sktSayi}</b></span>
             ${soguk ? `<span class="v15-soguk"><span class="sb-nokta ${soguk.sinif}"></span>${esc(soguk.metin)}</span>` : ''}
             <span>Nöbet: <b>${siradakiNobet ? gun(siradakiNobet.tarih) : 'planlı yok'}</b></span>
           </div>

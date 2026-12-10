@@ -1680,4 +1680,17 @@ function baslangicCaprazSatis() {
 }
 baslangicCaprazSatis();
 
+// Bildirim merkezindeki sube, durum ve tarih sayimlari.
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_bm_parti_skt ON ilac_partileri (sube_id, skt) WHERE miktar > 0;
+  CREATE INDEX IF NOT EXISTS idx_bm_istek ON istekler (sube_id, durum);
+  CREATE INDEX IF NOT EXISTS idx_bm_vardiya ON vardiya_notlari (sube_id, tamamlandi);
+  CREATE INDEX IF NOT EXISTS idx_bm_fatura ON faturalar (sube_id, durum, mal_kabul_id, guncelleme);
+  CREATE INDEX IF NOT EXISTS idx_bm_tedarikci ON tedarikci_hareketleri (sube_id, tedarikci_id);
+  CREATE INDEX IF NOT EXISTS idx_bm_transfer ON transferler (hedef_sube_id, durum);
+  CREATE INDEX IF NOT EXISTS idx_bm_siparis ON siparisler (sube_id, durum, olusturma_tarihi);
+  CREATE INDEX IF NOT EXISTS idx_bm_emanet ON emanetler (sube_id, durum);
+  CREATE INDEX IF NOT EXISTS idx_bm_sayim ON sayimlar (sube_id, durum);
+`);
+
 module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };

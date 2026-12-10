@@ -46,6 +46,39 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 
 # 3) Programı indir veya güncelle
 if (Test-Path (Join-Path $Klasor '.git')) {
+  $Web = Join-Path $Klasor 'web'
+  $Veritabani = Join-Path $Web 'data\eczane.db'
+  $VeritabaniAyari = $env:ECZANEM_DB_PATH
+  if (-not $VeritabaniAyari -and (Test-Path -LiteralPath (Join-Path $Web '.env'))) {
+    try {
+      # Sunucuyla aynı ayrıştırıcıyı kullan. Türkçe yol adları için UTF-8'i taşı.
+      $Kod = 'const ayar = {}; require(process.argv[1]).yukle(undefined, ayar); process.stdout.write(Buffer.from(ayar.ECZANEM_DB_PATH || String()).toString(process.argv[2]))'
+      $KodlanmisYol = & node -e $Kod (Join-Path $Web 'server\ortamDosyasi.js') base64
+      if ($LASTEXITCODE -ne 0) { throw 'Veritabanı ayarı okunamadı.' }
+      if ($KodlanmisYol) { $VeritabaniAyari = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($KodlanmisYol)) }
+    } catch {
+      Hata 'Güncelleme durduruldu. Yedeklenecek veritabanının yolu okunamadı.'
+    }
+  }
+  if ($VeritabaniAyari) {
+    $Veritabani = $VeritabaniAyari
+    if ($Veritabani -ne ':memory:' -and -not [IO.Path]::IsPathRooted($Veritabani)) {
+      $Veritabani = Join-Path $Web $Veritabani
+    }
+  }
+  if ($Veritabani -ne ':memory:' -and (
+    (Test-Path -LiteralPath $Veritabani) -or
+    (Test-Path -LiteralPath "${Veritabani}-wal") -or
+    (Test-Path -LiteralPath "${Veritabani}-shm")
+  )) {
+    Yaz 'Güncelleme öncesi veritabanı yedekleniyor...'
+    try {
+      & node --no-warnings=ExperimentalWarning (Join-Path $Web 'server\guncelleme-yedegi.js') yedek $Veritabani (Join-Path $Web 'data\yedekler')
+      if ($LASTEXITCODE -ne 0) { throw 'Yedek betiği hata verdi.' }
+    } catch {
+      Hata 'Güncelleme durduruldu. Veritabanı yedeği alınamadı veya doğrulanamadı.'
+    }
+  }
   Yaz 'Mevcut kurulum bulundu, son sürüm alınıyor...'
   & git -C $Klasor pull --ff-only
   if ($LASTEXITCODE -ne 0) { Hata 'Güncelleme alınamadı (git pull). Klasörde elle değişiklik yapılmış olabilir.' }

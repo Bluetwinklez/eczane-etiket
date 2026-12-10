@@ -94,6 +94,26 @@ router.get('/ara', (req, res) => {
   res.json(katalogSayfasi(resolveSubeId(req, req.query.sube_id), req.query, req.user.rol));
 });
 
+router.get('/ozet', (req, res) => {
+  const sube = resolveSubeId(req, req.query.sube_id);
+  const stok = sube
+    ? 'SELECT stok FROM ilac_stok WHERE ilac_id = i.id AND sube_id = ?'
+    : 'SELECT SUM(stok) FROM ilac_stok WHERE ilac_id = i.id';
+  const { toplam, kritik_stok } = db.prepare(`
+    SELECT COUNT(*) AS toplam, COUNT(*) FILTER (
+      WHERE COALESCE((${stok}), 0) <= i.kritik_stok
+    ) AS kritik_stok FROM ilaclar i`
+  ).get(...(sube ? [sube] : []));
+  const { kaynak, params, bugun } = sktUyariSorgusu(sube);
+  const { n: skt_yaklasan } = db.prepare('SELECT COUNT(*) AS n ' + kaynak).get(...params);
+  const sonuc = { toplam, kritik_stok, skt_yaklasan };
+  if (req.query.skt_ornek === '1') {
+    const row = db.prepare(SKT_UYARI_ALANLARI + kaynak + SKT_UYARI_SIRASI + ' LIMIT 1').get(...params);
+    sonuc.skt_ornek = row ? sktDurumu(row, bugun) : null;
+  }
+  res.json(sonuc);
+});
+
 router.get('/filtreler', (req, res) => {
   if (req.query.alan === 'etken_madde') {
     const rows = db.prepare("SELECT DISTINCT etken_madde FROM ilaclar WHERE etken_madde IS NOT NULL").all();
@@ -173,12 +193,26 @@ router.get('/:id/muadiller', (req, res) => {
   res.json(muadiller);
 });
 
+const SKT_UYARI_ALANLARI = `SELECT p.id AS parti_id, p.parti_no, p.skt, p.miktar AS stok, p.sube_id,
+  i.id, i.ad, i.kritik_stok `;
+const SKT_UYARI_SIRASI = ' ORDER BY p.skt, i.ad, p.id';
+
+function sktUyariSorgusu(subeId) {
+  const bugun = yerelGun();
+  const kaynak = `FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
+    WHERE p.miktar > 0 AND p.skt IS NOT NULL AND p.skt <= ?${subeId ? ' AND p.sube_id = ?' : ''}`;
+  return { kaynak, params: subeId ? [yerelGun(30), subeId] : [yerelGun(30)], bugun };
+}
+
+function sktDurumu(row, bugun) {
+  return { ...row, durum: row.skt < bugun ? 'sona_ermis' : 'yaklasiyor' };
+}
+
 router.get('/uyarilar', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   const limitli = req.query.limit !== undefined;
   const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
   const offset = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
-  const bugun = yerelGun();
 
   const kritikStok = limitli
     ? katalogSayfasi(subeId, { limit, offset, filtre: 'kritik' }, req.user.rol, false).satirlar
@@ -189,19 +223,8 @@ router.get('/uyarilar', (req, res) => {
   }
 
   // SKT uyarilari parti bazindadir: elde stogu kalan her lot ayri degerlendirilir
-  const sinir = yerelGun(30);
-  let sql = `
-    SELECT p.id AS parti_id, p.parti_no, p.skt, p.miktar AS stok, p.sube_id,
-           i.id, i.ad, i.kritik_stok
-    FROM ilac_partileri p
-    JOIN ilaclar i ON i.id = p.ilac_id
-    WHERE p.miktar > 0 AND p.skt IS NOT NULL AND p.skt <= ?`;
-  const params = [sinir];
-  if (subeId) {
-    sql += ' AND p.sube_id = ?';
-    params.push(subeId);
-  }
-  sql += ' ORDER BY p.skt, i.ad, p.id';
+  const { kaynak, params, bugun } = sktUyariSorgusu(subeId);
+  let sql = SKT_UYARI_ALANLARI + kaynak + SKT_UYARI_SIRASI;
   if (limitli) {
     sql += ' LIMIT ? OFFSET ?';
     params.push(limit, offset);
@@ -209,7 +232,7 @@ router.get('/uyarilar', (req, res) => {
   const sktYaklasan = db
     .prepare(sql)
     .all(...params)
-    .map((r) => ({ ...r, durum: r.skt < bugun ? 'sona_ermis' : 'yaklasiyor' }));
+    .map((r) => sktDurumu(r, bugun));
 
   res.json({ kritik_stok: kritikStok, skt_yaklasan: sktYaklasan });
 });
