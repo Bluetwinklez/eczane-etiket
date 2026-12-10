@@ -1,7 +1,8 @@
 const { yerelGun } = require('../zaman');
 const express = require('express');
 const path = require('path');
-const { db, ayarYaz } = require('../db');
+const fs = require('node:fs/promises');
+const { db, ayarOku, ayarYaz } = require('../db');
 const { requireRole, yoneticiIkiAdimZorunlu } = require('../auth');
 const { demoHesabiMi } = require('../demo');
 const { TABLO_SIRASI, otomatikYedekleriListele } = require('../yedek');
@@ -51,27 +52,55 @@ router.delete('/duyurular/:id', requireRole('admin', 'eczaci'), (req, res) => {
 });
 
 // ---- Sistem durumu (yonetici) ----
-function veritabaniBoyutu() {
-  const sayfa = db.prepare('PRAGMA page_count').get().page_count;
-  const boyut = db.prepare('PRAGMA page_size').get().page_size;
-  return sayfa * boyut;
+async function veritabaniDiskBoslugu() {
+  const { file } = db.prepare("SELECT file FROM pragma_database_list WHERE name = 'main'").get();
+  if (!file || typeof fs.statfs !== 'function') return null;
+  try {
+    const { bavail, bsize, frsize } = await fs.statfs(path.dirname(file));
+    return bavail * (frsize || bsize);
+  } catch {
+    return null;
+  }
+}
+
+function sonYedekHatasiOku() {
+  try {
+    const hata = JSON.parse(ayarOku('son_yedek_hatasi') || 'null');
+    if (typeof hata?.mesaj !== 'string' || !hata.mesaj) return null;
+    const zamanMs = Date.parse(hata.zaman);
+    return { zamanMs: Number.isFinite(zamanMs) ? zamanMs : null, mesaj: hata.mesaj };
+  } catch {
+    return null;
+  }
 }
 
 function sistemSagligi() {
-  return { surum: paket.version, calisma_suresi_sn: Math.floor(process.uptime()), veritabani_boyutu_bayt: veritabaniBoyutu() };
+  const sayfa = db.prepare('PRAGMA page_count').get().page_count;
+  const boyut = db.prepare('PRAGMA page_size').get().page_size;
+  return { surum: paket.version, calisma_suresi_sn: Math.floor(process.uptime()), veritabani_boyutu_bayt: sayfa * boyut };
 }
 
-router.get('/olcum', requireRole('admin'), (req, res) => {
+router.get('/olcum', requireRole('admin'), async (req, res) => {
   const { rss, heapUsed } = process.memoryUsage();
+  const sayfa = db.prepare('PRAGMA page_count').get().page_count;
+  const boyut = db.prepare('PRAGMA page_size').get().page_size;
+  const sonYedek = Number(ayarOku('son_otomatik_yedek'));
   res.set('Cache-Control', 'no-store').json({
     calismaSuresiSn: Math.floor(process.uptime()),
     bellek: { rss, heapUsed },
-    veritabaniBoyutu: veritabaniBoyutu(),
+    veritabaniBoyutu: sayfa * boyut,
+    veritabaniKipi: db.prepare('PRAGMA journal_mode').get().journal_mode,
+    surum: paket.version,
+    sonBasariliYedekMs: sonYedek > 0 && Number.isFinite(new Date(sonYedek).getTime()) ? sonYedek : null,
+    sonYedekHatasi: sonYedekHatasiOku(),
+    bosDiskBayt: await veritabaniDiskBoslugu(),
     ...req.app.locals.olcum.ozet()
   });
 });
 
 router.get('/durum', requireRole('admin'), (req, res) => {
+  const sayfa = db.prepare('PRAGMA page_count').get().page_count;
+  const boyut = db.prepare('PRAGMA page_size').get().page_size;
   const tablolar = TABLO_SIRASI.map((t) => ({ tablo: t, kayit: db.prepare(`SELECT COUNT(*) AS c FROM ${t}`).get().c }))
     .sort((a, b) => b.kayit - a.kayit);
   let yedekler;
@@ -89,7 +118,7 @@ router.get('/durum', requireRole('admin'), (req, res) => {
     sunucu_saati: new Date().toISOString(),
     veritabani: {
       yol: process.env.ECZANEM_DB_PATH === ':memory:' ? 'bellek' : path.basename(process.env.ECZANEM_DB_PATH || 'eczane.db'),
-      boyut_bayt: veritabaniBoyutu(),
+      boyut_bayt: sayfa * boyut,
       toplam_kayit: tablolar.reduce((t, x) => t + x.kayit, 0)
     },
     tablolar,
@@ -124,6 +153,9 @@ router.get('/https', requireRole('admin'), (req, res) => {
 });
 
 router.put('/https', requireRole('admin'), (req, res) => {
+  if (process.env.ECZAM_HTTP_YONLENDIR === '0') {
+    return res.status(409).json({ error: 'HTTPS yönlendirmesi ECZAM_HTTP_YONLENDIR=0 nedeniyle kapalı. Ortam ayarını değiştirip sunucuyu yeniden başlatın.' });
+  }
   if (!require('../tls').yonlendirmeAyarla(req.body && req.body.yonlendirme)) return res.status(400).json({ error: 'Geçersiz yönlendirme seçimi' });
   res.json({ yonlendirme: req.body.yonlendirme });
 });

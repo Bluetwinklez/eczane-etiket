@@ -3,11 +3,12 @@ const express = require('express');
 const crypto = require('node:crypto');
 const { Worker } = require('node:worker_threads');
 const path = require('node:path');
-const { db } = require('../db');
+const { db, dbContext, aktarimIzleriniTemizle } = require('../db');
 const { tablolariAktar } = require('../veriTasimaIsi');
 const { dosyadanTablolar } = require('../veriOkuyucu');
 const V = require('../veriTasima');
 const Y = require('../yerelKaynak');
+const yedek = require('../yedek');
 
 const router = express.Router();
 // Analiz edilen dosyalar kisa sure bellekte tutulur (kullaniciya ozel)
@@ -71,6 +72,10 @@ router.post('/yerel/oku', async (req, res) => {
     if (!k || !k.okunur) continue;
     try {
       const r = await Y.kaynakOku(k);
+      for (const t of r.tablolar) {
+        t.dosya_adi = k.ad || t.kaynak;
+        t.dosya_ozeti = V.tabloOzeti(t);
+      }
       o.tablolar.push(...r.tablolar);
       uyarilar.push(...r.uyarilar);
     } catch (err) {
@@ -99,11 +104,17 @@ router.post('/analiz', express.raw({ type: () => true, limit: '150mb' }), (req, 
     oturumlar.set(o.token, o);
   }
   const { tablolar, uyarilar } = dosyadanTablolar(req.body, ad);
+  const dosyaOzeti = crypto.createHash('sha256').update(req.body).digest('hex');
+  for (const t of tablolar) {
+    t.dosya_adi = ad;
+    t.dosya_ozeti = dosyaOzeti;
+  }
   const ilk = o.tablolar.length;
   o.tablolar.push(...tablolar);
   if (o.tablolar.length > 100) o.tablolar.length = 100;
   const ozetler = o.tablolar.map((t, i) => ozet(t, i, req.user.id));
-  res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: V.otomatikSecim(ozetler) });
+  const oncekiAktarim = V.oncekiAktarimBul(dosyaOzeti);
+  res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: V.otomatikSecim(ozetler), onceki_aktarim: oncekiAktarim });
 });
 
 function istekCoz(req, is) {
@@ -138,11 +149,14 @@ router.post('/profil', (req, res) => {
   res.json({ ad });
 });
 
-// Kuru calistirma: kac kayit eklenecek / guncellenecek
+// Kuru calistirma (tek tablo): kac kayit eklenecek / guncellenecek / atlanacak / hatali
 router.post('/onizle', (req, res) => {
   const c = istekCoz(req, req.body || {});
   if (c.hata) return res.status(400).json({ error: c.hata });
-  res.json(V.aktar(req.body.tur, c.t, c.eslestirme, secenek(req, true)));
+  const rapor = V.aktar(req.body.tur, c.t, c.eslestirme, secenek(req, true));
+  const onceki = V.oncekiAktarimBul(V.tabloOzeti(c.t));
+  if (onceki) rapor.onceki_aktarim = onceki;
+  res.json(rapor);
 });
 
 function aktarimHazirla(req) {
@@ -162,17 +176,78 @@ function aktarimHazirla(req) {
   return { hazir };
 }
 
+// Kuru calistirma (secili tum tablolar): hicbir sey yazmadan rapor ve karsilastirma doner
+router.post('/kuru-calistir', (req, res) => {
+  const { hazir, hata } = aktarimHazirla(req);
+  if (hata) return res.status(400).json({ error: hata });
+  const rapor = V.kuruCalistir(hazir, secenek(req, true));
+  const onceki = V.oncekiAktarimBul(V.dosyaOzetiHesapla(hazir), hazir.map((h) => V.tabloOzeti(h.t)));
+  res.json({ ...rapor, onceki_aktarim: onceki });
+});
+
 function surenAktarim(veritabani) {
   return [...aktarimlar.values()].some((is) => is.durum === 'suruyor' && is.veritabani === veritabani);
+}
+
+// Cift kayit denetimi + aktarim oncesi zorunlu otomatik yedek + veri_aktarimlari kaydi
+function aktarimBaslatHazirlik(req, hazir) {
+  const dosyaOzeti = V.dosyaOzetiHesapla(hazir);
+  const tekilOzetler = hazir.map((h) => V.tabloOzeti(h.t));
+  const onceki = V.oncekiAktarimBul(dosyaOzeti, tekilOzetler);
+  if (onceki && req.body.yine_de_aktar !== true) {
+    return {
+      status: 409,
+      body: {
+        error: 'Bu dosya daha önce aktarılmış. Yine de aktarmak istiyorsanız onaylayın.',
+        kod: 'cift_aktarim',
+        onceki_aktarim: onceki
+      }
+    };
+  }
+  let yedekSonuc;
+  try {
+    aktarimIzleriniTemizle();
+    yedekSonuc = yedek.otomatikYedekAl({ zorla: true });
+    if (!yedekSonuc || !yedekSonuc.alindi) {
+      throw new Error(yedekSonuc?.sebep || 'yedek oluşturulamadı');
+    }
+  } catch (err) {
+    return {
+      status: 500,
+      body: {
+        error: 'Aktarımdan önce otomatik yedek alınamadı: ' + (err?.message || 'bilinmeyen hata'),
+        kod: 'yedek_alinamadi'
+      }
+    };
+  }
+  const dosyaAdi = [...new Set(hazir.map((h) => h.t.dosya_adi || h.t.kaynak))].join(', ').slice(0, 200);
+  const aktarimId = V.aktarimKaydiOlustur({
+    subeId: req.user.sube_id,
+    kullaniciId: req.user.id,
+    dosyaAdi,
+    dosyaOzeti,
+    tekilOzetler,
+    yedekDosyasi: yedekSonuc.dosya
+  });
+  return { aktarimId, yedekDosyasi: yedekSonuc.dosya, dosyaAdi, dosyaOzeti };
 }
 
 router.post('/aktar', (req, res) => {
   if (surenAktarim(veritabaniDosyasi())) return res.status(409).json({ error: 'Bu veritabanında aktarım sürüyor.' });
   const { hazir, hata } = aktarimHazirla(req);
   if (hata) return res.status(400).json({ error: hata });
-  const sonuclar = tablolariAktar(hazir, secenek(req, false));
+  const on = aktarimBaslatHazirlik(req, hazir);
+  if (on.status) return res.status(on.status).json(on.body);
+  const sonuclar = tablolariAktar(hazir, { ...secenek(req, false), aktarimId: on.aktarimId });
+  const ozet = V.aktarimKaydiTamamla(on.aktarimId, sonuclar);
   // Istenirse aktarimdan sonra katalog kendiliginden duzenlenir
-  res.json({ sonuclar, duzenleme: req.body.duzenle ? V.katalogDuzenle() : null });
+  res.json({
+    aktarim_id: on.aktarimId,
+    yedek_dosyasi: on.yedekDosyasi,
+    sonuclar,
+    karsilastirma: ozet.karsilastirma,
+    duzenleme: req.body.duzenle ? V.katalogDuzenle() : null
+  });
 });
 
 router.post('/aktarim', (req, res) => {
@@ -181,16 +256,19 @@ router.post('/aktarim', (req, res) => {
   const id = String(req.body?.is_id || '');
   if (!/^[a-f0-9]{36}$/.test(id)) return res.status(400).json({ error: 'Aktarım kimliği geçersiz.' });
   const mevcut = aktarimlar.get(id);
-  if (mevcut?.veritabani === veritabani && mevcut.kullanici === req.user.id) return res.status(202).json({ id });
+  if (mevcut?.veritabani === veritabani && mevcut.kullanici === req.user.id) return res.status(202).json({ id, aktarim_id: mevcut.aktarim_id });
   if (mevcut || surenAktarim(veritabani)) return res.status(409).json({ error: 'Bu veritabanında başka bir aktarım sürüyor.' });
   if (aktarimlar.size >= 100) return res.status(503).json({ error: 'Aktarım hizmeti meşgul. Biraz sonra yeniden deneyin.' });
   const { hazir, hata } = aktarimHazirla(req);
   if (hata) return res.status(400).json({ error: hata });
-  const secenekler = secenek(req, false);
+  const on = aktarimBaslatHazirlik(req, hazir);
+  if (on.status) return res.status(on.status).json(on.body);
+  const secenekler = { ...secenek(req, false), aktarimId: on.aktarimId };
   const is = {
     kullanici: req.user.id, veritabani, zaman: Date.now(), durum: 'suruyor',
     islenen: 0, toplam: hazir.reduce((n, h) => n + h.t.satirlar.length, 0), sonuclar: [],
-    duzenle: Boolean(req.body.duzenle), duzenleme: null
+    duzenle: Boolean(req.body.duzenle), duzenleme: null,
+    aktarim_id: on.aktarimId, yedek_dosyasi: on.yedekDosyasi, karsilastirma: null
   };
   const duzenlemeYap = () => {
     if (!is.duzenle) return;
@@ -203,9 +281,11 @@ router.post('/aktarim', (req, res) => {
   aktarimlar.set(id, is);
   if (!veritabani) {
     is.sonuclar = tablolariAktar(hazir, secenekler, (n) => { is.islenen = n; });
+    is.karsilastirma = V.aktarimKaydiTamamla(on.aktarimId, is.sonuclar).karsilastirma;
     duzenlemeYap();
     is.durum = 'tamamlandi';
   } else {
+    const aktifBaglanti = dbContext.getStore();
     try {
       // Aktarim yazarken normal API okumalarinin kilitlenmemesi icin.
       const { journal_mode } = db.prepare('PRAGMA journal_mode = WAL').get();
@@ -219,16 +299,41 @@ router.post('/aktarim', (req, res) => {
       });
       worker.on('error', () => {}); // Kesintinin durumu exit olayinda kaydedilir.
       worker.on('exit', (kod) => {
-        if (kod === 0) duzenlemeYap();
+        const bitir = () => {
+          try {
+            is.karsilastirma = V.aktarimKaydiTamamla(on.aktarimId, is.sonuclar, { hatali: kod !== 0 }).karsilastirma;
+          } catch (err) {
+            console.error('Aktarim ozeti kaydedilemedi', err.message);
+          }
+          if (kod === 0) duzenlemeYap();
+        };
+        if (aktifBaglanti) dbContext.run(aktifBaglanti, bitir);
+        else bitir();
         is.durum = kod === 0 ? 'tamamlandi' : 'kesildi';
         is.zaman = Date.now();
       });
     } catch {
       aktarimlar.delete(id);
+      V.aktarimKaydiTamamla(on.aktarimId, [], { hatali: true });
       return res.status(503).json({ error: 'Aktarım başlatılamadı.' });
     }
   }
-  res.status(202).json({ id });
+  res.status(202).json({ id, aktarim_id: on.aktarimId, yedek_dosyasi: on.yedekDosyasi });
+});
+
+router.get('/aktarimlar', (req, res) => {
+  res.set('Cache-Control', 'no-store').json({ aktarimlar: V.aktarimlariListele(req.query.limit) });
+});
+
+router.post('/aktarimlar/:id/geri-al', (req, res) => {
+  if (surenAktarim(veritabaniDosyasi())) return res.status(409).json({ error: 'Bu veritabanında aktarım sürüyor.' });
+  try {
+    res.json(V.aktarimiGeriAl(req.params.id, req.user.id));
+  } catch (err) {
+    if (err instanceof V.GeriAlmaHatasi) return res.status(err.status).json({ error: err.message });
+    console.error('Aktarim geri alma hatasi', err.message);
+    res.status(500).json({ error: 'Aktarım geri alınamadı.' });
+  }
 });
 
 router.get('/aktarim/:id/hatalar.csv', (req, res) => {
@@ -258,7 +363,16 @@ router.get('/aktarim/:id', (req, res) => {
     return res.status(404).json({ error: 'Aktarım durumu bulunamadı. Tekrar yüklemeden önce mevcut kayıtları kontrol edin.' });
   }
   const sonuclar = is.sonuclar.map(({ hata_kayitlari, ...sonuc }) => ({ ...sonuc, hata_sayisi: hata_kayitlari?.length ?? 0 }));
-  res.set('Cache-Control', 'no-store').json({ durum: is.durum, islenen: is.islenen, toplam: is.toplam, sonuclar, duzenleme: is.duzenleme });
+  res.set('Cache-Control', 'no-store').json({
+    durum: is.durum,
+    islenen: is.islenen,
+    toplam: is.toplam,
+    sonuclar,
+    duzenleme: is.duzenleme,
+    aktarim_id: is.aktarim_id,
+    yedek_dosyasi: is.yedek_dosyasi,
+    karsilastirma: is.karsilastirma
+  });
 });
 
 module.exports = router;

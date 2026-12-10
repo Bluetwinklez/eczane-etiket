@@ -5,11 +5,40 @@ const { runInNewContext } = require('node:vm');
 
 const kaynak = readFileSync(require.resolve('../public/js/app.js'), 'utf8');
 
-function ortam(devam, UI = {}) {
+function ortam(devam, UI = {}, document) {
   return runInNewContext(kaynak.slice(kaynak.indexOf('const SAKLI_SAYFALAR'), kaynak.indexOf('async function rotayiRenderEt')) + devam, {
-    UI, TITLES: {}, WebDil: { t: (metin) => metin }
+    UI, document, TITLES: {}, WebDil: { t: (metin) => metin }
   });
 }
+
+test('saklanan içerik ve pencere düğümleri aynı kapalı köke taşınır', () => {
+  const tasinan = [];
+  const kutu = { appendChild() {} };
+  const kok = {
+    appendChild: (dugum) => tasinan.push(dugum),
+    append: (...dugumler) => tasinan.push(...dugumler)
+  };
+  const pencere = { isConnected: true, hasAttribute: () => true };
+  const content = { cloneNode() {}, replaceWith() {}, removeAttribute() {}, dataset: {} };
+  const document = {
+    getElementById: () => kutu,
+    querySelectorAll: () => [pencere],
+    createElement: () => ({
+      dataset: {},
+      attachShadow({ mode }) {
+        assert.equal(mode, 'closed');
+        return kok;
+      }
+    })
+  };
+  const saklanan = ortam(`
+    aktifSayfa = { key: 'faturalar', mesgul: 1, pencereler: [UI.pencere], content: UI.content };
+    sayfayiBirak('destek', '#destek');
+    SAKLI_SAYFALAR.get('faturalar').sakliKok;
+  `, { content, pencere }, document);
+  assert.equal(saklanan, kok);
+  assert.deepEqual(tasinan, [content, pencere]);
+});
 
 test('altı sayfa doluyken en eski boşta sayfa atılır, taslak ve süren iş saklanır', () => {
   const atilanlar = [];

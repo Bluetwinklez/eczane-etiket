@@ -14,6 +14,20 @@ function kullanici(rol) {
   return db.prepare('SELECT id, rol, sube_id FROM kullanicilar WHERE rol = ? ORDER BY id LIMIT 1').get(rol);
 }
 
+test('sistem sağlığı aracı ölçüm rotasıyla aynı sürümü ve veritabanı boyutunu verir', async (t) => {
+  const sunucu = await sunucuBaslat();
+  t.after(sunucu.kapat);
+  const admin = await girisliIstemci(sunucu.base, 'admin');
+  const olcum = await admin.get('/api/sistem/olcum');
+  const arac = await admin.post('/api/asistan/calistir', { ad: 'sistem.saglik', girdi: {} });
+  assert.equal(olcum.status, 200);
+  assert.equal(arac.status, 200);
+  const { sonuc } = arac.data;
+  assert.equal(sonuc.surum, olcum.data.surum);
+  assert.equal(sonuc.veritabani_boyutu_bayt, olcum.data.veritabaniBoyutu);
+  assert.ok(Number.isInteger(sonuc.calisma_suresi_sn) && sonuc.calisma_suresi_sn >= 0);
+});
+
 test('palet araçları Türkçe aranır ve mevcut role göre süzülür', async (t) => {
   const sunucu = await sunucuBaslat();
   t.after(sunucu.kapat);

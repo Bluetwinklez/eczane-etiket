@@ -1,4 +1,4 @@
-/* global location */
+/* global location, SAKLI_SAYFALAR */
 const { join } = require('node:path');
 const { mkdtempSync, mkdirSync, copyFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
@@ -78,11 +78,79 @@ test('eski Excel dosyası önizlenir ve kataloğa aktarılır', async ({ page, e
   await page.goto(eczam.base + '/#veri-tasima');
   await page.locator('#vt-dosya').setInputFiles(ornek('tasima/stok.xls'));
   await expect(page.locator('[data-tablo]').first()).toContainText('ŞURUP ÇOCUK İĞDE');
-  await expect(page.locator('[data-onizleme]').first()).toContainText('yeni kayıt');
-  page.once('dialog', (d) => d.accept());
+  await expect(page.locator('[data-onizleme]').first()).toContainText(/2 yeni, 1 güncellenecek/);
+  await expect(page.locator('#vt-duzenle')).not.toBeChecked();
+  const urun = eczam.veritabani.prepare('SELECT id FROM ilaclar WHERE ad = ?');
+  const kuru = page.getByRole('dialog', { name: 'Kuru çalıştırma raporu (değişiklik yapılmadı)' });
+  await page.locator('#vt-kuru').click();
+  await expect(kuru).toBeVisible();
+  expect(urun.get('ŞURUP ÇOCUK İĞDE')).toBeUndefined();
+  await kuru.getByRole('button', { name: 'Kapat' }).click();
   await page.locator('#vt-aktar').click();
+  await page.getByRole('dialog', { name: 'Veri aktarımını başlat' }).getByRole('button', { name: 'Aktarımı başlat' }).click();
   await expect(page.getByRole('heading', { name: /Aktarım tamamlandı/ })).toBeVisible();
-  expect(eczam.veritabani.prepare('SELECT id FROM ilaclar WHERE ad = ?').get('ŞURUP ÇOCUK İĞDE')).toBeDefined();
+  expect(urun.get('ŞURUP ÇOCUK İĞDE')).toBeDefined();
+  const devir = eczam.veritabani.prepare("SELECT id, musteri_id, tutar FROM cari_hareketler WHERE aciklama = 'Veri taşıma: devir bakiyesi'");
+  const once = devir.all();
+  expect(once).toHaveLength(1);
+  await page.getByRole('dialog', { name: /Aktarım tamamlandı/ }).getByRole('button', { name: 'Tamam' }).click();
+  await page.getByRole('button', { name: 'Geri al', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Aktarımı geri al' }).getByRole('button', { name: 'Evet, geri al' }).click();
+  const geriSonucu = page.getByRole('dialog', { name: 'Aktarım kısmen geri alındı', exact: true });
+  await expect(geriSonucu.getByText('Mali kayıt korunuyor (devir bakiyesi)')).toBeVisible();
+  expect(urun.get('ŞURUP ÇOCUK İĞDE')).toBeUndefined();
+  expect(devir.all()).toEqual(once);
+});
+
+test('aynı dosyanın 409 onayı yalnızca Veri Taşıma sayfasında görünür', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#veri-tasima');
+  const dosya = page.locator('#vt-dosya');
+  const aktar = async () => {
+    await dosya.setInputFiles(ornek('tasima/stok.xls'));
+    await page.locator('#vt-aktar').click();
+    await page.getByRole('dialog', { name: 'Veri aktarımını başlat' }).getByRole('button', { name: 'Aktarımı başlat' }).click();
+  };
+  const sonuc = page.getByRole('dialog', { name: 'Aktarım tamamlandı', exact: true });
+  const gecmis = page.locator('#vt-gecmis tbody tr');
+  await aktar();
+  await sonuc.getByRole('button', { name: 'Tamam' }).click();
+  await expect(gecmis).toHaveCount(1);
+
+  const devam = Promise.withResolvers();
+  const cakisma = Promise.withResolvers();
+  await page.route('**/api/veri-tasima/aktarim', async (route) => {
+    const yanit = await route.fetch();
+    if (!route.request().postDataJSON().yine_de_aktar) {
+      cakisma.resolve(yanit.status());
+      await devam.promise;
+    }
+    await route.fulfill({ response: yanit });
+  });
+
+  try {
+    await aktar();
+    expect(await cakisma.promise).toBe(409);
+    await page.evaluate(() => { location.hash = '#destek'; });
+    await expect(page.locator('#page-title')).toHaveText('Destek / Hata Bildir');
+  } finally {
+    devam.resolve();
+  }
+  const onay = page.getByRole('dialog', { name: 'Aynı dosya daha önce aktarılmış' });
+  // Pencerenin 409 yanıtından sonra gizli köke eklendiğini bekle.
+  await expect.poll(() => page.evaluate(() => {
+    const sayfa = SAKLI_SAYFALAR.get('veri-tasima');
+    return Boolean(sayfa?.pencereler.some((m) => m.textContent.includes('Yine de aktar')));
+  })).toBe(true);
+  await expect(onay).toHaveCount(0);
+  await expect(page.locator('#vt-gecmis')).toHaveCount(0);
+  await expect(page.locator('#page-title')).toHaveText('Destek / Hata Bildir');
+
+  await page.evaluate(() => { location.hash = '#veri-tasima'; });
+  await expect(gecmis).toHaveCount(1);
+  await onay.getByRole('button', { name: 'Yine de aktar' }).click();
+  await expect(sonuc).toBeVisible();
+  await expect(gecmis).toHaveCount(2);
 });
 
 test('ilaç kartında ürün bilgisi sekmesi hazırlanmış rehberi açar', async ({ page, eczam }) => {
@@ -147,12 +215,12 @@ test('Veri Taşıma: "Bilgisayarı tara" eczane programı klasörünü bulur, ok
     await expect(page.locator('#vt-yerel')).toContainText('stok.xls');
     await page.locator('#vt-yerel-oku').click();
     await expect(page.locator('#vt-govde')).toContainText('Otomatik seçildi');
-    page.once('dialog', (d) => d.accept());
     await page.locator('#vt-aktar').click();
+    await page.getByRole('dialog', { name: 'Veri aktarımını başlat' }).getByRole('button', { name: 'Aktarımı başlat' }).click();
     await expect(page.locator('.modal').last()).toContainText('Aktarım tamamlandı');
     expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM ilaclar WHERE ad = 'ŞURUP ÇOCUK İĞDE'").get().n).toBe(1);
   } finally {
-    powershellAyarla();
+    powershellAyarla(null);
     if (oncekiKok === undefined) delete process.env.ECZAM_TARAMA_KOKLERI;
     else process.env.ECZAM_TARAMA_KOKLERI = oncekiKok;
     rmSync(kok, { recursive: true, force: true });
