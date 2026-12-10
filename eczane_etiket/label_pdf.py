@@ -14,6 +14,7 @@ kurulu olduğundan bağımsız olarak her zaman doğru görünür.
 import datetime as _dt
 import os
 import platform
+import re
 import subprocess
 from dataclasses import dataclass
 from typing import Optional
@@ -99,8 +100,29 @@ class LabelEntry:
     copies: int = 1
 
 
+_AC_IFADE = re.compile(r"\b(?:ac karna|ac karnina|yemekten once)\b")
+_TOK_IFADE = re.compile(r"\b(?:tok karna|tok karnina|yemekten sonra|yemekle birlikte)\b")
+_OLUMSUZ_IFADE = re.compile(r"\b(?:degil\w*|kacinin\w*|sakin|\w+(?:mayin|meyin|mamali|memeli|maz|mez)(?:iz)?)\b")
+
+
+def ac_tok_rozeti(metin: str) -> Optional[str]:
+    """Açık ve çelişkisiz yemek zamanını etikette özetler."""
+    rozetler = set()
+    parcalar = re.split(r"([!?]+|(?<!\d)\.|\.(?!\d))", tr_fold(metin))
+    for cumle, noktalama in zip(parcalar[::2], parcalar[1::2] + [""]):
+        ac = _AC_IFADE.search(cumle)
+        tok = _TOK_IFADE.search(cumle)
+        if (ac or tok) and ("?" in noktalama or _OLUMSUZ_IFADE.search(cumle)):
+            return None
+        if ac:
+            rozetler.add("AÇ KARNINA")
+        if tok:
+            rozetler.add("TOK KARNINA")
+    return rozetler.pop() if len(rozetler) == 1 else None
+
+
 def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, grid: dict) -> None:
-    """4 bölmeli (SABAH | ÖĞLE | AKŞAM | GECE) yüksek kontrastlı monokrom doz çizelgesi çizer."""
+    """4 bölmeli (SABAH | ÖĞLE | AKŞAM | GECE) yüksek kontrastlı 203 DPI monokrom doz çizelgesi çizer."""
     cols = ["SABAH", "ÖĞLE", "AKŞAM", "GECE"]
     keys = ["sabah", "öğle", "akşam", "gece"]
     col_w = w / 4.0
@@ -108,15 +130,15 @@ def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, gr
 
     # Dış çerçeve ve bölmeler: 203 DPI termal yazıcıda net siyah çizgi
     c.setStrokeColorRGB(*BLACK)
-    c.setLineWidth(0.75)
+    c.setLineWidth(0.9)
     c.rect(x, y, w, h, fill=0, stroke=1)
-    c.setLineWidth(0.55)
+    c.setLineWidth(0.6)
     c.line(x, mid_y, x + w, mid_y)
     for i in range(1, 4):
         c.line(x + i * col_w, y, x + i * col_w, y + h)
 
     header_y = mid_y + (h * 0.50 - 3.9) / 2 + 0.4
-    val_y = y + (h * 0.50 - 5.4) / 2 + 0.6
+    val_y = y + (h * 0.50 - 5.8) / 2 + 0.7
 
     for i, (col_name, key) in enumerate(zip(cols, keys)):
         val = str(grid.get(key, "-")).strip() if grid else "-"
@@ -129,16 +151,18 @@ def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, gr
             c.rect(cell_x, mid_y, col_w, h * 0.50, fill=1, stroke=0)
             c.setFillColorRGB(*WHITE)
         else:
-            c.setFillColorRGB(0.35, 0.35, 0.35)
+            c.setFillColorRGB(0.94, 0.94, 0.94)
+            c.rect(cell_x + 0.3, mid_y + 0.3, col_w - 0.6, h * 0.50 - 0.6, fill=1, stroke=0)
+            c.setFillColorRGB(0.38, 0.38, 0.38)
 
         c.setFont(FONT_BOLD, 3.9)
         tw = c.stringWidth(col_name, FONT_BOLD, 3.9)
         c.drawString(cell_x + (col_w - tw) / 2, header_y, col_name)
 
-        c.setFont(FONT_BOLD, 5.4 if aktif else 4.4)
-        c.setFillColorRGB(*BLACK if aktif else (0.55, 0.55, 0.55))
+        c.setFont(FONT_BOLD, 5.8 if aktif else 4.4)
+        c.setFillColorRGB(*BLACK if aktif else (0.58, 0.58, 0.58))
         goster = val if aktif else "—"
-        vw = c.stringWidth(goster, FONT_BOLD, 5.4 if aktif else 4.4)
+        vw = c.stringWidth(goster, FONT_BOLD, 5.8 if aktif else 4.4)
         c.drawString(cell_x + (col_w - vw) / 2, val_y, goster)
 
 
@@ -254,12 +278,29 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
     footer_h = 3.6 * mm
     footer_top = oy + pad * 0.5 + footer_h + 1.3  # bu çizginin üstüne taşılmaz
 
-    # Üst satır: hasta adı (varsa)
+    # Üst satır: hasta adı ve yemek zamanı rozeti (varsa)
+    rozet = ac_tok_rozeti(entry.instructions)
+    badge_w = 0.0
+    badge_h = 2.6 * mm
+    if rozet:
+        badge_font = 4.0
+        badge_w = c.stringWidth(rozet, FONT_BOLD, badge_font) + 2.6 * mm
+        bx = ox + w - pad - badge_w
+        by = cursor_y - badge_h + 0.5
+        c.setFillColorRGB(*BLACK)
+        c.rect(bx, by, badge_w, badge_h, fill=1, stroke=0)
+        c.setFillColorRGB(*WHITE)
+        c.setFont(FONT_BOLD, badge_font)
+        c.drawString(bx + 1.3 * mm, by + 0.65 * mm, rozet)
+        c.setFillColorRGB(*BLACK)
+
     if entry.patient_name:
         size = 4.5
         c.setFont(FONT_REGULAR, size)
-        c.drawString(ox + pad, cursor_y - size, _fit_text(c, "Hasta: " + entry.patient_name, FONT_REGULAR, size, w - pad * 2))
-        cursor_y -= (size + 1.0)
+        max_pat_w = w - pad * 2 - (badge_w + 1.5 * mm if rozet else 0)
+        c.drawString(ox + pad, cursor_y - size, _fit_text(c, "Hasta: " + entry.patient_name, FONT_REGULAR, size, max_pat_w))
+    if entry.patient_name or rozet:
+        cursor_y -= badge_h + 0.6 if rozet else 5.5
 
     # Hasta notu / bilinen alerji (varsa) — bilgi amaçlıdır, otomatik kontrol yapılmaz.
     if entry.patient_note:
@@ -298,6 +339,11 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
         c.setFont(FONT_REGULAR, date_font_size)
         c.drawString(ox + pad, cursor_y - date_font_size, _fit_text(c, date_str, FONT_REGULAR, date_font_size, w - pad * 2))
         cursor_y -= (date_font_size + 1.4)
+
+    if entry.instructions:
+        c.setStrokeColorRGB(*BLACK)
+        c.setLineWidth(0.4)
+        c.line(ox + pad, cursor_y + 0.3, ox + w - pad, cursor_y + 0.3)
 
     # Koyu bant: kullanım amacı / tanı — "NEDEN kullanılır" (kısa)
     if entry.kullanim_amaci_tani:
