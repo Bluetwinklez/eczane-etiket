@@ -3,6 +3,8 @@
 const BildirimMerkezi = (function () {
   const SIMGE = { danger: '⛔', warn: '⚠️', ok: '✅', info: 'ℹ️' };
   let son = { toplam: 0, ogeler: [] };
+  let sonIstek = -Infinity;
+  let yukleniyor = false;
 
   function paneliCiz() {
     const panel = document.getElementById('zil-panel');
@@ -24,10 +26,15 @@ const BildirimMerkezi = (function () {
   }
 
   async function yenile() {
+    if (yukleniyor) return;
+    yukleniyor = true;
+    sonIstek = Date.now();
     try {
       son = await Api.get('/api/bildirim-merkezi');
     } catch {
       return;
+    } finally {
+      yukleniyor = false;
     }
     const rozet = document.getElementById('zil-sayi');
     const onemli = son.ogeler.filter((o) => o.seviye === 'danger' || o.seviye === 'warn').length;
@@ -37,6 +44,10 @@ const BildirimMerkezi = (function () {
     document.getElementById('zil-btn').setAttribute('aria-label', son.ogeler.length ? `${etiket} · ${son.ogeler.length}` : etiket);
     rozet.classList.toggle('onemli', onemli > 0);
     if (!document.getElementById('zil-panel').hidden) paneliCiz();
+  }
+
+  function zamanliYenile() {
+    if (!document.hidden && Date.now() - sonIstek >= 30000) return yenile();
   }
 
   function baslat() {
@@ -59,10 +70,10 @@ const BildirimMerkezi = (function () {
     });
     window.addEventListener('hashchange', () => {
       panel.hidden = true;
-      setTimeout(yenile, 300);
+      setTimeout(zamanliYenile, 300);
     });
-    yenile();
-    setInterval(yenile, 60000);
+    zamanliYenile();
+    setInterval(zamanliYenile, 60000);
   }
 
   return { baslat, yenile };

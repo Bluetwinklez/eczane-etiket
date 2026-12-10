@@ -3,8 +3,36 @@ const express = require('express');
 const { stokAnalizi, DONEMLER } = require('../stokAnalizi');
 const { xlsxYaz } = require('../xlsxYaz');
 const { yerelGun } = require('../zaman');
+const { baseDb, dbContext } = require('../db');
 
 const router = express.Router();
+const onbellekler = new WeakMap();
+const TTL_MS = 60_000;
+
+function onbellekliOzet({ sube_id, rol }) {
+  const baglanti = dbContext.getStore() || baseDb;
+  const bugun = yerelGun();
+  if (baglanti.isTransaction) return stokAnalizi(sube_id, 30, bugun).ozet;
+  // Kendi baglantimizin yazilari ve diger baglantilarin commit'leri ayri sayilir.
+  const degisim = baglanti.prepare('SELECT total_changes() AS n').get().n;
+  const disDegisim = baglanti.prepare('PRAGMA data_version').get().data_version;
+  let alan = onbellekler.get(baglanti);
+  if (!alan || alan.degisim !== degisim || alan.disDegisim !== disDegisim) {
+    alan = { degisim, disDegisim, sonuclar: new Map() };
+    onbellekler.set(baglanti, alan);
+  }
+  const anahtar = JSON.stringify([sube_id, rol, bugun]);
+  const simdi = performance.now();
+  for (const [k, v] of alan.sonuclar) {
+    if (v.bitis <= simdi) alan.sonuclar.delete(k);
+  }
+  const kayit = alan.sonuclar.get(anahtar);
+  if (kayit) return kayit.sonuc;
+  const sonuc = stokAnalizi(sube_id, 30, bugun).ozet;
+  if (alan.sonuclar.size >= 8) alan.sonuclar.delete(alan.sonuclar.keys().next().value);
+  alan.sonuclar.set(anahtar, { sonuc, bitis: simdi + TTL_MS });
+  return sonuc;
+}
 
 function donem(req) {
   if (req.query.gun !== undefined && typeof req.query.gun !== 'string') return null;
@@ -26,7 +54,7 @@ router.get('/', (req, res) => {
 
 // Ana sayfa satiri: son 30 gunun ozeti (bitecek / tukenen, SKT riski, satmayan)
 router.get('/ozet', (req, res) => {
-  const o = stokAnalizi(req.user.sube_id, 30, yerelGun()).ozet;
+  const o = onbellekliOzet(req.user);
   res.json({ gun: 30, bitecek: o.bitecek, skt_riskli: o.skt_riskli, skt_risk_deger: o.skt_risk_deger, satmayan: o.satmayan, satmayan_deger: o.satmayan_deger });
 });
 

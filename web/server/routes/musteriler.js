@@ -1,6 +1,6 @@
 const { yerelGun, yerelSimdi } = require('../zaman');
 const express = require('express');
-const { db } = require('../db');
+const { db, baseDb, dbContext } = require('../db');
 const { musteriBakiyesi } = require('../cari');
 const sadakat = require('../sadakat');
 const { requireRole } = require('../auth');
@@ -22,21 +22,50 @@ function tcGizle(req, m) {
   return { ...m, tc_no: null, tc_kayitli: Boolean(m.tc_no) };
 }
 
+const aramaBaglantilari = new WeakSet();
+
 router.get('/', (req, res) => {
-  const rows = db
-    .prepare(
-      `SELECT m.*, COALESCE((SELECT SUM(puan) FROM puan_hareketleri p WHERE p.musteri_id = m.id), 0) AS puan
-       FROM musteriler m ORDER BY m.ad_soyad`
-    )
-    .all();
   const q = String(req.query.q || '').trim();
-  const kasiyer = req.user.rol === 'kasiyer';
-  if (!q) return res.json(rows.map((m) => tcGizle(req, m)));
-  // SQLite LIKE yalnizca ASCII harflerde buyuk/kucuk harf duyarsizdir; Turkce harfler icin JS'de karsilastir
-  const kucuk = (m) => String(m || '').toLocaleLowerCase('tr-TR');
-  const needle = kucuk(q);
-  // Kasiyer TC ile arama da yapamaz (arama sonucu numarayi ele vermesin)
-  res.json(rows.filter((m) => kucuk(m.ad_soyad).includes(needle) || (m.telefon || '').includes(q) || (!kasiyer && (m.tc_no || '').includes(q))).map((m) => tcGizle(req, m)));
+  const sayfali = req.query.limit !== undefined || req.query.offset !== undefined;
+  const kosullar = [];
+  const params = [];
+  if (q) {
+    const baglanti = dbContext.getStore() || baseDb;
+    if (!aramaBaglantilari.has(baglanti)) {
+      // Eski aramanin Unicode harf eslemesini SQLite icinde de koru.
+      baglanti.function('musteri_kucuk', { deterministic: true }, (ad) => String(ad || '').toLocaleLowerCase('tr-TR'));
+      aramaBaglantilari.add(baglanti);
+    }
+    const tcArama = req.user.rol !== 'kasiyer';
+    kosullar.push(`(instr(musteri_kucuk(m.ad_soyad), ?) > 0 OR instr(m.telefon, ?) > 0${tcArama ? ' OR instr(m.tc_no, ?) > 0' : ''})`);
+    params.push(q.toLocaleLowerCase('tr-TR'), q);
+    if (tcArama) params.push(q);
+  }
+  const segment = req.query.segment;
+  let seg;
+  if (sayfali && typeof segment === 'string' && Object.hasOwn(SEGMENT_ADLARI, segment)) {
+    seg = musteriSegmentleri().filter((m) => m.segment === segment);
+    kosullar.push('m.id IN (SELECT value FROM json_each(?))');
+    params.push(JSON.stringify(seg.map((m) => m.id)));
+  }
+  const where = kosullar.length ? 'WHERE ' + kosullar.join(' AND ') : '';
+  if (sayfali) {
+    const limit = Number(req.query.limit ?? 100);
+    const offset = Number(req.query.offset ?? 0);
+    params.push(Number.isSafeInteger(limit) ? Math.max(1, Math.min(100, limit)) : 100);
+    params.push(Number.isSafeInteger(offset) ? Math.max(0, offset) : 0);
+  }
+  const rows = db.prepare(`
+    SELECT m.*, COALESCE((SELECT SUM(puan) FROM puan_hareketleri p WHERE p.musteri_id = m.id), 0) AS puan
+    FROM musteriler m ${where} ORDER BY m.ad_soyad, m.id ${sayfali ? 'LIMIT ? OFFSET ?' : ''}
+  `).all(...params).map((m) => tcGizle(req, m));
+  if (!sayfali || req.query.segmentler !== '1' || !rows.length) return res.json(rows);
+
+  const harita = new Map((seg || musteriSegmentleri(rows.map((m) => m.id))).map((m) => [m.id, m]));
+  res.json(rows.map((m) => {
+    const { segment, segment_adi, son_alim } = harita.get(m.id);
+    return { ...m, segment, segment_adi, son_alim };
+  }));
 });
 
 // Musteri listesini Excel uyumlu CSV olarak indirir (yonetici/eczaci)
@@ -64,7 +93,7 @@ router.get('/disa-aktar', requireRole('admin', 'eczaci'), (req, res) => {
 
 // RFM benzeri musteri segmentleri: son alim, sikligi ve harcamaya gore
 const SEGMENT_ADLARI = { sadik: 'Sadık', yeni: 'Yeni', risk: 'Kaybedilmek üzere', kayip: 'Kayıp', ara: 'Ara sıra', hic: 'Alışveriş yok' };
-function musteriSegmentleri() {
+function musteriSegmentleri(idler) {
   const rows = db
     .prepare(
       `SELECT m.id, m.ad_soyad, m.telefon, m.ileti_izni,
@@ -74,9 +103,10 @@ function musteriSegmentleri() {
               ROUND(COALESCE(SUM(CASE WHEN sa.tarih >= datetime('now', '-365 days') THEN sa.toplam_tutar END), 0), 2) AS harcama_365,
               CAST(julianday('now') - julianday(MAX(sa.tarih)) AS INTEGER) AS gun_once
        FROM musteriler m LEFT JOIN satislar sa ON sa.musteri_id = m.id
+       ${idler ? 'WHERE m.id IN (SELECT value FROM json_each(?))' : ''}
        GROUP BY m.id ORDER BY harcama_365 DESC, m.ad_soyad`
     )
-    .all();
+    .all(...(idler ? [JSON.stringify(idler)] : []));
   return rows.map((r) => {
     let segment;
     if (!r.alim_toplam) segment = 'hic';
@@ -98,7 +128,7 @@ router.get('/segmentler', (req, res) => {
   const ozet = {};
   for (const k of Object.keys(SEGMENT_ADLARI)) ozet[k] = { ad: SEGMENT_ADLARI[k], sayi: 0 };
   for (const m of liste) ozet[m.segment].sayi += 1;
-  res.json({ ozet, musteriler: liste });
+  res.json(req.query.ozet === '1' ? { ozet } : { ozet, musteriler: liste });
 });
 
 // Onumuzdeki N gun icinde dogum gunu olan musteriler (yil sonu gecisi dahil)

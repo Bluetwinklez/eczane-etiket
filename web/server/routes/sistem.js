@@ -51,6 +51,18 @@ router.delete('/duyurular/:id', requireRole('admin', 'eczaci'), (req, res) => {
 });
 
 // ---- Sistem durumu (yonetici) ----
+router.get('/olcum', requireRole('admin'), (req, res) => {
+  const { rss, heapUsed } = process.memoryUsage();
+  const sayfa = db.prepare('PRAGMA page_count').get().page_count;
+  const boyut = db.prepare('PRAGMA page_size').get().page_size;
+  res.set('Cache-Control', 'no-store').json({
+    calismaSuresiSn: Math.floor(process.uptime()),
+    bellek: { rss, heapUsed },
+    veritabaniBoyutu: sayfa * boyut,
+    ...req.app.locals.olcum.ozet()
+  });
+});
+
 router.get('/durum', requireRole('admin'), (req, res) => {
   const sayfa = db.prepare('PRAGMA page_count').get().page_count;
   const boyut = db.prepare('PRAGMA page_size').get().page_size;

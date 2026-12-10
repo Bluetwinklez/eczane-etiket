@@ -5,6 +5,52 @@ const { otomatikYedeklemeyiBaslat } = require('./yedek');
 const { gunSonuZamanlayiciBaslat } = require('./gunSonuOzeti');
 
 const { hataKaydet } = require('./hataGunlugu');
+const { baseDb } = require('./db');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const sunucular = [];
+// Windows başlatıcısı web klasöründe çalışır ve bu bayrakla yeniden başlatmayı durdurur.
+const durdurBayragi = path.resolve('data', 'durdur.bayrak');
+let kapaniyor = false;
+
+function kapat(bayrakla) {
+  if (kapaniyor) return;
+  kapaniyor = true;
+  // Yeni istek alma; uzun bağlantılar kapanışı bekletmesin.
+  Promise.race([
+    Promise.all(sunucular.map((sunucu) => new Promise((bitti) => sunucu.close(bitti)))),
+    new Promise((bitti) => setTimeout(bitti, 3000).unref()),
+  ]).then(() => {
+    let kod = 0;
+    try {
+      const { busy } = baseDb.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+      if (busy) console.warn('WAL sıfırlanamadı; başka bir veritabanı bağlantısı açık.');
+    } catch (hata) {
+      kod = 1;
+      console.error('WAL denetim noktası yazılamadı:', hata.message);
+    } finally {
+      baseDb.close();
+    }
+    if (bayrakla) fs.writeFileSync(durdurBayragi, 'kapandi');
+    process.exit(kod);
+  }).catch((hata) => {
+    console.error('Sunucu kapatılırken hata oluştu:', hata.message);
+    process.exit(1);
+  });
+}
+
+process.on('SIGINT', () => kapat(false));
+process.on('SIGTERM', () => kapat(false));
+setInterval(() => {
+  let istek;
+  try {
+    istek = fs.readFileSync(durdurBayragi, 'utf8').trim();
+  } catch (hata) {
+    if (hata.code !== 'ENOENT') console.error('Durdurma bayrağı okunamadı:', hata.message);
+  }
+  if (istek === 'dur') kapat(true);
+}, 250).unref();
 
 const PORT = process.env.PORT || 3000;
 // Yalnizca ayar adlari yazilir; degerler (sifreler) gunluge girmez
@@ -79,7 +125,7 @@ try {
 if (tlsAyar) {
   // Kendi urettigimiz yerel sertifikada HSTS gonderilmez (sertifika sorunu olursa tarayici kilitlenmesin)
   app.locals.hsts = tlsAyar.ozel;
-  require('https').createServer({ key: tlsAyar.key, cert: tlsAyar.cert, minVersion: 'TLSv1.2' }, app)
+  const httpsSunucu = require('https').createServer({ key: tlsAyar.key, cert: tlsAyar.cert, minVersion: 'TLSv1.2' }, app)
     .on('error', (err) => {
       hataKaydet('https', 'HTTPS portu acilamadi: ' + err.message);
       console.error('HTTPS portu acilamadi:', err.message);
@@ -89,15 +135,16 @@ if (tlsAyar) {
       tls.durumAyarla({ port: HTTPS_PORT });
       console.log(`Eczam Programi HTTPS ${HTTPS_PORT} portunda calisiyor`);
     });
+  sunucular.push(httpsSunucu);
   const express = require('express');
   const http = express();
   http.disable('x-powered-by');
   http.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
   http.use(tls.httpYonlendirici(HTTPS_PORT));
   http.use(app);
-  http.listen(PORT, () => console.log(`Eczam Programi ${PORT} portunda calisiyor (sayfalar HTTPS'e yonlenir)`));
+  sunucular.push(http.listen(PORT, () => console.log(`Eczam Programi ${PORT} portunda calisiyor (sayfalar HTTPS'e yonlenir)`)));
 } else {
-  app.listen(PORT, () => {
+  sunucular.push(app.listen(PORT, () => {
     console.log(`Eczam Programi ${PORT} portunda calisiyor`);
-  });
+  }));
 }
