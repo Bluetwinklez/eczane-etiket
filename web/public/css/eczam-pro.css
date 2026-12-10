@@ -7,103 +7,41 @@
 :root,
 :root[data-renk="mavi"],
 :root[data-tasarim="cam"][data-renk="mavi"] {
-  --ez-bg: #f4f6fa;
-  --ez-rail: #ffffff;
-  --ez-surface: #ffffff;
-  --ez-surface-2: #eef1f6;
-  --ez-border: #dde2ec;
-  --ez-border-soft: #e8ecf4;
-  --ez-border-strong: #c8d0df;
-
-  --ez-text: #0b0e14;
-  --ez-text-2: #334155;
-  --ez-muted: #4b5567;
-  --ez-meta: #556274;
-
-  --ez-accent: #1d4ed8;
-  --ez-accent-hover: #1e40af;
-  --ez-accent-fg: #1d4ed8; /* yazı olarak kullanılan vurgu rengi */
-  --ez-accent-soft: rgba(37, 99, 235, 0.10);
-  --ez-accent-border: rgba(37, 99, 235, 0.34);
-  --ez-dot: #16a34a;
-
-  --ez-green-bg: #dcfce7;
-  --ez-green-fg: #166534;
-  --ez-warn: #92400e;
-  --ez-warn-soft: #fef3c7;
-  --ez-crit: #b91c1c;
-  --ez-crit-soft: #fee2e2;
-
-  --ez-shadow-card: 0 1px 2px rgba(11, 14, 20, 0.04), 0 4px 12px rgba(11, 14, 20, 0.03);
-  --ez-shadow-sel: 0 0 0 3px rgba(37, 99, 235, 0.14), 0 8px 20px rgba(37, 99, 235, 0.10);
-  --ez-shadow-btn: 0 4px 14px rgba(37, 99, 235, 0.24);
-
-  /* Bridge legacy CSS variables across all 56 views */
+  /* v15 paletini eski tema dosyalarına bağla. */
   --ana: var(--ez-accent);
   --ana-koyu: var(--ez-accent-hover);
   --ana-acik: var(--ez-accent-soft);
   --primary: var(--ez-accent);
   --primary-dark: var(--ez-accent-hover);
   --btn-bg: var(--ez-accent);
-  --btn-fg: #ffffff;
+  --btn-fg: var(--ez-btn-fg);
   --btn-hover: var(--ez-accent-hover);
   --bg: var(--ez-bg);
   --surface: var(--ez-surface);
   --surface-2: var(--ez-surface-2);
-  --table-head: #f8fafc;
+  --table-head: var(--ez-table-head);
   --border: var(--ez-border);
   --border-soft: var(--ez-border-soft);
   --text: var(--ez-text);
   --text-muted: var(--ez-muted);
   --text-meta: var(--ez-meta);
-  --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.24);
+  --primary-soft: var(--ez-accent-soft);
+  --focus-ring: var(--ez-focus-ring);
 }
 
 :root[data-theme="dark"],
 :root[data-renk="mavi"][data-theme="dark"],
 :root[data-tasarim="cam"][data-renk="mavi"][data-theme="dark"] {
-  --ez-bg: #000000;
-  --ez-rail: #07080b;
-  --ez-surface: #0a0c10;
-  --ez-surface-2: #12151d;
-  --ez-border: #1f2430;
-  --ez-border-soft: #171b24;
-  --ez-border-strong: #2d3446;
-
-  --ez-text: #f8fafc;
-  --ez-text-2: #cbd5e1;
-  --ez-muted: #94a3b8;
-  --ez-meta: #8a94a7;
-
-  --ez-accent: #2563eb; /* beyaz yazılı düğme zemini: kontrast 5,2 */
-  --ez-accent-hover: #1d4ed8;
-  --ez-accent-fg: #93c5fd; /* koyu zeminde yazı olarak vurgu */
-  --ez-accent-soft: rgba(59, 130, 246, 0.15);
-  --ez-accent-border: rgba(59, 130, 246, 0.42);
-  --ez-dot: #22c55e;
-
-  --ez-green-bg: rgba(34, 197, 94, 0.18);
-  --ez-green-fg: #4ade80;
-  --ez-warn: #fbbf24;
-  --ez-warn-soft: rgba(245, 158, 11, 0.18);
-  --ez-crit: #f87171;
-  --ez-crit-soft: rgba(239, 68, 68, 0.20);
-
-  --ez-shadow-card: none;
-  --ez-shadow-sel: 0 0 0 3px rgba(59, 130, 246, 0.20), 0 0 24px rgba(59, 130, 246, 0.14);
-  --ez-shadow-btn: 0 6px 18px rgba(37, 99, 235, 0.30);
-
   --btn-bg: var(--ez-accent);
-  --btn-fg: #ffffff;
+  --btn-fg: var(--ez-btn-fg);
   --btn-hover: var(--ez-accent-hover);
-  --table-head: #10131a;
   /* Eski ekranların renk değişkenleri gece modunda da koyu zemine uyar */
   --success: var(--ez-green-fg);
   --lime-soft: var(--ez-green-bg);
   --warning: var(--ez-warn);
   --warning-soft: var(--ez-warn-soft);
   --danger-soft: var(--ez-crit-soft);
-  --focus-ring: 0 0 0 3px rgba(59, 130, 246, 0.30);
+  --focus-ring: var(--ez-focus-ring);
 }
 
 /* Strip legacy blurry ambient blobs */
@@ -117,7 +55,7 @@
 body {
   background: var(--ez-bg) !important;
   color: var(--ez-text) !important;
-  font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  font-family: var(--font-govde) !important;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -952,12 +890,12 @@ button.v15-card {
    3. GLOBAL COMPONENTS & LOGIN & POS POLISH (All 56 Subviews)
    ========================================================================== */
 :root[data-renk="mavi"] button:not(.secondary):not(.ikon-btn):not(.kenar-btn):not(.cp-ac):not(.link):not([class*="sekme"]):not(.segment-cip) {
-  border-radius: 9px !important;
+  border-radius: var(--ez-kose-kontrol) !important;
 }
 :root[data-tasarim="cam"][data-renk="mavi"] .card {
   background: var(--ez-surface) !important;
   border: 1px solid var(--ez-border) !important;
-  border-radius: 13px !important;
+  border-radius: var(--ez-kose-kart) !important;
   box-shadow: var(--ez-shadow-card) !important;
 }
 .toolbar input,
@@ -968,7 +906,7 @@ button.v15-card {
 .modal input:not([type="checkbox"]):not([type="radio"]),
 .modal select,
 .modal textarea {
-  border-radius: 9px !important;
+  border-radius: var(--ez-kose-kontrol) !important;
   border: 1px solid var(--ez-border) !important;
   background: var(--ez-surface-2) !important;
   color: var(--ez-text) !important;
@@ -1030,9 +968,9 @@ main table td {
 .badge.ok, .badge.tip-takviye { background: var(--ez-green-bg) !important; color: var(--ez-green-fg) !important; }
 .badge.warn { background: var(--ez-warn-soft) !important; color: var(--ez-warn) !important; }
 .badge.danger { background: var(--ez-crit-soft) !important; color: var(--ez-crit) !important; }
-button.danger { background: #b91c1c !important; color: #ffffff !important; }
-button.danger:hover { background: #991b1b !important; }
-label.dugme:not(.secondary), a.dugme:not(.secondary) { color: #ffffff !important; }
+button.danger { background: var(--ez-danger-btn) !important; color: var(--ez-btn-fg) !important; }
+button.danger:hover { background: var(--ez-danger-btn-hover) !important; }
+label.dugme:not(.secondary), a.dugme:not(.secondary) { color: var(--ez-btn-fg) !important; }
 /* Kağıt görünümlü etiket alanında (beyaz) boş durum yazısı */
 .etiket-sayfa .empty-state, #etiket-sayfa .empty-state { color: #4b5567 !important; }
 /* Gece modunda içerikteki düz bağlantılar açık mavi (koyu mavi koyu zeminde okunmuyordu) */

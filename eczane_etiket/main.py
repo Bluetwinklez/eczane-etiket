@@ -46,6 +46,11 @@ from .toast import show_toast
 RIGHT_PANEL_WIDTH = 400  # önizleme ve geçmiş sütunu
 FORM_TWO_COLUMN_MIN = 820  # form bundan darsa alanlar tek sütuna iner
 AUTOSAVE_MS = 15000  # yarım kalan form bu aralıkla taslağa yazılır
+PREVIEW_DEBOUNCE_MS = 150  # önizleme yeniden çizim gecikmesi
+DRUG_SEARCH_DEBOUNCE_MS = 150  # ilaç arama gecikmesi
+DRUG_SEARCH_MIN_CHARS = 2  # ilaç araması için en az karakter
+CLIPBOARD_POLL_ACTIVE_MS = 800  # pencere odaktayken pano yoklama aralığı
+CLIPBOARD_POLL_IDLE_MS = 3000  # pencere simge durumunda/odak dışındayken pano yoklama aralığı
 
 _ICON_PNG = os.path.join(os.path.dirname(__file__), "icons", "app_icon.png")
 _END_DATE_RE = re.compile(r"^\d{2}\.\d{2}\.\d{4}$")
@@ -78,6 +83,11 @@ class App(tk.Tk):
         self.minsize(ui_extras.MIN_WIDTH, ui_extras.MIN_HEIGHT)
         self._last_cleared = None
         self._history_all = []
+        self._preview_after_id = None
+        self._drug_search_after_id = None
+        self._drug_choices_filtered = False
+        self._clipboard_after_id = None
+        self._closing = False
 
         self.active_profile = profiles.get_active_profile()
         saved_theme = self.active_profile.get("theme", theme.DEFAULT_THEME)
@@ -126,7 +136,7 @@ class App(tk.Tk):
         self._barcode_entry.focus_set()
 
         # Medula panosunu arka planda sessizce izle (otomatik yakalama)
-        self.after(1000, self._poll_clipboard_for_medula)
+        self._clipboard_after_id = self.after(1000, self._poll_clipboard_for_medula)
 
         # Klavye kısayolları (POS Ergonomisi)
         self.bind("<F1>", lambda e: self._show_shortcut_help())
@@ -475,7 +485,7 @@ class App(tk.Tk):
         # Satır 0: İlaç Adı & Barkod Oku
         ttk.Label(form_card, text="İlaç Adı *:", style="CardBold.TLabel").grid(row=0, column=0, sticky="w", pady=4)
         self.drug_var = tk.StringVar()
-        self.drug_combo = ttk.Combobox(form_card, textvariable=self.drug_var)
+        self.drug_combo = ttk.Combobox(form_card, textvariable=self.drug_var, postcommand=self._prepare_drug_dropdown)
         self.drug_combo["values"] = [d["name"] for d in self.drug_list]
         self.drug_combo.grid(row=0, column=1, sticky="we", pady=4, padx=(6, 16))
         self.drug_combo.bind("<KeyRelease>", self._on_drug_typed)
@@ -637,7 +647,7 @@ class App(tk.Tk):
             highlightthickness=0,
         )
         self.instructions_text.pack(fill="x")
-        self.instructions_text.bind("<KeyRelease>", lambda e: self._refresh_preview())
+        self.instructions_text.bind("<KeyRelease>", lambda e: self._schedule_preview())
 
         def _handle_tab_key(event):
             event.widget.tk_focusNext().focus_set()
@@ -703,7 +713,7 @@ class App(tk.Tk):
             highlightthickness=0,
         )
         self.detail_text.pack(fill="both", expand=True)
-        self.detail_text.bind("<KeyRelease>", lambda e: self._refresh_preview())
+        self.detail_text.bind("<KeyRelease>", lambda e: self._schedule_preview())
         self.detail_text.bind("<Tab>", _handle_tab_key)
         self.detail_text.bind("<Shift-Tab>", _handle_shift_tab_key)
 
@@ -795,7 +805,7 @@ class App(tk.Tk):
             self.staff_var,
             self.note_var,
         ):
-            var.trace_add("write", lambda *a: self._refresh_preview())
+            var.trace_add("write", lambda *a: self._schedule_preview())
 
     def _build_preview_and_history(self, parent):
         # Koyu vurgu kartı: beyaz etiket önizlemesi koyu zeminde öne çıkar
@@ -954,6 +964,8 @@ class App(tk.Tk):
         if hasattr(self, "safety_banner_frame") and self.safety_banner_frame:
             self.safety_banner_frame.pack_forget()
 
+        self._cancel_drug_search()
+        self._restore_drug_choices()
         self._refresh_preview()
         self._barcode_entry.focus_set()
         self._show_status("Form temizlendi, yeni etiket için hazır." + (" (Geri al: Ctrl+Shift+Z)" if self._last_cleared else ""))
@@ -1006,6 +1018,7 @@ class App(tk.Tk):
 
     def _on_print_patient_schedule(self):
         """Reçetedeki tüm ilaçlar için 'Hasta İlaç Kullanım Çizelgesi (A4)' oluşturur ve açar."""
+        self._flush_pending_preview()
         entries = self._entries_to_print()
         if not entries:
             messagebox.showwarning("Eksik Bilgi", "Lütfen önce bir veya birden fazla ilaç girin veya toplu listeye ekleyin.")
@@ -1103,6 +1116,7 @@ class App(tk.Tk):
 
     def _on_print_receipt(self):
         """F9: 80 mm ilaç teslim fişi üretir. Program fiyat tutmadığı için tutar yazılmaz."""
+        self._flush_pending_preview()
         items = []
         if self.batch_mode.get() and self.batch_entries:
             for e in self.batch_entries:
@@ -1534,13 +1548,56 @@ class App(tk.Tk):
         self._update_safety_warnings()
         self._show_status("Toplu liste temizlendi.")
 
-    def _on_drug_typed(self, event):
-        query = self.drug_var.get()
+    _DRUG_SEARCH_IGNORED_KEYS = frozenset({
+        "Up", "Down", "Left", "Right",
+        "Return", "KP_Enter", "Escape",
+        "Tab", "ISO_Left_Tab",
+        "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R",
+        "Home", "End", "Prior", "Next",
+    })
+
+    def _cancel_drug_search(self):
+        """Bekleyen gecikmeli ilaç aramasını iptal eder."""
+        if getattr(self, "_drug_search_after_id", None) is not None:
+            try:
+                self.after_cancel(self._drug_search_after_id)
+            except tk.TclError:
+                pass
+            self._drug_search_after_id = None
+
+    def _on_drug_typed(self, event=None):
+        if event is not None and getattr(event, "keysym", "") in self._DRUG_SEARCH_IGNORED_KEYS:
+            return
+        self._cancel_drug_search()
+        query = self.drug_var.get().strip()
+        if len(query) < DRUG_SEARCH_MIN_CHARS:
+            self._restore_drug_choices()
+            return
+        self._drug_search_after_id = self.after(DRUG_SEARCH_DEBOUNCE_MS, self._run_drug_search)
+
+    def _restore_drug_choices(self):
+        if self._drug_choices_filtered:
+            self.drug_combo["values"] = [d["name"] for d in self.drug_list]
+            self._drug_choices_filtered = False
+
+    def _prepare_drug_dropdown(self):
+        # Aşağı ok ya da fare listeyi açarken son aramayı hazırla.
+        if self._drug_search_after_id is not None:
+            self._cancel_drug_search()
+            self._run_drug_search()
+
+    def _run_drug_search(self):
+        self._drug_search_after_id = None
+        query = self.drug_var.get().strip()
+        if len(query) < DRUG_SEARCH_MIN_CHARS:
+            return
         matches = data.search_drugs(query, self.drug_list)
         self.drug_combo["values"] = [d["name"] for d in matches]
+        self._drug_choices_filtered = True
 
     def _on_drug_enter_pressed(self, event=None):
         """İlaç combobox kutusunda Enter'a basıldığında ilk eşleşmeyi seçer."""
+        self._cancel_drug_search()
         query = self.drug_var.get().strip()
         if not query:
             return
@@ -1563,6 +1620,7 @@ class App(tk.Tk):
 
     def _on_drug_selected(self, event=None):
         """İlaç seçildiğinde form alanlarını ilacın güncel bilgileriyle temiz bir şekilde doldurur."""
+        self._cancel_drug_search()
         drug = self._current_drug_record()
         if not drug:
             query = self.drug_var.get().strip()
@@ -1841,7 +1899,37 @@ class App(tk.Tk):
         if shown < len(self._nav_items):
             self._nav_more.pack(side="left", padx=1)
 
+    def _schedule_preview(self):
+        """Önizleme çizimini geciktirir; ardışık tuşlarda yalnızca son durum çizilir."""
+        if getattr(self, "_preview_after_id", None) is not None:
+            try:
+                self.after_cancel(self._preview_after_id)
+            except tk.TclError:
+                pass
+            self._preview_after_id = None
+        self._preview_after_id = self.after(PREVIEW_DEBOUNCE_MS, self._run_scheduled_preview)
+
+    def _run_scheduled_preview(self):
+        self._preview_after_id = None
+        self._refresh_preview()
+
+    def _flush_pending_preview(self):
+        """Yazdırma gibi anlık işlerden önce bekleyen önizleme çizimini tamamlar."""
+        if getattr(self, "_preview_after_id", None) is not None:
+            try:
+                self.after_cancel(self._preview_after_id)
+            except tk.TclError:
+                pass
+            self._preview_after_id = None
+            self._refresh_preview()
+
     def _refresh_preview(self):
+        if getattr(self, "_preview_after_id", None) is not None:
+            try:
+                self.after_cancel(self._preview_after_id)
+            except tk.TclError:
+                pass
+            self._preview_after_id = None
         entry = self._build_current_entry()
         self._render_preview(self.preview_text, entry)
         self._update_fit_label()
@@ -2098,6 +2186,15 @@ class App(tk.Tk):
 
     def _on_app_close(self):
         """Program kapatılırken arka plan servislerini temizler."""
+        self._closing = True
+        for attr in ("_preview_after_id", "_drug_search_after_id", "_clipboard_after_id"):
+            aid = getattr(self, attr, None)
+            if aid is not None:
+                try:
+                    self.after_cancel(aid)
+                except Exception:
+                    pass
+                setattr(self, attr, None)
         try:
             self._save_window_state()
             ui_extras.save_draft(self._form_snapshot())
@@ -2114,12 +2211,27 @@ class App(tk.Tk):
         """Yerel HTTP sunucusundan (127.0.0.1:18888) gelen Medula verisini ana döngüye iletir."""
         self.after(0, lambda: self._handle_auto_medula_rx(raw_text, source="Medula Tarayıcı Butonu"))
 
+    def _clipboard_poll_interval_ms(self) -> int:
+        """Pencere odaktayken 800 ms, simge durumundayken ya da odak dışındayken 3000 ms."""
+        try:
+            if self.state() in ("iconic", "withdrawn"):
+                return CLIPBOARD_POLL_IDLE_MS
+            if self.focus_displayof() is None:
+                return CLIPBOARD_POLL_IDLE_MS
+        except KeyError:
+            # Tk'nin açılır listesi gibi Python karşılığı olmayan bir öğe odakta.
+            return CLIPBOARD_POLL_ACTIVE_MS
+        except tk.TclError:
+            return CLIPBOARD_POLL_IDLE_MS
+        return CLIPBOARD_POLL_ACTIVE_MS
+
     def _poll_clipboard_for_medula(self):
         """Arka planda panoyu dinler; Medula reçetesi kopyalandığında otomatik olarak yakalar."""
+        self._clipboard_after_id = None
         try:
             if getattr(self, "auto_medula_var", None) and self.auto_medula_var.get():
                 clip_text = self.clipboard_get().strip()
-                # Çok büyük pano metni (Excel sayfası vb.) her 800 ms'de özetlenip taranmaz
+                # Çok büyük pano metni (Excel sayfası vb.) her yoklamada özetlenip taranmaz
                 if 15 <= len(clip_text) <= medula_watcher.MAX_CLIPBOARD_CHARS:
                     text_hash = hashlib.md5(clip_text.encode("utf-8", errors="ignore")).hexdigest()
                     if text_hash != self._last_medula_hash:
@@ -2129,10 +2241,15 @@ class App(tk.Tk):
         except Exception:
             pass
         finally:
-            try:
-                self.after(800, self._poll_clipboard_for_medula)
-            except Exception:
-                pass
+            # Medula onayı açıkken pencere kapanmış olabilir.
+            if not self._closing:
+                try:
+                    self._clipboard_after_id = self.after(
+                        self._clipboard_poll_interval_ms(),
+                        self._poll_clipboard_for_medula,
+                    )
+                except Exception:
+                    pass
 
     def _handle_auto_medula_rx(self, raw_text: str, source: str = "Medula") -> bool:
         """Medula reçetesini otomatik ayrıştırır, batch listesine ekler ve yazdırma onayını sorar."""
@@ -2505,6 +2622,7 @@ class App(tk.Tk):
         self.draft_banner.pack_forget()
 
     def _on_print(self):
+        self._flush_pending_preview()
         entries = self._entries_to_print()
         if not entries:
             messagebox.showwarning("Eksik Bilgi", "Lütfen önce bir ilaç adı girin veya toplu listeye ekleyin.")
@@ -2544,6 +2662,7 @@ class App(tk.Tk):
             self._barcode_entry.focus_set()
 
     def _on_save_pdf(self):
+        self._flush_pending_preview()
         entries = self._entries_to_print()
         if not entries:
             messagebox.showwarning("Eksik Bilgi", "Lütfen önce bir ilaç adı girin veya toplu listeye ekleyin.")

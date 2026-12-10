@@ -1,3 +1,5 @@
+@import "tasarim.css";
+
 /* Tasarim dili (v3): siyah kenar menu, adacayi zemin, fistik yesili vurgu,
    buyuk yuvarlatilmis kartlar ve hap (pill) butonlar. Basliklar ve buyuk
    rakamlar icin Bricolage Grotesque, govde metni icin Manrope kullanilir;
@@ -25,28 +27,28 @@
   --on-lime: #10110e;
   --sage: #e4e7d6;
 
-  --primary: #3f6b00;
-  --primary-dark: #2f5100;
-  --primary-soft: var(--lime-soft);
-  --btn-bg: var(--ink);
-  --btn-fg: #ffffff;
-  --btn-hover: #2c2d29;
+  --primary: var(--ez-accent-fg);
+  --primary-dark: var(--ez-accent-hover);
+  --primary-soft: var(--ez-accent-soft);
+  --btn-bg: var(--ez-accent);
+  --btn-fg: var(--ez-btn-fg);
+  --btn-hover: var(--ez-accent-hover);
 
-  --bg: #f2f3ec;
+  --bg: var(--ez-bg);
   --canvas-line: rgba(30, 34, 20, 0.045);
-  --surface: #ffffff;
-  --surface-2: #f6f7f1;
-  --table-head: #e8ebdb;
-  --border: #dcdfcf;
-  --border-soft: #e9ebe0;
-  --text: #121310;
-  --text-muted: #5d6055;
-  --text-meta: #94978a;
-  --danger: #c4321f;
-  --warning: #855600;
-  --success: #3f7a12;
-  --warning-soft: #fcefcc;
-  --danger-soft: #fde6e1;
+  --surface: var(--ez-surface);
+  --surface-2: var(--ez-surface-2);
+  --table-head: var(--ez-table-head);
+  --border: var(--ez-border);
+  --border-soft: var(--ez-border-soft);
+  --text: var(--ez-text);
+  --text-muted: var(--ez-muted);
+  --text-meta: var(--ez-meta);
+  --danger: var(--ez-crit);
+  --warning: var(--ez-warn);
+  --success: var(--ez-green-fg);
+  --warning-soft: var(--ez-warn-soft);
+  --danger-soft: var(--ez-crit-soft);
 
   /* Grafik serileri (dataviz dogrulayicisindan gecti: CVD/kontrast) */
   --seri-1: #5f8f0a;
@@ -73,12 +75,10 @@
   --shadow-sm: 0 1px 2px rgba(20, 22, 12, 0.05);
   --shadow-md: 0 1px 2px rgba(20, 22, 12, 0.04), 0 6px 20px rgba(20, 22, 12, 0.05);
   --shadow-lg: 0 18px 48px rgba(20, 22, 12, 0.16), 0 4px 12px rgba(20, 22, 12, 0.06);
-  --focus-ring: 0 0 0 3px rgba(178, 220, 52, 0.55);
+  --focus-ring: var(--ez-focus-ring);
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --font-govde: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-baslik: 'Bricolage Grotesque', 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
 :root[data-theme="dark"] {
@@ -86,26 +86,7 @@
   --ink-2: #23241f;
   --lime-soft: rgba(198, 239, 78, 0.14);
   --on-lime: #10110e;
-  --primary: #b2dc34;
-  --primary-dark: #c6ef4e;
-  --btn-bg: var(--lime);
-  --btn-fg: var(--on-lime);
-  --btn-hover: #d4f56e;
-  --bg: #121310;
   --canvas-line: rgba(255, 255, 255, 0.03);
-  --surface: #1b1c19;
-  --surface-2: #22231f;
-  --table-head: #262822;
-  --border: #33352e;
-  --border-soft: #2a2c26;
-  --text: #ecede6;
-  --text-muted: #a3a596;
-  --text-meta: #74776b;
-  --danger: #f0725f;
-  --warning: #e3b44a;
-  --success: #a5d33a;
-  --warning-soft: rgba(227, 180, 74, 0.16);
-  --danger-soft: rgba(240, 114, 95, 0.16);
   --seri-1: #7aa318;
   --seri-2: #8a78e6;
   --accent-amber-bg: rgba(227, 180, 74, 0.16); --accent-amber-fg: #e8bf5e;
@@ -121,7 +102,7 @@
 body {
   margin: 0;
   font-family: var(--font-govde);
-  font-size: 14px;
+  font-size: var(--ez-yazi-govde);
   background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
@@ -136,9 +117,9 @@ button {
   font-family: inherit;
   cursor: pointer;
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
+  border-radius: var(--ez-kose-kontrol);
   padding: 8px 16px;
-  font-size: 13.5px;
+  font-size: var(--ez-yazi-dugme);
   font-weight: 600;
   background: var(--btn-bg);
   color: var(--btn-fg);
@@ -148,14 +129,14 @@ button:hover { background: var(--btn-hover); }
 button:active { transform: translateY(1px); }
 button.secondary { background: var(--surface); color: var(--text); border-color: var(--border); }
 button.secondary:hover { background: var(--surface-2); border-color: var(--text-meta); }
-button.danger { background: var(--danger); color: #fff; }
+button.danger { background: var(--ez-danger-btn); color: var(--ez-btn-fg); }
 /* Dosya secme etiketi dugme gibi gorunur (<label class="dugme"><input type="file" hidden>…) */
-label.dugme, a.dugme { display: inline-block; text-decoration: none; cursor: pointer; border: 1px solid transparent; border-radius: var(--radius-pill); padding: 8px 16px; font-size: 13.5px; font-weight: 600; background: var(--btn-bg); color: var(--btn-fg); margin: 0; }
+label.dugme, a.dugme { display: inline-block; text-decoration: none; cursor: pointer; border: 1px solid transparent; border-radius: var(--ez-kose-kontrol); padding: 8px 16px; font-size: var(--ez-yazi-dugme); font-weight: 600; background: var(--btn-bg); color: var(--btn-fg); margin: 0; }
 label.dugme:hover, a.dugme:hover { background: var(--btn-hover); }
 label.dugme.secondary, a.dugme.secondary { background: var(--surface); color: var(--text); border-color: var(--border); }
 label.dugme.secondary:hover, a.dugme.secondary:hover { background: var(--surface-2); }
 label.dugme:focus-within { outline: 2px solid var(--accent, var(--btn-bg)); outline-offset: 2px; }
-button.danger:hover { background: #a3271a; }
+button.danger:hover { background: var(--ez-danger-btn-hover); }
 button.vurgu { background: var(--lime); color: var(--on-lime); }
 button.vurgu:hover { background: var(--lime-strong); }
 button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
@@ -163,11 +144,11 @@ button:focus-visible, a:focus-visible { outline: none; box-shadow: var(--focus-r
 
 input, select, textarea {
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--ez-yazi-govde);
   padding: 9px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  border-radius: var(--ez-kose-kontrol);
+  background: var(--surface-2);
   color: var(--text);
   width: 100%;
   transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
@@ -176,7 +157,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--t
 input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--primary); }
 .toolbar input, .toolbar select { border-radius: var(--radius-pill); padding-left: 16px; }
 
-label { font-size: 12.5px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 5px; }
+label { font-size: var(--ez-yazi-etiket); font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 5px; }
 
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 12px; }
 
@@ -352,16 +333,16 @@ label { font-size: 12.5px; font-weight: 600; color: var(--text-muted); display: 
 }
 
 /* ---- Cards / Table ---- */
-.card { background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); padding: 22px; margin-bottom: 18px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--ez-kose-kart); box-shadow: var(--ez-shadow-card); padding: 22px; margin-bottom: 18px; }
 .card h3 { margin: 0 0 14px; font-size: 17px; font-weight: 700; }
 .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
 .toolbar .spacer { flex: 1; }
 
-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--ez-yazi-dugme); }
 th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--border-soft); }
-th { background: var(--table-head); color: var(--text); font-weight: 700; font-size: 12.5px; border-bottom: none; white-space: nowrap; }
-th:first-child { border-radius: var(--radius) 0 0 var(--radius); }
-th:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+th { background: var(--table-head); color: var(--text-muted); font-weight: 700; font-size: var(--ez-yazi-etiket); border-bottom: none; white-space: nowrap; }
+th:first-child { border-radius: var(--ez-kose-kontrol) 0 0 var(--ez-kose-kontrol); }
+th:last-child { border-radius: 0 var(--ez-kose-kontrol) var(--ez-kose-kontrol) 0; }
 tr { transition: background var(--motion-fast) var(--ease-standard); }
 tbody tr:hover td { background: var(--surface-2); }
 tbody tr:last-child td { border-bottom: none; }
@@ -396,7 +377,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 
 .toast-wrap { position: fixed; top: 16px; right: 16px; z-index: 1000; display: flex; flex-direction: column; gap: 8px; }
 .toast { background: var(--ink); color: #fff; padding: 11px 18px; border-radius: var(--radius-pill); font-size: 13px; font-weight: 600; box-shadow: var(--shadow-lg); }
-.toast.error { background: var(--danger); }
+.toast.error { background: var(--ez-danger-btn); color: var(--ez-btn-fg); }
 .toast.success { background: var(--lime); color: var(--on-lime); }
 
 .empty-state { text-align: center; color: var(--text-muted); padding: 30px; font-size: 14px; }
@@ -411,10 +392,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .cart-total { display: flex; justify-content: space-between; font-family: var(--font-baslik); font-size: 22px; font-weight: 700; padding: 14px 0; border-top: 2px solid var(--border); margin-top: 10px; }
 
 .modal-backdrop {
-  position: fixed; inset: 0; background: rgba(0,0,0,0.4);
+  position: fixed; inset: 0; background: var(--ez-perde);
   display: flex; align-items: center; justify-content: center; z-index: 900; padding: 16px;
 }
-.modal { background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); padding: 24px; width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; }
+.modal { background: var(--surface); border-radius: var(--ez-kose-pencere); box-shadow: var(--ez-shadow-modal); padding: 24px; width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; }
 .modal h3 { margin-top: 0; }
 .modal:has(.modal-genis) { max-width: 820px; }
 .modal .tablo-kaydir, .tablo-kaydir { overflow-x: auto; }
@@ -905,7 +886,7 @@ html[data-yazi="kucuk"] .content, html[data-yazi="kucuk"] .modal { zoom: 0.92; }
 
 /* ---- Baglanti bandi ---- */
 .baglanti-bandi {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 2500; background: var(--danger); color: #fff; text-align: center;
+  position: fixed; top: 0; left: 0; right: 0; z-index: 2500; background: var(--ez-danger-btn); color: var(--ez-btn-fg); text-align: center;
   padding: 8px 16px; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px;
 }
 .baglanti-bandi .nokta { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: nabiz 1.2s ease-in-out infinite; }
