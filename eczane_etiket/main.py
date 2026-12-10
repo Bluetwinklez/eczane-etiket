@@ -29,7 +29,6 @@ from . import (
     prescription_parser,
     pricing,
     profiles,
-    receipt_pdf,
     rehber,
     rehber_ui,
     staff,
@@ -37,7 +36,6 @@ from . import (
     toast,
     translator,
     ui_extras,
-    z_report,
 )
 from .label_pdf import LabelEntry, basilacak_doz_cizelgesi, build_label_pdf, drug_header, format_label_footer, get_system_printers, load_profile_logo, print_pdf
 from .metin import tr_upper
@@ -1145,6 +1143,8 @@ class App(tk.Tk):
         os.close(tmp_fd)
 
         try:
+            from . import receipt_pdf
+
             receipt_pdf.build_receipt_pdf(
                 filename=tmp_path,
                 profile=self.active_profile,
@@ -1280,6 +1280,8 @@ class App(tk.Tk):
         tmp_fd, tmp_path = tempfile.mkstemp(suffix="_gun_sonu.pdf")
         os.close(tmp_fd)
         try:
+            from . import z_report
+
             z_report.build_z_report_pdf(tmp_path, self.active_profile)
             _beep_success()
             show_toast(self, "📑 Gün sonu özeti hazırlandı.", level="success")
@@ -2708,7 +2710,7 @@ class App(tk.Tk):
         messagebox.showinfo("Kaydedildi", f"Etiket PDF olarak kaydedildi:\n{path}")
 
     def _refresh_history_list(self):
-        full = history.load_history()
+        full = history.load_history(include_archived=False)
         self._history_all = full[:300]
         ozet = ui_extras.today_summary(full)
         if hasattr(self, "today_label"):
@@ -3023,7 +3025,7 @@ class App(tk.Tk):
     def _refresh_favorites(self, records=None):
         if not hasattr(self, "fav_frame"):
             return
-        names = ui_extras.top_drugs(records if records is not None else history.load_history(), limit=6)
+        names = ui_extras.top_drugs(records if records is not None else history.load_history(include_archived=False), limit=6)
         for child in self.fav_frame.winfo_children():
             child.destroy()
         if not names:

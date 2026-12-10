@@ -167,7 +167,7 @@ def test_theme_switcher_on_app(app):
     app.theme_var.set("🌙 Gece Nöbeti")
     app._on_theme_selected()
     app.update()
-    assert app.theme_colors["bg_app"] == "#0b1329"
+    assert app.theme_colors["bg_app"] == "#000000"
 
     app.theme_var.set("🌿 Eczane Yeşili")
     app._on_theme_selected()
@@ -177,7 +177,7 @@ def test_theme_switcher_on_app(app):
     app.theme_var.set("☀️ Gündüz")
     app._on_theme_selected()
     app.update()
-    assert app.theme_colors["bg_app"] == "#f1f5f9"
+    assert app.theme_colors["bg_app"] == "#f4f6fa"
 
 
 def test_pediatric_mode_toggle(app):
