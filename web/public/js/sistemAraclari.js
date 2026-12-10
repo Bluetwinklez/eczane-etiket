@@ -114,6 +114,7 @@ const SistemAraclari = (() => {
     } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     // Kilit sunucuda da tutulur; yeni sekme acmak kilidi asmaz
     Api.post('/api/auth/kilitle').catch(() => {});
+    window.CommandPalette?.kapat();
     document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
     const katman = document.createElement('div');
     katman.id = 'ekran-kilidi';

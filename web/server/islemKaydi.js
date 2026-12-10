@@ -72,7 +72,8 @@ function islemKaydiMiddleware(req, res, next) {
   );
   const kullaniciBul = db.prepare('SELECT id, kullanici_adi, sube_id FROM kullanicilar WHERE id = ?');
   // Detay, route govdeyi degistirmeden once alinir.
-  const detay = detayOzetle(yol, req.body);
+  const asistanAraci = /^\/api\/asistan\/(calistir|onayla)\/?(?:\?|$)/i.test(yol);
+  const detay = asistanAraci ? null : detayOzetle(yol, req.body);
   const girisDenemesiKullanici = yol.startsWith('/api/auth/login') && req.body && typeof req.body.kullanici_adi === 'string' ? req.body.kullanici_adi.slice(0, 100) : null;
   // Cikis istegi oturumu yok eder; kullaniciyi istek basinda yakala.
   const baslangicKullaniciId = req.session ? req.session.userId : null;
@@ -83,6 +84,10 @@ function islemKaydiMiddleware(req, res, next) {
       const oturumKullaniciId = (req.session && req.session.userId) || baslangicKullaniciId;
       if (!kullanici && oturumKullaniciId) kullanici = kullaniciBul.get(oturumKullaniciId) || null;
       const { kaynak, kayitId } = kaynakVeKayit(yol);
+      let kayitDetayi = baglam.ayarYazildi && !YEDEK_AKTARIM_YOLU.test(yol) ? null : detay;
+      if (asistanAraci && res.locals.asistanOnayi) {
+        kayitDetayi = JSON.stringify({ arac: res.locals.asistanOnayi, kaynak: 'asistan aracıyla, kullanıcı onayıyla' });
+      }
       insert.run(
         kullanici ? kullanici.id : null,
         kullanici ? kullanici.kullanici_adi : girisDenemesiKullanici || null,
@@ -92,7 +97,7 @@ function islemKaydiMiddleware(req, res, next) {
         kaynak,
         kayitId,
         res.statusCode,
-        baglam.ayarYazildi && !YEDEK_AKTARIM_YOLU.test(yol) ? null : detay,
+        kayitDetayi,
         req.ip
       );
     } catch (err) {

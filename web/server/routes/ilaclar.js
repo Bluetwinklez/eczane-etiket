@@ -94,8 +94,7 @@ router.get('/ara', (req, res) => {
   res.json(katalogSayfasi(resolveSubeId(req, req.query.sube_id), req.query, req.user.rol));
 });
 
-router.get('/ozet', (req, res) => {
-  const sube = resolveSubeId(req, req.query.sube_id);
+function katalogOzeti(sube, sktOrnek = false) {
   const stok = sube
     ? 'SELECT stok FROM ilac_stok WHERE ilac_id = i.id AND sube_id = ?'
     : 'SELECT SUM(stok) FROM ilac_stok WHERE ilac_id = i.id';
@@ -107,11 +106,15 @@ router.get('/ozet', (req, res) => {
   const { kaynak, params, bugun } = sktUyariSorgusu(sube);
   const { n: skt_yaklasan } = db.prepare('SELECT COUNT(*) AS n ' + kaynak).get(...params);
   const sonuc = { toplam, kritik_stok, skt_yaklasan };
-  if (req.query.skt_ornek === '1') {
+  if (sktOrnek) {
     const row = db.prepare(SKT_UYARI_ALANLARI + kaynak + SKT_UYARI_SIRASI + ' LIMIT 1').get(...params);
     sonuc.skt_ornek = row ? sktDurumu(row, bugun) : null;
   }
-  res.json(sonuc);
+  return sonuc;
+}
+
+router.get('/ozet', (req, res) => {
+  res.json(katalogOzeti(resolveSubeId(req, req.query.sube_id), req.query.skt_ornek === '1'));
 });
 
 router.get('/filtreler', (req, res) => {
@@ -222,20 +225,28 @@ router.get('/uyarilar', (req, res) => {
     if (req.user.rol === 'kasiyer') delete row.alis_fiyati;
   }
 
-  // SKT uyarilari parti bazindadir: elde stogu kalan her lot ayri degerlendirilir
+  res.json({ kritik_stok: kritikStok, skt_yaklasan: sktUyarilari(subeId, limitli ? limit : null, offset) });
+});
+
+// Elde stoğu kalan her parti ayrı değerlendirilir.
+function sktUyarilari(subeId, limit, offset = 0, yalnizYaklasan = false) {
   const { kaynak, params, bugun } = sktUyariSorgusu(subeId);
-  let sql = SKT_UYARI_ALANLARI + kaynak + SKT_UYARI_SIRASI;
-  if (limitli) {
+  let sql = SKT_UYARI_ALANLARI + kaynak;
+  if (yalnizYaklasan) {
+    sql += ' AND p.skt >= ?';
+    params.push(bugun);
+  }
+  sql += SKT_UYARI_SIRASI;
+  if (limit != null) {
     sql += ' LIMIT ? OFFSET ?';
     params.push(limit, offset);
   }
-  const sktYaklasan = db
+  return db
     .prepare(sql)
     .all(...params)
     .map((r) => sktDurumu(r, bugun));
 
-  res.json({ kritik_stok: kritikStok, skt_yaklasan: sktYaklasan });
-});
+}
 
 // CSV (Excel'den "CSV olarak kaydet") ile toplu urun ekleme/guncelleme.
 // Barkodu kayitli urun guncellenir (yalnizca dolu hucreler), digerleri eklenir.
@@ -811,3 +822,5 @@ router.get('/:id/hareketler', (req, res) => {
 });
 
 module.exports = router;
+module.exports.katalogOzeti = katalogOzeti;
+module.exports.sktUyarilari = sktUyarilari;

@@ -16,17 +16,18 @@ function vadeGunOku(deger, varsayilan) {
 
 const router = express.Router();
 
-router.get('/', (req, res) => {
-  const { q } = req.query;
+function tedarikcileriAra(q) {
   if (q) {
     const like = `%${q}%`;
-    return res.json(
-      db
+    return db
         .prepare('SELECT * FROM tedarikciler WHERE firma_adi LIKE ? OR yetkili LIKE ? ORDER BY firma_adi')
-        .all(like, like)
-    );
+        .all(like, like);
   }
-  res.json(db.prepare('SELECT * FROM tedarikciler ORDER BY firma_adi').all());
+  return db.prepare('SELECT * FROM tedarikciler ORDER BY firma_adi').all();
+}
+
+router.get('/', (req, res) => {
+  res.json(tedarikcileriAra(req.query.q));
 });
 
 // ---- Tedarikci cari hesabi: faturalar borc, odemeler alacak ----
@@ -187,3 +188,4 @@ router.delete('/:id', yonetici, (req, res) => {
 module.exports = router;
 module.exports.cariBakiye = cariBakiye;
 module.exports.acikFaturalar = acikFaturalar;
+module.exports.tedarikcileriAra = tedarikcileriAra;

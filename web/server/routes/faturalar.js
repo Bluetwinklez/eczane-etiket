@@ -403,52 +403,55 @@ const BELGE_KISA = { alis: 'Alış', iade: 'İade', fiyat_farki: 'Fiyat farkı' 
 // Toplamlarda iade faturasi alistan duser (net alis)
 const ISARET = "(CASE WHEN belge_tipi = 'iade' THEN -1 ELSE 1 END)";
 const tekDeger = (v) => (typeof v === 'string' ? v.trim() : '');
-function listeSorgusu(req) {
+function listeSorgusu(subeId, query) {
   const kosul = ['sube_id = ?'];
-  const p = [req.user.sube_id];
-  const bas = tekDeger(req.query.bas);
-  const bit = tekDeger(req.query.bit);
+  const p = [subeId];
+  const bas = tekDeger(query.bas);
+  const bit = tekDeger(query.bit);
   if (/^\d{4}-\d{2}-\d{2}$/.test(bas)) (kosul.push('COALESCE(tarih, date(olusturma)) >= ?'), p.push(bas));
   if (/^\d{4}-\d{2}-\d{2}$/.test(bit)) (kosul.push('COALESCE(tarih, date(olusturma)) <= ?'), p.push(bit));
-  const q = tekDeger(req.query.q).slice(0, 100);
+  const q = tekDeger(query.q).slice(0, 100);
   if (q) {
     // Urun adi ya da barkodla da aranir: "bu urun hangi faturayla geldi?"
     kosul.push(`(tedarikci_ad LIKE ? OR fatura_no LIKE ? OR tedarikci_vkn LIKE ? OR EXISTS (
       SELECT 1 FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id AND (k.urun_adi LIKE ? OR k.barkod = ?)))`);
     p.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, q);
   }
-  const durum = tekDeger(req.query.durum);
+  const durum = tekDeger(query.durum);
   if (Object.hasOwn(DURUM_SUZGECI, durum)) kosul.push(DURUM_SUZGECI[durum]);
-  const tip = tekDeger(req.query.tip);
+  const tip = tekDeger(query.tip);
   if (BELGE_TIPLERI.includes(tip)) (kosul.push('belge_tipi = ?'), p.push(tip));
-  const tedarikci = tekDeger(req.query.tedarikci).slice(0, 200);
+  const tedarikci = tekDeger(query.tedarikci).slice(0, 200);
   if (tedarikci) (kosul.push("COALESCE(tedarikci_ad, '') = ?"), p.push(tedarikci === '—' ? '' : tedarikci));
-  const alan = Object.hasOwn(SIRALAMA, tekDeger(req.query.sirala)) ? tekDeger(req.query.sirala) : 'tarih';
-  const yon = tekDeger(req.query.yon) === 'artan' ? 'ASC' : 'DESC';
+  const alan = Object.hasOwn(SIRALAMA, tekDeger(query.sirala)) ? tekDeger(query.sirala) : 'tarih';
+  const yon = tekDeger(query.yon) === 'artan' ? 'ASC' : 'DESC';
   return { where: kosul.join(' AND '), p, sira: `${SIRALAMA[alan]} ${yon}, id ${yon}` };
 }
 
 // Liste en fazla 500 satir; telefon son faturalar icin ?limit=10 ister (500 satir cekip atmasin)
-const limitOku = (req) => {
-  const n = Number(tekDeger(req.query.limit));
+const limitOku = (deger) => {
+  const n = Number(tekDeger(deger));
   return Number.isInteger(n) && n >= 1 && n <= 500 ? n : 500;
 };
-router.get('/', (req, res) => {
-  const { where, p, sira } = listeSorgusu(req);
-  const satirlar = db
+function faturalariListele(subeId, query) {
+  const { where, p, sira } = listeSorgusu(subeId, query);
+  return db
     .prepare(
       `SELECT id, kaynak, klasorden, okuyan, durum, mal_kabul_id, siparis_id, belge_tipi, tedarikci_ad, fatura_no, tarih, vade_tarihi, kdv_haric, kdv, toplam, para_birimi, sayfa_sayisi, olusturma,
               (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id) AS kalem_sayisi,
               (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id AND k.ilac_kaynak = 'hafiza') AS hafiza_kalem
-       FROM faturalar WHERE ${where} ORDER BY ${sira} LIMIT ${limitOku(req)}`
+       FROM faturalar WHERE ${where} ORDER BY ${sira} LIMIT ${limitOku(query.limit)}`
     )
     .all(...p);
-  res.json(satirlar);
+}
+
+router.get('/', (req, res) => {
+  res.json(faturalariListele(req.user.sube_id, req.query));
 });
 
 // Ozet kartlari (suzgece gore) ve suzgec secenekleri. Liste 500 satirla sinirli; toplamlar sinirsiz hesaplanir.
 router.get('/ozet', (req, res) => {
-  const { where, p } = listeSorgusu(req);
+  const { where, p } = listeSorgusu(req.user.sube_id, req.query);
   const o = db.prepare(
     `SELECT COUNT(*) AS adet, ROUND(COALESCE(SUM(${ISARET} * toplam), 0), 2) AS toplam, ROUND(COALESCE(SUM(${ISARET} * kdv), 0), 2) AS kdv,
             ROUND(COALESCE(SUM(${ISARET} * kdv_haric), 0), 2) AS kdv_haric,
@@ -471,7 +474,7 @@ router.get('/ozet', (req, res) => {
   const bas = tekDeger(req.query.bas);
   const bit = tekDeger(req.query.bit);
   if (GUN_RE.test(bas) || GUN_RE.test(bit)) {
-    const tarihsiz = listeSorgusu({ user: req.user, query: { ...req.query, bas: '', bit: '' } });
+    const tarihsiz = listeSorgusu(req.user.sube_id, { ...req.query, bas: '', bit: '' });
     const b = GUN_RE.test(bas) ? bas : '0000-01-01';
     const e = GUN_RE.test(bit) ? bit : '9999-12-31';
     aralikDisi = db
@@ -623,7 +626,7 @@ const KALEM_DAHIL = (k) => (k.tutar !== null ? Math.round(((k.tutar || 0) + (k.k
 const DURUM_ADI = { bekliyor: 'Elle girilecek', okunuyor: 'Okunuyor', okundu: 'Okundu', kontrol: 'Kontrol et', hata: 'Okunamadı', onaylandi: 'Onaylandı' };
 const KAYNAK_ADI = { foto: 'Fotoğraf', xml: 'e-Fatura', elle: 'Elle' };
 function disaAktarimVerisi(req) {
-  const { where, p, sira } = listeSorgusu(req);
+  const { where, p, sira } = listeSorgusu(req.user.sube_id, req.query);
   const faturalar = db.prepare(`SELECT * FROM faturalar WHERE ${where} ORDER BY ${sira}`).all(...p);
   const kalemSorgu = db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira');
   const ozet = [];
@@ -987,3 +990,4 @@ module.exports = router;
 module.exports.xmlIceriAl = xmlIceriAl;
 module.exports.yaridaKalanlariKapat = yaridaKalanlariKapat;
 module.exports.depoKarsilastirma = depoKarsilastirma;
+module.exports.faturalariListele = faturalariListele;

@@ -72,8 +72,7 @@ router.get('/stok-yeterlilik', (req, res) => {
   res.json(stokYeterlilik(req.user.sube_id));
 });
 
-router.get('/', (req, res) => {
-  const { durum, tedarikci_id } = req.query;
+function siparisleriListele(subeId, { durum, tedarikci_id, acik = false, limit } = {}) {
   let sql = `
     SELECT sp.*, t.firma_adi AS tedarikci_adi, u.ad_soyad AS olusturan,
            (SELECT COUNT(*) FROM siparis_kalemleri WHERE siparis_id = sp.id) AS kalem_sayisi
@@ -82,7 +81,8 @@ router.get('/', (req, res) => {
     LEFT JOIN kullanicilar u ON u.id = sp.kullanici_id
     WHERE sp.sube_id = ?
   `;
-  const params = [req.user.rol === 'admin' && req.query.sube_id ? Number(req.query.sube_id) : req.user.sube_id];
+  const params = [subeId];
+  if (acik) sql += " AND sp.durum IN ('beklemede', 'gonderildi', 'kismi_teslim')";
   if (durum) {
     sql += ' AND sp.durum = ?';
     params.push(durum);
@@ -92,7 +92,17 @@ router.get('/', (req, res) => {
     params.push(Number(tedarikci_id));
   }
   sql += ' ORDER BY sp.olusturma_tarihi DESC';
-  res.json(db.prepare(sql).all(...params));
+  if (limit) {
+    sql += ' LIMIT ?';
+    params.push(limit);
+  }
+  return db.prepare(sql).all(...params);
+}
+
+router.get('/', (req, res) => {
+  const { durum, tedarikci_id, sube_id } = req.query;
+  const subeId = req.user.rol === 'admin' && sube_id ? Number(sube_id) : req.user.sube_id;
+  res.json(siparisleriListele(subeId, { durum, tedarikci_id }));
 });
 
 // Tedarikciye gonderilecek siparisin baslik ve kalemleri (PDF, CSV ve e-posta ortak)
@@ -330,6 +340,35 @@ router.get('/:id', (req, res) => {
   res.json({ ...siparis, kalemler });
 });
 
+function kalemEkle(siparisId, { ilac, adet, fiyat }) {
+  return db.prepare(
+    `INSERT INTO siparis_kalemleri (siparis_id, ilac_id, ilac_adi, istenen_adet, tahmini_birim_fiyat)
+     VALUES (?, ?, ?, ?, ?)`
+  ).run(siparisId, ilac.id, ilac.ad, adet, fiyat);
+}
+
+function taslakKalemiHazirla(subeId, siparisId, girdi) {
+  const siparis = db.prepare('SELECT id, durum FROM siparisler WHERE id = ? AND sube_id = ?').get(siparisId, subeId);
+  if (!siparis) return { kod: 404, hata: 'Sipariş bulunamadı' };
+  if (siparis.durum !== 'beklemede') return { kod: 409, hata: 'Yalnızca beklemedeki sipariş taslağına ürün eklenebilir' };
+  const hazir = kalemleriHazirla([girdi]);
+  if (hazir.hata) return hazir;
+  const [kalem] = hazir.liste;
+  const mevcut = db.prepare(`SELECT id, istenen_adet, tahmini_birim_fiyat, SUM(istenen_adet) OVER () AS toplam
+    FROM siparis_kalemleri WHERE siparis_id = ? AND ilac_id = ? ORDER BY id LIMIT 1`).get(siparisId, kalem.ilac.id);
+  const once = { siparis_id: siparisId, ilac_id: kalem.ilac.id, urun: kalem.ilac.ad,
+    adet: mevcut?.toplam ?? 0, birim_fiyat: mevcut?.tahmini_birim_fiyat ?? kalem.fiyat };
+  const sonra = { ...once, adet: once.adet + kalem.adet };
+  if (sonra.adet > URUN_SINIRLARI.EN_BUYUK_ADET) return { kod: 400, hata: 'Sipariş adedi üst sınırı aşılıyor' };
+  return { once, sonra, kalemId: mevcut?.id, kalem };
+}
+
+function taslakKalemiEkle({ kalemId, kalem, sonra }) {
+  if (kalemId) db.prepare('UPDATE siparis_kalemleri SET istenen_adet = istenen_adet + ? WHERE id = ?').run(kalem.adet, kalemId);
+  else kalemEkle(sonra.siparis_id, kalem);
+  return sonra;
+}
+
 router.post('/', (req, res) => {
   const { tedarikci_id, kalemler } = req.body;
   if (!tedarikci_id) return res.status(400).json({ error: 'Tedarikçi seçimi zorunludur' });
@@ -350,13 +389,7 @@ router.post('/', (req, res) => {
       .run(tedarikci.id, req.user.sube_id, req.user.id, not.not);
     const siparisId = info.lastInsertRowid;
 
-    const insertKalem = db.prepare(
-      `INSERT INTO siparis_kalemleri (siparis_id, ilac_id, ilac_adi, istenen_adet, tahmini_birim_fiyat)
-       VALUES (?, ?, ?, ?, ?)`
-    );
-    for (const { ilac, adet, fiyat } of hazirlanmis) {
-      insertKalem.run(siparisId, ilac.id, ilac.ad, adet, fiyat);
-    }
+    for (const kalem of hazirlanmis) kalemEkle(siparisId, kalem);
     db.exec('COMMIT');
 
     const siparis = db.prepare('SELECT * FROM siparisler WHERE id = ?').get(siparisId);
@@ -450,3 +483,6 @@ router.delete('/:id', (req, res) => {
 
 module.exports = router;
 module.exports.siparisOnerisi = siparisOnerisi;
+module.exports.siparisleriListele = siparisleriListele;
+module.exports.taslakKalemiHazirla = taslakKalemiHazirla;
+module.exports.taslakKalemiEkle = taslakKalemiEkle;
