@@ -1172,3 +1172,6 @@ th.num .fa-sirala { text-align: right; width: 100%; }
 
 /* Telefon eslestirme penceresi: telefondaki kodla karsilastirilan buyuk kod */
 .eslesme-pc-kod { font-size: 34px; font-weight: 800; letter-spacing: 4px; margin: 6px 0 10px; font-variant-numeric: tabular-nums; }
+
+/* Ay secici (SGK donem sayfalari): butun satiri kaplamasin */
+.ay-secici { max-width: 240px; }

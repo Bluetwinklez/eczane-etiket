@@ -5,6 +5,17 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.30]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Bildirim merkezinde alış faturası uyarıları** (yönetici ve eczacı; tıklayınca Alış Faturaları açılır):
+  - Okunamayan fatura (kırmızı).
+  - Onay bekleyen fatura: okunmuş ya da girilmiş, henüz kontrol edilip onaylanmamış.
+  - Stoğa alınmamış fatura: 2 günden uzun süredir onaylı ama stoğa girmemiş. İade faturaları sayılmaz.
+  - Telefonda İngilizce çevirileri de var.
+- **SGK Dönem Kapanışı ve SGK Mali Kalemler:** ay seçici artık bütün satırı kaplamıyor (240 piksel). Dönem durumu rozeti, tanımlı olmayan bir renk sınıfı yerine gri rozetle görünüyor.
+
 ## [1.14.29]
 
 Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.

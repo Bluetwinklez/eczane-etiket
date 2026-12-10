@@ -198,6 +198,34 @@ function bildirimOgeleri(user) {
   });
 
   if (yonetici) {
+    // Alis faturalari: okunamayan, onay bekleyen ve onaylanip stoga alinmayan faturalar gozden kacmasin
+    ekle({
+      kod: 'fatura_okunamadi',
+      baslik: 'Okunamayan alış faturası',
+      aciklama: 'Fotoğraf ya da dosya okunamadı; yeniden okutun ya da elle girin',
+      sayi: sayi("SELECT COUNT(*) AS c FROM faturalar WHERE sube_id = ? AND durum = 'hata'", sube),
+      seviye: 'danger',
+      link: '#faturalar'
+    });
+    ekle({
+      kod: 'fatura_onay_bekliyor',
+      baslik: 'Onay bekleyen alış faturası',
+      aciklama: 'Okunan ya da girilen, henüz kontrol edilip onaylanmamış faturalar',
+      sayi: sayi("SELECT COUNT(*) AS c FROM faturalar WHERE sube_id = ? AND durum IN ('okundu', 'kontrol', 'bekliyor') AND mal_kabul_id IS NULL", sube),
+      seviye: 'warn',
+      link: '#faturalar'
+    });
+    ekle({
+      kod: 'fatura_stoga_alinmadi',
+      baslik: 'Stoğa alınmamış fatura',
+      aciklama: '2 günden uzun süredir onaylı ama stoğa alınmamış alış faturaları',
+      sayi: sayi(
+        "SELECT COUNT(*) AS c FROM faturalar WHERE sube_id = ? AND durum = 'onaylandi' AND mal_kabul_id IS NULL AND COALESCE(belge_tipi, 'alis') != 'iade' AND guncelleme < datetime('now', '-2 days')",
+        sube
+      ),
+      seviye: 'warn',
+      link: '#faturalar'
+    });
     // Vadesi gecmis veya 7 gun icinde dolacak tedarikci faturalari
     const sinir = yerelGun(7);
     let gecikmis = 0;
