@@ -995,7 +995,8 @@
         <div id="ek-sonuc"></div>
       </div>`;
     const sonuc = container.querySelector('#ek-sonuc');
-    const tablo = (baslik, satirlar, sutunlar) => satirlar.length ? `<h4>${baslik} (${satirlar.length})</h4><div class="table-wrap"><table><thead><tr>${sutunlar.map(([e, , n]) => `<th class="${n || ''}">${e}</th>`).join('')}</tr></thead><tbody>${satirlar.map((x) => `<tr>${sutunlar.map(([, f, n]) => `<td class="${n || ''}">${f(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+    // Telefonda satirlar alt alta kart olur (style.css .ek-tablo); data-et sutun adini etiket olarak verir
+    const tablo = (baslik, satirlar, sutunlar) => satirlar.length ? `<h4>${baslik} (${satirlar.length})</h4><div class="table-wrap"><table class="ek-tablo"><thead><tr>${sutunlar.map(([e, , n]) => `<th class="${n || ''}">${e}</th>`).join('')}</tr></thead><tbody>${satirlar.map((x) => `<tr>${sutunlar.map(([e, f, n]) => `<td class="${n || ''}" data-et="${UI.esc(e)}">${f(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
     container.querySelector('#ek-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const dosya = container.querySelector('#ek-dosya').files[0];

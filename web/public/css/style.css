@@ -1175,3 +1175,15 @@ th.num .fa-sirala { text-align: right; width: 100%; }
 
 /* Ay secici (SGK donem sayfalari): butun satiri kaplamasin */
 .ay-secici { max-width: 240px; }
+
+/* Ekstre karsilastirma tablolari: telefonda satirlar alt alta kart olur, hicbir sutun (Elle gir dugmesi dahil) disarida kalmaz */
+@media (max-width: 640px) {
+  .ek-tablo, .ek-tablo tbody, .ek-tablo tr, .ek-tablo td { display: block; width: 100%; box-sizing: border-box; }
+  .ek-tablo thead { display: none; }
+  .ek-tablo tr { border: 1px solid var(--border-soft, #e5e7eb); border-radius: 10px; margin-bottom: 8px; padding: 6px 10px; }
+  .ek-tablo td { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 0; padding: 4px 0; text-align: right; }
+  .ek-tablo td::before { content: attr(data-et); color: var(--text-muted, #64748b); font-size: 12px; text-align: left; }
+  .ek-tablo td:empty { display: none; }
+  .ek-tablo td[data-et=""] { justify-content: flex-end; }
+  .ek-tablo td[data-et=""]::before { content: none; }
+}

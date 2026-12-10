@@ -33,3 +33,26 @@ test('depo ekstresi faturalarla karsilastirilir', async ({ page, eczam }) => {
   expect({ ...yeni }).toEqual({ tedarikci_ad: 'Ekstre Ecza Deposu', tarih: '2025-06-05', toplam: 99.9, durum: 'bekliyor' });
   expect(hatalar).toEqual([]);
 });
+
+test('ekstre karsilastirma sonucu telefonda kart olur: Elle gir dugmesi ve tutarlar ekranin icinde', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  vt.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam) VALUES (1, 'elle', 'okundu', 'Dar Ekran Deposu', 'DE-1', '2025-06-09', 410)").run();
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator('[data-fa-sekme="ekstre"]').click();
+  await page.locator('#ek-ted').selectOption('Dar Ekran Deposu');
+  const metin = 'Tarih;Belge No;Açıklama;Borç;Alacak\n05.06.2025;UZUN-BELGE-NUMARASI-2025-000012777;Satış faturası;999,90;\n09.06.2025;DE-1;Satış faturası;400,00;\n';
+  await page.locator('#ek-dosya').setInputFiles({ name: 'ekstre.csv', mimeType: 'text/csv', buffer: Buffer.from(metin, 'utf8') });
+  await page.locator('#ek-form button[type=submit]').click();
+  const dugme = page.locator('[data-ek-elle]').first();
+  await expect(dugme).toBeVisible();
+  const kutu = await dugme.boundingBox();
+  expect(kutu.x).toBeGreaterThanOrEqual(0);
+  expect(kutu.x + kutu.width).toBeLessThanOrEqual(390);
+  // Tutar sutunu da gorunur: "Ekstrede" ve "Faturada" degerleri ekran icinde
+  const farkli = page.locator('.ek-tablo td[data-et="Ekstrede"]').first();
+  await expect(farkli).toBeVisible();
+  const f = await farkli.boundingBox();
+  expect(f.x + f.width).toBeLessThanOrEqual(390);
+});
