@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.35]
+
+- **Etiket programı:** 1366×768 dizüstü ekranlarda "Son Yazdırılanlar" listesi artık görünür.
+  - Önceden canlı önizleme sabit 13 satır yer kaplıyordu ve listede yalnızca başlık kalıyordu.
+  - Önizleme artık ekranın boyuna göre küçülüyor (en az 5 satır), listede en az 4 kayıt görünüyor.
+  - Büyük ekranda değişiklik yok. Etiketin tamamı yine "Büyüt" ile görülebilir.
+
 ## [1.14.34]
 
 Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.

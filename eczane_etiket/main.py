@@ -13,6 +13,7 @@ import tempfile
 import tkinter as tk
 import uuid
 from tkinter import filedialog, messagebox, simpledialog, ttk
+import tkinter.font as tkfont
 from typing import Optional
 
 from . import (
@@ -858,6 +859,28 @@ class App(tk.Tk):
         ).pack(side="right")
         self.history_count_label = ttk.Label(hist_btn_bar, text="", style="Muted.TLabel")
         self.history_count_label.pack(side="right", padx=(0, 8))
+        # Kısa ekranda (1366x768 dizüstü) sabit 13 satırlık önizleme bütün yeri alıyor, "Son Yazdırılanlar"
+        # listesinde tek satır bile görünmüyordu: önizleme yüksekliği sağ sütunun boyuna göre ayarlanır
+        self._preview_column = parent
+        parent.bind("<Configure>", self._fit_preview_height, add="+")
+
+    PREVIEW_MAX_LINES = 13
+    PREVIEW_MIN_LINES = 5
+    HISTORY_MIN_PX = 230  # arama + başlık + ~4 satır + düğmeler
+
+    def _fit_preview_height(self, event=None):
+        try:
+            column_h = self._preview_column.winfo_height()
+            line_px = max(12, tkfont.Font(font=self.preview_text.cget("font")).metrics("linespace"))
+        except (tk.TclError, AttributeError):
+            return
+        if column_h < 50:
+            return
+        chrome_px = 110  # önizleme kartının başlığı, kenar boşlukları ve düğme satırı
+        lines = (column_h - self.HISTORY_MIN_PX - chrome_px) // line_px
+        lines = max(self.PREVIEW_MIN_LINES, min(self.PREVIEW_MAX_LINES, lines))
+        if int(self.preview_text.cget("height")) != lines:
+            self.preview_text.configure(height=lines)
 
     def _configure_preview_tags(self, widget):
         widget.tag_configure("banner", background=theme.LABEL_PAPER["banner"], foreground=theme.LABEL_PAPER["banner_text"], justify="center", font=(theme.FONT_FAMILY, 8, "bold"), spacing1=2, spacing3=2)
