@@ -59,7 +59,8 @@ function islemKaydiMiddleware(req, res, next) {
   const kullaniciBul = db.prepare('SELECT id, kullanici_adi, sube_id FROM kullanicilar WHERE id = ?');
   const yol = req.originalUrl;
   // Detay, route govdeyi degistirmeden once alinir.
-  const detay = detayOzetle(yol, req.body);
+  const asistanAraci = /^\/api\/asistan\/(calistir|onayla)\/?(?:\?|$)/i.test(yol);
+  const detay = asistanAraci ? null : detayOzetle(yol, req.body);
   const girisDenemesiKullanici = yol.startsWith('/api/auth/login') && req.body && typeof req.body.kullanici_adi === 'string' ? req.body.kullanici_adi.slice(0, 100) : null;
   // Cikis istegi oturumu yok eder; kullaniciyi istek basinda yakala.
   const baslangicKullaniciId = req.session ? req.session.userId : null;
@@ -79,7 +80,7 @@ function islemKaydiMiddleware(req, res, next) {
         kaynak,
         kayitId,
         res.statusCode,
-        detay,
+        res.locals.asistanOnayi ? JSON.stringify({ arac: res.locals.asistanOnayi, kaynak: 'asistan aracıyla, kullanıcı onayıyla' }) : detay,
         req.ip
       );
     } catch (err) {

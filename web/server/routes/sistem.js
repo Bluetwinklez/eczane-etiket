@@ -51,21 +51,27 @@ router.delete('/duyurular/:id', requireRole('admin', 'eczaci'), (req, res) => {
 });
 
 // ---- Sistem durumu (yonetici) ----
-router.get('/olcum', requireRole('admin'), (req, res) => {
-  const { rss, heapUsed } = process.memoryUsage();
+function veritabaniBoyutu() {
   const sayfa = db.prepare('PRAGMA page_count').get().page_count;
   const boyut = db.prepare('PRAGMA page_size').get().page_size;
+  return sayfa * boyut;
+}
+
+function sistemSagligi() {
+  return { surum: paket.version, calisma_suresi_sn: Math.floor(process.uptime()), veritabani_boyutu_bayt: veritabaniBoyutu() };
+}
+
+router.get('/olcum', requireRole('admin'), (req, res) => {
+  const { rss, heapUsed } = process.memoryUsage();
   res.set('Cache-Control', 'no-store').json({
     calismaSuresiSn: Math.floor(process.uptime()),
     bellek: { rss, heapUsed },
-    veritabaniBoyutu: sayfa * boyut,
+    veritabaniBoyutu: veritabaniBoyutu(),
     ...req.app.locals.olcum.ozet()
   });
 });
 
 router.get('/durum', requireRole('admin'), (req, res) => {
-  const sayfa = db.prepare('PRAGMA page_count').get().page_count;
-  const boyut = db.prepare('PRAGMA page_size').get().page_size;
   const tablolar = TABLO_SIRASI.map((t) => ({ tablo: t, kayit: db.prepare(`SELECT COUNT(*) AS c FROM ${t}`).get().c }))
     .sort((a, b) => b.kayit - a.kayit);
   let yedekler;
@@ -83,7 +89,7 @@ router.get('/durum', requireRole('admin'), (req, res) => {
     sunucu_saati: new Date().toISOString(),
     veritabani: {
       yol: process.env.ECZANEM_DB_PATH === ':memory:' ? 'bellek' : path.basename(process.env.ECZANEM_DB_PATH || 'eczane.db'),
-      boyut_bayt: sayfa * boyut,
+      boyut_bayt: veritabaniBoyutu(),
       toplam_kayit: tablolar.reduce((t, x) => t + x.kayit, 0)
     },
     tablolar,
@@ -184,3 +190,4 @@ router.get('/guncelleme', requireRole('admin', 'eczaci'), async (req, res) => {
 });
 
 module.exports = router;
+module.exports.sistemSagligi = sistemSagligi;

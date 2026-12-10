@@ -5,6 +5,17 @@ const { db } = require('../db');
 const { musteriBakiyesi, cariHareketEkle, yuvarla } = require('../cari');
 const { requireRole } = require('../auth');
 const OP = require('../odemePlani');
+const BAKIYE_SQL = "ROUND(SUM(CASE WHEN c.tip = 'borc' THEN c.tutar ELSE -c.tutar END), 2)";
+
+function veresiyeToplami(subeId) {
+  const { toplam } = db.prepare(`
+    SELECT COALESCE(SUM(bakiye), 0) AS toplam FROM (
+      SELECT ${BAKIYE_SQL} AS bakiye FROM cari_hareketler c
+      WHERE c.sube_id = ? GROUP BY c.musteri_id HAVING bakiye > 0
+    )
+  `).get(subeId);
+  return { toplam_alacak: yuvarla(toplam) };
+}
 
 const router = express.Router();
 const yonetim = requireRole('admin', 'eczaci');
@@ -15,7 +26,7 @@ router.get('/', (req, res) => {
   const rows = db
     .prepare(
       `SELECT m.id, m.ad_soyad, m.telefon, m.veresiye_limiti,
-              ROUND(SUM(CASE WHEN c.tip = 'borc' THEN c.tutar ELSE -c.tutar END), 2) AS bakiye,
+              ${BAKIYE_SQL} AS bakiye,
               MAX(c.tarih) AS son_hareket,
               MAX(CASE WHEN c.tip = 'tahsilat' THEN c.tarih END) AS son_tahsilat,
               MIN(CASE WHEN c.tip = 'borc' THEN c.tarih END) AS ilk_borc
@@ -198,3 +209,4 @@ router.post('/:musteriId/tahsilat', (req, res) => {
 });
 
 module.exports = router;
+module.exports.veresiyeToplami = veresiyeToplami;

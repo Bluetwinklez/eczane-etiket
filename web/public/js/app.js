@@ -705,6 +705,7 @@ async function init() {
   document.getElementById('logout-btn').insertAdjacentHTML('afterbegin', Ikon.svg('cikis') + ' ');
 
   document.getElementById('cp-ac-btn').addEventListener('click', () => CommandPalette.ac());
+  document.getElementById('ez-top-search')?.addEventListener('click', () => CommandPalette.ac());
 
   document.getElementById('sifre-btn').addEventListener('click', () => {
     menuKapat();

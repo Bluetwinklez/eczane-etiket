@@ -11,7 +11,7 @@ const OpenAI = require('openai');
 const { betaTool } = require('@anthropic-ai/sdk/helpers/beta/json-schema');
 const { db } = require('./db');
 const { oneriler, rolIcinSuz, maliyetGorebilirMi } = require('./oneriler');
-const { sqlSaatFarki, yerelSimdi } = require('./zaman');
+const { sqlSaatFarki, yerelGun } = require('./zaman');
 const { mesajlariGizle } = require('./kisiselVeriMaske');
 const { anahtarBilgisi } = require('./asistanAnahtar');
 
@@ -39,7 +39,6 @@ Yanıt biçimi:
 - Markdown başlık ve tablo kullanma; gerekirse "- " ile basit madde kullan.`;
 
 const yuvarla = (n) => Math.round((Number(n) || 0) * 100) / 100;
-const bugunStr = () => yerelSimdi().toISOString().slice(0, 10);
 
 // ---- Araclar (salt okunur) ----
 function urunAra(subeId, sorgu, limit = 8) {
@@ -59,7 +58,7 @@ function urunAra(subeId, sorgu, limit = 8) {
 
 function satisOzeti(subeId, gun) {
   const fark = sqlSaatFarki();
-  const bugun = bugunStr();
+  const bugun = yerelGun();
   const aralik = `-${Math.max(0, gun - 1)} days`;
   const toplam = db
     .prepare(

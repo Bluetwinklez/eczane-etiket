@@ -5,8 +5,76 @@ const { asistanEtkinMi, asistanaSor, mesajlariHazirla } = require('../asistan');
 const { SAGLAYICILAR, MODEL_BICIMI, anahtarBilgisi, anahtarKaydet, anahtarSil, bicimUygunMu, anahtarIzi, openaiModelSec } = require('../asistanAnahtar');
 const { requireRole } = require('../auth');
 const { demoAcikMi } = require('../demo');
+const { baseDb, dbContext } = require('../db');
+const { aracAkisiOlustur } = require('../asistan/aracAkisi');
+const { etiketKuyrugu, etiketKuyruguTemizle } = require('../asistan/aracKaydi');
 
 const router = express.Router();
+const aracAkislari = new WeakMap();
+
+function aracRotasi(islev, json = false) {
+  return (req, res, next) => {
+    // SameSite oturumuna ek olarak yazan uçlar yalnızca yerel JSON kabul eder.
+    if (json && !req.is('application/json')) {
+      return res.status(415).json({ error: 'JSON istek gerekli' });
+    }
+    const origin = req.get('Origin');
+    const kaynak = req.get('Sec-Fetch-Site');
+    if ((origin && origin !== `${req.protocol}://${req.get('Host')}`) ||
+        (kaynak && !['same-origin', 'none'].includes(kaynak))) {
+      return res.status(403).json({ error: 'Yalnızca aynı kaynaktan erişilebilir' });
+    }
+    const alan = req.session.demoSpace || '';
+    const veritabani = alan ? baseDb : dbContext.getStore() || baseDb;
+    if (!aracAkislari.has(veritabani)) aracAkislari.set(veritabani, aracAkisiOlustur());
+    const akis = aracAkislari.get(veritabani);
+    const baglam = { user: req.user, alan };
+    const bekle = akis.sinirla(baglam);
+    if (bekle) return res.set('Retry-After', String(bekle)).status(429).json({ error: 'Çok fazla araç isteği. Biraz sonra tekrar deneyin.' });
+    res.set('Cache-Control', 'no-store');
+    try {
+      return islev(req, res, akis, baglam);
+    } catch (err) {
+      if ([400, 403, 404, 409].includes(err.status)) return res.status(err.status).json({ error: err.message });
+      return next(err);
+    }
+  };
+}
+
+function govdeMi(govde, alanlar) {
+  return govde && typeof govde === 'object' && !Array.isArray(govde) &&
+    Object.keys(govde).length === alanlar.length && alanlar.every((alan) => Object.hasOwn(govde, alan));
+}
+
+router.get('/araclar', aracRotasi((req, res, akis) => {
+  const { q = '' } = req.query;
+  if (typeof q !== 'string' || q.length > 120) return res.status(400).json({ error: 'Geçersiz arama' });
+  res.json({ araclar: akis.listele(req.user, q) });
+}));
+
+router.post('/calistir', aracRotasi((req, res, akis, baglam) => {
+  if (!govdeMi(req.body, ['ad', 'girdi']) || typeof req.body.ad !== 'string' || req.body.ad.length > 80) {
+    return res.status(400).json({ error: 'Araç adı ve girdi gerekli' });
+  }
+  res.json(akis.calistir(baglam, req.body.ad, req.body.girdi));
+}, true));
+
+router.post('/onayla', aracRotasi((req, res, akis, baglam) => {
+  const { onayKimligi } = req.body;
+  if (!govdeMi(req.body, ['onayKimligi']) || typeof onayKimligi !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(onayKimligi)) {
+    return res.status(400).json({ error: 'Geçersiz onay kimliği' });
+  }
+  const { ad, sonuc } = akis.onayla(baglam, onayKimligi);
+  res.locals.asistanOnayi = ad;
+  res.json({ sonuc });
+}, true));
+
+router.get('/etiket-kuyrugu', aracRotasi((req, res) => res.json(etiketKuyrugu(req.user))));
+router.delete('/etiket-kuyrugu', aracRotasi((req, res) => {
+  etiketKuyruguTemizle(req.user);
+  res.status(204).end();
+}));
 
 // Kullanici basina basit hiz siniri (maliyet ve kotuye kullanim icin): 10 dakikada 20 soru
 const PENCERE_MS = 10 * 60 * 1000;

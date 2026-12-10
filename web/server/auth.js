@@ -93,9 +93,13 @@ function requireLogin(req, res, next) {
   next();
 }
 
+function rolUygunMu(user, roller) {
+  return Boolean(user && roller.includes(user.rol));
+}
+
 function requireRole(...roller) {
   return (req, res, next) => {
-    if (!req.user || !roller.includes(req.user.rol)) {
+    if (!rolUygunMu(req.user, roller)) {
       return res.status(403).json({ error: 'Bu işlem için yetkiniz yok' });
     }
     next();
@@ -112,6 +116,7 @@ module.exports = {
   requireLogin,
   requireOturum,
   requireRole,
+  rolUygunMu,
   sifreKuraliHatasi,
   MIN_SIFRE_UZUNLUGU
 };
