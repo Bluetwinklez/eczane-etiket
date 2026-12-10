@@ -11,7 +11,7 @@ const ORTAM = Object.freeze({});
 const KIMLIK = /^[A-Za-z0-9._:-]{1,80}$/;
 const para = (t) => Math.round(t * 100);
 
-const servisler = (req) => ({ ...ORTAM, ...(process.env.NODE_ENV === 'test' ? req.app.locals.okcTestAdaptorlari : {}) });
+const servisler = (req) => process.env.ECZAM_DEMO === '1' ? {} : { ...ORTAM, ...(process.env.NODE_ENV === 'test' ? req.app.locals.okcTestAdaptorlari : {}) };
 const ayarAnahtari = (sube) => 'okc:' + sube;
 // Bozuk kayitta OKC kapali sayilir (program cokmez, yanlis cihaza fis gitmez)
 const ayar = (sube) => {
@@ -21,10 +21,17 @@ const ayar = (sube) => {
 const islemOku = (id) => db.prepare('SELECT * FROM okc_islemleri WHERE satis_id = ?').get(id);
 const izinli = (req, a) => process.env.ECZAM_DEMO !== '1' && Object.hasOwn(servisler(req), a.servis);
 
-router.get('/ayar', (req, res) => res.json({ ...ayar(req.user.sube_id), servisler: Object.keys(servisler(req)) }));
+router.get('/ayar', (req, res) => {
+  const kayit = ayar(req.user.sube_id);
+  const liste = Object.keys(servisler(req));
+  const etkin = kayit.mod === 'canli' && !izinli(req, kayit) ? { mod: 'kapali' } : kayit;
+  res.json({ ...etkin, servisler: liste, canli_destekleniyor: liste.length > 0,
+    canli_mesaj: liste.length ? '' : 'Canlı ÖKC bağlantısı henüz desteklenmiyor' });
+});
 router.put('/ayar', requireRole('admin'), (req, res) => {
   const { mod, terminal, servis } = req.body;
   if (!['kapali', 'deneme', 'canli'].includes(mod)) return res.status(400).json({ error: 'Geçersiz ÖKC modu' });
+  if (mod === 'canli' && !Object.keys(servisler(req)).length) return res.status(400).json({ error: 'Canlı ÖKC bağlantısı henüz desteklenmiyor' });
   if (mod === 'canli' && (!KIMLIK.test(String(terminal || '')) || !izinli(req, { servis }))) {
     return res.status(400).json({ error: 'Doğrulanmış ÖKC cihaz adaptörü ve terminal kimliği gerekli' });
   }

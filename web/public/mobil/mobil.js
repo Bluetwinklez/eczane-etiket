@@ -27,6 +27,26 @@
     } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
   };
 
+  const sistemTemasi = window.matchMedia?.('(prefers-color-scheme: dark)');
+  const temaAnahtari = 'eczanem-tema';
+  function mobilTemaOku() {
+    try {
+      const kayit = localStorage.getItem(temaAnahtari);
+      if (kayit === 'light' || kayit === 'dark') return kayit;
+    } catch { /* Cihaz teması kullanılır. */ }
+    return 'sistem';
+  }
+  function mobilTemaUygula() {
+    const tema = mobilTemaOku();
+    const koyu = tema === 'dark' || (tema === 'sistem' && sistemTemasi?.matches);
+    document.documentElement.setAttribute('data-theme', koyu ? 'dark' : 'light');
+    const asistan = document.body.classList.contains('ai-zemin');
+    const renk = koyu ? (asistan ? '#0f2236' : '#0c1622') : (asistan ? '#dceefc' : '#eaf3fa');
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', renk));
+  }
+  sistemTemasi?.addEventListener?.('change', mobilTemaUygula);
+  mobilTemaUygula();
+
   const IKON = {
     ev: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/>',
     grafik: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
@@ -182,6 +202,7 @@
 
   async function mobilSatis(govde, kalemler) {
     if (cevrimiciMi && navigator.onLine) return post('/api/satislar', govde);
+    if (govde.indirim_yuzdesi) throw new Error('İndirimli satış için sunucu bağlantısı gerekir.');
     if (govde.musteri_id || govde.odeme_tipi !== 'nakit' || kalemler.some((k) => k.ilac.receteli || k.ilac.recete_turu)) {
       throw new Error('Çevrimdışı satış yalnızca reçetesiz ürünlerle, müşteri seçilmeden ve nakit olarak kuyruğa alınabilir.');
     }
@@ -405,14 +426,8 @@
     return saat < 6 ? 'İyi geceler' : saat < 12 ? 'Günaydın' : saat < 18 ? 'İyi günler' : 'İyi akşamlar';
   }
   function cerceve(baslik, aktif, icerik, { geri = false, selam = false } = {}) {
-    // Durum cubugu rengi: acik/koyu temaya gore (index.html'deki media'li meta etiketleri)
-    const koyu = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
-      const buKoyu = (m.getAttribute('media') || '').includes('dark');
-      m.setAttribute('content', buKoyu ? (aktif === 'asistan' ? '#0f2236' : '#0c1622') : aktif === 'asistan' ? '#dceefc' : '#eaf3fa');
-    });
-    void koyu;
     document.body.classList.toggle('ai-zemin', aktif === 'asistan');
+    mobilTemaUygula();
     const kisi = oturum.kullanici || {};
     const avatar = `<a class="yuvarlak avatar" href="#/profil" aria-label="Profil">${esc(baslar(kisi.ad_soyad))}</a>`;
     uyg.innerHTML = `
@@ -1804,6 +1819,9 @@
       <div style="display:grid;gap:12px">
         ${bekleyen.length ? '<button class="hap" id="p-gonder">Bekleyenleri şimdi gönder</button><button class="hap" id="p-bekleyen">Bekleyen kayıtları incele</button>' : ''}
         <div class="cipler" role="group" aria-label="Dil"><button class="hap ${window.EczamDil && EczamDil.dil === 'tr' ? 'secili' : ''}" data-dil="tr">Türkçe</button><button class="hap ${window.EczamDil && EczamDil.dil === 'en' ? 'secili' : ''}" data-dil="en">English</button></div>
+        <label>Tema<select id="p-tema" class="alan">
+          <option value="sistem">Cihaz teması</option><option value="light">Aydınlık</option><option value="dark">Karanlık</option>
+        </select></label>
         <a class="hap" style="text-align:center;text-decoration:none" href="/gizlilik.html">Gizlilik politikası</a>
         <button class="hap" id="p-sifre">Şifremi değiştir</button>
         ${(window.Capacitor?.getPlatform?.() === 'android' || /Ecza(nem|m)App\//.test(navigator.userAgent)) ? '<button class="hap" id="p-sunucu">Sunucuyu değiştir</button>' : ''}
@@ -1814,6 +1832,13 @@
     );
     pushProfili($('#p-push')).catch(() => {});
     uyg.querySelectorAll('[data-dil]').forEach((b) => (b.onclick = () => window.EczamDil && EczamDil.ayarla(b.dataset.dil)));
+    const temaSecimi = $('#p-tema');
+    temaSecimi.value = mobilTemaOku();
+    temaSecimi.onchange = () => {
+      try { localStorage.setItem(temaAnahtari, temaSecimi.value); }
+      catch { toast('Tema tercihi kaydedilemedi'); }
+      mobilTemaUygula();
+    };
     const g = $('#p-gonder');
     if (g) g.onclick = async () => { await kuyruguBosalt(); profilEkrani(); };
     const incele = $('#p-bekleyen');

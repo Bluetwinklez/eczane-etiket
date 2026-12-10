@@ -19,10 +19,13 @@ import subprocess
 from dataclasses import dataclass
 from typing import Optional
 
+from PIL import Image
+
 from reportlab.graphics import renderPDF
 from reportlab.graphics.barcode.qr import QrCodeWidget
 from reportlab.graphics.shapes import Drawing
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.utils import ImageReader
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -263,7 +266,19 @@ def drug_header(drug_name: str, package_info: str = "", parens: bool = False) ->
     return f"{name} ({package})" if parens else f"{name} {package}".strip()
 
 
-def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: float, profile: dict, entry: LabelEntry) -> None:
+def load_profile_logo(profile: dict) -> Optional[Image.Image]:
+    yol = profile.get("logo_path")
+    if not isinstance(yol, str) or not yol:
+        return None
+    try:
+        with Image.open(yol) as kaynak:
+            kaynak.thumbnail((384, 384))
+            return kaynak.convert("RGBA")
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return None
+
+
+def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: float, profile: dict, entry: LabelEntry, logo=None) -> None:
     """(ox, oy) sol-alt köşe olacak şekilde w x h boyutundaki alana tek bir etiket çizer."""
     pad = 1.5 * mm
     cursor_y = oy + h - pad
@@ -475,8 +490,17 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
 
     # Alt koyu bant: SADECE eczane adı + telefon numarası (Eczanem yok, personel yok)
     footer_text = format_label_footer(profile)
+    footer_x, footer_w = ox + pad, w - pad * 2
+    footer_y = oy + pad * 0.5
+    if logo is not None:
+        oran = min(footer_w * 0.2 / logo.width, footer_h / logo.height)
+        logo_w, logo_h = logo.width * oran, logo.height * oran
+        c.drawImage(ImageReader(logo), footer_x, footer_y + (footer_h - logo_h) / 2, logo_w, logo_h, mask="auto")
+        ayrilan = logo_w + pad
+        footer_x += ayrilan
+        footer_w -= ayrilan
     if footer_text:
-        _draw_banner(c, ox + pad, oy + pad * 0.5, w - pad * 2, footer_h, footer_text, 5.2)
+        _draw_banner(c, footer_x, footer_y, footer_w, footer_h, footer_text, 5.2)
 
 
 def format_label_footer(profile: dict) -> str:
@@ -553,8 +577,9 @@ def build_label_pdf(profile: dict, entries: list, output_path: str) -> str:
 def _build_thermal_pdf(profile: dict, entries: list, output_path: str, size_mm: tuple) -> None:
     w, h = size_mm[0] * mm, size_mm[1] * mm
     c = canvas.Canvas(output_path, pagesize=(w, h))
+    logo = load_profile_logo(profile)
     for entry in entries:
-        _draw_single_label(c, 0, 0, w, h, profile, entry)
+        _draw_single_label(c, 0, 0, w, h, profile, entry, logo)
         c.showPage()
     c.save()
 
@@ -575,6 +600,7 @@ def _build_a4_grid_pdf(profile: dict, entries: list, output_path: str) -> None:
     # genişliğe göre küçültüp sarmalıyor), böylece hiçbir zaman QR ile üst
     # üste binmez.
     qr_enabled = bool(profile.get("qr_enabled"))
+    logo = load_profile_logo(profile)
     qr_col = QR_COLUMN_WIDTH if qr_enabled else 0
     text_w = cell_w - 4 * mm - qr_col
 
@@ -590,7 +616,7 @@ def _build_a4_grid_pdf(profile: dict, entries: list, output_path: str) -> None:
         # İçerik hücrenin ÜSTÜNE hizalanır (sabit yükseklik) — hücre daha uzun
         # olsa bile etiket gereksiz uzamaz, altında boş kesim payı kalır.
         oy = cell_top - 2 * mm - content_h
-        _draw_single_label(c, ox + 2 * mm, oy, text_w, content_h, profile, entry)
+        _draw_single_label(c, ox + 2 * mm, oy, text_w, content_h, profile, entry, logo)
         if qr_enabled:
             payload = _qr_payload(entry)
             qr_size = min(QR_MAX_SIZE, content_h - 4 * mm, qr_col - 4 * mm)

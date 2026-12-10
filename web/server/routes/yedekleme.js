@@ -1,5 +1,6 @@
 const express = require('express');
-const { YedekHatasi, yedekDogrula, geriYukle, yedekVerisi, otomatikYedekAl, otomatikYedekleriListele, yedekDosyaYolu } = require('../yedek');
+const { YedekHatasi, yedekDogrula, geriYukle, yedekVerisi, otomatikYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu } = require('../yedek');
+const { tutarOku } = require('../girdi');
 const B = require('../bulutYedek');
 const path = require('path');
 const fs = require('fs');
@@ -23,6 +24,8 @@ router.get('/export', (req, res) => {
 router.get('/otomatik', (req, res) => {
   res.json(otomatikYedekleriListele());
 });
+
+router.get('/otomatik/ayar', (req, res) => res.json(otomatikYedekAyari()));
 
 router.post('/otomatik/simdi', (req, res) => {
   res.status(201).json(otomatikYedekAl({ zorla: true }));
@@ -125,17 +128,19 @@ router.put('/bulut', (req, res) => {
     yeni.sifre = b.sifre;
   }
   if ('sakla' in b) {
-    const n = Number(b.sakla);
-    if (!Number.isInteger(n) || n < 1 || n > 365) return res.status(400).json({ error: 'Saklanacak yedek sayısı 1-365 olmalı' });
+    const n = tutarOku(b.sakla);
+    if (!Number.isInteger(n) || n < 1 || n > 3650) return res.status(400).json({ error: 'Saklanacak yedek sayısı 1-3650 olmalı' });
     yeni.sakla = n;
   }
-  if ('aktif' in b) yeni.aktif = Boolean(b.aktif);
-  const a = B.ayarlariYaz(yeni);
+  if ('aktif' in b) {
+    if (typeof b.aktif !== 'boolean') return res.status(400).json({ error: 'Bulut yedeği seçimi açık ya da kapalı olmalı' });
+    yeni.aktif = b.aktif;
+  }
+  const a = { ...B.ayarlar(), ...yeni };
   if (a.aktif && !a.klasor) {
-    B.ayarlariYaz({ aktif: false });
     return res.status(400).json({ error: 'Önce bulut klasörünü seçin' });
   }
-  res.json(B.disaAcik(a));
+  res.json(B.disaAcik(B.ayarlariYaz(yeni)));
 });
 
 module.exports = router;

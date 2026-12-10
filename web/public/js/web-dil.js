@@ -2,6 +2,7 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Canlı depo faturası bağlantısı henüz desteklenmiyor.": "Live supplier invoice connections are not supported yet.",
     "işlem tamamlandı, sayfaya dönünce sonucu görürsünüz": "task finished; open the page to see the result",
     "Yerel yedek şifrelemesi açık": "Local backup encryption is enabled",
     "Yerel yedek şifrelemesi kapalı. Sunucuda ECZAM_YEDEK_SIFRESI tanımlayın.": "Local backup encryption is disabled. Set ECZAM_YEDEK_SIFRESI on the server.",
@@ -663,7 +664,8 @@ const WebDil = (() => {
 
   let dil = 'tr';
   try {
-    if (localStorage.getItem(ANAHTAR) === 'en') dil = 'en';
+    const kayit = localStorage.getItem(ANAHTAR);
+    if (kayit === 'en' || (kayit !== 'tr' && localStorage.getItem('eczanem:dil') === 'en')) dil = 'en';
   } catch {
     // Saklama kapaliysa varsayilan dil kullanilir.
   }

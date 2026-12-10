@@ -105,12 +105,54 @@ const TABLO_SIRASI = [
 
 // Yedege giren ayarlar: yalnizca isletme tercihleri. Oturum anahtari, ekran anahtarlari, baglanti
 // sifreleri ve gecici durum kayitlari bilerek disarida kalir.
-const YEDEKLENEN_AYARLAR = ['isletme_ayarlari', 'sadakat_ayarlari', 'kvkk_saklama_yili', 'yonetici_iki_adim_zorunlu', 'https_yonlendirme', 'e_arsiv', 'recete_kontrol_ayar', 'doviz_kurlari'];
+const YEDEKLENEN_AYARLAR = ['isletme_ayarlari', 'sadakat_ayarlari', 'kvkk_saklama_yili', 'yonetici_iki_adim_zorunlu', 'https_yonlendirme', 'e_arsiv', 'recete_kontrol_ayar', 'doviz_kurlari', 'donem_kilidi', 'yedek_belgeler_dahil', 'bulut_yedek', 'gun_sonu_eposta'];
+
+function yedekAyarAnahtarlari() {
+  return YEDEKLENEN_AYARLAR.concat(db.prepare('SELECT id FROM subeler').all()
+    .flatMap(({ id }) => [`kamu:medula:${id}`, `kamu:its:${id}`]));
+}
+
+function tasinabilirAyar(anahtar, deger, geriAliniyor = false) {
+  if (typeof deger !== 'string' || deger.length > 20000) return null;
+  const { nesneOku } = require('./ayarJson');
+  if (anahtar === 'bulut_yedek') {
+    const { sakla } = nesneOku(deger);
+    if (!Number.isInteger(sakla) || sakla < 1 || sakla > 3650) return null;
+    const yerel = geriAliniyor ? nesneOku(ayarOku(anahtar)) : {};
+    return JSON.stringify({ ...yerel, sakla });
+  }
+  if (anahtar === 'gun_sonu_eposta') {
+    const { adres, saat } = nesneOku(deger);
+    return JSON.stringify({ aktif: false, adres: typeof adres === 'string' ? adres : '',
+      saat: typeof saat === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(saat) ? saat : '21:00' });
+  }
+  if (anahtar.startsWith('kamu:medula:')) {
+    const a = nesneOku(deger);
+    return JSON.stringify({ mod: a.mod === 'deneme' ? 'deneme' : 'kapali',
+      eczane_kodu: typeof a.eczane_kodu === 'string' && /^\d{1,8}$/.test(a.eczane_kodu) ? a.eczane_kodu : '',
+      otomatik: a.otomatik === true });
+  }
+  if (anahtar.startsWith('kamu:its:')) {
+    const a = nesneOku(deger);
+    const { SERVISLER, itsAdresiUygun } = require('./kamu/its');
+    const gln = (v) => typeof v === 'string' && /^\d{13}$/.test(v) ? v : '';
+    const adresler = {};
+    for (const tip of Object.keys(SERVISLER)) {
+      const adres = a.adresler?.[tip];
+      if (typeof adres === 'string' && !/[?#]/.test(adres) && itsAdresiUygun(adres)) adresler[tip] = adres;
+    }
+    const bildirimler = Object.fromEntries(['alim', 'satis', 'satis_iptal']
+      .filter((tip) => typeof a.bildirimler?.[tip] === 'boolean').map((tip) => [tip, a.bildirimler[tip]]));
+    return JSON.stringify({ mod: a.mod === 'deneme' ? 'deneme' : 'kapali', gln: gln(a.gln),
+      elden_gln: gln(a.elden_gln), adresler, bildirimler });
+  }
+  return deger;
+}
 
 function ayarlariYedekle() {
   const ayarlar = {};
-  for (const anahtar of YEDEKLENEN_AYARLAR) {
-    const deger = ayarOku(anahtar);
+  for (const anahtar of yedekAyarAnahtarlari()) {
+    const deger = tasinabilirAyar(anahtar, ayarOku(anahtar));
     if (deger != null) ayarlar[anahtar] = deger;
   }
   return ayarlar;
@@ -190,8 +232,9 @@ function geriYukle(tablolar, ayarlar) {
     }
     // Eski yedeklerde ayar bolumu yoktur; o zaman mevcut ayarlara dokunulmaz
     if (ayarlar && typeof ayarlar === 'object' && !Array.isArray(ayarlar)) {
-      for (const anahtar of YEDEKLENEN_AYARLAR) {
-        if (typeof ayarlar[anahtar] === 'string' && ayarlar[anahtar].length <= 20000) ayarYaz(anahtar, ayarlar[anahtar]);
+      for (const anahtar of yedekAyarAnahtarlari()) {
+        const deger = tasinabilirAyar(anahtar, ayarlar[anahtar], true);
+        if (deger != null) ayarYaz(anahtar, deger);
       }
     }
     db.prepare("DELETE FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor'").run();
@@ -356,7 +399,13 @@ function yedekDizini() {
 }
 
 function saklanacakSayi() {
-  return Math.max(1, Number(process.env.ECZANEM_YEDEK_SAKLA) || 14);
+  const deger = (process.env.ECZANEM_YEDEK_SAKLA || '').trim();
+  const { AYARLAR } = require('./ayarDenetimi');
+  return AYARLAR.ECZANEM_YEDEK_SAKLA.denet(deger) ? Number(deger) : 14;
+}
+
+function otomatikYedekAyari() {
+  return { aktif: process.env.ECZANEM_OTOMATIK_YEDEK !== '0', klasor: yedekDizini(), sakla: saklanacakSayi() };
 }
 
 function otomatikYedekleriListele() {
@@ -470,4 +519,4 @@ function otomatikYedeklemeyiBaslat() {
   return zamanlayici;
 }
 
-module.exports = { YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, otomatikYedekAl, gunlukYedekAl, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };
+module.exports = { YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, otomatikYedekAl, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };

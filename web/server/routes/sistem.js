@@ -118,6 +118,9 @@ router.get('/https', requireRole('admin'), (req, res) => {
 });
 
 router.put('/https', requireRole('admin'), (req, res) => {
+  if (process.env.ECZAM_HTTP_YONLENDIR === '0') {
+    return res.status(409).json({ error: 'HTTPS yönlendirmesi ECZAM_HTTP_YONLENDIR=0 nedeniyle kapalı. Ortam ayarını değiştirip sunucuyu yeniden başlatın.' });
+  }
   if (!require('../tls').yonlendirmeAyarla(req.body && req.body.yonlendirme)) return res.status(400).json({ error: 'Geçersiz yönlendirme seçimi' });
   res.json({ yonlendirme: req.body.yonlendirme });
 });

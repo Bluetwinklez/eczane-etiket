@@ -127,7 +127,7 @@
           e.preventDefault();
           const v = Object.fromEntries(new FormData(form));
           const kdv = {};
-          for (const [t] of TIPLER) kdv[t] = Number(v['kdv_' + t]);
+          for (const [t] of TIPLER) kdv[t] = v['kdv_' + t];
           try {
             await Api.put('/api/e-arsiv/ayarlar', { ...v, kdv });
             UI.toast('Fatura bilgileri kaydedildi', 'success');
