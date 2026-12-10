@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { readdirSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const test = require('node:test');
 const { runInNewContext } = require('node:vm');
@@ -29,6 +29,26 @@ function parlaklik(rgb) {
   return 0.2126 * dogrusal[0] + 0.7152 * dogrusal[1] + 0.0722 * dogrusal[2];
 }
 
+test('bütün CSS ve view dosyalarının değişkenleri iki temada çözülür', () => {
+  const css = oku('css/tasarim.css');
+  const gunduz = degiskenler(css, ':root');
+  const gece = { ...gunduz, ...degiskenler(css, '[data-theme="dark"]') };
+  const eksikler = [];
+  for (const [klasor, uzanti] of [['css', '.css'], ['js/views', '.js']]) {
+    const dosyalar = readdirSync(join(__dirname, '../public', klasor), { recursive: true });
+    for (const dosya of dosyalar.filter((ad) => ad.endsWith(uzanti))) {
+      const metin = oku(join(klasor, dosya)).replace(/\/\*[\s\S]*?\*\//g, '');
+      const adlar = new Set(Array.from(metin.matchAll(/var\(\s*(--[\w-]+)/g), ([, ad]) => ad));
+      for (const ad of adlar) {
+        for (const [tema, palet] of Object.entries({ gunduz, gece })) {
+          if (!Object.hasOwn(palet, ad)) eksikler.push(`${klasor}/${dosya}: ${ad} (${tema})`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(eksikler, []);
+});
+
 test('v15 metin, düğme ve rozetleri gündüz ve gece en az 4,5 kontrast verir', () => {
   const css = oku('css/tasarim.css');
   const gunduz = degiskenler(css, ':root');
@@ -39,8 +59,10 @@ test('v15 metin, düğme ve rozetleri gündüz ve gece en az 4,5 kontrast verir'
     ['accent-fg', 'bg'], ['accent-fg', 'surface-2'],
     ['btn-fg', 'accent'], ['btn-fg', 'accent-hover'],
     ['btn-fg', 'danger-btn'], ['btn-fg', 'danger-btn-hover'],
+    ['btn-fg', 'success-btn'], ['btn-fg', 'warn-btn'],
     ['accent-fg', 'accent-soft'], ['green-fg', 'green-bg'],
-    ['warn', 'warn-soft'], ['crit', 'crit-soft']
+    ['warn', 'warn-soft'], ['crit', 'crit-soft'],
+    ['purple-fg', 'purple-bg'], ['orange-fg', 'orange-bg']
   ];
   for (const [tema, palet] of Object.entries({ gunduz, gece })) {
     for (const [yazi, zemin] of ciftler) {
@@ -84,16 +106,27 @@ test('Chrome: eski parçalar gündüz ve gece v15 renklerini alır, hafif kip ef
   skip: !process.env.ECZAM_CHROMIUM_PATH && 'ECZAM_CHROMIUM_PATH gerekli'
 }, async (t) => {
   const { chromium } = require('playwright');
+  const { AxeBuilder } = require('@axe-core/playwright');
   const tarayici = await chromium.launch({ executablePath: process.env.ECZAM_CHROMIUM_PATH });
   t.after(() => tarayici.close());
-  const sayfa = await tarayici.newPage();
+  const baglam = await tarayici.newContext();
+  const sayfa = await baglam.newPage();
   const kabuk = oku('index.html');
   const baglantilar = kabuk.match(/<(?:link rel="stylesheet"|script src="js\/(?:hafifKip|tema-baslangic)\.js")[^>]*>(?:<\/script>)?/g);
-  const govde = '<main class="content"><div class="card"><table><tr><th>Başlık</th></tr></table>' +
+  const govde = '<div class="app-shell"><aside class="sidebar"><nav><div class="nav-gosterge"></div><a href="#" class="active">Raporlar</a>' +
+    '<a href="#" data-g="2"><svg></svg>Stok</a></nav></aside>' +
+    '<main class="content"><a href="#" class="ez-top-cta"><span class="ez-cta-k">F2</span></a>' +
+    '<a href="#" class="v15-f12"><span class="v15-f12-k">F2</span></a>' +
+    '<div class="zil-kutu"><span class="zil-sayi">2</span></div>' +
+    '<section id="klasik-kartlar"><div class="kpi kpi-vurgu"><span class="kpi-fark">+5% <small>Düne göre</small></span></div>' +
+    '<div class="p-promo"><p class="promo-alt">Günün satış hedefi</p></div>' +
+    '<span class="avatar buyuk" style="background:var(--ez-avatar-4)">AB</span>' +
+    '<span class="islem-ikon" style="background:var(--ez-avatar-4)">CD</span></section>' +
+    '<div class="gorunum-cubugu"><div>Görünüm</div></div><div class="card"><table><tr><th>Başlık</th></tr></table>' +
     '<label for="alan">Ad</label><input id="alan"><button class="danger">Sil</button>' +
     '<button id="birincil">Kaydet</button><button class="secondary">Vazgeç</button></div>' +
     '<div class="gst-zemin"><i></i></div><div class="hs-perde"><div class="modal">Pencere</div></div>' +
-    '<div class="toast error">Hata</div><div class="baglanti-bandi">Bağlantı kesildi</div></main>';
+    '<div class="toast error">Hata</div><div class="baglanti-bandi">Bağlantı kesildi</div></main></div>';
   await sayfa.route('http://eczam.test/**', async (istek) => {
     const yol = new URL(istek.request().url()).pathname.slice(1);
     if (!yol) return istek.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head>${baglantilar.join('')}</head><body>${govde}</body></html>` });
@@ -104,6 +137,31 @@ test('Chrome: eski parçalar gündüz ve gece v15 renklerini alır, hafif kip ef
   await sayfa.goto('http://eczam.test/');
   const stil = (secici, ozellik) => sayfa.locator(secici).evaluate((el, ad) =>
     el.ownerDocument.defaultView.getComputedStyle(el).getPropertyValue(ad), ozellik);
+  const rgb = (deger) => deger.match(/[\d.]+/g).map(Number);
+  const oran = (on, arka) => {
+    const [a, b] = [parlaklik(on), parlaklik(arka)];
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  };
+  const kontrast = async (oge, zemin) => {
+    const arka = rgb(await stil(zemin, 'background-color'));
+    const [r, g, b, alfa = 1] = rgb(await stil(oge, 'background-color'));
+    const karisim = [r, g, b].map((kanal, i) => kanal * alfa + arka[i] * (1 - alfa));
+    return oran(rgb(await stil(oge, 'color')), karisim);
+  };
+  const kisayollarOkunur = async () => {
+    for (const [oge, zemin] of [['.ez-cta-k', '.ez-top-cta'], ['.v15-f12-k', '.v15-f12']]) {
+      const deger = await kontrast(oge, zemin);
+      assert.ok(deger >= 4.5, `${oge}: ${deger.toFixed(2)}`);
+    }
+  };
+  await t.test('gündüz kısayolları ve cam menü okunur', async () => {
+    await kisayollarOkunur();
+    assert.ok(await kontrast('.sidebar a.active', '.sidebar') >= 4.5);
+    assert.notEqual(await stil('.sidebar a[data-g] svg', 'color'), await stil('.sidebar a[data-g]', 'color'));
+  });
+  await t.test('görünüm çubuğuna ölçüsünü büyüten kenarlık eklenmez', async () => {
+    assert.equal(await stil('.gorunum-cubugu div', 'border-top-width'), '0px');
+  });
   assert.equal(await stil('body', 'background-color'), 'rgb(244, 246, 250)');
   assert.equal(await stil('.card', 'border-radius'), '13px');
   assert.equal(await stil('th', 'background-color'), 'rgb(248, 250, 252)');
@@ -141,10 +199,97 @@ test('Chrome: eski parçalar gündüz ve gece v15 renklerini alır, hafif kip ef
   assert.equal(await stil('.modal', 'background-color'), 'rgb(10, 12, 16)');
   assert.equal(await stil('th', 'background-color'), 'rgb(16, 19, 26)');
   assert.equal(await stil('.baglanti-bandi', 'background-color'), 'rgb(185, 28, 28)');
+  await t.test('gece kısayolları ve klasik menünün kendi zemini', async () => {
+    await kisayollarOkunur();
+    for (const tema of ['dark', 'light']) {
+      await sayfa.locator('html').evaluate((el, ad) => el.setAttribute('data-theme', ad), tema);
+      const secili = '.sidebar a.active';
+      const zemin = await stil(secili, 'background-image');
+      assert.match(zemin, /linear-gradient/);
+      const duraklar = zemin.match(/rgba?\([^)]*\)/g);
+      assert.equal(duraklar?.length, 3);
+      const yazi = rgb(await stil(secili, 'color'));
+      for (const durak of duraklar) {
+        const [r, g, b, alfa = 1] = rgb(durak);
+        assert.equal(alfa, 1, `${tema}: klasik menü zemini saydam`);
+        assert.ok(oran(yazi, [r, g, b]) >= 4.5, `${tema}: klasik menü yazısı düşük kontrastlı`);
+      }
+    }
+    await sayfa.locator('html').evaluate((el) => el.setAttribute('data-theme', 'dark'));
+  });
+  await t.test('klasik ana sayfanın açıklamaları ve avatarları iki temada okunur', async () => {
+    const sorunlar = [];
+    for (const tema of ['light', 'dark']) {
+      await sayfa.locator('html').evaluate((el, ad) => el.setAttribute('data-theme', ad), tema);
+      for (const secici of ['.kpi-vurgu .kpi-fark', '.kpi-vurgu .kpi-fark small', '.promo-alt']) {
+        assert.equal(await stil(secici, 'opacity'), '1', `${tema}: ${secici}`);
+      }
+      const { violations } = await new AxeBuilder({ page: sayfa }).include('#klasik-kartlar').withRules(['color-contrast']).analyze();
+      sorunlar.push(...violations.flatMap((ihlal) => ihlal.nodes.map((oge) => `${tema}: ${oge.target.join(' ')}`)));
+    }
+    assert.deepEqual(sorunlar, []);
+  });
+  await t.test('bildirim sayaçları iki temada okunur', async () => {
+    for (const tema of ['light', 'dark']) {
+      await sayfa.locator('html').evaluate((el, ad) => el.setAttribute('data-theme', ad), tema);
+      for (const onemli of [false, true]) {
+        await sayfa.locator('.zil-sayi').evaluate((el, durum) => el.classList.toggle('onemli', durum), onemli);
+        assert.ok(await kontrast('.zil-sayi', '.zil-kutu') >= 4.5, `${tema}: önemli bildirim ${onemli}`);
+      }
+    }
+  });
   await sayfa.emulateMedia({ reducedMotion: 'reduce' });
   await sayfa.locator('.hs-perde, .baglanti-bandi').evaluateAll((ogeler) => {
     for (const oge of ogeler) oge.hidden = true;
   });
   await sayfa.locator('button.secondary').hover();
   assert.equal(await stil('button.secondary', 'color'), 'rgb(147, 197, 253)');
+});
+
+test('CSS ve görünüm dosyalarında sabit renkler tasarım değişkenlerine bağlıdır', () => {
+  const yorumsuz = (metin) => metin.replace(/\/\*[\s\S]*?\*\//g, '');
+  const sabitRenk = /#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b|\brgba?\s*\(/i;
+
+  assert.equal(sabitRenk.test(yorumsuz(oku('css/gosterge.css'))), false, 'gosterge.css içinde sabit renk kalmamalı');
+
+  const camYazdirmasiz = yorumsuz(oku('css/cam.css')).replace(/@media\s+print\s*\{[\s\S]*?\}\s*\}/g, '');
+  assert.equal(sabitRenk.test(camYazdirmasiz), false, 'cam.css içinde yazdırma dışında sabit renk kalmamalı');
+
+  const canliSvgsiz = yorumsuz(oku('css/canli.css')).replace(/url\("data:image\/svg\+xml[^"]*"\)/g, '');
+  assert.equal(sabitRenk.test(canliSvgsiz), false, 'canli.css içinde SVG data-URI dışında sabit renk kalmamalı');
+
+  const temaMaviSerisiz = yorumsuz(oku('css/tema-mavi.css')).replace(/--seri-[12]:\s*[^;]+;/g, '');
+  assert.equal(sabitRenk.test(temaMaviSerisiz), false, 'tema-mavi.css içinde grafik serileri dışında sabit renk kalmamalı');
+
+  const pro = yorumsuz(oku('css/eczam-pro.css'))
+    .replace(/\.etiket-sayfa\s+\.empty-state[^}]*\}/g, '')
+    .replace(/\.v15-thermal[\s\S]*$/g, '');
+  assert.equal(sabitRenk.test(pro), false, 'eczam-pro.css içinde etiket önizleme dışında sabit renk kalmamalı');
+
+  const musteri = oku('css/musteri-ekrani.css');
+  assert.match(musteri, /^\s*@import\s+["']tasarim\.css["'];/);
+  assert.match(musteri, /\.hata\s*\{\s*color:\s*var\(--ez-crit\);/);
+
+  const style = oku('css/style.css');
+  assert.match(style, /\.badge\.recete-kirmizi\s*\{\s*background:\s*var\(--ez-crit-soft\);\s*color:\s*var\(--ez-crit\);/);
+  assert.match(style, /\.badge\.recete-yesil\s*\{\s*background:\s*var\(--ez-green-bg\);\s*color:\s*var\(--ez-green-fg\);/);
+  assert.match(style, /\.badge\.recete-mor\s*\{\s*background:\s*var\(--ez-purple-bg\);\s*color:\s*var\(--ez-purple-fg\);/);
+  assert.match(style, /\.badge\.recete-turuncu\s*\{\s*background:\s*var\(--ez-orange-bg\);\s*color:\s*var\(--ez-orange-fg\);/);
+  assert.match(style, /#fa-kalemler\s+tr\.fa-secili\s+td\s*\{\s*background:\s*var\(--ez-accent-soft\);/);
+  assert.match(style, /\.fa-gorucu-ust\s*\{[^}]*background:\s*var\(--ez-surface\);/);
+  assert.match(style, /\.icerige-gec\s*\{[^}]*background:\s*var\(--ez-accent\);\s*color:\s*var\(--ez-btn-fg\);/);
+
+  const receteOku = oku('js/views/receteOku.js');
+  assert.doesNotMatch(receteOku, /#fff1bb|#302400/i);
+  assert.match(receteOku, /background:var\(--ez-warn-soft\);color:var\(--ez-warn\)/);
+
+  const anasayfa = oku('js/views/anasayfa.js');
+  assert.doesNotMatch(anasayfa, /#[0-9a-f]{3,6}\b/i);
+  assert.match(anasayfa, /var\(--ez-avatar-1\)/);
+  assert.match(anasayfa, /class="maskot"[\s\S]*?stroke="var\(--ez-acik-zemin-yazi\)"/);
+
+  const ilacTespit = oku('js/views/ilacTespit.js');
+  assert.doesNotMatch(ilacTespit, /var\(--ink\)/i);
+  assert.match(ilacTespit, /var\(--ez-accent\)/);
+  assert.match(ilacTespit, /RENK_KODU\[r\] \|\| '#ccc'/);
 });
