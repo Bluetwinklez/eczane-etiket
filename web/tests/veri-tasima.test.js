@@ -86,8 +86,11 @@ test('analiz, onizleme ve aktarim; tekrar aktarimda mukerrer olusmaz', async () 
     const t = r.find((x) => x.tur === 'tedarikci');
     assert.equal(t.eklendi, 2);
 
-    // Ikinci kez: yeni kayit ve cift bakiye yok
-    const r2 = (await admin.post('/api/veri-tasima/aktar', { token: a.data.token, islemler })).data.sonuclar;
+    // Ikinci kez: onay olmadan cift aktarim uyarisi doner; yine_de_aktar ile yeni kayit ve cift bakiye yok
+    const cift = await admin.post('/api/veri-tasima/aktar', { token: a.data.token, islemler });
+    assert.equal(cift.status, 409);
+    assert.equal(cift.data.kod, 'cift_aktarim');
+    const r2 = (await admin.post('/api/veri-tasima/aktar', { token: a.data.token, islemler, yine_de_aktar: true })).data.sonuclar;
     assert.equal(r2.find((x) => x.tur === 'urun').eklendi, 0);
     assert.equal(r2.find((x) => x.tur === 'musteri').eklendi, 0);
     assert.equal(r2.find((x) => x.tur === 'musteri').bakiye_aktarilan, 0);

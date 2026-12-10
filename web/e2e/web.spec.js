@@ -76,11 +76,23 @@ test('eski Excel dosyası önizlenir ve kataloğa aktarılır', async ({ page, e
   await page.goto(eczam.base + '/#veri-tasima');
   await page.locator('#vt-dosya').setInputFiles(ornek('tasima/stok.xls'));
   await expect(page.locator('[data-tablo]').first()).toContainText('ŞURUP ÇOCUK İĞDE');
-  await expect(page.locator('[data-onizleme]').first()).toContainText('yeni kayıt');
-  page.once('dialog', (d) => d.accept());
+  await expect(page.locator('[data-onizleme]').first()).toContainText(/2 yeni, 1 güncellenecek/);
+  await expect(page.locator('#vt-duzenle')).not.toBeChecked();
   await page.locator('#vt-aktar').click();
+  await page.getByRole('dialog', { name: 'Veri aktarımını başlat' }).getByRole('button', { name: 'Aktarımı başlat' }).click();
   await expect(page.getByRole('heading', { name: /Aktarım tamamlandı/ })).toBeVisible();
-  expect(eczam.veritabani.prepare('SELECT id FROM ilaclar WHERE ad = ?').get('ŞURUP ÇOCUK İĞDE')).toBeDefined();
+  const urun = eczam.veritabani.prepare('SELECT id FROM ilaclar WHERE ad = ?');
+  expect(urun.get('ŞURUP ÇOCUK İĞDE')).toBeDefined();
+  const devir = eczam.veritabani.prepare("SELECT id, musteri_id, tutar FROM cari_hareketler WHERE aciklama = 'Veri taşıma: devir bakiyesi'");
+  const once = devir.all();
+  expect(once).toHaveLength(1);
+  await page.getByRole('dialog', { name: /Aktarım tamamlandı/ }).getByRole('button', { name: 'Tamam' }).click();
+  await page.getByRole('button', { name: 'Geri al', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Aktarımı geri al' }).getByRole('button', { name: 'Evet, geri al' }).click();
+  const geriSonucu = page.getByRole('dialog', { name: 'Aktarım kısmen geri alındı', exact: true });
+  await expect(geriSonucu.getByText('Mali kayıt korunuyor (devir bakiyesi)')).toBeVisible();
+  expect(urun.get('ŞURUP ÇOCUK İĞDE')).toBeUndefined();
+  expect(devir.all()).toEqual(once);
 });
 
 test('ilaç kartında ürün bilgisi sekmesi hazırlanmış rehberi açar', async ({ page, eczam }) => {
@@ -122,7 +134,9 @@ test('Veri Taşıma: "Bilgisayarı tara" eczane programı klasörünü bulur, ok
   mkdirSync(join(kok, 'Eczane Otomasyonu', 'Veri'), { recursive: true });
   copyFileSync(ornek('tasima/stok.xls'), join(kok, 'Eczane Otomasyonu', 'Veri', 'stok.xls'));
   const oncekiKok = process.env.ECZAM_TARAMA_KOKLERI;
+  const { powershellAyarla } = require('../server/yerelKaynak');
   process.env.ECZAM_TARAMA_KOKLERI = kok;
+  powershellAyarla(async () => ({ programlar: [], sql: [] }));
   try {
     await girisYap(page.request, eczam);
     await page.goto(eczam.base + '/#veri-tasima');
@@ -131,11 +145,12 @@ test('Veri Taşıma: "Bilgisayarı tara" eczane programı klasörünü bulur, ok
     await expect(page.locator('#vt-yerel')).toContainText('stok.xls');
     await page.locator('#vt-yerel-oku').click();
     await expect(page.locator('#vt-govde')).toContainText('Otomatik seçildi');
-    page.once('dialog', (d) => d.accept());
     await page.locator('#vt-aktar').click();
+    await page.getByRole('dialog', { name: 'Veri aktarımını başlat' }).getByRole('button', { name: 'Aktarımı başlat' }).click();
     await expect(page.locator('.modal').last()).toContainText('Aktarım tamamlandı');
     expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM ilaclar WHERE ad = 'ŞURUP ÇOCUK İĞDE'").get().n).toBe(1);
   } finally {
+    powershellAyarla(null);
     if (oncekiKok === undefined) delete process.env.ECZAM_TARAMA_KOKLERI;
     else process.env.ECZAM_TARAMA_KOKLERI = oncekiKok;
     rmSync(kok, { recursive: true, force: true });
