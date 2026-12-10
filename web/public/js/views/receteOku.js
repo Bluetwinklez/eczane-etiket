@@ -86,7 +86,7 @@
           ${sonuc.kalemler
             .map((k, i) => {
               const ilk = k.adaylar[0];
-              return `<tr style="${k.adaylar.length > 1 ? 'background:#fff1bb;color:#302400' : ''}">
+              return `<tr style="${k.adaylar.length > 1 ? 'background:var(--ez-warn-soft);color:var(--ez-warn)' : ''}">
                 <td><input type="checkbox" class="ro-sec" data-i="${i}" ${ilk.kaynak === 'katalog' && k.adaylar.length === 1 ? 'checked' : ''} /></td>
                 <td><small>${k.adaylar.length > 1 ? 'Birden fazla aday · seçim gerekli<br>' : ''}${UI.esc(k.satir)}</small></td>
                 <td><select class="ro-urun" data-i="${i}">${k.adaylar
