@@ -280,3 +280,22 @@ def test_sayisiz_talimat_doz_cizelgesine_uydurma_doz_yazmaz():
 
     assert parse_dose_grid("Gerektiğinde sürünüz") == {"sabah": "-", "öğle": "-", "akşam": "-", "gece": "-"}
     assert parse_dose_grid("1 tablet")["sabah"] == "1"
+
+
+def test_pdf_ve_logo_kitapliklari_kullanilana_kadar_yuklenmez():
+    import subprocess
+    import sys
+
+    kod = """
+import sys
+from eczane_etiket import label_pdf
+label_pdf.LabelEntry(drug_name='ORNEK')
+assert label_pdf.load_profile_logo({}) is None
+assert not any(ad == 'reportlab' or ad.startswith('reportlab.') for ad in sys.modules)
+assert not any(ad == 'PIL' or ad.startswith('PIL.') for ad in sys.modules)
+from eczane_etiket import main
+assert not any(ad == 'reportlab' or ad.startswith('reportlab.') for ad in sys.modules)
+assert 'eczane_etiket.receipt_pdf' not in sys.modules
+assert 'eczane_etiket.z_report' not in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", kod], check=True, timeout=10)

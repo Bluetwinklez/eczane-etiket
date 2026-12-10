@@ -28,6 +28,7 @@ def test_theme_switching_logic(monkeypatch):
     class MockStyle:
         def __init__(self):
             self.configured = {}
+            self.states = {}
 
         def theme_names(self):
             return ["clam", "default"]
@@ -39,26 +40,38 @@ def test_theme_switching_logic(monkeypatch):
             self.configured[name] = kwargs
 
         def map(self, name, **kwargs):
-            pass
+            self.states[name] = kwargs
 
     monkeypatch.setattr(theme, "enable_high_dpi", lambda: None)
-    monkeypatch.setattr(theme.ttk, "Style", MockStyle)
+    style = MockStyle()
+    monkeypatch.setattr(theme.ttk, "Style", lambda: style)
 
     root = MockRoot()
 
     colors_dark = theme.apply_theme(root, "dark")
-    assert colors_dark["bg_app"] == "#0b1329"
-    assert theme.BG_APP == "#0b1329"
-    assert root.cfg.get("bg") == "#0b1329"
+    assert colors_dark["bg_app"] == "#000000"
+    assert theme.BG_APP == "#000000"
+    assert root.cfg.get("bg") == "#000000"
+
+    assert style.configured["TEntry"]["fieldbackground"] == "#12151d"
+    assert style.states["Treeview"]["background"] == [("selected", "#111e33")]
+    assert style.states["TNotebook.Tab"]["foreground"][0] == ("selected", "#93c5fd")
+    assert theme.status_colors()["warn_fg"] == "#fbbf24"
 
     colors_emerald = theme.apply_theme(root, "emerald")
     assert colors_emerald["primary"] == "#059669"
     assert theme.PRIMARY == "#059669"
 
     colors_light = theme.apply_theme(root, "light")
-    assert colors_light["bg_app"] == "#f1f5f9"
-    assert theme.BG_APP == "#f1f5f9"
-    assert root.cfg.get("bg") == "#f1f5f9"
+    assert colors_light["bg_app"] == "#f4f6fa"
+    assert theme.BG_APP == "#f4f6fa"
+    assert root.cfg.get("bg") == "#f4f6fa"
+
+    assert style.configured["HeaderTitle.TLabel"]["foreground"] == "#0b0e14"
+    assert style.configured["TEntry"]["fieldbackground"] == "#eef1f6"
+    assert style.configured["Status.TLabel"]["foreground"] == "#4b5567"
+    assert theme.status_colors()["warn_bg"] == "#fef3c7"
+    assert theme.status_colors()["ok_fg"] == "#166534"
 
     # Geçersiz tema anahtarında güvenle light'a düşmeli
     # Bilinmeyen tema adı varsayılan temaya düşer

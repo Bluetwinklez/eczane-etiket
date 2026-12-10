@@ -11,27 +11,25 @@ bu sayede yazıcı çıktısı, kullanıcının bilgisayarında hangi fontların
 kurulu olduğundan bağımsız olarak her zaman doğru görünür.
 """
 
+from __future__ import annotations
+
 import datetime as _dt
 import os
 import platform
 import re
 import subprocess
 from dataclasses import dataclass
-from typing import Optional
-
-from PIL import Image
-
-from reportlab.graphics import renderPDF
-from reportlab.graphics.barcode.qr import QrCodeWidget
-from reportlab.graphics.shapes import Drawing
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.utils import ImageReader
-from reportlab.lib.units import mm
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.pdfgen import canvas
+from functools import cache
+from typing import TYPE_CHECKING, Optional
 
 from .metin import tr_fold, tr_upper
+
+if TYPE_CHECKING:
+    from PIL import Image
+    from reportlab.pdfgen import canvas
+
+# PDF noktası cinsinden milimetre (ReportLab ile aynı dönüşüm).
+mm = 72.0 / 25.4
 
 BANNER_COLOR = (0.055, 0.055, 0.05)  # termal 203 DPI yuksek kontrast murekkep (#0e0e0d)
 WHITE = (1, 1, 1)
@@ -57,6 +55,7 @@ FONT_REGULAR = "Helvetica"
 FONT_BOLD = "Helvetica-Bold"
 
 
+@cache
 def _register_turkish_fonts() -> None:
     """Türkçe karakterleri tam destekleyen DejaVu Sans fontunu kaydeder.
 
@@ -64,6 +63,9 @@ def _register_turkish_fonts() -> None:
     Helvetica'ya düşer — program yine çalışır, sadece ı/ş/ğ gibi harfler
     hatalı görünebilir.
     """
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
     global FONT_REGULAR, FONT_BOLD
     regular_path = os.path.join(_FONTS_DIR, "DejaVuSans.ttf")
     bold_path = os.path.join(_FONTS_DIR, "DejaVuSans-Bold.ttf")
@@ -75,9 +77,6 @@ def _register_turkish_fonts() -> None:
     except Exception:
         FONT_REGULAR = "Helvetica"
         FONT_BOLD = "Helvetica-Bold"
-
-
-_register_turkish_fonts()
 
 
 @dataclass
@@ -270,6 +269,8 @@ def load_profile_logo(profile: dict) -> Optional[Image.Image]:
     yol = profile.get("logo_path")
     if not isinstance(yol, str) or not yol:
         return None
+    from PIL import Image
+
     try:
         with Image.open(yol) as kaynak:
             kaynak.thumbnail((384, 384))
@@ -470,6 +471,8 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
                     b_drawing = createBarcodeDrawing("Code128", value=clean_val, width=bw, height=bh, humanReadable=False)
                     cursor_y -= (bh + bosluk)
                     bx = ox + (w - bw) / 2
+                    from reportlab.graphics import renderPDF
+
                     renderPDF.draw(b_drawing, c, bx, cursor_y)
         except Exception:
             pass
@@ -495,6 +498,8 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
     if logo is not None:
         oran = min(footer_w * 0.2 / logo.width, footer_h / logo.height)
         logo_w, logo_h = logo.width * oran, logo.height * oran
+        from reportlab.lib.utils import ImageReader
+
         c.drawImage(ImageReader(logo), footer_x, footer_y + (footer_h - logo_h) / 2, logo_w, logo_h, mask="auto")
         ayrilan = logo_w + pad
         footer_x += ayrilan
@@ -544,6 +549,10 @@ def _qr_payload(entry: LabelEntry) -> str:
 def _draw_qr_code(c: canvas.Canvas, x: float, y: float, size: float, payload: str) -> None:
     if not payload.strip() or size <= 0:
         return
+    from reportlab.graphics import renderPDF
+    from reportlab.graphics.barcode.qr import QrCodeWidget
+    from reportlab.graphics.shapes import Drawing
+
     widget = QrCodeWidget(payload)
     bounds = widget.getBounds()
     native_w = bounds[2] - bounds[0]
@@ -561,6 +570,7 @@ def build_label_pdf(profile: dict, entries: list, output_path: str) -> str:
     Her `entry.copies` kadar tekrarlanır. `profile["label_template"]`'e göre
     sayfa boyutu belirlenir. Dönüş: yazılan PDF dosyasının yolu.
     """
+    _register_turkish_fonts()
     template = profile.get("label_template", "thermal_50x30")
     expanded_entries = []
     for entry in entries:
@@ -575,6 +585,8 @@ def build_label_pdf(profile: dict, entries: list, output_path: str) -> str:
 
 
 def _build_thermal_pdf(profile: dict, entries: list, output_path: str, size_mm: tuple) -> None:
+    from reportlab.pdfgen import canvas
+
     w, h = size_mm[0] * mm, size_mm[1] * mm
     c = canvas.Canvas(output_path, pagesize=(w, h))
     logo = load_profile_logo(profile)
@@ -588,6 +600,9 @@ A4_CONTENT_HEIGHT = 48 * mm  # her etiketin içerik yüksekliği (hücre bundan 
 
 
 def _build_a4_grid_pdf(profile: dict, entries: list, output_path: str) -> None:
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
     page_w, page_h = A4
     cols, rows = 2, 3
     margin = 8 * mm
@@ -690,6 +705,10 @@ def build_patient_schedule_pdf(
     entries: list[LabelEntry],
     output_path: str,
 ) -> None:
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    _register_turkish_fonts()
     output_path = str(output_path)
     page_w, page_h = A4
     c = canvas.Canvas(output_path, pagesize=A4)
