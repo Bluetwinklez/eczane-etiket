@@ -531,7 +531,13 @@
       ? ''
       : `<span class="badge ${k.alis_degisim > 0 ? 'danger' : 'ok'}" title="Katalogdaki alış ${UI.tl(k.katalog_alis)} → bu faturada ${UI.tl(k.birim_maliyet)} (MF dahil)">${k.alis_degisim > 0 ? '▲' : '▼'} %${Math.abs(k.alis_degisim).toLocaleString('tr-TR')}</span> `;
   const OTOMATIK = ['tutar', 'kdv_tutari'];
-  const satirHtml = (k) => `<tr data-ilac="${Number(k.ilac_id) || ''}">${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} /></td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)}${k.ilac_id ? '<span class="badge ok" title="Katalogdaki ürüne bağlı (barkodla ya da elle)">Katalog</span>' : ''} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button></td></tr>`;
+  // Onceki faturadan (hafizadan) baglanan satirda baglanti sunucuda yeniden kurulur: kaydederken ilac_id gonderilmez
+  const katalogRozeti = (k) =>
+    !k.ilac_id ? ''
+      : k.ilac_kaynak === 'hafiza'
+        ? `<span class="badge muted fa-hafiza" title="Bu tedarikçinin önceki faturasında bu ürün elle bağlanmıştı; kendiliğinden bağlandı">🧠 Önceki faturadan</span>${k.sira ? ` <button type="button" class="secondary" data-unut="${k.sira}" title="Bu bağlantıyı kaldır ve bu tedarikçi için unut">Unut</button>` : ''}`
+        : '<span class="badge ok" title="Katalogdaki ürüne bağlı (barkodla ya da elle)">Katalog</span>';
+  const satirHtml = (k) => `<tr data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}">${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' && k.ilac_id ? `<div class="fa-bag" style="margin-top:2px;white-space:nowrap">${katalogRozeti(k)}</div>` : ''}</td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button></td></tr>`;
 
   function fiyatOzeti(f) {
     const d = f.kalemler.filter((k) => k.alis_degisim !== null && k.alis_degisim !== undefined && Math.abs(k.alis_degisim) >= 1);
@@ -776,10 +782,23 @@
     ozet();
     satirYardimcilari(form, govde, ozet);
     govde.addEventListener('input', ozet);
-    govde.addEventListener('click', (e) => {
+    govde.addEventListener('click', async (e) => {
       if (e.target.closest('[data-sil]')) {
         e.target.closest('tr').remove();
         ozet();
+      }
+      // Onceki faturadan gelen yanlis baglanti: kaldirilir ve bu tedarikci icin unutulur
+      const unut = e.target.closest('[data-unut]');
+      if (unut) {
+        unut.disabled = true;
+        try {
+          await Api.put(`/api/faturalar/${f.id}/kalem/${unut.dataset.unut}/ilac`, { ilac_id: null });
+          UI.toast('Bağlantı kaldırıldı; bu tedarikçi için unutuldu', 'success');
+          ayrintiCiz(container, view);
+        } catch (err) {
+          unut.disabled = false;
+          UI.toast(err.message, 'error');
+        }
       }
     });
     form.querySelector('#fa-ekle').addEventListener('click', () => {

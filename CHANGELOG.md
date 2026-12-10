@@ -5,6 +5,16 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.29]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Alış faturasında ürün adı hafızası:** depolar ürünü kendi adıyla (ve bazen katalogda olmayan barkodla) yazar; eczacı böyle bir satırı katalogdaki ürüne bir kez elle bağlayınca program öğrenir. Aynı tedarikçiden (VKN'ye, yoksa adına göre) gelen sonraki faturalarda aynı ad ya da barkod kendiliğinden bağlanır. Büyük/küçük harf ve boşluk farkı (Türkçe İ/ı dahil) gözetilmez; başka tedarikçide bağlanmaz.
+    - Bu satırlarda "🧠 Önceki faturadan" rozeti ve "Unut" düğmesi var: yanlış bağlantı kaldırılır ve o tedarikçi için unutulur.
+    - Kaydetmek hafızayı şişirmez; stoğa alma önizlemesi bu bağlantıyı kullanır. Hafıza yedeğe dahil.
+  - **Fatura satırları:** "Katalog" rozeti tablonun en sağındaydı ve 1366 px ekranda tabloyu yana kaydırmadan görünmüyordu; artık ürün adının hemen altında.
+
 ## [1.14.28]
 
 Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde düzeltme ve yenilik var.
