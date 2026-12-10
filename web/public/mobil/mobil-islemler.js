@@ -1188,12 +1188,12 @@ window.EczamEklenti = (M) => {
       const kutu = $('#ft-son');
       if (!kutu) return;
       try {
-        const liste = (await get('/api/faturalar')).slice(0, 10);
+        const liste = (await get('/api/faturalar?limit=10')).slice(0, 10);
         kutu.innerHTML = liste.length
           ? listeKart(
               liste
                 .map(
-                  (f) => `<div class="satir"${f.sayfa_sayisi ? ` data-fatura="${f.id}" role="button" tabindex="0" style="cursor:pointer"` : ''}>${f.sayfa_sayisi ? `<img class="ft-kucuk" src="/api/faturalar/${f.id}/sayfa/1?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}" alt="" loading="lazy" />` : ''}<div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${tarihKisa(f.tarih || f.olusturma)} · ${f.kalem_sayisi} kalem${f.toplam !== null ? ` · ${tl(f.toplam)}` : ''}${f.mal_kabul_id ? ' · stokta' : ''}</small></div><span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span></div>`
+                  (f) => `<div class="satir"${f.sayfa_sayisi ? ` data-fatura="${f.id}" role="button" tabindex="0" style="cursor:pointer"` : ''}>${f.sayfa_sayisi ? `<img class="ft-kucuk" src="/api/faturalar/${f.id}/sayfa/1?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}" alt="" loading="lazy" />` : ''}<div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${tarihKisa(f.tarih || f.olusturma)} · ${f.kalem_sayisi} kalem${f.toplam !== null ? ` · ${f.belge_tipi === 'iade' ? '−' : ''}${tl(f.toplam)}` : ''}${f.mal_kabul_id ? ' · stokta' : ''}${f.hafiza_kalem ? ` · <span class="ft-hafiza" title="Bu tedarikçinin önceki faturasında elle bağlanan ürünler kendiliğinden bağlandı">🧠 ${f.hafiza_kalem} ürün önceki faturadan</span>` : ''}</small></div>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade" title="İade faturası: stoğa alınmaz, toplamdan düşer">İade</span> ' : ''}<span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span></div>`
                 )
                 .join('')
             )

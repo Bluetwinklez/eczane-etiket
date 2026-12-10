@@ -5,6 +5,16 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.32]
+
+Etiket programının kendisi değişmedi; telefon uygulamasında ve kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Telefon, "Fatura Tara" ekranı:**
+  - Son faturalarda iade faturası "İade" rozetiyle görünür; tutarı eksi işaretli yazılır.
+  - Ürünleri önceki faturadan kendiliğinden bağlanan faturada "🧠 N ürün önceki faturadan" yazar.
+  - Liste artık yalnızca son 10 faturayı ister; eskiden 500 faturayı indirip 10'unu gösteriyordu.
+- **Web paneli (sunucu):** Fatura listesi `?limit=` alıyor (1–500). Her faturada önceki faturadan bağlanan kalem sayısı da geliyor (`hafiza_kalem`).
+
 ## [1.14.31]
 
 Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.

@@ -405,13 +405,19 @@ function listeSorgusu(req) {
   return { where: kosul.join(' AND '), p, sira: `${SIRALAMA[alan]} ${yon}, id ${yon}` };
 }
 
+// Liste en fazla 500 satir; telefon son faturalar icin ?limit=10 ister (500 satir cekip atmasin)
+const limitOku = (req) => {
+  const n = Number(tekDeger(req.query.limit));
+  return Number.isInteger(n) && n >= 1 && n <= 500 ? n : 500;
+};
 router.get('/', (req, res) => {
   const { where, p, sira } = listeSorgusu(req);
   const satirlar = db
     .prepare(
       `SELECT id, kaynak, klasorden, okuyan, durum, mal_kabul_id, siparis_id, belge_tipi, tedarikci_ad, fatura_no, tarih, vade_tarihi, kdv_haric, kdv, toplam, para_birimi, sayfa_sayisi, olusturma,
-              (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id) AS kalem_sayisi
-       FROM faturalar WHERE ${where} ORDER BY ${sira} LIMIT 500`
+              (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id) AS kalem_sayisi,
+              (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id AND k.ilac_kaynak = 'hafiza') AS hafiza_kalem
+       FROM faturalar WHERE ${where} ORDER BY ${sira} LIMIT ${limitOku(req)}`
     )
     .all(...p);
   res.json(satirlar);

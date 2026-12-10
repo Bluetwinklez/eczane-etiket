@@ -110,3 +110,15 @@ test('telefon şifresiz bağlanır: kod gösterir, bilgisayarda "İzin ver" deni
   await pc.close();
   expect(hatalar).toEqual([]);
 });
+
+test('iPhone Fatura Tara listesinde iade ve önceki faturadan bağlanan ürün rozeti görünür', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  const id = Number(vt.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam, belge_tipi) VALUES (1, 'xml', 'okundu', 'Rozet Deposu', 'IADE-77', '2026-12-01', 50, 'iade')").run().lastInsertRowid);
+  vt.prepare("INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, ilac_id, ilac_kaynak) VALUES (?, 1, 'Hafiza urunu', 1, 'hafiza')").run(id);
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const satir = page.locator('#ft-son .satir', { hasText: 'IADE-77' });
+  await expect(satir.locator('.ft-iade')).toHaveText('İade');
+  await expect(satir.locator('.ft-hafiza')).toContainText('1 ürün önceki faturadan');
+  await expect(satir).toContainText('−');
+});
