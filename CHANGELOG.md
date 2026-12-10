@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.40]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Tedarikçiler sayfası telefonda kart olur:** Dar ekranda "Cari Hesap", "Düzenle" ve "Sil" düğmeleri yana kayıp gizleniyordu (cari hesap alış faturalarına bağlı olduğu için telefondan ulaşılamıyordu). Satırlar artık alt alta kart olarak görünür; her alanın adı kartta yazar, düğmeler ekranın içinde kalır. Masaüstü görünümü değişmedi.
+- Test: `e2e/tedarikci-telefon.spec.js` (düzeltme olmadan "Cari Hesap" düğmesi 788 pikselde, ekranın dışında kalıyordu).
+
 ## [1.14.39]
 
 Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
