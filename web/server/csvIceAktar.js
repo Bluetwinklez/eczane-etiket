@@ -1,5 +1,6 @@
 const { URUN_TIPLERI, URUN_SINIRLARI } = require('./sabitler');
 const { gecerliGun } = require('./zaman');
+const { normallestir } = require('./etkilesim');
 
 const { EN_YUKSEK_FIYAT, EN_BUYUK_ADET, METIN: METIN_SINIRLARI } = URUN_SINIRLARI;
 
@@ -355,4 +356,76 @@ function satirlariCoz(metin) {
 const SABLON_BASLIK = 'Ad;Barkod;Kategori;Uretici;Receteli;Alis Fiyati;Satis Fiyati;Kritik Stok;Urun Tipi;Etken Madde;Kutu Gun;SKT';
 const SABLON = `${SABLON_BASLIK}\r\nOrnek Vitamin C 1000mg 30 Tablet;8690000000001;Vitamin;Ornek Firma;Hayir;80,00;129,90;5;Gida Takviyesi;askorbik asit;30;31.12.2027\r\n`;
 
-module.exports = { csvAyristir, satirlariCoz, SABLON, barkodOku, sayiOku, sutunSayiStili, tarih };
+// 12 haneli barkodun basina "0" eklenmis hali (ve 13 haneli "0..." icin 12 haneli hali) denenir.
+// 14 haneli GTIN-14 (basinda "0" veya "00") varsa cift aday belirsizligini yakalamak icin adaylara katilir.
+function barkodAdaylari(barkod) {
+  if (!barkod || !/^\d+$/.test(barkod)) return [];
+  if (barkod.length === 12) return ['0' + barkod, '00' + barkod];
+  if (barkod.length === 13 && barkod.startsWith('0')) return [barkod.slice(1), '0' + barkod];
+  if (barkod.length === 14 && barkod.startsWith('0')) {
+    return barkod.startsWith('00') ? [barkod.slice(1), barkod.slice(2)] : [barkod.slice(1)];
+  }
+  return [];
+}
+
+// Ortak urun eslestirici (veriTasima ve /api/ilaclar/ice-aktar kullanir):
+// once barkod (bastaki sifir dusmus 12/13/14 hane adaylariyla, yalnizca tek aday varsa),
+// bulunamazsa Turkce buyuk/kucuk harf ve coklu bosluk sadelestirmeli ad ile eslestirir.
+function urunEsleyiciOlustur(db) {
+  const barkodla1 = db.prepare('SELECT * FROM ilaclar WHERE barkod = ?');
+  const barkodla2 = db.prepare('SELECT * FROM ilaclar WHERE barkod IN (?, ?)');
+  const idIle = db.prepare('SELECT * FROM ilaclar WHERE id = ?');
+
+  const adHaritasi = new Map();
+  const adHaritasinaEkle = (kayit) => {
+    const k = normallestir(kayit.ad);
+    if (!k) return;
+    let liste = adHaritasi.get(k);
+    if (!liste) {
+      liste = [];
+      adHaritasi.set(k, liste);
+    }
+    liste.push({ id: kayit.id, barkod: kayit.barkod || null });
+  };
+  for (const u of db.prepare('SELECT id, ad, barkod FROM ilaclar').all()) {
+    adHaritasinaEkle(u);
+  }
+
+  const barkodlaMevcutBul = (barkod) => {
+    const tam = barkodla1.get(barkod);
+    if (tam) return { mevcut: tam, belirsiz: false };
+    const adaylar = barkodAdaylari(barkod);
+    if (!adaylar.length) return { mevcut: null, belirsiz: false };
+    const eslesen = adaylar.length === 1 ? barkodla1.all(adaylar[0]) : barkodla2.all(adaylar[0], adaylar[1]);
+    if (eslesen.length === 1) return { mevcut: eslesen[0], belirsiz: false };
+    return { mevcut: null, belirsiz: eslesen.length > 1 };
+  };
+
+  const adlaMevcutBul = (ad, barkod) => {
+    const adAnahtar = ad ? normallestir(ad) : '';
+    if (!adAnahtar) return null;
+    const aday = (adHaritasi.get(adAnahtar) || []).find((u) => !barkod || !u.barkod);
+    return aday ? idIle.get(aday.id) || null : null;
+  };
+
+  const mevcutUrunBul = (barkod, ad) => {
+    if (barkod) {
+      const es = barkodlaMevcutBul(barkod);
+      if (es.belirsiz) return { mevcut: null, belirsiz: true, kaynak: null };
+      if (es.mevcut) return { mevcut: es.mevcut, belirsiz: false, kaynak: 'barkod' };
+    }
+    const adla = adlaMevcutBul(ad, barkod);
+    if (adla) return { mevcut: adla, belirsiz: false, kaynak: 'ad' };
+    return { mevcut: null, belirsiz: false, kaynak: null };
+  };
+
+  const barkodGuncelle = (id, eskiAd, yeniBarkod) => {
+    const liste = adHaritasi.get(normallestir(eskiAd)) || [];
+    const kayit = liste.find((u) => u.id === id);
+    if (kayit) kayit.barkod = yeniBarkod;
+  };
+
+  return { barkodlaMevcutBul, adlaMevcutBul, mevcutUrunBul, adHaritasinaEkle, barkodGuncelle };
+}
+
+module.exports = { csvAyristir, satirlariCoz, SABLON, barkodOku, barkodAdaylari, urunEsleyiciOlustur, sayiOku, sutunSayiStili, tarih };

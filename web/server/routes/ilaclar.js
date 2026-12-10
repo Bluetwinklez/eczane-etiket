@@ -9,7 +9,7 @@ const { partiGiris, partiCikis, partiMiktariniKontrolEt, FEFO_SIRASI } = require
 const { karekodCoz } = require('../karekod');
 const { seriDurumu } = require('../its');
 const { maddeleriAyir } = require('../etkilesim');
-const { satirlariCoz, SABLON } = require('../csvIceAktar');
+const { satirlariCoz, SABLON, urunEsleyiciOlustur } = require('../csvIceAktar');
 const { urunAnalizi } = require('../stokAnaliz');
 
 // "Amoksisilin + Klavulanik asit" -> "amoksisilin, klavulanik asit"
@@ -239,8 +239,9 @@ router.post('/ice-aktar', requireRole('admin', 'eczaci'), (req, res) => {
   if (cozum.hata) return res.status(400).json({ error: cozum.hata });
   if (cozum.satirlar.length > 5000) return res.status(400).json({ error: 'Tek seferde en fazla 5000 satır' });
 
-  const barkodla = db.prepare('SELECT * FROM ilaclar WHERE barkod = ?');
+  const esleyici = urunEsleyiciOlustur(db);
   const gorulenBarkod = new Set();
+  const gorulenId = new Set();
   const plan = cozum.satirlar.map((s) => {
     const a = s.alanlar;
     const hatalar = [...s.hatalar];
@@ -248,18 +249,33 @@ router.post('/ice-aktar', requireRole('admin', 'eczaci'), (req, res) => {
       if (gorulenBarkod.has(a.barkod)) hatalar.push('aynı barkod dosyada birden fazla');
       gorulenBarkod.add(a.barkod);
     }
-    const mevcut = a.barkod ? barkodla.get(a.barkod) : null;
+    const es = esleyici.mevcutUrunBul(a.barkod, a.ad);
+    if (es.belirsiz) hatalar.push(`barkod "${a.barkod}" birden fazla mevcut ürünle eşleşiyor`);
+    const mevcut = es.mevcut;
+    if (mevcut) {
+      if (gorulenId.has(mevcut.id)) hatalar.push('aynı ürün dosyada birden fazla');
+      gorulenId.add(mevcut.id);
+    }
     if (!mevcut) {
       if (!a.ad) hatalar.push('yeni ürün için ad zorunlu');
       if (a.satis_fiyati == null) hatalar.push('yeni ürün için satış fiyatı zorunlu');
     }
-    const degisen = mevcut ? ICE_AKTAR_ALANLARI.filter((f) => a[f] !== undefined && a[f] !== mevcut[f]) : [];
+    // Mevcut barkod korunur (bastaki sifir dusmus barkodla eslesince uzerine yazilmaz);
+    // adla eslesmede mevcut urun adinin yazimi da korunur.
+    const degisen = mevcut
+      ? ICE_AKTAR_ALANLARI.filter((f) => {
+          if (a[f] === undefined) return false;
+          if (f === 'barkod' && mevcut.barkod) return false;
+          if (f === 'ad' && es.kaynak === 'ad') return false;
+          return a[f] !== mevcut[f];
+        })
+      : [];
     return {
       satir: s.satir,
       islem: hatalar.length ? 'hata' : mevcut ? (degisen.length ? 'guncelle' : 'ayni') : 'yeni',
       ilac_id: mevcut ? mevcut.id : null,
-      ad: a.ad || (mevcut && mevcut.ad) || '',
-      barkod: a.barkod || null,
+      ad: (es.kaynak === 'ad' && mevcut ? mevcut.ad : a.ad) || (mevcut && mevcut.ad) || '',
+      barkod: (mevcut && mevcut.barkod) || a.barkod || null,
       degisen,
       hatalar,
       alanlar: a,
