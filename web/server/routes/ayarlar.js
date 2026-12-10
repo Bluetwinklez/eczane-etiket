@@ -1,26 +1,14 @@
 const express = require('express');
 const { ayarOku, ayarYaz } = require('../db');
 const { requireRole } = require('../auth');
+const { isletmeAyariniCoz } = require('../ayarDenetimi');
 
 const router = express.Router();
 
 // Isletme ayarlari: kasiyerin uygulayabilecegi en yuksek sepet indirimi ve kor kasa kapanisi
 // (kor kapanis: kasiyer parayi saymadan once sistemin bekledigi tutari ve farki gormez)
-const VARSAYILAN = { kasiyer_indirim_limiti: 10, kor_kapanis: false };
-
 function isletmeAyarlari() {
-  const ham = ayarOku('isletme_ayarlari');
-  let kayitli;
-  try {
-    kayitli = ham ? JSON.parse(ham) : {};
-  } catch {
-    kayitli = {};
-  }
-  // Kayitli deger bozuksa (elle degistirilmis veri, eski yedek) varsayilana donulur: kasiyere sinirsiz indirim acilmasin
-  const limit = kayitli && typeof kayitli === 'object' ? kayitli.kasiyer_indirim_limiti : undefined;
-  const gecerli = typeof limit === 'number' && Number.isFinite(limit) && limit >= 0 && limit <= 100;
-  const kor = kayitli && typeof kayitli === 'object' && kayitli.kor_kapanis === true;
-  return { ...VARSAYILAN, ...(gecerli ? { kasiyer_indirim_limiti: limit } : {}), kor_kapanis: kor };
+  return isletmeAyariniCoz(ayarOku('isletme_ayarlari'));
 }
 
 router.get('/', (req, res) => res.json(isletmeAyarlari()));

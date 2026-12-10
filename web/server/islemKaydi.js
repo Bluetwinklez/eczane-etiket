@@ -1,4 +1,4 @@
-const { db } = require('./db');
+const { db, ayarIstekBaglami } = require('./db');
 
 // Veri degistiren her API istegini (POST/PUT/DELETE) "kim, neyi, ne zaman,
 // sonuc ne oldu" olarak kaydeder. Basarisiz istekler de kaydedilir;
@@ -7,13 +7,24 @@ const DEGISTIREN_YONTEMLER = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const GIZLI_ALANLAR = new Set(['sifre', 'mevcut_sifre', 'yeni_sifre', 'sifre_hash', 'sifre_salt', 'anahtar']);
 const MAKS_DETAY = 1000;
 
+// Reddedilen ayar isteklerinde de ham gövde kayda alınmaz.
+const AYAR_YOLLARI = [
+  /^\/api\/(?:ayarlar|sistem\/ayarlar)(?:\/|$)/i,
+  /^\/api\/(?:gun-sonu|aylik-rapor|okc|recete-kontrol|kamu\/(?:medula|its))\/ayar\/?$/i,
+  /^\/api\/(?:sistem\/(?:https|iki-adim-politikasi)|belgeler\/yedek-ayari|yedekleme\/bulut|e-arsiv\/ayarlar|musteriler\/(?:sadakat\/ayarlar|kvkk\/saklama))\/?$/i,
+  /^\/api\/(?:sgk-donem\/[^/]+\/alici|siparisler\/depolar\/[^/]+\/ayar|faturalar\/(?:klasor|depo\/[^/]+))\/?$/i
+];
+const EKRAN_ANAHTAR_YOLU = /^\/api\/musteri-ekrani\/anahtar\/?$/i;
+const YEDEK_AKTARIM_YOLU = /^\/api\/yedekleme\/import(?:-dosya)?(?:[/?]|$)/i;
+
 function detayOzetle(yol, body) {
+  if (AYAR_YOLLARI.some((kalip) => kalip.test(yol.split('?')[0]))) return null;
   if (yol.startsWith("/api/medula-kopru") || yol.startsWith("/api/recete-oku")) return null;
   if (yol.startsWith('/api/belgeler')) return null;
   if (!body || typeof body !== 'object' || /^\/api\/bildirim-cihazlari(?:[/?]|$)/i.test(yol)) return null;
   if (/^\/api\/(musteriler(?!\/kvkk)|takip)(?:[/?]|$)/i.test(yol)) return null;
   // Yedek geri yukleme govdesi tum veritabanini icerir; sadece ozet tutulur.
-  if (yol.startsWith('/api/yedekleme/import')) {
+  if (YEDEK_AKTARIM_YOLU.test(yol)) {
     // Bos tablolar yazilmaz; tablo sayisi arttikca ozet sismesin.
     const tablolar = body.tablolar && typeof body.tablolar === 'object' ? body.tablolar : {};
     const sayilar = Object.entries(tablolar).map(([k, v]) => [k, Array.isArray(v) ? v.length : 0]);
@@ -43,6 +54,9 @@ function kaynakVeKayit(yol) {
 
 
 function islemKaydiMiddleware(req, res, next) {
+  const yol = req.originalUrl;
+  const baglam = { req, ayarYazildi: false };
+  if (EKRAN_ANAHTAR_YOLU.test(yol.split('?')[0])) return ayarIstekBaglami.run(baglam, next);
   if (!DEGISTIREN_YONTEMLER.has(req.method)) return next();
   // Musteri ekrani her sepet degisiminde durum gonderir; veri degistirmez, kayda girmez
   if (req.originalUrl.startsWith('/api/musteri-ekrani')) return next();
@@ -57,7 +71,6 @@ function islemKaydiMiddleware(req, res, next) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   const kullaniciBul = db.prepare('SELECT id, kullanici_adi, sube_id FROM kullanicilar WHERE id = ?');
-  const yol = req.originalUrl;
   // Detay, route govdeyi degistirmeden once alinir.
   const detay = detayOzetle(yol, req.body);
   const girisDenemesiKullanici = yol.startsWith('/api/auth/login') && req.body && typeof req.body.kullanici_adi === 'string' ? req.body.kullanici_adi.slice(0, 100) : null;
@@ -79,7 +92,7 @@ function islemKaydiMiddleware(req, res, next) {
         kaynak,
         kayitId,
         res.statusCode,
-        detay,
+        baglam.ayarYazildi && !YEDEK_AKTARIM_YOLU.test(yol) ? null : detay,
         req.ip
       );
     } catch (err) {
@@ -88,7 +101,7 @@ function islemKaydiMiddleware(req, res, next) {
     }
   });
 
-  next();
+  ayarIstekBaglami.run(baglam, next);
 }
 
 // Eski islem kayitlarini siler (varsayilan 365 gun; ECZANEM_KAYIT_SAKLAMA_GUN ile degisir, 0 = hic silme)

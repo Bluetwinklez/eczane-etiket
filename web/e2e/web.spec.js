@@ -7,6 +7,55 @@ const { kodUret } = require('../server/totp');
 const ornek = (yol) => join(__dirname, '..', 'tests', 'ornekler', yol);
 const PAROL = /Parol 500\s*mg\s*20 Tablet/i;
 
+test('AY3 ayar araması Türkçe süzer ve hafif kip klavyeyle uygulanır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.addInitScript(() => Object.defineProperty(navigator, 'deviceMemory', { value: 4 }));
+  await page.goto(eczam.base + '/#sistem');
+  const arama = page.getByRole('searchbox', { name: 'Ayarlarda ara' });
+  await arama.fill('IKI ADIMLI GIRIS');
+  await expect(page.locator('#iki-adim-politika')).toBeVisible();
+  await expect(page.locator('#iki-adim-politika')).toHaveAttribute('data-ayar-eslesme', '');
+  await expect(page.getByRole('heading', { name: 'Yazıcı ve Etiket' })).toBeHidden();
+  await arama.fill('bulunmayan ayar');
+  await expect(page.getByText('Aramanıza uygun ayar bulunamadı.')).toBeVisible();
+  await arama.press('Escape');
+  await expect(arama).toHaveValue('');
+  await page.getByRole('navigation', { name: 'Ayar bölümleri' }).getByRole('link', { name: 'Görünüm' }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'Görünüm', exact: true })).toBeFocused();
+  await expect(page.getByText('Bu cihazda daha akıcı kullanım için hafif kipi deneyin.')).toBeVisible();
+  const hafif = page.getByRole('button', { name: 'Hafif kip', exact: true });
+  await hafif.press('Space');
+  await expect(hafif).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-hafif', '1');
+  expect(await page.evaluate(() => localStorage.getItem('eczam_hafif'))).toBe('1');
+  await page.reload();
+  await expect(hafif).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Görünümü varsayılana döndür' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Vazgeç' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-hafif', '1');
+  await page.getByRole('button', { name: 'Görünümü varsayılana döndür' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Varsayılana döndür', exact: true }).click();
+  await expect(hafif).toHaveAttribute('aria-pressed', 'false');
+  expect(await page.locator('html').getAttribute('data-hafif')).toBeNull();
+});
+
+test('AY3 JSON içe aktarma önce ve sonra değerlerini gösterir, onaydan sonra uygular', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#sistem');
+  await page.locator('#ayar-dosyasi').setInputFiles({
+    name: 'eczam-ayarlar.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ bicim: 1, ayarlar: { isletme_ayarlari: { kasiyer_indirim_limiti: 28, kor_kapanis: true } } }))
+  });
+  const onizleme = page.getByRole('dialog', { name: 'Ayarları içe aktarma önizlemesi' });
+  await expect(onizleme.getByRole('columnheader', { name: 'Önce' })).toBeVisible();
+  await expect(onizleme.getByRole('columnheader', { name: 'Sonra' })).toBeVisible();
+  const ayarlar = async () => (await page.request.get(eczam.base + '/api/ayarlar')).json();
+  expect((await ayarlar()).kasiyer_indirim_limiti).toBe(10);
+  await onizleme.getByRole('button', { name: 'Ayarları uygula' }).click();
+  await expect(onizleme).toBeHidden();
+  expect(await ayarlar()).toEqual({ kasiyer_indirim_limiti: 28, kor_kapanis: true });
+});
+
 test('iki adımlı girişte doğrulama kodu istenir ve kabul edilir', async ({ page, playwright, eczam }) => {
   const api = await playwright.request.newContext();
   try {
