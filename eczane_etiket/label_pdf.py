@@ -99,8 +99,21 @@ class LabelEntry:
     copies: int = 1
 
 
+def _extract_food_badge(instructions: str) -> Optional[str]:
+    """Talimat metninden yüksek kontrastlı aç/tok rozeti çıkarır (TOK KARNINA / AÇ KARNINA)."""
+    if not instructions:
+        return None
+    up = tr_upper(instructions)
+    words = [w.strip(".,;:()/-") for w in up.split()]
+    if any(w in ("AÇ", "AC", "AÇKEN", "ACKEN") for w in words) or "AÇ KARNINA" in up:
+        return "AÇ KARNINA"
+    if any(w in ("TOK", "TOKKEN") for w in words) or "TOK KARNINA" in up:
+        return "TOK KARNINA"
+    return None
+
+
 def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, grid: dict) -> None:
-    """4 bölmeli (SABAH | ÖĞLE | AKŞAM | GECE) yüksek kontrastlı monokrom doz çizelgesi çizer."""
+    """4 bölmeli (SABAH | ÖĞLE | AKŞAM | GECE) yüksek kontrastlı 203 DPI monokrom doz çizelgesi çizer."""
     cols = ["SABAH", "ÖĞLE", "AKŞAM", "GECE"]
     keys = ["sabah", "öğle", "akşam", "gece"]
     col_w = w / 4.0
@@ -108,15 +121,15 @@ def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, gr
 
     # Dış çerçeve ve bölmeler: 203 DPI termal yazıcıda net siyah çizgi
     c.setStrokeColorRGB(*BLACK)
-    c.setLineWidth(0.75)
+    c.setLineWidth(0.9)
     c.rect(x, y, w, h, fill=0, stroke=1)
-    c.setLineWidth(0.55)
+    c.setLineWidth(0.6)
     c.line(x, mid_y, x + w, mid_y)
     for i in range(1, 4):
         c.line(x + i * col_w, y, x + i * col_w, y + h)
 
     header_y = mid_y + (h * 0.50 - 3.9) / 2 + 0.4
-    val_y = y + (h * 0.50 - 5.4) / 2 + 0.6
+    val_y = y + (h * 0.50 - 5.8) / 2 + 0.7
 
     for i, (col_name, key) in enumerate(zip(cols, keys)):
         val = str(grid.get(key, "-")).strip() if grid else "-"
@@ -129,16 +142,18 @@ def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, gr
             c.rect(cell_x, mid_y, col_w, h * 0.50, fill=1, stroke=0)
             c.setFillColorRGB(*WHITE)
         else:
-            c.setFillColorRGB(0.35, 0.35, 0.35)
+            c.setFillColorRGB(0.94, 0.94, 0.94)
+            c.rect(cell_x + 0.3, mid_y + 0.3, col_w - 0.6, h * 0.50 - 0.6, fill=1, stroke=0)
+            c.setFillColorRGB(0.38, 0.38, 0.38)
 
         c.setFont(FONT_BOLD, 3.9)
         tw = c.stringWidth(col_name, FONT_BOLD, 3.9)
         c.drawString(cell_x + (col_w - tw) / 2, header_y, col_name)
 
-        c.setFont(FONT_BOLD, 5.4 if aktif else 4.4)
-        c.setFillColorRGB(*BLACK if aktif else (0.55, 0.55, 0.55))
+        c.setFont(FONT_BOLD, 5.8 if aktif else 4.4)
+        c.setFillColorRGB(*BLACK if aktif else (0.58, 0.58, 0.58))
         goster = val if aktif else "—"
-        vw = c.stringWidth(goster, FONT_BOLD, 5.4 if aktif else 4.4)
+        vw = c.stringWidth(goster, FONT_BOLD, 5.8 if aktif else 4.4)
         c.drawString(cell_x + (col_w - vw) / 2, val_y, goster)
 
 
@@ -254,12 +269,31 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
     footer_h = 3.6 * mm
     footer_top = oy + pad * 0.5 + footer_h + 1.3  # bu çizginin üstüne taşılmaz
 
-    # Üst satır: hasta adı (varsa)
+    # Üst satır: hasta adı (varsa) + yüksek kontrastlı AÇ/TOK rozeti
+    food_badge = _extract_food_badge(entry.instructions)
+    badge_w = 0.0
+    if food_badge:
+        badge_font = 4.0
+        badge_tw = c.stringWidth(food_badge, FONT_BOLD, badge_font)
+        badge_w = badge_tw + 2.6 * mm
+        badge_h = 2.6 * mm
+        bx = ox + w - pad - badge_w
+        by = cursor_y - badge_h + 0.5
+        c.setFillColorRGB(*BANNER_COLOR)
+        c.rect(bx, by, badge_w, badge_h, fill=1, stroke=0)
+        c.setFillColorRGB(*WHITE)
+        c.setFont(FONT_BOLD, badge_font)
+        c.drawString(bx + 1.3 * mm, by + 0.65 * mm, food_badge)
+        c.setFillColorRGB(*BLACK)
+
     if entry.patient_name:
         size = 4.5
         c.setFont(FONT_REGULAR, size)
-        c.drawString(ox + pad, cursor_y - size, _fit_text(c, "Hasta: " + entry.patient_name, FONT_REGULAR, size, w - pad * 2))
+        max_pat_w = w - pad * 2 - (badge_w + 1.5 * mm if badge_w else 0)
+        c.drawString(ox + pad, cursor_y - size, _fit_text(c, "Hasta: " + entry.patient_name, FONT_REGULAR, size, max_pat_w))
         cursor_y -= (size + 1.0)
+    elif badge_w:
+        cursor_y -= 2.8 * mm
 
     # Hasta notu / bilinen alerji (varsa) — bilgi amaçlıdır, otomatik kontrol yapılmaz.
     if entry.patient_note:
