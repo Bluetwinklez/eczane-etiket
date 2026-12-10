@@ -48,28 +48,35 @@ router.get('/', (req, res) => {
 
 const { kilitliyseReddet } = require('../donemKilidi');
 
-router.post('/', (req, res) => {
-  const { kategori, aciklama, tutar, tarih } = req.body;
+function giderHazirla(subeId, { kategori, aciklama, tutar, tarih }) {
   if (!KATEGORILER.includes(kategori)) {
-    return res.status(400).json({ error: 'Geçersiz gider kategorisi' });
+    return { hata: 'Geçersiz gider kategorisi' };
   }
   if (tarih != null && tarih !== '' && !gecerliGun(tarih)) {
-    return res.status(400).json({ error: 'Tarih YYYY-AA-GG biçiminde, gerçek bir gün olmalı' });
+    return { hata: 'Tarih YYYY-AA-GG biçiminde, gerçek bir gün olmalı' };
   }
   const tutarSayi = Math.round(Number(tutar) * 100) / 100;
   if (!Number.isFinite(tutarSayi) || tutarSayi <= 0 || tutarSayi > 1e9) {
-    return res.status(400).json({ error: 'Geçerli bir tutar girin' });
+    return { hata: 'Geçerli bir tutar girin' };
   }
   if (aciklama != null && (typeof aciklama !== 'string' || aciklama.length > 500)) {
-    return res.status(400).json({ error: 'Açıklama en fazla 500 karakterlik metin olmalı' });
+    return { hata: 'Açıklama en fazla 500 karakterlik metin olmalı' };
   }
+  return { gider: { sube_id: subeId, kategori, aciklama: aciklama || null, tutar: tutarSayi, tarih: tarih || yerelGun() } };
+}
 
-  if (kilitliyseReddet(res, tarih || yerelGun())) return;
+function giderEkle({ sube_id, kategori, aciklama, tutar, tarih }) {
   const info = db
     .prepare('INSERT INTO giderler (sube_id, kategori, aciklama, tutar, tarih) VALUES (?, ?, ?, ?, ?)')
-    .run(req.user.sube_id, kategori, aciklama || null, tutarSayi, tarih || yerelGun());
+    .run(sube_id, kategori, aciklama, tutar, tarih);
+  return db.prepare('SELECT * FROM giderler WHERE id = ?').get(info.lastInsertRowid);
+}
 
-  res.status(201).json(db.prepare('SELECT * FROM giderler WHERE id = ?').get(info.lastInsertRowid));
+router.post('/', (req, res) => {
+  const { gider, hata } = giderHazirla(req.user.sube_id, req.body);
+  if (hata) return res.status(400).json({ error: hata });
+  if (kilitliyseReddet(res, gider.tarih)) return;
+  res.status(201).json(giderEkle(gider));
 });
 
 router.put('/:id', (req, res) => {
@@ -113,3 +120,6 @@ router.delete('/:id', (req, res) => {
 });
 
 module.exports = router;
+module.exports.giderHazirla = giderHazirla;
+module.exports.giderEkle = giderEkle;
+module.exports.KATEGORILER = KATEGORILER;

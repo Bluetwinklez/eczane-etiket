@@ -152,6 +152,12 @@ function sonYedekHatasiOku() {
   }
 }
 
+function sistemSagligi() {
+  const sayfa = db.prepare('PRAGMA page_count').get().page_count;
+  const boyut = db.prepare('PRAGMA page_size').get().page_size;
+  return { surum: paket.version, calisma_suresi_sn: Math.floor(process.uptime()), veritabani_boyutu_bayt: sayfa * boyut };
+}
+
 router.get('/olcum', requireRole('admin'), async (req, res) => {
   const { rss, heapUsed } = process.memoryUsage();
   const sayfa = db.prepare('PRAGMA page_count').get().page_count;
@@ -297,3 +303,4 @@ router.get('/guncelleme', requireRole('admin', 'eczaci'), async (req, res) => {
 });
 
 module.exports = router;
+module.exports.sistemSagligi = sistemSagligi;

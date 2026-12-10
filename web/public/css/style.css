@@ -432,36 +432,47 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 }
 
 /* ---- Komut paleti (Ctrl+K) ---- */
-.cp-backdrop {
-  position: fixed; inset: 0; background: var(--ez-perde);
-  display: flex; align-items: flex-start; justify-content: center;
-  padding-top: 12vh; z-index: 1100;
-}
 .cp-box {
-  background: var(--surface);
-  width: 100%;
-  max-width: 560px;
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-  overflow: hidden;
-  margin: 0 16px;
+  background: var(--ez-surface);
+  color: var(--ez-text);
+  width: min(640px, calc(100% - 24px));
+  max-height: 84dvh;
+  margin: min(10vh, 64px) auto auto;
+  padding: 0;
+  border: 1px solid var(--ez-border-soft);
+  border-radius: var(--ez-kose-pencere);
+  box-shadow: var(--ez-shadow-modal);
+  overflow: auto;
 }
+.cp-dialog::backdrop { background: var(--ez-perde); }
+.cp-ust { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 20px; }
+.cp-ust h2 { margin: 0; font-size: 18px; }
+.cp-ust button { min-width: 40px; }
 .cp-box #cp-input {
-  border: none;
+  width: 100%;
   border-radius: 0;
-  padding: 16px 20px;
+  padding: 10px 20px;
   font-size: 16px;
-  box-shadow: none;
 }
-.cp-box #cp-input:focus { box-shadow: none; }
-.cp-sonuclar { max-height: 360px; overflow-y: auto; border-top: 1px solid var(--border-soft); }
+.cp-sonuclar { max-height: min(360px, 48dvh); overflow-y: auto; }
 .cp-item { display: flex; align-items: center; gap: 12px; padding: 10px 20px; cursor: pointer; }
-.cp-item.cp-secili, .cp-item:hover { background: var(--bg); }
-.cp-ikon { font-size: 16px; width: 22px; text-align: center; }
+.cp-item.cp-secili { background: var(--ez-surface-2); box-shadow: inset 3px 0 var(--ez-accent); }
 .cp-metin { flex: 1; min-width: 0; }
-.cp-baslik { font-size: 14px; }
-.cp-alt { font-size: 12px; color: var(--text-muted); }
-.cp-footer { padding: 8px 20px; font-size: 11px; color: var(--text-muted); border-top: 1px solid var(--border-soft); }
+.cp-baslik { font-size: var(--ez-yazi-govde); }
+.cp-alt { font-size: var(--ez-yazi-kucuk); color: var(--ez-muted); }
+.cp-footer { padding: 8px 20px; font-size: var(--ez-yazi-kucuk); color: var(--ez-muted); border-top: 1px solid var(--ez-border-soft); }
+.cp-durum:not(:empty), #cp-icerik { padding: 12px 20px; overflow-wrap: anywhere; }
+.cp-form, .cp-form label { display: grid; gap: 8px; }
+.cp-eylemler { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.cp-karsilastirma { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cp-karsilastirma section { padding: 10px; border: 1px solid var(--ez-border-soft); border-radius: var(--ez-kose-kart); }
+.cp-ozet { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 6px; margin-block: 8px; }
+.cp-ozet dt { font-weight: 600; }
+.cp-ozet dd { min-width: 0; margin: 0; }
+.cp-tablo { overflow-x: auto; margin-bottom: 8px; }
+@media (max-width: 480px) {
+  .cp-karsilastirma, .cp-ozet { grid-template-columns: minmax(0, 1fr); }
+}
 
 .sifre-kural { font-size: 12px; color: var(--text-muted); margin: 8px 0 12px; }
 #sifre-form button.secondary { width: 100%; }

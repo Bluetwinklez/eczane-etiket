@@ -4,6 +4,14 @@ const { join } = require('node:path');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 
+test('kabuk yeni komut paletini uygulamadan önce bir kez yükler', () => {
+  const html = readFileSync(join(__dirname, '../public/index.html'), 'utf8');
+  const betikler = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map((eslesme) => eslesme[1]);
+  assert.deepEqual(betikler.filter((betik) => /\/(?:commandPalette|komutPaleti)\.js$/.test(betik)), ['js/komutPaleti.js']);
+  assert.ok(betikler.indexOf('js/app.js') > betikler.indexOf('js/komutPaleti.js'));
+  assert.doesNotMatch(html, /^(?:<{7}|={7}|>{7})/m);
+});
+
 test('her görünüm betiği açılışta veya sayfa tablosunda yer alır', () => {
   const publicDizin = join(__dirname, '../public');
   const html = readFileSync(join(publicDizin, 'index.html'), 'utf8');
