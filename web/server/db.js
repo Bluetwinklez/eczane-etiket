@@ -21,6 +21,8 @@ const db = new Proxy(baseDb, { get(target, key) {
 db.exec(`
   PRAGMA foreign_keys = ON;
   PRAGMA busy_timeout = 5000;
+  PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
 
   CREATE TABLE IF NOT EXISTS subeler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
