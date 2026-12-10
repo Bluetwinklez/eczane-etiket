@@ -100,7 +100,7 @@ class LabelEntry:
 
 
 def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, grid: dict) -> None:
-    """4 bölmeli (SABAH | ÖĞLE | AKŞAM | GECE) yüksek kontrastlı monokrom doz çizelgesi çizer."""
+    """4 bölmeli (SABAH | ÖĞLE | AKŞAM | GECE) yüksek kontrastlı 203 DPI monokrom doz çizelgesi çizer."""
     cols = ["SABAH", "ÖĞLE", "AKŞAM", "GECE"]
     keys = ["sabah", "öğle", "akşam", "gece"]
     col_w = w / 4.0
@@ -108,15 +108,15 @@ def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, gr
 
     # Dış çerçeve ve bölmeler: 203 DPI termal yazıcıda net siyah çizgi
     c.setStrokeColorRGB(*BLACK)
-    c.setLineWidth(0.75)
+    c.setLineWidth(0.9)
     c.rect(x, y, w, h, fill=0, stroke=1)
-    c.setLineWidth(0.55)
+    c.setLineWidth(0.6)
     c.line(x, mid_y, x + w, mid_y)
     for i in range(1, 4):
         c.line(x + i * col_w, y, x + i * col_w, y + h)
 
     header_y = mid_y + (h * 0.50 - 3.9) / 2 + 0.4
-    val_y = y + (h * 0.50 - 5.4) / 2 + 0.6
+    val_y = y + (h * 0.50 - 5.8) / 2 + 0.7
 
     for i, (col_name, key) in enumerate(zip(cols, keys)):
         val = str(grid.get(key, "-")).strip() if grid else "-"
@@ -129,16 +129,18 @@ def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, gr
             c.rect(cell_x, mid_y, col_w, h * 0.50, fill=1, stroke=0)
             c.setFillColorRGB(*WHITE)
         else:
-            c.setFillColorRGB(0.35, 0.35, 0.35)
+            c.setFillColorRGB(0.94, 0.94, 0.94)
+            c.rect(cell_x + 0.3, mid_y + 0.3, col_w - 0.6, h * 0.50 - 0.6, fill=1, stroke=0)
+            c.setFillColorRGB(0.38, 0.38, 0.38)
 
         c.setFont(FONT_BOLD, 3.9)
         tw = c.stringWidth(col_name, FONT_BOLD, 3.9)
         c.drawString(cell_x + (col_w - tw) / 2, header_y, col_name)
 
-        c.setFont(FONT_BOLD, 5.4 if aktif else 4.4)
-        c.setFillColorRGB(*BLACK if aktif else (0.55, 0.55, 0.55))
+        c.setFont(FONT_BOLD, 5.8 if aktif else 4.4)
+        c.setFillColorRGB(*BLACK if aktif else (0.58, 0.58, 0.58))
         goster = val if aktif else "—"
-        vw = c.stringWidth(goster, FONT_BOLD, 5.4 if aktif else 4.4)
+        vw = c.stringWidth(goster, FONT_BOLD, 5.8 if aktif else 4.4)
         c.drawString(cell_x + (col_w - vw) / 2, val_y, goster)
 
 
