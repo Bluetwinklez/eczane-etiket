@@ -2,14 +2,6 @@
    Yalnizca gorunumu degistirir; yerlesim ve islevler ayni kalir. Diger temalar (turuncu, klasik) etkilenmez. */
 
 /* --- Menu: her grubun kendi rengi */
-:root[data-renk="mavi"] {
-  --g1: #2f8fe6; /* Satis */
-  --g2: #0f9d8a; /* Stok */
-  --g3: #7b67d6; /* Musteri & Eczacilik */
-  --g4: #d98a00; /* Rapor */
-  --g5: #d6456b; /* Ekip */
-  --g6: #5b6b7c; /* Yonetim */
-}
 :root[data-renk="mavi"] .sidebar a[data-g="1"] { --grup-renk: var(--g1); }
 :root[data-renk="mavi"] .sidebar a[data-g="2"] { --grup-renk: var(--g2); }
 :root[data-renk="mavi"] .sidebar a[data-g="3"] { --grup-renk: var(--g3); }
@@ -31,7 +23,7 @@
 
 /* --- Sayfa basligi: renk gecisli yazi ve vurgu cizgisi */
 :root[data-renk="mavi"]:not([data-theme="dark"]) .topbar h1 {
-  background: linear-gradient(90deg, #155a9f 0%, #2f8fe6 55%, #0f9d8a 100%);
+  background: linear-gradient(90deg, var(--ez-accent-hover) 0%, var(--ez-accent) 55%, var(--ez-green-fg) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -87,10 +79,10 @@
 }
 
 /* --- Ana sayfa kartlari: her kartin simgesi kendi renginde */
-:root[data-renk="mavi"]:not([data-theme="dark"]) .gst-kartlar .gst-kart:nth-child(1) .gst-kart-ikon { background: #e3f1fc; color: #1d6fc4; }
-:root[data-renk="mavi"]:not([data-theme="dark"]) .gst-kartlar .gst-kart:nth-child(2) .gst-kart-ikon { background: #dff5f1; color: #0b7f70; }
-:root[data-renk="mavi"]:not([data-theme="dark"]) .gst-kartlar .gst-kart:nth-child(3) .gst-kart-ikon { background: #ece9fb; color: #5f4bc4; }
-:root[data-renk="mavi"]:not([data-theme="dark"]) .gst-kartlar .gst-kart:nth-child(4) .gst-kart-ikon { background: #fcefcc; color: #8a5a00; }
+:root[data-renk="mavi"]:not([data-theme="dark"]) .gst-kartlar .gst-kart:nth-child(1) .gst-kart-ikon { background: var(--ez-accent-soft); color: var(--ez-accent-fg); }
+:root[data-renk="mavi"]:not([data-theme="dark"]) .gst-kartlar .gst-kart:nth-child(2) .gst-kart-ikon { background: var(--ez-green-bg); color: var(--ez-green-fg); }
+:root[data-renk="mavi"]:not([data-theme="dark"]) .gst-kartlar .gst-kart:nth-child(3) .gst-kart-ikon { background: var(--ez-purple-bg); color: var(--ez-purple-fg); }
+:root[data-renk="mavi"]:not([data-theme="dark"]) .gst-kartlar .gst-kart:nth-child(4) .gst-kart-ikon { background: var(--ez-warn-soft); color: var(--ez-warn); }
 :root[data-renk="mavi"] .gst-kart { transition: transform 0.2s ease, box-shadow 0.2s ease; }
 :root[data-renk="mavi"] .gst-kart:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg); }
 
