@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   let sepet = [];
   let sepetKarekod = []; // okutulan karekodlar: { kod, ilac_id }
@@ -490,6 +491,7 @@
 
   const view = {
     async render(container, ctx) {
+      SayfaIsleri.taslak(container, () => sepet.length > 0);
       let ayarlar;
       let hizliUrunler;
       [musteriler, aktifKampanyalar, ayarlar, hizliUrunler] = await Promise.all([
@@ -951,7 +953,7 @@
                  }`
               : '';
 
-          const modal = UI.openModal(`
+          const modal = SayfaIsleri.pencereAc(container, `
             <div id="fis-icerik">
               <h3>Satış Tamamlandı #${satis.id}</h3>
               <p style="color:var(--text-muted);font-size:12px">${UI.tarih(satis.tarih)}</p>
@@ -1001,7 +1003,7 @@
           tesekkurZamani = Date.now();
           musteriEkraninaGonder({ durum: 'tesekkur', kalemler: [], toplam: satis.toplam_tutar });
           UI.toast(WebDil.t("Satış tamamlandı"), 'success');
-          view.render(container, ctx);
+          await SayfaIsleri.izle(container, () => view.render(container, ctx), false);
         } catch (err) {
           UI.toast(err.message, 'error');
         }

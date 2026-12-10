@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 // Veri tasima sihirbazi: baska eczane programlarindan alinan Excel / CSV / DBF / yedek dosyalarini
 // analiz eder, tur ve sutun eslesmesini gosterir, onizleme ile kac kaydin eklenecegini soyler ve aktarir.
 (function () {
@@ -153,11 +154,11 @@
       r = await Api.get('/api/veri-tasima/yerel/tara');
     } catch (err) {
       kutu.innerHTML = `<div class="form-ipucu" style="color:var(--danger)">${UI.esc(err.message)}</div>`;
-      return;
+      return false;
     }
     if (!r.destek) {
       kutu.innerHTML = `<div class="form-ipucu">${UI.esc(r.neden)}</div>`;
-      return;
+      return false;
     }
     const TUR_AD = { sqlserver: '🗄️ SQL Server veritabanı', access: '🗃️ Access veritabanı', dosya: '📄 Veri dosyası' };
     const boyut = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
@@ -238,7 +239,11 @@
     ciz(container);
   }
 
-  async function aktarimiIzle(container, is) {
+  function aktarimiIzle(container, is) {
+    return SayfaIsleri.izle(container, () => aktarimSonucunuBekle(container, is));
+  }
+
+  async function aktarimSonucunuBekle(container, is) {
     const govde = container.querySelector('#vt-govde');
     const dosya = container.querySelector('#vt-dosya');
     dosya.disabled = true;
@@ -266,10 +271,10 @@
           bekleyenAktarim = null;
           sessionStorage.removeItem(AKTARIM_ANAHTARI);
           dosya.disabled = false;
-          sonucGoster(r.sonuclar, r.durum, r.duzenleme, is.id);
+          sonucGoster(container, r.sonuclar, r.durum, r.duzenleme, is.id);
           durum = { ...durum, tablolar: [], uyarilar: [], token: null };
           ciz(container);
-          return;
+          return r.durum === 'tamamlandi' && !r.sonuclar.some((s) => s.hata);
         }
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
@@ -289,6 +294,7 @@
         tekrar.after(kapat);
       }
     }
+    return false;
   }
 
   function ciz(container) {
@@ -376,9 +382,9 @@
       });
   }
 
-  function sonucGoster(sonuclar, durum, duzenleme, isId) {
+  function sonucGoster(container, sonuclar, durum, duzenleme, isId) {
     const baslik = durum === 'kesildi' ? 'Aktarım kesildi' : sonuclar.some((s) => s.hata) ? 'Aktarım hatalarla tamamlandı' : 'Aktarım tamamlandı';
-    const m = UI.openModal(`<h3 class="modal-genis">${baslik}</h3>
+    const m = SayfaIsleri.pencereAc(container, `<h3 class="modal-genis">${baslik}</h3>
       ${durum === 'kesildi' ? '<p>Tablo sonuçlarını ve kaydedilen verileri kontrol edin.</p>' : ''}
       <div class="tablo-kaydir"><table><thead><tr><th>Tablo</th><th>Tür</th><th class="num">Yeni</th><th class="num">Güncellenen</th><th class="num">Atlanan</th><th>Ek</th></tr></thead><tbody>
       ${sonuclar
@@ -407,6 +413,7 @@
 
   const view = {
     async render(container) {
+      SayfaIsleri.taslak(container, () => durum.tablolar.length > 0 || Boolean(bekleyenAktarim));
       if (!durum.alanlar) durum.alanlar = (await Api.get('/api/veri-tasima/alanlar')).alanlar;
       container.innerHTML = `
         <div class="card" style="margin-bottom:12px;border-left:4px solid var(--btn-bg)">
@@ -432,10 +439,11 @@
             </ol></details>
         </div>
         <div id="vt-govde"></div>`;
-      container.querySelector('#vt-yerel-tara').addEventListener('click', () => yerelTara(container));
+      container.querySelector('#vt-yerel-tara').addEventListener('click', () => SayfaIsleri.izle(container, () => yerelTara(container)));
       const girdi = container.querySelector('#vt-dosya');
       const birak = container.querySelector('#vt-birak');
-      girdi.addEventListener('change', () => girdi.files.length && dosyalariYukle(container, girdi.files).then(() => (girdi.value = '')));
+      const yukle = (dosyalar) => SayfaIsleri.izle(container, () => dosyalariYukle(container, dosyalar), false);
+      girdi.addEventListener('change', () => girdi.files.length && yukle(girdi.files).then(() => (girdi.value = '')));
       birak.addEventListener('dragover', (e) => {
         e.preventDefault();
         birak.classList.add('uzerinde');
@@ -444,7 +452,7 @@
       birak.addEventListener('drop', (e) => {
         e.preventDefault();
         birak.classList.remove('uzerinde');
-        if (!container.querySelector('#vt-dosya').disabled && e.dataTransfer.files.length) dosyalariYukle(container, e.dataTransfer.files);
+        if (!girdi.disabled && e.dataTransfer.files.length) yukle(e.dataTransfer.files);
       });
       const isId = sessionStorage.getItem(AKTARIM_ANAHTARI);
       if (bekleyenAktarim || isId) aktarimiIzle(container, bekleyenAktarim || { id: isId });

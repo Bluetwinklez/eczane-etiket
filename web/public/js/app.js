@@ -1,3 +1,4 @@
+/* exported SayfaIsleri */
 // Menu gruplara ayrilir; grup basliklari yalnizca gorunur ogesi olan gruplar icin cizilir
 const NAV = [
   { key: 'anasayfa', label: WebDil.t("Ana Sayfa"), grup: '' },
@@ -325,8 +326,29 @@ const VIEW_MAP = {
 // sayfanin icerigi ve acik pencereleri bellekte saklanir; geri donulunce aynen gosterilir.
 // Yarim isi olmayan sayfa eskisi gibi bastan cizilir (guncel veri gorunur, bellek sismez).
 const SAKLI_SAYFALAR = new Map();
-const SAKLI_SINIR = 5;
+const SAYFA_KAYITLARI = new WeakMap();
+const SAKLI_SINIR = 6;
+const kabukPencereAc = UI.openModal;
 let aktifSayfa = null;
+let istekSayfasi = null;
+
+function taslakVar(sayfa) {
+  if (sayfa.taslak?.()) return true;
+  for (const [alan, ilk] of sayfa.alanlar) {
+    if (alan.isConnected && alanDegeri(alan) !== ilk) return true;
+  }
+  return false;
+}
+
+function saklamaYeriAc(hedef) {
+  if (SAKLI_SAYFALAR.size < SAKLI_SINIR || SAKLI_SAYFALAR.has(hedef)) return true;
+  for (const [key, sayfa] of SAKLI_SAYFALAR) {
+    if (sayfa.mesgul || taslakVar(sayfa)) continue;
+    sakliyiSil(key);
+    return true;
+  }
+  return false;
+}
 
 function sakliyiSil(key) {
   const s = SAKLI_SAYFALAR.get(key);
@@ -336,93 +358,204 @@ function sakliyiSil(key) {
   s.pencereler.forEach((m) => m.remove());
 }
 
-function sayfayiBirak() {
-  const sayfa = aktifSayfa;
-  aktifSayfa = null;
-  // Yalnizca gorunen pencereler: gizli kutudakiler baska sakli sayfalara aittir
-  const pencereler = [...document.querySelectorAll('.modal-backdrop')].filter((m) => !m.closest('#sakli-sayfalar'));
-  if (!sayfa || !(sayfa.mesgul > 0 || sayfa.kirli || sayfa.bitti)) {
-    // Onceki sayfada acik kalan pencereler yeni sayfanin ustunde kalmasin
-    pencereler.forEach((m) => m.remove());
-    return;
-  }
-  // Sakli sayfa belgeden cikarilmaz, gizli bir kutuya tasinir: arkada suren kod
-  // kendi ogelerini document.getElementById ile bulmaya devam eder. Kutu govdenin
-  // sonundadir; ayni kimlikli oge aranirsa once gorunen sayfadaki bulunur.
+function sakliKutu() {
   let kutu = document.getElementById('sakli-sayfalar');
   if (!kutu) {
     kutu = document.createElement('div');
     kutu.id = 'sakli-sayfalar';
     kutu.hidden = true;
+    kutu.inert = true;
     document.body.appendChild(kutu);
   }
-  const yerTutucu = sayfa.content.cloneNode(false);
-  sayfa.content.replaceWith(yerTutucu);
-  kutu.appendChild(sayfa.content);
-  pencereler.forEach((m) => kutu.appendChild(m));
-  sayfa.pencereler = pencereler;
-  SAKLI_SAYFALAR.delete(sayfa.key);
-  SAKLI_SAYFALAR.set(sayfa.key, sayfa);
-  // Bellek sinirli kalsin: en eski, islemi surmeyen sakli sayfa birakilir
-  for (const [k, s] of SAKLI_SAYFALAR) {
-    if (SAKLI_SAYFALAR.size <= SAKLI_SINIR) break;
-    if (s.mesgul === 0) sakliyiSil(k);
-  }
+  return kutu;
 }
 
-// Okuma istegi (GET) yalnizca uzun surduyse "biten is" sayilir: kisa bir liste
-// yuklemesi yuzunden sayfa eski veriyle saklanmasin (ornek: stok listesi).
-const UZUN_OKUMA_MS = 3000;
-
-function sayfaIsiBitti(sayfa, veriDegistirdi, baslangic) {
-  sayfa.mesgul -= 1;
-  if (sayfa === aktifSayfa || SAKLI_SAYFALAR.get(sayfa.key) !== sayfa) return;
-  if (!veriDegistirdi && Date.now() - baslangic < UZUN_OKUMA_MS) {
-    // Yalnizca yuklenirken birakilmis sayfa: yukleme bitince saklamaya gerek kalmaz
-    if (sayfa.mesgul === 0 && !sayfa.kirli && !sayfa.bitti) sakliyiSil(sayfa.key);
-    return;
+function sayfayiBirak(hedef, adres) {
+  const sayfa = aktifSayfa;
+  if (!sayfa) return true;
+  sayfa.pencereler = sayfa.pencereler.filter((m) => m.isConnected);
+  // Sorgulu baglanti ayni sayfadaki canli isi veya taslagi silemez.
+  if (sayfa.key === hedef && (sayfa.mesgul || (sayfa.adres !== adres && taslakVar(sayfa)))) {
+    history.replaceState(null, '', sayfa.adres);
+    return false;
   }
-  sayfa.bitti = true;
-  if (veriDegistirdi && sayfa.mesgul === 0) {
+  const pencereler = sayfa.pencereler.filter((m) => {
+    if (m.hasAttribute('data-sayfada-sakla')) return true;
+    if (sayfa.mesgul && m.querySelector('form, input:not([readonly]), textarea')) return true;
+    return [...sayfa.alanlar].some(([alan, ilk]) => m.contains(alan) && alanDegeri(alan) !== ilk);
+  });
+  const sakla = sayfa.key !== hedef && (sayfa.mesgul || taslakVar(sayfa) || sayfa.bitti || pencereler.length);
+  if (sakla && !saklamaYeriAc(hedef)) {
+    history.replaceState(null, '', sayfa.adres);
+    UI.toast(WebDil.t('Altı sayfada yarım iş var. Birini tamamlayın veya taslağını kapatın.'), 'error');
+    return false;
+  }
+  aktifSayfa = null;
+  for (const m of document.querySelectorAll('body > .modal-backdrop')) {
+    if (!sakla || !pencereler.includes(m)) m.remove();
+  }
+  if (!sakla) {
+    sayfa.pencereler.forEach((m) => m.remove());
+    return true;
+  }
+  const kutu = sakliKutu();
+  sayfa.content.replaceWith(sayfa.content.cloneNode(false));
+  // Eski gorunumler alt ogelerini belge uzerinden arayabiliyor.
+  sayfa.content.removeAttribute('id');
+  sayfa.content.dataset.sakliSayfa = sayfa.key;
+  kutu.appendChild(sayfa.content);
+  sayfa.pencereler = pencereler;
+  sayfa.pencereler.forEach((m) => kutu.appendChild(m));
+  SAKLI_SAYFALAR.set(sayfa.key, sayfa);
+  return true;
+}
+
+function sayfaIsiBitti(sayfa, bildir, basarili) {
+  sayfa.mesgul -= 1;
+  if (bildir && basarili && sayfa !== aktifSayfa) {
+    sayfa.bitti = true;
+    sayfa.bildir = true;
+  }
+  if (sayfa === aktifSayfa || SAKLI_SAYFALAR.get(sayfa.key) !== sayfa) return;
+  if (sayfa.mesgul) return;
+  if (sayfa.bildir) {
+    sayfa.bildir = false;
     UI.toast(`${TITLES[sayfa.key] || ''}: ${WebDil.t('işlem tamamlandı, sayfaya dönünce sonucu görürsünüz')}`, 'success');
   }
+  if (!sayfa.bitti && !taslakVar(sayfa) && !sayfa.pencereler.some((m) => m.isConnected)) sakliyiSil(sayfa.key);
 }
 
+function alanDegeri(alan) {
+  if (alan.type === 'checkbox' || alan.type === 'radio') return alan.checked;
+  if (alan.type === 'file') return alan.files.length;
+  if (alan.multiple) return [...alan.selectedOptions].map((s) => s.value).join('\n');
+  return alan.value;
+}
+
+function alanIlkDegeri(alan) {
+  if (alan.type === 'checkbox' || alan.type === 'radio') return alan.defaultChecked;
+  if (alan.type === 'file') return 0;
+  if (alan.tagName === 'SELECT') {
+    const secenekler = [...alan.options];
+    const secili = secenekler.filter((s) => s.defaultSelected);
+    if (alan.multiple) return secili.map((s) => s.value).join('\n');
+    return (secili.at(-1) || secenekler.find((s) => !s.matches(':disabled')))?.value ?? '';
+  }
+  return alan.defaultValue;
+}
+
+function sayfaPenceresiAc(sayfa, html) {
+  const odak = document.activeElement;
+  const modal = kabukPencereAc(html);
+  if (sayfa) sayfaPenceresiniBagla(sayfa, modal, modal.firstElementChild);
+  if (sayfa && sayfa !== aktifSayfa && odak?.isConnected) odak.focus();
+  return modal;
+}
+
+function sayfaPenceresiniBagla(sayfa, modal, menuYeri) {
+  sayfa.pencereler = sayfa.pencereler.filter((m) => m.isConnected);
+  sayfa.pencereler.push(modal);
+  if (sayfa !== aktifSayfa) {
+    modal.dataset.sayfadaSakla = '';
+    sakliKutu().appendChild(modal);
+  }
+  const secim = document.createElement('select');
+  secim.dataset.sayfaGecisi = '';
+  secim.style.width = 'auto';
+  secim.style.maxWidth = '100%';
+  secim.setAttribute('aria-label', WebDil.t('Başka sayfaya geç'));
+  secim.add(new Option(WebDil.t('Başka sayfaya geç'), ''));
+  for (const item of NAV.filter(menuIcinRolUygunMu)) {
+    if (item.key !== sayfa.key) secim.add(new Option(item.label, item.key));
+  }
+  secim.addEventListener('change', () => {
+    const hedef = secim.value;
+    secim.value = '';
+    if (hedef) location.hash = hedef;
+  });
+  menuYeri.appendChild(secim);
+}
+
+const SayfaIsleri = {
+  istek(content, is) {
+    const onceki = istekSayfasi;
+    istekSayfasi = SAYFA_KAYITLARI.get(content) || null;
+    try {
+      return is();
+    } finally {
+      istekSayfasi = onceki;
+    }
+  },
+  taslak(content, denetle) {
+    const sayfa = SAYFA_KAYITLARI.get(content);
+    if (sayfa) sayfa.taslak = denetle;
+  },
+  pencereAc(content, html) {
+    return sayfaPenceresiAc(SAYFA_KAYITLARI.get(content), html);
+  },
+  pencereBagla(content, modal, menuYeri) {
+    const sayfa = SAYFA_KAYITLARI.get(content);
+    if (sayfa) {
+      modal.dataset.sayfadaSakla = '';
+      sayfaPenceresiniBagla(sayfa, modal, menuYeri);
+    }
+  },
+  async izle(content, is, bildir = true) {
+    const sayfa = SAYFA_KAYITLARI.get(content);
+    if (!sayfa) return is();
+    sayfa.mesgul += 1;
+    if (bildir) sayfa.izlenen += 1;
+    let basarili = false;
+    try {
+      const sonuc = await SayfaIsleri.istek(content, is);
+      basarili = sonuc !== false;
+      return sonuc;
+    } finally {
+      if (bildir) sayfa.izlenen -= 1;
+      sayfaIsiBitti(sayfa, bildir, basarili);
+    }
+  }
+};
+
 function sayfaIsleriniIzle() {
+  UI.openModal = (html) => sayfaPenceresiAc(aktifSayfa, html);
   const asilFetch = window.fetch.bind(window);
   window.fetch = function (girdi, secenek) {
-    const sayfa = aktifSayfa;
+    const sayfa = istekSayfasi || aktifSayfa;
     if (!sayfa) return asilFetch(girdi, secenek);
-    const yontem = String((secenek && secenek.method) || (girdi && girdi.method) || 'GET').toUpperCase();
+    const yontem = String(secenek?.method || girdi?.method || 'GET').toUpperCase();
+    const bildir = sayfa.izlenen === 0 && !['GET', 'HEAD'].includes(yontem);
     sayfa.mesgul += 1;
     const istek = asilFetch(girdi, secenek);
-    const baslangic = Date.now();
-    const bitir = () => sayfaIsiBitti(sayfa, yontem !== 'GET', baslangic);
-    istek.then(bitir, bitir);
+    const bitir = (yanit) => setTimeout(() => sayfaIsiBitti(sayfa, bildir, yanit?.ok), 0);
+    istek.then(bitir, () => bitir(null));
     return istek;
   };
   // Fatura yukleme ilerleme gosterebilmek icin XMLHttpRequest kullanir
   const asilSend = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.send = function (...a) {
-    const sayfa = aktifSayfa;
+    const sayfa = istekSayfasi || aktifSayfa;
     if (sayfa) {
       sayfa.mesgul += 1;
-      this.addEventListener('loadend', () => sayfaIsiBitti(sayfa, true, 0), { once: true });
+      const bildir = sayfa.izlenen === 0;
+      this.addEventListener('loadend', () => {
+        setTimeout(() => sayfaIsiBitti(sayfa, bildir, this.status >= 200 && this.status < 300), 0);
+      }, { once: true });
     }
     return asilSend.apply(this, a);
   };
-  // Kullanici bir forma ya da pencereye bir sey yazdiysa sayfa "kirli" sayilir.
-  // Liste ustundeki arama ve suzgec kutulari sayilmaz: onlar yarim is degildir.
   const kirlet = (e) => {
     const sayfa = aktifSayfa;
     const hedef = e.target;
-    if (!sayfa || !e.isTrusted || !hedef || !hedef.closest || hedef.type === 'search') return;
-    if (hedef.closest('.modal-backdrop') || (sayfa.content.contains(hedef) && hedef.closest('form, textarea'))) sayfa.kirli = true;
+    if (!sayfa || !e.isTrusted || !hedef.matches?.('input, select, textarea') || hedef.dataset.sayfaGecisi !== undefined) return;
+    if (!sayfa.content.contains(hedef) && !sayfa.pencereler.some((m) => m.contains(hedef))) return;
+    for (const alan of sayfa.alanlar.keys()) if (!alan.isConnected) sayfa.alanlar.delete(alan);
+    const ilk = sayfa.alanlar.has(hedef) ? sayfa.alanlar.get(hedef) : alanIlkDegeri(hedef);
+    if (alanDegeri(hedef) === ilk) sayfa.alanlar.delete(hedef);
+    else sayfa.alanlar.set(hedef, ilk);
   };
   document.addEventListener('input', kirlet, true);
   document.addEventListener('change', kirlet, true);
-  // Kaydetme bitince form temizlenir: basarili bir gonderimden sonra sayfa yeniden "temiz"
-  document.addEventListener('submit', () => { if (aktifSayfa) aktifSayfa.kirli = false; }, true);
 }
 
 async function rotayiRenderEt() {
@@ -435,6 +568,8 @@ async function rotayiRenderEt() {
     key = 'anasayfa';
   }
 
+  const adres = '#' + key + (hashSorgu ? '?' + hashSorgu : '');
+  if (!sayfayiBirak(key, adres)) return;
   aktifLinkiGuncelle(key);
   document.getElementById('page-title').textContent = TITLES[key] || '';
 
@@ -443,31 +578,36 @@ async function rotayiRenderEt() {
   // (aksi halde bir sayfadaki 'Sil' dugmesi onceki sayfanin kodunu da tetikler).
   // Yarim isi olan sayfa (suren islem ya da doldurulmus form) silinmez, saklanir:
   // kullanici geri dondugunde kaldigi yerden devam eder (bkz. sayfayiBirak).
-  sayfayiBirak();
   const eskiContent = document.getElementById('content');
   const sakli = SAKLI_SAYFALAR.get(key);
-  if (sakli && !hashSorgu && (sakli.mesgul > 0 || sakli.kirli || sakli.bitti)) {
+  if (sakli && (!hashSorgu || adres === sakli.adres || sakli.mesgul || taslakVar(sakli))) {
     SAKLI_SAYFALAR.delete(key);
+    if (hashSorgu && adres !== sakli.adres) history.replaceState(null, '', sakli.adres);
+    sakli.content.id = 'content';
+    delete sakli.content.dataset.sakliSayfa;
     eskiContent.replaceWith(sakli.content);
     // Pencereler acildiklari sirayla govdeye doner (gizli kutu govdenin sonunda kalir)
     const kutu = document.getElementById('sakli-sayfalar');
     for (const m of sakli.pencereler) if (m.isConnected) document.body.insertBefore(m, kutu);
-    sakli.pencereler = [];
     sakli.bitti = false;
+    sakli.bildir = false;
     aktifSayfa = sakli;
     return;
   }
   sakliyiSil(key);
   const content = eskiContent.cloneNode(false);
   eskiContent.replaceWith(content);
-  aktifSayfa = { key, content, mesgul: 0, kirli: false, bitti: false, pencereler: [] };
+  const sayfa = { key, adres, content, mesgul: 0, izlenen: 0, bitti: false, bildir: false, alanlar: new Map(), pencereler: [] };
+  aktifSayfa = sayfa;
+  SAYFA_KAYITLARI.set(content, sayfa);
   const view = typeof VIEW_MAP[key] === 'function' ? VIEW_MAP[key]() : VIEW_MAP[key];
   if (!view) {
     content.innerHTML = `<div class="empty-state">${WebDil.t("Bu sayfa henüz hazır değil.")}</div>`;
     return;
   }
   try {
-    await view.render(content, { user: CURRENT_USER, sorgu });
+    await SayfaIsleri.izle(content, () => view.render(content, { user: CURRENT_USER, sorgu }), false);
+    if (aktifSayfa === sayfa && location.hash) sayfa.adres = location.hash;
   } catch (err) {
     content.innerHTML = `<div class="empty-state hata">${WebDil.t("Hata:")} ${UI.esc(err.message)}<br /><button type="button" class="secondary" id="sayfa-yeniden">${WebDil.t("Yeniden dene")}</button></div>`;
     // content sayfadan cikmis olabilir (kullanici bu arada baska sayfaya gecti): dugme kendi kutusunda aranir
@@ -568,7 +708,7 @@ async function init() {
 
   document.getElementById('sifre-btn').addEventListener('click', () => {
     menuKapat();
-    const modal = UI.openModal(`
+    const modal = kabukPencereAc(`
       <h3>${WebDil.t("Şifremi Değiştir")}</h3>
       <form id="sifre-degistir-form">
         <div><label>${WebDil.t("Mevcut şifre")}</label><input name="mevcut" type="password" autocomplete="current-password" required /></div>
@@ -603,7 +743,7 @@ async function init() {
     menuKapat();
     try {
       const liste = await Api.get('/api/auth/oturumlar');
-      const modal = UI.openModal(`
+      const modal = kabukPencereAc(`
         <h3>Açık oturumlarım</h3>
         <table><thead><tr><th>Cihaz / tarayıcı</th><th>IP</th><th>Son etkinlik</th><th></th></tr></thead>
         <tbody>${liste.map((o) => `<tr>
@@ -647,7 +787,7 @@ async function init() {
       return UI.toast(err.message, 'error');
     }
     if (d.aktif) {
-      const m = UI.openModal(`<h3>İki adımlı giriş açık</h3>
+      const m = kabukPencereAc(`<h3>İki adımlı giriş açık</h3>
         <p>Girişte şifrenizden sonra doğrulama uygulamasındaki kod istenir. Kalan yedek kod: <b>${d.yedek_kalan}</b>.</p>
         <form id="ia-kapat-form"><label>Kapatmak için şifreniz</label><input name="sifre" type="password" autocomplete="current-password" required />
         <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t("Vazgeç")}</button><button type="submit" class="danger">${WebDil.t("İki adımlı girişi kapat")}</button></div></form>`);
@@ -671,7 +811,7 @@ async function init() {
       if (!/şifrenizi girin/.test(err.message)) return UI.toast(err.message, 'error');
       // Sifre yakin zamanda girilmediyse sunucu yeniden ister
       const sifre = await new Promise((coz) => {
-        const sm = UI.openModal(`<h3>Şifrenizi girin</h3><form id="ia-sifre-form"><input type="password" name="sifre" autocomplete="current-password" required />
+        const sm = kabukPencereAc(`<h3>Şifrenizi girin</h3><form id="ia-sifre-form"><input type="password" name="sifre" autocomplete="current-password" required />
           <div class="modal-actions"><button type="button" class="secondary" data-action="vazgec">Vazgeç</button><button type="submit">Devam</button></div></form>`);
         sm.querySelector('[data-action="vazgec"]').addEventListener('click', () => { UI.closeModal(sm); coz(null); });
         sm.querySelector('#ia-sifre-form').addEventListener('submit', (e) => { e.preventDefault(); const s = e.target.sifre.value; UI.closeModal(sm); coz(s); });
@@ -683,7 +823,7 @@ async function init() {
         return UI.toast(/şifrenizi girin/.test(err2.message) ? 'Şifre hatalı' : err2.message, 'error');
       }
     }
-    const m = UI.openModal(`<h3 class="modal-genis">İki adımlı giriş kur</h3>
+    const m = kabukPencereAc(`<h3 class="modal-genis">İki adımlı giriş kur</h3>
       <ol style="padding-left:18px;line-height:1.7;margin-top:0">
         <li>Telefona <b>Google Authenticator</b> ya da <b>Microsoft Authenticator</b> uygulamasını kurun.</li>
         <li>Uygulamada "+" → <b>QR kodu tara</b> ile aşağıdaki kodu okutun (ya da "kurulum anahtarı gir" ile anahtarı yazın).</li>

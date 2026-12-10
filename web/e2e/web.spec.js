@@ -1,8 +1,10 @@
+/* global location */
 const { join } = require('node:path');
 const { mkdtempSync, mkdirSync, copyFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { test, expect, girisYap } = require('./yardimcilar');
 const { kodUret } = require('../server/totp');
+const { powershellAyarla } = require('../server/yerelKaynak');
 
 const ornek = (yol) => join(__dirname, '..', 'tests', 'ornekler', yol);
 const PAROL = /Parol 500\s*mg\s*20 Tablet/i;
@@ -123,10 +125,24 @@ test('Veri Taşıma: "Bilgisayarı tara" eczane programı klasörünü bulur, ok
   copyFileSync(ornek('tasima/stok.xls'), join(kok, 'Eczane Otomasyonu', 'Veri', 'stok.xls'));
   const oncekiKok = process.env.ECZAM_TARAMA_KOKLERI;
   process.env.ECZAM_TARAMA_KOKLERI = kok;
+  // Klasor ve dosya gercek. Kayit defteri ve SQL kurulumlari fiksturun parcasi degil.
+  powershellAyarla(async (islem) => {
+    expect(islem).toBe('programlar');
+    return { programlar: [], sql: [] };
+  });
   try {
     await girisYap(page.request, eczam);
     await page.goto(eczam.base + '/#veri-tasima');
+    await page.route('**/api/veri-tasima/yerel/tara', async (route) => {
+      const yanit = await route.fetch();
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.fulfill({ response: yanit });
+    });
     await page.getByRole('button', { name: 'Bilgisayarı tara' }).click();
+    await page.evaluate(() => { location.hash = '#destek'; });
+    await expect(page.locator('#page-title')).toHaveText('Destek / Hata Bildir');
+    await expect(page.locator('#toast-wrap')).toContainText('Veri Taşıma (başka programdan aktar): işlem tamamlandı');
+    await page.evaluate(() => { location.hash = '#veri-tasima'; });
     await expect(page.locator('#vt-yerel')).toContainText('Eczane Otomasyonu');
     await expect(page.locator('#vt-yerel')).toContainText('stok.xls');
     await page.locator('#vt-yerel-oku').click();
@@ -136,6 +152,7 @@ test('Veri Taşıma: "Bilgisayarı tara" eczane programı klasörünü bulur, ok
     await expect(page.locator('.modal').last()).toContainText('Aktarım tamamlandı');
     expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM ilaclar WHERE ad = 'ŞURUP ÇOCUK İĞDE'").get().n).toBe(1);
   } finally {
+    powershellAyarla();
     if (oncekiKok === undefined) delete process.env.ECZAM_TARAMA_KOKLERI;
     else process.env.ECZAM_TARAMA_KOKLERI = oncekiKok;
     rmSync(kok, { recursive: true, force: true });

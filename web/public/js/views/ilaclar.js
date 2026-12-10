@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   let mevcutListe = [];
 
@@ -284,9 +285,9 @@
     });
   }
 
-  async function topluFiyatModali(onUygulandi) {
+  async function topluFiyatModali(container, onUygulandi) {
     const kategoriler = await Api.get('/api/ilaclar/filtreler');
-    const modal = UI.openModal(`
+    const modal = SayfaIsleri.pencereAc(container, `
       <h3 class="modal-genis">Toplu Fiyat Güncelleme</h3>
       <form id="tf-form" class="form-grid">
         <div>
@@ -457,9 +458,10 @@
         document.getElementById('ice-aktar-btn').addEventListener('click', () =>
           iceAktarModali(() => yenile(document.getElementById('ilac-ara').value))
         );
-        document.getElementById('toplu-fiyat-btn').addEventListener('click', () =>
-          topluFiyatModali(() => yenile(document.getElementById('ilac-ara').value))
-        );
+        document.getElementById('toplu-fiyat-btn').addEventListener('click', () => {
+          SayfaIsleri.izle(container, () => topluFiyatModali(container, () => yenile(container.querySelector('#ilac-ara').value)), false)
+            .catch((err) => UI.toast(err.message, 'error'));
+        });
         document.getElementById('yeni-ilac-btn').addEventListener('click', () => {
           const modal = UI.openModal(formHtml(null));
           formuBagla(modal, null, () => yenile(document.getElementById('ilac-ara').value));
