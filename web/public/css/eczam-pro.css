@@ -1073,7 +1073,7 @@ label.dugme:not(.secondary), a.dugme:not(.secondary) { color: #ffffff !important
 
 /* ==========================================================================
    5. ECZAM PRO v16 YÜKSELTMELERİ (Canlı Tahta Arama, Sütun Şeritleri,
-      Hızlı Banknot Kısayolları & İnteraktif 50x30mm Termal Etiket)
+      Hızlı Banknot Kısayolları ve Doz Çizelgesi)
    ========================================================================== */
 .v16-toolbar {
   display: flex;
@@ -1151,18 +1151,6 @@ label.dugme:not(.secondary), a.dugme:not(.secondary) { color: #ffffff !important
   background: var(--ez-accent-soft);
 }
 
-.v16-th-badge {
-  display: inline-block;
-  background: #0e0e0d;
-  color: #ffffff;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  padding: 2px 6px;
-  border-radius: 3px;
-  cursor: pointer;
-  border: none;
-}
 .v15-thermal {
   border: 1.5px solid #0e0e0d !important;
   border-radius: 9px !important;
@@ -1188,7 +1176,6 @@ label.dugme:not(.secondary), a.dugme:not(.secondary) { color: #ffffff !important
   gap: 4px;
 }
 .v15-th-s {
-  cursor: pointer;
   border: 1px solid #0e0e0d !important;
   border-radius: 4px;
   padding: 0 !important;
@@ -1211,20 +1198,4 @@ label.dugme:not(.secondary), a.dugme:not(.secondary) { color: #ffffff !important
   padding: 3px 0;
   color: #0e0e0d !important;
   font-size: 12.5px;
-}
-.v15-th-s.off small {
-  background: #ececec;
-  color: #6b7280 !important;
-}
-.v15-th-s.off strong {
-  color: #9ca3af !important;
-}
-.v15-th-foot {
-  display: flex;
-  justify-content: space-between;
-  font-size: 9px;
-  font-weight: 700;
-  color: #52564a;
-  border-top: 1px solid #e5e7eb;
-  padding-top: 4px;
 }
