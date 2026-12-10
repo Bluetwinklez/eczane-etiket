@@ -117,34 +117,58 @@
         <label>${t('Başlangıç')}<input type="date" name="baslangic" value="${ayBasi()}" required></label>
         <label>${t('Bitiş')}<input type="date" name="bitis" value="${bugun()}" required></label>
         ${admin ? `<label>${t('Bağlantı modu')}<select name="mod"><option value="kapali">${t('Kapalı')}</option>
-          <option value="deneme">${t('Deneme')}</option><option value="canli">${t('Canlı')}</option></select></label>
-          <label>${t('Onaylı depo servisi')}<select name="servis"></select></label>
-          <button type="button" data-ayar>${t('Ayarı kaydet')}</button>` : ''}
+          <option value="deneme">${t('Deneme')}</option></select></label>
+          <label data-servis hidden>${t('Onaylı depo servisi')}<select name="servis" disabled></select></label>
+          <button type="button" data-ayar disabled>${t('Ayarı kaydet')}</button>` : ''}
         <button type="submit" id="fa-depo-cek">${t('Faturaları kontrol et')}</button>
-      </form><div id="fa-depo-son"></div>
+      </form><p class="form-ipucu" data-canli hidden>${t('Canlı depo faturası bağlantısı henüz desteklenmiyor.')}</p><div id="fa-depo-son"></div>
       <button class="secondary" type="button" data-kapat>${t('Kapat')}</button>`);
     const f = m.querySelector('form');
     const sonuc = m.querySelector('#fa-depo-son');
+    const canliBilgi = m.querySelector('[data-canli]');
+    const servisAlani = m.querySelector('[data-servis]');
+    const kaydet = m.querySelector('[data-ayar]');
+    let durumIstegi = 0;
+    function servisleriGoster(servisler) {
+      canliBilgi.hidden = servisler === null || servisler.length > 0;
+      if (!admin) return;
+      const destekVar = Boolean(servisler?.length);
+      f.mod.querySelector('option[value="canli"]')?.remove();
+      if (destekVar) f.mod.add(new Option(WebDil.t('Canlı'), 'canli'));
+      servisAlani.hidden = f.servis.disabled = !destekVar;
+      f.servis.innerHTML = '<option value="">—</option>' + (servisler || []).map((k) => `<option value="${UI.esc(k)}">${UI.esc(k)}</option>`).join('');
+    }
     async function durumAl() {
+      const istek = ++durumIstegi;
+      if (kaydet) kaydet.disabled = true;
+      servisleriGoster(null);
+      sonuc.textContent = '';
       if (!f.depo.value) return;
       const id = f.depo.value;
       const d = await Api.get('/api/faturalar/depo/' + encodeURIComponent(id));
-      if (id !== f.depo.value) return;
+      if (istek !== durumIstegi || id !== f.depo.value) return;
+      servisleriGoster(d.servisler);
       if (admin) {
         f.mod.value = d.mod;
-        f.servis.innerHTML = '<option value="">—</option>' + d.servisler.map((k) => `<option value="${UI.esc(k)}">${UI.esc(k)}</option>`).join('');
         f.servis.value = d.servis || '';
+        kaydet.disabled = false;
       }
       sonuc.textContent = WebDil.t({ kapali: 'Depo bağlantısı kapalı', deneme: 'Depo bağlantısı deneme modunda', canli: 'Depo bağlantısı canlı modda' }[d.mod]);
     }
     f.depo.addEventListener('change', () => durumAl().catch((e) => UI.toast(e.message, 'error')));
     m.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
-    m.querySelector('[data-ayar]')?.addEventListener('click', async () => {
+    kaydet?.addEventListener('click', async () => {
       if (!f.depo.value) return;
+      const id = f.depo.value;
+      const istek = durumIstegi;
+      kaydet.disabled = true;
       try {
-        await Api.put('/api/faturalar/depo/' + encodeURIComponent(f.depo.value), { mod: f.mod.value, servis: f.servis.value });
-        await durumAl();
-      } catch (e) { UI.toast(e.message, 'error'); }
+        await Api.put('/api/faturalar/depo/' + encodeURIComponent(id), { mod: f.mod.value, servis: f.servis.value });
+        if (istek === durumIstegi) await durumAl();
+      } catch (e) {
+        if (istek === durumIstegi) kaydet.disabled = false;
+        UI.toast(e.message, 'error');
+      }
     });
     f.addEventListener('submit', async (e) => {
       e.preventDefault();

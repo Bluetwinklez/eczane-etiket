@@ -314,10 +314,16 @@ test('veri taşıma: yoklama sayfa dışında sürer, sonuç penceresi kendi say
     return route.fulfill({ response: cevap });
   });
   const bekleme = await geciktir(page, '**/api/veri-tasima/aktarim');
-  page.once('dialog', (d) => d.accept());
   await page.locator('#vt-aktar').click();
+  const onay = page.getByRole('dialog', { name: 'Veri aktarımını başlat' });
+  await onay.getByLabel('Başka sayfaya geç').selectOption('destek');
+  await expect(pencere(page)).toHaveCount(0);
+  await git(page, 'veri-tasima');
+  await onay.getByRole('button', { name: 'Aktarımı başlat' }).click();
   await arkadaBitir(page, 'veri-tasima', bekleme);
   await expect(pencere(page)).toContainText('Aktarım tamamlandı');
+  await expect(pencere(page)).toContainText('Aktarım öncesi otomatik yedek alındı');
+  await expect(icerik(page).locator('#vt-gecmis tbody tr')).toHaveCount(1);
   expect(yoklama).toBeGreaterThan(1);
   expect(eczam.veritabani.prepare('SELECT ad FROM ilaclar WHERE barkod = ?').get('9900100000005')?.ad).toBe('S1 taşınan ürün');
 });
