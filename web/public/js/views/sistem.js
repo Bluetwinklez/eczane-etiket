@@ -2,6 +2,205 @@
 // Sistem durumu (yonetici): surum, calisma suresi, veritabani boyutu, tablo kayit
 // sayilari, son otomatik yedek ve aktif oturumlar.
 (function () {
+  const AYAR_API = '/api/sistem/ayarlar';
+
+  function aramaKatla(metin) {
+    return metin.normalize('NFC').toLocaleLowerCase('tr-TR').replace(/ı/g, 'i')
+      .normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim();
+  }
+
+  const AYAR_GRUPLARI = [
+    ['eczane', 'Eczane', ['isletme-kart']],
+    ['kullanicilar', 'Kullanıcılar', ['kullanicilar-kart']],
+    ['etiket', 'Yazıcı ve Etiket', ['etiket-kart']],
+    ['yedek', 'Yedek', ['yedek-kart', 'yedek-saglik']],
+    ['gorunum', 'Görünüm', ['gorunum-kart', 'hafif-kart']],
+    ['bildirimler', 'Bildirimler', ['gs-kart', 'aylik-rapor-kart', 'bildirim-varsayilan']],
+    ['baglantilar', 'Bağlantılar', ['kamu-kart', 'okc-kart', 'sms-kart', 'ai-kart', 'fatura-klasoru']],
+    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart']],
+    ['sistem', 'Sistem', ['sistem-ozet', 'sunucu-kart', 'hiz-saglik', 'ayar-aktarim', 'ayar-gecmisi', 'tablo-kart']]
+  ];
+
+  function ayarGruplariniKur(container) {
+    const alan = container.querySelector('#ayar-gruplari');
+    const nav = container.querySelector('#ayar-atlama');
+    for (const [id, baslik, kartlar] of AYAR_GRUPLARI) {
+      const bolum = document.createElement('section');
+      bolum.id = `ayar-grup-${id}`;
+      bolum.innerHTML = `<h2 tabindex="-1">${baslik}</h2>`;
+      kartlar.forEach((kart) => bolum.append(container.querySelector(`#${kart}`)));
+      alan.append(bolum);
+      const link = document.createElement('a');
+      link.className = 'hap-link';
+      link.href = `#${bolum.id}`;
+      link.textContent = baslik;
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        bolum.querySelector('h2').focus({ preventScroll: true });
+        bolum.scrollIntoView({ block: 'start' });
+      });
+      nav.append(link);
+    }
+
+    const arama = container.querySelector('#ayar-arama');
+    const bos = container.querySelector('#ayar-sonuc-yok');
+    function suz() {
+      const sorgu = aramaKatla(arama.value);
+      const kelimeler = sorgu ? sorgu.split(' ') : [];
+      let bulunan = 0;
+      for (const bolum of alan.children) {
+        let eslesen = 0;
+        const baslik = bolum.firstElementChild.textContent;
+        for (const kart of Array.from(bolum.children).slice(1)) {
+          const metinler = [...kart.querySelectorAll('h3, label, [data-ayar-aciklama]')].map((oge) => oge.textContent);
+          const metin = aramaKatla([baslik, kart.dataset.ayarSozcukleri || '', ...metinler].join(' '));
+          const eslesme = kelimeler.every((kelime) => metin.includes(kelime));
+          kart.classList.toggle('ayar-suzuldu', !eslesme);
+          kart.toggleAttribute('data-ayar-eslesme', Boolean(sorgu && eslesme && !kart.hidden));
+          if (eslesme && !kart.hidden) eslesen++;
+        }
+        bolum.hidden = eslesen === 0;
+        nav.querySelector(`[href="#${bolum.id}"]`).hidden = bolum.hidden;
+        bulunan += eslesen;
+      }
+      bos.hidden = bulunan !== 0;
+    }
+    arama.addEventListener('input', suz);
+    arama.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !arama.value) return;
+      e.stopPropagation();
+      arama.value = '';
+      suz();
+    });
+    const gozlemci = new MutationObserver(suz);
+    for (const bolum of alan.children) {
+      for (const kart of Array.from(bolum.children).slice(1)) {
+        gozlemci.observe(kart, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+      }
+    }
+    suz();
+  }
+
+  function yonlendirmeKarti(id, baslik, aciklama, adres, etiket, sozcukler = '') {
+    return `<div class="card" id="${id}" data-ayar-sozcukleri="${sozcukler}"><h3>${baslik}</h3>
+      <p class="form-ipucu" data-ayar-aciklama>${aciklama}</p><a class="hap-link" href="${adres}">${etiket}</a></div>`;
+  }
+
+  function ayarOnayi(baslik, icerik, eylem, uygula) {
+    const modal = UI.openModal(`<h3>${baslik}</h3>${icerik}<div class="modal-actions">
+      <button type="button" class="secondary" data-vazgec>Vazgeç</button><button type="button" data-uygula>${eylem}</button></div>`);
+    modal.querySelector('[data-vazgec]').addEventListener('click', () => UI.closeModal(modal));
+    const dugme = modal.querySelector('[data-uygula]');
+    dugme.addEventListener('click', async () => {
+      dugme.disabled = true;
+      try {
+        await uygula();
+        if (modal.isConnected) UI.closeModal(modal);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+        dugme.disabled = false;
+      }
+    });
+  }
+
+  const ayarDegeriYaz = (deger) => UI.esc(typeof deger === 'boolean' ? (deger ? 'Açık' : 'Kapalı') : JSON.stringify(deger));
+
+  async function ayarGecmisiniCiz(container) {
+    const hedef = container.querySelector('#ayar-gecmis-liste');
+    try {
+      const kayitlar = await Api.get(`${AYAR_API}/degisiklikler`);
+      hedef.innerHTML = kayitlar.length ? `<table><thead><tr><th>Tarih</th><th>Kullanıcı</th><th>Ayar</th><th>Değişiklik</th></tr></thead><tbody>
+        ${kayitlar.map((k) => `<tr><td>${UI.esc(UI.tarih(k.tarih))}</td>
+          <td>${UI.esc(k.kullanici_adi || 'Sistem')}</td><td><code>${UI.esc(k.anahtar)}</code></td>
+          <td>${k.degisiklik ? UI.esc(k.degisiklik) : `${ayarDegeriYaz(k.once)} → ${ayarDegeriYaz(k.sonra)}`}</td></tr>`).join('')}</tbody></table>` :
+        '<p class="form-ipucu">Henüz ayar değişikliği kaydı yok.</p>';
+    } catch (err) {
+      hedef.textContent = err.message;
+    }
+  }
+
+  function ayarAktarimAraclari(container) {
+    const dosya = container.querySelector('#ayar-dosyasi');
+    dosya.addEventListener('change', async () => {
+      const secilen = dosya.files[0];
+      if (!secilen) return;
+      try {
+        if (secilen.size > 64 * 1024) throw new Error('Ayar dosyası en fazla 64 KB olabilir.');
+        let belge;
+        try { belge = JSON.parse(await secilen.text()); } catch { throw new Error('Geçerli bir JSON ayar dosyası seçin.'); }
+        const aktarim = { bicim: belge?.bicim, ayarlar: belge?.ayarlar };
+        const { degisiklikler, onay } = await Api.post(`${AYAR_API}/ice-aktar`, aktarim);
+        if (!container.isConnected) return;
+        if (!degisiklikler.length) return UI.toast('Uygulanacak ayar değişikliği yok.');
+        const satirlar = degisiklikler.map(({ anahtar, once, sonra }) =>
+          `<tr><th scope="row"><code>${UI.esc(anahtar)}</code></th><td>${ayarDegeriYaz(once)}</td><td>${ayarDegeriYaz(sonra)}</td></tr>`).join('');
+        ayarOnayi('Ayarları içe aktarma önizlemesi', `<table><thead><tr><th>Ayar</th><th>Önce</th><th>Sonra</th></tr></thead><tbody>${satirlar}</tbody></table>`,
+          'Ayarları uygula', async () => {
+            await Api.post(`${AYAR_API}/ice-aktar`, { ...aktarim, onay });
+            UI.toast('Ayarlar içe aktarıldı', 'success');
+            await ayarGecmisiniCiz(container);
+          });
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      } finally {
+        dosya.value = '';
+      }
+    });
+  }
+
+  function gorunumAraclari(container) {
+    const kip = window.EczamHafifKip;
+    const dugme = container.querySelector('#hafif-kip-dugme');
+    const durumCiz = () => dugme.setAttribute('aria-pressed', String(kip.acikMi()));
+    dugme.addEventListener('click', () => {
+      kip.ayarla(!kip.acikMi());
+      durumCiz();
+    });
+    container.querySelectorAll('[data-gorunum-ac]').forEach((d) => d.addEventListener('click', () => SistemAraclari.gorunumAc()));
+    container.querySelector('#gorunum-sifirla').addEventListener('click', () => ayarOnayi('Görünümü varsayılana döndür',
+      '<p>Tema, tasarım, menü genişliği, yazı boyutu ve hafif kip bu tarayıcıda varsayılana döner.</p>', 'Varsayılana döndür', () => {
+        for (const anahtar of ['eczanem-tema', 'eczanem-tasarim', 'eczanem-kenar', 'eczanem-yazi']) localStorage.removeItem(anahtar);
+        kip.ayarla(false);
+        SistemAraclari.temaUygula();
+        SistemAraclari.tasarimUygula();
+        document.documentElement.removeAttribute('data-yazi');
+        window.dispatchEvent(new Event('eczanem:tema'));
+        window.dispatchEvent(new Event('resize'));
+        durumCiz();
+        UI.toast('Görünüm varsayılana döndü', 'success');
+      }));
+    durumCiz();
+  }
+
+  async function okcKartiCiz(kart, kaydedildi) {
+    const ayar = await Api.get('/api/okc/ayar');
+    kart.innerHTML = `<h3>ÖKC</h3>
+      <p class="form-ipucu" data-ayar-aciklama>Bu şubede ödeme kaydedici cihaz ayarını kapatın veya deneme fişlerini seçin.</p>
+      <p class="form-ipucu">${ayar.canli_destekleniyor ? 'Canlı kip doğrulanmış bir adaptör gerektirir.' : UI.esc(ayar.canli_mesaj)}</p>
+      <label for="ayar-okc-mod">ÖKC kipi</label>
+      <select id="ayar-okc-mod">
+        <option value="kapali">Kapalı</option><option value="deneme">Deneme</option>
+        ${ayar.mod === 'canli' ? '<option value="canli" disabled>Canlı (kayıtlı tercih)</option>' : ''}
+      </select><button type="button" data-okc-kaydet>ÖKC ayarını kaydet</button>`;
+    const secim = kart.querySelector('#ayar-okc-mod');
+    secim.value = ayar.mod;
+    const kaydet = kart.querySelector('[data-okc-kaydet]');
+    kaydet.disabled = true;
+    secim.addEventListener('change', () => { kaydet.disabled = secim.value === ayar.mod; });
+    kaydet.addEventListener('click', async () => {
+      kaydet.disabled = true;
+      try {
+        await Api.put('/api/okc/ayar', { mod: secim.value });
+        UI.toast('ÖKC ayarı kaydedildi', 'success');
+        kaydedildi();
+        await okcKartiCiz(kart, kaydedildi);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+        kaydet.disabled = false;
+      }
+    });
+  }
+
   function boyutYaz(bayt) {
     if (bayt >= 1024 * 1024) return (bayt / 1024 / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' MB';
     return Math.round(bayt / 1024).toLocaleString('tr-TR') + ' KB';
@@ -90,6 +289,8 @@
 
   function olcumKartiCiz(kart, rapor, hata) {
     const { hizTesti, sunucu, tarayici, saglik } = rapor;
+    const cihazBellek = globalThis.navigator?.deviceMemory;
+    const hafifKipOner = hizTesti.some((r) => r.ortancaMs > 300) || (cihazBellek > 0 && cihazBellek <= 4);
     const mb = (bayt) => (bayt / 1024 ** 2).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' MB';
     const ms = (sure) => sure.toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' ms';
     const tarih = (zaman) => zaman == null ? 'Yok' : UI.tarih(new Date(zaman).toISOString());
@@ -107,7 +308,8 @@
       <h3>Hız testi ve sağlık</h3>
       <button type="button" data-hiz-baslat>Hız testini başlat</button>
       <button type="button" class="secondary" data-hiz-kaydet ${hizTesti.length ? '' : 'disabled'}>Sonucu kaydet</button>
-      <p class="form-ipucu" role="status" data-hiz-durum>${hizTesti.length ? 'Hız testi tamamlandı.' : 'Her rota için üç isteğin ortanca süresi ölçülür.'}</p>
+      <p class="form-ipucu" role="status" data-hiz-durum data-ayar-aciklama>${hizTesti.length ? 'Hız testi tamamlandı.' : 'Her rota için üç isteğin ortanca süresi ölçülür.'}</p>
+      ${hafifKipOner ? '<p class="form-ipucu" role="status" data-ayar-aciklama>Bu cihazda daha akıcı kullanım için hafif kipi deneyin.</p>' : ''}
       ${hizTesti.length ? tablo(['Rota', 'Ortanca süre'], hizTesti.map(olcumSatiri)) : ''}
       <h4>Sunucu</h4>
       <table><tbody>
@@ -269,7 +471,7 @@
           <label>Son işlemden sonra (yıl) <input type="number" min="0" max="100" step="1" name="yil" required value="${veri.yil}" style="width:100px" /></label>
           <button type="submit">Süreyi kaydet</button>
         </form>
-        <p class="form-ipucu">0, süreye göre listelemeyi kapatır. Süresi dolan kartlar kendiliğinden değiştirilmez.</p>
+        <p class="form-ipucu" data-ayar-aciklama>0, süreye göre listelemeyi kapatır. Süresi dolan kartlar kendiliğinden değiştirilmez.</p>
         <ul>${veri.satirlar.map((m) => `<li><label><input type="checkbox" style="width:auto" data-saklama-id="${m.id}" /> ${UI.esc(m.ad_soyad)} · ${UI.esc(m.son_islem)}</label></li>`).join('')}</ul>
         ${veri.devam ? '<p class="form-ipucu">İlk 100 kayıt gösteriliyor.</p>' : ''}
         ${veri.satirlar.length ? '<button type="button" data-saklama-anonim class="danger">Seçilenleri anonimleştir</button>' : '<p>Listelenecek kayıt yok.</p>'}`;
@@ -308,7 +510,7 @@
         <button type="submit">Kaydet</button>
         ${ayar.aktif ? '<button type="button" class="secondary" data-klasor-tara>Şimdi tara</button>' : ''}
       </form>
-      <p class="form-ipucu">XML ve ZIP dosyaları her dakika taranır. Boş bırakırsanız bu ayar kapanır.</p>
+      <p class="form-ipucu" data-ayar-aciklama>XML ve ZIP dosyaları her dakika taranır. Boş bırakırsanız bu ayar kapanır.</p>
       ${ayar.son ? `<p>Son tarama ${UI.tarih(ayar.son.tarih)} · ${ayar.son.alinan} alındı, ${ayar.son.tekrar} tekrar, ${ayar.son.hatali} hatalı, ${ayar.son.bekleyen} bekliyor.</p>` : ''}
       ${ayar.son?.hata ? `<p class="form-ipucu">${UI.esc(ayar.son.hata)}</p>` : ''}`;
     kart.querySelector('form').addEventListener('submit', async (e) => {
@@ -449,7 +651,7 @@
     const ayar = await Api.get('/api/aylik-rapor/ayar');
     const durum = { gonderildi: 'Gönderildi', simule: 'SMTP yapılandırılmadı', hata: 'Gönderim başarısız', gonderiliyor: 'Gönderim bekleniyor' };
     kutu.innerHTML = `<h3>Aylık yönetici raporu</h3>
-      <p class="form-ipucu">Ayın ilk günü önceki ayın raporu bu şube için hazırlanır. Otomatik gönderim seçilirse PDF yönetici adresine iletilir.</p>
+      <p class="form-ipucu" data-ayar-aciklama>Ayın ilk günü önceki ayın raporu bu şube için hazırlanır. Otomatik gönderim seçilirse PDF yönetici adresine iletilir.</p>
       <form>
         <div class="form-grid">
           <div><label for="aylik-adres">Yönetici e-posta adresi</label><input id="aylik-adres" name="adres" type="email" value="${UI.esc(ayar.adres)}" /></div>
@@ -477,18 +679,64 @@
   }
 
   const view = {
+    aramaKatla,
     async render(container) {
       const d = await Api.get('/api/sistem/durum');
       const yedekYasi = d.son_yedek ? Math.floor((Date.now() - new Date(d.son_yedek.tarih).getTime()) / 3600000) : null;
       container.innerHTML = `
-        <div class="stat-row">
+        <div class="card">
+          <label for="ayar-arama">Ayarlarda ara</label>
+          <input type="search" id="ayar-arama" placeholder="Örneğin yedek, yazıcı veya iki adımlı giriş" aria-controls="ayar-gruplari" />
+          <nav class="toolbar" id="ayar-atlama" aria-label="Ayar bölümleri"></nav>
+        </div>
+        <p class="card" role="status" id="ayar-sonuc-yok" hidden>Aramanıza uygun ayar bulunamadı.</p>
+        <div id="ayar-gruplari"></div>
+        ${yonlendirmeKarti('isletme-kart', 'İşletme ayarları', 'Kasiyer indirim üst sınırını, kör kasa kapanışını ve döviz kurlarını düzenleyin.', '#kullanicilar', 'İşletme ayarlarını aç', 'şube eczane kasa satış usd eur gbp')}
+        ${yonlendirmeKarti('kullanicilar-kart', 'Kullanıcı ve şube yönetimi', 'Kullanıcıları, rollerini ve bağlı oldukları şubeleri düzenleyin.', '#kullanicilar', 'Kullanıcıları aç', 'yetki hesap personel')}
+        ${yonlendirmeKarti('etiket-kart', 'Raf ve fiyat etiketleri', 'Etiket ölçüsünü seçin ve yazdırmak için etiket hazırlayın.', '#etiketler', 'Raf etiketlerini aç', 'barkod ölçü çıktı yazıcı')}
+        ${yonlendirmeKarti('yedek-kart', 'Yedekleme tercihleri', 'Veri yedeğini yönetin ve belgelerin yedeğe eklenip eklenmeyeceğini seçin.', '#yedekleme', 'Yedeklemeyi aç', 'geri yükle yedek dosyası belge')}
+        ${yonlendirmeKarti('kamu-kart', 'Medula ve İTS', 'Bağlantı seçeneklerini ve kayıtlı yapılandırma durumunu inceleyin.', '#kamu-baglanti', 'Medula ve İTS ayarlarını aç', 'sgk ilaç takip karekod')}
+        <div class="card" id="okc-kart" data-ayar-sozcukleri="ödeme kaydedici cihaz pos fiş mali"><h3>ÖKC</h3>
+          <p class="form-ipucu" data-okc-durum>ÖKC ayarları yükleniyor…</p>
+        </div>
+        <div class="card" id="sms-kart" data-ayar-sozcukleri="telefon netgsm sağlayıcı webhook mesaj"><h3>SMS</h3>
+          <p class="form-ipucu" data-ayar-aciklama>SMS sağlayıcısı sunucu ortamından ayarlanır. Değişiklikten sonra sunucuyu yeniden başlatın.</p>
+          ${d.sms ? '<label for="sms-test-no">Test telefon numarası</label><input id="sms-test-no" type="tel" placeholder="05xx..." /> <button type="button" class="secondary" id="sms-test-btn">Test SMS</button>' : '<p class="form-ipucu">SMS sağlayıcısı seçilmemiş.</p>'}
+        </div>
+        <div class="card" id="gorunum-kart" data-ayar-sozcukleri="tema renk aydınlık karanlık menü yazı tipi boyutu cam klasik">
+          <h3>Tema, tasarım ve yazı boyutu</h3><p class="form-ipucu" data-ayar-aciklama>Bu tarayıcıda panelin görünümünü düzenleyin.</p>
+          <button type="button" class="secondary" data-gorunum-ac>Görünüm ayarlarını aç</button>
+          <button type="button" class="secondary" id="gorunum-sifirla">Görünümü varsayılana döndür</button>
+        </div>
+        <div class="card" id="hafif-kart" data-ayar-sozcukleri="hız performans yavaş bellek efekt animasyon">
+          <h3>Hafif kip</h3><p class="form-ipucu" data-ayar-aciklama>Bu tarayıcıda görsel efektleri azaltır ve hemen uygulanır.</p>
+          <button type="button" class="secondary" id="hafif-kip-dugme" aria-pressed="false">Hafif kip</button>
+        </div>
+        <div class="card" id="ekran-kilit-kart" data-ayar-sozcukleri="ekran boşta otomatik dakika klavye">
+          <h3>Boşta ekran kilidi</h3><p class="form-ipucu" data-ayar-aciklama>Bu tarayıcıda ekranın kaç dakika sonra kilitleneceğini seçin.</p>
+          <button type="button" class="secondary" data-gorunum-ac>Ekran kilidi ayarını aç</button>
+        </div>
+        <div class="card" id="bildirim-varsayilan" data-ayar-sozcukleri="sıfırla geri dön zamanlama eposta">
+          <h3>Bildirimleri varsayılana döndür</h3><p class="form-ipucu" data-ayar-aciklama>Günlük özet ve bu şubenin aylık raporunun e-posta ayarlarını sıfırlar.</p>
+          <button type="button" class="secondary" id="bildirim-sifirla">Bildirimleri varsayılana döndür</button>
+        </div>
+        <div class="card" id="ayar-aktarim" data-ayar-sozcukleri="json dosya yükle indir taşı aktar import export">
+          <h3>Ayarları dışa ve içe aktar</h3><p class="form-ipucu" data-ayar-aciklama>İşletme ve belge yedeği tercihlerini JSON dosyasıyla aktarın.</p>
+          <a class="hap-link" href="${AYAR_API}/disa-aktar" download>Ayarları dışa aktar</a>
+          <label for="ayar-dosyasi">İçe aktarılacak JSON dosyası</label><input type="file" id="ayar-dosyasi" accept="application/json,.json" />
+        </div>
+        <div class="card" id="ayar-gecmisi" data-ayar-sozcukleri="son değişiklikler işlem kaydı geçmiş kim zaman">
+          <h3>Son değişiklikler</h3><p class="form-ipucu" data-ayar-aciklama>Bu şubeye ait son 20 sunucu ayarı değişikliğini gösterir.</p>
+          <div id="ayar-gecmis-liste">Kayıtlar yükleniyor…</div>
+        </div>
+        <div class="stat-row" id="sistem-ozet" data-ayar-sozcukleri="sürüm çalışma süresi veritabanı otomatik yedek">
           <div class="stat-tile c-mint"><div class="label">Sürüm</div><div class="value">v${UI.esc(d.surum)}</div></div>
           <div class="stat-tile"><div class="label">Çalışma Süresi</div><div class="value">${sureYaz(d.calisma_suresi_sn)}</div></div>
           <div class="stat-tile"><div class="label">Veritabanı</div><div class="value">${boyutYaz(d.veritabani.boyut_bayt)}</div></div>
           <div class="stat-tile ${yedekYasi === null || yedekYasi > 26 ? 'c-rose' : ''}"><div class="label">Son Otomatik Yedek</div>
             <div class="value" style="font-size:20px">${d.son_yedek ? `${yedekYasi} saat önce` : 'Yok'}</div></div>
         </div>
-        <div class="card">
+        <div class="card" id="sunucu-kart" data-ayar-sozcukleri="sunucu sürüm node smtp eposta veritabanı">
           <h3>Sunucu</h3>
           <table><tbody>
             <tr><td>Node.js</td><td>${UI.esc(d.node)} (${UI.esc(d.platform)})</td></tr>
@@ -497,7 +745,6 @@
             <tr><td>Aktif oturum</td><td>${d.aktif_oturum}</td></tr>
             <tr><td>Yedek dosyası</td><td>${d.yedek_sayisi} adet${d.son_yedek ? ` · son: ${UI.esc(d.son_yedek.dosya)} (${boyutYaz(d.son_yedek.boyut)})` : ''}</td></tr>
             <tr><td>E-posta (SMTP)</td><td>${d.smtp ? '<span class="badge ok">Yapılandırıldı</span>' : '<span class="badge muted">Yok — e-postalar simüle edilir</span>'}</td></tr>
-            <tr><td>SMS</td><td>${d.sms ? `<span class="badge ok">${d.sms === 'netgsm' ? 'Netgsm' : 'SMS servisi'}</span> <input id="sms-test-no" placeholder="05xx..." style="width:130px" /> <button type="button" class="secondary" id="sms-test-btn">Test SMS</button>` : '<span class="badge muted">Yok — SMS\'ler simüle edilir (.env: SMS_SAGLAYICI=netgsm, NETGSM_KULLANICI, NETGSM_SIFRE, NETGSM_BASLIK)</span>'}</td></tr>
           </tbody></table>
           ${yedekYasi === null || yedekYasi > 26 ? '<p class="form-ipucu">Son 26 saatte otomatik yedek alınmamış. <a href="#yedekleme">Yedekleme</a> sayfasından şimdi yedek alabilirsiniz.</p>' : ''}
         </div>
@@ -505,6 +752,7 @@
         <div class="card" id="https-kart"></div>
         <div class="card" id="iki-adim-politika" hidden>
           <h3>Giriş güvenliği</h3>
+          <p class="form-ipucu" data-ayar-aciklama>Yönetici girişlerinde şifreye ek olarak doğrulama kodu isteyin.</p>
           <label><input type="checkbox" id="iki-adim-zorunlu" style="width:auto" /> Yöneticiler için iki adımlı giriş zorunlu</label>
           <button type="button" id="iki-adim-politika-kaydet">Kaydet</button>
         </div>
@@ -514,10 +762,10 @@
         <div class="card" id="ai-kart" hidden></div>
         <div class="card" id="gs-kart">
           <h3>Gün sonu özeti e-postası</h3>
-          <p class="form-ipucu">Her akşam ayarlanan saatte günün hasılatı, kârı, kasa dağılımı, en çok satanlar ve dikkat gerektiren işler e-postayla gönderilir${d.smtp ? '' : ' (SMTP ayarlanmadığı için şu an yalnızca önizleme yapılabilir; .env dosyasına SMTP_HOST, SMTP_USER, SMTP_PASS girin)'}.</p>
+          <p class="form-ipucu" data-ayar-aciklama>Her akşam ayarlanan saatte günün satış ve kasa özeti e-postayla gönderilir.${d.smtp ? '' : ' E-posta gönderimi için SMTP ayarlarını yapıp sunucuyu yeniden başlatın.'}</p>
           <div class="form-grid">
-            <div><label>E-posta adresi</label><input id="gs-adres" placeholder="ornek@eposta.com" /></div>
-            <div><label>Gönderim saati</label><input id="gs-saat" type="time" /></div>
+            <div><label for="gs-adres">E-posta adresi</label><input id="gs-adres" placeholder="ornek@eposta.com" /><p class="form-ipucu" data-ayar-aciklama>Birden çok alıcıyı virgülle ayırın.</p></div>
+            <div><label for="gs-saat">Gönderim saati</label><input id="gs-saat" type="time" /><p class="form-ipucu" data-ayar-aciklama>Günlük özetin gönderileceği saati seçin.</p></div>
             <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" id="gs-aktif" style="width:auto" /> Her gün otomatik gönder</label></div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
@@ -527,13 +775,19 @@
           <div id="gs-onizleme" style="margin-top:12px"></div>
         </div>
         <div class="card" id="aylik-rapor-kart"></div>
-        <div class="card">
+        <div class="card" id="tablo-kart">
           <h3>Tablolar</h3>
           <table><thead><tr><th>Tablo</th><th class="num">Kayıt</th></tr></thead><tbody>
             ${d.tablolar.map((t) => `<tr><td><code>${UI.esc(t.tablo)}</code></td><td class="num">${t.kayit.toLocaleString('tr-TR')}</td></tr>`).join('')}
           </tbody></table>
         </div>`;
 
+      ayarGruplariniKur(container);
+      gorunumAraclari(container);
+      ayarAktarimAraclari(container);
+      ayarGecmisiniCiz(container);
+      const okc = container.querySelector('#okc-kart');
+      okcKartiCiz(okc, () => ayarGecmisiniCiz(container)).catch((err) => { okc.querySelector('[data-okc-durum]').textContent = err.message; });
       const hizKart = container.querySelector('#hiz-saglik');
       hizSaglikKarti(hizKart).catch((err) => {
         if (hizKart.isConnected) hizKart.querySelector('[role="status"]').textContent = err.message;
@@ -543,6 +797,7 @@
         const kart = container.querySelector('#https-kart');
         if (!kart) return;
         kart.innerHTML = `<h3>Güvenli bağlantı (HTTPS)</h3>
+          <p class="form-ipucu" data-ayar-aciklama>Sunucu sertifikasını ve eski adreslerin güvenli adrese yönlendirme tercihini inceleyin.</p>
           ${!h.aktif ? `<p><span class="badge muted">Kapalı</span> ${h.hata ? UI.esc(h.hata) : 'Bu sunucuda HTTPS kapalı (ECZAM_HTTPS=0 ya da bulut sunucusu).'}</p>` : `
           <p>${h.simdi_https ? '<span class="badge ok">Bu sayfa güvenli bağlantıyla açık</span>' : '<span class="badge warn">Bu sayfa şifresiz (HTTP) açık</span>'}
             ${h.ozel_sertifika ? ' · Kendi sertifikanız kullanılıyor' : ''} · Sertifika bitişi: ${UI.esc(String(h.bitis).slice(0, 10))}</p>
@@ -568,6 +823,7 @@
           try {
             await Api.put('/api/sistem/https', { yonlendirme: e.target.value });
             UI.toast('Yönlendirme ayarı kaydedildi', 'success');
+            ayarGecmisiniCiz(container);
           } catch (err) {
             UI.toast(err.message, 'error');
           }
@@ -591,6 +847,7 @@
         try {
           await Api.put('/api/sistem/iki-adim-politikasi', { zorunlu: zorunlu.checked });
           UI.toast('İki adımlı giriş ayarı kaydedildi', 'success');
+          ayarGecmisiniCiz(container);
         } catch (err) {
           UI.toast(err.message, 'error');
         }
@@ -599,17 +856,26 @@
       saklamaKartiCiz(container.querySelector('#kvkk-saklama')).catch((err) => UI.toast(err.message, 'error'));
       yedekSaglikCiz();
       faturaKlasoruKarti(container.querySelector('#fatura-klasoru')).catch((err) => UI.toast(err.message, 'error'));
-      await aylikRaporAyarlariniCiz(container.querySelector('#aylik-rapor-kart'));
-      const gs = await Api.get('/api/gun-sonu/ayar');
-      document.getElementById('gs-adres').value = gs.adres || '';
-      document.getElementById('gs-saat').value = gs.saat || '21:00';
-      document.getElementById('gs-aktif').checked = gs.aktif;
       const DURUM = { gonderildi: 'gönderildi', simule: 'simüle edildi (SMTP yok)', hata: 'hata' };
-      document.getElementById('gs-son').textContent = gs.son_gonderim ? `Son: ${gs.son_gonderim} · ${DURUM[gs.son_durum] || ''}` : '';
+      async function bildirimleriCiz() {
+        const [gs] = await Promise.all([Api.get('/api/gun-sonu/ayar'), aylikRaporAyarlariniCiz(container.querySelector('#aylik-rapor-kart'))]);
+        container.querySelector('#gs-adres').value = gs.adres || '';
+        container.querySelector('#gs-saat').value = gs.saat || '21:00';
+        container.querySelector('#gs-aktif').checked = gs.aktif;
+        container.querySelector('#gs-son').textContent = gs.son_gonderim ? `Son: ${gs.son_gonderim} · ${DURUM[gs.son_durum] || ''}` : '';
+      }
+      container.querySelector('#bildirim-sifirla').addEventListener('click', () => ayarOnayi('Bildirimleri varsayılana döndür',
+        '<p>Otomatik e-postalar kapanır, alıcı adresleri temizlenir ve saatler varsayılana döner.</p>', 'Varsayılana döndür', async () => {
+          await Api.post(`${AYAR_API}/bildirimleri-sifirla`, { onay: true });
+          UI.toast('Bildirimler varsayılana döndü', 'success');
+          await Promise.all([bildirimleriCiz(), ayarGecmisiniCiz(container)]);
+        }));
+      await bildirimleriCiz();
       document.getElementById('gs-kaydet').addEventListener('click', async () => {
         try {
           await Api.put('/api/gun-sonu/ayar', { adres: document.getElementById('gs-adres').value, saat: document.getElementById('gs-saat').value, aktif: document.getElementById('gs-aktif').checked });
           UI.toast('Gün sonu özeti ayarı kaydedildi', 'success');
+          ayarGecmisiniCiz(container);
         } catch (err) {
           UI.toast(err.message, 'error');
         }
