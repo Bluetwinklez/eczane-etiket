@@ -77,6 +77,7 @@ Bulacak bir şey yoksa uydurma: "bu turda sorun bulmadım" de.
 
 Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. **Yeniden yapma.**
 
+- **1.14.34 (10 Aralık tur):** `POST /api/faturalar/:id/tedarikci-hesabina-isle`: fiyat farkı faturası tedarikçi cari hesabına fatura hareketi olur (VKN ile ya da seçilen tedarikçi; `faturalar.tedarikci_hareket_id` ile bir kez). Test: `tests/fatura-fiyat-farki.test.js`, `e2e/fatura-fiyat-farki.spec.js`.
 - **1.14.33 (10 Aralık tur):** fiyat farkı faturası (`belge_tipi = fiyat_farki`): stoğa alınmaz (409 `fiyat_farki_faturasi`), son alış fiyatına katılmaz, toplama eklenir. Test: `tests/fatura-fiyat-farki.test.js`. Sıradaki adım: fiyat farkı faturasını tek tıkla tedarikçi hesabına işlemek.
 - **1.14.32 (10 Aralık tur):** telefonda Fatura Tara listesinde iade rozeti ve "önceki faturadan" (hafıza) rozeti; `GET /api/faturalar?limit=`, `hafiza_kalem`. Test: `e2e/mobil.spec.js`, `tests/bildirim-fatura.test.js`.
 - **1.14.31 (10 Aralık tur):** ana sayfada onay bekleyen (en eski 3) ve okunamayan (2) fatura kartları; `GET /api/faturalar?durum=onay_bekleyen`; adreste sorgu (`#faturalar?durum=hata`, `ctx.sorgu`) ile süzülmüş liste, tarih sınırsız. Test: `e2e/fatura-ana-sayfa.spec.js`, `tests/bildirim-fatura.test.js`.

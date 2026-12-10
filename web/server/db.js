@@ -610,6 +610,8 @@ sutunEkleGerekirse('faturalar', 'vade_tarihi', 'TEXT');
 // Belge tipi: 'alis' (normal alis faturasi) ya da 'iade' (e-Fatura InvoiceTypeCode IADE ya da elle secilen).
 // Iade faturasi stoga alinmaz; toplamlarda alistan duser.
 sutunEkleGerekirse('faturalar', 'belge_tipi', "TEXT NOT NULL DEFAULT 'alis'");
+// Fiyat farki faturasinin tedarikci cari hesabina islendigi hareket (iki kez islenmesin)
+sutunEkleGerekirse('faturalar', 'tedarikci_hareket_id', 'INTEGER REFERENCES tedarikci_hareketleri(id) ON DELETE SET NULL');
 // Satirin kataloga nasil baglandigi: 'barkod', 'elle' ya da 'hafiza' (ayni tedarikcinin onceki faturasinda elle baglanan ad)
 sutunEkleGerekirse('fatura_kalemleri', 'ilac_kaynak', 'TEXT');
 // Tedarikci + urun adi (ya da katalogda olmayan barkod) -> katalogdaki urun. Eczaci bir satiri elle baglayinca ogrenilir,

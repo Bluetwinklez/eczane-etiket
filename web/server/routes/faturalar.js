@@ -759,6 +759,47 @@ router.get('/:id', (req, res) => {
   res.json({ ...f, cari: cariDurumu(f), uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [], onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null, qr: Boolean(f.qr_veri), qr_veri: undefined, kalemler: fiyatBilgisiEkle(kalemlerGetir(f.id)) });
 });
 
+// Fiyat farki faturasini tedarikci cari hesabina "fatura" hareketi olarak isler (mal gelmedigi icin mal kabul yok).
+// Tedarikci verilmezse faturadaki vergi numarasiyla bulunur; bulunamazsa secilmesi istenir.
+router.post('/:id/tedarikci-hesabina-isle', (req, res) => {
+  const f = faturaGetir(req.params.id, req.user.sube_id);
+  if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  if (f.belge_tipi !== 'fiyat_farki') return res.status(409).json({ error: 'Yalnızca fiyat farkı faturası bu yolla işlenir; alış faturası stoğa alınarak işlenir', kod: 'fiyat_farki_degil' });
+  if (f.tedarikci_hareket_id && db.prepare('SELECT 1 FROM tedarikci_hareketleri WHERE id = ?').get(f.tedarikci_hareket_id)) {
+    return res.status(409).json({ error: 'Bu fatura tedarikçi hesabına zaten işlendi', kod: 'zaten_islendi', hareket_id: f.tedarikci_hareket_id });
+  }
+  if (f.durum === 'hata' || f.durum === 'okunuyor') return res.status(409).json({ error: 'Fatura henüz okunmadı' });
+  const tutar = Math.round(Number(f.toplam) * 100) / 100;
+  if (!(tutar > 0) || tutar > 1e9) return res.status(400).json({ error: 'Faturanın toplamı yok ya da geçersiz; önce toplamı düzeltin' });
+  const istenen = (req.body || {}).tedarikci_id;
+  if (istenen !== undefined && istenen !== null && !(Number.isInteger(istenen) && istenen > 0)) return res.status(400).json({ error: 'Tedarikçi geçersiz' });
+  const vkn = String(f.tedarikci_vkn || '').replace(/\D/g, '');
+  const ted = istenen
+    ? db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(istenen)
+    : vkn ? db.prepare('SELECT * FROM tedarikciler WHERE vergi_no = ? ORDER BY id LIMIT 1').get(vkn) : null;
+  if (!ted) return res.status(istenen ? 404 : 409).json({ error: istenen ? 'Tedarikçi bulunamadı' : 'Tedarikçiyi seçin (vergi numarasıyla eşleşen kayıt yok)', kod: istenen ? undefined : 'tedarikci_secin' });
+  const belgeTarihi = GUN_RE.test(String(f.tarih || '')) ? f.tarih : yerelGun();
+  if (kilitliyseReddet(res, belgeTarihi)) return;
+  const vade = GUN_RE.test(String(f.vade_tarihi || ''))
+    ? f.vade_tarihi
+    : new Date(new Date(belgeTarihi + 'T00:00:00Z').getTime() + (Number(ted.vade_gun) || 0) * 86400000).toISOString().slice(0, 10);
+  let hareketId;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const id = Number(db.prepare(
+      `INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, vade_tarihi, aciklama, kullanici_id)
+       VALUES (?, ?, 'fatura', ?, ?, ?, ?, ?, ?)`
+    ).run(ted.id, req.user.sube_id, tutar, f.fatura_no ? String(f.fatura_no).slice(0, 60) : null, belgeTarihi, vade, `Fiyat farkı faturası (Alış Faturaları #${f.id})`, req.user.id).lastInsertRowid);
+    db.prepare("UPDATE faturalar SET tedarikci_hareket_id = ?, durum = 'onaylandi', guncelleme = datetime('now') WHERE id = ?").run(id, f.id);
+    db.exec('COMMIT');
+    hareketId = id;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  res.status(201).json({ hareket_id: hareketId, tedarikci: { id: ted.id, firma_adi: ted.firma_adi }, tutar, vade_tarihi: vade });
+});
+
 router.get('/:id/sayfa/:n', (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   const s = f && sayfalar(f.id)[Number(req.params.n) - 1];

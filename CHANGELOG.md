@@ -5,6 +5,16 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.34]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Fiyat farkı faturası tek tıkla tedarikçi hesabına işlenir.** Fatura ayrıntısında "± Tedarikçi hesabına işle" düğmesi var.
+  - Tutar, tedarikçinin cari hesabına fatura hareketi olarak eklenir. Belge numarası ve tarihi faturadan alınır. Vade, faturada varsa ondan, yoksa tedarikçinin vade gününden hesaplanır.
+  - Tedarikçi, faturadaki vergi numarasıyla bulunur. Eşleşen kayıt yoksa bir pencerede seçilir.
+  - Fatura bir kez işlenir; düğme "✓ Tedarikçi hesabına işlendi" olur ve fatura onaylı sayılır. Hareket Tedarikçiler ekranından silinirse fatura yeniden işlenebilir.
+  - Kilitli döneme ait fatura işlenmez.
+
 ## [1.14.33]
 
 Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde ve telefonda yenilik var.

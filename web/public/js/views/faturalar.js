@@ -717,7 +717,7 @@
         <button class="secondary" id="fa-geri">← Faturalar</button>
         <h3 style="margin:0;flex:1">${UI.esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${UI.esc(f.fatura_no)}` : ''} ${rozet(f.durum)}${belgeRozeti(f.belge_tipi)}</h3>
         <span class="form-ipucu">${KAYNAK[f.kaynak] || ''}${f.klasorden ? ' · Klasörden gelen' : ''}${f.okuyan ? ` · okuyan: ${UI.esc(f.okuyan)}` : ''}${f.qr ? ' · karekod ✓' : ''}</span>
-        ${f.mal_kabul_id ? `<button type="button" class="secondary" id="fa-stok-alindi" disabled title="Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa işlendi">📦 Stoğa alındı (mal kabul #${f.mal_kabul_id})</button>` : f.belge_tipi === 'iade' ? '<button type="button" class="secondary" id="fa-stok-iade" disabled title="İade faturası stoğa alınmaz. Ürünleri depoya geri gönderdiyseniz Depoya İade ekranından işleyin.">↩ İade faturası · stoğa alınmaz</button>' : f.belge_tipi === 'fiyat_farki' ? '<button type="button" class="secondary" id="fa-stok-fiyat-farki" disabled title="Fiyat farkı faturasında mal gelmez; borcu Tedarikçiler ekranında fatura olarak işleyin.">± Fiyat farkı · stoğa alınmaz</button>' : f.kalemler.length ? '<button id="fa-stok">Stoğa al</button>' : ''}
+        ${f.mal_kabul_id ? `<button type="button" class="secondary" id="fa-stok-alindi" disabled title="Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa işlendi">📦 Stoğa alındı (mal kabul #${f.mal_kabul_id})</button>` : f.belge_tipi === 'iade' ? '<button type="button" class="secondary" id="fa-stok-iade" disabled title="İade faturası stoğa alınmaz. Ürünleri depoya geri gönderdiyseniz Depoya İade ekranından işleyin.">↩ İade faturası · stoğa alınmaz</button>' : f.belge_tipi === 'fiyat_farki' ? (f.tedarikci_hareket_id ? `<button type="button" class="secondary" id="fa-ff-islendi" disabled title="Tedarikçi cari hesabına fatura hareketi olarak işlendi">✓ Tedarikçi hesabına işlendi</button>` : '<button type="button" id="fa-ff-isle" title="Mal gelmediği için stoğa alınmaz; tutar tedarikçi cari hesabına fatura olarak eklenir">± Tedarikçi hesabına işle</button>') : f.kalemler.length ? '<button id="fa-stok">Stoğa al</button>' : ''}
         <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
         ${f.kaynak === 'foto' ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
         ${f.mal_kabul_id || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
@@ -889,6 +889,42 @@
         }
         location.hash = '#mal-kabul';
       });
+    // Fiyat farki faturasi: tedarikci cari hesabina islenir. Vergi numarasiyla eslesen tedarikci yoksa secilir.
+    container.querySelector('#fa-ff-isle')?.addEventListener('click', async (e) => {
+      const dugme = e.currentTarget;
+      const isle = async (tedarikciId) => {
+        dugme.disabled = true;
+        try {
+          const r = await Api.post(`/api/faturalar/${f.id}/tedarikci-hesabina-isle`, tedarikciId ? { tedarikci_id: tedarikciId } : {});
+          UI.toast(`${r.tedarikci.firma_adi} hesabına ${UI.tl(r.tutar)} işlendi`, 'success');
+          ayrintiCiz(container, view);
+          return true;
+        } catch (err) {
+          dugme.disabled = false;
+          if (err.data?.kod !== 'tedarikci_secin') UI.toast(err.message, 'error');
+          return err.data?.kod === 'tedarikci_secin' ? null : true;
+        }
+      };
+      if ((await isle(null)) !== null) return;
+      let liste;
+      try {
+        liste = await Api.get('/api/tedarikciler');
+      } catch (err) {
+        return UI.toast(err.message, 'error');
+      }
+      const m = UI.openModal(`<h3>Tedarikçiyi seçin</h3>
+        <p class="form-ipucu">Faturadaki vergi numarasıyla eşleşen tedarikçi yok. ${UI.esc(UI.tl(f.toplam || 0))} hangi tedarikçinin hesabına fatura olarak işlensin?</p>
+        <form id="fa-ff-form"><label for="fa-ff-ted">Tedarikçi</label>
+          <select id="fa-ff-ted" required>${liste.map((t) => `<option value="${t.id}" ${f.tedarikci_ad && t.firma_adi === f.tedarikci_ad ? 'selected' : ''}>${UI.esc(t.firma_adi)}</option>`).join('')}</select>
+          <div class="modal-actions"><button type="button" class="secondary" data-kapat>Vazgeç</button><button type="submit" ${liste.length ? '' : 'disabled'}>Hesaba işle</button></div></form>
+        ${liste.length ? '' : '<p class="form-ipucu">Önce Tedarikçiler ekranından tedarikçiyi ekleyin.</p>'}`);
+      m.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
+      m.querySelector('#fa-ff-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        UI.closeModal(m);
+        await isle(Number(m.querySelector('#fa-ff-ted').value));
+      });
+    });
     container.querySelector('#fa-sil')?.addEventListener('click', async () => {
       if (!(await UI.confirmSil('Fatura ve fotoğrafları silinsin mi?'))) return;
       try {
