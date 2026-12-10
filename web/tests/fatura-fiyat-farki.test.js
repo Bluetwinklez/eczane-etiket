@@ -61,3 +61,45 @@ test('fiyat farki faturasi: tip secilir, suzulur, stoga alinmaz, toplama eklenir
     await s.kapat();
   }
 });
+
+test('fiyat farki faturasi tedarikci hesabina islenir: vergi no ile ya da secilen tedarikciye, bir kez', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const e = await girisliIstemci(s.base, 'eczaci');
+    const ff = await xmlYukle(s.base, e, 'FFH2026000000003', '003');
+    const alis = await xmlYukle(s.base, e, 'FFH2026000000004', '004');
+    assert.equal(ff.status, 201);
+    const yol = `/api/faturalar/${ff.data.id}/tedarikci-hesabina-isle`;
+    // Alis faturasi bu yolla islenmez
+    assert.equal((await e.post(`/api/faturalar/${alis.data.id}/tedarikci-hesabina-isle`, {})).data.kod, 'fiyat_farki_degil');
+    await e.put(`/api/faturalar/${ff.data.id}`, { belge_tipi: 'fiyat_farki' });
+    // Vergi no ile eslesen tedarikci yok: secilmesi istenir
+    const sec = await e.post(yol, {});
+    assert.equal(sec.status, 409);
+    assert.equal(sec.data.kod, 'tedarikci_secin');
+    for (const kotu of [0, -1, 1.5, '3', [1], { a: 1 }, true]) assert.equal((await e.post(yol, { tedarikci_id: kotu })).status, 400, JSON.stringify(kotu));
+    assert.equal((await e.post(yol, { tedarikci_id: 999999 })).status, 404);
+
+    const vkn = db.prepare('SELECT tedarikci_vkn FROM faturalar WHERE id = ?').get(ff.data.id).tedarikci_vkn;
+    const ted = (await e.post('/api/tedarikciler', { firma_adi: 'VKN Deposu', vergi_no: vkn })).data;
+    const r = await e.post(yol, {});
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    assert.equal(r.data.tedarikci.id, ted.id);
+    const h = db.prepare('SELECT * FROM tedarikci_hareketleri WHERE id = ?').get(r.data.hareket_id);
+    assert.equal(h.tip, 'fatura');
+    assert.equal(h.tutar, 521.4);
+    assert.equal(h.tedarikci_id, ted.id);
+    assert.equal(h.belge_no, 'FFH2026000000003');
+    const f = db.prepare('SELECT durum, tedarikci_hareket_id FROM faturalar WHERE id = ?').get(ff.data.id);
+    assert.equal(f.tedarikci_hareket_id, h.id);
+    assert.equal(f.durum, 'onaylandi');
+    // Ikinci kez islenmez; borc bir kez artar
+    const tekrar = await e.post(yol, {});
+    assert.equal(tekrar.status, 409);
+    assert.equal(tekrar.data.kod, 'zaten_islendi');
+    assert.equal(db.prepare('SELECT COUNT(*) AS c FROM tedarikci_hareketleri WHERE tedarikci_id = ?').get(ted.id).c, 1);
+    assert.equal((await e.get(`/api/tedarikciler/${ted.id}/cari`)).data.bakiye, 521.4, 'tedarikci borcu fatura kadar artti');
+  } finally {
+    await s.kapat();
+  }
+});
