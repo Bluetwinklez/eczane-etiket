@@ -3,6 +3,11 @@ const assert = require('node:assert/strict');
 const cocukSurec = require('node:child_process');
 
 test('SQL ve Access tarama hataları ayrıntı sızdırmadan sunucu konsoluna yazılır', async (t) => {
+  // SQL keşfi Windows dalında çalışır, süreç aşağıda sahtelenir.
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  t.after(() => Object.defineProperty(process, 'platform', platform));
+
   t.mock.method(cocukSurec, 'execFile', (_exe, argumanlar, _secenekler, bitir) => {
     const betik = argumanlar.at(-1);
     if (betik.includes('CurrentVersion\\Uninstall')) return bitir(null, '{"programlar":[],"sql":["ORNEK"]}', '');
@@ -27,8 +32,9 @@ test('SQL ve Access tarama hataları ayrıntı sızdırmadan sunucu konsoluna ya
   writeFileSync(dosya, '');
   await Y.tara();
   await Y.kaynakOku({ tur: 'access', yol: dosya, ad: 'Örnek' });
-  const kayit = JSON.stringify(hata.mock.calls.map((c) => c.arguments));
-  assert.match(kayit, /SQL/);
-  assert.match(kayit, /Access/);
-  assert.doesNotMatch(kayit, /Özel yol/);
+  assert.deepEqual(hata.mock.calls.map((c) => c.arguments), [
+    ['Yerel kaynak: bir SQL veritabanı taranamadı.'],
+    ['Yerel kaynak: bir Access sürücüsüyle dosya taranamadı.'],
+    ['Yerel kaynak: bir Access sürücüsüyle dosya taranamadı.']
+  ]);
 });
