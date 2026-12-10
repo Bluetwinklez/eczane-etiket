@@ -77,6 +77,7 @@ Bulacak bir şey yoksa uydurma: "bu turda sorun bulmadım" de.
 
 Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. **Yeniden yapma.**
 
+- **1.14.39 (10 Aralık tur):** depo ekstresi Excel (.xlsx/.xls) olarak da okunur: `POST /api/faturalar/ekstre-karsilastir` `dosya_base64` + `dosya_adi` kabul eder, `veriOkuyucu.dosyadanTablolar` kullanır; Excel tarih sayısı çevrilir (`depoEkstre.excelTarihi`). Test: `tests/depo-ekstre.test.js`, `e2e/depo-ekstre.spec.js`.
 - **1.14.38 (10 Aralık tur):** ekstre karşılaştırma tabloları telefonda kart (`.ek-tablo`, style.css; `data-et` sütun etiketi). Test: `e2e/depo-ekstre.spec.js` (390 px: düğme ve tutarlar ekran içinde).
 - **1.14.37 (10 Aralık tur):** `POST /api/faturalar/elle` isteğe bağlı üst bilgi alır (tedarikçi, no, tarih, toplam, belge tipi; aynı no 409 `mukerrer`); ekstre karşılaştırmasında "Elle gir". Bozuk girdi taraması: 226 uç, 2.938 istek, 5xx yok.
 - **1.14.36 (10 Aralık tur):** depo ekstresi karşılaştırma (`web/server/depoEkstre.js`, `POST /api/faturalar/ekstre-karsilastir`, Alış Faturaları > "Ekstre karşılaştır"; veri kaydetmez). Test: `tests/depo-ekstre.test.js`, `e2e/depo-ekstre.spec.js`.

@@ -89,3 +89,43 @@ test('POST /api/faturalar/elle: ekstreden gelen ust bilgilerle dolu acilir; bozu
     await s.kapat();
   }
 });
+
+test('Excel ekstre: .xlsx dosyasi (tarih Excel sayisi, tutar sayi) okunur; bozuk dosya ve alanlar 400', async () => {
+  const { xlsxYaz } = require('../server/xlsxYaz');
+  const { excelTarihi, depoEkstreTablolardan } = require('../server/depoEkstre');
+  assert.equal(excelTarihi(45810), '2025-06-02');
+  assert.equal(excelTarihi(5), null, 'makul olmayan sayi tarih sayilmaz');
+  assert.equal(excelTarihi('45810'), null);
+  assert.deepEqual(depoEkstreTablolardan([{ basliklar: ['x', 'y', 'z'], satirlar: [[1, 2, 3]] }]).hata?.slice(0, 15), 'Başlık satırı b');
+
+  const s = await sunucuBaslat();
+  try {
+    const ekle = (no, tarih, toplam) => db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam) VALUES (1, 'elle', 'okundu', 'Excel Deposu', ?, ?, ?)").run(no, tarih, toplam);
+    ekle('XL-1', '2025-06-02', 1520.75);
+    ekle('XL-2', '2025-06-20', 60);
+    const e = await girisliIstemci(s.base, 'eczaci');
+    const xlsx = xlsxYaz([{ ad: 'Ekstre', satirlar: [
+      ['Tarih', 'Evrak No', 'Açıklama', 'Borç', 'Alacak'],
+      [45810, 'XL-1', 'Satış', 1520.75, null],
+      [45812, 'XL-9', 'Satış', 99.9, null],
+      [45813, null, 'Havale', null, 500]
+    ] }]);
+    const gonder = (govde) => e.post('/api/faturalar/ekstre-karsilastir', { tedarikci: 'Excel Deposu', ...govde });
+    const r = await gonder({ dosya_base64: Buffer.from(xlsx).toString('base64'), dosya_adi: 'ekstre.xlsx' });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.deepEqual(r.data.eslesen.map((x) => x.fatura.fatura_no), ['XL-1']);
+    assert.deepEqual(r.data.sadece_ekstrede.map((x) => x.belge_no), ['XL-9']);
+    assert.equal(r.data.odeme.toplam, 500);
+
+    const kotuler = [
+      { dosya_base64: '', dosya_adi: 'a.xlsx' }, { dosya_base64: 123, dosya_adi: 'a.xlsx' }, { dosya_base64: ['x'], dosya_adi: 'a.xlsx' },
+      { dosya_base64: '%%%%', dosya_adi: 'a.xlsx' }, { dosya_base64: 'AAAA', dosya_adi: '' }, { dosya_base64: 'AAAA', dosya_adi: { a: 1 } },
+      { dosya_base64: 'AAAA', dosya_adi: 'a'.repeat(300) },
+      { dosya_base64: Buffer.from('bu bir excel degil').toString('base64'), dosya_adi: 'a.xlsx' },
+      { dosya_base64: Buffer.from(xlsxYaz([{ ad: 'S', satirlar: [['a', 'b', 'c'], [1, 2, 3]] }])).toString('base64'), dosya_adi: 'baslik-yok.xlsx' }
+    ];
+    for (const k of kotuler) assert.equal((await gonder(k)).status, 400, JSON.stringify(k).slice(0, 60));
+  } finally {
+    await s.kapat();
+  }
+});

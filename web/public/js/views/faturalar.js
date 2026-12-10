@@ -986,10 +986,10 @@
     if (!container.isConnected) return;
     container.innerHTML = `
       <div class="card">
-        <p class="form-ipucu">Deponun gönderdiği cari ekstreyi (CSV ya da TXT; "Tarih", "Belge/Fatura No", "Borç", "Alacak" sütunları) seçin. Ekstrede olup burada olmayan faturalar, tutarı farklı olanlar ve ekstrede görünmeyen faturalar listelenir. Belge numarası olmayan alacak satırları ödeme sayılır.</p>
+        <p class="form-ipucu">Deponun gönderdiği cari ekstreyi (Excel, CSV ya da TXT; "Tarih", "Belge/Fatura No", "Borç", "Alacak" sütunları) seçin. Ekstrede olup burada olmayan faturalar, tutarı farklı olanlar ve ekstrede görünmeyen faturalar listelenir. Belge numarası olmayan alacak satırları ödeme sayılır.</p>
         <form id="ek-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
           <div><label for="ek-ted">Tedarikçi</label><select id="ek-ted" required>${tedarikciler.map((t) => `<option value="${UI.esc(t.ad)}" ${view.ekstreTed === t.ad ? 'selected' : ''}>${UI.esc(t.ad)} (${t.adet})</option>`).join('')}</select></div>
-          <div><label for="ek-dosya">Ekstre dosyası</label><input id="ek-dosya" type="file" accept=".csv,.txt,text/csv,text/plain" required /></div>
+          <div><label for="ek-dosya">Ekstre dosyası</label><input id="ek-dosya" type="file" accept=".csv,.txt,.xlsx,.xls,text/csv,text/plain" required /></div>
           <button type="submit" ${tedarikciler.length ? '' : 'disabled'}>Karşılaştır</button>
         </form>
         <div id="ek-sonuc"></div>
@@ -1005,16 +1005,26 @@
       if (dosya.size > 5000000) return UI.toast('Ekstre dosyası çok büyük (en fazla 5 MB)', 'error');
       view.ekstreTed = tedarikci;
       const ham = new Uint8Array(await dosya.arrayBuffer());
-      // Turkce Windows ciktilari cogunlukla windows-1254; UTF-8 degilse onunla okunur
-      let icerik;
-      try {
-        icerik = new TextDecoder('utf-8', { fatal: true }).decode(ham);
-      } catch {
-        icerik = new TextDecoder('windows-1254').decode(ham);
+      // Excel (.xlsx zip, .xls OLE) dosyasi sunucuya oldugu gibi gider; CSV/TXT metin olarak okunur
+      const excelMi = (ham[0] === 0x50 && ham[1] === 0x4b) || (ham[0] === 0xd0 && ham[1] === 0xcf) || /\.(xlsx|xlsm|xls|html?)$/i.test(dosya.name);
+      let govde;
+      if (excelMi) {
+        let ikili = '';
+        for (let i = 0; i < ham.length; i += 0x8000) ikili += String.fromCharCode.apply(null, ham.subarray(i, i + 0x8000));
+        govde = { tedarikci, dosya_base64: btoa(ikili), dosya_adi: dosya.name };
+      } else {
+        // Turkce Windows ciktilari cogunlukla windows-1254; UTF-8 degilse onunla okunur
+        let icerik;
+        try {
+          icerik = new TextDecoder('utf-8', { fatal: true }).decode(ham);
+        } catch {
+          icerik = new TextDecoder('windows-1254').decode(ham);
+        }
+        govde = { tedarikci, icerik };
       }
       let v;
       try {
-        v = await Api.post('/api/faturalar/ekstre-karsilastir', { tedarikci, icerik });
+        v = await Api.post('/api/faturalar/ekstre-karsilastir', govde);
       } catch (err) {
         sonuc.innerHTML = `<p class="badge danger">${UI.esc(err.message)}</p>`;
         return;
