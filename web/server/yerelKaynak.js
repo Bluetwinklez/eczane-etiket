@@ -127,7 +127,9 @@ foreach ($d in $dbs) {
     $r = $c.ExecuteReader()
     while ($r.Read()) { $sonuc += @{ veritabani = $d; sema = $r.GetString(0); tablo = $r.GetString(1); satir = [int64]$r.GetValue(2); sutunlar = [string]$r.GetValue(3) } }
     $r.Close(); $cn.Close()
-  } catch {}
+  } catch {
+    [Console]::Error.WriteLine('ECZAM_YEREL_SQL')
+  }
 }
 @($sonuc) | ConvertTo-Json -Depth 3 -Compress`,
   // Secilen tabloyu CSV'ye (UTF-8) disa aktar
@@ -156,7 +158,9 @@ foreach ($pr in 'Microsoft.ACE.OLEDB.16.0','Microsoft.ACE.OLEDB.12.0','Microsoft
       $sonuc += @{ tablo = $ad; satir = [int64]$say; sutunlar = $sut; surucu = $pr }
     }
     $cn.Close(); break
-  } catch {}
+  } catch {
+    [Console]::Error.WriteLine('ECZAM_YEREL_ACCESS')
+  }
 }
 @($sonuc) | ConvertTo-Json -Depth 3 -Compress`,
   accessAktar: ({ dosya, tablo, surucu, cikti }) => `
@@ -173,7 +177,11 @@ function gercekPowershell(islem, parametreler = {}) {
   // Jet (eski .mdb) surucusu yalnizca 32 bit; ilk deneme 64 bit PowerShell
   const exe = parametreler.x86 ? path.join(process.env.SystemRoot || 'C:\\Windows', 'SysWOW64', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : 'powershell.exe';
   return new Promise((coz, reddet) => {
-    execFile(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', betik], { timeout: 180000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
+    execFile(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', betik], { timeout: 180000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+      // Hata ayrıntısında dosya yolu ve bağlantı bilgisi olabilir.
+      const kodlar = String(stderr || '').split(/\r?\n/);
+      if (kodlar.includes('ECZAM_YEREL_SQL')) console.error('Yerel kaynak: bir SQL veritabanı taranamadı.');
+      if (kodlar.includes('ECZAM_YEREL_ACCESS')) console.error('Yerel kaynak: bir Access sürücüsüyle dosya taranamadı.');
       if (err) return reddet(err);
       const metin = String(stdout || '').trim();
       try {
