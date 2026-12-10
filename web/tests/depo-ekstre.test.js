@@ -66,3 +66,26 @@ test('POST /api/faturalar/ekstre-karsilastir: secilen tedarikcinin faturalariyla
     await s.kapat();
   }
 });
+
+test('POST /api/faturalar/elle: ekstreden gelen ust bilgilerle dolu acilir; bozuk deger 400, ayni fatura 409', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const e = await girisliIstemci(s.base, 'eczaci');
+    assert.equal((await e.post('/api/faturalar/elle', {})).status, 201, 'bos acilis eskisi gibi');
+    const r = await e.post('/api/faturalar/elle', { tedarikci_ad: 'Ekstre Deposu', fatura_no: 'E-77', tarih: '2025-05-12', toplam: 45.5, belge_tipi: 'alis' });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    const f = db.prepare('SELECT tedarikci_ad, fatura_no, tarih, toplam, belge_tipi, durum, kaynak FROM faturalar WHERE id = ?').get(r.data.id);
+    assert.deepEqual({ ...f }, { tedarikci_ad: 'Ekstre Deposu', fatura_no: 'E-77', tarih: '2025-05-12', toplam: 45.5, belge_tipi: 'alis', durum: 'bekliyor', kaynak: 'elle' });
+    const tekrar = await e.post('/api/faturalar/elle', { tedarikci_ad: 'Ekstre Deposu', fatura_no: 'E-77' });
+    assert.equal(tekrar.status, 409);
+    assert.equal(tekrar.data.kod, 'mukerrer');
+    for (const kotu of [
+      { tarih: '2025-02-30' }, { tarih: '12.05.2025' }, { toplam: -1 }, { toplam: 0 }, { toplam: '45' }, { toplam: 1e12 },
+      { belge_tipi: 'IADE' }, { tedarikci_ad: { a: 1 } }, { fatura_no: ['x'] }, { fatura_no: 'x'.repeat(61) }, { tedarikci_ad: true }
+    ]) {
+      assert.equal((await e.post('/api/faturalar/elle', kotu)).status, 400, JSON.stringify(kotu));
+    }
+  } finally {
+    await s.kapat();
+  }
+});

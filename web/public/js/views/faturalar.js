@@ -1028,9 +1028,32 @@
           ${v.sadece_bizde.length ? `<span class="badge warn">${v.sadece_bizde.length} fatura ekstrede yok</span>` : ''}
           ${v.odeme.adet ? `<span class="badge muted">${v.odeme.adet} ödeme · ${UI.tl(v.odeme.toplam)}</span>` : ''}</p>
         ${temiz ? '<p class="badge ok ek-temiz">Ekstre ile faturalar birbirini tutuyor.</p>' : ''}
-        ${tablo('Ekstrede var, sistemde yok (fatura yüklenmemiş olabilir)', v.sadece_ekstrede, [['Tarih', (x) => UI.esc(UI.tarih(x.tarih))], ['Belge no', no], ['Açıklama', (x) => UI.esc(x.aciklama || '')], ['Borç', (x) => (x.borc ? UI.tl(x.borc) : ''), 'num'], ['Alacak', (x) => (x.alacak ? UI.tl(x.alacak) : ''), 'num']])}
+        ${tablo('Ekstrede var, sistemde yok (fatura yüklenmemiş olabilir)', v.sadece_ekstrede.map((x, i) => ({ ...x, _i: i })), [['Tarih', (x) => UI.esc(UI.tarih(x.tarih))], ['Belge no', no], ['Açıklama', (x) => UI.esc(x.aciklama || '')], ['Borç', (x) => (x.borc ? UI.tl(x.borc) : ''), 'num'], ['Alacak', (x) => (x.alacak ? UI.tl(x.alacak) : ''), 'num'], ['', (x) => `<button type="button" class="secondary" data-ek-elle="${x._i}" title="Tedarikçi, numara, tarih ve tutar dolu bir elle fatura açar">✍️ Elle gir</button>`]])}
         ${tablo('Tutarı farklı', v.farkli, [['Tarih', (x) => UI.esc(UI.tarih(x.ekstre.tarih))], ['Belge no', (x) => no(x.ekstre)], ['Ekstrede', (x) => UI.tl(x.ekstre.borc || -x.ekstre.alacak), 'num'], ['Faturada', (x) => UI.tl((x.fatura.belge_tipi === 'iade' ? -1 : 1) * Number(x.fatura.toplam || 0)), 'num'], ['Fark', (x) => UI.tl(x.fark), 'num']])}
         ${tablo('Sistemde var, ekstrede yok', v.sadece_bizde, [['Tarih', (x) => UI.esc(UI.tarih(x.tarih))], ['Fatura no', no], ['Tip', (x) => (x.belge_tipi === 'iade' ? 'İade' : x.belge_tipi === 'fiyat_farki' ? 'Fiyat farkı' : 'Alış')], ['Toplam', (x) => UI.tl(x.toplam || 0), 'num']])}`;
+      // Sistemde olmayan faturayi tek tikla elle girise ac: ust bilgiler ekstreden dolar, kalemler elle girilir
+      sonuc.querySelectorAll('[data-ek-elle]').forEach((d) =>
+        d.addEventListener('click', async () => {
+          const x = v.sadece_ekstrede[Number(d.dataset.ekElle)];
+          d.disabled = true;
+          try {
+            const r = await Api.post('/api/faturalar/elle', {
+              tedarikci_ad: v.tedarikci === '—' ? null : v.tedarikci,
+              fatura_no: x.belge_no || null,
+              tarih: x.tarih,
+              toplam: x.borc || x.alacak,
+              belge_tipi: x.alacak && !x.borc ? 'iade' : 'alis'
+            });
+            view.sekme = 'liste';
+            view.acik = r.id;
+            view.elleBasla = true;
+            view.render(view.kok || container);
+          } catch (err) {
+            d.disabled = false;
+            UI.toast(err.message, 'error');
+          }
+        })
+      );
     });
   }
 
