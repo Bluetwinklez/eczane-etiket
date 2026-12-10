@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   const view = {
     async render(container) {
@@ -33,6 +34,7 @@
           <input type="file" id="yedek-dosya" accept=".json,.gz,.eczam,application/json" />
           <input type="password" id="yedek-sifre" placeholder="Şifreli (.eczam) yedekse şifresi" autocomplete="off" style="margin-top:8px;max-width:320px" />
           <button id="yedek-yukle-btn" class="danger" style="margin-top:10px">Yedeği Geri Yükle</button>
+          <p id="yedek-yukle-sonuc" role="status" hidden></p>
         </div>
       `;
 
@@ -55,8 +57,7 @@
       }).catch(() => { otoAyar.textContent = 'Yerel yedek ayarları okunamadı.'; });
       const otoYenile = async () => {
         const liste = await Api.get('/api/yedekleme/otomatik');
-        const hedef = document.getElementById('oto-liste');
-        if (!hedef) return; // baska sayfaya gecildi
+        const hedef = container.querySelector('#oto-liste');
         hedef.innerHTML = liste.length
           ? liste
               .map(
@@ -66,19 +67,23 @@
               .join('')
           : '<tr><td colspan="4" class="empty-state">Henüz otomatik yedek yok</td></tr>';
       };
-      document.getElementById('oto-simdi').addEventListener('click', async () => {
+      container.querySelector('#oto-simdi').addEventListener('click', async () => {
         try {
-          const r = await Api.post('/api/yedekleme/otomatik/simdi', {});
-          UI.toast(`Yedek alındı: ${r.dosya}`, 'success');
-          otoYenile();
+          await SayfaIsleri.izle(container, async () => {
+            const r = await Api.post('/api/yedekleme/otomatik/simdi', {});
+            UI.toast(`Yedek alındı: ${r.dosya}`, 'success');
+            await otoYenile();
+          });
         } catch (err) {
           UI.toast(err.message, 'error');
         }
       });
       otoYenile();
 
-      document.getElementById('yedek-yukle-btn').addEventListener('click', async () => {
-        const dosyaInput = document.getElementById('yedek-dosya');
+      const yukleBtn = container.querySelector('#yedek-yukle-btn');
+      const sonuc = container.querySelector('#yedek-yukle-sonuc');
+      yukleBtn.addEventListener('click', async () => {
+        const dosyaInput = container.querySelector('#yedek-dosya');
         const dosya = dosyaInput.files[0];
         if (!dosya) {
           UI.toast('Lütfen bir yedek dosyası seçin', 'error');
@@ -86,18 +91,28 @@
         }
         if (!(await UI.confirmSil('Mevcut tüm veri yedekteki veriyle değiştirilecek. Önce yedek kontrol edilir ve mevcut verinin güvenlik yedeği alınır. Devam edilsin mi?'))) return;
 
+        yukleBtn.disabled = true;
+        sonuc.hidden = true;
         try {
-          const sifre = document.getElementById('yedek-sifre').value;
-          const yanit = await fetch('/api/yedekleme/import-dosya', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/octet-stream', ...(sifre ? { 'X-Yedek-Sifre': encodeURIComponent(sifre) } : {}) },
-            body: await dosya.arrayBuffer()
+          await SayfaIsleri.izle(container, async () => {
+            const sifre = container.querySelector('#yedek-sifre');
+            const yanit = await fetch('/api/yedekleme/import-dosya', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/octet-stream', ...(sifre.value ? { 'X-Yedek-Sifre': encodeURIComponent(sifre.value) } : {}) },
+              body: dosya
+            });
+            const v = await yanit.json();
+            if (!yanit.ok) throw new Error(v.error || 'Geri yüklenemedi');
+            sonuc.textContent = `Yedek geri yüklendi (${v.satir_sayisi} kayıt). Önceki veri güvenlik yedeğinde: ${v.guvenlik_yedegi}`;
+            sonuc.hidden = false;
+            sifre.value = '';
+            dosyaInput.value = '';
+            UI.toast(sonuc.textContent, 'success');
           });
-          const v = await yanit.json();
-          if (!yanit.ok) throw new Error(v.error || 'Geri yüklenemedi');
-          UI.toast(`Yedek geri yüklendi (${v.satir_sayisi} kayıt). Önceki veri güvenlik yedeğinde: ${v.guvenlik_yedegi}`, 'success');
         } catch (err) {
           UI.toast(err.message || 'Dosya okunamadı', 'error');
+        } finally {
+          yukleBtn.disabled = false;
         }
       });
 

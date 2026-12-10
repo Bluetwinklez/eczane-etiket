@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   let liste = [];
   let tedarikciler = [];
@@ -83,7 +84,7 @@
     });
   }
 
-  async function detayGoster(siparis) {
+  async function detayGoster(container, siparis) {
     const detay = await Api.get(`/api/siparisler/${siparis.id}`);
     // Teslim alinabilir sipariste her kalem icin parti no / SKT girilebilir
     const teslimAlinabilir = detay.durum === 'beklemede' || detay.durum === 'gonderildi';
@@ -105,7 +106,7 @@
     if (detay.durum === 'kismi_teslim') aksiyonlar.push('<label>Kapatma gerekçesi <select id="sp-kapatma"><option value="">Seçin</option><option value="depo_gonderemedi">Depo gönderemedi</option><option value="iptal">İptal</option></select></label><button class="danger" data-action="kismi-kapat">Açık miktarı kapat</button>');
     if (detay.durum === 'beklemede') aksiyonlar.push('<button class="danger" data-action="iptal">İptal Et</button>');
 
-    const modal = UI.openModal(`
+    const modal = SayfaIsleri.pencereAc(container, `
       <h3 class="modal-genis">Sipariş #${detay.id} — ${DURUM_ROZETI[detay.durum]}</h3>
       <p style="color:var(--text-muted);font-size:13px">${UI.esc(detay.notlar || '')}</p>
       <table>
@@ -135,7 +136,7 @@
           if (r.durum === 'gonderildi') {
             UI.toast(`Sipariş ${r.adres} adresine gönderildi`, 'success');
             UI.closeModal(modal);
-            view.render(document.getElementById('content'));
+            await view.render(container);
           } else {
             // SMTP ayarli degil: e-posta programinda hazir taslak acilir; CSV elle eklenir
             window.location.href = r.mailto;
@@ -152,7 +153,7 @@
         await Api.post(`/api/siparisler/${detay.id}/kapat`, { gerekce: modal.querySelector('#sp-kapatma').value });
         UI.closeModal(modal);
         UI.toast('Sipariş durumu güncellendi', 'success');
-        await view.render(document.getElementById('content'));
+        await view.render(container);
       } catch (err) { UI.toast(err.message, 'error'); }
     });
     ['gonderildi', 'teslim_alindi', 'iptal'].forEach((durum) => {
@@ -172,7 +173,7 @@
           await Api.put(`/api/siparisler/${detay.id}/durum`, govde);
           UI.toast('Sipariş durumu güncellendi', 'success');
           UI.closeModal(modal);
-          view.render(document.getElementById('content'));
+          await view.render(container);
         } catch (err) {
           UI.toast(err.message, 'error');
         }
@@ -194,7 +195,7 @@
     }
     const canliDepolar = new Set(depolar.filter((d) => d.fiyat_stok).map((d) => d.id));
     const tedSecenek = (sec) => `<option value="">— depo seçin —</option>${tedarikciler.map((t) => `<option value="${t.id}" ${sec === t.id ? 'selected' : ''}>${UI.esc(t.firma_adi)}</option>`).join('')}`;
-    const m = UI.openModal(`
+    const m = SayfaIsleri.pencereAc(container, `
       <h3 class="modal-genis">Otomatik sipariş listesi</h3>
       ${
         stok
@@ -379,7 +380,8 @@
         if (!btn && !tr) return;
         const id = Number((btn || tr).dataset.id);
         const siparis = liste.find((s) => s.id === id);
-        if (siparis) detayGoster(siparis);
+        if (siparis) SayfaIsleri.izle(container, () => detayGoster(container, siparis), false)
+          .catch((err) => UI.toast(err.message, 'error'));
       });
     }
   };

@@ -186,6 +186,8 @@ test('ayar formları boş sayı alanlarını sunucudan gizlemez', () => {
 test('depo fatura ekranında canlı seçenek sadece servisle eklenir', async () => {
   const kaynak = readFileSync(require.resolve('../public/js/views/faturalar.js'), 'utf8');
   const kod = kaynak.slice(kaynak.indexOf('  async function depodanFaturaAc'), kaynak.indexOf('  // ---- Fatura goruntuleyici'));
+  const uygulama = readFileSync(require.resolve('../public/js/app.js'), 'utf8');
+  const sayfaKodu = uygulama.slice(uygulama.indexOf('const SAKLI_SAYFALAR'), uygulama.indexOf('async function rotayiRenderEt'));
   const secenekler = new Map();
   const f = {
     depo: { value: '', addEventListener: (_, cb) => { f.degistir = cb; } },
@@ -199,11 +201,13 @@ test('depo fatura ekranında canlı seçenek sadece servisle eklenir', async () 
   const ctx = {
     Api: { get: async (adres) => adres === '/api/tedarikciler' ? [{ id: 1, firma_adi: 'Deneme' }] : durum },
     UI: { esc: String, openModal: (metin) => { html = metin; return { querySelector: (s) => s === 'form' ? f : alan[s] }; }, toast: assert.fail },
+    document: { activeElement: null },
     WebDil: { t: String }, ayBasi: () => '2026-01-01', bugun: () => '2026-01-01',
     Option: class { constructor(_, value) { this.value = value; } }
   };
-  const ac = vm.runInNewContext(kod + '\ndepodanFaturaAc;', ctx);
-  await ac({ isConnected: true }, { kullanici: { rol: 'admin' } });
+  const ac = vm.runInNewContext(`${sayfaKodu}\n${kod}\ndepodanFaturaAc;`, ctx);
+  const kok = { isConnected: true };
+  await ac(kok, { kok, kullanici: { rol: 'admin' } });
   assert.equal(html.includes('<option value="canli">'), false);
   assert.match(html, /henüz desteklenmiyor/);
   f.depo.value = '1';

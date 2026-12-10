@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 // Veri tasima sihirbazi: baska eczane programlarindan alinan Excel / CSV / DBF / yedek dosyalarini
 // analiz eder, tur ve sutun eslesmesini gosterir, onizleme ile kac kaydin eklenecegini soyler ve aktarir.
 (function () {
@@ -19,31 +20,36 @@
       .map((a) => `<option value="${a}" ${secili === a ? 'selected' : ''}>${UI.esc(ALAN_ADI[a] || a)}</option>`)
       .join('')}`;
 
-  function onayPenceresi(baslik, mesaj, onayMetni = 'Onayla', tehlikeli = false) {
+  function pencereAc(container, html) {
+    const modal = SayfaIsleri.pencereAc(container, html);
+    modal.dataset.sayfadaSakla = '';
+    return modal;
+  }
+
+  function onayPenceresi(container, baslik, mesaj, onayMetni = 'Onayla', tehlikeli = false) {
     return new Promise((resolve) => {
-      let bitti = false;
-      const bitir = (sonuc, modal) => {
-        if (bitti) return;
-        bitti = true;
-        if (modal && modal.isConnected) UI.closeModal(modal);
+      const bitir = (sonuc) => {
+        kapanis.disconnect();
+        if (m.isConnected) UI.closeModal(m);
         resolve(sonuc);
       };
-      const m = UI.openModal(`<h3>${UI.esc(baslik)}</h3>
+      const m = pencereAc(container, `<h3>${UI.esc(baslik)}</h3>
         <p>${UI.esc(mesaj)}</p>
         <div class="modal-actions">
           <button class="secondary" data-action="vazgec">Vazgeç</button>
           <button class="${tehlikeli ? 'danger' : ''}" data-action="onay">${UI.esc(onayMetni)}</button>
         </div>`);
       const kapanis = new MutationObserver(() => {
-        if (m.isConnected) return;
-        kapanis.disconnect();
-        bitir(false, m);
+        if (m.isConnected) kapanis.observe(m.parentNode, { childList: true });
+        else bitir(false);
       });
+      if (!m.isConnected) return bitir(false);
+      kapanis.observe(document.body, { childList: true });
       kapanis.observe(m.parentNode, { childList: true });
-      m.querySelector('[data-action="vazgec"]').addEventListener('click', () => bitir(false, m));
-      m.querySelector('[data-action="onay"]').addEventListener('click', () => bitir(true, m));
+      m.querySelector('[data-action="vazgec"]').addEventListener('click', () => bitir(false));
+      m.querySelector('[data-action="onay"]').addEventListener('click', () => bitir(true));
       m.addEventListener('click', (e) => {
-        if (e.target === m) bitir(false, m);
+        if (e.target === m) bitir(false);
       });
     });
   }
@@ -162,7 +168,9 @@
     });
     const es = t.secilen_eslestirme || t.eslestirme;
     try {
-      const r = await Api.post('/api/veri-tasima/onizle', { token: durum.token, id: t.id, tur, eslestirme: es, ...secenekler(container) });
+      const r = await SayfaIsleri.istek(container, () =>
+        Api.post('/api/veri-tasima/onizle', { token: durum.token, id: t.id, tur, eslestirme: es, ...secenekler(container) })
+      );
       kutu.innerHTML = `Kuru çalıştırma: <b>${r.eklendi.toLocaleString('tr-TR')}</b> yeni, <b>${r.guncellendi.toLocaleString('tr-TR')}</b> güncellenecek${r.atlandi ? `, ${r.atlandi.toLocaleString('tr-TR')} atlanacak` : ''}${r.hatali ? `, <span style="color:var(--danger)"><b>${r.hatali.toLocaleString('tr-TR')}</b> hatalı</span>` : ''}.${r.onceki_aktarim ? ` <span style="color:var(--warning)">⚠ Bu dosya daha önce (${UI.tarih(r.onceki_aktarim.zaman)}) aktarılmış.</span>` : ''}`;
       const uyarilar = Array.isArray(r.uyarilar) ? r.uyarilar : [];
       if (uyariKutu && r.onizleme_uyarili_satir > 0) {
@@ -228,7 +236,7 @@
       r = await Api.get('/api/veri-tasima/yerel/tara');
     } catch (err) {
       kutu.innerHTML = `<div class="form-ipucu" style="color:var(--danger)">${UI.esc(err.message)}</div>`;
-      return;
+      return false;
     }
     if (!r.destek) {
       kutu.innerHTML = `<div class="form-ipucu">${UI.esc(r.neden)}</div>`;
@@ -278,7 +286,7 @@
           durum.uyarilar.push(...v.uyarilar);
           otomatikUygula(v.otomatik);
           ciz(container);
-          container.querySelector('#vt-govde').scrollIntoView({ behavior: 'smooth' });
+          if (container.getRootNode() === document) container.querySelector('#vt-govde').scrollIntoView({ behavior: 'smooth' });
         } catch (err) {
           UI.toast(err.message, 'error');
         }
@@ -292,12 +300,13 @@
     for (const [i, d] of [...dosyalar].entries()) {
       durumKutu.textContent = `Okunuyor: ${d.name} (${i + 1}/${dosyalar.length})…`;
       try {
-        const res = await fetch(`/api/veri-tasima/analiz?ad=${encodeURIComponent(d.name)}${durum.token ? `&token=${durum.token}` : ''}`, {
+        const adres = `/api/veri-tasima/analiz?ad=${encodeURIComponent(d.name)}${durum.token ? `&token=${durum.token}` : ''}`;
+        const res = await SayfaIsleri.istek(container, () => fetch(adres, {
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/octet-stream' },
           body: d
-        });
+        }));
         const v = await res.json();
         if (!res.ok) throw new Error(v.error || 'Dosya okunamadı');
         durum.token = v.token;
@@ -313,7 +322,11 @@
     ciz(container);
   }
 
-  async function aktarimiIzle(container, is) {
+  function aktarimiIzle(container, is) {
+    return SayfaIsleri.izle(container, () => aktarimSonucunuBekle(container, is));
+  }
+
+  async function aktarimSonucunuBekle(container, is) {
     const govde = container.querySelector('#vt-govde');
     const dosya = container.querySelector('#vt-dosya');
     dosya.disabled = true;
@@ -335,6 +348,7 @@
           if (err.status === 409 && err.data && err.data.kod === 'cift_aktarim') {
             const onceki = err.data.onceki_aktarim || {};
             const devam = await onayPenceresi(
+              container,
               'Aynı dosya daha önce aktarılmış',
               `"${onceki.dosya_adi || 'Bu dosya'}" daha önce ${onceki.zaman ? UI.tarih(onceki.zaman) : ''} tarihinde aktarılmış. Yine de aktarmak istiyor musunuz?`,
               'Yine de aktar',
@@ -351,7 +365,7 @@
             is.id = yeniId;
             is.veri = { ...is.veri, yine_de_aktar: true };
             sessionStorage.setItem(AKTARIM_ANAHTARI, yeniId);
-            await Api.post('/api/veri-tasima/aktarim', { ...is.veri, is_id: is.id });
+            await SayfaIsleri.istek(container, () => Api.post('/api/veri-tasima/aktarim', { ...is.veri, is_id: is.id }));
             is.veri = null;
           } else {
             throw err;
@@ -359,7 +373,7 @@
         }
       }
       while (cubuk.isConnected) {
-        const r = await Api.get('/api/veri-tasima/aktarim/' + is.id);
+        const r = await SayfaIsleri.istek(container, () => Api.get('/api/veri-tasima/aktarim/' + is.id));
         if (!cubuk.isConnected) return;
         cubuk.max = Math.max(1, r.toplam);
         cubuk.value = r.islenen;
@@ -368,11 +382,11 @@
           bekleyenAktarim = null;
           sessionStorage.removeItem(AKTARIM_ANAHTARI);
           dosya.disabled = false;
-          sonucGoster(r.sonuclar, r.durum, r.duzenleme, is.id, r.karsilastirma, r.yedek_dosyasi);
+          sonucGoster(container, r.sonuclar, r.durum, r.duzenleme, is.id, r.karsilastirma, r.yedek_dosyasi);
           durum = { ...durum, tablolar: [], uyarilar: [], token: null };
           ciz(container);
-          gecmisiYukle(container);
-          return;
+          await gecmisiYukle(container);
+          return r.durum === 'tamamlandi' && !r.sonuclar.some((s) => s.hata);
         }
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
@@ -392,6 +406,7 @@
         tekrar.after(kapat);
       }
     }
+    return false;
   }
 
   async function kuruRaporGoster(container, islemler) {
@@ -400,7 +415,7 @@
       const hataliSatirlar = (r.tablolar || []).flatMap((t) =>
         (t.hatali_satirlar || []).map((h) => ({ kaynak: t.kaynak, ...h }))
       );
-      const m = UI.openModal(`<h3 class="modal-genis">Kuru çalıştırma raporu (değişiklik yapılmadı)</h3>
+      const m = pencereAc(container, `<h3 class="modal-genis">Kuru çalıştırma raporu (değişiklik yapılmadı)</h3>
         ${
           r.onceki_aktarim
             ? `<div class="card" style="border-left:4px solid var(--warning);margin-bottom:10px">⚠ Bu dosya daha önce <b>${UI.tarih(r.onceki_aktarim.zaman)}</b> tarihinde aktarılmış (${UI.esc(r.onceki_aktarim.dosya_adi)}).</div>`
@@ -517,7 +532,7 @@
         if (!islemler.length) return UI.toast('Aktarılacak tablo yok', 'error');
         kuruDugme.disabled = true;
         try {
-          await kuruRaporGoster(container, islemler);
+          await SayfaIsleri.izle(container, () => kuruRaporGoster(container, islemler), false);
         } finally {
           kuruDugme.disabled = false;
         }
@@ -528,6 +543,7 @@
         const islemler = seciliIslemler();
         if (!islemler.length) return UI.toast('Aktarılacak tablo yok', 'error');
         const onay = await onayPenceresi(
+          container,
           'Veri aktarımını başlat',
           `${islemler.length} tablo aktarılacak. Aktarımdan önce otomatik güvenlik yedeği alınır; yedek alınamazsa aktarım başlamaz. Devam edilsin mi?`,
           'Aktarımı başlat',
@@ -541,9 +557,9 @@
       });
   }
 
-  function sonucGoster(sonuclar, durumKod, duzenleme, isId, karsilastirma, yedekDosyasi) {
+  function sonucGoster(container, sonuclar, durumKod, duzenleme, isId, karsilastirma, yedekDosyasi) {
     const baslik = durumKod === 'kesildi' ? 'Aktarım kesildi' : sonuclar.some((s) => s.hata) ? 'Aktarım hatalarla tamamlandı' : 'Aktarım tamamlandı';
-    const m = UI.openModal(`<h3 class="modal-genis">${baslik}</h3>
+    const m = pencereAc(container, `<h3 class="modal-genis">${baslik}</h3>
       ${durumKod === 'kesildi' ? '<p>Tablo sonuçlarını ve kaydedilen verileri kontrol edin.</p>' : ''}
       ${yedekDosyasi ? `<p class="form-ipucu">🛡️ Aktarım öncesi otomatik yedek alındı: <b>${UI.esc(yedekDosyasi)}</b></p>` : ''}
       <div class="tablo-kaydir"><table><thead><tr><th>Tablo</th><th>Tür</th><th class="num">Yeni</th><th class="num">Güncellenen</th><th class="num">Atlanan</th><th>Ek</th></tr></thead><tbody>
@@ -572,9 +588,9 @@
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
   }
 
-  function geriAlmaSonucGoster(sonuc) {
+  function geriAlmaSonucGoster(container, sonuc) {
     const korunanlar = Array.isArray(sonuc.korunanlar) ? sonuc.korunanlar : [];
-    const m = UI.openModal(`<h3 class="modal-genis">${korunanlar.length ? 'Aktarım kısmen geri alındı' : 'Aktarım geri alındı'}</h3>
+    const m = pencereAc(container, `<h3 class="modal-genis">${korunanlar.length ? 'Aktarım kısmen geri alındı' : 'Aktarım geri alındı'}</h3>
       <p><b>${sonuc.silinen}</b> yeni kayıt silindi, <b>${sonuc.eski_haline_donen}</b> güncellenen kayıt eski değerine döndürüldü${korunanlar.length ? `, <b>${sonuc.korunan_sayisi}</b> kayıt korundu` : ''}.</p>
       ${
         korunanlar.length
@@ -611,7 +627,7 @@
     const kutu = container.querySelector('#vt-gecmis');
     if (!kutu) return;
     try {
-      const { aktarimlar } = await Api.get('/api/veri-tasima/aktarimlar');
+      const { aktarimlar } = await SayfaIsleri.istek(container, () => Api.get('/api/veri-tasima/aktarimlar'));
       if (!kutu.isConnected) return;
       if (!aktarimlar || !aktarimlar.length) {
         kutu.innerHTML = `<div class="card" style="margin-top:12px"><h3 style="margin-top:0">Geçmiş aktarımlar</h3><p class="form-ipucu">Henüz kaydedilmiş bir aktarım yok.</p></div>`;
@@ -641,7 +657,7 @@
         btn.addEventListener('click', () => {
           const a = aktarimlar.find((x) => x.id === Number(btn.dataset.gecmisOzet));
           if (!a) return;
-          const m = UI.openModal(`<h3 class="modal-genis">Aktarım özeti — ${UI.esc(a.dosya_adi)}</h3>
+          const m = pencereAc(container, `<h3 class="modal-genis">Aktarım özeti — ${UI.esc(a.dosya_adi)}</h3>
             <p class="form-ipucu">Tarih: ${UI.tarih(a.zaman)}${a.yedek_dosyasi ? ` · Yedek: ${UI.esc(a.yedek_dosyasi)}` : ''}</p>
             ${karsilastirmaHtml(a.karsilastirma)}
             <div class="modal-actions"><button data-action="kapat">Kapat</button></div>`);
@@ -656,15 +672,18 @@
           btn.disabled = true;
           try {
             const onay = await onayPenceresi(
+              container,
               'Aktarımı geri al',
               `"${a.dosya_adi}" aktarımı geri alınacak: yeni eklenen kayıtlar silinir, güncellenen kayıtlar eski değerine döner. Satış yapılan, değişen veya mali hareketi olan kayıtlar korunur. Devam edilsin mi?`,
               'Evet, geri al',
               true
             );
             if (!onay) return;
-            const r = await Api.post(`/api/veri-tasima/aktarimlar/${a.id}/geri-al`, {});
-            geriAlmaSonucGoster(r);
-            await gecmisiYukle(container);
+            await SayfaIsleri.izle(container, async () => {
+              const r = await Api.post(`/api/veri-tasima/aktarimlar/${a.id}/geri-al`, {});
+              geriAlmaSonucGoster(container, r);
+              await gecmisiYukle(container);
+            }, false);
           } catch (err) {
             UI.toast(err.message, 'error');
           } finally {
@@ -680,6 +699,7 @@
 
   const view = {
     async render(container) {
+      SayfaIsleri.taslak(container, () => durum.tablolar.length > 0 || Boolean(bekleyenAktarim));
       if (!durum.alanlar) durum.alanlar = (await Api.get('/api/veri-tasima/alanlar')).alanlar;
       container.innerHTML = `
         <div class="card" style="margin-bottom:12px;border-left:4px solid var(--btn-bg)">
@@ -706,10 +726,11 @@
         </div>
         <div id="vt-govde"></div>
         <div id="vt-gecmis"></div>`;
-      container.querySelector('#vt-yerel-tara').addEventListener('click', () => yerelTara(container));
+      container.querySelector('#vt-yerel-tara').addEventListener('click', () => SayfaIsleri.izle(container, () => yerelTara(container)));
       const girdi = container.querySelector('#vt-dosya');
       const birak = container.querySelector('#vt-birak');
-      girdi.addEventListener('change', () => girdi.files.length && dosyalariYukle(container, girdi.files).then(() => (girdi.value = '')));
+      const yukle = (dosyalar) => SayfaIsleri.izle(container, () => dosyalariYukle(container, dosyalar), false);
+      girdi.addEventListener('change', () => girdi.files.length && yukle(girdi.files).then(() => (girdi.value = '')));
       birak.addEventListener('dragover', (e) => {
         e.preventDefault();
         birak.classList.add('uzerinde');
@@ -718,7 +739,7 @@
       birak.addEventListener('drop', (e) => {
         e.preventDefault();
         birak.classList.remove('uzerinde');
-        if (!container.querySelector('#vt-dosya').disabled && e.dataTransfer.files.length) dosyalariYukle(container, e.dataTransfer.files);
+        if (!girdi.disabled && e.dataTransfer.files.length) yukle(e.dataTransfer.files);
       });
       const isId = sessionStorage.getItem(AKTARIM_ANAHTARI);
       if (bekleyenAktarim || isId) aktarimiIzle(container, bekleyenAktarim || { id: isId });

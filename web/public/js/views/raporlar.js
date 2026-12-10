@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   const RAPORLAR = {
     satis: {
@@ -273,26 +274,25 @@
     }
   };
 
-  function filtreleriOku() {
+  function filtreleriOku(container) {
     return {
-      periyot: document.getElementById('rapor-periyot')?.value,
-      baslangic: document.getElementById('rapor-baslangic')?.value,
-      bitis: document.getElementById('rapor-bitis')?.value,
-      tarih: document.getElementById('rapor-envanter-tarih')?.value,
-      yontem: document.getElementById('rapor-envanter-yontem')?.value
+      periyot: container.querySelector('#rapor-periyot')?.value,
+      baslangic: container.querySelector('#rapor-baslangic')?.value,
+      bitis: container.querySelector('#rapor-bitis')?.value,
+      tarih: container.querySelector('#rapor-envanter-tarih')?.value,
+      yontem: container.querySelector('#rapor-envanter-yontem')?.value
     };
   }
 
-  function queryOlustur(extra) {
-    const f = filtreleriOku();
+  function queryOlustur(container) {
+    const f = filtreleriOku(container);
     const params = new URLSearchParams();
     if (f.periyot) params.set('periyot', f.periyot);
     if (f.baslangic) params.set('baslangic', f.baslangic);
     if (f.bitis) params.set('bitis', f.bitis);
     if (f.tarih) params.set('tarih', f.tarih);
     if (f.yontem) params.set('yontem', f.yontem);
-    if (extra) Object.entries(extra).forEach(([k, v]) => params.set(k, v));
-    return params.toString();
+    return params;
   }
 
   function hucre(kolon, deger) {
@@ -302,11 +302,13 @@
     return UI.esc(tarihAlani && WebDil.dil === 'en' ? UI.tarih(deger) : deger ?? '-');
   }
 
-  async function raporGoster(tip) {
+  async function raporGoster(container, tip) {
     const tanim = RAPORLAR[tip];
-    const rows = await Api.get(`/api/raporlar/${tip}?${queryOlustur()}`);
-    const tbody = document.getElementById('rapor-tbody');
-    document.getElementById('rapor-thead').innerHTML =
+    const sorgu = queryOlustur(container);
+    const adres = `/api/raporlar/${tip}?${sorgu}`;
+    const rows = await Api.get(adres);
+    const tbody = container.querySelector('#rapor-tbody');
+    container.querySelector('#rapor-thead').innerHTML =
       '<tr>' + tanim.kolonlar.map((k) => `<th${k.tl ? ' class="num"' : ''}>${k.baslik}</th>`).join('') + '</tr>';
 
     tbody.innerHTML = rows.length
@@ -322,13 +324,15 @@
           .join('')
       : `<tr><td colspan="${tanim.kolonlar.length}" class="empty-state">${WebDil.t("Kayıt bulunamadı")}</td></tr>`;
 
-    document.getElementById('rapor-csv').href = `/api/raporlar/${tip}?${queryOlustur({ format: 'csv' })}`;
-    document.getElementById('rapor-pdf').href = `/api/raporlar/${tip}?${queryOlustur({ format: 'pdf' })}`;
+    sorgu.set('format', 'csv');
+    container.querySelector('#rapor-csv').href = `/api/raporlar/${tip}?${sorgu}`;
+    sorgu.set('format', 'pdf');
+    container.querySelector('#rapor-pdf').href = `/api/raporlar/${tip}?${sorgu}`;
   }
 
-  function filtreAlanlariCiz(tip) {
+  function filtreAlanlariCiz(container, tip) {
     const tanim = RAPORLAR[tip];
-    const alan = document.getElementById('rapor-filtreler');
+    const alan = container.querySelector('#rapor-filtreler');
     let html = '';
     if (tanim.periyot) {
       html += `
@@ -381,15 +385,17 @@
         </div>
       `;
 
-      const tipSelect = document.getElementById('rapor-tip');
-      filtreAlanlariCiz(tipSelect.value);
-      await raporGoster(tipSelect.value);
+      const tipSelect = container.querySelector('#rapor-tip');
+      const goster = () => SayfaIsleri.izle(container, () => raporGoster(container, tipSelect.value))
+        .catch((err) => UI.toast(err.message, 'error'));
+      filtreAlanlariCiz(container, tipSelect.value);
+      await raporGoster(container, tipSelect.value);
 
-      tipSelect.addEventListener('change', async () => {
-        filtreAlanlariCiz(tipSelect.value);
-        await raporGoster(tipSelect.value);
+      tipSelect.addEventListener('change', () => {
+        filtreAlanlariCiz(container, tipSelect.value);
+        goster();
       });
-      document.getElementById('rapor-goruntule').addEventListener('click', () => raporGoster(tipSelect.value));
+      container.querySelector('#rapor-goruntule').addEventListener('click', goster);
     }
   };
 
