@@ -291,3 +291,230 @@ test('veri tasima yazma kilidini en basta alir (BEGIN IMMEDIATE): kasada esanli 
   });
   assert.deepEqual(komutlar.filter((k) => /^BEGIN/.test(k)), ['BEGIN IMMEDIATE', 'BEGIN IMMEDIATE']);
 });
+
+test('bilimsel gosterimli barkod: kayipsizsa geri cevrilir, basamak kaybolmussa satir hatali sayilir', () => {
+  const { aktar, barkodOku } = require('../server/veriTasima');
+  const { db } = require('../server/db');
+
+  assert.deepEqual(barkodOku('8,69950E+12'), { barkod: null, bozuk: true });
+  assert.deepEqual(barkodOku('8.6995E+12'), { barkod: null, bozuk: true });
+  assert.deepEqual(barkodOku('8.699504019999E+12'), { barkod: '8699504019999', bozuk: false });
+  assert.deepEqual(barkodOku(8699500000000), { barkod: '8699500000000', bozuk: false });
+
+  const es = { 0: 'ad', 1: 'barkod', 2: 'satis_fiyati', 3: 'stok' };
+  const satirlar = [
+    ['Bozuk Virgul Urun', '8,69950E+12', 50, 10],
+    ['Bozuk Nokta Urun', '8.6995E+12', 60, 5],
+    ['Sayisal Barkod Urun', 8699500000000, 40, 8],
+    ['Kayipsiz Bilimsel Urun', '8.699504019999E+12', 75, 4]
+  ];
+  const r = aktar('urun', { basliklar: [], satirlar }, es, { subeId: 1, kullaniciId: 1, stokUzerineYaz: true, fiyatGuncelle: true });
+  assert.equal(r.hatali, 2);
+  assert.equal(r.eklendi, 2);
+  assert.match(r.hatalar.join('\n'), /Satır 2:.*barkod Excel'de bozulmuş/);
+  assert.match(r.hatalar.join('\n'), /Satır 3:.*barkod Excel'de bozulmuş/);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS n FROM ilaclar WHERE ad IN ('Bozuk Virgul Urun', 'Bozuk Nokta Urun') OR barkod = '86995012'").get().n,
+    0,
+    'bozuk barkodlu satir ve uydurma barkod yazilmaz'
+  );
+  assert.equal(db.prepare("SELECT barkod FROM ilaclar WHERE ad = 'Sayisal Barkod Urun'").get().barkod, '8699500000000');
+  assert.equal(db.prepare("SELECT barkod FROM ilaclar WHERE ad = 'Kayipsiz Bilimsel Urun'").get().barkod, '8699504019999');
+});
+
+test('bastaki sifiri dusmus barkod: 12/13 hane cift yonlu eslesir, mevcut barkod korunur, cift adayda eslesmez', () => {
+  const { aktar } = require('../server/veriTasima');
+  const { db } = require('../server/db');
+
+  db.prepare("INSERT INTO ilaclar (ad, barkod, satis_fiyati) VALUES ('Sifirli Urun 13', '0869950499001', 100)").run();
+  db.prepare("INSERT INTO ilaclar (ad, barkod, satis_fiyati) VALUES ('Sifirsiz Urun 12', '869950499002', 50)").run();
+  db.prepare("INSERT INTO ilaclar (ad, barkod, satis_fiyati) VALUES ('Cift Aday 13', '0869950499003', 10)").run();
+  db.prepare("INSERT INTO ilaclar (ad, barkod, satis_fiyati) VALUES ('Cift Aday 14', '00869950499003', 20)").run();
+
+  const es = { 0: 'ad', 1: 'barkod', 2: 'satis_fiyati' };
+  const sec = { subeId: 1, kullaniciId: 1, stokUzerineYaz: true, fiyatGuncelle: true };
+
+  // 12 haneli gelen barkod mevcut 13 haneli "0..." urunle eslesir; mevcut barkod korunur
+  const r1 = aktar('urun', { basliklar: [], satirlar: [['Sifirli Urun 13', '869950499001', 120]] }, es, sec);
+  assert.equal(r1.guncellendi, 1);
+  assert.equal(r1.eklendi, 0);
+  const u1 = db.prepare("SELECT barkod, satis_fiyati FROM ilaclar WHERE barkod = '0869950499001'").get();
+  assert.equal(u1.barkod, '0869950499001');
+  assert.equal(u1.satis_fiyati, 120);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ilaclar WHERE barkod = '869950499001'").get().n, 0);
+
+  // Tersi: 13 haneli "0..." gelen barkod mevcut 12 haneli urunle eslesir; mevcut barkod korunur
+  const r2 = aktar('urun', { basliklar: [], satirlar: [['Sifirsiz Urun 12', '0869950499002', 65]] }, es, sec);
+  assert.equal(r2.guncellendi, 1);
+  assert.equal(r2.eklendi, 0);
+  const u2 = db.prepare("SELECT barkod, satis_fiyati FROM ilaclar WHERE barkod = '869950499002'").get();
+  assert.equal(u2.barkod, '869950499002');
+  assert.equal(u2.satis_fiyati, 65);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ilaclar WHERE barkod = '0869950499002'").get().n, 0);
+
+  // Birden fazla aday varsa (0869950499003 ve 00869950499003) eslestirme yapilmaz
+  const r3 = aktar('urun', { basliklar: [], satirlar: [['Belirsiz Aday Urun', '869950499003', 99]] }, es, sec);
+  assert.equal(r3.guncellendi, 0);
+  assert.equal(r3.eklendi, 0);
+  assert.equal(r3.hatali, 1);
+  assert.match(r3.hatalar.join(' '), /Satır 2:.*869950499003/);
+  assert.equal(db.prepare("SELECT satis_fiyati FROM ilaclar WHERE barkod = '0869950499003'").get().satis_fiyati, 10);
+  assert.equal(db.prepare("SELECT satis_fiyati FROM ilaclar WHERE barkod = '00869950499003'").get().satis_fiyati, 20);
+});
+
+test('binlik ayirici: Turkce/Ingilizce bicim, stok tamsayi, fiyat sutun ipucu ve belirsizlik uyarisi', () => {
+  const { aktar, sayi, sayiOku } = require('../server/veriTasima');
+  const { db } = require('../server/db');
+
+  assert.equal(sayi('1.234,50'), 1234.5);
+  assert.equal(sayi('1,234.50'), 1234.5);
+  assert.equal(sayi('1.234.567'), 1234567);
+  assert.equal(sayi('1,234,567'), 1234567);
+  assert.equal(sayi('1.234', { tamSayi: true }), 1234);
+  assert.equal(sayi('1.234', { sutunStili: 'tr' }), 1234);
+  assert.equal(sayi('1.234', { sutunStili: 'en' }), 1.234);
+  assert.equal(sayi('-₺1.234,50'), -1234.5);
+  assert.equal(sayi('-TL 1.234,50'), -1234.5);
+  assert.deepEqual(sayiOku('1.234'), { deger: null, belirsiz: true, gecersiz: false });
+
+  const es = { 0: 'ad', 1: 'barkod', 2: 'satis_fiyati', 3: 'stok' };
+  const sec = { subeId: 1, kullaniciId: 1, stokUzerineYaz: true, fiyatGuncelle: true };
+
+  // Turkce fiyat sutunu (virgullu deger var): "1.234" hem fiyatta hem stokta 1234 okunur
+  const rTr = aktar('urun', {
+    basliklar: [],
+    satirlar: [
+      ['Binlik TR 1', '8699504991001', '1.234', '1.234'],
+      ['Binlik TR 2', '8699504991002', '1.234,50', '10']
+    ]
+  }, es, sec);
+  assert.equal(rTr.hatalar.length, 0);
+  const tr1 = db.prepare("SELECT i.satis_fiyati, s.stok FROM ilaclar i JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = 1 WHERE i.barkod = '8699504991001'").get();
+  assert.equal(tr1.satis_fiyati, 1234);
+  assert.equal(tr1.stok, 1234);
+  assert.equal(db.prepare("SELECT satis_fiyati FROM ilaclar WHERE barkod = '8699504991002'").get().satis_fiyati, 1234.5);
+
+  // Ingilizce bicim: "1,234.50" -> 1234.5, stokta "1,234" -> 1234
+  const rEn = aktar('urun', {
+    basliklar: [],
+    satirlar: [['Binlik EN 1', '8699504991003', '1,234.50', '1,234']]
+  }, es, sec);
+  assert.equal(rEn.hatalar.length, 0);
+  const en1 = db.prepare("SELECT i.satis_fiyati, s.stok FROM ilaclar i JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = 1 WHERE i.barkod = '8699504991003'").get();
+  assert.equal(en1.satis_fiyati, 1234.5);
+  assert.equal(en1.stok, 1234);
+
+  // Sutunda karar verdirecek baska deger yok: fiyatta "1.234" sessizce 1,23 olmaz, uyari verir; stok 1234 olur
+  const rBelirsiz = aktar('urun', {
+    basliklar: [],
+    satirlar: [['Belirsiz Fiyat Urun', '8699504991004', '1.234', '1.234']]
+  }, es, sec);
+  assert.match(rBelirsiz.hatalar.join('\n'), /Satır 2:.*satış fiyatı.*1\.234.*belirsiz/);
+  const bel = db.prepare("SELECT i.satis_fiyati, s.stok FROM ilaclar i JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = 1 WHERE i.barkod = '8699504991004'").get();
+  assert.equal(bel.satis_fiyati, 0, 'belirsiz fiyat sessizce 1,23 yazilmaz');
+  assert.equal(bel.stok, 1234, 'stok tamsayi alaninda 1.234 binliktir');
+});
+
+test('okunamayan tarih uyari uretir, bos hucre sessiz kalir ve desteklenen 5 tarih bicimi sabitlenir', () => {
+  const { aktar } = require('../server/veriTasima');
+  const { db } = require('../server/db');
+
+  // Desteklenen 5 bicim: GG.AA.YYYY, GG/AA/YYYY, YYYY-AA-GG, AA/YYYY (ayin son gunu), Excel seri sayisi
+  assert.equal(tarih('15.08.2026'), '2026-08-15');
+  assert.equal(tarih('15/08/2026'), '2026-08-15');
+  assert.equal(tarih('2026-08-15'), '2026-08-15');
+  assert.equal(tarih('08/2026'), '2026-08-31');
+  assert.equal(tarih('02/2028'), '2028-02-29');
+  assert.equal(tarih('02/2027'), '2027-02-28');
+  assert.equal(tarih(46249), '2026-08-15');
+  assert.equal(tarih('46249'), '2026-08-15');
+  assert.equal(tarih(46249.75), '2026-08-15');
+  assert.equal(tarih('31.02.2027'), null);
+  assert.equal(tarih('15.08.202699'), null);
+
+  const es = { 0: 'ad', 1: 'barkod', 2: 'satis_fiyati', 3: 'skt' };
+  const r = aktar('urun', {
+    basliklar: [],
+    satirlar: [
+      ['Bos Skt Urun', '8699504992001', 10, ''],
+      ['Bozuk Skt Urun', '8699504992002', 10, '31.02.2027'],
+      ['Metin Skt Urun', '8699504992003', 10, 'gelecek ay'],
+      ['Gecerli Skt Urun', '8699504992004', 10, '02/2028']
+    ]
+  }, es, { subeId: 1, kullaniciId: 1, stokUzerineYaz: true, fiyatGuncelle: true });
+
+  assert.equal(r.hatalar.length, 2, 'bos ve gecerli SKT uyari uretmez; iki bozuk SKT uyari uretir');
+  assert.match(r.hatalar[0], /Satır 3:.*SKT.*31\.02\.2027/);
+  assert.match(r.hatalar[1], /Satır 4:.*SKT.*gelecek ay/);
+  assert.equal(db.prepare("SELECT skt FROM ilaclar WHERE barkod = '8699504992001'").get().skt, null);
+  assert.equal(db.prepare("SELECT skt FROM ilaclar WHERE barkod = '8699504992002'").get().skt, null);
+  assert.equal(db.prepare("SELECT skt FROM ilaclar WHERE barkod = '8699504992003'").get().skt, null);
+  assert.equal(db.prepare("SELECT skt FROM ilaclar WHERE barkod = '8699504992004'").get().skt, '2028-02-29');
+});
+
+test('Turkce ad eslestirmesi: I/ı/İ/i/Ş/Ğ/Ü/Ö/Ç buyuk-kucuk farki ve coklu bosluk sadelesir', () => {
+  const { aktar } = require('../server/veriTasima');
+  const { db } = require('../server/db');
+
+  db.prepare("INSERT INTO ilaclar (ad, barkod, satis_fiyati) VALUES ('Parol Şurup', NULL, 40)").run();
+  db.prepare("INSERT INTO ilaclar (ad, barkod, satis_fiyati) VALUES ('ibufen', NULL, 55)").run();
+  db.prepare("INSERT INTO ilaclar (ad, barkod, satis_fiyati) VALUES ('ıhlamur çayı ğüöçş', '8699504993001', 30)").run();
+
+  const r = aktar('urun', {
+    basliklar: [],
+    satirlar: [
+      ['  PAROL   ŞURUP  ', '', 48],
+      ['İBUFEN', '', 62],
+      ['IHLAMUR   ÇAYI  ĞÜÖÇŞ', '', 35]
+    ]
+  }, { 0: 'ad', 1: 'barkod', 2: 'satis_fiyati' }, { subeId: 1, kullaniciId: 1, stokUzerineYaz: true, fiyatGuncelle: true });
+
+  assert.equal(r.guncellendi, 3);
+  assert.equal(r.eklendi, 0);
+  assert.equal(db.prepare("SELECT satis_fiyati FROM ilaclar WHERE ad = 'Parol Şurup'").get().satis_fiyati, 48);
+  assert.equal(db.prepare("SELECT satis_fiyati FROM ilaclar WHERE ad = 'ibufen'").get().satis_fiyati, 62);
+  assert.equal(db.prepare("SELECT satis_fiyati FROM ilaclar WHERE barkod = '8699504993001'").get().satis_fiyati, 35);
+
+  // Musteri ve tedarikci ad eslestirmesi de ayni Turkce kurala uyar
+  db.prepare("INSERT INTO musteriler (ad_soyad) VALUES ('İsmail Şahin')").run();
+  const rm = aktar('musteri', { basliklar: [], satirlar: [['  İSMAİL   ŞAHİN ', '05551112233']] }, { 0: 'ad_soyad', 1: 'telefon' }, { subeId: 1, kullaniciId: 1 });
+  assert.equal(rm.guncellendi, 1);
+  assert.equal(rm.eklendi, 0);
+
+  db.prepare("INSERT INTO tedarikciler (firma_adi) VALUES ('Şifa Ecza Deposu')").run();
+  const rt = aktar('tedarikci', { basliklar: [], satirlar: [['ŞİFA   ECZA  DEPOSU', 'Ahmet Yılmaz']] }, { 0: 'firma_adi', 1: 'yetkili' }, { subeId: 1, kullaniciId: 1 });
+  assert.equal(rt.guncellendi, 1);
+  assert.equal(rt.eklendi, 0);
+});
+
+test('csvIceAktar.satirlariCoz: bilimsel barkod, binlik ayirici ve tarih bicimleri ortak kurallarla calisir', () => {
+  const { satirlariCoz } = require('../server/csvIceAktar');
+
+  const csvTr = [
+    'Ad;Barkod;Satis Fiyati;Kritik Stok;SKT',
+    'Bozuk Barkodlu;8,69950E+12;1.234;1.234;08/2026',
+    'Kayipsiz Barkodlu;8.699504019999E+12;1.234,50;10;46249',
+    'Bozuk Tarihli;8699504994001;50,00;5;31.02.2027'
+  ].join('\n');
+  const rTr = satirlariCoz(csvTr);
+  assert.equal(rTr.satirlar.length, 3);
+  assert.match(rTr.satirlar[0].hatalar.join(' '), /barkod Excel'de bozulmuş/);
+  assert.equal(rTr.satirlar[0].alanlar.barkod, undefined);
+  assert.equal(rTr.satirlar[0].alanlar.satis_fiyati, 1234);
+  assert.equal(rTr.satirlar[0].alanlar.kritik_stok, 1234);
+  assert.equal(rTr.satirlar[0].alanlar.skt, '2026-08-31');
+
+  assert.equal(rTr.satirlar[1].hatalar.length, 0);
+  assert.equal(rTr.satirlar[1].alanlar.barkod, '8699504019999');
+  assert.equal(rTr.satirlar[1].alanlar.satis_fiyati, 1234.5);
+  assert.equal(rTr.satirlar[1].alanlar.skt, '2026-08-15');
+
+  assert.match(rTr.satirlar[2].hatalar.join(' '), /SKT geçersiz/);
+  assert.equal(rTr.satirlar[2].alanlar.skt, undefined);
+
+  // Sutunda karar verdirecek baska fiyat yoksa "1.234" belirsiz hata uretir
+  const csvBelirsiz = 'Ad;Barkod;Satis Fiyati\nBelirsiz CSV;8699504994002;1.234\n';
+  const rBel = satirlariCoz(csvBelirsiz);
+  assert.match(rBel.satirlar[0].hatalar.join(' '), /satis_fiyati belirsiz/);
+  assert.equal(rBel.satirlar[0].alanlar.satis_fiyati, undefined);
+});
