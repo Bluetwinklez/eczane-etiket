@@ -884,17 +884,17 @@ class App(tk.Tk):
 
     def _configure_preview_tags(self, widget):
         widget.tag_configure("banner", background=theme.LABEL_PAPER["banner"], foreground=theme.LABEL_PAPER["banner_text"], justify="center", font=(theme.FONT_FAMILY, 8, "bold"), spacing1=2, spacing3=2)
-        widget.tag_configure("drug_header", font=(theme.FONT_FAMILY, 10, "bold"), foreground="#0f172a")
-        widget.tag_configure("small_date", font=(theme.FONT_FAMILY, 8), foreground="#64748b")
-        widget.tag_configure("patient_info", font=(theme.FONT_FAMILY, 8, "bold"), foreground="#1e40af")
-        widget.tag_configure("warning", font=(theme.FONT_FAMILY, 8, "bold"), foreground="#b91c1c")
+        widget.tag_configure("drug_header", font=(theme.FONT_FAMILY, 10, "bold"), foreground="#0e0e0d")
+        widget.tag_configure("small_date", font=(theme.FONT_FAMILY, 8), foreground="#52564a")
+        widget.tag_configure("patient_info", font=(theme.FONT_FAMILY, 8, "bold"), foreground="#0e0e0d")
+        widget.tag_configure("warning", font=(theme.FONT_FAMILY, 8, "bold"), foreground="#9d3814")
         widget.tag_configure("warning_badge", background="#fee2e2", foreground="#991b1b", font=(theme.FONT_FAMILY, 8, "bold"), justify="center", spacing1=2, spacing3=2)
-        widget.tag_configure("normal", font=(theme.FONT_FAMILY, 8), foreground="#334155")
-        widget.tag_configure("instructions_bold", font=(theme.FONT_FAMILY, 10, "bold"), justify="center", foreground="#0f172a", spacing1=3, spacing3=3)
-        widget.tag_configure("dose_grid", font=("Courier New", 7, "bold"), justify="center", foreground="#1e40af", spacing1=1, spacing3=1)
-        widget.tag_configure("refill_badge", background="#d1fae5", foreground="#065f46", font=(theme.FONT_FAMILY, 8, "bold"), justify="center", spacing1=2, spacing3=2)
-        widget.tag_configure("barcode_sim", font=("Courier New", 9, "bold"), justify="center", foreground="#334155")
-        widget.tag_configure("barcode_code", font=("Courier New", 7), justify="center", foreground="#64748b")
+        widget.tag_configure("normal", font=(theme.FONT_FAMILY, 8), foreground="#31332c")
+        widget.tag_configure("instructions_bold", font=(theme.FONT_FAMILY, 10, "bold"), justify="center", foreground="#0e0e0d", spacing1=3, spacing3=3)
+        widget.tag_configure("dose_grid", font=("Cascadia Mono", 8, "bold"), justify="center", background="#f2f3ec", foreground="#0e0e0d", spacing1=2, spacing3=2)
+        widget.tag_configure("refill_badge", background="#eef7cf", foreground="#355900", font=(theme.FONT_FAMILY, 8, "bold"), justify="center", spacing1=2, spacing3=2)
+        widget.tag_configure("barcode_sim", font=("Courier New", 9, "bold"), justify="center", foreground="#0e0e0d")
+        widget.tag_configure("barcode_code", font=("Courier New", 7), justify="center", foreground="#64685a")
         widget.tag_configure("footer_banner", background=theme.LABEL_PAPER["banner"], foreground=theme.LABEL_PAPER["banner_text"], justify="center", font=(theme.FONT_FAMILY, 8, "bold"), spacing1=2, spacing3=2)
 
     # ------------------------------------------------------------------
