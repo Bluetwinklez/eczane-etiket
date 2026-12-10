@@ -147,7 +147,7 @@ function alislariHazirla(sube, bas, bit) {
   return db.prepare(
     `SELECT ${belgeGunu} AS tarih, f.tedarikci_ad AS tedarikci, f.tedarikci_vkn AS vkn, f.fatura_no,
        f.ettn, f.kdv_haric AS matrah, f.kdv, f.toplam, f.para_birimi AS para,
-       CASE WHEN f.belge_tipi = 'iade' THEN 'İade faturası' ELSE 'Alış faturası' END AS kaynak
+       CASE f.belge_tipi WHEN 'iade' THEN 'İade faturası' WHEN 'fiyat_farki' THEN 'Fiyat farkı faturası' ELSE 'Alış faturası' END AS kaynak
      FROM faturalar f WHERE f.sube_id=? AND ${belgeGunu} BETWEEN ? AND ?
        AND f.durum IN ('okundu', 'kontrol', 'onaylandi')
      UNION ALL

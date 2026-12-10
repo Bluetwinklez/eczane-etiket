@@ -377,6 +377,12 @@ const SIRALAMA = {
 };
 const GUN_RE = /^\d{4}-\d{2}-\d{2}$/;
 const IADE_STOGA_ALINMAZ = 'Bu bir iade faturası; stoğa alınmaz. Ürünleri depoya geri gönderdiyseniz "Depoya İade" ekranından işleyin.';
+// Fiyat farki faturasi: depo, daha once gelen mal icin fiyat farkini faturalar; mal gelmez, stoga alinmaz,
+// son alis fiyati hesabina katilmaz. Borcu Tedarikciler ekraninda "fatura" hareketi olarak islenir.
+const FIYAT_FARKI_STOGA_ALINMAZ = 'Bu bir fiyat farkı faturası; mal gelmediği için stoğa alınmaz. Borcu Tedarikçiler ekranında fatura olarak işleyin.';
+const BELGE_TIPLERI = ['alis', 'iade', 'fiyat_farki'];
+const BELGE_ADI = { alis: 'Alış faturası', iade: 'İade faturası', fiyat_farki: 'Fiyat farkı faturası' };
+const BELGE_KISA = { alis: 'Alış', iade: 'İade', fiyat_farki: 'Fiyat farkı' };
 // Toplamlarda iade faturasi alistan duser (net alis)
 const ISARET = "(CASE WHEN belge_tipi = 'iade' THEN -1 ELSE 1 END)";
 const tekDeger = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -397,7 +403,7 @@ function listeSorgusu(req) {
   const durum = tekDeger(req.query.durum);
   if (Object.hasOwn(DURUM_SUZGECI, durum)) kosul.push(DURUM_SUZGECI[durum]);
   const tip = tekDeger(req.query.tip);
-  if (tip === 'iade' || tip === 'alis') (kosul.push('belge_tipi = ?'), p.push(tip));
+  if (BELGE_TIPLERI.includes(tip)) (kosul.push('belge_tipi = ?'), p.push(tip));
   const tedarikci = tekDeger(req.query.tedarikci).slice(0, 200);
   if (tedarikci) (kosul.push("COALESCE(tedarikci_ad, '') = ?"), p.push(tedarikci === '—' ? '' : tedarikci));
   const alan = Object.hasOwn(SIRALAMA, tekDeger(req.query.sirala)) ? tekDeger(req.query.sirala) : 'tarih';
@@ -431,6 +437,8 @@ router.get('/ozet', (req, res) => {
             ROUND(COALESCE(SUM(${ISARET} * kdv_haric), 0), 2) AS kdv_haric,
             COALESCE(SUM(belge_tipi = 'iade'), 0) AS iade_adet,
             ROUND(COALESCE(SUM(CASE WHEN belge_tipi = 'iade' THEN toplam END), 0), 2) AS iade_toplam,
+            COALESCE(SUM(belge_tipi = 'fiyat_farki'), 0) AS fiyat_farki_adet,
+            ROUND(COALESCE(SUM(CASE WHEN belge_tipi = 'fiyat_farki' THEN toplam END), 0), 2) AS fiyat_farki_toplam,
             COALESCE(SUM(durum IN ('kontrol', 'bekliyor', 'okundu')), 0) AS onay_bekleyen,
             COALESCE(SUM(durum = 'hata'), 0) AS okunamayan,
             COALESCE(SUM(durum = 'okunuyor'), 0) AS okunuyor,
@@ -517,7 +525,7 @@ function depoKarsilastirma(subeId, aralik) {
        SELECT k.ilac_id, i.ad, COALESCE(f.tedarikci_ad, 'Belirtilmemiş'), COALESCE(f.tarih, date(f.olusturma)),
               k.miktar, COALESCE(k.mf, 0), NULL, NULL, k.id
        FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id JOIN ilaclar i ON i.id = k.ilac_id
-       WHERE f.sube_id = ? AND f.mal_kabul_id IS NULL AND f.belge_tipi <> 'iade'
+       WHERE f.sube_id = ? AND f.mal_kabul_id IS NULL AND f.belge_tipi NOT IN ('iade', 'fiyat_farki')
        AND NOT EXISTS (SELECT 1 FROM mal_kabulleri mk WHERE mk.fatura_id = f.id AND mk.sube_id = f.sube_id)
        AND k.ilac_id IS NOT NULL AND k.miktar > 0 AND COALESCE(f.tarih, date(f.olusturma)) BETWEEN ? AND ?`
     )
@@ -608,7 +616,7 @@ function disaAktarimVerisi(req) {
     const ks = kalemSorgu.all(f.id);
     const durum = f.mal_kabul_id ? 'Stoğa alındı' : DURUM_ADI[f.durum] || f.durum;
     const iade = f.belge_tipi === 'iade';
-    ozet.push([f.tarih, f.fatura_no, f.tedarikci_ad, f.tedarikci_vkn, f.ettn, f.kdv_haric, f.iskonto, f.kdv, f.toplam, f.para_birimi, ks.length, KAYNAK_ADI[f.kaynak] || f.kaynak, durum, f.vade_tarihi, iade ? 'İade' : 'Alış']);
+    ozet.push([f.tarih, f.fatura_no, f.tedarikci_ad, f.tedarikci_vkn, f.ettn, f.kdv_haric, f.iskonto, f.kdv, f.toplam, f.para_birimi, ks.length, KAYNAK_ADI[f.kaynak] || f.kaynak, durum, f.vade_tarihi, BELGE_KISA[f.belge_tipi] || 'Alış']);
     // Toplam satiri net alis: iade faturasi duser
     for (const [a, v] of [['kdv_haric', f.kdv_haric], ['iskonto', f.iskonto], ['kdv', f.kdv], ['toplam', f.toplam]]) t[a] += (iade ? -1 : 1) * (Number(v) || 0);
     t.kalem += ks.length;
@@ -654,7 +662,7 @@ function sonAlim(subeId, ilacId, barkod) {
       .prepare(
         `SELECT k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.birim, f.tedarikci_ad, COALESCE(f.tarih, date(f.olusturma)) AS tarih
          FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id
-         WHERE f.sube_id = ? AND f.durum <> 'hata' AND f.belge_tipi <> 'iade' AND k.birim_fiyat IS NOT NULL
+         WHERE f.sube_id = ? AND f.durum <> 'hata' AND f.belge_tipi NOT IN ('iade', 'fiyat_farki') AND k.birim_fiyat IS NOT NULL
            AND ((? IS NOT NULL AND k.ilac_id = ?) OR (? IS NOT NULL AND k.barkod = ?))
          ORDER BY COALESCE(f.tarih, date(f.olusturma)) DESC, f.id DESC, k.sira LIMIT 1`
       )
@@ -714,6 +722,7 @@ router.get('/:id/mal-kabul-onizleme', (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
   if (f.belge_tipi === 'iade') return res.status(409).json({ error: IADE_STOGA_ALINMAZ, kod: 'iade_faturasi' });
+  if (f.belge_tipi === 'fiyat_farki') return res.status(409).json({ error: FIYAT_FARKI_STOGA_ALINMAZ, kod: 'fiyat_farki_faturasi' });
   const kalemler = kalemlerGetir(f.id);
   if (!kalemler.length) return res.status(400).json({ error: 'Faturada ürün satırı yok' });
   const uyarilar = [];
@@ -764,7 +773,7 @@ router.get('/:id/excel', (req, res) => {
   const ks = kalemlerGetir(f.id);
   const bilgi = [
     ['Alan', 'Değer'],
-    ['Belge Tipi', f.belge_tipi === 'iade' ? 'İade faturası' : 'Alış faturası'],
+    ['Belge Tipi', BELGE_ADI[f.belge_tipi] || 'Alış faturası'],
     ['Tedarikçi', f.tedarikci_ad], ['VKN', f.tedarikci_vkn], ['Fatura No', f.fatura_no], ['Tarih', f.tarih], ['Vade Tarihi', f.vade_tarihi], ['ETTN', f.ettn],
     ['KDV Hariç', f.kdv_haric], ['İskonto', f.iskonto], ['KDV', f.kdv], ['Toplam', f.toplam], ['Para Birimi', f.para_birimi]
   ];
@@ -794,7 +803,7 @@ router.put('/:id', (req, res) => {
   if (girdiHatasi) return res.status(400).json({ error: girdiHatasi });
   if (b.kontrol_onay !== undefined && !(Array.isArray(b.kontrol_onay) && b.kontrol_onay.length <= 20 && b.kontrol_onay.every((x) => typeof x === 'string' && x.length <= 20)))
     return res.status(400).json({ error: 'Kontrol listesi işaretleri geçersiz' });
-  if (b.belge_tipi !== undefined && b.belge_tipi !== 'alis' && b.belge_tipi !== 'iade') return res.status(400).json({ error: 'Belge tipi "alis" ya da "iade" olmalı' });
+  if (b.belge_tipi !== undefined && !BELGE_TIPLERI.includes(b.belge_tipi)) return res.status(400).json({ error: 'Belge tipi "alis", "iade" ya da "fiyat_farki" olmalı' });
   const eski = kalemlerGetir(f.id).map((k) => ({ ...k }));
   const veri = normalize({ ...f, ...b, kalemler: b.kalemler !== undefined ? b.kalemler : eski });
   // Elle kurulan katalog baglantilari: normalize ile ayni satirlar (adi bos satirlar atilir)

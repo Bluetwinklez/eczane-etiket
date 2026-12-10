@@ -234,6 +234,7 @@ router.post('/', (req, res) => {
   if (fatura?.mal_kabul_id) return res.status(409).json({ error: `Bu fatura zaten mal kabul #${fatura.mal_kabul_id} ile stoğa alındı` });
   // Iade faturasi stoga ve tedarikci borcuna eklenmez (stok ve borc yanlis artar)
   if (fatura?.belge_tipi === 'iade') return res.status(409).json({ error: 'Bu bir iade faturası; stoğa alınmaz. Ürünleri depoya geri gönderdiyseniz "Depoya İade" ekranından işleyin.', kod: 'iade_faturasi' });
+  if (fatura?.belge_tipi === 'fiyat_farki') return res.status(409).json({ error: 'Bu bir fiyat farkı faturası; mal gelmediği için stoğa alınmaz. Borcu Tedarikçiler ekranında fatura olarak işleyin.', kod: 'fiyat_farki_faturasi' });
 
   const siparisId = req.body.siparis_id || fatura?.siparis_id;
   const siparis = siparisId ? db.prepare('SELECT * FROM siparisler WHERE id = ?').get(siparisId) : null;

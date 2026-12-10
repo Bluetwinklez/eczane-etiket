@@ -220,7 +220,7 @@ function bildirimOgeleri(user) {
       baslik: 'Stoğa alınmamış fatura',
       aciklama: '2 günden uzun süredir onaylı ama stoğa alınmamış alış faturaları',
       sayi: sayi(
-        "SELECT COUNT(*) AS c FROM faturalar WHERE sube_id = ? AND durum = 'onaylandi' AND mal_kabul_id IS NULL AND COALESCE(belge_tipi, 'alis') != 'iade' AND guncelleme < datetime('now', '-2 days')",
+        "SELECT COUNT(*) AS c FROM faturalar WHERE sube_id = ? AND durum = 'onaylandi' AND mal_kabul_id IS NULL AND COALESCE(belge_tipi, 'alis') NOT IN ('iade', 'fiyat_farki') AND guncelleme < datetime('now', '-2 days')",
         sube
       ),
       seviye: 'warn',
