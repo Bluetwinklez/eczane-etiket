@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.38]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde düzeltme var.
+
+- **Ekstre karşılaştırma telefonda:** Sonuç tabloları telefonda yana kayıyordu; "✍️ Elle gir" düğmesi, Borç ve Alacak sütunları ekranın dışında kalıyordu. Telefonda her satır artık alt alta bir kart: bütün alanlar ve düğme görünür.
+
 ## [1.14.37]
 
 Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
