@@ -1,0 +1,29 @@
+// Alis Faturalari > Ekstre karsilastir: depo ekstresi yuklenir, sistemde olmayan fatura ve ekstrede olmayan fatura gorunur.
+const { Buffer } = require('node:buffer');
+const { test, expect, girisYap } = require('./yardimcilar');
+
+test('depo ekstresi faturalarla karsilastirilir', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  const vt = eczam.veritabani;
+  const ekle = (no, tarih, toplam) => vt.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam) VALUES (1, 'elle', 'okundu', 'Ekstre Ecza Deposu', ?, ?, ?)").run(no, tarih, toplam);
+  ekle('EK-1', '2025-06-02', 150);
+  ekle('EK-2', '2025-06-04', 80);
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator('[data-fa-sekme="ekstre"]').click();
+  await page.locator('#ek-ted').selectOption('Ekstre Ecza Deposu');
+  // Turkce basliklar (Açıklama, Borç) ve Turkce sayi bicimi
+  const metin = 'Tarih;Belge No;Açıklama;Borç;Alacak\n02.06.2025;EK-1;Satış;150,00;\n05.06.2025;EK-5;Satış;99,90;\n06.06.2025;;Havale;;100,00\n';
+  await page.locator('#ek-dosya').setInputFiles({ name: 'ekstre.csv', mimeType: 'text/csv', buffer: Buffer.from(metin, 'utf8') });
+  await page.locator('#ek-form button[type=submit]').click();
+  const sonuc = page.locator('#ek-sonuc');
+  await expect(sonuc).toContainText('1 fatura eşleşti');
+  await expect(sonuc).toContainText('1 fatura sistemde yok');
+  await expect(sonuc).toContainText('EK-5');
+  await expect(sonuc).toContainText('1 fatura ekstrede yok');
+  await expect(sonuc).toContainText('EK-2');
+  await expect(sonuc).toContainText('1 ödeme');
+  expect(hatalar).toEqual([]);
+});

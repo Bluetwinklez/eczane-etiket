@@ -975,6 +975,65 @@
   }
 
   // ---- Depo karsilastirmasi ----
+  // Depo cari ekstresi (CSV/TXT) secilen tedarikcinin faturalariyla karsilastirilir
+  async function ekstreCiz(container, view) {
+    let tedarikciler = [];
+    try {
+      tedarikciler = (await Api.get('/api/faturalar/ozet')).tedarikciler || [];
+    } catch (err) {
+      UI.toast(err.message, 'error');
+    }
+    if (!container.isConnected) return;
+    container.innerHTML = `
+      <div class="card">
+        <p class="form-ipucu">Deponun gönderdiği cari ekstreyi (CSV ya da TXT; "Tarih", "Belge/Fatura No", "Borç", "Alacak" sütunları) seçin. Ekstrede olup burada olmayan faturalar, tutarı farklı olanlar ve ekstrede görünmeyen faturalar listelenir. Belge numarası olmayan alacak satırları ödeme sayılır.</p>
+        <form id="ek-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+          <div><label for="ek-ted">Tedarikçi</label><select id="ek-ted" required>${tedarikciler.map((t) => `<option value="${UI.esc(t.ad)}" ${view.ekstreTed === t.ad ? 'selected' : ''}>${UI.esc(t.ad)} (${t.adet})</option>`).join('')}</select></div>
+          <div><label for="ek-dosya">Ekstre dosyası</label><input id="ek-dosya" type="file" accept=".csv,.txt,text/csv,text/plain" required /></div>
+          <button type="submit" ${tedarikciler.length ? '' : 'disabled'}>Karşılaştır</button>
+        </form>
+        <div id="ek-sonuc"></div>
+      </div>`;
+    const sonuc = container.querySelector('#ek-sonuc');
+    const tablo = (baslik, satirlar, sutunlar) => satirlar.length ? `<h4>${baslik} (${satirlar.length})</h4><div class="table-wrap"><table><thead><tr>${sutunlar.map(([e, , n]) => `<th class="${n || ''}">${e}</th>`).join('')}</tr></thead><tbody>${satirlar.map((x) => `<tr>${sutunlar.map(([, f, n]) => `<td class="${n || ''}">${f(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+    container.querySelector('#ek-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const dosya = container.querySelector('#ek-dosya').files[0];
+      const tedarikci = container.querySelector('#ek-ted').value;
+      if (!dosya) return;
+      if (dosya.size > 5000000) return UI.toast('Ekstre dosyası çok büyük (en fazla 5 MB)', 'error');
+      view.ekstreTed = tedarikci;
+      const ham = new Uint8Array(await dosya.arrayBuffer());
+      // Turkce Windows ciktilari cogunlukla windows-1254; UTF-8 degilse onunla okunur
+      let icerik;
+      try {
+        icerik = new TextDecoder('utf-8', { fatal: true }).decode(ham);
+      } catch {
+        icerik = new TextDecoder('windows-1254').decode(ham);
+      }
+      let v;
+      try {
+        v = await Api.post('/api/faturalar/ekstre-karsilastir', { tedarikci, icerik });
+      } catch (err) {
+        sonuc.innerHTML = `<p class="badge danger">${UI.esc(err.message)}</p>`;
+        return;
+      }
+      const temiz = !v.farkli.length && !v.sadece_ekstrede.length && !v.sadece_bizde.length;
+      const no = (x) => UI.esc(x.belge_no || x.fatura_no || '—');
+      sonuc.innerHTML = `
+        <p>${UI.esc(UI.tarih(v.donem.bas))} – ${UI.esc(UI.tarih(v.donem.bit))} · ${v.satir} satır okundu${v.atlanan ? `, ${v.atlanan} satır atlandı` : ''} ·
+          <span class="badge ok">${v.eslesen.length} fatura eşleşti</span>
+          ${v.farkli.length ? `<span class="badge warn">${v.farkli.length} tutar farkı</span>` : ''}
+          ${v.sadece_ekstrede.length ? `<span class="badge danger">${v.sadece_ekstrede.length} fatura sistemde yok</span>` : ''}
+          ${v.sadece_bizde.length ? `<span class="badge warn">${v.sadece_bizde.length} fatura ekstrede yok</span>` : ''}
+          ${v.odeme.adet ? `<span class="badge muted">${v.odeme.adet} ödeme · ${UI.tl(v.odeme.toplam)}</span>` : ''}</p>
+        ${temiz ? '<p class="badge ok ek-temiz">Ekstre ile faturalar birbirini tutuyor.</p>' : ''}
+        ${tablo('Ekstrede var, sistemde yok (fatura yüklenmemiş olabilir)', v.sadece_ekstrede, [['Tarih', (x) => UI.esc(UI.tarih(x.tarih))], ['Belge no', no], ['Açıklama', (x) => UI.esc(x.aciklama || '')], ['Borç', (x) => (x.borc ? UI.tl(x.borc) : ''), 'num'], ['Alacak', (x) => (x.alacak ? UI.tl(x.alacak) : ''), 'num']])}
+        ${tablo('Tutarı farklı', v.farkli, [['Tarih', (x) => UI.esc(UI.tarih(x.ekstre.tarih))], ['Belge no', (x) => no(x.ekstre)], ['Ekstrede', (x) => UI.tl(x.ekstre.borc || -x.ekstre.alacak), 'num'], ['Faturada', (x) => UI.tl((x.fatura.belge_tipi === 'iade' ? -1 : 1) * Number(x.fatura.toplam || 0)), 'num'], ['Fark', (x) => UI.tl(x.fark), 'num']])}
+        ${tablo('Sistemde var, ekstrede yok', v.sadece_bizde, [['Tarih', (x) => UI.esc(UI.tarih(x.tarih))], ['Fatura no', no], ['Tip', (x) => (x.belge_tipi === 'iade' ? 'İade' : x.belge_tipi === 'fiyat_farki' ? 'Fiyat farkı' : 'Alış')], ['Toplam', (x) => UI.tl(x.toplam || 0), 'num']])}`;
+    });
+  }
+
   async function depoCiz(container, view) {
     const f = view.filtre || (view.filtre = { bas: ayBasi(), bit: bugun(), q: '' });
     const qs = new URLSearchParams({ bas: view.depoBas || '', bit: f.bit }).toString();
@@ -1052,7 +1111,8 @@
       if (view.acik) return ayrintiCiz(container, view);
       container.innerHTML = `<div class="toolbar" style="margin-bottom:12px">${[
         ['liste', '🧾 Faturalar'],
-        ['depo', '🏭 Depo karşılaştırma']
+        ['depo', '🏭 Depo karşılaştırma'],
+        ['ekstre', '📑 Ekstre karşılaştır']
       ]
         .map(([k, e]) => `<button class="secondary${view.sekme === k ? ' active' : ''}" data-fa-sekme="${k}">${e}</button>`)
         .join('')}</div><div id="fa-govde"></div>`;
@@ -1063,7 +1123,7 @@
         })
       );
       const govde = container.querySelector('#fa-govde');
-      return view.sekme === 'depo' ? depoCiz(govde, view) : listeCiz(govde, view);
+      return view.sekme === 'depo' ? depoCiz(govde, view) : view.sekme === 'ekstre' ? ekstreCiz(govde, view) : listeCiz(govde, view);
     }
   };
   Views.faturalar = view;
