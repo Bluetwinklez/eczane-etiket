@@ -4,7 +4,8 @@ const path = require('node:path');
 const os = require('node:os');
 const { DatabaseSync } = require('node:sqlite');
 const { setImmediate: sonrakiTur } = require('node:timers/promises');
-const { db, dbContext, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis } = require('./db');
+const { db, dbContext, aktarimIzleriniTemizle, aktarimGuncelMiSql, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis } = require('./db');
+const { yerelGun } = require('./zaman');
 const { partileriEsitle } = require('./partiler');
 
 const TABLO_SIRASI = [
@@ -101,6 +102,8 @@ const TABLO_SIRASI = [
   'uts_bildirimleri',
   'odeme_planlari',
   'odeme_plani_taksitleri',
+  'veri_aktarimlari',
+  'veri_aktarim_kayitlari',
 ];
 
 // Yedege giren ayarlar: yalnizca isletme tercihleri. Oturum anahtari, ekran anahtarlari, baglanti
@@ -218,6 +221,7 @@ function geriYukle(tablolar, ayarlar) {
       }
     }
 
+    aktarimIzleriniTemizle();
     // Parti icermeyen eski yedeklerde stoklar acilis partisine donusturulur
     partileriEsitle();
     // Recete kontrol kurallari olmayan eski yedeklerde hazir kurallar yeniden eklenir
@@ -323,9 +327,20 @@ function yedekTestiKaydet(dosya) {
   return sonuc;
 }
 
+function yedekTablosu(tablo, kesim) {
+  if (tablo === 'veri_aktarim_kayitlari') {
+    return db.prepare(
+      "SELECT k.* FROM veri_aktarim_kayitlari k JOIN veri_aktarimlari a ON a.id = k.aktarim_id " +
+      "WHERE a.durum NOT IN ('geri_alindi', 'kismi_geri_alindi') AND " + aktarimGuncelMiSql('a.zaman')
+    ).iterate(kesim);
+  }
+  return db.prepare('SELECT * FROM ' + tablo).iterate();
+}
+
 function yedekVerisi() {
   const tablolar = {};
-  for (const tablo of TABLO_SIRASI) tablolar[tablo] = db.prepare(`SELECT * FROM ${tablo}`).all();
+  const kesim = yerelGun(-90);
+  for (const tablo of TABLO_SIRASI) tablolar[tablo] = [...yedekTablosu(tablo, kesim)];
   const belgeler = require('./belgeDosyalari');
   const belge_dosyalari = belgeler.yedegeDahilMi() ? belgeler.yedekle(tablolar.belgeler) : undefined;
   const totp_kasasi = require('./totpYedek').yedekTotpAyir(tablolar);
@@ -340,9 +355,10 @@ function* yedekMetniParcalari(kaynakBaglanti) {
     ? dbContext.run(kaynakBaglanti, () => belgeler.yedekle(belgeKayitlari))
     : undefined;
   let totp;
+  const kesim = yerelGun(-90);
   for (const tablo of TABLO_SIRASI) {
     let parca = `"${tablo}":[`;
-    const satirlar = tablo === 'belgeler' && belgeKayitlari ? belgeKayitlari : db.prepare(`SELECT * FROM ${tablo}`).iterate();
+    const satirlar = tablo === 'belgeler' && belgeKayitlari ? belgeKayitlari : yedekTablosu(tablo, kesim);
     if (tablo === 'kullanicilar') {
       const kullanicilar = [...satirlar];
       totp = require('./totpYedek').yedekTotpAyir({ kullanicilar });
@@ -502,6 +518,7 @@ function otomatikYedeklemeyiBaslat() {
   if (process.env.ECZANEM_OTOMATIK_YEDEK === '0') return null;
   const kontrol = async () => {
     try {
+      aktarimIzleriniTemizle();
       const r = await gunlukYedekAl();
       if (r.alindi) {
         console.log(`Otomatik yedek alindi: ${r.dosya}`);

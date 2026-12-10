@@ -11,12 +11,87 @@
   let durum = { token: null, tablolar: [], alanlar: null, uyarilar: [] };
   const AKTARIM_ANAHTARI = 'eczam:veri-tasima:son-aktarim';
   let bekleyenAktarim = null;
+  const bekleyenGeriAlmalar = new Set();
 
   const alanSecenek = (tur, secili) =>
     `<option value="">—</option>${(durum.alanlar[tur] || [])
       .filter((a) => !(tur === 'musteri' && a === 'ad'))
       .map((a) => `<option value="${a}" ${secili === a ? 'selected' : ''}>${UI.esc(ALAN_ADI[a] || a)}</option>`)
       .join('')}`;
+
+  function onayPenceresi(baslik, mesaj, onayMetni = 'Onayla', tehlikeli = false) {
+    return new Promise((resolve) => {
+      let bitti = false;
+      const bitir = (sonuc, modal) => {
+        if (bitti) return;
+        bitti = true;
+        if (modal && modal.isConnected) UI.closeModal(modal);
+        resolve(sonuc);
+      };
+      const m = UI.openModal(`<h3>${UI.esc(baslik)}</h3>
+        <p>${UI.esc(mesaj)}</p>
+        <div class="modal-actions">
+          <button class="secondary" data-action="vazgec">Vazgeç</button>
+          <button class="${tehlikeli ? 'danger' : ''}" data-action="onay">${UI.esc(onayMetni)}</button>
+        </div>`);
+      const kapanis = new MutationObserver(() => {
+        if (m.isConnected) return;
+        kapanis.disconnect();
+        bitir(false, m);
+      });
+      kapanis.observe(m.parentNode, { childList: true });
+      m.querySelector('[data-action="vazgec"]').addEventListener('click', () => bitir(false, m));
+      m.querySelector('[data-action="onay"]').addEventListener('click', () => bitir(true, m));
+      m.addEventListener('click', (e) => {
+        if (e.target === m) bitir(false, m);
+      });
+    });
+  }
+
+  function karsilastirmaHtml(k, baslik = 'Karşılaştırma özeti') {
+    if (!k || !k.dosya || !k.yazilan) return '';
+    const satirlar = [
+      ['Ürün sayısı', k.dosya.urun_sayisi, k.yazilan.urun_sayisi, k.fark?.urun_sayisi, false],
+      ['Toplam stok adedi', k.dosya.toplam_stok, k.yazilan.toplam_stok, k.fark?.toplam_stok, false],
+      ['Stok değeri (alış)', k.dosya.stok_degeri, k.yazilan.stok_degeri, k.fark?.stok_degeri, true],
+      ['Müşteri sayısı', k.dosya.musteri_sayisi, k.yazilan.musteri_sayisi, k.fark?.musteri_sayisi, false],
+      ['Toplam veresiye bakiyesi', k.dosya.toplam_veresiye_bakiyesi, k.yazilan.toplam_veresiye_bakiyesi, k.fark?.toplam_veresiye_bakiyesi, true],
+      ['Tedarikçi sayısı', k.dosya.tedarikci_sayisi, k.yazilan.tedarikci_sayisi, k.fark?.tedarikci_sayisi, false],
+      ['Toplam tedarikçi bakiyesi', k.dosya.tedarikci_bakiyesi, k.yazilan.tedarikci_bakiyesi, k.fark?.tedarikci_bakiyesi, true]
+    ].filter(([, d, y]) => Number(d || 0) !== 0 || Number(y || 0) !== 0);
+    if (!satirlar.length && !(k.fark_satirlari && k.fark_satirlari.length)) return '';
+    const bicim = (v, para) => (para ? UI.tl(v || 0) : Number(v || 0).toLocaleString('tr-TR'));
+    const farklar = Array.isArray(k.fark_satirlari) ? k.fark_satirlari : [];
+    return `<div style="margin-top:12px">
+      <h4 style="margin:0 0 6px">${UI.esc(baslik)}</h4>
+      ${
+        satirlar.length
+          ? `<div class="tablo-kaydir"><table><thead><tr><th>Kalem</th><th class="num">Dosyada</th><th class="num">Yazılan</th><th class="num">Fark</th></tr></thead><tbody>
+              ${satirlar
+                .map(([ad, d, y, f, para]) => {
+                  const farkVar = Math.abs(Number(f || 0)) > 0.001;
+                  return `<tr><td>${UI.esc(ad)}</td><td class="num">${bicim(d, para)}</td><td class="num">${bicim(y, para)}</td><td class="num" style="${farkVar ? 'color:var(--warning);font-weight:600' : ''}">${bicim(f || 0, para)}</td></tr>`;
+                })
+                .join('')}
+            </tbody></table></div>`
+          : ''
+      }
+      ${
+        farklar.length
+          ? `<details style="margin-top:8px"><summary><b>Farkı oluşturan satırlar (${(k.fark_satir_sayisi || farklar.length).toLocaleString('tr-TR')})</b></summary>
+              <div class="tablo-kaydir" style="margin-top:6px;max-height:220px;overflow:auto"><table><thead><tr><th>Satır</th><th>Durum</th><th>Neden</th></tr></thead><tbody>
+                ${farklar
+                  .slice(0, 50)
+                  .map(
+                    (fs) => `<tr><td class="num">${UI.esc(fs.satir)}</td><td><span class="badge ${fs.durum === 'hatali' ? 'danger' : 'warn'}">${fs.durum === 'hatali' ? 'Hatalı' : 'Atlandı'}</span></td><td>${UI.esc(fs.neden)}</td></tr>`
+                  )
+                  .join('')}
+              </tbody></table></div>
+            </details>`
+          : ''
+      }
+    </div>`;
+  }
 
   function sayiyaEk(n) {
     const abs = Math.abs(Number(n));
@@ -88,7 +163,7 @@
     const es = t.secilen_eslestirme || t.eslestirme;
     try {
       const r = await Api.post('/api/veri-tasima/onizle', { token: durum.token, id: t.id, tur, eslestirme: es, ...secenekler(container) });
-      kutu.innerHTML = `Aktarılınca: <b>${r.eklendi.toLocaleString('tr-TR')}</b> yeni kayıt, <b>${r.guncellendi.toLocaleString('tr-TR')}</b> mevcut kayıtla eşleşir${r.atlandi ? `, ${r.atlandi} satır atlanır (boş / tekrar)` : ''}.`;
+      kutu.innerHTML = `Kuru çalıştırma: <b>${r.eklendi.toLocaleString('tr-TR')}</b> yeni, <b>${r.guncellendi.toLocaleString('tr-TR')}</b> güncellenecek${r.atlandi ? `, ${r.atlandi.toLocaleString('tr-TR')} atlanacak` : ''}${r.hatali ? `, <span style="color:var(--danger)"><b>${r.hatali.toLocaleString('tr-TR')}</b> hatalı</span>` : ''}.${r.onceki_aktarim ? ` <span style="color:var(--warning)">⚠ Bu dosya daha önce (${UI.tarih(r.onceki_aktarim.zaman)}) aktarılmış.</span>` : ''}`;
       const uyarilar = Array.isArray(r.uyarilar) ? r.uyarilar : [];
       if (uyariKutu && r.onizleme_uyarili_satir > 0) {
         const ozetMetin = `${r.onizleme_incelenen.toLocaleString('tr-TR')} satırdan ${r.onizleme_uyarili_satir.toLocaleString('tr-TR')}${sayiyaEk(r.onizleme_uyarili_satir)} uyarılı`;
@@ -253,8 +328,35 @@
     tekrar.addEventListener('click', () => aktarimiIzle(container, is));
     try {
       if (is.veri) {
-        await Api.post('/api/veri-tasima/aktarim', { ...is.veri, is_id: is.id });
-        is.veri = null;
+        try {
+          await Api.post('/api/veri-tasima/aktarim', { ...is.veri, is_id: is.id });
+          is.veri = null;
+        } catch (err) {
+          if (err.status === 409 && err.data && err.data.kod === 'cift_aktarim') {
+            const onceki = err.data.onceki_aktarim || {};
+            const devam = await onayPenceresi(
+              'Aynı dosya daha önce aktarılmış',
+              `"${onceki.dosya_adi || 'Bu dosya'}" daha önce ${onceki.zaman ? UI.tarih(onceki.zaman) : ''} tarihinde aktarılmış. Yine de aktarmak istiyor musunuz?`,
+              'Yine de aktar',
+              true
+            );
+            if (!devam) {
+              bekleyenAktarim = null;
+              sessionStorage.removeItem(AKTARIM_ANAHTARI);
+              dosya.disabled = false;
+              ciz(container);
+              return;
+            }
+            const yeniId = Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) => n.toString(16).padStart(2, '0')).join('');
+            is.id = yeniId;
+            is.veri = { ...is.veri, yine_de_aktar: true };
+            sessionStorage.setItem(AKTARIM_ANAHTARI, yeniId);
+            await Api.post('/api/veri-tasima/aktarim', { ...is.veri, is_id: is.id });
+            is.veri = null;
+          } else {
+            throw err;
+          }
+        }
       }
       while (cubuk.isConnected) {
         const r = await Api.get('/api/veri-tasima/aktarim/' + is.id);
@@ -266,9 +368,10 @@
           bekleyenAktarim = null;
           sessionStorage.removeItem(AKTARIM_ANAHTARI);
           dosya.disabled = false;
-          sonucGoster(r.sonuclar, r.durum, r.duzenleme, is.id);
+          sonucGoster(r.sonuclar, r.durum, r.duzenleme, is.id, r.karsilastirma, r.yedek_dosyasi);
           durum = { ...durum, tablolar: [], uyarilar: [], token: null };
           ciz(container);
+          gecmisiYukle(container);
           return;
         }
         await new Promise((resolve) => setTimeout(resolve, 500));
@@ -276,7 +379,7 @@
     } catch (err) {
       yazi.textContent = err.message;
       tekrar.hidden = false;
-      if (err.status && [400, 403, 404, 409].includes(err.status)) {
+      if (err.status && [400, 403, 404, 409, 500].includes(err.status)) {
         const kapat = document.createElement('button');
         kapat.className = 'secondary';
         kapat.textContent = 'Dosya seçimine dön';
@@ -291,6 +394,47 @@
     }
   }
 
+  async function kuruRaporGoster(container, islemler) {
+    try {
+      const r = await Api.post('/api/veri-tasima/kuru-calistir', { token: durum.token, islemler, ...secenekler(container) });
+      const hataliSatirlar = (r.tablolar || []).flatMap((t) =>
+        (t.hatali_satirlar || []).map((h) => ({ kaynak: t.kaynak, ...h }))
+      );
+      const m = UI.openModal(`<h3 class="modal-genis">Kuru çalıştırma raporu (değişiklik yapılmadı)</h3>
+        ${
+          r.onceki_aktarim
+            ? `<div class="card" style="border-left:4px solid var(--warning);margin-bottom:10px">⚠ Bu dosya daha önce <b>${UI.tarih(r.onceki_aktarim.zaman)}</b> tarihinde aktarılmış (${UI.esc(r.onceki_aktarim.dosya_adi)}).</div>`
+            : ''
+        }
+        <div class="tablo-kaydir"><table><thead><tr><th>Tür</th><th class="num">Eklenecek</th><th class="num">Güncellenecek</th><th class="num">Atlanacak</th><th class="num">Hatalı</th></tr></thead><tbody>
+        ${Object.entries(r.turler || {})
+          .map(
+            ([tur, s]) =>
+              `<tr><td>${TUR[tur] || UI.esc(tur)}</td><td class="num">${s.eklendi.toLocaleString('tr-TR')}</td><td class="num">${s.guncellendi.toLocaleString('tr-TR')}</td><td class="num">${s.atlandi.toLocaleString('tr-TR')}</td><td class="num" style="${s.hatali ? 'color:var(--danger);font-weight:600' : ''}">${s.hatali.toLocaleString('tr-TR')}</td></tr>`
+          )
+          .join('')}
+        </tbody></table></div>
+        ${
+          hataliSatirlar.length
+            ? `<h4 style="margin:12px 0 6px">Hatalı / uyarılı satırlar (${hataliSatirlar.length})</h4>
+               <div class="tablo-kaydir" style="max-height:200px;overflow:auto"><table><thead><tr><th>Tablo</th><th class="num">Satır</th><th>Alan</th><th>Neden</th></tr></thead><tbody>
+                 ${hataliSatirlar
+                   .slice(0, 50)
+                   .map(
+                     (h) => `<tr><td>${UI.esc(h.kaynak)}</td><td class="num">${UI.esc(h.satir)}</td><td>${UI.esc(ALAN_ADI[h.alan] || h.alan)}</td><td>${UI.esc(h.neden)}</td></tr>`
+                   )
+                   .join('')}
+               </tbody></table></div>`
+            : ''
+        }
+        ${karsilastirmaHtml(r.karsilastirma, 'Tahmini karşılaştırma özeti')}
+        <div class="modal-actions"><button data-action="kapat">Kapat</button></div>`);
+      m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+    } catch (err) {
+      UI.toast(err.message, 'error');
+    }
+  }
+
   function ciz(container) {
     const govde = container.querySelector('#vt-govde');
     govde.innerHTML = `
@@ -301,7 +445,8 @@
               <b style="flex:1">${durum.tablolar.length} tablo bulundu. Türünü ve sütunlarını kontrol edin; yanlış eşleşen sütunu değiştirin.</b>
               <label style="margin:0">Stok <select id="vt-stok" style="width:auto"><option value="yaz">Dosyadaki stok olsun (üzerine yaz)</option><option value="ekle">Mevcut stoğa ekle</option></select></label>
               <label style="margin:0"><input type="checkbox" id="vt-fiyat" style="width:auto" checked /> Mevcut ürünlerin fiyatlarını güncelle</label>
-              <label style="margin:0"><input type="checkbox" id="vt-duzenle" style="width:auto" checked /> Aktarımdan sonra düzenle (TİTCK ile eksikleri tamamla)</label>
+              <label style="margin:0"><input type="checkbox" id="vt-duzenle" style="width:auto" /> TİTCK ile kataloğu ayrıca düzenle (geri alma kapsamı dışında)</label>
+              <button class="secondary" id="vt-kuru">🔍 Kuru çalıştırma</button>
               <button id="vt-aktar">⬇ Seçilenleri aktar</button>
             </div>
             ${
@@ -361,14 +506,34 @@
     if (stokSec) stokSec.addEventListener('change', tekrar);
     const fiyat = govde.querySelector('#vt-fiyat');
     if (fiyat) fiyat.addEventListener('change', tekrar);
+    const seciliIslemler = () =>
+      durum.tablolar
+        .filter((t) => (t.secilen_tur || t.tur) !== 'atla')
+        .map((t) => ({ id: t.id, tur: t.secilen_tur || t.tur, eslestirme: t.secilen_eslestirme || t.eslestirme }));
+    const kuruDugme = govde.querySelector('#vt-kuru');
+    if (kuruDugme)
+      kuruDugme.addEventListener('click', async () => {
+        const islemler = seciliIslemler();
+        if (!islemler.length) return UI.toast('Aktarılacak tablo yok', 'error');
+        kuruDugme.disabled = true;
+        try {
+          await kuruRaporGoster(container, islemler);
+        } finally {
+          kuruDugme.disabled = false;
+        }
+      });
     const aktar = govde.querySelector('#vt-aktar');
     if (aktar)
       aktar.addEventListener('click', async () => {
-        const islemler = durum.tablolar
-          .filter((t) => (t.secilen_tur || t.tur) !== 'atla')
-          .map((t) => ({ id: t.id, tur: t.secilen_tur || t.tur, eslestirme: t.secilen_eslestirme || t.eslestirme }));
+        const islemler = seciliIslemler();
         if (!islemler.length) return UI.toast('Aktarılacak tablo yok', 'error');
-        if (!(await UI.confirmSil(`${islemler.length} tablo aktarılacak. Aktarımdan önce Yedekleme sayfasından yedek almanız önerilir. Devam edilsin mi?`))) return;
+        const onay = await onayPenceresi(
+          'Veri aktarımını başlat',
+          `${islemler.length} tablo aktarılacak. Aktarımdan önce otomatik güvenlik yedeği alınır; yedek alınamazsa aktarım başlamaz. Devam edilsin mi?`,
+          'Aktarımı başlat',
+          false
+        );
+        if (!onay) return;
         const id = Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) => n.toString(16).padStart(2, '0')).join('');
         bekleyenAktarim = { id, veri: { token: durum.token, islemler, ...secenekler(container), duzenle: Boolean((container.querySelector('#vt-duzenle') || {}).checked) } };
         sessionStorage.setItem(AKTARIM_ANAHTARI, id);
@@ -376,10 +541,11 @@
       });
   }
 
-  function sonucGoster(sonuclar, durum, duzenleme, isId) {
-    const baslik = durum === 'kesildi' ? 'Aktarım kesildi' : sonuclar.some((s) => s.hata) ? 'Aktarım hatalarla tamamlandı' : 'Aktarım tamamlandı';
+  function sonucGoster(sonuclar, durumKod, duzenleme, isId, karsilastirma, yedekDosyasi) {
+    const baslik = durumKod === 'kesildi' ? 'Aktarım kesildi' : sonuclar.some((s) => s.hata) ? 'Aktarım hatalarla tamamlandı' : 'Aktarım tamamlandı';
     const m = UI.openModal(`<h3 class="modal-genis">${baslik}</h3>
-      ${durum === 'kesildi' ? '<p>Tablo sonuçlarını ve kaydedilen verileri kontrol edin.</p>' : ''}
+      ${durumKod === 'kesildi' ? '<p>Tablo sonuçlarını ve kaydedilen verileri kontrol edin.</p>' : ''}
+      ${yedekDosyasi ? `<p class="form-ipucu">🛡️ Aktarım öncesi otomatik yedek alındı: <b>${UI.esc(yedekDosyasi)}</b></p>` : ''}
       <div class="tablo-kaydir"><table><thead><tr><th>Tablo</th><th>Tür</th><th class="num">Yeni</th><th class="num">Güncellenen</th><th class="num">Atlanan</th><th>Ek</th></tr></thead><tbody>
       ${sonuclar
         .map((s, idx) => {
@@ -396,6 +562,7 @@
           }</tr>`;
         })
         .join('')}</tbody></table></div>
+      ${karsilastirmaHtml(karsilastirma)}
       ${
         duzenleme
           ? `<p class="form-ipucu" style="margin-top:10px">🧹 Düzenleme: ${duzenleme.titck_tamamlanan} ürünün bilgisi TİTCK listesinden tamamlandı (${duzenleme.recete_turu} reçete türü, ${duzenleme.kategori} kategori), ${duzenleme.ad_duzeltilen} ürün adı temizlendi.${duzenleme.titck_yuklu ? '' : ' TİTCK listesi yüklü değil; İlaç Kartı sayfasından indirip "Düzenle"yi tekrar çalıştırırsanız etken madde, firma ve reçete türü de tamamlanır.'}</p>`
@@ -403,6 +570,112 @@
       }
       <div class="modal-actions"><button data-action="kapat">Tamam</button></div>`);
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+  }
+
+  function geriAlmaSonucGoster(sonuc) {
+    const korunanlar = Array.isArray(sonuc.korunanlar) ? sonuc.korunanlar : [];
+    const m = UI.openModal(`<h3 class="modal-genis">${korunanlar.length ? 'Aktarım kısmen geri alındı' : 'Aktarım geri alındı'}</h3>
+      <p><b>${sonuc.silinen}</b> yeni kayıt silindi, <b>${sonuc.eski_haline_donen}</b> güncellenen kayıt eski değerine döndürüldü${korunanlar.length ? `, <b>${sonuc.korunan_sayisi}</b> kayıt korundu` : ''}.</p>
+      ${
+        korunanlar.length
+          ? `<div class="tablo-kaydir" style="max-height:240px;overflow:auto"><table><thead><tr><th>Tablo</th><th>Kayıt</th><th>Neden korundu</th></tr></thead><tbody>
+              ${korunanlar
+                .map((k) => `<tr><td>${UI.esc(k.tablo)}</td><td>${UI.esc(k.ad || k.kayit_id)}</td><td>${UI.esc(k.neden)}</td></tr>`)
+                .join('')}
+            </tbody></table></div>`
+          : ''
+      }
+      <div class="modal-actions"><button data-action="kapat">Tamam</button></div>`);
+    m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+  }
+
+  const DURUM_ROZET = {
+    tamamlandi: ['ok', 'Tamamlandı'],
+    geri_alindi: ['warn', 'Geri alındı'],
+    kismi_geri_alindi: ['warn', 'Kısmi geri alındı'],
+    hatali: ['danger', 'Hatalı']
+  };
+
+  function sayilarMetni(sayilar) {
+    if (!sayilar || typeof sayilar !== 'object') return '—';
+    const parcalar = [];
+    for (const [tur, s] of Object.entries(sayilar)) {
+      if (!s || typeof s !== 'object') continue;
+      const ad = { urun: 'Ürün', musteri: 'Müşteri', tedarikci: 'Tedarikçi' }[tur] || tur;
+      parcalar.push(`${ad}: +${s.eklendi || 0} / ↻${s.guncellendi || 0}`);
+    }
+    return parcalar.length ? parcalar.join(' · ') : '—';
+  }
+
+  async function gecmisiYukle(container) {
+    const kutu = container.querySelector('#vt-gecmis');
+    if (!kutu) return;
+    try {
+      const { aktarimlar } = await Api.get('/api/veri-tasima/aktarimlar');
+      if (!kutu.isConnected) return;
+      if (!aktarimlar || !aktarimlar.length) {
+        kutu.innerHTML = `<div class="card" style="margin-top:12px"><h3 style="margin-top:0">Geçmiş aktarımlar</h3><p class="form-ipucu">Henüz kaydedilmiş bir aktarım yok.</p></div>`;
+        return;
+      }
+      kutu.innerHTML = `<div class="card" style="margin-top:12px">
+        <h3 style="margin-top:0">Geçmiş aktarımlar</h3>
+        <div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Dosya</th><th>Sayılar</th><th>Durum</th><th>İşlem</th></tr></thead><tbody>
+        ${aktarimlar
+          .map((a) => {
+            const [sinif, etiket] = DURUM_ROZET[a.durum] || ['', a.durum];
+            return `<tr>
+              <td>${UI.tarih(a.zaman)}</td>
+              <td><b>${UI.esc(a.dosya_adi)}</b>${a.kullanici_adi ? `<br><small class="form-ipucu">${UI.esc(a.kullanici_adi)}</small>` : ''}</td>
+              <td><small>${UI.esc(sayilarMetni(a.sayilar))}</small></td>
+              <td><span class="badge ${sinif}">${UI.esc(etiket)}</span></td>
+              <td style="white-space:nowrap">
+                ${a.karsilastirma ? `<button class="secondary" data-gecmis-ozet="${a.id}">Özet</button> ` : ''}
+                ${a.geri_alinabilir ? `<button class="danger" data-geri-al="${a.id}">Geri al</button>` : '<span class="form-ipucu">—</span>'}
+              </td>
+            </tr>`;
+          })
+          .join('')}
+        </tbody></table></div>
+      </div>`;
+      kutu.querySelectorAll('[data-gecmis-ozet]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const a = aktarimlar.find((x) => x.id === Number(btn.dataset.gecmisOzet));
+          if (!a) return;
+          const m = UI.openModal(`<h3 class="modal-genis">Aktarım özeti — ${UI.esc(a.dosya_adi)}</h3>
+            <p class="form-ipucu">Tarih: ${UI.tarih(a.zaman)}${a.yedek_dosyasi ? ` · Yedek: ${UI.esc(a.yedek_dosyasi)}` : ''}</p>
+            ${karsilastirmaHtml(a.karsilastirma)}
+            <div class="modal-actions"><button data-action="kapat">Kapat</button></div>`);
+          m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+        });
+      });
+      kutu.querySelectorAll('[data-geri-al]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const a = aktarimlar.find((x) => x.id === Number(btn.dataset.geriAl));
+          if (!a || bekleyenGeriAlmalar.has(a.id)) return;
+          bekleyenGeriAlmalar.add(a.id);
+          btn.disabled = true;
+          try {
+            const onay = await onayPenceresi(
+              'Aktarımı geri al',
+              `"${a.dosya_adi}" aktarımı geri alınacak: yeni eklenen kayıtlar silinir, güncellenen kayıtlar eski değerine döner. Satış yapılan, değişen veya mali hareketi olan kayıtlar korunur. Devam edilsin mi?`,
+              'Evet, geri al',
+              true
+            );
+            if (!onay) return;
+            const r = await Api.post(`/api/veri-tasima/aktarimlar/${a.id}/geri-al`, {});
+            geriAlmaSonucGoster(r);
+            await gecmisiYukle(container);
+          } catch (err) {
+            UI.toast(err.message, 'error');
+          } finally {
+            bekleyenGeriAlmalar.delete(a.id);
+            btn.disabled = false;
+          }
+        });
+      });
+    } catch {
+      // Yonetici yetkisi yoksa veya gecici hata varsa sessiz gec
+    }
   }
 
   const view = {
@@ -431,7 +704,8 @@
               <li>SQL Server (.bak), Access (.mdb) ve Firebird (.fdb) yedekleri doğrudan okunamaz; bu durumda listeleri Excel'e aktarın ya da programın destek hattından "Excel/CSV dışa aktarım" isteyin.</li>
             </ol></details>
         </div>
-        <div id="vt-govde"></div>`;
+        <div id="vt-govde"></div>
+        <div id="vt-gecmis"></div>`;
       container.querySelector('#vt-yerel-tara').addEventListener('click', () => yerelTara(container));
       const girdi = container.querySelector('#vt-dosya');
       const birak = container.querySelector('#vt-birak');
@@ -449,6 +723,7 @@
       const isId = sessionStorage.getItem(AKTARIM_ANAHTARI);
       if (bekleyenAktarim || isId) aktarimiIzle(container, bekleyenAktarim || { id: isId });
       else ciz(container);
+      gecmisiYukle(container);
     }
   };
   Views.veriTasima = view;

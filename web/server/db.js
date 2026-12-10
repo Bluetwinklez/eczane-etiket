@@ -1693,4 +1693,49 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_bm_sayim ON sayimlar (sube_id, durum);
 `);
 
-module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
+// Veri tasima gecmisi ve geri alma kayitlari: her uygulanan aktarim ozetiyle saklanir;
+// eklenen ve guncellenen kayitlarin eski degerleri geri alma icin kaydedilir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS veri_aktarimlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    dosya_adi TEXT NOT NULL,
+    dosya_ozeti TEXT NOT NULL,
+    sayilar TEXT NOT NULL DEFAULT '{}',
+    karsilastirma TEXT,
+    yedek_dosyasi TEXT,
+    durum TEXT NOT NULL DEFAULT 'tamamlandi' CHECK (durum IN ('tamamlandi', 'geri_alindi', 'kismi_geri_alindi', 'hatali')),
+    zaman TEXT NOT NULL DEFAULT (datetime('now')),
+    geri_alma_zamani TEXT,
+    geri_alan_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    geri_alma_ozeti TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_veri_aktarimlari_ozet ON veri_aktarimlari (dosya_ozeti, durum);
+  CREATE INDEX IF NOT EXISTS idx_veri_aktarimlari_zaman ON veri_aktarimlari (zaman);
+
+  CREATE TABLE IF NOT EXISTS veri_aktarim_kayitlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    aktarim_id INTEGER NOT NULL REFERENCES veri_aktarimlari(id) ON DELETE CASCADE,
+    tablo TEXT NOT NULL,
+    kayit_id TEXT NOT NULL,
+    islem TEXT NOT NULL CHECK (islem IN ('ekle', 'guncelle')),
+    eski_deger TEXT,
+    yeni_deger TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_veri_aktarim_kayitlari_aktarim ON veri_aktarim_kayitlari (aktarim_id, id);
+  CREATE INDEX IF NOT EXISTS idx_veri_aktarim_kayitlari_kayit ON veri_aktarim_kayitlari (aktarim_id, tablo, kayit_id);
+`);
+
+// Geri alma izleri, işlem geçmişinden daha kısa süre saklanır.
+const { sqlYerelGun, yerelGun } = require('./zaman');
+const aktarimGuncelMiSql = (alan) => sqlYerelGun(alan) + ' >= ?';
+function aktarimIzleriniTemizle() {
+  db.prepare(
+    "DELETE FROM veri_aktarim_kayitlari WHERE aktarim_id IN (SELECT id FROM veri_aktarimlari WHERE durum IN ('geri_alindi', 'kismi_geri_alindi') OR NOT (" +
+    aktarimGuncelMiSql('zaman') + '))'
+  ).run(yerelGun(-90));
+}
+aktarimIzleriniTemizle();
+
+module.exports = { aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
