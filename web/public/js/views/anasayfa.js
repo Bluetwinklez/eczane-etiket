@@ -300,7 +300,7 @@ const AnaSayfaView = (() => {
 
     const [ozet, uyarilar, gorevler, nobetler, siparisler, hedef, ekip, duyurular, oneri, receteOzet, stokOzet] = await Promise.all([
       Api.get('/api/satislar/panel-ozet'),
-      Api.get('/api/ilaclar/uyarilar'),
+      Api.get('/api/ilaclar/ozet'),
       Api.get('/api/gorevler?durum=bekliyor'),
       Api.get('/api/nobetler?ay=' + buAy),
       yoneticiMi ? Api.get('/api/siparisler?durum=beklemede') : Promise.resolve([]),
@@ -396,12 +396,12 @@ const AnaSayfaView = (() => {
         </div>
         <a class="kpi kpi-link" href="#ilaclar">
           <span class="kpi-etiket">Kritik Stok</span>
-          <span class="kpi-deger ${uyarilar.kritik_stok.length ? 'tehlike' : ''}">${uyarilar.kritik_stok.length}</span>
+          <span class="kpi-deger ${uyarilar.kritik_stok ? 'tehlike' : ''}">${uyarilar.kritik_stok}</span>
           <span class="kpi-fark">ürün kritik seviyede ${Ikon.svg('ok')}</span>
         </a>
         <a class="kpi kpi-link" href="#ilaclar">
           <span class="kpi-etiket">SKT Uyarısı</span>
-          <span class="kpi-deger ${uyarilar.skt_yaklasan.length ? 'uyari' : ''}">${uyarilar.skt_yaklasan.length}</span>
+          <span class="kpi-deger ${uyarilar.skt_yaklasan ? 'uyari' : ''}">${uyarilar.skt_yaklasan}</span>
           <span class="kpi-fark">miadı yaklaşan ürün ${Ikon.svg('ok')}</span>
         </a>
 

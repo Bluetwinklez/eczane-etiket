@@ -21,6 +21,8 @@ const db = new Proxy(baseDb, { get(target, key) {
 db.exec(`
   PRAGMA foreign_keys = ON;
   PRAGMA busy_timeout = 5000;
+  PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
 
   CREATE TABLE IF NOT EXISTS subeler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1677,5 +1679,18 @@ function baslangicCaprazSatis() {
   for (const k of require('./caprazSatisVeri').BASLANGIC) ekle.run(k.tur, k.tetik_tur, k.tetik, k.urun_anahtar, k.gerekce, k.yas_gruplari || null, k.kod);
 }
 baslangicCaprazSatis();
+
+// Bildirim merkezindeki sube, durum ve tarih sayimlari.
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_bm_parti_skt ON ilac_partileri (sube_id, skt) WHERE miktar > 0;
+  CREATE INDEX IF NOT EXISTS idx_bm_istek ON istekler (sube_id, durum);
+  CREATE INDEX IF NOT EXISTS idx_bm_vardiya ON vardiya_notlari (sube_id, tamamlandi);
+  CREATE INDEX IF NOT EXISTS idx_bm_fatura ON faturalar (sube_id, durum, mal_kabul_id, guncelleme);
+  CREATE INDEX IF NOT EXISTS idx_bm_tedarikci ON tedarikci_hareketleri (sube_id, tedarikci_id);
+  CREATE INDEX IF NOT EXISTS idx_bm_transfer ON transferler (hedef_sube_id, durum);
+  CREATE INDEX IF NOT EXISTS idx_bm_siparis ON siparisler (sube_id, durum, olusturma_tarihi);
+  CREATE INDEX IF NOT EXISTS idx_bm_emanet ON emanetler (sube_id, durum);
+  CREATE INDEX IF NOT EXISTS idx_bm_sayim ON sayimlar (sube_id, durum);
+`);
 
 module.exports = { baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };

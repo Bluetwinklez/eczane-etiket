@@ -87,6 +87,8 @@ Type: filesandordirs; Name: "{app}\node"
 Type: filesandordirs; Name: "{app}\etiket"
 
 [Files]
+Source: "{#Kaynak}\node\node.exe"; Flags: dontcopy
+Source: "{#Kaynak}\web\server\guncelleme-yedegi.js"; Flags: dontcopy
 Source: "{#Kaynak}\surum.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Kaynak}\kurulum\*"; DestDir: "{app}\kurulum"; Flags: ignoreversion
 Source: "{#Kaynak}\node\*"; DestDir: "{app}\node"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: panel
@@ -117,6 +119,7 @@ Filename: "{cmd}"; Parameters: "/c """"{app}\kurulum\eczam-durdur.bat"" sessiz""
 var
   TasimaSayfasi: TInputOptionWizardPage;
   EskiKurulum: String;
+  TasimaYedegi: String;
 
 { Daha önce PowerShell betiğiyle (git ile) yapılmış kurulumun veri klasörü: %USERPROFILE%\Eczam\web\data }
 function EskiVeriKlasoru(): String;
@@ -175,31 +178,102 @@ begin
 end;
 
 { Çalışan sunucuyu ve etiket programını kapatır; yoksa dosyalar kilitli kalır ve kurulum yarım kalır. }
-procedure CalisanlariKapat(Klasor: String);
+function CalisanlariKapat(Klasor: String): Boolean;
+var
+  Kod: Integer;
 begin
+  Result := True;
   if FileExists(Klasor + '\kurulum\eczam-durdur.bat') then
-    Calistir(ExpandConstant('{cmd}'), '/c ""' + Klasor + '\kurulum\eczam-durdur.bat" sessiz"');
+  begin
+    Result := Exec(ExpandConstant('{cmd}'), '/c ""' + Klasor + '\kurulum\eczam-durdur.bat" sessiz"',
+      '', SW_HIDE, ewWaitUntilTerminated, Kod) and (Kod = 0);
+  end;
   Calistir(ExpandConstant('{sys}\taskkill.exe'), '/F /IM EczaneEtiket.exe');
 end;
 
+function VeritabaniYedekle(Islem, Kaynak, Hedef: String): Boolean;
+var
+  Kod: Integer;
+begin
+  Result := False;
+  Kod := -1;
+  try
+    if not FileExists(ExpandConstant('{tmp}\node.exe')) then
+      ExtractTemporaryFile('node.exe');
+    if not FileExists(ExpandConstant('{tmp}\guncelleme-yedegi.js')) then
+      ExtractTemporaryFile('guncelleme-yedegi.js');
+    Result := Exec(ExpandConstant('{tmp}\node.exe'),
+      '--no-warnings=ExperimentalWarning "' + ExpandConstant('{tmp}\guncelleme-yedegi.js') +
+      '" ' + Islem + ' "' + Kaynak + '" "' + Hedef + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, Kod) and (Kod = 0);
+    if not Result then Log('SQLite yedekleme çıkış kodu: ' + IntToStr(Kod));
+  except
+    Log(GetExceptionMessage);
+  end;
+end;
+
+function VeritabaniDosyasiVar(Dosya: String): Boolean;
+begin
+  Result := FileExists(Dosya) or FileExists(Dosya + '-wal') or FileExists(Dosya + '-shm');
+end;
+
+procedure EskiSunucuyuAc(Klasor: String);
+begin
+  if FileExists(Klasor + '\kurulum\eczam-gizli-baslat.vbs') then
+    Calistir(ExpandConstant('{sys}\wscript.exe'), '"' + Klasor + '\kurulum\eczam-gizli-baslat.vbs"');
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Kurulum, Veri: String;
 begin
   Result := '';
-  CalisanlariKapat(ExpandConstant('{app}'));
+  Kurulum := ExpandConstant('{app}');
+  Veri := Kurulum + '\web\data';
+  if not CalisanlariKapat(Kurulum) then
+  begin
+    Result := 'Eczam sunucusu durdurulamadı. Kuruluma devam edilmedi.';
+    Exit;
+  end;
   { Sunucunun yeniden başlatma döngüsü kapansın, dosya kilitleri bırakılsın. }
   Sleep(1500);
+  if VeritabaniDosyasiVar(Veri + '\eczane.db') then
+    if not VeritabaniYedekle('yedek', Veri + '\eczane.db', Veri + '\yedekler') then
+    begin
+      EskiSunucuyuAc(Kurulum);
+      Result := 'Veritabanı yedeği alınamadı veya doğrulanamadı. Güncelleme durduruldu. ' +
+        'Disk alanını ve veri klasörüne erişimi kontrol edip yeniden deneyin.';
+      Exit;
+    end;
   EskiKurulum := '';
   if WizardIsComponentSelected('panel') and TasimaGerekli() and TasimaSayfasi.Values[0] then
   begin
     EskiKurulum := ExpandConstant('{%USERPROFILE}') + '\Eczam';
-    { Kopyalama sırasında veritabanı değişmesin diye eski sunucu da durdurulur. }
-    CalisanlariKapat(EskiKurulum);
+    if not CalisanlariKapat(EskiKurulum) then
+    begin
+      Result := 'Eski Eczam sunucusu durdurulamadı. Veri taşıma yapılmadı.';
+      Exit;
+    end;
     Sleep(1500);
+    TasimaYedegi := ExpandConstant('{tmp}\tasinacak-eczane.db');
+    if not DeleteFile(TasimaYedegi) and FileExists(TasimaYedegi) then
+    begin
+      EskiSunucuyuAc(EskiKurulum);
+      Result := 'Önceki geçici yedek kaldırılamadı. Veri taşıma durduruldu.';
+      Exit;
+    end;
+    if VeritabaniDosyasiVar(Veri + '\eczane.db') or
+      not VeritabaniYedekle('tasi', EskiVeriKlasoru() + '\eczane.db', TasimaYedegi) then
+    begin
+      EskiSunucuyuAc(EskiKurulum);
+      Result := 'Eski veritabanı güvenle kopyalanamadı. Veri taşıma durduruldu.';
+      Exit;
+    end;
   end;
 end;
 
 { Klasörü alt klasörleriyle kopyalar; var olan dosyanın üzerine yazmaz. }
-function KlasorKopyala(Kaynak, Hedef: String): Boolean;
+function KlasorKopyala(Kaynak, Hedef: String; VeriKoku: Boolean): Boolean;
 var
   Bulunan: TFindRec;
 begin
@@ -213,11 +287,14 @@ begin
   begin
     try
       repeat
-        if (Bulunan.Name <> '.') and (Bulunan.Name <> '..') then
+        if (Bulunan.Name <> '.') and (Bulunan.Name <> '..') and
+          not (VeriKoku and ((CompareText(Bulunan.Name, 'eczane.db') = 0) or
+            (CompareText(Bulunan.Name, 'eczane.db-wal') = 0) or
+            (CompareText(Bulunan.Name, 'eczane.db-shm') = 0))) then
         begin
           if Bulunan.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
           begin
-            if not KlasorKopyala(Kaynak + '\' + Bulunan.Name, Hedef + '\' + Bulunan.Name) then
+            if not KlasorKopyala(Kaynak + '\' + Bulunan.Name, Hedef + '\' + Bulunan.Name, False) then
               Result := False;
           end
           else if (Bulunan.Name <> 'durdur.bayrak') and not FileExists(Hedef + '\' + Bulunan.Name) then
@@ -240,18 +317,27 @@ begin
   if (CurStep = ssPostInstall) and (EskiKurulum <> '') then
   begin
     Yeni := ExpandConstant('{app}');
-    if KlasorKopyala(EskiKurulum + '\web\data', Yeni + '\web\data') then
+    if VeritabaniDosyasiVar(Yeni + '\web\data\eczane.db') then
     begin
-      if FileExists(EskiKurulum + '\web\.env') and not FileExists(Yeni + '\web\.env') then
-        FileCopy(EskiKurulum + '\web\.env', Yeni + '\web\.env', True);
-      { Eski kurulumun açılış kısayolu eski klasörü gösterir; iki sunucu birden açılmasın. }
-      if not WizardIsTaskSelected('acilis') then
-        DeleteFile(ExpandConstant('{userstartup}') + '\Eczam Sunucu.lnk');
-      DeleteFile(ExpandConstant('{userdesktop}') + '\Eczam Güncelle.lnk');
-    end
-    else
-      MsgBox('Eski kurulumdaki veriler kopyalanamadı. Eski klasör yerinde duruyor: ' + EskiKurulum + #13#10 +
-        'Kurulum tamamlandıktan sonra "web\data" klasörünü elle kopyalayabilirsiniz.', mbError, MB_OK);
+      EskiSunucuyuAc(EskiKurulum);
+      RaiseException('Yeni klasörde veritabanı dosyaları bulundu. Eski veriler taşınmadı.');
+    end;
+    if not KlasorKopyala(EskiKurulum + '\web\data', Yeni + '\web\data', True) then
+    begin
+      EskiSunucuyuAc(EskiKurulum);
+      RaiseException('Eski kurulumdaki veriler taşınamadı. Eski klasör yerinde duruyor: ' + EskiKurulum);
+    end;
+    if not FileCopy(TasimaYedegi, Yeni + '\web\data\eczane.db', True) then
+    begin
+      EskiSunucuyuAc(EskiKurulum);
+      RaiseException('Veritabanı yeni klasöre yazılamadı. Eski klasör yerinde duruyor: ' + EskiKurulum);
+    end;
+    if FileExists(EskiKurulum + '\web\.env') and not FileExists(Yeni + '\web\.env') then
+      FileCopy(EskiKurulum + '\web\.env', Yeni + '\web\.env', True);
+    { Eski kurulumun açılış kısayolu eski klasörü gösterir; iki sunucu birden açılmasın. }
+    if not WizardIsTaskSelected('acilis') then
+      DeleteFile(ExpandConstant('{userstartup}') + '\Eczam Sunucu.lnk');
+    DeleteFile(ExpandConstant('{userdesktop}') + '\Eczam Güncelle.lnk');
   end;
 end;
 

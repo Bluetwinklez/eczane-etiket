@@ -22,7 +22,7 @@ function oge(dataset = {}) {
   };
 }
 
-async function gostergeyiAc(kalemler = []) {
+async function gostergeyiAc(kalemler = [], { rol = 'kasiyer', yanitlar = {} } = {}) {
   const kart = oge({ kid: 'satis-1' });
   const kapat = oge();
   const etiket = oge({ satis: '1' });
@@ -64,20 +64,25 @@ async function gostergeyiAc(kalemler = []) {
     querySelectorAll: (secici) => secici === '.v15-card[data-kid]' ? [kart] : []
   };
   const acilanEtiketler = [];
+  const istekler = [];
   const window = { KullanimEtiketi, matchMedia: () => ({ matches: false }), KullanimEtiketleriAc: (id) => acilanEtiketler.push(id) };
   runInNewContext(kaynak, {
     window,
-    CURRENT_USER: { rol: 'kasiyer' },
+    CURRENT_USER: { rol },
     document: { getElementById: () => null, addEventListener() {} },
     UI: { esc: String, tarih: () => '', tl: String },
-    Api: { get: async (yol) => ({
-      '/api/satislar?limit=6': [{ id: 1, musteri_adi: 'Işık', toplam_tutar: 127.45 }],
-      '/api/satislar/1/kullanim-etiketleri': { kalemler }
-    })[yol] },
+    Api: { get: async (yol) => {
+      istekler.push(yol);
+      return {
+        '/api/satislar?limit=6': [{ id: 1, musteri_adi: 'Işık', toplam_tutar: 127.45 }],
+        '/api/satislar/1/kullanim-etiketleri': { kalemler },
+        ...yanitlar
+      }[yol];
+    } },
     sessionStorage: { getItem: () => JSON.stringify([{ id: 1, ad: 'Test ürünü', satis_fiyati: 127.45, adet: 1 }]) }
   });
   await window.EczamGosterge.render(container);
-  return { kart, panel, etiket, acilanEtiketler, sepet, alinan, ustu, arama, sutunlar, onizleme, kalemSec, dozlar };
+  return { kart, panel, etiket, acilanEtiketler, sepet, alinan, ustu, arama, sutunlar, onizleme, kalemSec, dozlar, container, istekler };
 }
 
 test('gosterge: onizleme secili satis kaleminin kayitli dozunu ve ac/tok bilgisini gosterir', async () => {
@@ -152,4 +157,39 @@ test('gosterge: tahta aramasi Turkce eslestirir ve bos sonucu kayit yokmus gibi 
   assert.match(sutunlar.innerHTML, /Aramayla eşleşen kayıt yok/);
   arama.yaz('');
   assert.match(sutunlar.innerHTML, /data-kid="satis-1"/);
+});
+
+test('gosterge: stok özetini KPI ve Fatura & SKT sütununda kullanır, arama boş durumunu korur', async () => {
+  const { arama, sutunlar, container, istekler } = await gostergeyiAc([], {
+    rol: 'admin',
+    yanitlar: {
+      '/api/ilaclar/ozet?skt_ornek=1': {
+        kritik_stok: 3,
+        skt_yaklasan: 5,
+        skt_ornek: { parti_id: 42, ad: 'İnce Ürün', stok: 2, skt: '2026-12-20', parti_no: 'P1' }
+      },
+      '/api/faturalar?durum=onay_bekleyen&sirala=tarih&yon=artan': [{ id: 7, fatura_no: 'F1' }],
+      '/api/faturalar?durum=hata&sirala=tarih&yon=artan': []
+    }
+  });
+
+  assert.deepEqual(istekler.filter((yol) => yol.startsWith('/api/ilaclar')), ['/api/ilaclar/ozet?skt_ornek=1']);
+  assert.match(container.innerHTML, /Stok uyarıları<\/span><b class="v15-kpi-deger">8<\/b>/);
+  assert.match(container.innerHTML, /Kritik stok: <b>3<\/b>/);
+  assert.match(container.innerHTML, /SKT \(&lt;30 gün\): <b class="v15-kritik">5<\/b>/);
+  assert.match(container.innerHTML, /Açık emanet kaydı yok\./);
+
+  arama.yaz('ince ürün');
+  assert.match(sutunlar.innerHTML, /Fatura &amp; SKT<\/span><span class="mono">6<\/span>/);
+  assert.match(sutunlar.innerHTML, /data-kid="skt-42"/);
+  assert.doesNotMatch(sutunlar.innerHTML, /data-kid="fatura-7"/);
+
+  arama.yaz('eşleşmez');
+  const hazirSutunu = sutunlar.innerHTML.split('data-sutun="hazir"')[1];
+  assert.equal((hazirSutunu.match(/Aramayla eşleşen kayıt yok\./g) || []).length, 2);
+  assert.doesNotMatch(hazirSutunu, /data-kid=|Açık emanet kaydı yok|Onay bekleyen fatura veya yaklaşan SKT yok/);
+
+  arama.yaz('');
+  assert.match(sutunlar.innerHTML, /data-kid="skt-42"/);
+  assert.match(sutunlar.innerHTML, /data-kid="fatura-7"/);
 });

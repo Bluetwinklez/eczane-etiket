@@ -116,6 +116,10 @@ app.use(
   })
 );
 
+const statik = require('./statik').statikSunucu();
+app.use((req, res, next) => /^\/api(?:\/|$)/i.test(req.path) ? next() : statik(req, res, next));
+app.locals.olcum = require('./olcum').olcumOlustur();
+app.use(app.locals.olcum.araKatman);
 app.locals.apiSinirlayici = require('./apiSinirlayici').sinirlayiciOlustur();
 app.use('/api', app.locals.apiSinirlayici);
 // Fatura sayfa fotograflari kendi (daha buyuk) sinirlariyla routes/faturalar.js'te okunur
@@ -241,8 +245,6 @@ app.get('/gizlilik.html', (req, res) => {
     : 'Gizlilikle ilgili sorularınız ve veri taleplerinizle ilgili olarak eczane yöneticinize başvurun.';
   res.type('html').send(sablon.replace('{{GUNCELLEME}}', '4 Ekim 2026').replace('{{ILETISIM}}', iletisim));
 });
-
-app.use(require('./statik').statikSunucu());
 
 app.use('/api', requireLogin, (req, res) => {
   res.status(404).json({ error: 'Bulunamadı' });

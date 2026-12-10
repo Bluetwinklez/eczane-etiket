@@ -48,7 +48,15 @@
     };
     window.addEventListener('hashchange', goster);
     goster();
-    setInterval(goster, 2000);
+    // Oturum ilk yüklemede /auth/me yanıtıyla açılır, adres değişmeyebilir.
+    const kullaniciAlani = document.getElementById('user-name');
+    if (!girisVar() && kullaniciAlani) {
+      const izleyici = new MutationObserver(() => {
+        goster();
+        if (girisVar()) izleyici.disconnect();
+      });
+      izleyici.observe(kullaniciAlani, { childList: true });
+    }
   }
   function sayiGuncelle() {
     const s = document.querySelector('#hs-fab .hs-fab-sayi');
