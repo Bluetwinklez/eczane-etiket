@@ -67,8 +67,13 @@ function ayarKaydet(subeId, g) {
       a.adresler[t] = v;
     }
   }
-  if (g.bildirimler && typeof g.bildirimler === 'object') {
-    for (const t of ['alim', 'satis', 'satis_iptal']) if (g.bildirimler[t] !== undefined) a.bildirimler[t] = Boolean(g.bildirimler[t]);
+  if (g.bildirimler !== undefined) {
+    if (!g.bildirimler || typeof g.bildirimler !== 'object' || Array.isArray(g.bildirimler)) throw new X.KamuHatasi('Bildirim ayarları nesne olmalı');
+    for (const t of ['alim', 'satis', 'satis_iptal']) {
+      if (!Object.hasOwn(g.bildirimler, t)) continue;
+      if (typeof g.bildirimler[t] !== 'boolean') throw new X.KamuHatasi('Bildirim seçimi açık ya da kapalı olmalı');
+      a.bildirimler[t] = g.bildirimler[t];
+    }
   }
   if (a.mod === 'canli' && !a.gln) throw new X.KamuHatasi('Canlı mod için eczane GLN numarası gerekli');
   ayarYaz(anahtar(subeId), JSON.stringify(a));

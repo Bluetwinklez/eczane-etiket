@@ -64,3 +64,57 @@ test('logout cleanup clears cached identity and records while preserving connect
  assert.equal(q.c.localStorage['eczanem:dil'], 'tr');
  assert.equal(q.c.localStorage['eczanem:sunucu'], 'server');
 });
+
+test('mobil satış indirimi bağlıyken kasa API’sine gider, çevrimdışı kuyruğa girmez', async () => {
+ const gonderildi = [];
+ const c = {
+  cevrimiciMi: true, navigator: { onLine: true }, crypto,
+  post: async (url, govde) => gonderildi.push({ url, govde }),
+  kuyruklaGonder: () => assert.fail('İndirimli satış çevrimdışı kuyruğa girdi')
+ };
+ const kod = src.slice(src.indexOf('  async function mobilSatis('), src.indexOf('  // ---------- Cevrimdisi kuyruk'));
+ const satis = vm.runInNewContext(kod + '\nmobilSatis;', c);
+ const govde = { indirim_yuzdesi: 5, odeme_tipi: 'nakit' };
+ await satis(govde, []);
+ assert.deepEqual(gonderildi, [{ url: '/api/satislar', govde }]);
+ c.cevrimiciMi = false;
+ await assert.rejects(satis(govde, []), { message: /^İndirimli satış için/ });
+});
+
+test('telefon teması açık tercihi ve cihaz temasını izleyen seçimi ayırır', () => {
+ const depo = new Map();
+ const kok = new Map();
+ const m = { matches: true };
+ const ctx = {
+  window: { matchMedia: () => m },
+  localStorage: { getItem: (k) => depo.get(k) },
+  document: {
+   documentElement: { setAttribute: (k, v) => kok.set(k, v) },
+   querySelectorAll: () => [], body: { classList: { contains: () => false } }
+  }
+ };
+ const kod = src.slice(src.indexOf('  const sistemTemasi ='), src.indexOf('  const IKON ='));
+ const uygula = vm.runInNewContext(kod + '\nmobilTemaUygula;', ctx);
+ assert.equal(kok.get('data-theme'), 'dark');
+ depo.set('eczanem-tema', 'light');
+ uygula();
+ assert.equal(kok.get('data-theme'), 'light');
+ m.matches = false;
+ depo.set('eczanem-tema', 'sistem');
+ uygula();
+ assert.equal(kok.get('data-theme'), 'light');
+});
+
+test('telefonda kör kasa özeti sıfır tutarlar yerine web kapanışına bağlantı gösterir', async () => {
+ const ekranlar = [];
+ const kaynak = fs.readFileSync(require.resolve('../public/mobil/mobil-islemler.js'), 'utf8');
+ const kod = kaynak.slice(kaynak.indexOf('  async function kasaEkrani('), kaynak.indexOf('  // ---------- Muhasebe ozeti'));
+ const kasa = vm.runInNewContext(kod + '\nkasaEkrani;', {
+  get: async () => ({ kor: true, zaten_kapatildi: false }),
+  cerceve: (_baslik, _sekme, html) => ekranlar.push(html), cevrimdisiNot: () => '', tl: () => '0 ₺'
+ });
+ await kasa();
+ assert.match(ekranlar.at(-1), /href="\/#kasa-kapanisi"/);
+ assert.match(ekranlar.at(-1), /Kör kasa kapanışı/);
+ assert.doesNotMatch(ekranlar.at(-1), /0 ₺/);
+});
