@@ -64,3 +64,25 @@ test('fatura listesi: onay_bekleyen suzgeci yalnizca stoga alinmamis okundu/kont
     await s.kapat();
   }
 });
+
+test('fatura listesi: ?limit= ile kisa liste; iade ve hafizadan baglanan kalem sayisi doner', async () => {
+  const s = await sunucuBaslat();
+  try {
+    db.prepare('DELETE FROM faturalar').run();
+    for (let i = 0; i < 15; i++) db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, fatura_no, tarih) VALUES (1, 'elle', 'okundu', ?, '2025-02-01')").run('L' + i);
+    const iade = Number(db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, fatura_no, tarih, belge_tipi) VALUES (1, 'xml', 'okundu', 'IADE-1', '2025-03-01', 'iade')").run().lastInsertRowid);
+    const kalem = db.prepare('INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, ilac_id, ilac_kaynak) VALUES (?, ?, ?, 1, ?)');
+    kalem.run(iade, 1, 'A', 'hafiza');
+    kalem.run(iade, 2, 'B', 'hafiza');
+    kalem.run(iade, 3, 'C', 'barkod');
+    const admin = await girisliIstemci(s.base, 'admin');
+    const kisa = (await admin.get('/api/faturalar?limit=10')).data;
+    assert.equal(kisa.length, 10);
+    assert.equal(kisa[0].fatura_no, 'IADE-1');
+    assert.equal(kisa[0].belge_tipi, 'iade');
+    assert.equal(kisa[0].hafiza_kalem, 2);
+    for (const kotu of ['0', '-3', 'abc', '9999', '1.5']) assert.equal((await admin.get('/api/faturalar?limit=' + kotu)).data.length, 16, kotu);
+  } finally {
+    await s.kapat();
+  }
+});
