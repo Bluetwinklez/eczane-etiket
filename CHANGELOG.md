@@ -5,6 +5,19 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.28]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde düzeltme ve yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **İade faturası:** e-Fatura'da tipi "İADE" yazan fatura artık iade faturası olarak kaydedilir. Önceden yalnızca bir uyarı çıkıyor, "Stoğa al" ile stoğa ve tedarikçi borcuna eklenebiliyordu (stok ve borç yanlış artıyordu).
+    - İade faturası stoğa alınmaz; ayrıntıda "Stoğa al" yerine pasif "İade faturası · stoğa alınmaz" düğmesi görünür.
+    - Listede "↩ İade" rozeti ve "Belge tipi" süzgeci (Alış / İade) var.
+    - Özet kartları ve tedarikçi bazında aylık toplamda iade alıştan düşer ("Net toplam"); iade faturaları ayrıca sayılır.
+    - Tip, ayrıntıdaki "Belge tipi" alanından elle değiştirilebilir. Excel'de "Belge Tipi" sütunu, muhasebe paketinde "İade faturası" yazar.
+    - Depo karşılaştırması ve son alış fiyatı önerisi iade faturalarını saymaz.
+  - **Giderler:** tarih süzgecindeki iki kutu etiketsiz ve sayfa genişliğinde alt alta duruyordu. Artık "Başlangıç" ve "Bitiş" etiketli, yan yana; sayfa bu ayla açılır ve tarih değişince liste kendiliğinden yenilenir.
+
 ## [1.14.27]
 
 - **Etiket programı:**

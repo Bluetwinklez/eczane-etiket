@@ -607,6 +607,9 @@ sutunEkleGerekirse('faturalar', 'klasorden', 'INTEGER NOT NULL DEFAULT 0');
 sutunEkleGerekirse('faturalar', 'onay_kontrol', 'TEXT');
 // Faturada yazan son odeme gunu (e-Fatura PaymentDueDate ya da elle). Mal kabulde cari hesabin vadesi bu olur.
 sutunEkleGerekirse('faturalar', 'vade_tarihi', 'TEXT');
+// Belge tipi: 'alis' (normal alis faturasi) ya da 'iade' (e-Fatura InvoiceTypeCode IADE ya da elle secilen).
+// Iade faturasi stoga alinmaz; toplamlarda alistan duser.
+sutunEkleGerekirse('faturalar', 'belge_tipi', "TEXT NOT NULL DEFAULT 'alis'");
 db.exec("CREATE INDEX IF NOT EXISTS idx_faturalar_ettn ON faturalar (lower(trim(ettn))) WHERE ettn IS NOT NULL");
 // Eski mukerrer belgeler silinmez. Eski veride cakisma varsa yeni kayitlar tetikleyiciyle korunur.
 if (!db.prepare(`SELECT 1 FROM faturalar WHERE trim(COALESCE(ettn, '')) <> ''
