@@ -10,6 +10,7 @@ const { xlsxOku, zipDosyalari, dosyaOkuIkili } = require('./xlsxOku');
 const { csvAyristir } = require('./csvIceAktar');
 
 const EN_FAZLA_SATIR = 100000;
+const sayiBicim = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
 // ---- Metin kodlamasi: UTF-8 degilse Turkce Windows (1254) ya da DOS (857) ----
 const CP857 = { 0x80: 'Ç', 0x81: 'ü', 0x87: 'ç', 0x8d: 'ı', 0x94: 'ö', 0x98: 'İ', 0x99: 'Ö', 0x9a: 'Ü', 0x9e: 'Ş', 0x9f: 'ş', 0xa6: 'Ğ', 0xa7: 'ğ', 0x82: 'é', 0x83: 'â', 0x84: 'ä', 0x85: 'à', 0x88: 'ê', 0x8c: 'î', 0x93: 'ô', 0x96: 'û', 0xa0: 'á', 0xa1: 'í', 0xa2: 'ó', 0xa3: 'ú' };
@@ -39,7 +40,7 @@ function metneCevir(buf, ipucu = null) {
 }
 
 // ---- Baslik satirini bul: ilk 15 satirda en cok dolu metin hucresi olan ----
-function tabloYap(kaynak, satirlar) {
+function tabloYap(kaynak, satirlar, toplamSatir = null) {
   const temiz = satirlar.filter((s) => Array.isArray(s) && s.some((h) => h !== null && h !== undefined && String(h).trim() !== ''));
   if (temiz.length < 2) return null;
   let enIyi = 0;
@@ -50,8 +51,14 @@ function tabloYap(kaynak, satirlar) {
   }
   if (puan < 2) return null;
   const basliklar = temiz[enIyi].map((h, i) => (h === null || h === undefined || String(h).trim() === '' ? `Sütun ${i + 1}` : String(h).trim()));
+  const veriSatirSayisi = temiz.length - (enIyi + 1);
+  const gercekToplam = Math.max(veriSatirSayisi, Number(toplamSatir) || 0);
+  const kesildi = gercekToplam > EN_FAZLA_SATIR;
   const govde = temiz.slice(enIyi + 1, enIyi + 1 + EN_FAZLA_SATIR).map((s) => basliklar.map((_, i) => (s[i] === undefined ? null : s[i])));
-  return { kaynak, basliklar, satirlar: govde };
+  const kesmeUyarisi = kesildi
+    ? `${kaynak}: dosyada ${sayiBicim(gercekToplam)} satır var, ilk ${sayiBicim(EN_FAZLA_SATIR)} işlendi.`
+    : null;
+  return { kaynak, basliklar, satirlar: govde, toplam_satir: gercekToplam, kesildi, kesme_uyarisi: kesmeUyarisi };
 }
 
 // ---- Eski Excel (.xls, BIFF8): OLE bilesik dosyadan "Workbook" akisini oku ----
@@ -188,7 +195,9 @@ function xlsOku(buf) {
   const sonuc = [];
   for (const sy of sayfalar) {
     const satirlar = [];
+    let enBuyukSatir = -1;
     const yaz = (r, c, v) => {
+      if (r > enBuyukSatir) enBuyukSatir = r;
       if (r > EN_FAZLA_SATIR) return;
       (satirlar[r] = satirlar[r] || [])[c] = v;
     };
@@ -216,7 +225,7 @@ function xlsOku(buf) {
         }
       }
     }
-    sonuc.push({ ad: sy.ad, satirlar: Array.from(satirlar, (s) => s || []) });
+    sonuc.push({ ad: sy.ad, satirlar: Array.from(satirlar, (s) => s || []), toplam_satir: enBuyukSatir > EN_FAZLA_SATIR ? enBuyukSatir : null });
   }
   return sonuc;
 }
@@ -258,10 +267,13 @@ function dbfOku(buf) {
   // Dil surucusu: 0x6b/0x87 = Turkce DOS (857), 0x88/0xca = Windows 1254
   const ipucu = [0x6b, 0x87, 0x02, 0x64].includes(dil) ? 'dos' : null;
   const satirlar = [alanlar.map((a) => a.ad)];
-  for (let r = 0; r < Math.min(kayitSayisi, EN_FAZLA_SATIR); r++) {
+  let toplam = 0;
+  for (let r = 0; r < kayitSayisi; r++) {
     const o = basBoy + r * kayitBoy;
     if (o + kayitBoy > buf.length) break;
     if (buf[o] === 0x2a) continue; // silinmis kayit
+    toplam++;
+    if (toplam > EN_FAZLA_SATIR) continue;
     let k = o + 1;
     const satir = [];
     for (const a of alanlar) {
@@ -275,6 +287,7 @@ function dbfOku(buf) {
     }
     satirlar.push(satir);
   }
+  if (toplam > EN_FAZLA_SATIR) satirlar.toplam_satir = toplam;
   return satirlar;
 }
 
@@ -288,8 +301,9 @@ function sqliteOku(buf) {
       const tablolar = vt.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all();
       return tablolar.map(({ name }) => {
         const kolonlar = vt.prepare(`PRAGMA table_info("${name.replace(/"/g, '""')}")`).all().map((k) => k.name);
+        const toplam = vt.prepare(`SELECT COUNT(*) AS n FROM "${name.replace(/"/g, '""')}"`).get().n;
         const veri = vt.prepare(`SELECT * FROM "${name.replace(/"/g, '""')}" LIMIT ${EN_FAZLA_SATIR}`).all();
-        return { ad: name, satirlar: [kolonlar, ...veri.map((s) => kolonlar.map((k) => (s[k] instanceof Uint8Array ? null : s[k])))] };
+        return { ad: name, satirlar: [kolonlar, ...veri.map((s) => kolonlar.map((k) => (s[k] instanceof Uint8Array ? null : s[k])))], toplam_satir: toplam };
       });
     } finally {
       vt.close();
@@ -338,11 +352,12 @@ function sqlOku(metin) {
           }
         } else deger += c;
       }
+      t.toplam = (t.toplam || 0) + 1;
       if (t.satirlar.length < EN_FAZLA_SATIR) t.satirlar.push(satir);
     }
     re.lastIndex = i;
   }
-  return [...tablolar].map(([ad, t]) => ({ ad, satirlar: [t.kolonlar || (t.satirlar[0] || []).map((_, i) => `Sütun ${i + 1}`), ...t.satirlar] }));
+  return [...tablolar].map(([ad, t]) => ({ ad, satirlar: [t.kolonlar || (t.satirlar[0] || []).map((_, i) => `Sütun ${i + 1}`), ...t.satirlar], toplam_satir: t.toplam || 0 }));
 }
 
 const DESTEKLENMEYEN = {
@@ -361,9 +376,12 @@ function dosyadanTablolar(buf, ad, derinlik = 0) {
   const uzanti = (path.extname(ad).slice(1) || '').toLowerCase();
   const tablolar = [];
   const uyarilar = [];
-  const ekle = (kaynak, satirlar) => {
-    const t = tabloYap(kaynak, satirlar);
-    if (t && t.satirlar.length) tablolar.push(t);
+  const ekle = (kaynak, satirlar, toplamSatir = null) => {
+    const t = tabloYap(kaynak, satirlar, toplamSatir ?? (satirlar && satirlar.toplam_satir));
+    if (t && t.satirlar.length) {
+      if (t.kesme_uyarisi) uyarilar.push(t.kesme_uyarisi);
+      tablolar.push(t);
+    }
   };
   if (DESTEKLENMEYEN[uzanti]) return { tablolar, uyarilar: [`${ad}: ${DESTEKLENMEYEN[uzanti]} Programın listelerinden "Excel'e aktar" ile alınan dosyaları yükleyin.`] };
   try {
@@ -389,9 +407,9 @@ function dosyadanTablolar(buf, ad, derinlik = 0) {
         uyarilar.push(...r.uyarilar);
       }
     } else if (buf.length > 8 && buf.readUInt32LE(0) === 0xe011cfd0) {
-      for (const s of xlsOku(buf)) ekle(`${ad} › ${s.ad}`, s.satirlar);
+      for (const s of xlsOku(buf)) ekle(`${ad} › ${s.ad}`, s.satirlar, s.toplam_satir);
     } else if (buf.subarray(0, 16).toString('latin1') === 'SQLite format 3\0') {
-      for (const s of sqliteOku(buf)) ekle(`${ad} › ${s.ad}`, s.satirlar);
+      for (const s of sqliteOku(buf)) ekle(`${ad} › ${s.ad}`, s.satirlar, s.toplam_satir);
     } else if (uzanti === 'dbf' || ([0x03, 0x30, 0x31, 0x83, 0x8b, 0xf5].includes(buf[0]) && buf.length > 32 && buf.readUInt16LE(8) > 32 && (buf.readUInt16LE(8) - 33) % 32 === 0 && uzanti !== 'csv' && uzanti !== 'txt')) {
       ekle(ad, dbfOku(buf));
     } else {
@@ -408,7 +426,7 @@ function dosyadanTablolar(buf, ad, derinlik = 0) {
       } else if (/<table/i.test(metin.slice(0, 200000))) {
         for (const t of htmlOku(metin)) ekle(`${ad} › ${t.ad}`, t.satirlar);
       } else if (/INSERT\s+INTO/i.test(metin.slice(0, 2000000)) && (uzanti === 'sql' || !/[;\t,]/.test(metin.split('\n')[0]))) {
-        for (const t of sqlOku(metin)) ekle(`${ad} › ${t.ad}`, t.satirlar);
+        for (const t of sqlOku(metin)) ekle(`${ad} › ${t.ad}`, t.satirlar, t.toplam_satir);
       } else {
         ekle(ad, csvAyristir(metin));
       }
@@ -420,4 +438,4 @@ function dosyadanTablolar(buf, ad, derinlik = 0) {
   return { tablolar, uyarilar };
 }
 
-module.exports = { dosyadanTablolar, metneCevir, xlsOku, dbfOku, sqlOku, htmlOku, tabloYap };
+module.exports = { dosyadanTablolar, metneCevir, xlsOku, dbfOku, sqlOku, htmlOku, tabloYap, EN_FAZLA_SATIR };

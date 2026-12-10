@@ -33,8 +33,9 @@ function ozet(t, id, kullaniciId) {
   const oneriler = Object.fromEntries(Object.keys(V.ALANLAR).map((k) => [k, V.eslestir(k, t.basliklar)]));
   if (profil) oneriler[tur] = JSON.parse(profil.eslestirme);
   return {
-    id, kaynak: t.kaynak, satir_sayisi: t.satirlar.length, basliklar: t.basliklar,
-    ornek: t.satirlar.slice(0, 5), tur, eslestirme: oneriler[tur], oneriler, profil_adi: profil?.ad
+    id, kaynak: t.kaynak, satir_sayisi: t.satirlar.length, toplam_satir: t.toplam_satir || t.satirlar.length,
+    kesildi: Boolean(t.kesildi), kesme_uyarisi: t.kesme_uyarisi || null,
+    basliklar: t.basliklar, ornek: t.satirlar.slice(0, 5), tur, eslestirme: oneriler[tur], oneriler, profil_adi: profil?.ad
   };
 }
 
@@ -230,13 +231,34 @@ router.post('/aktarim', (req, res) => {
   res.status(202).json({ id });
 });
 
+router.get('/aktarim/:id/hatalar.csv', (req, res) => {
+  temizle();
+  const is = aktarimlar.get(req.params.id);
+  if (!is || is.kullanici !== req.user.id || is.veritabani !== veritabaniDosyasi()) {
+    return res.status(404).json({ error: 'Aktarım durumu bulunamadı.' });
+  }
+  let sonuclar = is.sonuclar;
+  if (req.query.tablo !== undefined) {
+    const idx = Number(req.query.tablo);
+    const s = Number.isInteger(idx) ? is.sonuclar[idx] : null;
+    if (!s) return res.status(404).json({ error: 'Tablo sonucu bulunamadı.' });
+    sonuclar = [s];
+  }
+  const kayitlar = sonuclar.flatMap((s) => s.hata_kayitlari || []);
+  res.set('Cache-Control', 'no-store');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="aktarim-hatalari.csv"');
+  res.send(V.hatalarCsv(kayitlar));
+});
+
 router.get('/aktarim/:id', (req, res) => {
   temizle();
   const is = aktarimlar.get(req.params.id);
   if (!is || is.kullanici !== req.user.id || is.veritabani !== veritabaniDosyasi()) {
     return res.status(404).json({ error: 'Aktarım durumu bulunamadı. Tekrar yüklemeden önce mevcut kayıtları kontrol edin.' });
   }
-  res.set('Cache-Control', 'no-store').json({ durum: is.durum, islenen: is.islenen, toplam: is.toplam, sonuclar: is.sonuclar, duzenleme: is.duzenleme });
+  const sonuclar = is.sonuclar.map(({ hata_kayitlari, ...sonuc }) => ({ ...sonuc, hata_sayisi: hata_kayitlari?.length ?? 0 }));
+  res.set('Cache-Control', 'no-store').json({ durum: is.durum, islenen: is.islenen, toplam: is.toplam, sonuclar, duzenleme: is.duzenleme });
 });
 
 module.exports = router;

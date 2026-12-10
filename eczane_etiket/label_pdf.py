@@ -14,6 +14,7 @@ kurulu olduğundan bağımsız olarak her zaman doğru görünür.
 import datetime as _dt
 import os
 import platform
+import re
 import subprocess
 from dataclasses import dataclass
 from typing import Optional
@@ -99,17 +100,25 @@ class LabelEntry:
     copies: int = 1
 
 
-def _extract_food_badge(instructions: str) -> Optional[str]:
-    """Talimat metninden yüksek kontrastlı aç/tok rozeti çıkarır (TOK KARNINA / AÇ KARNINA)."""
-    if not instructions:
-        return None
-    up = tr_upper(instructions)
-    words = [w.strip(".,;:()/-") for w in up.split()]
-    if any(w in ("AÇ", "AC", "AÇKEN", "ACKEN") for w in words) or "AÇ KARNINA" in up:
-        return "AÇ KARNINA"
-    if any(w in ("TOK", "TOKKEN") for w in words) or "TOK KARNINA" in up:
-        return "TOK KARNINA"
-    return None
+_AC_IFADE = re.compile(r"\b(?:ac karna|ac karnina|yemekten once)\b")
+_TOK_IFADE = re.compile(r"\b(?:tok karna|tok karnina|yemekten sonra|yemekle birlikte)\b")
+_OLUMSUZ_IFADE = re.compile(r"\b(?:degil\w*|kacinin\w*|sakin|\w+(?:mayin|meyin|mamali|memeli|maz|mez)(?:iz)?)\b")
+
+
+def ac_tok_rozeti(metin: str) -> Optional[str]:
+    """Açık ve çelişkisiz yemek zamanını etikette özetler."""
+    rozetler = set()
+    parcalar = re.split(r"([!?]+|(?<!\d)\.|\.(?!\d))", tr_fold(metin))
+    for cumle, noktalama in zip(parcalar[::2], parcalar[1::2] + [""]):
+        ac = _AC_IFADE.search(cumle)
+        tok = _TOK_IFADE.search(cumle)
+        if (ac or tok) and ("?" in noktalama or _OLUMSUZ_IFADE.search(cumle)):
+            return None
+        if ac:
+            rozetler.add("AÇ KARNINA")
+        if tok:
+            rozetler.add("TOK KARNINA")
+    return rozetler.pop() if len(rozetler) == 1 else None
 
 
 def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, grid: dict) -> None:
@@ -269,31 +278,29 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
     footer_h = 3.6 * mm
     footer_top = oy + pad * 0.5 + footer_h + 1.3  # bu çizginin üstüne taşılmaz
 
-    # Üst satır: hasta adı (varsa) + yüksek kontrastlı AÇ/TOK rozeti
-    food_badge = _extract_food_badge(entry.instructions)
+    # Üst satır: hasta adı ve yemek zamanı rozeti (varsa)
+    rozet = ac_tok_rozeti(entry.instructions)
     badge_w = 0.0
-    if food_badge:
+    badge_h = 2.6 * mm
+    if rozet:
         badge_font = 4.0
-        badge_tw = c.stringWidth(food_badge, FONT_BOLD, badge_font)
-        badge_w = badge_tw + 2.6 * mm
-        badge_h = 2.6 * mm
+        badge_w = c.stringWidth(rozet, FONT_BOLD, badge_font) + 2.6 * mm
         bx = ox + w - pad - badge_w
         by = cursor_y - badge_h + 0.5
-        c.setFillColorRGB(*BANNER_COLOR)
+        c.setFillColorRGB(*BLACK)
         c.rect(bx, by, badge_w, badge_h, fill=1, stroke=0)
         c.setFillColorRGB(*WHITE)
         c.setFont(FONT_BOLD, badge_font)
-        c.drawString(bx + 1.3 * mm, by + 0.65 * mm, food_badge)
+        c.drawString(bx + 1.3 * mm, by + 0.65 * mm, rozet)
         c.setFillColorRGB(*BLACK)
 
     if entry.patient_name:
         size = 4.5
         c.setFont(FONT_REGULAR, size)
-        max_pat_w = w - pad * 2 - (badge_w + 1.5 * mm if badge_w else 0)
+        max_pat_w = w - pad * 2 - (badge_w + 1.5 * mm if rozet else 0)
         c.drawString(ox + pad, cursor_y - size, _fit_text(c, "Hasta: " + entry.patient_name, FONT_REGULAR, size, max_pat_w))
-        cursor_y -= (size + 1.0)
-    elif badge_w:
-        cursor_y -= 2.8 * mm
+    if entry.patient_name or rozet:
+        cursor_y -= badge_h + 0.6 if rozet else 5.5
 
     # Hasta notu / bilinen alerji (varsa) — bilgi amaçlıdır, otomatik kontrol yapılmaz.
     if entry.patient_note:
@@ -332,6 +339,11 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
         c.setFont(FONT_REGULAR, date_font_size)
         c.drawString(ox + pad, cursor_y - date_font_size, _fit_text(c, date_str, FONT_REGULAR, date_font_size, w - pad * 2))
         cursor_y -= (date_font_size + 1.4)
+
+    if entry.instructions:
+        c.setStrokeColorRGB(*BLACK)
+        c.setLineWidth(0.4)
+        c.line(ox + pad, cursor_y + 0.3, ox + w - pad, cursor_y + 0.3)
 
     # Koyu bant: kullanım amacı / tanı — "NEDEN kullanılır" (kısa)
     if entry.kullanim_amaci_tani:

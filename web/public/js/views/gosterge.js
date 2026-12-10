@@ -7,6 +7,73 @@
   const ODEME = { nakit: 'Nakit', kredi_karti: 'Kart', sgk: 'SGK', veresiye: 'Veresiye', karma: 'Parçalı' };
   const yoneticiMi = () => CURRENT_USER.rol === 'admin' || CURRENT_USER.rol === 'eczaci';
 
+  const VAKITLER = [
+    ['sabah', 'SABAH', 'sabah'], ['ogle', 'ÖĞLE', 'ogle|oglen'],
+    ['aksam', 'AKŞAM', 'aksam'], ['gece', 'GECE', 'gece|yatmadan once']
+  ];
+  const OLUMSUZ = /\b(?:degil\w*|kacinin\w*|sakin|\w+(?:mayin|meyin|mamali|memeli|maz|mez)(?:iz)?)\b/;
+  const MIKTAR = '1/2|yarim|\\d+(?:[.,]\\d+)?';
+  const BIRIM = 'tablet|kapsul|damla|ml|mg|puf|olcek|sase';
+  const VAKIT = VAKITLER.map(([, , kalip]) => kalip).join('|');
+  const KISA_DOZ = new RegExp(`^\\s*(?:gunde\\s+)?\\d+\\s*[x×*]\\s*(?:${MIKTAR})`);
+  const ORTAK_DOZ = new RegExp(`^\\s*gunde\\s+\\d+\\s+kez\\s+(?:${MIKTAR})`);
+  const KISA_ACLIK = new RegExp(`^(?:\\s*(?:${BIRIM})\\b)?(?:[\\s,/-]+(?:${VAKIT})\\b)*[\\s,/-]+(?:ac|tok)\\b`);
+
+  function etiketOnizlemeHtml(kullanim) {
+    const metin = String(kullanim || '').toLocaleLowerCase('tr-TR').normalize('NFD')
+      .replace(/\p{M}/gu, '').replace(/ı/g, 'i').replace(/\s+/g, ' ').trim();
+    const parcalar = metin.split(/([!?]+|(?<!\d)\.|\.(?!\d))/);
+    const acliklar = new Set();
+    for (let i = 0; i < parcalar.length; i += 2) {
+      const cumle = parcalar[i];
+      const kisa = cumle.match(KISA_DOZ);
+      const kisaAclik = kisa && KISA_ACLIK.test(cumle.slice(kisa[0].length));
+      const ac = /\b(?:ac karna|ac karnina|yemekten once)\b/.test(cumle) || (kisaAclik && /\bac\b/.test(cumle));
+      const tok = /\b(?:tok karna|tok karnina|yemekten sonra|yemekle birlikte)\b/.test(cumle) || (kisaAclik && /\btok\b/.test(cumle));
+      if (ac || tok) {
+        if (OLUMSUZ.test(cumle) || parcalar[i + 1]?.includes('?')) acliklar.add('belirsiz');
+        if (ac) acliklar.add('AÇ KARNINA');
+        if (tok) acliklar.add('TOK KARNINA');
+      }
+    }
+    const aclik = acliklar.size === 1 ? [...acliklar][0] : '—';
+
+    // Vakit belirtilmemişse, günlük sıklığı sabah/akşam gibi kutulara dağıtma.
+    const cizelge = {};
+    if (!OLUMSUZ.test(metin)) {
+      const ilkCumle = parcalar[0];
+      const ortakDoz = ilkCumle.match(KISA_DOZ) || ilkCumle.match(ORTAK_DOZ);
+      const vakitler = VAKITLER.filter(([, , kalip]) => new RegExp(`\\b(?:${kalip})\\b`).test(ilkCumle));
+      if (ortakDoz && vakitler.length && !/\d/.test(ilkCumle.slice(ortakDoz[0].length))) {
+        Object.assign(cizelge, window.KullanimEtiketi.dozCizelgesi(`${ortakDoz[0].replace('gunde', 'günde')} ${vakitler.map(([, ad]) => ad).join(' ')}`));
+      } else {
+        for (const [anahtar, , kalip] of VAKITLER) {
+          const dozlar = [...metin.matchAll(new RegExp(`(?:^|[,;.!?]\\s*)\\s*(?:${kalip})\\s+(${MIKTAR})(?:\\s+(?:${BIRIM}))?\\s*(?=$|[,;!?]|\\.(?!\\d))`, 'g'))];
+          if (dozlar.length === 1) cizelge[anahtar] = /1\/2|yarim/.test(dozlar[0][1]) ? '½' : dozlar[0][1].replace('.', ',');
+        }
+      }
+    }
+
+    return `<div class="v15-th-top"><span>Aç / tok</span><strong class="v15-th-aclik">${aclik}</strong></div>
+      <div class="v15-th-slots" role="group" aria-label="4 vakit doz çizelgesi">
+        ${VAKITLER.map(([anahtar, ad]) => `<div class="v15-th-s"><small>${ad}</small><strong>${esc(cizelge[anahtar] || '—')}</strong></div>`).join('')}
+      </div>`;
+  }
+
+  async function etiketOnizle(onizleme, satisId) {
+    const veri = await Api.get(`/api/satislar/${satisId}/kullanim-etiketleri`).catch(() => null);
+    const kalemler = (veri?.kalemler || []).filter((k) => ['ilac', 'takviye', null, undefined].includes(k.urun_tipi));
+    if (!kalemler.length) return;
+    const kalemSecimi = kalemler.length > 1
+      ? `<label>Satış kalemi<select class="v15-th-kalem">${kalemler.map((k, i) => `<option value="${i}">${esc(k.ilac_adi)}</option>`).join('')}</select></label>`
+      : `<strong>${esc(kalemler[0].ilac_adi)}</strong>`;
+    onizleme.innerHTML = `${kalemSecimi}<div class="v15-th-veri">${etiketOnizlemeHtml(kalemler[0].kullanim)}</div>`;
+    const secim = onizleme.querySelector('.v15-th-kalem');
+    if (secim) secim.addEventListener('change', () => {
+      onizleme.querySelector('.v15-th-veri').innerHTML = etiketOnizlemeHtml(kalemler[Number(secim.value)]?.kullanim);
+    });
+  }
+
   // Ana sayfa kisayollari yalnizca ana sayfa acikken calisir; F5 (sayfayi yenile) hic yakalanmaz.
   const anaSayfadaMi = () => ['', '#', '#anasayfa'].includes(location.hash);
   function kisayolRotasi(tus) {
@@ -272,8 +339,6 @@
     let seciliId = null;
     let aktifFiltre = 'tumu';
     let aramaMetni = '';
-    let etiketAclik = 'TOK KARNINA';
-    let etiketSlotlar = { sabah: '1', ogle: '', aksam: '1', gece: '' };
 
     const kartHtml = (k) => `
       <button type="button" class="v15-card secondary ${k.id === seciliId ? 'selected' : ''} ${k.acil ? 'urgent' : ''}" data-kid="${esc(k.id)}" aria-pressed="${k.id === seciliId}">
@@ -296,6 +361,9 @@
 
     const sutunCiz = (filtre, q) => {
       const qNorm = String(q || '').trim().toLocaleLowerCase('tr-TR');
+      const bosSonuc = (mesaj, href, etiket) => qNorm
+        ? '<p class="gst-bos">Aramayla eşleşen kayıt yok.</p>'
+        : bosKart(mesaj, href, etiket);
       const gorunen = (sutun, altGrup) =>
         kartlar.filter((k) => {
           if (k.sutun !== sutun) return false;
@@ -315,19 +383,19 @@
       return `
         <div class="v15-col" data-sutun="gelen">
           <div class="v15-chead"><span class="v15-cname">Son satışlar</span><span class="v15-ccnt">${s1.length}</span></div>
-          ${s1.length ? s1.map(kartHtml).join('') : bosKart('Henüz satış yok.', '#satis', '+ Yeni satış (F2)')}
+          ${s1.length ? s1.map(kartHtml).join('') : bosSonuc('Henüz satış yok.', '#satis', '+ Yeni satış (F2)')}
         </div>
         <div class="v15-col" data-sutun="kontrol">
           <div class="v15-chead"><span class="v15-cname">Kontrol &amp; görevler</span><span class="v15-ccnt">${s2.length + (receteBekleyen ? 1 : 0)}</span></div>
           ${receteBekleyen ? bosKart(`${receteBekleyen} reçete kontrol bekliyor (bu ay toplam ${receteToplam}).`, '#recete-kontrol', 'Reçete Kontrol →') : ''}
-          ${s2.length ? s2.map(kartHtml).join('') : bosKart('Bekleyen görev yok.', '#gorevler', '+ Görev ekle')}
+          ${s2.length ? s2.map(kartHtml).join('') : bosSonuc('Bekleyen görev yok.', '#gorevler', '+ Görev ekle')}
         </div>
         <div class="v15-col" data-sutun="hazir">
           <div class="v15-chead"><span class="v15-cname">${yonetici ? 'Emanet, fatura &amp; SKT' : 'SKT uyarıları'}</span><span class="v15-ccnt">${s3a.length + s3b.length}</span></div>
           ${yonetici ? `<div class="v15-csub"><span>Açık emanetler</span><span class="mono">${emanetListe.length}</span></div>
-          ${s3a.length ? s3a.map(kartHtml).join('') : bosKart('Açık emanet kaydı yok.', '#emanetler', 'Emanetler →')}
+          ${s3a.length ? s3a.map(kartHtml).join('') : bosSonuc('Açık emanet kaydı yok.', '#emanetler', 'Emanetler →')}
           <div class="v15-csub v15-csub-ara"><span>Fatura &amp; SKT</span><span class="mono">${faturaListe.length + sktListe.length}</span></div>` : ''}
-          ${s3b.length ? s3b.map(kartHtml).join('') : bosKart(yonetici ? 'Onay bekleyen fatura veya yaklaşan SKT yok.' : 'Yaklaşan SKT yok.', yonetici ? '#faturalar?durum=onay_bekleyen' : '#ilaclar', yonetici ? 'Faturalar →' : '')}
+          ${s3b.length ? s3b.map(kartHtml).join('') : bosSonuc(yonetici ? 'Onay bekleyen fatura veya yaklaşan SKT yok.' : 'Yaklaşan SKT yok.', yonetici ? '#faturalar?durum=onay_bekleyen' : '#ilaclar', yonetici ? 'Faturalar →' : '')}
         </div>`;
     };
 
@@ -368,17 +436,7 @@
           <div class="v15-pbnet"><span class="v15-pbnet-baslik">Tutar</span><strong class="mono">${UI.tl(k.tutar)}</strong></div>
         </div>
         <div class="v15-thermal">
-          <div class="v15-th-top">
-            <span>${esc(k.ad.toLocaleUpperCase('tr-TR'))}</span>
-            <button type="button" class="v16-th-badge" id="v16-th-aclik" title="Tıkla: TOK / AÇ değiştir">${esc(etiketAclik)}</button>
-          </div>
-          <div class="v15-th-slots" aria-label="4 vakit doz çizelgesi">
-            ${[['sabah', 'SABAH'], ['ogle', 'ÖĞLE'], ['aksam', 'AKŞAM'], ['gece', 'GECE']].map(([key, ad]) => {
-              const v = etiketSlotlar[key];
-              return `<button type="button" class="v15-th-s ${v ? '' : 'off'}" data-slot="${key}"><small>${ad}</small><strong>${v || '—'}</strong></button>`;
-            }).join('')}
-          </div>
-          <div class="v15-th-foot"><span>ECZAM ETİKET</span><span class="mono">50×30MM · 203 DPI</span></div>
+          ${etiketOnizlemeHtml()}
         </div>
         <button type="button" class="secondary v15-etiket-ac" data-satis="${k.satisId}">Kullanım etiketi <span class="v15-f12-k">F10</span></button>` : ''}
         ${k.iletisim ? `<div class="v15-iletisim">${k.iletisim}</div>` : ''}
@@ -497,22 +555,7 @@
       panel.querySelector('.v15-ins-kapat').addEventListener('click', cekmeceKapat);
       const etiketDugmesi = panel.querySelector('.v15-etiket-ac');
       if (etiketDugmesi) etiketDugmesi.addEventListener('click', () => etiketAc(Number(etiketDugmesi.dataset.satis)));
-      const aclikBtn = panel.querySelector('#v16-th-aclik');
-      if (aclikBtn) {
-        aclikBtn.addEventListener('click', () => {
-          etiketAclik = etiketAclik === 'TOK KARNINA' ? 'AÇ KARNINA' : 'TOK KARNINA';
-          aclikBtn.textContent = etiketAclik;
-        });
-      }
-      panel.querySelectorAll('.v15-th-s[data-slot]').forEach((slotBtn) => {
-        slotBtn.addEventListener('click', () => {
-          const key = slotBtn.dataset.slot;
-          etiketSlotlar[key] = etiketSlotlar[key] ? '' : '1';
-          slotBtn.classList.toggle('off', !etiketSlotlar[key]);
-          const st = slotBtn.querySelector('strong');
-          if (st) st.textContent = etiketSlotlar[key] || '—';
-        });
-      });
+      if (seciliSatisId) etiketOnizle(panel.querySelector('.v15-thermal'), seciliSatisId);
     };
     paneliCiz();
     const escDinle = (e) => {
@@ -624,12 +667,11 @@
           <span id="v15-hizli-ustu">${o.paraUstu != null ? `Para üstü: <b class="mono">${UI.tl(o.paraUstu)}</b>` : o.eksik != null ? `Eksik: <b class="mono v15-kritik">${UI.tl(o.eksik)}</b>` : ''}</span>
           <a class="v15-f12 v15-hizli-git" href="#satis">Satışa aktar <span class="v15-f12-k">F2</span></a>
         </div>
-        <div class="v16-bills" aria-label="Hızlı banknot seçimi">
-          <button type="button" class="v16-bill" data-banknot="${Math.ceil(o.toplam)}">Tam</button>
+        <div class="v16-bills" role="group" aria-label="Hızlı banknot seçimi">
+          <button type="button" class="v16-bill" data-banknot="${o.toplam}">Tam</button>
           <button type="button" class="v16-bill" data-banknot="50">50₺</button>
           <button type="button" class="v16-bill" data-banknot="100">100₺</button>
           <button type="button" class="v16-bill" data-banknot="200">200₺</button>
-          <button type="button" class="v16-bill" data-banknot="500">500₺</button>
         </div>`;
       sepetKutu.querySelectorAll('[data-sil]').forEach((b) => b.addEventListener('click', () => {
         const l = hizliListe();
