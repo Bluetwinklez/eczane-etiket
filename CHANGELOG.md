@@ -5,6 +5,15 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.41]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Yarım kalan iş başka sayfaya geçince kaybolmaz.** Eskiden bir sayfada iş sürerken (kayıt, içe aktarma, fatura yükleme) ya da bir pencere doldurulmuşken başka sayfaya geçince o sayfa tamamen siliniyordu.
+  - Süren işlem arkada devam eder. Bitince "işlem tamamlandı" bildirimi çıkar; sayfaya dönünce sonuç ekrandadır.
+  - İçine bir şey yazılmış pencere ve form, sayfaya dönünce kaldığı gibi durur.
+  - Yarım işi olmayan sayfa eskisi gibi baştan çizilir, yani güncel veri görünür. Aynı anda en çok 5 sayfa saklanır.
+
 ## [1.14.40]
 
 Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.

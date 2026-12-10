@@ -319,6 +319,112 @@ const VIEW_MAP = {
   destek: () => Views.destek
 };
 
+// --- Yarim kalan is baska sayfaya gecince kaybolmasin -----------------------
+// Her sayfa icin bir kayit tutulur. Sayfadan cikilirken islem suruyorsa (mesgul),
+// forma bir sey yazilmissa (kirli) ya da kullanici yokken bir islem bittiyse (bitti)
+// sayfanin icerigi ve acik pencereleri bellekte saklanir; geri donulunce aynen gosterilir.
+// Yarim isi olmayan sayfa eskisi gibi bastan cizilir (guncel veri gorunur, bellek sismez).
+const SAKLI_SAYFALAR = new Map();
+const SAKLI_SINIR = 5;
+let aktifSayfa = null;
+
+function sakliyiSil(key) {
+  const s = SAKLI_SAYFALAR.get(key);
+  if (!s) return;
+  SAKLI_SAYFALAR.delete(key);
+  s.content.remove();
+  s.pencereler.forEach((m) => m.remove());
+}
+
+function sayfayiBirak() {
+  const sayfa = aktifSayfa;
+  aktifSayfa = null;
+  // Yalnizca gorunen pencereler: gizli kutudakiler baska sakli sayfalara aittir
+  const pencereler = [...document.querySelectorAll('.modal-backdrop')].filter((m) => !m.closest('#sakli-sayfalar'));
+  if (!sayfa || !(sayfa.mesgul > 0 || sayfa.kirli || sayfa.bitti)) {
+    // Onceki sayfada acik kalan pencereler yeni sayfanin ustunde kalmasin
+    pencereler.forEach((m) => m.remove());
+    return;
+  }
+  // Sakli sayfa belgeden cikarilmaz, gizli bir kutuya tasinir: arkada suren kod
+  // kendi ogelerini document.getElementById ile bulmaya devam eder. Kutu govdenin
+  // sonundadir; ayni kimlikli oge aranirsa once gorunen sayfadaki bulunur.
+  let kutu = document.getElementById('sakli-sayfalar');
+  if (!kutu) {
+    kutu = document.createElement('div');
+    kutu.id = 'sakli-sayfalar';
+    kutu.hidden = true;
+    document.body.appendChild(kutu);
+  }
+  const yerTutucu = sayfa.content.cloneNode(false);
+  sayfa.content.replaceWith(yerTutucu);
+  kutu.appendChild(sayfa.content);
+  pencereler.forEach((m) => kutu.appendChild(m));
+  sayfa.pencereler = pencereler;
+  SAKLI_SAYFALAR.delete(sayfa.key);
+  SAKLI_SAYFALAR.set(sayfa.key, sayfa);
+  // Bellek sinirli kalsin: en eski, islemi surmeyen sakli sayfa birakilir
+  for (const [k, s] of SAKLI_SAYFALAR) {
+    if (SAKLI_SAYFALAR.size <= SAKLI_SINIR) break;
+    if (s.mesgul === 0) sakliyiSil(k);
+  }
+}
+
+// Okuma istegi (GET) yalnizca uzun surduyse "biten is" sayilir: kisa bir liste
+// yuklemesi yuzunden sayfa eski veriyle saklanmasin (ornek: stok listesi).
+const UZUN_OKUMA_MS = 3000;
+
+function sayfaIsiBitti(sayfa, veriDegistirdi, baslangic) {
+  sayfa.mesgul -= 1;
+  if (sayfa === aktifSayfa || SAKLI_SAYFALAR.get(sayfa.key) !== sayfa) return;
+  if (!veriDegistirdi && Date.now() - baslangic < UZUN_OKUMA_MS) {
+    // Yalnizca yuklenirken birakilmis sayfa: yukleme bitince saklamaya gerek kalmaz
+    if (sayfa.mesgul === 0 && !sayfa.kirli && !sayfa.bitti) sakliyiSil(sayfa.key);
+    return;
+  }
+  sayfa.bitti = true;
+  if (veriDegistirdi && sayfa.mesgul === 0) {
+    UI.toast(`${TITLES[sayfa.key] || ''}: ${WebDil.t('işlem tamamlandı, sayfaya dönünce sonucu görürsünüz')}`, 'success');
+  }
+}
+
+function sayfaIsleriniIzle() {
+  const asilFetch = window.fetch.bind(window);
+  window.fetch = function (girdi, secenek) {
+    const sayfa = aktifSayfa;
+    if (!sayfa) return asilFetch(girdi, secenek);
+    const yontem = String((secenek && secenek.method) || (girdi && girdi.method) || 'GET').toUpperCase();
+    sayfa.mesgul += 1;
+    const istek = asilFetch(girdi, secenek);
+    const baslangic = Date.now();
+    const bitir = () => sayfaIsiBitti(sayfa, yontem !== 'GET', baslangic);
+    istek.then(bitir, bitir);
+    return istek;
+  };
+  // Fatura yukleme ilerleme gosterebilmek icin XMLHttpRequest kullanir
+  const asilSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function (...a) {
+    const sayfa = aktifSayfa;
+    if (sayfa) {
+      sayfa.mesgul += 1;
+      this.addEventListener('loadend', () => sayfaIsiBitti(sayfa, true, 0), { once: true });
+    }
+    return asilSend.apply(this, a);
+  };
+  // Kullanici bir forma ya da pencereye bir sey yazdiysa sayfa "kirli" sayilir.
+  // Liste ustundeki arama ve suzgec kutulari sayilmaz: onlar yarim is degildir.
+  const kirlet = (e) => {
+    const sayfa = aktifSayfa;
+    const hedef = e.target;
+    if (!sayfa || !e.isTrusted || !hedef || !hedef.closest || hedef.type === 'search') return;
+    if (hedef.closest('.modal-backdrop') || (sayfa.content.contains(hedef) && hedef.closest('form, textarea'))) sayfa.kirli = true;
+  };
+  document.addEventListener('input', kirlet, true);
+  document.addEventListener('change', kirlet, true);
+  // Kaydetme bitince form temizlenir: basarili bir gonderimden sonra sayfa yeniden "temiz"
+  document.addEventListener('submit', () => { if (aktifSayfa) aktifSayfa.kirli = false; }, true);
+}
+
 async function rotayiRenderEt() {
   // Adres "#sayfa?alan=deger" olabilir (ornek: bildirimden suzgecli liste); sorgu sayfaya ctx.sorgu olarak gecer
   const [hashKey, hashSorgu = ''] = (location.hash || '#anasayfa').slice(1).split('?');
@@ -334,12 +440,27 @@ async function rotayiRenderEt() {
 
   // Icerik alani her sayfa gecisinde yenisiyle degistirilir: gorunumlerin
   // container'a ekledigi olay dinleyicileri sayfalar arasi birikmesin
-  // (aksi halde bir sayfadaki 'Sil' dugmesi onceki sayfanin kodunu da tetikler)
-  // Onceki sayfada acik kalan pencereler yeni sayfanin ustunde kalmasin
-  document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
+  // (aksi halde bir sayfadaki 'Sil' dugmesi onceki sayfanin kodunu da tetikler).
+  // Yarim isi olan sayfa (suren islem ya da doldurulmus form) silinmez, saklanir:
+  // kullanici geri dondugunde kaldigi yerden devam eder (bkz. sayfayiBirak).
+  sayfayiBirak();
   const eskiContent = document.getElementById('content');
+  const sakli = SAKLI_SAYFALAR.get(key);
+  if (sakli && !hashSorgu && (sakli.mesgul > 0 || sakli.kirli || sakli.bitti)) {
+    SAKLI_SAYFALAR.delete(key);
+    eskiContent.replaceWith(sakli.content);
+    // Pencereler acildiklari sirayla govdeye doner (gizli kutu govdenin sonunda kalir)
+    const kutu = document.getElementById('sakli-sayfalar');
+    for (const m of sakli.pencereler) if (m.isConnected) document.body.insertBefore(m, kutu);
+    sakli.pencereler = [];
+    sakli.bitti = false;
+    aktifSayfa = sakli;
+    return;
+  }
+  sakliyiSil(key);
   const content = eskiContent.cloneNode(false);
   eskiContent.replaceWith(content);
+  aktifSayfa = { key, content, mesgul: 0, kirli: false, bitti: false, pencereler: [] };
   const view = typeof VIEW_MAP[key] === 'function' ? VIEW_MAP[key]() : VIEW_MAP[key];
   if (!view) {
     content.innerHTML = `<div class="empty-state">${WebDil.t("Bu sayfa henüz hazır değil.")}</div>`;
@@ -614,6 +735,7 @@ async function init() {
     window.location.href = 'login.html';
   });
 
+  sayfaIsleriniIzle();
   window.addEventListener('hashchange', rotayiRenderEt);
   // Yazi tipi yuklenince veya pencere boyutu degisince oge yukseklikleri degisebilir
   window.addEventListener('resize', gostergeyiYenile);
