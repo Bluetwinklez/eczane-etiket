@@ -141,7 +141,7 @@
           ${yonetici ? '<button id="yeni-tedarikci-btn">+ Yeni Tedarikçi</button>' : ''}
         </div>
         <div class="card">
-          <table>
+          <table class="ek-tablo">
             <thead><tr><th>Firma Adı</th><th>Yetkili</th><th>Telefon</th><th>E-posta</th><th></th></tr></thead>
             <tbody id="tedarikci-tbody"></tbody>
           </table>
@@ -155,11 +155,11 @@
           ? liste
               .map(
                 (t) => `<tr>
-                  <td>${UI.esc(t.firma_adi)}</td>
-                  <td>${UI.esc(t.yetkili || '-')}</td>
-                  <td>${UI.esc(t.telefon || '-')}</td>
-                  <td>${UI.esc(t.email || '-')}</td>
-                  <td class="actions-col">${
+                  <td data-et="Firma">${UI.esc(t.firma_adi)}</td>
+                  <td data-et="Yetkili">${UI.esc(t.yetkili || '-')}</td>
+                  <td data-et="Telefon">${UI.esc(t.telefon || '-')}</td>
+                  <td data-et="E-posta">${UI.esc(t.email || '-')}</td>
+                  <td class="actions-col" data-et="">${
                     yonetici
                       ? `<button class="secondary" data-action="cari" data-id="${t.id}">Cari Hesap</button>
                     <button class="secondary" data-action="duzenle" data-id="${t.id}">Düzenle</button>
