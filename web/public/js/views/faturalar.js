@@ -243,7 +243,7 @@
     };
     function tus(e) {
       if (!kok.isConnected) return document.removeEventListener('keydown', tus, true);
-      if (kok.closest('#sakli-sayfalar') || e.target.closest?.('select')) return;
+      if (kok.getRootNode() !== document || e.target.closest?.('select')) return;
       const eslesme = { Escape: 'kapat', ArrowLeft: 'onceki', ArrowRight: 'sonraki', ArrowUp: 'onceki-fatura', ArrowDown: 'sonraki-fatura', '+': 'buyut', '=': 'buyut', '-': 'kucult', '0': 'sigdir', r: 'dondur', R: 'dondur' }[e.key];
       if (!eslesme) return;
       e.preventDefault();
@@ -870,6 +870,7 @@
         document.removeEventListener('keydown', kisayol);
         return;
       }
+      if (form.getRootNode() !== document) return;
       // Goruntuleyici ya da pencere aciksa kisayollar onlarindir
       if (document.querySelector('.fa-gorucu, .modal-backdrop')) return;
       const ctrl = e.ctrlKey || e.metaKey;

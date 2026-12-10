@@ -9,15 +9,33 @@ const metin = ':is(input:not([type]), input[type=text], input[type=search], text
 const icerik = (page) => page.locator('#content:visible');
 const pencere = (page) => page.getByRole('dialog');
 
+async function kimliklerBenzersiz(page) {
+  const tekrarlar = await page.evaluate(() => {
+    const gorulen = new Set();
+    const tekrar = new Set();
+    for (const { id } of document.querySelectorAll('[id]')) {
+      if (!id) continue;
+      if (gorulen.has(id)) tekrar.add(id);
+      gorulen.add(id);
+    }
+    return [...tekrar];
+  });
+  expect(tekrarlar).toEqual([]);
+}
+
 async function git(page, rota) {
   await page.evaluate((r) => { location.hash = r; }, rota);
   await expect(page.locator('#nav a.active')).toHaveAttribute('href', '#' + rota.split('?')[0]);
+  await expect(icerik(page)).not.toBeEmpty();
+  await kimliklerBenzersiz(page);
 }
 
 async function ac(page, eczam, rota) {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#' + rota);
   await expect(page.locator('#nav a.active')).toHaveAttribute('href', '#' + rota);
+  await expect(icerik(page)).not.toBeEmpty();
+  await kimliklerBenzersiz(page);
 }
 
 test('menüdeki bütün sayfalarda arama veya pencere taslağı korunur', async ({ page, eczam }) => {
@@ -31,6 +49,7 @@ test('menüdeki bütün sayfalarda arama veya pencere taslağı korunur', async 
       await page.goto(eczam.base + '/?s1=' + rota + '#' + rota, { waitUntil: 'networkidle' });
       await expect(page.locator('#nav a.active')).toHaveAttribute('href', '#' + rota);
       await expect(icerik(page)).not.toBeEmpty();
+      await kimliklerBenzersiz(page);
       let alan = icerik(page).locator(metin).first();
       let modal = false;
       const yeni = icerik(page).getByRole('button', { name: /^(?:\+\s*)?Yeni\b/i }).first();
@@ -88,6 +107,55 @@ async function arkadaBitir(page, rota, bekleme) {
   await expect(pencere(page)).toHaveCount(0);
   await git(page, rota);
 }
+
+test('saklı fatura listesinin tarih düğmesi belge seçicilerine karışmaz', async ({ page, eczam }) => {
+  await page.route('**/api/faturalar/ozet?*', async (route) => {
+    const cevap = await route.fetch();
+    await route.fulfill({ response: cevap, json: { ...await cevap.json(), aralik_disi: 1 } });
+  });
+  await ac(page, eczam, 'faturalar');
+  const dugme = page.locator('#fa-tarihsiz');
+  await expect(dugme).toBeVisible();
+  const bekleme = await geciktir(page, '**/api/faturalar?*');
+  await page.locator('#fa-durum').selectOption('hata');
+  await bekleme.istek;
+  await git(page, 'destek');
+  await expect(page.locator('#sakli-sayfalar > [data-sakli-sayfa=faturalar]')).toHaveCount(1);
+  expect(await dugme.count()).toBe(0);
+  await git(page, 'faturalar');
+  await expect(dugme).toBeVisible();
+  expect(await bekleme.yanit).toBe(200);
+});
+
+test('fatura kısayolu başka sayfadayken açık taslağı kapatmaz', async ({ page, eczam }) => {
+  await ac(page, eczam, 'faturalar');
+  await page.locator('#fa-xml').setInputFiles(require.resolve('../tests/ornekler/e-fatura-ornek.xml'));
+  const numara = page.locator('#fa-form [name=fatura_no]');
+  await expect(numara).toHaveValue('DEP2026000012345');
+  await numara.fill('S2 taslak');
+  await git(page, 'destek');
+  await page.keyboard.press('Escape');
+  await git(page, 'faturalar');
+  await expect(numara).toHaveValue('S2 taslak');
+});
+
+test('geciken alış fiyatı önerisi Faturalar sayfasını örtmez', async ({ page, eczam }) => {
+  await ac(page, eczam, 'faturalar');
+  await page.locator('#fa-xml').setInputFiles(require.resolve('../tests/ornekler/e-fatura-ornek.xml'));
+  await page.locator('#fa-stok').click();
+  await page.locator('#ef-aktar').click();
+  await expect(page.locator('#ef-aktar')).toHaveCount(0);
+  const bekleme = await geciktir(page, '**/api/mal-kabul', (r) => r.method() === 'GET');
+  await page.locator('#mk-kaydet').click();
+  await bekleme.istek;
+  await git(page, 'faturalar');
+  await expect(page.locator('#fa-liste-kart')).toBeVisible();
+  expect(await bekleme.yanit).toBe(200);
+  await expect(page.locator('#mk-fatura')).toHaveValue('');
+  await expect(pencere(page)).toHaveCount(0);
+  await git(page, 'mal-kabul');
+  await expect(page.getByRole('dialog', { name: 'Alış fiyatı değişen ürünler' })).toBeVisible();
+});
 
 test('rapor: geciken okuma tamamlanır ve sonuç dönünce görünür', async ({ page, eczam }) => {
   const kayit = eczam.veritabani.prepare("SELECT id FROM kullanicilar WHERE kullanici_adi = 'admin'").get();
@@ -149,6 +217,8 @@ test('fotoğraf yüklemesi ve OCR arkada tamamlanır', async ({ page, eczam }) =
     await gorucu.locator('[data-g=dondur]').click();
     await gorucu.getByRole('combobox', { name: 'Başka sayfaya geç' }).selectOption('destek');
     await expect(gorucu).toBeHidden();
+    await kimliklerBenzersiz(page);
+    await page.keyboard.press('Escape');
     await git(page, 'faturalar');
     await expect(gorucu).toHaveAttribute('data-aci', '90');
   } finally {
@@ -199,7 +269,7 @@ test('geciken toplu fiyat penceresi yalnızca İlaçlar sayfasında açılır', 
   await bekleme.istek;
   await git(page, 'destek');
   expect(await bekleme.yanit).toBe(200);
-  await expect(page.locator('#sakli-sayfalar #tf-form')).toHaveCount(1);
+  await expect(page.locator('#tf-form')).toHaveCount(0);
   await expect(pencere(page)).toHaveCount(0);
   await git(page, 'ilaclar');
   await expect(pencere(page).locator('#tf-form')).toBeVisible();
@@ -219,7 +289,7 @@ test('sipariş detayı ve arka plandaki güncelleme başka sayfanın içeriğine
   await detay.istek;
   await git(page, 'destek');
   expect(await detay.yanit).toBe(200);
-  await expect(page.locator('#sakli-sayfalar .modal-backdrop')).toHaveCount(1);
+  await expect(page.locator('.modal-backdrop')).toHaveCount(0);
   await expect(pencere(page)).toHaveCount(0);
   await git(page, 'siparisler');
   const bekleme = await geciktir(page, `**/api/siparisler/${id}/durum`);
@@ -367,9 +437,11 @@ test('açık formdan menüye geçilir ve sorgulu dönüş taslağı silmez', asy
   await alan.fill('S1 bekleyen form');
   await pencere(page).getByRole('combobox', { name: 'Başka sayfaya geç' }).selectOption('destek');
   await expect(page.locator('#nav a.active')).toHaveAttribute('href', '#destek');
+  await kimliklerBenzersiz(page);
   await expect(pencere(page)).toHaveCount(0);
   await page.locator('#nav a[data-key=giderler]').click();
   await expect(alan).toHaveValue('S1 bekleyen form');
+  await kimliklerBenzersiz(page);
   await git(page, 'destek');
   await git(page, 'giderler?filtre=yeni');
   await expect(alan).toHaveValue('S1 bekleyen form');

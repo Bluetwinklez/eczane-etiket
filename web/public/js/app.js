@@ -280,7 +280,7 @@ const VIEW_MAP = {
   emanetler: () => Views.emanetler,
   tedarikciler: () => Views.tedarikciler,
   siparisler: () => Views.siparisler,
-  'mal-kabul': () => Views.malKabul,
+  'mal-kabul': malKabulGorunumu,
   faturalar: () => Views.faturalar,
   'sgk-donem': () => Views.sgkDonem,
   raporlar: () => Views.raporlar,
@@ -327,6 +327,7 @@ const VIEW_MAP = {
 // Yarim isi olmayan sayfa eskisi gibi bastan cizilir (guncel veri gorunur, bellek sismez).
 const SAKLI_SAYFALAR = new Map();
 const SAYFA_KAYITLARI = new WeakMap();
+const BELGEDEN_YENILENEN_SAYFALAR = new Set(['giderler', 'ilaclar', 'mal-kabul', 'sayim', 'siparisler']);
 const SAKLI_SINIR = 6;
 const kabukPencereAc = UI.openModal;
 let aktifSayfa = null;
@@ -356,6 +357,8 @@ function sakliyiSil(key) {
   SAKLI_SAYFALAR.delete(key);
   s.content.remove();
   s.pencereler.forEach((m) => m.remove());
+  s.sakliKok?.host.remove();
+  s.sakliKok = null;
 }
 
 function sakliKutu() {
@@ -398,14 +401,21 @@ function sayfayiBirak(hedef, adres) {
     sayfa.pencereler.forEach((m) => m.remove());
     return true;
   }
-  const kutu = sakliKutu();
+  // Sakli dugumler belge secicilerine karismadan calismayi surdurur.
+  const yuva = document.createElement('div');
+  yuva.dataset.sakliSayfa = sayfa.key;
+  sayfa.sakliKok = yuva.attachShadow({ mode: 'closed' });
+  sakliKutu().appendChild(yuva);
   sayfa.content.replaceWith(sayfa.content.cloneNode(false));
-  // Eski gorunumler alt ogelerini belge uzerinden arayabiliyor.
-  sayfa.content.removeAttribute('id');
-  sayfa.content.dataset.sakliSayfa = sayfa.key;
-  kutu.appendChild(sayfa.content);
   sayfa.pencereler = pencereler;
-  sayfa.pencereler.forEach((m) => kutu.appendChild(m));
+  // Eski yenilemeler kendi sayfalarina ozgu kimlikleri belgeden okur.
+  if (BELGEDEN_YENILENEN_SAYFALAR.has(sayfa.key)) {
+    sayfa.content.removeAttribute('id');
+    yuva.appendChild(sayfa.content);
+  } else {
+    sayfa.sakliKok.appendChild(sayfa.content);
+  }
+  sayfa.sakliKok.append(...pencereler);
   SAKLI_SAYFALAR.set(sayfa.key, sayfa);
   return true;
 }
@@ -453,11 +463,15 @@ function sayfaPenceresiAc(sayfa, html) {
 }
 
 function sayfaPenceresiniBagla(sayfa, modal, menuYeri) {
+  if (sayfa !== aktifSayfa && !sayfa.sakliKok) {
+    modal.remove();
+    return;
+  }
   sayfa.pencereler = sayfa.pencereler.filter((m) => m.isConnected);
   sayfa.pencereler.push(modal);
   if (sayfa !== aktifSayfa) {
     modal.dataset.sayfadaSakla = '';
-    sakliKutu().appendChild(modal);
+    sayfa.sakliKok.appendChild(modal);
   }
   const secim = document.createElement('select');
   secim.dataset.sayfaGecisi = '';
@@ -518,7 +532,17 @@ const SayfaIsleri = {
 };
 
 function sayfaIsleriniIzle() {
-  UI.openModal = (html) => sayfaPenceresiAc(aktifSayfa, html);
+  UI.openModal = (html) => {
+    // Mal kabulun gec gelen fiyat onerisi, o islemin sayfasinda kalir.
+    if (html.includes('id="fo-uygula"') && aktifSayfa?.key !== 'mal-kabul') {
+      const sayfa = SAKLI_SAYFALAR.get('mal-kabul');
+      if (sayfa) return sayfaPenceresiAc(sayfa, html);
+      const modal = kabukPencereAc(html);
+      UI.closeModal(modal);
+      return modal;
+    }
+    return sayfaPenceresiAc(aktifSayfa, html);
+  };
   const asilFetch = window.fetch.bind(window);
   window.fetch = function (girdi, secenek) {
     const sayfa = istekSayfasi || aktifSayfa;
@@ -558,6 +582,19 @@ function sayfaIsleriniIzle() {
   document.addEventListener('change', kirlet, true);
 }
 
+function malKabulGorunumu() {
+  const view = Views.malKabul;
+  if (view === izlenenMalKabul) return view;
+  const render = view.render.bind(view);
+  view.render = (content, ctx) => ctx
+    ? render(content, ctx)
+    : SayfaIsleri.izle(content, () => render(content), true);
+  izlenenMalKabul = view;
+  return view;
+}
+
+let izlenenMalKabul;
+
 async function rotayiRenderEt() {
   // Adres "#sayfa?alan=deger" olabilir (ornek: bildirimden suzgecli liste); sorgu sayfaya ctx.sorgu olarak gecer
   const [hashKey, hashSorgu = ''] = (location.hash || '#anasayfa').slice(1).split('?');
@@ -583,12 +620,13 @@ async function rotayiRenderEt() {
   if (sakli && (!hashSorgu || adres === sakli.adres || sakli.mesgul || taslakVar(sakli))) {
     SAKLI_SAYFALAR.delete(key);
     if (hashSorgu && adres !== sakli.adres) history.replaceState(null, '', sakli.adres);
-    sakli.content.id = 'content';
-    delete sakli.content.dataset.sakliSayfa;
     eskiContent.replaceWith(sakli.content);
+    sakli.content.id = 'content';
     // Pencereler acildiklari sirayla govdeye doner (gizli kutu govdenin sonunda kalir)
     const kutu = document.getElementById('sakli-sayfalar');
     for (const m of sakli.pencereler) if (m.isConnected) document.body.insertBefore(m, kutu);
+    sakli.sakliKok.host.remove();
+    sakli.sakliKok = null;
     sakli.bitti = false;
     sakli.bildir = false;
     aktifSayfa = sakli;
