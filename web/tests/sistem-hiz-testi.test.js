@@ -67,7 +67,9 @@ test('hız kartı rotaları sırayla üçer kez ölçer, eşikleri gösterir ve 
   assert.match(kart.html, /bu tarayıcı vermiyor/);
   assert.match(kart.html, /bilinmiyor/);
   assert.match(kart.html, /&lt;b>12345678901/);
+  assert.doesNotMatch(kart.html, /hafif kipi deneyin/);
   await dugmeler.get('[data-hiz-baslat]').click();
+  assert.match(kart.html, /hafif kipi deneyin/);
   assert.match(kart.html, /class="badge warn">400 ms/);
   assert.match(kart.html, /class="badge danger">1\.800 ms/);
   assert.match(kart.html, /class="badge ok">300 ms/);

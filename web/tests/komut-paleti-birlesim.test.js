@@ -30,3 +30,12 @@ test('palet ve arka perdesi ortak gündüz ve gece değişkenlerini kullanır', 
   assert.match(css, /\.cp-dialog::backdrop\s*\{\s*background:\s*var\(--ez-perde\);/);
   assert.match(css, /\.cp-item\.cp-secili\s*\{\s*background:\s*var\(--ez-surface-2\);[^}]*var\(--ez-accent\)/);
 });
+
+test('palet stilleri çakışma işareti ve sabit renk içermez, sayfa renkleri korunur', () => {
+  const css = oku('public/css/style.css');
+  const palet = css.split('/* ---- Komut paleti (Ctrl+K) ---- */')[1].split('.sifre-kural')[0];
+  assert.doesNotMatch(palet, /^(?:<{7}|={7}|>{7})/m);
+  assert.doesNotMatch(palet, /\.cp-backdrop\b/);
+  assert.doesNotMatch(palet, /#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b|\brgba?\s*\(/i);
+  assert.match(css, /\.badge\.recete-kirmizi\s*\{\s*background:\s*var\(--ez-crit-soft\);\s*color:\s*var\(--ez-crit\);/);
+});

@@ -121,4 +121,28 @@ function denetle(ortam = process.env) {
   return uyarilar;
 }
 
-module.exports = { AYARLAR, denetle };
+const nesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function isletmeAyariniCoz(ham) {
+  const kayitli = require('./ayarJson').nesneOku(ham);
+  const limit = kayitli.kasiyer_indirim_limiti;
+  return {
+    kasiyer_indirim_limiti: Number.isFinite(limit) && limit >= 0 && limit <= 100 ? limit : 10,
+    kor_kapanis: kayitli.kor_kapanis === true
+  };
+}
+
+// Yalnızca taşınabilir, kişisel veri içermeyen veritabanı ayarları.
+const AKTARILABILIR_AYARLAR = Object.freeze({
+  isletme_ayarlari: (v) => nesneMi(v) && Object.keys(v).length === 2 &&
+    typeof v.kor_kapanis === 'boolean' && Number.isFinite(v.kasiyer_indirim_limiti) &&
+    v.kasiyer_indirim_limiti >= 0 && v.kasiyer_indirim_limiti <= 100,
+  yedek_belgeler_dahil: (v) => typeof v === 'boolean'
+});
+
+function aktarimAyarlariGecerliMi(ayarlar) {
+  return nesneMi(ayarlar) && Object.entries(ayarlar).every(([anahtar, deger]) =>
+    Object.hasOwn(AKTARILABILIR_AYARLAR, anahtar) && AKTARILABILIR_AYARLAR[anahtar](deger));
+}
+
+module.exports = { AYARLAR, denetle, AKTARILABILIR_AYARLAR, aktarimAyarlariGecerliMi, isletmeAyariniCoz };

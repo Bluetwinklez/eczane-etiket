@@ -20,7 +20,10 @@ const AnaSayfaView = (() => {
   }
 
   // Ayni isim her zaman ayni tonu alsin (renk siraya degil kisiye bagli)
-  const AVATAR_TONLARI = ['#c6ef4e', '#f4d35e', '#f7a8b8', '#b8a9f2', '#9ad8e0', '#f5b971'];
+  const AVATAR_TONLARI = [
+    'var(--ez-avatar-1)', 'var(--ez-avatar-2)', 'var(--ez-avatar-3)',
+    'var(--ez-avatar-4)', 'var(--ez-avatar-5)', 'var(--ez-avatar-6)'
+  ];
   function avatarTonu(ad) {
     let h = 0;
     for (const c of String(ad)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -235,11 +238,11 @@ const AnaSayfaView = (() => {
   // Hap (kapsul) maskot: referans tasarimdaki karakterin eczane karsiligi
   const MASKOT = `<svg class="maskot" viewBox="0 0 140 120" aria-hidden="true">
     <g transform="rotate(-28 70 70)">
-      <rect x="18" y="42" width="112" height="52" rx="26" fill="#fff" stroke="#10110e" stroke-width="4"/>
-      <path d="M74 42h30a26 26 0 0 1 0 52H74Z" fill="#10110e"/>
-      <circle cx="44" cy="62" r="5" fill="#10110e"/><circle cx="60" cy="62" r="5" fill="#10110e"/>
-      <circle cx="46" cy="60.5" r="1.6" fill="#fff"/><circle cx="62" cy="60.5" r="1.6" fill="#fff"/>
-      <path d="M45 74q7 6 14 0" fill="none" stroke="#10110e" stroke-width="3.5" stroke-linecap="round"/>
+      <rect x="18" y="42" width="112" height="52" rx="26" fill="var(--ez-btn-fg)" stroke="var(--ez-acik-zemin-yazi)" stroke-width="4"/>
+      <path d="M74 42h30a26 26 0 0 1 0 52H74Z" fill="var(--ez-acik-zemin-yazi)"/>
+      <circle cx="44" cy="62" r="5" fill="var(--ez-acik-zemin-yazi)"/><circle cx="60" cy="62" r="5" fill="var(--ez-acik-zemin-yazi)"/>
+      <circle cx="46" cy="60.5" r="1.6" fill="var(--ez-btn-fg)"/><circle cx="62" cy="60.5" r="1.6" fill="var(--ez-btn-fg)"/>
+      <path d="M45 74q7 6 14 0" fill="none" stroke="var(--ez-acik-zemin-yazi)" stroke-width="3.5" stroke-linecap="round"/>
     </g></svg>`;
 
 

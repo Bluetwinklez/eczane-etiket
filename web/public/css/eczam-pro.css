@@ -60,7 +60,7 @@ body {
 }
 
 .mono {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -92,7 +92,7 @@ body {
 }
 
 :root[data-tasarim="cam"] .sidebar-marka h2 {
-  font-family: 'Bricolage Grotesque', 'Manrope', sans-serif !important;
+  font-family: var(--font-baslik) !important;
   font-weight: 800 !important;
   letter-spacing: -0.025em !important;
   color: var(--ez-text) !important;
@@ -132,8 +132,8 @@ body {
   flex-shrink: 0;
 }
 .sb-nokta.yesil { background: var(--ez-dot); }
-.sb-nokta.sari { background: #d97706; }
-.sb-nokta.kirmizi { background: #dc2626; }
+.sb-nokta.sari { background: var(--ez-warn); }
+.sb-nokta.kirmizi { background: var(--ez-crit); }
 .sb-nokta.gri { background: var(--ez-meta); }
 :root[data-kenar="dar"] .sb-durum { display: none; }
 @media (min-width: 901px) {
@@ -197,7 +197,7 @@ body {
   box-shadow: none !important;
 }
 .topbar h1#page-title {
-  font-family: 'Bricolage Grotesque', 'Manrope', sans-serif !important;
+  font-family: var(--font-baslik) !important;
   font-size: 18px !important;
   font-weight: 800 !important;
   letter-spacing: -0.02em !important;
@@ -234,7 +234,7 @@ body {
   white-space: nowrap;
 }
 .ez-kbd {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 700;
   padding: 2px 6px;
@@ -248,8 +248,8 @@ body {
   height: 38px;
   padding: 0 14px !important;
   border-radius: 10px !important;
-  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
-  color: #ffffff !important;
+  background: var(--ez-accent) !important;
+  color: var(--ez-btn-fg) !important;
   border: none !important;
   font-size: 12.8px !important;
   font-weight: 700 !important;
@@ -262,12 +262,12 @@ body {
   text-decoration: none;
 }
 .ez-top-cta .ez-cta-k {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 800;
   padding: 2px 5.5px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--ez-kisayol-overlay);
 }
 
 @media (max-width: 900px) {
@@ -333,7 +333,7 @@ body {
   color: var(--ez-accent-fg);
 }
 .v15-tool .tk {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 .v15-cnt {
@@ -345,15 +345,15 @@ body {
   padding: 0 4px;
   border-radius: 999px;
   background: var(--ez-accent);
-  color: #ffffff;
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  color: var(--ez-btn-fg);
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.v15-cnt.a { background: #92400e; }
+.v15-cnt.a { background: var(--ez-warn-btn); }
 
 /* Board + Sağ Müfettiş 2 Sütun */
 .v15-main {
@@ -377,7 +377,7 @@ body {
     width: min(400px, 92vw); border-radius: 0 !important; overflow-y: auto;
     transform: translateX(105%); visibility: hidden;
     transition: transform 180ms ease, visibility 0s linear 180ms;
-    box-shadow: -12px 0 32px rgba(11, 14, 20, 0.18) !important;
+    box-shadow: var(--ez-shadow-modal) !important;
   }
   .v15-ins.acik { transform: none; visibility: visible; transition: transform 180ms ease; }
   .v15-ins-kapat {
@@ -410,7 +410,7 @@ body {
   flex-wrap: wrap;
 }
 .v15-title {
-  font-family: 'Bricolage Grotesque', 'Manrope', sans-serif;
+  font-family: var(--font-baslik);
   font-size: 24px;
   font-weight: 800;
   letter-spacing: -0.03em;
@@ -426,7 +426,7 @@ body {
 }
 .v15-stats b {
   color: var(--ez-text);
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .v15-filters {
@@ -450,7 +450,7 @@ body {
 .v15-fpill.active {
   background: var(--ez-accent) !important;
   border-color: var(--ez-accent-fg) !important;
-  color: #ffffff !important;
+  color: var(--ez-btn-fg) !important;
 }
 
 /* 3 sütunlu banko tahtası */
@@ -477,13 +477,13 @@ body {
   border-bottom: 1px solid var(--ez-border);
 }
 .v15-cname {
-  font-family: 'Bricolage Grotesque', 'Manrope', sans-serif;
+  font-family: var(--font-baslik);
   font-size: 15.5px;
   font-weight: 700;
   color: var(--ez-text);
 }
 .v15-ccnt {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 700;
   padding: 2px 7px;
@@ -521,7 +521,7 @@ body {
   border: 2px solid var(--ez-accent);
   box-shadow: var(--ez-shadow-sel);
 }
-.v15-card.urgent { border-color: rgba(239, 68, 68, 0.45); }
+.v15-card.urgent { border-color: var(--ez-crit-border); }
 
 .v15-ctop {
   display: flex;
@@ -536,7 +536,7 @@ body {
   min-width: 0;
 }
 .v15-ctype {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 800;
   padding: 2px 5.5px;
@@ -559,8 +559,8 @@ body {
   padding: 0 5px;
   border-radius: 999px;
   background: var(--ez-accent);
-  color: #ffffff;
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  color: var(--ez-btn-fg);
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 800;
   display: flex;
@@ -568,8 +568,8 @@ body {
   justify-content: center;
   flex-shrink: 0;
 }
-.v15-cnum.r { background: #b91c1c; }
-.v15-cnum.g { background: #166534; }
+.v15-cnum.r { background: var(--ez-danger-btn); }
+.v15-cnum.g { background: var(--ez-success-btn); }
 .v15-cdesc {
   font-size: 12px;
   color: var(--ez-muted);
@@ -584,7 +584,7 @@ body {
 }
 .v15-tags { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .v15-tag {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 800;
   padding: 2px 6px;
@@ -595,7 +595,7 @@ body {
 .v15-tag.a { background: var(--ez-warn-soft); color: var(--ez-warn); }
 .v15-tag.r { background: var(--ez-crit-soft); color: var(--ez-crit); }
 .v15-time {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--ez-muted);
   display: inline-flex;
@@ -635,7 +635,7 @@ body {
   gap: 4px;
 }
 .v15-ins-name {
-  font-family: 'Bricolage Grotesque', 'Manrope', sans-serif;
+  font-family: var(--font-baslik);
   font-size: 19px;
   font-weight: 800;
   color: var(--ez-text);
@@ -695,7 +695,7 @@ body {
   font-size: 12px;
   color: var(--ez-muted);
 }
-.v15-pbr b { font-family: 'Cascadia Mono', Consolas, monospace; color: var(--ez-text); }
+.v15-pbr b { font-family: var(--font-mono); color: var(--ez-text); }
 .v15-pbnet {
   display: flex;
   justify-content: space-between;
@@ -705,7 +705,7 @@ body {
   border-top: 1px solid var(--ez-border);
 }
 .v15-pbnet strong {
-  font-family: 'Bricolage Grotesque', 'Manrope', sans-serif;
+  font-family: var(--font-baslik);
   font-size: 28px;
   font-weight: 800;
   color: var(--ez-accent-fg);
@@ -751,7 +751,7 @@ body {
   height: 26px !important;
   padding: 0 8px !important;
   margin: 0 !important;
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px !important;
   font-weight: 700;
   text-align: right;
@@ -760,8 +760,8 @@ body {
 .v15-f12 {
   height: 44px;
   border-radius: 10px !important;
-  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
-  color: #ffffff !important;
+  background: var(--ez-accent) !important;
+  color: var(--ez-btn-fg) !important;
   font-size: 13.5px !important;
   font-weight: 800 !important;
   display: flex;
@@ -806,7 +806,7 @@ body {
   color: var(--ez-muted);
 }
 .v15-fg { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.v15-fg b { color: var(--ez-text); font-family: 'Cascadia Mono', Consolas, monospace; }
+.v15-fg b { color: var(--ez-text); font-family: var(--font-mono); }
 
 
 /* Tahta kartı bir düğmedir (klavyeyle seçilebilir); düğme görünümü sıfırlanır */
@@ -825,11 +825,11 @@ button.v15-card {
 .v15-pbnet-baslik { font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--ez-muted); }
 .v15-eylemler { display: flex; flex-direction: column; gap: 7px; }
 .v15-f12-k {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   padding: 2px 6px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--ez-kisayol-overlay);
 }
 .v15-kritik { color: var(--ez-crit) !important; }
 .v15-kamu, .v15-soguk { display: inline-flex; align-items: center; gap: 6px; }
@@ -956,9 +956,9 @@ main table td {
   box-shadow: var(--ez-shadow-card) !important;
 }
 .login-card button[type="submit"] {
-  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
-  color: #ffffff !important;
-  border-radius: 10px !important;
+  background: var(--ez-accent) !important;
+  color: var(--ez-btn-fg) !important;
+  border-radius: var(--ez-kose-kontrol) !important;
   font-weight: 700 !important;
 }
 
@@ -976,12 +976,12 @@ label.dugme:not(.secondary), a.dugme:not(.secondary) { color: var(--ez-btn-fg) !
 /* Gece modunda içerikteki düz bağlantılar açık mavi (koyu mavi koyu zeminde okunmuyordu) */
 :root[data-theme="dark"] .content a:not([class]) { color: var(--ez-accent-fg); }
 /* Klasik görünüm: koyu menüdeki grup başlıkları */
-:root:not([data-tasarim="cam"]) .nav-grup { color: #a3a3a3 !important; }
+:root:not([data-tasarim="cam"]) .nav-grup { color: color-mix(in srgb, var(--ez-btn-fg) 68%, transparent) !important; }
 
 /* Ana sayfa: satışa ürün ekle (barkod / ad), mini liste, para üstü */
 .v15-hizli { position: relative; display: flex; flex-direction: column; gap: 8px; }
 .v15-hizli input[type="search"] { width: 100%; height: 40px; border-radius: 10px; border: 1px dashed var(--ez-border-strong); background: var(--ez-surface); color: var(--ez-text); padding: 0 12px; font-size: 13px; }
-.v15-urun-sonuc { position: absolute; top: 44px; left: 0; right: 0; z-index: 40; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 10px; background: var(--ez-surface); border: 1px solid var(--ez-border); box-shadow: 0 10px 24px rgba(11, 14, 20, .12); }
+.v15-urun-sonuc { position: absolute; top: 44px; left: 0; right: 0; z-index: 40; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 10px; background: var(--ez-surface); border: 1px solid var(--ez-border); box-shadow: var(--ez-shadow-modal); }
 .v15-urun { display: flex !important; justify-content: space-between; gap: 10px; width: 100%; text-align: left; font-size: 13px; border-radius: 8px !important; }
 .v15-urun-yok { padding: 8px; color: var(--ez-muted); font-size: 12px; }
 .v15-hizli-sepet { padding: 10px 12px; border-radius: 11px; background: var(--ez-surface-2); border: 1px solid var(--ez-border); }
@@ -1004,7 +1004,7 @@ label.dugme:not(.secondary), a.dugme:not(.secondary) { color: var(--ez-btn-fg) !
   display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
   font-size: 12px; color: var(--ez-muted);
 }
-.v15-sgk b { color: var(--ez-text); font-family: 'Cascadia Mono', Consolas, monospace; }
+.v15-sgk b { color: var(--ez-text); font-family: var(--font-mono); }
 .v15-sgk .v15-sgk-baslik { font-weight: 800; color: var(--ez-text); }
 .v15-sgk .v15-sgk-donem { font-weight: 700; color: var(--ez-text-2); }
 .v15-sgk .v15-sgk-not { font-size: 12px; color: var(--ez-muted); font-style: italic; }
@@ -1085,7 +1085,7 @@ label.dugme:not(.secondary), a.dugme:not(.secondary) { color: var(--ez-btn-fg) !
 }
 .v16-bill:hover {
   border-color: var(--ez-accent);
-  color: var(--ez-accent);
+  color: var(--ez-accent-fg);
   background: var(--ez-accent-soft);
 }
 

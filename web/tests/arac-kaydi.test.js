@@ -48,6 +48,7 @@ test('gider ancak aynı kullanıcı onayladığında yazılır ve işlem kaydın
   const eczaci = await girisliIstemci(sunucu.base, 'eczaci');
   const say = () => db.prepare('SELECT COUNT(*) AS adet FROM giderler').get().adet;
   const once = say();
+  const { sonId } = db.prepare('SELECT MAX(id) AS sonId FROM islem_kayitlari').get();
   const ad = 'gider.ekle';
   for (const girdi of [{ kategori: 'kira', tutar: '12' }, { kategori: 'kira', tutar: 12, sube_id: 1 }, []]) {
     assert.equal((await admin.post('/api/asistan/calistir', { ad, girdi })).status, 400);
@@ -64,9 +65,16 @@ test('gider ancak aynı kullanıcı onayladığında yazılır ve işlem kaydın
   const paralel = await Promise.all([admin.post('/api/asistan/onayla', girdi), admin.post('/api/asistan/onayla', girdi)]);
   assert.deepEqual(paralel.map((r) => r.status).sort(), [200, 404]);
   assert.equal(say(), once + 1);
-  const kayit = db.prepare("SELECT detay FROM islem_kayitlari WHERE yol = '/api/asistan/onayla' AND durum_kodu = 200 ORDER BY id DESC LIMIT 1").get();
-  assert.match(kayit.detay, /asistan aracıyla, kullanıcı onayıyla/);
-  assert.doesNotMatch(kayit.detay, new RegExp(data.onayKimligi));
+  const kayitlar = db.prepare(`
+    SELECT yol, durum_kodu, detay FROM islem_kayitlari
+    WHERE id > ? AND yol IN ('/api/asistan/calistir', '/api/asistan/onayla')
+  `).all(sonId);
+  const onaylananlar = kayitlar.filter((kayit) => kayit.yol === '/api/asistan/onayla' && kayit.durum_kodu === 200);
+  assert.equal(onaylananlar.length, 1);
+  assert.deepEqual(JSON.parse(onaylananlar[0].detay), { arac: ad, kaynak: 'asistan aracıyla, kullanıcı onayıyla' });
+  const digerleri = kayitlar.filter((kayit) => !onaylananlar.includes(kayit));
+  assert.equal(digerleri.length, 6);
+  assert.ok(digerleri.every((kayit) => kayit.detay === null));
 });
 
 test('engelli hasta aracı listelenmez, çalıştırılmaz ve sonradan onaylanmaz', () => {

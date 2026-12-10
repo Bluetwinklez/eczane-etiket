@@ -2,6 +2,7 @@ const { sqlKatalogMetni } = require('./aramaMetni');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const { isletmeAyariniCoz } = require('./ayarDenetimi');
 
 const fs = require('node:fs');
 
@@ -10,6 +11,7 @@ if (dbPath !== ':memory:') fs.mkdirSync(path.dirname(dbPath), { recursive: true 
 const baseDb = new DatabaseSync(dbPath);
 const { AsyncLocalStorage } = require('node:async_hooks');
 const dbContext = new AsyncLocalStorage();
+const ayarIstekBaglami = new AsyncLocalStorage();
 const db = new Proxy(baseDb, { get(target, key) {
   const current = dbContext.getStore() || target;
   const value = current[key];
@@ -905,10 +907,50 @@ function ayarOku(anahtar) {
   return row ? row.deger : null;
 }
 
+// Yalnızca güvenli olduğu bilinen alanların değerleri kayda girer.
+const KAYDA_ACIK_AYARLAR = new Map([
+  ['isletme_ayarlari', isletmeAyariniCoz],
+  ['yedek_belgeler_dahil', (v) => v === '1'],
+  ['yonetici_iki_adim_zorunlu', (v) => v === '1'],
+  ['https_yonlendirme', (v) => require('./tls').YONLENDIRME_MODLARI.includes(v) ? v : 'yerel'],
+  ['kvkk_saklama_yili', (v) => /^\d{1,3}$/.test(v) && Number(v) <= 100 ? Number(v) : null],
+  ['donem_kilidi', (v) => require('./zaman').GUN_DENETIMI.test(v) ? v : null]
+]);
+
+// Ayarlar tablosu arka plan işlerinin durumunu da tutar.
+const ISLETIM_DURUMU = /^(?:katalog_(?:seri|geri_yukleniyor)$|son_(?:otomatik_yedek|yedek_dogrulama|yedek_hatasi)$|kamu:medula-(?:hata|son|dun):)/;
+
 function ayarYaz(anahtar, deger) {
-  db.prepare(
+  const yaz = db.prepare(
     'INSERT INTO ayarlar (anahtar, deger) VALUES (?, ?) ON CONFLICT(anahtar) DO UPDATE SET deger = excluded.deger'
-  ).run(anahtar, deger);
+  );
+  const baglam = ayarIstekBaglami.getStore();
+  const req = baglam?.req;
+  if (!req?.user || req.res.writableEnded || ISLETIM_DURUMU.test(anahtar)) {
+    yaz.run(anahtar, deger);
+    return;
+  }
+
+  baglam.ayarYazildi = true;
+  db.exec('SAVEPOINT ayar_yaz');
+  try {
+    const eski = ayarOku(anahtar);
+    yaz.run(anahtar, deger);
+    const yeni = ayarOku(anahtar);
+    const acikDeger = KAYDA_ACIK_AYARLAR.get(anahtar);
+    const detay = acikDeger ? { once: acikDeger(eski), sonra: acikDeger(yeni) } : { degisiklik: 'değiştirildi' };
+    if (eski !== yeni && (!acikDeger || JSON.stringify(detay.once) !== JSON.stringify(detay.sonra))) {
+      db.prepare(`INSERT INTO islem_kayitlari
+        (kullanici_id, kullanici_adi, sube_id, yontem, yol, kaynak, kayit_id, durum_kodu, detay, ip)
+        VALUES (?, ?, ?, ?, ?, 'ayar_degisikligi', ?, 200, ?, ?)`)
+        .run(req.user.id, req.user.kullanici_adi, req.user.sube_id, req.method,
+          req.originalUrl.split('?')[0].slice(0, 300), anahtar, JSON.stringify(detay), req.ip);
+    }
+    db.exec('RELEASE ayar_yaz');
+  } catch (err) {
+    db.exec('ROLLBACK TO ayar_yaz; RELEASE ayar_yaz');
+    throw err;
+  }
 }
 
 function hashPassword(plain, salt = crypto.randomBytes(16).toString('hex')) {
@@ -1738,4 +1780,4 @@ function aktarimIzleriniTemizle() {
 }
 aktarimIzleriniTemizle();
 
-module.exports = { aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
+module.exports = { aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, ayarIstekBaglami, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
