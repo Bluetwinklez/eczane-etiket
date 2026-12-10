@@ -320,7 +320,10 @@ const VIEW_MAP = {
 };
 
 async function rotayiRenderEt() {
-  let key = (location.hash || '#anasayfa').slice(1);
+  // Adres "#sayfa?alan=deger" olabilir (ornek: bildirimden suzgecli liste); sorgu sayfaya ctx.sorgu olarak gecer
+  const [hashKey, hashSorgu = ''] = (location.hash || '#anasayfa').slice(1).split('?');
+  let key = hashKey || 'anasayfa';
+  const sorgu = new URLSearchParams(hashSorgu);
   const navItem = NAV.find((n) => n.key === key);
   if (!navItem || !menuIcinRolUygunMu(navItem)) {
     key = 'anasayfa';
@@ -343,7 +346,7 @@ async function rotayiRenderEt() {
     return;
   }
   try {
-    await view.render(content, { user: CURRENT_USER });
+    await view.render(content, { user: CURRENT_USER, sorgu });
   } catch (err) {
     content.innerHTML = `<div class="empty-state hata">${WebDil.t("Hata:")} ${UI.esc(err.message)}<br /><button type="button" class="secondary" id="sayfa-yeniden">${WebDil.t("Yeniden dene")}</button></div>`;
     // content sayfadan cikmis olabilir (kullanici bu arada baska sayfaya gecti): dugme kendi kutusunda aranir
