@@ -166,4 +166,4 @@ function ekstreAyristir(icerik) {
   return { satirlar: sonuc, atlanan };
 }
 
-module.exports = { ekstreAyristir, sayiCoz, tarihCoz };
+module.exports = { ekstreAyristir, sayiCoz, tarihCoz, satirBol, trFold };

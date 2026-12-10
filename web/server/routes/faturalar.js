@@ -16,6 +16,7 @@ const { onizlemeHazirla } = require('./malKabul');
 const { kontrolListesi, isaretsizSorunlar } = require('../faturaKontrol');
 const { kilitliyseReddet } = require('../donemKilidi');
 const { yerelGun } = require('../zaman');
+const { depoEkstreAyristir, karsilastir } = require('../depoEkstre');
 const { acikFaturalar } = require('./tedarikciler');
 
 const router = express.Router();
@@ -757,6 +758,28 @@ router.get('/:id', (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
   res.json({ ...f, cari: cariDurumu(f), uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [], onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null, qr: Boolean(f.qr_veri), qr_veri: undefined, kalemler: fiyatBilgisiEkle(kalemlerGetir(f.id)) });
+});
+
+// Depo ekstresi ile karsilastirma: depodan gelen cari ekstre (CSV/TXT) secilen tedarikcinin faturalariyla eslestirilir.
+// Ekstrede olup sistemde olmayan (yuklenmemis) faturalar, tutari farkli olanlar ve ekstrede olmayan faturalar listelenir.
+router.post('/ekstre-karsilastir', (req, res) => {
+  const { tedarikci, icerik } = req.body || {};
+  if (typeof tedarikci !== 'string' || !tedarikci.trim() || tedarikci.length > 200) return res.status(400).json({ error: 'Tedarikçiyi seçin' });
+  if (typeof icerik !== 'string' || !icerik.trim()) return res.status(400).json({ error: 'Ekstre dosyası boş' });
+  if (icerik.length > 5000000) return res.status(413).json({ error: 'Ekstre dosyası çok büyük (en fazla 5 MB)' });
+  const r = depoEkstreAyristir(icerik);
+  if (r.hata) return res.status(400).json({ error: r.hata });
+  const tarihler = r.satirlar.map((x) => x.tarih).sort();
+  const gun = (t, n) => new Date(Date.parse(t + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+  const bas = gun(tarihler[0], -3);
+  const bit = gun(tarihler[tarihler.length - 1], 3);
+  const ad = tedarikci.trim();
+  const faturalar = db.prepare(
+    `SELECT id, fatura_no, tarih, toplam, belge_tipi FROM faturalar
+     WHERE sube_id = ? AND COALESCE(NULLIF(tedarikci_ad, ''), '—') = ? AND durum NOT IN ('hata', 'okunuyor')
+       AND COALESCE(tarih, date(olusturma)) BETWEEN ? AND ? ORDER BY COALESCE(tarih, date(olusturma)), id`
+  ).all(req.user.sube_id, ad, bas, bit);
+  res.json({ tedarikci: ad, donem: { bas: tarihler[0], bit: tarihler[tarihler.length - 1] }, atlanan: r.atlanan, satir: r.satirlar.length, ...karsilastir(r.satirlar, faturalar) });
 });
 
 // Fiyat farki faturasini tedarikci cari hesabina "fatura" hareketi olarak isler (mal gelmedigi icin mal kabul yok).

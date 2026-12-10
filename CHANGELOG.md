@@ -5,6 +5,16 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.36]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Depo ekstresi karşılaştırma:** Alış Faturaları'nda yeni "📑 Ekstre karşılaştır" sekmesi var.
+  - Deponun gönderdiği cari ekstre (CSV ya da TXT) seçilen tedarikçinin faturalarıyla karşılaştırılır.
+  - Ekstrede olup sistemde olmayan faturalar (yüklenmemiş olabilir), tutarı farklı olanlar ve sistemde olup ekstrede olmayanlar ayrı listelenir.
+  - Faturalar önce fatura numarasıyla eşleştirilir; bulunamazsa aynı tutar ve en fazla 3 gün tarih farkıyla. Belge numarası olmayan alacak satırları ödeme sayılır.
+  - Türkçe sayı biçimi (1.234,50), "Borç/Alacak" ya da tek "Tutar" sütunu ve Windows'un Türkçe karakter kodlaması okunur.
+
 ## [1.14.35]
 
 - **Etiket programı:** 1366×768 dizüstü ekranlarda "Son Yazdırılanlar" listesi artık görünür.
