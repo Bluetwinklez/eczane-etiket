@@ -53,7 +53,7 @@ test('CSP altında giriş sayfası ve bütün yönetici ekranları çalışır',
     if (process.env.ECZAM_CSP_SCREENSHOT) {
       await page.screenshot({ path: process.env.ECZAM_CSP_SCREENSHOT });
     }
-    await page.evaluate(() => { globalThis.location.hash = '#ilac-karti'; });
+    await page.goto(s.base + '/index.html?kart-betikleri#ilac-karti');
     await page.locator('#kart-liste [data-kart]').filter({ hasText: 'Parol 500mg 20 Tablet' }).click();
     await page.locator('[data-sekme="rehber"]').click();
     const [not] = await Promise.all([
@@ -62,6 +62,8 @@ test('CSP altında giriş sayfası ve bütün yönetici ekranları çalışır',
     ]);
     await not.getByRole('heading', { name: 'Parol 500mg 20 Tablet', exact: true }).waitFor();
     await not.close();
+    await page.locator('[data-sekme="sut"]').click();
+    await page.locator('#kart-sgk .card', { hasText: 'SGK SUT listeleri yüklü değil.' }).waitFor();
     await page.goto(s.base + '/musteri-ekrani.html');
     await page.waitForLoadState('networkidle');
     await page.goto(s.base + '/mobil/');
