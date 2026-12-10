@@ -26,7 +26,10 @@ test('bildirim merkezi: alis faturasi uyarilari', async () => {
       assert.equal(bul('fatura_okunamadi').seviye, 'danger');
       assert.equal(bul('fatura_onay_bekliyor')?.sayi, 2, rol);
       assert.equal(bul('fatura_stoga_alinmadi')?.sayi, 1, rol);
-      for (const k of ['fatura_okunamadi', 'fatura_onay_bekliyor', 'fatura_stoga_alinmadi']) assert.equal(bul(k).link, '#faturalar');
+      // Bildirim, o durumdaki faturalari tarih sinirsiz listeleyen adrese gider
+      assert.equal(bul('fatura_okunamadi').link, '#faturalar?durum=hata');
+      assert.equal(bul('fatura_onay_bekliyor').link, '#faturalar?durum=onay_bekleyen');
+      assert.equal(bul('fatura_stoga_alinmadi').link, '#faturalar?durum=onaylandi');
     }
     const kasiyer = await ogeler('kasiyer');
     assert.equal(kasiyer.some((o) => o.kod.startsWith('fatura_')), false, 'kasiyer fatura uyarisi gormez');
@@ -41,4 +44,23 @@ test('bildirim merkezi: fatura uyarilarinin telefon cevirisi var', () => {
   for (const metin of ['Okunamayan alış faturası', 'Onay bekleyen alış faturası', 'Stoğa alınmamış fatura',
     'Fotoğraf ya da dosya okunamadı; yeniden okutun ya da elle girin', 'Okunan ya da girilen, henüz kontrol edilip onaylanmamış faturalar',
     '2 günden uzun süredir onaylı ama stoğa alınmamış alış faturaları']) assert.ok(dil.includes(`'${metin}':`), metin);
+});
+
+test('fatura listesi: onay_bekleyen suzgeci yalnizca stoga alinmamis okundu/kontrol/bekliyor faturalari verir', async () => {
+  const s = await sunucuBaslat();
+  try {
+    db.prepare('DELETE FROM faturalar').run();
+    const ekle = (durum, no) => db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, fatura_no, tarih) VALUES (1, 'elle', ?, ?, '2025-01-15')").run(durum, no);
+    ekle('okundu', 'A1');
+    ekle('kontrol', 'A2');
+    ekle('bekliyor', 'A3');
+    ekle('hata', 'H1');
+    ekle('onaylandi', 'O1');
+    const admin = await girisliIstemci(s.base, 'admin');
+    const liste = (await admin.get('/api/faturalar?durum=onay_bekleyen&sirala=tarih&yon=artan')).data;
+    assert.deepEqual(liste.map((f) => f.fatura_no).sort(), ['A1', 'A2', 'A3']);
+    assert.equal((await admin.get('/api/faturalar/ozet?durum=onay_bekleyen')).data.adet, 3);
+  } finally {
+    await s.kapat();
+  }
 });

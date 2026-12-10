@@ -156,7 +156,7 @@
       Api.get('/api/satislar?limit=6').catch(() => []),
       Api.get('/api/gorevler?durum=bekliyor').catch(() => []),
       Api.get('/api/nobetler?ay=' + ayStr).catch(() => []),
-      yonetici ? Api.get('/api/faturalar').catch(() => []) : bos([]),
+      yonetici ? Promise.all([Api.get('/api/faturalar?durum=onay_bekleyen&sirala=tarih&yon=artan'), Api.get('/api/faturalar?durum=hata&sirala=tarih&yon=artan')]).catch(() => [[], []]) : bos([[], []]),
       Api.get('/api/hedefler/aktif').catch(() => null),
       yonetici ? Api.get('/api/stok-analizi/ozet').catch(() => null) : bos(null),
       sistemDurumu().catch(() => ({ kamu: null, soguk: null })),
@@ -179,8 +179,9 @@
     const satisListe = Array.isArray(sonSatislar) ? sonSatislar.slice(0, 6) : [];
     const gorevListe = Array.isArray(gorevler) ? gorevler : [];
     const nobetListe = Array.isArray(nobetler) ? nobetler : [];
-    const faturaHam = Array.isArray(faturalar) ? faturalar : faturalar && Array.isArray(faturalar.faturalar) ? faturalar.faturalar : [];
-    const faturaListe = faturaHam.filter((f) => ['bekliyor', 'okundu', 'kontrol'].includes(f.durum));
+    // Onay bekleyen (en eskisi once) ve okunamayan alis faturalari: sunucu suzgeciyle, tarih sinirsiz
+    const [faturaBekleyen, faturaHatali] = Array.isArray(faturalar) && faturalar.length === 2 ? faturalar.map((x) => (Array.isArray(x) ? x : [])) : [[], []];
+    const faturaListe = [...faturaHatali, ...faturaBekleyen];
 
     const bugunIso = `${bugun.getFullYear()}-${String(bugun.getMonth() + 1).padStart(2, '0')}-${String(bugun.getDate()).padStart(2, '0')}`;
     const siradakiNobet = nobetListe.find((n) => n.tarih >= bugunIso);
@@ -240,20 +241,20 @@
           : ''
       });
     });
-    faturaListe.slice(0, 1).forEach((f) => {
-      kartlar.push({
-        id: 'fatura-' + f.id, sutun: 'emanet', altGrup: 'depo',
-        tur: 'FATURA',
-        ad: f.tedarikci_ad || `Fatura #${f.fatura_no || f.id}`,
-        adet: Number(f.kalem_sayisi) || 0,
-        ozet: `${f.fatura_no || '#' + f.id} · onay bekliyor`,
-        etiketler: [['#FATURA', 'b']],
-        zaman: gun(f.tarih),
-        tutar: Number(f.toplam) || 0,
-        altBilgi: `Alış faturası · ${f.fatura_no || f.id}`,
-        href: '#faturalar'
-      });
+    const faturaKarti = (f, hatali) => ({
+      id: 'fatura-' + f.id, sutun: 'emanet', altGrup: 'depo', acil: hatali,
+      tur: 'FATURA',
+      ad: f.tedarikci_ad || `Fatura #${f.fatura_no || f.id}`,
+      adet: Number(f.kalem_sayisi) || 0,
+      ozet: `${f.fatura_no || '#' + f.id} · ${hatali ? 'okunamadı' : 'onay bekliyor'}`,
+      etiketler: [['#FATURA', 'b']],
+      zaman: gun(f.tarih || f.olusturma),
+      tutar: Number(f.toplam) || 0,
+      altBilgi: hatali ? 'Alış faturası okunamadı; yeniden okutun ya da elle girin' : `Alış faturası · ${f.fatura_no || f.id}`,
+      href: hatali ? '#faturalar?durum=hata' : '#faturalar?durum=onay_bekleyen'
     });
+    faturaHatali.slice(0, 2).forEach((f) => kartlar.push(faturaKarti(f, true)));
+    faturaBekleyen.slice(0, 3).forEach((f) => kartlar.push(faturaKarti(f, false)));
     sktListe.slice(0, 1).forEach((x) => {
       kartlar.push({
         id: 'skt-' + x.parti_id, sutun: 'emanet', altGrup: 'depo', acil: true,
@@ -318,7 +319,7 @@
           ${yonetici ? `<div class="v15-csub"><span>Açık emanetler</span><span class="mono">${emanetListe.length}</span></div>
           ${s3a.length ? s3a.map(kartHtml).join('') : bosKart('Açık emanet kaydı yok.', '#emanetler', 'Emanetler →')}
           <div class="v15-csub v15-csub-ara"><span>Fatura &amp; SKT</span><span class="mono">${faturaListe.length + sktListe.length}</span></div>` : ''}
-          ${s3b.length ? s3b.map(kartHtml).join('') : bosKart(yonetici ? 'Onay bekleyen fatura veya yaklaşan SKT yok.' : 'Yaklaşan SKT yok.', yonetici ? '#faturalar' : '#ilaclar', yonetici ? 'Faturalar →' : '')}
+          ${s3b.length ? s3b.map(kartHtml).join('') : bosKart(yonetici ? 'Onay bekleyen fatura veya yaklaşan SKT yok.' : 'Yaklaşan SKT yok.', yonetici ? '#faturalar?durum=onay_bekleyen' : '#ilaclar', yonetici ? 'Faturalar →' : '')}
         </div>`;
     };
 
@@ -382,7 +383,7 @@
           <a class="v15-tool active" href="#anasayfa"><span>Banko tahtası</span></a>
           <a class="v15-tool" href="#satis"><span>Satış <span class="tk">F2</span></span></a>
           <a class="v15-tool" href="#recete-kontrol"><span>Reçete Kontrol <span class="tk">F3</span></span></a>
-          ${yonetici ? `<a class="v15-tool" href="#faturalar">${faturaListe.length ? `<span class="v15-cnt">${faturaListe.length}</span>` : ''}<span>Faturalar <span class="tk">F4</span></span></a>` : ''}
+          ${yonetici ? `<a class="v15-tool" href="#faturalar${faturaListe.length ? '?durum=onay_bekleyen' : ''}">${faturaListe.length ? `<span class="v15-cnt">${faturaListe.length}</span>` : ''}<span>Faturalar <span class="tk">F4</span></span></a>` : ''}
           ${yonetici ? `<a class="v15-tool" href="#emanetler">${emanetListe.length ? `<span class="v15-cnt a">${emanetListe.length}</span>` : ''}<span>Emanet</span></a>` : ''}
           <a class="v15-tool" href="#veresiye"><span>Veresiye <span class="tk">F6</span></span></a>
           ${yonetici ? '<a class="v15-tool" href="#mal-kabul"><span>Mal Kabul</span></a><a class="v15-tool" href="#its"><span>İTS Defteri</span></a>' : ''}

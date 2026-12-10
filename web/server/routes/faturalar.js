@@ -357,6 +357,8 @@ router.post('/xml', express.raw({ type: () => true, limit: '20mb' }), (req, res)
 const DURUM_SUZGECI = {
   okunuyor: "durum = 'okunuyor'",
   kontrol: "durum IN ('kontrol', 'bekliyor')",
+  // Onay bekleyen (okundu / kontrol / bekliyor, stoga alinmamis): ana sayfa ve bildirim merkezi bu suzgeci kullanir
+  onay_bekleyen: "durum IN ('okundu', 'kontrol', 'bekliyor') AND mal_kabul_id IS NULL",
   hata: "durum = 'hata'",
   okundu: "durum = 'okundu'",
   onaylandi: "durum = 'onaylandi' AND mal_kabul_id IS NULL",

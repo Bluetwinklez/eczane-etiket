@@ -205,7 +205,7 @@ function bildirimOgeleri(user) {
       aciklama: 'Fotoğraf ya da dosya okunamadı; yeniden okutun ya da elle girin',
       sayi: sayi("SELECT COUNT(*) AS c FROM faturalar WHERE sube_id = ? AND durum = 'hata'", sube),
       seviye: 'danger',
-      link: '#faturalar'
+      link: '#faturalar?durum=hata'
     });
     ekle({
       kod: 'fatura_onay_bekliyor',
@@ -213,7 +213,7 @@ function bildirimOgeleri(user) {
       aciklama: 'Okunan ya da girilen, henüz kontrol edilip onaylanmamış faturalar',
       sayi: sayi("SELECT COUNT(*) AS c FROM faturalar WHERE sube_id = ? AND durum IN ('okundu', 'kontrol', 'bekliyor') AND mal_kabul_id IS NULL", sube),
       seviye: 'warn',
-      link: '#faturalar'
+      link: '#faturalar?durum=onay_bekleyen'
     });
     ekle({
       kod: 'fatura_stoga_alinmadi',
@@ -224,7 +224,7 @@ function bildirimOgeleri(user) {
         sube
       ),
       seviye: 'warn',
-      link: '#faturalar'
+      link: '#faturalar?durum=onaylandi'
     });
     // Vadesi gecmis veya 7 gun icinde dolacak tedarikci faturalari
     const sinir = yerelGun(7);

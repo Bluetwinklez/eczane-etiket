@@ -263,7 +263,7 @@
     <a href="#sistem">Sistem Durumu → Yapay Zeka Bağlantısı</a> bölümüne Claude API anahtarını girmeli. O zamana kadar faturayı açıp satırları elle girebilirsiniz.</div>`);
 
   const SIRALI = [['tarih', 'Tarih'], ['tedarikci', 'Tedarikçi'], ['fatura_no', 'Fatura no'], ['kalem', 'Kalem', 'num'], ['kdv_haric', 'KDV hariç', 'num'], ['kdv', 'KDV', 'num'], ['toplam', 'Toplam', 'num'], ['durum', 'Durum']];
-  const DURUM_SECENEK = [['', 'Tüm durumlar'], ['kontrol', 'Kontrol edilecek'], ['okunuyor', 'Okunuyor'], ['hata', 'Okunamadı'], ['okundu', 'Okundu'], ['onaylandi', 'Onaylandı (stoğa alınmadı)'], ['stokta', 'Stoğa alındı']];
+  const DURUM_SECENEK = [['', 'Tüm durumlar'], ['onay_bekleyen', 'Onay bekleyen (hepsi)'], ['kontrol', 'Kontrol edilecek'], ['okunuyor', 'Okunuyor'], ['hata', 'Okunamadı'], ['okundu', 'Okundu'], ['onaylandi', 'Onaylandı (stoğa alınmadı)'], ['stokta', 'Stoğa alındı']];
   // Faturada yazan vade: stoga alinmamis ve vadesi gecmis faturada uyari (stoktakinin odemesi cari hesapta izlenir)
   const vadeYazisi = (x) => {
     if (!x.vade_tarihi) return '';
@@ -999,6 +999,16 @@
       // Menuden yeniden gelindiginde (yeni icerik alani) liste acilir
       if (container !== view.kok) view.acik = null;
       if (ctx?.user) view.kullanici = ctx.user;
+      // "#faturalar?durum=hata" gibi adresle gelindiyse (bildirim, ana sayfa): o durumdaki BUTUN faturalar listelenir,
+      // tarih araligi bos birakilir; yoksa bu aydan eski onay bekleyen fatura gorunmezdi
+      const durumSorgu = ctx?.sorgu?.get?.('durum');
+      if (durumSorgu && DURUM_SECENEK.some(([k]) => k === durumSorgu)) {
+        view.filtre = { bas: '', bit: '', q: '', durum: durumSorgu };
+        view.sekme = 'liste';
+        view.acik = null;
+        // Suzgec bir kez uygulanir; sayfa yeniden cizilince eczacinin sectigi suzgec ezilmesin
+        history.replaceState(null, '', '#faturalar');
+      }
       view.kok = container;
       if (view.acik) return ayrintiCiz(container, view);
       container.innerHTML = `<div class="toolbar" style="margin-bottom:12px">${[

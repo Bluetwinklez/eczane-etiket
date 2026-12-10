@@ -5,6 +5,16 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.31]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Ana sayfada alış faturası kartları:**
+  - Onay bekleyen faturalardan en eski 3'ü ve okunamayan faturalardan 2'si kart olarak görünür. Eskiden yalnızca bir tane görünüyordu, okunamayanlar hiç görünmüyordu.
+  - Sayılar artık bütün faturalardan hesaplanır; eskiden son 500 faturaya bakılıyordu.
+- **Doğrudan süzülmüş listeye gitme:** Ana sayfadaki "Faturalar" bağlantısı ve bildirim merkezindeki fatura uyarıları, Alış Faturaları sayfasını o durumdaki bütün faturalarla açar. Bu aydan eski bir fatura artık gizli kalmaz; eskiden sayfa yalnızca bu ayı gösteriyordu.
+- **Yeni durum seçeneği:** Alış Faturaları sayfasında "Onay bekleyen (hepsi)".
+
 ## [1.14.30]
 
 Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
