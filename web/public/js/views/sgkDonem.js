@@ -8,7 +8,7 @@
       const donem = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit' }).format(new Date());
       container.innerHTML = `<div class="card">
         <label for="sgk-ay">${t('Dönem')}</label>
-        <input id="sgk-ay" type="month" value="${donem}" max="${donem}">
+        <input id="sgk-ay" class="ay-secici" type="month" value="${donem}" max="${donem}">
         <div id="sgk-icerik"></div>
       </div>`;
       const ay = container.querySelector('#sgk-ay');
@@ -27,7 +27,7 @@
           ];
           const alanlar = [['unvan', 'Alıcı unvanı'], ['kimlik', 'Alıcı VKN'], ['adres', 'Adres'], ['ilce', 'İlçe'], ['il', 'İl'], ['kdv', 'Uygulanacak KDV oranı (%)']];
           icerik.innerHTML = `
-            <p><span class="badge ${kapali ? 'ok' : v.uyarilar.length ? 'warn' : 'info'}">${t(durumlar[v.durum])}</span></p>
+            <p><span class="badge sgk-durum ${kapali ? 'ok' : v.uyarilar.length ? 'warn' : 'muted'}">${t(durumlar[v.durum])}</span></p>
             <div class="form-grid">${sutunlar.map(([etiket, deger]) => `<div><small>${t(etiket)}</small><div><b>${UI.esc(deger)}</b></div></div>`).join('')}</div>
             <p><a class="hap-link" href="${url}/icmal?format=pdf">${t('İcmal indir (PDF)')}</a>
               <a class="hap-link" href="${url}/icmal?format=csv">${t('İcmal indir (CSV)')}</a>

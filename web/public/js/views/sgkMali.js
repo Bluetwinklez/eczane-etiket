@@ -4,7 +4,7 @@
     async render(container) {
       const ay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit' }).format(new Date());
       container.innerHTML = `<div class="card"><label for="sgk-mali-ay">${t('Dönem')}</label>
-        <input type="month" id="sgk-mali-ay" value="${ay}" max="${ay}">
+        <input type="month" id="sgk-mali-ay" class="ay-secici" value="${ay}" max="${ay}">
         <div id="sgk-mali-icerik"></div></div>`;
       const alan = container.querySelector('#sgk-mali-icerik');
       const secim = container.querySelector('#sgk-mali-ay');
