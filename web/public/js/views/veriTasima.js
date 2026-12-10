@@ -18,6 +18,24 @@
       .map((a) => `<option value="${a}" ${secili === a ? 'selected' : ''}>${UI.esc(ALAN_ADI[a] || a)}</option>`)
       .join('')}`;
 
+  function sayiyaEk(n) {
+    const abs = Math.abs(Number(n));
+    const son = abs % 10;
+    const sonIki = abs % 100;
+    if (son === 0) {
+      if (sonIki === 0) return "'ü";
+      if (sonIki === 20 || sonIki === 50) return "'si";
+      if (sonIki === 40 || sonIki === 60 || sonIki === 90) return "'ı";
+      if (sonIki === 70 || sonIki === 80) return "'i";
+      return "'u";
+    }
+    if (son === 1 || son === 5 || son === 8) return "'i";
+    if (son === 2 || son === 7) return "'si";
+    if (son === 3 || son === 4) return "'ü";
+    if (son === 6) return "'sı";
+    return "'u";
+  }
+
   function tabloKarti(t) {
     const tur = t.secilen_tur || t.tur;
     const es = t.secilen_eslestirme || t.eslestirme;
@@ -26,13 +44,17 @@
         <b style="flex:1 1 260px">${UI.esc(t.kaynak)} <span class="form-ipucu">· ${t.satir_sayisi.toLocaleString('tr-TR')} satır</span></b>
         <select data-tur style="width:auto">${Object.entries(TUR).map(([k, e]) => `<option value="${k}" ${tur === k ? 'selected' : ''}>${e}</option>`).join('')}</select>
       </div>
+      ${t.kesme_uyarisi ? `<div class="form-ipucu" style="color:var(--warning)">⚠ ${UI.esc(t.kesme_uyarisi)}</div>` : ''}
       ${
         tur === 'atla'
           ? '<p class="form-ipucu">Bu tablo aktarılmayacak.</p>'
-          : `<div class="tablo-kaydir" style="margin-top:8px"><table class="vt-tablo"><thead><tr>${t.basliklar
+          : `<div class="form-ipucu" data-onizleme-uyari hidden style="color:var(--warning);background:var(--warning-soft);padding:6px 10px;border-radius:var(--radius-sm);margin-top:8px"></div>
+            <div class="tablo-kaydir" style="margin-top:8px"><table class="vt-tablo"><thead><tr>${t.basliklar
               .map((b, i) => `<th><div class="form-ipucu" style="font-weight:600">${UI.esc(b)}</div><select data-kolon="${i}" class="${es[i] ? 'vt-esli' : ''}">${alanSecenek(tur, es[i])}</select></th>`)
               .join('')}</tr></thead>
-            <tbody>${t.ornek.map((s) => `<tr>${s.map((h) => `<td>${UI.esc(h === null ? '' : String(h).slice(0, 40))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+            <tbody>${t.ornek
+              .map((s, si) => `<tr data-satir="${si + 2}">${s.map((h, hi) => `<td data-kolon-hucre="${hi}">${UI.esc(h === null ? '' : String(h).slice(0, 40))}</td>`).join('')}</tr>`)
+              .join('')}</tbody></table></div>
             <div class="toolbar" style="margin:6px 0">
               <div class="form-ipucu" data-onizleme></div>
               <div class="spacer"></div>
@@ -44,13 +66,63 @@
   }
 
   async function onizle(container, t) {
-    const kutu = container.querySelector(`[data-tablo="${t.id}"] [data-onizleme]`);
+    const kart = container.querySelector(`[data-tablo="${t.id}"]`);
+    const kutu = kart && kart.querySelector('[data-onizleme]');
+    const uyariKutu = kart && kart.querySelector('[data-onizleme-uyari]');
     const tur = t.secilen_tur || t.tur;
     if (!kutu || tur === 'atla') return;
     kutu.textContent = 'Hesaplanıyor…';
+    if (uyariKutu) {
+      uyariKutu.hidden = true;
+      uyariKutu.innerHTML = '';
+    }
+    kart.querySelectorAll('tbody tr[data-satir]').forEach((tr) => {
+      tr.style.background = '';
+      tr.removeAttribute('title');
+      tr.querySelectorAll('td[data-kolon-hucre]').forEach((td) => {
+        td.style.color = '';
+        td.style.fontWeight = '';
+        td.removeAttribute('title');
+      });
+    });
+    const es = t.secilen_eslestirme || t.eslestirme;
     try {
-      const r = await Api.post('/api/veri-tasima/onizle', { token: durum.token, id: t.id, tur, eslestirme: t.secilen_eslestirme || t.eslestirme, ...secenekler(container) });
+      const r = await Api.post('/api/veri-tasima/onizle', { token: durum.token, id: t.id, tur, eslestirme: es, ...secenekler(container) });
       kutu.innerHTML = `Aktarılınca: <b>${r.eklendi.toLocaleString('tr-TR')}</b> yeni kayıt, <b>${r.guncellendi.toLocaleString('tr-TR')}</b> mevcut kayıtla eşleşir${r.atlandi ? `, ${r.atlandi} satır atlanır (boş / tekrar)` : ''}.`;
+      const uyarilar = Array.isArray(r.uyarilar) ? r.uyarilar : [];
+      if (uyariKutu && r.onizleme_uyarili_satir > 0) {
+        const ozetMetin = `${r.onizleme_incelenen.toLocaleString('tr-TR')} satırdan ${r.onizleme_uyarili_satir.toLocaleString('tr-TR')}${sayiyaEk(r.onizleme_uyarili_satir)} uyarılı`;
+        const ilkler = uyarilar
+          .slice(0, 5)
+          .map((u) => `Satır ${u.satir} (${UI.esc(ALAN_ADI[u.alan] || u.alan)}): "${UI.esc(String(u.ham || '').slice(0, 30))}" — ${UI.esc(u.neden)}`)
+          .join('<br>');
+        const kalan = uyarilar.length > 5 ? `<br>… ve ${(uyarilar.length - 5).toLocaleString('tr-TR')} uyarı daha` : '';
+        uyariKutu.innerHTML = `<b>⚠ ${ozetMetin}</b>${ilkler ? `<div style="margin-top:4px">${ilkler}${kalan}</div>` : ''}`;
+        uyariKutu.hidden = false;
+      }
+      // Ornek tablodaki uyarili satirlari ve ilgili hucreleri isaretle
+      const alanKolon = {};
+      for (const [ci, alan] of Object.entries(es || {})) if (alan) alanKolon[alan] = ci;
+      const satirUyarilari = new Map();
+      for (const u of uyarilar) {
+        if (!satirUyarilari.has(u.satir)) satirUyarilari.set(u.satir, []);
+        satirUyarilari.get(u.satir).push(u);
+      }
+      for (const [satirNo, liste] of satirUyarilari) {
+        const tr = kart.querySelector(`tbody tr[data-satir="${satirNo}"]`);
+        if (!tr) continue;
+        tr.style.background = 'var(--warning-soft)';
+        tr.title = liste.map((u) => `${ALAN_ADI[u.alan] || u.alan}: ${u.neden}`).join(' | ');
+        for (const u of liste) {
+          const ci = alanKolon[u.alan];
+          const td = ci !== undefined ? tr.querySelector(`td[data-kolon-hucre="${ci}"]`) : null;
+          if (td) {
+            td.style.color = 'var(--warning)';
+            td.style.fontWeight = '600';
+            td.title = u.neden;
+          }
+        }
+      }
     } catch (err) {
       kutu.innerHTML = `<span style="color:var(--danger)">${UI.esc(err.message)}</span>`;
     }
@@ -194,7 +266,7 @@
           bekleyenAktarim = null;
           sessionStorage.removeItem(AKTARIM_ANAHTARI);
           dosya.disabled = false;
-          sonucGoster(r.sonuclar, r.durum, r.duzenleme);
+          sonucGoster(r.sonuclar, r.durum, r.duzenleme, is.id);
           durum = { ...durum, tablolar: [], uyarilar: [], token: null };
           ciz(container);
           return;
@@ -304,20 +376,25 @@
       });
   }
 
-  function sonucGoster(sonuclar, durum, duzenleme) {
+  function sonucGoster(sonuclar, durum, duzenleme, isId) {
     const baslik = durum === 'kesildi' ? 'Aktarım kesildi' : sonuclar.some((s) => s.hata) ? 'Aktarım hatalarla tamamlandı' : 'Aktarım tamamlandı';
     const m = UI.openModal(`<h3 class="modal-genis">${baslik}</h3>
       ${durum === 'kesildi' ? '<p>Tablo sonuçlarını ve kaydedilen verileri kontrol edin.</p>' : ''}
       <div class="tablo-kaydir"><table><thead><tr><th>Tablo</th><th>Tür</th><th class="num">Yeni</th><th class="num">Güncellenen</th><th class="num">Atlanan</th><th>Ek</th></tr></thead><tbody>
       ${sonuclar
-        .map(
-          (s) => `<tr><td>${UI.esc(s.kaynak)}</td><td>${TUR[s.tur]}</td>${
+        .map((s, idx) => {
+          const hataSayisi = s.hata_sayisi ?? s.hatalar?.length ?? 0;
+          const indirBaglanti =
+            hataSayisi && isId
+              ? `<br><a href="/api/veri-tasima/aktarim/${encodeURIComponent(isId)}/hatalar.csv?tablo=${idx}" download="aktarim-hatalari.csv">Tümünü indir (${hataSayisi.toLocaleString('tr-TR')} hata kaydı, CSV)</a>`
+              : '';
+          return `<tr><td>${UI.esc(s.kaynak)}</td><td>${TUR[s.tur]}</td>${
             s.hata
               ? `<td colspan="4" style="color:var(--danger)">${UI.esc(s.hata)}</td>`
               : `<td class="num">${s.eklendi}</td><td class="num">${s.guncellendi}</td><td class="num">${s.atlandi}</td>
-                <td>${s.stok_girisi ? `Stok farkı (net): ${s.stok_girisi > 0 ? '+' : ''}${s.stok_girisi} adet` : ''}${s.bakiye_aktarilan ? `Devir bakiyesi: ${UI.tl(s.bakiye_aktarilan)}` : ''}${s.hatalar && s.hatalar.length ? `<br><small style="color:var(--warning)">${s.hatalar.slice(0, 5).map(UI.esc).join('<br>')}</small>` : ''}</td>`
-          }</tr>`
-        )
+                <td>${s.stok_girisi ? `Stok farkı (net): ${s.stok_girisi > 0 ? '+' : ''}${s.stok_girisi} adet` : ''}${s.bakiye_aktarilan ? `Devir bakiyesi: ${UI.tl(s.bakiye_aktarilan)}` : ''}${s.kesme_uyarisi ? `<br><small style="color:var(--warning)">⚠ ${UI.esc(s.kesme_uyarisi)}</small>` : ''}${hataSayisi ? `<br><small style="color:var(--warning)">${(s.hatalar || []).slice(0, 5).map(UI.esc).join('<br>')}</small>${indirBaglanti}` : ''}</td>`
+          }</tr>`;
+        })
         .join('')}</tbody></table></div>
       ${
         duzenleme
