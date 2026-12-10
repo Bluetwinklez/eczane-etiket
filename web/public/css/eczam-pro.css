@@ -1170,6 +1170,21 @@ label.dugme:not(.secondary), a.dugme:not(.secondary) { color: #ffffff !important
   font-weight: 800;
   color: #0e0e0d;
 }
+.v15-th-veri {
+  display: grid;
+  gap: 6px;
+}
+.v15-th-kalem {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+.v15-th-aclik {
+  background: #0e0e0d;
+  color: #ffffff;
+  border-radius: 3px;
+  padding: 2px 6px;
+}
 .v15-th-slots {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

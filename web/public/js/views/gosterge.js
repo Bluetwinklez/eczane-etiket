@@ -7,6 +7,73 @@
   const ODEME = { nakit: 'Nakit', kredi_karti: 'Kart', sgk: 'SGK', veresiye: 'Veresiye', karma: 'Parçalı' };
   const yoneticiMi = () => CURRENT_USER.rol === 'admin' || CURRENT_USER.rol === 'eczaci';
 
+  const VAKITLER = [
+    ['sabah', 'SABAH', 'sabah'], ['ogle', 'ÖĞLE', 'ogle|oglen'],
+    ['aksam', 'AKŞAM', 'aksam'], ['gece', 'GECE', 'gece|yatmadan once']
+  ];
+  const OLUMSUZ = /\b(?:degil\w*|kacinin\w*|sakin|\w+(?:mayin|meyin|mamali|memeli|maz|mez)(?:iz)?)\b/;
+  const MIKTAR = '1/2|yarim|\\d+(?:[.,]\\d+)?';
+  const BIRIM = 'tablet|kapsul|damla|ml|mg|puf|olcek|sase';
+  const VAKIT = VAKITLER.map(([, , kalip]) => kalip).join('|');
+  const KISA_DOZ = new RegExp(`^\\s*(?:gunde\\s+)?\\d+\\s*[x×*]\\s*(?:${MIKTAR})`);
+  const ORTAK_DOZ = new RegExp(`^\\s*gunde\\s+\\d+\\s+kez\\s+(?:${MIKTAR})`);
+  const KISA_ACLIK = new RegExp(`^(?:\\s*(?:${BIRIM})\\b)?(?:[\\s,/-]+(?:${VAKIT})\\b)*[\\s,/-]+(?:ac|tok)\\b`);
+
+  function etiketOnizlemeHtml(kullanim) {
+    const metin = String(kullanim || '').toLocaleLowerCase('tr-TR').normalize('NFD')
+      .replace(/\p{M}/gu, '').replace(/ı/g, 'i').replace(/\s+/g, ' ').trim();
+    const parcalar = metin.split(/([!?]+|(?<!\d)\.|\.(?!\d))/);
+    const acliklar = new Set();
+    for (let i = 0; i < parcalar.length; i += 2) {
+      const cumle = parcalar[i];
+      const kisa = cumle.match(KISA_DOZ);
+      const kisaAclik = kisa && KISA_ACLIK.test(cumle.slice(kisa[0].length));
+      const ac = /\b(?:ac karna|ac karnina|yemekten once)\b/.test(cumle) || (kisaAclik && /\bac\b/.test(cumle));
+      const tok = /\b(?:tok karna|tok karnina|yemekten sonra|yemekle birlikte)\b/.test(cumle) || (kisaAclik && /\btok\b/.test(cumle));
+      if (ac || tok) {
+        if (OLUMSUZ.test(cumle) || parcalar[i + 1]?.includes('?')) acliklar.add('belirsiz');
+        if (ac) acliklar.add('AÇ KARNINA');
+        if (tok) acliklar.add('TOK KARNINA');
+      }
+    }
+    const aclik = acliklar.size === 1 ? [...acliklar][0] : '—';
+
+    // Vakit belirtilmemişse, günlük sıklığı sabah/akşam gibi kutulara dağıtma.
+    const cizelge = {};
+    if (!OLUMSUZ.test(metin)) {
+      const ilkCumle = parcalar[0];
+      const ortakDoz = ilkCumle.match(KISA_DOZ) || ilkCumle.match(ORTAK_DOZ);
+      const vakitler = VAKITLER.filter(([, , kalip]) => new RegExp(`\\b(?:${kalip})\\b`).test(ilkCumle));
+      if (ortakDoz && vakitler.length && !/\d/.test(ilkCumle.slice(ortakDoz[0].length))) {
+        Object.assign(cizelge, window.KullanimEtiketi.dozCizelgesi(`${ortakDoz[0].replace('gunde', 'günde')} ${vakitler.map(([, ad]) => ad).join(' ')}`));
+      } else {
+        for (const [anahtar, , kalip] of VAKITLER) {
+          const dozlar = [...metin.matchAll(new RegExp(`(?:^|[,;.!?]\\s*)\\s*(?:${kalip})\\s+(${MIKTAR})(?:\\s+(?:${BIRIM}))?\\s*(?=$|[,;!?]|\\.(?!\\d))`, 'g'))];
+          if (dozlar.length === 1) cizelge[anahtar] = /1\/2|yarim/.test(dozlar[0][1]) ? '½' : dozlar[0][1].replace('.', ',');
+        }
+      }
+    }
+
+    return `<div class="v15-th-top"><span>Aç / tok</span><strong class="v15-th-aclik">${aclik}</strong></div>
+      <div class="v15-th-slots" role="group" aria-label="4 vakit doz çizelgesi">
+        ${VAKITLER.map(([anahtar, ad]) => `<div class="v15-th-s"><small>${ad}</small><strong>${esc(cizelge[anahtar] || '—')}</strong></div>`).join('')}
+      </div>`;
+  }
+
+  async function etiketOnizle(onizleme, satisId) {
+    const veri = await Api.get(`/api/satislar/${satisId}/kullanim-etiketleri`).catch(() => null);
+    const kalemler = (veri?.kalemler || []).filter((k) => ['ilac', 'takviye', null, undefined].includes(k.urun_tipi));
+    if (!kalemler.length) return;
+    const kalemSecimi = kalemler.length > 1
+      ? `<label>Satış kalemi<select class="v15-th-kalem">${kalemler.map((k, i) => `<option value="${i}">${esc(k.ilac_adi)}</option>`).join('')}</select></label>`
+      : `<strong>${esc(kalemler[0].ilac_adi)}</strong>`;
+    onizleme.innerHTML = `${kalemSecimi}<div class="v15-th-veri">${etiketOnizlemeHtml(kalemler[0].kullanim)}</div>`;
+    const secim = onizleme.querySelector('.v15-th-kalem');
+    if (secim) secim.addEventListener('change', () => {
+      onizleme.querySelector('.v15-th-veri').innerHTML = etiketOnizlemeHtml(kalemler[Number(secim.value)]?.kullanim);
+    });
+  }
+
   // Ana sayfa kisayollari yalnizca ana sayfa acikken calisir; F5 (sayfayi yenile) hic yakalanmaz.
   const anaSayfadaMi = () => ['', '#', '#anasayfa'].includes(location.hash);
   function kisayolRotasi(tus) {
@@ -369,12 +436,7 @@
           <div class="v15-pbnet"><span class="v15-pbnet-baslik">Tutar</span><strong class="mono">${UI.tl(k.tutar)}</strong></div>
         </div>
         <div class="v15-thermal">
-          <div class="v15-th-top">
-            <span>Doz bilgisi kullanım etiketinde</span>
-          </div>
-          <div class="v15-th-slots" role="group" aria-label="4 vakit doz çizelgesi">
-            ${['SABAH', 'ÖĞLE', 'AKŞAM', 'GECE'].map((ad) => `<div class="v15-th-s"><small>${ad}</small><strong>—</strong></div>`).join('')}
-          </div>
+          ${etiketOnizlemeHtml()}
         </div>
         <button type="button" class="secondary v15-etiket-ac" data-satis="${k.satisId}">Kullanım etiketi <span class="v15-f12-k">F10</span></button>` : ''}
         ${k.iletisim ? `<div class="v15-iletisim">${k.iletisim}</div>` : ''}
@@ -493,6 +555,7 @@
       panel.querySelector('.v15-ins-kapat').addEventListener('click', cekmeceKapat);
       const etiketDugmesi = panel.querySelector('.v15-etiket-ac');
       if (etiketDugmesi) etiketDugmesi.addEventListener('click', () => etiketAc(Number(etiketDugmesi.dataset.satis)));
+      if (seciliSatisId) etiketOnizle(panel.querySelector('.v15-thermal'), seciliSatisId);
     };
     paneliCiz();
     const escDinle = (e) => {

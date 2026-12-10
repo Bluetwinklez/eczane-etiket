@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { runInNewContext } = require('node:vm');
+const KullanimEtiketi = require('../public/js/kullanimEtiketi');
 
 const kaynak = readFileSync(require.resolve('../public/js/views/gosterge.js'), 'utf8');
 
@@ -16,21 +17,31 @@ function oge(dataset = {}) {
       this.value = metin;
       olaylar.input();
     },
-    tikla() { olaylar.click(); }
+    tikla() { olaylar.click(); },
+    degistir() { olaylar.change(); }
   };
 }
 
-async function gostergeyiAc() {
+async function gostergeyiAc(kalemler = []) {
   const kart = oge({ kid: 'satis-1' });
   const kapat = oge();
   const etiket = oge({ satis: '1' });
+  const onizleme = { innerHTML: '' };
+  const dozlar = { innerHTML: '' };
+  const kalemSec = oge();
   const panel = {
     querySelector(secici) {
       if (secici === '.v15-ins-kapat') return kapat;
       if (secici === '.v15-etiket-ac' && this.innerHTML.includes('v15-etiket-ac')) return etiket;
+      if (secici === '.v15-thermal' && this.innerHTML.includes('v15-thermal')) return onizleme;
       return null;
     },
     querySelectorAll: () => []
+  };
+  onizleme.querySelector = (secici) => {
+    if (secici === '.v15-th-veri') return dozlar;
+    if (secici === '.v15-th-kalem' && onizleme.innerHTML.includes('v15-th-kalem')) return kalemSec;
+    return null;
   };
   const alinan = oge();
   const ustu = oge();
@@ -53,18 +64,62 @@ async function gostergeyiAc() {
     querySelectorAll: (secici) => secici === '.v15-card[data-kid]' ? [kart] : []
   };
   const acilanEtiketler = [];
-  const window = { matchMedia: () => ({ matches: false }), KullanimEtiketleriAc: (id) => acilanEtiketler.push(id) };
+  const window = { KullanimEtiketi, matchMedia: () => ({ matches: false }), KullanimEtiketleriAc: (id) => acilanEtiketler.push(id) };
   runInNewContext(kaynak, {
     window,
     CURRENT_USER: { rol: 'kasiyer' },
     document: { getElementById: () => null, addEventListener() {} },
     UI: { esc: String, tarih: () => '', tl: String },
-    Api: { get: async (yol) => yol === '/api/satislar?limit=6' ? [{ id: 1, musteri_adi: 'Işık', toplam_tutar: 127.45 }] : null },
+    Api: { get: async (yol) => ({
+      '/api/satislar?limit=6': [{ id: 1, musteri_adi: 'Işık', toplam_tutar: 127.45 }],
+      '/api/satislar/1/kullanim-etiketleri': { kalemler }
+    })[yol] },
     sessionStorage: { getItem: () => JSON.stringify([{ id: 1, ad: 'Test ürünü', satis_fiyati: 127.45, adet: 1 }]) }
   });
   await window.EczamGosterge.render(container);
-  return { kart, panel, etiket, acilanEtiketler, sepet, alinan, ustu, arama, sutunlar };
+  return { kart, panel, etiket, acilanEtiketler, sepet, alinan, ustu, arama, sutunlar, onizleme, kalemSec, dozlar };
 }
+
+test('gosterge: onizleme secili satis kaleminin kayitli dozunu ve ac/tok bilgisini gosterir', async () => {
+  const { kart, onizleme, kalemSec, dozlar } = await gostergeyiAc([
+    { ilac_adi: 'Deneme A', kullanim: 'Günde 2 kez 1,5 tablet, ÖĞLE - GECE, yemekle birlikte.' },
+    { ilac_adi: 'Deneme B', kullanim: '2x3 tok' },
+    { ilac_adi: 'Deneme C', kullanim: 'Aç karnına kullanmayın.' },
+    { ilac_adi: 'Deneme D', kullanim: null },
+    { ilac_adi: 'Deneme E', kullanim: 'Sabah 1 tablet, akşam 2 tablet, yemekten önce.' },
+    { ilac_adi: 'Deneme F', kullanim: '2x1 sabah akşam. Sabah aç karnına, akşam tok karnına.' },
+    { ilac_adi: 'Deneme G', kullanim: '2x1 aç tok' },
+    { ilac_adi: 'Deneme H', kullanim: '2x1 sabah tok kullanılmamalı.' },
+    { ilac_adi: 'Etiket dışı ürün', urun_tipi: 'kozmetik', kullanim: '1x4 gece tok' }
+  ]);
+  kart.tikla();
+  await new Promise(setImmediate);
+  assert.match(onizleme.innerHTML, /SABAH<\/small><strong>—<\/strong>/);
+  assert.match(onizleme.innerHTML, /ÖĞLE<\/small><strong>1,5<\/strong>/);
+  assert.match(onizleme.innerHTML, /GECE<\/small><strong>1,5<\/strong>/);
+  assert.match(onizleme.innerHTML, /TOK KARNINA/);
+  assert.doesNotMatch(onizleme.innerHTML, /Etiket dışı ürün|data-slot=/);
+  const sec = (i) => { kalemSec.value = i; kalemSec.degistir(); };
+  sec('1');
+  assert.match(dozlar.innerHTML, /TOK KARNINA/);
+  assert.equal((dozlar.innerHTML.match(/<strong>—<\/strong>/g) || []).length, 4);
+  for (const i of ['2', '3']) {
+    sec(i);
+    assert.doesNotMatch(dozlar.innerHTML, /(?:AÇ|TOK) KARNINA/);
+    assert.equal((dozlar.innerHTML.match(/<strong>—<\/strong>/g) || []).length, 4);
+  }
+  sec('4');
+  assert.match(dozlar.innerHTML, /SABAH<\/small><strong>1<\/strong>/);
+  assert.match(dozlar.innerHTML, /AKŞAM<\/small><strong>2<\/strong>/);
+  assert.match(dozlar.innerHTML, /AÇ KARNINA/);
+  sec('5');
+  assert.doesNotMatch(dozlar.innerHTML, /(?:AÇ|TOK) KARNINA/);
+  for (const i of ['6', '7']) {
+    sec(i);
+    assert.doesNotMatch(dozlar.innerHTML, /(?:AÇ|TOK) KARNINA/);
+    assert.equal((dozlar.innerHTML.match(/<strong>—<\/strong>/g) || []).length, 4);
+  }
+});
 
 test('gosterge: satis karti varsayilan doz veya aclik talimati gostermez', async () => {
   const { kart, panel, etiket, acilanEtiketler } = await gostergeyiAc();
