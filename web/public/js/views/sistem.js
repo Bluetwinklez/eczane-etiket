@@ -13,6 +13,159 @@
     return [g && `${g} gün`, s && `${s} sa`, `${d} dk`].filter(Boolean).join(' ');
   }
 
+  const HIZ_ROTA_LISTESI = [
+    ['/api/ilaclar/ozet', '?skt_ornek=1'],
+    ['/api/stok-analizi/ozet', ''],
+    ['/api/bildirim-merkezi', ''],
+    ['/api/musteriler', '?limit=51&offset=0&segmentler=1'],
+    ['/api/satislar', '?limit=6'],
+    ['/api/satislar/panel-ozet', ''],
+    ['/api/recete-kontrol/ozet', ''],
+    ['/api/gorevler', '?durum=bekliyor'],
+    ['/api/faturalar', '?durum=onay_bekleyen&sirala=tarih&yon=artan']
+  ];
+
+  async function hizTestiYap(kart) {
+    const sonuclar = [];
+    for (const [rota, sorgu] of HIZ_ROTA_LISTESI) {
+      const sureler = [];
+      for (let i = 0; i < 3; i++) {
+        if (!kart.isConnected) return null;
+        const baslangic = performance.now();
+        try {
+          const yanit = await fetch(rota + sorgu, { cache: 'no-store' });
+          await yanit.arrayBuffer();
+          if (yanit.ok) sureler.push(performance.now() - baslangic);
+        } catch {
+          // Başarısız örnek sonuç tablosunda görünür.
+        }
+      }
+      sureler.sort((a, b) => a - b);
+      sonuclar.push({ rota, basarili: sureler.length, ortancaMs: sureler.length === 3 ? sureler[1] : null });
+    }
+    return sonuclar;
+  }
+
+  function tarayiciOlc() {
+    return {
+      heapBayt: performance.memory?.usedJSHeapSize ?? null,
+      betikDosyasiSayisi: document.querySelectorAll('script[src]').length,
+      stilDosyasiSayisi: document.querySelectorAll('link[rel~="stylesheet"][href]').length,
+      domOgeSayisi: document.querySelectorAll('*').length
+    };
+  }
+
+  function olcumRaporu(d, hizTesti) {
+    return {
+      hizTesti,
+      sunucu: {
+        calismaSuresiSn: d.calismaSuresiSn,
+        bellek: { rss: d.bellek.rss, heapUsed: d.bellek.heapUsed },
+        veritabaniBoyutu: d.veritabaniBoyutu,
+        rotalar: d.rotalar.slice(0, 10).map(({ rota, yontem, ortalamaSureMs, enUzunSureMs }) =>
+          ({ rota, yontem, ortalamaSureMs, enUzunSureMs })),
+        yavasIstekler: d.yavasIstekler.map(({ rota, yontem, zaman, sureMs, durumKodu }) =>
+          ({ rota, yontem, zamanMs: Date.parse(zaman), sureMs, durumKodu }))
+      },
+      tarayici: tarayiciOlc(),
+      saglik: {
+        sonBasariliYedekMs: d.sonBasariliYedekMs,
+        // Yedek hata metni dosya yolu veya kullanıcı adı içerebilir.
+        sonYedekHatasi: d.sonYedekHatasi ? { zamanMs: d.sonYedekHatasi.zamanMs } : null,
+        bosDiskBayt: d.bosDiskBayt,
+        veritabaniKipi: d.veritabaniKipi,
+        surum: d.surum
+      }
+    };
+  }
+
+  function olcumRaporuIndir(rapor) {
+    const adres = URL.createObjectURL(new Blob([JSON.stringify(rapor, null, 2)], { type: 'application/json' }));
+    const baglanti = document.createElement('a');
+    baglanti.href = adres;
+    baglanti.download = `eczam-hiz-testi-${UI.bugun()}.json`;
+    baglanti.click();
+    setTimeout(() => URL.revokeObjectURL(adres), 1000);
+  }
+
+  function olcumKartiCiz(kart, rapor, hata) {
+    const { hizTesti, sunucu, tarayici, saglik } = rapor;
+    const mb = (bayt) => (bayt / 1024 ** 2).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' MB';
+    const ms = (sure) => sure.toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' ms';
+    const tarih = (zaman) => zaman == null ? 'Yok' : UI.tarih(new Date(zaman).toISOString());
+    const rota = (r) => `<code>${UI.esc(r.yontem + ' ' + r.rota)}</code>`;
+    const tablo = (basliklar, satirlar) => satirlar.length ? `<table>
+      <thead><tr>${basliklar.map((b) => `<th>${b}</th>`).join('')}</tr></thead>
+      <tbody>${satirlar.map((s) => '<tr>' + s.map((v) => `<td>${v}</td>`).join('') + '</tr>').join('')}</tbody>
+    </table>` : '<p class="form-ipucu">Kayıt yok.</p>';
+    const olcumSatiri = (r) => {
+      if (r.ortancaMs === null) return [`<code>${UI.esc(r.rota)}</code>`, `Başarılı istek: ${r.basarili}/3`];
+      const renk = r.ortancaMs > 1000 ? 'danger' : r.ortancaMs > 300 ? 'warn' : 'ok';
+      return [`<code>${UI.esc(r.rota)}</code>`, `<span class="badge ${renk}">${ms(r.ortancaMs)}</span>`];
+    };
+    kart.innerHTML = `
+      <h3>Hız testi ve sağlık</h3>
+      <button type="button" data-hiz-baslat>Hız testini başlat</button>
+      <button type="button" class="secondary" data-hiz-kaydet ${hizTesti.length ? '' : 'disabled'}>Sonucu kaydet</button>
+      <p class="form-ipucu" role="status" data-hiz-durum>${hizTesti.length ? 'Hız testi tamamlandı.' : 'Her rota için üç isteğin ortanca süresi ölçülür.'}</p>
+      ${hizTesti.length ? tablo(['Rota', 'Ortanca süre'], hizTesti.map(olcumSatiri)) : ''}
+      <h4>Sunucu</h4>
+      <table><tbody>
+        <tr><td>Çalışma süresi</td><td>${sureYaz(sunucu.calismaSuresiSn)} ${sunucu.calismaSuresiSn % 60} sn</td></tr>
+        <tr><td>Bellek (RSS / heap)</td><td>${mb(sunucu.bellek.rss)} / ${mb(sunucu.bellek.heapUsed)}</td></tr>
+        <tr><td>Veritabanı boyutu</td><td>${boyutYaz(sunucu.veritabaniBoyutu)}</td></tr>
+      </tbody></table>
+      <h4>Ortalamaya göre en yavaş 10 rota</h4>
+      ${tablo(['Rota', 'Ortalama', 'En uzun'], sunucu.rotalar.map((r) => [rota(r), ms(r.ortalamaSureMs), ms(r.enUzunSureMs)]))}
+      <details>
+        <summary>500 ms’yi geçen son istekler (${sunucu.yavasIstekler.length})</summary>
+        ${tablo(['Rota', 'Zaman', 'Süre', 'HTTP'], sunucu.yavasIstekler.map((r) => [rota(r), tarih(r.zamanMs), ms(r.sureMs), r.durumKodu]))}
+      </details>
+      <h4>Tarayıcı</h4>
+      <table><tbody>
+        <tr><td>Kullanılan bellek</td><td>${tarayici.heapBayt == null ? 'bu tarayıcı vermiyor' : mb(tarayici.heapBayt)}</td></tr>
+        <tr><td>Betik dosyası</td><td>${tarayici.betikDosyasiSayisi}</td></tr>
+        <tr><td>Stil dosyası</td><td>${tarayici.stilDosyasiSayisi}</td></tr>
+        <tr><td>DOM öğesi</td><td data-hiz-dom></td></tr>
+      </tbody></table>
+      <h4>Sağlık</h4>
+      <table><tbody>
+        <tr><td>Son başarılı yedek</td><td>${tarih(saglik.sonBasariliYedekMs)}</td></tr>
+        <tr><td>Son yedek hatası</td><td>${hata ? UI.esc(hata.mesaj) + (hata.zamanMs == null ? '' : ` · ${tarih(hata.zamanMs)}`) : 'Yok'}</td></tr>
+        <tr><td>Veritabanı diskinde boş alan</td><td>${saglik.bosDiskBayt == null ? 'bilinmiyor' : boyutYaz(saglik.bosDiskBayt)}</td></tr>
+        <tr><td>Veritabanı kipi</td><td>${UI.esc(saglik.veritabaniKipi === 'wal' ? 'WAL' : saglik.veritabaniKipi)}</td></tr>
+        <tr><td>Sürüm</td><td>${UI.esc(saglik.surum)}</td></tr>
+      </tbody></table>`;
+    rapor.tarayici.domOgeSayisi = document.querySelectorAll('*').length;
+    kart.querySelector('[data-hiz-dom]').textContent = rapor.tarayici.domOgeSayisi;
+    kart.querySelector('[data-hiz-kaydet]').addEventListener('click', () => olcumRaporuIndir(rapor));
+  }
+
+  async function hizSaglikKarti(kart, hizTesti = []) {
+    const d = await Api.get('/api/sistem/olcum');
+    if (!kart.isConnected) return;
+    olcumKartiCiz(kart, olcumRaporu(d, hizTesti), d.sonYedekHatasi);
+    const baslat = kart.querySelector('[data-hiz-baslat]');
+    const kaydet = kart.querySelector('[data-hiz-kaydet]');
+    const durum = kart.querySelector('[data-hiz-durum]');
+    baslat.addEventListener('click', async () => {
+      baslat.disabled = kaydet.disabled = true;
+      durum.textContent = 'Hız testi çalışıyor…';
+      try {
+        const sonuc = await hizTestiYap(kart);
+        if (sonuc && kart.isConnected) await hizSaglikKarti(kart, sonuc);
+      } catch (err) {
+        if (kart.isConnected) {
+          UI.toast(err.message, 'error');
+          durum.textContent = 'Ölçüm yenilenemedi.';
+        }
+      } finally {
+        baslat.disabled = false;
+        kaydet.disabled = !hizTesti.length;
+      }
+    });
+  }
+
   // Yapay zeka (Eczam Asistan) baglantisi: yonetici Anthropic API anahtarini buraya bir kez yapistirir
   async function aiKartiCiz() {
     const kart = document.getElementById('ai-kart');
@@ -348,6 +501,7 @@
           </tbody></table>
           ${yedekYasi === null || yedekYasi > 26 ? '<p class="form-ipucu">Son 26 saatte otomatik yedek alınmamış. <a href="#yedekleme">Yedekleme</a> sayfasından şimdi yedek alabilirsiniz.</p>' : ''}
         </div>
+        <div class="card" id="hiz-saglik"><h3>Hız testi ve sağlık</h3><p role="status">Ölçümler yükleniyor…</p></div>
         <div class="card" id="https-kart"></div>
         <div class="card" id="iki-adim-politika" hidden>
           <h3>Giriş güvenliği</h3>
@@ -379,6 +533,11 @@
             ${d.tablolar.map((t) => `<tr><td><code>${UI.esc(t.tablo)}</code></td><td class="num">${t.kayit.toLocaleString('tr-TR')}</td></tr>`).join('')}
           </tbody></table>
         </div>`;
+
+      const hizKart = container.querySelector('#hiz-saglik');
+      hizSaglikKarti(hizKart).catch((err) => {
+        if (hizKart.isConnected) hizKart.querySelector('[role="status"]').textContent = err.message;
+      });
 
       Api.get('/api/sistem/https').then((h) => {
         const kart = container.querySelector('#https-kart');
