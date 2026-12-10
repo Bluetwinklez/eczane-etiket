@@ -1,5 +1,6 @@
 // Alis faturalari: telefondan taranan (yapay zekayla okunan) ve e-fatura XML'inden gelen faturalar.
 // Liste -> fatura ayrintisi (sayfa fotograflari + duzenlenebilir kalem tablosu) -> Excel.
+/* global SayfaIsleri */
 (function () {
   const DURUM = {
     bekliyor: ['Elle girilecek', 'warn'],
@@ -79,6 +80,7 @@
   }
 
   let yoklama = null;
+  const izlenenFaturalar = new Set();
   function yoklamayiKur(container, fn) {
     clearTimeout(yoklama);
     yoklama = setTimeout(() => {
@@ -86,12 +88,29 @@
     }, 3000);
   }
 
+  async function ocrSonucunuBekle(container, view, id) {
+    izlenenFaturalar.add(id);
+    try {
+      if (view.acik === id) await view.render(container);
+      let f;
+      do {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        f = await Api.get(`/api/faturalar/${id}`);
+      } while (f.durum === 'okunuyor');
+      if (view.acik === id) await view.render(container);
+      if (f.durum === 'hata') UI.toast(f.hata || 'Fatura okunamadı', 'error');
+      return f.durum !== 'hata';
+    } finally {
+      izlenenFaturalar.delete(id);
+    }
+  }
+
   async function depodanFaturaAc(container, view, yenile) {
     const depolar = await Api.get('/api/tedarikciler');
     if (!container.isConnected) return;
     const t = (v) => UI.esc(WebDil.t(v));
     const admin = view.kullanici?.rol === 'admin';
-    const m = UI.openModal(`<h3>${t('Depodan fatura al')}</h3>
+    const m = SayfaIsleri.pencereAc(view.kok, `<h3>${t('Depodan fatura al')}</h3>
       <form class="form-grid">
         <label>${t('Depo')}<select name="depo" required><option value="">—</option>
           ${depolar.map((d) => `<option value="${d.id}">${UI.esc(d.firma_adi)}</option>`).join('')}</select></label>
@@ -167,8 +186,8 @@
 
   // ---- Fatura goruntuleyici: buyut / kucult / sigdir / dondur, sayfa ve fatura gecisi ----
   // liste: [{ id, baslik, sayfa_sayisi, guncelleme }]; konum: listedeki sira. Esc kapatir, ←/→ sayfa, ↑/↓ fatura.
-  function goruntuleyiciAc(liste, konum, sayfa = 1) {
-    document.querySelector('.fa-gorucu')?.remove();
+  function goruntuleyiciAc(container, liste, konum, sayfa = 1) {
+    document.querySelector('body > .fa-gorucu [data-g=kapat]')?.click();
     const d = { konum, sayfa, olcek: 1, aci: 0 };
     const kok = document.createElement('div');
     kok.className = 'fa-gorucu';
@@ -198,6 +217,7 @@
     // Resim alana sigdirilir; dondurulunce en ve boy yer degistirir, buyutunce kaydirma cubuklari cikar
     // (scale yerine gercek boyut: buyutulen resim ekranin disina kacmaz, kaydirarak gezilir)
     const yerlestir = () => {
+      if (!alan.clientWidth || !alan.clientHeight) return;
       const gw = img.naturalWidth || 600;
       const gh = img.naturalHeight || 800;
       const yan = d.aci % 180 !== 0;
@@ -241,11 +261,13 @@
     const onceki = document.activeElement;
     const kapat = () => {
       document.removeEventListener('keydown', tus, true);
+      window.removeEventListener('resize', boyut);
       kok.remove();
       if (onceki && onceki.isConnected) onceki.focus();
     };
     function tus(e) {
       if (!kok.isConnected) return document.removeEventListener('keydown', tus, true);
+      if (kok.getRootNode() !== document || e.target.closest?.('select')) return;
       const eslesme = { Escape: 'kapat', ArrowLeft: 'onceki', ArrowRight: 'sonraki', ArrowUp: 'onceki-fatura', ArrowDown: 'sonraki-fatura', '+': 'buyut', '=': 'buyut', '-': 'kucult', '0': 'sigdir', r: 'dondur', R: 'dondur' }[e.key];
       if (!eslesme) return;
       e.preventDefault();
@@ -276,6 +298,7 @@
     const boyut = () => (kok.isConnected ? yerlestir() : window.removeEventListener('resize', boyut));
     window.addEventListener('resize', boyut);
     document.body.appendChild(kok);
+    SayfaIsleri.pencereBagla(container, kok, kok.querySelector('.fa-gorucu-ust'));
     cizim();
     kok.querySelector('[data-g=kapat]').focus();
     return kok;
@@ -443,7 +466,7 @@
     container.querySelectorAll('[data-gor]').forEach((b) =>
       b.addEventListener('click', (e) => {
         e.stopPropagation();
-        goruntuleyiciAc(gorucuListesi, gorucuListesi.findIndex((x) => x.id === Number(b.dataset.gor)));
+        goruntuleyiciAc(view.kok || container, gorucuListesi, gorucuListesi.findIndex((x) => x.id === Number(b.dataset.gor)));
       })
     );
     container.querySelectorAll('tr[data-id]').forEach((tr) =>
@@ -490,13 +513,17 @@
         goster(`Gönderiliyor (${sayfalar.length} sayfa)… %0`, 0);
         const r = await ilerlemeliGonder('/api/faturalar', { sayfalar }, (o) => goster(`Gönderiliyor (${sayfalar.length} sayfa)… %${Math.round(o * 100)}`, o));
         view.acik = r.id;
-        view.render(view.kok || container);
+        const kok = view.kok || container;
+        if (r.durum === 'okunuyor') return await ocrSonucunuBekle(kok, view, r.id);
+        await view.render(kok);
       } catch (err) {
         durum.hidden = true;
         UI.toast(/PDF|Invalid|password/i.test(err.name + err.message) && !/gönderil|Sunucu/.test(err.message) ? 'PDF açılamadı (bozuk ya da şifreli olabilir).' : err.message, 'error');
+        return false;
       }
     }
-    container.querySelector('#fa-foto').addEventListener('change', (e) => fotoGonder(e.target.files));
+    const gonder = (dosyalar) => SayfaIsleri.izle(view.kok || container, () => fotoGonder(dosyalar));
+    container.querySelector('#fa-foto').addEventListener('change', (e) => gonder(e.target.files));
     container.querySelector('#fa-elle').addEventListener('click', async () => {
       try {
         const r = await Api.post('/api/faturalar/elle', {});
@@ -521,7 +548,7 @@
       if (!e.dataTransfer?.files?.length) return;
       e.preventDefault();
       birakma.classList.remove('fa-birak');
-      fotoGonder(e.dataTransfer.files);
+      gonder(e.dataTransfer.files);
     });
     container.querySelector('#fa-xml').addEventListener('change', async (e) => {
       const dosya = e.target.files[0];
@@ -790,7 +817,7 @@
     const govde = form.querySelector('#fa-kalemler tbody');
     // Sayfa resmine tiklaninca goruntuleyici acilir (yeni sekme yerine; buyut/dondur ile satirlari karsilastirmak icin)
     container.querySelectorAll('[data-sayfa]').forEach((b) =>
-      b.addEventListener('click', () => goruntuleyiciAc([{ id: f.id, baslik: `${f.tedarikci_ad || 'Fatura'}${f.fatura_no ? ' · ' + f.fatura_no : ''}`, sayfa_sayisi: f.sayfa_sayisi, guncelleme: f.guncelleme }], 0, Number(b.dataset.sayfa))));
+      b.addEventListener('click', () => goruntuleyiciAc(view.kok || container, [{ id: f.id, baslik: `${f.tedarikci_ad || 'Fatura'}${f.fatura_no ? ' · ' + f.fatura_no : ''}`, sayfa_sayisi: f.sayfa_sayisi, guncelleme: f.guncelleme }], 0, Number(b.dataset.sayfa))));
     // Uzerinde calisilan kalem satiri vurgulanir: resimle tabloyu yan yana karsilastirirken satir kaybolmasin
     govde.addEventListener('focusin', (e) => {
       const tr = e.target.closest('tr');
@@ -867,6 +894,7 @@
         document.removeEventListener('keydown', kisayol);
         return;
       }
+      if (form.getRootNode() !== document) return;
       // Goruntuleyici ya da pencere aciksa kisayollar onlarindir
       if (document.querySelector('.fa-gorucu, .modal-backdrop')) return;
       const ctrl = e.ctrlKey || e.metaKey;
@@ -896,9 +924,12 @@
     if (oku)
       oku.addEventListener('click', async () => {
         if (f.kalemler.length && !(await UI.confirmSil('Yeniden okununca elle yaptığınız düzeltmeler kaybolur. Devam edilsin mi?'))) return;
+        const kok = view.kok || container;
         try {
-          await Api.post(`/api/faturalar/${f.id}/yeniden-oku`);
-          ayrintiCiz(container, view);
+          await SayfaIsleri.izle(kok, async () => {
+            await Api.post(`/api/faturalar/${f.id}/yeniden-oku`);
+            return ocrSonucunuBekle(kok, view, f.id);
+          });
         } catch (err) {
           UI.toast(err.message, 'error');
         }
@@ -995,7 +1026,7 @@
         .catch(() => (kontrolKutu.innerHTML = '<span class="form-ipucu">Kontrol listesi yüklenemedi.</span>'));
     }
     if (f.mal_kabul_id) form.querySelectorAll('input, button').forEach((el) => (el.disabled = true));
-    if (f.durum === 'okunuyor') yoklamayiKur(container, () => ayrintiCiz(container, view).catch(() => {}));
+    if (f.durum === 'okunuyor' && !izlenenFaturalar.has(f.id)) yoklamayiKur(container, () => ayrintiCiz(container, view).catch(() => {}));
   }
 
   // ---- Depo karsilastirmasi ----

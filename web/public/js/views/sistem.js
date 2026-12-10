@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 // Sistem durumu (yonetici): surum, calisma suresi, veritabani boyutu, tablo kayit
 // sayilari, son otomatik yedek ve aktif oturumlar.
 (function () {
@@ -414,7 +415,15 @@
       }
       ${b.bagli ? '<div id="ai-toplu" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)"></div>' : ''}
       <p class="form-ipucu" style="margin-top:10px">Asistan çalışanların sorularını ve yanıt için gereken stok/satış özetlerini seçilen sağlayıcıya gönderir; müşteri/hasta kişisel verisi gönderilmez. Kasiyerler kâr ve maliyet rakamlarını göremez.</p>`;
-    if (b.bagli) topluCiz();
+    if (b.bagli) {
+      const kutu = kart.querySelector('#ai-toplu');
+      const container = kart.closest('main');
+      const d = await topluDurumuAl(kutu);
+      if (d) {
+        topluCiz(container, kutu, d);
+        if (d.calisiyor) SayfaIsleri.izle(container, () => topluSonucuBekle(container, kutu));
+      }
+    }
     const saglayiciSec = document.getElementById('ai-saglayici');
     if (saglayiciSec)
       saglayiciSec.addEventListener('change', () => {
@@ -581,18 +590,27 @@
   }
 
   // Urun bilgilerini (kullanim, uyarilar, oneriler) en cok satanlardan baslayarak toplu hazirlama
-  let topluZamanlayici = null;
-  async function topluCiz() {
-    const kutu = document.getElementById('ai-toplu');
-    if (!kutu) return;
-    clearTimeout(topluZamanlayici);
-    let d;
+  async function topluDurumuAl(kutu) {
     try {
-      d = await Api.get('/api/urun-rehberi/toplu/durum');
+      return await Api.get('/api/urun-rehberi/toplu/durum');
     } catch {
       kutu.hidden = true;
-      return;
+      return null;
     }
+  }
+
+  async function topluSonucuBekle(container, kutu) {
+    while (kutu.isConnected) {
+      const d = await topluDurumuAl(kutu);
+      if (!d || !kutu.isConnected) return false;
+      topluCiz(container, kutu, d);
+      if (!d.calisiyor) return !d.hatali && !d.son_hata;
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+    return false;
+  }
+
+  function topluCiz(container, kutu, d) {
     const yuzde = d.toplam ? Math.round(((d.tamamlanan + d.hatali) / d.toplam) * 100) : 0;
     kutu.innerHTML = `<b>Ürün bilgilerini toplu hazırla</b>
       <p class="form-ipucu" style="margin:4px 0 8px">Ürün kartlarındaki "ne işe yarar, nasıl kullanılır, uyarılar, satış önerileri" bölümü, en çok satanlardan başlayarak hazırlanır. Bilgisi eksik ürün: <b>${d.eksik}</b>. Her ürün için sağlayıcıya bir istek gider (ücretlidir).</p>
@@ -604,19 +622,29 @@
              <button id="toplu-basla" ${d.eksik ? '' : 'disabled'}>Hazırlamayı başlat</button></div>
              ${d.bitis ? `<p class="form-ipucu">Son çalışma: ${d.tamamlanan} hazırlandı${d.hatali ? `, ${d.hatali} hata` : ''}${d.son_hata ? ` (son hata: ${UI.esc(d.son_hata)})` : ''}.</p>` : ''}`
       }`;
-    const basla = document.getElementById('toplu-basla');
+    const basla = kutu.querySelector('#toplu-basla');
     if (basla)
       basla.addEventListener('click', async () => {
+        basla.disabled = true;
         try {
-          await Api.post('/api/urun-rehberi/toplu', { adet: Number(document.getElementById('toplu-adet').value) });
-          topluCiz();
+          await SayfaIsleri.izle(container, async () => {
+            await Api.post('/api/urun-rehberi/toplu', { adet: Number(kutu.querySelector('#toplu-adet').value) });
+            return topluSonucuBekle(container, kutu);
+          });
         } catch (err) {
           UI.toast(err.message, 'error');
+        } finally {
+          basla.disabled = false;
         }
       });
-    const durdur = document.getElementById('toplu-durdur');
-    if (durdur) durdur.addEventListener('click', () => Api.post('/api/urun-rehberi/toplu/durdur').then(topluCiz));
-    if (d.calisiyor) topluZamanlayici = setTimeout(() => kutu.isConnected && topluCiz(), 3000);
+    const durdur = kutu.querySelector('#toplu-durdur');
+    if (durdur) durdur.addEventListener('click', async () => {
+      try {
+        await Api.post('/api/urun-rehberi/toplu/durdur');
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
   }
 
   async function aylikRaporAyarlariniCiz(kutu) {

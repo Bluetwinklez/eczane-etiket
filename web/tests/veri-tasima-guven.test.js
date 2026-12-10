@@ -525,9 +525,23 @@ test('geri alma dugmesi cift tikta tek uygulama penceresi acar ve tek istek gond
   const UI = {
     esc: String,
     tarih: String,
-    openModal() {
+    closeModal(modal) { modal.isConnected = false; },
+    toast(mesaj) { throw new Error(mesaj); }
+  };
+  const SayfaIsleri = {
+    taslak() {},
+    istek(sayfa, is) {
+      assert.equal(sayfa, container);
+      return is();
+    },
+    izle(sayfa, is) {
+      return this.istek(sayfa, is);
+    },
+    pencereAc(sayfa) {
+      assert.equal(sayfa, container);
       const olaylar = new Map();
       const modal = {
+        dataset: {},
         isConnected: true,
         parentNode: {},
         addEventListener() {},
@@ -536,9 +550,7 @@ test('geri alma dugmesi cift tikta tek uygulama penceresi acar ve tek istek gond
       };
       pencereler.push(modal);
       return modal;
-    },
-    closeModal(modal) { modal.isConnected = false; },
-    toast(mesaj) { throw new Error(mesaj); }
+    }
   };
   const Api = {
     get: async (url) => url.endsWith('/alanlar')
@@ -551,7 +563,7 @@ test('geri alma dugmesi cift tikta tek uygulama penceresi acar ve tek istek gond
     }
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/js/views/veriTasima.js'), 'utf8'), {
-    Views, UI, Api, sessionStorage: { getItem: () => null },
+    Views, UI, Api, SayfaIsleri, document: { body: {} }, sessionStorage: { getItem: () => null },
     MutationObserver: class { observe() {} disconnect() {} },
     confirm() { assert.fail('Tarayıcı onayı kullanılmamalı'); }
   });
@@ -561,11 +573,13 @@ test('geri alma dugmesi cift tikta tek uygulama penceresi acar ve tek istek gond
   const ikinci = dugme.tikla();
   assert.equal(dugme.disabled, true);
   assert.equal(pencereler.length, 1);
+  assert.equal(pencereler[0].dataset.sayfadaSakla, '');
   const onay = pencereler[0].olaylar.get('[data-action="onay"]');
   onay();
   onay();
   await Promise.all([ilk, ikinci]);
   assert.deepEqual(istekler, ['/api/veri-tasima/aktarimlar/1/geri-al']);
+  assert.equal(pencereler[1].dataset.sayfadaSakla, '');
 });
 
 test('devir borcu olan tedarikci ve mali hareketi geri almada korunur', () => {
