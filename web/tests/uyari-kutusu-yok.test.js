@@ -6,7 +6,7 @@ const { runInNewContext } = require('node:vm');
 
 test('Web panelinde tarayıcı uyarı kutuları çağrılmaz', () => {
   const kok = join(__dirname, '../public/js');
-  const haric = new Set(['api.js', 'giris.js', 'tema-baslangic.js', 'musteri-ekrani.js', 'asistanPenceresi.js']);
+  const haric = new Set(['api.js', 'giris.js', 'tema-baslangic.js', 'musteri-ekrani.js']);
   const cagri = /(?:\b(?:confirm|alert|prompt)|\b(?:window|globalThis)\s*\[\s*['"](?:confirm|alert|prompt)['"]\s*\])\s*(?:\?\.\s*)?\(/g;
   const bulunanlar = [];
   for (const dosya of readdirSync(kok, { recursive: true })) {
