@@ -1,0 +1,104 @@
+#asistan-pencere {
+  position: fixed;
+  right: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 1090;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 8px;
+  max-height: calc(100dvh - max(16px, env(safe-area-inset-bottom)) - 12px);
+  pointer-events: none;
+}
+
+#asistan-pencere > * { pointer-events: auto; }
+
+:root:has(#asistan-panel:not([hidden])) {
+  scroll-padding-bottom: min(100dvh, 65dvh + 72px, 532px);
+}
+
+/* Pencere açıkken sayfanın sonundaki kontroller de panelin üstüne kaydırılabilir. */
+body:has(#asistan-panel:not([hidden])) .app-shell {
+  margin-bottom: min(100dvh, 65dvh + 72px, 532px);
+}
+
+#asistan-ac {
+  flex: 0 0 48px;
+  width: 48px;
+  border-radius: 50%;
+  justify-content: center;
+  padding: 0;
+  box-shadow: var(--ez-shadow-btn);
+}
+
+body:has(#hs-fab:not([hidden])) #asistan-ac { margin-right: 174px; }
+
+#asistan-panel {
+  width: min(390px, 100vw - 32px);
+  height: min(460px, 65dvh);
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: auto;
+  background: var(--ez-surface);
+  color: var(--ez-text);
+  border: 1px solid var(--ez-border-strong);
+  border-radius: var(--ez-kose-pencere);
+  box-shadow: var(--ez-shadow-modal);
+}
+
+.asistan-ust, .asistan-alt { padding: var(--ez-bosluk-3); }
+.asistan-ust {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ez-bosluk-2);
+  border-bottom: 1px solid var(--ez-border);
+}
+
+.asistan-ust h2 { flex: 1 1 auto; margin: 0; font-size: var(--ez-yazi-dugme); color: var(--ez-text); }
+#asistan-kapat { min-width: 40px; justify-content: center; font-size: 1.25rem; }
+#asistan-mesajlar { overflow: auto; padding: var(--ez-bosluk-3); overscroll-behavior: contain; }
+.asistan-mesaj {
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--ez-bosluk-2) var(--ez-bosluk-3);
+  margin-bottom: var(--ez-bosluk-2);
+  border-radius: var(--ez-kose-kart);
+  background: var(--ez-surface-2);
+  overflow-wrap: anywhere;
+}
+
+.asistan-mesaj[data-rol="kullanici"] { margin-inline-start: auto; background: var(--ez-accent-soft); }
+.asistan-mesaj p { margin: 0; white-space: pre-wrap; }
+.asistan-mesaj button { margin-top: var(--ez-bosluk-2); }
+.asistan-alt { border-top: 1px solid var(--ez-border); }
+#asistan-durum { margin: 0; overflow-wrap: anywhere; }
+#asistan-durum:not(:empty), #asistan-palet { margin-bottom: var(--ez-bosluk-2); }
+#asistan-form { display: flex; align-items: flex-end; gap: var(--ez-bosluk-2); }
+#asistan-metin { flex: 1; min-width: 0; resize: none; }
+#asistan-mesajlar:focus-visible { outline-offset: -3px; }
+
+body:has(#ekran-kilidi) #asistan-pencere { display: none; }
+
+@media (max-width: 800px) {
+  #asistan-pencere {
+    inset-inline: 0;
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px);
+    max-height: calc(100dvh - max(12px, env(safe-area-inset-bottom)) - 80px);
+  }
+  body:has(.pos-sepet-cubuk:not([hidden])) #asistan-pencere {
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 134px);
+    max-height: calc(100dvh - max(12px, env(safe-area-inset-bottom)) - 146px);
+  }
+  #asistan-panel { width: 100%; }
+  #asistan-ac { margin-right: 14px; }
+  body:has(#hs-fab:not([hidden])) #asistan-ac { margin-right: 100px; }
+  :root:has(#asistan-panel:not([hidden])) { scroll-padding-bottom: min(100dvh, 65dvh + 214px, 674px); }
+  body:has(#asistan-panel:not([hidden])) .app-shell { margin-bottom: min(100dvh, 65dvh + 214px, 674px); }
+}
+
+@media print {
+  #asistan-pencere { display: none; }
+  body:has(#asistan-panel:not([hidden])) .app-shell { margin-bottom: 0; }
+}

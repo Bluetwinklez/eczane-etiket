@@ -966,6 +966,7 @@ async function init() {
   BildirimMerkezi.baslat();
   TelefonEslesme.baslat(CURRENT_USER);
   SistemAraclari.baslat(CURRENT_USER);
+  window.AsistanPenceresi.baslat(NAV.filter(menuIcinRolUygunMu).map(({ key }) => key));
   rotayiRenderEt();
 }
 

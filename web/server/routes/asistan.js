@@ -8,6 +8,7 @@ const { demoAcikMi } = require('../demo');
 const { baseDb, dbContext } = require('../db');
 const { aracAkisiOlustur } = require('../asistan/aracAkisi');
 const { etiketKuyrugu, etiketKuyruguTemizle } = require('../asistan/aracKaydi');
+const { pencereEtkinMi, pencereyeSor } = require('../asistan/pencere');
 
 const router = express.Router();
 const aracAkislari = new WeakMap();
@@ -92,6 +93,9 @@ function sinirAsildiMi(kullaniciId, simdi = Date.now()) {
 }
 
 router.get('/durum', (req, res) => {
+  if (req.query.pencere === '1') {
+    return res.set('Cache-Control', 'no-store').json({ etkin: pencereEtkinMi(), saglayici: 'anthropic' });
+  }
   res.json({ etkin: asistanEtkinMi(), saglayici: anahtarBilgisi().saglayici });
 });
 
@@ -170,20 +174,32 @@ router.delete('/baglanti', requireRole('admin'), (req, res) => {
 });
 
 router.post('/', async (req, res) => {
-  if (!asistanEtkinMi()) {
+  const pencere = req.body?.pencere === true;
+  res.set('Cache-Control', 'no-store');
+  if (pencere && !pencereEtkinMi()) {
+    return res.status(503).json({ kapali: true });
+  }
+  if (!pencere && !asistanEtkinMi()) {
     return res.status(503).json({ error: 'Yapay zeka asistanı bu sunucuda kapalı. Yönetici web panelinde Sistem → Yapay Zeka Bağlantısı bölümünden bağlamalı.', kapali: true });
   }
   const mesajlar = mesajlariHazirla(req.body && req.body.mesajlar);
   if (!mesajlar) return res.status(400).json({ error: 'Geçerli bir soru gönderin' });
-  const bekle = sinirAsildiMi(req.user.id);
+  const bekle = pencere ? 0 : sinirAsildiMi(req.user.id);
   if (bekle) {
     res.setHeader('Retry-After', String(bekle));
     return res.status(429).json({ error: `Çok fazla soru gönderildi. ${Math.ceil(bekle / 60)} dakika sonra tekrar deneyin.` });
   }
   try {
-    res.json(await asistanaSor({ subeId: req.user.sube_id, rol: req.user.rol, mesajlar, client: req.app.locals.asistanIstemcisi }));
+    const client = req.app.locals.asistanIstemcisi;
+    const cevap = pencere
+      ? await pencereyeSor({ user: req.user, ip: req.ip, mesajlar, client })
+      : await asistanaSor({ subeId: req.user.sube_id, rol: req.user.rol, mesajlar, client });
+    res.json(cevap);
   } catch (err) {
-    const saglayici = anahtarBilgisi().saglayici || 'anthropic';
+    if (pencere && (turu(err, 'AuthenticationError') || turu(err, 'PermissionDeniedError') || turu(err, 'APIConnectionError'))) {
+      return res.status(503).json({ kapali: true });
+    }
+    const saglayici = pencere ? 'anthropic' : anahtarBilgisi().saglayici || 'anthropic';
     if (turu(err, 'AuthenticationError') || turu(err, 'PermissionDeniedError')) {
       return res.status(503).json({ error: 'Yapay zeka anahtarı geçersiz. Yöneticiye bildirin.' });
     }
@@ -191,10 +207,10 @@ router.post('/', async (req, res) => {
     if (turu(err, 'RateLimitError')) return res.status(429).json({ error: 'Yapay zeka şu an yoğun, biraz sonra tekrar deneyin.' });
     if (turu(err, 'APIConnectionError')) return res.status(502).json({ error: 'Yapay zeka servisine bağlanılamadı. İnternet bağlantısını kontrol edin.' });
     if (turu(err, 'APIError')) {
-      console.error('Asistan API hatasi', saglayici, err.status, err.requestID || err.request_id || '', err.message);
+      console.error('Asistan API hatasi', saglayici, err.status, err.requestID || err.request_id || '', pencere ? '' : err.message);
       return res.status(502).json({ error: 'Yapay zeka şu an yanıt veremiyor.' });
     }
-    console.error('Asistan hatasi', err);
+    console.error('Asistan hatasi', pencere ? err.name : err);
     return res.status(500).json({ error: 'Asistan hatası' });
   }
 });

@@ -2,6 +2,19 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Yapay zekâ asistanı": "AI assistant",
+    "Yeni konuşma": "New conversation",
+    "Konuşma mesajları": "Conversation messages",
+    "Mesajınız": "Your message",
+    "Gönder": "Send",
+    "Komut paletini aç (Ctrl+K)": "Open command palette (Ctrl+K)",
+    "Bağlantı kontrol ediliyor…": "Checking connection…",
+    "Asistan yazıyor…": "Assistant is typing…",
+    "Yapay zekâ bağlantısı kurulmamış. Yönetici, Ayarlar'dan Claude anahtarını girebilir.": "The AI connection is unavailable. An administrator can enter the Claude key in Settings.",
+    "Yanıt alınamadı. Biraz sonra tekrar deneyin.": "Could not get a reply. Try again shortly.",
+    "Sayfayı aç": "Open page",
+    "Siz": "You",
+    "Asistan": "Assistant",
     "Canlı depo faturası bağlantısı henüz desteklenmiyor.": "Live supplier invoice connections are not supported yet.",
     "işlem tamamlandı, sayfaya dönünce sonucu görürsünüz": "task finished; open the page to see the result",
     "Yerel yedek şifrelemesi açık": "Local backup encryption is enabled",
