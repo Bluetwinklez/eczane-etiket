@@ -191,7 +191,7 @@
           if (location.protocol !== 'https:' && !['localhost','127.0.0.1'].includes(location.hostname))
             throw new Error('Banko sunucusunu HTTPS veya aynı bilgisayarda localhost üzerinden açın.');
           const {key} = await Api.post('/api/medula-kopru/esle', {});
-          window.prompt('Bu bağlantıyı yalnızca kendi masaüstü programınızdaki Tampermonkey Kodu alanına yapıştırın.', location.origin + '/api/medula-kopru/aktar#' + key);
+          await UI.sor('Bu bağlantıyı yalnızca kendi masaüstü programınızdaki Tampermonkey Kodu alanına yapıştırın.', { varsayilan: location.origin + '/api/medula-kopru/aktar#' + key });
         } catch (err) { UI.toast(err.message, 'error'); }
       };
       container.querySelector('#ro-sonuc').onclick = async (e) => {
@@ -226,17 +226,22 @@
           for (const row of rows) {
             try {
               const s = await Api.get('/api/sgk/ilac/' + row.id + '?tanilar=' + encodeURIComponent(sonuc.tanilar.join(',')));
-              const date = k => s.durum.kaynak_tarihleri?.[k]?.slice(0, 10) || 'yükleme tarihi bilinmiyor';
+              const date = k => s.durum.kaynak_tarihleri?.[k]?.slice(0, 10) || WebDil.t('yükleme tarihi bilinmiyor');
+              const kontrolEdilemedi = WebDil.t('kontrol edilemedi');
+              const eslesmeYok = WebDil.t('eşleşme bulunamadı');
               const lines = [
-                'EK-4/A (' + date('ek4a') + ') ödeme listesi: ' + (!s.durum.ek4a ? 'kontrol edilemedi' : s.ek4a?.aktif ? 'aktif kayıt' : 'aktif kayıt bulunamadı'),
-                'EK-4/D (' + date('ek4d') + ') muafiyet grupları: ' + (!s.durum.ek4d_grup ? 'kontrol edilemedi' : s.muafiyet.map(g => g.baslik + ' · ' + (g.tani_eslesmeleri.join(', ') || 'tanı eşleşmesi doğrulanmadı')).join(', ') || 'eşleşme bulunamadı'),
+                WebDil.t('EK-4/A ({tarih}) ödeme listesi: ', { tarih: date('ek4a') }) +
+                  (!s.durum.ek4a ? kontrolEdilemedi : WebDil.t(s.ek4a?.aktif ? 'aktif kayıt' : 'aktif kayıt bulunamadı')),
+                WebDil.t('EK-4/D ({tarih}) muafiyet grupları: ', { tarih: date('ek4d') }) +
+                  (!s.durum.ek4d_grup ? kontrolEdilemedi : s.muafiyet.map(g => g.baslik + ' · ' + (g.tani_eslesmeleri.join(', ') || WebDil.t('tanı eşleşmesi doğrulanmadı'))).join(', ') || eslesmeYok),
                 ...[['EK-4/E antibiyotik', 'ek4e'], ['EK-4/F rapor', 'ek4f']].map(([title,k]) =>
-                  title + ' (' + date(k) + '): ' + (!s.durum[k] ? 'kontrol edilemedi' : s[k].map(rule => [rule.no, rule.baslik, rule.metin].filter(Boolean).join(' ')).join(' · ') || 'eşleşme bulunamadı'))
+                  WebDil.t(title) + ' (' + date(k) + '): ' + (!s.durum[k] ? kontrolEdilemedi : s[k].map(rule => [rule.no, rule.baslik, rule.metin].filter(Boolean).join(' ')).join(' · ') || eslesmeYok))
               ];
-              notes.push([row.ad, 'SUT veri yükleme: ' + (s.durum.yuklenme || 'bilinmiyor'), ...lines].join('\n'));
-            } catch { notes.push(row.ad + ' · SUT kontrol edilemedi'); }
+              notes.push([row.ad, WebDil.t('SUT veri yükleme: ') + (s.durum.yuklenme || WebDil.t('bilinmiyor')), ...lines].join('\n'));
+            } catch { notes.push(row.ad + ' · ' + WebDil.t('SUT kontrol edilemedi')); }
           }
-          if (window.confirm(notes.join('\n\n') + '\n\nYerel ön kontrol. Tanı, rapor ve kullanım koşullarını reçeteyle karşılaştırın. Seçili satırlar kasaya aktarılsın mı?'))
+          const mesaj = WebDil.t('Yerel ön kontrol. Tanı, rapor ve kullanım koşullarını reçeteyle karşılaştırın. Seçili satırlar kasaya aktarılsın mı?');
+          if (await UI.onay([...notes, mesaj].join('\n\n')))
             EczamSecim.receteGonder({aktarim, no:sonuc.recete_no, rows});
         } finally { btn.disabled = false; }
       };

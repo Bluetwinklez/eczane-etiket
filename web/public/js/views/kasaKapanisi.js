@@ -187,7 +187,7 @@
       });
       container.querySelector('#kh-tbody').addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-kh-sil]');
-        if (!btn || !window.confirm('Bu kasa hareketi silinsin mi?')) return;
+        if (!btn || !(await UI.confirmSil('Bu kasa hareketi silinsin mi?'))) return;
         try {
           await Api.del('/api/kasa-kapanislari/hareketler/' + btn.dataset.khSil);
           await Promise.all([hareketleriYukle(), ozetYukle()]);

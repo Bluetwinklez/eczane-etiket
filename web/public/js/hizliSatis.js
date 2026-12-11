@@ -423,7 +423,7 @@
   async function hastaNotu(satisId) {
     try {
       const n = await Api.get(`/api/urun-rehberi/hasta-notu/${satisId}`);
-      const tel = n.telefon || prompt('Hastanın telefon numarası (WhatsApp):');
+      const tel = n.telefon || await UI.sor('Hastanın telefon numarası (WhatsApp):');
       const link = tel && window.EczamWA && EczamWA.link(tel, n.metin);
       if (link) return window.open(link, '_blank', 'noopener');
       await navigator.clipboard.writeText(n.metin);

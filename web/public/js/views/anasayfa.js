@@ -505,7 +505,7 @@ const AnaSayfaView = (() => {
     }
     container.querySelectorAll('[data-duyuru-sil]').forEach((b) =>
       b.addEventListener('click', async () => {
-        if (!window.confirm('Duyuru silinsin mi?')) return;
+        if (!(await UI.confirmSil('Duyuru silinsin mi?'))) return;
         try {
           await Api.del('/api/sistem/duyurular/' + b.dataset.duyuruSil);
           render(container);

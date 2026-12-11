@@ -247,7 +247,10 @@
 
     document.getElementById('sayim-tamamla').addEventListener('click', async () => {
       const { sayilan_urun, fazla, eksik } = s.ozet;
-      if (!window.confirm(`${sayilan_urun} ürün sayıldı, ${fazla + eksik} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek (sayımdan sonraki satış ve girişler hesaba katılır). Onaylıyor musunuz?`)) return;
+      const mesaj = WebDil.t('{sayilan} ürün sayıldı, {fark} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek (sayımdan sonraki satış ve girişler hesaba katılır). Onaylıyor musunuz?', {
+        sayilan: sayilan_urun, fark: fazla + eksik
+      });
+      if (!(await UI.onay(mesaj, { tehlikeli: true }))) return;
       try {
         await Api.post(`/api/sayimlar/${s.id}/tamamla`, {});
         UI.toast('Sayım tamamlandı, stoklar düzeltildi', 'success');
@@ -257,7 +260,7 @@
       }
     });
     document.getElementById('sayim-iptal').addEventListener('click', async () => {
-      if (!window.confirm('Sayım iptal edilsin mi? Stoklara dokunulmaz.')) return;
+      if (!(await UI.onay('Sayım iptal edilsin mi? Stoklara dokunulmaz.'))) return;
       await Api.post(`/api/sayimlar/${s.id}/iptal`, {});
       rotayiRenderEt();
     });

@@ -73,7 +73,7 @@
       try {
         await navigator.clipboard.writeText(text);
         UI.toast('Etiket satırları kopyalandı. Masaüstünde Ctrl+M ile önizleyin.', 'success');
-      } catch { window.prompt('Masaüstüne aktarmak için seçili etiket satırlarını kopyalayın.', text); }
+      } catch { await UI.sor('Masaüstüne aktarmak için seçili etiket satırlarını kopyalayın.', { varsayilan: text }); }
     };
     modal.querySelector('[data-action="yazdir"]').addEventListener('click', () => {
       if (!modal.querySelector('.ke-sec:checked')) return UI.toast(WebDil.t("Etiket seçin"), 'error');

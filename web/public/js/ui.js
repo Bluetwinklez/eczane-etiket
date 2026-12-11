@@ -96,28 +96,108 @@ const UI = (function () {
   }
 
   const pencereKapanislari = new WeakMap();
-  function openModal(html) {
+  function openModal(html, { rol = 'dialog', aciklamaId, ilkOdak, kapaninca } = {}) {
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
-    backdrop.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+    backdrop.innerHTML = `<div class="modal" aria-modal="true">${html}</div>`;
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop) closeModal(backdrop);
     });
     document.body.appendChild(backdrop);
     const pencere = backdrop.firstElementChild;
     const baslik = pencere.querySelector('h1, h2, h3, h4');
+    pencere.setAttribute('role', rol);
     pencere.setAttribute('aria-label', baslik?.textContent.trim() || (WebDil.dil === 'en' ? 'Dialog' : 'İşlem penceresi'));
-    pencereKapanislari.set(backdrop, pencereOdagi(pencere));
+    if (aciklamaId) pencere.setAttribute('aria-describedby', aciklamaId);
+    const odagiGeriVer = pencereOdagi(pencere, ilkOdak ? pencere.querySelector(ilkOdak) : null);
+    pencereKapanislari.set(backdrop, () => {
+      odagiGeriVer();
+      kapaninca?.();
+    });
     return backdrop;
   }
 
   function closeModal(el) {
     el.remove();
-    pencereKapanislari.get(el)?.();
+    const kapanis = pencereKapanislari.get(el);
+    pencereKapanislari.delete(el);
+    kapanis?.();
   }
 
-  async function confirmSil(mesaj) {
-    return window.confirm(mesaj || 'Silmek istediğinize emin misiniz?');
+  let uyariNo = 0;
+  function uyariPenceresi(mesaj, { baslik, onayMetni, vazgecMetni, tehlikeli, varsayilan, yerTutucu, iptal, tamam }) {
+    return new Promise((coz) => {
+      let sonuc = iptal;
+      const mesajId = `uyari-mesaji-${++uyariNo}`;
+      const cokSatirli = varsayilan?.includes('\n');
+      const alanNitelikleri = `aria-label="${esc(WebDil.t('Yanıt'))}" aria-describedby="${mesajId}" placeholder="${esc(WebDil.t(yerTutucu))}"`;
+      const alanHtml = varsayilan === undefined ? '' : cokSatirli
+        ? `<textarea ${alanNitelikleri} rows="4"></textarea>`
+        : `<input type="text" ${alanNitelikleri}>`;
+      const kapaninca = () => {
+        gozlemci.disconnect();
+        coz(sonuc);
+      };
+      // Sayfa değişimi veya ekran kilidi, perdeleri doğrudan kaldırabilir.
+      const gozlemci = new MutationObserver(() => {
+        if (perde.parentNode === document.body) return;
+        pencereKapanislari.delete(perde);
+        perde.remove();
+        kapaninca();
+      });
+      const perde = openModal(`
+        <h3>${esc(WebDil.t(baslik))}</h3>
+        <p id="${mesajId}" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(WebDil.t(mesaj))}</p>
+        ${alanHtml}
+        <div class="modal-actions">
+          ${vazgecMetni ? `<button type="button" class="secondary" data-uyari-vazgec>${esc(WebDil.t(vazgecMetni))}</button>` : ''}
+          <button type="button"${tehlikeli ? ' class="danger"' : ''} data-uyari-onay>${esc(WebDil.t(onayMetni))}</button>
+        </div>
+      `, { rol: 'alertdialog', aciklamaId: mesajId, ilkOdak: '[data-uyari-vazgec]', kapaninca });
+      // Uyarı, hızlı satış ve mobil gezinmenin üzerinde, ekran kilidinin altında açılır.
+      perde.style.zIndex = '2100';
+      gozlemci.observe(document.body, { childList: true });
+      const pencere = perde.firstElementChild;
+      const alan = pencere.querySelector('input, textarea');
+      if (alan) alan.value = varsayilan;
+      const vazgec = pencere.querySelector('[data-uyari-vazgec]');
+      const onayla = () => {
+        sonuc = alan ? alan.value : tamam;
+        closeModal(perde);
+      };
+      pencere.querySelector('[data-uyari-onay]').addEventListener('click', onayla);
+      vazgec?.addEventListener('click', () => closeModal(perde));
+      pencere.addEventListener('keydown', (e) => {
+        if (/^F\d+$/.test(e.key) || e.key === '?' || e.key === '/' ||
+            ((e.ctrlKey || e.metaKey) && e.key.toLocaleLowerCase('tr-TR') === 'k')) {
+          e.stopPropagation();
+          return;
+        }
+        if (e.isComposing || (e.key !== 'Escape' && e.key !== 'Enter')) return;
+        e.stopPropagation();
+        if (e.key === 'Enter' && e.target === alan && cokSatirli) return;
+        e.preventDefault();
+        if (e.repeat) return;
+        if (e.key === 'Escape' || (tehlikeli && e.target === vazgec)) closeModal(perde);
+        else onayla();
+      });
+    });
+  }
+
+  function onay(mesaj, { baslik = 'Onay', onayMetni = 'Tamam', vazgecMetni = 'Vazgeç', tehlikeli = false } = {}) {
+    return uyariPenceresi(mesaj, { baslik, onayMetni, vazgecMetni, tehlikeli, iptal: false, tamam: true });
+  }
+
+  function bilgi(mesaj, { baslik = 'Bilgi' } = {}) {
+    return uyariPenceresi(mesaj, { baslik, onayMetni: 'Tamam' });
+  }
+
+  function sor(mesaj, { baslik = 'Bilgi girişi', varsayilan = '', yerTutucu = '' } = {}) {
+    return uyariPenceresi(mesaj, { baslik, varsayilan: String(varsayilan), yerTutucu, onayMetni: 'Tamam', vazgecMetni: 'Vazgeç', iptal: null });
+  }
+
+  function confirmSil(mesaj) {
+    return onay(mesaj || 'Silmek istediğinize emin misiniz?', { tehlikeli: true, onayMetni: 'Sil' });
   }
 
   function temaAktifMi() {
@@ -157,5 +237,5 @@ const UI = (function () {
     return Api.get('/api/ilaclar/karekod?kod=' + encodeURIComponent(String(metin).trim()));
   }
 
-  return { toast, esc, tl, tarih, bugun, openModal, closeModal, pencereOdagi, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula };
+  return { toast, esc, tl, tarih, bugun, openModal, closeModal, pencereOdagi, onay, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula };
 })();

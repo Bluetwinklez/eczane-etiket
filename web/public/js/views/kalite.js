@@ -267,7 +267,8 @@
         adet: Number(kutu.querySelector(`.imha-adet[data-parti="${c.dataset.parti}"]`).value)
       }));
       if (!kalemler.length) return UI.toast('İmha edilecek en az bir parti seçin', 'error');
-      if (!window.confirm(`${kalemler.length} kalem imha edilecek ve stoktan düşülecek. Emin misiniz?`)) return;
+      const mesaj = WebDil.t('{adet} kalem imha edilecek ve stoktan düşülecek. Emin misiniz?', { adet: kalemler.length });
+      if (!(await UI.onay(mesaj, { tehlikeli: true }))) return;
       try {
         const im = await Api.post('/api/kalite/imhalar', { kalemler, yontem: form.yontem.value, tanik: form.tanik.value || null, aciklama: form.aciklama.value || null });
         UI.toast(`İmha tutanağı #${im.id} oluşturuldu`, 'success');
