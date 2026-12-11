@@ -235,14 +235,25 @@ const araclar = [
 
 // Pencereye yeni araçlar kendiliğinden açılmaz. Menü araçları yalnızca sayfa anahtarı döndürür.
 const PENCERE_OKUMA = new Set([
-  'stok.ara', 'stok.urun', 'stok.fiyat', 'stok.kritik', 'stok.miad', 'stok.ozet', 'stok.fiyat-degisen',
-  'siparis.acik', 'siparis.taslaklar', 'tedarikci.ara',
+  'stok.urun', 'stok.fiyat', 'stok.kritik', 'stok.miad', 'stok.ozet', 'stok.fiyat-degisen',
+  'siparis.acik', 'siparis.taslaklar',
 ]);
 const donem = sema({ gun: adet('Gün sayısı', 90) });
 
 function pencereKaydiOlustur() {
   return kaydiOlustur([
     ...araclar.filter((arac) => PENCERE_OKUMA.has(arac.ad) || arac.tur === 'gezinme' || arac.sayfa),
+    // Yalnız yerel arama için eski mobil ürün kartının alanları.
+    oku('stok.ara', 'İlaç ve stok ara', 'Ürün adı, barkod, etken madde veya kategoriye göre ara', TUMU,
+      (user, { sorgu }) => katalog(user, { q: sorgu }).map((r) => ({ ...urunOzet(r),
+        receteli: Boolean(r.receteli), gorsel_surum: r.gorsel_surum ?? 0 })), arama),
+    // Ortak firma kataloğunda yetkili kişi üzerinden eşleşme, sağlayıcıya
+    // kişi-firma ilişkisini dolaylı olarak açıklayabilir. Yalnız firma adını ara.
+    oku('tedarikci.ara', 'Tedarikçi ara', 'Tedarikçi firma kayıtlarını ara', TUMU,
+      (_user, { sorgu }) => db.prepare(`
+        SELECT id, firma_adi FROM tedarikciler WHERE firma_adi LIKE ?
+        ORDER BY firma_adi LIMIT ?
+      `).all(`%${sorgu}%`, LIMIT), arama),
     oku('stok.skt', 'Ürünün son kullanma tarihi', 'Stokta kalan partilerdeki en yakın SKT', TUMU,
       (user, { ilac_id }) => {
         const { ad, en_yakin_skt } = urun(user, ilac_id);

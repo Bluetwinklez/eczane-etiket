@@ -1,7 +1,7 @@
 const express = require('express');
 const Anthropic = require('@anthropic-ai/sdk');
 const OpenAI = require('openai');
-const { asistanEtkinMi, asistanaSor, mesajlariHazirla } = require('../asistan');
+const { asistanEtkinMi, mesajlariHazirla } = require('../asistan');
 const { SAGLAYICILAR, MODEL_BICIMI, anahtarBilgisi, anahtarKaydet, anahtarSil, bicimUygunMu, anahtarIzi, openaiModelSec } = require('../asistanAnahtar');
 const { requireRole } = require('../auth');
 const { demoAcikMi } = require('../demo');
@@ -168,7 +168,7 @@ router.put('/baglanti', requireRole('admin'), async (req, res) => {
       return res.status(400).json({ error: `${AD[saglayici]} bu anahtarı kabul etmedi. Anahtarı yeniden kopyalayın veya yenisini oluşturun.` });
     }
     if (turu(err, 'APIConnectionError')) return res.status(502).json({ error: `${AD[saglayici]} sunucusuna ulaşılamadı; internet bağlantısını kontrol edin. Anahtar kaydedilmedi.` });
-    console.error('Anahtar dogrulama hatasi', err.status || '', err.message);
+    console.error('Anahtar dogrulama hatasi');
     return res.status(502).json({ error: 'Anahtar doğrulanamadı; biraz sonra tekrar deneyin. Anahtar kaydedilmedi.' });
   }
   let model = null;
@@ -210,12 +210,13 @@ router.post('/', async (req, res) => {
   }
   try {
     const client = req.app.locals.asistanIstemcisi;
-    const cevap = pencere
-      ? await pencereyeSor({ ...istekAkisi(req), mesajlar, client, onayBaglami: req.body.onayBaglami })
-      : await asistanaSor({ subeId: req.user.sube_id, rol: req.user.rol, mesajlar, client });
-    res.json(cevap);
+    // Eksik, false veya başka pencere değeri de aynı güvenlik sınırından geçer.
+    // Eski mobil yanıt sözleşmesi korunur; yazma/onay yolu yalnız pencereye açık.
+    const cevap = await pencereyeSor({ ...istekAkisi(req), mesajlar, client,
+      eski: !pencere, onayBaglami: pencere ? req.body.onayBaglami : undefined });
+    res.json(pencere ? cevap : { yanit: cevap.yanit, urunler: cevap.urunler ?? [] });
   } catch (err) {
-    if (pencere && err.status === 403) return res.status(403).json({ error: 'Asistan oturumunun yetkisi değişti.' });
+    if (err.status === 403 && !turu(err, 'APIError')) return res.status(403).json({ error: 'Asistan oturumunun yetkisi değişti.' });
     if (pencere && (turu(err, 'AuthenticationError') || turu(err, 'PermissionDeniedError') || turu(err, 'APIConnectionError'))) {
       return res.status(503).json({ kapali: true });
     }
@@ -227,10 +228,10 @@ router.post('/', async (req, res) => {
     if (turu(err, 'RateLimitError')) return res.status(429).json({ error: 'Yapay zeka şu an yoğun, biraz sonra tekrar deneyin.' });
     if (turu(err, 'APIConnectionError')) return res.status(502).json({ error: 'Yapay zeka servisine bağlanılamadı. İnternet bağlantısını kontrol edin.' });
     if (turu(err, 'APIError')) {
-      console.error('Asistan API hatasi', saglayici, err.status, err.requestID || err.request_id || '', pencere ? '' : err.message);
+      console.error('Asistan API hatasi');
       return res.status(502).json({ error: 'Yapay zeka şu an yanıt veremiyor.' });
     }
-    console.error('Asistan hatasi', pencere ? err.name : err);
+    console.error('Asistan hatasi');
     return res.status(500).json({ error: 'Asistan hatası' });
   }
 });
