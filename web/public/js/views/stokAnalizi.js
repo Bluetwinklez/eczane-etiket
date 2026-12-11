@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 // Stok Analizi: hangi urun cok gidiyor, hangisi gitmiyor, hangisi bitecek; SKT takibi ve Excel.
 (function () {
   const esc = (s) => UI.esc(s == null ? '' : s);
@@ -158,6 +159,8 @@
       d = null;
       durum = { gun: 30, suzgec: '', sekme: 'urun', offset: 0,
         aramalar: { urun: '', skt: '', grup: '' }, siralar: { urun: 'adet', skt: '', grup: '' } };
+      const aramalar = durum.aramalar;
+      SayfaIsleri.taslak(container, () => Object.values(aramalar).some(Boolean));
       container.innerHTML = `
         <div class="card">
           <div class="toolbar" style="margin:0;flex-wrap:wrap">
@@ -190,9 +193,11 @@
         return yukle(container, devam);
       };
       function sekmeyeGec(sekme) {
-        durum.sekme = sekme;
-        ara.value = durum.aramalar[sekme];
-        ara.placeholder = sekme === 'urun' ? 'Ürün ya da barkod ara' : sekme === 'skt' ? 'Ürün, barkod ya da parti ara' : 'Kategori ya da tedarikçi ara';
+        if (durum.sekme !== sekme) {
+          durum.sekme = sekme;
+          ara.value = aramalar[sekme];
+          ara.placeholder = sekme === 'urun' ? 'Ürün ya da barkod ara' : sekme === 'skt' ? 'Ürün, barkod ya da parti ara' : 'Kategori ya da tedarikçi ara';
+        }
         sirala.hidden = sekme === 'urun';
         sirala.value = durum.siralar[sekme];
         yenile();
@@ -232,7 +237,7 @@
         yenile();
       });
       ara.addEventListener('input', () => {
-        durum.aramalar[durum.sekme] = ara.value;
+        aramalar[durum.sekme] = ara.value;
         yuklemeNo++;
         container.querySelector('#sa-devam').disabled = true;
         container.querySelector('#sa-siparis')?.setAttribute('disabled', '');

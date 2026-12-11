@@ -29,6 +29,11 @@ body:has(#asistan-panel:not([hidden])) .app-shell {
   justify-content: center;
   padding: 0;
   box-shadow: var(--ez-shadow-btn);
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+:root:not([data-hafif="1"]) #asistan-ac:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.06);
 }
 
 body:has(#hs-fab:not([hidden])) #asistan-ac { margin-right: 174px; }
@@ -53,29 +58,40 @@ body:has(#hs-fab:not([hidden])) #asistan-ac { margin-right: 174px; }
   align-items: center;
   flex-wrap: wrap;
   gap: var(--ez-bosluk-2);
+  background: var(--ez-surface-2);
   border-bottom: 1px solid var(--ez-border);
 }
 
-.asistan-ust h2 { flex: 1 1 auto; margin: 0; font-size: var(--ez-yazi-dugme); color: var(--ez-text); }
+.asistan-ust h2 { flex: 1 1 auto; margin: 0; font-size: var(--ez-yazi-dugme); font-family: var(--font-baslik); font-weight: 800; letter-spacing: -0.015em; color: var(--ez-text); }
 #asistan-kapat { min-width: 40px; justify-content: center; font-size: 1.25rem; }
 #asistan-mesajlar { overflow: auto; padding: var(--ez-bosluk-3); overscroll-behavior: contain; }
 .asistan-mesaj {
   width: fit-content;
-  max-width: 100%;
+  max-width: 92%;
   padding: var(--ez-bosluk-2) var(--ez-bosluk-3);
   margin-bottom: var(--ez-bosluk-2);
   border-radius: var(--ez-kose-kart);
+  border-bottom-left-radius: 4px;
   background: var(--ez-surface-2);
+  border: 1px solid var(--ez-border-soft);
   overflow-wrap: anywhere;
 }
 
-.asistan-mesaj[data-rol="kullanici"] { margin-inline-start: auto; background: var(--ez-accent-soft); }
+.asistan-mesaj[data-rol="kullanici"] {
+  margin-inline-start: auto;
+  background: var(--ez-accent-soft);
+  border-color: var(--ez-accent-border);
+  border-bottom-left-radius: var(--ez-kose-kart);
+  border-bottom-right-radius: 4px;
+}
 .asistan-mesaj p { margin: 0; white-space: pre-wrap; }
 .asistan-mesaj button { margin-top: var(--ez-bosluk-2); }
 .asistan-onay {
-  border-top: 1px solid var(--ez-border);
+  background: var(--ez-surface);
+  border: 1px solid var(--ez-accent-border);
+  border-radius: var(--ez-kose-kontrol);
   margin-top: var(--ez-bosluk-2);
-  padding-top: var(--ez-bosluk-2);
+  padding: var(--ez-bosluk-2);
 }
 .asistan-onay ul { margin: 0; padding-inline-start: 1.25em; }
 .asistan-onay > ul { list-style: none; padding: 0; }
