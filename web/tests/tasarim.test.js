@@ -170,8 +170,9 @@ test('Chrome: eski parçalar gündüz ve gece v15 renklerini alır, hafif kip ef
   assert.equal(await stil('button.danger', 'background-color'), 'rgb(185, 28, 28)');
   assert.equal(await stil('.toast.error', 'color'), 'rgb(255, 255, 255)');
   assert.equal(await stil('.modal', 'border-radius'), '16px');
-  assert.equal(await stil('.gst-zemin i', 'filter'), 'blur(70px)');
-  assert.equal(await stil('.gst-zemin i', 'animation-iteration-count'), 'infinite');
+  // Zemin lekeleri bulaniklik ve surekli animasyon kullanmaz (bos dururken islemciyi yormasin)
+  assert.equal(await stil('.gst-zemin i', 'filter'), 'none');
+  assert.equal(await stil('.gst-zemin i', 'animation-name'), 'none');
   assert.equal(await stil('.hs-perde', 'backdrop-filter'), 'blur(3px)');
   assert.notEqual(await stil('.card', 'box-shadow'), 'none');
 
