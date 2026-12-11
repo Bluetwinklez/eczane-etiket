@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const app = require('../server/app');
-const { mesajlariHazirla, SISTEM } = require('../server/asistan');
+const { mesajlariHazirla } = require('../server/asistan');
 
 // Gercek API cagrilmaz: tool runner sahte istemciyle taklit edilir
 function sahteIstemci(davranis) {
@@ -48,44 +48,42 @@ test('asistan: giris yapmadan kullanilamaz', async () => {
   }
 });
 
-test('asistan: araclarla stok sorusu yanitlanir, urun karti doner', async () => {
+test('asistan: eski sohbet yerel ürün kartı ve yalnız güvenli stok özeti döner', async () => {
   process.env.ANTHROPIC_API_KEY = 'test-anahtar';
   const s = await sunucuBaslat();
   const sahte = sahteIstemci(async (params) => {
-    const urunler = JSON.parse(await arac(params, 'urun_ara').run({ sorgu: 'Parol' }));
-    const ozet = JSON.parse(await arac(params, 'satis_ozeti').run({ gun: 7 }));
-    const uyari = JSON.parse(await arac(params, 'stok_uyarilari').run({}));
-    assert.ok(Array.isArray(urunler) && urunler.length > 0);
-    assert.ok('ciro' in ozet && 'en_cok_satanlar' in ozet);
-    assert.ok('bitmek_uzere' in uyari && 'gun_sonu' in uyari);
-    // KVKK: arac sonuclarinda musteri kisisel verisi yok
-    const hepsi = JSON.stringify([urunler, ozet, uyari]);
-    for (const alan of ['ad_soyad', 'telefon', 'tc_no', 'musteri']) assert.ok(!hepsi.includes(alan), alan);
-    return { stop_reason: 'end_turn', content: [{ type: 'text', text: `${urunler[0].ad} stokta ${urunler[0].stok} adet var.` }] };
+    assert.deepEqual(params.tools.map(t => t.name), ['rapor_ozet']);
+    assert.deepEqual(params.messages, [{ role: 'user', content: 'Stok özetini hazırla.' }]);
+    assert.doesNotMatch(JSON.stringify(params), /TOKEN_SENTETIK/);
+    const rapor = JSON.parse(await arac(params, 'rapor_ozet').run({})).guvenilmeyen_veri;
+    assert.ok(Object.hasOwn(rapor, 'toplam'));
+    assert.ok(Object.hasOwn(rapor, 'kritik_stok'));
+    return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Stok özeti.' }] };
   });
   app.locals.asistanIstemcisi = sahte;
   try {
     const c = await girisliIstemci(s.base, 'eczaci');
     const r = await c.post('/api/asistan', {
-      mesajlar: [
-        { rol: 'asistan', metin: 'Size nasıl yardımcı olabilirim?' },
-        { rol: 'kullanici', metin: 'Parol stokta var mı?' }
-      ]
+      pencere: false, mesajlar: [{ rol: 'kullanici', metin: 'Ürün ara: Parol' }]
     });
     assert.equal(r.status, 200, JSON.stringify(r.data));
-    assert.match(r.data.yanit, /Parol/);
-    assert.equal(r.data.urunler.length, 1);
+    assert.match(r.data.yanit, /Parol/i);
+    assert.ok(r.data.urunler.length >= 1 && r.data.urunler.length <= 3);
     assert.deepEqual(Object.keys(r.data.urunler[0]).sort(), ['ad', 'gorsel_surum', 'id', 'receteli', 'satis_fiyati', 'stok']);
+    assert.equal(sahte.cagrilar.length, 0);
+    const rapor = await c.post('/api/asistan', { mesajlar: [
+      { rol: 'kullanici', metin: 'TOKEN_SENTETIK' }, { rol: 'asistan', metin: 'TOKEN_SENTETIK' },
+      { rol: 'kullanici', metin: 'Stok durumu' }
+    ] });
+    assert.equal(rapor.status, 200);
+    assert.deepEqual(rapor.data, { yanit: 'Stok özeti.', urunler: [] });
+    assert.equal(sahte.cagrilar.length, 1);
     const p = sahte.cagrilar[0];
     assert.equal(p.model, 'claude-opus-5-5');
     assert.equal(p.fallbacks, 'default');
     assert.deepEqual(p.betas, ['server-side-fallback-2026-07-01']);
-    assert.equal(p.system[0].text, SISTEM);
-    // Bastaki asistan mesaji atilir; ilk mesaj kullanicidan baslar
-    assert.deepEqual(p.messages, [{ role: 'user', content: 'Parol stokta var mı?' }]);
-    // Sohbet islem kaydina yazilmaz
     const kayit = await c.get('/api/islem-kayitlari?limit=50');
-    if (kayit.status === 200) assert.ok(!JSON.stringify(kayit.data).includes('/api/asistan'));
+    if (kayit.status === 200) assert.doesNotMatch(JSON.stringify(kayit.data), /TOKEN_SENTETIK/);
   } finally {
     delete app.locals.asistanIstemcisi;
     await s.kapat();
@@ -98,7 +96,7 @@ test('asistan: reddedilen istek kibar yanit verir', async () => {
   app.locals.asistanIstemcisi = sahteIstemci(async () => ({ stop_reason: 'refusal', content: [] }));
   try {
     const c = await girisliIstemci(s.base, 'kasiyer');
-    const r = await c.post('/api/asistan', { mesajlar: [{ rol: 'kullanici', metin: 'x' }] });
+    const r = await c.post('/api/asistan', { mesajlar: [{ rol: 'kullanici', metin: 'Stok durumu' }] });
     assert.equal(r.status, 200);
     assert.match(r.data.yanit, /yanıt veremiyorum/);
   } finally {
@@ -134,28 +132,24 @@ test('asistan: mesaj gecmisi kirpilir ve temizlenir', () => {
   assert.equal(mesajlariHazirla([{ rol: 'sistem', metin: 'x' }]), null);
 });
 
-test('asistan: kasiyer kâr ve maliyet görmez, eczacı görür (araç sonuçları rolüne göre süzülür)', async () => {
+test('asistan: kasiyer kâr görmez, eczacı görür (güvenli satış özeti)', async () => {
   process.env.ANTHROPIC_API_KEY = 'test-anahtar';
   const s = await sunucuBaslat();
-  const sonuclar = {};
+  const sonuclar = [];
   app.locals.asistanIstemcisi = sahteIstemci(async (params) => {
-    const ozet = await arac(params, 'satis_ozeti').run({ gun: 30 });
-    const uyari = await arac(params, 'stok_uyarilari').run({});
-    sonuclar[params.messages[0].content] = { ozet, uyari, aciklama: arac(params, 'satis_ozeti').description };
+    assert.deepEqual(params.tools.map(t => t.name), ['rapor_ozet']);
+    sonuclar.push(JSON.parse(await arac(params, 'rapor_ozet').run({})).guvenilmeyen_veri);
     return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'tamam' }] };
   });
   try {
     for (const rol of ['kasiyer', 'eczaci']) {
       const c = await girisliIstemci(s.base, rol);
-      assert.equal((await c.post('/api/asistan', { mesajlar: [{ rol: 'kullanici', metin: rol }] })).status, 200);
+      assert.equal((await c.post('/api/asistan', { mesajlar: [{ rol: 'kullanici', metin: 'Satış özeti' }] })).status, 200);
     }
-    const k = sonuclar.kasiyer;
-    for (const alan of ['tahmini_kar', '"kar"', 'bagli_sermaye', 'tahmini_zarar', 'olası zarar', 'bağlı sermaye']) {
-      assert.ok(!k.ozet.includes(alan) && !k.uyari.includes(alan), 'kasiyerde ' + alan);
-    }
-    assert.ok(!k.aciklama.includes('kâr'));
-    const e = sonuclar.eczaci;
-    assert.ok(e.ozet.includes('tahmini_kar') && e.uyari.includes('"kar"'));
+    assert.equal(sonuclar.length, 2);
+    assert.ok(!Object.hasOwn(sonuclar[0], 'tahmini_kar'));
+    assert.ok(Object.hasOwn(sonuclar[1], 'tahmini_kar'));
+    assert.ok(sonuclar.every(r => !Object.hasOwn(r, 'en_cok_satanlar')));
   } finally {
     delete app.locals.asistanIstemcisi;
     await s.kapat();
@@ -189,12 +183,16 @@ test('asistan: yazilan TC, telefon, e-posta, IBAN ve kayitli musteri adi saglayi
       'IBAN TR12 0006 1005 1978 6457 8413 26. Parol 8699504010012 ile birlikte alınır mı?';
     const r = await c.post('/api/asistan', { mesajlar: [{ rol: 'kullanici', metin: soru }] });
     assert.equal(r.status, 200);
-    const giden = JSON.stringify(sahte.cagrilar[0].messages);
-    for (const gizli of ['Gizli', 'GİZLİ', 'HASTAOĞLU', '10000000146', '999 88 77', 'gizli@ornek.com', 'TR12 0006']) {
-      assert.ok(!giden.includes(gizli), `${gizli} gitmemeli: ${giden}`);
-    }
-    for (const yer of ["[HASTA]'nun", '[TC]', '[TELEFON]', '[E-POSTA]', '[IBAN]', 'Parol 8699504010012']) assert.ok(giden.includes(yer), yer);
-    assert.match(sahte.cagrilar[0].system[0].text, /\[HASTA\]/, 'model yer tutuculari bilir');
+    assert.match(r.data.yanit, /Gizlilik/);
+    assert.equal(sahte.cagrilar.length, 0);
+    const rapor = await c.post('/api/asistan', { pencere: false, mesajlar: [
+      { rol: 'kullanici', metin: soru + ' TOKEN_SENTETIK Zornek Deneksoy' },
+      { rol: 'asistan', metin: r.data.yanit },
+      { rol: 'kullanici', metin: 'Stok durumu' }
+    ] });
+    assert.equal(rapor.status, 200);
+    assert.equal(sahte.cagrilar.length, 1);
+    assert.deepEqual(sahte.cagrilar[0].messages, [{ role: 'user', content: 'Stok özetini hazırla.' }]);
   } finally {
     delete app.locals.asistanIstemcisi;
     await s.kapat();

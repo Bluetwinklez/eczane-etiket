@@ -9,15 +9,9 @@ test('390 pikselde sunucu farkı görünür, vazgeçme yazmaz ve onay klavyeyle 
   `).run(sube_id).lastInsertRowid;
   const vade = () => eczam.veritabani.prepare('SELECT vade_tarihi FROM faturalar WHERE id = ?').get(fatura_id).vade_tarihi;
 
-  // Sahte sağlayıcının araç isteği sayfa üzerinden gelir. Asistan, onay ve vazgeçme rotaları gerçektir.
-  const saglayiciYolu = '/deneme-asistan-saglayici';
-  await page.route('**' + saglayiciYolu, (route) => route.fulfill({
-    json: { ad: 'fatura_vade_degistir', girdi: { fatura_id, vade_tarihi: '2027-01-15' }, metin: 'Sahte fark: 01.01.2099' }
-  }));
-  app.locals.asistanIstemcisi = { beta: { messages: { toolRunner: async ({ tools }) => {
-    const sahte = await page.evaluate(async (yol) => (await globalThis.fetch(yol)).json(), saglayiciYolu);
-    await tools.find(({ name }) => name === sahte.ad).run(sahte.girdi);
-    return { stop_reason: 'end_turn', content: [{ type: 'text', text: sahte.metin }] };
+  // Yerel onay akışı sağlayıcıya hiç ulaşmamalı. API ve onay rotaları gerçektir.
+  app.locals.asistanIstemcisi = { beta: { messages: { toolRunner: async () => {
+    throw new Error('Yerel işlem sağlayıcıya gönderilemez');
   } } } };
 
   try {
@@ -29,7 +23,7 @@ test('390 pikselde sunucu farkı görünür, vazgeçme yazmaz ve onay klavyeyle 
     const metin = panel.getByRole('textbox', { name: 'Mesajınız' });
     const kartlar = panel.getByRole('region', { name: 'İşlem onayı' });
     const gonder = async () => {
-      await metin.fill('Deneme faturasının vadesini değiştir');
+      await metin.fill('İşlem: ' + JSON.stringify({ ad: 'fatura.vade-degistir', girdi: { fatura_id: Number(fatura_id), vade_tarihi: '2027-01-15' } }));
       await metin.press('Enter');
     };
     await gonder();

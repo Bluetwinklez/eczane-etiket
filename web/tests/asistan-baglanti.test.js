@@ -110,7 +110,7 @@ test('asistan: kredi bitince anlasilir mesaj (402)', async () => {
   };
   try {
     const c = await girisliIstemci(s.base, 'eczaci');
-    const r = await c.post('/api/asistan', { mesajlar: [{ rol: 'kullanici', metin: 'merhaba' }] });
+    const r = await c.post('/api/asistan', { mesajlar: [{ rol: 'kullanici', metin: 'Stok durumu' }] });
     assert.equal(r.status, 402);
     assert.match(r.data.error, /kredi/);
   } finally {
@@ -147,42 +147,37 @@ test('openai: baglanirken hesaptaki modellerden genel GPT modeli secilir; uygun 
   }
 });
 
-test('openai: sohbet fonksiyon araclariyla calisir, rol suzgeci gecerli, sistem mesaji gider', async () => {
+test('openai: eski sohbet yalnız seçili güvenli raporu gönderir, model araç çalıştıramaz', async () => {
   const s = await sunucuBaslat();
   app.locals.anahtarDogrulayici = async () => ['gpt-5.4'];
   const cagrilar = [];
   app.locals.asistanIstemcisi = {
-    chat: {
-      completions: {
-        create: async (params) => {
-          cagrilar.push(JSON.parse(JSON.stringify(params)));
-          if (cagrilar.length === 1) {
-            return { choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: null, tool_calls: [
-              { id: 'c1', type: 'function', function: { name: 'urun_ara', arguments: '{"sorgu":"Parol"}' } },
-              { id: 'c2', type: 'function', function: { name: 'satis_ozeti', arguments: '{"gun":7}' } }
-            ] } }] };
-          }
-          return { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Parol stokta var.' } }] };
-        }
-      }
-    }
+    chat: { completions: { create: async (params) => {
+      cagrilar.push(JSON.parse(JSON.stringify(params)));
+      return { choices: [{ finish_reason: 'stop', message: { content: 'Satış özeti.' } }] };
+    } } }
   };
   try {
     const admin = await girisliIstemci(s.base, 'admin');
     assert.equal((await admin.put('/api/asistan/baglanti', { saglayici: 'openai', anahtar: OPENAI_ANAHTAR })).status, 200);
     const kasiyer = await girisliIstemci(s.base, 'kasiyer');
-    const r = await kasiyer.post('/api/asistan', { mesajlar: [{ rol: 'kullanici', metin: 'Parol var mı?' }] });
+    const r = await kasiyer.post('/api/asistan', { pencere: false, mesajlar: [
+      { rol: 'kullanici', metin: 'Zornek Deneksoy TOKEN_SENTETIK' },
+      { rol: 'asistan', metin: 'TOKEN_SENTETIK' },
+      { rol: 'kullanici', metin: 'Satış özeti' }
+    ] });
     assert.equal(r.status, 200, JSON.stringify(r.data));
-    assert.equal(r.data.yanit, 'Parol stokta var.');
-    assert.equal(r.data.urunler.length, 1);
-    const [ilk, ikinci] = cagrilar;
+    assert.deepEqual(r.data, { yanit: 'Satış özeti.', urunler: [] });
+    assert.equal(cagrilar.length, 1);
+    const [ilk] = cagrilar;
     assert.equal(ilk.model, 'gpt-5.4');
+    assert.equal(ilk.store, false);
     assert.equal(ilk.messages[0].role, 'system');
-    assert.deepEqual(ilk.tools.map((t) => t.function.name), ['urun_ara', 'satis_ozeti', 'stok_uyarilari']);
-    assert.ok(ilk.tools.every((t) => t.type === 'function' && t.function.strict === true));
-    const araclar = ikinci.messages.filter((m) => m.role === 'tool');
-    assert.deepEqual(araclar.map((m) => m.tool_call_id), ['c1', 'c2']);
-    assert.ok(!araclar[1].content.includes('tahmini_kar'), 'kasiyer kâr görmez');
+    assert.equal(ilk.messages.length, 2);
+    assert.ok(!Object.hasOwn(ilk, 'tools'));
+    assert.doesNotMatch(JSON.stringify(ilk), /Zornek|Deneksoy|TOKEN_SENTETIK|tahmini_kar|en_cok_satanlar/);
+    const rapor = JSON.parse(ilk.messages[1].content.slice(ilk.messages[1].content.indexOf('\n') + 1)).guvenilmeyen_veri;
+    assert.ok(Object.hasOwn(rapor, 'ciro'));
   } finally {
     delete app.locals.anahtarDogrulayici;
     delete app.locals.asistanIstemcisi;
@@ -201,7 +196,7 @@ test('openai: kota bitince 402', async () => {
   };
   try {
     const c = await girisliIstemci(s.base, 'eczaci');
-    const r = await c.post('/api/asistan', { mesajlar: [{ rol: 'kullanici', metin: 'merhaba' }] });
+    const r = await c.post('/api/asistan', { mesajlar: [{ rol: 'kullanici', metin: 'Stok durumu' }] });
     assert.equal(r.status, 402, JSON.stringify(r.data));
     assert.match(r.data.error, /platform\.openai\.com/);
   } finally {
