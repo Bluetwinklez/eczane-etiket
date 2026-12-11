@@ -8,21 +8,24 @@ const { db } = require('../server/db');
 test('API limitleri yöntem, kullanıcı ve yapay zeka uçları için ayrı çalışır', () => {
   let simdi = 1500;
   const limit = sinirlayiciOlustur({ simdi: () => simdi, ipSiniri: 10, okumaSiniri: 2, yazmaSiniri: 2, yapayZekaSiniri: 1 });
-  function istek(path, { method = 'GET', userId = 1, ip = '127.0.0.1' } = {}) {
+  function istek(path, { method = 'GET', userId = 1, ip = '127.0.0.1', dis = false } = {}) {
     const sonuc = { durum: 200, headers: {} };
     const res = {
+      locals: {},
       set(ad, deger) { sonuc.headers[ad] = deger; },
       status(durum) { sonuc.durum = durum; return this; },
       json() {}
     };
-    limit({ method, path, ip, session: { userId } }, res, () => {});
+    limit({ method, path, ip, session: { userId } }, res, () => {
+      if (dis) sonuc.disBekle = res.locals.asistanDisKotasiAl();
+    });
     return sonuc;
   }
   assert.equal(istek('/ilaclar').durum, 200);
   assert.equal(istek('/ilaclar').durum, 200);
   assert.deepEqual(istek('/ilaclar'), { durum: 429, headers: { 'Retry-After': '59' } });
   assert.equal(istek('/ilaclar', { userId: 2 }).durum, 200);
-  assert.equal(istek('/asistan', { method: 'POST' }).durum, 200);
+  assert.deepEqual(istek('/asistan', { method: 'POST', dis: true }), { durum: 200, headers: {}, disBekle: 0 });
   assert.equal(istek('/FATURALAR/9/yeniden-oku', { method: 'POST' }).durum, 429);
   assert.equal(istek('/ilaclar', { method: 'POST' }).durum, 200);
   assert.equal(istek('/ilaclar', { method: 'POST' }).durum, 429);
@@ -32,6 +35,10 @@ test('API limitleri yöntem, kullanıcı ve yapay zeka uçları için ayrı çal
   assert.equal(istek('/ilaclar', anonim).durum, 200);
   assert.equal(istek('/ilaclar', anonim).durum, 200);
   assert.equal(istek('/ilaclar', anonim).durum, 429);
+  const yerel = { method: 'POST', userId: 2 };
+  assert.equal(istek('/asistan', yerel).durum, 200);
+  assert.equal(istek('/asistan', yerel).durum, 200);
+  assert.deepEqual(istek('/asistan', yerel), { durum: 429, headers: { 'Retry-After': '60' } });
 });
 
 test('oturum listesi kimlik bilgisi sızdırmaz ve yetkili iptal diğer cihazı çıkarır', async () => {

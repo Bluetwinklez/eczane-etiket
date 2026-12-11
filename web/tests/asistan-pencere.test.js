@@ -149,17 +149,30 @@ test('bağlantı yapılandırılmışken açık yerel istek dış sağlayıcıya
   assert.equal(cagri, 0);
 });
 
-test('pencere mevcut yapay zekâ kotasını kullanır, 11. istek durur ve diğer kullanıcı etkilenmez', async (t) => {
+test('dış kota yalnız sağlayıcı isteklerini sınırlar, yerel işlemler ve diğer kullanıcı devam eder', async (t) => {
   let cagri = 0;
   const bag = await deneme(t, () => { cagri++; return tamam; });
   const admin = await girisliIstemci(bag, 'admin');
   const kasiyer = await girisliIstemci(bag, 'kasiyer');
   const zaman = Date.now();
   t.mock.method(Date, 'now', () => zaman);
+  for (let i = 0; i < 15; i++) assert.equal((await sohbet(admin, 'Kritik stok')).status, 200);
+  assert.equal(cagri, 0);
   for (let i = 0; i < 10; i++) assert.equal((await sohbet(admin)).status, 200);
   const kota = await sohbet(admin);
   assert.equal(kota.status, 429);
   assert.ok(Number(kota.headers.get('retry-after')) > 0);
+  assert.deepEqual(kota.data, { error: 'İstek sınırına ulaşıldı. Biraz sonra tekrar deneyin.', disKotaDoldu: true });
+  const yerelRapor = await admin.post('/api/asistan', {
+    pencere: true, yerel: true, mesajlar: [{ rol: 'kullanici', metin: 'Stok durumu' }]
+  });
+  assert.equal(yerelRapor.status, 200);
+  assert.match(yerelRapor.data.yanit, /Kritik stok/);
+  assert.equal((await sohbet(admin, 'Kritik stok')).status, 200);
+  const eski = await admin.post('/api/asistan', { mesajlar: [{ rol: 'kullanici', metin: 'Stok durumu' }] });
+  assert.equal(eski.status, 429);
+  assert.equal(eski.headers.get('retry-after'), kota.headers.get('retry-after'));
+  assert.deepEqual(eski.data, { error: kota.data.error });
   assert.equal(cagri, 10);
   assert.equal((await sohbet(kasiyer)).status, 200);
 });

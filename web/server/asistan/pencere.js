@@ -154,7 +154,7 @@ function yerelRapor(ad, sonuc, rol) {
   }
 }
 
-async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami, eski = false, yerel = false }) {
+async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami, disKotaAl, eski = false, yerel = false }) {
   const { user, ip } = baglam;
   function yetkiyiDogrula() {
     if (!Number.isSafeInteger(user?.sube_id) || user.sube_id <= 0 ||
@@ -264,13 +264,17 @@ async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami, eski 
   }
 
   const bilgi = anahtarBilgisi();
-  let yanit;
+  let rapor;
   if (eski && bilgi.saglayici === 'openai') {
-    // OpenAI'da çok turlu araç döngüsü yok. Yerelde seçilen raporu bir kez
-    // hesapla ve yalnızca şema filtresinden geçmiş JSON'u gönder.
-    const rapor = JSON.parse(raporuOku({}));
+    // OpenAI'ye yalnızca önceden hazırlanmış, şema filtresinden geçen rapor gider.
+    rapor = JSON.parse(raporuOku({}));
     yetkiyiDogrula();
     if (rapor.hata) return { yanit: rapor.hata };
+  }
+  const saglayiciBekleme = disKotaAl();
+  if (saglayiciBekleme) return { saglayiciBekleme };
+  let yanit;
+  if (rapor) {
     const istemci = client || new OpenAI({ apiKey: bilgi.anahtar, timeout: 30000, maxRetries: 1 });
     const cevap = await istemci.chat.completions.create({
       model: bilgi.model || OPENAI_VARSAYILAN_MODEL(),
