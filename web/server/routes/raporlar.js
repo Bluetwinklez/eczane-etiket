@@ -8,6 +8,7 @@ const router = express.Router();
 
 // Kalemin gercek cirosu (satis geneli indirim ve puan dahil): server/netCiro.js
 const { netCiro } = require('../netCiro');
+const { sayfaIstendi, sayfaSinirlari, aramaMetni, diziSayfasi, sirala } = require('../sayfalama');
 
 function resolveSubeId(req, queryValue) {
   if (req.user.rol === 'admin' && queryValue) {
@@ -719,7 +720,7 @@ router.get('/abc', (req, res) => {
   const baslangic = req.query.baslangic || yerelGun(-90);
   const { kosul, params } = tarihFiltresi(baslangic, req.query.bitis);
   let sql = `
-    SELECT sk.ilac_id, i.ad, SUM(sk.adet) AS adet, SUM(${netCiro()}) AS ciro,
+    SELECT sk.ilac_id, i.ad, i.barkod, SUM(sk.adet) AS adet, SUM(${netCiro()}) AS ciro,
            SUM(${netCiro()} - sk.alis_fiyati * sk.adet) AS brut_kar
     FROM satis_kalemleri sk
     JOIN satislar sa ON sa.id = sk.satis_id
@@ -729,25 +730,33 @@ router.get('/abc', (req, res) => {
     sql += ' AND sa.sube_id = ?';
     params.push(subeId);
   }
-  sql += ' GROUP BY sk.ilac_id ORDER BY ciro DESC';
+  sql += ' GROUP BY sk.ilac_id ORDER BY ciro DESC, sk.ilac_id';
   const satirlar = db.prepare(sql).all(...params);
   const toplam = satirlar.reduce((t, r) => t + r.ciro, 0);
+  const sayfali = sayfaIstendi(req.query) && (!req.query.format || req.query.format === 'json');
+  const q = sayfali ? aramaMetni(req.query) : '';
   let kumulatif = 0;
-  const rows = satirlar.map((r) => {
+  const rows = satirlar.flatMap(({ barkod, ...r }) => {
     const pay = toplam ? (r.ciro / toplam) * 100 : 0;
     // Sinif, urunun kumulatife eklenmeden onceki konumuna gore verilir:
     // tek basina %80'i asan ilk urun de A olur
     const sinif = kumulatif < 80 ? 'A' : kumulatif < 95 ? 'B' : 'C';
     kumulatif += pay;
-    return {
+    if (q && !r.ad.toLocaleLowerCase('tr-TR').includes(q) && !barkod?.includes(q)) return [];
+    return [{
       ...r,
       ciro: Math.round(r.ciro * 100) / 100,
       brut_kar: Math.round(r.brut_kar * 100) / 100,
       pay: Math.round(pay * 10) / 10,
       kumulatif_pay: Math.round(kumulatif * 10) / 10,
       sinif
-    };
+    }];
   });
+  if (sayfali) {
+    if (req.query.sirala === 'ad' || req.query.sirala === 'ad_ters') sirala(rows, 'ad', req.query.sirala === 'ad' ? 1 : -1, 'ilac_id');
+    if (req.query.sirala === 'adet') sirala(rows, 'adet', -1, 'ilac_id');
+    return res.json(diziSayfasi(rows, sayfaSinirlari(req.query)));
+  }
   cikisYap(req, res, 'abc-analizi', 'ABC Analizi', rows, [
     { alan: 'sinif', baslik: 'Sınıf' },
     { alan: 'ad', baslik: 'Ürün' },

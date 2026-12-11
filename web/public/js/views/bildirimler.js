@@ -8,7 +8,7 @@
 
   const view = {
     async render(container) {
-      const [musteriler, segmentler] = await Promise.all([Api.get('/api/musteriler'), Api.get('/api/bildirimler/toplu/segmentler')]);
+      const segmentler = await Api.get('/api/bildirimler/toplu/segmentler');
 
       container.innerHTML = `
         <div class="card">
@@ -32,9 +32,7 @@
             <div class="form-grid">
               <div>
                 <label>Müşteri</label>
-                <select name="musteri_id" required>
-                  ${musteriler.map((m) => `<option value="${m.id}">${UI.esc(m.ad_soyad)}</option>`).join('')}
-                </select>
+                ${window.UrunSecici.html({ name: 'musteri_id', musteri: true })}
               </div>
               <div>
                 <label>Kanal</label>
@@ -57,6 +55,7 @@
         </div>
       `;
 
+      window.UrunSecici.kur(container);
       const yenile = async () => {
         const rows = await Api.get('/api/bildirimler');
         document.getElementById('bildirim-tbody').innerHTML = rows.length

@@ -2,7 +2,6 @@
 (function () {
   let sepet = [];
   let sepetKarekod = []; // okutulan karekodlar: { kod, ilac_id }
-  let musteriler = [];
   let sonAramaSonuclari = [];
   let genelKisayolDinleyici = null;
   let onizlemeSayaci = 0;
@@ -471,9 +470,12 @@
   }
 
   async function aramaSonuclariniCiz(q) {
-    const sonuclar = q ? await Api.get('/api/ilaclar?q=' + encodeURIComponent(q)) : [];
-    sonAramaSonuclari = sonuclar;
     const tbody = document.getElementById('arama-tbody');
+    const arama = document.getElementById('pos-arama');
+    const params = new URLSearchParams({ q, limit: 100 });
+    const sonuclar = q ? (await Api.get('/api/ilaclar/ara?' + params)).satirlar : [];
+    if (!tbody.isConnected || arama.value.trim() !== q) return;
+    sonAramaSonuclari = sonuclar;
     tbody.innerHTML = sonuclar.length
       ? sonuclar
           .map(
@@ -495,11 +497,10 @@
       SayfaIsleri.taslak(container, () => sepet.length > 0);
       let ayarlar;
       let hizliUrunler;
-      [musteriler, aktifKampanyalar, ayarlar, hizliUrunler] = await Promise.all([
-        Api.get('/api/musteriler'),
+      [aktifKampanyalar, ayarlar, hizliUrunler] = await Promise.all([
         Api.get('/api/kampanyalar/aktif').catch(() => []),
         Api.get('/api/ayarlar').catch(() => ({ kasiyer_indirim_limiti: 100 })),
-        Api.get('/api/ilaclar?hizli=1').catch(() => [])
+        Api.get('/api/ilaclar?hizli=1&limit=100').catch(() => [])
       ]);
       const indirimLimiti = CURRENT_USER.rol === 'kasiyer' ? ayarlar.kasiyer_indirim_limiti : 100;
       sepet = [];
@@ -556,12 +557,9 @@
               <div id="sepet-liste"></div>
               <div class="form-grid" style="margin-top:10px">
                 <div>
-                  <label for="pos-musteri">${WebDil.t("Müşteri (opsiyonel)")}</label>
+                  <label for="pos-musteri-ara">${WebDil.t("Müşteri (opsiyonel)")}</label>
                   <div class="musteri-secim">
-                    <select id="pos-musteri">
-                      <option value="">${WebDil.t("- Müşteri seçilmedi -")}</option>
-                      ${musteriler.map((m) => `<option value="${m.id}">${UI.esc(m.ad_soyad)}</option>`).join('')}
-                    </select>
+                    ${window.UrunSecici.html({ id: 'pos-musteri', musteri: true, gerekli: false })}
                     <button type="button" class="secondary" id="pos-musteri-ekle" title="${WebDil.t("Yeni müşteri ekle")}" aria-label="${WebDil.t("Yeni müşteri ekle")}">+</button>
                   </div>
                   <div id="pos-saglik-uyarisi"></div>
@@ -643,6 +641,8 @@
       `;
 
       sepetiCiz();
+      const musteriInput = container.querySelector('#pos-musteri');
+      const musteriSecici = window.UrunSecici.bagla(musteriInput.closest('[data-urun-secici]'));
       aramaSonuclariniCiz('');
       // Ilac karti / kategori gezgininden "Sepete ekle" ile gelen urunler
       for (const id of window.EczamSecim ? window.EczamSecim.sepetBekleyenleriAl() : []) {
@@ -678,7 +678,7 @@
         clearTimeout(aramaTimer);
         // Karekod okutuluyorsa okuyucunun Enter'ini bekle, ara sonuc listesi gosterme
         if (UI.karekodaBenziyor(e.target.value)) return;
-        aramaTimer = setTimeout(() => aramaSonuclariniCiz(e.target.value.trim()), 200);
+        aramaTimer = setTimeout(() => aramaSonuclariniCiz(e.target.value.trim()).catch((err) => UI.toast(err.message, 'error')), 200);
       });
       aramaInput.addEventListener('keydown', async (e) => {
         if (e.key !== 'Enter') return;
@@ -721,11 +721,7 @@
           const f = e.target;
           try {
             const m = await Api.post('/api/musteriler', { ad_soyad: f.ad_soyad.value, telefon: f.telefon.value || null, ileti_izni: f.ileti_izni.checked });
-            musteriler.push(m);
-            const sec = document.getElementById('pos-musteri');
-            sec.insertAdjacentHTML('beforeend', `<option value="${m.id}">${UI.esc(m.ad_soyad)}</option>`);
-            sec.value = String(m.id);
-            sec.dispatchEvent(new Event('change'));
+            musteriSecici.sec(m);
             UI.closeModal(modal);
             UI.toast(`${m.ad_soyad} eklendi ve seçildi`, 'success');
           } catch (err) {
@@ -827,20 +823,18 @@
       document.getElementById('pos-sigorta-kurum')?.addEventListener('change', sigortaGuncelle);
       document.getElementById('pos-sigorta-tutar')?.addEventListener('input', sigortaGuncelle);
 
-      document.getElementById('pos-musteri').addEventListener('change', async (e) => {
+      musteriInput.addEventListener('change', async () => {
+        const id = musteriInput.value;
         document.getElementById('pos-puan-kullan').value = 0;
         onizlemeGuncelle();
         const uyariDiv = document.getElementById('pos-saglik-uyarisi');
-        const musteri = musteriler.find((m) => String(m.id) === e.target.value);
         etkilesimKontrolEt();
-        uyariDiv.innerHTML =
-          musteri && musteri.saglik_notu
-            ? `<p style="background:var(--danger-soft);color:var(--danger);padding:8px 10px;border-radius:var(--radius-sm);font-size:12px;margin-top:6px">⚕ ${UI.esc(musteri.saglik_notu)}</p>`
-            : '';
-        if (musteri) {
-          // Veresiye bakiyesini ve limitini goster
-          const detay = await Api.get(`/api/musteriler/${musteri.id}`).catch(() => null);
-          if (detay && document.getElementById('pos-musteri').value === String(musteri.id) && (detay.veresiye_bakiyesi > 0 || detay.veresiye_limiti != null)) {
+        uyariDiv.innerHTML = '';
+        if (id) {
+          const detay = await Api.get('/api/musteriler/' + id).catch(() => null);
+          if (!detay || !musteriInput.isConnected || musteriInput.value !== id) return;
+          if (detay.saglik_notu) uyariDiv.innerHTML = `<p style="background:var(--danger-soft);color:var(--danger);padding:8px 10px;border-radius:var(--radius-sm);font-size:12px;margin-top:6px">⚕ ${UI.esc(detay.saglik_notu)}</p>`;
+          if (detay.veresiye_bakiyesi > 0 || detay.veresiye_limiti != null) {
             uyariDiv.insertAdjacentHTML(
               'beforeend',
               `<p class="pos-cari-bilgi">${WebDil.t("Veresiye borcu:")} <b>${UI.tl(detay.veresiye_bakiyesi)}</b>${
@@ -886,7 +880,7 @@
         }
         if (odemeTipi === 'veresiye' && !musteriId) {
           UI.toast(WebDil.t("Veresiye satış için müşteri seçin"), 'error');
-          document.getElementById('pos-musteri').focus();
+          document.getElementById('pos-musteri-ara').focus();
           return;
         }
         const sgkRecete = document.getElementById('pos-recete').checked;
@@ -993,9 +987,14 @@
           });
           modal.querySelector('[data-action="yazdir"]').addEventListener('click', () => window.print());
           modal.querySelector('[data-action="not"]').addEventListener('click', () => hastaNotuGonder(satis.id));
-          modal.querySelector('[data-action="fatura"]').addEventListener('click', () => {
+          modal.querySelector('[data-action="fatura"]').addEventListener('click', async () => {
             UI.closeModal(modal);
-            EczamEArsiv.faturaAc(satis.id, musteriler.find((m) => m.id === Number(satis.musteri_id)) || null).catch((err) => UI.toast(err.message, 'error'));
+            try {
+              const musteri = satis.musteri_id ? await Api.get('/api/musteriler/' + satis.musteri_id) : null;
+              await EczamEArsiv.faturaAc(satis.id, musteri);
+            } catch (err) {
+              UI.toast(err.message, 'error');
+            }
           });
           modal.querySelector('[data-action="etiket"]').addEventListener('click', () => {
             UI.closeModal(modal);
@@ -1078,7 +1077,7 @@
           return;
         }
         const musteriSel = document.getElementById('pos-musteri');
-        const musteriAdi = musteriSel.value ? musteriSel.selectedOptions[0].textContent : '';
+        const musteriAdi = musteriSecici.urun()?.ad_soyad || '';
         const etiket = await UI.sor('Bekleyen sepet için kısa not (örn. müşteri adı):', { varsayilan: musteriAdi });
         if (etiket === null) return;
         try {
@@ -1131,8 +1130,7 @@
               sepet = veri.sepet;
               aktarim = veri.yerel_aktarim_id || null;
               document.getElementById('pos-recete-no').value = veri.recete_no || '';
-              document.getElementById('pos-musteri').value = veri.musteri_id || '';
-              document.getElementById('pos-musteri').dispatchEvent(new Event('change'));
+              musteriSecici.sec(veri.musteri_id ? await Api.get('/api/musteriler/' + veri.musteri_id).catch(() => null) : null);
               document.getElementById('pos-odeme').value = veri.odeme_tipi || 'nakit';
               document.getElementById('pos-indirim').value = veri.indirim_yuzdesi || 0;
               document.getElementById('pos-recete').checked = Boolean(veri.sgk_recete);

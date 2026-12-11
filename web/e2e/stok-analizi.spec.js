@@ -25,7 +25,7 @@ test('stok analizi ekrani: suzgec kartlari, SKT takibi, siralama, Excel ve telef
     return id;
   };
   const hizli = urun('E2E HIZLI GIDEN', 4, 10);
-  urun('E2E RAFTA BEKLEYEN', 40, 25);
+  urun('E2E RAFTA BEKLEYEN', 40, 2500);
   const skt = urun('E2E MIADI YAKIN', 30, 3);
   for (const [id, adet] of [[hizli, 60], [skt, 30]]) {
     const sid = Number(vt.prepare("INSERT INTO satislar (sube_id, ara_toplam, toplam_tutar, tarih) VALUES (1, ?, ?, datetime('now', '-2 days'))").run(adet * 10, adet * 10).lastInsertRowid);

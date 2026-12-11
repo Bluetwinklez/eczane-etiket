@@ -149,19 +149,18 @@
     if (q.length < 2 || /^\d{8,}$/.test(q) || UI.karekodaBenziyor(q)) return ($('#hs-sonuc').hidden = true);
     gecikme = setTimeout(async () => {
       const s = ++aramaSayaci;
-      const liste = await Api.get('/api/ilaclar?q=' + encodeURIComponent(q)).catch(() => []);
+      const liste = await Api.get('/api/ilaclar/ara?' + new URLSearchParams({ q, limit: 8 })).then((r) => r.satirlar).catch(() => []);
       if (s !== aramaSayaci || !kok) return;
       const kutu = $('#hs-sonuc');
       kutu.hidden = false;
       kutu.innerHTML = liste.length
         ? liste
-            .slice(0, 8)
             .map(
               (u, i) => `<button type="button" class="hs-oneri${i === 0 ? ' secili' : ''}" data-i="${i}"><span>${esc(u.ad)}${u.recete_turu ? ` <span class="badge danger">${RECETE[u.recete_turu]}</span>` : ''}</span><small>${UI.tl(u.satis_fiyati)} · stok ${u.stok}${u.raf_konumu ? ' · ' + esc(u.raf_konumu) : ''}</small></button>`
             )
             .join('')
         : `<div class="form-ipucu" style="padding:8px">${WebDil.t("Ürün bulunamadı")}</div>`;
-      kutu._liste = liste.slice(0, 8);
+      kutu._liste = liste;
       kutu.querySelectorAll('[data-i]').forEach((b) => {
         b.addEventListener('mousedown', (e) => e.preventDefault());
         b.addEventListener('click', () => ekle(kutu._liste[Number(b.dataset.i)]));
@@ -193,8 +192,10 @@
         return ekle(r.ilac);
       }
       if (/^\d{8,14}$/.test(q)) {
-        const liste = await Api.get('/api/ilaclar?q=' + encodeURIComponent(q));
-        const u = liste.find((x) => x.barkod === q) || (liste.length === 1 ? liste[0] : null);
+        const { satirlar: [tamEslesme] } = await Api.get('/api/ilaclar/ara?' + new URLSearchParams({ barkod: q, limit: 1 }));
+        if (tamEslesme) return ekle(tamEslesme);
+        const { satirlar, toplam } = await Api.get('/api/ilaclar/ara?' + new URLSearchParams({ q, limit: 1 }));
+        const u = toplam === 1 ? satirlar[0] : null;
         if (!u) throw new Error(`Barkod ${q} katalogda yok`);
         return ekle(u);
       }
@@ -230,8 +231,8 @@
     const kutu = $('#hs-musteri-sonuc');
     if (q.length < 2) return (kutu.hidden = true);
     mGecikme = setTimeout(async () => {
-      const liste = (await Api.get('/api/musteriler?q=' + encodeURIComponent(q)).catch(() => [])).slice(0, 6);
-      if (!kok) return;
+      const liste = await Api.get('/api/musteriler?' + new URLSearchParams({ q, limit: 6 })).catch(() => []);
+      if (!kok || !kutu.isConnected || e.target.value.trim() !== q) return;
       kutu.hidden = false;
       kutu.innerHTML = liste.length
         ? liste.map((m, i) => `<button type="button" class="hs-oneri" data-m="${i}"><span>${esc(m.ad_soyad)}</span><small>${esc(m.telefon || '')}${m.puan ? ` · ${m.puan} puan` : ''}</small></button>`).join('')

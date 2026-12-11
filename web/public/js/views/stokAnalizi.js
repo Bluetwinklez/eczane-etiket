@@ -17,24 +17,8 @@
     ['miadi_gecmis', 'Miadı geçmiş'],
     ['gecen_yil_yuksek', 'Geçen yıl daha çok']
   ];
-  const SIRALAR = {
-    ad: (a, b) => a.ad.localeCompare(b.ad, 'tr'),
-    adet: (a, b) => b.adet - a.adet,
-    stok: (a, b) => b.stok - a.stok,
-    stok_degeri: (a, b) => b.stok_degeri - a.stok_degeri,
-    ciro: (a, b) => b.ciro - a.ciro,
-    yetecek_gun: (a, b) => (a.yetecek_gun ?? Infinity) - (b.yetecek_gun ?? Infinity),
-    satilmayan_gun: (a, b) => (b.satilmayan_gun ?? Infinity) - (a.satilmayan_gun ?? Infinity),
-    skt_risk_deger: (a, b) => b.skt_risk_deger - a.skt_risk_deger
-  };
-  const GOSTER = 300;
   let d = null;
-  let durum = { gun: 30, suzgec: '', q: '', sira: 'adet', sekme: 'urun' };
-
-  function etiketBelirle(gorunum) {
-    if (gorunum === 'bitecek') return (u) => u.etiketler.includes('bitecek') || u.etiketler.includes('tukendi');
-    return gorunum ? (u) => u.etiketler.includes(gorunum) : () => true;
-  }
+  let durum;
 
   function kart(ad, deger, alt, suz) {
     const secili = suz != null && durum.suzgec === suz && durum.sekme === 'urun';
@@ -45,22 +29,18 @@
   }
 
   function urunTablosu(kok) {
-    const q = durum.q.toLocaleLowerCase('tr-TR');
-    const uyan = d.urunler.filter(etiketBelirle(durum.suzgec)).filter((u) => !q || `${u.ad} ${u.barkod || ''}`.toLocaleLowerCase('tr-TR').includes(q));
-    uyan.sort(SIRALAR[durum.sira] || SIRALAR.adet);
-    durum.uyan = uyan;
-    const baslik = (k, e) => `<th><button type="button" class="fa-sirala" data-sira="${k}" aria-pressed="${durum.sira === k}">${e}${durum.sira === k ? ' ▼' : ''}</button></th>`;
+    const uyan = d.urunler;
+    const sira = durum.siralar.urun;
+    const baslik = (k, e) => `<th><button type="button" class="fa-sirala" data-sira="${k}" aria-pressed="${sira === k}">${e}${sira === k ? ' ▼' : ''}</button></th>`;
     kok.querySelector('#sa-icerik').innerHTML = `
       <div class="toolbar" style="margin:0 0 10px;flex-wrap:wrap">
         ${SUZGECLER.map(([k, e]) => `<button type="button" class="${durum.suzgec === k ? '' : 'secondary'}" data-suz="${k}" aria-pressed="${durum.suzgec === k}">${e}</button>`).join('')}
-        <input type="search" id="sa-ara" placeholder="Ürün ya da barkod ara" aria-label="Ürün ara" value="${esc(durum.q)}" style="flex:1;min-width:180px" />
-        ${uyan.some((u) => u.gunluk > 0) ? '<button type="button" class="secondary" id="sa-siparis" title="Satış hızına göre bu listedeki ürünlerden taslak sipariş">🛒 Sipariş önerisi</button>' : ''}
+        ${d.siparis_idleri.length ? '<button type="button" class="secondary" id="sa-siparis" title="Satış hızına göre bu listedeki ürünlerden taslak sipariş">🛒 Sipariş önerisi</button>' : ''}
       </div>
       ${
         uyan.length
           ? `<div class="tablo-kaydir"><table><thead><tr>${baslik('ad', 'Ürün')}<th>Durum</th><th>ABC</th>${baslik('stok', 'Stok')}${baslik('stok_degeri', 'Stok değeri')}${baslik('adet', `Satış (${d.ozet.gun} gün)`)}${baslik('ciro', 'Ciro')}${baslik('yetecek_gun', 'Kaç gün yeter')}${baslik('satilmayan_gun', 'Son satış')}<th>En yakın SKT</th>${baslik('skt_risk_deger', 'SKT riski')}</tr></thead><tbody>
           ${uyan
-            .slice(0, GOSTER)
             .map(
               (u) => `<tr><td><button type="button" class="fa-sirala" data-kart="${u.id}" title="İlaç kartını aç" style="text-align:left">${esc(u.ad)}</button>${u.kategori ? `<br><small class="form-ipucu">${esc(u.kategori)}</small>` : ''}</td>
               <td>${u.etiketler.map((e) => `<span class="badge ${ROZET[e]}">${esc(d.etiket_adlari[e])}</span>`).join(' ')}</td>
@@ -72,8 +52,7 @@
               <td>${u.en_yakin_skt ? UI.tarih(u.en_yakin_skt) : '—'}</td>
               <td>${u.skt_risk_adet ? `${u.skt_risk_adet} adet<br><small class="form-ipucu">${UI.tl(u.skt_risk_deger)}</small>` : '—'}</td></tr>`
             )
-            .join('')}</tbody></table></div>
-          ${uyan.length > GOSTER ? `<p class="form-ipucu">İlk ${GOSTER} ürün gösteriliyor; ${uyan.length - GOSTER} ürün daha var. Aramayı daraltın ya da Excel'e aktarın.</p>` : ''}`
+            .join('')}</tbody></table></div>`
           : '<div class="empty-state">Bu süzgece uyan ürün yok.</div>'
       }`;
   }
@@ -130,29 +109,54 @@
     if (durum.sekme === 'skt') sktTablosu(kok);
     else if (durum.sekme === 'grup') grupTablosu(kok);
     else urunTablosu(kok);
+    kok.querySelector('#sa-sayi').textContent = durum.sekme === 'grup'
+      ? `Kategori ${d.kategoriler.length} / ${d.grup_toplamlari.kategoriler} · Tedarikçi ${d.tedarikciler.length} / ${d.grup_toplamlari.tedarikciler}`
+      : `${(d.urunler || d.skt).length} / ${d.toplam}`;
+    kok.querySelector('#sa-devam').disabled = durum.offset >= d.toplam;
   }
 
   let yuklemeNo = 0;
-  async function yukle(kok) {
+  async function yukle(kok, devam = false) {
+    const icerik = kok.querySelector('#sa-icerik');
+    if (!icerik?.isConnected) return;
     const no = ++yuklemeNo;
-    kok.querySelector('#sa-icerik').innerHTML = '<div class="empty-state">Hesaplanıyor…</div>';
-    let gelen;
+    const baslangic = devam ? durum.offset : 0;
+    const sekme = durum.sekme;
+    const params = new URLSearchParams({
+      gun: durum.gun, sekme, q: durum.aramalar[sekme], sirala: durum.siralar[sekme],
+      suzgec: durum.suzgec, limit: 100, offset: baslangic
+    });
+    const daha = kok.querySelector('#sa-devam');
+    daha.disabled = true;
+    icerik.querySelector('#sa-siparis')?.setAttribute('disabled', '');
+    if (!d) icerik.innerHTML = '<div class="empty-state">Hesaplanıyor…</div>';
     try {
-      gelen = await Api.get(`/api/stok-analizi?gun=${durum.gun}`);
-      // Donem bu arada yeniden degistiyse eski cevap yenisinin ustune cizilmez
-      if (no !== yuklemeNo) return;
+      const gelen = await Api.get('/api/stok-analizi?' + params);
+      if (no !== yuklemeNo || !icerik.isConnected) return;
+      if (devam) {
+        for (const alan of ['urunler', 'skt', 'kategoriler', 'tedarikciler']) {
+          if (gelen[alan]) gelen[alan] = d[alan].concat(gelen[alan]);
+        }
+      }
       d = gelen;
+      durum.offset = baslangic + 100;
+      ciz(kok);
     } catch (err) {
-      if (no !== yuklemeNo) return;
-      kok.querySelector('#sa-icerik').innerHTML = `<div class="empty-state">${esc(err.message)}</div>`;
-      return;
+      if (no !== yuklemeNo || !icerik.isConnected) return;
+      if (!d) icerik.innerHTML = `<div class="empty-state">${esc(err.message)}</div>`;
+      else UI.toast(err.message, 'error');
+      if (devam) {
+        daha.disabled = false;
+        icerik.querySelector('#sa-siparis')?.removeAttribute('disabled');
+      }
     }
-    ciz(kok);
   }
 
   const view = {
     async render(container) {
-      durum = { gun: 30, suzgec: '', q: '', sira: 'adet', sekme: 'urun' };
+      d = null;
+      durum = { gun: 30, suzgec: '', sekme: 'urun', offset: 0,
+        aramalar: { urun: '', skt: '', grup: '' }, siralar: { urun: 'adet', skt: '', grup: '' } };
       container.innerHTML = `
         <div class="card">
           <div class="toolbar" style="margin:0;flex-wrap:wrap">
@@ -167,28 +171,48 @@
           <p class="form-ipucu" style="margin:8px 0 0">Satış hızı seçilen dönemin net satışından (stoğa alınan iadeler düşülür) hesaplanır. "Kaç gün yeter" ve SKT tahminleri geçmiş hıza dayanır; kesin değildir.</p>
         </div>
         <div id="sa-kartlar" class="kpi-satir" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px"></div>
-        <div class="card" id="sa-icerik"></div>`;
+        <div class="toolbar">
+          <input type="search" id="sa-ara" placeholder="Ürün ya da barkod ara" aria-label="Listede ara" style="flex:1;min-width:180px">
+          <select id="sa-sirala" aria-label="Sıralama" hidden>
+            <option value="">Varsayılan sıralama</option><option value="ad">Ad (A–Z)</option><option value="ad_ters">Ad (Z–A)</option>
+          </select>
+        </div>
+        <div class="card" id="sa-icerik"></div>
+        <div class="toolbar"><span id="sa-sayi" role="status"></span>
+          <button class="secondary" id="sa-devam" type="button" disabled>Daha fazla göster</button>
+        </div>`;
+      let zaman;
+      const ara = container.querySelector('#sa-ara');
+      const sirala = container.querySelector('#sa-sirala');
+      const yenile = (devam = false) => {
+        clearTimeout(zaman);
+        return yukle(container, devam);
+      };
+      function sekmeyeGec(sekme) {
+        durum.sekme = sekme;
+        ara.value = durum.aramalar[sekme];
+        ara.placeholder = sekme === 'urun' ? 'Ürün ya da barkod ara' : sekme === 'skt' ? 'Ürün ya da parti ara' : 'Kategori ya da tedarikçi ara';
+        sirala.hidden = sekme === 'urun';
+        sirala.value = durum.siralar[sekme];
+        yenile();
+      }
       container.addEventListener('click', (e) => {
         const b = e.target.closest('button');
         if (!b || !d) return;
         if (b.dataset.suz != null) {
           durum.suzgec = b.dataset.suz;
-          durum.sekme = 'urun';
-          ciz(container);
+          sekmeyeGec('urun');
         } else if (b.dataset.sekme) {
-          // Bekleyen arama iptal edilir ama yazilan metin kaybolmaz: hemen uygulanir
-          clearTimeout(zaman);
-          const ara = container.querySelector('#sa-ara');
-          if (ara) durum.q = ara.value.trim();
-          durum.sekme = b.dataset.sekme;
-          ciz(container);
+          sekmeyeGec(b.dataset.sekme);
         } else if (b.dataset.sira) {
-          durum.sira = b.dataset.sira;
-          ciz(container);
+          durum.siralar.urun = b.dataset.sira;
+          sekmeyeGec('urun');
+        } else if (b.id === 'sa-devam') {
+          yenile(true);
         } else if (b.dataset.kart) window.IlacKartiAc(Number(b.dataset.kart));
         else if (b.id === 'sa-siparis') {
           // Siparisler ekranindaki otomatik siparis penceresi bu urunlerle acilir (depo secimi, adet ve taslak orada)
-          const ids = durum.suzgec === 'bitecek' && !durum.q ? [] : durum.uyan.filter((u) => u.gunluk > 0).slice(0, 500).map((u) => u.id);
+          const ids = durum.suzgec === 'bitecek' && !durum.aramalar.urun.trim() ? [] : d.siparis_idleri;
           try {
             sessionStorage.setItem('eczam:stok-siparis', JSON.stringify({ gun: durum.gun, ids }));
           } catch {
@@ -199,22 +223,20 @@
       });
       container.querySelector('#sa-gun').addEventListener('change', (e) => {
         durum.gun = Number(e.target.value);
-        yukle(container);
+        container.querySelector('#sa-excel').href = `/api/stok-analizi/excel?gun=${durum.gun}`;
+        yenile();
       });
-      let zaman;
-      container.addEventListener('input', (e) => {
-        if (e.target.id !== 'sa-ara') return;
+      sirala.addEventListener('change', () => {
+        durum.siralar[durum.sekme] = sirala.value;
+        yenile();
+      });
+      ara.addEventListener('input', () => {
+        durum.aramalar[durum.sekme] = ara.value;
+        yuklemeNo++;
+        container.querySelector('#sa-devam').disabled = true;
+        container.querySelector('#sa-siparis')?.setAttribute('disabled', '');
         clearTimeout(zaman);
-        zaman = setTimeout(() => {
-          durum.q = e.target.value.trim();
-          // Bu arada baska sekmeye gecildiyse urun tablosu o sekmenin ustune cizilmez
-          if (durum.sekme !== 'urun') return;
-          urunTablosu(container);
-          const ara = container.querySelector('#sa-ara');
-          if (!ara) return;
-          ara.focus();
-          ara.setSelectionRange(ara.value.length, ara.value.length);
-        }, 250);
+        zaman = setTimeout(yenile, 250);
       });
       await yukle(container);
     }
