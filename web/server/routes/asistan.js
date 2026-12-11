@@ -2,7 +2,7 @@ const express = require('express');
 const Anthropic = require('@anthropic-ai/sdk');
 const OpenAI = require('openai');
 const { asistanEtkinMi, mesajlariHazirla } = require('../asistan');
-const { SAGLAYICILAR, MODEL_BICIMI, anahtarBilgisi, anahtarKaydet, anahtarSil, bicimUygunMu, anahtarIzi, openaiModelSec } = require('../asistanAnahtar');
+const { anahtarBilgisi, anahtarIzi, eskiDosyaVarMi } = require('../asistanAnahtar');
 const { requireRole } = require('../auth');
 const { demoAcikMi } = require('../demo');
 const { baseDb, dbContext } = require('../db');
@@ -144,7 +144,6 @@ router.get('/durum', (req, res) => {
 });
 
 // ---- Yapay zeka baglantisi (yalnizca yonetici) ----
-const AD = { anthropic: 'Anthropic', openai: 'OpenAI' };
 const PANEL = { anthropic: 'Anthropic Console → Billing', openai: 'platform.openai.com → Billing' };
 // Iki SDK'nin hata siniflari ayri; ikisini birlikte kontrol et
 const turu = (err, sinif) => err instanceof Anthropic[sinif] || err instanceof OpenAI[sinif];
@@ -154,74 +153,42 @@ const krediBittiMi = (err) =>
 
 function baglantiDurumu() {
   const { saglayici, anahtar, kaynak, model } = anahtarBilgisi();
-  return { bagli: Boolean(anahtar), saglayici, kaynak, iz: anahtarIzi(anahtar), model, degistirilebilir: kaynak !== 'ortam' && !demoAcikMi() };
+  return {
+    bagli: Boolean(anahtar),
+    saglayici,
+    kaynak,
+    iz: anahtarIzi(anahtar),
+    model,
+    degistirilebilir: false,
+    eskiDosyaVar: eskiDosyaVarMi()
+  };
 }
 
 router.get('/baglanti', requireRole('admin'), (req, res) => {
-  res.json(baglantiDurumu());
+  res.set('Cache-Control', 'no-store').json(baglantiDurumu());
 });
 
-// Varsayilan dogrulayici: saglayicinin ucretsiz model listesi istegi; erisilebilen model kimliklerini doner
-async function modelListesi(saglayici, anahtar) {
-  if (saglayici === 'openai') {
-    const ids = [];
-    for await (const m of new OpenAI({ apiKey: anahtar, maxRetries: 1, timeout: 15000 }).models.list()) ids.push(m.id);
-    return ids;
-  }
-  await new Anthropic({ apiKey: anahtar, maxRetries: 1, timeout: 15000 }).models.list({ limit: 1 });
-  return [];
-}
-
-// Anahtar kaydedilmeden once saglayiciya dogrulatilir; OpenAI'da hesapta erisilebilen model secilir
-router.put('/baglanti', requireRole('admin'), async (req, res) => {
+// Yeni panel anahtar kaydi kapatildi; kalici kaynak yalnizca sunucu ortam degiskenidir.
+// Mevcut eski anahtar dosyalari kendiliginden silinmez, gecici olarak salt okunur desteklenir.
+router.put('/baglanti', requireRole('admin'), (req, res) => {
   if (demoAcikMi()) return res.status(403).json({ error: 'Demo sunucusunda yapay zeka bağlantısı değiştirilemez.' });
-  if (anahtarBilgisi().kaynak === 'ortam') return res.status(409).json({ error: 'Anahtar sunucu ortam değişkeniyle (ANTHROPIC_API_KEY / OPENAI_API_KEY) ayarlı; panelden değiştirilemez.' });
-  const saglayici = String((req.body && req.body.saglayici) || 'anthropic');
-  if (!SAGLAYICILAR.includes(saglayici)) return res.status(400).json({ error: 'Sağlayıcı Anthropic veya OpenAI olmalı.' });
-  const anahtar = String((req.body && req.body.anahtar) || '').trim();
-  if (!bicimUygunMu(saglayici, anahtar)) {
-    return res.status(400).json({ error: saglayici === 'openai' ? 'Bu bir OpenAI API anahtarına benzemiyor (sk- veya sk-proj- ile başlamalı).' : 'Bu bir Anthropic API anahtarına benzemiyor (sk-ant- ile başlamalı).' });
-  }
-  const istenenModel = String((req.body && req.body.model) || '').trim();
-  if (istenenModel && !MODEL_BICIMI.test(istenenModel)) return res.status(400).json({ error: 'Model adı geçersiz.' });
-  const dogrula = req.app.locals.anahtarDogrulayici || modelListesi;
-  let modeller;
-  try {
-    modeller = (await dogrula(saglayici, anahtar)) || [];
-  } catch (err) {
-    if (turu(err, 'AuthenticationError') || turu(err, 'PermissionDeniedError')) {
-      return res.status(400).json({ error: `${AD[saglayici]} bu anahtarı kabul etmedi. Anahtarı yeniden kopyalayın veya yenisini oluşturun.` });
-    }
-    if (turu(err, 'APIConnectionError')) return res.status(502).json({ error: `${AD[saglayici]} sunucusuna ulaşılamadı; internet bağlantısını kontrol edin. Anahtar kaydedilmedi.` });
-    console.error('Anahtar dogrulama hatasi');
-    return res.status(502).json({ error: 'Anahtar doğrulanamadı; biraz sonra tekrar deneyin. Anahtar kaydedilmedi.' });
-  }
-  let model = null;
-  if (saglayici === 'openai') {
-    if (istenenModel) {
-      if (modeller.length && !modeller.includes(istenenModel)) return res.status(400).json({ error: `Hesabınızda "${istenenModel}" modeli yok.` });
-      model = istenenModel;
-    } else {
-      model = openaiModelSec(modeller);
-      if (!model) return res.status(400).json({ error: 'Hesabınızda uygun bir GPT modeli bulunamadı; "Model" alanına kullanmak istediğiniz modelin adını yazın.' });
-    }
-  }
-  anahtarKaydet({ saglayici, anahtar, model });
-  res.json(baglantiDurumu());
+  return res.status(409).json({
+    error: 'API anahtarı artık web panelinden kaydedilmez. Sunucu ortam değişkeniyle (ANTHROPIC_API_KEY veya OPENAI_API_KEY) ayarlayın.'
+  });
 });
 
 router.delete('/baglanti', requireRole('admin'), (req, res) => {
   if (demoAcikMi()) return res.status(403).json({ error: 'Demo sunucusunda yapay zeka bağlantısı değiştirilemez.' });
-  if (anahtarBilgisi().kaynak === 'ortam') return res.status(409).json({ error: 'Anahtar sunucu ortam değişkeniyle ayarlı; panelden kaldırılamaz.' });
-  anahtarSil();
-  res.status(204).end();
+  return res.status(409).json({
+    error: 'API anahtarı panelden kaldırılmaz; mevcut eski dosya kendiliğinden silinmez. Sunucu ortam değişkeniyle yönetin.'
+  });
 });
 
 router.post('/', async (req, res) => {
   const pencere = req.body?.pencere === true;
   res.set('Cache-Control', 'no-store');
   if (!pencere && !asistanEtkinMi()) {
-    return res.status(503).json({ error: 'Yapay zeka asistanı bu sunucuda kapalı. Yönetici web panelinde Sistem → Yapay Zeka Bağlantısı bölümünden bağlamalı.', kapali: true });
+    return res.status(503).json({ error: 'Yapay zeka asistanı bu sunucuda kapalı. Sunucu ortam değişkeniyle (ANTHROPIC_API_KEY veya OPENAI_API_KEY) ayarlanmalıdır.', kapali: true });
   }
   const mesajlar = mesajlariHazirla(req.body && req.body.mesajlar);
   if (!mesajlar) return res.status(400).json({ error: 'Geçerli bir soru gönderin' });

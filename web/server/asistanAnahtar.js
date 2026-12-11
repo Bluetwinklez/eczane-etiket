@@ -1,9 +1,7 @@
-// Yapay zeka saglayicisi ve API anahtari: yonetici web panelinden girer.
-// Saglayici: 'anthropic' (Claude) ya da 'openai' (ChatGPT). Abonelik (claude.ai / ChatGPT Plus) kullanilamaz;
-// her ikisi de kullandikca odenen gelistirici hesabi ve anahtari ister.
-// Anahtar veritabanina YAZILMAZ (yedeklere, bulut kopyasina ve disa aktarmaya girmesin diye);
-// veritabaniyla ayni klasorde, yalnizca sunucu kullanicisinin okuyabildigi ayri bir dosyada (JSON) durur.
-// Ortam degiskeni (ANTHROPIC_API_KEY, sonra OPENAI_API_KEY) varsa o onceliklidir.
+// Yapay zeka saglayicisi ve API anahtari:
+// Kalici kaynak yalnizca sunucu ortam degiskenidir (ANTHROPIC_API_KEY, sonra OPENAI_API_KEY).
+// Eski surumlerde panelden kaydedilmis yerel anahtar dosyasi gecici olarak salt okunur desteklenir
+// ve kendiliginden silinmez. Anahtar veritabanina, yedeklere veya yanitlara yazilmaz.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -24,24 +22,33 @@ const BICIM = {
 const bicimUygunMu = (saglayici, a) => Boolean(BICIM[saglayici]) && typeof a === 'string' && BICIM[saglayici].test(a.trim());
 const MODEL_BICIMI = /^[A-Za-z0-9._:-]{1,100}$/;
 
+function eskiDosyaOku() {
+  try {
+    const metin = fs.readFileSync(dosyaYolu(), 'utf8').trim();
+    if (!metin) return null;
+    // Eski surum dosyayi duz Anthropic anahtari olarak yaziyordu
+    if (!metin.startsWith('{')) return { saglayici: 'anthropic', anahtar: metin, kaynak: 'panel', model: null };
+    const v = JSON.parse(metin);
+    if (SAGLAYICILAR.includes(v.saglayici) && typeof v.anahtar === 'string' && v.anahtar.trim()) {
+      return { saglayici: v.saglayici, anahtar: v.anahtar.trim(), kaynak: 'panel', model: typeof v.model === 'string' ? v.model : null };
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.error('Yapay zeka anahtar dosyasi okunamadi:', err.code || err.name);
+  }
+  return null;
+}
+
+function eskiDosyaVarMi() {
+  return Boolean(eskiDosyaOku());
+}
+
 function anahtarBilgisi() {
   const anthropicOrtam = String(process.env.ANTHROPIC_API_KEY || '').trim();
   if (anthropicOrtam) return { saglayici: 'anthropic', anahtar: anthropicOrtam, kaynak: 'ortam', model: null };
   const openaiOrtam = String(process.env.OPENAI_API_KEY || '').trim();
   if (openaiOrtam) return { saglayici: 'openai', anahtar: openaiOrtam, kaynak: 'ortam', model: process.env.ECZAM_OPENAI_MODEL || null };
-  try {
-    const metin = fs.readFileSync(dosyaYolu(), 'utf8').trim();
-    if (metin) {
-      // Eski surum dosyayi duz Anthropic anahtari olarak yaziyordu
-      if (!metin.startsWith('{')) return { saglayici: 'anthropic', anahtar: metin, kaynak: 'panel', model: null };
-      const v = JSON.parse(metin);
-      if (SAGLAYICILAR.includes(v.saglayici) && typeof v.anahtar === 'string' && v.anahtar) {
-        return { saglayici: v.saglayici, anahtar: v.anahtar, kaynak: 'panel', model: typeof v.model === 'string' ? v.model : null };
-      }
-    }
-  } catch (err) {
-    if (err.code !== 'ENOENT') console.error('Yapay zeka anahtar dosyasi okunamadi:', err.code || err.name);
-  }
+  const eski = eskiDosyaOku();
+  if (eski) return eski;
   return { saglayici: null, anahtar: null, kaynak: null, model: null };
 }
 
@@ -68,4 +75,4 @@ const anahtarIzi = (a) => (a ? `${a.startsWith('sk-ant-') ? 'sk-ant-' : 'sk-'}â€
 const OPENAI_TERCIH = ['gpt-5.5', 'gpt-5.4', 'gpt-5.2', 'gpt-5.1', 'gpt-5'];
 const openaiModelSec = (mevcut) => OPENAI_TERCIH.find((m) => mevcut.includes(m)) || null;
 
-module.exports = { SAGLAYICILAR, MODEL_BICIMI, anahtarBilgisi, anahtarKaydet, anahtarSil, bicimUygunMu, anahtarIzi, dosyaYolu, openaiModelSec };
+module.exports = { SAGLAYICILAR, MODEL_BICIMI, anahtarBilgisi, anahtarKaydet, anahtarSil, bicimUygunMu, anahtarIzi, dosyaYolu, eskiDosyaVarMi, openaiModelSec };

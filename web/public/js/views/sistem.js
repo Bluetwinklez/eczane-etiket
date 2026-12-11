@@ -496,42 +496,32 @@
       return; // yonetici degilse kart gosterilmez
     }
     kart.hidden = false;
-    const AD = { anthropic: 'Anthropic (Claude)', openai: 'OpenAI (ChatGPT)' };
-    const rozet = b.bagli ? `<span class="badge ok">Bağlı · ${AD[b.saglayici] || ''}</span>` : '<span class="badge muted">Bağlı değil</span>';
-    const kaynak = b.kaynak === 'ortam' ? ' · sunucu ortam değişkeninden' : b.kaynak === 'panel' ? ' · bu panelden girildi' : '';
-    const secili = b.saglayici || 'anthropic';
-    const ADIMLAR = {
-      anthropic: `<li><a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a> adresinde hesap açın (claude.ai hesabından ayrıdır).</li>
-        <li><b>Billing</b> bölümünden kredi yükleyin. Kullandıkça ödenir. Claude <b>Max</b> veya <b>Team</b> aboneliğinizin aylık API kredisini claude.ai → Ayarlar → Faturalandırma'dan bu hesaba bağlayabilirsiniz; <b>Pro</b> aboneliği kullanılamaz.</li>
-        <li><b>Settings → API Keys → Create Key</b> ile anahtar oluşturup kopyalayın.</li>`,
-      openai: `<li><a href="https://platform.openai.com" target="_blank" rel="noopener">platform.openai.com</a> adresinde hesap açın. ChatGPT Plus/Pro üyeliği API'yi <b>kapsamaz</b>; bu ayrı ve kullandıkça ödenen bir hesaptır.</li>
-        <li><b>Billing</b> bölümünden kredi yükleyin.</li>
-        <li><b>API keys → Create new secret key</b> ile anahtar oluşturup kopyalayın. Model alanını boş bırakırsanız hesabınızdaki uygun GPT modeli otomatik seçilir.</li>`
-    };
+    const AD = { anthropic: 'Anthropic', openai: 'OpenAI' };
+    const rozet = b.bagli
+      ? `<span class="badge ok">Bağlı · ${UI.esc(AD[b.saglayici] || b.saglayici || '')}</span>`
+      : '<span class="badge muted">Dış sağlayıcı kapalı · Yerel mod</span>';
+    const kaynakMetni = b.kaynak === 'ortam'
+      ? 'Sunucu ortam değişkeni (öncelikli)'
+      : b.kaynak === 'panel'
+        ? 'Eski yerel anahtar dosyası (geçici salt okunur)'
+        : 'Tanımlı dış anahtar yok (web asistanı yerel modda çalışır)';
+    const gecisNotu = b.kaynak === 'panel'
+      ? '<p class="form-ipucu"><b>Geçiş notu:</b> Bu sunucu önceki sürümden kalan yerel anahtar dosyasını salt okunur olarak kullanıyor. Yeni panel kaydı kapatıldı; sunucu ortam değişkenine (<code>ANTHROPIC_API_KEY</code> veya <code>OPENAI_API_KEY</code>) geçmeniz önerilir. Mevcut dosya kendiliğinden silinmez.</p>'
+      : b.kaynak === 'ortam' && b.eskiDosyaVar
+        ? '<p class="form-ipucu"><b>Not:</b> Sunucu ortam değişkeni öncelikli olarak kullanılıyor. Eski yerel anahtar dosyası artık kullanılmıyor; dilerseniz sunucudan elle kaldırabilirsiniz.</p>'
+        : '';
     kart.innerHTML = `
       <h3>Yapay Zeka Bağlantısı (Eczam Asistan) ${rozet}</h3>
-      ${b.bagli ? `<p class="form-ipucu">Anahtar: <code>${UI.esc(b.iz || '')}</code>${b.model ? ` · model: <code>${UI.esc(b.model)}</code>` : ''}${kaynak}. Anahtarın kendisi hiçbir ekranda gösterilmez; yedeklere ve buluta gitmez.</p>` : ''}
-      ${
-        b.degistirilebilir
-          ? `<div class="form-grid">
-              <div><label>Sağlayıcı</label><select id="ai-saglayici">
-                <option value="anthropic" ${secili === 'anthropic' ? 'selected' : ''}>Anthropic (Claude)</option>
-                <option value="openai" ${secili === 'openai' ? 'selected' : ''}>OpenAI (ChatGPT)</option></select></div>
-              <div id="ai-model-alan" ${secili === 'openai' ? '' : 'hidden'}><label>Model (isteğe bağlı)</label><input id="ai-model" placeholder="otomatik" value="${UI.esc(b.saglayici === 'openai' && b.model ? b.model : '')}" /></div>
-              <div style="grid-column:1/-1"><label>API anahtarı</label>
-                <input id="ai-anahtar" type="password" autocomplete="off" spellcheck="false" placeholder="${secili === 'openai' ? 'sk-proj-...' : 'sk-ant-...'}" /></div>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-              <button id="ai-bagla">${b.bagli ? 'Anahtarı değiştir' : 'Bağla'}</button>
-              ${b.bagli ? '<button class="secondary" id="ai-kaldir">Bağlantıyı kaldır</button>' : ''}
-            </div>
-            <details style="margin-top:12px" ${b.bagli ? '' : 'open'}><summary><b>Anahtar nasıl alınır?</b></summary>
-              <ol class="form-ipucu" id="ai-adimlar" style="margin:8px 0 0 18px;padding:0;line-height:1.6">${ADIMLAR[secili]}
-                <li>Anahtarı yukarıya yapıştırıp <b>Bağla</b>'ya basın. Anahtar önce sağlayıcıya doğrulatılır, sonra yalnızca bu sunucuda saklanır.</li></ol></details>`
-          : ''
-      }
+      <p class="form-ipucu"><b>Kaynak:</b> ${kaynakMetni}${b.bagli && b.iz ? ` · Anahtar izi: <code>${UI.esc(b.iz)}</code>` : ''}${b.model ? ` · Model: <code>${UI.esc(b.model)}</code>` : ''}.</p>
+      ${gecisNotu}
+      <details style="margin-top:10px" ${b.bagli ? '' : 'open'}><summary><b>Sunucu ortam değişkeniyle nasıl ayarlanır?</b></summary>
+        <ol class="form-ipucu" style="margin:8px 0 0 18px;padding:0;line-height:1.6">
+          <li>API anahtarları güvenlik nedeniyle artık web panelinden kaydedilmez, veritabanına ve yedeklere yazılmaz.</li>
+          <li>Sunucunun ortam değişkenlerine <code>ANTHROPIC_API_KEY</code> (veya <code>OPENAI_API_KEY</code> ve isteğe bağlı <code>ECZAM_OPENAI_MODEL</code>) değerini ekleyin.</li>
+          <li>Sunucuyu yeniden başlatın; durum kartı kaynağı otomatik olarak <b>Sunucu ortam değişkeni</b> şeklinde gösterir.</li>
+        </ol></details>
       ${b.bagli ? '<div id="ai-toplu" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)"></div>' : ''}
-      <p class="form-ipucu" style="margin-top:10px">Asistan çalışanların sorularını ve yanıt için gereken stok/satış özetlerini seçilen sağlayıcıya gönderir; müşteri/hasta kişisel verisi gönderilmez. Kasiyerler kâr ve maliyet rakamlarını göremez.</p>`;
+      <p class="form-ipucu" style="margin-top:10px">Dış sağlayıcı yalnızca sunucuda oluşturulan izinli özetleri alır; müşteri/hasta kişisel verisi gönderilmez. Kasiyerler kâr ve maliyet rakamlarını göremez.</p>`;
     if (b.bagli) {
       const kutu = kart.querySelector('#ai-toplu');
       const container = kart.closest('main');
@@ -541,43 +531,6 @@
         if (d.calisiyor) SayfaIsleri.izle(container, () => topluSonucuBekle(container, kutu));
       }
     }
-    const saglayiciSec = document.getElementById('ai-saglayici');
-    if (saglayiciSec)
-      saglayiciSec.addEventListener('change', () => {
-        const v = saglayiciSec.value;
-        document.getElementById('ai-model-alan').hidden = v !== 'openai';
-        document.getElementById('ai-anahtar').placeholder = v === 'openai' ? 'sk-proj-...' : 'sk-ant-...';
-        document.getElementById('ai-adimlar').innerHTML = ADIMLAR[v] + '<li>Anahtarı yukarıya yapıştırıp <b>Bağla</b>\'ya basın. Anahtar önce sağlayıcıya doğrulatılır, sonra yalnızca bu sunucuda saklanır.</li>';
-      });
-    const bagla = document.getElementById('ai-bagla');
-    if (bagla)
-      bagla.addEventListener('click', async () => {
-        const anahtar = document.getElementById('ai-anahtar').value.trim();
-        if (!anahtar) return UI.toast('Önce anahtarı yapıştırın', 'error');
-        bagla.disabled = true;
-        bagla.textContent = 'Doğrulanıyor…';
-        try {
-          await Api.put('/api/asistan/baglanti', { anahtar, saglayici: document.getElementById('ai-saglayici').value, model: document.getElementById('ai-model').value.trim() });
-          UI.toast('Yapay zeka bağlandı. Eczam Asistan artık kullanılabilir.', 'success');
-          aiKartiCiz();
-        } catch (err) {
-          UI.toast(err.message, 'error');
-          bagla.disabled = false;
-          bagla.textContent = b.bagli ? 'Anahtarı değiştir' : 'Bağla';
-        }
-      });
-    const kaldir = document.getElementById('ai-kaldir');
-    if (kaldir)
-      kaldir.addEventListener('click', async () => {
-        if (!(await UI.confirmSil('Yapay zeka bağlantısı kaldırılsın mı? Eczam Asistan kapanır.'))) return;
-        try {
-          await Api.del('/api/asistan/baglanti');
-          UI.toast('Bağlantı kaldırıldı', 'success');
-          aiKartiCiz();
-        } catch (err) {
-          UI.toast(err.message, 'error');
-        }
-      });
   }
 
   async function saklamaKartiCiz(kart) {
