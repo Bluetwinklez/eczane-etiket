@@ -7,29 +7,34 @@ const router = express.Router();
 const AY = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 // Ayin net cirosu: satislar - iadeler (yerel saate gore ay siniri)
-function gerceklesen(subeId, ay) {
-  const fark = sqlSaatFarki();
-  const satis = db
-    .prepare("SELECT COALESCE(SUM(toplam_tutar), 0) AS t FROM satislar WHERE sube_id = ? AND strftime('%Y-%m', tarih, ?) = ?")
-    .get(subeId, fark, ay).t;
-  const iade = db
-    .prepare("SELECT COALESCE(SUM(toplam_tutar), 0) AS t FROM iadeler WHERE sube_id = ? AND strftime('%Y-%m', tarih, ?) = ?")
-    .get(subeId, fark, ay).t;
-  return Math.round((satis - iade) * 100) / 100;
+function aylikCirolar(subeId, ilkAy, sonAy) {
+  const satirlar = db.prepare(
+    `WITH satis AS (
+       SELECT strftime('%Y-%m', tarih, ?2) AS ay, SUM(toplam_tutar) AS tutar
+       FROM satislar WHERE sube_id = ?1 AND strftime('%Y-%m', tarih, ?2) BETWEEN ?3 AND ?4
+       GROUP BY ay
+     ), iade AS (
+       SELECT strftime('%Y-%m', tarih, ?2) AS ay, SUM(toplam_tutar) AS tutar
+       FROM iadeler WHERE sube_id = ?1 AND strftime('%Y-%m', tarih, ?2) BETWEEN ?3 AND ?4
+       GROUP BY ay
+     ), aylar AS (
+       SELECT ay FROM satis UNION SELECT ay FROM iade
+     )
+     SELECT aylar.ay, COALESCE(satis.tutar, 0) - COALESCE(iade.tutar, 0) AS net
+     FROM aylar LEFT JOIN satis USING (ay) LEFT JOIN iade USING (ay)`
+  ).all(subeId, sqlSaatFarki(), ilkAy, sonAy);
+  return new Map(satirlar.map(({ ay, net }) => [ay, Math.round(net * 100) / 100]));
 }
 
-function hedefDurumu(subeId, ay) {
-  const hedef = db.prepare('SELECT hedef_tutar FROM satis_hedefleri WHERE sube_id = ? AND ay = ?').get(subeId, ay);
-  const g = gerceklesen(subeId, ay);
-  const simdi = yerelSimdi();
+function hedefDurumu(ay, hedef, g, simdi) {
   const buAy = simdi.toISOString().slice(0, 7);
   const [yil, a] = ay.split('-').map(Number);
   const aydakiGun = new Date(Date.UTC(yil, a, 0)).getUTCDate();
   const kalanGun = ay === buAy ? aydakiGun - simdi.getUTCDate() + 1 : ay > buAy ? aydakiGun : 0;
-  const durum = { ay, hedef: hedef ? hedef.hedef_tutar : null, gerceklesen: g, kalan_gun: kalanGun };
-  if (hedef) {
-    durum.yuzde = Math.round((g / hedef.hedef_tutar) * 1000) / 10;
-    durum.kalan_tutar = Math.max(0, Math.round((hedef.hedef_tutar - g) * 100) / 100);
+  const durum = { ay, hedef, gerceklesen: g, kalan_gun: kalanGun };
+  if (hedef !== null) {
+    durum.yuzde = Math.round((g / hedef) * 1000) / 10;
+    durum.kalan_tutar = Math.max(0, Math.round((hedef - g) * 100) / 100);
     durum.gunluk_gereken = kalanGun > 0 ? Math.round((durum.kalan_tutar / kalanGun) * 100) / 100 : null;
     // Bu ay icin: gecen gunlerin ortalamasiyla ay sonu tahmini
     if (ay === buAy) {
@@ -40,8 +45,15 @@ function hedefDurumu(subeId, ay) {
   return durum;
 }
 
+function tekHedefDurumu(subeId, ay, simdi = yerelSimdi()) {
+  const hedef = db.prepare('SELECT hedef_tutar FROM satis_hedefleri WHERE sube_id = ? AND ay = ?').get(subeId, ay);
+  const cirolar = aylikCirolar(subeId, ay, ay);
+  return hedefDurumu(ay, hedef?.hedef_tutar ?? null, cirolar.get(ay) ?? 0, simdi);
+}
+
 router.get('/aktif', (req, res) => {
-  res.json(hedefDurumu(req.user.sube_id, yerelSimdi().toISOString().slice(0, 7)));
+  const simdi = yerelSimdi();
+  res.json(tekHedefDurumu(req.user.sube_id, simdi.toISOString().slice(0, 7), simdi));
 });
 
 // Son 12 ay
@@ -52,7 +64,13 @@ router.get('/', (req, res) => {
     const d = new Date(Date.UTC(simdi.getUTCFullYear(), simdi.getUTCMonth() - i, 1));
     aylar.push(d.toISOString().slice(0, 7));
   }
-  res.json(aylar.map((ay) => hedefDurumu(req.user.sube_id, ay)));
+  const subeId = req.user.sube_id;
+  const ilkAy = aylar.at(-1);
+  const sonAy = aylar[0];
+  const cirolar = aylikCirolar(subeId, ilkAy, sonAy);
+  const hedefler = new Map(db.prepare('SELECT ay, hedef_tutar FROM satis_hedefleri WHERE sube_id = ? AND ay BETWEEN ? AND ?')
+    .all(subeId, ilkAy, sonAy).map((r) => [r.ay, r.hedef_tutar]));
+  res.json(aylar.map((ay) => hedefDurumu(ay, hedefler.get(ay) ?? null, cirolar.get(ay) ?? 0, simdi)));
 });
 
 router.put('/', requireRole('admin', 'eczaci'), (req, res) => {
@@ -61,7 +79,7 @@ router.put('/', requireRole('admin', 'eczaci'), (req, res) => {
   if (!AY.test(String(ay))) return res.status(400).json({ error: 'Ay YYYY-AA formatında olmalı' });
   if (req.body.hedef_tutar === null || req.body.hedef_tutar === '') {
     db.prepare('DELETE FROM satis_hedefleri WHERE sube_id = ? AND ay = ?').run(req.user.sube_id, ay);
-    return res.json(hedefDurumu(req.user.sube_id, ay));
+    return res.json(tekHedefDurumu(req.user.sube_id, ay));
   }
   // Sonsuz ya da dev tutar (Infinity, 1e300) yuzdeyi ve gunluk gerekeni anlamsiz yapar; 1 milyar TL ust sinir
   if (!(Number.isFinite(hedef) && hedef > 0 && hedef <= 1e9)) return res.status(400).json({ error: 'Hedef tutarı 0 ile 1 milyar TL arasında olmalı' });
@@ -69,7 +87,7 @@ router.put('/', requireRole('admin', 'eczaci'), (req, res) => {
     `INSERT INTO satis_hedefleri (sube_id, ay, hedef_tutar) VALUES (?, ?, ?)
      ON CONFLICT(sube_id, ay) DO UPDATE SET hedef_tutar = excluded.hedef_tutar`
   ).run(req.user.sube_id, ay, hedef);
-  res.json(hedefDurumu(req.user.sube_id, ay));
+  res.json(tekHedefDurumu(req.user.sube_id, ay));
 });
 
 module.exports = router;

@@ -139,27 +139,35 @@ function siparisOnerisi(subeId, gun, urunler = null) {
       .all(subeId)
       .map((r) => [r.ilac_id, r.adet])
   );
+  const adaylar = (urunler || bitmekUzere(subeId, gun))
+    .map((u) => ({ ...u, yolda: yolda.get(u.ilac_id) || 0 }))
+    .filter((u) => u.onerilen_adet > u.yolda);
+  if (!adaylar.length) return [];
+
   // Son 180 gundeki alimlardan urun-depo bazinda ortalama birim maliyet (MF dahil)
-  const gecmis = db.prepare(
-    `SELECT mk.tedarikci_id, t.firma_adi, ROUND(SUM(mkk.birim_maliyet * (mkk.adet + mkk.mf)) / SUM(mkk.adet + mkk.mf), 2) AS maliyet,
+  const gecmis = new Map();
+  for (const depo of db.prepare(
+    `SELECT mkk.ilac_id, mk.tedarikci_id, t.firma_adi, ROUND(SUM(mkk.birim_maliyet * (mkk.adet + mkk.mf)) / SUM(mkk.adet + mkk.mf), 2) AS maliyet,
             ROUND(SUM(mkk.alis_fiyati * mkk.adet) / SUM(mkk.adet), 2) AS alis, MAX(mk.tarih) AS son
      FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id JOIN tedarikciler t ON t.id = mk.tedarikci_id
-     WHERE mkk.ilac_id = ? AND mk.sube_id = ? AND mk.tarih >= datetime('now', '-180 days')
-     GROUP BY mk.tedarikci_id ORDER BY maliyet, son DESC`
-  );
+     WHERE mk.sube_id = ? AND mk.tarih >= datetime('now', '-180 days')
+     GROUP BY mkk.ilac_id, mk.tedarikci_id ORDER BY mkk.ilac_id, maliyet, son DESC, mk.tedarikci_id`
+  ).all(subeId)) {
+    if (!gecmis.has(depo.ilac_id)) gecmis.set(depo.ilac_id, []);
+    gecmis.get(depo.ilac_id).push(depo);
+  }
+  const fiyatlar = new Map(db.prepare('SELECT id, alis_fiyati FROM ilaclar').all().map((r) => [r.id, r.alis_fiyati]));
   const gruplar = new Map();
-  for (const u of urunler || bitmekUzere(subeId, gun)) {
-    const adet = Math.max(0, u.onerilen_adet - (yolda.get(u.ilac_id) || 0));
-    if (!adet) continue;
-    const depolar = gecmis.all(u.ilac_id, subeId);
-    const en = depolar[0] || null;
-    const ilac = db.prepare('SELECT alis_fiyati FROM ilaclar WHERE id = ?').get(u.ilac_id);
+  for (const u of adaylar) {
+    const adet = u.onerilen_adet - u.yolda;
+    const depolar = gecmis.get(u.ilac_id) || [];
+    const en = depolar[0];
     const anahtar = en ? en.tedarikci_id : 0;
     if (!gruplar.has(anahtar)) gruplar.set(anahtar, { tedarikci_id: en ? en.tedarikci_id : null, tedarikci: en ? en.firma_adi : 'Depo seçilmeli (alım geçmişi yok)', kalemler: [], tutar: 0 });
     const g = gruplar.get(anahtar);
-    const fiyat = en ? en.alis : ilac.alis_fiyati;
+    const fiyat = en ? en.alis : fiyatlar.get(u.ilac_id);
     g.kalemler.push({
-      ilac_id: u.ilac_id, ad: u.ad, stok: u.stok, yetecek_gun: u.yetecek_gun, gunluk_ortalama: u.gunluk_ortalama, yolda: yolda.get(u.ilac_id) || 0,
+      ilac_id: u.ilac_id, ad: u.ad, stok: u.stok, yetecek_gun: u.yetecek_gun, gunluk_ortalama: u.gunluk_ortalama, yolda: u.yolda,
       istenen_adet: adet, tahmini_birim_fiyat: fiyat,
       alternatifler: depolar.slice(1, 3).map((d) => ({ tedarikci: d.firma_adi, maliyet: d.maliyet, fark_yuzde: en.maliyet ? Math.round(((d.maliyet - en.maliyet) / en.maliyet) * 1000) / 10 : null }))
     });

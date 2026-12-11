@@ -9,8 +9,8 @@ const yuvarla = (n) => Math.round((n || 0) * 100) / 100;
 const SIN = { bitmek_uzere: 8, skt_indirim: 8, olu_stok: 3 };
 
 // Stogu 5 gunden az yetecek (ya da bitmis ama satilan) urunler; en acil olan basta
-function bitmekUzere(subeId, gun = 5) {
-  return stokYeterlilik(subeId)
+function bitmekUzere(subeId, gun = 5, analiz = stokYeterlilik(subeId)) {
+  return analiz
     .filter((r) => r.son_satis > 0 && r.yetecek_gun !== null && r.yetecek_gun <= gun)
     .sort((a, b) => a.yetecek_gun - b.yetecek_gun || b.gunluk_ortalama - a.gunluk_ortalama)
     .map((r) => ({
@@ -31,9 +31,9 @@ function indirimYuzdesi(kalanGun) {
   return 10;
 }
 
-function sktIndirim(subeId, bugun, pencere = 90) {
+function sktIndirim(subeId, bugun, pencere = 90, analiz) {
   sktKampanyalariniKapat(bugun);
-  const hiz = new Map(stokYeterlilik(subeId).map((r) => [r.ilac_id, r.gunluk_ortalama]));
+  const hiz = new Map((analiz ?? stokYeterlilik(subeId)).map((r) => [r.ilac_id, r.gunluk_ortalama]));
   const partiler = db
     .prepare(
       `SELECT p.id, p.ilac_id, i.ad, i.alis_fiyati, i.satis_fiyati, i.receteli, p.parti_no, p.skt, p.miktar
@@ -84,12 +84,17 @@ function ozet(p, kalan) {
 function oluStok(subeId, gun = 90) {
   const satirlar = db
     .prepare(
-      `SELECT i.id AS ilac_id, i.ad, s.stok, ROUND(s.stok * i.alis_fiyati, 2) AS bagli_sermaye
+      `WITH satilanlar AS (
+         SELECT sk.ilac_id
+         FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
+         WHERE sa.sube_id = ?1 AND sa.tarih >= datetime('now', ?2)
+         GROUP BY sk.ilac_id
+       )
+       SELECT i.id AS ilac_id, i.ad, s.stok, ROUND(s.stok * i.alis_fiyati, 2) AS bagli_sermaye
        FROM ilac_stok s JOIN ilaclar i ON i.id = s.ilac_id
-       WHERE s.sube_id = ? AND s.stok > 0
-         AND NOT EXISTS (SELECT 1 FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-                          WHERE sk.ilac_id = i.id AND sa.sube_id = s.sube_id AND sa.tarih >= datetime('now', ?))
-       ORDER BY bagli_sermaye DESC`
+       LEFT JOIN satilanlar sa ON sa.ilac_id = i.id
+       WHERE s.sube_id = ?1 AND s.stok > 0 AND sa.ilac_id IS NULL
+       ORDER BY bagli_sermaye DESC, i.id`
     )
     .all(subeId, `-${gun} days`);
   return {
@@ -136,8 +141,9 @@ function gunSonu(subeId, bugun) {
 
 function oneriler(subeId) {
   const bugun = yerelSimdi().toISOString().slice(0, 10);
-  const bitiyor = bitmekUzere(subeId);
-  const skt = sktIndirim(subeId, bugun);
+  const analiz = stokYeterlilik(subeId);
+  const bitiyor = bitmekUzere(subeId, 5, analiz);
+  const skt = sktIndirim(subeId, bugun, 90, analiz);
   const olu = oluStok(subeId);
   const gs = gunSonu(subeId, bugun);
   // Ozet cumleleri: web ve mobilde ayni metin gosterilir
