@@ -1,7 +1,7 @@
 """diagnostics.py, translator.py ve medula_watcher.py hata düzeltme testleri."""
 
-import importlib
 import json
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -28,24 +28,15 @@ def test_translator_acken_tokken_ve_yemek_kalibi():
 
 def test_diagnostics_imports_without_reportlab():
     """reportlab yokken bile diagnostics modülü içe aktarılıp FAIL raporu dönebilmeli."""
-    saved = {k: sys.modules.pop(k) for k in list(sys.modules) if k == "reportlab" or k.startswith("reportlab.")}
-    saved_diag = sys.modules.pop("eczane_etiket.diagnostics", None)
-    saved_lpdf = sys.modules.pop("eczane_etiket.label_pdf", None)
-    sys.modules["reportlab"] = None  # ImportError tetikler
-    try:
-        diag = importlib.import_module("eczane_etiket.diagnostics")
-        res = diag.run_system_diagnostics()
-        rl_check = [c for c in res["checks"] if c["component"] == "ReportLab PDF"][0]
-        assert rl_check["status"] == "FAIL"
-    finally:
-        sys.modules.pop("reportlab", None)
-        sys.modules.pop("eczane_etiket.diagnostics", None)
-        sys.modules.pop("eczane_etiket.label_pdf", None)
-        sys.modules.update(saved)
-        if saved_lpdf is not None:
-            sys.modules["eczane_etiket.label_pdf"] = saved_lpdf
-        if saved_diag is not None:
-            sys.modules["eczane_etiket.diagnostics"] = saved_diag
+    kod = (
+        "import sys; sys.modules['reportlab'] = None; "
+        "from eczane_etiket import diagnostics; "
+        "res = diagnostics.run_system_diagnostics(); "
+        "rl = [c for c in res['checks'] if c['component'] == 'ReportLab PDF'][0]; "
+        "assert rl['status'] == 'FAIL', rl"
+    )
+    proc = subprocess.run([sys.executable, "-c", kod], capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
 def test_medula_http_rejects_empty_json_text():
