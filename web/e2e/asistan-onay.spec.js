@@ -1,6 +1,29 @@
 const { test, expect, girisYap } = require('./yardimcilar');
 const app = require('../server/app');
 
+test('asistan izinleri rehberle bulunur ve kaydedildikten sonra araç listesine uygulanır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#sistem');
+  await page.getByRole('link', { name: 'Güvenlik', exact: true }).click();
+  const guvenlik = page.locator('#ayar-grup-guvenlik');
+  await guvenlik.getByText('Nasıl kullanılır?', { exact: true }).click();
+  await expect(guvenlik.getByText(/bu şubede her rolün/)).toBeVisible();
+  const kart = page.getByRole('region', { name: 'Asistan araç izinleri' });
+  const yazma = kart.getByRole('group', { name: 'Yönetici' }).getByRole('checkbox', { name: 'Onaylı işlem' });
+  await expect(yazma).toBeChecked();
+  await yazma.uncheck();
+  await kart.getByRole('button', { name: 'İzinleri kaydet' }).click();
+  await expect(kart.getByRole('status')).toHaveText('Asistan izinleri kaydedildi.');
+  const liste = await page.request.get(eczam.base + '/api/asistan/araclar');
+  expect(liste.ok()).toBeTruthy();
+  const { araclar } = await liste.json();
+  expect(araclar.some((arac) => arac.tur === 'yazma')).toBe(false);
+  expect(araclar.some((arac) => arac.tur === 'okuma')).toBe(true);
+  await page.reload();
+  await page.getByRole('link', { name: 'Güvenlik', exact: true }).click();
+  await expect(yazma).not.toBeChecked();
+});
+
 test('390 pikselde sunucu farkı görünür, vazgeçme yazmaz ve onay klavyeyle çalışır', async ({ page, eczam }) => {
   const { sube_id } = eczam.veritabani.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin'").get();
   const fatura_id = eczam.veritabani.prepare(`

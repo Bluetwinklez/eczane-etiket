@@ -65,7 +65,7 @@ function ortam(t, saglayici = 'anthropic') {
       yontem TEXT, yol TEXT, kaynak TEXT, durum_kodu INTEGER, detay TEXT, ip TEXT, kayit_id INTEGER);
     CREATE TABLE sentetik_giderler(id INTEGER PRIMARY KEY, sube_id INTEGER, kategori TEXT, tutar REAL, aciklama TEXT);
   `);
-  const dbModul = { db, ayarOku: () => '', ayarYaz: cagrilamaz, verifyPassword: cagrilamaz };
+  const dbModul = { db, ayarOku: () => null, ayarYaz: cagrilamaz, verifyPassword: cagrilamaz };
   const auth = modul('auth.js', { './db': dbModul });
   const maske = modul('kisiselVeriMaske.js', { './db': dbModul });
   const zaman = { yerelGun: (fark = 0) => new Date(Date.UTC(2026, 11, 11 + fark)).toISOString().slice(0, 10), sqlSaatFarki: () => '+0 hours' };
@@ -84,6 +84,9 @@ function ortam(t, saglayici = 'anthropic') {
   const katalog = modul('katalog.js', { './db': dbModul, './zaman': zaman,
     './aramaMetni': { sqlTurkceKucuk: (alan) => `lower(${alan})` } });
   const kutu = { sonuc: { toplam: 7, kritik_stok: 2, skt_yaklasan: 1 } };
+  const izinler = modul('asistan/izinler.js', {
+    '../db': dbModul, 'node:crypto': require('node:crypto'), 'node:util': require('node:util'),
+  });
   const kayit = modul('asistan/aracKaydi.js', {
     '../auth': auth, '../db': dbModul, '../katalog': katalog,
     '../bankaEkstre': { trFold: (s) => String(s).toLocaleLowerCase('tr-TR') },
@@ -100,12 +103,12 @@ function ortam(t, saglayici = 'anthropic') {
     '../routes/tedarikciler': { tedarikcileriAra: (q) => db.prepare('SELECT * FROM tedarikciler WHERE firma_adi LIKE ? OR yetkili LIKE ? ORDER BY firma_adi').all(`%${q}%`, `%${q}%`) },
     '../routes/faturalar': { faturalariListele: cagrilamaz },
     './yazanAraclar': { yazanAraclar: () => [], fark: (alan, once, sonra) => ({ alan, once, sonra }), tarih: (v) => v, para: (v) => String(v) },
-    '../routes/sistem': { sistemSagligi: cagrilamaz }, '../zaman': zaman,
+    '../routes/sistem': { sistemSagligi: cagrilamaz }, '../zaman': zaman, './izinler': izinler,
   });
   const pencere = modul('asistan/pencere.js', { ...sdk, '../asistan': asistan, '../asistanAnahtar': anahtar,
-    '../db': dbModul, '../auth': auth, '../kisiselVeriMaske': maske, './aracKaydi': kayit });
+    '../db': dbModul, '../auth': auth, '../kisiselVeriMaske': maske, './aracKaydi': kayit, './izinler': izinler });
   const akisModul = modul('asistan/aracAkisi.js', { 'node:crypto': require('node:crypto'), 'node:util': require('node:util'),
-    '../db': dbModul, '../auth': auth, './aracKaydi': kayit, '../kisiselVeriMaske': maske });
+    '../db': dbModul, '../auth': auth, './aracKaydi': kayit, '../kisiselVeriMaske': maske, './izinler': izinler });
   const akis = akisModul.aracAkisiOlustur();
   const baglam = (user, oturum = 'sentetik') => ({ user, ip: '192.0.2.1', alan: '', oturum });
   const kullanici = (id) => auth.findUserById(id);
@@ -122,7 +125,7 @@ function ortam(t, saglayici = 'anthropic') {
     '../asistan': asistan, '../asistanAnahtar': anahtar, '../auth': auth,
     '../demo': { demoAcikMi: () => false }, '../db': { baseDb: db, dbContext: { getStore: () => db } },
     '../asistan/aracAkisi': akisModul, '../asistan/aracKaydi': kayit, '../asistan/pencere': pencere,
-    '../apiSinirlayici': require('../server/apiSinirlayici') });
+    '../apiSinirlayici': require('../server/apiSinirlayici'), '../asistan/izinler': izinler });
   let disCagri = 0;
   const istemci = (davranis) => ({
     beta: { messages: { toolRunner: async (params) => { disCagri++; return davranis(params); } } },

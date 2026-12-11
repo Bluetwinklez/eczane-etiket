@@ -4,6 +4,7 @@ const { db } = require('../db');
 const { findUserById } = require('../auth');
 const { kaydiOlustur, girdiDogrula, hata } = require('./aracKaydi');
 const { musteriAdlari, metniGizle } = require('../kisiselVeriMaske');
+const { izinleriOku } = require('./izinler');
 
 const DAKIKA = 60_000;
 const ONAY_SURESI = 5 * DAKIKA;
@@ -92,7 +93,7 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now, toplamSinir
     const bitis = olusturma + ONAY_SURESI;
     onaylar.set(onayKimligi, {
       kullanici, kotaKullanicisi, rol: baglam.user.rol, yetkiSurumu: baglam.user.yetki_surumu,
-      ad, kaynak, girdi: structuredClone(girdi), plan: planImzasi(plan),
+      ad, kaynak, izinSurumu: izinleriOku(baglam.user.sube_id).surum, girdi: structuredClone(girdi), plan: planImzasi(plan),
       bitis, durum: 'onay bekliyor'
     });
     return structuredClone({ onayGerekli: true, onayKimligi, ozet: arac.baslik, bitis, hedef, fark, once, sonra });
@@ -148,17 +149,22 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now, toplamSinir
   }
 
   function onaylariUygula(baglam, islemler) {
-    const hazirlanan = islemler.map(([kimlik, onay]) => ({ kimlik, onay, arac: onay.kaynak.eris(baglam.user, onay.ad) }));
+    const hazirlanan = islemler.map(([kimlik, onay]) => ({ kimlik, onay }));
     hazirlanan.sort((a, b) => Number(a.onay.ad === 'fatura.onaylandi-yap') - Number(b.onay.ad === 'fatura.onaylandi-yap'));
     db.exec('BEGIN IMMEDIATE');
     try {
       for (const { kimlik } of hazirlanan) onayiBul(baglam, kimlik);
       const user = findUserById(baglam.user.id);
-      if (!user?.aktif || user.sube_id !== baglam.user.sube_id ||
+      if (!user?.aktif || user.sube_id !== baglam.user.sube_id || user.rol !== baglam.user.rol ||
           hazirlanan.some(({ onay }) => onay.rol !== user.rol || onay.yetkiSurumu !== user.yetki_surumu)) {
         hata(403, 'Bu işlem için yetkiniz yok');
       }
-      for (const { onay } of hazirlanan) onay.kaynak.eris(user, onay.ad);
+      const { surum } = izinleriOku(user.sube_id);
+      if (hazirlanan.some(({ onay }) => onay.izinSurumu !== surum)) {
+        for (const { onay } of hazirlanan) sonlandir(onay, 'reddedildi');
+        hata(409, 'Asistan izinleri değişti. İşlemi yeniden önizleyin.');
+      }
+      for (const islem of hazirlanan) islem.arac = islem.onay.kaynak.eris(user, islem.onay.ad);
       baglam = { ...baglam, user };
       // Çift tıklama ve yeniden denemeler aynı bekleyen işlemi tekrar çalıştıramaz.
       for (const { onay } of hazirlanan) onay.durum = 'reddedildi';

@@ -50,6 +50,12 @@ function sayfaHazirla(dosya, surum) {
   return html.replace(/((?:src|href)=")((?:js|css)\/[^"?#]+\.(?:js|css))"/g, `$1$2?v=${surum}"`);
 }
 
+function kutuphaneDosyasiniGonder(res, dosya, next) {
+  // Sabit dosyanın üst dizini noktayla başlayabilir (ör. .codex/worktrees).
+  // İstek yolunu dosya adına çevirmeden yalnız bu dosyayı kendi kökünden sun.
+  res.sendFile(path.basename(dosya), { root: path.dirname(dosya), maxAge: '7d' }, (err) => { if (err) next(err); });
+}
+
 function statikSunucu() {
   const surum = surumHesapla();
   const sayfalar = new Map(SURUMLU_SAYFALAR.map((d) => [d, sayfaHazirla(d, surum)]));
@@ -65,14 +71,14 @@ function statikSunucu() {
 
   for (const [adres, dosya] of Object.entries(OCR_DOSYALARI)) {
     router.get(adres, (req, res, next) => {
-      res.sendFile(dosya, { maxAge: '7d' }, (err) => { if (err) next(err); });
+      kutuphaneDosyasiniGonder(res, dosya, next);
     });
   }
   for (const [adres, dosya] of Object.entries(PDF_DOSYALARI)) {
     router.get(adres, (req, res, next) => {
       // Modul betigi: tarayici yalnizca JavaScript turuyle yukler
       res.type('text/javascript');
-      res.sendFile(dosya, { maxAge: '7d' }, (err) => { if (err) next(err); });
+      kutuphaneDosyasiniGonder(res, dosya, next);
     });
   }
 

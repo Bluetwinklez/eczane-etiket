@@ -80,12 +80,18 @@ test('yönetici API üzerinden yavaş isteği ve gecikmeyi görür ve kayıtlar�
   try {
     await bekle(45); // Gecikme gözlemcisinin 20 ms'lik örnekleme döngüsü başlasın.
     assert.equal((await admin.get('/api/musteriler/15?arama=Deneme-Sorgu')).status, 404);
-    await bekle(30);
   } finally {
     yavasSorgu.mock.restore();
   }
   assert.equal((await kasiyer.del(adres)).status, 403);
-  const { status, data, headers } = await admin.get(adres);
+  let sonuc;
+  for (let deneme = 0; deneme < 20; deneme++) {
+    sonuc = await admin.get(adres);
+    if (sonuc.status !== 200 || sonuc.data.en_uzun_gecikme_ms >= 200) break;
+    // Gecikme gözlemcisinin dolan zamanlayıcısı yanıtla aynı turda çalışmayabilir.
+    await bekle(50);
+  }
+  const { status, data, headers } = sonuc;
   assert.equal(status, 200);
   assert.equal(headers.get('cache-control'), 'no-store');
   assert.ok(data.en_uzun_gecikme_ms >= 200);

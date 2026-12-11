@@ -47,11 +47,12 @@
       'Yapay zekâ kartında bağlantı durumuna bakın. Anahtarı sunucu ortamında ayarlayın ve başkalarıyla paylaşmayın.',
       'Fatura klasörü kullanacaksanız sunucunun okuyabileceği klasörü seçin. Önce bir örnek fatura ile kontrol edin.'
     ]],
-    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart'], [
+    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart', 'asistan-izin-kart'], [
       'HTTPS kartında bağlantı durumunu inceleyin. Yönlendirmeyi değiştirmeden önce kullandığınız bilgisayar ve telefonun güvenli adrese eriştiğini kontrol edin.',
       'Yöneticiler için iki adımlı girişi zorunlu yapmadan önce doğrulama uygulamalarının ve kurtarma kodlarının hazır olduğunu doğrulayın.',
       'KVKK saklama alanını eczanenizin kayıt saklama planıyla karşılaştırın. Süreyi kısaltmadan önce hangi kayıtların etkileneceğini kontrol edin.',
-      'Ortak bilgisayarda boşta ekran kilidi süresini seçin. Ayar bu tarayıcıya uygulanır.'
+      'Ortak bilgisayarda boşta ekran kilidi süresini seçin. Ayar bu tarayıcıya uygulanır.',
+      'Asistan araç izinlerinde, bu şubede her rolün hangi araçları kullanabileceğini seçip kaydedin. Bir izin değişince açık işlem önizlemelerini yeniden hazırlayın.'
     ]],
     ['sistem', 'Sistem', ['sistem-ozet', 'sunucu-kart', 'hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'tablo-kart'], [
       'Önce sürümü, sunucu saatini, son yedek tarihini ve kayıt sayılarını kontrol edin.',
@@ -447,6 +448,44 @@
   }
 
   // Yapay zeka (Eczam Asistan) baglantisi: yonetici Anthropic API anahtarini buraya bir kez yapistirir
+  async function asistanIzinKarti(container) {
+    const kart = container.querySelector('#asistan-izin-kart');
+    const durum = kart.querySelector('[role="status"]');
+    const form = kart.querySelector('form');
+    const adres = '/api/asistan/izinler';
+    const dugme = form.querySelector('button');
+    const kutular = [...form.querySelectorAll('input')];
+    let ayar;
+    function goster() {
+      for (const kutu of kutular) kutu.checked = !ayar.kapali[kutu.dataset.rol].includes(kutu.value);
+    }
+    try {
+      ayar = await Api.get(adres);
+      goster();
+      form.hidden = false;
+      durum.textContent = '';
+    } catch (err) {
+      durum.textContent = err.message;
+      return;
+    }
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const kapali = { admin: [], eczaci: [], kasiyer: [] };
+      for (const kutu of kutular) if (!kutu.checked) kapali[kutu.dataset.rol].push(kutu.value);
+      for (const oge of [...kutular, dugme]) oge.disabled = true;
+      try {
+        ayar = await Api.put(adres, { surum: ayar.surum, kapali });
+        goster();
+        durum.textContent = 'Asistan izinleri kaydedildi.';
+        ayarGecmisiniCiz(container);
+      } catch (err) {
+        durum.textContent = err.message;
+      } finally {
+        for (const oge of [...kutular, dugme]) oge.disabled = false;
+      }
+    });
+  }
+
   async function aiKartiCiz() {
     const kart = document.getElementById('ai-kart');
     if (!kart) return;
@@ -839,6 +878,19 @@
         <div class="card" id="fatura-klasoru"></div>
         <div class="card" id="yedek-saglik"></div>
         <div class="card" id="ai-kart" hidden></div>
+        <section class="card" id="asistan-izin-kart" aria-labelledby="asistan-izin-baslik" data-ayar-sozcukleri="yapay zeka palet yetki rol">
+          <h3 id="asistan-izin-baslik">Asistan araç izinleri</h3>
+          <p class="form-ipucu" data-ayar-aciklama>Yalnız bu şubede sohbet ve komut paletini etkiler. İşaretli araç türleri, rolün zaten izinli olduğu işlemlerde kullanılabilir. Ayar değişince açık önizlemeleri yeniden hazırlayın.</p>
+          <form hidden>
+            ${[['admin', 'Yönetici'], ['eczaci', 'Eczacı'], ['kasiyer', 'Kasiyer']].map(([rol, baslik]) => `<fieldset>
+              <legend>${baslik}</legend>
+              ${[['gezinme', 'Sayfa açma'], ['okuma', 'Bilgi sorgulama'], ['yazma', 'Onaylı işlem']].map(([tur, etiket]) =>
+                `<label><input type="checkbox" data-rol="${rol}" value="${tur}"> ${etiket}</label>`).join('')}
+            </fieldset>`).join('')}
+            <button type="submit">İzinleri kaydet</button>
+          </form>
+          <p role="status">İzinler yükleniyor…</p>
+        </section>
         <div class="card" id="gs-kart">
           <h3>Gün sonu özeti e-postası</h3>
           <p class="form-ipucu" data-ayar-aciklama>Her akşam ayarlanan saatte günün satış ve kasa özeti e-postayla gönderilir.${d.smtp ? '' : ' E-posta gönderimi için SMTP ayarlarını yapıp sunucuyu yeniden başlatın.'}</p>
@@ -936,6 +988,7 @@
         }
       });
       aiKartiCiz();
+      asistanIzinKarti(container);
       saklamaKartiCiz(container.querySelector('#kvkk-saklama')).catch((err) => UI.toast(err.message, 'error'));
       yedekSaglikCiz();
       faturaKlasoruKarti(container.querySelector('#fatura-klasoru')).catch((err) => UI.toast(err.message, 'error'));
