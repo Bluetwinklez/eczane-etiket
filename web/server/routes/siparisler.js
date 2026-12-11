@@ -355,10 +355,17 @@ function kalemEkle(siparisId, { ilac, adet, fiyat }) {
   ).run(siparisId, ilac.id, ilac.ad, adet, fiyat);
 }
 
-function taslakKalemiHazirla(subeId, siparisId, girdi) {
-  const siparis = db.prepare('SELECT id, durum FROM siparisler WHERE id = ? AND sube_id = ?').get(siparisId, subeId);
+function taslakGetir(subeId, siparisId) {
+  const siparis = db.prepare('SELECT * FROM siparisler WHERE id = ? AND sube_id = ?').get(siparisId, subeId);
   if (!siparis) return { kod: 404, hata: 'Sipariş bulunamadı' };
-  if (siparis.durum !== 'beklemede') return { kod: 409, hata: 'Yalnızca beklemedeki sipariş taslağına ürün eklenebilir' };
+  if (siparis.durum !== 'beklemede') return { kod: 409, hata: 'Yalnızca beklemedeki sipariş taslağı düzenlenebilir' };
+  const kalemler = db.prepare('SELECT * FROM siparis_kalemleri WHERE siparis_id = ? ORDER BY id').all(siparisId);
+  return { siparis, kalemler };
+}
+
+function taslakKalemiHazirla(subeId, siparisId, girdi) {
+  const taslak = taslakGetir(subeId, siparisId);
+  if (taslak.hata) return taslak;
   const hazir = kalemleriHazirla([girdi]);
   if (hazir.hata) return hazir;
   const [kalem] = hazir.liste;
@@ -368,7 +375,7 @@ function taslakKalemiHazirla(subeId, siparisId, girdi) {
     adet: mevcut?.toplam ?? 0, birim_fiyat: mevcut?.tahmini_birim_fiyat ?? kalem.fiyat };
   const sonra = { ...once, adet: once.adet + kalem.adet };
   if (sonra.adet > URUN_SINIRLARI.EN_BUYUK_ADET) return { kod: 400, hata: 'Sipariş adedi üst sınırı aşılıyor' };
-  return { once, sonra, kalemId: mevcut?.id, kalem };
+  return { once, sonra, kalemId: mevcut?.id, kalem, taslak };
 }
 
 function taslakKalemiEkle({ kalemId, kalem, sonra }) {
@@ -377,27 +384,32 @@ function taslakKalemiEkle({ kalemId, kalem, sonra }) {
   return sonra;
 }
 
-router.post('/', (req, res) => {
-  const { tedarikci_id, kalemler } = req.body;
-  if (!tedarikci_id) return res.status(400).json({ error: 'Tedarikçi seçimi zorunludur' });
-  const not = notOku(req.body.notlar);
-  if (not.hata) return res.status(400).json({ error: not.hata });
+function siparisHazirla({ tedarikci_id, kalemler, notlar }) {
+  if (!tedarikci_id) return { kod: 400, hata: 'Tedarikçi seçimi zorunludur' };
+  const not = notOku(notlar);
+  if (not.hata) return { kod: 400, hata: not.hata };
   const k = kalemleriHazirla(kalemler);
-  if (k.hata && k.kod === 400) return res.status(400).json({ error: k.hata });
+  if (k.hata && k.kod === 400) return k;
 
   const tedarikci = Number.isSafeInteger(Number(tedarikci_id)) ? db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(Number(tedarikci_id)) : null;
-  if (!tedarikci) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
-  if (k.hata) return res.status(k.kod).json({ error: k.hata });
-  const hazirlanmis = k.liste;
+  if (!tedarikci) return { kod: 404, hata: 'Tedarikçi bulunamadı' };
+  return k.hata ? k : { tedarikci, kalemler: k.liste, not: not.not };
+}
 
+function siparisEkle(user, { tedarikci, kalemler, not }) {
+  const { lastInsertRowid: id } = db
+    .prepare('INSERT INTO siparisler (tedarikci_id, sube_id, kullanici_id, notlar) VALUES (?, ?, ?, ?)')
+    .run(tedarikci.id, user.sube_id, user.id, not);
+  for (const kalem of kalemler) kalemEkle(id, kalem);
+  return id;
+}
+
+router.post('/', (req, res) => {
+  const plan = siparisHazirla(req.body);
+  if (plan.hata) return res.status(plan.kod).json({ error: plan.hata });
   db.exec('BEGIN IMMEDIATE');
   try {
-    const info = db
-      .prepare('INSERT INTO siparisler (tedarikci_id, sube_id, kullanici_id, notlar) VALUES (?, ?, ?, ?)')
-      .run(tedarikci.id, req.user.sube_id, req.user.id, not.not);
-    const siparisId = info.lastInsertRowid;
-
-    for (const kalem of hazirlanmis) kalemEkle(siparisId, kalem);
+    const siparisId = siparisEkle(req.user, plan);
     db.exec('COMMIT');
 
     const siparis = db.prepare('SELECT * FROM siparisler WHERE id = ?').get(siparisId);
@@ -494,3 +506,6 @@ module.exports.siparisOnerisi = siparisOnerisi;
 module.exports.siparisleriListele = siparisleriListele;
 module.exports.taslakKalemiHazirla = taslakKalemiHazirla;
 module.exports.taslakKalemiEkle = taslakKalemiEkle;
+module.exports.taslakGetir = taslakGetir;
+module.exports.siparisHazirla = siparisHazirla;
+module.exports.siparisEkle = siparisEkle;

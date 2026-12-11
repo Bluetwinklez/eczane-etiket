@@ -127,6 +127,7 @@ router.get('/filtreler', (req, res) => {
 });
 
 const GEBELIK_UYARILARI = ['dikkat', 'kontrendike'];
+const rafKonumuOku = (deger) => String(deger || '').trim().slice(0, 40) || null;
 // Hasta guvenligi ve raf alanlari: yalnizca istekte gelen alanlar guncellenir
 function ekAlanlariKaydet(id, govde) {
   const alanlar = [];
@@ -152,7 +153,7 @@ function ekAlanlariKaydet(id, govde) {
   }
   if ('raf_konumu' in govde) {
     alanlar.push('raf_konumu = ?');
-    degerler.push(String(govde.raf_konumu || '').trim().slice(0, 40) || null);
+    degerler.push(rafKonumuOku(govde.raf_konumu));
   }
   if (alanlar.length) db.prepare(`UPDATE ilaclar SET ${alanlar.join(', ')} WHERE id = ?`).run(...degerler, id);
   return null;
@@ -654,7 +655,7 @@ router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
   }
 });
 
-router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
+function ilacGuncelle(req, res, onizle) {
   const existing = db.prepare('SELECT * FROM ilaclar WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'İlaç bulunamadı' });
 
@@ -685,7 +686,11 @@ router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
     etken_madde: gelen('etken_madde') ? etkenMaddeNormallestir(govde.etken_madde) : existing.etken_madde
   };
 
-  db.exec('BEGIN IMMEDIATE');
+  if (onizle) {
+    return onizle(existing, { ...yeni, raf_konumu: gelen('raf_konumu') ? rafKonumuOku(govde.raf_konumu) : existing.raf_konumu });
+  }
+  const kendiIslemi = !db.isTransaction;
+  if (kendiIslemi) db.exec('BEGIN IMMEDIATE');
   try {
     db.prepare(
       `UPDATE ilaclar SET ad=?, barkod=?, kategori=?, uretici=?, receteli=?, kritik_stok=?, alis_fiyati=?, satis_fiyati=?, skt=?, urun_tipi=?,
@@ -716,21 +721,23 @@ router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
     }
     const ekHata = ekAlanlariKaydet(existing.id, govde);
     if (ekHata) {
-      db.exec('ROLLBACK');
+      if (kendiIslemi) db.exec('ROLLBACK');
       return res.status(400).json({ error: ekHata });
     }
-    db.exec('COMMIT');
+    if (kendiIslemi) db.exec('COMMIT');
 
     const updated = katalogSayfasi(req.user.sube_id, { id: existing.id, limit: 1 }, req.user.rol, false).satirlar[0];
     res.json(updated);
   } catch (err) {
-    db.exec('ROLLBACK');
+    if (kendiIslemi && db.isTransaction) db.exec('ROLLBACK');
     if (String(err.message).includes('UNIQUE')) {
       return res.status(409).json({ error: 'Bu barkod zaten kayıtlı' });
     }
     res.status(500).json({ error: 'İlaç güncellenemedi' });
   }
-});
+}
+
+router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => ilacGuncelle(req, res));
 
 router.delete('/:id', requireRole('admin'), (req, res) => {
   const existing = db.prepare('SELECT id FROM ilaclar WHERE id = ?').get(req.params.id);
@@ -824,3 +831,4 @@ router.get('/:id/hareketler', (req, res) => {
 module.exports = router;
 module.exports.katalogOzeti = katalogOzeti;
 module.exports.sktUyarilari = sktUyarilari;
+module.exports.ilacGuncelle = ilacGuncelle;

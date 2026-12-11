@@ -56,11 +56,11 @@ function urunAra(subeId, sorgu, limit = 8) {
     .map((r) => ({ ...r, receteli: Boolean(r.receteli), kritik_mi: r.stok <= r.kritik_stok }));
 }
 
-function satisOzeti(subeId, gun, { veresiyeHaric = false } = {}) {
+function satisOzeti(subeId, gun) {
   const fark = sqlSaatFarki();
   const bugun = yerelGun();
   const aralik = `-${Math.max(0, gun - 1)} days`;
-  const odemeSuzgeci = veresiyeHaric ? " AND odeme_tipi <> 'veresiye'" : '';
+  const odemeSuzgeci = " AND odeme_tipi <> 'veresiye'";
   const toplam = db
     .prepare(
       `SELECT COUNT(*) AS satis_adedi, COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar
