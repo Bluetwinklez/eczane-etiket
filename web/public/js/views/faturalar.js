@@ -16,6 +16,123 @@
   const bugun = () => UI.bugun();
   const ayBasi = () => bugun().slice(0, 8) + '01';
 
+  // Tarayicida Tesseract.js kutuphanesini bir kez yukler (cevrimdisi yerel OCR icin)
+  let ocrYukleniyor = null;
+  const ocrYukle = () => {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (!ocrYukleniyor) {
+      ocrYukleniyor = new Promise((tamam, hata) => {
+        const s = document.createElement('script');
+        s.src = '/ocr/tesseract.min.js';
+        s.onload = () => tamam(window.Tesseract);
+        s.onerror = () => {
+          ocrYukleniyor = null;
+          hata(new Error('Yerel OCR modülü yüklenemedi.'));
+        };
+        document.head.appendChild(s);
+      });
+    }
+    return ocrYukleniyor;
+  };
+
+  // Golgeli / dusuk kontrastli fatura fotograflari icin gri tonlama + %2-%98 kontrast germe
+  async function ocrGoruntuHazirla(url) {
+    const img = await new Promise((tamam, hata) => {
+      const i = new Image();
+      i.onload = () => tamam(i);
+      i.onerror = () => hata(new Error('Fatura sayfası yüklenemedi'));
+      i.src = url;
+    });
+    const oran = Math.min(1, 2200 / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height, 1));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round((img.naturalWidth || img.width) * oran));
+    c.height = Math.max(1, Math.round((img.naturalHeight || img.height) * oran));
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0, c.width, c.height);
+    const imgData = g.getImageData(0, 0, c.width, c.height);
+    const d = imgData.data;
+    const hist = new Uint32Array(256);
+    const gri = new Uint8Array(c.width * c.height);
+    for (let p = 0, q = 0; p < d.length; p += 4, q++) {
+      const l = Math.round(0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]);
+      gri[q] = l;
+      hist[l]++;
+    }
+    const toplam = gri.length;
+    let alt = 0;
+    let ust = 255;
+    let sayac = 0;
+    for (let i = 0; i < 256; i++) {
+      sayac += hist[i];
+      if (sayac >= toplam * 0.02) {
+        alt = i;
+        break;
+      }
+    }
+    sayac = 0;
+    for (let i = 255; i >= 0; i--) {
+      sayac += hist[i];
+      if (sayac >= toplam * 0.02) {
+        ust = i;
+        break;
+      }
+    }
+    const aralik = Math.max(1, ust - alt);
+    for (let p = 0, q = 0; p < d.length; p += 4, q++) {
+      const v = Math.max(0, Math.min(255, Math.round(((gri[q] - alt) * 255) / aralik)));
+      d[p] = v;
+      d[p + 1] = v;
+      d[p + 2] = v;
+    }
+    g.putImageData(imgData, 0, 0);
+    return c;
+  }
+
+  async function yerelOcrOku(container, view, f) {
+    if (f.kalemler.length && !(await UI.confirmSil('Yerel OCR çalıştırılınca mevcut satırlar güncellenir. Devam edilsin mi?'))) return;
+    const dugme = container.querySelector('#fa-yerel-oku');
+    const durum = container.querySelector('#fa-ocr-durum');
+    const yaz = (metin) => {
+      if (!durum) return;
+      durum.hidden = false;
+      durum.textContent = metin;
+    };
+    if (dugme) dugme.disabled = true;
+    yaz('Yerel OCR modülü hazırlanıyor…');
+    let worker = null;
+    try {
+      const T = await ocrYukle();
+      const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => `/api/faturalar/${f.id}/sayfa/${i + 1}?v=${encodeURIComponent(f.guncelleme || '')}`);
+      worker = await T.createWorker('tur', 1, {
+        workerPath: '/ocr/worker.min.js',
+        corePath: '/ocr/cekirdek',
+        langPath: '/ocr/dil',
+        logger: (m) => {
+          if (m && m.status === 'recognizing text') {
+            yaz(`Yerel OCR metni okuyor… %${Math.round((m.progress || 0) * 100)}`);
+          }
+        }
+      });
+      const parcalar = [];
+      for (let i = 0; i < sayfalar.length; i++) {
+        yaz(`Sayfa ${i + 1} / ${sayfalar.length} hazırlanıyor ve okunuyor…`);
+        const tuval = await ocrGoruntuHazirla(sayfalar[i]);
+        const sonuc = await worker.recognize(tuval);
+        parcalar.push(`--- SAYFA ${i + 1} ---\n${(sonuc && sonuc.data && sonuc.data.text) || ''}`);
+      }
+      yaz('Okunan satırlar ayrıştırılıyor…');
+      const r = await Api.post(`/api/faturalar/${f.id}/yerel-oku`, { metin: parcalar.join('\n') });
+      UI.toast(`Yerel OCR tamamlandı: ${r.kalem_sayisi} satır okundu`, 'success');
+      await ayrintiCiz(container, view);
+    } catch (err) {
+      if (durum) durum.hidden = true;
+      UI.toast(err.message || 'Yerel OCR tamamlanamadı', 'error');
+    } finally {
+      if (worker && typeof worker.terminate === 'function') await worker.terminate().catch(() => {});
+      if (dugme && dugme.isConnected) dugme.disabled = false;
+    }
+  }
+
   // Bilgisayardan fotograf yukleme (telefondaki gibi kucultup gonderir)
   async function kucult(dosya) {
     const bmp = await createImageBitmap(dosya);
@@ -306,8 +423,8 @@
 
   // Yapay zeka bagli degilse fotograf okunamaz: sessizce "Okunamadi" demek yerine acikca soylenir
   const yzUyarisi = (o) => (o.yapay_zeka ? '' : `<div class="card" id="fa-yz-uyari" style="margin-bottom:12px;border-left:4px solid var(--warning)">
-    <b>Fotoğraftan okuma kapalı.</b> Faturalar kaydedilir ama satırlar otomatik okunmaz. Okuma için yönetici
-    <a href="#sistem">Sistem Durumu → Yapay Zeka Bağlantısı</a> bölümüne Claude API anahtarını girmeli. O zamana kadar faturayı açıp satırları elle girebilirsiniz.</div>`);
+    <b>Fotoğraftan yapay zeka okuması kapalı.</b> Faturalar kaydedilir; otomatik yapay zeka okuması için yönetici
+    <a href="#sistem">Sistem Durumu → Yapay Zeka Bağlantısı</a> bölümünden anahtar tanımlamalı. Yapay zeka olmadan da faturayı açıp "Yerel OCR ile oku" düğmesiyle çevrimdışı okuyabilirsiniz.</div>`);
 
   const SIRALI = [['tarih', 'Tarih'], ['tedarikci', 'Tedarikçi'], ['fatura_no', 'Fatura no'], ['kalem', 'Kalem', 'num'], ['kdv_haric', 'KDV hariç', 'num'], ['kdv', 'KDV', 'num'], ['toplam', 'Toplam', 'num'], ['durum', 'Durum']];
   const DURUM_SECENEK = [['', 'Tüm durumlar'], ['onay_bekleyen', 'Onay bekleyen (hepsi)'], ['kontrol', 'Kontrol edilecek'], ['okunuyor', 'Okunuyor'], ['hata', 'Okunamadı'], ['okundu', 'Okundu'], ['onaylandi', 'Onaylandı (stoğa alınmadı)'], ['stokta', 'Stoğa alındı']];
@@ -599,7 +716,25 @@
       : k.ilac_kaynak === 'hafiza'
         ? `<span class="badge muted fa-hafiza" title="Bu tedarikçinin önceki faturasında bu ürün elle bağlanmıştı; kendiliğinden bağlandı">🧠 Önceki faturadan</span>${k.sira ? ` <button type="button" class="secondary" data-unut="${k.sira}" title="Bu bağlantıyı kaldır ve bu tedarikçi için unut">Unut</button>` : ''}`
         : '<span class="badge ok" title="Katalogdaki ürüne bağlı (barkodla ya da elle)">Katalog</span>';
-  const satirHtml = (k) => `<tr data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}">${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' && k.ilac_id ? `<div class="fa-bag" style="margin-top:2px;white-space:nowrap">${katalogRozeti(k)}</div>` : ''}</td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button></td></tr>`;
+  const BAYRAK_ETIKET = {
+    tutar_uyusmaz: 'Tutar?',
+    kdv_supheli: 'KDV?',
+    miktar_eksik: 'Miktar?',
+    fiyat_eksik: 'Fiyat?',
+    barkod_eksik: 'Barkod?',
+    katalog_yok: 'Katalog?',
+    fiyat_farki: 'Fiyat farkı'
+  };
+  const bayrakRozetleri = (k) =>
+    (Array.isArray(k.uyari_bayraklari) ? k.uyari_bayraklari : [])
+      .slice(0, 3)
+      .map((b) => `<span class="badge ${b.seviye === 'dusuk' ? 'danger' : 'warn'} fa-bayrak" title="${UI.esc(b.metin)}">${UI.esc(BAYRAK_ETIKET[b.kod] || b.kod)}</span>`)
+      .join('');
+  const satirHtml = (k) => {
+    const guvenSinif = k.guven === 'dusuk' ? 'fa-satir-dusuk' : k.guven === 'orta' ? 'fa-satir-orta' : '';
+    const altBilgi = k.ilac_id || (k.uyari_bayraklari && k.uyari_bayraklari.length);
+    return `<tr data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}" data-guven="${UI.esc(k.guven || 'yuksek')}" class="${guvenSinif}">${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' && altBilgi ? `<div class="fa-bag" style="margin-top:2px;white-space:nowrap">${katalogRozeti(k)}${bayrakRozetleri(k)}</div>` : ''}</td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button></td></tr>`;
+  };
 
   function fiyatOzeti(f) {
     const d = f.kalemler.filter((k) => k.alis_degisim !== null && k.alis_degisim !== undefined && Math.abs(k.alis_degisim) >= 1);
@@ -778,9 +913,11 @@
         <span class="form-ipucu">${KAYNAK[f.kaynak] || ''}${f.klasorden ? ' · Klasörden gelen' : ''}${f.okuyan ? ` · okuyan: ${UI.esc(f.okuyan)}` : ''}${f.qr ? ' · karekod ✓' : ''}</span>
         ${f.mal_kabul_id ? `<button type="button" class="secondary" id="fa-stok-alindi" disabled title="Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa işlendi">📦 Stoğa alındı (mal kabul #${f.mal_kabul_id})</button>` : f.belge_tipi === 'iade' ? '<button type="button" class="secondary" id="fa-stok-iade" disabled title="İade faturası stoğa alınmaz. Ürünleri depoya geri gönderdiyseniz Depoya İade ekranından işleyin.">↩ İade faturası · stoğa alınmaz</button>' : f.belge_tipi === 'fiyat_farki' ? (f.tedarikci_hareket_id ? `<button type="button" class="secondary" id="fa-ff-islendi" disabled title="Tedarikçi cari hesabına fatura hareketi olarak işlendi">✓ Tedarikçi hesabına işlendi</button>` : '<button type="button" id="fa-ff-isle" title="Mal gelmediği için stoğa alınmaz; tutar tedarikçi cari hesabına fatura olarak eklenir">± Tedarikçi hesabına işle</button>') : f.kalemler.length ? '<button id="fa-stok">Stoğa al</button>' : ''}
         <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
+        ${f.kaynak === 'foto' && (f.sayfa_sayisi || 0) > 0 && !f.mal_kabul_id && f.durum !== 'okunuyor' ? '<button type="button" class="secondary" id="fa-yerel-oku" title="Yapay zeka olmadan tarayıcıda yerel OCR ile oku">🔍 Yerel OCR ile oku</button>' : ''}
         ${f.kaynak === 'foto' ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
         ${f.mal_kabul_id || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
       </div>
+      <div class="card" id="fa-ocr-durum" role="status" hidden style="margin-bottom:12px"></div>
       ${f.durum === 'okunuyor' ? '<div class="card" style="margin-bottom:12px">⏳ Yapay zeka faturayı okuyor; sayfa birkaç saniyede kendini yenileyecek.</div>' : ''}
       ${f.hata ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--danger)">${UI.esc(f.hata)}</div>` : ''}
       ${!f.kalemler.length && f.durum !== 'okunuyor' && !f.mal_kabul_id ? `<div class="card" id="fa-elle-kart" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
@@ -809,7 +946,15 @@
             ${alan('toplam', 'Ödenecek toplam', 'number')}
             <div style="grid-column:1/-1"><label>Not</label><input name="notlar" value="${UI.esc(f.notlar || '')}" maxlength="300" /></div>
           </div>
-          <h4 style="margin:16px 0 6px">Kalemler (${f.kalemler.length})</h4>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:16px 0 6px">
+            <h4 style="margin:0;flex:1">Kalemler (${f.kalemler.length})</h4>
+            ${(() => {
+              const supheli = f.kalemler.filter((k) => k.guven && k.guven !== 'yuksek').length;
+              return supheli
+                ? `<button type="button" class="secondary" id="fa-supheli-suz">⚠️ Yalnız şüpheliler (${supheli})</button><button type="button" class="secondary" id="fa-supheli-uste">↑ Şüphelileri üste al</button>`
+                : '';
+            })()}
+          </div>
           <div class="tablo-kaydir"><table id="fa-kalemler"><thead><tr>${KOLON.map(([, e]) => `<th>${e}</th>`).join('')}<th></th></tr></thead>
             <tbody>${f.kalemler.map(satirHtml).join('')}</tbody>
             <tfoot><tr><td colspan="${KOLON.length + 1}"><span id="fa-ozet" class="form-ipucu"></span> <button type="button" class="secondary" id="fa-toplam-doldur" title="Faturanın KDV hariç, KDV ve ödenecek toplam alanlarını satırların toplamıyla doldurur">Toplamları satırlardan doldur</button></td></tr></tfoot></table></div>
@@ -927,6 +1072,22 @@
     container.querySelector('#fa-geri').addEventListener('click', () => {
       view.acik = null;
       view.render(view.kok || container);
+    });
+    container.querySelector('#fa-yerel-oku')?.addEventListener('click', () =>
+      SayfaIsleri.izle(view.kok || container, () => yerelOcrOku(container, view, f)));
+    let yalnizSupheli = false;
+    container.querySelector('#fa-supheli-suz')?.addEventListener('click', (e) => {
+      yalnizSupheli = !yalnizSupheli;
+      e.currentTarget.classList.toggle('active', yalnizSupheli);
+      govde.querySelectorAll('tr[data-guven="yuksek"]').forEach((tr) => {
+        tr.hidden = yalnizSupheli;
+      });
+    });
+    container.querySelector('#fa-supheli-uste')?.addEventListener('click', () => {
+      const sira = { dusuk: 0, orta: 1, yuksek: 2 };
+      const satirlar = [...govde.querySelectorAll('tr')];
+      satirlar.sort((a, b) => (sira[a.dataset.guven] ?? 2) - (sira[b.dataset.guven] ?? 2));
+      for (const tr of satirlar) govde.appendChild(tr);
     });
     const oku = container.querySelector('#fa-oku');
     if (oku)
