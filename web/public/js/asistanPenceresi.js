@@ -240,6 +240,10 @@ window.AsistanPenceresi = {
         satir.remove();
         if (!metin.value) metin.value = soru;
         if (!navigator.onLine || err.message === 'Sunucuya ulaşılamıyor; bağlantıyı kontrol edin') baglantiGoster(false);
+        else if (err.status === 429 && err.data?.disKotaDoldu === true) {
+          baglantiGoster(false, true);
+          durum.textContent = WebDil.t('Dış yapay zekâ kotası doldu. Sorunuzu yerel modda yeniden gönderebilirsiniz.');
+        }
         else if (err.data?.kapali) baglantiGoster(false, true);
         else durum.textContent = err.status && WebDil.dil === 'tr' ? err.message : WebDil.t(yanitYok);
       } finally {

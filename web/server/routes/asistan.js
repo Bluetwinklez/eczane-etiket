@@ -9,6 +9,7 @@ const { baseDb, dbContext } = require('../db');
 const { aracAkisiOlustur } = require('../asistan/aracAkisi');
 const { etiketKuyrugu, etiketKuyruguTemizle } = require('../asistan/aracKaydi');
 const { pencereEtkinMi, pencereyeSor } = require('../asistan/pencere');
+const { sinirYaniti } = require('../apiSinirlayici');
 
 const router = express.Router();
 const aracAkislari = new WeakMap();
@@ -210,8 +211,11 @@ router.post('/', async (req, res) => {
     // Eksik, false veya başka pencere değeri de aynı güvenlik sınırından geçer.
     // Eski mobil yanıt sözleşmesi korunur; yazma/onay yolu yalnız pencereye açık.
     const yerel = pencere && (req.body.yerel === true || !pencereEtkinMi());
-    const cevap = await pencereyeSor({ ...istekAkisi(req), mesajlar, client, yerel,
+    const cevap = await pencereyeSor({ ...istekAkisi(req), mesajlar, client, yerel, disKotaAl: res.locals.asistanDisKotasiAl,
       eski: !pencere, onayBaglami: pencere ? req.body.onayBaglami : undefined });
+    if (cevap.saglayiciBekleme) {
+      return sinirYaniti(res, cevap.saglayiciBekleme, pencere ? { disKotaDoldu: true } : undefined);
+    }
     res.json(pencere ? cevap : { yanit: cevap.yanit, urunler: cevap.urunler ?? [] });
   } catch (err) {
     if (err.status === 403 && !turu(err, 'APIError')) return res.status(403).json({ error: 'Asistan oturumunun yetkisi değişti.' });

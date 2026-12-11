@@ -111,7 +111,7 @@ function ortam(t, saglayici = 'anthropic') {
   const kullanici = (id) => auth.findUserById(id);
   let cagrilar = 0;
   const sor = (user, davranis, mesajlar = [{ role: 'user', content: 'Stok durumu?' }], onayBaglami) => pencere.pencereyeSor({
-    akis, baglam: baglam(user), mesajlar, onayBaglami,
+    akis, baglam: baglam(user), mesajlar, onayBaglami, disKotaAl: () => 0,
     client: { beta: { messages: { toolRunner: async (params) => { cagrilar++; await davranis(params); return tamam; } } } },
   });
   // Gerçek Express rota modülü; yalnız Express kaydı ve HTTP taşıması taklit edilir.
@@ -121,17 +121,20 @@ function ortam(t, saglayici = 'anthropic') {
   const rota = modul('routes/asistan.js', { ...sdk, express: { Router: () => router },
     '../asistan': asistan, '../asistanAnahtar': anahtar, '../auth': auth,
     '../demo': { demoAcikMi: () => false }, '../db': { baseDb: db, dbContext: { getStore: () => db } },
-    '../asistan/aracAkisi': akisModul, '../asistan/aracKaydi': kayit, '../asistan/pencere': pencere });
+    '../asistan/aracAkisi': akisModul, '../asistan/aracKaydi': kayit, '../asistan/pencere': pencere,
+    '../apiSinirlayici': require('../server/apiSinirlayici') });
   let disCagri = 0;
   const istemci = (davranis) => ({
     beta: { messages: { toolRunner: async (params) => { disCagri++; return davranis(params); } } },
     chat: { completions: { create: async (params) => { disCagri++; return davranis(params); } } },
   });
+  let kotaAlinanIstek = 0;
   const post = async (id, body, davranis = cagrilamaz) => {
     const req = { body, session: { userId: id }, sessionID: 'sentetik-oturum', ip: '192.0.2.1',
       app: { locals: { asistanIstemcisi: istemci(davranis) } } };
     const sonuc = { status: 200, headers: {} };
-    const res = { status(n) { sonuc.status = n; return this; }, json(v) { sonuc.data = v; return this; },
+    const res = { locals: { asistanDisKotasiAl: () => { kotaAlinanIstek++; return 0; } },
+      status(n) { sonuc.status = n; return this; }, json(v) { sonuc.data = v; return this; },
       set(k, v) { sonuc.headers[k] = v; return this; }, setHeader(k, v) { sonuc.headers[k] = v; } };
     let bekleme;
     auth.requireLogin(req, res, () => { bekleme = rotalar.get('post /')[0](req, res); });
@@ -139,7 +142,7 @@ function ortam(t, saglayici = 'anthropic') {
     return sonuc;
   };
   return { db, maske, katalog, kutu, akis, baglam, kullanici, sor, post, asistan, pencere, rota, APIError,
-    disCagri: () => disCagri, cagrilar: () => cagrilar };
+    disCagri: () => disCagri, cagrilar: () => cagrilar, kotaAlinanIstek: () => kotaAlinanIstek };
 }
 const calistir = async (params, ad, girdi = {}) => {
   const arac = params.tools.find((x) => x.name === ad);
@@ -599,7 +602,7 @@ test('V3: OpenAI modelinin ürettiği araç çağrısı tekrar gönderilmez ve �
   assert.equal(o.db.prepare('SELECT COUNT(*) AS n FROM sentetik_giderler').get().n, 0);
 });
 
-test('V3: OpenAI rapor hatasında dış çağrı yok; hata metni ve audit sabit', async (t) => {
+test('V3: OpenAI rapor hatasında dış çağrı ve kota tüketimi yok; hata metni ve audit sabit', async (t) => {
   const o = ortam(t, 'openai');
   for (const durum of [400, 403, 404, 409, 429, 500]) {
     o.kutu.hata = hata(durum, `${BILINMEYEN_AD} ${SENTETIK_TC} TOKEN_SENTETIK`);
@@ -607,6 +610,7 @@ test('V3: OpenAI rapor hatasında dış çağrı yok; hata metni ve audit sabit'
     assert.doesNotMatch(JSON.stringify(r.data), yasak); assert.doesNotMatch(JSON.stringify(r.data), /12345678901/);
   }
   assert.equal(o.disCagri(), 0);
+  assert.equal(o.kotaAlinanIstek(), 0);
   assert.ok(o.db.prepare('SELECT detay FROM islem_kayitlari').all().every(r => r.detay === '{"arac":"stok.ozet"}'));
 });
 

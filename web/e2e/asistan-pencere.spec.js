@@ -150,6 +150,29 @@ test('sağlayıcı kapalıyken web asistanı yerel sorguyu gönderir', async ({ 
   await expect(kutu.getByRole('log').getByText(/Kritik stok: \d/)).toBeVisible();
 });
 
+test('dış kota dolduğunda soru korunur ve kullanıcı yerelde yeniden gönderebilir', async ({ page, eczam }) => {
+  const istekler = [];
+  await page.route('**/api/asistan', (route) => {
+    istekler.push(route.request().postDataJSON());
+    return istekler.length === 1
+      ? route.fulfill({ status: 429, json: { error: 'İstek sınırı', disKotaDoldu: true } })
+      : route.continue();
+  });
+  await hazirla(page, eczam);
+  await ac(page).click();
+  const kutu = panel(page);
+  await expect(kutu.getByRole('status')).toBeEmpty();
+  const metin = kutu.getByRole('textbox');
+  const gonder = kutu.getByRole('button', { name: 'Gönder' });
+  await metin.fill('Stok durumu');
+  await gonder.click();
+  await expect(kutu.getByRole('status')).toContainText('Dış yapay zekâ kotası doldu');
+  await expect(metin).toHaveValue('Stok durumu');
+  await gonder.click();
+  await expect(kutu.getByRole('log').getByText(/Kritik stok: \d/)).toBeVisible();
+  expect(istekler.map((i) => i.yerel)).toEqual([undefined, true]);
+});
+
 test('istek hatası yayınlanır, bağlantı kesilirse soru taslakta kalır', async ({ page, eczam }) => {
   let istek = 0;
   await page.route('**/api/asistan', (route) => {
