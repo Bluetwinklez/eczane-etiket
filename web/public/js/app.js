@@ -690,8 +690,11 @@ async function rotayiRenderEt() {
     return;
   }
   try {
-    await SayfaIsleri.izle(content, () => view.render(content, { user: CURRENT_USER, sorgu }), false);
-    if (aktifSayfa === sayfa && location.hash) sayfa.adres = location.hash;
+    const cizimHash = location.hash;
+    const cizim = SayfaIsleri.izle(content, () => view.render(content, { user: CURRENT_USER, sorgu }), false);
+    // Gorunumun eszamanli adres duzeltmesini al; beklerken adres bir sonraki sayfaya ait olabilir.
+    if (location.hash && location.hash !== cizimHash) sayfa.adres = location.hash;
+    await cizim;
   } catch (err) {
     sayfaHatasiniGoster(content, err);
   }

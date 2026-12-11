@@ -87,3 +87,93 @@ test('başarısız istek arkada başarı bildirimi üretmez', () => {
   assert.equal(sonuc.bitti, false);
   assert.deepEqual(iletiler, []);
 });
+
+test('geciken görünüm dolu taslak listesinde geri dönülecek adresi değiştirmez', async () => {
+  const location = { hash: '#destek' };
+  const iletiler = [];
+  let cizimBitsin;
+  const cizim = new Promise((resolve) => { cizimBitsin = resolve; });
+  let cizimBasladi;
+  const basladi = new Promise((resolve) => { cizimBasladi = resolve; });
+  const content = { cloneNode: () => ({}), replaceWith() {} };
+  const sonuc = runInNewContext(kaynak.slice(kaynak.indexOf('const SAKLI_SAYFALAR'), kaynak.indexOf('async function init()')) + `
+    (async () => {
+      for (let i = 0; i < 6; i++) SAKLI_SAYFALAR.set(String(i), {
+        mesgul: 0, taslak: () => true, alanlar: new Map(), pencereler: []
+      });
+      const ilkCizim = rotayiRenderEt();
+      await UI.cizimBasladi;
+      aktifSayfa.taslak = () => true;
+      location.hash = '#anasayfa';
+      UI.cizimBitsin();
+      await ilkCizim;
+      await rotayiRenderEt();
+      return aktifSayfa.key;
+    })();
+  `, {
+    UI: { cizimBasladi: basladi, cizimBitsin, toast: (ileti) => iletiler.push(ileti) },
+    document: { getElementById: (id) => id === 'content' ? content : {} },
+    location, URLSearchParams, TITLES: {}, WebDil: { t: (metin) => metin },
+    history: { replaceState: (_state, _title, adres) => { location.hash = adres; } },
+    NAV: [{ key: 'destek' }, { key: 'anasayfa' }], menuIcinRolUygunMu: () => true,
+    aktifLinkiGuncelle() {}, SAYFA_BETIKLERI: { destek: ['destek'] }, sayfaBetiginiYukle() {},
+    Views: { destek: { render: () => { cizimBasladi(); return cizim; } } }, CURRENT_USER: {}
+  });
+  assert.equal(await sonuc, 'destek');
+  assert.equal(location.hash, '#destek');
+  assert.match(iletiler[0], /Altı sayfada yarım iş/);
+});
+
+test('Stok Analizi görünmeyen sekmedeki aramayı taslak olarak bildirir', async () => {
+  const betik = readFileSync(require.resolve('../public/js/views/stokAnalizi.js'), 'utf8');
+  const Views = {};
+  const alan = { value: '' };
+  const dinleyiciler = {};
+  const icerik = { isConnected: true, querySelector: () => null };
+  const dugumler = new Map([
+    ['#sa-ara', alan], ['#sa-icerik', icerik], ['#sa-sirala', {}], ['#sa-kartlar', {}],
+    ['#sa-excel', {}], ['#sa-devam', {}], ['#sa-sayi', {}]
+  ]);
+  const kok = {
+    querySelector: (secici) => dugumler.get(secici),
+    querySelectorAll: () => [],
+    addEventListener: (olay, dinleyici) => { dinleyiciler[olay] = dinleyici; }
+  };
+  let taslakVar = () => false;
+  runInNewContext(betik, {
+    Views, URLSearchParams, UI: { tl: String },
+    Api: { get: async () => ({ ozet: {}, esikler: {}, urunler: [], skt: [], siparis_idleri: [], toplam: 0 }) },
+    SayfaIsleri: { taslak: (_kok, denetle) => { taslakVar = denetle; } },
+    setTimeout() {}, clearTimeout() {}
+  });
+  alan.addEventListener = kok.addEventListener;
+  dugumler.get('#sa-sirala').addEventListener = () => {};
+  dugumler.set('#sa-gun', { addEventListener() {} });
+  await Views.stokAnalizi.render(kok);
+  assert.equal(taslakVar(), false);
+  alan.value = 'Deneme Urun 1';
+  dinleyiciler.input();
+  dinleyiciler.click({ target: { closest: () => ({ dataset: { sekme: 'skt' } }) } });
+  assert.equal(alan.value, '');
+  assert.equal(taslakVar(), true);
+});
+
+test('geciken başvuru sonuçları Reçete Kontrol arama alanını yeniden çizmez', async () => {
+  const betik = readFileSync(require.resolve('../public/js/views/receteKontrol.js'), 'utf8');
+  const liste = {};
+  const alan = { value: 'Deneme' };
+  const dugumler = new Map([['#rk-bv-ara', alan], ['#rk-bv-liste', liste], ['#rk-bv-form-yeri', {}]]);
+  const el = { isConnected: true, querySelector: (secici) => dugumler.get(secici), querySelectorAll: () => [] };
+  let yanitla;
+  const yanit = new Promise((resolve) => { yanitla = resolve; });
+  const cizim = runInNewContext(betik.slice(betik.indexOf('  async function basvuruCiz()'), betik.indexOf('  function basvuruBagla()')) + '\nbasvuruCiz();', {
+    $: () => el, Api: { get: () => yanit }, esc: String,
+    durum: { bvIstek: 0, bvTur: 'medula_uyari', bvQ: 'Deneme', yazabilir: false }
+  });
+  alan.value = 'Deneme Urun 1';
+  yanitla({ kayitlar: [], turler: {} });
+  await cizim;
+  assert.equal(el.innerHTML, undefined);
+  assert.match(liste.innerHTML, /Bu aramaya uyan kayıt yok/);
+  assert.equal(alan.value, 'Deneme Urun 1');
+});
