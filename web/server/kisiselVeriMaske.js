@@ -115,7 +115,7 @@ function saglayiciMetniGizle(metin, adlar = new Map()) {
     .replace(/[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/gu, '')
     .replace(/[\u0660-\u0669\u06f0-\u06f9]/gu, (rakam) => String(rakam.charCodeAt(0) & 15));
   // Etiketli, ayrılmış kimlik numarası (ayraçsız olanı mevcut kurallar gizler).
-  s = s.replace(/(?<![\p{L}\p{N}])(?:T\.?C\.?|TCKN|kimlik(?:[ \t]+no(?:su)?)?)[ \t]*[:=]?[ \t]*[1-9](?:[ \t.\-]?\d){10}(?!\d)/giu, '[TC]');
+  s = s.replace(/(?<![\p{L}\p{N}])(?:T\.?C\.?|TCKN|kimlik(?:[ \t]+no(?:su)?)?)[ \t]*[:=]?[ \t]*[1-9](?:[ \t.-]?\d){10}(?!\d)/giu, '[TC]');
   // Önce kayıtlı adları ve mevcut kişisel veri biçimlerini maskele.
   s = metniGizle(s, adlar);
   // Kayıtsız kişiler için etiket/unvan bağlamında belirsiz kısmı tümüyle gizle.

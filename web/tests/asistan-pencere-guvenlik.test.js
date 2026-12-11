@@ -250,7 +250,7 @@ test('izinli sayısal alanlarda dahi metin, nesne ve sayı biçimli kişisel ver
   for (const [s, beklenen] of [
     [{ toplam: SENTETIK_TC, kritik_stok: SENTETIK_TEL, skt_yaklasan: 4 }, { toplam: '[TC]', kritik_stok: '[TELEFON]', skt_yaklasan: 4 }],
     [{ toplam: BILINMEYEN_AD, kritik_stok: [BILINMEYEN_AD], skt_yaklasan: { ad: BILINMEYEN_AD } }, { toplam: null, kritik_stok: null, skt_yaklasan: null }],
-    [{ toplam: 7, kritik_stok: Infinity, skt_yaklasan: 12345678901234567890 }, { toplam: 7, kritik_stok: null, skt_yaklasan: null }],
+    [{ toplam: 7, kritik_stok: Infinity, skt_yaklasan: Number.MAX_SAFE_INTEGER + 1 }, { toplam: 7, kritik_stok: null, skt_yaklasan: null }],
   ]) {
     o.kutu.sonuc = s;
     await o.sor(o.kullanici(1), async (p) => assert.deepEqual((await calistir(p, 'rapor_ozet')).guvenilmeyen_veri, beklenen));
