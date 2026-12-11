@@ -7,6 +7,7 @@
     fatura_no: 'Fatura numarası', tedarikci_adi: 'Tedarikçi', tedarikci_ad: 'Tedarikçi'
   };
   const kategoriler = { kira: 'Kira', fatura: 'Fatura', maas: 'Maaş', vergi: 'Vergi', tedarik: 'Tedarik', diger: 'Diğer' };
+  const oncelikler = { dusuk: 'Düşük', orta: 'Orta', yuksek: 'Yüksek' };
   const alanAdi = (key) => labels[key] || key.charAt(0).toLocaleUpperCase('tr-TR') + key.slice(1).replaceAll('_', ' ');
 
   function oge(tur, metin, sinif) {
@@ -90,6 +91,13 @@
     secimiGuncelle(durum, 0);
   }
 
+  function filtreyiUygula(durum) {
+    const tur = durum.filtre.value;
+    const araclar = tur ? durum.tumAraclar.filter((arac) => arac.tur === tur) : durum.tumAraclar;
+    sonuclariCiz(durum, araclar);
+    durum.mesaj.textContent = araclar.length ? '' : 'Sonuç bulunamadı';
+  }
+
   function ekraniAyarla(durum, aramaAcik) {
     durum.arama.hidden = !aramaAcik;
     durum.icerik.hidden = aramaAcik;
@@ -107,8 +115,8 @@
     try {
       const { araclar } = await Api.get('/api/asistan/araclar?q=' + encodeURIComponent(deger));
       if (!guncel()) return;
-      sonuclariCiz(durum, araclar);
-      durum.mesaj.textContent = araclar.length ? '' : 'Sonuç bulunamadı';
+      durum.tumAraclar = araclar;
+      filtreyiUygula(durum);
     } catch (err) {
       if (guncel()) durum.mesaj.textContent = err.message;
     }
@@ -123,8 +131,14 @@
       el.name = key;
       el.required = arac.girdi.required.includes(key);
       if (kural.enum) {
+        if (!el.required) {
+          const varsayilan = oge('option', 'Varsayılan');
+          varsayilan.value = '';
+          el.append(varsayilan);
+        }
         for (const deger of kural.enum) {
-          const option = oge('option', kategoriler[deger] || deger);
+          const etiketler = key === 'oncelik' ? oncelikler : kategoriler;
+          const option = oge('option', etiketler[deger] || deger);
           option.value = deger;
           el.append(option);
         }
@@ -295,6 +309,15 @@
       <div id="cp-arama">
         <input id="cp-input" aria-label="Sayfa veya araç ara" placeholder="Sayfa veya araç ara…" autocomplete="off" maxlength="120"
           role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="cp-liste">
+        <div class="cp-filtre">
+          <label for="cp-filtre">Komut türü</label>
+          <select id="cp-filtre">
+            <option value="">Tümü</option>
+            <option value="gezinme">Sayfalar</option>
+            <option value="okuma">Sorgular</option>
+            <option value="yazma">Onaylı işlemler</option>
+          </select>
+        </div>
         <div id="cp-liste" class="cp-sonuclar" role="listbox" aria-label="Komutlar"></div>
         <div id="cp-mesaj" class="cp-durum" role="status"></div>
         <div class="cp-footer">↑↓ gezin · Enter seç · Esc kapat</div>
@@ -304,16 +327,21 @@
     const bul = (id) => dialog.querySelector('#cp-' + id);
     const durum = {
       dialog, odak: document.activeElement, input: bul('input'), liste: bul('liste'), mesaj: bul('mesaj'),
-      arama: bul('arama'), icerik: bul('icerik'), araclar: [], secili: 0, istek: 0, timer: null, mesgul: false
+      arama: bul('arama'), icerik: bul('icerik'), filtre: bul('filtre'),
+      araclar: [], tumAraclar: null, secili: 0, istek: 0, timer: null, mesgul: false
     };
     oturum = durum;
     bul('kapat').addEventListener('click', kapat);
     dialog.addEventListener('click', (e) => { if (e.target === dialog) kapat(); });
     dialog.addEventListener('cancel', (e) => { e.preventDefault(); kapat(); });
     dialog.addEventListener('keydown', (e) => tusDinle(e, durum));
+    durum.filtre.addEventListener('change', () => {
+      if (durum.tumAraclar) filtreyiUygula(durum);
+    });
     durum.input.addEventListener('input', () => {
       clearTimeout(durum.timer);
       durum.istek++;
+      durum.tumAraclar = null;
       sonuclariCiz(durum, []);
       durum.mesaj.textContent = 'Aranıyor…';
       durum.timer = setTimeout(() => sorgula(durum), 250);

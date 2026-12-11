@@ -6,11 +6,13 @@ test('Ctrl+K ve üst arama aynı paleti açar, ok tuşu ve Enter ile sayfaya gid
   const ustArama = page.locator('#ez-top-search');
   await ustArama.click();
   const dialog = page.getByRole('dialog', { name: 'Komut paleti' });
-  const arama = dialog.getByRole('combobox');
+  const arama = dialog.getByRole('combobox', { name: 'Sayfa veya araç ara' });
   await expect(dialog).toHaveAttribute('aria-modal', 'true');
   await expect(arama).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(dialog.getByRole('button', { name: 'Kapat' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByLabel('Komut türü')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(arama).toBeFocused();
   await page.keyboard.press('Escape');
@@ -29,12 +31,37 @@ test('Ctrl+K ve üst arama aynı paleti açar, ok tuşu ve Enter ile sayfaya gid
   await expect(dialog).toHaveCount(0);
 });
 
+test('kasiyer paletten onaylı komutları süzer ve yerel görev formundan kayıt açar', async ({ page, eczam }) => {
+  eczam.veritabani.prepare("UPDATE kullanicilar SET rol = 'kasiyer' WHERE kullanici_adi = 'admin'").run();
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#anasayfa');
+  await page.locator('#ez-top-search').click();
+  const dialog = page.getByRole('dialog', { name: 'Komut paleti' });
+  const filtre = dialog.getByLabel('Komut türü');
+  await expect(filtre).toBeVisible();
+  await filtre.selectOption('okuma');
+  await expect(dialog.getByRole('option', { name: /Kritik stok listesi/ })).toBeVisible();
+  await expect(dialog.getByRole('option', { name: /Görev ekle/ })).toHaveCount(0);
+  await filtre.selectOption('yazma');
+  await expect(dialog.getByRole('option', { name: /Görev ekle.*Onaylı işlem/ })).toBeVisible();
+  await expect(dialog.getByRole('option', { name: /Gider kaydı ekle|Kritik stok listesi/ })).toHaveCount(0);
+  await dialog.getByRole('option', { name: /Görev ekle/ }).click();
+  await dialog.getByLabel('Görev başlığı').fill('Raf kontrolü');
+  const gorev = () => eczam.veritabani.prepare("SELECT oncelik FROM gorevler WHERE baslik = 'Raf kontrolü'").get();
+  await dialog.getByRole('button', { name: 'Önizle' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Sonra', exact: true })).toBeVisible();
+  expect(gorev()).toBeUndefined();
+  await dialog.getByRole('button', { name: 'Onayla' }).click();
+  await expect(dialog.getByRole('heading', { name: 'İşlem uygulandı' })).toBeVisible();
+  expect(gorev()?.oncelik).toBe('orta');
+});
+
 test('okuma sonucu paletin içinde gösterilir', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#anasayfa');
   await page.locator('#ez-top-search').click();
   const dialog = page.getByRole('dialog', { name: 'Komut paleti' });
-  const arama = dialog.getByRole('combobox');
+  const arama = dialog.getByRole('combobox', { name: 'Sayfa veya araç ara' });
   await arama.fill('stok uyarı özeti');
   await expect(dialog.getByRole('option', { name: /Stok uyarı özeti/ })).toBeVisible();
   await arama.press('Enter');
@@ -61,7 +88,7 @@ test('gider önizlemesinden vazgeçmek veri yazmaz, onaylamak tek kayıt ekler',
   await page.goto(eczam.base + '/#anasayfa');
   await page.locator('#ez-top-search').click();
   const dialog = page.getByRole('dialog', { name: 'Komut paleti' });
-  const arama = dialog.getByRole('combobox');
+  const arama = dialog.getByRole('combobox', { name: 'Sayfa veya araç ara' });
   const say = () => eczam.veritabani.prepare("SELECT COUNT(*) AS adet FROM giderler WHERE aciklama = 'Palet denemesi'").get().adet;
   const once = say();
   async function onizle() {
@@ -92,7 +119,7 @@ test('onaylı etiket raf önizlemesine gelir ve mevcut düğmeyle temizlenir', a
   await page.goto(eczam.base + '/#anasayfa');
   await page.locator('#ez-top-search').click();
   const dialog = page.getByRole('dialog', { name: 'Komut paleti' });
-  const arama = dialog.getByRole('combobox');
+  const arama = dialog.getByRole('combobox', { name: 'Sayfa veya araç ara' });
   await arama.fill('etiket kuyruğuna ekle');
   await expect(dialog.getByRole('option', { name: /Etiket kuyruğuna ekle/ })).toBeVisible();
   await arama.press('Enter');

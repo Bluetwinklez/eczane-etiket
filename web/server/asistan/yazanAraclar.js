@@ -35,8 +35,8 @@ function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
   const urunId = kimlik('Ürün numarası');
   const siparisId = kimlik('Sipariş numarası');
   const secim = (description, tablo) => ({ type: 'string', enum: Object.keys(tablo), description });
-  const yazma = (ad, baslik, aciklama, roller, sema, sayfa, onizle, uygula) => ({
-    ...yaz(ad, baslik, aciklama, roller, sema, onizle, uygula), sayfa, pencereyeOzel: true
+  const yazma = (ad, baslik, aciklama, roller, sema, sayfa, onizle, uygula, { palet = false } = {}) => ({
+    ...yaz(ad, baslik, aciklama, roller, sema, onizle, uygula), sayfa, pencereyeOzel: !palet
   });
 
   function fatura(ad, baslik, alan, etiket, kural, bicim = (x) => x, govde = (girdi) => ({ [alan]: girdi[alan] })) {
@@ -129,7 +129,7 @@ function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
         return { ...plan, fark: [fark('Başlık', null, plan.baslik), fark('Öncelik', null, ONCELIK[plan.oncelik]),
           ...(plan.aciklama ? [fark('Açıklama', null, plan.aciklama)] : [])] };
       },
-      ({ user }, plan) => gorevEkle(user, plan))
+      ({ user }, plan) => gorevEkle(user, plan), { palet: true })
   ];
 }
 
