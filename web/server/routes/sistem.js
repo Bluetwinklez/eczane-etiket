@@ -176,6 +176,15 @@ router.get('/olcum', requireRole('admin'), async (req, res) => {
   });
 });
 
+router.get('/yavas-istekler', requireRole('admin'), (req, res) => {
+  res.set('Cache-Control', 'no-store').json(req.app.locals.yavasIstek.ozet());
+});
+
+router.delete('/yavas-istekler', requireRole('admin'), (req, res) => {
+  req.app.locals.yavasIstek.sifirla();
+  res.status(204).end();
+});
+
 router.get('/durum', requireRole('admin'), (req, res) => {
   const sayfa = db.prepare('PRAGMA page_count').get().page_count;
   const boyut = db.prepare('PRAGMA page_size').get().page_size;

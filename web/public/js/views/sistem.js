@@ -18,7 +18,7 @@
     ['bildirimler', 'Bildirimler', ['gs-kart', 'aylik-rapor-kart', 'bildirim-varsayilan']],
     ['baglantilar', 'Bağlantılar', ['kamu-kart', 'okc-kart', 'sms-kart', 'ai-kart', 'fatura-klasoru']],
     ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart']],
-    ['sistem', 'Sistem', ['sistem-ozet', 'sunucu-kart', 'hiz-saglik', 'ayar-aktarim', 'ayar-gecmisi', 'tablo-kart']]
+    ['sistem', 'Sistem', ['sistem-ozet', 'sunucu-kart', 'hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'tablo-kart']]
   ];
 
   function ayarGruplariniKur(container) {
@@ -364,6 +364,38 @@
       } finally {
         baslat.disabled = false;
         kaydet.disabled = !hizTesti.length;
+      }
+    });
+  }
+
+  async function yavasIstekKarti(kart) {
+    const adres = '/api/sistem/yavas-istekler';
+    const { yollar, en_uzun_gecikme_ms } = await Api.get(adres);
+    if (!kart.isConnected) return;
+    const { t, yerel } = WebDil;
+    const ms = (sure) => sure.toLocaleString(yerel, { maximumFractionDigits: 1 }) + ' ms';
+    kart.innerHTML = `<h3>${t('Yavaş istekler')}</h3>
+      <p class="form-ipucu"><span>${t('Olay döngüsünün en uzun gecikmesi (son 5 dakika)')}</span> <strong>${ms(en_uzun_gecikme_ms)}</strong></p>
+      ${yollar.length ? `<table>
+        <thead><tr><th>${t('API adresi')}</th><th class="num">${t('Kaç kez')}</th><th class="num">${t('En uzun')}</th><th class="num">${t('Ortalama')}</th></tr></thead>
+        <tbody>${yollar.map((r) => `<tr>
+          <td><code>${UI.esc(`${r.yontem} ${r.yol}`)}</code></td>
+          <td class="num">${r.adet.toLocaleString(yerel)}</td>
+          <td class="num">${ms(r.en_uzun_ms)}</td><td class="num">${ms(r.ortalama_ms)}</td>
+        </tr>`).join('')}</tbody>
+      </table>` : `<p class="form-ipucu" role="status">${t("200 ms'den uzun süren istek olmadı")}</p>`}
+      <button type="button" class="secondary" data-yavas-istek-sifirla>${t('Sıfırla')}</button>`;
+
+    const sifirla = kart.querySelector('[data-yavas-istek-sifirla]');
+    sifirla.addEventListener('click', async () => {
+      sifirla.disabled = true;
+      try {
+        await Api.del(adres);
+        await yavasIstekKarti(kart);
+      } catch (err) {
+        if (kart.isConnected) UI.toast(err.message, 'error');
+      } finally {
+        sifirla.disabled = false;
       }
     });
   }
@@ -749,6 +781,7 @@
           ${yedekYasi === null || yedekYasi > 26 ? '<p class="form-ipucu">Son 26 saatte otomatik yedek alınmamış. <a href="#yedekleme">Yedekleme</a> sayfasından şimdi yedek alabilirsiniz.</p>' : ''}
         </div>
         <div class="card" id="hiz-saglik"><h3>Hız testi ve sağlık</h3><p role="status">Ölçümler yükleniyor…</p></div>
+        <div class="card" id="yavas-istekler"><h3>${WebDil.t('Yavaş istekler')}</h3><p class="form-ipucu" role="status">${WebDil.t('Yükleniyor…')}</p></div>
         <div class="card" id="https-kart"></div>
         <div class="card" id="iki-adim-politika" hidden>
           <h3>Giriş güvenliği</h3>
@@ -791,6 +824,10 @@
       const hizKart = container.querySelector('#hiz-saglik');
       hizSaglikKarti(hizKart).catch((err) => {
         if (hizKart.isConnected) hizKart.querySelector('[role="status"]').textContent = err.message;
+      });
+      const yavasKart = container.querySelector('#yavas-istekler');
+      yavasIstekKarti(yavasKart).catch((err) => {
+        if (yavasKart.isConnected) yavasKart.querySelector('[role="status"]').textContent = err.message;
       });
 
       Api.get('/api/sistem/https').then((h) => {
