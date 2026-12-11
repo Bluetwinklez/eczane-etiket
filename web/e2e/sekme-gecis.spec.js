@@ -289,8 +289,8 @@ test('toplu fiyat uygulaması arkada biter ve yeni fiyat görünür', async ({ p
   await pencere(page).locator('[data-action=onizle]').click();
   await expect(pencere(page).locator('[data-action=uygula]')).toBeEnabled();
   const bekleme = await geciktir(page, '**/api/ilaclar/toplu-fiyat', (r) => !r.postDataJSON().onizleme);
-  page.once('dialog', (d) => d.accept());
   await pencere(page).locator('[data-action=uygula]').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Tamam' }).click();
   await arkadaBitir(page, 'ilaclar', bekleme);
   expect(fiyat()).toBeCloseTo(onceki * 1.1, 1);
   await expect(icerik(page).locator('tr').filter({ hasText: /Parol 500/ })).toContainText(fiyat().toFixed(2).replace('.', ','));
@@ -391,8 +391,8 @@ test('yedek alma ve geri yükleme geçişten sonra tamamlanır', async ({ page, 
     expect(eklenen()).toBe(1);
     await page.locator('#yedek-dosya').setInputFiles({ name: ad, mimeType: 'application/octet-stream', buffer: dosya });
     const yukleme = await geciktir(page, '**/api/yedekleme/import-dosya');
-    page.once('dialog', (d) => d.accept());
     await page.locator('#yedek-yukle-btn').click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Sil' }).click();
     await arkadaBitir(page, 'yedekleme', yukleme);
     await expect(icerik(page).locator('#yedek-yukle-sonuc')).toContainText('Yedek geri yüklendi');
     expect(eklenen()).toBe(0);

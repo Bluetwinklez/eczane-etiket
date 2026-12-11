@@ -62,7 +62,7 @@
               const eylem = dugme.dataset.hastaBaglanti;
               if (eylem === 'kopyala') {
                 if (navigator.clipboard) await navigator.clipboard.writeText(url.href);
-                else window.prompt('Hasta istek bağlantısı', url.href);
+                else await UI.sor('Hasta istek bağlantısı', { varsayilan: url.href });
                 return;
               }
               if (eylem === 'yenile' || eylem === 'kapat') {

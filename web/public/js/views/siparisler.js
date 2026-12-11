@@ -127,7 +127,8 @@
       epostaBtn.addEventListener('click', async () => {
         let adres = detay.tedarikci_email || '';
         if (!adres) {
-          adres = (window.prompt(`${detay.firma_adi || 'Tedarikçi'} için e-posta adresi:`) || '').trim();
+          const mesaj = WebDil.t('{firma} için e-posta adresi:', { firma: detay.firma_adi || WebDil.t('Tedarikçi') });
+          adres = (await UI.sor(mesaj) || '').trim();
           if (!adres) return;
         }
         epostaBtn.disabled = true;

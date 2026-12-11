@@ -103,8 +103,8 @@ test('telefon şifresiz bağlanır: kod gösterir, bilgisayarda "İzin ver" deni
   await pcSayfa.evaluate(() => globalThis.document.getElementById('oturumlar-btn').click());
   const oturumlar = pcSayfa.locator('.modal', { hasText: 'Bağlı telefonlar' });
   await expect(oturumlar).toContainText('iPhone');
-  pcSayfa.once('dialog', (d) => d.accept());
   await oturumlar.getByRole('button', { name: 'Kaldır' }).click();
+  await pcSayfa.getByRole('alertdialog').getByRole('button', { name: 'Sil' }).click();
   await expect(oturumlar.getByRole('button', { name: 'Kaldır' })).toHaveCount(0);
   expect(eczam.veritabani.prepare("SELECT COUNT(*) AS c FROM mobil_cihazlar WHERE durum = 'onaylandi'").get().c).toBe(0);
   await pc.close();

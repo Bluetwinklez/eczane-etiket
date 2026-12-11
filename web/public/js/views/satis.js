@@ -394,11 +394,12 @@
       (p) => p.skt && p.skt < karekod.skt && Number(p.miktar) > 0 && (!karekod.parti_no || p.parti_no !== karekod.parti_no)
     );
     if (!yakin) return true;
-    return window.confirm(
-      `${ilac.ad}: okutulan kutunun SKT'si ${UI.tarih(karekod.skt)}.\n` +
-        `Stokta SKT'si daha yakın parti var: ${yakin.parti_no ? 'Parti ' + yakin.parti_no + ', ' : ''}SKT ${UI.tarih(yakin.skt)} (${yakin.miktar} kutu).\n\n` +
-        'Yine de bu kutuyu satmak istiyor musunuz?'
-    );
+    const okutulan = WebDil.t("{urun}: okutulan kutunun SKT'si {tarih}.", { urun: ilac.ad, tarih: UI.tarih(karekod.skt) });
+    const parti = yakin.parti_no ? WebDil.t('Parti {no}, ', { no: yakin.parti_no }) : '';
+    const stok = WebDil.t("Stokta SKT'si daha yakın parti var: {parti}SKT {tarih} ({adet} kutu).", {
+      parti, tarih: UI.tarih(yakin.skt), adet: yakin.miktar
+    });
+    return UI.onay(okutulan + '\n' + stok + '\n\n' + WebDil.t('Yine de bu kutuyu satmak istiyor musunuz?'), { tehlikeli: true });
   }
 
   // Karekod okutulunca urunu sepete ekler; SKT'si gecmis kutunun satisini engeller
@@ -863,8 +864,9 @@
             sonEtkilesim.etkilesimler.some((x) => x.seviye === 'ciddi') ||
             (sonEtkilesim.hasta || []).some((x) => x.seviye === 'ciddi'))
         ) {
-          const onay = window.confirm(
-            'Sepette CİDDİ etkileşim, alerji, gebelik veya yaş uyarısı var. Eczacı değerlendirmesini yaptıysanız satışa devam etmek istiyor musunuz?'
+          const onay = await UI.onay(
+            'Sepette CİDDİ etkileşim, alerji, gebelik veya yaş uyarısı var. Eczacı değerlendirmesini yaptıysanız satışa devam etmek istiyor musunuz?',
+            { tehlikeli: true }
           );
           if (!onay) return;
         }
@@ -1077,7 +1079,7 @@
         }
         const musteriSel = document.getElementById('pos-musteri');
         const musteriAdi = musteriSel.value ? musteriSel.selectedOptions[0].textContent : '';
-        const etiket = window.prompt('Bekleyen sepet için kısa not (örn. müşteri adı):', musteriAdi);
+        const etiket = await UI.sor('Bekleyen sepet için kısa not (örn. müşteri adı):', { varsayilan: musteriAdi });
         if (etiket === null) return;
         try {
           await Api.post('/api/satislar/bekleyen', {
@@ -1122,7 +1124,7 @@
           const geri = e.target.closest('[data-geri]');
           const sil = e.target.closest('[data-sil]');
           if (geri) {
-            if (sepet.length && !window.confirm('Mevcut sepet silinecek. Devam edilsin mi? (Önce bekletmek için Vazgeç deyin)')) return;
+            if (sepet.length && !(await UI.onay('Mevcut sepet silinecek. Devam edilsin mi? (Önce bekletmek için Vazgeç deyin)', { tehlikeli: true }))) return;
             try {
               const veri = await Api.post(`/api/satislar/bekleyen/${geri.dataset.geri}/geri-al`, {});
               UI.closeModal(modal);
@@ -1141,7 +1143,7 @@
               UI.toast(err.message, 'error');
             }
           } else if (sil) {
-            if (!window.confirm('Bekleyen sepet silinsin mi?')) return;
+            if (!(await UI.confirmSil('Bekleyen sepet silinsin mi?'))) return;
             await Api.del(`/api/satislar/bekleyen/${sil.dataset.sil}`);
             sil.closest('tr').remove();
             bekleyenSayisiniGuncelle();

@@ -118,7 +118,7 @@
       });
       tf.addEventListener('submit', async (e) => {
         e.preventDefault();
-        if (!window.confirm('Mesaj gruptaki tüm onaylı müşterilere gönderilecek. Emin misiniz?')) return;
+        if (!(await UI.onay('Mesaj gruptaki tüm onaylı müşterilere gönderilecek. Emin misiniz?'))) return;
         try {
           const r = await Api.post('/api/bildirimler/toplu', govde(false));
           UI.toast(`${r.alici_sayisi} müşteriye gönderildi (${Object.entries(r.sonuc).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(', ')})`, 'success');

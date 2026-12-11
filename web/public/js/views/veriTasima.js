@@ -478,7 +478,7 @@
       const t = durum.tablolar.find((x) => x.id === Number(kart.dataset.tablo));
       const profilDugme = kart.querySelector('[data-profil-kaydet]');
       profilDugme?.addEventListener('click', async () => {
-        const ad = window.prompt('Eşleştirme profili adı', t.profil_adi || '');
+        const ad = await UI.sor('Eşleştirme profili adı', { varsayilan: t.profil_adi || '' });
         if (!ad?.trim()) return;
         profilDugme.disabled = true;
         try {

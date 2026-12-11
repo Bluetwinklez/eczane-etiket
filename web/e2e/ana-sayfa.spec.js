@@ -215,16 +215,15 @@ test('kasada SKT\'si daha yakın parti varken başka partinin kutusu okutulursa 
   const kod = (seri) => `0108699000000012${'21' + seri}${GS}17290630${GS}10UZAK9`;
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#satis');
-  const mesajlar = [];
-  page.once('dialog', (d) => { mesajlar.push(d.message()); d.dismiss(); });
+  const onay = page.getByRole('alertdialog', { name: 'Onay' });
   await page.locator('#pos-arama').fill(kod('S1'));
   await page.locator('#pos-arama').press('Enter');
-  await expect.poll(() => mesajlar.length).toBe(1);
-  expect(mesajlar[0]).toContain('YAKIN1');
+  await expect(onay).toContainText('YAKIN1');
+  await onay.getByRole('button', { name: 'Vazgeç' }).click();
   await expect(page.locator('#sepet-liste')).not.toContainText('FEFO DENEME');
-  page.once('dialog', (d) => d.accept());
   await page.locator('#pos-arama').fill(kod('S2'));
   await page.locator('#pos-arama').press('Enter');
+  await onay.getByRole('button', { name: 'Tamam' }).click();
   await expect(page.locator('#sepet-liste')).toContainText('FEFO DENEME');
 });
 
