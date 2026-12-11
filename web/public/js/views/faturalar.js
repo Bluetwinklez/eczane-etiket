@@ -330,13 +330,17 @@
   const belgeRozeti = (tip) => (tip === 'iade' ? ' ' + IADE_ROZETI : tip === 'fiyat_farki' ? ' ' + FIYAT_FARKI_ROZETI : '');
   const durumRozeti = (x) => (x.mal_kabul_id ? `<span class="badge ok" title="Mal kabul #${x.mal_kabul_id}">📦 Stokta</span>` : rozet(x.durum));
 
+  const listeIstekleri = new WeakMap();
+
   async function listeCiz(container, view) {
+    const istek = {};
+    listeIstekleri.set(container, istek);
     const f = view.filtre || (view.filtre = { bas: ayBasi(), bit: bugun(), q: '' });
     f.sirala = f.sirala || 'tarih';
     f.yon = f.yon || 'azalan';
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
     const [liste, klasor, o] = await Promise.all([Api.get(`/api/faturalar?${qs}`), Api.get('/api/faturalar/klasor'), Api.get(`/api/faturalar/ozet?${qs}`)]);
-    if (!container.isConnected) return;
+    if (!container.isConnected || listeIstekleri.get(container) !== istek) return;
     const kart = (etiket, deger, ek = '') => `<div class="card" style="margin:0"><small class="form-ipucu">${etiket}</small><h2 style="margin:4px 0 0${ek}">${deger}</h2></div>`;
     const baslik = ([a, e, num]) => {
       const aktif = f.sirala === a;
@@ -344,6 +348,8 @@
       return `<th class="${num || ''}" aria-sort="${aktif ? (f.yon === 'artan' ? 'ascending' : 'descending') : 'none'}"><button type="button" class="fa-sirala" data-sirala="${a}" title="Sırala">${e}${ok}</button></th>`;
     };
     const resimli = liste.filter((x) => x.sayfa_sayisi > 0);
+    const arama = container.querySelector('#fa-q');
+    const odakta = arama && container.getRootNode().activeElement === arama;
     container.innerHTML = `
       <div class="card" id="fa-liste-kart">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px">
@@ -450,18 +456,20 @@
         yenile().then(() => container.querySelector(`[data-sirala="${f.sirala}"]`)?.focus());
       })
     );
-    let gecikme;
-    container.querySelector('#fa-q').addEventListener('input', (e) => {
-      clearTimeout(gecikme);
-      gecikme = setTimeout(() => {
+    const yeniArama = container.querySelector('#fa-q');
+    if (arama) {
+      yeniArama.replaceWith(arama);
+      if (odakta) arama.focus({ preventScroll: true });
+    } else {
+      let gecikme;
+      yeniArama.addEventListener('input', (e) => {
         f.q = e.target.value.trim();
-        yenile().then(() => {
-          const q = container.querySelector('#fa-q');
-          q.focus();
-          q.setSelectionRange(q.value.length, q.value.length);
-        });
-      }, 350);
-    });
+        clearTimeout(gecikme);
+        gecikme = setTimeout(() => {
+          if (container.isConnected) SayfaIsleri.istek(view.kok, yenile);
+        }, 350);
+      });
+    }
     const gorucuListesi = resimli.map((x) => ({ id: x.id, baslik: `${x.tedarikci_ad || 'Fatura'}${x.fatura_no ? ' · ' + x.fatura_no : ''}`, sayfa_sayisi: x.sayfa_sayisi, olusturma: x.olusturma }));
     container.querySelectorAll('[data-gor]').forEach((b) =>
       b.addEventListener('click', (e) => {
