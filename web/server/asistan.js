@@ -56,33 +56,34 @@ function urunAra(subeId, sorgu, limit = 8) {
     .map((r) => ({ ...r, receteli: Boolean(r.receteli), kritik_mi: r.stok <= r.kritik_stok }));
 }
 
-function satisOzeti(subeId, gun) {
+function satisOzeti(subeId, gun, { veresiyeHaric = false } = {}) {
   const fark = sqlSaatFarki();
   const bugun = yerelGun();
   const aralik = `-${Math.max(0, gun - 1)} days`;
+  const odemeSuzgeci = veresiyeHaric ? " AND odeme_tipi <> 'veresiye'" : '';
   const toplam = db
     .prepare(
       `SELECT COUNT(*) AS satis_adedi, COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar
-       WHERE sube_id = ? AND date(tarih, ?) BETWEEN date(?, ?) AND ?`
+       WHERE sube_id = ? AND date(tarih, ?) BETWEEN date(?, ?) AND ?${odemeSuzgeci}`
     )
     .get(subeId, fark, bugun, aralik, bugun);
   const kar = db
     .prepare(
       `SELECT COALESCE(SUM(sk.ara_toplam - sk.adet * COALESCE(sk.alis_fiyati, 0)), 0) AS kar FROM satis_kalemleri sk
-       JOIN satislar sa ON sa.id = sk.satis_id WHERE sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN date(?, ?) AND ?`
+       JOIN satislar sa ON sa.id = sk.satis_id WHERE sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN date(?, ?) AND ?${odemeSuzgeci}`
     )
     .get(subeId, fark, bugun, aralik, bugun).kar;
   const enCok = db
     .prepare(
       `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, ROUND(SUM(sk.ara_toplam), 2) AS tutar FROM satis_kalemleri sk
-       JOIN satislar sa ON sa.id = sk.satis_id WHERE sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN date(?, ?) AND ?
+       JOIN satislar sa ON sa.id = sk.satis_id WHERE sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN date(?, ?) AND ?${odemeSuzgeci}
        GROUP BY sk.ilac_id ORDER BY adet DESC LIMIT 5`
     )
     .all(subeId, fark, bugun, aralik, bugun);
   const odeme = db
     .prepare(
       `SELECT odeme_tipi, COUNT(*) AS adet, ROUND(SUM(toplam_tutar), 2) AS tutar FROM satislar
-       WHERE sube_id = ? AND date(tarih, ?) BETWEEN date(?, ?) AND ? GROUP BY odeme_tipi`
+       WHERE sube_id = ? AND date(tarih, ?) BETWEEN date(?, ?) AND ?${odemeSuzgeci} GROUP BY odeme_tipi`
     )
     .all(subeId, fark, bugun, aralik, bugun);
   return { donem_gun: gun, bitis: bugun, satis_adedi: toplam.satis_adedi, ciro: yuvarla(toplam.ciro), tahmini_kar: yuvarla(kar), en_cok_satanlar: enCok, odeme_dagilimi: odeme };
@@ -171,17 +172,18 @@ function varsayilanIstemci() {
 const REDDEDILDI = 'Bu isteğe yanıt veremiyorum. Sorunuzu farklı şekilde sorabilir veya eczacınıza danışabilirsiniz.';
 const EN_FAZLA_TUR = 6;
 
-async function anthropicSor({ subeId, rol, mesajlar, client, bulunanUrunler }) {
+async function anthropicSor({ subeId, rol, mesajlar, client, bulunanUrunler, pencere }) {
   const final = await client.beta.messages.toolRunner({
     model: MODEL(),
     max_tokens: 16000,
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
     output_config: { effort: 'medium' },
-    system: [{ type: 'text', text: SISTEM, cache_control: { type: 'ephemeral' } }],
-    tools: araclar(subeId, bulunanUrunler, rol),
+    system: [{ type: 'text', text: pencere?.sistem ?? SISTEM, cache_control: { type: 'ephemeral' } }],
+    tools: pencere?.araclar ?? araclar(subeId, bulunanUrunler, rol),
     messages: mesajlar,
-    max_iterations: EN_FAZLA_TUR,
+    max_iterations: pencere?.turSiniri ?? EN_FAZLA_TUR,
+    ...(pencere && { tool_choice: { type: 'auto', disable_parallel_tool_use: true } }),
   });
   if (final.stop_reason === 'refusal') return null;
   return final.content
@@ -240,4 +242,4 @@ async function asistanaSor({ subeId, rol, mesajlar: hamMesajlar, client = varsay
   return { yanit: yanit || 'Şu an yanıt üretemedim, lütfen tekrar deneyin.', urunler };
 }
 
-module.exports = { aracTanimlari, openaiSor, varsayilanIstemci, asistanEtkinMi, asistanaSor, mesajlariHazirla, urunAra, satisOzeti, araclar, MODEL, SISTEM };
+module.exports = { aracTanimlari, anthropicSor, openaiSor, varsayilanIstemci, asistanEtkinMi, asistanaSor, mesajlariHazirla, urunAra, satisOzeti, araclar, MODEL, SISTEM, REDDEDILDI };

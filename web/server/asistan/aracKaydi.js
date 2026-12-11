@@ -1,5 +1,5 @@
 const { rolUygunMu } = require('../auth');
-const { ayarOku, ayarYaz } = require('../db');
+const { db, ayarOku, ayarYaz } = require('../db');
 const { katalogSayfasi } = require('../katalog');
 const { trFold } = require('../bankaEkstre');
 const { URUN_SINIRLARI } = require('../sabitler');
@@ -14,6 +14,7 @@ const { tedarikcileriAra } = require('../routes/tedarikciler');
 const { faturalariListele } = require('../routes/faturalar');
 const { veresiyeToplami } = require('../routes/veresiye');
 const { sistemSagligi } = require('../routes/sistem');
+const { yerelGun } = require('../zaman');
 
 const ADMIN = ['admin'];
 const YONETIM = ['admin', 'eczaci'];
@@ -112,6 +113,11 @@ function siparisOzeti(user, secenekler) {
     .map(({ id, durum, tedarikci_adi, kalem_sayisi }) => ({ id, durum, tedarikci_adi, kalem_sayisi }));
 }
 
+function faturaListesi(user, sorgu, tip) {
+  return faturalariListele(user.sube_id, { q: sorgu, tip, limit: String(LIMIT) })
+    .map(({ id, tedarikci_ad, fatura_no, tarih, toplam, para_birimi }) => ({ id, tedarikci_ad, fatura_no, tarih, toplam, para_birimi }));
+}
+
 const kuyrukAnahtari = (user) => `asistan_etiket_kuyrugu:${user.sube_id}:${user.id}`;
 function etiketKuyrugu(user) {
   return JSON.parse(ayarOku(kuyrukAnahtari(user)) || '{}');
@@ -196,8 +202,7 @@ const araclar = [
   oku('siparis.taslaklar', 'Sipariş taslakları', 'Henüz gönderilmemiş siparişleri listele', YONETIM,
     (user) => siparisOzeti(user, { durum: 'beklemede' })),
   oku('fatura.ara', 'Alış faturası ara', 'Alış faturası üst bilgilerini tedarikçi, numara veya ürünle ara', YONETIM,
-    (user, { sorgu }) => faturalariListele(user.sube_id, { q: sorgu, limit: String(LIMIT) })
-      .map(({ id, tedarikci_ad, fatura_no, tarih, toplam, para_birimi }) => ({ id, tedarikci_ad, fatura_no, tarih, toplam, para_birimi })), arama),
+    (user, { sorgu }) => faturaListesi(user, sorgu), arama),
   oku('veresiye.toplam', 'Veresiye toplamı', 'Şubedeki pozitif bakiyelerin toplamı', TUMU,
     (user) => veresiyeToplami(user.sube_id)),
   oku('yedek.durum', 'Otomatik yedek durumu', 'Yerel otomatik yedek sayısı ve son yedek zamanı', ADMIN, () => {
@@ -222,6 +227,39 @@ const araclar = [
       aciklama: metin('Açıklama (isteğe bağlı)', 500) }, ['kategori', 'tutar']),
     giderOnizle, (_baglam, { sonra }) => giderEkle(sonra))
 ];
+
+// Pencereye yeni araçlar kendiliğinden açılmaz. Menü araçları yalnızca sayfa anahtarı döndürür.
+const PENCERE_OKUMA = new Set([
+  'stok.ara', 'stok.urun', 'stok.fiyat', 'stok.kritik', 'stok.miad', 'stok.ozet', 'stok.fiyat-degisen',
+  'siparis.acik', 'siparis.taslaklar', 'tedarikci.ara',
+]);
+const donem = sema({ gun: adet('Gün sayısı', 90) });
+
+function pencereKaydiOlustur() {
+  return kaydiOlustur([
+    ...araclar.filter((arac) => PENCERE_OKUMA.has(arac.ad) || arac.tur === 'gezinme'),
+    oku('stok.skt', 'Ürünün son kullanma tarihi', 'Stokta kalan partilerdeki en yakın SKT', TUMU,
+      (user, { ilac_id }) => {
+        const { ad, en_yakin_skt } = urun(user, ilac_id);
+        return { ad, en_yakin_skt };
+      }, urunGirdisi),
+    oku('satis.ozet', 'Satış özeti', 'Son 1–90 günün veresiye hariç satış adedi, cirosu ve en çok satan ürünleri', TUMU,
+      (user, { gun }) => {
+        const sonuc = satisOzeti(user.sube_id, gun, { veresiyeHaric: true });
+        if (!maliyetGorebilirMi(user.rol)) delete sonuc.tahmini_kar;
+        return sonuc;
+      }, donem),
+    oku('fatura.liste', 'Alış faturalarını listele', 'Son 25 alış faturası, isteğe bağlı tedarikçi, numara veya ürün araması', YONETIM,
+      (user, { sorgu }) => faturaListesi(user, sorgu, 'alis'), sema(arama.properties, [])),
+    oku('fatura.ozet', 'Alış faturası özeti', 'Son 1–90 günde alış faturası sayısı ve para birimine göre toplamlar', YONETIM,
+      (user, { gun }) => db.prepare(`
+        SELECT para_birimi, COUNT(*) AS adet, COUNT(toplam) AS tutari_bilinen, ROUND(SUM(toplam), 2) AS toplam
+        FROM faturalar WHERE sube_id = ? AND belge_tipi = 'alis'
+          AND COALESCE(tarih, date(olusturma)) BETWEEN ? AND ?
+        GROUP BY para_birimi
+      `).all(user.sube_id, yerelGun(1 - gun), yerelGun()), donem),
+  ]);
+}
 
 function erisilebilirMi(arac, user) {
   return arac?.hastaVerisi === false && rolUygunMu(user, arac.roller);
@@ -261,5 +299,5 @@ function kaydiOlustur(tanimlar = araclar) {
   };
 }
 
-module.exports = { kaydiOlustur, girdiDogrula, hata, etiketKuyrugu, etiketKuyruguTemizle };
+module.exports = { kaydiOlustur, pencereKaydiOlustur, girdiDogrula, hata, etiketKuyrugu, etiketKuyruguTemizle };
 
