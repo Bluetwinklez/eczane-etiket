@@ -448,16 +448,18 @@ window.EczamEklenti = (M) => {
       <button class="hap" id="ms-yeni" style="width:100%;margin-top:12px">+ Yeni müşteri</button>
       <button class="hap" id="ms-kapat" style="width:100%;margin-top:10px">Kapat</button>`);
     $('#ms-yeni', perde).onclick = () => musteriEkle((m) => (perde.remove(), secildi(m)));
+    const ara = $('#ms-ara', perde);
+    const sonuc = $('#ms-liste', perde);
     let z;
     const yukle = async () => {
-      const q = $('#ms-ara', perde).value.trim();
+      const q = ara.value.trim();
       try {
         const liste = await get('/api/musteriler?' + new URLSearchParams({ q, limit: 8, secici: 1 }), { onbellek: true });
-        if (!perde.isConnected || $('#ms-ara', perde).value.trim() !== q) return;
-        $('#ms-liste', perde).innerHTML = liste.length
+        if (!perde.isConnected || ara.value.trim() !== q) return;
+        sonuc.innerHTML = liste.length
           ? liste.map((m) => `<button class="satir" data-id="${m.id}" type="button"><div class="ad">${esc(m.ad_soyad)}<small>${esc(m.telefon || '—')}</small></div></button>`).join('')
           : bos('Müşteri bulunamadı');
-        $('#ms-liste', perde).querySelectorAll('[data-id]').forEach(
+        sonuc.querySelectorAll('[data-id]').forEach(
           (b) =>
             (b.onclick = () => {
               secildi(liste.find((m) => m.id === Number(b.dataset.id)));
@@ -465,10 +467,14 @@ window.EczamEklenti = (M) => {
             })
         );
       } catch (e) {
-        $('#ms-liste', perde).innerHTML = hataKutusu(e);
+        if (perde.isConnected && ara.value.trim() === q) sonuc.innerHTML = hataKutusu(e);
       }
     };
-    $('#ms-ara', perde).addEventListener('input', () => (clearTimeout(z), (z = setTimeout(yukle, 250))));
+    ara.addEventListener('input', () => {
+      sonuc.replaceChildren();
+      clearTimeout(z);
+      z = setTimeout(yukle, 250);
+    });
     $('#ms-kapat', perde).onclick = () => perde.remove();
     yukle();
   }
@@ -494,6 +500,7 @@ window.EczamEklenti = (M) => {
     const sayfa = $('#m-sayfa');
     const sekme = musteriSekme;
     let musteriler = [];
+    let surum = '';
     let istek = 0;
     const ciz = async (devam = false) => {
       const no = ++istek;
@@ -511,9 +518,11 @@ window.EczamEklenti = (M) => {
               ? listeKart(f.filter((m) => m.bakiye > 0.001).map((m) => `<button class="satir" data-id="${m.id}"><div class="ad">${esc(m.ad_soyad)}<small>${esc(m.telefon || '—')}${m.bekleyen_gun ? ` · ${m.bekleyen_gun} gündür bekliyor` : ''}</small></div><span class="rozet kirmizi">${tl(m.bakiye)}</span></button>`).join(''))
               : bos('Veresiye borcu olan müşteri yok 🎉'));
         } else {
-          const params = new URLSearchParams({ q, limit: 100, offset: devam ? musteriler.length : 0, sayfali: 1, sirala: $('#m-sirala').value });
+          const params = new URLSearchParams({ q, limit: 100, offset: devam ? musteriler.length : 0, surum: devam ? surum : '', sayfali: 1, sirala: $('#m-sirala').value });
           const m = await get('/api/musteriler?' + params, { onbellek: true });
           if (no !== istek || !liste.isConnected) return;
+          devam = devam && !m.yenilendi;
+          surum = m.surum;
           musteriler = devam ? musteriler.concat(m.satirlar) : m.satirlar;
           liste.innerHTML =
             cevrimdisiNot(m) +

@@ -223,10 +223,9 @@
         e.preventDefault();
         const alan = detay.querySelector('[data-uyeler]');
         try {
-          const liste = await Api.get('/api/musteriler?' + new URLSearchParams({ q: e.currentTarget.q.value.trim(), limit: 100, secici: 1 }));
+          const liste = await Api.get('/api/musteriler?' + new URLSearchParams({ q: e.currentTarget.q.value.trim(), limit: 20, secici: 1, haric_grup: g.id }));
           if (!alan.isConnected) return;
-          const uyeler = new Set(g.uyeler.map((u) => u.id));
-          alan.innerHTML = liste.filter((m) => !uyeler.has(m.id)).slice(0, 20).map((m) =>
+          alan.innerHTML = liste.map((m) =>
             `<p>${UI.esc(m.ad_soyad)} <button class="secondary" type="button" data-ekle="${m.id}">${WebDil.t('Üye ekle')}</button></p>`).join('');
           alan.querySelectorAll('[data-ekle]').forEach((b) => b.addEventListener('click', async () => {
             try { await Api.put(url + '/uyeler/' + b.dataset.ekle, {}); await detayYukle(); }
@@ -276,6 +275,7 @@
     async render(container, ctx) {
       let liste = [];
       let offset = 0;
+      let surum = '';
       let istek = 0;
       const SAYFA_BOYUTU = 100;
       container.innerHTML = `
@@ -371,7 +371,7 @@
         const baslangic = devam ? offset : 0;
         const oncekiDurum = sonraki.disabled;
         sonraki.disabled = true;
-        const params = new URLSearchParams({ q, limit: SAYFA_BOYUTU, offset: baslangic, segmentler: '1', sayfali: '1', sirala: sirala.value });
+        const params = new URLSearchParams({ q, limit: SAYFA_BOYUTU, offset: baslangic, surum: devam ? surum : '', segmentler: '1', sayfali: '1', sirala: sirala.value });
         if (segmentFiltre) params.set('segment', segmentFiltre);
         let veri;
         try {
@@ -385,7 +385,9 @@
         }
         if (sira !== istek || !sonraki.isConnected) return;
         const { satirlar, toplam } = veri;
-        offset = baslangic + satirlar.length;
+        devam = devam && !veri.yenilendi;
+        surum = veri.surum;
+        offset = (devam ? baslangic : 0) + satirlar.length;
         liste = devam ? liste.concat(satirlar) : satirlar;
         sonraki.disabled = offset >= toplam || !satirlar.length;
         container.querySelector('#musteri-aralik').textContent = `${offset} / ${toplam}`;

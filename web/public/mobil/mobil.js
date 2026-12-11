@@ -188,16 +188,23 @@
     window.EczamKatalog.esitle(katalogSahibi(), get).catch(() => {});
   }
 
-  async function katalogdaAra(q, { filtre = '', limit = 80, offset = 0 } = {}) {
+  async function katalogdaAra(q, { filtre = '', limit = 80, offset = 0, surum } = {}) {
     if (cevrimiciMi && navigator.onLine) {
       const params = new URLSearchParams({ q, filtre, limit: String(limit), offset: String(offset) });
+      if (surum !== undefined) params.set('surum', surum);
       try {
         return await get('/api/ilaclar/ara?' + params);
       } catch (err) {
         if (!err.cevrimdisi) throw err;
       }
     }
-    return window.EczamKatalog.ara(katalogSahibi(), { q, filtre, limit, offset });
+    const yerelAra = (baslangic) => window.EczamKatalog.ara(katalogSahibi(), { q, filtre, limit, offset: baslangic });
+    const veri = await yerelAra(offset);
+    if (surum === undefined) return veri;
+    const yerelSurum = 'yerel:' + veri.__onbellekten;
+    if (!offset || surum === yerelSurum) return { ...veri, surum: yerelSurum };
+    const ilk = await yerelAra(0);
+    return { ...ilk, surum: 'yerel:' + ilk.__onbellekten, yenilendi: true };
   }
 
   async function mobilSatis(govde, kalemler) {
@@ -1105,6 +1112,7 @@
     const daha = $('#u-daha');
     let liste = [];
     let toplam = 0;
+    let surum = '';
     let istek = 0;
     let zaman;
 
@@ -1114,8 +1122,10 @@
       const offset = devam ? liste.length : 0;
       daha.disabled = true;
       try {
-        const veri = await katalogdaAra(q, { filtre, offset });
+        const veri = await katalogdaAra(q, { filtre, offset, surum: devam ? surum : '' });
         if (numara !== istek || !hedef.isConnected) return;
+        devam = devam && !veri.yenilendi;
+        surum = veri.surum;
         liste = devam ? liste.concat(veri.satirlar) : veri.satirlar;
         toplam = veri.toplam;
         durum.textContent = `${toplam} ürün · ${liste.length} gösteriliyor`;

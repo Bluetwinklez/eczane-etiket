@@ -75,6 +75,7 @@
       `;
 
       let offset = 0;
+      let surum = '';
       let istek = 0;
       let uyarilar;
       let zaman;
@@ -88,9 +89,11 @@
         ileri.disabled = true;
         try {
           const baslangic = devam ? offset : 0;
-          const params = new URLSearchParams({ limit: 100, offset: baslangic, q: ara.value, sirala: sirala.value });
+          const params = new URLSearchParams({ limit: 100, offset: baslangic, surum: devam ? surum : '', q: ara.value, sirala: sirala.value });
           const veri = await Api.get('/api/ilaclar/uyarilar?' + params);
           if (no !== istek || !ileri.isConnected) return;
+          devam = devam && !veri.yenilendi;
+          surum = veri.surum;
           uyarilar = devam ? {
             kritik_stok: uyarilar.kritik_stok.concat(veri.kritik_stok),
             skt_yaklasan: uyarilar.skt_yaklasan.concat(veri.skt_yaklasan)
@@ -98,7 +101,7 @@
           const { toplam } = veri;
           container.querySelector('#stok-uyarilar').innerHTML = uyariTablosu('Kritik Stok Uyarıları', uyarilar.kritik_stok, toplam.kritik_stok) +
             uyariTablosu('Son Kullanma Tarihi Uyarıları', uyarilar.skt_yaklasan, toplam.skt_yaklasan);
-          offset = baslangic + 100;
+          offset = (devam ? baslangic : 0) + 100;
           ileri.disabled = offset >= Math.max(toplam.kritik_stok, toplam.skt_yaklasan);
         } catch (err) {
           if (no !== istek || !ileri.isConnected) return;

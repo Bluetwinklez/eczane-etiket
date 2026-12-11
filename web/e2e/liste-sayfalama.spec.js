@@ -10,6 +10,164 @@ function urunleriOlustur(vt, adet) {
   `).run(adet);
 }
 
+test('ürün eklenip silindiğinde devam düğmesi güncel listeyi baştan yükler', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  urunleriOlustur(vt, 101);
+  await girisYap(page.request, eczam);
+  await page.addInitScript(() => sessionStorage.setItem('eczanem-arama-seed', 'Deneme Urun'));
+  await page.goto(eczam.base + '/#ilaclar');
+  const satirlar = page.locator('#ilac-tbody tr');
+  const devam = page.locator('#ilac-sonra');
+  await expect(satirlar.first()).toContainText('Deneme Urun 0001');
+  vt.prepare('INSERT INTO ilaclar (ad) VALUES (?)').run('Deneme Urun 0000');
+  await devam.click();
+  await expect(satirlar.first()).toContainText('Deneme Urun 0000');
+  await expect(satirlar).toHaveCount(100);
+  vt.prepare('DELETE FROM ilaclar WHERE ad = ?').run('Deneme Urun 0000');
+  await devam.click();
+  await expect(satirlar.first()).toContainText('Deneme Urun 0001');
+  await devam.click();
+  await expect(satirlar).toHaveCount(101);
+  await expect(satirlar.last()).toContainText('Deneme Urun 0101');
+});
+
+test('satış araması değişince Enter önceki ürün yerine güncel sonucu ekler', async ({ page, eczam }) => {
+  urunleriOlustur(eczam.veritabani, 2);
+  eczam.veritabani.exec("INSERT INTO ilac_stok (ilac_id, sube_id, stok) SELECT id, 1, 5 FROM ilaclar WHERE barkod LIKE '988%'");
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  const ara = page.locator('#pos-arama');
+  await ara.fill('Deneme Urun 0001');
+  await expect(page.locator('#arama-tbody')).toContainText('Deneme Urun 0001');
+  await ara.fill('Deneme Urun 0002');
+  await ara.press('Enter');
+  await expect(page.locator('#sepet-liste')).toContainText('Deneme Urun 0002');
+  await expect(page.locator('#sepet-liste')).not.toContainText('Deneme Urun 0001');
+});
+
+test('hızlı satışın Enter tuşu güncel aramadaki ürünü ekler', async ({ page, eczam }) => {
+  urunleriOlustur(eczam.veritabani, 2);
+  eczam.veritabani.exec("INSERT INTO ilac_stok (ilac_id, sube_id, stok) SELECT id, 1, 5 FROM ilaclar WHERE barkod LIKE '988%'");
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  await page.locator('#pos-arama').waitFor();
+  await page.keyboard.press('F9');
+  const ara = page.locator('#hs-ara');
+  await ara.fill('Deneme Urun 0001');
+  await expect(page.locator('#hs-sonuc button').first()).toContainText('Deneme Urun 0001');
+  await ara.fill('Deneme Urun 0002');
+  await ara.press('Enter');
+  await expect(page.locator('#hs-sepet')).toContainText('Deneme Urun 0002');
+  await expect(page.locator('#hs-sepet')).not.toContainText('Deneme Urun 0001');
+});
+
+test('bekleyen sepet müşteri okuması başarısızsa saklanır ve tekrar açılabilir', async ({ page, eczam }) => {
+  urunleriOlustur(eczam.veritabani, 1);
+  eczam.veritabani.exec("INSERT INTO ilac_stok (ilac_id, sube_id, stok) SELECT id, 1, 5 FROM ilaclar WHERE barkod LIKE '988%'");
+  const ekle = eczam.veritabani.prepare('INSERT INTO musteriler (ad_soyad) VALUES (?)');
+  for (let i = 0; i < 20; i++) ekle.run(`Deneme A Müşteri ${i}`);
+  const musteriId = ekle.run('Deneme Z Müşteri').lastInsertRowid;
+  await girisYap(page.request, eczam);
+  const { satirlar: [urun] } = await (await page.request.get(eczam.base + '/api/ilaclar/ara?q=Deneme+Urun+0001')).json();
+  const bekleyen = await page.request.post(eczam.base + '/api/satislar/bekleyen', {
+    data: { etiket: 'Deneme sepeti', veri: { sepet: [{ ...urun, adet: 1 }], musteri_id: musteriId, odeme_tipi: 'veresiye' } }
+  });
+  expect(bekleyen.status()).toBe(201);
+  await page.goto(eczam.base + '/#satis');
+  const detayAdresi = `**/api/musteriler/${musteriId}`;
+  await page.route(detayAdresi, (route) => route.fulfill({ status: 503, json: { error: 'Deneme müşteri okuma hatası' } }));
+  await page.locator('#pos-bekleyenler').click();
+  const geri = page.getByRole('button', { name: 'Geri Al', exact: true });
+  await geri.click();
+  await expect(page.getByText('Deneme müşteri okuma hatası')).toBeVisible();
+  await expect(geri).toBeEnabled();
+  expect(eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM bekleyen_sepetler').get().n).toBe(1);
+  await page.unroute(detayAdresi);
+  await geri.click();
+  await expect(page.locator('#pos-musteri-ara')).toHaveValue('Deneme Z Müşteri');
+  await expect(page.locator('#pos-odeme')).toHaveValue('veresiye');
+  await expect(page.locator('#sepet-liste')).toContainText('Deneme Urun 0001');
+  expect(eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM bekleyen_sepetler').get().n).toBe(0);
+});
+
+test('mobil ürün listesi değişen katalogda devam ederken ilk sayfayı yeniler', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  urunleriOlustur(vt, 81);
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/urunler');
+  await page.locator('#u-ara').fill('Deneme Urun');
+  const satirlar = page.locator('#u-liste [data-id]');
+  await expect(satirlar.first()).toContainText('Deneme Urun 0001');
+  vt.prepare('DELETE FROM ilaclar WHERE ad = ?').run('Deneme Urun 0001');
+  await page.locator('#u-daha').click();
+  await expect(satirlar.first()).toContainText('Deneme Urun 0002');
+  await expect(satirlar.last()).toContainText('Deneme Urun 0081');
+});
+
+test('ürün karşılaştırma araması değiştiğinde önceki öneriler seçilemez', async ({ page, eczam }) => {
+  urunleriOlustur(eczam.veritabani, 2);
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#karsilastir');
+  const ara = page.locator('#kr-ara');
+  const oneriler = page.locator('#kr-oneriler');
+  await ara.fill('Deneme Urun 0001');
+  await expect(oneriler).toContainText('Deneme Urun 0001');
+  let birak;
+  const bekle = new Promise((resolve) => { birak = resolve; });
+  await page.route('**/api/ilaclar/ara?*', async (route) => {
+    await bekle;
+    await route.continue();
+  });
+  try {
+    await ara.fill('Deneme Urun 0002');
+    await expect(oneriler).toBeHidden();
+  } finally {
+    birak();
+  }
+  await expect(oneriler).toBeVisible();
+  await expect(oneriler).toContainText('Deneme Urun 0002');
+});
+
+for (const mobil of [false, true]) {
+  test(`${mobil ? 'mobil' : 'masaüstü'} hızlı satışta değişen müşteri araması eski seçeneği gizler`, async ({ page, eczam }) => {
+    const vt = eczam.veritabani;
+    urunleriOlustur(vt, 1);
+    vt.exec("INSERT INTO ilac_stok (ilac_id, sube_id, stok) SELECT id, 1, 5 FROM ilaclar WHERE barkod LIKE '988%'");
+    const ekle = vt.prepare('INSERT INTO musteriler (ad_soyad) VALUES (?)');
+    ekle.run('Deneme Müşteri Bir');
+    ekle.run('Deneme Müşteri İki');
+    await girisYap(page.request, eczam);
+    if (mobil) {
+      await page.goto(eczam.base + '/mobil/#/hizli-satis');
+      await page.locator('#ua-ara').fill('Deneme Urun 0001');
+      await page.locator('#hs-ara button[data-id]').filter({ hasText: 'Deneme Urun 0001' }).click();
+      await page.locator('#hs-musteri').click();
+    } else {
+      await page.goto(eczam.base + '/#satis');
+      await page.locator('#pos-arama').waitFor();
+      await page.keyboard.press('F9');
+    }
+    const ara = page.locator(mobil ? '#ms-ara' : '#hs-musteri');
+    const sonuc = page.locator(mobil ? '#ms-liste' : '#hs-musteri-sonuc');
+    const eski = sonuc.getByRole('button', { name: 'Deneme Müşteri Bir' });
+    await ara.fill('Deneme Müşteri Bir');
+    await expect(eski).toBeVisible();
+    let birak;
+    const bekle = new Promise((resolve) => { birak = resolve; });
+    await page.route('**/api/musteriler?*', async (route) => {
+      await bekle;
+      await route.continue();
+    });
+    try {
+      await ara.fill('Deneme Müşteri İki');
+      await expect(eski).toBeHidden();
+    } finally {
+      birak();
+    }
+    await expect(sonuc.getByRole('button', { name: 'Deneme Müşteri İki' })).toBeVisible();
+  });
+}
+
 test('300 ürünün ilk 100 satırı açılır, devamı eklenir ve arama sunucuya gider', async ({ page, eczam }) => {
   urunleriOlustur(eczam.veritabani, 300);
   await girisYap(page.request, eczam);

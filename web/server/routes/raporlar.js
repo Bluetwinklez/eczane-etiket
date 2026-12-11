@@ -8,7 +8,7 @@ const router = express.Router();
 
 // Kalemin gercek cirosu (satis geneli indirim ve puan dahil): server/netCiro.js
 const { netCiro } = require('../netCiro');
-const { sayfaIstendi, sayfaSinirlari, aramaMetni, diziSayfasi, sirala } = require('../sayfalama');
+const { sayfaIstendi, tutarliSayfa, sayfaBilgisi, aramaMetni, diziSayfasi, sirala } = require('../sayfalama');
 
 function resolveSubeId(req, queryValue) {
   if (req.user.rol === 'admin' && queryValue) {
@@ -731,9 +731,9 @@ router.get('/abc', (req, res) => {
     params.push(subeId);
   }
   sql += ' GROUP BY sk.ilac_id ORDER BY ciro DESC, sk.ilac_id';
+  const sayfali = sayfaIstendi(req.query) && (!req.query.format || req.query.format === 'json');
   const satirlar = db.prepare(sql).all(...params);
   const toplam = satirlar.reduce((t, r) => t + r.ciro, 0);
-  const sayfali = sayfaIstendi(req.query) && (!req.query.format || req.query.format === 'json');
   const q = sayfali ? aramaMetni(req.query) : '';
   let kumulatif = 0;
   const rows = satirlar.flatMap(({ barkod, ...r }) => {
@@ -742,7 +742,7 @@ router.get('/abc', (req, res) => {
     // tek basina %80'i asan ilk urun de A olur
     const sinif = kumulatif < 80 ? 'A' : kumulatif < 95 ? 'B' : 'C';
     kumulatif += pay;
-    if (q && !r.ad.toLocaleLowerCase('tr-TR').includes(q) && !barkod?.includes(q)) return [];
+    if (q && !r.ad.toLocaleLowerCase('tr-TR').includes(q) && !barkod?.toLocaleLowerCase('tr-TR').includes(q)) return [];
     return [{
       ...r,
       ciro: Math.round(r.ciro * 100) / 100,
@@ -753,9 +753,10 @@ router.get('/abc', (req, res) => {
     }];
   });
   if (sayfali) {
-    if (req.query.sirala === 'ad' || req.query.sirala === 'ad_ters') sirala(rows, 'ad', req.query.sirala === 'ad' ? 1 : -1, 'ilac_id');
-    if (req.query.sirala === 'adet') sirala(rows, 'adet', -1, 'ilac_id');
-    return res.json(diziSayfasi(rows, sayfaSinirlari(req.query)));
+    if (req.query.sirala === 'ad' || req.query.sirala === 'ad_ters') sirala(rows, 'ad', req.query.sirala === 'ad' ? 1 : -1);
+    if (req.query.sirala === 'adet') sirala(rows, 'adet', -1);
+    const sayfa = tutarliSayfa(req.query, () => rows.map((r) => r.ilac_id));
+    return res.json({ ...diziSayfasi(rows, sayfa), ...sayfaBilgisi(sayfa) });
   }
   cikisYap(req, res, 'abc-analizi', 'ABC Analizi', rows, [
     { alan: 'sinif', baslik: 'Sınıf' },

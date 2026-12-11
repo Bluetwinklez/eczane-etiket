@@ -5,7 +5,8 @@ const { xlsxYaz } = require('../xlsxYaz');
 const { yerelGun } = require('../zaman');
 const { baseDb, dbContext } = require('../db');
 const agirIs = require('../agirIs');
-const { sayfaIstendi, sayfaSinirlari, aramaMetni, diziSayfasi, sirala } = require('../sayfalama');
+const { sayfaIstendi, sayfaSinirlari, tutarliSayfa, sayfaBilgisi, aramaMetni, diziSayfasi, sirala } = require('../sayfalama');
+const { sqlTurkceKucuk } = require('../aramaMetni');
 
 const router = express.Router();
 const onbellekler = new WeakMap();
@@ -50,30 +51,37 @@ const ETIKET_ADI = {
 
 const URUN_SIRALARI = { ad: 1, ad_ters: -1, adet: -1, stok: -1, stok_degeri: -1, ciro: -1, yetecek_gun: 1, satilmayan_gun: -1, skt_risk_deger: -1 };
 
-function liste(_baglanti, { subeId, gun, bugun, sayfa }) {
+function liste(baglanti, { subeId, gun, bugun, sorgu }) {
   const analiz = stokAnalizi(subeId, gun, bugun);
   const meta = { ozet: analiz.ozet, esikler: analiz.esikler, donemler: DONEMLER, etiket_adlari: ETIKET_ADI };
-  if (!sayfa) return Buffer.from(JSON.stringify({ ...analiz, ...meta }));
+  if (!sorgu) return Buffer.from(JSON.stringify({ ...analiz, ...meta }));
 
-  const { q, sekme, suzgec, sira } = sayfa;
+  const { q, sekme, suzgec, sira } = sorgu;
   const eslesir = (r) => !q || `${r.ad} ${r.barkod || r.parti_no || ''}`.toLocaleLowerCase('tr-TR').includes(q);
   let sonuc;
+  let sayfa;
   if (sekme === 'grup') {
     const grup = (rows) => {
       const uyan = rows.filter(eslesir);
       if (sira === 'ad' || sira === 'ad_ters') sirala(uyan, 'ad', sira === 'ad' ? 1 : -1);
-      return diziSayfasi(uyan, sayfa);
+      return uyan;
     };
-    const kategoriler = grup(analiz.kategoriler);
-    const tedarikciler = grup(analiz.tedarikciler);
+    const kategori = grup(analiz.kategoriler);
+    const tedarikci = grup(analiz.tedarikciler);
+    sayfa = tutarliSayfa(sorgu, () => [kategori.map((r) => r.ad), tedarikci.map((r) => r.ad)]);
+    const kategoriler = diziSayfasi(kategori, sayfa);
+    const tedarikciler = diziSayfasi(tedarikci, sayfa);
     sonuc = {
       kategoriler: kategoriler.satirlar, tedarikciler: tedarikciler.satirlar,
       toplam: Math.max(kategoriler.toplam, tedarikciler.toplam),
       grup_toplamlari: { kategoriler: kategoriler.toplam, tedarikciler: tedarikciler.toplam }
     };
   } else if (sekme === 'skt') {
-    const uyan = analiz.skt.filter(eslesir);
-    if (sira === 'ad' || sira === 'ad_ters') sirala(uyan, 'ad', sira === 'ad' ? 1 : -1, 'ilac_id');
+    const barkodEslesenler = q ? new Set(baglanti.prepare(`SELECT id FROM ilaclar WHERE instr(${sqlTurkceKucuk('barkod')}, ?) > 0`)
+      .all(q).map((r) => r.id)) : null;
+    const uyan = analiz.skt.filter((r) => eslesir(r) || barkodEslesenler?.has(r.ilac_id));
+    if (sira === 'ad' || sira === 'ad_ters') sirala(uyan, 'ad', sira === 'ad' ? 1 : -1);
+    sayfa = tutarliSayfa(sorgu, () => uyan.map((r) => [r.ilac_id, r.parti_no, r.skt]));
     const { satirlar, toplam } = diziSayfasi(uyan, sayfa);
     sonuc = { skt: satirlar, toplam };
   } else {
@@ -82,21 +90,23 @@ function liste(_baglanti, { subeId, gun, bugun, sayfa }) {
     if (Object.hasOwn(URUN_SIRALARI, sira) && sira !== 'adet') {
       sirala(uyan, sira === 'ad_ters' ? 'ad' : sira, URUN_SIRALARI[sira]);
     }
+    sayfa = tutarliSayfa(sorgu, () => uyan.map((u) => u.id));
     const { satirlar, toplam } = diziSayfasi(uyan, sayfa);
     const siparis_idleri = uyan.filter((u) => u.gunluk > 0).slice(0, 500).map((u) => u.id);
     sonuc = { urunler: satirlar, toplam, siparis_idleri };
   }
-  return Buffer.from(JSON.stringify({ ...meta, ...sonuc }));
+  return Buffer.from(JSON.stringify({ ...meta, ...sonuc, ...sayfaBilgisi(sayfa) }));
 }
 
 router.get('/', async (req, res) => {
   const gun = donem(req);
   if (!gun) return res.status(400).json({ error: `Dönem ${DONEMLER.join(', ')} günden biri olmalı` });
   const metin = (alan) => typeof req.query[alan] === 'string' ? req.query[alan] : '';
-  const sayfa = sayfaIstendi(req.query) ? {
-    ...sayfaSinirlari(req.query), q: aramaMetni(req.query), sekme: metin('sekme'), suzgec: metin('suzgec'), sira: metin('sirala')
+  const sorgu = sayfaIstendi(req.query) ? {
+    ...sayfaSinirlari(req.query), surum: typeof req.query.surum === 'string' ? req.query.surum : undefined,
+    q: aramaMetni(req.query), sekme: metin('sekme'), suzgec: metin('suzgec'), sira: metin('sirala')
   } : null;
-  const govde = await agirIs.calistir('stokAnalizi', { subeId: req.user.sube_id, gun, bugun: yerelGun(), sayfa });
+  const govde = await agirIs.calistir('stokAnalizi', { subeId: req.user.sube_id, gun, bugun: yerelGun(), sorgu });
   res.type('application/json; charset=utf-8').send(govde);
 });
 

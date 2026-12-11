@@ -474,7 +474,7 @@
     const arama = document.getElementById('pos-arama');
     const params = new URLSearchParams({ q, limit: 100 });
     const sonuclar = q ? (await Api.get('/api/ilaclar/ara?' + params)).satirlar : [];
-    if (!tbody.isConnected || arama.value.trim() !== q) return;
+    if (!tbody.isConnected || arama.value.trim() !== q) return [];
     sonAramaSonuclari = sonuclar;
     tbody.innerHTML = sonuclar.length
       ? sonuclar
@@ -490,6 +490,7 @@
           )
           .join('')
       : `<tr><td colspan="4" class="empty-state">${WebDil.t("Aramak için ilaç adı veya barkod yazın")}</td></tr>`;
+    return sonuclar;
   }
 
   const view = {
@@ -676,6 +677,8 @@
       const aramaInput = document.getElementById('pos-arama');
       aramaInput.addEventListener('input', (e) => {
         clearTimeout(aramaTimer);
+        sonAramaSonuclari = [];
+        document.getElementById('arama-tbody').replaceChildren();
         // Karekod okutuluyorsa okuyucunun Enter'ini bekle, ara sonuc listesi gosterme
         if (UI.karekodaBenziyor(e.target.value)) return;
         aramaTimer = setTimeout(() => aramaSonuclariniCiz(e.target.value.trim()).catch((err) => UI.toast(err.message, 'error')), 200);
@@ -689,9 +692,15 @@
           aramaInput.value = '';
           return;
         }
-        if (sonAramaSonuclari.length > 0) {
-          e.preventDefault();
-          sepeteEkle(sonAramaSonuclari[0]);
+        const q = aramaInput.value.trim();
+        if (!q) return;
+        e.preventDefault();
+        clearTimeout(aramaTimer);
+        try {
+          const [ilk] = sonAramaSonuclari.length ? sonAramaSonuclari : await aramaSonuclariniCiz(q);
+          if (ilk) sepeteEkle(ilk);
+        } catch (err) {
+          UI.toast(err.message, 'error');
         }
       });
 
@@ -1123,14 +1132,22 @@
           const geri = e.target.closest('[data-geri]');
           const sil = e.target.closest('[data-sil]');
           if (geri) {
-            if (sepet.length && !(await UI.onay('Mevcut sepet silinecek. Devam edilsin mi? (Önce bekletmek için Vazgeç deyin)', { tehlikeli: true }))) return;
+            geri.disabled = true;
             try {
+              if (sepet.length && !(await UI.onay('Mevcut sepet silinecek. Devam edilsin mi? (Önce bekletmek için Vazgeç deyin)', { tehlikeli: true }))) return;
+              const musteriId = liste.find((b) => String(b.id) === geri.dataset.geri)?.veri.musteri_id;
+              // Geri alma isteği bekleyen sepeti siler. Önce müşteri bilgisini yükle.
+              const musteri = musteriId ? await Api.get('/api/musteriler/' + encodeURIComponent(musteriId)).catch((err) => {
+                if (err.status === 404) return null;
+                throw err;
+              }) : null;
+              if (!geri.isConnected || !musteriInput.isConnected) return;
               const veri = await Api.post(`/api/satislar/bekleyen/${geri.dataset.geri}/geri-al`, {});
               UI.closeModal(modal);
               sepet = veri.sepet;
               aktarim = veri.yerel_aktarim_id || null;
               document.getElementById('pos-recete-no').value = veri.recete_no || '';
-              musteriSecici.sec(veri.musteri_id ? await Api.get('/api/musteriler/' + veri.musteri_id).catch(() => null) : null);
+              musteriSecici.sec(musteri);
               document.getElementById('pos-odeme').value = veri.odeme_tipi || 'nakit';
               document.getElementById('pos-indirim').value = veri.indirim_yuzdesi || 0;
               document.getElementById('pos-recete').checked = Boolean(veri.sgk_recete);
@@ -1139,6 +1156,8 @@
               UI.toast(WebDil.t("Sepet geri alındı"), 'success');
             } catch (err) {
               UI.toast(err.message, 'error');
+            } finally {
+              geri.disabled = false;
             }
           } else if (sil) {
             if (!(await UI.confirmSil('Bekleyen sepet silinsin mi?'))) return;
