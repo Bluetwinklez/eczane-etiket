@@ -3,7 +3,7 @@
     return ctx.user.rol === 'admin' || ctx.user.rol === 'eczaci';
   }
 
-  function uyariTablosu(baslik, rows) {
+  function uyariTablosu(baslik, rows, toplam) {
     if (!rows.length) {
       return `<div class="card"><h3>${baslik}</h3><div class="empty-state">Uyarı bulunmuyor</div></div>`;
     }
@@ -19,7 +19,7 @@
       .join('');
     return `
       <div class="card">
-        <h3>${baslik} (${rows.length})</h3>
+        <h3>${baslik} (${rows.length} / ${toplam})</h3>
         <table class="mobil-dar">
           <thead><tr><th>İlaç</th><th class="num">Stok</th><th class="num">Kritik Sınır</th><th>SKT</th></tr></thead>
           <tbody>${satirlar}</tbody>
@@ -30,8 +30,6 @@
 
   const view = {
     async render(container, ctx) {
-      const uyarilar = await Api.get('/api/ilaclar/uyarilar?limit=100');
-
       const formHtml = yazmaYetkisiVar(ctx)
         ? `
         <div class="card">
@@ -64,36 +62,59 @@
 
       container.innerHTML = `
         ${formHtml}
-        <div id="stok-uyarilar">
-        ${uyariTablosu('Kritik Stok Uyarıları', uyarilar.kritik_stok)}
-        ${uyariTablosu('Son Kullanma Tarihi Uyarıları', uyarilar.skt_yaklasan)}</div>
+        <div class="toolbar">
+          <input type="search" id="stok-ara" aria-label="Stok uyarılarında ara" placeholder="Ürün veya barkod ara">
+          <select id="stok-sirala" aria-label="Uyarı sıralaması">
+            <option value="">Varsayılan sıralama</option><option value="ad">Ad (A–Z)</option>
+            <option value="ad_ters">Ad (Z–A)</option><option value="stok">Stok (azdan çoğa)</option>
+            <option value="stok_ters">Stok (çoktan aza)</option>
+          </select>
+        </div>
+        <div id="stok-uyarilar"></div>
+        <button type="button" class="secondary" id="stok-devam" disabled>Daha fazla göster</button>
       `;
 
       let offset = 0;
-      container.insertAdjacentHTML('beforeend', '<button type="button" class="secondary" id="stok-devam">Sonraki uyarılar</button> <button type="button" class="secondary" id="stok-once">Önceki uyarılar</button>');
+      let istek = 0;
+      let uyarilar;
+      let zaman;
+      const ara = container.querySelector('#stok-ara');
+      const sirala = container.querySelector('#stok-sirala');
       const ileri = container.querySelector('#stok-devam');
-      const geri = container.querySelector('#stok-once');
-      const dugmeler = (veri) => {
-        ileri.disabled = veri.kritik_stok.length < 100 && veri.skt_yaklasan.length < 100;
-        geri.disabled = offset === 0;
-      };
-      dugmeler(uyarilar);
-      const sayfa = async (adim) => {
-        ileri.disabled = geri.disabled = true;
+      const sayfa = async (devam = false) => {
+        clearTimeout(zaman);
+        const no = ++istek;
+        const oncekiDurum = ileri.disabled;
+        ileri.disabled = true;
         try {
-          const sonraki = Math.max(0, offset + adim);
-          const veri = await Api.get('/api/ilaclar/uyarilar?limit=100&offset=' + sonraki);
-          container.querySelector('#stok-uyarilar').innerHTML = uyariTablosu('Kritik Stok Uyarıları', veri.kritik_stok) +
-            uyariTablosu('Son Kullanma Tarihi Uyarıları', veri.skt_yaklasan);
-          offset = sonraki;
-          dugmeler(veri);
+          const baslangic = devam ? offset : 0;
+          const params = new URLSearchParams({ limit: 100, offset: baslangic, q: ara.value, sirala: sirala.value });
+          const veri = await Api.get('/api/ilaclar/uyarilar?' + params);
+          if (no !== istek || !ileri.isConnected) return;
+          uyarilar = devam ? {
+            kritik_stok: uyarilar.kritik_stok.concat(veri.kritik_stok),
+            skt_yaklasan: uyarilar.skt_yaklasan.concat(veri.skt_yaklasan)
+          } : veri;
+          const { toplam } = veri;
+          container.querySelector('#stok-uyarilar').innerHTML = uyariTablosu('Kritik Stok Uyarıları', uyarilar.kritik_stok, toplam.kritik_stok) +
+            uyariTablosu('Son Kullanma Tarihi Uyarıları', uyarilar.skt_yaklasan, toplam.skt_yaklasan);
+          offset = baslangic + 100;
+          ileri.disabled = offset >= Math.max(toplam.kritik_stok, toplam.skt_yaklasan);
         } catch (err) {
+          if (no !== istek || !ileri.isConnected) return;
           UI.toast(err.message, 'error');
-          dugmeler(uyarilar);
+          if (devam) ileri.disabled = oncekiDurum;
         }
       };
-      ileri.onclick = () => sayfa(100);
-      geri.onclick = () => sayfa(-100);
+      ileri.onclick = () => sayfa(true);
+      sirala.onchange = () => sayfa();
+      ara.oninput = () => {
+        istek++;
+        ileri.disabled = true;
+        clearTimeout(zaman);
+        zaman = setTimeout(sayfa, 250);
+      };
+      const ilkSayfa = sayfa();
       window.UrunSecici.kur(container);
       if (yazmaYetkisiVar(ctx)) {
         const stokForm = document.getElementById('stok-form');
@@ -151,6 +172,7 @@
           }
         });
       }
+      await ilkSayfa;
     }
   };
 

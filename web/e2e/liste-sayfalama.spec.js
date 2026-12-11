@@ -1,0 +1,158 @@
+const { test, expect, girisYap } = require('./yardimcilar');
+const { yerelGun } = require('../server/zaman');
+
+function urunleriOlustur(vt, adet) {
+  vt.prepare(`
+    WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < ?)
+    INSERT INTO ilaclar (ad, barkod, kategori, kritik_stok, alis_fiyati, satis_fiyati)
+    SELECT 'Deneme Urun ' || printf('%04d', x), '988' || printf('%010d', x),
+           'Deneme Kategori ' || printf('%04d', x), 5, 2, 4 FROM n
+  `).run(adet);
+}
+
+test('300 ürünün ilk 100 satırı açılır, devamı eklenir ve arama sunucuya gider', async ({ page, eczam }) => {
+  urunleriOlustur(eczam.veritabani, 300);
+  await girisYap(page.request, eczam);
+  await page.addInitScript(() => sessionStorage.setItem('eczanem-arama-seed', 'Deneme Urun'));
+  await page.goto(eczam.base + '/#ilaclar');
+  const satirlar = page.locator('#ilac-tbody tr');
+  await expect(satirlar).toHaveCount(100);
+  await expect(page.locator('#ilac-sayfa')).toHaveText('100 / 300');
+  const devam = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === '/api/ilaclar/ara' && url.searchParams.get('offset') === '100' && r.ok();
+  });
+  await page.getByRole('button', { name: 'Daha fazla göster' }).click();
+  const ikinci = await (await devam).json();
+  expect(ikinci.satirlar).toHaveLength(100);
+  await expect(satirlar).toHaveCount(200);
+  await expect(satirlar.first()).toContainText('Deneme Urun 0001');
+  await expect(satirlar.nth(100)).toContainText(ikinci.satirlar[0].ad);
+  await expect(satirlar.filter({ hasText: 'Deneme Urun 0300' })).toHaveCount(0);
+  const arama = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === '/api/ilaclar/ara' && url.searchParams.get('q') === 'Deneme Urun 0300' &&
+      url.searchParams.get('offset') === '0' && r.ok();
+  });
+  await page.locator('#ilac-ara').fill('Deneme Urun 0300');
+  expect((await (await arama).json()).toplam).toBe(1);
+  await expect(satirlar).toHaveCount(1);
+  await expect(satirlar.first()).toContainText('Deneme Urun 0300');
+  await expect(page.getByRole('button', { name: 'Daha fazla göster' })).toBeDisabled();
+});
+
+test('5.000 ürünle açılış ve ana listeler 1 MB altında JSON alır', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  urunleriOlustur(vt, 5000);
+  const satis = vt.prepare('INSERT INTO satislar (sube_id, ara_toplam, toplam_tutar) VALUES (1, 20000, 20000)').run().lastInsertRowid;
+  vt.exec(`
+    INSERT INTO ilac_stok (ilac_id, sube_id, stok) SELECT id, 1, 1 FROM ilaclar WHERE barkod LIKE '988%';
+    INSERT INTO musteriler (ad_soyad, saglik_notu)
+      SELECT replace(ad, 'Urun', 'Musteri'), 'Deneme notu' FROM ilaclar WHERE barkod LIKE '988%';
+  `);
+  vt.prepare(`INSERT INTO ilac_partileri (ilac_id, sube_id, parti_no, skt, giris_miktari, miktar)
+    SELECT id, 1, 'Deneme Parti', ?, 1, 1 FROM ilaclar WHERE barkod LIKE '988%'`).run(yerelGun(10));
+  vt.prepare(`INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, ara_toplam)
+    SELECT ?, id, ad, 1, 4, 4 FROM ilaclar WHERE barkod LIKE '988%'`).run(satis);
+  await girisYap(page.request, eczam);
+
+  const yanitlar = [];
+  page.on('response', (r) => {
+    if (r.headers()['content-type']?.includes('application/json')) {
+      yanitlar.push(r.body().then((body) => ({ url: r.url(), bayt: body.length }), (err) => ({ url: r.url(), hata: err.message })));
+    }
+  });
+  await page.goto(eczam.base + '/#anasayfa');
+  await expect(page.locator('.gst-stok')).toBeVisible();
+  for (const [sayfa, secici] of [
+    ['ilaclar', '#ilac-tbody tr:nth-child(100)'],
+    ['stok', '#stok-uyarilar tbody tr:nth-child(100)'],
+    ['stok-analizi', '#sa-icerik tbody tr:nth-child(100)'],
+    ['musteriler', '#musteri-tbody tr:nth-child(100)'],
+    ['raporlar', '#rapor-tip'],
+    ['satis', '#pos-musteri-ara'],
+    ['istekler', '#ist-form [name="musteri_id"]'],
+    ['bildirimler', '#bildirim-form [name="musteri_id"]'],
+    ['hasta-takip', '#ht-musteri-ara']
+  ]) {
+    await page.goto(eczam.base + '/#' + sayfa);
+    await expect(page.locator(secici).first()).toBeAttached();
+    if (sayfa === 'stok-analizi') {
+      await page.locator('[data-sekme="skt"]').click();
+      await expect(page.locator('#sa-icerik')).toContainText('Deneme Parti');
+      await page.locator('[data-sekme="grup"]').click();
+      await expect(page.locator('#sa-icerik')).toContainText('Kategoriye göre');
+    }
+    if (sayfa === 'raporlar') {
+      await page.locator('#rapor-tip').selectOption('abc');
+      await expect(page.locator('#rapor-tbody tr')).toHaveCount(100);
+      await page.locator('#abc-devam').click();
+      await expect(page.locator('#rapor-tbody tr')).toHaveCount(200);
+    }
+    if (sayfa === 'musteriler') {
+      await page.locator('#musteri-sonraki').click();
+      await expect(page.locator('#musteri-tbody tr')).toHaveCount(200);
+    }
+    if (sayfa === 'satis') {
+      await page.locator('#pos-musteri-ara').fill('Deneme Musteri 5000');
+      await page.getByRole('option', { name: 'Deneme Musteri 5000' }).click();
+      await expect(page.locator('#pos-musteri')).not.toHaveValue('');
+      await expect(page.locator('#pos-saglik-uyarisi')).toContainText('Deneme notu');
+    }
+    if (sayfa === 'hasta-takip') {
+      await page.locator('#ht-musteri-ara').fill('Deneme Musteri 5000');
+      await page.getByRole('option', { name: 'Deneme Musteri 5000' }).click();
+      await expect(page.locator('#ht-veri')).toContainText('Henüz ölçüm yok.');
+      await page.locator('#ht-musteri-ara').clear();
+      await expect(page.locator('#ht-form')).toHaveCount(0);
+    }
+  }
+  await page.waitForLoadState('networkidle');
+  const sonuclar = await Promise.all(yanitlar);
+  const beklenen = new Map([
+    ['/api/ilaclar/ara', 'limit'], ['/api/ilaclar/uyarilar', 'limit'], ['/api/stok-analizi', 'limit'],
+    ['/api/musteriler', 'limit'], ['/api/musteriler/segmentler', 'ozet'], ['/api/raporlar/abc', 'limit']
+  ]);
+  for (const yol of beklenen.keys()) expect(sonuclar.some(({ url }) => new URL(url).pathname === yol), yol).toBe(true);
+  for (const { url, bayt, hata } of sonuclar) {
+    expect(hata, url).toBeUndefined();
+    expect(bayt, url).toBeLessThan(1_000_000);
+    const adres = new URL(url);
+    const sinir = beklenen.get(adres.pathname);
+    if (sinir) expect(adres.searchParams.has(sinir), url).toBe(true);
+  }
+});
+
+test('mobil müşteri listesi ve satış seçicisi sonuçları sunucudan sınırlı alır', async ({ page, eczam }) => {
+  urunleriOlustur(eczam.veritabani, 1);
+  eczam.veritabani.exec(`
+    WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 300)
+    INSERT INTO musteriler (ad_soyad) SELECT 'Deneme Musteri ' || printf('%03d', x) FROM n
+  `);
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(eczam.base + '/mobil/#/musteriler');
+  const satirlar = page.locator('#m-liste [data-id]');
+  await expect(satirlar).toHaveCount(100);
+  await page.locator('#m-devam').click();
+  await expect(satirlar).toHaveCount(200);
+  await page.locator('#m-sirala').selectOption('ad_ters');
+  await expect(satirlar).toHaveCount(100);
+  await expect(satirlar.filter({ hasText: 'Deneme Musteri 300' })).toHaveCount(1);
+  await page.locator('#m-ara').fill('Deneme Musteri 300');
+  await expect(satirlar).toHaveCount(1);
+  await page.goto(eczam.base + '/mobil/#/hizli-satis');
+  await page.locator('#ua-ara').fill('Deneme Urun 0001');
+  await page.locator('#hs-ara button[data-id]').filter({ hasText: 'Deneme Urun 0001' }).click();
+  await page.locator('#hs-musteri').click();
+  await expect(page.locator('#ms-liste [data-id]')).toHaveCount(8);
+  const arama = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === '/api/musteriler' && url.searchParams.get('limit') === '8' &&
+      url.searchParams.get('q') === 'Deneme Musteri 300' && r.ok();
+  });
+  await page.locator('#ms-ara').fill('Deneme Musteri 300');
+  expect(await (await arama).json()).toHaveLength(1);
+  await page.getByRole('button', { name: /Deneme Musteri 300/ }).click();
+  await expect(page.locator('#hs-musteri')).toHaveText('Değiştir');
+});

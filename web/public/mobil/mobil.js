@@ -1572,11 +1572,11 @@
         .join(' ')
         .trim();
       if (ad.length < 3) return null;
-      const liste = await get('/api/ilaclar?q=' + encodeURIComponent(ad)).catch(() => []);
+      const { satirlar: liste, toplam } = await get('/api/ilaclar/ara?' + new URLSearchParams({ q: ad, limit: 4 })).catch(() => ({ satirlar: [], toplam: 0 }));
       if (!liste.length) return { metin: `"${ad}" adında ürün bulamadım.`, urunler: [] };
       const u = liste[0];
-      const metin = `${u.ad}: stokta ${u.stok} adet, fiyatı ${tl(u.satis_fiyati)}${u.raf_konumu ? `, raf ${u.raf_konumu}` : ''}${u.stok <= 0 ? '. Stokta yok!' : u.stok <= u.kritik_stok ? '. Kritik stokta.' : '.'}${liste.length > 1 ? ` (${liste.length - 1} benzer ürün daha var)` : ''}`;
-      return { metin, urunler: liste.slice(0, 4).map((x) => ({ id: x.id, ad: x.ad, stok: x.stok, satis_fiyati: x.satis_fiyati, gorsel_surum: x.gorsel_surum })) };
+      const metin = `${u.ad}: stokta ${u.stok} adet, fiyatı ${tl(u.satis_fiyati)}${u.raf_konumu ? `, raf ${u.raf_konumu}` : ''}${u.stok <= 0 ? '. Stokta yok!' : u.stok <= u.kritik_stok ? '. Kritik stokta.' : '.'}${toplam > 1 ? ` (${toplam - 1} benzer ürün daha var)` : ''}`;
+      return { metin, urunler: liste.map((x) => ({ id: x.id, ad: x.ad, stok: x.stok, satis_fiyati: x.satis_fiyati, gorsel_surum: x.gorsel_surum })) };
     };
     const gonder = async (soru) => {
       soru = String(soru || '').trim();

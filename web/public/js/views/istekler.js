@@ -9,13 +9,12 @@
   const view = {
     async render(container, ctx) {
       const hastaYetkisi = ['admin', 'eczaci'].includes(ctx.user.rol);
-      const musteriler = await Api.get('/api/musteriler');
       container.innerHTML = `
         ${hastaYetkisi ? '<section class="card" id="ist-hasta-baglanti"></section>' : ''}
         <div class="card">
           <h3>Yeni İstek / Eksik Kaydı</h3>
           <form id="ist-form" class="form-grid">
-            <div><label>Kayıtlı Müşteri</label><select name="musteri_id"><option value="">- Kayıtsız müşteri -</option>${musteriler.map((m) => `<option value="${m.id}">${UI.esc(m.ad_soyad)}</option>`).join('')}</select></div>
+            <div><label>Kayıtlı Müşteri</label>${window.UrunSecici.html({ name: 'musteri_id', musteri: true, gerekli: false })}</div>
             <div class="ist-kayitsiz"><label>Müşteri Adı</label><input name="musteri_adi" /></div>
             <div class="ist-kayitsiz"><label>Telefon</label><input name="telefon" /></div>
             <div><label>Ürün (katalogdan)</label>${window.UrunSecici.html({ name: 'ilac_id', gerekli: false })}</div>

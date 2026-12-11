@@ -452,7 +452,8 @@ window.EczamEklenti = (M) => {
     const yukle = async () => {
       const q = $('#ms-ara', perde).value.trim();
       try {
-        const liste = (await get('/api/musteriler' + (q ? '?q=' + encodeURIComponent(q) : ''), { onbellek: true })).slice(0, 8);
+        const liste = await get('/api/musteriler?' + new URLSearchParams({ q, limit: 8, secici: 1 }), { onbellek: true });
+        if (!perde.isConnected || $('#ms-ara', perde).value.trim() !== q) return;
         $('#ms-liste', perde).innerHTML = liste.length
           ? liste.map((m) => `<button class="satir" data-id="${m.id}" type="button"><div class="ad">${esc(m.ad_soyad)}<small>${esc(m.telefon || '—')}</small></div></button>`).join('')
           : bos('Müşteri bulunamadı');
@@ -480,17 +481,28 @@ window.EczamEklenti = (M) => {
       'bildirim',
       `<div class="cipler">${[['hepsi', 'Tümü'], ['borclu', 'Veresiye borcu']].map(([k, a]) => `<button class="hap ${musteriSekme === k ? 'secili' : ''}" data-sekme="${k}">${a}</button>`).join('')}<button class="hap siyah" id="m-yeni" style="width:auto;padding:10px 16px;font-size:15px">+ Yeni</button></div>
        <input class="alan" id="m-ara" placeholder="Ad veya telefon ara" aria-label="Müşteri ara" autocomplete="off" />
-       <div id="m-liste" style="margin-top:10px"><div class="yukleniyor">Yükleniyor…</div></div>`,
+       ${musteriSekme === 'hepsi' ? '<select class="alan" id="m-sirala" aria-label="Müşteri sıralaması"><option value="ad">Ad (A–Z)</option><option value="ad_ters">Ad (Z–A)</option><option value="puan">Puana göre</option></select>' : ''}
+       <div id="m-liste" style="margin-top:10px"><div class="yukleniyor">Yükleniyor…</div></div>
+       <div id="m-sayfa" role="status"></div><button class="hap" id="m-devam" hidden>Daha fazla göster</button>`,
       { geri: true }
     );
     uyg.querySelectorAll('[data-sekme]').forEach((b) => (b.onclick = () => ((musteriSekme = b.dataset.sekme), musterilerEkrani())));
     $('#m-yeni').onclick = () => musteriEkle((m) => musteriKarti(m.id));
     const liste = $('#m-liste');
-    const ciz = async () => {
-      const q = $('#m-ara').value.trim();
+    const ara = $('#m-ara');
+    const daha = $('#m-devam');
+    const sayfa = $('#m-sayfa');
+    const sekme = musteriSekme;
+    let musteriler = [];
+    let istek = 0;
+    const ciz = async (devam = false) => {
+      const no = ++istek;
+      const q = ara.value.trim();
+      daha.disabled = true;
       try {
-        if (musteriSekme === 'borclu') {
+        if (sekme === 'borclu') {
           const yanit = await get('/api/veresiye', { onbellek: true });
+          if (no !== istek || !liste.isConnected) return;
           const f = yanit.musteriler.filter((m) => !q || m.ad_soyad.toLocaleLowerCase('tr-TR').includes(q.toLocaleLowerCase('tr-TR')));
           const toplam = f.reduce((t, m) => t + Math.max(0, m.bakiye || 0), 0);
           liste.innerHTML =
@@ -499,20 +511,44 @@ window.EczamEklenti = (M) => {
               ? listeKart(f.filter((m) => m.bakiye > 0.001).map((m) => `<button class="satir" data-id="${m.id}"><div class="ad">${esc(m.ad_soyad)}<small>${esc(m.telefon || '—')}${m.bekleyen_gun ? ` · ${m.bekleyen_gun} gündür bekliyor` : ''}</small></div><span class="rozet kirmizi">${tl(m.bakiye)}</span></button>`).join(''))
               : bos('Veresiye borcu olan müşteri yok 🎉'));
         } else {
-          const m = await get('/api/musteriler' + (q ? '?q=' + encodeURIComponent(q) : ''), { onbellek: true });
+          const params = new URLSearchParams({ q, limit: 100, offset: devam ? musteriler.length : 0, sayfali: 1, sirala: $('#m-sirala').value });
+          const m = await get('/api/musteriler?' + params, { onbellek: true });
+          if (no !== istek || !liste.isConnected) return;
+          musteriler = devam ? musteriler.concat(m.satirlar) : m.satirlar;
           liste.innerHTML =
             cevrimdisiNot(m) +
-            (m.length
-              ? listeKart(m.slice(0, 40).map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">${esc(x.ad_soyad)}<small>${esc(x.telefon || '—')}</small></div>${x.puan ? `<span class="rozet">${x.puan} puan</span>` : ''}</button>`).join(''))
+            (musteriler.length
+              ? listeKart(musteriler.map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">${esc(x.ad_soyad)}<small>${esc(x.telefon || '—')}</small></div>${x.puan ? `<span class="rozet">${x.puan} puan</span>` : ''}</button>`).join(''))
               : bos('Müşteri bulunamadı'));
+          sayfa.textContent = `${musteriler.length} / ${m.toplam}`;
+          daha.hidden = musteriler.length >= m.toplam || !m.satirlar.length;
         }
         liste.querySelectorAll('[data-id]').forEach((b) => (b.onclick = () => musteriKarti(Number(b.dataset.id))));
       } catch (e) {
-        liste.innerHTML = hataKutusu(e);
+        if (no === istek && liste.isConnected) {
+          if (devam) toast(hataMesaji(e));
+          else {
+            liste.innerHTML = hataKutusu(e);
+            daha.hidden = true;
+            sayfa.textContent = '';
+          }
+        }
+      } finally {
+        if (no === istek) daha.disabled = false;
       }
     };
     let z;
-    $('#m-ara').addEventListener('input', () => (clearTimeout(z), (z = setTimeout(ciz, 250))));
+    ara.addEventListener('input', () => {
+      istek++;
+      daha.disabled = true;
+      clearTimeout(z);
+      z = setTimeout(ciz, 250);
+    });
+    $('#m-sirala')?.addEventListener('change', () => {
+      clearTimeout(z);
+      ciz();
+    });
+    daha.onclick = () => ciz(true);
     ciz();
   }
 

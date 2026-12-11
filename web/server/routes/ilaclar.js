@@ -2,6 +2,8 @@ const { yerelGun, gecerliGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { katalogSayfasi } = require('../katalog');
+const { sayfaIstendi, sayfaSinirlari, aramaMetni } = require('../sayfalama');
+const { sqlTurkceKucuk } = require('../aramaMetni');
 const { sendCsv } = require('../export');
 const { requireRole } = require('../auth');
 const { URUN_TIPLERI, RECETE_TURLERI, URUN_SINIRLARI } = require('../sabitler');
@@ -75,6 +77,7 @@ function ilacWithStok(subeId) {
 
 router.get('/', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
+  if (req.query.sayfali === '1') return res.json(katalogSayfasi(subeId, req.query, req.user.rol));
   if (['q', 'limit', 'offset', 'sirala', 'filtre', 'hizli'].some(alan => req.query[alan] !== undefined)) {
     const sonuc = katalogSayfasi(subeId, req.query, req.user.rol, req.query.limit !== undefined);
     if (sonuc.toplam !== null) res.set('X-Toplam', String(sonuc.toplam));
@@ -214,19 +217,31 @@ function sktDurumu(row, bugun) {
 
 router.get('/uyarilar', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const limitli = req.query.limit !== undefined;
-  const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
-  const offset = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
+  if (sayfaIstendi(req.query)) {
+    const { limit, offset } = sayfaSinirlari(req.query);
+    const { q, sirala } = req.query;
+    const kritik = katalogSayfasi(subeId, { limit, offset, q, sirala, filtre: 'kritik' }, req.user.rol);
+    const { kaynak, params, bugun } = sktUyariSorgusu(subeId);
+    const aranan = aramaMetni(req.query);
+    const where = kaynak + (aranan ? ' AND instr(i.arama_metni, ?) > 0' : '');
+    if (aranan) params.push(aranan);
+    const siralar = { ad: `${sqlTurkceKucuk('i.ad')}`, ad_ters: `${sqlTurkceKucuk('i.ad')} DESC`, stok: 'p.miktar', stok_ters: 'p.miktar DESC' };
+    const order = typeof sirala === 'string' && Object.hasOwn(siralar, sirala)
+      ? ' ORDER BY ' + siralar[sirala] + ', p.skt, p.id'
+      : SKT_UYARI_SIRASI;
+    const { n } = db.prepare('SELECT COUNT(*) AS n ' + where).get(...params);
+    const skt = db.prepare(SKT_UYARI_ALANLARI + where + order + ' LIMIT ? OFFSET ?')
+      .all(...params, limit, offset).map((r) => sktDurumu(r, bugun));
+    return res.json({ kritik_stok: kritik.satirlar, skt_yaklasan: skt, toplam: { kritik_stok: kritik.toplam, skt_yaklasan: n } });
+  }
 
-  const kritikStok = limitli
-    ? katalogSayfasi(subeId, { limit, offset, filtre: 'kritik' }, req.user.rol, false).satirlar
-    : ilacWithStok(subeId).filter((r) => r.stok <= r.kritik_stok);
+  const kritikStok = ilacWithStok(subeId).filter((r) => r.stok <= r.kritik_stok);
   for (const row of kritikStok) {
     delete row.arama_metni;
     if (req.user.rol === 'kasiyer') delete row.alis_fiyati;
   }
 
-  res.json({ kritik_stok: kritikStok, skt_yaklasan: sktUyarilari(subeId, limitli ? limit : null, offset) });
+  res.json({ kritik_stok: kritikStok, skt_yaklasan: sktUyarilari(subeId, null) });
 });
 
 // Elde stoğu kalan her parti ayrı değerlendirilir.

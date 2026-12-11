@@ -223,7 +223,7 @@
         e.preventDefault();
         const alan = detay.querySelector('[data-uyeler]');
         try {
-          const liste = await Api.get('/api/musteriler?q=' + encodeURIComponent(e.currentTarget.q.value.trim()));
+          const liste = await Api.get('/api/musteriler?' + new URLSearchParams({ q: e.currentTarget.q.value.trim(), limit: 100, secici: 1 }));
           if (!alan.isConnected) return;
           const uyeler = new Set(g.uyeler.map((u) => u.id));
           alan.innerHTML = liste.filter((m) => !uyeler.has(m.id)).slice(0, 20).map((m) =>
@@ -277,10 +277,13 @@
       let liste = [];
       let offset = 0;
       let istek = 0;
-      const SAYFA_BOYUTU = 50;
+      const SAYFA_BOYUTU = 100;
       container.innerHTML = `
         <div class="toolbar">
           <input id="musteri-ara" placeholder="Müşteri ara..." style="max-width:320px" />
+          <select id="musteri-sirala" aria-label="Müşteri sıralaması">
+            <option value="ad">Ad (A–Z)</option><option value="ad_ters">Ad (Z–A)</option><option value="puan">Puana göre</option>
+          </select>
           <div class="spacer"></div>
           ${ctx && ctx.user.rol === 'admin' ? '<button class="secondary" id="sadakat-ayar-btn">Puan Ayarları</button>' : ''}
           ${ctx && ['admin', 'eczaci'].includes(ctx.user.rol) ? '<button class="secondary" id="cift-kayit-btn">Çift kayıtları birleştir</button>' : ''}
@@ -298,15 +301,14 @@
             <tbody id="musteri-tbody"></tbody>
           </table>
           <div class="toolbar">
-            <button class="secondary" type="button" id="musteri-onceki" disabled>Önceki</button>
             <span id="musteri-aralik" aria-live="polite"></span>
-            <button class="secondary" type="button" id="musteri-sonraki" disabled>Sonraki</button>
+            <button class="secondary" type="button" id="musteri-sonraki" disabled>Daha fazla göster</button>
           </div>
         </div>
       `;
       const arama = container.querySelector('#musteri-ara');
-      const onceki = container.querySelector('#musteri-onceki');
       const sonraki = container.querySelector('#musteri-sonraki');
+      const sirala = container.querySelector('#musteri-sirala');
 
       container.querySelector('#musteri-gruplari-btn')?.addEventListener('click', () => ortakHesaplar().catch((err) => UI.toast(err.message, 'error')));
       // Segmentler: hangi musteri sadik, hangisi kaybedilmek uzere; tiklayinca liste filtrelenir
@@ -347,7 +349,7 @@
         if (seg) {
           segmentFiltre = seg.dataset.segment || null;
           segmentleriCiz();
-          await yenile(arama.value, 0);
+          await yenile();
           return;
         }
         const kutla = e.target.closest('[data-kutla]');
@@ -362,27 +364,34 @@
         }
       });
 
-      const yenile = async (q = arama.value, yeniOffset = offset) => {
+      let timer;
+      const yenile = async (q = arama.value, devam = false) => {
+        clearTimeout(timer);
         const sira = ++istek;
-        const params = new URLSearchParams({ q, limit: SAYFA_BOYUTU + 1, offset: yeniOffset, segmentler: '1' });
+        const baslangic = devam ? offset : 0;
+        const oncekiDurum = sonraki.disabled;
+        sonraki.disabled = true;
+        const params = new URLSearchParams({ q, limit: SAYFA_BOYUTU, offset: baslangic, segmentler: '1', sayfali: '1', sirala: sirala.value });
         if (segmentFiltre) params.set('segment', segmentFiltre);
-        let rows;
+        let veri;
         try {
-          rows = await Api.get('/api/musteriler?' + params);
+          veri = await Api.get('/api/musteriler?' + params);
         } catch (err) {
-          if (sira === istek) UI.toast(err.message, 'error');
+          if (sira === istek) {
+            if (devam) sonraki.disabled = oncekiDurum;
+            UI.toast(err.message, 'error');
+          }
           return;
         }
-        if (sira !== istek) return;
-        if (!rows.length && yeniOffset) return yenile(q, Math.max(0, yeniOffset - SAYFA_BOYUTU));
-        offset = yeniOffset;
-        liste = rows.slice(0, SAYFA_BOYUTU);
-        onceki.disabled = offset === 0;
-        sonraki.disabled = rows.length <= SAYFA_BOYUTU;
-        container.querySelector('#musteri-aralik').textContent = liste.length ? `${offset + 1}–${offset + liste.length}` : '';
+        if (sira !== istek || !sonraki.isConnected) return;
+        const { satirlar, toplam } = veri;
+        offset = baslangic + satirlar.length;
+        liste = devam ? liste.concat(satirlar) : satirlar;
+        sonraki.disabled = offset >= toplam || !satirlar.length;
+        container.querySelector('#musteri-aralik').textContent = `${offset} / ${toplam}`;
         const tbody = container.querySelector('#musteri-tbody');
-        tbody.innerHTML = liste.length
-          ? liste
+        const html = satirlar.length
+          ? satirlar
               .map(
                 (m) => `<tr>
                   <td>${UI.esc(m.ad_soyad)} ${m.saglik_notu ? '<span class="badge danger" title="' + UI.esc(m.saglik_notu) + '">⚕ Sağlık Notu</span>' : ''}</td>
@@ -404,17 +413,18 @@
               )
               .join('')
           : '<tr><td colspan="6" class="empty-state">Kayıt bulunamadı</td></tr>';
+        if (!devam) tbody.innerHTML = html;
+        else if (satirlar.length) tbody.insertAdjacentHTML('beforeend', html);
       };
 
-      let timer;
       arama.addEventListener('input', () => {
         istek++;
         clearTimeout(timer);
-        onceki.disabled = sonraki.disabled = true;
-        timer = setTimeout(() => yenile(arama.value, 0), 250);
+        sonraki.disabled = true;
+        timer = setTimeout(() => yenile(), 250);
       });
-      onceki.addEventListener('click', () => yenile(arama.value, offset - SAYFA_BOYUTU));
-      sonraki.addEventListener('click', () => yenile(arama.value, offset + SAYFA_BOYUTU));
+      sirala.addEventListener('change', () => yenile());
+      sonraki.addEventListener('click', () => yenile(arama.value, true));
 
       document.getElementById('sadakat-ayar-btn')?.addEventListener('click', async () => {
         const a = await Api.get('/api/musteriler/sadakat/ayarlar');

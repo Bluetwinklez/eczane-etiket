@@ -25,7 +25,7 @@
   const view = {
     async render(container, ctx) {
       const yazma = ['admin', 'eczaci'].includes(ctx.user.rol);
-      const [musteriler, tipler] = await Promise.all([Api.get('/api/musteriler'), Api.get('/api/takip/olcum-tipleri')]);
+      const tipler = await Api.get('/api/takip/olcum-tipleri');
       let sekme = 'olcum';
       let musteriId = null;
       let grafikTipi = 'tansiyon';
@@ -35,23 +35,30 @@
       } catch {
         /* yoksa secim bos baslar */
       }
-      const musteriSecenek = (secili) => `<option value="">— müşteri seçin —</option>${musteriler.map((m) => `<option value="${m.id}" ${secili === m.id ? 'selected' : ''}>${UI.esc(m.ad_soyad)}${m.telefon ? ' · ' + UI.esc(m.telefon) : ''}</option>`).join('')}`;
+      const secili = musteriId ? await Api.get('/api/musteriler/' + musteriId).catch(() => null) : null;
+      musteriId = secili?.id || null;
 
       container.innerHTML = `
         <div class="toolbar" id="ht-sekmeler">
           <button class="secondary" data-sekme="olcum">Ölçümler (tansiyon, şeker…)</button>
           <button class="secondary" data-sekme="rapor">Raporlu ilaçlar</button>
         </div>
+        <div class="card" id="ht-musteri-kart">
+          <label for="ht-musteri-ara">Müşteri</label>
+          ${window.UrunSecici.html({ id: 'ht-musteri', musteri: true, gerekli: false })}
+        </div>
         <div id="ht-icerik"></div>
         <p class="form-ipucu">Sağlık verisi yalnızca bu eczane bilgisayarında tutulur (KVKK özel nitelikli veri). Değerlendirmeler dikkat çekmek içindir, tanı yerine geçmez.</p>`;
 
+      const musteriInput = container.querySelector('#ht-musteri');
+      const musteriSecici = window.UrunSecici.bagla(musteriInput.closest('[data-urun-secici]'));
+      if (secili) musteriSecici.sec(secili);
       const olcumCiz = async () => {
-        const hedef = document.getElementById('ht-icerik');
+        const hedef = container.querySelector('#ht-icerik');
+        const kimlik = musteriId;
+        hedef.onclick = null;
         hedef.innerHTML = `
           <div class="card">
-            <div class="form-grid">
-              <div><label>Müşteri</label><select id="ht-musteri">${musteriSecenek(musteriId)}</select></div>
-            </div>
             ${musteriId ? `<form id="ht-form" class="form-grid" style="margin-top:10px">
               <div><label>Ölçüm</label><select name="tip">${Object.entries(tipler).map(([k, t]) => `<option value="${k}">${t.ad} (${t.birim})</option>`).join('')}</select></div>
               <div><label id="ht-d1-etiket">Büyük tansiyon</label><input name="deger1" inputmode="decimal" required /></div>
@@ -62,12 +69,9 @@
             </form>` : '<p class="form-ipucu" style="margin-top:8px">Ölçüm girmek için müşteri seçin. Yeni müşteri, Müşteriler sayfasından eklenir.</p>'}
           </div>
           <div id="ht-veri"></div>`;
-        document.getElementById('ht-musteri').addEventListener('change', (e) => {
-          musteriId = Number(e.target.value) || null;
-          olcumCiz();
-        });
-        if (!musteriId) return;
-        const form = document.getElementById('ht-form');
+        if (!kimlik) return;
+        const form = hedef.querySelector('#ht-form');
+        const veriAlani = hedef.querySelector('#ht-veri');
         const tipDegis = () => {
           const t = form.tip.value;
           document.getElementById('ht-d2').hidden = t !== 'tansiyon';
@@ -80,8 +84,9 @@
           e.preventDefault();
           const fd = new FormData(form);
           try {
-            const o = await Api.post('/api/takip/olcumler', { musteri_id: musteriId, tip: fd.get('tip'), deger1: fd.get('deger1'), deger2: fd.get('deger2') || null, aclik: fd.get('aclik'), notlar: fd.get('notlar') || null });
+            const o = await Api.post('/api/takip/olcumler', { musteri_id: kimlik, tip: fd.get('tip'), deger1: fd.get('deger1'), deger2: fd.get('deger2') || null, aclik: fd.get('aclik'), notlar: fd.get('notlar') || null });
             UI.toast(`Kaydedildi: ${o.degerlendirme.metin}`, o.degerlendirme.seviye === 'ok' ? 'success' : 'error');
+            if (!veriAlani.isConnected || sekme !== 'olcum') return;
             grafikTipi = o.tip;
             form.deger1.value = '';
             form.deger2.value = '';
@@ -91,9 +96,11 @@
           }
         });
         const veriCiz = async () => {
-          const v = await Api.get(`/api/takip/olcumler?musteri_id=${musteriId}`);
+          if (!veriAlani.isConnected || sekme !== 'olcum') return;
+          const v = await Api.get(`/api/takip/olcumler?musteri_id=${kimlik}`);
+          if (!veriAlani.isConnected || sekme !== 'olcum') return;
           const sonlar = Object.values(v.son);
-          document.getElementById('ht-veri').innerHTML = `
+          veriAlani.innerHTML = `
             <div class="stat-row" style="margin-top:14px">${sonlar.length ? sonlar.map((o) => `<div class="stat-tile" data-grafik="${o.tip}" style="cursor:pointer"><div class="label">${tipler[o.tip].ad}</div><div class="value" style="font-size:1.3em">${UI.esc(degerMetni(o, tipler))}</div><span class="badge ${ROZET[o.degerlendirme.seviye]}">${UI.esc(o.degerlendirme.metin)}</span><div class="form-ipucu">${UI.esc(o.tarih.slice(0, 16))}</div></div>`).join('') : '<p class="form-ipucu">Henüz ölçüm yok.</p>'}</div>
             ${sonlar.length ? `<div class="card"><h4 style="margin:0 0 6px">${tipler[grafikTipi] ? tipler[grafikTipi].ad : ''} grafiği <small class="form-ipucu">(kutuya tıklayarak değiştirin)</small></h4>${cizgiGrafik(v.olcumler, grafikTipi)}</div>
             <div class="card"><table><thead><tr><th>Tarih</th><th>Ölçüm</th><th>Değer</th><th>Değerlendirme</th><th>Not</th><th>Ölçen</th>${yazma ? '<th></th>' : ''}</tr></thead><tbody>${v.olcumler
@@ -101,7 +108,8 @@
               .join('')}</tbody></table></div>` : ''}`;
         };
         await veriCiz();
-        hedef.addEventListener('click', async (e) => {
+        if (!veriAlani.isConnected || sekme !== 'olcum') return;
+        hedef.onclick = async (e) => {
           const g = e.target.closest('[data-grafik]');
           if (g) {
             grafikTipi = g.dataset.grafik;
@@ -112,12 +120,13 @@
             await Api.del('/api/takip/olcumler/' + sil.dataset.olcumSil).catch((err) => UI.toast(err.message, 'error'));
             veriCiz();
           }
-        });
+        };
       };
 
       const raporCiz = async () => {
-        const hedef = document.getElementById('ht-icerik');
+        const hedef = container.querySelector('#ht-icerik');
         const v = await Api.get('/api/takip/raporlar');
+        if (!hedef.isConnected || sekme !== 'rapor') return;
         hedef.innerHTML = `
           <div class="stat-row">
             <div class="stat-tile c-amber"><div class="label">30 gün içinde bitiyor</div><div class="value">${v.sayim.yaklasan}</div></div>
@@ -136,7 +145,7 @@
           const modal = UI.openModal(`
             <h3>${r ? 'Raporu düzenle' : 'Yeni rapor'}</h3>
             <form id="ht-rapor-form"><div class="form-grid">
-              <div><label>Hasta</label><select name="musteri_id" ${r ? 'disabled' : 'required'}>${musteriSecenek(x.musteri_id || musteriId)}</select></div>
+              <div><label>Hasta</label>${r ? `<p>${UI.esc(r.musteri_adi)}</p>` : window.UrunSecici.html({ name: 'musteri_id', musteri: true })}</div>
               <div><label>Rapor no</label><input name="rapor_no" value="${UI.esc(x.rapor_no || '')}" /></div>
               <div><label>Tanı (ICD-10 / açıklama)</label><input name="tani" value="${UI.esc(x.tani || '')}" placeholder="I10 Hipertansiyon" /></div>
               <div><label>İlaç / etken madde</label><input name="ilac" value="${UI.esc(x.ilac || '')}" /></div>
@@ -145,6 +154,7 @@
               <div><label>Bitiş</label><input name="bitis" type="date" required value="${x.bitis || ''}" /></div>
             </div><div><label>Not</label><input name="notlar" value="${UI.esc(x.notlar || '')}" /></div>
             <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Kaydet</button></div></form>`);
+          if (!r) window.UrunSecici.bagla(modal.querySelector('[data-urun-secici]')).sec(musteriSecici.urun());
           modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
           modal.querySelector('form').addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -183,6 +193,7 @@
       };
 
       const goster = () => {
+        container.querySelector('#ht-musteri-kart').hidden = sekme !== 'olcum';
         document.querySelectorAll('#ht-sekmeler button').forEach((b) => b.classList.toggle('active', b.dataset.sekme === sekme));
         return sekme === 'olcum' ? olcumCiz() : raporCiz();
       };
@@ -192,6 +203,10 @@
           sekme = b.dataset.sekme;
           goster();
         }
+      });
+      musteriInput.addEventListener('change', () => {
+        musteriId = Number(musteriInput.value) || null;
+        olcumCiz().catch((err) => UI.toast(err.message, 'error'));
       });
       await goster();
     }

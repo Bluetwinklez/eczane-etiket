@@ -7,6 +7,7 @@ const { requireRole } = require('../auth');
 const { bildirimGonder } = require('../bildirim');
 const { sendCsv } = require('../export');
 const { etkilesimleriBul, alerjiKontrol } = require('../etkilesim');
+const { sayfaIstendi, sayfaSinirlari, aramaMetni, diziSayfasi, sirala } = require('../sayfalama');
 
 function limitOku(deger) {
   if (deger === undefined || deger === null || deger === '') return null;
@@ -26,7 +27,8 @@ const aramaBaglantilari = new WeakSet();
 
 router.get('/', (req, res) => {
   const q = String(req.query.q || '').trim();
-  const sayfali = req.query.limit !== undefined || req.query.offset !== undefined;
+  const zarflanmis = req.query.sayfali === '1';
+  const sayfali = zarflanmis || sayfaIstendi(req.query);
   const kosullar = [];
   const params = [];
   if (q) {
@@ -49,20 +51,27 @@ router.get('/', (req, res) => {
     params.push(JSON.stringify(seg.map((m) => m.id)));
   }
   const where = kosullar.length ? 'WHERE ' + kosullar.join(' AND ') : '';
+  const toplam = zarflanmis ? db.prepare(`SELECT COUNT(*) AS n FROM musteriler m ${where}`).get(...params).n : null;
   if (sayfali) {
-    const limit = Number(req.query.limit ?? 100);
-    const offset = Number(req.query.offset ?? 0);
-    params.push(Number.isSafeInteger(limit) ? Math.max(1, Math.min(100, limit)) : 100);
-    params.push(Number.isSafeInteger(offset) ? Math.max(0, offset) : 0);
+    const { limit, offset } = sayfaSinirlari(req.query);
+    params.push(limit, offset);
   }
+  const bitir = (satirlar) => res.json(zarflanmis ? { satirlar, toplam } : satirlar);
+  if (sayfali && req.query.secici === '1') {
+    return bitir(db.prepare(`SELECT m.id, m.ad_soyad, m.telefon FROM musteriler m ${where}
+      ORDER BY m.ad_soyad, m.id LIMIT ? OFFSET ?`).all(...params));
+  }
+  const siralar = { ad_ters: 'm.ad_soyad DESC', puan: 'puan DESC, m.ad_soyad' };
+  const sira = typeof req.query.sirala === 'string' && Object.hasOwn(siralar, req.query.sirala)
+    ? siralar[req.query.sirala] : 'm.ad_soyad';
   const rows = db.prepare(`
     SELECT m.*, COALESCE((SELECT SUM(puan) FROM puan_hareketleri p WHERE p.musteri_id = m.id), 0) AS puan
-    FROM musteriler m ${where} ORDER BY m.ad_soyad, m.id ${sayfali ? 'LIMIT ? OFFSET ?' : ''}
+    FROM musteriler m ${where} ORDER BY ${sira}, m.id ${sayfali ? 'LIMIT ? OFFSET ?' : ''}
   `).all(...params).map((m) => tcGizle(req, m));
-  if (!sayfali || req.query.segmentler !== '1' || !rows.length) return res.json(rows);
+  if (!sayfali || req.query.segmentler !== '1' || !rows.length) return bitir(rows);
 
   const harita = new Map((seg || musteriSegmentleri(rows.map((m) => m.id))).map((m) => [m.id, m]));
-  res.json(rows.map((m) => {
+  bitir(rows.map((m) => {
     const { segment, segment_adi, son_alim } = harita.get(m.id);
     return { ...m, segment, segment_adi, son_alim };
   }));
@@ -128,7 +137,14 @@ router.get('/segmentler', (req, res) => {
   const ozet = {};
   for (const k of Object.keys(SEGMENT_ADLARI)) ozet[k] = { ad: SEGMENT_ADLARI[k], sayi: 0 };
   for (const m of liste) ozet[m.segment].sayi += 1;
-  res.json(req.query.ozet === '1' ? { ozet } : { ozet, musteriler: liste });
+  if (req.query.ozet === '1') return res.json({ ozet });
+  if (!sayfaIstendi(req.query)) return res.json({ ozet, musteriler: liste });
+  const q = aramaMetni(req.query);
+  const uyan = liste.filter((m) => (!q || m.ad_soyad.toLocaleLowerCase('tr-TR').includes(q) || m.telefon?.includes(q)) &&
+    (!req.query.segment || m.segment === req.query.segment));
+  if (req.query.sirala === 'ad' || req.query.sirala === 'ad_ters') sirala(uyan, 'ad_soyad', req.query.sirala === 'ad' ? 1 : -1);
+  const { satirlar, toplam } = diziSayfasi(uyan, sayfaSinirlari(req.query));
+  res.json({ ozet, musteriler: satirlar, toplam });
 });
 
 // Onumuzdeki N gun icinde dogum gunu olan musteriler (yil sonu gecisi dahil)

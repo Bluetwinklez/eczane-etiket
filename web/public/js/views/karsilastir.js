@@ -58,7 +58,7 @@
           const q = e.target.value.trim();
           const kutu = document.getElementById('kr-oneriler');
           if (q.length < 2) return (kutu.hidden = true);
-          const l = (await Api.get('/api/ilaclar?q=' + encodeURIComponent(q))).slice(0, 8);
+          const { satirlar: l } = await Api.get('/api/ilaclar/ara?' + new URLSearchParams({ q, limit: 8 }));
           kutu.hidden = false;
           kutu.innerHTML = l.length
             ? l.map((x) => `<div class="satir" data-ekle="${x.id}" style="cursor:pointer;padding:6px 2px">${UI.esc(x.ad)} <small style="color:var(--text-muted)">${UI.tl(x.satis_fiyati)} · stok ${x.stok}</small></div>`).join('')

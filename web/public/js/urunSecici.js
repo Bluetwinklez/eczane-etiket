@@ -2,11 +2,13 @@
   let sira = 0;
   const seciciler = new WeakMap();
 
-  function html({ id = '', name = '', filtre = '', gerekli = true } = {}) {
-    return `<div class="urun-secici" data-urun-secici data-filtre="${UI.esc(filtre)}" data-gerekli="${gerekli}">
+  function html({ id = '', name = '', filtre = '', gerekli = true, musteri = false } = {}) {
+    const etiket = musteri ? 'Müşteri' : 'Ürün';
+    const ipucu = musteri ? 'Müşteri adı veya telefon ara' : 'Ürün, barkod veya etken madde ara';
+    return `<div class="urun-secici" data-urun-secici data-filtre="${UI.esc(filtre)}" data-gerekli="${gerekli}" data-musteri="${musteri}">
       <input type="hidden" id="${UI.esc(id)}" name="${UI.esc(name)}">
-      <input type="search" role="combobox" aria-label="Ürün ara" aria-autocomplete="list" aria-expanded="false" placeholder="Ürün, barkod veya etken madde ara" autocomplete="off">
-      <div class="urun-secici-sonuclar" role="listbox" aria-label="Ürünler" hidden></div>
+      <input type="search"${id ? ` id="${UI.esc(id)}-ara"` : ''} role="combobox" aria-label="${etiket} ara" aria-autocomplete="list" aria-expanded="false" placeholder="${ipucu}" autocomplete="off">
+      <div class="urun-secici-sonuclar" role="listbox" aria-label="${etiket} sonuçları" hidden></div>
       <small class="form-ipucu" role="status"></small>
     </div>`;
   }
@@ -17,6 +19,8 @@
     const ara = el.querySelector('input[type="search"]');
     const liste = el.querySelector('[role="listbox"]');
     const durum = el.querySelector('[role="status"]');
+    const musteri = el.dataset.musteri === 'true';
+    const ad = (kayit) => musteri ? kayit.ad_soyad : kayit.ad;
     liste.id = 'usun-' + ++sira;
     ara.setAttribute('aria-controls', liste.id);
     let secili = null;
@@ -35,12 +39,12 @@
     }
 
     function dogrula() {
-      ara.setCustomValidity(el.dataset.gerekli === 'true' && !secili ? 'Listeden bir ürün seçin.' : '');
+      ara.setCustomValidity(el.dataset.gerekli === 'true' && !secili ? (musteri ? 'Listeden bir müşteri seçin.' : 'Listeden bir ürün seçin.') : '');
     }
 
     function sec(urun) {
       secili = urun;
-      ara.value = urun?.ad || '';
+      ara.value = urun ? ad(urun) : '';
       deger.value = urun?.id || '';
       durum.textContent = '';
       dogrula();
@@ -50,17 +54,24 @@
 
     async function yukle() {
       const numara = ++istek;
-      const params = new URLSearchParams({ limit: '20', q: secili ? '' : ara.value, filtre: el.dataset.filtre });
+      const params = new URLSearchParams({ limit: '20', q: secili ? '' : ara.value });
       try {
-        const { satirlar } = await Api.get('/api/ilaclar/ara?' + params);
+        if (musteri) {
+          params.set('sayfali', '1');
+          params.set('secici', '1');
+        } else params.set('filtre', el.dataset.filtre);
+        const { satirlar } = await Api.get((musteri ? '/api/musteriler?' : '/api/ilaclar/ara?') + params);
         if (numara !== istek || !el.isConnected) return;
         adaylar = satirlar;
         aktif = -1;
         ara.removeAttribute('aria-activedescendant');
-        liste.innerHTML = adaylar.map((urun, index) => `<div role="option" aria-selected="false" data-i="${index}" id="${liste.id}-${index}">${UI.esc(urun.ad)} <small>· Stok ${Number(urun.stok)}</small></div>`).join('');
+        liste.innerHTML = adaylar.map((kayit, index) => {
+          const detay = musteri ? kayit.telefon : `Stok ${Number(kayit.stok)}`;
+          return `<div role="option" aria-selected="false" data-i="${index}" id="${liste.id}-${index}">${UI.esc(ad(kayit))}${detay ? ` <small>· ${UI.esc(detay)}</small>` : ''}</div>`;
+        }).join('');
         liste.hidden = !adaylar.length;
         ara.setAttribute('aria-expanded', String(!liste.hidden));
-        durum.textContent = adaylar.length ? '' : 'Ürün bulunamadı';
+        durum.textContent = adaylar.length ? '' : (musteri ? 'Müşteri bulunamadı' : 'Ürün bulunamadı');
       } catch (err) {
         if (numara !== istek) return;
         kapat();
@@ -70,12 +81,14 @@
 
     ara.addEventListener('focus', yukle);
     ara.addEventListener('input', () => {
+      const secimVardi = Boolean(secili);
       secili = null;
       deger.value = '';
       durum.textContent = '';
       dogrula();
       kapat();
       zaman = setTimeout(yukle, 180);
+      if (musteri && secimVardi) deger.dispatchEvent(new Event('change', { bubbles: true }));
     });
     ara.addEventListener('blur', kapat);
     liste.addEventListener('mousedown', e => e.preventDefault());
