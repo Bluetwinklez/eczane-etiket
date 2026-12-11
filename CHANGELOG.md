@@ -5,6 +5,46 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.42]
+
+### Hız ve donma
+
+- Panel ilk açılışta daha az yükleme yapar. Bir sayfa ilk kez açıldığında hazırlanır ve sonraki geçişlerde o hazırlık tekrarlanmaz.
+- Ana sayfa, müşteri listesi, uzun süredir satılmayan ürünlerin raporu ve sipariş önerileri daha hızlı hazırlanır. Stok analizi yapılırken, faturalar dışa aktarılırken veya yedek indirilirken paneldeki diğer işler daha az bekler.
+- Bildirim zili her sayfa geçişinde yeniden kontrol yapmaz. Zili açtığınızda bildirimler güncellenir.
+
+### Veri taşıma
+
+- Dosyalardaki barkod, tutar, tarih ve adlar daha doğru okunur. Aynı ürünün farklı partileri ayrı kalır. Aktarım öncesi hangi satırların sorunlu olduğunu görebilir, hata listesini indirebilirsiniz.
+- Rapor çıktıları ve sütunlu metin dosyaları da okunur. Tekrarlanan başlık ve toplam satırları atlanır. Dosya satış veya hareket dökümüne benziyorsa uyarı çıkar ve stok aktarımı için elle seçim gerekir. Borç ve alacak ekstresinde aynı kişinin satırları tek açılış bakiyesinde toplanır.
+- Kayıtları değiştirmeden aktarımı deneyebilir, dosyadaki toplamlarla işlenecek tutarları karşılaştırabilirsiniz. Aynı dosya yeniden seçilirse uyarı çıkar. Aktarımdan önce yedek alınır. Yönetici, sonradan değişen kayıtları ve mali hareketleri koruyarak aktarımı geri alabilir.
+
+### Ayarlar
+
+- Ayarlar başlıklara ayrıldı ve arama eklendi. Yönetici işletme ve belge yedeği tercihlerini parolalar yer almadan dosyaya alabilir, içe aktarmadan önce değişiklikleri görebilir ve son ayar değişikliklerini inceleyebilir.
+- e-Arşiv KDV oranı boş veya hatalı girilirse uyarı çıkar ve eski değer korunur. Kullanım etiketi için seçtiğiniz ölçü bir sonraki açılışta da gelir.
+
+### Görünüm
+
+- Panelin sayfalarında renkler, düğmeler ve yazılar daha tutarlı görünüyor. Durmadan hareket eden süsler ve bulanık arka planlar azaltıldı. Hafif kip ile görsel efektleri daha da azaltabilirsiniz.
+- Ana sayfadaki kartlarda arama yapabilirsiniz. Hızlı satışta tam tutarı veya banknotu seçince para üstü hesaplanır.
+
+### Etiket programı
+
+- Yazı yazarken etiket ön izlemesi kısa bir beklemeden sonra yenilenir. Windows'ta kopyalanan metin değişmedikçe yeniden okunmaz. Böylece yazarken ve ilaç ararken program daha az oyalanır.
+- Etiketin renkleri ve yerleşimi yenilendi, eczane logosu ayrılan alana sığdırılıyor. Eski etiket kayıtları yıllara göre arşivlenir ve geçmişten yine görülebilir.
+- Kullanım talimatı açıkça belirtiyorsa etikette aç veya tok karnına bilgisi gösterilir. Panelin ana sayfasında satış kalemini seçerek o ürünün etiket ön izlemesini görebilirsiniz. Talimatta vakit yazmıyorsa doz kutuları boş kalır.
+
+### Sistem ekranı
+
+- Yönetici hız testi yapabilir, sonucu dosyaya kaydedebilir ve boş disk alanını, bellek kullanımını ve son yedek durumunu görebilir. Yavaş işlemlerin süreleri ayrı bir listede görünür ve liste sıfırlanabilir.
+
+### Diğer
+
+- Başka sayfaya geçtiğinizde satış sepeti ve yarım formlar korunur. Fatura yükleme, rapor hazırlama ve veri taşıma gibi işler sürer. Döndüğünüzde sonucu kendi sayfasında görürsünüz.
+- Ctrl+K ile açılan komut paletinden sayfalara gidebilir ve bazı işlemleri başlatabilirsiniz. Kayıt değiştiren işlemler önce ön izleme ve onay ister. Palet, ileride eklenecek yapay zekâ penceresinin temelini oluşturuyor.
+- Güncellemeden önce son kayıtları da içeren bir yedek alınır. Yedek alınamazsa program güncellemeyi durdurur.
+
 ## [1.14.41]
 
 Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
