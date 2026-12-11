@@ -5,9 +5,9 @@ const { runInNewContext } = require('node:vm');
 
 const kaynak = readFileSync(require.resolve('../public/js/app.js'), 'utf8');
 
-function ortam(devam, UI = {}, document) {
-  return runInNewContext(kaynak.slice(kaynak.indexOf('const SAKLI_SAYFALAR'), kaynak.indexOf('async function rotayiRenderEt')) + devam, {
-    UI, document, TITLES: {}, WebDil: { t: (metin) => metin }
+function ortam(devam, UI = {}, document, tarayici = {}) {
+  return runInNewContext(kaynak.slice(kaynak.indexOf('const SAKLI_SAYFALAR'), kaynak.indexOf('async function init')) + devam, {
+    UI, document, TITLES: {}, WebDil: { t: (metin) => metin }, ...tarayici
   });
 }
 
@@ -86,4 +86,49 @@ test('başarısız istek arkada başarı bildirimi üretmez', () => {
   assert.equal(sonuc.mesgul, 0);
   assert.equal(sonuc.bitti, false);
   assert.deepEqual(iletiler, []);
+});
+
+function rotaOrtami(devam, hash, view) {
+  const location = { hash };
+  const history = { replaceState: (_durum, _baslik, adres) => { location.hash = adres; } };
+  const icerik = { cloneNode: () => ({}), replaceWith() {} };
+  const baslik = {};
+  const document = { getElementById: (id) => id === 'content' ? icerik : baslik };
+  return ortam(devam, { toast() {} }, document, {
+    location, history, URLSearchParams,
+    NAV: [{ key: 'faturalar' }, { key: 'anasayfa' }],
+    menuIcinRolUygunMu: () => true, aktifLinkiGuncelle() {},
+    SAYFA_BETIKLERI: { faturalar: ['faturalar'] }, sayfaBetiginiYukle: async () => {},
+    Views: { faturalar: { render: () => view(location, history) } }, CURRENT_USER: {}
+  });
+}
+
+test('geçiş işlenmeden biten görünüm yeni hedefi geri dönüş adresi olarak kaydetmez', async () => {
+  const sonuc = await rotaOrtami(`
+    (async () => {
+      await rotayiRenderEt();
+      for (let i = 0; i < 6; i++) SAKLI_SAYFALAR.set(String(i), {
+        mesgul: 0, taslak: () => true
+      });
+      aktifSayfa.taslak = () => true;
+      await rotayiRenderEt();
+      return location.hash;
+    })();
+  `, '#faturalar', async (location) => {
+    await Promise.resolve();
+    location.hash = '#anasayfa';
+  });
+  assert.equal(sonuc, '#faturalar');
+});
+
+test('görünümün eşzamanlı temizlediği sorgu geri dönüş adresinden de kaldırılır', async () => {
+  const sonuc = await rotaOrtami(`
+    (async () => {
+      await rotayiRenderEt();
+      return aktifSayfa.adres;
+    })();
+  `, '#faturalar?durum=hata', async (_location, history) => {
+    history.replaceState(null, '', '#faturalar');
+  });
+  assert.equal(sonuc, '#faturalar');
 });

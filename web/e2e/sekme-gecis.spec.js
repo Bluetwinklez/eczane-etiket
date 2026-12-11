@@ -489,20 +489,28 @@ test('açık formdan menüye geçilir ve sorgulu dönüş taslağı silmez', asy
 });
 
 test('altı saklı taslak doluyken yedinci taslak kaybolmaz ve takas yapılır', async ({ page, eczam }) => {
+  await page.route('**/api/sistem/guncelleme', (route) => route.fulfill({ json: { durum: 'guncel' } }));
   await ac(page, eczam, 'ilaclar');
   const rotalar = ['ilaclar', 'satis', 'veresiye', 'musteriler', 'tedarikciler', 'etiketler', 'destek'];
+  const destekTaslagi = icerik(page).locator('#ds-anlat');
   for (const rota of rotalar) {
     if (rota !== rotalar[0]) await git(page, rota);
-    await icerik(page).locator(metin).first().fill('S1 ' + rota);
+    const alan = rota === 'destek' ? destekTaslagi : icerik(page).locator(metin).first();
+    await alan.fill('S1 ' + rota);
   }
   const sakli = page.locator('#sakli-sayfalar > [data-sakli-sayfa]');
   await expect(sakli).toHaveCount(6);
   await page.evaluate(() => { location.hash = 'anasayfa'; });
   await expect(page.locator('#toast-wrap')).toContainText('Altı sayfada yarım iş');
   await expect(page).toHaveURL(/#destek$/);
-  await expect(icerik(page).locator(metin).first()).toHaveValue('S1 destek');
+  await expect(destekTaslagi).toHaveValue('S1 destek');
+  await expect(icerik(page).locator('#ds-rapor')).toHaveValue(/ECZAM HATA RAPORU/);
   await git(page, rotalar[0]);
   await expect(icerik(page).locator(metin).first()).toHaveValue('S1 ilaclar');
+  await expect(page.locator('#sakli-sayfalar > [data-sakli-sayfa=destek]')).toHaveCount(1);
+  await expect(sakli).toHaveCount(6);
+  await git(page, 'destek');
+  await expect(destekTaslagi).toHaveValue('S1 destek');
   await expect(sakli).toHaveCount(6);
 });
 

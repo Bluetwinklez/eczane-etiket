@@ -31,11 +31,13 @@ def test_profiles_lifecycle(tmp_path, monkeypatch):
     assert active3["phone"] == "0212 999 99 99"
 
     # PIN testi
+    # Tuzdaki 1234, özette PIN ile aynı karakter dizisinin bulunabileceğini gösterir.
+    monkeypatch.setattr(profiles.secrets, "token_bytes", lambda size: bytes.fromhex("1234").ljust(size, b"\x00"))
     profiles.set_pin(active3, "1234")
     assert profiles.verify_pin(active3, "1234") is True
     assert profiles.verify_pin(active3, "9999") is False
     assert active3["pin_hash"].startswith("pbkdf2_sha256$")
-    assert "1234" not in active3["pin_hash"]
+    assert active3["pin_hash"] != "1234"
 
     # Eski SHA-256 profilleri geçiş sırasında çalışmaya devam etmeli.
     import hashlib
