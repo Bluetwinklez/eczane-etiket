@@ -41,7 +41,7 @@ async function deneme(t, davranis) {
   return sunucu.base;
 }
 
-test('pencere yalnızca izinli okuma araçları ve bir sayfa önerisi sunar', async (t) => {
+test('pencere rolüne göre okuma ve onaylı yazma araçları ile bir sayfa önerisi sunar', async (t) => {
   const adlar = [];
   const bag = await deneme(t, (params) => {
     adlar.push(params.tools.map((a) => a.name));
@@ -54,10 +54,11 @@ test('pencere yalnızca izinli okuma araçları ve bir sayfa önerisi sunar', as
   assert.ok(adlar[0].includes('fatura_liste') && adlar[0].includes('fatura_ozet') && adlar[0].includes('tedarikci_ara'));
   assert.ok(adlar[0].includes('siparis_acik'));
   assert.deepEqual(adlar[1].sort(), [
-    'satis_ozet', 'sayfa_ac', 'stok_ara', 'stok_fiyat', 'stok_fiyat_degisen',
+    'gorev_ekle', 'satis_ozet', 'sayfa_ac', 'stok_ara', 'stok_fiyat', 'stok_fiyat_degisen',
     'stok_kritik', 'stok_miad', 'stok_ozet', 'stok_skt', 'stok_urun', 'tedarikci_ara',
   ]);
-  assert.doesNotMatch(adlar[0].join(','), /hasta|musteri|recete|veresiye|ekle/);
+  assert.doesNotMatch(adlar[0].join(','), /hasta|musteri|recete|veresiye/);
+  assert.ok(adlar[0].includes('gider_ekle') && adlar[0].includes('urun_fiyat_degistir'));
   assert.equal(adlar[0].filter((ad) => ad.startsWith('sayfa')).length, 1);
 });
 
@@ -159,6 +160,8 @@ test('alış faturaları şube ve belge türüyle, satış özeti veresiye ve ka
     if (arac(params, 'fatura_liste')) {
       const liste = await veri('fatura_liste', { sorgu: 'DENEME-' });
       assert.deepEqual(liste.map((f) => f.fatura_no).sort(), ['DENEME-1', 'DENEME-2']);
+      const iadeler = await veri('fatura_liste', { sorgu: 'DENEME-', belge_tipi: 'iade' });
+      assert.deepEqual(iadeler.map((f) => f.fatura_no), ['DENEME-3']);
       const ozet = await veri('fatura_ozet', { gun: 1 });
       assert.equal(ozet.find((s) => s.para_birimi === 'EUR').toplam, 50);
     } else {

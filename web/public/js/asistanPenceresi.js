@@ -18,6 +18,8 @@ window.AsistanPenceresi = {
     let yaziyor = false;
     let konusma = 0;
     let durumIstegi = 0;
+    let onayBaglami;
+    const kartZamanlayicilari = new Set();
 
     for (const oge of [ac, kapat, metin, liste]) {
       oge.setAttribute('aria-label', WebDil.t(oge.getAttribute('aria-label')));
@@ -79,6 +81,129 @@ window.AsistanPenceresi = {
       return satir;
     }
 
+    function dugme(metin, islev, ikincil = true) {
+      const oge = document.createElement('button');
+      oge.type = 'button';
+      oge.className = 'ez-dugme' + (ikincil ? ' ez-dugme--ikincil' : '');
+      oge.textContent = WebDil.t(metin);
+      oge.addEventListener('click', islev);
+      return oge;
+    }
+
+    function onayKartiEkle(mesaj, onaylar, grupKimligi, sunucuZamani) {
+      if (!Array.isArray(onaylar) || !onaylar.length) return;
+      const kart = document.createElement('section');
+      kart.className = 'asistan-onay';
+      kart.setAttribute('aria-label', WebDil.t('İşlem onayı'));
+      const sonuc = document.createElement('p');
+      sonuc.setAttribute('role', 'status');
+      sonuc.tabIndex = -1;
+      const islemler = document.createElement('ul');
+      const eylemler = document.createElement('div');
+      eylemler.className = 'asistan-onay-eylemleri';
+      const sayfaDugmeleri = new Set();
+      const coklu = onaylar.length > 1;
+      const zamanFarki = performance.now() - (sunucuZamani ?? Date.now());
+      let istekVar = false;
+      let zamanlayici;
+
+      const satirlar = onaylar.map((onay) => {
+        const satir = document.createElement('li');
+        const baslik = document.createElement('strong');
+        baslik.textContent = [WebDil.t(onay.ozet), onay.hedef].filter(Boolean).join(' · ');
+        const farklar = document.createElement('ul');
+        for (const { alan, once, sonra } of onay.fark) {
+          const fark = document.createElement('li');
+          fark.textContent = `${WebDil.t(alan)}: ${once} → ${sonra}`;
+          farklar.append(fark);
+        }
+        const sure = document.createElement('p');
+        const kaldir = coklu ? dugme('Bunu çıkar', () => karar('vazgec', onay.onayKimligi)) : null;
+        if (kaldir) kaldir.setAttribute('aria-label', `${WebDil.t('Bunu çıkar')} · ${baslik.textContent}`);
+        satir.append(baslik, farklar, sure);
+        if (kaldir) satir.append(kaldir);
+        islemler.append(satir);
+        return { ...onay, sure, kaldir, durum: '' };
+      });
+      const onayla = dugme(coklu ? 'Hepsini onayla' : 'Onayla',
+        (olay) => {
+          if (olay.isTrusted) karar('onayla', coklu ? grupKimligi : satirlar[0].onayKimligi);
+        }, false);
+      const vazgec = coklu ? null : dugme('Vazgeç', () => karar('vazgec', satirlar[0].onayKimligi));
+      eylemler.append(onayla);
+      if (vazgec) eylemler.append(vazgec);
+      kart.append(islemler, eylemler, sonuc);
+      mesaj.append(kart);
+
+      function guncelleKart() {
+        let bekleyen = 0;
+        for (const satir of satirlar) {
+          const saniye = Math.max(0, Math.ceil((satir.bitis + zamanFarki - performance.now()) / 1000));
+          if (!saniye && !istekVar && !satir.durum) satir.durum = 'Süresi doldu';
+          if (!satir.durum) bekleyen++;
+          const kalan = `${Math.floor(saniye / 60)}:${String(saniye % 60).padStart(2, '0')}`;
+          satir.sure.textContent = satir.durum ? WebDil.t(satir.durum) : `${WebDil.t('Kalan süre')} ${kalan}`;
+          if (satir.kaldir) {
+            satir.kaldir.hidden = Boolean(satir.durum);
+            satir.kaldir.disabled = istekVar;
+          }
+        }
+        onayla.hidden = !bekleyen;
+        onayla.disabled = istekVar || satirlar.some((satir) => satir.durum === 'Süresi doldu');
+        if (vazgec) {
+          vazgec.hidden = !bekleyen;
+          vazgec.disabled = istekVar;
+        }
+        if (!bekleyen) {
+          clearInterval(zamanlayici);
+          kartZamanlayicilari.delete(zamanlayici);
+        }
+      }
+
+      async function karar(eylem, onayKimligi) {
+        if (istekVar || document.getElementById('ekran-kilidi')) return;
+        const odakKartta = kart.contains(document.activeElement);
+        istekVar = true;
+        sonuc.textContent = '';
+        guncelleKart();
+        try {
+          const veri = await Api.post('/api/asistan/' + eylem, { onayKimligi });
+          if (!kart.isConnected) return;
+          const onaylandi = eylem === 'onayla';
+          const islenen = veri.islemler || [{ onayKimligi, sayfa: veri.sayfa }];
+          for (const { onayKimligi: id, sayfa } of islenen) {
+            const satir = satirlar.find((satir) => satir.onayKimligi === id);
+            if (!satir) continue;
+            satir.durum = onaylandi ? 'Yapıldı' : 'Vazgeçildi';
+            if (onaylandi && sayfalar.has(sayfa) && !sayfaDugmeleri.has(sayfa)) {
+              sayfaDugmeleri.add(sayfa);
+              eylemler.append(dugme('Sayfayı aç', () => { location.hash = sayfa; }));
+            }
+          }
+          sonuc.textContent = WebDil.t(onaylandi ? 'Yapıldı' : 'Vazgeçildi');
+        } catch (err) {
+          if (!kart.isConnected) return;
+          sonuc.textContent = err.status ? WebDil.t(err.message) : WebDil.t('İşlemin sonucu alınamadı.');
+          if ([403, 404, 409].includes(err.status)) {
+            for (const satir of satirlar) {
+              if (!satir.durum && (onayKimligi === grupKimligi || satir.onayKimligi === onayKimligi)) satir.durum = 'İşlem kapandı';
+            }
+          }
+        } finally {
+          if (kart.isConnected) {
+            istekVar = false;
+            guncelleKart();
+            if (odakKartta && document.activeElement === document.body) sonuc.focus();
+          }
+        }
+      }
+
+      zamanlayici = setInterval(guncelleKart, 1000);
+      kartZamanlayicilari.add(zamanlayici);
+      guncelleKart();
+      liste.scrollTop = liste.scrollHeight;
+    }
+
     async function mesajGonder() {
       const soru = metin.value.trim();
       if (!soru || !etkin || yaziyor || document.getElementById('ekran-kilidi')) return;
@@ -90,11 +215,20 @@ window.AsistanPenceresi = {
       durum.textContent = WebDil.t('Asistan yazıyor…');
       guncelle();
       try {
-        const { yanit, sayfa } = await Api.post('/api/asistan', { pencere: true, mesajlar: [...mesajlar, kullaniciMesaji].slice(-19) });
+        const { yanit, sayfa, onaylar, grupKimligi, sunucuZamani, redler } = await Api.post('/api/asistan', {
+          pencere: true, mesajlar: [...mesajlar, kullaniciMesaji].slice(-19), ...(onayBaglami && { onayBaglami })
+        });
         if (istekKonusmasi !== konusma) return;
         if (typeof yanit !== 'string' || !yanit.trim()) throw new Error(yanitYok);
         mesajlar = [...mesajlar, kullaniciMesaji, { rol: 'asistan', metin: yanit }].slice(-18);
-        mesajEkle('asistan', yanit, sayfa);
+        const asistanMesaji = mesajEkle('asistan', WebDil.t(yanit), sayfa);
+        onayKartiEkle(asistanMesaji, onaylar, grupKimligi, sunucuZamani);
+        if (grupKimligi) onayBaglami = grupKimligi;
+        if (redler?.length) {
+          const uyari = document.createElement('p');
+          uyari.textContent = redler.join('\n');
+          asistanMesaji.append(uyari);
+        }
         durum.textContent = etkin ? '' : WebDil.t(baglantiYok);
       } catch (err) {
         if (istekKonusmasi !== konusma) return;
@@ -112,8 +246,11 @@ window.AsistanPenceresi = {
 
     function temizle() {
       konusma++;
+      onayBaglami = undefined;
       mesajlar = [];
       yaziyor = false;
+      for (const zamanlayici of kartZamanlayicilari) clearInterval(zamanlayici);
+      kartZamanlayicilari.clear();
       liste.replaceChildren();
       metin.value = '';
       durum.textContent = palet.hidden ? '' : WebDil.t(baglantiYok);

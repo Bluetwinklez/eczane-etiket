@@ -11,7 +11,7 @@ const { aracAkisiOlustur } = require('../server/asistan/aracAkisi');
 const { yerelGun } = require('../server/zaman');
 
 function kullanici(rol) {
-  return db.prepare('SELECT id, rol, sube_id FROM kullanicilar WHERE rol = ? ORDER BY id LIMIT 1').get(rol);
+  return db.prepare('SELECT id, rol, sube_id, yetki_surumu FROM kullanicilar WHERE rol = ? ORDER BY id LIMIT 1').get(rol);
 }
 
 test('sistem sağlığı aracı ölçüm rotasıyla aynı sürümü ve veritabanı boyutunu verir', async (t) => {
@@ -60,20 +60,20 @@ test('gider ancak aynı kullanıcı onayladığında yazılır ve işlem kaydın
   assert.equal(data.sonra.tutar, 12);
   assert.equal(say(), once);
   const girdi = { onayKimligi: data.onayKimligi };
-  assert.equal((await eczaci.post('/api/asistan/onayla', girdi)).status, 404);
+  assert.equal((await eczaci.onay('/api/asistan/onayla', girdi)).status, 404);
   assert.equal(say(), once);
-  const paralel = await Promise.all([admin.post('/api/asistan/onayla', girdi), admin.post('/api/asistan/onayla', girdi)]);
+  const paralel = await Promise.all([admin.onay('/api/asistan/onayla', girdi), admin.onay('/api/asistan/onayla', girdi)]);
   assert.deepEqual(paralel.map((r) => r.status).sort(), [200, 404]);
   assert.equal(say(), once + 1);
   const kayitlar = db.prepare(`
     SELECT yol, durum_kodu, detay FROM islem_kayitlari
     WHERE id > ? AND yol IN ('/api/asistan/calistir', '/api/asistan/onayla')
   `).all(sonId);
-  const onaylananlar = kayitlar.filter((kayit) => kayit.yol === '/api/asistan/onayla' && kayit.durum_kodu === 200);
+  const onaylananlar = kayitlar.filter((kayit) => kayit.yol === '/api/asistan/onayla' && kayit.detay);
   assert.equal(onaylananlar.length, 1);
-  assert.deepEqual(JSON.parse(onaylananlar[0].detay), { arac: ad, kaynak: 'asistan aracıyla, kullanıcı onayıyla' });
+  assert.deepEqual(JSON.parse(onaylananlar[0].detay), { arac: ad, islem: 'asistan yaptı, admin onayladı' });
   const digerleri = kayitlar.filter((kayit) => !onaylananlar.includes(kayit));
-  assert.equal(digerleri.length, 6);
+  assert.equal(digerleri.length, 7);
   assert.ok(digerleri.every((kayit) => kayit.detay === null));
 });
 
@@ -167,7 +167,7 @@ test('her menü sayfasının aracı, etiketi ve rol görünürlüğü menüyle a
   const js = readFileSync(join(__dirname, '../public/js/app.js'), 'utf8');
   const nav = runInNewContext(js.slice(0, js.indexOf('const TITLES')) + '\nNAV;', { WebDil: { t: (v) => v } });
   const akis = aracAkisiOlustur();
-  assert.equal(kaydiOlustur().listele(kullanici('admin')).filter((a) => a.tur !== 'gezinme').length, 20);
+  assert.equal(kaydiOlustur().listele(kullanici('admin')).filter((a) => a.tur !== 'gezinme').length, 29);
   for (const rol of ['admin', 'eczaci', 'kasiyer']) {
     const user = kullanici(rol);
     const beklenen = Array.from(nav).filter((n) => !n.roles || n.roles.includes(rol));
@@ -199,16 +199,12 @@ test('okuma araçları örnek şube verisinden sonuç üretir ve yalnızca izinl
   fatura.run(digerSube, 'PALET-002');
   const musteri = db.prepare("INSERT INTO musteriler(ad_soyad) VALUES ('Sentetik Kişi Bilgisi')").run().lastInsertRowid;
   const satis = db.prepare('INSERT INTO satislar(sube_id, musteri_id, toplam_tutar, tarih) VALUES (?, ?, ?, ?)');
-  const satisId = satis.run(sube, musteri, 450, yerelGun() + ' 08:00:00').lastInsertRowid;
+  const satisId = satis.run(sube, null, 450, yerelGun() + ' 08:00:00').lastInsertRowid;
   satis.run(sube, musteri, 900, yerelGun(-1) + ' 08:00:00');
+  db.prepare("INSERT INTO satislar(sube_id, odeme_tipi, toplam_tutar, tarih) VALUES (?, 'veresiye', 987654, ?)").run(sube, yerelGun() + ' 08:00:00');
   db.prepare('INSERT INTO satis_kalemleri(satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, ?, ?, 10, 45, 12, 450)').run(satisId, ilac, urunAd);
-  const hareket = db.prepare('INSERT INTO cari_hareketler(sube_id, musteri_id, tip, tutar) VALUES (?, ?, ?, ?)');
   const kuyrukAkisi = aracAkisiOlustur();
   const oku = (ad, girdi = {}, rol = 'admin') => kuyrukAkisi.calistir({ user: { ...user, rol } }, ad, girdi).sonuc;
-  const oncekiBakiye = oku('veresiye.toplam').toplam_alacak;
-  hareket.run(sube, musteri, 'borc', 362);
-  hareket.run(sube, musteri, 'tahsilat', 62);
-  hareket.run(digerSube, musteri, 'borc', 115);
   const dizin = mkdtempSync(join(tmpdir(), 'eczam-palet-test-'));
   const oncekiDizin = process.env.ECZANEM_YEDEK_DIZINI;
   process.env.ECZANEM_YEDEK_DIZINI = dizin;
@@ -233,6 +229,8 @@ test('okuma araçları örnek şube verisinden sonuç üretir ve yalnızca izinl
   const bugun = oku('satis.bugun', {}, 'kasiyer');
   assert.equal(bugun.tarih, yerelGun());
   assert.ok(bugun.ciro >= 450);
+  assert.ok(bugun.ciro < 987654);
+  assert.ok(bugun.odeme_dagilimi.every((o) => o.odeme_tipi !== 'veresiye'));
   assert.equal(bugun.tahmini_kar, undefined);
   assert.doesNotMatch(JSON.stringify(bugun), /musteri|Sentetik/);
   assert.ok(oku('satis.en-cok', { gun: 1 }).some((s) => s.ad === urunAd && s.adet === 10));
@@ -241,7 +239,7 @@ test('okuma araçları örnek şube verisinden sonuç üretir ve yalnızca izinl
   assert.ok(oku('siparis.acik').every((s) => s.durum !== 'iptal' && !Object.hasOwn(s, 'notlar')));
   assert.ok(oku('siparis.taslaklar').some((s) => s.id === taslak && s.durum === 'beklemede'));
   assert.deepEqual(oku('fatura.ara', { sorgu: 'PALET-' }).map((f) => f.id), [faturaId]);
-  assert.deepEqual(oku('veresiye.toplam'), { toplam_alacak: oncekiBakiye + 300 });
+  assert.throws(() => oku('veresiye.toplam'), { status: 404 });
   assert.equal(oku('yedek.durum').yedek_sayisi, 1);
   assert.deepEqual(oku('yedek.dogrulama'), { zaman: '2026-12-11T10:00:00.000Z', basarili: true });
   assert.ok(oku('sistem.saglik').veritabani_boyutu_bayt > 0);

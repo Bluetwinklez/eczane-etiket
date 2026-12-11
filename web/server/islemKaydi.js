@@ -62,7 +62,7 @@ function islemKaydiMiddleware(req, res, next) {
   if (req.originalUrl.startsWith('/api/musteri-ekrani')) return next();
   // Yapay zeka sohbeti veri degistirmez; soru metinleri islem kaydinda tutulmaz
   // (anahtar baglama/kaldirma islemleri ise kayda girer; anahtarin kendisi *** olarak gizlenir)
-  if (req.originalUrl.split('?')[0] === '/api/asistan') return next();
+  if (/^\/api\/asistan\/?(?:\?|$)/i.test(yol)) return next();
 
   // Statements must belong to the current private demo database.
   const insert = db.prepare(
@@ -72,7 +72,7 @@ function islemKaydiMiddleware(req, res, next) {
   );
   const kullaniciBul = db.prepare('SELECT id, kullanici_adi, sube_id FROM kullanicilar WHERE id = ?');
   // Detay, route govdeyi degistirmeden once alinir.
-  const asistanAraci = /^\/api\/asistan\/(calistir|onayla)\/?(?:\?|$)/i.test(yol);
+  const asistanAraci = /^\/api\/asistan\/(calistir|onayla|vazgec)\/?(?:\?|$)/i.test(yol);
   const detay = asistanAraci ? null : detayOzetle(yol, req.body);
   const girisDenemesiKullanici = yol.startsWith('/api/auth/login') && req.body && typeof req.body.kullanici_adi === 'string' ? req.body.kullanici_adi.slice(0, 100) : null;
   // Cikis istegi oturumu yok eder; kullaniciyi istek basinda yakala.
@@ -84,10 +84,7 @@ function islemKaydiMiddleware(req, res, next) {
       const oturumKullaniciId = (req.session && req.session.userId) || baslangicKullaniciId;
       if (!kullanici && oturumKullaniciId) kullanici = kullaniciBul.get(oturumKullaniciId) || null;
       const { kaynak, kayitId } = kaynakVeKayit(yol);
-      let kayitDetayi = baglam.ayarYazildi && !YEDEK_AKTARIM_YOLU.test(yol) ? null : detay;
-      if (asistanAraci && res.locals.asistanOnayi) {
-        kayitDetayi = JSON.stringify({ arac: res.locals.asistanOnayi, kaynak: 'asistan aracıyla, kullanıcı onayıyla' });
-      }
+      const kayitDetayi = baglam.ayarYazildi && !YEDEK_AKTARIM_YOLU.test(yol) ? null : detay;
       insert.run(
         kullanici ? kullanici.id : null,
         kullanici ? kullanici.kullanici_adi : girisDenemesiKullanici || null,

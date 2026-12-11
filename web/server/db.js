@@ -245,6 +245,16 @@ sutunEkleGerekirse('musteriler', 'grup_id', 'INTEGER REFERENCES musteri_gruplari
 db.exec('CREATE INDEX IF NOT EXISTS idx_musteriler_grup ON musteriler(grup_id)');
 sutunEkleGerekirse('musteriler', 'saglik_notu', 'TEXT');
 sutunEkleGerekirse('kullanicilar', 'sifre_degistirilmeli', 'INTEGER NOT NULL DEFAULT 0');
+sutunEkleGerekirse('kullanicilar', 'yetki_surumu', 'INTEGER NOT NULL DEFAULT 0');
+db.exec(`
+  CREATE TRIGGER IF NOT EXISTS trg_kullanici_yetki_surumu
+  AFTER UPDATE OF rol, sube_id, aktif, sifre_hash ON kullanicilar
+  WHEN OLD.rol IS NOT NEW.rol OR OLD.sube_id IS NOT NEW.sube_id
+    OR OLD.aktif IS NOT NEW.aktif OR OLD.sifre_hash IS NOT NEW.sifre_hash
+  BEGIN
+    UPDATE kullanicilar SET yetki_surumu = OLD.yetki_surumu + 1 WHERE id = NEW.id;
+  END;
+`);
 // Iki adimli dogrulama (TOTP): sir ve tek kullanimlik yedek kod ozetleri
 sutunEkleGerekirse('kullanicilar', 'totp_sirri', 'TEXT');
 sutunEkleGerekirse('kullanicilar', 'totp_aktif', 'INTEGER NOT NULL DEFAULT 0');

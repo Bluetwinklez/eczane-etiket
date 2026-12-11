@@ -13,6 +13,13 @@ const { pencereEtkinMi, pencereyeSor } = require('../asistan/pencere');
 const router = express.Router();
 const aracAkislari = new WeakMap();
 
+function istekAkisi(req) {
+  const alan = req.session.demoSpace || '';
+  const veritabani = alan ? baseDb : dbContext.getStore() || baseDb;
+  if (!aracAkislari.has(veritabani)) aracAkislari.set(veritabani, aracAkisiOlustur());
+  return { akis: aracAkislari.get(veritabani), baglam: { user: req.user, alan, oturum: req.sessionID, ip: req.ip } };
+}
+
 function aracRotasi(islev, json = false) {
   return (req, res, next) => {
     // SameSite oturumuna ek olarak yazan uçlar yalnızca yerel JSON kabul eder.
@@ -25,11 +32,7 @@ function aracRotasi(islev, json = false) {
         (kaynak && !['same-origin', 'none'].includes(kaynak))) {
       return res.status(403).json({ error: 'Yalnızca aynı kaynaktan erişilebilir' });
     }
-    const alan = req.session.demoSpace || '';
-    const veritabani = alan ? baseDb : dbContext.getStore() || baseDb;
-    if (!aracAkislari.has(veritabani)) aracAkislari.set(veritabani, aracAkisiOlustur());
-    const akis = aracAkislari.get(veritabani);
-    const baglam = { user: req.user, alan };
+    const { akis, baglam } = istekAkisi(req);
     const bekle = akis.sinirla(baglam);
     if (bekle) return res.set('Retry-After', String(bekle)).status(429).json({ error: 'Çok fazla araç isteği. Biraz sonra tekrar deneyin.' });
     res.set('Cache-Control', 'no-store');
@@ -50,7 +53,7 @@ function govdeMi(govde, alanlar) {
 router.get('/araclar', aracRotasi((req, res, akis) => {
   const { q = '' } = req.query;
   if (typeof q !== 'string' || q.length > 120) return res.status(400).json({ error: 'Geçersiz arama' });
-  res.json({ araclar: akis.listele(req.user, q) });
+  res.json({ araclar: akis.listele(req.user, q, { palet: true }) });
 }));
 
 router.post('/calistir', aracRotasi((req, res, akis, baglam) => {
@@ -60,16 +63,32 @@ router.post('/calistir', aracRotasi((req, res, akis, baglam) => {
   res.json(akis.calistir(baglam, req.body.ad, req.body.girdi));
 }, true));
 
-router.post('/onayla', aracRotasi((req, res, akis, baglam) => {
-  const { onayKimligi } = req.body;
-  if (!govdeMi(req.body, ['onayKimligi']) || typeof onayKimligi !== 'string' ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(onayKimligi)) {
-    return res.status(400).json({ error: 'Geçersiz onay kimliği' });
+function onayRotasi(islev) {
+  return aracRotasi((req, res, akis, baglam) => {
+    if (req.get('Origin') !== `${req.protocol}://${req.get('Host')}`) {
+      return res.status(403).json({ error: 'Onay aynı kaynaktaki tarayıcı oturumundan verilmelidir' });
+    }
+    const onayKimligi = req.body?.onayKimligi;
+    if (!govdeMi(req.body, ['onayKimligi']) || typeof onayKimligi !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(onayKimligi)) {
+      return res.status(400).json({ error: 'Geçersiz onay kimliği' });
+    }
+    return islev(res, akis, baglam, onayKimligi);
+  }, true);
+}
+
+router.post('/onayla', onayRotasi((res, akis, baglam, kimlik) => {
+  const onay = akis.onayla(baglam, kimlik);
+  if (Array.isArray(onay)) {
+    return res.json({ durum: 'onaylandı', islemler: onay.map(({ onayKimligi, sayfa }) => ({ onayKimligi, sayfa })) });
   }
-  const { ad, sonuc } = akis.onayla(baglam, onayKimligi);
-  res.locals.asistanOnayi = ad;
-  res.json({ sonuc });
-}, true));
+  res.json({ sonuc: onay.sonuc, sayfa: onay.sayfa, durum: 'onaylandı' });
+}));
+
+router.post('/vazgec', onayRotasi((res, akis, baglam, kimlik) => {
+  akis.vazgec(baglam, kimlik);
+  res.json({ durum: 'reddedildi' });
+}));
 
 router.get('/etiket-kuyrugu', aracRotasi((req, res) => res.json(etiketKuyrugu(req.user))));
 router.delete('/etiket-kuyrugu', aracRotasi((req, res) => {
@@ -192,10 +211,11 @@ router.post('/', async (req, res) => {
   try {
     const client = req.app.locals.asistanIstemcisi;
     const cevap = pencere
-      ? await pencereyeSor({ user: req.user, ip: req.ip, mesajlar, client })
+      ? await pencereyeSor({ ...istekAkisi(req), mesajlar, client, onayBaglami: req.body.onayBaglami })
       : await asistanaSor({ subeId: req.user.sube_id, rol: req.user.rol, mesajlar, client });
     res.json(cevap);
   } catch (err) {
+    if (pencere && err.status === 403) return res.status(403).json({ error: 'Asistan oturumunun yetkisi değişti.' });
     if (pencere && (turu(err, 'AuthenticationError') || turu(err, 'PermissionDeniedError') || turu(err, 'APIConnectionError'))) {
       return res.status(503).json({ kapali: true });
     }

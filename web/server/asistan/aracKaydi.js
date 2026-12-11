@@ -12,7 +12,7 @@ const { giderHazirla, giderEkle, KATEGORILER } = require('../routes/giderler');
 const { siparisleriListele, taslakKalemiHazirla, taslakKalemiEkle } = require('../routes/siparisler');
 const { tedarikcileriAra } = require('../routes/tedarikciler');
 const { faturalariListele } = require('../routes/faturalar');
-const { veresiyeToplami } = require('../routes/veresiye');
+const { yazanAraclar, fark, tarih, para } = require('./yazanAraclar');
 const { sistemSagligi } = require('../routes/sistem');
 const { yerelGun } = require('../zaman');
 
@@ -149,13 +149,19 @@ function giderOnizle({ user }, girdi) {
   const { gider, hata: mesaj } = giderHazirla(user.sube_id, girdi);
   if (mesaj) hata(400, mesaj);
   if (kilitliMi(gider.tarih)) hata(409, 'Gider tarihi muhasebeye kapatılmış bir dönemde');
-  return { once: null, sonra: gider };
+  return { once: null, sonra: gider, fark: [
+    fark('Kategori', null, { kira: 'Kira', fatura: 'Fatura', maas: 'Maaş', vergi: 'Vergi', tedarik: 'Tedarik', diger: 'Diğer' }[gider.kategori]),
+    fark('Tutar', null, para(gider.tutar)), fark('Tarih', null, tarih(gider.tarih)),
+    ...(gider.aciklama ? [fark('Açıklama', null, gider.aciklama)] : [])
+  ] };
 }
 
 function siparisOnizle({ user }, girdi) {
   const plan = taslakKalemiHazirla(user.sube_id, girdi.siparis_id, girdi);
   if (plan.hata) hata(plan.kod, plan.hata);
-  return plan;
+  return { ...plan, id: girdi.siparis_id, surum: plan.taslak, hedef: '#' + girdi.siparis_id,
+    fark: [fark(plan.once.urun, plan.once.adet, plan.sonra.adet),
+      ...(plan.once.adet ? [] : [fark('Tahmini birim fiyat', null, para(plan.sonra.birim_fiyat))])] };
 }
 
 function kayit(ad, baslik, aciklama, tur, roller, girdi, calistir, onizle) {
@@ -203,8 +209,6 @@ const araclar = [
     (user) => siparisOzeti(user, { durum: 'beklemede' })),
   oku('fatura.ara', 'Alış faturası ara', 'Alış faturası üst bilgilerini tedarikçi, numara veya ürünle ara', YONETIM,
     (user, { sorgu }) => faturaListesi(user, sorgu), arama),
-  oku('veresiye.toplam', 'Veresiye toplamı', 'Şubedeki pozitif bakiyelerin toplamı', TUMU,
-    (user) => veresiyeToplami(user.sube_id)),
   oku('yedek.durum', 'Otomatik yedek durumu', 'Yerel otomatik yedek sayısı ve son yedek zamanı', ADMIN, () => {
     const liste = otomatikYedekleriListele();
     return { otomatik_acik: process.env.ECZANEM_OTOMATIK_YEDEK !== '0', yedek_sayisi: liste.length, son_yedek: liste[0]?.tarih ?? null };
@@ -214,18 +218,19 @@ const araclar = [
     return sonuc ? { zaman: sonuc.zaman, basarili: sonuc.basarili } : { durum: 'Henüz doğrulama yapılmadı' };
   }),
   oku('sistem.saglik', 'Sistem sağlığı', 'Sunucu sürümü, çalışma süresi ve veritabanı boyutu', ADMIN, sistemSagligi),
-  yaz('siparis.urun-ekle', 'Sipariş taslağına ürün ekle', 'Bekleyen siparişte ürün adedini artır', YONETIM,
+  { ...yaz('siparis.urun-ekle', 'Sipariş taslağına ürün ekle', 'Bekleyen siparişte ürün adedini artır', YONETIM,
     sema({ siparis_id: kimlik('Sipariş numarası'), ilac_id: kimlik('Ürün numarası'),
       istenen_adet: adet('Eklenecek adet', URUN_SINIRLARI.EN_BUYUK_ADET) }),
-    siparisOnizle, (_baglam, plan) => taslakKalemiEkle(plan)),
+    siparisOnizle, (_baglam, plan) => taslakKalemiEkle(plan)), sayfa: 'siparisler' },
   yaz('etiket.kuyruga-ekle', 'Etiket kuyruğuna ekle', 'Raf Etiketleri seçimine ürün ve adet ekle', TUMU,
     sema({ ilac_id: kimlik('Ürün numarası'), adet: adet('Eklenecek etiket adedi', 99) }), etiketHazirla, etiketEkle),
-  yaz('gider.ekle', 'Gider kaydı ekle', 'Şube için yeni bir gider kaydı oluştur', YONETIM,
+  { ...yaz('gider.ekle', 'Gider kaydı ekle', 'Şube için yeni bir gider kaydı oluştur', YONETIM,
     sema({ kategori: { type: 'string', enum: KATEGORILER, description: 'Kategori' },
       tutar: { type: 'number', exclusiveMinimum: 0, maximum: 1e9, description: 'Tutar (TL)' },
       tarih: metin('Tarih (YYYY-AA-GG, boşsa bugün)', 10),
       aciklama: metin('Açıklama (isteğe bağlı)', 500) }, ['kategori', 'tutar']),
-    giderOnizle, (_baglam, { sonra }) => giderEkle(sonra))
+    giderOnizle, (_baglam, { sonra }) => giderEkle(sonra)), sayfa: 'giderler' },
+  ...yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
 ];
 
 // Pencereye yeni araçlar kendiliğinden açılmaz. Menü araçları yalnızca sayfa anahtarı döndürür.
@@ -237,20 +242,21 @@ const donem = sema({ gun: adet('Gün sayısı', 90) });
 
 function pencereKaydiOlustur() {
   return kaydiOlustur([
-    ...araclar.filter((arac) => PENCERE_OKUMA.has(arac.ad) || arac.tur === 'gezinme'),
+    ...araclar.filter((arac) => PENCERE_OKUMA.has(arac.ad) || arac.tur === 'gezinme' || arac.sayfa),
     oku('stok.skt', 'Ürünün son kullanma tarihi', 'Stokta kalan partilerdeki en yakın SKT', TUMU,
       (user, { ilac_id }) => {
         const { ad, en_yakin_skt } = urun(user, ilac_id);
         return { ad, en_yakin_skt };
       }, urunGirdisi),
-    oku('satis.ozet', 'Satış özeti', 'Son 1–90 günün veresiye hariç satış adedi, cirosu ve en çok satan ürünleri', TUMU,
+    oku('satis.ozet', 'Satış özeti', 'Son 1–90 günün müşteri, reçete ve veresiye kayıtları hariç satış adedi, cirosu ve en çok satan ürünleri', TUMU,
       (user, { gun }) => {
-        const sonuc = satisOzeti(user.sube_id, gun, { veresiyeHaric: true });
+        const sonuc = satisOzeti(user.sube_id, gun);
         if (!maliyetGorebilirMi(user.rol)) delete sonuc.tahmini_kar;
         return sonuc;
       }, donem),
-    oku('fatura.liste', 'Alış faturalarını listele', 'Son 25 alış faturası, isteğe bağlı tedarikçi, numara veya ürün araması', YONETIM,
-      (user, { sorgu }) => faturaListesi(user, sorgu, 'alis'), sema(arama.properties, [])),
+    oku('fatura.liste', 'Alış faturalarını listele', 'Son 25 fatura. Tedarikçi, numara, ürün veya belge tipiyle ara.', YONETIM,
+      (user, { sorgu, belge_tipi = 'alis' }) => faturaListesi(user, sorgu, belge_tipi),
+      sema({ ...arama.properties, belge_tipi: { type: 'string', enum: ['alis', 'iade', 'fiyat_farki'], description: 'Belge tipi' } }, [])),
     oku('fatura.ozet', 'Alış faturası özeti', 'Son 1–90 günde alış faturası sayısı ve para birimine göre toplamlar', YONETIM,
       (user, { gun }) => db.prepare(`
         SELECT para_birimi, COUNT(*) AS adet, COUNT(toplam) AS tutari_bilinen, ROUND(SUM(toplam), 2) AS toplam
@@ -266,26 +272,33 @@ function erisilebilirMi(arac, user) {
 }
 
 function girdiDogrula({ properties, required }, girdi) {
-  if (!girdi || typeof girdi !== 'object' || Array.isArray(girdi) ||
+  if (!girdi || typeof girdi !== 'object' || ![Object.prototype, null].includes(Object.getPrototypeOf(girdi)) ||
       required.some((alan) => !Object.hasOwn(girdi, alan))) hata(400, 'Araç girdisi eksik veya geçersiz');
   for (const [alan, deger] of Object.entries(girdi)) {
     if (!Object.hasOwn(properties, alan)) hata(400, 'Tanımsız araç girdisi');
     const kural = properties[alan];
-    const gecerli = kural.type === 'string'
-      ? typeof deger === 'string' && (kural.enum ? kural.enum.includes(deger) : deger.trim().length >= kural.minLength && deger.length <= kural.maxLength)
-      : Number.isFinite(deger) && (kural.type !== 'integer' || Number.isSafeInteger(deger)) &&
-        deger >= (kural.minimum ?? -Infinity) && deger > (kural.exclusiveMinimum ?? -Infinity) && deger <= kural.maximum;
+    const gecerli = alanGecerliMi(kural, deger);
     if (!gecerli) hata(400, `Geçersiz alan: ${kural.description}`);
+    if (kural.type === 'array') for (const oge of deger) girdiDogrula(kural.items, oge);
   }
+}
+
+function alanGecerliMi(kural, deger) {
+  if (kural.type === 'array') return Array.isArray(deger) && deger.length >= kural.minItems && deger.length <= kural.maxItems;
+  if (kural.type === 'string') {
+    return typeof deger === 'string' && (kural.enum ? kural.enum.includes(deger) : deger.trim().length >= kural.minLength && deger.length <= kural.maxLength);
+  }
+  return Number.isFinite(deger) && (kural.type !== 'integer' || Number.isSafeInteger(deger)) &&
+    deger >= (kural.minimum ?? -Infinity) && deger > (kural.exclusiveMinimum ?? -Infinity) && deger <= kural.maximum;
 }
 
 function kaydiOlustur(tanimlar = araclar) {
   const kayitlar = new Map(tanimlar.map((arac) => [arac.ad, arac]));
   return {
-    listele(user, sorgu = '') {
+    listele(user, sorgu = '', { palet = false } = {}) {
       const kelimeler = trFold(sorgu).trim().split(/\s+/);
       return [...kayitlar.values()]
-        .filter((arac) => erisilebilirMi(arac, user) &&
+        .filter((arac) => erisilebilirMi(arac, user) && (!palet || !arac.pencereyeOzel) &&
           kelimeler.every((kelime) => trFold(`${arac.baslik} ${arac.aciklama} ${arac.ad}`).includes(kelime)))
         .map(({ ad, baslik, aciklama, tur, roller, hastaVerisi, girdi }) =>
           ({ ad, baslik, aciklama, tur, roller: [...roller], hastaVerisi, girdi: structuredClone(girdi) }));

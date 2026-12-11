@@ -896,13 +896,13 @@ router.get('/:id/excel', (req, res) => {
 });
 
 // Kullanici duzeltmeleri: baslik + kalemlerin tamami
-router.put('/:id', (req, res) => {
+function faturaGuncelle(req, res, onizle) {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
   // Stoga alinmis faturanin satirlari ve tutarlari degisirse mal kabul kaydiyla uyusmaz (yeniden okumadaki gibi)
   if (f.mal_kabul_id) return res.status(409).json({ error: `Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa alındı; artık düzenlenemez.` });
   if (f.durum === 'okunuyor') return res.status(409).json({ error: 'Fatura şu anda okunuyor; bitmesini bekleyin.' });
-  const b = req.body || {};
+  const b = onizle && typeof req.body === 'function' ? req.body(f) : req.body || {};
   // Kilitli doneme ait fatura duzeltilemez; fatura kilitli bir tarihe de tasinamaz
   if (kilitliyseReddet(res, f.tarih, typeof b.tarih === 'string' ? b.tarih : null)) return;
   const girdiHatasi = duzeltmeHatasi(b);
@@ -917,31 +917,51 @@ router.put('/:id', (req, res) => {
     .filter((k) => k && (typeof k.urun_adi === 'string' || typeof k.urun_adi === 'number') && String(k.urun_adi).trim() !== '')
     .map((k) => (k.ilac_id === null || k.ilac_id === undefined || k.ilac_id === '' ? null : Number(k.ilac_id)));
   const onayla = Boolean(b.onayla);
-  db.exec('BEGIN IMMEDIATE');
+  const uyarilar = kontrolEt(veri);
+  const durum = onayla ? 'onaylandi' : uyarilar.length ? 'kontrol' : 'okundu';
+  const kontrol = (kalemler) => {
+    const maddeler = kontrolListesi({ ...f, ...veri.baslik }, kalemler);
+    return { maddeler, eksik: isaretsizSorunlar(maddeler, b.kontrol_onay) };
+  };
+  const kontrolHatasi = (veri) => res.status(409).json({
+    error: 'Onaydan önce kontrol listesindeki sorunlu maddeleri gözden geçirip işaretleyin.', ...veri
+  });
+  if (onizle) {
+    if (onayla) {
+      const sonuc = kontrol(eski);
+      if (sonuc.eksik.length) return kontrolHatasi(sonuc);
+    }
+    return onizle({
+      fatura: f, kalemler: eski, govde: b,
+      sonraki: { ...veri.baslik, belge_tipi: b.belge_tipi ?? f.belge_tipi, durum }
+    });
+  }
+  const kendiIslemi = !db.isTransaction;
+  if (kendiIslemi) db.exec('BEGIN IMMEDIATE');
   try {
     if (b.kalemler !== undefined) kalemleriYaz(f.id, veri.kalemler, baglantilar, veri.baslik);
-    const uyarilar = kontrolEt(veri);
     if (onayla) {
       // Onaydan once kontrol listesi: sorunlu her madde eczaci tarafindan isaretlenmis olmali
-      const maddeler = kontrolListesi({ ...f, ...veri.baslik }, kalemlerGetir(f.id));
-      const eksik = isaretsizSorunlar(maddeler, b.kontrol_onay);
-      if (eksik.length) {
-        db.exec('ROLLBACK');
-        return res.status(409).json({ error: 'Onaydan önce kontrol listesindeki sorunlu maddeleri gözden geçirip işaretleyin.', eksik, maddeler });
+      const sonuc = kontrol(kalemlerGetir(f.id));
+      if (sonuc.eksik.length) {
+        if (kendiIslemi) db.exec('ROLLBACK');
+        return kontrolHatasi(sonuc);
       }
-      const isaret = { kullanici: req.user.ad_soyad || req.user.kullanici_adi || String(req.user.id), zaman: new Date().toISOString().slice(0, 19).replace('T', ' '), isaretlenen: maddeler.filter((m) => m.sorun).map((m) => m.kod) };
+      const isaret = { kullanici: req.user.ad_soyad || req.user.kullanici_adi || String(req.user.id), zaman: new Date().toISOString().slice(0, 19).replace('T', ' '), isaretlenen: sonuc.maddeler.filter((m) => m.sorun).map((m) => m.kod) };
       db.prepare('UPDATE faturalar SET onay_kontrol = ? WHERE id = ?').run(JSON.stringify(isaret), f.id);
     }
-    basligiYaz(f.id, veri.baslik, { durum: onayla ? 'onaylandi' : uyarilar.length ? 'kontrol' : 'okundu', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
+    basligiYaz(f.id, veri.baslik, { durum, uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
     if (!onayla) db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(f.id);
     if (b.belge_tipi !== undefined) db.prepare('UPDATE faturalar SET belge_tipi = ? WHERE id = ?').run(b.belge_tipi, f.id);
-    db.exec('COMMIT');
+    if (kendiIslemi) db.exec('COMMIT');
   } catch (err) {
-    db.exec('ROLLBACK');
+    if (kendiIslemi) db.exec('ROLLBACK');
     throw err;
   }
   res.json({ ok: true });
-});
+}
+
+router.put('/:id', (req, res) => faturaGuncelle(req, res));
 
 // Onaydan once kontrol listesi (toplamlar, KDV, mukerrer numara, kataloga baglanmayan urun, fiyat degisimi)
 router.get('/:id/kontrol', (req, res) => {
@@ -1003,4 +1023,5 @@ module.exports.xmlIceriAl = xmlIceriAl;
 module.exports.yaridaKalanlariKapat = yaridaKalanlariKapat;
 module.exports.depoKarsilastirma = depoKarsilastirma;
 module.exports.faturalariListele = faturalariListele;
+module.exports.faturaGuncelle = faturaGuncelle;
 module.exports.agirIsler = { excel, csv };

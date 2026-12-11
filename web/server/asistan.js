@@ -12,7 +12,7 @@ const { betaTool } = require('@anthropic-ai/sdk/helpers/beta/json-schema');
 const { db } = require('./db');
 const { oneriler, rolIcinSuz, maliyetGorebilirMi } = require('./oneriler');
 const { sqlSaatFarki, yerelGun } = require('./zaman');
-const { mesajlariGizle } = require('./kisiselVeriMaske');
+const { ASISTAN_SATIS_KOSULU, degeriGizle, mesajlariGizle, musteriAdlari } = require('./kisiselVeriMaske');
 const { anahtarBilgisi } = require('./asistanAnahtar');
 
 const MODEL = () => process.env.ECZAM_AI_MODEL || 'claude-opus-5-5';
@@ -56,14 +56,14 @@ function urunAra(subeId, sorgu, limit = 8) {
     .map((r) => ({ ...r, receteli: Boolean(r.receteli), kritik_mi: r.stok <= r.kritik_stok }));
 }
 
-function satisOzeti(subeId, gun, { veresiyeHaric = false } = {}) {
+function satisOzeti(subeId, gun) {
   const fark = sqlSaatFarki();
   const bugun = yerelGun();
   const aralik = `-${Math.max(0, gun - 1)} days`;
-  const odemeSuzgeci = veresiyeHaric ? " AND odeme_tipi <> 'veresiye'" : '';
+  const odemeSuzgeci = ASISTAN_SATIS_KOSULU;
   const toplam = db
     .prepare(
-      `SELECT COUNT(*) AS satis_adedi, COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar
+      `SELECT COUNT(*) AS satis_adedi, COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar sa
        WHERE sube_id = ? AND date(tarih, ?) BETWEEN date(?, ?) AND ?${odemeSuzgeci}`
     )
     .get(subeId, fark, bugun, aralik, bugun);
@@ -82,7 +82,7 @@ function satisOzeti(subeId, gun, { veresiyeHaric = false } = {}) {
     .all(subeId, fark, bugun, aralik, bugun);
   const odeme = db
     .prepare(
-      `SELECT odeme_tipi, COUNT(*) AS adet, ROUND(SUM(toplam_tutar), 2) AS tutar FROM satislar
+      `SELECT odeme_tipi, COUNT(*) AS adet, ROUND(SUM(toplam_tutar), 2) AS tutar FROM satislar sa
        WHERE sube_id = ? AND date(tarih, ?) BETWEEN date(?, ?) AND ?${odemeSuzgeci} GROUP BY odeme_tipi`
     )
     .all(subeId, fark, bugun, aralik, bugun);
@@ -92,7 +92,7 @@ function satisOzeti(subeId, gun, { veresiyeHaric = false } = {}) {
 // Saglayicidan bagimsiz arac tanimlari: { name, description, inputSchema, run }
 function aracTanimlari(subeId, bulunanUrunler, rol) {
   const maliyet = maliyetGorebilirMi(rol);
-  const json = (v) => JSON.stringify(v);
+  const json = (v) => JSON.stringify(degeriGizle(v, musteriAdlari()));
   return [
     {
       name: 'urun_ara',
@@ -131,7 +131,7 @@ function aracTanimlari(subeId, bulunanUrunler, rol) {
         'Eczanenin akıllı stok uyarıları: stoğu 5 gün içinde bitecek ürünler (günlük satış hızı ve önerilen sipariş adediyle), SKT\'si geçmiş veya yaklaşan partiler (olası zarar ve önerilen indirimle), uzun süredir satılmayan ölü stok ve bugünün gün sonu özeti.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       run: () => {
-        const o = rolIcinSuz(oneriler(subeId), rol);
+        const o = rolIcinSuz(oneriler(subeId, { asistan: true }), rol);
         return json({ tarih: o.tarih, uyarilar: o.mesajlar.map((m) => m.metin), bitmek_uzere: o.bitmek_uzere, skt: o.skt_indirim, olu_stok: o.olu_stok, gun_sonu: o.gun_sonu });
       },
     },
@@ -215,8 +215,8 @@ async function openaiSor({ subeId, rol, mesajlar, client, bulunanUrunler, model 
         const girdi = JSON.parse(c.function.arguments || '{}');
         if (!girdi || typeof girdi !== 'object' || Array.isArray(girdi)) throw new Error('geçersiz girdi');
         sonuc = await t.run(girdi);
-      } catch (err) {
-        sonuc = JSON.stringify({ hata: err.message });
+      } catch {
+        sonuc = JSON.stringify({ hata: 'Araç çalıştırılamadı.' });
       }
       messages.push({ role: 'tool', tool_call_id: c.id, content: sonuc });
     }
