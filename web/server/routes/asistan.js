@@ -113,7 +113,7 @@ function sinirAsildiMi(kullaniciId, simdi = Date.now()) {
 
 router.get('/durum', (req, res) => {
   if (req.query.pencere === '1') {
-    return res.set('Cache-Control', 'no-store').json({ etkin: pencereEtkinMi(), saglayici: 'anthropic' });
+    return res.set('Cache-Control', 'no-store').json({ etkin: pencereEtkinMi(), yerel: true, saglayici: 'anthropic' });
   }
   res.json({ etkin: asistanEtkinMi(), saglayici: anahtarBilgisi().saglayici });
 });
@@ -195,9 +195,6 @@ router.delete('/baglanti', requireRole('admin'), (req, res) => {
 router.post('/', async (req, res) => {
   const pencere = req.body?.pencere === true;
   res.set('Cache-Control', 'no-store');
-  if (pencere && !pencereEtkinMi()) {
-    return res.status(503).json({ kapali: true });
-  }
   if (!pencere && !asistanEtkinMi()) {
     return res.status(503).json({ error: 'Yapay zeka asistanı bu sunucuda kapalı. Yönetici web panelinde Sistem → Yapay Zeka Bağlantısı bölümünden bağlamalı.', kapali: true });
   }
@@ -212,7 +209,8 @@ router.post('/', async (req, res) => {
     const client = req.app.locals.asistanIstemcisi;
     // Eksik, false veya başka pencere değeri de aynı güvenlik sınırından geçer.
     // Eski mobil yanıt sözleşmesi korunur; yazma/onay yolu yalnız pencereye açık.
-    const cevap = await pencereyeSor({ ...istekAkisi(req), mesajlar, client,
+    const yerel = pencere && (req.body.yerel === true || !pencereEtkinMi());
+    const cevap = await pencereyeSor({ ...istekAkisi(req), mesajlar, client, yerel,
       eski: !pencere, onayBaglami: pencere ? req.body.onayBaglami : undefined });
     res.json(pencere ? cevap : { yanit: cevap.yanit, urunler: cevap.urunler ?? [] });
   } catch (err) {

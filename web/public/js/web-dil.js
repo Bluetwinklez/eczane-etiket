@@ -11,6 +11,7 @@ const WebDil = (() => {
     "Bağlantı kontrol ediliyor…": "Checking connection…",
     "Asistan yazıyor…": "Assistant is typing…",
     "Yapay zekâ bağlantısı kurulmamış. Yönetici, Ayarlar'dan Claude anahtarını girebilir.": "The AI connection is unavailable. An administrator can enter the Claude key in Settings.",
+    'Yerel mod: Stok, satış özeti ve izinli işlemler dış yapay zekâya bağlanmadan kullanılabilir.': 'Local mode: stock, sales summaries and permitted actions are available without an external AI connection.',
     "Yanıt alınamadı. Biraz sonra tekrar deneyin.": "Could not get a reply. Try again shortly.",
     "Sayfayı aç": "Open page",
     "Aşağıdaki değişiklikleri uygulamak istiyorum. Onaylarsanız yapacağım.": "I can make the changes below. I’ll proceed once you approve.",

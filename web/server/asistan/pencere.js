@@ -134,7 +134,27 @@ function yerelYanit(ad, sonuc, eski) {
   return { yanit: metin || 'Gösterilecek kayıt bulunamadı. (Yerel arama)', ...(eski && { urunler }) };
 }
 
-async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami, eski = false }) {
+const raporSayisiYaz = (deger) => Number.isFinite(deger) ? deger.toLocaleString('tr-TR') : '—';
+
+function yerelRapor(ad, sonuc, rol) {
+  const r = saglayiciRaporu(ad, sonuc, rol);
+  const yaz = raporSayisiYaz;
+  switch (ad) {
+  case 'stok.ozet':
+    return `Ürün sayısı: ${yaz(r.toplam)}\nKritik stok: ${yaz(r.kritik_stok)}\nMiadı yaklaşan parti: ${yaz(r.skt_yaklasan)}`;
+  case 'satis.ozet':
+    return [`Dönem: son ${yaz(r.donem_gun)} gün`, `Satış sayısı: ${yaz(r.satis_adedi)}`, `Ciro: ${yaz(r.ciro)} TL`,
+      ...(Number.isFinite(r.tahmini_kar) ? [`Tahmini kâr: ${yaz(r.tahmini_kar)} TL`] : [])].join('\n');
+  case 'fatura.ozet':
+    return r.length
+      ? r.map((satir) => `${satir.para_birimi}: ${yaz(satir.adet)} fatura · Toplam: ${yaz(satir.toplam)} (tutarı bilinen: ${yaz(satir.tutari_bilinen)})`).join('\n')
+      : 'Bu dönemde alış faturası bulunamadı.';
+  default:
+    throw new Error('Yerel rapor tanımlı değil.');
+  }
+}
+
+async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami, eski = false, yerel = false }) {
   const { user, ip } = baglam;
   function yetkiyiDogrula() {
     if (!Number.isSafeInteger(user?.sube_id) || user.sube_id <= 0 ||
@@ -204,14 +224,14 @@ async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami, eski 
     return { yanit: hataMetni(durum) };
   }
 
-  if (!disari) {
+  if (!disari || yerel) {
     try {
       yetkiyiDogrula();
       const sonuc = arac.calistir({ user }, girdi);
       yetkiyiDogrula();
       const yanit = arac.tur === 'gezinme'
         ? { yanit: 'İlgili sayfayı açabilirsiniz.', sayfa: sonuc.sayfa }
-        : yerelYanit(ad, sonuc, eski);
+        : disari ? { yanit: yerelRapor(ad, sonuc, user.rol) } : yerelYanit(ad, sonuc, eski);
       aracKaydet(user, ip, arac.tur === 'gezinme' ? 'sayfa_ac' : ad, 200);
       return yanit;
     } catch (err) {
