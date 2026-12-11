@@ -94,16 +94,20 @@ router.get('/en-cok-satan', (req, res) => {
 router.get('/kritik-stok-skt', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   // skt: elde stogu kalan partiler arasindaki en yakin son kullanma tarihi
-  const sql = subeId
-    ? `SELECT i.id, i.ad, i.kritik_stok, COALESCE(s.stok, 0) AS stok,
-              (SELECT MIN(p.skt) FROM ilac_partileri p WHERE p.ilac_id = i.id AND p.sube_id = ? AND p.miktar > 0) AS skt
-       FROM ilaclar i
-       LEFT JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = ? ORDER BY i.ad`
-    : `SELECT i.id, i.ad, i.kritik_stok, COALESCE(SUM(s.stok), 0) AS stok,
-              (SELECT MIN(p.skt) FROM ilac_partileri p WHERE p.ilac_id = i.id AND p.miktar > 0) AS skt
-       FROM ilaclar i
-       LEFT JOIN ilac_stok s ON s.ilac_id = i.id GROUP BY i.id ORDER BY i.ad`;
-  const rows = subeId ? db.prepare(sql).all(subeId, subeId) : db.prepare(sql).all();
+  const sql = `
+    WITH parti_skt AS (
+      SELECT ilac_id, MIN(skt) AS skt
+      FROM ilac_partileri
+      WHERE miktar > 0 ${subeId ? 'AND sube_id = ?' : ''}
+      GROUP BY ilac_id
+    )
+    SELECT i.id, i.ad, i.kritik_stok, COALESCE(SUM(s.stok), 0) AS stok, p.skt
+    FROM ilaclar i
+    LEFT JOIN ilac_stok s ON s.ilac_id = i.id ${subeId ? 'AND s.sube_id = ?' : ''}
+    LEFT JOIN parti_skt p ON p.ilac_id = i.id
+    GROUP BY i.id
+    ORDER BY i.ad`;
+  const rows = db.prepare(sql).all(...(subeId ? [subeId, subeId] : []));
 
   const otuzGunSonra = yerelGun(30);
   const filtreli = rows.filter((r) => r.stok <= r.kritik_stok || (r.skt && r.skt <= otuzGunSonra));
@@ -244,9 +248,17 @@ router.get('/kontrollu-ilac', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id) || req.user.sube_id;
   const yer = KONTROLLU_TURLER.map(() => '?').join(',');
   let sql = `
-    SELECT h.id, h.tarih, h.ilac_id, i.ad AS ilac_adi, i.recete_turu AS ilac_recete, h.tip, h.adet, h.aciklama,
-           CAST(substr(h.aciklama, 8) AS INTEGER) AS satis_no
-    FROM stok_hareketleri h JOIN ilaclar i ON i.id = h.ilac_id
+    SELECT h.tarih, h.ilac_id, i.ad AS ilac_adi, i.recete_turu AS ilac_recete, h.tip, h.adet, h.aciklama,
+           COALESCE(st.stok, 0) AS stok, sa.id AS satis_id, sa.recete_no, sa.doktor_adi, sa.hasta_tc,
+           m.ad_soyad AS hasta
+    FROM stok_hareketleri h
+    JOIN ilaclar i ON i.id = h.ilac_id
+    LEFT JOIN ilac_stok st ON st.ilac_id = h.ilac_id AND st.sube_id = h.sube_id
+    LEFT JOIN satislar sa ON sa.id = CAST(substr(h.aciklama, 8) AS INTEGER)
+      AND h.tip = 'cikis' AND substr(h.aciklama, 1, 7) IN ('Satis #', 'Satış #')
+      AND instr(h.aciklama, char(0)) = 0
+      AND substr(h.aciklama, 8) <> '' AND substr(h.aciklama, 8) NOT GLOB '*[^0-9]*'
+    LEFT JOIN musteriler m ON m.id = sa.musteri_id
     WHERE h.sube_id = ? AND i.recete_turu IN (${yer})`;
   const params = [subeId, ...KONTROLLU_TURLER];
   if (req.query.baslangic) {
@@ -260,22 +272,16 @@ router.get('/kontrollu-ilac', (req, res) => {
   sql += ' ORDER BY i.ad, h.tarih, h.id';
   const hareketler = db.prepare(sql).all(...params);
 
-  const satisBilgisi = db.prepare(
-    `SELECT sa.recete_no, sa.recete_turu, sa.doktor_adi, sa.hasta_tc, m.ad_soyad AS hasta
-     FROM satislar sa LEFT JOIN musteriler m ON m.id = sa.musteri_id WHERE sa.id = ?`
-  );
   // Donem oncesi bakiye: mevcut stoktan donem icindeki net hareket cikarilir
-  const mevcut = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?');
   const netDonem = {};
   for (const h of hareketler) netDonem[h.ilac_id] = (netDonem[h.ilac_id] || 0) + (h.tip === 'giris' ? h.adet : -h.adet);
   const bakiye = {};
 
   const rows = hareketler.map((h) => {
     if (bakiye[h.ilac_id] === undefined) {
-      bakiye[h.ilac_id] = ((mevcut.get(h.ilac_id, subeId) || { stok: 0 }).stok) - netDonem[h.ilac_id];
+      bakiye[h.ilac_id] = h.stok - netDonem[h.ilac_id];
     }
     bakiye[h.ilac_id] += h.tip === 'giris' ? h.adet : -h.adet;
-    const satis = h.tip === 'cikis' && /^Sat(is|ış) #\d+$/.test(h.aciklama || '') ? satisBilgisi.get(h.satis_no) : null;
     return {
       tarih: h.tarih,
       ilac_adi: h.ilac_adi,
@@ -284,10 +290,10 @@ router.get('/kontrollu-ilac', (req, res) => {
       cikis: h.tip === 'cikis' ? h.adet : '',
       bakiye: bakiye[h.ilac_id],
       aciklama: h.aciklama || '',
-      recete_no: satis ? satis.recete_no : '',
-      doktor: satis ? satis.doktor_adi : '',
-      hasta: satis ? satis.hasta || '' : '',
-      hasta_tc: satis ? satis.hasta_tc || '' : ''
+      recete_no: h.satis_id === null ? '' : h.recete_no,
+      doktor: h.satis_id === null ? '' : h.doktor_adi,
+      hasta: h.hasta || '',
+      hasta_tc: h.hasta_tc || ''
     };
   });
   cikisYap(req, res, 'kontrollu-ilac-defteri', 'Kontrollü İlaç Defteri', rows, [
@@ -312,13 +318,16 @@ router.get('/recete-defteri', (req, res) => {
   const satislar = db
     .prepare(
       `SELECT sa.id, sa.tarih, sa.recete_no, sa.recete_turu, sa.recete_tarihi, sa.doktor_adi, sa.hasta_tc,
-              sa.toplam_tutar, m.ad_soyad AS hasta
-       FROM satislar sa LEFT JOIN musteriler m ON m.id = sa.musteri_id
+              sa.toplam_tutar, m.ad_soyad AS hasta,
+              COALESCE(GROUP_CONCAT(sk.ilac_adi || ' x' || sk.adet, ', ' ORDER BY sk.id), '') AS ilaclar
+       FROM satislar sa
+       LEFT JOIN musteriler m ON m.id = sa.musteri_id
+       LEFT JOIN satis_kalemleri sk ON sk.satis_id = sa.id
        WHERE (sa.sgk_recete = 1 OR sa.recete_no IS NOT NULL) ${kosul} AND sa.sube_id = ?
+       GROUP BY sa.id
        ORDER BY sa.tarih, sa.id`
     )
     .all(...params, subeId);
-  const kalemler = db.prepare('SELECT ilac_adi, adet FROM satis_kalemleri WHERE satis_id = ? ORDER BY id');
   const rows = satislar.map((s, i) => ({
     sira: i + 1,
     tarih: s.tarih,
@@ -328,7 +337,7 @@ router.get('/recete-defteri', (req, res) => {
     hasta: s.hasta || '',
     hasta_tc: s.hasta_tc || '',
     doktor: s.doktor_adi || '',
-    ilaclar: kalemler.all(s.id).map((k) => `${k.ilac_adi} x${k.adet}`).join(', '),
+    ilaclar: s.ilaclar,
     tutar: s.toplam_tutar
   }));
   cikisYap(req, res, 'recete-kayit-defteri', 'Reçete Kayıt Defteri', rows, [
@@ -350,23 +359,30 @@ router.get('/doktor-bazinda', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id) || req.user.sube_id;
   const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
   // Ayni doktor farkli buyuk/kucuk harf ve bosluklarla yazilmis olabilir
-  const satislar = db
+  const kalemliSatislar = db
     .prepare(
-      `SELECT sa.id, sa.doktor_adi, sa.toplam_tutar, sa.tarih FROM satislar sa
-       WHERE sa.doktor_adi IS NOT NULL AND trim(sa.doktor_adi) <> '' ${kosul} AND sa.sube_id = ?`
+      `SELECT sa.id, sa.doktor_adi, sa.toplam_tutar, sa.tarih, sk.ilac_adi, sk.adet
+       FROM satislar sa
+       LEFT JOIN satis_kalemleri sk ON sk.satis_id = sa.id
+       WHERE sa.doktor_adi IS NOT NULL AND trim(sa.doktor_adi) <> '' ${kosul} AND sa.sube_id = ?
+       ORDER BY sa.tarih, sa.id, sk.id`
     )
     .all(...params, subeId);
-  const kalemler = db.prepare('SELECT ilac_adi, adet FROM satis_kalemleri WHERE satis_id = ?');
   const gruplar = new Map();
-  for (const s of satislar) {
-    const ad = s.doktor_adi.replace(/\s+/g, ' ').trim();
-    const anahtar = ad.toLocaleUpperCase('tr-TR');
-    const g = gruplar.get(anahtar) || { doktor: ad, recete: 0, ciro: 0, son: '', ilaclar: new Map() };
-    g.recete++;
-    g.ciro += s.toplam_tutar;
-    if (s.tarih > g.son) g.son = s.tarih;
-    for (const k of kalemler.all(s.id)) g.ilaclar.set(k.ilac_adi, (g.ilaclar.get(k.ilac_adi) || 0) + k.adet);
-    gruplar.set(anahtar, g);
+  let sonSatisId;
+  let grup;
+  for (const s of kalemliSatislar) {
+    if (s.id !== sonSatisId) {
+      const ad = s.doktor_adi.replace(/\s+/g, ' ').trim();
+      const anahtar = ad.toLocaleUpperCase('tr-TR');
+      grup = gruplar.get(anahtar) || { doktor: ad, recete: 0, ciro: 0, son: '', ilaclar: new Map() };
+      grup.recete++;
+      grup.ciro += s.toplam_tutar;
+      if (s.tarih > grup.son) grup.son = s.tarih;
+      gruplar.set(anahtar, grup);
+      sonSatisId = s.id;
+    }
+    if (s.ilac_adi !== null) grup.ilaclar.set(s.ilac_adi, (grup.ilaclar.get(s.ilac_adi) || 0) + s.adet);
   }
   const rows = [...gruplar.values()]
     .map((g) => {
@@ -438,23 +454,35 @@ router.get('/stok-degeri', (req, res) => {
 function personelPerformansi(subeId, baslangic, bitis) {
   const { kosul, params } = tarihFiltresi(baslangic, bitis);
   let sql = `
-    SELECT u.ad_soyad AS personel, u.rol,
-           COUNT(sa.id) AS satis_adedi,
-           SUM(sa.toplam_tutar) AS toplam_ciro,
-           ROUND(AVG(sa.toplam_tutar), 2) AS ortalama_sepet,
-           ROUND(SUM((SELECT SUM(${netCiro('k')} - k.alis_fiyati * k.adet) FROM satis_kalemleri k WHERE k.satis_id = sa.id)), 2) AS brut_kar,
-           SUM((SELECT COUNT(*) FROM satis_kalemleri k WHERE k.satis_id = sa.id AND k.oneri = 1)) AS oneri_adedi,
-           ROUND(COALESCE(SUM((SELECT SUM(${netCiro('k')}) FROM satis_kalemleri k WHERE k.satis_id = sa.id AND k.oneri = 1)), 0), 2) AS oneri_cirosu,
-           ROUND(AVG((SELECT COUNT(*) FROM satis_kalemleri k WHERE k.satis_id = sa.id)), 2) AS sepet_kalem
-    FROM satislar sa
-    JOIN kullanicilar u ON u.id = sa.kullanici_id
-    WHERE 1=1 ${kosul}
+    WITH satis_ozeti AS (
+      SELECT sa.kullanici_id, sa.toplam_tutar,
+             SUM(${netCiro('k')} - k.alis_fiyati * k.adet) AS brut_kar,
+             COUNT(CASE WHEN k.oneri = 1 THEN 1 END) AS oneri_adedi,
+             SUM(CASE WHEN k.oneri = 1 THEN ${netCiro('k')} END) AS oneri_cirosu,
+             COUNT(k.id) AS sepet_kalem
+      FROM satislar sa
+      LEFT JOIN satis_kalemleri k ON k.satis_id = sa.id
+      WHERE sa.kullanici_id IS NOT NULL ${kosul}
   `;
   if (subeId) {
     sql += ' AND sa.sube_id = ?';
     params.push(subeId);
   }
-  sql += ' GROUP BY sa.kullanici_id ORDER BY toplam_ciro DESC';
+  sql += `
+      GROUP BY sa.id
+    )
+    SELECT u.ad_soyad AS personel, u.rol,
+           COUNT(*) AS satis_adedi,
+           SUM(s.toplam_tutar) AS toplam_ciro,
+           ROUND(AVG(s.toplam_tutar), 2) AS ortalama_sepet,
+           ROUND(SUM(s.brut_kar), 2) AS brut_kar,
+           SUM(s.oneri_adedi) AS oneri_adedi,
+           ROUND(COALESCE(SUM(s.oneri_cirosu), 0), 2) AS oneri_cirosu,
+           ROUND(AVG(s.sepet_kalem), 2) AS sepet_kalem
+    FROM satis_ozeti s
+    JOIN kullanicilar u ON u.id = s.kullanici_id
+    GROUP BY s.kullanici_id
+    ORDER BY toplam_ciro DESC`;
 
   return db.prepare(sql).all(...params);
 }
@@ -648,16 +676,27 @@ router.get('/olu-stok', (req, res) => {
   const gun = Math.min(730, Math.max(7, Number(req.query.gun) || 90));
   const rows = db
     .prepare(
-      `SELECT i.id, i.ad, i.kategori, i.urun_tipi, s.stok, i.alis_fiyati,
+      `WITH son_satislar AS (
+         SELECT sk.ilac_id, MAX(sa.tarih) AS son_zaman, MAX(${sqlYerelGun('sa.tarih')}) AS son_satis
+         FROM satislar sa
+         JOIN satis_kalemleri sk ON sk.satis_id = sa.id
+         WHERE sa.sube_id = ?1
+         GROUP BY sk.ilac_id
+       ), parti_skt AS (
+         SELECT ilac_id, MIN(skt) AS en_yakin_skt
+         FROM ilac_partileri
+         WHERE sube_id = ?1 AND miktar > 0
+         GROUP BY ilac_id
+       )
+       SELECT i.id, i.ad, i.kategori, i.urun_tipi, s.stok, i.alis_fiyati,
               ROUND(s.stok * i.alis_fiyati, 2) AS bagli_sermaye,
-              (SELECT MAX(${sqlYerelGun('sa.tarih')}) FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-                WHERE sk.ilac_id = i.id AND sa.sube_id = s.sube_id) AS son_satis,
-              (SELECT MIN(p.skt) FROM ilac_partileri p WHERE p.ilac_id = i.id AND p.sube_id = s.sube_id AND p.miktar > 0) AS en_yakin_skt
+              ss.son_satis, p.en_yakin_skt
        FROM ilac_stok s
        JOIN ilaclar i ON i.id = s.ilac_id
-       WHERE s.sube_id = ? AND s.stok > 0
-         AND NOT EXISTS (SELECT 1 FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-                          WHERE sk.ilac_id = i.id AND sa.sube_id = s.sube_id AND sa.tarih >= datetime('now', ?))
+       LEFT JOIN son_satislar ss ON ss.ilac_id = i.id
+       LEFT JOIN parti_skt p ON p.ilac_id = i.id
+       WHERE s.sube_id = ?1 AND s.stok > 0
+         AND (ss.son_zaman IS NULL OR ss.son_zaman < datetime('now', ?))
        ORDER BY bagli_sermaye DESC`
     )
     .all(subeId, `-${gun} days`)
@@ -726,21 +765,27 @@ router.get('/tedarikci-fiyat', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id) || null;
   const satirlar = db
     .prepare(
-      `SELECT mkk.ilac_id, i.ad AS ilac_adi, mk.tedarikci_id, t.firma_adi AS tedarikci,
-              COUNT(*) AS alim_sayisi, SUM(mkk.adet + mkk.mf) AS toplam_adet,
-              ROUND(AVG(mkk.birim_maliyet), 2) AS ortalama_maliyet,
-              MAX(mk.tarih) AS son_alim,
-              (SELECT x.birim_maliyet FROM mal_kabul_kalemleri x JOIN mal_kabulleri y ON y.id = x.mal_kabul_id
-                WHERE x.ilac_id = mkk.ilac_id AND y.tedarikci_id IS mk.tedarikci_id AND (?1 IS NULL OR y.sube_id = ?1) ORDER BY y.tarih DESC, x.id DESC LIMIT 1) AS son_maliyet
-       FROM mal_kabul_kalemleri mkk
-       JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id
-       JOIN ilaclar i ON i.id = mkk.ilac_id
-       LEFT JOIN tedarikciler t ON t.id = mk.tedarikci_id
-       WHERE (?1 IS NULL OR mk.sube_id = ?1)
-       GROUP BY mkk.ilac_id, mk.tedarikci_id
+      `WITH alimlar AS (
+         SELECT mkk.ilac_id, mk.tedarikci_id, mkk.adet + mkk.mf AS adet, mkk.birim_maliyet, mk.tarih,
+                ROW_NUMBER() OVER (
+                  PARTITION BY mkk.ilac_id, mk.tedarikci_id ORDER BY mk.tarih DESC, mkk.id DESC
+                ) AS sira
+         FROM mal_kabul_kalemleri mkk
+         JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id
+         ${subeId ? 'WHERE mk.sube_id = ?' : ''}
+       )
+       SELECT a.ilac_id, i.ad AS ilac_adi, a.tedarikci_id, t.firma_adi AS tedarikci,
+              COUNT(*) AS alim_sayisi, SUM(a.adet) AS toplam_adet,
+              ROUND(AVG(a.birim_maliyet), 2) AS ortalama_maliyet,
+              MAX(a.tarih) AS son_alim,
+              MAX(CASE WHEN a.sira = 1 THEN a.birim_maliyet END) AS son_maliyet
+       FROM alimlar a
+       JOIN ilaclar i ON i.id = a.ilac_id
+       LEFT JOIN tedarikciler t ON t.id = a.tedarikci_id
+       GROUP BY a.ilac_id, a.tedarikci_id
        ORDER BY i.ad, son_maliyet`
     )
-    .all(subeId);
+    .all(...(subeId ? [subeId] : []));
   const enUcuz = new Map();
   for (const r of satirlar) {
     if (!enUcuz.has(r.ilac_id) || r.son_maliyet < enUcuz.get(r.ilac_id)) enUcuz.set(r.ilac_id, r.son_maliyet);
@@ -803,15 +848,16 @@ router.get('/iadeler', (req, res) => {
     SELECT i.id, i.tarih, i.satis_id, i.toplam_tutar, i.odeme_tipi, i.neden,
            CASE WHEN i.stoga_alindi = 1 THEN 'Evet' ELSE 'Hayir' END AS stoga_alindi,
            u.ad_soyad AS kullanici_adi,
-           (SELECT GROUP_CONCAT(ik.ilac_adi || ' x' || ik.adet, ', ') FROM iade_kalemleri ik WHERE ik.iade_id = i.id) AS urunler
+           GROUP_CONCAT(ik.ilac_adi || ' x' || ik.adet, ', ' ORDER BY ik.id) AS urunler
     FROM iadeler i
     LEFT JOIN kullanicilar u ON u.id = i.kullanici_id
+    LEFT JOIN iade_kalemleri ik ON ik.iade_id = i.id
     WHERE 1=1 ${kosul.replace(/sa\.tarih/g, 'i.tarih')}`;
   if (subeId) {
     sql += ' AND i.sube_id = ?';
     params.push(subeId);
   }
-  sql += ' ORDER BY i.tarih DESC';
+  sql += ' GROUP BY i.id ORDER BY i.tarih DESC';
   cikisYap(req, res, 'iade-raporu', 'İade Raporu', db.prepare(sql).all(...params), [
     { alan: 'id', baslik: 'İade No' },
     { alan: 'tarih', baslik: 'Tarih' },
