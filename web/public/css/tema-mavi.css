@@ -45,7 +45,6 @@
 /* Zemin: v15 tasarim degiskeni */
 :root[data-tasarim="cam"][data-renk="mavi"] body::before {
   background: var(--ez-bg);
-  filter: blur(8px);
 }
 :root[data-tasarim="cam"][data-renk="mavi"] .card { border-color: var(--ez-border); box-shadow: var(--shadow-md); }
 :root[data-tasarim="cam"][data-renk="mavi"] .stat-tile:hover { box-shadow: var(--shadow-lg); }
