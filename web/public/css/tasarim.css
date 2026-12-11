@@ -315,4 +315,7 @@
 .ayar-suzuldu { display: none !important; }
 #ayar-gruplari [data-ayar-eslesme] { outline: 2px solid var(--primary); outline-offset: -2px; }
 #ayar-gruplari > section { scroll-margin-top: 1rem; }
+.ayar-rehber summary { cursor: pointer; font-weight: 600; }
+.ayar-rehber ol { margin: 8px 0 0; padding-inline-start: 1.5em; }
+.ayar-rehber li + li { margin-top: 6px; }
 #ayar-atlama { margin-top: .75rem; }
