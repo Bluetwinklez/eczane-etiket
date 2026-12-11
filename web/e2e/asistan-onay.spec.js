@@ -5,7 +5,7 @@ test('390 pikselde sunucu farkı görünür, vazgeçme yazmaz ve onay klavyeyle 
   const { sube_id } = eczam.veritabani.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin'").get();
   const fatura_id = eczam.veritabani.prepare(`
     INSERT INTO faturalar(sube_id, kaynak, fatura_no, tarih, vade_tarihi, durum)
-    VALUES (?, 'elle', 'DENEME-ONAY', '2027-01-01', '2027-01-10', 'kontrol')
+    VALUES (?, 'elle', 'DENEME <img onerror="">', '2027-01-01', '2027-01-10', 'kontrol')
   `).run(sube_id).lastInsertRowid;
   const vade = () => eczam.veritabani.prepare('SELECT vade_tarihi FROM faturalar WHERE id = ?').get(fatura_id).vade_tarihi;
 
@@ -35,6 +35,8 @@ test('390 pikselde sunucu farkı görünür, vazgeçme yazmaz ve onay klavyeyle 
     await gonder();
     const ilkKart = kartlar.first();
     await expect(ilkKart.getByText('Vade: 10.01.2027 → 15.01.2027')).toBeVisible();
+    await expect(ilkKart.getByText('DENEME <img onerror="">', { exact: false })).toBeVisible();
+    await expect(ilkKart.locator('img')).toHaveCount(0);
     await expect(ilkKart.getByText(/Kalan süre [45]:\d{2}/)).toBeVisible();
     await expect(panel.getByText(/Onaylarsanız yapacağım/)).toBeVisible();
     await expect(panel.getByText(/Sahte fark/)).toHaveCount(0);
@@ -57,6 +59,9 @@ test('390 pikselde sunucu farkı görünür, vazgeçme yazmaz ve onay klavyeyle 
     const onay = sonKart.getByRole('button', { name: 'Onayla' });
     await expect(onay).toBeVisible();
     await expect(onay).not.toBeFocused();
+    await onay.dispatchEvent('click');
+    await expect(sonKart.getByRole('status')).toBeEmpty();
+    expect(vade()).toBe('2027-01-10');
     await onay.focus();
     await page.keyboard.press('Enter');
     await expect(sonKart.getByRole('status')).toHaveText('Yapıldı');

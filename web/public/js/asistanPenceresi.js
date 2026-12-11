@@ -126,7 +126,9 @@ window.AsistanPenceresi = {
         return { ...onay, sure, kaldir, durum: '' };
       });
       const onayla = dugme(coklu ? 'Hepsini onayla' : 'Onayla',
-        () => karar('onayla', coklu ? grupKimligi : satirlar[0].onayKimligi), false);
+        (olay) => {
+          if (olay.isTrusted) karar('onayla', coklu ? grupKimligi : satirlar[0].onayKimligi);
+        }, false);
       const vazgec = coklu ? null : dugme('Vazgeç', () => karar('vazgec', satirlar[0].onayKimligi));
       eylemler.append(onayla);
       if (vazgec) eylemler.append(vazgec);

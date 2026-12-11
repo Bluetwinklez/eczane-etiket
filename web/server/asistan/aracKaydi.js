@@ -248,7 +248,7 @@ function pencereKaydiOlustur() {
         const { ad, en_yakin_skt } = urun(user, ilac_id);
         return { ad, en_yakin_skt };
       }, urunGirdisi),
-    oku('satis.ozet', 'Satış özeti', 'Son 1–90 günün veresiye hariç satış adedi, cirosu ve en çok satan ürünleri', TUMU,
+    oku('satis.ozet', 'Satış özeti', 'Son 1–90 günün müşteri, reçete ve veresiye kayıtları hariç satış adedi, cirosu ve en çok satan ürünleri', TUMU,
       (user, { gun }) => {
         const sonuc = satisOzeti(user.sube_id, gun);
         if (!maliyetGorebilirMi(user.rol)) delete sonuc.tahmini_kar;
@@ -272,7 +272,7 @@ function erisilebilirMi(arac, user) {
 }
 
 function girdiDogrula({ properties, required }, girdi) {
-  if (!girdi || typeof girdi !== 'object' || Array.isArray(girdi) ||
+  if (!girdi || typeof girdi !== 'object' || ![Object.prototype, null].includes(Object.getPrototypeOf(girdi)) ||
       required.some((alan) => !Object.hasOwn(girdi, alan))) hata(400, 'Araç girdisi eksik veya geçersiz');
   for (const [alan, deger] of Object.entries(girdi)) {
     if (!Object.hasOwn(properties, alan)) hata(400, 'Tanımsız araç girdisi');

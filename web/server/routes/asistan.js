@@ -17,7 +17,7 @@ function istekAkisi(req) {
   const alan = req.session.demoSpace || '';
   const veritabani = alan ? baseDb : dbContext.getStore() || baseDb;
   if (!aracAkislari.has(veritabani)) aracAkislari.set(veritabani, aracAkisiOlustur());
-  return { akis: aracAkislari.get(veritabani), baglam: { user: req.user, alan, ip: req.ip } };
+  return { akis: aracAkislari.get(veritabani), baglam: { user: req.user, alan, oturum: req.sessionID, ip: req.ip } };
 }
 
 function aracRotasi(islev, json = false) {
@@ -65,6 +65,9 @@ router.post('/calistir', aracRotasi((req, res, akis, baglam) => {
 
 function onayRotasi(islev) {
   return aracRotasi((req, res, akis, baglam) => {
+    if (req.get('Origin') !== `${req.protocol}://${req.get('Host')}`) {
+      return res.status(403).json({ error: 'Onay aynı kaynaktaki tarayıcı oturumundan verilmelidir' });
+    }
     const onayKimligi = req.body?.onayKimligi;
     if (!govdeMi(req.body, ['onayKimligi']) || typeof onayKimligi !== 'string' ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(onayKimligi)) {
@@ -212,6 +215,7 @@ router.post('/', async (req, res) => {
       : await asistanaSor({ subeId: req.user.sube_id, rol: req.user.rol, mesajlar, client });
     res.json(cevap);
   } catch (err) {
+    if (pencere && err.status === 403) return res.status(403).json({ error: 'Asistan oturumunun yetkisi değişti.' });
     if (pencere && (turu(err, 'AuthenticationError') || turu(err, 'PermissionDeniedError') || turu(err, 'APIConnectionError'))) {
       return res.status(503).json({ kapali: true });
     }

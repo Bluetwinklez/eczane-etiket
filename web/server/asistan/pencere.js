@@ -3,7 +3,8 @@ const { betaTool } = require('@anthropic-ai/sdk/helpers/beta/json-schema');
 const { anthropicSor, REDDEDILDI } = require('../asistan');
 const { anahtarBilgisi } = require('../asistanAnahtar');
 const { db } = require('../db');
-const { metniGizle, musteriAdlari } = require('../kisiselVeriMaske');
+const { findUserById } = require('../auth');
+const { degeriGizle, metniGizle, musteriAdlari } = require('../kisiselVeriMaske');
 const { girdiDogrula, pencereKaydiOlustur } = require('./aracKaydi');
 
 const ADIM_SINIRI = 8;
@@ -24,15 +25,6 @@ function pencereEtkinMi() {
   return Boolean(claudeAnahtari() || process.env.ANTHROPIC_AUTH_TOKEN);
 }
 
-function sonucuGizle(deger, adlar) {
-  if (typeof deger === 'string') return metniGizle(deger, adlar);
-  if (Array.isArray(deger)) return deger.map((oge) => sonucuGizle(oge, adlar));
-  if (deger && typeof deger === 'object') {
-    return Object.fromEntries(Object.entries(deger).map(([alan, icerik]) => [alan, sonucuGizle(icerik, adlar)]));
-  }
-  return deger;
-}
-
 function aracKaydet(user, ip, ad, durum) {
   db.prepare(`
     INSERT INTO islem_kayitlari (kullanici_id, kullanici_adi, sube_id, yontem, yol, kaynak, durum_kodu, detay, ip)
@@ -49,6 +41,14 @@ async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami }) {
   const onaylar = [];
   const redler = [];
   const durumlar = akis.durumlar(baglam, onayBaglami);
+  function yetkiyiDogrula() {
+    const guncel = findUserById(user.id);
+    if (!guncel?.aktif || guncel.sifre_degistirilmeli || guncel.sube_id !== user.sube_id ||
+        guncel.rol !== user.rol || guncel.yetki_surumu !== user.yetki_surumu) {
+      throw Object.assign(new Error('Asistan oturumunun yetkisi değişti.'), { status: 403 });
+    }
+  }
+
   function calistir(ad, islev) {
     if (adim >= ADIM_SINIRI) {
       aracKaydet(user, ip, ad, 429);
@@ -58,10 +58,11 @@ async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami }) {
     let sonuc;
     let durum = 200;
     try {
-      sonuc = { guvenilmeyen_veri: sonucuGizle(islev(), adlar) };
+      yetkiyiDogrula();
+      sonuc = { guvenilmeyen_veri: degeriGizle(islev(), musteriAdlari()) };
     } catch (err) {
       durum = err.status || 500;
-      sonuc = { hata: durum < 500 ? err.message : 'Araç çalıştırılamadı.' };
+      sonuc = { hata: durum < 500 ? metniGizle(err.message, musteriAdlari()) : 'Araç çalıştırılamadı.' };
     }
     aracKaydet(user, ip, ad, durum);
     return JSON.stringify(sonuc);
@@ -81,6 +82,7 @@ async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami }) {
   function yazmaHazirla(ad, girdi) {
     if (adim++ >= ADIM_SINIRI) return JSON.stringify({ durum: 'reddedildi' });
     try {
+      yetkiyiDogrula();
       const { onayKimligi, ozet, bitis, hedef, fark } = akis.calistir(baglam, ad, girdi, kayit);
       onaylar.push({ onayKimligi, ozet, bitis, hedef, fark });
       return JSON.stringify({ durum: 'onay bekliyor' });
@@ -117,6 +119,10 @@ async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami }) {
       pencere: { sistem: durumlar.length ? `${SISTEM}\nSon onay kartının sunucudaki durumları: ${JSON.stringify(durumlar)}` : SISTEM,
         araclar, turSiniri: ADIM_SINIRI + 1 },
     });
+    yetkiyiDogrula();
+  } catch (err) {
+    yanit = null;
+    throw err;
   } finally {
     if (yanit == null) {
       for (const { onayKimligi, bitis } of onaylar) if (bitis > Date.now()) akis.vazgec(baglam, onayKimligi);
@@ -125,8 +131,10 @@ async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami }) {
   if (yanit === null) return { yanit: REDDEDILDI };
   if (onaylar.length) {
     const grupKimligi = akis.grupOlustur(baglam, onaylar);
+    const guncelAdlar = musteriAdlari();
     return { yanit: 'Aşağıdaki değişiklikleri uygulamak istiyorum. Onaylarsanız yapacağım.',
-      onaylar, grupKimligi, sunucuZamani: Date.now(), ...(redler.length && { redler }) };
+      onaylar: onaylar.map(({ hedef, fark, ...kart }) => ({ ...kart, ...degeriGizle({ hedef, fark }, guncelAdlar) })),
+      grupKimligi, sunucuZamani: Date.now(), ...(redler.length && { redler }) };
   }
   if (redler.length) return { yanit: redler.join('\n'), ...(sayfa && { sayfa }) };
   return {

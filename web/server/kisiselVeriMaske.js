@@ -77,10 +77,26 @@ function adlariGizle(metin, adlar) {
 }
 
 function metniGizle(metin, adlar = new Map()) {
-  let s = String(metin);
+  let s = String(metin).normalize('NFC').replace(/[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/gu, '');
   for (const [yer, kural] of KURALLAR) s = s.replace(kural, yer);
   return adlariGizle(s, adlar);
 }
+
+function degeriGizle(deger, adlar) {
+  if (typeof deger === 'string') return metniGizle(deger, adlar);
+  if (Array.isArray(deger)) return deger.map((oge) => degeriGizle(oge, adlar));
+  if (deger && typeof deger === 'object') {
+    return Object.fromEntries(Object.entries(deger).map(([alan, icerik]) => [alan, degeriGizle(icerik, adlar)]));
+  }
+  return deger;
+}
+
+// Sorgularda satislar tablosunun sabit "sa" takma adı kullanılır.
+const ASISTAN_SATIS_KOSULU = `AND sa.odeme_tipi NOT IN ('veresiye', 'sgk', 'ozel_sigorta')
+  AND sa.musteri_id IS NULL AND sa.sgk_recete = 0 AND COALESCE(sa.sigorta_tutari, 0) = 0
+  AND NULLIF(sa.recete_no, '') IS NULL AND NULLIF(sa.recete_turu, '') IS NULL
+  AND NULLIF(sa.recete_tarihi, '') IS NULL AND NULLIF(sa.doktor_adi, '') IS NULL
+  AND NULLIF(sa.hasta_tc, '') IS NULL`;
 
 // Sohbet mesajlarinin hepsi gizlenir; musteri listesi istek basina bir kez okunur
 function mesajlariGizle(mesajlar) {
@@ -88,4 +104,4 @@ function mesajlariGizle(mesajlar) {
   return mesajlar.map((m) => (typeof m.content === 'string' ? { ...m, content: metniGizle(m.content, adlar) } : m));
 }
 
-module.exports = { metniGizle, mesajlariGizle, musteriAdlari };
+module.exports = { metniGizle, degeriGizle, mesajlariGizle, musteriAdlari, ASISTAN_SATIS_KOSULU };

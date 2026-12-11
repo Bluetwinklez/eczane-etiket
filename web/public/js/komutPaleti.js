@@ -196,8 +196,20 @@
     const eylemler = oge('div', null, 'cp-eylemler');
     const mesaj = oge('p');
     mesaj.setAttribute('role', 'status');
-    const vazgec = dugme('Vazgeç', () => ekraniAyarla(durum, true), 'secondary');
-    const onay = dugme('Onayla', async () => {
+    const vazgec = dugme('Vazgeç', async () => {
+      onay.disabled = true;
+      vazgec.disabled = true;
+      try {
+        await Api.post('/api/asistan/vazgec', { onayKimligi: veri.onayKimligi });
+        if (oturum === durum) ekraniAyarla(durum, true);
+      } catch (err) {
+        mesaj.textContent = err.message;
+        vazgec.disabled = false;
+        onay.disabled = err.status !== 429;
+      }
+    }, 'secondary');
+    const onay = dugme('Onayla', async (olay) => {
+      if (!olay.isTrusted) return;
       onay.disabled = true;
       vazgec.disabled = true;
       durum.mesgul = true;

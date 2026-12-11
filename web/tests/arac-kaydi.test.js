@@ -11,7 +11,7 @@ const { aracAkisiOlustur } = require('../server/asistan/aracAkisi');
 const { yerelGun } = require('../server/zaman');
 
 function kullanici(rol) {
-  return db.prepare('SELECT id, rol, sube_id FROM kullanicilar WHERE rol = ? ORDER BY id LIMIT 1').get(rol);
+  return db.prepare('SELECT id, rol, sube_id, yetki_surumu FROM kullanicilar WHERE rol = ? ORDER BY id LIMIT 1').get(rol);
 }
 
 test('sistem sağlığı aracı ölçüm rotasıyla aynı sürümü ve veritabanı boyutunu verir', async (t) => {
@@ -60,9 +60,9 @@ test('gider ancak aynı kullanıcı onayladığında yazılır ve işlem kaydın
   assert.equal(data.sonra.tutar, 12);
   assert.equal(say(), once);
   const girdi = { onayKimligi: data.onayKimligi };
-  assert.equal((await eczaci.post('/api/asistan/onayla', girdi)).status, 404);
+  assert.equal((await eczaci.onay('/api/asistan/onayla', girdi)).status, 404);
   assert.equal(say(), once);
-  const paralel = await Promise.all([admin.post('/api/asistan/onayla', girdi), admin.post('/api/asistan/onayla', girdi)]);
+  const paralel = await Promise.all([admin.onay('/api/asistan/onayla', girdi), admin.onay('/api/asistan/onayla', girdi)]);
   assert.deepEqual(paralel.map((r) => r.status).sort(), [200, 404]);
   assert.equal(say(), once + 1);
   const kayitlar = db.prepare(`
@@ -199,7 +199,7 @@ test('okuma araçları örnek şube verisinden sonuç üretir ve yalnızca izinl
   fatura.run(digerSube, 'PALET-002');
   const musteri = db.prepare("INSERT INTO musteriler(ad_soyad) VALUES ('Sentetik Kişi Bilgisi')").run().lastInsertRowid;
   const satis = db.prepare('INSERT INTO satislar(sube_id, musteri_id, toplam_tutar, tarih) VALUES (?, ?, ?, ?)');
-  const satisId = satis.run(sube, musteri, 450, yerelGun() + ' 08:00:00').lastInsertRowid;
+  const satisId = satis.run(sube, null, 450, yerelGun() + ' 08:00:00').lastInsertRowid;
   satis.run(sube, musteri, 900, yerelGun(-1) + ' 08:00:00');
   db.prepare("INSERT INTO satislar(sube_id, odeme_tipi, toplam_tutar, tarih) VALUES (?, 'veresiye', 987654, ?)").run(sube, yerelGun() + ' 08:00:00');
   db.prepare('INSERT INTO satis_kalemleri(satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, ?, ?, 10, 45, 12, 450)').run(satisId, ilac, urunAd);

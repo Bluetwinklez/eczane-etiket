@@ -4,6 +4,7 @@ const { db } = require('./db');
 const { sktKampanyalariniKapat } = require('./kampanyalar');
 const { stokYeterlilik } = require('./stokAnaliz');
 const { sqlSaatFarki, yerelSimdi } = require('./zaman');
+const { ASISTAN_SATIS_KOSULU } = require('./kisiselVeriMaske');
 
 const yuvarla = (n) => Math.round((n || 0) * 100) / 100;
 const SIN = { bitmek_uzere: 8, skt_indirim: 8, olu_stok: 3 };
@@ -31,8 +32,8 @@ function indirimYuzdesi(kalanGun) {
   return 10;
 }
 
-function sktIndirim(subeId, bugun, pencere = 90, analiz) {
-  sktKampanyalariniKapat(bugun);
+function sktIndirim(subeId, bugun, pencere = 90, analiz, { saltOkunur = false } = {}) {
+  if (!saltOkunur) sktKampanyalariniKapat(bugun);
   const hiz = new Map((analiz ?? stokYeterlilik(subeId)).map((r) => [r.ilac_id, r.gunluk_ortalama]));
   const partiler = db
     .prepare(
@@ -81,13 +82,13 @@ function ozet(p, kalan) {
   return { parti_id: p.id, ilac_id: p.ilac_id, ad: p.ad, parti_no: p.parti_no, skt: p.skt, kalan_gun: kalan, miktar: p.miktar, satis_fiyati: p.satis_fiyati, receteli: p.receteli ? 1 : 0 };
 }
 
-function oluStok(subeId, gun = 90) {
+function oluStok(subeId, gun = 90, kosul = '') {
   const satirlar = db
     .prepare(
       `WITH satilanlar AS (
          SELECT sk.ilac_id
          FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
-         WHERE sa.sube_id = ?1 AND sa.tarih >= datetime('now', ?2)
+         WHERE sa.sube_id = ?1 AND sa.tarih >= datetime('now', ?2) ${kosul}
          GROUP BY sk.ilac_id
        )
        SELECT i.id AS ilac_id, i.ad, s.stok, ROUND(s.stok * i.alis_fiyati, 2) AS bagli_sermaye
@@ -105,28 +106,29 @@ function oluStok(subeId, gun = 90) {
   };
 }
 
-function gunSonu(subeId, bugun) {
+function gunSonu(subeId, bugun, { asistan = false } = {}) {
   const fark = sqlSaatFarki();
+  const kosul = asistan ? ASISTAN_SATIS_KOSULU : '';
   const s = db
     .prepare(
-      `SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar
-       WHERE sube_id = ? AND date(tarih, ?) = ?`
+      `SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar sa
+       WHERE sube_id = ? AND date(tarih, ?) = ? ${kosul}`
     )
     .get(subeId, fark, bugun);
   const kar = db
     .prepare(
       `SELECT COALESCE(SUM(sk.ara_toplam - sk.adet * COALESCE(sk.alis_fiyati, 0)), 0) AS kar
        FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-       WHERE sa.sube_id = ? AND date(sa.tarih, ?) = ?`
+       WHERE sa.sube_id = ? AND date(sa.tarih, ?) = ? ${kosul}`
     )
     .get(subeId, fark, bugun).kar;
   const dun = db
-    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar WHERE sube_id = ? AND date(tarih, ?) = date(?, '-1 day')`)
+    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar sa WHERE sube_id = ? AND date(tarih, ?) = date(?, '-1 day') ${kosul}`)
     .get(subeId, fark, bugun).ciro;
   const eniyi = db
     .prepare(
       `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-       WHERE sa.sube_id = ? AND date(sa.tarih, ?) = ? GROUP BY sk.ilac_id ORDER BY adet DESC LIMIT 1`
+       WHERE sa.sube_id = ? AND date(sa.tarih, ?) = ? ${kosul} GROUP BY sk.ilac_id ORDER BY adet DESC LIMIT 1`
     )
     .get(subeId, fark, bugun);
   return {
@@ -139,13 +141,13 @@ function gunSonu(subeId, bugun) {
   };
 }
 
-function oneriler(subeId) {
+function oneriler(subeId, { asistan = false } = {}) {
   const bugun = yerelSimdi().toISOString().slice(0, 10);
-  const analiz = stokYeterlilik(subeId);
+  const analiz = stokYeterlilik(subeId, { asistan });
   const bitiyor = bitmekUzere(subeId, 5, analiz);
-  const skt = sktIndirim(subeId, bugun, 90, analiz);
-  const olu = oluStok(subeId);
-  const gs = gunSonu(subeId, bugun);
+  const skt = sktIndirim(subeId, bugun, 90, analiz, { saltOkunur: asistan });
+  const olu = oluStok(subeId, 90, asistan ? ASISTAN_SATIS_KOSULU : '');
+  const gs = gunSonu(subeId, bugun, { asistan });
   // Ozet cumleleri: web ve mobilde ayni metin gosterilir
   const mesajlar = [];
   if (bitiyor.length) {

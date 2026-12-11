@@ -17,6 +17,7 @@ function toPublicUser(user) {
   const publicUser = { ...user };
   delete publicUser.sifre_hash;
   delete publicUser.sifre_salt;
+  delete publicUser.yetki_surumu;
   delete publicUser.totp_sirri;
   delete publicUser.totp_yedek;
   delete publicUser.totp_son_adim;

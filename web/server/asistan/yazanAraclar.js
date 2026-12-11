@@ -8,6 +8,11 @@ const { gorevHazirla, gorevEkle } = require('../routes/gorevler');
 const BELGE = { alis: 'Alış', iade: 'İade', fiyat_farki: 'Fiyat farkı' };
 const DURUM = { onaylandi: 'Onaylandı', okundu: 'Okundu', kontrol: 'Kontrol gerekli', hata: 'Hata', bekliyor: 'Bekliyor' };
 const ONCELIK = { dusuk: 'Düşük', orta: 'Orta', yuksek: 'Yüksek' };
+const FATURA_ALANLARI = {
+  tedarikci_ad: 'Tedarikçi', tedarikci_vkn: 'VKN', fatura_no: 'Fatura numarası',
+  tarih: 'Fatura tarihi', vade_tarihi: 'Vade', ettn: 'ETTN', para_birimi: 'Para birimi',
+  kdv_haric: 'KDV hariç tutar', iskonto: 'İskonto', kdv: 'KDV', toplam: 'Toplam', notlar: 'Not'
+};
 const tarih = (gun) => gun?.split('-').reverse().join('.');
 const para = (tutar) => tutar == null ? null : tutar.toLocaleString('tr-TR', { maximumFractionDigits: 20 }) + ' TL';
 const fark = (alan, once, sonra) => ({ alan, once: String(once ?? '—'), sonra: String(sonra ?? '—') });
@@ -39,12 +44,21 @@ function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
       sema({ fatura_id: faturaId, ...(kural && { [alan]: kural }) }), 'faturalar',
       (baglam, girdi) => rotaCagir(faturaGuncelle, baglam, girdi.fatura_id, (f) => govde(girdi, f), (plan) => {
         const { fatura, kalemler, sonraki } = plan;
+        if (alan === 'durum' && fatura.durum === 'onaylandi') hata(409, 'Fatura zaten onaylı.');
         const satirlar = [fark(etiket, bicim(fatura[alan]), bicim(sonraki[alan]))];
         if (alan !== 'durum' && fatura.durum !== sonraki.durum) {
           satirlar.push(fark('Durum', DURUM[fatura.durum], DURUM[sonraki.durum]));
         }
+        for (const [digerAlan, ad] of Object.entries(FATURA_ALANLARI)) {
+          if (digerAlan !== alan && fatura[digerAlan] !== sonraki[digerAlan]) {
+            satirlar.push(fark(ad, fatura[digerAlan], sonraki[digerAlan]));
+          }
+        }
+        if (alan !== 'durum' && fatura.onay_kontrol) satirlar.push(fark('Kontrol onayı', 'Kayıtlı', 'Kaldırılacak'));
+        const toplam = fatura.toplam == null ? null
+          : `${fatura.toplam.toLocaleString('tr-TR', { maximumFractionDigits: 20 })} ${fatura.para_birimi || 'TRY'}`;
         return { ...plan, id: fatura.id, surum: [fatura, kalemler], fark: satirlar,
-          hedef: fatura.fatura_no || '#' + fatura.id };
+          hedef: [fatura.fatura_no, '#' + fatura.id, fatura.tedarikci_ad, toplam].filter(Boolean).join(' · ') };
       }),
       (baglam, plan) => rotaCagir(faturaGuncelle, baglam, plan.id, plan.govde));
   }
@@ -53,9 +67,12 @@ function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
     return yazma('urun.' + ad, baslik, 'Ürün numarasını kullan.', YONETIM,
       sema({ ilac_id: urunId, [alan]: kural }), 'ilaclar',
       (baglam, girdi) => {
+        if (!baglam.user.sube_id || db.prepare('SELECT 1 FROM subeler WHERE id <> ? LIMIT 1').get(baglam.user.sube_id)) {
+          hata(403, 'Ortak ürün kataloğu birden fazla şubeyi etkilediği için asistanla düzenlenemez.');
+        }
         const govde = { [alan]: girdi[alan] };
         return rotaCagir(ilacGuncelle, baglam, girdi.ilac_id, govde, (once, sonra) => ({
-          id: once.id, hedef: once.ad, surum: once, govde,
+          id: once.id, hedef: `${once.ad} · #${once.id}`, surum: once, govde,
           fark: [fark(etiket, bicim(once[alan]), bicim(sonra[alan]))]
         }));
       },
@@ -83,9 +100,9 @@ function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
       (_baglam, girdi) => {
         const plan = siparisHazirla(girdi);
         if (plan.hata) hata(plan.kod, plan.hata);
-        return { ...plan, surum: plan.tedarikci, hedef: plan.tedarikci.firma_adi,
+        return { ...plan, surum: [plan.tedarikci, plan.kalemler], hedef: plan.tedarikci.firma_adi,
           fark: [fark('Tedarikçi', null, plan.tedarikci.firma_adi),
-            ...plan.kalemler.map(({ ilac, adet, fiyat }) => fark(ilac.ad, null, `${adet} adet × ${para(fiyat)}`))] };
+            ...plan.kalemler.map(({ ilac, adet, fiyat }) => fark(ilac.ad, null, `${adet} adet × ${para(fiyat) ?? '—'}`))] };
       },
       ({ user }, plan) => ({ id: siparisEkle(user, plan) })),
     yazma('siparis.kalem-cikar', 'Taslak siparişten kalem çıkar', 'Taslak sipariş numarasını ve ürün numarasını kullan.', YONETIM,
@@ -97,7 +114,7 @@ function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
         if (!kalemler.length) hata(404, 'Ürün sipariş taslağında bulunamadı');
         if (kalemler.length === taslak.kalemler.length) hata(400, 'Taslak siparişte en az bir kalem kalmalı');
         return { id: siparis_id, ilac_id, hedef: '#' + siparis_id, surum: taslak,
-          fark: [fark(kalemler[0].ilac_adi, kalemler.reduce((toplam, k) => toplam + k.istenen_adet, 0), 0)] };
+          fark: kalemler.map((kalem) => fark(kalem.ilac_adi, kalem.istenen_adet, 0)) };
       },
       (_baglam, { id, ilac_id }) => {
         db.prepare('DELETE FROM siparis_kalemleri WHERE siparis_id = ? AND ilac_id = ?').run(id, ilac_id);

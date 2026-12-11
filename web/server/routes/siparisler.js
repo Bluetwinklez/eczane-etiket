@@ -30,12 +30,16 @@ function kalemleriHazirla(kalemler) {
     }
     const ilac = Number.isSafeInteger(Number(k.ilac_id)) ? ilacBul.get(Number(k.ilac_id)) : null;
     if (!ilac) return { hata: `İlaç bulunamadı: ${String(k.ilac_id).slice(0, 20)}`, kod: 404 };
+    const birimFiyat = fiyatBos ? ilac.alis_fiyati : fiyat;
+    if (birimFiyat != null && !(Number.isFinite(birimFiyat) && birimFiyat >= 0 && birimFiyat <= URUN_SINIRLARI.EN_YUKSEK_FIYAT)) {
+      return { hata: 'Geçersiz tahmini birim fiyat', kod: 400 };
+    }
     const onceki = urunler.get(ilac.id);
     if (onceki) {
       onceki.adet += adet;
       if (onceki.adet > URUN_SINIRLARI.EN_BUYUK_ADET) return { hata: 'Geçersiz sipariş kalemi: adet tam sayı, fiyat 0 ile 10 milyon arasında olmalı', kod: 400 };
     } else {
-      urunler.set(ilac.id, { ilac, adet, fiyat: fiyatBos || !fiyat ? ilac.alis_fiyati : fiyat });
+      urunler.set(ilac.id, { ilac, adet, fiyat: birimFiyat });
     }
   }
   return { liste: [...urunler.values()] };
@@ -371,6 +375,9 @@ function taslakKalemiHazirla(subeId, siparisId, girdi) {
   const [kalem] = hazir.liste;
   const mevcut = db.prepare(`SELECT id, istenen_adet, tahmini_birim_fiyat, SUM(istenen_adet) OVER () AS toplam
     FROM siparis_kalemleri WHERE siparis_id = ? AND ilac_id = ? ORDER BY id LIMIT 1`).get(siparisId, kalem.ilac.id);
+  if (mevcut && (!Number.isSafeInteger(mevcut.toplam) || mevcut.toplam < 1)) {
+    return { kod: 409, hata: 'Taslak siparişte kayıtlı ürün adedi geçersiz' };
+  }
   const once = { siparis_id: siparisId, ilac_id: kalem.ilac.id, urun: kalem.ilac.ad,
     adet: mevcut?.toplam ?? 0, birim_fiyat: mevcut?.tahmini_birim_fiyat ?? kalem.fiyat };
   const sonra = { ...once, adet: once.adet + kalem.adet };

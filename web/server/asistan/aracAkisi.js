@@ -1,4 +1,4 @@
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { db } = require('../db');
 const { findUserById } = require('../auth');
@@ -9,6 +9,7 @@ const DAKIKA = 60_000;
 const ONAY_SURESI = 5 * DAKIKA;
 const ISTEK_SINIRI = 30;
 const ONAY_SINIRI = 20;
+const TOPLAM_ONAY_SINIRI = 4000;
 const DEGISIKLIK = 'Kayıt değişti, yeniden deneyin.';
 
 function sonlandir(onay, durum) {
@@ -35,7 +36,11 @@ function onayiKaydet({ user, ip }, ad, id) {
     JSON.stringify({ arac: ad, islem: `asistan yaptı, ${user.kullanici_adi ?? user.id} onayladı` }), ip ?? null);
 }
 
-function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now } = {}) {
+function planImzasi({ surum, hedef, fark, once, sonra }) {
+  return createHash('sha256').update(JSON.stringify([surum, hedef, fark, once, sonra])).digest('base64');
+}
+
+function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now, toplamSinir = TOPLAM_ONAY_SINIRI } = {}) {
   const onaylar = new Map();
   const gruplar = new Map();
   const istekler = new Map();
@@ -63,14 +68,16 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now } = {}) {
     return 0;
   }
 
-  const sahip = ({ user, alan = '' }) => JSON.stringify([alan, user.id, user.sube_id]);
+  const sahip = ({ user, alan = '', oturum = '' }) => JSON.stringify([alan, user.id, user.sube_id, oturum]);
 
   function calistir(baglam, ad, girdi, kaynak = kayit) {
     const arac = kaynak.eris(baglam.user, ad);
     girdiDogrula(arac.girdi, girdi);
     if (arac.tur === 'okuma' || arac.tur === 'gezinme') return { sonuc: arac.calistir(baglam, girdi) };
+    if (!baglam.user.sube_id) hata(403, 'İşlem için bir şubeye bağlı olmalısınız.');
     const olusturma = saat();
     temizle(olusturma);
+    if (onaylar.size >= toplamSinir) hata(409, 'Onay kapasitesi dolu. Biraz sonra tekrar deneyin.');
     const kullanici = sahip(baglam);
     const kotaKullanicisi = JSON.stringify([baglam.alan ?? '', baglam.user.id]);
     let bekleyen = 0;
@@ -80,12 +87,13 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now } = {}) {
     if (bekleyen >= ONAY_SINIRI) hata(409, 'En fazla 20 işlem onay bekleyebilir.');
     kisiselAlanlariDogrula(girdi);
     const plan = arac.onizle(baglam, girdi);
-    const { surum, fark, once, sonra, hedef } = plan;
+    const { fark, once, sonra, hedef } = plan;
     const onayKimligi = randomUUID();
     const bitis = olusturma + ONAY_SURESI;
     onaylar.set(onayKimligi, {
-      kullanici, kotaKullanicisi, ad, kaynak, girdi: structuredClone(girdi), plan: { surum, fark, once, sonra },
-      olusturma, bitis, durum: 'onay bekliyor'
+      kullanici, kotaKullanicisi, rol: baglam.user.rol, yetkiSurumu: baglam.user.yetki_surumu,
+      ad, kaynak, girdi: structuredClone(girdi), plan: planImzasi(plan),
+      bitis, durum: 'onay bekliyor'
     });
     return structuredClone({ onayGerekli: true, onayKimligi, ozet: arac.baslik, bitis, hedef, fark, once, sonra });
   }
@@ -102,6 +110,10 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now } = {}) {
 
   function grupOlustur(baglam, satirlar) {
     const kimlikler = satirlar.map((satir) => satir.onayKimligi);
+    if (gruplar.size >= toplamSinir) {
+      for (const kimlik of kimlikler) vazgec(baglam, kimlik);
+      hata(409, 'Onay kapasitesi dolu. Biraz sonra tekrar deneyin.');
+    }
     const id = randomUUID();
     const kullanici = sahip(baglam);
     gruplar.set(id, { kullanici, kimlikler, bitis: Math.max(...satirlar.map((satir) => satir.bitis)) });
@@ -142,7 +154,10 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now } = {}) {
     try {
       for (const { kimlik } of hazirlanan) onayiBul(baglam, kimlik);
       const user = findUserById(baglam.user.id);
-      if (!user?.aktif || user.sube_id !== baglam.user.sube_id) hata(403, 'Bu işlem için yetkiniz yok');
+      if (!user?.aktif || user.sube_id !== baglam.user.sube_id ||
+          hazirlanan.some(({ onay }) => onay.rol !== user.rol || onay.yetkiSurumu !== user.yetki_surumu)) {
+        hata(403, 'Bu işlem için yetkiniz yok');
+      }
       for (const { onay } of hazirlanan) onay.kaynak.eris(user, onay.ad);
       baglam = { ...baglam, user };
       // Çift tıklama ve yeniden denemeler aynı bekleyen işlemi tekrar çalıştıramaz.
@@ -150,19 +165,12 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now } = {}) {
       for (const islem of hazirlanan) {
         const { onay, arac } = islem;
         islem.plan = yenidenOku(baglam, onay, arac);
-        for (const alan of ['surum', 'fark', 'once', 'sonra']) {
-          if (!isDeepStrictEqual(islem.plan[alan], onay.plan[alan])) hata(409, DEGISIKLIK);
-        }
+        if (planImzasi(islem.plan) !== onay.plan) hata(409, DEGISIKLIK);
       }
       const sonuclar = hazirlanan.map(({ kimlik, onay, arac, plan: ilkPlan }, sira) => {
         const plan = sira === 0 ? ilkPlan : yenidenOku(baglam, onay, arac);
-        // Aynı faturadaki önceki satır aynı durum geçişini yaptıysa ikinci defa gösterilmez.
-        const farklar = (fark) => fark?.filter((satir, sira) => sira === 0 || satir.alan !== 'Durum');
-        if (!isDeepStrictEqual(farklar(plan.fark), farklar(onay.plan.fark))) {
-          const oncekiDurum = onay.plan.fark?.[0];
-          const simdikiDurum = plan.fark?.[0];
-          if (onay.ad !== 'fatura.onaylandi-yap' || oncekiDurum?.sonra !== simdikiDurum?.sonra) hata(409, DEGISIKLIK);
-        }
+        const { hedef, fark, once, sonra } = ilkPlan;
+        if (!isDeepStrictEqual([plan.hedef, plan.fark, plan.once, plan.sonra], [hedef, fark, once, sonra])) hata(409, DEGISIKLIK);
         const sonuc = arac.calistir(baglam, plan);
         onayiKaydet(baglam, onay.ad, plan.id ?? sonuc?.id ?? sonuc?.ilac_id);
         return { onayKimligi: kimlik, ad: onay.ad, sonuc, sayfa: arac.sayfa };
@@ -174,7 +182,7 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now } = {}) {
       }
       return sonuclar;
     } catch (err) {
-      db.exec('ROLLBACK');
+      if (db.isTransaction) db.exec('ROLLBACK');
       throw err;
     } finally {
       for (const { onay } of hazirlanan) if (onay.durum === 'reddedildi') sonlandir(onay, 'reddedildi');
