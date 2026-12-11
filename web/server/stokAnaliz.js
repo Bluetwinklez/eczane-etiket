@@ -7,17 +7,26 @@ const ANALIZ_GUN = 30;
 function stokYeterlilik(subeId) {
   return db
     .prepare(
-      `SELECT i.id AS ilac_id, i.ad, i.barkod, i.kritik_stok, i.alis_fiyati, COALESCE(s.stok, 0) AS stok,
-              COALESCE((SELECT SUM(sk.adet) FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-                         WHERE sk.ilac_id = i.id AND sa.sube_id = ? AND sa.tarih >= datetime('now', '-${ANALIZ_GUN} days')), 0)
-            - COALESCE((SELECT SUM(ik.adet) FROM iade_kalemleri ik JOIN iadeler ia ON ia.id = ik.iade_id
-                         WHERE ik.ilac_id = i.id AND ia.sube_id = ? AND ia.stoga_alindi = 1
-                           AND ia.tarih >= datetime('now', '-${ANALIZ_GUN} days')), 0) AS son_satis
+      `WITH satis AS (
+         SELECT sk.ilac_id, SUM(sk.adet) AS adet
+         FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
+         WHERE sa.sube_id = ?1 AND sa.tarih >= datetime('now', ?2)
+         GROUP BY sk.ilac_id
+       ), iade AS (
+         SELECT ik.ilac_id, SUM(ik.adet) AS adet
+         FROM iadeler ia JOIN iade_kalemleri ik ON ik.iade_id = ia.id
+         WHERE ia.sube_id = ?1 AND ia.stoga_alindi = 1 AND ia.tarih >= datetime('now', ?2)
+         GROUP BY ik.ilac_id
+       )
+       SELECT i.id AS ilac_id, i.ad, i.barkod, i.kritik_stok, i.alis_fiyati, COALESCE(s.stok, 0) AS stok,
+              COALESCE(sa.adet, 0) - COALESCE(ia.adet, 0) AS son_satis
        FROM ilaclar i
-       LEFT JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = ?
+       LEFT JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = ?1
+       LEFT JOIN satis sa ON sa.ilac_id = i.id
+       LEFT JOIN iade ia ON ia.ilac_id = i.id
        ORDER BY i.ad`
     )
-    .all(subeId, subeId, subeId)
+    .all(subeId, `-${ANALIZ_GUN} days`)
     .map((r) => {
       const gunluk = Math.max(0, r.son_satis) / ANALIZ_GUN;
       return {

@@ -373,6 +373,7 @@ db.exec(`
     tarih TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE INDEX IF NOT EXISTS idx_iadeler_satis ON iadeler (satis_id);
+  CREATE INDEX IF NOT EXISTS idx_iadeler_sube_tarih ON iadeler (sube_id, tarih);
 
   CREATE TABLE IF NOT EXISTS iade_kalemleri (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -750,6 +751,8 @@ db.exec(`
     skt TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_mal_kabul_kalemleri_ilac ON mal_kabul_kalemleri (ilac_id);
+  CREATE INDEX IF NOT EXISTS idx_mal_kabulleri_sube_tarih ON mal_kabulleri (sube_id, tarih);
+  CREATE INDEX IF NOT EXISTS idx_mal_kabul_kalemleri_kabul ON mal_kabul_kalemleri (mal_kabul_id);
 
   -- Bolunmus (karma) odemeli satislarin odeme kirilimi
   CREATE TABLE IF NOT EXISTS satis_odemeleri (
