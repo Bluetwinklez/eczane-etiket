@@ -1,7 +1,7 @@
 const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
 const { fiyatFarklari } = require('./fiyatListesi');
-const { db } = require('../db');
+const { db, baseDb, dbContext } = require('../db');
 const { bitisTahminleri } = require('./hatirlatmalar');
 const { acikFaturalar } = require('./tedarikciler');
 const { yaklasanDogumGunleri } = require('./musteriler');
@@ -9,6 +9,8 @@ const { raporBitisSayisi } = require('./takip');
 const { acikPlanlar } = require('../odemePlani');
 
 const router = express.Router();
+const onbellekler = new WeakMap();
+const TTL_MS = 60_000;
 
 // Kullanicinin rolune ve subesine gore dikkat gerektiren isleri tek listede toplar.
 // Her oge: kod, baslik, aciklama, sayi, seviye (danger/warn/info/ok), link (hash)
@@ -22,11 +24,15 @@ function bildirimOgeleri(user) {
   };
   const sayi = (sql, ...p) => db.prepare(sql).get(...p).c;
 
+  const skt = db.prepare(`SELECT COUNT(*) FILTER (WHERE skt < ?) AS gecmis,
+      COUNT(*) FILTER (WHERE skt >= ?) AS yakin
+    FROM ilac_partileri WHERE sube_id = ? AND miktar > 0 AND skt <= date(?, '+30 days')`)
+    .get(bugun, bugun, sube, bugun);
   ekle({
     kod: 'skt_gecmis',
     baslik: "SKT'si geçmiş parti",
     aciklama: 'Elde stoğu olan, son kullanma tarihi geçmiş partiler; imha veya iade edin',
-    sayi: sayi("SELECT COUNT(*) AS c FROM ilac_partileri WHERE sube_id = ? AND miktar > 0 AND skt < ?", sube, bugun),
+    sayi: skt.gecmis,
     seviye: 'danger',
     link: yonetici ? '#kalite' : '#stok'
   });
@@ -46,10 +52,7 @@ function bildirimOgeleri(user) {
     kod: 'skt_yakin',
     baslik: '30 gün içinde SKT',
     aciklama: 'Son kullanma tarihi yaklaşan partiler; önce bunları satın (FEFO)',
-    sayi: sayi(
-      "SELECT COUNT(*) AS c FROM ilac_partileri WHERE sube_id = ? AND miktar > 0 AND skt >= ? AND skt <= date(?, '+30 days')",
-      sube, bugun, bugun
-    ),
+    sayi: skt.yakin,
     seviye: 'warn',
     link: '#stok'
   });
@@ -310,7 +313,32 @@ function bildirimOgeleri(user) {
   return { toplam: ogeler.reduce((t, o) => t + o.sayi, 0), ogeler };
 }
 
-router.get('/', (req, res) => res.json(bildirimOgeleri(req.user)));
+function onbellekliBildirim(user, taze) {
+  const baglanti = dbContext.getStore() || baseDb;
+  if (baglanti.isTransaction) return bildirimOgeleri(user);
+
+  let sonuclar = onbellekler.get(baglanti);
+  if (!sonuclar) {
+    sonuclar = new Map();
+    onbellekler.set(baglanti, sonuclar);
+  }
+  const simdi = performance.now();
+  for (const [anahtar, kayit] of sonuclar) {
+    if (kayit.bitis <= simdi) sonuclar.delete(anahtar);
+  }
+  const anahtar = JSON.stringify([user.id, user.sube_id, user.rol]);
+  const kayit = sonuclar.get(anahtar);
+  if (kayit && !taze) return kayit.sonuc;
+
+  const sonuc = bildirimOgeleri(user);
+  sonuclar.set(anahtar, { sonuc, bitis: simdi + TTL_MS });
+  return sonuc;
+}
+
+router.get('/', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(onbellekliBildirim(req.user, req.query.taze === '1'));
+});
 
 module.exports = router;
 module.exports.bildirimOgeleri = bildirimOgeleri;

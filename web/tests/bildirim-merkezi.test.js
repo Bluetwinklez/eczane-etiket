@@ -34,23 +34,23 @@ test('istek geldi, devir notu, acik sayim ve gelen transfer sayilir; kasiyer yon
   await kasiyer.post('/api/istekler', { musteri_id: 1, ilac_id: ilac.id });
   assert.ok(!oge((await kasiyer.get('/api/bildirim-merkezi')).data, 'istek_geldi'));
   await admin.post(`/api/ilaclar/${ilac.id}/stok`, { tip: 'giris', adet: 1 });
-  assert.equal(oge((await kasiyer.get('/api/bildirim-merkezi')).data, 'istek_geldi').sayi, 1);
+  assert.equal(oge((await kasiyer.get('/api/bildirim-merkezi?taze=1')).data, 'istek_geldi').sayi, 1);
 
   await kasiyer.post('/api/vardiyalar/notlar', { metin: 'Kasa bozuk para azaldi' });
   await admin.post('/api/sayimlar', {});
-  const k = (await kasiyer.get('/api/bildirim-merkezi')).data;
+  const k = (await kasiyer.get('/api/bildirim-merkezi?taze=1')).data;
   assert.equal(oge(k, 'devir_notu').sayi, 1);
   assert.ok(!oge(k, 'sayim_acik'), 'kasiyer yonetici ogelerini gormez');
-  assert.equal(oge((await admin.get('/api/bildirim-merkezi')).data, 'sayim_acik').sayi, 1);
+  assert.equal(oge((await admin.get('/api/bildirim-merkezi?taze=1')).data, 'sayim_acik').sayi, 1);
 });
 
 test('dun satis yapilip kasa kapatilmadiysa uyarir', async () => {
   const s = (await kasiyer.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 1 }] })).data;
   db.prepare("UPDATE satislar SET tarih = datetime('now', '-1 day') WHERE id = ?").run(s.id);
-  assert.equal(oge((await kasiyer.get('/api/bildirim-merkezi')).data, 'kasa_acik').sayi, 1);
+  assert.equal(oge((await kasiyer.get('/api/bildirim-merkezi?taze=1')).data, 'kasa_acik').sayi, 1);
   const dun = require('../server/zaman').yerelGun(-1);
   await kasiyer.post('/api/kasa-kapanislari', { tarih: dun, nakit_sayilan: 0 });
-  assert.ok(!oge((await kasiyer.get('/api/bildirim-merkezi')).data, 'kasa_acik'));
+  assert.ok(!oge((await kasiyer.get('/api/bildirim-merkezi?taze=1')).data, 'kasa_acik'));
 });
 
 test('ITS takilan/reddedilen bildirim ve basarisiz Medula alimi zilde gorunur (yalnizca canli baglantida)', async () => {
@@ -67,14 +67,14 @@ test('ITS takilan/reddedilen bildirim ve basarisiz Medula alimi zilde gorunur (y
   db.prepare("INSERT INTO its_bildirimleri (sube_id, tip, gtin, seri_no, durum, deneme, gonderim) VALUES (1, 'deaktivasyon', '8699504010012', 'T4', 'reddedildi', 1, datetime('now', '-30 days'))").run();
   ayarYaz('kamu:medula-hata:1', JSON.stringify({ zaman: new Date().toISOString(), mesaj: 'Servise ulaşılamadı' }));
 
-  let r = (await admin.get('/api/bildirim-merkezi')).data;
+  let r = (await admin.get('/api/bildirim-merkezi?taze=1')).data;
   assert.equal(oge(r, 'its_takilan'), undefined, 'baglanti kapaliyken uyari yok');
   assert.equal(oge(r, 'medula_alinamadi'), undefined);
 
   its.ayarKaydet(1, { mod: 'canli', gln: '8680001000001' });
   medula.ayarKaydet(1, { mod: 'canli', eczane_kodu: '123', otomatik: true });
   try {
-    r = (await admin.get('/api/bildirim-merkezi')).data;
+    r = (await admin.get('/api/bildirim-merkezi?taze=1')).data;
     assert.equal(oge(r, 'its_takilan').sayi, 1);
     assert.equal(oge(r, 'its_takilan').seviye, 'danger');
     assert.equal(oge(r, 'its_reddedilen').sayi, 1, 'yalnizca son 7 gun');
