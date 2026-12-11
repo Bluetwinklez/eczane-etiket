@@ -5,6 +5,37 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.43]
+
+### Hız ve donma
+
+- Depo iadesi onay beklerken aynı düğmeye tekrar basmak ikinci bir onay penceresi açmaz. Vazgeçerseniz iadeyi yeniden başlatabilirsiniz.
+
+### Veri taşıma
+
+- Dosya sütunlarını eşleştirmek için kullandığınız düzeni kaydederken, adını panelin kendi penceresinde girebilirsiniz. Varsa önceki ad hazır gelir.
+
+### Ayarlar
+
+- Yapay zekâ sohbetini kullanmak için yöneticinin Ayarlar'dan Claude anahtarını girmesi gerekir. Bağlantı yoksa sohbet penceresinden komut paletini açabilirsiniz. Yapay zekâ penceresi gerçek Claude bağlantısıyla henüz denenmedi.
+
+### Görünüm
+
+- Silme onayları, bilgi mesajları ve metin girişleri programın kendi penceresinde açılır. Bu pencereleri klavyeyle kullanabilir, Esc ile kapatabilirsiniz. Dar ekranda hızlı satışın üzerindeki pencereye de ulaşabilirsiniz.
+
+### Etiket programı
+
+- Panelde kullanım etiketi satırları otomatik kopyalanamazsa, satırlar bir pencere içinde gösterilir. Buradan elle kopyalayıp masaüstüne aktarabilirsiniz.
+
+### Sistem ekranı
+
+- Yönetici, İşlem Kaydı ekranında yapay zekânın hangi işlemi yaptığını ve kimin onay verdiğini görebilir. Sohbet mesajları işlem kaydına yazılmaz.
+
+### Diğer
+
+- Panelin sağ altından yapay zekâ sohbetini açabilirsiniz. Yetkinize göre stok, fiyat, son kullanma tarihi, sipariş, alış faturası ve satış özeti bilgilerine bakar. Önerdiği sayfayı düğmeye basarak açabilirsiniz.
+- Sohbet, yetkinize göre fatura bilgisi, ürün fiyatı veya raf yeri değişikliği önerebilir, sipariş taslağı hazırlayabilir ve eczane içi görev ekleyebilir. Onay kartında neyin değişeceğini görürsünüz. Yalnızca onay verdiğiniz işlemler uygulanır. Hasta, müşteri, reçete ve veresiye kayıtlarına dokunmaz.
+
 ## [1.14.42]
 
 ### Hız ve donma
