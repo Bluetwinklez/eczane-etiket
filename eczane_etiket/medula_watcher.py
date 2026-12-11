@@ -220,12 +220,15 @@ class _MedulaHTTPHandler(http.server.BaseHTTPRequestHandler):
             return self.send_error(413)
         post_data = self.rfile.read(content_length).decode("utf-8", errors="ignore")
 
-        # Gelen veri JSON ise içindeki metni veya ham metni al
+        # Gelen veri JSON ise içindeki text/body alanını al; boş gönderilmişse ham JSON'a düşme
         raw_text = post_data
         try:
             parsed_json = json.loads(post_data)
             if isinstance(parsed_json, dict):
-                raw_text = parsed_json.get("text") or parsed_json.get("body") or post_data
+                if "text" in parsed_json:
+                    raw_text = parsed_json["text"]
+                elif "body" in parsed_json:
+                    raw_text = parsed_json["body"]
         except Exception:
             pass
 
