@@ -41,6 +41,29 @@ test('AY3 ayar araması Türkçe süzer ve hafif kip klavyeyle uygulanır', asyn
   expect(await page.locator('html').getAttribute('data-hafif')).toBeNull();
 });
 
+test('ayar bölümlerinin tamamında klavyeyle açılan kullanım rehberi vardır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(eczam.base + '/#sistem');
+  const bolumler = page.getByRole('navigation', { name: 'Ayar bölümleri' }).getByRole('link');
+  await expect(bolumler).toHaveCount(9);
+  for (const link of await bolumler.all()) {
+    await link.press('Enter');
+    const section = page.locator(await link.getAttribute('href'));
+    await expect(section.getByRole('heading', { level: 2 })).toBeFocused();
+    const rehber = section.locator('details.ayar-rehber');
+    await expect(rehber).not.toHaveAttribute('open', '');
+    await rehber.locator('summary').press('Enter');
+    await expect(rehber.locator('ol')).toBeVisible();
+    expect(await rehber.locator('li').count()).toBeGreaterThanOrEqual(3);
+    await rehber.locator('summary').press('Space');
+    await expect(rehber.locator('ol')).toBeHidden();
+  }
+  await page.getByRole('searchbox', { name: 'Ayarlarda ara' }).fill('Hafif kip');
+  await expect(page.locator('#hafif-kart')).toBeVisible();
+  await expect(page.locator('#ayar-grup-gorunum .ayar-rehber')).toBeHidden();
+});
+
 test('AY3 JSON içe aktarma önce ve sonra değerlerini gösterir, onaydan sonra uygular', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#sistem');

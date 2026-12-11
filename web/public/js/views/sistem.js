@@ -10,25 +10,70 @@
   }
 
   const AYAR_GRUPLARI = [
-    ['eczane', 'Eczane', ['isletme-kart']],
-    ['kullanicilar', 'Kullanıcılar', ['kullanicilar-kart']],
-    ['etiket', 'Yazıcı ve Etiket', ['etiket-kart']],
-    ['yedek', 'Yedek', ['yedek-kart', 'yedek-saglik']],
-    ['gorunum', 'Görünüm', ['gorunum-kart', 'hafif-kart']],
-    ['bildirimler', 'Bildirimler', ['gs-kart', 'aylik-rapor-kart', 'bildirim-varsayilan']],
-    ['baglantilar', 'Bağlantılar', ['kamu-kart', 'okc-kart', 'sms-kart', 'ai-kart', 'fatura-klasoru']],
-    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart']],
-    ['sistem', 'Sistem', ['sistem-ozet', 'sunucu-kart', 'hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'tablo-kart']]
+    ['eczane', 'Eczane', ['isletme-kart'], [
+      'İşletme ayarlarını açın. Kasiyerin uygulayabileceği en yüksek sepet indirimini yüzde olarak girip kaydedin.',
+      'Kör kasa kapanışını açarsanız kasiyer, sayımı tamamlamadan sistemin beklediği tutarı göremez.',
+      'Dövizle tahsilat alıyorsanız kullanacağınız kurları girin veya TCMB’den alın. Kasada kullanmadan önce gösterilen kuru kontrol edin.'
+    ]],
+    ['kullanicilar', 'Kullanıcılar', ['kullanicilar-kart'], [
+      'Kullanıcıları açın. Her çalışan için ayrı bir hesap kullanın.',
+      'Çalışanın yapacağı işe uygun rolü ve çalıştığı şubeyi seçin. Örneğin, yalnız kasada çalışan personel için Kasiyer rolünü seçin.',
+      'Kaydettikten sonra hesapla giriş yapıp gerekli menülerin göründüğünü kontrol edin. Artık kullanılmayan hesapları pasife alın.'
+    ]],
+    ['etiket', 'Yazıcı ve Etiket', ['etiket-kart'], [
+      'Raf etiketlerini açın ve yazıcıda takılı etikete uygun ölçüyü seçin.',
+      'Bir ürün ekleyin. Önizlemede ürün adını, fiyatını ve barkodu kontrol edin.',
+      'Önce tek etiket basın. Yazdırma penceresinde doğru yazıcıyı ve kâğıt ölçüsünü seçin. Kenarlar kesilmiyorsa toplu baskıya geçin.'
+    ]],
+    ['yedek', 'Yedek', ['yedek-kart', 'yedek-saglik'], [
+      'Yedekleme ekranında belge ve görsellerin yedeğe dahil edilip edilmediğini kontrol edin.',
+      'Şimdi yedek al düğmesiyle bir kopya oluşturun. Son yedek tarihini kontrol edin ve kopyayı güvenli bir yerde saklayın.',
+      'Yedek Sağlığı bölümünde Şimdi test et düğmesiyle son yedeğin okunabildiğini sınayın. Gerçek geri yüklemeden önce mevcut verinin ayrıca yedeğini alın.'
+    ]],
+    ['gorunum', 'Görünüm', ['gorunum-kart', 'hafif-kart'], [
+      'Görünüm ayarlarını açın. Tema, yazı boyutu ve menü tercihlerini bu tarayıcı için seçin.',
+      'Ekran yavaş tepki veriyorsa Hafif kip düğmesini deneyin. Görsel efektler hemen azalır.',
+      'Tercihlerinizi baştan yapmak için Görünümü varsayılana döndür düğmesini kullanın. Onay vermeden önce sıfırlamayı kontrol edin.'
+    ]],
+    ['bildirimler', 'Bildirimler', ['gs-kart', 'aylik-rapor-kart', 'bildirim-varsayilan'], [
+      'Gün sonu özeti için alıcı adreslerini ve gönderim saatini girin. Birden çok adresi virgülle ayırın.',
+      'Bugünün özetini göster düğmesiyle içeriği inceleyin. Otomatik gönderimi açmadan önce e-posta bağlantısının yapılandırıldığını kontrol edin.',
+      'Bu şubenin aylık raporunu kendi kartından ayrı ayarlayın. Bildirimleri varsayılana döndür seçeneği günlük özet ve aylık rapor e-posta ayarlarını sıfırlar.'
+    ]],
+    ['baglantilar', 'Bağlantılar', ['kamu-kart', 'okc-kart', 'sms-kart', 'ai-kart', 'fatura-klasoru'], [
+      'Medula ve İTS ayarlarında doğru şubeyi ve çalışma modunu seçin. Deneme sonucunu canlı bağlantı doğrulaması olarak kullanmayın.',
+      'ÖKC kartında cihaz bağlantısını kontrol edin. Canlı fiş işlemi öncesinde cihaz ve kurulum yetkilisiyle doğrulayın.',
+      'SMS sağlayıcısı sunucudan ayarlanır. Bağlantıyı kontrol etmek için Test SMS düğmesini, gönderim izni olan bir test numarasıyla kullanın.',
+      'Yapay zekâ kartında bağlantı durumuna bakın. Anahtarı sunucu ortamında ayarlayın ve başkalarıyla paylaşmayın.',
+      'Fatura klasörü kullanacaksanız sunucunun okuyabileceği klasörü seçin. Önce bir örnek fatura ile kontrol edin.'
+    ]],
+    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart'], [
+      'HTTPS kartında bağlantı durumunu inceleyin. Yönlendirmeyi değiştirmeden önce kullandığınız bilgisayar ve telefonun güvenli adrese eriştiğini kontrol edin.',
+      'Yöneticiler için iki adımlı girişi zorunlu yapmadan önce doğrulama uygulamalarının ve kurtarma kodlarının hazır olduğunu doğrulayın.',
+      'KVKK saklama alanını eczanenizin kayıt saklama planıyla karşılaştırın. Süreyi kısaltmadan önce hangi kayıtların etkileneceğini kontrol edin.',
+      'Ortak bilgisayarda boşta ekran kilidi süresini seçin. Ayar bu tarayıcıya uygulanır.'
+    ]],
+    ['sistem', 'Sistem', ['sistem-ozet', 'sunucu-kart', 'hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'tablo-kart'], [
+      'Önce sürümü, sunucu saatini, son yedek tarihini ve kayıt sayılarını kontrol edin.',
+      'Yavaşlama varsa Hız testini başlat düğmesini kullanın. Yavaş istekler kartıyla hangi işlemin beklettiğine bakın.',
+      'Ayarları taşımak için JSON dosyasını dışa aktarın. İçe aktarırken önce ve sonra değerlerini inceleyip yalnızca beklediğiniz değişiklikleri onaylayın.',
+      'Son değişiklikler bölümünden bu şubenin yakın tarihli sunucu ayarlarını ve kimin değiştirdiğini kontrol edin.'
+    ]]
   ];
 
   function ayarGruplariniKur(container) {
     const alan = container.querySelector('#ayar-gruplari');
     const nav = container.querySelector('#ayar-atlama');
-    for (const [id, baslik, kartlar] of AYAR_GRUPLARI) {
+    const gruplar = AYAR_GRUPLARI.map(([id, baslik, kartIdleri, adimlar]) => {
       const bolum = document.createElement('section');
       bolum.id = `ayar-grup-${id}`;
-      bolum.innerHTML = `<h2 tabindex="-1">${baslik}</h2>`;
-      kartlar.forEach((kart) => bolum.append(container.querySelector(`#${kart}`)));
+      bolum.innerHTML = `<h2 tabindex="-1">${UI.esc(baslik)}</h2>
+        <details class="card ayar-rehber"><summary>Nasıl kullanılır?</summary>
+          <ol>${adimlar.map((adim) => `<li>${UI.esc(adim)}</li>`).join('')}</ol>
+        </details>`;
+      const rehber = bolum.querySelector('.ayar-rehber');
+      const kartlar = kartIdleri.map((kart) => container.querySelector(`#${kart}`));
+      bolum.append(...kartlar);
       alan.append(bolum);
       const link = document.createElement('a');
       link.className = 'hap-link';
@@ -40,7 +85,8 @@
         bolum.scrollIntoView({ block: 'start' });
       });
       nav.append(link);
-    }
+      return { baslik, bolum, rehber, kartlar, link };
+    });
 
     const arama = container.querySelector('#ayar-arama');
     const bos = container.querySelector('#ayar-sonuc-yok');
@@ -48,10 +94,9 @@
       const sorgu = aramaKatla(arama.value);
       const kelimeler = sorgu ? sorgu.split(' ') : [];
       let bulunan = 0;
-      for (const bolum of alan.children) {
+      for (const { baslik, bolum, rehber, kartlar, link } of gruplar) {
         let eslesen = 0;
-        const baslik = bolum.firstElementChild.textContent;
-        for (const kart of Array.from(bolum.children).slice(1)) {
+        for (const kart of kartlar) {
           const metinler = [...kart.querySelectorAll('h3, label, [data-ayar-aciklama]')].map((oge) => oge.textContent);
           const metin = aramaKatla([baslik, kart.dataset.ayarSozcukleri || '', ...metinler].join(' '));
           const eslesme = kelimeler.every((kelime) => metin.includes(kelime));
@@ -60,7 +105,8 @@
           if (eslesme && !kart.hidden) eslesen++;
         }
         bolum.hidden = eslesen === 0;
-        nav.querySelector(`[href="#${bolum.id}"]`).hidden = bolum.hidden;
+        link.hidden = bolum.hidden;
+        rehber.hidden = Boolean(sorgu);
         bulunan += eslesen;
       }
       bos.hidden = bulunan !== 0;
@@ -73,8 +119,8 @@
       suz();
     });
     const gozlemci = new MutationObserver(suz);
-    for (const bolum of alan.children) {
-      for (const kart of Array.from(bolum.children).slice(1)) {
+    for (const { kartlar } of gruplar) {
+      for (const kart of kartlar) {
         gozlemci.observe(kart, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
       }
     }
