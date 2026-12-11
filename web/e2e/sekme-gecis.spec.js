@@ -1,4 +1,4 @@
-/* global NAV, menuIcinRolUygunMu, location, document */
+/* global NAV, menuIcinRolUygunMu, aktifSayfa, location, document */
 const { readFileSync } = require('node:fs');
 const { dirname, join } = require('node:path');
 const { test, expect, girisYap } = require('./yardimcilar');
@@ -489,28 +489,55 @@ test('açık formdan menüye geçilir ve sorgulu dönüş taslağı silmez', asy
 });
 
 test('altı saklı taslak doluyken yedinci taslak kaybolmaz ve takas yapılır', async ({ page, eczam }) => {
-  await page.route('**/api/sistem/guncelleme', (route) => route.fulfill({ json: { durum: 'guncel' } }));
+  const guncelleme = Promise.withResolvers();
+  await page.route('**/api/sistem/guncelleme', async (route) => {
+    await guncelleme.promise;
+    await route.fulfill({ json: { durum: 'guncel' } });
+  });
   await ac(page, eczam, 'ilaclar');
-  const rotalar = ['ilaclar', 'satis', 'veresiye', 'musteriler', 'tedarikciler', 'etiketler', 'destek'];
-  const destekTaslagi = icerik(page).locator('#ds-anlat');
-  for (const rota of rotalar) {
-    if (rota !== rotalar[0]) await git(page, rota);
-    const alan = rota === 'destek' ? destekTaslagi : icerik(page).locator(metin).first();
-    await alan.fill('S1 ' + rota);
-  }
+  const taslakAlanlari = {
+    ilaclar: '#ilac-ara', satis: '#pos-arama', veresiye: '#veresiye-ara',
+    musteriler: '#musteri-ara', tedarikciler: '#tedarikci-ara', etiketler: '#et-ara', destek: '#ds-anlat'
+  };
+  const taslakAlani = (rota) => icerik(page).locator(taslakAlanlari[rota]);
   const sakli = page.locator('#sakli-sayfalar > [data-sakli-sayfa]');
+  let onceki;
+  for (const rota of Object.keys(taslakAlanlari)) {
+    if (onceki) {
+      await git(page, rota);
+      await expect(sakli.and(page.locator(`[data-sakli-sayfa="${onceki}"]`))).toHaveCount(1);
+    }
+    const alan = taslakAlani(rota);
+    await expect(alan).toBeVisible();
+    if (rota !== 'destek') {
+      await page.waitForFunction((hedef) => aktifSayfa?.key === hedef && aktifSayfa.mesgul === 0, rota);
+    }
+    await alan.fill('S1 ' + rota);
+    await expect(alan).toHaveValue('S1 ' + rota);
+    onceki = rota;
+  }
   await expect(sakli).toHaveCount(6);
-  await page.evaluate(() => { location.hash = 'anasayfa'; });
+  // Görünüm tamamlanırken hash'i değiştir; hashchange henüz işlenmemiş olsun.
+  await page.evaluate(() => {
+    const gozcu = new globalThis.MutationObserver(() => {
+      gozcu.disconnect();
+      location.hash = 'anasayfa';
+    });
+    gozcu.observe(document.getElementById('ds-surum'), { childList: true });
+  });
+  guncelleme.resolve();
   await expect(page.locator('#toast-wrap')).toContainText('Altı sayfada yarım iş');
   await expect(page).toHaveURL(/#destek$/);
-  await expect(destekTaslagi).toHaveValue('S1 destek');
-  await expect(icerik(page).locator('#ds-rapor')).toHaveValue(/ECZAM HATA RAPORU/);
-  await git(page, rotalar[0]);
-  await expect(icerik(page).locator(metin).first()).toHaveValue('S1 ilaclar');
+  await expect(taslakAlani('destek')).toHaveValue('S1 destek');
+  const destekRaporu = icerik(page).locator('#ds-rapor');
+  await expect(destekRaporu).toHaveValue(/ECZAM HATA RAPORU/);
+  await expect(destekRaporu).toHaveValue(/S1 destek/);
+  await git(page, 'ilaclar');
+  await expect(taslakAlani('ilaclar')).toHaveValue('S1 ilaclar');
   await expect(page.locator('#sakli-sayfalar > [data-sakli-sayfa=destek]')).toHaveCount(1);
   await expect(sakli).toHaveCount(6);
   await git(page, 'destek');
-  await expect(destekTaslagi).toHaveValue('S1 destek');
+  await expect(taslakAlani('destek')).toHaveValue('S1 destek');
   await expect(sakli).toHaveCount(6);
 });
 

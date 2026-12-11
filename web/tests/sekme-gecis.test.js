@@ -103,7 +103,7 @@ function rotaOrtami(devam, hash, view) {
   });
 }
 
-test('geçiş işlenmeden biten görünüm yeni hedefi geri dönüş adresi olarak kaydetmez', async () => {
+test('dolu taslak listesinden dönülürken temizlenen sorgu ve yeni hedef adrese yazılmaz', async () => {
   const sonuc = await rotaOrtami(`
     (async () => {
       await rotayiRenderEt();
@@ -114,21 +114,10 @@ test('geçiş işlenmeden biten görünüm yeni hedefi geri dönüş adresi olar
       await rotayiRenderEt();
       return location.hash;
     })();
-  `, '#faturalar', async (location) => {
+  `, '#faturalar?durum=hata', async (location, history) => {
+    history.replaceState(null, '', '#faturalar');
     await Promise.resolve();
     location.hash = '#anasayfa';
-  });
-  assert.equal(sonuc, '#faturalar');
-});
-
-test('görünümün eşzamanlı temizlediği sorgu geri dönüş adresinden de kaldırılır', async () => {
-  const sonuc = await rotaOrtami(`
-    (async () => {
-      await rotayiRenderEt();
-      return aktifSayfa.adres;
-    })();
-  `, '#faturalar?durum=hata', async (_location, history) => {
-    history.replaceState(null, '', '#faturalar');
   });
   assert.equal(sonuc, '#faturalar');
 });
