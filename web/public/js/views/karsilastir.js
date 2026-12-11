@@ -52,25 +52,32 @@
       };
 
       let zaman;
-      document.getElementById('kr-ara').addEventListener('input', (e) => {
+      const ara = container.querySelector('#kr-ara');
+      const kutu = container.querySelector('#kr-oneriler');
+      ara.addEventListener('input', () => {
         clearTimeout(zaman);
+        const q = ara.value.trim();
+        kutu.hidden = true;
+        if (q.length < 2) return;
         zaman = setTimeout(async () => {
-          const q = e.target.value.trim();
-          const kutu = document.getElementById('kr-oneriler');
-          if (q.length < 2) return (kutu.hidden = true);
-          const { satirlar: l } = await Api.get('/api/ilaclar/ara?' + new URLSearchParams({ q, limit: 8 }));
-          kutu.hidden = false;
-          kutu.innerHTML = l.length
-            ? l.map((x) => `<div class="satir" data-ekle="${x.id}" style="cursor:pointer;padding:6px 2px">${UI.esc(x.ad)} <small style="color:var(--text-muted)">${UI.tl(x.satis_fiyati)} · stok ${x.stok}</small></div>`).join('')
-            : '<p class="form-ipucu">Sonuç yok</p>';
+          try {
+            const { satirlar } = await Api.get('/api/ilaclar/ara?' + new URLSearchParams({ q, limit: 8 }));
+            if (!kutu.isConnected || ara.value.trim() !== q) return;
+            kutu.innerHTML = satirlar.length
+              ? satirlar.map((x) => `<div class="satir" data-ekle="${x.id}" style="cursor:pointer;padding:6px 2px">${UI.esc(x.ad)} <small style="color:var(--text-muted)">${UI.tl(x.satis_fiyati)} · stok ${x.stok}</small></div>`).join('')
+              : '<p class="form-ipucu">Sonuç yok</p>';
+            kutu.hidden = false;
+          } catch (err) {
+            if (kutu.isConnected && ara.value.trim() === q) UI.toast(err.message, 'error');
+          }
         }, 250);
       });
       container.addEventListener('click', (e) => {
         const ekle = e.target.closest('[data-ekle]');
         if (ekle) {
           EczamSecim.karsilastirmayaEkle([ekle.dataset.ekle]);
-          document.getElementById('kr-oneriler').hidden = true;
-          document.getElementById('kr-ara').value = '';
+          kutu.hidden = true;
+          ara.value = '';
           return ciz();
         }
         const cikar = e.target.closest('[data-cikar]');

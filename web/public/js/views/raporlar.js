@@ -309,6 +309,7 @@
     if (sayfa) {
       param.set('limit', '100');
       param.set('offset', sayfa.offset);
+      param.set('surum', sayfa.surum);
       param.set('q', sayfa.q);
       param.set('sirala', sayfa.sira);
     }
@@ -331,7 +332,8 @@
           )
           .join('')
       : `<tr><td colspan="${tanim.kolonlar.length}" class="empty-state">${WebDil.t("Kayıt bulunamadı")}</td></tr>`;
-    if (!sayfa?.offset) tbody.innerHTML = html;
+    const offset = veri.yenilendi ? 0 : sayfa?.offset;
+    if (!offset) tbody.innerHTML = html;
     else if (rows.length) tbody.insertAdjacentHTML('beforeend', html);
     const cikti = new URLSearchParams(sorgu);
 
@@ -339,7 +341,7 @@
     container.querySelector('#rapor-csv').href = `/api/raporlar/${tip}?${cikti}`;
     cikti.set('format', 'pdf');
     container.querySelector('#rapor-pdf').href = `/api/raporlar/${tip}?${cikti}`;
-    return sayfa ? { offset: sayfa.offset + rows.length, toplam: veri.toplam, devam: Boolean(rows.length) } : null;
+    return sayfa ? { offset: offset + rows.length, surum: veri.surum, toplam: veri.toplam, devam: Boolean(rows.length) } : null;
   }
 
   function filtreAlanlariCiz(container, tip) {
@@ -415,6 +417,7 @@
       const sirala = container.querySelector('#abc-sirala');
       const daha = container.querySelector('#abc-devam');
       let offset = 0;
+      let surum = '';
       let filtreler;
       let istek = 0;
       let zaman;
@@ -426,11 +429,12 @@
         const oncekiDurum = daha.disabled;
         daha.disabled = true;
         if (!devam) filtreler = queryOlustur(container);
-        const sayfa = abc ? { offset: devam ? offset : 0, q: ara.value, sira: sirala.value, filtreler } : null;
+        const sayfa = abc ? { offset: devam ? offset : 0, surum: devam ? surum : '', q: ara.value, sira: sirala.value, filtreler } : null;
         try {
           const sonuc = await SayfaIsleri.izle(container, () => raporGoster(container, tip, sayfa, () => no === istek));
           if (!sonuc || no !== istek) return;
           offset = sonuc.offset;
+          surum = sonuc.surum;
           daha.disabled = !sonuc.devam || offset >= sonuc.toplam;
           container.querySelector('#abc-toplam').textContent = `${offset} / ${sonuc.toplam}`;
         } catch (err) {

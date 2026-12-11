@@ -7,7 +7,7 @@ const { requireRole } = require('../auth');
 const { bildirimGonder } = require('../bildirim');
 const { sendCsv } = require('../export');
 const { etkilesimleriBul, alerjiKontrol } = require('../etkilesim');
-const { sayfaIstendi, sayfaSinirlari, aramaMetni, diziSayfasi, sirala } = require('../sayfalama');
+const { sayfaIstendi, sayfaSinirlari, tutarliSayfa, sayfaBilgisi, aramaMetni, diziSayfasi, sirala } = require('../sayfalama');
 
 function limitOku(deger) {
   if (deger === undefined || deger === null || deger === '') return null;
@@ -29,6 +29,7 @@ router.get('/', (req, res) => {
   const q = String(req.query.q || '').trim();
   const zarflanmis = req.query.sayfali === '1';
   const sayfali = zarflanmis || sayfaIstendi(req.query);
+  const secici = sayfali && req.query.secici === '1';
   const kosullar = [];
   const params = [];
   if (q) {
@@ -50,23 +51,35 @@ router.get('/', (req, res) => {
     kosullar.push('m.id IN (SELECT value FROM json_each(?))');
     params.push(JSON.stringify(seg.map((m) => m.id)));
   }
+  if (secici && typeof req.query.haric_grup === 'string') {
+    const grup = Number(req.query.haric_grup);
+    if (Number.isSafeInteger(grup) && grup > 0) {
+      kosullar.push('m.grup_id IS NOT ?');
+      params.push(grup);
+    }
+  }
   const where = kosullar.length ? 'WHERE ' + kosullar.join(' AND ') : '';
-  const toplam = zarflanmis ? db.prepare(`SELECT COUNT(*) AS n FROM musteriler m ${where}`).get(...params).n : null;
-  if (sayfali) {
-    const { limit, offset } = sayfaSinirlari(req.query);
-    params.push(limit, offset);
-  }
-  const bitir = (satirlar) => res.json(zarflanmis ? { satirlar, toplam } : satirlar);
-  if (sayfali && req.query.secici === '1') {
-    return bitir(db.prepare(`SELECT m.id, m.ad_soyad, m.telefon FROM musteriler m ${where}
-      ORDER BY m.ad_soyad, m.id LIMIT ? OFFSET ?`).all(...params));
-  }
-  const siralar = { ad_ters: 'm.ad_soyad DESC', puan: 'puan DESC, m.ad_soyad' };
-  const sira = typeof req.query.sirala === 'string' && Object.hasOwn(siralar, req.query.sirala)
+  const puan = 'COALESCE((SELECT SUM(puan) FROM puan_hareketleri p WHERE p.musteri_id = m.id), 0)';
+  const siralar = { ad_ters: 'm.ad_soyad DESC', puan: `${puan} DESC, m.ad_soyad` };
+  const sira = !secici && typeof req.query.sirala === 'string' && Object.hasOwn(siralar, req.query.sirala)
     ? siralar[req.query.sirala] : 'm.ad_soyad';
+  const kaynak = `FROM musteriler m ${where}`;
+  const sirali = `${kaynak} ORDER BY ${sira}, m.id`;
+  let idler;
+  const sayfa = zarflanmis ? tutarliSayfa(req.query, () => {
+    idler = db.prepare(`SELECT m.id ${sirali}`).all(...params).map((m) => m.id);
+    return idler;
+  }) : sayfaSinirlari(req.query);
+  const toplam = zarflanmis ? idler?.length ?? db.prepare(`SELECT COUNT(*) AS n ${kaynak}`).get(...params).n : null;
+  if (sayfali) {
+    params.push(sayfa.limit, sayfa.offset);
+  }
+  const bitir = (satirlar) => res.json(zarflanmis ? { satirlar, toplam, ...sayfaBilgisi(sayfa) } : satirlar);
+  if (secici) {
+    return bitir(db.prepare(`SELECT m.id, m.ad_soyad, m.telefon ${sirali} LIMIT ? OFFSET ?`).all(...params));
+  }
   const rows = db.prepare(`
-    SELECT m.*, COALESCE((SELECT SUM(puan) FROM puan_hareketleri p WHERE p.musteri_id = m.id), 0) AS puan
-    FROM musteriler m ${where} ORDER BY ${sira}, m.id ${sayfali ? 'LIMIT ? OFFSET ?' : ''}
+    SELECT m.*, ${puan} AS puan ${sirali} ${sayfali ? 'LIMIT ? OFFSET ?' : ''}
   `).all(...params).map((m) => tcGizle(req, m));
   if (!sayfali || req.query.segmentler !== '1' || !rows.length) return bitir(rows);
 
@@ -143,8 +156,9 @@ router.get('/segmentler', (req, res) => {
   const uyan = liste.filter((m) => (!q || m.ad_soyad.toLocaleLowerCase('tr-TR').includes(q) || m.telefon?.includes(q)) &&
     (!req.query.segment || m.segment === req.query.segment));
   if (req.query.sirala === 'ad' || req.query.sirala === 'ad_ters') sirala(uyan, 'ad_soyad', req.query.sirala === 'ad' ? 1 : -1);
-  const { satirlar, toplam } = diziSayfasi(uyan, sayfaSinirlari(req.query));
-  res.json({ ozet, musteriler: satirlar, toplam });
+  const sayfa = tutarliSayfa(req.query, () => uyan.map((m) => m.id));
+  const { satirlar, toplam } = diziSayfasi(uyan, sayfa);
+  res.json({ ozet, musteriler: satirlar, toplam, ...sayfaBilgisi(sayfa) });
 });
 
 // Onumuzdeki N gun icinde dogum gunu olan musteriler (yil sonu gecisi dahil)

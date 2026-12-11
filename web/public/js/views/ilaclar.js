@@ -415,6 +415,7 @@
 
       let istek = 0;
       let offset = 0;
+      let surum = '';
       const daha = container.querySelector('#ilac-sonra');
       const yenile = async (q, devam = false) => {
         const numara = ++istek;
@@ -430,7 +431,7 @@
           }
         }
         if (numara !== istek || !daha.isConnected) return;
-        const params = new URLSearchParams({ limit: '100', offset: baslangic, sirala: container.querySelector('#ilac-sirala').value });
+        const params = new URLSearchParams({ limit: '100', offset: baslangic, surum: devam ? surum : '', sirala: container.querySelector('#ilac-sirala').value });
         if (q) params.set('q', q);
         const tip = document.getElementById('ilac-tip-filtre').value;
         if (tip) params.set('urun_tipi', tip);
@@ -443,7 +444,9 @@
         }
         if (numara !== istek || !daha.isConnected) return;
         const { satirlar, toplam } = veri;
-        offset = baslangic + satirlar.length;
+        devam = devam && !veri.yenilendi;
+        surum = veri.surum;
+        offset = (devam ? baslangic : 0) + satirlar.length;
         mevcutListe = devam ? mevcutListe.concat(satirlar) : satirlar;
         daha.disabled = offset >= toplam || !satirlar.length;
         container.querySelector('#ilac-sayfa').textContent = `${offset} / ${toplam}`;

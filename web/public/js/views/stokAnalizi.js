@@ -124,7 +124,7 @@
     const sekme = durum.sekme;
     const params = new URLSearchParams({
       gun: durum.gun, sekme, q: durum.aramalar[sekme], sirala: durum.siralar[sekme],
-      suzgec: durum.suzgec, limit: 100, offset: baslangic
+      suzgec: durum.suzgec, limit: 100, offset: baslangic, surum: devam ? d.surum : ''
     });
     const daha = kok.querySelector('#sa-devam');
     daha.disabled = true;
@@ -133,13 +133,14 @@
     try {
       const gelen = await Api.get('/api/stok-analizi?' + params);
       if (no !== yuklemeNo || !icerik.isConnected) return;
+      devam = devam && !gelen.yenilendi;
       if (devam) {
         for (const alan of ['urunler', 'skt', 'kategoriler', 'tedarikciler']) {
           if (gelen[alan]) gelen[alan] = d[alan].concat(gelen[alan]);
         }
       }
       d = gelen;
-      durum.offset = baslangic + 100;
+      durum.offset = (devam ? baslangic : 0) + 100;
       ciz(kok);
     } catch (err) {
       if (no !== yuklemeNo || !icerik.isConnected) return;
@@ -191,7 +192,7 @@
       function sekmeyeGec(sekme) {
         durum.sekme = sekme;
         ara.value = durum.aramalar[sekme];
-        ara.placeholder = sekme === 'urun' ? 'Ürün ya da barkod ara' : sekme === 'skt' ? 'Ürün ya da parti ara' : 'Kategori ya da tedarikçi ara';
+        ara.placeholder = sekme === 'urun' ? 'Ürün ya da barkod ara' : sekme === 'skt' ? 'Ürün, barkod ya da parti ara' : 'Kategori ya da tedarikçi ara';
         sirala.hidden = sekme === 'urun';
         sirala.value = durum.siralar[sekme];
         yenile();

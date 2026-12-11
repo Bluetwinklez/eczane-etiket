@@ -1,8 +1,8 @@
 const { yerelGun, gecerliGun } = require('../zaman');
 const express = require('express');
-const { db } = require('../db');
+const { db, ayarOku } = require('../db');
 const { katalogSayfasi } = require('../katalog');
-const { sayfaIstendi, sayfaSinirlari, aramaMetni } = require('../sayfalama');
+const { tutarliSayfa, sayfaBilgisi, aramaMetni } = require('../sayfalama');
 const { sqlTurkceKucuk } = require('../aramaMetni');
 const { sendCsv } = require('../export');
 const { requireRole } = require('../auth');
@@ -77,7 +77,7 @@ function ilacWithStok(subeId) {
 
 router.get('/', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  if (req.query.sayfali === '1') return res.json(katalogSayfasi(subeId, req.query, req.user.rol));
+  if (req.query.sayfali === '1') return res.json(katalogYaniti(req, subeId));
   if (['q', 'limit', 'offset', 'sirala', 'filtre', 'hizli'].some(alan => req.query[alan] !== undefined)) {
     const sonuc = katalogSayfasi(subeId, req.query, req.user.rol, req.query.limit !== undefined);
     if (sonuc.toplam !== null) res.set('X-Toplam', String(sonuc.toplam));
@@ -93,9 +93,23 @@ router.get('/', (req, res) => {
   res.json(rows);
 });
 
-router.get('/ara', (req, res) => {
-  res.json(katalogSayfasi(resolveSubeId(req, req.query.sube_id), req.query, req.user.rol));
-});
+function katalogKimligi(subeId) {
+  const { sira } = db.prepare('SELECT MAX(sira) AS sira FROM katalog_degisiklikleri').get();
+  return [ayarOku('katalog_seri'), sira, subeId];
+}
+
+function katalogYaniti(req, subeId) {
+  const sayfa = tutarliSayfa(req.query, () => {
+    const kimlik = katalogKimligi(subeId);
+    if (req.query.filtre === 'skt' || req.query.sirala === 'skt') {
+      kimlik.push(yerelGun(), db.prepare('SELECT id, ilac_id, sube_id, skt, miktar FROM ilac_partileri WHERE miktar > 0 ORDER BY id').all());
+    }
+    return kimlik;
+  });
+  return { ...katalogSayfasi(subeId, { ...req.query, ...sayfa }, req.user.rol), ...sayfaBilgisi(sayfa) };
+}
+
+router.get('/ara', (req, res) => res.json(katalogYaniti(req, resolveSubeId(req, req.query.sube_id))));
 
 function katalogOzeti(sube, sktOrnek = false) {
   const stok = sube
@@ -217,10 +231,8 @@ function sktDurumu(row, bugun) {
 
 router.get('/uyarilar', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  if (sayfaIstendi(req.query)) {
-    const { limit, offset } = sayfaSinirlari(req.query);
+  if (req.query.limit !== undefined) {
     const { q, sirala } = req.query;
-    const kritik = katalogSayfasi(subeId, { limit, offset, q, sirala, filtre: 'kritik' }, req.user.rol);
     const { kaynak, params, bugun } = sktUyariSorgusu(subeId);
     const aranan = aramaMetni(req.query);
     const where = kaynak + (aranan ? ' AND instr(i.arama_metni, ?) > 0' : '');
@@ -229,10 +241,17 @@ router.get('/uyarilar', (req, res) => {
     const order = typeof sirala === 'string' && Object.hasOwn(siralar, sirala)
       ? ' ORDER BY ' + siralar[sirala] + ', p.skt, p.id'
       : SKT_UYARI_SIRASI;
+    const sayfa = tutarliSayfa(req.query, () => [katalogKimligi(subeId),
+      db.prepare('SELECT p.id ' + where + order).all(...params).map((p) => p.id)], {
+      limit: Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 100)),
+      offset: Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number.parseInt(req.query.offset, 10) || 0))
+    });
+    const { limit, offset } = sayfa;
+    const kritik = katalogSayfasi(subeId, { limit, offset, q, sirala, filtre: 'kritik' }, req.user.rol);
     const { n } = db.prepare('SELECT COUNT(*) AS n ' + where).get(...params);
     const skt = db.prepare(SKT_UYARI_ALANLARI + where + order + ' LIMIT ? OFFSET ?')
       .all(...params, limit, offset).map((r) => sktDurumu(r, bugun));
-    return res.json({ kritik_stok: kritik.satirlar, skt_yaklasan: skt, toplam: { kritik_stok: kritik.toplam, skt_yaklasan: n } });
+    return res.json({ kritik_stok: kritik.satirlar, skt_yaklasan: skt, toplam: { kritik_stok: kritik.toplam, skt_yaklasan: n }, ...sayfaBilgisi(sayfa) });
   }
 
   const kritikStok = ilacWithStok(subeId).filter((r) => r.stok <= r.kritik_stok);

@@ -143,15 +143,19 @@
 
   // ---- Urun arama / barkod ----
   let gecikme;
+  const urunAra = (q, limit) => Api.get('/api/ilaclar/ara?' + new URLSearchParams({ q, limit })).then((r) => r.satirlar);
+
   function aramaYap() {
     clearTimeout(gecikme);
-    const q = $('#hs-ara').value.trim();
-    if (q.length < 2 || /^\d{8,}$/.test(q) || UI.karekodaBenziyor(q)) return ($('#hs-sonuc').hidden = true);
+    const ara = $('#hs-ara');
+    const kutu = $('#hs-sonuc');
+    const q = ara.value.trim();
+    const s = ++aramaSayaci;
+    kutu.hidden = true;
+    if (q.length < 2 || /^\d{8,}$/.test(q) || UI.karekodaBenziyor(q)) return;
     gecikme = setTimeout(async () => {
-      const s = ++aramaSayaci;
-      const liste = await Api.get('/api/ilaclar/ara?' + new URLSearchParams({ q, limit: 8 })).then((r) => r.satirlar).catch(() => []);
-      if (s !== aramaSayaci || !kok) return;
-      const kutu = $('#hs-sonuc');
+      const liste = await urunAra(q, 8).catch(() => []);
+      if (s !== aramaSayaci || !kok || !ara.isConnected || ara.value.trim() !== q) return;
       kutu.hidden = false;
       kutu.innerHTML = liste.length
         ? liste
@@ -199,7 +203,13 @@
         if (!u) throw new Error(`Barkod ${q} katalogda yok`);
         return ekle(u);
       }
-      if (kutu && !kutu.hidden && kutu._liste && kutu._liste.length) ekle(kutu._liste[Math.max(0, sec)]);
+      if (kutu && !kutu.hidden && kutu._liste?.length) return ekle(kutu._liste[Math.max(0, sec)]);
+      if (q.length >= 2) {
+        clearTimeout(gecikme);
+        const s = ++aramaSayaci;
+        const [urun] = await urunAra(q, 1);
+        if (s === aramaSayaci && kok && $('#hs-ara') === e.target && e.target.value.trim() === q) ekle(urun);
+      }
     } catch (err) {
       UI.toast(err.message, 'error');
       e.target.select();
@@ -229,7 +239,8 @@
     clearTimeout(mGecikme);
     const q = e.target.value.trim();
     const kutu = $('#hs-musteri-sonuc');
-    if (q.length < 2) return (kutu.hidden = true);
+    kutu.hidden = true;
+    if (q.length < 2) return;
     mGecikme = setTimeout(async () => {
       const liste = await Api.get('/api/musteriler?' + new URLSearchParams({ q, limit: 6 })).catch(() => []);
       if (!kok || !kutu.isConnected || e.target.value.trim() !== q) return;
