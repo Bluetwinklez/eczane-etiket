@@ -109,6 +109,19 @@ test('390 pikselde panel alt çubuğun üstündedir, taşmaz ve erişilebilirlik
   expect(violations.map((v) => v.id)).toEqual([]);
 });
 
+test('bağlantı varken asistan penceresinden yerel komutlar bulunabilir', async ({ page, eczam }) => {
+  await hazirla(page, eczam);
+  await ac(page).click();
+  const kutu = panel(page);
+  await expect(kutu.getByRole('status')).toBeEmpty();
+  await kutu.getByRole('button', { name: 'Komut paletini aç (Ctrl+K)' }).click();
+  await expect(kutu).toBeHidden();
+  const palet = page.getByRole('dialog', { name: 'Komut paleti' });
+  await expect(palet.getByRole('combobox')).toBeFocused();
+  await palet.getByRole('combobox').fill('stok');
+  await expect(palet.getByText('Kritik stok listesi', { exact: true })).toBeVisible();
+});
+
 test('bağlantı yokken kasiyer komut paletini açabilir ve ayar bağlantısı görmez', async ({ page, eczam }) => {
   eczam.veritabani.prepare("UPDATE kullanicilar SET rol = 'kasiyer' WHERE kullanici_adi = 'admin'").run();
   await hazirla(page, eczam, false);

@@ -31,7 +31,6 @@ window.AsistanPenceresi = {
 
     function baglantiGoster(varMi) {
       etkin = varMi;
-      palet.hidden = varMi;
       durum.textContent = WebDil.t(varMi ? '' : baglantiYok);
       guncelle();
     }
@@ -253,7 +252,7 @@ window.AsistanPenceresi = {
       kartZamanlayicilari.clear();
       liste.replaceChildren();
       metin.value = '';
-      durum.textContent = palet.hidden ? '' : WebDil.t(baglantiYok);
+      durum.textContent = etkin ? '' : WebDil.t(baglantiYok);
       guncelle();
     }
 

@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { yerelGun } = require('../server/zaman');
+const { ayarOku, ayarYaz } = require('../server/db');
 const doviz = require('../server/doviz');
 
 const y2 = (n) => Math.round(n * 100) / 100;
@@ -14,6 +15,24 @@ test('TCMB kur dosyasi ayristirilir (efektif alis, birim)', () => {
   <Currency Kod="JPY" CurrencyCode="JPY"><Unit>100</Unit><ForexBuying>22.5</ForexBuying></Currency></Tarih_Date>`;
   assert.deepEqual(doviz.tcmbAyristir(xml), { USD: 34.05, EUR: 37.2 });
   assert.deepEqual(doviz.tcmbAyristir('bozuk'), {});
+});
+
+test('TCMB bağlantısı başarısız olursa kayıtlı kur korunur ve dış hata ayrıntısı dönmez', async (t) => {
+  const s = await sunucuBaslat();
+  const kayitli = ayarOku('doviz_kurlari');
+  t.after(async () => {
+    doviz._setFetch((...args) => fetch(...args));
+    ayarYaz('doviz_kurlari', kayitli ?? '');
+    await s.kapat();
+  });
+  const admin = await girisliIstemci(s.base, 'admin');
+  const once = await admin.put('/api/ayarlar/doviz-kurlari', { kurlar: { EUR: 40 } });
+  assert.equal(once.status, 200);
+  doviz._setFetch(() => { throw new Error('Deneme ağ ayrıntısı'); });
+  const yanit = await admin.post('/api/ayarlar/doviz-kurlari/tcmb', {});
+  assert.equal(yanit.status, 502);
+  assert.deepEqual(yanit.data, { error: 'TCMB kurları alınamadı. Biraz sonra tekrar deneyin.' });
+  assert.deepEqual((await admin.get('/api/ayarlar/doviz-kurlari')).data, once.data);
 });
 
 test('dovizli nakit: para ustu TL, kasada TL ve doviz ayri beklenir', async () => {

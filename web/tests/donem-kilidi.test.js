@@ -35,6 +35,10 @@ test('donem kilidi kilitli gunlerin kayitlarini korur', async () => {
     assert.equal((await admin.put('/api/ayarlar/donem-kilidi', { tarih: yerelGun() })).status, 400);
     assert.equal((await admin.put('/api/ayarlar/donem-kilidi', { tarih: '2026-02-30' })).status, 400);
     assert.deepEqual((await admin.put('/api/ayarlar/donem-kilidi', { tarih: kilit })).data, { tarih: kilit });
+    for (const govde of [{}, { tarhi: null }, { tarih: '' }]) {
+      assert.equal((await admin.put('/api/ayarlar/donem-kilidi', govde)).status, 400);
+      assert.deepEqual((await admin.get('/api/ayarlar/donem-kilidi')).data, { tarih: kilit });
+    }
     assert.deepEqual((await eczaci.get('/api/ayarlar/donem-kilidi')).data, { tarih: kilit });
 
     // Kilitli gun: eklenemez, degistirilemez, silinemez
