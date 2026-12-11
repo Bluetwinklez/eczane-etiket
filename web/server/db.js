@@ -284,6 +284,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_satislar_musteri ON satislar (musteri_id);
   CREATE INDEX IF NOT EXISTS idx_satis_kalemleri_satis ON satis_kalemleri (satis_id);
   CREATE INDEX IF NOT EXISTS idx_satis_kalemleri_ilac ON satis_kalemleri (ilac_id);
+  CREATE INDEX IF NOT EXISTS idx_satis_kalemleri_satis_ilac ON satis_kalemleri (satis_id, ilac_id);
   CREATE INDEX IF NOT EXISTS idx_stok_hareketleri_ilac ON stok_hareketleri (ilac_id, sube_id);
 
   -- Parti/lot bazli stok: ilac_stok.stok toplam miktari tutar, partiler bu
@@ -384,6 +385,7 @@ db.exec(`
     alis_fiyati REAL NOT NULL DEFAULT 0
   );
   CREATE INDEX IF NOT EXISTS idx_iade_kalemleri_kalem ON iade_kalemleri (satis_kalem_id);
+  CREATE INDEX IF NOT EXISTS idx_iade_kalemleri_iade ON iade_kalemleri (iade_id);
 `);
 
 sutunEkleGerekirse('satis_kalemi_partileri', 'iade_edilen', 'INTEGER NOT NULL DEFAULT 0');
