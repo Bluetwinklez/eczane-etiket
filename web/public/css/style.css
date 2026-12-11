@@ -454,6 +454,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
   padding: 10px 20px;
   font-size: 16px;
 }
+.cp-filtre { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 20px; }
+.cp-filtre select { max-width: 100%; }
 .cp-sonuclar { max-height: min(360px, 48dvh); overflow-y: auto; }
 .cp-item { display: flex; align-items: center; gap: 12px; padding: 10px 20px; cursor: pointer; }
 .cp-item.cp-secili { background: var(--ez-surface-2); box-shadow: inset 3px 0 var(--ez-accent); }

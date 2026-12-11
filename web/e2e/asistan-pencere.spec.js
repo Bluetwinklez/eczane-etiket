@@ -117,8 +117,8 @@ test('bağlantı varken asistan penceresinden yerel komutlar bulunabilir', async
   await kutu.getByRole('button', { name: 'Komut paletini aç (Ctrl+K)' }).click();
   await expect(kutu).toBeHidden();
   const palet = page.getByRole('dialog', { name: 'Komut paleti' });
-  await expect(palet.getByRole('combobox')).toBeFocused();
-  await palet.getByRole('combobox').fill('stok');
+  await expect(palet.getByRole('combobox', { name: 'Sayfa veya araç ara' })).toBeFocused();
+  await palet.getByRole('combobox', { name: 'Sayfa veya araç ara' }).fill('stok');
   await expect(palet.getByText('Kritik stok listesi', { exact: true })).toBeVisible();
 });
 
@@ -133,7 +133,7 @@ test('bağlantı yokken kasiyer komut paletini açabilir ve ayar bağlantısı g
   await kutu.getByRole('button', { name: 'Komut paletini aç (Ctrl+K)' }).click();
   const palet = page.getByRole('dialog', { name: 'Komut paleti' });
   await expect(palet).toBeVisible();
-  await palet.getByRole('combobox').fill('sistem durumu');
+  await palet.getByRole('combobox', { name: 'Sayfa veya araç ara' }).fill('sistem durumu');
   await expect(palet.getByText('Sonuç bulunamadı', { exact: true })).toBeVisible();
 });
 
