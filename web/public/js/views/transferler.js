@@ -53,8 +53,8 @@
       }
     };
     modal.querySelector('[data-action="teslim"]')?.addEventListener('click', () => islem('teslim-al', 'Transfer teslim alındı, stoğa eklendi'));
-    modal.querySelector('[data-action="iptal"]')?.addEventListener('click', () => {
-      if (window.confirm('Transfer iptal edilsin mi? Ürünler gönderen şubenin stoğuna geri döner.')) islem('iptal', 'Transfer iptal edildi');
+    modal.querySelector('[data-action="iptal"]')?.addEventListener('click', async () => {
+      if (await UI.onay('Transfer iptal edilsin mi? Ürünler gönderen şubenin stoğuna geri döner.')) await islem('iptal', 'Transfer iptal edildi');
     });
   }
 

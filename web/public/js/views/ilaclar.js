@@ -198,7 +198,7 @@
     modal.querySelectorAll('[data-parti-cikis]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const azami = Number(btn.dataset.miktar);
-        const girdi = window.prompt(`Bu partiden kaç adet çıkış yapılsın? (en fazla ${azami})`, String(azami));
+        const girdi = await UI.sor(WebDil.t('Bu partiden kaç adet çıkış yapılsın? (en fazla {azami})', { azami }), { varsayilan: String(azami) });
         if (girdi === null) return;
         const adet = Number(girdi);
         if (!Number.isInteger(adet) || adet <= 0 || adet > azami) {
@@ -347,7 +347,7 @@
       }
     });
     uygulaBtn.addEventListener('click', async () => {
-      if (!window.confirm('Fiyatlar güncellenecek. Emin misiniz?')) return;
+      if (!(await UI.onay('Fiyatlar güncellenecek. Emin misiniz?', { tehlikeli: true }))) return;
       try {
         const r = await Api.post('/api/ilaclar/toplu-fiyat', govde(false));
         UI.toast(`${r.urun_sayisi} ürünün fiyatı güncellendi`, 'success');

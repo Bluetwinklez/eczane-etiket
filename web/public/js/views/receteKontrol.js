@@ -383,14 +383,14 @@
           UI.toast('Sonuç panoya kopyalandı');
         } else if (t.id === 'rk-yazdir') yazdir(durum.secili);
         else if (t.id === 'rk-sil') {
-          if (!confirm('Bu reçete kontrol kaydı silinsin mi?')) return;
+          if (!(await UI.confirmSil('Bu reçete kontrol kaydı silinsin mi?'))) return;
           await Api.del(`/api/recete-kontrol/${durum.secili.id}`);
           formDoldur(null);
           sonucCiz(null);
           await listeYukle();
         } else if (t.dataset.kuralDuzenle) kuralFormDoldur(durum.kurallar.find((k) => k.id === Number(t.dataset.kuralDuzenle)));
         else if (t.dataset.kuralSil) {
-          if (!confirm('Bu kural silinsin mi?')) return;
+          if (!(await UI.confirmSil('Bu kural silinsin mi?'))) return;
           await Api.del(`/api/recete-kontrol/kurallar/${t.dataset.kuralSil}`);
           await kurallariCiz();
         }
@@ -593,7 +593,7 @@
           $('#rk-bv-kaydet').textContent = 'Değişikliği kaydet';
           f.elements.baslik.focus();
         } else if (t.dataset.bvSil) {
-          if (!confirm('Bu kayıt silinsin mi?')) return;
+          if (!(await UI.confirmSil('Bu kayıt silinsin mi?'))) return;
           await Api.del(`/api/recete-kontrol/basvuru/${t.dataset.bvSil}`);
           await basvuruCiz();
         }
