@@ -1,4 +1,6 @@
 import unittest.mock as mock
+from types import SimpleNamespace
+
 import pytest
 import tkinter as tk
 from eczane_etiket.main import App
@@ -81,6 +83,77 @@ def test_poll_clipboard_for_medula_detects_rx(app):
 
         assert mock_handle.called
         assert clip_text.strip() == mock_handle.call_args[0][0]
+
+
+@pytest.fixture
+def fake_clipboard_app():
+    app = SimpleNamespace(
+        auto_medula_var=SimpleNamespace(get=lambda: True),
+        clipboard_get=mock.Mock(),
+        _last_clipboard_sequence=None,
+        _last_medula_hash="",
+        _handle_auto_medula_rx=mock.Mock(),
+        _closing=False,
+        after=mock.Mock(),
+        _clipboard_poll_interval_ms=lambda: 800,
+    )
+    app._poll_clipboard_for_medula = App._poll_clipboard_for_medula.__get__(app)
+    return app
+
+
+def test_poll_clipboard_reads_large_text_only_when_sequence_changes(fake_clipboard_app):
+    app = fake_clipboard_app
+    app.clipboard_get.return_value = "x" * (medula_watcher.MAX_CLIPBOARD_CHARS + 1)
+    with mock.patch.object(medula_watcher, "clipboard_sequence_number", side_effect=[10, 10, 11]):
+        app._poll_clipboard_for_medula()
+        app.clipboard_get.assert_called_once_with()
+
+        app._poll_clipboard_for_medula()
+        app.clipboard_get.assert_called_once_with()
+        app.after.assert_called_with(800, app._poll_clipboard_for_medula)
+
+        app._poll_clipboard_for_medula()
+        assert app.clipboard_get.call_count == 2
+
+    app._handle_auto_medula_rx.assert_not_called()
+
+
+@pytest.mark.parametrize("sequences", [(None, None), (10, 11)])
+def test_poll_clipboard_reads_again_but_does_not_handle_same_rx_twice(fake_clipboard_app, sequences):
+    app = fake_clipboard_app
+    rx = "Reçete No: DENEME01\nHasta Adı: Deneme Hasta\nDeneme Urun 1 tablet 2x1"
+    app.clipboard_get.return_value = rx
+    with mock.patch.object(medula_watcher, "clipboard_sequence_number", side_effect=sequences):
+        app._poll_clipboard_for_medula()
+        app._poll_clipboard_for_medula()
+
+    assert app.clipboard_get.call_count == 2
+    app._handle_auto_medula_rx.assert_called_once_with(rx, source="Canlı Pano (Otomatik)")
+
+
+def test_poll_clipboard_retries_failed_read(fake_clipboard_app):
+    app = fake_clipboard_app
+    app.clipboard_get.side_effect = [tk.TclError(), "Deneme pano metni"]
+    with mock.patch.object(medula_watcher, "clipboard_sequence_number", return_value=10):
+        for _ in range(3):
+            app._poll_clipboard_for_medula()
+
+    assert app.clipboard_get.call_count == 2
+
+
+@pytest.mark.parametrize(
+    ("platform", "number", "error", "expected"),
+    [("linux", 10, None, None), ("win32", 10, None, 10),
+     ("win32", 0, None, None), ("win32", None, OSError, None)],
+)
+def test_clipboard_sequence_number(platform, number, error, expected):
+    get_sequence_number = mock.Mock(return_value=number, side_effect=error)
+    windll = SimpleNamespace(user32=SimpleNamespace(GetClipboardSequenceNumber=get_sequence_number))
+    with mock.patch.object(medula_watcher.sys, "platform", platform), \
+         mock.patch.object(medula_watcher.ctypes, "windll", windll, create=True):
+        assert medula_watcher.clipboard_sequence_number() == expected
+
+    assert get_sequence_number.call_count == int(platform == "win32")
 
 
 def test_open_medula_bridge_dialog(app):
