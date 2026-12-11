@@ -8,7 +8,7 @@ const { EN_YUKSEK_FIYAT, EN_BUYUK_ADET, METIN: METIN_SINIRLARI } = URUN_SINIRLAR
 function csvAyristir(metin) {
   const s = String(metin || '').replace(/^\uFEFF/, '');
   const ilkSatir = s.split(/\r?\n/, 1)[0] || '';
-  const ayirac = [';', '\t', ','].reduce((en, a) => (ilkSatir.split(a).length > ilkSatir.split(en).length ? a : en), ';');
+  const ayirac = [';', '\t', ',', '|'].reduce((en, a) => (ilkSatir.split(a).length > ilkSatir.split(en).length ? a : en), ';');
 
   const satirlar = [];
   let alan = '';

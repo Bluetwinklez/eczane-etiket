@@ -36,6 +36,8 @@ function ozet(t, id, kullaniciId) {
   return {
     id, kaynak: t.kaynak, satir_sayisi: t.satirlar.length, toplam_satir: t.toplam_satir || t.satirlar.length,
     kesildi: Boolean(t.kesildi), kesme_uyarisi: t.kesme_uyarisi || null,
+    atlanan_satir: t.atlanan_satir || 0,
+    hareket_uyarisi: tur === 'urun' && V.hareketListesiMi(t.basliklar) ? V.HAREKET_UYARISI : null,
     basliklar: t.basliklar, ornek: t.satirlar.slice(0, 5), tur, eslestirme: oneriler[tur], oneriler, profil_adi: profil?.ad
   };
 }
