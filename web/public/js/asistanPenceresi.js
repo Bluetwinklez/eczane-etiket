@@ -12,9 +12,11 @@ window.AsistanPenceresi = {
     const gonder = bul('gonder');
     const sayfalar = new Set(menuSayfalari);
     const baglantiYok = "Yapay zekâ bağlantısı kurulmamış. Yönetici, Ayarlar'dan Claude anahtarını girebilir.";
+    const yerelMesaji = 'Yerel mod: Stok, satış özeti ve izinli işlemler dış yapay zekâya bağlanmadan kullanılabilir.';
     const yanitYok = 'Yanıt alınamadı. Biraz sonra tekrar deneyin.';
     let mesajlar = [];
     let etkin = false;
+    let yerelKip = false;
     let yaziyor = false;
     let konusma = 0;
     let durumIstegi = 0;
@@ -29,9 +31,12 @@ window.AsistanPenceresi = {
       gonder.disabled = !etkin || yaziyor || !metin.value.trim();
     }
 
-    function baglantiGoster(varMi) {
-      etkin = varMi;
-      durum.textContent = WebDil.t(varMi ? '' : baglantiYok);
+    const baglantiMetni = () => WebDil.t(yerelKip ? yerelMesaji : etkin ? '' : baglantiYok);
+
+    function baglantiGoster(disBaglantiVar, yerelVar = false) {
+      yerelKip = !disBaglantiVar && yerelVar;
+      etkin = disBaglantiVar || yerelVar;
+      durum.textContent = baglantiMetni();
       guncelle();
     }
 
@@ -41,7 +46,7 @@ window.AsistanPenceresi = {
       if (!yaziyor) durum.textContent = WebDil.t('Bağlantı kontrol ediliyor…');
       try {
         const sonuc = await Api.get('/api/asistan/durum?pencere=1');
-        if (istek === durumIstegi && !yaziyor) baglantiGoster(sonuc.etkin === true);
+        if (istek === durumIstegi && !yaziyor) baglantiGoster(sonuc.etkin === true, sonuc.yerel === true);
       } catch {
         if (istek === durumIstegi && !yaziyor) baglantiGoster(false);
       }
@@ -215,7 +220,8 @@ window.AsistanPenceresi = {
       guncelle();
       try {
         const { yanit, sayfa, onaylar, grupKimligi, sunucuZamani, redler } = await Api.post('/api/asistan', {
-          pencere: true, mesajlar: [...mesajlar, kullaniciMesaji].slice(-19), ...(onayBaglami && { onayBaglami })
+          pencere: true, ...(yerelKip && { yerel: true }),
+          mesajlar: [...mesajlar, kullaniciMesaji].slice(-19), ...(onayBaglami && { onayBaglami })
         });
         if (istekKonusmasi !== konusma) return;
         if (typeof yanit !== 'string' || !yanit.trim()) throw new Error(yanitYok);
@@ -228,12 +234,13 @@ window.AsistanPenceresi = {
           uyari.textContent = redler.join('\n');
           asistanMesaji.append(uyari);
         }
-        durum.textContent = etkin ? '' : WebDil.t(baglantiYok);
+        durum.textContent = baglantiMetni();
       } catch (err) {
         if (istekKonusmasi !== konusma) return;
         satir.remove();
         if (!metin.value) metin.value = soru;
-        if (err.data?.kapali || !navigator.onLine || err.message === 'Sunucuya ulaşılamıyor; bağlantıyı kontrol edin') baglantiGoster(false);
+        if (!navigator.onLine || err.message === 'Sunucuya ulaşılamıyor; bağlantıyı kontrol edin') baglantiGoster(false);
+        else if (err.data?.kapali) baglantiGoster(false, true);
         else durum.textContent = err.status && WebDil.dil === 'tr' ? err.message : WebDil.t(yanitYok);
       } finally {
         if (istekKonusmasi === konusma) {
@@ -252,7 +259,7 @@ window.AsistanPenceresi = {
       kartZamanlayicilari.clear();
       liste.replaceChildren();
       metin.value = '';
-      durum.textContent = etkin ? '' : WebDil.t(baglantiYok);
+      durum.textContent = baglantiMetni();
       guncelle();
     }
 

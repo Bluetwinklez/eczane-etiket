@@ -109,16 +109,44 @@ test('aynı yanıtta çoklu çağrı gelirse sekiz işlemden sonrası çalışma
   assert.ok(satirlar.every((r) => r.kullanici_adi === 'eczaci' && r.detay === '{"arac":"stok.ozet"}'));
 });
 
-test('pencere durumu anahtar yokken ve yalnızca başka sağlayıcı ayarlıyken kapalıdır', async (t) => {
-  const bag = await deneme(t, () => { throw new Error('Sağlayıcı çağrılmamalı'); });
+test('pencere anahtar yokken yerel özet ve onay kullanır, eski mobil bağlantı sözleşmesi korunur', async (t) => {
+  let cagri = 0;
+  const bag = await deneme(t, () => { cagri++; return tamam; });
   const c = await girisliIstemci(bag, 'kasiyer');
   delete process.env.ANTHROPIC_API_KEY;
-  assert.deepEqual((await c.get('/api/asistan/durum?pencere=1')).data, { etkin: false, saglayici: 'anthropic' });
+  assert.deepEqual((await c.get('/api/asistan/durum?pencere=1')).data, { etkin: false, yerel: true, saglayici: 'anthropic' });
+  const mobilSoru = { mesajlar: [{ rol: 'kullanici', metin: 'Stok durumu' }] };
+  const mobilKapali = await c.post('/api/asistan', mobilSoru);
+  assert.equal(mobilKapali.status, 503);
+  assert.equal(mobilKapali.data.kapali, true);
+  assert.equal(Object.hasOwn((await c.get('/api/asistan/durum')).data, 'yerel'), false);
   process.env.OPENAI_API_KEY = 'deneme-anahtari';
   assert.equal((await c.get('/api/asistan/durum?pencere=1')).data.etkin, false);
-  const kapali = await sohbet(c);
-  assert.equal(kapali.status, 503);
-  assert.equal(kapali.data.kapali, true);
+  const rapor = await sohbet(c);
+  assert.equal(rapor.status, 200);
+  assert.match(rapor.data.yanit, /Kritik stok: \d/);
+  assert.match((await sohbet(c, 'Fatura özeti')).data.yanit, /yetkiniz yok/);
+  const baslik = 'Yerel pencere raf kontrolü';
+  const say = () => db.prepare('SELECT COUNT(*) AS adet FROM gorevler WHERE baslik = ?').get(baslik).adet;
+  const once = say();
+  const taslak = await sohbet(c, 'İşlem: ' + JSON.stringify({ ad: 'gorev.ekle', girdi: { baslik } }));
+  assert.equal(taslak.status, 200);
+  assert.equal(say(), once);
+  const onayKimligi = taslak.data.onaylar[0].onayKimligi;
+  assert.equal((await c.onay('/api/asistan/onayla', { onayKimligi })).status, 200);
+  assert.equal(say(), once + 1);
+  assert.equal(cagri, 0);
+});
+
+test('bağlantı yapılandırılmışken açık yerel istek dış sağlayıcıya gitmez', async (t) => {
+  let cagri = 0;
+  const bag = await deneme(t, () => { cagri++; return tamam; });
+  const c = await girisliIstemci(bag, 'kasiyer');
+  const r = await c.post('/api/asistan', { pencere: true, yerel: true, mesajlar: [{ rol: 'kullanici', metin: 'Satış özeti' }] });
+  assert.equal(r.status, 200);
+  assert.match(r.data.yanit, /Satış sayısı/);
+  assert.doesNotMatch(r.data.yanit, /kâr/);
+  assert.equal(cagri, 0);
 });
 
 test('pencere mevcut yapay zekâ kotasını kullanır, 11. istek durur ve diğer kullanıcı etkilenmez', async (t) => {
@@ -168,4 +196,10 @@ test('alış faturaları şube ve belge türüyle, satış özeti veresiye ve ka
   assert.doesNotMatch(iadeler, /DENEME-1|DENEME-2|DENEME-4/);
   assert.equal((await sohbet(admin, 'Fatura özeti')).status, 200);
   assert.equal((await sohbet(kasiyer, 'Satış özeti')).status, 200);
+  const yerel = await admin.post('/api/asistan', {
+    pencere: true, yerel: true, mesajlar: [{ rol: 'kullanici', metin: 'Fatura özeti' }]
+  });
+  assert.equal(yerel.status, 200);
+  assert.match(yerel.data.yanit, /EUR: 1 fatura · Toplam: 50 /);
+  assert.doesNotMatch(yerel.data.yanit, /DENEME|99/);
 });

@@ -137,6 +137,19 @@ test('bağlantı yokken kasiyer komut paletini açabilir ve ayar bağlantısı g
   await expect(palet.getByText('Sonuç bulunamadı', { exact: true })).toBeVisible();
 });
 
+test('sağlayıcı kapalıyken web asistanı yerel sorguyu gönderir', async ({ page, eczam }) => {
+  await page.route('**/api/asistan/durum?pencere=1', (route) =>
+    route.fulfill({ json: { etkin: false, yerel: true, saglayici: 'anthropic' } }));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#anasayfa');
+  await ac(page).click();
+  const kutu = panel(page);
+  await expect(kutu.getByRole('status')).toContainText('Yerel mod');
+  await kutu.getByRole('textbox').fill('Stok durumu');
+  await kutu.getByRole('button', { name: 'Gönder' }).click();
+  await expect(kutu.getByRole('log').getByText(/Kritik stok: \d/)).toBeVisible();
+});
+
 test('istek hatası yayınlanır, bağlantı kesilirse soru taslakta kalır', async ({ page, eczam }) => {
   let istek = 0;
   await page.route('**/api/asistan', (route) => {
