@@ -12,8 +12,11 @@ otomatik olarak etiket programına aktarmasını sağlar:
    1-tık yer imi (bookmarklet) ve eklenti köprüsü sunar.
 """
 
+import ctypes
 import os
 import secrets
+import sys
+from ctypes import wintypes
 from urllib.parse import urlsplit
 from pathlib import Path
 from .paths import ensure_data_dir
@@ -46,6 +49,19 @@ _DOSAGE_LINE_RE = re.compile(r"\b\d+\s*[xX\*]\s*\d+\b")
 # Bir Medula reçete ekranının metni birkaç bin karakterdir. Panoya kopyalanan çok büyük metin
 # (Excel sayfası, günlük dosyası) reçete sayılmaz ve her pano yoklamasında baştan taranmaz.
 MAX_CLIPBOARD_CHARS = 200_000
+
+
+def clipboard_sequence_number() -> Optional[int]:
+    """Pano içeriğini okumadan Windows sıra numarasını döndürür."""
+    if sys.platform != "win32":
+        return None
+
+    try:
+        get_sequence_number = ctypes.windll.user32.GetClipboardSequenceNumber
+        get_sequence_number.restype = wintypes.DWORD
+        return get_sequence_number() or None
+    except (AttributeError, OSError):
+        return None
 
 
 def is_medula_prescription_text(text: str) -> bool:

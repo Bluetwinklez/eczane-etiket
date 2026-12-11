@@ -121,6 +121,7 @@ class App(tk.Tk):
 
         # Medula Otomatik Reçete Servisi ve Akıllı Pano İzleyici
         self.auto_medula_var = tk.BooleanVar(value=True)
+        self._last_clipboard_sequence = None
         self._last_medula_hash = ""
         self.medula_server = medula_watcher.MedulaServer(on_prescription_received=self._on_medula_webhook_received)
         self.medula_server.start()
@@ -2253,7 +2254,12 @@ class App(tk.Tk):
         self._clipboard_after_id = None
         try:
             if getattr(self, "auto_medula_var", None) and self.auto_medula_var.get():
+                sequence = medula_watcher.clipboard_sequence_number()
+                if sequence is not None and sequence == self._last_clipboard_sequence:
+                    return
+
                 clip_text = self.clipboard_get().strip()
+                self._last_clipboard_sequence = sequence
                 # Çok büyük pano metni (Excel sayfası vb.) her yoklamada özetlenip taranmaz
                 if 15 <= len(clip_text) <= medula_watcher.MAX_CLIPBOARD_CHARS:
                     text_hash = hashlib.md5(clip_text.encode("utf-8", errors="ignore")).hexdigest()
