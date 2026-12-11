@@ -11,7 +11,8 @@ const { qrCoz, normalize, kontrolEt, duzeltmeHatasi, yapayZekaIleOku } = require
 const { asistanEtkinMi } = require('../asistan');
 const { turBul } = require('../urunGorsel');
 const { xlsxYaz } = require('../xlsxYaz');
-const { sendCsv } = require('../export');
+const { toCsv } = require('../export');
+const agirIs = require('../agirIs');
 const { onizlemeHazirla } = require('./malKabul');
 const { kontrolListesi, isaretsizSorunlar } = require('../faturaKontrol');
 const { kilitliyseReddet } = require('../donemKilidi');
@@ -625,10 +626,10 @@ router.get('/depo-karsilastirma/excel', (req, res) => {
 const KALEM_DAHIL = (k) => (k.tutar !== null ? Math.round(((k.tutar || 0) + (k.kdv_tutari || 0)) * 100) / 100 : null);
 const DURUM_ADI = { bekliyor: 'Elle girilecek', okunuyor: 'Okunuyor', okundu: 'Okundu', kontrol: 'Kontrol et', hata: 'Okunamadı', onaylandi: 'Onaylandı' };
 const KAYNAK_ADI = { foto: 'Fotoğraf', xml: 'e-Fatura', elle: 'Elle' };
-function disaAktarimVerisi(req) {
-  const { where, p, sira } = listeSorgusu(req.user.sube_id, req.query);
-  const faturalar = db.prepare(`SELECT * FROM faturalar WHERE ${where} ORDER BY ${sira}`).all(...p);
-  const kalemSorgu = db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira');
+function disaAktarimVerisi(baglanti, { subeId, query }) {
+  const { where, p, sira } = listeSorgusu(subeId, query);
+  const faturalar = baglanti.prepare(`SELECT * FROM faturalar WHERE ${where} ORDER BY ${sira}`).all(...p);
+  const kalemSorgu = baglanti.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira');
   const ozet = [];
   const kalemler = [];
   const t = { kdv_haric: 0, iskonto: 0, kdv: 0, toplam: 0, kalem: 0 };
@@ -652,25 +653,36 @@ const dosyaAdi = (req, uzanti) => {
   return `faturalar-${tarih(req.query.bas) || 'tum'}-${tarih(req.query.bit) || new Date().toISOString().slice(0, 10)}.${uzanti}`;
 };
 
-router.get('/excel', (req, res) => {
-  const v = disaAktarimVerisi(req);
-  res.set('Content-Disposition', `attachment; filename="${dosyaAdi(req, 'xlsx')}"`);
-  res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(
-    xlsxYaz([
-      { ad: 'Faturalar', satirlar: [OZET_BASLIK, ...v.ozet, ...(v.ozet.length ? [v.toplam] : [])], genislikler: [12, 20, 34, 14, 38, 14, 12, 12, 14, 8, 8, 10, 14, 12, 18] },
-      { ad: 'Kalemler', satirlar: [KALEM_BASLIK, ...v.kalemler], genislikler: [12, 20, 30, 6, 42, 16, 9, 6, 10, 12, 9, 7, 12, 16, 16] }
-    ])
-  );
+function excel(baglanti, veri) {
+  const v = disaAktarimVerisi(baglanti, veri);
+  return xlsxYaz([
+    { ad: 'Faturalar', satirlar: [OZET_BASLIK, ...v.ozet, ...(v.ozet.length ? [v.toplam] : [])], genislikler: [12, 20, 34, 14, 38, 14, 12, 12, 14, 8, 8, 10, 14, 12, 18] },
+    { ad: 'Kalemler', satirlar: [KALEM_BASLIK, ...v.kalemler], genislikler: [12, 20, 30, 6, 42, 16, 9, 6, 10, 12, 9, 7, 12, 16, 16] }
+  ]);
+}
+
+router.get('/excel', async (req, res) => {
+  const dosya = dosyaAdi(req, 'xlsx');
+  const govde = await agirIs.calistir('faturaExcel', { subeId: req.user.sube_id, query: req.query });
+  res.set('Content-Disposition', `attachment; filename="${dosya}"`);
+  res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(govde);
 });
 
 // CSV: tek dosyada kalem kalem (her satirda faturanin tarihi, numarasi ve tedarikcisi)
-router.get('/csv', (req, res) => {
-  const v = disaAktarimVerisi(req);
+function csv(baglanti, veri) {
+  const v = disaAktarimVerisi(baglanti, veri);
   const kolonlar = KALEM_BASLIK.map((baslik, i) => ({ alan: String(i), baslik }));
   // Excel'de formul gibi calisabilecek hucreler (=, +, -, @ ile baslayan metin) etkisizlestirilir
   const guvenli = (d) => (typeof d === 'string' && /^[\s]*[=+@-]/.test(d) ? "'" + d : d);
   const satirlar = v.kalemler.map((r) => Object.fromEntries(r.map((d, i) => [String(i), guvenli(d)])));
-  sendCsv(res, dosyaAdi(req, 'csv'), satirlar, kolonlar);
+  return Buffer.from('\uFEFF' + toCsv(satirlar, kolonlar));
+}
+
+router.get('/csv', async (req, res) => {
+  const dosya = dosyaAdi(req, 'csv');
+  const govde = await agirIs.calistir('faturaCsv', { subeId: req.user.sube_id, query: req.query });
+  res.set('Content-Disposition', `attachment; filename="${dosya}"`);
+  res.type('text/csv; charset=utf-8').send(govde);
 });
 
 // ---- Elle giris yardimcilari ----
@@ -991,3 +1003,4 @@ module.exports.xmlIceriAl = xmlIceriAl;
 module.exports.yaridaKalanlariKapat = yaridaKalanlariKapat;
 module.exports.depoKarsilastirma = depoKarsilastirma;
 module.exports.faturalariListele = faturalariListele;
+module.exports.agirIsler = { excel, csv };

@@ -347,6 +347,12 @@ function yedekVerisi() {
   return { yedek_surumu: 2, olusturma_tarihi: new Date().toISOString(), tablolar, ayarlar: ayarlariYedekle(), belge_dosyalari, totp_kasasi };
 }
 
+function yedekDisaAktar(_baglanti, { yol, sifre }) {
+  const metin = JSON.stringify(yedekVerisi());
+  const veri = sifre ? require('./bulutYedek').sifrele(metin, sifre) : metin;
+  fs.writeFileSync(yol, veri, { mode: 0o600, flag: 'wx' });
+}
+
 function* yedekMetniParcalari(kaynakBaglanti) {
   const belgeler = require('./belgeDosyalari');
   const belgeKayitlari = belgeler.yedegeDahilMi() ? [...db.prepare('SELECT * FROM belgeler').iterate()] : null;
@@ -536,4 +542,4 @@ function otomatikYedeklemeyiBaslat() {
   return zamanlayici;
 }
 
-module.exports = { YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, otomatikYedekAl, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };
+module.exports = { YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, yedekDisaAktar, otomatikYedekAl, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };
