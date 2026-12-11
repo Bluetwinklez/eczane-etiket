@@ -170,14 +170,15 @@ function denemeVerisi(tarih) {
 async function gunlukReceteler(subeId, tarih) {
   const a = ayarlar(subeId);
   if (a.mod === 'kapali') throw new X.KamuHatasi('Medula bağlantısı kapalı');
-  if (a.mod === 'deneme') return yanitiCoz(denemeVerisi(tarih));
+  const baglanti = { mod: a.mod, eczane_kodu: a.eczane_kodu };
+  if (a.mod === 'deneme') return { ...yanitiCoz(denemeVerisi(tarih)), baglanti };
   const k = kimlik(subeId);
   if (!k) throw new X.KamuHatasi('Medula kullanıcı adı/şifresi ayarlı değil (.env: MEDULA_KULLANICI, MEDULA_SIFRE)', null, 'ayar');
   if (!a.eczane_kodu) throw new X.KamuHatasi('Medula eczane kodu girilmemiş', null, 'ayar');
   const govde = `<ser:gunlukStokBilgisiSorgulama><arg0><receteSonIslemTarihi>${trTarih(tarih)}</receteSonIslemTarihi><eczaneKodu>${Number(a.eczane_kodu)}</eczaneKodu></arg0></ser:gunlukStokBilgisiSorgulama>`;
   const xml = X.zarf(govde, { baslik: X.guvenlikBasligi(k.kullanici, k.sifre), ad: { ser: NS } });
   const yanit = await X.soapGonder(ADRESLER[a.mod], xml, { ...k, soapAction: 'gunlukStokBilgisiSorgulama', tekrar: 2 });
-  return yanitiCoz(yanit);
+  return { ...yanitiCoz(yanit), baglanti };
 }
 
 // Barkodla urun bul; katalogda yoksa TITCK listesinden (ya da Medula'daki adla) kart acilir
@@ -301,12 +302,17 @@ function aktar(subeId, kullaniciId, veri) {
 
 async function esitle(subeId, kullaniciId, tarih) {
   const veri = await gunlukReceteler(subeId, tarih);
+  const baslangic = veri.baglanti;
   const a = ayarlar(subeId);
+  // Sorgu havadayken baglanti modu veya eczane kodu degistiyse eski yanit uygulanmaz
+  if (!baslangic || baslangic.mod !== a.mod || baslangic.eczane_kodu !== a.eczane_kodu) {
+    throw new X.KamuHatasi('Medula bağlantı ayarları sorgu sırasında değişti; eski yanıt uygulanmadı', null, 'ayar');
+  }
   // Deneme ve SGK test sunucusu yalnizca onizleme yapar: gercek satis, stok ve karekod kaydi olusmaz
-  if (a.mod !== 'canli') {
+  if (baslangic.mod !== 'canli') {
     const varMi = db.prepare('SELECT 1 FROM medula_receteler WHERE sube_id = ? AND recete_no = ?');
     return {
-      onizleme: true, mod: a.mod, recete_sayisi: veri.receteler.length, aktarilan: 0, atlanan: 0, yeni_kart: 0,
+      onizleme: true, mod: baslangic.mod, recete_sayisi: veri.receteler.length, aktarilan: 0, atlanan: 0, yeni_kart: 0,
       stok_yetersiz: [], silinen: veri.silinen.map((no) => ({ recete_no: no })), uyari: veri.uyari,
       receteler: veri.receteler.map((r) => ({
         recete_no: r.recete_no, alim_tarihi: r.alim_tarihi, recete_turu: r.recete_turu, toplam: r.toplam,
@@ -328,9 +334,9 @@ async function esitle(subeId, kullaniciId, tarih) {
   ayarYaz('kamu:medula-hata:' + subeId, sonuc.hatali.length
     ? JSON.stringify({ zaman: new Date().toISOString(), mesaj: `${sonuc.hatali.length} reçete aktarılamadı (${sonuc.hatali[0].recete_no}: ${sonuc.hatali[0].hata})`.slice(0, 300) })
     : '');
-  ayarYaz('kamu:medula-son:' + subeId, JSON.stringify({ zaman: new Date().toISOString(), tarih, mod: a.mod, ...sonuc, satislar: undefined }));
+  ayarYaz('kamu:medula-son:' + subeId, JSON.stringify({ zaman: new Date().toISOString(), tarih, mod: baslangic.mod, ...sonuc, satislar: undefined }));
   const donemUyarisi = sonuc.kapali_donem.length ? 'Kapalı döneme ait reçeteler aktarılmadı veya değiştirilmedi.' : null;
-  return { ...sonuc, uyari: [veri.uyari, donemUyarisi].filter(Boolean).join(' ') || null, recete_sayisi: veri.receteler.length };
+  return { ...sonuc, mod: baslangic.mod, uyari: [veri.uyari, donemUyarisi].filter(Boolean).join(' ') || null, recete_sayisi: veri.receteler.length };
 }
 
 // Zamanlayicinin cagirdigi esitleme: gunun recetelerini alir; gunun ilk basarili turunda dunu de alir
@@ -354,9 +360,12 @@ async function otomatikEsitle(subeId) {
   try {
     const sonuclar = [];
     for (const g of gunler) {
-      sonuclar.push(await esitle(subeId, null, g));
-      // Ilerleme gun gun saklanir: yarida kesilirse kalan gunler sonraki turda alinir
-      ayarYaz(dunAnahtari, g);
+      const sonuc = await esitle(subeId, null, g);
+      sonuclar.push(sonuc);
+      // Ilerleme yalnizca canli aktarim tamamlandiginda saklanir; deneme/test onizlemesi telafi penceresini kapatmaz
+      if (!sonuc.onizleme && sonuc.mod === 'canli') {
+        ayarYaz(dunAnahtari, g);
+      }
     }
     return sonuclar;
   } catch (err) {
