@@ -38,8 +38,12 @@ router.put('/', requireRole('admin'), (req, res) => {
 const donemKilidi = require('../donemKilidi');
 router.get('/donem-kilidi', (req, res) => res.json({ tarih: donemKilidi.kilitTarihi() }));
 router.put('/donem-kilidi', requireRole('admin'), (req, res) => {
+  const govde = req.body || {};
+  if (!Object.hasOwn(govde, 'tarih') || govde.tarih === '') {
+    return res.status(400).json({ error: 'Kilit tarihi belirtilmeli.' });
+  }
   try {
-    res.json({ tarih: donemKilidi.kilitAyarla((req.body || {}).tarih ?? null) });
+    res.json({ tarih: donemKilidi.kilitAyarla(govde.tarih) });
   } catch (err) {
     if (err.status) return res.status(err.status).json({ error: err.message });
     throw err;
@@ -58,8 +62,8 @@ router.post('/doviz-kurlari/tcmb', requireRole('admin'), async (req, res) => {
   try {
     const r = await doviz.tcmbdenAl();
     res.json({ cinsler: doviz.CINSLER, kurlar: r.kurlar });
-  } catch (err) {
-    res.status(502).json({ error: 'TCMB kurları alınamadı: ' + err.message });
+  } catch {
+    res.status(502).json({ error: 'TCMB kurları alınamadı. Biraz sonra tekrar deneyin.' });
   }
 });
 
