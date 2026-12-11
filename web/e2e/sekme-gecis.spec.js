@@ -509,10 +509,12 @@ test('altı saklı taslak doluyken yedinci taslak kaybolmaz ve takas yapılır',
 });
 
 test('Stok Analizi araması sonuç çizilirken odakta ve diğer sekmedeyken taslak olarak kalır', async ({ page, eczam }) => {
+  const ilkYanit = await geciktir(page, '**/api/stok-analizi?*', (istek) => !new URL(istek.url()).searchParams.get('q'));
   await ac(page, eczam, 'stok-analizi');
   const alan = page.locator('#sa-ara');
-  await expect(page.locator('#sa-sayi')).toHaveText(/\d+ \/ \d+/);
+  await ilkYanit.istek;
   await alan.fill('Deneme Urun 1');
+  expect(await ilkYanit.yanitla()).toBe(200);
   await expect(page.locator('#sa-icerik')).toContainText('Bu süzgece uyan ürün yok.');
   await expect(alan).toHaveValue('Deneme Urun 1');
   await expect(alan).toBeFocused();
@@ -525,6 +527,24 @@ test('Stok Analizi araması sonuç çizilirken odakta ve diğer sekmedeyken tasl
   await git(page, 'stok-analizi');
   await page.getByRole('button', { name: 'Ürünler', exact: true }).click();
   await expect(alan).toHaveValue('Deneme Urun 1');
+});
+
+test('fatura listesi geç yanıtla çizilirken arama alanını ve odağı korur', async ({ page, eczam }) => {
+  const bekleme = await geciktir(page, '**/api/faturalar?*', (istek) => new URL(istek.url()).searchParams.get('q') === 'Deneme');
+  await ac(page, eczam, 'faturalar');
+  const alan = page.locator('#fa-q');
+  const ilkAlan = await alan.elementHandle();
+  const ilkListe = await page.locator('#fa-liste-kart').elementHandle();
+  await alan.fill('Deneme');
+  await bekleme.istek;
+  await alan.fill('Deneme Urun 1 ');
+  expect(await bekleme.yanitla()).toBe(200);
+  await ilkListe.waitForElementState('hidden');
+  await expect(alan).toHaveValue('Deneme Urun 1 ');
+  expect(await ilkAlan.evaluate((eleman) => eleman === document.activeElement)).toBe(true);
+  await git(page, 'destek');
+  await git(page, 'faturalar');
+  await expect(alan).toHaveValue('Deneme Urun 1 ');
 });
 
 test('Reçete Kontrol başvuru aramasının sonuçları alanı veya odağı değiştirmez', async ({ page, eczam }) => {

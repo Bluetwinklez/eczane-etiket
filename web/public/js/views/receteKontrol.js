@@ -550,7 +550,7 @@
       <p class="form-ipucu" style="margin-top:0">Bu sayfalar genel bilgiden yazıldı; <b>resmi SGK metni değildir</b>. Medula'da gördüğünüz kodu ve mesajı yazıp, kontrol ettiğiniz kaydı "Doğruladım" diye işaretleyin.</p>
       <div class="toolbar" style="margin:0 0 8px;flex-wrap:wrap">
         ${Object.entries(d.turler)
-          .map(([tur, ad]) => `<button type="button" class="secondary" data-bv-tur="${tur}">${esc(ad)}</button>`)
+          .map(([tur, ad]) => `<button type="button" class="secondary" data-bv-tur="${esc(tur)}">${esc(ad)}</button>`)
           .join('')}
         <input type="search" id="rk-bv-ara" placeholder="Ara (ör. rapor, doz, kardiyoloji)" aria-label="Başvuruda ara" maxlength="50" style="flex:1;min-width:160px" />
       </div>
@@ -616,7 +616,7 @@
       e.preventDefault();
       e.stopPropagation();
       const f = e.target;
-      const govde = { tur: durum.bvTur, kod: f.elements.kod.value.trim() || null, baslik: f.elements.baslik.value.trim(), metin: f.elements.metin.value.trim() || null, dogrulandi: f.elements.dogrulandi.checked };
+      const govde = { tur: f.parentElement.dataset.tur, kod: f.elements.kod.value.trim() || null, baslik: f.elements.baslik.value.trim(), metin: f.elements.metin.value.trim() || null, dogrulandi: f.elements.dogrulandi.checked };
       try {
         if (f.elements.id.value) await Api.put(`/api/recete-kontrol/basvuru/${f.elements.id.value}`, govde);
         else await Api.post('/api/recete-kontrol/basvuru', govde);

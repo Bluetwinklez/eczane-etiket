@@ -177,3 +177,53 @@ test('geciken başvuru sonuçları Reçete Kontrol arama alanını yeniden çizm
   assert.match(liste.innerHTML, /Bu aramaya uyan kayıt yok/);
   assert.equal(alan.value, 'Deneme Urun 1');
 });
+
+test('başvuru formu bekleyen kategori isteği sırasında gösterilen türle kaydedilir', async () => {
+  const betik = readFileSync(require.resolve('../public/js/views/receteKontrol.js'), 'utf8');
+  const dinleyiciler = {};
+  const kart = { addEventListener: (olay, dinleyici) => { dinleyiciler[olay] = dinleyici; } };
+  const form = {
+    getAttribute: () => 'rk-bv-form',
+    parentElement: { dataset: { tur: 'medula_uyari' } },
+    elements: { id: { value: '' }, kod: { value: '' }, baslik: { value: 'Deneme' }, metin: { value: '' }, dogrulandi: { checked: false } },
+    reset() {}
+  };
+  let kaydedilenTur;
+  runInNewContext(betik.slice(betik.indexOf('  function basvuruBagla()'), betik.indexOf('  const view =')) + '\nbasvuruBagla();', {
+    $: () => kart, durum: { bvTur: 'brans_rapor' }, basvuruCiz() {}, UI: { toast() {} },
+    Api: { post: async (_adres, govde) => { kaydedilenTur = govde.tur; } }
+  });
+  await dinleyiciler.submit({ target: form, preventDefault() {}, stopPropagation() {} });
+  assert.equal(kaydedilenTur, 'medula_uyari');
+});
+
+test('Faturalar listesi geç çizildiğinde arama düğümü ve odağı korunur', async () => {
+  const betik = readFileSync(require.resolve('../public/js/views/faturalar.js'), 'utf8');
+  const kok = {};
+  const alan = { value: 'Deneme', focus() { kok.activeElement = this; } };
+  kok.activeElement = alan;
+  let arama = alan;
+  const container = {
+    isConnected: true,
+    getRootNode: () => kok,
+    querySelector: (secici) => secici === '#fa-q' ? arama : { addEventListener() {} },
+    querySelectorAll: () => [],
+    set innerHTML(_html) {
+      kok.activeElement = null;
+      arama = { addEventListener() {}, replaceWith(dugum) { arama = dugum; } };
+    }
+  };
+  let yanitla;
+  const yanit = new Promise((resolve) => { yanitla = resolve; });
+  const cizim = runInNewContext(betik.slice(betik.indexOf('  async function listeCiz('), betik.indexOf('    async function fotoGonder(')) + '\n} listeCiz(container, view);', {
+    container, view: { filtre: { q: 'Deneme' } }, listeIstekleri: new WeakMap(), URLSearchParams,
+    Api: { get: (adres) => adres.startsWith('/api/faturalar?') ? yanit : { tedarikciler: [] } },
+    DURUM_SECENEK: [], TIP_SECENEK: [], UI: { tl: String, esc: String }, WebDil: { t: String }, yzUyarisi: () => ''
+  });
+  alan.value = 'Deneme Urun 1 ';
+  yanitla([]);
+  await cizim;
+  assert.equal(arama, alan);
+  assert.equal(arama.value, 'Deneme Urun 1 ');
+  assert.equal(kok.activeElement, alan);
+});
