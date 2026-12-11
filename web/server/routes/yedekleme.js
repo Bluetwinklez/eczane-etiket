@@ -5,7 +5,7 @@ const { tutarOku } = require('../girdi');
 const B = require('../bulutYedek');
 const path = require('path');
 const fs = require('fs');
-const { mkdtemp, rm, rmdir } = require('node:fs/promises');
+const { mkdtemp, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 
 const router = express.Router();
@@ -16,9 +16,13 @@ const router = express.Router();
 // olduğu için açılışta eski geçici klasörler silinir.
 (async () => {
   try {
-    const { readdir } = require('node:fs/promises');
+    const { readdir, stat } = require('node:fs/promises');
     for (const ad of await readdir(tmpdir())) {
-      if (ad.startsWith('eczam-yedek-export-')) await rm(path.join(tmpdir(), ad), { recursive: true, force: true });
+      if (!ad.startsWith('eczam-yedek-export-')) continue;
+      // Yalnizca bir saatten eski klasorler: baska bir surecin o an suren disa aktarimi silinmesin
+      const yol = path.join(tmpdir(), ad);
+      const { mtimeMs } = await stat(yol);
+      if (Date.now() - mtimeMs > 60 * 60 * 1000) await rm(yol, { recursive: true, force: true });
     }
   } catch {
     // Geçici klasör okunamıyorsa temizlik atlanır
@@ -44,8 +48,7 @@ router.get('/export', async (req, res) => {
       });
     });
   } finally {
-    await rm(yol, { force: true });
-    await rmdir(dizin);
+    await rm(dizin, { recursive: true, force: true });
   }
 });
 
