@@ -6,7 +6,7 @@
     ad: 'Ürün adı', barkod: 'Barkod', satis_fiyati: 'Satış fiyatı (PSF)', alis_fiyati: 'Alış fiyatı', stok: 'Stok adedi', kategori: 'Kategori', uretici: 'Üretici / firma',
     etken_madde: 'Etken madde', receteli: 'Reçeteli mi', recete_turu: 'Reçete türü', kritik_stok: 'Kritik stok', skt: 'SKT', raf_konumu: 'Raf yeri', parti_no: 'Parti no',
     ad_soyad: 'Ad soyad', soyad: 'Soyad', tc_no: 'TC kimlik no', telefon: 'Telefon', email: 'E-posta', adres: 'Adres', dogum_tarihi: 'Doğum tarihi', saglik_notu: 'Not / sağlık notu',
-    bakiye: 'Bakiye (devir)', firma_adi: 'Firma adı', vergi_no: 'Vergi no', yetkili: 'Yetkili', vade_gun: 'Vade (gün)'
+    bakiye: 'Bakiye (devir)', alacak: 'Alacak / ödenen (bakiyeden düşülür)', firma_adi: 'Firma adı', vergi_no: 'Vergi no', yetkili: 'Yetkili', vade_gun: 'Vade (gün)'
   };
   const TUR = { urun: '💊 Ürün / stok', musteri: '👤 Müşteri / hasta', tedarikci: '🏭 Tedarikçi / depo', atla: '— Aktarma —' };
   let durum = { token: null, tablolar: [], alanlar: null, uyarilar: [] };
@@ -126,6 +126,7 @@
         <select data-tur style="width:auto">${Object.entries(TUR).map(([k, e]) => `<option value="${k}" ${tur === k ? 'selected' : ''}>${e}</option>`).join('')}</select>
       </div>
       ${t.kesme_uyarisi ? `<div class="form-ipucu" style="color:var(--warning)">⚠ ${UI.esc(t.kesme_uyarisi)}</div>` : ''}
+      ${t.hareket_uyarisi ? `<div class="form-ipucu vt-hareket-uyari" style="color:var(--warning)">⚠ ${UI.esc(t.hareket_uyarisi)}</div>` : ''}
       ${
         tur === 'atla'
           ? '<p class="form-ipucu">Bu tablo aktarılmayacak.</p>'
