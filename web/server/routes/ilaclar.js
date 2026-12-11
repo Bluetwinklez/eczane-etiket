@@ -94,15 +94,22 @@ router.get('/', (req, res) => {
 });
 
 function katalogKimligi(subeId) {
-  const { sira } = db.prepare('SELECT MAX(sira) AS sira FROM katalog_degisiklikleri').get();
+  const { sira } = subeId
+    ? db.prepare('SELECT MAX(sira) AS sira FROM katalog_degisiklikleri WHERE sube_id IS NULL OR sube_id = ?').get(subeId)
+    : db.prepare('SELECT MAX(sira) AS sira FROM katalog_degisiklikleri').get();
   return [ayarOku('katalog_seri'), sira, subeId];
 }
 
 function katalogYaniti(req, subeId) {
   const sayfa = tutarliSayfa(req.query, () => {
-    const kimlik = katalogKimligi(subeId);
+    const alanlar = ['q', 'sirala', 'filtre', 'urun_tipi', 'hizli', 'id', 'idler', 'barkod', 'degisen_gun'];
+    const kimlik = [katalogKimligi(subeId), alanlar.map((alan) => req.query[alan])];
     if (req.query.filtre === 'skt' || req.query.sirala === 'skt') {
-      kimlik.push(yerelGun(), db.prepare('SELECT id, ilac_id, sube_id, skt, miktar FROM ilac_partileri WHERE miktar > 0 ORDER BY id').all());
+      const kaynak = 'SELECT id, ilac_id, skt FROM ilac_partileri WHERE miktar > 0';
+      const partiler = subeId
+        ? db.prepare(kaynak + ' AND sube_id = ? ORDER BY id').all(subeId)
+        : db.prepare(kaynak + ' ORDER BY id').all();
+      kimlik.push(yerelGun(), partiler);
     }
     return kimlik;
   });
@@ -235,13 +242,13 @@ router.get('/uyarilar', (req, res) => {
     const { q, sirala } = req.query;
     const { kaynak, params, bugun } = sktUyariSorgusu(subeId);
     const aranan = aramaMetni(req.query);
-    const where = kaynak + (aranan ? ' AND instr(i.arama_metni, ?) > 0' : '');
-    if (aranan) params.push(aranan);
+    const where = kaynak + (aranan ? ` AND (instr(i.arama_metni, ?) > 0 OR ${sqlTurkceKucuk('i.raf_konumu')} = ?)` : '');
+    if (aranan) params.push(aranan, aranan);
     const siralar = { ad: `${sqlTurkceKucuk('i.ad')}`, ad_ters: `${sqlTurkceKucuk('i.ad')} DESC`, stok: 'p.miktar', stok_ters: 'p.miktar DESC' };
     const order = typeof sirala === 'string' && Object.hasOwn(siralar, sirala)
       ? ' ORDER BY ' + siralar[sirala] + ', p.skt, p.id'
       : SKT_UYARI_SIRASI;
-    const sayfa = tutarliSayfa(req.query, () => [katalogKimligi(subeId),
+    const sayfa = tutarliSayfa(req.query, () => [katalogKimligi(subeId), aranan, order,
       db.prepare('SELECT p.id ' + where + order).all(...params).map((p) => p.id)], {
       limit: Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 100)),
       offset: Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number.parseInt(req.query.offset, 10) || 0))

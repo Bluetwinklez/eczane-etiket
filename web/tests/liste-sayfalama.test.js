@@ -139,4 +139,45 @@ test('büyük liste uçları arama, sıralama, toplam ve sonraki sayfayı sunucu
     assert.equal(abc.toplam, 1);
     assert.equal(abc.satirlar[0].ad, urun(2));
   });
+
+  const digerSube = db.prepare('INSERT INTO subeler (ad) VALUES (?)').run('Deneme İkinci Şube').lastInsertRowid;
+  const ilacId = db.prepare('SELECT id FROM ilaclar WHERE ad = ?').get(urun(1)).id;
+
+  await t.test('başka şubedeki stok ve parti hareketleri açık listeyi sıfırlamaz', async () => {
+    const sorgu = { q, filtre: 'skt', limit: 1 };
+    const ilk = await get('ilaclar/ara', { ...sorgu, surum: '' });
+    db.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, 1)').run(ilacId, digerSube);
+    db.prepare('INSERT INTO ilac_partileri (ilac_id, sube_id, parti_no, skt, giris_miktari, miktar) VALUES (?, ?, ?, ?, 1, 1)')
+      .run(ilacId, digerSube, 'Deneme Diğer Parti', yerelGun(5));
+    const devam = await get('ilaclar/ara', { ...sorgu, offset: 1, surum: ilk.surum });
+    assert.equal(devam.yenilendi, false);
+    assert.equal(devam.satirlar[0].ad, urun(2));
+  });
+
+  await t.test('arama ve sıralama değişince eski katalog ofseti kullanılmaz', async () => {
+    const ilk = await get('ilaclar/ara', { q, limit: 1, surum: '' });
+    const devam = await get('ilaclar/ara', { q, sirala: 'ad_ters', limit: 1, offset: 1, surum: ilk.surum });
+    assert.equal(devam.yenilendi, true);
+    assert.equal(devam.satirlar[0].ad, urun(4));
+  });
+
+  await t.test('raf araması kritik stok ve SKT uyarılarına aynı şekilde uygulanır', async () => {
+    db.prepare('UPDATE ilaclar SET raf_konumu = ? WHERE id = ?').run('Deneme IŞIĞI', ilacId);
+    const sonuc = await get('ilaclar/uyarilar', { q: ' deneme ışığı ', limit: 1 });
+    assert.deepEqual(sonuc.toplam, { kritik_stok: 1, skt_yaklasan: 1 });
+    assert.equal(sonuc.kritik_stok[0].id, ilacId);
+    assert.equal(sonuc.skt_yaklasan[0].id, ilacId);
+  });
+
+  await t.test('ortak hesap elemesi grup erişim yetkisini kullanır', async () => {
+    const grup = db.prepare('INSERT INTO musteri_gruplari (ad, tur, sube_id) VALUES (?, ?, ?)')
+      .run('Deneme Başka Hesap', 'aile', digerSube).lastInsertRowid;
+    db.prepare('UPDATE musteriler SET grup_id = ? WHERE ad_soyad = ?').run(grup, musteri(2));
+    const yol = '/api/musteriler?' + new URLSearchParams({ q, limit: 1, secici: 1, haric_grup: grup });
+    const eczaci = await girisliIstemci(sunucu.base, 'eczaci');
+    const kasiyer = await girisliIstemci(sunucu.base, 'kasiyer');
+    assert.equal((await eczaci.get(yol)).status, 404);
+    assert.equal((await kasiyer.get(yol)).status, 404);
+    assert.equal((await istemci.get(yol)).data[0].ad_soyad, musteri(1));
+  });
 });

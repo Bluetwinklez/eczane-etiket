@@ -61,6 +61,35 @@ test('hızlı satışın Enter tuşu güncel aramadaki ürünü ekler', async ({
   await expect(page.locator('#hs-sepet')).not.toContainText('Deneme Urun 0001');
 });
 
+test('bekleyen sepet müşteri okuması başarısızsa saklanır ve tekrar açılabilir', async ({ page, eczam }) => {
+  urunleriOlustur(eczam.veritabani, 1);
+  eczam.veritabani.exec("INSERT INTO ilac_stok (ilac_id, sube_id, stok) SELECT id, 1, 5 FROM ilaclar WHERE barkod LIKE '988%'");
+  const ekle = eczam.veritabani.prepare('INSERT INTO musteriler (ad_soyad) VALUES (?)');
+  for (let i = 0; i < 20; i++) ekle.run(`Deneme A Müşteri ${i}`);
+  const musteriId = ekle.run('Deneme Z Müşteri').lastInsertRowid;
+  await girisYap(page.request, eczam);
+  const { satirlar: [urun] } = await (await page.request.get(eczam.base + '/api/ilaclar/ara?q=Deneme+Urun+0001')).json();
+  const bekleyen = await page.request.post(eczam.base + '/api/satislar/bekleyen', {
+    data: { etiket: 'Deneme sepeti', veri: { sepet: [{ ...urun, adet: 1 }], musteri_id: musteriId, odeme_tipi: 'veresiye' } }
+  });
+  expect(bekleyen.status()).toBe(201);
+  await page.goto(eczam.base + '/#satis');
+  const detayAdresi = `**/api/musteriler/${musteriId}`;
+  await page.route(detayAdresi, (route) => route.fulfill({ status: 503, json: { error: 'Deneme müşteri okuma hatası' } }));
+  await page.locator('#pos-bekleyenler').click();
+  const geri = page.getByRole('button', { name: 'Geri Al', exact: true });
+  await geri.click();
+  await expect(page.getByText('Deneme müşteri okuma hatası')).toBeVisible();
+  await expect(geri).toBeEnabled();
+  expect(eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM bekleyen_sepetler').get().n).toBe(1);
+  await page.unroute(detayAdresi);
+  await geri.click();
+  await expect(page.locator('#pos-musteri-ara')).toHaveValue('Deneme Z Müşteri');
+  await expect(page.locator('#pos-odeme')).toHaveValue('veresiye');
+  await expect(page.locator('#sepet-liste')).toContainText('Deneme Urun 0001');
+  expect(eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM bekleyen_sepetler').get().n).toBe(0);
+});
+
 test('mobil ürün listesi değişen katalogda devam ederken ilk sayfayı yeniler', async ({ page, eczam }) => {
   const vt = eczam.veritabani;
   urunleriOlustur(vt, 81);

@@ -1132,14 +1132,22 @@
           const geri = e.target.closest('[data-geri]');
           const sil = e.target.closest('[data-sil]');
           if (geri) {
-            if (sepet.length && !(await UI.onay('Mevcut sepet silinecek. Devam edilsin mi? (Önce bekletmek için Vazgeç deyin)', { tehlikeli: true }))) return;
+            geri.disabled = true;
             try {
+              if (sepet.length && !(await UI.onay('Mevcut sepet silinecek. Devam edilsin mi? (Önce bekletmek için Vazgeç deyin)', { tehlikeli: true }))) return;
+              const musteriId = liste.find((b) => String(b.id) === geri.dataset.geri)?.veri.musteri_id;
+              // Geri alma isteği bekleyen sepeti siler. Önce müşteri bilgisini yükle.
+              const musteri = musteriId ? await Api.get('/api/musteriler/' + encodeURIComponent(musteriId)).catch((err) => {
+                if (err.status === 404) return null;
+                throw err;
+              }) : null;
+              if (!geri.isConnected || !musteriInput.isConnected) return;
               const veri = await Api.post(`/api/satislar/bekleyen/${geri.dataset.geri}/geri-al`, {});
               UI.closeModal(modal);
               sepet = veri.sepet;
               aktarim = veri.yerel_aktarim_id || null;
               document.getElementById('pos-recete-no').value = veri.recete_no || '';
-              musteriSecici.sec(veri.musteri_id ? await Api.get('/api/musteriler/' + veri.musteri_id).catch(() => null) : null);
+              musteriSecici.sec(musteri);
               document.getElementById('pos-odeme').value = veri.odeme_tipi || 'nakit';
               document.getElementById('pos-indirim').value = veri.indirim_yuzdesi || 0;
               document.getElementById('pos-recete').checked = Boolean(veri.sgk_recete);
@@ -1148,6 +1156,8 @@
               UI.toast(WebDil.t("Sepet geri alındı"), 'success');
             } catch (err) {
               UI.toast(err.message, 'error');
+            } finally {
+              geri.disabled = false;
             }
           } else if (sil) {
             if (!(await UI.confirmSil('Bekleyen sepet silinsin mi?'))) return;

@@ -7,6 +7,7 @@ const { requireRole } = require('../auth');
 const { bildirimGonder } = require('../bildirim');
 const { sendCsv } = require('../export');
 const { etkilesimleriBul, alerjiKontrol } = require('../etkilesim');
+const { subeErisimi } = require('../subeErisim');
 const { sayfaIstendi, sayfaSinirlari, tutarliSayfa, sayfaBilgisi, aramaMetni, diziSayfasi, sirala } = require('../sayfalama');
 
 function limitOku(deger) {
@@ -54,6 +55,9 @@ router.get('/', (req, res) => {
   if (secici && typeof req.query.haric_grup === 'string') {
     const grup = Number(req.query.haric_grup);
     if (Number.isSafeInteger(grup) && grup > 0) {
+      const kayit = ['admin', 'eczaci'].includes(req.user.rol)
+        && db.prepare('SELECT sube_id FROM musteri_gruplari WHERE id = ?').get(grup);
+      if (!subeErisimi(req, kayit)) return res.status(404).json({ error: 'Müşteri grubu bulunamadı' });
       kosullar.push('m.grup_id IS NOT ?');
       params.push(grup);
     }
