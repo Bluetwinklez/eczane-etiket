@@ -1,0 +1,200 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+process.env.ECZAM_FATURA_KLASORU = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-fatura-yerel-ocr-'));
+
+const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { db } = require('../server/db');
+const { qrCoz, kalemGuveni } = require('../server/faturaOku');
+const { metindenFaturaCoz, ocrSayiDuzelt, belgeTipiBul } = require('../server/faturaMetinCoz');
+
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7), Buffer.from([0xff, 0xd9])]);
+const SAYFA = `data:image/jpeg;base64,${JPEG.toString('base64')}`;
+
+const ORNEK_METIN = [
+  '--- SAYFA 1 ---',
+  'ANADOLU ECZA DEPOSU TIC. A.S.',
+  'VKN: 1234567890  Ticaret Sicil: 99881',
+  'Alıcı VKN: 9876543210  Sayın Yıldız Eczanesi',
+  'Fatura No: ABC2026000000123',
+  'Fatura Tarihi: 05.12.2026',
+  'Vade Tarihi: 05.01.2027',
+  'ETTN: 11111111-2222-4333-8444-555555555555',
+  'Sıra  Ürün Adı               Barkod          Miktar Birim  Birim Fiyat  İsk%  KDV%   KDV Tutarı   Tutar',
+  '1 PAROL 500 MG 20 TABLET 8699546O901l5 10+2 KUTU 50,00 %10 %10 45,00 450,00',
+  '--- SAYFA 2 ---',
+  '2 AUGMENTIN BID 1000 MG 14 TB 8699522700117 5 MF:3 ADET 100,00 %0 %1 5,00 500,00',
+  '3 BEPANTHOL KREM 30 GR 8699546112233 2 ADET 150,00 %0 %20 60,00 300,00',
+  'Mal Hizmet Toplam Tutarı: 1.250,00 TL',
+  'Toplam İskonto: 50,00 TL',
+  'Hesaplanan KDV: 110,00 TL',
+  'Ödenecek Tutar: 1.360,00 TL',
+  'IBAN: TR120001000200030004000506 MERSİS: 0123456789012345',
+  'Yalnız Bin Üç Yüz Altmış Türk Lirasıdır.'
+].join('\n');
+
+test('yerel OCR metin cozumleyici: cok sayfali Turkce depo faturasini ve kalemleri ayristirir', () => {
+  assert.equal(ocrSayiDuzelt('8699546O901l5'), '8699546090115');
+  assert.equal(belgeTipiBul('İADE FATURASI\nABC'), 'iade');
+  assert.equal(belgeTipiBul('FİYAT FARKI FATURASI\nABC'), 'fiyat_farki');
+  assert.equal(belgeTipiBul(ORNEK_METIN), 'alis');
+
+  const r = metindenFaturaCoz(ORNEK_METIN);
+  assert.equal(r.belge_tipi, 'alis');
+  assert.equal(r.baslik.tedarikci_ad, 'ANADOLU ECZA DEPOSU TIC. A.S.');
+  assert.equal(r.baslik.tedarikci_vkn, '1234567890');
+  assert.equal(r.baslik.fatura_no, 'ABC2026000000123');
+  assert.equal(r.baslik.tarih, '2026-12-05');
+  assert.equal(r.baslik.vade_tarihi, '2027-01-05');
+  assert.equal(r.baslik.ettn, '11111111-2222-4333-8444-555555555555');
+  assert.equal(r.baslik.kdv_haric, 1250);
+  assert.equal(r.baslik.iskonto, 50);
+  assert.equal(r.baslik.kdv, 110);
+  assert.equal(r.baslik.toplam, 1360);
+
+  assert.equal(r.kalemler.length, 3);
+  assert.equal(r.kalemler[0].barkod, '8699546090115');
+  assert.match(r.kalemler[0].urun_adi, /PAROL 500 MG/i);
+  assert.equal(r.kalemler[0].miktar, 10);
+  assert.equal(r.kalemler[0].mf, 2);
+  assert.equal(r.kalemler[0].birim, 'KUTU');
+  assert.equal(r.kalemler[0].birim_fiyat, 50);
+  assert.equal(r.kalemler[0].iskonto_orani, 10);
+  assert.equal(r.kalemler[0].kdv_orani, 10);
+  assert.equal(r.kalemler[0].kdv_tutari, 45);
+  assert.equal(r.kalemler[0].tutar, 450);
+
+  assert.equal(r.kalemler[1].barkod, '8699522700117');
+  assert.equal(r.kalemler[1].miktar, 5);
+  assert.equal(r.kalemler[1].mf, 3);
+  assert.equal(r.kalemler[1].kdv_orani, 1);
+  assert.equal(r.kalemler[1].tutar, 500);
+
+  assert.equal(r.kalemler[2].kdv_orani, 20);
+  assert.equal(r.kalemler[2].tutar, 300);
+
+  // QR verisi varsa kesin alanlarda QR kazanir
+  const qr = qrCoz(JSON.stringify({ vkntckn: '9999999999', no: 'QR2026000000009', tarih: '06.12.2026', malhizmettoplam: '1250,00', 'hesaplanankdv(10)': '110,00', odenecek: '1360,00' }));
+  const rQr = metindenFaturaCoz(ORNEK_METIN, qr);
+  assert.equal(rQr.baslik.tedarikci_vkn, '9999999999');
+  assert.equal(rQr.baslik.fatura_no, 'QR2026000000009');
+  assert.equal(rQr.baslik.tarih, '2026-12-06');
+});
+
+test('kalemGuveni: satir guven skoru ve uyari bayraklarini uretir', () => {
+  const temiz = kalemGuveni({
+    urun_adi: 'PAROL', barkod: '8699546090115', ilac_id: 1,
+    miktar: 10, birim_fiyat: 50, iskonto_orani: 10, kdv_orani: 10, kdv_tutari: 45, tutar: 450, alis_degisim: 0
+  });
+  assert.equal(temiz.guven, 'yuksek');
+  assert.deepEqual(temiz.uyari_bayraklari, []);
+
+  const uyusmaz = kalemGuveni({
+    urun_adi: 'PAROL', barkod: '8699546090115', ilac_id: 1,
+    miktar: 10, birim_fiyat: 50, iskonto_orani: 0, kdv_orani: 18, kdv_tutari: 90, tutar: 300, alis_degisim: 0
+  });
+  assert.equal(uyusmaz.guven, 'dusuk');
+  const kodlar = uyusmaz.uyari_bayraklari.map((b) => b.kod);
+  assert.ok(kodlar.includes('tutar_uyusmaz'));
+  assert.ok(kodlar.includes('kdv_supheli'));
+
+  const orta = kalemGuveni({
+    urun_adi: 'YENİ ÜRÜN', barkod: null, ilac_id: null,
+    miktar: 2, birim_fiyat: 100, iskonto_orani: 0, kdv_orani: 10, kdv_tutari: 20, tutar: 200, alis_degisim: 15
+  });
+  assert.equal(orta.guven, 'orta');
+  const ortaKodlar = orta.uyari_bayraklari.map((b) => b.kod);
+  assert.ok(ortaKodlar.includes('barkod_eksik'));
+  assert.ok(ortaKodlar.includes('katalog_yok'));
+  assert.ok(ortaKodlar.includes('fiyat_farki'));
+});
+
+test('API yerel-oku: yetki, sube, bozuk girdi, koruma ve guven bayraklari', async () => {
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+
+  const s = await sunucuBaslat();
+  try {
+    const eczaci = await girisliIstemci(s.base, 'eczaci');
+    const kasiyer = await girisliIstemci(s.base, 'kasiyer');
+    const parol = (await eczaci.get('/api/ilaclar')).data.find((i) => i.ad.startsWith('Parol'));
+
+    // 1) AI kapaliyken ocr_metin olmadan eski davranis korunur (bekliyor)
+    const bosFoto = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA] });
+    assert.equal(bosFoto.status, 201);
+    assert.equal(bosFoto.data.durum, 'bekliyor');
+
+    // Bozuk sayfa numarasi 404 doner (500 degil)
+    assert.equal((await eczaci.get(`/api/faturalar/${bosFoto.data.id}/sayfa/0`)).status, 404);
+    assert.equal((await eczaci.get(`/api/faturalar/${bosFoto.data.id}/sayfa/abc`)).status, 404);
+
+    // 2) AI kapaliyken ocr_metin ile doğrudan yerel-ocr okur
+    const iadeMetin = `İADE FATURASI\n${ORNEK_METIN.replace('11111111-2222-4333-8444-555555555555', '22222222-3333-4444-8555-666666666666')}`;
+    const ocrFoto = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA], ocr_metin: iadeMetin });
+    assert.equal(ocrFoto.status, 201);
+    assert.equal(ocrFoto.data.okuyan, 'yerel-ocr');
+    const okunanOcr = (await eczaci.get(`/api/faturalar/${ocrFoto.data.id}`)).data;
+    assert.equal(okunanOcr.okuyan, 'yerel-ocr');
+    assert.equal(okunanOcr.belge_tipi, 'iade');
+    assert.equal(okunanOcr.kalemler.length, 3);
+    assert.ok(okunanOcr.kalemler[0].guven);
+    assert.ok(Array.isArray(okunanOcr.kalemler[0].uyari_bayraklari));
+
+    // Bozuk ocr_metin 400 verir
+    assert.equal((await eczaci.post('/api/faturalar', { sayfalar: [SAYFA], ocr_metin: 123 })).status, 400);
+
+    // 3) POST /:id/yerel-oku yetki, sube ve bozuk girdi kontrolleri
+    const fid = bosFoto.data.id;
+    assert.equal((await kasiyer.post(`/api/faturalar/${fid}/yerel-oku`, { metin: ORNEK_METIN })).status, 403);
+
+    // Baska subedeki faturaya erisim 404
+    const baskaId = Number(
+      db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, sayfa_sayisi) VALUES (2, 'foto', 'bekliyor', 1)").run().lastInsertRowid
+    );
+    assert.equal((await eczaci.post(`/api/faturalar/${baskaId}/yerel-oku`, { metin: ORNEK_METIN })).status, 404);
+
+    for (const bozuk of [{}, { metin: 123 }, { metin: ['x'] }, { metin: {} }, { metin: '   ' }, { metin: 'a'.repeat(200001) }]) {
+      const bRes = await eczaci.post(`/api/faturalar/${fid}/yerel-oku`, bozuk);
+      assert.equal(bRes.status, 400, JSON.stringify(bozuk));
+    }
+
+    // Once elle bir satir ekleyelim; anlamsiz OCR metni gelince bu satir korunmali (422)
+    assert.equal(
+      (await eczaci.put(`/api/faturalar/${fid}`, {
+        tedarikci_ad: 'Elle Depo',
+        kalemler: [{ urun_adi: 'PAROL', barkod: parol.barkod, miktar: 1, birim_fiyat: 10, kdv_orani: 10, kdv_tutari: 1, tutar: 10 }]
+      })).status,
+      200
+    );
+    const bosSonuc = await eczaci.post(`/api/faturalar/${fid}/yerel-oku`, { metin: '... 12 34 ...' });
+    assert.equal(bosSonuc.status, 422);
+    assert.equal(bosSonuc.data.korundu, true);
+    assert.equal((await eczaci.get(`/api/faturalar/${fid}`)).data.kalemler.length, 1);
+
+    // Gecerli OCR metniyle yerel-oku basarili olur
+    const ok = await eczaci.post(`/api/faturalar/${fid}/yerel-oku`, { metin: ORNEK_METIN });
+    assert.equal(ok.status, 200, JSON.stringify(ok.data));
+    assert.equal(ok.data.okuyan, 'yerel-ocr');
+    assert.equal(ok.data.kalem_sayisi, 3);
+    const guncel = (await eczaci.get(`/api/faturalar/${fid}`)).data;
+    assert.equal(guncel.okuyan, 'yerel-ocr');
+    assert.equal(guncel.kalemler.length, 3);
+
+    // Ayni ETTN baska faturada tekrar yerel-oku ile okunursa 500 yerine 409 doner
+    const digerFoto = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA] });
+    const cakisma = await eczaci.post(`/api/faturalar/${digerFoto.data.id}/yerel-oku`, { metin: ORNEK_METIN });
+    assert.equal(cakisma.status, 409);
+    assert.equal(cakisma.data.korundu, true);
+
+    // Stoga alinan fatura yerel-oku ile degistirilemez (409)
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.prepare('UPDATE faturalar SET mal_kabul_id = 88 WHERE id = ?').run(fid);
+    db.exec('PRAGMA foreign_keys = ON');
+    assert.equal((await eczaci.post(`/api/faturalar/${fid}/yerel-oku`, { metin: ORNEK_METIN })).status, 409);
+  } finally {
+    await s.kapat();
+  }
+});

@@ -7,7 +7,8 @@ const path = require('path');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { dosyadanFatura, netBirim } = require('../eFatura');
-const { qrCoz, normalize, kontrolEt, duzeltmeHatasi, yapayZekaIleOku } = require('../faturaOku');
+const { qrCoz, normalize, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni } = require('../faturaOku');
+const { metindenFaturaCoz } = require('../faturaMetinCoz');
 const { asistanEtkinMi } = require('../asistan');
 const { turBul } = require('../urunGorsel');
 const { xlsxYaz } = require('../xlsxYaz');
@@ -61,7 +62,8 @@ function fiyatBilgisiEkle(kalemler) {
     // Katalogdaki alis fiyati MF dahil birim maliyettir; karsilastirma da ayni temelde yapilir
     const yeni = n.dahil !== null && k.miktar ? y2((n.dahil * k.miktar) / (k.miktar + (k.mf || 0))) : null;
     const degisim = u && u.alis_fiyati > 0 && yeni !== null ? y2(((yeni - u.alis_fiyati) / u.alis_fiyati) * 100) : null;
-    return { ...k, net_birim_haric: n.haric, net_birim_dahil: n.dahil, birim_maliyet: yeni, katalog_alis: u ? u.alis_fiyati : null, katalog_satis: u ? u.satis_fiyati : null, alis_degisim: degisim };
+    const satir = { ...k, net_birim_haric: n.haric, net_birim_dahil: n.dahil, birim_maliyet: yeni, katalog_alis: u ? u.alis_fiyati : null, katalog_satis: u ? u.satis_fiyati : null, alis_degisim: degisim };
+    return { ...satir, ...kalemGuveni(satir) };
   });
 }
 
@@ -139,6 +141,35 @@ function yaridaKalanlariKapat() {
 }
 if (process.env.ECZAM_DEMO !== '1') yaridaKalanlariKapat();
 
+// Yerel OCR ayristirma sonucunu islem icinde faturaya yazar (POST / ve POST /:id/yerel-oku paylasir)
+function yerelOcrAnlamliMi(sonuc) {
+  const b = sonuc && sonuc.baslik;
+  return Boolean(sonuc && (sonuc.kalemler.length || (b && (b.fatura_no || b.toplam !== null || b.tedarikci_ad))));
+}
+function ettnCakisiyorMu(subeId, ettn, haricId = 0) {
+  const temiz = typeof ettn === 'string' ? ettn.trim().toLowerCase() : '';
+  if (!temiz) return false;
+  return Boolean(db.prepare("SELECT 1 FROM faturalar WHERE sube_id = ? AND id <> ? AND trim(COALESCE(ettn, '')) <> '' AND lower(trim(ettn)) = ? LIMIT 1").get(subeId, haricId, temiz));
+}
+function yerelOcrYaz(id, sonuc) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    kalemleriYaz(id, sonuc.kalemler, [], sonuc.baslik);
+    db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(id);
+    const uyarilar = kontrolEt(sonuc);
+    const durum = uyarilar.length ? 'kontrol' : 'okundu';
+    basligiYaz(id, sonuc.baslik, { durum, okuyan: 'yerel-ocr', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
+    if (sonuc.belge_tipi === 'iade' || sonuc.belge_tipi === 'fiyat_farki') {
+      db.prepare('UPDATE faturalar SET belge_tipi = ? WHERE id = ?').run(sonuc.belge_tipi, id);
+    }
+    db.exec('COMMIT');
+    return { durum, uyarilar };
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
 // Arka planda yapay zekayla oku (istek hemen doner; ekran durumu yoklar)
 async function okut(app, id) {
   const f = db.prepare('SELECT * FROM faturalar WHERE id = ?').get(id);
@@ -157,6 +188,9 @@ async function okut(app, id) {
       db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(id);
       const uyarilar = kontrolEt(veri);
       basligiYaz(id, veri.baslik, { durum: uyarilar.length ? 'kontrol' : 'okundu', okuyan, uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
+      if (veri.baslik.belge_tipi === 'iade' || veri.baslik.belge_tipi === 'fiyat_farki') {
+        db.prepare('UPDATE faturalar SET belge_tipi = ? WHERE id = ?').run(veri.baslik.belge_tipi, id);
+      }
       db.exec('COMMIT');
     } catch (err) {
       db.exec('ROLLBACK');
@@ -186,6 +220,11 @@ router.post('/', express.json({ limit: '30mb' }), (req, res) => {
     if (veri.length > SAYFA_SINIRI) return res.status(413).json({ error: 'Sayfa fotoğrafı çok büyük' });
     resimler.push({ veri, uzanti });
   }
+  const ocrHam = req.body && req.body.ocr_metin;
+  if (ocrHam !== undefined && ocrHam !== null && (typeof ocrHam !== 'string' || ocrHam.length > 200000)) {
+    return res.status(400).json({ error: 'OCR metni geçersiz' });
+  }
+  const ocrMetin = typeof ocrHam === 'string' && ocrHam.trim() ? ocrHam : null;
   const qrMetin = typeof req.body.qr === 'string' ? req.body.qr.slice(0, 4000) : null;
   const qr = qrCoz(qrMetin);
   const yz = asistanEtkinMi();
@@ -198,9 +237,20 @@ router.post('/', express.json({ limit: '30mb' }), (req, res) => {
   fs.mkdirSync(k, { recursive: true });
   resimler.forEach((r, i) => fs.writeFileSync(path.join(k, `${i + 1}.${r.uzanti}`), r.veri));
   if (qr) basligiYaz(id, normalize({ kalemler: [] }, qr).baslik);
-  if (yz) setImmediate(() => okut(req.app, id));
-  else basligiYaz(id, {}, { uyarilar: JSON.stringify(['Yapay zeka bağlı değil: kalemleri elle girin ya da Sistem → Yapay Zeka Bağlantısı bölümünden bağlayıp "Yeniden oku"ya basın.']) });
-  res.status(201).json({ id, durum: yz ? 'okunuyor' : 'bekliyor', qr: Boolean(qr) });
+  if (yz) {
+    setImmediate(() => okut(req.app, id));
+    return res.status(201).json({ id, durum: 'okunuyor', qr: Boolean(qr) });
+  }
+  if (ocrMetin) {
+    const sonuc = metindenFaturaCoz(ocrMetin, qr);
+    if (yerelOcrAnlamliMi(sonuc)) {
+      if (ettnCakisiyorMu(req.user.sube_id, sonuc.baslik.ettn, id)) sonuc.baslik.ettn = null;
+      const { durum } = yerelOcrYaz(id, sonuc);
+      return res.status(201).json({ id, durum, qr: Boolean(qr), okuyan: 'yerel-ocr' });
+    }
+  }
+  basligiYaz(id, {}, { uyarilar: JSON.stringify(['Yapay zeka bağlı değil: faturayı açıp "Yerel OCR ile oku" düğmesini kullanabilir veya kalemleri elle girebilirsiniz.']) });
+  res.status(201).json({ id, durum: 'bekliyor', qr: Boolean(qr) });
 });
 
 // ---- Fotografi ya da XML'i olmayan fatura: bos acilir, satirlar elle girilir ----
@@ -866,8 +916,10 @@ router.post('/:id/tedarikci-hesabina-isle', (req, res) => {
 });
 
 router.get('/:id/sayfa/:n', (req, res) => {
+  const n = Number(req.params.n);
+  if (!Number.isInteger(n) || n < 1) return res.status(404).json({ error: 'Sayfa bulunamadı' });
   const f = faturaGetir(req.params.id, req.user.sube_id);
-  const s = f && sayfalar(f.id)[Number(req.params.n) - 1];
+  const s = f && sayfalar(f.id)[n - 1];
   if (!s) return res.status(404).json({ error: 'Sayfa bulunamadı' });
   res.set('Cache-Control', 'private, max-age=86400');
   res.type(s.tur).sendFile(s.yol);
@@ -989,6 +1041,29 @@ router.put('/:id/kalem/:sira/ilac', (req, res) => {
   if (f.durum === 'onaylandi') basligiYaz(f.id, {}, { durum: 'kontrol' });
   db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(f.id);
   res.json({ ok: true });
+});
+
+// Cevrimdisi / AI kapaliyken tarayicida Tesseract ile okunan metni ayristirip faturaya yazar
+router.post('/:id/yerel-oku', (req, res) => {
+  const f = faturaGetir(req.params.id, req.user.sube_id);
+  if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  if (f.mal_kabul_id) return res.status(409).json({ error: `Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa alındı; yeniden okunamaz.` });
+  if (f.durum === 'okunuyor') return res.status(409).json({ error: 'Fatura şu anda okunuyor; bitmesini bekleyin.' });
+  if (kilitliyseReddet(res, f.tarih)) return;
+  const b = req.body;
+  if (!b || typeof b !== 'object' || Array.isArray(b) || typeof b.metin !== 'string' || !b.metin.trim() || b.metin.length > 200000) {
+    return res.status(400).json({ error: 'OCR metni geçersiz veya çok uzun' });
+  }
+  const qr = f.qr_veri ? qrCoz(f.qr_veri) : null;
+  const sonuc = metindenFaturaCoz(b.metin, qr);
+  if (!yerelOcrAnlamliMi(sonuc)) {
+    return res.status(422).json({ error: 'Metinden okunabilir fatura bilgisi çıkarılamadı; mevcut düzenlemeleriniz korundu.', korundu: true });
+  }
+  if (ettnCakisiyorMu(req.user.sube_id, sonuc.baslik.ettn, f.id)) {
+    return res.status(409).json({ error: 'Bu ETTN ile başka bir fatura daha önce alınmış; mevcut düzenlemeleriniz korundu.', korundu: true });
+  }
+  const { durum, uyarilar } = yerelOcrYaz(f.id, sonuc);
+  res.json({ ok: true, durum, okuyan: 'yerel-ocr', kalem_sayisi: sonuc.kalemler.length, uyarilar });
 });
 
 router.post('/:id/yeniden-oku', (req, res) => {

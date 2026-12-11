@@ -1059,7 +1059,12 @@ body:has(#hs-fab:not([hidden])) .content { padding-bottom: 96px; }
 .fa-sirala { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-weight: inherit; color: inherit; cursor: pointer; min-height: 0; box-shadow: none; text-transform: inherit; letter-spacing: inherit; }
 .fa-sirala:hover { text-decoration: underline; background: none; }
 th.num .fa-sirala { text-align: right; width: 100%; }
+#fa-kalemler tr.fa-satir-dusuk td { background: var(--ez-crit-soft); }
+#fa-kalemler tr.fa-satir-dusuk td:first-child { box-shadow: inset 3px 0 0 var(--ez-crit); }
+#fa-kalemler tr.fa-satir-orta td { background: var(--ez-warn-soft); }
+#fa-kalemler tr.fa-satir-orta td:first-child { box-shadow: inset 3px 0 0 var(--ez-warn); }
 #fa-kalemler tr.fa-secili td { background: var(--ez-accent-soft); }
+.fa-bayrak { font-size: var(--ez-yazi-kucuk); margin-left: 4px; }
 .fa-birak { outline: 3px dashed var(--btn-bg); outline-offset: -6px; }
 .gizli-metin { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .fa-gorucu { position: fixed; inset: 0; z-index: 2000; display: flex; flex-direction: column; background: var(--ez-perde-koyu); }

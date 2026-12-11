@@ -1,0 +1,308 @@
+// Yerel OCR (Tesseract) metninden Turkce eczane deposu alis/iade/fiyat farki faturasi ayristirici.
+// Dis AI saglayici kapaliyken cevrimdisi calisir; sonuc faturaOku.normalize ile dogrulanir.
+const { sayiCoz, normalize } = require('./faturaOku');
+const { gecerliGun } = require('./zaman');
+
+const y2 = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? null : Math.round(Number(n) * 100) / 100);
+const buyukTr = (m) => String(m || '').toLocaleUpperCase('tr-TR');
+
+// Yalnizca barkod ve sayisal parcalarda OCR'da sik karisan harfleri rakama cevirir
+function ocrSayiDuzelt(metin) {
+  return String(metin || '')
+    .replace(/[Oo]/g, '0')
+    .replace(/[Il|]/g, '1')
+    .replace(/S/g, '5');
+}
+
+function belgeTipiBul(metin) {
+  const ust = buyukTr(String(metin || '').split(/\r?\n/).slice(0, 20).join('\n'));
+  if (/F[İI]YAT\s*FARKI/.test(ust)) return 'fiyat_farki';
+  if (/[İI]ADE\s*FATURA|SATIŞTAN\s*[İI]ADE|ALIŞ\s*[İI]ADE|BELGE\s*T[İI]P[İI]\s*[:-]?\s*[İI]ADE|\b[İI]ADE\b/.test(ust)) return 'iade';
+  return 'alis';
+}
+
+function tarihBul(parca) {
+  const mIso = parca.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+  if (mIso && gecerliGun(mIso[0])) return mIso[0];
+  const mTr = parca.match(/\b(\d{2})[./-](\d{2})[./-](\d{4})\b/);
+  if (mTr) {
+    const iso = `${mTr[3]}-${mTr[2]}-${mTr[1]}`;
+    if (gecerliGun(iso)) return iso;
+  }
+  return null;
+}
+
+const BIRIMLER = new Set(['ADET', 'KUTU', 'ŞİŞE', 'SISE', 'FLK', 'AMP', 'KUT', 'PKT', 'TÜP', 'TUP', 'AD']);
+const KDV_ORANLARI = new Set([0, 1, 10, 20]);
+const META_SATIR = /^(?:SIRA\b|ÜRÜN\s*ADI|MAL\s*H[İI]ZMET|AÇIKLAMA\b|BARKOD\b|TOPLAM|ARA\s*TOPLAM|GENEL\s*TOPLAM|KDV\s*MATRAH|HESAPLANAN\s*KDV|ÖDENECEK|YALNIZ\b|IBAN\b|MERS[İI]S\b|T[İI]CARET\s*S[İI]C[İI]L|E-?FATURA|ETTN\b|SAYFA\b|VERG[İI]\s*DA[İI]RES[İI]|ALICI\s*VKN|VKN\b|TCKN\b|TELEFON\b|TEL\s*:|FAX\s*:|ADRES\b|SAYIN\b|FATURA\s*NO|FATURA\s*TAR[İI]H|VADE\s*TAR[İI]H|[İI]ADE\s*FATURA|F[İI]YAT\s*FARKI)/;
+
+function baslikAyristir(satirlar) {
+  let tedarikci_ad = null;
+  let tedarikci_vkn = null;
+  let fatura_no = null;
+  let tarih = null;
+  let vade_tarihi = null;
+  let ettn = null;
+  let para_birimi = 'TRY';
+  let kdv_haric = null;
+  let iskonto = null;
+  let kdv = null;
+  let toplam = null;
+
+  for (let i = 0; i < satirlar.length; i++) {
+    const satir = satirlar[i];
+    const ust = buyukTr(satir);
+
+    if (!ettn) {
+      const em = satir.match(/\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i);
+      if (em) ettn = em[1].toLowerCase();
+    }
+
+    if (!tedarikci_vkn && !/ALICI|MÜŞTER[İI]|SAYIN|ECZANES[İI]/.test(ust)) {
+      const vm = ust.match(/(?:VKN|TCKN|VERG[İI]\s*(?:KİMLİK\s*)?NO)\s*[:-]?\s*([0-9OoIl|S]{10,11})\b/);
+      if (vm) {
+        const temiz = ocrSayiDuzelt(vm[1]);
+        if (/^\d{10,11}$/.test(temiz)) tedarikci_vkn = temiz;
+      }
+    }
+
+    if (!fatura_no) {
+      const fm = satir.match(/(?:FATURA\s*NO|BELGE\s*NO|SER[İI]\s*[/-]?\s*SIRA)\s*[:#-]\s*([A-Z0-9-/]{4,24})/i);
+      if (fm && !/^(?:TAR[İI]H|NO|VKN)$/i.test(fm[1])) {
+        fatura_no = fm[1].trim();
+      } else {
+        const gib = satir.match(/\b([A-Z0-9]{3}20\d{11})\b/i);
+        if (gib) fatura_no = gib[1].toUpperCase();
+      }
+    }
+
+    if (!vade_tarihi && /(?:VADE\s*TAR[İI]H|SON\s*ÖDEME|\bVADE\b)/.test(ust)) {
+      const t = tarihBul(satir);
+      if (t) vade_tarihi = t;
+    } else if (!tarih && /(?:FATURA\s*TAR[İI]H|BELGE\s*TAR[İI]H|DÜZENLEME\s*TAR[İI]H|^\s*TAR[İI]H\b)/.test(ust)) {
+      const t = tarihBul(satir);
+      if (t) tarih = t;
+    }
+
+    if (para_birimi === 'TRY') {
+      if (/\bEUR\b|€/.test(ust)) para_birimi = 'EUR';
+      else if (/\bUSD\b|\$/.test(ust)) para_birimi = 'USD';
+    }
+
+    const tutarCek = (kalip) => {
+      if (!kalip.test(ust)) return null;
+      const sayilar = satir.match(/-?\d[\d.,]*(?=\s*(?:TL|TRY|EUR|USD|₺|€|\$)?\s*$)/i);
+      return sayilar ? sayiCoz(sayilar[0]) : null;
+    };
+
+    if (kdv_haric === null) kdv_haric = tutarCek(/(?:MAL\s*H[İI]ZMET\s*TOPLAM|ARA\s*TOPLAM|KDV\s*HAR[İI]Ç|MATRAH\s*TOPLAM)/);
+    if (iskonto === null) iskonto = tutarCek(/(?:TOPLAM\s*[İI]SKONTO|[İI]SKONTO\s*TOPLAM)/);
+    if (kdv === null) kdv = tutarCek(/(?:HESAPLANAN\s*KDV|TOPLAM\s*KDV|KDV\s*TUTARI)/);
+    if (toplam === null) toplam = tutarCek(/(?:ÖDENECEK\s*TUTAR|GENEL\s*TOPLAM|VERG[İI]LER\s*DAH[İI]L)/);
+
+    if (i < 12 && !tedarikci_ad) {
+      if (
+        !META_SATIR.test(ust) &&
+        !/\b(?:FATURA|BELGE|SAYIN|TAR[İI]H|VADE|E-?FATURA)\b/.test(ust) &&
+        /[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(satir) &&
+        /(?:ECZA|DEPOSU|A\.?Ş\.?|LTD|T[İI]C|SAN|ŞT[İI])/.test(ust)
+      ) {
+        tedarikci_ad = satir.trim();
+      }
+    }
+  }
+
+  return { tedarikci_ad, tedarikci_vkn, fatura_no, tarih, vade_tarihi, ettn, para_birimi, kdv_haric, iskonto, kdv, toplam };
+}
+
+function barkodTokenMi(tok) {
+  const temiz = ocrSayiDuzelt(tok).replace(/[^\d]/g, '');
+  if (temiz.length < 8 || temiz.length > 14) return null;
+  if (!/^\d{8,14}$/.test(temiz)) return null;
+  // Basit tarih/yıl ya da tutar benzeri kısa sayıları ele; 13 haneli ya da 869 ile başlayanları tercih et
+  if (temiz.length === 8 && /^(19|20)\d{6}$/.test(temiz)) return null;
+  return temiz;
+}
+
+function kalemSatiriCoz(satir) {
+  const ust = buyukTr(satir);
+  if (META_SATIR.test(ust)) return null;
+  if (!/[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(satir)) return null;
+
+  // Baştaki sıra numarasını temizle (ör. "1 PAROL ...")
+  let calis = satir.replace(/^\s*\d{1,3}[.)]?\s+/, '').trim();
+  const parcalar = calis.split(/\s+/);
+  if (parcalar.length < 3) return null;
+
+  // Barkod konumunu bul
+  let barkod = null;
+  let barkodIdx = -1;
+  for (let i = 0; i < parcalar.length; i++) {
+    if (/[.,]/.test(parcalar[i])) continue;
+    const aday = barkodTokenMi(parcalar[i]);
+    if (aday && (aday.startsWith('869') || aday.length >= 12 || i >= 2)) {
+      barkod = aday;
+      barkodIdx = i;
+      break;
+    }
+  }
+
+  // Ürün adı ile sayısal kuyruğu ayır
+  let adParcalari;
+  let kuyrukParcalari;
+  if (barkodIdx >= 1) {
+    adParcalari = parcalar.slice(0, barkodIdx);
+    kuyrukParcalari = parcalar.slice(barkodIdx + 1);
+  } else {
+    // Barkod yoksa sağdan ilk miktar/fiyat başlangıcını bul (10+2 veya sondaki sayısal sütunlar)
+    let kesim = parcalar.length;
+    while (kesim > 1) {
+      const p = parcalar[kesim - 1];
+      const pu = buyukTr(p);
+      if (
+        BIRIMLER.has(pu) ||
+        /^%\d/.test(p) ||
+        /^MF[:=]?\d*$/i.test(p) ||
+        /^\d+\+\d+$/.test(p) ||
+        /^-?\d[\d.,]*$/.test(p) ||
+        /^(?:TL|TRY|₺)$/i.test(p)
+      ) {
+        kesim--;
+      } else {
+        break;
+      }
+    }
+    adParcalari = parcalar.slice(0, kesim);
+    kuyrukParcalari = parcalar.slice(kesim);
+  }
+
+  const urun_adi = adParcalari.join(' ').trim();
+  if (!/[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(urun_adi) || !kuyrukParcalari.length) return null;
+
+  let kuyruk = kuyrukParcalari.join(' ');
+  let miktar = null;
+  let mf = null;
+  let birim = null;
+  let iskonto_orani = null;
+  let kdv_orani = null;
+
+  // 10+2 kalıbı
+  kuyruk = kuyruk.replace(/\b(\d+)\s*\+\s*(\d+)\b/, (_, a, b) => {
+    miktar = Number(a);
+    mf = Number(b);
+    return ' ';
+  });
+
+  // MF:3 veya MF 3 kalıbı
+  kuyruk = kuyruk.replace(/\bMF\s*[:=]?\s*(\d+)\b/gi, (_, b) => {
+    mf = Number(b);
+    return ' ';
+  });
+
+  // Yüzdeler (%10, %1, %20)
+  const yuzdeler = [];
+  kuyruk = kuyruk.replace(/%\s*(\d+(?:[.,]\d+)?)/g, (_, y) => {
+    const n = sayiCoz(y);
+    if (n !== null) yuzdeler.push(n);
+    return ' ';
+  });
+  if (yuzdeler.length >= 2) {
+    const son = yuzdeler[yuzdeler.length - 1];
+    if (KDV_ORANLARI.has(son)) {
+      kdv_orani = son;
+      iskonto_orani = yuzdeler[yuzdeler.length - 2];
+    } else {
+      iskonto_orani = yuzdeler[0];
+    }
+  } else if (yuzdeler.length === 1) {
+    if (KDV_ORANLARI.has(yuzdeler[0]) && !/İSK/i.test(kuyruk)) kdv_orani = yuzdeler[0];
+    else iskonto_orani = yuzdeler[0];
+  }
+
+  // Birim ve kalan sayılar
+  const sayilar = [];
+  for (const tok of kuyruk.split(/\s+/).filter(Boolean)) {
+    const tu = buyukTr(tok);
+    if (!birim && BIRIMLER.has(tu)) {
+      birim = tu;
+      continue;
+    }
+    if (/^(?:TL|TRY|EUR|USD|₺|€|\$)$/i.test(tok)) continue;
+    const n = sayiCoz(tok);
+    if (n !== null) sayilar.push(n);
+  }
+
+  if (!sayilar.length && miktar === null) return null;
+
+  let birim_fiyat = null;
+  let kdv_tutari = null;
+  let tutar = null;
+
+  if (sayilar.length) {
+    tutar = sayilar[sayilar.length - 1];
+    const on = sayilar.slice(0, -1);
+
+    if (miktar === null && on.length >= 2) {
+      miktar = on.shift();
+    }
+
+    if (on.length === 1) {
+      birim_fiyat = on[0];
+    } else if (on.length >= 2) {
+      // [birim_fiyat, kdv_tutari] ya da [isk, kdv, ...] durumunu KDV/tutar uyumuyla ayır
+      const adayBf = on[0];
+      const adayKt = on[on.length - 1];
+      if (kdv_orani !== null && tutar !== null && Math.abs((tutar * kdv_orani) / 100 - adayKt) <= Math.max(0.5, Math.abs(tutar) * 0.03)) {
+        birim_fiyat = adayBf;
+        kdv_tutari = adayKt;
+      } else {
+        birim_fiyat = on[0];
+        kdv_tutari = on[1];
+      }
+    }
+  }
+
+  if (kdv_tutari === null && tutar !== null && kdv_orani !== null) {
+    kdv_tutari = y2((tutar * kdv_orani) / 100);
+  }
+
+  if (tutar === null && !(miktar > 0 && birim_fiyat !== null) && !barkod) return null;
+
+  return {
+    urun_adi,
+    barkod,
+    miktar,
+    mf,
+    birim,
+    birim_fiyat,
+    iskonto_orani,
+    kdv_orani,
+    kdv_tutari,
+    tutar
+  };
+}
+
+function metindenFaturaCoz(metin, qr = null) {
+  const hamMetin = String(metin || '');
+  const satirlar = hamMetin
+    .split(/\r?\n/)
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter((s) => s && !/^-{2,}\s*SAYFA\s+\d+\s*-{2,}$/i.test(s));
+
+  const belge_tipi = belgeTipiBul(hamMetin);
+  const baslikHam = baslikAyristir(satirlar);
+  const kalemlerHam = [];
+  for (const satir of satirlar) {
+    const k = kalemSatiriCoz(satir);
+    if (k) kalemlerHam.push(k);
+  }
+
+  const veri = normalize({ ...baslikHam, belge_tipi, kalemler: kalemlerHam }, qr);
+  return {
+    baslik: veri.baslik,
+    kalemler: veri.kalemler,
+    belge_tipi: veri.baslik.belge_tipi || belge_tipi
+  };
+}
+
+module.exports = { metindenFaturaCoz, ocrSayiDuzelt, belgeTipiBul };

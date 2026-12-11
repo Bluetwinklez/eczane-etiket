@@ -1,0 +1,100 @@
+/* global document, window -- page.evaluate ve addInitScript icindeki kod tarayicida calisir */
+// Alis faturalari: yapay zeka kapaliyken tarayicida yerel OCR ile okuma, satir guven bayraklari,
+// supheli satirlari suzme/uste alma ve masaustu + 390 px mobil gorunum kontrolu.
+const { test, expect, girisYap } = require('./yardimcilar');
+
+async function ornekFaturaGorseli(page) {
+  return page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 600;
+    c.height = 840;
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 600, 840);
+    g.fillStyle = '#111111';
+    g.font = '24px sans-serif';
+    g.fillText('ANADOLU ECZA DEPOSU', 40, 80);
+    g.fillText('1 PAROL 500 MG 8699546090115 10 KUTU 14,10 %10 14,10 141,00', 40, 160);
+    return [c.toDataURL('image/jpeg', 0.85)];
+  });
+}
+
+test('fatura yerel OCR: AI kapaliyken okur, guven bayraklarini gosterir ve tasmaz', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+
+  const oncekiAnahtar = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+
+  try {
+    await girisYap(page.request, eczam);
+    const parol = eczam.veritabani.prepare("SELECT barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+    const sayfalar = await ornekFaturaGorseli(page);
+
+    const ekle = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+    expect(ekle.status()).toBe(201);
+    const eklendi = await ekle.json();
+    const { id } = eklendi;
+    expect(eklendi.durum).toBe('bekliyor');
+
+    const sahteMetin = [
+      'ANADOLU ECZA DEPOSU A.S.',
+      'VKN: 1234567890',
+      'Fatura No: YRL2026000000101',
+      'Fatura Tarihi: 08.12.2026',
+      `1 PAROL 500 MG 20 TABLET ${parol.barkod} 10 KUTU 14,10 %0 %10 14,10 141,00`,
+      '2 ŞÜPHELİ ÜRÜN 8699999999991 5 KUTU 20,00 %0 %18 9,00 50,00',
+      'Mal Hizmet Toplam Tutarı: 191,00 TL',
+      'Hesaplanan KDV: 23,10 TL',
+      'Ödenecek Tutar: 214,10 TL'
+    ].join('\n');
+
+    await page.addInitScript((metin) => {
+      window.Tesseract = {
+        createWorker: async () => ({
+          recognize: async () => ({ data: { text: metin } }),
+          terminate: async () => {}
+        })
+      };
+    }, sahteMetin);
+
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto(eczam.base + '/#faturalar');
+    await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+
+    const yerelBtn = page.locator('#fa-yerel-oku');
+    await expect(yerelBtn).toBeVisible();
+    await yerelBtn.click();
+
+    await expect.poll(() => eczam.veritabani.prepare('SELECT okuyan FROM faturalar WHERE id = ?').get(id).okuyan).toBe('yerel-ocr');
+    await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(2);
+    await expect(page.locator('.form-ipucu', { hasText: 'okuyan: yerel-ocr' })).toBeVisible();
+
+    const temizSatir = page.locator('#fa-kalemler tbody tr').nth(0);
+    const supheliSatir = page.locator('#fa-kalemler tbody tr').nth(1);
+    await expect(temizSatir).toHaveAttribute('data-guven', 'yuksek');
+    await expect(supheliSatir).toHaveAttribute('data-guven', 'dusuk');
+    await expect(supheliSatir).toHaveClass(/fa-satir-dusuk/);
+    await expect(supheliSatir.locator('.fa-bayrak').first()).toBeVisible();
+
+    // Suphelileri uste al: dusuk guvenli satir ilk siraya gelir
+    await page.locator('#fa-supheli-uste').click();
+    await expect(page.locator('#fa-kalemler tbody tr').first()).toHaveAttribute('data-guven', 'dusuk');
+
+    // Yalniz supheliler suzgeci: yuksek guvenli satir gizlenir, tekrar tiklaninca geri gelir
+    await page.locator('#fa-supheli-suz').click();
+    await expect(page.locator('#fa-kalemler tbody tr[data-guven="yuksek"]')).toBeHidden();
+    await expect(page.locator('#fa-kalemler tbody tr[data-guven="dusuk"]')).toBeVisible();
+    await page.locator('#fa-supheli-suz').click();
+    await expect(page.locator('#fa-kalemler tbody tr[data-guven="yuksek"]')).toBeVisible();
+
+    // 390 px telefonda yatay tasma olmamali
+    await page.setViewportSize({ width: 390, height: 844 });
+    const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(tasma).toBeLessThanOrEqual(4);
+    expect(hatalar).toEqual([]);
+  } finally {
+    if (oncekiAnahtar === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = oncekiAnahtar;
+  }
+});
