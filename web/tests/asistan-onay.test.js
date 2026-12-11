@@ -269,6 +269,28 @@ test('sağlayıcı beklerken rolü değişen oturumun araçları eski yetkiyle s
   }
 });
 
+test('sağlayıcı beklerken değişen şube izni eski raporun dönmesini engeller', async (t) => {
+  const adres = '/api/asistan/izinler';
+  let yonetici;
+  let ilk;
+  const base = await sahteSunucu(t, async ({ tools }) => {
+    const oku = tools.find(({ name }) => name === 'rapor_ozet');
+    const yanit = await yonetici.put(adres, { surum: ilk.surum, kapali: { ...ilk.kapali, eczaci: ['okuma'] } });
+    assert.equal(yanit.status, 200);
+    assert.deepEqual(JSON.parse(await oku.run({})), { hata: 'Bu araç için yetkiniz yok.' });
+    return tamam;
+  });
+  yonetici = await girisliIstemci(base, 'admin');
+  const eczaci = await girisliIstemci(base, 'eczaci');
+  ilk = (await yonetici.get(adres)).data;
+  try {
+    assert.equal((await sohbet(eczaci, undefined, 'Fatura özeti')).status, 403);
+  } finally {
+    const son = (await yonetici.get(adres)).data;
+    await yonetici.put(adres, { surum: son.surum, kapali: ilk.kapali });
+  }
+});
+
 test('başka şube açılırsa ortak katalog yazısı onayda iptal edilir ve yeni kart oluşturulmaz', () => {
   const akis = aracAkisiOlustur();
   const baglam = { user: admin() };

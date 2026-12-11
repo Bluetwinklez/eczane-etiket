@@ -7,6 +7,7 @@ const { db } = require('../db');
 const { findUserById } = require('../auth');
 const { degeriGizle, saglayiciDegeriGizle, saglayiciRaporu, musteriAdlari } = require('../kisiselVeriMaske');
 const { girdiDogrula, pencereKaydiOlustur } = require('./aracKaydi');
+const { izinleriOku } = require('./izinler');
 
 const ADIM_SINIRI = 8;
 const kayit = pencereKaydiOlustur();
@@ -243,6 +244,13 @@ async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami, disKo
 
   // Tek rapor, tek sabit şema ve sunucuda seçilen rol/şube/dönem.
   // Her iki sağlayıcı aynı yerel okuma ve hata sözleşmesini kullanır.
+  const { surum } = izinleriOku(user.sube_id);
+  function raporYetkisiniDogrula() {
+    yetkiyiDogrula();
+    if (izinleriOku(user.sube_id).surum !== surum) {
+      throw Object.assign(new Error('Asistan izinleri değişti.'), { status: 403 });
+    }
+  }
   let adim = 0;
   function raporuOku(veri) {
     if (adim++ >= ADIM_SINIRI) {
@@ -252,7 +260,7 @@ async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami, disKo
     let sonuc;
     let durum = 200;
     try {
-      yetkiyiDogrula();
+      raporYetkisiniDogrula();
       girdiDogrula(BOS_GIRDI, veri);
       sonuc = { guvenilmeyen_veri: saglayiciRaporu(ad, arac.calistir({ user }, girdi), user.rol) };
     } catch (err) {
@@ -307,7 +315,7 @@ async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami, disKo
     yanit = final.stop_reason === 'refusal' ? null : final.content
       .filter((b) => b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n').trim();
   }
-  yetkiyiDogrula();
+  raporYetkisiniDogrula();
   return { yanit: yanit === null ? REDDEDILDI : yanit || 'Şu an yanıt üretemedim. Lütfen tekrar deneyin.' };
 }
 

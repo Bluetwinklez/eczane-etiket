@@ -10,6 +10,7 @@ const { aracAkisiOlustur } = require('../asistan/aracAkisi');
 const { etiketKuyrugu, etiketKuyruguTemizle } = require('../asistan/aracKaydi');
 const { pencereEtkinMi, pencereyeSor } = require('../asistan/pencere');
 const { sinirYaniti } = require('../apiSinirlayici');
+const { kapaliKategoriler, izinleriOku, izinleriYaz } = require('../asistan/izinler');
 
 const router = express.Router();
 const aracAkislari = new WeakMap();
@@ -50,6 +51,29 @@ function govdeMi(govde, alanlar) {
   return govde && typeof govde === 'object' && !Array.isArray(govde) &&
     Object.keys(govde).length === alanlar.length && alanlar.every((alan) => Object.hasOwn(govde, alan));
 }
+
+function izinRotasi(islev, json) {
+  return aracRotasi((req, res) => {
+    const subeId = req.user.sube_id;
+    if (!Number.isSafeInteger(subeId) || subeId <= 0) return res.status(403).json({ error: 'Etkin şube gerekli' });
+    if (Object.keys(req.query).length) return res.status(400).json({ error: 'Yalnız etkin şubenin izinleri seçilebilir' });
+    return islev(req, res, subeId);
+  }, json);
+}
+
+router.get('/izinler', requireRole('admin'), izinRotasi((_req, res, subeId) => {
+  res.json({ subeId, ...izinleriOku(subeId) });
+}));
+
+router.put('/izinler', requireRole('admin'), izinRotasi((req, res, subeId) => {
+  if (!govdeMi(req.body, ['surum', 'kapali']) ||
+      typeof req.body.surum !== 'string' || !req.body.surum.length || req.body.surum.length > 36) {
+    return res.status(400).json({ error: 'Geçersiz asistan izin ayarı' });
+  }
+  const kapali = kapaliKategoriler(req.body.kapali);
+  if (!kapali) return res.status(400).json({ error: 'Geçersiz rol veya araç kategorisi' });
+  res.json({ subeId, ...izinleriYaz(subeId, req.body.surum, kapali) });
+}, true));
 
 router.get('/araclar', aracRotasi((req, res, akis) => {
   const { q = '' } = req.query;

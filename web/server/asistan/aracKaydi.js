@@ -15,6 +15,7 @@ const { faturalariListele } = require('../routes/faturalar');
 const { yazanAraclar, fark, tarih, para } = require('./yazanAraclar');
 const { sistemSagligi } = require('../routes/sistem');
 const { yerelGun } = require('../zaman');
+const { izinleriOku } = require('./izinler');
 
 const ADMIN = ['admin'];
 const YONETIM = ['admin', 'eczaci'];
@@ -278,8 +279,9 @@ function pencereKaydiOlustur() {
   ]);
 }
 
-function erisilebilirMi(arac, user) {
-  return arac?.hastaVerisi === false && rolUygunMu(user, arac.roller);
+function erisilebilirMi(arac, user, { kapali }) {
+  return arac?.hastaVerisi === false && rolUygunMu(user, arac.roller) &&
+    !kapali[user.rol]?.includes(arac.tur);
 }
 
 function girdiDogrula({ properties, required }, girdi) {
@@ -308,8 +310,9 @@ function kaydiOlustur(tanimlar = araclar) {
   return {
     listele(user, sorgu = '', { palet = false } = {}) {
       const kelimeler = trFold(sorgu).trim().split(/\s+/);
+      const izinler = izinleriOku(user?.sube_id);
       return [...kayitlar.values()]
-        .filter((arac) => erisilebilirMi(arac, user) && (!palet || !arac.pencereyeOzel) &&
+        .filter((arac) => erisilebilirMi(arac, user, izinler) && (!palet || !arac.pencereyeOzel) &&
           kelimeler.every((kelime) => trFold(`${arac.baslik} ${arac.aciklama} ${arac.ad}`).includes(kelime)))
         .map(({ ad, baslik, aciklama, tur, roller, hastaVerisi, girdi }) =>
           ({ ad, baslik, aciklama, tur, roller: [...roller], hastaVerisi, girdi: structuredClone(girdi) }));
@@ -317,7 +320,7 @@ function kaydiOlustur(tanimlar = araclar) {
     eris(user, ad) {
       const arac = kayitlar.get(ad);
       if (!arac) hata(404, 'Araç bulunamadı');
-      if (!erisilebilirMi(arac, user)) hata(403, 'Bu araç için yetkiniz yok');
+      if (!erisilebilirMi(arac, user, izinleriOku(user?.sube_id))) hata(403, 'Bu araç için yetkiniz yok');
       return arac;
     }
   };
