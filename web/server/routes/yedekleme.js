@@ -1,23 +1,52 @@
 const express = require('express');
-const { YedekHatasi, yedekDogrula, geriYukle, yedekVerisi, otomatikYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu } = require('../yedek');
+const { YedekHatasi, yedekDogrula, geriYukle, otomatikYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu } = require('../yedek');
+const agirIs = require('../agirIs');
 const { tutarOku } = require('../girdi');
 const B = require('../bulutYedek');
 const path = require('path');
 const fs = require('fs');
+const { mkdtemp, rm, rmdir } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
 
 const router = express.Router();
 
 
 
-router.get('/export', (req, res) => {
+// Sunucu bir dışa aktarım sırasında kapanırsa geçici yedek dosyası diskte kalabilir; içinde eczane verisi
+// olduğu için açılışta eski geçici klasörler silinir.
+(async () => {
+  try {
+    const { readdir } = require('node:fs/promises');
+    for (const ad of await readdir(tmpdir())) {
+      if (ad.startsWith('eczam-yedek-export-')) await rm(path.join(tmpdir(), ad), { recursive: true, force: true });
+    }
+  } catch {
+    // Geçici klasör okunamıyorsa temizlik atlanır
+  }
+})();
+
+router.get('/export', async (req, res) => {
   const damga = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const sifre = process.env.ECZAM_YEDEK_SIFRESI;
   const dosya = `eczanem-yedek-${damga}${sifre ? '.eczam' : '.json'}`;
   res.set('Cache-Control', 'no-store');
-  res.attachment(dosya);
-  const veri = yedekVerisi();
-  if (sifre) return res.type('application/octet-stream').send(B.sifrele(JSON.stringify(veri), sifre));
-  res.json(veri);
+  const dizin = await mkdtemp(path.join(tmpdir(), 'eczam-yedek-export-'));
+  const yol = path.join(dizin, dosya);
+  try {
+    await agirIs.calistir('yedekExport', { yol, sifre });
+    if (res.destroyed) return;
+    res.attachment(dosya);
+    res.type(sifre ? 'application/octet-stream' : 'application/json; charset=utf-8');
+    await new Promise((resolve, reject) => {
+      res.sendFile(yol, { acceptRanges: false, cacheControl: false, lastModified: false }, (err) => {
+        if (err && !res.destroyed) reject(err);
+        else resolve();
+      });
+    });
+  } finally {
+    await rm(yol, { force: true });
+    await rmdir(dizin);
+  }
 });
 
 // Otomatik (zamanlanmis) yedekler: listeleme, hemen alma, indirme

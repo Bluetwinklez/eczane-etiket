@@ -4,6 +4,7 @@ const { stokAnalizi, DONEMLER } = require('../stokAnalizi');
 const { xlsxYaz } = require('../xlsxYaz');
 const { yerelGun } = require('../zaman');
 const { baseDb, dbContext } = require('../db');
+const agirIs = require('../agirIs');
 
 const router = express.Router();
 const onbellekler = new WeakMap();
@@ -46,10 +47,15 @@ const ETIKET_ADI = {
   gecen_yil_yuksek: 'Geçen yıl daha çok'
 };
 
-router.get('/', (req, res) => {
+function liste(_baglanti, { subeId, gun, bugun }) {
+  return Buffer.from(JSON.stringify({ ...stokAnalizi(subeId, gun, bugun), donemler: DONEMLER, etiket_adlari: ETIKET_ADI }));
+}
+
+router.get('/', async (req, res) => {
   const gun = donem(req);
   if (!gun) return res.status(400).json({ error: `Dönem ${DONEMLER.join(', ')} günden biri olmalı` });
-  res.json({ ...stokAnalizi(req.user.sube_id, gun, yerelGun()), donemler: DONEMLER, etiket_adlari: ETIKET_ADI });
+  const govde = await agirIs.calistir('stokAnalizi', { subeId: req.user.sube_id, gun, bugun: yerelGun() });
+  res.type('application/json; charset=utf-8').send(govde);
 });
 
 // Ana sayfa satiri: son 30 gunun ozeti (bitecek / tukenen, SKT riski, satmayan)
@@ -98,10 +104,8 @@ const grupSatirlari = (ad, liste, gun) => [
   ...liste.map((g) => [g.ad, g.urun, g.adet, g.ciro, g.kar, g.stok_degeri, g.satmayan, g.satmayan_deger, g.bitecek, g.skt_risk_deger])
 ];
 
-router.get('/excel', (req, res) => {
-  const gun = donem(req);
-  if (!gun) return res.status(400).json({ error: `Dönem ${DONEMLER.join(', ')} günden biri olmalı` });
-  const v = stokAnalizi(req.user.sube_id, gun, yerelGun());
+function excel(_baglanti, { subeId, gun, bugun }) {
+  const v = stokAnalizi(subeId, gun, bugun);
   const urun = [[
     'Ürün', 'Barkod', 'Kategori', 'Durum', 'ABC', 'Stok', 'Stok değeri (alış)', `Son ${gun} gün satış`, `Önceki ${gun} gün`, 'Değişim %', 'Geçen yıl aynı dönem', 'Geçen yıla göre %',
     'Ciro', 'Brüt kâr', 'Günlük satış', 'Kaç gün yeter', 'Son satış', 'En yakın SKT', 'SKT riski (adet)', 'SKT riski (TL)'
@@ -118,16 +122,23 @@ router.get('/excel', (req, res) => {
     ['Çok satan', o.cok_satan], ['Satmayan', o.satmayan], ['Satmayan stok değeri', o.satmayan_deger], ['Bitecek / tükenen', o.bitecek],
     ['Yavaş giden', o.yavas], ['SKT riskli ürün', o.skt_riskli], ['SKT riskli tutar', o.skt_risk_deger], ['Miadı geçmiş ürün', o.miadi_gecmis],
     ['İlk 10 ürünün ciro payı (%)', o.ilk10_pay], ['Not', 'Tahminler geçmiş satış hızına dayanır; kesin değildir.']];
-  res.set('Content-Disposition', `attachment; filename="stok-analizi-${gun}-gun-${yerelGun()}.xlsx"`);
-  res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(
-    xlsxYaz([
-      { ad: 'Özet', satirlar: ozet, genislikler: [30, 18] },
-      { ad: 'Ürünler', satirlar: urun, genislikler: [36, 15, 16, 28, 5, 8, 14, 12, 12, 9, 12, 10, 12, 12, 10, 10, 12, 12, 10, 12] },
-      { ad: 'SKT', satirlar: skt, genislikler: [36, 14, 12, 9, 8, 12, 10, 14, 60] },
-      { ad: 'Kategoriler', satirlar: grupSatirlari('Kategori', v.kategoriler, gun), genislikler: GRUP_GENISLIK },
-      { ad: 'Tedarikçiler', satirlar: grupSatirlari('Tedarikçi (son alım)', v.tedarikciler, gun), genislikler: GRUP_GENISLIK }
-    ])
-  );
+  return xlsxYaz([
+    { ad: 'Özet', satirlar: ozet, genislikler: [30, 18] },
+    { ad: 'Ürünler', satirlar: urun, genislikler: [36, 15, 16, 28, 5, 8, 14, 12, 12, 9, 12, 10, 12, 12, 10, 10, 12, 12, 10, 12] },
+    { ad: 'SKT', satirlar: skt, genislikler: [36, 14, 12, 9, 8, 12, 10, 14, 60] },
+    { ad: 'Kategoriler', satirlar: grupSatirlari('Kategori', v.kategoriler, gun), genislikler: GRUP_GENISLIK },
+    { ad: 'Tedarikçiler', satirlar: grupSatirlari('Tedarikçi (son alım)', v.tedarikciler, gun), genislikler: GRUP_GENISLIK }
+  ]);
+}
+
+router.get('/excel', async (req, res) => {
+  const gun = donem(req);
+  if (!gun) return res.status(400).json({ error: `Dönem ${DONEMLER.join(', ')} günden biri olmalı` });
+  const bugun = yerelGun();
+  const govde = await agirIs.calistir('stokExcel', { subeId: req.user.sube_id, gun, bugun });
+  res.set('Content-Disposition', `attachment; filename="stok-analizi-${gun}-gun-${bugun}.xlsx"`);
+  res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(govde);
 });
 
 module.exports = router;
+module.exports.agirIsler = { liste, excel };
