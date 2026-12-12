@@ -1534,11 +1534,13 @@ window.EczamEklenti = (M) => {
     sayfalarCiz();
     gonderimCiz();
 
+    const kutu = $('#ft-son');
+    const listeEtkin = () => kutu.isConnected && gecerliTaslak();
     const sonCiz = async () => {
-      const kutu = $('#ft-son');
-      if (!kutu) return;
+      if (!listeEtkin()) return;
       try {
         const liste = (await get('/api/faturalar?limit=10')).slice(0, 10);
+        if (!listeEtkin()) return;
         kutu.innerHTML = liste.length
           ? listeKart(
               liste
@@ -1561,7 +1563,7 @@ window.EczamEklenti = (M) => {
         });
         if (liste.some((f) => f.durum === 'okunuyor')) setTimeout(sonCiz, 4000);
       } catch (err) {
-        kutu.innerHTML = hataKutusu(err);
+        if (listeEtkin()) kutu.innerHTML = hataKutusu(err);
       }
     };
     sonCiz();
