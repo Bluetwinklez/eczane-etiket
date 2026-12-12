@@ -64,9 +64,10 @@
       pdfKutuphanesi = await import(new URL('pdf/pdf.min.mjs', location.href).href);
       pdfKutuphanesi.GlobalWorkerOptions.workerSrc = new URL('pdf/pdf.worker.min.mjs', location.href).href;
     }
-    const belge = await pdfKutuphanesi.getDocument({ data: new Uint8Array(await dosya.arrayBuffer()), isEvalSupported: false }).promise;
+    const yukleme = pdfKutuphanesi.getDocument({ data: new Uint8Array(await dosya.arrayBuffer()), isEvalSupported: false });
     const sayfalar = [];
     try {
+      const belge = await yukleme.promise;
       for (let n = 1; n <= Math.min(belge.numPages, enFazla); n++) {
         const sayfa = await belge.getPage(n);
         const ham = sayfa.getViewport({ scale: 1 });
@@ -82,7 +83,7 @@
       }
       return { sayfalar, toplam: belge.numPages };
     } finally {
-      belge.destroy();
+      await yukleme.destroy().catch(() => {});
     }
   }
 
@@ -555,7 +556,10 @@
         await view.render(kok);
       } catch (err) {
         durum.hidden = true;
-        UI.toast(/PDF|Invalid|password/i.test(err.name + err.message) && !/gönderil|Sunucu/.test(err.message) ? 'PDF açılamadı (bozuk ya da şifreli olabilir).' : err.message, 'error');
+        let mesaj = err.message;
+        if (err.name === 'PasswordException') mesaj = 'PDF parola korumalı. Parolasız bir kopya seçin.';
+        else if (/PDF|Invalid/i.test(err.name + err.message) && !/gönderil|Sunucu/.test(err.message)) mesaj = 'PDF açılamadı (dosya bozuk olabilir).';
+        UI.toast(mesaj, 'error');
         return false;
       }
     }

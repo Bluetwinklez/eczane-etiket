@@ -1,7 +1,23 @@
 /* global document, window -- page.evaluate ve addInitScript icindeki kod tarayicida calisir */
 // Alis faturalari: yapay zeka kapaliyken tarayicida yerel OCR ile okuma, satir guven bayraklari,
 // supheli satirlari suzme/uste alma ve masaustu + 390 px mobil gorunum kontrolu.
+const PDFDocument = require('pdfkit');
 const { test, expect, girisYap } = require('./yardimcilar');
+
+function parolaliPdfUret() {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({
+      userPassword: 'gizli',
+      ownerPassword: 'sahip'
+    });
+    const parcalar = [];
+    doc.on('data', (parca) => parcalar.push(parca));
+    doc.on('end', () => resolve(Buffer.concat(parcalar)));
+    doc.on('error', reject);
+    doc.text('DENEME PAROLALI FATURA');
+    doc.end();
+  });
+}
 
 async function ornekFaturaGorseli(page) {
   return page.evaluate(() => {
@@ -141,4 +157,24 @@ test('fatura yerel OCR: AI kapaliyken okur, guven bayraklarini gosterir ve tasma
     if (oncekiAnahtar === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = oncekiAnahtar;
   }
+});
+
+test('parola korumalı PDF seçildiğinde uyarı gösterir ve fatura kaydı eklemez', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const oncekiSayi = eczam.veritabani.prepare('SELECT COUNT(*) AS sayi FROM faturalar').get().sayi;
+
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(eczam.base + '/#faturalar');
+
+  const pdfBuffer = await parolaliPdfUret();
+  await page.locator('#fa-foto').setInputFiles({
+    name: 'parolali-fatura.pdf',
+    mimeType: 'application/pdf',
+    buffer: pdfBuffer
+  });
+
+  await expect(page.getByText('PDF parola korumalı. Parolasız bir kopya seçin.')).toBeVisible();
+
+  const sonrakiSayi = eczam.veritabani.prepare('SELECT COUNT(*) AS sayi FROM faturalar').get().sayi;
+  expect(sonrakiSayi).toBe(oncekiSayi);
 });
