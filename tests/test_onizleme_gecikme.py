@@ -665,3 +665,246 @@ def test_yazdirma_basarisiz_goruntuleyici_hatasinda_gecici_dosya_temizlenir(
         assert taslak_temizleme == []
     finally:
         app.destroy()
+
+
+def test_test_etiketi_pdf_olusturma_hatasinda_gecici_dosya_temizlenir_ve_hata_gosterilir(
+    app_olusturucu, monkeypatch, tmp_path
+):
+    app = app_olusturucu(App)
+    try:
+        baska_pdf = tmp_path / "baska_test.pdf"
+        baska_pdf.write_bytes(b"%PDF-1.4\nkorunmali")
+        ayrilan_yollar = _izlenen_gecici_pdf(monkeypatch, tmp_path)
+
+        hatalar = []
+        yazici_cagrilari = []
+        durum_cagrilari = []
+
+        def yarim_kalan_pdf(profile, entries, path):
+            with open(path, "wb") as f:
+                f.write(b"%PDF-yarim")
+            raise RuntimeError("Test PDF cizim hatasi")
+
+        monkeypatch.setattr(main_mod, "build_label_pdf", yarim_kalan_pdf)
+        monkeypatch.setattr(main_mod, "print_pdf", lambda *a, **kw: yazici_cagrilari.append((a, kw)) or (True, None))
+        monkeypatch.setattr(main_mod.messagebox, "showerror", lambda title, msg, **kw: hatalar.append((title, msg)))
+        monkeypatch.setattr(app, "_show_status", lambda *a, **kw: durum_cagrilari.append((a, kw)))
+
+        app._print_test_label()
+
+        assert len(ayrilan_yollar) == 1
+        assert not os.path.exists(ayrilan_yollar[0])
+        assert baska_pdf.exists()
+        assert len(hatalar) == 1
+        assert "Test PDF cizim hatasi" in hatalar[0][1]
+        assert yazici_cagrilari == []
+        assert durum_cagrilari == []
+    finally:
+        app.destroy()
+
+
+def test_test_etiketi_gecici_dosya_ayirma_hatasinda_hata_gosterilir(app_olusturucu, monkeypatch):
+    app = app_olusturucu(App)
+    try:
+        hatalar = []
+        silme_cagrilari = []
+        pdf_cagrilari = []
+        yazici_cagrilari = []
+        durum_cagrilari = []
+
+        def basarisiz_ntf(*args, **kwargs):
+            raise OSError("Gecici dizin yazilamiyor")
+
+        monkeypatch.setattr(main_mod.tempfile, "NamedTemporaryFile", basarisiz_ntf)
+        monkeypatch.setattr(main_mod.os, "unlink", lambda path: silme_cagrilari.append(path))
+        monkeypatch.setattr(main_mod, "build_label_pdf", lambda *a, **kw: pdf_cagrilari.append(a))
+        monkeypatch.setattr(main_mod, "print_pdf", lambda *a, **kw: yazici_cagrilari.append((a, kw)) or (True, None))
+        monkeypatch.setattr(main_mod.messagebox, "showerror", lambda title, msg, **kw: hatalar.append((title, msg)))
+        monkeypatch.setattr(app, "_show_status", lambda *a, **kw: durum_cagrilari.append((a, kw)))
+
+        app._print_test_label()
+
+        assert len(hatalar) == 1
+        assert "Gecici dizin yazilamiyor" in hatalar[0][1]
+        assert silme_cagrilari == []
+        assert pdf_cagrilari == []
+        assert yazici_cagrilari == []
+        assert durum_cagrilari == []
+    finally:
+        app.destroy()
+
+
+def test_test_etiketi_yazdirma_istisnasinda_gecici_dosya_temizlenir_ve_hata_gosterilir(
+    app_olusturucu, monkeypatch, tmp_path
+):
+    app = app_olusturucu(App)
+    try:
+        app.selected_printer_var.set("Test Termal Yazici")
+        ayrilan_yollar = _izlenen_gecici_pdf(monkeypatch, tmp_path)
+
+        yazici_cagrilari = []
+        hatalar = []
+        durum_cagrilari = []
+
+        def sahte_pdf(profile, entries, path):
+            with open(path, "wb") as f:
+                f.write(b"%PDF-1.4\ntam")
+
+        def hatali_yazdir(path, printer_name=None):
+            yazici_cagrilari.append((path, printer_name))
+            raise RuntimeError("Yazici kuyrugu hatasi")
+
+        monkeypatch.setattr(main_mod, "build_label_pdf", sahte_pdf)
+        monkeypatch.setattr(main_mod, "print_pdf", hatali_yazdir)
+        monkeypatch.setattr(main_mod.messagebox, "showerror", lambda title, msg, **kw: hatalar.append((title, msg)))
+        monkeypatch.setattr(app, "_show_status", lambda *a, **kw: durum_cagrilari.append((a, kw)))
+
+        app._print_test_label()
+
+        assert len(ayrilan_yollar) == 1
+        assert yazici_cagrilari == [(ayrilan_yollar[0], "Test Termal Yazici")]
+        assert not os.path.exists(ayrilan_yollar[0])
+        assert len(hatalar) == 1
+        assert "Yazici kuyrugu hatasi" in hatalar[0][1]
+        assert durum_cagrilari == []
+    finally:
+        app.destroy()
+
+
+def test_test_etiketi_basarisiz_ve_goruntuleyici_reddedilince_gecici_dosya_temizlenir(
+    app_olusturucu, monkeypatch, tmp_path
+):
+    app = app_olusturucu(App)
+    try:
+        app.selected_printer_var.set("Test Termal Yazici")
+        ayrilan_yollar = _izlenen_gecici_pdf(monkeypatch, tmp_path)
+
+        yazici_cagrilari = []
+        sorular = []
+        acilan_dosyalar = []
+        durum_cagrilari = []
+
+        def sahte_pdf(profile, entries, path):
+            with open(path, "wb") as f:
+                f.write(b"%PDF-1.4\ntam")
+
+        def basarisiz_yazdir(path, printer_name=None):
+            yazici_cagrilari.append((path, printer_name))
+            return False, "Yazici cevrimdisi"
+
+        monkeypatch.setattr(main_mod, "build_label_pdf", sahte_pdf)
+        monkeypatch.setattr(main_mod, "print_pdf", basarisiz_yazdir)
+        monkeypatch.setattr(main_mod.messagebox, "askyesno", lambda title, msg, **kw: sorular.append((title, msg)) or False)
+        monkeypatch.setattr(main_mod.os, "startfile", lambda path: acilan_dosyalar.append(path), raising=False)
+        monkeypatch.setattr(app, "_show_status", lambda *a, **kw: durum_cagrilari.append((a, kw)))
+
+        app._print_test_label()
+
+        assert len(ayrilan_yollar) == 1
+        assert yazici_cagrilari == [(ayrilan_yollar[0], "Test Termal Yazici")]
+        assert len(sorular) == 1
+        assert "Yazici cevrimdisi" in sorular[0][1]
+        assert acilan_dosyalar == []
+        assert not os.path.exists(ayrilan_yollar[0])
+        assert durum_cagrilari == []
+    finally:
+        app.destroy()
+
+
+def test_test_etiketi_basarisiz_goruntuleyici_acilinca_pdf_korunur(
+    app_olusturucu, monkeypatch, tmp_path
+):
+    app = app_olusturucu(App)
+    try:
+        ayrilan_yollar = _izlenen_gecici_pdf(monkeypatch, tmp_path)
+
+        acilan_dosyalar = []
+        durum_cagrilari = []
+
+        def sahte_pdf(profile, entries, path):
+            with open(path, "wb") as f:
+                f.write(b"%PDF-1.4\ntam")
+
+        monkeypatch.setattr(main_mod, "build_label_pdf", sahte_pdf)
+        monkeypatch.setattr(main_mod, "print_pdf", lambda path, printer_name=None: (False, "Surucu hatasi"))
+        monkeypatch.setattr(main_mod.messagebox, "askyesno", lambda *a, **kw: True)
+        monkeypatch.setattr(main_mod.os, "startfile", lambda path: acilan_dosyalar.append(path), raising=False)
+        monkeypatch.setattr(app, "_show_status", lambda *a, **kw: durum_cagrilari.append((a, kw)))
+
+        app._print_test_label()
+
+        assert len(ayrilan_yollar) == 1
+        assert acilan_dosyalar == [ayrilan_yollar[0]]
+        assert os.path.exists(ayrilan_yollar[0])
+        assert durum_cagrilari == []
+    finally:
+        app.destroy()
+
+
+def test_test_etiketi_basarisiz_goruntuleyici_hatasinda_gecici_dosya_temizlenir(
+    app_olusturucu, monkeypatch, tmp_path
+):
+    app = app_olusturucu(App)
+    try:
+        ayrilan_yollar = _izlenen_gecici_pdf(monkeypatch, tmp_path)
+
+        hatalar = []
+        durum_cagrilari = []
+
+        def sahte_pdf(profile, entries, path):
+            with open(path, "wb") as f:
+                f.write(b"%PDF-1.4\ntam")
+
+        def basarisiz_goruntuleyici(path):
+            raise OSError("Varsayilan PDF okuyucu bulunamadi")
+
+        monkeypatch.setattr(main_mod, "build_label_pdf", sahte_pdf)
+        monkeypatch.setattr(main_mod, "print_pdf", lambda path, printer_name=None: (False, "Surucu hatasi"))
+        monkeypatch.setattr(main_mod.messagebox, "askyesno", lambda *a, **kw: True)
+        monkeypatch.setattr(main_mod.os, "startfile", basarisiz_goruntuleyici, raising=False)
+        monkeypatch.setattr(main_mod.messagebox, "showerror", lambda title, msg, **kw: hatalar.append((title, msg)))
+        monkeypatch.setattr(app, "_show_status", lambda *a, **kw: durum_cagrilari.append((a, kw)))
+
+        app._print_test_label()
+
+        assert len(ayrilan_yollar) == 1
+        assert not os.path.exists(ayrilan_yollar[0])
+        assert len(hatalar) == 1
+        assert "Varsayilan PDF okuyucu bulunamadi" in hatalar[0][1]
+        assert durum_cagrilari == []
+    finally:
+        app.destroy()
+
+
+def test_test_etiketi_basarili_yazdirmada_yazici_ve_pdf_korunur(
+    app_olusturucu, monkeypatch, tmp_path
+):
+    app = app_olusturucu(App)
+    try:
+        app.selected_printer_var.set("Kalibrasyon Yazicisi")
+        ayrilan_yollar = _izlenen_gecici_pdf(monkeypatch, tmp_path)
+
+        yazici_cagrilari = []
+        durum_cagrilari = []
+
+        def sahte_pdf(profile, entries, path):
+            with open(path, "wb") as f:
+                f.write(b"%PDF-1.4\ntam")
+
+        def basarili_yazdir(path, printer_name=None):
+            yazici_cagrilari.append((path, printer_name))
+            return True, None
+
+        monkeypatch.setattr(main_mod, "build_label_pdf", sahte_pdf)
+        monkeypatch.setattr(main_mod, "print_pdf", basarili_yazdir)
+        monkeypatch.setattr(app, "_show_status", lambda msg, **kw: durum_cagrilari.append(msg))
+
+        app._print_test_label()
+
+        assert len(ayrilan_yollar) == 1
+        assert yazici_cagrilari == [(ayrilan_yollar[0], "Kalibrasyon Yazicisi")]
+        assert os.path.exists(ayrilan_yollar[0])
+        assert len(durum_cagrilari) == 1
+        assert "Test etiketi" in durum_cagrilari[0]
+    finally:
+        app.destroy()

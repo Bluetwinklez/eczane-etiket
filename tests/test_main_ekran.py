@@ -489,3 +489,136 @@ def test_rehber_kucuk_ekranda_ekrandan_buyuk_acilmaz(app, monkeypatch):
     assert genislik <= 1024 - 40 and yukseklik <= 600 - 80, boyut
     assert pencere.minsize()[0] <= genislik and pencere.minsize()[1] <= yukseklik
     _rehberi_kapat(app)
+
+
+def _gecmis_sec(app, hasta="Deneme Hasta", ilac="SENTETIK ILAC 500MG"):
+    _kayit(hasta, ilac, "Günde 2x1 tok karnına")
+    app._refresh_history_list()
+    satirlar = app.history_tree.get_children()
+    app.history_tree.selection_set(satirlar[0])
+
+
+def _tmp_pdf_yonlendir(monkeypatch, tmp_path):
+    from eczane_etiket import main as main_mod
+
+    gercek = main_mod.tempfile.NamedTemporaryFile
+
+    def _olustur(*args, **kwargs):
+        kwargs.setdefault("dir", tmp_path)
+        return gercek(*args, **kwargs)
+
+    monkeypatch.setattr(main_mod.tempfile, "NamedTemporaryFile", _olustur)
+    return main_mod
+
+
+def test_gecmis_tekrar_yazdirma_gecici_dosya_ve_render_hatasini_yakalar(app, tmp_path, monkeypatch):
+    from pathlib import Path
+    from eczane_etiket import main as main_mod
+
+    _gecmis_sec(app)
+    hatalar = []
+    yazdir_cagrilar = []
+    monkeypatch.setattr(main_mod.messagebox, "showerror", lambda baslik, mesaj: hatalar.append((baslik, mesaj)))
+    monkeypatch.setattr(main_mod, "print_pdf", lambda *a, **k: yazdir_cagrilar.append((a, k)) or (True, None))
+
+    # 1. Geçici PDF oluşturma (allocation) hatası
+    with monkeypatch.context() as mp:
+        mp.setattr(main_mod.tempfile, "NamedTemporaryFile", lambda *a, **k: (_ for _ in ()).throw(OSError("disk dolu")))
+        app._reprint_selected_history()
+    assert hatalar == [("Yazdırma Hatası", "Etiket PDF'i oluşturulamadı:\ndisk dolu")]
+    assert yazdir_cagrilar == []
+    assert len(history.load_history()) == 1
+
+    # 2. PDF çizim (render) hatası: oluşturulan geçici dosya temizlenir
+    hatalar.clear()
+    _tmp_pdf_yonlendir(monkeypatch, tmp_path)
+    olusan = []
+
+    def _bozuk_pdf(_profil, _girdiler, yol):
+        olusan.append(Path(yol))
+        raise RuntimeError("çizim hatası")
+
+    monkeypatch.setattr(main_mod, "build_label_pdf", _bozuk_pdf)
+    app._reprint_selected_history()
+    assert len(olusan) == 1 and not olusan[0].exists()
+    assert list(tmp_path.glob("*.pdf")) == []
+    assert hatalar == [("Yazdırma Hatası", "Etiket PDF'i oluşturulamadı:\nçizim hatası")]
+    assert yazdir_cagrilar == []
+    assert len(history.load_history()) == 1
+
+
+def test_gecmis_tekrar_yazdirma_basarisiz_ve_beklenmeyen_yazici_hatasinda_temizler(app, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    main_mod = _tmp_pdf_yonlendir(monkeypatch, tmp_path)
+    _gecmis_sec(app)
+    hatalar = []
+    cagrilar = []
+    monkeypatch.setattr(main_mod.messagebox, "showerror", lambda baslik, mesaj: hatalar.append((baslik, mesaj)))
+    monkeypatch.setattr(main_mod, "build_label_pdf", lambda _p, _e, yol: Path(yol).write_bytes(b"%PDF-1.4"))
+
+    onceki_yazici = app.selected_printer_var.get()
+    try:
+        app.selected_printer_var.set("  Termal-1  ")
+
+        # 1. Başarısız yazıcı dönüşü
+        def _basarisiz_yazdir(yol, printer_name=None):
+            cagrilar.append((Path(yol), printer_name))
+            return False, "yazıcı çevrimdışı"
+
+        monkeypatch.setattr(main_mod, "print_pdf", _basarisiz_yazdir)
+        app._reprint_selected_history()
+        assert len(cagrilar) == 1
+        assert cagrilar[0][1] == "Termal-1"
+        assert not cagrilar[0][0].exists()
+        assert hatalar == [("Yazdırma Hatası", "Etiket yazıcıya gönderilemedi: yazıcı çevrimdışı")]
+        assert len(history.load_history()) == 1
+
+        # 2. Yazdırma sırasında beklenmeyen istisna
+        hatalar.clear()
+        cagrilar.clear()
+
+        def _coken_yazdir(yol, printer_name=None):
+            cagrilar.append((Path(yol), printer_name))
+            raise RuntimeError("spooler hatası")
+
+        monkeypatch.setattr(main_mod, "print_pdf", _coken_yazdir)
+        app._reprint_selected_history()
+        assert len(cagrilar) == 1
+        assert not cagrilar[0][0].exists()
+        assert hatalar == [("Yazdırma Hatası", "Etiket yazıcıya gönderilemedi:\nspooler hatası")]
+        assert len(history.load_history()) == 1
+    finally:
+        app.selected_printer_var.set(onceki_yazici)
+
+
+def test_gecmis_tekrar_yazdirma_basarili_olunca_dosyayi_korur_ve_gecmisi_gunceller(app, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    main_mod = _tmp_pdf_yonlendir(monkeypatch, tmp_path)
+    _gecmis_sec(app, hasta="Sentetik Hasta", ilac="SENTETIK TABLET 100MG")
+    hatalar = []
+    cagrilar = []
+    monkeypatch.setattr(main_mod.messagebox, "showerror", lambda baslik, mesaj: hatalar.append((baslik, mesaj)))
+    monkeypatch.setattr(main_mod, "build_label_pdf", lambda _p, _e, yol: Path(yol).write_bytes(b"%PDF-1.4"))
+
+    def _basarili_yazdir(yol, printer_name=None):
+        cagrilar.append((Path(yol), printer_name))
+        return True, None
+
+    monkeypatch.setattr(main_mod, "print_pdf", _basarili_yazdir)
+
+    onceki_yazici = app.selected_printer_var.get()
+    try:
+        app.selected_printer_var.set("  Termal-2  ")
+        app._reprint_selected_history()
+    finally:
+        app.selected_printer_var.set(onceki_yazici)
+
+    assert hatalar == []
+    assert len(cagrilar) == 1
+    yol, yazici = cagrilar[0]
+    assert yazici == "Termal-2"
+    assert yol.exists(), "başarılı yazdırmada PDF dosyası tüketici için korunur"
+    assert len(history.load_history()) == 2
+    assert "geçmişten tekrar yazdırıldı" in app.status_label.cget("text")
