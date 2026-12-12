@@ -70,6 +70,56 @@ def _beep_warning():
         pass
 
 
+def _clean_patient_name(name: Optional[str]) -> str:
+    """Hasta adını baştaki/sondaki ve yinelenen boşluklardan arındırır."""
+    return " ".join(str(name or "").split())
+
+
+def _normalize_patient_name(name: Optional[str]) -> str:
+    """Hasta adını boşluk ve Türkçe büyük/küçük harf farkını yok sayacak şekilde normalize eder."""
+    cleaned = _clean_patient_name(name)
+    if not cleaned:
+        return ""
+    return tr_upper(cleaned.replace("i\u0307", "i"))
+
+
+def _resolve_schedule_patient(entries) -> tuple[Optional[str], Optional[str]]:
+    """Çizelge girdilerinden tek hasta kimliğini çözer; farklı kimlikler varsa uyarı mesajı döndürür."""
+    named_patients: dict[str, str] = {}
+    has_anonymous = False
+
+    for entry in entries:
+        cleaned = _clean_patient_name(getattr(entry, "patient_name", None))
+        normalized = _normalize_patient_name(cleaned)
+        if normalized:
+            named_patients.setdefault(normalized, cleaned)
+        else:
+            has_anonymous = True
+
+    if len(named_patients) > 1:
+        labels = list(named_patients.values())
+        if has_anonymous:
+            labels.append("(Hasta adı boş)")
+        return None, (
+            "Hasta İlaç Kullanım Çizelgesi (A4) yalnızca tek bir hasta için oluşturulabilir.\n\n"
+            f"Toplu listede birden fazla hasta kimliği bulunuyor: {', '.join(labels)}.\n\n"
+            "Farklı hastaların ilaçlarını aynı çizelgede karıştırmamak için listeyi tek hastaya ait kayıtlarla güncelleyin."
+        )
+
+    if len(named_patients) == 1 and has_anonymous:
+        patient_label = next(iter(named_patients.values()))
+        return None, (
+            "Hasta İlaç Kullanım Çizelgesi (A4) yalnızca tek bir hasta için oluşturulabilir.\n\n"
+            f"Toplu listede '{patient_label}' adına kayıtlı ilaçlar ile hasta adı boş kayıtlar bir arada bulunuyor.\n\n"
+            "Farklı hastaların ilaçlarını aynı çizelgede karıştırmamak için hasta adı boş kayıtları düzenleyin veya listeden çıkarın."
+        )
+
+    if len(named_patients) == 1:
+        return next(iter(named_patients.values())), None
+
+    return "", None
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -1035,7 +1085,13 @@ class App(tk.Tk):
             messagebox.showwarning("Eksik Bilgi", "Lütfen önce bir veya birden fazla ilaç girin veya toplu listeye ekleyin.")
             return
 
-        patient = self.patient_var.get().strip() or (entries[0].patient_name if entries else "")
+        resolved_patient, conflict_warning = _resolve_schedule_patient(entries)
+        if conflict_warning is not None:
+            messagebox.showwarning("Farklı Hastalar Karışamaz", conflict_warning)
+            return
+
+        form_patient = _clean_patient_name(self.patient_var.get()) if hasattr(self, "patient_var") and self.patient_var is not None else ""
+        patient = resolved_patient or form_patient
         pharmacy_name = self.active_profile.get("name", "Eczanem")
         phone = self.active_profile.get("phone", "")
 
@@ -2120,17 +2176,59 @@ class App(tk.Tk):
         text.tag_configure("barcode_sim", font=("Courier New", 12, "bold"), justify="center", foreground="#334155")
         text.tag_configure("barcode_code", font=("Courier New", 9), justify="center", foreground="#64748b")
 
-        self._render_preview(text, self._build_current_entry())
+        shown_entry = self._build_current_entry()
+        self._render_preview(text, shown_entry)
+
+        renk = theme.status_colors()
+        notice_label = tk.Label(
+            top,
+            text="",
+            bg=renk["warn_bg"],
+            fg=renk["warn_fg"],
+            font=(theme.FONT_FAMILY, 9, "bold"),
+            anchor="w",
+            justify="left",
+            padx=10,
+            pady=6,
+            highlightbackground=renk["warn_border"],
+            highlightthickness=1,
+        )
 
         btn_bar = ttk.Frame(top, style="Card.TFrame", padding=(16, 0, 16, 12))
         btn_bar.pack(fill="x")
 
-        def print_and_close():
+        def print_and_close(_event=None):
+            nonlocal shown_entry
+            if not (self.batch_mode.get() and self.batch_entries):
+                self._flush_pending_preview()
+                current_entry = self._build_current_entry()
+                if current_entry != shown_entry:
+                    shown_entry = current_entry
+                    self._render_preview(text, shown_entry)
+                    msg = "Ana form değiştiği için önizleme güncellendi. Yazdırmak için tekrar Yazdır'a (Ctrl+P) basın."
+                    notice_label.config(text=f"⚠️ {msg}")
+                    if not notice_label.winfo_ismapped():
+                        notice_label.pack(fill="x", padx=16, pady=(0, 8), before=btn_bar)
+                    self._show_status(msg)
+                    return "break"
             top.destroy()
             self._on_print()
+            return "break"
 
-        ttk.Button(btn_bar, text="🖨️ Yazdır (Ctrl+P)", style="Success.TButton", command=print_and_close).pack(side="left")
-        ttk.Button(btn_bar, text="Kapat", command=top.destroy).pack(side="right")
+        def close_preview(_event=None):
+            top.destroy()
+            return "break"
+
+        print_btn = ttk.Button(btn_bar, text="🖨️ Yazdır (Ctrl+P)", style="Success.TButton", command=print_and_close)
+        print_btn.pack(side="left")
+        ttk.Button(btn_bar, text="Kapat", command=close_preview).pack(side="right")
+
+        for seq in ("<Control-p>", "<Control-P>"):
+            top.bind(seq, print_and_close)
+            text.bind(seq, print_and_close)
+        top.bind("<Escape>", close_preview)
+        top.focus_set()
+
 
     def _build_entry_from_parsed(self, parsed: "prescription_parser.ParsedLine") -> LabelEntry:
         drug = parsed.matched_drug

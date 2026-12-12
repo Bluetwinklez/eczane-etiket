@@ -1,4 +1,7 @@
 """Ana ekranın yeni düzeni ve kolaylık özellikleri (gerçek Tk penceresiyle)."""
+import tkinter as tk
+from tkinter import ttk
+
 import pytest
 
 from eczane_etiket import data, history, paths, profiles, ui_extras
@@ -798,3 +801,129 @@ def test_gecmis_tekrar_yazdirma_basarili_olunca_dosyayi_korur_ve_gecmisi_guncell
     assert yol.exists(), "başarılı yazdırmada PDF dosyası tüketici için korunur"
     assert len(history.load_history()) == 2
     assert "geçmişten tekrar yazdırıldı" in app.status_label.cget("text")
+
+
+def _sahte_yazdirici_kur(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    main_mod = _tmp_pdf_yonlendir(monkeypatch, tmp_path)
+    basilan = []
+    yazdir_cagrilar = []
+    uyarilar = []
+    hatalar = []
+
+    def _pdf(_profil, girdiler, yol):
+        basilan.append(list(girdiler))
+        Path(yol).write_bytes(b"%PDF-1.4")
+
+    def _yazdir(yol, printer_name=None):
+        yazdir_cagrilar.append((Path(yol), printer_name))
+        return True, None
+
+    monkeypatch.setattr(main_mod, "build_label_pdf", _pdf)
+    monkeypatch.setattr(main_mod, "print_pdf", _yazdir)
+    monkeypatch.setattr(main_mod.messagebox, "showwarning", lambda baslik, mesaj, **k: uyarilar.append((baslik, mesaj)))
+    monkeypatch.setattr(main_mod.messagebox, "showerror", lambda baslik, mesaj, **k: hatalar.append((baslik, mesaj)))
+    return basilan, yazdir_cagrilar, uyarilar, hatalar
+
+
+def _buyutulmus_pencere(app):
+    app._open_zoom_preview()
+    pencere = next(w for w in app.winfo_children() if isinstance(w, tk.Toplevel) and w.title() == "Büyütülmüş Etiket Önizleme")
+    pencere.update()
+    pencere.focus_force()
+    pencere.update()
+    return pencere
+
+
+def _buyutulmus_varlik(pencere, sinif, metin=None):
+    for child in pencere.winfo_children():
+        if isinstance(child, sinif) and (metin is None or metin in child.cget("text")):
+            return child
+        sonuc = _buyutulmus_varlik(child, sinif, metin)
+        if sonuc is not None:
+            return sonuc
+    return None
+
+
+def test_buyutulmus_onizleme_form_degisince_once_gunceller_ikinci_onayda_yazdirir(app, tmp_path, monkeypatch):
+    basilan, yazdir_cagrilar, uyarilar, hatalar = _sahte_yazdirici_kur(monkeypatch, tmp_path)
+
+    app.patient_var.set("Sentetik Hasta A")
+    app.drug_var.set("SENTETIK ILAC A 500MG")
+    app.instructions_text.insert("1.0", "Günde 1x1 tok karnına")
+    app._refresh_preview()
+
+    pencere = _buyutulmus_pencere(app)
+    pencere.update()
+    try:
+        assert "SENTETIK ILAC A 500MG" in _buyutulmus_varlik(pencere, tk.Text).get("1.0", "end")
+
+        assert pencere.bind("<Control-p>")
+        assert pencere.bind("<Escape>")
+
+        # Önizleme açıkken ana form değişir
+        app.drug_var.set("SENTETIK ILAC B 250MG")
+        app.instructions_text.delete("1.0", "end")
+        app.instructions_text.insert("1.0", "Günde 2x1 aç karnına")
+
+        # İlk Yazdır: basmak yerine önizlemeyi günceller
+        _buyutulmus_varlik(pencere, ttk.Button, "Yazdır").invoke()
+        pencere.update()
+        assert pencere.winfo_exists()
+        assert basilan == [] and yazdir_cagrilar == []
+        assert history.load_history() == []
+        guncel_metin = _buyutulmus_varlik(pencere, tk.Text).get("1.0", "end")
+        assert "SENTETIK ILAC B 250MG" in guncel_metin
+        assert "SENTETIK ILAC A 500MG" not in guncel_metin
+        assert _buyutulmus_varlik(pencere, tk.Label, "önizleme güncellendi").winfo_manager() == "pack"
+
+        # İkinci Yazdır: kullanıcı onayladı, tekil etiket basılır ve geçmişe yazılır
+        _buyutulmus_varlik(pencere, ttk.Button, "Yazdır").invoke()
+        app.update()
+        assert not pencere.winfo_exists()
+        assert uyarilar == [] and hatalar == []
+        assert len(basilan) == 1 and len(basilan[0]) == 1
+        assert basilan[0][0].drug_name == "SENTETIK ILAC B 250MG"
+        assert basilan[0][0].instructions == "Günde 2x1 aç karnına"
+        assert len(yazdir_cagrilar) == 1
+        gecmis = history.load_history()
+        assert len(gecmis) == 1 and gecmis[0]["drug_name"] == "SENTETIK ILAC B 250MG"
+    finally:
+        if pencere.winfo_exists():
+            pencere.destroy()
+
+
+def test_buyutulmus_onizleme_toplu_yazdirmayi_korur(app, tmp_path, monkeypatch):
+    basilan, yazdir_cagrilar, uyarilar, hatalar = _sahte_yazdirici_kur(monkeypatch, tmp_path)
+
+    pencere = None
+    try:
+        app.batch_mode.set(True)
+        app._on_mode_change()
+        app.drug_var.set("SENTETIK TOPLU 1")
+        app.instructions_text.insert("1.0", "Günde 1x1")
+        app._add_to_batch()
+        app.drug_var.set("SENTETIK TOPLU 2")
+        app.instructions_text.insert("1.0", "Günde 2x1")
+        app._add_to_batch()
+
+        pencere = _buyutulmus_pencere(app)
+        pencere.update()
+        app.drug_var.set("SENTETIK FORM DEGISIMI")
+
+        _buyutulmus_varlik(pencere, ttk.Button, "Yazdır").invoke()
+        app.update()
+        assert not pencere.winfo_exists()
+        assert uyarilar == [] and hatalar == []
+        assert len(basilan) == 1
+        assert [e.drug_name for e in basilan[0]] == ["SENTETIK TOPLU 1", "SENTETIK TOPLU 2"]
+        assert len(yazdir_cagrilar) == 1
+        assert app.batch_entries == []
+        assert len(history.load_history()) == 2
+    finally:
+        if pencere is not None and pencere.winfo_exists():
+            pencere.destroy()
+        app._clear_batch()
+        app.batch_mode.set(False)
+        app._on_mode_change()
