@@ -5,6 +5,20 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.44]
+
+### Fatura ve mobil
+
+- Mobilde fotoğrafları döndürüp sıralayın. Çözünürlük veya kontrast düşükse gönderim öncesi uyarı görünür.
+- Yerel OCR ile faturayı okuyun, yükleme ilerlemesini izleyin ve kontrol gereken kalemleri kartlarda inceleyin. Bağlantı hatasından sonra gönderimi aynı taslakla yeniden deneyebilirsiniz.
+- OCR sonuçlarında bir kuruşluk toplam farkı da gösterilir. Web paneli, aynı şubenin son alışına göre yüzde 15’i aşan fiyat artışını işaretler.
+- Aynı ETTN ya da bağlantı kesintisinden sonra tekrarlanan aynı gönderim ikinci fatura oluşturmaz.
+
+### Masaüstü etiket programı
+
+- A4 ilaç çizelgesinin her sayfasında doz başlıkları tekrarlanır. Uzun adlar kenar boşluklarına sığdırılır.
+- Açılmayan yazıcı için hata gösterilir ve başarısız PDF kaydında var olan dosya korunur. Program dar ekranlarda pencereye sığar.
+
 ## [1.14.43]
 
 ### Hız ve donma
