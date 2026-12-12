@@ -114,6 +114,12 @@
 
   // ---------- API ----------
   const oturum = { kullanici: null };
+  const oturumTemizle = [];
+  function oturumuKapat() {
+    oturum.kullanici = null;
+    try { localStorage.removeItem('eczanem:kullanici'); } catch { /* Depolama devre dışı olabilir. */ }
+    oturumTemizle.forEach((temizle) => temizle());
+  }
   let cevrimiciMi = navigator.onLine;
 
   // Kisisel/saglik verisi (hasta kartlari, veresiye) telefonda kalici saklanmaz; diger onbellek 3 gunle sinirli
@@ -124,6 +130,7 @@
   }
 
   async function api(yontem, url, govde, { onbellek = false, istekId } = {}) {
+    const istekOturumu = oturum.kullanici;
     if (onbellek && HASSAS_ONBELLEK.test(url)) onbellek = false;
     const secenek = { method: yontem, headers: {}, credentials: 'same-origin' };
     if (istekId) secenek.headers['Idempotency-Key'] = istekId;
@@ -161,9 +168,11 @@
     const tur = res.headers.get('content-type') || '';
     const veri = res.status === 204 ? null : tur.includes('json') ? await res.json() : await res.text();
     if (res.status === 401 && !url.includes('/api/auth/login')) {
-      oturum.kullanici = null;
-      // Oturum kontrolünün sonucunu yönlendirici işler; ayrıca hash değişirse giriş iki kez açılır.
-      if (url !== '/api/auth/me' && location.hash !== '#/giris') location.hash = '#/giris';
+      if (istekOturumu === oturum.kullanici) {
+        oturumuKapat();
+        // Oturum kontrolünün sonucunu yönlendirici işler; ayrıca hash değişirse giriş iki kez açılır.
+        if (url !== '/api/auth/me' && location.hash !== '#/giris') location.hash = '#/giris';
+      }
       const hata = new Error('Oturum sona erdi'); hata.durum = 401; throw hata;
     }
     if (res.status === 403 && veri?.kod === 'IKI_ADIM_KURULUM') location.href = '../login.html?mobil=1';
@@ -1865,10 +1874,10 @@
       if (kuyrukOku().length && !window.confirm('Gönderilmemiş kayıtlar var. Çıkış yaparsanız bu cihazdaki bekleyen kayıtlar silinecek. Devam edilsin mi?')) return;
       if (kuyrukIslemi) await kuyrukIslemi;
       taramayiDurdur();
+      oturumuKapat();
       await pushKapat().catch(() => {});
       try { await post('/api/auth/logout'); } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
       cihazVerileriniTemizle();
-      oturum.kullanici = null;
       try { sessionStorage.setItem('eczam:cikis', '1'); } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
       window.location.replace(location.pathname + '#/giris');
     };
@@ -1914,7 +1923,7 @@
         try {
           await post('/api/auth/hesabi-sil', { sifre: $('#sil-sifre', perde).value });
           cihazVerileriniTemizle();
-          oturum.kullanici = null;
+          oturumuKapat();
           perde.remove();
           location.hash = '#/giris';
           toast('Hesabınız silindi');
@@ -1936,7 +1945,7 @@
   if (typeof window.EczamEklenti === 'function') {
     Object.assign(
       EKRANLAR,
-      window.EczamEklenti({ $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle })
+      window.EczamEklenti({ $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumuKapat, uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle })
     );
   }
   async function yonlendir() {
