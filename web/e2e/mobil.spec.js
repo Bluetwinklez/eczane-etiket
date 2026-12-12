@@ -809,3 +809,117 @@ test('iPhone fatura kalemleri penceresi geçici hatada aynı pencerede tekrar de
   await expect(ac).toBeFocused();
   expect(hatalar).toEqual([]);
 });
+
+test('Fatura Tara elle karekod kamerası geç açılırsa eski başlatma kapatılır, mükerrer açılmaz ve taslak korunur', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+
+  await page.evaluate(() => {
+    globalThis.__qrKameraKayitlari = [];
+    Object.defineProperty(globalThis.navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: async () => ({ getVideoTracks: () => [] }) }
+    });
+    const DecodeHintType = globalThis.ZXing?.DecodeHintType || { POSSIBLE_FORMATS: 2, TRY_HARDER: 3 };
+    const BarcodeFormat = globalThis.ZXing?.BarcodeFormat || { EAN_13: 7, EAN_8: 6, CODE_128: 4, QR_CODE: 11, DATA_MATRIX: 5 };
+    class SahteOkuyucu {
+      constructor() {
+        this._kayit = null;
+      }
+      decodeFromImageUrl() {
+        return Promise.reject(new Error('Karekod yok'));
+      }
+      decodeFromConstraints(_kisitlar, _video, geriCagirim) {
+        const kayit = { geriCagirim, resetSayisi: 0, coz: null };
+        this._kayit = kayit;
+        globalThis.__qrKameraKayitlari.push(kayit);
+        return new Promise((coz) => {
+          kayit.coz = coz;
+        });
+      }
+      reset() {
+        if (this._kayit) this._kayit.resetSayisi += 1;
+      }
+    }
+    globalThis.ZXing = { DecodeHintType, BarcodeFormat, BrowserMultiFormatReader: SahteOkuyucu };
+  });
+
+  const foto = await page.evaluate(() => {
+    const tuval = globalThis.document.createElement('canvas');
+    tuval.width = 160;
+    tuval.height = 120;
+    const baglam = tuval.getContext('2d');
+    baglam.fillStyle = '#ffffff';
+    baglam.fillRect(0, 0, 160, 120);
+    baglam.fillStyle = '#111111';
+    baglam.fillRect(16, 16, 48, 48);
+    return tuval.toDataURL('image/png').split(',')[1];
+  });
+
+  await page.locator('#ft-galeri').setInputFiles({
+    name: 'fatura-sayfa.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(foto, 'base64')
+  });
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+  const ilkSayfaSrc = await page.locator('#ft-sayfalar img').first().getAttribute('src');
+  const qrDugme = page.locator('#ft-qr-tara');
+  await expect(qrDugme).toBeVisible();
+
+  // Bekleyen baslatma sirasinda ikinci tiklama mukerrer kamera acmaz; ekran degisince eski baslatma durdurulur
+  await qrDugme.click();
+  await expect.poll(() => page.evaluate(() => globalThis.__qrKameraKayitlari.length)).toBe(1);
+  await qrDugme.click();
+  expect(await page.evaluate(() => globalThis.__qrKameraKayitlari.length)).toBe(1);
+
+  await page.evaluate(() => { globalThis.location.hash = '#/hizli-satis'; });
+  await expect(page.locator('#ua-ara')).toBeVisible();
+  await page.evaluate(() => { globalThis.location.hash = '#/fatura-tara'; });
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+  await expect(page.locator('#ft-sayfalar img').first()).toHaveAttribute('src', ilkSayfaSrc);
+  await expect(qrDugme).toBeVisible();
+
+  const bayatQr = JSON.stringify({ vkntckn: '1111111111', no: 'BAYAT2026000001' });
+  await page.evaluate((metin) => {
+    const kayit = globalThis.__qrKameraKayitlari[0];
+    kayit.geriCagirim({ getText: () => metin });
+    kayit.coz();
+  }, bayatQr);
+  await expect.poll(() => page.evaluate(() => globalThis.__qrKameraKayitlari[0].resetSayisi)).toBeGreaterThanOrEqual(1);
+  await expect(page.locator('#ft-qr')).not.toContainText('Fatura karekodu okundu');
+  await expect(qrDugme).toBeVisible();
+
+  // kameraBaslat cozulmeden once karekod kabul edilirse gec gelen geri cagirim yok sayilir ve donen durdurma cagrilir
+  await qrDugme.click();
+  await expect.poll(() => page.evaluate(() => globalThis.__qrKameraKayitlari.length)).toBe(2);
+  await qrDugme.click();
+  expect(await page.evaluate(() => globalThis.__qrKameraKayitlari.length)).toBe(2);
+
+  const kabulQr = JSON.stringify({ vkntckn: '2222222222', no: 'KABUL2026000001' });
+  const gecQr = JSON.stringify({ vkntckn: '3333333333', no: 'GEC202600000002' });
+  await page.evaluate(({ ilk, ikinci }) => {
+    const kayit = globalThis.__qrKameraKayitlari[1];
+    kayit.geriCagirim({ getText: () => ilk });
+    kayit.geriCagirim({ getText: () => ikinci });
+    kayit.coz();
+  }, { ilk: kabulQr, ikinci: gecQr });
+
+  await expect(page.locator('#ft-qr')).toContainText('Fatura karekodu okundu');
+  await expect(page.locator('#ft-kamera')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => globalThis.__qrKameraKayitlari[1].resetSayisi)).toBe(1);
+
+  let gonderilenGovde = null;
+  await page.route('**/api/faturalar', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    gonderilenGovde = route.request().postDataJSON();
+    await route.fulfill({ status: 201, json: { id: 998, durum: 'bekliyor' } });
+  });
+
+  await page.locator('#ft-gonder').click();
+  await expect.poll(() => gonderilenGovde).not.toBeNull();
+  expect(gonderilenGovde.sayfalar).toEqual([ilkSayfaSrc]);
+  expect(gonderilenGovde.qr).toBe(kabulQr);
+  expect(hatalar).toEqual([]);
+});
