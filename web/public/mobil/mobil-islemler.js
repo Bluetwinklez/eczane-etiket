@@ -1160,15 +1160,23 @@ window.EczamEklenti = (M) => {
   function faturaGoruntule(f, acici, kapsayici) {
     if (!f) return;
     document.querySelector('.ft-gorucu')?.remove();
+    const toplamSayfa = Math.max(1, Number(f.sayfa_sayisi) || 1);
     let sayfa = 1;
     let aci = 0;
     let buyuk = false;
+    let denemeNo = 0;
+    let aktifImg = null;
     const kok = document.createElement('dialog');
     kok.className = 'ft-gorucu';
     kok.setAttribute('aria-labelledby', 'ft-gorucu-baslik');
     kok.innerHTML = `
       <div class="ft-gorucu-ust"><b id="ft-gorucu-baslik">${esc(f.tedarikci_ad || 'Fatura')}${f.fatura_no ? ' · ' + esc(f.fatura_no) : ''}</b><button type="button" data-g="kapat" aria-label="Kapat" autofocus>✕</button></div>
-      <div class="ft-gorucu-alan"><img alt="Fatura sayfası" /></div>
+      <div class="ft-gorucu-alan">
+        <div class="ft-gorucu-hata" role="alert" hidden>
+          <p></p>
+          <button type="button" data-g="tekrar">Tekrar dene</button>
+        </div>
+      </div>
       <div class="ft-gorucu-alt">
         <button type="button" data-g="geri" aria-label="Önceki sayfa">◀</button>
         <span class="ft-gorucu-sayfa"></span>
@@ -1176,30 +1184,86 @@ window.EczamEklenti = (M) => {
         <button type="button" data-g="buyut" aria-label="Büyüt">🔍</button>
         <button type="button" data-g="dondur" aria-label="Döndür">⟳</button>
       </div>`;
-    const img = kok.querySelector('img');
-    const ciz = () => {
-      img.src = `/api/faturalar/${f.id}/sayfa/${sayfa}?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}`;
-      img.style.transform = aci ? `rotate(${aci}deg)` : '';
-      img.classList.toggle('buyuk', buyuk);
-      kok.querySelector('.ft-gorucu-sayfa').textContent = `Sayfa ${sayfa} / ${f.sayfa_sayisi}`;
-      kok.querySelector('[data-g=geri]').disabled = sayfa <= 1;
-      kok.querySelector('[data-g=ileri]').disabled = sayfa >= f.sayfa_sayisi;
+    const alan = kok.querySelector('.ft-gorucu-alan');
+    const hataKutu = kok.querySelector('.ft-gorucu-hata');
+    const hataMetin = hataKutu.querySelector('p');
+    const kapatBtn = kok.querySelector('[data-g=kapat]');
+    const sayfaBilgi = kok.querySelector('.ft-gorucu-sayfa');
+    const geriBtn = kok.querySelector('[data-g=geri]');
+    const ileriBtn = kok.querySelector('[data-g=ileri]');
+    const sayfaUrl = (sayfaNo, tekrar) => {
+      const baz = `/api/faturalar/${f.id}/sayfa/${sayfaNo}?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}`;
+      return tekrar ? `${baz}&deneme=${++denemeNo}` : baz;
+    };
+    const hataGoster = (goster) => {
+      if (!goster && hataKutu.contains(document.activeElement)) kapatBtn.focus();
+      hataKutu.hidden = !goster;
+      hataMetin.textContent = goster ? 'Sayfa yüklenemedi. Bağlantıyı kontrol edip tekrar deneyin.' : '';
+    };
+    const gorunumCiz = () => {
+      if (aktifImg) {
+        aktifImg.style.transform = aci ? `rotate(${aci}deg)` : '';
+        aktifImg.classList.toggle('buyuk', buyuk);
+      }
+      sayfaBilgi.textContent = `Sayfa ${sayfa} / ${toplamSayfa}`;
+      geriBtn.disabled = sayfa <= 1;
+      ileriBtn.disabled = sayfa >= toplamSayfa;
+    };
+    const sayfaYukle = (tekrar = false) => {
+      if (!kok.isConnected || !kok.open) return;
+      hataGoster(false);
+      if (aktifImg) {
+        aktifImg.onload = null;
+        aktifImg.onerror = null;
+        aktifImg.remove();
+      }
+      const yeniImg = document.createElement('img');
+      yeniImg.alt = 'Fatura sayfası';
+      yeniImg.onload = () => {
+        if (!kok.isConnected || !kok.open || yeniImg !== aktifImg) return;
+        yeniImg.hidden = false;
+        hataGoster(false);
+      };
+      yeniImg.onerror = () => {
+        if (!kok.isConnected || !kok.open || yeniImg !== aktifImg) return;
+        yeniImg.hidden = true;
+        hataGoster(true);
+      };
+      aktifImg = yeniImg;
+      alan.insertBefore(yeniImg, hataKutu);
+      gorunumCiz();
+      yeniImg.src = sayfaUrl(sayfa, tekrar);
     };
     kok.addEventListener('click', (e) => {
       const b = e.target.closest('[data-g]');
       if (!b) return;
       const g = b.dataset.g;
       if (g === 'kapat') return kok.close();
-      if (g === 'geri' && sayfa > 1) sayfa--;
-      if (g === 'ileri' && sayfa < f.sayfa_sayisi) sayfa++;
-      if (g === 'geri' || g === 'ileri') aci = 0;
-      if (g === 'buyut') buyuk = !buyuk;
-      if (g === 'dondur') aci = (aci + 90) % 360;
-      ciz();
+      if (g === 'geri') {
+        if (sayfa <= 1) return;
+        sayfa--;
+        aci = 0;
+        return sayfaYukle(false);
+      }
+      if (g === 'ileri') {
+        if (sayfa >= toplamSayfa) return;
+        sayfa++;
+        aci = 0;
+        return sayfaYukle(false);
+      }
+      if (g === 'tekrar') return sayfaYukle(true);
+      if (g === 'buyut') {
+        buyuk = !buyuk;
+        return gorunumCiz();
+      }
+      if (g === 'dondur') {
+        aci = (aci + 90) % 360;
+        return gorunumCiz();
+      }
     });
     kok.addEventListener('keydown', (e) => {
       if (e.key !== 'Tab') return;
-      const dugmeler = [...kok.querySelectorAll('button:not(:disabled)')];
+      const dugmeler = [...kok.querySelectorAll('button:not(:disabled)')].filter((d) => !d.closest('[hidden]'));
       if (!dugmeler.length) return;
       const ilk = dugmeler[0];
       const son = dugmeler[dugmeler.length - 1];
@@ -1215,13 +1279,18 @@ window.EczamEklenti = (M) => {
       }
     });
     kok.addEventListener('close', () => {
+      if (aktifImg) {
+        aktifImg.onload = null;
+        aktifImg.onerror = null;
+        aktifImg = null;
+      }
       kok.remove();
       (acici?.isConnected ? acici : kapsayici?.querySelector(`[data-fatura="${f.id}"]`))?.focus();
     }, { once: true });
     (kapsayici?.parentElement || document.body).appendChild(kok);
-    ciz();
     kok.showModal();
-    kok.querySelector('[data-g=kapat]').focus();
+    sayfaYukle(false);
+    kapatBtn.focus();
   }
 
   async function faturaKalemleriniAc(fatura, dugme, kapsayici) {

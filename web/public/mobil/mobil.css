@@ -439,10 +439,14 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 .ft-gorucu-alt { justify-content: center; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 .ft-gorucu-ust b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ft-gorucu button { min-width: 44px; min-height: 44px; border-radius: 12px; border: 0; background: rgba(255, 255, 255, 0.15); color: #fff; font-size: 18px; }
+.ft-gorucu button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .ft-gorucu button:disabled { opacity: 0.35; }
 .ft-gorucu-alan { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: center; touch-action: pan-x pan-y pinch-zoom; }
 .ft-gorucu-alan img { width: 100%; height: auto; display: block; background: #fff; transition: transform 0.2s; }
 .ft-gorucu-alan img.buyuk { width: 220%; max-width: none; }
+.ft-gorucu-hata { margin: auto; max-width: 300px; padding: 20px; border-radius: 16px; background: rgba(255, 255, 255, 0.1); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.ft-gorucu-hata p { margin: 0; font-size: 15px; line-height: 1.45; }
+.ft-gorucu-hata button { padding: 10px 20px; font-size: 15px; font-weight: 700; background: var(--ana); cursor: pointer; }
 .ft-gorucu-sayfa { min-width: 96px; text-align: center; font-size: 14px; }
 
 /* Urun rehberi (urun detayinda) */
