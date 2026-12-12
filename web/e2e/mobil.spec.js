@@ -1,6 +1,52 @@
 const { Buffer } = require('node:buffer');
 const { test, expect, girisYap } = require('./yardimcilar');
 
+test('Mobil Fatura Tara seçili yerel OCR ile fotoğrafı ve okunan kalemleri kaydeder', async ({ page, eczam }) => {
+  const faturaNo = 'MOB2026000000001';
+  await page.addInitScript((no) => {
+    let deneme = 0;
+    globalThis.Tesseract = {
+      createWorker: async () => ({
+        recognize: async () => {
+          if (++deneme === 1) throw new Error('Okuyucu ilk denemede durdu');
+          return {
+            data: { text: `DENEME ECZA DEPOSU\nFatura No: ${no}\nFatura Tarihi: 08.12.2026\n1 DENEME URUN 8699999999991 5 KUTU 20,00 %0 %10 10,00 100,00\nÖdenecek Tutar: 110,00 TL` }
+          };
+        },
+        terminate: async () => {}
+      })
+    };
+  }, faturaNo);
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const resim = await page.evaluate(() => {
+    const tuval = globalThis.document.createElement('canvas');
+    tuval.width = 200;
+    tuval.height = 200;
+    const baglam = tuval.getContext('2d');
+    baglam.fillStyle = '#fff';
+    baglam.fillRect(0, 0, 200, 200);
+    baglam.fillStyle = '#000';
+    baglam.fillText('Sentetik fatura', 25, 70);
+    return tuval.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({ name: 'deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await page.getByLabel('Telefonda yerel OCR ile oku').check();
+  const gonder = page.locator('#ft-gonder');
+  const oncekiKayitSayisi = eczam.veritabani.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet;
+  await gonder.click();
+  await expect(page.getByText('Okuyucu ilk denemede durdu')).toBeVisible();
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+  expect(eczam.veritabani.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet).toBe(oncekiKayitSayisi);
+  await gonder.click();
+  await expect(page.locator('#ft-son')).toContainText(faturaNo);
+  expect(eczam.veritabani.prepare('SELECT okuyan FROM faturalar WHERE fatura_no = ?').get(faturaNo).okuyan).toBe('yerel-ocr');
+  expect(eczam.veritabani.prepare(`
+    SELECT COUNT(*) AS adet FROM fatura_kalemleri
+    JOIN faturalar ON faturalar.id = fatura_kalemleri.fatura_id WHERE faturalar.fatura_no = ?
+  `).get(faturaNo).adet).toBe(1);
+});
+
 test('iPhone görünümünde hızlı satış yapılabilir', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/hizli-satis');

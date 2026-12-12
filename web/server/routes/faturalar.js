@@ -225,9 +225,11 @@ router.post('/', express.json({ limit: '30mb' }), (req, res) => {
     return res.status(400).json({ error: 'OCR metni geçersiz' });
   }
   const ocrMetin = typeof ocrHam === 'string' && ocrHam.trim() ? ocrHam : null;
+  const yerelOkuma = req.body.okuma === 'yerel';
+  if (yerelOkuma && !ocrMetin) return res.status(400).json({ error: 'Yerel OCR metni eksik' });
   const qrMetin = typeof req.body.qr === 'string' ? req.body.qr.slice(0, 4000) : null;
   const qr = qrCoz(qrMetin);
-  const yz = asistanEtkinMi();
+  const yz = !yerelOkuma && asistanEtkinMi();
   const id = Number(
     db
       .prepare(`INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum, sayfa_sayisi, qr_veri) VALUES (?, ?, 'foto', ?, ?, ?)`)
