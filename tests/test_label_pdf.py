@@ -1,6 +1,8 @@
 import os
 import tempfile
 
+import pytest
+
 from eczane_etiket.label_pdf import LabelEntry, build_label_pdf
 
 SAMPLE_PROFILE = {
@@ -46,6 +48,39 @@ def test_build_label_pdf_without_optional_fields():
         output_path = os.path.join(tmp_dir, "basit.pdf")
         build_label_pdf(SAMPLE_PROFILE, [entry], output_path)
         assert os.path.getsize(output_path) > 0
+
+
+def test_export_label_pdf_keeps_existing_file_when_render_fails(tmp_path, monkeypatch):
+    from eczane_etiket import label_pdf
+
+    output_path = tmp_path / "etiket.pdf"
+    output_path.write_bytes(b"onceki pdf")
+    entry = LabelEntry(drug_name="Deneme")
+
+    def broken_render(profile, entries, path, size_mm):
+        from pathlib import Path
+
+        Path(path).write_bytes(b"yarim pdf")
+        raise OSError("Disk dolu")
+
+    monkeypatch.setattr(label_pdf, "_build_thermal_pdf", broken_render)
+    with pytest.raises(OSError, match="Disk dolu"):
+        label_pdf.export_label_pdf(SAMPLE_PROFILE, [entry], output_path)
+
+    assert output_path.read_bytes() == b"onceki pdf"
+    assert list(tmp_path.iterdir()) == [output_path]
+
+
+def test_export_label_pdf_replaces_existing_file_after_success(tmp_path):
+    from eczane_etiket.label_pdf import export_label_pdf
+
+    output_path = tmp_path / "etiket.pdf"
+    output_path.write_bytes(b"onceki pdf")
+
+    export_label_pdf(SAMPLE_PROFILE, [LabelEntry(drug_name="Deneme")], output_path)
+
+    assert output_path.read_bytes().startswith(b"%PDF-")
+    assert list(tmp_path.iterdir()) == [output_path]
 
 
 def test_build_label_pdf_a4_grid_with_qr_enabled():

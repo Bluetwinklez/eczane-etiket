@@ -173,7 +173,8 @@ def test_yazdirma_bekleyen_cizimi_tamamlar_ve_son_metni_basar(app_olusturucu, mo
             assert "YENI TALIMAT 2X1" in app.preview_text.get("1.0", "end")
             basilan_entries.extend(entries)
 
-        monkeypatch.setattr(main_mod, "build_label_pdf", sahte_pdf)
+        pdf_islemi = "build_label_pdf" if islem == "_on_print" else "export_label_pdf"
+        monkeypatch.setattr(main_mod, pdf_islemi, sahte_pdf)
         monkeypatch.setattr(main_mod, "print_pdf", lambda path, printer_name=None: (True, None))
         monkeypatch.setattr(main_mod, "_beep_success", lambda: None)
         monkeypatch.setattr(main_mod, "show_toast", lambda *a, **kw: None)

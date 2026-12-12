@@ -37,7 +37,7 @@ from . import (
     translator,
     ui_extras,
 )
-from .label_pdf import LabelEntry, basilacak_doz_cizelgesi, build_label_pdf, drug_header, format_label_footer, get_system_printers, load_profile_logo, print_pdf
+from .label_pdf import LabelEntry, basilacak_doz_cizelgesi, build_label_pdf, drug_header, export_label_pdf, format_label_footer, get_system_printers, load_profile_logo, print_pdf
 from .metin import tr_upper
 from .toast import show_toast
 
@@ -78,7 +78,6 @@ class App(tk.Tk):
         self._ui_settings = ui_extras.load_ui_settings()
         self._apply_ui_scale(self._ui_settings["ui_scale"])
         self._apply_initial_geometry()
-        self.minsize(ui_extras.MIN_WIDTH, ui_extras.MIN_HEIGHT)
         self._last_cleared = None
         self._history_all = []
         self._preview_after_id = None
@@ -2701,7 +2700,11 @@ class App(tk.Tk):
         path = filedialog.asksaveasfilename(defaultextension=".pdf", filetypes=[("PDF Dosyası", "*.pdf")])
         if not path:
             return
-        build_label_pdf(self.active_profile, entries, path)
+        try:
+            export_label_pdf(self.active_profile, entries, path)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("PDF kaydedilemedi", f"Etiket PDF'i kaydedilemedi:\n{exc}")
+            return
         _beep_success()
         self._log_and_bump(entries)
         count = len(entries)
@@ -2853,6 +2856,7 @@ class App(tk.Tk):
 
     def _apply_initial_geometry(self):
         screen_w, screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
+        self.minsize(*ui_extras.minimum_geometry_size(screen_w, screen_h))
         saved = self._ui_settings.get("geometry")
         if saved and ui_extras.valid_geometry(saved, screen_w, screen_h):
             self.geometry(saved)
