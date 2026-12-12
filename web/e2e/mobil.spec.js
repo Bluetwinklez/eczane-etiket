@@ -310,8 +310,48 @@ test('iPhone görünümünde PDF fatura eklenir; listede küçük resim, dokunun
   await gorucu.getByRole('button', { name: 'Sonraki sayfa' }).click();
   await expect(gorucu).toContainText('Sayfa 2 / 2');
   await expect(gorucu.getByRole('button', { name: 'Sonraki sayfa' })).toBeDisabled();
+  await expect.poll(() => gorucu.locator('img').evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+  const sigdir = await gorucu.locator('.ft-gorucu-alan').evaluate((alan) => {
+    const img = alan.querySelector('img');
+    const alanKutu = alan.getBoundingClientRect();
+    const imgKutu = img.getBoundingClientRect();
+    const alanOrta = alanKutu.left + alan.clientWidth / 2;
+    const imgOrta = (imgKutu.left + imgKutu.right) / 2;
+    return {
+      yatayTasma: alan.scrollWidth - alan.clientWidth,
+      sayfaTasmasi: globalThis.document.documentElement.scrollWidth > globalThis.innerWidth,
+      ortaFark: Math.abs(imgOrta - alanOrta)
+    };
+  });
+  expect(sigdir.yatayTasma).toBeLessThanOrEqual(1);
+  expect(sigdir.sayfaTasmasi).toBe(false);
+  expect(sigdir.ortaFark).toBeLessThanOrEqual(1);
   await gorucu.getByRole('button', { name: 'Büyüt' }).click();
   await expect(gorucu.locator('img')).toHaveClass(/buyuk/);
+  const buyukOlcum = await gorucu.locator('.ft-gorucu-alan').evaluate((alan) => {
+    const img = alan.querySelector('img');
+    const maxScroll = alan.scrollWidth - alan.clientWidth;
+    alan.scrollLeft = 0;
+    const alanKutu = alan.getBoundingClientRect();
+    const gorunenSag = alanKutu.left + alan.clientWidth;
+    const solKutu = img.getBoundingClientRect();
+    alan.scrollLeft = maxScroll;
+    const sagKutu = img.getBoundingClientRect();
+    return {
+      alanGenisligi: alan.clientWidth,
+      maxScroll,
+      sonScrollLeft: alan.scrollLeft,
+      sayfaTasmasi: globalThis.document.documentElement.scrollWidth > globalThis.innerWidth,
+      solFark: Math.abs(solKutu.left - alanKutu.left),
+      sagFark: Math.abs(sagKutu.right - gorunenSag)
+    };
+  });
+  expect(buyukOlcum.alanGenisligi).toBeLessThanOrEqual(390);
+  expect(buyukOlcum.maxScroll).toBeGreaterThan(0);
+  expect(buyukOlcum.sonScrollLeft).toBeGreaterThan(0);
+  expect(buyukOlcum.sayfaTasmasi).toBe(false);
+  expect(buyukOlcum.solFark).toBeLessThanOrEqual(1);
+  expect(buyukOlcum.sagFark).toBeLessThanOrEqual(1);
   await gorucu.getByRole('button', { name: 'Döndür' }).click();
   await expect(gorucu.locator('img')).toHaveAttribute('style', /rotate\(90deg\)/);
   await kapat.click();
@@ -707,5 +747,65 @@ test('iPhone Fatura Tara görüntüleyicide yüklenemeyen sayfa hata verir ve te
   await page.keyboard.press('Escape');
   await expect(page.locator('.ft-gorucu')).toHaveCount(0);
   await expect(satir).toBeFocused();
+  expect(hatalar).toEqual([]);
+});
+
+test('iPhone fatura kalemleri penceresi geçici hatada aynı pencerede tekrar deneme ile yüklenir', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const urun = db.prepare("SELECT id, ad, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+  db.prepare('UPDATE ilaclar SET alis_fiyati = 20 WHERE id = ?').run(urun.id);
+  const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', {
+    data: { fatura_no: 'TEKRAR-E2E', tedarikci_ad: 'Deneme Depo' }
+  });
+  expect(yanit.status()).toBe(201);
+  const { id } = await yanit.json();
+  const kalemEkle = db.prepare(`INSERT INTO fatura_kalemleri
+    (fatura_id, sira, urun_adi, barkod, miktar, birim_fiyat, tutar, kdv_orani, kdv_tutari, ilac_id)
+    VALUES (?, ?, ?, ?, 1, 20, 20, 0, 0, ?)`);
+  kalemEkle.run(id, 1, urun.ad, '1234567890128', urun.id);
+  kalemEkle.run(id, 2, 'Tekrar deneme ürünü', null, null);
+
+  let detayIstegi = 0;
+  await page.route(`**/api/faturalar/${id}`, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    detayIstegi += 1;
+    if (detayIstegi === 1) {
+      return route.fulfill({ status: 503, json: { error: 'Geçici bağlantı hatası' } });
+    }
+    await route.continue();
+  });
+
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const ac = page.getByRole('button', { name: /TEKRAR-E2E kalemlerini incele/ });
+  await ac.click();
+  const pencere = page.getByRole('dialog', { name: /TEKRAR-E2E fatura kalemleri/ });
+  await expect(pencere).toBeVisible();
+  await expect(pencere.getByRole('status')).toContainText('Geçici bağlantı hatası');
+  await expect(pencere.locator('.ft-kalem-kart')).toHaveCount(0);
+  await expect(pencere.getByLabel('Yalnız kontrol gerekenler')).toBeHidden();
+
+  const tekrar = pencere.getByRole('button', { name: 'Tekrar dene' });
+  await expect(tekrar).toBeVisible();
+  const kutu = await tekrar.boundingBox();
+  expect(kutu.width).toBeGreaterThanOrEqual(44);
+  expect(kutu.height).toBeGreaterThanOrEqual(44);
+  expect(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  await tekrar.focus();
+  await page.keyboard.press('Enter');
+  await expect(tekrar).toBeHidden();
+  await expect(pencere.locator('.ft-kalem-kart')).toHaveCount(2);
+  await expect(pencere.getByRole('status')).toContainText('2 kalem');
+  await expect(pencere.getByRole('button', { name: 'Kapat' })).toBeFocused();
+  expect(detayIstegi).toBe(2);
+
+  await pencere.getByLabel('Yalnız kontrol gerekenler').check();
+  await expect(pencere.locator('.ft-kalem-kart:visible')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(pencere).toBeHidden();
+  await expect(ac).toBeFocused();
   expect(hatalar).toEqual([]);
 });

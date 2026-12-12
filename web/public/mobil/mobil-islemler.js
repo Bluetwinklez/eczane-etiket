@@ -1303,37 +1303,66 @@ window.EczamEklenti = (M) => {
       </div>
       <label class="ft-kalem-filtre" hidden><input type="checkbox" /> Yalnız kontrol gerekenler</label>
       <p class="ft-kalem-bilgi" role="status">Kalemler yükleniyor…</p>
+      <button type="button" class="hap ft-kalem-tekrar" hidden>Tekrar dene</button>
       <ul class="ft-kalem-liste" aria-label="Fatura kalemleri"></ul>`;
+    const kapat = pencere.querySelector('.ft-kalem-pencere-ust button');
     const filtre = pencere.querySelector('input');
     const bilgi = pencere.querySelector('.ft-kalem-bilgi');
+    const tekrar = pencere.querySelector('.ft-kalem-tekrar');
     const liste = pencere.querySelector('.ft-kalem-liste');
-    pencere.querySelector('button').addEventListener('click', () => pencere.close());
+    let yukleniyor = false;
+    const acikMi = () => pencere.isConnected && pencere.open;
+
+    kapat.addEventListener('click', () => pencere.close());
+    filtre.addEventListener('change', () => {
+      let gorunen = 0;
+      for (const kart of liste.children) {
+        kart.hidden = filtre.checked && kart.dataset.kontrol !== '1';
+        if (!kart.hidden) gorunen++;
+      }
+      bilgi.textContent = gorunen ? `${gorunen} kalem` : 'Kontrol gereken kalem yok.';
+    });
     pencere.addEventListener('close', () => {
       pencere.remove();
       (dugme.isConnected ? dugme : kapsayici.querySelector(`[data-ft-kalem="${fatura.id}"]`))?.focus();
     }, { once: true });
+
+    const yukle = async () => {
+      if (yukleniyor || !acikMi()) return;
+      const odakTekrarda = document.activeElement === tekrar;
+      yukleniyor = true;
+      filtre.checked = false;
+      filtre.parentElement.hidden = true;
+      liste.replaceChildren();
+      tekrar.hidden = true;
+      tekrar.disabled = true;
+      bilgi.textContent = 'Kalemler yükleniyor…';
+      if (odakTekrarda) kapat.focus();
+      try {
+        const veri = await get(`/api/faturalar/${fatura.id}`);
+        if (!acikMi()) return;
+        const birim = /^[A-Z]{3}$/.test(veri.para_birimi) ? veri.para_birimi : 'TRY';
+        const bicim = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: birim });
+        const secenek = { esc, ondalik, para: bicim.format, tarih: tarihKisa };
+        liste.innerHTML = veri.kalemler.map((kalem) => window.FaturaKalemKart.kart(kalem, secenek)).join('');
+        bilgi.textContent = veri.kalemler.length ? `${veri.kalemler.length} kalem` : 'Bu faturada henüz kalem yok.';
+        filtre.parentElement.hidden = !veri.kalemler.length;
+        if (!pencere.contains(document.activeElement)) kapat.focus();
+      } catch (hata) {
+        if (!acikMi()) return;
+        bilgi.textContent = hataMesaji(hata);
+        tekrar.hidden = false;
+        tekrar.disabled = false;
+        if (odakTekrarda || !pencere.contains(document.activeElement)) tekrar.focus();
+      } finally {
+        yukleniyor = false;
+      }
+    };
+
+    tekrar.addEventListener('click', yukle);
     kapsayici.parentElement.appendChild(pencere);
     pencere.showModal();
-    try {
-      const veri = await get(`/api/faturalar/${fatura.id}`);
-      if (!pencere.isConnected || !pencere.open) return;
-      const birim = /^[A-Z]{3}$/.test(veri.para_birimi) ? veri.para_birimi : 'TRY';
-      const bicim = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: birim });
-      const secenek = { esc, ondalik, para: bicim.format, tarih: tarihKisa };
-      liste.innerHTML = veri.kalemler.map((kalem) => window.FaturaKalemKart.kart(kalem, secenek)).join('');
-      bilgi.textContent = veri.kalemler.length ? `${veri.kalemler.length} kalem` : 'Bu faturada henüz kalem yok.';
-      filtre.parentElement.hidden = !veri.kalemler.length;
-      filtre.addEventListener('change', () => {
-        let gorunen = 0;
-        for (const kart of liste.children) {
-          kart.hidden = filtre.checked && kart.dataset.kontrol !== '1';
-          if (!kart.hidden) gorunen++;
-        }
-        bilgi.textContent = gorunen ? `${gorunen} kalem` : 'Kontrol gereken kalem yok.';
-      });
-    } catch (hata) {
-      if (pencere.open) bilgi.textContent = hataMesaji(hata);
-    }
+    await yukle();
   }
 
   async function faturaTaraEkrani() {
