@@ -54,6 +54,7 @@ function sayfalar(id) {
 const faturaGetir = (id, subeId) => db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(id, subeId);
 const kalemlerGetir = (id) => db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira').all(id);
 const y2 = (n) => Math.round(n * 100) / 100;
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 function sonAlisMaliyetleri(fatura, kalemler) {
   const ilaclar = [...new Set(kalemler.map((satir) => satir.ilac_id).filter(Boolean))];
   if (!ilaclar.length || fatura.para_birimi !== 'TRY' || ['iade', 'fiyat_farki'].includes(fatura.belge_tipi)) return new Map();
@@ -428,6 +429,7 @@ router.get('/depo/:id', depoSecimi, (req, res) => {
   res.json(depoFaturalari.durum(req.user.sube_id, req.faturaDeposu, req.app.locals.depoFaturaAdaptorlari));
 });
 router.put('/depo/:id', requireRole('admin'), depoSecimi, (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const { mod, servis } = req.body;
   if (!['kapali', 'deneme', 'canli'].includes(mod)) return res.status(400).json({ error: 'Geçersiz depo fatura modu' });
   try {
@@ -440,6 +442,7 @@ router.put('/depo/:id', requireRole('admin'), depoSecimi, (req, res) => {
 });
 
 router.post('/depo/:id/cek', depoSecimi, async (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const { baslangic, bitis } = req.body;
   if (!depoFaturalari.aralikGecerliMi(baslangic, bitis)) return res.status(400).json({ error: 'En fazla 31 günlük geçerli tarih aralığı girin' });
   const subeId = req.user.sube_id;
@@ -477,6 +480,7 @@ router.get('/klasor', (req, res) => {
 });
 
 router.put('/klasor', requireRole('admin'), (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const K = require('../faturaKlasoru');
   try {
     const ayar = K.ayarla(req.body.yol, req.user);
@@ -924,7 +928,8 @@ router.get('/:id', (req, res) => {
 // Depo ekstresi ile karsilastirma: depodan gelen cari ekstre (CSV/TXT) secilen tedarikcinin faturalariyla eslestirilir.
 // Ekstrede olup sistemde olmayan (yuklenmemis) faturalar, tutari farkli olanlar ve ekstrede olmayan faturalar listelenir.
 router.post('/ekstre-karsilastir', (req, res) => {
-  const { tedarikci, icerik, dosya_base64: dosya64, dosya_adi: dosyaAdi } = req.body || {};
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const { tedarikci, icerik, dosya_base64: dosya64, dosya_adi: dosyaAdi } = req.body;
   if (typeof tedarikci !== 'string' || !tedarikci.trim() || tedarikci.length > 200) return res.status(400).json({ error: 'Tedarikçiyi seçin' });
   let r;
   if (dosya64 !== undefined) {
@@ -957,6 +962,7 @@ router.post('/ekstre-karsilastir', (req, res) => {
 // Fiyat farki faturasini tedarikci cari hesabina "fatura" hareketi olarak isler (mal gelmedigi icin mal kabul yok).
 // Tedarikci verilmezse faturadaki vergi numarasiyla bulunur; bulunamazsa secilmesi istenir.
 router.post('/:id/tedarikci-hesabina-isle', (req, res) => {
+  if (req.body !== undefined && !duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
   if (f.belge_tipi !== 'fiyat_farki') return res.status(409).json({ error: 'Yalnızca fiyat farkı faturası bu yolla işlenir; alış faturası stoğa alınarak işlenir', kod: 'fiyat_farki_degil' });
@@ -1116,6 +1122,7 @@ router.get('/:id/kontrol', (req, res) => {
 
 // Kataloga baglanamayan satiri tek tikla bir urune bagla (ya da baglantiyi kaldir: ilac_id null)
 router.put('/:id/kalem/:sira/ilac', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
   if (f.mal_kabul_id) return res.status(409).json({ error: `Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa alındı; artık düzenlenemez.` });
