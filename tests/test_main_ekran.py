@@ -289,6 +289,9 @@ def test_bekleyen_taslak_karari_verilmeden_otomatik_kayit_dosyayi_degistirmez(ap
 
 
 def test_bekleyen_taslak_silindikten_sonra_yeni_taslak_otomatik_kaydedilir(app, temiz_durum, monkeypatch):
+    if app._autosave_after_id is not None:
+        app.after_cancel(app._autosave_after_id)
+        app._autosave_after_id = None
     planlanan = []
     monkeypatch.setattr(app, "after", lambda ms, fn=None, *a: planlanan.append((ms, fn)))
 
