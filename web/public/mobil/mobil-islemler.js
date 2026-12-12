@@ -11,7 +11,9 @@ window.EczamEklenti = (M) => {
   const tarihKisa = (t) => (t ? String(t).slice(0, 10).split('-').reverse().join('.') : '—');
   const hataMesaji = (e) => (e.cevrimdisi ? 'Bu işlem için internet bağlantısı gerekir.' : e.message);
   let kameraDur = null;
+  let kameraOturumu = 0;
   const kamerayiKapat = () => {
+    kameraOturumu++;
     if (kameraDur) kameraDur();
     kameraDur = null;
   };
@@ -1400,6 +1402,18 @@ window.EczamEklenti = (M) => {
     let seciliSayfa = 0;
     let dondurmeSayisi = 0;
     let sayfaEkleniyor = false;
+    let qrKameraOturumu = null;
+    const qrKamerayiKapat = () => {
+      if (qrKameraOturumu !== null && qrKameraOturumu === kameraOturumu) {
+        kamerayiKapat();
+      }
+      qrKameraOturumu = null;
+      const kutu = $('#ft-kamera');
+      if (kutu) {
+        kutu.hidden = true;
+        kutu.innerHTML = '';
+      }
+    };
     const sayfalarCiz = () => {
       if (!gecerliTaslak()) return;
       const izgarasi = $('#ft-sayfalar');
@@ -1505,6 +1519,9 @@ window.EczamEklenti = (M) => {
       });
       kalite.hidden = !kaliteSatirlari.length;
       kalite.innerHTML = kaliteSatirlari.length ? `<ul>${kaliteSatirlari.join('')}</ul><p>Gerekirse sayfayı düz ve aydınlık bir yerde yeniden çekin.</p>` : '';
+      if (qrKameraOturumu !== null && (taslak.qr || !taslak.sayfalar.length || taslak.gonderiliyor)) {
+        qrKamerayiKapat();
+      }
       $('#ft-qr').innerHTML = taslak.qr
         ? '<div class="hata-kutu" style="background:var(--yesil)">✓ Fatura karekodu okundu: fatura no, tarih ve toplamlar kesin olarak alınacak.</div>'
         : taslak.sayfalar.length
@@ -1514,19 +1531,45 @@ window.EczamEklenti = (M) => {
       if (qrDugme)
         qrDugme.addEventListener('click', async () => {
           const kutu = $('#ft-kamera');
-          kutu.hidden = false;
+          if (!gecerliTaslak() || taslak.gonderiliyor || taslak.qr || !taslak.sayfalar.length || !kutu || !kutu.isConnected) return;
+          if (qrKameraOturumu !== null && qrKameraOturumu === kameraOturumu) return;
           kamerayiKapat();
-          kameraDur = await kameraBaslat(kutu, (metin) => {
-            if (!gecerliTaslak()) return;
-            if (!faturaQrMu(metin)) return toast('Bu bir e-Fatura karekodu değil');
-            taslak.qr = metin;
-            taslak.qrKaynak = null;
-            kamerayiKapat();
-            kutu.hidden = true;
-            kutu.innerHTML = '';
-            toast('Karekod okundu');
-            sayfalarCiz();
-          });
+          const oturumNo = kameraOturumu;
+          qrKameraOturumu = oturumNo;
+          kutu.hidden = false;
+          const qrAktif = () =>
+            qrKameraOturumu === oturumNo &&
+            kameraOturumu === oturumNo &&
+            gecerliTaslak() &&
+            !taslak.gonderiliyor &&
+            !taslak.qr &&
+            taslak.sayfalar.length > 0 &&
+            kutu.isConnected;
+          let dur;
+          try {
+            dur = await kameraBaslat(kutu, (metin) => {
+              if (!qrAktif()) return;
+              if (!faturaQrMu(metin)) return toast('Bu bir e-Fatura karekodu değil');
+              taslak.qr = metin;
+              taslak.qrKaynak = null;
+              qrKamerayiKapat();
+              toast('Karekod okundu');
+              sayfalarCiz();
+            });
+          } catch {
+            if (qrKameraOturumu === oturumNo) qrKameraOturumu = null;
+            return;
+          }
+          if (!qrAktif()) {
+            if (typeof dur === 'function') dur();
+            if (qrKameraOturumu === oturumNo) qrKameraOturumu = null;
+            return;
+          }
+          if (typeof dur === 'function') {
+            kameraDur = dur;
+          } else {
+            qrKameraOturumu = null;
+          }
         });
       for (const secici of ['#ft-foto', '#ft-galeri', '#ft-pdf', '#ft-yerel-ocr']) {
         $(secici).disabled = taslak.gonderiliyor || sayfaEkleniyor;
