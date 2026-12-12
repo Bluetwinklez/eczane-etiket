@@ -1,6 +1,56 @@
 const { Buffer } = require('node:buffer');
 const { test, expect, girisYap } = require('./yardimcilar');
 
+test('özet yüklenirken oturum biterse mobil giriş hatasız açılır', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (hata) => hatalar.push(hata.message));
+  await girisYap(page.request, eczam);
+  await page.route('**/api/hedefler/aktif', (route) => route.fulfill({ status: 401, json: { error: 'Oturum sona erdi' } }));
+  await page.goto(eczam.base + '/mobil/#/ozet');
+  await expect(page).toHaveURL(/#\/giris$/);
+  await page.getByRole('button', { name: 'Kullanıcı adı ve şifreyle gir' }).click();
+  await expect(page.locator('#giris-form')).toBeVisible();
+  expect(hatalar).toEqual([]);
+});
+
+test('mobil fatura kayıt yanıtı kaybolursa yeniden gönderim aynı kaydı kullanır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const denemeler = [];
+  await page.route('**/api/faturalar', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const cevap = await route.fetch();
+    denemeler.push({
+      anahtar: route.request().headers()['idempotency-key'],
+      id: (await cevap.json()).id,
+      tekrar: cevap.headers()['idempotency-replayed']
+    });
+    if (denemeler.length === 1) return route.abort();
+    await route.fulfill({ response: cevap });
+  });
+  const resim = await page.evaluate(() => {
+    const tuval = globalThis.document.createElement('canvas');
+    tuval.width = 120;
+    tuval.height = 90;
+    return tuval.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({ name: 'sentetik.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  const gonder = page.locator('#ft-gonder');
+  const kayitSayisi = () => eczam.veritabani.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet;
+  const once = kayitSayisi();
+  await gonder.click();
+  await expect(page.getByText('Gönderilemedi: bağlantıyı kontrol edin')).toBeVisible();
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+  expect(kayitSayisi()).toBe(once + 1);
+
+  await gonder.click();
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
+  expect(denemeler).toHaveLength(2);
+  expect(denemeler[0].anahtar).toBeTruthy();
+  expect(denemeler[1]).toEqual({ anahtar: denemeler[0].anahtar, id: denemeler[0].id, tekrar: 'true' });
+  expect(kayitSayisi()).toBe(once + 1);
+});
+
 test('Mobil Fatura Tara seçili yerel OCR ile fotoğrafı ve okunan kalemleri kaydeder', async ({ page, eczam }) => {
   const faturaNo = 'MOB2026000000001';
   await page.addInitScript((no) => {
