@@ -146,6 +146,49 @@ test('yerel OCR metin cozumleyici: ayni satirdaki fatura ve vade tarihlerini iki
   assert.deepEqual([tekilEtiketOnceTarih.baslik.tarih, tekilEtiketOnceTarih.baslik.vade_tarihi], ['2026-12-05', '2027-01-05']);
 });
 
+test('yerel OCR metin cozumleyici: ayni satirdaki toplam etiketlerini kendi diliminden ayristirir', () => {
+  const sentetikAltBilgi = (altSatir, kalemli = true) => [
+    'ANADOLU ECZA DEPOSU TIC. A.S.',
+    'VKN: 1234567890',
+    'Fatura No: TPL2026000000101',
+    'Fatura Tarihi: 05.12.2026',
+    ...(kalemli ? ['1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %0 %10 10,00 100,00'] : []),
+    altSatir
+  ].join('\n');
+
+  const yatay = metindenFaturaCoz(sentetikAltBilgi('Ara Toplam: 100,00 TL  Toplam KDV: 10,00 TL  Genel Toplam: 110,00 TL'));
+  assert.deepEqual([yatay.baslik.kdv_haric, yatay.baslik.iskonto, yatay.baslik.kdv, yatay.baslik.toplam], [100, null, 10, 110]);
+  assert.equal(yatay.kalemler.length, 1);
+
+  const iskontolu = metindenFaturaCoz(sentetikAltBilgi('Mal Hizmet Toplam Tutarı: 1.250,00 TL  Toplam İskonto: 50,00 TL  Hesaplanan KDV (%10): 110,00 TL  Ödenecek Tutar: 1.360,00 TL'));
+  assert.deepEqual([iskontolu.baslik.kdv_haric, iskontolu.baslik.iskonto, iskontolu.baslik.kdv, iskontolu.baslik.toplam], [1250, 50, 110, 1360]);
+  assert.equal(iskontolu.kalemler.length, 1);
+
+  const tersSira = metindenFaturaCoz(sentetikAltBilgi('Vergiler Dahil Toplam Tutar: 110,00 TL  KDV Tutarı: 10,00 TL  İskonto Toplam: 5,00 TL  KDV Hariç: 100,00 TL'));
+  assert.deepEqual([tersSira.baslik.kdv_haric, tersSira.baslik.iskonto, tersSira.baslik.kdv, tersSira.baslik.toplam], [100, 5, 10, 110]);
+  assert.equal(tersSira.kalemler.length, 1);
+
+  const eksikIlk = metindenFaturaCoz(sentetikAltBilgi('Ara Toplam:   Toplam KDV: 10,00 TL', false));
+  assert.deepEqual([eksikIlk.baslik.kdv_haric, eksikIlk.baslik.iskonto, eksikIlk.baslik.kdv, eksikIlk.baslik.toplam], [null, null, 10, null]);
+  assert.equal(eksikIlk.kalemler.length, 0);
+
+  const eksikKdvOranli = metindenFaturaCoz(sentetikAltBilgi('Toplam İskonto:   Hesaplanan KDV (%10):   Genel Toplam: 110,00 TL', false));
+  assert.deepEqual([eksikKdvOranli.baslik.kdv_haric, eksikKdvOranli.baslik.iskonto, eksikKdvOranli.baslik.kdv, eksikKdvOranli.baslik.toplam], [null, null, null, 110]);
+  assert.equal(eksikKdvOranli.kalemler.length, 0);
+
+  const eksikBoslukluKdvOrani = metindenFaturaCoz(sentetikAltBilgi('Hesaplanan KDV % 10   Genel Toplam: 110,00 TL', false));
+  assert.deepEqual([eksikBoslukluKdvOrani.baslik.kdv_haric, eksikBoslukluKdvOrani.baslik.iskonto, eksikBoslukluKdvOrani.baslik.kdv, eksikBoslukluKdvOrani.baslik.toplam], [null, null, null, 110]);
+  assert.equal(eksikBoslukluKdvOrani.kalemler.length, 0);
+
+  const boslukluKdvOraniTutarli = metindenFaturaCoz(sentetikAltBilgi('Hesaplanan KDV % 10: 100,00  Genel Toplam: 1.100,00 TL', false));
+  assert.deepEqual([boslukluKdvOraniTutarli.baslik.kdv_haric, boslukluKdvOraniTutarli.baslik.iskonto, boslukluKdvOraniTutarli.baslik.kdv, boslukluKdvOraniTutarli.baslik.toplam], [null, null, 100, 1100]);
+  assert.equal(boslukluKdvOraniTutarli.kalemler.length, 0);
+
+  const ayriSatirVaryant = metindenFaturaCoz(sentetikAltBilgi('Matrah Toplam: 100,00 TL\nKDV Tutarı: 10,00 TL\nVergiler Dahil: 110,00 TL', false));
+  assert.deepEqual([ayriSatirVaryant.baslik.kdv_haric, ayriSatirVaryant.baslik.kdv, ayriSatirVaryant.baslik.toplam], [100, 10, 110]);
+  assert.equal(ayriSatirVaryant.kalemler.length, 0);
+});
+
 test('kalemGuveni: satir guven skoru ve uyari bayraklarini uretir', () => {
   const temiz = kalemGuveni({
     urun_adi: 'PAROL', barkod: '8699546090115', ilac_id: 1,
