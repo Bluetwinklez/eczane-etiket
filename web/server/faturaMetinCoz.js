@@ -19,7 +19,7 @@ const BELGE_TIPI_SONRASI = '(?:$|\\s*[.,;/()\\[\\]-]|\\s+[A-ZÇĞİÖŞÜ0-9]+(?
 const BELGE_ON_EK = '(?:(?:E-?\\s*(?:FATURA|AR[ŞS][İI]V)|T[İI]CAR[İI]|TEMEL|MATBU)(?:\\s*FATURA(?:S[İI])?)?(?:\\s*[-–—/|]\\s*|\\s+))?';
 const BELGE_ARKA_EK = '(?:\\s*[-–—/|]\\s*(?:E-?\\s*(?:FATURA|AR[ŞS][İI]V)|T[İI]CAR[İI]|TEMEL|MATBU)(?:\\s*FATURA(?:S[İI])?)?)?';
 const IADE_ON_NITELEYICI = '(?:SAT[İI][ŞS]TAN|AL[İI][ŞS](?:TAN)?|AL[İI]NAN)';
-const BELGE_SUS_KENAR = /^[*#=\-–—•·|()\[\]:.\s]+|[*#=\-–—•·|()\[\]:.\s]+$/g;
+const BELGE_SUS_KENAR = /^[*#=\-–—•·|()[\]:.\s]+|[*#=\-–—•·|()[\]:.\s]+$/g;
 
 const FIYAT_FARKI_ETIKETLI = new RegExp(
   `(?<![A-ZÇĞİÖŞÜ0-9])${BELGE_TIPI_ETIKET}F[İI]YAT[\\s_-]*FARK[İI](?:\\s+(?:E-?\\s*)?(?:FATURA(?:S[İI])?|BELGE(?:S[İI])?))?(?![A-ZÇĞİÖŞÜ0-9])${BELGE_TIPI_SONRASI}`
