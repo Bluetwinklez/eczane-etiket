@@ -74,19 +74,21 @@ function belgeTipiBul(metin) {
   return 'alis';
 }
 
-function tarihBul(parca) {
-  const mIso = parca.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
-  if (mIso && gecerliGun(mIso[0])) return mIso[0];
-  const mTr = parca.match(/\b(\d{2})[./-](\d{2})[./-](\d{4})\b/);
-  if (mTr) {
-    const iso = `${mTr[3]}-${mTr[2]}-${mTr[1]}`;
-    if (gecerliGun(iso)) return iso;
-  }
-  return null;
-}
-
-const TARIH_ADAYI = /\b(?:\d{4}-\d{2}-\d{2}|\d{2}[./-]\d{2}[./-]\d{4})\b/;
+const TARIH_ISO_DESEN = '(?<iso>\\d{4}-\\d{2}-\\d{2})';
+const TARIH_TR_DESEN = '(?<gun>\\d{1,2})[./-](?<ay>\\d{1,2})[./-](?<yil>\\d{4})';
+const TARIH_ADAYI = new RegExp(`\\b(?:${TARIH_ISO_DESEN}|${TARIH_TR_DESEN})\\b`);
 const TARIH_ETIKETI = /(?:(?<vade_tarihi>VADE\s*TAR[İI]H[İI]?|SON\s*ÖDEME(?:\s*TAR[İI]H[İI]?)?|\bVADE\b)|(?<tarih>FATURA\s*TAR[İI]H[İI]?|BELGE\s*TAR[İI]H[İI]?|DÜZENLEME\s*TAR[İI]H[İI]?|^\s*TAR[İI]H[İI]?\b))/g;
+const SKT_ETIKETLI = new RegExp(
+  `(?:^|\\s)(?:SKT|SON\\s*KULLANMA\\s*TAR[İIıi]H[İIıi])(?:\\s*[:=]\\s*|\\s+)(${TARIH_ADAYI.source})(?=\\s|$)`,
+  'gi'
+);
+
+function tarihBul(parca) {
+  const m = String(parca || '').match(TARIH_ADAYI);
+  if (!m) return null;
+  const iso = m.groups.iso || `${m.groups.yil}-${m.groups.ay.padStart(2, '0')}-${m.groups.gun.padStart(2, '0')}`;
+  return gecerliGun(iso) ? iso : null;
+}
 
 function etiketDilimleriniBul(ust, etiketDeseni) {
   const eslesmeler = Array.from(ust.matchAll(etiketDeseni), (m) => ({
@@ -160,12 +162,17 @@ const ALICI_SATIR = /ALICI|MÜŞTER[İI]|SAYIN|ECZANES[İI]/;
 const ACIK_SATICI_VKN = /(?<![A-ZÇĞİÖŞÜ0-9])(?:SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI])(?:\s*[:/-]\s*|\s+)(?:VKN(?:\s*\/\s*TCKN)?|TCKN(?:\s*\/\s*VKN)?|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO\.?)\s*[:-]?\s*([0-9OoIl|S]{10,11})\b/g;
 const SEZGISEL_VKN = /(?<![A-ZÇĞİÖŞÜ0-9])(?:VKN(?:\s*\/\s*TCKN)?|TCKN(?:\s*\/\s*VKN)?|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO\.?)\s*[:-]?\s*([0-9OoIl|S]{10,11})\b/g;
 
-function desendenVknBul(ust, desen) {
+function desendenVknleriBul(ust, desen) {
+  const bulunanlar = [];
   for (const m of ust.matchAll(desen)) {
     const temiz = ocrSayiDuzelt(m[1]);
-    if (/^\d{10,11}$/.test(temiz)) return temiz;
+    if (/^\d{10,11}$/.test(temiz)) bulunanlar.push(temiz);
   }
-  return null;
+  return bulunanlar;
+}
+
+function desendenVknBul(ust, desen) {
+  return desendenVknleriBul(ust, desen)[0] || null;
 }
 
 const UUID_PARCA = '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}';
@@ -203,7 +210,7 @@ function ettnAyristir(satirlar) {
 
 function baslikAyristir(satirlar) {
   let tedarikci_ad = null;
-  let acik_tedarikci_vkn = null;
+  const acik_tedarikci_vknler = new Set();
   let sezgisel_tedarikci_vkn = null;
   let fatura_no = null;
   let tarih = null;
@@ -219,10 +226,10 @@ function baslikAyristir(satirlar) {
     const satir = satirlar[i];
     const ust = buyukTr(satir);
 
-    if (!acik_tedarikci_vkn) {
-      acik_tedarikci_vkn = desendenVknBul(ust, ACIK_SATICI_VKN);
+    for (const vkn of desendenVknleriBul(ust, ACIK_SATICI_VKN)) {
+      acik_tedarikci_vknler.add(vkn);
     }
-    if (!acik_tedarikci_vkn && !sezgisel_tedarikci_vkn && !ALICI_SATIR.test(ust)) {
+    if (!acik_tedarikci_vknler.size && !sezgisel_tedarikci_vkn && !ALICI_SATIR.test(ust)) {
       sezgisel_tedarikci_vkn = desendenVknBul(ust, SEZGISEL_VKN);
     }
 
@@ -261,7 +268,12 @@ function baslikAyristir(satirlar) {
     }
   }
 
-  const tedarikci_vkn = acik_tedarikci_vkn || sezgisel_tedarikci_vkn;
+  const tedarikci_vkn =
+    acik_tedarikci_vknler.size === 1
+      ? [...acik_tedarikci_vknler][0]
+      : acik_tedarikci_vknler.size > 1
+        ? null
+        : sezgisel_tedarikci_vkn;
   return { tedarikci_ad, tedarikci_vkn, fatura_no, tarih, vade_tarihi, ettn, para_birimi, kdv_haric, iskonto, kdv, toplam };
 }
 
@@ -344,7 +356,7 @@ function kalemSatiriCoz(satir) {
     parti_no ??= parti;
     return ' ';
   });
-  calis = calis.replace(/(?:^|\s)(?:SKT|SON\s*KULLANMA\s*TAR[İIıi]H[İIıi])\s*[:=]\s*(\d{4}-\d{2}-\d{2}|\d{2}[./-]\d{2}[./-]\d{4})(?=\s|$)/gi, (_, tarih) => {
+  calis = calis.replace(SKT_ETIKETLI, (_, tarih) => {
     skt ??= tarihBul(tarih);
     return ' ';
   });
