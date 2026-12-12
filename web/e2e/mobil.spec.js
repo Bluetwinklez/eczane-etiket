@@ -1415,3 +1415,156 @@ test('Hızlı Satış barkod kamerası geç açılırsa veya ekran değişirse k
   await expect.poll(() => page.evaluate(() => globalThis.__uaKameraKayitlari[3].resetSayisi)).toBe(1);
   expect(hatalar).toEqual([]);
 });
+
+test('iPhone Fatura Tara yerel OCR sürerken Özet ekranına gidip dönülünce gönderim tamamlanır ve yeni ekranda yansır', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+
+  const resim = await page.evaluate(() => {
+    const tuval = globalThis.document.createElement('canvas');
+    tuval.width = 200;
+    tuval.height = 200;
+    const baglam = tuval.getContext('2d');
+    baglam.fillStyle = '#fff';
+    baglam.fillRect(0, 0, 200, 200);
+    baglam.fillStyle = '#000';
+    baglam.fillText('Sentetik OCR fatura', 18, 70);
+    return tuval.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({
+    name: 'yerel-ocr-donus.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(resim, 'base64')
+  });
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(1);
+  await page.getByLabel('Telefonda yerel OCR ile oku').check();
+
+  const faturaNo = 'MOBOCR202600001';
+  await page.evaluate((no) => {
+    globalThis.__ocrBekleyenler = [];
+    globalThis.FaturaOCR = {
+      oku: (_sayfalar, durum) => {
+        durum?.('Sayfa 1 / 1 okunuyor…');
+        return new Promise((coz, reddet) => {
+          globalThis.__ocrBekleyenler.push({
+            durum,
+            coz: () =>
+              coz(`DENEME ECZA DEPOSU\nFatura No: ${no}\nFatura Tarihi: 08.12.2026\n1 DENEME URUN 8699999999991 5 KUTU 20,00 %0 %10 10,00 100,00\nÖdenecek Tutar: 110,00 TL`),
+            reddet
+          });
+        });
+      }
+    };
+  }, faturaNo);
+
+  let postSayisi = 0;
+  await page.route('**/api/faturalar', async (route) => {
+    if (route.request().method() === 'POST') postSayisi += 1;
+    await route.continue();
+  });
+
+  await page.locator('#ft-gonder').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__ocrBekleyenler.length)).toBe(1);
+  await expect(page.locator('#ft-gonder')).toBeDisabled();
+  await expect(page.locator('#ft-gonderim-durum')).toContainText('Sayfa 1 / 1 okunuyor…');
+
+  // Yerel OCR sürerken Özet ekranına geçip aynı oturumda Fatura Tara ekranına dön
+  await page.locator('#alt-gezinme a[data-sekme="ozet"]').click();
+  await expect(page).toHaveURL(/#\/ozet/);
+  const faturaTaraLink = page.locator('a.islem[href="#/fatura-tara"]');
+  await expect(faturaTaraLink).toBeVisible();
+  await faturaTaraLink.click();
+  await expect(page).toHaveURL(/#\/fatura-tara/);
+
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(1);
+  await expect(page.locator('#ft-gonder')).toBeDisabled();
+  await expect(page.locator('#ft-gonder')).toHaveText('İşleniyor…');
+  await expect(page.locator('#ft-gonderim-durum')).toBeVisible();
+  await expect(page.locator('#ft-gonderim-durum')).toContainText('Sayfa 1 / 1 okunuyor…');
+
+  await page.evaluate(() => globalThis.__ocrBekleyenler[0].durum?.('Metin çözümleniyor…'));
+  await expect(page.locator('#ft-gonderim-durum')).toContainText('Metin çözümleniyor…');
+
+  // OCR tamamlandığında yeni ekrandan POST devam eder ve sonuç ekrana yansır
+  const postIstegi = page.waitForRequest((req) => req.method() === 'POST' && new URL(req.url()).pathname === '/api/faturalar');
+  await page.evaluate(() => globalThis.__ocrBekleyenler.shift().coz());
+  const istek = await postIstegi;
+  expect(istek.postDataJSON().okuma).toBe('yerel');
+  expect(istek.headers()['idempotency-key']).toBeTruthy();
+
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
+  await expect(page.locator('#ft-gonderim-durum')).toBeHidden();
+  await expect(page.locator('#ft-gonder')).toBeDisabled();
+  await expect(page.locator('#ft-gonder')).toHaveText('Web panele gönder');
+  await expect(page.locator('#ft-son')).toContainText(faturaNo);
+  expect(postSayisi).toBe(1);
+  expect(eczam.veritabani.prepare('SELECT okuyan FROM faturalar WHERE fatura_no = ?').get(faturaNo).okuyan).toBe('yerel-ocr');
+  expect(hatalar).toEqual([]);
+});
+
+test('iPhone Fatura Tara yerel OCR sürerken çıkış yapılırsa eski OCR sonucu POST edilmez', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+
+  const resim = await page.evaluate(() => {
+    const tuval = globalThis.document.createElement('canvas');
+    tuval.width = 200;
+    tuval.height = 200;
+    const baglam = tuval.getContext('2d');
+    baglam.fillStyle = '#fff';
+    baglam.fillRect(0, 0, 200, 200);
+    baglam.fillStyle = '#000';
+    baglam.fillText('Çıkış OCR fatura', 18, 70);
+    return tuval.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({
+    name: 'yerel-ocr-cikis.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(resim, 'base64')
+  });
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(1);
+  await page.getByLabel('Telefonda yerel OCR ile oku').check();
+
+  const faturaNo = 'MOBOCRCKS202601';
+  await page.evaluate((no) => {
+    globalThis.__ocrCikisBekleyenler = [];
+    globalThis.FaturaOCR = {
+      oku: (_sayfalar, durum) => {
+        durum?.('Sayfa 1 / 1 okunuyor…');
+        return new Promise((coz) => {
+          globalThis.__ocrCikisBekleyenler.push(() =>
+            coz(`DENEME ECZA DEPOSU\nFatura No: ${no}\nFatura Tarihi: 08.12.2026\n1 DENEME URUN 8699999999991 5 KUTU 20,00 %0 %10 10,00 100,00\nÖdenecek Tutar: 110,00 TL`)
+          );
+        });
+      }
+    };
+  }, faturaNo);
+
+  let postSayisi = 0;
+  await page.route('**/api/faturalar', async (route) => {
+    if (route.request().method() === 'POST') postSayisi += 1;
+    await route.continue();
+  });
+  const oncekiKayitSayisi = eczam.veritabani.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet;
+
+  await page.locator('#ft-gonder').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__ocrCikisBekleyenler.length)).toBe(1);
+
+  await page.getByRole('link', { name: 'Profil' }).click();
+  await expect(page).toHaveURL(/#\/profil/);
+  await page.getByRole('button', { name: 'Çıkış yap' }).click();
+  await expect(page).toHaveURL(/#\/giris/);
+
+  await page.evaluate(async () => {
+    globalThis.__ocrCikisBekleyenler.shift()();
+    await new Promise((coz) => globalThis.setTimeout(coz, 100));
+  });
+
+  expect(postSayisi).toBe(0);
+  expect(eczam.veritabani.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet).toBe(oncekiKayitSayisi);
+  expect(hatalar).toEqual([]);
+});

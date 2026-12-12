@@ -1718,15 +1718,18 @@ window.EczamEklenti = (M) => {
       cubuk.hidden = !durum?.yukleme;
       if (Number.isFinite(durum?.yuzde)) cubuk.value = durum.yuzde;
       else cubuk.removeAttribute('value');
+      const dugme = $('#ft-gonder');
+      if (dugme && taslak.gonderiliyor) {
+        dugme.textContent = taslak.gonderim ? 'Gönderiliyor…' : 'İşleniyor…';
+      }
     }
     function gonderimDurumu(metin, yukleme = false, yuzde = null) {
       if (!gecerliTaslak()) return;
       taslak.gonderimDurumu = metin ? { metin, yukleme, yuzde } : null;
       gonderimCiz();
     }
-    gonderBtn.addEventListener('click', async (e) => {
+    gonderBtn.addEventListener('click', async () => {
       if (!ekranEtkin() || taslak.gonderiliyor || taslak.sayfaEkleniyor || taslak.dondurmeSayisi || !taslak.sayfalar.length) return;
-      const b = e.currentTarget;
       const yerel = yerelOcr.checked;
       let gonderildi = false;
       taslak.gonderiliyor = true;
@@ -1741,6 +1744,7 @@ window.EczamEklenti = (M) => {
           const govde = { sayfalar: [...taslak.sayfalar], qr: taslak.qr };
           if (yerel) {
             govde.ocr_metin = await window.FaturaOCR.oku(govde.sayfalar, (metin) => gonderimDurumu(metin));
+            if (!gecerliTaslak()) return;
             if (!govde.ocr_metin) throw new Error('Fotoğraflardan metin okunamadı. Sayfaları kontrol edin veya yerel okumayı kapatın.');
             govde.okuma = 'yerel';
           }
@@ -1748,12 +1752,11 @@ window.EczamEklenti = (M) => {
           const anahtar = Array.from(baytlar, (bayt) => bayt.toString(16).padStart(2, '0')).join('');
           gonderim = { govde, anahtar, yerel };
         }
-        if (!gecerliTaslak() || !b.isConnected) return;
+        if (!gecerliTaslak()) return;
         taslak.sonGonderim = gonderim;
-        b.textContent = 'Gönderiliyor…';
-        gonderimDurumu('Fatura sayfaları yükleniyor…', true);
         const kontrol = new AbortController();
         taslak.gonderim = kontrol;
+        gonderimDurumu('Fatura sayfaları yükleniyor…', true);
         const res = await window.FaturaGonderim.gonder(gonderim.govde, gonderim.anahtar, {
           signal: kontrol.signal,
           ilerleme: (yuzde) => gonderimDurumu('Fatura sayfaları yükleniyor…', true, yuzde),
@@ -1789,10 +1792,10 @@ window.EczamEklenti = (M) => {
         taslak.gonderiliyor = false;
         gonderimDurumu(null);
         if (gecerliTaslak()) {
-          if (gonderildi || !b.isConnected) {
+          if (gonderildi) {
             if ($('#ft-gonder')) faturaTaraEkrani();
           } else {
-            sayfalarCiz();
+            taslagiYenile();
           }
         }
       }
