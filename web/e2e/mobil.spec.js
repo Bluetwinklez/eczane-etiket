@@ -1,6 +1,26 @@
 const { Buffer } = require('node:buffer');
 const { test, expect, girisYap } = require('./yardimcilar');
 
+test('Fatura Tara yeniden açıldığında eski ekran liste sorgusu başlatmaz', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.clock.install();
+  let sorgu = 0;
+  await page.route('**/api/faturalar?limit=10', async (route) => {
+    sorgu++;
+    await route.fulfill({ json: [{ id: 1, fatura_no: 'BEKLEYEN-E2E', durum: sorgu < 3 ? 'okunuyor' : 'okundu', kalem_sayisi: 0 }] });
+  });
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await expect(page.locator('#ft-son')).toContainText('BEKLEYEN-E2E');
+  await page.evaluate(() => { globalThis.location.hash = '#/hizli-satis'; });
+  await expect(page.locator('#ua-ara')).toBeVisible();
+  await page.evaluate(() => { globalThis.location.hash = '#/fatura-tara'; });
+  await expect(page.locator('#ft-son')).toContainText('BEKLEYEN-E2E');
+  expect(sorgu).toBe(2);
+  await page.clock.fastForward(4100);
+  await expect(page.locator('#ft-son')).toContainText('Okundu');
+  expect(sorgu).toBe(3);
+});
+
 test('Mobil Fatura Tara, fotoğrafın kalite uyarısını doğru sayfayla birlikte taşır', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
