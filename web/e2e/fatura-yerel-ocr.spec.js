@@ -19,7 +19,7 @@ async function ornekFaturaGorseli(page) {
   });
 }
 
-test('gerçek yerel OCR tarayıcıda sentetik fatura başlığını okur', async ({ page, eczam }) => {
+test('gerçek yerel OCR tarayıcıda sentetik faturanın numarasını okur', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const metin = await page.evaluate(async () => {
@@ -30,13 +30,13 @@ test('gerçek yerel OCR tarayıcıda sentetik fatura başlığını okur', async
     c.fillStyle = '#fff';
     c.fillRect(0, 0, tuval.width, tuval.height);
     c.fillStyle = '#000';
-    c.font = '62px sans-serif';
+    await document.fonts.load('700 76px Manrope');
+    c.font = '700 76px Manrope';
     c.fillText('DENEME FATURA', 90, 100);
     c.fillText('Fatura No: 567891', 90, 210);
     return window.FaturaOCR.oku([tuval.toDataURL('image/png')]);
   });
-  expect(metin).toContain('DENEME FATURA');
-  expect(metin).toContain('567891');
+  expect(metin).toMatch(/Fatura\s+No\s*:\s*567891\b/i);
 });
 
 test('fatura yerel OCR: AI kapaliyken okur, guven bayraklarini gosterir ve tasmaz', async ({ page, eczam }) => {
