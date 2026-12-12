@@ -10,6 +10,13 @@ const { sadelestir } = require('../ilacBilgi');
 const router = express.Router();
 const TARIH = require('../zaman').GUN_DENETIMI;
 const { EN_BUYUK_ADET } = require('../sabitler').URUN_SINIRLARI;
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const pozitifTamSayi = (v) => {
+  if (typeof v !== 'number' && typeof v !== 'string') return null;
+  if (typeof v === 'string' && !v.trim()) return null;
+  const n = Number(v);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+};
 
 function yuvarla(n) {
   return Math.round(n * 100) / 100;
@@ -116,16 +123,19 @@ function fiyatOnerileri(hazir) {
 
 // Onerilen satis fiyatlarini uygula (fiyat gecmisine yazilir)
 router.post('/satis-fiyatlari', (req, res) => {
-  const liste = Array.isArray(req.body && req.body.fiyatlar) ? req.body.fiyatlar : [];
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const liste = Array.isArray(req.body.fiyatlar) ? req.body.fiyatlar : [];
   if (!liste.length) return res.status(400).json({ error: 'Güncellenecek fiyat yok' });
   const bul = db.prepare('SELECT id, satis_fiyati FROM ilaclar WHERE id = ?');
   const guncelle = db.prepare('UPDATE ilaclar SET satis_fiyati = ? WHERE id = ?');
   const gecmis = db.prepare('INSERT INTO fiyat_gecmisi (ilac_id, eski_fiyat, yeni_fiyat) VALUES (?, ?, ?)');
   for (const f of liste) {
-    if (!f || typeof f !== 'object') return res.status(400).json({ error: 'Satış fiyatı geçersiz' });
+    if (!duzNesneMi(f)) return res.status(400).json({ error: 'Satış fiyatı geçersiz' });
+    const ilacId = pozitifTamSayi(f.ilac_id);
+    if (!ilacId) return res.status(400).json({ error: 'Ürün geçersiz' });
     const fiyat = Number(f.satis_fiyati);
-    if (!bul.get(Number(f.ilac_id))) return res.status(404).json({ error: `Ürün bulunamadı: ${f.ilac_id}` });
-    if (!Number.isFinite(fiyat) || fiyat <= 0) return res.status(400).json({ error: 'Satış fiyatı geçersiz' });
+    if (!bul.get(ilacId)) return res.status(404).json({ error: `Ürün bulunamadı: ${ilacId}` });
+    if (!Number.isFinite(fiyat) || fiyat <= 0 || fiyat > 1e7) return res.status(400).json({ error: 'Satış fiyatı geçersiz' });
   }
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -223,20 +233,27 @@ router.get('/:id', (req, res) => {
 });
 
 router.post('/', (req, res) => {
-  const { tedarikci_id, fatura_no, fatura_tarihi } = req.body;
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const { fatura_no, fatura_tarihi } = req.body;
   const metinMi = (v) => v == null || typeof v === 'string' || typeof v === 'number';
   if (!metinMi(fatura_no) || (fatura_tarihi != null && typeof fatura_tarihi !== 'string')) return res.status(400).json({ error: 'Fatura bilgisi geçersiz' });
-  const faturaId = req.body.fatura_id ? Number(req.body.fatura_id) : null;
+  if (req.body.fiyat_farki_notu != null && typeof req.body.fiyat_farki_notu !== 'string') return res.status(400).json({ error: 'Fiyat farkı notu geçersiz' });
+  const tedarikci_id = req.body.tedarikci_id == null || req.body.tedarikci_id === '' ? null : pozitifTamSayi(req.body.tedarikci_id);
+  if (req.body.tedarikci_id != null && req.body.tedarikci_id !== '' && !tedarikci_id) return res.status(400).json({ error: 'Tedarikçi geçersiz' });
+  const faturaId = req.body.fatura_id == null || req.body.fatura_id === '' ? null : pozitifTamSayi(req.body.fatura_id);
+  if (req.body.fatura_id != null && req.body.fatura_id !== '' && !faturaId) return res.status(400).json({ error: 'Fatura geçersiz' });
+  const siparisGirdisi = req.body.siparis_id == null || req.body.siparis_id === '' ? null : pozitifTamSayi(req.body.siparis_id);
+  if (req.body.siparis_id != null && req.body.siparis_id !== '' && !siparisGirdisi) return res.status(400).json({ error: 'Sipariş geçersiz' });
   const alisGuncelle = req.body.alis_fiyati_guncelle !== false;
   const subeId = req.user.sube_id;
   const fatura = faturaId ? db.prepare('SELECT * FROM faturalar WHERE id = ?').get(faturaId) : null;
-  if (req.body.fatura_id && (!subeErisimi(req, fatura) || fatura.sube_id !== subeId)) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  if (faturaId && (!subeErisimi(req, fatura) || fatura.sube_id !== subeId)) return res.status(404).json({ error: 'Fatura bulunamadı' });
   if (fatura?.mal_kabul_id) return res.status(409).json({ error: `Bu fatura zaten mal kabul #${fatura.mal_kabul_id} ile stoğa alındı` });
   // Iade faturasi stoga ve tedarikci borcuna eklenmez (stok ve borc yanlis artar)
   if (fatura?.belge_tipi === 'iade') return res.status(409).json({ error: 'Bu bir iade faturası; stoğa alınmaz. Ürünleri depoya geri gönderdiyseniz "Depoya İade" ekranından işleyin.', kod: 'iade_faturasi' });
   if (fatura?.belge_tipi === 'fiyat_farki') return res.status(409).json({ error: 'Bu bir fiyat farkı faturası; mal gelmediği için stoğa alınmaz. Borcu Tedarikçiler ekranında fatura olarak işleyin.', kod: 'fiyat_farki_faturasi' });
 
-  const siparisId = req.body.siparis_id || fatura?.siparis_id;
+  const siparisId = siparisGirdisi || fatura?.siparis_id;
   const siparis = siparisId ? db.prepare('SELECT * FROM siparisler WHERE id = ?').get(siparisId) : null;
   if (siparisId && (!subeErisimi(req, siparis) || siparis.sube_id !== subeId)) return res.status(404).json({ error: 'Sipariş bulunamadı' });
   if (siparis && !['beklemede', 'gonderildi', 'kismi_teslim'].includes(siparis.durum)) {
@@ -264,12 +281,14 @@ router.post('/', (req, res) => {
   const hazir = [];
   const seriler = new Set();
   for (const k of kalemler) {
-    if (!k || typeof k !== 'object') return res.status(400).json({ error: 'Geçersiz kalem' });
+    if (!duzNesneMi(k)) return res.status(400).json({ error: 'Geçersiz kalem' });
+    const ilacId = pozitifTamSayi(k.ilac_id);
+    if (!ilacId) return res.status(400).json({ error: 'Ürün geçersiz' });
     if ((k.skt != null && typeof k.skt !== 'string') || !(k.parti_no == null || typeof k.parti_no === 'string' || typeof k.parti_no === 'number') || String(k.parti_no ?? '').length > 100) {
       return res.status(400).json({ error: 'Parti no ya da SKT geçersiz' });
     }
-    const ilac = db.prepare('SELECT id, ad, barkod, alis_fiyati, satis_fiyati FROM ilaclar WHERE id = ?').get(Number(k.ilac_id));
-    if (!ilac) return res.status(404).json({ error: `Ürün bulunamadı: ${k.ilac_id}` });
+    const ilac = db.prepare('SELECT id, ad, barkod, alis_fiyati, satis_fiyati FROM ilaclar WHERE id = ?').get(ilacId);
+    if (!ilac) return res.status(404).json({ error: `Ürün bulunamadı: ${ilacId}` });
     const adet = Number(k.adet);
     const mf = Number(k.mf || 0);
     const alis = Number(k.alis_fiyati);

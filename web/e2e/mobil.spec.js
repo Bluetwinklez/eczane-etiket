@@ -261,6 +261,42 @@ test('mobilde fatura kalemleri ve kontrol uyarıları ayrı kartlarda incelenir'
   await expect(ac).toBeFocused();
 });
 
+test('mobilde fatura kalemi karttan duzenlenip kaydedilir ve kontrol uyarisi kalkar', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const urun = db.prepare("SELECT id, ad, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+  const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', {
+    data: { fatura_no: 'DUZEN-E2E', tedarikci_ad: 'Deneme Depo' }
+  });
+  expect(yanit.status()).toBe(201);
+  const { id } = await yanit.json();
+  db.prepare(`INSERT INTO fatura_kalemleri
+    (fatura_id, sira, urun_adi, barkod, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar, ilac_id)
+    VALUES (?, 1, ?, NULL, 2, 0, 50, 10, 8, 80, NULL)`).run(id, urun.ad);
+
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await page.getByRole('button', { name: /DUZEN-E2E kalemlerini incele/ }).click();
+  const pencere = page.getByRole('dialog', { name: /DUZEN-E2E fatura kalemleri/ });
+  await expect(pencere).toBeVisible();
+  await expect(pencere.getByText('Kontrol gerekli')).toBeVisible();
+
+  // Karttaki Duzenle dugmesi ile formu ac, barkod ve tutari duzelt, kaydet
+  await pencere.getByRole('button', { name: 'Düzenle' }).click();
+  await pencere.getByLabel('Barkod').fill(urun.barkod);
+  await pencere.getByLabel('Tutar', { exact: true }).fill('100');
+  await pencere.getByLabel('KDV tutarı').fill('10');
+  await pencere.getByRole('button', { name: 'Kaydet' }).click();
+
+  await expect(pencere.getByText(urun.barkod)).toBeVisible();
+  await expect(pencere.getByText('100,00')).toBeVisible();
+  await expect(pencere.getByText('Barkod eksik veya geçersiz uzunlukta')).toHaveCount(0);
+  const guncel = db.prepare('SELECT barkod, tutar, kdv_tutari FROM fatura_kalemleri WHERE fatura_id = ? AND sira = 1').get(id);
+  expect(guncel.barkod).toBe(urun.barkod);
+  expect(guncel.tutar).toBe(100);
+  expect(guncel.kdv_tutari).toBe(10);
+  expect(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test('iPhone görünümünde PDF fatura eklenir; listede küçük resim, dokununca görüntüleyici açılır', async ({ page, eczam }) => {
   const PDFDocument = require('pdfkit');
   const pdf = await new Promise((coz) => {
