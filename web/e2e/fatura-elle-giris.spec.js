@@ -115,3 +115,21 @@ test('fatura: elle giriste barkod, ada gore urun, otomatik tutar/KDV ve toplamla
   expect(eczam.veritabani.prepare('SELECT tedarikci_vkn, toplam FROM faturalar WHERE id = ?').get(id)).toEqual({ tedarikci_vkn: '4560012345', toplam: 224.4 });
   expect(hatalar).toEqual([]);
 });
+
+test('fatura onay listesi bir kuruş farkı bilgi olarak gösterir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', {
+    data: { tedarikci_ad: 'Deneme Depo', fatura_no: 'KURUS-E2E-ONAY', toplam: 20.01 }
+  });
+  expect(yanit.status()).toBe(201);
+  const { id } = await yanit.json();
+  eczam.veritabani.prepare(`INSERT INTO fatura_kalemleri
+    (fatura_id, sira, urun_adi, miktar, birim_fiyat, tutar, kdv_orani, kdv_tutari)
+    VALUES (?, 1, 'Deneme ürün', 1, 20, 20, 0, 0)`).run(id);
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  const kontrol = page.locator('#fa-kontrol');
+  await expect(kontrol.getByText('Tutar farkı yuvarlama payı içinde.')).toBeVisible();
+  await expect(kontrol.getByText(/Genel toplam:.*fark -0\.01/)).toBeVisible();
+  await expect(kontrol.locator('[data-kontrol="toplam"]')).toHaveCount(0);
+});

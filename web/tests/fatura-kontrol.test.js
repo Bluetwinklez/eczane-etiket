@@ -101,6 +101,18 @@ test('sorunsuz fatura: butun maddeler temiz, isaretsiz onaylanir ve onaylayan ka
   assert.deepEqual(f.onay_kontrol.isaretlenen, []);
 });
 
+test('onay kontrolü bir kuruş farkı gösterir, mevcut yuvarlama payında onayı engellemez', async () => {
+  const id = await elleFatura({ tedarikci_ad: 'Deneme Depo', fatura_no: 'KURUS-ONAY', kdv_haric: 141, kdv: 14.1, toplam: 155.11 }, [
+    { urun_adi: 'PAROL 500 MG', barkod: parol.barkod, miktar: 10, birim_fiyat: 14.1, kdv_orani: 10, kdv_tutari: 14.1, tutar: 141 }
+  ]);
+  const liste = await eczaci.get(`/api/faturalar/${id}/kontrol`);
+  assert.equal(liste.status, 200);
+  const toplam = madde(liste.data, 'toplam');
+  assert.equal(toplam.sorun, false);
+  assert.match(toplam.detay.join(' '), /Genel toplam:.*fark -0\.01/);
+  assert.equal((await eczaci.put(`/api/faturalar/${id}`, { onayla: true })).status, 200);
+});
+
 test('sorunlu fatura: her sorun listede cikar; isaretlenmeden onaylanmaz', async () => {
   await elleFatura({ tedarikci_ad: 'Hata Deposu', tedarikci_vkn: '5555555555', fatura_no: 'HD-77', tarih: '2026-12-01', kdv_haric: 10, kdv: 1, toplam: 11 }, [
     { urun_adi: 'ESKI SATIR', miktar: 1, birim_fiyat: 10, kdv_orani: 10, kdv_tutari: 1, tutar: 10 }
