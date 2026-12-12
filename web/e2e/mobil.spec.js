@@ -1103,3 +1103,163 @@ test('iPhone Fatura Tara fotoğraf döndürülürken başka ekrana gidip dönül
   await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
   expect(hatalar).toEqual([]);
 });
+
+test('Hızlı Satış barkod kamerası geç açılırsa veya ekran değişirse kapatılır, eski okuma/sorgu sepete eklenmez ve aktif tekilleştirme korunur', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  const urun = eczam.veritabani
+    .prepare("SELECT id, ad, barkod FROM ilaclar WHERE barkod IS NOT NULL AND TRIM(barkod) != '' ORDER BY CASE WHEN ad LIKE 'Parol%' THEN 0 ELSE 1 END, id LIMIT 1")
+    .get();
+  expect(urun).toBeTruthy();
+  const bilinmeyenBarkod = '8690000000000';
+
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/hizli-satis');
+  await expect(page.locator('#ua-kamera')).toBeVisible();
+
+  await page.evaluate(() => {
+    globalThis.__uaKameraKayitlari = [];
+    Object.defineProperty(globalThis.navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: async () => ({ getVideoTracks: () => [] }) }
+    });
+    const DecodeHintType = globalThis.ZXing?.DecodeHintType || { POSSIBLE_FORMATS: 2, TRY_HARDER: 3 };
+    const BarcodeFormat = globalThis.ZXing?.BarcodeFormat || { EAN_13: 7, EAN_8: 6, CODE_128: 4, QR_CODE: 11, DATA_MATRIX: 5 };
+    class SahteOkuyucu {
+      constructor() {
+        this._kayit = null;
+      }
+      decodeFromConstraints(_kisitlar, _video, geriCagirim) {
+        const kayit = { geriCagirim, resetSayisi: 0, coz: null };
+        this._kayit = kayit;
+        globalThis.__uaKameraKayitlari.push(kayit);
+        return new Promise((coz) => {
+          kayit.coz = coz;
+        });
+      }
+      reset() {
+        if (this._kayit) this._kayit.resetSayisi += 1;
+      }
+    }
+    globalThis.ZXing = { DecodeHintType, BarcodeFormat, BrowserMultiFormatReader: SahteOkuyucu };
+  });
+
+  let barkodIstekSayisi = 0;
+  let sorgulariBeklet = false;
+  const bekleyenSorgular = [];
+  await page.route('**/api/**', async (route) => {
+    const req = route.request();
+    const url = req.url();
+    const govde = req.postData() || '';
+    const eslesti = [urun.barkod, bilinmeyenBarkod].some((kod) => url.includes(kod) || govde.includes(kod));
+    if (!eslesti) return route.continue();
+    barkodIstekSayisi += 1;
+    if (!sorgulariBeklet) return route.continue();
+    await new Promise((coz) => bekleyenSorgular.push(coz));
+    await route.continue();
+  });
+
+  const kamBtn = page.locator('#ua-kamera');
+  const kamKutu = page.locator('#ua-kutu');
+  const sepet = page.locator('#hs-sepet');
+
+  // 1) Açılış beklerken ikinci tıklama kamerayı kapatır, mükerrer açmaz; geç açılan oturum hemen durdurulur
+  await kamBtn.click();
+  await expect.poll(() => page.evaluate(() => globalThis.__uaKameraKayitlari.length)).toBe(1);
+  await expect(kamKutu).toHaveJSProperty('hidden', false);
+
+  await kamBtn.click();
+  await expect(kamKutu).toBeHidden();
+  expect(await page.evaluate(() => globalThis.__uaKameraKayitlari.length)).toBe(1);
+
+  await page.evaluate((kod) => {
+    const kayit = globalThis.__uaKameraKayitlari[0];
+    kayit.coz();
+    kayit.geriCagirim({ getText: () => kod });
+  }, urun.barkod);
+  await expect.poll(() => page.evaluate(() => globalThis.__uaKameraKayitlari[0].resetSayisi)).toBe(1);
+  await page.evaluate(() => new Promise((coz) => globalThis.setTimeout(coz, 0)));
+  expect(barkodIstekSayisi).toBe(0);
+  await expect(sepet).toContainText('Sepet boş');
+
+  // 2) Açılış beklerken ekran değişip dönülünce geç açılan oturum durdurulur ve eski callback yok sayılır
+  await kamBtn.click();
+  await expect.poll(() => page.evaluate(() => globalThis.__uaKameraKayitlari.length)).toBe(2);
+  await page.evaluate(() => { globalThis.location.hash = '#/ozet'; });
+  await expect(page.locator('#ua-ara')).toHaveCount(0);
+  await page.evaluate(() => { globalThis.location.hash = '#/hizli-satis'; });
+  await expect(page.locator('#ua-ara')).toBeVisible();
+
+  await page.evaluate((kod) => {
+    const kayit = globalThis.__uaKameraKayitlari[1];
+    kayit.geriCagirim({ getText: () => kod });
+    kayit.coz();
+  }, urun.barkod);
+  await expect.poll(() => page.evaluate(() => globalThis.__uaKameraKayitlari[1].resetSayisi)).toBeGreaterThanOrEqual(1);
+  await page.evaluate(() => new Promise((coz) => globalThis.setTimeout(coz, 0)));
+  expect(barkodIstekSayisi).toBe(0);
+  await expect(sepet).toContainText('Sepet boş');
+
+  // 3) Bekleyen barkod sorguları ekran değişip dönüldükten sonra çözülse de seçime veya uyarıya dönüşmez
+  sorgulariBeklet = true;
+  await kamBtn.click();
+  await expect.poll(() => page.evaluate(() => globalThis.__uaKameraKayitlari.length)).toBe(3);
+  await page.evaluate(({ ilk, ikinci }) => {
+    const kayit = globalThis.__uaKameraKayitlari[2];
+    kayit.coz();
+    kayit.geriCagirim({ getText: () => ilk });
+    kayit.geriCagirim({ getText: () => ikinci });
+  }, { ilk: urun.barkod, ikinci: bilinmeyenBarkod });
+  await expect.poll(() => bekleyenSorgular.length).toBe(2);
+
+  await page.evaluate(() => { globalThis.location.hash = '#/ozet'; });
+  await expect(page.locator('#ua-ara')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => globalThis.__uaKameraKayitlari[2].resetSayisi)).toBe(1);
+  await page.evaluate(() => { globalThis.location.hash = '#/hizli-satis'; });
+  await expect(page.locator('#ua-ara')).toBeVisible();
+
+  sorgulariBeklet = false;
+  const yanitlar = [
+    page.waitForResponse((r) => r.url().includes(urun.barkod) || (r.request().postData() || '').includes(urun.barkod)),
+    page.waitForResponse((r) => r.url().includes(bilinmeyenBarkod) || (r.request().postData() || '').includes(bilinmeyenBarkod))
+  ];
+  while (bekleyenSorgular.length) bekleyenSorgular.shift()();
+  await Promise.all(yanitlar);
+  await page.evaluate(() => new Promise((coz) => globalThis.setTimeout(coz, 0)));
+  await expect(sepet).toContainText('Sepet boş');
+  await expect(page.getByText('Ürün bulunamadı')).toHaveCount(0);
+  await expect(page.getByText(`${urun.ad} eklendi`)).toHaveCount(0);
+
+  // 4) Aktif tarama ve aynı barkodun 2.5 sn tekilleştirme davranışı korunur
+  await kamBtn.click();
+  await expect.poll(() => page.evaluate(() => globalThis.__uaKameraKayitlari.length)).toBe(4);
+  await page.evaluate(() => globalThis.__uaKameraKayitlari[3].coz());
+  const istekOnce = barkodIstekSayisi;
+
+  await page.evaluate((kod) => globalThis.__uaKameraKayitlari[3].geriCagirim({ getText: () => kod }), urun.barkod);
+  const sepetAdet = page.locator('#hs-sepet .satir', { hasText: urun.ad }).locator('b');
+  await expect(sepetAdet).toHaveText('1');
+  expect(barkodIstekSayisi).toBe(istekOnce + 1);
+  await expect(kamKutu).toHaveJSProperty('hidden', false);
+  expect(await page.evaluate(() => globalThis.__uaKameraKayitlari[3].resetSayisi)).toBe(0);
+
+  // 2.5 sn içinde aynı barkod yeniden okunursa eklenmez
+  await page.evaluate((kod) => globalThis.__uaKameraKayitlari[3].geriCagirim({ getText: () => kod }), urun.barkod);
+  await page.evaluate(() => new Promise((coz) => globalThis.setTimeout(coz, 0)));
+  expect(barkodIstekSayisi).toBe(istekOnce + 1);
+  await expect(sepetAdet).toHaveText('1');
+
+  // 2.5 sn geçtikten sonra aynı barkod tekrar sepete eklenir
+  await page.evaluate(() => {
+    const ozgunNow = globalThis.Date.now;
+    globalThis.Date.now = () => ozgunNow() + 2600;
+  });
+  await page.evaluate((kod) => globalThis.__uaKameraKayitlari[3].geriCagirim({ getText: () => kod }), urun.barkod);
+  await expect(sepetAdet).toHaveText('2');
+  expect(barkodIstekSayisi).toBe(istekOnce + 2);
+
+  await kamBtn.click();
+  await expect(kamKutu).toBeHidden();
+  await expect.poll(() => page.evaluate(() => globalThis.__uaKameraKayitlari[3].resetSayisi)).toBe(1);
+  expect(hatalar).toEqual([]);
+});
