@@ -36,8 +36,25 @@ def _kayit(hasta, ilac, talimat="Günde 2x1 tok karnına yutulacak"):
 
 
 def test_pencere_kucuk_acilmaz_ve_onizleme_sutunu_dar_kalmaz(app):
-    assert app.minsize() == (ui_extras.MIN_WIDTH, ui_extras.MIN_HEIGHT)
-    assert app.winfo_width() >= ui_extras.MIN_WIDTH
+    ekran_genisligi = app.winfo_screenwidth()
+    ekran_yuksekligi = app.winfo_screenheight()
+    en_az_genislik = min(ui_extras.MIN_WIDTH, ekran_genisligi)
+    en_az_yukseklik = min(ui_extras.MIN_HEIGHT, ekran_yuksekligi)
+    assert app.minsize() == (en_az_genislik, en_az_yukseklik)
+    # Büyütülmüş pencerenin genişliğini işletim sisteminin çalışma alanı belirler.
+    buyutulmus = app._is_maximized()
+    onceki_geometri = app.geometry()
+    try:
+        app._set_maximized(False)
+        app.geometry(ui_extras.initial_geometry(ekran_genisligi, ekran_yuksekligi))
+        app.update()
+        assert en_az_genislik <= app.winfo_width() <= ekran_genisligi
+    finally:
+        if buyutulmus:
+            app._set_maximized(True)
+        else:
+            app.geometry(onceki_geometri)
+        app.update()
     sag = app.history_tree.master.master.winfo_width()
     assert 298 <= sag <= RIGHT_PANEL_WIDTH + 2, "sağ sütun pencereye göre 300-400 arası sabit genişlikte"
     assert app.print_btn.winfo_ismapped(), "Yazdır düğmesi her zaman görünür"

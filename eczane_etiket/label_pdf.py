@@ -18,8 +18,10 @@ import os
 import platform
 import re
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from functools import cache
+from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 from .metin import tr_fold, tr_upper
@@ -584,6 +586,18 @@ def build_label_pdf(profile: dict, entries: list, output_path: str) -> str:
     return output_path
 
 
+def export_label_pdf(profile: dict, entries: list, output_path: str | os.PathLike) -> None:
+    """Mevcut dosyayı ancak yeni PDF tamamlandıktan sonra değiştirir."""
+    path = Path(output_path)
+    with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".pdf", delete=False) as temporary:
+        staging_path = Path(temporary.name)
+    try:
+        build_label_pdf(profile, entries, str(staging_path))
+        staging_path.replace(path)
+    finally:
+        staging_path.unlink(missing_ok=True)
+
+
 def _build_thermal_pdf(profile: dict, entries: list, output_path: str, size_mm: tuple) -> None:
     from reportlab.pdfgen import canvas
 
@@ -678,7 +692,7 @@ def print_pdf(path: str, printer_name: Optional[str] = None) -> tuple:
                 import ctypes
                 ret = ctypes.windll.shell32.ShellExecuteW(None, "printto", path, f'"{printer_name}"', None, 0)
                 if ret <= 32:
-                    os.startfile(path, "print")  # type: ignore[attr-defined]
+                    return False, f"Seçili yazıcıya ('{printer_name}') gönderilemedi (hata kodu: {ret})."
             else:
                 os.startfile(path, "print")  # type: ignore[attr-defined]
         elif system == "Darwin":

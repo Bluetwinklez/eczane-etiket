@@ -177,14 +177,18 @@ def _settings_path():
 
 
 def valid_geometry(value, screen_w: int = 0, screen_h: int = 0) -> bool:
-    """Kayıtlı pencere konumu kullanılabilir mi (çok küçük ya da ekran dışı değil)?"""
+    """Kayıtlı pencere konumu kullanılabilir mi (çok küçük, ekrandan büyük ya da ekran dışı değil)?"""
     match = _GEOMETRY_RE.match(str(value or ""))
     if not match:
         return False
     width, height, x, y = int(match.group(1)), int(match.group(2)), int(match.group(3)), int(match.group(4))
     if width < 640 or height < 480:
         return False
-    if screen_w and screen_h:
+    if screen_w and screen_w > 0 and width > screen_w:
+        return False
+    if screen_h and screen_h > 0 and height > screen_h:
+        return False
+    if screen_w and screen_h and screen_w > 0 and screen_h > 0:
         # Pencerenin en az bir köşesi ekranda kalmalı (ikinci ekran çıkarılmış olabilir)
         if x > screen_w - 100 or y > screen_h - 100 or x + width < 100 or y < -50:
             return False
@@ -223,12 +227,22 @@ def save_ui_settings(**changes) -> dict:
     return settings
 
 
+def minimum_geometry_size(screen_w: int = 0, screen_h: int = 0) -> tuple:
+    """Ekrana sığabilen minimum pencere boyutu (genişlik, yükseklik)."""
+    min_w = min(MIN_WIDTH, int(screen_w)) if screen_w and int(screen_w) > 0 else MIN_WIDTH
+    min_h = min(MIN_HEIGHT, int(screen_h)) if screen_h and int(screen_h) > 0 else MIN_HEIGHT
+    return min_w, min_h
+
+
 def initial_geometry(screen_w: int, screen_h: int) -> str:
     """İlk açılış için ekrana göre ortalanmış pencere boyutu."""
-    width = max(MIN_WIDTH, min(1500, int(screen_w * 0.92)))
-    height = max(MIN_HEIGHT, min(950, int(screen_h * 0.88)))
-    width = min(width, screen_w) if screen_w >= 800 else width
-    height = min(height, screen_h) if screen_h >= 600 else height
+    min_w, min_h = minimum_geometry_size(screen_w, screen_h)
+    width = max(min_w, min(1500, int(screen_w * 0.92)))
+    height = max(min_h, min(950, int(screen_h * 0.88)))
+    if screen_w > 0:
+        width = min(width, screen_w)
+    if screen_h > 0:
+        height = min(height, screen_h)
     x = max(0, (screen_w - width) // 2)
     y = max(0, (screen_h - height) // 3)
     return f"{width}x{height}+{x}+{y}"
