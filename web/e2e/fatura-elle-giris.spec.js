@@ -5,6 +5,21 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test, expect, girisYap } = require('./yardimcilar');
 
+test('tedarikçi bilgisi yoksa mükerrer denetimi açıklanır ve onay kutusu istenmez', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', { data: { fatura_no: 'DENEME-TEDARIKCI' } });
+  expect(yanit.status()).toBe(201);
+  const { id } = await yanit.json();
+  eczam.veritabani.prepare(`INSERT INTO fatura_kalemleri
+    (fatura_id, sira, urun_adi, miktar, birim_fiyat, tutar, kdv_orani, kdv_tutari)
+    VALUES (?, 1, 'Deneme ürün', 1, 20, 20, 0, 0)`).run(id);
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  const kontrol = page.locator('#fa-kontrol');
+  await expect(kontrol.getByText('Tedarikçi bilgisi boş; aynı fatura numarası denetlenemedi.')).toBeVisible();
+  await expect(kontrol.locator('[data-kontrol="mukerrer"]')).toHaveCount(0);
+});
+
 test('fatura satırında aynı şubenin son alış maliyetine göre fiyat artışı görünür', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   const db = eczam.veritabani;

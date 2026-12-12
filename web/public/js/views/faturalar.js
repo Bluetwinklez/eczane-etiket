@@ -664,6 +664,7 @@
   // Sorunsuz maddeler isaretli gelir; sorunlu her madde eczaci isaretlemeden "Kaydet ve onayla" acilmaz (sunucu da denetler).
   function kontrolKartiHtml(maddeler, kilitli) {
     const madde = (m) => {
+      if (m.bilgi) return `<li class="form-ipucu" style="list-style:none;margin:6px 0">ℹ️ ${UI.esc(m.bilgi)}</li>`;
       const satirlar =
         m.kod === 'katalog' && m.satirlar && m.satirlar.length && !kilitli
           ? `<ul style="margin:4px 0 0;padding-left:18px">${m.satirlar
