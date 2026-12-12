@@ -181,3 +181,234 @@ test('parola korumalı PDF seçildiğinde uyarı gösterir ve fatura kaydı ekle
   const sonrakiSayi = eczam.veritabani.prepare('SELECT COUNT(*) AS sayi FROM faturalar').get().sayi;
   expect(sonrakiSayi).toBe(oncekiSayi);
 });
+
+async function gecikmeliSentetikOcrKur(page) {
+  await page.evaluate(() => {
+    window.__ocrIsler = [];
+    window.FaturaOCR = {
+      oku: (sayfalar, ilerleme) =>
+        new Promise((resolve, reject) => {
+          window.__ocrIsler.push({ sayfalar, ilerleme, resolve, reject });
+        })
+    };
+  });
+}
+
+function sentetikOcrMetni(faturaNo) {
+  return [
+    'ANADOLU ECZA DEPOSU A.S.',
+    'VKN: 1234567890',
+    `Fatura No: ${faturaNo}`,
+    'Fatura Tarihi: 08.12.2026',
+    '1 DENEME URUN A 8699999999991 5 KUTU 20,00 %0 %10 10,00 100,00',
+    'Mal Hizmet Toplam Tutarı: 100,00 TL',
+    'Hesaplanan KDV: 10,00 TL',
+    'Ödenecek Tutar: 110,00 TL'
+  ].join('\n');
+}
+
+test('gecikmeli yerel OCR sırasında başka faturaya geçilince eski iş yeni faturayı çizmez', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+
+  const oncekiAnahtar = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+
+  try {
+    await girisYap(page.request, eczam);
+    const sayfalar = await ornekFaturaGorseli(page);
+
+    const ekleA = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+    const ekleB = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+    expect(ekleA.status()).toBe(201);
+    expect(ekleB.status()).toBe(201);
+    const faturaA = await ekleA.json();
+    const faturaB = await ekleB.json();
+
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto(eczam.base + '/#faturalar');
+    await gecikmeliSentetikOcrKur(page);
+
+    await page.locator(`#fa-liste-kart tbody tr[data-id="${faturaA.id}"]`).click();
+    await page.locator('#fa-yerel-oku').click();
+    await page.waitForFunction(() => window.__ocrIsler.length === 1);
+    await expect(page.locator('#fa-ocr-durum')).toBeVisible();
+    await expect(page.locator('#fa-yerel-oku')).toBeDisabled();
+
+    await page.locator('#fa-geri').click();
+    await page.locator(`#fa-liste-kart tbody tr[data-id="${faturaB.id}"]`).click();
+
+    const notAlani = page.locator('#fa-form input[name="notlar"]');
+    await notAlani.fill('IKINCI FATURA TASLAK');
+    await expect(page.locator('#fa-ocr-durum')).toBeHidden();
+    await expect(page.locator('#fa-yerel-oku')).toBeEnabled();
+
+    const yanitBekle = page.waitForResponse(
+      (res) => res.url().includes(`/api/faturalar/${faturaA.id}/yerel-oku`) && res.status() === 200
+    );
+    await page.evaluate((metin) => {
+      const is = window.__ocrIsler[0];
+      is.ilerleme('Eski iş ilerleme mesajı');
+      is.resolve(metin);
+    }, sentetikOcrMetni('YRL2026000000201'));
+    await yanitBekle;
+    await page.evaluate(() => new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r))));
+
+    await expect
+      .poll(() => eczam.veritabani.prepare('SELECT okuyan, fatura_no FROM faturalar WHERE id = ?').get(faturaA.id))
+      .toEqual({ okuyan: 'yerel-ocr', fatura_no: 'YRL2026000000201' });
+
+    await expect(notAlani).toHaveValue('IKINCI FATURA TASLAK');
+    await expect(page.locator('#fa-form input[name="fatura_no"]')).toHaveValue('');
+    await expect(page.locator('#fa-ocr-durum')).toBeHidden();
+    await expect(page.locator('#fa-yerel-oku')).toBeEnabled();
+    expect(eczam.veritabani.prepare('SELECT okuyan FROM faturalar WHERE id = ?').get(faturaB.id).okuyan).toBeNull();
+    expect(hatalar).toEqual([]);
+  } finally {
+    if (oncekiAnahtar === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = oncekiAnahtar;
+  }
+});
+
+test('gecikmeli yerel OCR sırasında başka bölüme geçilince eski iş yeni ekranı bozmaz', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+
+  const oncekiAnahtar = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+
+  try {
+    await girisYap(page.request, eczam);
+    const sayfalar = await ornekFaturaGorseli(page);
+
+    const ekleA = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+    const ekleB = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+    expect(ekleA.status()).toBe(201);
+    expect(ekleB.status()).toBe(201);
+    const faturaA = await ekleA.json();
+    const faturaB = await ekleB.json();
+
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto(eczam.base + '/#faturalar');
+    await gecikmeliSentetikOcrKur(page);
+
+    // 1) Fatura ayrintisindan liste -> Depo karsilastirma sekmesine gecis
+    await page.locator(`#fa-liste-kart tbody tr[data-id="${faturaA.id}"]`).click();
+    await page.locator('#fa-yerel-oku').click();
+    await page.waitForFunction(() => window.__ocrIsler.length === 1);
+
+    await page.locator('#fa-geri').click();
+    await page.locator('button[data-fa-sekme="depo"]').click();
+    await expect(page.locator('#dk-bas')).toBeVisible();
+
+    const yanitA = page.waitForResponse(
+      (res) => res.url().includes(`/api/faturalar/${faturaA.id}/yerel-oku`) && res.status() === 200
+    );
+    await page.evaluate((metin) => {
+      const is = window.__ocrIsler[0];
+      is.ilerleme('Sekme değişimi sonrası ilerleme');
+      is.resolve(metin);
+    }, sentetikOcrMetni('YRL2026000000301'));
+    await yanitA;
+    await page.evaluate(() => new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r))));
+
+    await expect
+      .poll(() => eczam.veritabani.prepare('SELECT okuyan FROM faturalar WHERE id = ?').get(faturaA.id).okuyan)
+      .toBe('yerel-ocr');
+    await expect(page.locator('#dk-bas')).toBeVisible();
+    await expect(page.locator('#content #fa-form')).toHaveCount(0);
+    await expect(page.locator('#content #fa-ocr-durum')).toHaveCount(0);
+
+    // 2) Fatura ayrintisindan baska ana bolume (#ilaclar) gecis
+    await page.locator('button[data-fa-sekme="liste"]').click();
+    await page.locator(`#fa-liste-kart tbody tr[data-id="${faturaB.id}"]`).click();
+    await page.locator('#fa-yerel-oku').click();
+    await page.waitForFunction(() => window.__ocrIsler.length === 2);
+
+    await page.locator('#nav a[data-key="ilaclar"]').click();
+    await expect(page.locator('#page-title')).toHaveText('İlaçlar');
+
+    const yanitB = page.waitForResponse(
+      (res) => res.url().includes(`/api/faturalar/${faturaB.id}/yerel-oku`) && res.status() === 200
+    );
+    await page.evaluate((metin) => {
+      const is = window.__ocrIsler[1];
+      is.ilerleme('Bölüm değişimi sonrası ilerleme');
+      is.resolve(metin);
+    }, sentetikOcrMetni('YRL2026000000302'));
+    await yanitB;
+    await page.evaluate(() => new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r))));
+
+    await expect
+      .poll(() => eczam.veritabani.prepare('SELECT okuyan FROM faturalar WHERE id = ?').get(faturaB.id).okuyan)
+      .toBe('yerel-ocr');
+    await expect(page.locator('#page-title')).toHaveText('İlaçlar');
+    await expect(page.locator('#content #fa-form')).toHaveCount(0);
+    await expect(page.locator('#content #fa-ocr-durum')).toHaveCount(0);
+    expect(hatalar).toEqual([]);
+  } finally {
+    if (oncekiAnahtar === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = oncekiAnahtar;
+  }
+});
+
+test('aktif faturada yerel OCR hatası sonrası yeniden deneme çalışır', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+
+  const oncekiAnahtar = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+
+  try {
+    await girisYap(page.request, eczam);
+    const sayfalar = await ornekFaturaGorseli(page);
+
+    const ekle = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+    expect(ekle.status()).toBe(201);
+    const fatura = await ekle.json();
+
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto(eczam.base + '/#faturalar');
+    await gecikmeliSentetikOcrKur(page);
+
+    await page.locator(`#fa-liste-kart tbody tr[data-id="${fatura.id}"]`).click();
+    await page.locator('#fa-yerel-oku').click();
+    await page.waitForFunction(() => window.__ocrIsler.length === 1);
+
+    await page.evaluate(() => {
+      window.__ocrIsler[0].ilerleme('Sentetik okuma %50');
+    });
+    await expect(page.locator('#fa-ocr-durum')).toBeVisible();
+    await expect(page.locator('#fa-ocr-durum')).toHaveText('Sentetik okuma %50');
+    await expect(page.locator('#fa-yerel-oku')).toBeDisabled();
+
+    await page.evaluate(() => {
+      window.__ocrIsler[0].reject(new Error('Sentetik OCR hatası'));
+    });
+    await expect(page.getByText('Sentetik OCR hatası')).toBeVisible();
+    await expect(page.locator('#fa-ocr-durum')).toBeHidden();
+    await expect(page.locator('#fa-yerel-oku')).toBeEnabled();
+
+    // Yeniden deneme
+    await page.locator('#fa-yerel-oku').click();
+    await page.waitForFunction(() => window.__ocrIsler.length === 2);
+
+    const yanitBekle = page.waitForResponse(
+      (res) => res.url().includes(`/api/faturalar/${fatura.id}/yerel-oku`) && res.status() === 200
+    );
+    await page.evaluate((metin) => {
+      window.__ocrIsler[1].resolve(metin);
+    }, sentetikOcrMetni('YRL2026000000401'));
+    await yanitBekle;
+
+    await expect
+      .poll(() => eczam.veritabani.prepare('SELECT okuyan FROM faturalar WHERE id = ?').get(fatura.id).okuyan)
+      .toBe('yerel-ocr');
+    await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(1);
+    await expect(page.locator('.form-ipucu', { hasText: 'okuyan: yerel-ocr' })).toBeVisible();
+    expect(hatalar).toEqual([]);
+  } finally {
+    if (oncekiAnahtar === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = oncekiAnahtar;
+  }
+});

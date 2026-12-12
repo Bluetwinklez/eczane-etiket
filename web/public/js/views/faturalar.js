@@ -16,12 +16,24 @@
   const bugun = () => UI.bugun();
   const ayBasi = () => bugun().slice(0, 8) + '01';
 
-  async function yerelOcrOku(container, view, f) {
-    if (f.kalemler.length && !(await UI.confirmSil('Yerel OCR çalıştırılınca mevcut satırlar güncellenir. Devam edilsin mi?'))) return;
+  let ayrintiOturumu = 0;
+
+  async function yerelOcrOku(container, view, f, oturum) {
     const dugme = container.querySelector('#fa-yerel-oku');
     const durum = container.querySelector('#fa-ocr-durum');
+    const ayniGorunumMu = () =>
+      ayrintiOturumu === oturum &&
+      view.kok === container &&
+      view.acik === f.id &&
+      container.isConnected &&
+      (!dugme || dugme.isConnected) &&
+      (!durum || durum.isConnected);
+    const aktifMi = () => ayniGorunumMu() && container.getRootNode() === document;
+    if (!aktifMi()) return false;
+    if (f.kalemler.length && !(await UI.confirmSil('Yerel OCR çalıştırılınca mevcut satırlar güncellenir. Devam edilsin mi?'))) return false;
+    if (!aktifMi()) return false;
     const yaz = (metin) => {
-      if (!durum) return;
+      if (!aktifMi() || !durum) return;
       durum.hidden = false;
       durum.textContent = metin;
     };
@@ -34,14 +46,20 @@
       const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => `/api/faturalar/${f.id}/sayfa/${i + 1}?v=${encodeURIComponent(f.guncelleme || '')}`);
       const metin = await window.FaturaOCR.oku(sayfalar, yaz);
       yaz('Okunan satırlar ayrıştırılıyor…');
-      const r = await Api.post(`/api/faturalar/${f.id}/yerel-oku`, { metin });
+      const r = await SayfaIsleri.istek(container, () => Api.post(`/api/faturalar/${f.id}/yerel-oku`, { metin }));
+      if (!aktifMi()) {
+        if (ayniGorunumMu() && durum) durum.hidden = true;
+        return false;
+      }
       UI.toast(`Yerel OCR tamamlandı: ${r.kalem_sayisi} satır okundu`, 'success');
       await ayrintiCiz(container, view);
+      return true;
     } catch (err) {
-      if (durum) durum.hidden = true;
-      UI.toast(err.message || 'Yerel OCR tamamlanamadı', 'error');
+      if (ayniGorunumMu() && durum) durum.hidden = true;
+      if (aktifMi()) UI.toast(err.message || 'Yerel OCR tamamlanamadı', 'error');
+      return false;
     } finally {
-      if (dugme && dugme.isConnected) dugme.disabled = false;
+      if (ayniGorunumMu() && dugme) dugme.disabled = false;
     }
   }
 
@@ -825,7 +843,11 @@
   }
 
   async function ayrintiCiz(container, view) {
-    const f = await Api.get(`/api/faturalar/${view.acik}`);
+    const beklenenId = view.acik;
+    if (!beklenenId) return;
+    const oturum = ++ayrintiOturumu;
+    const f = await Api.get(`/api/faturalar/${beklenenId}`);
+    if (!container.isConnected || container.getRootNode() !== document || view.kok !== container || view.acik !== beklenenId || ayrintiOturumu !== oturum) return;
     const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => `/api/faturalar/${f.id}/sayfa/${i + 1}?v=${encodeURIComponent(f.guncelleme || '')}`);
     const alan = (ad, etiket, tur = 'text', ek = '') => `<div><label>${etiket}</label><input name="${ad}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(f[ad]))}" ${ek} /></div>`;
     container.innerHTML = `
@@ -1097,7 +1119,7 @@
       view.render(view.kok || container);
     });
     container.querySelector('#fa-yerel-oku')?.addEventListener('click', () =>
-      SayfaIsleri.izle(view.kok || container, () => yerelOcrOku(container, view, f)));
+      SayfaIsleri.izle(view.kok || container, () => yerelOcrOku(container, view, f, oturum)));
     let yalnizSupheli = false;
     container.querySelector('#fa-supheli-suz')?.addEventListener('click', (e) => {
       yalnizSupheli = !yalnizSupheli;
@@ -1390,6 +1412,7 @@
       }
       view.kok = container;
       if (view.acik) return ayrintiCiz(container, view);
+      ayrintiOturumu += 1;
       container.innerHTML = `<div class="toolbar" style="margin-bottom:12px">${[
         ['liste', '🧾 Faturalar'],
         ['depo', '🏭 Depo karşılaştırma'],
