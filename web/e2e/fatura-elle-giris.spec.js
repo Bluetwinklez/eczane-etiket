@@ -311,3 +311,117 @@ test('başka faturaya geçildikten sonra eski PUT yanıtı yeni formu yeniden ç
   expect(eczam.veritabani.prepare('SELECT notlar FROM faturalar WHERE id = ?').get(idA)).toEqual({ notlar: 'Güncel A' });
   expect(hatalar).toEqual([]);
 });
+
+test('fatura kalem birleştirme farklı ürün veya uyumsuz koşulları engeller ve satırları değiştirmez', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const bugun = new Date().toISOString().slice(0, 10);
+  const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', {
+    data: { tedarikci_ad: 'Sentetik Depo', fatura_no: 'BIRLESTIR-ENGEL-1', tarih: bugun }
+  });
+  expect(yanit.status()).toBe(201);
+  const { id } = await yanit.json();
+  const ekle = eczam.veritabani.prepare(`INSERT INTO fatura_kalemleri
+    (fatura_id, sira, urun_adi, barkod, miktar, mf, birim, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar, parti_no, skt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  ekle.run(id, 1, 'Sentetik Ürün A', '8690000000001', 4, 1, 'Kutu', 25, 5, 10, 9.5, 95, 'P-100', '2028-06-30');
+  ekle.run(id, 2, 'Sentetik Ürün B', '8690000000002', 2, 0, 'Kutu', 25, 5, 10, 4.75, 47.5, 'P-100', '2028-06-30');
+  ekle.run(id, 3, 'Sentetik Ürün B', '8690000000002', 3, 0, 'Adet', 30, 10, 20, 16.2, 81, 'P-200', '2029-01-31');
+
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+
+  const satirlar = page.locator('#fa-kalemler tbody tr');
+  const ozet = page.locator('#fa-ozet');
+  await expect(satirlar).toHaveCount(3);
+  const ilkOzet = await ozet.textContent();
+
+  // Farklı ürün / barkod üst satıra birleştirilemez
+  const satir1 = satirlar.nth(0);
+  const satir2 = satirlar.nth(1);
+  const satir3 = satirlar.nth(2);
+  await satir2.locator('[data-birlestir]').click();
+  await expect(page.locator('.toast', { hasText: /Farklı ürünler birleştirilemez/ })).toBeVisible();
+  await expect(satirlar).toHaveCount(3);
+  await expect(satir1.locator('[data-a=urun_adi]')).toHaveValue('Sentetik Ürün A');
+  await expect(satir1.locator('[data-a=miktar]')).toHaveValue('4');
+  await expect(satir1.locator('[data-a=tutar]')).toHaveValue('95');
+  await expect(satir2.locator('[data-a=urun_adi]')).toHaveValue('Sentetik Ürün B');
+  await expect(satir2.locator('[data-a=miktar]')).toHaveValue('2');
+  await expect(satir2.locator('[data-a=tutar]')).toHaveValue('47.5');
+  await expect(ozet).toHaveText(ilkOzet);
+
+  // Aynı ürün ama birim, birim fiyat, iskonto, KDV ve parti/SKT uyumsuz
+  await satir3.locator('[data-birlestir]').click();
+  await expect(page.locator('.toast', { hasText: /Satırlar birleştirilemez:.*birim.*birim fiyat.*iskonto.*KDV oranı.*parti\/SKT/ })).toBeVisible();
+  await expect(satirlar).toHaveCount(3);
+  await expect(satir2.locator('[data-a=miktar]')).toHaveValue('2');
+  await expect(satir2.locator('[data-a=tutar]')).toHaveValue('47.5');
+  await expect(satir3.locator('[data-a=miktar]')).toHaveValue('3');
+  await expect(satir3.locator('[data-a=tutar]')).toHaveValue('81');
+  await expect(ozet).toHaveText(ilkOzet);
+
+  // Ticari koşullar eşitlense bile farklı parti/SKT birleştirmeyi engeller
+  await satir3.locator('[data-a=birim]').fill('Kutu');
+  await satir3.locator('[data-a=birim_fiyat]').fill('25');
+  await satir3.locator('[data-a=iskonto_orani]').fill('5');
+  await satir3.locator('[data-a=kdv_orani]').fill('10');
+  await satir3.locator('[data-birlestir]').click();
+  await expect(page.locator('.toast', { hasText: /Satırlar birleştirilemez: parti\/SKT farklı/ })).toBeVisible();
+  await expect(satirlar).toHaveCount(3);
+  await expect(satir2.locator('[data-a=miktar]')).toHaveValue('2');
+  await expect(satir3.locator('[data-a=miktar]')).toHaveValue('3');
+  expect(hatalar).toEqual([]);
+});
+
+test('fatura kalemini böl ve sonra birleştir tutar toplamını ve odak geçişini korur', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const bugun = new Date().toISOString().slice(0, 10);
+  const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', {
+    data: { tedarikci_ad: 'Sentetik Depo', fatura_no: 'BOL-BIRLESTIR-1', tarih: bugun }
+  });
+  expect(yanit.status()).toBe(201);
+  const { id } = await yanit.json();
+  eczam.veritabani.prepare(`INSERT INTO fatura_kalemleri
+    (fatura_id, sira, urun_adi, barkod, miktar, mf, birim, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar, parti_no, skt)
+    VALUES (?, 1, 'Sentetik Tablet 500mg', '8690000000099', 5, 1, 'Kutu', 20, 5, 10, 9.5, 95, 'L-99', '2028-12-31')`).run(id);
+
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+
+  const satirlar = page.locator('#fa-kalemler tbody tr');
+  const ozet = page.locator('#fa-ozet');
+  await expect(satirlar).toHaveCount(1);
+  const ilkOzet = await ozet.textContent();
+
+  // Böl: iki satıra ayrılır, toplamlar korunur, odak yeni alt satırın miktar alanına geçer
+  await satirlar.nth(0).locator('[data-bol]').click();
+  await expect(satirlar).toHaveCount(2);
+  await expect(satirlar.nth(0).locator('[data-a=miktar]')).toHaveValue('3');
+  await expect(satirlar.nth(0).locator('[data-a=mf]')).toHaveValue('1');
+  await expect(satirlar.nth(0).locator('[data-a=tutar]')).toHaveValue('57');
+  await expect(satirlar.nth(0).locator('[data-a=kdv_tutari]')).toHaveValue('5.7');
+  await expect(satirlar.nth(1).locator('[data-a=miktar]')).toHaveValue('2');
+  await expect(satirlar.nth(1).locator('[data-a=mf]')).toHaveValue('0');
+  await expect(satirlar.nth(1).locator('[data-a=tutar]')).toHaveValue('38');
+  await expect(satirlar.nth(1).locator('[data-a=kdv_tutari]')).toHaveValue('3.8');
+  await expect(satirlar.nth(1)).toHaveAttribute('data-parti', 'L-99');
+  await expect(satirlar.nth(1)).toHaveAttribute('data-skt', '2028-12-31');
+  await expect(ozet).toHaveText(ilkOzet);
+  await expect(satirlar.nth(1).locator('[data-a=miktar]')).toBeFocused();
+
+  // Sonra birleştir: tek satırda eski değerler ve toplam geri gelir, odak üst satırın miktar alanına geçer
+  await satirlar.nth(1).locator('[data-birlestir]').click();
+  await expect(satirlar).toHaveCount(1);
+  await expect(satirlar.nth(0).locator('[data-a=miktar]')).toHaveValue('5');
+  await expect(satirlar.nth(0).locator('[data-a=mf]')).toHaveValue('1');
+  await expect(satirlar.nth(0).locator('[data-a=tutar]')).toHaveValue('95');
+  await expect(satirlar.nth(0).locator('[data-a=kdv_tutari]')).toHaveValue('9.5');
+  await expect(ozet).toHaveText(ilkOzet);
+  await expect(satirlar.nth(0).locator('[data-a=miktar]')).toBeFocused();
+  await expect(satirlar.nth(0)).toHaveClass(/fa-secili/);
+  expect(hatalar).toEqual([]);
+});

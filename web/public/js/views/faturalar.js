@@ -762,7 +762,7 @@
     const guvenSinif = k.guven === 'dusuk' ? 'fa-satir-dusuk' : k.guven === 'orta' ? 'fa-satir-orta' : '';
     const altBilgi = k.ilac_id || (k.uyari_bayraklari && k.uyari_bayraklari.length);
     const partiBilgi = [k.parti_no && `Parti ${k.parti_no}`, k.skt && `SKT ${UI.tarih(k.skt)}`].filter(Boolean).join(' · ');
-    return `<tr data-kalem-id="${Number(k.id) || ''}" data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}" data-guven="${UI.esc(k.guven || 'yuksek')}" class="${guvenSinif}">${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' && altBilgi ? `<div class="fa-bag" style="margin-top:2px;white-space:nowrap">${katalogRozeti(k)}${bayrakRozetleri(k)}</div>` : ''}${a === 'urun_adi' && partiBilgi ? `<div class="form-ipucu">${UI.esc(partiBilgi)}</div>` : ''}</td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button> <button type="button" class="secondary" data-bol title="Satırı ikiye böl (miktar, MF, tutar ve KDV paylaştırılır)">÷</button> <button type="button" class="secondary" data-birlestir title="Üstteki satırla birleştir (miktar, MF, tutar ve KDV toplanır)">↑⊕</button></td></tr>`;
+    return `<tr data-kalem-id="${Number(k.id) || ''}" data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}" data-parti="${UI.esc(k.parti_no || '')}" data-skt="${UI.esc(k.skt || '')}" data-guven="${UI.esc(k.guven || 'yuksek')}" class="${guvenSinif}">${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' && altBilgi ? `<div class="fa-bag" style="margin-top:2px;white-space:nowrap">${katalogRozeti(k)}${bayrakRozetleri(k)}</div>` : ''}${a === 'urun_adi' && partiBilgi ? `<div class="form-ipucu">${UI.esc(partiBilgi)}</div>` : ''}</td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button> <button type="button" class="secondary" data-bol title="Satırı ikiye böl (miktar, MF, tutar ve KDV paylaştırılır)">÷</button> <button type="button" class="secondary" data-birlestir title="Üstteki satırla birleştir (miktar, MF, tutar ve KDV toplanır)">↑⊕</button></td></tr>`;
   };
 
   function fiyatOzeti(f) {
@@ -825,6 +825,50 @@
     }
     const oran = sayiAl('kdv_orani');
     if (!kdv.dataset.elle && oran !== null && !bos(tutar) && Number.isFinite(Number(tutar.value) * oran)) kdv.value = String(y2((Number(tutar.value) * oran) / 100));
+  }
+  const metinNorm = (v) => String(v || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr-TR');
+  const barkodNorm = (v) => String(v || '').trim().replace(/\s+/g, '');
+  const sayiOku = (tr, a) => {
+    const ham = deger(tr, a).value.trim();
+    if (ham === '') return null;
+    const n = Number(ham);
+    return Number.isFinite(n) ? n : NaN;
+  };
+  const sayilarUyumlu = (a, b, bosSifir = false) => {
+    const x = a === null && bosSifir ? 0 : a;
+    const y = b === null && bosSifir ? 0 : b;
+    if (x === null && y === null) return true;
+    if (x === null || y === null) return false;
+    return Number.isFinite(x) && Number.isFinite(y) && Math.abs(x - y) <= 1e-6;
+  };
+  function birlestirmeEngeli(ust, alt) {
+    const ustId = Number(ust.dataset.ilac) || null;
+    const altId = Number(alt.dataset.ilac) || null;
+    const ustBarkod = barkodNorm(deger(ust, 'barkod').value);
+    const altBarkod = barkodNorm(deger(alt, 'barkod').value);
+    const ustAd = metinNorm(deger(ust, 'urun_adi').value);
+    const altAd = metinNorm(deger(alt, 'urun_adi').value);
+
+    if (ustId && altId && ustId !== altId) return 'Farklı ürünler birleştirilemez (katalog ürünü farklı).';
+    if (ustBarkod && altBarkod && ustBarkod !== altBarkod) return 'Farklı ürünler birleştirilemez (barkod farklı).';
+    const ayniId = Boolean(ustId && altId && ustId === altId);
+    const ayniBarkod = Boolean(ustBarkod && altBarkod && ustBarkod === altBarkod);
+    const ayniAd = Boolean(ustAd && altAd && ustAd === altAd);
+    if (ustAd && altAd && ustAd !== altAd && !ayniId) return 'Farklı ürünler birleştirilemez (ürün adı farklı).';
+    if (!ayniId && !ayniBarkod && !ayniAd) return 'Farklı veya eksik ürün bilgisi olan satırlar birleştirilemez.';
+
+    const farklar = [];
+    if (metinNorm(deger(ust, 'birim').value) !== metinNorm(deger(alt, 'birim').value)) farklar.push('birim');
+    if (!sayilarUyumlu(sayiOku(ust, 'birim_fiyat'), sayiOku(alt, 'birim_fiyat'))) farklar.push('birim fiyat');
+    if (!sayilarUyumlu(sayiOku(ust, 'iskonto_orani'), sayiOku(alt, 'iskonto_orani'), true)) farklar.push('iskonto');
+    if (!sayilarUyumlu(sayiOku(ust, 'kdv_orani'), sayiOku(alt, 'kdv_orani'))) farklar.push('KDV oranı');
+    const ustParti = metinNorm(ust.dataset.parti);
+    const altParti = metinNorm(alt.dataset.parti);
+    const ustSkt = String(ust.dataset.skt || '').trim();
+    const altSkt = String(alt.dataset.skt || '').trim();
+    if (ustParti !== altParti || ustSkt !== altSkt) farklar.push('parti/SKT');
+    if (farklar.length) return `Satırlar birleştirilemez: ${farklar.join(', ')} farklı.`;
+    return null;
   }
   function satirYardimcilari(form, govde, ozet) {
     const urunListesi = form.querySelector('#fa-urun-listesi');
@@ -1187,6 +1231,8 @@
             kdv_tutari: k2 === '' ? null : k2,
             tutar: t2 === '' ? null : t2,
             ilac_id: Number(tr.dataset.ilac) || null,
+            parti_no: tr.dataset.parti || null,
+            skt: tr.dataset.skt || null,
             guven: tr.dataset.guven || 'yuksek'
           })
         );
@@ -1199,6 +1245,11 @@
         let ust = tr.previousElementSibling;
         while (ust && ust.hidden) ust = ust.previousElementSibling;
         if (!ust) return UI.toast('Birleştirilecek üst satır yok');
+        const engel = birlestirmeEngeli(ust, tr);
+        if (engel) return UI.toast(engel, 'error');
+        if (!ust.dataset.ilac && tr.dataset.ilac) ust.dataset.ilac = tr.dataset.ilac;
+        if (bos(deger(ust, 'barkod')) && !bos(deger(tr, 'barkod'))) deger(ust, 'barkod').value = deger(tr, 'barkod').value;
+        if (bos(deger(ust, 'urun_adi')) && !bos(deger(tr, 'urun_adi'))) deger(ust, 'urun_adi').value = deger(tr, 'urun_adi').value;
         for (const a of ['miktar', 'mf', 'tutar', 'kdv_tutari']) {
           const ustEl = deger(ust, a);
           const altEl = deger(tr, a);
@@ -1209,6 +1260,7 @@
         }
         tr.remove();
         ozet();
+        deger(ust, 'miktar')?.focus();
         return;
       }
       if (e.target.closest('[data-sil]')) {
