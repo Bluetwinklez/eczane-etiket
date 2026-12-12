@@ -39,6 +39,30 @@ test('gerçek yerel OCR tarayıcıda sentetik faturanın numarasını okur', asy
   expect(metin).toMatch(/Fatura\s+No\s*:\s*567891\b/i);
 });
 
+test('bir kuruşluk fatura toplamı farkı ayrıntıda görünür', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const sayfalar = await ornekFaturaGorseli(page);
+  const fiyatMetni = [
+    'DENEME ECZA DEPOSU',
+    'Fatura No: KRS2026000000001',
+    'Fatura Tarihi: 08.12.2026',
+    '1 DENEME URUN 8699999999991 5 KUTU 20,00 %0 %10 10,00 100,00',
+    'Mal Hizmet Toplam Tutarı: 100,01 TL',
+    'Hesaplanan KDV: 10,00 TL',
+    'Ödenecek Tutar: 110,01 TL'
+  ].join('\n');
+  const yanit = await page.request.post(eczam.base + '/api/faturalar', {
+    data: { sayfalar, okuma: 'yerel', ocr_metin: fiyatMetni }
+  });
+  expect(yanit.status()).toBe(201);
+  const fatura = await yanit.json();
+  expect(fatura.durum).toBe('kontrol');
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator(`#fa-liste-kart tbody tr[data-id="${fatura.id}"]`).click();
+  await expect(page.getByText(/KDV hariç toplamı .*Fark: 0,01 TL/)).toBeVisible();
+  await expect(page.getByText(/ödenecek tutardan .*Fark: 0,01 TL/)).toBeVisible();
+});
+
 test('fatura yerel OCR: AI kapaliyken okur, guven bayraklarini gosterir ve tasmaz', async ({ page, eczam }) => {
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));

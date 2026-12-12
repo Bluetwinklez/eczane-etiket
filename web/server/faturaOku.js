@@ -272,10 +272,20 @@ function duzeltmeHatasi(b) {
 function kontrolEt({ baslik, kalemler }) {
   const uyarilar = [];
   if (!kalemler.length) uyarilar.push('Hiç ürün satırı okunamadı.');
-  const net = y2(kalemler.reduce((t, k) => t + (k.tutar || 0), 0));
-  const kdv = y2(kalemler.reduce((t, k) => t + (k.kdv_tutari || 0), 0));
-  if (baslik.kdv_haric != null && kalemler.length && Math.abs(net - baslik.kdv_haric) > 1) uyarilar.push(`Satırların KDV hariç toplamı (${net.toFixed(2)}) fatura toplamından (${baslik.kdv_haric.toFixed(2)}) farklı.`);
-  if (baslik.toplam != null && kalemler.length && Math.abs(net + kdv - baslik.toplam) > 1) uyarilar.push(`Satırların KDV dahil toplamı (${(net + kdv).toFixed(2)}) ödenecek tutardan (${baslik.toplam.toFixed(2)}) farklı.`);
+  if (kalemler.length) {
+    const kurus = (deger) => Math.round(deger * 100);
+    const lira = (deger) => (deger / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const net = kurus(kalemler.reduce((t, k) => t + (k.tutar || 0), 0));
+    const kdv = kurus(kalemler.reduce((t, k) => t + (k.kdv_tutari || 0), 0));
+    const farkiEkle = (beklenen, hesaplanan, satirEtiketi, faturaEtiketi) => {
+      if (beklenen == null) return;
+      const faturaKurus = kurus(beklenen);
+      const fark = Math.abs(hesaplanan - faturaKurus);
+      if (fark) uyarilar.push(`${satirEtiketi} (${lira(hesaplanan)} TL) ${faturaEtiketi} (${lira(faturaKurus)} TL) farklı. Fark: ${lira(fark)} TL.`);
+    };
+    farkiEkle(baslik.kdv_haric, net, 'Satırların KDV hariç toplamı', 'fatura toplamından');
+    farkiEkle(baslik.toplam, net + kdv, 'Satırların KDV dahil toplamı', 'ödenecek tutardan');
+  }
   for (const [i, k] of kalemler.entries()) {
     if (k.miktar && k.birim_fiyat && k.tutar !== null) {
       const beklenen = k.miktar * k.birim_fiyat * (1 - (k.iskonto_orani || 0) / 100);
