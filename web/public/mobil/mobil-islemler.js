@@ -1087,6 +1087,7 @@ window.EczamEklenti = (M) => {
       onceki.qrKaynak = null;
       onceki.uyarilar.clear();
       onceki.sayfaEkleniyor = false;
+      onceki.dondurmeSayisi = 0;
       onceki.sonGonderim = null;
       onceki.gonderim?.abort();
       onceki.yenile = null;
@@ -1463,6 +1464,28 @@ window.EczamEklenti = (M) => {
       if (ekranEtkin()) sayfalarCiz();
       else taslak.yenile?.();
     };
+    const kontrolleriGuncelle = () => {
+      if (!ekranEtkin()) return;
+      const sayfaKilitli = taslak.gonderiliyor || taslak.dondurmeSayisi > 0;
+      const sonSayfa = taslak.sayfalar.length - 1;
+      for (const dugme of izgarasi.querySelectorAll('button')) {
+        dugme.disabled = sayfaKilitli;
+      }
+      const secim = duzen.querySelector('#ft-tasinacak');
+      const onceye = duzen.querySelector('[data-sira="-1"]');
+      const sonraya = duzen.querySelector('[data-sira="1"]');
+      if (secim) secim.disabled = sayfaKilitli;
+      if (onceye) onceye.disabled = sayfaKilitli || seciliSayfa === 0;
+      if (sonraya) sonraya.disabled = sayfaKilitli || seciliSayfa === sonSayfa;
+      for (const dugme of qrKutusu.querySelectorAll('button')) {
+        dugme.disabled = taslak.gonderiliyor;
+      }
+      for (const girdi of [fotoGirdi, galeriGirdi, pdfGirdi, yerelOcr]) {
+        girdi.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor;
+      }
+      gonderBtn.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor || !taslak.sayfalar.length || taslak.dondurmeSayisi > 0;
+      gonderBtn.textContent = taslak.gonderiliyor ? 'İşleniyor…' : taslak.sayfalar.length ? `Web panele gönder (${taslak.sayfalar.length} sayfa)` : 'Web panele gönder';
+    };
     const sayfalarCiz = () => {
       if (!ekranEtkin()) return;
       izgarasi.innerHTML = taslak.sayfalar
@@ -1473,13 +1496,12 @@ window.EczamEklenti = (M) => {
         .join('');
       izgarasi.querySelectorAll('[data-dondur]').forEach((b) =>
         b.addEventListener('click', async () => {
-          if (!ekranEtkin() || taslak.gonderiliyor) return;
+          if (!ekranEtkin() || taslak.gonderiliyor || taslak.dondurmeSayisi > 0) return;
           const idx = Number(b.dataset.dondur);
           const ozgun = taslak.sayfalar[idx];
           if (!ozgun) return;
-          b.disabled = true;
           taslak.dondurmeSayisi++;
-          gonderBtn.disabled = true;
+          kontrolleriGuncelle();
           try {
             const donmus = await faturaSayfasiDondur(ozgun);
             if (!gecerliTaslak() || taslak.sayfalar[idx] !== ozgun) return;
@@ -1501,7 +1523,7 @@ window.EczamEklenti = (M) => {
       );
       izgarasi.querySelectorAll('[data-sil]').forEach((b) =>
         b.addEventListener('click', () => {
-          if (!ekranEtkin() || taslak.gonderiliyor) return;
+          if (!ekranEtkin() || taslak.gonderiliyor || taslak.dondurmeSayisi > 0) return;
           const [silinen] = taslak.sayfalar.splice(Number(b.dataset.sil), 1);
           if (!taslak.sayfalar.includes(silinen)) {
             taslak.uyarilar.delete(silinen);
@@ -1534,15 +1556,10 @@ window.EczamEklenti = (M) => {
         const secim = duzen.querySelector('#ft-tasinacak');
         const onceye = duzen.querySelector('[data-sira="-1"]');
         const sonraya = duzen.querySelector('[data-sira="1"]');
-        const sinirlariGuncelle = () => {
-          onceye.disabled = seciliSayfa === 0;
-          sonraya.disabled = seciliSayfa === sonSayfa;
-        };
         secim.value = String(seciliSayfa);
-        sinirlariGuncelle();
         secim.addEventListener('change', () => {
           seciliSayfa = Number(secim.value);
-          sinirlariGuncelle();
+          kontrolleriGuncelle();
         });
         const tasi = (yon) => {
           const hedef = seciliSayfa + yon;
@@ -1613,16 +1630,7 @@ window.EczamEklenti = (M) => {
             qrKameraOturumu = null;
           }
         });
-      for (const girdi of [fotoGirdi, galeriGirdi, pdfGirdi, yerelOcr]) {
-        girdi.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor;
-      }
-      if (taslak.gonderiliyor) {
-        for (const dugme of [...izgarasi.querySelectorAll('button'), ...duzen.querySelectorAll('select, button'), ...qrKutusu.querySelectorAll('button')]) {
-          dugme.disabled = true;
-        }
-      }
-      gonderBtn.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor || !taslak.sayfalar.length || taslak.dondurmeSayisi > 0;
-      gonderBtn.textContent = taslak.gonderiliyor ? 'İşleniyor…' : taslak.sayfalar.length ? `Web panele gönder (${taslak.sayfalar.length} sayfa)` : 'Web panele gönder';
+      kontrolleriGuncelle();
     };
     taslak.yenile = () => {
       if (ekranEtkin()) sayfalarCiz();
