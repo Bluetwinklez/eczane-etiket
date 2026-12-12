@@ -1030,19 +1030,38 @@ class App(tk.Tk):
         pharmacy_name = self.active_profile.get("name", "Eczanem")
         phone = self.active_profile.get("phone", "")
 
-        tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
-        tmp.close()
+        tmp_path = None
+
+        def _cleanup_tmp():
+            if tmp_path:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+
         try:
-            from .label_pdf import build_patient_schedule_pdf
-            build_patient_schedule_pdf(patient, pharmacy_name, phone, entries, tmp.name)
-            _beep_success()
+            tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
             try:
-                os.startfile(tmp.name)
-                self._show_status("✓ Hasta İlaç Kullanım Çizelgesi (A4) açıldı.")
-            except Exception as e:
-                messagebox.showerror("Hata", f"PDF açılamadı: {e}")
+                tmp_path = tmp.name
+            finally:
+                tmp.close()
+
+            from .label_pdf import build_patient_schedule_pdf
+            build_patient_schedule_pdf(patient, pharmacy_name, phone, entries, tmp_path)
         except Exception as e:
+            _cleanup_tmp()
             messagebox.showerror("Hata", f"Çizelge oluşturulamadı: {e}")
+            return
+
+        try:
+            os.startfile(tmp_path)
+        except Exception as e:
+            _cleanup_tmp()
+            messagebox.showerror("Hata", f"PDF açılamadı: {e}")
+            return
+
+        _beep_success()
+        self._show_status("✓ Hasta İlaç Kullanım Çizelgesi (A4) açıldı.")
 
     def _open_dashboard(self):
         """Özet performans ve analitik dashboard penceresini açar."""
