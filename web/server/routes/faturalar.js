@@ -54,16 +54,38 @@ function sayfalar(id) {
 const faturaGetir = (id, subeId) => db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(id, subeId);
 const kalemlerGetir = (id) => db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira').all(id);
 const y2 = (n) => Math.round(n * 100) / 100;
+function sonAlisMaliyetleri(fatura, kalemler) {
+  const ilaclar = [...new Set(kalemler.map((satir) => satir.ilac_id).filter(Boolean))];
+  if (!ilaclar.length || fatura.para_birimi !== 'TRY' || ['iade', 'fiyat_farki'].includes(fatura.belge_tipi)) return new Map();
+  const tarih = fatura.tarih || fatura.olusturma?.slice(0, 10);
+  if (!tarih) return new Map();
+  const yerler = ilaclar.map(() => '?').join(',');
+  const sonAlislar = db.prepare(`
+    SELECT ilac_id, birim_maliyet FROM (
+      SELECT k.ilac_id, k.birim_maliyet, ROW_NUMBER() OVER (
+        PARTITION BY k.ilac_id ORDER BY date(COALESCE(m.fatura_tarihi, m.tarih)) DESC, m.id DESC, k.id DESC
+      ) AS sira
+      FROM mal_kabul_kalemleri k JOIN mal_kabulleri m ON m.id = k.mal_kabul_id
+      LEFT JOIN faturalar onceki ON onceki.id = m.fatura_id
+      WHERE k.ilac_id IN (${yerler}) AND m.sube_id = ?
+        AND date(COALESCE(m.fatura_tarihi, m.tarih)) <= ?
+        AND (m.fatura_id IS NULL OR m.fatura_id <> ?) AND m.id <> ?
+        AND COALESCE(onceki.para_birimi, 'TRY') = 'TRY'
+    ) WHERE sira = 1`
+  ).all(...ilaclar, fatura.sube_id, tarih, fatura.id, fatura.mal_kabul_id ?? 0);
+  return new Map(sonAlislar.map((satir) => [satir.ilac_id, satir.birim_maliyet]));
+}
 // Katalogdaki urunle eslesen satirlara mevcut alis/satis fiyatini ve degisimi ekler
-function fiyatBilgisiEkle(kalemler) {
+function fiyatBilgisiEkle(kalemler, fatura) {
   const urun = db.prepare('SELECT alis_fiyati, satis_fiyati FROM ilaclar WHERE id = ?');
+  const sonAlislar = sonAlisMaliyetleri(fatura, kalemler);
   return kalemler.map((k) => {
     const n = netBirim(k);
     const u = k.ilac_id ? urun.get(k.ilac_id) : null;
     // Katalogdaki alis fiyati MF dahil birim maliyettir; karsilastirma da ayni temelde yapilir
     const yeni = n.dahil !== null && k.miktar ? y2((n.dahil * k.miktar) / (k.miktar + (k.mf || 0))) : null;
     const degisim = u && u.alis_fiyati > 0 && yeni !== null ? y2(((yeni - u.alis_fiyati) / u.alis_fiyati) * 100) : null;
-    const satir = { ...k, net_birim_haric: n.haric, net_birim_dahil: n.dahil, birim_maliyet: yeni, katalog_alis: u ? u.alis_fiyati : null, katalog_satis: u ? u.satis_fiyati : null, alis_degisim: degisim };
+    const satir = { ...k, net_birim_haric: n.haric, net_birim_dahil: n.dahil, birim_maliyet: yeni, katalog_alis: u ? u.alis_fiyati : null, katalog_satis: u ? u.satis_fiyati : null, alis_degisim: degisim, son_alis_maliyeti: sonAlislar.get(k.ilac_id) ?? null };
     return { ...satir, ...kalemGuveni(satir) };
   });
 }
@@ -891,7 +913,7 @@ function cariDurumu(f) {
 router.get('/:id', (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
-  res.json({ ...f, cari: cariDurumu(f), uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [], onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null, qr: Boolean(f.qr_veri), qr_veri: undefined, kalemler: fiyatBilgisiEkle(kalemlerGetir(f.id)) });
+  res.json({ ...f, cari: cariDurumu(f), uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [], onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null, qr: Boolean(f.qr_veri), qr_veri: undefined, kalemler: fiyatBilgisiEkle(kalemlerGetir(f.id), f) });
 });
 
 // Depo ekstresi ile karsilastirma: depodan gelen cari ekstre (CSV/TXT) secilen tedarikcinin faturalariyla eslestirilir.
