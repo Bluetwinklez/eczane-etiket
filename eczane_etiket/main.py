@@ -2288,6 +2288,10 @@ class App(tk.Tk):
         # arka plandaki izleyici tarafından bir kez daha içeri alınmasın.
         self._last_medula_hash = hashlib.md5(raw_text.strip().encode("utf-8", errors="ignore")).hexdigest()
 
+        parsed_lines = [p for p in prescription_parser.parse_prescription_text(raw_text, self.drug_list) if p.drug_name]
+        if not parsed_lines:
+            return False
+
         try:
             # Uygulama penceresini öne getir
             self.deiconify()
@@ -2303,10 +2307,6 @@ class App(tk.Tk):
             self.patient_var.set(meta["patient_name"])
         if meta.get("diagnosis") and not self.purpose_var.get().strip():
             self.purpose_var.set(meta["diagnosis"])
-
-        parsed_lines = prescription_parser.parse_prescription_text(raw_text, self.drug_list)
-        if not parsed_lines:
-            return False
 
         # Eğer listede önceki reçeteden kalan ilaçlar varsa sor
         if len(self.batch_entries) > 0:
@@ -2324,19 +2324,13 @@ class App(tk.Tk):
         self.batch_mode.set(True)
         self._on_mode_change()
 
-        added = 0
         for p in parsed_lines:
-            if not p.drug_name:
-                continue
             entry = self._build_entry_from_parsed(p)
             self.batch_entries.append(entry)
             iid = str(uuid.uuid4())
             self.batch_tree.insert("", "end", iid=iid, values=(entry.drug_name, entry.instructions, entry.copies))
-            added += 1
 
-        if added == 0:
-            return False
-
+        added = len(parsed_lines)
         self._update_safety_warnings()
         self._refresh_preview()
         _beep_success()

@@ -49,6 +49,23 @@ def test_handle_auto_medula_rx_loads_batch_and_prompts(app):
         assert mock_print.called
 
 
+def test_okunamayan_medula_recetesi_forma_hasta_ve_tani_yazmaz(app):
+    raw_rx = "Hasta Adı: Sentetik Hasta\nTanı: Deneme Tanısı\nE-Reçete No: DENEME-17"
+    app.patient_var.set("")
+    app.purpose_var.set("")
+
+    with mock.patch("eczane_etiket.main.prescription_parser.parse_prescription_text", return_value=[]), \
+         mock.patch.object(app, "deiconify") as pencere_ac, \
+         mock.patch("tkinter.messagebox.askyesno") as onay:
+        assert app._handle_auto_medula_rx(raw_rx, source="Deneme") is False
+
+    assert app.patient_var.get() == ""
+    assert app.purpose_var.get() == ""
+    assert not app.batch_entries
+    pencere_ac.assert_not_called()
+    onay.assert_not_called()
+
+
 def test_handle_auto_medula_rx_declined_print(app):
     raw_rx = """
     Hasta Adı: Kemal Sunal
