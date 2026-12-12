@@ -24,7 +24,7 @@ const ORNEK_METIN = [
   'Vade Tarihi: 05.01.2027',
   'ETTN: 11111111-2222-4333-8444-555555555555',
   'Sıra  Ürün Adı               Barkod          Miktar Birim  Birim Fiyat  İsk%  KDV%   KDV Tutarı   Tutar',
-  '1 PAROL 500 MG 20 TABLET 8699546O901l5 10+2 KUTU 50,00 %10 %10 45,00 450,00',
+  '1 PAROL 500 MG 20 TABLET 8699546O901l5 10+2 KUTU 50,00 %10 %10 45,00 450,00 LOT: P-26 SKT: 2028-06-30',
   '--- SAYFA 2 ---',
   '2 AUGMENTIN BID 1000 MG 14 TB 8699522700117 5 MF:3 ADET 100,00 %0 %1 5,00 500,00',
   '3 BEPANTHOL KREM 30 GR 8699546112233 2 ADET 150,00 %0 %20 60,00 300,00',
@@ -35,6 +35,12 @@ const ORNEK_METIN = [
   'IBAN: TR120001000200030004000506 MERSİS: 0123456789012345',
   'Yalnız Bin Üç Yüz Altmış Türk Lirasıdır.'
 ].join('\n');
+
+test('OCR sayısal parti numarasını barkodla ve geçersiz SKT’yi tutarla karıştırmaz', () => {
+  const { kalemler } = metindenFaturaCoz('1 Deneme ürün 2 KUTU 50,00 %10 10,00 100,00 LOT: 1234567890123 SKT: 31.02.2028');
+  assert.equal(kalemler.length, 1);
+  assert.deepEqual([kalemler[0].parti_no, kalemler[0].skt, kalemler[0].barkod, kalemler[0].tutar], ['1234567890123', null, null, 100]);
+});
 
 test('yerel OCR metin cozumleyici: cok sayfali Turkce depo faturasini ve kalemleri ayristirir', () => {
   assert.equal(ocrSayiDuzelt('8699546O901l5'), '8699546090115');
@@ -82,6 +88,31 @@ test('yerel OCR metin cozumleyici: cok sayfali Turkce depo faturasini ve kalemle
   assert.equal(rQr.baslik.tedarikci_vkn, '9999999999');
   assert.equal(rQr.baslik.fatura_no, 'QR2026000000009');
   assert.equal(rQr.baslik.tarih, '2026-12-06');
+});
+
+test('yerel OCR metin cozumleyici: satir sonundaki parti no ve SKT bilgisini ayristirir, tutar ve miktari korur', () => {
+  const metin = [
+    'ANADOLU ECZA DEPOSU TIC. A.S.',
+    'VKN: 1234567890',
+    'Fatura No: PRT2026000000456',
+    'Fatura Tarihi: 05.12.2026',
+    'Sıra  Ürün Adı               Barkod          Miktar Birim  Birim Fiyat  İsk%  KDV%   KDV Tutarı   Tutar',
+    '1 PAROL 500 MG 20 TABLET 8699546090115 10 KUTU 50,00 %0 %10 50,00 500,00 PARTİ NO: L26-11 SKT: 30.06.2028',
+    'Mal Hizmet Toplam Tutarı: 500,00 TL',
+    'Hesaplanan KDV: 50,00 TL',
+    'Ödenecek Tutar: 550,00 TL'
+  ].join('\n');
+
+  const r = metindenFaturaCoz(metin);
+  assert.equal(r.kalemler.length, 1);
+  assert.equal(r.kalemler[0].barkod, '8699546090115');
+  assert.equal(r.kalemler[0].miktar, 10);
+  assert.equal(r.kalemler[0].birim_fiyat, 50);
+  assert.equal(r.kalemler[0].kdv_orani, 10);
+  assert.equal(r.kalemler[0].kdv_tutari, 50);
+  assert.equal(r.kalemler[0].tutar, 500);
+  assert.equal(r.kalemler[0].parti_no, 'L26-11');
+  assert.equal(r.kalemler[0].skt, '2028-06-30');
 });
 
 test('kalemGuveni: satir guven skoru ve uyari bayraklarini uretir', () => {
@@ -182,6 +213,7 @@ test('API yerel-oku: yetki, sube, bozuk girdi, koruma ve guven bayraklari', asyn
     const guncel = (await eczaci.get(`/api/faturalar/${fid}`)).data;
     assert.equal(guncel.okuyan, 'yerel-ocr');
     assert.equal(guncel.kalemler.length, 3);
+    assert.deepEqual([guncel.kalemler[0].parti_no, guncel.kalemler[0].skt], ['P-26', '2028-06-30']);
 
     // Ayni ETTN baska faturada tekrar yerel-oku ile okunursa 500 yerine 409 doner
     const digerFoto = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA] });

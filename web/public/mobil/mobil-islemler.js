@@ -1227,7 +1227,7 @@ window.EczamEklenti = (M) => {
       if (!pencere.isConnected || !pencere.open) return;
       const birim = /^[A-Z]{3}$/.test(veri.para_birimi) ? veri.para_birimi : 'TRY';
       const bicim = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: birim });
-      const secenek = { esc, ondalik, para: bicim.format };
+      const secenek = { esc, ondalik, para: bicim.format, tarih: tarihKisa };
       liste.innerHTML = veri.kalemler.map((kalem) => window.FaturaKalemKart.kart(kalem, secenek)).join('');
       bilgi.textContent = veri.kalemler.length ? `${veri.kalemler.length} kalem` : 'Bu faturada henüz kalem yok.';
       filtre.parentElement.hidden = !veri.kalemler.length;
