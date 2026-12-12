@@ -5,6 +5,20 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.45]
+
+### Fatura ve mobil
+
+- Web fatura düzenleme ekranına yan fotoğraf önizleme paneli eklendi.
+- Yerel OCR artık parti/SKT alanlarını, aynı satırdaki fatura/vade tarihlerini, fatura numarasındaki bölüm boşluklarını ve etiketli toplamları daha doğru okuyor; barkod kontrol hanesi doğrulanıyor.
+- XML faturalarındaki parti ve SKT bilgileri stoğa taşınıyor; onay listesinde kuruş farkları ve mükerrer fatura kontrolü doğru tedarikçiyle gösteriliyor.
+- Mobil fatura görüntüleyicisinde klavye odağı, yakınlaştırma, kalemleri yeniden yükleme, silinen sayfa karekodu ve parola korumalı PDF / çoklu ZIP bildirimleri iyileştirildi.
+
+### Masaüstü etiket programı
+
+- Etiket ölçüleri otomatik reçete algılamasından ayrıldı; okunamayan Medula reçetesinde form korunuyor.
+- Başarısız etiket yazdırma ve A4 çizelge açılış hatalarında geçici PDF dosyaları temizleniyor.
+
 ## [1.14.44]
 
 ### Fatura ve mobil
