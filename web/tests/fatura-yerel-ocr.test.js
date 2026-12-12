@@ -575,6 +575,108 @@ test('yerel OCR metin cozumleyici: acik ETTN satirini tercih eder, sonraki satir
   assert.equal(metindenFaturaCoz(sentetikEttn(U1, U2), qr).baslik.ettn, U3.toUpperCase());
 });
 
+test('yerel OCR metin cozumleyici: kosul/aciklama satirlarinda belge tipini bozmaz, gercek baslik ve degerleri korur', () => {
+  const sentetikBelgeTipi = (...ekSatirlar) => [
+    'ANADOLU ECZA DEPOSU TIC. A.S.',
+    'VKN: 1234567890',
+    'Fatura No: BLG2026000000101',
+    'Fatura Tarihi: 05.12.2026',
+    ...ekSatirlar,
+    '1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %0 %10 10,00 100,00',
+    'Ödenecek Tutar: 110,00 TL'
+  ].join('\n');
+
+  // Siradan kosul, not, aciklama ve tablo sutun satirlari alis faturasini iade veya fiyat_farki yapmaz
+  const yanlisPozitifSatirlar = [
+    'Fiyat farkı talepleri bir sonraki aya aktarılır',
+    'IADE koşulları için depoya başvurun',
+    'İade ve değişim süresi 7 gündür.',
+    'Not: Fiyat farkı faturası ay sonunda ayrıca düzenlenir.',
+    'Açıklama: Hasarlı ürünler için iade faturası düzenleyiniz.',
+    'Satıştan iade talepleri 7 gün içinde değerlendirilir.',
+    'Alınan iade ürünleri depo onayına tabidir.',
+    'İade / değişim şartları arka sayfadadır.',
+    'Belge tipi iade koşullarına göre belirlenir.',
+    'Sıra  Ürün Adı   Birim Fiyat   Fiyat Farkı   Tutar',
+    'Sıra  Ürün Adı   Miktar   İade   Tutar'
+  ];
+
+  for (const satir of yanlisPozitifSatirlar) {
+    const metin = sentetikBelgeTipi(satir);
+    assert.equal(belgeTipiBul(metin), 'alis', `belgeTipiBul -> alis: ${satir}`);
+    const sonuc = metindenFaturaCoz(metin);
+    assert.equal(sonuc.belge_tipi, 'alis', `metindenFaturaCoz -> alis: ${satir}`);
+    assert.equal(sonuc.baslik.tedarikci_vkn, '1234567890', `vkn korunur: ${satir}`);
+    assert.equal(sonuc.baslik.fatura_no, 'BLG2026000000101', `fatura_no korunur: ${satir}`);
+    assert.equal(sonuc.baslik.tarih, '2026-12-05', `tarih korunur: ${satir}`);
+    assert.equal(sonuc.kalemler.length, 1, `kalem korunur: ${satir}`);
+  }
+
+  // Gercek iade basliklari, etiketli degerler, acik iade varyantlari ve tekil/ASCII kisa degerler korunur
+  const iadeSatirlari = [
+    'İADE FATURASI',
+    'IADE FATURASI',
+    'İade Faturası',
+    'E-FATURA - İADE FATURASI',
+    '*** İADE FATURASI ***',
+    'ANADOLU ECZA DEPOSU TIC. A.S.   İADE FATURASI',
+    'İADE',
+    'IADE',
+    'iade',
+    'Belge Tipi:\nIADE',
+    'Belge Tipi: İADE',
+    'Belge Tipi: IADE',
+    'Fatura Tipi: İADE   Senaryo: TİCARİFATURA',
+    'Belge Türü: İade Faturası',
+    'SATIŞTAN İADE',
+    'SATISTAN IADE',
+    'Satıştan İade Faturası',
+    'ALINAN İADE',
+    'ALINAN IADE',
+    'Alınan İade Faturası',
+    'ALIŞ İADE',
+    'ALIS IADE',
+    'Alıştan İade',
+    'ANADOLU ECZA DEPOSU   SATIŞTAN İADE',
+    'ALINAN İADE   Fatura No: BLG2026000000101'
+  ];
+
+  for (const satir of iadeSatirlari) {
+    const metin = sentetikBelgeTipi(satir);
+    assert.equal(belgeTipiBul(metin), 'iade', `belgeTipiBul -> iade: ${satir}`);
+    assert.equal(metindenFaturaCoz(metin).belge_tipi, 'iade', `metindenFaturaCoz -> iade: ${satir}`);
+  }
+
+  // Gercek fiyat farki basliklari, etiketli degerler ve tekil/ASCII kisa degerler korunur
+  const fiyatFarkiSatirlari = [
+    'FİYAT FARKI FATURASI',
+    'FIYAT FARKI FATURASI',
+    'E-ARŞİV FATURA / FİYAT FARKI FATURASI',
+    'FİYAT FARKI FATURASI   Fatura No: BLG2026000000101',
+    'FİYAT FARKI',
+    'FIYAT FARKI',
+    'fiyat farki',
+    'FIYAT_FARKI',
+    'Belge Tipi:\nFIYAT FARKI',
+    'Belge Tipi: Fiyat Farkı',
+    'Belge Tipi: FIYAT FARKI',
+    'Belge Tipi: FIYAT_FARKI',
+    'Fatura No: BLG2026000000101   Fatura Tipi: FİYAT FARKI',
+    'Fatura Türü: Fiyat Farkı'
+  ];
+
+  for (const satir of fiyatFarkiSatirlari) {
+    const metin = sentetikBelgeTipi(satir);
+    assert.equal(belgeTipiBul(metin), 'fiyat_farki', `belgeTipiBul -> fiyat_farki: ${satir}`);
+    assert.equal(metindenFaturaCoz(metin).belge_tipi, 'fiyat_farki', `metindenFaturaCoz -> fiyat_farki: ${satir}`);
+  }
+
+  // Gercek iade faturasinda gecen fiyat farki kosul notu belge tipini fiyat_farki yapmaz
+  const iadeVeFiyatFarkiNotu = sentetikBelgeTipi('İADE FATURASI', 'Fiyat farkı talepleri bir sonraki aya aktarılır');
+  assert.equal(belgeTipiBul(iadeVeFiyatFarkiNotu), 'iade');
+  assert.equal(metindenFaturaCoz(iadeVeFiyatFarkiNotu).belge_tipi, 'iade');
+});
+
 test('kalemGuveni: satir guven skoru ve uyari bayraklarini uretir', () => {
   const temiz = kalemGuveni({
     urun_adi: 'PAROL', barkod: '8699546090112', ilac_id: 1,
