@@ -190,6 +190,47 @@ test('yerel OCR metin cozumleyici: ayni satirdaki toplam etiketlerini kendi dili
   assert.equal(ayriSatirVaryant.kalemler.length, 0);
 });
 
+test('yerel OCR metin cozumleyici: etiketli bosluklu GIB fatura numarasini birlestirir, bitisik ve ilgisiz formatlari korur', () => {
+  const sentetikFaturaNo = (noSatiri, tarihSatiri = 'Fatura Tarihi: 05.12.2026') => [
+    'ANADOLU ECZA DEPOSU TIC. A.S.',
+    'VKN: 1234567890',
+    noSatiri,
+    ...(tarihSatiri ? [tarihSatiri] : []),
+    '1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %0 %10 10,00 100,00',
+    'Ödenecek Tutar: 110,00 TL'
+  ].join('\n');
+
+  // Acik etiketli bosluklu kanonik GIB numaralari birlestirilir
+  const tamBosluklu = metindenFaturaCoz(sentetikFaturaNo('Fatura No: ABC 2026 000000101'));
+  assert.equal(tamBosluklu.baslik.fatura_no, 'ABC2026000000101');
+  assert.equal(tamBosluklu.baslik.tarih, '2026-12-05');
+  assert.equal(tamBosluklu.kalemler.length, 1);
+
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: abc 2026 000000101')).baslik.fatura_no, 'ABC2026000000101');
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Belge No: A1B 2026000000202')).baslik.fatura_no, 'A1B2026000000202');
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Seri Sıra: XYZ2026 000000303')).baslik.fatura_no, 'XYZ2026000000303');
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Seri/Sıra: DEP 2026 000000404')).baslik.fatura_no, 'DEP2026000000404');
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Seri-Sıra No: ECZ 2026 000000505')).baslik.fatura_no, 'ECZ2026000000505');
+
+  const ayniSatirTarihli = metindenFaturaCoz(sentetikFaturaNo('Fatura No: ABC 2026 000000101   Fatura Tarihi: 05.12.2026', null));
+  assert.deepEqual([ayniSatirTarihli.baslik.fatura_no, ayniSatirTarihli.baslik.tarih], ['ABC2026000000101', '2026-12-05']);
+
+  // Bitisik GIB ve manuel numaralar degismez
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: ABC2026000000123')).baslik.fatura_no, 'ABC2026000000123');
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('ABC2026000000777')).baslik.fatura_no, 'ABC2026000000777');
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: MAN-2026/0045')).baslik.fatura_no, 'MAN-2026/0045');
+
+  // Etiketsiz, gecersiz uzunluklu, ilgisiz veya serbest manuel bosluklu formatlar birlestirilmez
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('ABC 2026 000000101')).baslik.fatura_no, null);
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Sipariş No: ABC 2026 000000101')).baslik.fatura_no, null);
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: ABC 2026 0000001019')).baslik.fatura_no, null);
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: ABC 2026 00000010')).baslik.fatura_no, null);
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: ABC 1999 000000101')).baslik.fatura_no, null);
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: MAN 2026 45')).baslik.fatura_no, null);
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: ABCD 2026 000000101')).baslik.fatura_no, 'ABCD');
+  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: VKN 2026 000000101')).baslik.fatura_no, null);
+});
+
 test('kalemGuveni: satir guven skoru ve uyari bayraklarini uretir', () => {
   const temiz = kalemGuveni({
     urun_adi: 'PAROL', barkod: '8699546090112', ilac_id: 1,
