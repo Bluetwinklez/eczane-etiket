@@ -297,6 +297,33 @@ test('mobilde fatura kalemi karttan duzenlenip kaydedilir ve kontrol uyarisi kal
   expect(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
+test('mobilde fatura kalemleri penceresinden tek dokunusla fatura onaylanir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const urun = db.prepare("SELECT id, ad, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+  // Katalog alis fiyati KDV dahil birim maliyetle esit (55 TL) -> sorunsuz tek dokunusla onay
+  db.prepare('UPDATE ilaclar SET alis_fiyati = 55 WHERE id = ?').run(urun.id);
+  const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', {
+    data: { fatura_no: 'ONAY-E2E', tedarikci_ad: 'Deneme Depo', tarih: '2026-12-10', toplam: 110 }
+  });
+  expect(yanit.status()).toBe(201);
+  const { id } = await yanit.json();
+  db.prepare('UPDATE faturalar SET kdv_haric = 100, kdv = 10 WHERE id = ?').run(id);
+  db.prepare(`INSERT INTO fatura_kalemleri
+    (fatura_id, sira, urun_adi, barkod, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar, ilac_id)
+    VALUES (?, 1, ?, ?, 2, 0, 50, 10, 10, 100, ?)`).run(id, urun.ad, urun.barkod, urun.id);
+
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await page.getByRole('button', { name: /ONAY-E2E kalemlerini incele/ }).click();
+  const pencere = page.getByRole('dialog', { name: /ONAY-E2E fatura kalemleri/ });
+  await expect(pencere).toBeVisible();
+
+  await pencere.getByRole('button', { name: 'Faturayı onayla' }).click();
+  await expect(pencere.getByText('Onaylandı')).toBeVisible();
+  expect(db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).toBe('onaylandi');
+  expect(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test('iPhone görünümünde PDF fatura eklenir; listede küçük resim, dokununca görüntüleyici açılır', async ({ page, eczam }) => {
   const PDFDocument = require('pdfkit');
   const pdf = await new Promise((coz) => {

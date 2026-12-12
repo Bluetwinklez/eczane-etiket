@@ -425,6 +425,11 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 .ft-kalem-tam { grid-column: 1 / -1; }
 .ft-kalem-alan input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 44px; padding: 8px 10px; border: var(--k); border-radius: 10px; background: var(--beyaz); color: var(--metin); font: inherit; }
 .ft-kalem-form-dugmeler { display: flex; gap: 8px; flex-wrap: wrap; }
+.ft-kalem-onay-alan { display: grid; gap: 8px; margin-top: 8px; }
+.ft-kalem-durum { font-weight: 700; font-size: 0.9rem; }
+.ft-kalem-kontrol { display: grid; gap: 8px; background: var(--zemin-duz); padding: 10px; border-radius: 12px; }
+.ft-kalem-kontrol-oge { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; font-size: 0.9rem; }
+.ft-kalem-kontrol-oge input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
 .ft-sayfa { position: relative; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: var(--krem, #f3efe6); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12); animation: ft-gir 0.25s ease-out; }
 .ft-sayfa img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .ft-sayfa span { position: absolute; left: 6px; bottom: 6px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 12px; font-weight: 700; border-radius: 99px; padding: 2px 8px; pointer-events: none; }

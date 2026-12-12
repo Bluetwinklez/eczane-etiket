@@ -11,6 +11,9 @@ from eczane_etiket.main import AUTOSAVE_MS, App, RIGHT_PANEL_WIDTH
 @pytest.fixture(scope="module")
 def app(app_olusturucu):
     instance = app_olusturucu(App)
+    if instance._autosave_after_id is not None:
+        instance.after_cancel(instance._autosave_after_id)
+        instance._autosave_after_id = None
     instance.update()
     yield instance
     try:
