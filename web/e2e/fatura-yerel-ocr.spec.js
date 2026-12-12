@@ -88,7 +88,9 @@ test('fatura yerel OCR: AI kapaliyken okur, guven bayraklarini gosterir ve tasma
 
   try {
     await girisYap(page.request, eczam);
-    const parol = eczam.veritabani.prepare("SELECT barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+    const parol = eczam.veritabani.prepare("SELECT id FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+    const gecerliBarkod = '1234567890128';
+    eczam.veritabani.prepare('UPDATE ilaclar SET barkod = ? WHERE id = ?').run(gecerliBarkod, parol.id);
     const sayfalar = await ornekFaturaGorseli(page);
 
     const ekle = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
@@ -102,8 +104,8 @@ test('fatura yerel OCR: AI kapaliyken okur, guven bayraklarini gosterir ve tasma
       'VKN: 1234567890',
       'Fatura No: YRL2026000000101',
       'Fatura Tarihi: 08.12.2026',
-      `1 PAROL 500 MG 20 TABLET ${parol.barkod} 10 KUTU 14,10 %0 %10 14,10 141,00`,
-      '2 ŞÜPHELİ ÜRÜN 8699999999991 5 KUTU 20,00 %0 %18 9,00 50,00',
+      `1 PAROL 500 MG 20 TABLET ${gecerliBarkod} 10 KUTU 14,10 %0 %10 14,10 141,00`,
+      '2 ŞÜPHELİ ÜRÜN 1234567890129 5 KUTU 20,00 %0 %18 9,00 50,00',
       'Mal Hizmet Toplam Tutarı: 191,00 TL',
       'Hesaplanan KDV: 23,10 TL',
       'Ödenecek Tutar: 214,10 TL'
@@ -136,6 +138,7 @@ test('fatura yerel OCR: AI kapaliyken okur, guven bayraklarini gosterir ve tasma
     await expect(supheliSatir).toHaveAttribute('data-guven', 'dusuk');
     await expect(supheliSatir).toHaveClass(/fa-satir-dusuk/);
     await expect(supheliSatir.locator('.fa-bayrak').first()).toBeVisible();
+    await expect(supheliSatir.getByText('Barkod hatalı', { exact: true })).toBeVisible();
 
     // Suphelileri uste al: dusuk guvenli satir ilk siraya gelir
     await page.locator('#fa-supheli-uste').click();
