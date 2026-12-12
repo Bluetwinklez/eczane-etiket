@@ -1,4 +1,4 @@
-/* global getComputedStyle -- page.evaluate icindeki kod tarayicida calisir */
+/* global getComputedStyle DataTransfer DragEvent -- page.evaluate icindeki kod tarayicida calisir */
 // Alis faturasi: PDF fatura tarayicida sayfa resimlerine cevrilip yuklenir (yukleme ilerlemesi gorunur),
 // kucuk resim ve goruntuleyici PDF sayfalarini gosterir; "Elle fatura gir" ile bos fatura acilip satir girilir.
 const { join } = require('node:path');
@@ -85,4 +85,82 @@ test('fatura: elle fatura gir bos fatura acar, satir girilip kaydedilir', async 
   await expect.poll(() => eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id WHERE f.kaynak = 'elle' AND f.fatura_no = 'EL-1'").get().n).toBe(1);
   await page.locator('#fa-geri').click();
   await expect(page.locator('#fa-liste-kart')).toContainText('Elle Deposu');
+});
+
+test('fatura: yukleme surerken cift gonderimi engeller, yeniden cizimde kilidi korur ve hata sonrasi ayni dosyayi yeniden secer', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1366, height: 820 });
+  await page.goto(eczam.base + '/#faturalar');
+  await expect(page.locator('#fa-liste-kart')).toBeVisible();
+
+  const pdf = await ornekPdf(1);
+  const dosya = { name: 'sentetik-fatura.pdf', mimeType: 'application/pdf', buffer: pdf };
+
+  let postSayisi = 0;
+  let ilkIstekGeldiCoz;
+  const ilkIstekGeldi = new Promise((coz) => { ilkIstekGeldiCoz = coz; });
+  let ilkIstegiBirak;
+  const ilkIstekBekle = new Promise((coz) => { ilkIstegiBirak = coz; });
+
+  await page.route(
+    (url) => url.pathname === '/api/faturalar',
+    async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      postSayisi += 1;
+      if (postSayisi === 1) {
+        ilkIstekGeldiCoz();
+        await ilkIstekBekle;
+        return route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'Geçici sunucu hatası' })
+        });
+      }
+      return route.continue();
+    }
+  );
+
+  const birak = (veri) =>
+    page.locator('#fa-liste-kart').evaluate((el, baytlar) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(baytlar)], 'suruklenen.pdf', { type: 'application/pdf' }));
+      el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    }, [...veri]);
+
+  await page.locator('#fa-foto').setInputFiles(dosya);
+  await ilkIstekGeldi;
+  expect(postSayisi).toBe(1);
+  await expect(page.locator('#fa-foto')).toBeDisabled();
+  await expect(page.locator('#fa-yukleme')).toBeVisible();
+
+  // Yukleme beklerken surukle-birak ikinci gonderimi baslatmaz
+  await birak(pdf);
+  await page.waitForTimeout(150);
+  expect(postSayisi).toBe(1);
+
+  // Ayni liste gorunumu yeniden cizildiginde kilit ve ilerleme korunur
+  await page.locator('#fa-liste-kart').evaluate((el) => { el.dataset.eski = '1'; });
+  await page.locator('#fa-tip').selectOption('alis');
+  await expect(page.locator('#fa-liste-kart')).not.toHaveAttribute('data-eski', '1');
+  await expect(page.locator('#fa-foto')).toBeDisabled();
+  await expect(page.locator('#fa-yukleme')).toBeVisible();
+
+  await birak(pdf);
+  await page.waitForTimeout(150);
+  expect(postSayisi).toBe(1);
+
+  // Hata sonrasinda kilit acilir ve ayni dosya yeniden secilip gonderilebilir
+  ilkIstegiBirak();
+  await expect(page.locator('.toast').last()).toContainText('Geçici sunucu hatası');
+  await expect(page.locator('#fa-yukleme')).toBeHidden();
+  await expect(page.locator('#fa-foto')).toBeEnabled();
+  await expect(page.locator('#fa-foto')).toHaveValue('');
+
+  await page.locator('#fa-foto').setInputFiles(dosya);
+  await expect(page.locator('#fa-form')).toBeVisible({ timeout: 20000 });
+  expect(postSayisi).toBe(2);
+  expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM faturalar WHERE kaynak = 'foto'").get().n).toBe(1);
+  expect(hatalar).toEqual([]);
 });

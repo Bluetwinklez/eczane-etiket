@@ -361,6 +361,35 @@
   const durumRozeti = (x) => (x.mal_kabul_id ? `<span class="badge ok" title="Mal kabul #${x.mal_kabul_id}">📦 Stokta</span>` : rozet(x.durum));
 
   const listeIstekleri = new WeakMap();
+  let aktifFotoYukleme = null;
+
+  function fotoYuklemeDurumunuYansit(kok) {
+    if (!kok) return;
+    const is = aktifFotoYukleme && aktifFotoYukleme.kok === kok ? aktifFotoYukleme : null;
+    const girdi = kok.querySelector('#fa-foto');
+    if (girdi) {
+      girdi.disabled = Boolean(is);
+      const etiket = girdi.closest('label');
+      if (etiket) {
+        if (is) etiket.setAttribute('aria-disabled', 'true');
+        else etiket.removeAttribute('aria-disabled');
+      }
+    }
+    const durum = kok.querySelector('#fa-yukleme');
+    if (!durum) return;
+    if (!is || !is.metin) {
+      durum.hidden = true;
+      return;
+    }
+    const cubuk = durum.querySelector('progress');
+    const yazi = durum.querySelector('span');
+    durum.hidden = false;
+    if (yazi) yazi.textContent = is.metin;
+    if (cubuk) {
+      if (is.oran == null) cubuk.removeAttribute('value');
+      else cubuk.value = is.oran;
+    }
+  }
 
   async function listeCiz(container, view) {
     const istek = {};
@@ -513,22 +542,19 @@
         view.render(view.kok || container);
       })
     );
-    async function fotoGonder(dosyalar) {
-      const secilen = [...dosyalar].filter((d) => /^image\//.test(d.type) || d.type === 'application/pdf' || /\.pdf$/i.test(d.name));
-      if (!secilen.length) {
-        UI.toast('Yalnızca fotoğraf (JPEG, PNG, WebP) ya da PDF gönderilebilir. e-Fatura için "e-Fatura XML" düğmesini kullanın.', 'error');
-        return;
-      }
-      const durum = container.querySelector('#fa-yukleme');
-      const cubuk = durum.querySelector('progress');
-      const yazi = durum.querySelector('span');
+    const kok = view.kok || container;
+    async function fotoGonder(dosyalar, is, kilidiAc) {
       const goster = (metin, oran) => {
-        durum.hidden = false;
-        yazi.textContent = metin;
-        if (oran == null) cubuk.removeAttribute('value');
-        else cubuk.value = oran;
+        is.metin = metin;
+        is.oran = oran;
+        fotoYuklemeDurumunuYansit(kok);
       };
       try {
+        const secilen = dosyalar.filter((d) => /^image\//.test(d.type) || d.type === 'application/pdf' || /\.pdf$/i.test(d.name));
+        if (!secilen.length) {
+          UI.toast('Yalnızca fotoğraf (JPEG, PNG, WebP) ya da PDF gönderilebilir. e-Fatura için "e-Fatura XML" düğmesini kullanın.', 'error');
+          return;
+        }
         const sayfalar = [];
         let fazla = false;
         for (const d of secilen) {
@@ -551,20 +577,48 @@
         goster(`Gönderiliyor (${sayfalar.length} sayfa)… %0`, 0);
         const r = await ilerlemeliGonder('/api/faturalar', { sayfalar }, (o) => goster(`Gönderiliyor (${sayfalar.length} sayfa)… %${Math.round(o * 100)}`, o));
         view.acik = r.id;
-        const kok = view.kok || container;
-        if (r.durum === 'okunuyor') return await ocrSonucunuBekle(kok, view, r.id);
+        if (r.durum === 'okunuyor') {
+          kilidiAc();
+          return await ocrSonucunuBekle(kok, view, r.id);
+        }
         await view.render(kok);
       } catch (err) {
-        durum.hidden = true;
         let mesaj = err.message;
         if (err.name === 'PasswordException') mesaj = 'PDF parola korumalı. Parolasız bir kopya seçin.';
         else if (/PDF|Invalid/i.test(err.name + err.message) && !/gönderil|Sunucu/.test(err.message)) mesaj = 'PDF açılamadı (dosya bozuk olabilir).';
         UI.toast(mesaj, 'error');
         return false;
+      } finally {
+        kilidiAc();
       }
     }
-    const gonder = (dosyalar) => SayfaIsleri.izle(view.kok || container, () => fotoGonder(dosyalar));
-    container.querySelector('#fa-foto').addEventListener('change', (e) => gonder(e.target.files));
+    const gonder = (dosyalar) => {
+      const secilecek = [...(dosyalar || [])];
+      if (!secilecek.length || aktifFotoYukleme) return;
+      const is = { kok, metin: '', oran: null };
+      aktifFotoYukleme = is;
+      fotoYuklemeDurumunuYansit(kok);
+      const kilidiAc = () => {
+        if (aktifFotoYukleme !== is) return;
+        aktifFotoYukleme = null;
+        const girdi = kok.querySelector('#fa-foto');
+        if (girdi) girdi.value = '';
+        fotoYuklemeDurumunuYansit(kok);
+      };
+      try {
+        return SayfaIsleri.izle(kok, () => fotoGonder(secilecek, is, kilidiAc));
+      } catch (err) {
+        kilidiAc();
+        throw err;
+      }
+    };
+    fotoYuklemeDurumunuYansit(kok);
+    container.querySelector('#fa-foto').addEventListener('change', (e) => {
+      const dosyalar = [...(e.target.files || [])];
+      e.target.value = '';
+      if (!dosyalar.length) return;
+      gonder(dosyalar);
+    });
     container.querySelector('#fa-elle').addEventListener('click', async () => {
       try {
         const r = await Api.post('/api/faturalar/elle', {});
@@ -580,7 +634,7 @@
     birakma.addEventListener('dragover', (e) => {
       if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
       e.preventDefault();
-      birakma.classList.add('fa-birak');
+      if (!aktifFotoYukleme) birakma.classList.add('fa-birak');
     });
     birakma.addEventListener('dragleave', (e) => {
       if (!birakma.contains(e.relatedTarget)) birakma.classList.remove('fa-birak');
