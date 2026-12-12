@@ -100,15 +100,86 @@ test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', as
   await page.locator('#fa-excel').click();
   expect((await indirme).suggestedFilename()).toMatch(/^faturalar-.*\.xlsx$/);
 
-  // Ayrintida sayfa resmi goruntuleyiciyi acar; kalem satiri secilince vurgulanir
+  // Ayrintida sayfa resmi secili sayfayi tam ekran acar; kalem satiri secilince vurgulanir
   await page.locator(`tr[data-id="${id}"] td:nth-child(3)`).click();
   await expect(page.locator('#fa-form')).toBeVisible();
   await page.locator('#fa-kalemler tbody tr').first().locator('input').first().focus();
   await expect(page.locator('#fa-kalemler tbody tr').first()).toHaveClass(/fa-secili/);
   await page.locator('[data-sayfa="2"]').click();
+  await expect(page.locator('.fa-onizleme-kart')).toHaveAttribute('data-secili-sayfa', '2');
   await expect(page.locator('.fa-gorucu .fa-gorucu-sayfa')).toContainText('Sayfa 2 / 2');
   await page.locator('.fa-gorucu').getByRole('button', { name: /Kapat/ }).click();
   await expect(page.locator('.fa-gorucu')).toHaveCount(0);
+});
+
+test('fatura ayrintisi yan onizleme: sayfa gecisi, dondurme, yakinlastirma ve form duzenlemeleri korunur', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1366, height: 820 });
+  await page.goto(eczam.base + '/#faturalar');
+  await expect(page.locator('#fa-liste-kart')).toBeVisible();
+
+  const sayfalar = await faturaResimleri(page);
+  const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+  expect(yanit.status()).toBe(201);
+  const { id } = await yanit.json();
+  await expect.poll(() => eczam.veritabani.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).not.toBe('okunuyor');
+  await page.reload();
+
+  await page.locator(`tr[data-id="${id}"] td:nth-child(3)`).click();
+  await expect(page.locator('#fa-form')).toBeVisible();
+
+  const onizleme = page.locator('.fa-onizleme-kart');
+  const resim = onizleme.locator('.fa-onizleme-alan img');
+  await expect(onizleme).toBeVisible();
+  await expect(onizleme).toHaveAttribute('data-secili-sayfa', '1');
+  await expect.poll(() => resim.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+
+  // Formda kaydedilmemis duzenleme yap
+  const notAlani = page.locator('#fa-form input[name="notlar"]');
+  await notAlani.fill('Yan onizleme kontrol notu');
+
+  // Sayfa gecisi (sonraki dugme ve kucuk resim)
+  await onizleme.getByRole('button', { name: 'Sonraki sayfa' }).click();
+  await expect(onizleme).toHaveAttribute('data-secili-sayfa', '2');
+  await expect(onizleme.locator('.fa-onizleme-durum')).toContainText('Sayfa 2 / 2');
+  await expect(resim).toHaveAttribute('src', new RegExp(`/api/faturalar/${id}/sayfa/2`));
+  await expect.poll(() => resim.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+  await onizleme.locator('[data-sayfa="1"]').click();
+  await expect(page.locator('.fa-gorucu .fa-gorucu-sayfa')).toContainText('Sayfa 1 / 2');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.fa-gorucu')).toHaveCount(0);
+  await expect(onizleme).toHaveAttribute('data-secili-sayfa', '1');
+  await onizleme.locator('[data-sayfa="2"]').click();
+  await expect(page.locator('.fa-gorucu .fa-gorucu-sayfa')).toContainText('Sayfa 2 / 2');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.fa-gorucu')).toHaveCount(0);
+  await expect(onizleme).toHaveAttribute('data-secili-sayfa', '2');
+
+  // 90 derece dondurme ve yakinlastirma/uzaklastirma
+  await onizleme.getByRole('button', { name: '90 derece döndür' }).click();
+  await expect(onizleme).toHaveAttribute('data-aci', '90');
+  await expect(resim).toHaveAttribute('style', /rotate\(90deg\)/);
+
+  await onizleme.getByRole('button', { name: 'Yakınlaştır' }).click();
+  await onizleme.getByRole('button', { name: 'Yakınlaştır' }).click();
+  await expect(onizleme).toHaveAttribute('data-olcek', '1.5');
+  const kaydirilir = await onizleme.locator('.fa-onizleme-alan').evaluate((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight);
+  expect(kaydirilir).toBe(true);
+  const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(tasma).toBeLessThanOrEqual(4);
+
+  await onizleme.getByRole('button', { name: 'Uzaklaştır' }).click();
+  await expect(onizleme).toHaveAttribute('data-olcek', '1.25');
+
+  // Secili sayfayi tam ekran goruntuleyicide ac ve kapat; yazilan form duzenlemeleri kaybolmasin
+  await onizleme.getByRole('button', { name: 'Seçili sayfayı tam ekran aç' }).click();
+  const gorucu = page.locator('.fa-gorucu');
+  await expect(gorucu).toBeVisible();
+  await expect(gorucu.locator('.fa-gorucu-sayfa')).toContainText('Sayfa 2 / 2');
+  await expect(gorucu.locator('.fa-gorucu-alan img')).toHaveAttribute('src', new RegExp(`/api/faturalar/${id}/sayfa/2`));
+  await page.keyboard.press('Escape');
+  await expect(gorucu).toHaveCount(0);
+  await expect(notAlani).toHaveValue('Yan onizleme kontrol notu');
 });
 
 test('fatura listesi telefonda tasmaz; yapay zeka yoksa uyari gorunur', async ({ page, eczam }) => {
