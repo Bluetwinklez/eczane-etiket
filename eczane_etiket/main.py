@@ -2670,13 +2670,29 @@ class App(tk.Tk):
             return
         if not self._confirm_or_warn_invalid_dates(entries):
             return
-        tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
-        tmp.close()
-        build_label_pdf(self.active_profile, entries, tmp.name)
+
+        def _cleanup_temp(path: Optional[str]):
+            if not path:
+                return
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+                tmp_path = tmp.name
+            build_label_pdf(self.active_profile, entries, tmp_path)
+        except Exception as exc:
+            _cleanup_temp(tmp_path)
+            messagebox.showerror("Yazdırma Hatası", f"Etiket PDF'i oluşturulamadı:\n{exc}")
+            return
+
         target_printer = None
         if hasattr(self, "selected_printer_var") and self.selected_printer_var.get() != "(Varsayılan Yazıcı)":
             target_printer = self.selected_printer_var.get().strip()
-        success, error = print_pdf(tmp.name, printer_name=target_printer)
+        success, error = print_pdf(tmp_path, printer_name=target_printer)
         if not success:
             open_anyway = messagebox.askyesno(
                 "Yazdırma Uyarısı",
@@ -2685,9 +2701,12 @@ class App(tk.Tk):
             )
             if open_anyway:
                 try:
-                    os.startfile(tmp.name)
+                    os.startfile(tmp_path)
                 except Exception as e:
+                    _cleanup_temp(tmp_path)
                     messagebox.showerror("Hata", f"PDF açılamadı: {e}")
+            else:
+                _cleanup_temp(tmp_path)
             return
 
         _beep_success()
