@@ -1200,6 +1200,49 @@ window.EczamEklenti = (M) => {
     kok.querySelector('[data-g=kapat]').focus();
   }
 
+  async function faturaKalemleriniAc(fatura, dugme, kapsayici) {
+    const pencere = document.createElement('dialog');
+    pencere.className = 'ft-kalem-pencere';
+    pencere.setAttribute('aria-labelledby', 'ft-kalem-baslik');
+    pencere.innerHTML = `<div class="ft-kalem-pencere-ust">
+        <h2 id="ft-kalem-baslik">${fatura.fatura_no ? `${esc(fatura.fatura_no)} fatura kalemleri` : 'Fatura kalemleri'}</h2>
+        <button type="button" class="hap" autofocus>Kapat</button>
+      </div>
+      <label class="ft-kalem-filtre" hidden><input type="checkbox" /> Yalnız kontrol gerekenler</label>
+      <p class="ft-kalem-bilgi" role="status">Kalemler yükleniyor…</p>
+      <ul class="ft-kalem-liste" aria-label="Fatura kalemleri"></ul>`;
+    const filtre = pencere.querySelector('input');
+    const bilgi = pencere.querySelector('.ft-kalem-bilgi');
+    const liste = pencere.querySelector('.ft-kalem-liste');
+    pencere.querySelector('button').addEventListener('click', () => pencere.close());
+    pencere.addEventListener('close', () => {
+      pencere.remove();
+      (dugme.isConnected ? dugme : kapsayici.querySelector(`[data-ft-kalem="${fatura.id}"]`))?.focus();
+    }, { once: true });
+    kapsayici.parentElement.appendChild(pencere);
+    pencere.showModal();
+    try {
+      const veri = await get(`/api/faturalar/${fatura.id}`);
+      if (!pencere.isConnected || !pencere.open) return;
+      const birim = /^[A-Z]{3}$/.test(veri.para_birimi) ? veri.para_birimi : 'TRY';
+      const bicim = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: birim });
+      const secenek = { esc, ondalik, para: bicim.format };
+      liste.innerHTML = veri.kalemler.map((kalem) => window.FaturaKalemKart.kart(kalem, secenek)).join('');
+      bilgi.textContent = veri.kalemler.length ? `${veri.kalemler.length} kalem` : 'Bu faturada henüz kalem yok.';
+      filtre.parentElement.hidden = !veri.kalemler.length;
+      filtre.addEventListener('change', () => {
+        let gorunen = 0;
+        for (const kart of liste.children) {
+          kart.hidden = filtre.checked && kart.dataset.kontrol !== '1';
+          if (!kart.hidden) gorunen++;
+        }
+        bilgi.textContent = gorunen ? `${gorunen} kalem` : 'Kontrol gereken kalem yok.';
+      });
+    } catch (hata) {
+      if (pencere.open) bilgi.textContent = hataMesaji(hata);
+    }
+  }
+
   async function faturaTaraEkrani() {
     if (!yonetici()) return cerceve('Fatura Tara', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
     const sahip = `${oturum.kullanici.id}:${oturum.kullanici.sube_id}`;
@@ -1500,7 +1543,8 @@ window.EczamEklenti = (M) => {
           ? listeKart(
               liste
                 .map(
-                  (f) => `<div class="satir"${f.sayfa_sayisi ? ` data-fatura="${f.id}" role="button" tabindex="0" style="cursor:pointer"` : ''}>${f.sayfa_sayisi ? `<img class="ft-kucuk" src="/api/faturalar/${f.id}/sayfa/1?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}" alt="" loading="lazy" />` : ''}<div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${tarihKisa(f.tarih || f.olusturma)} · ${f.kalem_sayisi} kalem${f.toplam !== null ? ` · ${f.belge_tipi === 'iade' ? '−' : ''}${tl(f.toplam)}` : ''}${f.mal_kabul_id ? ' · stokta' : ''}${f.hafiza_kalem ? ` · <span class="ft-hafiza" title="Bu tedarikçinin önceki faturasında elle bağlanan ürünler kendiliğinden bağlandı">🧠 ${f.hafiza_kalem} ürün önceki faturadan</span>` : ''}</small></div>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade" title="İade faturası: stoğa alınmaz, toplamdan düşer">İade</span> ' : ''}${f.belge_tipi === 'fiyat_farki' ? '<span class="rozet ft-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz">Fiyat farkı</span> ' : ''}<span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span></div>`
+                  (f) => `<div class="ft-fatura-oge"><div class="satir"${f.sayfa_sayisi ? ` data-fatura="${f.id}" role="button" tabindex="0" style="cursor:pointer"` : ''}>${f.sayfa_sayisi ? `<img class="ft-kucuk" src="/api/faturalar/${f.id}/sayfa/1?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}" alt="" loading="lazy" />` : ''}<div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${tarihKisa(f.tarih || f.olusturma)} · ${f.kalem_sayisi} kalem${f.toplam !== null ? ` · ${f.belge_tipi === 'iade' ? '−' : ''}${tl(f.toplam)}` : ''}${f.mal_kabul_id ? ' · stokta' : ''}${f.hafiza_kalem ? ` · <span class="ft-hafiza" title="Bu tedarikçinin önceki faturasında elle bağlanan ürünler kendiliğinden bağlandı">🧠 ${f.hafiza_kalem} ürün önceki faturadan</span>` : ''}</small></div>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade" title="İade faturası: stoğa alınmaz, toplamdan düşer">İade</span> ' : ''}${f.belge_tipi === 'fiyat_farki' ? '<span class="rozet ft-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz">Fiyat farkı</span> ' : ''}<span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span></div>
+                    ${f.kalem_sayisi > 0 ? `<button type="button" class="hap" data-ft-kalem="${f.id}" aria-label="${esc(f.fatura_no || f.tedarikci_ad || 'Fatura')} kalemlerini incele">Kalemleri incele</button>` : ''}</div>`
                 )
                 .join('')
             )
@@ -1510,6 +1554,10 @@ window.EczamEklenti = (M) => {
           const ac = () => faturaGoruntule(liste.find((f) => f.id === Number(el.dataset.fatura)));
           el.addEventListener('click', ac);
           el.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), ac()));
+        });
+        kutu.querySelectorAll('[data-ft-kalem]').forEach((el) => {
+          const fatura = liste.find((f) => f.id === Number(el.dataset.ftKalem));
+          el.addEventListener('click', () => faturaKalemleriniAc(fatura, el, kutu));
         });
         if (liste.some((f) => f.durum === 'okunuyor')) setTimeout(sonCiz, 4000);
       } catch (err) {
