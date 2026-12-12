@@ -44,7 +44,11 @@ MEDULA_PATTERNS = [
     re.compile(r"doktor\s*ad[ıi]", re.IGNORECASE),
 ]
 
-_DOSAGE_LINE_RE = re.compile(r"\b\d+\s*[xX\*]\s*\d+\b")
+_DOSAGE_LINE_RE = re.compile(r"\b\d+\s*[x*]\s*\d+\b(?!\s*(?:mm|cm|m|px)\b)")
+_MEDICATION_WORD_RE = re.compile(
+    r"\b(?:tablet|tb|surup|kapsul|gunde|damla|merhem|krem|flakon|kutu|poset|sase|mg)\b"
+    r"|\b\d+(?:[.,]\d+)?mg\b"
+)
 
 # Bir Medula reçete ekranının metni birkaç bin karakterdir. Panoya kopyalanan çok büyük metin
 # (Excel sayfası, günlük dosyası) reçete sayılmaz ve her pano yoklamasında baştan taranmaz.
@@ -71,7 +75,8 @@ def is_medula_prescription_text(text: str) -> bool:
 
     # Medula başlıkları BÜYÜK harflidir; .lower() "İ"yi "i" + birleşen nokta yapar ve "KİMLİK", "İLAÇ"
     # hiç eşleşmezdi. tr_fold Türkçe harfleri sadeleştirir ("kimlik", "ilac"); satırlar korunur.
-    t_lower = "\n".join(tr_fold(line) for line in text.splitlines())
+    lines = [tr_fold(line) for line in text.splitlines()]
+    t_lower = "\n".join(lines)
 
     # 1. Doğrudan Medula anahtar kelime eşleşmesi
     matches = sum(1 for p in MEDULA_PATTERNS if p.search(t_lower))
@@ -79,20 +84,7 @@ def is_medula_prescription_text(text: str) -> bool:
         return True
 
     # 2. İlaç + doz kalıpları içeren çoklu satır reçete (örn: "PAROL ... 3x1")
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    dose_lines = sum(1 for line in lines if _DOSAGE_LINE_RE.search(line))
-
-    if matches >= 1 and dose_lines >= 1:
-        return True
-
-    pharma_words = (
-        "tablet", "tb", "şurup", "surup", "kapsül", "kapsul", "mg", "günde",
-        "gunde", "damla", "merhem", "krem", "flakon", "kutu", "poset", "saşe", "sase"
-    )
-    if dose_lines >= 1 and any(w in t_lower for w in pharma_words):
-        return True
-
-    return False
+    return any(_DOSAGE_LINE_RE.search(line) and (matches or _MEDICATION_WORD_RE.search(line)) for line in lines)
 
 
 MEDULA_ORIGINS = ("https://medeczane.sgk.gov.tr", "https://medula.sgk.gov.tr")
