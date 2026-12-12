@@ -7,6 +7,7 @@ const OpenAI = require('openai');
 const { anahtarBilgisi } = require('./asistanAnahtar');
 const { varsayilanIstemci, MODEL } = require('./asistan');
 const { gecerliGun } = require('./zaman');
+const { gtinGecerli } = require('../public/js/barkod');
 
 // Okunan ya da elle girilen fatura alanlarinin kabul edilen araliklari
 const SINIR = { TUTAR: 1e9, MIKTAR: 1e6, ORAN: 100, METIN: 300, KALEM: 500 };
@@ -334,8 +335,11 @@ function kalemGuveni(k) {
   if (fiyat === null && tutar === null) {
     bayraklar.push({ kod: 'fiyat_eksik', seviye: 'dusuk', metin: 'Birim fiyat ve satır tutarı boş' });
   }
-  if (!k.barkod || !/^\d{8,14}$/.test(String(k.barkod))) {
+  const barkod = k.barkod === null || k.barkod === undefined ? '' : String(k.barkod);
+  if (!barkod || !/^\d{8,14}$/.test(barkod)) {
     bayraklar.push({ kod: 'barkod_eksik', seviye: 'orta', metin: 'Barkod eksik veya geçersiz uzunlukta' });
+  } else if ((barkod.length === 13 || barkod.length === 14) && !gtinGecerli(barkod)) {
+    bayraklar.push({ kod: 'barkod_kontrol_hatali', seviye: 'orta', metin: 'Barkod kontrol hanesi geçersiz; OCR okumasını kontrol edin' });
   }
   if (!k.ilac_id) {
     bayraklar.push({ kod: 'katalog_yok', seviye: 'orta', metin: 'Katalogdaki bir ürünle eşleşmedi' });

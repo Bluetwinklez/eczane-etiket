@@ -237,7 +237,7 @@ test('mobilde fatura kalemleri ve kontrol uyarıları ayrı kartlarda incelenir'
   const kalemEkle = db.prepare(`INSERT INTO fatura_kalemleri
     (fatura_id, sira, urun_adi, barkod, miktar, birim_fiyat, tutar, kdv_orani, kdv_tutari, ilac_id)
     VALUES (?, ?, ?, ?, 1, 20, 20, 0, 0, ?)`);
-  kalemEkle.run(id, 1, urun.ad, urun.barkod, urun.id);
+  kalemEkle.run(id, 1, urun.ad, '1234567890128', urun.id);
   kalemEkle.run(id, 2, 'Deneme <em>ürünü</em>', null, null);
   db.prepare('UPDATE fatura_kalemleri SET parti_no = ?, skt = ? WHERE fatura_id = ? AND sira = 2').run('LOT-26', '2028-06-30', id);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
