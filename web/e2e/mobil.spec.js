@@ -1,6 +1,44 @@
 const { Buffer } = require('node:buffer');
 const { test, expect, girisYap } = require('./yardimcilar');
 
+test('Mobil Fatura Tara, fotoğrafın kalite uyarısını doğru sayfayla birlikte taşır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const [kucuk, soluk] = await page.evaluate(() => {
+    const yap = (genislik, yukseklik, zemin, on) => {
+      const tuval = globalThis.document.createElement('canvas');
+      tuval.width = genislik;
+      tuval.height = yukseklik;
+      const c = tuval.getContext('2d');
+      c.fillStyle = zemin;
+      c.fillRect(0, 0, genislik, yukseklik);
+      c.fillStyle = on;
+      c.fillRect(0, 0, genislik / 2, yukseklik);
+      return tuval.toDataURL('image/png').split(',')[1];
+    };
+    return [yap(320, 450, '#fff', '#111'), yap(900, 1250, '#aeaeae', '#a7a7a7')];
+  });
+  await page.locator('#ft-galeri').setInputFiles([
+    { name: 'kucuk.png', mimeType: 'image/png', buffer: Buffer.from(kucuk, 'base64') },
+    { name: 'soluk.png', mimeType: 'image/png', buffer: Buffer.from(soluk, 'base64') }
+  ]);
+  const kalite = page.locator('#ft-kalite');
+  await expect(kalite).toContainText('Sayfa 1: Çözünürlük düşük');
+  await expect(kalite).toContainText('Sayfa 2: Kontrast düşük');
+  await expect(page.locator('#ft-gonder')).toBeEnabled();
+
+  await page.getByLabel('Taşınacak sayfa').selectOption('1');
+  await page.getByRole('button', { name: 'Önceye taşı' }).click();
+  await expect(kalite).toContainText('Sayfa 1: Kontrast düşük');
+  await expect(kalite).toContainText('Sayfa 2: Çözünürlük düşük');
+  await page.getByRole('button', { name: 'Sayfa 1 döndür' }).click();
+  await expect(page.locator('#ft-gonder')).toBeEnabled();
+  await expect(kalite).toContainText('Sayfa 1: Kontrast düşük');
+  await page.getByRole('button', { name: 'Sayfa 1 sil' }).click();
+  await expect(kalite).toContainText('Sayfa 1: Çözünürlük düşük');
+  await expect(kalite).not.toContainText('Kontrast düşük');
+});
+
 test('özet yüklenirken oturum biterse mobil giriş hatasız açılır', async ({ page, eczam }) => {
   const hatalar = [];
   page.on('pageerror', (hata) => hatalar.push(hata.message));

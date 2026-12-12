@@ -1046,21 +1046,41 @@ window.EczamEklenti = (M) => {
     if (onceki) {
       onceki.sayfalar = [];
       onceki.qr = null;
+      onceki.uyarilar.clear();
       onceki.sonGonderim = null;
       onceki.gonderim?.abort();
     }
   }
   M.oturumTemizle.push(faturaTaslaginiTemizle);
   const FATURA_DURUM = { bekliyor: 'Elle girilecek', okunuyor: 'Okunuyor…', okundu: 'Okundu', kontrol: 'Kontrol et', hata: 'Okunamadı', onaylandi: 'Onaylandı' };
+  const FATURA_KALITE_UYARISI = { 'dusuk-cozunurluk': 'Çözünürlük düşük', 'dusuk-kontrast': 'Kontrast düşük' };
+  function faturaKaliteUyarilari(bmp) {
+    const degerlendir = window.FaturaGorselKalitesi?.degerlendir;
+    if (!degerlendir) return [];
+    const oran = Math.min(1, 192 / Math.max(bmp.width, bmp.height));
+    const ornek = document.createElement('canvas');
+    ornek.width = Math.max(1, Math.round(bmp.width * oran));
+    ornek.height = Math.max(1, Math.round(bmp.height * oran));
+    let rgba;
+    try {
+      const g = ornek.getContext('2d', { willReadFrequently: true });
+      g.drawImage(bmp, 0, 0, ornek.width, ornek.height);
+      rgba = g.getImageData(0, 0, ornek.width, ornek.height).data;
+    } catch { /* Kalite ölçümü fotoğraf eklemeyi engellemez. */ }
+    return degerlendir(bmp.width, bmp.height, rgba);
+  }
   async function faturaSayfasiHazirla(dosya) {
     const bmp = await createImageBitmap(dosya);
-    const o = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(bmp.width * o);
-    c.height = Math.round(bmp.height * o);
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    if (bmp.close) bmp.close();
-    return c.toDataURL('image/jpeg', 0.85);
+    try {
+      const o = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bmp.width * o));
+      c.height = Math.max(1, Math.round(bmp.height * o));
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      return { gorsel: c.toDataURL('image/jpeg', 0.85), uyarilar: faturaKaliteUyarilari(bmp) };
+    } finally {
+      bmp.close?.();
+    }
   }
   function faturaSayfasiDondur(dataUrl) {
     return new Promise((coz, reddet) => {
@@ -1185,7 +1205,7 @@ window.EczamEklenti = (M) => {
     const sahip = `${oturum.kullanici.id}:${oturum.kullanici.sube_id}`;
     if (faturaTaslagi?.sahip !== sahip) {
       faturaTaslaginiTemizle();
-      faturaTaslagi = { sahip, sayfalar: [], qr: null, gonderiliyor: false, gonderim: null, sonGonderim: null };
+      faturaTaslagi = { sahip, sayfalar: [], qr: null, uyarilar: new Map(), gonderiliyor: false, gonderim: null, sonGonderim: null };
     }
     const taslak = faturaTaslagi;
     const gecerliTaslak = () => taslak === faturaTaslagi && `${oturum.kullanici?.id}:${oturum.kullanici?.sube_id}` === sahip;
@@ -1196,6 +1216,7 @@ window.EczamEklenti = (M) => {
       `<p class="alt-yazi">Faturanın her sayfasını düz ve aydınlık bir yerde, kenarları görünecek şekilde çekin. Göndermeden önce sayfa sırasını kontrol edin. Okunan kalemleri web panelinde inceleyebilir ve Excel'e aktarabilirsiniz.</p>
        <div id="ft-sayfalar" class="ft-izgara"></div>
        <div id="ft-duzen"></div>
+       <div id="ft-kalite" class="ft-kalite" role="status" hidden></div>
        <div style="display:flex;gap:10px;margin:12px 0">
          <label class="hap" style="flex:1;text-align:center;background:var(--ana);color:#fff">📷 Sayfa çek<input id="ft-foto" type="file" accept="image/*" capture="environment" hidden /></label>
          <label class="hap" style="flex:1;text-align:center">🖼 Galeriden<input id="ft-galeri" type="file" accept="image/*" multiple hidden /></label>
@@ -1237,6 +1258,9 @@ window.EczamEklenti = (M) => {
             const donmus = await faturaSayfasiDondur(ozgun);
             if (!gecerliTaslak() || taslak.sayfalar[idx] !== ozgun) return;
             taslak.sayfalar[idx] = donmus;
+            const uyarilar = taslak.uyarilar.get(ozgun);
+            if (uyarilar) taslak.uyarilar.set(donmus, uyarilar);
+            if (!taslak.sayfalar.includes(ozgun)) taslak.uyarilar.delete(ozgun);
           } catch {
             toast('Sayfa döndürülemedi');
           } finally {
@@ -1248,7 +1272,8 @@ window.EczamEklenti = (M) => {
       izgarasi.querySelectorAll('[data-sil]').forEach((b) =>
         b.addEventListener('click', () => {
           if (taslak.gonderiliyor) return;
-          taslak.sayfalar.splice(Number(b.dataset.sil), 1);
+          const [silinen] = taslak.sayfalar.splice(Number(b.dataset.sil), 1);
+          if (!taslak.sayfalar.includes(silinen)) taslak.uyarilar.delete(silinen);
           if (!taslak.sayfalar.length) taslak.qr = null;
           sayfalarCiz();
         })
@@ -1291,6 +1316,13 @@ window.EczamEklenti = (M) => {
         onceye.addEventListener('click', () => tasi(-1));
         sonraya.addEventListener('click', () => tasi(1));
       }
+      const kalite = $('#ft-kalite');
+      const kaliteSatirlari = taslak.sayfalar.flatMap((sayfa, i) => {
+        const uyarilar = taslak.uyarilar.get(sayfa) || [];
+        return uyarilar.map((uyari) => `<li>Sayfa ${i + 1}: ${FATURA_KALITE_UYARISI[uyari]}</li>`);
+      });
+      kalite.hidden = !kaliteSatirlari.length;
+      kalite.innerHTML = kaliteSatirlari.length ? `<ul>${kaliteSatirlari.join('')}</ul><p>Gerekirse sayfayı düz ve aydınlık bir yerde yeniden çekin.</p>` : '';
       $('#ft-qr').innerHTML = taslak.qr
         ? '<div class="hata-kutu" style="background:var(--yesil)">✓ Fatura karekodu okundu: fatura no, tarih ve toplamlar kesin olarak alınacak.</div>'
         : taslak.sayfalar.length
@@ -1332,10 +1364,11 @@ window.EczamEklenti = (M) => {
           break;
         }
         try {
-          const u = await faturaSayfasiHazirla(d);
+          const { gorsel, uyarilar } = await faturaSayfasiHazirla(d);
           if (!gecerliTaslak()) return;
-          taslak.sayfalar.push(u);
-          if (!taslak.qr) taslak.qr = await fotograftanQr(u);
+          taslak.sayfalar.push(gorsel);
+          if (uyarilar.length) taslak.uyarilar.set(gorsel, uyarilar);
+          if (!taslak.qr) taslak.qr = await fotograftanQr(gorsel);
         } catch {
           toast('Fotoğraf okunamadı');
         }
@@ -1418,6 +1451,7 @@ window.EczamEklenti = (M) => {
         if (!Number.isInteger(d?.id) || d.id < 1) throw new Error('Gönderim doğrulanamadı. Aynı taslakla tekrar deneyin.');
         taslak.sayfalar = [];
         taslak.qr = null;
+        taslak.uyarilar.clear();
         taslak.sonGonderim = null;
         gonderildi = true;
         if (d.okuyan === 'yerel-ocr') {
