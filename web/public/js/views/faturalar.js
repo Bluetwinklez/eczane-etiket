@@ -1068,22 +1068,75 @@
       view.elleBasla = false;
       elleGir();
     }
+    const kaydetDugmesi = form.querySelector('button[type=submit]:not([data-onay])');
+    const onayDugmesi = form.querySelector('#fa-onayla');
+    const ayniFormMu = () =>
+      view.kok === container &&
+      view.acik === f.id &&
+      container.isConnected &&
+      container.contains(form);
+    const formAktifMi = () => ayniFormMu() && container.getRootNode() === document;
+    let kaydediliyor = false;
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (kaydediliyor || f.mal_kabul_id || !formAktifMi()) return;
       const v = Object.fromEntries(new FormData(form));
       const kalemler = [...govde.querySelectorAll('tr')]
         .map((tr) => ({ ...Object.fromEntries([...tr.querySelectorAll('[data-a]')].map((i) => [i.dataset.a, i.value])), id: Number(tr.dataset.kalemId) || undefined, ilac_id: Number(tr.dataset.ilac) || null }))
         .filter((k) => k.urun_adi.trim());
       const onayla = Boolean(e.submitter && e.submitter.dataset.onay);
       const kontrol_onay = [...container.querySelectorAll('#fa-kontrol [data-kontrol]:checked')].map((c) => c.dataset.kontrol);
+      kaydediliyor = true;
+      form.setAttribute('aria-busy', 'true');
+      const kaydetMetni = kaydetDugmesi ? kaydetDugmesi.textContent : 'Kaydet';
+      const onayMetni = onayDugmesi ? onayDugmesi.textContent : 'Kaydet ve onayla';
+      const kilitlenenler = [];
+      form.querySelectorAll('input, select, textarea, button').forEach((el) => {
+        if (!el.disabled) {
+          el.disabled = true;
+          kilitlenenler.push(el);
+        }
+      });
+      if (onayla) {
+        if (onayDugmesi) onayDugmesi.textContent = 'Onaylanıyor…';
+      } else if (kaydetDugmesi) {
+        kaydetDugmesi.textContent = 'Kaydediliyor…';
+      }
+      const kilidiAc = () => {
+        form.removeAttribute('aria-busy');
+        if (kaydetDugmesi) kaydetDugmesi.textContent = kaydetMetni;
+        if (onayDugmesi) onayDugmesi.textContent = onayMetni;
+        for (const el of kilitlenenler) {
+          if (el.isConnected) el.disabled = false;
+        }
+      };
       try {
         await Api.put(`/api/faturalar/${f.id}`, { ...v, kalemler, onayla, kontrol_onay });
-        UI.toast(onayla ? 'Fatura onaylandı' : 'Fatura kaydedildi', 'success');
-        ayrintiCiz(container, view);
       } catch (err) {
-        UI.toast(err.message, 'error');
-        // Duzeltmelerden sonra yeni bir sorun cikti: liste sunucunun gordugu haliyle yenilenir (formdaki yazilanlar kalir)
-        if (err.data && Array.isArray(err.data.maddeler)) kontrolCiz(err.data.maddeler);
+        kaydediliyor = false;
+        if (ayniFormMu()) {
+          kilidiAc();
+          if (formAktifMi()) UI.toast(err.message, 'error');
+          // Duzeltmelerden sonra yeni bir sorun cikti: liste sunucunun gordugu haliyle yenilenir (formdaki yazilanlar kalir)
+          if (err.data && Array.isArray(err.data.maddeler)) kontrolCiz(err.data.maddeler);
+          else onayDurumu();
+        }
+        return;
+      }
+      if (!ayniFormMu()) {
+        kaydediliyor = false;
+        return;
+      }
+      if (formAktifMi()) UI.toast(onayla ? 'Fatura onaylandı' : 'Fatura kaydedildi', 'success');
+      try {
+        await ayrintiCiz(container, view);
+      } catch (err) {
+        kaydediliyor = false;
+        if (ayniFormMu()) {
+          kilidiAc();
+          onayDurumu();
+          if (formAktifMi()) UI.toast(err.message, 'error');
+        }
       }
     });
     // Klavye kisayollari (ayrinti acikken). Sayfa yeniden cizilince eski dinleyici kendini kaldirir.
@@ -1098,9 +1151,12 @@
       const ctrl = e.ctrlKey || e.metaKey;
       const tikla = (secici) => {
         const b = form.querySelector(secici);
-        if (b && !b.disabled) {
+        if (!b) return;
+        if (!b.disabled) {
           e.preventDefault();
           b.click();
+        } else if (kaydediliyor) {
+          e.preventDefault();
         }
       };
       if (ctrl && (e.key === 's' || e.key === 'S')) tikla('button[type=submit]:not([data-onay])');
@@ -1206,12 +1262,11 @@
       view.render(view.kok || container);
     });
     const kontrolKutu = container.querySelector('#fa-kontrol');
-    const onayDugmesi = form.querySelector('#fa-onayla');
     // Sorunlu maddelerin hepsi isaretlenmeden onay dugmesi kapali kalir
     const onayDurumu = () => {
       if (!kontrolKutu || f.mal_kabul_id) return;
       const eksik = [...kontrolKutu.querySelectorAll('[data-kontrol]:not(:checked)')].length;
-      onayDugmesi.disabled = eksik > 0;
+      onayDugmesi.disabled = kaydediliyor || eksik > 0;
       onayDugmesi.title = eksik ? 'Önce kontrol listesindeki sorunlu maddeleri işaretleyin' : '';
     };
     function kontrolCiz(maddeler) {
@@ -1224,7 +1279,7 @@
       kontrolKutu.addEventListener('change', onayDurumu);
       kontrolKutu.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-bagla]');
-        if (!b) return;
+        if (!b || kaydediliyor) return;
         b.disabled = true;
         try {
           await Api.put(`/api/faturalar/${f.id}/kalem/${b.dataset.bagla}/ilac`, { ilac_id: Number(b.dataset.ilacId) });

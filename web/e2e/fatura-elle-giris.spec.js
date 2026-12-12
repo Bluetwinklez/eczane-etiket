@@ -152,3 +152,162 @@ test('fatura onay listesi bir kuruş farkı bilgi olarak gösterir', async ({ pa
   await expect(kontrol.getByText(/Genel toplam:.*fark -0\.01/)).toBeVisible();
   await expect(kontrol.locator('[data-kontrol="toplam"]')).toHaveCount(0);
 });
+
+test('fatura düzenleme formu kayıt sürerken ikinci PUT başlatmaz, başarısız olunca açılır', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const urun = db.prepare("SELECT id, ad, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+  const bugun = new Date().toISOString().slice(0, 10);
+  const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', {
+    data: { tedarikci_ad: 'Deneme Depo', fatura_no: 'CIFT-KAYDET-1', tarih: bugun, kdv_haric: 20, kdv: 0, toplam: 20 }
+  });
+  expect(yanit.status()).toBe(201);
+  const { id } = await yanit.json();
+  db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, birim_fiyat, tutar, kdv_orani, kdv_tutari, ilac_id)
+    VALUES (?, 1, ?, ?, 1, 20, 20, 0, 0, ?)`).run(id, urun.ad, urun.barkod, urun.id);
+
+  let putSayisi = 0;
+  let ilkPutBasladiCoz;
+  const ilkPutBasladi = new Promise((r) => { ilkPutBasladiCoz = r; });
+  let ilkPutBirak;
+  const ilkPutBekle = new Promise((r) => { ilkPutBirak = r; });
+  let ikinciPutBasladiCoz;
+  const ikinciPutBasladi = new Promise((r) => { ikinciPutBasladiCoz = r; });
+  let ikinciPutBirak;
+  const ikinciPutBekle = new Promise((r) => { ikinciPutBirak = r; });
+
+  await page.route(`**/api/faturalar/${id}`, async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    putSayisi += 1;
+    if (putSayisi === 1) {
+      ilkPutBasladiCoz();
+      await ilkPutBekle;
+      return route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Sentetik kayıt hatası' })
+      });
+    }
+    if (putSayisi === 2) {
+      ikinciPutBasladiCoz();
+      await ikinciPutBekle;
+    }
+    return route.continue();
+  });
+
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  await expect(page.locator('#fa-kontrol')).not.toContainText('hazırlanıyor');
+  const acikKontroller = page.locator('#fa-kontrol [data-kontrol]:not(:checked)');
+  while (await acikKontroller.count()) await acikKontroller.first().check();
+
+  const form = page.locator('#fa-form');
+  const kaydetBtn = form.locator('button[type=submit]:not([data-onay])');
+  const onayBtn = form.locator('#fa-onayla');
+  const notlar = form.locator('[name="notlar"]');
+  await expect(kaydetBtn).toBeEnabled();
+  await expect(onayBtn).toBeEnabled();
+
+  await notlar.fill('Kaydedilecek not');
+  await kaydetBtn.click();
+  await ilkPutBasladi;
+
+  await expect(form).toHaveAttribute('aria-busy', 'true');
+  await expect(kaydetBtn).toBeDisabled();
+  await expect(kaydetBtn).toHaveText('Kaydediliyor…');
+  await expect(onayBtn).toBeDisabled();
+  await expect(notlar).toBeDisabled();
+
+  await page.keyboard.press('Control+s');
+  await page.keyboard.press('Control+Enter');
+  await form.evaluate((el) => el.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(putSayisi).toBe(1);
+
+  ilkPutBirak();
+  await expect(page.locator('.toast', { hasText: 'Sentetik kayıt hatası' })).toBeVisible();
+  await expect(form).not.toHaveAttribute('aria-busy', 'true');
+  await expect(kaydetBtn).toBeEnabled();
+  await expect(kaydetBtn).toHaveText('Kaydet');
+  await expect(onayBtn).toBeEnabled();
+  await expect(onayBtn).toHaveText('Kaydet ve onayla');
+  await expect(notlar).toBeEnabled();
+  await expect(notlar).toHaveValue('Kaydedilecek not');
+
+  await onayBtn.click();
+  await ikinciPutBasladi;
+  expect(putSayisi).toBe(2);
+  await expect(form).toHaveAttribute('aria-busy', 'true');
+  await expect(kaydetBtn).toBeDisabled();
+  await expect(onayBtn).toBeDisabled();
+  await expect(onayBtn).toHaveText('Onaylanıyor…');
+  await page.keyboard.press('Control+s');
+  expect(putSayisi).toBe(2);
+
+  ikinciPutBirak();
+  await expect(page.locator('.toast', { hasText: 'Fatura onaylandı' })).toBeVisible();
+  expect(db.prepare('SELECT notlar, durum FROM faturalar WHERE id = ?').get(id)).toEqual({
+    notlar: 'Kaydedilecek not',
+    durum: 'onaylandi'
+  });
+  expect(hatalar).toEqual([]);
+});
+
+test('başka faturaya geçildikten sonra eski PUT yanıtı yeni formu yeniden çizmez', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const bugun = new Date().toISOString().slice(0, 10);
+  const rA = await page.request.post(eczam.base + '/api/faturalar/elle', {
+    data: { tedarikci_ad: 'Depo A', fatura_no: 'STALE-A', tarih: bugun, notlar: 'Eski A' }
+  });
+  const rB = await page.request.post(eczam.base + '/api/faturalar/elle', {
+    data: { tedarikci_ad: 'Depo B', fatura_no: 'STALE-B', tarih: bugun, notlar: 'İlk B' }
+  });
+  expect(rA.status()).toBe(201);
+  expect(rB.status()).toBe(201);
+  const { id: idA } = await rA.json();
+  const { id: idB } = await rB.json();
+
+  let putABasladiCoz;
+  const putABasladi = new Promise((r) => { putABasladiCoz = r; });
+  let putABirak;
+  const putABekle = new Promise((r) => { putABirak = r; });
+
+  await page.route(`**/api/faturalar/${idA}`, async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    putABasladiCoz();
+    await putABekle;
+    return route.continue();
+  });
+
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator(`#fa-liste-kart tbody tr[data-id="${idA}"]`).click();
+  await expect(page.locator('#fa-form [name="fatura_no"]')).toHaveValue('STALE-A');
+
+  const putAYaniti = page.waitForResponse((res) => res.request().method() === 'PUT' && res.url().endsWith(`/api/faturalar/${idA}`));
+  await page.locator('#fa-form [name="notlar"]').fill('Güncel A');
+  await page.locator('#fa-form button[type=submit]:not([data-onay])').click();
+  await putABasladi;
+
+  await page.locator('#fa-geri').click();
+  await page.locator(`#fa-liste-kart tbody tr[data-id="${idB}"]`).click();
+  await expect(page.locator('#fa-form [name="fatura_no"]')).toHaveValue('STALE-B');
+  await page.locator('#fa-form [name="notlar"]').fill('Yeni B yazılıyor');
+
+  let yenidenCizimGet = 0;
+  page.on('request', (req) => {
+    if (req.method() === 'GET' && /\/api\/faturalar\/\d+$/.test(req.url())) yenidenCizimGet += 1;
+  });
+
+  putABirak();
+  await putAYaniti;
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 50)));
+
+  expect(yenidenCizimGet).toBe(0);
+  await expect(page.locator('#fa-form [name="fatura_no"]')).toHaveValue('STALE-B');
+  await expect(page.locator('#fa-form [name="notlar"]')).toHaveValue('Yeni B yazılıyor');
+  expect(eczam.veritabani.prepare('SELECT notlar FROM faturalar WHERE id = ?').get(idA)).toEqual({ notlar: 'Güncel A' });
+  expect(hatalar).toEqual([]);
+});
