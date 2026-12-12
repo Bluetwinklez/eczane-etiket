@@ -324,6 +324,146 @@ test('mobilde fatura kalemleri penceresinden tek dokunusla fatura onaylanir', as
   expect(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
+test('mobilde fatura kalemleri penceresi eşzamanlı düzenleme, bekleyen PUT ve onay kontrol kilidini korur', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const urun = db.prepare("SELECT id, ad, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+  db.prepare('UPDATE ilaclar SET alis_fiyati = 55 WHERE id = ?').run(urun.id);
+  const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', {
+    data: { fatura_no: 'KILIT-E2E', tedarikci_ad: 'Deneme Depo', tarih: '2026-12-10', toplam: 220 }
+  });
+  expect(yanit.status()).toBe(201);
+  const { id } = await yanit.json();
+  db.prepare('UPDATE faturalar SET kdv_haric = 200, kdv = 20 WHERE id = ?').run(id);
+  const kalemEkle = db.prepare(`INSERT INTO fatura_kalemleri
+    (fatura_id, sira, urun_adi, barkod, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar, ilac_id)
+    VALUES (?, ?, ?, ?, 2, 0, 50, 10, 10, 100, ?)`);
+  kalemEkle.run(id, 1, urun.ad, urun.barkod, urun.id);
+  kalemEkle.run(id, 2, `${urun.ad} 2`, urun.barkod, urun.id);
+
+  await page.route(`**/api/faturalar/${id}/kontrol`, (route) =>
+    route.fulfill({
+      json: {
+        maddeler: [{ kod: 'sentetik_uyari', sorun: true, sorun_baslik: 'Sentetik kontrol uyarısı', detay: 'Onay öncesi doğrulayın' }]
+      }
+    })
+  );
+
+  let bekleyenKayitPut = null;
+  let bekleyenOnayPut = null;
+  let onayPutDeneme = 0;
+  await page.route(`**/api/faturalar/${id}`, async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    const govde = route.request().postDataJSON();
+    if (govde.kalemler) {
+      await new Promise((coz) => { bekleyenKayitPut = coz; });
+      return route.continue();
+    }
+    if (govde.onayla) {
+      onayPutDeneme += 1;
+      if (onayPutDeneme === 1) {
+        return route.fulfill({ status: 500, json: { error: 'Geçici onay hatası' } });
+      }
+      await new Promise((coz) => { bekleyenOnayPut = coz; });
+      return route.continue();
+    }
+    return route.continue();
+  });
+
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const ac = page.getByRole('button', { name: /KILIT-E2E kalemlerini incele/ });
+  await ac.click();
+  const pencere = page.getByRole('dialog', { name: /KILIT-E2E fatura kalemleri/ });
+  await expect(pencere).toBeVisible();
+
+  const kapat = pencere.getByRole('button', { name: 'Kapat' });
+  const onayBtn = pencere.getByRole('button', { name: 'Faturayı onayla' });
+  const duzenleDugmeleri = pencere.locator('[data-duzenle]');
+  await expect(duzenleDugmeleri).toHaveCount(2);
+
+  // 1) Aynı anda iki düzenleme formu açılamaz ve düzenleme sırasında onay engellenir
+  await duzenleDugmeleri.nth(0).click();
+  await expect(pencere.locator('.ft-kalem-form')).toHaveCount(1);
+  await expect(duzenleDugmeleri.nth(1)).toBeDisabled();
+  await expect(onayBtn).toBeDisabled();
+  await pencere.getByRole('button', { name: 'Vazgeç' }).click();
+  await expect(pencere.locator('.ft-kalem-form')).toHaveCount(0);
+  await expect(duzenleDugmeleri.nth(0)).toBeFocused();
+  await expect(duzenleDugmeleri.nth(1)).toBeEnabled();
+  await expect(onayBtn).toBeEnabled();
+
+  // 2) Bekleyen kalem PUT isteği sürerken onay, ikinci form, Kapat ve Escape engellenir
+  await duzenleDugmeleri.nth(0).click();
+  await pencere.getByLabel('Ürün adı').fill(`${urun.ad} Güncel`);
+  await pencere.getByRole('button', { name: 'Kaydet' }).click();
+  await expect.poll(() => bekleyenKayitPut).not.toBeNull();
+  await expect(pencere.locator('.ft-kalem-form input').first()).toBeDisabled();
+  await expect(onayBtn).toBeDisabled();
+  await expect(duzenleDugmeleri.nth(1)).toBeDisabled();
+  await expect(kapat).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(pencere).toBeVisible();
+  await expect(page.locator('dialog.ft-kalem-pencere[open]')).toHaveCount(1);
+
+  bekleyenKayitPut();
+  await expect(pencere.locator('.ft-kalem-form')).toHaveCount(0);
+  await expect(pencere.getByText(`${urun.ad} Güncel`)).toBeVisible();
+  await expect(onayBtn).toBeEnabled();
+  await expect(duzenleDugmeleri.nth(0)).toBeEnabled();
+  await expect(duzenleDugmeleri.nth(1)).toBeEnabled();
+  await expect(kapat).toBeEnabled();
+
+  // 3) Onay kontrol listesi düzenlemeyi engeller; Vazgeç ile terk edilir ve düzenleme geri açılır
+  await onayBtn.click();
+  const kontrolKutusu = pencere.getByLabel(/Sentetik kontrol uyarısı/);
+  const kontrolVazgec = pencere.getByRole('button', { name: 'Vazgeç' });
+  const kesinOnay = pencere.getByRole('button', { name: 'Sorunları onaylayıp faturayı onayla' });
+  await expect(kontrolKutusu).toBeVisible();
+  await expect(kontrolVazgec).toBeVisible();
+  await expect(kesinOnay).toBeDisabled();
+  await expect(duzenleDugmeleri.nth(0)).toBeDisabled();
+  await expect(duzenleDugmeleri.nth(1)).toBeDisabled();
+
+  await kontrolVazgec.click();
+  await expect(kontrolKutusu).toHaveCount(0);
+  await expect(onayBtn).toBeVisible();
+  await expect(onayBtn).toBeFocused();
+  await expect(duzenleDugmeleri.nth(0)).toBeEnabled();
+  await expect(duzenleDugmeleri.nth(1)).toBeEnabled();
+
+  // 4) Onay PUT hatası sonrası tekrar denenebilir; bekleyen onay PUT kapatmayı engeller, başarı sonrası boşta kapatma ve odak dönüşü korunur
+  await onayBtn.click();
+  await kontrolKutusu.check();
+  await expect(kesinOnay).toBeEnabled();
+  await kesinOnay.click();
+  await expect(page.getByText('Geçici onay hatası')).toBeVisible();
+  await expect(kesinOnay).toBeEnabled();
+  await expect(kontrolVazgec).toBeEnabled();
+  await expect(duzenleDugmeleri.nth(0)).toBeDisabled();
+
+  await kesinOnay.click();
+  await expect.poll(() => bekleyenOnayPut).not.toBeNull();
+  await expect(kapat).toBeDisabled();
+  await expect(kontrolVazgec).toBeDisabled();
+  await expect(duzenleDugmeleri.nth(0)).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(pencere).toBeVisible();
+
+  const listeYenileme = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/faturalar' && r.request().method() === 'GET');
+  bekleyenOnayPut();
+  await expect(pencere.getByText('Onaylandı')).toBeVisible();
+  await listeYenileme;
+  await expect(kapat).toBeEnabled();
+  expect(db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).toBe('onaylandi');
+
+  await page.keyboard.press('Escape');
+  await expect(pencere).toBeHidden();
+  await expect(ac).toBeFocused();
+  expect(hatalar).toEqual([]);
+});
+
 test('iPhone görünümünde PDF fatura eklenir; listede küçük resim, dokununca görüntüleyici açılır', async ({ page, eczam }) => {
   const PDFDocument = require('pdfkit');
   const pdf = await new Promise((coz) => {

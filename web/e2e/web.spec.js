@@ -320,21 +320,24 @@ test('Destek ekranında Uygulama Güncellemeleri ağ isteği olmadan görünür 
     await expect(kart).toBeVisible();
     await expect(kart.getByRole('heading', { name: 'Uygulama Güncellemeleri', exact: true })).toBeVisible();
 
-    const enUst = kart.locator('[data-guncelleme-index="0"]');
+    const enUst = kart.locator('#ds-son-teslim');
     await expect(enUst).toContainText('v1.14.45');
-    await expect(enUst).toContainText('2026-12-12');
-    await expect(enUst).toContainText('Uygulama Güncellemeleri kartı');
-    await expect(enUst.locator('[data-commit]')).toHaveCount(0);
+    await expect(enUst).toContainText('2026-12-13');
+    await expect(enUst).toContainText('Mobil fatura düzenleme ve onay sırası');
 
     const onceki = kart.locator('#ds-onceki-teslimler');
     await expect(kart.getByRole('heading', { name: 'Önceki teslimler' })).toBeVisible();
-    const teslim347 = onceki.locator('[data-guncelleme-index="1"]');
+    await expect(onceki.locator('li', { has: page.locator('[data-commit="336d136"]') })).toContainText('Mobilde fatura onayı');
+    await expect(onceki.locator('li', { has: page.locator('[data-commit="3efaebd"]') })).toContainText('Mobilde fatura kalemi düzenleme');
+    await expect(onceki.locator('li', { has: page.locator('[data-commit="5bef0f9"]') })).toContainText('Uygulama Güncellemeleri kartı');
+
+    const teslim347 = onceki.locator('li', { has: page.locator('[data-commit="8281d46"]') });
     await expect(teslim347).toContainText('#347–#348');
     await expect(teslim347).toContainText('8281d46');
     await expect(teslim347).toContainText('Enter ile kalem gezintisi');
     await expect(teslim347).toContainText('satır bölme/birleştirme');
 
-    const teslim340 = onceki.locator('[data-guncelleme-index="2"]');
+    const teslim340 = onceki.locator('li', { has: page.locator('[data-commit="823dd91"]') });
     await expect(teslim340).toContainText('#340–#346');
     await expect(teslim340).toContainText('823dd91');
     await expect(teslim340).toContainText('Mobil taslak önizleme');

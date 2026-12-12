@@ -6,12 +6,35 @@
     bilinmiyor: ['Güncelleme durumu bilinmiyor', 'muted']
   };
 
-  // Yeni teslim notlarını en üste ekleyin ve önceki kayıtları koruyun.
+  // Yeni teslim notunu en üste ekleyin ve arşive taşınan kayda dağıtılan commit'i yazın.
   const UYGULAMA_GUNCELLEMELERI = [
     {
       surum: '1.14.45',
+      tarih: '2026-12-13',
+      baslik: 'Mobil fatura düzenleme ve onay sırası',
+      ozet: 'Mobilde bir fatura kalemi düzenlenirken veya kaydedilirken onay bekler. Onay sürerken kalemler düzenlemeye kapanır.'
+    },
+    {
+      surum: '1.14.45',
+      tarih: '2026-12-13',
+      teslim: '#351',
+      commit: '336d136',
+      baslik: 'Mobilde fatura onayı',
+      ozet: 'Faturayı, gerekli kontrolleri tamamlayarak doğrudan Kalemleri incele penceresinden onaylayabilirsiniz.'
+    },
+    {
+      surum: '1.14.45',
       tarih: '2026-12-12',
-      commit: null,
+      teslim: '#350',
+      commit: '3efaebd',
+      baslik: 'Mobilde fatura kalemi düzenleme',
+      ozet: 'Ürün adı, barkod, miktar, fiyat ve KDV bilgileri mobil fatura kalemi kartından düzenlenebiliyor.'
+    },
+    {
+      surum: '1.14.45',
+      tarih: '2026-12-12',
+      teslim: '#349',
+      commit: '5bef0f9',
       baslik: 'Destek ekranında Uygulama Güncellemeleri kartı',
       ozet: 'Bu ekranda sürüm geçmişini okuyabilirsiniz. Fatura kalemleri yalnızca ürün, birim, fiyat, iskonto, KDV ve varsa parti/SKT bilgileri uyumlu olduğunda birleştirilir.'
     },
