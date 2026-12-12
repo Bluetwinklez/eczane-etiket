@@ -1536,13 +1536,33 @@ class App(tk.Tk):
             print_barcode=True,
             barcode_value="8699500000001",
         )
-        tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
-        tmp.close()
-        build_label_pdf(self.active_profile, [test_entry], tmp.name)
+        def _cleanup_temp(path: Optional[str]):
+            if not path:
+                return
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+                tmp_path = tmp.name
+            build_label_pdf(self.active_profile, [test_entry], tmp_path)
+        except Exception as exc:
+            _cleanup_temp(tmp_path)
+            messagebox.showerror("Test Baskısı Hatası", f"Test etiketi PDF'i oluşturulamadı:\n{exc}")
+            return
+
         target_printer = None
         if hasattr(self, "selected_printer_var") and self.selected_printer_var.get() != "(Varsayılan Yazıcı)":
             target_printer = self.selected_printer_var.get().strip()
-        success, error = print_pdf(tmp.name, printer_name=target_printer)
+        try:
+            success, error = print_pdf(tmp_path, printer_name=target_printer)
+        except Exception as exc:
+            _cleanup_temp(tmp_path)
+            messagebox.showerror("Test Baskısı Hatası", f"Test etiketi yazdırılamadı:\n{exc}")
+            return
         if not success:
             open_anyway = messagebox.askyesno(
                 "Test Baskısı Uyarısı",
@@ -1551,9 +1571,12 @@ class App(tk.Tk):
             )
             if open_anyway:
                 try:
-                    os.startfile(tmp.name)
+                    os.startfile(tmp_path)
                 except Exception as e:
+                    _cleanup_temp(tmp_path)
                     messagebox.showerror("Hata", f"PDF açılamadı: {e}")
+            else:
+                _cleanup_temp(tmp_path)
             return
         self._show_status("✓ Test etiketi başarıyla yazıcıya gönderildi.")
 
@@ -2861,14 +2884,36 @@ class App(tk.Tk):
                 barcode_value=record.get("barcode_value"),
                 copies=1,
             )
-            tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
-            tmp.close()
-            build_label_pdf(self.active_profile, [entry], tmp.name)
-            target_printer = None
-            if hasattr(self, "selected_printer_var") and self.selected_printer_var.get() != "(Varsayılan Yazıcı)":
-                target_printer = self.selected_printer_var.get().strip()
-            success, error = print_pdf(tmp.name, printer_name=target_printer)
+            def _cleanup_temp(path: Optional[str]):
+                if not path:
+                    return
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+
+            tmp_path = None
+            try:
+                with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+                    tmp_path = tmp.name
+                build_label_pdf(self.active_profile, [entry], tmp_path)
+            except Exception as exc:
+                _cleanup_temp(tmp_path)
+                messagebox.showerror("Yazdırma Hatası", f"Etiket PDF'i oluşturulamadı:\n{exc}")
+                return
+
+            try:
+                target_printer = None
+                if hasattr(self, "selected_printer_var") and self.selected_printer_var.get() != "(Varsayılan Yazıcı)":
+                    target_printer = self.selected_printer_var.get().strip()
+                success, error = print_pdf(tmp_path, printer_name=target_printer)
+            except Exception as exc:
+                _cleanup_temp(tmp_path)
+                messagebox.showerror("Yazdırma Hatası", f"Etiket yazıcıya gönderilemedi:\n{exc}")
+                return
+
             if not success:
+                _cleanup_temp(tmp_path)
                 messagebox.showerror("Yazdırma Hatası", f"Etiket yazıcıya gönderilemedi: {error}")
                 return
             self._log_and_bump([entry])
