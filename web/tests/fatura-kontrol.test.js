@@ -34,6 +34,56 @@ async function elleFatura(baslik, kalemler) {
 }
 const madde = (liste, kod) => liste.maddeler.find((m) => m.kod === kod);
 
+test('mukerrer kontrolu: ayni numarada 51 farkli VKN kaydindan sonra gelen ayni VKN adayini bulur', async () => {
+  const satir = [{ urun_adi: 'X', miktar: 1, tutar: 1, kdv_orani: 0, kdv_tutari: 0 }];
+  const ekle = db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, fatura_no, tedarikci_vkn) VALUES (1, 'elle', 'okundu', 'LIM-51', ?)");
+  for (let i = 1; i <= 51; i++) {
+    ekle.run(String(1000000000 + i));
+  }
+  const adayId = await elleFatura(
+    { tedarikci_ad: 'Hedef Depo', tedarikci_vkn: '9999999999', fatura_no: 'LIM-51', tarih: '2026-12-02' },
+    satir
+  );
+  const id = await elleFatura(
+    { tedarikci_ad: 'Hedef Depo', tedarikci_vkn: '9999999999', fatura_no: 'LIM-51', tarih: '2026-12-08' },
+    satir
+  );
+
+  const res = await eczaci.get(`/api/faturalar/${id}/kontrol`);
+  assert.equal(res.status, 200);
+  const mukerrer = madde(res.data, 'mukerrer');
+  assert.equal(mukerrer.sorun, true);
+  assert.equal(mukerrer.detay.length, 1);
+  assert.match(mukerrer.detay[0], new RegExp(`#${adayId}\\b`));
+});
+
+test('tedarikçisi bilinmeyen aynı numaralı fatura kesin eşleşme gibi gösterilmez', async () => {
+  const ekle = db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, fatura_no) VALUES (1, 'elle', 'okundu', 'DENEME-TEDARIKCISIZ')");
+  const fatura = Number(ekle.run().lastInsertRowid);
+  ekle.run();
+  const { status, data } = await eczaci.get(`/api/faturalar/${fatura}/kontrol`);
+  assert.equal(status, 200);
+  const sonuc = madde(data, 'mukerrer');
+  assert.equal(sonuc.sorun, false);
+  assert.deepEqual(sonuc.detay, []);
+  assert.equal(sonuc.bilgi, 'Tedarikçi bilgisi boş; aynı fatura numarası denetlenemedi.');
+});
+
+test('mükerrer denetiminde farklı VKN aynı adı paylaşsa da eşleşmez, eksik VKN’de ad kullanılır', async () => {
+  const no = 'DPT-KONTROL-AD';
+  const ekle = db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, fatura_no, tedarikci_ad, tedarikci_vkn) VALUES (1, 'elle', 'okundu', ?, ?, ?)");
+  const farkli = Number(ekle.run(no, 'İzmir Depo', '1234567891').lastInsertRowid);
+  const adsizVkn = Number(ekle.run(no, '  İZMİR   DEPO  ', null).lastInsertRowid);
+  const fatura = Number(ekle.run(no, 'İzmir Depo', '1234567890').lastInsertRowid);
+  const { status, data } = await eczaci.get(`/api/faturalar/${fatura}/kontrol`);
+  assert.equal(status, 200);
+  const uyari = madde(data, 'mukerrer');
+  assert.equal(uyari.sorun, true);
+  assert.equal(uyari.detay.length, 1);
+  assert.match(uyari.detay[0], new RegExp(`#${adsizVkn}\\b`));
+  assert.doesNotMatch(uyari.detay[0], new RegExp(`#${farkli}\\b`));
+});
+
 test('sorunsuz fatura: butun maddeler temiz, isaretsiz onaylanir ve onaylayan kaydedilir', async () => {
   const id = await elleFatura(
     { tedarikci_ad: 'Temiz Depo', tedarikci_vkn: '1234567890', fatura_no: 'TMZ-1', tarih: '2026-12-08', kdv_haric: 141, kdv: 14.1, toplam: 155.1 },

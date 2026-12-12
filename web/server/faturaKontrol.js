@@ -93,24 +93,24 @@ function kontrolListesi(fatura, kalemler) {
   {
     const detay = [];
     const no = String(fatura.fatura_no || '').trim();
+    const vkn = String(fatura.tedarikci_vkn || '').trim();
+    const ad = kucuk(fatura.tedarikci_ad).replace(/\s+/g, ' ').trim();
+    const bilgi = no && !vkn && !ad ? 'Tedarikçi bilgisi boş; aynı fatura numarası denetlenemedi.' : null;
     if (!no) detay.push('Fatura numarası boş; daha önce girilip girilmediği denetlenemedi.');
-    else {
-      const vkn = String(fatura.tedarikci_vkn || '').trim();
-      const ad = kucuk(fatura.tedarikci_ad).replace(/\s+/g, ' ').trim();
-      const ayni = db
-        .prepare(
-          `SELECT id, tarih, durum, mal_kabul_id, tedarikci_ad, tedarikci_vkn FROM faturalar
-           WHERE sube_id = ? AND id <> ? AND lower(trim(fatura_no)) = lower(?) ORDER BY id LIMIT 50`
-        )
-        .all(fatura.sube_id, fatura.id || 0, no)
-        .filter((x) => {
-          const xv = String(x.tedarikci_vkn || '').trim();
-          if (vkn && xv) return vkn === xv;
-          return kucuk(x.tedarikci_ad).replace(/\s+/g, ' ').trim() === ad;
-        });
-      for (const x of ayni) detay.push(`Aynı numara #${x.id} numaralı faturada da var${x.tarih ? ` (${x.tarih})` : ''}${x.mal_kabul_id ? ', o fatura stoğa alınmış' : ''}.`);
+    else if (!bilgi) {
+      const ayni = db.prepare(`
+        SELECT id, tarih, mal_kabul_id, tedarikci_ad, tedarikci_vkn FROM faturalar
+        WHERE sube_id = ? AND id <> ? AND lower(trim(fatura_no)) = lower(?)
+          AND (? = '' OR COALESCE(trim(tedarikci_vkn), '') IN ('', ?))
+        ORDER BY id
+      `).all(fatura.sube_id, fatura.id || 0, no, vkn, vkn);
+      for (const x of ayni) {
+        const xv = String(x.tedarikci_vkn || '').trim();
+        const eslesti = vkn && xv ? vkn === xv : ad && kucuk(x.tedarikci_ad).replace(/\s+/g, ' ').trim() === ad;
+        if (eslesti) detay.push(`Aynı numara #${x.id} numaralı faturada da var${x.tarih ? ` (${x.tarih})` : ''}${x.mal_kabul_id ? ', o fatura stoğa alınmış' : ''}.`);
+      }
     }
-    maddeler.push({ kod: 'mukerrer', baslik: 'Bu fatura daha önce girilmemiş', sorun_baslik: 'Bu fatura numarası daha önce girilmiş olabilir', sorun: detay.length > 0, detay: kisalt(detay) });
+    maddeler.push({ kod: 'mukerrer', baslik: 'Bu fatura daha önce girilmemiş', sorun_baslik: 'Bu fatura numarası daha önce girilmiş olabilir', sorun: detay.length > 0, detay: kisalt(detay), ...(bilgi ? { bilgi } : {}) });
   }
 
   // 4) Kataloga baglanamayan urun var mi? (ada gore oneri)
