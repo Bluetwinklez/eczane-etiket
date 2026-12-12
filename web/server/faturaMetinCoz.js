@@ -64,7 +64,7 @@ function satirTarihleriniAyristir(ust) {
 const BIRIMLER = new Set(['ADET', 'KUTU', 'ŞİŞE', 'SISE', 'FLK', 'AMP', 'KUT', 'PKT', 'TÜP', 'TUP', 'AD']);
 const KDV_ORANLARI = new Set([0, 1, 10, 20]);
 const ETIKETLI_ORAN = /(?<=^|[\s(,;])(?:(?<kdv>K\.?D\.?V\.?)|(?<iskonto>[İIıi]SK(?:ONTO)?\.?))(?:\s*ORAN[İIıi])?\s*[:=]?\s*(?:%\s*(?<oran1>\d+(?:[.,]\d+)?)|(?<oran2>\d+(?:[.,]\d+)?)\s*%|\(\s*%\s*(?<oran3>\d+(?:[.,]\d+)?)\s*\))(?=$|[\s,;)\]])/gi;
-const META_SATIR = /^(?:SIRA\b|ÜRÜN\s*ADI|MAL\s*H[İI]ZMET|AÇIKLAMA\b|BARKOD\b|TOPLAM|ARA\s*TOPLAM|GENEL\s*TOPLAM|KDV\s*HAR[İI]Ç|KDV\s*MATRAH|KDV\s*TUTARI|MATRAH\s*TOPLAM|[İI]SKONTO\s*TOPLAM|HESAPLANAN\s*KDV|ÖDENECEK|VERG[İI]LER\s*DAH[İI]L|YALNIZ\b|IBAN\b|MERS[İI]S\b|T[İI]CARET\s*S[İI]C[İI]L|E-?FATURA|ETTN\b|SAYFA\b|VERG[İI]\s*DA[İI]RES[İI]|ALICI\s*VKN|VKN\b|TCKN\b|TELEFON\b|TEL\s*:|FAX\s*:|ADRES\b|SAYIN\b|FATURA\s*NO|FATURA\s*TAR[İI]H|VADE\s*TAR[İI]H|[İI]ADE\s*FATURA|F[İI]YAT\s*FARKI)/;
+const META_SATIR = /^(?:SIRA\b|ÜRÜN\s*ADI|MAL\s*H[İI]ZMET|AÇIKLAMA\b|BARKOD\b|TOPLAM|ARA\s*TOPLAM|GENEL\s*TOPLAM|KDV\s*HAR[İI]Ç|KDV\s*MATRAH|KDV\s*TUTARI|MATRAH\s*TOPLAM|[İI]SKONTO\s*TOPLAM|HESAPLANAN\s*KDV|ÖDENECEK|VERG[İI]LER\s*DAH[İI]L|YALNIZ\b|IBAN\b|MERS[İI]S\b|T[İI]CARET\s*S[İI]C[İI]L|E-?FATURA|ETTN\b|SAYFA\b|VERG[İI]\s*DA[İI]RES[İI]|(?:SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI]|ALICI|MÜŞTER[İI])(?:\s*[:/-]\s*|\s+)(?:VKN|TCKN|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO)|VKN\b|TCKN\b|TELEFON\b|TEL\s*:|FAX\s*:|ADRES\b|SAYIN\b|FATURA\s*NO|FATURA\s*TAR[İI]H|VADE\s*TAR[İI]H|[İI]ADE\s*FATURA|F[İI]YAT\s*FARKI)/;
 
 const TUTAR_SON_SAYI = /(?:^|[\s:=₺€$])(?<!%\s*)(-?\d[\d.,]*)(?=\s*(?:TL|TRY|EUR|USD|₺|€|\$)?\s*$)/i;
 const TUTAR_ETIKETI = /(?:(?<kdv_haric>MAL\s*H[İI]ZMET\s*TOPLAM|ARA\s*TOPLAM|KDV\s*HAR[İI]Ç|MATRAH\s*TOPLAM)|(?<iskonto>TOPLAM\s*[İI]SKONTO|[İI]SKONTO\s*TOPLAM)|(?<kdv>HESAPLANAN\s*KDV|TOPLAM\s*KDV|KDV\s*TUTARI)|(?<toplam>ÖDENECEK\s*TUTAR|GENEL\s*TOPLAM|VERG[İI]LER\s*DAH[İI]L))/g;
@@ -100,13 +100,59 @@ function satirdanFaturaNoCoz(satir) {
   return gib ? gib[1].toUpperCase() : null;
 }
 
+const ALICI_SATIR = /ALICI|MÜŞTER[İI]|SAYIN|ECZANES[İI]/;
+const ACIK_SATICI_VKN = /(?<![A-ZÇĞİÖŞÜ0-9])(?:SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI])(?:\s*[:/-]\s*|\s+)(?:VKN(?:\s*\/\s*TCKN)?|TCKN(?:\s*\/\s*VKN)?|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO\.?)\s*[:-]?\s*([0-9OoIl|S]{10,11})\b/g;
+const SEZGISEL_VKN = /(?<![A-ZÇĞİÖŞÜ0-9])(?:VKN(?:\s*\/\s*TCKN)?|TCKN(?:\s*\/\s*VKN)?|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO\.?)\s*[:-]?\s*([0-9OoIl|S]{10,11})\b/g;
+
+function desendenVknBul(ust, desen) {
+  for (const m of ust.matchAll(desen)) {
+    const temiz = ocrSayiDuzelt(m[1]);
+    if (/^\d{10,11}$/.test(temiz)) return temiz;
+  }
+  return null;
+}
+
+const UUID_PARCA = '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}';
+const UUID_DESENI = new RegExp(`\\b(${UUID_PARCA})\\b`, 'g');
+const UUID_SADECE_SATIR = new RegExp(`^(${UUID_PARCA})$`);
+const ETTN_SATIR_ICI = new RegExp(`\\bETTN(?:\\s*(?:NO\\.?|NUMARASI|KODU))?\\s*(?:[:=#-]\\s*|\\s+)(${UUID_PARCA})\\b`, 'g');
+const ETTN_SADECE_ETIKET = /^(?:(?:E-?)?FATURA\s+)?ETTN(?:\s*(?:NO\.?|NUMARASI|KODU))?\s*[:=#-]?$/;
+
+function ettnAyristir(satirlar) {
+  const etiketli = new Set();
+  const tumUuidler = new Set();
+
+  for (let i = 0; i < satirlar.length; i++) {
+    const ust = buyukTr(satirlar[i]);
+
+    for (const m of ust.matchAll(UUID_DESENI)) {
+      tumUuidler.add(m[1].toLowerCase());
+    }
+
+    for (const m of ust.matchAll(ETTN_SATIR_ICI)) {
+      etiketli.add(m[1].toLowerCase());
+    }
+
+    if (ETTN_SADECE_ETIKET.test(ust) && i + 1 < satirlar.length) {
+      const sonraki = buyukTr(satirlar[i + 1]).match(UUID_SADECE_SATIR);
+      if (sonraki) etiketli.add(sonraki[1].toLowerCase());
+    }
+  }
+
+  if (etiketli.size === 1) return [...etiketli][0];
+  if (etiketli.size > 1) return null;
+  if (tumUuidler.size === 1) return [...tumUuidler][0];
+  return null;
+}
+
 function baslikAyristir(satirlar) {
   let tedarikci_ad = null;
-  let tedarikci_vkn = null;
+  let acik_tedarikci_vkn = null;
+  let sezgisel_tedarikci_vkn = null;
   let fatura_no = null;
   let tarih = null;
   let vade_tarihi = null;
-  let ettn = null;
+  const ettn = ettnAyristir(satirlar);
   let para_birimi = 'TRY';
   let kdv_haric = null;
   let iskonto = null;
@@ -117,17 +163,11 @@ function baslikAyristir(satirlar) {
     const satir = satirlar[i];
     const ust = buyukTr(satir);
 
-    if (!ettn) {
-      const em = satir.match(/\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i);
-      if (em) ettn = em[1].toLowerCase();
+    if (!acik_tedarikci_vkn) {
+      acik_tedarikci_vkn = desendenVknBul(ust, ACIK_SATICI_VKN);
     }
-
-    if (!tedarikci_vkn && !/ALICI|MÜŞTER[İI]|SAYIN|ECZANES[İI]/.test(ust)) {
-      const vm = ust.match(/(?:VKN|TCKN|VERG[İI]\s*(?:KİMLİK\s*)?NO)\s*[:-]?\s*([0-9OoIl|S]{10,11})\b/);
-      if (vm) {
-        const temiz = ocrSayiDuzelt(vm[1]);
-        if (/^\d{10,11}$/.test(temiz)) tedarikci_vkn = temiz;
-      }
+    if (!acik_tedarikci_vkn && !sezgisel_tedarikci_vkn && !ALICI_SATIR.test(ust)) {
+      sezgisel_tedarikci_vkn = desendenVknBul(ust, SEZGISEL_VKN);
     }
 
     if (!fatura_no) {
@@ -165,6 +205,7 @@ function baslikAyristir(satirlar) {
     }
   }
 
+  const tedarikci_vkn = acik_tedarikci_vkn || sezgisel_tedarikci_vkn;
   return { tedarikci_ad, tedarikci_vkn, fatura_no, tarih, vade_tarihi, ettn, para_birimi, kdv_haric, iskonto, kdv, toplam };
 }
 
