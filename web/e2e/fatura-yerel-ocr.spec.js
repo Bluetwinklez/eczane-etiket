@@ -461,6 +461,23 @@ test('fatura kalem tablosu: Enter ile alt satira gecer ve iki satiri tek tikla b
   await expect(tek.locator('[data-a=tutar]')).toHaveValue('211.5');
   await expect(tek.locator('[data-a=kdv_tutari]')).toHaveValue('21.15');
 
+  // Tek tikla satir bolme: 15 adet (3 MF, 211.50 tutar, 21.15 KDV) -> 8+7 adet, 2+1 MF, toplam kurusu kurusuna korunur
+  await tek.locator('[data-bol]').click();
+  await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(2);
+  const ust = page.locator('#fa-kalemler tbody tr').first();
+  const alt = page.locator('#fa-kalemler tbody tr').nth(1);
+  await expect(ust.locator('[data-a=miktar]')).toHaveValue('8');
+  await expect(alt.locator('[data-a=miktar]')).toHaveValue('7');
+  await expect(ust.locator('[data-a=mf]')).toHaveValue('2');
+  await expect(alt.locator('[data-a=mf]')).toHaveValue('1');
+  await expect(alt.locator('[data-a=miktar]')).toBeFocused();
+  const ustTutar = Number(await ust.locator('[data-a=tutar]').inputValue());
+  const altTutar = Number(await alt.locator('[data-a=tutar]').inputValue());
+  const ustKdv = Number(await ust.locator('[data-a=kdv_tutari]').inputValue());
+  const altKdv = Number(await alt.locator('[data-a=kdv_tutari]').inputValue());
+  expect(Math.round((ustTutar + altTutar) * 100) / 100).toBe(211.5);
+  expect(Math.round((ustKdv + altKdv) * 100) / 100).toBe(21.15);
+
   // 390 px mobilde tasma yok
   await page.setViewportSize({ width: 390, height: 844 });
   const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

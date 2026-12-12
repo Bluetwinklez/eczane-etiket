@@ -981,6 +981,22 @@ test('API yerel-oku: yetki, sube, bozuk girdi, koruma ve guven bayraklari', asyn
     // Dizi govde: PUT /api/faturalar/:id ve POST /api/faturalar/elle 400 doner (500 ya da sessiz 200 olmaz)
     assert.equal((await eczaci.post('/api/faturalar/elle', ['bozuk'])).status, 400);
     assert.equal((await eczaci.put(`/api/faturalar/${digerFoto.data.id}`, ['bozuk'])).status, 400);
+
+    // Diger fatura uclarinda dizi/gecersiz govde 400 doner (asla 500 ya da sessiz islem olmaz)
+    const admin = await girisliIstemci(s.base, 'admin');
+    const tedarikciId = Number(
+      db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Test Depo', '1234567890')").run().lastInsertRowid
+    );
+    assert.equal((await admin.put(`/api/faturalar/depo/${tedarikciId}`, ['bozuk'])).status, 400);
+    assert.equal((await eczaci.post(`/api/faturalar/depo/${tedarikciId}/cek`, ['bozuk'])).status, 400);
+    assert.equal((await admin.put('/api/faturalar/klasor', ['bozuk'])).status, 400);
+    assert.equal((await eczaci.post('/api/faturalar/ekstre-karsilastir', ['bozuk'])).status, 400);
+
+    const ffId = Number(
+      db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, belge_tipi, tedarikci_ad, tedarikci_vkn, toplam) VALUES (1, 'elle', 'okundu', 'fiyat_farki', 'Test Depo', '1234567890', 100)").run().lastInsertRowid
+    );
+    assert.equal((await eczaci.post(`/api/faturalar/${ffId}/tedarikci-hesabina-isle`, ['bozuk'])).status, 400);
+    assert.equal((await eczaci.put(`/api/faturalar/${digerFoto.data.id}/kalem/1/ilac`, ['bozuk'])).status, 400);
   } finally {
     await s.kapat();
   }
