@@ -151,21 +151,63 @@ function ettnCakisiyorMu(subeId, ettn, haricId = 0) {
   if (!temiz) return false;
   return Boolean(db.prepare("SELECT 1 FROM faturalar WHERE sube_id = ? AND id <> ? AND trim(COALESCE(ettn, '')) <> '' AND lower(trim(ettn)) = ? LIMIT 1").get(subeId, haricId, temiz));
 }
+function yerelOcrAlanlariniYaz(id, sonuc) {
+  kalemleriYaz(id, sonuc.kalemler, [], sonuc.baslik);
+  db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(id);
+  const uyarilar = kontrolEt(sonuc);
+  const durum = uyarilar.length ? 'kontrol' : 'okundu';
+  basligiYaz(id, sonuc.baslik, { durum, okuyan: 'yerel-ocr', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
+  if (sonuc.belge_tipi === 'iade' || sonuc.belge_tipi === 'fiyat_farki') {
+    db.prepare('UPDATE faturalar SET belge_tipi = ? WHERE id = ?').run(sonuc.belge_tipi, id);
+  }
+  return { durum, uyarilar };
+}
 function yerelOcrYaz(id, sonuc) {
   db.exec('BEGIN IMMEDIATE');
   try {
-    kalemleriYaz(id, sonuc.kalemler, [], sonuc.baslik);
-    db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(id);
-    const uyarilar = kontrolEt(sonuc);
-    const durum = uyarilar.length ? 'kontrol' : 'okundu';
-    basligiYaz(id, sonuc.baslik, { durum, okuyan: 'yerel-ocr', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
-    if (sonuc.belge_tipi === 'iade' || sonuc.belge_tipi === 'fiyat_farki') {
-      db.prepare('UPDATE faturalar SET belge_tipi = ? WHERE id = ?').run(sonuc.belge_tipi, id);
-    }
+    const kayit = yerelOcrAlanlariniYaz(id, sonuc);
     db.exec('COMMIT');
-    return { durum, uyarilar };
+    return kayit;
   } catch (err) {
     db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin }) {
+  const qrBasligi = qr ? normalize({ kalemler: [] }, qr).baslik : null;
+  const sonuc = !yz && ocrMetin ? metindenFaturaCoz(ocrMetin, qr) : null;
+  const yerelSonuc = yerelOcrAnlamliMi(sonuc) ? sonuc : null;
+  const ettn = yerelSonuc?.baslik.ettn || qrBasligi?.ettn;
+  let olusanKlasor;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (ettnCakisiyorMu(kullanici.sube_id, ettn)) {
+      db.exec('COMMIT');
+      return null;
+    }
+    const varsayilanDurum = yz ? 'okunuyor' : 'bekliyor';
+    const id = Number(db
+      .prepare(`INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum, sayfa_sayisi, qr_veri) VALUES (?, ?, 'foto', ?, ?, ?)`)
+      .run(kullanici.sube_id, kullanici.id, varsayilanDurum, resimler.length, qr ? qrMetin : null).lastInsertRowid);
+    let durum = varsayilanDurum;
+    if (yerelSonuc) {
+      ({ durum } = yerelOcrAlanlariniYaz(id, yerelSonuc));
+    } else if (yz) {
+      if (qrBasligi) basligiYaz(id, qrBasligi);
+    } else {
+      basligiYaz(id, qrBasligi || {}, { uyarilar: JSON.stringify(['Yapay zeka bağlı değil: faturayı açıp "Yerel OCR ile oku" düğmesini kullanabilir veya kalemleri elle girebilirsiniz.']) });
+    }
+    const k = klasor(id);
+    fs.mkdirSync(path.dirname(k), { recursive: true });
+    fs.mkdirSync(k);
+    olusanKlasor = k;
+    resimler.forEach((r, i) => fs.writeFileSync(path.join(k, `${i + 1}.${r.uzanti}`), r.veri));
+    db.exec('COMMIT');
+    return { id, durum, qr: Boolean(qr), ...(yerelSonuc ? { okuyan: 'yerel-ocr' } : {}) };
+  } catch (err) {
+    db.exec('ROLLBACK');
+    if (olusanKlasor) fs.rmSync(olusanKlasor, { recursive: true, force: true });
     throw err;
   }
 }
@@ -230,29 +272,10 @@ router.post('/', express.json({ limit: '30mb' }), (req, res) => {
   const qrMetin = typeof req.body.qr === 'string' ? req.body.qr.slice(0, 4000) : null;
   const qr = qrCoz(qrMetin);
   const yz = !yerelOkuma && asistanEtkinMi();
-  const id = Number(
-    db
-      .prepare(`INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum, sayfa_sayisi, qr_veri) VALUES (?, ?, 'foto', ?, ?, ?)`)
-      .run(req.user.sube_id, req.user.id, yz ? 'okunuyor' : 'bekliyor', resimler.length, qr ? qrMetin : null).lastInsertRowid
-  );
-  const k = klasor(id);
-  fs.mkdirSync(k, { recursive: true });
-  resimler.forEach((r, i) => fs.writeFileSync(path.join(k, `${i + 1}.${r.uzanti}`), r.veri));
-  if (qr) basligiYaz(id, normalize({ kalemler: [] }, qr).baslik);
-  if (yz) {
-    setImmediate(() => okut(req.app, id));
-    return res.status(201).json({ id, durum: 'okunuyor', qr: Boolean(qr) });
-  }
-  if (ocrMetin) {
-    const sonuc = metindenFaturaCoz(ocrMetin, qr);
-    if (yerelOcrAnlamliMi(sonuc)) {
-      if (ettnCakisiyorMu(req.user.sube_id, sonuc.baslik.ettn, id)) sonuc.baslik.ettn = null;
-      const { durum } = yerelOcrYaz(id, sonuc);
-      return res.status(201).json({ id, durum, qr: Boolean(qr), okuyan: 'yerel-ocr' });
-    }
-  }
-  basligiYaz(id, {}, { uyarilar: JSON.stringify(['Yapay zeka bağlı değil: faturayı açıp "Yerel OCR ile oku" düğmesini kullanabilir veya kalemleri elle girebilirsiniz.']) });
-  res.status(201).json({ id, durum: 'bekliyor', qr: Boolean(qr) });
+  const fatura = fotoFaturaKaydet({ kullanici: req.user, resimler, qr, qrMetin, yz, ocrMetin });
+  if (!fatura) return res.status(409).json({ error: 'Bu ETTN ile aynı şubede kayıtlı bir fatura var.', mukerrer: true });
+  if (yz) setImmediate(() => okut(req.app, fatura.id));
+  res.status(201).json(fatura);
 });
 
 // ---- Fotografi ya da XML'i olmayan fatura: bos acilir, satirlar elle girilir ----
