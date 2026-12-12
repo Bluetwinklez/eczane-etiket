@@ -551,3 +551,88 @@ test('iPhone Fatura Tara seçilen sayfa aynı oturumda korunur, çıkış yapıp
   await expect(page.locator('#ft-gonder')).toHaveText('Web panele gönder');
   expect(hatalar).toEqual([]);
 });
+
+test('iPhone Fatura Tara karekodlu ilk fotoğraf silinince kalan sayfa eski karekodla gönderilmez', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+
+  const qrMetni = JSON.stringify({
+    vkntckn: '1234567890',
+    no: 'QR2026000000001',
+    ettn: '11111111-1111-1111-1111-111111111111'
+  });
+  await page.evaluate((metin) => {
+    globalThis.__qrOkumaSayisi = 0;
+    const coz = async () => {
+      globalThis.__qrOkumaSayisi += 1;
+      if (globalThis.__qrOkumaSayisi === 1) return { getText: () => metin };
+      throw new Error('Karekod yok');
+    };
+    if (globalThis.ZXing?.BrowserMultiFormatReader?.prototype) {
+      globalThis.ZXing.BrowserMultiFormatReader.prototype.decodeFromImageUrl = coz;
+    } else {
+      globalThis.ZXing = {
+        DecodeHintType: { POSSIBLE_FORMATS: 2, TRY_HARDER: 3 },
+        BarcodeFormat: { QR_CODE: 11 },
+        BrowserMultiFormatReader: class {
+          decodeFromImageUrl() {
+            return coz();
+          }
+        }
+      };
+    }
+  }, qrMetni);
+
+  const [ilkFoto, ikinciFoto] = await page.evaluate(() => {
+    const uret = (w, h, zemin, kutu) => {
+      const tuval = globalThis.document.createElement('canvas');
+      tuval.width = w;
+      tuval.height = h;
+      const baglam = tuval.getContext('2d');
+      baglam.fillStyle = zemin;
+      baglam.fillRect(0, 0, w, h);
+      baglam.fillStyle = kutu;
+      baglam.fillRect(10, 10, 40, 40);
+      return tuval.toDataURL('image/png').split(',')[1];
+    };
+    return [uret(160, 90, '#ffffff', '#000000'), uret(160, 120, '#f4f4f4', '#333333')];
+  });
+
+  await page.locator('#ft-galeri').setInputFiles([
+    { name: 'qrli-sayfa.png', mimeType: 'image/png', buffer: Buffer.from(ilkFoto, 'base64') },
+    { name: 'kalan-sayfa.png', mimeType: 'image/png', buffer: Buffer.from(ikinciFoto, 'base64') }
+  ]);
+
+  const sayfalar = page.locator('#ft-sayfalar img');
+  await expect(sayfalar).toHaveCount(2);
+  await expect(page.locator('#ft-qr')).toContainText('Fatura karekodu okundu');
+  expect(await page.evaluate(() => globalThis.__qrOkumaSayisi)).toBe(1);
+  const ilkSrc = await sayfalar.nth(0).getAttribute('src');
+  const kalanSrc = await sayfalar.nth(1).getAttribute('src');
+
+  await page.getByRole('button', { name: 'Sayfa 1 döndür' }).click();
+  await expect(sayfalar.nth(0)).not.toHaveAttribute('src', ilkSrc);
+  await expect(page.locator('#ft-qr')).toContainText('Fatura karekodu okundu');
+
+  await page.getByRole('button', { name: 'Sayfa 1 sil' }).click();
+  await expect(sayfalar).toHaveCount(1);
+  await expect(sayfalar.first()).toHaveAttribute('src', kalanSrc);
+  await expect(page.locator('#ft-qr')).not.toContainText('Fatura karekodu okundu');
+  await expect(page.locator('#ft-qr-tara')).toBeVisible();
+
+  let gonderilenGovde = null;
+  await page.route('**/api/faturalar', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    gonderilenGovde = route.request().postDataJSON();
+    await route.fulfill({ status: 201, json: { id: 999, durum: 'bekliyor' } });
+  });
+
+  await page.locator('#ft-gonder').click();
+  await expect.poll(() => gonderilenGovde).not.toBeNull();
+  expect(gonderilenGovde.sayfalar).toEqual([kalanSrc]);
+  expect(gonderilenGovde.qr ?? null).toBeNull();
+  await expect(sayfalar).toHaveCount(0);
+  expect(hatalar).toEqual([]);
+});
