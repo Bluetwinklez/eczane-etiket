@@ -55,6 +55,15 @@ test('tedarikçi vadesi boş veya mantıksal değerle değiştirilmez', async ()
   }
   assert.equal((await admin.get(yol)).data.vade_gun, 30);
   assert.equal((await admin.put(yol, { ...tedarikci, vade_gun: 0 })).data.vade_gun, 0);
+
+  // Dizi govde ve metin olmayan tedarikci alanlari 400 doner (500 olmaz)
+  assert.equal((await admin.post('/api/tedarikciler', ['bozuk'])).status, 400);
+  assert.equal((await admin.put(yol, ['bozuk'])).status, 400);
+  assert.equal((await admin.post(`${yol}/hareketler`, ['bozuk'])).status, 400);
+  for (const bozuk of [{ yetkili: { a: 1 } }, { telefon: ['555'] }, { email: {} }, { vergi_no: { a: 1 } }]) {
+    assert.equal((await admin.post('/api/tedarikciler', { ...tedarikci, ...bozuk })).status, 400, JSON.stringify(bozuk));
+    assert.equal((await admin.put(yol, { ...tedarikci, ...bozuk })).status, 400, JSON.stringify(bozuk));
+  }
 });
 
 test('sadakat ayarlarında yanlış türler oran, puan veya etkinlik durumuna dönüşmez', async () => {

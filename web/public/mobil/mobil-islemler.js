@@ -1371,7 +1371,7 @@ window.EczamEklenti = (M) => {
     kapatBtn.focus();
   }
 
-  async function faturaKalemleriniAc(fatura, dugme, kapsayici) {
+  async function faturaKalemleriniAc(fatura, dugme, kapsayici, onaySonrasi) {
     const pencere = document.createElement('dialog');
     pencere.className = 'ft-kalem-pencere';
     pencere.setAttribute('aria-labelledby', 'ft-kalem-baslik');
@@ -1381,11 +1381,13 @@ window.EczamEklenti = (M) => {
       </div>
       <label class="ft-kalem-filtre" hidden><input type="checkbox" /> Yalnız kontrol gerekenler</label>
       <p class="ft-kalem-bilgi" role="status">Kalemler yükleniyor…</p>
+      <div class="ft-kalem-onay-alan" hidden></div>
       <button type="button" class="hap ft-kalem-tekrar" hidden>Tekrar dene</button>
       <ul class="ft-kalem-liste" aria-label="Fatura kalemleri"></ul>`;
     const kapat = pencere.querySelector('.ft-kalem-pencere-ust button');
     const filtre = pencere.querySelector('input');
     const bilgi = pencere.querySelector('.ft-kalem-bilgi');
+    const onayAlan = pencere.querySelector('.ft-kalem-onay-alan');
     const tekrar = pencere.querySelector('.ft-kalem-tekrar');
     const liste = pencere.querySelector('.ft-kalem-liste');
     let yukleniyor = false;
@@ -1414,6 +1416,8 @@ window.EczamEklenti = (M) => {
       const filtreAcik = filtre.checked;
       yukleniyor = true;
       filtre.parentElement.hidden = true;
+      onayAlan.hidden = true;
+      onayAlan.replaceChildren();
       liste.replaceChildren();
       tekrar.hidden = true;
       tekrar.disabled = true;
@@ -1432,6 +1436,7 @@ window.EczamEklenti = (M) => {
         filtre.parentElement.hidden = !veri.kalemler.length;
         if (veri.kalemler.length) filtreUygula();
         else bilgi.textContent = 'Bu faturada henüz kalem yok.';
+        onayAlaniniCiz(veri);
         if (!pencere.contains(document.activeElement)) kapat.focus();
       } catch (hata) {
         if (!acikMi()) return;
@@ -1442,6 +1447,63 @@ window.EczamEklenti = (M) => {
       } finally {
         yukleniyor = false;
       }
+    };
+
+    const onaylaGonder = async (kontrolOnay, dugmeEl) => {
+      if (dugmeEl) dugmeEl.disabled = true;
+      try {
+        await put(`/api/faturalar/${fatura.id}`, { onayla: true, kontrol_onay: kontrolOnay });
+        toast('Fatura onaylandı');
+        await yukle();
+        if (typeof onaySonrasi === 'function') onaySonrasi();
+      } catch (err) {
+        toast(hataMesaji(err));
+        if (dugmeEl && dugmeEl.isConnected) dugmeEl.disabled = false;
+      }
+    };
+
+    const onayAlaniniCiz = (veri) => {
+      onayAlan.replaceChildren();
+      if (veri.mal_kabul_id) {
+        onayAlan.innerHTML = '<span class="ft-kalem-durum">✓ Stoğa alındı</span>';
+        onayAlan.hidden = false;
+        return;
+      }
+      if (veri.durum === 'onaylandi') {
+        onayAlan.innerHTML = '<span class="ft-kalem-durum">✓ Onaylandı</span>';
+        onayAlan.hidden = false;
+        return;
+      }
+      if (!veri.kalemler.length || veri.durum === 'okunuyor' || veri.durum === 'hata') {
+        onayAlan.hidden = true;
+        return;
+      }
+      onayAlan.innerHTML = '<button type="button" class="hap ft-kalem-onayla">Faturayı onayla</button><div class="ft-kalem-kontrol" hidden></div>';
+      onayAlan.hidden = false;
+      const onayBtn = onayAlan.querySelector('.ft-kalem-onayla');
+      const kontrolKutu = onayAlan.querySelector('.ft-kalem-kontrol');
+      onayBtn.addEventListener('click', async () => {
+        onayBtn.disabled = true;
+        try {
+          const { maddeler = [] } = await get(`/api/faturalar/${fatura.id}/kontrol`);
+          if (!acikMi()) return;
+          const sorunlar = maddeler.filter((m) => m.sorun);
+          if (!sorunlar.length) return await onaylaGonder([], onayBtn);
+          kontrolKutu.innerHTML = `<p class="ft-kalem-uyari">Onaydan önce sorunlu maddeleri işaretleyin:</p>
+            ${sorunlar.map((m) => `<label class="ft-kalem-kontrol-oge"><input type="checkbox" data-mobil-kontrol="${esc(m.kod)}" /> <span>${esc(m.baslik || m.kod)}${m.detay ? ` · ${esc(m.detay)}` : ''}</span></label>`).join('')}
+            <button type="button" class="hap ft-kalem-kontrol-onay" disabled>Sorunları onaylayıp faturayı onayla</button>`;
+          kontrolKutu.hidden = false;
+          const kesinBtn = kontrolKutu.querySelector('.ft-kalem-kontrol-onay');
+          const kutular = [...kontrolKutu.querySelectorAll('[data-mobil-kontrol]')];
+          const guncelle = () => { kesinBtn.disabled = !kutular.every((c) => c.checked); };
+          kutular.forEach((c) => c.addEventListener('change', guncelle));
+          kesinBtn.addEventListener('click', () => onaylaGonder(kutular.map((c) => c.dataset.mobilKontrol), kesinBtn));
+          onayBtn.hidden = true;
+        } catch (err) {
+          toast(hataMesaji(err));
+          if (onayBtn.isConnected) onayBtn.disabled = false;
+        }
+      });
     };
 
     const sayiDegeri = (v) => (v === null || v === undefined ? '' : String(v));
@@ -1961,7 +2023,7 @@ window.EczamEklenti = (M) => {
         });
         kutu.querySelectorAll('[data-ft-kalem]').forEach((el) => {
           const fatura = liste.find((f) => f.id === Number(el.dataset.ftKalem));
-          el.addEventListener('click', () => faturaKalemleriniAc(fatura, el, kutu));
+          el.addEventListener('click', () => faturaKalemleriniAc(fatura, el, kutu, sonCiz));
         });
         if (liste.some((f) => f.durum === 'okunuyor')) setTimeout(sonCiz, 4000);
       } catch (err) {
