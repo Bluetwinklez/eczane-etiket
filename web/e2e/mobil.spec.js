@@ -296,15 +296,35 @@ test('iPhone görünümünde PDF fatura eklenir; listede küçük resim, dokunun
   await expect(satir).toContainText('E2E-DEMO');
   await expect.poll(() => satir.locator('img.ft-kucuk').evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
   await satir.click();
-  const gorucu = page.locator('.ft-gorucu');
+  const gorucu = page.getByRole('dialog', { name: /E2E-DEMO/ });
+  await expect(gorucu).toBeVisible();
+  expect(await gorucu.evaluate((el) => el.tagName === 'DIALOG' && el.open && el.matches(':modal'))).toBe(true);
+  const kapat = gorucu.getByRole('button', { name: 'Kapat' });
+  await expect(kapat).toBeFocused();
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press('Tab');
+    expect(await gorucu.evaluate((el) => el.contains(globalThis.document.activeElement))).toBe(true);
+  }
   await expect(gorucu).toContainText('Sayfa 1 / 2');
+  await expect.poll(() => gorucu.locator('img').evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
   await gorucu.getByRole('button', { name: 'Sonraki sayfa' }).click();
   await expect(gorucu).toContainText('Sayfa 2 / 2');
   await expect(gorucu.getByRole('button', { name: 'Sonraki sayfa' })).toBeDisabled();
   await gorucu.getByRole('button', { name: 'Büyüt' }).click();
   await expect(gorucu.locator('img')).toHaveClass(/buyuk/);
-  await gorucu.getByRole('button', { name: 'Kapat' }).click();
+  await gorucu.getByRole('button', { name: 'Döndür' }).click();
+  await expect(gorucu.locator('img')).toHaveAttribute('style', /rotate\(90deg\)/);
+  await kapat.click();
   await expect(page.locator('.ft-gorucu')).toHaveCount(0);
+  await expect(satir).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(gorucu).toBeVisible();
+  await expect(kapat).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(gorucu.getByRole('button', { name: 'Döndür' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.ft-gorucu')).toHaveCount(0);
+  await expect(satir).toBeFocused();
   // Bozuk PDF: anlasilir uyari, sayfa eklenmez
   await page.locator('#ft-pdf').setInputFiles({ name: 'bozuk.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 bozuk') });
   await expect(page.getByText('PDF açılamadı')).toBeVisible();
