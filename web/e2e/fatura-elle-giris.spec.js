@@ -5,6 +5,25 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test, expect, girisYap } = require('./yardimcilar');
 
+test('XML faturasındaki parti ve SKT webde görünür ve kaydederken korunur', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const xml = readFileSync(join(__dirname, '..', 'tests', 'ornekler', 'e-fatura-ornek.xml'), 'utf8');
+  const yukle = await page.request.post(eczam.base + '/api/faturalar/xml', { data: xml, headers: { 'Content-Type': 'application/xml' } });
+  expect(yukle.status()).toBe(201);
+  const { id } = await yukle.json();
+  await page.goto(eczam.base + '/#faturalar');
+  if (new Date().toISOString().slice(0, 7) !== '2026-10') await page.locator('#fa-tarihsiz').click();
+  await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  const parti = page.locator('#fa-kalemler').getByText(/Parti L2610A.*SKT/);
+  await expect(parti).toBeVisible();
+  await page.locator('#fa-form [name="notlar"]').fill('Sentetik düzeltme');
+  await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
+  await expect(page.getByText('Fatura kaydedildi')).toBeVisible();
+  await expect(parti).toBeVisible();
+  const detay = await (await page.request.get(eczam.base + `/api/faturalar/${id}`)).json();
+  expect(detay.kalemler[0]).toMatchObject({ parti_no: 'L2610A', skt: '2028-06-30' });
+});
+
 test('tedarikçi bilgisi yoksa mükerrer denetimi açıklanır ve onay kutusu istenmez', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', { data: { fatura_no: 'DENEME-TEDARIKCI' } });

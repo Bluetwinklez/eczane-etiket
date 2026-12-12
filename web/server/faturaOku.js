@@ -205,7 +205,9 @@ function normalize(v, qr = null) {
       iskonto_orani: oran(k.iskonto_orani),
       kdv_orani: oran(k.kdv_orani),
       kdv_tutari: tutar(k.kdv_tutari),
-      tutar: tutar(k.tutar)
+      tutar: tutar(k.tutar),
+      parti_no: s(k.parti_no)?.length <= 100 ? s(k.parti_no) : null,
+      skt: typeof k.skt === 'string' && gecerliGun(k.skt.trim()) ? k.skt.trim() : null
     }));
   const baslik = {
     tedarikci_ad: s(v && v.tedarikci_ad),
@@ -264,6 +266,8 @@ function duzeltmeHatasi(b) {
       if (String(k[alan]).length > SINIR.METIN) return `${sira}: ${alan === 'urun_adi' ? 'ürün adı' : alan} çok uzun`;
     }
     for (const [alan, [ad, alt, ust]] of Object.entries(KALEM_SAYI)) if (sayiHatasi(k[alan], alt, ust)) return `${sira}: ${ad} geçersiz`;
+    if (!bos(k.parti_no) && (!metinMi(k.parti_no) || String(k.parti_no).length > 100)) return `${sira}: Parti numarası geçersiz`;
+    if (!bos(k.skt) && !(typeof k.skt === 'string' && gecerliGun(k.skt.trim()))) return `${sira}: SKT takvimde olan bir gün olmalı`;
   }
   return null;
 }

@@ -59,6 +59,16 @@ after(() => sunucu.kapat());
 const yukle = (govde, istemci = admin) =>
   fetch(sunucu.base + '/api/mal-kabul/e-fatura', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Cookie: istemci.cerez() }, body: govde });
 
+test('bedelsiz kutunun farklı partisi veya SKT’si fatura ayrıştırırken korunur', () => {
+  const parti = '<cac:ItemInstance><cac:LotIdentification><cbc:LotNumberID>BED-2</cbc:LotNumberID><cbc:ExpiryDate>2029-01-31</cbc:ExpiryDate></cac:LotIdentification></cac:ItemInstance>';
+  const xml = XML.replace(/(<cbc:Name>[^<]*BEDELSİZ[^<]*<\/cbc:Name>[\s\S]*?)(<\/cac:Item>)/, `$1${parti}$2`);
+  assert.notEqual(xml, XML);
+  const parol = faturaCoz(xml).satirlar.filter((satir) => satir.barkod === '8699504010012');
+  assert.deepEqual(parol.map((satir) => [satir.parti_no, satir.skt, satir.adet, satir.mf]), [
+    ['L2610A', '2028-06-30', 10, 0], ['BED-2', '2029-01-31', 1, 0]
+  ]);
+});
+
 test('UBL-TR ayrıştırma: başlık, tedarikçi VKN, satırlar, iskonto, KDV, parti/SKT, MF', () => {
   const { fatura, satirlar, uyarilar } = faturaCoz(XML);
   assert.equal(fatura.no, 'DEP2026000012345');
