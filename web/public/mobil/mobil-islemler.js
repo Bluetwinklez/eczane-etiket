@@ -1372,6 +1372,7 @@ window.EczamEklenti = (M) => {
   }
 
   async function faturaKalemleriniAc(fatura, dugme, kapsayici, onaySonrasi) {
+    if (document.querySelector('dialog.ft-kalem-pencere[open]')) return;
     const pencere = document.createElement('dialog');
     pencere.className = 'ft-kalem-pencere';
     pencere.setAttribute('aria-labelledby', 'ft-kalem-baslik');
@@ -1392,7 +1393,37 @@ window.EczamEklenti = (M) => {
     const liste = pencere.querySelector('.ft-kalem-liste');
     let yukleniyor = false;
     let sonVeri = null;
+    let islem = 'bosta'; // 'bosta' | 'duzenle' | 'kaydediyor' | 'onay-kontrol' | 'onay-bekliyor' | 'onayliyor'
     const acikMi = () => pencere.isConnected && pencere.open;
+    const istekSuruyor = () => islem === 'kaydediyor' || islem === 'onay-kontrol' || islem === 'onayliyor';
+
+    const durumuUygula = () => {
+      const mesgul = istekSuruyor();
+      const duzenlemeEngelli = islem !== 'bosta';
+      kapat.disabled = mesgul;
+      filtre.disabled = islem === 'duzenle' || islem === 'kaydediyor';
+      for (const b of liste.querySelectorAll('[data-duzenle]')) {
+        b.disabled = duzenlemeEngelli;
+      }
+      for (const b of liste.querySelectorAll('.ft-kalem-form input, .ft-kalem-form button')) {
+        b.disabled = islem === 'kaydediyor';
+      }
+      const onayBtn = onayAlan.querySelector('.ft-kalem-onayla');
+      if (onayBtn) onayBtn.disabled = islem !== 'bosta';
+      const kontrolKutu = onayAlan.querySelector('.ft-kalem-kontrol');
+      if (kontrolKutu && !kontrolKutu.hidden) {
+        const kutular = [...kontrolKutu.querySelectorAll('[data-mobil-kontrol]')];
+        for (const c of kutular) c.disabled = islem === 'onayliyor';
+        const kesinBtn = kontrolKutu.querySelector('.ft-kalem-kontrol-onay');
+        if (kesinBtn) kesinBtn.disabled = islem !== 'onay-bekliyor' || !kutular.every((c) => c.checked);
+        const vazgecBtn = kontrolKutu.querySelector('.ft-kalem-kontrol-vazgec');
+        if (vazgecBtn) vazgecBtn.disabled = islem === 'onayliyor';
+      }
+    };
+    const durumAyarla = (yeni) => {
+      islem = yeni;
+      durumuUygula();
+    };
 
     const filtreUygula = () => {
       let gorunen = 0;
@@ -1403,7 +1434,13 @@ window.EczamEklenti = (M) => {
       bilgi.textContent = gorunen ? `${gorunen} kalem` : 'Kontrol gereken kalem yok.';
     };
 
-    kapat.addEventListener('click', () => pencere.close());
+    kapat.addEventListener('click', () => {
+      if (istekSuruyor()) return;
+      pencere.close();
+    });
+    pencere.addEventListener('cancel', (e) => {
+      if (istekSuruyor()) e.preventDefault();
+    });
     filtre.addEventListener('change', filtreUygula);
     pencere.addEventListener('close', () => {
       pencere.remove();
@@ -1422,7 +1459,7 @@ window.EczamEklenti = (M) => {
       tekrar.hidden = true;
       tekrar.disabled = true;
       bilgi.textContent = 'Kalemler yükleniyor…';
-      if (odakTekrarda) kapat.focus();
+      if (odakTekrarda && !kapat.disabled) kapat.focus();
       try {
         const veri = await get(`/api/faturalar/${fatura.id}`);
         if (!acikMi()) return;
@@ -1437,7 +1474,8 @@ window.EczamEklenti = (M) => {
         if (veri.kalemler.length) filtreUygula();
         else bilgi.textContent = 'Bu faturada henüz kalem yok.';
         onayAlaniniCiz(veri);
-        if (!pencere.contains(document.activeElement)) kapat.focus();
+        durumuUygula();
+        if (!pencere.contains(document.activeElement) && !kapat.disabled) kapat.focus();
       } catch (hata) {
         if (!acikMi()) return;
         bilgi.textContent = hataMesaji(hata);
@@ -1449,16 +1487,18 @@ window.EczamEklenti = (M) => {
       }
     };
 
-    const onaylaGonder = async (kontrolOnay, dugmeEl) => {
-      if (dugmeEl) dugmeEl.disabled = true;
+    const onaylaGonder = async (kontrolOnay, hataDurumu) => {
+      durumAyarla('onayliyor');
       try {
         await put(`/api/faturalar/${fatura.id}`, { onayla: true, kontrol_onay: kontrolOnay });
         toast('Fatura onaylandı');
         await yukle();
         if (typeof onaySonrasi === 'function') onaySonrasi();
+        durumAyarla('bosta');
+        if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
       } catch (err) {
         toast(hataMesaji(err));
-        if (dugmeEl && dugmeEl.isConnected) dugmeEl.disabled = false;
+        durumAyarla(hataDurumu);
       }
     };
 
@@ -1483,28 +1523,45 @@ window.EczamEklenti = (M) => {
       const onayBtn = onayAlan.querySelector('.ft-kalem-onayla');
       const kontrolKutu = onayAlan.querySelector('.ft-kalem-kontrol');
       onayBtn.addEventListener('click', async () => {
-        onayBtn.disabled = true;
+        if (islem !== 'bosta') return;
+        durumAyarla('onay-kontrol');
         try {
           const { maddeler = [] } = await get(`/api/faturalar/${fatura.id}/kontrol`);
           if (!acikMi()) return;
           const sorunlar = maddeler.filter((m) => m.sorun);
-          if (!sorunlar.length) return await onaylaGonder([], onayBtn);
+          if (!sorunlar.length) return await onaylaGonder([], 'bosta');
           kontrolKutu.innerHTML = `<p class="ft-kalem-uyari">Onaydan önce sorunlu maddeleri işaretleyin:</p>
             ${sorunlar.map((m) => {
               const detayMetin = Array.isArray(m.detay) ? m.detay.join('; ') : (m.detay || '');
               return `<label class="ft-kalem-kontrol-oge"><input type="checkbox" data-mobil-kontrol="${esc(m.kod)}" /> <span>${esc(m.sorun_baslik || m.baslik || m.kod)}${detayMetin ? ` · ${esc(detayMetin)}` : ''}</span></label>`;
             }).join('')}
-            <button type="button" class="hap ft-kalem-kontrol-onay" disabled>Sorunları onaylayıp faturayı onayla</button>`;
+            <div class="ft-kalem-form-dugmeler">
+              <button type="button" class="hap ft-kalem-kontrol-onay" disabled>Sorunları onaylayıp faturayı onayla</button>
+              <button type="button" class="hap ft-kalem-kontrol-vazgec">Vazgeç</button>
+            </div>`;
           kontrolKutu.hidden = false;
-          const kesinBtn = kontrolKutu.querySelector('.ft-kalem-kontrol-onay');
-          const kutular = [...kontrolKutu.querySelectorAll('[data-mobil-kontrol]')];
-          const guncelle = () => { kesinBtn.disabled = !kutular.every((c) => c.checked); };
-          kutular.forEach((c) => c.addEventListener('change', guncelle));
-          kesinBtn.addEventListener('click', () => onaylaGonder(kutular.map((c) => c.dataset.mobilKontrol), kesinBtn));
           onayBtn.hidden = true;
+          const kesinBtn = kontrolKutu.querySelector('.ft-kalem-kontrol-onay');
+          const vazgecBtn = kontrolKutu.querySelector('.ft-kalem-kontrol-vazgec');
+          const kutular = [...kontrolKutu.querySelectorAll('[data-mobil-kontrol]')];
+          kutular.forEach((c) => c.addEventListener('change', durumuUygula));
+          vazgecBtn.addEventListener('click', () => {
+            if (islem !== 'onay-bekliyor') return;
+            kontrolKutu.hidden = true;
+            kontrolKutu.replaceChildren();
+            onayBtn.hidden = false;
+            durumAyarla('bosta');
+            onayBtn.focus();
+          });
+          kesinBtn.addEventListener('click', () => {
+            if (islem !== 'onay-bekliyor') return;
+            onaylaGonder(kutular.map((c) => c.dataset.mobilKontrol), 'onay-bekliyor');
+          });
+          durumAyarla('onay-bekliyor');
+          (kutular[0] || vazgecBtn).focus();
         } catch (err) {
           toast(hataMesaji(err));
-          if (onayBtn.isConnected) onayBtn.disabled = false;
+          durumAyarla('bosta');
         }
       });
     };
@@ -1512,7 +1569,7 @@ window.EczamEklenti = (M) => {
     const sayiDegeri = (v) => (v === null || v === undefined ? '' : String(v));
     liste.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-duzenle]');
-      if (!btn || !sonVeri) return;
+      if (!btn || !sonVeri || islem !== 'bosta') return;
       const kart = btn.closest('.ft-kalem-kart');
       if (!kart || kart.querySelector('.ft-kalem-form')) return;
       const sira = Number(btn.dataset.duzenle);
@@ -1536,12 +1593,15 @@ window.EczamEklenti = (M) => {
           <button type="button" class="hap" data-vazgec>Vazgeç</button>
         </div>`;
       form.querySelector('[data-vazgec]').addEventListener('click', () => {
+        if (islem !== 'duzenle') return;
         form.remove();
         btn.hidden = false;
+        durumAyarla('bosta');
         btn.focus();
       });
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
+        if (islem !== 'duzenle') return;
         const fd = new FormData(form);
         const duz = {
           ...kalem,
@@ -1555,8 +1615,7 @@ window.EczamEklenti = (M) => {
           tutar: fd.get('tutar')
         };
         if (!duz.urun_adi) return toast('Ürün adı gerekli');
-        const dugmeler = [...form.querySelectorAll('button')];
-        dugmeler.forEach((d) => { d.disabled = true; });
+        durumAyarla('kaydediyor');
         try {
           const guncelKalemler = sonVeri.kalemler.map((k) => {
             const kaynak = k.sira === sira ? duz : k;
@@ -1580,12 +1639,15 @@ window.EczamEklenti = (M) => {
           await put(`/api/faturalar/${fatura.id}`, { kalemler: guncelKalemler });
           toast('Kalem kaydedildi');
           await yukle();
+          durumAyarla('bosta');
+          if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
         } catch (err) {
           toast(hataMesaji(err));
-          dugmeler.forEach((d) => { d.disabled = false; });
+          durumAyarla('duzenle');
         }
       });
       kart.appendChild(form);
+      durumAyarla('duzenle');
       form.querySelector('input')?.focus();
     });
 
