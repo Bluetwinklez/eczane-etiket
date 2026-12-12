@@ -83,6 +83,22 @@ function satirTutarlariniAyristir(ust) {
   return sonuc;
 }
 
+const FATURA_NO_BOSLUKLU_GIB = /\b(?:FATURA\s*NO|BELGE\s*NO|SER[İI]\s*[/-]?\s*S[Iı]RA(?:\s*NO)?)\s*[:#-]\s*([A-Z0-9]{3})(\s*)(20\d{2})(\s*)(\d{9})(?=$|\s|[,;)\]])/i;
+const FATURA_NO_ETIKETLI = /\b(?:FATURA\s*NO|BELGE\s*NO|SER[İI]\s*[/-]?\s*S[Iı]RA(?:\s*NO)?)\s*[:#-]\s*([A-Z0-9-/]{4,24})/i;
+
+function satirdanFaturaNoCoz(satir) {
+  const boslukluGib = satir.match(FATURA_NO_BOSLUKLU_GIB);
+  if (boslukluGib && (boslukluGib[2] || boslukluGib[4]) && !/^VKN$/i.test(boslukluGib[1])) {
+    return `${boslukluGib[1]}${boslukluGib[3]}${boslukluGib[5]}`.toUpperCase();
+  }
+  const fm = satir.match(FATURA_NO_ETIKETLI);
+  if (fm && !/^(?:TAR[İI]H|NO|VKN)$/i.test(fm[1])) {
+    return fm[1].trim();
+  }
+  const gib = satir.match(/\b([A-Z0-9]{3}20\d{11})\b/i);
+  return gib ? gib[1].toUpperCase() : null;
+}
+
 function baslikAyristir(satirlar) {
   let tedarikci_ad = null;
   let tedarikci_vkn = null;
@@ -114,13 +130,7 @@ function baslikAyristir(satirlar) {
     }
 
     if (!fatura_no) {
-      const fm = satir.match(/(?:FATURA\s*NO|BELGE\s*NO|SER[İI]\s*[/-]?\s*SIRA)\s*[:#-]\s*([A-Z0-9-/]{4,24})/i);
-      if (fm && !/^(?:TAR[İI]H|NO|VKN)$/i.test(fm[1])) {
-        fatura_no = fm[1].trim();
-      } else {
-        const gib = satir.match(/\b([A-Z0-9]{3}20\d{11})\b/i);
-        if (gib) fatura_no = gib[1].toUpperCase();
-      }
+      fatura_no = satirdanFaturaNoCoz(satir);
     }
 
     if (!tarih || !vade_tarihi) {
