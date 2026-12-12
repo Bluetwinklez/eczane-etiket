@@ -264,3 +264,63 @@ test('iPhone Fatura Tara sayfasında portre fotoğraf 90° saat yönünde dönd�
   await expect(page.locator('#ft-son')).toContainText('E2E-DEMO');
   expect(hatalar).toEqual([]);
 });
+
+test('iPhone Fatura Tara seçilen sayfa aynı oturumda korunur, çıkış yapıp yeniden girilince temizlenir', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await expect(page.locator('#ft-gonder')).toBeDisabled();
+
+  const resim = await page.evaluate(() => {
+    const tuval = globalThis.document.createElement('canvas');
+    tuval.width = 160;
+    tuval.height = 90;
+    const baglam = tuval.getContext('2d');
+    baglam.fillStyle = '#ffffff';
+    baglam.fillRect(0, 0, 160, 90);
+    baglam.fillStyle = '#000000';
+    baglam.fillText('Sentetik Sayfa', 12, 40);
+    return tuval.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({
+    name: 'sentetik-sayfa.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(resim, 'base64')
+  });
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(1);
+  const ilkSayfa = page.locator('#ft-sayfalar img').first();
+  const ilkSayfaSrc = await ilkSayfa.getAttribute('src');
+  expect(ilkSayfaSrc).toMatch(/^data:image\//);
+  await expect(page.locator('#ft-gonder')).toBeEnabled();
+
+  await page.locator('#alt-gezinme a[data-sekme="ozet"]').click();
+  await expect(page).toHaveURL(/#\/ozet/);
+  const faturaTaraLink = page.locator('a.islem[href="#/fatura-tara"]');
+  await expect(faturaTaraLink).toBeVisible();
+  await faturaTaraLink.click();
+  await expect(page).toHaveURL(/#\/fatura-tara/);
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(1);
+  await expect(page.locator('#ft-sayfalar img').first()).toHaveAttribute('src', ilkSayfaSrc);
+  await expect(page.locator('#ft-gonder')).toBeEnabled();
+
+  await page.getByRole('link', { name: 'Profil' }).click();
+  await expect(page).toHaveURL(/#\/profil/);
+  await page.getByRole('button', { name: 'Çıkış yap' }).click();
+
+  await expect(page).toHaveURL(/#\/giris/);
+  await expect(page.locator('#giris-form')).toBeVisible();
+  await page.getByLabel('Kullanıcı adı').fill('admin');
+  await page.getByLabel('Şifre').fill(eczam.sifre);
+  await page.getByRole('button', { name: 'Giriş Yap' }).click();
+  await expect(page).toHaveURL(/#\/ozet/);
+
+  await expect(faturaTaraLink).toBeVisible();
+  await faturaTaraLink.click();
+  await expect(page).toHaveURL(/#\/fatura-tara/);
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(0);
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
+  await expect(page.locator('#ft-gonder')).toBeDisabled();
+  await expect(page.locator('#ft-gonder')).toHaveText('Web panele gönder');
+  expect(hatalar).toEqual([]);
+});
