@@ -1568,3 +1568,130 @@ test('iPhone Fatura Tara yerel OCR sürerken çıkış yapılırsa eski OCR sonu
   expect(eczam.veritabani.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet).toBe(oncekiKayitSayisi);
   expect(hatalar).toEqual([]);
 });
+
+test('urunAraKutusu gecikmeli eski arama, hata ve barkod yanıtlarını yok sayar; güncel sorgu, boşaltma, seçim ve ekran değişimi korunur', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+
+  const urunA = { id: 91001, ad: 'Sentetik Eski İlaç A', barkod: '8699000000011', satis_fiyati: 45, stok: 12 };
+  const urunB = { id: 91002, ad: 'Sentetik Güncel İlaç B', barkod: '8699000000028', satis_fiyati: 80, stok: 7 };
+  const sorguA = 'EskiArama';
+  const sorguB = 'GuncelArama';
+  const hataSorgu = 'HataSorgu';
+  const bekleyenler = [];
+
+  await page.route('**/api/ilaclar/ara*', async (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q') || '';
+    if (q === sorguA) {
+      await new Promise((coz) => bekleyenler.push({ q, coz }));
+      return route.fulfill({ json: { satirlar: [urunA], toplam: 1 } });
+    }
+    if (q === hataSorgu) {
+      await new Promise((coz) => bekleyenler.push({ q, coz }));
+      return route.fulfill({ status: 500, json: { error: 'Eski sunucu hatası' } });
+    }
+    if (q === urunA.barkod) {
+      await new Promise((coz) => bekleyenler.push({ q, coz }));
+      return route.fulfill({ json: { satirlar: [urunA], toplam: 1 } });
+    }
+    if (q === sorguB || q === urunB.barkod) {
+      return route.fulfill({ json: { satirlar: [urunB], toplam: 1 } });
+    }
+    return route.continue();
+  });
+
+  const bekleyeniCoz = async (q) => {
+    await expect.poll(() => bekleyenler.some((b) => b.q === q)).toBe(true);
+    const idx = bekleyenler.findIndex((b) => b.q === q);
+    const [kayit] = bekleyenler.splice(idx, 1);
+    const yanitSozu = page.waitForResponse((r) => {
+      const u = new URL(r.url());
+      return u.pathname === '/api/ilaclar/ara' && u.searchParams.get('q') === q;
+    });
+    kayit.coz();
+    const yanit = await yanitSozu;
+    await yanit.finished();
+    await page.evaluate(() => new Promise((coz) => globalThis.setTimeout(coz, 0)));
+  };
+
+  await page.goto(eczam.base + '/mobil/#/hizli-satis');
+  const ara = page.locator('#ua-ara');
+  const sonuc = page.locator('#ua-sonuc');
+  const sepet = page.locator('#hs-sepet');
+  await expect(ara).toBeVisible();
+
+  // 1) İki farklı sorgu: 250 ms debounce ile başlayan eski sorgunun geç yanıtı güncel sorguyu ezmez
+  await ara.fill(sorguA);
+  await expect.poll(() => bekleyenler.filter((b) => b.q === sorguA).length).toBe(1);
+  await ara.fill(sorguB);
+  await expect(sonuc).toContainText(urunB.ad);
+  await bekleyeniCoz(sorguA);
+  await expect(sonuc).toContainText(urunB.ad);
+  await expect(sonuc).not.toContainText(urunA.ad);
+
+  // 2) Eski gecikmeli hata yanıtı güncel sonucu ezmez
+  await ara.fill(hataSorgu);
+  await ara.press('Enter');
+  await expect.poll(() => bekleyenler.filter((b) => b.q === hataSorgu).length).toBe(1);
+  await ara.fill(sorguB);
+  await expect(sonuc).toContainText(urunB.ad);
+  await bekleyeniCoz(hataSorgu);
+  await expect(sonuc).toContainText(urunB.ad);
+  await expect(sonuc).not.toContainText('Eski sunucu hatası');
+
+  // 3) Yeni tam barkoda geçildikten sonra eski tam barkod yanıtı otomatik sepete eklemez
+  await ara.fill(urunA.barkod);
+  await ara.press('Enter');
+  await expect.poll(() => bekleyenler.filter((b) => b.q === urunA.barkod).length).toBe(1);
+  await ara.fill(urunB.barkod);
+  await ara.press('Enter');
+  const sepetAdetB = page.locator('#hs-sepet .satir', { hasText: urunB.ad }).locator('b');
+  await expect(sepetAdetB).toHaveText('1');
+  await bekleyeniCoz(urunA.barkod);
+  await expect(sepet).not.toContainText(urunA.ad);
+  await expect(sepetAdetB).toHaveText('1');
+
+  // 4) Aramayı boşaltmak gecikmiş yanıtı geçersiz kılar
+  await ara.fill(urunA.barkod);
+  await ara.press('Enter');
+  await expect.poll(() => bekleyenler.filter((b) => b.q === urunA.barkod).length).toBe(1);
+  await ara.fill('');
+  await expect(sonuc).toBeEmpty();
+  await bekleyeniCoz(urunA.barkod);
+  await expect(sepet).not.toContainText(urunA.ad);
+  await expect(sonuc).toBeEmpty();
+
+  // 5) Sonuç seçimi bekleyen gecikmiş aramayı geçersiz kılar
+  await ara.fill(sorguB);
+  const dugmeB = sonuc.locator('button[data-id]', { hasText: urunB.ad });
+  await expect(dugmeB).toBeVisible();
+  await ara.fill(urunA.barkod);
+  await expect.poll(() => bekleyenler.filter((b) => b.q === urunA.barkod).length).toBe(1);
+  await dugmeB.click();
+  await expect(ara).toHaveValue('');
+  await expect(sonuc).toBeEmpty();
+  await expect(sepetAdetB).toHaveText('2');
+  await bekleyeniCoz(urunA.barkod);
+  await expect(sepet).not.toContainText(urunA.ad);
+  await expect(sepetAdetB).toHaveText('2');
+  await expect(sonuc).toBeEmpty();
+
+  // 6) Ekran (route) değişimi Mal Kabul ortak arama kutusundaki gecikmiş yanıtı geçersiz kılar
+  await page.evaluate(() => { globalThis.location.hash = '#/mal-kabul'; });
+  const mkAra = page.locator('#mk-ara #ua-ara');
+  await expect(mkAra).toBeVisible();
+  await expect(page.locator('#mk-liste')).toContainText('Henüz ürün eklenmedi.');
+  await mkAra.fill(urunA.barkod);
+  await mkAra.press('Enter');
+  await expect.poll(() => bekleyenler.filter((b) => b.q === urunA.barkod).length).toBe(1);
+  await page.evaluate(() => { globalThis.location.hash = '#/ozet'; });
+  await expect(page.locator('#ua-ara')).toHaveCount(0);
+  await bekleyeniCoz(urunA.barkod);
+  await page.evaluate(() => { globalThis.location.hash = '#/mal-kabul'; });
+  await expect(mkAra).toBeVisible();
+  await expect(page.locator('#mk-liste')).toContainText('Henüz ürün eklenmedi.');
+  await expect(page.locator('#mk-liste')).not.toContainText(urunA.ad);
+
+  expect(hatalar).toEqual([]);
+});

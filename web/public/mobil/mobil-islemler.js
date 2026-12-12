@@ -27,15 +27,33 @@ window.EczamEklenti = (M) => {
       </div>
       <div class="kamera kapali" id="ua-kutu" hidden></div>
       <div id="ua-sonuc"></div>`;
+    const girdi = $('#ua-ara', kapsayici);
     const sonuc = $('#ua-sonuc', kapsayici);
     let zamanlayici;
+    let aramaNo = 0;
+    const aramayiIptalEt = () => {
+      clearTimeout(zamanlayici);
+      aramaNo++;
+    };
+    const gorunumBagli = () => kapsayici.isConnected && girdi.isConnected && sonuc.isConnected;
+    const aramaGecerli = (no, q) => no === aramaNo && gorunumBagli() && girdi.value.trim() === q;
+    window.addEventListener('hashchange', aramayiIptalEt, { once: true });
     const ara = async (metin) => {
+      clearTimeout(zamanlayici);
+      const no = ++aramaNo;
+      if (!gorunumBagli()) return;
       const q = metin.trim();
       if (q.length < 2) return (sonuc.innerHTML = '');
       try {
         const { satirlar: liste } = await katalogdaAra(q);
+        if (!aramaGecerli(no, q)) return;
         const tam = liste.find((i) => i.barkod === q);
-        if (tam) return secildi(tam), (sonuc.innerHTML = '');
+        if (tam) {
+          aramayiIptalEt();
+          sonuc.innerHTML = '';
+          secildi(tam);
+          return;
+        }
         sonuc.innerHTML = liste.length
           ? liste
               .slice(0, 6)
@@ -44,20 +62,31 @@ window.EczamEklenti = (M) => {
           : bos('Ürün bulunamadı');
         sonuc.querySelectorAll('[data-id]').forEach((b) =>
           b.addEventListener('click', () => {
-            secildi(liste.find((i) => i.id === Number(b.dataset.id)));
-            $('#ua-ara', kapsayici).value = '';
+            aramayiIptalEt();
+            girdi.value = '';
             sonuc.innerHTML = '';
+            secildi(liste.find((i) => i.id === Number(b.dataset.id)));
           })
         );
       } catch (e) {
+        if (!aramaGecerli(no, q)) return;
         sonuc.innerHTML = hataKutusu(e);
       }
     };
-    $('#ua-ara', kapsayici).addEventListener('input', (e) => {
-      clearTimeout(zamanlayici);
-      zamanlayici = setTimeout(() => ara(e.target.value), 250);
+    girdi.addEventListener('input', () => {
+      aramayiIptalEt();
+      if (girdi.value.trim().length < 2) {
+        sonuc.innerHTML = '';
+        return;
+      }
+      zamanlayici = setTimeout(() => ara(girdi.value), 250);
     });
-    $('#ua-ara', kapsayici).addEventListener('keydown', (e) => e.key === 'Enter' && (clearTimeout(zamanlayici), ara(e.target.value)));
+    girdi.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        clearTimeout(zamanlayici);
+        ara(girdi.value);
+      }
+    });
 
     const kamKutu = $('#ua-kutu', kapsayici);
     let sonOkunan = '';
