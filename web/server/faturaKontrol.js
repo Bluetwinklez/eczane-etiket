@@ -6,7 +6,7 @@ const { netBirim } = require('./eFatura');
 
 const y2 = (n) => Math.round(n * 100) / 100;
 // Yuvarlama payi: satir satir yuvarlanan tutarlar fatura toplamindan birkac kurus sapabilir
-const TOPLAM_PAYI = 1;
+const TOPLAM_PAYI_KURUS = 100;
 // Turkiye'de ilac ve eczane urunlerinde kullanilan KDV oranlari
 const GECERLI_KDV = [0, 1, 10, 20];
 // Katalogdaki alis fiyatina gore bu kadar (yuzde) degisim fiyat maddesine girer; ekrandaki rozetlerle ayni esik
@@ -53,18 +53,27 @@ function kontrolListesi(fatura, kalemler) {
     const net = y2(kalemler.reduce((t, k) => t + (Number(k.tutar) || 0), 0));
     const kdv = y2(kalemler.reduce((t, k) => t + (Number(k.kdv_tutari) || 0), 0));
     const detay = [];
+    let sorun = false;
     const fark = (ad, satir, fatura) => {
       if (fatura === null || fatura === undefined) return;
-      if (Math.abs(satir - fatura) > TOPLAM_PAYI) detay.push(`${ad}: satırların toplamı ${satir.toFixed(2)}, faturada ${Number(fatura).toFixed(2)} (fark ${(satir - fatura).toFixed(2)})`);
+      const kurus = Math.round(satir * 100) - Math.round(Number(fatura) * 100);
+      if (kurus) detay.push(`${ad}: satırların toplamı ${satir.toFixed(2)}, faturada ${Number(fatura).toFixed(2)} (fark ${(kurus / 100).toFixed(2)})`);
+      sorun ||= Math.abs(kurus) > TOPLAM_PAYI_KURUS;
     };
-    if (!kalemler.length) detay.push('Faturada ürün satırı yok.');
-    else {
+    if (!kalemler.length) {
+      detay.push('Faturada ürün satırı yok.');
+      sorun = true;
+    } else {
       fark('KDV hariç', net, fatura.kdv_haric);
       fark('KDV', kdv, fatura.kdv);
       fark('Genel toplam', y2(net + kdv), fatura.toplam);
-      if ([fatura.kdv_haric, fatura.kdv, fatura.toplam].every((x) => x === null || x === undefined)) detay.push('Faturanın toplam tutarları girilmemiş; satırlarla karşılaştırılamadı.');
+      if ([fatura.kdv_haric, fatura.kdv, fatura.toplam].every((x) => x === null || x === undefined)) {
+        detay.push('Faturanın toplam tutarları girilmemiş; satırlarla karşılaştırılamadı.');
+        sorun = true;
+      }
     }
-    maddeler.push({ kod: 'toplam', baslik: 'Satır toplamları fatura toplamını tutuyor', sorun_baslik: 'Satır toplamları fatura toplamını tutmuyor', sorun: detay.length > 0, detay: kisalt(detay) });
+    const bilgi = detay.length && !sorun ? 'Tutar farkı yuvarlama payı içinde.' : null;
+    maddeler.push({ kod: 'toplam', baslik: 'Satır toplamları fatura toplamını tutuyor', sorun_baslik: 'Satır toplamları fatura toplamını tutmuyor', sorun, detay: kisalt(detay), ...(bilgi ? { bilgi } : {}) });
   }
 
   // 2) KDV oranlari mantikli mi?

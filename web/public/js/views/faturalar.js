@@ -669,7 +669,6 @@
   // Sorunsuz maddeler isaretli gelir; sorunlu her madde eczaci isaretlemeden "Kaydet ve onayla" acilmaz (sunucu da denetler).
   function kontrolKartiHtml(maddeler, kilitli) {
     const madde = (m) => {
-      if (m.bilgi) return `<li class="form-ipucu" style="list-style:none;margin:6px 0">ℹ️ ${UI.esc(m.bilgi)}</li>`;
       const satirlar =
         m.kod === 'katalog' && m.satirlar && m.satirlar.length && !kilitli
           ? `<ul style="margin:4px 0 0;padding-left:18px">${m.satirlar
@@ -685,12 +684,15 @@
           : m.detay.length
             ? `<ul style="margin:4px 0 0;padding-left:18px">${m.detay.map((d) => `<li>${UI.esc(d)}</li>`).join('')}</ul>`
             : '';
+      if (m.bilgi) return `<li class="form-ipucu" style="list-style:none;margin:6px 0">ℹ️ ${UI.esc(m.bilgi)}${satirlar}</li>`;
       return `<li style="list-style:none;margin:6px 0"><label style="display:flex;gap:8px;align-items:flex-start;font-weight:normal">
         <input type="checkbox" data-kontrol="${UI.esc(m.kod)}" ${m.sorun ? '' : 'checked disabled'} ${kilitli ? 'disabled' : ''} style="width:auto;margin-top:3px" />
         <span>${m.sorun ? '⚠️' : '✅'} <b>${UI.esc(m.sorun ? m.sorun_baslik || m.baslik : m.baslik)}</b>${m.sorun ? ' <small class="form-ipucu">— kontrol ettiyseniz işaretleyin</small>' : ''}</span></label>${satirlar}</li>`;
     };
     const sorunlu = maddeler.filter((m) => m.sorun).length;
-    return `<b>Onaydan önce kontrol listesi</b> ${sorunlu ? `<span class="badge warn">${sorunlu} madde gözden geçirilecek</span>` : '<span class="badge ok">Sorun bulunmadı</span>'}
+    const ozet = sorunlu ? `<span class="badge warn">${sorunlu} madde gözden geçirilecek</span>`
+      : maddeler.some((m) => m.bilgi) ? '<span class="badge muted">Bilgi notu var</span>' : '<span class="badge ok">Sorun bulunmadı</span>';
+    return `<b>Onaydan önce kontrol listesi</b> ${ozet}
       <ul style="margin:6px 0 0;padding:0">${maddeler.map(madde).join('')}</ul>
       ${sorunlu && !kilitli ? '<small class="form-ipucu">Sorunlu maddeleri faturayla karşılaştırıp işaretleyin; işaretlenmeden fatura onaylanamaz.</small>' : ''}`;
   }
