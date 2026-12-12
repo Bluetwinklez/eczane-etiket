@@ -418,3 +418,41 @@ def test_pano_islenirken_kapanis_yeni_yoklama_planlamaz(app_olusturucu, monkeypa
     app._poll_clipboard_for_medula()
 
     assert app._clipboard_after_id is None
+
+
+def test_pano_yoklamasi_etiket_olcu_metnini_medula_olarak_islemez(app_olusturucu, monkeypatch):
+    app = app_olusturucu(App)
+    try:
+        pano_metni = "Etiket ölçüsü 60 x 40 mm, kutu"
+        zamanlayici = _SahteZamanlayici()
+        monkeypatch.setattr(app, "after", zamanlayici.after)
+        monkeypatch.setattr(app, "clipboard_get", lambda: pano_metni)
+
+        gercek_medula_kontrol = main_mod.medula_watcher.is_medula_prescription_text
+        kontrol_sonuclari = []
+
+        def izlenen_medula_kontrol(metin):
+            sonuc = gercek_medula_kontrol(metin)
+            kontrol_sonuclari.append((metin, sonuc))
+            return sonuc
+
+        otomatik_medula_cagrilari = []
+        monkeypatch.setattr(
+            main_mod.medula_watcher,
+            "is_medula_prescription_text",
+            izlenen_medula_kontrol,
+        )
+        monkeypatch.setattr(
+            app,
+            "_handle_auto_medula_rx",
+            lambda *a, **kw: otomatik_medula_cagrilari.append((a, kw)),
+        )
+
+        app.auto_medula_var.set(True)
+        app._last_medula_hash = ""
+        app._poll_clipboard_for_medula()
+
+        assert kontrol_sonuclari == [(pano_metni, False)]
+        assert otomatik_medula_cagrilari == []
+    finally:
+        app.destroy()
