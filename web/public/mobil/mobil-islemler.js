@@ -1490,7 +1490,10 @@ window.EczamEklenti = (M) => {
           const sorunlar = maddeler.filter((m) => m.sorun);
           if (!sorunlar.length) return await onaylaGonder([], onayBtn);
           kontrolKutu.innerHTML = `<p class="ft-kalem-uyari">Onaydan önce sorunlu maddeleri işaretleyin:</p>
-            ${sorunlar.map((m) => `<label class="ft-kalem-kontrol-oge"><input type="checkbox" data-mobil-kontrol="${esc(m.kod)}" /> <span>${esc(m.baslik || m.kod)}${m.detay ? ` · ${esc(m.detay)}` : ''}</span></label>`).join('')}
+            ${sorunlar.map((m) => {
+              const detayMetin = Array.isArray(m.detay) ? m.detay.join('; ') : (m.detay || '');
+              return `<label class="ft-kalem-kontrol-oge"><input type="checkbox" data-mobil-kontrol="${esc(m.kod)}" /> <span>${esc(m.sorun_baslik || m.baslik || m.kod)}${detayMetin ? ` · ${esc(detayMetin)}` : ''}</span></label>`;
+            }).join('')}
             <button type="button" class="hap ft-kalem-kontrol-onay" disabled>Sorunları onaylayıp faturayı onayla</button>`;
           kontrolKutu.hidden = false;
           const kesinBtn = kontrolKutu.querySelector('.ft-kalem-kontrol-onay');
