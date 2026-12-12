@@ -27,15 +27,33 @@ window.EczamEklenti = (M) => {
       </div>
       <div class="kamera kapali" id="ua-kutu" hidden></div>
       <div id="ua-sonuc"></div>`;
+    const girdi = $('#ua-ara', kapsayici);
     const sonuc = $('#ua-sonuc', kapsayici);
     let zamanlayici;
+    let aramaNo = 0;
+    const aramayiIptalEt = () => {
+      clearTimeout(zamanlayici);
+      aramaNo++;
+    };
+    const gorunumBagli = () => kapsayici.isConnected && girdi.isConnected && sonuc.isConnected;
+    const aramaGecerli = (no, q) => no === aramaNo && gorunumBagli() && girdi.value.trim() === q;
+    window.addEventListener('hashchange', aramayiIptalEt, { once: true });
     const ara = async (metin) => {
+      clearTimeout(zamanlayici);
+      const no = ++aramaNo;
+      if (!gorunumBagli()) return;
       const q = metin.trim();
       if (q.length < 2) return (sonuc.innerHTML = '');
       try {
         const { satirlar: liste } = await katalogdaAra(q);
+        if (!aramaGecerli(no, q)) return;
         const tam = liste.find((i) => i.barkod === q);
-        if (tam) return secildi(tam), (sonuc.innerHTML = '');
+        if (tam) {
+          aramayiIptalEt();
+          sonuc.innerHTML = '';
+          secildi(tam);
+          return;
+        }
         sonuc.innerHTML = liste.length
           ? liste
               .slice(0, 6)
@@ -44,20 +62,31 @@ window.EczamEklenti = (M) => {
           : bos('Ürün bulunamadı');
         sonuc.querySelectorAll('[data-id]').forEach((b) =>
           b.addEventListener('click', () => {
-            secildi(liste.find((i) => i.id === Number(b.dataset.id)));
-            $('#ua-ara', kapsayici).value = '';
+            aramayiIptalEt();
+            girdi.value = '';
             sonuc.innerHTML = '';
+            secildi(liste.find((i) => i.id === Number(b.dataset.id)));
           })
         );
       } catch (e) {
+        if (!aramaGecerli(no, q)) return;
         sonuc.innerHTML = hataKutusu(e);
       }
     };
-    $('#ua-ara', kapsayici).addEventListener('input', (e) => {
-      clearTimeout(zamanlayici);
-      zamanlayici = setTimeout(() => ara(e.target.value), 250);
+    girdi.addEventListener('input', () => {
+      aramayiIptalEt();
+      if (girdi.value.trim().length < 2) {
+        sonuc.innerHTML = '';
+        return;
+      }
+      zamanlayici = setTimeout(() => ara(girdi.value), 250);
     });
-    $('#ua-ara', kapsayici).addEventListener('keydown', (e) => e.key === 'Enter' && (clearTimeout(zamanlayici), ara(e.target.value)));
+    girdi.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        clearTimeout(zamanlayici);
+        ara(girdi.value);
+      }
+    });
 
     const kamKutu = $('#ua-kutu', kapsayici);
     let sonOkunan = '';
@@ -1087,6 +1116,7 @@ window.EczamEklenti = (M) => {
       onceki.qrKaynak = null;
       onceki.uyarilar.clear();
       onceki.sayfaEkleniyor = false;
+      onceki.dondurmeSayisi = 0;
       onceki.sonGonderim = null;
       onceki.gonderim?.abort();
       onceki.yenile = null;
@@ -1197,11 +1227,13 @@ window.EczamEklenti = (M) => {
   }
 
   // Taranan fatura goruntuleyicisi: tam ekran, sayfa degistir, buyut (genislik; scale() kullanilmaz), dondur
-  function faturaGoruntule(f, acici, kapsayici) {
+  function faturaGoruntule(f, acici, kapsayici, baslangicSayfa = 1) {
     if (!f) return;
+    const yerelSayfalar = Array.isArray(f.sayfalar) ? f.sayfalar : null;
+    if (yerelSayfalar && !yerelSayfalar.length) return;
     document.querySelector('.ft-gorucu')?.remove();
-    const toplamSayfa = Math.max(1, Number(f.sayfa_sayisi) || 1);
-    let sayfa = 1;
+    const toplamSayfa = yerelSayfalar ? yerelSayfalar.length : Math.max(1, Number(f.sayfa_sayisi) || 1);
+    let sayfa = Math.max(1, Math.min(toplamSayfa, Math.trunc(Number(baslangicSayfa) || 1)));
     let aci = 0;
     let buyuk = false;
     let denemeNo = 0;
@@ -1232,6 +1264,7 @@ window.EczamEklenti = (M) => {
     const geriBtn = kok.querySelector('[data-g=geri]');
     const ileriBtn = kok.querySelector('[data-g=ileri]');
     const sayfaUrl = (sayfaNo, tekrar) => {
+      if (yerelSayfalar) return yerelSayfalar[sayfaNo - 1] || '';
       const baz = `/api/faturalar/${f.id}/sayfa/${sayfaNo}?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}`;
       return tekrar ? `${baz}&deneme=${++denemeNo}` : baz;
     };
@@ -1325,7 +1358,12 @@ window.EczamEklenti = (M) => {
         aktifImg = null;
       }
       kok.remove();
-      (acici?.isConnected ? acici : kapsayici?.querySelector(`[data-fatura="${f.id}"]`))?.focus();
+      const hedef = acici?.isConnected
+        ? acici
+        : yerelSayfalar
+          ? kapsayici?.querySelector(`[data-onizle="${sayfa - 1}"]`) || kapsayici?.querySelector('[data-onizle]')
+          : kapsayici?.querySelector(`[data-fatura="${f.id}"]`);
+      hedef?.focus();
     }, { once: true });
     (kapsayici?.parentElement || document.body).appendChild(kok);
     kok.showModal();
@@ -1463,23 +1501,52 @@ window.EczamEklenti = (M) => {
       if (ekranEtkin()) sayfalarCiz();
       else taslak.yenile?.();
     };
+    const kontrolleriGuncelle = () => {
+      if (!ekranEtkin()) return;
+      const sayfaKilitli = taslak.gonderiliyor || taslak.dondurmeSayisi > 0;
+      const sonSayfa = taslak.sayfalar.length - 1;
+      for (const dugme of izgarasi.querySelectorAll('button')) {
+        dugme.disabled = sayfaKilitli;
+      }
+      const secim = duzen.querySelector('#ft-tasinacak');
+      const onceye = duzen.querySelector('[data-sira="-1"]');
+      const sonraya = duzen.querySelector('[data-sira="1"]');
+      if (secim) secim.disabled = sayfaKilitli;
+      if (onceye) onceye.disabled = sayfaKilitli || seciliSayfa === 0;
+      if (sonraya) sonraya.disabled = sayfaKilitli || seciliSayfa === sonSayfa;
+      for (const dugme of qrKutusu.querySelectorAll('button')) {
+        dugme.disabled = taslak.gonderiliyor;
+      }
+      for (const girdi of [fotoGirdi, galeriGirdi, pdfGirdi, yerelOcr]) {
+        girdi.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor;
+      }
+      gonderBtn.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor || !taslak.sayfalar.length || taslak.dondurmeSayisi > 0;
+      gonderBtn.textContent = taslak.gonderiliyor ? 'İşleniyor…' : taslak.sayfalar.length ? `Web panele gönder (${taslak.sayfalar.length} sayfa)` : 'Web panele gönder';
+    };
     const sayfalarCiz = () => {
       if (!ekranEtkin()) return;
       izgarasi.innerHTML = taslak.sayfalar
         .map(
           (u, i) =>
-            `<div class="ft-sayfa"><img src="${u}" alt="Sayfa ${i + 1}" /><span>${i + 1}</span><button type="button" class="ft-dondur" data-dondur="${i}" aria-label="Sayfa ${i + 1} döndür" title="90° saat yönünde döndür">⟳</button><button type="button" class="ft-sil" data-sil="${i}" aria-label="Sayfa ${i + 1} sil" title="Sayfayı sil">✕</button></div>`
+            `<div class="ft-sayfa"><button type="button" class="ft-onizle" data-onizle="${i}" aria-label="Sayfa ${i + 1} tam ekran incele"><img src="${u}" alt="Sayfa ${i + 1}" /></button><span>${i + 1}</span><button type="button" class="ft-dondur" data-dondur="${i}" aria-label="Sayfa ${i + 1} döndür" title="90° saat yönünde döndür">⟳</button><button type="button" class="ft-sil" data-sil="${i}" aria-label="Sayfa ${i + 1} sil" title="Sayfayı sil">✕</button></div>`
         )
         .join('');
+      izgarasi.querySelectorAll('[data-onizle]').forEach((b) =>
+        b.addEventListener('click', () => {
+          if (!ekranEtkin() || taslak.gonderiliyor || taslak.dondurmeSayisi > 0) return;
+          const idx = Number(b.dataset.onizle);
+          if (!taslak.sayfalar[idx]) return;
+          faturaGoruntule({ tedarikci_ad: 'Fatura taslağı', sayfalar: [...taslak.sayfalar] }, b, izgarasi, idx + 1);
+        })
+      );
       izgarasi.querySelectorAll('[data-dondur]').forEach((b) =>
         b.addEventListener('click', async () => {
-          if (!ekranEtkin() || taslak.gonderiliyor) return;
+          if (!ekranEtkin() || taslak.gonderiliyor || taslak.dondurmeSayisi > 0) return;
           const idx = Number(b.dataset.dondur);
           const ozgun = taslak.sayfalar[idx];
           if (!ozgun) return;
-          b.disabled = true;
           taslak.dondurmeSayisi++;
-          gonderBtn.disabled = true;
+          kontrolleriGuncelle();
           try {
             const donmus = await faturaSayfasiDondur(ozgun);
             if (!gecerliTaslak() || taslak.sayfalar[idx] !== ozgun) return;
@@ -1501,7 +1568,7 @@ window.EczamEklenti = (M) => {
       );
       izgarasi.querySelectorAll('[data-sil]').forEach((b) =>
         b.addEventListener('click', () => {
-          if (!ekranEtkin() || taslak.gonderiliyor) return;
+          if (!ekranEtkin() || taslak.gonderiliyor || taslak.dondurmeSayisi > 0) return;
           const [silinen] = taslak.sayfalar.splice(Number(b.dataset.sil), 1);
           if (!taslak.sayfalar.includes(silinen)) {
             taslak.uyarilar.delete(silinen);
@@ -1534,15 +1601,10 @@ window.EczamEklenti = (M) => {
         const secim = duzen.querySelector('#ft-tasinacak');
         const onceye = duzen.querySelector('[data-sira="-1"]');
         const sonraya = duzen.querySelector('[data-sira="1"]');
-        const sinirlariGuncelle = () => {
-          onceye.disabled = seciliSayfa === 0;
-          sonraya.disabled = seciliSayfa === sonSayfa;
-        };
         secim.value = String(seciliSayfa);
-        sinirlariGuncelle();
         secim.addEventListener('change', () => {
           seciliSayfa = Number(secim.value);
-          sinirlariGuncelle();
+          kontrolleriGuncelle();
         });
         const tasi = (yon) => {
           const hedef = seciliSayfa + yon;
@@ -1613,16 +1675,7 @@ window.EczamEklenti = (M) => {
             qrKameraOturumu = null;
           }
         });
-      for (const girdi of [fotoGirdi, galeriGirdi, pdfGirdi, yerelOcr]) {
-        girdi.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor;
-      }
-      if (taslak.gonderiliyor) {
-        for (const dugme of [...izgarasi.querySelectorAll('button'), ...duzen.querySelectorAll('select, button'), ...qrKutusu.querySelectorAll('button')]) {
-          dugme.disabled = true;
-        }
-      }
-      gonderBtn.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor || !taslak.sayfalar.length || taslak.dondurmeSayisi > 0;
-      gonderBtn.textContent = taslak.gonderiliyor ? 'İşleniyor…' : taslak.sayfalar.length ? `Web panele gönder (${taslak.sayfalar.length} sayfa)` : 'Web panele gönder';
+      kontrolleriGuncelle();
     };
     taslak.yenile = () => {
       if (ekranEtkin()) sayfalarCiz();
@@ -1710,15 +1763,18 @@ window.EczamEklenti = (M) => {
       cubuk.hidden = !durum?.yukleme;
       if (Number.isFinite(durum?.yuzde)) cubuk.value = durum.yuzde;
       else cubuk.removeAttribute('value');
+      const dugme = $('#ft-gonder');
+      if (dugme && taslak.gonderiliyor) {
+        dugme.textContent = taslak.gonderim ? 'Gönderiliyor…' : 'İşleniyor…';
+      }
     }
     function gonderimDurumu(metin, yukleme = false, yuzde = null) {
       if (!gecerliTaslak()) return;
       taslak.gonderimDurumu = metin ? { metin, yukleme, yuzde } : null;
       gonderimCiz();
     }
-    gonderBtn.addEventListener('click', async (e) => {
+    gonderBtn.addEventListener('click', async () => {
       if (!ekranEtkin() || taslak.gonderiliyor || taslak.sayfaEkleniyor || taslak.dondurmeSayisi || !taslak.sayfalar.length) return;
-      const b = e.currentTarget;
       const yerel = yerelOcr.checked;
       let gonderildi = false;
       taslak.gonderiliyor = true;
@@ -1733,6 +1789,7 @@ window.EczamEklenti = (M) => {
           const govde = { sayfalar: [...taslak.sayfalar], qr: taslak.qr };
           if (yerel) {
             govde.ocr_metin = await window.FaturaOCR.oku(govde.sayfalar, (metin) => gonderimDurumu(metin));
+            if (!gecerliTaslak()) return;
             if (!govde.ocr_metin) throw new Error('Fotoğraflardan metin okunamadı. Sayfaları kontrol edin veya yerel okumayı kapatın.');
             govde.okuma = 'yerel';
           }
@@ -1740,12 +1797,11 @@ window.EczamEklenti = (M) => {
           const anahtar = Array.from(baytlar, (bayt) => bayt.toString(16).padStart(2, '0')).join('');
           gonderim = { govde, anahtar, yerel };
         }
-        if (!gecerliTaslak() || !b.isConnected) return;
+        if (!gecerliTaslak()) return;
         taslak.sonGonderim = gonderim;
-        b.textContent = 'Gönderiliyor…';
-        gonderimDurumu('Fatura sayfaları yükleniyor…', true);
         const kontrol = new AbortController();
         taslak.gonderim = kontrol;
+        gonderimDurumu('Fatura sayfaları yükleniyor…', true);
         const res = await window.FaturaGonderim.gonder(gonderim.govde, gonderim.anahtar, {
           signal: kontrol.signal,
           ilerleme: (yuzde) => gonderimDurumu('Fatura sayfaları yükleniyor…', true, yuzde),
@@ -1781,10 +1837,10 @@ window.EczamEklenti = (M) => {
         taslak.gonderiliyor = false;
         gonderimDurumu(null);
         if (gecerliTaslak()) {
-          if (gonderildi || !b.isConnected) {
+          if (gonderildi) {
             if ($('#ft-gonder')) faturaTaraEkrani();
           } else {
-            sayfalarCiz();
+            taslagiYenile();
           }
         }
       }

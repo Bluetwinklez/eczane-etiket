@@ -1104,6 +1104,158 @@ test('iPhone Fatura Tara fotoğraf döndürülürken başka ekrana gidip dönül
   expect(hatalar).toEqual([]);
 });
 
+test('iPhone Fatura Tara döndürme sürerken döndürme/silme/sıra kilitlenir, geri dönüşte korunur ve başarı/hatada açılır', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+
+  const [portre1, portre2] = await page.evaluate(() => {
+    const uret = (w, h, serit) => {
+      const tuval = globalThis.document.createElement('canvas');
+      tuval.width = w;
+      tuval.height = h;
+      const baglam = tuval.getContext('2d');
+      baglam.fillStyle = '#ffffff';
+      baglam.fillRect(0, 0, w, h);
+      baglam.fillStyle = serit;
+      baglam.fillRect(0, 0, w, 36);
+      return tuval.toDataURL('image/png').split(',')[1];
+    };
+    return [uret(120, 200, '#ff0000'), uret(100, 180, '#0055ff')];
+  });
+
+  await page.locator('#ft-galeri').setInputFiles([
+    { name: 'sentetik-1.png', mimeType: 'image/png', buffer: Buffer.from(portre1, 'base64') },
+    { name: 'sentetik-2.png', mimeType: 'image/png', buffer: Buffer.from(portre2, 'base64') }
+  ]);
+
+  const sayfalar = page.locator('#ft-sayfalar img');
+  await expect(sayfalar).toHaveCount(2);
+  await expect.poll(() => sayfalar.nth(0).evaluate((el) => [el.naturalWidth, el.naturalHeight])).toEqual([120, 200]);
+  await expect.poll(() => sayfalar.nth(1).evaluate((el) => [el.naturalWidth, el.naturalHeight])).toEqual([100, 180]);
+  const ilk1Src = await sayfalar.nth(0).getAttribute('src');
+  const ilk2Src = await sayfalar.nth(1).getAttribute('src');
+
+  const kilitliKontrolEt = async () => {
+    await expect(page.getByRole('button', { name: 'Sayfa 1 döndür' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Sayfa 1 sil' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Sayfa 2 döndür' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Sayfa 2 sil' })).toBeDisabled();
+    await expect(page.getByLabel('Taşınacak sayfa')).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Önceye taşı' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Sonraya taşı' })).toBeDisabled();
+    await expect(page.locator('#ft-gonder')).toBeDisabled();
+  };
+  const acikKontrolEt = async () => {
+    await expect(page.getByRole('button', { name: 'Sayfa 1 döndür' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Sayfa 1 sil' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Sayfa 2 döndür' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Sayfa 2 sil' })).toBeEnabled();
+    await expect(page.getByLabel('Taşınacak sayfa')).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Önceye taşı' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Sonraya taşı' })).toBeEnabled();
+    await expect(page.locator('#ft-gonder')).toBeEnabled();
+  };
+  const dondurmeyiYakala = async (hedefSrc) => {
+    await page.evaluate((src) => {
+      const OzgunImage = globalThis.Image;
+      globalThis.__dondurmeBekleyenler = [];
+      globalThis.Image = function (...args) {
+        const img = new OzgunImage(...args);
+        const ozgunSrc = Object.getOwnPropertyDescriptor(globalThis.HTMLImageElement.prototype, 'src');
+        Object.defineProperty(img, 'src', {
+          configurable: true,
+          get() {
+            return ozgunSrc.get.call(img);
+          },
+          set(deger) {
+            if (deger === src) {
+              globalThis.Image = OzgunImage;
+              globalThis.__dondurmeBekleyenler.push({
+                tamamla: () => ozgunSrc.set.call(img, deger),
+                boz: () => img.onerror?.(new globalThis.Event('error'))
+              });
+              return;
+            }
+            ozgunSrc.set.call(img, deger);
+          }
+        });
+        return img;
+      };
+      globalThis.Image.prototype = OzgunImage.prototype;
+    }, hedefSrc);
+  };
+
+  await acikKontrolEt();
+
+  // 1) İkinci sayfa döndürülürken tüm döndürme/silme/sıra ve gönderim kontrolleri kilitlenir
+  await dondurmeyiYakala(ilk2Src);
+  await page.getByRole('button', { name: 'Sayfa 2 döndür' }).click();
+  await expect.poll(() => page.evaluate(() => globalThis.__dondurmeBekleyenler.length)).toBe(1);
+  await kilitliKontrolEt();
+
+  // 2) Başka ekrana gidip aynı oturumda dönülünce kilit yeni ekranda görünür, ikinci döndürme veya silme başlayamaz
+  await page.locator('#alt-gezinme a[data-sekme="ozet"]').click();
+  await expect(page).toHaveURL(/#\/ozet/);
+  const faturaTaraLink = page.locator('a.islem[href="#/fatura-tara"]');
+  await expect(faturaTaraLink).toBeVisible();
+  await faturaTaraLink.click();
+  await expect(page).toHaveURL(/#\/fatura-tara/);
+  await expect(sayfalar).toHaveCount(2);
+  await expect(sayfalar.nth(0)).toHaveAttribute('src', ilk1Src);
+  await expect(sayfalar.nth(1)).toHaveAttribute('src', ilk2Src);
+  await kilitliKontrolEt();
+  expect(await page.evaluate(() => globalThis.__dondurmeBekleyenler.length)).toBe(1);
+
+  // 3) Döndürme başarıyla bitince ikinci sayfa güncellenir ve tüm kontroller açılır
+  await page.evaluate(() => globalThis.__dondurmeBekleyenler.shift().tamamla());
+  await expect(sayfalar.nth(1)).not.toHaveAttribute('src', ilk2Src);
+  await expect.poll(() => sayfalar.nth(1).evaluate((el) => [el.naturalWidth, el.naturalHeight])).toEqual([180, 100]);
+  await expect(sayfalar.nth(0)).toHaveAttribute('src', ilk1Src);
+  const donmus2Src = await sayfalar.nth(1).getAttribute('src');
+  await acikKontrolEt();
+
+  // 4) Döndürme hata ile biterse uyarı gösterilir, taslak korunur ve kilit açılır
+  await dondurmeyiYakala(ilk1Src);
+  await page.getByRole('button', { name: 'Sayfa 1 döndür' }).click();
+  await expect.poll(() => page.evaluate(() => globalThis.__dondurmeBekleyenler.length)).toBe(1);
+  await kilitliKontrolEt();
+
+  await page.evaluate(() => globalThis.__dondurmeBekleyenler.shift().boz());
+  await expect(page.getByText('Sayfa döndürülemedi')).toBeVisible();
+  await expect(sayfalar.nth(0)).toHaveAttribute('src', ilk1Src);
+  await expect(sayfalar.nth(1)).toHaveAttribute('src', donmus2Src);
+  await acikKontrolEt();
+
+  // 5) Normal çok sayfa sıralama (odak), silme ve gönderim akışı korunur
+  const secim = page.getByLabel('Taşınacak sayfa');
+  await secim.selectOption('1');
+  await expect(page.getByRole('button', { name: 'Önceye taşı' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Önceye taşı' }).click();
+  await expect(page.getByRole('button', { name: 'Önceye taşı' })).toBeDisabled();
+  await expect(secim).toBeFocused();
+  await expect(sayfalar.nth(0)).toHaveAttribute('src', donmus2Src);
+  await expect(sayfalar.nth(1)).toHaveAttribute('src', ilk1Src);
+
+  await page.getByRole('button', { name: 'Sayfa 2 sil' }).click();
+  await expect(sayfalar).toHaveCount(1);
+  await expect(sayfalar.nth(0)).toHaveAttribute('src', donmus2Src);
+
+  let gonderilenGovde = null;
+  await page.route('**/api/faturalar', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    gonderilenGovde = route.request().postDataJSON();
+    await route.fulfill({ status: 201, json: { id: 996, durum: 'bekliyor' } });
+  });
+
+  await page.locator('#ft-gonder').click();
+  await expect.poll(() => gonderilenGovde).not.toBeNull();
+  expect(gonderilenGovde.sayfalar).toEqual([donmus2Src]);
+  await expect(sayfalar).toHaveCount(0);
+  expect(hatalar).toEqual([]);
+});
+
 test('Hızlı Satış barkod kamerası geç açılırsa veya ekran değişirse kapatılır, eski okuma/sorgu sepete eklenmez ve aktif tekilleştirme korunur', async ({ page, eczam }) => {
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));
@@ -1261,5 +1413,410 @@ test('Hızlı Satış barkod kamerası geç açılırsa veya ekran değişirse k
   await kamBtn.click();
   await expect(kamKutu).toBeHidden();
   await expect.poll(() => page.evaluate(() => globalThis.__uaKameraKayitlari[3].resetSayisi)).toBe(1);
+  expect(hatalar).toEqual([]);
+});
+
+test('iPhone Fatura Tara yerel OCR sürerken Özet ekranına gidip dönülünce gönderim tamamlanır ve yeni ekranda yansır', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+
+  const resim = await page.evaluate(() => {
+    const tuval = globalThis.document.createElement('canvas');
+    tuval.width = 200;
+    tuval.height = 200;
+    const baglam = tuval.getContext('2d');
+    baglam.fillStyle = '#fff';
+    baglam.fillRect(0, 0, 200, 200);
+    baglam.fillStyle = '#000';
+    baglam.fillText('Sentetik OCR fatura', 18, 70);
+    return tuval.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({
+    name: 'yerel-ocr-donus.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(resim, 'base64')
+  });
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(1);
+  await page.getByLabel('Telefonda yerel OCR ile oku').check();
+
+  const faturaNo = 'MOBOCR202600001';
+  await page.evaluate((no) => {
+    globalThis.__ocrBekleyenler = [];
+    globalThis.FaturaOCR = {
+      oku: (_sayfalar, durum) => {
+        durum?.('Sayfa 1 / 1 okunuyor…');
+        return new Promise((coz, reddet) => {
+          globalThis.__ocrBekleyenler.push({
+            durum,
+            coz: () =>
+              coz(`DENEME ECZA DEPOSU\nFatura No: ${no}\nFatura Tarihi: 08.12.2026\n1 DENEME URUN 8699999999991 5 KUTU 20,00 %0 %10 10,00 100,00\nÖdenecek Tutar: 110,00 TL`),
+            reddet
+          });
+        });
+      }
+    };
+  }, faturaNo);
+
+  let postSayisi = 0;
+  await page.route('**/api/faturalar', async (route) => {
+    if (route.request().method() === 'POST') postSayisi += 1;
+    await route.continue();
+  });
+
+  await page.locator('#ft-gonder').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__ocrBekleyenler.length)).toBe(1);
+  await expect(page.locator('#ft-gonder')).toBeDisabled();
+  await expect(page.locator('#ft-gonderim-durum')).toContainText('Sayfa 1 / 1 okunuyor…');
+
+  // Yerel OCR sürerken Özet ekranına geçip aynı oturumda Fatura Tara ekranına dön
+  await page.locator('#alt-gezinme a[data-sekme="ozet"]').click();
+  await expect(page).toHaveURL(/#\/ozet/);
+  const faturaTaraLink = page.locator('a.islem[href="#/fatura-tara"]');
+  await expect(faturaTaraLink).toBeVisible();
+  await faturaTaraLink.click();
+  await expect(page).toHaveURL(/#\/fatura-tara/);
+
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(1);
+  await expect(page.locator('#ft-gonder')).toBeDisabled();
+  await expect(page.locator('#ft-gonder')).toHaveText('İşleniyor…');
+  await expect(page.locator('#ft-gonderim-durum')).toBeVisible();
+  await expect(page.locator('#ft-gonderim-durum')).toContainText('Sayfa 1 / 1 okunuyor…');
+
+  await page.evaluate(() => globalThis.__ocrBekleyenler[0].durum?.('Metin çözümleniyor…'));
+  await expect(page.locator('#ft-gonderim-durum')).toContainText('Metin çözümleniyor…');
+
+  // OCR tamamlandığında yeni ekrandan POST devam eder ve sonuç ekrana yansır
+  const postIstegi = page.waitForRequest((req) => req.method() === 'POST' && new URL(req.url()).pathname === '/api/faturalar');
+  await page.evaluate(() => globalThis.__ocrBekleyenler.shift().coz());
+  const istek = await postIstegi;
+  expect(istek.postDataJSON().okuma).toBe('yerel');
+  expect(istek.headers()['idempotency-key']).toBeTruthy();
+
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
+  await expect(page.locator('#ft-gonderim-durum')).toBeHidden();
+  await expect(page.locator('#ft-gonder')).toBeDisabled();
+  await expect(page.locator('#ft-gonder')).toHaveText('Web panele gönder');
+  await expect(page.locator('#ft-son')).toContainText(faturaNo);
+  expect(postSayisi).toBe(1);
+  expect(eczam.veritabani.prepare('SELECT okuyan FROM faturalar WHERE fatura_no = ?').get(faturaNo).okuyan).toBe('yerel-ocr');
+  expect(hatalar).toEqual([]);
+});
+
+test('iPhone Fatura Tara yerel OCR sürerken çıkış yapılırsa eski OCR sonucu POST edilmez', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+
+  const resim = await page.evaluate(() => {
+    const tuval = globalThis.document.createElement('canvas');
+    tuval.width = 200;
+    tuval.height = 200;
+    const baglam = tuval.getContext('2d');
+    baglam.fillStyle = '#fff';
+    baglam.fillRect(0, 0, 200, 200);
+    baglam.fillStyle = '#000';
+    baglam.fillText('Çıkış OCR fatura', 18, 70);
+    return tuval.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({
+    name: 'yerel-ocr-cikis.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(resim, 'base64')
+  });
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(1);
+  await page.getByLabel('Telefonda yerel OCR ile oku').check();
+
+  const faturaNo = 'MOBOCRCKS202601';
+  await page.evaluate((no) => {
+    globalThis.__ocrCikisBekleyenler = [];
+    globalThis.FaturaOCR = {
+      oku: (_sayfalar, durum) => {
+        durum?.('Sayfa 1 / 1 okunuyor…');
+        return new Promise((coz) => {
+          globalThis.__ocrCikisBekleyenler.push(() =>
+            coz(`DENEME ECZA DEPOSU\nFatura No: ${no}\nFatura Tarihi: 08.12.2026\n1 DENEME URUN 8699999999991 5 KUTU 20,00 %0 %10 10,00 100,00\nÖdenecek Tutar: 110,00 TL`)
+          );
+        });
+      }
+    };
+  }, faturaNo);
+
+  let postSayisi = 0;
+  await page.route('**/api/faturalar', async (route) => {
+    if (route.request().method() === 'POST') postSayisi += 1;
+    await route.continue();
+  });
+  const oncekiKayitSayisi = eczam.veritabani.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet;
+
+  await page.locator('#ft-gonder').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__ocrCikisBekleyenler.length)).toBe(1);
+
+  await page.getByRole('link', { name: 'Profil' }).click();
+  await expect(page).toHaveURL(/#\/profil/);
+  await page.getByRole('button', { name: 'Çıkış yap' }).click();
+  await expect(page).toHaveURL(/#\/giris/);
+
+  await page.evaluate(async () => {
+    globalThis.__ocrCikisBekleyenler.shift()();
+    await new Promise((coz) => globalThis.setTimeout(coz, 100));
+  });
+
+  expect(postSayisi).toBe(0);
+  expect(eczam.veritabani.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet).toBe(oncekiKayitSayisi);
+  expect(hatalar).toEqual([]);
+});
+
+test('urunAraKutusu gecikmeli eski arama, hata ve barkod yanıtlarını yok sayar; güncel sorgu, boşaltma, seçim ve ekran değişimi korunur', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+
+  const urunA = { id: 91001, ad: 'Sentetik Eski İlaç A', barkod: '8699000000011', satis_fiyati: 45, stok: 12 };
+  const urunB = { id: 91002, ad: 'Sentetik Güncel İlaç B', barkod: '8699000000028', satis_fiyati: 80, stok: 7 };
+  const sorguA = 'EskiArama';
+  const sorguB = 'GuncelArama';
+  const hataSorgu = 'HataSorgu';
+  const bekleyenler = [];
+
+  await page.route('**/api/ilaclar/ara*', async (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q') || '';
+    if (q === sorguA) {
+      await new Promise((coz) => bekleyenler.push({ q, coz }));
+      return route.fulfill({ json: { satirlar: [urunA], toplam: 1 } });
+    }
+    if (q === hataSorgu) {
+      await new Promise((coz) => bekleyenler.push({ q, coz }));
+      return route.fulfill({ status: 500, json: { error: 'Eski sunucu hatası' } });
+    }
+    if (q === urunA.barkod) {
+      await new Promise((coz) => bekleyenler.push({ q, coz }));
+      return route.fulfill({ json: { satirlar: [urunA], toplam: 1 } });
+    }
+    if (q === sorguB || q === urunB.barkod) {
+      return route.fulfill({ json: { satirlar: [urunB], toplam: 1 } });
+    }
+    return route.continue();
+  });
+
+  const bekleyeniCoz = async (q) => {
+    await expect.poll(() => bekleyenler.some((b) => b.q === q)).toBe(true);
+    const idx = bekleyenler.findIndex((b) => b.q === q);
+    const [kayit] = bekleyenler.splice(idx, 1);
+    const yanitSozu = page.waitForResponse((r) => {
+      const u = new URL(r.url());
+      return u.pathname === '/api/ilaclar/ara' && u.searchParams.get('q') === q;
+    });
+    kayit.coz();
+    const yanit = await yanitSozu;
+    await yanit.finished();
+    await page.evaluate(() => new Promise((coz) => globalThis.setTimeout(coz, 0)));
+  };
+
+  await page.goto(eczam.base + '/mobil/#/hizli-satis');
+  const ara = page.locator('#ua-ara');
+  const sonuc = page.locator('#ua-sonuc');
+  const sepet = page.locator('#hs-sepet');
+  await expect(ara).toBeVisible();
+
+  // 1) İki farklı sorgu: 250 ms debounce ile başlayan eski sorgunun geç yanıtı güncel sorguyu ezmez
+  await ara.fill(sorguA);
+  await expect.poll(() => bekleyenler.filter((b) => b.q === sorguA).length).toBe(1);
+  await ara.fill(sorguB);
+  await expect(sonuc).toContainText(urunB.ad);
+  await bekleyeniCoz(sorguA);
+  await expect(sonuc).toContainText(urunB.ad);
+  await expect(sonuc).not.toContainText(urunA.ad);
+
+  // 2) Eski gecikmeli hata yanıtı güncel sonucu ezmez
+  await ara.fill(hataSorgu);
+  await ara.press('Enter');
+  await expect.poll(() => bekleyenler.filter((b) => b.q === hataSorgu).length).toBe(1);
+  await ara.fill(sorguB);
+  await expect(sonuc).toContainText(urunB.ad);
+  await bekleyeniCoz(hataSorgu);
+  await expect(sonuc).toContainText(urunB.ad);
+  await expect(sonuc).not.toContainText('Eski sunucu hatası');
+
+  // 3) Yeni tam barkoda geçildikten sonra eski tam barkod yanıtı otomatik sepete eklemez
+  await ara.fill(urunA.barkod);
+  await ara.press('Enter');
+  await expect.poll(() => bekleyenler.filter((b) => b.q === urunA.barkod).length).toBe(1);
+  await ara.fill(urunB.barkod);
+  await ara.press('Enter');
+  const sepetAdetB = page.locator('#hs-sepet .satir', { hasText: urunB.ad }).locator('b');
+  await expect(sepetAdetB).toHaveText('1');
+  await bekleyeniCoz(urunA.barkod);
+  await expect(sepet).not.toContainText(urunA.ad);
+  await expect(sepetAdetB).toHaveText('1');
+
+  // 4) Aramayı boşaltmak gecikmiş yanıtı geçersiz kılar
+  await ara.fill(urunA.barkod);
+  await ara.press('Enter');
+  await expect.poll(() => bekleyenler.filter((b) => b.q === urunA.barkod).length).toBe(1);
+  await ara.fill('');
+  await expect(sonuc).toBeEmpty();
+  await bekleyeniCoz(urunA.barkod);
+  await expect(sepet).not.toContainText(urunA.ad);
+  await expect(sonuc).toBeEmpty();
+
+  // 5) Sonuç seçimi bekleyen gecikmiş aramayı geçersiz kılar
+  await ara.fill(sorguB);
+  const dugmeB = sonuc.locator('button[data-id]', { hasText: urunB.ad });
+  await expect(dugmeB).toBeVisible();
+  await ara.fill(urunA.barkod);
+  await expect.poll(() => bekleyenler.filter((b) => b.q === urunA.barkod).length).toBe(1);
+  await dugmeB.click();
+  await expect(ara).toHaveValue('');
+  await expect(sonuc).toBeEmpty();
+  await expect(sepetAdetB).toHaveText('2');
+  await bekleyeniCoz(urunA.barkod);
+  await expect(sepet).not.toContainText(urunA.ad);
+  await expect(sepetAdetB).toHaveText('2');
+  await expect(sonuc).toBeEmpty();
+
+  // 6) Ekran (route) değişimi Mal Kabul ortak arama kutusundaki gecikmiş yanıtı geçersiz kılar
+  await page.evaluate(() => { globalThis.location.hash = '#/mal-kabul'; });
+  const mkAra = page.locator('#mk-ara #ua-ara');
+  await expect(mkAra).toBeVisible();
+  await expect(page.locator('#mk-liste')).toContainText('Henüz ürün eklenmedi.');
+  await mkAra.fill(urunA.barkod);
+  await mkAra.press('Enter');
+  await expect.poll(() => bekleyenler.filter((b) => b.q === urunA.barkod).length).toBe(1);
+  await page.evaluate(() => { globalThis.location.hash = '#/ozet'; });
+  await expect(page.locator('#ua-ara')).toHaveCount(0);
+  await bekleyeniCoz(urunA.barkod);
+  await page.evaluate(() => { globalThis.location.hash = '#/mal-kabul'; });
+  await expect(mkAra).toBeVisible();
+  await expect(page.locator('#mk-liste')).toContainText('Henüz ürün eklenmedi.');
+  await expect(page.locator('#mk-liste')).not.toContainText(urunA.ad);
+
+  expect(hatalar).toEqual([]);
+});
+
+test('iPhone Fatura Tara fotoğraf taslağındaki küçük resme dokununca seçili sayfa ağ isteği olmadan tam ekran incelenir', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+
+  const [sayfa1, sayfa2, sayfa3] = await page.evaluate(() => {
+    const uret = (w, h, zemin, etiket) => {
+      const tuval = globalThis.document.createElement('canvas');
+      tuval.width = w;
+      tuval.height = h;
+      const baglam = tuval.getContext('2d');
+      baglam.fillStyle = zemin;
+      baglam.fillRect(0, 0, w, h);
+      baglam.fillStyle = '#111111';
+      baglam.fillRect(10, 10, 30, 30);
+      baglam.fillText(etiket, 12, 70);
+      return tuval.toDataURL('image/png').split(',')[1];
+    };
+    return [
+      uret(120, 200, '#ffffff', 'Taslak 1'),
+      uret(140, 180, '#eef6ff', 'Taslak 2'),
+      uret(160, 120, '#fff7e6', 'Taslak 3')
+    ];
+  });
+
+  await page.locator('#ft-galeri').setInputFiles([
+    { name: 'taslak-1.png', mimeType: 'image/png', buffer: Buffer.from(sayfa1, 'base64') },
+    { name: 'taslak-2.png', mimeType: 'image/png', buffer: Buffer.from(sayfa2, 'base64') },
+    { name: 'taslak-3.png', mimeType: 'image/png', buffer: Buffer.from(sayfa3, 'base64') }
+  ]);
+
+  const sayfalar = page.locator('#ft-sayfalar img');
+  await expect(sayfalar).toHaveCount(3);
+  const ilkSrcler = await sayfalar.evaluateAll((resimler) => resimler.map((resim) => resim.getAttribute('src')));
+  expect(ilkSrcler.every((s) => /^data:image\//.test(s || ''))).toBe(true);
+  expect(new Set(ilkSrcler).size).toBe(3);
+
+  await expect(page.locator('#ft-son .yukleniyor')).toHaveCount(0);
+  const agIstekleri = [];
+  const istekDinle = (req) => {
+    if (req.url().includes('/api/faturalar')) agIstekleri.push(req.url());
+  };
+  page.on('request', istekDinle);
+
+  const onizle2 = page.getByRole('button', { name: 'Sayfa 2 tam ekran incele' });
+  await expect(onizle2).toBeVisible();
+  await onizle2.click();
+
+  const gorucu = page.getByRole('dialog', { name: /Fatura taslağı/ });
+  await expect(gorucu).toBeVisible();
+  expect(await gorucu.evaluate((el) => el.tagName === 'DIALOG' && el.open && el.matches(':modal'))).toBe(true);
+  const kapat = gorucu.getByRole('button', { name: 'Kapat' });
+  await expect(kapat).toBeFocused();
+  await expect(gorucu).toContainText('Sayfa 2 / 3');
+  const oncekiBtn = gorucu.getByRole('button', { name: 'Önceki sayfa' });
+  const sonrakiBtn = gorucu.getByRole('button', { name: 'Sonraki sayfa' });
+  await expect(oncekiBtn).toBeEnabled();
+  await expect(sonrakiBtn).toBeEnabled();
+  await expect(gorucu.locator('img')).toHaveAttribute('src', ilkSrcler[1]);
+  await expect.poll(() => gorucu.locator('img').evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Tab');
+    expect(await gorucu.evaluate((el) => el.contains(globalThis.document.activeElement))).toBe(true);
+  }
+
+  await oncekiBtn.click();
+  await expect(gorucu).toContainText('Sayfa 1 / 3');
+  await expect(oncekiBtn).toBeDisabled();
+  await expect(gorucu.locator('img')).toHaveAttribute('src', ilkSrcler[0]);
+
+  await sonrakiBtn.click();
+  await expect(gorucu).toContainText('Sayfa 2 / 3');
+  await expect(gorucu.locator('img')).toHaveAttribute('src', ilkSrcler[1]);
+
+  await sonrakiBtn.click();
+  await expect(gorucu).toContainText('Sayfa 3 / 3');
+  await expect(sonrakiBtn).toBeDisabled();
+  await expect(gorucu.locator('img')).toHaveAttribute('src', ilkSrcler[2]);
+
+  await gorucu.getByRole('button', { name: 'Büyüt' }).click();
+  await expect(gorucu.locator('img')).toHaveClass(/buyuk/);
+  await gorucu.getByRole('button', { name: 'Döndür' }).click();
+  await expect(gorucu.locator('img')).toHaveAttribute('style', /rotate\(90deg\)/);
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.ft-gorucu')).toHaveCount(0);
+  await expect(onizle2).toBeFocused();
+
+  // Önizleme dönüşü taslaktaki sayfaları değiştirmez
+  const sonrasiSrcler = await sayfalar.evaluateAll((resimler) => resimler.map((resim) => resim.getAttribute('src')));
+  expect(sonrasiSrcler).toEqual(ilkSrcler);
+  expect(agIstekleri).toEqual([]);
+
+  // Klavyeyle yeniden açma ve Kapat düğmesiyle odak geri dönüşü
+  await page.keyboard.press('Enter');
+  await expect(gorucu).toBeVisible();
+  await expect(gorucu).toContainText('Sayfa 2 / 3');
+  await expect(kapat).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(gorucu.getByRole('button', { name: 'Döndür' })).toBeFocused();
+  await kapat.click();
+  await expect(page.locator('.ft-gorucu')).toHaveCount(0);
+  await expect(onizle2).toBeFocused();
+  expect(agIstekleri).toEqual([]);
+
+  page.off('request', istekDinle);
+
+  // Ayrı döndür ve sil düğmeleri önizlemeyi açmadan çalışmayı sürdürür
+  await page.getByRole('button', { name: 'Sayfa 2 döndür' }).click();
+  await expect(page.locator('.ft-gorucu')).toHaveCount(0);
+  await expect(sayfalar.nth(1)).not.toHaveAttribute('src', ilkSrcler[1]);
+  await expect(sayfalar.nth(0)).toHaveAttribute('src', ilkSrcler[0]);
+  await expect(sayfalar.nth(2)).toHaveAttribute('src', ilkSrcler[2]);
+
+  await page.getByRole('button', { name: 'Sayfa 2 sil' }).click();
+  await expect(page.locator('.ft-gorucu')).toHaveCount(0);
+  await expect(sayfalar).toHaveCount(2);
+  await expect(sayfalar.nth(0)).toHaveAttribute('src', ilkSrcler[0]);
+  await expect(sayfalar.nth(1)).toHaveAttribute('src', ilkSrcler[2]);
+
   expect(hatalar).toEqual([]);
 });
