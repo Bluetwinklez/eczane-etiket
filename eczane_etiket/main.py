@@ -2111,17 +2111,59 @@ class App(tk.Tk):
         text.tag_configure("barcode_sim", font=("Courier New", 12, "bold"), justify="center", foreground="#334155")
         text.tag_configure("barcode_code", font=("Courier New", 9), justify="center", foreground="#64748b")
 
-        self._render_preview(text, self._build_current_entry())
+        shown_entry = self._build_current_entry()
+        self._render_preview(text, shown_entry)
+
+        renk = theme.status_colors()
+        notice_label = tk.Label(
+            top,
+            text="",
+            bg=renk["warn_bg"],
+            fg=renk["warn_fg"],
+            font=(theme.FONT_FAMILY, 9, "bold"),
+            anchor="w",
+            justify="left",
+            padx=10,
+            pady=6,
+            highlightbackground=renk["warn_border"],
+            highlightthickness=1,
+        )
 
         btn_bar = ttk.Frame(top, style="Card.TFrame", padding=(16, 0, 16, 12))
         btn_bar.pack(fill="x")
 
-        def print_and_close():
+        def print_and_close(_event=None):
+            nonlocal shown_entry
+            if not (self.batch_mode.get() and self.batch_entries):
+                self._flush_pending_preview()
+                current_entry = self._build_current_entry()
+                if current_entry != shown_entry:
+                    shown_entry = current_entry
+                    self._render_preview(text, shown_entry)
+                    msg = "Ana form değiştiği için önizleme güncellendi. Yazdırmak için tekrar Yazdır'a (Ctrl+P) basın."
+                    notice_label.config(text=f"⚠️ {msg}")
+                    if not notice_label.winfo_ismapped():
+                        notice_label.pack(fill="x", padx=16, pady=(0, 8), before=btn_bar)
+                    self._show_status(msg)
+                    return "break"
             top.destroy()
             self._on_print()
+            return "break"
 
-        ttk.Button(btn_bar, text="🖨️ Yazdır (Ctrl+P)", style="Success.TButton", command=print_and_close).pack(side="left")
-        ttk.Button(btn_bar, text="Kapat", command=top.destroy).pack(side="right")
+        def close_preview(_event=None):
+            top.destroy()
+            return "break"
+
+        print_btn = ttk.Button(btn_bar, text="🖨️ Yazdır (Ctrl+P)", style="Success.TButton", command=print_and_close)
+        print_btn.pack(side="left")
+        ttk.Button(btn_bar, text="Kapat", command=close_preview).pack(side="right")
+
+        for seq in ("<Control-p>", "<Control-P>"):
+            top.bind(seq, print_and_close)
+            text.bind(seq, print_and_close)
+        top.bind("<Escape>", close_preview)
+        top.focus_set()
+
 
     def _build_entry_from_parsed(self, parsed: "prescription_parser.ParsedLine") -> LabelEntry:
         drug = parsed.matched_drug
