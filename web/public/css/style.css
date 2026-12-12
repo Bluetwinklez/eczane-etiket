@@ -1088,6 +1088,7 @@ body:has(#hs-fab:not([hidden])) .content { padding-bottom: 96px; }
   background: var(--surface-2);
 }
 .fa-onizleme-kutu { position: relative; flex: none; margin: auto; }
+button.fa-onizleme-kutu { display: block; min-height: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .fa-onizleme-kutu img {
   position: absolute;
   left: 50%;

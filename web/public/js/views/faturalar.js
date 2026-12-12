@@ -863,7 +863,7 @@
               <button type="button" class="secondary" data-onizleme="dondur" aria-label="90 derece döndür" title="90° döndür">⟳</button>
             </div>
           </div>
-          <div class="fa-onizleme-alan" role="region" tabindex="0" aria-label="Seçili fatura sayfası önizlemesi"><div class="fa-onizleme-kutu"><img src="${sayfalar[0]}" alt="Fatura sayfa 1" draggable="false" /></div></div>
+          <div class="fa-onizleme-alan" role="region" tabindex="0" aria-label="Seçili fatura sayfası önizlemesi"><${sayfalar.length === 1 ? 'button type="button" data-sayfa="1" aria-label="Fatura sayfasını tam ekran aç"' : 'div'} class="fa-onizleme-kutu"><img src="${sayfalar[0]}" alt="Fatura sayfa 1" draggable="false" /></${sayfalar.length === 1 ? 'button' : 'div'}></div>
           ${sayfalar.length > 1 ? `<div class="fa-onizleme-kucukler" role="group" aria-label="Fatura sayfaları">${sayfalar.map((u, i) => `<button type="button" class="fa-sayfa-resim secondary${i === 0 ? ' aktif' : ''}" data-sayfa="${i + 1}" aria-label="Sayfa ${i + 1}" aria-pressed="${i === 0 ? 'true' : 'false'}" title="Sayfa ${i + 1}"><img src="${u}" alt="Fatura sayfa ${i + 1}" loading="lazy" /><span class="fa-sayfa-no">${i + 1}</span></button>`).join('')}</div>` : ''}
         </div>` : ''}
         <form id="fa-form" class="card" style="min-width:0">
@@ -944,7 +944,7 @@
         if (sonrakiBtn) sonrakiBtn.disabled = onizleme.sayfa >= sayfalar.length;
         onizlemeKart.querySelector('[data-onizleme="kucult"]').disabled = onizleme.olcek <= 0.25;
         onizlemeKart.querySelector('[data-onizleme="buyut"]').disabled = onizleme.olcek >= 5;
-        onizlemeKart.querySelectorAll('[data-sayfa]').forEach((b) => {
+        onizlemeKart.querySelectorAll('.fa-onizleme-kucukler [data-sayfa]').forEach((b) => {
           const aktif = Number(b.dataset.sayfa) === onizleme.sayfa;
           b.classList.toggle('aktif', aktif);
           b.setAttribute('aria-pressed', aktif ? 'true' : 'false');
