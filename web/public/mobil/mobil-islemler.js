@@ -1039,7 +1039,7 @@ window.EczamEklenti = (M) => {
 
   // ---------- Fatura tara: sayfalari cek, karekodu oku, web paneline gonder ----------
   // Yapay zeka (bagliysa) faturayi okuyup kalemleri tabloya doker; ayrinti ve Excel web panelinde.
-  const fatura = { sayfalar: [], qr: null };
+  const fatura = { sayfalar: [], qr: null, gonderiliyor: false };
   const FATURA_DURUM = { bekliyor: 'Elle girilecek', okunuyor: 'Okunuyor…', okundu: 'Okundu', kontrol: 'Kontrol et', hata: 'Okunamadı', onaylandi: 'Onaylandı' };
   async function faturaSayfasiHazirla(dosya) {
     const bmp = await createImageBitmap(dosya);
@@ -1185,6 +1185,8 @@ window.EczamEklenti = (M) => {
        </div>
        <div id="ft-qr"></div>
        <div class="kamera kapali" id="ft-kamera" hidden></div>
+       <label class="ft-ocr-secim"><input id="ft-yerel-ocr" type="checkbox" /> Telefonda yerel OCR ile oku</label>
+       <p id="ft-ocr-durum" class="alt-yazi" role="status" hidden></p>
        <button class="hap" id="ft-gonder" type="button" style="width:100%;margin-top:8px;background:var(--ana);color:#fff" disabled>Web panele gönder</button>
        ${baslik('Son faturalar')}
        <div id="ft-son"><div class="yukleniyor">Yükleniyor…</div></div>`,
@@ -1192,6 +1194,7 @@ window.EczamEklenti = (M) => {
     );
     let seciliSayfa = 0;
     let dondurmeSayisi = 0;
+    let sayfaEkleniyor = false;
     const sayfalarCiz = () => {
       const izgarasi = $('#ft-sayfalar');
       if (!izgarasi) return;
@@ -1203,6 +1206,7 @@ window.EczamEklenti = (M) => {
         .join('');
       izgarasi.querySelectorAll('[data-dondur]').forEach((b) =>
         b.addEventListener('click', async () => {
+          if (fatura.gonderiliyor) return;
           const idx = Number(b.dataset.dondur);
           const ozgun = fatura.sayfalar[idx];
           if (!ozgun) return;
@@ -1224,6 +1228,7 @@ window.EczamEklenti = (M) => {
       );
       izgarasi.querySelectorAll('[data-sil]').forEach((b) =>
         b.addEventListener('click', () => {
+          if (fatura.gonderiliyor) return;
           fatura.sayfalar.splice(Number(b.dataset.sil), 1);
           if (!fatura.sayfalar.length) fatura.qr = null;
           sayfalarCiz();
@@ -1256,7 +1261,7 @@ window.EczamEklenti = (M) => {
         });
         const tasi = (yon) => {
           const hedef = seciliSayfa + yon;
-          if (dondurmeSayisi || hedef < 0 || hedef > sonSayfa) return;
+          if (fatura.gonderiliyor || dondurmeSayisi || hedef < 0 || hedef > sonSayfa) return;
           const [sayfa] = fatura.sayfalar.splice(seciliSayfa, 1);
           fatura.sayfalar.splice(hedef, 0, sayfa);
           seciliSayfa = hedef;
@@ -1288,10 +1293,19 @@ window.EczamEklenti = (M) => {
             sayfalarCiz();
           });
         });
-      $('#ft-gonder').disabled = !fatura.sayfalar.length || dondurmeSayisi > 0;
-      $('#ft-gonder').textContent = fatura.sayfalar.length ? `Web panele gönder (${fatura.sayfalar.length} sayfa)` : 'Web panele gönder';
+      for (const secici of ['#ft-foto', '#ft-galeri', '#ft-pdf', '#ft-yerel-ocr']) {
+        $(secici).disabled = fatura.gonderiliyor || sayfaEkleniyor;
+      }
+      if (fatura.gonderiliyor) {
+        for (const dugme of document.querySelectorAll('#ft-sayfalar button, #ft-duzen select, #ft-duzen button, #ft-qr button')) dugme.disabled = true;
+      }
+      $('#ft-gonder').disabled = fatura.gonderiliyor || sayfaEkleniyor || !fatura.sayfalar.length || dondurmeSayisi > 0;
+      $('#ft-gonder').textContent = fatura.gonderiliyor ? 'İşleniyor…' : fatura.sayfalar.length ? `Web panele gönder (${fatura.sayfalar.length} sayfa)` : 'Web panele gönder';
     };
     const ekle = async (dosyalar) => {
+      if (fatura.gonderiliyor || sayfaEkleniyor || !dosyalar.length) return;
+      sayfaEkleniyor = true;
+      sayfalarCiz();
       for (const d of [...dosyalar]) {
         if (fatura.sayfalar.length >= 6) {
           toast('En fazla 6 sayfa');
@@ -1305,6 +1319,7 @@ window.EczamEklenti = (M) => {
           toast('Fotoğraf okunamadı');
         }
       }
+      sayfaEkleniyor = false;
       sayfalarCiz();
     };
     $('#ft-foto').addEventListener('change', (e) => ekle(e.target.files).then(() => (e.target.value = '')));
@@ -1312,9 +1327,11 @@ window.EczamEklenti = (M) => {
     $('#ft-pdf').addEventListener('change', async (e) => {
       const d = e.target.files[0];
       e.target.value = '';
-      if (!d) return;
+      if (!d || fatura.gonderiliyor || sayfaEkleniyor) return;
       const kalan = 6 - fatura.sayfalar.length;
       if (kalan <= 0) return toast('En fazla 6 sayfa');
+      sayfaEkleniyor = true;
+      sayfalarCiz();
       toast('PDF sayfaları hazırlanıyor…');
       try {
         const r = await pdfSayfalari(d, kalan);
@@ -1323,21 +1340,39 @@ window.EczamEklenti = (M) => {
       } catch {
         toast('PDF açılamadı');
       }
+      sayfaEkleniyor = false;
       sayfalarCiz();
     });
     $('#ft-gonder').addEventListener('click', async (e) => {
-      const b = e.target;
-      b.disabled = true;
-      b.textContent = 'Gönderiliyor…';
+      if (fatura.gonderiliyor || sayfaEkleniyor || dondurmeSayisi || !fatura.sayfalar.length) return;
+      const b = e.currentTarget;
+      const durum = $('#ft-ocr-durum');
+      const govde = { sayfalar: [...fatura.sayfalar], qr: fatura.qr };
+      const yerel = $('#ft-yerel-ocr').checked;
+      let gonderildi = false;
+      fatura.gonderiliyor = true;
+      sayfalarCiz();
       try {
+        if (yerel) {
+          govde.ocr_metin = await window.FaturaOCR.oku(govde.sayfalar, (metin) => {
+            durum.hidden = false;
+            durum.textContent = metin;
+          });
+          if (!govde.ocr_metin) throw new Error('Fotoğraflardan metin okunamadı. Sayfaları kontrol edin veya yerel okumayı kapatın.');
+          govde.okuma = 'yerel';
+        }
+        if (!b.isConnected) return;
+        b.textContent = 'Gönderiliyor…';
+        durum.hidden = true;
         // Buyuk govde: genel 15 sn sinirli api() yerine uzun zaman asimli istek
         const kontrol = new AbortController();
         const zaman = setTimeout(() => kontrol.abort(), 90000);
-        const res = await fetch('/api/faturalar', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sayfalar: fatura.sayfalar, qr: fatura.qr }), signal: kontrol.signal }).finally(() => clearTimeout(zaman));
+        const res = await fetch('/api/faturalar', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(govde), signal: kontrol.signal }).finally(() => clearTimeout(zaman));
         const d = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(d.error || 'Gönderilemedi');
         fatura.sayfalar = [];
         fatura.qr = null;
+        gonderildi = true;
         if (d.okuyan === 'yerel-ocr') {
           toast('Gönderildi; yerel OCR ile okunan kalemleri web panelinde kontrol edin');
         } else if (d.durum === 'okunuyor') {
@@ -1345,11 +1380,16 @@ window.EczamEklenti = (M) => {
         } else {
           toast('Gönderildi; kalemleri web panelde girin');
         }
-        faturaTaraEkrani();
       } catch (err) {
         toast(err.name === 'AbortError' || err instanceof TypeError ? 'Gönderilemedi: bağlantıyı kontrol edin' : err.message);
-        b.disabled = false;
-        sayfalarCiz();
+      } finally {
+        fatura.gonderiliyor = false;
+        durum.hidden = true;
+        if (gonderildi || !b.isConnected) {
+          if ($('#ft-gonder')) faturaTaraEkrani();
+        } else {
+          sayfalarCiz();
+        }
       }
     });
     sayfalarCiz();
