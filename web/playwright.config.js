@@ -13,6 +13,6 @@ module.exports = defineConfig({
   },
   projects: [
     { name: 'web', testMatch: ['web.spec.js', 'liste-sayfalama.spec.js', 'erisilebilirlik.spec.js', 'gorunum.spec.js', 'ana-sayfa.spec.js', 'tam-tarama.spec.js', 'fatura-goruntuleyici.spec.js', 'fatura-yerel-ocr.spec.js', 'recete-kontrol.spec.js', 'fatura-pdf-elle.spec.js', 'stok-analizi.spec.js', 'fatura-kontrol.spec.js', 'fatura-elle-giris.spec.js', 'kor-kapanis.spec.js', 'skt-etiketi.spec.js', 'donem-kilidi.spec.js', 'hediye-ceki.spec.js', 'doviz-ozel-sigorta.spec.js', 'banka-mutabakati.spec.js', 'uts-defteri.spec.js', 'odeme-plani.spec.js', 'fatura-vade.spec.js', 'fatura-iade.spec.js', 'giderler.spec.js', 'fatura-hafiza.spec.js', 'sgk-gorunum.spec.js', 'fatura-ana-sayfa.spec.js', 'fatura-fiyat-farki.spec.js', 'depo-ekstre.spec.js', 'tedarikci-telefon.spec.js', 'sayfa-saklama.spec.js', 'sekme-gecis.spec.js', 'komut-paleti.spec.js', 'asistan-pencere.spec.js', 'uyari-penceresi.spec.js', 'asistan-onay.spec.js'], use: { ...devices['Desktop Chrome'] } },
-    { name: 'iPhone 13', testMatch: 'mobil.spec.js', use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' } }
+    { name: 'iPhone 13', testMatch: ['mobil.spec.js', 'fatura-gercek-ocr.spec.js'], use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' } }
   ]
 });

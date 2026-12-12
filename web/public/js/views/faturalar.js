@@ -105,6 +105,8 @@
       const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => `/api/faturalar/${f.id}/sayfa/${i + 1}?v=${encodeURIComponent(f.guncelleme || '')}`);
       worker = await T.createWorker('tur', 1, {
         workerPath: '/ocr/worker.min.js',
+        // Aynı kökendeki işçiyi doğrudan başlat; sayfanın CSP'si blob işçilerine izin vermez.
+        workerBlobURL: false,
         corePath: '/ocr/cekirdek',
         langPath: '/ocr/dil',
         logger: (m) => {
