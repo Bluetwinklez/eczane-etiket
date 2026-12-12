@@ -848,8 +848,24 @@
       ${f.kalemler.length && f.durum !== 'okunuyor' ? '<div class="card" id="fa-kontrol" style="margin-bottom:12px"><span class="form-ipucu">Kontrol listesi hazırlanıyor…</span></div>' : ''}
       ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
-      <div style="display:grid;grid-template-columns:${sayfalar.length ? 'minmax(240px,380px) 1fr' : '1fr'};gap:14px;align-items:start" class="fa-izgara">
-        ${sayfalar.length ? `<div class="card" style="position:sticky;top:12px;max-height:85vh;overflow:auto;padding:8px"><div class="form-ipucu" style="margin:0 0 6px">Resme tıklayınca büyür; yakınlaştırıp döndürebilirsiniz.</div>${sayfalar.map((u, i) => `<button type="button" class="fa-sayfa-resim secondary" data-sayfa="${i + 1}" title="Sayfa ${i + 1} — büyük aç"><img src="${u}" alt="Fatura sayfa ${i + 1}" loading="lazy" /></button>`).join('')}</div>` : ''}
+      <div style="display:grid;grid-template-columns:${sayfalar.length ? 'minmax(240px,380px) minmax(0,1fr)' : 'minmax(0,1fr)'};gap:14px;align-items:start" class="fa-izgara">
+        ${sayfalar.length ? `<div class="card fa-onizleme-kart" data-secili-sayfa="1" data-aci="0" data-olcek="1">
+          <div class="fa-onizleme-ust">
+            <div class="fa-onizleme-baslik">
+              <span class="fa-onizleme-durum form-ipucu" aria-live="polite">Sayfa 1 / ${sayfalar.length} · %100</span>
+              <button type="button" class="secondary fa-onizleme-tam" data-onizleme="tam-ekran" aria-label="Seçili sayfayı tam ekran aç" title="Seçili sayfayı tam ekran aç">⛶ Tam ekran</button>
+            </div>
+            <div class="fa-onizleme-araclar" role="toolbar" aria-label="Fatura önizleme araçları">
+              ${sayfalar.length > 1 ? '<button type="button" class="secondary" data-onizleme="onceki" aria-label="Önceki sayfa" title="Önceki sayfa" disabled>‹</button><button type="button" class="secondary" data-onizleme="sonraki" aria-label="Sonraki sayfa" title="Sonraki sayfa">›</button>' : ''}
+              <button type="button" class="secondary" data-onizleme="kucult" aria-label="Uzaklaştır" title="Uzaklaştır">−</button>
+              <button type="button" class="secondary" data-onizleme="sigdir" aria-label="Önizlemeyi sığdır" title="Sığdır">Sığdır</button>
+              <button type="button" class="secondary" data-onizleme="buyut" aria-label="Yakınlaştır" title="Yakınlaştır">+</button>
+              <button type="button" class="secondary" data-onizleme="dondur" aria-label="90 derece döndür" title="90° döndür">⟳</button>
+            </div>
+          </div>
+          <div class="fa-onizleme-alan" role="region" tabindex="0" aria-label="Seçili fatura sayfası önizlemesi"><div class="fa-onizleme-kutu"><img src="${sayfalar[0]}" alt="Fatura sayfa 1" draggable="false" /></div></div>
+          ${sayfalar.length > 1 ? `<div class="fa-onizleme-kucukler" role="group" aria-label="Fatura sayfaları">${sayfalar.map((u, i) => `<button type="button" class="fa-sayfa-resim secondary${i === 0 ? ' aktif' : ''}" data-sayfa="${i + 1}" aria-label="Sayfa ${i + 1}" aria-pressed="${i === 0 ? 'true' : 'false'}" title="Sayfa ${i + 1}"><img src="${u}" alt="Fatura sayfa ${i + 1}" loading="lazy" /><span class="fa-sayfa-no">${i + 1}</span></button>`).join('')}</div>` : ''}
+        </div>` : ''}
         <form id="fa-form" class="card" style="min-width:0">
           <div class="form-grid">
             ${alan('tedarikci_ad', 'Tedarikçi', 'text', 'maxlength="200" list="fa-tedarikci-listesi" autocomplete="off"')}<datalist id="fa-tedarikci-listesi"></datalist><datalist id="fa-urun-listesi"></datalist>
@@ -889,9 +905,94 @@
 
     const form = container.querySelector('#fa-form');
     const govde = form.querySelector('#fa-kalemler tbody');
-    // Sayfa resmine tiklaninca goruntuleyici acilir (yeni sekme yerine; buyut/dondur ile satirlari karsilastirmak icin)
-    container.querySelectorAll('[data-sayfa]').forEach((b) =>
-      b.addEventListener('click', () => goruntuleyiciAc(view.kok || container, [{ id: f.id, baslik: `${f.tedarikci_ad || 'Fatura'}${f.fatura_no ? ' · ' + f.fatura_no : ''}`, sayfa_sayisi: f.sayfa_sayisi, guncelleme: f.guncelleme }], 0, Number(b.dataset.sayfa))));
+    // Yan onizleme: secili sayfa degistirme, 90 derece dondurme, yakinlastirma ve secili sayfayi tam ekranda acma (formu bozmadan)
+    const onizlemeKart = container.querySelector('.fa-onizleme-kart');
+    if (onizlemeKart) {
+      const onizleme = { sayfa: 1, olcek: 1, aci: 0 };
+      const alan = onizlemeKart.querySelector('.fa-onizleme-alan');
+      const kutu = onizlemeKart.querySelector('.fa-onizleme-kutu');
+      const img = kutu.querySelector('img');
+      const durumEl = onizlemeKart.querySelector('.fa-onizleme-durum');
+      const baslik = `${f.tedarikci_ad || 'Fatura'}${f.fatura_no ? ' · ' + f.fatura_no : ''}`;
+      const yerlestir = () => {
+        if (!alan.clientWidth || !alan.clientHeight) return;
+        const gw = img.naturalWidth || 600;
+        const gh = img.naturalHeight || 800;
+        const yan = onizleme.aci % 180 !== 0;
+        const ew = yan ? gh : gw;
+        const eh = yan ? gw : gh;
+        const sigma = Math.min((alan.clientWidth - 16) / ew, (alan.clientHeight - 16) / eh, 2);
+        const o = Math.max(0.05, sigma) * onizleme.olcek;
+        kutu.style.width = `${Math.round(ew * o)}px`;
+        kutu.style.height = `${Math.round(eh * o)}px`;
+        img.style.width = `${Math.round(gw * o)}px`;
+        img.style.height = `${Math.round(gh * o)}px`;
+        img.style.transform = `translate(-50%, -50%) rotate(${onizleme.aci}deg)`;
+      };
+      img.addEventListener('load', yerlestir);
+      const cizim = () => {
+        const adres = sayfalar[onizleme.sayfa - 1];
+        if (img.getAttribute('src') !== adres) img.src = adres;
+        img.alt = `Fatura sayfa ${onizleme.sayfa}`;
+        onizlemeKart.dataset.seciliSayfa = String(onizleme.sayfa);
+        onizlemeKart.dataset.aci = String(onizleme.aci);
+        onizlemeKart.dataset.olcek = String(onizleme.olcek);
+        durumEl.textContent = `Sayfa ${onizleme.sayfa} / ${sayfalar.length} · %${Math.round(onizleme.olcek * 100)}`;
+        const oncekiBtn = onizlemeKart.querySelector('[data-onizleme="onceki"]');
+        const sonrakiBtn = onizlemeKart.querySelector('[data-onizleme="sonraki"]');
+        if (oncekiBtn) oncekiBtn.disabled = onizleme.sayfa <= 1;
+        if (sonrakiBtn) sonrakiBtn.disabled = onizleme.sayfa >= sayfalar.length;
+        onizlemeKart.querySelector('[data-onizleme="kucult"]').disabled = onizleme.olcek <= 0.25;
+        onizlemeKart.querySelector('[data-onizleme="buyut"]').disabled = onizleme.olcek >= 5;
+        onizlemeKart.querySelectorAll('[data-sayfa]').forEach((b) => {
+          const aktif = Number(b.dataset.sayfa) === onizleme.sayfa;
+          b.classList.toggle('aktif', aktif);
+          b.setAttribute('aria-pressed', aktif ? 'true' : 'false');
+        });
+        yerlestir();
+      };
+      const islem = {
+        onceki: () => { if (onizleme.sayfa > 1) { onizleme.sayfa--; alan.scrollTo(0, 0); } },
+        sonraki: () => { if (onizleme.sayfa < sayfalar.length) { onizleme.sayfa++; alan.scrollTo(0, 0); } },
+        kucult: () => { onizleme.olcek = Math.max(0.25, Math.round((onizleme.olcek - 0.25) * 100) / 100); },
+        buyut: () => { onizleme.olcek = Math.min(5, Math.round((onizleme.olcek + 0.25) * 100) / 100); },
+        sigdir: () => { onizleme.olcek = 1; onizleme.aci = 0; alan.scrollTo(0, 0); },
+        dondur: () => { onizleme.aci = (onizleme.aci + 90) % 360; },
+        'tam-ekran': () => goruntuleyiciAc(view.kok || container, [{ id: f.id, baslik, sayfa_sayisi: f.sayfa_sayisi, guncelleme: f.guncelleme }], 0, onizleme.sayfa)
+      };
+      onizlemeKart.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-onizleme]');
+        if (b) {
+          const fn = islem[b.dataset.onizleme];
+          if (!fn) return;
+          fn();
+          if (b.dataset.onizleme !== 'tam-ekran') cizim();
+          return;
+        }
+        const s = e.target.closest('[data-sayfa]');
+        if (s) {
+          const hedef = Number(s.dataset.sayfa);
+          if (hedef >= 1 && hedef <= sayfalar.length) {
+            onizleme.sayfa = hedef;
+            alan.scrollTo(0, 0);
+            cizim();
+            islem['tam-ekran']();
+          }
+        }
+      });
+      alan.addEventListener('wheel', (e) => {
+        if (!e.ctrlKey) return;
+        e.preventDefault();
+        islem[e.deltaY < 0 ? 'buyut' : 'kucult']();
+        cizim();
+      }, { passive: false });
+      const boyutGozlemcisi = new ResizeObserver(() => {
+        if (onizlemeKart.isConnected) yerlestir();
+        else boyutGozlemcisi.disconnect();
+      });
+      boyutGozlemcisi.observe(alan);
+      cizim();
+    }
     // Uzerinde calisilan kalem satiri vurgulanir: resimle tabloyu yan yana karsilastirirken satir kaybolmasin
     govde.addEventListener('focusin', (e) => {
       const tr = e.target.closest('tr');
