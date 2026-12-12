@@ -200,3 +200,109 @@ test('fatura listesi telefonda tasmaz; yapay zeka yoksa uyari gorunur', async ({
     process.env.ANTHROPIC_API_KEY = onceki;
   }
 });
+
+test('fatura goruntuleyici: gecici gorsel hatasi tekrar dene ile kurtarilir ve gecislerde sizmaz', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1366, height: 820 });
+  await page.goto(eczam.base + '/#faturalar');
+  await expect(page.locator('#fa-liste-kart')).toBeVisible();
+
+  const sayfalar = await faturaResimleri(page);
+  const faturaOlustur = async () => {
+    const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+    expect(yanit.status()).toBe(201);
+    const { id } = await yanit.json();
+    await expect.poll(() => eczam.veritabani.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).not.toBe('okunuyor');
+    return id;
+  };
+  const id1 = await faturaOlustur();
+  const id2 = await faturaOlustur();
+  await page.reload();
+
+  const satir1 = page.locator(`tr[data-id="${id1}"]`);
+  const satir2 = page.locator(`tr[data-id="${id2}"]`);
+  await expect(satir1).toBeVisible();
+  await expect(satir2).toBeVisible();
+  await expect.poll(() => satir1.locator('.fa-kucuk-resim img').evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+  await expect.poll(() => satir2.locator('.fa-kucuk-resim img').evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+
+  const sayfa1Adresler = [];
+  let sayfa2Istek = 0;
+  await page.route(`**/api/faturalar/${id1}/sayfa/1*`, async (route) => {
+    const url = route.request().url();
+    if (!url.includes('v=')) return route.continue();
+    sayfa1Adresler.push(url);
+    if (sayfa1Adresler.length === 1) {
+      return route.fulfill({ status: 503, contentType: 'text/plain', body: 'gecici hata' });
+    }
+    return route.continue();
+  });
+  await page.route(`**/api/faturalar/${id1}/sayfa/2*`, async (route) => {
+    if (!route.request().url().includes('v=')) return route.continue();
+    sayfa2Istek++;
+    if (sayfa2Istek <= 2) {
+      return route.fulfill({ status: 503, contentType: 'text/plain', body: 'gecici hata' });
+    }
+    return route.continue();
+  });
+
+  const kucukDugme1 = satir1.locator('.fa-kucuk-resim');
+  await kucukDugme1.click();
+
+  const gorucu = page.locator('.fa-gorucu');
+  const resim = gorucu.locator('.fa-gorucu-alan img');
+  const hataKutusu = gorucu.locator('.fa-gorucu-hata');
+  const tekrarDugme = gorucu.getByRole('button', { name: 'Tekrar dene' });
+
+  await expect(gorucu).toBeVisible();
+  await expect(gorucu.locator('[data-g="kapat"]')).toBeFocused();
+  await expect(hataKutusu).toBeVisible();
+  await expect(tekrarDugme).toBeVisible();
+  await expect(gorucu.locator('.fa-gorucu-kutu')).toBeHidden();
+  expect(sayfa1Adresler).toHaveLength(1);
+
+  // Tekrar dene: onbellege takilmadan ayni fatura ve sayfayi ikinci istekte geri getirir
+  await tekrarDugme.click();
+  await expect(hataKutusu).toBeHidden();
+  await expect(gorucu.locator('.fa-gorucu-kutu')).toBeVisible();
+  await expect.poll(() => resim.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+  await expect(gorucu.locator('.fa-gorucu-sayfa')).toContainText('Sayfa 1 / 2');
+  expect(sayfa1Adresler).toHaveLength(2);
+  expect(sayfa1Adresler[1]).not.toBe(sayfa1Adresler[0]);
+  expect(sayfa1Adresler[1]).toContain(`/api/faturalar/${id1}/sayfa/1`);
+  expect(sayfa1Adresler[1]).toMatch(/[?&]tekrar=\d+/);
+  await expect(gorucu.locator('[data-g="kapat"]')).toBeFocused();
+
+  // Yakinlastir, dondur ve kisayollar korunur
+  await page.keyboard.press('+');
+  await page.keyboard.press('r');
+  await expect(gorucu).toHaveAttribute('data-olcek', '1.25');
+  await expect(gorucu).toHaveAttribute('data-aci', '90');
+  await expect(resim).toHaveAttribute('style', /rotate\(90deg\)/);
+  await page.keyboard.press('0');
+  await expect(gorucu).toHaveAttribute('data-olcek', '1');
+  await expect(gorucu).toHaveAttribute('data-aci', '0');
+
+  // Sayfa gecisinde eski yukleme hatasi sizmaz
+  await page.keyboard.press('ArrowRight');
+  await expect(gorucu.locator('.fa-gorucu-sayfa')).toContainText('Sayfa 2 / 2');
+  await expect(hataKutusu).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(gorucu.locator('.fa-gorucu-sayfa')).toContainText('Sayfa 1 / 2');
+  await expect(hataKutusu).toBeHidden();
+  await expect.poll(() => resim.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+
+  // Fatura gecisinde eski yukleme hatasi sizmaz
+  await page.keyboard.press('ArrowRight');
+  await expect(hataKutusu).toBeVisible();
+  const digerFaturaTusu = (await gorucu.locator('[data-g="sonraki-fatura"]').isEnabled()) ? 'ArrowDown' : 'ArrowUp';
+  await page.keyboard.press(digerFaturaTusu);
+  await expect(hataKutusu).toBeHidden();
+  await expect(resim).toHaveAttribute('src', new RegExp(`/api/faturalar/${id2}/sayfa/1`));
+  await expect.poll(() => resim.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+
+  // Escape kapatir ve odagi acan dugmeye geri verir
+  await page.keyboard.press('Escape');
+  await expect(gorucu).toHaveCount(0);
+  await expect(kucukDugme1).toBeFocused();
+});

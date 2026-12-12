@@ -218,7 +218,7 @@
   // liste: [{ id, baslik, sayfa_sayisi, guncelleme }]; konum: listedeki sira. Esc kapatir, ←/→ sayfa, ↑/↓ fatura.
   function goruntuleyiciAc(container, liste, konum, sayfa = 1) {
     document.querySelector('body > .fa-gorucu [data-g=kapat]')?.click();
-    const d = { konum, sayfa, olcek: 1, aci: 0 };
+    const d = { konum, sayfa, olcek: 1, aci: 0, tekrar: 0, hata: false };
     const kok = document.createElement('div');
     kok.className = 'fa-gorucu';
     kok.setAttribute('role', 'dialog');
@@ -240,14 +240,38 @@
         <a class="dugme secondary" data-g="tam" target="_blank" rel="noopener" title="Yeni sekmede tam boyut">Tam boyut</a>
         <button type="button" data-g="kapat" title="Kapat (Esc)">✕ Kapat</button>
       </div>
-      <div class="fa-gorucu-alan"><div class="fa-gorucu-kutu"><img alt="" draggable="false" /></div></div>`;
+      <div class="fa-gorucu-alan">
+        <div class="fa-gorucu-kutu"><img alt="" draggable="false" /></div>
+        <div class="fa-gorucu-hata card" role="alert" hidden style="display:none;max-width:360px;margin:auto;text-align:center">
+          <p class="fa-gorucu-hata-metin" style="margin:0 0 10px"></p>
+          <button type="button" data-g="tekrar">Tekrar dene</button>
+        </div>
+      </div>`;
     const img = kok.querySelector('img');
     const alan = kok.querySelector('.fa-gorucu-alan');
     const kutu = kok.querySelector('.fa-gorucu-kutu');
+    const hataKutusu = kok.querySelector('.fa-gorucu-hata');
+    const hataMetni = kok.querySelector('.fa-gorucu-hata-metin');
+    let aktifAdres = '';
+    let tekrarNo = 0;
+    const hataGoster = (varMi) => {
+      d.hata = varMi;
+      if (varMi) {
+        const f = liste[d.konum];
+        hataMetni.textContent = `${f.baslik} — sayfa ${d.sayfa} yüklenemedi.`;
+      } else if (hataKutusu.contains(document.activeElement)) {
+        kok.querySelector('[data-g=kapat]')?.focus();
+      }
+      kok.dataset.hata = varMi ? '1' : '0';
+      hataKutusu.hidden = !varMi;
+      hataKutusu.style.display = varMi ? '' : 'none';
+      kutu.hidden = varMi;
+      kutu.style.display = varMi ? 'none' : '';
+    };
     // Resim alana sigdirilir; dondurulunce en ve boy yer degistirir, buyutunce kaydirma cubuklari cikar
     // (scale yerine gercek boyut: buyutulen resim ekranin disina kacmaz, kaydirarak gezilir)
     const yerlestir = () => {
-      if (!alan.clientWidth || !alan.clientHeight) return;
+      if (d.hata || !alan.clientWidth || !alan.clientHeight) return;
       const gw = img.naturalWidth || 600;
       const gh = img.naturalHeight || 800;
       const yan = d.aci % 180 !== 0;
@@ -261,11 +285,24 @@
       img.style.height = `${Math.round(gh * o)}px`;
       img.style.transform = `translate(-50%, -50%) rotate(${d.aci}deg)`;
     };
-    img.addEventListener('load', yerlestir);
+    img.addEventListener('load', () => {
+      if (!kok.isConnected || img.getAttribute('src') !== aktifAdres) return;
+      hataGoster(false);
+      yerlestir();
+    });
+    img.addEventListener('error', () => {
+      if (!kok.isConnected || img.getAttribute('src') !== aktifAdres) return;
+      hataGoster(true);
+    });
     const cizim = () => {
       const f = liste[d.konum];
-      const adres = `/api/faturalar/${f.id}/sayfa/${d.sayfa}?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}`;
-      if (img.getAttribute('src') !== adres) img.src = adres;
+      const temelAdres = `/api/faturalar/${f.id}/sayfa/${d.sayfa}?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}`;
+      const adres = d.tekrar ? `${temelAdres}&tekrar=${d.tekrar}` : temelAdres;
+      if (img.getAttribute('src') !== adres) {
+        hataGoster(false);
+        aktifAdres = adres;
+        img.src = adres;
+      }
       img.alt = `${f.baslik} — sayfa ${d.sayfa}`;
       kok.dataset.aci = String(d.aci);
       kok.dataset.olcek = String(d.olcek);
@@ -279,14 +316,15 @@
       kok.querySelector('[data-g=sonraki-fatura]').disabled = d.konum >= liste.length - 1;
     };
     const islem = {
-      'onceki': () => { if (d.sayfa > 1) d.sayfa--; },
-      'sonraki': () => { if (d.sayfa < liste[d.konum].sayfa_sayisi) d.sayfa++; },
-      'onceki-fatura': () => { if (d.konum > 0) Object.assign(d, { konum: d.konum - 1, sayfa: 1, olcek: 1, aci: 0 }); },
-      'sonraki-fatura': () => { if (d.konum < liste.length - 1) Object.assign(d, { konum: d.konum + 1, sayfa: 1, olcek: 1, aci: 0 }); },
+      'onceki': () => { if (d.sayfa > 1) { d.sayfa--; d.tekrar = 0; } },
+      'sonraki': () => { if (d.sayfa < liste[d.konum].sayfa_sayisi) { d.sayfa++; d.tekrar = 0; } },
+      'onceki-fatura': () => { if (d.konum > 0) Object.assign(d, { konum: d.konum - 1, sayfa: 1, olcek: 1, aci: 0, tekrar: 0 }); },
+      'sonraki-fatura': () => { if (d.konum < liste.length - 1) Object.assign(d, { konum: d.konum + 1, sayfa: 1, olcek: 1, aci: 0, tekrar: 0 }); },
       'kucult': () => { d.olcek = Math.max(0.25, Math.round((d.olcek - 0.25) * 100) / 100); },
       'buyut': () => { d.olcek = Math.min(5, Math.round((d.olcek + 0.25) * 100) / 100); },
       'sigdir': () => { d.olcek = 1; d.aci = 0; alan.scrollTo(0, 0); },
-      'dondur': () => { d.aci = (d.aci + 90) % 360; }
+      'dondur': () => { d.aci = (d.aci + 90) % 360; },
+      'tekrar': () => { d.tekrar = ++tekrarNo; }
     };
     const onceki = document.activeElement;
     const kapat = () => {
