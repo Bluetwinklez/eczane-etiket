@@ -636,3 +636,76 @@ test('iPhone Fatura Tara karekodlu ilk fotoğraf silinince kalan sayfa eski kare
   await expect(sayfalar).toHaveCount(0);
   expect(hatalar).toEqual([]);
 });
+
+test('iPhone Fatura Tara görüntüleyicide yüklenemeyen sayfa hata verir ve tekrar deneme ile açılır', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const [sayfa1, sayfa2] = await page.evaluate(() => {
+    const uret = (etiket, zemin) => {
+      const c = globalThis.document.createElement('canvas');
+      c.width = 160;
+      c.height = 120;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = zemin;
+      ctx.fillRect(0, 0, 160, 120);
+      ctx.fillStyle = '#111';
+      ctx.fillText(etiket, 16, 60);
+      return c.toDataURL('image/png').split(',')[1];
+    };
+    return [uret('Sayfa 1', '#ffffff'), uret('Sayfa 2', '#f0f6ff')];
+  });
+  await page.locator('#ft-galeri').setInputFiles([
+    { name: 'sayfa-1.png', mimeType: 'image/png', buffer: Buffer.from(sayfa1, 'base64') },
+    { name: 'sayfa-2.png', mimeType: 'image/png', buffer: Buffer.from(sayfa2, 'base64') }
+  ]);
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(2);
+  await page.locator('#ft-gonder').click();
+  const satir = page.locator('#ft-son [data-fatura]').first();
+  await expect(satir).toContainText('E2E-DEMO');
+  await expect.poll(() => satir.locator('img.ft-kucuk').evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+
+  const sayfa2Istekleri = [];
+  await page.route('**/api/faturalar/*/sayfa/2*', async (route) => {
+    sayfa2Istekleri.push(route.request().url());
+    if (sayfa2Istekleri.length === 1) return route.abort('failed');
+    await route.continue();
+  });
+
+  await satir.click();
+  const gorucu = page.getByRole('dialog', { name: /E2E-DEMO/ });
+  await expect(gorucu).toBeVisible();
+  await expect(gorucu).toContainText('Sayfa 1 / 2');
+  await expect.poll(() => gorucu.locator('img').evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+  await expect(gorucu.getByRole('alert')).toBeHidden();
+
+  await gorucu.getByRole('button', { name: 'Sonraki sayfa' }).click();
+  await expect(gorucu).toContainText('Sayfa 2 / 2');
+  const hata = gorucu.getByRole('alert');
+  await expect(hata).toBeVisible();
+  await expect(hata).toContainText('Sayfa yüklenemedi');
+  await expect(gorucu.locator('img')).toBeHidden();
+  const tekrar = gorucu.getByRole('button', { name: 'Tekrar dene' });
+  await expect(tekrar).toBeVisible();
+
+  // Buyut/dondur mevcut hata durumunu sifirlamaz ve gereksiz istek atmaz
+  await gorucu.getByRole('button', { name: 'Büyüt' }).click();
+  await gorucu.getByRole('button', { name: 'Döndür' }).click();
+  await expect(hata).toBeVisible();
+  expect(sayfa2Istekleri).toHaveLength(1);
+
+  await tekrar.click();
+  await expect(hata).toBeHidden();
+  await expect(gorucu).toContainText('Sayfa 2 / 2');
+  await expect(gorucu.locator('img')).toBeVisible();
+  await expect.poll(() => gorucu.locator('img').evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+  expect(sayfa2Istekleri).toHaveLength(2);
+  expect(sayfa2Istekleri[0]).not.toContain('deneme=');
+  expect(sayfa2Istekleri[1]).toContain('deneme=');
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.ft-gorucu')).toHaveCount(0);
+  await expect(satir).toBeFocused();
+  expect(hatalar).toEqual([]);
+});
