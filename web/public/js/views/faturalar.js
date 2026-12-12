@@ -847,7 +847,7 @@
     if (!beklenenId) return;
     const oturum = ++ayrintiOturumu;
     const f = await Api.get(`/api/faturalar/${beklenenId}`);
-    if (!container.isConnected || container.getRootNode() !== document || view.kok !== container || view.acik !== beklenenId || ayrintiOturumu !== oturum) return;
+    if (!container.isConnected || view.kok !== container || view.acik !== beklenenId || ayrintiOturumu !== oturum) return;
     const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => `/api/faturalar/${f.id}/sayfa/${i + 1}?v=${encodeURIComponent(f.guncelleme || '')}`);
     const alan = (ad, etiket, tur = 'text', ek = '') => `<div><label>${etiket}</label><input name="${ad}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(f[ad]))}" ${ek} /></div>`;
     container.innerHTML = `
