@@ -1046,6 +1046,7 @@ window.EczamEklenti = (M) => {
     if (onceki) {
       onceki.sayfalar = [];
       onceki.qr = null;
+      onceki.qrKaynak = null;
       onceki.uyarilar.clear();
       onceki.sonGonderim = null;
       onceki.gonderim?.abort();
@@ -1271,7 +1272,7 @@ window.EczamEklenti = (M) => {
     const sahip = `${oturum.kullanici.id}:${oturum.kullanici.sube_id}`;
     if (faturaTaslagi?.sahip !== sahip) {
       faturaTaslaginiTemizle();
-      faturaTaslagi = { sahip, sayfalar: [], qr: null, uyarilar: new Map(), gonderiliyor: false, gonderim: null, sonGonderim: null, gonderimDurumu: null };
+      faturaTaslagi = { sahip, sayfalar: [], qr: null, qrKaynak: null, uyarilar: new Map(), gonderiliyor: false, gonderim: null, sonGonderim: null, gonderimDurumu: null };
     }
     const taslak = faturaTaslagi;
     const gecerliTaslak = () => taslak === faturaTaslagi && `${oturum.kullanici?.id}:${oturum.kullanici?.sube_id}` === sahip;
@@ -1328,6 +1329,10 @@ window.EczamEklenti = (M) => {
             const uyarilar = taslak.uyarilar.get(ozgun);
             if (uyarilar) taslak.uyarilar.set(donmus, uyarilar);
             if (!taslak.sayfalar.includes(ozgun)) taslak.uyarilar.delete(ozgun);
+            if (taslak.qrKaynak?.has(ozgun)) {
+              taslak.qrKaynak.add(donmus);
+              if (!taslak.sayfalar.includes(ozgun)) taslak.qrKaynak.delete(ozgun);
+            }
           } catch {
             toast('Sayfa döndürülemedi');
           } finally {
@@ -1340,8 +1345,20 @@ window.EczamEklenti = (M) => {
         b.addEventListener('click', () => {
           if (taslak.gonderiliyor) return;
           const [silinen] = taslak.sayfalar.splice(Number(b.dataset.sil), 1);
-          if (!taslak.sayfalar.includes(silinen)) taslak.uyarilar.delete(silinen);
-          if (!taslak.sayfalar.length) taslak.qr = null;
+          if (!taslak.sayfalar.includes(silinen)) {
+            taslak.uyarilar.delete(silinen);
+            if (taslak.qrKaynak?.has(silinen)) {
+              taslak.qrKaynak.delete(silinen);
+              if (!taslak.qrKaynak.size) {
+                taslak.qr = null;
+                taslak.qrKaynak = null;
+              }
+            }
+          }
+          if (!taslak.sayfalar.length) {
+            taslak.qr = null;
+            taslak.qrKaynak = null;
+          }
           sayfalarCiz();
         })
       );
@@ -1405,6 +1422,7 @@ window.EczamEklenti = (M) => {
             if (!gecerliTaslak()) return;
             if (!faturaQrMu(metin)) return toast('Bu bir e-Fatura karekodu değil');
             taslak.qr = metin;
+            taslak.qrKaynak = null;
             kamerayiKapat();
             kutu.hidden = true;
             kutu.innerHTML = '';
@@ -1435,7 +1453,14 @@ window.EczamEklenti = (M) => {
           if (!gecerliTaslak()) return;
           taslak.sayfalar.push(gorsel);
           if (uyarilar.length) taslak.uyarilar.set(gorsel, uyarilar);
-          if (!taslak.qr) taslak.qr = await fotograftanQr(gorsel);
+          if (!taslak.qr) {
+            const qr = await fotograftanQr(gorsel);
+            if (!gecerliTaslak()) return;
+            if (qr && !taslak.qr && taslak.sayfalar.includes(gorsel)) {
+              taslak.qr = qr;
+              taslak.qrKaynak = new Set([gorsel]);
+            }
+          }
         } catch {
           toast('Fotoğraf okunamadı');
         }
@@ -1532,6 +1557,7 @@ window.EczamEklenti = (M) => {
         if (!Number.isInteger(d?.id) || d.id < 1) throw new Error('Gönderim doğrulanamadı. Aynı taslakla tekrar deneyin.');
         taslak.sayfalar = [];
         taslak.qr = null;
+        taslak.qrKaynak = null;
         taslak.uyarilar.clear();
         taslak.sonGonderim = null;
         gonderildi = true;
