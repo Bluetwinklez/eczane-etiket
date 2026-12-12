@@ -64,6 +64,9 @@ function satirTarihleriniAyristir(ust) {
 const BIRIMLER = new Set(['ADET', 'KUTU', 'ŞİŞE', 'SISE', 'FLK', 'AMP', 'KUT', 'PKT', 'TÜP', 'TUP', 'AD']);
 const KDV_ORANLARI = new Set([0, 1, 10, 20]);
 const ETIKETLI_ORAN = /(?<=^|[\s(,;])(?:(?<kdv>K\.?D\.?V\.?)|(?<iskonto>[İIıi]SK(?:ONTO)?\.?))(?:\s*ORAN[İIıi])?\s*[:=]?\s*(?:%\s*(?<oran1>\d+(?:[.,]\d+)?)|(?<oran2>\d+(?:[.,]\d+)?)\s*%|\(\s*%\s*(?<oran3>\d+(?:[.,]\d+)?)\s*\))(?=$|[\s,;)\]])/gi;
+const BOZUK_ETIKETLI_ORAN = /(?<=^|[\s(,;])(?:K\.?D\.?V\.?|[İIıi]SK(?:ONTO)?\.?)(?:\s*ORAN[İIıi])?\s*[:=]?\s*(?:%\s*(?<yuzde1>\d+(?:[.,]\d+)?)|(?<yuzde2>\d+(?:[.,]\d+)?)\s*%|(?<tamsayi>\d+))(?=$|[\s;)\]]|,(?!\d))/gi;
+const ORAN_ETIKET_TOKEN = /^(?:K\.?D\.?V\.?|[İIıi]SK(?:ONTO)?\.?)(?:[:=](?:%?\d+(?:[.,]\d+)?%?)?)?$/i;
+const ORAN_KELIME_TOKEN = /^ORAN[İIıi][:=]?$/i;
 const META_SATIR = /^(?:SIRA\b|ÜRÜN\s*ADI|MAL\s*H[İI]ZMET|AÇIKLAMA\b|BARKOD\b|TOPLAM|ARA\s*TOPLAM|GENEL\s*TOPLAM|KDV\s*HAR[İI]Ç|KDV\s*MATRAH|KDV\s*TUTARI|MATRAH\s*TOPLAM|[İI]SKONTO\s*TOPLAM|HESAPLANAN\s*KDV|ÖDENECEK|VERG[İI]LER\s*DAH[İI]L|YALNIZ\b|IBAN\b|MERS[İI]S\b|T[İI]CARET\s*S[İI]C[İI]L|E-?FATURA|ETTN\b|SAYFA\b|VERG[İI]\s*DA[İI]RES[İI]|(?:SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI]|ALICI|MÜŞTER[İI])(?:\s*[:/-]\s*|\s+)(?:VKN|TCKN|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO)|VKN\b|TCKN\b|TELEFON\b|TEL\s*:|FAX\s*:|ADRES\b|SAYIN\b|FATURA\s*NO|FATURA\s*TAR[İI]H|VADE\s*TAR[İI]H|[İI]ADE\s*FATURA|F[İI]YAT\s*FARKI)/;
 
 const TUTAR_SON_SAYI = /(?:^|[\s:=₺€$])(?<!%\s*)(-?\d[\d.,]*)(?=\s*(?:TL|TRY|EUR|USD|₺|€|\$)?\s*$)/i;
@@ -218,6 +221,60 @@ function barkodTokenMi(tok) {
   return temiz;
 }
 
+function miktarTokeniMi(tok) {
+  if (/^\d+\+\d+$/.test(tok)) return true;
+  if (!/^\d+(?:[.,]\d+)?$/.test(tok)) return false;
+  const n = sayiCoz(tok);
+  return n !== null && n > 0;
+}
+
+function kuyrukTokeniMi(p, onceki = null) {
+  const pu = buyukTr(p);
+  if (
+    BIRIMLER.has(pu) ||
+    /^%(?:\d+(?:[.,]\d+)?)?$/.test(p) ||
+    /^\d+(?:[.,]\d+)?%$/.test(p) ||
+    /^MF[:=]?\d*$/i.test(p) ||
+    /^\d+\+\d+$/.test(p) ||
+    /^-?\d[\d.,]*$/.test(p) ||
+    /^(?:TL|TRY|EUR|USD|₺|€|\$)$/i.test(p) ||
+    ORAN_ETIKET_TOKEN.test(p)
+  ) {
+    return true;
+  }
+  return Boolean(onceki && ORAN_ETIKET_TOKEN.test(onceki) && ORAN_KELIME_TOKEN.test(p));
+}
+
+function tekilMiktarBirimKesimi(parcalar) {
+  const adaylar = [];
+  for (let j = 2; j < parcalar.length; j++) {
+    if (!BIRIMLER.has(buyukTr(parcalar[j]))) continue;
+    let bas = -1;
+    if (miktarTokeniMi(parcalar[j - 1])) {
+      bas = j - 1;
+    } else if (j >= 3 && /^MF[:=]\d+$/i.test(parcalar[j - 1]) && miktarTokeniMi(parcalar[j - 2])) {
+      bas = j - 2;
+    } else if (j >= 4 && /^\d+$/.test(parcalar[j - 1]) && /^MF[:=]?$/i.test(parcalar[j - 2]) && miktarTokeniMi(parcalar[j - 3])) {
+      bas = j - 3;
+    }
+    if (bas >= 1) adaylar.push({ bas, birimIdx: j });
+  }
+  if (adaylar.length !== 1) return -1;
+
+  const { bas, birimIdx } = adaylar[0];
+  if (!/[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(parcalar.slice(0, bas).join(' '))) return -1;
+
+  const sonrasi = parcalar.slice(birimIdx + 1);
+  if (!sonrasi.length) return -1;
+  let sayiVar = false;
+  for (let k = 0; k < sonrasi.length; k++) {
+    const tok = sonrasi[k];
+    if (!kuyrukTokeniMi(tok, k > 0 ? sonrasi[k - 1] : null)) return -1;
+    if (/^-?\d[\d.,]*$/.test(tok)) sayiVar = true;
+  }
+  return sayiVar ? bas : -1;
+}
+
 function kalemSatiriCoz(satir) {
   const ust = buyukTr(satir);
   if (META_SATIR.test(ust)) return null;
@@ -270,22 +327,25 @@ function kalemSatiriCoz(satir) {
     adParcalari = parcalar.slice(0, barkodIdx);
     kuyrukParcalari = parcalar.slice(barkodIdx + 1);
   } else {
-    // Barkod yoksa sağdan ilk miktar/fiyat başlangıcını bul (10+2 veya sondaki sayısal sütunlar)
-    let kesim = parcalar.length;
-    while (kesim > 1) {
-      const p = parcalar[kesim - 1];
-      const pu = buyukTr(p);
-      if (
-        BIRIMLER.has(pu) ||
-        /^%\d/.test(p) ||
-        /^MF[:=]?\d*$/i.test(p) ||
-        /^\d+\+\d+$/.test(p) ||
-        /^-?\d[\d.,]*$/.test(p) ||
-        /^(?:TL|TRY|₺)$/i.test(p)
-      ) {
-        kesim--;
-      } else {
-        break;
+    // Barkod yoksa açık ve tekil miktar+birim çiftini, yoksa sağdan sayısal sütun başlangıcını bul
+    let kesim = tekilMiktarBirimKesimi(parcalar);
+    if (kesim < 1) {
+      kesim = parcalar.length;
+      while (kesim > 1) {
+        const p = parcalar[kesim - 1];
+        const pu = buyukTr(p);
+        if (
+          BIRIMLER.has(pu) ||
+          /^%\d/.test(p) ||
+          /^MF[:=]?\d*$/i.test(p) ||
+          /^\d+\+\d+$/.test(p) ||
+          /^-?\d[\d.,]*$/.test(p) ||
+          /^(?:TL|TRY|₺)$/i.test(p)
+        ) {
+          kesim--;
+        } else {
+          break;
+        }
       }
     }
     adParcalari = parcalar.slice(0, kesim);
@@ -311,6 +371,22 @@ function kalemSatiriCoz(satir) {
   kuyruk = kuyruk.replace(/\bMF\s*[:=]?\s*(\d+)\b/gi, (_, b) => {
     mf = Number(b);
     return ' ';
+  });
+
+  // Etiketli bozuk oranları (ör. "KDV 410" / "KDV %410") oran tahmin etmeden sayı sütunlarından ayır
+  kuyruk = kuyruk.replace(BOZUK_ETIKETLI_ORAN, (eslesme, _y1, _y2, _ts, offset, metin, groups) => {
+    const yuzde = groups.yuzde1 ?? groups.yuzde2;
+    if (yuzde !== undefined) {
+      const n = sayiCoz(yuzde);
+      return n !== null && n > 100 ? ' ' : eslesme;
+    }
+    const n = Number(groups.tamsayi);
+    const sonrasi = metin.slice(offset + eslesme.length);
+    const kalanSayilar = sonrasi
+      .split(/\s+/)
+      .filter((t) => /^-?\d[\d.,]*$/.test(t) && sayiCoz(t) !== null).length;
+    if (n > 100 && kalanSayilar >= 2) return ' ';
+    return eslesme;
   });
 
   // Yüzdeler (%10, %1, %20)
@@ -343,8 +419,26 @@ function kalemSatiriCoz(satir) {
   }
 
   // Birim ve kalan sayılar
+  const kuyrukToks = kuyruk.split(/\s+/).filter(Boolean);
+  let miktarBirimIdx = -1;
+  if (miktar === null && !birim) {
+    const ciftler = [];
+    for (let i = 0; i + 1 < kuyrukToks.length; i++) {
+      if (miktarTokeniMi(kuyrukToks[i]) && !/\+/.test(kuyrukToks[i]) && BIRIMLER.has(buyukTr(kuyrukToks[i + 1]))) {
+        ciftler.push(i);
+      }
+    }
+    if (ciftler.length === 1) {
+      miktarBirimIdx = ciftler[0];
+      miktar = sayiCoz(kuyrukToks[miktarBirimIdx]);
+      birim = buyukTr(kuyrukToks[miktarBirimIdx + 1]);
+    }
+  }
+
   const sayilar = [];
-  for (const tok of kuyruk.split(/\s+/).filter(Boolean)) {
+  for (let i = 0; i < kuyrukToks.length; i++) {
+    if (miktarBirimIdx >= 0 && (i === miktarBirimIdx || i === miktarBirimIdx + 1)) continue;
+    const tok = kuyrukToks[i];
     const tu = buyukTr(tok);
     if (!birim && BIRIMLER.has(tu)) {
       birim = tu;

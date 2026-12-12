@@ -206,6 +206,131 @@ test('yerel OCR metin cozumleyici: etiketli KDV ve iskonto oranlarini her iki si
   assert.ok(etiketsizTekKdv.kalemler[0].iskonto_orani === null || etiketsizTekKdv.kalemler[0].iskonto_orani === 0);
 });
 
+test('yerel OCR metin cozumleyici: bozuk KDV oraninda tekil miktar+birim ciftini korur, oran tahmin etmez', () => {
+  // Canli tarayici Tesseract sentetik satir ciktisi: "KDV %10" -> "KDV 410"
+  const hamTesseractSatiri = '1 DENEME URUN 2 KUTU 50,00 KDV 410 10,00 100,00';
+  const bozukKdv = metindenFaturaCoz(hamTesseractSatiri);
+  assert.equal(bozukKdv.kalemler.length, 1);
+  const k = bozukKdv.kalemler[0];
+  assert.deepEqual(
+    [k.urun_adi, k.miktar, k.birim, k.birim_fiyat, k.kdv_orani, k.kdv_tutari, k.tutar],
+    ['DENEME URUN', 2, 'KUTU', 50, null, 10, 100]
+  );
+  assert.ok(k.iskonto_orani === null || k.iskonto_orani === 0);
+  const guven = kalemGuveni(k);
+  assert.ok(!guven.uyari_bayraklari.some((b) => b.kod === 'tutar_uyusmaz'));
+  assert.notEqual(guven.guven, 'yuksek');
+
+  const tamSayiKdvTutari = metindenFaturaCoz('1 DENEME URUN 8699546090115 2 KUTU 750,00 KDV 150 1500,00').kalemler[0];
+  assert.deepEqual(
+    [tamSayiKdvTutari.miktar, tamSayiKdvTutari.birim_fiyat, tamSayiKdvTutari.kdv_orani, tamSayiKdvTutari.kdv_tutari, tamSayiKdvTutari.tutar],
+    [2, 750, null, 150, 1500]
+  );
+
+  // Temiz sentetik referans satirinda bilinen KDV yuzdesi korunur
+  const temizKdv = metindenFaturaCoz('1 DENEME URUN 2 KUTU 50,00 KDV %10 10,00 100,00');
+  assert.equal(temizKdv.kalemler.length, 1);
+  assert.deepEqual(
+    [
+      temizKdv.kalemler[0].urun_adi,
+      temizKdv.kalemler[0].miktar,
+      temizKdv.kalemler[0].birim,
+      temizKdv.kalemler[0].birim_fiyat,
+      temizKdv.kalemler[0].kdv_orani,
+      temizKdv.kalemler[0].kdv_tutari,
+      temizKdv.kalemler[0].tutar
+    ],
+    ['DENEME URUN', 2, 'KUTU', 50, 10, 10, 100]
+  );
+
+  // Bilinen iskonto yuzdesi korunurken bozuk KDV null kalir
+  const iskontoVeBozukKdv = metindenFaturaCoz('1 DENEME URUN 2 KUTU 50,00 İskonto %5 KDV 410 9,50 95,00');
+  assert.equal(iskontoVeBozukKdv.kalemler.length, 1);
+  assert.deepEqual(
+    [
+      iskontoVeBozukKdv.kalemler[0].miktar,
+      iskontoVeBozukKdv.kalemler[0].birim,
+      iskontoVeBozukKdv.kalemler[0].birim_fiyat,
+      iskontoVeBozukKdv.kalemler[0].iskonto_orani,
+      iskontoVeBozukKdv.kalemler[0].kdv_orani,
+      iskontoVeBozukKdv.kalemler[0].kdv_tutari,
+      iskontoVeBozukKdv.kalemler[0].tutar
+    ],
+    [2, 'KUTU', 50, 5, null, 9.5, 95]
+  );
+
+  // Barkodlu ve MF'li satirlarda uyumluluk korunur
+  const barkodluBozukKdv = metindenFaturaCoz('1 DENEME URUN 8699546090115 2 KUTU 50,00 KDV 410 10,00 100,00');
+  assert.deepEqual(
+    [
+      barkodluBozukKdv.kalemler[0].barkod,
+      barkodluBozukKdv.kalemler[0].miktar,
+      barkodluBozukKdv.kalemler[0].birim,
+      barkodluBozukKdv.kalemler[0].birim_fiyat,
+      barkodluBozukKdv.kalemler[0].kdv_orani,
+      barkodluBozukKdv.kalemler[0].kdv_tutari,
+      barkodluBozukKdv.kalemler[0].tutar
+    ],
+    ['8699546090115', 2, 'KUTU', 50, null, 10, 100]
+  );
+
+  const artiMfBozukKdv = metindenFaturaCoz('1 PAROL 500 MG 10+2 KUTU 50,00 KDV 410 45,00 450,00');
+  assert.deepEqual(
+    [
+      artiMfBozukKdv.kalemler[0].urun_adi,
+      artiMfBozukKdv.kalemler[0].miktar,
+      artiMfBozukKdv.kalemler[0].mf,
+      artiMfBozukKdv.kalemler[0].birim,
+      artiMfBozukKdv.kalemler[0].birim_fiyat,
+      artiMfBozukKdv.kalemler[0].kdv_orani,
+      artiMfBozukKdv.kalemler[0].kdv_tutari,
+      artiMfBozukKdv.kalemler[0].tutar
+    ],
+    ['PAROL 500 MG', 10, 2, 'KUTU', 50, null, 45, 450]
+  );
+
+  const etiketMfBozukKdv = metindenFaturaCoz('1 AUGMENTIN 1000 MG 5 MF:3 ADET 100,00 KDV 410 5,00 500,00');
+  assert.deepEqual(
+    [
+      etiketMfBozukKdv.kalemler[0].urun_adi,
+      etiketMfBozukKdv.kalemler[0].miktar,
+      etiketMfBozukKdv.kalemler[0].mf,
+      etiketMfBozukKdv.kalemler[0].birim,
+      etiketMfBozukKdv.kalemler[0].birim_fiyat,
+      etiketMfBozukKdv.kalemler[0].kdv_orani,
+      etiketMfBozukKdv.kalemler[0].kdv_tutari,
+      etiketMfBozukKdv.kalemler[0].tutar
+    ],
+    ['AUGMENTIN 1000 MG', 5, 3, 'ADET', 100, null, 5, 500]
+  );
+
+  // Urun adinda olcu/adet gecen orneklerde ve belirsiz birim eslesmelerinde yapisal sinir korunur
+  const olculuAd = metindenFaturaCoz('1 PAROL 500 MG 20 TABLET 2 KUTU 50,00 KDV 410 10,00 100,00');
+  assert.deepEqual(
+    [
+      olculuAd.kalemler[0].urun_adi,
+      olculuAd.kalemler[0].miktar,
+      olculuAd.kalemler[0].birim,
+      olculuAd.kalemler[0].birim_fiyat,
+      olculuAd.kalemler[0].kdv_orani,
+      olculuAd.kalemler[0].kdv_tutari,
+      olculuAd.kalemler[0].tutar
+    ],
+    ['PAROL 500 MG 20 TABLET', 2, 'KUTU', 50, null, 10, 100]
+  );
+
+  const adIcindeBirim = metindenFaturaCoz('1 BEPANTHOL 2 ADET PAKET 50,00 100,00');
+  assert.deepEqual(
+    [adIcindeBirim.kalemler[0].urun_adi, adIcindeBirim.kalemler[0].birim_fiyat, adIcindeBirim.kalemler[0].tutar],
+    ['BEPANTHOL 2 ADET PAKET', 50, 100]
+  );
+
+  const belirsizBirim = metindenFaturaCoz('1 DENEME URUN 2 ADET 3 KUTU 50,00 KDV 410 10,00 100,00');
+  assert.equal(belirsizBirim.kalemler.length, 1);
+  assert.match(belirsizBirim.kalemler[0].urun_adi, /2 ADET 3 KUTU/);
+  assert.equal(belirsizBirim.kalemler[0].kdv_orani, null);
+});
+
 test('yerel OCR metin cozumleyici: ayni satirdaki fatura ve vade tarihlerini iki sirada da ayri ayristirir', () => {
   const sentetikFatura = (tarihSatiri) => [
     'ANADOLU ECZA DEPOSU TIC. A.S.',
