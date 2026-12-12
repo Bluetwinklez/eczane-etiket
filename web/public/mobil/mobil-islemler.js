@@ -1132,9 +1132,10 @@ window.EczamEklenti = (M) => {
       pdfKutuphanesi = await import(new URL('/pdf/pdf.min.mjs', location.href).href);
       pdfKutuphanesi.GlobalWorkerOptions.workerSrc = new URL('/pdf/pdf.worker.min.mjs', location.href).href;
     }
-    const belge = await pdfKutuphanesi.getDocument({ data: new Uint8Array(await dosya.arrayBuffer()), isEvalSupported: false }).promise;
+    const yukleme = pdfKutuphanesi.getDocument({ data: new Uint8Array(await dosya.arrayBuffer()), isEvalSupported: false });
     const sayfalar = [];
     try {
+      const belge = await yukleme.promise;
       for (let n = 1; n <= Math.min(belge.numPages, enFazla); n++) {
         const sayfa = await belge.getPage(n);
         const ham = sayfa.getViewport({ scale: 1 });
@@ -1150,7 +1151,7 @@ window.EczamEklenti = (M) => {
       }
       return { sayfalar, toplam: belge.numPages };
     } finally {
-      belge.destroy();
+      await yukleme.destroy().catch(() => {});
     }
   }
 
@@ -1436,11 +1437,14 @@ window.EczamEklenti = (M) => {
         if (!gecerliTaslak()) return;
         taslak.sayfalar.push(...r.sayfalar);
         if (r.toplam > r.sayfalar.length) toast(`PDF'in ilk ${r.sayfalar.length} sayfası eklendi (en fazla 6 sayfa)`);
-      } catch {
-        toast('PDF açılamadı');
+      } catch (hata) {
+        if (gecerliTaslak() && e.target.isConnected) {
+          toast(hata.name === 'PasswordException' ? 'PDF parola korumalı. Parolasız bir kopya seçin.' : 'PDF açılamadı');
+        }
+      } finally {
+        sayfaEkleniyor = false;
+        if (gecerliTaslak() && e.target.isConnected) sayfalarCiz();
       }
-      sayfaEkleniyor = false;
-      sayfalarCiz();
     });
     function gonderimCiz() {
       if (!gecerliTaslak()) return;

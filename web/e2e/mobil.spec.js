@@ -308,6 +308,30 @@ test('iPhone görünümünde PDF fatura eklenir; listede küçük resim, dokunun
   expect(hatalar).toEqual([]);
 });
 
+test('parola korumalı PDF açık bir uyarı verir ve çekilmiş fatura sayfasını korur', async ({ page, eczam }) => {
+  const PDFDocument = require('pdfkit');
+  const pdf = await new Promise((coz) => {
+    const belge = new PDFDocument({ userPassword: 'sentetik-test' });
+    const parcalar = [];
+    belge.on('data', (parca) => parcalar.push(parca));
+    belge.on('end', () => coz(Buffer.concat(parcalar)));
+    belge.text('Sentetik deneme faturası');
+    belge.end();
+  });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const png = await page.evaluate(() => globalThis.document.createElement('canvas').toDataURL('image/png').split(',')[1]);
+  await page.locator('#ft-galeri').setInputFiles({ name: 'acik.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  const sayfalar = page.locator('#ft-sayfalar img');
+  await expect(sayfalar).toHaveCount(1);
+  const onceki = await sayfalar.first().getAttribute('src');
+  await page.locator('#ft-pdf').setInputFiles({ name: 'parolali.pdf', mimeType: 'application/pdf', buffer: pdf });
+  await expect(page.getByText('PDF parola korumalı. Parolasız bir kopya seçin.')).toBeVisible();
+  await expect(sayfalar).toHaveCount(1);
+  await expect(sayfalar.first()).toHaveAttribute('src', onceki);
+  await expect(page.locator('#ft-gonder')).toBeEnabled();
+});
+
 test('telefon şifresiz bağlanır: kod gösterir, bilgisayarda "İzin ver" denince açılır; demo hesabı yok', async ({ page, browser, eczam }) => {
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));
