@@ -388,10 +388,16 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 /* Fatura tara: cekilen sayfa kucuk resimleri */
 .ft-izgara { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .ft-izgara:empty { display: none; }
+.ft-sira { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ft-sira > * { min-height: 44px; }
 .ft-sayfa { position: relative; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: var(--krem, #f3efe6); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12); animation: ft-gir 0.25s ease-out; }
-.ft-sayfa img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.ft-sayfa span { position: absolute; left: 6px; bottom: 6px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 12px; font-weight: 700; border-radius: 99px; padding: 2px 8px; }
-.ft-sayfa button { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 14px; }
+.ft-sayfa img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.ft-sayfa span { position: absolute; left: 6px; bottom: 6px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 12px; font-weight: 700; border-radius: 99px; padding: 2px 8px; }
+.ft-sayfa button { position: absolute; border-radius: 50%; border: 0; background: rgba(0, 0, 0, 0.72); color: #fff; display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
+.ft-sayfa button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.ft-sayfa button:disabled { opacity: 0.5; cursor: wait; }
+.ft-sayfa .ft-sil { top: 6px; right: 6px; width: 32px; height: 32px; font-size: 14px; }
+.ft-sayfa .ft-dondur { right: 6px; bottom: 6px; min-width: 44px; min-height: 44px; width: 44px; height: 44px; font-size: 18px; }
 @keyframes ft-gir { from { opacity: 0; transform: scale(0.9); } }
 @media (prefers-reduced-motion: reduce) { .ft-sayfa { animation: none; } }
 /* Fatura listesinde kucuk resim ve tam ekran goruntuleyici (mevcut renk degiskenleri) */

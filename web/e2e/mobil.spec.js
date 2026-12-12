@@ -51,7 +51,18 @@ test('iPhone görünümünde PDF fatura eklenir; listede küçük resim, dokunun
   await page.locator('#ft-pdf').setInputFiles({ name: 'fatura.pdf', mimeType: 'application/pdf', buffer: pdf });
   await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(2, { timeout: 20000 });
   await expect(page.locator('#ft-gonder')).toContainText('2 sayfa');
+  const sayfalar = page.locator('#ft-sayfalar img');
+  const ilkSira = await sayfalar.evaluateAll((resimler) => resimler.map((resim) => resim.src));
+  expect(ilkSira[0]).not.toBe(ilkSira[1]);
+  const onceki = page.getByRole('button', { name: 'Önceye taşı' });
+  await expect(onceki).toBeDisabled();
+  await page.getByLabel('Taşınacak sayfa').selectOption('1');
+  await onceki.click();
+  await expect(sayfalar.nth(0)).toHaveAttribute('src', ilkSira[1]);
+  await expect(onceki).toBeDisabled();
+  const istek = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/faturalar');
   await page.locator('#ft-gonder').click();
+  expect((await istek).postDataJSON().sayfalar).toEqual([ilkSira[1], ilkSira[0]]);
   const satir = page.locator('#ft-son [data-fatura]').first();
   await expect(satir).toContainText('E2E-DEMO');
   await expect.poll(() => satir.locator('img.ft-kucuk').evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
@@ -121,4 +132,89 @@ test('iPhone Fatura Tara listesinde iade ve önceki faturadan bağlanan ürün r
   await expect(satir.locator('.ft-iade')).toHaveText('İade');
   await expect(satir.locator('.ft-hafiza')).toContainText('1 ürün önceki faturadan');
   await expect(satir).toContainText('−');
+});
+
+test('iPhone Fatura Tara sayfasında portre fotoğraf 90° saat yönünde döndürülür ve gönderim verisinde korunur', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const [portre1, portre2] = await page.evaluate(() => {
+    const uret = (w, h, ustKirmizi) => {
+      const c = globalThis.document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      if (ustKirmizi) {
+        ctx.fillStyle = '#ff0000';
+        ctx.fillRect(0, 0, w, 40);
+      }
+      return c.toDataURL('image/png').split(',')[1];
+    };
+    return [uret(120, 200, true), uret(100, 180, false)];
+  });
+  await page.locator('#ft-galeri').setInputFiles([
+    { name: 'portre-1.png', mimeType: 'image/png', buffer: Buffer.from(portre1, 'base64') },
+    { name: 'portre-2.png', mimeType: 'image/png', buffer: Buffer.from(portre2, 'base64') }
+  ]);
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(2);
+  const img1 = page.locator('#ft-sayfalar .ft-sayfa').nth(0).locator('img');
+  const img2 = page.locator('#ft-sayfalar .ft-sayfa').nth(1).locator('img');
+  await expect.poll(() => img1.evaluate((el) => [el.naturalWidth, el.naturalHeight])).toEqual([120, 200]);
+  await expect.poll(() => img2.evaluate((el) => [el.naturalWidth, el.naturalHeight])).toEqual([100, 180]);
+
+  const dondur1 = page.getByRole('button', { name: 'Sayfa 1 döndür' });
+  await expect(dondur1).toBeVisible();
+  const kutu = await dondur1.boundingBox();
+  expect(kutu.width).toBeGreaterThanOrEqual(44);
+  expect(kutu.height).toBeGreaterThanOrEqual(44);
+  expect(kutu.x).toBeGreaterThanOrEqual(0);
+  expect(kutu.x + kutu.width).toBeLessThanOrEqual(390);
+
+  await dondur1.click();
+  await expect.poll(() => img1.evaluate((el) => [el.naturalWidth, el.naturalHeight])).toEqual([200, 120]);
+  await expect.poll(() => img2.evaluate((el) => [el.naturalWidth, el.naturalHeight])).toEqual([100, 180]);
+
+  const istekSozu = page.waitForRequest((req) => req.url().endsWith('/api/faturalar') && req.method() === 'POST');
+  await page.locator('#ft-gonder').click();
+  const istek = await istekSozu;
+  const govde = istek.postDataJSON();
+  expect(govde.sayfalar).toHaveLength(2);
+
+  const gonderilen = await page.evaluate(async (sayfalar) => {
+    const olc = (src) =>
+      new Promise((coz, reddet) => {
+        const img = new globalThis.Image();
+        img.onload = () => {
+          const c = globalThis.document.createElement('canvas');
+          c.width = img.naturalWidth;
+          c.height = img.naturalHeight;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          const sag = [...ctx.getImageData(c.width - 15, Math.floor(c.height / 2), 1, 1).data];
+          const sol = [...ctx.getImageData(15, Math.floor(c.height / 2), 1, 1).data];
+          coz({ w: img.naturalWidth, h: img.naturalHeight, sag, sol });
+        };
+        img.onerror = () => reddet(new Error('Yüklenemedi'));
+        img.src = src;
+      });
+    return Promise.all(sayfalar.map(olc));
+  }, govde.sayfalar);
+
+  expect(gonderilen[0].w).toBe(200);
+  expect(gonderilen[0].h).toBe(120);
+  // Ustteki kirmizi serit 90 derece saat yonunde sag kenara tasinmis olmali
+  expect(gonderilen[0].sag[0]).toBeGreaterThan(180);
+  expect(gonderilen[0].sag[1]).toBeLessThan(80);
+  expect(gonderilen[0].sol[0]).toBeGreaterThan(200);
+  expect(gonderilen[0].sol[1]).toBeGreaterThan(200);
+  // Ikinci sayfa dondurulmedigi icin ozgun portre boyutunu korumali
+  expect(gonderilen[1].w).toBe(100);
+  expect(gonderilen[1].h).toBe(180);
+
+  await expect(page.locator('#ft-son')).toContainText('E2E-DEMO');
+  expect(hatalar).toEqual([]);
 });
