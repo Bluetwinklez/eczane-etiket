@@ -204,6 +204,40 @@ test('fatura yükleme oranı ve sunucu bekleme durumu gösterilir, bağlantı ha
   await expect(gonder).toBeEnabled();
 });
 
+test('mobilde fatura kalemleri ve kontrol uyarıları ayrı kartlarda incelenir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const urun = db.prepare("SELECT id, ad, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+  db.prepare('UPDATE ilaclar SET alis_fiyati = 20 WHERE id = ?').run(urun.id);
+  const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', {
+    data: { fatura_no: 'KART-E2E', tedarikci_ad: 'Deneme Depo' }
+  });
+  expect(yanit.status()).toBe(201);
+  const { id } = await yanit.json();
+  const kalemEkle = db.prepare(`INSERT INTO fatura_kalemleri
+    (fatura_id, sira, urun_adi, barkod, miktar, birim_fiyat, tutar, kdv_orani, kdv_tutari, ilac_id)
+    VALUES (?, ?, ?, ?, 1, 20, 20, 0, 0, ?)`);
+  kalemEkle.run(id, 1, urun.ad, urun.barkod, urun.id);
+  kalemEkle.run(id, 2, 'Deneme <em>ürünü</em>', null, null);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const ac = page.getByRole('button', { name: /KART-E2E kalemlerini incele/ });
+  await ac.click();
+  const pencere = page.getByRole('dialog', { name: /KART-E2E fatura kalemleri/ });
+  await expect(pencere).toBeVisible();
+  await expect(pencere.locator('.ft-kalem-kart')).toHaveCount(2);
+  await expect(pencere.getByText('Deneme <em>ürünü</em>')).toBeVisible();
+  await expect(pencere.locator('em')).toHaveCount(0);
+  await pencere.getByLabel('Yalnız kontrol gerekenler').check();
+  await expect(pencere.locator('.ft-kalem-kart:visible')).toHaveCount(1);
+  await expect(pencere.getByText('Barkod eksik veya geçersiz uzunlukta')).toBeVisible();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  expect(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(pencere).toBeHidden();
+  await expect(ac).toBeFocused();
+});
+
 test('iPhone görünümünde PDF fatura eklenir; listede küçük resim, dokununca görüntüleyici açılır', async ({ page, eczam }) => {
   const PDFDocument = require('pdfkit');
   const pdf = await new Promise((coz) => {
