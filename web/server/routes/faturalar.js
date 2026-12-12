@@ -331,6 +331,9 @@ router.post('/', express.json({ limit: '30mb' }), (req, res) => {
 // ---- Fotografi ya da XML'i olmayan fatura: bos acilir, satirlar elle girilir ----
 // Elle fatura: bos acilir; depo ekstresinden gelince ust bilgiler (tedarikci, no, tarih, toplam, tip) dolu acilir
 router.post('/elle', (req, res) => {
+  if (req.body !== undefined && (typeof req.body !== 'object' || req.body === null || Array.isArray(req.body))) {
+    return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  }
   const b = req.body || {};
   const metin = (v, sinir) => (v === undefined || v === null || v === '' ? null : typeof v === 'string' && v.trim().length <= sinir ? v.trim() : undefined);
   const ted = metin(b.tedarikci_ad, 200);
@@ -1031,7 +1034,11 @@ function faturaGuncelle(req, res, onizle) {
   // Stoga alinmis faturanin satirlari ve tutarlari degisirse mal kabul kaydiyla uyusmaz (yeniden okumadaki gibi)
   if (f.mal_kabul_id) return res.status(409).json({ error: `Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa alındı; artık düzenlenemez.` });
   if (f.durum === 'okunuyor') return res.status(409).json({ error: 'Fatura şu anda okunuyor; bitmesini bekleyin.' });
-  const b = onizle && typeof req.body === 'function' ? req.body(f) : req.body || {};
+  const hamGovde = onizle && typeof req.body === 'function' ? req.body(f) : req.body;
+  if (hamGovde !== undefined && (typeof hamGovde !== 'object' || hamGovde === null || Array.isArray(hamGovde))) {
+    return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  }
+  const b = hamGovde || {};
   // Kilitli doneme ait fatura duzeltilemez; fatura kilitli bir tarihe de tasinamaz
   if (kilitliyseReddet(res, f.tarih, typeof b.tarih === 'string' ? b.tarih : null)) return;
   const girdiHatasi = duzeltmeHatasi(b);

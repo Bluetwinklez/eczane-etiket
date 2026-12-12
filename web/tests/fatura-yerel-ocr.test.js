@@ -977,6 +977,10 @@ test('API yerel-oku: yetki, sube, bozuk girdi, koruma ve guven bayraklari', asyn
     db.prepare('UPDATE faturalar SET mal_kabul_id = 88 WHERE id = ?').run(fid);
     db.exec('PRAGMA foreign_keys = ON');
     assert.equal((await eczaci.post(`/api/faturalar/${fid}/yerel-oku`, { metin: ORNEK_METIN })).status, 409);
+
+    // Dizi govde: PUT /api/faturalar/:id ve POST /api/faturalar/elle 400 doner (500 ya da sessiz 200 olmaz)
+    assert.equal((await eczaci.post('/api/faturalar/elle', ['bozuk'])).status, 400);
+    assert.equal((await eczaci.put(`/api/faturalar/${digerFoto.data.id}`, ['bozuk'])).status, 400);
   } finally {
     await s.kapat();
   }

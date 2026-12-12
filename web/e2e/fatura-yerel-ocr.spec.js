@@ -412,3 +412,58 @@ test('aktif faturada yerel OCR hatası sonrası yeniden deneme çalışır', asy
     else process.env.ANTHROPIC_API_KEY = oncekiAnahtar;
   }
 });
+
+test('fatura kalem tablosu: Enter ile alt satira gecer ve iki satiri tek tikla birlestirir', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const parol = eczam.veritabani.prepare("SELECT barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+  const olustur = await page.request.post(eczam.base + '/api/faturalar/elle', { data: {} });
+  expect(olustur.status()).toBe(201);
+  const { id } = await olustur.json();
+  await page.request.put(`${eczam.base}/api/faturalar/${id}`, {
+    data: {
+      tedarikci_ad: 'Birleştirme Deposu',
+      fatura_no: 'BR-1',
+      tarih: '2026-12-10',
+      kdv_haric: 211.5,
+      kdv: 21.15,
+      toplam: 232.65,
+      kalemler: [
+        { urun_adi: 'PAROL 500 MG', barkod: parol.barkod, miktar: 10, mf: 1, birim_fiyat: 14.1, kdv_orani: 10, kdv_tutari: 14.1, tutar: 141 },
+        { urun_adi: 'PAROL 500 MG', barkod: parol.barkod, miktar: 5, mf: 2, birim_fiyat: 14.1, kdv_orani: 10, kdv_tutari: 7.05, tutar: 70.5 }
+      ]
+    }
+  });
+
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(2);
+
+  // Enter: formu gondermeden ayni sutunun alt satirina odaklar
+  await page.locator('#fa-kalemler tbody tr').first().locator('[data-a=miktar]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#fa-kalemler tbody tr').nth(1).locator('[data-a=miktar]')).toBeFocused();
+
+  // Son satirda Enter: yeni bos satir acar
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(3);
+  await page.locator('#fa-kalemler tbody tr').nth(2).locator('[data-sil]').click();
+  await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(2);
+
+  // Tek tikla satir birlestirme: miktar (10+5=15), MF (1+2=3), tutar (141+70.5=211.5), KDV (14.1+7.05=21.15)
+  await page.locator('#fa-kalemler tbody tr').nth(1).locator('[data-birlestir]').click();
+  await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(1);
+  const tek = page.locator('#fa-kalemler tbody tr').first();
+  await expect(tek.locator('[data-a=miktar]')).toHaveValue('15');
+  await expect(tek.locator('[data-a=mf]')).toHaveValue('3');
+  await expect(tek.locator('[data-a=tutar]')).toHaveValue('211.5');
+  await expect(tek.locator('[data-a=kdv_tutari]')).toHaveValue('21.15');
+
+  // 390 px mobilde tasma yok
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(tasma).toBeLessThanOrEqual(4);
+  expect(hatalar).toEqual([]);
+});
