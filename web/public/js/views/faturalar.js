@@ -762,7 +762,7 @@
     const guvenSinif = k.guven === 'dusuk' ? 'fa-satir-dusuk' : k.guven === 'orta' ? 'fa-satir-orta' : '';
     const altBilgi = k.ilac_id || (k.uyari_bayraklari && k.uyari_bayraklari.length);
     const partiBilgi = [k.parti_no && `Parti ${k.parti_no}`, k.skt && `SKT ${UI.tarih(k.skt)}`].filter(Boolean).join(' · ');
-    return `<tr data-kalem-id="${Number(k.id) || ''}" data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}" data-guven="${UI.esc(k.guven || 'yuksek')}" class="${guvenSinif}">${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' && altBilgi ? `<div class="fa-bag" style="margin-top:2px;white-space:nowrap">${katalogRozeti(k)}${bayrakRozetleri(k)}</div>` : ''}${a === 'urun_adi' && partiBilgi ? `<div class="form-ipucu">${UI.esc(partiBilgi)}</div>` : ''}</td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button></td></tr>`;
+    return `<tr data-kalem-id="${Number(k.id) || ''}" data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}" data-guven="${UI.esc(k.guven || 'yuksek')}" class="${guvenSinif}">${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' && altBilgi ? `<div class="fa-bag" style="margin-top:2px;white-space:nowrap">${katalogRozeti(k)}${bayrakRozetleri(k)}</div>` : ''}${a === 'urun_adi' && partiBilgi ? `<div class="form-ipucu">${UI.esc(partiBilgi)}</div>` : ''}</td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button> <button type="button" class="secondary" data-birlestir title="Üstteki satırla birleştir (miktar, MF, tutar ve KDV toplanır)">↑⊕</button></td></tr>`;
   };
 
   function fiyatOzeti(f) {
@@ -905,6 +905,16 @@
         e.preventDefault();
         e.target.dispatchEvent(new Event('change', { bubbles: true }));
         deger(e.target.closest('tr'), 'miktar').focus();
+        return;
+      }
+      // Diger kalem alanlarinda Enter: formu gondermeden alttaki gorunur satirin ayni sutununa gec (son satirda yeni satir ac)
+      if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.matches('[data-a]')) {
+        e.preventDefault();
+        const alan = e.target.dataset.a;
+        let sonraki = e.target.closest('tr').nextElementSibling;
+        while (sonraki && sonraki.hidden) sonraki = sonraki.nextElementSibling;
+        if (sonraki) deger(sonraki, alan).focus();
+        else form.querySelector('#fa-ekle').click();
       }
     });
     form.querySelector('#fa-toplam-doldur').addEventListener('click', () => {
@@ -1127,6 +1137,23 @@
     satirYardimcilari(form, govde, ozet);
     govde.addEventListener('input', ozet);
     govde.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-birlestir]')) {
+        const tr = e.target.closest('tr');
+        let ust = tr.previousElementSibling;
+        while (ust && ust.hidden) ust = ust.previousElementSibling;
+        if (!ust) return UI.toast('Birleştirilecek üst satır yok');
+        for (const a of ['miktar', 'mf', 'tutar', 'kdv_tutari']) {
+          const ustEl = deger(ust, a);
+          const altEl = deger(tr, a);
+          if (bos(ustEl) && bos(altEl)) continue;
+          const toplam = (Number(ustEl.value) || 0) + (Number(altEl.value) || 0);
+          ustEl.value = String(y2(toplam));
+          if (a === 'tutar' || a === 'kdv_tutari') ustEl.dataset.elle = '1';
+        }
+        tr.remove();
+        ozet();
+        return;
+      }
       if (e.target.closest('[data-sil]')) {
         e.target.closest('tr').remove();
         ozet();
