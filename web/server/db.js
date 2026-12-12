@@ -612,7 +612,7 @@ db.exec(`
     fatura_id INTEGER NOT NULL REFERENCES faturalar(id) ON DELETE CASCADE,
     sira INTEGER NOT NULL,
     urun_adi TEXT NOT NULL, barkod TEXT, miktar REAL, mf REAL, birim TEXT, birim_fiyat REAL,
-    iskonto_orani REAL, kdv_orani REAL, kdv_tutari REAL, tutar REAL,
+    iskonto_orani REAL, kdv_orani REAL, kdv_tutari REAL, tutar REAL, parti_no TEXT, skt TEXT,
     ilac_id INTEGER REFERENCES ilaclar(id) ON DELETE SET NULL
   );
   CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_fatura ON fatura_kalemleri (fatura_id);
@@ -631,6 +631,8 @@ sutunEkleGerekirse('faturalar', 'belge_tipi', "TEXT NOT NULL DEFAULT 'alis'");
 sutunEkleGerekirse('faturalar', 'tedarikci_hareket_id', 'INTEGER REFERENCES tedarikci_hareketleri(id) ON DELETE SET NULL');
 // Satirin kataloga nasil baglandigi: 'barkod', 'elle' ya da 'hafiza' (ayni tedarikcinin onceki faturasinda elle baglanan ad)
 sutunEkleGerekirse('fatura_kalemleri', 'ilac_kaynak', 'TEXT');
+sutunEkleGerekirse('fatura_kalemleri', 'parti_no', 'TEXT');
+sutunEkleGerekirse('fatura_kalemleri', 'skt', 'TEXT');
 // Tedarikci + urun adi (ya da katalogda olmayan barkod) -> katalogdaki urun. Eczaci bir satiri elle baglayinca ogrenilir,
 // ayni tedarikciden gelen sonraki faturalarda barkodla eslesmeyen satir kendiliginden baglanir.
 db.exec(`

@@ -128,8 +128,8 @@ function kalemleriYaz(faturaId, kalemler, baglantilar = [], tedarikci = null) {
   const ted = tedarikciAnahtari(tedarikci);
   db.prepare('DELETE FROM fatura_kalemleri WHERE fatura_id = ?').run(faturaId);
   const ekle = db.prepare(
-    `INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, mf, birim, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar, ilac_id, ilac_kaynak)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, mf, birim, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar, ilac_id, ilac_kaynak, parti_no, skt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   kalemler.forEach((k, i) => {
     let ilac = k.barkod ? barkodlaIlac.get(k.barkod) : null;
@@ -147,7 +147,7 @@ function kalemleriYaz(faturaId, kalemler, baglantilar = [], tedarikci = null) {
     }
     // Elle kurulan baglanti ogrenilir (hafizadan gelen baglanti tekrar yazilmaz: kullanim sayisi sisirilmesin)
     if (kaynak === 'elle') hafizayaYaz(ted, k, ilac.id);
-    ekle.run(faturaId, i + 1, k.urun_adi, k.barkod, k.miktar, k.mf || null, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, ilac ? ilac.id : null, kaynak);
+    ekle.run(faturaId, i + 1, k.urun_adi, k.barkod, k.miktar, k.mf || null, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, ilac ? ilac.id : null, kaynak, k.parti_no ?? null, k.skt ?? null);
   });
 }
 function basligiYaz(id, b, ek = {}) {
@@ -369,7 +369,9 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = f
     iskonto_orani: s.iskonto && s.liste_fiyati && s.adet ? Math.round((s.iskonto / (s.liste_fiyati * s.adet)) * 10000) / 100 : null,
     kdv_orani: s.kdv_orani ?? null,
     kdv_tutari: s.kdv_tutari ?? null,
-    tutar: s.tutar ?? null
+    tutar: s.tutar ?? null,
+    parti_no: s.parti_no,
+    skt: s.skt
   }));
   const veri = normalize({
     tedarikci_ad: b.tedarikci && b.tedarikci.ad,
@@ -889,7 +891,7 @@ router.get('/:id/mal-kabul-onizleme', (req, res) => {
     const n = netBirim(k);
     const adet = Math.max(0, Math.round(Number(k.miktar) || 0));
     if (adet !== Number(k.miktar)) uyarilar.push(`${k.sira}. satır (${k.urun_adi}): miktar tam sayıya yuvarlandı.`);
-    return { ad: k.urun_adi, barkod: k.barkod, adet, mf: Math.round(k.mf || 0), birim: k.birim, birim_fiyat_kdv_haric: n.haric || 0, birim_fiyat_kdv_dahil: n.dahil || 0, tutar: k.tutar, kdv_tutari: k.kdv_tutari, parti_no: null, skt: null };
+    return { ad: k.urun_adi, barkod: k.barkod, adet, mf: Math.round(k.mf || 0), birim: k.birim, birim_fiyat_kdv_haric: n.haric || 0, birim_fiyat_kdv_dahil: n.dahil || 0, tutar: k.tutar, kdv_tutari: k.kdv_tutari, parti_no: k.parti_no, skt: k.skt };
   });
   const v = onizlemeHazirla({ fatura: { no: f.fatura_no, ettn: f.ettn, tarih: f.tarih, vade: f.vade_tarihi, para: f.para_birimi, tedarikci: { ad: f.tedarikci_ad, vkn: f.tedarikci_vkn }, kdv_haric: f.kdv_haric, kdv: f.kdv, odenecek: f.toplam }, satirlar, uyarilar }, req.user.sube_id, f.id);
   // Katalog eslesmesi: faturada barkodla eslesmis satir korunur
@@ -1038,7 +1040,15 @@ function faturaGuncelle(req, res, onizle) {
     return res.status(400).json({ error: 'Kontrol listesi işaretleri geçersiz' });
   if (b.belge_tipi !== undefined && !BELGE_TIPLERI.includes(b.belge_tipi)) return res.status(400).json({ error: 'Belge tipi "alis", "iade" ya da "fiyat_farki" olmalı' });
   const eski = kalemlerGetir(f.id).map((k) => ({ ...k }));
-  const veri = normalize({ ...f, ...b, kalemler: b.kalemler !== undefined ? b.kalemler : eski });
+  const eskiKalemler = new Map(eski.map((k) => [k.id, k]));
+  const kalemler = b.kalemler?.map((k) => {
+    const onceki = eskiKalemler.get(k.id);
+    if (!onceki) return k;
+    const barkod = String(k.barkod ?? '').replace(/\D/g, '');
+    const ayniUrun = barkod === (onceki.barkod || '') && (barkod || String(k.urun_adi ?? '').trim() === onceki.urun_adi);
+    return ayniUrun ? { ...k, parti_no: k.parti_no === undefined ? onceki.parti_no : k.parti_no, skt: k.skt === undefined ? onceki.skt : k.skt } : k;
+  }) ?? eski;
+  const veri = normalize({ ...f, ...b, kalemler });
   // Elle kurulan katalog baglantilari: normalize ile ayni satirlar (adi bos satirlar atilir)
   const baglantilar = (Array.isArray(b.kalemler) ? b.kalemler : [])
     .filter((k) => k && (typeof k.urun_adi === 'string' || typeof k.urun_adi === 'number') && String(k.urun_adi).trim() !== '')

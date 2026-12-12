@@ -102,6 +102,7 @@ function faturaDugumuCoz(f) {
     const oran = sayi(yol(s, 'TaxTotal', 'TaxSubtotal', 'Percent'));
     const iskonto = cocuklar(s, 'AllowanceCharge').filter((a) => metin(yol(a, 'ChargeIndicator')) === 'false').reduce((t, a) => t + sayi(yol(a, 'Amount')), 0);
     const lot = yol(item, 'ItemInstance', 'LotIdentification');
+    const skt = metin(yol(lot, 'ExpiryDate')).slice(0, 10);
     return {
       satir: i + 1,
       ad,
@@ -117,14 +118,15 @@ function faturaDugumuCoz(f) {
       birim_fiyat_kdv_dahil: miktar ? y2((tutar + vergi) / miktar) : 0,
       mf: mfBul(s, ad),
       parti_no: metin(yol(lot, 'LotNumberID')) || null,
-      skt: (metin(yol(lot, 'ExpiryDate')) || '').slice(0, 10) || null
+      skt: gecerliGun(skt) ? skt : null
     };
   });
 
-  // Bedelsiz satir (tutari 0) ayni barkodlu ucretli satira mal fazlasi olarak eklenir
+  // Bedelsiz satır, ayrı bir parti veya SKT belirtmediyse aynı ürüne eklenir.
   const satirlar = [];
   for (const s of hamSatirlar) {
-    const ucretli = s.tutar <= 0 && s.barkod && satirlar.find((x) => x.barkod === s.barkod && x.tutar > 0);
+    const ucretli = s.tutar <= 0 && s.barkod && satirlar.find((x) =>
+      x.barkod === s.barkod && x.tutar > 0 && (!s.parti_no || x.parti_no === s.parti_no) && (!s.skt || x.skt === s.skt));
     if (ucretli) {
       ucretli.mf += s.adet;
       ucretli.birlesen_bedelsiz = (ucretli.birlesen_bedelsiz || 0) + 1;
