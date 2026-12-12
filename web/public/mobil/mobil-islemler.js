@@ -1205,7 +1205,7 @@ window.EczamEklenti = (M) => {
     const sahip = `${oturum.kullanici.id}:${oturum.kullanici.sube_id}`;
     if (faturaTaslagi?.sahip !== sahip) {
       faturaTaslaginiTemizle();
-      faturaTaslagi = { sahip, sayfalar: [], qr: null, uyarilar: new Map(), gonderiliyor: false, gonderim: null, sonGonderim: null };
+      faturaTaslagi = { sahip, sayfalar: [], qr: null, uyarilar: new Map(), gonderiliyor: false, gonderim: null, sonGonderim: null, gonderimDurumu: null };
     }
     const taslak = faturaTaslagi;
     const gecerliTaslak = () => taslak === faturaTaslagi && `${oturum.kullanici?.id}:${oturum.kullanici?.sube_id}` === sahip;
@@ -1225,8 +1225,9 @@ window.EczamEklenti = (M) => {
        <div id="ft-qr"></div>
        <div class="kamera kapali" id="ft-kamera" hidden></div>
        <label class="ft-ocr-secim"><input id="ft-yerel-ocr" type="checkbox" /> Telefonda yerel OCR ile oku</label>
-       <p id="ft-ocr-durum" class="alt-yazi" role="status" hidden></p>
        <button class="hap" id="ft-gonder" type="button" style="width:100%;margin-top:8px;background:var(--ana);color:#fff" disabled>Web panele gönder</button>
+       <p id="ft-gonderim-durum" class="alt-yazi" role="status" hidden></p>
+       <progress id="ft-gonderim-ilerleme" class="ft-gonderim-ilerleme" max="100" aria-label="Fatura yükleme ilerlemesi" hidden></progress>
        ${baslik('Son faturalar')}
        <div id="ft-son"><div class="yukleniyor">Yükleniyor…</div></div>`,
       { geri: true }
@@ -1398,10 +1399,26 @@ window.EczamEklenti = (M) => {
       sayfaEkleniyor = false;
       sayfalarCiz();
     });
+    function gonderimCiz() {
+      if (!gecerliTaslak()) return;
+      const yazi = $('#ft-gonderim-durum');
+      const cubuk = $('#ft-gonderim-ilerleme');
+      if (!yazi || !cubuk) return;
+      const durum = taslak.gonderimDurumu;
+      yazi.hidden = !durum;
+      if (yazi.textContent !== (durum?.metin || '')) yazi.textContent = durum?.metin || '';
+      cubuk.hidden = !durum?.yukleme;
+      if (Number.isFinite(durum?.yuzde)) cubuk.value = durum.yuzde;
+      else cubuk.removeAttribute('value');
+    }
+    function gonderimDurumu(metin, yukleme = false, yuzde = null) {
+      if (!gecerliTaslak()) return;
+      taslak.gonderimDurumu = metin ? { metin, yukleme, yuzde } : null;
+      gonderimCiz();
+    }
     $('#ft-gonder').addEventListener('click', async (e) => {
       if (!gecerliTaslak() || taslak.gonderiliyor || sayfaEkleniyor || dondurmeSayisi || !taslak.sayfalar.length) return;
       const b = e.currentTarget;
-      const durum = $('#ft-ocr-durum');
       const yerel = $('#ft-yerel-ocr').checked;
       let gonderildi = false;
       taslak.gonderiliyor = true;
@@ -1415,10 +1432,7 @@ window.EczamEklenti = (M) => {
         if (!ayniIcerik) {
           const govde = { sayfalar: [...taslak.sayfalar], qr: taslak.qr };
           if (yerel) {
-            govde.ocr_metin = await window.FaturaOCR.oku(govde.sayfalar, (metin) => {
-              durum.hidden = false;
-              durum.textContent = metin;
-            });
+            govde.ocr_metin = await window.FaturaOCR.oku(govde.sayfalar, (metin) => gonderimDurumu(metin));
             if (!govde.ocr_metin) throw new Error('Fotoğraflardan metin okunamadı. Sayfaları kontrol edin veya yerel okumayı kapatın.');
             govde.okuma = 'yerel';
           }
@@ -1429,16 +1443,14 @@ window.EczamEklenti = (M) => {
         if (!gecerliTaslak() || !b.isConnected) return;
         taslak.sonGonderim = gonderim;
         b.textContent = 'Gönderiliyor…';
-        durum.hidden = true;
-        // Buyuk govde: genel 15 sn sinirli api() yerine uzun zaman asimli istek
+        gonderimDurumu('Fatura sayfaları yükleniyor…', true);
         const kontrol = new AbortController();
         taslak.gonderim = kontrol;
-        const zaman = setTimeout(() => kontrol.abort(), 90000);
-        const res = await fetch('/api/faturalar', {
-          method: 'POST', credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': gonderim.anahtar },
-          body: JSON.stringify(gonderim.govde), signal: kontrol.signal
-        }).finally(() => clearTimeout(zaman));
+        const res = await window.FaturaGonderim.gonder(gonderim.govde, gonderim.anahtar, {
+          signal: kontrol.signal,
+          ilerleme: (yuzde) => gonderimDurumu('Fatura sayfaları yükleniyor…', true, yuzde),
+          yuklendi: () => gonderimDurumu('Sunucu yanıtı bekleniyor…')
+        });
         if (!gecerliTaslak()) return;
         if (res.status === 401) {
           M.oturumuKapat();
@@ -1466,7 +1478,7 @@ window.EczamEklenti = (M) => {
       } finally {
         taslak.gonderim = null;
         taslak.gonderiliyor = false;
-        durum.hidden = true;
+        gonderimDurumu(null);
         if (gecerliTaslak()) {
           if (gonderildi || !b.isConnected) {
             if ($('#ft-gonder')) faturaTaraEkrani();
@@ -1477,6 +1489,7 @@ window.EczamEklenti = (M) => {
       }
     });
     sayfalarCiz();
+    gonderimCiz();
 
     const sonCiz = async () => {
       const kutu = $('#ft-son');

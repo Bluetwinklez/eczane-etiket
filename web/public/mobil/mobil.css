@@ -391,6 +391,7 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 .ft-sira { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .ft-sira > * { min-height: 44px; }
 .ft-ocr-secim { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.ft-gonderim-ilerleme { width: 100%; accent-color: var(--ana); }
 .ft-kalite { background: var(--sari); color: var(--metin); border-radius: 12px; margin-top: 10px; padding: 10px 12px; }
 .ft-kalite ul { margin: 0; padding-inline-start: 18px; }
 .ft-kalite p { margin: 4px 0 0; font-size: 0.875rem; }
