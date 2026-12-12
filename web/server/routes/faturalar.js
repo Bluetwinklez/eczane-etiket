@@ -1,6 +1,7 @@
 // Fatura arsivi (yalnizca eczaci/yonetici): telefonla taranan faturalar ve e-fatura XML'leri.
 // Fotograflar yapay zeka bagliysa arka planda okunur; sonuc tabloya yazilir ve web panelinde duzeltilebilir.
 const express = require('express');
+const { createHash } = require('node:crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -174,7 +175,7 @@ function yerelOcrYaz(id, sonuc) {
   }
 }
 
-function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin }) {
+function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, islem }) {
   const qrBasligi = qr ? normalize({ kalemler: [] }, qr).baslik : null;
   const sonuc = !yz && ocrMetin ? metindenFaturaCoz(ocrMetin, qr) : null;
   const yerelSonuc = yerelOcrAnlamliMi(sonuc) ? sonuc : null;
@@ -182,6 +183,14 @@ function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin }) {
   let olusanKlasor;
   db.exec('BEGIN IMMEDIATE');
   try {
+    if (islem) {
+      const onceki = db.prepare('SELECT ozet, yanit FROM mobil_istekler WHERE kullanici_id = ? AND anahtar = ?').get(kullanici.id, islem.anahtar);
+      if (onceki) {
+        const cevap = onceki.ozet === islem.ozet ? { fatura: JSON.parse(onceki.yanit), tekrar: true } : { anahtarCakisiyor: true };
+        db.exec('COMMIT');
+        return cevap;
+      }
+    }
     if (ettnCakisiyorMu(kullanici.sube_id, ettn)) {
       db.exec('COMMIT');
       return null;
@@ -203,8 +212,13 @@ function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin }) {
     fs.mkdirSync(k);
     olusanKlasor = k;
     resimler.forEach((r, i) => fs.writeFileSync(path.join(k, `${i + 1}.${r.uzanti}`), r.veri));
+    const fatura = { id, durum, qr: Boolean(qr), ...(yerelSonuc ? { okuyan: 'yerel-ocr' } : {}) };
+    if (islem) {
+      db.prepare('INSERT INTO mobil_istekler (kullanici_id, anahtar, ozet, durum, yanit) VALUES (?, ?, ?, 201, ?)')
+        .run(kullanici.id, islem.anahtar, islem.ozet, JSON.stringify(fatura));
+    }
     db.exec('COMMIT');
-    return { id, durum, qr: Boolean(qr), ...(yerelSonuc ? { okuyan: 'yerel-ocr' } : {}) };
+    return { fatura };
   } catch (err) {
     db.exec('ROLLBACK');
     if (olusanKlasor) fs.rmSync(olusanKlasor, { recursive: true, force: true });
@@ -250,6 +264,10 @@ async function okut(app, id) {
 
 // ---- Telefondan taranan fatura: { sayfalar: ["data:image/jpeg;base64,...", ...], qr: "..." } ----
 router.post('/', express.json({ limit: '30mb' }), (req, res) => {
+  const anahtar = req.get('Idempotency-Key');
+  if (anahtar !== undefined && !/^[a-zA-Z0-9._-]{1,128}$/.test(anahtar)) {
+    return res.status(400).json({ error: 'Geçersiz işlem kimliği' });
+  }
   const ham = Array.isArray(req.body && req.body.sayfalar) ? req.body.sayfalar : [];
   if (!ham.length) return res.status(400).json({ error: 'En az bir sayfa fotoğrafı gönderin' });
   if (ham.length > EN_FAZLA_SAYFA) return res.status(400).json({ error: `En fazla ${EN_FAZLA_SAYFA} sayfa gönderilebilir` });
@@ -272,10 +290,20 @@ router.post('/', express.json({ limit: '30mb' }), (req, res) => {
   const qrMetin = typeof req.body.qr === 'string' ? req.body.qr.slice(0, 4000) : null;
   const qr = qrCoz(qrMetin);
   const yz = !yerelOkuma && asistanEtkinMi();
-  const fatura = fotoFaturaKaydet({ kullanici: req.user, resimler, qr, qrMetin, yz, ocrMetin });
-  if (!fatura) return res.status(409).json({ error: 'Bu ETTN ile aynı şubede kayıtlı bir fatura var.', mukerrer: true });
-  if (yz) setImmediate(() => okut(req.app, fatura.id));
-  res.status(201).json(fatura);
+  let islem = null;
+  if (anahtar) {
+    const gorselOzetleri = resimler.map((sayfa) => createHash('sha256').update(sayfa.veri).digest('hex'));
+    const ozet = createHash('sha256')
+      .update(JSON.stringify([req.user.sube_id, gorselOzetleri, qrMetin, ocrMetin, yerelOkuma]))
+      .digest('hex');
+    islem = { anahtar: `fatura:${anahtar}`, ozet };
+  }
+  const kayit = fotoFaturaKaydet({ kullanici: req.user, resimler, qr, qrMetin, yz, ocrMetin, islem });
+  if (!kayit) return res.status(409).json({ error: 'Bu ETTN ile aynı şubede kayıtlı bir fatura var.', mukerrer: true });
+  if (kayit.anahtarCakisiyor) return res.status(409).json({ error: 'İşlem kimliği farklı bir kayıt için kullanılmış' });
+  if (kayit.tekrar) res.set('Idempotency-Replayed', 'true');
+  else if (yz) setImmediate(() => okut(req.app, kayit.fatura.id));
+  res.status(201).json(kayit.fatura);
 });
 
 // ---- Fotografi ya da XML'i olmayan fatura: bos acilir, satirlar elle girilir ----

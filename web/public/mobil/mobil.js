@@ -714,14 +714,21 @@
       <div class="alt"><span class="fiyat">${tl(u.satis_fiyati)}</span><span class="stok">${u.stok} adet</span></div>
     </button>`;
   async function ozetEkrani() {
+    const kisi = oturum.kullanici;
+    if (!kisi) return;
     cerceve('Eczane Özeti', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { selam: true });
+    const yukleme = uyg.querySelector('main');
+    const guncel = () => oturum.kullanici === kisi && yukleme.isConnected;
     let d;
     try {
       d = await get('/api/mobil/ozet?donem=' + donem, { onbellek: true });
     } catch (e) {
-      return cerceve('Eczane Özeti', 'ozet', hataKutusu(e), { selam: true });
+      if (guncel()) cerceve('Eczane Özeti', 'ozet', hataKutusu(e), { selam: true });
+      return;
     }
+    if (!guncel()) return;
     const hedef = await get('/api/hedefler/aktif', { onbellek: true }).catch(() => null);
+    if (!guncel()) return;
     const populer = Array.isArray(d.populer) ? d.populer : [];
     cerceve(
       'Eczane Özeti',
@@ -761,7 +768,7 @@
         <span class="yuvarlak" style="width:38px;height:38px;background:#17191e;color:#fff">${svg('ai')}</span>
       </a>
       <div class="bolum"><h3>Hızlı işlemler</h3></div>
-      <nav class="islem-izgara" aria-label="Hızlı işlemler">${HIZLI_ISLEMLER.filter((x) => !x.yetkili || ['admin', 'eczaci'].includes(oturum.kullanici.rol))
+      <nav class="islem-izgara" aria-label="Hızlı işlemler">${HIZLI_ISLEMLER.filter((x) => !x.yetkili || ['admin', 'eczaci'].includes(kisi.rol))
         .map((x) => `<a class="islem" href="#/${x.k}"><span class="islem-ikon ${x.renk}">${svg(x.ikon)}</span><span class="islem-ad">${x.ad}</span></a>`)
         .join('')}</nav>
       <div class="bolum"><h3>Popüler ürünler</h3><a href="#/urunler">Tümünü gör</a></div>

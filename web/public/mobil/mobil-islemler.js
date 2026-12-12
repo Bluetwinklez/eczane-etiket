@@ -1046,6 +1046,7 @@ window.EczamEklenti = (M) => {
     if (onceki) {
       onceki.sayfalar = [];
       onceki.qr = null;
+      onceki.sonGonderim = null;
       onceki.gonderim?.abort();
     }
   }
@@ -1184,7 +1185,7 @@ window.EczamEklenti = (M) => {
     const sahip = `${oturum.kullanici.id}:${oturum.kullanici.sube_id}`;
     if (faturaTaslagi?.sahip !== sahip) {
       faturaTaslaginiTemizle();
-      faturaTaslagi = { sahip, sayfalar: [], qr: null, gonderiliyor: false, gonderim: null };
+      faturaTaslagi = { sahip, sayfalar: [], qr: null, gonderiliyor: false, gonderim: null, sonGonderim: null };
     }
     const taslak = faturaTaslagi;
     const gecerliTaslak = () => taslak === faturaTaslagi && `${oturum.kullanici?.id}:${oturum.kullanici?.sube_id}` === sahip;
@@ -1368,39 +1369,56 @@ window.EczamEklenti = (M) => {
       if (!gecerliTaslak() || taslak.gonderiliyor || sayfaEkleniyor || dondurmeSayisi || !taslak.sayfalar.length) return;
       const b = e.currentTarget;
       const durum = $('#ft-ocr-durum');
-      const govde = { sayfalar: [...taslak.sayfalar], qr: taslak.qr };
       const yerel = $('#ft-yerel-ocr').checked;
       let gonderildi = false;
       taslak.gonderiliyor = true;
       sayfalarCiz();
       try {
-        if (yerel) {
-          govde.ocr_metin = await window.FaturaOCR.oku(govde.sayfalar, (metin) => {
-            durum.hidden = false;
-            durum.textContent = metin;
-          });
-          if (!govde.ocr_metin) throw new Error('Fotoğraflardan metin okunamadı. Sayfaları kontrol edin veya yerel okumayı kapatın.');
-          govde.okuma = 'yerel';
+        const onceki = taslak.sonGonderim;
+        const ayniIcerik = onceki && onceki.yerel === yerel && onceki.govde.qr === taslak.qr
+          && onceki.govde.sayfalar.length === taslak.sayfalar.length
+          && onceki.govde.sayfalar.every((sayfa, i) => sayfa === taslak.sayfalar[i]);
+        let gonderim = onceki;
+        if (!ayniIcerik) {
+          const govde = { sayfalar: [...taslak.sayfalar], qr: taslak.qr };
+          if (yerel) {
+            govde.ocr_metin = await window.FaturaOCR.oku(govde.sayfalar, (metin) => {
+              durum.hidden = false;
+              durum.textContent = metin;
+            });
+            if (!govde.ocr_metin) throw new Error('Fotoğraflardan metin okunamadı. Sayfaları kontrol edin veya yerel okumayı kapatın.');
+            govde.okuma = 'yerel';
+          }
+          const baytlar = crypto.getRandomValues(new Uint8Array(16));
+          const anahtar = Array.from(baytlar, (bayt) => bayt.toString(16).padStart(2, '0')).join('');
+          gonderim = { govde, anahtar, yerel };
         }
         if (!gecerliTaslak() || !b.isConnected) return;
+        taslak.sonGonderim = gonderim;
         b.textContent = 'Gönderiliyor…';
         durum.hidden = true;
         // Buyuk govde: genel 15 sn sinirli api() yerine uzun zaman asimli istek
         const kontrol = new AbortController();
         taslak.gonderim = kontrol;
         const zaman = setTimeout(() => kontrol.abort(), 90000);
-        const res = await fetch('/api/faturalar', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(govde), signal: kontrol.signal }).finally(() => clearTimeout(zaman));
+        const res = await fetch('/api/faturalar', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': gonderim.anahtar },
+          body: JSON.stringify(gonderim.govde), signal: kontrol.signal
+        }).finally(() => clearTimeout(zaman));
         if (!gecerliTaslak()) return;
         if (res.status === 401) {
           M.oturumuKapat();
           location.hash = '#/giris';
           return;
         }
-        const d = await res.json().catch(() => ({}));
+        const d = await res.json().catch(() => null);
         if (!gecerliTaslak()) return;
-        if (!res.ok) throw new Error(d.error || 'Gönderilemedi');
+        if (!res.ok) throw new Error(d?.error || 'Gönderilemedi');
+        if (!Number.isInteger(d?.id) || d.id < 1) throw new Error('Gönderim doğrulanamadı. Aynı taslakla tekrar deneyin.');
         taslak.sayfalar = [];
         taslak.qr = null;
+        taslak.sonGonderim = null;
         gonderildi = true;
         if (d.okuyan === 'yerel-ocr') {
           toast('Gönderildi; yerel OCR ile okunan kalemleri web panelinde kontrol edin');
