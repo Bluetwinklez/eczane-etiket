@@ -50,3 +50,17 @@ test('siparisten mal kabul siparisi kapatir ve stok bir kez eklenir', async () =
   assert.equal((await admin.get('/api/ilaclar/3')).data.stok, once + 5);
   assert.equal((await admin.post('/api/mal-kabul', { siparis_id: s.id, kalemler: [{ ilac_id: 3, adet: 1, alis_fiyati: 60 }] })).status, 400);
 });
+
+test('mal kabul ve satis-fiyatlari: bozuk veya dizi govdeler 400 doner (500 olmaz)', async () => {
+  assert.equal((await admin.post('/api/mal-kabul', ['bozuk'])).status, 400);
+  assert.equal((await admin.post('/api/mal-kabul', { tedarikci_id: { a: 1 }, kalemler: [{ ilac_id: 1, adet: 1, alis_fiyati: 10 }] })).status, 400);
+  assert.equal((await admin.post('/api/mal-kabul', { siparis_id: { a: 1 }, kalemler: [{ ilac_id: 1, adet: 1, alis_fiyati: 10 }] })).status, 400);
+  assert.equal((await admin.post('/api/mal-kabul', { fiyat_farki_notu: { a: 1 }, kalemler: [{ ilac_id: 1, adet: 1, alis_fiyati: 10 }] })).status, 400);
+  assert.equal((await admin.post('/api/mal-kabul', { kalemler: [[]] })).status, 400);
+  assert.equal((await admin.post('/api/mal-kabul', { kalemler: [{ ilac_id: 'abc', adet: 1, alis_fiyati: 10 }] })).status, 400);
+
+  assert.equal((await admin.post('/api/mal-kabul/satis-fiyatlari', ['bozuk'])).status, 400);
+  assert.equal((await admin.post('/api/mal-kabul/satis-fiyatlari', { fiyatlar: [[]] })).status, 400);
+  assert.equal((await admin.post('/api/mal-kabul/satis-fiyatlari', { fiyatlar: [{ ilac_id: 'abc', satis_fiyati: 50 }] })).status, 400);
+  assert.equal((await admin.post('/api/mal-kabul/satis-fiyatlari', { fiyatlar: [{ ilac_id: 1, satis_fiyati: 1e12 }] })).status, 400);
+});
