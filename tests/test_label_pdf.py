@@ -42,6 +42,36 @@ def test_build_label_pdf_a4_grid_template():
         assert os.path.getsize(output_path) > 0
 
 
+def test_a4_schedule_keeps_long_patient_and_pharmacy_names_inside_margins(tmp_path, monkeypatch):
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.pdfgen.canvas import Canvas
+    from eczane_etiket.label_pdf import build_patient_schedule_pdf
+
+    draws = {}
+    draw_left = Canvas.drawString
+    draw_center = Canvas.drawCentredString
+
+    def track_left(canvas, x, y, text, *args, **kwargs):
+        if text.startswith("HASTA:"):
+            draws["patient"] = x + canvas.stringWidth(text, canvas._fontname, canvas._fontsize)
+        return draw_left(canvas, x, y, text, *args, **kwargs)
+
+    def track_center(canvas, x, y, text, *args, **kwargs):
+        if "HASTA İLAÇ KULLANIM ÇİZELGESİ" in text:
+            draws["title"] = x + canvas.stringWidth(text, canvas._fontname, canvas._fontsize) / 2
+        return draw_center(canvas, x, y, text, *args, **kwargs)
+
+    monkeypatch.setattr(Canvas, "drawString", track_left)
+    monkeypatch.setattr(Canvas, "drawCentredString", track_center)
+    build_patient_schedule_pdf(
+        "Örnek Hasta " * 40, "Örnek Eczane " * 40, "000 000 00 00",
+        [LabelEntry(drug_name="Deneme")], tmp_path / "cizelge.pdf",
+    )
+    assert draws.keys() == {"patient", "title"}
+    assert max(draws.values()) <= A4[0] - 15 * mm
+
+
 def test_build_label_pdf_without_optional_fields():
     entry = LabelEntry(drug_name="BASIT İLAÇ", instructions="Günde 1x1")
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -315,6 +345,64 @@ def test_sayisiz_talimat_doz_cizelgesine_uydurma_doz_yazmaz():
 
     assert parse_dose_grid("Gerektiğinde sürünüz") == {"sabah": "-", "öğle": "-", "akşam": "-", "gece": "-"}
     assert parse_dose_grid("1 tablet")["sabah"] == "1"
+
+
+def test_build_patient_schedule_pdf_multipage_repeats_headers_and_renders_all_rows(monkeypatch, tmp_path):
+    from reportlab.pdfgen import canvas as rl_canvas
+
+    from eczane_etiket.label_pdf import build_patient_schedule_pdf
+
+    pages = [[]]
+    orig_draw_string = rl_canvas.Canvas.drawString
+    orig_draw_centred = rl_canvas.Canvas.drawCentredString
+    orig_show_page = rl_canvas.Canvas.showPage
+
+    def capture_draw_string(self, x, y, text, *args, **kwargs):
+        pages[-1].append(str(text))
+        return orig_draw_string(self, x, y, text, *args, **kwargs)
+
+    def capture_draw_centred(self, x, y, text, *args, **kwargs):
+        pages[-1].append(str(text))
+        return orig_draw_centred(self, x, y, text, *args, **kwargs)
+
+    def capture_show_page(self, *args, **kwargs):
+        pages.append([])
+        return orig_show_page(self, *args, **kwargs)
+
+    monkeypatch.setattr(rl_canvas.Canvas, "drawString", capture_draw_string)
+    monkeypatch.setattr(rl_canvas.Canvas, "drawCentredString", capture_draw_centred)
+    monkeypatch.setattr(rl_canvas.Canvas, "showPage", capture_show_page)
+
+    entries = [
+        LabelEntry(
+            drug_name=f"TEST İLAÇ {i:02d}",
+            instructions="Sabah akşam 1 tablet",
+            kullanim_amaci_tani=f"Tanı {i:02d}",
+            dose_grid={"sabah": "1", "öğle": "-", "akşam": "1", "gece": "-"},
+        )
+        for i in range(1, 36)
+    ]
+    output_path = tmp_path / "cizelge_cok_sayfa.pdf"
+
+    build_patient_schedule_pdf(
+        patient_name="Ayşe Yılmaz",
+        pharmacy_name=SAMPLE_PROFILE["name"],
+        phone=SAMPLE_PROFILE["phone"],
+        entries=entries,
+        output_path=str(output_path),
+    )
+
+    assert output_path.exists() and output_path.stat().st_size > 0
+    rendered_pages = [page for page in pages if page]
+    assert len(rendered_pages) >= 2
+
+    for page in rendered_pages:
+        if any(text.startswith("TEST İLAÇ ") for text in page):
+            assert {"SABAH", "ÖĞLE", "AKŞAM", "GECE"} <= set(page)
+
+    all_texts = [text for page in rendered_pages for text in page]
+    for entry in entries:
+        assert all_texts.count(entry.drug_name) == 1
 
 
 def test_pdf_ve_logo_kitapliklari_kullanilana_kadar_yuklenmez():

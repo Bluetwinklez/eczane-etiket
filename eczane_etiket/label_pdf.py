@@ -737,12 +737,15 @@ def build_patient_schedule_pdf(
 
     c.setFillColorRGB(*WHITE)
     c.setFont(FONT_BOLD, 13)
-    header_title = f"{tr_upper(pharmacy_name)} — HASTA İLAÇ KULLANIM ÇİZELGESİ"
+    title_suffix = " — HASTA İLAÇ KULLANIM ÇİZELGESİ"
+    pharmacy_width = usable_w - 8 * mm - c.stringWidth(title_suffix, FONT_BOLD, 13)
+    header_title = _fit_text(c, tr_upper(pharmacy_name), FONT_BOLD, 13, pharmacy_width) + title_suffix
     c.drawCentredString(margin + usable_w / 2.0, cursor_y - 10 * mm, header_title)
     cursor_y -= (banner_h + 2 * mm)
 
     # 2. Üst Bilgi Kartı (Hasta Adı, Tarih, İletişim)
-    info_card_h = 13 * mm
+    info_card_h = 17 * mm
+    info_width = usable_w - 8 * mm
     c.setFillColorRGB(0.93, 0.96, 1.0)  # açık mavi
     c.setStrokeColorRGB(0.60, 0.78, 0.98)
     c.rect(margin, cursor_y - info_card_h, usable_w, info_card_h, fill=1, stroke=1)
@@ -750,14 +753,16 @@ def build_patient_schedule_pdf(
     c.setFillColorRGB(0.08, 0.20, 0.40)
     c.setFont(FONT_BOLD, 10)
     display_patient = tr_upper(patient_name.strip()) if patient_name else "SAYIN HASTAMIZ"
-    c.drawString(margin + 4 * mm, cursor_y - 5.5 * mm, f"HASTA: {display_patient}")
+    patient_line = _fit_text(c, f"HASTA: {display_patient}", FONT_BOLD, 10, info_width)
+    c.drawString(margin + 4 * mm, cursor_y - 5.5 * mm, patient_line)
 
     c.setFont(FONT_REGULAR, 8.5)
     date_str = _dt.datetime.now().strftime("%d.%m.%Y")
-    c.drawString(margin + 4 * mm, cursor_y - 10 * mm, f"Tarih: {date_str}   |   İletişim: {phone or 'Belirtilmedi'}")
+    contact_line = f"Tarih: {date_str}   |   İletişim: {phone or 'Belirtilmedi'}"
+    c.drawString(margin + 4 * mm, cursor_y - 10 * mm, _fit_text(c, contact_line, FONT_REGULAR, 8.5, info_width))
 
     sub_note = "Bu çizelge ilaçlarınızı doğru zamanda ve dozda kullanmanızı kolaylaştırmak için hazırlanmıştır."
-    c.drawRightString(margin + usable_w - 4 * mm, cursor_y - 8 * mm, sub_note)
+    c.drawString(margin + 4 * mm, cursor_y - 14 * mm, sub_note)
     cursor_y -= (info_card_h + 4 * mm)
 
     # 3. İlaç Çizelge Tablosu
@@ -766,26 +771,29 @@ def build_patient_schedule_pdf(
 
     # Tablo Başlığı
     th_h = 7.5 * mm
-    c.setFillColorRGB(0.15, 0.23, 0.38)
-    c.rect(margin, cursor_y - th_h, usable_w, th_h, fill=1, stroke=0)
 
-    cur_x = margin
-    c.setFillColorRGB(*WHITE)
-    c.setFont(FONT_BOLD, 7.5)
-    for i, (col_w, h_text) in enumerate(zip(col_widths, headers)):
-        if 1 <= i <= 4:
-            c.drawCentredString(cur_x + col_w / 2.0, cursor_y - 5 * mm, h_text)
-        else:
-            c.drawString(cur_x + 2 * mm, cursor_y - 5 * mm, h_text)
-        cur_x += col_w
-    cursor_y -= th_h
+    def draw_table_header(top: float) -> float:
+        c.setFillColorRGB(0.15, 0.23, 0.38)
+        c.rect(margin, top - th_h, usable_w, th_h, fill=1, stroke=0)
+        cur_x = margin
+        c.setFillColorRGB(*WHITE)
+        c.setFont(FONT_BOLD, 7.5)
+        for i, (col_w, h_text) in enumerate(zip(col_widths, headers)):
+            if 1 <= i <= 4:
+                c.drawCentredString(cur_x + col_w / 2.0, top - 5 * mm, h_text)
+            else:
+                c.drawString(cur_x + 2 * mm, top - 5 * mm, h_text)
+            cur_x += col_w
+        return top - th_h
+
+    cursor_y = draw_table_header(cursor_y)
 
     # Tablo Satırları
     row_h = 13.5 * mm
     for idx, entry in enumerate(entries):
         if cursor_y - row_h < margin + 35 * mm:
             c.showPage()
-            cursor_y = page_h - margin
+            cursor_y = draw_table_header(page_h - margin)
 
         bg_color = (0.98, 0.98, 0.99) if idx % 2 == 1 else (1.0, 1.0, 1.0)
         c.setFillColorRGB(*bg_color)
@@ -885,7 +893,8 @@ def build_patient_schedule_pdf(
     # 5. Eczacı Vurgusu ve İyi Dilekler
     c.setFont(FONT_BOLD, 9)
     c.setFillColorRGB(*BANNER_COLOR)
-    c.drawCentredString(margin + usable_w / 2.0, cursor_y - 2 * mm, f"★ {pharmacy_name} • Sağlıklı ve Mutlu Günler Dileriz ★")
+    wish = f"★ {pharmacy_name} • Sağlıklı ve Mutlu Günler Dileriz ★"
+    c.drawCentredString(margin + usable_w / 2.0, cursor_y - 2 * mm, _fit_text(c, wish, FONT_BOLD, 9, info_width))
 
     c.save()
     return output_path
