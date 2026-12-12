@@ -4,9 +4,48 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { db } = require('../server/db');
 const { faturaCoz, xmlAgac } = require('../server/eFatura');
 
 const XML = fs.readFileSync(path.join(__dirname, 'ornekler', 'e-fatura-ornek.xml'), 'utf8');
+const UYGULAMA_YANITI_XML = '<?xml version="1.0" encoding="UTF-8"?><ApplicationResponse xmlns="urn:oasis:names:specification:ubl:schema:xsd:ApplicationResponse-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"><cbc:ID>YANIT2026000001</cbc:ID></ApplicationResponse>';
+
+const zipOlustur = (dosyalar) => {
+  const yereller = [];
+  const dizinler = [];
+  let konum = 0;
+  for (const [dosyaAdi, icerik] of dosyalar) {
+    const ad = Buffer.from(dosyaAdi);
+    const veri = Buffer.isBuffer(icerik) ? icerik : Buffer.from(icerik);
+    const crc = zlib.crc32 ? zlib.crc32(veri) >>> 0 : 0;
+    const yerel = Buffer.alloc(30);
+    yerel.writeUInt32LE(0x04034b50, 0);
+    yerel.writeUInt32LE(crc, 14);
+    yerel.writeUInt32LE(veri.length, 18);
+    yerel.writeUInt32LE(veri.length, 22);
+    yerel.writeUInt16LE(ad.length, 26);
+    yereller.push(yerel, ad, veri);
+
+    const dizin = Buffer.alloc(46);
+    dizin.writeUInt32LE(0x02014b50, 0);
+    dizin.writeUInt32LE(crc, 16);
+    dizin.writeUInt32LE(veri.length, 20);
+    dizin.writeUInt32LE(veri.length, 24);
+    dizin.writeUInt16LE(ad.length, 28);
+    dizin.writeUInt32LE(konum, 42);
+    dizinler.push(dizin, ad);
+
+    konum += 30 + ad.length + veri.length;
+  }
+  const dizinBuf = Buffer.concat(dizinler);
+  const son = Buffer.alloc(22);
+  son.writeUInt32LE(0x06054b50, 0);
+  son.writeUInt16LE(dosyalar.length, 8);
+  son.writeUInt16LE(dosyalar.length, 10);
+  son.writeUInt32LE(dizinBuf.length, 12);
+  son.writeUInt32LE(konum, 16);
+  return Buffer.concat([...yereller, dizinBuf, son]);
+};
 let sunucu;
 let admin;
 let kasiyer;
@@ -79,28 +118,40 @@ test('mal kabul kaydı vergi numarasını tedarikçiye işler; aynı fatura ikin
   assert.equal(ikinci.mukerrer, mk.data.id);
   assert.ok(ikinci.uyarilar[0].includes('daha önce'));
 
-  // Tek dosyali ZIP (stored)
-  const veri = Buffer.from(XML);
-  const ad = Buffer.from('fatura.xml');
-  const yerel = Buffer.alloc(30);
-  yerel.writeUInt32LE(0x04034b50, 0);
-  yerel.writeUInt32LE(zlib.crc32 ? zlib.crc32(veri) : 0, 14);
-  yerel.writeUInt32LE(veri.length, 18);
-  yerel.writeUInt32LE(veri.length, 22);
-  yerel.writeUInt16LE(ad.length, 26);
-  const dizin = Buffer.alloc(46);
-  dizin.writeUInt32LE(0x02014b50, 0);
-  dizin.writeUInt32LE(veri.length, 20);
-  dizin.writeUInt32LE(veri.length, 24);
-  dizin.writeUInt16LE(ad.length, 28);
-  const son = Buffer.alloc(22);
-  son.writeUInt32LE(0x06054b50, 0);
-  son.writeUInt16LE(1, 8);
-  son.writeUInt16LE(1, 10);
-  son.writeUInt32LE(46 + ad.length, 12);
-  son.writeUInt32LE(30 + ad.length + veri.length, 16);
-  const zip = Buffer.concat([yerel, ad, veri, dizin, ad, son]);
+  // Tek dosyalı ZIP (stored)
+  const zip = zipOlustur([['fatura.xml', XML]]);
   const z = await yukle(zip);
   assert.equal(z.status, 200);
   assert.equal((await z.json()).fatura.no, 'DEP2026000012345');
+});
+
+test('ZIP içinde fatura olmayan XML önde gelse de önizleme asıl faturayı seçer', async () => {
+  const zip = zipOlustur([
+    ['01-uygulama-yaniti.xml', UYGULAMA_YANITI_XML],
+    ['02-fatura.xml', XML],
+  ]);
+  const z = await yukle(zip);
+  assert.equal(z.status, 200);
+  const v = await z.json();
+  assert.equal(v.fatura.no, 'DEP2026000012345');
+  assert.equal(v.ozet.satir, 3);
+});
+
+test('iki geçerli fatura içeren ZIP önizlemesi 400 döner ve iki fatura bulunduğunu bildirir', async () => {
+  const ikinciFaturaXml = XML.replace('DEP2026000012345', 'DEP2026000012346');
+  const zip = zipOlustur([
+    ['fatura-1.xml', XML],
+    ['fatura-2.xml', ikinciFaturaXml],
+  ]);
+  const z = await yukle(zip);
+  assert.equal(z.status, 400);
+  const { error } = await z.json();
+  assert.match(error, /iki fatura bulundu/);
+  const say = () => db.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet;
+  const once = say();
+  const kayit = await fetch(sunucu.base + '/api/faturalar/xml', {
+    method: 'POST', headers: { 'Content-Type': 'application/zip', Cookie: admin.cerez() }, body: zip
+  });
+  assert.equal(kayit.status, 400);
+  assert.equal(say(), once);
 });

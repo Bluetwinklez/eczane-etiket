@@ -1,6 +1,6 @@
 // UBL-TR e-fatura / e-arsiv (XML) ayristirici: depo faturasini mal kabul satirlarina cevirir.
 // Disaridan paket kullanilmaz. DOCTYPE/varlik tanimi iceren belgeler reddedilir (XXE'ye karsi).
-const { zipDosyalari, dosyaOku } = require('./xlsxOku');
+const { zipDosyalari, dosyaOkuIkili } = require('./xlsxOku');
 const { gecerliGun } = require('./zaman');
 
 const VARLIK = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -81,9 +81,12 @@ function mfBul(satir, ad) {
 
 // XML metninden fatura ozeti + satirlar
 function faturaCoz(xml) {
-  const agac = xmlAgac(xml);
-  const f = ilkBul(agac, 'Invoice');
+  const f = ilkBul(xmlAgac(xml), 'Invoice');
   if (!f) throw new Error('Dosyada UBL e-fatura (Invoice) bulunamadı');
+  return faturaDugumuCoz(f);
+}
+
+function faturaDugumuCoz(f) {
   const tedarikciParti = yol(f, 'AccountingSupplierParty', 'Party');
   const kimlikler = cocuklar(tedarikciParti, 'PartyIdentification').map((p) => yol(p, 'ID')).filter(Boolean);
   const vknDugum = kimlikler.find((k) => /^(VKN|TCKN)$/i.test(k.nitelik.schemeID || '')) || kimlikler[0];
@@ -166,9 +169,22 @@ function faturaCoz(xml) {
 function dosyadanFatura(tampon) {
   if (tampon.length >= 4 && tampon.readUInt32LE(0) === 0x04034b50) {
     const dosyalar = zipDosyalari(tampon);
-    const ad = [...dosyalar.keys()].find((a) => /\.xml$/i.test(a));
-    if (!ad) throw new Error('ZIP içinde XML fatura bulunamadı');
-    return faturaCoz(dosyaOku(tampon, dosyalar, ad));
+    const xmlAdlari = [...dosyalar.keys()].filter((ad) => /\.xml$/i.test(ad));
+    const boyutSiniri = 40 * 1024 * 1024;
+    let toplamBoyut = 0;
+    let fatura;
+    for (const ad of xmlAdlari) {
+      if (toplamBoyut + dosyalar.get(ad).boyut > boyutSiniri) throw new Error('ZIP içindeki XML belgeleri toplamda çok büyük');
+      const xml = dosyaOkuIkili(tampon, dosyalar, ad);
+      toplamBoyut += xml.length;
+      if (toplamBoyut > boyutSiniri) throw new Error('ZIP içindeki XML belgeleri toplamda çok büyük');
+      const aday = ilkBul(xmlAgac(xml.toString('utf8')), 'Invoice');
+      if (!aday) continue;
+      if (fatura) throw new Error('ZIP içinde en az iki fatura bulundu. Her faturayı ayrı yükleyin.');
+      fatura = aday;
+    }
+    if (!fatura) throw new Error('ZIP içinde XML fatura bulunamadı');
+    return faturaDugumuCoz(fatura);
   }
   return faturaCoz(tampon.toString('utf8').replace(/^\uFEFF/, ''));
 }
