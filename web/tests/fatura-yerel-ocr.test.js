@@ -115,6 +115,37 @@ test('yerel OCR metin cozumleyici: satir sonundaki parti no ve SKT bilgisini ayr
   assert.equal(r.kalemler[0].skt, '2028-06-30');
 });
 
+test('yerel OCR metin cozumleyici: ayni satirdaki fatura ve vade tarihlerini iki sirada da ayri ayristirir', () => {
+  const sentetikFatura = (tarihSatiri) => [
+    'ANADOLU ECZA DEPOSU TIC. A.S.',
+    'VKN: 1234567890',
+    'Fatura No: TRH2026000000789',
+    tarihSatiri,
+    '1 PAROL 500 MG 20 TABLET 8699546090115 4 KUTU 50,00 %0 %10 20,00 200,00 LOT: P-99 SKT: 30.06.2028',
+    'Ödenecek Tutar: 220,00 TL'
+  ].join('\n');
+
+  const faturaOnce = metindenFaturaCoz(sentetikFatura('Fatura Tarihi: 05.12.2026   Vade Tarihi: 05.01.2027'));
+  assert.deepEqual([faturaOnce.baslik.tarih, faturaOnce.baslik.vade_tarihi], ['2026-12-05', '2027-01-05']);
+  assert.deepEqual([faturaOnce.kalemler.length, faturaOnce.kalemler[0].parti_no, faturaOnce.kalemler[0].skt], [1, 'P-99', '2028-06-30']);
+
+  const vadeOnce = metindenFaturaCoz(sentetikFatura('Vade Tarihi: 05.01.2027   Fatura Tarihi: 05.12.2026'));
+  assert.deepEqual([vadeOnce.baslik.tarih, vadeOnce.baslik.vade_tarihi], ['2026-12-05', '2027-01-05']);
+  assert.equal(vadeOnce.kalemler.length, 1);
+
+  const alternatifEtiket = metindenFaturaCoz(sentetikFatura('Tarih: 2026-12-05   Son Ödeme Tarihi: 2027-01-05'));
+  assert.deepEqual([alternatifEtiket.baslik.tarih, alternatifEtiket.baslik.vade_tarihi], ['2026-12-05', '2027-01-05']);
+
+  const ilkGecersizFatura = metindenFaturaCoz(sentetikFatura('Fatura Tarihi: 31.02.2026   Vade Tarihi: 05.01.2027'));
+  assert.deepEqual([ilkGecersizFatura.baslik.tarih, ilkGecersizFatura.baslik.vade_tarihi], [null, '2027-01-05']);
+
+  const ilkGecersizVade = metindenFaturaCoz(sentetikFatura('Vade Tarihi: 31.02.2027   Fatura Tarihi: 05.12.2026'));
+  assert.deepEqual([ilkGecersizVade.baslik.tarih, ilkGecersizVade.baslik.vade_tarihi], ['2026-12-05', null]);
+
+  const tekilEtiketOnceTarih = metindenFaturaCoz(sentetikFatura('05.12.2026 Fatura Tarihi\n05.01.2027 Vade Tarihi'));
+  assert.deepEqual([tekilEtiketOnceTarih.baslik.tarih, tekilEtiketOnceTarih.baslik.vade_tarihi], ['2026-12-05', '2027-01-05']);
+});
+
 test('kalemGuveni: satir guven skoru ve uyari bayraklarini uretir', () => {
   const temiz = kalemGuveni({
     urun_adi: 'PAROL', barkod: '8699546090115', ilac_id: 1,
