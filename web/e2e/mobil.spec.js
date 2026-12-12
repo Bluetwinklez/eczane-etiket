@@ -166,6 +166,44 @@ test('iPhone görünümünde fatura fotoğrafı sunucuya gönderilir', async ({ 
   expect(eczam.veritabani.prepare("SELECT kaynak FROM faturalar WHERE fatura_no = 'E2E-DEMO'").get().kaynak).toBe('foto');
 });
 
+test('fatura yükleme oranı ve sunucu bekleme durumu gösterilir, bağlantı hatası taslağı korur', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const resim = await page.evaluate(() => {
+    const c = globalThis.document.createElement('canvas');
+    c.width = 160;
+    c.height = 90;
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({ name: 'deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await page.evaluate(() => {
+    globalThis.FaturaGonderim = { gonder: (_, __, { ilerleme, yuklendi }) => new Promise((_, reddet) => {
+      ilerleme(35);
+      globalThis.faturaYuklendi = yuklendi;
+      globalThis.faturaBaglantiKes = () => reddet(new TypeError('bağlantı'));
+    }) };
+  });
+  const gonder = page.locator('#ft-gonder');
+  await gonder.click();
+  const ilerleme = page.getByRole('progressbar', { name: 'Fatura yükleme ilerlemesi' });
+  await expect(ilerleme).toHaveAttribute('value', '35');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  const ekranaSigiyor = (cubuk) => cubuk.getBoundingClientRect().right <= globalThis.innerWidth;
+  expect(await ilerleme.evaluate(ekranaSigiyor)).toBe(true);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  expect(await ilerleme.evaluate(ekranaSigiyor)).toBe(true);
+  await expect(gonder).toBeDisabled();
+  await page.evaluate(() => { globalThis.faturaYuklendi(); });
+  await expect(page.getByText('Sunucu yanıtı bekleniyor…')).toBeVisible();
+  await page.evaluate(() => { globalThis.faturaBaglantiKes(); });
+  await expect(page.getByText('Gönderilemedi: bağlantıyı kontrol edin')).toBeVisible();
+  await expect(ilerleme).toBeHidden();
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+  await expect(gonder).toBeEnabled();
+});
+
 test('iPhone görünümünde PDF fatura eklenir; listede küçük resim, dokununca görüntüleyici açılır', async ({ page, eczam }) => {
   const PDFDocument = require('pdfkit');
   const pdf = await new Promise((coz) => {
