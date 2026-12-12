@@ -2,7 +2,7 @@
 import pytest
 
 from eczane_etiket import data, history, paths, profiles, ui_extras
-from eczane_etiket.main import App, RIGHT_PANEL_WIDTH
+from eczane_etiket.main import AUTOSAVE_MS, App, RIGHT_PANEL_WIDTH
 
 
 @pytest.fixture(scope="module")
@@ -247,6 +247,78 @@ def test_taslak_silinebilir(app):
     assert not app.draft_banner.winfo_ismapped()
     assert ui_extras.load_draft() is None
     assert app.drug_var.get() == ""
+
+
+def test_bekleyen_taslak_karari_verilmeden_otomatik_kayit_dosyayi_degistirmez(app, temiz_durum, monkeypatch):
+    planlanan = []
+    monkeypatch.setattr(app, "after", lambda ms, fn=None, *a: planlanan.append((ms, fn)))
+
+    taslak_yolu = temiz_durum / ui_extras.DRAFT_NAME
+    assert ui_extras.save_draft({
+        "drug": "SENTETIK ILAC 250MG",
+        "patient": "Deneme Hasta",
+        "instructions": "Günde 2x1 tok karnına",
+    }) is True
+    ilk_icerik = taslak_yolu.read_text(encoding="utf-8")
+
+    # Bekleyen geri yükleme afişi açıkken otomatik kayıt mevcut dosyayı silmez ya da üzerine yazmaz
+    app._offer_draft_restore()
+    app.update()
+    assert app.draft_banner.winfo_ismapped()
+
+    app._autosave_draft()
+    assert taslak_yolu.exists()
+    assert taslak_yolu.read_text(encoding="utf-8") == ilk_icerik
+    assert app.draft_banner.winfo_ismapped()
+    assert planlanan[-1] == (AUTOSAVE_MS, app._autosave_draft)
+
+    # Geri yükleme kararı sonrasında değişiklikler otomatik kayıtla diske yazılır
+    app._restore_draft()
+    app.update()
+    assert not app.draft_banner.winfo_ismapped()
+    assert app.drug_var.get() == "SENTETIK ILAC 250MG"
+    app.note_var.set("Sentetik takip notu")
+    app._autosave_draft()
+    guncel = ui_extras.load_draft()
+    assert guncel is not None
+    assert guncel["drug"] == "SENTETIK ILAC 250MG"
+    assert guncel["note"] == "Sentetik takip notu"
+
+
+def test_bekleyen_taslak_silindikten_sonra_yeni_taslak_otomatik_kaydedilir(app, temiz_durum, monkeypatch):
+    planlanan = []
+    monkeypatch.setattr(app, "after", lambda ms, fn=None, *a: planlanan.append((ms, fn)))
+
+    taslak_yolu = temiz_durum / ui_extras.DRAFT_NAME
+    assert ui_extras.save_draft({
+        "drug": "SENTETIK ESKI 100MG",
+        "instructions": "Günde 1x1 aç karnına",
+    }) is True
+    eski_icerik = taslak_yolu.read_text(encoding="utf-8")
+
+    app._offer_draft_restore()
+    app.update()
+    assert app.draft_banner.winfo_ismapped()
+
+    # Karar verilmeden form düzenlense bile eski taslak dosyası korunur
+    app.note_var.set("Karar oncesi not")
+    app._autosave_draft()
+    assert taslak_yolu.read_text(encoding="utf-8") == eski_icerik
+
+    # Sil kararı sonrası eski dosya kalkar, yeni girilen form normal otomatik kaydedilir
+    app._discard_draft()
+    app.update()
+    assert not app.draft_banner.winfo_ismapped()
+    assert not taslak_yolu.exists()
+
+    app.drug_var.set("SENTETIK YENI 500MG")
+    app.instructions_text.insert("1.0", "Günde 3x1 tok karnına")
+    app._autosave_draft()
+    yeni = ui_extras.load_draft()
+    assert yeni is not None
+    assert yeni["drug"] == "SENTETIK YENI 500MG"
+    assert yeni["instructions"] == "Günde 3x1 tok karnına"
+    assert planlanan[-1] == (AUTOSAVE_MS, app._autosave_draft)
 
 
 def test_komut_arama_islemi_bulur_ve_calistirir(app):

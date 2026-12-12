@@ -79,11 +79,13 @@ class App(tk.Tk):
         self._apply_ui_scale(self._ui_settings["ui_scale"])
         self._apply_initial_geometry()
         self._last_cleared = None
+        self._pending_draft = None
         self._history_all = []
         self._preview_after_id = None
         self._drug_search_after_id = None
         self._drug_choices_filtered = False
         self._clipboard_after_id = None
+        self._autosave_after_id = None
         self._closing = False
 
         self.active_profile = profiles.get_active_profile()
@@ -178,7 +180,7 @@ class App(tk.Tk):
         self.after(150, self._maybe_first_run_setup)
         self.after(400, self._offer_draft_restore)
         self.after(3000, self._auto_backup)
-        self.after(AUTOSAVE_MS, self._autosave_draft)
+        self._autosave_after_id = self.after(AUTOSAVE_MS, self._autosave_draft)
 
     def _set_app_icon(self):
         """Pencere ikonunu ayarlar."""
@@ -925,7 +927,10 @@ class App(tk.Tk):
         snapshot = self._form_snapshot()
         if not ui_extras.snapshot_is_empty(snapshot):
             self._last_cleared = snapshot
+        self._pending_draft = None
         ui_extras.clear_draft()
+        if hasattr(self, "draft_banner"):
+            self.draft_banner.pack_forget()
         self.barcode_var.set("")
         self.patient_var.set("")
         self.drug_var.set("")
@@ -2252,7 +2257,7 @@ class App(tk.Tk):
     def _on_app_close(self):
         """Program kapatılırken arka plan servislerini temizler."""
         self._closing = True
-        for attr in ("_preview_after_id", "_drug_search_after_id", "_clipboard_after_id"):
+        for attr in ("_preview_after_id", "_drug_search_after_id", "_clipboard_after_id", "_autosave_after_id"):
             aid = getattr(self, attr, None)
             if aid is not None:
                 try:
@@ -2262,7 +2267,8 @@ class App(tk.Tk):
                 setattr(self, attr, None)
         try:
             self._save_window_state()
-            ui_extras.save_draft(self._form_snapshot())
+            if not self._has_pending_draft_decision():
+                ui_extras.save_draft(self._form_snapshot())
         except Exception:
             pass
         if hasattr(self, "medula_server") and self.medula_server:
@@ -2682,6 +2688,7 @@ class App(tk.Tk):
         self.drug_list = data.load_drug_list()
         self._refresh_history_list()
         # Etiket basıldı: yarım kalan taslak artık gerekmez
+        self._pending_draft = None
         ui_extras.clear_draft()
         self.draft_banner.pack_forget()
 
@@ -3299,13 +3306,20 @@ class App(tk.Tk):
         except Exception:
             pass
 
+    def _has_pending_draft_decision(self) -> bool:
+        """Kullanıcı bekleyen taslak geri yükleme kararını henüz vermediyse True."""
+        return getattr(self, "_pending_draft", None) is not None
+
     def _autosave_draft(self):
         """Yarım kalan formu belirli aralıklarla diske yazar (elektrik kesilse de kaybolmasın)."""
-        try:
-            ui_extras.save_draft(self._form_snapshot())
-        except Exception:
-            pass
-        self.after(AUTOSAVE_MS, self._autosave_draft)
+        self._autosave_after_id = None
+        if not self._has_pending_draft_decision():
+            try:
+                ui_extras.save_draft(self._form_snapshot())
+            except Exception:
+                pass
+        if not getattr(self, "_closing", False):
+            self._autosave_after_id = self.after(AUTOSAVE_MS, self._autosave_draft)
 
     def _offer_draft_restore(self):
         draft = ui_extras.load_draft()
@@ -3317,10 +3331,10 @@ class App(tk.Tk):
 
     def _restore_draft(self):
         draft = getattr(self, "_pending_draft", None)
+        self._pending_draft = None
         self.draft_banner.pack_forget()
         if draft and self._apply_form_snapshot(draft):
             self._show_status("✓ Yarım kalan etiket geri yüklendi.")
-        self._pending_draft = None
 
     def _discard_draft(self):
         self._pending_draft = None
