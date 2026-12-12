@@ -116,6 +116,96 @@ test('yerel OCR metin cozumleyici: satir sonundaki parti no ve SKT bilgisini ayr
   assert.equal(r.kalemler[0].skt, '2028-06-30');
 });
 
+test('yerel OCR metin cozumleyici: etiketli KDV ve iskonto oranlarini her iki sirada ayristirir, etiketsiz sirayi korur', () => {
+  const sentetikKalemFaturasi = (kalemSatiri) => [
+    'ANADOLU ECZA DEPOSU TIC. A.S.',
+    'VKN: 1234567890',
+    'Fatura No: ORN2026000000101',
+    'Fatura Tarihi: 05.12.2026',
+    kalemSatiri,
+    'Ödenecek Tutar: 522,50 TL'
+  ].join('\n');
+
+  // Ters sirali acik etiketli oranlar: KDV once, Iskonto sonra
+  const tersEtiketli = metindenFaturaCoz(
+    sentetikKalemFaturasi('1 PAROL 500 MG 20 TABLET 8699546090115 10 KUTU 50,00 KDV %10 İskonto %5 47,50 475,00')
+  );
+  assert.equal(tersEtiketli.kalemler.length, 1);
+  assert.deepEqual(
+    [
+      tersEtiketli.kalemler[0].urun_adi,
+      tersEtiketli.kalemler[0].miktar,
+      tersEtiketli.kalemler[0].birim_fiyat,
+      tersEtiketli.kalemler[0].iskonto_orani,
+      tersEtiketli.kalemler[0].kdv_orani,
+      tersEtiketli.kalemler[0].kdv_tutari,
+      tersEtiketli.kalemler[0].tutar
+    ],
+    ['PAROL 500 MG 20 TABLET', 10, 50, 5, 10, 47.5, 475]
+  );
+
+  // Her iki oran da gecerli KDV orani olsa bile ters etiketli sirada yer degistirmez
+  const tersKdvAdayi = metindenFaturaCoz(
+    sentetikKalemFaturasi('1 PAROL 500 MG 20 TABLET 8699546090115 10 KUTU 50,00 KDV %10 İskonto %1 49,50 495,00')
+  );
+  assert.deepEqual(
+    [tersKdvAdayi.kalemler[0].iskonto_orani, tersKdvAdayi.kalemler[0].kdv_orani, tersKdvAdayi.kalemler[0].kdv_tutari, tersKdvAdayi.kalemler[0].tutar],
+    [1, 10, 49.5, 495]
+  );
+
+  // Duz sirali acik etiketli oranlar: Iskonto once, KDV sonra
+  const duzEtiketli = metindenFaturaCoz(
+    sentetikKalemFaturasi('1 PAROL 500 MG 20 TABLET 8699546090115 10 KUTU 50,00 İskonto %5 KDV %10 47,50 475,00')
+  );
+  assert.deepEqual(
+    [duzEtiketli.kalemler[0].iskonto_orani, duzEtiketli.kalemler[0].kdv_orani, duzEtiketli.kalemler[0].birim_fiyat, duzEtiketli.kalemler[0].kdv_tutari, duzEtiketli.kalemler[0].tutar],
+    [5, 10, 50, 47.5, 475]
+  );
+
+  // Turkce varyantlar ve barkodsuz satir
+  const barkodsuzVaryant = metindenFaturaCoz(
+    sentetikKalemFaturasi('1 PAROL 500 MG 20 TABLET 10 KUTU 50,00 KDV: %20 isk.: %7,5 92,50 462,50')
+  );
+  assert.deepEqual(
+    [
+      barkodsuzVaryant.kalemler[0].urun_adi,
+      barkodsuzVaryant.kalemler[0].miktar,
+      barkodsuzVaryant.kalemler[0].birim_fiyat,
+      barkodsuzVaryant.kalemler[0].iskonto_orani,
+      barkodsuzVaryant.kalemler[0].kdv_orani,
+      barkodsuzVaryant.kalemler[0].kdv_tutari,
+      barkodsuzVaryant.kalemler[0].tutar
+    ],
+    ['PAROL 500 MG 20 TABLET', 10, 50, 7.5, 20, 92.5, 462.5]
+  );
+
+  const kisaltmaVeYuzdeSonra = metindenFaturaCoz(
+    sentetikKalemFaturasi('1 PAROL 500 MG 20 TABLET 8699546090115 10 KUTU 50,00 kdv 10% ISK % 5 47,50 475,00')
+  );
+  assert.deepEqual(
+    [kisaltmaVeYuzdeSonra.kalemler[0].iskonto_orani, kisaltmaVeYuzdeSonra.kalemler[0].kdv_orani, kisaltmaVeYuzdeSonra.kalemler[0].tutar],
+    [5, 10, 475]
+  );
+
+  // Etiketsiz mevcut konumsal davranis korunur (Isk% sonra KDV%, veya tek KDV%)
+  const etiketsizCift = metindenFaturaCoz(
+    sentetikKalemFaturasi('1 PAROL 500 MG 20 TABLET 8699546090115 10 KUTU 50,00 %5 %10 47,50 475,00')
+  );
+  assert.deepEqual(
+    [etiketsizCift.kalemler[0].iskonto_orani, etiketsizCift.kalemler[0].kdv_orani, etiketsizCift.kalemler[0].kdv_tutari, etiketsizCift.kalemler[0].tutar],
+    [5, 10, 47.5, 475]
+  );
+
+  const etiketsizTekKdv = metindenFaturaCoz(
+    sentetikKalemFaturasi('1 PAROL 500 MG 20 TABLET 8699546090115 10 KUTU 50,00 %10 50,00 500,00')
+  );
+  assert.deepEqual(
+    [etiketsizTekKdv.kalemler[0].kdv_orani, etiketsizTekKdv.kalemler[0].kdv_tutari, etiketsizTekKdv.kalemler[0].tutar],
+    [10, 50, 500]
+  );
+  assert.ok(etiketsizTekKdv.kalemler[0].iskonto_orani === null || etiketsizTekKdv.kalemler[0].iskonto_orani === 0);
+});
+
 test('yerel OCR metin cozumleyici: ayni satirdaki fatura ve vade tarihlerini iki sirada da ayri ayristirir', () => {
   const sentetikFatura = (tarihSatiri) => [
     'ANADOLU ECZA DEPOSU TIC. A.S.',
