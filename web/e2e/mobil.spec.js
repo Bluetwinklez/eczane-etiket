@@ -923,3 +923,183 @@ test('Fatura Tara elle karekod kamerası geç açılırsa eski başlatma kapatı
   expect(gonderilenGovde.qr).toBe(kabulQr);
   expect(hatalar).toEqual([]);
 });
+
+test('iPhone Fatura Tara fotoğraf hazırlanırken başka ekrana gidip dönülünce taslak korunur ve yeni görünüm yenilenir', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+
+  const [resim1, resim2] = await page.evaluate(() => {
+    const uret = (etiket, zemin) => {
+      const tuval = globalThis.document.createElement('canvas');
+      tuval.width = 160;
+      tuval.height = 90;
+      const baglam = tuval.getContext('2d');
+      baglam.fillStyle = zemin;
+      baglam.fillRect(0, 0, 160, 90);
+      baglam.fillStyle = '#000000';
+      baglam.fillText(etiket, 12, 40);
+      return tuval.toDataURL('image/png').split(',')[1];
+    };
+    return [uret('Gecikmeli 1', '#ffffff'), uret('Gecikmeli 2', '#f0f6ff')];
+  });
+
+  await page.evaluate(() => {
+    const ozgun = globalThis.createImageBitmap.bind(globalThis);
+    globalThis.__bitmapBekleyenler = [];
+    globalThis.createImageBitmap = (...args) =>
+      new Promise((coz, reddet) => {
+        globalThis.__bitmapBekleyenler.push(() => ozgun(...args).then(coz, reddet));
+      });
+  });
+
+  await page.locator('#ft-galeri').setInputFiles({
+    name: 'gecikmeli-1.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(resim1, 'base64')
+  });
+  await expect.poll(() => page.evaluate(() => globalThis.__bitmapBekleyenler.length)).toBe(1);
+  await expect(page.locator('#ft-galeri')).toBeDisabled();
+  await expect(page.locator('#ft-gonder')).toBeDisabled();
+
+  // Hazırlık sürerken başka ekrana geç ve bitmap o ekrandayken tamamlansın
+  await page.locator('#alt-gezinme a[data-sekme="ozet"]').click();
+  await expect(page).toHaveURL(/#\/ozet/);
+  await page.evaluate(async () => {
+    await globalThis.__bitmapBekleyenler.shift()();
+    await new Promise((coz) => globalThis.setTimeout(coz, 0));
+  });
+
+  const faturaTaraLink = page.locator('a.islem[href="#/fatura-tara"]');
+  await expect(faturaTaraLink).toBeVisible();
+  await faturaTaraLink.click();
+  await expect(page).toHaveURL(/#\/fatura-tara/);
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(1);
+  await expect(page.locator('#ft-gonder')).toBeEnabled();
+  await expect(page.locator('#ft-gonder')).toContainText('1 sayfa');
+
+  // İkinci fotoğraf hazırlanırken gidip hemen geri dön: yeni ekranda paralel ekleme kilitli kalır, bitince görünüm yenilenir
+  await page.locator('#ft-galeri').setInputFiles({
+    name: 'gecikmeli-2.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(resim2, 'base64')
+  });
+  await expect.poll(() => page.evaluate(() => globalThis.__bitmapBekleyenler.length)).toBe(1);
+
+  await page.locator('#alt-gezinme a[data-sekme="ozet"]').click();
+  await expect(page).toHaveURL(/#\/ozet/);
+  await expect(faturaTaraLink).toBeVisible();
+  await faturaTaraLink.click();
+  await expect(page).toHaveURL(/#\/fatura-tara/);
+
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(1);
+  await expect(page.locator('#ft-galeri')).toBeDisabled();
+  await expect(page.locator('#ft-pdf')).toBeDisabled();
+  await expect(page.locator('#ft-gonder')).toBeDisabled();
+
+  await page.evaluate(() => globalThis.__bitmapBekleyenler.shift()());
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(2);
+  await expect(page.locator('#ft-galeri')).toBeEnabled();
+  await expect(page.locator('#ft-pdf')).toBeEnabled();
+  await expect(page.locator('#ft-gonder')).toBeEnabled();
+  await expect(page.locator('#ft-gonder')).toContainText('2 sayfa');
+  expect(hatalar).toEqual([]);
+});
+
+test('iPhone Fatura Tara fotoğraf döndürülürken başka ekrana gidip dönülünce gönder kilitli kalır ve dönen fotoğraf kullanılır', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+
+  const portre = await page.evaluate(() => {
+    const tuval = globalThis.document.createElement('canvas');
+    tuval.width = 120;
+    tuval.height = 200;
+    const baglam = tuval.getContext('2d');
+    baglam.fillStyle = '#ffffff';
+    baglam.fillRect(0, 0, 120, 200);
+    baglam.fillStyle = '#ff0000';
+    baglam.fillRect(0, 0, 120, 40);
+    return tuval.toDataURL('image/png').split(',')[1];
+  });
+
+  await page.locator('#ft-galeri').setInputFiles({
+    name: 'gecikmeli-dondur.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(portre, 'base64')
+  });
+
+  const sayfaImg = page.locator('#ft-sayfalar img').first();
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(1);
+  await expect(page.locator('#ft-gonder')).toBeEnabled();
+  await expect.poll(() => sayfaImg.evaluate((el) => [el.naturalWidth, el.naturalHeight])).toEqual([120, 200]);
+  const ilkSrc = await sayfaImg.getAttribute('src');
+  expect(ilkSrc).toMatch(/^data:image\//);
+
+  await page.evaluate((hedefSrc) => {
+    const OzgunImage = globalThis.Image;
+    globalThis.__dondurmeBekleyenler = [];
+    globalThis.Image = function (...args) {
+      const img = new OzgunImage(...args);
+      const ozgunSrc = Object.getOwnPropertyDescriptor(globalThis.HTMLImageElement.prototype, 'src');
+      Object.defineProperty(img, 'src', {
+        configurable: true,
+        get() {
+          return ozgunSrc.get.call(img);
+        },
+        set(deger) {
+          if (deger === hedefSrc) {
+            globalThis.Image = OzgunImage;
+            globalThis.__dondurmeBekleyenler.push(() => {
+              ozgunSrc.set.call(img, deger);
+            });
+            return;
+          }
+          ozgunSrc.set.call(img, deger);
+        }
+      });
+      return img;
+    };
+    globalThis.Image.prototype = OzgunImage.prototype;
+  }, ilkSrc);
+
+  await page.getByRole('button', { name: 'Sayfa 1 döndür' }).click();
+  await expect.poll(() => page.evaluate(() => globalThis.__dondurmeBekleyenler.length)).toBe(1);
+  await expect(page.locator('#ft-gonder')).toBeDisabled();
+
+  // Döndürme sürerken başka ekrana gidip aynı oturumda geri dön
+  await page.locator('#alt-gezinme a[data-sekme="ozet"]').click();
+  await expect(page).toHaveURL(/#\/ozet/);
+  const faturaTaraLink = page.locator('a.islem[href="#/fatura-tara"]');
+  await expect(faturaTaraLink).toBeVisible();
+  await faturaTaraLink.click();
+  await expect(page).toHaveURL(/#\/fatura-tara/);
+
+  await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(1);
+  await expect(sayfaImg).toHaveAttribute('src', ilkSrc);
+  await expect(page.locator('#ft-gonder')).toBeDisabled();
+
+  // Döndürme tamamlanınca yeni görünüm yenilenir, gönder açılır ve dönen fotoğraf gönderilir
+  await page.evaluate(() => globalThis.__dondurmeBekleyenler.shift()());
+  await expect(sayfaImg).not.toHaveAttribute('src', ilkSrc);
+  await expect.poll(() => sayfaImg.evaluate((el) => [el.naturalWidth, el.naturalHeight])).toEqual([200, 120]);
+  await expect(page.locator('#ft-gonder')).toBeEnabled();
+  const donmusSrc = await sayfaImg.getAttribute('src');
+  expect(donmusSrc).toMatch(/^data:image\//);
+  expect(donmusSrc).not.toBe(ilkSrc);
+
+  let gonderilenGovde = null;
+  await page.route('**/api/faturalar', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    gonderilenGovde = route.request().postDataJSON();
+    await route.fulfill({ status: 201, json: { id: 997, durum: 'bekliyor' } });
+  });
+
+  await page.locator('#ft-gonder').click();
+  await expect.poll(() => gonderilenGovde).not.toBeNull();
+  expect(gonderilenGovde.sayfalar).toEqual([donmusSrc]);
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
+  expect(hatalar).toEqual([]);
+});
