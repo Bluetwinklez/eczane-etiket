@@ -321,6 +321,135 @@ test('yerel OCR metin cozumleyici: etiketli bosluklu GIB fatura numarasini birle
   assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: VKN 2026 000000101')).baslik.fatura_no, null);
 });
 
+test('yerel OCR metin cozumleyici: karisik satici/alici satirinda yalnizca acik satici VKN/TCKN alir, aliciyi atamaz', () => {
+  const sentetikVkn = (vknSatiri) => [
+    'ANADOLU ECZA DEPOSU TIC. A.S.',
+    vknSatiri,
+    'Fatura No: VKN2026000000101',
+    'Fatura Tarihi: 05.12.2026',
+    'ETTN: 11111111-2222-4333-8444-555555555555',
+    '1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %0 %10 10,00 100,00',
+    'Ödenecek Tutar: 110,00 TL'
+  ].join('\n');
+
+  // Karisik sutunlarda sira fark etmeksizin acik satici/tedarikci VKN veya TCKN alinir
+  const saticiOnce = metindenFaturaCoz(sentetikVkn('Satıcı VKN: 1234567890   Alıcı VKN: 9876543210'));
+  assert.equal(saticiOnce.baslik.tedarikci_vkn, '1234567890');
+  assert.equal(saticiOnce.baslik.ettn, '11111111-2222-4333-8444-555555555555');
+  assert.equal(saticiOnce.baslik.fatura_no, 'VKN2026000000101');
+  assert.equal(saticiOnce.baslik.tarih, '2026-12-05');
+  assert.equal(saticiOnce.kalemler.length, 1);
+
+  const aliciOnce = metindenFaturaCoz(sentetikVkn('Alıcı VKN: 9876543210   Satıcı VKN: 1234567890'));
+  assert.equal(aliciOnce.baslik.tedarikci_vkn, '1234567890');
+  assert.equal(aliciOnce.kalemler.length, 1);
+
+  const tedarikciTckn = metindenFaturaCoz(sentetikVkn('Alıcı TCKN: 98765432101   Tedarikçi TCKN: 12345678901'));
+  assert.equal(tedarikciTckn.baslik.tedarikci_vkn, '12345678901');
+  assert.equal(tedarikciTckn.kalemler.length, 1);
+
+  const ocrDuzeltmeli = metindenFaturaCoz(sentetikVkn('Sayın Yıldız Eczanesi VKN: 9876543210   Satıcı Vergi Kimlik No: 123456789O'));
+  assert.equal(ocrDuzeltmeli.baslik.tedarikci_vkn, '1234567890');
+
+  const vknTcknBirlesik = metindenFaturaCoz(sentetikVkn('Müşteri VKN: 9876543210 | Satıcı VKN/TCKN: 123456789S'));
+  assert.equal(vknTcknBirlesik.baslik.tedarikci_vkn, '1234567895');
+
+  // Karisik satirda acik satici etiketi yoksa veya gecersizse alici kimligi asla atanmaz
+  assert.equal(metindenFaturaCoz(sentetikVkn('VKN: 1234567890   Alıcı VKN: 9876543210')).baslik.tedarikci_vkn, null);
+  assert.equal(metindenFaturaCoz(sentetikVkn('Satıcı: Anadolu Ecza Deposu   Alıcı VKN: 9876543210')).baslik.tedarikci_vkn, null);
+  assert.equal(metindenFaturaCoz(sentetikVkn('Satıcı VKN: 123456789   Alıcı VKN: 9876543210')).baslik.tedarikci_vkn, null);
+  assert.equal(metindenFaturaCoz(sentetikVkn('Satıcı VKN: 123456789012   Alıcı VKN: 9876543210')).baslik.tedarikci_vkn, null);
+
+  // Hem etiketsiz sezgisel hem gecerli acik satici eslesmesi varsa acik satici tercih edilir
+  assert.equal(
+    metindenFaturaCoz(sentetikVkn('VKN: 1111111111\nSatıcı VKN: 2222222222   Alıcı VKN: 9876543210')).baslik.tedarikci_vkn,
+    '2222222222'
+  );
+  assert.equal(
+    metindenFaturaCoz(sentetikVkn('VKN: 1111111111   Tedarikçi VKN: 2222222222')).baslik.tedarikci_vkn,
+    '2222222222'
+  );
+  // Acik satici degeri gecersizse gecerli sezgisel satici eslesmesi korunur
+  assert.equal(
+    metindenFaturaCoz(sentetikVkn('VKN: 1111111111\nSatıcı VKN: 12345   Alıcı VKN: 9876543210')).baslik.tedarikci_vkn,
+    '1111111111'
+  );
+
+  // Yalnizca alici satirlari reddedilir
+  assert.equal(metindenFaturaCoz(sentetikVkn('Alıcı VKN: 9876543210')).baslik.tedarikci_vkn, null);
+  assert.equal(metindenFaturaCoz(sentetikVkn('Alıcı TCKN: 98765432101')).baslik.tedarikci_vkn, null);
+  assert.equal(metindenFaturaCoz(sentetikVkn('Müşteri Vergi No: 9876543210')).baslik.tedarikci_vkn, null);
+  assert.equal(metindenFaturaCoz(sentetikVkn('Sayın Yıldız Eczanesi VKN: 9876543210')).baslik.tedarikci_vkn, null);
+
+  // Tekil satici satirlari (etiketsiz ve acik) regresyonsuz calisir
+  assert.equal(metindenFaturaCoz(sentetikVkn('VKN: 1234567890')).baslik.tedarikci_vkn, '1234567890');
+  assert.equal(metindenFaturaCoz(sentetikVkn('TCKN: 12345678901')).baslik.tedarikci_vkn, '12345678901');
+  assert.equal(metindenFaturaCoz(sentetikVkn('Vergi Kimlik No: 1234567890')).baslik.tedarikci_vkn, '1234567890');
+  assert.equal(metindenFaturaCoz(sentetikVkn('Satıcı VKN: 1234567890')).baslik.tedarikci_vkn, '1234567890');
+
+  // Kesin QR verisi karisik satirdaki acik satici VKN degerini de gecersiz kilar
+  const qr = qrCoz(JSON.stringify({ vkntckn: '9999999999', no: 'QR2026000000009' }));
+  assert.equal(metindenFaturaCoz(sentetikVkn('Satıcı VKN: 1234567890   Alıcı VKN: 9876543210'), qr).baslik.tedarikci_vkn, '9999999999');
+});
+
+test('yerel OCR metin cozumleyici: acik ETTN satirini tercih eder, sonraki satir ETTN ve belirsiz UUID durumlarini ayristirir', () => {
+  const U1 = 'aaaaaaaa-1111-4222-8333-444444444444';
+  const U2 = 'bbbbbbbb-2222-4333-8444-555555555555';
+  const U3 = 'cccccccc-3333-4444-8555-666666666666';
+  const sentetikEttn = (...ekSatirlar) => [
+    'ANADOLU ECZA DEPOSU TIC. A.S.',
+    'VKN: 1234567890',
+    'Fatura No: ETN2026000000101',
+    'Fatura Tarihi: 05.12.2026',
+    ...ekSatirlar,
+    '1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %0 %10 10,00 100,00',
+    'Ödenecek Tutar: 110,00 TL'
+  ].join('\n');
+
+  // Onceki etiketsiz UUID yerine sonraki acik ETTN satiri secilir ve kucuk harfe normalize edilir
+  const sonraAcik = metindenFaturaCoz(sentetikEttn(`Referans: ${U1.toUpperCase()}`, `ETTN: ${U2.toUpperCase()}`));
+  assert.equal(sonraAcik.baslik.ettn, U2);
+  assert.equal(sonraAcik.baslik.tedarikci_vkn, '1234567890');
+  assert.equal(sonraAcik.baslik.fatura_no, 'ETN2026000000101');
+  assert.equal(sonraAcik.kalemler.length, 1);
+
+  // Ayni satirda once veya sonra baska UUID olsa da ETTN etiketine bagli UUID alinir
+  assert.equal(metindenFaturaCoz(sentetikEttn(`Ref: ${U1}   ETTN: ${U2.toUpperCase()}`)).baslik.ettn, U2);
+  assert.equal(metindenFaturaCoz(sentetikEttn(`ETTN: ${U2}   Ref: ${U1}`)).baslik.ettn, U2);
+  assert.equal(metindenFaturaCoz(sentetikEttn(`ETTN No: ${U2.toUpperCase()}`)).baslik.ettn, U2);
+  assert.equal(metindenFaturaCoz(sentetikEttn(`ettn = ${U2.toUpperCase()}`)).baslik.ettn, U2);
+  assert.equal(metindenFaturaCoz(sentetikEttn(`ETTN ${U2.toUpperCase()}`)).baslik.ettn, U2);
+
+  // Yalnizca ETTN etiketi satirindan hemen sonraki bos olmayan normalize satirdaki UUID alinir
+  assert.equal(metindenFaturaCoz(sentetikEttn(`Sipariş: ${U1}`, 'ETTN:', '', `   ${U2.toUpperCase()}   `)).baslik.ettn, U2);
+  assert.equal(metindenFaturaCoz(sentetikEttn('ETTN', U2.toUpperCase())).baslik.ettn, U2);
+
+  // ETTN etiketi satirindan sonraki satir guvenli tekil UUID degilse tahmin yapilmaz
+  assert.equal(metindenFaturaCoz(sentetikEttn('ETTN:', `İrsaliye Ref: ${U1}`, `Sipariş Ref: ${U2}`)).baslik.ettn, null);
+  assert.equal(metindenFaturaCoz(sentetikEttn('ETTN:', `${U1} ${U2}`)).baslik.ettn, null);
+
+  // Ayni acik ETTN birden fazla sayfada/satirda tekrarlaniyorsa celiski sayilmaz
+  assert.equal(metindenFaturaCoz(sentetikEttn(`ETTN: ${U2}`, '--- SAYFA 2 ---', `ETTN: ${U2.toUpperCase()}`)).baslik.ettn, U2);
+
+  // Tekil etiketsiz UUID yedegi korunur (ayni UUID tekrar etse bile)
+  assert.equal(metindenFaturaCoz(sentetikEttn(U1.toUpperCase())).baslik.ettn, U1);
+  assert.equal(metindenFaturaCoz(sentetikEttn(`Ref: ${U1}`, `Not: ${U1.toUpperCase()}`)).baslik.ettn, U1);
+
+  // Birden fazla farkli etiketsiz UUID varsa tahmin edilmez
+  assert.equal(metindenFaturaCoz(sentetikEttn(`Ref 1: ${U1}`, `Ref 2: ${U2}`)).baslik.ettn, null);
+
+  // Celiskili acik ETTN degerleri varsa tahmin edilmez
+  assert.equal(metindenFaturaCoz(sentetikEttn(`ETTN: ${U1}`, `ETTN: ${U2}`)).baslik.ettn, null);
+  assert.equal(metindenFaturaCoz(sentetikEttn(`ETTN: ${U1}  ETTN: ${U2}`)).baslik.ettn, null);
+  assert.equal(metindenFaturaCoz(sentetikEttn(`ETTN: ${U1}`, 'ETTN:', U2)).baslik.ettn, null);
+
+  // QR verisindeki ETTN her durumda OCR sonucuna ustun gelir
+  const qr = qrCoz(JSON.stringify({ ettn: U3.toUpperCase(), vkntckn: '9999999999', no: 'QR2026000000999', tarih: '06.12.2026' }));
+  assert.equal(metindenFaturaCoz(sentetikEttn(`ETTN: ${U1}`), qr).baslik.ettn, U3.toUpperCase());
+  assert.equal(metindenFaturaCoz(sentetikEttn(`ETTN: ${U1}`, `ETTN: ${U2}`), qr).baslik.ettn, U3.toUpperCase());
+  assert.equal(metindenFaturaCoz(sentetikEttn(U1, U2), qr).baslik.ettn, U3.toUpperCase());
+});
+
 test('kalemGuveni: satir guven skoru ve uyari bayraklarini uretir', () => {
   const temiz = kalemGuveni({
     urun_adi: 'PAROL', barkod: '8699546090112', ilac_id: 1,
