@@ -1227,11 +1227,13 @@ window.EczamEklenti = (M) => {
   }
 
   // Taranan fatura goruntuleyicisi: tam ekran, sayfa degistir, buyut (genislik; scale() kullanilmaz), dondur
-  function faturaGoruntule(f, acici, kapsayici) {
+  function faturaGoruntule(f, acici, kapsayici, baslangicSayfa = 1) {
     if (!f) return;
+    const yerelSayfalar = Array.isArray(f.sayfalar) ? f.sayfalar : null;
+    if (yerelSayfalar && !yerelSayfalar.length) return;
     document.querySelector('.ft-gorucu')?.remove();
-    const toplamSayfa = Math.max(1, Number(f.sayfa_sayisi) || 1);
-    let sayfa = 1;
+    const toplamSayfa = yerelSayfalar ? yerelSayfalar.length : Math.max(1, Number(f.sayfa_sayisi) || 1);
+    let sayfa = Math.max(1, Math.min(toplamSayfa, Math.trunc(Number(baslangicSayfa) || 1)));
     let aci = 0;
     let buyuk = false;
     let denemeNo = 0;
@@ -1262,6 +1264,7 @@ window.EczamEklenti = (M) => {
     const geriBtn = kok.querySelector('[data-g=geri]');
     const ileriBtn = kok.querySelector('[data-g=ileri]');
     const sayfaUrl = (sayfaNo, tekrar) => {
+      if (yerelSayfalar) return yerelSayfalar[sayfaNo - 1] || '';
       const baz = `/api/faturalar/${f.id}/sayfa/${sayfaNo}?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}`;
       return tekrar ? `${baz}&deneme=${++denemeNo}` : baz;
     };
@@ -1355,7 +1358,12 @@ window.EczamEklenti = (M) => {
         aktifImg = null;
       }
       kok.remove();
-      (acici?.isConnected ? acici : kapsayici?.querySelector(`[data-fatura="${f.id}"]`))?.focus();
+      const hedef = acici?.isConnected
+        ? acici
+        : yerelSayfalar
+          ? kapsayici?.querySelector(`[data-onizle="${sayfa - 1}"]`) || kapsayici?.querySelector('[data-onizle]')
+          : kapsayici?.querySelector(`[data-fatura="${f.id}"]`);
+      hedef?.focus();
     }, { once: true });
     (kapsayici?.parentElement || document.body).appendChild(kok);
     kok.showModal();
@@ -1520,9 +1528,17 @@ window.EczamEklenti = (M) => {
       izgarasi.innerHTML = taslak.sayfalar
         .map(
           (u, i) =>
-            `<div class="ft-sayfa"><img src="${u}" alt="Sayfa ${i + 1}" /><span>${i + 1}</span><button type="button" class="ft-dondur" data-dondur="${i}" aria-label="Sayfa ${i + 1} döndür" title="90° saat yönünde döndür">⟳</button><button type="button" class="ft-sil" data-sil="${i}" aria-label="Sayfa ${i + 1} sil" title="Sayfayı sil">✕</button></div>`
+            `<div class="ft-sayfa"><button type="button" class="ft-onizle" data-onizle="${i}" aria-label="Sayfa ${i + 1} tam ekran incele"><img src="${u}" alt="Sayfa ${i + 1}" /></button><span>${i + 1}</span><button type="button" class="ft-dondur" data-dondur="${i}" aria-label="Sayfa ${i + 1} döndür" title="90° saat yönünde döndür">⟳</button><button type="button" class="ft-sil" data-sil="${i}" aria-label="Sayfa ${i + 1} sil" title="Sayfayı sil">✕</button></div>`
         )
         .join('');
+      izgarasi.querySelectorAll('[data-onizle]').forEach((b) =>
+        b.addEventListener('click', () => {
+          if (!ekranEtkin() || taslak.gonderiliyor || taslak.dondurmeSayisi > 0) return;
+          const idx = Number(b.dataset.onizle);
+          if (!taslak.sayfalar[idx]) return;
+          faturaGoruntule({ tedarikci_ad: 'Fatura taslağı', sayfalar: [...taslak.sayfalar] }, b, izgarasi, idx + 1);
+        })
+      );
       izgarasi.querySelectorAll('[data-dondur]').forEach((b) =>
         b.addEventListener('click', async () => {
           if (!ekranEtkin() || taslak.gonderiliyor || taslak.dondurmeSayisi > 0) return;

@@ -1695,3 +1695,128 @@ test('urunAraKutusu gecikmeli eski arama, hata ve barkod yanıtlarını yok saya
 
   expect(hatalar).toEqual([]);
 });
+
+test('iPhone Fatura Tara fotoğraf taslağındaki küçük resme dokununca seçili sayfa ağ isteği olmadan tam ekran incelenir', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+
+  const [sayfa1, sayfa2, sayfa3] = await page.evaluate(() => {
+    const uret = (w, h, zemin, etiket) => {
+      const tuval = globalThis.document.createElement('canvas');
+      tuval.width = w;
+      tuval.height = h;
+      const baglam = tuval.getContext('2d');
+      baglam.fillStyle = zemin;
+      baglam.fillRect(0, 0, w, h);
+      baglam.fillStyle = '#111111';
+      baglam.fillRect(10, 10, 30, 30);
+      baglam.fillText(etiket, 12, 70);
+      return tuval.toDataURL('image/png').split(',')[1];
+    };
+    return [
+      uret(120, 200, '#ffffff', 'Taslak 1'),
+      uret(140, 180, '#eef6ff', 'Taslak 2'),
+      uret(160, 120, '#fff7e6', 'Taslak 3')
+    ];
+  });
+
+  await page.locator('#ft-galeri').setInputFiles([
+    { name: 'taslak-1.png', mimeType: 'image/png', buffer: Buffer.from(sayfa1, 'base64') },
+    { name: 'taslak-2.png', mimeType: 'image/png', buffer: Buffer.from(sayfa2, 'base64') },
+    { name: 'taslak-3.png', mimeType: 'image/png', buffer: Buffer.from(sayfa3, 'base64') }
+  ]);
+
+  const sayfalar = page.locator('#ft-sayfalar img');
+  await expect(sayfalar).toHaveCount(3);
+  const ilkSrcler = await sayfalar.evaluateAll((resimler) => resimler.map((resim) => resim.getAttribute('src')));
+  expect(ilkSrcler.every((s) => /^data:image\//.test(s || ''))).toBe(true);
+  expect(new Set(ilkSrcler).size).toBe(3);
+
+  await expect(page.locator('#ft-son .yukleniyor')).toHaveCount(0);
+  const agIstekleri = [];
+  const istekDinle = (req) => {
+    if (req.url().includes('/api/faturalar')) agIstekleri.push(req.url());
+  };
+  page.on('request', istekDinle);
+
+  const onizle2 = page.getByRole('button', { name: 'Sayfa 2 tam ekran incele' });
+  await expect(onizle2).toBeVisible();
+  await onizle2.click();
+
+  const gorucu = page.getByRole('dialog', { name: /Fatura taslağı/ });
+  await expect(gorucu).toBeVisible();
+  expect(await gorucu.evaluate((el) => el.tagName === 'DIALOG' && el.open && el.matches(':modal'))).toBe(true);
+  const kapat = gorucu.getByRole('button', { name: 'Kapat' });
+  await expect(kapat).toBeFocused();
+  await expect(gorucu).toContainText('Sayfa 2 / 3');
+  const oncekiBtn = gorucu.getByRole('button', { name: 'Önceki sayfa' });
+  const sonrakiBtn = gorucu.getByRole('button', { name: 'Sonraki sayfa' });
+  await expect(oncekiBtn).toBeEnabled();
+  await expect(sonrakiBtn).toBeEnabled();
+  await expect(gorucu.locator('img')).toHaveAttribute('src', ilkSrcler[1]);
+  await expect.poll(() => gorucu.locator('img').evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Tab');
+    expect(await gorucu.evaluate((el) => el.contains(globalThis.document.activeElement))).toBe(true);
+  }
+
+  await oncekiBtn.click();
+  await expect(gorucu).toContainText('Sayfa 1 / 3');
+  await expect(oncekiBtn).toBeDisabled();
+  await expect(gorucu.locator('img')).toHaveAttribute('src', ilkSrcler[0]);
+
+  await sonrakiBtn.click();
+  await expect(gorucu).toContainText('Sayfa 2 / 3');
+  await expect(gorucu.locator('img')).toHaveAttribute('src', ilkSrcler[1]);
+
+  await sonrakiBtn.click();
+  await expect(gorucu).toContainText('Sayfa 3 / 3');
+  await expect(sonrakiBtn).toBeDisabled();
+  await expect(gorucu.locator('img')).toHaveAttribute('src', ilkSrcler[2]);
+
+  await gorucu.getByRole('button', { name: 'Büyüt' }).click();
+  await expect(gorucu.locator('img')).toHaveClass(/buyuk/);
+  await gorucu.getByRole('button', { name: 'Döndür' }).click();
+  await expect(gorucu.locator('img')).toHaveAttribute('style', /rotate\(90deg\)/);
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.ft-gorucu')).toHaveCount(0);
+  await expect(onizle2).toBeFocused();
+
+  // Önizleme dönüşü taslaktaki sayfaları değiştirmez
+  const sonrasiSrcler = await sayfalar.evaluateAll((resimler) => resimler.map((resim) => resim.getAttribute('src')));
+  expect(sonrasiSrcler).toEqual(ilkSrcler);
+  expect(agIstekleri).toEqual([]);
+
+  // Klavyeyle yeniden açma ve Kapat düğmesiyle odak geri dönüşü
+  await page.keyboard.press('Enter');
+  await expect(gorucu).toBeVisible();
+  await expect(gorucu).toContainText('Sayfa 2 / 3');
+  await expect(kapat).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(gorucu.getByRole('button', { name: 'Döndür' })).toBeFocused();
+  await kapat.click();
+  await expect(page.locator('.ft-gorucu')).toHaveCount(0);
+  await expect(onizle2).toBeFocused();
+  expect(agIstekleri).toEqual([]);
+
+  page.off('request', istekDinle);
+
+  // Ayrı döndür ve sil düğmeleri önizlemeyi açmadan çalışmayı sürdürür
+  await page.getByRole('button', { name: 'Sayfa 2 döndür' }).click();
+  await expect(page.locator('.ft-gorucu')).toHaveCount(0);
+  await expect(sayfalar.nth(1)).not.toHaveAttribute('src', ilkSrcler[1]);
+  await expect(sayfalar.nth(0)).toHaveAttribute('src', ilkSrcler[0]);
+  await expect(sayfalar.nth(2)).toHaveAttribute('src', ilkSrcler[2]);
+
+  await page.getByRole('button', { name: 'Sayfa 2 sil' }).click();
+  await expect(page.locator('.ft-gorucu')).toHaveCount(0);
+  await expect(sayfalar).toHaveCount(2);
+  await expect(sayfalar.nth(0)).toHaveAttribute('src', ilkSrcler[0]);
+  await expect(sayfalar.nth(1)).toHaveAttribute('src', ilkSrcler[2]);
+
+  expect(hatalar).toEqual([]);
+});
