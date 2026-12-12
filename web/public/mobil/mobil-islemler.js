@@ -62,29 +62,65 @@ window.EczamEklenti = (M) => {
     const kamKutu = $('#ua-kutu', kapsayici);
     let sonOkunan = '';
     let sonZaman = 0;
+    let aktifOturum = null;
+    const oturumEtkin = (oturumNo) =>
+      aktifOturum === oturumNo && kameraOturumu === oturumNo && kamKutu.isConnected;
+    const kapat = () => {
+      if (aktifOturum !== null && aktifOturum === kameraOturumu) {
+        kamerayiKapat();
+      }
+      aktifOturum = null;
+      kamKutu.hidden = true;
+      kamKutu.innerHTML = '';
+    };
     const kamBtn = $('#ua-kamera', kapsayici);
     if (kamBtn)
       kamBtn.addEventListener('click', async () => {
-        if (kameraDur) {
-          kamerayiKapat();
-          kamKutu.hidden = true;
+        if (aktifOturum !== null && aktifOturum === kameraOturumu) {
+          kapat();
           return;
         }
+        kamerayiKapat();
+        const oturumNo = kameraOturumu;
+        aktifOturum = oturumNo;
         kamKutu.hidden = false;
-        kameraDur = await kameraBaslat(kamKutu, async (metin) => {
-          const simdi = Date.now();
-          if (metin === sonOkunan && simdi - sonZaman < 2500) return;
-          sonOkunan = metin;
-          sonZaman = simdi;
-          if (navigator.vibrate) navigator.vibrate(40);
-          try {
-            const { ilac } = await barkodCoz(metin);
-            if (ilac) secildi(ilac);
-            else toast('Ürün bulunamadı');
-          } catch (e) {
-            toast(e.message);
+        let dur;
+        try {
+          dur = await kameraBaslat(kamKutu, async (metin) => {
+            if (!oturumEtkin(oturumNo)) return;
+            const simdi = Date.now();
+            if (metin === sonOkunan && simdi - sonZaman < 2500) return;
+            sonOkunan = metin;
+            sonZaman = simdi;
+            if (navigator.vibrate) navigator.vibrate(40);
+            try {
+              const { ilac } = await barkodCoz(metin);
+              if (!oturumEtkin(oturumNo)) return;
+              if (ilac) secildi(ilac);
+              else toast('Ürün bulunamadı');
+            } catch (e) {
+              if (!oturumEtkin(oturumNo)) return;
+              toast(e.message);
+            }
+          });
+        } catch {
+          if (aktifOturum === oturumNo) {
+            aktifOturum = null;
+            kamKutu.hidden = true;
+            kamKutu.innerHTML = '';
           }
-        });
+          return;
+        }
+        if (!oturumEtkin(oturumNo)) {
+          if (typeof dur === 'function') dur();
+          if (aktifOturum === oturumNo) aktifOturum = null;
+          return;
+        }
+        if (typeof dur === 'function') {
+          kameraDur = dur;
+        } else {
+          aktifOturum = null;
+        }
       });
   }
 
