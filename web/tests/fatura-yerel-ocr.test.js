@@ -8,7 +8,8 @@ process.env.ECZAM_FATURA_KLASORU = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-
 
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db } = require('../server/db');
-const { qrCoz, kalemGuveni } = require('../server/faturaOku');
+const { qrCoz, kalemGuveni, normalize, duzeltmeHatasi } = require('../server/faturaOku');
+const Barkod = require('../public/js/barkod');
 const { metindenFaturaCoz, ocrSayiDuzelt, belgeTipiBul } = require('../server/faturaMetinCoz');
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7), Buffer.from([0xff, 0xd9])]);
@@ -191,7 +192,7 @@ test('yerel OCR metin cozumleyici: ayni satirdaki toplam etiketlerini kendi dili
 
 test('kalemGuveni: satir guven skoru ve uyari bayraklarini uretir', () => {
   const temiz = kalemGuveni({
-    urun_adi: 'PAROL', barkod: '8699546090115', ilac_id: 1,
+    urun_adi: 'PAROL', barkod: '8699546090112', ilac_id: 1,
     miktar: 10, birim_fiyat: 50, iskonto_orani: 10, kdv_orani: 10, kdv_tutari: 45, tutar: 450, alis_degisim: 0
   });
   assert.equal(temiz.guven, 'yuksek');
@@ -215,6 +216,71 @@ test('kalemGuveni: satir guven skoru ve uyari bayraklarini uretir', () => {
   assert.ok(ortaKodlar.includes('barkod_eksik'));
   assert.ok(ortaKodlar.includes('katalog_yok'));
   assert.ok(ortaKodlar.includes('fiyat_farki'));
+});
+
+test('kalemGuveni ve Barkod: 13/14 hane GS1 kontrol hanesi uyarisi, kisa barkod uyumlulugu ve engellememe', () => {
+  const temizSatir = (barkod) => ({
+    urun_adi: 'SENTETIK URUN', barkod, ilac_id: 1,
+    miktar: 5, birim_fiyat: 20, iskonto_orani: 0, kdv_orani: 10, kdv_tutari: 10, tutar: 100, alis_degisim: 0
+  });
+
+  const vakalar = [
+    // Gecerli EAN-13 (13 hane)
+    { ad: 'gecerli EAN-13', barkod: '1234567890128', gtin: true, guven: 'yuksek', kodlar: [] },
+    { ad: 'gecerli EAN-13 kontrol 0', barkod: '1000000000030', gtin: true, guven: 'yuksek', kodlar: [] },
+    // 1 hane bozulmus EAN-13
+    { ad: 'bozuk EAN-13 kontrol hanesi', barkod: '1234567890129', gtin: false, guven: 'orta', kodlar: ['barkod_kontrol_hatali'] },
+    { ad: 'bozuk EAN-13 govde hanesi', barkod: '2234567890128', gtin: false, guven: 'orta', kodlar: ['barkod_kontrol_hatali'] },
+    { ad: 'bozuk EAN-13 kontrol 0->1', barkod: '1000000000031', gtin: false, guven: 'orta', kodlar: ['barkod_kontrol_hatali'] },
+    // Gecerli GTIN-14 (14 hane)
+    { ad: 'gecerli GTIN-14 sifir on ekli', barkod: '01234567890128', gtin: true, guven: 'yuksek', kodlar: [] },
+    { ad: 'gecerli GTIN-14 gosterge 1', barkod: '11234567890125', gtin: true, guven: 'yuksek', kodlar: [] },
+    { ad: 'gecerli GTIN-14 kontrol 0', barkod: '20000000000110', gtin: true, guven: 'yuksek', kodlar: [] },
+    // 1 hane bozulmus GTIN-14
+    { ad: 'bozuk GTIN-14 kontrol hanesi', barkod: '01234567890127', gtin: false, guven: 'orta', kodlar: ['barkod_kontrol_hatali'] },
+    { ad: 'bozuk GTIN-14 gosterge hanesi', barkod: '11234567890128', gtin: false, guven: 'orta', kodlar: ['barkod_kontrol_hatali'] },
+    { ad: 'bozuk GTIN-14 govde hanesi', barkod: '12234567890125', gtin: false, guven: 'orta', kodlar: ['barkod_kontrol_hatali'] },
+    { ad: 'bozuk GTIN-14 son hane 5->6', barkod: '11234567890126', gtin: false, guven: 'orta', kodlar: ['barkod_kontrol_hatali'] },
+    // 8-12 hane mevcut uyumluluk (GS1 uyarisi uretmez)
+    { ad: '8 hane kisa barkod', barkod: '12345678', gtin: false, guven: 'yuksek', kodlar: [] },
+    { ad: '10 hane kisa barkod', barkod: '1234567890', gtin: false, guven: 'yuksek', kodlar: [] },
+    { ad: '12 hane kisa barkod', barkod: '123456789012', gtin: false, guven: 'yuksek', kodlar: [] },
+    // Eksik / gecersiz uzunluk / sayisal olmayan mevcut uyari korunur
+    { ad: 'eksik barkod null', barkod: null, gtin: false, guven: 'orta', kodlar: ['barkod_eksik'] },
+    { ad: '7 hane cok kisa', barkod: '1234567', gtin: false, guven: 'orta', kodlar: ['barkod_eksik'] },
+    { ad: '15 hane cok uzun', barkod: '123456789012345', gtin: false, guven: 'orta', kodlar: ['barkod_eksik'] },
+    { ad: 'sayisal olmayan 13 karakter', barkod: '123456789012X', gtin: false, guven: 'orta', kodlar: ['barkod_eksik'] }
+  ];
+
+  for (const v of vakalar) {
+    assert.equal(Barkod.gtinGecerli(v.barkod), v.gtin, `${v.ad}: gtinGecerli`);
+    const satir = temizSatir(v.barkod);
+    const sonuc = kalemGuveni(satir);
+    assert.equal(sonuc.guven, v.guven, `${v.ad}: guven`);
+    assert.deepEqual(sonuc.uyari_bayraklari.map((b) => b.kod), v.kodlar, `${v.ad}: bayrak kodlari`);
+    for (const b of sonuc.uyari_bayraklari) {
+      assert.equal(b.seviye, 'orta', `${v.ad}: seviye`);
+    }
+    // Ham barkod degeri degistirilmez
+    assert.equal(satir.barkod, v.barkod, `${v.ad}: ham deger korunur`);
+  }
+
+  // Paylasilan EAN-13 yardimcilari ve SVG cikti davranisi korunur
+  assert.equal(Barkod.ean13KontrolHanesi('123456789012'), 8);
+  assert.equal(Barkod.ean13KontrolHanesi([...'123456789012']), 8);
+  assert.ok(Number.isNaN(Barkod.ean13KontrolHanesi('123')));
+  assert.equal(Barkod.ean13Gecerli('1234567890128'), true);
+  assert.equal(Barkod.ean13Gecerli('1234567890129'), false);
+  assert.equal(Barkod.ean13Gecerli('01234567890128'), false);
+  assert.match(Barkod.svg('1234567890128'), /data-tur="EAN-13"/);
+  assert.match(Barkod.svg('01234567890128'), /data-tur="Code 128"/);
+  assert.match(Barkod.svg('1234567890129'), /data-tur="Code 128"/);
+
+  // Hatali kontrol haneli GTIN normalize ve duzeltme akisini engellemez, ham degeri korur
+  const bozukGtin14 = '11234567890126';
+  const norm = normalize({ kalemler: [temizSatir(bozukGtin14)] });
+  assert.equal(norm.kalemler[0].barkod, bozukGtin14);
+  assert.equal(duzeltmeHatasi({ kalemler: [temizSatir(bozukGtin14)] }), null);
 });
 
 test('API yerel-oku: yetki, sube, bozuk girdi, koruma ve guven bayraklari', async () => {

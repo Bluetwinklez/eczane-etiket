@@ -638,6 +638,7 @@
     miktar_eksik: 'Miktar?',
     fiyat_eksik: 'Fiyat?',
     barkod_eksik: 'Barkod?',
+    barkod_kontrol_hatali: 'Barkod hatalı',
     katalog_yok: 'Katalog?',
     fiyat_farki: 'Fiyat farkı',
     son_alis_fiyat_artisi: 'Son alış farkı'
