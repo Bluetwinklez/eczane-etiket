@@ -362,6 +362,68 @@ test('yerel OCR metin cozumleyici: ayni satirdaki fatura ve vade tarihlerini iki
   assert.deepEqual([tekilEtiketOnceTarih.baslik.tarih, tekilEtiketOnceTarih.baslik.vade_tarihi], ['2026-12-05', '2027-01-05']);
 });
 
+test('yerel OCR metin cozumleyici: tek haneli gun/ay tarihlerini ve etiketli SKT tarihini normalleştirir, gecersiz/kismi tarihleri yok sayar', () => {
+  const sentetikFatura = (tarihSatiri, kalemSatiri = '1 PAROL 500 MG 20 TABLET 8699546090115 4 KUTU 50,00 %0 %10 20,00 200,00 LOT: P-99 SKT 2.7.2028') => [
+    'ANADOLU ECZA DEPOSU TIC. A.S.',
+    'VKN: 1234567890',
+    'Fatura No: KSA2026000000101',
+    tarihSatiri,
+    kalemSatiri,
+    'Ödenecek Tutar: 220,00 TL'
+  ].join('\n');
+
+  const tekHaneli = metindenFaturaCoz(sentetikFatura('Fatura Tarihi: 9.2.2026 Vade Tarihi: 1/3/2026'));
+  assert.deepEqual([tekHaneli.baslik.tarih, tekHaneli.baslik.vade_tarihi], ['2026-02-09', '2026-03-01']);
+  assert.equal(tekHaneli.kalemler.length, 1);
+  assert.deepEqual([tekHaneli.kalemler[0].parti_no, tekHaneli.kalemler[0].skt, tekHaneli.kalemler[0].tutar], ['P-99', '2028-07-02', 200]);
+
+  const tersSira = metindenFaturaCoz(
+    sentetikFatura(
+      'Vade Tarihi: 1/3/2026 Fatura Tarihi: 9-2-2026',
+      '1 PAROL 500 MG 20 TABLET 8699546090115 4 KUTU 50,00 %0 %10 20,00 200,00 SKT: 2.7.2028'
+    )
+  );
+  assert.deepEqual([tersSira.baslik.tarih, tersSira.baslik.vade_tarihi], ['2026-02-09', '2026-03-01']);
+  assert.deepEqual([tersSira.kalemler[0].skt, tersSira.kalemler[0].tutar], ['2028-07-02', 200]);
+
+  const sktUzunEtiket = metindenFaturaCoz(
+    sentetikFatura(
+      'Fatura Tarihi: 05.12.2026   Vade Tarihi: 2027-01-05',
+      '1 PAROL 500 MG 20 TABLET 8699546090115 4 KUTU 50,00 %0 %10 20,00 200,00 Son Kullanma Tarihi 2.7.2028'
+    )
+  );
+  assert.deepEqual([sktUzunEtiket.baslik.tarih, sktUzunEtiket.baslik.vade_tarihi], ['2026-12-05', '2027-01-05']);
+  assert.deepEqual([sktUzunEtiket.kalemler[0].skt, sktUzunEtiket.kalemler[0].tutar], ['2028-07-02', 200]);
+
+  // Gecersiz takvim tarihi, iki haneli yil ve kismi tarihler yok sayilir; ayni satirdaki diger alan karismaz
+  const gecersizTakvim = metindenFaturaCoz(
+    sentetikFatura(
+      'Fatura Tarihi: 31.2.2026 Vade Tarihi: 1/3/2026',
+      '1 Deneme ürün 2 KUTU 50,00 %10 10,00 100,00 LOT: 1234567890123 SKT 31.2.2026'
+    )
+  );
+  assert.deepEqual([gecersizTakvim.baslik.tarih, gecersizTakvim.baslik.vade_tarihi], [null, '2026-03-01']);
+  assert.deepEqual([gecersizTakvim.kalemler[0].parti_no, gecersizTakvim.kalemler[0].skt, gecersizTakvim.kalemler[0].tutar], ['1234567890123', null, 100]);
+
+  const gecersizVade = metindenFaturaCoz(sentetikFatura('Fatura Tarihi: 9.2.2026 Vade Tarihi: 31.2.2026'));
+  assert.deepEqual([gecersizVade.baslik.tarih, gecersizVade.baslik.vade_tarihi], ['2026-02-09', null]);
+
+  const ikiHaneliYil = metindenFaturaCoz(sentetikFatura('Fatura Tarihi: 9.2.26 Vade Tarihi: 1/3/2026'));
+  assert.deepEqual([ikiHaneliYil.baslik.tarih, ikiHaneliYil.baslik.vade_tarihi], [null, '2026-03-01']);
+
+  const ikiHaneliYilVade = metindenFaturaCoz(sentetikFatura('Fatura Tarihi: 9.2.2026 Vade Tarihi: 01/03/26'));
+  assert.deepEqual([ikiHaneliYilVade.baslik.tarih, ikiHaneliYilVade.baslik.vade_tarihi], ['2026-02-09', null]);
+
+  const kismiAyYil = metindenFaturaCoz(sentetikFatura('Fatura Tarihi: 2.2026 Vade Tarihi: 1/3/2026'));
+  assert.deepEqual([kismiAyYil.baslik.tarih, kismiAyYil.baslik.vade_tarihi], [null, '2026-03-01']);
+
+  const kismiGunAy = metindenFaturaCoz(sentetikFatura('Fatura Tarihi: 9.2 Vade Tarihi: 2026-03'));
+  assert.deepEqual([kismiGunAy.baslik.tarih, kismiGunAy.baslik.vade_tarihi], [null, null]);
+
+  const onceGecersizSonraEtiket = metindenFaturaCoz(sentetikFatura('9.2.2026 Fatura Tarihi: 31.2.2026'));
+  assert.equal(onceGecersizSonraEtiket.baslik.tarih, null);
+});
+
 test('yerel OCR metin cozumleyici: ayni satirdaki toplam etiketlerini kendi diliminden ayristirir', () => {
   const sentetikAltBilgi = (altSatir, kalemli = true) => [
     'ANADOLU ECZA DEPOSU TIC. A.S.',
@@ -517,6 +579,68 @@ test('yerel OCR metin cozumleyici: karisik satici/alici satirinda yalnizca acik 
   assert.equal(metindenFaturaCoz(sentetikVkn('Satıcı VKN: 1234567890   Alıcı VKN: 9876543210'), qr).baslik.tedarikci_vkn, '9999999999');
 });
 
+test('yerel OCR metin cozumleyici: ayni acik satici VKN/TCKN tekrarini korur, celiskide bos birakir ve sezgisele dusmez', () => {
+  const sentetikCokluVkn = (...ekSatirlar) => [
+    'ANADOLU ECZA DEPOSU TIC. A.S.',
+    ...ekSatirlar,
+    'Fatura No: VKN2026000000202',
+    'Fatura Tarihi: 05.12.2026',
+    'ETTN: 11111111-2222-4333-8444-555555555555',
+    '1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %0 %10 10,00 100,00',
+    'Ödenecek Tutar: 110,00 TL'
+  ].join('\n');
+
+  // Ayni acik satici VKN/TCKN farkli sayfalarda veya ayni satirda tekrarlaniyorsa korunur
+  const ayniCokSayfa = metindenFaturaCoz(
+    sentetikCokluVkn('Satıcı VKN: 1234567890   Alıcı VKN: 9876543210', '--- SAYFA 2 ---', 'Tedarikçi Vergi Kimlik No: 123456789O')
+  );
+  assert.equal(ayniCokSayfa.baslik.tedarikci_vkn, '1234567890');
+  assert.equal(ayniCokSayfa.baslik.fatura_no, 'VKN2026000000202');
+  assert.equal(ayniCokSayfa.kalemler.length, 1);
+
+  assert.equal(
+    metindenFaturaCoz(sentetikCokluVkn('Satıcı VKN: 1234567890   Tedarikçi VKN: 1234567890')).baslik.tedarikci_vkn,
+    '1234567890'
+  );
+
+  // Farkli sayfalarda veya ayni satirda birden fazla farkli gecerli acik satici degeri varsa bos birakilir
+  const celiskiliSayfalar = metindenFaturaCoz(
+    sentetikCokluVkn('Satıcı VKN: 1234567890   Alıcı VKN: 9876543210', '--- SAYFA 2 ---', 'Satıcı VKN: 2222222222   Alıcı VKN: 9876543210')
+  );
+  assert.equal(celiskiliSayfalar.baslik.tedarikci_vkn, null);
+  assert.equal(celiskiliSayfalar.baslik.fatura_no, 'VKN2026000000202');
+  assert.equal(celiskiliSayfalar.baslik.ettn, '11111111-2222-4333-8444-555555555555');
+  assert.equal(celiskiliSayfalar.kalemler.length, 1);
+
+  assert.equal(
+    metindenFaturaCoz(sentetikCokluVkn('Satıcı VKN: 1234567890   Tedarikçi TCKN: 22222222221')).baslik.tedarikci_vkn,
+    null
+  );
+
+  // Celiskili acik satici degerlerinde etiketsiz sezgisel VKN tahmini devreye girmez (once veya sonra)
+  assert.equal(
+    metindenFaturaCoz(sentetikCokluVkn('VKN: 3333333333', 'Satıcı VKN: 1234567890', '--- SAYFA 2 ---', 'Tedarikçi VKN: 2222222222')).baslik.tedarikci_vkn,
+    null
+  );
+  assert.equal(
+    metindenFaturaCoz(sentetikCokluVkn('Satıcı VKN: 1234567890', 'Satıcı VKN: 2222222222', 'VKN: 3333333333')).baslik.tedarikci_vkn,
+    null
+  );
+
+  // Gecersiz acik satici degeri tekil gecerli acik satici degerini bozmaz
+  assert.equal(
+    metindenFaturaCoz(sentetikCokluVkn('Satıcı VKN: 1234567890', '--- SAYFA 2 ---', 'Satıcı VKN: 12345')).baslik.tedarikci_vkn,
+    '1234567890'
+  );
+
+  // QR onceligi celiskili acik satici VKN durumunda da korunur
+  const qr = qrCoz(JSON.stringify({ vkntckn: '9999999999', no: 'QR2026000000009' }));
+  assert.equal(
+    metindenFaturaCoz(sentetikCokluVkn('Satıcı VKN: 1234567890', '--- SAYFA 2 ---', 'Satıcı VKN: 2222222222'), qr).baslik.tedarikci_vkn,
+    '9999999999'
+  );
+});
+
 test('yerel OCR metin cozumleyici: acik ETTN satirini tercih eder, sonraki satir ETTN ve belirsiz UUID durumlarini ayristirir', () => {
   const U1 = 'aaaaaaaa-1111-4222-8333-444444444444';
   const U2 = 'bbbbbbbb-2222-4333-8444-555555555555';
@@ -573,6 +697,108 @@ test('yerel OCR metin cozumleyici: acik ETTN satirini tercih eder, sonraki satir
   assert.equal(metindenFaturaCoz(sentetikEttn(`ETTN: ${U1}`), qr).baslik.ettn, U3.toUpperCase());
   assert.equal(metindenFaturaCoz(sentetikEttn(`ETTN: ${U1}`, `ETTN: ${U2}`), qr).baslik.ettn, U3.toUpperCase());
   assert.equal(metindenFaturaCoz(sentetikEttn(U1, U2), qr).baslik.ettn, U3.toUpperCase());
+});
+
+test('yerel OCR metin cozumleyici: kosul/aciklama satirlarinda belge tipini bozmaz, gercek baslik ve degerleri korur', () => {
+  const sentetikBelgeTipi = (...ekSatirlar) => [
+    'ANADOLU ECZA DEPOSU TIC. A.S.',
+    'VKN: 1234567890',
+    'Fatura No: BLG2026000000101',
+    'Fatura Tarihi: 05.12.2026',
+    ...ekSatirlar,
+    '1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %0 %10 10,00 100,00',
+    'Ödenecek Tutar: 110,00 TL'
+  ].join('\n');
+
+  // Siradan kosul, not, aciklama ve tablo sutun satirlari alis faturasini iade veya fiyat_farki yapmaz
+  const yanlisPozitifSatirlar = [
+    'Fiyat farkı talepleri bir sonraki aya aktarılır',
+    'IADE koşulları için depoya başvurun',
+    'İade ve değişim süresi 7 gündür.',
+    'Not: Fiyat farkı faturası ay sonunda ayrıca düzenlenir.',
+    'Açıklama: Hasarlı ürünler için iade faturası düzenleyiniz.',
+    'Satıştan iade talepleri 7 gün içinde değerlendirilir.',
+    'Alınan iade ürünleri depo onayına tabidir.',
+    'İade / değişim şartları arka sayfadadır.',
+    'Belge tipi iade koşullarına göre belirlenir.',
+    'Sıra  Ürün Adı   Birim Fiyat   Fiyat Farkı   Tutar',
+    'Sıra  Ürün Adı   Miktar   İade   Tutar'
+  ];
+
+  for (const satir of yanlisPozitifSatirlar) {
+    const metin = sentetikBelgeTipi(satir);
+    assert.equal(belgeTipiBul(metin), 'alis', `belgeTipiBul -> alis: ${satir}`);
+    const sonuc = metindenFaturaCoz(metin);
+    assert.equal(sonuc.belge_tipi, 'alis', `metindenFaturaCoz -> alis: ${satir}`);
+    assert.equal(sonuc.baslik.tedarikci_vkn, '1234567890', `vkn korunur: ${satir}`);
+    assert.equal(sonuc.baslik.fatura_no, 'BLG2026000000101', `fatura_no korunur: ${satir}`);
+    assert.equal(sonuc.baslik.tarih, '2026-12-05', `tarih korunur: ${satir}`);
+    assert.equal(sonuc.kalemler.length, 1, `kalem korunur: ${satir}`);
+  }
+
+  // Gercek iade basliklari, etiketli degerler, acik iade varyantlari ve tekil/ASCII kisa degerler korunur
+  const iadeSatirlari = [
+    'İADE FATURASI',
+    'IADE FATURASI',
+    'İade Faturası',
+    'E-FATURA - İADE FATURASI',
+    '*** İADE FATURASI ***',
+    'ANADOLU ECZA DEPOSU TIC. A.S.   İADE FATURASI',
+    'İADE',
+    'IADE',
+    'iade',
+    'Belge Tipi:\nIADE',
+    'Belge Tipi: İADE',
+    'Belge Tipi: IADE',
+    'Fatura Tipi: İADE   Senaryo: TİCARİFATURA',
+    'Belge Türü: İade Faturası',
+    'SATIŞTAN İADE',
+    'SATISTAN IADE',
+    'Satıştan İade Faturası',
+    'ALINAN İADE',
+    'ALINAN IADE',
+    'Alınan İade Faturası',
+    'ALIŞ İADE',
+    'ALIS IADE',
+    'Alıştan İade',
+    'ANADOLU ECZA DEPOSU   SATIŞTAN İADE',
+    'ALINAN İADE   Fatura No: BLG2026000000101'
+  ];
+
+  for (const satir of iadeSatirlari) {
+    const metin = sentetikBelgeTipi(satir);
+    assert.equal(belgeTipiBul(metin), 'iade', `belgeTipiBul -> iade: ${satir}`);
+    assert.equal(metindenFaturaCoz(metin).belge_tipi, 'iade', `metindenFaturaCoz -> iade: ${satir}`);
+  }
+
+  // Gercek fiyat farki basliklari, etiketli degerler ve tekil/ASCII kisa degerler korunur
+  const fiyatFarkiSatirlari = [
+    'FİYAT FARKI FATURASI',
+    'FIYAT FARKI FATURASI',
+    'E-ARŞİV FATURA / FİYAT FARKI FATURASI',
+    'FİYAT FARKI FATURASI   Fatura No: BLG2026000000101',
+    'FİYAT FARKI',
+    'FIYAT FARKI',
+    'fiyat farki',
+    'FIYAT_FARKI',
+    'Belge Tipi:\nFIYAT FARKI',
+    'Belge Tipi: Fiyat Farkı',
+    'Belge Tipi: FIYAT FARKI',
+    'Belge Tipi: FIYAT_FARKI',
+    'Fatura No: BLG2026000000101   Fatura Tipi: FİYAT FARKI',
+    'Fatura Türü: Fiyat Farkı'
+  ];
+
+  for (const satir of fiyatFarkiSatirlari) {
+    const metin = sentetikBelgeTipi(satir);
+    assert.equal(belgeTipiBul(metin), 'fiyat_farki', `belgeTipiBul -> fiyat_farki: ${satir}`);
+    assert.equal(metindenFaturaCoz(metin).belge_tipi, 'fiyat_farki', `metindenFaturaCoz -> fiyat_farki: ${satir}`);
+  }
+
+  // Gercek iade faturasinda gecen fiyat farki kosul notu belge tipini fiyat_farki yapmaz
+  const iadeVeFiyatFarkiNotu = sentetikBelgeTipi('İADE FATURASI', 'Fiyat farkı talepleri bir sonraki aya aktarılır');
+  assert.equal(belgeTipiBul(iadeVeFiyatFarkiNotu), 'iade');
+  assert.equal(metindenFaturaCoz(iadeVeFiyatFarkiNotu).belge_tipi, 'iade');
 });
 
 test('kalemGuveni: satir guven skoru ve uyari bayraklarini uretir', () => {
