@@ -70,6 +70,56 @@ def _beep_warning():
         pass
 
 
+def _clean_patient_name(name: Optional[str]) -> str:
+    """Hasta adını baştaki/sondaki ve yinelenen boşluklardan arındırır."""
+    return " ".join(str(name or "").split())
+
+
+def _normalize_patient_name(name: Optional[str]) -> str:
+    """Hasta adını boşluk ve Türkçe büyük/küçük harf farkını yok sayacak şekilde normalize eder."""
+    cleaned = _clean_patient_name(name)
+    if not cleaned:
+        return ""
+    return tr_upper(cleaned.replace("i\u0307", "i"))
+
+
+def _resolve_schedule_patient(entries) -> tuple[Optional[str], Optional[str]]:
+    """Çizelge girdilerinden tek hasta kimliğini çözer; farklı kimlikler varsa uyarı mesajı döndürür."""
+    named_patients: dict[str, str] = {}
+    has_anonymous = False
+
+    for entry in entries:
+        cleaned = _clean_patient_name(getattr(entry, "patient_name", None))
+        normalized = _normalize_patient_name(cleaned)
+        if normalized:
+            named_patients.setdefault(normalized, cleaned)
+        else:
+            has_anonymous = True
+
+    if len(named_patients) > 1:
+        labels = list(named_patients.values())
+        if has_anonymous:
+            labels.append("(Hasta adı boş)")
+        return None, (
+            "Hasta İlaç Kullanım Çizelgesi (A4) yalnızca tek bir hasta için oluşturulabilir.\n\n"
+            f"Toplu listede birden fazla hasta kimliği bulunuyor: {', '.join(labels)}.\n\n"
+            "Farklı hastaların ilaçlarını aynı çizelgede karıştırmamak için listeyi tek hastaya ait kayıtlarla güncelleyin."
+        )
+
+    if len(named_patients) == 1 and has_anonymous:
+        patient_label = next(iter(named_patients.values()))
+        return None, (
+            "Hasta İlaç Kullanım Çizelgesi (A4) yalnızca tek bir hasta için oluşturulabilir.\n\n"
+            f"Toplu listede '{patient_label}' adına kayıtlı ilaçlar ile hasta adı boş kayıtlar bir arada bulunuyor.\n\n"
+            "Farklı hastaların ilaçlarını aynı çizelgede karıştırmamak için hasta adı boş kayıtları düzenleyin veya listeden çıkarın."
+        )
+
+    if len(named_patients) == 1:
+        return next(iter(named_patients.values())), None
+
+    return "", None
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -1026,7 +1076,13 @@ class App(tk.Tk):
             messagebox.showwarning("Eksik Bilgi", "Lütfen önce bir veya birden fazla ilaç girin veya toplu listeye ekleyin.")
             return
 
-        patient = self.patient_var.get().strip() or (entries[0].patient_name if entries else "")
+        resolved_patient, conflict_warning = _resolve_schedule_patient(entries)
+        if conflict_warning is not None:
+            messagebox.showwarning("Farklı Hastalar Karışamaz", conflict_warning)
+            return
+
+        form_patient = _clean_patient_name(self.patient_var.get()) if hasattr(self, "patient_var") and self.patient_var is not None else ""
+        patient = resolved_patient or form_patient
         pharmacy_name = self.active_profile.get("name", "Eczanem")
         phone = self.active_profile.get("phone", "")
 
