@@ -5,6 +5,25 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test, expect, girisYap } = require('./yardimcilar');
 
+test('fatura satırında aynı şubenin son alış maliyetine göre fiyat artışı görünür', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const urun = db.prepare("SELECT id, ad, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+  const alim = db.prepare("INSERT INTO mal_kabulleri (sube_id, fatura_tarihi) VALUES (1, '2020-01-01')").run();
+  db.prepare('INSERT INTO mal_kabul_kalemleri (mal_kabul_id, ilac_id, adet, alis_fiyati, birim_maliyet) VALUES (?, ?, 1, 20, 20)')
+    .run(Number(alim.lastInsertRowid), urun.id);
+  const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', { data: {} });
+  expect(yanit.status()).toBe(201);
+  const { id } = await yanit.json();
+  db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, birim_fiyat, tutar, kdv_orani, kdv_tutari, ilac_id)
+    VALUES (?, 1, ?, ?, 1, 23.01, 23.01, 0, 0, ?)`).run(id, urun.ad, urun.barkod, urun.id);
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  const rozet = page.getByText('Son alış farkı', { exact: true });
+  await expect(rozet).toBeVisible();
+  await expect(rozet).toHaveAttribute('title', /20,00 TL.*23,01 TL/);
+});
+
 test('fatura: elle giriste barkod, ada gore urun, otomatik tutar/KDV ve toplamlar', async ({ page, eczam }) => {
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));

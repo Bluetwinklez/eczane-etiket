@@ -635,7 +635,8 @@
     fiyat_eksik: 'Fiyat?',
     barkod_eksik: 'Barkod?',
     katalog_yok: 'Katalog?',
-    fiyat_farki: 'Fiyat farkı'
+    fiyat_farki: 'Fiyat farkı',
+    son_alis_fiyat_artisi: 'Son alış farkı'
   };
   const bayrakRozetleri = (k) =>
     (Array.isArray(k.uyari_bayraklari) ? k.uyari_bayraklari : [])

@@ -326,7 +326,15 @@ function kalemGuveni(k) {
   if (!k.ilac_id) {
     bayraklar.push({ kod: 'katalog_yok', seviye: 'orta', metin: 'Katalogdaki bir ürünle eşleşmedi' });
   }
-  if (k.alis_degisim !== null && k.alis_degisim !== undefined && Math.abs(Number(k.alis_degisim)) >= 10) {
+  const sonAlis = Math.round(k.son_alis_maliyeti * 100);
+  const buFatura = Math.round(k.birim_maliyet * 100);
+  if (sonAlis > 0 && buFatura * 100 > sonAlis * 115) {
+    const lira = (kurus) => (kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    bayraklar.push({
+      kod: 'son_alis_fiyat_artisi', seviye: 'orta',
+      metin: `Son alış ${lira(sonAlis)} TL; bu faturada ${lira(buFatura)} TL (KDV ve mal fazlası dahil). Artış %15’in üzerinde.`
+    });
+  } else if (k.alis_degisim !== null && k.alis_degisim !== undefined && Math.abs(Number(k.alis_degisim)) >= 10) {
     bayraklar.push({ kod: 'fiyat_farki', seviye: 'orta', metin: `Alış fiyatı katalogdakinden %${Math.abs(Number(k.alis_degisim))} farklı` });
   }
 
