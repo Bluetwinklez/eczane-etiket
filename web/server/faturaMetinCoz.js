@@ -63,6 +63,7 @@ function satirTarihleriniAyristir(ust) {
 
 const BIRIMLER = new Set(['ADET', 'KUTU', 'ŞİŞE', 'SISE', 'FLK', 'AMP', 'KUT', 'PKT', 'TÜP', 'TUP', 'AD']);
 const KDV_ORANLARI = new Set([0, 1, 10, 20]);
+const ETIKETLI_ORAN = /(?<=^|[\s(,;])(?:(?<kdv>K\.?D\.?V\.?)|(?<iskonto>[İIıi]SK(?:ONTO)?\.?))(?:\s*ORAN[İIıi])?\s*[:=]?\s*(?:%\s*(?<oran1>\d+(?:[.,]\d+)?)|(?<oran2>\d+(?:[.,]\d+)?)\s*%|\(\s*%\s*(?<oran3>\d+(?:[.,]\d+)?)\s*\))(?=$|[\s,;)\]])/gi;
 const META_SATIR = /^(?:SIRA\b|ÜRÜN\s*ADI|MAL\s*H[İI]ZMET|AÇIKLAMA\b|BARKOD\b|TOPLAM|ARA\s*TOPLAM|GENEL\s*TOPLAM|KDV\s*HAR[İI]Ç|KDV\s*MATRAH|KDV\s*TUTARI|MATRAH\s*TOPLAM|[İI]SKONTO\s*TOPLAM|HESAPLANAN\s*KDV|ÖDENECEK|VERG[İI]LER\s*DAH[İI]L|YALNIZ\b|IBAN\b|MERS[İI]S\b|T[İI]CARET\s*S[İI]C[İI]L|E-?FATURA|ETTN\b|SAYFA\b|VERG[İI]\s*DA[İI]RES[İI]|ALICI\s*VKN|VKN\b|TCKN\b|TELEFON\b|TEL\s*:|FAX\s*:|ADRES\b|SAYIN\b|FATURA\s*NO|FATURA\s*TAR[İI]H|VADE\s*TAR[İI]H|[İI]ADE\s*FATURA|F[İI]YAT\s*FARKI)/;
 
 const TUTAR_SON_SAYI = /(?:^|[\s:=₺€$])(?<!%\s*)(-?\d[\d.,]*)(?=\s*(?:TL|TRY|EUR|USD|₺|€|\$)?\s*$)/i;
@@ -185,6 +186,8 @@ function kalemSatiriCoz(satir) {
   let calis = satir.replace(/^\s*\d{1,3}[.)]?\s+/, '').trim();
   let parti_no = null;
   let skt = null;
+  let iskonto_orani = null;
+  let kdv_orani = null;
   // Etiketli parti ve tarih alanlarını sayı sütunlarından önce ayır.
   calis = calis.replace(/(?:^|\s)(?:PART[İIıi](?:\s*(?:NUMARASI|NO\.?))?|LOT(?:\s*NO\.?)?)\s*[:=]\s*([A-Z0-9][A-Z0-9/_-]{0,99})(?=\s|$)/gi, (_, parti) => {
     parti_no ??= parti;
@@ -192,6 +195,15 @@ function kalemSatiriCoz(satir) {
   });
   calis = calis.replace(/(?:^|\s)(?:SKT|SON\s*KULLANMA\s*TAR[İIıi]H[İIıi])\s*[:=]\s*(\d{4}-\d{2}-\d{2}|\d{2}[./-]\d{2}[./-]\d{4})(?=\s|$)/gi, (_, tarih) => {
     skt ??= tarihBul(tarih);
+    return ' ';
+  });
+  // Etiketli KDV ve iskonto oranlarını etiketsiz yüzdelerden önce ayır.
+  calis = calis.replace(ETIKETLI_ORAN, (eslesme, ...args) => {
+    const groups = args[args.length - 1];
+    const n = sayiCoz(groups.oran1 ?? groups.oran2 ?? groups.oran3);
+    if (n === null || n < 0 || n > 100) return eslesme;
+    if (groups.kdv !== undefined) kdv_orani ??= n;
+    else if (groups.iskonto !== undefined) iskonto_orani ??= n;
     return ' ';
   }).trim();
   const parcalar = calis.split(/\s+/);
@@ -246,8 +258,6 @@ function kalemSatiriCoz(satir) {
   let miktar = null;
   let mf = null;
   let birim = null;
-  let iskonto_orani = null;
-  let kdv_orani = null;
 
   // 10+2 kalıbı
   kuyruk = kuyruk.replace(/\b(\d+)\s*\+\s*(\d+)\b/, (_, a, b) => {
@@ -269,17 +279,26 @@ function kalemSatiriCoz(satir) {
     if (n !== null) yuzdeler.push(n);
     return ' ';
   });
-  if (yuzdeler.length >= 2) {
-    const son = yuzdeler[yuzdeler.length - 1];
-    if (KDV_ORANLARI.has(son)) {
-      kdv_orani = son;
-      iskonto_orani = yuzdeler[yuzdeler.length - 2];
-    } else {
-      iskonto_orani = yuzdeler[0];
+  if (kdv_orani === null && iskonto_orani === null) {
+    if (yuzdeler.length >= 2) {
+      const son = yuzdeler[yuzdeler.length - 1];
+      if (KDV_ORANLARI.has(son)) {
+        kdv_orani = son;
+        iskonto_orani = yuzdeler[yuzdeler.length - 2];
+      } else {
+        iskonto_orani = yuzdeler[0];
+      }
+    } else if (yuzdeler.length === 1) {
+      if (KDV_ORANLARI.has(yuzdeler[0]) && !/[İIıi]SK/i.test(kuyruk)) kdv_orani = yuzdeler[0];
+      else iskonto_orani = yuzdeler[0];
     }
-  } else if (yuzdeler.length === 1) {
-    if (KDV_ORANLARI.has(yuzdeler[0]) && !/İSK/i.test(kuyruk)) kdv_orani = yuzdeler[0];
-    else iskonto_orani = yuzdeler[0];
+  } else if (yuzdeler.length) {
+    if (iskonto_orani === null) {
+      iskonto_orani = yuzdeler[0];
+    } else if (kdv_orani === null) {
+      const son = yuzdeler[yuzdeler.length - 1];
+      if (KDV_ORANLARI.has(son)) kdv_orani = son;
+    }
   }
 
   // Birim ve kalan sayılar
