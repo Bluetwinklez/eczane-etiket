@@ -2,7 +2,7 @@
 import pytest
 
 from eczane_etiket import data, history, paths, profiles, ui_extras
-from eczane_etiket.main import App, RIGHT_PANEL_WIDTH
+from eczane_etiket.main import AUTOSAVE_MS, App, RIGHT_PANEL_WIDTH
 
 
 @pytest.fixture(scope="module")
@@ -247,6 +247,182 @@ def test_taslak_silinebilir(app):
     assert not app.draft_banner.winfo_ismapped()
     assert ui_extras.load_draft() is None
     assert app.drug_var.get() == ""
+
+
+def test_bekleyen_taslak_karari_verilmeden_otomatik_kayit_dosyayi_degistirmez(app, temiz_durum, monkeypatch):
+    planlanan = []
+    monkeypatch.setattr(app, "after", lambda ms, fn=None, *a: planlanan.append((ms, fn)))
+
+    taslak_yolu = temiz_durum / ui_extras.DRAFT_NAME
+    assert ui_extras.save_draft({
+        "drug": "SENTETIK ILAC 250MG",
+        "patient": "Deneme Hasta",
+        "instructions": "Günde 2x1 tok karnına",
+    }) is True
+    ilk_icerik = taslak_yolu.read_text(encoding="utf-8")
+
+    # Bekleyen geri yükleme afişi açıkken otomatik kayıt mevcut dosyayı silmez ya da üzerine yazmaz
+    app._offer_draft_restore()
+    app.update()
+    assert app.draft_banner.winfo_ismapped()
+
+    app._autosave_draft()
+    assert taslak_yolu.exists()
+    assert taslak_yolu.read_text(encoding="utf-8") == ilk_icerik
+    assert app.draft_banner.winfo_ismapped()
+    assert planlanan[-1] == (AUTOSAVE_MS, app._autosave_draft)
+
+    # Geri yükleme kararı sonrasında değişiklikler otomatik kayıtla diske yazılır
+    app._restore_draft()
+    app.update()
+    assert not app.draft_banner.winfo_ismapped()
+    assert app.drug_var.get() == "SENTETIK ILAC 250MG"
+    app.note_var.set("Sentetik takip notu")
+    app._autosave_draft()
+    guncel = ui_extras.load_draft()
+    assert guncel is not None
+    assert guncel["drug"] == "SENTETIK ILAC 250MG"
+    assert guncel["note"] == "Sentetik takip notu"
+
+
+def test_bekleyen_taslak_silindikten_sonra_yeni_taslak_otomatik_kaydedilir(app, temiz_durum, monkeypatch):
+    planlanan = []
+    monkeypatch.setattr(app, "after", lambda ms, fn=None, *a: planlanan.append((ms, fn)))
+
+    taslak_yolu = temiz_durum / ui_extras.DRAFT_NAME
+    assert ui_extras.save_draft({
+        "drug": "SENTETIK ESKI 100MG",
+        "instructions": "Günde 1x1 aç karnına",
+    }) is True
+    eski_icerik = taslak_yolu.read_text(encoding="utf-8")
+
+    app._offer_draft_restore()
+    app.update()
+    assert app.draft_banner.winfo_ismapped()
+
+    # Karar verilmeden form düzenlense bile eski taslak dosyası korunur
+    app.note_var.set("Karar oncesi not")
+    app._autosave_draft()
+    assert taslak_yolu.read_text(encoding="utf-8") == eski_icerik
+
+    # Sil kararı sonrası eski dosya kalkar, yeni girilen form normal otomatik kaydedilir
+    app._discard_draft()
+    app.update()
+    assert not app.draft_banner.winfo_ismapped()
+    assert not taslak_yolu.exists()
+
+    app.drug_var.set("SENTETIK YENI 500MG")
+    app.instructions_text.insert("1.0", "Günde 3x1 tok karnına")
+    app._autosave_draft()
+    yeni = ui_extras.load_draft()
+    assert yeni is not None
+    assert yeni["drug"] == "SENTETIK YENI 500MG"
+    assert yeni["instructions"] == "Günde 3x1 tok karnına"
+    assert planlanan[-1] == (AUTOSAVE_MS, app._autosave_draft)
+
+
+def _sahte_taslak_uygulamasi(snapshot, *, checked=False, pending_draft=None, restore_after_id="restore-400"):
+    from types import SimpleNamespace
+
+    sahte = App.__new__(App)
+    sahte.tk = object()  # Tk.__getattr__ özyinelemesini önler; kök Tk açılmaz
+    sahte._closing = False
+    sahte._pending_draft = pending_draft
+    sahte._draft_restore_checked = checked
+    sahte._draft_restore_after_id = restore_after_id
+    sahte._preview_after_id = None
+    sahte._drug_search_after_id = None
+    sahte._clipboard_after_id = None
+    sahte._autosave_after_id = "after-autosave"
+    sahte.medula_server = None
+    sahte._iptal_edilenler = []
+    sahte._yok_edildi = False
+    sahte._durum_mesajlari = []
+    sahte._afis_gorunur = False
+    sahte._afis_metni = ""
+    sahte._fav_top_bar = object()
+    sahte.draft_banner_label = SimpleNamespace(config=lambda **kw: setattr(sahte, "_afis_metni", kw.get("text", "")))
+    sahte.draft_banner = SimpleNamespace(
+        pack=lambda **kw: setattr(sahte, "_afis_gorunur", True),
+        pack_forget=lambda: setattr(sahte, "_afis_gorunur", False),
+    )
+    sahte.after_cancel = lambda aid: sahte._iptal_edilenler.append(aid)
+    sahte._save_window_state = lambda: None
+    sahte._form_snapshot = lambda: dict(snapshot)
+    sahte._show_status = lambda msg, **_kw: sahte._durum_mesajlari.append(msg)
+    sahte.destroy = lambda: setattr(sahte, "_yok_edildi", True)
+    return sahte
+
+
+def test_acilis_taslak_kontrolu_tamamlanmadan_erken_kapanis_taslagi_korur(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "DATA_DIR", tmp_path)
+    taslak_yolu = tmp_path / ui_extras.DRAFT_NAME
+    bos_form = {"drug": "", "patient": "", "instructions": ""}
+    dolu_form = {
+        "drug": "SENTETIK YENI 500MG",
+        "patient": "Yeni Hasta",
+        "instructions": "Günde 1x1 aç karnına",
+    }
+
+    assert ui_extras.save_draft({
+        "drug": "SENTETIK ERKEN 250MG",
+        "patient": "Deneme Hasta",
+        "instructions": "Günde 2x1 tok karnına",
+    }) is True
+    eski_icerik = taslak_yolu.read_text(encoding="utf-8")
+
+    # 1. Açılış kontrolü (400ms) tamamlanmadan boş formla kapanış: mevcut taslak korunur
+    erken = _sahte_taslak_uygulamasi(bos_form, checked=False, restore_after_id="restore-400")
+    erken._on_app_close()
+    assert erken._yok_edildi is True
+    assert "restore-400" in erken._iptal_edilenler
+    assert erken._draft_restore_after_id is None
+    assert taslak_yolu.exists()
+    assert taslak_yolu.read_text(encoding="utf-8") == eski_icerik
+
+    # 2. Açılış kontrolü tamamlanmadan dolu yeni formla kapanış: yeni form taslak olarak kaydedilir
+    yeni_dolu = _sahte_taslak_uygulamasi(dolu_form, checked=False, restore_after_id="restore-400")
+    yeni_dolu._on_app_close()
+    assert yeni_dolu._yok_edildi is True
+    assert "restore-400" in yeni_dolu._iptal_edilenler
+    kayitli = ui_extras.load_draft()
+    assert kayitli is not None
+    assert kayitli["drug"] == "SENTETIK YENI 500MG"
+    assert kayitli["patient"] == "Yeni Hasta"
+
+    # 3. Kullanıcı açıkça sil dediğinde mevcut taslak silinir ve kapanışta geri gelmez
+    silinen = _sahte_taslak_uygulamasi(bos_form, checked=False, restore_after_id="restore-400")
+    silinen._discard_draft()
+    assert silinen._draft_restore_checked is True
+    assert "restore-400" in silinen._iptal_edilenler
+    assert not taslak_yolu.exists()
+    silinen._on_app_close()
+    assert not taslak_yolu.exists()
+
+    # 4. Açılış kontrolü çalıştıktan sonra bekleyen karar korunur; normal kapanış kaydı sürer
+    assert ui_extras.save_draft({
+        "drug": "SENTETIK NORMAL 100MG",
+        "instructions": "Günde 3x1 tok karnına",
+    }) is True
+    normal_icerik = taslak_yolu.read_text(encoding="utf-8")
+
+    bekleyen = _sahte_taslak_uygulamasi(bos_form, checked=False, restore_after_id="restore-400")
+    bekleyen._offer_draft_restore()
+    assert bekleyen._draft_restore_checked is True
+    assert bekleyen._draft_restore_after_id is None
+    assert bekleyen._pending_draft is not None
+    assert bekleyen._afis_gorunur is True
+    bekleyen._on_app_close()
+    assert taslak_yolu.read_text(encoding="utf-8") == normal_icerik
+
+    normal_dolu = _sahte_taslak_uygulamasi(dolu_form, checked=True, restore_after_id=None)
+    normal_dolu._on_app_close()
+    assert ui_extras.load_draft()["drug"] == "SENTETIK YENI 500MG"
+
+    normal_bos = _sahte_taslak_uygulamasi(bos_form, checked=True, restore_after_id=None)
+    normal_bos._on_app_close()
+    assert ui_extras.load_draft() is None
+    assert not taslak_yolu.exists()
 
 
 def test_komut_arama_islemi_bulur_ve_calistirir(app):
