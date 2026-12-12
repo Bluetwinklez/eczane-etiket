@@ -131,6 +131,17 @@ function kalemSatiriCoz(satir) {
 
   // Baştaki sıra numarasını temizle (ör. "1 PAROL ...")
   let calis = satir.replace(/^\s*\d{1,3}[.)]?\s+/, '').trim();
+  let parti_no = null;
+  let skt = null;
+  // Etiketli parti ve tarih alanlarını sayı sütunlarından önce ayır.
+  calis = calis.replace(/(?:^|\s)(?:PART[İIıi](?:\s*(?:NUMARASI|NO\.?))?|LOT(?:\s*NO\.?)?)\s*[:=]\s*([A-Z0-9][A-Z0-9/_-]{0,99})(?=\s|$)/gi, (_, parti) => {
+    parti_no ??= parti;
+    return ' ';
+  });
+  calis = calis.replace(/(?:^|\s)(?:SKT|SON\s*KULLANMA\s*TAR[İIıi]H[İIıi])\s*[:=]\s*(\d{4}-\d{2}-\d{2}|\d{2}[./-]\d{2}[./-]\d{4})(?=\s|$)/gi, (_, tarih) => {
+    skt ??= tarihBul(tarih);
+    return ' ';
+  }).trim();
   const parcalar = calis.split(/\s+/);
   if (parcalar.length < 3) return null;
 
@@ -278,7 +289,9 @@ function kalemSatiriCoz(satir) {
     iskonto_orani,
     kdv_orani,
     kdv_tutari,
-    tutar
+    tutar,
+    parti_no,
+    skt
   };
 }
 

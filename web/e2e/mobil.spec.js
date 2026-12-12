@@ -239,6 +239,7 @@ test('mobilde fatura kalemleri ve kontrol uyarıları ayrı kartlarda incelenir'
     VALUES (?, ?, ?, ?, 1, 20, 20, 0, 0, ?)`);
   kalemEkle.run(id, 1, urun.ad, urun.barkod, urun.id);
   kalemEkle.run(id, 2, 'Deneme <em>ürünü</em>', null, null);
+  db.prepare('UPDATE fatura_kalemleri SET parti_no = ?, skt = ? WHERE fatura_id = ? AND sira = 2').run('LOT-26', '2028-06-30', id);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const ac = page.getByRole('button', { name: /KART-E2E kalemlerini incele/ });
   await ac.click();
@@ -250,6 +251,8 @@ test('mobilde fatura kalemleri ve kontrol uyarıları ayrı kartlarda incelenir'
   await pencere.getByLabel('Yalnız kontrol gerekenler').check();
   await expect(pencere.locator('.ft-kalem-kart:visible')).toHaveCount(1);
   await expect(pencere.getByText('Barkod eksik veya geçersiz uzunlukta')).toBeVisible();
+  await expect(pencere.getByText('LOT-26', { exact: true })).toBeVisible();
+  await expect(pencere.getByText('30.06.2028', { exact: true })).toBeVisible();
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
