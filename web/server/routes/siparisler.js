@@ -10,6 +10,7 @@ const { stokYeterlilik } = require('../stokAnaliz');
 const { mevsimselTahmin } = require('../mevsimsel');
 const { URUN_SINIRLARI } = require('../sabitler');
 const router = express.Router();
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // Siparis kalemleri: adet 1..1 milyon tam sayi (kesirli kutu siparis edilmez), tahmini fiyat bos ya da 0..10 milyon.
 // Ayni urun iki satirda gelirse adetler toplanir (teslimde tek satir olarak islenir, satir siniri toplamda gecerli).
@@ -187,7 +188,8 @@ router.get('/oneri', (req, res) => {
 
 // Secilen gruplardan tek tikla taslak siparisler
 router.post('/oneri', (req, res) => {
-  const gruplar = Array.isArray(req.body && req.body.gruplar) ? req.body.gruplar : [];
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const gruplar = Array.isArray(req.body.gruplar) ? req.body.gruplar : [];
   const gecerli = gruplar.filter((g) => g && g.tedarikci_id && Array.isArray(g.kalemler) && g.kalemler.length);
   if (!gecerli.length) return res.status(400).json({ error: 'Depo seçili ve ürünü olan grup yok' });
   const tedarikci = db.prepare('SELECT id FROM tedarikciler WHERE id = ?');
@@ -244,6 +246,7 @@ router.get('/:id/csv', (req, res) => {
 });
 
 router.post('/:id/eposta', async (req, res) => {
+  if (req.body !== undefined && !duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const f = siparisFormu(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Sipariş bulunamadı' });
   if (!f.kalemler.length) return res.status(400).json({ error: 'Siparişte ürün yok' });
@@ -268,6 +271,7 @@ router.get('/depolar', (req, res) => {
 });
 
 router.put('/depolar/:id/ayar', requireRole('admin'), (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const t = db.prepare('SELECT id FROM tedarikciler WHERE id=?').get(req.params.id);
   if (!t) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
   try {
@@ -279,6 +283,7 @@ router.put('/depolar/:id/ayar', requireRole('admin'), (req, res) => {
 });
 
 router.post('/depolar/:id/fiyat-stok', async (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const { ilac_idler } = req.body;
   if (!Array.isArray(ilac_idler) || !ilac_idler.length || ilac_idler.length > 100 || ilac_idler.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
     return res.status(400).json({ error: '1–100 arası geçerli ürün seçin.' });
@@ -412,6 +417,7 @@ function siparisEkle(user, { tedarikci, kalemler, not }) {
 }
 
 router.post('/', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const plan = siparisHazirla(req.body);
   if (plan.hata) return res.status(plan.kod).json({ error: plan.hata });
   db.exec('BEGIN IMMEDIATE');
@@ -429,6 +435,7 @@ router.post('/', (req, res) => {
 });
 
 router.post('/:id/kapat', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const siparis = db.prepare('SELECT * FROM siparisler WHERE id = ?').get(req.params.id);
   if (!subeErisimi(req, siparis)) return res.status(404).json({ error: 'Sipariş bulunamadı' });
   const gerekce = req.body.gerekce;
@@ -440,6 +447,7 @@ router.post('/:id/kapat', (req, res) => {
 });
 
 router.put('/:id/durum', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const siparis = db.prepare('SELECT * FROM siparisler WHERE id = ?').get(req.params.id);
   if (!subeErisimi(req, siparis)) return res.status(404).json({ error: 'Sipariş bulunamadı' });
 
@@ -457,9 +465,18 @@ router.put('/:id/durum', (req, res) => {
   if (durum === 'teslim_alindi') {
     const kalemler = db.prepare('SELECT * FROM siparis_kalemleri WHERE siparis_id = ?').all(req.params.id);
     // Teslimde her kalem icin parti no / SKT girilebilir: partiler: { [kalem_id]: { parti_no, skt } }
-    const partiBilgisi = req.body.partiler && typeof req.body.partiler === 'object' ? req.body.partiler : {};
+    if (req.body.partiler !== undefined && !duzNesneMi(req.body.partiler)) {
+      return res.status(400).json({ error: 'Parti bilgisi geçersiz' });
+    }
+    const partiBilgisi = req.body.partiler || {};
     for (const bilgi of Object.values(partiBilgisi)) {
-      if (bilgi && bilgi.skt && !require('../zaman').gecerliGun(bilgi.skt)) {
+      if (bilgi != null && !duzNesneMi(bilgi)) {
+        return res.status(400).json({ error: 'Parti bilgisi geçersiz' });
+      }
+      if (bilgi && bilgi.parti_no != null && (!(typeof bilgi.parti_no === 'string' || typeof bilgi.parti_no === 'number') || String(bilgi.parti_no).length > 100)) {
+        return res.status(400).json({ error: 'Parti no geçersiz' });
+      }
+      if (bilgi && bilgi.skt != null && (typeof bilgi.skt !== 'string' || (bilgi.skt && !require('../zaman').gecerliGun(bilgi.skt)))) {
         return res.status(400).json({ error: 'SKT YYYY-AA-GG formatında olmalı' });
       }
     }
