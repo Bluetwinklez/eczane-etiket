@@ -198,3 +198,17 @@ test('görev uçları dizi gövdeyi ve boşluktan oluşan başlığı 400 ile re
   assert.equal((await admin.put(`/api/gorevler/${g.data.id}`, ['bozuk'])).status, 400);
   gecersiz(await admin.put(`/api/gorevler/${g.data.id}`, { baslik: '   ' }), /başlık/i);
 });
+
+test('sayım uçları dizi gövdeyi ve metin olmayan kategoriyi 400 ile reddeder', async () => {
+  const aciklar = (await admin.get('/api/sayimlar')).data.filter((s) => s.durum === 'acik');
+  for (const s of aciklar) await admin.post(`/api/sayimlar/${s.id}/iptal`, {});
+
+  assert.equal((await admin.post('/api/sayimlar', ['bozuk'])).status, 400);
+  assert.equal((await admin.post('/api/sayimlar', { kategori: { a: 1 } })).status, 400);
+  const yeni = await admin.post('/api/sayimlar', { tur: 'adet' });
+  assert.equal(yeni.status, 201);
+  assert.equal((await admin.put(`/api/sayimlar/${yeni.data.id}/kalemler`, ['bozuk'])).status, 400);
+  assert.equal((await admin.put(`/api/sayimlar/${yeni.data.id}/karekod`, ['bozuk'])).status, 400);
+  assert.equal((await admin.post(`/api/sayimlar/${yeni.data.id}/its-karsilastir`, ['bozuk'])).status, 400);
+  await admin.post(`/api/sayimlar/${yeni.data.id}/iptal`, {});
+});

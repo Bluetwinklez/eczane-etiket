@@ -10,6 +10,7 @@ const { sendCsv } = require('../export');
 const { URUN_TIPLERI, URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
 
 const router = express.Router();
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function sayimGetir(id, req) {
   const sayim = db
@@ -73,20 +74,25 @@ router.get('/', (req, res) => {
 });
 
 router.post('/', (req, res) => {
+  if (req.body !== undefined && !duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const b = req.body || {};
   const acik = db.prepare("SELECT id FROM sayimlar WHERE sube_id = ? AND durum = 'acik'").get(req.user.sube_id);
   if (acik) return res.status(409).json({ error: `Bu şubede zaten açık bir sayım var (#${acik.id})` });
 
-  const tur = req.body.tur ?? 'adet';
+  const tur = b.tur ?? 'adet';
   if (!['adet', 'karekod'].includes(tur)) return res.status(400).json({ error: 'Geçersiz sayım türü' });
   const kapsam = {};
-  if (req.body.kategori) kapsam.kategori = String(req.body.kategori).slice(0, 100);
-  if (req.body.urun_tipi) {
-    if (!Object.prototype.hasOwnProperty.call(URUN_TIPLERI, req.body.urun_tipi)) {
+  if (b.kategori != null && b.kategori !== '') {
+    if (typeof b.kategori !== 'string' || b.kategori.length > 100) return res.status(400).json({ error: 'Kategori geçersiz' });
+    kapsam.kategori = b.kategori.trim();
+  }
+  if (b.urun_tipi) {
+    if (!Object.prototype.hasOwnProperty.call(URUN_TIPLERI, b.urun_tipi)) {
       return res.status(400).json({ error: 'Geçersiz ürün tipi' });
     }
-    kapsam.urun_tipi = req.body.urun_tipi;
+    kapsam.urun_tipi = b.urun_tipi;
   }
-  const aciklama = req.body.aciklama;
+  const aciklama = b.aciklama;
   if (aciklama != null && (typeof aciklama !== 'string' || aciklama.length > 500)) {
     return res.status(400).json({ error: 'Açıklama en fazla 500 karakter olabilir' });
   }
@@ -128,6 +134,7 @@ router.get('/:id', (req, res) => {
 });
 
 router.put('/:id/karekod', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const sayim = sayimGetir(req.params.id, req);
   if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
   const giris = req.body.karekodlar;
@@ -188,6 +195,7 @@ function seriKarsilastir(sayim, liste) {
 }
 
 router.post('/:id/its-karsilastir', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const sayim = sayimGetir(req.params.id, req);
   if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
   if (sayim.tur !== 'karekod' || sayim.durum === 'iptal') return res.status(400).json({ error: 'Karşılaştırma için geçerli bir karekod sayımı gerekli' });
@@ -216,6 +224,7 @@ router.get('/:id/its-karsilastir', (req, res) => {
 
 // Sayilan adedi yazar; arti: true ise mevcut sayima ekler (barkod okutma)
 router.put('/:id/kalemler', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const sayim = sayimGetir(req.params.id, req);
   if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
   if (sayim.durum !== 'acik') return res.status(400).json({ error: 'Sayım kapanmış' });

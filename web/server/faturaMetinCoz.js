@@ -97,7 +97,7 @@ const DEVAM_SKT_BAS = new RegExp(
   `^${SKT_ETIKET_DESEN}(?:\\s*[:=]\\s*|\\s+)(${SKT_DEGER_DESEN})(?=$|[\\s,;|])`,
   'i'
 );
-const DEVAM_AYIRICI_BAS = /^(?:\s*[,;|]\s*|\s+[-–—/]\s+|\s+)/;
+const DEVAM_AYIRICI_BAS = /^(?:\s*[,;|·•]\s*|\s+[-–—/]\s+|\s+)/;
 
 function tarihBul(parca) {
   const m = String(parca || '').match(TARIH_ADAYI);
@@ -633,10 +633,13 @@ function kalemSatiriCoz(satir) {
   };
 }
 
+const DEVAM_BARKOD_BAS = /^(?:BARKOD(?:\s*NO\.?)?|GTIN|EAN)\s*[:=]\s*([0-9OoIl|S]{8,14})(?=$|\s|[,;|·•-])/i;
+
 function kalemDevamMetadataCoz(satir) {
   let kalan = String(satir || '').trim();
-  if (!kalan || META_SATIR.test(buyukTr(kalan))) return null;
+  if (!kalan || (META_SATIR.test(buyukTr(kalan)) && !DEVAM_BARKOD_BAS.test(kalan))) return null;
 
+  let barkod = null;
   let parti_no = null;
   let skt = null;
   let parcaSayisi = 0;
@@ -647,6 +650,16 @@ function kalemDevamMetadataCoz(satir) {
       if (!ayirici) return null;
       kalan = kalan.slice(ayirici[0].length);
       if (!kalan) return null;
+    }
+
+    const barkodEslesme = kalan.match(DEVAM_BARKOD_BAS);
+    if (barkodEslesme) {
+      const temizBarkod = barkodTokenMi(barkodEslesme[1]);
+      if (!temizBarkod) return null;
+      barkod ??= temizBarkod;
+      kalan = kalan.slice(barkodEslesme[0].length);
+      parcaSayisi++;
+      continue;
     }
 
     const sktEslesme = kalan.match(DEVAM_SKT_BAS);
@@ -668,7 +681,7 @@ function kalemDevamMetadataCoz(satir) {
     return null;
   }
 
-  return parcaSayisi > 0 ? { parti_no, skt } : null;
+  return parcaSayisi > 0 ? { barkod, parti_no, skt } : null;
 }
 
 function metindenFaturaCoz(metin, qr = null) {
@@ -690,6 +703,7 @@ function metindenFaturaCoz(metin, qr = null) {
     const devam = kalemDevamMetadataCoz(satir);
     if (devam) {
       if (aktifKalem && devamSayisi < 2) {
+        if (aktifKalem.barkod === null && devam.barkod) aktifKalem.barkod = devam.barkod;
         if (aktifKalem.parti_no === null && devam.parti_no) aktifKalem.parti_no = devam.parti_no;
         if (aktifKalem.skt === null && devam.skt) aktifKalem.skt = devam.skt;
         devamSayisi++;
