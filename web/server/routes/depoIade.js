@@ -11,6 +11,13 @@ const yonetici = requireRole('admin', 'eczaci');
 // Iade adaylari ve iade kayitlari alis maliyeti icerir: kasiyer goremez
 router.use(yonetici);
 const y2 = (n) => Math.round(n * 100) / 100;
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const pozitifTamSayi = (v) => {
+  if (typeof v !== 'number' && typeof v !== 'string') return null;
+  if (typeof v === 'string' && !v.trim()) return null;
+  const n = Number(v);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+};
 
 // Partinin hangi depodan geldigi: ayni parti numarali mal kabul; yoksa urunun son mal kabulu
 function partiKaynagi(p, subeId) {
@@ -85,21 +92,29 @@ router.get('/:id', (req, res) => {
 });
 
 router.post('/', yonetici, (req, res) => {
-  const b = req.body || {};
-  const tedarikciId = b.tedarikci_id ? Number(b.tedarikci_id) : null;
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const b = req.body;
+  const tedarikciId = b.tedarikci_id == null || b.tedarikci_id === '' ? null : pozitifTamSayi(b.tedarikci_id);
+  if (b.tedarikci_id != null && b.tedarikci_id !== '' && !tedarikciId) return res.status(400).json({ error: 'Depo geçersiz' });
   if (tedarikciId && !db.prepare('SELECT id FROM tedarikciler WHERE id = ?').get(tedarikciId)) return res.status(404).json({ error: 'Depo bulunamadı' });
   const kalemler = Array.isArray(b.kalemler) ? b.kalemler : [];
   if (!kalemler.length) return res.status(400).json({ error: 'İade edilecek ürün seçin' });
-  if (b.belge_no != null && typeof b.belge_no !== 'string' && typeof b.belge_no !== 'number') {
+  if (b.belge_no != null && ((typeof b.belge_no !== 'string' && typeof b.belge_no !== 'number') || String(b.belge_no).length > 60)) {
     return res.status(400).json({ error: 'Belge numarası geçersiz' });
   }
+  if (b.aciklama != null && (typeof b.aciklama !== 'string' || b.aciklama.length > 500)) {
+    return res.status(400).json({ error: 'Açıklama geçersiz' });
+  }
   const belgeNo = String(b.belge_no ?? '').trim() || null;
+  const aciklama = typeof b.aciklama === 'string' ? b.aciklama.trim() || null : null;
   const sube = req.user.sube_id;
   const hazir = [];
   for (const k of kalemler) {
-    if (!k || typeof k !== 'object') return res.status(400).json({ error: 'Geçersiz kalem' });
+    if (!duzNesneMi(k)) return res.status(400).json({ error: 'Geçersiz kalem' });
+    const partiId = pozitifTamSayi(k.parti_id);
+    if (!partiId) return res.status(400).json({ error: 'Parti geçersiz' });
     const adet = typeof k.adet === 'string' ? Number(k.adet) : k.adet;
-    const p = db.prepare('SELECT p.*, i.ad, i.alis_fiyati FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id WHERE p.id = ? AND p.sube_id = ?').get(Number(k.parti_id), sube);
+    const p = db.prepare('SELECT p.*, i.ad, i.alis_fiyati FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id WHERE p.id = ? AND p.sube_id = ?').get(partiId, sube);
     if (!p) return res.status(404).json({ error: 'Parti bulunamadı' });
     if (!Number.isSafeInteger(adet) || adet < 1) return res.status(400).json({ error: 'Geçersiz iade adedi' });
     // Ayni parti iki satirda yazilirsa eldekinden fazla mal iade edilmis gorunur
@@ -121,7 +136,7 @@ router.post('/', yonetici, (req, res) => {
     const iadeId = Number(
       db
         .prepare('INSERT INTO depo_iadeleri (sube_id, tedarikci_id, belge_no, toplam, aciklama, kullanici_id) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(sube, tedarikciId, belgeNo, toplam, b.aciklama || null, req.user.id).lastInsertRowid
+        .run(sube, tedarikciId, belgeNo, toplam, aciklama, req.user.id).lastInsertRowid
     );
     const kalem = db.prepare('INSERT INTO depo_iade_kalemleri (iade_id, ilac_id, parti_id, parti_no, skt, adet, birim_maliyet) VALUES (?, ?, ?, ?, ?, ?, ?)');
     const stokDus = db.prepare('UPDATE ilac_stok SET stok = stok - ? WHERE ilac_id = ? AND sube_id = ? AND stok >= ?');

@@ -402,10 +402,11 @@ function kalemSatiriCoz(satir) {
         if (
           BIRIMLER.has(pu) ||
           /^%\d/.test(p) ||
+          /^\d+(?:[.,]\d+)?%$/.test(p) ||
           /^MF[:=]?\d*$/i.test(p) ||
           /^\d+\+\d+$/.test(p) ||
           /^-?\d[\d.,]*$/.test(p) ||
-          /^(?:TL|TRY|₺)$/i.test(p)
+          /^(?:TL|TRY|EUR|USD|₺|€|\$)$/i.test(p)
         ) {
           kesim--;
         } else {
