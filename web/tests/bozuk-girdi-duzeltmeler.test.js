@@ -163,3 +163,16 @@ test('veresiye tahsilat ve plan uçları dizi gövde ile metin olmayan açıklam
   gecersiz(await admin.post(`/api/veresiye/${musteri.id}/tahsilat`, { tutar: 1, aciklama: { a: 1 } }), /açıklama/i);
   gecersiz(await admin.post(`/api/veresiye/${musteri.id}/tahsilat`, { tutar: 1, aciklama: 'a'.repeat(501) }), /açıklama/i);
 });
+
+test('emanet uçları dizi gövdeleri ve geçersiz ilaç kimliğini 400 ile reddeder', async () => {
+  assert.equal((await admin.post('/api/emanetler', ['bozuk'])).status, 400);
+  assert.equal(
+    (await admin.post('/api/emanetler', { yon: 'alinan', karsi_eczane: 'Komşu Eczane', ilac_id: { a: 1 }, adet: 1 })).status,
+    400
+  );
+  const em = await admin.post('/api/emanetler', { yon: 'alinan', karsi_eczane: 'Komşu Eczane', ilac_id: 1, adet: 1 });
+  assert.equal(em.status, 201);
+  assert.equal((await admin.put(`/api/emanetler/${em.data.id}/kabul`, ['bozuk'])).status, 400);
+  assert.equal((await admin.post(`/api/emanetler/${em.data.id}/kismi-kapat`, ['bozuk'])).status, 400);
+  assert.equal((await admin.post(`/api/emanetler/${em.data.id}/kapat`, ['bozuk'])).status, 400);
+});

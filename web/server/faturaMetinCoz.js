@@ -77,6 +77,7 @@ function belgeTipiBul(metin) {
 const TARIH_ISO_DESEN = '(?<iso>\\d{4}-\\d{2}-\\d{2})';
 const TARIH_TR_DESEN = '(?<gun>\\d{1,2})[./-](?<ay>\\d{1,2})[./-](?<yil>\\d{4})';
 const TARIH_ADAYI = new RegExp(`\\b(?:${TARIH_ISO_DESEN}|${TARIH_TR_DESEN})\\b`);
+const TEKIL_TARIH_SATIR = new RegExp(`^(?:${TARIH_ISO_DESEN}|${TARIH_TR_DESEN})$`);
 const TARIH_ETIKETI = /(?:(?<vade_tarihi>VADE\s*TAR[İI]H[İI]?|SON\s*ÖDEME(?:\s*TAR[İI]H[İI]?)?|\bVADE\b)|(?<tarih>FATURA\s*TAR[İI]H[İI]?|BELGE\s*TAR[İI]H[İI]?|DÜZENLEME\s*TAR[İI]H[İI]?|^\s*TAR[İI]H[İI]?\b))/g;
 const SKT_ETIKETLI = new RegExp(
   `(?:^|\\s)(?:SKT|SON\\s*KULLANMA\\s*TAR[İIıi]H[İIıi])(?:\\s*[:=]\\s*|\\s+)(${TARIH_ADAYI.source})(?=\\s|$)`,
@@ -103,13 +104,17 @@ function etiketDilimleriniBul(ust, etiketDeseni) {
   }));
 }
 
-function satirTarihleriniAyristir(ust) {
+function satirTarihleriniAyristir(ust, sonrakiSatir = '') {
   const sonuc = { tarih: null, vade_tarihi: null };
   const dilimler = etiketDilimleriniBul(ust, TARIH_ETIKETI);
   for (const { alan, onEk, parca } of dilimler) {
     let bulunan = tarihBul(parca);
     if (!bulunan && dilimler.length === 1 && !TARIH_ADAYI.test(parca)) {
       bulunan = tarihBul(onEk);
+    }
+    if (!bulunan && dilimler.length === 1 && !TARIH_ADAYI.test(parca) && sonrakiSatir) {
+      const temizSonraki = String(sonrakiSatir).trim();
+      if (TEKIL_TARIH_SATIR.test(temizSonraki)) bulunan = tarihBul(temizSonraki);
     }
     if (bulunan && !sonuc[alan]) sonuc[alan] = bulunan;
   }
@@ -154,8 +159,10 @@ function satirTutarlariniAyristir(ust, sonrakiSatir = '') {
 
 const FATURA_NO_BOSLUKLU_GIB = /\b(?:FATURA\s*NO|BELGE\s*NO|SER[İI]\s*[/-]?\s*S[Iı]RA(?:\s*NO)?)\s*[:#-]\s*([A-Z0-9]{3})(\s*)(20\d{2})(\s*)(\d{9})(?=$|\s|[,;)\]])/i;
 const FATURA_NO_ETIKETLI = /\b(?:FATURA\s*NO|BELGE\s*NO|SER[İI]\s*[/-]?\s*S[Iı]RA(?:\s*NO)?)\s*[:#-]\s*([A-Z0-9-/]{4,24})/i;
+const FATURA_NO_SADECE_ETIKET = /^(?:FATURA\s*NO|BELGE\s*NO|SER[İI]\s*[/-]?\s*S[Iı]RA(?:\s*NO)?)\s*[:#-]?$/i;
+const TEKIL_FATURA_NO = /^[A-Z0-9][A-Z0-9-/]{3,23}$/i;
 
-function satirdanFaturaNoCoz(satir) {
+function satirdanFaturaNoCoz(satir, sonrakiSatir = '') {
   const boslukluGib = satir.match(FATURA_NO_BOSLUKLU_GIB);
   if (boslukluGib && (boslukluGib[2] || boslukluGib[4]) && !/^VKN$/i.test(boslukluGib[1])) {
     return `${boslukluGib[1]}${boslukluGib[3]}${boslukluGib[5]}`.toUpperCase();
@@ -163,6 +170,12 @@ function satirdanFaturaNoCoz(satir) {
   const fm = satir.match(FATURA_NO_ETIKETLI);
   if (fm && !/^(?:TAR[İI]H|NO|VKN)$/i.test(fm[1])) {
     return fm[1].trim();
+  }
+  if (FATURA_NO_SADECE_ETIKET.test(String(satir).trim()) && sonrakiSatir) {
+    const temizSonraki = String(sonrakiSatir).trim();
+    if (TEKIL_FATURA_NO.test(temizSonraki) && /\d/.test(temizSonraki) && !TARIH_ADAYI.test(temizSonraki)) {
+      return temizSonraki;
+    }
   }
   const gib = satir.match(/\b([A-Z0-9]{3}20\d{11})\b/i);
   return gib ? gib[1].toUpperCase() : null;
@@ -244,11 +257,11 @@ function baslikAyristir(satirlar) {
     }
 
     if (!fatura_no) {
-      fatura_no = satirdanFaturaNoCoz(satir);
+      fatura_no = satirdanFaturaNoCoz(satir, satirlar[i + 1] || '');
     }
 
     if (!tarih || !vade_tarihi) {
-      const satirTarihleri = satirTarihleriniAyristir(ust);
+      const satirTarihleri = satirTarihleriniAyristir(ust, satirlar[i + 1] || '');
       if (!tarih && satirTarihleri.tarih) tarih = satirTarihleri.tarih;
       if (!vade_tarihi && satirTarihleri.vade_tarihi) vade_tarihi = satirTarihleri.vade_tarihi;
     }
