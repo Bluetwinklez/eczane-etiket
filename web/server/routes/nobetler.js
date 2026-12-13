@@ -6,6 +6,8 @@ const { requireRole } = require('../auth');
 const { sendCsv } = require('../export');
 
 const router = express.Router();
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const tekMetin = (v) => (typeof v === 'string' ? v.trim() : '');
 
 function resolveSubeId(req, queryValue) {
   if (req.user.rol === 'admin' && queryValue) {
@@ -15,8 +17,9 @@ function resolveSubeId(req, queryValue) {
 }
 
 router.get('/', (req, res) => {
-  const subeId = resolveSubeId(req, req.query.sube_id);
-  const ay = /^[0-9]{4}-[0-9]{2}$/.test(req.query.ay) ? req.query.ay : yerelGun().slice(0, 7);
+  const subeId = resolveSubeId(req, tekMetin(req.query.sube_id));
+  const ayGirdi = tekMetin(req.query.ay);
+  const ay = /^[0-9]{4}-[0-9]{2}$/.test(ayGirdi) ? ayGirdi : yerelGun().slice(0, 7);
 
   let sql = `
     SELECT n.*, s.ad AS sube_adi
@@ -34,8 +37,9 @@ router.get('/', (req, res) => {
 });
 
 router.get('/export', (req, res) => {
-  const subeId = resolveSubeId(req, req.query.sube_id);
-  const ay = /^[0-9]{4}-[0-9]{2}$/.test(req.query.ay) ? req.query.ay : yerelGun().slice(0, 7);
+  const subeId = resolveSubeId(req, tekMetin(req.query.sube_id));
+  const ayGirdi = tekMetin(req.query.ay);
+  const ay = /^[0-9]{4}-[0-9]{2}$/.test(ayGirdi) ? ayGirdi : yerelGun().slice(0, 7);
 
   let sql = `
     SELECT n.tarih, s.ad AS sube_adi, n.notlar
@@ -59,6 +63,7 @@ router.get('/export', (req, res) => {
 });
 
 router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const { tarih, notlar } = req.body;
   if (!require('../zaman').gecerliGun(tarih)) {
     return res.status(400).json({ error: 'Geçerli bir tarih girin (YYYY-MM-DD)' });

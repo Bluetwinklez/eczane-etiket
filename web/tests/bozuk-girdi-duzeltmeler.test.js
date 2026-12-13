@@ -1,6 +1,7 @@
-const { test, before, after } = require('node:test');
+const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const app = require('../server/app');
 
 let sunucu;
 let admin;
@@ -9,6 +10,7 @@ before(async () => {
   sunucu = await sunucuBaslat();
   admin = await girisliIstemci(sunucu.base, 'admin');
 });
+beforeEach(() => app.locals.apiSinirlayici?.sifirla());
 after(() => sunucu.kapat());
 
 function gecersiz(yanit, mesaj) {
@@ -230,4 +232,19 @@ test('istek uçları dizi gövdeyi, geçersiz kimlikleri ve metin olmayan alanla
   assert.equal(ist.status, 201);
   assert.equal((await admin.put(`/api/istekler/${ist.data.id}/durum`, ['bozuk'])).status, 400);
   assert.equal((await admin.post(`/api/istekler/${ist.data.id}/haber-ver`, ['bozuk'])).status, 400);
+});
+
+test('kampanya ve nöbet uçları dizi gövdeyi ve mantıksal/dizi indirimi 400 ile reddeder', async () => {
+  assert.equal((await admin.post('/api/kampanyalar', ['bozuk'])).status, 400);
+  for (const indirim_yuzdesi of [true, [10], '', null]) {
+    gecersiz(
+      await admin.post('/api/kampanyalar', { ad: 'Deneme', tip: 'yuzde', hedef_tip: 'tumu', indirim_yuzdesi }),
+      /[İi]ndirim/
+    );
+  }
+  assert.equal(
+    (await admin.post('/api/kampanyalar', { ad: 'Deneme', tip: 'yuzde', hedef_tip: 'kategori', hedef_deger: { a: 1 }, indirim_yuzdesi: 10 })).status,
+    400
+  );
+  assert.equal((await admin.post('/api/nobetler', ['bozuk'])).status, 400);
 });
