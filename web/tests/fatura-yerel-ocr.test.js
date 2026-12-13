@@ -556,6 +556,27 @@ test('yerel OCR metin cozumleyici: etiketli bosluklu GIB fatura numarasini birle
   assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: MAN 2026 45')).baslik.fatura_no, null);
   assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: ABCD 2026 000000101')).baslik.fatura_no, 'ABCD');
   assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: VKN 2026 000000101')).baslik.fatura_no, null);
+  // Alt satira dusen fatura no, fatura tarihi ve vade tarihi ayristirilir
+  const altSatirBaslik = metindenFaturaCoz([
+    'ANADOLU ECZA DEPOSU A.S.',
+    'FATURA NO:',
+    'DEP-2026-445',
+    'FATURA TARİHİ:',
+    '12.12.2026',
+    'VADE TARİHİ:',
+    '11.01.2027'
+  ].join('\n'));
+  assert.equal(altSatirBaslik.baslik.fatura_no, 'DEP-2026-445');
+  assert.equal(altSatirBaslik.baslik.tarih, '2026-12-12');
+  assert.equal(altSatirBaslik.baslik.vade_tarihi, '2027-01-11');
+
+  // Etiket altindaki baska bir etiket fatura no olarak alinmaz
+  const altSatirEtiket = metindenFaturaCoz([
+    'FATURA NO:',
+    'FATURA TARİHİ: 12.12.2026'
+  ].join('\n'));
+  assert.equal(altSatirEtiket.baslik.fatura_no, null);
+  assert.equal(altSatirEtiket.baslik.tarih, '2026-12-12');
 });
 
 test('yerel OCR metin cozumleyici: karisik satici/alici satirinda yalnizca acik satici VKN/TCKN alir, aliciyi atamaz', () => {
