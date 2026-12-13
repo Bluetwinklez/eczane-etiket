@@ -59,6 +59,47 @@ after(() => sunucu.kapat());
 const yukle = (govde, istemci = admin) =>
   fetch(sunucu.base + '/api/mal-kabul/e-fatura', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Cookie: istemci.cerez() }, body: govde });
 
+const BLOKLAR = XML.match(/<cac:InvoiceLine>[\s\S]*?<\/cac:InvoiceLine>/g);
+const parolSatirlari = (xml) => faturaCoz(xml).satirlar.filter((s) => s.barkod === '8699504010012');
+const bedelsizOnce = () => XML.replace(/<cac:InvoiceLine>[\s\S]*?<\/cac:InvoiceLine>/g,
+  (blok) => blok === BLOKLAR[0] ? BLOKLAR[1] : blok === BLOKLAR[1] ? BLOKLAR[0] : blok);
+
+test('bedelsiz satır ücretli satırdan önceyse aynı MF, toplam ve parti çıkar', () => {
+  const ters = bedelsizOnce();
+  assert.notEqual(ters, XML);
+  const [parol] = parolSatirlari(ters);
+  assert.equal(parolSatirlari(ters).length, 1);
+  assert.deepEqual(parol.bedelsiz_satirlar, [1]);
+  assert.deepEqual([parol.adet, parol.mf, parol.birim_fiyat_kdv_dahil, parol.parti_no, parol.skt], [10, 1, 16.5, 'L2610A', '2028-06-30']);
+  assert.equal(faturaCoz(ters).fatura.odenecek, 521.4);
+  assert.deepEqual(faturaCoz(ters).uyarilar, []);
+});
+
+test('birden çok ücretli parti varsa eksik lot bilgilerinde MF ayrı kalır ve uyarı verilir', () => {
+  const lotB = BLOKLAR[0].replace('L2610A', 'L2610B').replace('<cbc:ID>1</cbc:ID>', '<cbc:ID>5</cbc:ID>');
+  const xml = XML.replace(BLOKLAR[0], BLOKLAR[0] + '\n  ' + lotB);
+  const f = faturaCoz(xml);
+  assert.deepEqual(parolSatirlari(xml).map((s) => [s.adet, s.mf]), [[10, 0], [10, 0], [1, 0]]);
+  assert.ok(f.uyarilar.some((s) => /bedelsiz.+birden fazla/i.test(s)));
+
+  const partiB = '<cac:ItemInstance><cac:LotIdentification><cbc:LotNumberID>L2610B</cbc:LotNumberID><cbc:ExpiryDate>2028-06-30</cbc:ExpiryDate></cac:LotIdentification></cac:ItemInstance>';
+  const kesin = xml.replace(BLOKLAR[1], BLOKLAR[1].replace('</cac:Item>', partiB + '</cac:Item>'));
+  assert.deepEqual(parolSatirlari(kesin).map((s) => [s.parti_no, s.mf]), [['L2610A', 0], ['L2610B', 1]]);
+});
+
+test('negatif tutar, farklı ölçü birimi ve eksik tutar MF olarak birleştirilmez', () => {
+  for (const degistir of [
+    (s) => s.replace('>0.00</cbc:LineExtensionAmount>', '>-0.001</cbc:LineExtensionAmount>'),
+    (s) => s.replace('</cac:InvoiceLine>', '<cac:TaxTotal><cbc:TaxAmount>0.01</cbc:TaxAmount></cac:TaxTotal></cac:InvoiceLine>'),
+    (s) => s.replace('unitCode="NIU"', 'unitCode="KGM"'),
+    (s) => s.replace(/<cbc:LineExtensionAmount[^>]*>[^<]*<\/cbc:LineExtensionAmount>/, ''),
+  ]) {
+    const bedelsiz = degistir(BLOKLAR[1]);
+    assert.notEqual(bedelsiz, BLOKLAR[1]);
+    assert.deepEqual(parolSatirlari(XML.replace(BLOKLAR[1], bedelsiz)).map((s) => [s.adet, s.mf]), [[10, 0], [1, 0]]);
+  }
+});
+
 test('bedelsiz kutunun farklı partisi veya SKT’si fatura ayrıştırırken korunur', () => {
   const parti = '<cac:ItemInstance><cac:LotIdentification><cbc:LotNumberID>BED-2</cbc:LotNumberID><cbc:ExpiryDate>2029-01-31</cbc:ExpiryDate></cac:LotIdentification></cac:ItemInstance>';
   const xml = XML.replace(/(<cbc:Name>[^<]*BEDELSİZ[^<]*<\/cbc:Name>[\s\S]*?)(<\/cac:Item>)/, `$1${parti}$2`);
@@ -164,4 +205,27 @@ test('iki geçerli fatura içeren ZIP önizlemesi 400 döner ve iki fatura bulun
   });
   assert.equal(kayit.status, 400);
   assert.equal(say(), once);
+});
+
+test('ters XML, inceleme ve açık mal kabulden sonra 11 kutu ve 15 TL maliyet kaydeder', async () => {
+  const ilkStok = (await admin.get('/api/ilaclar')).data.find((s) => s.barkod === '8699504010012');
+  const yanit = await fetch(sunucu.base + '/api/faturalar/xml', {
+    method: 'POST', headers: { 'Content-Type': 'application/xml', Cookie: admin.cerez() }, body: bedelsizOnce().replace('DEP2026000012345', 'DEP2026000098765')
+  });
+  assert.equal(yanit.status, 201);
+  const { id } = await yanit.json();
+  const { data: f } = await admin.get(`/api/faturalar/${id}`);
+  const p = f.kalemler.filter((s) => s.ilac_id === ilkStok.id);
+  assert.deepEqual(p.map((s) => [s.miktar, s.mf, s.birim_maliyet]), [[10, 1, 15]]);
+  const { data: o } = await admin.get(`/api/faturalar/${id}/mal-kabul-onizleme`);
+  const satirlar = o.satirlar.filter((s) => s.ilac_id === ilkStok.id);
+  assert.deepEqual(satirlar.map((s) => [s.adet, s.mf, s.birim_fiyat_kdv_dahil, s.parti_no, s.skt]), [[10, 1, 16.5, 'L2610A', '2028-06-30']]);
+  assert.equal((await admin.get('/api/ilaclar')).data.find((s) => s.id === ilkStok.id).stok, ilkStok.stok);
+  const mk = await admin.post('/api/mal-kabul', { fatura_id: id, kalemler: satirlar.map((s) => ({
+    ilac_id: s.ilac_id, adet: s.adet, mf: s.mf, alis_fiyati: s.birim_fiyat_kdv_dahil, parti_no: s.parti_no, skt: s.skt
+  })) });
+  assert.equal(mk.status, 201, JSON.stringify(mk.data));
+  const k = db.prepare('SELECT adet, mf, birim_maliyet, parti_no, skt FROM mal_kabul_kalemleri WHERE mal_kabul_id = ?').get(mk.data.id);
+  assert.deepEqual({ ...k }, { adet: 10, mf: 1, birim_maliyet: 15, parti_no: 'L2610A', skt: '2028-06-30' });
+  assert.equal((await admin.get('/api/ilaclar')).data.find((s) => s.id === ilkStok.id).stok, ilkStok.stok + 11);
 });

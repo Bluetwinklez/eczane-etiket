@@ -425,3 +425,40 @@ test('fatura kalemini böl ve sonra birleştir tutar toplamını ve odak geçiş
   await expect(satirlar.nth(0)).toHaveClass(/fa-secili/);
   expect(hatalar).toEqual([]);
 });
+
+test('XML yüklemede bedelsiz kutu önde olsa da mal kabul doğru miktar ve maliyeti kaydeder', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const desen = /<cac:InvoiceLine>[\s\S]*?<\/cac:InvoiceLine>/g;
+  const kaynak = readFileSync(join(__dirname, '..', 'tests', 'ornekler', 'e-fatura-ornek.xml'), 'utf8');
+  const [ucretli, bedelsiz] = kaynak.match(desen);
+  const xml = kaynak.replace(desen, (blok) => blok === ucretli ? bedelsiz : blok === bedelsiz ? ucretli : blok);
+  const stok = () => eczam.veritabani.prepare(`
+    SELECT i.id, COALESCE(s.stok, 0) AS stok FROM ilaclar i
+    LEFT JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = 1 WHERE i.barkod = '8699504010012'
+  `).get();
+  const ilk = stok();
+
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator('#fa-xml').setInputFiles({ name: 'bedelsiz-onde.xml', mimeType: 'application/xml', buffer: Buffer.from(xml) });
+  await expect(page.locator('#fa-form [name="fatura_no"]')).toHaveValue('DEP2026000012345');
+  const parol = page.locator('#fa-kalemler tbody tr').filter({ has: page.getByText(/Parti L2610A.*SKT/) });
+  await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(3);
+  await expect(parol.locator('[data-a=miktar]')).toHaveValue('10');
+  await expect(parol.locator('[data-a=mf]')).toHaveValue('1');
+  expect(stok().stok).toBe(ilk.stok);
+
+  await page.locator('#fa-stok').click();
+  await expect(page).toHaveURL(/#mal-kabul$/);
+  if (await page.locator('#ef-ted-ekle').count()) await page.locator('#ef-ted-ekle').click();
+  await expect(page.locator('#ef-ted')).not.toHaveValue('');
+  await page.locator('#ef-aktar').click();
+  expect(stok().stok).toBe(ilk.stok);
+  await page.locator('#mk-kaydet').click();
+  await expect.poll(() => stok().stok).toBe(ilk.stok + 11);
+  const k = eczam.veritabani.prepare(`
+    SELECT mk.adet, mk.mf, mk.birim_maliyet, mk.parti_no, mk.skt
+    FROM mal_kabul_kalemleri mk JOIN faturalar f ON f.mal_kabul_id = mk.mal_kabul_id
+    WHERE f.fatura_no = 'DEP2026000012345' AND mk.ilac_id = ?
+  `).get(ilk.id);
+  expect(k).toMatchObject({ adet: 10, mf: 1, birim_maliyet: 15, parti_no: 'L2610A', skt: '2028-06-30' });
+});

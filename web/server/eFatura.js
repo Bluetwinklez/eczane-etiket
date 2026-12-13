@@ -93,17 +93,22 @@ function faturaDugumuCoz(f) {
   const kisi = yol(tedarikciParti, 'Person');
   const tedarikciAd = metin(yol(tedarikciParti, 'PartyName', 'Name')) || [metin(yol(kisi, 'FirstName')), metin(yol(kisi, 'FamilyName'))].filter(Boolean).join(' ');
 
+  const uyarilar = [];
+  const bedelsizler = new Set();
+  const ucretliGruplar = new Map();
   const hamSatirlar = cocuklar(f, 'InvoiceLine').map((s, i) => {
     const item = yol(s, 'Item');
     const ad = metin(yol(item, 'Name')) || metin(yol(item, 'Description')) || `Satır ${i + 1}`;
     const miktar = sayi(yol(s, 'InvoicedQuantity'));
-    const tutar = sayi(yol(s, 'LineExtensionAmount')); // KDV haric, iskonto dusulmus
-    const vergi = sayi(yol(s, 'TaxTotal', 'TaxAmount'));
+    const tutarDugumu = yol(s, 'LineExtensionAmount');
+    const vergiDugumu = yol(s, 'TaxTotal', 'TaxAmount');
+    const tutar = sayi(tutarDugumu); // KDV haric, iskonto dusulmus
+    const vergi = sayi(vergiDugumu);
     const oran = sayi(yol(s, 'TaxTotal', 'TaxSubtotal', 'Percent'));
     const iskonto = cocuklar(s, 'AllowanceCharge').filter((a) => metin(yol(a, 'ChargeIndicator')) === 'false').reduce((t, a) => t + sayi(yol(a, 'Amount')), 0);
     const lot = yol(item, 'ItemInstance', 'LotIdentification');
     const skt = metin(yol(lot, 'ExpiryDate')).slice(0, 10);
-    return {
+    const sonuc = {
       satir: i + 1,
       ad,
       barkod: barkodBul(item, ad),
@@ -120,22 +125,42 @@ function faturaDugumuCoz(f) {
       parti_no: metin(yol(lot, 'LotNumberID')) || null,
       skt: gecerliGun(skt) ? skt : null
     };
+    if (!sonuc.barkod || miktar <= 0) return sonuc;
+    if (sonuc.tutar > 0) {
+      if (!ucretliGruplar.has(sonuc.barkod)) ucretliGruplar.set(sonuc.barkod, []);
+      ucretliGruplar.get(sonuc.barkod).push(sonuc);
+    } else if (/^[+-]?(?:0+(?:\.0*)?|\.0+)$/.test(metin(tutarDugumu))
+      && (!vergiDugumu || /^[+-]?(?:0+(?:\.0*)?|\.0+)$/.test(metin(vergiDugumu)))
+      && (!skt || sonuc.skt) && !sonuc.mf) {
+      bedelsizler.add(sonuc);
+    }
+    return sonuc;
   });
 
-  // Bedelsiz satır, ayrı bir parti veya SKT belirtmediyse aynı ürüne eklenir.
-  const satirlar = [];
-  for (const s of hamSatirlar) {
-    const ucretli = s.tutar <= 0 && s.barkod && satirlar.find((x) =>
-      x.barkod === s.barkod && x.tutar > 0 && (!s.parti_no || x.parti_no === s.parti_no) && (!s.skt || x.skt === s.skt));
-    if (ucretli) {
-      ucretli.mf += s.adet;
-      ucretli.birlesen_bedelsiz = (ucretli.birlesen_bedelsiz || 0) + 1;
-    } else satirlar.push({ ...s });
+  // Sıradan bağımsız: bedelsiz satır sadece tek, uyumlu ücretli satıra bağlanır.
+  const ayriSatirlar = new Set(hamSatirlar);
+  for (const s of bedelsizler) {
+    let hedef;
+    for (const ucretli of ucretliGruplar.get(s.barkod) || []) {
+      if (ucretli.birim !== s.birim || (s.parti_no && ucretli.parti_no !== s.parti_no)
+        || (s.skt && ucretli.skt !== s.skt)) continue;
+      if (hedef) {
+        uyarilar.push(`Satır ${s.satir}: bedelsiz ürün için birden fazla ücretli satır var; parti ve mal fazlasını kontrol edin.`);
+        hedef = null;
+        break;
+      }
+      hedef = ucretli;
+    }
+    if (!hedef) continue;
+    hedef.mf += s.adet;
+    (hedef.bedelsiz_satirlar ||= []).push(s.satir);
+    hedef.birlesen_bedelsiz = hedef.bedelsiz_satirlar.length;
+    ayriSatirlar.delete(s);
   }
+  const satirlar = [...ayriSatirlar];
 
   const toplam = yol(f, 'LegalMonetaryTotal');
   const odenecek = sayi(yol(toplam, 'PayableAmount'));
-  const uyarilar = [];
   const tip = metin(yol(f, 'InvoiceTypeCode')).toUpperCase();
   if (tip === 'IADE') uyarilar.push('Bu bir iade faturası; mal kabul yerine alış iadesi olarak işlenmeli.');
   const para = metin(yol(f, 'DocumentCurrencyCode')) || 'TRY';
