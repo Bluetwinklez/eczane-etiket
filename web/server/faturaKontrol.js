@@ -3,6 +3,7 @@
 // tek tek isaretlemeden fatura onaylanamaz (ekranda ve sunucuda ayni liste kullanilir).
 const { db } = require('./db');
 const { netBirim } = require('./eFatura');
+const { gecerliGun, yerelGun } = require('./zaman');
 
 const y2 = (n) => Math.round(n * 100) / 100;
 // Yuvarlama payi: satir satir yuvarlanan tutarlar fatura toplamindan birkac kurus sapabilir
@@ -144,6 +145,20 @@ function kontrolListesi(fatura, kalemler) {
       if (Math.abs(degisim) >= FIYAT_ESIGI) detay.push(`${k.urun_adi}: alış ${u.alis_fiyati.toFixed(2)} → ${yeni.toFixed(2)} (${degisim > 0 ? '+' : ''}%${degisim})`);
     }
     maddeler.push({ kod: 'fiyat', baslik: 'Alış fiyatı değişen ürün yok', sorun_baslik: 'Alış fiyatı değişen ürün var', sorun: detay.length > 0, detay: kisalt(detay) });
+  }
+
+  // 6) Miadi gecmis SKT iceren satirlar (yalnizca gecmis SKT varsa onay listesine eklenir)
+  {
+    const bugun = yerelGun();
+    const detay = [];
+    kalemler.forEach((k, i) => {
+      if (typeof k.skt === 'string' && gecerliGun(k.skt) && k.skt < bugun) {
+        detay.push(`${sira(k, i)}. satır (${k.urun_adi}): SKT ${k.skt} geçmiş görünüyor`);
+      }
+    });
+    if (detay.length) {
+      maddeler.push({ kod: 'skt', baslik: 'Miadı geçmiş SKT yok', sorun_baslik: 'Miadı geçmiş SKT içeren satır var', sorun: true, detay: kisalt(detay) });
+    }
   }
 
   return maddeler;

@@ -208,3 +208,26 @@ test('stoga alinmis fatura duzenlenemez, satiri baglanamaz', async () => {
   assert.equal((await eczaci.get(`/api/faturalar/${id}`)).data.kalemler[0].miktar, 1, 'satirlar degismedi');
   assert.equal((await eczaci.put(`/api/faturalar/${id}/kalem/2/ilac`, { ilac_id: vitamin })).status, 409);
 });
+
+test('miadi gecmis SKT iceren fatura kontrol listesinde uyari uretir ve isaretlenmeden onaylanmaz', async () => {
+  const id = await elleFatura(
+    { tedarikci_ad: 'SKT Deposu', tedarikci_vkn: '2223334445', fatura_no: 'SKT-GECMIS-1', tarih: '2026-12-08', kdv_haric: 14.1, kdv: 1.41, toplam: 15.51 },
+    [{ urun_adi: 'PAROL', barkod: parol.barkod, miktar: 1, birim_fiyat: 14.1, kdv_orani: 10, kdv_tutari: 1.41, tutar: 14.1, skt: '2020-01-01' }]
+  );
+  const k = await eczaci.get(`/api/faturalar/${id}/kontrol`);
+  assert.equal(k.status, 200);
+  const sktMadde = madde(k.data, 'skt');
+  assert.ok(sktMadde, 'skt kontrol maddesi eklenmeli');
+  assert.equal(sktMadde.sorun, true);
+  assert.match(sktMadde.detay[0], /2020-01-01/);
+
+  // skt isaretlenmeden onay 409 doner
+  const red = await eczaci.put(`/api/faturalar/${id}`, { onayla: true, kontrol_onay: [] });
+  assert.equal(red.status, 409);
+  assert.ok(red.data.eksik.includes('skt'));
+
+  // skt isaretlenince onay gecer
+  const sorunluKodlar = k.data.maddeler.filter((m) => m.sorun).map((m) => m.kod);
+  const ok = await eczaci.put(`/api/faturalar/${id}`, { onayla: true, kontrol_onay: sorunluKodlar });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+});

@@ -6,6 +6,8 @@ const { URUN_TIPLERI } = require('../sabitler');
 const { aktifKampanyalar, kampanyaIndirimi, sktKampanyalariniKapat } = require('../kampanyalar');
 
 const router = express.Router();
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const sayiGirdisi = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : NaN);
 
 const TARIH_DESENI = require('../zaman').GUN_DENETIMI;
 
@@ -36,32 +38,34 @@ const LISTE_SQL = `
   LEFT JOIN ilaclar i ON k.hedef_tip = 'urun' AND i.id = CAST(k.hedef_deger AS INTEGER)`;
 
 function dogrula(body) {
+  if (!duzNesneMi(body)) return 'Geçersiz istek gövdesi';
   const { ad, tip, hedef_tip, hedef_deger, indirim_yuzdesi, al_adet, ode_adet, baslangic, bitis } = body;
   if (typeof ad !== 'string' || !ad.trim()) return 'Kampanya adı zorunludur';
   if (ad.trim().length > 120) return 'Kampanya adı en fazla 120 karakter olabilir';
   if (!['yuzde', 'x_al_y_ode'].includes(tip)) return 'Geçersiz kampanya tipi';
   if (!['tumu', 'urun', 'kategori', 'urun_tipi'].includes(hedef_tip)) return 'Geçersiz hedef tipi';
   if (hedef_tip === 'urun') {
-    const ilac = db.prepare('SELECT id, receteli FROM ilaclar WHERE id = ?').get(Number(hedef_deger));
+    const ilacId = sayiGirdisi(hedef_deger);
+    const ilac = Number.isSafeInteger(ilacId) && ilacId > 0 ? db.prepare('SELECT id, receteli FROM ilaclar WHERE id = ?').get(ilacId) : null;
     if (!ilac) return 'Hedef ürün bulunamadı';
     if (ilac.receteli) return 'Reçeteli ilaçlara kampanya uygulanamaz';
   }
-  if (hedef_tip === 'kategori' && !String(hedef_deger || '').trim()) return 'Kategori adı zorunludur';
-  if (hedef_tip === 'urun_tipi' && !Object.prototype.hasOwnProperty.call(URUN_TIPLERI, hedef_deger)) {
+  if (hedef_tip === 'kategori' && (typeof hedef_deger !== 'string' || !hedef_deger.trim() || hedef_deger.length > 100)) return 'Kategori adı zorunludur';
+  if (hedef_tip === 'urun_tipi' && (typeof hedef_deger !== 'string' || !Object.prototype.hasOwnProperty.call(URUN_TIPLERI, hedef_deger))) {
     return 'Geçersiz ürün tipi';
   }
   if (tip === 'yuzde') {
-    const y = Number(indirim_yuzdesi);
+    const y = sayiGirdisi(indirim_yuzdesi);
     if (!(y > 0 && y <= 90)) return 'İndirim yüzdesi 0-90 arasında olmalı';
   } else {
-    const al = Number(al_adet);
-    const ode = Number(ode_adet);
+    const al = sayiGirdisi(al_adet);
+    const ode = sayiGirdisi(ode_adet);
     if (!Number.isInteger(al) || !Number.isInteger(ode) || ode < 1 || al <= ode || al > 20) {
       return '"X al Y öde" için X > Y >= 1 olmalı (örn. 3 al 2 öde)';
     }
   }
-  if (baslangic && !TARIH_DESENI.test(baslangic)) return 'Başlangıç tarihi geçersiz';
-  if (bitis && !TARIH_DESENI.test(bitis)) return 'Bitiş tarihi geçersiz';
+  if (baslangic != null && baslangic !== '' && (typeof baslangic !== 'string' || !TARIH_DESENI.test(baslangic))) return 'Başlangıç tarihi geçersiz';
+  if (bitis != null && bitis !== '' && (typeof bitis !== 'string' || !TARIH_DESENI.test(bitis))) return 'Bitiş tarihi geçersiz';
   if (baslangic && bitis && bitis < baslangic) return 'Bitiş tarihi başlangıçtan önce olamaz';
   return null;
 }
