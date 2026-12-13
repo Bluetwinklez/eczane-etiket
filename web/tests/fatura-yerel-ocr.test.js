@@ -218,6 +218,21 @@ test('yerel OCR metin cozumleyici: etiketli KDV ve iskonto oranlarini her iki si
     [sondaYuzde.kalemler[1].iskonto_orani, sondaYuzde.kalemler[1].kdv_orani, sondaYuzde.kalemler[1].kdv_tutari, sondaYuzde.kalemler[1].tutar],
     [null, 10, 20, 200]
   );
+  // Barkodsuz ve birimsiz satirda sonda % isaretli oranlar urun adina karismaz
+  const barkodsuzSondaYuzde = metindenFaturaCoz('1 PAROL 500 MG 10 50,00 5% 10% 47,50 475,00');
+  assert.equal(barkodsuzSondaYuzde.kalemler.length, 1);
+  assert.deepEqual(
+    [
+      barkodsuzSondaYuzde.kalemler[0].urun_adi,
+      barkodsuzSondaYuzde.kalemler[0].miktar,
+      barkodsuzSondaYuzde.kalemler[0].birim_fiyat,
+      barkodsuzSondaYuzde.kalemler[0].iskonto_orani,
+      barkodsuzSondaYuzde.kalemler[0].kdv_orani,
+      barkodsuzSondaYuzde.kalemler[0].kdv_tutari,
+      barkodsuzSondaYuzde.kalemler[0].tutar
+    ],
+    ['PAROL 500 MG', 10, 50, 5, 10, 47.5, 475]
+  );
 });
 
 test('yerel OCR metin cozumleyici: bozuk KDV oraninda tekil miktar+birim ciftini korur, oran tahmin etmez', () => {
