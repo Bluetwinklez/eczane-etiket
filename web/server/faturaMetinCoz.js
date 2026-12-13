@@ -454,10 +454,10 @@ function kalemSatiriCoz(satir) {
     return eslesme;
   });
 
-  // Yüzdeler (%10, %1, %20)
+  // Yüzdeler (%10, 10%, %1, 1%, %20, 20%)
   const yuzdeler = [];
-  kuyruk = kuyruk.replace(/%\s*(\d+(?:[.,]\d+)?)/g, (_, y) => {
-    const n = sayiCoz(y);
+  kuyruk = kuyruk.replace(/(?<=^|[\s(,;])(?:%\s*(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*%)(?=$|[\s,;)\]])/g, (_, on, arka) => {
+    const n = sayiCoz(on ?? arka);
     if (n !== null) yuzdeler.push(n);
     return ' ';
   });

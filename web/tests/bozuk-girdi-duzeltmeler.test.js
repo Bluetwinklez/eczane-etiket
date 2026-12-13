@@ -125,3 +125,27 @@ test('duyuruda yanlış türler başlığı, bitişi veya yayın kapsamını de�
   assert.equal(kayit.data.sube_id, 1);
   assert.equal(kayit.data.bitis, null);
 });
+
+test('sipariş uçları dizi gövdeleri ve metin olmayan parti numarasını 400 ile reddeder', async () => {
+  assert.equal((await admin.post('/api/siparisler', ['bozuk'])).status, 400);
+  assert.equal((await admin.post('/api/siparisler/oneri', ['bozuk'])).status, 400);
+  assert.equal((await admin.post('/api/siparisler/depolar/1/fiyat-stok', ['bozuk'])).status, 400);
+
+  const sip = await admin.post('/api/siparisler', {
+    tedarikci_id: 1,
+    kalemler: [{ ilac_id: 1, istenen_adet: 2, tahmini_birim_fiyat: 10 }]
+  });
+  assert.equal(sip.status, 201);
+  const sipId = sip.data.id;
+  const kalemId = sip.data.kalemler[0].id;
+
+  assert.equal((await admin.post(`/api/siparisler/${sipId}/kapat`, ['bozuk'])).status, 400);
+  assert.equal((await admin.put(`/api/siparisler/${sipId}/durum`, ['bozuk'])).status, 400);
+  assert.equal(
+    (await admin.put(`/api/siparisler/${sipId}/durum`, {
+      durum: 'teslim_alindi',
+      partiler: { [kalemId]: { parti_no: { a: 1 }, skt: '2029-05-01' } }
+    })).status,
+    400
+  );
+});

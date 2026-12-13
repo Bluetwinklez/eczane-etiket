@@ -204,6 +204,20 @@ test('yerel OCR metin cozumleyici: etiketli KDV ve iskonto oranlarini her iki si
     [10, 50, 500]
   );
   assert.ok(etiketsizTekKdv.kalemler[0].iskonto_orani === null || etiketsizTekKdv.kalemler[0].iskonto_orani === 0);
+  // KDV ve iskonto oranlari sonda % isaretiyle (5%, 10%) yazildiginda da ayristirilir
+  const sondaYuzde = metindenFaturaCoz([
+    '1 PAROL 500 MG 8699546090115 10 KUTU 50,00 5% 10% 47,50 475,00',
+    '2 AUGMENTIN 1000 MG 2 KUTU 100,00 10% 20,00 200,00'
+  ].join('\n'));
+  assert.equal(sondaYuzde.kalemler.length, 2);
+  assert.deepEqual(
+    [sondaYuzde.kalemler[0].iskonto_orani, sondaYuzde.kalemler[0].kdv_orani, sondaYuzde.kalemler[0].kdv_tutari, sondaYuzde.kalemler[0].tutar],
+    [5, 10, 47.5, 475]
+  );
+  assert.deepEqual(
+    [sondaYuzde.kalemler[1].iskonto_orani, sondaYuzde.kalemler[1].kdv_orani, sondaYuzde.kalemler[1].kdv_tutari, sondaYuzde.kalemler[1].tutar],
+    [null, 10, 20, 200]
+  );
 });
 
 test('yerel OCR metin cozumleyici: bozuk KDV oraninda tekil miktar+birim ciftini korur, oran tahmin etmez', () => {
