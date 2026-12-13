@@ -247,6 +247,20 @@ test('yerel OCR metin cozumleyici: alt satira dusen etiketli parti/SKT devam sat
   for (const kalem of yanlisBaglamama.kalemler) {
     assert.deepEqual([kalem.parti_no, kalem.skt], [null, null]);
   }
+  // Alt satirdaki Barkod / GTIN bilgisi (tek basina veya Parti/SKT ile birlikte) onceki kaleme baglanir
+  const altBarkod = metindenFaturaCoz([
+    'BARKOD ÜRÜN ADI MİKTAR TUTAR',
+    '1 PAROL 500 MG 20 TABLET 5 KUTU 50,00 %10 25,00 250,00',
+    'Barkod: 8699546090115 · Parti: P-26 · SKT: 06/2028',
+    '2 AUGMENTIN 1000 MG 2 KUTU 80,00 %10 16,00 160,00',
+    'GTIN: 08699525095328'
+  ].join('\n'));
+  assert.equal(altBarkod.kalemler.length, 2);
+  assert.deepEqual(
+    [altBarkod.kalemler[0].barkod, altBarkod.kalemler[0].parti_no, altBarkod.kalemler[0].skt],
+    ['8699546090115', 'P-26', '2028-06-30']
+  );
+  assert.equal(altBarkod.kalemler[1].barkod, '08699525095328');
 });
 
 test('yerel OCR metin cozumleyici: etiketli KDV ve iskonto oranlarini her iki sirada ayristirir, etiketsiz sirayi korur', () => {
