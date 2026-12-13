@@ -212,3 +212,22 @@ test('sayım uçları dizi gövdeyi ve metin olmayan kategoriyi 400 ile reddeder
   assert.equal((await admin.post(`/api/sayimlar/${yeni.data.id}/its-karsilastir`, ['bozuk'])).status, 400);
   await admin.post(`/api/sayimlar/${yeni.data.id}/iptal`, {});
 });
+
+test('istek uçları dizi gövdeyi, geçersiz kimlikleri ve metin olmayan alanları 400 ile reddeder', async () => {
+  assert.equal((await admin.post('/api/istekler', ['bozuk'])).status, 400);
+  for (const bozuk of [
+    { musteri_adi: 'Ali', urun_adi: 'Parol', ilac_id: { a: 1 } },
+    { musteri_adi: 'Ali', urun_adi: 'Parol', musteri_id: { a: 1 } },
+    { musteri_adi: 'Ali', urun_adi: { a: 1 } },
+    { musteri_adi: { a: 1 }, urun_adi: 'Parol' },
+    { musteri_adi: 'Ali', urun_adi: 'Parol', notlar: { a: 1 } },
+    { musteri_adi: 'Ali', urun_adi: 'Parol', telefon: ['555'] }
+  ]) {
+    assert.equal((await admin.post('/api/istekler', bozuk)).status, 400, JSON.stringify(bozuk));
+  }
+  const musteri = (await admin.post('/api/musteriler', { ad_soyad: 'İstek Test', telefon: '05559998877' })).data;
+  const ist = await admin.post('/api/istekler', { musteri_id: musteri.id, urun_adi: 'Parol' });
+  assert.equal(ist.status, 201);
+  assert.equal((await admin.put(`/api/istekler/${ist.data.id}/durum`, ['bozuk'])).status, 400);
+  assert.equal((await admin.post(`/api/istekler/${ist.data.id}/haber-ver`, ['bozuk'])).status, 400);
+});
