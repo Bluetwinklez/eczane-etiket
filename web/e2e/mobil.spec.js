@@ -327,6 +327,12 @@ test('mobilde fatura kalemleri penceresinden tek dokunusla fatura onaylanir', as
   await pencere.getByRole('button', { name: 'Faturayı onayla' }).click();
   await expect(pencere.getByText('Onaylandı')).toBeVisible();
   expect(db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).toBe('onaylandi');
+
+  const oncekiStok = db.prepare('SELECT COALESCE(SUM(miktar), 0) AS m FROM ilac_partileri WHERE ilac_id = ? AND sube_id = 1').get(urun.id).m;
+  await pencere.getByRole('button', { name: 'Stoğa al' }).click();
+  await expect(pencere.getByText('Stoğa alındı')).toBeVisible();
+  expect(db.prepare('SELECT mal_kabul_id FROM faturalar WHERE id = ?').get(id).mal_kabul_id).toBeTruthy();
+  expect(db.prepare('SELECT COALESCE(SUM(miktar), 0) AS m FROM ilac_partileri WHERE ilac_id = ? AND sube_id = 1').get(urun.id).m).toBe(oncekiStok + 2);
   expect(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
