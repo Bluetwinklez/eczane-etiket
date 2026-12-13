@@ -1077,6 +1077,19 @@ test('kalemGuveni: satir guven skoru ve uyari bayraklarini uretir', () => {
   assert.ok(ortaKodlar.includes('barkod_eksik'));
   assert.ok(ortaKodlar.includes('katalog_yok'));
   assert.ok(ortaKodlar.includes('fiyat_farki'));
+
+  const gecmisSkt = kalemGuveni({
+    urun_adi: 'PAROL', barkod: '8699546090112', ilac_id: 1,
+    miktar: 2, birim_fiyat: 50, iskonto_orani: 0, kdv_orani: 10, kdv_tutari: 10, tutar: 100, skt: '2020-01-01'
+  });
+  assert.equal(gecmisSkt.guven, 'dusuk');
+  assert.ok(gecmisSkt.uyari_bayraklari.some((b) => b.kod === 'skt_gecmis'));
+
+  const gelecekSkt = kalemGuveni({
+    urun_adi: 'PAROL', barkod: '8699546090112', ilac_id: 1,
+    miktar: 2, birim_fiyat: 50, iskonto_orani: 0, kdv_orani: 10, kdv_tutari: 10, tutar: 100, skt: '2035-06-30'
+  });
+  assert.ok(!gelecekSkt.uyari_bayraklari.some((b) => b.kod === 'skt_gecmis'));
 });
 
 test('kalemGuveni ve Barkod: 13/14 hane GS1 kontrol hanesi uyarisi, kisa barkod uyumlulugu ve engellememe', () => {

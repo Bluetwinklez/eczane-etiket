@@ -6,7 +6,7 @@ const Anthropic = require('@anthropic-ai/sdk');
 const OpenAI = require('openai');
 const { anahtarBilgisi } = require('./asistanAnahtar');
 const { varsayilanIstemci, MODEL } = require('./asistan');
-const { gecerliGun } = require('./zaman');
+const { gecerliGun, yerelGun } = require('./zaman');
 const { gtinGecerli } = require('../public/js/barkod');
 
 // Okunan ya da elle girilen fatura alanlarinin kabul edilen araliklari
@@ -334,6 +334,9 @@ function kalemGuveni(k) {
   }
   if (fiyat === null && tutar === null) {
     bayraklar.push({ kod: 'fiyat_eksik', seviye: 'dusuk', metin: 'Birim fiyat ve satır tutarı boş' });
+  }
+  if (typeof k.skt === 'string' && gecerliGun(k.skt) && k.skt < yerelGun()) {
+    bayraklar.push({ kod: 'skt_gecmis', seviye: 'dusuk', metin: `SKT (${k.skt}) geçmiş görünüyor; tarihi ve kutuyu kontrol edin` });
   }
   const barkod = k.barkod === null || k.barkod === undefined ? '' : String(k.barkod);
   if (!barkod || !/^\d{8,14}$/.test(barkod)) {
