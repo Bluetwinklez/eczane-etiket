@@ -125,6 +125,7 @@ const ORAN_KELIME_TOKEN = /^ORAN[İIıi][:=]?$/i;
 const META_SATIR = /^(?:SIRA\b|ÜRÜN\s*ADI|MAL\s*H[İI]ZMET|AÇIKLAMA\b|BARKOD\b|TOPLAM|ARA\s*TOPLAM|GENEL\s*TOPLAM|KDV\s*HAR[İI]Ç|KDV\s*MATRAH|KDV\s*TUTARI|MATRAH\s*TOPLAM|[İI]SKONTO\s*TOPLAM|HESAPLANAN\s*KDV|ÖDENECEK|VERG[İI]LER\s*DAH[İI]L|YALNIZ\b|IBAN\b|MERS[İI]S\b|T[İI]CARET\s*S[İI]C[İI]L|E-?FATURA|ETTN\b|SAYFA\b|VERG[İI]\s*DA[İI]RES[İI]|(?:SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI]|ALICI|MÜŞTER[İI])(?:\s*[:/-]\s*|\s+)(?:VKN|TCKN|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO)|VKN\b|TCKN\b|TELEFON\b|TEL\s*:|FAX\s*:|ADRES\b|SAYIN\b|FATURA\s*NO|FATURA\s*TAR[İI]H|VADE\s*TAR[İI]H|[İI]ADE\s*FATURA|F[İI]YAT\s*FARKI)/;
 
 const TUTAR_SON_SAYI = /(?:^|[\s:=₺€$])(?<!%\s*)(-?\d[\d.,]*)(?=\s*(?:TL|TRY|EUR|USD|₺|€|\$)?\s*$)/i;
+const TEKIL_TUTAR_SATIR = /^(?:[₺€$]\s*)?(-?\d[\d.,]*)(?:\s*(?:TL|TRY|EUR|USD|₺|€|\$))?$/i;
 const TUTAR_ETIKETI = /(?:(?<kdv_haric>MAL\s*H[İI]ZMET\s*TOPLAM|ARA\s*TOPLAM|KDV\s*HAR[İI]Ç|MATRAH\s*TOPLAM)|(?<iskonto>TOPLAM\s*[İI]SKONTO|[İI]SKONTO\s*TOPLAM)|(?<kdv>HESAPLANAN\s*KDV|TOPLAM\s*KDV|KDV\s*TUTARI)|(?<toplam>ÖDENECEK\s*TUTAR|GENEL\s*TOPLAM|VERG[İI]LER\s*DAH[İI]L))/g;
 
 function parcadanTutarCek(parca) {
@@ -133,11 +134,20 @@ function parcadanTutarCek(parca) {
   return sayiCoz(sayilar[1]);
 }
 
-function satirTutarlariniAyristir(ust) {
+function satirTutarlariniAyristir(ust, sonrakiSatir = '') {
   const sonuc = { kdv_haric: null, iskonto: null, kdv: null, toplam: null };
-  for (const { alan, parca } of etiketDilimleriniBul(ust, TUTAR_ETIKETI)) {
+  const dilimler = etiketDilimleriniBul(ust, TUTAR_ETIKETI);
+  for (const { alan, parca } of dilimler) {
     const bulunan = parcadanTutarCek(parca);
     if (bulunan !== null && sonuc[alan] === null) sonuc[alan] = bulunan;
+  }
+  if (dilimler.length === 1 && sonuc[dilimler[0].alan] === null && sonrakiSatir) {
+    const temizSonraki = String(sonrakiSatir).trim();
+    const m = temizSonraki.match(TEKIL_TUTAR_SATIR);
+    if (m && !TARIH_ADAYI.test(temizSonraki)) {
+      const altTutar = sayiCoz(m[1]);
+      if (altTutar !== null) sonuc[dilimler[0].alan] = altTutar;
+    }
   }
   return sonuc;
 }
@@ -249,7 +259,7 @@ function baslikAyristir(satirlar) {
     }
 
     if (kdv_haric === null || iskonto === null || kdv === null || toplam === null) {
-      const satirTutarlari = satirTutarlariniAyristir(ust);
+      const satirTutarlari = satirTutarlariniAyristir(ust, satirlar[i + 1] || '');
       if (kdv_haric === null && satirTutarlari.kdv_haric !== null) kdv_haric = satirTutarlari.kdv_haric;
       if (iskonto === null && satirTutarlari.iskonto !== null) iskonto = satirTutarlari.iskonto;
       if (kdv === null && satirTutarlari.kdv !== null) kdv = satirTutarlari.kdv;

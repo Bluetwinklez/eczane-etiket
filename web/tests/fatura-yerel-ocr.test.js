@@ -494,6 +494,27 @@ test('yerel OCR metin cozumleyici: ayni satirdaki toplam etiketlerini kendi dili
   const ayriSatirVaryant = metindenFaturaCoz(sentetikAltBilgi('Matrah Toplam: 100,00 TL\nKDV Tutarı: 10,00 TL\nVergiler Dahil: 110,00 TL', false));
   assert.deepEqual([ayriSatirVaryant.baslik.kdv_haric, ayriSatirVaryant.baslik.kdv, ayriSatirVaryant.baslik.toplam], [100, 10, 110]);
   assert.equal(ayriSatirVaryant.kalemler.length, 0);
+  // Alt satira dusen toplam tutarlari (etiket ust satirda, tutar sonraki satirda) ayristirilir
+  const altSatirToplam = metindenFaturaCoz([
+    'ANADOLU ECZA DEPOSU A.S.',
+    'Fatura No: ALT202600000001',
+    'MAL HİZMET TOPLAM TUTARI:',
+    '1.000,00 TL',
+    'HESAPLANAN KDV:',
+    '100,00 TL',
+    'ÖDENECEK TUTAR:',
+    '1.100,00 TL'
+  ].join('\n'));
+  assert.equal(altSatirToplam.baslik.kdv_haric, 1000);
+  assert.equal(altSatirToplam.baslik.kdv, 100);
+  assert.equal(altSatirToplam.baslik.toplam, 1100);
+
+  // Etiket altindaki tarih tutar olarak alinmaz
+  const altSatirTarih = metindenFaturaCoz([
+    'GENEL TOPLAM:',
+    '12.12.2026'
+  ].join('\n'));
+  assert.equal(altSatirTarih.baslik.toplam, null);
 });
 
 test('yerel OCR metin cozumleyici: etiketli bosluklu GIB fatura numarasini birlestirir, bitisik ve ilgisiz formatlari korur', () => {
