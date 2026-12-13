@@ -1587,6 +1587,8 @@ window.EczamEklenti = (M) => {
           <label class="ft-kalem-alan"><span>KDV %</span><input name="kdv_orani" type="number" step="any" value="${esc(sayiDegeri(kalem.kdv_orani))}" /></label>
           <label class="ft-kalem-alan"><span>KDV tutarı</span><input name="kdv_tutari" type="number" step="any" value="${esc(sayiDegeri(kalem.kdv_tutari))}" /></label>
           <label class="ft-kalem-alan"><span>Tutar</span><input name="tutar" type="number" step="any" value="${esc(sayiDegeri(kalem.tutar))}" /></label>
+          <label class="ft-kalem-alan"><span>Parti no</span><input name="parti_no" type="text" maxlength="100" value="${esc(kalem.parti_no || '')}" /></label>
+          <label class="ft-kalem-alan"><span>SKT</span><input name="skt" type="date" value="${esc(kalem.skt || '')}" /></label>
         </div>
         <div class="ft-kalem-form-dugmeler">
           <button type="submit" class="hap">Kaydet</button>
@@ -1612,7 +1614,9 @@ window.EczamEklenti = (M) => {
           birim_fiyat: fd.get('birim_fiyat'),
           kdv_orani: fd.get('kdv_orani'),
           kdv_tutari: fd.get('kdv_tutari'),
-          tutar: fd.get('tutar')
+          tutar: fd.get('tutar'),
+          parti_no: String(fd.get('parti_no') || '').trim() || null,
+          skt: String(fd.get('skt') || '').trim() || null
         };
         if (!duz.urun_adi) return toast('Ürün adı gerekli');
         durumAyarla('kaydediyor');

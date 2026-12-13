@@ -280,20 +280,26 @@ test('mobilde fatura kalemi karttan duzenlenip kaydedilir ve kontrol uyarisi kal
   await expect(pencere).toBeVisible();
   await expect(pencere.getByText('Kontrol gerekli')).toBeVisible();
 
-  // Karttaki Duzenle dugmesi ile formu ac, barkod ve tutari duzelt, kaydet
+  // Karttaki Duzenle dugmesi ile formu ac, barkod, tutar, parti ve SKT duzelt, kaydet
   await pencere.getByRole('button', { name: 'Düzenle' }).click();
   await pencere.getByLabel('Barkod').fill(urun.barkod);
   await pencere.getByLabel('Tutar', { exact: true }).fill('100');
   await pencere.getByLabel('KDV tutarı').fill('10');
+  await pencere.getByLabel('Parti no').fill('LOT-28');
+  await pencere.getByLabel('SKT').fill('2028-09-30');
   await pencere.getByRole('button', { name: 'Kaydet' }).click();
 
   await expect(pencere.getByText(urun.barkod)).toBeVisible();
   await expect(pencere.getByText('100,00')).toBeVisible();
+  await expect(pencere.getByText('LOT-28', { exact: true })).toBeVisible();
+  await expect(pencere.getByText('30.09.2028', { exact: true })).toBeVisible();
   await expect(pencere.getByText('Barkod eksik veya geçersiz uzunlukta')).toHaveCount(0);
-  const guncel = db.prepare('SELECT barkod, tutar, kdv_tutari FROM fatura_kalemleri WHERE fatura_id = ? AND sira = 1').get(id);
+  const guncel = db.prepare('SELECT barkod, tutar, kdv_tutari, parti_no, skt FROM fatura_kalemleri WHERE fatura_id = ? AND sira = 1').get(id);
   expect(guncel.barkod).toBe(urun.barkod);
   expect(guncel.tutar).toBe(100);
   expect(guncel.kdv_tutari).toBe(10);
+  expect(guncel.parti_no).toBe('LOT-28');
+  expect(guncel.skt).toBe('2028-09-30');
   expect(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 

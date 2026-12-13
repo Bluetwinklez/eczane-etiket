@@ -248,3 +248,13 @@ test('kampanya ve nöbet uçları dizi gövdeyi ve mantıksal/dizi indirimi 400 
   );
   assert.equal((await admin.post('/api/nobetler', ['bozuk'])).status, 400);
 });
+
+test('vardiya uçları dizi gövdeyi, geçersiz personel kimliğini ve olmayan takvim tarihini 400 ile reddeder', async () => {
+  assert.equal((await admin.put('/api/vardiyalar', ['bozuk'])).status, 400);
+  assert.equal((await admin.put('/api/vardiyalar', { kullanici_id: { a: 1 }, tarih: '2026-12-10', tip: 'izin' })).status, 400);
+  assert.equal((await admin.put('/api/vardiyalar', { kullanici_id: 1, tarih: '2026-02-31', tip: 'izin' })).status, 400);
+  assert.equal((await admin.post('/api/vardiyalar/kopyala', ['bozuk'])).status, 400);
+  assert.equal((await admin.post('/api/vardiyalar/kopyala', { kaynak_hafta: '2026-02-31', hedef_hafta: '2026-12-14' })).status, 400);
+  assert.equal((await admin.post('/api/vardiyalar/notlar', ['bozuk'])).status, 400);
+  assert.equal((await admin.put('/api/vardiyalar/notlar/1', ['bozuk'])).status, 400);
+});
