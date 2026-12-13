@@ -323,10 +323,13 @@ test('Destek ekranında Uygulama Güncellemeleri ağ isteği olmadan görünür 
     const enUst = kart.locator('#ds-son-teslim');
     await expect(enUst).toContainText('v1.14.45');
     await expect(enUst).toContainText('2026-12-13');
-    await expect(enUst).toContainText('Mobil fatura düzenleme ve onay sırası');
+    await expect(enUst).toContainText('OCR’da alt satıra düşen parti ve SKT');
+    await expect(enUst).toContainText('Fatura kaleminin hemen altında ayrı satıra düşen etiketli parti ve son kullanma tarihi bilgisi kaleme bağlanıyor.');
 
     const onceki = kart.locator('#ds-onceki-teslimler');
     await expect(kart.getByRole('heading', { name: 'Önceki teslimler' })).toBeVisible();
+    await expect(onceki.locator('li', { has: page.locator('[data-commit="16e29e2"]') })).toContainText('OCR’da ay/yıl biçimli son kullanma tarihi');
+    await expect(onceki.locator('li', { has: page.locator('[data-commit="923ef75"]') })).toContainText('Mobil fatura düzenleme ve onay sırası');
     await expect(onceki.locator('li', { has: page.locator('[data-commit="336d136"]') })).toContainText('Mobilde fatura onayı');
     await expect(onceki.locator('li', { has: page.locator('[data-commit="3efaebd"]') })).toContainText('Mobilde fatura kalemi düzenleme');
     await expect(onceki.locator('li', { has: page.locator('[data-commit="5bef0f9"]') })).toContainText('Uygulama Güncellemeleri kartı');
