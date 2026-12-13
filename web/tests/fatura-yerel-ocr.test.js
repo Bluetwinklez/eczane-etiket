@@ -451,6 +451,16 @@ test('yerel OCR metin cozumleyici: tek haneli gun/ay tarihlerini ve etiketli SKT
 
   const onceGecersizSonraEtiket = metindenFaturaCoz(sentetikFatura('9.2.2026 Fatura Tarihi: 31.2.2026'));
   assert.equal(onceGecersizSonraEtiket.baslik.tarih, null);
+  // Ay/Yil bicimindeki SKT (06/2028, 02.2028 artik yil) o ayin son gunune cevrilir; gecersiz ay yok sayilir
+  const ayYilSkt = metindenFaturaCoz([
+    '1 PAROL 500 MG 8699546090115 2 KUTU 50,00 %10 10,00 100,00 SKT: 06/2028',
+    '2 AUGMENTIN 1000 MG 8699525095328 1 KUTU 80,00 %10 8,00 80,00 SKT: 02.2028',
+    '3 MAJEZIK 100 MG 8699546010014 1 KUTU 40,00 %10 4,00 40,00 SKT: 13/2028'
+  ].join('\n'));
+  assert.equal(ayYilSkt.kalemler.length, 3);
+  assert.equal(ayYilSkt.kalemler[0].skt, '2028-06-30');
+  assert.equal(ayYilSkt.kalemler[1].skt, '2028-02-29');
+  assert.equal(ayYilSkt.kalemler[2].skt, null);
 });
 
 test('yerel OCR metin cozumleyici: ayni satirdaki toplam etiketlerini kendi diliminden ayristirir', () => {

@@ -190,3 +190,11 @@ test('gider uçları dizi gövdeyi ve mantıksal/dizi tutarı 400 ile reddeder; 
   }
   assert.equal((await admin.get('/api/giderler?kategori=kira&kategori=maas')).status, 200);
 });
+
+test('görev uçları dizi gövdeyi ve boşluktan oluşan başlığı 400 ile reddeder', async () => {
+  assert.equal((await admin.post('/api/gorevler', ['bozuk'])).status, 400);
+  const g = await admin.post('/api/gorevler', { baslik: 'Soğuk dolap kontrolü' });
+  assert.equal(g.status, 201);
+  assert.equal((await admin.put(`/api/gorevler/${g.data.id}`, ['bozuk'])).status, 400);
+  gecersiz(await admin.put(`/api/gorevler/${g.data.id}`, { baslik: '   ' }), /başlık/i);
+});
