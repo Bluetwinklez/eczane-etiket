@@ -116,6 +116,139 @@ test('yerel OCR metin cozumleyici: satir sonundaki parti no ve SKT bilgisini ayr
   assert.equal(r.kalemler[0].skt, '2028-06-30');
 });
 
+test('yerel OCR metin cozumleyici: alt satira dusen etiketli parti/SKT devam satirlarini baglar, sinir ve oncelikleri korur', () => {
+  const sentetikFatura = (...kalemSatirlari) => [
+    'ANADOLU ECZA DEPOSU TIC. A.S.',
+    'VKN: 1234567890',
+    'Fatura No: DVM2026000000359',
+    'Fatura Tarihi: 05.12.2026',
+    'Sıra  Ürün Adı               Barkod          Miktar Birim  Birim Fiyat  İsk%  KDV%   KDV Tutarı   Tutar',
+    ...kalemSatirlari,
+    'Mal Hizmet Toplam Tutarı: 1.000,00 TL',
+    'Hesaplanan KDV: 55,00 TL',
+    'Ödenecek Tutar: 1.055,00 TL'
+  ].join('\n');
+
+  // Tek devam satiri (ay/yil son gun) + iki ardisik devam satiri (artik yil) + sonraki ayri kalem
+  const ikiSatirli = metindenFaturaCoz(sentetikFatura(
+    '1 PAROL 500 MG 20 TABLET 8699546090115 10 KUTU 50,00 %0 %10 50,00 500,00',
+    'PARTİ NO: L26-11 SKT: 06/2028',
+    '2 AUGMENTIN BID 1000 MG 14 TB 8699522700117 5 ADET 100,00 %0 %1 5,00 500,00',
+    'LOT: P-26',
+    'Son Kullanma Tarihi: 02.2028',
+    '3 BEPANTHOL KREM 30 GR 8699546112233 2 ADET 150,00 %0 %20 60,00 300,00'
+  ));
+  assert.deepEqual(
+    [ikiSatirli.baslik.fatura_no, ikiSatirli.baslik.tarih, ikiSatirli.baslik.kdv_haric, ikiSatirli.baslik.kdv, ikiSatirli.baslik.toplam],
+    ['DVM2026000000359', '2026-12-05', 1000, 55, 1055]
+  );
+  assert.equal(ikiSatirli.kalemler.length, 3);
+  assert.deepEqual(
+    [
+      ikiSatirli.kalemler[0].barkod,
+      ikiSatirli.kalemler[0].miktar,
+      ikiSatirli.kalemler[0].tutar,
+      ikiSatirli.kalemler[0].parti_no,
+      ikiSatirli.kalemler[0].skt
+    ],
+    ['8699546090115', 10, 500, 'L26-11', '2028-06-30']
+  );
+  assert.deepEqual(
+    [
+      ikiSatirli.kalemler[1].barkod,
+      ikiSatirli.kalemler[1].miktar,
+      ikiSatirli.kalemler[1].tutar,
+      ikiSatirli.kalemler[1].parti_no,
+      ikiSatirli.kalemler[1].skt
+    ],
+    ['8699522700117', 5, 500, 'P-26', '2028-02-29']
+  );
+  assert.deepEqual(
+    [
+      ikiSatirli.kalemler[2].barkod,
+      ikiSatirli.kalemler[2].miktar,
+      ikiSatirli.kalemler[2].tutar,
+      ikiSatirli.kalemler[2].parti_no,
+      ikiSatirli.kalemler[2].skt
+    ],
+    ['8699546112233', 2, 300, null, null]
+  );
+  // Guven davranisi korunur
+  const guvenOnce = kalemGuveni({ ...ikiSatirli.kalemler[0], ilac_id: 1, alis_degisim: 0, parti_no: null, skt: null });
+  const guvenSonra = kalemGuveni({ ...ikiSatirli.kalemler[0], ilac_id: 1, alis_degisim: 0 });
+  assert.deepEqual(guvenSonra, guvenOnce);
+
+  // En cok iki ardisik metadata satiri baglanir; ucuncu satir baglanmaz
+  const ucSatirSiniri = metindenFaturaCoz(sentetikFatura(
+    '1 PAROL 500 MG 20 TABLET 8699546090115 10 KUTU 50,00 %0 %10 50,00 500,00',
+    'PARTİ NO: L26-01',
+    'LOT: L26-02',
+    'SKT: 06/2028'
+  ));
+  assert.equal(ucSatirSiniri.kalemler.length, 1);
+  assert.deepEqual([ucSatirSiniri.kalemler[0].parti_no, ucSatirSiniri.kalemler[0].skt], ['L26-01', null]);
+
+  // Gecersiz ay ve gecersiz takvim tarihi devam satirinda da null kalir
+  const gecersizTarihler = metindenFaturaCoz(sentetikFatura(
+    '1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %0 %10 10,00 100,00',
+    'PARTİ NO: L26-13 SKT: 13/2028',
+    '2 AUGMENTIN BID 1000 MG 14 TB 8699522700117 1 ADET 100,00 %0 %1 1,00 100,00',
+    'LOT: P-31, SKT: 31.02.2028'
+  ));
+  assert.equal(gecersizTarihler.kalemler.length, 2);
+  assert.deepEqual([gecersizTarihler.kalemler[0].parti_no, gecersizTarihler.kalemler[0].skt], ['L26-13', null]);
+  assert.deepEqual([gecersizTarihler.kalemler[1].parti_no, gecersizTarihler.kalemler[1].skt], ['P-31', null]);
+
+  // Mevcut satir ici degerler alt satirdaki degerlerle ezilmez, yalnizca eksik alan tamamlanir
+  const satirIciOncelik = metindenFaturaCoz(sentetikFatura(
+    '1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %0 %10 10,00 100,00 LOT: IC-1 SKT: 30.06.2028',
+    'PARTİ NO: ALT-1 SKT: 12/2029',
+    '2 AUGMENTIN BID 1000 MG 14 TB 8699522700117 1 ADET 100,00 %0 %1 1,00 100,00 LOT: IC-2',
+    'PARTİ NO: ALT-2 SKT: 06/2028',
+    '3 BEPANTHOL KREM 30 GR 8699546112233 1 ADET 150,00 %0 %20 30,00 150,00 SKT: 2028-09-30',
+    'LOT: ALT-3 SKT: 12/2029'
+  ));
+  assert.equal(satirIciOncelik.kalemler.length, 3);
+  assert.deepEqual([satirIciOncelik.kalemler[0].parti_no, satirIciOncelik.kalemler[0].skt], ['IC-1', '2028-06-30']);
+  assert.deepEqual([satirIciOncelik.kalemler[1].parti_no, satirIciOncelik.kalemler[1].skt], ['IC-2', '2028-06-30']);
+  assert.deepEqual([satirIciOncelik.kalemler[2].parti_no, satirIciOncelik.kalemler[2].skt], ['ALT-3', '2028-09-30']);
+
+  // Yanlis baglamama: sahipsiz satir, ortuk sayi, ek aciklama, araya giren aciklama/alt toplam zinciri keser
+  const yanlisBaglamama = metindenFaturaCoz([
+    'ANADOLU ECZA DEPOSU TIC. A.S.',
+    'VKN: 1234567890',
+    'Fatura No: YNL2026000000359',
+    'Fatura Tarihi: 05.12.2026',
+    'PARTİ NO: SAHIPSIZ-0 SKT: 06/2028',
+    '1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %0 %10 10,00 100,00',
+    'L26-99 06/2028',
+    'PARTİ NO: KESILEN-1 SKT: 06/2028',
+    '2 AUGMENTIN BID 1000 MG 14 TB 8699522700117 1 ADET 100,00 %0 %1 1,00 100,00',
+    'PARTİ NO: L26-11 100,00',
+    '3 BEPANTHOL KREM 30 GR 8699546112233 1 ADET 150,00 %0 %20 30,00 150,00',
+    'Açıklama: Soğuk zincir ürünüdür',
+    'PARTİ NO: KESILEN-2 SKT: 06/2028',
+    '4 MAJEZIK 100 MG 15 TB 8699546010014 1 KUTU 40,00 %0 %10 4,00 40,00',
+    'PARTİ NO: L26-44 soğuk zincir',
+    'Mal Hizmet Toplam Tutarı: 390,00 TL',
+    'PARTİ NO: ALT-TOPLAM-SONRASI SKT: 06/2028',
+    'Ödenecek Tutar: 435,00 TL'
+  ].join('\n'));
+  assert.equal(yanlisBaglamama.kalemler.length, 4);
+  for (const kesinti of ['', '--- SAYFA 2 ---']) {
+    const { kalemler } = metindenFaturaCoz(sentetikFatura(
+      '1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %0 %10 10,00 100,00',
+      kesinti,
+      'LOT: SAHIPSIZ-SAYFA SKT: 06/2028'
+    ));
+    assert.equal(kalemler.length, 1);
+    assert.deepEqual([kalemler[0].parti_no, kalemler[0].skt], [null, null]);
+  }
+  for (const kalem of yanlisBaglamama.kalemler) {
+    assert.deepEqual([kalem.parti_no, kalem.skt], [null, null]);
+  }
+});
+
 test('yerel OCR metin cozumleyici: etiketli KDV ve iskonto oranlarini her iki sirada ayristirir, etiketsiz sirayi korur', () => {
   const sentetikKalemFaturasi = (kalemSatiri) => [
     'ANADOLU ECZA DEPOSU TIC. A.S.',

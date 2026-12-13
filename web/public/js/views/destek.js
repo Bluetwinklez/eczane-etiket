@@ -11,6 +11,62 @@
     {
       surum: '1.14.45',
       tarih: '2026-12-13',
+      baslik: 'OCR’da alt satıra düşen parti ve SKT',
+      ozet: 'Fatura kaleminin hemen altında ayrı satıra düşen etiketli parti ve son kullanma tarihi bilgisi kaleme bağlanıyor.'
+    },
+    {
+      surum: '1.14.45',
+      tarih: '2026-12-13',
+      teslim: '#359',
+      commit: '16e29e2',
+      baslik: 'OCR’da ay/yıl biçimli son kullanma tarihi',
+      ozet: 'Faturada yalnızca ay ve yıl olarak yazılan son kullanma tarihleri okunup kaleme işleniyor.'
+    },
+    {
+      surum: '1.14.45',
+      tarih: '2026-12-13',
+      teslim: '#357',
+      commit: 'c689324',
+      baslik: 'OCR’da alt satıra düşen VKN',
+      ozet: 'Etiketinin alt satırına kayan vergi kimlik numarası (VKN) fatura bilgisinden okunabiliyor.'
+    },
+    {
+      surum: '1.14.45',
+      tarih: '2026-12-13',
+      teslim: '#356',
+      commit: 'a6f3a00',
+      baslik: 'OCR’da alt satıra düşen fatura no ve tarih',
+      ozet: 'Etiketlerinin hemen altında ayrı satıra düşen fatura numarası ve fatura tarihi otomatik tanınıyor.'
+    },
+    {
+      surum: '1.14.45',
+      tarih: '2026-12-13',
+      teslim: '#355',
+      commit: '0f206a7',
+      baslik: 'OCR’da alt satıra düşen fatura toplamları',
+      ozet: 'Başlığının alt satırına düşen ara toplam, KDV ve genel toplam tutarları okunabiliyor.'
+    },
+    {
+      surum: '1.14.45',
+      tarih: '2026-12-13',
+      teslim: '#354',
+      commit: '3d4d410',
+      baslik: 'Barkodsuz OCR satırlarında sondaki yüzdeler',
+      ozet: 'Barkod bulunmayan fatura kalemi satırlarının sonundaki iskonto ve KDV yüzdeleri ayrıştırılıyor.'
+    },
+    {
+      surum: '1.14.45',
+      tarih: '2026-12-13',
+      teslim: '#353',
+      commit: '701b236',
+      baslik: 'OCR fatura satırlarında sondaki yüzdeler',
+      ozet: 'Fatura kalemi satırlarının sonunda yer alan iskonto ve KDV yüzdeleri doğru alanlara aktarılıyor.'
+    },
+    {
+      surum: '1.14.45',
+      tarih: '2026-12-13',
+      teslim: '#352',
+      commit: '923ef75',
       baslik: 'Mobil fatura düzenleme ve onay sırası',
       ozet: 'Mobilde bir fatura kalemi düzenlenirken veya kaydedilirken onay bekler. Onay sürerken kalemler düzenlemeye kapanır.'
     },

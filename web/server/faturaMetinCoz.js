@@ -80,10 +80,24 @@ const TARIH_ADAYI = new RegExp(`\\b(?:${TARIH_ISO_DESEN}|${TARIH_TR_DESEN})\\b`)
 const TEKIL_TARIH_SATIR = new RegExp(`^(?:${TARIH_ISO_DESEN}|${TARIH_TR_DESEN})$`);
 const TARIH_ETIKETI = /(?:(?<vade_tarihi>VADE\s*TAR[İI]H[İI]?|SON\s*ÖDEME(?:\s*TAR[İI]H[İI]?)?|\bVADE\b)|(?<tarih>FATURA\s*TAR[İI]H[İI]?|BELGE\s*TAR[İI]H[İI]?|DÜZENLEME\s*TAR[İI]H[İI]?|^\s*TAR[İI]H[İI]?\b))/g;
 const SKT_AY_YIL_DESEN = '(?<sktAy>\\d{1,2})[./-](?<sktYil>20\\d{2})';
+const PARTI_ETIKET_DESEN = '(?:PART[İIıi](?:\\s*(?:NUMARAS[İIıi]|NO\\.?))?|LOT(?:\\s*NO\\.?)?)';
+const PARTI_DEGER_DESEN = '[A-Z0-9][A-Z0-9/_-]{0,99}';
+const PARTI_ETIKETLI = new RegExp(`(?:^|\\s)${PARTI_ETIKET_DESEN}\\s*[:=]\\s*(${PARTI_DEGER_DESEN})(?=\\s|$)`, 'gi');
+const SKT_ETIKET_DESEN = '(?:SKT|SON\\s*KULLANMA\\s*TAR[İIıi]H[İIıi])';
+const SKT_DEGER_DESEN = `(?:${TARIH_ADAYI.source}|${SKT_AY_YIL_DESEN})`;
 const SKT_ETIKETLI = new RegExp(
-  `(?:^|\\s)(?:SKT|SON\\s*KULLANMA\\s*TAR[İIıi]H[İIıi])(?:\\s*[:=]\\s*|\\s+)(${TARIH_ADAYI.source}|${SKT_AY_YIL_DESEN})(?=\\s|$)`,
+  `(?:^|\\s)${SKT_ETIKET_DESEN}(?:\\s*[:=]\\s*|\\s+)(${SKT_DEGER_DESEN})(?=\\s|$)`,
   'gi'
 );
+const DEVAM_PARTI_BAS = new RegExp(
+  `^${PARTI_ETIKET_DESEN}(?:\\s*[:=]\\s*|\\s+)(?!${SKT_ETIKET_DESEN}(?=$|[\\s:=])|${PARTI_ETIKET_DESEN}(?=$|[\\s:=]))(${PARTI_DEGER_DESEN})(?=$|[\\s,;|])`,
+  'i'
+);
+const DEVAM_SKT_BAS = new RegExp(
+  `^${SKT_ETIKET_DESEN}(?:\\s*[:=]\\s*|\\s+)(${SKT_DEGER_DESEN})(?=$|[\\s,;|])`,
+  'i'
+);
+const DEVAM_AYIRICI_BAS = /^(?:\s*[,;|]\s*|\s+[-–—/]\s+|\s+)/;
 
 function tarihBul(parca) {
   const m = String(parca || '').match(TARIH_ADAYI);
@@ -404,7 +418,7 @@ function kalemSatiriCoz(satir) {
   let iskonto_orani = null;
   let kdv_orani = null;
   // Etiketli parti ve tarih alanlarını sayı sütunlarından önce ayır.
-  calis = calis.replace(/(?:^|\s)(?:PART[İIıi](?:\s*(?:NUMARASI|NO\.?))?|LOT(?:\s*NO\.?)?)\s*[:=]\s*([A-Z0-9][A-Z0-9/_-]{0,99})(?=\s|$)/gi, (_, parti) => {
+  calis = calis.replace(PARTI_ETIKETLI, (_, parti) => {
     parti_no ??= parti;
     return ' ';
   });
@@ -619,19 +633,73 @@ function kalemSatiriCoz(satir) {
   };
 }
 
+function kalemDevamMetadataCoz(satir) {
+  let kalan = String(satir || '').trim();
+  if (!kalan || META_SATIR.test(buyukTr(kalan))) return null;
+
+  let parti_no = null;
+  let skt = null;
+  let parcaSayisi = 0;
+
+  while (kalan) {
+    if (parcaSayisi > 0) {
+      const ayirici = kalan.match(DEVAM_AYIRICI_BAS);
+      if (!ayirici) return null;
+      kalan = kalan.slice(ayirici[0].length);
+      if (!kalan) return null;
+    }
+
+    const sktEslesme = kalan.match(DEVAM_SKT_BAS);
+    if (sktEslesme) {
+      skt ??= sktTarihBul(sktEslesme[1]);
+      kalan = kalan.slice(sktEslesme[0].length);
+      parcaSayisi++;
+      continue;
+    }
+
+    const partiEslesme = kalan.match(DEVAM_PARTI_BAS);
+    if (partiEslesme) {
+      parti_no ??= partiEslesme[1];
+      kalan = kalan.slice(partiEslesme[0].length);
+      parcaSayisi++;
+      continue;
+    }
+
+    return null;
+  }
+
+  return parcaSayisi > 0 ? { parti_no, skt } : null;
+}
+
 function metindenFaturaCoz(metin, qr = null) {
   const hamMetin = String(metin || '');
-  const satirlar = hamMetin
-    .split(/\r?\n/)
-    .map((s) => s.replace(/\s+/g, ' ').trim())
-    .filter((s) => s && !/^-{2,}\s*SAYFA\s+\d+\s*-{2,}$/i.test(s));
+  const sayfaAyirici = /^-{2,}\s*SAYFA\s+\d+\s*-{2,}$/i;
+  const satirlar = hamMetin.split(/\r?\n/).map((s) => s.replace(/\s+/g, ' ').trim());
 
   const belge_tipi = belgeTipiBul(hamMetin);
-  const baslikHam = baslikAyristir(satirlar);
+  const baslikHam = baslikAyristir(satirlar.filter((s) => s && !sayfaAyirici.test(s)));
   const kalemlerHam = [];
+  let aktifKalem = null;
+  let devamSayisi = 0;
   for (const satir of satirlar) {
-    const k = kalemSatiriCoz(satir);
-    if (k) kalemlerHam.push(k);
+    if (!satir || sayfaAyirici.test(satir)) {
+      aktifKalem = null;
+      devamSayisi = 0;
+      continue;
+    }
+    const devam = kalemDevamMetadataCoz(satir);
+    if (devam) {
+      if (aktifKalem && devamSayisi < 2) {
+        if (aktifKalem.parti_no === null && devam.parti_no) aktifKalem.parti_no = devam.parti_no;
+        if (aktifKalem.skt === null && devam.skt) aktifKalem.skt = devam.skt;
+        devamSayisi++;
+      }
+      continue;
+    }
+
+    aktifKalem = kalemSatiriCoz(satir);
+    devamSayisi = 0;
+    if (aktifKalem) kalemlerHam.push(aktifKalem);
   }
 
   const veri = normalize({ ...baslikHam, belge_tipi, kalemler: kalemlerHam }, qr);
