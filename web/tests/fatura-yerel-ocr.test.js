@@ -710,6 +710,28 @@ test('yerel OCR metin cozumleyici: ayni acik satici VKN/TCKN tekrarini korur, ce
     metindenFaturaCoz(sentetikCokluVkn('Satıcı VKN: 1234567890', '--- SAYFA 2 ---', 'Satıcı VKN: 2222222222'), qr).baslik.tedarikci_vkn,
     '9999999999'
   );
+  // Alt satira dusen acik satici VKN ve sezgisel VKN ayristirilir; alici VKN alinmaz
+  const altSatirSaticiVkn = metindenFaturaCoz([
+    'ANADOLU ECZA DEPOSU A.S.',
+    'SATICI VKN:',
+    '1234567890',
+    'ALICI VKN:',
+    '9999999999'
+  ].join('\n'));
+  assert.equal(altSatirSaticiVkn.baslik.tedarikci_vkn, '1234567890');
+
+  const altSatirSezgiselVkn = metindenFaturaCoz([
+    'ANADOLU ECZA DEPOSU A.S.',
+    'VERGİ NO:',
+    '9876543210'
+  ].join('\n'));
+  assert.equal(altSatirSezgiselVkn.baslik.tedarikci_vkn, '9876543210');
+
+  const altSatirSadeceAliciVkn = metindenFaturaCoz([
+    'ALICI VKN:',
+    '9999999999'
+  ].join('\n'));
+  assert.equal(altSatirSadeceAliciVkn.baslik.tedarikci_vkn, null);
 });
 
 test('yerel OCR metin cozumleyici: acik ETTN satirini tercih eder, sonraki satir ETTN ve belirsiz UUID durumlarini ayristirir', () => {

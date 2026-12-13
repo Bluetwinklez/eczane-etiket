@@ -184,6 +184,16 @@ function satirdanFaturaNoCoz(satir, sonrakiSatir = '') {
 const ALICI_SATIR = /ALICI|MÜŞTER[İI]|SAYIN|ECZANES[İI]/;
 const ACIK_SATICI_VKN = /(?<![A-ZÇĞİÖŞÜ0-9])(?:SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI])(?:\s*[:/-]\s*|\s+)(?:VKN(?:\s*\/\s*TCKN)?|TCKN(?:\s*\/\s*VKN)?|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO\.?)\s*[:-]?\s*([0-9OoIl|S]{10,11})\b/g;
 const SEZGISEL_VKN = /(?<![A-ZÇĞİÖŞÜ0-9])(?:VKN(?:\s*\/\s*TCKN)?|TCKN(?:\s*\/\s*VKN)?|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO\.?)\s*[:-]?\s*([0-9OoIl|S]{10,11})\b/g;
+const ACIK_SATICI_VKN_SADECE_ETIKET = /^(?:SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI])(?:\s*[:/-]\s*|\s+)(?:VKN(?:\s*\/\s*TCKN)?|TCKN(?:\s*\/\s*VKN)?|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO\.?)\s*[:-]?$/;
+const SEZGISEL_VKN_SADECE_ETIKET = /^(?:VKN(?:\s*\/\s*TCKN)?|TCKN(?:\s*\/\s*VKN)?|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO\.?)\s*[:-]?$/;
+const TEKIL_VKN_SATIR = /^([0-9OoIl|S]{10,11})$/;
+
+function tekilVknCoz(satir) {
+  const m = String(satir || '').trim().match(TEKIL_VKN_SATIR);
+  if (!m) return null;
+  const temiz = ocrSayiDuzelt(m[1]);
+  return /^\d{10,11}$/.test(temiz) ? temiz : null;
+}
 
 function desendenVknleriBul(ust, desen) {
   const bulunanlar = [];
@@ -252,8 +262,15 @@ function baslikAyristir(satirlar) {
     for (const vkn of desendenVknleriBul(ust, ACIK_SATICI_VKN)) {
       acik_tedarikci_vknler.add(vkn);
     }
+    if (ACIK_SATICI_VKN_SADECE_ETIKET.test(ust) && i + 1 < satirlar.length) {
+      const altVkn = tekilVknCoz(satirlar[i + 1]);
+      if (altVkn) acik_tedarikci_vknler.add(altVkn);
+    }
     if (!acik_tedarikci_vknler.size && !sezgisel_tedarikci_vkn && !ALICI_SATIR.test(ust)) {
       sezgisel_tedarikci_vkn = desendenVknBul(ust, SEZGISEL_VKN);
+      if (!sezgisel_tedarikci_vkn && SEZGISEL_VKN_SADECE_ETIKET.test(ust) && i + 1 < satirlar.length) {
+        sezgisel_tedarikci_vkn = tekilVknCoz(satirlar[i + 1]);
+      }
     }
 
     if (!fatura_no) {
