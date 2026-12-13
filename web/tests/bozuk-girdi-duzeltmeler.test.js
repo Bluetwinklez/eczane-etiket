@@ -176,3 +176,17 @@ test('emanet uçları dizi gövdeleri ve geçersiz ilaç kimliğini 400 ile redd
   assert.equal((await admin.post(`/api/emanetler/${em.data.id}/kismi-kapat`, ['bozuk'])).status, 400);
   assert.equal((await admin.post(`/api/emanetler/${em.data.id}/kapat`, ['bozuk'])).status, 400);
 });
+
+test('gider uçları dizi gövdeyi ve mantıksal/dizi tutarı 400 ile reddeder; tekrarlı sorguda 500 vermez', async () => {
+  assert.equal((await admin.post('/api/giderler', ['bozuk'])).status, 400);
+  for (const tutar of [true, [50], '', null]) {
+    gecersiz(await admin.post('/api/giderler', { kategori: 'kira', tutar }), /tutar/i);
+  }
+  const olusan = await admin.post('/api/giderler', { kategori: 'kira', tutar: 100, aciklama: 'Deneme' });
+  assert.equal(olusan.status, 201);
+  assert.equal((await admin.put(`/api/giderler/${olusan.data.id}`, ['bozuk'])).status, 400);
+  for (const tutar of [true, [50]]) {
+    gecersiz(await admin.put(`/api/giderler/${olusan.data.id}`, { kategori: 'kira', tutar }), /tutar/i);
+  }
+  assert.equal((await admin.get('/api/giderler?kategori=kira&kategori=maas')).status, 200);
+});
