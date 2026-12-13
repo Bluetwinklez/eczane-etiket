@@ -19,6 +19,7 @@ function veresiyeToplami(subeId) {
 
 const router = express.Router();
 const yonetim = requireRole('admin', 'eczaci');
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // Bakiyesi olan (veya hic hareketi olan) musteriler, en yuksek borc once
 router.get('/', (req, res) => {
@@ -121,6 +122,7 @@ router.get('/:musteriId', (req, res) => {
 
 // Borcu taksitlere bol: ayni anda tek aktif plan; tamamlanmis plan yenisiyle degistirilebilir
 router.post('/:musteriId/plan', yonetim, (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   db.exec('BEGIN IMMEDIATE');
   let kaydedildi = false;
   try {
@@ -153,6 +155,7 @@ router.post('/:musteriId/plan', yonetim, (req, res) => {
 });
 
 router.post('/:musteriId/tahsilat', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const { istek_id: istekId } = req.body;
   const subeId = req.user.sube_id;
   const tutar = yuvarla(tutarOku(req.body.tutar));
@@ -162,7 +165,10 @@ router.post('/:musteriId/tahsilat', (req, res) => {
   if (istekId != null && (typeof istekId !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/.test(istekId))) {
     return res.status(400).json({ error: 'Geçersiz tahsilat kimliği' });
   }
-  const aciklama = req.body.aciklama || 'Tahsilat';
+  if (req.body.aciklama != null && (typeof req.body.aciklama !== 'string' || req.body.aciklama.length > 500)) {
+    return res.status(400).json({ error: 'Açıklama en fazla 500 karakterlik metin olmalı' });
+  }
+  const aciklama = (req.body.aciklama && req.body.aciklama.trim()) || 'Tahsilat';
 
   db.exec('BEGIN IMMEDIATE');
   let kaydedildi = false;

@@ -149,3 +149,17 @@ test('sipariş uçları dizi gövdeleri ve metin olmayan parti numarasını 400 
     400
   );
 });
+
+test('veresiye tahsilat ve plan uçları dizi gövde ile metin olmayan açıklamayı 400 ile reddeder', async () => {
+  const musteri = (await admin.post('/api/musteriler', { ad_soyad: 'Veresiye Test', telefon: '05551112233' })).data;
+  const satis = await admin.post('/api/satislar', {
+    musteri_id: musteri.id,
+    odeme_tipi: 'veresiye',
+    kalemler: [{ ilac_id: 1, adet: 1 }]
+  });
+  assert.equal(satis.status, 201);
+  assert.equal((await admin.post(`/api/veresiye/${musteri.id}/tahsilat`, ['bozuk'])).status, 400);
+  assert.equal((await admin.post(`/api/veresiye/${musteri.id}/plan`, ['bozuk'])).status, 400);
+  gecersiz(await admin.post(`/api/veresiye/${musteri.id}/tahsilat`, { tutar: 1, aciklama: { a: 1 } }), /açıklama/i);
+  gecersiz(await admin.post(`/api/veresiye/${musteri.id}/tahsilat`, { tutar: 1, aciklama: 'a'.repeat(501) }), /açıklama/i);
+});
