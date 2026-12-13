@@ -258,3 +258,17 @@ test('vardiya uçları dizi gövdeyi, geçersiz personel kimliğini ve olmayan t
   assert.equal((await admin.post('/api/vardiyalar/notlar', ['bozuk'])).status, 400);
   assert.equal((await admin.put('/api/vardiyalar/notlar/1', ['bozuk'])).status, 400);
 });
+
+test('çek/senet uçları dizi gövdeyi, olmayan takvim tarihini ve metin dışı alanları 400 ile reddeder', async () => {
+  assert.equal((await admin.post('/api/cek-senet', ['bozuk'])).status, 400);
+  const taban = { tur: 'cek', yon: 'alinan', taraf: 'Deneme Taraf', tutar: 100, vade_tarihi: '2026-12-20' };
+  assert.equal((await admin.post('/api/cek-senet', { ...taban, taraf: [1] })).status, 400);
+  assert.equal((await admin.post('/api/cek-senet', { ...taban, vade_tarihi: '2026-02-31' })).status, 400);
+  assert.equal((await admin.post('/api/cek-senet', { ...taban, duzenleme_tarihi: '2026-02-31' })).status, 400);
+  assert.equal((await admin.post('/api/cek-senet', { ...taban, tedarikci_id: true })).status, 400);
+  assert.equal((await admin.post('/api/cek-senet', { ...taban, aciklama: { a: 1 } })).status, 400);
+  const cs = await admin.post('/api/cek-senet', taban);
+  assert.equal(cs.status, 201);
+  assert.equal((await admin.put(`/api/cek-senet/${cs.data.id}/durum`, ['bozuk'])).status, 400);
+  assert.equal((await admin.put(`/api/cek-senet/${cs.data.id}/durum`, { durum: 'tahsil_edildi', aciklama: [1] })).status, 400);
+});

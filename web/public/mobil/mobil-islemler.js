@@ -1393,9 +1393,9 @@ window.EczamEklenti = (M) => {
     const liste = pencere.querySelector('.ft-kalem-liste');
     let yukleniyor = false;
     let sonVeri = null;
-    let islem = 'bosta'; // 'bosta' | 'duzenle' | 'kaydediyor' | 'onay-kontrol' | 'onay-bekliyor' | 'onayliyor'
+    let islem = 'bosta'; // 'bosta' | 'duzenle' | 'kaydediyor' | 'onay-kontrol' | 'onay-bekliyor' | 'onayliyor' | 'stoga-aliyor'
     const acikMi = () => pencere.isConnected && pencere.open;
-    const istekSuruyor = () => islem === 'kaydediyor' || islem === 'onay-kontrol' || islem === 'onayliyor';
+    const istekSuruyor = () => islem === 'kaydediyor' || islem === 'onay-kontrol' || islem === 'onayliyor' || islem === 'stoga-aliyor';
 
     const durumuUygula = () => {
       const mesgul = istekSuruyor();
@@ -1410,6 +1410,8 @@ window.EczamEklenti = (M) => {
       }
       const onayBtn = onayAlan.querySelector('.ft-kalem-onayla');
       if (onayBtn) onayBtn.disabled = islem !== 'bosta';
+      const stogaBtn = onayAlan.querySelector('.ft-kalem-stoga-al');
+      if (stogaBtn) stogaBtn.disabled = islem !== 'bosta';
       const kontrolKutu = onayAlan.querySelector('.ft-kalem-kontrol');
       if (kontrolKutu && !kontrolKutu.hidden) {
         const kutular = [...kontrolKutu.querySelectorAll('[data-mobil-kontrol]')];
@@ -1510,8 +1512,59 @@ window.EczamEklenti = (M) => {
         return;
       }
       if (veri.durum === 'onaylandi') {
-        onayAlan.innerHTML = '<span class="ft-kalem-durum">✓ Onaylandı</span>';
+        const stogaAlinabilir = veri.belge_tipi !== 'iade' && veri.belge_tipi !== 'fiyat_farki' && veri.kalemler.length > 0;
+        onayAlan.innerHTML = stogaAlinabilir
+          ? '<span class="ft-kalem-durum">✓ Onaylandı</span><button type="button" class="hap ft-kalem-stoga-al">Stoğa al</button>'
+          : '<span class="ft-kalem-durum">✓ Onaylandı</span>';
         onayAlan.hidden = false;
+        const stogaBtn = onayAlan.querySelector('.ft-kalem-stoga-al');
+        if (stogaBtn) {
+          stogaBtn.addEventListener('click', async () => {
+            if (islem !== 'bosta') return;
+            durumAyarla('stoga-aliyor');
+            try {
+              const oniz = await get(`/api/faturalar/${fatura.id}/mal-kabul-onizleme`);
+              if (!acikMi()) return;
+              const satirlar = Array.isArray(oniz.satirlar) ? oniz.satirlar : [];
+              const eslesmeyen = satirlar.find((s) => !s.ilac_id);
+              if (!satirlar.length || eslesmeyen) {
+                toast(eslesmeyen ? `${eslesmeyen.ad || 'Satır'} katalog ürünüyle eşleşmedi; önce eşleştirin` : 'Stoğa alınacak satır yok');
+                durumAyarla('bosta');
+                return;
+              }
+              const gecersizAdet = satirlar.find((s) => !((Number(s.adet) || 0) + (Number(s.mf) || 0) > 0));
+              if (gecersizAdet) {
+                toast(`${gecersizAdet.ad || 'Satır'} için adet veya mal fazlası sıfırdan büyük olmalı`);
+                durumAyarla('bosta');
+                return;
+              }
+              await post('/api/mal-kabul', {
+                fatura_id: fatura.id,
+                tedarikci_id: oniz.fatura?.tedarikci?.eslesen?.id || null,
+                fatura_no: oniz.fatura?.no || veri.fatura_no || null,
+                fatura_tarihi: oniz.fatura?.tarih || veri.tarih || null,
+                vade_tarihi: oniz.fatura?.vade || veri.vade_tarihi || null,
+                siparis_id: oniz.siparis_id || veri.siparis_id || null,
+                kalemler: satirlar.map((s) => ({
+                  ilac_id: s.ilac_id,
+                  adet: s.adet,
+                  mf: s.mf || 0,
+                  alis_fiyati: s.birim_fiyat_kdv_dahil || 0,
+                  parti_no: s.parti_no || null,
+                  skt: s.skt || null
+                }))
+              });
+              toast('Fatura stoğa alındı');
+              await yukle();
+              if (typeof onaySonrasi === 'function') onaySonrasi();
+              durumAyarla('bosta');
+              if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
+            } catch (err) {
+              toast(hataMesaji(err));
+              durumAyarla('bosta');
+            }
+          });
+        }
         return;
       }
       if (!veri.kalemler.length || veri.durum === 'okunuyor' || veri.durum === 'hata') {
