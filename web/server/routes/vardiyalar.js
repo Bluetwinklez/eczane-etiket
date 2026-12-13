@@ -1,10 +1,16 @@
 const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
-const { yerelSimdi } = require('../zaman');
+const { yerelSimdi, gecerliGun } = require('../zaman');
 
 const router = express.Router();
-const TARIH = require('../zaman').GUN_DENETIMI;
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const pozitifTamSayi = (v) => {
+  if (typeof v !== 'number' && typeof v !== 'string') return null;
+  if (typeof v === 'string' && !v.trim()) return null;
+  const n = Number(v);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+};
 const SAAT = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function gunEkle(tarih, n) {
@@ -30,7 +36,7 @@ function sureSaat(baslangic, bitis) {
 }
 
 router.get('/', (req, res) => {
-  const istenen = TARIH.test(String(req.query.hafta)) ? req.query.hafta : yerelSimdi().toISOString().slice(0, 10);
+  const istenen = typeof req.query.hafta === 'string' && gecerliGun(req.query.hafta) ? req.query.hafta : yerelSimdi().toISOString().slice(0, 10);
   const pazartesi = haftaBasi(istenen);
   const gunler = Array.from({ length: 7 }, (_, i) => gunEkle(pazartesi, i));
   const personel = db
@@ -59,11 +65,14 @@ router.get('/bugun', (req, res) => {
 });
 
 router.put('/', requireRole('admin', 'eczaci'), (req, res) => {
-  const { kullanici_id, tarih, baslangic, bitis, notlar } = req.body;
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const { tarih, baslangic, bitis, notlar } = req.body;
+  const kullaniciId = pozitifTamSayi(req.body.kullanici_id);
+  if (!kullaniciId) return res.status(400).json({ error: 'Personel seçimi geçersiz' });
   const tip = req.body.tip || 'calisma';
-  const kisi = db.prepare('SELECT id FROM kullanicilar WHERE id = ? AND sube_id = ?').get(kullanici_id, req.user.sube_id);
+  const kisi = db.prepare('SELECT id FROM kullanicilar WHERE id = ? AND sube_id = ?').get(kullaniciId, req.user.sube_id);
   if (!kisi) return res.status(404).json({ error: 'Personel bu şubede bulunamadı' });
-  if (!TARIH.test(String(tarih))) return res.status(400).json({ error: 'Tarih geçersiz' });
+  if (typeof tarih !== 'string' || !gecerliGun(tarih)) return res.status(400).json({ error: 'Tarih geçersiz' });
   if (!['calisma', 'izin', 'rapor'].includes(tip)) return res.status(400).json({ error: 'Geçersiz vardiya tipi' });
   if (notlar != null && (typeof notlar !== 'string' || notlar.length > 500)) {
     return res.status(400).json({ error: 'Vardiya notu en fazla 500 karakterlik bir metin olmalı' });
@@ -90,7 +99,9 @@ router.delete('/', requireRole('admin', 'eczaci'), (req, res) => {
 
 // Bir haftanin cizelgesini baska haftaya kopyalar; hedefte dolu gunlere dokunmaz
 router.post('/kopyala', requireRole('admin', 'eczaci'), (req, res) => {
-  if (!TARIH.test(String(req.body.kaynak_hafta)) || !TARIH.test(String(req.body.hedef_hafta))) {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  if (typeof req.body.kaynak_hafta !== 'string' || !gecerliGun(req.body.kaynak_hafta) ||
+      typeof req.body.hedef_hafta !== 'string' || !gecerliGun(req.body.hedef_hafta)) {
     return res.status(400).json({ error: 'Hafta tarihleri geçersiz' });
   }
   const kaynak = haftaBasi(req.body.kaynak_hafta);
@@ -122,6 +133,7 @@ router.get('/notlar', (req, res) => {
 });
 
 router.post('/notlar', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   // Nesne gelirse "[object Object]" yazilmasin
   const metin = typeof req.body.metin === 'string' ? req.body.metin.trim() : '';
   if (!metin) return res.status(400).json({ error: 'Not boş olamaz' });
@@ -132,6 +144,7 @@ router.post('/notlar', (req, res) => {
 });
 
 router.put('/notlar/:id', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const { tamamlandi } = req.body;
   if (typeof tamamlandi !== 'boolean') return res.status(400).json({ error: 'Not durumu geçersiz' });
   const info = db
