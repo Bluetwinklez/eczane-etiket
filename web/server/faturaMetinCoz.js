@@ -79,8 +79,9 @@ const TARIH_TR_DESEN = '(?<gun>\\d{1,2})[./-](?<ay>\\d{1,2})[./-](?<yil>\\d{4})'
 const TARIH_ADAYI = new RegExp(`\\b(?:${TARIH_ISO_DESEN}|${TARIH_TR_DESEN})\\b`);
 const TEKIL_TARIH_SATIR = new RegExp(`^(?:${TARIH_ISO_DESEN}|${TARIH_TR_DESEN})$`);
 const TARIH_ETIKETI = /(?:(?<vade_tarihi>VADE\s*TAR[İI]H[İI]?|SON\s*ÖDEME(?:\s*TAR[İI]H[İI]?)?|\bVADE\b)|(?<tarih>FATURA\s*TAR[İI]H[İI]?|BELGE\s*TAR[İI]H[İI]?|DÜZENLEME\s*TAR[İI]H[İI]?|^\s*TAR[İI]H[İI]?\b))/g;
+const SKT_AY_YIL_DESEN = '(?<sktAy>\\d{1,2})[./-](?<sktYil>20\\d{2})';
 const SKT_ETIKETLI = new RegExp(
-  `(?:^|\\s)(?:SKT|SON\\s*KULLANMA\\s*TAR[İIıi]H[İIıi])(?:\\s*[:=]\\s*|\\s+)(${TARIH_ADAYI.source})(?=\\s|$)`,
+  `(?:^|\\s)(?:SKT|SON\\s*KULLANMA\\s*TAR[İIıi]H[İIıi])(?:\\s*[:=]\\s*|\\s+)(${TARIH_ADAYI.source}|${SKT_AY_YIL_DESEN})(?=\\s|$)`,
   'gi'
 );
 
@@ -89,6 +90,17 @@ function tarihBul(parca) {
   if (!m) return null;
   const iso = m.groups.iso || `${m.groups.yil}-${m.groups.ay.padStart(2, '0')}-${m.groups.gun.padStart(2, '0')}`;
   return gecerliGun(iso) ? iso : null;
+}
+
+function sktTarihBul(parca) {
+  const tam = tarihBul(parca);
+  if (tam) return tam;
+  const m = String(parca || '').trim().match(/^(\d{1,2})[./-](20\d{2})$/);
+  if (!m) return null;
+  const ay = Number(m[1]);
+  const yil = Number(m[2]);
+  if (ay < 1 || ay > 12) return null;
+  return new Date(Date.UTC(yil, ay, 0)).toISOString().slice(0, 10);
 }
 
 function etiketDilimleriniBul(ust, etiketDeseni) {
@@ -397,7 +409,7 @@ function kalemSatiriCoz(satir) {
     return ' ';
   });
   calis = calis.replace(SKT_ETIKETLI, (_, tarih) => {
-    skt ??= tarihBul(tarih);
+    skt ??= sktTarihBul(tarih);
     return ' ';
   });
   // Etiketli KDV ve iskonto oranlarını etiketsiz yüzdelerden önce ayır.

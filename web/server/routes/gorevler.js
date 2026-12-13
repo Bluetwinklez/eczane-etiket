@@ -4,6 +4,7 @@ const { subeErisimi } = require('../subeErisim');
 const { ETIKETLER, etiketCoz, etiketOku } = require('../gorevEtiketleri');
 
 const router = express.Router();
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 const ONCELIKLER = ['dusuk', 'orta', 'yuksek'];
 // Gorev yalnizca ayni subedeki aktif bir calisana atanir; bos deger "kimseye atanmadi" demektir
@@ -56,7 +57,9 @@ router.get('/', (req, res) => {
   res.json(db.prepare(sql).all(...params).map(disari));
 });
 
-function gorevHazirla(user, { baslik, aciklama, atanan_kullanici_id, oncelik, etiketler }) {
+function gorevHazirla(user, girdi) {
+  if (!duzNesneMi(girdi)) return { hata: 'Geçersiz istek gövdesi' };
+  const { baslik, aciklama, atanan_kullanici_id, oncelik, etiketler } = girdi;
   const et = etiketCoz(etiketler);
   if (et.hata) return { hata: et.hata };
   if (typeof baslik !== 'string' || !baslik.trim()) return { hata: 'Başlık zorunludur' };
@@ -89,6 +92,7 @@ router.post('/', (req, res) => {
 });
 
 router.put('/:id', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const mevcut = db.prepare('SELECT * FROM gorevler WHERE id = ?').get(req.params.id);
   if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Görev bulunamadı' });
 
@@ -96,6 +100,7 @@ router.put('/:id', (req, res) => {
   // Guncellemede de olusturmadaki kurallar gecerli (once uzunluk siniri yoktu, yanlis oncelik 500 veriyordu)
   const metin = metinHatasi(baslik, aciklama);
   if (metin) return res.status(400).json({ error: metin });
+  if (baslik !== undefined && !baslik.trim()) return res.status(400).json({ error: 'Başlık boş olamaz' });
   if (oncelik && !ONCELIKLER.includes(oncelik)) return res.status(400).json({ error: 'Geçersiz öncelik' });
   const atanan = atananHatasi(atanan_kullanici_id, mevcut.sube_id);
   if (atanan) return res.status(400).json({ error: atanan });
