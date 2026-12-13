@@ -110,6 +110,26 @@ test('bedelsiz kutunun farklı partisi veya SKT’si fatura ayrıştırırken ko
   ]);
 });
 
+test('ürün adındaki sayılar, doz veya MF ibaresi fazladan kutu üretmez', () => {
+  for (const ad of ['SENTETİK 10 + 5 MG', 'SENTETİK 10,5 + 2,5 MG', 'SENTETİK MF: 5 ÜRÜN']) {
+    const yeni = BLOKLAR[0].replace(/<cbc:Name>[^<]*<\/cbc:Name>/, () => '<cbc:Name>' + ad + '</cbc:Name>');
+    assert.notEqual(yeni, BLOKLAR[0]);
+    const f = faturaCoz(XML.replace(BLOKLAR[0], yeni));
+    assert.deepEqual(f.satirlar.map((s) => [s.adet, s.mf]), [[10, 1], [12, 2], [2, 0]]);
+    assert.equal(f.fatura.odenecek, 521.4);
+    assert.deepEqual([f.satirlar[0].parti_no, f.satirlar[0].skt], ['L2610A', '2028-06-30']);
+  }
+});
+
+test('satır notunda etiketsiz toplama veya ondalıklı MF kutu sayılmaz', () => {
+  for (const not of ['10 + 5', 'MF: 2,5', 'MF: 2.5']) {
+    const yeni = BLOKLAR[0].replace('</cac:InvoiceLine>', () => '<cbc:Note>' + not + '</cbc:Note></cac:InvoiceLine>');
+    assert.equal(parolSatirlari(XML.replace(BLOKLAR[0], yeni))[0].mf, 1);
+  }
+  const beli = BLOKLAR[0].replace('</cac:InvoiceLine>', '<cbc:Note>Depo promosyonu; MF: 2</cbc:Note></cac:InvoiceLine>');
+  assert.equal(parolSatirlari(XML.replace(BLOKLAR[0], beli))[0].mf, 3, 'açık not ve ayrı bedelsiz satır korunur');
+});
+
 test('UBL-TR ayrıştırma: başlık, tedarikçi VKN, satırlar, iskonto, KDV, parti/SKT, MF', () => {
   const { fatura, satirlar, uyarilar } = faturaCoz(XML);
   assert.equal(fatura.no, 'DEP2026000012345');

@@ -73,12 +73,18 @@ function barkodBul(item, ad) {
   return adda ? adda[1] : null;
 }
 
-function mfBul(satir, ad) {
-  const notlar = cocuklar(satir, 'Note').map(metin).join(' ') + ' ' + ad;
-  const m = notlar.match(/\bMF\s*[:=]?\s*(\d+)\b/i) || notlar.match(/\b\d+\s*\+\s*(\d+)\b/);
-  return m ? Number(m[1]) : 0;
+function mfBul(satir) {
+  // Ürün adı ve etiketsiz "10 + 5" ifadesi, teslim edilen bedelsiz kutu adedi değildir.
+  // Yalnız satır notundaki açık tam sayı MF kaydını al; sıfır bedelli satırlar ayrıca eşleşir.
+  for (const not of cocuklar(satir, 'Note')) {
+    const m = metin(not).match(/\bMF\s*[:=]?\s*(\d+)\b(?![.,]\d|\s*\+)/i);
+    if (m) {
+      const adet = Number(m[1]);
+      if (Number.isSafeInteger(adet)) return adet;
+    }
+  }
+  return 0;
 }
-
 // XML metninden fatura ozeti + satirlar
 function faturaCoz(xml) {
   const f = ilkBul(xmlAgac(xml), 'Invoice');
@@ -121,7 +127,7 @@ function faturaDugumuCoz(f) {
       kdv_tutari: y2(vergi),
       birim_fiyat_kdv_haric: miktar ? y2(tutar / miktar) : 0,
       birim_fiyat_kdv_dahil: miktar ? y2((tutar + vergi) / miktar) : 0,
-      mf: mfBul(s, ad),
+      mf: mfBul(s),
       parti_no: metin(yol(lot, 'LotNumberID')) || null,
       skt: gecerliGun(skt) ? skt : null
     };
