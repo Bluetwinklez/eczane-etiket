@@ -5,6 +5,20 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.47]
+
+### Faturalar
+
+- Fatura işlemleri ihtiyaçlarla karşılaştırıldı ve eksikler için bir iş planı hazırlandı.
+
+### Görünüm
+
+- Web panelinde eksik İngilizce çeviriler eklendi.
+
+### Diğer
+
+- Bağımlılıklar güncellendi
+
 ## [1.14.46]
 
 1.14.45'ten sonra birleşen 36 değişikliği (#333–#368) toplar.
