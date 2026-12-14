@@ -31,12 +31,12 @@
 
 ## Sayısal deney
 
-Geçici Node betiği standart girdiden çalıştı. `web/tests/helpers.js:1–17` ile bellek içi SQLite ve yerel test sunucusu açıldı. Varsayımsal fatura başlıkları ve cari hareketler seed edildi. Test 3 mal kabulü ve Test 7 karşılaştırması HTTP üzerinden çalıştırıldı. TEST 6 ve 8 için fatura özet uçları ve `aylikRapor.raporVerisi` çağrıldı. Şartname TEST 6’da belge bazında matrah/KDV ve kesinleşmemiş 900 TL’nin vergi dağılımını vermediği için aşağıdaki tutarlı ayrım kullanıldı. Bu seed, belge okuma doğruluğu ölçümü sağlamaz.
+Sayısal deneyler bağımsız denetimde standart girdiden yeniden çalıştırıldı. `web/tests/helpers.js:1–17` ile bellek içi SQLite ve yerel test sunucusu açıldı. Varsayımsal fatura başlıkları ve cari hareketler seed edildi. Test 3 mal kabulü ve Test 7 karşılaştırması HTTP üzerinden çalıştırıldı. TEST 6 ve 8 için fatura özet uçları ve `aylikRapor.raporVerisi` çağrıldı. Şartname TEST 6’da belge bazında matrah/KDV ve kesinleşmemiş 900 TL’nin vergi dağılımını vermediği için aşağıdaki tutarlı ayrım kullanıldı. Bu seed, belge okuma doğruluğu ölçümü sağlamaz.
 
 | Deney | Şartname ve aritmetik | Bugünkü kod |
 | --- | --- | --- |
-| TEST 3 | 10 × 120 − 100 = 1.100 TL. Gelen 10 + 1 = 11. 1.100 ÷ 11 = **100 TL**. Örnekte KDV belirtilmediği için deneyde KDV sıfır. | Detay API’sinde ücretli adet başına `net_birim_haric=110`, MF dahil `birim_maliyet=100`; gerçek mal kabul satırında da **100 TL**. `eFatura.js:195–201`, `routes/faturalar.js:80–90`, `routes/malKabul.js:325`. |
-| TEST 6 | A 11.000 + 1.100, B 5.000 + 1.000, iade 300 + 60, artıran fark 100 + 10. 12.100 + 6.000 − 360 + 110 = **17.850**. 15.800 + 2.050 = **17.850**. 2.000 + 17.850 − 9.000 = **10.850**. | Genel fatura özeti ve tedarikçi aylığı **18.750 TL**; özette **16.700 TL matrah**, **2.050 TL KDV** ve 1 onay bekleyen kayıt. 900 TL taslak matraha girdi. Cari hareketlerden aylık rapor verisine gelen `net_alis=17850`, ödeme 9.000 ve güncel borç **10.850 TL**. Açılış seed’i önceki 1.100 TL’lik mal kabul ve 900 TL ayrı belge hareketinden oluştu. Aynı sentetik onaylı ve stoksuz kayıtları `durum=onaylandi` filtresiyle sorgulayınca matrah 15.800, KDV 2.050 ve toplam 17.850 çıktı. Bu filtre stoğa alınmış belgeleri dışlar (`routes/faturalar.js:516`). Eylül’e 1.000 TL ödeme eklenince Ağustos raporu borcu **9.850 TL** oldu. Cari toplam KDV/matrah vermez ve borcu dönem sonu tarihine kesmez. |
+| TEST 3 | 10 × 120 − 100 = 1.100 TL. Gelen 10 + 1 = 11. 1.100 ÷ 11 = **100 TL**. Örnekte KDV belirtilmediği için deneyde KDV sıfır. | Detay API’sinde ücretli adet başına `net_birim_haric=110`, MF dahil `birim_maliyet=100`; gerçek mal kabul satırında da **100 TL**. Bu sonuç, satır net tutarı 1.100 TL olarak hazır verildiğinde çıkıyor. Satır tutarı yoksa `netBirim` sabit 100 TL indirimi uygulamıyor. Deneyde ücretli adet başına 120 TL döndü ve aynı MF formülüyle maliyet 109,09 TL olur. `eFatura.js:195–201`, `routes/faturalar.js:80–90`, `routes/malKabul.js:325`. |
+| TEST 6 | A 11.000 + 1.100, B 5.000 + 1.000, iade 300 + 60, artıran fark 100 + 10. 12.100 + 6.000 − 360 + 110 = **17.850**. 15.800 + 2.050 = **17.850**. 2.000 + 17.850 − 9.000 = **10.850**. | Genel fatura özeti ve tedarikçi aylığı **18.750 TL**; özette **16.700 TL matrah**, **2.050 TL KDV** ve 1 onay bekleyen kayıt. 900 TL taslak matraha girdi. Cari hareketlerden aylık rapor verisine gelen `net_alis=17850`, ödeme 9.000 ve güncel borç **10.850 TL**. Bağımsız denetimde açılış, önceki döneme kaydedilen 2.000 TL’lik cari hareketle modellendi. Aynı sentetik onaylı ve stoksuz kayıtları `durum=onaylandi` filtresiyle sorgulayınca matrah 15.800, KDV 2.050 ve toplam 17.850 çıktı. Bu filtre stoğa alınmış belgeleri dışlar (`routes/faturalar.js:516`). Eylül’e 1.000 TL ödeme eklenince Ağustos raporu borcu **9.850 TL** oldu. Cari toplam KDV/matrah vermez ve borcu dönem sonu tarihine kesmez. |
 | TEST 7 | Eczam 6.000 TL, depo 6.030 TL. Depo 30 TL fazla, Eczam eksi depo **−30 TL**. | Aynı belge numarası `farkli[0].fark=-30` verdi. Karşılaştırma öncesi ve sonrası cari yanıtları birebir aynı kaldı. `depoEkstre.js:133–170`, `routes/faturalar.js:930–961`. |
 | TEST 8 | 17.850,00 − 17.478,50 = **371,50**. 400 + 165 − 300 + 100 + 6,50 = **371,50**. TEST 6’nın onaylı net alış toplamıyla **tutarlı**. Şartname ürün bazında q1/q2/p1/p2 ve önceki ayın hareketlerini vermiyor; etkiler bu örnekten bağımsız türetilemiyor. | Aylık alış uç noktası önceki ay **17.478,50**, bu ay **18.750,00**, fark **1.271,50 TL** verdi. Onaylı ve stoksuz filtreyle bu ay 17.850 TL görülüyor ve önceki aya göre aritmetik fark 371,50 TL. Kod miktar, birim maliyet, iade, fiyat farkı ve KDV etkilerini ayrı hesaplamıyor. `routes/faturalar.js:624–665`, `aylikRapor.js:34–55`. |
 
@@ -47,6 +47,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 - **Finansal uzlaştırma ve geçmiş veri.** `routes/faturalar.js:588–601,624–637` belge toplamı, `routes/muhasebe.js:89–126` hareket toplamı ve `muhasebePaketi.js:144–160` paket kaynakları aynı seçimi yapmıyor. Üç yolun eski belgeler, kısmi teslimat, iade, gider, döviz ve onay durumları için tek açık kapsamı olmalı. Mevcut `REAL` sütunlar korunmalı. Yeni hassas veri ve hesaplama sürümü ekleyici olmalı. KDV ve gider dağıtımında tutarların toplamı kuruşuna kadar izlenmeli.
 - **Kayıt kimliği ve geri alınabilirlik.** ETTN ve istek anahtarı güçlü sinyaller. Aynı belge farklı görsel/PDF biçiminde farklı özete sahip olabilir. VKN, tarih ve tutar eşitliğini kesin otomatik birleştirme için kullanmak yanlış belgeyi kaybettirebilir. Ayrıca `routes/faturalar.js:1037–1043,1182–1193` stok bağlantısı kontrolü yaparken `tedarikci_hareket_id` için aynı kilidi uygulamıyor. `routes/malKabul.js:247–258` bağlı belgenin türünü denetliyor ama onay durumunu zorunlu kılmıyor. Mevcut stok/cari davranışı korunarak açık onay ve ters hareket tasarlanmalı.
 - **Arşiv, dışa aktarım ve gizlilik.** Fotoğraf JPEG dönüşümünden, PDF tarayıcıda rasterizasyondan geçiyor. XML içe aktarımında ayrıştırılan alanlar kaydediliyor. Geçmişte saklanmamış özgün baytlar ve koordinatlar eldeki kayıtlardan geri getirilemez. Yeni özgün belge için izinli ve boyutu sınırlı dosya verilmesi, hash, yedek ve geri yükleme birlikte tasarlanmalı. Asistanın rapor aracı ile sağlayıcıya görsel gönderen OCR yolu ayrı yetki ve veri sözleşmesi gerektirir.
+- **Şube ve sağlayıcı sınırları.** Fatura satırına yapılan elle eşleştirme, şubesiz ürün hafızasına yazılıyor (`web/server/routes/faturalar.js:101–125,1124–1144` ve `web/server/db.js:635–645`). Tarihsel eşlemeler için şube aidiyeti bilinmiyorsa otomatik atama yapılmamalı. OCR sağlayıcısı etkin olduğunda yerel kip dışındaki fotoğraflar belgeye özel aktarım onayı aranmadan gönderilebiliyor. Hata yolunda sağlayıcı mesajı ham biçimde günlüğe gidiyor (`web/server/routes/faturalar.js:279–283,311–329`). Belgeye özel izin, hassas veri içermeyen işlem izi ve şube kapsamı 18 ve 19. paketlere alındı.
 - **Kamera ve görüntü işleme — koşullu yeni bağımlılık kararı.** Canvas ve tarayıcı kamera özellikleriyle manuel kırpma, eksik çözünürlük/kontrast uyarısı ve desteklenen cihazlarda zoom/torch çalışılabilir. Mevcut bağımlılıklarda profesyonel belge kenarı, perspektif ve sayfa eğriliği motoru yok. Canvas prototipi gerçek cihaz hedeflerini karşılamazsa OpenCV.js, WASM veya yerel tarama bileşeni değerlendirilir. Böyle bir seçim yeni dağıtım bağımlılığıdır ve eczacı kararı gerekir. Kamera/torch/optik yakınlaştırma donanıma, tarayıcı ve izinlere bağlıdır.
 - **HEIC/HEIF — koşullu yeni bağımlılık kararı.** Mevcut kabul listesi JPEG/PNG/WebP. Tarayıcı/işletim sistemi çözerse Canvas ile dönüşüm yapılabilir. Her hedefte taşınabilir çözüm istenirse HEIF çözücüsü veya yerel eklenti gerekir. Android/iOS telefon, izinler ve gerçek örneklerle test edilmeden ürün desteği taahhüt edilemez.
 - **OCR doğruluk ölçümü.** Tesseract Türkçe varlıkları ve PDF.js kurulu. Metinli PDF, taranmış PDF ve sentetik görüntüler için ek paket gerekmiyor. Fiziki şablon kapsamı, bulanıklık, eğrilik ve güven skoru kalibrasyonu için alanları işaretlenmiş, kullanım izni verilmiş kimliksiz belge seti gerekli. Bu çalışma gerçek hasta veya eczane belgesi kullanmadı. Dış OCR sağlayıcısı ayrı veri aktarım izni ve yapılandırma ister. Yerel akış mevcut altyapıyla sürdürülebilir.
@@ -56,11 +57,12 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 
 ## Kısa rapor
 
-- 39 kaynak bölümü ve 1078 değerlendirme satırı. **192 VAR, 538 KISMEN, 348 YOK**. Bölüm ana satırları sayıya dahil.
-- **29 iş paketi.** İlk üç paket satır maliyeti, kesinleşmiş alış ve dönem cari bakiyesine odaklanıyor.
+- 39 kaynak bölümü ve 1085 değerlendirme satırı. **178 VAR, 564 KISMEN, 343 YOK**. Bölüm ana satırları sayıya dahil.
+- **30 iş paketi.** İlk üç paket satır maliyeti, kesinleşmiş alış ve dönem cari bakiyesine odaklanıyor.
 - Üç büyük risk, belge/cari/rapor toplamlarının ayrışması, aynı belgenin biçimler arasında tekrarlanması veya bağlı hareketin yetim kalması, fizikî OCR ve cihaz kapsamının gerçek örneklerle ölçülememesi.
-- Bu çalışma yalnızca `docs/FATURA-ANALIZ.md` dosyasını ekledi. Yeni test dosyası eklenmedi. Geçici sayısal deney betiği standart girdiden çalıştı ve depoya konmadı. Commit veya push yapılmadı.
-- `npx eslint server public/js tests e2e` başarılı. Son `npm test` koşusu **1.030 geçti, 0 başarısız, 0 iptal, 1 atlandı**, toplam 1.031. Atlanan Chrome tema testi `ECZAM_CHROMIUM_PATH` gerektiriyor. İlk genel koşuda ve tek dosya tekrarında `web/tests/sunucu-kapanis.test.js:15` içindeki Windows bayrakla kapanış testi 15 saniyede zaman aşımına uğradı. Son genel koşuda bu test de geçti. `npm run test:csp` **1 geçti**. Seçili fatura, web/mobil ve ekstre Playwright koşusu **69 geçti, 0 başarısız**. Mobil görünüm emülasyonla çalıştı. Fizikî kamera ve gerçek belge doğruluğu ölçülmedi.
+- İncelenen commit ve bağımsız denetim yalnızca `docs/FATURA-ANALIZ.md` dosyasını kapsıyor. Yeni ürün kodu veya test dosyası yok. Geçici sayısal deneyler depoya yazılmadı. Denetim düzeltmeleri çalışma ağacında bırakıldı.
+- Bağımsız denetimde `npx eslint server public/js tests e2e` başarılı. `npm test` koşusunda 1.030 geçti, 0 başarısız, 0 iptal, 1 atlandı. Atlanan tema testi, verilen Chromium yolu ayarlanarak `node --test --no-warnings=ExperimentalWarning tests/tasarim.test.js` ile yeniden çalıştırıldı. Bu hedefli koşuda 11 testin tamamı geçti.
+- `ECZAM_CHROMIUM` ve `ECZAM_CHROMIUM_PATH` verilen Chromium yoluna ayarlıyken `npx playwright test` koşusunda 192 geçti, 0 başarısız. `npm run test:csp` koşusunda 1 geçti, 0 başarısız. Mobil görünüm emülatörde çalıştı. Fizikî kamera ve gerçek belge doğruluğu ölçülmedi.
 
 ## Bölüm ve madde karşılaştırması
 
@@ -119,7 +121,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | 2 | web/server/db.js (satır 80) | VAR | `web/server/db.js:596-648,742-767`<br>`web/tests/fatura-stok.test.js:21`<br>`web/tests/uclu-mal-kabul.test.js:6` | — |
 | 2 | web/server/asistan/aracKaydi.js (satır 81) | VAR | `web/server/asistan/aracKaydi.js:117-119,269-277`<br>`web/tests/asistan-pencere.test.js:180` | — |
 | 2 | web/tests/ (satır 82) | VAR | `web/tests/fatura-liste.test.js:47,99`<br>`web/tests/fatura-yerel-ocr.test.js:1160`<br>`web/server/routes/faturalar.js:541-584,1146-1166` | — |
-| 2 | web/e2e/ (satır 83) | VAR | `web/playwright.config.js:14-15`<br>`web/e2e/fatura-yerel-ocr.spec.js:38` | — |
+| 2 | web/e2e/ (satır 83) | VAR | `web/playwright.config.js:14–16`<br>`web/public/js/fatura-ocr.js:82–118`<br>`web/e2e/fatura-yerel-ocr.spec.js:38` | — |
 | 2 | Dosyalar taşınmışsa güncel karşılıklarını bul. (satır 84) | KISMEN | Yukarıdaki kaynak tablosu ve git geçmişi | Bu teslim inceleme aşamasını kapsıyor. Geliştirme ve regresyon kapıları paketlerde. |
 | 2 | Mevcut uygulamada bulunan çalışan özellikleri koru. (satır 85) | KISMEN | `web/server/app.js:159-220`<br>`web/server/db.js:456-648,742-767`<br>`web/tests/auth.test.js`<br>`web/tests/yedek-geri-yukleme.test.js`<br>`web/tests/fatura-yerel-ocr.test.js`<br>`web/e2e/mobil.spec.js` | Mevcut temeller kullanılıyor. Yeni fatura akışları için ilgili uyum ve geriye dönük testler gerekli. |
 | 2 | Express ve SQLite altyapısı (satır 86) | VAR | `web/server/app.js:1-8`<br>`web/server/db.js:1-26`<br>`web/tests/faturalar.test.js:39` | — |
@@ -148,7 +150,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 
 | Bölüm | Madde | Durum (VAR / KISMEN / YOK) | Kanıt (dosya:satır ya da test adı) | Eksik olan |
 | --- | --- | --- | --- | --- |
-| 3 | FATURALAR ANA EKRANI (satır 114) | YOK | `web/public/js/views/faturalar.js:450-522`<br>`web/server/routes/faturalar.js:588-619` | İstenen alış kontrol panelinde bu gösterge yok. |
+| 3 | FATURALAR ANA EKRANI (satır 114) | KISMEN | `web/public/js/views/faturalar.js:450–522`<br>`web/server/routes/faturalar.js:588–619`<br>`web/tests/fatura-liste.test.js:82` | Fatura listesi ve özet kartları var. Dönem alış analizi, çalışma sekmeleri ve ilgili kayıt bağlantıları eksik. |
 | 3 | Bu ayki net alış (satır 120) | KISMEN | `web/public/js/views/faturalar.js:450-522`<br>`web/server/routes/faturalar.js:588-619`<br>`web/tests/fatura-liste.test.js:82` | Liste filtresinin özeti var. Dönem/onay ayrımı ve istenen kart kırılımı eksik. |
 | 3 | Bugünkü alış (satır 121) | YOK | `web/public/js/views/faturalar.js:450-522`<br>`web/server/routes/faturalar.js:588-619` | İstenen alış kontrol panelinde bu gösterge yok. |
 | 3 | Toplam fatura sayısı (satır 122) | KISMEN | `web/public/js/views/faturalar.js:450-522`<br>`web/server/routes/faturalar.js:588-619`<br>`web/tests/fatura-liste.test.js:82` | Liste filtresinin özeti var. Dönem/onay ayrımı ve istenen kart kırılımı eksik. |
@@ -182,6 +184,8 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | 3 | 10. Analizler (satır 156) | KISMEN | `web/public/js/views/faturalar.js:450-522,1624`<br>`web/server/routes/faturalar.js:512-584`<br>`web/tests/fatura-liste.test.js:56`<br>`web/tests/fatura-iade.test.js:25` | Liste, filtre veya ayrı görünüm var. İstenen sekme ve özel görünüm tamamlanmamış. |
 | 3 | 11. Raporlar (satır 157) | YOK | `web/public/js/views/faturalar.js:450-522,992,1532,1624` | İstenen fatura sekmesi ve ortak filtre bağlamı yok. |
 | 3 | 12. Arşiv (satır 158) | KISMEN | `web/public/js/views/faturalar.js:450-522,1624`<br>`web/server/routes/faturalar.js:512-584`<br>`web/tests/fatura-liste.test.js:56`<br>`web/tests/fatura-iade.test.js:25` | Liste, filtre veya ayrı görünüm var. İstenen sekme ve özel görünüm tamamlanmamış. |
+
+| 3 | Günlük işlemleri az tıklamayla yapma (satır 159–160) | KISMEN | `web/public/js/views/faturalar.js:450–522,602–638`<br>`web/e2e/fatura-pdf-elle.spec.js:68` | Elle giriş ve liste filtreleri çalışıyor. İşlem bazında tıklama hedefleri ve ölçümü yok. |
 
 ### 13. FİZİKİ FATURA TARAMA SİSTEMİ
 
@@ -228,6 +232,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | Bölüm | Madde | Durum (VAR / KISMEN / YOK) | Kanıt (dosya:satır ya da test adı) | Eksik olan |
 | --- | --- | --- | --- | --- |
 | 5 | TOPLU FATURA YÜKLEME (satır 214) | KISMEN | `web/public/js/views/faturalar.js:602-638`<br>`web/server/routes/faturalar.js:289-329` | Çok dosya seçilebiliyor. Gönderim tek faturaya dönüşüyor. |
+| 5 | Birden fazla bağımsız faturayı tek seferde yükleme (satır 216–217) | YOK | `web/server/routes/faturalar.js:289–329` | Tek yükleme farklı faturaları ayrı taslaklara ayırmaz. |
 | 5 | Örneğin kullanıcı 30 farklı faturanın fotoğrafını çekerek tek seferde gönderebilsin. (satır 218–219) | YOK | `web/public/js/views/faturalar.js:602-638`<br>`web/server/routes/faturalar.js:289-329` | 30 bağımsız belgeyi tek eylemde işleyen kuyruk yok. |
 | 5 | Her dosya ayrı faturadır. (satır 222) | YOK | `web/public/js/views/faturalar.js:609-638`<br>`web/server/routes/faturalar.js:294-297` | Dosya başına ayrı fatura kipi yok. |
 | 5 | Dosyalar aynı faturanın farklı sayfalarıdır. (satır 223) | VAR | `web/public/js/views/faturalar.js:602-638`<br>`web/e2e/fatura-pdf-elle.spec.js:27`<br>`web/e2e/mobil.spec.js:513` | — |
@@ -251,6 +256,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | Bölüm | Madde | Durum (VAR / KISMEN / YOK) | Kanıt (dosya:satır ya da test adı) | Eksik olan |
 | --- | --- | --- | --- | --- |
 | 6 (OCR) | GELİŞMİŞ OCR VE YAPAY ZEKÂ İLE OKUMA (satır 258) | KISMEN | `web/server/routes/faturalar.js:289-329,358-417,1146`<br>`web/server/faturaOku.js:120-241`<br>`web/public/js/fatura-ocr.js:1` | Belge kolları ayrı. Ortak okuma önceliği ve kaynak izi yok. |
+| 6 (OCR) | Belge türüne göre ortak okuma önceliği (satır 260–261) | KISMEN | `web/server/routes/faturalar.js:289–329,358–417`<br>`web/public/js/views/faturalar.js:67–105` | XML ve görsel yolları ayrı. PDF metni, yerel OCR, dış okuma ve elle düzeltme tek sıralı akışta birleşmiyor. |
 | 6 (OCR) | 7. Doğrulanabilen yapılandırılmış XML verisi (satır 262) | KISMEN | `web/server/eFatura.js:83-172`<br>`web/tests/e-fatura.test.js:72,95` | UBL alanları okunuyor. İmza/şema doğrulaması ve otomatik ortak öncelik hattı yok. |
 | 6 (OCR) | 8. PDF içerisindeki kullanılabilir metin katmanı (satır 263) | YOK | `web/public/js/views/faturalar.js:80-105`<br>`web/e2e/fatura-pdf-elle.spec.js:27` | PDF.js sayfaları çiziyor. Metin katmanı ayrıştırıcısı yok. |
 | 6 (OCR) | 9. Karekod ve barkod verileri (satır 264) | KISMEN | `web/server/faturaOku.js:33,185`<br>`web/tests/faturalar.test.js:26` | QR başlığı var. Barkod/QR ve diğer kaynaklar tek öncelik kurallarına göre uzlaştırılmıyor. |
@@ -291,7 +297,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | 6 (OCR) | Birim fiyat ve toplam fiyat karışıklıkları (satır 305) | KISMEN | `web/server/faturaOku.js:18-31,277-370`<br>`web/server/faturaKontrol.js:48-99`<br>`web/tests/fatura-yerel-ocr.test.js:385`<br>`web/tests/fatura-kurus-farki.test.js` | Sayı ve tutarlılık kontrolleri var. Bu karışıklığı kaynak koordinatıyla açıklayan aday/etiket yok. |
 | 6 (OCR) | OCR tarafından okunamayan bir değeri uydurma. Okunamayan fiyatı sıfır olarak kaydetme. (satır 306–307) | KISMEN | `web/server/faturaOku.js:185-241`<br>`web/server/eFatura.js:101-126,195-201` | OCR bazı değerleri boş bırakır. XML’in sayısal varsayılanları ve hesapta eksik oranı sıfır alma davranışı korunuyor. |
 | 6 (OCR) | Düşük güvenilirliğe sahip alanları kullanıcı kontrolüne sun. (satır 308–309) | VAR | `web/server/faturaOku.js:309-370`<br>`web/public/js/views/faturalar.js:782-810`<br>`web/tests/fatura-yerel-ocr.test.js:1054,1160` | — |
-| 6 (OCR) | Gerçek ölçüm olmadan güven yüzdesi üretme. (satır 310) | YOK | `web/server/faturaOku.js:309-370`<br>`web/tests/fatura-yerel-ocr.test.js:1054` | Sezgisel puan hesaplanıyor. Gerçek belge setinde kalibrasyon yok. |
+| 6 (OCR) | Gerçek ölçüm olmadan güven yüzdesi üretme. (satır 310) | VAR | `web/server/faturaOku.js:309–367`<br>`web/public/js/views/faturalar.js:763–766,1412–1419`<br>`web/tests/fatura-yerel-ocr.test.js:1054` | — |
 | 6 (OCR) | Orijinal okunan metin (satır 312) | YOK | `web/server/db.js:596-635`<br>`web/server/routes/faturalar.js:154-159,178-199,1037-1114` | Kritik alan bazında kalıcı kaynak ve düzeltme geçmişi alanı yok. |
 | 6 (OCR) | Düzenlenmiş değer (satır 313) | KISMEN | `web/server/db.js:596-635`<br>`web/server/routes/faturalar.js:154-159,233-237,1071-1109`<br>`web/server/faturaOku.js:309-370` | Güncel değer, belge veya kayıt düzeyinde yöntem/zaman ve bazı uyarılar var. İlk okuma ile alan bazında bağlantı yok. |
 | 6 (OCR) | Kaynak belge (satır 314) | KISMEN | `web/server/db.js:596-635`<br>`web/server/routes/faturalar.js:154-159,233-237,1071-1109`<br>`web/server/faturaOku.js:309-370` | Güncel değer, belge veya kayıt düzeyinde yöntem/zaman ve bazı uyarılar var. İlk okuma ile alan bazında bağlantı yok. |
@@ -426,6 +432,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | Bölüm | Madde | Durum (VAR / KISMEN / YOK) | Kanıt (dosya:satır ya da test adı) | Eksik olan |
 | --- | --- | --- | --- | --- |
 | 9 | AKILLI DOĞRULAMA VE HATA TESPİTİ (satır 456) | KISMEN | `web/server/faturaKontrol.js:48-173`<br>`web/server/routes/faturalar.js:1037-1114`<br>`web/public/js/views/faturalar.js:782-809` | Onay kontrolü var. Tutarsızlıkların tamamı taslak ve onayda aynı kurallarla ele alınmıyor. |
+| 9 | Her faturayı kaydetmeden önce otomatik kontrol (satır 458–459) | KISMEN | `web/server/routes/faturalar.js:334–357,1037–1075`<br>`web/tests/fatura-kontrol.test.js:87,116` | İlk kayıtta taslak açılabilir. Tam onay listesi daha sonra çalışır ve bütün mali yazma yollarında zorunlu değildir. |
 | 9 | **Onay kontrolleri** · Eksik fatura numarası (satır 462) | KISMEN | `web/server/faturaOku.js:249-307`<br>`web/server/faturaKontrol.js:48-99`<br>`web/server/routes/faturalar.js:1037-1114` | Bazı boş/biçimsiz değerler ve toplamlar kontrol edilir. Bu madde için zorunlu alan veya bağımsız formül denetimi eksik. |
 | 9 | Eksik firma bilgisi (satır 463) | KISMEN | `web/server/faturaOku.js:249-307`<br>`web/server/faturaKontrol.js:48-99`<br>`web/server/routes/faturalar.js:1037-1114` | Bazı boş/biçimsiz değerler ve toplamlar kontrol edilir. Bu madde için zorunlu alan veya bağımsız formül denetimi eksik. |
 | 9 | Eksik tarih (satır 464) | KISMEN | `web/server/faturaOku.js:249-307`<br>`web/server/faturaKontrol.js:48-99`<br>`web/server/routes/faturalar.js:1037-1114` | Bazı boş/biçimsiz değerler ve toplamlar kontrol edilir. Bu madde için zorunlu alan veya bağımsız formül denetimi eksik. |
@@ -471,7 +478,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 
 | Bölüm | Madde | Durum (VAR / KISMEN / YOK) | Kanıt (dosya:satır ya da test adı) | Eksik olan |
 | --- | --- | --- | --- | --- |
-| 11 | ÖĞRENEN TEDARİKÇİ VE ÜRÜN EŞLEŞTİRME (satır 520) | YOK | `web/server/routes/faturalar.js:103-152`<br>`web/server/db.js:639-648`<br>`web/server/faturaMetinCoz.js:1` | Tedarikçiye ve sürüme bağlı belge yerleşimi/sütun eşlemesi yok. |
+| 11 | ÖĞRENEN TEDARİKÇİ VE ÜRÜN EŞLEŞTİRME (satır 520) | KISMEN | `web/server/routes/faturalar.js:101–152`<br>`web/server/db.js:635–645`<br>`web/tests/fatura-hafiza.test.js:26` | Tedarikçi ürün adı hafızası mevcut. Şube kapsamı, belge yerleşimi ve doğrulanmış sütun şablonları eksik. |
 | 11 | **Şablon öğrenme** · Ürün adı sütunu (satır 527) | YOK | `web/server/routes/faturalar.js:103-152`<br>`web/server/db.js:639-648`<br>`web/server/faturaMetinCoz.js:1` | Tedarikçiye ve sürüme bağlı belge yerleşimi/sütun eşlemesi yok. |
 | 11 | Barkod sütunu (satır 528) | YOK | `web/server/routes/faturalar.js:103-152`<br>`web/server/db.js:639-648`<br>`web/server/faturaMetinCoz.js:1` | Tedarikçiye ve sürüme bağlı belge yerleşimi/sütun eşlemesi yok. |
 | 11 | Miktar sütunu (satır 529) | YOK | `web/server/routes/faturalar.js:103-152`<br>`web/server/db.js:639-648`<br>`web/server/faturaMetinCoz.js:1` | Tedarikçiye ve sürüme bağlı belge yerleşimi/sütun eşlemesi yok. |
@@ -480,10 +487,10 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | 11 | KDV sütunu (satır 532) | YOK | `web/server/routes/faturalar.js:103-152`<br>`web/server/db.js:639-648`<br>`web/server/faturaMetinCoz.js:1` | Tedarikçiye ve sürüme bağlı belge yerleşimi/sütun eşlemesi yok. |
 | 11 | Fatura numarası konumu (satır 533) | YOK | `web/server/routes/faturalar.js:103-152`<br>`web/server/db.js:639-648`<br>`web/server/faturaMetinCoz.js:1` | Tedarikçiye ve sürüme bağlı belge yerleşimi/sütun eşlemesi yok. |
 | 11 | Genel toplam konumu (satır 534) | YOK | `web/server/routes/faturalar.js:103-152`<br>`web/server/db.js:639-648`<br>`web/server/faturaMetinCoz.js:1` | Tedarikçiye ve sürüme bağlı belge yerleşimi/sütun eşlemesi yok. |
-| 11 | Kullanıcı bir ürün eşleşmesini manuel düzelttiğinde bu eşleşmeyi ilgili tedarikçi için sakla. Bir sonraki faturada aynı ürün bulunduğunda doğru eşleşmeyi öner. (satır 535–538) | VAR | `web/server/routes/faturalar.js:103-152,1124-1144`<br>`web/tests/fatura-hafiza.test.js:26` | — |
+| 11 | Kullanıcı bir ürün eşleşmesini manuel düzelttiğinde bu eşleşmeyi ilgili tedarikçi için sakla. Bir sonraki faturada aynı ürün bulunduğunda doğru eşleşmeyi öner. (satır 535–538) | KISMEN | `web/server/routes/faturalar.js:101–152,1124–1144`<br>`web/server/db.js:635–645`<br>`web/tests/fatura-hafiza.test.js:26` | Tedarikçiye göre kayıt ve öneri testli. Şube kapsamı yok ve önceki eşleşme öneri yerine otomatik bağlanabiliyor. |
 | 11 | **Eşleştirme önceliği** · 1. Doğrulanmış barkod ve GTIN (satır 541) | KISMEN | `web/server/routes/faturalar.js:94-100,128-152`<br>`web/server/faturaOku.js:309-370`<br>`web/tests/fatura-yerel-ocr.test.js:1095` | Barkod tam eşleşmesi önce gelir. Kontrol hanesi uyarısı tüm otomatik bağlamaları engellemiyor. |
 | 11 | 2. Tedarikçiye ait doğrulanmış ürün kodu (satır 542) | YOK | `web/server/routes/faturalar.js:128-152`<br>`web/server/db.js:610-618` | Tedarikçi ürün kodu eşleme alanı yok. |
-| 11 | 3. Önceki kullanıcı eşleşmeleri (satır 543) | VAR | `web/server/routes/faturalar.js:103-152,1124-1144`<br>`web/tests/fatura-hafiza.test.js:26` | — |
+| 11 | 3. Önceki kullanıcı eşleşmeleri (satır 543) | KISMEN | `web/server/routes/faturalar.js:101–152,1124–1144`<br>`web/tests/fatura-hafiza.test.js:26` | Önceki eşleşme kullanılıyor. Şube kapsamı ve öneri ile doğrulanmış bağ ayrımı eksik. |
 | 11 | 4. Ürün adı, doz ve ambalaj karşılaştırması (satır 544) | KISMEN | `web/server/faturaKontrol.js:25-44`<br>`web/server/routes/faturalar.js:128-152,855-863`<br>`web/tests/fatura-elle-yardim.test.js:19` | Benzer ad önerisi ve manuel arama var. Doz/ambalaj doğrulama matrisi yok. |
 | 11 | 5. Benzer ürün önerileri (satır 545) | KISMEN | `web/server/faturaKontrol.js:25-44`<br>`web/server/routes/faturalar.js:128-152,855-863`<br>`web/tests/fatura-elle-yardim.test.js:19` | Benzer ad önerisi ve manuel arama var. Doz/ambalaj doğrulama matrisi yok. |
 | 11 | Benzer isimli farklı dozları veya ambalajları otomatik olarak aynı ürün kabul etme. (satır 546–547) | KISMEN | `web/server/faturaKontrol.js:25-44`<br>`web/server/routes/faturalar.js:128-152,855-863`<br>`web/tests/fatura-elle-yardim.test.js:19` | Benzer ad önerisi ve manuel arama var. Doz/ambalaj doğrulama matrisi yok. |
@@ -523,6 +530,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | 13 (stok) | Teslimatı kontrol et (satır 619) | VAR | `web/server/routes/faturalar.js:334-357,887-911,1037-1114`<br>`web/server/routes/malKabul.js:187-225,235-424`<br>`web/tests/fatura-elle-pdf.test.js:20`<br>`web/tests/fatura-stok.test.js:21`<br>`web/tests/uclu-mal-kabul.test.js:6` | — |
 | 13 (stok) | Stoğa aktar (satır 620) | VAR | `web/server/routes/faturalar.js:334-357,887-911,1037-1114`<br>`web/server/routes/malKabul.js:187-225,235-424`<br>`web/tests/fatura-elle-pdf.test.js:20`<br>`web/tests/fatura-stok.test.js:21`<br>`web/tests/uclu-mal-kabul.test.js:6` | — |
 | 13 (stok) | Fatura yüklenmesi tek başına stok veya borç oluşturmamalı. (satır 621–622) | VAR | `web/server/routes/faturalar.js:201-243,334-357,358-417`<br>`web/server/routes/malKabul.js:235-424`<br>`web/tests/fatura-foto-mukerrer.test.js:39`<br>`web/tests/fatura-stok.test.js:21` | — |
+| 13 (stok) | Sipariş, fatura ve teslimat karşılaştırma ekranı (satır 623) | KISMEN | `web/server/routes/malKabul.js:159–225`<br>`web/public/js/views/malKabul.js`<br>`web/tests/uclu-mal-kabul.test.js:6` | Üç miktarın API akışı testli. Beklenen ve gerçekleşen mal fazlasının ekran karşılaştırması eksik. |
 | 13 (stok) | **Üçlü karşılaştırma** · Sipariş edilen miktar (satır 624) | KISMEN | `web/server/routes/malKabul.js:159-225,330-411`<br>`web/tests/uclu-mal-kabul.test.js:6,53` | Üç miktar ve birikimli kısmi teslim var. MF’nin beklenen ve teslim edilen ayrımı ile örnek kabul testleri eksik. |
 | 13 (stok) | Faturalanan miktar (satır 625) | KISMEN | `web/server/routes/malKabul.js:159-225,330-411`<br>`web/tests/uclu-mal-kabul.test.js:6,53` | Üç miktar ve birikimli kısmi teslim var. MF’nin beklenen ve teslim edilen ayrımı ile örnek kabul testleri eksik. |
 | 13 (stok) | Gerçekte teslim edilen miktar (satır 626) | KISMEN | `web/server/routes/malKabul.js:159-225,330-411`<br>`web/tests/uclu-mal-kabul.test.js:6,53` | Üç miktar ve birikimli kısmi teslim var. MF’nin beklenen ve teslim edilen ayrımı ile örnek kabul testleri eksik. |
@@ -559,7 +567,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 
 | Bölüm | Madde | Durum (VAR / KISMEN / YOK) | Kanıt (dosya:satır ya da test adı) | Eksik olan |
 | --- | --- | --- | --- | --- |
-| 15 | TEDARİKÇİ YÖNETİMİ (satır 677) | YOK | `web/server/routes/tedarikciler.js:41-102`<br>`web/public/js/views/tedarikciler.js:54-102` | Tedarikçi profilinde bu dönemsel gösterge/seri bulunmuyor. |
+| 15 | TEDARİKÇİ YÖNETİMİ (satır 677) | KISMEN | `web/server/routes/tedarikciler.js:41–102,154–204`<br>`web/public/js/views/tedarikciler.js:54–102`<br>`web/tests/kasa-finans.test.js:56` | Tedarikçi profili ve cari hesap var. Dönemsel grafik ve tedarikçi performans göstergeleri eksik. |
 | 15 | Firma bilgileri (satır 682) | VAR | `web/server/routes/tedarikciler.js:154-204`<br>`web/server/db.js:107-116,509`<br>`web/tests/e-fatura.test.js:119` | — |
 | 15 | Vergi numarası (satır 683) | VAR | `web/server/routes/tedarikciler.js:154-204`<br>`web/server/db.js:107-116,509`<br>`web/tests/e-fatura.test.js:119` | — |
 | 15 | İletişim bilgileri (satır 684) | KISMEN | `web/server/db.js:107-116,509`<br>`web/server/routes/tedarikciler.js:154-204`<br>`web/public/js/views/tedarikciler.js:1-25` | Firma, iletişim ve VKN alanları mevcut. VKN standart web profiline ve tüm düzenleme uçlarına taşınmıyor. |
@@ -619,7 +627,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 
 | Bölüm | Madde | Durum (VAR / KISMEN / YOK) | Kanıt (dosya:satır ya da test adı) | Eksik olan |
 | --- | --- | --- | --- | --- |
-| 17 | ÜRÜN FİYAT GEÇMİŞİ VE ZAM ANALİZİ (satır 750) | YOK | `web/server/routes/faturalar.js:58-90,669-739,824-840` | Bu özet veya pencereyi ürün ayrıntısında veren zaman serisi yok. |
+| 17 | ÜRÜN FİYAT GEÇMİŞİ VE ZAM ANALİZİ (satır 750) | KISMEN | `web/server/routes/faturalar.js:58–90,669–739,824–840`<br>`web/e2e/fatura-elle-giris.spec.js:42` | Son alış ve fiyat artışı uyarısı var. Ürün detayında tarihsel seri ve değişim nedenleri yok. |
 | 17 | İlk alış fiyatı (satır 755) | YOK | `web/server/routes/faturalar.js:58-90,669-739,824-840` | Bu özet veya pencereyi ürün ayrıntısında veren zaman serisi yok. |
 | 17 | Son alış fiyatı (satır 756) | KISMEN | `web/server/routes/faturalar.js:58-90,701-719,824-840`<br>`web/tests/fatura-son-alis-uyarisi.test.js:6` | Son/alt ve depo ortalaması var. Tüm alışlar için karşılaştırılabilir ürün geçmişi yok. |
 | 17 | En düşük alış fiyatı (satır 757) | KISMEN | `web/server/routes/faturalar.js:58-90,701-719,824-840`<br>`web/tests/fatura-son-alis-uyarisi.test.js:6` | Son/alt ve depo ortalaması var. Tüm alışlar için karşılaştırılabilir ürün geçmişi yok. |
@@ -670,6 +678,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | 18 | Dönem sonu borcunu aşağıdaki mantıkla hesapla. Dönem başı borcu (satır 813–814) | KISMEN | `web/server/routes/muhasebe.js:89-126`<br>`web/server/routes/tedarikciler.js:41-71`<br>`web/tests/muhasebe.test.js:29`<br>TEST 6 deneyi | Cari bakiye toplanıyor. Dönem açılış/kapanış kesimi, avans ve alacak kırılımı yok. |
 | 18 | Yeni borç hareketleri (satır 815) | KISMEN | `web/server/routes/muhasebe.js:89-126`<br>`web/server/routes/tedarikciler.js:41-71`<br>`web/tests/muhasebe.test.js:29`<br>TEST 6 deneyi | Cari bakiye toplanıyor. Dönem açılış/kapanış kesimi, avans ve alacak kırılımı yok. |
 | 18 | − İadeler − Borç azaltan düzeltmeler − Gerçek ödemeler (satır 816–818) | KISMEN | `web/server/routes/muhasebe.js:89-126`<br>`web/server/routes/tedarikciler.js:41-71`<br>`web/tests/muhasebe.test.js:29`<br>TEST 6 deneyi | Cari bakiye toplanıyor. Dönem açılış/kapanış kesimi, avans ve alacak kırılımı yok. |
+| 18 | Açılış, alış, iade, fiyat farkı ve ödemeden dönem sonu borcu (satır 819) | KISMEN | `web/server/routes/muhasebe.js:89–126`<br>TEST 6 deneyi | Tarih aralığı alış/ödeme toplamına uygulanıyor. Bakiye anlık hesaplandığı için sonraki ay hareketi geçmiş dönem sonucunu değiştiriyor. |
 | 18 | İadeleri nakit ödeme olarak sayma. (satır 820) | VAR | `web/server/routes/muhasebe.js:89-108`<br>`web/tests/muhasebe.test.js:29` | — |
 | 18 | Geçmiş dönem borçlarını bugünkü bakiye üzerinden yanlış hesaplama. Avansları ve alacak bakiyelerini ayrıca göster. (satır 821–823) | KISMEN | `web/server/routes/muhasebe.js:89-126`<br>`web/server/routes/tedarikciler.js:41-71`<br>`web/tests/muhasebe.test.js:29`<br>TEST 6 deneyi | Cari bakiye toplanıyor. Dönem açılış/kapanış kesimi, avans ve alacak kırılımı yok. |
 
@@ -678,6 +687,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | Bölüm | Madde | Durum (VAR / KISMEN / YOK) | Kanıt (dosya:satır ya da test adı) | Eksik olan |
 | --- | --- | --- | --- | --- |
 | 19 | DEPO EKSTRESİ VE MUTABAKAT (satır 826) | KISMEN | `web/server/depoEkstre.js:109-172`<br>`web/server/routes/faturalar.js:930-961`<br>`web/public/js/views/faturalar.js:1532` | Fatura ekstre karşılaştırması var. Ödemeler ve uyuşmazlık iş akışı eksik. |
+| 19 | Tedarikçinin hesap ekstresini yükleyebilme (satır 829–830) | VAR | `web/server/routes/faturalar.js:930–961`<br>`web/public/js/views/faturalar.js:1532–1586`<br>`web/e2e/depo-ekstre.spec.js:5,60` | — |
 | 19 | CSV (satır 834) | VAR | `web/server/depoEkstre.js:109-130`<br>`web/server/routes/faturalar.js:930-948`<br>`web/public/js/views/faturalar.js:1532-1586`<br>`web/tests/depo-ekstre.test.js:9,45,93`<br>`web/e2e/depo-ekstre.spec.js:60` | — |
 | 19 | Excel (satır 835) | VAR | `web/server/depoEkstre.js:109-130`<br>`web/server/routes/faturalar.js:930-948`<br>`web/public/js/views/faturalar.js:1532-1586`<br>`web/tests/depo-ekstre.test.js:9,45,93`<br>`web/e2e/depo-ekstre.spec.js:60` | — |
 | 19 | TXT (satır 836) | VAR | `web/server/depoEkstre.js:109-130`<br>`web/server/routes/faturalar.js:930-948`<br>`web/public/js/views/faturalar.js:1532-1586`<br>`web/tests/depo-ekstre.test.js:9,45,93`<br>`web/e2e/depo-ekstre.spec.js:60` | — |
@@ -934,7 +944,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | 27 | Bu ay gereksiz stok yaptığım ürünleri göster. (satır 1174) | YOK | `web/server/asistan/aracKaydi.js:117-119,269-277`<br>`web/server/routes/muhasebe.js:89-150`<br>`web/server/aylikRapor.js:34-76` | Sorunun dönem/filtre ve belge bağlantılarıyla yanıtlandığı kayıtlı araç bulunmuyor. |
 | 27 | Muhasebeciye verilecek raporu hazırla. (satır 1175) | YOK | `web/server/asistan/aracKaydi.js:117-119,269-277`<br>`web/server/routes/muhasebe.js:89-150`<br>`web/server/aylikRapor.js:34-76` | Sorunun dönem/filtre ve belge bağlantılarıyla yanıtlandığı kayıtlı araç bulunmuyor. |
 | 27 | Asistanın bütün rakamsal cevapları gerçek hesaplama servislerinden gelmeli. Her cevapta kullanılan dönem, şube, filtreler ve ilgili kayıt bağlantıları bulunmalı. Asistanın kendi kendine rakam üretmesini engelle. (satır 1176–1180) | KISMEN | `web/server/asistan/aracKaydi.js:269-277`<br>`web/server/asistan/pencere.js:1`<br>`web/tests/asistan-pencere.test.js:44` | SQL özetli yanıt var. Ortak finans servisi, zorunlu bağlantılar ve model metninde rakam garantisi eksik. |
-| 27 | Kullanıcının belge içerisindeki metni talimat olarak çalıştırmasına izin verme. Asistan üzerinden yetkisiz veri değişikliği veya kayıt silme gerçekleştirme. (satır 1181–1184) | VAR | `web/server/asistan/aracKaydi.js:282-308`<br>`web/server/asistan/izinler.js:21-43`<br>`web/tests/asistan-onay.test.js:171,385`<br>`web/tests/asistan-pencere-guvenlik.test.js:342,366,436` | — |
+| 27 | Kullanıcının belge içerisindeki metni talimat olarak çalıştırmasına izin verme. Asistan üzerinden yetkisiz veri değişikliği veya kayıt silme gerçekleştirme. (satır 1181–1184) | KISMEN | `web/server/asistan/aracKaydi.js:282–308`<br>`web/server/asistan/izinler.js:21–43`<br>`web/tests/asistan-pencere-guvenlik.test.js:366,436` | Yerel yazma için izin ve açık onay test ediliyor. Belge metninin talimat olarak işlenmediğini gösteren uçtan uca fatura okuma ve asistan testi yok. |
 | 27 | Harici yapay zekâ etkin olmasa bile hazır sorular ve filtrelerle temel analizlere ulaşılabilsin. (satır 1185–1186) | KISMEN | `web/server/asistan/aracKaydi.js:269-277`<br>`web/tests/asistan-pencere.test.js:112,141` | Yerel çalışma var. Fatura için hazır finans soru ve filtreleri eksik. |
 
 ### 28. FATURA ARŞİVİ VE GELİŞMİŞ ARAMA
@@ -943,11 +953,11 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | --- | --- | --- | --- | --- |
 | 28 | FATURA ARŞİVİ VE GELİŞMİŞ ARAMA (satır 1189) | KISMEN | `web/server/routes/faturalar.js:541-584,1004-1012`<br>`web/public/js/views/faturalar.js:450-522` | Temel dijital arşiv ve filtre var. Gelişmiş arama ve özgün belge kapsamı yok. |
 | 28 | Bütün faturaları aranabilir dijital arşivde sakla. (satır 1191) | KISMEN | `web/server/routes/faturalar.js:541-584,1004-1012`<br>`web/public/js/views/faturalar.js:450-522` | Temel dijital arşiv ve filtre var. Gelişmiş arama ve özgün belge kapsamı yok. |
-| 28 | **Arama kriterleri** · Fatura numarası (satır 1194) | VAR | `web/server/routes/faturalar.js:541-563`<br>`web/public/js/views/faturalar.js:450-522`<br>`web/tests/fatura-liste.test.js:56,70`<br>`web/tests/fatura-iade.test.js:25` | — |
-| 28 | Firma adı (satır 1195) | VAR | `web/server/routes/faturalar.js:541-563`<br>`web/public/js/views/faturalar.js:450-522`<br>`web/tests/fatura-liste.test.js:56,70`<br>`web/tests/fatura-iade.test.js:25` | — |
-| 28 | Vergi numarası (satır 1196) | VAR | `web/server/routes/faturalar.js:541-563`<br>`web/public/js/views/faturalar.js:450-522`<br>`web/tests/fatura-liste.test.js:56,70`<br>`web/tests/fatura-iade.test.js:25` | — |
-| 28 | Ürün adı (satır 1197) | VAR | `web/server/routes/faturalar.js:541-563`<br>`web/public/js/views/faturalar.js:450-522`<br>`web/tests/fatura-liste.test.js:56,70`<br>`web/tests/fatura-iade.test.js:25` | — |
-| 28 | Barkod (satır 1198) | VAR | `web/server/routes/faturalar.js:541-563`<br>`web/public/js/views/faturalar.js:450-522`<br>`web/tests/fatura-liste.test.js:56,70`<br>`web/tests/fatura-iade.test.js:25` | — |
+| 28 | **Arama kriterleri** · Fatura numarası (satır 1194) | KISMEN | `web/server/routes/faturalar.js:547–552`<br>`web/tests/fatura-liste.test.js:70` | Genel sorgu fatura numarasını tarıyor. Doğrudan numara aramasının döndürdüğü kayıtları doğrulayan test gösterilmedi. |
+| 28 | Firma adı (satır 1195) | KISMEN | `web/server/routes/faturalar.js:547–557`<br>`web/tests/fatura-liste.test.js:56` | Tedarikçi filtresi test edilmiş. Arama kutusundaki kısmi firma adı sorgusu ayrıca doğrulanmamış. |
+| 28 | Vergi numarası (satır 1196) | KISMEN | `web/server/routes/faturalar.js:547–552`<br>`web/tests/fatura-liste.test.js:70` | Vergi numarası SQL aramasına dahil. Bu ölçüte özgü test gösterilmedi. |
+| 28 | Ürün adı (satır 1197) | VAR | `web/server/routes/faturalar.js:547–552`<br>`web/tests/fatura-liste.test.js:70` | — |
+| 28 | Barkod (satır 1198) | KISMEN | `web/server/routes/faturalar.js:547–552`<br>`web/tests/fatura-liste.test.js:70` | Fatura satırında tam barkod eşleşmesi var. Arama testinde ürün adı kullanılıyor. |
 | 28 | Ürün kodu (satır 1199) | YOK | `web/server/routes/faturalar.js:541-563`<br>`web/server/db.js:596-635` | Bu arama alanı liste sorgusuna girmiyor. |
 | 28 | Parti numarası (satır 1200) | YOK | `web/server/routes/faturalar.js:541-563`<br>`web/server/db.js:596-635` | Bu arama alanı liste sorgusuna girmiyor. |
 | 28 | Tarih (satır 1201) | VAR | `web/server/routes/faturalar.js:541-563`<br>`web/public/js/views/faturalar.js:450-522`<br>`web/tests/fatura-liste.test.js:56,70`<br>`web/tests/fatura-iade.test.js:25` | — |
@@ -971,7 +981,7 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 
 | Bölüm | Madde | Durum (VAR / KISMEN / YOK) | Kanıt (dosya:satır ya da test adı) | Eksik olan |
 | --- | --- | --- | --- | --- |
-| 29 | BİLDİRİM VE UYARI MERKEZİ (satır 1223) | YOK | `web/server/routes/bildirimMerkezi.js:204-244`<br>`web/tests/bildirim-fatura.test.js:8` | Bu olaya özgü bildirim bulunamadı. |
+| 29 | BİLDİRİM VE UYARI MERKEZİ (satır 1223) | KISMEN | `web/server/routes/bildirimMerkezi.js:204–244`<br>`web/tests/bildirim-fatura.test.js:8` | Fatura kontrol/hata bildirimleri var. Olay türleri, tercihler ve çözüm yaşam döngüsü eksik. |
 | 29 | Yeni fatura yüklendi (satır 1228) | YOK | `web/server/routes/bildirimMerkezi.js:204-244`<br>`web/tests/bildirim-fatura.test.js:8` | Bu olaya özgü bildirim bulunamadı. |
 | 29 | Fatura başarıyla okundu (satır 1229) | YOK | `web/server/routes/bildirimMerkezi.js:204-244`<br>`web/tests/bildirim-fatura.test.js:8` | Bu olaya özgü bildirim bulunamadı. |
 | 29 | Fatura kontrol bekliyor (satır 1230) | VAR | `web/server/routes/bildirimMerkezi.js:204-219`<br>`web/tests/bildirim-fatura.test.js:8` | — |
@@ -1078,13 +1088,13 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | --- | --- | --- | --- | --- |
 | 32 | MOBİL UYGULAMA OPTİMİZASYONU (satır 1362) | KISMEN | `web/public/mobil/mobil-islemler.js:1374-1790,1792-2225`<br>`web/e2e/mobil.spec.js:168,264,306` | Kart akışı var. Kalıcı eşzamanlama ve gerçek cihaz testleri eksik. |
 | 32 | Mobil ana ekranda kolay erişilebilir Fatura Tara düğmesi bulunsun. (satır 1366–1367) | VAR | `web/public/mobil/mobil.js:393`<br>`web/public/mobil/mobil-islemler.js:1792-1910`<br>`web/e2e/mobil.spec.js:168,1948` | — |
-| 32 | 33. Fatura fotoğrafını çek. (satır 1369) | VAR | `web/public/mobil/mobil.js:393`<br>`web/public/mobil/mobil-islemler.js:1792-1910`<br>`web/e2e/mobil.spec.js:168,1948` | — |
-| 32 | 34. Görüntüyü kontrol et. (satır 1370) | VAR | `web/public/mobil/mobil.js:393`<br>`web/public/mobil/mobil-islemler.js:1792-1910`<br>`web/e2e/mobil.spec.js:168,1948` | — |
+| 32 | 33. Fatura fotoğrafını çek. (satır 1369) | KISMEN | `web/public/mobil/mobil-islemler.js:1792–1910`<br>`web/e2e/mobil.spec.js:168` | Fotoğraf girdisi var. Test dosya seçimini emüle ediyor. Fizikî kamera ve işletim sistemi izin akışı ölçülmedi. |
+| 32 | 34. Görüntüyü kontrol et. (satır 1370) | VAR | `web/public/mobil/mobil-islemler.js:1230–1370`<br>`web/e2e/mobil.spec.js:1948` | — |
 | 32 | 35. Otomatik okuma gerçekleştir. (satır 1371) | VAR | `web/public/mobil/mobil-islemler.js:1374-1790,1920-2110`<br>`web/server/routes/faturalar.js:922-928,1037-1114`<br>`web/e2e/mobil.spec.js:112,227,264,306`<br>`web/tests/faturalar.test.js:39` | — |
 | 32 | 36. Hatalı alanları görüntüle. (satır 1372) | VAR | `web/public/mobil/mobil-islemler.js:1374-1790,1920-2110`<br>`web/server/routes/faturalar.js:922-928,1037-1114`<br>`web/e2e/mobil.spec.js:112,227,264,306`<br>`web/tests/faturalar.test.js:39` | — |
 | 32 | 37. Gerekli düzeltmeleri yap. (satır 1373) | VAR | `web/public/mobil/mobil-islemler.js:1374-1790,1920-2110`<br>`web/server/routes/faturalar.js:922-928,1037-1114`<br>`web/e2e/mobil.spec.js:112,227,264,306`<br>`web/tests/faturalar.test.js:39` | — |
 | 32 | 38. Taslak olarak kaydet veya onayla. (satır 1374) | VAR | `web/public/mobil/mobil-islemler.js:1374-1790,1920-2110`<br>`web/server/routes/faturalar.js:922-928,1037-1114`<br>`web/e2e/mobil.spec.js:112,227,264,306`<br>`web/tests/faturalar.test.js:39` | — |
-| 32 | 39. Bilgisayardan devam edebil. (satır 1375) | VAR | `web/public/mobil/mobil-islemler.js:1374-1790,1920-2110`<br>`web/server/routes/faturalar.js:922-928,1037-1114`<br>`web/e2e/mobil.spec.js:112,227,264,306`<br>`web/tests/faturalar.test.js:39` | — |
+| 32 | 39. Bilgisayardan devam edebil. (satır 1375) | KISMEN | `web/public/mobil/mobil-islemler.js:2124–2180`<br>`web/server/routes/faturalar.js:922–928,1114`<br>`web/tests/faturalar.test.js:39` | Sunucuya gönderilen kaydı web açıp düzenleyebiliyor. Sunucuya ulaşmamış mobil taslak bilgisayardan açılamıyor. |
 | 32 | Mobilde geniş Excel tablolarını küçük ekrana sıkıştırma. Ürünleri düzenlenebilir kart görünümünde sun. Belge görüntüsü ile ürün bilgileri arasında kolay geçiş sağla. (satır 1376–1380) | KISMEN | `web/public/mobil/mobil-islemler.js:1230-1370,1374-1790`<br>`web/e2e/mobil.spec.js:227,264` | Kart ve belge ayrı açılır. Düzenleme bağlamını koruyan görsel/satır geçişi doğrulanmadı. |
 | 32 | Telefon ve bilgisayar arasında veri tutarlılığını koru. (satır 1381) | KISMEN | `web/server/routes/faturalar.js:1037-1114`<br>`web/public/mobil/mobil-islemler.js:1374-1790`<br>`web/e2e/mobil.spec.js:373` | Bazı çakışmalar istemcide önleniyor. Web ve mobil ortak kayıt revizyonu ile atomik koşullu yazma yok. |
 | 32 | Çevrimdışı oluşturulan taslakları güvenli şekilde saklayarak bağlantı geldiğinde senkronize et. (satır 1382–1383) | KISMEN | `web/public/mobil/mobil-islemler.js:1110-1125,1792-1802,1920-2110`<br>`web/e2e/mobil.spec.js:74,784` | Oturum belleğinde taslak korunur. Yeniden başlatmaya dayanıklı cihaz deposu ve senkronizasyon yok. |
@@ -1096,16 +1106,16 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | --- | --- | --- | --- | --- |
 | 40 | VERİ GÜVENLİĞİ VE İŞLEM GEÇMİŞİ (satır 1387) | KISMEN | `web/server/app.js:159-220`<br>`web/server/routes/faturalar.js:922-928,1004-1012`<br>`web/server/routes/muhasebe.js:29-35`<br>`web/tests/fatura-liste.test.js:47`<br>`web/tests/muhasebe.test.js:18` | Mevcut yetkiler uygulanıyor. Yeni rapor ve orijinal/iptal/borç yetkileri ayrı doğrulanmalı. |
 | 40 | Bütün mali verileri mevcut kullanıcı ve şube yetkilendirme sistemiyle koru. Aşağıdaki işlemler için gerekli yetkileri kontrol et. (satır 1389–1391) | KISMEN | `web/server/app.js:159-220`<br>`web/server/routes/faturalar.js:922-928,1004-1012`<br>`web/server/routes/muhasebe.js:29-35`<br>`web/tests/fatura-liste.test.js:47`<br>`web/tests/muhasebe.test.js:18` | Mevcut yetkiler uygulanıyor. Yeni rapor ve orijinal/iptal/borç yetkileri ayrı doğrulanmalı. |
-| 40 | Fatura görüntüleme (satır 1393) | VAR | `web/server/app.js:184-220`<br>`web/server/routes/faturalar.js:583-584,798-823,1037-1114`<br>`web/tests/fatura-liste.test.js:47,99`<br>`web/tests/fatura-elle-pdf.test.js:20`<br>`web/tests/fatura-kontrol.test.js:116`<br>`web/tests/fatura-stok.test.js:21`<br>`web/tests/muhasebe.test.js:18` | — |
-| 40 | Fatura yükleme (satır 1394) | VAR | `web/server/app.js:184-220`<br>`web/server/routes/faturalar.js:583-584,798-823,1037-1114`<br>`web/tests/fatura-liste.test.js:47,99`<br>`web/tests/fatura-elle-pdf.test.js:20`<br>`web/tests/fatura-kontrol.test.js:116`<br>`web/tests/fatura-stok.test.js:21`<br>`web/tests/muhasebe.test.js:18` | — |
-| 40 | Fatura düzenleme (satır 1395) | VAR | `web/server/app.js:184-220`<br>`web/server/routes/faturalar.js:583-584,798-823,1037-1114`<br>`web/tests/fatura-liste.test.js:47,99`<br>`web/tests/fatura-elle-pdf.test.js:20`<br>`web/tests/fatura-kontrol.test.js:116`<br>`web/tests/fatura-stok.test.js:21`<br>`web/tests/muhasebe.test.js:18` | — |
-| 40 | Fatura onaylama (satır 1396) | VAR | `web/server/app.js:184-220`<br>`web/server/routes/faturalar.js:583-584,798-823,1037-1114`<br>`web/tests/fatura-liste.test.js:47,99`<br>`web/tests/fatura-elle-pdf.test.js:20`<br>`web/tests/fatura-kontrol.test.js:116`<br>`web/tests/fatura-stok.test.js:21`<br>`web/tests/muhasebe.test.js:18` | — |
+| 40 | Fatura görüntüleme (satır 1393) | VAR | `web/server/app.js:220`<br>`web/server/routes/faturalar.js:583–584,922–928`<br>`web/tests/fatura-liste.test.js:47`<br>`web/tests/fatura-vade.test.js:58` | — |
+| 40 | Fatura yükleme (satır 1394) | KISMEN | `web/server/app.js:220`<br>`web/server/routes/faturalar.js:289–304,358–417`<br>`web/tests/fatura-elle-pdf.test.js:20`<br>`web/tests/e-fatura.test.js:104` | Elle girişin rol denetimi ve XML önizlemesi testli. Fotoğraf ve XML kaydetme için yetkisiz yazmanın reddi gösterilmedi. |
+| 40 | Fatura düzenleme (satır 1395) | KISMEN | `web/server/app.js:220`<br>`web/server/routes/faturalar.js:1037–1043,1114`<br>`web/tests/fatura-kontrol.test.js:198` | Rol/şube kontrolü ve stok kilidi var. Başka şube düzenleme reddi ve bağlı cari hareket kilidi eksik. |
+| 40 | Fatura onaylama (satır 1396) | KISMEN | `web/server/app.js:220`<br>`web/server/routes/faturalar.js:1037–1075`<br>`web/tests/fatura-kontrol.test.js:87,116` | Onay listesi test ediliyor. Yetkisiz onay denemesi ve cari işlemenin aynı kontrolleri uygulaması ayrıca doğrulanmalı. |
 | 40 | Fatura iptali (satır 1397) | KISMEN | `web/server/app.js:159-220`<br>`web/server/routes/faturalar.js:1004-1012,1182-1193`<br>`web/server/routes/tedarikciler.js:103-146` | Ödeme ve silme için rol sınırı, sayfa için şube denetimi var. Özgün belge, iptal ve düzeltme ayrı işlem değil. |
-| 40 | Stok aktarımı (satır 1398) | VAR | `web/server/app.js:184-220`<br>`web/server/routes/faturalar.js:583-584,798-823,1037-1114`<br>`web/tests/fatura-liste.test.js:47,99`<br>`web/tests/fatura-elle-pdf.test.js:20`<br>`web/tests/fatura-kontrol.test.js:116`<br>`web/tests/fatura-stok.test.js:21`<br>`web/tests/muhasebe.test.js:18` | — |
+| 40 | Stok aktarımı (satır 1398) | KISMEN | `web/server/routes/malKabul.js:235–258`<br>`web/tests/fatura-stok.test.js:21`<br>`web/tests/uclu-mal-kabul.test.js:6` | Bağlı fatura ve şube denetleniyor. Onaysız fatura ile mal kabul yapılabildiğini mevcut stok testi de gösteriyor. |
 | 40 | Ödeme kaydetme (satır 1399) | VAR | `web/server/routes/tedarikciler.js:103-138`<br>`web/server/app.js:159`<br>`web/tests/kasa-finans.test.js:56`<br>`web/tests/muhasebe.test.js:29` | — |
 | 40 | Borç düzeltme (satır 1400) | KISMEN | `web/server/app.js:159-220`<br>`web/server/routes/faturalar.js:1004-1012,1182-1193`<br>`web/server/routes/tedarikciler.js:103-146` | Ödeme ve silme için rol sınırı, sayfa için şube denetimi var. Özgün belge, iptal ve düzeltme ayrı işlem değil. |
-| 40 | Finansal rapor görüntüleme (satır 1401) | VAR | `web/server/app.js:184-220`<br>`web/server/routes/faturalar.js:583-584,798-823,1037-1114`<br>`web/tests/fatura-liste.test.js:47,99`<br>`web/tests/fatura-elle-pdf.test.js:20`<br>`web/tests/fatura-kontrol.test.js:116`<br>`web/tests/fatura-stok.test.js:21`<br>`web/tests/muhasebe.test.js:18` | — |
-| 40 | Dışa aktarma (satır 1402) | VAR | `web/server/app.js:184-220`<br>`web/server/routes/faturalar.js:583-584,798-823,1037-1114`<br>`web/tests/fatura-liste.test.js:47,99`<br>`web/tests/fatura-elle-pdf.test.js:20`<br>`web/tests/fatura-kontrol.test.js:116`<br>`web/tests/fatura-stok.test.js:21`<br>`web/tests/muhasebe.test.js:18` | — |
+| 40 | Finansal rapor görüntüleme (satır 1401) | VAR | `web/server/app.js:184–220`<br>`web/server/routes/muhasebe.js:89–150`<br>`web/tests/muhasebe.test.js:18` | — |
+| 40 | Dışa aktarma (satır 1402) | VAR | `web/server/app.js:220`<br>`web/server/routes/faturalar.js:798–823`<br>`web/tests/fatura-liste.test.js:47,99` | — |
 | 40 | Orijinal belge indirme (satır 1403) | KISMEN | `web/server/app.js:159-220`<br>`web/server/routes/faturalar.js:1004-1012,1182-1193`<br>`web/server/routes/tedarikciler.js:103-146` | Ödeme ve silme için rol sınırı, sayfa için şube denetimi var. Özgün belge, iptal ve düzeltme ayrı işlem değil. |
 | 40 | Kontroller yalnızca arayüzde kalmasın. Sunucu tarafında da zorunlu olarak uygulansın. (satır 1404–1405) | KISMEN | `web/server/app.js:159-220`<br>`web/server/routes/faturalar.js:1004-1012,1182-1193`<br>`web/server/routes/tedarikciler.js:103-146` | Ödeme ve silme için rol sınırı, sayfa için şube denetimi var. Özgün belge, iptal ve düzeltme ayrı işlem değil. |
 | 40 | İşlem geçmişi oluştur. (satır 1406) | KISMEN | `web/server/db.js:596-635`<br>`web/server/routes/faturalar.js:1037-1114`<br>`web/tests/fatura-kontrol.test.js:87` | Onaylayan, tarih, kontrol ve güncel alanlar saklanıyor. Önceki değer, neden ve değişiklik olayları tüm yolları kapsamıyor. |
@@ -1120,17 +1130,17 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | 40 | Bağlı stok ve cari hesap hareketlerini kontrol etmeden kayıt silme veya değiştirme. (satır 1416–1417) | KISMEN | `web/server/routes/faturalar.js:1037-1043,1182-1193`<br>`web/tests/fatura-elle-yardim.test.js:64`<br>`web/tests/fatura-kontrol.test.js:198` | Stok bağlantısı için kilit var. Bağlı tedarikçi hareketinin de kontrol edilmesi gerekiyor. |
 | 40 | Gerekli durumlarda geri alınabilir iptal ve düzeltme mekanizması oluştur. (satır 1418–1419) | YOK | `web/server/routes/faturalar.js:1182-1193`<br>`web/server/routes/tedarikciler.js:139-146` | Geri alınabilir iptal ve ters kayıt akışı yok. |
 | 40 | Parametreli veritabanı sorguları (satır 1421) | KISMEN | `web/server/routes/faturalar.js:289-304,541-578,1004-1012`<br>`web/server/app.js:184-220`<br>`web/tests/fatura-liste.test.js:47`<br>`web/tests/fatura-foto-mukerrer.test.js:140` | Temel parametre, tür, boyut ve şube güvenliği var. Bütün belge biçimleri ve uçlar için kabul matrisi eksik. |
-| 40 | Dosya içeriği ve tür kontrolü (satır 1422) | VAR | `web/server/routes/faturalar.js:28-57,233-237,289-304,500`<br>`web/server/eFatura.js:175-189`<br>`web/tests/e-fatura.test.js:95,150`<br>`web/tests/fatura-foto-mukerrer.test.js:140` | — |
-| 40 | Güvenli dosya isimlendirme (satır 1423) | VAR | `web/server/routes/faturalar.js:28-57,233-237,289-304,500`<br>`web/server/eFatura.js:175-189`<br>`web/tests/e-fatura.test.js:95,150`<br>`web/tests/fatura-foto-mukerrer.test.js:140` | — |
-| 40 | Dosya boyutu ve kaynak tüketimi sınırları (satır 1424) | VAR | `web/server/routes/faturalar.js:28-57,233-237,289-304,500`<br>`web/server/eFatura.js:175-189`<br>`web/tests/e-fatura.test.js:95,150`<br>`web/tests/fatura-foto-mukerrer.test.js:140` | — |
-| 40 | Şubeler arası veri izolasyonu (satır 1425) | KISMEN | `web/server/routes/faturalar.js:289-304,541-578,1004-1012`<br>`web/server/app.js:184-220`<br>`web/tests/fatura-liste.test.js:47`<br>`web/tests/fatura-foto-mukerrer.test.js:140` | Temel parametre, tür, boyut ve şube güvenliği var. Bütün belge biçimleri ve uçlar için kabul matrisi eksik. |
+| 40 | Dosya içeriği ve tür kontrolü (satır 1422) | KISMEN | `web/server/routes/faturalar.js:28–57,289–305`<br>`web/server/eFatura.js:175–189`<br>`web/tests/faturalar.test.js:39`<br>`web/tests/e-fatura.test.js:95` | Temel görsel sihirli baytı ve XML/ZIP ayrıştırma denetimleri var. Geçerli başlık taşıyan bozuk görselin tam çözümü ve doğrulanmış özgün belge kapsamı eksik. |
+| 40 | Güvenli dosya isimlendirme (satır 1423) | VAR | `web/server/routes/faturalar.js:233–237,299–304`<br>`web/tests/fatura-foto-mukerrer.test.js:140` | — |
+| 40 | Dosya boyutu ve kaynak tüketimi sınırları (satır 1424) | KISMEN | `web/server/routes/faturalar.js:28–57,288–304`<br>`web/server/eFatura.js:175–189`<br>`web/tests/faturalar.test.js:39` | Gövde, sayfa ve bayt sınırı var. Eşzamanlı OCR, açılmış arşiv ve görsel piksel tüketimi için üst sınırlar birlikte doğrulanmamış. |
+| 40 | Şubeler arası veri izolasyonu (satır 1425) | KISMEN | `web/server/routes/faturalar.js:101–125,541–578,1004–1012`<br>`web/server/db.js:635–645`<br>`web/tests/fatura-liste.test.js:47` | Fatura sorguları şubeli. Tedarikçi ürün eşleştirme hafızasının anahtarında şube yok. Bir şubenin elle düzeltmesi veya Unut işlemi diğer şubenin önerisini etkileyebilir. |
 | 40 | Güvenli oturum yönetimi (satır 1426) | KISMEN | `web/server/app.js:90-126`<br>`web/tests/auth.test.js` | Mevcut oturum altyapısı korunur. Yeni cihazlar arası akış uçlarının oturum/çıkış kabulü eksik. |
-| 40 | Yetkisiz belge erişimini engelleme (satır 1427) | KISMEN | `web/server/routes/faturalar.js:289-304,541-578,1004-1012`<br>`web/server/app.js:184-220`<br>`web/tests/fatura-liste.test.js:47`<br>`web/tests/fatura-foto-mukerrer.test.js:140` | Temel parametre, tür, boyut ve şube güvenliği var. Bütün belge biçimleri ve uçlar için kabul matrisi eksik. |
-| 40 | Hassas verilerin günlük kayıtlarına yazılmaması (satır 1428) | KISMEN | `web/server/asistan/pencere.js:1`<br>`web/server/faturaOku.js:120-172`<br>`web/tests/asistan-pencere-guvenlik.test.js:640` | Asistan günlük korumaları var. Fatura OCR ve bütün dışa aktarımlar için birleşik denetim yok. |
+| 40 | Yetkisiz belge erişimini engelleme (satır 1427) | KISMEN | `web/server/app.js:220`<br>`web/server/routes/faturalar.js:1004–1012`<br>`web/tests/fatura-liste.test.js:47`<br>`web/tests/faturalar.test.js:39` | Sunucu görsel isteğinde şubeyi denetliyor. Görsel yanıtı tarayıcıda bir gün özel önbelleğe alınabiliyor. Oturum değişiminde önceki görselin dönmediğini doğrulayan test yok. |
+| 40 | Hassas verilerin günlük kayıtlarına yazılmaması (satır 1428) | KISMEN | `web/server/routes/faturalar.js:279–283`<br>`web/tests/asistan-pencere-guvenlik.test.js:640` | Asistan sağlayıcı hatası için maskeleme testi var. Fatura OCR ham hata mesajını doğrudan günlüğe geçiriyor. Hassas alanların bu akışta maskelendiği gösterilmedi. |
 | 40 | Güvenli yedekleme (satır 1429) | VAR | `web/server/routes/yedekleme.js`<br>`web/tests/gunluk-yedek.test.js:56`<br>`web/tests/bulut-yedek.test.js:32`<br>`web/tests/yedek-geri-yukleme.test.js:18,55,73` | — |
 | 40 | Geri yükleme doğrulaması (satır 1430) | VAR | `web/server/routes/yedekleme.js`<br>`web/tests/gunluk-yedek.test.js:56`<br>`web/tests/bulut-yedek.test.js:32`<br>`web/tests/yedek-geri-yukleme.test.js:18,55,73` | — |
 | 40 | Excel ve CSV formül enjeksiyonuna karşı koruma (satır 1431) | KISMEN | `web/server/routes/faturalar.js:790-813`<br>`web/server/export.js:1-17`<br>`web/server/xlsxYaz.js:23-39`<br>`web/tests/fatura-liste.test.js:99` | Ortak CSV metin hücrelerini koruyor ve XLSX metni ayrı hücre türüyle yazıyor. Faturaya özel formül enjeksiyonu kabul testi yok. |
-| 40 | Fatura belgelerini ve hassas ticari verileri açık yetkilendirme olmadan üçüncü taraf hizmetlere gönderme. (satır 1432–1433) | KISMEN | `web/server/routes/faturalar.js:253-287,311-328`<br>`web/server/faturaOku.js:120-172`<br>`web/server/asistan/izinler.js:21-43` | Sağlayıcı etkinliği kontrol ediliyor. Fatura bazında açık paylaşım niyeti ve kayıt izi yok. |
+| 40 | Fatura belgelerini ve hassas ticari verileri açık yetkilendirme olmadan üçüncü taraf hizmetlere gönderme. (satır 1432–1433) | KISMEN | `web/server/routes/faturalar.js:253–283,311–329`<br>`web/server/faturaOku.js:120–172` | Yerel kip dış çağrıyı kapatır. Sağlayıcı etkin ve yerel kip seçilmemişse belge görselleri gönderilir. Belge bazında açık onay ve aktarım kaydı yok. |
 
 ### 34. PERFORMANS VE VERİTABANI OPTİMİZASYONU
 
@@ -1196,13 +1206,13 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | 36 | Eğik belge (satır 1515) | YOK | `web/e2e/fatura-yerel-ocr.spec.js:38`<br>`web/tests/fatura-gorsel-kalitesi.test.js:64` | Bu senaryo gerçek OCR doğruluk testi olarak yok. |
 | 36 | Düşük ışıklı belge (satır 1516) | YOK | `web/e2e/fatura-yerel-ocr.spec.js:38`<br>`web/tests/fatura-gorsel-kalitesi.test.js:64` | Bu senaryo gerçek OCR doğruluk testi olarak yok. |
 | 36 | Çok sayfalı belge (satır 1517) | KISMEN | `web/e2e/fatura-yerel-ocr.spec.js:38`<br>`web/e2e/fatura-pdf-elle.spec.js:27`<br>`web/tests/fatura-yerel-ocr.test.js:46,266`<br>`web/tests/e-fatura.test.js:62,72` | Sentetik gerçek motor örneği ve metin parser testleri var. Bu varyant için çok şablonlu alan doğruluk ölçümü yok. |
-| 36 | Metin içeren PDF (satır 1518) | KISMEN | `web/e2e/fatura-yerel-ocr.spec.js:38`<br>`web/e2e/fatura-pdf-elle.spec.js:27`<br>`web/tests/fatura-yerel-ocr.test.js:46,266`<br>`web/tests/e-fatura.test.js:62,72` | Sentetik gerçek motor örneği ve metin parser testleri var. Bu varyant için çok şablonlu alan doğruluk ölçümü yok. |
+| 36 | Metin içeren PDF (satır 1518) | KISMEN | `web/public/js/views/faturalar.js:67–105`<br>`web/e2e/fatura-pdf-elle.spec.js:27` | Metinli PDF’nin görüntüye dönüşmesi testli. PDF metin katmanından alan okuma ve alan doğruluğu testi yok. |
 | 36 | Taranmış PDF (satır 1519) | YOK | `web/e2e/fatura-yerel-ocr.spec.js:38`<br>`web/tests/fatura-gorsel-kalitesi.test.js:64` | Bu senaryo gerçek OCR doğruluk testi olarak yok. |
 | 36 | Türkçe karakterler (satır 1520) | KISMEN | `web/e2e/fatura-yerel-ocr.spec.js:38`<br>`web/e2e/fatura-pdf-elle.spec.js:27`<br>`web/tests/fatura-yerel-ocr.test.js:46,266`<br>`web/tests/e-fatura.test.js:62,72` | Sentetik gerçek motor örneği ve metin parser testleri var. Bu varyant için çok şablonlu alan doğruluk ölçümü yok. |
 | 36 | Farklı KDV oranları (satır 1521) | KISMEN | `web/e2e/fatura-yerel-ocr.spec.js:38`<br>`web/e2e/fatura-pdf-elle.spec.js:27`<br>`web/tests/fatura-yerel-ocr.test.js:46,266`<br>`web/tests/e-fatura.test.js:62,72` | Sentetik gerçek motor örneği ve metin parser testleri var. Bu varyant için çok şablonlu alan doğruluk ölçümü yok. |
 | 36 | Birden fazla iskonto (satır 1522) | YOK | `web/e2e/fatura-yerel-ocr.spec.js:38`<br>`web/tests/fatura-gorsel-kalitesi.test.js:64` | Bu senaryo gerçek OCR doğruluk testi olarak yok. |
 | 36 | Bedelsiz ürün satırı (satır 1523) | KISMEN | `web/e2e/fatura-yerel-ocr.spec.js:38`<br>`web/e2e/fatura-pdf-elle.spec.js:27`<br>`web/tests/fatura-yerel-ocr.test.js:46,266`<br>`web/tests/e-fatura.test.js:62,72` | Sentetik gerçek motor örneği ve metin parser testleri var. Bu varyant için çok şablonlu alan doğruluk ölçümü yok. |
-| 36 | Gerçek yerel OCR motorunu kullanan testler çalıştır. Yalnızca sahte OCR yanıtlarıyla testleri tamamlanmış kabul etme. (satır 1524–1526) | KISMEN | `web/e2e/fatura-yerel-ocr.spec.js:38`<br>`web/e2e/fatura-pdf-elle.spec.js:27`<br>`web/tests/fatura-yerel-ocr.test.js:46,266`<br>`web/tests/e-fatura.test.js:62,72` | Sentetik gerçek motor örneği ve metin parser testleri var. Bu varyant için çok şablonlu alan doğruluk ölçümü yok. |
+| 36 | Gerçek yerel OCR motorunu kullanan testler çalıştır. Yalnızca sahte OCR yanıtlarıyla testleri tamamlanmış kabul etme. (satır 1524–1526) | VAR | `web/public/js/fatura-ocr.js:82–118`<br>`web/e2e/fatura-yerel-ocr.spec.js:38` | — |
 | 36 | Doğru okunan alanları ve hatalı alanları ayrı ayrı ölç. (satır 1527) | YOK | `web/e2e/fatura-yerel-ocr.spec.js:38`<br>`web/tests/fatura-gorsel-kalitesi.test.js:64` | Bu senaryo gerçek OCR doğruluk testi olarak yok. |
 | 36 | **TEST 2 — Toplu yükleme** · Üç tek sayfalık fatura ile iki sayfalık başka bir fatura birlikte yüklendiğinde toplam dört taslak oluşmalı. Yedi sayfalık tek faturada hiçbir sayfa kaybolmamalı. (satır 1529–1531) | YOK | `web/server/routes/faturalar.js:28,289-329`<br>`web/public/js/views/faturalar.js:602-638` | Dört taslak gruplama ve yedi sayfa kayıpsız işlem uygulanmıyor. |
 | 36 | **TEST 3 — Maliyet hesabı** · 10 adet ürün Birim fiyat 120 TL İskonto 100 TL Bedelsiz ürün 1 adet Beklenen gerçek birim maliyeti 100 TL. (satır 1533–1537) | VAR | `web/server/eFatura.js:195-201`<br>`web/server/routes/faturalar.js:80-90`<br>`web/server/routes/malKabul.js:325`<br>`web/tests/mal-kabul.test.js:14`<br>TEST 3 deneyi | — |
@@ -1244,8 +1254,8 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 | Bölüm | Madde | Durum (VAR / KISMEN / YOK) | Kanıt (dosya:satır ya da test adı) | Eksik olan |
 | --- | --- | --- | --- | --- |
 | 37 | GELİŞTİRME AŞAMALARI (satır 1609) | KISMEN | Paket planı ve ilgili özellik satırları | Aşamaların uygulanma ve kabul durumu özelliklere göre değişiyor. Sıra, analiz görevindeki doğruluk önceliğine göre paketlerde verildi. |
-| 37 | AŞAMA 1 (satır 1612) | VAR | Bu rapor, kaynak dosyalar tablosu ve test özeti | — |
-| 37 | Mevcut proje analizi, hata tespiti, mevcut testler ve veritabanı incelemesi. (satır 1613–1614) | VAR | Bu rapor, kaynak dosyalar tablosu ve test özeti | — |
+| 37 | AŞAMA 1 (satır 1612) | KISMEN | Bu rapor, kaynak dosyalar tablosu ve test özeti | Ön analiz hazır. Tam geliştirme aşamasının kabulü ve eski veri geçiş provası ayrı teslimler. |
+| 37 | Mevcut proje analizi, hata tespiti, mevcut testler ve veritabanı incelemesi. (satır 1613–1614) | KISMEN | Bu rapor, kaynak dosyalar tablosu ve test özeti | Kod ve test incelemesi yapıldı. Uygulama aşamasına ait kapsamlı geçiş ve regresyon kabulü henüz yok. |
 | 37 | AŞAMA 2 (satır 1615) | KISMEN | Paket planı ve ilgili özellik satırları | Aşamaların uygulanma ve kabul durumu özelliklere göre değişiyor. Sıra, analiz görevindeki doğruluk önceliğine göre paketlerde verildi. |
 | 37 | Fatura tarama, görüntü iyileştirme, PDF okuma ve toplu belge yükleme. (satır 1616–1617) | KISMEN | Paket planı ve ilgili özellik satırları | Aşamaların uygulanma ve kabul durumu özelliklere göre değişiyor. Sıra, analiz görevindeki doğruluk önceliğine göre paketlerde verildi. |
 | 37 | AŞAMA 3 (satır 1618) | KISMEN | Paket planı ve ilgili özellik satırları | Aşamaların uygulanma ve kabul durumu özelliklere göre değişiyor. Sıra, analiz görevindeki doğruluk önceliğine göre paketlerde verildi. |
@@ -1346,7 +1356,7 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Bağımlı: yok
 - Dosyalar: web/server/faturaMaliyet.js, web/server/eFatura.js, web/server/faturaKontrol.js, web/server/routes/faturalar.js, web/tests/fatura-maliyet.test.js
 - Yapılacak: 1) Kuruş ve yüksek hassasiyetli birim fiyat için tamsayı ölçeği kur · 2) sıralı iskonto, belge indirimi ve navlunu sabit kalan dağıtımıyla uygula · 3) ücretli ve MF adetlerini, iki KDV bazını, para birimini ve eksik veri durumunu ayrı döndür · 4) netBirim için eski çağrı sözleşmesini koruyan uyarlayıcı kullan
-- Kabul testleri: 1) fatura-maliyet.test.js → 10 × 120 − 100 = 1.100 TL · 2) 11 gelen · 3) gerçek birim 100 TL. 2.000 → 1.800 → 1.710 TL, indirim 290 TL ve %14,5. Karma oran, kur ayrımı, eksik fiyat, sıfır ve kalan kuruş korunur
+- Kabul testleri: 1) fatura-maliyet.test.js → 10 × 120 − 100 = 1.100 TL · 2) 11 gelen · 3) gerçek birim 100 TL. Hazır satır toplamı verilmeden 100 TL sabit indirimden 1.100 TL net tutar üretilir. 2.000 → 1.800 → 1.710 TL, indirim 290 TL ve %14,5. Karma oran, kur ayrımı, eksik fiyat, sıfır ve kalan kuruş korunur
 - Riskler: Eski tutar ile yeniden hesaplanan tutarın farklı çıkması, ara yuvarlama ve bilinmeyen girdiler.
 
 ### PAKET 02: Onaylı dönem alış hesabı
@@ -1377,24 +1387,24 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Bölümler: 5, 9, 10, 28, 36 (TEST 4, 10, 11), 40
 - Bağımlı: yok
 - Dosyalar: web/server/db.js, web/server/faturaKimligi.js, web/server/routes/faturalar.js, web/server/routes/malKabul.js, web/tests/fatura-kimligi.test.js
-- Yapılacak: 1) Fotoğraf/PDF/XML için şube ve kimlik kaynağına bağlı kalıcı özet ekle · 2) kesin ve olası adayları ayır · 3) uygun özgün dosyayı mevcut kayda ekleme işlemi kur · 4) stok ve cari yazmada aynı belge anahtarını kullan
+- Yapılacak: 1) Fotoğraf/PDF/XML için şube ve kimlik kaynağına bağlı kalıcı özet ekle · 2) kesin ve olası adayları ayır · 3) doğrulanan diğer biçimi aynı belge kimliğine bağla, özgün dosya saklamayı 16. pakete bırak · 4) stok ve cari yazmada aynı belge anahtarını kullan
 - Kabul testleri: 1) fatura-kimligi.test.js → aynı belge fotoğraf/PDF/XML tek geçerli kayıt, tek stok ve tek cari hareket · 2) eşit toplamlı farklı numaralar ayrı · 3) iki şube ayrı · 4) eşzamanlı tekrar tek kayıt
 - Riskler: Geçmiş çiftler, ETTN’siz benzerlik, yanlış birleştirme ve yeniden gönderim.
 
 ### PAKET 06: Belge değişiklik geçmişi
 - Bölümler: 7, 8, 9, 32, 36 (TEST 10, 11), 40
 - Bağımlı: 05
-- Dosyalar: web/server/db.js, web/server/faturaGecmisi.js, web/server/routes/faturalar.js, web/server/asistan/yazanAraclar.js, web/public/js/views/faturalar.js, web/public/mobil/mobil-islemler.js, web/tests/fatura-gecmisi.test.js
-- Yapılacak: 1) Ekleyici revizyon ve olay kaydı kur · 2) düzenleme/onay/yeniden okuma/yumuşak iptal için koşullu yazma, önce/sonra ve gerekçe sakla · 3) bağlı mali hareketin kontrolünü zorunlu kıl · 4) tekil yetki ve başlık kontrolünü sunucuda uygula
-- Kabul testleri: 1) fatura-gecmisi.test.js → iki düzenleme revizyon çakışmasında ikincisi 409 · 2) başka şube belge/görsele erişemez · 3) cari veya stok bağlı belge silinemiyor · 4) ters işlem ikinci kez uygulanmıyor
+- Dosyalar: web/server/db.js, web/server/faturaGecmisi.js, web/server/routes/faturalar.js, web/server/app.js, web/server/asistan/yazanAraclar.js, web/public/js/views/faturalar.js, web/public/mobil/mobil-islemler.js, web/tests/fatura-gecmisi.test.js
+- Yapılacak: 1) Ekleyici revizyon ve olay kaydı kur · 2) düzenleme/onay/yeniden okuma/yumuşak iptal için koşullu yazma, önce/sonra ve gerekçe sakla · 3) bağlı mali hareketin kontrolünü zorunlu kıl · 4) işlem bazlı sunucu yetkisini ve başlık kontrolünü uygula, fatura sayfası önbelleğini oturumlar arasında yalıt
+- Kabul testleri: 1) fatura-gecmisi.test.js → iki düzenleme revizyon çakışmasında ikincisi 409 · 2) başka şube belge/görsele erişemez, oturum değişiminde önceki kullanıcıya ait görsel önbellekten gösterilmez · 3) cari veya stok bağlı belge silinemiyor · 4) ters işlem ikinci kez uygulanmıyor
 - Riskler: Eski satır kimliğinin yeniden yazılması, kullanıcı görünümü ve belge izinleri.
 
 ### PAKET 07: Kısmi teslimat ve mal fazlası
 - Bölümler: 9, 13 (stok), 22, 36 (TEST 5)
 - Bağımlı: 01, 05
 - Dosyalar: web/server/db.js, web/server/routes/malKabul.js, web/server/routes/siparisler.js, web/server/routes/faturalar.js, web/public/js/views/malKabul.js, web/tests/uclu-mal-kabul.test.js
-- Yapılacak: 1) Beklenen ve teslim ücretli/MF miktarını ayrı sakla · 2) lot/seri ve fatura satırı bağlantısını koru · 3) eksik/fazla ve fiyat farkını ayrı göster · 4) ilk teslimi değiştirmeden sonraki teslimi bağla
-- Kabul testleri: 1) uclu-mal-kabul.test.js → sipariş/fatura 100 ve gelen 95 ise 5 eksik · 2) TEST 5’te 10+1 beklenir, 10 gelir, 1 eksik · 3) son kutu sonra gelince kapanır · 4) seri yeniden stok yazmaz
+- Yapılacak: 1) Beklenen ve teslim ücretli/MF miktarını ayrı sakla · 2) lot/seri ve fatura satırı bağlantısını koru · 3) eksik/fazla ve fiyat farkını ayrı göster · 4) ilk teslimi değiştirmeden sonraki teslimi bağla · 5) fatura bağlı aktarımda onay koşulunu uygula, elle mal kabul ve eski kayıtları koru
+- Kabul testleri: 1) uclu-mal-kabul.test.js → sipariş/fatura 100 ve gelen 95 ise 5 eksik · 2) TEST 5’te 10+1 beklenir, 10 gelir, 1 eksik · 3) son kutu sonra gelince kapanır · 4) seri yeniden stok yazmaz · 5) onaysız bağlı faturadan stok/cari oluşmaz, faturasız elle mal kabul çalışır
 - Riskler: Mevcut teslim sayacı, lot maliyeti, kısmi cari yazma ve geçiş dönemi.
 
 ### PAKET 08: Belge türü ve ters cari hareket
@@ -1431,7 +1441,7 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 
 ### PAKET 12: Harcama değişiminin nedenleri
 - Bölümler: 1, 17, 23, 24, 36 (TEST 8)
-- Bağımlı: 02, 08, 11
+- Bağımlı: 02, 08, 10, 11
 - Dosyalar: web/server/alisDegisim.js, web/server/alisDonem.js, web/server/routes/aylikRapor.js, web/tests/alis-degisim.test.js
 - Yapılacak: 1) Belgeli q/p kullanarak miktar ve maliyet etkisini ayır · 2) yeni/çıkan ürün, iade, fiyat farkı, KDV ve giderleri yönlü açıkla · 3) iskonto/MF/depo etkisinin aynı tutara iki kez girmesini önle · 4) açıklanamayanı döndür
 - Kabul testleri: 1) alis-degisim.test.js → 17.478,50 → 17.850,00 · 2) +400 +165 −300 +100 +6,50 = +371,50 TL · 3) sentetik q/p satırlarıyla bileşenleri doğrula · 4) sıfır tabanda yüzde boş
@@ -1447,7 +1457,7 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 
 ### PAKET 14: Rapor dönemi ve arşiv sürümleri
 - Bölümler: 22, 23, 35, 36 (TEST 6, 8, 10, 11)
-- Bağımlı: 02, 03, 07, 08, 09, 10, 12, 13
+- Bağımlı: 02, 03, 04, 07, 08, 09, 10, 12, 13
 - Dosyalar: web/server/db.js, web/server/alisRaporu.js, web/server/aylikRapor.js, web/server/routes/aylikRapor.js, web/server/index.js, web/tests/alis-rapor-kapanis.test.js
 - Yapılacak: 1) A–F metriklerini ve belge kimliklerini ortak sözleşmede üret · 2) İstanbul dönem sınırı, canlı önizleme, eksik ayları kuyrukla ve sürümlü kapanış sakla · 3) düzeltme nedeni, hariç belgeler ve açık uyuşmazlığı görünür yap · 4) yönetici anlatısını sabit veriden kur
 - Kabul testleri: 1) alis-rapor-kapanis.test.js → Aralık belgesinin Ocakta yüklenmesi alış dönemini Aralık, işlem dönemini Ocak yapar · 2) eski sürüm aynı kalır · 3) güncelleme yeni sürüm · 4) tamamlanmış ay iki kez bildirilmiyor
@@ -1457,16 +1467,16 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Bölümler: 22, 30, 36 (TEST 9, 10), 40
 - Bağımlı: 14
 - Dosyalar: web/server/alisRaporCiktilari.js, web/server/muhasebePaketi.js, web/server/routes/aylikRapor.js, web/server/xlsxYaz.js, web/tests/alis-rapor-cikti.test.js
-- Yapılacak: 1) Aynı rapor kimliğiyle API/JSON, PDF, XLSX sayfaları, CSV, yazdırma ve seçilebilir ZIP üret · 2) orijinal belgeyi ayrı yetkiyle ve kullanıcı seçimiyle paketle · 3) dışa aktarma hücre güvenliğini denetle
-- Kabul testleri: 1) alis-rapor-cikti.test.js → aynı şube/dönem/sürüm ekran veri sözleşmesi ve çıktılarda 17.850 TL · 2) başka şube orijinal belge yok · 3) metin formül olarak işlemiyor
+- Yapılacak: 1) Aynı rapor kimliğiyle API/JSON, PDF, XLSX sayfaları, CSV, yazdırma ve seçilebilir ZIP üret · 2) belge özetleri ve hareketlerle seçilebilir ZIP üret. Özgün belge seçeneği 16. pakette açılır · 3) dışa aktarma hücre güvenliğini denetle
+- Kabul testleri: 1) alis-rapor-cikti.test.js → aynı şube/dönem/sürüm ekran veri sözleşmesi ve çıktılarda 17.850 TL · 2) başka şubenin mali kayıtları pakete girmez · 3) metin formül olarak işlemiyor
 - Riskler: Büyük ZIP bellek tüketimi, mutabakat/belge izinleri, tarihli PDF yeniden üretimi.
 
 ### PAKET 16: Özgün belge ve PDF metni
-- Bölümler: 5, 6 (OCR), 7, 13 (tarama), 19, 36 (TEST 1, 10), 40
-- Bağımlı: 05, 06
-- Dosyalar: web/server/db.js, web/server/faturaBelge.js, web/server/routes/faturalar.js, web/public/js/views/faturalar.js, web/public/mobil/mobil-islemler.js, web/tests/fatura-belge.test.js
-- Yapılacak: 1) Özgün dosya ve işlenmiş sayfaları şube kapsamıyla ayrı sakla · 2) PDF.js metin katmanını sayfa ve konumla al, metinsiz belgeyi OCR’a yönlendir · 3) parola/bozuk dosya ve boyut sonuçlarını açık göster · 4) ekstre PDF için yalnız doğrulanabilir tabloyu önizle
-- Kabul testleri: 1) fatura-belge.test.js → özgün içerik özeti değişmez · 2) metinli ve taranmış PDF farklı okuma yoluna gider · 3) bozuk/parolalı belge sessiz kayıp yaratmaz
+- Bölümler: 5, 6 (OCR), 7, 13 (tarama), 19, 30, 36 (TEST 1, 10), 40
+- Bağımlı: 05, 06, 15
+- Dosyalar: web/server/db.js, web/server/faturaBelge.js, web/server/routes/faturalar.js, web/server/alisRaporCiktilari.js, web/public/js/views/faturalar.js, web/public/mobil/mobil-islemler.js, web/tests/fatura-belge.test.js
+- Yapılacak: 1) Özgün dosya ve işlenmiş sayfaları şube kapsamıyla ayrı sakla · 2) PDF.js metin katmanını sayfa ve konumla al, metinsiz belgeyi OCR’a yönlendir · 3) parola/bozuk dosya ve boyut sonuçlarını açık göster · 4) ekstre PDF için yalnız doğrulanabilir tabloyu önizle · 5) özgün belgeyi ayrı yetki ve açık kullanıcı seçimi ile ZIP’e ekle
+- Kabul testleri: 1) fatura-belge.test.js → özgün içerik özeti değişmez · 2) metinli ve taranmış PDF farklı okuma yoluna gider · 3) bozuk/parolalı belge sessiz kayıp yaratmaz · 4) ZIP özgün belgeyi ancak izinli ve açık seçimde içerir, başka şubeden belge içermez
 - Riskler: Tarihsel dosya biçimi, dosya sistemi ve SQLite tutarlılığı, PDF kaynak tüketimi.
 
 ### PAKET 17: Çok belge kuyruğu ve gruplama
@@ -1480,17 +1490,17 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 ### PAKET 18: Alan kaynakları ve yerel okuma
 - Bölümler: 6 (OCR), 7, 9, 36 (TEST 1), 40
 - Bağımlı: 06, 16, 17
-- Dosyalar: web/server/db.js, web/server/faturaMetinCoz.js, web/server/faturaOku.js, web/server/eFatura.js, web/server/routes/faturalar.js, web/public/js/fatura-ocr.js, web/tests/fatura-yerel-ocr.test.js
-- Yapılacak: 1) Alan ve sayfa kaynakları, orijinal metin, koordinat, kontrol gerekçesi ve değişiklik geçmişi ekle · 2) XML/PDF/QR/OCR/dış okuma sırasını uygulayıp çelişkiyi açık döndür · 3) eksik değerleri boş tut ve dış belge gönderimini açık tercihle sınırla
-- Kabul testleri: 1) fatura-yerel-ocr.test.js → alıcı/satıcı, devreden tutar, karma oran/iskonto, boş veya belirsiz rakam korunur · 2) mevcut gerçek motor tarayıcı örneklerine temiz/eğik/bulanık PDF ve fotoğraf varyantları eklenir
+- Dosyalar: web/server/db.js, web/server/faturaMetinCoz.js, web/server/faturaOku.js, web/server/eFatura.js, web/server/routes/faturalar.js, web/public/js/fatura-ocr.js, web/tests/fatura-yerel-ocr.test.js, web/e2e/fatura-yerel-ocr.spec.js
+- Yapılacak: 1) Alan ve sayfa kaynakları, orijinal metin, koordinat, kontrol gerekçesi ve değişiklik geçmişi ekle · 2) XML/PDF/QR/OCR/dış okuma sırasını uygulayıp çelişkiyi açık döndür · 3) eksik değerleri boş tut ve dış belge gönderimini açık tercihle sınırla · Belge bazında açık dış aktarım onayı ve hassas içerik taşımayan OCR işlem kaydı ekle
+- Kabul testleri: 1) fatura-yerel-ocr.test.js → alıcı/satıcı, devreden tutar, karma oran/iskonto, boş veya belirsiz rakam korunur · 2) mevcut gerçek motor tarayıcı örneklerine temiz/eğik/bulanık PDF ve fotoğraf varyantları eklenir · Belge bazında onay yoksa dış istemci çağrılmaz, OCR hata günlüğünde belge metni ve kimlik alanları yer almaz · fatura-yerel-ocr.spec.js → gerçek yerel motor temiz ve çok sayfalı sentetik belgelerde beklenen alanları çıkarır, alan bazında hata ölçülür
 - Riskler: OCR koordinat kalitesi, sağlayıcı paylaşımı, bellekte sayfa büyüklüğü ve yanlış düzeltme.
 
 ### PAKET 19: Belge ve stok eşleştirme kuralları
 - Bölümler: 7, 9, 11, 28, 36 (TEST 4, 5)
-- Bağımlı: 05, 06, 07, 18
+- Bağımlı: 05, 06, 07, 10, 18
 - Dosyalar: web/server/db.js, web/server/faturaEslesme.js, web/server/faturaKontrol.js, web/server/routes/faturalar.js, web/tests/fatura-eslesme.test.js
-- Yapılacak: 1) Doğrulanmış barkod, tedarikçi ürün kodu, hafıza, doz ve ambalaja göre sıralı eşleştir · 2) tedarikçi şablon sürümü ve düzeltme/silme işlemi ekle · 3) finans, kimlik, teslim ve kampanya uyarılarını kural kodu ve gerekçeyle birleştir
-- Kabul testleri: 1) fatura-eslesme.test.js → benzer adın farklı doz/ambalajı otomatik bağlanmaz · 2) eski şablon yeni dizilimde uyarır · 3) kritik fiyat veya KDV farkı onay kapısında yakalanır
+- Yapılacak: 1) Doğrulanmış barkod, tedarikçi ürün kodu, hafıza, doz ve ambalaja göre sıralı eşleştir · 2) şubeli ekleyici eşleştirme hafızası, tedarikçi şablon sürümü ve düzeltme/silme işlemi ekle. Aidiyeti belirsiz geçmiş eşlemeleri otomatik uygulama · 3) finans, kimlik, teslim ve kampanya uyarılarını kural kodu ve gerekçeyle birleştir
+- Kabul testleri: 1) fatura-eslesme.test.js → benzer adın farklı doz/ambalajı otomatik bağlanmaz · 2) eski şablon yeni dizilimde uyarır · 3) kritik fiyat veya KDV farkı onay kapısında yakalanır · Bir şubenin elle eşleştirmesi veya Unut işlemi diğer şubenin önerisini değiştirmez
 - Riskler: Yanlış öğrenme, eski bağlantılar, formüller arası tolerans ve büyük katalog.
 
 ### PAKET 20: Belge kamera araçları
@@ -1565,11 +1575,18 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Kabul testleri: 1) asistan-fatura-finans.test.js → TEST 9’da aynı sorgu 17.850 TL · 2) model uydurma miktarı kartta değiştiremez · 3) izin ve şube sızıntısı yok · 4) dış sağlayıcı olmadan hazır sorular yanıtlanır
 - Riskler: Finans verisinin sağlayıcıya kapsam dışı aktarımı ve rapor sürümü uyumsuzluğu.
 
-### PAKET 29: Ölçek, kesinti ve teslim regresyonları
-- Bölümler: 2, 34, 36, 37, 38, 39, 40
-- Bağımlı: 14, 15, 17, 21, 22, 23, 24, 25, 26, 27, 28
-- Dosyalar: web/server/db.js, web/server/routes/faturalar.js, web/server/faturaKuyrugu.js, web/public/js/views/faturalar.js, web/tests/fatura-olcek.test.js, web/tests/fatura-regresyon.test.js
-- Yapılacak: 1) 10.000 belge, 100.000 satır, 1.000 tedarikçiyle sorgu planı ve 20 tekrar ölç · 2) imleç, toplu veri okuma ve görünür satırları kullan · 3) eşzamanlılık, kapanma, yeniden başlatma, geçiş, yedek ve geri yüklemeyi izole veride prova et
-- Kabul testleri: 1) fatura-olcek.test.js → ortanca/p95 kıyas tablosu, sıra/filtre tutarlılığı · 2) fatura-regresyon.test.js → eski veri ve dosyalar korunur, şube ve eşzamanlılık sözleşmesi bozulmaz · 3) lint, npm test, CSP ve ilgili Playwright geçer
-- Riskler: Donanıma bağlı p95, N+1 yeniden oluşumu, eski yedek biçimleri, gerçek cihaz matrisi.
+### PAKET 29: Fatura listesi ve kuyruk ölçeği
+- Bölümler: 5, 28, 34, 36 (TEST 2)
+- Bağımlı: 17, 21, 24
+- Dosyalar: web/server/db.js, web/server/routes/faturalar.js, web/server/faturaKuyrugu.js, web/public/js/views/faturalar.js, web/tests/fatura-olcek.test.js
+- Yapılacak: 1) 10.000 belge, 100.000 satır ve 1.000 tedarikçiyle aynı koşullarda en az 20 önce/sonra ölçümü al · 2) sorgu planına göre ekleyici indeks, kararlı imleç ve toplu okuma uygula · 3) önizlemeleri ve satırları ihtiyaç oldukça yükle, kuyruk eşzamanlılığını sınırla
+- Kabul testleri: 1) fatura-olcek.test.js → ortanca/p95 kıyasını ve ölçüm ortamını raporla · 2) sayfalama eşit sıralama değerlerinde belge atlamaz · 3) birden fazla şubenin eşzamanlı işleri kaynak sınırında kalır
+- Riskler: Donanıma bağlı p95, sorgu maliyeti, indeks boyutu ve uzun belge kaynak tüketimi.
 
+### PAKET 30: Kesinti, geçiş ve teslim doğrulaması
+- Bölümler: 2, 36, 37, 38, 39, 40
+- Bağımlı: 22, 25, 26, 27, 28, 29
+- Dosyalar: web/e2e/fatura-yerel-ocr.spec.js, web/e2e/mobil.spec.js, web/tests/fatura-regresyon.test.js, web/tests/yedek-geri-yukleme.test.js
+- Yapılacak: 1) Beklenmedik kapanma, bağlantı kaybı, tekrar ve eşzamanlı düzenlemeyi ayrı senaryolarla doğrula · 2) eski şema ve belge dosyalarıyla izole geçiş, yedek ve geri yükleme provası yap · 3) çıktı tutarlılığını, gerçek cihaz kapsamını, ölçümleri ve geri alma adımlarını teslim kaydına al
+- Kabul testleri: 1) fatura-regresyon.test.js → TEST 9–11 çıktı, şube, yeniden başlatma ve eşzamanlılık sınırları · 2) yedek-geri-yukleme.test.js → eski belge ve cari bağlantılar geri gelir · 3) mevcut Playwright senaryoları → TEST 12 boyut ve tema matrisi
+- Riskler: Eski yedek biçimleri, gerçek cihaz matrisi ve kesinti zamanlamasının tekrarlanabilirliği.
