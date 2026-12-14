@@ -1298,3 +1298,16 @@ test('yerel OCR metin cozumleyici: SATICI/TEDARİKÇİ etiketinden tedarikçi ad
   ].join('\n'));
   assert.equal(sadeceAlici.baslik.tedarikci_ad, null);
 });
+
+test('yerel OCR metin cozumleyici: noktalı birim (AD./FLAKON) ve M.F./MAL FAZLASI kalıplarını ayrıştırır', () => {
+  const sonuc = metindenFaturaCoz([
+    'ANADOLU ECZA DEPOSU A.Ş.',
+    'Fatura No: ABC2026000000105',
+    '1 PAROL 500 MG 20 TABLET 8699546090115 4 AD. M.F.: 1 50,00 %10 20,00 200,00',
+    '2 AMOKLAVIN 1000 MG 5 FLAKON MAL FAZLASI: 2 80,00 %10 40,00 400,00',
+    'Ödenecek Tutar: 660,00 TL'
+  ].join('\n'));
+  assert.equal(sonuc.kalemler.length, 2);
+  assert.deepEqual([sonuc.kalemler[0].miktar, sonuc.kalemler[0].mf, sonuc.kalemler[0].birim, sonuc.kalemler[0].tutar], [4, 1, 'AD', 200]);
+  assert.deepEqual([sonuc.kalemler[1].miktar, sonuc.kalemler[1].mf, sonuc.kalemler[1].birim, sonuc.kalemler[1].tutar], [5, 2, 'FLAKON', 400]);
+});
