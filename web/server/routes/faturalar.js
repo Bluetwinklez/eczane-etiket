@@ -8,7 +8,8 @@ const path = require('path');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { dosyadanFatura, netBirim } = require('../eFatura');
-const { qrCoz, normalize, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni } = require('../faturaOku');
+const { qrCoz, normalize, sayiCoz, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni } = require('../faturaOku');
+const { satirMaliyeti, kurus, para, adetOlcekle, birim, bolYuvarla } = require('../faturaMaliyet');
 const { metindenFaturaCoz } = require('../faturaMetinCoz');
 const { asistanEtkinMi } = require('../asistan');
 const { turBul } = require('../urunGorsel');
@@ -55,6 +56,20 @@ const faturaGetir = (id, subeId) => db.prepare('SELECT * FROM faturalar WHERE id
 const kalemlerGetir = (id) => db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira').all(id);
 const y2 = (n) => Math.round(n * 100) / 100;
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const adiOlanKalem = (k) => k && (typeof k.urun_adi === 'string' || typeof k.urun_adi === 'number') && String(k.urun_adi).trim() !== '';
+function maliyetGirdileriniNormalizeEt(girdi) {
+  const veri = normalize(girdi);
+  const kaynak = girdi.kalemler.filter(adiOlanKalem);
+  veri.kalemler.forEach((k, i) => {
+    // Aralık ve boş alan denetimi normalize'de kalır. Birim fiyat, tutar gibi iki haneye yuvarlanmaz.
+    if (k.birim_fiyat !== null) k.birim_fiyat = sayiCoz(kaynak[i].birim_fiyat);
+  });
+  return veri;
+}
+function kayitUyarilari(veri, xml) {
+  // XML satır tutarı belge paylarını içerebilir. Ayrıştırıcı liste fiyatını belge paylarından önce denetler.
+  return kontrolEt(xml ? { ...veri, kalemler: veri.kalemler.map((k) => ({ ...k, birim_fiyat: null })) } : veri);
+}
 function sonAlisMaliyetleri(fatura, kalemler) {
   const ilaclar = [...new Set(kalemler.map((satir) => satir.ilac_id).filter(Boolean))];
   if (!ilaclar.length || fatura.para_birimi !== 'TRY' || ['iade', 'fiyat_farki'].includes(fatura.belge_tipi)) return new Map();
@@ -71,7 +86,7 @@ function sonAlisMaliyetleri(fatura, kalemler) {
       WHERE k.ilac_id IN (${yerler}) AND m.sube_id = ?
         AND date(COALESCE(m.fatura_tarihi, m.tarih)) <= ?
         AND (m.fatura_id IS NULL OR m.fatura_id <> ?) AND m.id <> ?
-        AND COALESCE(onceki.para_birimi, 'TRY') = 'TRY'
+        AND (m.fatura_id IS NULL OR onceki.para_birimi = 'TRY')
     ) WHERE sira = 1`
   ).all(...ilaclar, fatura.sube_id, tarih, fatura.id, fatura.mal_kabul_id ?? 0);
   return new Map(sonAlislar.map((satir) => [satir.ilac_id, satir.birim_maliyet]));
@@ -82,11 +97,12 @@ function fiyatBilgisiEkle(kalemler, fatura) {
   const sonAlislar = sonAlisMaliyetleri(fatura, kalemler);
   return kalemler.map((k) => {
     const n = netBirim(k);
+    const maliyet = satirMaliyeti({ ...k, para_birimi: fatura.para_birimi });
     const u = k.ilac_id ? urun.get(k.ilac_id) : null;
     // Katalogdaki alis fiyati MF dahil birim maliyettir; karsilastirma da ayni temelde yapilir
-    const yeni = n.dahil !== null && k.miktar ? y2((n.dahil * k.miktar) / (k.miktar + (k.mf || 0))) : null;
-    const degisim = u && u.alis_fiyati > 0 && yeni !== null ? y2(((yeni - u.alis_fiyati) / u.alis_fiyati) * 100) : null;
-    const satir = { ...k, net_birim_haric: n.haric, net_birim_dahil: n.dahil, birim_maliyet: yeni, katalog_alis: u ? u.alis_fiyati : null, katalog_satis: u ? u.satis_fiyati : null, alis_degisim: degisim, son_alis_maliyeti: sonAlislar.get(k.ilac_id) ?? null };
+    const yeni = maliyet.birim_maliyet_dahil;
+    const degisim = fatura.para_birimi === 'TRY' && u && u.alis_fiyati > 0 && yeni !== null ? y2(((yeni - u.alis_fiyati) / u.alis_fiyati) * 100) : null;
+    const satir = { ...k, net_birim_haric: n.haric, net_birim_dahil: n.dahil, birim_maliyet: yeni, maliyet, katalog_alis: u ? u.alis_fiyati : null, katalog_satis: u ? u.satis_fiyati : null, alis_degisim: degisim, son_alis_maliyeti: sonAlislar.get(k.ilac_id) ?? null };
     return { ...satir, ...kalemGuveni(satir) };
   });
 }
@@ -369,15 +385,15 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = f
     miktar: s.adet ?? null,
     mf: s.mf || null,
     birim: s.birim || null,
-    birim_fiyat: s.liste_fiyati || s.birim_fiyat_kdv_haric || null,
-    iskonto_orani: s.iskonto && s.liste_fiyati && s.adet ? Math.round((s.iskonto / (s.liste_fiyati * s.adet)) * 10000) / 100 : null,
+    birim_fiyat: s.liste_fiyati,
+    iskonto_orani: s.maliyet.iskonto_orani,
     kdv_orani: s.kdv_orani ?? null,
     kdv_tutari: s.kdv_tutari ?? null,
     tutar: s.tutar ?? null,
     parti_no: s.parti_no,
     skt: s.skt
   }));
-  const veri = normalize({
+  const veri = maliyetGirdileriniNormalizeEt({
     tedarikci_ad: b.tedarikci && b.tedarikci.ad,
     tedarikci_vkn: b.tedarikci && b.tedarikci.vkn,
     fatura_no: b.no,
@@ -390,6 +406,7 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = f
     toplam: b.odenecek,
     kalemler
   });
+  veri.baslik.para_birimi = b.para;
   const ettn = veri.baslik.ettn?.trim().toLowerCase();
   if ((klasorden || depodan) && !ettn) return { gecersiz: true, hata: 'Otomatik alınan faturada ETTN gerekli.' };
   db.exec('BEGIN IMMEDIATE');
@@ -403,7 +420,7 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = f
       "INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum, klasorden, belge_tipi) VALUES (?, ?, 'xml', 'okundu', ?, ?)"
     ).run(subeId, kullaniciId, Number(klasorden), belgeTipi).lastInsertRowid);
     kalemleriYaz(id, veri.kalemler, [], veri.baslik);
-    const uyarilar = [...(f.uyarilar || []), ...kontrolEt(veri).filter((u) => !/okunamadı/.test(u))];
+    const uyarilar = [...(f.uyarilar || []), ...kayitUyarilari(veri, true).filter((u) => !/okunamadı/.test(u))];
     const durum = uyarilar.length ? 'kontrol' : 'okundu';
     basligiYaz(id, veri.baslik, { okuyan: depodan ? 'depo' : 'e-fatura', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, durum });
     db.exec('COMMIT');
@@ -675,12 +692,14 @@ function depoKarsilastirma(subeId, aralik) {
               mkk.adet, mkk.mf, mkk.alis_fiyati, mkk.birim_maliyet, NULL AS kalem_id
        FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id JOIN ilaclar i ON i.id = mkk.ilac_id
        LEFT JOIN tedarikciler t ON t.id = mk.tedarikci_id
+       LEFT JOIN faturalar mf ON mf.id = mk.fatura_id AND mf.sube_id = mk.sube_id
        WHERE mk.sube_id = ? AND COALESCE(mk.fatura_tarihi, date(mk.tarih)) BETWEEN ? AND ?
+       AND (mk.fatura_id IS NULL OR mf.para_birimi = 'TRY')
        UNION ALL
        SELECT k.ilac_id, i.ad, COALESCE(f.tedarikci_ad, 'Belirtilmemiş'), COALESCE(f.tarih, date(f.olusturma)),
               k.miktar, COALESCE(k.mf, 0), NULL, NULL, k.id
        FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id JOIN ilaclar i ON i.id = k.ilac_id
-       WHERE f.sube_id = ? AND f.mal_kabul_id IS NULL AND f.belge_tipi NOT IN ('iade', 'fiyat_farki')
+       WHERE f.sube_id = ? AND f.mal_kabul_id IS NULL AND f.belge_tipi NOT IN ('iade', 'fiyat_farki') AND f.para_birimi = 'TRY'
        AND NOT EXISTS (SELECT 1 FROM mal_kabulleri mk WHERE mk.fatura_id = f.id AND mk.sube_id = f.sube_id)
        AND k.ilac_id IS NOT NULL AND k.miktar > 0 AND COALESCE(f.tarih, date(f.olusturma)) BETWEEN ? AND ?`
     )
@@ -691,32 +710,45 @@ function depoKarsilastirma(subeId, aralik) {
   for (const r of satirlar) {
     if (r.birim_maliyet === null) {
       const k = faturaSatiri.get(r.kalem_id);
-      const n = k ? netBirim(k) : { dahil: null };
-      if (n.dahil === null) continue;
-      r.alis_fiyati = n.dahil;
-      r.birim_maliyet = y2((n.dahil * r.adet) / (r.adet + (r.mf || 0)));
+      const m = k ? satirMaliyeti(k) : null;
+      if (m?.birim_maliyet_dahil == null) continue;
+      r.alis_fiyati = m.net_birim_dahil;
+      r.birim_maliyet = m.birim_maliyet_dahil;
+      r.tutar = m.kdv_dahil;
     }
+    const adet = adetOlcekle(r.adet);
+    const mf = adetOlcekle(r.mf ?? 0);
+    const tutar = kurus(r.tutar ?? r.birim_maliyet * (r.adet + (r.mf || 0)));
+    if (adet === null || mf === null || adet < 0n || mf < 0n || adet + mf === 0n || tutar === null) continue;
     if (!urunler.has(r.ilac_id)) urunler.set(r.ilac_id, { ilac_id: r.ilac_id, ad: r.ad, depolar: new Map() });
     const u = urunler.get(r.ilac_id);
-    if (!u.depolar.has(r.tedarikci)) u.depolar.set(r.tedarikci, { tedarikci: r.tedarikci, alim: 0, adet: 0, mf: 0, tutar: 0, son_tarih: null, son_maliyet: null, en_dusuk: Infinity });
+    if (!u.depolar.has(r.tedarikci)) u.depolar.set(r.tedarikci, { tedarikci: r.tedarikci, alim: 0, adet: 0, mf: 0, gelen: 0n, tutar: 0n, son_tarih: null, son_maliyet: null, en_dusuk: Infinity });
     const d = u.depolar.get(r.tedarikci);
     d.alim += 1;
     d.adet += r.adet;
     d.mf += r.mf || 0;
-    d.tutar += r.birim_maliyet * (r.adet + (r.mf || 0));
+    d.gelen += adet + mf;
+    d.tutar += tutar;
     d.en_dusuk = Math.min(d.en_dusuk, r.birim_maliyet);
     if (!d.son_tarih || r.tarih >= d.son_tarih) (d.son_tarih = r.tarih), (d.son_maliyet = r.birim_maliyet);
   }
   const sonuc = [];
   for (const u of urunler.values()) {
-    const depolar = [...u.depolar.values()].map((d) => ({ ...d, en_dusuk: y2(d.en_dusuk), ort_maliyet: y2(d.tutar / (d.adet + d.mf)), mf_orani: d.adet ? y2((d.mf / d.adet) * 100) : 0, tutar: y2(d.tutar) }));
-    depolar.sort((a, b) => a.ort_maliyet - b.ort_maliyet);
-    const enIyi = depolar[0];
+    const sirali = [...u.depolar.values()].sort((a, b) => {
+      const fark = a.tutar * b.gelen - b.tutar * a.gelen;
+      return fark < 0n ? -1 : Number(fark > 0n);
+    });
+    const depolar = sirali.map(({ gelen, tutar, ...d }) => ({
+      ...d, ort_maliyet: birim(tutar, gelen), mf_orani: d.adet ? y2((d.mf / d.adet) * 100) : 0, tutar: para(tutar)
+    }));
+    const [enIyi] = depolar;
+    const [enUcuz] = sirali;
     const toplamAdet = depolar.reduce((t, d) => t + d.adet + d.mf, 0);
-    const toplamTutar = depolar.reduce((t, d) => t + d.tutar, 0);
+    const toplamTutar = sirali.reduce((t, d) => t + d.tutar, 0n);
+    const toplamGelen = sirali.reduce((t, d) => t + d.gelen, 0n);
     // En ucuz depodan alinsaydi ne kadar tasarruf olurdu
-    const tasarruf = y2(toplamTutar - enIyi.ort_maliyet * toplamAdet);
-    sonuc.push({ ilac_id: u.ilac_id, ad: u.ad, depo_sayisi: depolar.length, en_iyi_depo: enIyi.tedarikci, en_iyi_maliyet: enIyi.ort_maliyet, fark_yuzde: depolar.length > 1 ? y2(((depolar[depolar.length - 1].ort_maliyet - enIyi.ort_maliyet) / enIyi.ort_maliyet) * 100) : 0, olasi_tasarruf: tasarruf > 0 ? tasarruf : 0, toplam_adet: toplamAdet, depolar });
+    const tasarruf = para(bolYuvarla(toplamTutar * enUcuz.gelen - enUcuz.tutar * toplamGelen, enUcuz.gelen));
+    sonuc.push({ ilac_id: u.ilac_id, ad: u.ad, depo_sayisi: depolar.length, en_iyi_depo: enIyi.tedarikci, en_iyi_maliyet: enIyi.ort_maliyet, fark_yuzde: depolar.length <= 1 ? 0 : enIyi.ort_maliyet ? y2(((depolar[depolar.length - 1].ort_maliyet - enIyi.ort_maliyet) / enIyi.ort_maliyet) * 100) : null, olasi_tasarruf: tasarruf > 0 ? tasarruf : 0, toplam_adet: toplamAdet, depolar });
   }
   sonuc.sort((a, b) => b.olasi_tasarruf - a.olasi_tasarruf || b.depo_sayisi - a.depo_sayisi || a.ad.localeCompare(b.ad, 'tr'));
   // Depo ozeti: hangi depo kac urunde en ucuz
@@ -895,10 +927,10 @@ router.get('/:id/mal-kabul-onizleme', (req, res) => {
   if (f.mal_kabul_id) uyarilar.push(`Bu fatura zaten mal kabul #${f.mal_kabul_id} ile stoğa alındı.`);
   if (f.durum !== 'onaylandi') uyarilar.push('Fatura henüz onaylanmadı; satırları kontrol ettiğinizden emin olun.');
   const satirlar = kalemler.map((k) => {
-    const n = netBirim(k);
+    const maliyet = satirMaliyeti({ ...k, para_birimi: f.para_birimi });
     const adet = Math.max(0, Math.round(Number(k.miktar) || 0));
     if (adet !== Number(k.miktar)) uyarilar.push(`${k.sira}. satır (${k.urun_adi}): miktar tam sayıya yuvarlandı.`);
-    return { ad: k.urun_adi, barkod: k.barkod, adet, mf: Math.round(k.mf || 0), birim: k.birim, birim_fiyat_kdv_haric: n.haric || 0, birim_fiyat_kdv_dahil: n.dahil || 0, tutar: k.tutar, kdv_tutari: k.kdv_tutari, parti_no: k.parti_no, skt: k.skt };
+    return { ad: k.urun_adi, barkod: k.barkod, adet, mf: Math.round(k.mf || 0), birim: k.birim, birim_fiyat_kdv_haric: maliyet.net_birim_haric, birim_fiyat_kdv_dahil: maliyet.net_birim_dahil, tutar: maliyet.tutar, kdv_tutari: maliyet.kdv_tutari, parti_no: k.parti_no, skt: k.skt };
   });
   const v = onizlemeHazirla({ fatura: { no: f.fatura_no, ettn: f.ettn, tarih: f.tarih, vade: f.vade_tarihi, para: f.para_birimi, tedarikci: { ad: f.tedarikci_ad, vkn: f.tedarikci_vkn }, kdv_haric: f.kdv_haric, kdv: f.kdv, odenecek: f.toplam }, satirlar, uyarilar }, req.user.sube_id, f.id);
   // Katalog eslesmesi: faturada barkodla eslesmis satir korunur
@@ -1061,13 +1093,14 @@ function faturaGuncelle(req, res, onizle) {
     const ayniUrun = barkod === (onceki.barkod || '') && (barkod || String(k.urun_adi ?? '').trim() === onceki.urun_adi);
     return ayniUrun ? { ...k, parti_no: k.parti_no === undefined ? onceki.parti_no : k.parti_no, skt: k.skt === undefined ? onceki.skt : k.skt } : k;
   }) ?? eski;
-  const veri = normalize({ ...f, ...b, kalemler });
+  const veri = maliyetGirdileriniNormalizeEt({ ...f, ...b, kalemler });
+  if (f.para_birimi === null && b.para_birimi === undefined) veri.baslik.para_birimi = null;
   // Elle kurulan katalog baglantilari: normalize ile ayni satirlar (adi bos satirlar atilir)
   const baglantilar = (Array.isArray(b.kalemler) ? b.kalemler : [])
-    .filter((k) => k && (typeof k.urun_adi === 'string' || typeof k.urun_adi === 'number') && String(k.urun_adi).trim() !== '')
+    .filter(adiOlanKalem)
     .map((k) => (k.ilac_id === null || k.ilac_id === undefined || k.ilac_id === '' ? null : Number(k.ilac_id)));
   const onayla = Boolean(b.onayla);
-  const uyarilar = kontrolEt(veri);
+  const uyarilar = kayitUyarilari(veri, f.kaynak === 'xml' && b.kalemler === undefined);
   const durum = onayla ? 'onaylandi' : uyarilar.length ? 'kontrol' : 'okundu';
   const kontrol = (kalemler) => {
     const maddeler = kontrolListesi({ ...f, ...veri.baslik }, kalemler);

@@ -2,6 +2,7 @@
 // Disaridan paket kullanilmaz. DOCTYPE/varlik tanimi iceren belgeler reddedilir (XXE'ye karsi).
 const { zipDosyalari, dosyaOkuIkili } = require('./xlsxOku');
 const { gecerliGun } = require('./zaman');
+const { belgeMaliyeti, satirMaliyeti, eskiNetBirim, kurus, para, paraBirimi: paraKodu } = require('./faturaMaliyet');
 
 const VARLIK = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const coz = (s) =>
@@ -49,9 +50,53 @@ function yol(d, ...adlar) {
 }
 const metin = (d) => (d ? d.metin.trim() : '');
 const sayi = (d) => {
-  const n = Number(metin(d));
-  return Number.isFinite(n) ? n : 0;
+  const deger = metin(d);
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(deger)) return null;
+  const n = Number(deger);
+  return Number.isFinite(n) ? n : null;
 };
+const ayniPara = (d, paraBirimi) => d && (!d.nitelik.currencyID || (paraBirimi !== null && paraKodu(d.nitelik.currencyID) === paraBirimi));
+const paraMetni = (d, paraBirimi) => ayniPara(d, paraBirimi) && sayi(d) !== null ? metin(d) : null;
+const masrafMi = (d) => {
+  const isaret = metin(yol(d, 'ChargeIndicator'));
+  if (isaret === 'true' || isaret === '1') return true;
+  if (isaret === 'false' || isaret === '0') return false;
+  return null;
+};
+
+function vergiBilgisi(dugum, paraBirimi) {
+  const vergiler = cocuklar(dugum, 'TaxTotal').filter((v) => ayniPara(yol(v, 'TaxAmount'), paraBirimi) || !yol(v, 'TaxAmount'));
+  const tutar = vergiler.map((v) => paraMetni(yol(v, 'TaxAmount'), paraBirimi)).find((n) => n !== null) ?? null;
+  const oranlar = [...new Set(vergiler.flatMap((v) => cocuklar(v, 'TaxSubtotal')).map((v) => sayi(yol(v, 'Percent') || yol(v, 'TaxCategory', 'Percent'))))];
+  return { kdv_tutari: tutar, kdv_orani: oranlar.length === 1 ? oranlar[0] : null };
+}
+
+function belgePayi(kalemler, paraBirimi, masraf) {
+  const ilgili = kalemler.filter((a) => masrafMi(a) === masraf);
+  const tutarlar = ilgili.map((a) => kurus(paraMetni(yol(a, 'Amount'), paraBirimi)));
+  return tutarlar.some((t) => t === null || t < 0n) ? null : para(tutarlar.reduce((t, a) => t + a, 0n));
+}
+
+function belgePaylari(f, toplam, paraBirimi, satirlar) {
+  const kalemler = cocuklar(f, 'AllowanceCharge');
+  if (kalemler.length) {
+    if (kalemler.some((a) => masrafMi(a) === null)) return { belge_iskontosu: null, navlun: null };
+    return { belge_iskontosu: belgePayi(kalemler, paraBirimi, false), navlun: belgePayi(kalemler, paraBirimi, true) };
+  }
+  const oku = (alan) => kurus(paraMetni(yol(toplam, alan), paraBirimi));
+  const satirToplami = oku('LineExtensionAmount');
+  const okunanSatirToplami = satirlar.every((s) => s.tutar !== null)
+    ? satirlar.reduce((t, s) => t + kurus(s.tutar), 0n) : null;
+  const matrah = oku('TaxExclusiveAmount');
+  const indirim = yol(toplam, 'AllowanceTotalAmount') ? oku('AllowanceTotalAmount') : 0n;
+  const masraf = yol(toplam, 'ChargeTotalAmount') ? oku('ChargeTotalAmount') : 0n;
+  // Özet alanı satır iskontolarını da içerebilir. Belge payını ancak matrah farkı doğruluyorsa uygula.
+  if (satirToplami !== null && matrah !== null && indirim !== null && masraf !== null
+      && satirToplami === okunanSatirToplami && satirToplami !== matrah && matrah - satirToplami === masraf - indirim) {
+    return { belge_iskontosu: para(indirim), navlun: para(masraf) };
+  }
+  return { belge_iskontosu: 0, navlun: 0 };
+}
 function ilkBul(d, ad) {
   if (!d) return null;
   if (d.ad === ad) return d;
@@ -61,7 +106,6 @@ function ilkBul(d, ad) {
   }
   return null;
 }
-const y2 = (n) => Math.round(n * 100) / 100;
 
 function barkodBul(item, ad) {
   const kimlikler = ['StandardItemIdentification', 'ManufacturersItemIdentification', 'SellersItemIdentification', 'BuyersItemIdentification']
@@ -87,6 +131,8 @@ function faturaCoz(xml) {
 }
 
 function faturaDugumuCoz(f) {
+  const hamParaBirimi = metin(yol(f, 'DocumentCurrencyCode'));
+  const paraBirimi = paraKodu(hamParaBirimi);
   const tedarikciParti = yol(f, 'AccountingSupplierParty', 'Party');
   const kimlikler = cocuklar(tedarikciParti, 'PartyIdentification').map((p) => yol(p, 'ID')).filter(Boolean);
   const vknDugum = kimlikler.find((k) => /^(VKN|TCKN)$/i.test(k.nitelik.schemeID || '')) || kimlikler[0];
@@ -96,11 +142,18 @@ function faturaDugumuCoz(f) {
   const hamSatirlar = cocuklar(f, 'InvoiceLine').map((s, i) => {
     const item = yol(s, 'Item');
     const ad = metin(yol(item, 'Name')) || metin(yol(item, 'Description')) || `Satır ${i + 1}`;
-    const miktar = sayi(yol(s, 'InvoicedQuantity'));
-    const tutar = sayi(yol(s, 'LineExtensionAmount')); // KDV haric, iskonto dusulmus
-    const vergi = sayi(yol(s, 'TaxTotal', 'TaxAmount'));
-    const oran = sayi(yol(s, 'TaxTotal', 'TaxSubtotal', 'Percent'));
-    const iskonto = cocuklar(s, 'AllowanceCharge').filter((a) => metin(yol(a, 'ChargeIndicator')) === 'false').reduce((t, a) => t + sayi(yol(a, 'Amount')), 0);
+    const miktarDugumu = yol(s, 'InvoicedQuantity');
+    const miktar = sayi(miktarDugumu);
+    const tutar = paraMetni(yol(s, 'LineExtensionAmount'), paraBirimi);
+    const fiyat = paraMetni(yol(s, 'Price', 'PriceAmount'), paraBirimi);
+    const baz = yol(s, 'Price', 'BaseQuantity');
+    const vergi = vergiBilgisi(s, paraBirimi);
+    const iskontolar = cocuklar(s, 'AllowanceCharge').map((a) => {
+      const masraf = masrafMi(a);
+      if (masraf === null) return {};
+      const faktor = yol(a, 'MultiplierFactorNumeric');
+      return { masraf, tutar: paraMetni(yol(a, 'Amount'), paraBirimi), oran: sayi(faktor) === null ? null : `${metin(faktor)}e2` };
+    });
     const lot = yol(item, 'ItemInstance', 'LotIdentification');
     const skt = metin(yol(lot, 'ExpiryDate')).slice(0, 10);
     return {
@@ -108,14 +161,8 @@ function faturaDugumuCoz(f) {
       ad,
       barkod: barkodBul(item, ad),
       adet: miktar,
-      birim: (yol(s, 'InvoicedQuantity') || { nitelik: {} }).nitelik.unitCode || null,
-      liste_fiyati: sayi(yol(s, 'Price', 'PriceAmount')),
-      iskonto: y2(iskonto),
-      tutar: y2(tutar),
-      kdv_orani: oran,
-      kdv_tutari: y2(vergi),
-      birim_fiyat_kdv_haric: miktar ? y2(tutar / miktar) : 0,
-      birim_fiyat_kdv_dahil: miktar ? y2((tutar + vergi) / miktar) : 0,
+      birim: miktarDugumu?.nitelik.unitCode || null,
+      girdi: { miktar: miktar === null ? null : metin(miktarDugumu), birim_fiyat: fiyat, fiyat_baz_adet: baz ? metin(baz) : undefined, tutar, ...vergi, iskontolar },
       mf: mfBul(s, ad),
       parti_no: metin(yol(lot, 'LotNumberID')) || null,
       skt: gecerliGun(skt) ? skt : null
@@ -123,29 +170,67 @@ function faturaDugumuCoz(f) {
   });
 
   // Bedelsiz satır, ayrı bir parti veya SKT belirtmediyse aynı ürüne eklenir.
-  const satirlar = [];
-  for (const s of hamSatirlar) {
-    const ucretli = s.tutar <= 0 && s.barkod && satirlar.find((x) =>
-      x.barkod === s.barkod && x.tutar > 0 && (!s.parti_no || x.parti_no === s.parti_no) && (!s.skt || x.skt === s.skt));
+  for (const s of hamSatirlar) s.tutar = satirMaliyeti(s.girdi).tutar;
+  const satirlar = hamSatirlar.filter((s) => {
+    if (s.tutar !== 0 || !(s.adet > 0) || !s.barkod || s.girdi.iskontolar.length
+      || Number(s.girdi.birim_fiyat) !== 0 || Number(s.girdi.tutar) !== 0
+      || Number(s.girdi.kdv_tutari) !== 0) return true;
+    const ucretli = hamSatirlar.find((x) => x.barkod === s.barkod && x.tutar > 0 && x.adet > 0
+      && x.birim === s.birim && (!s.parti_no || x.parti_no === s.parti_no) && (!s.skt || x.skt === s.skt));
     if (ucretli) {
-      ucretli.mf += s.adet;
+      ucretli.mf += s.adet + s.mf;
       ucretli.birlesen_bedelsiz = (ucretli.birlesen_bedelsiz || 0) + 1;
-    } else satirlar.push({ ...s });
-  }
+    }
+    return !ucretli;
+  });
 
   const toplam = yol(f, 'LegalMonetaryTotal');
-  const odenecek = sayi(yol(toplam, 'PayableAmount'));
+  const odenecek = para(kurus(paraMetni(yol(toplam, 'PayableAmount'), paraBirimi)));
   const uyarilar = [];
+  if (!paraBirimi) uyarilar.push(hamParaBirimi ? 'Faturanın para birimi geçersiz.' : 'Faturanın para birimi eksik.');
+  const paylar = belgePaylari(f, toplam, paraBirimi, satirlar);
+  const maliyet = belgeMaliyeti(satirlar.map((s) => ({ ...s.girdi, mf: s.mf })), {
+    para_birimi: paraBirimi, ...paylar
+  });
+  satirlar.forEach((s, i) => {
+    const m = maliyet.satirlar[i];
+    const net = m.bildirilen_tutar ?? m.hesaplanan_tutar;
+    Object.assign(s, {
+      tutar: m.tutar ?? net,
+      liste_fiyati: m.liste_birim_fiyati,
+      iskonto: m.iskonto_tutari,
+      kdv_orani: s.girdi.kdv_orani,
+      kdv_tutari: m.tutar === null ? para(kurus(s.girdi.kdv_tutari)) : m.kdv_tutari,
+      birim_fiyat_kdv_haric: m.net_birim_haric,
+      birim_fiyat_kdv_dahil: m.net_birim_dahil,
+      maliyet: m
+    });
+    if (m.bildirilen_tutar !== null && m.hesaplanan_tutar !== null && kurus(m.bildirilen_tutar) !== kurus(m.hesaplanan_tutar)) {
+      uyarilar.push(`${s.satir}. satır (${s.ad}): belgede ${m.bildirilen_tutar.toFixed(2)}, hesaplanan ${m.hesaplanan_tutar.toFixed(2)} (fark ${para(kurus(m.hesaplanan_tutar) - kurus(m.bildirilen_tutar)).toFixed(2)}).`);
+    }
+    if (m.tutar !== null && m.kdv_tutari === null && (m.belge_iskontosu || m.navlun)) {
+      uyarilar.push(`${s.satir}. satır (${s.ad}): belge payı sonrası KDV hesaplanamadı.`);
+    }
+    delete s.girdi;
+  });
+  if ((paylar.belge_iskontosu !== 0 || paylar.navlun !== 0) && (!paraBirimi || !satirlar.length || satirlar.some((s) => s.maliyet.belge_iskontosu === null || s.maliyet.navlun === null))) {
+    uyarilar.push('Belge indirimi veya ek gider satırlara dağıtılamadı.');
+  }
   const tip = metin(yol(f, 'InvoiceTypeCode')).toUpperCase();
   if (tip === 'IADE') uyarilar.push('Bu bir iade faturası; mal kabul yerine alış iadesi olarak işlenmeli.');
-  const para = metin(yol(f, 'DocumentCurrencyCode')) || 'TRY';
   // Son odeme gunu: once odeme sekli (PaymentMeans), yoksa odeme kosulu (PaymentTerms). Takvimde olmayan gun alinmaz.
   const vade = [yol(f, 'PaymentMeans', 'PaymentDueDate'), yol(f, 'PaymentTerms', 'PaymentDueDate')]
     .map((d) => metin(d).slice(0, 10))
     .find((d) => gecerliGun(d)) || null;
-  if (para !== 'TRY') uyarilar.push(`Fatura para birimi ${para}; tutarlar TL olarak kontrol edilmeli.`);
-  const satirToplami = y2(satirlar.reduce((t, s) => t + s.tutar + s.kdv_tutari, 0));
-  if (odenecek && Math.abs(satirToplami - odenecek) > 1) uyarilar.push(`Satırların toplamı (${satirToplami.toFixed(2)}) ödenecek tutardan (${odenecek.toFixed(2)}) farklı; fatura geneli iskonto olabilir.`);
+  if (paraBirimi && paraBirimi !== 'TRY') uyarilar.push(`Fatura para birimi ${paraBirimi}. Tutarlar ${paraBirimi} cinsindedir.`);
+  const matrah = kurus(paraMetni(yol(toplam, 'TaxExclusiveAmount'), paraBirimi));
+  const kdv = kurus(vergiBilgisi(f, paraBirimi).kdv_tutari);
+  const satirToplami = kurus(maliyet.toplamlar[0]?.kdv_dahil);
+  const karsilastirma = satirToplami ?? (matrah !== null && kdv !== null ? matrah + kdv : null);
+  if (karsilastirma !== null && odenecek !== null && Math.abs(para(karsilastirma - kurus(odenecek))) > 1) {
+    const kaynak = satirToplami === null ? 'Belgedeki KDV hariç toplam ve KDV' : 'Satırların toplamı';
+    uyarilar.push(`${kaynak} (${para(karsilastirma).toFixed(2)}) ödenecek tutardan (${odenecek.toFixed(2)}) farklı.`);
+  }
   if (!satirlar.length) uyarilar.push('Faturada kalem satırı yok.');
 
   return {
@@ -156,10 +241,10 @@ function faturaDugumuCoz(f) {
       vade,
       tip: tip || null,
       senaryo: metin(yol(f, 'ProfileID')) || null,
-      para,
+      para: paraBirimi,
       tedarikci: { ad: tedarikciAd || null, vkn: metin(vknDugum) || null },
-      kdv_haric: sayi(yol(toplam, 'TaxExclusiveAmount')),
-      kdv: sayi(yol(f, 'TaxTotal', 'TaxAmount')),
+      kdv_haric: para(matrah),
+      kdv: para(kdv),
       odenecek
     },
     satirlar,
@@ -192,12 +277,4 @@ function dosyadanFatura(tampon) {
 }
 
 // Satirin iskonto dusulmus birim fiyati (KDV haric ve dahil)
-function netBirim(k) {
-  const adet = Number(k.miktar) || 0;
-  if (!(adet > 0)) return { haric: null, dahil: null };
-  const tutar = k.tutar !== null && k.tutar !== undefined ? k.tutar : k.birim_fiyat !== null ? k.birim_fiyat * adet * (1 - (k.iskonto_orani || 0) / 100) : null;
-  if (tutar === null) return { haric: null, dahil: null };
-  const kdv = k.kdv_tutari !== null && k.kdv_tutari !== undefined ? k.kdv_tutari : tutar * ((k.kdv_orani || 0) / 100);
-  return { haric: y2(tutar / adet), dahil: y2((tutar + kdv) / adet) };
-}
-module.exports = { xmlAgac, faturaCoz, dosyadanFatura, netBirim };
+module.exports = { xmlAgac, faturaCoz, dosyadanFatura, netBirim: eskiNetBirim };
