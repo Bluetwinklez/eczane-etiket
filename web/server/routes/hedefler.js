@@ -5,6 +5,7 @@ const { sqlSaatFarki, yerelSimdi } = require('../zaman');
 
 const router = express.Router();
 const AY = /^\d{4}-(0[1-9]|1[0-2])$/;
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // Ayin net cirosu: satislar - iadeler (yerel saate gore ay siniri)
 function aylikCirolar(subeId, ilkAy, sonAy) {
@@ -74,13 +75,18 @@ router.get('/', (req, res) => {
 });
 
 router.put('/', requireRole('admin', 'eczaci'), (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const { ay } = req.body;
-  const hedef = Number(req.body.hedef_tutar);
-  if (!AY.test(String(ay))) return res.status(400).json({ error: 'Ay YYYY-AA formatında olmalı' });
+  if (typeof ay !== 'string' || !AY.test(ay)) return res.status(400).json({ error: 'Ay YYYY-AA formatında olmalı' });
   if (req.body.hedef_tutar === null || req.body.hedef_tutar === '') {
     db.prepare('DELETE FROM satis_hedefleri WHERE sube_id = ? AND ay = ?').run(req.user.sube_id, ay);
     return res.json(tekHedefDurumu(req.user.sube_id, ay));
   }
+  const hamHedef = req.body.hedef_tutar;
+  const hedef =
+    typeof hamHedef === 'number' || (typeof hamHedef === 'string' && hamHedef.trim() !== '')
+      ? Number(hamHedef)
+      : NaN;
   // Sonsuz ya da dev tutar (Infinity, 1e300) yuzdeyi ve gunluk gerekeni anlamsiz yapar; 1 milyar TL ust sinir
   if (!(Number.isFinite(hedef) && hedef > 0 && hedef <= 1e9)) return res.status(400).json({ error: 'Hedef tutarı 0 ile 1 milyar TL arasında olmalı' });
   db.prepare(

@@ -208,6 +208,8 @@ function satirdanFaturaNoCoz(satir, sonrakiSatir = '') {
 }
 
 const ALICI_SATIR = /ALICI|MÜŞTER[İI]|SAYIN|ECZANES[İI]/;
+const ACIK_SATICI_AD = /^(?:SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI])(?:\s*(?:AD[İI]|ÜNVAN[İI]|UNVAN[İI]|F[İI]RMA(?:S[İI])?))?\s*[:=-]\s*(.+)$/;
+const ACIK_SATICI_AD_SADECE_ETIKET = /^(?:SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI])(?:\s*(?:AD[İI]|ÜNVAN[İI]|UNVAN[İI]|F[İI]RMA(?:S[İI])?))?\s*[:=-]?$/;
 const ACIK_SATICI_VKN = /(?<![A-ZÇĞİÖŞÜ0-9])(?:SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI])(?:\s*[:/-]\s*|\s+)(?:VKN(?:\s*\/\s*TCKN)?|TCKN(?:\s*\/\s*VKN)?|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO\.?)\s*[:-]?\s*([0-9OoIl|S]{10,11})\b/g;
 const SEZGISEL_VKN = /(?<![A-ZÇĞİÖŞÜ0-9])(?:VKN(?:\s*\/\s*TCKN)?|TCKN(?:\s*\/\s*VKN)?|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO\.?)\s*[:-]?\s*([0-9OoIl|S]{10,11})\b/g;
 const ACIK_SATICI_VKN_SADECE_ETIKET = /^(?:SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI])(?:\s*[:/-]\s*|\s+)(?:VKN(?:\s*\/\s*TCKN)?|TCKN(?:\s*\/\s*VKN)?|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO\.?)\s*[:-]?$/;
@@ -268,7 +270,8 @@ function ettnAyristir(satirlar) {
 }
 
 function baslikAyristir(satirlar) {
-  let tedarikci_ad = null;
+  let acik_tedarikci_ad = null;
+  let sezgisel_tedarikci_ad = null;
   const acik_tedarikci_vknler = new Set();
   let sezgisel_tedarikci_vkn = null;
   let fatura_no = null;
@@ -322,18 +325,47 @@ function baslikAyristir(satirlar) {
       if (toplam === null && satirTutarlari.toplam !== null) toplam = satirTutarlari.toplam;
     }
 
-    if (i < 12 && !tedarikci_ad) {
+    if (i < 16 && !acik_tedarikci_ad) {
+      const mUst = ust.match(ACIK_SATICI_AD);
+      if (mUst) {
+        const hamDeger = satir.slice(satir.length - mUst[1].length).trim();
+        const ustDeger = mUst[1].trim();
+        if (
+          /[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(hamDeger) &&
+          !META_SATIR.test(ustDeger) &&
+          !ALICI_SATIR.test(ustDeger) &&
+          !/^(?:VKN|TCKN|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO)\b/.test(ustDeger)
+        ) {
+          acik_tedarikci_ad = hamDeger;
+        }
+      } else if (ACIK_SATICI_AD_SADECE_ETIKET.test(ust) && i + 1 < satirlar.length) {
+        const sonrakiHam = String(satirlar[i + 1] || '').trim();
+        const sonrakiUst = buyukTr(sonrakiHam);
+        if (
+          /[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(sonrakiHam) &&
+          !META_SATIR.test(sonrakiUst) &&
+          !ALICI_SATIR.test(sonrakiUst) &&
+          !/\b(?:FATURA|BELGE|TAR[İI]H|VADE|E-?FATURA)\b/.test(sonrakiUst)
+        ) {
+          acik_tedarikci_ad = sonrakiHam;
+        }
+      }
+    }
+
+    if (i < 12 && !sezgisel_tedarikci_ad) {
       if (
         !META_SATIR.test(ust) &&
+        !ALICI_SATIR.test(ust) &&
         !/\b(?:FATURA|BELGE|SAYIN|TAR[İI]H|VADE|E-?FATURA)\b/.test(ust) &&
         /[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(satir) &&
         /(?:ECZA|DEPOSU|A\.?Ş\.?|LTD|T[İI]C|SAN|ŞT[İI])/.test(ust)
       ) {
-        tedarikci_ad = satir.trim();
+        sezgisel_tedarikci_ad = satir.trim();
       }
     }
   }
 
+  const tedarikci_ad = acik_tedarikci_ad || sezgisel_tedarikci_ad;
   const tedarikci_vkn =
     acik_tedarikci_vknler.size === 1
       ? [...acik_tedarikci_vknler][0]
