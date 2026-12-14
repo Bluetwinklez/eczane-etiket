@@ -9,7 +9,7 @@ const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { dosyadanFatura, netBirim } = require('../eFatura');
 const { qrCoz, normalize, sayiCoz, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni } = require('../faturaOku');
-const { satirMaliyeti, kurus, para } = require('../faturaMaliyet');
+const { satirMaliyeti, kurus, para, adetOlcekle, birim, bolYuvarla } = require('../faturaMaliyet');
 const { metindenFaturaCoz } = require('../faturaMetinCoz');
 const { asistanEtkinMi } = require('../asistan');
 const { turBul } = require('../urunGorsel');
@@ -65,6 +65,10 @@ function maliyetGirdileriniNormalizeEt(girdi) {
     if (k.birim_fiyat !== null) k.birim_fiyat = sayiCoz(kaynak[i].birim_fiyat);
   });
   return veri;
+}
+function kayitUyarilari(veri, xml) {
+  // XML satır tutarı belge paylarını içerebilir. Ayrıştırıcı liste fiyatını belge paylarından önce denetler.
+  return kontrolEt(xml ? { ...veri, kalemler: veri.kalemler.map((k) => ({ ...k, birim_fiyat: null })) } : veri);
 }
 function sonAlisMaliyetleri(fatura, kalemler) {
   const ilaclar = [...new Set(kalemler.map((satir) => satir.ilac_id).filter(Boolean))];
@@ -416,7 +420,7 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = f
       "INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum, klasorden, belge_tipi) VALUES (?, ?, 'xml', 'okundu', ?, ?)"
     ).run(subeId, kullaniciId, Number(klasorden), belgeTipi).lastInsertRowid);
     kalemleriYaz(id, veri.kalemler, [], veri.baslik);
-    const uyarilar = [...(f.uyarilar || []), ...kontrolEt(veri).filter((u) => !/okunamadı/.test(u))];
+    const uyarilar = [...(f.uyarilar || []), ...kayitUyarilari(veri, true).filter((u) => !/okunamadı/.test(u))];
     const durum = uyarilar.length ? 'kontrol' : 'okundu';
     basligiYaz(id, veri.baslik, { okuyan: depodan ? 'depo' : 'e-fatura', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, durum });
     db.exec('COMMIT');
@@ -688,7 +692,7 @@ function depoKarsilastirma(subeId, aralik) {
               mkk.adet, mkk.mf, mkk.alis_fiyati, mkk.birim_maliyet, NULL AS kalem_id
        FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id JOIN ilaclar i ON i.id = mkk.ilac_id
        LEFT JOIN tedarikciler t ON t.id = mk.tedarikci_id
-       LEFT JOIN faturalar mf ON mf.id = mk.fatura_id
+       LEFT JOIN faturalar mf ON mf.id = mk.fatura_id AND mf.sube_id = mk.sube_id
        WHERE mk.sube_id = ? AND COALESCE(mk.fatura_tarihi, date(mk.tarih)) BETWEEN ? AND ?
        AND (mk.fatura_id IS NULL OR mf.para_birimi = 'TRY')
        UNION ALL
@@ -712,26 +716,38 @@ function depoKarsilastirma(subeId, aralik) {
       r.birim_maliyet = m.birim_maliyet_dahil;
       r.tutar = m.kdv_dahil;
     }
+    const adet = adetOlcekle(r.adet);
+    const mf = adetOlcekle(r.mf ?? 0);
+    const tutar = kurus(r.tutar ?? r.birim_maliyet * (r.adet + (r.mf || 0)));
+    if (adet === null || mf === null || adet < 0n || mf < 0n || adet + mf === 0n || tutar === null) continue;
     if (!urunler.has(r.ilac_id)) urunler.set(r.ilac_id, { ilac_id: r.ilac_id, ad: r.ad, depolar: new Map() });
     const u = urunler.get(r.ilac_id);
-    if (!u.depolar.has(r.tedarikci)) u.depolar.set(r.tedarikci, { tedarikci: r.tedarikci, alim: 0, adet: 0, mf: 0, tutar: 0n, son_tarih: null, son_maliyet: null, en_dusuk: Infinity });
+    if (!u.depolar.has(r.tedarikci)) u.depolar.set(r.tedarikci, { tedarikci: r.tedarikci, alim: 0, adet: 0, mf: 0, gelen: 0n, tutar: 0n, son_tarih: null, son_maliyet: null, en_dusuk: Infinity });
     const d = u.depolar.get(r.tedarikci);
     d.alim += 1;
     d.adet += r.adet;
     d.mf += r.mf || 0;
-    d.tutar += kurus(r.tutar ?? r.birim_maliyet * (r.adet + (r.mf || 0)));
+    d.gelen += adet + mf;
+    d.tutar += tutar;
     d.en_dusuk = Math.min(d.en_dusuk, r.birim_maliyet);
     if (!d.son_tarih || r.tarih >= d.son_tarih) (d.son_tarih = r.tarih), (d.son_maliyet = r.birim_maliyet);
   }
   const sonuc = [];
   for (const u of urunler.values()) {
-    const depolar = [...u.depolar.values()].map((d) => ({ ...d, en_dusuk: y2(d.en_dusuk), ort_maliyet: y2(para(d.tutar) / (d.adet + d.mf)), mf_orani: d.adet ? y2((d.mf / d.adet) * 100) : 0, tutar: para(d.tutar) }));
-    depolar.sort((a, b) => a.ort_maliyet - b.ort_maliyet);
-    const enIyi = depolar[0];
+    const sirali = [...u.depolar.values()].sort((a, b) => {
+      const fark = a.tutar * b.gelen - b.tutar * a.gelen;
+      return fark < 0n ? -1 : Number(fark > 0n);
+    });
+    const depolar = sirali.map(({ gelen, tutar, ...d }) => ({
+      ...d, ort_maliyet: birim(tutar, gelen), mf_orani: d.adet ? y2((d.mf / d.adet) * 100) : 0, tutar: para(tutar)
+    }));
+    const [enIyi] = depolar;
+    const [enUcuz] = sirali;
     const toplamAdet = depolar.reduce((t, d) => t + d.adet + d.mf, 0);
-    const toplamTutar = depolar.reduce((t, d) => t + d.tutar, 0);
+    const toplamTutar = sirali.reduce((t, d) => t + d.tutar, 0n);
+    const toplamGelen = sirali.reduce((t, d) => t + d.gelen, 0n);
     // En ucuz depodan alinsaydi ne kadar tasarruf olurdu
-    const tasarruf = y2(toplamTutar - enIyi.ort_maliyet * toplamAdet);
+    const tasarruf = para(bolYuvarla(toplamTutar * enUcuz.gelen - enUcuz.tutar * toplamGelen, enUcuz.gelen));
     sonuc.push({ ilac_id: u.ilac_id, ad: u.ad, depo_sayisi: depolar.length, en_iyi_depo: enIyi.tedarikci, en_iyi_maliyet: enIyi.ort_maliyet, fark_yuzde: depolar.length <= 1 ? 0 : enIyi.ort_maliyet ? y2(((depolar[depolar.length - 1].ort_maliyet - enIyi.ort_maliyet) / enIyi.ort_maliyet) * 100) : null, olasi_tasarruf: tasarruf > 0 ? tasarruf : 0, toplam_adet: toplamAdet, depolar });
   }
   sonuc.sort((a, b) => b.olasi_tasarruf - a.olasi_tasarruf || b.depo_sayisi - a.depo_sayisi || a.ad.localeCompare(b.ad, 'tr'));
@@ -1084,7 +1100,7 @@ function faturaGuncelle(req, res, onizle) {
     .filter(adiOlanKalem)
     .map((k) => (k.ilac_id === null || k.ilac_id === undefined || k.ilac_id === '' ? null : Number(k.ilac_id)));
   const onayla = Boolean(b.onayla);
-  const uyarilar = kontrolEt(veri);
+  const uyarilar = kayitUyarilari(veri, f.kaynak === 'xml' && b.kalemler === undefined);
   const durum = onayla ? 'onaylandi' : uyarilar.length ? 'kontrol' : 'okundu';
   const kontrol = (kalemler) => {
     const maddeler = kontrolListesi({ ...f, ...veri.baslik }, kalemler);

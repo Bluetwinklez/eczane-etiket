@@ -2,7 +2,7 @@
 // Disaridan paket kullanilmaz. DOCTYPE/varlik tanimi iceren belgeler reddedilir (XXE'ye karsi).
 const { zipDosyalari, dosyaOkuIkili } = require('./xlsxOku');
 const { gecerliGun } = require('./zaman');
-const { belgeMaliyeti, satirMaliyeti, eskiNetBirim, kurus, para } = require('./faturaMaliyet');
+const { belgeMaliyeti, satirMaliyeti, eskiNetBirim, kurus, para, paraBirimi: paraKodu } = require('./faturaMaliyet');
 
 const VARLIK = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const coz = (s) =>
@@ -55,8 +55,14 @@ const sayi = (d) => {
   const n = Number(deger);
   return Number.isFinite(n) ? n : null;
 };
-const ayniPara = (d, paraBirimi) => d && (!d.nitelik.currencyID || d.nitelik.currencyID === paraBirimi);
+const ayniPara = (d, paraBirimi) => d && (!d.nitelik.currencyID || (paraBirimi !== null && paraKodu(d.nitelik.currencyID) === paraBirimi));
 const paraMetni = (d, paraBirimi) => ayniPara(d, paraBirimi) && sayi(d) !== null ? metin(d) : null;
+const masrafMi = (d) => {
+  const isaret = metin(yol(d, 'ChargeIndicator'));
+  if (isaret === 'true' || isaret === '1') return true;
+  if (isaret === 'false' || isaret === '0') return false;
+  return null;
+};
 
 function vergiBilgisi(dugum, paraBirimi) {
   const vergiler = cocuklar(dugum, 'TaxTotal').filter((v) => ayniPara(yol(v, 'TaxAmount'), paraBirimi) || !yol(v, 'TaxAmount'));
@@ -66,7 +72,7 @@ function vergiBilgisi(dugum, paraBirimi) {
 }
 
 function belgePayi(kalemler, paraBirimi, masraf) {
-  const ilgili = kalemler.filter((a) => metin(yol(a, 'ChargeIndicator')) === (masraf ? 'true' : 'false'));
+  const ilgili = kalemler.filter((a) => masrafMi(a) === masraf);
   const tutarlar = ilgili.map((a) => kurus(paraMetni(yol(a, 'Amount'), paraBirimi)));
   return tutarlar.some((t) => t === null || t < 0n) ? null : para(tutarlar.reduce((t, a) => t + a, 0n));
 }
@@ -74,6 +80,7 @@ function belgePayi(kalemler, paraBirimi, masraf) {
 function belgePaylari(f, toplam, paraBirimi, satirlar) {
   const kalemler = cocuklar(f, 'AllowanceCharge');
   if (kalemler.length) {
+    if (kalemler.some((a) => masrafMi(a) === null)) return { belge_iskontosu: null, navlun: null };
     return { belge_iskontosu: belgePayi(kalemler, paraBirimi, false), navlun: belgePayi(kalemler, paraBirimi, true) };
   }
   const oku = (alan) => kurus(paraMetni(yol(toplam, alan), paraBirimi));
@@ -124,7 +131,8 @@ function faturaCoz(xml) {
 }
 
 function faturaDugumuCoz(f) {
-  const paraBirimi = metin(yol(f, 'DocumentCurrencyCode')) || null;
+  const hamParaBirimi = metin(yol(f, 'DocumentCurrencyCode'));
+  const paraBirimi = paraKodu(hamParaBirimi);
   const tedarikciParti = yol(f, 'AccountingSupplierParty', 'Party');
   const kimlikler = cocuklar(tedarikciParti, 'PartyIdentification').map((p) => yol(p, 'ID')).filter(Boolean);
   const vknDugum = kimlikler.find((k) => /^(VKN|TCKN)$/i.test(k.nitelik.schemeID || '')) || kimlikler[0];
@@ -134,13 +142,17 @@ function faturaDugumuCoz(f) {
   const hamSatirlar = cocuklar(f, 'InvoiceLine').map((s, i) => {
     const item = yol(s, 'Item');
     const ad = metin(yol(item, 'Name')) || metin(yol(item, 'Description')) || `Satır ${i + 1}`;
-    const miktar = sayi(yol(s, 'InvoicedQuantity'));
+    const miktarDugumu = yol(s, 'InvoicedQuantity');
+    const miktar = sayi(miktarDugumu);
     const tutar = paraMetni(yol(s, 'LineExtensionAmount'), paraBirimi);
     const fiyat = paraMetni(yol(s, 'Price', 'PriceAmount'), paraBirimi);
+    const baz = yol(s, 'Price', 'BaseQuantity');
     const vergi = vergiBilgisi(s, paraBirimi);
-    const iskontolar = cocuklar(s, 'AllowanceCharge').filter((a) => metin(yol(a, 'ChargeIndicator')) === 'false').map((a) => {
+    const iskontolar = cocuklar(s, 'AllowanceCharge').map((a) => {
+      const masraf = masrafMi(a);
+      if (masraf === null) return {};
       const faktor = yol(a, 'MultiplierFactorNumeric');
-      return { tutar: paraMetni(yol(a, 'Amount'), paraBirimi), oran: sayi(faktor) === null ? null : `${metin(faktor)}e2` };
+      return { masraf, tutar: paraMetni(yol(a, 'Amount'), paraBirimi), oran: sayi(faktor) === null ? null : `${metin(faktor)}e2` };
     });
     const lot = yol(item, 'ItemInstance', 'LotIdentification');
     const skt = metin(yol(lot, 'ExpiryDate')).slice(0, 10);
@@ -149,9 +161,8 @@ function faturaDugumuCoz(f) {
       ad,
       barkod: barkodBul(item, ad),
       adet: miktar,
-      birim: (yol(s, 'InvoicedQuantity') || { nitelik: {} }).nitelik.unitCode || null,
-      liste_fiyati: fiyat === null ? null : Number(fiyat),
-      girdi: { miktar, birim_fiyat: fiyat, tutar, ...vergi, iskontolar },
+      birim: miktarDugumu?.nitelik.unitCode || null,
+      girdi: { miktar: miktar === null ? null : metin(miktarDugumu), birim_fiyat: fiyat, fiyat_baz_adet: baz ? metin(baz) : undefined, tutar, ...vergi, iskontolar },
       mf: mfBul(s, ad),
       parti_no: metin(yol(lot, 'LotNumberID')) || null,
       skt: gecerliGun(skt) ? skt : null
@@ -159,20 +170,24 @@ function faturaDugumuCoz(f) {
   });
 
   // Bedelsiz satır, ayrı bir parti veya SKT belirtmediyse aynı ürüne eklenir.
-  const satirlar = [];
-  for (const s of hamSatirlar) {
-    s.tutar = satirMaliyeti(s.girdi).tutar;
-    const ucretli = s.tutar === 0 && s.adet !== null && s.barkod && satirlar.find((x) =>
-      x.barkod === s.barkod && x.tutar > 0 && (!s.parti_no || x.parti_no === s.parti_no) && (!s.skt || x.skt === s.skt));
+  for (const s of hamSatirlar) s.tutar = satirMaliyeti(s.girdi).tutar;
+  const satirlar = hamSatirlar.filter((s) => {
+    if (s.tutar !== 0 || !(s.adet > 0) || !s.barkod || s.girdi.iskontolar.length
+      || Number(s.girdi.birim_fiyat) !== 0 || Number(s.girdi.tutar) !== 0
+      || Number(s.girdi.kdv_tutari) !== 0) return true;
+    const ucretli = hamSatirlar.find((x) => x.barkod === s.barkod && x.tutar > 0 && x.adet > 0
+      && x.birim === s.birim && (!s.parti_no || x.parti_no === s.parti_no) && (!s.skt || x.skt === s.skt));
     if (ucretli) {
-      ucretli.mf += s.adet;
+      ucretli.mf += s.adet + s.mf;
       ucretli.birlesen_bedelsiz = (ucretli.birlesen_bedelsiz || 0) + 1;
-    } else satirlar.push({ ...s });
-  }
+    }
+    return !ucretli;
+  });
 
   const toplam = yol(f, 'LegalMonetaryTotal');
   const odenecek = para(kurus(paraMetni(yol(toplam, 'PayableAmount'), paraBirimi)));
   const uyarilar = [];
+  if (!paraBirimi) uyarilar.push(hamParaBirimi ? 'Faturanın para birimi geçersiz.' : 'Faturanın para birimi eksik.');
   const paylar = belgePaylari(f, toplam, paraBirimi, satirlar);
   const maliyet = belgeMaliyeti(satirlar.map((s) => ({ ...s.girdi, mf: s.mf })), {
     para_birimi: paraBirimi, ...paylar
@@ -182,6 +197,7 @@ function faturaDugumuCoz(f) {
     const net = m.bildirilen_tutar ?? m.hesaplanan_tutar;
     Object.assign(s, {
       tutar: m.tutar ?? net,
+      liste_fiyati: m.liste_birim_fiyati,
       iskonto: m.iskonto_tutari,
       kdv_orani: s.girdi.kdv_orani,
       kdv_tutari: m.tutar === null ? para(kurus(s.girdi.kdv_tutari)) : m.kdv_tutari,

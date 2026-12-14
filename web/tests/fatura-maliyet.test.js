@@ -156,8 +156,78 @@ test('depo karşılaştırması aynı üründe dövizi TL maliyetiyle birleştir
   for (const [tedarikci, kod, tutar] of [['Deneme Depo 1', 'TRY', 10.01], ['Deneme Depo 2', 'EUR', 1]]) {
     satir.run(fatura.run(tedarikci, kod).lastInsertRowid, id, tutar);
   }
-  const { status, data } = await istemci.get('/api/faturalar/depo-karsilastirma');
+  const { status, data } = await istemci.get('/api/faturalar/depo-karsilastirma?bas=2026-01-01&bit=2026-01-31');
   assert.equal(status, 200);
   const urun = data.urunler.find((u) => u.ilac_id === id);
   assert.deepEqual(urun.depolar.map((d) => [d.tedarikci, d.tutar]), [['Deneme Depo 1', 10.01]]);
+  assert.equal(urun.en_iyi_maliyet, 2.5025);
+  assert.equal(urun.olasi_tasarruf, 0);
+});
+
+test('XML fiyat baz adedini, sayısal iskonto işaretini ve satır masrafını uygular', () => {
+  const { satirlar: [s] } = faturaCoz(xml(`
+    <InvoicedQuantity>10</InvoicedQuantity>
+    <Price><PriceAmount>60</PriceAmount><BaseQuantity>5</BaseQuantity></Price>
+    <AllowanceCharge><ChargeIndicator>0</ChargeIndicator><Amount>10</Amount></AllowanceCharge>
+    <AllowanceCharge><ChargeIndicator>1</ChargeIndicator><Amount>2</Amount></AllowanceCharge>
+    <TaxTotal><TaxSubtotal><Percent>20</Percent></TaxSubtotal></TaxTotal>`,
+  '<AllowanceCharge><ChargeIndicator>1</ChargeIndicator><Amount>3</Amount></AllowanceCharge>'));
+  assert.equal(s.liste_fiyati, 12);
+  assert.equal(s.iskonto, 10);
+  assert.equal(s.maliyet.hesaplanan_tutar, 112);
+  assert.equal(s.tutar, 115);
+  assert.equal(s.kdv_tutari, 23);
+});
+
+test('XML düşük fiyatı bedelsiz saymaz ve MF satırını belge sırasından bağımsız birleştirir', () => {
+  const satir = (adet, fiyat, birim) => `<InvoiceLine>
+    <InvoicedQuantity unitCode="${birim}">${adet}</InvoicedQuantity><Price><PriceAmount>${fiyat}</PriceAmount></Price>
+    <Item><Name>Deneme Urun 1</Name><StandardItemIdentification><ID>8699504010012</ID></StandardItemIdentification></Item>
+  </InvoiceLine>`;
+  const { satirlar } = faturaCoz(`<Invoice><DocumentCurrencyCode>TRY</DocumentCurrencyCode>
+    ${satir(1, 0, 'C62')}${satir(10, 12, 'C62')}${satir(1, 0.001, 'C62')}${satir(2, 0, 'BX')}
+  </Invoice>`);
+  assert.deepEqual(satirlar.map((s) => [s.adet, s.mf, s.tutar]), [[10, 1, 120], [1, 0, 0], [2, 0, 0]]);
+});
+
+test('XML para kodunu doğrular ve başka para birimindeki satır toplamını kullanmaz', () => {
+  const icerik = `<InvoicedQuantity>1</InvoicedQuantity><Price><PriceAmount currencyID="TRY">2</PriceAmount></Price>
+    <LineExtensionAmount currencyID="USD">50</LineExtensionAmount>`;
+  const gecerli = faturaCoz(xml(icerik).replace('>TRY<', '>try<'));
+  assert.equal(gecerli.fatura.para, 'TRY');
+  assert.equal(gecerli.satirlar[0].tutar, 2);
+  const gecersiz = faturaCoz(xml(icerik).replace('>TRY<', '>TRY-USD<'));
+  assert.equal(gecersiz.fatura.para, null);
+  assert.equal(gecersiz.satirlar[0].tutar, null);
+  assert.ok(gecersiz.uyarilar.some((u) => /para birimi.*geçersiz/i.test(u)));
+});
+
+test('netBirim eski KDV ve alt kuruşlu tutar sözleşmesini korur', () => {
+  assert.deepEqual(netBirim({ miktar: 2, tutar: 0.009 }), { haric: 0, dahil: 0 });
+  assert.deepEqual(netBirim({ miktar: 2, tutar: -0.01 }), { haric: -0, dahil: -0 });
+});
+
+test('XML içe aktarma belge navlununu fiyat uyuşmazlığı saymaz', async (t) => {
+  const { sunucuBaslat, girisliIstemci } = require('./helpers');
+  const sunucu = await sunucuBaslat();
+  t.after(() => sunucu.kapat());
+  const istemci = await girisliIstemci(sunucu.base, 'eczaci');
+  const belge = xml(`
+    <InvoicedQuantity>2</InvoicedQuantity><LineExtensionAmount>20</LineExtensionAmount>
+    <Price><PriceAmount>10</PriceAmount></Price>
+    <TaxTotal><TaxSubtotal><Percent>0</Percent></TaxSubtotal></TaxTotal>`, `
+    <IssueDate>2026-01-01</IssueDate>
+    <AllowanceCharge><ChargeIndicator>true</ChargeIndicator><Amount>5</Amount></AllowanceCharge>
+    <LegalMonetaryTotal><TaxExclusiveAmount>25</TaxExclusiveAmount><PayableAmount>25</PayableAmount></LegalMonetaryTotal>`);
+  const yanit = await fetch(`${sunucu.base}/api/faturalar/xml`, {
+    method: 'POST', headers: { Cookie: istemci.cerez(), 'Content-Type': 'application/xml' }, body: belge
+  });
+  assert.equal(yanit.status, 201);
+  const { id } = await yanit.json();
+  const yol = `/api/faturalar/${id}`;
+  const { data } = await istemci.get(yol);
+  assert.equal(data.kalemler[0].tutar, 25);
+  assert.deepEqual(data.uyarilar, []);
+  assert.equal((await istemci.put(yol, { notlar: 'Deneme Notu' })).status, 200);
+  assert.deepEqual((await istemci.get(yol)).data.uyarilar, []);
 });

@@ -25,6 +25,7 @@ function olcekle(deger, basamak) {
 }
 
 const kurus = (deger) => olcekle(deger, 2);
+const adetOlcekle = (deger) => olcekle(deger, 8);
 const sayi = (deger) => deger === null ? null : Number(deger) / Number(OLCEK);
 const para = (deger) => deger === null ? null : Number(deger) / 100;
 const topla = (a, b) => a === null || b === null ? null : a + b;
@@ -41,24 +42,33 @@ function satirIskontosu(brut, kalem) {
   ];
   const kalanlar = [];
   let kalan = brut;
+  let iskonto = 0n;
   for (const adim of adimlar) {
     const tutar = kurus(adim.tutar);
     const yuzde = oran(adim.oran);
-    if (kalan === null || (tutar === null && yuzde === null)) return { kalan: null, kalanlar };
+    if (kalan === null || (tutar === null && yuzde === null)) return { kalan: null, kalanlar, iskonto: null };
     const indirim = tutar === null ? bolYuvarla(kalan * yuzde, YUZDE) : tutar * KURUS_FARKI;
-    if (kalan >= 0n && (indirim < 0n || indirim > kalan)) return { kalan: null, kalanlar };
+    if (kalan >= 0n && (indirim < 0n || (!adim.masraf && indirim > kalan))) return { kalan: null, kalanlar, iskonto: null };
+    if (adim.masraf) {
+      kalan += indirim;
+      continue;
+    }
     kalan -= indirim;
+    iskonto += indirim;
     kalanlar.push(para(bolYuvarla(kalan, KURUS_FARKI)));
   }
-  return { kalan, kalanlar };
+  return { kalan, kalanlar, iskonto: kalan === null ? null : iskonto };
 }
 
 function taban(kalem, belgeParasi) {
   const adet = olcekle(kalem.miktar, 8);
   const mf = olcekle(kalem.mf ?? 0, 8);
   const fiyat = olcekle(kalem.birim_fiyat, 8);
-  const brut = adet === null || adet < 0n || fiyat === null ? null : adet * fiyat;
-  const { kalan, kalanlar } = satirIskontosu(brut, kalem);
+  const bazAdet = kalem.fiyat_baz_adet === undefined ? OLCEK : olcekle(kalem.fiyat_baz_adet, 8);
+  const fiyatVar = fiyat !== null && bazAdet > 0n;
+  const listeBirimFiyati = fiyatVar ? bolYuvarla(fiyat * OLCEK, bazAdet) : null;
+  const brut = adet !== null && adet >= 0n && fiyatVar ? bolYuvarla(adet * fiyat * OLCEK, bazAdet) : null;
+  const { kalan, kalanlar, iskonto } = satirIskontosu(brut, kalem);
   const hesaplanan = kalan === null ? null : bolYuvarla(kalan, KURUS_FARKI);
   const bildirilen = kurus(kalem.tutar);
   const net = bildirilen ?? hesaplanan;
@@ -66,7 +76,7 @@ function taban(kalem, belgeParasi) {
   const bildirilenKdv = kurus(kalem.kdv_tutari);
   const kdv = bildirilenKdv ?? (net === null || kdvOrani === null ? null : bolYuvarla(net * kdvOrani, YUZDE));
   const gelen = adet === null || adet < 0n || mf === null || mf < 0n ? null : adet + mf;
-  return { adet, mf, gelen, brut, kalan, kalanlar, hesaplanan, bildirilen, net, kdv, bildirilenKdv, kdvOrani, paraBirimi: paraBirimi(kalem.para_birimi ?? belgeParasi) };
+  return { adet, mf, gelen, brut, listeBirimFiyati, kalan, kalanlar, iskonto, hesaplanan, bildirilen, net, kdv, kdvOrani, paraBirimi: paraBirimi(kalem.para_birimi ?? belgeParasi) };
 }
 
 function birim(tutar, adet) {
@@ -85,12 +95,13 @@ function sonuc(s, indirim = 0n, navlun = 0n) {
   }
   const kdv = topla(s.kdv, kdvFarki);
   const dahil = topla(net, kdv);
-  const iskonto = s.brut === null || s.kalan === null ? null : s.brut - s.kalan;
+  const iskonto = s.iskonto;
   const satir = {
     para_birimi: s.paraBirimi,
     ucretli_adet: sayi(s.adet), mf_adet: sayi(s.mf), gelen_adet: sayi(s.gelen),
+    liste_birim_fiyati: sayi(s.listeBirimFiyati),
     brut_tutar: s.brut === null ? null : para(bolYuvarla(s.brut, KURUS_FARKI)),
-    iskonto_tutari: iskonto === null ? null : para(bolYuvarla(s.brut, KURUS_FARKI) - s.hesaplanan),
+    iskonto_tutari: iskonto === null ? null : para(bolYuvarla(iskonto, KURUS_FARKI)),
     iskonto_orani: iskonto !== null && s.brut > 0n ? sayi(bolYuvarla(iskonto * YUZDE, s.brut)) : null,
     iskonto_adimlari: s.kalanlar,
     bildirilen_tutar: para(s.bildirilen), hesaplanan_tutar: para(s.hesaplanan),
@@ -142,13 +153,20 @@ function belgeMaliyeti(kalemler, belge = {}) {
 
 function eskiNetBirim(kalem) {
   const s = taban({ ...kalem, kdv_orani: kalem.kdv_orani ?? 0 });
-  const net = s.bildirilen === null ? s.kalan : s.bildirilen * KURUS_FARKI;
+  const net = olcekle(kalem.tutar, 16) ?? s.kalan;
   if (net === null || s.adet === null || s.adet <= 0n) return { haric: null, dahil: null };
-  const kdv = s.bildirilenKdv === null
-    ? s.kdvOrani === null ? null : bolYuvarla(net * s.kdvOrani, YUZDE)
-    : s.bildirilenKdv * KURUS_FARKI;
-  const yuvarla = (tutar) => tutar === null ? null : para(bolYuvarla(tutar * 100n, s.adet * OLCEK));
+  const kdv = olcekle(kalem.kdv_tutari, 16) ?? (s.kdvOrani === null ? null : bolYuvarla(net * s.kdvOrani, YUZDE));
+  const yuvarla = (tutar) => {
+    if (tutar === null) return null;
+    const pay = tutar * 100n;
+    const bolen = s.adet * OLCEK;
+    const kurus = pay / bolen + (2n * (pay % bolen) >= bolen ? 1n : 2n * (pay % bolen) < -bolen ? -1n : 0n);
+    return kurus === 0n && pay < 0n ? -0 : para(kurus);
+  };
   return { haric: yuvarla(net), dahil: yuvarla(topla(net, kdv)) };
 }
 
-module.exports = { satirMaliyeti: (kalem) => sonuc(taban(kalem)).satir, belgeMaliyeti, eskiNetBirim, kurus, para };
+module.exports = {
+  satirMaliyeti: (kalem) => sonuc(taban(kalem)).satir, belgeMaliyeti, eskiNetBirim,
+  kurus, para, paraBirimi, adetOlcekle, birim, bolYuvarla
+};
