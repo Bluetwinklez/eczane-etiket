@@ -87,11 +87,12 @@
       container.addEventListener('change', (e) => {
         if (e.target.classList.contains('di-hepsi')) container.querySelectorAll(`.di-sec[data-g="${e.target.dataset.g}"]`).forEach((c) => (c.checked = e.target.checked));
       });
+      const onayBekleyenler = new WeakSet();
       container.addEventListener('click', async (e) => {
         const form = e.target.closest('[data-form]');
         if (form) return formAc(Number(form.dataset.form));
         const btn = e.target.closest('.di-iade');
-        if (!btn || btn.disabled) return;
+        if (!btn || btn.disabled || onayBekleyenler.has(btn)) return;
         const gi = btn.dataset.g;
         const g = veri.gruplar[Number(gi)];
         const kalemler = [...container.querySelectorAll(`.di-sec[data-g="${gi}"]:checked`)].map((c) => ({
@@ -99,10 +100,14 @@
           adet: Number(container.querySelector(`.di-adet[data-parti="${c.dataset.parti}"]`).value)
         }));
         if (!kalemler.length) return UI.toast('İade edilecek partileri seçin', 'error');
-        if (!confirm(`${kalemler.length} parti ${g.tedarikci_adi} için iade edilecek ve stoktan düşülecek. Onaylıyor musunuz?`)) return;
-        btn.disabled = true;
+        const mesaj = WebDil.t('{adet} parti {tedarikci} için iade edilecek ve stoktan düşülecek. Onaylıyor musunuz?', {
+          adet: kalemler.length, tedarikci: g.tedarikci_adi
+        });
+        onayBekleyenler.add(btn);
         let kaydedildi = false;
         try {
+          if (!(await UI.onay(mesaj, { tehlikeli: true }))) return;
+          btn.disabled = true;
           const r = await Api.post('/api/depo-iade', { tedarikci_id: g.tedarikci_id, kalemler, belge_no: container.querySelector(`.di-belge[data-g="${gi}"]`).value || null });
           kaydedildi = true;
           UI.toast(`İade kaydedildi (${UI.tl(r.toplam)})`, 'success');
@@ -112,6 +117,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         } finally {
+          onayBekleyenler.delete(btn);
           if (!kaydedildi) btn.disabled = false;
         }
       });

@@ -6,6 +6,13 @@ const { bildirimGonder } = require('../bildirim');
 const router = express.Router();
 
 const GUN_MS = 24 * 60 * 60 * 1000;
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const pozitifTamSayi = (v) => {
+  if (typeof v !== 'number' && typeof v !== 'string') return null;
+  if (typeof v === 'string' && !v.trim()) return null;
+  const n = Number(v);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+};
 
 function resolveSubeId(req, queryValue) {
   if (req.user.rol === 'admin' && queryValue) {
@@ -94,10 +101,15 @@ function varsayilanMesaj(kayit, eczaneAdi) {
 }
 
 router.post('/ilac-bitis/gonder', async (req, res) => {
-  const musteriId = Number(req.body.musteri_id);
-  const ilacId = Number(req.body.ilac_id);
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const musteriId = pozitifTamSayi(req.body.musteri_id);
+  const ilacId = pozitifTamSayi(req.body.ilac_id);
+  if (!musteriId || !ilacId) return res.status(400).json({ error: 'Müşteri ve ürün bilgisi geçersiz' });
   const kanal = req.body.kanal || 'sms';
   if (!['sms', 'email', 'whatsapp'].includes(kanal)) return res.status(400).json({ error: 'Kanal sms, email veya whatsapp olmalı' });
+  if (req.body.mesaj !== undefined && req.body.mesaj !== null && typeof req.body.mesaj !== 'string') {
+    return res.status(400).json({ error: 'Mesaj metni geçersiz' });
+  }
 
   const kayit = bitisTahminleri(resolveSubeId(req, req.body.sube_id)).find(
     (r) => r.musteri_id === musteriId && r.ilac_id === ilacId

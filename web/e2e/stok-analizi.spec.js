@@ -25,7 +25,7 @@ test('stok analizi ekrani: suzgec kartlari, SKT takibi, siralama, Excel ve telef
     return id;
   };
   const hizli = urun('E2E HIZLI GIDEN', 4, 10);
-  urun('E2E RAFTA BEKLEYEN', 40, 25);
+  urun('E2E RAFTA BEKLEYEN', 40, 2500);
   const skt = urun('E2E MIADI YAKIN', 30, 3);
   for (const [id, adet] of [[hizli, 60], [skt, 30]]) {
     const sid = Number(vt.prepare("INSERT INTO satislar (sube_id, ara_toplam, toplam_tutar, tarih) VALUES (1, ?, ?, datetime('now', '-2 days'))").run(adet * 10, adet * 10).lastInsertRowid);
@@ -51,15 +51,16 @@ test('stok analizi ekrani: suzgec kartlari, SKT takibi, siralama, Excel ve telef
   // Arama ve siralama
   await page.locator('#sa-icerik [data-suz=""]').click();
   await page.locator('#sa-ara').fill('rafta');
-  await expect(page.locator('#sa-icerik tbody tr')).toHaveCount(1);
+  const satirlar = page.locator('#sa-icerik tbody tr');
+  await expect(satirlar).toHaveText([/E2E RAFTA BEKLEYEN/]);
   await page.locator('#sa-ara').fill('');
+  await expect(satirlar.filter({ hasText: 'E2E MIADI YAKIN' })).toBeVisible();
   await page.locator('[data-sira="stok_degeri"]').click();
-  await expect(page.locator('#sa-icerik tbody tr').first()).toContainText('E2E RAFTA BEKLEYEN');
+  await expect(satirlar.first()).toContainText('E2E RAFTA BEKLEYEN');
 
   // SKT takibi. Aramaya yazip hemen sekme degistirilince gecikmeli arama urun listesini SKT tablosunun ustune cizmez
   await page.locator('#sa-ara').fill('e2e');
   await page.locator('[data-sekme="skt"]').click();
-  await page.waitForTimeout(400);
   const satir = page.locator('#sa-icerik tr', { hasText: 'P-YAKIN' });
   await expect(satir).toContainText('E2E MIADI YAKIN');
   await expect(satir).toContainText('10 gün');
@@ -82,8 +83,7 @@ test('stok analizi ekrani: suzgec kartlari, SKT takibi, siralama, Excel ve telef
   await page.goto(eczam.base + '/#stok-analizi');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('#sa-icerik')).toContainText('E2E HIZLI GIDEN');
-  await page.waitForTimeout(300);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await goruntu(page, 'stok-analizi-telefon.png');
   expect(hatalar).toEqual([]);
 });

@@ -3,10 +3,11 @@
 // tek tek isaretlemeden fatura onaylanamaz (ekranda ve sunucuda ayni liste kullanilir).
 const { db } = require('./db');
 const { netBirim } = require('./eFatura');
+const { gecerliGun, yerelGun } = require('./zaman');
 
 const y2 = (n) => Math.round(n * 100) / 100;
 // Yuvarlama payi: satir satir yuvarlanan tutarlar fatura toplamindan birkac kurus sapabilir
-const TOPLAM_PAYI = 1;
+const TOPLAM_PAYI_KURUS = 100;
 // Turkiye'de ilac ve eczane urunlerinde kullanilan KDV oranlari
 const GECERLI_KDV = [0, 1, 10, 20];
 // Katalogdaki alis fiyatina gore bu kadar (yuzde) degisim fiyat maddesine girer; ekrandaki rozetlerle ayni esik
@@ -53,18 +54,27 @@ function kontrolListesi(fatura, kalemler) {
     const net = y2(kalemler.reduce((t, k) => t + (Number(k.tutar) || 0), 0));
     const kdv = y2(kalemler.reduce((t, k) => t + (Number(k.kdv_tutari) || 0), 0));
     const detay = [];
+    let sorun = false;
     const fark = (ad, satir, fatura) => {
       if (fatura === null || fatura === undefined) return;
-      if (Math.abs(satir - fatura) > TOPLAM_PAYI) detay.push(`${ad}: satırların toplamı ${satir.toFixed(2)}, faturada ${Number(fatura).toFixed(2)} (fark ${(satir - fatura).toFixed(2)})`);
+      const kurus = Math.round(satir * 100) - Math.round(Number(fatura) * 100);
+      if (kurus) detay.push(`${ad}: satırların toplamı ${satir.toFixed(2)}, faturada ${Number(fatura).toFixed(2)} (fark ${(kurus / 100).toFixed(2)})`);
+      sorun ||= Math.abs(kurus) > TOPLAM_PAYI_KURUS;
     };
-    if (!kalemler.length) detay.push('Faturada ürün satırı yok.');
-    else {
+    if (!kalemler.length) {
+      detay.push('Faturada ürün satırı yok.');
+      sorun = true;
+    } else {
       fark('KDV hariç', net, fatura.kdv_haric);
       fark('KDV', kdv, fatura.kdv);
       fark('Genel toplam', y2(net + kdv), fatura.toplam);
-      if ([fatura.kdv_haric, fatura.kdv, fatura.toplam].every((x) => x === null || x === undefined)) detay.push('Faturanın toplam tutarları girilmemiş; satırlarla karşılaştırılamadı.');
+      if ([fatura.kdv_haric, fatura.kdv, fatura.toplam].every((x) => x === null || x === undefined)) {
+        detay.push('Faturanın toplam tutarları girilmemiş; satırlarla karşılaştırılamadı.');
+        sorun = true;
+      }
     }
-    maddeler.push({ kod: 'toplam', baslik: 'Satır toplamları fatura toplamını tutuyor', sorun_baslik: 'Satır toplamları fatura toplamını tutmuyor', sorun: detay.length > 0, detay: kisalt(detay) });
+    const bilgi = detay.length && !sorun ? 'Tutar farkı yuvarlama payı içinde.' : null;
+    maddeler.push({ kod: 'toplam', baslik: 'Satır toplamları fatura toplamını tutuyor', sorun_baslik: 'Satır toplamları fatura toplamını tutmuyor', sorun, detay: kisalt(detay), ...(bilgi ? { bilgi } : {}) });
   }
 
   // 2) KDV oranlari mantikli mi?
@@ -93,24 +103,24 @@ function kontrolListesi(fatura, kalemler) {
   {
     const detay = [];
     const no = String(fatura.fatura_no || '').trim();
+    const vkn = String(fatura.tedarikci_vkn || '').trim();
+    const ad = kucuk(fatura.tedarikci_ad).replace(/\s+/g, ' ').trim();
+    const bilgi = no && !vkn && !ad ? 'Tedarikçi bilgisi boş; aynı fatura numarası denetlenemedi.' : null;
     if (!no) detay.push('Fatura numarası boş; daha önce girilip girilmediği denetlenemedi.');
-    else {
-      const vkn = String(fatura.tedarikci_vkn || '').trim();
-      const ad = kucuk(fatura.tedarikci_ad).replace(/\s+/g, ' ').trim();
-      const ayni = db
-        .prepare(
-          `SELECT id, tarih, durum, mal_kabul_id, tedarikci_ad, tedarikci_vkn FROM faturalar
-           WHERE sube_id = ? AND id <> ? AND lower(trim(fatura_no)) = lower(?) ORDER BY id LIMIT 50`
-        )
-        .all(fatura.sube_id, fatura.id || 0, no)
-        .filter((x) => {
-          const xv = String(x.tedarikci_vkn || '').trim();
-          if (vkn && xv) return vkn === xv;
-          return kucuk(x.tedarikci_ad).replace(/\s+/g, ' ').trim() === ad;
-        });
-      for (const x of ayni) detay.push(`Aynı numara #${x.id} numaralı faturada da var${x.tarih ? ` (${x.tarih})` : ''}${x.mal_kabul_id ? ', o fatura stoğa alınmış' : ''}.`);
+    else if (!bilgi) {
+      const ayni = db.prepare(`
+        SELECT id, tarih, mal_kabul_id, tedarikci_ad, tedarikci_vkn FROM faturalar
+        WHERE sube_id = ? AND id <> ? AND lower(trim(fatura_no)) = lower(?)
+          AND (? = '' OR COALESCE(trim(tedarikci_vkn), '') IN ('', ?))
+        ORDER BY id
+      `).all(fatura.sube_id, fatura.id || 0, no, vkn, vkn);
+      for (const x of ayni) {
+        const xv = String(x.tedarikci_vkn || '').trim();
+        const eslesti = vkn && xv ? vkn === xv : ad && kucuk(x.tedarikci_ad).replace(/\s+/g, ' ').trim() === ad;
+        if (eslesti) detay.push(`Aynı numara #${x.id} numaralı faturada da var${x.tarih ? ` (${x.tarih})` : ''}${x.mal_kabul_id ? ', o fatura stoğa alınmış' : ''}.`);
+      }
     }
-    maddeler.push({ kod: 'mukerrer', baslik: 'Bu fatura daha önce girilmemiş', sorun_baslik: 'Bu fatura numarası daha önce girilmiş olabilir', sorun: detay.length > 0, detay: kisalt(detay) });
+    maddeler.push({ kod: 'mukerrer', baslik: 'Bu fatura daha önce girilmemiş', sorun_baslik: 'Bu fatura numarası daha önce girilmiş olabilir', sorun: detay.length > 0, detay: kisalt(detay), ...(bilgi ? { bilgi } : {}) });
   }
 
   // 4) Kataloga baglanamayan urun var mi? (ada gore oneri)
@@ -135,6 +145,20 @@ function kontrolListesi(fatura, kalemler) {
       if (Math.abs(degisim) >= FIYAT_ESIGI) detay.push(`${k.urun_adi}: alış ${u.alis_fiyati.toFixed(2)} → ${yeni.toFixed(2)} (${degisim > 0 ? '+' : ''}%${degisim})`);
     }
     maddeler.push({ kod: 'fiyat', baslik: 'Alış fiyatı değişen ürün yok', sorun_baslik: 'Alış fiyatı değişen ürün var', sorun: detay.length > 0, detay: kisalt(detay) });
+  }
+
+  // 6) Miadi gecmis SKT iceren satirlar (yalnizca gecmis SKT varsa onay listesine eklenir)
+  {
+    const bugun = yerelGun();
+    const detay = [];
+    kalemler.forEach((k, i) => {
+      if (typeof k.skt === 'string' && gecerliGun(k.skt) && k.skt < bugun) {
+        detay.push(`${sira(k, i)}. satır (${k.urun_adi}): SKT ${k.skt} geçmiş görünüyor`);
+      }
+    });
+    if (detay.length) {
+      maddeler.push({ kod: 'skt', baslik: 'Miadı geçmiş SKT yok', sorun_baslik: 'Miadı geçmiş SKT içeren satır var', sorun: true, detay: kisalt(detay) });
+    }
   }
 
   return maddeler;

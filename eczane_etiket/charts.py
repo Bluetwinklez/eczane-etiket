@@ -44,7 +44,7 @@ class CanvasChart(ttk.Frame):
             style="Card.TLabel",
             text=self.title,
             font=(theme.FONT_FAMILY, 10, "bold"),
-            foreground=theme.PRIMARY,
+            foreground=theme.PRIMARY_FG,
         )
         self.title_label.pack(side="left")
 

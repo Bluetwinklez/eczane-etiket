@@ -48,7 +48,15 @@
     };
     window.addEventListener('hashchange', goster);
     goster();
-    setInterval(goster, 2000);
+    // Oturum ilk yüklemede /auth/me yanıtıyla açılır, adres değişmeyebilir.
+    const kullaniciAlani = document.getElementById('user-name');
+    if (!girisVar() && kullaniciAlani) {
+      const izleyici = new MutationObserver(() => {
+        goster();
+        if (girisVar()) izleyici.disconnect();
+      });
+      izleyici.observe(kullaniciAlani, { childList: true });
+    }
   }
   function sayiGuncelle() {
     const s = document.querySelector('#hs-fab .hs-fab-sayi');
@@ -135,25 +143,28 @@
 
   // ---- Urun arama / barkod ----
   let gecikme;
+  const urunAra = (q, limit) => Api.get('/api/ilaclar/ara?' + new URLSearchParams({ q, limit })).then((r) => r.satirlar);
+
   function aramaYap() {
     clearTimeout(gecikme);
-    const q = $('#hs-ara').value.trim();
-    if (q.length < 2 || /^\d{8,}$/.test(q) || UI.karekodaBenziyor(q)) return ($('#hs-sonuc').hidden = true);
+    const ara = $('#hs-ara');
+    const kutu = $('#hs-sonuc');
+    const q = ara.value.trim();
+    const s = ++aramaSayaci;
+    kutu.hidden = true;
+    if (q.length < 2 || /^\d{8,}$/.test(q) || UI.karekodaBenziyor(q)) return;
     gecikme = setTimeout(async () => {
-      const s = ++aramaSayaci;
-      const liste = await Api.get('/api/ilaclar?q=' + encodeURIComponent(q)).catch(() => []);
-      if (s !== aramaSayaci || !kok) return;
-      const kutu = $('#hs-sonuc');
+      const liste = await urunAra(q, 8).catch(() => []);
+      if (s !== aramaSayaci || !kok || !ara.isConnected || ara.value.trim() !== q) return;
       kutu.hidden = false;
       kutu.innerHTML = liste.length
         ? liste
-            .slice(0, 8)
             .map(
               (u, i) => `<button type="button" class="hs-oneri${i === 0 ? ' secili' : ''}" data-i="${i}"><span>${esc(u.ad)}${u.recete_turu ? ` <span class="badge danger">${RECETE[u.recete_turu]}</span>` : ''}</span><small>${UI.tl(u.satis_fiyati)} · stok ${u.stok}${u.raf_konumu ? ' · ' + esc(u.raf_konumu) : ''}</small></button>`
             )
             .join('')
         : `<div class="form-ipucu" style="padding:8px">${WebDil.t("Ürün bulunamadı")}</div>`;
-      kutu._liste = liste.slice(0, 8);
+      kutu._liste = liste;
       kutu.querySelectorAll('[data-i]').forEach((b) => {
         b.addEventListener('mousedown', (e) => e.preventDefault());
         b.addEventListener('click', () => ekle(kutu._liste[Number(b.dataset.i)]));
@@ -185,12 +196,20 @@
         return ekle(r.ilac);
       }
       if (/^\d{8,14}$/.test(q)) {
-        const liste = await Api.get('/api/ilaclar?q=' + encodeURIComponent(q));
-        const u = liste.find((x) => x.barkod === q) || (liste.length === 1 ? liste[0] : null);
+        const { satirlar: [tamEslesme] } = await Api.get('/api/ilaclar/ara?' + new URLSearchParams({ barkod: q, limit: 1 }));
+        if (tamEslesme) return ekle(tamEslesme);
+        const { satirlar, toplam } = await Api.get('/api/ilaclar/ara?' + new URLSearchParams({ q, limit: 1 }));
+        const u = toplam === 1 ? satirlar[0] : null;
         if (!u) throw new Error(`Barkod ${q} katalogda yok`);
         return ekle(u);
       }
-      if (kutu && !kutu.hidden && kutu._liste && kutu._liste.length) ekle(kutu._liste[Math.max(0, sec)]);
+      if (kutu && !kutu.hidden && kutu._liste?.length) return ekle(kutu._liste[Math.max(0, sec)]);
+      if (q.length >= 2) {
+        clearTimeout(gecikme);
+        const s = ++aramaSayaci;
+        const [urun] = await urunAra(q, 1);
+        if (s === aramaSayaci && kok && $('#hs-ara') === e.target && e.target.value.trim() === q) ekle(urun);
+      }
     } catch (err) {
       UI.toast(err.message, 'error');
       e.target.select();
@@ -220,10 +239,11 @@
     clearTimeout(mGecikme);
     const q = e.target.value.trim();
     const kutu = $('#hs-musteri-sonuc');
-    if (q.length < 2) return (kutu.hidden = true);
+    kutu.hidden = true;
+    if (q.length < 2) return;
     mGecikme = setTimeout(async () => {
-      const liste = (await Api.get('/api/musteriler?q=' + encodeURIComponent(q)).catch(() => [])).slice(0, 6);
-      if (!kok) return;
+      const liste = await Api.get('/api/musteriler?' + new URLSearchParams({ q, limit: 6 })).catch(() => []);
+      if (!kok || !kutu.isConnected || e.target.value.trim() !== q) return;
       kutu.hidden = false;
       kutu.innerHTML = liste.length
         ? liste.map((m, i) => `<button type="button" class="hs-oneri" data-m="${i}"><span>${esc(m.ad_soyad)}</span><small>${esc(m.telefon || '')}${m.puan ? ` · ${m.puan} puan` : ''}</small></button>`).join('')
@@ -415,7 +435,7 @@
   async function hastaNotu(satisId) {
     try {
       const n = await Api.get(`/api/urun-rehberi/hasta-notu/${satisId}`);
-      const tel = n.telefon || prompt('Hastanın telefon numarası (WhatsApp):');
+      const tel = n.telefon || await UI.sor('Hastanın telefon numarası (WhatsApp):');
       const link = tel && window.EczamWA && EczamWA.link(tel, n.metin);
       if (link) return window.open(link, '_blank', 'noopener');
       await navigator.clipboard.writeText(n.metin);

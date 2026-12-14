@@ -74,4 +74,15 @@ Core records are stored locally. Optional import, translation, drug-data, update
 
 See [security guidance](SECURITY.md), [the changelog](CHANGELOG.md), [the MIT license](LICENSE), and [the detailed previous desktop guide (Turkish)](README.tr.md).
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+Status: the application to SignPath Foundation is being prepared. Releases published so far are **not** signed; verify the SHA-256 checksum published next to each file on the [Releases page](https://github.com/Bluetwinklez/eczane-etiket/releases) before running it.
+
+- Signed files (once approved): `Eczam-Kurulum.exe` and `EczaneEtiket.exe`, built by GitHub Actions from this repository. The bundled Node.js and Python runtimes are third-party software and are not signed with this project's certificate.
+- Committers and reviewers: [@Bluetwinklez](https://github.com/Bluetwinklez)
+- Approvers: [@Bluetwinklez](https://github.com/Bluetwinklez)
+- Privacy policy: [docs/PRIVACY.md](docs/PRIVACY.md). This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
 [Security policy](SECURITY.md) · [Repository security audit](SECURITY_AUDIT.md)

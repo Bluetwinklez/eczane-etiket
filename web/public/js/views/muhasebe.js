@@ -210,7 +210,7 @@
           <h3>Dönem kilidi</h3>
           <p class="hint">Muhasebeciye teslim ettiğiniz dönemi kilitleyin: seçtiğiniz güne kadar (o gün dahil) giderler, tedarikçi cari hareketleri, çek/senet ve alış faturaları eklenemez, değiştirilemez, silinemez. Satış ve mal kabul bugüne yazıldığı için etkilenmez.</p>
           <form id="mh-kilit-form">
-            <div class="form-grid"><div><label>Kilit tarihi</label><input name="tarih" type="date" max="${dun}" value="${tarih || ''}" ${yonetici ? '' : 'disabled'} /></div></div>
+            <div class="form-grid"><div><label>Kilit tarihi</label><input name="tarih" type="date" max="${dun}" value="${tarih || ''}" ${yonetici ? 'required' : 'disabled'} /></div></div>
             ${yonetici ? '' : '<p class="form-ipucu">Kilidi yalnızca yönetici değiştirebilir.</p>'}
             <div class="modal-actions">
               <button type="button" class="secondary" data-action="kapat">Kapat</button>
@@ -232,7 +232,7 @@
         modal.querySelector('#mh-kilit-kaldir')?.addEventListener('click', () => kaydet(null));
         modal.querySelector('#mh-kilit-form').addEventListener('submit', (e) => {
           e.preventDefault();
-          kaydet(e.target.tarih.value || null);
+          kaydet(e.target.tarih.value);
         });
       });
 

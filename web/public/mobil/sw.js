@@ -1,10 +1,10 @@
 // Eczam Mobil servis calisani: uygulama kabugu onbelleklenir (cevrimdisi acilir),
 // bazi GET API cagrilari agdan once denenir, ag yoksa onbellekten doner.
-const SURUM = 'eczanem-mobil-v56';
+const SURUM = 'eczanem-mobil-v80';
 const KABUK = [
   '/mobil/', '/mobil/index.html', '/mobil/mobil.css', '/mobil/mobil.js', '/mobil/mobil-islemler.js', '/mobil/mobil-katalog.js', '/mobil/mobil-dil.js', '/mobil/vendor/zxing.min.js',
-  '/mobil/manifest.webmanifest', '/mobil/ikonlar/ikon-192.png', '/mobil/ikonlar/ikon-512.png',
-  '/img/logo-isaret.svg', '/favicon.svg',
+  '/mobil/manifest.webmanifest', '/mobil/ikonlar/ikon-192.png', '/mobil/ikonlar/ikon-512.png', '/mobil/fatura-gorsel-kalitesi.js', '/mobil/fatura-gonderim.js',
+  '/mobil/fatura-kalem-kart.js', '/img/logo-isaret.svg', '/favicon.svg', '/js/fatura-ocr.js',
   '/fonts/bricolage-grotesque-latin.woff2', '/fonts/bricolage-grotesque-latin-ext.woff2',
   '/fonts/manrope-latin.woff2', '/fonts/manrope-latin-ext.woff2', '/gizlilik.html'
 ];

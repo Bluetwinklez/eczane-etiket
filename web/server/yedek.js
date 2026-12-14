@@ -3,7 +3,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { DatabaseSync } = require('node:sqlite');
-const { db, dbContext, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis } = require('./db');
+const { setImmediate: sonrakiTur } = require('node:timers/promises');
+const { db, dbContext, aktarimIzleriniTemizle, aktarimGuncelMiSql, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis } = require('./db');
+const { yerelGun } = require('./zaman');
 const { partileriEsitle } = require('./partiler');
 
 const TABLO_SIRASI = [
@@ -100,16 +102,60 @@ const TABLO_SIRASI = [
   'uts_bildirimleri',
   'odeme_planlari',
   'odeme_plani_taksitleri',
+  'veri_aktarimlari',
+  'veri_aktarim_kayitlari',
 ];
 
 // Yedege giren ayarlar: yalnizca isletme tercihleri. Oturum anahtari, ekran anahtarlari, baglanti
 // sifreleri ve gecici durum kayitlari bilerek disarida kalir.
-const YEDEKLENEN_AYARLAR = ['isletme_ayarlari', 'sadakat_ayarlari', 'kvkk_saklama_yili', 'yonetici_iki_adim_zorunlu', 'https_yonlendirme', 'e_arsiv', 'recete_kontrol_ayar', 'doviz_kurlari'];
+const YEDEKLENEN_AYARLAR = ['isletme_ayarlari', 'sadakat_ayarlari', 'kvkk_saklama_yili', 'yonetici_iki_adim_zorunlu', 'https_yonlendirme', 'e_arsiv', 'recete_kontrol_ayar', 'doviz_kurlari', 'donem_kilidi', 'yedek_belgeler_dahil', 'bulut_yedek', 'gun_sonu_eposta'];
+
+function yedekAyarAnahtarlari() {
+  return YEDEKLENEN_AYARLAR.concat(db.prepare('SELECT id FROM subeler').all()
+    .flatMap(({ id }) => [`kamu:medula:${id}`, `kamu:its:${id}`]));
+}
+
+function tasinabilirAyar(anahtar, deger, geriAliniyor = false) {
+  if (typeof deger !== 'string' || deger.length > 20000) return null;
+  const { nesneOku } = require('./ayarJson');
+  if (anahtar === 'bulut_yedek') {
+    const { sakla } = nesneOku(deger);
+    if (!Number.isInteger(sakla) || sakla < 1 || sakla > 3650) return null;
+    const yerel = geriAliniyor ? nesneOku(ayarOku(anahtar)) : {};
+    return JSON.stringify({ ...yerel, sakla });
+  }
+  if (anahtar === 'gun_sonu_eposta') {
+    const { adres, saat } = nesneOku(deger);
+    return JSON.stringify({ aktif: false, adres: typeof adres === 'string' ? adres : '',
+      saat: typeof saat === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(saat) ? saat : '21:00' });
+  }
+  if (anahtar.startsWith('kamu:medula:')) {
+    const a = nesneOku(deger);
+    return JSON.stringify({ mod: a.mod === 'deneme' ? 'deneme' : 'kapali',
+      eczane_kodu: typeof a.eczane_kodu === 'string' && /^\d{1,8}$/.test(a.eczane_kodu) ? a.eczane_kodu : '',
+      otomatik: a.otomatik === true });
+  }
+  if (anahtar.startsWith('kamu:its:')) {
+    const a = nesneOku(deger);
+    const { SERVISLER, itsAdresiUygun } = require('./kamu/its');
+    const gln = (v) => typeof v === 'string' && /^\d{13}$/.test(v) ? v : '';
+    const adresler = {};
+    for (const tip of Object.keys(SERVISLER)) {
+      const adres = a.adresler?.[tip];
+      if (typeof adres === 'string' && !/[?#]/.test(adres) && itsAdresiUygun(adres)) adresler[tip] = adres;
+    }
+    const bildirimler = Object.fromEntries(['alim', 'satis', 'satis_iptal']
+      .filter((tip) => typeof a.bildirimler?.[tip] === 'boolean').map((tip) => [tip, a.bildirimler[tip]]));
+    return JSON.stringify({ mod: a.mod === 'deneme' ? 'deneme' : 'kapali', gln: gln(a.gln),
+      elden_gln: gln(a.elden_gln), adresler, bildirimler });
+  }
+  return deger;
+}
 
 function ayarlariYedekle() {
   const ayarlar = {};
-  for (const anahtar of YEDEKLENEN_AYARLAR) {
-    const deger = ayarOku(anahtar);
+  for (const anahtar of yedekAyarAnahtarlari()) {
+    const deger = tasinabilirAyar(anahtar, ayarOku(anahtar));
     if (deger != null) ayarlar[anahtar] = deger;
   }
   return ayarlar;
@@ -175,6 +221,7 @@ function geriYukle(tablolar, ayarlar) {
       }
     }
 
+    aktarimIzleriniTemizle();
     // Parti icermeyen eski yedeklerde stoklar acilis partisine donusturulur
     partileriEsitle();
     // Recete kontrol kurallari olmayan eski yedeklerde hazir kurallar yeniden eklenir
@@ -189,8 +236,9 @@ function geriYukle(tablolar, ayarlar) {
     }
     // Eski yedeklerde ayar bolumu yoktur; o zaman mevcut ayarlara dokunulmaz
     if (ayarlar && typeof ayarlar === 'object' && !Array.isArray(ayarlar)) {
-      for (const anahtar of YEDEKLENEN_AYARLAR) {
-        if (typeof ayarlar[anahtar] === 'string' && ayarlar[anahtar].length <= 20000) ayarYaz(anahtar, ayarlar[anahtar]);
+      for (const anahtar of yedekAyarAnahtarlari()) {
+        const deger = tasinabilirAyar(anahtar, ayarlar[anahtar], true);
+        if (deger != null) ayarYaz(anahtar, deger);
       }
     }
     db.prepare("DELETE FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor'").run();
@@ -279,13 +327,93 @@ function yedekTestiKaydet(dosya) {
   return sonuc;
 }
 
+function yedekTablosu(tablo, kesim) {
+  if (tablo === 'veri_aktarim_kayitlari') {
+    return db.prepare(
+      "SELECT k.* FROM veri_aktarim_kayitlari k JOIN veri_aktarimlari a ON a.id = k.aktarim_id " +
+      "WHERE a.durum NOT IN ('geri_alindi', 'kismi_geri_alindi') AND " + aktarimGuncelMiSql('a.zaman')
+    ).iterate(kesim);
+  }
+  return db.prepare('SELECT * FROM ' + tablo).iterate();
+}
+
 function yedekVerisi() {
   const tablolar = {};
-  for (const tablo of TABLO_SIRASI) tablolar[tablo] = db.prepare(`SELECT * FROM ${tablo}`).all();
+  const kesim = yerelGun(-90);
+  for (const tablo of TABLO_SIRASI) tablolar[tablo] = [...yedekTablosu(tablo, kesim)];
   const belgeler = require('./belgeDosyalari');
   const belge_dosyalari = belgeler.yedegeDahilMi() ? belgeler.yedekle(tablolar.belgeler) : undefined;
   const totp_kasasi = require('./totpYedek').yedekTotpAyir(tablolar);
   return { yedek_surumu: 2, olusturma_tarihi: new Date().toISOString(), tablolar, ayarlar: ayarlariYedekle(), belge_dosyalari, totp_kasasi };
+}
+
+function yedekDisaAktar(_baglanti, { yol, sifre }) {
+  const metin = JSON.stringify(yedekVerisi());
+  const veri = sifre ? require('./bulutYedek').sifrele(metin, sifre) : metin;
+  fs.writeFileSync(yol, veri, { mode: 0o600, flag: 'wx' });
+}
+
+function* yedekMetniParcalari(kaynakBaglanti) {
+  const belgeler = require('./belgeDosyalari');
+  const belgeKayitlari = belgeler.yedegeDahilMi() ? [...db.prepare('SELECT * FROM belgeler').iterate()] : null;
+  // Dosyalari ilk beklemeden once, asil baglantinin belge dizininden oku.
+  const belgeDosyalari = belgeKayitlari
+    ? dbContext.run(kaynakBaglanti, () => belgeler.yedekle(belgeKayitlari))
+    : undefined;
+  let totp;
+  const kesim = yerelGun(-90);
+  for (const tablo of TABLO_SIRASI) {
+    let parca = `"${tablo}":[`;
+    const satirlar = tablo === 'belgeler' && belgeKayitlari ? belgeKayitlari : yedekTablosu(tablo, kesim);
+    if (tablo === 'kullanicilar') {
+      const kullanicilar = [...satirlar];
+      totp = require('./totpYedek').yedekTotpAyir({ kullanicilar });
+      yield parca + JSON.stringify(kullanicilar).slice(1);
+      continue;
+    }
+    let ayirac = '';
+    for (const satir of satirlar) {
+      parca += ayirac + JSON.stringify(satir);
+      ayirac = ',';
+    }
+    yield parca + ']';
+  }
+  const ek = {
+    ayarlar: ayarlariYedekle(),
+    belge_dosyalari: belgeDosyalari,
+    totp_kasasi: totp
+  };
+  return {
+    bas: `{"yedek_surumu":2,"olusturma_tarihi":${JSON.stringify(new Date().toISOString())},"tablolar":{`,
+    son: '},' + JSON.stringify(ek).slice(1)
+  };
+}
+
+async function gunlukYedekMetni() {
+  const kaynakBaglanti = dbContext.getStore();
+  const dosya = db.prepare('PRAGMA database_list').all().find((x) => x.name === 'main')?.file;
+  const okuyucu = dosya ? new DatabaseSync(dosya, { readOnly: true }) : null;
+  const oku = async () => {
+    const parcalar = yedekMetniParcalari(kaynakBaglanti);
+    let tablolar = '';
+    let p = parcalar.next();
+    while (!p.done) {
+      if (tablolar) tablolar += ',';
+      tablolar += p.value;
+      // Bellek ici baglantida araya baska bir yazma girmesin.
+      if (okuyucu) await sonrakiTur();
+      p = parcalar.next();
+    }
+    return p.value.bas + tablolar + p.value.son;
+  };
+  if (!okuyucu) return oku();
+  try {
+    // WAL okuma islemi surerken diger baglanti yazabilir; yedek tek goruntu okur.
+    okuyucu.exec('PRAGMA busy_timeout = 5000; BEGIN');
+    return await dbContext.run(okuyucu, oku);
+  } finally {
+    okuyucu.close();
+  }
 }
 
 function yedekDizini() {
@@ -293,7 +421,13 @@ function yedekDizini() {
 }
 
 function saklanacakSayi() {
-  return Math.max(1, Number(process.env.ECZANEM_YEDEK_SAKLA) || 14);
+  const deger = (process.env.ECZANEM_YEDEK_SAKLA || '').trim();
+  const { AYARLAR } = require('./ayarDenetimi');
+  return AYARLAR.ECZANEM_YEDEK_SAKLA.denet(deger) ? Number(deger) : 14;
+}
+
+function otomatikYedekAyari() {
+  return { aktif: process.env.ECZANEM_OTOMATIK_YEDEK !== '0', klasor: yedekDizini(), sakla: saklanacakSayi() };
 }
 
 function otomatikYedekleriListele() {
@@ -316,13 +450,36 @@ function yedekDosyaYolu(dosya) {
   return fs.existsSync(yol) ? yol : null;
 }
 
-// Son otomatik yedekten 24 saat gectiyse (veya zorla) yeni yedek alir, eskileri siler
-function otomatikYedekAl({ zorla = false } = {}) {
+function yedekGerekliMi() {
   // Bozuk ya da ileri tarihli kayit (bilgisayar saati bir sure ileri kalmissa) yedeklemeyi durdurmasin
   const kayitliSon = Number(ayarOku('son_otomatik_yedek') || 0);
   const son = Number.isFinite(kayitliSon) && kayitliSon > 0 && kayitliSon <= Date.now() ? kayitliSon : 0;
-  if (!zorla && Date.now() - son < GUN_MS) return { alindi: false, sebep: 'son 24 saat icinde alinmis' };
+  return Date.now() - son >= GUN_MS;
+}
 
+const alinamadi = () => ({ alindi: false, sebep: 'son 24 saat icinde alinmis' });
+
+// Elle ve geri yukleme oncesi alinan yedek mevcut eszamanli yolu kullanir.
+function otomatikYedekAl({ zorla = false } = {}) {
+  if (!zorla && !yedekGerekliMi()) return alinamadi();
+  return otomatikYedegiYaz(JSON.stringify(yedekVerisi()));
+}
+
+let gunlukYedekSuruyor = false;
+async function gunlukYedekAl() {
+  if (gunlukYedekSuruyor) return { alindi: false, sebep: 'yedekleme suruyor' };
+  if (!yedekGerekliMi()) return alinamadi();
+  gunlukYedekSuruyor = true;
+  try {
+    const metin = await gunlukYedekMetni();
+    // Bu sirada elle yedek alindiysa ayni gun ikinci dosyayi yazma.
+    return yedekGerekliMi() ? otomatikYedegiYaz(metin) : alinamadi();
+  } finally {
+    gunlukYedekSuruyor = false;
+  }
+}
+
+function otomatikYedegiYaz(metin) {
   const dizin = yedekDizini();
   // Yedekte hasta ve kullanici verisi var: klasor ve dosyalar yalnizca sunucu kullanicisina acik
   fs.mkdirSync(dizin, { recursive: true, mode: 0o700 });
@@ -341,7 +498,6 @@ function otomatikYedekAl({ zorla = false } = {}) {
     dosya = ad + '-' + String(sayi).padStart(3, '0') + uzanti;
   }
   const gecici = path.join(dizin, dosya + '.' + randomUUID() + '.tmp');
-  const metin = JSON.stringify(yedekVerisi());
   const veri = sifre ? require('./bulutYedek').sifrele(metin, sifre) : metin;
   try {
     fs.writeFileSync(gecici, veri, { mode: 0o600, flag: 'wx' });
@@ -366,9 +522,10 @@ function otomatikYedekAl({ zorla = false } = {}) {
 // Sunucu acikken saatte bir kontrol eder; gunde bir yedek alinir
 function otomatikYedeklemeyiBaslat() {
   if (process.env.ECZANEM_OTOMATIK_YEDEK === '0') return null;
-  const kontrol = () => {
+  const kontrol = async () => {
     try {
-      const r = otomatikYedekAl();
+      aktarimIzleriniTemizle();
+      const r = await gunlukYedekAl();
       if (r.alindi) {
         console.log(`Otomatik yedek alindi: ${r.dosya}`);
         if (ayarOku('son_yedek_hatasi')) ayarYaz('son_yedek_hatasi', '');
@@ -385,4 +542,4 @@ function otomatikYedeklemeyiBaslat() {
   return zamanlayici;
 }
 
-module.exports = { YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, otomatikYedekAl, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };
+module.exports = { YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, yedekDisaAktar, otomatikYedekAl, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };

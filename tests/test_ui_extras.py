@@ -95,6 +95,20 @@ def test_geometry_validation_rejects_broken_tiny_and_offscreen_windows():
         assert not ui_extras.valid_geometry(bad), bad
     assert not ui_extras.valid_geometry("1200x800+5000+10", 1920, 1080), "çıkarılmış ikinci ekran"
     assert ui_extras.valid_geometry("1200x800+100+10", 1920, 1080)
+    assert not ui_extras.valid_geometry("1200x800+20+20", 856, 1646), "dar ekranda geniş kayıt"
+    assert not ui_extras.valid_geometry("800x1700+20+20", 856, 1646), "ekrandan yüksek kayıt"
+    assert ui_extras.valid_geometry("856x950+0+232", 856, 1646)
+
+
+def test_minimum_geometry_size_clamps_to_known_screen_and_keeps_defaults_when_unknown():
+    assert ui_extras.minimum_geometry_size(856, 1646) == (856, ui_extras.MIN_HEIGHT)
+    assert ui_extras.minimum_geometry_size(1366, 768) == (ui_extras.MIN_WIDTH, ui_extras.MIN_HEIGHT)
+    assert ui_extras.minimum_geometry_size(1920, 1080) == (ui_extras.MIN_WIDTH, ui_extras.MIN_HEIGHT)
+    assert ui_extras.minimum_geometry_size(3840, 2160) == (ui_extras.MIN_WIDTH, ui_extras.MIN_HEIGHT)
+    assert ui_extras.minimum_geometry_size(700, 500) == (700, 500)
+    assert ui_extras.minimum_geometry_size(0, 0) == (ui_extras.MIN_WIDTH, ui_extras.MIN_HEIGHT)
+    assert ui_extras.minimum_geometry_size(-100, 0) == (ui_extras.MIN_WIDTH, ui_extras.MIN_HEIGHT)
+    assert ui_extras.minimum_geometry_size(None, None) == (ui_extras.MIN_WIDTH, ui_extras.MIN_HEIGHT)
 
 
 def test_ui_settings_survive_garbage_and_round_trip(veri_klasoru):
@@ -113,11 +127,29 @@ def test_ui_settings_survive_garbage_and_round_trip(veri_klasoru):
 
 def test_initial_geometry_fits_small_and_large_screens():
     for screen in ((1366, 768), (1920, 1080), (3840, 2160)):
-        width, rest = ui_extras.initial_geometry(*screen).split("x")
+        geom = ui_extras.initial_geometry(*screen)
+        width, rest = geom.split("x")
         height = rest.split("+")[0]
         assert ui_extras.MIN_WIDTH <= int(width) <= screen[0]
         assert ui_extras.MIN_HEIGHT <= int(height) <= screen[1]
-        assert ui_extras.valid_geometry(ui_extras.initial_geometry(*screen), *screen)
+        assert ui_extras.valid_geometry(geom, *screen)
+
+    portrait = (856, 1646)
+    geom = ui_extras.initial_geometry(*portrait)
+    width, rest = geom.split("x")
+    height = rest.split("+")[0]
+    min_w, min_h = ui_extras.minimum_geometry_size(*portrait)
+    assert (min_w, min_h) == (856, ui_extras.MIN_HEIGHT)
+    assert min_w <= int(width) <= portrait[0]
+    assert min_h <= int(height) <= portrait[1]
+    assert ui_extras.valid_geometry(geom, *portrait)
+
+    compact_geom = ui_extras.initial_geometry(720, 540)
+    compact_w, compact_rest = compact_geom.split("x")
+    compact_h = compact_rest.split("+")[0]
+    assert int(compact_w) <= 720
+    assert int(compact_h) <= 540
+    assert ui_extras.valid_geometry(compact_geom, 720, 540)
 
 
 def test_draft_is_saved_loaded_and_cleared(veri_klasoru):

@@ -135,10 +135,12 @@ def translate_instruction(text: str, target_lang: str = "en") -> str:
     okunamayan doz yazılmaz. Sözcükler Türkçe harf kuralıyla ve tam sözcük olarak aranır
     ("DOKTOR" içindeki "tok" ya da "İLAÇ" içindeki "aç" tokluk/açlık sayılmaz; "İÇİLECEK" tanınır).
     """
-    if not text or target_lang == "tr":
+    if not text:
         return text
 
-    target_lang = str(target_lang).lower()
+    target_lang = str(target_lang or "en").strip().lower()
+    if target_lang == "tr":
+        return text
     if target_lang not in ("en", "ar", "de", "ru"):
         target_lang = "en"
 
@@ -155,9 +157,9 @@ def translate_instruction(text: str, target_lang: str = "en") -> str:
     if times:
         translated_parts.append(" + ".join(times))
 
-    # 3. Açlık / Tokluk ("aç karnına", "tok karnına"; tek başına sözcük olarak)
-    tok = _has_word(folded, "tok")
-    ac = _has_word(folded, "aç")
+    # 3. Açlık / Tokluk ("aç karnına", "tok karnına", "açken", "tokken", "yemekten önce/sonra")
+    tok = _has_word(folded, "tok") or _has_word(folded, "tokken") or "yemekten sonra" in folded
+    ac = _has_word(folded, "aç") or _has_word(folded, "açken") or "yemekten once" in folded
     if _has_word(folded, "fark etmez") or (tok and ac):
         translated_parts.append(TRANSLATIONS["fark etmez"][target_lang])
     elif tok:

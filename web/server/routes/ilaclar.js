@@ -1,7 +1,9 @@
 const { yerelGun, gecerliGun } = require('../zaman');
 const express = require('express');
-const { db } = require('../db');
+const { db, ayarOku } = require('../db');
 const { katalogSayfasi } = require('../katalog');
+const { tutarliSayfa, sayfaBilgisi, aramaMetni } = require('../sayfalama');
+const { sqlTurkceKucuk } = require('../aramaMetni');
 const { sendCsv } = require('../export');
 const { requireRole } = require('../auth');
 const { URUN_TIPLERI, RECETE_TURLERI, URUN_SINIRLARI } = require('../sabitler');
@@ -9,7 +11,7 @@ const { partiGiris, partiCikis, partiMiktariniKontrolEt, FEFO_SIRASI } = require
 const { karekodCoz } = require('../karekod');
 const { seriDurumu } = require('../its');
 const { maddeleriAyir } = require('../etkilesim');
-const { satirlariCoz, SABLON } = require('../csvIceAktar');
+const { satirlariCoz, SABLON, urunEsleyiciOlustur } = require('../csvIceAktar');
 const { urunAnalizi } = require('../stokAnaliz');
 
 // "Amoksisilin + Klavulanik asit" -> "amoksisilin, klavulanik asit"
@@ -75,6 +77,7 @@ function ilacWithStok(subeId) {
 
 router.get('/', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
+  if (req.query.sayfali === '1') return res.json(katalogYaniti(req, subeId));
   if (['q', 'limit', 'offset', 'sirala', 'filtre', 'hizli'].some(alan => req.query[alan] !== undefined)) {
     const sonuc = katalogSayfasi(subeId, req.query, req.user.rol, req.query.limit !== undefined);
     if (sonuc.toplam !== null) res.set('X-Toplam', String(sonuc.toplam));
@@ -90,8 +93,52 @@ router.get('/', (req, res) => {
   res.json(rows);
 });
 
-router.get('/ara', (req, res) => {
-  res.json(katalogSayfasi(resolveSubeId(req, req.query.sube_id), req.query, req.user.rol));
+function katalogKimligi(subeId) {
+  const { sira } = subeId
+    ? db.prepare('SELECT MAX(sira) AS sira FROM katalog_degisiklikleri WHERE sube_id IS NULL OR sube_id = ?').get(subeId)
+    : db.prepare('SELECT MAX(sira) AS sira FROM katalog_degisiklikleri').get();
+  return [ayarOku('katalog_seri'), sira, subeId];
+}
+
+function katalogYaniti(req, subeId) {
+  const sayfa = tutarliSayfa(req.query, () => {
+    const alanlar = ['q', 'sirala', 'filtre', 'urun_tipi', 'hizli', 'id', 'idler', 'barkod', 'degisen_gun'];
+    const kimlik = [katalogKimligi(subeId), alanlar.map((alan) => req.query[alan])];
+    if (req.query.filtre === 'skt' || req.query.sirala === 'skt') {
+      const kaynak = 'SELECT id, ilac_id, skt FROM ilac_partileri WHERE miktar > 0';
+      const partiler = subeId
+        ? db.prepare(kaynak + ' AND sube_id = ? ORDER BY id').all(subeId)
+        : db.prepare(kaynak + ' ORDER BY id').all();
+      kimlik.push(yerelGun(), partiler);
+    }
+    return kimlik;
+  });
+  return { ...katalogSayfasi(subeId, { ...req.query, ...sayfa }, req.user.rol), ...sayfaBilgisi(sayfa) };
+}
+
+router.get('/ara', (req, res) => res.json(katalogYaniti(req, resolveSubeId(req, req.query.sube_id))));
+
+function katalogOzeti(sube, sktOrnek = false) {
+  const stok = sube
+    ? 'SELECT stok FROM ilac_stok WHERE ilac_id = i.id AND sube_id = ?'
+    : 'SELECT SUM(stok) FROM ilac_stok WHERE ilac_id = i.id';
+  const { toplam, kritik_stok } = db.prepare(`
+    SELECT COUNT(*) AS toplam, COUNT(*) FILTER (
+      WHERE COALESCE((${stok}), 0) <= i.kritik_stok
+    ) AS kritik_stok FROM ilaclar i`
+  ).get(...(sube ? [sube] : []));
+  const { kaynak, params, bugun } = sktUyariSorgusu(sube);
+  const { n: skt_yaklasan } = db.prepare('SELECT COUNT(*) AS n ' + kaynak).get(...params);
+  const sonuc = { toplam, kritik_stok, skt_yaklasan };
+  if (sktOrnek) {
+    const row = db.prepare(SKT_UYARI_ALANLARI + kaynak + SKT_UYARI_SIRASI + ' LIMIT 1').get(...params);
+    sonuc.skt_ornek = row ? sktDurumu(row, bugun) : null;
+  }
+  return sonuc;
+}
+
+router.get('/ozet', (req, res) => {
+  res.json(katalogOzeti(resolveSubeId(req, req.query.sube_id), req.query.skt_ornek === '1'));
 });
 
 router.get('/filtreler', (req, res) => {
@@ -104,6 +151,7 @@ router.get('/filtreler', (req, res) => {
 });
 
 const GEBELIK_UYARILARI = ['dikkat', 'kontrendike'];
+const rafKonumuOku = (deger) => String(deger || '').trim().slice(0, 40) || null;
 // Hasta guvenligi ve raf alanlari: yalnizca istekte gelen alanlar guncellenir
 function ekAlanlariKaydet(id, govde) {
   const alanlar = [];
@@ -129,7 +177,7 @@ function ekAlanlariKaydet(id, govde) {
   }
   if ('raf_konumu' in govde) {
     alanlar.push('raf_konumu = ?');
-    degerler.push(String(govde.raf_konumu || '').trim().slice(0, 40) || null);
+    degerler.push(rafKonumuOku(govde.raf_konumu));
   }
   if (alanlar.length) db.prepare(`UPDATE ilaclar SET ${alanlar.join(', ')} WHERE id = ?`).run(...degerler, id);
   return null;
@@ -173,46 +221,74 @@ router.get('/:id/muadiller', (req, res) => {
   res.json(muadiller);
 });
 
+const SKT_UYARI_ALANLARI = `SELECT p.id AS parti_id, p.parti_no, p.skt, p.miktar AS stok, p.sube_id,
+  i.id, i.ad, i.kritik_stok `;
+const SKT_UYARI_SIRASI = ' ORDER BY p.skt, i.ad, p.id';
+
+function sktUyariSorgusu(subeId) {
+  const bugun = yerelGun();
+  const kaynak = `FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
+    WHERE p.miktar > 0 AND p.skt IS NOT NULL AND p.skt <= ?${subeId ? ' AND p.sube_id = ?' : ''}`;
+  return { kaynak, params: subeId ? [yerelGun(30), subeId] : [yerelGun(30)], bugun };
+}
+
+function sktDurumu(row, bugun) {
+  return { ...row, durum: row.skt < bugun ? 'sona_ermis' : 'yaklasiyor' };
+}
+
 router.get('/uyarilar', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const limitli = req.query.limit !== undefined;
-  const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
-  const offset = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
-  const bugun = yerelGun();
+  if (req.query.limit !== undefined) {
+    const { q, sirala } = req.query;
+    const { kaynak, params, bugun } = sktUyariSorgusu(subeId);
+    const aranan = aramaMetni(req.query);
+    const where = kaynak + (aranan ? ` AND (instr(i.arama_metni, ?) > 0 OR ${sqlTurkceKucuk('i.raf_konumu')} = ?)` : '');
+    if (aranan) params.push(aranan, aranan);
+    const siralar = { ad: `${sqlTurkceKucuk('i.ad')}`, ad_ters: `${sqlTurkceKucuk('i.ad')} DESC`, stok: 'p.miktar', stok_ters: 'p.miktar DESC' };
+    const order = typeof sirala === 'string' && Object.hasOwn(siralar, sirala)
+      ? ' ORDER BY ' + siralar[sirala] + ', p.skt, p.id'
+      : SKT_UYARI_SIRASI;
+    const sayfa = tutarliSayfa(req.query, () => [katalogKimligi(subeId), aranan, order,
+      db.prepare('SELECT p.id ' + where + order).all(...params).map((p) => p.id)], {
+      limit: Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 100)),
+      offset: Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number.parseInt(req.query.offset, 10) || 0))
+    });
+    const { limit, offset } = sayfa;
+    const kritik = katalogSayfasi(subeId, { limit, offset, q, sirala, filtre: 'kritik' }, req.user.rol);
+    const { n } = db.prepare('SELECT COUNT(*) AS n ' + where).get(...params);
+    const skt = db.prepare(SKT_UYARI_ALANLARI + where + order + ' LIMIT ? OFFSET ?')
+      .all(...params, limit, offset).map((r) => sktDurumu(r, bugun));
+    return res.json({ kritik_stok: kritik.satirlar, skt_yaklasan: skt, toplam: { kritik_stok: kritik.toplam, skt_yaklasan: n }, ...sayfaBilgisi(sayfa) });
+  }
 
-  const kritikStok = limitli
-    ? katalogSayfasi(subeId, { limit, offset, filtre: 'kritik' }, req.user.rol, false).satirlar
-    : ilacWithStok(subeId).filter((r) => r.stok <= r.kritik_stok);
+  const kritikStok = ilacWithStok(subeId).filter((r) => r.stok <= r.kritik_stok);
   for (const row of kritikStok) {
     delete row.arama_metni;
     if (req.user.rol === 'kasiyer') delete row.alis_fiyati;
   }
 
-  // SKT uyarilari parti bazindadir: elde stogu kalan her lot ayri degerlendirilir
-  const sinir = yerelGun(30);
-  let sql = `
-    SELECT p.id AS parti_id, p.parti_no, p.skt, p.miktar AS stok, p.sube_id,
-           i.id, i.ad, i.kritik_stok
-    FROM ilac_partileri p
-    JOIN ilaclar i ON i.id = p.ilac_id
-    WHERE p.miktar > 0 AND p.skt IS NOT NULL AND p.skt <= ?`;
-  const params = [sinir];
-  if (subeId) {
-    sql += ' AND p.sube_id = ?';
-    params.push(subeId);
+  res.json({ kritik_stok: kritikStok, skt_yaklasan: sktUyarilari(subeId, null) });
+});
+
+// Elde stoğu kalan her parti ayrı değerlendirilir.
+function sktUyarilari(subeId, limit, offset = 0, yalnizYaklasan = false) {
+  const { kaynak, params, bugun } = sktUyariSorgusu(subeId);
+  let sql = SKT_UYARI_ALANLARI + kaynak;
+  if (yalnizYaklasan) {
+    sql += ' AND p.skt >= ?';
+    params.push(bugun);
   }
-  sql += ' ORDER BY p.skt, i.ad, p.id';
-  if (limitli) {
+  sql += SKT_UYARI_SIRASI;
+  if (limit != null) {
     sql += ' LIMIT ? OFFSET ?';
     params.push(limit, offset);
   }
-  const sktYaklasan = db
+  return db
     .prepare(sql)
     .all(...params)
-    .map((r) => ({ ...r, durum: r.skt < bugun ? 'sona_ermis' : 'yaklasiyor' }));
+    .map((r) => sktDurumu(r, bugun));
 
-  res.json({ kritik_stok: kritikStok, skt_yaklasan: sktYaklasan });
-});
+}
 
 // CSV (Excel'den "CSV olarak kaydet") ile toplu urun ekleme/guncelleme.
 // Barkodu kayitli urun guncellenir (yalnizca dolu hucreler), digerleri eklenir.
@@ -239,8 +315,9 @@ router.post('/ice-aktar', requireRole('admin', 'eczaci'), (req, res) => {
   if (cozum.hata) return res.status(400).json({ error: cozum.hata });
   if (cozum.satirlar.length > 5000) return res.status(400).json({ error: 'Tek seferde en fazla 5000 satır' });
 
-  const barkodla = db.prepare('SELECT * FROM ilaclar WHERE barkod = ?');
+  const esleyici = urunEsleyiciOlustur(db);
   const gorulenBarkod = new Set();
+  const gorulenId = new Set();
   const plan = cozum.satirlar.map((s) => {
     const a = s.alanlar;
     const hatalar = [...s.hatalar];
@@ -248,18 +325,33 @@ router.post('/ice-aktar', requireRole('admin', 'eczaci'), (req, res) => {
       if (gorulenBarkod.has(a.barkod)) hatalar.push('aynı barkod dosyada birden fazla');
       gorulenBarkod.add(a.barkod);
     }
-    const mevcut = a.barkod ? barkodla.get(a.barkod) : null;
+    const es = esleyici.mevcutUrunBul(a.barkod, a.ad);
+    if (es.belirsiz) hatalar.push(`barkod "${a.barkod}" birden fazla mevcut ürünle eşleşiyor`);
+    const mevcut = es.mevcut;
+    if (mevcut) {
+      if (gorulenId.has(mevcut.id)) hatalar.push('aynı ürün dosyada birden fazla');
+      gorulenId.add(mevcut.id);
+    }
     if (!mevcut) {
       if (!a.ad) hatalar.push('yeni ürün için ad zorunlu');
       if (a.satis_fiyati == null) hatalar.push('yeni ürün için satış fiyatı zorunlu');
     }
-    const degisen = mevcut ? ICE_AKTAR_ALANLARI.filter((f) => a[f] !== undefined && a[f] !== mevcut[f]) : [];
+    // Mevcut barkod korunur (bastaki sifir dusmus barkodla eslesince uzerine yazilmaz);
+    // adla eslesmede mevcut urun adinin yazimi da korunur.
+    const degisen = mevcut
+      ? ICE_AKTAR_ALANLARI.filter((f) => {
+          if (a[f] === undefined) return false;
+          if (f === 'barkod' && mevcut.barkod) return false;
+          if (f === 'ad' && es.kaynak === 'ad') return false;
+          return a[f] !== mevcut[f];
+        })
+      : [];
     return {
       satir: s.satir,
       islem: hatalar.length ? 'hata' : mevcut ? (degisen.length ? 'guncelle' : 'ayni') : 'yeni',
       ilac_id: mevcut ? mevcut.id : null,
-      ad: a.ad || (mevcut && mevcut.ad) || '',
-      barkod: a.barkod || null,
+      ad: (es.kaynak === 'ad' && mevcut ? mevcut.ad : a.ad) || (mevcut && mevcut.ad) || '',
+      barkod: (mevcut && mevcut.barkod) || a.barkod || null,
       degisen,
       hatalar,
       alanlar: a,
@@ -604,7 +696,7 @@ router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
   }
 });
 
-router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
+function ilacGuncelle(req, res, onizle) {
   const existing = db.prepare('SELECT * FROM ilaclar WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'İlaç bulunamadı' });
 
@@ -635,7 +727,11 @@ router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
     etken_madde: gelen('etken_madde') ? etkenMaddeNormallestir(govde.etken_madde) : existing.etken_madde
   };
 
-  db.exec('BEGIN IMMEDIATE');
+  if (onizle) {
+    return onizle(existing, { ...yeni, raf_konumu: gelen('raf_konumu') ? rafKonumuOku(govde.raf_konumu) : existing.raf_konumu });
+  }
+  const kendiIslemi = !db.isTransaction;
+  if (kendiIslemi) db.exec('BEGIN IMMEDIATE');
   try {
     db.prepare(
       `UPDATE ilaclar SET ad=?, barkod=?, kategori=?, uretici=?, receteli=?, kritik_stok=?, alis_fiyati=?, satis_fiyati=?, skt=?, urun_tipi=?,
@@ -666,21 +762,23 @@ router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
     }
     const ekHata = ekAlanlariKaydet(existing.id, govde);
     if (ekHata) {
-      db.exec('ROLLBACK');
+      if (kendiIslemi) db.exec('ROLLBACK');
       return res.status(400).json({ error: ekHata });
     }
-    db.exec('COMMIT');
+    if (kendiIslemi) db.exec('COMMIT');
 
     const updated = katalogSayfasi(req.user.sube_id, { id: existing.id, limit: 1 }, req.user.rol, false).satirlar[0];
     res.json(updated);
   } catch (err) {
-    db.exec('ROLLBACK');
+    if (kendiIslemi && db.isTransaction) db.exec('ROLLBACK');
     if (String(err.message).includes('UNIQUE')) {
       return res.status(409).json({ error: 'Bu barkod zaten kayıtlı' });
     }
     res.status(500).json({ error: 'İlaç güncellenemedi' });
   }
-});
+}
+
+router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => ilacGuncelle(req, res));
 
 router.delete('/:id', requireRole('admin'), (req, res) => {
   const existing = db.prepare('SELECT id FROM ilaclar WHERE id = ?').get(req.params.id);
@@ -772,3 +870,6 @@ router.get('/:id/hareketler', (req, res) => {
 });
 
 module.exports = router;
+module.exports.katalogOzeti = katalogOzeti;
+module.exports.sktUyarilari = sktUyarilari;
+module.exports.ilacGuncelle = ilacGuncelle;

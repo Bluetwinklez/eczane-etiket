@@ -17,6 +17,7 @@ istisna fırlatıp programı çökertmez, yalnızca boş sonuç döner.
 
 from dataclasses import asdict, dataclass
 from typing import Optional
+from urllib.parse import urlsplit
 
 from .data import Drug
 from .jsonutil import read_json, write_json
@@ -59,8 +60,21 @@ def load_api_config() -> ApiConfig:
     return ApiConfig(**alanlar)
 
 
-def save_api_config(config: ApiConfig) -> None:
-    write_json(API_CONFIG_FILE, config.to_dict())
+def save_api_config(config: ApiConfig, *, devre_disi: bool = False) -> None:
+    if devre_disi:
+        write_json(API_CONFIG_FILE, ApiConfig().to_dict())
+        return
+    adres = config.base_url.strip()
+    try:
+        url = urlsplit(adres)
+        gecerli = url.scheme in ("http", "https") and url.hostname and not any(c.isspace() for c in adres)
+        port = url.port
+        gecerli = gecerli and (port is None or port > 0)
+    except ValueError:
+        gecerli = False
+    if not gecerli:
+        raise ValueError("http:// veya https:// ile başlayan geçerli bir ilaç API adresi girin.")
+    write_json(API_CONFIG_FILE, {**config.to_dict(), "base_url": adres})
 
 
 def _pick_field(record: dict, keys: list) -> Optional[str]:

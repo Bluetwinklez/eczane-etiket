@@ -2,6 +2,35 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Yapay zekâ asistanı": "AI assistant",
+    "Yeni konuşma": "New conversation",
+    "Konuşma mesajları": "Conversation messages",
+    "Mesajınız": "Your message",
+    "Gönder": "Send",
+    "Komut paletini aç (Ctrl+K)": "Open command palette (Ctrl+K)",
+    "Bağlantı kontrol ediliyor…": "Checking connection…",
+    "Asistan yazıyor…": "Assistant is typing…",
+    "Yapay zekâ bağlantısı kurulmamış. Yönetici, Ayarlar'dan Claude anahtarını girebilir.": "The AI connection is unavailable. An administrator can enter the Claude key in Settings.",
+    'Yerel mod: Stok, satış özeti ve izinli işlemler dış yapay zekâya bağlanmadan kullanılabilir.': 'Local mode: stock, sales summaries and permitted actions are available without an external AI connection.',
+    'Dış yapay zekâ kotası doldu. Sorunuzu yerel modda yeniden gönderebilirsiniz.': 'The external AI quota has been reached. You can resend your question in local mode.',
+    "Yanıt alınamadı. Biraz sonra tekrar deneyin.": "Could not get a reply. Try again shortly.",
+    "Sayfayı aç": "Open page",
+    "Aşağıdaki değişiklikleri uygulamak istiyorum. Onaylarsanız yapacağım.": "I can make the changes below. I’ll proceed once you approve.",
+    "İşlem onayı": "Approve changes",
+    "Onayla": "Approve",
+    "Hepsini onayla": "Approve all",
+    "Bunu çıkar": "Remove this change",
+    "Kalan süre": "Time remaining",
+    "Yapıldı": "Done",
+    "Vazgeçildi": "Canceled",
+    "Süresi doldu": "Expired",
+    "İşlem kapandı": "Closed",
+    "İşlemin sonucu alınamadı.": "Could not get the result.",
+    "Kayıt değişti, yeniden deneyin.": "The record changed. Please try again.",
+    "Siz": "You",
+    "Asistan": "Assistant",
+    "Canlı depo faturası bağlantısı henüz desteklenmiyor.": "Live supplier invoice connections are not supported yet.",
+    "işlem tamamlandı, sayfaya dönünce sonucu görürsünüz": "task finished; open the page to see the result",
     "Yerel yedek şifrelemesi açık": "Local backup encryption is enabled",
     "Yerel yedek şifrelemesi kapalı. Sunucuda ECZAM_YEDEK_SIFRESI tanımlayın.": "Local backup encryption is disabled. Set ECZAM_YEDEK_SIFRESI on the server.",
     "Yerel yedek şifrelemesi açıksa .eczam, kapalıysa JSON dosyası indirilir.": "Download an .eczam file if local backup encryption is enabled, or a JSON file otherwise.",
@@ -462,6 +491,13 @@ const WebDil = (() => {
     "Not kopyalandı; mesaja yapıştırabilirsiniz": "The note was copied. You can paste it into a message.",
     "Nöbetçi Takvimi": "On-duty pharmacy calendar",
     "Ortalama": "Average",
+    "Yavaş istekler": "Slow requests",
+    "Olay döngüsünün en uzun gecikmesi (son 5 dakika)": "Longest event loop delay (last 5 minutes)",
+    "API adresi": "Endpoint",
+    "Kaç kez": "Count",
+    "En uzun": "Longest",
+    "200 ms'den uzun süren istek olmadı": "No requests took longer than 200 ms",
+    "Sıfırla": "Reset",
     "Ortalama Sepet": "Average basket value",
     "Ödeme": "Payment",
     "Ödeme Tipi": "Payment type",
@@ -597,6 +633,57 @@ const WebDil = (() => {
     "Tablet rengi 2": "Tablet color 2",
     "Tam kasada aç (SGK, karma ödeme…)": "Open full POS (SGK, split payment…)",
     "Tamam": "OK",
+    "Onay": "Confirmation",
+    "Bilgi": "Information",
+    "Bilgi girişi": "Input",
+    "Yanıt": "Response",
+    "Silmek istediğinize emin misiniz?": "Are you sure you want to delete this?",
+    "Bu gider kaydı silinsin mi?": "Delete this expense?",
+    "Bu kural silinsin mi?": "Delete this rule?",
+    "Hastanın telefon numarası (WhatsApp):": "Patient's phone number (WhatsApp):",
+    "Duyuru silinsin mi?": "Delete this announcement?",
+    "Mesaj gruptaki tüm onaylı müşterilere gönderilecek. Emin misiniz?": "The message will be sent to all customers in the group who have opted in. Are you sure?",
+    "{adet} parti {tedarikci} için iade edilecek ve stoktan düşülecek. Onaylıyor musunuz?": "{adet} batches will be returned to {tedarikci} and deducted from stock. Continue?",
+    "Emanet mahsup edilerek kapatılsın mı? (stoğa dokunulmaz)": "Close this consignment by offsetting it? Stock will stay the same.",
+    "Emanet ürün iadesiyle kapatılsın mı? (stok güncellenir)": "Close this consignment by returning the product? Stock will be updated.",
+    "{atanan} ürüne kategori atanacak ({atanamayan} ürün atanamadı, ilaç kartından elle seçebilirsiniz).\n\nÖrnekler:\n{ornek}\n\nDevam edilsin mi?": "Categories will be assigned to {atanan} products ({atanamayan} could not be categorized and can be assigned manually on the product card).\n\nExamples:\n{ornek}\n\nContinue?",
+    "Satış fiyatı (TL):": "Sale price (TRY):",
+    "Bu partiden kaç adet çıkış yapılsın? (en fazla {azami})": "How many units should be removed from this batch? (Maximum {azami})",
+    "Fiyatlar güncellenecek. Emin misiniz?": "Prices will be updated. Are you sure?",
+    "Hasta istek bağlantısı": "Patient request link",
+    "{adet} kalem imha edilecek ve stoktan düşülecek. Emin misiniz?": "{adet} items will be discarded and deducted from stock. Are you sure?",
+    "Bu kasa hareketi silinsin mi?": "Delete this cash transaction?",
+    "Masaüstüne aktarmak için seçili etiket satırlarını kopyalayın.": "Copy the selected label rows to transfer them to the desktop app.",
+    "Bu reçete kontrol kaydı silinsin mi?": "Delete this prescription check?",
+    "Bu kayıt silinsin mi?": "Delete this record?",
+    "Bu bağlantıyı yalnızca kendi masaüstü programınızdaki Tampermonkey Kodu alanına yapıştırın.": "Paste this link only into the Tampermonkey Code field in your own desktop app.",
+    "Yerel ön kontrol. Tanı, rapor ve kullanım koşullarını reçeteyle karşılaştırın. Seçili satırlar kasaya aktarılsın mı?": "Local preliminary check. Compare the diagnosis, report and conditions of use with the prescription. Send the selected rows to checkout?",
+    "SUT veri yükleme: ": "SUT data loading: ",
+    "bilinmiyor": "unknown",
+    "SUT kontrol edilemedi": "SUT check unavailable",
+    "yükleme tarihi bilinmiyor": "upload date unknown",
+    "kontrol edilemedi": "could not be checked",
+    "eşleşme bulunamadı": "no match found",
+    "EK-4/A ({tarih}) ödeme listesi: ": "EK-4/A ({tarih}) reimbursement list: ",
+    "EK-4/D ({tarih}) muafiyet grupları: ": "EK-4/D ({tarih}) exemption groups: ",
+    "aktif kayıt": "active entry",
+    "aktif kayıt bulunamadı": "no active entry found",
+    "tanı eşleşmesi doğrulanmadı": "diagnosis match unverified",
+    "EK-4/E antibiyotik": "EK-4/E antibiotics",
+    "EK-4/F rapor": "EK-4/F report",
+    "{urun}: okutulan kutunun SKT'si {tarih}.": "{urun}: the scanned box expires on {tarih}.",
+    "Parti {no}, ": "Batch {no}, ",
+    "Stokta SKT'si daha yakın parti var: {parti}SKT {tarih} ({adet} kutu).": "A batch in stock expires sooner: {parti}expiry date {tarih} ({adet} boxes).",
+    "Yine de bu kutuyu satmak istiyor musunuz?": "Do you still want to sell this box?",
+    "Sepette CİDDİ etkileşim, alerji, gebelik veya yaş uyarısı var. Eczacı değerlendirmesini yaptıysanız satışa devam etmek istiyor musunuz?": "The basket has a SERIOUS interaction, allergy, pregnancy or age warning. If the pharmacist has assessed it, do you want to proceed with the sale?",
+    "Bekleyen sepet için kısa not (örn. müşteri adı):": "Short note for the held basket (e.g. customer name):",
+    "Mevcut sepet silinecek. Devam edilsin mi? (Önce bekletmek için Vazgeç deyin)": "The current basket will be cleared. Continue? (Choose Cancel to put it on hold first.)",
+    "Bekleyen sepet silinsin mi?": "Delete the held basket?",
+    "{sayilan} ürün sayıldı, {fark} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek (sayımdan sonraki satış ve girişler hesaba katılır). Onaylıyor musunuz?": "{sayilan} products were counted, with discrepancies for {fark}. Stock will be adjusted to the counted quantities, accounting for sales and receipts since the count. Continue?",
+    "Sayım iptal edilsin mi? Stoklara dokunulmaz.": "Cancel the count? Stock will stay the same.",
+    "{firma} için e-posta adresi:": "Email address for {firma}:",
+    "Transfer iptal edilsin mi? Ürünler gönderen şubenin stoğuna geri döner.": "Cancel the transfer? The products will be returned to the sending branch's stock.",
+    "Eşleştirme profili adı": "Mapping profile name",
     "Tarih": "Date",
     "Tedarikçi": "Supplier",
     "Tedarikçi Bazında Alım": "Purchases by supplier",
@@ -662,7 +749,8 @@ const WebDil = (() => {
 
   let dil = 'tr';
   try {
-    if (localStorage.getItem(ANAHTAR) === 'en') dil = 'en';
+    const kayit = localStorage.getItem(ANAHTAR);
+    if (kayit === 'en' || (kayit !== 'tr' && localStorage.getItem('eczanem:dil') === 'en')) dil = 'en';
   } catch {
     // Saklama kapaliysa varsayilan dil kullanilir.
   }
@@ -674,8 +762,9 @@ const WebDil = (() => {
   const gun = new Intl.DateTimeFormat(yerel, { dateStyle: 'medium', timeZone: 'UTC' });
   const gunSaat = new Intl.DateTimeFormat(yerel, { dateStyle: 'medium', timeStyle: 'short' });
 
-  function t(metin) {
-    return dil === 'en' && Object.hasOwn(EN, metin) ? EN[metin] : metin;
+  function t(metin, degerler) {
+    const ceviri = dil === 'en' && Object.hasOwn(EN, metin) ? EN[metin] : metin;
+    return degerler ? ceviri.replace(/\{(\w+)\}/g, (eslesme, ad) => Object.hasOwn(degerler, ad) ? degerler[ad] : eslesme) : ceviri;
   }
 
   function ayarla(yeniDil) {

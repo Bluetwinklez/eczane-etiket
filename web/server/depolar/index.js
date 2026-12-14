@@ -1,5 +1,6 @@
 const { ayarOku, ayarYaz } = require('../db');
 const { sifrele, yedegiAc } = require('../bulutYedek');
+const { AYARLAR } = require('../ayarDenetimi');
 const eposta = require('./eposta');
 const csv = require('./csv');
 
@@ -25,7 +26,9 @@ function ayarla(id, { tur, kimlik = {} }, fabrikalar = {}) {
   const anaSifre = process.env.ECZAM_DEPO_AYAR_ANAHTARI;
   let sifreli = null;
   if (Object.keys(kimlik).length) {
-    if (!anaSifre || anaSifre.length < 32) throw new DepoHatasi('Sunucuda depo ayarı şifreleme anahtarı yapılandırılmalı.');
+    if (!AYARLAR.ECZAM_DEPO_AYAR_ANAHTARI.denet((anaSifre || '').trim())) {
+      throw new DepoHatasi('Sunucuda depo ayarı şifreleme anahtarı yapılandırılmalı.');
+    }
     sifreli = sifrele(JSON.stringify(kimlik), anaSifre).toString('base64');
   }
   ayarYaz(anahtar(id), JSON.stringify({ tur, sifreli }));

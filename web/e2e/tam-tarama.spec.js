@@ -55,7 +55,8 @@ for (const rol of ['admin', 'eczaci', 'kasiyer']) {
       await page.evaluate((k) => { location.hash = '#' + k; }, anahtar);
       await expect(page.locator('#page-title')).toHaveText(await page.evaluate((k) => TITLES[k] || '', anahtar));
       await page.waitForLoadState('networkidle');
-      await page.waitForTimeout(150);
+      await expect.poll(() => page.locator('#content').evaluate((icerik) => icerik.innerHTML.length),
+        { message: `${anahtar}: sayfa içeriği yüklenmeli` }).toBeGreaterThanOrEqual(80);
       const durum = await page.evaluate(() => {
         const icerik = document.getElementById('content');
         return {

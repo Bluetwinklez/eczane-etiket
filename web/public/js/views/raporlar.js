@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   const RAPORLAR = {
     satis: {
@@ -273,26 +274,25 @@
     }
   };
 
-  function filtreleriOku() {
+  function filtreleriOku(container) {
     return {
-      periyot: document.getElementById('rapor-periyot')?.value,
-      baslangic: document.getElementById('rapor-baslangic')?.value,
-      bitis: document.getElementById('rapor-bitis')?.value,
-      tarih: document.getElementById('rapor-envanter-tarih')?.value,
-      yontem: document.getElementById('rapor-envanter-yontem')?.value
+      periyot: container.querySelector('#rapor-periyot')?.value,
+      baslangic: container.querySelector('#rapor-baslangic')?.value,
+      bitis: container.querySelector('#rapor-bitis')?.value,
+      tarih: container.querySelector('#rapor-envanter-tarih')?.value,
+      yontem: container.querySelector('#rapor-envanter-yontem')?.value
     };
   }
 
-  function queryOlustur(extra) {
-    const f = filtreleriOku();
+  function queryOlustur(container) {
+    const f = filtreleriOku(container);
     const params = new URLSearchParams();
     if (f.periyot) params.set('periyot', f.periyot);
     if (f.baslangic) params.set('baslangic', f.baslangic);
     if (f.bitis) params.set('bitis', f.bitis);
     if (f.tarih) params.set('tarih', f.tarih);
     if (f.yontem) params.set('yontem', f.yontem);
-    if (extra) Object.entries(extra).forEach(([k, v]) => params.set(k, v));
-    return params.toString();
+    return params;
   }
 
   function hucre(kolon, deger) {
@@ -302,14 +302,25 @@
     return UI.esc(tarihAlani && WebDil.dil === 'en' ? UI.tarih(deger) : deger ?? '-');
   }
 
-  async function raporGoster(tip) {
+  async function raporGoster(container, tip, sayfa, guncelMi = () => true) {
     const tanim = RAPORLAR[tip];
-    const rows = await Api.get(`/api/raporlar/${tip}?${queryOlustur()}`);
-    const tbody = document.getElementById('rapor-tbody');
-    document.getElementById('rapor-thead').innerHTML =
+    const sorgu = sayfa?.filtreler || queryOlustur(container);
+    const param = new URLSearchParams(sorgu);
+    if (sayfa) {
+      param.set('limit', '100');
+      param.set('offset', sayfa.offset);
+      param.set('surum', sayfa.surum);
+      param.set('q', sayfa.q);
+      param.set('sirala', sayfa.sira);
+    }
+    const veri = await Api.get(`/api/raporlar/${tip}?${param}`);
+    const tbody = container.querySelector('#rapor-tbody');
+    if (!guncelMi() || !tbody?.isConnected) return null;
+    const rows = sayfa ? veri.satirlar : veri;
+    container.querySelector('#rapor-thead').innerHTML =
       '<tr>' + tanim.kolonlar.map((k) => `<th${k.tl ? ' class="num"' : ''}>${k.baslik}</th>`).join('') + '</tr>';
 
-    tbody.innerHTML = rows.length
+    const html = rows.length
       ? rows
           .map(
             (r) =>
@@ -321,14 +332,21 @@
           )
           .join('')
       : `<tr><td colspan="${tanim.kolonlar.length}" class="empty-state">${WebDil.t("Kayıt bulunamadı")}</td></tr>`;
+    const offset = veri.yenilendi ? 0 : sayfa?.offset;
+    if (!offset) tbody.innerHTML = html;
+    else if (rows.length) tbody.insertAdjacentHTML('beforeend', html);
+    const cikti = new URLSearchParams(sorgu);
 
-    document.getElementById('rapor-csv').href = `/api/raporlar/${tip}?${queryOlustur({ format: 'csv' })}`;
-    document.getElementById('rapor-pdf').href = `/api/raporlar/${tip}?${queryOlustur({ format: 'pdf' })}`;
+    cikti.set('format', 'csv');
+    container.querySelector('#rapor-csv').href = `/api/raporlar/${tip}?${cikti}`;
+    cikti.set('format', 'pdf');
+    container.querySelector('#rapor-pdf').href = `/api/raporlar/${tip}?${cikti}`;
+    return sayfa ? { offset: offset + rows.length, surum: veri.surum, toplam: veri.toplam, devam: Boolean(rows.length) } : null;
   }
 
-  function filtreAlanlariCiz(tip) {
+  function filtreAlanlariCiz(container, tip) {
     const tanim = RAPORLAR[tip];
-    const alan = document.getElementById('rapor-filtreler');
+    const alan = container.querySelector('#rapor-filtreler');
     let html = '';
     if (tanim.periyot) {
       html += `
@@ -374,22 +392,76 @@
             <a id="rapor-csv" class="dugme secondary" download>${WebDil.t("CSV İndir")}</a>
             <a id="rapor-pdf" class="dugme secondary" download>${WebDil.t("PDF İndir")}</a>
           </div>
+          <div id="abc-filtreler" hidden>
+            <div class="toolbar">
+              <input id="abc-ara" type="search" placeholder="Ürün ya da barkod ara" aria-label="ABC raporunda ara">
+              <select id="abc-sirala" aria-label="ABC raporu sıralaması">
+                <option value="">Ciroya göre</option><option value="ad">Ad (A–Z)</option>
+                <option value="ad_ters">Ad (Z–A)</option><option value="adet">Adede göre</option>
+              </select>
+            </div>
+          </div>
           <table>
             <thead id="rapor-thead"></thead>
             <tbody id="rapor-tbody"></tbody>
           </table>
+          <div id="abc-sayfa" hidden><div class="toolbar">
+            <span id="abc-toplam" role="status"></span>
+            <button id="abc-devam" class="secondary" type="button" disabled>Daha fazla göster</button>
+          </div></div>
         </div>
       `;
 
-      const tipSelect = document.getElementById('rapor-tip');
-      filtreAlanlariCiz(tipSelect.value);
-      await raporGoster(tipSelect.value);
+      const tipSelect = container.querySelector('#rapor-tip');
+      const ara = container.querySelector('#abc-ara');
+      const sirala = container.querySelector('#abc-sirala');
+      const daha = container.querySelector('#abc-devam');
+      let offset = 0;
+      let surum = '';
+      let filtreler;
+      let istek = 0;
+      let zaman;
+      const goster = async (devam = false) => {
+        clearTimeout(zaman);
+        const no = ++istek;
+        const tip = tipSelect.value;
+        const abc = tip === 'abc';
+        const oncekiDurum = daha.disabled;
+        daha.disabled = true;
+        if (!devam) filtreler = queryOlustur(container);
+        const sayfa = abc ? { offset: devam ? offset : 0, surum: devam ? surum : '', q: ara.value, sira: sirala.value, filtreler } : null;
+        try {
+          const sonuc = await SayfaIsleri.izle(container, () => raporGoster(container, tip, sayfa, () => no === istek));
+          if (!sonuc || no !== istek) return;
+          offset = sonuc.offset;
+          surum = sonuc.surum;
+          daha.disabled = !sonuc.devam || offset >= sonuc.toplam;
+          container.querySelector('#abc-toplam').textContent = `${offset} / ${sonuc.toplam}`;
+        } catch (err) {
+          if (no === istek) {
+            if (devam) daha.disabled = oncekiDurum;
+            UI.toast(err.message, 'error');
+          }
+        }
+      };
+      filtreAlanlariCiz(container, tipSelect.value);
+      await raporGoster(container, tipSelect.value);
 
-      tipSelect.addEventListener('change', async () => {
-        filtreAlanlariCiz(tipSelect.value);
-        await raporGoster(tipSelect.value);
+      tipSelect.addEventListener('change', () => {
+        filtreAlanlariCiz(container, tipSelect.value);
+        container.querySelector('#abc-filtreler').hidden = tipSelect.value !== 'abc';
+        container.querySelector('#abc-sayfa').hidden = tipSelect.value !== 'abc';
+        goster();
       });
-      document.getElementById('rapor-goruntule').addEventListener('click', () => raporGoster(tipSelect.value));
+      container.querySelector('#rapor-goruntule').addEventListener('click', () => goster());
+      ara.addEventListener('input', () => {
+        istek++;
+        daha.disabled = true;
+        clearTimeout(zaman);
+        zaman = setTimeout(goster, 250);
+      });
+      sirala.addEventListener('change', () => goster());
+      daha.addEventListener('click', () => goster(true));
     }
   };
 

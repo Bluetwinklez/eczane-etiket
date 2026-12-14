@@ -59,4 +59,12 @@ test('depoya iade: miadı yaklaşan partiler depoya göre gruplanır, iade stokt
   const cari = (await admin.get(`/api/tedarikciler/${ted.id}/cari`)).data;
   const liste = Array.isArray(cari) ? cari : cari.hareketler;
   assert.ok(liste.some((h) => h.odeme_sekli === 'iade' && h.tutar === 160), 'tedarikçi carisinde iade');
+
+  // Bozuk/dizi govdeler, gecersiz tedarikci_id ve metin olmayan aciklama 400 doner (500 ya da sessiz 201 olmaz)
+  assert.equal((await admin.post('/api/depo-iade', ['bozuk'])).status, 400);
+  assert.equal((await admin.post('/api/depo-iade', { tedarikci_id: { a: 1 }, kalemler: [{ parti_id: k.parti_id, adet: 1 }] })).status, 400);
+  assert.equal((await admin.post('/api/depo-iade', { tedarikci_id: 'abc', kalemler: [{ parti_id: k.parti_id, adet: 1 }] })).status, 400);
+  assert.equal((await admin.post('/api/depo-iade', { tedarikci_id: ted.id, aciklama: { a: 1 }, kalemler: [{ parti_id: k.parti_id, adet: 1 }] })).status, 400);
+  assert.equal((await admin.post('/api/depo-iade', { tedarikci_id: ted.id, kalemler: [[]] })).status, 400);
+  assert.equal((await admin.post('/api/depo-iade', { tedarikci_id: ted.id, kalemler: [{ parti_id: 'abc', adet: 1 }] })).status, 400);
 });

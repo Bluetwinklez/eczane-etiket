@@ -6,6 +6,13 @@ const { requireRole } = require('../auth');
 const yonetici = requireRole('admin', 'eczaci');
 const yuvarla = (n) => Math.round(n * 100) / 100;
 const TARIH = require('../zaman').GUN_DENETIMI;
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const istegeBagliMetin = (v, sinir = 200) => {
+  if (v === undefined || v === null || v === '') return { deger: null };
+  if (typeof v !== 'string') return { hata: true };
+  const temiz = v.trim();
+  return temiz.length <= sinir ? { deger: temiz || null } : { hata: true };
+};
 
 function vadeGunOku(deger, varsayilan) {
   if (deger === undefined) return varsayilan;
@@ -16,17 +23,18 @@ function vadeGunOku(deger, varsayilan) {
 
 const router = express.Router();
 
-router.get('/', (req, res) => {
-  const { q } = req.query;
+function tedarikcileriAra(q) {
   if (q) {
     const like = `%${q}%`;
-    return res.json(
-      db
+    return db
         .prepare('SELECT * FROM tedarikciler WHERE firma_adi LIKE ? OR yetkili LIKE ? ORDER BY firma_adi')
-        .all(like, like)
-    );
+        .all(like, like);
   }
-  res.json(db.prepare('SELECT * FROM tedarikciler ORDER BY firma_adi').all());
+  return db.prepare('SELECT * FROM tedarikciler ORDER BY firma_adi').all();
+}
+
+router.get('/', (req, res) => {
+  res.json(tedarikcileriAra(req.query.q));
 });
 
 // ---- Tedarikci cari hesabi: faturalar borc, odemeler alacak ----
@@ -93,6 +101,7 @@ router.get('/:id/cari', yonetici, (req, res) => {
 const { kilitliyseReddet } = require('../donemKilidi');
 const ODEME_SEKILLERI = ['havale', 'nakit', 'kredi_karti', 'cek', 'senet'];
 router.post('/:id/hareketler', yonetici, (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const t = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
   if (!t) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
   const { tip } = req.body;
@@ -106,11 +115,13 @@ router.post('/:id/hareketler', yonetici, (req, res) => {
       return res.status(400).json({ error: 'Belge no ya da açıklama geçersiz' });
     }
   }
+  if (req.body.belge_tarihi != null && typeof req.body.belge_tarihi !== 'string') return res.status(400).json({ error: 'Belge tarihi geçersiz' });
   const belgeTarihi = req.body.belge_tarihi || yerelGun();
   if (!TARIH.test(belgeTarihi)) return res.status(400).json({ error: 'Belge tarihi geçersiz' });
   if (kilitliyseReddet(res, belgeTarihi)) return;
   let vade = null;
   if (tip === 'fatura') {
+    if (req.body.vade_tarihi != null && typeof req.body.vade_tarihi !== 'string') return res.status(400).json({ error: 'Vade tarihi geçersiz' });
     vade = req.body.vade_tarihi || new Date(new Date(belgeTarihi + 'T00:00:00Z').getTime() + t.vade_gun * 86400000).toISOString().slice(0, 10);
     if (!TARIH.test(vade)) return res.status(400).json({ error: 'Vade tarihi geçersiz' });
   }
@@ -141,33 +152,50 @@ router.get('/:id', (req, res) => {
 });
 
 router.post('/', yonetici, (req, res) => {
-  const { firma_adi, yetkili, telefon, email } = req.body;
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const { firma_adi } = req.body;
   if (typeof firma_adi !== 'string' || !firma_adi.trim()) return res.status(400).json({ error: 'Firma adı zorunludur' });
+  const yetkili = istegeBagliMetin(req.body.yetkili, 200);
+  const telefon = istegeBagliMetin(req.body.telefon, 50);
+  const email = istegeBagliMetin(req.body.email, 200);
+  if (yetkili.hata || telefon.hata || email.hata) return res.status(400).json({ error: 'Tedarikçi iletişim bilgisi geçersiz' });
   const vadeGun = vadeGunOku(req.body.vade_gun, 30);
   if (Number.isNaN(vadeGun)) return res.status(400).json({ error: 'Vade günü 0-365 arasında olmalı' });
 
-  const vergiNo = req.body.vergi_no ? String(req.body.vergi_no).replace(/\D/g, '') : null;
+  const vergiHam = req.body.vergi_no;
+  if (vergiHam != null && vergiHam !== '' && typeof vergiHam !== 'string' && typeof vergiHam !== 'number') {
+    return res.status(400).json({ error: 'Vergi/TC kimlik no geçersiz' });
+  }
+  const vergiNo = vergiHam != null && vergiHam !== '' ? String(vergiHam).replace(/\D/g, '') : null;
   if (vergiNo && !/^\d{10,11}$/.test(vergiNo)) return res.status(400).json({ error: 'Vergi/TC kimlik no 10 veya 11 haneli olmalı' });
   const info = db
     .prepare('INSERT INTO tedarikciler (firma_adi, yetkili, telefon, email, vade_gun, vergi_no) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(firma_adi.trim(), yetkili || null, telefon || null, email || null, vadeGun, vergiNo);
+    .run(firma_adi.trim(), yetkili.deger, telefon.deger, email.deger, vadeGun, vergiNo);
   res.status(201).json(db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(info.lastInsertRowid));
 });
 
 router.put('/:id', yonetici, (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const existing = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
 
-  const { firma_adi, yetkili, telefon, email } = req.body;
+  const { firma_adi } = req.body;
   if (typeof firma_adi !== 'string' || !firma_adi.trim()) return res.status(400).json({ error: 'Firma adı zorunludur' });
+  const yetkili = istegeBagliMetin(req.body.yetkili, 200);
+  const telefon = istegeBagliMetin(req.body.telefon, 50);
+  const email = istegeBagliMetin(req.body.email, 200);
+  if (yetkili.hata || telefon.hata || email.hata) return res.status(400).json({ error: 'Tedarikçi iletişim bilgisi geçersiz' });
+  if (req.body.vergi_no != null && req.body.vergi_no !== '' && typeof req.body.vergi_no !== 'string' && typeof req.body.vergi_no !== 'number') {
+    return res.status(400).json({ error: 'Vergi/TC kimlik no geçersiz' });
+  }
   const vadeGun = vadeGunOku(req.body.vade_gun, existing.vade_gun);
   if (Number.isNaN(vadeGun)) return res.status(400).json({ error: 'Vade günü 0-365 arasında olmalı' });
 
   db.prepare('UPDATE tedarikciler SET firma_adi=?, yetkili=?, telefon=?, email=?, vade_gun=? WHERE id=?').run(
     firma_adi.trim(),
-    yetkili || null,
-    telefon || null,
-    email || null,
+    yetkili.deger,
+    telefon.deger,
+    email.deger,
     vadeGun,
     req.params.id
   );
@@ -187,3 +215,4 @@ router.delete('/:id', yonetici, (req, res) => {
 module.exports = router;
 module.exports.cariBakiye = cariBakiye;
 module.exports.acikFaturalar = acikFaturalar;
+module.exports.tedarikcileriAra = tedarikcileriAra;

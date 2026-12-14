@@ -1,5 +1,5 @@
+/* global SayfaIsleri */
 (function () {
-  let kaydetZamanlayicilari = {};
 
   const DURUM = {
     acik: '<span class="badge warn">Açık</span>',
@@ -23,6 +23,7 @@
   }
 
   async function sayimiAc(container, id) {
+    const kaydetZamanlayicilari = new Map();
     const s = await Api.get(`/api/sayimlar/${id}?limit=100`);
     const acik = s.durum === 'acik';
     container.innerHTML = `
@@ -166,7 +167,7 @@
       } catch (err) { UI.toast(err.message, 'error'); }
     }
     async function ozetiYenile() {
-      const { ozet } = await Api.get(`/api/sayimlar/${s.id}?limit=1`);
+      const { ozet } = await SayfaIsleri.istek(container, () => Api.get(`/api/sayimlar/${s.id}?limit=1`));
       if (!tbody.isConnected) return;
       s.ozet = ozet;
       ozetCiz();
@@ -181,22 +182,29 @@
       clearTimeout(aramaTimer);
       aramaTimer = setTimeout(() => yukle(0), 180);
     };
-    container.addEventListener('input', (e) => {
+    tbody.addEventListener('input', (e) => {
       if (!e.target.classList.contains('sayim-adet')) return;
       const ilacId = Number(e.target.dataset.ilac);
       const u = s.urunler.find((x) => x.id === ilacId);
       const deger = e.target.value === '' ? null : Number(e.target.value);
-      clearTimeout(kaydetZamanlayicilari[ilacId]);
-      kaydetZamanlayicilari[ilacId] = setTimeout(async () => {
-        try {
-          const r = await Api.put(`/api/sayimlar/${s.id}/kalemler`, { ilac_id: ilacId, sayilan: deger });
-          u.sayilan = r.sayilan;
-          if (tbody.isConnected) satiriGuncelle(u);
-          await ozetiYenile();
-        } catch (err) {
-          UI.toast(err.message, 'error');
-        }
-      }, 300);
+      kaydetZamanlayicilari.get(ilacId)?.();
+      SayfaIsleri.izle(container, async () => {
+        const kaydet = await new Promise((resolve) => {
+          const zaman = setTimeout(() => {
+            kaydetZamanlayicilari.delete(ilacId);
+            resolve(true);
+          }, 300);
+          kaydetZamanlayicilari.set(ilacId, () => {
+            clearTimeout(zaman);
+            resolve(false);
+          });
+        });
+        if (!kaydet) return false;
+        const r = await SayfaIsleri.istek(container, () => Api.put(`/api/sayimlar/${s.id}/kalemler`, { ilac_id: ilacId, sayilan: deger }));
+        u.sayilan = r.sayilan;
+        if (tbody.isConnected) satiriGuncelle(u);
+        await ozetiYenile();
+      }).catch((err) => UI.toast(err.message, 'error'));
     });
 
     document.getElementById('sayim-barkod').addEventListener('keydown', async (e) => {
@@ -239,7 +247,10 @@
 
     document.getElementById('sayim-tamamla').addEventListener('click', async () => {
       const { sayilan_urun, fazla, eksik } = s.ozet;
-      if (!window.confirm(`${sayilan_urun} ürün sayıldı, ${fazla + eksik} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek (sayımdan sonraki satış ve girişler hesaba katılır). Onaylıyor musunuz?`)) return;
+      const mesaj = WebDil.t('{sayilan} ürün sayıldı, {fark} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek (sayımdan sonraki satış ve girişler hesaba katılır). Onaylıyor musunuz?', {
+        sayilan: sayilan_urun, fark: fazla + eksik
+      });
+      if (!(await UI.onay(mesaj, { tehlikeli: true }))) return;
       try {
         await Api.post(`/api/sayimlar/${s.id}/tamamla`, {});
         UI.toast('Sayım tamamlandı, stoklar düzeltildi', 'success');
@@ -249,7 +260,7 @@
       }
     });
     document.getElementById('sayim-iptal').addEventListener('click', async () => {
-      if (!window.confirm('Sayım iptal edilsin mi? Stoklara dokunulmaz.')) return;
+      if (!(await UI.onay('Sayım iptal edilsin mi? Stoklara dokunulmaz.'))) return;
       await Api.post(`/api/sayimlar/${s.id}/iptal`, {});
       rotayiRenderEt();
     });

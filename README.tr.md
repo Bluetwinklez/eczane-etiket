@@ -509,6 +509,17 @@ Eczane İlaç Etiketi açık kaynaklı bir topluluk projesidir. Hata bildirimler
 
 ---
 
+## 🔏 Kod imzalama politikası (Code signing policy)
+
+Ücretsiz kod imzalama [SignPath.io](https://signpath.io) tarafından, sertifika [SignPath Foundation](https://signpath.org) tarafından sağlanır.
+
+Durum: SignPath Foundation başvurusu hazırlanıyor. Bugüne kadar yayımlanan sürümler **imzalı değildir**; çalıştırmadan önce [Sürümler sayfasındaki](https://github.com/Bluetwinklez/eczane-etiket/releases) SHA-256 özetiyle doğrulayın.
+
+- İmzalanacak dosyalar (onay gelirse): `Eczam-Kurulum.exe` ve `EczaneEtiket.exe`; GitHub Actions bu depodan derler. Paketteki Node.js ve Python başkalarının yazılımıdır ve bu projenin sertifikasıyla imzalanmaz.
+- Kod yazanlar ve inceleyenler: [@Bluetwinklez](https://github.com/Bluetwinklez)
+- Sürüm onaylayan: [@Bluetwinklez](https://github.com/Bluetwinklez)
+- Gizlilik: [docs/PRIVACY.md](docs/PRIVACY.md). Program, kullanıcı ya da kuran kişi açıkça istemedikçe başka bir ağdaki sisteme bilgi göndermez.
+
 ## 📄 Lisans
 
 Bu proje [MIT Lisansı](LICENSE) ile lisanslanmıştır. Tamamen ücretsizdir; dilediğiniz gibi kullanabilir, değiştirebilir ve eczanenizde çalıştırabilirsiniz.

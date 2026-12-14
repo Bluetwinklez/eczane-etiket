@@ -135,7 +135,7 @@
           f.elements.dogrulandi.checked = !!k.dogrulandi;
           el.querySelector('#cs-kural-kaydet').textContent = 'Değişikliği kaydet';
           f.elements.gerekce.focus();
-        } else if (confirm('Bu kural silinsin mi?')) {
+        } else if (await UI.confirmSil('Bu kural silinsin mi?')) {
           await Api.del(`/api/capraz-satis/kurallar/${b.dataset.csSil}`);
           await kurallarCiz(el, yazabilir);
         }

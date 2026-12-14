@@ -1,8 +1,10 @@
 /* exported BildirimMerkezi */
-// Ust bardaki zil: dikkat gerektiren isleri toplar, 60 sn'de bir ve sayfa degisince yenilenir
+// Üst bardaki zil, sekme görünürken dakikada bir yenilenir.
 const BildirimMerkezi = (function () {
   const SIMGE = { danger: '⛔', warn: '⚠️', ok: '✅', info: 'ℹ️' };
   let son = { toplam: 0, ogeler: [] };
+  let yukleniyor = false;
+  let bekleyenYenileme = null;
 
   function paneliCiz() {
     const panel = document.getElementById('zil-panel');
@@ -23,11 +25,22 @@ const BildirimMerkezi = (function () {
       }`;
   }
 
-  async function yenile() {
+  async function yenile(tur = 'zamanli') {
+    if (document.hidden) return;
+    if (yukleniyor) {
+      if (tur === 'taze' || (tur === 'gorunur' && !bekleyenYenileme)) bekleyenYenileme = tur;
+      return;
+    }
+    const taze = tur === 'taze' || bekleyenYenileme === 'taze';
+    bekleyenYenileme = null;
+    yukleniyor = true;
     try {
-      son = await Api.get('/api/bildirim-merkezi');
+      son = await Api.get(taze ? '/api/bildirim-merkezi?taze=1' : '/api/bildirim-merkezi');
     } catch {
       return;
+    } finally {
+      yukleniyor = false;
+      if (bekleyenYenileme) void yenile(bekleyenYenileme);
     }
     const rozet = document.getElementById('zil-sayi');
     const onemli = son.ogeler.filter((o) => o.seviye === 'danger' || o.seviye === 'warn').length;
@@ -46,7 +59,10 @@ const BildirimMerkezi = (function () {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       panel.hidden = !panel.hidden;
-      if (!panel.hidden) paneliCiz();
+      if (!panel.hidden) {
+        paneliCiz();
+        void yenile('taze');
+      }
     });
     panel.addEventListener('click', (e) => {
       if (e.target.closest('a')) panel.hidden = true;
@@ -59,10 +75,10 @@ const BildirimMerkezi = (function () {
     });
     window.addEventListener('hashchange', () => {
       panel.hidden = true;
-      setTimeout(yenile, 300);
     });
+    document.addEventListener('visibilitychange', () => yenile('gorunur'));
     yenile();
-    setInterval(yenile, 60000);
+    setInterval(yenile, 60_000);
   }
 
   return { baslat, yenile };

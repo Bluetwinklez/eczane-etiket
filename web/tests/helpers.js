@@ -21,8 +21,8 @@ async function sunucuBaslat() {
 function istemci(base) {
   let cookie = '';
 
-  async function istek(method, url, body) {
-    const headers = {};
+  async function istek(method, url, body, ekBasliklar) {
+    const headers = { ...ekBasliklar };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (cookie) headers.Cookie = cookie;
 
@@ -45,7 +45,8 @@ function istemci(base) {
 
   return {
     get: (url) => istek('GET', url),
-    post: (url, body = {}) => istek('POST', url, body),
+    post: (url, body = {}, headers) => istek('POST', url, body, headers),
+    onay: (url, body) => istek('POST', url, body, { Origin: base }),
     put: (url, body = {}) => istek('PUT', url, body),
     del: (url) => istek('DELETE', url),
     girisYap: (kullaniciAdi, sifre) => istek('POST', '/api/auth/login', { kullanici_adi: kullaniciAdi, sifre }),

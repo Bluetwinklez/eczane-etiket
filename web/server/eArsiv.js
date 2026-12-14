@@ -4,6 +4,7 @@
 const crypto = require('crypto');
 const { db, ayarOku, ayarYaz } = require('./db');
 const { yerelSimdi } = require('./zaman');
+const { tutarOku } = require('./girdi');
 
 const AYAR = 'e_arsiv';
 const VARSAYILAN = {
@@ -41,8 +42,15 @@ function ayarlariYaz(girdi) {
     if (girdi[k] !== undefined) a[k] = String(girdi[k] || '').trim().slice(0, 200);
   }
   if (girdi.seri !== undefined) a.seri = String(girdi.seri || '').trim().toUpperCase();
-  if (girdi.kdv && typeof girdi.kdv === 'object') {
-    for (const [tip, oran] of Object.entries(girdi.kdv)) if (tip in VARSAYILAN.kdv) a.kdv[tip] = Number(oran);
+  if (girdi.kdv !== undefined) {
+    if (!girdi.kdv || typeof girdi.kdv !== 'object' || Array.isArray(girdi.kdv)) {
+      const hata = new Error('KDV oranları ürün türüne göre girilmeli');
+      hata.kullanici = true;
+      throw hata;
+    }
+    for (const [tip, oran] of Object.entries(girdi.kdv)) {
+      if (Object.hasOwn(VARSAYILAN.kdv, tip)) a.kdv[tip] = tutarOku(oran);
+    }
   }
   const hata = ayarHatasi(a, { tamami: false });
   if (hata) {

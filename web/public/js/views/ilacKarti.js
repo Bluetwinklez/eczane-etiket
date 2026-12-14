@@ -385,7 +385,7 @@
         }
         const ekle = e.target.closest('[data-ekle]');
         if (ekle && yazma) {
-          const fiyat = prompt('Satış fiyatı (TL):');
+          const fiyat = await UI.sor('Satış fiyatı (TL):');
           if (fiyat === null) return;
           try {
             const r = await Api.post('/api/titck/urune-ekle', { barkod: ekle.dataset.ekle, satis_fiyati: Number(String(fiyat).replace(',', '.')) });

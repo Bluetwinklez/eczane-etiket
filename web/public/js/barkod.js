@@ -7,14 +7,26 @@
   // Ilk hane, sol yarim 6 hanenin L/G kodlanma desenini belirler
   const PARITE = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
 
-  function ean13KontrolHanesi(ilk12) {
+  function gs1KontrolHanesi(govde, uzunluk = govde.length) {
     let toplam = 0;
-    for (let i = 0; i < 12; i++) toplam += Number(ilk12[i]) * (i % 2 === 0 ? 1 : 3);
+    for (let i = 0; i < uzunluk; i++) {
+      const agirlik = (uzunluk - 1 - i) % 2 === 0 ? 3 : 1;
+      toplam += Number(govde[i]) * agirlik;
+    }
     return (10 - (toplam % 10)) % 10;
+  }
+
+  function ean13KontrolHanesi(ilk12) {
+    return gs1KontrolHanesi(ilk12, 12);
   }
 
   function ean13Gecerli(kod) {
     return /^\d{13}$/.test(kod) && ean13KontrolHanesi(kod.slice(0, 12)) === Number(kod[12]);
+  }
+
+  function gtinGecerli(kod) {
+    const s = String(kod || '');
+    return /^\d{13,14}$/.test(s) && gs1KontrolHanesi(s.slice(0, -1)) === Number(s[s.length - 1]);
   }
 
   // 95 modul: 101 + 6 sol hane + 01010 + 6 sag hane + 101
@@ -93,7 +105,7 @@
     return `<svg class="barkod-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${genislik} ${yukseklik}" preserveAspectRatio="none" data-tur="${b.tur}" role="img" aria-label="${b.tur} ${String(kod).replace(/"/g, '')}"><rect width="${genislik}" height="${yukseklik}" fill="#fff"/><g fill="#000">${cubuklar}</g></svg>`;
   }
 
-  const Barkod = { ean13Gecerli, ean13KontrolHanesi, ean13Moduller, code128Degerleri, code128Moduller, moduller, svg, C128 };
+  const Barkod = { gtinGecerli, ean13Gecerli, ean13KontrolHanesi, ean13Moduller, code128Degerleri, code128Moduller, moduller, svg, C128 };
   if (typeof module !== 'undefined' && module.exports) module.exports = Barkod;
   else kok.Barkod = Barkod;
 })(typeof window !== 'undefined' ? window : globalThis);

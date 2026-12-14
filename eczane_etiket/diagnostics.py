@@ -12,15 +12,15 @@ testlerini yapar ve detaylı sağlık raporu sunar.
 import os
 import platform
 import sys
+import tempfile
 from typing import Any, Dict, List, Optional
 
-from .label_pdf import get_system_printers
 from .paths import DRUGS_FILE, HISTORY_FILE, PROFILES_FILE, STOCK_FILE
 
 _FONTS_DIR = os.path.join(os.path.dirname(__file__), "fonts")
 
 
-def run_system_diagnostics() -> Dict[str, any]:
+def run_system_diagnostics() -> Dict[str, Any]:
     """Sistem bileşenlerini test eder ve durum raporu döner."""
     checks = []
 
@@ -63,19 +63,24 @@ def run_system_diagnostics() -> Dict[str, any]:
     storage_ok = True
     storage_err = ""
     for name, path in [("İlaçlar", DRUGS_FILE), ("Geçmiş", HISTORY_FILE), ("Profiller", PROFILES_FILE), ("Stok", STOCK_FILE)]:
+        test_file = None
         try:
-            parent = os.path.dirname(path)
+            parent = os.path.dirname(os.path.abspath(str(path)))
             if parent and not os.path.exists(parent):
                 os.makedirs(parent, exist_ok=True)
-            # Test yazma
-            test_file = os.path.join(parent, ".perm_test")
-            with open(test_file, "w") as f:
+            fd, test_file = tempfile.mkstemp(prefix=".perm_test_", dir=parent)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write("ok")
-            os.remove(test_file)
         except Exception as e:
             storage_ok = False
             storage_err = str(e)
             break
+        finally:
+            if test_file and os.path.exists(test_file):
+                try:
+                    os.remove(test_file)
+                except OSError:
+                    pass
 
     checks.append({
         "component": "Veri Depolama & İzinler",
@@ -100,6 +105,7 @@ def run_system_diagnostics() -> Dict[str, any]:
 
     # 6. Sistem Yazıcıları
     try:
+        from .label_pdf import get_system_printers
         printers = get_system_printers()
         checks.append({
             "component": "Yazıcı Servisi",
@@ -125,7 +131,7 @@ def generate_diagnostic_summary_text() -> str:
     return format_diagnostics_report()
 
 
-def format_diagnostics_report(res: Optional[Dict[str, any]] = None) -> str:
+def format_diagnostics_report(res: Optional[Dict[str, Any]] = None) -> str:
     """Metin formatında sistem sağlık ve tanı raporu üretir."""
     if res is None:
         res = run_system_diagnostics()

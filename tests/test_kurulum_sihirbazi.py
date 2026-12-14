@@ -65,7 +65,20 @@ def test_veriler_kurulumda_ve_kaldirmada_korunur():
 def test_kurulum_calisan_programi_once_kapatir():
     iss = _oku(ISS)
     hazirlik = iss[iss.index("function PrepareToInstall"):iss.index("function KlasorKopyala")]
-    assert "CalisanlariKapat(ExpandConstant('{app}'))" in hazirlik
+    kurulum = hazirlik.index("Kurulum := ExpandConstant('{app}');")
+    hata_cikisi = r"Result := '[^']+'(?:\s*\+\s*'[^']*')*;\s+Exit;\s+end;"
+    kapatma = re.search(
+        r"(?m)^ +if not CalisanlariKapat\(Kurulum\) then\s+begin\s+" + hata_cikisi,
+        hazirlik,
+    )
+    yedek = re.search(
+        r"(?m)^ +if VeritabaniDosyasiVar\(Veri \+ '\\eczane\.db'\) then\s+"
+        r"if not VeritabaniYedekle\('yedek', Veri \+ '\\eczane\.db', Veri \+ '\\yedekler'\) then\s+"
+        r"begin\s+EskiSunucuyuAc\(Kurulum\);\s+" + hata_cikisi,
+        hazirlik,
+    )
+    assert kapatma and yedek, "Kapatma veya yedek başarısızsa kurulum durmalı"
+    assert kurulum < kapatma.start() < yedek.start(), "Yedekten önce çalışan program kapatılmalı"
     assert "eczam-durdur.bat" in iss and "/F /IM EczaneEtiket.exe" in iss
     assert re.search(r"\[UninstallRun\].*eczam-durdur\.bat", iss, re.S)
 

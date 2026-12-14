@@ -1,28 +1,63 @@
 const express = require('express');
-const { YedekHatasi, yedekDogrula, geriYukle, yedekVerisi, otomatikYedekAl, otomatikYedekleriListele, yedekDosyaYolu } = require('../yedek');
+const { YedekHatasi, yedekDogrula, geriYukle, otomatikYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu } = require('../yedek');
+const agirIs = require('../agirIs');
+const { tutarOku } = require('../girdi');
 const B = require('../bulutYedek');
 const path = require('path');
 const fs = require('fs');
+const { mkdtemp, rm } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
 
 const router = express.Router();
 
 
 
-router.get('/export', (req, res) => {
+// Sunucu bir dışa aktarım sırasında kapanırsa geçici yedek dosyası diskte kalabilir; içinde eczane verisi
+// olduğu için açılışta eski geçici klasörler silinir.
+(async () => {
+  try {
+    const { readdir, stat } = require('node:fs/promises');
+    for (const ad of await readdir(tmpdir())) {
+      if (!ad.startsWith('eczam-yedek-export-')) continue;
+      // Yalnizca bir saatten eski klasorler: baska bir surecin o an suren disa aktarimi silinmesin
+      const yol = path.join(tmpdir(), ad);
+      const { mtimeMs } = await stat(yol);
+      if (Date.now() - mtimeMs > 60 * 60 * 1000) await rm(yol, { recursive: true, force: true });
+    }
+  } catch {
+    // Geçici klasör okunamıyorsa temizlik atlanır
+  }
+})();
+
+router.get('/export', async (req, res) => {
   const damga = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const sifre = process.env.ECZAM_YEDEK_SIFRESI;
   const dosya = `eczanem-yedek-${damga}${sifre ? '.eczam' : '.json'}`;
   res.set('Cache-Control', 'no-store');
-  res.attachment(dosya);
-  const veri = yedekVerisi();
-  if (sifre) return res.type('application/octet-stream').send(B.sifrele(JSON.stringify(veri), sifre));
-  res.json(veri);
+  const dizin = await mkdtemp(path.join(tmpdir(), 'eczam-yedek-export-'));
+  const yol = path.join(dizin, dosya);
+  try {
+    await agirIs.calistir('yedekExport', { yol, sifre });
+    if (res.destroyed) return;
+    res.attachment(dosya);
+    res.type(sifre ? 'application/octet-stream' : 'application/json; charset=utf-8');
+    await new Promise((resolve, reject) => {
+      res.sendFile(yol, { acceptRanges: false, cacheControl: false, lastModified: false }, (err) => {
+        if (err && !res.destroyed) reject(err);
+        else resolve();
+      });
+    });
+  } finally {
+    await rm(dizin, { recursive: true, force: true });
+  }
 });
 
 // Otomatik (zamanlanmis) yedekler: listeleme, hemen alma, indirme
 router.get('/otomatik', (req, res) => {
   res.json(otomatikYedekleriListele());
 });
+
+router.get('/otomatik/ayar', (req, res) => res.json(otomatikYedekAyari()));
 
 router.post('/otomatik/simdi', (req, res) => {
   res.status(201).json(otomatikYedekAl({ zorla: true }));
@@ -125,17 +160,19 @@ router.put('/bulut', (req, res) => {
     yeni.sifre = b.sifre;
   }
   if ('sakla' in b) {
-    const n = Number(b.sakla);
-    if (!Number.isInteger(n) || n < 1 || n > 365) return res.status(400).json({ error: 'Saklanacak yedek sayısı 1-365 olmalı' });
+    const n = tutarOku(b.sakla);
+    if (!Number.isInteger(n) || n < 1 || n > 3650) return res.status(400).json({ error: 'Saklanacak yedek sayısı 1-3650 olmalı' });
     yeni.sakla = n;
   }
-  if ('aktif' in b) yeni.aktif = Boolean(b.aktif);
-  const a = B.ayarlariYaz(yeni);
+  if ('aktif' in b) {
+    if (typeof b.aktif !== 'boolean') return res.status(400).json({ error: 'Bulut yedeği seçimi açık ya da kapalı olmalı' });
+    yeni.aktif = b.aktif;
+  }
+  const a = { ...B.ayarlar(), ...yeni };
   if (a.aktif && !a.klasor) {
-    B.ayarlariYaz({ aktif: false });
     return res.status(400).json({ error: 'Önce bulut klasörünü seçin' });
   }
-  res.json(B.disaAcik(a));
+  res.json(B.disaAcik(B.ayarlariYaz(yeni)));
 });
 
 module.exports = router;

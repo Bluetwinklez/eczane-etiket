@@ -31,6 +31,19 @@ def test_is_medula_prescription_text():
     assert medula_watcher.is_medula_prescription_text("kısa") is False
 
 
+@pytest.mark.parametrize("text", [
+    "Etiket tablası 60x40 mm\nTablet kılıfı raf 3",
+    "Ölçü bilgisi: 40 x 60 cm, kutu ölçüsü",
+    "Stok çizelgesi: 2x1 damlalık ayracı",
+])
+def test_etiket_olcusu_ve_ayri_satir_notu_recete_sayilmaz(text):
+    assert not medula_watcher.is_medula_prescription_text(text)
+
+
+def test_bitisik_mg_ile_yazilan_basliksiz_recete_satiri_taninir():
+    assert medula_watcher.is_medula_prescription_text("Deneme ilacı 500mg 3x1 tok")
+
+
 def test_bookmarklet_and_userscript_generators():
     bm = medula_watcher.get_bookmarklet_code(18888)
     assert "javascript:" in bm

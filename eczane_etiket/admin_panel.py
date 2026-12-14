@@ -1006,10 +1006,23 @@ def _build_api_tab(notebook):
     ttk.Entry(frame, textvariable=sheet_var, width=20).grid(row=3, column=1, sticky="w", pady=6, padx=(8, 0))
 
     def save():
-        drug_api.save_api_config(drug_api.ApiConfig(base_url=base_url_var.get().strip(), api_key=api_key_var.get().strip() or None, sheet=sheet_var.get().strip() or "active"))
+        try:
+            drug_api.save_api_config(drug_api.ApiConfig(base_url=base_url_var.get().strip(), api_key=api_key_var.get().strip() or None, sheet=sheet_var.get().strip() or "active"))
+        except ValueError as hata:
+            messagebox.showwarning("Geçersiz adres", str(hata), parent=frame)
+            return
         messagebox.showinfo("Kaydedildi", "İlaç veri kaynağı ayarları kaydedildi.")
 
     ttk.Button(frame, text="💾 Ayarları Kaydet", style="Primary.TButton", command=save).grid(row=4, column=0, columnspan=2, pady=(16, 0), sticky="w")
+
+    def disable():
+        drug_api.save_api_config(drug_api.ApiConfig(), devre_disi=True)
+        base_url_var.set("")
+        api_key_var.set("")
+        sheet_var.set("active")
+        messagebox.showinfo("Kaydedildi", "İlaç veri API'si devre dışı bırakıldı.", parent=frame)
+
+    ttk.Button(frame, text="API'yi Devre Dışı Bırak", command=disable).grid(row=5, column=0, columnspan=2, pady=(6, 0), sticky="w")
     frame.columnconfigure(1, weight=1)
 
 

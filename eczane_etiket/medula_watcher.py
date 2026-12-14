@@ -12,8 +12,11 @@ otomatik olarak etiket programına aktarmasını sağlar:
    1-tık yer imi (bookmarklet) ve eklenti köprüsü sunar.
 """
 
+import ctypes
 import os
 import secrets
+import sys
+from ctypes import wintypes
 from urllib.parse import urlsplit
 from pathlib import Path
 from .paths import ensure_data_dir
@@ -41,11 +44,28 @@ MEDULA_PATTERNS = [
     re.compile(r"doktor\s*ad[ıi]", re.IGNORECASE),
 ]
 
-_DOSAGE_LINE_RE = re.compile(r"\b\d+\s*[xX\*]\s*\d+\b")
+_DOSAGE_LINE_RE = re.compile(r"\b\d+\s*[x*]\s*\d+\b(?!\s*(?:mm|cm|m|px)\b)")
+_MEDICATION_WORD_RE = re.compile(
+    r"\b(?:tablet|tb|surup|kapsul|gunde|damla|merhem|krem|flakon|kutu|poset|sase|mg)\b"
+    r"|\b\d+(?:[.,]\d+)?mg\b"
+)
 
 # Bir Medula reçete ekranının metni birkaç bin karakterdir. Panoya kopyalanan çok büyük metin
 # (Excel sayfası, günlük dosyası) reçete sayılmaz ve her pano yoklamasında baştan taranmaz.
 MAX_CLIPBOARD_CHARS = 200_000
+
+
+def clipboard_sequence_number() -> Optional[int]:
+    """Pano içeriğini okumadan Windows sıra numarasını döndürür."""
+    if sys.platform != "win32":
+        return None
+
+    try:
+        get_sequence_number = ctypes.windll.user32.GetClipboardSequenceNumber
+        get_sequence_number.restype = wintypes.DWORD
+        return get_sequence_number() or None
+    except (AttributeError, OSError):
+        return None
 
 
 def is_medula_prescription_text(text: str) -> bool:
@@ -55,7 +75,8 @@ def is_medula_prescription_text(text: str) -> bool:
 
     # Medula başlıkları BÜYÜK harflidir; .lower() "İ"yi "i" + birleşen nokta yapar ve "KİMLİK", "İLAÇ"
     # hiç eşleşmezdi. tr_fold Türkçe harfleri sadeleştirir ("kimlik", "ilac"); satırlar korunur.
-    t_lower = "\n".join(tr_fold(line) for line in text.splitlines())
+    lines = [tr_fold(line) for line in text.splitlines()]
+    t_lower = "\n".join(lines)
 
     # 1. Doğrudan Medula anahtar kelime eşleşmesi
     matches = sum(1 for p in MEDULA_PATTERNS if p.search(t_lower))
@@ -63,20 +84,7 @@ def is_medula_prescription_text(text: str) -> bool:
         return True
 
     # 2. İlaç + doz kalıpları içeren çoklu satır reçete (örn: "PAROL ... 3x1")
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    dose_lines = sum(1 for line in lines if _DOSAGE_LINE_RE.search(line))
-
-    if matches >= 1 and dose_lines >= 1:
-        return True
-
-    pharma_words = (
-        "tablet", "tb", "şurup", "surup", "kapsül", "kapsul", "mg", "günde",
-        "gunde", "damla", "merhem", "krem", "flakon", "kutu", "poset", "saşe", "sase"
-    )
-    if dose_lines >= 1 and any(w in t_lower for w in pharma_words):
-        return True
-
-    return False
+    return any(_DOSAGE_LINE_RE.search(line) and (matches or _MEDICATION_WORD_RE.search(line)) for line in lines)
 
 
 MEDULA_ORIGINS = ("https://medeczane.sgk.gov.tr", "https://medula.sgk.gov.tr")
@@ -204,12 +212,15 @@ class _MedulaHTTPHandler(http.server.BaseHTTPRequestHandler):
             return self.send_error(413)
         post_data = self.rfile.read(content_length).decode("utf-8", errors="ignore")
 
-        # Gelen veri JSON ise içindeki metni veya ham metni al
+        # Gelen veri JSON ise içindeki text/body alanını al; boş gönderilmişse ham JSON'a düşme
         raw_text = post_data
         try:
             parsed_json = json.loads(post_data)
             if isinstance(parsed_json, dict):
-                raw_text = parsed_json.get("text") or parsed_json.get("body") or post_data
+                if "text" in parsed_json:
+                    raw_text = parsed_json["text"]
+                elif "body" in parsed_json:
+                    raw_text = parsed_json["body"]
         except Exception:
             pass
 

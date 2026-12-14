@@ -92,3 +92,36 @@ test('taranan fatura stoga alinir, fiyat degisimi onerilir, depo karsilastirmasi
     await s.kapat();
   }
 });
+
+test('XML fatura satırının parti ve SKT bilgisi düzenleme sonrası mal kabule taşınır', async (t) => {
+  const s = await sunucuBaslat();
+  t.after(() => s.kapat());
+  const e = await girisliIstemci(s.base, 'eczaci');
+  const xml = fs.readFileSync(path.join(__dirname, 'ornekler', 'e-fatura-ornek.xml'));
+  const yanit = await fetch(s.base + '/api/faturalar/xml', {
+    method: 'POST', headers: { Cookie: e.cerez(), 'Content-Type': 'application/xml' }, body: xml
+  });
+  assert.equal(yanit.status, 201);
+  const { id } = await yanit.json();
+  const fatura = (await e.get(`/api/faturalar/${id}`)).data;
+  const [parol] = fatura.kalemler;
+  assert.deepEqual([parol.parti_no, parol.skt], ['L2610A', '2028-06-30']);
+  const ilkOnizleme = await e.get(`/api/faturalar/${id}/mal-kabul-onizleme`);
+  assert.equal(ilkOnizleme.status, 200);
+  assert.deepEqual([ilkOnizleme.data.satirlar[0].parti_no, ilkOnizleme.data.satirlar[0].skt], ['L2610A', '2028-06-30']);
+
+  assert.equal((await e.put(`/api/faturalar/${id}`, { kalemler: fatura.kalemler.map((kalem) => ({ ...kalem, parti_no: undefined, skt: undefined })) })).status, 200);
+  const { data: onizleme } = await e.get(`/api/faturalar/${id}/mal-kabul-onizleme`);
+  const satir = onizleme.satirlar.find((kalem) => kalem.ilac_id === parol.ilac_id);
+  assert.deepEqual([satir.parti_no, satir.skt], ['L2610A', '2028-06-30']);
+  const malKabul = await e.post('/api/mal-kabul', { fatura_id: id, kalemler: [{
+    ilac_id: satir.ilac_id, adet: satir.adet, mf: satir.mf, alis_fiyati: satir.birim_fiyat_kdv_dahil,
+    parti_no: satir.parti_no, skt: satir.skt
+  }] });
+  assert.equal(malKabul.status, 201, JSON.stringify(malKabul.data));
+  const { db } = require('../server/db');
+  const stok = db.prepare('SELECT parti_no, skt FROM mal_kabul_kalemleri WHERE mal_kabul_id = ?').get(malKabul.data.id);
+  assert.deepEqual([stok.parti_no, stok.skt], ['L2610A', '2028-06-30']);
+  const parti = db.prepare('SELECT miktar FROM ilac_partileri WHERE ilac_id = ? AND sube_id = 1 AND parti_no = ? AND skt = ?').get(satir.ilac_id, 'L2610A', '2028-06-30');
+  assert.equal(parti.miktar, satir.adet + satir.mf);
+});

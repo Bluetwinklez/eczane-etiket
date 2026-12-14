@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   let mevcutListe = [];
 
@@ -197,7 +198,7 @@
     modal.querySelectorAll('[data-parti-cikis]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const azami = Number(btn.dataset.miktar);
-        const girdi = window.prompt(`Bu partiden kaç adet çıkış yapılsın? (en fazla ${azami})`, String(azami));
+        const girdi = await UI.sor(WebDil.t('Bu partiden kaç adet çıkış yapılsın? (en fazla {azami})', { azami }), { varsayilan: String(azami) });
         if (girdi === null) return;
         const adet = Number(girdi);
         if (!Number.isInteger(adet) || adet <= 0 || adet > azami) {
@@ -284,9 +285,9 @@
     });
   }
 
-  async function topluFiyatModali(onUygulandi) {
+  async function topluFiyatModali(container, onUygulandi) {
     const kategoriler = await Api.get('/api/ilaclar/filtreler');
-    const modal = UI.openModal(`
+    const modal = SayfaIsleri.pencereAc(container, `
       <h3 class="modal-genis">Toplu Fiyat Güncelleme</h3>
       <form id="tf-form" class="form-grid">
         <div>
@@ -346,7 +347,7 @@
       }
     });
     uygulaBtn.addEventListener('click', async () => {
-      if (!window.confirm('Fiyatlar güncellenecek. Emin misiniz?')) return;
+      if (!(await UI.onay('Fiyatlar güncellenecek. Emin misiniz?', { tehlikeli: true }))) return;
       try {
         const r = await Api.post('/api/ilaclar/toplu-fiyat', govde(false));
         UI.toast(`${r.urun_sayisi} ürünün fiyatı güncellendi`, 'success');
@@ -406,17 +407,21 @@
               <option value="stok">Stok (azdan çoğa)</option><option value="stok_ters">Stok (çoktan aza)</option>
               <option value="fiyat">Fiyat (düşükten yükseğe)</option><option value="fiyat_ters">Fiyat (yüksekten düşüğe)</option>
             </select>
-            <button id="ilac-once" class="secondary" disabled>Önceki</button>
             <span id="ilac-sayfa" role="status"></span>
-            <button id="ilac-sonra" class="secondary" disabled>Sonraki</button>
+            <button id="ilac-sonra" class="secondary" disabled>Daha fazla göster</button>
           </div>
         </div>
       `;
 
-      let sayfa = 0;
       let istek = 0;
-      const yenile = async (q, yeniSayfa = 0) => {
+      let offset = 0;
+      let surum = '';
+      const daha = container.querySelector('#ilac-sonra');
+      const yenile = async (q, devam = false) => {
         const numara = ++istek;
+        const baslangic = devam ? offset : 0;
+        const oncekiDurum = daha.disabled;
+        daha.disabled = true;
         // Arama kutusuna karekod okutulursa icindeki barkodla ara
         if (q && UI.karekodaBenziyor(q)) {
           try {
@@ -425,41 +430,57 @@
             /* cozulemezse oldugu gibi ara */
           }
         }
-        const params = new URLSearchParams({ limit: '100', offset: String(yeniSayfa * 100), sirala: container.querySelector('#ilac-sirala').value });
+        if (numara !== istek || !daha.isConnected) return;
+        const params = new URLSearchParams({ limit: '100', offset: baslangic, surum: devam ? surum : '', sirala: container.querySelector('#ilac-sirala').value });
         if (q) params.set('q', q);
         const tip = document.getElementById('ilac-tip-filtre').value;
         if (tip) params.set('urun_tipi', tip);
-        const { satirlar, toplam } = await Api.get('/api/ilaclar/ara?' + params);
-        if (numara !== istek || !container.querySelector('#ilac-tbody')) return;
-        sayfa = yeniSayfa;
-        mevcutListe = satirlar;
-        container.querySelector('#ilac-once').disabled = sayfa === 0;
-        container.querySelector('#ilac-sonra').disabled = (sayfa + 1) * 100 >= toplam;
-        container.querySelector('#ilac-sayfa').textContent = toplam ? `${sayfa * 100 + 1}–${Math.min((sayfa + 1) * 100, toplam)} / ${toplam}` : '0 ürün';
+        let veri;
+        try {
+          veri = await Api.get('/api/ilaclar/ara?' + params);
+        } catch (err) {
+          if (numara === istek && devam) daha.disabled = oncekiDurum;
+          throw err;
+        }
+        if (numara !== istek || !daha.isConnected) return;
+        const { satirlar, toplam } = veri;
+        devam = devam && !veri.yenilendi;
+        surum = veri.surum;
+        offset = (devam ? baslangic : 0) + satirlar.length;
+        mevcutListe = devam ? mevcutListe.concat(satirlar) : satirlar;
+        daha.disabled = offset >= toplam || !satirlar.length;
+        container.querySelector('#ilac-sayfa').textContent = `${offset} / ${toplam}`;
         const tbody = document.getElementById('ilac-tbody');
-        tbody.innerHTML = mevcutListe.length
-          ? mevcutListe.map((i) => satirHtml(i, ctx)).join('')
+        const html = satirlar.length
+          ? satirlar.map((i) => satirHtml(i, ctx)).join('')
           : '<tr><td colspan="7" class="empty-state">Kayıt bulunamadı</td></tr>';
+        if (!devam) tbody.innerHTML = html;
+        else if (satirlar.length) tbody.insertAdjacentHTML('beforeend', html);
       };
 
-      const filtrele = (sayfa) => yenile(container.querySelector('#ilac-ara').value, sayfa).catch(err => UI.toast(err.message, 'error'));
-      container.querySelector('#ilac-sirala').onchange = () => filtrele(0);
-      container.querySelector('#ilac-once').onclick = () => filtrele(sayfa - 1);
-      container.querySelector('#ilac-sonra').onclick = () => filtrele(sayfa + 1);
-      let aramaTimer;
-      document.getElementById('ilac-tip-filtre').addEventListener('change', () => yenile(document.getElementById('ilac-ara').value));
-      document.getElementById('ilac-ara').addEventListener('input', () => {
+      const filtrele = (devam = false) => {
         clearTimeout(aramaTimer);
-        aramaTimer = setTimeout(() => filtrele(0), 250);
+        return yenile(container.querySelector('#ilac-ara').value, devam).catch(err => UI.toast(err.message, 'error'));
+      };
+      let aramaTimer;
+      container.querySelector('#ilac-sirala').onchange = () => filtrele();
+      daha.onclick = () => filtrele(true);
+      document.getElementById('ilac-tip-filtre').addEventListener('change', () => filtrele());
+      document.getElementById('ilac-ara').addEventListener('input', () => {
+        istek++;
+        daha.disabled = true;
+        clearTimeout(aramaTimer);
+        aramaTimer = setTimeout(filtrele, 250);
       });
 
       if (yazmaYetkisiVar(ctx)) {
         document.getElementById('ice-aktar-btn').addEventListener('click', () =>
           iceAktarModali(() => yenile(document.getElementById('ilac-ara').value))
         );
-        document.getElementById('toplu-fiyat-btn').addEventListener('click', () =>
-          topluFiyatModali(() => yenile(document.getElementById('ilac-ara').value))
-        );
+        document.getElementById('toplu-fiyat-btn').addEventListener('click', () => {
+          SayfaIsleri.izle(container, () => topluFiyatModali(container, () => yenile(container.querySelector('#ilac-ara').value)), false)
+            .catch((err) => UI.toast(err.message, 'error'));
+        });
         document.getElementById('yeni-ilac-btn').addEventListener('click', () => {
           const modal = UI.openModal(formHtml(null));
           formuBagla(modal, null, () => yenile(document.getElementById('ilac-ara').value));

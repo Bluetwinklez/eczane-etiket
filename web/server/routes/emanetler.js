@@ -8,6 +8,13 @@ const { sendPdf, sendCsv } = require('../export');
 const { URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
 
 const router = express.Router();
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const pozitifTamSayi = (v) => {
+  if (typeof v !== 'number' && typeof v !== 'string') return null;
+  if (typeof v === 'string' && !v.trim()) return null;
+  const n = Number(v);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+};
 
 function stokDegistir(ilacId, subeId, fark, aciklama, kutu, cikisPartiId) {
   db.prepare(
@@ -75,7 +82,9 @@ router.get('/', (req, res) => {
 });
 
 router.post('/', (req, res) => {
-  const { yon, karsi_eczane, telefon, ilac_id, notlar } = req.body;
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const { yon, karsi_eczane, telefon, notlar } = req.body;
+  const ilacId = pozitifTamSayi(req.body.ilac_id);
   const adet = typeof req.body.adet === 'string' ? Number(req.body.adet) : req.body.adet;
   if (!['alinan', 'verilen'].includes(yon)) return res.status(400).json({ error: 'Yön alınan veya verilen olmalı' });
   if (typeof karsi_eczane !== 'string' || !karsi_eczane.trim() || karsi_eczane.length > 120) return res.status(400).json({ error: 'Karşı eczane adı zorunlu (en fazla 120 karakter)' });
@@ -84,7 +93,8 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'Telefon ya da not geçersiz' });
   }
   if (!Number.isInteger(adet) || adet < 1 || adet > SINIRLAR.EN_BUYUK_ADET) return res.status(400).json({ error: 'Adet geçersiz' });
-  const ilac = db.prepare('SELECT id, ad, barkod FROM ilaclar WHERE id = ?').get(ilac_id);
+  if (!ilacId) return res.status(400).json({ error: 'Ürün geçersiz' });
+  const ilac = db.prepare('SELECT id, ad, barkod FROM ilaclar WHERE id = ?').get(ilacId);
   if (!ilac) return res.status(404).json({ error: 'Ürün bulunamadı' });
   const { kayitlar, hata } = kodGirdisi(req.body.karekodlar);
   if (hata) return res.status(400).json({ error: hata });
@@ -185,6 +195,7 @@ router.get('/mutabakat', (req, res) => {
 });
 
 router.put('/:id/kabul', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const e = kayitOku(req.params.id);
   if (!subeErisimi(req, e)) return res.status(404).json({ error: 'Emanet bulunamadı' });
   const durum = req.body.durum;
@@ -198,6 +209,7 @@ router.put('/:id/kabul', (req, res) => {
 });
 
 router.post('/:id/kismi-kapat', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const e = kayitOku(req.params.id);
   if (!subeErisimi(req, e)) return res.status(404).json({ error: 'Emanet bulunamadı' });
   const { kayitlar, hata } = kodGirdisi(req.body.karekodlar);
@@ -253,10 +265,11 @@ router.post('/:id/kismi-kapat', (req, res) => {
 // Kapanis: 'urun_iade' ile emanet urun olarak geri doner (stok ters islenir);
 // 'mahsup' ile para/baska urunle kapatilir (stoga dokunulmaz)
 router.post('/:id/kapat', (req, res) => {
+  if (req.body !== undefined && !duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const e = kayitOku(req.params.id);
   if (!subeErisimi(req, e)) return res.status(404).json({ error: 'Emanet bulunamadı' });
   if (e.durum !== 'acik') return res.status(400).json({ error: 'Emanet zaten kapanmış' });
-  const sekil = req.body.sekil || 'urun_iade';
+  const sekil = (req.body || {}).sekil || 'urun_iade';
   if (!['urun_iade', 'mahsup'].includes(sekil)) return res.status(400).json({ error: 'Geçersiz kapanış şekli' });
   if (sekil === 'urun_iade' && db.prepare('SELECT 1 FROM emanet_karekodlari WHERE emanet_id = ?').get(e.id)) {
     return res.status(409).json({ error: 'Seri numaralı emaneti okutulan kutularla kapatın' });

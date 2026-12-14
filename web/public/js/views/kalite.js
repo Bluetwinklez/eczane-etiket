@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 // Kalite ve guvenlik: soguk zincir sicaklik defteri, ilac geri cagirma takibi, imha tutanagi
 (function () {
   const YONTEMLER = { lisansli_firma: 'Lisanslı imha firması', depo_iadesi: 'Depoya iade', diger: 'Diğer' };
@@ -29,7 +30,7 @@
         const cihaz = await Api.post('/api/kalite/sensorler', {
           ad: form.ad.value, alt_esik: Number(form.alt.value), ust_esik: Number(form.ust.value)
         });
-        const m = UI.openModal(`<h3>Cihaz #${cihaz.id}</h3><p>Belirteç bir kez gösterilir. Cihazı yapılandırırken kaydedin.</p>
+        const m = SayfaIsleri.pencereAc(kutu.closest('main'), `<h3>Cihaz #${cihaz.id}</h3><p>Belirteç bir kez gösterilir. Cihazı yapılandırırken kaydedin.</p>
           <label for="sensor-belirtec">Cihaz belirteci</label><input id="sensor-belirtec" readonly />
           <p class="form-ipucu">POST /api/kalite/sensor. Authorization başlığı: Bearer ve ardından belirteç.
             JSON gövdesindeki cihaz alanına ${cihaz.id} yazın. Zaman alanı saat dilimi içeren ISO 8601 biçiminde olmalı.</p>
@@ -266,7 +267,8 @@
         adet: Number(kutu.querySelector(`.imha-adet[data-parti="${c.dataset.parti}"]`).value)
       }));
       if (!kalemler.length) return UI.toast('İmha edilecek en az bir parti seçin', 'error');
-      if (!window.confirm(`${kalemler.length} kalem imha edilecek ve stoktan düşülecek. Emin misiniz?`)) return;
+      const mesaj = WebDil.t('{adet} kalem imha edilecek ve stoktan düşülecek. Emin misiniz?', { adet: kalemler.length });
+      if (!(await UI.onay(mesaj, { tehlikeli: true }))) return;
       try {
         const im = await Api.post('/api/kalite/imhalar', { kalemler, yontem: form.yontem.value, tanik: form.tanik.value || null, aciklama: form.aciklama.value || null });
         UI.toast(`İmha tutanağı #${im.id} oluşturuldu`, 'success');

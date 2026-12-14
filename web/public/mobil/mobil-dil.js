@@ -3,19 +3,24 @@
 // Sunucudan gelen icerik (urun adlari, musteri adlari) cevrilmez. Dil degisince sayfa yeniden yuklenir.
 (() => {
   'use strict';
-  const ANAHTAR = 'eczanem:dil';
+  const ANAHTAR = 'eczam:web:dil';
   const DILLER = ['tr', 'en'];
   const oku = () => {
     try {
       const v = localStorage.getItem(ANAHTAR);
       if (DILLER.includes(v)) return v;
+      if (localStorage.getItem('eczanem:dil') === 'en') return 'en';
     } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
-    return String(navigator.language || 'tr').toLowerCase().startsWith('tr') ? 'tr' : 'en';
+    return 'tr';
   };
   const dil = oku();
   document.documentElement.lang = dil;
 
   const SOZLUK = {
+    'Tema': 'Theme', 'Cihaz teması': 'Device theme', 'Aydınlık': 'Light', 'Karanlık': 'Dark',
+    'Tema tercihi kaydedilemedi': 'Could not save the theme preference',
+    'İndirim (%)': 'Discount (%)', 'İndirimli satış için sunucu bağlantısı gerekir.': 'Discounted sales require a server connection.',
+    'Kör kasa kapanışı': 'Blind till close', 'Web kasa kapanışını aç': 'Open till close in the web panel',
     'Bu kutu zaten sayıldı': 'This box was already counted',
     'Seri numaralı sayım': 'Serial number count',
     "Telefon bildirimi kaydedilemedi.": "Could not register for phone notifications.",

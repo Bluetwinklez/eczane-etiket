@@ -112,60 +112,61 @@ THEMES = {
     },
     "light": {
         "name": "☀️ Gündüz (Medikal Mavi)",
-        "bg_app": "#f1f5f9",
+        "bg_app": "#f4f6fa",
         "bg_card": "#ffffff",
-        "bg_card_hover": "#f8fafc",
-        "bg_header": "#0f172a",
+        "bg_card_hover": "#eef1f6",
+        "bg_header": "#ffffff",
         "bg_label_navy": "#0f2042",
-        "primary": "#2563eb",
-        "primary_hover": "#1d4ed8",
+        "primary": "#1d4ed8",
+        "primary_hover": "#1e40af",
         "primary_active": "#1e40af",
-        "success": "#059669",
-        "success_hover": "#047857",
-        "success_active": "#065f46",
-        "danger": "#dc2626",
-        "danger_hover": "#b91c1c",
-        "secondary": "#64748b",
-        "secondary_hover": "#475569",
-        "secondary_light": "#e2e8f0",
-        "border": "#cbd5e1",
-        "border_light": "#e2e8f0",
-        "border_focus": "#3b82f6",
-        "text_primary": "#0f172a",
-        "text_secondary": "#475569",
-        "text_muted": "#94a3b8",
+        "success": "#166534",
+        "success_hover": "#14532d",
+        "success_active": "#14532d",
+        "danger": "#b91c1c",
+        "danger_hover": "#991b1b",
+        "secondary": "#4b5567",
+        "secondary_hover": "#334155",
+        "secondary_light": "#eef1f6",
+        "border": "#dde2ec",
+        "border_light": "#e8ecf4",
+        "border_focus": "#1d4ed8",
+        "text_primary": "#0b0e14",
+        "text_secondary": "#334155",
+        "text_muted": "#4b5567",
         "text_white": "#ffffff",
-        "tree_select_bg": "#dbeafe",
-        "tree_select_fg": "#1e3a8a",
+        "tree_select_bg": "#e9effd",
+        "tree_select_fg": "#1d4ed8",
     },
     "dark": {
         "is_dark": True,
         "name": "🌙 Gece Nöbeti (Karanlık Mod)",
-        "bg_app": "#0b1329",
-        "bg_card": "#152238",
-        "bg_card_hover": "#1c2c48",
-        "bg_header": "#070b18",
+        "bg_app": "#000000",
+        "bg_card": "#0a0c10",
+        "bg_card_hover": "#12151d",
+        "bg_header": "#07080b",
         "bg_label_navy": "#071022",
-        "primary": "#38bdf8",
-        "primary_hover": "#0ea5e9",
-        "primary_active": "#0284c7",
-        "success": "#10b981",
-        "success_hover": "#059669",
-        "success_active": "#047857",
+        "primary": "#2563eb",
+        "primary_fg": "#93c5fd",
+        "primary_hover": "#1d4ed8",
+        "primary_active": "#1e40af",
+        "success": "#4ade80",
+        "success_hover": "#22c55e",
+        "success_active": "#16a34a",
         "danger": "#f87171",
         "danger_hover": "#ef4444",
         "secondary": "#94a3b8",
         "secondary_hover": "#cbd5e1",
-        "secondary_light": "#1e293b",
-        "border": "#2d3e5a",
-        "border_light": "#1e293b",
-        "border_focus": "#38bdf8",
+        "secondary_light": "#12151d",
+        "border": "#1f2430",
+        "border_light": "#171b24",
+        "border_focus": "#2563eb",
         "text_primary": "#f8fafc",
         "text_secondary": "#cbd5e1",
-        "text_muted": "#64748b",
+        "text_muted": "#94a3b8",
         "text_white": "#ffffff",
-        "tree_select_bg": "#1e3a8a",
-        "tree_select_fg": "#f8fafc",
+        "tree_select_bg": "#111e33",
+        "tree_select_fg": "#93c5fd",
     },
     "emerald": {
         "name": "🌿 Eczane Yeşili (Sağlık Teması)",
@@ -190,7 +191,7 @@ THEMES = {
         "border_focus": "#10b981",
         "text_primary": "#064e3b",
         "text_secondary": "#166534",
-        "text_muted": "#86efac",
+        "text_muted": "#166534",
         "text_white": "#ffffff",
         "tree_select_bg": "#d1fae5",
         "tree_select_fg": "#065f46",
@@ -218,7 +219,7 @@ THEMES = {
         "border_focus": "#0284c7",
         "text_primary": "#0c4a6e",
         "text_secondary": "#0369a1",
-        "text_muted": "#7dd3fc",
+        "text_muted": "#036391",
         "text_white": "#ffffff",
         "tree_select_bg": "#bae6fd",
         "tree_select_fg": "#0369a1",
@@ -247,7 +248,7 @@ THEMES = {
         "border_focus": "#00f2fe",
         "text_primary": "#f0f6fc",
         "text_secondary": "#8a99ad",
-        "text_muted": "#52627a",
+        "text_muted": "#78889f",
         "text_white": "#ffffff",
         "tree_select_bg": "#1e2742",
         "tree_select_fg": "#00f2fe",
@@ -277,7 +278,7 @@ THEMES = {
         "border_focus": "#dba514",
         "text_primary": "#1f1f22",
         "text_secondary": "#5c584f",
-        "text_muted": "#a39d8c",
+        "text_muted": "#5c584f",
         "text_white": "#ffffff",
         "tree_select_bg": "#fbe9a6",
         "tree_select_fg": "#1f1f22",
@@ -308,7 +309,7 @@ THEMES = {
         "border_focus": "#dc9f0a",
         "text_primary": "#1f1f22",
         "text_secondary": "#5c584f",
-        "text_muted": "#8aa0b8",
+        "text_muted": "#5c584f",
         "text_white": "#ffffff",
         "tree_select_bg": "#d6e8fb",
         "tree_select_fg": "#1f1f22",
@@ -339,7 +340,7 @@ THEMES = {
         "border_focus": "#e25a31",
         "text_primary": "#1f1f22",
         "text_secondary": "#5c584f",
-        "text_muted": "#b09a8f",
+        "text_muted": "#5c584f",
         "text_white": "#ffffff",
         "tree_select_bg": "#ffd9cb",
         "tree_select_fg": "#1f1f22",
@@ -370,7 +371,7 @@ THEMES = {
         "border_focus": "#8b5cf6",
         "text_primary": "#1f1f22",
         "text_secondary": "#5c584f",
-        "text_muted": "#a79bb8",
+        "text_muted": "#5c584f",
         "text_white": "#ffffff",
         "tree_select_bg": "#e4d6fb",
         "tree_select_fg": "#1f1f22",
@@ -406,10 +407,26 @@ LABEL_PAPER = {"paper": "#ffffff", "ink": "#000000", "muted": "#595959", "banner
 
 SON_STIL_ADLARI: frozenset = frozenset()
 AKTIF_KOYU = False
+_aktif_tema = DEFAULT_THEME
+
+_V15_STATUS = {
+    "light": {
+        "info_bg": "#e9effd", "info_fg": "#1d4ed8", "info_border": "#dde2ec",
+        "warn_bg": "#fef3c7", "warn_fg": "#92400e", "warn_border": "#c8d0df",
+        "ok_fg": "#166534", "err_fg": "#b91c1c", "warn_text": "#92400e",
+    },
+    "dark": {
+        "info_bg": "#111e33", "info_fg": "#93c5fd", "info_border": "#1f2430",
+        "warn_bg": "#34260f", "warn_fg": "#fbbf24", "warn_border": "#2d3446",
+        "ok_fg": "#4ade80", "err_fg": "#f87171", "warn_text": "#fbbf24",
+    },
+}
 
 
 def status_colors() -> dict:
     """Bilgi / uyarı / tamam / hata şeritleri için etkin temaya uygun renkler (sabit açık renkler koyu temada parlamasın)."""
+    if _aktif_tema in _V15_STATUS:
+        return dict(_V15_STATUS[_aktif_tema])
     if AKTIF_KOYU:
         return {"info_bg": "#172554", "info_fg": "#bfdbfe", "info_border": "#3b82f6",
                 "warn_bg": "#422006", "warn_fg": "#fde68a", "warn_border": "#f59e0b",
@@ -454,6 +471,23 @@ def readable_text(arka: str, tercih=None) -> str:
     return "#ffffff" if contrast_ratio("#ffffff", arka) >= contrast_ratio("#000000", arka) else "#000000"
 
 
+def _button_colors(palette: dict) -> dict:
+    """Düğmenin normal durumunda kullanılan yazı ve zemin çiftleri."""
+    ink = palette.get("accent_text", palette["text_primary"])
+    white = palette["text_white"]
+    accent_bg = palette["success"] if palette.get("vivid") else palette["primary"]
+    colors = {
+        "TButton": (ink, palette["secondary_light"]),
+        "Primary.TButton": (white, palette["primary"]),
+        "Success.TButton": (palette.get("accent_text", white), palette["success"]),
+        "Accent.TButton": (palette.get("accent_text", white), accent_bg),
+    }
+    return {style: (readable_text(bg, fg), bg) for style, (fg, bg) in colors.items()}
+
+
+BUTTON_COLORS = {key: _button_colors(palette) for key, palette in THEMES.items()}
+
+
 def okunur_vurgu(renk: str, arka: str, esik: float = 4.5) -> str:
     """Vurgu rengini tonunu koruyarak zemine göre açar ya da koyulaştırır (kontrast ≥ eşik).
 
@@ -494,6 +528,7 @@ BG_HEADER = THEMES["light"]["bg_header"]
 BG_LABEL_NAVY = THEMES["light"]["bg_label_navy"]
 
 PRIMARY = THEMES["light"]["primary"]
+PRIMARY_FG = PRIMARY
 PRIMARY_HOVER = THEMES["light"]["primary_hover"]
 PRIMARY_ACTIVE = THEMES["light"]["primary_active"]
 
@@ -534,7 +569,7 @@ def enable_high_dpi():
 def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     """Tkinter penceresine ve ttk bileşenlerine belirtilen temayı uygular."""
     global BG_APP, BG_CARD, BG_CARD_HOVER, BG_HEADER, BG_LABEL_NAVY
-    global PRIMARY, PRIMARY_HOVER, PRIMARY_ACTIVE, SUCCESS, SUCCESS_HOVER, SUCCESS_ACTIVE
+    global PRIMARY, PRIMARY_FG, PRIMARY_HOVER, PRIMARY_ACTIVE, SUCCESS, SUCCESS_HOVER, SUCCESS_ACTIVE
     global DANGER, DANGER_HOVER, SECONDARY, SECONDARY_HOVER, SECONDARY_LIGHT
     global BORDER, BORDER_LIGHT, BORDER_FOCUS, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_WHITE
 
@@ -543,6 +578,8 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     theme_key = normalize_theme_key(theme_key)
     t = THEMES[theme_key]
     koyu = bool(t.get("is_dark"))
+    v15 = theme_key in _V15_STATUS
+    button_colors = BUTTON_COLORS[theme_key]
 
     # Modül seviyesi değişkenleri güncelle
     BG_APP = t["bg_app"]
@@ -551,6 +588,7 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     BG_HEADER = t["bg_header"]
     BG_LABEL_NAVY = t["bg_label_navy"]
     PRIMARY = t["primary"]
+    PRIMARY_FG = t.get("primary_fg", PRIMARY)
     PRIMARY_HOVER = t["primary_hover"]
     PRIMARY_ACTIVE = t["primary_active"]
     SUCCESS = t["success"]
@@ -582,6 +620,10 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     font_title = (FONT_FAMILY, 11, "bold")
     font_small = (FONT_FAMILY, 8)
 
+    header_fg = readable_text(BG_HEADER, TEXT_PRIMARY) if v15 else TEXT_WHITE
+    accent_fg = _V15_STATUS[theme_key]["info_fg"] if v15 else PRIMARY
+    field_bg = SECONDARY_LIGHT if v15 else BG_CARD
+
     # Genel zemin
     style.configure(".", background=BG_APP, foreground=TEXT_PRIMARY, font=font_main)
     style.configure("TFrame", background=BG_APP)
@@ -594,11 +636,11 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     style.configure("CardBold.TLabel", background=BG_CARD, foreground=TEXT_PRIMARY, font=font_bold)
     style.configure("Card.TRadiobutton", background=BG_CARD, foreground=TEXT_PRIMARY, font=font_main)
     style.map("Card.TRadiobutton", background=[("active", BG_CARD)])
-    style.configure("HeaderTitle.TLabel", background=BG_HEADER, foreground=TEXT_WHITE, font=font_title)
+    style.configure("HeaderTitle.TLabel", background=BG_HEADER, foreground=header_fg, font=font_title)
     style.configure("HeaderBadge.TLabel", background="#1e293b" if theme_key != "emerald" else "#065f46", foreground="#38bdf8" if theme_key != "emerald" else "#a7f3d0", font=font_bold, padding=(8, 4))
-    style.configure("HeaderMuted.TLabel", background=BG_HEADER, foreground="#a8a8b3", font=font_small)
+    style.configure("HeaderMuted.TLabel", background=BG_HEADER, foreground=TEXT_MUTED if v15 else "#a8a8b3", font=font_small)
     style.configure("Muted.TLabel", background=BG_CARD, foreground=TEXT_MUTED, font=font_small)
-    style.configure("Status.TLabel", background=BG_APP, foreground=TEXT_SECONDARY, font=font_small)
+    style.configure("Status.TLabel", background=BG_APP, foreground=TEXT_MUTED if v15 else TEXT_SECONDARY, font=font_small)
 
     # LabelFrame stilleri
     style.configure(
@@ -613,7 +655,7 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     style.configure(
         "TLabelframe.Label",
         background=BG_CARD,
-        foreground=PRIMARY,
+        foreground=accent_fg,
         font=font_bold,
     )
 
@@ -621,7 +663,7 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     style.configure(
         "TButton",
         background=SECONDARY_LIGHT,
-        foreground=TEXT_PRIMARY,
+        foreground=button_colors["TButton"][0],
         font=font_bold,
         borderwidth=1,
         bordercolor=BORDER,
@@ -638,7 +680,7 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     style.configure(
         "Primary.TButton",
         background=PRIMARY,
-        foreground=TEXT_WHITE,
+        foreground=button_colors["Primary.TButton"][0],
         font=(FONT_FAMILY, 9, "bold"),
         borderwidth=0,
         relief="flat",
@@ -652,14 +694,14 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
 
     # Vurgu düğmesi (ör. "Medula Çekim"): canlı temalarda kendi rengini alır; diğerlerinde birincil renk.
     # Önceden yalnızca canlı temalarda tanımlıydı, diğer temalarda beyaz zemin üstünde beyaz yazı kalıyordu.
-    style.configure("Accent.TButton", background=PRIMARY, foreground=TEXT_WHITE, font=(FONT_FAMILY, 9, "bold"), borderwidth=0, relief="flat", padding=(12, 6))
+    style.configure("Accent.TButton", background=PRIMARY, foreground=button_colors["Accent.TButton"][0], font=(FONT_FAMILY, 9, "bold"), borderwidth=0, relief="flat", padding=(12, 6))
     style.map("Accent.TButton", background=[("pressed", PRIMARY_ACTIVE), ("active", PRIMARY_HOVER)], foreground=[("pressed", TEXT_WHITE), ("active", TEXT_WHITE)])
 
     # Başarı / Yazdır Butonu
     style.configure(
         "Success.TButton",
         background=SUCCESS,
-        foreground=TEXT_WHITE,
+        foreground=button_colors["Success.TButton"][0],
         font=(FONT_FAMILY, 10, "bold"),
         borderwidth=0,
         relief="flat",
@@ -674,8 +716,8 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     # Üst Bar Butonları
     style.configure(
         "Header.TButton",
-        background="#1e293b" if theme_key != "emerald" else "#047857",
-        foreground=TEXT_WHITE,
+        background=SECONDARY_LIGHT if v15 else ("#1e293b" if theme_key != "emerald" else "#047857"),
+        foreground=TEXT_PRIMARY if v15 else TEXT_WHITE,
         font=font_small,
         borderwidth=0,
         relief="flat",
@@ -686,6 +728,14 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
         background=[("pressed", "#0f172a"), ("active", "#334155" if theme_key != "emerald" else "#065f46")],
         foreground=[("pressed", TEXT_WHITE), ("active", TEXT_WHITE)],
     )
+
+    if v15:
+        style.map(
+            "Header.TButton",
+            background=[("pressed", BORDER), ("active", BG_CARD_HOVER)],
+            foreground=[("pressed", TEXT_PRIMARY), ("active", TEXT_PRIMARY)],
+        )
+        style.configure("HeaderBadge.TLabel", background=t["tree_select_bg"], foreground=accent_fg)
 
     # Hızlı Talimat Hap Butonları
     style.configure(
@@ -851,7 +901,7 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     # Form Girdileri
     style.configure(
         "TEntry",
-        fieldbackground=BG_CARD,
+        fieldbackground=field_bg,
         foreground=TEXT_PRIMARY,
         font=font_main,
         padding=4,
@@ -860,7 +910,7 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     )
     style.configure(
         "TCombobox",
-        fieldbackground=BG_CARD,
+        fieldbackground=field_bg,
         background=SECONDARY_LIGHT,
         foreground=TEXT_PRIMARY,
         font=font_main,
@@ -870,13 +920,13 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     )
     style.map(
         "TCombobox",
-        fieldbackground=[("readonly", BG_CARD)],
+        fieldbackground=[("readonly", field_bg)],
         selectbackground=[("readonly", PRIMARY)],
         selectforeground=[("readonly", TEXT_WHITE)],
     )
     style.configure(
         "TSpinbox",
-        fieldbackground=BG_CARD,
+        fieldbackground=field_bg,
         foreground=TEXT_PRIMARY,
         font=font_main,
         padding=3,
@@ -939,13 +989,13 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     style.map(
         "TNotebook.Tab",
         background=[("selected", BG_CARD), ("active", BORDER)],
-        foreground=[("selected", PRIMARY), ("active", TEXT_PRIMARY)],
+        foreground=[("selected", accent_fg), ("active", TEXT_PRIMARY)],
     )
 
     # Karşılama satırı ve koyu vurgu kartı stilleri (bütün temalarda)
     style.configure("Hero.TLabel", background=BG_APP, foreground=TEXT_PRIMARY, font=(FONT_FAMILY, 22))
     style.configure("HeroNum.TLabel", background=BG_APP, foreground=TEXT_PRIMARY, font=(FONT_FAMILY, 24))
-    style.configure("HeroSub.TLabel", background=BG_APP, foreground=TEXT_SECONDARY, font=font_small)
+    style.configure("HeroSub.TLabel", background=BG_APP, foreground=TEXT_MUTED if v15 else TEXT_SECONDARY, font=font_small)
     style.configure("RoundCard.TFrame", background=BG_CARD)
     style.configure("DarkCard.TFrame", background=BG_LABEL_NAVY)
     style.configure("OnDark.TLabel", background=BG_LABEL_NAVY, foreground="#b9b9c3", font=font_small)
@@ -962,14 +1012,15 @@ def apply_theme(root: tk.Tk, theme_key: str = "light") -> dict:
     style.configure("Header.TButton", font=font_main, padding=(12, 5))
 
     if t.get("vivid"):
-        _apply_vivid_overrides(style, t)
+        _apply_vivid_overrides(style, t, button_colors)
     # Yuvarlak düğme resimlerinden önce: düğmenin gerçek zemini henüz stilde duruyor
     # Yuvarlak düğme yapılan bütün stiller de denetlenir (yalnızca bu temada yapılandırılanlar değil)
     stil_adlari.update(BUTTON_STYLES)
     okunurluk_duzelt(style, stil_adlari)
-    global SON_STIL_ADLARI, AKTIF_KOYU
+    global SON_STIL_ADLARI, AKTIF_KOYU, _aktif_tema
     SON_STIL_ADLARI = frozenset(stil_adlari)
     AKTIF_KOYU = koyu
+    _aktif_tema = theme_key
     _apply_rounded_buttons(root, style)
     _apply_rounded_cards(root, style)
 
@@ -1084,7 +1135,7 @@ BUTTON_RADIUS = 9
 _rounded_generation = 0
 
 
-def _apply_vivid_overrides(style, t: dict) -> None:
+def _apply_vivid_overrides(style, t: dict, button_colors: dict) -> None:
     """Canlı temalarda sabit (mavi tonlu) düğme renklerini temanın kendi renkleriyle değiştirir."""
     global BG_HEADER
     BG_HEADER = t["bg_app"]
@@ -1102,10 +1153,10 @@ def _apply_vivid_overrides(style, t: dict) -> None:
             bordercolor=[("active", bordercolor or hover)],
         )
 
-    renk("TButton", soft, ink, border, border, bordercolor=border)
-    renk("Primary.TButton", dark, "#ffffff", dark_h, dark_a)
-    renk("Success.TButton", accent, ink, accent_h, accent_a)
-    renk("Accent.TButton", accent, ink, accent_h, accent_a)
+    renk("TButton", soft, button_colors["TButton"][0], border, border, bordercolor=border)
+    renk("Primary.TButton", dark, button_colors["Primary.TButton"][0], dark_h, dark_a)
+    renk("Success.TButton", accent, button_colors["Success.TButton"][0], accent_h, accent_a)
+    renk("Accent.TButton", accent, button_colors["Accent.TButton"][0], accent_h, accent_a)
     # Açık üst çubuk: beyaz hap düğmeler, seçili bölüm koyu
     style.configure("Header.TFrame", background=t["bg_app"])
     renk("Header.TButton", card, ink, t["tree_select_bg"], accent)

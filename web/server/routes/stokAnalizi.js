@@ -3,8 +3,39 @@ const express = require('express');
 const { stokAnalizi, DONEMLER } = require('../stokAnalizi');
 const { xlsxYaz } = require('../xlsxYaz');
 const { yerelGun } = require('../zaman');
+const { baseDb, dbContext } = require('../db');
+const agirIs = require('../agirIs');
+const { sayfaIstendi, sayfaSinirlari, tutarliSayfa, sayfaBilgisi, aramaMetni, diziSayfasi, sirala } = require('../sayfalama');
+const { sqlTurkceKucuk } = require('../aramaMetni');
 
 const router = express.Router();
+const onbellekler = new WeakMap();
+const TTL_MS = 60_000;
+
+function onbellekliOzet({ sube_id, rol }) {
+  const baglanti = dbContext.getStore() || baseDb;
+  const bugun = yerelGun();
+  if (baglanti.isTransaction) return stokAnalizi(sube_id, 30, bugun).ozet;
+  // Kendi baglantimizin yazilari ve diger baglantilarin commit'leri ayri sayilir.
+  const degisim = baglanti.prepare('SELECT total_changes() AS n').get().n;
+  const disDegisim = baglanti.prepare('PRAGMA data_version').get().data_version;
+  let alan = onbellekler.get(baglanti);
+  if (!alan || alan.degisim !== degisim || alan.disDegisim !== disDegisim) {
+    alan = { degisim, disDegisim, sonuclar: new Map() };
+    onbellekler.set(baglanti, alan);
+  }
+  const anahtar = JSON.stringify([sube_id, rol, bugun]);
+  const simdi = performance.now();
+  for (const [k, v] of alan.sonuclar) {
+    if (v.bitis <= simdi) alan.sonuclar.delete(k);
+  }
+  const kayit = alan.sonuclar.get(anahtar);
+  if (kayit) return kayit.sonuc;
+  const sonuc = stokAnalizi(sube_id, 30, bugun).ozet;
+  if (alan.sonuclar.size >= 8) alan.sonuclar.delete(alan.sonuclar.keys().next().value);
+  alan.sonuclar.set(anahtar, { sonuc, bitis: simdi + TTL_MS });
+  return sonuc;
+}
 
 function donem(req) {
   if (req.query.gun !== undefined && typeof req.query.gun !== 'string') return null;
@@ -18,15 +49,70 @@ const ETIKET_ADI = {
   gecen_yil_yuksek: 'Geçen yıl daha çok'
 };
 
-router.get('/', (req, res) => {
+const URUN_SIRALARI = { ad: 1, ad_ters: -1, adet: -1, stok: -1, stok_degeri: -1, ciro: -1, yetecek_gun: 1, satilmayan_gun: -1, skt_risk_deger: -1 };
+
+function liste(baglanti, { subeId, gun, bugun, sorgu }) {
+  const analiz = stokAnalizi(subeId, gun, bugun);
+  const meta = { ozet: analiz.ozet, esikler: analiz.esikler, donemler: DONEMLER, etiket_adlari: ETIKET_ADI };
+  if (!sorgu) return Buffer.from(JSON.stringify({ ...analiz, ...meta }));
+
+  const { q, sekme, suzgec, sira } = sorgu;
+  const eslesir = (r) => !q || `${r.ad} ${r.barkod || r.parti_no || ''}`.toLocaleLowerCase('tr-TR').includes(q);
+  let sonuc;
+  let sayfa;
+  if (sekme === 'grup') {
+    const grup = (rows) => {
+      const uyan = rows.filter(eslesir);
+      if (sira === 'ad' || sira === 'ad_ters') sirala(uyan, 'ad', sira === 'ad' ? 1 : -1);
+      return uyan;
+    };
+    const kategori = grup(analiz.kategoriler);
+    const tedarikci = grup(analiz.tedarikciler);
+    sayfa = tutarliSayfa(sorgu, () => [kategori.map((r) => r.ad), tedarikci.map((r) => r.ad)]);
+    const kategoriler = diziSayfasi(kategori, sayfa);
+    const tedarikciler = diziSayfasi(tedarikci, sayfa);
+    sonuc = {
+      kategoriler: kategoriler.satirlar, tedarikciler: tedarikciler.satirlar,
+      toplam: Math.max(kategoriler.toplam, tedarikciler.toplam),
+      grup_toplamlari: { kategoriler: kategoriler.toplam, tedarikciler: tedarikciler.toplam }
+    };
+  } else if (sekme === 'skt') {
+    const barkodEslesenler = q ? new Set(baglanti.prepare(`SELECT id FROM ilaclar WHERE instr(${sqlTurkceKucuk('barkod')}, ?) > 0`)
+      .all(q).map((r) => r.id)) : null;
+    const uyan = analiz.skt.filter((r) => eslesir(r) || barkodEslesenler?.has(r.ilac_id));
+    if (sira === 'ad' || sira === 'ad_ters') sirala(uyan, 'ad', sira === 'ad' ? 1 : -1);
+    sayfa = tutarliSayfa(sorgu, () => uyan.map((r) => [r.ilac_id, r.parti_no, r.skt]));
+    const { satirlar, toplam } = diziSayfasi(uyan, sayfa);
+    sonuc = { skt: satirlar, toplam };
+  } else {
+    const uyan = analiz.urunler.filter((u) => eslesir(u) &&
+      (!suzgec || u.etiketler.includes(suzgec) || (suzgec === 'bitecek' && u.etiketler.includes('tukendi'))));
+    if (Object.hasOwn(URUN_SIRALARI, sira) && sira !== 'adet') {
+      sirala(uyan, sira === 'ad_ters' ? 'ad' : sira, URUN_SIRALARI[sira]);
+    }
+    sayfa = tutarliSayfa(sorgu, () => uyan.map((u) => u.id));
+    const { satirlar, toplam } = diziSayfasi(uyan, sayfa);
+    const siparis_idleri = uyan.filter((u) => u.gunluk > 0).slice(0, 500).map((u) => u.id);
+    sonuc = { urunler: satirlar, toplam, siparis_idleri };
+  }
+  return Buffer.from(JSON.stringify({ ...meta, ...sonuc, ...sayfaBilgisi(sayfa) }));
+}
+
+router.get('/', async (req, res) => {
   const gun = donem(req);
   if (!gun) return res.status(400).json({ error: `Dönem ${DONEMLER.join(', ')} günden biri olmalı` });
-  res.json({ ...stokAnalizi(req.user.sube_id, gun, yerelGun()), donemler: DONEMLER, etiket_adlari: ETIKET_ADI });
+  const metin = (alan) => typeof req.query[alan] === 'string' ? req.query[alan] : '';
+  const sorgu = sayfaIstendi(req.query) ? {
+    ...sayfaSinirlari(req.query), surum: typeof req.query.surum === 'string' ? req.query.surum : undefined,
+    q: aramaMetni(req.query), sekme: metin('sekme'), suzgec: metin('suzgec'), sira: metin('sirala')
+  } : null;
+  const govde = await agirIs.calistir('stokAnalizi', { subeId: req.user.sube_id, gun, bugun: yerelGun(), sorgu });
+  res.type('application/json; charset=utf-8').send(govde);
 });
 
 // Ana sayfa satiri: son 30 gunun ozeti (bitecek / tukenen, SKT riski, satmayan)
 router.get('/ozet', (req, res) => {
-  const o = stokAnalizi(req.user.sube_id, 30, yerelGun()).ozet;
+  const o = onbellekliOzet(req.user);
   res.json({ gun: 30, bitecek: o.bitecek, skt_riskli: o.skt_riskli, skt_risk_deger: o.skt_risk_deger, satmayan: o.satmayan, satmayan_deger: o.satmayan_deger });
 });
 
@@ -70,10 +156,8 @@ const grupSatirlari = (ad, liste, gun) => [
   ...liste.map((g) => [g.ad, g.urun, g.adet, g.ciro, g.kar, g.stok_degeri, g.satmayan, g.satmayan_deger, g.bitecek, g.skt_risk_deger])
 ];
 
-router.get('/excel', (req, res) => {
-  const gun = donem(req);
-  if (!gun) return res.status(400).json({ error: `Dönem ${DONEMLER.join(', ')} günden biri olmalı` });
-  const v = stokAnalizi(req.user.sube_id, gun, yerelGun());
+function excel(_baglanti, { subeId, gun, bugun }) {
+  const v = stokAnalizi(subeId, gun, bugun);
   const urun = [[
     'Ürün', 'Barkod', 'Kategori', 'Durum', 'ABC', 'Stok', 'Stok değeri (alış)', `Son ${gun} gün satış`, `Önceki ${gun} gün`, 'Değişim %', 'Geçen yıl aynı dönem', 'Geçen yıla göre %',
     'Ciro', 'Brüt kâr', 'Günlük satış', 'Kaç gün yeter', 'Son satış', 'En yakın SKT', 'SKT riski (adet)', 'SKT riski (TL)'
@@ -90,16 +174,23 @@ router.get('/excel', (req, res) => {
     ['Çok satan', o.cok_satan], ['Satmayan', o.satmayan], ['Satmayan stok değeri', o.satmayan_deger], ['Bitecek / tükenen', o.bitecek],
     ['Yavaş giden', o.yavas], ['SKT riskli ürün', o.skt_riskli], ['SKT riskli tutar', o.skt_risk_deger], ['Miadı geçmiş ürün', o.miadi_gecmis],
     ['İlk 10 ürünün ciro payı (%)', o.ilk10_pay], ['Not', 'Tahminler geçmiş satış hızına dayanır; kesin değildir.']];
-  res.set('Content-Disposition', `attachment; filename="stok-analizi-${gun}-gun-${yerelGun()}.xlsx"`);
-  res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(
-    xlsxYaz([
-      { ad: 'Özet', satirlar: ozet, genislikler: [30, 18] },
-      { ad: 'Ürünler', satirlar: urun, genislikler: [36, 15, 16, 28, 5, 8, 14, 12, 12, 9, 12, 10, 12, 12, 10, 10, 12, 12, 10, 12] },
-      { ad: 'SKT', satirlar: skt, genislikler: [36, 14, 12, 9, 8, 12, 10, 14, 60] },
-      { ad: 'Kategoriler', satirlar: grupSatirlari('Kategori', v.kategoriler, gun), genislikler: GRUP_GENISLIK },
-      { ad: 'Tedarikçiler', satirlar: grupSatirlari('Tedarikçi (son alım)', v.tedarikciler, gun), genislikler: GRUP_GENISLIK }
-    ])
-  );
+  return xlsxYaz([
+    { ad: 'Özet', satirlar: ozet, genislikler: [30, 18] },
+    { ad: 'Ürünler', satirlar: urun, genislikler: [36, 15, 16, 28, 5, 8, 14, 12, 12, 9, 12, 10, 12, 12, 10, 10, 12, 12, 10, 12] },
+    { ad: 'SKT', satirlar: skt, genislikler: [36, 14, 12, 9, 8, 12, 10, 14, 60] },
+    { ad: 'Kategoriler', satirlar: grupSatirlari('Kategori', v.kategoriler, gun), genislikler: GRUP_GENISLIK },
+    { ad: 'Tedarikçiler', satirlar: grupSatirlari('Tedarikçi (son alım)', v.tedarikciler, gun), genislikler: GRUP_GENISLIK }
+  ]);
+}
+
+router.get('/excel', async (req, res) => {
+  const gun = donem(req);
+  if (!gun) return res.status(400).json({ error: `Dönem ${DONEMLER.join(', ')} günden biri olmalı` });
+  const bugun = yerelGun();
+  const govde = await agirIs.calistir('stokExcel', { subeId: req.user.sube_id, gun, bugun });
+  res.set('Content-Disposition', `attachment; filename="stok-analizi-${gun}-gun-${bugun}.xlsx"`);
+  res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(govde);
 });
 
 module.exports = router;
+module.exports.agirIsler = { liste, excel };

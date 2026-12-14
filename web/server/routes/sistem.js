@@ -1,16 +1,95 @@
 const { yerelGun } = require('../zaman');
 const express = require('express');
 const path = require('path');
-const { db, ayarYaz } = require('../db');
+const fs = require('node:fs/promises');
+const { createHmac, randomBytes } = require('node:crypto');
+const { db, ayarOku, ayarYaz } = require('../db');
 const { requireRole, yoneticiIkiAdimZorunlu } = require('../auth');
 const { demoHesabiMi } = require('../demo');
 const { TABLO_SIRASI, otomatikYedekleriListele } = require('../yedek');
 const paket = require('../../package.json');
 const { surumBilgisi, guncellemeKontrol } = require('../surum');
 const { hataKaydet, sonHatalar } = require('../hataGunlugu');
+const { aktarimAyarlariGecerliMi } = require('../ayarDenetimi');
+const { nesneOku } = require('../ayarJson');
 
 const router = express.Router();
 const BASLANGIC = Date.now();
+const AKTARIM_IMZA = randomBytes(32);
+
+function aktarilabilirAyarlariOku() {
+  return {
+    isletme_ayarlari: require('./ayarlar').isletmeAyarlari(),
+    yedek_belgeler_dahil: require('../belgeDosyalari').yedegeDahilMi()
+  };
+}
+
+function ayarIslemi(islem) {
+  db.exec('SAVEPOINT ayar_islemi');
+  try {
+    islem();
+    db.exec('RELEASE ayar_islemi');
+  } catch (err) {
+    db.exec('ROLLBACK TO ayar_islemi; RELEASE ayar_islemi');
+    throw err;
+  }
+}
+
+router.get('/ayarlar/disa-aktar', requireRole('admin'), (req, res) => {
+  res.set('Cache-Control', 'no-store').attachment('eczam-ayarlar.json').json({ bicim: 1, ayarlar: aktarilabilirAyarlariOku() });
+});
+
+router.post('/ayarlar/ice-aktar', requireRole('admin'), (req, res) => {
+  const { bicim, ayarlar, onay } = req.body || {};
+  if (bicim !== 1 || !aktarimAyarlariGecerliMi(ayarlar)) {
+    return res.status(400).json({ error: 'Ayar dosyasının biçimi, anahtarları veya değerleri geçersiz.' });
+  }
+  const mevcut = aktarilabilirAyarlariOku();
+  const degisiklikler = Object.keys(mevcut).filter((anahtar) => Object.hasOwn(ayarlar, anahtar)).map((anahtar) => {
+    const once = mevcut[anahtar];
+    const sonra = anahtar === 'isletme_ayarlari' ? {
+      kasiyer_indirim_limiti: ayarlar[anahtar].kasiyer_indirim_limiti,
+      kor_kapanis: ayarlar[anahtar].kor_kapanis
+    } : ayarlar[anahtar];
+    return { anahtar, once, sonra };
+  }).filter(({ once, sonra }) => JSON.stringify(once) !== JSON.stringify(sonra));
+
+  const imza = createHmac('sha256', AKTARIM_IMZA).update(JSON.stringify([req.sessionID, req.user.id, degisiklikler])).digest('hex');
+  res.set('Cache-Control', 'no-store');
+  if (onay === undefined) return res.json({ degisiklikler, onay: imza });
+  if (onay !== imza) return res.status(409).json({ error: 'Ayarlar değişti veya onay geçersiz. Önizlemeyi yeniden açın.' });
+  if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabında kullanılamaz' });
+
+  ayarIslemi(() => {
+    for (const { anahtar, sonra } of degisiklikler) {
+      const deger = anahtar === 'isletme_ayarlari' ? JSON.stringify({ ...nesneOku(ayarOku(anahtar)), ...sonra }) : sonra ? '1' : '0';
+      ayarYaz(anahtar, deger);
+    }
+  });
+  res.json({ degisiklikler });
+});
+
+router.get('/ayarlar/degisiklikler', requireRole('admin'), (req, res) => {
+  const satirlar = db.prepare(`SELECT tarih, kullanici_adi, kayit_id AS anahtar, detay
+    FROM islem_kayitlari WHERE kaynak = 'ayar_degisikligi' AND sube_id = ? ORDER BY id DESC LIMIT 20`).all(req.user.sube_id);
+  res.set('Cache-Control', 'no-store').json(satirlar.map(({ detay, ...satir }) => ({ ...satir, ...nesneOku(detay) })));
+});
+
+router.post('/ayarlar/bildirimleri-sifirla', requireRole('admin'), (req, res) => {
+  if (req.body?.onay !== true) return res.status(400).json({ error: 'Varsayılana dönmek için onay gerekli.' });
+  if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabında kullanılamaz' });
+  const G = require('../gunSonuOzeti');
+  const R = require('../aylikRapor');
+  const sifirla = (mevcut, saat, yaz) => {
+    if (!mevcut.aktif && !mevcut.adres && mevcut.saat === saat) return;
+    yaz({ aktif: false, adres: '', saat });
+  };
+  ayarIslemi(() => {
+    sifirla(G.ayarlariOku(), '21:00', G.ayarlariYaz);
+    sifirla(R.ayarGetir(req.user.sube_id), '08:00', (varsayilan) => R.ayarKaydet(req.user.sube_id, varsayilan));
+  });
+  res.json({ ok: true });
+});
 
 // ---- Duyuru panosu: subeye ozel veya tum subelere (sube_id NULL) ----
 router.get('/duyurular', (req, res) => {
@@ -51,6 +130,61 @@ router.delete('/duyurular/:id', requireRole('admin', 'eczaci'), (req, res) => {
 });
 
 // ---- Sistem durumu (yonetici) ----
+async function veritabaniDiskBoslugu() {
+  const { file } = db.prepare("SELECT file FROM pragma_database_list WHERE name = 'main'").get();
+  if (!file || typeof fs.statfs !== 'function') return null;
+  try {
+    const { bavail, bsize, frsize } = await fs.statfs(path.dirname(file));
+    return bavail * (frsize || bsize);
+  } catch {
+    return null;
+  }
+}
+
+function sonYedekHatasiOku() {
+  try {
+    const hata = JSON.parse(ayarOku('son_yedek_hatasi') || 'null');
+    if (typeof hata?.mesaj !== 'string' || !hata.mesaj) return null;
+    const zamanMs = Date.parse(hata.zaman);
+    return { zamanMs: Number.isFinite(zamanMs) ? zamanMs : null, mesaj: hata.mesaj };
+  } catch {
+    return null;
+  }
+}
+
+function sistemSagligi() {
+  const sayfa = db.prepare('PRAGMA page_count').get().page_count;
+  const boyut = db.prepare('PRAGMA page_size').get().page_size;
+  return { surum: paket.version, calisma_suresi_sn: Math.floor(process.uptime()), veritabani_boyutu_bayt: sayfa * boyut };
+}
+
+router.get('/olcum', requireRole('admin'), async (req, res) => {
+  const { rss, heapUsed } = process.memoryUsage();
+  const sayfa = db.prepare('PRAGMA page_count').get().page_count;
+  const boyut = db.prepare('PRAGMA page_size').get().page_size;
+  const sonYedek = Number(ayarOku('son_otomatik_yedek'));
+  res.set('Cache-Control', 'no-store').json({
+    calismaSuresiSn: Math.floor(process.uptime()),
+    bellek: { rss, heapUsed },
+    veritabaniBoyutu: sayfa * boyut,
+    veritabaniKipi: db.prepare('PRAGMA journal_mode').get().journal_mode,
+    surum: paket.version,
+    sonBasariliYedekMs: sonYedek > 0 && Number.isFinite(new Date(sonYedek).getTime()) ? sonYedek : null,
+    sonYedekHatasi: sonYedekHatasiOku(),
+    bosDiskBayt: await veritabaniDiskBoslugu(),
+    ...req.app.locals.olcum.ozet()
+  });
+});
+
+router.get('/yavas-istekler', requireRole('admin'), (req, res) => {
+  res.set('Cache-Control', 'no-store').json(req.app.locals.yavasIstek.ozet());
+});
+
+router.delete('/yavas-istekler', requireRole('admin'), (req, res) => {
+  req.app.locals.yavasIstek.sifirla();
+  res.status(204).end();
+});
+
 router.get('/durum', requireRole('admin'), (req, res) => {
   const sayfa = db.prepare('PRAGMA page_count').get().page_count;
   const boyut = db.prepare('PRAGMA page_size').get().page_size;
@@ -106,8 +240,14 @@ router.get('/https', requireRole('admin'), (req, res) => {
 });
 
 router.put('/https', requireRole('admin'), (req, res) => {
-  if (!require('../tls').yonlendirmeAyarla(req.body && req.body.yonlendirme)) return res.status(400).json({ error: 'Geçersiz yönlendirme seçimi' });
-  res.json({ yonlendirme: req.body.yonlendirme });
+  if (process.env.ECZAM_HTTP_YONLENDIR === '0') {
+    return res.status(409).json({ error: 'HTTPS yönlendirmesi ECZAM_HTTP_YONLENDIR=0 nedeniyle kapalı. Ortam ayarını değiştirip sunucuyu yeniden başlatın.' });
+  }
+  const tls = require('../tls');
+  const sonra = req.body?.yonlendirme;
+  const gecerli = tls.yonlendirmeAyarla(sonra);
+  if (!gecerli) return res.status(400).json({ error: 'Geçersiz yönlendirme seçimi' });
+  res.json({ yonlendirme: sonra });
 });
 
 router.get('/iki-adim-politikasi', requireRole('admin'), (req, res) => {
@@ -172,3 +312,4 @@ router.get('/guncelleme', requireRole('admin', 'eczaci'), async (req, res) => {
 });
 
 module.exports = router;
+module.exports.sistemSagligi = sistemSagligi;

@@ -7,103 +7,41 @@
 :root,
 :root[data-renk="mavi"],
 :root[data-tasarim="cam"][data-renk="mavi"] {
-  --ez-bg: #f4f6fa;
-  --ez-rail: #ffffff;
-  --ez-surface: #ffffff;
-  --ez-surface-2: #eef1f6;
-  --ez-border: #dde2ec;
-  --ez-border-soft: #e8ecf4;
-  --ez-border-strong: #c8d0df;
-
-  --ez-text: #0b0e14;
-  --ez-text-2: #334155;
-  --ez-muted: #4b5567;
-  --ez-meta: #556274;
-
-  --ez-accent: #1d4ed8;
-  --ez-accent-hover: #1e40af;
-  --ez-accent-fg: #1d4ed8; /* yazı olarak kullanılan vurgu rengi */
-  --ez-accent-soft: rgba(37, 99, 235, 0.10);
-  --ez-accent-border: rgba(37, 99, 235, 0.34);
-  --ez-dot: #16a34a;
-
-  --ez-green-bg: #dcfce7;
-  --ez-green-fg: #166534;
-  --ez-warn: #92400e;
-  --ez-warn-soft: #fef3c7;
-  --ez-crit: #b91c1c;
-  --ez-crit-soft: #fee2e2;
-
-  --ez-shadow-card: 0 1px 2px rgba(11, 14, 20, 0.04), 0 4px 12px rgba(11, 14, 20, 0.03);
-  --ez-shadow-sel: 0 0 0 3px rgba(37, 99, 235, 0.14), 0 8px 20px rgba(37, 99, 235, 0.10);
-  --ez-shadow-btn: 0 4px 14px rgba(37, 99, 235, 0.24);
-
-  /* Bridge legacy CSS variables across all 56 views */
+  /* v15 paletini eski tema dosyalarına bağla. */
   --ana: var(--ez-accent);
   --ana-koyu: var(--ez-accent-hover);
   --ana-acik: var(--ez-accent-soft);
   --primary: var(--ez-accent);
   --primary-dark: var(--ez-accent-hover);
   --btn-bg: var(--ez-accent);
-  --btn-fg: #ffffff;
+  --btn-fg: var(--ez-btn-fg);
   --btn-hover: var(--ez-accent-hover);
   --bg: var(--ez-bg);
   --surface: var(--ez-surface);
   --surface-2: var(--ez-surface-2);
-  --table-head: #f8fafc;
+  --table-head: var(--ez-table-head);
   --border: var(--ez-border);
   --border-soft: var(--ez-border-soft);
   --text: var(--ez-text);
   --text-muted: var(--ez-muted);
   --text-meta: var(--ez-meta);
-  --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.24);
+  --primary-soft: var(--ez-accent-soft);
+  --focus-ring: var(--ez-focus-ring);
 }
 
 :root[data-theme="dark"],
 :root[data-renk="mavi"][data-theme="dark"],
 :root[data-tasarim="cam"][data-renk="mavi"][data-theme="dark"] {
-  --ez-bg: #000000;
-  --ez-rail: #07080b;
-  --ez-surface: #0a0c10;
-  --ez-surface-2: #12151d;
-  --ez-border: #1f2430;
-  --ez-border-soft: #171b24;
-  --ez-border-strong: #2d3446;
-
-  --ez-text: #f8fafc;
-  --ez-text-2: #cbd5e1;
-  --ez-muted: #94a3b8;
-  --ez-meta: #8a94a7;
-
-  --ez-accent: #2563eb; /* beyaz yazılı düğme zemini: kontrast 5,2 */
-  --ez-accent-hover: #1d4ed8;
-  --ez-accent-fg: #93c5fd; /* koyu zeminde yazı olarak vurgu */
-  --ez-accent-soft: rgba(59, 130, 246, 0.15);
-  --ez-accent-border: rgba(59, 130, 246, 0.42);
-  --ez-dot: #22c55e;
-
-  --ez-green-bg: rgba(34, 197, 94, 0.18);
-  --ez-green-fg: #4ade80;
-  --ez-warn: #fbbf24;
-  --ez-warn-soft: rgba(245, 158, 11, 0.18);
-  --ez-crit: #f87171;
-  --ez-crit-soft: rgba(239, 68, 68, 0.20);
-
-  --ez-shadow-card: none;
-  --ez-shadow-sel: 0 0 0 3px rgba(59, 130, 246, 0.20), 0 0 24px rgba(59, 130, 246, 0.14);
-  --ez-shadow-btn: 0 6px 18px rgba(37, 99, 235, 0.30);
-
   --btn-bg: var(--ez-accent);
-  --btn-fg: #ffffff;
+  --btn-fg: var(--ez-btn-fg);
   --btn-hover: var(--ez-accent-hover);
-  --table-head: #10131a;
   /* Eski ekranların renk değişkenleri gece modunda da koyu zemine uyar */
   --success: var(--ez-green-fg);
   --lime-soft: var(--ez-green-bg);
   --warning: var(--ez-warn);
   --warning-soft: var(--ez-warn-soft);
   --danger-soft: var(--ez-crit-soft);
-  --focus-ring: 0 0 0 3px rgba(59, 130, 246, 0.30);
+  --focus-ring: var(--ez-focus-ring);
 }
 
 /* Strip legacy blurry ambient blobs */
@@ -117,12 +55,12 @@
 body {
   background: var(--ez-bg) !important;
   color: var(--ez-text) !important;
-  font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  font-family: var(--font-govde) !important;
   -webkit-font-smoothing: antialiased;
 }
 
 .mono {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -154,7 +92,7 @@ body {
 }
 
 :root[data-tasarim="cam"] .sidebar-marka h2 {
-  font-family: 'Bricolage Grotesque', 'Manrope', sans-serif !important;
+  font-family: var(--font-baslik) !important;
   font-weight: 800 !important;
   letter-spacing: -0.025em !important;
   color: var(--ez-text) !important;
@@ -194,8 +132,8 @@ body {
   flex-shrink: 0;
 }
 .sb-nokta.yesil { background: var(--ez-dot); }
-.sb-nokta.sari { background: #d97706; }
-.sb-nokta.kirmizi { background: #dc2626; }
+.sb-nokta.sari { background: var(--ez-warn); }
+.sb-nokta.kirmizi { background: var(--ez-crit); }
 .sb-nokta.gri { background: var(--ez-meta); }
 :root[data-kenar="dar"] .sb-durum { display: none; }
 @media (min-width: 901px) {
@@ -259,7 +197,7 @@ body {
   box-shadow: none !important;
 }
 .topbar h1#page-title {
-  font-family: 'Bricolage Grotesque', 'Manrope', sans-serif !important;
+  font-family: var(--font-baslik) !important;
   font-size: 18px !important;
   font-weight: 800 !important;
   letter-spacing: -0.02em !important;
@@ -296,7 +234,7 @@ body {
   white-space: nowrap;
 }
 .ez-kbd {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 700;
   padding: 2px 6px;
@@ -310,8 +248,8 @@ body {
   height: 38px;
   padding: 0 14px !important;
   border-radius: 10px !important;
-  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
-  color: #ffffff !important;
+  background: var(--ez-accent) !important;
+  color: var(--ez-btn-fg) !important;
   border: none !important;
   font-size: 12.8px !important;
   font-weight: 700 !important;
@@ -324,12 +262,12 @@ body {
   text-decoration: none;
 }
 .ez-top-cta .ez-cta-k {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 800;
   padding: 2px 5.5px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--ez-kisayol-overlay);
 }
 
 @media (max-width: 900px) {
@@ -395,7 +333,7 @@ body {
   color: var(--ez-accent-fg);
 }
 .v15-tool .tk {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 .v15-cnt {
@@ -407,15 +345,15 @@ body {
   padding: 0 4px;
   border-radius: 999px;
   background: var(--ez-accent);
-  color: #ffffff;
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  color: var(--ez-btn-fg);
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.v15-cnt.a { background: #92400e; }
+.v15-cnt.a { background: var(--ez-warn-btn); }
 
 /* Board + Sağ Müfettiş 2 Sütun */
 .v15-main {
@@ -439,7 +377,7 @@ body {
     width: min(400px, 92vw); border-radius: 0 !important; overflow-y: auto;
     transform: translateX(105%); visibility: hidden;
     transition: transform 180ms ease, visibility 0s linear 180ms;
-    box-shadow: -12px 0 32px rgba(11, 14, 20, 0.18) !important;
+    box-shadow: var(--ez-shadow-modal) !important;
   }
   .v15-ins.acik { transform: none; visibility: visible; transition: transform 180ms ease; }
   .v15-ins-kapat {
@@ -472,7 +410,7 @@ body {
   flex-wrap: wrap;
 }
 .v15-title {
-  font-family: 'Bricolage Grotesque', 'Manrope', sans-serif;
+  font-family: var(--font-baslik);
   font-size: 24px;
   font-weight: 800;
   letter-spacing: -0.03em;
@@ -488,7 +426,7 @@ body {
 }
 .v15-stats b {
   color: var(--ez-text);
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .v15-filters {
@@ -512,7 +450,7 @@ body {
 .v15-fpill.active {
   background: var(--ez-accent) !important;
   border-color: var(--ez-accent-fg) !important;
-  color: #ffffff !important;
+  color: var(--ez-btn-fg) !important;
 }
 
 /* 3 sütunlu banko tahtası */
@@ -539,13 +477,13 @@ body {
   border-bottom: 1px solid var(--ez-border);
 }
 .v15-cname {
-  font-family: 'Bricolage Grotesque', 'Manrope', sans-serif;
+  font-family: var(--font-baslik);
   font-size: 15.5px;
   font-weight: 700;
   color: var(--ez-text);
 }
 .v15-ccnt {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 700;
   padding: 2px 7px;
@@ -583,7 +521,7 @@ body {
   border: 2px solid var(--ez-accent);
   box-shadow: var(--ez-shadow-sel);
 }
-.v15-card.urgent { border-color: rgba(239, 68, 68, 0.45); }
+.v15-card.urgent { border-color: var(--ez-crit-border); }
 
 .v15-ctop {
   display: flex;
@@ -598,7 +536,7 @@ body {
   min-width: 0;
 }
 .v15-ctype {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 800;
   padding: 2px 5.5px;
@@ -621,8 +559,8 @@ body {
   padding: 0 5px;
   border-radius: 999px;
   background: var(--ez-accent);
-  color: #ffffff;
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  color: var(--ez-btn-fg);
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 800;
   display: flex;
@@ -630,8 +568,8 @@ body {
   justify-content: center;
   flex-shrink: 0;
 }
-.v15-cnum.r { background: #b91c1c; }
-.v15-cnum.g { background: #166534; }
+.v15-cnum.r { background: var(--ez-danger-btn); }
+.v15-cnum.g { background: var(--ez-success-btn); }
 .v15-cdesc {
   font-size: 12px;
   color: var(--ez-muted);
@@ -646,7 +584,7 @@ body {
 }
 .v15-tags { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .v15-tag {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 800;
   padding: 2px 6px;
@@ -657,7 +595,7 @@ body {
 .v15-tag.a { background: var(--ez-warn-soft); color: var(--ez-warn); }
 .v15-tag.r { background: var(--ez-crit-soft); color: var(--ez-crit); }
 .v15-time {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--ez-muted);
   display: inline-flex;
@@ -697,7 +635,7 @@ body {
   gap: 4px;
 }
 .v15-ins-name {
-  font-family: 'Bricolage Grotesque', 'Manrope', sans-serif;
+  font-family: var(--font-baslik);
   font-size: 19px;
   font-weight: 800;
   color: var(--ez-text);
@@ -757,7 +695,7 @@ body {
   font-size: 12px;
   color: var(--ez-muted);
 }
-.v15-pbr b { font-family: 'Cascadia Mono', Consolas, monospace; color: var(--ez-text); }
+.v15-pbr b { font-family: var(--font-mono); color: var(--ez-text); }
 .v15-pbnet {
   display: flex;
   justify-content: space-between;
@@ -767,7 +705,7 @@ body {
   border-top: 1px solid var(--ez-border);
 }
 .v15-pbnet strong {
-  font-family: 'Bricolage Grotesque', 'Manrope', sans-serif;
+  font-family: var(--font-baslik);
   font-size: 28px;
   font-weight: 800;
   color: var(--ez-accent-fg);
@@ -813,7 +751,7 @@ body {
   height: 26px !important;
   padding: 0 8px !important;
   margin: 0 !important;
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px !important;
   font-weight: 700;
   text-align: right;
@@ -822,8 +760,8 @@ body {
 .v15-f12 {
   height: 44px;
   border-radius: 10px !important;
-  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
-  color: #ffffff !important;
+  background: var(--ez-accent) !important;
+  color: var(--ez-btn-fg) !important;
   font-size: 13.5px !important;
   font-weight: 800 !important;
   display: flex;
@@ -868,7 +806,7 @@ body {
   color: var(--ez-muted);
 }
 .v15-fg { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.v15-fg b { color: var(--ez-text); font-family: 'Cascadia Mono', Consolas, monospace; }
+.v15-fg b { color: var(--ez-text); font-family: var(--font-mono); }
 
 
 /* Tahta kartı bir düğmedir (klavyeyle seçilebilir); düğme görünümü sıfırlanır */
@@ -887,11 +825,11 @@ button.v15-card {
 .v15-pbnet-baslik { font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--ez-muted); }
 .v15-eylemler { display: flex; flex-direction: column; gap: 7px; }
 .v15-f12-k {
-  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   padding: 2px 6px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--ez-kisayol-overlay);
 }
 .v15-kritik { color: var(--ez-crit) !important; }
 .v15-kamu, .v15-soguk { display: inline-flex; align-items: center; gap: 6px; }
@@ -952,12 +890,12 @@ button.v15-card {
    3. GLOBAL COMPONENTS & LOGIN & POS POLISH (All 56 Subviews)
    ========================================================================== */
 :root[data-renk="mavi"] button:not(.secondary):not(.ikon-btn):not(.kenar-btn):not(.cp-ac):not(.link):not([class*="sekme"]):not(.segment-cip) {
-  border-radius: 9px !important;
+  border-radius: var(--ez-kose-kontrol) !important;
 }
 :root[data-tasarim="cam"][data-renk="mavi"] .card {
   background: var(--ez-surface) !important;
   border: 1px solid var(--ez-border) !important;
-  border-radius: 13px !important;
+  border-radius: var(--ez-kose-kart) !important;
   box-shadow: var(--ez-shadow-card) !important;
 }
 .toolbar input,
@@ -968,7 +906,7 @@ button.v15-card {
 .modal input:not([type="checkbox"]):not([type="radio"]),
 .modal select,
 .modal textarea {
-  border-radius: 9px !important;
+  border-radius: var(--ez-kose-kontrol) !important;
   border: 1px solid var(--ez-border) !important;
   background: var(--ez-surface-2) !important;
   color: var(--ez-text) !important;
@@ -1018,9 +956,9 @@ main table td {
   box-shadow: var(--ez-shadow-card) !important;
 }
 .login-card button[type="submit"] {
-  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
-  color: #ffffff !important;
-  border-radius: 10px !important;
+  background: var(--ez-accent) !important;
+  color: var(--ez-btn-fg) !important;
+  border-radius: var(--ez-kose-kontrol) !important;
   font-weight: 700 !important;
 }
 
@@ -1030,20 +968,20 @@ main table td {
 .badge.ok, .badge.tip-takviye { background: var(--ez-green-bg) !important; color: var(--ez-green-fg) !important; }
 .badge.warn { background: var(--ez-warn-soft) !important; color: var(--ez-warn) !important; }
 .badge.danger { background: var(--ez-crit-soft) !important; color: var(--ez-crit) !important; }
-button.danger { background: #b91c1c !important; color: #ffffff !important; }
-button.danger:hover { background: #991b1b !important; }
-label.dugme:not(.secondary), a.dugme:not(.secondary) { color: #ffffff !important; }
+button.danger { background: var(--ez-danger-btn) !important; color: var(--ez-btn-fg) !important; }
+button.danger:hover { background: var(--ez-danger-btn-hover) !important; }
+label.dugme:not(.secondary), a.dugme:not(.secondary) { color: var(--ez-btn-fg) !important; }
 /* Kağıt görünümlü etiket alanında (beyaz) boş durum yazısı */
 .etiket-sayfa .empty-state, #etiket-sayfa .empty-state { color: #4b5567 !important; }
 /* Gece modunda içerikteki düz bağlantılar açık mavi (koyu mavi koyu zeminde okunmuyordu) */
 :root[data-theme="dark"] .content a:not([class]) { color: var(--ez-accent-fg); }
 /* Klasik görünüm: koyu menüdeki grup başlıkları */
-:root:not([data-tasarim="cam"]) .nav-grup { color: #a3a3a3 !important; }
+:root:not([data-tasarim="cam"]) .nav-grup { color: color-mix(in srgb, var(--ez-btn-fg) 68%, transparent) !important; }
 
 /* Ana sayfa: satışa ürün ekle (barkod / ad), mini liste, para üstü */
 .v15-hizli { position: relative; display: flex; flex-direction: column; gap: 8px; }
 .v15-hizli input[type="search"] { width: 100%; height: 40px; border-radius: 10px; border: 1px dashed var(--ez-border-strong); background: var(--ez-surface); color: var(--ez-text); padding: 0 12px; font-size: 13px; }
-.v15-urun-sonuc { position: absolute; top: 44px; left: 0; right: 0; z-index: 40; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 10px; background: var(--ez-surface); border: 1px solid var(--ez-border); box-shadow: 0 10px 24px rgba(11, 14, 20, .12); }
+.v15-urun-sonuc { position: absolute; top: 44px; left: 0; right: 0; z-index: 40; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 10px; background: var(--ez-surface); border: 1px solid var(--ez-border); box-shadow: var(--ez-shadow-modal); }
 .v15-urun { display: flex !important; justify-content: space-between; gap: 10px; width: 100%; text-align: left; font-size: 13px; border-radius: 8px !important; }
 .v15-urun-yok { padding: 8px; color: var(--ez-muted); font-size: 12px; }
 .v15-hizli-sepet { padding: 10px 12px; border-radius: 11px; background: var(--ez-surface-2); border: 1px solid var(--ez-border); }
@@ -1066,7 +1004,253 @@ label.dugme:not(.secondary), a.dugme:not(.secondary) { color: #ffffff !important
   display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
   font-size: 12px; color: var(--ez-muted);
 }
-.v15-sgk b { color: var(--ez-text); font-family: 'Cascadia Mono', Consolas, monospace; }
+.v15-sgk b { color: var(--ez-text); font-family: var(--font-mono); }
 .v15-sgk .v15-sgk-baslik { font-weight: 800; color: var(--ez-text); }
 .v15-sgk .v15-sgk-donem { font-weight: 700; color: var(--ez-text-2); }
 .v15-sgk .v15-sgk-not { font-size: 12px; color: var(--ez-muted); font-style: italic; }
+
+/* ==========================================================================
+   5. ECZAM PRO v16 YÜKSELTMELERİ (Canlı Tahta Arama, Sütun Şeritleri,
+      Hızlı Banknot Kısayolları ve Doz Çizelgesi)
+   ========================================================================== */
+.v16-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.v16-search {
+  position: relative;
+  min-width: 190px;
+  max-width: 280px;
+}
+.v16-search input {
+  width: 100%;
+  height: 32px;
+  background: var(--ez-surface);
+  border: 1px solid var(--ez-border);
+  border-radius: 9px;
+  padding: 0 32px 0 11px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ez-text);
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.v16-search input:focus {
+  border-color: var(--ez-accent);
+  box-shadow: var(--focus-ring);
+}
+.v16-search .ez-kbd {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.v15-col { border-top: 3px solid var(--ez-border-strong) !important; }
+.v15-col[data-sutun="gelen"] { border-top-color: var(--ez-accent) !important; }
+.v15-col[data-sutun="kontrol"] { border-top-color: var(--ez-warn) !important; }
+.v15-col[data-sutun="hazir"] { border-top-color: var(--ez-dot) !important; }
+
+.v15-card {
+  border-left: 3px solid transparent !important;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.v15-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--ez-border-strong);
+}
+.v15-card.urgent { border-left-color: var(--ez-crit) !important; }
+.v15-card.selected { border-left-color: var(--ez-accent) !important; }
+
+.v16-bills {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.v16-bill {
+  background: var(--ez-surface);
+  border: 1px solid var(--ez-border);
+  color: var(--ez-text-2);
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.v16-bill:hover {
+  border-color: var(--ez-accent);
+  color: var(--ez-accent-fg);
+  background: var(--ez-accent-soft);
+}
+
+.v15-thermal {
+  border: 1.5px solid #0e0e0d !important;
+  border-radius: 9px !important;
+  background: #ffffff;
+  color: #0e0e0d;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.v15-th-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #0e0e0d;
+}
+.v15-th-veri {
+  display: grid;
+  gap: 6px;
+}
+.v15-th-kalem {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+.v15-th-aclik {
+  background: #0e0e0d;
+  color: #ffffff;
+  border-radius: 3px;
+  padding: 2px 6px;
+}
+.v15-th-slots {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.v15-th-s {
+  border: 1px solid #0e0e0d !important;
+  border-radius: 4px;
+  padding: 0 !important;
+  overflow: hidden;
+  background: #ffffff !important;
+  text-align: center;
+}
+.v15-th-s small {
+  display: block;
+  width: 100%;
+  background: #0e0e0d;
+  color: #ffffff !important;
+  padding: 2px 0;
+  font-weight: 800;
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+}
+.v15-th-s strong {
+  display: block;
+  padding: 3px 0;
+  color: #0e0e0d !important;
+  font-size: 12.5px;
+}
+
+/* ==========================================================================
+   6. GİRİŞ EKRANI, KPI, TABLO VE FORM İNCELİKLERİ
+   ========================================================================== */
+:root[data-tasarim="cam"][data-renk="mavi"] .login-card,
+.login-card {
+  border-top: 3px solid var(--ez-accent) !important;
+  padding: 30px 28px !important;
+}
+.login-marka {
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.login-marka h1 {
+  font-family: var(--font-baslik);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--ez-text);
+}
+.login-card .field input {
+  height: 42px;
+  border-radius: var(--ez-kose-kontrol);
+  border: 1px solid var(--ez-border);
+  background: var(--ez-surface-2);
+  color: var(--ez-text);
+  padding: 0 12px;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+.login-card .field input:focus {
+  border-color: var(--ez-accent);
+  background: var(--ez-surface);
+  box-shadow: var(--ez-focus-ring);
+  outline: none;
+}
+.login-card button[type="submit"] {
+  height: 44px;
+  box-shadow: var(--ez-shadow-btn);
+  transition: filter 0.14s ease, transform 0.14s ease;
+}
+.login-card button[type="submit"]:hover {
+  filter: brightness(1.04);
+}
+.demo-hints {
+  margin-top: 18px;
+  padding: 11px 13px;
+  border-radius: var(--ez-kose-kontrol);
+  background: var(--ez-surface-2);
+  border: 1px dashed var(--ez-border-strong);
+  color: var(--ez-muted);
+  font-size: var(--ez-yazi-kucuk);
+  line-height: 1.55;
+}
+
+/* KPI ve özet kartları */
+.v15-kpi {
+  border: 1px solid var(--ez-border);
+  border-radius: var(--ez-kose-kart);
+  transition: border-color 0.14s ease;
+}
+.v15-kpi:hover {
+  border-color: var(--ez-accent-border);
+}
+.v15-kpi-deger {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+}
+
+/* Hızlı modül şeridi aktif vurgu */
+.v15-tool {
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+.v15-tool.active {
+  box-shadow: inset 0 -2px 0 var(--ez-accent);
+}
+
+/* Tüm 56 görünümde tablo başlıkları ve form odak halkaları */
+.card table th,
+main table th {
+  font-size: 11.5px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.card input:focus,
+.card select:focus,
+.card textarea:focus,
+main input:focus,
+main select:focus,
+main textarea:focus {
+  border-color: var(--ez-accent) !important;
+  box-shadow: var(--ez-focus-ring) !important;
+  outline: none;
+}
+
+:root[data-hafif="1"] .login-card button[type="submit"],
+:root[data-hafif="1"] .v15-kpi,
+:root[data-hafif="1"] .v15-tool,
+:root[data-hafif="1"] .v15-card {
+  transition: none !important;
+  transform: none !important;
+}

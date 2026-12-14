@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   const view = {
     async render(container) {
@@ -11,7 +12,7 @@
           <h3>Otomatik Günlük Yedekler</h3>
           <p><label><input type="checkbox" id="yedek-belgeler" style="width:auto" disabled> ${WebDil.t('Reçete ve rapor belgelerini yedeğe dahil et')}</label></p>
           <p class="form-ipucu">${WebDil.t('Belgeler dahil edilmezse belge klasörünü ayrıca yedekleyin.')}</p>
-          <p class="form-ipucu">Sunucu çalışırken günde bir kez kendiliğinden yedek alınır ve son 14 yedek saklanır (sunucudaki <code>web/data/yedekler</code> klasörü).</p>
+          <p class="form-ipucu" id="oto-ayar">Yerel yedek ayarları yükleniyor…</p>
           <button class="secondary" id="oto-simdi">Şimdi Yedek Al</button>
           <table style="margin-top:10px"><thead><tr><th>Dosya</th><th>Tarih</th><th class="num">Boyut</th><th></th></tr></thead><tbody id="oto-liste"></tbody></table>
         </div>
@@ -21,7 +22,7 @@
           <div class="form-grid">
             <div style="grid-column:1/-1"><label>Klasör</label><input id="bu-klasor" placeholder="C:\\Users\\Ad\\OneDrive\\Eczam Yedekleri" /><div id="bu-adaylar" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"></div></div>
             <div><label>Yedek şifresi</label><input id="bu-sifre" type="password" autocomplete="new-password" placeholder="En az 8 karakter" /><small id="bu-sifre-durum" class="form-ipucu"></small></div>
-            <div><label>Saklanacak yedek</label><input id="bu-sakla" type="number" min="1" max="365" /></div>
+            <div><label>Saklanacak yedek</label><input id="bu-sakla" type="number" min="1" max="3650" /></div>
             <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" id="bu-aktif" style="width:auto" /> Bulut yedeği açık</label></div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button id="bu-kaydet">Kaydet</button><button class="secondary" id="bu-simdi">Şimdi yedek al ve buluta yaz</button><span id="bu-son" class="form-ipucu" style="align-self:center;margin:0"></span></div>
@@ -33,6 +34,7 @@
           <input type="file" id="yedek-dosya" accept=".json,.gz,.eczam,application/json" />
           <input type="password" id="yedek-sifre" placeholder="Şifreli (.eczam) yedekse şifresi" autocomplete="off" style="margin-top:8px;max-width:320px" />
           <button id="yedek-yukle-btn" class="danger" style="margin-top:10px">Yedeği Geri Yükle</button>
+          <p id="yedek-yukle-sonuc" role="status" hidden></p>
         </div>
       `;
 
@@ -48,10 +50,14 @@
         catch (err) { belgeAyari.checked = !belgeAyari.checked; UI.toast(err.message, 'error'); }
         finally { belgeAyari.disabled = false; }
       });
+      const otoAyar = container.querySelector('#oto-ayar');
+      Api.get('/api/yedekleme/otomatik/ayar').then((ayar) => {
+        const durum = ayar.aktif ? 'Sunucu çalışırken günlük yedek alınır.' : 'Otomatik yedek kapalı. Elle yedek alabilirsiniz.';
+        otoAyar.textContent = `${durum} Son ${ayar.sakla} yedek ${ayar.klasor} klasöründe saklanır. Ortam ayarlarını değiştirdikten sonra sunucuyu yeniden başlatın.`;
+      }).catch(() => { otoAyar.textContent = 'Yerel yedek ayarları okunamadı.'; });
       const otoYenile = async () => {
         const liste = await Api.get('/api/yedekleme/otomatik');
-        const hedef = document.getElementById('oto-liste');
-        if (!hedef) return; // baska sayfaya gecildi
+        const hedef = container.querySelector('#oto-liste');
         hedef.innerHTML = liste.length
           ? liste
               .map(
@@ -61,19 +67,23 @@
               .join('')
           : '<tr><td colspan="4" class="empty-state">Henüz otomatik yedek yok</td></tr>';
       };
-      document.getElementById('oto-simdi').addEventListener('click', async () => {
+      container.querySelector('#oto-simdi').addEventListener('click', async () => {
         try {
-          const r = await Api.post('/api/yedekleme/otomatik/simdi', {});
-          UI.toast(`Yedek alındı: ${r.dosya}`, 'success');
-          otoYenile();
+          await SayfaIsleri.izle(container, async () => {
+            const r = await Api.post('/api/yedekleme/otomatik/simdi', {});
+            UI.toast(`Yedek alındı: ${r.dosya}`, 'success');
+            await otoYenile();
+          });
         } catch (err) {
           UI.toast(err.message, 'error');
         }
       });
       otoYenile();
 
-      document.getElementById('yedek-yukle-btn').addEventListener('click', async () => {
-        const dosyaInput = document.getElementById('yedek-dosya');
+      const yukleBtn = container.querySelector('#yedek-yukle-btn');
+      const sonuc = container.querySelector('#yedek-yukle-sonuc');
+      yukleBtn.addEventListener('click', async () => {
+        const dosyaInput = container.querySelector('#yedek-dosya');
         const dosya = dosyaInput.files[0];
         if (!dosya) {
           UI.toast('Lütfen bir yedek dosyası seçin', 'error');
@@ -81,18 +91,28 @@
         }
         if (!(await UI.confirmSil('Mevcut tüm veri yedekteki veriyle değiştirilecek. Önce yedek kontrol edilir ve mevcut verinin güvenlik yedeği alınır. Devam edilsin mi?'))) return;
 
+        yukleBtn.disabled = true;
+        sonuc.hidden = true;
         try {
-          const sifre = document.getElementById('yedek-sifre').value;
-          const yanit = await fetch('/api/yedekleme/import-dosya', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/octet-stream', ...(sifre ? { 'X-Yedek-Sifre': encodeURIComponent(sifre) } : {}) },
-            body: await dosya.arrayBuffer()
+          await SayfaIsleri.izle(container, async () => {
+            const sifre = container.querySelector('#yedek-sifre');
+            const yanit = await fetch('/api/yedekleme/import-dosya', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/octet-stream', ...(sifre.value ? { 'X-Yedek-Sifre': encodeURIComponent(sifre.value) } : {}) },
+              body: dosya
+            });
+            const v = await yanit.json();
+            if (!yanit.ok) throw new Error(v.error || 'Geri yüklenemedi');
+            sonuc.textContent = `Yedek geri yüklendi (${v.satir_sayisi} kayıt). Önceki veri güvenlik yedeğinde: ${v.guvenlik_yedegi}`;
+            sonuc.hidden = false;
+            sifre.value = '';
+            dosyaInput.value = '';
+            UI.toast(sonuc.textContent, 'success');
           });
-          const v = await yanit.json();
-          if (!yanit.ok) throw new Error(v.error || 'Geri yüklenemedi');
-          UI.toast(`Yedek geri yüklendi (${v.satir_sayisi} kayıt). Önceki veri güvenlik yedeğinde: ${v.guvenlik_yedegi}`, 'success');
         } catch (err) {
           UI.toast(err.message || 'Dosya okunamadı', 'error');
+        } finally {
+          yukleBtn.disabled = false;
         }
       });
 
@@ -117,7 +137,7 @@
       });
       container.querySelector('#bu-kaydet').addEventListener('click', async () => {
         try {
-          const govde = { klasor: container.querySelector('#bu-klasor').value, sakla: Number(container.querySelector('#bu-sakla').value), aktif: container.querySelector('#bu-aktif').checked };
+          const govde = { klasor: container.querySelector('#bu-klasor').value, sakla: container.querySelector('#bu-sakla').value, aktif: container.querySelector('#bu-aktif').checked };
           const sifre = container.querySelector('#bu-sifre').value;
           if (sifre) govde.sifre = sifre;
           await Api.put('/api/yedekleme/bulut', govde);

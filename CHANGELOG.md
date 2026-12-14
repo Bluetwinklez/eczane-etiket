@@ -5,6 +5,114 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.45]
+
+### Fatura ve mobil
+
+- Web fatura düzenleme ekranına yan fotoğraf önizleme paneli eklendi.
+- Yerel OCR artık parti/SKT alanlarını, aynı satırdaki fatura/vade tarihlerini, fatura numarasındaki bölüm boşluklarını ve etiketli toplamları daha doğru okuyor; barkod kontrol hanesi doğrulanıyor.
+- XML faturalarındaki parti ve SKT bilgileri stoğa taşınıyor; onay listesinde kuruş farkları ve mükerrer fatura kontrolü doğru tedarikçiyle gösteriliyor.
+- Mobil fatura görüntüleyicisinde klavye odağı, yakınlaştırma, kalemleri yeniden yükleme, silinen sayfa karekodu ve parola korumalı PDF / çoklu ZIP bildirimleri iyileştirildi.
+
+### Masaüstü etiket programı
+
+- Etiket ölçüleri otomatik reçete algılamasından ayrıldı; okunamayan Medula reçetesinde form korunuyor.
+- Başarısız etiket yazdırma ve A4 çizelge açılış hatalarında geçici PDF dosyaları temizleniyor.
+
+## [1.14.44]
+
+### Fatura ve mobil
+
+- Mobilde fotoğrafları döndürüp sıralayın. Çözünürlük veya kontrast düşükse gönderim öncesi uyarı görünür.
+- Yerel OCR ile faturayı okuyun, yükleme ilerlemesini izleyin ve kontrol gereken kalemleri kartlarda inceleyin. Bağlantı hatasından sonra gönderimi aynı taslakla yeniden deneyebilirsiniz.
+- OCR sonuçlarında bir kuruşluk toplam farkı da gösterilir. Web paneli, aynı şubenin son alışına göre yüzde 15’i aşan fiyat artışını işaretler.
+- Aynı ETTN ya da bağlantı kesintisinden sonra tekrarlanan aynı gönderim ikinci fatura oluşturmaz.
+
+### Masaüstü etiket programı
+
+- A4 ilaç çizelgesinin her sayfasında doz başlıkları tekrarlanır. Uzun adlar kenar boşluklarına sığdırılır.
+- Açılmayan yazıcı için hata gösterilir ve başarısız PDF kaydında var olan dosya korunur. Program dar ekranlarda pencereye sığar.
+
+## [1.14.43]
+
+### Hız ve donma
+
+- Depo iadesi onay beklerken aynı düğmeye tekrar basmak ikinci bir onay penceresi açmaz. Vazgeçerseniz iadeyi yeniden başlatabilirsiniz.
+
+### Veri taşıma
+
+- Dosya sütunlarını eşleştirmek için kullandığınız düzeni kaydederken, adını panelin kendi penceresinde girebilirsiniz. Varsa önceki ad hazır gelir.
+
+### Ayarlar
+
+- Yapay zekâ sohbetini kullanmak için yöneticinin Ayarlar'dan Claude anahtarını girmesi gerekir. Bağlantı yoksa sohbet penceresinden komut paletini açabilirsiniz. Yapay zekâ penceresi gerçek Claude bağlantısıyla henüz denenmedi.
+
+### Görünüm
+
+- Silme onayları, bilgi mesajları ve metin girişleri programın kendi penceresinde açılır. Bu pencereleri klavyeyle kullanabilir, Esc ile kapatabilirsiniz. Dar ekranda hızlı satışın üzerindeki pencereye de ulaşabilirsiniz.
+
+### Etiket programı
+
+- Panelde kullanım etiketi satırları otomatik kopyalanamazsa, satırlar bir pencere içinde gösterilir. Buradan elle kopyalayıp masaüstüne aktarabilirsiniz.
+
+### Sistem ekranı
+
+- Yönetici, İşlem Kaydı ekranında yapay zekânın hangi işlemi yaptığını ve kimin onay verdiğini görebilir. Sohbet mesajları işlem kaydına yazılmaz.
+
+### Diğer
+
+- Panelin sağ altından yapay zekâ sohbetini açabilirsiniz. Yetkinize göre stok, fiyat, son kullanma tarihi, sipariş, alış faturası ve satış özeti bilgilerine bakar. Önerdiği sayfayı düğmeye basarak açabilirsiniz.
+- Sohbet, yetkinize göre fatura bilgisi, ürün fiyatı veya raf yeri değişikliği önerebilir, sipariş taslağı hazırlayabilir ve eczane içi görev ekleyebilir. Onay kartında neyin değişeceğini görürsünüz. Yalnızca onay verdiğiniz işlemler uygulanır. Hasta, müşteri, reçete ve veresiye kayıtlarına dokunmaz.
+
+## [1.14.42]
+
+### Hız ve donma
+
+- Panel ilk açılışta daha az yükleme yapar. Bir sayfa ilk kez açıldığında hazırlanır ve sonraki geçişlerde o hazırlık tekrarlanmaz.
+- Ana sayfa, müşteri listesi, uzun süredir satılmayan ürünlerin raporu ve sipariş önerileri daha hızlı hazırlanır. Stok analizi yapılırken, faturalar dışa aktarılırken veya yedek indirilirken paneldeki diğer işler daha az bekler.
+- Bildirim zili her sayfa geçişinde yeniden kontrol yapmaz. Zili açtığınızda bildirimler güncellenir.
+
+### Veri taşıma
+
+- Dosyalardaki barkod, tutar, tarih ve adlar daha doğru okunur. Aynı ürünün farklı partileri ayrı kalır. Aktarım öncesi hangi satırların sorunlu olduğunu görebilir, hata listesini indirebilirsiniz.
+- Rapor çıktıları ve sütunlu metin dosyaları da okunur. Tekrarlanan başlık ve toplam satırları atlanır. Dosya satış veya hareket dökümüne benziyorsa uyarı çıkar ve stok aktarımı için elle seçim gerekir. Borç ve alacak ekstresinde aynı kişinin satırları tek açılış bakiyesinde toplanır.
+- Kayıtları değiştirmeden aktarımı deneyebilir, dosyadaki toplamlarla işlenecek tutarları karşılaştırabilirsiniz. Aynı dosya yeniden seçilirse uyarı çıkar. Aktarımdan önce yedek alınır. Yönetici, sonradan değişen kayıtları ve mali hareketleri koruyarak aktarımı geri alabilir.
+
+### Ayarlar
+
+- Ayarlar başlıklara ayrıldı ve arama eklendi. Yönetici işletme ve belge yedeği tercihlerini parolalar yer almadan dosyaya alabilir, içe aktarmadan önce değişiklikleri görebilir ve son ayar değişikliklerini inceleyebilir.
+- e-Arşiv KDV oranı boş veya hatalı girilirse uyarı çıkar ve eski değer korunur. Kullanım etiketi için seçtiğiniz ölçü bir sonraki açılışta da gelir.
+
+### Görünüm
+
+- Panelin sayfalarında renkler, düğmeler ve yazılar daha tutarlı görünüyor. Durmadan hareket eden süsler ve bulanık arka planlar azaltıldı. Hafif kip ile görsel efektleri daha da azaltabilirsiniz.
+- Ana sayfadaki kartlarda arama yapabilirsiniz. Hızlı satışta tam tutarı veya banknotu seçince para üstü hesaplanır.
+
+### Etiket programı
+
+- Yazı yazarken etiket ön izlemesi kısa bir beklemeden sonra yenilenir. Windows'ta kopyalanan metin değişmedikçe yeniden okunmaz. Böylece yazarken ve ilaç ararken program daha az oyalanır.
+- Etiketin renkleri ve yerleşimi yenilendi, eczane logosu ayrılan alana sığdırılıyor. Eski etiket kayıtları yıllara göre arşivlenir ve geçmişten yine görülebilir.
+- Kullanım talimatı açıkça belirtiyorsa etikette aç veya tok karnına bilgisi gösterilir. Panelin ana sayfasında satış kalemini seçerek o ürünün etiket ön izlemesini görebilirsiniz. Talimatta vakit yazmıyorsa doz kutuları boş kalır.
+
+### Sistem ekranı
+
+- Yönetici hız testi yapabilir, sonucu dosyaya kaydedebilir ve boş disk alanını, bellek kullanımını ve son yedek durumunu görebilir. Yavaş işlemlerin süreleri ayrı bir listede görünür ve liste sıfırlanabilir.
+
+### Diğer
+
+- Başka sayfaya geçtiğinizde satış sepeti ve yarım formlar korunur. Fatura yükleme, rapor hazırlama ve veri taşıma gibi işler sürer. Döndüğünüzde sonucu kendi sayfasında görürsünüz.
+- Ctrl+K ile açılan komut paletinden sayfalara gidebilir ve bazı işlemleri başlatabilirsiniz. Kayıt değiştiren işlemler önce ön izleme ve onay ister. Palet, ileride eklenecek yapay zekâ penceresinin temelini oluşturuyor.
+- Güncellemeden önce son kayıtları da içeren bir yedek alınır. Yedek alınamazsa program güncellemeyi durdurur.
+
+## [1.14.41]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Yarım kalan iş başka sayfaya geçince kaybolmaz.** Eskiden bir sayfada iş sürerken (kayıt, içe aktarma, fatura yükleme) ya da bir pencere doldurulmuşken başka sayfaya geçince o sayfa tamamen siliniyordu.
+  - Süren işlem arkada devam eder. Bitince "işlem tamamlandı" bildirimi çıkar; sayfaya dönünce sonuç ekrandadır.
+  - İçine bir şey yazılmış pencere ve form, sayfaya dönünce kaldığı gibi durur.
+  - Yarım işi olmayan sayfa eskisi gibi baştan çizilir, yani güncel veri görünür. Aynı anda en çok 5 sayfa saklanır.
+
 ## [1.14.40]
 
 Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.

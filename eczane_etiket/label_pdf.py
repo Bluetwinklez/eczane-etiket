@@ -11,23 +11,27 @@ bu sayede yazıcı çıktısı, kullanıcının bilgisayarında hangi fontların
 kurulu olduğundan bağımsız olarak her zaman doğru görünür.
 """
 
+from __future__ import annotations
+
 import datetime as _dt
 import os
 import platform
+import re
 import subprocess
+import tempfile
 from dataclasses import dataclass
-from typing import Optional
-
-from reportlab.graphics import renderPDF
-from reportlab.graphics.barcode.qr import QrCodeWidget
-from reportlab.graphics.shapes import Drawing
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.units import mm
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.pdfgen import canvas
+from functools import cache
+from pathlib import Path
+from typing import TYPE_CHECKING, Optional
 
 from .metin import tr_fold, tr_upper
+
+if TYPE_CHECKING:
+    from PIL import Image
+    from reportlab.pdfgen import canvas
+
+# PDF noktası cinsinden milimetre (ReportLab ile aynı dönüşüm).
+mm = 72.0 / 25.4
 
 BANNER_COLOR = (0.055, 0.055, 0.05)  # termal 203 DPI yuksek kontrast murekkep (#0e0e0d)
 WHITE = (1, 1, 1)
@@ -53,6 +57,7 @@ FONT_REGULAR = "Helvetica"
 FONT_BOLD = "Helvetica-Bold"
 
 
+@cache
 def _register_turkish_fonts() -> None:
     """Türkçe karakterleri tam destekleyen DejaVu Sans fontunu kaydeder.
 
@@ -60,6 +65,9 @@ def _register_turkish_fonts() -> None:
     Helvetica'ya düşer — program yine çalışır, sadece ı/ş/ğ gibi harfler
     hatalı görünebilir.
     """
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
     global FONT_REGULAR, FONT_BOLD
     regular_path = os.path.join(_FONTS_DIR, "DejaVuSans.ttf")
     bold_path = os.path.join(_FONTS_DIR, "DejaVuSans-Bold.ttf")
@@ -71,9 +79,6 @@ def _register_turkish_fonts() -> None:
     except Exception:
         FONT_REGULAR = "Helvetica"
         FONT_BOLD = "Helvetica-Bold"
-
-
-_register_turkish_fonts()
 
 
 @dataclass
@@ -99,8 +104,29 @@ class LabelEntry:
     copies: int = 1
 
 
+_AC_IFADE = re.compile(r"\b(?:ac karna|ac karnina|yemekten once)\b")
+_TOK_IFADE = re.compile(r"\b(?:tok karna|tok karnina|yemekten sonra|yemekle birlikte)\b")
+_OLUMSUZ_IFADE = re.compile(r"\b(?:degil\w*|kacinin\w*|sakin|\w+(?:mayin|meyin|mamali|memeli|maz|mez)(?:iz)?)\b")
+
+
+def ac_tok_rozeti(metin: str) -> Optional[str]:
+    """Açık ve çelişkisiz yemek zamanını etikette özetler."""
+    rozetler = set()
+    parcalar = re.split(r"([!?]+|(?<!\d)\.|\.(?!\d))", tr_fold(metin))
+    for cumle, noktalama in zip(parcalar[::2], parcalar[1::2] + [""]):
+        ac = _AC_IFADE.search(cumle)
+        tok = _TOK_IFADE.search(cumle)
+        if (ac or tok) and ("?" in noktalama or _OLUMSUZ_IFADE.search(cumle)):
+            return None
+        if ac:
+            rozetler.add("AÇ KARNINA")
+        if tok:
+            rozetler.add("TOK KARNINA")
+    return rozetler.pop() if len(rozetler) == 1 else None
+
+
 def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, grid: dict) -> None:
-    """4 bölmeli (SABAH | ÖĞLE | AKŞAM | GECE) yüksek kontrastlı monokrom doz çizelgesi çizer."""
+    """4 bölmeli (SABAH | ÖĞLE | AKŞAM | GECE) yüksek kontrastlı 203 DPI monokrom doz çizelgesi çizer."""
     cols = ["SABAH", "ÖĞLE", "AKŞAM", "GECE"]
     keys = ["sabah", "öğle", "akşam", "gece"]
     col_w = w / 4.0
@@ -108,15 +134,15 @@ def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, gr
 
     # Dış çerçeve ve bölmeler: 203 DPI termal yazıcıda net siyah çizgi
     c.setStrokeColorRGB(*BLACK)
-    c.setLineWidth(0.75)
+    c.setLineWidth(0.9)
     c.rect(x, y, w, h, fill=0, stroke=1)
-    c.setLineWidth(0.55)
+    c.setLineWidth(0.6)
     c.line(x, mid_y, x + w, mid_y)
     for i in range(1, 4):
         c.line(x + i * col_w, y, x + i * col_w, y + h)
 
     header_y = mid_y + (h * 0.50 - 3.9) / 2 + 0.4
-    val_y = y + (h * 0.50 - 5.4) / 2 + 0.6
+    val_y = y + (h * 0.50 - 5.8) / 2 + 0.7
 
     for i, (col_name, key) in enumerate(zip(cols, keys)):
         val = str(grid.get(key, "-")).strip() if grid else "-"
@@ -129,16 +155,18 @@ def _draw_dose_grid(c: canvas.Canvas, x: float, y: float, w: float, h: float, gr
             c.rect(cell_x, mid_y, col_w, h * 0.50, fill=1, stroke=0)
             c.setFillColorRGB(*WHITE)
         else:
-            c.setFillColorRGB(0.35, 0.35, 0.35)
+            c.setFillColorRGB(0.94, 0.94, 0.94)
+            c.rect(cell_x + 0.3, mid_y + 0.3, col_w - 0.6, h * 0.50 - 0.6, fill=1, stroke=0)
+            c.setFillColorRGB(0.38, 0.38, 0.38)
 
         c.setFont(FONT_BOLD, 3.9)
         tw = c.stringWidth(col_name, FONT_BOLD, 3.9)
         c.drawString(cell_x + (col_w - tw) / 2, header_y, col_name)
 
-        c.setFont(FONT_BOLD, 5.4 if aktif else 4.4)
-        c.setFillColorRGB(*BLACK if aktif else (0.55, 0.55, 0.55))
+        c.setFont(FONT_BOLD, 5.8 if aktif else 4.4)
+        c.setFillColorRGB(*BLACK if aktif else (0.58, 0.58, 0.58))
         goster = val if aktif else "—"
-        vw = c.stringWidth(goster, FONT_BOLD, 5.4 if aktif else 4.4)
+        vw = c.stringWidth(goster, FONT_BOLD, 5.8 if aktif else 4.4)
         c.drawString(cell_x + (col_w - vw) / 2, val_y, goster)
 
 
@@ -239,7 +267,21 @@ def drug_header(drug_name: str, package_info: str = "", parens: bool = False) ->
     return f"{name} ({package})" if parens else f"{name} {package}".strip()
 
 
-def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: float, profile: dict, entry: LabelEntry) -> None:
+def load_profile_logo(profile: dict) -> Optional[Image.Image]:
+    yol = profile.get("logo_path")
+    if not isinstance(yol, str) or not yol:
+        return None
+    from PIL import Image
+
+    try:
+        with Image.open(yol) as kaynak:
+            kaynak.thumbnail((384, 384))
+            return kaynak.convert("RGBA")
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return None
+
+
+def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: float, profile: dict, entry: LabelEntry, logo=None) -> None:
     """(ox, oy) sol-alt köşe olacak şekilde w x h boyutundaki alana tek bir etiket çizer."""
     pad = 1.5 * mm
     cursor_y = oy + h - pad
@@ -254,12 +296,29 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
     footer_h = 3.6 * mm
     footer_top = oy + pad * 0.5 + footer_h + 1.3  # bu çizginin üstüne taşılmaz
 
-    # Üst satır: hasta adı (varsa)
+    # Üst satır: hasta adı ve yemek zamanı rozeti (varsa)
+    rozet = ac_tok_rozeti(entry.instructions)
+    badge_w = 0.0
+    badge_h = 2.6 * mm
+    if rozet:
+        badge_font = 4.0
+        badge_w = c.stringWidth(rozet, FONT_BOLD, badge_font) + 2.6 * mm
+        bx = ox + w - pad - badge_w
+        by = cursor_y - badge_h + 0.5
+        c.setFillColorRGB(*BLACK)
+        c.rect(bx, by, badge_w, badge_h, fill=1, stroke=0)
+        c.setFillColorRGB(*WHITE)
+        c.setFont(FONT_BOLD, badge_font)
+        c.drawString(bx + 1.3 * mm, by + 0.65 * mm, rozet)
+        c.setFillColorRGB(*BLACK)
+
     if entry.patient_name:
         size = 4.5
         c.setFont(FONT_REGULAR, size)
-        c.drawString(ox + pad, cursor_y - size, _fit_text(c, "Hasta: " + entry.patient_name, FONT_REGULAR, size, w - pad * 2))
-        cursor_y -= (size + 1.0)
+        max_pat_w = w - pad * 2 - (badge_w + 1.5 * mm if rozet else 0)
+        c.drawString(ox + pad, cursor_y - size, _fit_text(c, "Hasta: " + entry.patient_name, FONT_REGULAR, size, max_pat_w))
+    if entry.patient_name or rozet:
+        cursor_y -= badge_h + 0.6 if rozet else 5.5
 
     # Hasta notu / bilinen alerji (varsa) — bilgi amaçlıdır, otomatik kontrol yapılmaz.
     if entry.patient_note:
@@ -298,6 +357,11 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
         c.setFont(FONT_REGULAR, date_font_size)
         c.drawString(ox + pad, cursor_y - date_font_size, _fit_text(c, date_str, FONT_REGULAR, date_font_size, w - pad * 2))
         cursor_y -= (date_font_size + 1.4)
+
+    if entry.instructions:
+        c.setStrokeColorRGB(*BLACK)
+        c.setLineWidth(0.4)
+        c.line(ox + pad, cursor_y + 0.3, ox + w - pad, cursor_y + 0.3)
 
     # Koyu bant: kullanım amacı / tanı — "NEDEN kullanılır" (kısa)
     if entry.kullanim_amaci_tani:
@@ -409,6 +473,8 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
                     b_drawing = createBarcodeDrawing("Code128", value=clean_val, width=bw, height=bh, humanReadable=False)
                     cursor_y -= (bh + bosluk)
                     bx = ox + (w - bw) / 2
+                    from reportlab.graphics import renderPDF
+
                     renderPDF.draw(b_drawing, c, bx, cursor_y)
         except Exception:
             pass
@@ -429,8 +495,19 @@ def _draw_single_label(c: canvas.Canvas, ox: float, oy: float, w: float, h: floa
 
     # Alt koyu bant: SADECE eczane adı + telefon numarası (Eczanem yok, personel yok)
     footer_text = format_label_footer(profile)
+    footer_x, footer_w = ox + pad, w - pad * 2
+    footer_y = oy + pad * 0.5
+    if logo is not None:
+        oran = min(footer_w * 0.2 / logo.width, footer_h / logo.height)
+        logo_w, logo_h = logo.width * oran, logo.height * oran
+        from reportlab.lib.utils import ImageReader
+
+        c.drawImage(ImageReader(logo), footer_x, footer_y + (footer_h - logo_h) / 2, logo_w, logo_h, mask="auto")
+        ayrilan = logo_w + pad
+        footer_x += ayrilan
+        footer_w -= ayrilan
     if footer_text:
-        _draw_banner(c, ox + pad, oy + pad * 0.5, w - pad * 2, footer_h, footer_text, 5.2)
+        _draw_banner(c, footer_x, footer_y, footer_w, footer_h, footer_text, 5.2)
 
 
 def format_label_footer(profile: dict) -> str:
@@ -474,6 +551,10 @@ def _qr_payload(entry: LabelEntry) -> str:
 def _draw_qr_code(c: canvas.Canvas, x: float, y: float, size: float, payload: str) -> None:
     if not payload.strip() or size <= 0:
         return
+    from reportlab.graphics import renderPDF
+    from reportlab.graphics.barcode.qr import QrCodeWidget
+    from reportlab.graphics.shapes import Drawing
+
     widget = QrCodeWidget(payload)
     bounds = widget.getBounds()
     native_w = bounds[2] - bounds[0]
@@ -491,6 +572,7 @@ def build_label_pdf(profile: dict, entries: list, output_path: str) -> str:
     Her `entry.copies` kadar tekrarlanır. `profile["label_template"]`'e göre
     sayfa boyutu belirlenir. Dönüş: yazılan PDF dosyasının yolu.
     """
+    _register_turkish_fonts()
     template = profile.get("label_template", "thermal_50x30")
     expanded_entries = []
     for entry in entries:
@@ -504,11 +586,26 @@ def build_label_pdf(profile: dict, entries: list, output_path: str) -> str:
     return output_path
 
 
+def export_label_pdf(profile: dict, entries: list, output_path: str | os.PathLike) -> None:
+    """Mevcut dosyayı ancak yeni PDF tamamlandıktan sonra değiştirir."""
+    path = Path(output_path)
+    with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".pdf", delete=False) as temporary:
+        staging_path = Path(temporary.name)
+    try:
+        build_label_pdf(profile, entries, str(staging_path))
+        staging_path.replace(path)
+    finally:
+        staging_path.unlink(missing_ok=True)
+
+
 def _build_thermal_pdf(profile: dict, entries: list, output_path: str, size_mm: tuple) -> None:
+    from reportlab.pdfgen import canvas
+
     w, h = size_mm[0] * mm, size_mm[1] * mm
     c = canvas.Canvas(output_path, pagesize=(w, h))
+    logo = load_profile_logo(profile)
     for entry in entries:
-        _draw_single_label(c, 0, 0, w, h, profile, entry)
+        _draw_single_label(c, 0, 0, w, h, profile, entry, logo)
         c.showPage()
     c.save()
 
@@ -517,6 +614,9 @@ A4_CONTENT_HEIGHT = 48 * mm  # her etiketin içerik yüksekliği (hücre bundan 
 
 
 def _build_a4_grid_pdf(profile: dict, entries: list, output_path: str) -> None:
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
     page_w, page_h = A4
     cols, rows = 2, 3
     margin = 8 * mm
@@ -529,6 +629,7 @@ def _build_a4_grid_pdf(profile: dict, entries: list, output_path: str) -> None:
     # genişliğe göre küçültüp sarmalıyor), böylece hiçbir zaman QR ile üst
     # üste binmez.
     qr_enabled = bool(profile.get("qr_enabled"))
+    logo = load_profile_logo(profile)
     qr_col = QR_COLUMN_WIDTH if qr_enabled else 0
     text_w = cell_w - 4 * mm - qr_col
 
@@ -544,7 +645,7 @@ def _build_a4_grid_pdf(profile: dict, entries: list, output_path: str) -> None:
         # İçerik hücrenin ÜSTÜNE hizalanır (sabit yükseklik) — hücre daha uzun
         # olsa bile etiket gereksiz uzamaz, altında boş kesim payı kalır.
         oy = cell_top - 2 * mm - content_h
-        _draw_single_label(c, ox + 2 * mm, oy, text_w, content_h, profile, entry)
+        _draw_single_label(c, ox + 2 * mm, oy, text_w, content_h, profile, entry, logo)
         if qr_enabled:
             payload = _qr_payload(entry)
             qr_size = min(QR_MAX_SIZE, content_h - 4 * mm, qr_col - 4 * mm)
@@ -591,7 +692,7 @@ def print_pdf(path: str, printer_name: Optional[str] = None) -> tuple:
                 import ctypes
                 ret = ctypes.windll.shell32.ShellExecuteW(None, "printto", path, f'"{printer_name}"', None, 0)
                 if ret <= 32:
-                    os.startfile(path, "print")  # type: ignore[attr-defined]
+                    return False, f"Seçili yazıcıya ('{printer_name}') gönderilemedi (hata kodu: {ret})."
             else:
                 os.startfile(path, "print")  # type: ignore[attr-defined]
         elif system == "Darwin":
@@ -618,6 +719,10 @@ def build_patient_schedule_pdf(
     entries: list[LabelEntry],
     output_path: str,
 ) -> None:
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    _register_turkish_fonts()
     output_path = str(output_path)
     page_w, page_h = A4
     c = canvas.Canvas(output_path, pagesize=A4)
@@ -632,12 +737,15 @@ def build_patient_schedule_pdf(
 
     c.setFillColorRGB(*WHITE)
     c.setFont(FONT_BOLD, 13)
-    header_title = f"{tr_upper(pharmacy_name)} — HASTA İLAÇ KULLANIM ÇİZELGESİ"
+    title_suffix = " — HASTA İLAÇ KULLANIM ÇİZELGESİ"
+    pharmacy_width = usable_w - 8 * mm - c.stringWidth(title_suffix, FONT_BOLD, 13)
+    header_title = _fit_text(c, tr_upper(pharmacy_name), FONT_BOLD, 13, pharmacy_width) + title_suffix
     c.drawCentredString(margin + usable_w / 2.0, cursor_y - 10 * mm, header_title)
     cursor_y -= (banner_h + 2 * mm)
 
     # 2. Üst Bilgi Kartı (Hasta Adı, Tarih, İletişim)
-    info_card_h = 13 * mm
+    info_card_h = 17 * mm
+    info_width = usable_w - 8 * mm
     c.setFillColorRGB(0.93, 0.96, 1.0)  # açık mavi
     c.setStrokeColorRGB(0.60, 0.78, 0.98)
     c.rect(margin, cursor_y - info_card_h, usable_w, info_card_h, fill=1, stroke=1)
@@ -645,14 +753,16 @@ def build_patient_schedule_pdf(
     c.setFillColorRGB(0.08, 0.20, 0.40)
     c.setFont(FONT_BOLD, 10)
     display_patient = tr_upper(patient_name.strip()) if patient_name else "SAYIN HASTAMIZ"
-    c.drawString(margin + 4 * mm, cursor_y - 5.5 * mm, f"HASTA: {display_patient}")
+    patient_line = _fit_text(c, f"HASTA: {display_patient}", FONT_BOLD, 10, info_width)
+    c.drawString(margin + 4 * mm, cursor_y - 5.5 * mm, patient_line)
 
     c.setFont(FONT_REGULAR, 8.5)
     date_str = _dt.datetime.now().strftime("%d.%m.%Y")
-    c.drawString(margin + 4 * mm, cursor_y - 10 * mm, f"Tarih: {date_str}   |   İletişim: {phone or 'Belirtilmedi'}")
+    contact_line = f"Tarih: {date_str}   |   İletişim: {phone or 'Belirtilmedi'}"
+    c.drawString(margin + 4 * mm, cursor_y - 10 * mm, _fit_text(c, contact_line, FONT_REGULAR, 8.5, info_width))
 
     sub_note = "Bu çizelge ilaçlarınızı doğru zamanda ve dozda kullanmanızı kolaylaştırmak için hazırlanmıştır."
-    c.drawRightString(margin + usable_w - 4 * mm, cursor_y - 8 * mm, sub_note)
+    c.drawString(margin + 4 * mm, cursor_y - 14 * mm, sub_note)
     cursor_y -= (info_card_h + 4 * mm)
 
     # 3. İlaç Çizelge Tablosu
@@ -661,26 +771,29 @@ def build_patient_schedule_pdf(
 
     # Tablo Başlığı
     th_h = 7.5 * mm
-    c.setFillColorRGB(0.15, 0.23, 0.38)
-    c.rect(margin, cursor_y - th_h, usable_w, th_h, fill=1, stroke=0)
 
-    cur_x = margin
-    c.setFillColorRGB(*WHITE)
-    c.setFont(FONT_BOLD, 7.5)
-    for i, (col_w, h_text) in enumerate(zip(col_widths, headers)):
-        if 1 <= i <= 4:
-            c.drawCentredString(cur_x + col_w / 2.0, cursor_y - 5 * mm, h_text)
-        else:
-            c.drawString(cur_x + 2 * mm, cursor_y - 5 * mm, h_text)
-        cur_x += col_w
-    cursor_y -= th_h
+    def draw_table_header(top: float) -> float:
+        c.setFillColorRGB(0.15, 0.23, 0.38)
+        c.rect(margin, top - th_h, usable_w, th_h, fill=1, stroke=0)
+        cur_x = margin
+        c.setFillColorRGB(*WHITE)
+        c.setFont(FONT_BOLD, 7.5)
+        for i, (col_w, h_text) in enumerate(zip(col_widths, headers)):
+            if 1 <= i <= 4:
+                c.drawCentredString(cur_x + col_w / 2.0, top - 5 * mm, h_text)
+            else:
+                c.drawString(cur_x + 2 * mm, top - 5 * mm, h_text)
+            cur_x += col_w
+        return top - th_h
+
+    cursor_y = draw_table_header(cursor_y)
 
     # Tablo Satırları
     row_h = 13.5 * mm
     for idx, entry in enumerate(entries):
         if cursor_y - row_h < margin + 35 * mm:
             c.showPage()
-            cursor_y = page_h - margin
+            cursor_y = draw_table_header(page_h - margin)
 
         bg_color = (0.98, 0.98, 0.99) if idx % 2 == 1 else (1.0, 1.0, 1.0)
         c.setFillColorRGB(*bg_color)
@@ -780,7 +893,8 @@ def build_patient_schedule_pdf(
     # 5. Eczacı Vurgusu ve İyi Dilekler
     c.setFont(FONT_BOLD, 9)
     c.setFillColorRGB(*BANNER_COLOR)
-    c.drawCentredString(margin + usable_w / 2.0, cursor_y - 2 * mm, f"★ {pharmacy_name} • Sağlıklı ve Mutlu Günler Dileriz ★")
+    wish = f"★ {pharmacy_name} • Sağlıklı ve Mutlu Günler Dileriz ★"
+    c.drawCentredString(margin + usable_w / 2.0, cursor_y - 2 * mm, _fit_text(c, wish, FONT_BOLD, 9, info_width))
 
     c.save()
     return output_path

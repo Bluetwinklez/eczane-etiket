@@ -1,13 +1,19 @@
 """Ana ekranın yeni düzeni ve kolaylık özellikleri (gerçek Tk penceresiyle)."""
+import tkinter as tk
+from tkinter import ttk
+
 import pytest
 
 from eczane_etiket import data, history, paths, profiles, ui_extras
-from eczane_etiket.main import App, RIGHT_PANEL_WIDTH
+from eczane_etiket.main import AUTOSAVE_MS, App, RIGHT_PANEL_WIDTH
 
 
 @pytest.fixture(scope="module")
 def app(app_olusturucu):
     instance = app_olusturucu(App)
+    if instance._autosave_after_id is not None:
+        instance.after_cancel(instance._autosave_after_id)
+        instance._autosave_after_id = None
     instance.update()
     yield instance
     try:
@@ -36,8 +42,25 @@ def _kayit(hasta, ilac, talimat="Günde 2x1 tok karnına yutulacak"):
 
 
 def test_pencere_kucuk_acilmaz_ve_onizleme_sutunu_dar_kalmaz(app):
-    assert app.minsize() == (ui_extras.MIN_WIDTH, ui_extras.MIN_HEIGHT)
-    assert app.winfo_width() >= ui_extras.MIN_WIDTH
+    ekran_genisligi = app.winfo_screenwidth()
+    ekran_yuksekligi = app.winfo_screenheight()
+    en_az_genislik = min(ui_extras.MIN_WIDTH, ekran_genisligi)
+    en_az_yukseklik = min(ui_extras.MIN_HEIGHT, ekran_yuksekligi)
+    assert app.minsize() == (en_az_genislik, en_az_yukseklik)
+    # Büyütülmüş pencerenin genişliğini işletim sisteminin çalışma alanı belirler.
+    buyutulmus = app._is_maximized()
+    onceki_geometri = app.geometry()
+    try:
+        app._set_maximized(False)
+        app.geometry(ui_extras.initial_geometry(ekran_genisligi, ekran_yuksekligi))
+        app.update()
+        assert en_az_genislik <= app.winfo_width() <= ekran_genisligi
+    finally:
+        if buyutulmus:
+            app._set_maximized(True)
+        else:
+            app.geometry(onceki_geometri)
+        app.update()
     sag = app.history_tree.master.master.winfo_width()
     assert 298 <= sag <= RIGHT_PANEL_WIDTH + 2, "sağ sütun pencereye göre 300-400 arası sabit genişlikte"
     assert app.print_btn.winfo_ismapped(), "Yazdır düğmesi her zaman görünür"
@@ -230,6 +253,185 @@ def test_taslak_silinebilir(app):
     assert not app.draft_banner.winfo_ismapped()
     assert ui_extras.load_draft() is None
     assert app.drug_var.get() == ""
+
+
+def test_bekleyen_taslak_karari_verilmeden_otomatik_kayit_dosyayi_degistirmez(app, temiz_durum, monkeypatch):
+    planlanan = []
+    monkeypatch.setattr(app, "after", lambda ms, fn=None, *a: planlanan.append((ms, fn)))
+
+    taslak_yolu = temiz_durum / ui_extras.DRAFT_NAME
+    assert ui_extras.save_draft({
+        "drug": "SENTETIK ILAC 250MG",
+        "patient": "Deneme Hasta",
+        "instructions": "Günde 2x1 tok karnına",
+    }) is True
+    ilk_icerik = taslak_yolu.read_text(encoding="utf-8")
+
+    # Bekleyen geri yükleme afişi açıkken otomatik kayıt mevcut dosyayı silmez ya da üzerine yazmaz
+    app._offer_draft_restore()
+    app.update()
+    assert app.draft_banner.winfo_ismapped()
+
+    app._autosave_draft()
+    assert taslak_yolu.exists()
+    assert taslak_yolu.read_text(encoding="utf-8") == ilk_icerik
+    assert app.draft_banner.winfo_ismapped()
+    assert planlanan[-1] == (AUTOSAVE_MS, app._autosave_draft)
+
+    # Geri yükleme kararı sonrasında değişiklikler otomatik kayıtla diske yazılır
+    app._restore_draft()
+    app.update()
+    assert not app.draft_banner.winfo_ismapped()
+    assert app.drug_var.get() == "SENTETIK ILAC 250MG"
+    app.note_var.set("Sentetik takip notu")
+    app._autosave_draft()
+    guncel = ui_extras.load_draft()
+    assert guncel is not None
+    assert guncel["drug"] == "SENTETIK ILAC 250MG"
+    assert guncel["note"] == "Sentetik takip notu"
+
+
+def test_bekleyen_taslak_silindikten_sonra_yeni_taslak_otomatik_kaydedilir(app, temiz_durum, monkeypatch):
+    if app._autosave_after_id is not None:
+        app.after_cancel(app._autosave_after_id)
+        app._autosave_after_id = None
+    planlanan = []
+    monkeypatch.setattr(app, "after", lambda ms, fn=None, *a: planlanan.append((ms, fn)))
+
+    taslak_yolu = temiz_durum / ui_extras.DRAFT_NAME
+    assert ui_extras.save_draft({
+        "drug": "SENTETIK ESKI 100MG",
+        "instructions": "Günde 1x1 aç karnına",
+    }) is True
+    eski_icerik = taslak_yolu.read_text(encoding="utf-8")
+
+    app._offer_draft_restore()
+    app.update()
+    assert app.draft_banner.winfo_ismapped()
+
+    # Karar verilmeden form düzenlense bile eski taslak dosyası korunur
+    app.note_var.set("Karar oncesi not")
+    app._autosave_draft()
+    assert taslak_yolu.read_text(encoding="utf-8") == eski_icerik
+
+    # Sil kararı sonrası eski dosya kalkar, yeni girilen form normal otomatik kaydedilir
+    app._discard_draft()
+    app.update()
+    assert not app.draft_banner.winfo_ismapped()
+    assert not taslak_yolu.exists()
+
+    app.drug_var.set("SENTETIK YENI 500MG")
+    app.instructions_text.insert("1.0", "Günde 3x1 tok karnına")
+    app._autosave_draft()
+    yeni = ui_extras.load_draft()
+    assert yeni is not None
+    assert yeni["drug"] == "SENTETIK YENI 500MG"
+    assert yeni["instructions"] == "Günde 3x1 tok karnına"
+    assert planlanan[-1] == (AUTOSAVE_MS, app._autosave_draft)
+
+
+def _sahte_taslak_uygulamasi(snapshot, *, checked=False, pending_draft=None, restore_after_id="restore-400"):
+    from types import SimpleNamespace
+
+    sahte = App.__new__(App)
+    sahte.tk = object()  # Tk.__getattr__ özyinelemesini önler; kök Tk açılmaz
+    sahte._closing = False
+    sahte._pending_draft = pending_draft
+    sahte._draft_restore_checked = checked
+    sahte._draft_restore_after_id = restore_after_id
+    sahte._preview_after_id = None
+    sahte._drug_search_after_id = None
+    sahte._clipboard_after_id = None
+    sahte._autosave_after_id = "after-autosave"
+    sahte.medula_server = None
+    sahte._iptal_edilenler = []
+    sahte._yok_edildi = False
+    sahte._durum_mesajlari = []
+    sahte._afis_gorunur = False
+    sahte._afis_metni = ""
+    sahte._fav_top_bar = object()
+    sahte.draft_banner_label = SimpleNamespace(config=lambda **kw: setattr(sahte, "_afis_metni", kw.get("text", "")))
+    sahte.draft_banner = SimpleNamespace(
+        pack=lambda **kw: setattr(sahte, "_afis_gorunur", True),
+        pack_forget=lambda: setattr(sahte, "_afis_gorunur", False),
+    )
+    sahte.after_cancel = lambda aid: sahte._iptal_edilenler.append(aid)
+    sahte._save_window_state = lambda: None
+    sahte._form_snapshot = lambda: dict(snapshot)
+    sahte._show_status = lambda msg, **_kw: sahte._durum_mesajlari.append(msg)
+    sahte.destroy = lambda: setattr(sahte, "_yok_edildi", True)
+    return sahte
+
+
+def test_acilis_taslak_kontrolu_tamamlanmadan_erken_kapanis_taslagi_korur(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "DATA_DIR", tmp_path)
+    taslak_yolu = tmp_path / ui_extras.DRAFT_NAME
+    bos_form = {"drug": "", "patient": "", "instructions": ""}
+    dolu_form = {
+        "drug": "SENTETIK YENI 500MG",
+        "patient": "Yeni Hasta",
+        "instructions": "Günde 1x1 aç karnına",
+    }
+
+    assert ui_extras.save_draft({
+        "drug": "SENTETIK ERKEN 250MG",
+        "patient": "Deneme Hasta",
+        "instructions": "Günde 2x1 tok karnına",
+    }) is True
+    eski_icerik = taslak_yolu.read_text(encoding="utf-8")
+
+    # 1. Açılış kontrolü (400ms) tamamlanmadan boş formla kapanış: mevcut taslak korunur
+    erken = _sahte_taslak_uygulamasi(bos_form, checked=False, restore_after_id="restore-400")
+    erken._on_app_close()
+    assert erken._yok_edildi is True
+    assert "restore-400" in erken._iptal_edilenler
+    assert erken._draft_restore_after_id is None
+    assert taslak_yolu.exists()
+    assert taslak_yolu.read_text(encoding="utf-8") == eski_icerik
+
+    # 2. Açılış kontrolü tamamlanmadan dolu yeni formla kapanış: yeni form taslak olarak kaydedilir
+    yeni_dolu = _sahte_taslak_uygulamasi(dolu_form, checked=False, restore_after_id="restore-400")
+    yeni_dolu._on_app_close()
+    assert yeni_dolu._yok_edildi is True
+    assert "restore-400" in yeni_dolu._iptal_edilenler
+    kayitli = ui_extras.load_draft()
+    assert kayitli is not None
+    assert kayitli["drug"] == "SENTETIK YENI 500MG"
+    assert kayitli["patient"] == "Yeni Hasta"
+
+    # 3. Kullanıcı açıkça sil dediğinde mevcut taslak silinir ve kapanışta geri gelmez
+    silinen = _sahte_taslak_uygulamasi(bos_form, checked=False, restore_after_id="restore-400")
+    silinen._discard_draft()
+    assert silinen._draft_restore_checked is True
+    assert "restore-400" in silinen._iptal_edilenler
+    assert not taslak_yolu.exists()
+    silinen._on_app_close()
+    assert not taslak_yolu.exists()
+
+    # 4. Açılış kontrolü çalıştıktan sonra bekleyen karar korunur; normal kapanış kaydı sürer
+    assert ui_extras.save_draft({
+        "drug": "SENTETIK NORMAL 100MG",
+        "instructions": "Günde 3x1 tok karnına",
+    }) is True
+    normal_icerik = taslak_yolu.read_text(encoding="utf-8")
+
+    bekleyen = _sahte_taslak_uygulamasi(bos_form, checked=False, restore_after_id="restore-400")
+    bekleyen._offer_draft_restore()
+    assert bekleyen._draft_restore_checked is True
+    assert bekleyen._draft_restore_after_id is None
+    assert bekleyen._pending_draft is not None
+    assert bekleyen._afis_gorunur is True
+    bekleyen._on_app_close()
+    assert taslak_yolu.read_text(encoding="utf-8") == normal_icerik
+
+    normal_dolu = _sahte_taslak_uygulamasi(dolu_form, checked=True, restore_after_id=None)
+    normal_dolu._on_app_close()
+    assert ui_extras.load_draft()["drug"] == "SENTETIK YENI 500MG"
+
+    normal_bos = _sahte_taslak_uygulamasi(bos_form, checked=True, restore_after_id=None)
+    normal_bos._on_app_close()
+    assert ui_extras.load_draft() is None
+    assert not taslak_yolu.exists()
 
 
 def test_komut_arama_islemi_bulur_ve_calistirir(app):
@@ -472,3 +674,262 @@ def test_rehber_kucuk_ekranda_ekrandan_buyuk_acilmaz(app, monkeypatch):
     assert genislik <= 1024 - 40 and yukseklik <= 600 - 80, boyut
     assert pencere.minsize()[0] <= genislik and pencere.minsize()[1] <= yukseklik
     _rehberi_kapat(app)
+
+
+def _gecmis_sec(app, hasta="Deneme Hasta", ilac="SENTETIK ILAC 500MG"):
+    _kayit(hasta, ilac, "Günde 2x1 tok karnına")
+    app._refresh_history_list()
+    satirlar = app.history_tree.get_children()
+    app.history_tree.selection_set(satirlar[0])
+
+
+def _tmp_pdf_yonlendir(monkeypatch, tmp_path):
+    from eczane_etiket import main as main_mod
+
+    gercek = main_mod.tempfile.NamedTemporaryFile
+
+    def _olustur(*args, **kwargs):
+        kwargs.setdefault("dir", tmp_path)
+        return gercek(*args, **kwargs)
+
+    monkeypatch.setattr(main_mod.tempfile, "NamedTemporaryFile", _olustur)
+    return main_mod
+
+
+def test_gecmis_tekrar_yazdirma_gecici_dosya_ve_render_hatasini_yakalar(app, tmp_path, monkeypatch):
+    from pathlib import Path
+    from eczane_etiket import main as main_mod
+
+    _gecmis_sec(app)
+    hatalar = []
+    yazdir_cagrilar = []
+    monkeypatch.setattr(main_mod.messagebox, "showerror", lambda baslik, mesaj: hatalar.append((baslik, mesaj)))
+    monkeypatch.setattr(main_mod, "print_pdf", lambda *a, **k: yazdir_cagrilar.append((a, k)) or (True, None))
+
+    # 1. Geçici PDF oluşturma (allocation) hatası
+    with monkeypatch.context() as mp:
+        mp.setattr(main_mod.tempfile, "NamedTemporaryFile", lambda *a, **k: (_ for _ in ()).throw(OSError("disk dolu")))
+        app._reprint_selected_history()
+    assert hatalar == [("Yazdırma Hatası", "Etiket PDF'i oluşturulamadı:\ndisk dolu")]
+    assert yazdir_cagrilar == []
+    assert len(history.load_history()) == 1
+
+    # 2. PDF çizim (render) hatası: oluşturulan geçici dosya temizlenir
+    hatalar.clear()
+    _tmp_pdf_yonlendir(monkeypatch, tmp_path)
+    olusan = []
+
+    def _bozuk_pdf(_profil, _girdiler, yol):
+        olusan.append(Path(yol))
+        raise RuntimeError("çizim hatası")
+
+    monkeypatch.setattr(main_mod, "build_label_pdf", _bozuk_pdf)
+    app._reprint_selected_history()
+    assert len(olusan) == 1 and not olusan[0].exists()
+    assert list(tmp_path.glob("*.pdf")) == []
+    assert hatalar == [("Yazdırma Hatası", "Etiket PDF'i oluşturulamadı:\nçizim hatası")]
+    assert yazdir_cagrilar == []
+    assert len(history.load_history()) == 1
+
+
+def test_gecmis_tekrar_yazdirma_basarisiz_ve_beklenmeyen_yazici_hatasinda_temizler(app, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    main_mod = _tmp_pdf_yonlendir(monkeypatch, tmp_path)
+    _gecmis_sec(app)
+    hatalar = []
+    cagrilar = []
+    monkeypatch.setattr(main_mod.messagebox, "showerror", lambda baslik, mesaj: hatalar.append((baslik, mesaj)))
+    monkeypatch.setattr(main_mod, "build_label_pdf", lambda _p, _e, yol: Path(yol).write_bytes(b"%PDF-1.4"))
+
+    onceki_yazici = app.selected_printer_var.get()
+    try:
+        app.selected_printer_var.set("  Termal-1  ")
+
+        # 1. Başarısız yazıcı dönüşü
+        def _basarisiz_yazdir(yol, printer_name=None):
+            cagrilar.append((Path(yol), printer_name))
+            return False, "yazıcı çevrimdışı"
+
+        monkeypatch.setattr(main_mod, "print_pdf", _basarisiz_yazdir)
+        app._reprint_selected_history()
+        assert len(cagrilar) == 1
+        assert cagrilar[0][1] == "Termal-1"
+        assert not cagrilar[0][0].exists()
+        assert hatalar == [("Yazdırma Hatası", "Etiket yazıcıya gönderilemedi: yazıcı çevrimdışı")]
+        assert len(history.load_history()) == 1
+
+        # 2. Yazdırma sırasında beklenmeyen istisna
+        hatalar.clear()
+        cagrilar.clear()
+
+        def _coken_yazdir(yol, printer_name=None):
+            cagrilar.append((Path(yol), printer_name))
+            raise RuntimeError("spooler hatası")
+
+        monkeypatch.setattr(main_mod, "print_pdf", _coken_yazdir)
+        app._reprint_selected_history()
+        assert len(cagrilar) == 1
+        assert not cagrilar[0][0].exists()
+        assert hatalar == [("Yazdırma Hatası", "Etiket yazıcıya gönderilemedi:\nspooler hatası")]
+        assert len(history.load_history()) == 1
+    finally:
+        app.selected_printer_var.set(onceki_yazici)
+
+
+def test_gecmis_tekrar_yazdirma_basarili_olunca_dosyayi_korur_ve_gecmisi_gunceller(app, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    main_mod = _tmp_pdf_yonlendir(monkeypatch, tmp_path)
+    _gecmis_sec(app, hasta="Sentetik Hasta", ilac="SENTETIK TABLET 100MG")
+    hatalar = []
+    cagrilar = []
+    monkeypatch.setattr(main_mod.messagebox, "showerror", lambda baslik, mesaj: hatalar.append((baslik, mesaj)))
+    monkeypatch.setattr(main_mod, "build_label_pdf", lambda _p, _e, yol: Path(yol).write_bytes(b"%PDF-1.4"))
+
+    def _basarili_yazdir(yol, printer_name=None):
+        cagrilar.append((Path(yol), printer_name))
+        return True, None
+
+    monkeypatch.setattr(main_mod, "print_pdf", _basarili_yazdir)
+
+    onceki_yazici = app.selected_printer_var.get()
+    try:
+        app.selected_printer_var.set("  Termal-2  ")
+        app._reprint_selected_history()
+    finally:
+        app.selected_printer_var.set(onceki_yazici)
+
+    assert hatalar == []
+    assert len(cagrilar) == 1
+    yol, yazici = cagrilar[0]
+    assert yazici == "Termal-2"
+    assert yol.exists(), "başarılı yazdırmada PDF dosyası tüketici için korunur"
+    assert len(history.load_history()) == 2
+    assert "geçmişten tekrar yazdırıldı" in app.status_label.cget("text")
+
+
+def _sahte_yazdirici_kur(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    main_mod = _tmp_pdf_yonlendir(monkeypatch, tmp_path)
+    basilan = []
+    yazdir_cagrilar = []
+    uyarilar = []
+    hatalar = []
+
+    def _pdf(_profil, girdiler, yol):
+        basilan.append(list(girdiler))
+        Path(yol).write_bytes(b"%PDF-1.4")
+
+    def _yazdir(yol, printer_name=None):
+        yazdir_cagrilar.append((Path(yol), printer_name))
+        return True, None
+
+    monkeypatch.setattr(main_mod, "build_label_pdf", _pdf)
+    monkeypatch.setattr(main_mod, "print_pdf", _yazdir)
+    monkeypatch.setattr(main_mod.messagebox, "showwarning", lambda baslik, mesaj, **k: uyarilar.append((baslik, mesaj)))
+    monkeypatch.setattr(main_mod.messagebox, "showerror", lambda baslik, mesaj, **k: hatalar.append((baslik, mesaj)))
+    return basilan, yazdir_cagrilar, uyarilar, hatalar
+
+
+def _buyutulmus_pencere(app):
+    app._open_zoom_preview()
+    pencere = next(w for w in app.winfo_children() if isinstance(w, tk.Toplevel) and w.title() == "Büyütülmüş Etiket Önizleme")
+    pencere.update()
+    pencere.focus_force()
+    pencere.update()
+    return pencere
+
+
+def _buyutulmus_varlik(pencere, sinif, metin=None):
+    for child in pencere.winfo_children():
+        if isinstance(child, sinif) and (metin is None or metin in child.cget("text")):
+            return child
+        sonuc = _buyutulmus_varlik(child, sinif, metin)
+        if sonuc is not None:
+            return sonuc
+    return None
+
+
+def test_buyutulmus_onizleme_form_degisince_once_gunceller_ikinci_onayda_yazdirir(app, tmp_path, monkeypatch):
+    basilan, yazdir_cagrilar, uyarilar, hatalar = _sahte_yazdirici_kur(monkeypatch, tmp_path)
+
+    app.patient_var.set("Sentetik Hasta A")
+    app.drug_var.set("SENTETIK ILAC A 500MG")
+    app.instructions_text.insert("1.0", "Günde 1x1 tok karnına")
+    app._refresh_preview()
+
+    pencere = _buyutulmus_pencere(app)
+    pencere.update()
+    try:
+        assert "SENTETIK ILAC A 500MG" in _buyutulmus_varlik(pencere, tk.Text).get("1.0", "end")
+
+        assert pencere.bind("<Control-p>")
+        assert pencere.bind("<Escape>")
+
+        # Önizleme açıkken ana form değişir
+        app.drug_var.set("SENTETIK ILAC B 250MG")
+        app.instructions_text.delete("1.0", "end")
+        app.instructions_text.insert("1.0", "Günde 2x1 aç karnına")
+
+        # İlk Yazdır: basmak yerine önizlemeyi günceller
+        _buyutulmus_varlik(pencere, ttk.Button, "Yazdır").invoke()
+        pencere.update()
+        assert pencere.winfo_exists()
+        assert basilan == [] and yazdir_cagrilar == []
+        assert history.load_history() == []
+        guncel_metin = _buyutulmus_varlik(pencere, tk.Text).get("1.0", "end")
+        assert "SENTETIK ILAC B 250MG" in guncel_metin
+        assert "SENTETIK ILAC A 500MG" not in guncel_metin
+        assert _buyutulmus_varlik(pencere, tk.Label, "önizleme güncellendi").winfo_manager() == "pack"
+
+        # İkinci Yazdır: kullanıcı onayladı, tekil etiket basılır ve geçmişe yazılır
+        _buyutulmus_varlik(pencere, ttk.Button, "Yazdır").invoke()
+        app.update()
+        assert not pencere.winfo_exists()
+        assert uyarilar == [] and hatalar == []
+        assert len(basilan) == 1 and len(basilan[0]) == 1
+        assert basilan[0][0].drug_name == "SENTETIK ILAC B 250MG"
+        assert basilan[0][0].instructions == "Günde 2x1 aç karnına"
+        assert len(yazdir_cagrilar) == 1
+        gecmis = history.load_history()
+        assert len(gecmis) == 1 and gecmis[0]["drug_name"] == "SENTETIK ILAC B 250MG"
+    finally:
+        if pencere.winfo_exists():
+            pencere.destroy()
+
+
+def test_buyutulmus_onizleme_toplu_yazdirmayi_korur(app, tmp_path, monkeypatch):
+    basilan, yazdir_cagrilar, uyarilar, hatalar = _sahte_yazdirici_kur(monkeypatch, tmp_path)
+
+    pencere = None
+    try:
+        app.batch_mode.set(True)
+        app._on_mode_change()
+        app.drug_var.set("SENTETIK TOPLU 1")
+        app.instructions_text.insert("1.0", "Günde 1x1")
+        app._add_to_batch()
+        app.drug_var.set("SENTETIK TOPLU 2")
+        app.instructions_text.insert("1.0", "Günde 2x1")
+        app._add_to_batch()
+
+        pencere = _buyutulmus_pencere(app)
+        pencere.update()
+        app.drug_var.set("SENTETIK FORM DEGISIMI")
+
+        _buyutulmus_varlik(pencere, ttk.Button, "Yazdır").invoke()
+        app.update()
+        assert not pencere.winfo_exists()
+        assert uyarilar == [] and hatalar == []
+        assert len(basilan) == 1
+        assert [e.drug_name for e in basilan[0]] == ["SENTETIK TOPLU 1", "SENTETIK TOPLU 2"]
+        assert len(yazdir_cagrilar) == 1
+        assert app.batch_entries == []
+        assert len(history.load_history()) == 2
+    finally:
+        if pencere is not None and pencere.winfo_exists():
+            pencere.destroy()
+        app._clear_batch()
+        app.batch_mode.set(False)
+        app._on_mode_change()

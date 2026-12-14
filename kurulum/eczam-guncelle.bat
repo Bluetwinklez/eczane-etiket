@@ -8,13 +8,22 @@ echo === Eczam güncelleniyor ===
 echo.
 echo 1/4 Sunucu durduruluyor...
 call "%~dp0eczam-durdur.bat" sessiz
-timeout /t 2 /nobreak >nul
+if errorlevel 1 goto hata
 echo 2/4 Veritabanı yedekleniyor...
-for /f %%t in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set ZAMAN=%%t
-if exist web\data\eczane.db (
-  if not exist web\data\yedekler mkdir web\data\yedekler
-  copy /y web\data\eczane.db "web\data\yedekler\guncelleme-oncesi-%ZAMAN%.db" >nul
+set "NODE=node"
+if exist "%~dp0..\node\node.exe" set "NODE=%~dp0..\node\node.exe"
+if not exist "web\data\eczane.db" goto veritabaniyok
+:yedekle
+"%NODE%" --no-warnings=ExperimentalWarning "web\server\guncelleme-yedegi.js" yedek "web\data\eczane.db" "web\data\yedekler"
+if errorlevel 1 (
+  echo Güncelleme durduruldu. Veritabanı yedeği alınamadı veya doğrulanamadı.
+  goto hata
 )
+goto yedektamam
+:veritabaniyok
+if exist "web\data\eczane.db-wal" goto yedekle
+if exist "web\data\eczane.db-shm" goto yedekle
+:yedektamam
 echo 3/4 Yeni sürüm alınıyor...
 rem Güncelleme yalnızca resmi depodan alınır (adres değiştirilmişse durur)
 set KAYNAK=

@@ -22,7 +22,7 @@ test('Türkiye saati 01:30 iken bugün, dün ve SKT sınırı yerel takvimden ge
   parti.run('2027-03-04');
 
   const oneriler = async () => {
-    const { status, data } = await admin.get('/api/bildirim-merkezi');
+    const { status, data } = await admin.get('/api/bildirim-merkezi?taze=1');
     assert.equal(status, 200);
     return Object.fromEntries(data.ogeler.map(({ kod, sayi }) => [kod, sayi]));
   };

@@ -1,26 +1,14 @@
 const express = require('express');
 const { ayarOku, ayarYaz } = require('../db');
 const { requireRole } = require('../auth');
+const { isletmeAyariniCoz } = require('../ayarDenetimi');
 
 const router = express.Router();
 
 // Isletme ayarlari: kasiyerin uygulayabilecegi en yuksek sepet indirimi ve kor kasa kapanisi
 // (kor kapanis: kasiyer parayi saymadan once sistemin bekledigi tutari ve farki gormez)
-const VARSAYILAN = { kasiyer_indirim_limiti: 10, kor_kapanis: false };
-
 function isletmeAyarlari() {
-  const ham = ayarOku('isletme_ayarlari');
-  let kayitli;
-  try {
-    kayitli = ham ? JSON.parse(ham) : {};
-  } catch {
-    kayitli = {};
-  }
-  // Kayitli deger bozuksa (elle degistirilmis veri, eski yedek) varsayilana donulur: kasiyere sinirsiz indirim acilmasin
-  const limit = kayitli && typeof kayitli === 'object' ? kayitli.kasiyer_indirim_limiti : undefined;
-  const gecerli = typeof limit === 'number' && Number.isFinite(limit) && limit >= 0 && limit <= 100;
-  const kor = kayitli && typeof kayitli === 'object' && kayitli.kor_kapanis === true;
-  return { ...VARSAYILAN, ...(gecerli ? { kasiyer_indirim_limiti: limit } : {}), kor_kapanis: kor };
+  return isletmeAyariniCoz(ayarOku('isletme_ayarlari'));
 }
 
 router.get('/', (req, res) => res.json(isletmeAyarlari()));
@@ -50,8 +38,12 @@ router.put('/', requireRole('admin'), (req, res) => {
 const donemKilidi = require('../donemKilidi');
 router.get('/donem-kilidi', (req, res) => res.json({ tarih: donemKilidi.kilitTarihi() }));
 router.put('/donem-kilidi', requireRole('admin'), (req, res) => {
+  const govde = req.body || {};
+  if (!Object.hasOwn(govde, 'tarih') || govde.tarih === '') {
+    return res.status(400).json({ error: 'Kilit tarihi belirtilmeli.' });
+  }
   try {
-    res.json({ tarih: donemKilidi.kilitAyarla((req.body || {}).tarih ?? null) });
+    res.json({ tarih: donemKilidi.kilitAyarla(govde.tarih) });
   } catch (err) {
     if (err.status) return res.status(err.status).json({ error: err.message });
     throw err;
@@ -70,8 +62,8 @@ router.post('/doviz-kurlari/tcmb', requireRole('admin'), async (req, res) => {
   try {
     const r = await doviz.tcmbdenAl();
     res.json({ cinsler: doviz.CINSLER, kurlar: r.kurlar });
-  } catch (err) {
-    res.status(502).json({ error: 'TCMB kurları alınamadı: ' + err.message });
+  } catch {
+    res.status(502).json({ error: 'TCMB kurları alınamadı. Biraz sonra tekrar deneyin.' });
   }
 });
 

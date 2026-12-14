@@ -6,7 +6,8 @@ const Anthropic = require('@anthropic-ai/sdk');
 const OpenAI = require('openai');
 const { anahtarBilgisi } = require('./asistanAnahtar');
 const { varsayilanIstemci, MODEL } = require('./asistan');
-const { gecerliGun } = require('./zaman');
+const { gecerliGun, yerelGun } = require('./zaman');
+const { gtinGecerli } = require('../public/js/barkod');
 
 // Okunan ya da elle girilen fatura alanlarinin kabul edilen araliklari
 const SINIR = { TUTAR: 1e9, MIKTAR: 1e6, ORAN: 100, METIN: 300, KALEM: 500 };
@@ -69,7 +70,7 @@ const bosOlabilir = (tur, aciklama) => ({ anyOf: [{ type: tur }, { type: 'null' 
 const SEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'ettn', 'para_birimi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'kalemler', 'notlar'],
+  required: ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'ettn', 'para_birimi', 'belge_tipi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'kalemler', 'notlar'],
   properties: {
     tedarikci_ad: bosOlabilir('string', 'Satıcı/depo unvanı'),
     tedarikci_vkn: bosOlabilir('string', 'Satıcının VKN veya TCKN numarası'),
@@ -78,6 +79,7 @@ const SEMA = {
     vade_tarihi: bosOlabilir('string', 'Faturada yazıyorsa son ödeme / vade tarihi, YYYY-MM-DD; yazmıyorsa null'),
     ettn: bosOlabilir('string', 'ETTN / UUID (e-fatura ise)'),
     para_birimi: bosOlabilir('string', 'Para birimi kodu, ör. TRY'),
+    belge_tipi: bosOlabilir('string', 'Belge tipi: alis, iade veya fiyat_farki'),
     kdv_haric: bosOlabilir('number', 'KDV hariç toplam (mal/hizmet toplamı, iskonto sonrası)'),
     iskonto: bosOlabilir('number', 'Toplam iskonto tutarı'),
     kdv: bosOlabilir('number', 'Toplam KDV tutarı'),
@@ -112,6 +114,7 @@ const TALIMAT = `Sen bir Türk eczanesinin alış faturası okuyucususun. Görse
 - Sayıları Türkçe biçimden çevir: "1.234,56" → 1234.56. Yüzdeleri sayı olarak yaz (%10 → 10).
 - Okunamayan veya faturada olmayan alanı null bırak; tahmin etme. Okuyamadığın yerleri notlar'a kısaca yaz.
 - Mal fazlası (MF, bedelsiz) miktarı varsa mf alanına yaz.
+- İade faturası ise belge_tipi "iade", fiyat farkı faturası ise "fiyat_farki", normal alış faturası ise "alis" olsun.
 - Tarih YYYY-MM-DD biçiminde olsun.`;
 
 async function yapayZekaIleOku({ gorseller, qr = null, client = varsayilanIstemci() }) {
@@ -169,6 +172,15 @@ async function yapayZekaIleOku({ gorseller, qr = null, client = varsayilanIstemc
   return { veri: normalize(v, qr), okuyan: saglayici || 'anthropic' };
 }
 
+function belgeTipiNormalize(x) {
+  if (typeof x !== 'string') return null;
+  const k = x.trim().toLocaleLowerCase('tr-TR');
+  if (k === 'iade') return 'iade';
+  if (k === 'fiyat_farki' || k === 'fiyat farkı' || k === 'fiyat farki') return 'fiyat_farki';
+  if (k === 'alis' || k === 'alış') return 'alis';
+  return null;
+}
+
 // Model ciktisini veritabanina uygun hale getir (sayilar, bos alanlar, QR ile tamamlama)
 function normalize(v, qr = null) {
   // Yalnizca yazi ve sayi metne cevrilir: nesne ya da liste "[object Object]" olarak kaydedilmez
@@ -194,7 +206,9 @@ function normalize(v, qr = null) {
       iskonto_orani: oran(k.iskonto_orani),
       kdv_orani: oran(k.kdv_orani),
       kdv_tutari: tutar(k.kdv_tutari),
-      tutar: tutar(k.tutar)
+      tutar: tutar(k.tutar),
+      parti_no: s(k.parti_no)?.length <= 100 ? s(k.parti_no) : null,
+      skt: typeof k.skt === 'string' && gecerliGun(k.skt.trim()) ? k.skt.trim() : null
     }));
   const baslik = {
     tedarikci_ad: s(v && v.tedarikci_ad),
@@ -204,6 +218,7 @@ function normalize(v, qr = null) {
     vade_tarihi: s(v && v.vade_tarihi) && gecerliGun(s(v.vade_tarihi)) ? s(v.vade_tarihi) : null,
     ettn: s(v && v.ettn),
     para_birimi: (s(v && v.para_birimi) || 'TRY').toUpperCase().slice(0, 3),
+    belge_tipi: belgeTipiNormalize(s(v && v.belge_tipi)),
     kdv_haric: tutar(v && v.kdv_haric),
     iskonto: tutar(v && v.iskonto),
     kdv: tutar(v && v.kdv),
@@ -252,6 +267,8 @@ function duzeltmeHatasi(b) {
       if (String(k[alan]).length > SINIR.METIN) return `${sira}: ${alan === 'urun_adi' ? 'ürün adı' : alan} çok uzun`;
     }
     for (const [alan, [ad, alt, ust]] of Object.entries(KALEM_SAYI)) if (sayiHatasi(k[alan], alt, ust)) return `${sira}: ${ad} geçersiz`;
+    if (!bos(k.parti_no) && (!metinMi(k.parti_no) || String(k.parti_no).length > 100)) return `${sira}: Parti numarası geçersiz`;
+    if (!bos(k.skt) && !(typeof k.skt === 'string' && gecerliGun(k.skt.trim()))) return `${sira}: SKT takvimde olan bir gün olmalı`;
   }
   return null;
 }
@@ -260,10 +277,20 @@ function duzeltmeHatasi(b) {
 function kontrolEt({ baslik, kalemler }) {
   const uyarilar = [];
   if (!kalemler.length) uyarilar.push('Hiç ürün satırı okunamadı.');
-  const net = y2(kalemler.reduce((t, k) => t + (k.tutar || 0), 0));
-  const kdv = y2(kalemler.reduce((t, k) => t + (k.kdv_tutari || 0), 0));
-  if (baslik.kdv_haric != null && kalemler.length && Math.abs(net - baslik.kdv_haric) > 1) uyarilar.push(`Satırların KDV hariç toplamı (${net.toFixed(2)}) fatura toplamından (${baslik.kdv_haric.toFixed(2)}) farklı.`);
-  if (baslik.toplam != null && kalemler.length && Math.abs(net + kdv - baslik.toplam) > 1) uyarilar.push(`Satırların KDV dahil toplamı (${(net + kdv).toFixed(2)}) ödenecek tutardan (${baslik.toplam.toFixed(2)}) farklı.`);
+  if (kalemler.length) {
+    const kurus = (deger) => Math.round(deger * 100);
+    const lira = (deger) => (deger / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const net = kurus(kalemler.reduce((t, k) => t + (k.tutar || 0), 0));
+    const kdv = kurus(kalemler.reduce((t, k) => t + (k.kdv_tutari || 0), 0));
+    const farkiEkle = (beklenen, hesaplanan, satirEtiketi, faturaEtiketi) => {
+      if (beklenen == null) return;
+      const faturaKurus = kurus(beklenen);
+      const fark = Math.abs(hesaplanan - faturaKurus);
+      if (fark) uyarilar.push(`${satirEtiketi} (${lira(hesaplanan)} TL) ${faturaEtiketi} (${lira(faturaKurus)} TL) farklı. Fark: ${lira(fark)} TL.`);
+    };
+    farkiEkle(baslik.kdv_haric, net, 'Satırların KDV hariç toplamı', 'fatura toplamından');
+    farkiEkle(baslik.toplam, net + kdv, 'Satırların KDV dahil toplamı', 'ödenecek tutardan');
+  }
   for (const [i, k] of kalemler.entries()) {
     if (k.miktar && k.birim_fiyat && k.tutar !== null) {
       const beklenen = k.miktar * k.birim_fiyat * (1 - (k.iskonto_orani || 0) / 100);
@@ -276,6 +303,70 @@ function kontrolEt({ baslik, kalemler }) {
   return uyarilar.slice(0, 20);
 }
 
+const GECERLI_KDV = new Set([0, 1, 10, 20]);
+
+// Okunan kalem satirinin guven seviyesini ve uyari bayraklarini hesaplar
+function kalemGuveni(k) {
+  const bayraklar = [];
+  const miktar = k.miktar === null || k.miktar === undefined ? null : Number(k.miktar);
+  const fiyat = k.birim_fiyat === null || k.birim_fiyat === undefined ? null : Number(k.birim_fiyat);
+  const isk = Number(k.iskonto_orani) || 0;
+  const tutar = k.tutar === null || k.tutar === undefined ? null : Number(k.tutar);
+  const kdvOrani = k.kdv_orani === null || k.kdv_orani === undefined ? null : Number(k.kdv_orani);
+  const kdvTutari = k.kdv_tutari === null || k.kdv_tutari === undefined ? null : Number(k.kdv_tutari);
+
+  if (miktar > 0 && fiyat !== null && tutar !== null) {
+    const beklenen = miktar * fiyat * (1 - isk / 100);
+    if (Math.abs(beklenen - tutar) > Math.max(1, Math.abs(tutar) * 0.02)) {
+      bayraklar.push({ kod: 'tutar_uyusmaz', seviye: 'dusuk', metin: `Miktar × fiyat (${beklenen.toFixed(2)}) satır tutarıyla (${tutar.toFixed(2)}) uyuşmuyor` });
+    }
+  }
+  if (kdvOrani === null || !GECERLI_KDV.has(kdvOrani)) {
+    bayraklar.push({ kod: 'kdv_supheli', seviye: 'dusuk', metin: kdvOrani === null ? 'KDV oranı okunamadı' : `KDV oranı (%${kdvOrani}) olağan değil` });
+  } else if (tutar !== null && kdvTutari !== null) {
+    const beklenenKdv = (tutar * kdvOrani) / 100;
+    if (Math.abs(beklenenKdv - kdvTutari) > Math.max(0.5, Math.abs(beklenenKdv) * 0.02)) {
+      bayraklar.push({ kod: 'kdv_supheli', seviye: 'dusuk', metin: `KDV tutarı (${kdvTutari.toFixed(2)}) %${kdvOrani} ile (${beklenenKdv.toFixed(2)}) uyuşmuyor` });
+    }
+  }
+  if (!(miktar > 0)) {
+    bayraklar.push({ kod: 'miktar_eksik', seviye: 'dusuk', metin: 'Miktar okunamadı veya sıfır' });
+  }
+  if (fiyat === null && tutar === null) {
+    bayraklar.push({ kod: 'fiyat_eksik', seviye: 'dusuk', metin: 'Birim fiyat ve satır tutarı boş' });
+  }
+  if (typeof k.skt === 'string' && gecerliGun(k.skt) && k.skt < yerelGun()) {
+    bayraklar.push({ kod: 'skt_gecmis', seviye: 'dusuk', metin: `SKT (${k.skt}) geçmiş görünüyor; tarihi ve kutuyu kontrol edin` });
+  }
+  const barkod = k.barkod === null || k.barkod === undefined ? '' : String(k.barkod);
+  if (!barkod || !/^\d{8,14}$/.test(barkod)) {
+    bayraklar.push({ kod: 'barkod_eksik', seviye: 'orta', metin: 'Barkod eksik veya geçersiz uzunlukta' });
+  } else if ((barkod.length === 13 || barkod.length === 14) && !gtinGecerli(barkod)) {
+    bayraklar.push({ kod: 'barkod_kontrol_hatali', seviye: 'orta', metin: 'Barkod kontrol hanesi geçersiz; OCR okumasını kontrol edin' });
+  }
+  if (!k.ilac_id) {
+    bayraklar.push({ kod: 'katalog_yok', seviye: 'orta', metin: 'Katalogdaki bir ürünle eşleşmedi' });
+  }
+  const sonAlis = Math.round(k.son_alis_maliyeti * 100);
+  const buFatura = Math.round(k.birim_maliyet * 100);
+  if (sonAlis > 0 && buFatura * 100 > sonAlis * 115) {
+    const lira = (kurus) => (kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    bayraklar.push({
+      kod: 'son_alis_fiyat_artisi', seviye: 'orta',
+      metin: `Son alış ${lira(sonAlis)} TL; bu faturada ${lira(buFatura)} TL (KDV ve mal fazlası dahil). Artış %15’in üzerinde.`
+    });
+  } else if (k.alis_degisim !== null && k.alis_degisim !== undefined && Math.abs(Number(k.alis_degisim)) >= 10) {
+    bayraklar.push({ kod: 'fiyat_farki', seviye: 'orta', metin: `Alış fiyatı katalogdakinden %${Math.abs(Number(k.alis_degisim))} farklı` });
+  }
+
+  const guven = bayraklar.some((b) => b.seviye === 'dusuk')
+    ? 'dusuk'
+    : bayraklar.some((b) => b.seviye === 'orta')
+      ? 'orta'
+      : 'yuksek';
+  return { guven, uyari_bayraklari: bayraklar };
+}
+
 const AnthropicHata = Anthropic.APIError;
 const OpenAIHata = OpenAI.APIError;
-module.exports = { qrCoz, sayiCoz, normalize, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, SEMA, AnthropicHata, OpenAIHata };
+module.exports = { qrCoz, sayiCoz, normalize, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni, SEMA, AnthropicHata, OpenAIHata };

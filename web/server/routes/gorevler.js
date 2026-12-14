@@ -4,6 +4,7 @@ const { subeErisimi } = require('../subeErisim');
 const { ETIKETLER, etiketCoz, etiketOku } = require('../gorevEtiketleri');
 
 const router = express.Router();
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 const ONCELIKLER = ['dusuk', 'orta', 'yuksek'];
 // Gorev yalnizca ayni subedeki aktif bir calisana atanir; bos deger "kimseye atanmadi" demektir
@@ -56,31 +57,42 @@ router.get('/', (req, res) => {
   res.json(db.prepare(sql).all(...params).map(disari));
 });
 
-router.post('/', (req, res) => {
-  const { baslik, aciklama, atanan_kullanici_id, oncelik } = req.body;
-  const et = etiketCoz(req.body.etiketler);
-  if (et.hata) return res.status(400).json({ error: et.hata });
-  if (typeof baslik !== 'string' || !baslik.trim()) return res.status(400).json({ error: 'Başlık zorunludur' });
+function gorevHazirla(user, girdi) {
+  if (!duzNesneMi(girdi)) return { hata: 'Geçersiz istek gövdesi' };
+  const { baslik, aciklama, atanan_kullanici_id, oncelik, etiketler } = girdi;
+  const et = etiketCoz(etiketler);
+  if (et.hata) return { hata: et.hata };
+  if (typeof baslik !== 'string' || !baslik.trim()) return { hata: 'Başlık zorunludur' };
   if (baslik.trim().length > 200 || (aciklama != null && (typeof aciklama !== 'string' || aciklama.length > 2000))) {
-    return res.status(400).json({ error: 'Başlık en fazla 200, açıklama en fazla 2000 karakter olabilir' });
+    return { hata: 'Başlık en fazla 200, açıklama en fazla 2000 karakter olabilir' };
   }
   if (oncelik && !ONCELIKLER.includes(oncelik)) {
-    return res.status(400).json({ error: 'Geçersiz öncelik' });
+    return { hata: 'Geçersiz öncelik' };
   }
-  const atanan = atananHatasi(atanan_kullanici_id, req.user.sube_id);
-  if (atanan) return res.status(400).json({ error: atanan });
+  const atanan = atananHatasi(atanan_kullanici_id, user.sube_id);
+  if (atanan) return { hata: atanan };
+  return { baslik: baslik.trim(), aciklama: aciklama || null, atanan: atanan_kullanici_id || null,
+    oncelik: oncelik || 'orta', etiketler: et.etiketler };
+}
 
+function gorevEkle(user, { baslik, aciklama, atanan, oncelik, etiketler }) {
   const info = db
     .prepare(
       `INSERT INTO gorevler (sube_id, baslik, aciklama, atanan_kullanici_id, olusturan_kullanici_id, oncelik, etiketler)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(req.user.sube_id, baslik.trim(), aciklama || null, atanan_kullanici_id || null, req.user.id, oncelik || 'orta', JSON.stringify(et.etiketler));
+    .run(user.sube_id, baslik, aciklama, atanan, user.id, oncelik, JSON.stringify(etiketler));
+  return disari(db.prepare('SELECT * FROM gorevler WHERE id = ?').get(info.lastInsertRowid));
+}
 
-  res.status(201).json(disari(db.prepare('SELECT * FROM gorevler WHERE id = ?').get(info.lastInsertRowid)));
+router.post('/', (req, res) => {
+  const plan = gorevHazirla(req.user, req.body);
+  if (plan.hata) return res.status(400).json({ error: plan.hata });
+  res.status(201).json(gorevEkle(req.user, plan));
 });
 
 router.put('/:id', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const mevcut = db.prepare('SELECT * FROM gorevler WHERE id = ?').get(req.params.id);
   if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Görev bulunamadı' });
 
@@ -88,6 +100,7 @@ router.put('/:id', (req, res) => {
   // Guncellemede de olusturmadaki kurallar gecerli (once uzunluk siniri yoktu, yanlis oncelik 500 veriyordu)
   const metin = metinHatasi(baslik, aciklama);
   if (metin) return res.status(400).json({ error: metin });
+  if (baslik !== undefined && !baslik.trim()) return res.status(400).json({ error: 'Başlık boş olamaz' });
   if (oncelik && !ONCELIKLER.includes(oncelik)) return res.status(400).json({ error: 'Geçersiz öncelik' });
   const atanan = atananHatasi(atanan_kullanici_id, mevcut.sube_id);
   if (atanan) return res.status(400).json({ error: atanan });
@@ -135,3 +148,5 @@ router.delete('/:id', (req, res) => {
 });
 
 module.exports = router;
+module.exports.gorevHazirla = gorevHazirla;
+module.exports.gorevEkle = gorevEkle;

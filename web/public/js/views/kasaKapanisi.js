@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   const view = {
     async render(container) {
@@ -186,7 +187,7 @@
       });
       container.querySelector('#kh-tbody').addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-kh-sil]');
-        if (!btn || !window.confirm('Bu kasa hareketi silinsin mi?')) return;
+        if (!btn || !(await UI.confirmSil('Bu kasa hareketi silinsin mi?'))) return;
         try {
           await Api.del('/api/kasa-kapanislari/hareketler/' + btn.dataset.khSil);
           await Promise.all([hareketleriYukle(), ozetYukle()]);
@@ -194,10 +195,10 @@
           UI.toast(err.message, 'error');
         }
       });
-      container.querySelector('#x-raporu-btn').addEventListener('click', async () => {
-        try {
+      container.querySelector('#x-raporu-btn').addEventListener('click', () => {
+        SayfaIsleri.izle(container, async () => {
           const x = await Api.get('/api/kasa-kapanislari/x-raporu');
-          const modal = UI.openModal(`
+          const modal = SayfaIsleri.pencereAc(container, `
             <div class="modal-genis yazdirilabilir">
               <h3>X Raporu — ${UI.tarih(x.tarih)} ${new Date(x.olusturma).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</h3>
               <p class="form-ipucu">Ara rapordur; kasayı kapatmaz.${x.zaten_kapatildi ? ' (Bugünün kasası kapatılmış.)' : ''}</p>
@@ -224,9 +225,7 @@
           `);
           modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
           modal.querySelector('[data-action="yazdir"]').addEventListener('click', () => window.print());
-        } catch (err) {
-          UI.toast(err.message, 'error');
-        }
+        }).catch((err) => UI.toast(err.message, 'error'));
       });
       await hareketleriYukle();
     }

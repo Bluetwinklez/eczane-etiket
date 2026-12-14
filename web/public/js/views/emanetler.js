@@ -129,7 +129,7 @@
           return;
         }
         const metin = b.dataset.sekil === 'mahsup' ? 'Emanet mahsup edilerek kapatılsın mı? (stoğa dokunulmaz)' : 'Emanet ürün iadesiyle kapatılsın mı? (stok güncellenir)';
-        if (!window.confirm(metin)) return;
+        if (!(await UI.onay(metin))) return;
         try {
           await Api.post(`/api/emanetler/${b.dataset.kapat}/kapat`, { sekil: b.dataset.sekil });
           UI.toast('Emanet kapatıldı', 'success');

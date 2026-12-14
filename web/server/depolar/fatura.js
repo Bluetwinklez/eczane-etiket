@@ -14,8 +14,10 @@ function durum(sube, id, testServisleri) {
   // Bozuk kayitta baglanti kapali sayilir
   const okunan = require('../ayarJson').nesneOku(kayit);
   const a = ['kapali', 'deneme', 'canli'].includes(okunan.mod) ? { ...okunan, servis: typeof okunan.servis === 'string' ? okunan.servis : '' } : { mod: 'kapali', servis: '' };
-  const servisler = Object.keys(depoServisleri(testServisleri));
-  return { ...a, servisler, canli_hazir: a.mod === 'canli' && servisler.includes(a.servis) };
+  const servisler = process.env.ECZAM_DEMO === '1' ? [] : Object.keys(depoServisleri(testServisleri));
+  const canli_hazir = a.mod === 'canli' && servisler.includes(a.servis);
+  const etkin = a.mod === 'canli' && !canli_hazir ? { mod: 'kapali', servis: '' } : a;
+  return { ...etkin, servisler, canli_hazir };
 }
 function ayarla(sube, id, mod, servis, testServisleri) {
   if (mod === 'canli' && (process.env.ECZAM_DEMO === '1' || !Object.hasOwn(depoServisleri(testServisleri), servis))) {

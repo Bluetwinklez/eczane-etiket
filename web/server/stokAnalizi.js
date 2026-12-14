@@ -197,9 +197,16 @@ function stokAnalizi(subeId, gun, bugun) {
   const sonDepo = new Map(
     db
       .prepare(
-        `SELECT mkk.ilac_id, COALESCE(t.firma_adi, 'Belirtilmemiş') AS tedarikci
-         FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id LEFT JOIN tedarikciler t ON t.id = mk.tedarikci_id
-         WHERE mk.sube_id = ? AND mk.id = (SELECT MAX(mk2.id) FROM mal_kabul_kalemleri k2 JOIN mal_kabulleri mk2 ON mk2.id = k2.mal_kabul_id WHERE k2.ilac_id = mkk.ilac_id AND mk2.sube_id = mk.sube_id)`
+        `WITH son_alim AS (
+           SELECT mkk.ilac_id, MAX(mk.id) AS mal_kabul_id
+           FROM mal_kabulleri mk JOIN mal_kabul_kalemleri mkk ON mkk.mal_kabul_id = mk.id
+           WHERE mk.sube_id = ?
+           GROUP BY mkk.ilac_id
+         )
+         SELECT sa.ilac_id, COALESCE(t.firma_adi, 'Belirtilmemiş') AS tedarikci
+         FROM son_alim sa
+         JOIN mal_kabulleri mk ON mk.id = sa.mal_kabul_id
+         LEFT JOIN tedarikciler t ON t.id = mk.tedarikci_id`
       )
       .all(subeId)
       .map((r) => [r.ilac_id, r.tedarikci])

@@ -156,6 +156,26 @@
       container.querySelector('#et-sonra').onclick = () => yukle(offset + 100);
       await yukle();
       onizlemeCiz();
+      let asistanKuyruguVar = false;
+      const kuyrukYukle = async () => {
+        try {
+          const kuyruk = await Api.get('/api/asistan/etiket-kuyrugu');
+          const idler = Object.keys(kuyruk);
+          asistanKuyruguVar = idler.length > 0;
+          if (!asistanKuyruguVar) return;
+          const { satirlar } = await Api.get('/api/ilaclar/ara?' + new URLSearchParams({ idler: idler.join(',') }));
+          if (!container.querySelector('#et-tbody')) return;
+          for (const ilac of satirlar) {
+            secim.set(ilac.id, kuyruk[ilac.id]);
+            seciliUrunler.set(ilac.id, ilac);
+          }
+          listeCiz();
+          onizlemeCiz();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      };
+      container.querySelector('#et-tbody').addEventListener('eczam:etiket-kuyrugu', kuyrukYukle);
       document.getElementById('et-boyut').addEventListener('change', onizlemeCiz);
       for (const id of ['et-tur', 'et-skt', 'et-parti']) document.getElementById(id).addEventListener('input', onizlemeCiz);
       document.getElementById('et-tbody').addEventListener('change', (e) => {
@@ -182,7 +202,16 @@
         });
         onizlemeCiz();
       });
-      document.getElementById('et-temizle').addEventListener('click', () => {
+      document.getElementById('et-temizle').addEventListener('click', async () => {
+        if (asistanKuyruguVar) {
+          try {
+            await Api.del('/api/asistan/etiket-kuyrugu');
+            asistanKuyruguVar = false;
+          } catch (err) {
+            UI.toast(err.message, 'error');
+            return;
+          }
+        }
         secim.clear();
         seciliUrunler.clear();
         listeCiz();
@@ -304,6 +333,8 @@
         }
         window.print();
       });
+      // Mevcut raf etiketi seçimine onaylanmış ürünleri aktar.
+      await kuyrukYukle();
     }
   };
 

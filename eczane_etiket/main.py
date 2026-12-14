@@ -29,7 +29,6 @@ from . import (
     prescription_parser,
     pricing,
     profiles,
-    receipt_pdf,
     rehber,
     rehber_ui,
     staff,
@@ -37,15 +36,19 @@ from . import (
     toast,
     translator,
     ui_extras,
-    z_report,
 )
-from .label_pdf import LabelEntry, basilacak_doz_cizelgesi, build_label_pdf, drug_header, format_label_footer, get_system_printers, print_pdf
+from .label_pdf import LabelEntry, basilacak_doz_cizelgesi, build_label_pdf, drug_header, export_label_pdf, format_label_footer, get_system_printers, load_profile_logo, print_pdf
 from .metin import tr_upper
 from .toast import show_toast
 
 RIGHT_PANEL_WIDTH = 400  # önizleme ve geçmiş sütunu
 FORM_TWO_COLUMN_MIN = 820  # form bundan darsa alanlar tek sütuna iner
 AUTOSAVE_MS = 15000  # yarım kalan form bu aralıkla taslağa yazılır
+PREVIEW_DEBOUNCE_MS = 150  # önizleme yeniden çizim gecikmesi
+DRUG_SEARCH_DEBOUNCE_MS = 150  # ilaç arama gecikmesi
+DRUG_SEARCH_MIN_CHARS = 2  # ilaç araması için en az karakter
+CLIPBOARD_POLL_ACTIVE_MS = 800  # pencere odaktayken pano yoklama aralığı
+CLIPBOARD_POLL_IDLE_MS = 3000  # pencere simge durumunda/odak dışındayken pano yoklama aralığı
 
 _ICON_PNG = os.path.join(os.path.dirname(__file__), "icons", "app_icon.png")
 _END_DATE_RE = re.compile(r"^\d{2}\.\d{2}\.\d{4}$")
@@ -67,6 +70,56 @@ def _beep_warning():
         pass
 
 
+def _clean_patient_name(name: Optional[str]) -> str:
+    """Hasta adını baştaki/sondaki ve yinelenen boşluklardan arındırır."""
+    return " ".join(str(name or "").split())
+
+
+def _normalize_patient_name(name: Optional[str]) -> str:
+    """Hasta adını boşluk ve Türkçe büyük/küçük harf farkını yok sayacak şekilde normalize eder."""
+    cleaned = _clean_patient_name(name)
+    if not cleaned:
+        return ""
+    return tr_upper(cleaned.replace("i\u0307", "i"))
+
+
+def _resolve_schedule_patient(entries) -> tuple[Optional[str], Optional[str]]:
+    """Çizelge girdilerinden tek hasta kimliğini çözer; farklı kimlikler varsa uyarı mesajı döndürür."""
+    named_patients: dict[str, str] = {}
+    has_anonymous = False
+
+    for entry in entries:
+        cleaned = _clean_patient_name(getattr(entry, "patient_name", None))
+        normalized = _normalize_patient_name(cleaned)
+        if normalized:
+            named_patients.setdefault(normalized, cleaned)
+        else:
+            has_anonymous = True
+
+    if len(named_patients) > 1:
+        labels = list(named_patients.values())
+        if has_anonymous:
+            labels.append("(Hasta adı boş)")
+        return None, (
+            "Hasta İlaç Kullanım Çizelgesi (A4) yalnızca tek bir hasta için oluşturulabilir.\n\n"
+            f"Toplu listede birden fazla hasta kimliği bulunuyor: {', '.join(labels)}.\n\n"
+            "Farklı hastaların ilaçlarını aynı çizelgede karıştırmamak için listeyi tek hastaya ait kayıtlarla güncelleyin."
+        )
+
+    if len(named_patients) == 1 and has_anonymous:
+        patient_label = next(iter(named_patients.values()))
+        return None, (
+            "Hasta İlaç Kullanım Çizelgesi (A4) yalnızca tek bir hasta için oluşturulabilir.\n\n"
+            f"Toplu listede '{patient_label}' adına kayıtlı ilaçlar ile hasta adı boş kayıtlar bir arada bulunuyor.\n\n"
+            "Farklı hastaların ilaçlarını aynı çizelgede karıştırmamak için hasta adı boş kayıtları düzenleyin veya listeden çıkarın."
+        )
+
+    if len(named_patients) == 1:
+        return next(iter(named_patients.values())), None
+
+    return "", None
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -75,9 +128,17 @@ class App(tk.Tk):
         self._ui_settings = ui_extras.load_ui_settings()
         self._apply_ui_scale(self._ui_settings["ui_scale"])
         self._apply_initial_geometry()
-        self.minsize(ui_extras.MIN_WIDTH, ui_extras.MIN_HEIGHT)
         self._last_cleared = None
+        self._pending_draft = None
+        self._draft_restore_checked = False
+        self._draft_restore_after_id = None
         self._history_all = []
+        self._preview_after_id = None
+        self._drug_search_after_id = None
+        self._drug_choices_filtered = False
+        self._clipboard_after_id = None
+        self._autosave_after_id = None
+        self._closing = False
 
         self.active_profile = profiles.get_active_profile()
         saved_theme = self.active_profile.get("theme", theme.DEFAULT_THEME)
@@ -113,6 +174,7 @@ class App(tk.Tk):
 
         # Medula Otomatik Reçete Servisi ve Akıllı Pano İzleyici
         self.auto_medula_var = tk.BooleanVar(value=True)
+        self._last_clipboard_sequence = None
         self._last_medula_hash = ""
         self.medula_server = medula_watcher.MedulaServer(on_prescription_received=self._on_medula_webhook_received)
         self.medula_server.start()
@@ -126,7 +188,7 @@ class App(tk.Tk):
         self._barcode_entry.focus_set()
 
         # Medula panosunu arka planda sessizce izle (otomatik yakalama)
-        self.after(1000, self._poll_clipboard_for_medula)
+        self._clipboard_after_id = self.after(1000, self._poll_clipboard_for_medula)
 
         # Klavye kısayolları (POS Ergonomisi)
         self.bind("<F1>", lambda e: self._show_shortcut_help())
@@ -168,9 +230,9 @@ class App(tk.Tk):
             self.bind(seq, lambda e: self._open_rehber())
 
         self.after(150, self._maybe_first_run_setup)
-        self.after(400, self._offer_draft_restore)
+        self._draft_restore_after_id = self.after(400, self._offer_draft_restore)
         self.after(3000, self._auto_backup)
-        self.after(AUTOSAVE_MS, self._autosave_draft)
+        self._autosave_after_id = self.after(AUTOSAVE_MS, self._autosave_draft)
 
     def _set_app_icon(self):
         """Pencere ikonunu ayarlar."""
@@ -233,6 +295,9 @@ class App(tk.Tk):
         def save_and_close():
             name = name_var.get().strip()
             phone = phone_var.get().strip()
+            if not name or not phone:
+                messagebox.showwarning("Eksik bilgi", "Eczane adı ve telefon numarasını girin.", parent=top)
+                return
             profiles.update_profile(profile["id"], name=name, phone=phone)
             self.active_profile = profiles.get_active_profile()
             self._update_profile_display()
@@ -475,7 +540,7 @@ class App(tk.Tk):
         # Satır 0: İlaç Adı & Barkod Oku
         ttk.Label(form_card, text="İlaç Adı *:", style="CardBold.TLabel").grid(row=0, column=0, sticky="w", pady=4)
         self.drug_var = tk.StringVar()
-        self.drug_combo = ttk.Combobox(form_card, textvariable=self.drug_var)
+        self.drug_combo = ttk.Combobox(form_card, textvariable=self.drug_var, postcommand=self._prepare_drug_dropdown)
         self.drug_combo["values"] = [d["name"] for d in self.drug_list]
         self.drug_combo.grid(row=0, column=1, sticky="we", pady=4, padx=(6, 16))
         self.drug_combo.bind("<KeyRelease>", self._on_drug_typed)
@@ -637,7 +702,7 @@ class App(tk.Tk):
             highlightthickness=0,
         )
         self.instructions_text.pack(fill="x")
-        self.instructions_text.bind("<KeyRelease>", lambda e: self._refresh_preview())
+        self.instructions_text.bind("<KeyRelease>", lambda e: self._schedule_preview())
 
         def _handle_tab_key(event):
             event.widget.tk_focusNext().focus_set()
@@ -703,7 +768,7 @@ class App(tk.Tk):
             highlightthickness=0,
         )
         self.detail_text.pack(fill="both", expand=True)
-        self.detail_text.bind("<KeyRelease>", lambda e: self._refresh_preview())
+        self.detail_text.bind("<KeyRelease>", lambda e: self._schedule_preview())
         self.detail_text.bind("<Tab>", _handle_tab_key)
         self.detail_text.bind("<Shift-Tab>", _handle_shift_tab_key)
 
@@ -795,7 +860,7 @@ class App(tk.Tk):
             self.staff_var,
             self.note_var,
         ):
-            var.trace_add("write", lambda *a: self._refresh_preview())
+            var.trace_add("write", lambda *a: self._schedule_preview())
 
     def _build_preview_and_history(self, parent):
         # Koyu vurgu kartı: beyaz etiket önizlemesi koyu zeminde öne çıkar
@@ -884,17 +949,17 @@ class App(tk.Tk):
 
     def _configure_preview_tags(self, widget):
         widget.tag_configure("banner", background=theme.LABEL_PAPER["banner"], foreground=theme.LABEL_PAPER["banner_text"], justify="center", font=(theme.FONT_FAMILY, 8, "bold"), spacing1=2, spacing3=2)
-        widget.tag_configure("drug_header", font=(theme.FONT_FAMILY, 10, "bold"), foreground="#0f172a")
-        widget.tag_configure("small_date", font=(theme.FONT_FAMILY, 8), foreground="#64748b")
-        widget.tag_configure("patient_info", font=(theme.FONT_FAMILY, 8, "bold"), foreground="#1e40af")
-        widget.tag_configure("warning", font=(theme.FONT_FAMILY, 8, "bold"), foreground="#b91c1c")
+        widget.tag_configure("drug_header", font=(theme.FONT_FAMILY, 10, "bold"), foreground="#0e0e0d")
+        widget.tag_configure("small_date", font=(theme.FONT_FAMILY, 8), foreground="#52564a")
+        widget.tag_configure("patient_info", font=(theme.FONT_FAMILY, 8, "bold"), foreground="#0e0e0d")
+        widget.tag_configure("warning", font=(theme.FONT_FAMILY, 8, "bold"), foreground="#9d3814")
         widget.tag_configure("warning_badge", background="#fee2e2", foreground="#991b1b", font=(theme.FONT_FAMILY, 8, "bold"), justify="center", spacing1=2, spacing3=2)
-        widget.tag_configure("normal", font=(theme.FONT_FAMILY, 8), foreground="#334155")
-        widget.tag_configure("instructions_bold", font=(theme.FONT_FAMILY, 10, "bold"), justify="center", foreground="#0f172a", spacing1=3, spacing3=3)
-        widget.tag_configure("dose_grid", font=("Courier New", 7, "bold"), justify="center", foreground="#1e40af", spacing1=1, spacing3=1)
-        widget.tag_configure("refill_badge", background="#d1fae5", foreground="#065f46", font=(theme.FONT_FAMILY, 8, "bold"), justify="center", spacing1=2, spacing3=2)
-        widget.tag_configure("barcode_sim", font=("Courier New", 9, "bold"), justify="center", foreground="#334155")
-        widget.tag_configure("barcode_code", font=("Courier New", 7), justify="center", foreground="#64748b")
+        widget.tag_configure("normal", font=(theme.FONT_FAMILY, 8), foreground="#31332c")
+        widget.tag_configure("instructions_bold", font=(theme.FONT_FAMILY, 10, "bold"), justify="center", foreground="#0e0e0d", spacing1=3, spacing3=3)
+        widget.tag_configure("dose_grid", font=("Cascadia Mono", 8, "bold"), justify="center", background="#f2f3ec", foreground="#0e0e0d", spacing1=2, spacing3=2)
+        widget.tag_configure("refill_badge", background="#eef7cf", foreground="#355900", font=(theme.FONT_FAMILY, 8, "bold"), justify="center", spacing1=2, spacing3=2)
+        widget.tag_configure("barcode_sim", font=("Courier New", 9, "bold"), justify="center", foreground="#0e0e0d")
+        widget.tag_configure("barcode_code", font=("Courier New", 7), justify="center", foreground="#64685a")
         widget.tag_configure("footer_banner", background=theme.LABEL_PAPER["banner"], foreground=theme.LABEL_PAPER["banner_text"], justify="center", font=(theme.FONT_FAMILY, 8, "bold"), spacing1=2, spacing3=2)
 
     # ------------------------------------------------------------------
@@ -914,7 +979,12 @@ class App(tk.Tk):
         snapshot = self._form_snapshot()
         if not ui_extras.snapshot_is_empty(snapshot):
             self._last_cleared = snapshot
+        self._cancel_draft_restore()
+        self._draft_restore_checked = True
+        self._pending_draft = None
         ui_extras.clear_draft()
+        if hasattr(self, "draft_banner"):
+            self.draft_banner.pack_forget()
         self.barcode_var.set("")
         self.patient_var.set("")
         self.drug_var.set("")
@@ -925,6 +995,7 @@ class App(tk.Tk):
         self.end_date_var.set("")
         self.refill_date_var.set("")
         self.copies_var.set(1)
+        self._talimat_cevirisi = None
         self.instructions_text.delete("1.0", "end")
         self.detail_text.delete("1.0", "end")
         self.storage_var.set("")
@@ -954,6 +1025,8 @@ class App(tk.Tk):
         if hasattr(self, "safety_banner_frame") and self.safety_banner_frame:
             self.safety_banner_frame.pack_forget()
 
+        self._cancel_drug_search()
+        self._restore_drug_choices()
         self._refresh_preview()
         self._barcode_entry.focus_set()
         self._show_status("Form temizlendi, yeni etiket için hazır." + (" (Geri al: Ctrl+Shift+Z)" if self._last_cleared else ""))
@@ -1006,28 +1079,54 @@ class App(tk.Tk):
 
     def _on_print_patient_schedule(self):
         """Reçetedeki tüm ilaçlar için 'Hasta İlaç Kullanım Çizelgesi (A4)' oluşturur ve açar."""
+        self._flush_pending_preview()
         entries = self._entries_to_print()
         if not entries:
             messagebox.showwarning("Eksik Bilgi", "Lütfen önce bir veya birden fazla ilaç girin veya toplu listeye ekleyin.")
             return
 
-        patient = self.patient_var.get().strip() or (entries[0].patient_name if entries else "")
+        resolved_patient, conflict_warning = _resolve_schedule_patient(entries)
+        if conflict_warning is not None:
+            messagebox.showwarning("Farklı Hastalar Karışamaz", conflict_warning)
+            return
+
+        form_patient = _clean_patient_name(self.patient_var.get()) if hasattr(self, "patient_var") and self.patient_var is not None else ""
+        patient = resolved_patient or form_patient
         pharmacy_name = self.active_profile.get("name", "Eczanem")
         phone = self.active_profile.get("phone", "")
 
-        tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
-        tmp.close()
+        tmp_path = None
+
+        def _cleanup_tmp():
+            if tmp_path:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+
         try:
-            from .label_pdf import build_patient_schedule_pdf
-            build_patient_schedule_pdf(patient, pharmacy_name, phone, entries, tmp.name)
-            _beep_success()
+            tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
             try:
-                os.startfile(tmp.name)
-                self._show_status("✓ Hasta İlaç Kullanım Çizelgesi (A4) açıldı.")
-            except Exception as e:
-                messagebox.showerror("Hata", f"PDF açılamadı: {e}")
+                tmp_path = tmp.name
+            finally:
+                tmp.close()
+
+            from .label_pdf import build_patient_schedule_pdf
+            build_patient_schedule_pdf(patient, pharmacy_name, phone, entries, tmp_path)
         except Exception as e:
+            _cleanup_tmp()
             messagebox.showerror("Hata", f"Çizelge oluşturulamadı: {e}")
+            return
+
+        try:
+            os.startfile(tmp_path)
+        except Exception as e:
+            _cleanup_tmp()
+            messagebox.showerror("Hata", f"PDF açılamadı: {e}")
+            return
+
+        _beep_success()
+        self._show_status("✓ Hasta İlaç Kullanım Çizelgesi (A4) açıldı.")
 
     def _open_dashboard(self):
         """Özet performans ve analitik dashboard penceresini açar."""
@@ -1103,6 +1202,7 @@ class App(tk.Tk):
 
     def _on_print_receipt(self):
         """F9: 80 mm ilaç teslim fişi üretir. Program fiyat tutmadığı için tutar yazılmaz."""
+        self._flush_pending_preview()
         items = []
         if self.batch_mode.get() and self.batch_entries:
             for e in self.batch_entries:
@@ -1127,6 +1227,8 @@ class App(tk.Tk):
         os.close(tmp_fd)
 
         try:
+            from . import receipt_pdf
+
             receipt_pdf.build_receipt_pdf(
                 filename=tmp_path,
                 profile=self.active_profile,
@@ -1179,15 +1281,21 @@ class App(tk.Tk):
             "🇷🇺 Русский": "ru",
         }
         code = mapping.get(val, "tr")
-        if code != "tr":
-            self._translate_instructions(code)
+        self._translate_instructions(code)
 
     def _translate_instructions(self, lang_code: str):
         """Kullanım talimatını seçilen yabancı dile çevirir."""
-        cur = self.instructions_text.get("1.0", "end").strip()
-        if not cur:
+        cur = self.instructions_text.get("1.0", "end-1c")
+        if not cur.strip():
+            self._talimat_cevirisi = None
             return
-        translated = translator.translate_instruction(cur, target_lang=lang_code)
+        onceki = getattr(self, "_talimat_cevirisi", None)
+        if lang_code == "tr" and (not onceki or cur != onceki[1]):
+            self._talimat_cevirisi = None
+            return
+        kaynak = onceki[0] if onceki and cur == onceki[1] else cur
+        translated = kaynak if lang_code == "tr" else translator.translate_instruction(kaynak.strip(), target_lang=lang_code)
+        self._talimat_cevirisi = None if lang_code == "tr" else (kaynak, translated)
         self.instructions_text.delete("1.0", "end")
         self.instructions_text.insert("1.0", translated)
         self._refresh_preview()
@@ -1256,6 +1364,8 @@ class App(tk.Tk):
         tmp_fd, tmp_path = tempfile.mkstemp(suffix="_gun_sonu.pdf")
         os.close(tmp_fd)
         try:
+            from . import z_report
+
             z_report.build_z_report_pdf(tmp_path, self.active_profile)
             _beep_success()
             show_toast(self, "📑 Gün sonu özeti hazırlandı.", level="success")
@@ -1281,15 +1391,18 @@ class App(tk.Tk):
         self._switch_theme(key)
 
     def _switch_theme(self, theme_key: str):
-        self.theme_colors = theme.apply_theme(self, theme_key)
-        self.configure(bg=self.theme_colors["bg_app"])
-        self._reapply_native_widget_themes()
-        self._configure_preview_tags(self.preview_text)
+        self._apply_profile_theme(theme_key)
         self._refresh_preview()
         if self.active_profile and self.active_profile.get("id"):
             self.active_profile["theme"] = theme_key
             profiles.update_profile(self.active_profile["id"], theme=theme_key)
         self._show_status(f"✓ Arayüz teması değiştirildi: {self.theme_var.get()}")
+
+    def _apply_profile_theme(self, theme_key: str):
+        self.theme_colors = theme.apply_theme(self, theme_key)
+        self.configure(bg=self.theme_colors["bg_app"])
+        self._reapply_native_widget_themes()
+        self._configure_preview_tags(self.preview_text)
 
     def _on_printer_selected(self, event=None):
         val = self.selected_printer_var.get()
@@ -1488,13 +1601,33 @@ class App(tk.Tk):
             print_barcode=True,
             barcode_value="8699500000001",
         )
-        tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
-        tmp.close()
-        build_label_pdf(self.active_profile, [test_entry], tmp.name)
+        def _cleanup_temp(path: Optional[str]):
+            if not path:
+                return
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+                tmp_path = tmp.name
+            build_label_pdf(self.active_profile, [test_entry], tmp_path)
+        except Exception as exc:
+            _cleanup_temp(tmp_path)
+            messagebox.showerror("Test Baskısı Hatası", f"Test etiketi PDF'i oluşturulamadı:\n{exc}")
+            return
+
         target_printer = None
         if hasattr(self, "selected_printer_var") and self.selected_printer_var.get() != "(Varsayılan Yazıcı)":
             target_printer = self.selected_printer_var.get().strip()
-        success, error = print_pdf(tmp.name, printer_name=target_printer)
+        try:
+            success, error = print_pdf(tmp_path, printer_name=target_printer)
+        except Exception as exc:
+            _cleanup_temp(tmp_path)
+            messagebox.showerror("Test Baskısı Hatası", f"Test etiketi yazdırılamadı:\n{exc}")
+            return
         if not success:
             open_anyway = messagebox.askyesno(
                 "Test Baskısı Uyarısı",
@@ -1503,9 +1636,12 @@ class App(tk.Tk):
             )
             if open_anyway:
                 try:
-                    os.startfile(tmp.name)
+                    os.startfile(tmp_path)
                 except Exception as e:
+                    _cleanup_temp(tmp_path)
                     messagebox.showerror("Hata", f"PDF açılamadı: {e}")
+            else:
+                _cleanup_temp(tmp_path)
             return
         self._show_status("✓ Test etiketi başarıyla yazıcıya gönderildi.")
 
@@ -1534,13 +1670,56 @@ class App(tk.Tk):
         self._update_safety_warnings()
         self._show_status("Toplu liste temizlendi.")
 
-    def _on_drug_typed(self, event):
-        query = self.drug_var.get()
+    _DRUG_SEARCH_IGNORED_KEYS = frozenset({
+        "Up", "Down", "Left", "Right",
+        "Return", "KP_Enter", "Escape",
+        "Tab", "ISO_Left_Tab",
+        "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R",
+        "Home", "End", "Prior", "Next",
+    })
+
+    def _cancel_drug_search(self):
+        """Bekleyen gecikmeli ilaç aramasını iptal eder."""
+        if getattr(self, "_drug_search_after_id", None) is not None:
+            try:
+                self.after_cancel(self._drug_search_after_id)
+            except tk.TclError:
+                pass
+            self._drug_search_after_id = None
+
+    def _on_drug_typed(self, event=None):
+        if event is not None and getattr(event, "keysym", "") in self._DRUG_SEARCH_IGNORED_KEYS:
+            return
+        self._cancel_drug_search()
+        query = self.drug_var.get().strip()
+        if len(query) < DRUG_SEARCH_MIN_CHARS:
+            self._restore_drug_choices()
+            return
+        self._drug_search_after_id = self.after(DRUG_SEARCH_DEBOUNCE_MS, self._run_drug_search)
+
+    def _restore_drug_choices(self):
+        if self._drug_choices_filtered:
+            self.drug_combo["values"] = [d["name"] for d in self.drug_list]
+            self._drug_choices_filtered = False
+
+    def _prepare_drug_dropdown(self):
+        # Aşağı ok ya da fare listeyi açarken son aramayı hazırla.
+        if self._drug_search_after_id is not None:
+            self._cancel_drug_search()
+            self._run_drug_search()
+
+    def _run_drug_search(self):
+        self._drug_search_after_id = None
+        query = self.drug_var.get().strip()
+        if len(query) < DRUG_SEARCH_MIN_CHARS:
+            return
         matches = data.search_drugs(query, self.drug_list)
         self.drug_combo["values"] = [d["name"] for d in matches]
+        self._drug_choices_filtered = True
 
     def _on_drug_enter_pressed(self, event=None):
         """İlaç combobox kutusunda Enter'a basıldığında ilk eşleşmeyi seçer."""
+        self._cancel_drug_search()
         query = self.drug_var.get().strip()
         if not query:
             return
@@ -1563,6 +1742,7 @@ class App(tk.Tk):
 
     def _on_drug_selected(self, event=None):
         """İlaç seçildiğinde form alanlarını ilacın güncel bilgileriyle temiz bir şekilde doldurur."""
+        self._cancel_drug_search()
         drug = self._current_drug_record()
         if not drug:
             query = self.drug_var.get().strip()
@@ -1841,7 +2021,37 @@ class App(tk.Tk):
         if shown < len(self._nav_items):
             self._nav_more.pack(side="left", padx=1)
 
+    def _schedule_preview(self):
+        """Önizleme çizimini geciktirir; ardışık tuşlarda yalnızca son durum çizilir."""
+        if getattr(self, "_preview_after_id", None) is not None:
+            try:
+                self.after_cancel(self._preview_after_id)
+            except tk.TclError:
+                pass
+            self._preview_after_id = None
+        self._preview_after_id = self.after(PREVIEW_DEBOUNCE_MS, self._run_scheduled_preview)
+
+    def _run_scheduled_preview(self):
+        self._preview_after_id = None
+        self._refresh_preview()
+
+    def _flush_pending_preview(self):
+        """Yazdırma gibi anlık işlerden önce bekleyen önizleme çizimini tamamlar."""
+        if getattr(self, "_preview_after_id", None) is not None:
+            try:
+                self.after_cancel(self._preview_after_id)
+            except tk.TclError:
+                pass
+            self._preview_after_id = None
+            self._refresh_preview()
+
     def _refresh_preview(self):
+        if getattr(self, "_preview_after_id", None) is not None:
+            try:
+                self.after_cancel(self._preview_after_id)
+            except tk.TclError:
+                pass
+            self._preview_after_id = None
         entry = self._build_current_entry()
         self._render_preview(self.preview_text, entry)
         self._update_fit_label()
@@ -1923,6 +2133,14 @@ class App(tk.Tk):
             widget.insert("end", f"*{entry.barcode_value}*\n\n", "barcode_code")
 
         footer = format_label_footer(self.active_profile)
+        logo = load_profile_logo(self.active_profile)
+        widget._label_logo = None
+        if logo is not None:
+            from PIL import ImageTk
+
+            logo.thumbnail((64, 22))
+            widget._label_logo = ImageTk.PhotoImage(logo, master=widget)
+            widget.image_create("end", image=widget._label_logo, padx=4)
         if footer:
             widget.insert("end", f"  {footer}  ", "footer_banner")
 
@@ -1958,17 +2176,59 @@ class App(tk.Tk):
         text.tag_configure("barcode_sim", font=("Courier New", 12, "bold"), justify="center", foreground="#334155")
         text.tag_configure("barcode_code", font=("Courier New", 9), justify="center", foreground="#64748b")
 
-        self._render_preview(text, self._build_current_entry())
+        shown_entry = self._build_current_entry()
+        self._render_preview(text, shown_entry)
+
+        renk = theme.status_colors()
+        notice_label = tk.Label(
+            top,
+            text="",
+            bg=renk["warn_bg"],
+            fg=renk["warn_fg"],
+            font=(theme.FONT_FAMILY, 9, "bold"),
+            anchor="w",
+            justify="left",
+            padx=10,
+            pady=6,
+            highlightbackground=renk["warn_border"],
+            highlightthickness=1,
+        )
 
         btn_bar = ttk.Frame(top, style="Card.TFrame", padding=(16, 0, 16, 12))
         btn_bar.pack(fill="x")
 
-        def print_and_close():
+        def print_and_close(_event=None):
+            nonlocal shown_entry
+            if not (self.batch_mode.get() and self.batch_entries):
+                self._flush_pending_preview()
+                current_entry = self._build_current_entry()
+                if current_entry != shown_entry:
+                    shown_entry = current_entry
+                    self._render_preview(text, shown_entry)
+                    msg = "Ana form değiştiği için önizleme güncellendi. Yazdırmak için tekrar Yazdır'a (Ctrl+P) basın."
+                    notice_label.config(text=f"⚠️ {msg}")
+                    if not notice_label.winfo_ismapped():
+                        notice_label.pack(fill="x", padx=16, pady=(0, 8), before=btn_bar)
+                    self._show_status(msg)
+                    return "break"
             top.destroy()
             self._on_print()
+            return "break"
 
-        ttk.Button(btn_bar, text="🖨️ Yazdır (Ctrl+P)", style="Success.TButton", command=print_and_close).pack(side="left")
-        ttk.Button(btn_bar, text="Kapat", command=top.destroy).pack(side="right")
+        def close_preview(_event=None):
+            top.destroy()
+            return "break"
+
+        print_btn = ttk.Button(btn_bar, text="🖨️ Yazdır (Ctrl+P)", style="Success.TButton", command=print_and_close)
+        print_btn.pack(side="left")
+        ttk.Button(btn_bar, text="Kapat", command=close_preview).pack(side="right")
+
+        for seq in ("<Control-p>", "<Control-P>"):
+            top.bind(seq, print_and_close)
+            text.bind(seq, print_and_close)
+        top.bind("<Escape>", close_preview)
+        top.focus_set()
+
 
     def _build_entry_from_parsed(self, parsed: "prescription_parser.ParsedLine") -> LabelEntry:
         drug = parsed.matched_drug
@@ -2098,9 +2358,18 @@ class App(tk.Tk):
 
     def _on_app_close(self):
         """Program kapatılırken arka plan servislerini temizler."""
+        self._closing = True
+        for attr in ("_preview_after_id", "_drug_search_after_id", "_clipboard_after_id", "_autosave_after_id", "_draft_restore_after_id"):
+            aid = getattr(self, attr, None)
+            if aid is not None:
+                try:
+                    self.after_cancel(aid)
+                except Exception:
+                    pass
+                setattr(self, attr, None)
         try:
             self._save_window_state()
-            ui_extras.save_draft(self._form_snapshot())
+            self._save_form_draft()
         except Exception:
             pass
         if hasattr(self, "medula_server") and self.medula_server:
@@ -2114,12 +2383,32 @@ class App(tk.Tk):
         """Yerel HTTP sunucusundan (127.0.0.1:18888) gelen Medula verisini ana döngüye iletir."""
         self.after(0, lambda: self._handle_auto_medula_rx(raw_text, source="Medula Tarayıcı Butonu"))
 
+    def _clipboard_poll_interval_ms(self) -> int:
+        """Pencere odaktayken 800 ms, simge durumundayken ya da odak dışındayken 3000 ms."""
+        try:
+            if self.state() in ("iconic", "withdrawn"):
+                return CLIPBOARD_POLL_IDLE_MS
+            if self.focus_displayof() is None:
+                return CLIPBOARD_POLL_IDLE_MS
+        except KeyError:
+            # Tk'nin açılır listesi gibi Python karşılığı olmayan bir öğe odakta.
+            return CLIPBOARD_POLL_ACTIVE_MS
+        except tk.TclError:
+            return CLIPBOARD_POLL_IDLE_MS
+        return CLIPBOARD_POLL_ACTIVE_MS
+
     def _poll_clipboard_for_medula(self):
         """Arka planda panoyu dinler; Medula reçetesi kopyalandığında otomatik olarak yakalar."""
+        self._clipboard_after_id = None
         try:
             if getattr(self, "auto_medula_var", None) and self.auto_medula_var.get():
+                sequence = medula_watcher.clipboard_sequence_number()
+                if sequence is not None and sequence == self._last_clipboard_sequence:
+                    return
+
                 clip_text = self.clipboard_get().strip()
-                # Çok büyük pano metni (Excel sayfası vb.) her 800 ms'de özetlenip taranmaz
+                self._last_clipboard_sequence = sequence
+                # Çok büyük pano metni (Excel sayfası vb.) her yoklamada özetlenip taranmaz
                 if 15 <= len(clip_text) <= medula_watcher.MAX_CLIPBOARD_CHARS:
                     text_hash = hashlib.md5(clip_text.encode("utf-8", errors="ignore")).hexdigest()
                     if text_hash != self._last_medula_hash:
@@ -2129,10 +2418,15 @@ class App(tk.Tk):
         except Exception:
             pass
         finally:
-            try:
-                self.after(800, self._poll_clipboard_for_medula)
-            except Exception:
-                pass
+            # Medula onayı açıkken pencere kapanmış olabilir.
+            if not self._closing:
+                try:
+                    self._clipboard_after_id = self.after(
+                        self._clipboard_poll_interval_ms(),
+                        self._poll_clipboard_for_medula,
+                    )
+                except Exception:
+                    pass
 
     def _handle_auto_medula_rx(self, raw_text: str, source: str = "Medula") -> bool:
         """Medula reçetesini otomatik ayrıştırır, batch listesine ekler ve yazdırma onayını sorar."""
@@ -2142,6 +2436,10 @@ class App(tk.Tk):
         # İşlenen metni pano izleyicisine bildir: Ctrl+M ile çekilen reçete,
         # arka plandaki izleyici tarafından bir kez daha içeri alınmasın.
         self._last_medula_hash = hashlib.md5(raw_text.strip().encode("utf-8", errors="ignore")).hexdigest()
+
+        parsed_lines = [p for p in prescription_parser.parse_prescription_text(raw_text, self.drug_list) if p.drug_name]
+        if not parsed_lines:
+            return False
 
         try:
             # Uygulama penceresini öne getir
@@ -2159,10 +2457,6 @@ class App(tk.Tk):
         if meta.get("diagnosis") and not self.purpose_var.get().strip():
             self.purpose_var.set(meta["diagnosis"])
 
-        parsed_lines = prescription_parser.parse_prescription_text(raw_text, self.drug_list)
-        if not parsed_lines:
-            return False
-
         # Eğer listede önceki reçeteden kalan ilaçlar varsa sor
         if len(self.batch_entries) > 0:
             clear_prev = messagebox.askyesno(
@@ -2179,19 +2473,13 @@ class App(tk.Tk):
         self.batch_mode.set(True)
         self._on_mode_change()
 
-        added = 0
         for p in parsed_lines:
-            if not p.drug_name:
-                continue
             entry = self._build_entry_from_parsed(p)
             self.batch_entries.append(entry)
             iid = str(uuid.uuid4())
             self.batch_tree.insert("", "end", iid=iid, values=(entry.drug_name, entry.instructions, entry.copies))
-            added += 1
 
-        if added == 0:
-            return False
-
+        added = len(parsed_lines)
         self._update_safety_warnings()
         self._refresh_preview()
         _beep_success()
@@ -2501,23 +2789,43 @@ class App(tk.Tk):
         self.drug_list = data.load_drug_list()
         self._refresh_history_list()
         # Etiket basıldı: yarım kalan taslak artık gerekmez
+        self._cancel_draft_restore()
+        self._draft_restore_checked = True
+        self._pending_draft = None
         ui_extras.clear_draft()
         self.draft_banner.pack_forget()
 
     def _on_print(self):
+        self._flush_pending_preview()
         entries = self._entries_to_print()
         if not entries:
             messagebox.showwarning("Eksik Bilgi", "Lütfen önce bir ilaç adı girin veya toplu listeye ekleyin.")
             return
         if not self._confirm_or_warn_invalid_dates(entries):
             return
-        tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
-        tmp.close()
-        build_label_pdf(self.active_profile, entries, tmp.name)
+
+        def _cleanup_temp(path: Optional[str]):
+            if not path:
+                return
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+                tmp_path = tmp.name
+            build_label_pdf(self.active_profile, entries, tmp_path)
+        except Exception as exc:
+            _cleanup_temp(tmp_path)
+            messagebox.showerror("Yazdırma Hatası", f"Etiket PDF'i oluşturulamadı:\n{exc}")
+            return
+
         target_printer = None
         if hasattr(self, "selected_printer_var") and self.selected_printer_var.get() != "(Varsayılan Yazıcı)":
             target_printer = self.selected_printer_var.get().strip()
-        success, error = print_pdf(tmp.name, printer_name=target_printer)
+        success, error = print_pdf(tmp_path, printer_name=target_printer)
         if not success:
             open_anyway = messagebox.askyesno(
                 "Yazdırma Uyarısı",
@@ -2526,9 +2834,12 @@ class App(tk.Tk):
             )
             if open_anyway:
                 try:
-                    os.startfile(tmp.name)
+                    os.startfile(tmp_path)
                 except Exception as e:
+                    _cleanup_temp(tmp_path)
                     messagebox.showerror("Hata", f"PDF açılamadı: {e}")
+            else:
+                _cleanup_temp(tmp_path)
             return
 
         _beep_success()
@@ -2544,6 +2855,7 @@ class App(tk.Tk):
             self._barcode_entry.focus_set()
 
     def _on_save_pdf(self):
+        self._flush_pending_preview()
         entries = self._entries_to_print()
         if not entries:
             messagebox.showwarning("Eksik Bilgi", "Lütfen önce bir ilaç adı girin veya toplu listeye ekleyin.")
@@ -2553,7 +2865,11 @@ class App(tk.Tk):
         path = filedialog.asksaveasfilename(defaultextension=".pdf", filetypes=[("PDF Dosyası", "*.pdf")])
         if not path:
             return
-        build_label_pdf(self.active_profile, entries, path)
+        try:
+            export_label_pdf(self.active_profile, entries, path)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("PDF kaydedilemedi", f"Etiket PDF'i kaydedilemedi:\n{exc}")
+            return
         _beep_success()
         self._log_and_bump(entries)
         count = len(entries)
@@ -2568,7 +2884,7 @@ class App(tk.Tk):
         messagebox.showinfo("Kaydedildi", f"Etiket PDF olarak kaydedildi:\n{path}")
 
     def _refresh_history_list(self):
-        full = history.load_history()
+        full = history.load_history(include_archived=False)
         self._history_all = full[:300]
         ozet = ui_extras.today_summary(full)
         if hasattr(self, "today_label"):
@@ -2678,14 +2994,36 @@ class App(tk.Tk):
                 barcode_value=record.get("barcode_value"),
                 copies=1,
             )
-            tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
-            tmp.close()
-            build_label_pdf(self.active_profile, [entry], tmp.name)
-            target_printer = None
-            if hasattr(self, "selected_printer_var") and self.selected_printer_var.get() != "(Varsayılan Yazıcı)":
-                target_printer = self.selected_printer_var.get().strip()
-            success, error = print_pdf(tmp.name, printer_name=target_printer)
+            def _cleanup_temp(path: Optional[str]):
+                if not path:
+                    return
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+
+            tmp_path = None
+            try:
+                with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+                    tmp_path = tmp.name
+                build_label_pdf(self.active_profile, [entry], tmp_path)
+            except Exception as exc:
+                _cleanup_temp(tmp_path)
+                messagebox.showerror("Yazdırma Hatası", f"Etiket PDF'i oluşturulamadı:\n{exc}")
+                return
+
+            try:
+                target_printer = None
+                if hasattr(self, "selected_printer_var") and self.selected_printer_var.get() != "(Varsayılan Yazıcı)":
+                    target_printer = self.selected_printer_var.get().strip()
+                success, error = print_pdf(tmp_path, printer_name=target_printer)
+            except Exception as exc:
+                _cleanup_temp(tmp_path)
+                messagebox.showerror("Yazdırma Hatası", f"Etiket yazıcıya gönderilemedi:\n{exc}")
+                return
+
             if not success:
+                _cleanup_temp(tmp_path)
                 messagebox.showerror("Yazdırma Hatası", f"Etiket yazıcıya gönderilemedi: {error}")
                 return
             self._log_and_bump([entry])
@@ -2705,6 +3043,7 @@ class App(tk.Tk):
 
     def _apply_initial_geometry(self):
         screen_w, screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
+        self.minsize(*ui_extras.minimum_geometry_size(screen_w, screen_h))
         saved = self._ui_settings.get("geometry")
         if saved and ui_extras.valid_geometry(saved, screen_w, screen_h):
             self.geometry(saved)
@@ -2883,7 +3222,7 @@ class App(tk.Tk):
     def _refresh_favorites(self, records=None):
         if not hasattr(self, "fav_frame"):
             return
-        names = ui_extras.top_drugs(records if records is not None else history.load_history(), limit=6)
+        names = ui_extras.top_drugs(records if records is not None else history.load_history(include_archived=False), limit=6)
         for child in self.fav_frame.winfo_children():
             child.destroy()
         if not names:
@@ -3070,15 +3409,44 @@ class App(tk.Tk):
         except Exception:
             pass
 
+    def _cancel_draft_restore(self):
+        """Açılışta planlanan taslak geri yükleme kontrolünü iptal eder."""
+        aid = getattr(self, "_draft_restore_after_id", None)
+        if aid is not None:
+            try:
+                self.after_cancel(aid)
+            except Exception:
+                pass
+            self._draft_restore_after_id = None
+
+    def _has_pending_draft_decision(self) -> bool:
+        """Kullanıcı bekleyen taslak geri yükleme kararını henüz vermediyse True."""
+        return getattr(self, "_pending_draft", None) is not None
+
+    def _save_form_draft(self):
+        """Bekleyen karar veya tamamlanmamış açılış kontrolü varken mevcut taslağı korur."""
+        if self._has_pending_draft_decision():
+            return
+        snapshot = self._form_snapshot()
+        if not getattr(self, "_draft_restore_checked", True) and ui_extras.snapshot_is_empty(snapshot):
+            return
+        ui_extras.save_draft(snapshot)
+
     def _autosave_draft(self):
         """Yarım kalan formu belirli aralıklarla diske yazar (elektrik kesilse de kaybolmasın)."""
+        self._autosave_after_id = None
         try:
-            ui_extras.save_draft(self._form_snapshot())
+            self._save_form_draft()
         except Exception:
             pass
-        self.after(AUTOSAVE_MS, self._autosave_draft)
+        if not getattr(self, "_closing", False):
+            self._autosave_after_id = self.after(AUTOSAVE_MS, self._autosave_draft)
 
     def _offer_draft_restore(self):
+        self._draft_restore_after_id = None
+        if getattr(self, "_closing", False):
+            return
+        self._draft_restore_checked = True
         draft = ui_extras.load_draft()
         if not draft or not ui_extras.snapshot_is_empty(self._form_snapshot()):
             return
@@ -3087,13 +3455,17 @@ class App(tk.Tk):
         self.draft_banner.pack(fill="x", pady=(0, 6), before=self._fav_top_bar)
 
     def _restore_draft(self):
+        self._cancel_draft_restore()
+        self._draft_restore_checked = True
         draft = getattr(self, "_pending_draft", None)
+        self._pending_draft = None
         self.draft_banner.pack_forget()
         if draft and self._apply_form_snapshot(draft):
             self._show_status("✓ Yarım kalan etiket geri yüklendi.")
-        self._pending_draft = None
 
     def _discard_draft(self):
+        self._cancel_draft_restore()
+        self._draft_restore_checked = True
         self._pending_draft = None
         ui_extras.clear_draft()
         self.draft_banner.pack_forget()
@@ -3243,6 +3615,12 @@ class App(tk.Tk):
     def _on_admin_panel_closed(self):
         self.active_profile = profiles.get_active_profile()
         self._update_profile_display()
+        self.selected_printer_var.set(self.active_profile.get("default_printer") or "(Varsayılan Yazıcı)")
+        sablon = self.active_profile.get("label_template", "thermal_50x30")
+        self.header_template_var.set(profiles.LABEL_TEMPLATES.get(sablon, profiles.LABEL_TEMPLATES["thermal_50x30"]))
+        tema = theme.normalize_theme_key(self.active_profile.get("theme", theme.DEFAULT_THEME))
+        self.theme_var.set(theme.THEME_LABELS[tema])
+        self._apply_profile_theme(tema)
         self.drug_list = data.load_drug_list()
         self.drug_combo["values"] = [d["name"] for d in self.drug_list]
         self.staff_combo["values"] = staff.load_staff()

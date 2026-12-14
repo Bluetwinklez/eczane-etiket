@@ -1,6 +1,6 @@
 // UBL-TR e-fatura / e-arsiv (XML) ayristirici: depo faturasini mal kabul satirlarina cevirir.
 // Disaridan paket kullanilmaz. DOCTYPE/varlik tanimi iceren belgeler reddedilir (XXE'ye karsi).
-const { zipDosyalari, dosyaOku } = require('./xlsxOku');
+const { zipDosyalari, dosyaOkuIkili } = require('./xlsxOku');
 const { gecerliGun } = require('./zaman');
 
 const VARLIK = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -81,9 +81,12 @@ function mfBul(satir, ad) {
 
 // XML metninden fatura ozeti + satirlar
 function faturaCoz(xml) {
-  const agac = xmlAgac(xml);
-  const f = ilkBul(agac, 'Invoice');
+  const f = ilkBul(xmlAgac(xml), 'Invoice');
   if (!f) throw new Error('Dosyada UBL e-fatura (Invoice) bulunamadı');
+  return faturaDugumuCoz(f);
+}
+
+function faturaDugumuCoz(f) {
   const tedarikciParti = yol(f, 'AccountingSupplierParty', 'Party');
   const kimlikler = cocuklar(tedarikciParti, 'PartyIdentification').map((p) => yol(p, 'ID')).filter(Boolean);
   const vknDugum = kimlikler.find((k) => /^(VKN|TCKN)$/i.test(k.nitelik.schemeID || '')) || kimlikler[0];
@@ -99,6 +102,7 @@ function faturaCoz(xml) {
     const oran = sayi(yol(s, 'TaxTotal', 'TaxSubtotal', 'Percent'));
     const iskonto = cocuklar(s, 'AllowanceCharge').filter((a) => metin(yol(a, 'ChargeIndicator')) === 'false').reduce((t, a) => t + sayi(yol(a, 'Amount')), 0);
     const lot = yol(item, 'ItemInstance', 'LotIdentification');
+    const skt = metin(yol(lot, 'ExpiryDate')).slice(0, 10);
     return {
       satir: i + 1,
       ad,
@@ -114,14 +118,15 @@ function faturaCoz(xml) {
       birim_fiyat_kdv_dahil: miktar ? y2((tutar + vergi) / miktar) : 0,
       mf: mfBul(s, ad),
       parti_no: metin(yol(lot, 'LotNumberID')) || null,
-      skt: (metin(yol(lot, 'ExpiryDate')) || '').slice(0, 10) || null
+      skt: gecerliGun(skt) ? skt : null
     };
   });
 
-  // Bedelsiz satir (tutari 0) ayni barkodlu ucretli satira mal fazlasi olarak eklenir
+  // Bedelsiz satır, ayrı bir parti veya SKT belirtmediyse aynı ürüne eklenir.
   const satirlar = [];
   for (const s of hamSatirlar) {
-    const ucretli = s.tutar <= 0 && s.barkod && satirlar.find((x) => x.barkod === s.barkod && x.tutar > 0);
+    const ucretli = s.tutar <= 0 && s.barkod && satirlar.find((x) =>
+      x.barkod === s.barkod && x.tutar > 0 && (!s.parti_no || x.parti_no === s.parti_no) && (!s.skt || x.skt === s.skt));
     if (ucretli) {
       ucretli.mf += s.adet;
       ucretli.birlesen_bedelsiz = (ucretli.birlesen_bedelsiz || 0) + 1;
@@ -166,9 +171,22 @@ function faturaCoz(xml) {
 function dosyadanFatura(tampon) {
   if (tampon.length >= 4 && tampon.readUInt32LE(0) === 0x04034b50) {
     const dosyalar = zipDosyalari(tampon);
-    const ad = [...dosyalar.keys()].find((a) => /\.xml$/i.test(a));
-    if (!ad) throw new Error('ZIP içinde XML fatura bulunamadı');
-    return faturaCoz(dosyaOku(tampon, dosyalar, ad));
+    const xmlAdlari = [...dosyalar.keys()].filter((ad) => /\.xml$/i.test(ad));
+    const boyutSiniri = 40 * 1024 * 1024;
+    let toplamBoyut = 0;
+    let fatura;
+    for (const ad of xmlAdlari) {
+      if (toplamBoyut + dosyalar.get(ad).boyut > boyutSiniri) throw new Error('ZIP içindeki XML belgeleri toplamda çok büyük');
+      const xml = dosyaOkuIkili(tampon, dosyalar, ad);
+      toplamBoyut += xml.length;
+      if (toplamBoyut > boyutSiniri) throw new Error('ZIP içindeki XML belgeleri toplamda çok büyük');
+      const aday = ilkBul(xmlAgac(xml.toString('utf8')), 'Invoice');
+      if (!aday) continue;
+      if (fatura) throw new Error('ZIP içinde en az iki fatura bulundu. Her faturayı ayrı yükleyin.');
+      fatura = aday;
+    }
+    if (!fatura) throw new Error('ZIP içinde XML fatura bulunamadı');
+    return faturaDugumuCoz(fatura);
   }
   return faturaCoz(tampon.toString('utf8').replace(/^\uFEFF/, ''));
 }

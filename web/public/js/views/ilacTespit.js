@@ -34,12 +34,12 @@
       const secimCiz = (secenekler) => {
         document.getElementById('t-renkler').innerHTML = secenekler.renkler
           .map(
-            (r) => `<button type="button" class="secondary" data-renk="${r}" style="display:inline-flex;align-items:center;gap:6px;${renkler.includes(r) ? 'outline:2px solid var(--ink)' : ''}">
+            (r) => `<button type="button" class="secondary" data-renk="${r}" style="display:inline-flex;align-items:center;gap:6px;${renkler.includes(r) ? 'outline:2px solid var(--ez-accent)' : ''}">
               <span style="width:16px;height:16px;border-radius:50%;background:${RENK_KODU[r] || '#ccc'};border:1px solid var(--border)"></span>${r}</button>`
           )
           .join('');
         document.getElementById('t-sekiller').innerHTML = secenekler.sekiller
-          .map((s) => `<button type="button" class="secondary" data-sekil="${s}" style="${sekil === s ? 'outline:2px solid var(--ink)' : ''}">${s}</button>`)
+          .map((s) => `<button type="button" class="secondary" data-sekil="${s}" style="${sekil === s ? 'outline:2px solid var(--ez-accent)' : ''}">${s}</button>`)
           .join('');
       };
       // Sunucudaki izinli renk/sekil listesiyle ayni tutulur (server/ilacBilgi.js)

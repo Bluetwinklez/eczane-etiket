@@ -14,13 +14,18 @@ const SEZONLAR = [
 ];
 
 const sade = (m) => sadelestir(m || '');
+const sezonKelimeleri = new Map(SEZONLAR.map((s) => [s, s.kelime.map(sade)]));
 
-function sezonBul(urun, ay) {
+function urunSezonu(urun, sezonlar) {
   const atc = String(urun.atc_kodu || '').toUpperCase();
   const metin = sade(`${urun.ad} ${urun.kategori || ''} ${urun.derma_ana || ''} ${urun.derma_alt || ''}`);
-  return SEZONLAR.filter((s) => s.aylar.includes(ay)).find(
-    (s) => (atc && s.atc.some((on) => atc.startsWith(on))) || s.kelime.some((k) => metin.includes(sade(k)))
+  return sezonlar.find(
+    (s) => (atc && s.atc.some((on) => atc.startsWith(on))) || sezonKelimeleri.get(s).some((k) => metin.includes(k))
   );
+}
+
+function sezonBul(urun, ay) {
+  return urunSezonu(urun, SEZONLAR.filter((s) => s.aylar.includes(ay)));
 }
 
 const sinirla = (n, a, b) => Math.min(b, Math.max(a, n));
@@ -36,12 +41,19 @@ function mevsimselTahmin(subeId, { gun = 30, bugun = yerelSimdi() } = {}) {
     gy_onceki: [t(gunEkle(b, -365 - gun)), t(gunEkle(b, -365))],
     gy_sonraki: [t(gunEkle(b, -365)), t(gunEkle(b, -365 + gun))]
   };
-  const satislar = db.prepare(
-    `SELECT sk.ilac_id, SUM(sk.adet) AS adet FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-     WHERE sa.sube_id = ? AND date(sa.tarih, ?) >= ? AND date(sa.tarih, ?) < ? GROUP BY sk.ilac_id`
-  );
-  const harita = {};
-  for (const [ad, [bas, bit]] of Object.entries(pencereler)) harita[ad] = new Map(satislar.all(subeId, fark, bas, fark, bit).map((r) => [r.ilac_id, r.adet]));
+  const satislar = new Map(db.prepare(
+    `WITH yerel_satislar AS MATERIALIZED (
+       SELECT id, date(tarih, ?2) AS gun FROM satislar WHERE sube_id = ?1
+     )
+     SELECT sk.ilac_id,
+            SUM(sk.adet) FILTER (WHERE sa.gun >= ?3 AND sa.gun < ?4) AS son,
+            SUM(sk.adet) FILTER (WHERE sa.gun >= ?5 AND sa.gun < ?6) AS gy_onceki,
+            SUM(sk.adet) FILTER (WHERE sa.gun >= ?6 AND sa.gun < ?7) AS gy_sonraki
+     FROM yerel_satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
+     WHERE (sa.gun >= ?3 AND sa.gun < ?4) OR (sa.gun >= ?5 AND sa.gun < ?7)
+     GROUP BY sk.ilac_id`
+  ).all(subeId, fark, ...pencereler.son, ...pencereler.gy_onceki, pencereler.gy_sonraki[1])
+    .map((r) => [r.ilac_id, r]));
 
   const urunler = db
     .prepare(
@@ -53,12 +65,15 @@ function mevsimselTahmin(subeId, { gun = 30, bugun = yerelSimdi() } = {}) {
 
   // Tahmin, onumuzdeki donemin agirlikli ayina gore (pencerenin ortasi)
   const ay = gunEkle(b, Math.floor(gun / 2)).getUTCMonth() + 1;
+  const sezonlar = SEZONLAR.filter((s) => s.aylar.includes(ay));
   const satirlar = [];
   for (const u of urunler) {
-    const son = harita.son.get(u.id) || 0;
-    const once = harita.gy_onceki.get(u.id) || 0;
-    const sonra = harita.gy_sonraki.get(u.id) || 0;
-    const sezon = sezonBul(u, ay);
+    const kayit = satislar.get(u.id);
+    const son = kayit?.son || 0;
+    const once = kayit?.gy_onceki || 0;
+    const sonra = kayit?.gy_sonraki || 0;
+    if (!son && (once + sonra < 5 || !sonra)) continue;
+    const sezon = urunSezonu(u, sezonlar);
     let carpan = 1;
     let kaynak = null;
     if (once + sonra >= 5) {
@@ -83,8 +98,9 @@ function mevsimselTahmin(subeId, { gun = 30, bugun = yerelSimdi() } = {}) {
   const kategoriler = new Map();
   for (const u of urunler) {
     const k = u.kategori || 'Diğer';
-    const once = harita.gy_onceki.get(u.id) || 0;
-    const sonra = harita.gy_sonraki.get(u.id) || 0;
+    const kayit = satislar.get(u.id);
+    const once = kayit?.gy_onceki || 0;
+    const sonra = kayit?.gy_sonraki || 0;
     if (!once && !sonra) continue;
     const g = kategoriler.get(k) || { kategori: k, once: 0, sonra: 0 };
     g.once += once;
@@ -100,7 +116,7 @@ function mevsimselTahmin(subeId, { gun = 30, bugun = yerelSimdi() } = {}) {
     gun,
     ay,
     pencereler,
-    sezonlar: SEZONLAR.filter((s) => s.aylar.includes(ay)).map((s) => s.ad),
+    sezonlar: sezonlar.map((s) => s.ad),
     kategoriler: kategoriListesi,
     urunler: satirlar
   };

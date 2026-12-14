@@ -97,7 +97,10 @@
             const on = await Api.post('/api/ilac-bilgi/derma-siniflandir', { onizleme: true });
             const ornek = on.oneriler.filter((o) => o.tahmin).slice(0, 6).map((o) => `• ${o.ad} → ${o.tahmin.ana} / ${o.tahmin.alt}`).join('\n');
             if (!on.atanan) return UI.toast('Adından kategori tahmin edilebilen ürün yok', 'error');
-            if (!confirm(`${on.atanan} ürüne kategori atanacak (${on.atanamayan} ürün atanamadı, ilaç kartından elle seçebilirsiniz).\n\nÖrnekler:\n${ornek}\n\nDevam edilsin mi?`)) return;
+            const mesaj = WebDil.t('{atanan} ürüne kategori atanacak ({atanamayan} ürün atanamadı, ilaç kartından elle seçebilirsiniz).\n\nÖrnekler:\n{ornek}\n\nDevam edilsin mi?', {
+              atanan: on.atanan, atanamayan: on.atanamayan, ornek
+            });
+            if (!(await UI.onay(mesaj))) return;
             const r = await Api.post('/api/ilac-bilgi/derma-siniflandir', {});
             UI.toast(`${r.atanan} ürün sınıflandırıldı`, 'success');
             return yenile();

@@ -14,6 +14,9 @@ $Masaustu = [Environment]::GetFolderPath('Desktop')
 $Acilis = [Environment]::GetFolderPath('Startup')
 $Baslat = Join-Path ([Environment]::GetFolderPath('Programs')) 'Eczam'
 $Saglik = 'http://localhost:3000/api/health'
+$Yardimci = Join-Path $Gecici ("Eczam Yedek Denemesi " + [Guid]::NewGuid())
+$geciciNode = Join-Path $Yardimci 'node.exe'
+$geciciYedekBetigi = Join-Path $Yardimci 'guncelleme-yedegi.js'
 
 function Adim([string]$m) { Write-Host "`n=== $m ===" -ForegroundColor Cyan }
 function Dogrula([bool]$kosul, [string]$m) {
@@ -22,6 +25,10 @@ function Dogrula([bool]$kosul, [string]$m) {
 }
 function DosyaVar([string]$yol) { Dogrula (Test-Path -LiteralPath $yol) "var: $yol" }
 function DosyaYok([string]$yol) { Dogrula (-not (Test-Path -LiteralPath $yol)) "yok: $yol" }
+function VeritabaniDogrula([string]$kurulu, [string]$kaynak, [string]$kopya) {
+  & (Join-Path $kurulu 'node\node.exe') --no-warnings=ExperimentalWarning (Join-Path $kurulu 'web\server\guncelleme-yedegi.js') denetle $kaynak $kopya
+  Dogrula ($LASTEXITCODE -eq 0) 'veritabanı bütünlüğü ve satır sayıları doğrulandı'
+}
 function SunucuAcik {
   try { return (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 $Saglik).StatusCode -eq 200 } catch { return $false }
 }
@@ -48,7 +55,7 @@ try {
   foreach ($d in 'surum.json', 'unins000.exe', 'node\node.exe', 'web\server\index.js', 'web\public\index.html',
       'web\package.json', 'web\node_modules\express\package.json', 'etiket\EczaneEtiket.exe',
       'kurulum\eczam-baslat.bat', 'kurulum\eczam-sunucu.bat', 'kurulum\eczam-durdur.bat',
-      'kurulum\eczam-guncelle.bat', 'kurulum\eczam-gizli-baslat.vbs', 'kurulum\eczam.ico') {
+      'kurulum\eczam-guncelle.bat', 'kurulum\eczam-gizli-baslat.vbs', 'kurulum\eczam.ico', 'web\server\guncelleme-yedegi.js') {
     DosyaVar (Join-Path $Hedef $d)
   }
   # Kuruluma girmemesi gerekenler: testler, geliştirme paketleri, ayar ve veri dosyaları
@@ -91,12 +98,17 @@ try {
   Set-Content -LiteralPath (Join-Path $Hedef 'web\.env') -Value 'DENEME_AYARI=korunmali'
   Set-Content -LiteralPath (Join-Path $Hedef 'web\data\isaret.txt') -Value 'korunmali'
   Set-Content -LiteralPath (Join-Path $Hedef 'web\server\eski-surumden-kalan.js') -Value '// silinmeli'
-  $dbBoyut = (Get-Item -LiteralPath (Join-Path $Hedef 'web\data\eczane.db')).Length
+  $db = Join-Path $Hedef 'web\data\eczane.db'
+  $yedekDizini = Join-Path $Hedef 'web\data\yedekler'
+  $eskiYedekler = @(Get-ChildItem -LiteralPath $yedekDizini -Filter 'guncelleme-oncesi-*.db' -Name -ErrorAction SilentlyContinue)
   Kur $Hedef (Join-Path $Gecici 'kurulum-2.log')
   Dogrula ($etiket.HasExited) 'kurulum, açık etiket programını kapattı'
   Dogrula ((Get-Content -LiteralPath (Join-Path $Hedef 'web\.env') -Raw).Trim() -eq 'DENEME_AYARI=korunmali') 'web\.env korundu'
   DosyaVar (Join-Path $Hedef 'web\data\isaret.txt')
-  Dogrula ((Get-Item -LiteralPath (Join-Path $Hedef 'web\data\eczane.db')).Length -ge $dbBoyut) 'veritabanı korundu'
+  $yeniYedekler = @(Get-ChildItem -LiteralPath $yedekDizini -Filter 'guncelleme-oncesi-*.db' |
+    Where-Object { $_.Name -notin $eskiYedekler })
+  Dogrula ($yeniYedekler.Count -eq 1) 'üzerine kurulumdan önce tek yeni yedek alındı'
+  VeritabaniDogrula $Hedef $db $yeniYedekler[0].FullName
   DosyaYok (Join-Path $Hedef 'web\server\eski-surumden-kalan.js')
   DosyaVar (Join-Path $Hedef 'web\node_modules\express\package.json')
   Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$(Join-Path $Hedef 'kurulum\eczam-gizli-baslat.vbs')`""
@@ -104,6 +116,9 @@ try {
   Dogrula $true 'üzerine kurulumdan sonra sunucu açıldı'
 
   Adim '5) Kaldırma: program gider, veriler kalır'
+  New-Item -ItemType Directory -Path $Yardimci | Out-Null
+  Copy-Item -LiteralPath (Join-Path $Hedef 'node\node.exe') -Destination $geciciNode
+  Copy-Item -LiteralPath (Join-Path $Hedef 'web\server\guncelleme-yedegi.js') -Destination $geciciYedekBetigi
   $kaldir = Start-Process -FilePath (Join-Path $Hedef 'unins000.exe') -Wait -PassThru -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
   for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath (Join-Path $Hedef 'unins000.exe')); $i++) { Start-Sleep 1 }
   Dogrula ($kaldir.ExitCode -eq 0) 'kaldırma 0 koduyla bitti'
@@ -121,12 +136,28 @@ try {
   $Eski = Join-Path $env:USERPROFILE 'Eczam'
   Dogrula (-not (Test-Path $Eski)) 'deneme makinesinde eski kurulum yok'
   New-Item -ItemType Directory -Force -Path (Join-Path $Eski 'web\data\yedekler') | Out-Null
-  Copy-Item -LiteralPath (Join-Path $Hedef 'web\data\eczane.db') (Join-Path $Eski 'web\data\eczane.db')
+  $eskiDb = Join-Path $Eski 'web\data\eczane.db'
   Set-Content -LiteralPath (Join-Path $Eski 'web\data\yedekler\eski-yedek.db') -Value 'yedek'
   Set-Content -LiteralPath (Join-Path $Eski 'web\.env') -Value 'ESKI_AYAR=tasinmali'
+  # Kurulu veritabanının doğrulanmış kopyasını geçici eski kurulumda hazırla.
+  & $geciciNode --no-warnings=ExperimentalWarning $geciciYedekBetigi tasi $db $eskiDb
+  Dogrula ($LASTEXITCODE -eq 0) 'eski kurulum için doğrulanmış kopya hazırlandı'
+  $walDeneme = @'
+const { DatabaseSync } = require('node:sqlite');
+const db = new DatabaseSync(process.argv[1]);
+db.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE k1b_tasima_deneme (n)');
+db.exec('PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO k1b_tasima_deneme VALUES (17)');
+process.exit(0);
+'@
+  & $geciciNode --no-warnings=ExperimentalWarning -e $walDeneme $eskiDb
+  Dogrula ($LASTEXITCODE -eq 0) 'taşınacak son kayıt WAL dosyasına yazıldı'
+  Dogrula ((Get-Item -LiteralPath "$eskiDb-wal").Length -gt 0) 'eski kurulumda bekleyen WAL var'
   $Yeni = Join-Path $Gecici 'Eczam Taşıma Denemesi'
   Kur $Yeni (Join-Path $Gecici 'kurulum-3.log')
-  Dogrula ((Get-Item -LiteralPath (Join-Path $Yeni 'web\data\eczane.db')).Length -eq (Get-Item -LiteralPath (Join-Path $Eski 'web\data\eczane.db')).Length) 'veritabanı taşındı'
+  $yeniDb = Join-Path $Yeni 'web\data\eczane.db'
+  DosyaYok "$yeniDb-wal"
+  DosyaYok "$yeniDb-shm"
+  VeritabaniDogrula $Yeni $eskiDb $yeniDb
   DosyaVar (Join-Path $Yeni 'web\data\yedekler\eski-yedek.db')
   Dogrula ((Get-Content -LiteralPath (Join-Path $Yeni 'web\.env') -Raw).Trim() -eq 'ESKI_AYAR=tasinmali') 'web\.env taşındı'
   DosyaVar (Join-Path $Eski 'web\data\eczane.db')
@@ -143,4 +174,5 @@ finally {
     if (Test-Path -LiteralPath $dur) { & cmd.exe /c "`"$dur`" sessiz" | Out-Null }
   }
   Get-Process EczaneEtiket -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $geciciNode, $geciciYedekBetigi, $Yardimci -Force -ErrorAction SilentlyContinue
 }

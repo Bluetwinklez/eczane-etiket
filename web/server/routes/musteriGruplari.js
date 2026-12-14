@@ -6,6 +6,8 @@ const { grupBakiyeKalemleri } = require('../musteriGrubu');
 
 const router = express.Router();
 const bul = (id) => db.prepare('SELECT * FROM musteri_gruplari WHERE id = ?').get(id);
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const sayiOku = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : NaN);
 
 router.param('id', (req, res, next, id) => {
   const grup = bul(id);
@@ -20,11 +22,12 @@ router.get('/', (req, res) => {
 });
 
 router.post('/', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   // Nesne gelirse "[object Object]" adli grup acilmasin; limit 1 milyar TL'yi gecmez
   const ad = typeof req.body.ad === 'string' ? req.body.ad.trim().slice(0, 120) : '';
   const tur = req.body.tur;
   const deger = req.body.limit;
-  const limit = deger == null || deger === '' ? null : Math.round(Number(deger) * 100) / 100;
+  const limit = deger === undefined || deger === null || deger === '' ? null : Math.round(sayiOku(deger) * 100) / 100;
   if (!ad || !['aile', 'kurum'].includes(tur) || (limit !== null && (!Number.isFinite(limit) || limit < 0 || limit > 1e9))) {
     return res.status(400).json({ error: 'Grup adını, türünü ve geçerli bir limit girin' });
   }
@@ -58,8 +61,9 @@ router.delete('/:id/uyeler/:musteriId', (req, res) => {
 });
 
 router.post('/:id/tahsilat', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const g = req.grup;
-  const tutar = Math.round(Number(req.body.tutar) * 100);
+  const tutar = Math.round(sayiOku(req.body.tutar) * 100);
   const odeme = req.body.odeme_tipi || 'nakit';
   if (!Number.isSafeInteger(tutar) || tutar <= 0 || !['nakit', 'kredi_karti'].includes(odeme)) {
     return res.status(400).json({ error: 'Geçerli bir tahsilat tutarı ve ödeme tipi girin' });

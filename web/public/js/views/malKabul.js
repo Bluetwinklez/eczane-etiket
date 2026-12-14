@@ -349,7 +349,7 @@
           const b = e.target.closest('[data-ef-titck]');
           if (!b) return;
           const s = v.satirlar[Number(b.dataset.efTitck)];
-          const fiyat = prompt(`${s.titck.ad}\nSatış fiyatı (TL):`);
+          const fiyat = await UI.sor(s.titck.ad + '\n' + WebDil.t('Satış fiyatı (TL):'));
           if (fiyat === null) return;
           try {
             const r = await Api.post('/api/titck/urune-ekle', { barkod: s.titck.barkod, satis_fiyati: Number(String(fiyat).replace(',', '.')), alis_fiyati: s.birim_fiyat_kdv_dahil });

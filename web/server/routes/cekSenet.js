@@ -1,18 +1,30 @@
 // Cek / senet takibi: alinan ve verilen belgeler, vade yaklasanlar, ortalama vade
 const express = require('express');
 const { db } = require('../db');
-const { yerelGun } = require('../zaman');
+const { gecerliGun, yerelGun } = require('../zaman');
 
 const router = express.Router();
-const TARIH = require('../zaman').GUN_DENETIMI;
 const DURUMLAR = ['portfoyde', 'tahsil_edildi', 'odendi', 'ciro_edildi', 'karsiliksiz', 'iade'];
 const yuvarla = (n) => Math.round(n * 100) / 100;
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const pozitifTamSayi = (v) => {
+  if (typeof v !== 'number' && typeof v !== 'string') return null;
+  if (typeof v === 'string' && !v.trim()) return null;
+  const n = Number(v);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+};
+const istegeBagliMetin = (v, enCok) => {
+  if (v === undefined || v === null || v === '') return { gecerli: true, deger: null };
+  if (typeof v !== 'string') return { gecerli: false, deger: null };
+  const s = v.trim().slice(0, enCok);
+  return { gecerli: true, deger: s || null };
+};
 
 function gunFarki(a, b) {
   return Math.round((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 86400000);
 }
 
-// Ortalama vade: tutar agirlikli vade gunu (Farmakom/Eczanem'deki "ortalama vade")
+// Ortalama vade: tutar agirlikli vade gunu
 function ortalamaVade(belgeler, bugun) {
   const toplam = belgeler.reduce((t, b) => t + b.tutar, 0);
   if (!toplam) return null;
@@ -62,23 +74,43 @@ router.get('/', (req, res) => {
 const { kilitliyseReddet } = require('../donemKilidi');
 
 router.post('/', (req, res) => {
-  const b = req.body || {};
-  const tutar = typeof b.tutar === 'number' || typeof b.tutar === 'string' ? Number(b.tutar) : NaN;
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const b = req.body;
+  const tutar = typeof b.tutar === 'number' || (typeof b.tutar === 'string' && b.tutar.trim() !== '') ? Number(b.tutar) : NaN;
   if (!['cek', 'senet'].includes(b.tur)) return res.status(400).json({ error: 'Tür çek veya senet olmalı' });
   if (!['alinan', 'verilen'].includes(b.yon)) return res.status(400).json({ error: 'Yön alınan veya verilen olmalı' });
-  const taraf = String(b.taraf || '').trim().slice(0, 200);
+  if (typeof b.taraf !== 'string') return res.status(400).json({ error: 'Kimden alındığı / kime verildiği zorunlu' });
+  const taraf = b.taraf.trim().slice(0, 200);
   if (!taraf) return res.status(400).json({ error: 'Kimden alındığı / kime verildiği zorunlu' });
-  if (!(yuvarla(tutar) > 0) || tutar > 1e9) return res.status(400).json({ error: 'Tutar geçersiz' });
-  if (!TARIH.test(String(b.vade_tarihi || ''))) return res.status(400).json({ error: 'Vade tarihi geçersiz' });
-  if (b.duzenleme_tarihi && !TARIH.test(String(b.duzenleme_tarihi))) return res.status(400).json({ error: 'Düzenleme tarihi geçersiz' });
-  if (kilitliyseReddet(res, b.duzenleme_tarihi || yerelGun())) return;
-  const tedarikciId = b.tedarikci_id ? Number(b.tedarikci_id) : null;
-  if (tedarikciId && !db.prepare('SELECT 1 FROM tedarikciler WHERE id = ?').get(tedarikciId)) {
-    return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
+  if (!Number.isFinite(tutar) || !(yuvarla(tutar) > 0) || tutar > 1e9) return res.status(400).json({ error: 'Tutar geçersiz' });
+  if (typeof b.vade_tarihi !== 'string' || !gecerliGun(b.vade_tarihi)) return res.status(400).json({ error: 'Vade tarihi geçersiz' });
+  if (b.duzenleme_tarihi !== undefined && b.duzenleme_tarihi !== null && b.duzenleme_tarihi !== '') {
+    if (typeof b.duzenleme_tarihi !== 'string' || !gecerliGun(b.duzenleme_tarihi)) {
+      return res.status(400).json({ error: 'Düzenleme tarihi geçersiz' });
+    }
   }
-  const musteriId = b.musteri_id ? Number(b.musteri_id) : null;
-  if (musteriId && !db.prepare('SELECT 1 FROM musteriler WHERE id = ?').get(musteriId)) {
-    return res.status(404).json({ error: 'Müşteri bulunamadı' });
+  const belgeNo = istegeBagliMetin(b.belge_no, 60);
+  const banka = istegeBagliMetin(b.banka, 100);
+  const aciklama = istegeBagliMetin(b.aciklama, 500);
+  if (!belgeNo.gecerli || !banka.gecerli || !aciklama.gecerli) {
+    return res.status(400).json({ error: 'Belge alanları geçersiz' });
+  }
+  if (kilitliyseReddet(res, b.duzenleme_tarihi || yerelGun())) return;
+  let tedarikciId = null;
+  if (b.tedarikci_id !== undefined && b.tedarikci_id !== null && b.tedarikci_id !== '') {
+    tedarikciId = pozitifTamSayi(b.tedarikci_id);
+    if (!tedarikciId) return res.status(400).json({ error: 'Tedarikçi geçersiz' });
+    if (!db.prepare('SELECT 1 FROM tedarikciler WHERE id = ?').get(tedarikciId)) {
+      return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
+    }
+  }
+  let musteriId = null;
+  if (b.musteri_id !== undefined && b.musteri_id !== null && b.musteri_id !== '') {
+    musteriId = pozitifTamSayi(b.musteri_id);
+    if (!musteriId) return res.status(400).json({ error: 'Müşteri geçersiz' });
+    if (!db.prepare('SELECT 1 FROM musteriler WHERE id = ?').get(musteriId)) {
+      return res.status(404).json({ error: 'Müşteri bulunamadı' });
+    }
   }
   const id = db
     .prepare(
@@ -88,31 +120,32 @@ router.post('/', (req, res) => {
     )
     .run(
       req.user.sube_id, b.tur, b.yon, taraf, tedarikciId, musteriId,
-      b.belge_no ? String(b.belge_no).trim().slice(0, 60) : null,
-      b.banka ? String(b.banka).trim().slice(0, 100) : null,
+      belgeNo.deger, banka.deger,
       yuvarla(tutar), b.duzenleme_tarihi || null, b.vade_tarihi,
-      b.aciklama ? String(b.aciklama).trim().slice(0, 500) : null, req.user.id
+      aciklama.deger, req.user.id
     ).lastInsertRowid;
   res.status(201).json(db.prepare('SELECT * FROM cek_senetler WHERE id = ?').get(id));
 });
 
 // Durum degisikligi: alinan belge tahsil/ciro/karsiliksiz/iade, verilen belge odendi/iade
 router.put('/:id/durum', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const belge = db.prepare('SELECT * FROM cek_senetler WHERE id = ? AND sube_id = ?').get(req.params.id, req.user.sube_id);
   if (!belge) return res.status(404).json({ error: 'Belge bulunamadı' });
-  const durum = req.body && req.body.durum;
+  const durum = req.body.durum;
   const izinli = belge.yon === 'alinan'
     ? ['portfoyde', 'tahsil_edildi', 'ciro_edildi', 'karsiliksiz', 'iade']
     : ['portfoyde', 'odendi', 'karsiliksiz', 'iade'];
   if (!izinli.includes(durum)) return res.status(400).json({ error: 'Bu belge için geçersiz durum' });
+  const aciklama = istegeBagliMetin(req.body.aciklama, 500);
+  if (!aciklama.gecerli) return res.status(400).json({ error: 'Açıklama geçersiz' });
   if (durum === belge.durum) return res.json(belge);
   if (belge.durum !== 'portfoyde' && durum !== 'portfoyde') {
     return res.status(409).json({ error: 'Yeni işlem için belgeyi önce portföye alın' });
   }
-  const not = req.body.aciklama ? String(req.body.aciklama).trim().slice(0, 500) : null;
   const sonuc = db.prepare(
     `UPDATE cek_senetler SET durum = ?, durum_tarihi = ?, aciklama = COALESCE(?, aciklama) WHERE id = ? AND durum = ?`
-  ).run(durum, durum === 'portfoyde' ? null : yerelGun(), not, belge.id, belge.durum);
+  ).run(durum, durum === 'portfoyde' ? null : yerelGun(), aciklama.deger, belge.id, belge.durum);
   if (!sonuc.changes) return res.status(409).json({ error: 'Belgenin durumu değişti; listeyi yenileyin' });
   res.json(db.prepare('SELECT * FROM cek_senetler WHERE id = ?').get(belge.id));
 });

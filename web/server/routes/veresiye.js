@@ -5,9 +5,21 @@ const { db } = require('../db');
 const { musteriBakiyesi, cariHareketEkle, yuvarla } = require('../cari');
 const { requireRole } = require('../auth');
 const OP = require('../odemePlani');
+const BAKIYE_SQL = "ROUND(SUM(CASE WHEN c.tip = 'borc' THEN c.tutar ELSE -c.tutar END), 2)";
+
+function veresiyeToplami(subeId) {
+  const { toplam } = db.prepare(`
+    SELECT COALESCE(SUM(bakiye), 0) AS toplam FROM (
+      SELECT ${BAKIYE_SQL} AS bakiye FROM cari_hareketler c
+      WHERE c.sube_id = ? GROUP BY c.musteri_id HAVING bakiye > 0
+    )
+  `).get(subeId);
+  return { toplam_alacak: yuvarla(toplam) };
+}
 
 const router = express.Router();
 const yonetim = requireRole('admin', 'eczaci');
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // Bakiyesi olan (veya hic hareketi olan) musteriler, en yuksek borc once
 router.get('/', (req, res) => {
@@ -15,7 +27,7 @@ router.get('/', (req, res) => {
   const rows = db
     .prepare(
       `SELECT m.id, m.ad_soyad, m.telefon, m.veresiye_limiti,
-              ROUND(SUM(CASE WHEN c.tip = 'borc' THEN c.tutar ELSE -c.tutar END), 2) AS bakiye,
+              ${BAKIYE_SQL} AS bakiye,
               MAX(c.tarih) AS son_hareket,
               MAX(CASE WHEN c.tip = 'tahsilat' THEN c.tarih END) AS son_tahsilat,
               MIN(CASE WHEN c.tip = 'borc' THEN c.tarih END) AS ilk_borc
@@ -110,6 +122,7 @@ router.get('/:musteriId', (req, res) => {
 
 // Borcu taksitlere bol: ayni anda tek aktif plan; tamamlanmis plan yenisiyle degistirilebilir
 router.post('/:musteriId/plan', yonetim, (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   db.exec('BEGIN IMMEDIATE');
   let kaydedildi = false;
   try {
@@ -142,6 +155,7 @@ router.post('/:musteriId/plan', yonetim, (req, res) => {
 });
 
 router.post('/:musteriId/tahsilat', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const { istek_id: istekId } = req.body;
   const subeId = req.user.sube_id;
   const tutar = yuvarla(tutarOku(req.body.tutar));
@@ -151,7 +165,10 @@ router.post('/:musteriId/tahsilat', (req, res) => {
   if (istekId != null && (typeof istekId !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/.test(istekId))) {
     return res.status(400).json({ error: 'Geçersiz tahsilat kimliği' });
   }
-  const aciklama = req.body.aciklama || 'Tahsilat';
+  if (req.body.aciklama != null && (typeof req.body.aciklama !== 'string' || req.body.aciklama.length > 500)) {
+    return res.status(400).json({ error: 'Açıklama en fazla 500 karakterlik metin olmalı' });
+  }
+  const aciklama = (req.body.aciklama && req.body.aciklama.trim()) || 'Tahsilat';
 
   db.exec('BEGIN IMMEDIATE');
   let kaydedildi = false;
@@ -198,3 +215,4 @@ router.post('/:musteriId/tahsilat', (req, res) => {
 });
 
 module.exports = router;
+module.exports.veresiyeToplami = veresiyeToplami;

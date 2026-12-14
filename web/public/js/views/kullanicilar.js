@@ -157,7 +157,7 @@
       document.getElementById('ayar-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
-          await Api.put('/api/ayarlar', { kasiyer_indirim_limiti: Number(e.target.kasiyer_indirim_limiti.value), kor_kapanis: e.target.kor_kapanis.checked });
+          await Api.put('/api/ayarlar', { kasiyer_indirim_limiti: e.target.kasiyer_indirim_limiti.value, kor_kapanis: e.target.kor_kapanis.checked });
           UI.toast('Ayarlar kaydedildi', 'success');
         } catch (err) {
           UI.toast(err.message, 'error');
