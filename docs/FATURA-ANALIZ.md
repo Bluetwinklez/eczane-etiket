@@ -1352,6 +1352,8 @@ TEST 6’da KDV dahil toplam verilen belge brütlerinden tekil olarak çıkıyor
 Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya listelerinde henüz oluşturulmamış servis ve test adları da var. Şema işlerinde mevcut alanların anlamı korunur. Yeni tablo, indeks ve sütun için ekleyici geçiş, gerektiğinde `sutunEkleGerekirse` kullanılır. Her paket ilgili `node --test` regresyonuyla kapanır. Düzeltme testi, eski kodda kırıldığı gösterilerek eklenir. Var olan Playwright dosyaları kullanılır. Yeni bir dosya gerekirse aynı pakette `web/playwright.config.js` içindeki `testMatch` güncellenir.
 
 ### PAKET 01: Para hesabı ve satır maliyeti
+- Durum: Uygulandı. Satır tutarları kuruşla, adet ve birim fiyatlar sekiz ondalıkla hesaplanıyor. Açık belge indirimi ve navlun, satır netleri oranında dağıtılıyor. Eşit kalanlar belge sırasıyla paylaştırılıyor. Belge payının KDV farkı satır oranıyla hesaplanıyor. Depo karşılaştırmasının TL görünümüne TL faturaları ile faturasız eski mal kabuller dahil ediliyor.
+- Doğrulama: `web/tests/fatura-maliyet.test.js` sabit ve sıralı iskonto, MF, karma KDV, belge payları, döviz ayrımı, eksik ve sıfır tutar, yüksek hassasiyet ve fatura API’sini kapsıyor. XML okumasında bildirilen tutar ve yeniden hesaplanan tutar ayrı görülebiliyor. Mevcut kayıt şemasında XML’deki ayrı iskonto adımları ve belge payları için ayrıntı sütunları bulunmadığından içe aktarma satırın sonuç tutarını saklıyor.
 - Bölümler: 6 (maliyet), 7, 9, 16, 17, 36 (TEST 3), 38
 - Bağımlı: yok
 - Dosyalar: web/server/faturaMaliyet.js, web/server/eFatura.js, web/server/faturaKontrol.js, web/server/routes/faturalar.js, web/tests/fatura-maliyet.test.js

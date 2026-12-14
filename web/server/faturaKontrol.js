@@ -2,12 +2,12 @@
 // Okunan (ya da elle girilen) fatura su bes acidan denetlenir; sorunlu maddeleri eczaci
 // tek tek isaretlemeden fatura onaylanamaz (ekranda ve sunucuda ayni liste kullanilir).
 const { db } = require('./db');
-const { netBirim } = require('./eFatura');
+const { kurus, para, satirMaliyeti } = require('./faturaMaliyet');
 const { gecerliGun, yerelGun } = require('./zaman');
 
 const y2 = (n) => Math.round(n * 100) / 100;
 // Yuvarlama payi: satir satir yuvarlanan tutarlar fatura toplamindan birkac kurus sapabilir
-const TOPLAM_PAYI_KURUS = 100;
+const TOPLAM_PAYI_KURUS = 100n;
 // Turkiye'de ilac ve eczane urunlerinde kullanilan KDV oranlari
 const GECERLI_KDV = [0, 1, 10, 20];
 // Katalogdaki alis fiyatina gore bu kadar (yuzde) degisim fiyat maddesine girer; ekrandaki rozetlerle ayni esik
@@ -48,18 +48,29 @@ const kisalt = (dizi) => (dizi.length > EN_FAZLA_DETAY ? [...dizi.slice(0, EN_FA
 function kontrolListesi(fatura, kalemler) {
   const maddeler = [];
   const sira = (k, i) => k.sira || i + 1;
+  const maliyetler = kalemler.map((k) => satirMaliyeti({ ...k, para_birimi: fatura.para_birimi }));
 
   // 1) Satir toplamlari fatura toplamlarini tutuyor mu?
   {
-    const net = y2(kalemler.reduce((t, k) => t + (Number(k.tutar) || 0), 0));
-    const kdv = y2(kalemler.reduce((t, k) => t + (Number(k.kdv_tutari) || 0), 0));
+    const toplam = (alan) => maliyetler.reduce((t, k) => {
+      const deger = kurus(k[alan]);
+      return t === null || deger === null ? null : t + deger;
+    }, 0n);
+    const net = toplam('tutar');
+    const kdv = toplam('kdv_tutari');
     const detay = [];
     let sorun = false;
-    const fark = (ad, satir, fatura) => {
-      if (fatura === null || fatura === undefined) return;
-      const kurus = Math.round(satir * 100) - Math.round(Number(fatura) * 100);
-      if (kurus) detay.push(`${ad}: satırların toplamı ${satir.toFixed(2)}, faturada ${Number(fatura).toFixed(2)} (fark ${(kurus / 100).toFixed(2)})`);
-      sorun ||= Math.abs(kurus) > TOPLAM_PAYI_KURUS;
+    const fark = (ad, satir, belgeTutari) => {
+      const beklenen = kurus(belgeTutari);
+      if (beklenen === null) return;
+      if (satir === null) {
+        detay.push(`${ad}: tutarı eksik satır var, toplam karşılaştırılamadı.`);
+        sorun = true;
+        return;
+      }
+      const farkKurus = satir - beklenen;
+      if (farkKurus) detay.push(`${ad}: satırların toplamı ${para(satir).toFixed(2)}, faturada ${para(beklenen).toFixed(2)} (fark ${para(farkKurus).toFixed(2)})`);
+      sorun ||= farkKurus > TOPLAM_PAYI_KURUS || farkKurus < -TOPLAM_PAYI_KURUS;
     };
     if (!kalemler.length) {
       detay.push('Faturada ürün satırı yok.');
@@ -67,7 +78,13 @@ function kontrolListesi(fatura, kalemler) {
     } else {
       fark('KDV hariç', net, fatura.kdv_haric);
       fark('KDV', kdv, fatura.kdv);
-      fark('Genel toplam', y2(net + kdv), fatura.toplam);
+      fark('Genel toplam', net === null || kdv === null ? null : net + kdv, fatura.toplam);
+      maliyetler.forEach((m, i) => {
+        if (fatura.kaynak === 'xml' || m.bildirilen_tutar === null || m.hesaplanan_tutar === null) return;
+        const farkKurus = kurus(m.hesaplanan_tutar) - kurus(m.bildirilen_tutar);
+        if (farkKurus) detay.push(`${sira(kalemler[i], i)}. satır (${kalemler[i].urun_adi}): tutar ${m.bildirilen_tutar.toFixed(2)}, hesaplanan ${m.hesaplanan_tutar.toFixed(2)} (fark ${para(farkKurus).toFixed(2)})`);
+        sorun ||= farkKurus > TOPLAM_PAYI_KURUS || farkKurus < -TOPLAM_PAYI_KURUS;
+      });
       if ([fatura.kdv_haric, fatura.kdv, fatura.toplam].every((x) => x === null || x === undefined)) {
         detay.push('Faturanın toplam tutarları girilmemiş; satırlarla karşılaştırılamadı.');
         sorun = true;
@@ -90,9 +107,9 @@ function kontrolListesi(fatura, kalemler) {
         detay.push(`${sira(k, i)}. satır (${k.urun_adi}): KDV %${oran} olağan değil (%0, %1, %10 ya da %20 beklenir)`);
         return;
       }
-      if (k.tutar !== null && k.tutar !== undefined && k.kdv_tutari !== null && k.kdv_tutari !== undefined) {
-        const beklenen = (Number(k.tutar) * Number(oran)) / 100;
-        if (Math.abs(beklenen - Number(k.kdv_tutari)) > Math.max(0.5, Math.abs(beklenen) * 0.02))
+      if (maliyetler[i].tutar !== null && k.kdv_tutari != null) {
+        const beklenen = satirMaliyeti({ tutar: maliyetler[i].tutar, kdv_orani: oran }).kdv_tutari;
+        if (Math.abs(para(kurus(beklenen) - kurus(k.kdv_tutari))) > Math.max(0.5, Math.abs(beklenen) * 0.02))
           detay.push(`${sira(k, i)}. satır (${k.urun_adi}): KDV tutarı ${Number(k.kdv_tutari).toFixed(2)}, %${oran} ile ${beklenen.toFixed(2)} olmalı`);
       }
     });
@@ -135,12 +152,11 @@ function kontrolListesi(fatura, kalemler) {
   {
     const urun = db.prepare('SELECT alis_fiyati FROM ilaclar WHERE id = ?');
     const detay = [];
-    for (const k of kalemler) {
-      if (!k.ilac_id || !k.miktar) continue;
+    for (const [i, k] of kalemler.entries()) {
+      if (fatura.para_birimi !== 'TRY' || !k.ilac_id || !k.miktar) continue;
       const u = urun.get(k.ilac_id);
-      const n = netBirim(k);
-      if (!u || !(u.alis_fiyati > 0) || n.dahil === null) continue;
-      const yeni = y2((n.dahil * k.miktar) / (k.miktar + (k.mf || 0)));
+      const yeni = maliyetler[i].birim_maliyet_dahil;
+      if (!u || !(u.alis_fiyati > 0) || yeni === null) continue;
       const degisim = y2(((yeni - u.alis_fiyati) / u.alis_fiyati) * 100);
       if (Math.abs(degisim) >= FIYAT_ESIGI) detay.push(`${k.urun_adi}: alış ${u.alis_fiyati.toFixed(2)} → ${yeni.toFixed(2)} (${degisim > 0 ? '+' : ''}%${degisim})`);
     }
