@@ -296,3 +296,15 @@ test('hedef ve hatırlatma uçları dizi gövdeyi ve mantıksal/metin dışı al
   assert.equal((await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: 1, ilac_id: [1], kanal: 'sms' })).status, 400);
   assert.equal((await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: 1, ilac_id: 1, kanal: 'sms', mesaj: { a: 1 } })).status, 400);
 });
+
+test('müşteri grubu uçları dizi gövdeyi ve mantıksal/dizi limit ile tutarı 400 ile reddeder', async () => {
+  assert.equal((await admin.post('/api/musteri-gruplari', ['bozuk'])).status, 400);
+  for (const limit of [true, false, [500], '   ']) {
+    assert.equal((await admin.post('/api/musteri-gruplari', { ad: `Grup-${String(limit)}`, tur: 'aile', limit })).status, 400);
+  }
+  const g = await admin.post('/api/musteri-gruplari', { ad: 'Grup Test', tur: 'aile', limit: 1000 });
+  assert.equal(g.status, 201);
+  assert.equal((await admin.post(`/api/musteri-gruplari/${g.data.id}/tahsilat`, ['bozuk'])).status, 400);
+  assert.equal((await admin.post(`/api/musteri-gruplari/${g.data.id}/tahsilat`, { tutar: true })).status, 400);
+  assert.equal((await admin.post(`/api/musteri-gruplari/${g.data.id}/tahsilat`, { tutar: [50] })).status, 400);
+});
