@@ -1264,3 +1264,37 @@ test('API yerel-oku: yetki, sube, bozuk girdi, koruma ve guven bayraklari', asyn
     await s.kapat();
   }
 });
+
+test('yerel OCR metin cozumleyici: SATICI/TEDARİKÇİ etiketinden tedarikçi adını çözer ve ALICI eczane adını yok sayar', () => {
+  const aliciUstte = metindenFaturaCoz([
+    'ALICI: ÇINAR ECZANESİ',
+    'ANADOLU ECZA DEPOSU A.Ş.',
+    'Fatura No: ABC2026000000101',
+    '1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %10 10,00 100,00',
+    'Ödenecek Tutar: 110,00 TL'
+  ].join('\n'));
+  assert.equal(aliciUstte.baslik.tedarikci_ad, 'ANADOLU ECZA DEPOSU A.Ş.');
+
+  const etiketliSatici = metindenFaturaCoz([
+    'ALICI: ŞİFA ECZANESİ',
+    'SATICI: GÜNEŞ MEDİKAL DAĞITIM',
+    'Fatura No: ABC2026000000102',
+    '1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %10 10,00 100,00'
+  ].join('\n'));
+  assert.equal(etiketliSatici.baslik.tedarikci_ad, 'GÜNEŞ MEDİKAL DAĞITIM');
+
+  const altSatirTedarikci = metindenFaturaCoz([
+    'TEDARİKÇİ ÜNVANI:',
+    'YILDIZ SAĞLIK ÜRÜNLERİ',
+    'Fatura No: ABC2026000000103',
+    '1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %10 10,00 100,00'
+  ].join('\n'));
+  assert.equal(altSatirTedarikci.baslik.tedarikci_ad, 'YILDIZ SAĞLIK ÜRÜNLERİ');
+
+  const sadeceAlici = metindenFaturaCoz([
+    'ALICI: ŞİFA ECZANESİ',
+    'Fatura No: ABC2026000000104',
+    '1 PAROL 500 MG 20 TABLET 8699546090115 2 KUTU 50,00 %10 10,00 100,00'
+  ].join('\n'));
+  assert.equal(sadeceAlici.baslik.tedarikci_ad, null);
+});

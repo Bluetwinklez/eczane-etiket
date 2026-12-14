@@ -284,3 +284,15 @@ test('kasa kapanış ve hareket uçları dizi gövdeyi, metin dışı notu ve ge
   assert.equal((await admin.get('/api/kasa-kapanislari/ozet?tarih=2026-02-31')).status, 400);
   assert.equal((await admin.get('/api/kasa-kapanislari/ozet?tarih=2026-12-01&tarih=2026-12-02')).status, 400);
 });
+
+test('hedef ve hatırlatma uçları dizi gövdeyi ve mantıksal/metin dışı alanları 400 ile reddeder', async () => {
+  assert.equal((await admin.put('/api/hedefler', ['bozuk'])).status, 400);
+  assert.equal((await admin.put('/api/hedefler', { ay: ['2026-12'], hedef_tutar: 1000 })).status, 400);
+  for (const hedef_tutar of [true, [500], '   ']) {
+    assert.equal((await admin.put('/api/hedefler', { ay: '2026-12', hedef_tutar })).status, 400);
+  }
+  assert.equal((await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', ['bozuk'])).status, 400);
+  assert.equal((await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: true, ilac_id: 1, kanal: 'sms' })).status, 400);
+  assert.equal((await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: 1, ilac_id: [1], kanal: 'sms' })).status, 400);
+  assert.equal((await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: 1, ilac_id: 1, kanal: 'sms', mesaj: { a: 1 } })).status, 400);
+});
