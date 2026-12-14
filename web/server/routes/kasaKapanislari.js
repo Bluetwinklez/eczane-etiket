@@ -1,13 +1,14 @@
 const express = require('express');
 const { tutarOku } = require('../girdi');
 const { db } = require('../db');
-const { sqlSaatFarki, yerelGun, sqlYerelGun } = require('../zaman');
+const { gecerliGun, sqlSaatFarki, yerelGun, sqlYerelGun } = require('../zaman');
 const { yuvarla } = require('../cari');
 
 const router = express.Router();
 // Kor kapanis acikken kasiyer, sayimdan once beklenen tutarlari ve kapanistan sonra farki gormez
 const korMu = (req) => req.user.rol === 'kasiyer' && require('./ayarlar').isletmeAyarlari().kor_kapanis;
 const EN_YUKSEK_KASA_TUTARI = 1e9;
+const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function resolveSubeId(req, queryValue) {
   if (req.user.rol === 'admin' && queryValue) {
@@ -156,7 +157,8 @@ function kasaKapaliMi(subeId, tarih) {
 }
 
 router.get('/hareketler', (req, res) => {
-  const tarih = req.query.tarih || bugun();
+  const tarih = req.query.tarih === undefined || req.query.tarih === '' ? bugun() : req.query.tarih;
+  if (typeof tarih !== 'string' || !gecerliGun(tarih)) return res.status(400).json({ error: 'Tarih geçersiz' });
   res.json(
     db
       .prepare(
@@ -168,6 +170,7 @@ router.get('/hareketler', (req, res) => {
 });
 
 router.post('/hareketler', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const { tip } = req.body;
   const tutar = Math.round(tutarOku(req.body.tutar) * 100) / 100;
   const aciklama = typeof req.body.aciklama === 'string' ? req.body.aciklama.trim() : '';
@@ -224,7 +227,8 @@ router.get('/x-raporu', (req, res) => {
 
 router.get('/ozet', (req, res) => {
   const subeId = req.user.sube_id;
-  const tarih = req.query.tarih || yerelGun();
+  const tarih = req.query.tarih === undefined || req.query.tarih === '' ? yerelGun() : req.query.tarih;
+  if (typeof tarih !== 'string' || !gecerliGun(tarih)) return res.status(400).json({ error: 'Tarih geçersiz' });
   const mevcutKapanis = db
     .prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?')
     .get(subeId, tarih);
@@ -261,14 +265,18 @@ router.get('/', (req, res) => {
 });
 
 router.post('/', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const subeId = req.user.sube_id;
-  const tarih = req.body.tarih || yerelGun();
+  const tarih = req.body.tarih === undefined || req.body.tarih === '' ? yerelGun() : req.body.tarih;
   // Gecersiz ya da ileri tarihli kapanis o gunun kasasini sonradan kapatilamaz hale getirir
-  if (typeof tarih !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(tarih) || Number.isNaN(Date.parse(tarih + 'T00:00:00Z')) ||
-      new Date(tarih + 'T00:00:00Z').toISOString().slice(0, 10) !== tarih) {
+  if (typeof tarih !== 'string' || !gecerliGun(tarih)) {
     return res.status(400).json({ error: 'Kapanış tarihi geçersiz' });
   }
   if (tarih > yerelGun()) return res.status(400).json({ error: 'İleri tarihli kasa kapanışı yapılamaz' });
+  if (req.body.not_metni !== undefined && req.body.not_metni !== null && typeof req.body.not_metni !== 'string') {
+    return res.status(400).json({ error: 'Not metni geçersiz' });
+  }
+  const notMetni = typeof req.body.not_metni === 'string' ? req.body.not_metni.trim().slice(0, 500) || null : null;
   // Bos birakilan kutu 0 sayilmaz: kapanis yanlislikla 0 TL nakitle kaydedilirdi
   const nakitSayilan = tutarOku(req.body.nakit_sayilan);
   if (!Number.isFinite(nakitSayilan) || nakitSayilan < 0 || nakitSayilan > EN_YUKSEK_KASA_TUTARI) {
@@ -303,7 +311,7 @@ router.post('/', (req, res) => {
       ozet.toplam,
       nakitSayilan,
       fark,
-      req.body.not_metni || null,
+      notMetni,
       ozet.kasa_giris,
       ozet.kasa_cikis
     );

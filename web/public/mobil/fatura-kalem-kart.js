@@ -20,7 +20,7 @@
       ${Number.isFinite(tutar) ? `<p>Satır tutarı <strong>${esc(para(tutar))}</strong></p>` : ''}
       ${kontrol ? `<p class="ft-kalem-uyari">Kontrol gerekli</p>` : ''}
       ${uyarilar.length ? `<ul class="ft-kalem-uyarilar" aria-label="Satır uyarıları">${uyarilar.map((bayrak) => `<li>${esc(bayrak.metin)}</li>`).join('')}</ul>` : ''}
-      ${duzenlenebilir ? `<div class="ft-kalem-islem"><button type="button" class="hap ft-kalem-duzenle" data-duzenle="${esc(sira ?? '')}">Düzenle</button></div>` : ''}
+      ${duzenlenebilir ? `<div class="ft-kalem-islem"><button type="button" class="hap ft-kalem-duzenle" data-duzenle="${esc(sira ?? '')}">Düzenle</button><button type="button" class="hap ft-kalem-sil" data-sil="${esc(sira ?? '')}">Sil</button></div>` : ''}
     </li>`;
   }
 

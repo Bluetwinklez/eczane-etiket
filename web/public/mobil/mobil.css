@@ -418,7 +418,7 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 .ft-kalem-ozet dd { margin: 0; font-weight: 700; }
 .ft-kalem-uyari { background: var(--sari); color: var(--metin); border-radius: 8px; padding: 5px 8px; }
 .ft-kalem-uyarilar { margin: 0; padding-inline-start: 20px; }
-.ft-kalem-islem { display: flex; justify-content: flex-end; margin-top: 4px; }
+.ft-kalem-islem { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .ft-kalem-form { display: grid; gap: 10px; margin-top: 8px; padding-top: 8px; border-top: var(--k); }
 .ft-kalem-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ft-kalem-alan { display: grid; gap: 4px; font-size: 0.85rem; min-width: 0; }

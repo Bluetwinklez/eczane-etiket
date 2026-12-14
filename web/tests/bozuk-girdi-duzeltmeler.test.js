@@ -272,3 +272,15 @@ test('çek/senet uçları dizi gövdeyi, olmayan takvim tarihini ve metin dış�
   assert.equal((await admin.put(`/api/cek-senet/${cs.data.id}/durum`, ['bozuk'])).status, 400);
   assert.equal((await admin.put(`/api/cek-senet/${cs.data.id}/durum`, { durum: 'tahsil_edildi', aciklama: [1] })).status, 400);
 });
+
+test('kasa kapanış ve hareket uçları dizi gövdeyi, metin dışı notu ve geçersiz tarih sorgusunu 400 ile reddeder', async () => {
+  assert.equal((await admin.post('/api/kasa-kapanislari/hareketler', ['bozuk'])).status, 400);
+  assert.equal((await admin.post('/api/kasa-kapanislari', ['bozuk'])).status, 400);
+  for (const not_metni of [{ a: 1 }, 123, true]) {
+    gecersiz(await admin.post('/api/kasa-kapanislari', { tarih: '2026-12-01', nakit_sayilan: 100, not_metni }), /Not/i);
+  }
+  assert.equal((await admin.get('/api/kasa-kapanislari/hareketler?tarih=2026-02-31')).status, 400);
+  assert.equal((await admin.get('/api/kasa-kapanislari/hareketler?tarih=2026-12-01&tarih=2026-12-02')).status, 400);
+  assert.equal((await admin.get('/api/kasa-kapanislari/ozet?tarih=2026-02-31')).status, 400);
+  assert.equal((await admin.get('/api/kasa-kapanislari/ozet?tarih=2026-12-01&tarih=2026-12-02')).status, 400);
+});
