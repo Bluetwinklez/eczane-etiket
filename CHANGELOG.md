@@ -5,6 +5,40 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.46]
+
+1.14.45'ten sonra birleşen 36 değişikliği (#333–#368) toplar.
+
+### Fatura okuma (yerel OCR)
+
+- Alt satıra düşen bilgiler artık kaleme ve faturaya bağlanıyor: toplamlar, fatura numarası, fatura ve vade tarihi, VKN, parti, SKT, barkod/GTIN.
+- Ay/yıl biçimli SKT, satır sonundaki yüzde oranları (barkodsuz satırlarda da), etiketli KDV ve iskonto oranları, noktalı birimle yazılan mal fazlası (M.F.) ve satıcı/tedarikçi adı ayrıştırılıyor.
+- ETTN ile satıcı kimliği ayrı okunuyor; belge türü ve tarih tanınıyor. Bozuk KDV metninde fatura miktarı korunuyor.
+
+### Alış Faturaları (web)
+
+- Kalem tablosunda Enter ile gezinme, satır bölme ve satır birleştirme.
+- Miadı geçmiş SKT için uyarı bayrağı; onay kontrol listesinde de gösteriliyor.
+- Aynı fotoğraf ikinci kez gönderilmiyor; açılamayan fatura görseli yeniden deneniyor; fatura kaydı sırasında OCR görünümü korunuyor.
+
+### Telefon
+
+- Fatura kalem kartından düzenleme (parti ve SKT dahil), kalem ekleme ve silme, kalemler penceresinden onaylama ve onaylı faturayı stoğa alma.
+- Aynı faturanın telefonda düzenlenmesiyle onaylanması artık çakışmıyor.
+- Fatura taslağı ve fotoğrafı işlem sürerken korunuyor; geciken ya da bekleyen kamera oturumu kapatılıyor; ürün araması eklendi.
+
+### Masaüstü etiket programı
+
+- Etiket önizlemesi ve A4 hasta çizelgesi yenilendi; yarım kalan etiket taslağı korunuyor.
+- Test baskısı ve geçmişten yazdırma sağlamlaştırıldı.
+
+### Genel
+
+- Uygulama güncelleme geçmişi gösteriliyor.
+- Kayıt uçlarında bozuk gövde (dizi, yanlış türde değer) reddediliyor: fatura, sipariş, mal kabul, tedarikçi, depo iade, veresiye, emanet, gider, görev, sayım, kampanya, nöbet, vardiya, çek/senet, kasa, hedef, hatırlatma ve müşteri grubu.
+
+Denenmeyenler: yerel OCR gerçek fatura fotoğraflarıyla, telefon gerçek cihazda, Medula/İTS/ÖKC gerçek bağlantıyla denenmedi.
+
 ## [1.14.45]
 
 ### Fatura ve mobil
