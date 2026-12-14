@@ -77,6 +77,7 @@ Bulacak bir şey yoksa uydurma: "bu turda sorun bulmadım" de.
 
 Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. **Yeniden yapma.**
 
+- **1.14.47 (15 Aralık):** Fatura şartnamesi mevcut uygulamayla karşılaştırıldı ve eksikler iş paketlerine ayrıldı. Web panelindeki eksik İngilizce çeviriler eklendi ve bağımlılıklar güncellendi. Ayrıntı CHANGELOG'da.
 - **1.14.46 (14 Aralık):** 1.14.45'ten sonraki 36 PR'ı (#333–#368) toplayan sürüm: yerel OCR'da alt satır bilgileri (toplam, fatura no, tarih, VKN, parti, SKT, barkod), ay/yıl SKT, yüzde oranları, M.F. ve satıcı adı; web faturada satır bölme/birleştirme, Enter gezintisi, miadı geçmiş SKT bayrağı; telefonda kalem düzenleme/ekleme/silme, onay ve stoğa alma; etiket programında önizleme, A4 hasta çizelgesi ve taslak koruma; kayıt uçlarında bozuk gövde reddi. Ayrıntı CHANGELOG'da.
 - **1.14.45 (12 Aralık):** web faturada yan fotoğraf önizlemesi, OCR'da parti/SKT ve etiketli toplamlar, barkod kontrol hanesi, XML faturada parti/SKT'nin stoğa taşınması, mükerrer fatura denetimi; etiket ölçüleri reçete algılamasından ayrıldı. Ayrıntı CHANGELOG'da.
 - **1.14.44 (12 Aralık):** telefonda fotoğraf döndürme/sıralama ve kalite uyarısı, yerel OCR ile okuma, kuruş farkı ve yüzde 15 fiyat artışı uyarısı, aynı ETTN ile mükerrer kayıt engeli; A4 çizelgede tekrarlanan başlıklar. Ayrıntı CHANGELOG'da.
