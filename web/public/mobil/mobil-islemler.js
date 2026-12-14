@@ -1383,12 +1383,14 @@ window.EczamEklenti = (M) => {
       <label class="ft-kalem-filtre" hidden><input type="checkbox" /> Yalnız kontrol gerekenler</label>
       <p class="ft-kalem-bilgi" role="status">Kalemler yükleniyor…</p>
       <div class="ft-kalem-onay-alan" hidden></div>
+      <div class="ft-kalem-ekle-alan" hidden></div>
       <button type="button" class="hap ft-kalem-tekrar" hidden>Tekrar dene</button>
       <ul class="ft-kalem-liste" aria-label="Fatura kalemleri"></ul>`;
     const kapat = pencere.querySelector('.ft-kalem-pencere-ust button');
     const filtre = pencere.querySelector('input');
     const bilgi = pencere.querySelector('.ft-kalem-bilgi');
     const onayAlan = pencere.querySelector('.ft-kalem-onay-alan');
+    const ekleAlan = pencere.querySelector('.ft-kalem-ekle-alan');
     const tekrar = pencere.querySelector('.ft-kalem-tekrar');
     const liste = pencere.querySelector('.ft-kalem-liste');
     let yukleniyor = false;
@@ -1402,10 +1404,12 @@ window.EczamEklenti = (M) => {
       const duzenlemeEngelli = islem !== 'bosta';
       kapat.disabled = mesgul;
       filtre.disabled = islem === 'duzenle' || islem === 'kaydediyor';
-      for (const b of liste.querySelectorAll('[data-duzenle]')) {
+      for (const b of liste.querySelectorAll('[data-duzenle], [data-sil]')) {
         b.disabled = duzenlemeEngelli;
       }
-      for (const b of liste.querySelectorAll('.ft-kalem-form input, .ft-kalem-form button')) {
+      const ekleBtn = ekleAlan.querySelector('.ft-kalem-ekle-btn');
+      if (ekleBtn) ekleBtn.disabled = duzenlemeEngelli;
+      for (const b of pencere.querySelectorAll('.ft-kalem-form input, .ft-kalem-form button')) {
         b.disabled = islem === 'kaydediyor';
       }
       const onayBtn = onayAlan.querySelector('.ft-kalem-onayla');
@@ -1457,6 +1461,8 @@ window.EczamEklenti = (M) => {
       filtre.parentElement.hidden = true;
       onayAlan.hidden = true;
       onayAlan.replaceChildren();
+      ekleAlan.hidden = true;
+      ekleAlan.replaceChildren();
       liste.replaceChildren();
       tekrar.hidden = true;
       tekrar.disabled = true;
@@ -1476,6 +1482,7 @@ window.EczamEklenti = (M) => {
         if (veri.kalemler.length) filtreUygula();
         else bilgi.textContent = 'Bu faturada henüz kalem yok.';
         onayAlaniniCiz(veri);
+        ekleAlaniniCiz(duzenlenebilir);
         durumuUygula();
         if (!pencere.contains(document.activeElement) && !kapat.disabled) kapat.focus();
       } catch (hata) {
@@ -1620,7 +1627,121 @@ window.EczamEklenti = (M) => {
     };
 
     const sayiDegeri = (v) => (v === null || v === undefined ? '' : String(v));
-    liste.addEventListener('click', (e) => {
+    const kalemGovdesi = (kaynak) => ({
+      id: kaynak.id,
+      urun_adi: kaynak.urun_adi,
+      barkod: kaynak.barkod,
+      miktar: kaynak.miktar,
+      mf: kaynak.mf,
+      birim: kaynak.birim,
+      birim_fiyat: kaynak.birim_fiyat,
+      iskonto_orani: kaynak.iskonto_orani,
+      kdv_orani: kaynak.kdv_orani,
+      kdv_tutari: kaynak.kdv_tutari,
+      tutar: kaynak.tutar,
+      ilac_id: kaynak.ilac_kaynak === 'hafiza' ? null : (kaynak.ilac_id || null),
+      parti_no: kaynak.parti_no,
+      skt: kaynak.skt
+    });
+    const kalemFormHtml = (kalem) => `<div class="ft-kalem-form-grid">
+        <label class="ft-kalem-alan ft-kalem-tam"><span>Ürün adı</span><input name="urun_adi" type="text" required value="${esc(kalem.urun_adi || '')}" /></label>
+        <label class="ft-kalem-alan ft-kalem-tam"><span>Barkod</span><input name="barkod" type="text" inputmode="numeric" value="${esc(kalem.barkod || '')}" /></label>
+        <label class="ft-kalem-alan"><span>Miktar</span><input name="miktar" type="number" step="any" value="${esc(sayiDegeri(kalem.miktar))}" /></label>
+        <label class="ft-kalem-alan"><span>MF</span><input name="mf" type="number" step="any" value="${esc(sayiDegeri(kalem.mf))}" /></label>
+        <label class="ft-kalem-alan"><span>Birim fiyat</span><input name="birim_fiyat" type="number" step="any" value="${esc(sayiDegeri(kalem.birim_fiyat))}" /></label>
+        <label class="ft-kalem-alan"><span>KDV %</span><input name="kdv_orani" type="number" step="any" value="${esc(sayiDegeri(kalem.kdv_orani))}" /></label>
+        <label class="ft-kalem-alan"><span>KDV tutarı</span><input name="kdv_tutari" type="number" step="any" value="${esc(sayiDegeri(kalem.kdv_tutari))}" /></label>
+        <label class="ft-kalem-alan"><span>Tutar</span><input name="tutar" type="number" step="any" value="${esc(sayiDegeri(kalem.tutar))}" /></label>
+        <label class="ft-kalem-alan"><span>Parti no</span><input name="parti_no" type="text" maxlength="100" value="${esc(kalem.parti_no || '')}" /></label>
+        <label class="ft-kalem-alan"><span>SKT</span><input name="skt" type="date" value="${esc(kalem.skt || '')}" /></label>
+      </div>
+      <div class="ft-kalem-form-dugmeler">
+        <button type="submit" class="hap">Kaydet</button>
+        <button type="button" class="hap" data-vazgec>Vazgeç</button>
+      </div>`;
+    const formdanKalem = (form, taban = {}) => {
+      const fd = new FormData(form);
+      return {
+        ...taban,
+        urun_adi: String(fd.get('urun_adi') || '').trim(),
+        barkod: String(fd.get('barkod') || '').trim() || null,
+        miktar: fd.get('miktar'),
+        mf: fd.get('mf'),
+        birim_fiyat: fd.get('birim_fiyat'),
+        kdv_orani: fd.get('kdv_orani'),
+        kdv_tutari: fd.get('kdv_tutari'),
+        tutar: fd.get('tutar'),
+        parti_no: String(fd.get('parti_no') || '').trim() || null,
+        skt: String(fd.get('skt') || '').trim() || null
+      };
+    };
+
+    const ekleAlaniniCiz = (duzenlenebilir) => {
+      ekleAlan.replaceChildren();
+      if (!duzenlenebilir) {
+        ekleAlan.hidden = true;
+        return;
+      }
+      ekleAlan.innerHTML = '<button type="button" class="hap ft-kalem-ekle-btn">+ Satır ekle</button>';
+      ekleAlan.hidden = false;
+      const ekleBtn = ekleAlan.querySelector('.ft-kalem-ekle-btn');
+      ekleBtn.addEventListener('click', () => {
+        if (!sonVeri || islem !== 'bosta' || ekleAlan.querySelector('.ft-kalem-form')) return;
+        ekleBtn.hidden = true;
+        const form = document.createElement('form');
+        form.className = 'ft-kalem-form';
+        form.innerHTML = kalemFormHtml({ miktar: 1, mf: 0, kdv_orani: 10 });
+        form.querySelector('[data-vazgec]').addEventListener('click', () => {
+          if (islem !== 'duzenle') return;
+          form.remove();
+          ekleBtn.hidden = false;
+          durumAyarla('bosta');
+          ekleBtn.focus();
+        });
+        form.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          if (islem !== 'duzenle') return;
+          const yeni = formdanKalem(form);
+          if (!yeni.urun_adi) return toast('Ürün adı gerekli');
+          durumAyarla('kaydediyor');
+          try {
+            const guncelKalemler = [...sonVeri.kalemler.map(kalemGovdesi), kalemGovdesi(yeni)];
+            await put(`/api/faturalar/${fatura.id}`, { kalemler: guncelKalemler });
+            toast('Satır eklendi');
+            await yukle();
+            if (typeof onaySonrasi === 'function') onaySonrasi();
+            durumAyarla('bosta');
+            if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
+          } catch (err) {
+            toast(hataMesaji(err));
+            durumAyarla('duzenle');
+          }
+        });
+        ekleAlan.appendChild(form);
+        durumAyarla('duzenle');
+        form.querySelector('input')?.focus();
+      });
+    };
+
+    liste.addEventListener('click', async (e) => {
+      const silBtn = e.target.closest('[data-sil]');
+      if (silBtn && sonVeri && islem === 'bosta') {
+        const sira = Number(silBtn.dataset.sil);
+        const kalanlar = sonVeri.kalemler.filter((k) => k.sira !== sira).map(kalemGovdesi);
+        durumAyarla('kaydediyor');
+        try {
+          await put(`/api/faturalar/${fatura.id}`, { kalemler: kalanlar });
+          toast('Satır silindi');
+          await yukle();
+          if (typeof onaySonrasi === 'function') onaySonrasi();
+          durumAyarla('bosta');
+          if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
+        } catch (err) {
+          toast(hataMesaji(err));
+          durumAyarla('bosta');
+        }
+        return;
+      }
       const btn = e.target.closest('[data-duzenle]');
       if (!btn || !sonVeri || islem !== 'bosta') return;
       const kart = btn.closest('.ft-kalem-kart');
@@ -1631,22 +1752,7 @@ window.EczamEklenti = (M) => {
       btn.hidden = true;
       const form = document.createElement('form');
       form.className = 'ft-kalem-form';
-      form.innerHTML = `<div class="ft-kalem-form-grid">
-          <label class="ft-kalem-alan ft-kalem-tam"><span>Ürün adı</span><input name="urun_adi" type="text" required value="${esc(kalem.urun_adi || '')}" /></label>
-          <label class="ft-kalem-alan ft-kalem-tam"><span>Barkod</span><input name="barkod" type="text" inputmode="numeric" value="${esc(kalem.barkod || '')}" /></label>
-          <label class="ft-kalem-alan"><span>Miktar</span><input name="miktar" type="number" step="any" value="${esc(sayiDegeri(kalem.miktar))}" /></label>
-          <label class="ft-kalem-alan"><span>MF</span><input name="mf" type="number" step="any" value="${esc(sayiDegeri(kalem.mf))}" /></label>
-          <label class="ft-kalem-alan"><span>Birim fiyat</span><input name="birim_fiyat" type="number" step="any" value="${esc(sayiDegeri(kalem.birim_fiyat))}" /></label>
-          <label class="ft-kalem-alan"><span>KDV %</span><input name="kdv_orani" type="number" step="any" value="${esc(sayiDegeri(kalem.kdv_orani))}" /></label>
-          <label class="ft-kalem-alan"><span>KDV tutarı</span><input name="kdv_tutari" type="number" step="any" value="${esc(sayiDegeri(kalem.kdv_tutari))}" /></label>
-          <label class="ft-kalem-alan"><span>Tutar</span><input name="tutar" type="number" step="any" value="${esc(sayiDegeri(kalem.tutar))}" /></label>
-          <label class="ft-kalem-alan"><span>Parti no</span><input name="parti_no" type="text" maxlength="100" value="${esc(kalem.parti_no || '')}" /></label>
-          <label class="ft-kalem-alan"><span>SKT</span><input name="skt" type="date" value="${esc(kalem.skt || '')}" /></label>
-        </div>
-        <div class="ft-kalem-form-dugmeler">
-          <button type="submit" class="hap">Kaydet</button>
-          <button type="button" class="hap" data-vazgec>Vazgeç</button>
-        </div>`;
+      form.innerHTML = kalemFormHtml(kalem);
       form.querySelector('[data-vazgec]').addEventListener('click', () => {
         if (islem !== 'duzenle') return;
         form.remove();
@@ -1657,42 +1763,11 @@ window.EczamEklenti = (M) => {
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         if (islem !== 'duzenle') return;
-        const fd = new FormData(form);
-        const duz = {
-          ...kalem,
-          urun_adi: String(fd.get('urun_adi') || '').trim(),
-          barkod: String(fd.get('barkod') || '').trim() || null,
-          miktar: fd.get('miktar'),
-          mf: fd.get('mf'),
-          birim_fiyat: fd.get('birim_fiyat'),
-          kdv_orani: fd.get('kdv_orani'),
-          kdv_tutari: fd.get('kdv_tutari'),
-          tutar: fd.get('tutar'),
-          parti_no: String(fd.get('parti_no') || '').trim() || null,
-          skt: String(fd.get('skt') || '').trim() || null
-        };
+        const duz = formdanKalem(form, kalem);
         if (!duz.urun_adi) return toast('Ürün adı gerekli');
         durumAyarla('kaydediyor');
         try {
-          const guncelKalemler = sonVeri.kalemler.map((k) => {
-            const kaynak = k.sira === sira ? duz : k;
-            return {
-              id: kaynak.id,
-              urun_adi: kaynak.urun_adi,
-              barkod: kaynak.barkod,
-              miktar: kaynak.miktar,
-              mf: kaynak.mf,
-              birim: kaynak.birim,
-              birim_fiyat: kaynak.birim_fiyat,
-              iskonto_orani: kaynak.iskonto_orani,
-              kdv_orani: kaynak.kdv_orani,
-              kdv_tutari: kaynak.kdv_tutari,
-              tutar: kaynak.tutar,
-              ilac_id: kaynak.ilac_kaynak === 'hafiza' ? null : (kaynak.ilac_id || null),
-              parti_no: kaynak.parti_no,
-              skt: kaynak.skt
-            };
-          });
+          const guncelKalemler = sonVeri.kalemler.map((k) => kalemGovdesi(k.sira === sira ? duz : k));
           await put(`/api/faturalar/${fatura.id}`, { kalemler: guncelKalemler });
           toast('Kalem kaydedildi');
           await yukle();

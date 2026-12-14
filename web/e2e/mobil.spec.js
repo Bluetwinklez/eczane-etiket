@@ -336,6 +336,40 @@ test('mobilde fatura kalemleri penceresinden tek dokunusla fatura onaylanir', as
   expect(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
+test('mobilde fatura kalemleri penceresinden satir eklenip silinir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', {
+    data: { fatura_no: 'EKLE-SIL-E2E', tedarikci_ad: 'Deneme Depo', tarih: '2026-12-10', toplam: 110 }
+  });
+  expect(yanit.status()).toBe(201);
+  const { id } = await yanit.json();
+  db.prepare(`INSERT INTO fatura_kalemleri
+    (fatura_id, sira, urun_adi, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar)
+    VALUES (?, 1, 'İlk Kalem', 1, 0, 50, 10, 5, 50)`).run(id);
+
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await page.getByRole('button', { name: /EKLE-SIL-E2E kalemlerini incele/ }).click();
+  const pencere = page.getByRole('dialog', { name: /EKLE-SIL-E2E fatura kalemleri/ });
+  await expect(pencere).toBeVisible();
+
+  await pencere.getByRole('button', { name: '+ Satır ekle' }).click();
+  await pencere.getByLabel('Ürün adı').fill('Yeni Mobil Ürün');
+  await pencere.getByLabel('Miktar').fill('3');
+  await pencere.getByLabel('Birim fiyat').fill('20');
+  await pencere.getByLabel('Tutar', { exact: true }).fill('60');
+  await pencere.getByRole('button', { name: 'Kaydet' }).click();
+
+  await expect(pencere.getByText('Yeni Mobil Ürün')).toBeVisible();
+  expect(db.prepare('SELECT COUNT(*) AS c FROM fatura_kalemleri WHERE fatura_id = ?').get(id).c).toBe(2);
+
+  const yeniKart = pencere.locator('.ft-kalem-kart', { hasText: 'Yeni Mobil Ürün' });
+  await yeniKart.getByRole('button', { name: 'Sil' }).click();
+  await expect(pencere.getByText('Yeni Mobil Ürün')).toBeHidden();
+  expect(db.prepare('SELECT COUNT(*) AS c FROM fatura_kalemleri WHERE fatura_id = ?').get(id).c).toBe(1);
+  expect(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test('mobilde fatura kalemleri penceresi eşzamanlı düzenleme, bekleyen PUT ve onay kontrol kilidini korur', async ({ page, eczam }) => {
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));
