@@ -9,6 +9,18 @@ on:
   pull_request:
     branches: [ "main" ]
     paths: [ "web/**", ".github/workflows/web-test.yml" ]
+  release:
+    types: [ published ]
+  workflow_dispatch:
+    inputs:
+      mutlak_esik:
+        description: "Bolum 5 mutlak p95 esiklerini zorunlu kil (sabit Windows kosusu)"
+        type: boolean
+        default: true
+      kosucu:
+        description: "Surum kapisi kosucusu (windows-latest veya self-hosted)"
+        type: string
+        default: "windows-latest"
 
 jobs:
   test:
@@ -88,3 +100,90 @@ jobs:
 
     - name: Run browser tests
       run: npm run test:e2e
+
+  hiz-kapisi:
+    name: Hiz Kapisi (Kisa PR)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+    - name: Check out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24.x
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Run PR performance gate
+      env:
+        ECZAM_HIZ_MUTLAK: "0"
+        ECZAM_HIZ_TEKRAR: "20"
+        ECZAM_ACILIS_TEKRAR: "2"
+        ECZAM_HIZ_RAPOR_DOSYASI: hiz-butcesi-rapor.json
+        ECZAM_ACILIS_RAPOR_DOSYASI: hiz-acilis-rapor.json
+      run: node --test --no-warnings=ExperimentalWarning tests/hiz-butcesi.test.js tests/hiz-acilis.test.js
+
+    - name: Upload performance reports
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: hiz-kapisi-pr-raporlari
+        path: |
+          web/hiz-butcesi-rapor.json
+          web/hiz-acilis-rapor.json
+        retention-days: 14
+        if-no-files-found: ignore
+
+  hiz-surum-kapisi:
+    name: Hiz Kapisi (Windows Surum)
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'release'
+    runs-on: ${{ inputs.kosucu || 'windows-latest' }}
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+    - name: Check out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24.x
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Run Windows release performance gate
+      env:
+        ECZAM_HIZ_MUTLAK: ${{ inputs.mutlak_esik == false && '0' || '1' }}
+        ECZAM_HIZ_TEKRAR: "20"
+        ECZAM_ACILIS_TEKRAR: "20"
+        ECZAM_HIZ_RAPOR_DOSYASI: hiz-butcesi-surum-rapor.json
+        ECZAM_ACILIS_RAPOR_DOSYASI: hiz-acilis-surum-rapor.json
+      run: node --test --no-warnings=ExperimentalWarning tests/hiz-butcesi.test.js tests/hiz-acilis.test.js
+
+    - name: Upload release performance reports
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: hiz-kapisi-surum-raporlari
+        path: |
+          web/hiz-butcesi-surum-rapor.json
+          web/hiz-acilis-surum-rapor.json
+        retention-days: 14
+        if-no-files-found: ignore
