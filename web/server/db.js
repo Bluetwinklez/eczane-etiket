@@ -901,6 +901,15 @@ db.exec(`
   );
 `);
 sutunEkleGerekirse('mal_kabulleri', 'fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');
+sutunEkleGerekirse('faturalar', 'belge_ozetleri', "TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(belge_ozetleri) AND json_type(belge_ozetleri) = 'array')");
+sutunEkleGerekirse('mal_kabulleri', 'belge_anahtari', 'TEXT');
+sutunEkleGerekirse('mal_kabulleri', 'teslim_ozeti', 'TEXT');
+sutunEkleGerekirse('stok_hareketleri', 'belge_anahtari', 'TEXT');
+sutunEkleGerekirse('tedarikci_hareketleri', 'belge_anahtari', 'TEXT');
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_mal_kabul_belge ON mal_kabulleri(sube_id, belge_anahtari) WHERE belge_anahtari IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_tedarikci_hareket_belge ON tedarikci_hareketleri(sube_id, belge_anahtari) WHERE belge_anahtari IS NOT NULL;
+`);
 sutunEkleGerekirse('mal_kabul_kalemleri', 'siparis_kalem_id', 'INTEGER REFERENCES siparis_kalemleri(id) ON DELETE SET NULL');
 db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_fatura ON mal_kabulleri(fatura_id)');
 sutunEkleGerekirse('sayimlar', 'tur', "TEXT NOT NULL DEFAULT 'adet' CHECK (tur IN ('adet', 'karekod'))");

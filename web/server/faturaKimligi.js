@@ -1,0 +1,144 @@
+const { createHash } = require('node:crypto');
+const { db } = require('./db');
+const { kurus } = require('./faturaMaliyet');
+const { gtinAnahtar } = require('./its');
+const { tarihCoz } = require('./bankaEkstre');
+
+const sha256 = (veri) => createHash('sha256').update(veri).digest('hex');
+const ozetle = (veri) => sha256(JSON.stringify(veri));
+const metin = (deger) => String(deger ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr-TR');
+const ettnMetni = (deger) => String(deger ?? '').trim().toLowerCase();
+function vknMetni(deger) {
+  const vkn = String(deger ?? '').trim().replace(/\s+/g, '');
+  return /^\d{10,11}$/.test(vkn) ? vkn : '';
+}
+
+function baslikKimligi(b) {
+  const tarih = String(b.tarih ?? '');
+  return {
+    ettn: ettnMetni(b.ettn), no: metin(b.fatura_no), vkn: vknMetni(b.tedarikci_vkn),
+    ad: metin(b.tedarikci_ad), tarih: tarihCoz(tarih) === tarih ? tarih : '',
+    toplam: kurus(b.toplam), para: metin(b.para_birimi)
+  };
+}
+
+function dosyaOzeti(kaynak, kimlikKaynagi, { sayfalar, dosya }) {
+  // PDF için istemcinin gönderdiği raster sayfalar, XML için yüklenen XML veya ZIP baytları.
+  const sayfaOzetleri = sayfalar?.map(({ veri }) => sha256(veri));
+  return {
+    kaynak, kimlik_kaynagi: kimlikKaynagi,
+    ozet: sayfaOzetleri ? ozetle(sayfaOzetleri) : sha256(dosya),
+    ...(sayfaOzetleri ? { sayfalar: sayfaOzetleri } : {})
+  };
+}
+
+function ozetleriOku(fatura) {
+  return JSON.parse(fatura.belge_ozetleri || '[]');
+}
+
+function ozetBagla(fatura, ozet, ettn = null) {
+  const ozetler = ozetleriOku(fatura);
+  if (ozet && !ozetler.some((x) => x.kaynak === ozet.kaynak && x.kimlik_kaynagi === ozet.kimlik_kaynagi && x.ozet === ozet.ozet)) {
+    ozetler.push(ozet);
+  }
+  db.prepare("UPDATE faturalar SET belge_ozetleri = ?, ettn = COALESCE(NULLIF(trim(ettn), ''), ?) WHERE id = ? AND sube_id = ?")
+    .run(JSON.stringify(ozetler), ettn, fatura.id, fatura.sube_id);
+}
+
+function gorselEslesme(ozet, kayit) {
+  const ozetler = ozetleriOku(kayit);
+  const ayni = ozetler.some((x) => Boolean(x.sayfalar) === Boolean(ozet.sayfalar) && x.ozet === ozet.ozet);
+  const ortakSayfa = Boolean(ozet.sayfalar && ozetler.some((x) => x.sayfalar?.some((s) => ozet.sayfalar.includes(s))));
+  return { ayni, ortakSayfa };
+}
+
+function satirKimlikleri(kalemler) {
+  return new Set(kalemler.map((k) => {
+    const urun = gtinAnahtar(k.barkod) || metin(k.urun_adi);
+    return urun && k.miktar != null ? JSON.stringify([urun, Number(k.miktar), Number(k.mf ?? 0)]) : null;
+  }).filter(Boolean));
+}
+
+function benzerSatirlar(yeni, id) {
+  if (!yeni.size) return false;
+  const eski = satirKimlikleri(db.prepare('SELECT urun_adi, barkod, miktar, mf FROM fatura_kalemleri WHERE fatura_id = ?').all(id));
+  const ortak = [...yeni].filter((k) => eski.has(k)).length;
+  return ortak > 0 && ortak / new Set([...yeni, ...eski]).size >= 0.8;
+}
+
+function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [] } = {}) {
+  const yeni = baslikKimligi(baslik);
+  const satirlar = satirKimlikleri(kalemler);
+  const kesin = [];
+  const olasi = [];
+  const kayitlar = db.prepare(`SELECT id, sube_id, ettn, fatura_no, tedarikci_ad, tedarikci_vkn, tarih, toplam,
+    para_birimi, kaynak, CASE WHEN ? THEN belge_ozetleri END AS belge_ozetleri
+    FROM faturalar WHERE sube_id = ? AND id <> ? ORDER BY id`).iterate(Number(Boolean(ozet)), subeId, haricId);
+  for (const kayit of kayitlar) {
+    const eski = baslikKimligi(kayit);
+    if (yeni.ettn && yeni.ettn === eski.ettn) {
+      kesin.push({ kayit, neden: 'ettn' });
+      continue;
+    }
+    if (['ettn', 'no', 'vkn', 'tarih'].some((alan) => yeni[alan] && eski[alan] && yeni[alan] !== eski[alan])) continue;
+    const ayniNo = yeni.no && yeni.no === eski.no;
+    const ayniVkn = yeni.vkn && yeni.vkn === eski.vkn;
+    const ayniTarih = yeni.tarih && yeni.tarih === eski.tarih;
+    const ayniToplam = yeni.toplam !== null && yeni.toplam === eski.toplam && yeni.para && yeni.para === eski.para;
+    const { ayni, ortakSayfa } = ozet ? gorselEslesme(ozet, kayit) : {};
+    // Birinde okunmuş kimlik varken diğerinde boş sayfalar varsa, yalnız görsel karşılaştırmaya açılır.
+    const esitKimlikDuzeyi = Boolean(yeni.ettn || yeni.no) === Boolean(eski.ettn || eski.no);
+    if (ayni && (!ozet.sayfalar || esitKimlikDuzeyi)) kesin.push({ kayit, neden: 'dosya' });
+    else if (ayniNo && ayniVkn && ayniTarih && ayniToplam) kesin.push({ kayit, neden: 'belge_bilgileri' });
+    else if (ayniNo && (ayniVkn || (yeni.ad && yeni.ad === eski.ad))) olasi.push({ kayit, neden: 'belge_bilgileri' });
+    else if (ortakSayfa) olasi.push({ kayit, neden: 'ortak_sayfa' });
+    else if (ayniTarih && ayniToplam && (ayniVkn || (yeni.ad && yeni.ad === eski.ad)) && benzerSatirlar(satirlar, kayit.id)) {
+      olasi.push({ kayit, neden: 'urun_satirlari' });
+    }
+  }
+  return { kesin, olasi };
+}
+
+function adayBilgileri(adaylar) {
+  return adaylar.slice(0, 20).map(({ kayit: { id, kaynak, tedarikci_ad, tedarikci_vkn, fatura_no, ettn, tarih, toplam, para_birimi }, neden }) =>
+    ({ id, kaynak, tedarikci_ad, tedarikci_vkn, fatura_no, ettn, tarih, toplam, para_birimi, neden }));
+}
+
+// Çağıran, kararla birlikte özet bağlama/yeni fatura yazımını aynı yazma işleminde yürütür.
+function yuklemeKarari(subeId, baslik, { ozet, kalemler, iliski, ayriBelge, otomatik }) {
+  if (iliski && !db.prepare('SELECT 1 FROM faturalar WHERE sube_id = ? AND id = ?').get(subeId, iliski)) {
+    return { durumKodu: 404, error: 'Fatura bulunamadı' };
+  }
+  const { kesin, olasi } = belgeAdaylari(subeId, baslik, { ozet, kalemler });
+  const ettnEslesen = kesin.filter(({ neden }) => neden === 'ettn');
+  const dogrulanan = ettnEslesen.length ? ettnEslesen : kesin;
+  const adaylar = dogrulanan.length ? dogrulanan : olasi;
+  const tekKesin = dogrulanan.length === 1 ? dogrulanan[0] : null;
+  const secilen = dogrulanan.length
+    ? ((!iliski || tekKesin?.kayit.id === iliski) ? tekKesin : null)
+    : olasi.find(({ kayit }) => kayit.id === iliski);
+  if (secilen) {
+    ozetBagla(secilen.kayit, ozet, ettnMetni(baslik.ettn) || null);
+    return {
+      tekrar: true, baglandi: true, durumKodu: 409, kod: 'kesin_mukerrer', mukerrer: true, fatura_id: secilen.kayit.id,
+      error: 'Belge daha önce alınmış. Gönderilen biçim mevcut faturaya bağlandı.'
+    };
+  }
+  if (kesin.length || iliski || (!ayriBelge && olasi.some((a) => a.neden !== 'ortak_sayfa' || ozet.kaynak === 'pdf'))) {
+    return {
+      tekrar: kesin.length > 0, gecersiz: otomatik && !kesin.length, durumKodu: 409,
+      kod: kesin.length ? 'kesin_mukerrer' : 'olasi_mukerrer', mukerrer: Boolean(kesin.length),
+      adaylar: adayBilgileri(adaylar), error: iliski ? 'Seçilen fatura gönderilen belgeyle eşleşmiyor.'
+        : 'Benzer fatura kayıtları var. Belge bilgilerini karşılaştırın.'
+    };
+  }
+  return { adaylar: adayBilgileri(olasi) };
+}
+
+function belgeAnahtari(subeId, fatura, baslik) {
+  if (fatura) return `fatura:${fatura.id}`;
+  const { vkn, no, tarih } = baslikKimligi(baslik);
+  return vkn && no && tarih ? `belge:${ozetle([subeId, vkn, no, tarih])}` : null;
+}
+
+module.exports = { dosyaOzeti, ozetleriOku, ozetBagla, belgeAdaylari, adayBilgileri, yuklemeKarari, belgeAnahtari, baslikKimligi, ozetle };

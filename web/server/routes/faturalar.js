@@ -25,6 +25,9 @@ const { depoEkstreAyristir, depoEkstreTablolardan, karsilastir } = require('../d
 const { dosyadanTablolar } = require('../veriOkuyucu');
 const { tarihCoz } = require('../bankaEkstre');
 const { acikFaturalar } = require('./tedarikciler');
+const {
+  dosyaOzeti, ozetBagla, ozetleriOku, belgeAdaylari, adayBilgileri, yuklemeKarari, belgeAnahtari
+} = require('../faturaKimligi');
 
 const router = express.Router();
 const EN_FAZLA_SAYFA = 6;
@@ -187,10 +190,14 @@ function yerelOcrAnlamliMi(sonuc) {
   const b = sonuc && sonuc.baslik;
   return Boolean(sonuc && (sonuc.kalemler.length || (b && (b.fatura_no || b.toplam !== null || b.tedarikci_ad))));
 }
-function ettnCakisiyorMu(subeId, ettn, haricId = 0) {
-  const temiz = typeof ettn === 'string' ? ettn.trim().toLowerCase() : '';
-  if (!temiz) return false;
-  return Boolean(db.prepare("SELECT 1 FROM faturalar WHERE sube_id = ? AND id <> ? AND trim(COALESCE(ettn, '')) <> '' AND lower(trim(ettn)) = ? LIMIT 1").get(subeId, haricId, temiz));
+function kesinTekrarlar(fatura, baslik = fatura) {
+  return belgeAdaylari(fatura.sube_id, baslik, { haricId: fatura.id }).kesin;
+}
+function tekrarYaniti(res, adaylar, ek = {}) {
+  return res.status(409).json({
+    error: 'Bu belgeyle eşleşen başka bir fatura var.', kod: 'kesin_mukerrer',
+    adaylar: adayBilgileri(adaylar), ...ek
+  });
 }
 function yerelOcrAlanlariniYaz(id, sonuc) {
   kalemleriYaz(id, sonuc.kalemler, [], sonuc.baslik);
@@ -203,10 +210,16 @@ function yerelOcrAlanlariniYaz(id, sonuc) {
   }
   return { durum, uyarilar };
 }
-function yerelOcrYaz(id, sonuc) {
+function yerelOcrYaz(fatura, sonuc) {
   db.exec('BEGIN IMMEDIATE');
   try {
-    const kayit = yerelOcrAlanlariniYaz(id, sonuc);
+    sonuc.baslik.ettn ??= fatura.ettn;
+    const tekrarlar = kesinTekrarlar(fatura, sonuc.baslik);
+    if (tekrarlar.length) {
+      db.exec('ROLLBACK');
+      return { tekrarlar };
+    }
+    const kayit = yerelOcrAlanlariniYaz(fatura.id, sonuc);
     db.exec('COMMIT');
     return kayit;
   } catch (err) {
@@ -215,11 +228,12 @@ function yerelOcrYaz(id, sonuc) {
   }
 }
 
-function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, islem }) {
+function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, islem, kaynak, secim }) {
   const qrBasligi = qr ? normalize({ kalemler: [] }, qr).baslik : null;
   const sonuc = !yz && ocrMetin ? metindenFaturaCoz(ocrMetin, qr) : null;
   const yerelSonuc = yerelOcrAnlamliMi(sonuc) ? sonuc : null;
-  const ettn = yerelSonuc?.baslik.ettn || qrBasligi?.ettn;
+  const baslik = yerelSonuc?.baslik || qrBasligi || {};
+  const ozet = dosyaOzeti(kaynak, qr ? 'qr' : yerelSonuc ? 'yerel-ocr' : 'dosya', { sayfalar: resimler });
   let olusanKlasor;
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -231,9 +245,10 @@ function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, isle
         return cevap;
       }
     }
-    if (ettnCakisiyorMu(kullanici.sube_id, ettn)) {
+    const karar = yuklemeKarari(kullanici.sube_id, baslik, { ...secim, ozet, kalemler: yerelSonuc?.kalemler });
+    if (karar.durumKodu) {
       db.exec('COMMIT');
-      return null;
+      return karar;
     }
     const varsayilanDurum = yz ? 'okunuyor' : 'bekliyor';
     const id = Number(db
@@ -252,7 +267,11 @@ function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, isle
     fs.mkdirSync(k);
     olusanKlasor = k;
     resimler.forEach((r, i) => fs.writeFileSync(path.join(k, `${i + 1}.${r.uzanti}`), r.veri));
-    const fatura = { id, durum, qr: Boolean(qr), ...(yerelSonuc ? { okuyan: 'yerel-ocr' } : {}) };
+    ozetBagla({ id, sube_id: kullanici.sube_id }, ozet);
+    const fatura = {
+      id, durum, qr: Boolean(qr), ...(yerelSonuc ? { okuyan: 'yerel-ocr' } : {}),
+      ...(karar.adaylar.length ? { adaylar: karar.adaylar } : {})
+    };
     if (islem) {
       db.prepare('INSERT INTO mobil_istekler (kullanici_id, anahtar, ozet, durum, yanit) VALUES (?, ?, ?, 201, ?)')
         .run(kullanici.id, islem.anahtar, islem.ozet, JSON.stringify(fatura));
@@ -276,9 +295,20 @@ async function okut(app, id) {
     const okuyucu = app.locals.faturaOkuyucu || ((g) => yapayZekaIleOku(g));
     const { veri, okuyan } = await okuyucu({ gorseller, qr });
     // Okuma surerken fatura silindiyse sonuc yazilmaz (sahipsiz satir kalmasin)
-    if (!db.prepare('SELECT 1 FROM faturalar WHERE id = ?').get(id)) return;
     db.exec('BEGIN IMMEDIATE');
     try {
+      const guncel = faturaGetir(id, f.sube_id);
+      if (!guncel || guncel.durum !== 'okunuyor') {
+        db.exec('ROLLBACK');
+        return;
+      }
+      veri.baslik.ettn ??= guncel.ettn;
+      const tekrarlar = kesinTekrarlar(guncel, veri.baslik);
+      if (tekrarlar.length) {
+        basligiYaz(id, {}, { durum: 'hata', hata: `Bu belge #${tekrarlar[0].kayit.id} numaralı faturayla eşleşiyor.` });
+        db.exec('COMMIT');
+        return;
+      }
       kalemleriYaz(id, veri.kalemler, [], veri.baslik);
       // Yeniden okunan satirlar icin eski onay isaretleri gecerli degildir
       db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(id);
@@ -302,8 +332,20 @@ async function okut(app, id) {
   }
 }
 
+function yuklemeSecimi(req, res) {
+  const { iliskili_fatura_id: id, ayri_belge: ayri } = req.query;
+  if ((id !== undefined && (typeof id !== 'string' || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))))
+      || (ayri !== undefined && ayri !== '1') || (id !== undefined && ayri !== undefined)) {
+    res.status(400).json({ error: 'Belge ilişkilendirme seçimi geçersiz' });
+    return null;
+  }
+  return { iliski: id === undefined ? null : Number(id), ayriBelge: ayri === '1' };
+}
+
 // ---- Telefondan taranan fatura: { sayfalar: ["data:image/jpeg;base64,...", ...], qr: "..." } ----
 router.post('/', express.json({ limit: '30mb' }), (req, res) => {
+  const secim = yuklemeSecimi(req, res);
+  if (!secim) return;
   const anahtar = req.get('Idempotency-Key');
   if (anahtar !== undefined && !/^[a-zA-Z0-9._-]{1,128}$/.test(anahtar)) {
     return res.status(400).json({ error: 'Geçersiz işlem kimliği' });
@@ -330,16 +372,20 @@ router.post('/', express.json({ limit: '30mb' }), (req, res) => {
   const qrMetin = typeof req.body.qr === 'string' ? req.body.qr.slice(0, 4000) : null;
   const qr = qrCoz(qrMetin);
   const yz = !yerelOkuma && asistanEtkinMi();
+  const kaynak = req.body.belge_kaynagi ?? 'foto';
+  if (!['foto', 'pdf'].includes(kaynak)) return res.status(400).json({ error: 'Geçersiz belge kaynağı' });
   let islem = null;
   if (anahtar) {
     const gorselOzetleri = resimler.map((sayfa) => createHash('sha256').update(sayfa.veri).digest('hex'));
+    const icerik = [req.user.sube_id, gorselOzetleri, qrMetin, ocrMetin, yerelOkuma];
+    if (kaynak !== 'foto' || secim.iliski || secim.ayriBelge) icerik.push(kaynak, secim);
     const ozet = createHash('sha256')
-      .update(JSON.stringify([req.user.sube_id, gorselOzetleri, qrMetin, ocrMetin, yerelOkuma]))
+      .update(JSON.stringify(icerik))
       .digest('hex');
     islem = { anahtar: `fatura:${anahtar}`, ozet };
   }
-  const kayit = fotoFaturaKaydet({ kullanici: req.user, resimler, qr, qrMetin, yz, ocrMetin, islem });
-  if (!kayit) return res.status(409).json({ error: 'Bu ETTN ile aynı şubede kayıtlı bir fatura var.', mukerrer: true });
+  const kayit = fotoFaturaKaydet({ kullanici: req.user, resimler, qr, qrMetin, yz, ocrMetin, islem, kaynak, secim });
+  if (kayit.durumKodu) return res.status(kayit.durumKodu).json(kayit);
   if (kayit.anahtarCakisiyor) return res.status(409).json({ error: 'İşlem kimliği farklı bir kayıt için kullanılmış' });
   if (kayit.tekrar) res.set('Idempotency-Replayed', 'true');
   else if (yz) setImmediate(() => okut(req.app, kayit.fatura.id));
@@ -372,7 +418,7 @@ router.post('/elle', (req, res) => {
 });
 
 // ---- e-Fatura / e-Arsiv XML (ya da zip) yukleme: birebir dogru veri ----
-function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = false }) {
+function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = false, secim }) {
   let f;
   try {
     f = dosyadanFatura(dosya);
@@ -410,11 +456,13 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = f
   veri.baslik.para_birimi = b.para;
   const ettn = veri.baslik.ettn?.trim().toLowerCase();
   if ((klasorden || depodan) && !ettn) return { gecersiz: true, hata: 'Otomatik alınan faturada ETTN gerekli.' };
+  const ozet = dosyaOzeti('xml', 'xml', { dosya });
   db.exec('BEGIN IMMEDIATE');
   try {
-    if (ettn && db.prepare('SELECT id FROM faturalar WHERE sube_id = ? AND ettn IS NOT NULL AND lower(trim(ettn)) = ? LIMIT 1').get(subeId, ettn)) {
+    const karar = yuklemeKarari(subeId, veri.baslik, { ...secim, ozet, kalemler: veri.kalemler, otomatik: klasorden || depodan });
+    if (karar.durumKodu) {
       db.exec('COMMIT');
-      return { tekrar: true };
+      return { ...karar, hata: karar.error };
     }
     const belgeTipi = String(b.tip || '').toLocaleUpperCase('tr-TR') === 'IADE' ? 'iade' : 'alis';
     const id = Number(db.prepare(
@@ -424,6 +472,7 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = f
     const uyarilar = [...(f.uyarilar || []), ...kayitUyarilari(veri, true).filter((u) => !/okunamadı/.test(u))];
     const durum = uyarilar.length ? 'kontrol' : 'okundu';
     basligiYaz(id, veri.baslik, { okuyan: depodan ? 'depo' : 'e-fatura', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, durum });
+    ozetBagla({ id, sube_id: subeId }, ozet);
     db.exec('COMMIT');
     return { id, durum };
   } catch (err) {
@@ -516,9 +565,11 @@ router.post('/klasor/tara', requireRole('admin'), async (req, res) => {
 });
 
 router.post('/xml', express.raw({ type: () => true, limit: '20mb' }), (req, res) => {
-  const sonuc = xmlIceriAl(req.body, { subeId: req.user.sube_id, kullaniciId: req.user.id });
+  const secim = yuklemeSecimi(req, res);
+  if (!secim) return;
+  const sonuc = xmlIceriAl(req.body, { subeId: req.user.sube_id, kullaniciId: req.user.id, secim });
+  if (sonuc.durumKodu) return res.status(sonuc.durumKodu).json(sonuc);
   if (sonuc.gecersiz) return res.status(400).json({ error: sonuc.hata });
-  if (sonuc.tekrar) return res.status(409).json({ error: 'Bu ETTN ile fatura daha önce alınmış.' });
   res.status(201).json({ id: sonuc.id, durum: 'okundu' });
 });
 
@@ -959,7 +1010,7 @@ function cariDurumu(f) {
 router.get('/:id', (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
-  res.json({ ...f, cari: cariDurumu(f), uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [], onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null, qr: Boolean(f.qr_veri), qr_veri: undefined, kalemler: fiyatBilgisiEkle(kalemlerGetir(f.id), f) });
+  res.json({ ...f, belge_ozetleri: ozetleriOku(f), cari: cariDurumu(f), uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [], onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null, qr: Boolean(f.qr_veri), qr_veri: undefined, kalemler: fiyatBilgisiEkle(kalemlerGetir(f.id), f) });
 });
 
 // Depo ekstresi ile karsilastirma: depodan gelen cari ekstre (CSV/TXT) secilen tedarikcinin faturalariyla eslestirilir.
@@ -1024,10 +1075,29 @@ router.post('/:id/tedarikci-hesabina-isle', (req, res) => {
   let hareketId;
   db.exec('BEGIN IMMEDIATE');
   try {
+    const tekrarlar = kesinTekrarlar(f);
+    if (tekrarlar.length) {
+      db.exec('ROLLBACK');
+      return tekrarYaniti(res, tekrarlar);
+    }
+    const anahtar = belgeAnahtari(f.sube_id, f);
+    const stokta = db.prepare(`SELECT id FROM mal_kabulleri WHERE sube_id = ?
+      AND (fatura_id = ? OR belge_anahtari = ?) LIMIT 1`).get(f.sube_id, f.id, anahtar);
+    if (f.mal_kabul_id || stokta) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: 'Bu fatura daha önce stoğa işlendi.', kod: 'zaten_islendi' });
+    }
+    const onceki = db.prepare(`SELECT h.id FROM faturalar f JOIN tedarikci_hareketleri h
+      ON h.sube_id = f.sube_id AND (h.id = f.tedarikci_hareket_id OR h.belge_anahtari = ?)
+      WHERE f.id = ? AND f.sube_id = ? AND h.tip = 'fatura' LIMIT 1`).get(anahtar, f.id, f.sube_id);
+    if (onceki) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: 'Bu fatura tedarikçi hesabına zaten işlendi', kod: 'zaten_islendi', hareket_id: onceki.id });
+    }
     const id = Number(db.prepare(
-      `INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, vade_tarihi, aciklama, kullanici_id)
-       VALUES (?, ?, 'fatura', ?, ?, ?, ?, ?, ?)`
-    ).run(ted.id, req.user.sube_id, tutar, f.fatura_no ? String(f.fatura_no).slice(0, 60) : null, belgeTarihi, vade, `Fiyat farkı faturası (Alış Faturaları #${f.id})`, req.user.id).lastInsertRowid);
+      `INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, vade_tarihi, aciklama, kullanici_id, belge_anahtari)
+       VALUES (?, ?, 'fatura', ?, ?, ?, ?, ?, ?, ?)`
+    ).run(ted.id, req.user.sube_id, tutar, f.fatura_no ? String(f.fatura_no).slice(0, 60) : null, belgeTarihi, vade, `Fiyat farkı faturası (Alış Faturaları #${f.id})`, req.user.id, anahtar).lastInsertRowid);
     db.prepare("UPDATE faturalar SET tedarikci_hareket_id = ?, durum = 'onaylandi', guncelleme = datetime('now') WHERE id = ?").run(id, f.id);
     db.exec('COMMIT');
     hareketId = id;
@@ -1127,6 +1197,11 @@ function faturaGuncelle(req, res, onizle) {
   const kendiIslemi = !db.isTransaction;
   if (kendiIslemi) db.exec('BEGIN IMMEDIATE');
   try {
+    const tekrarlar = kesinTekrarlar(f, veri.baslik);
+    if (tekrarlar.length) {
+      if (kendiIslemi) db.exec('ROLLBACK');
+      return tekrarYaniti(res, tekrarlar);
+    }
     if (b.kalemler !== undefined) kalemleriYaz(f.id, veri.kalemler, baglantilar, veri.baslik);
     if (onayla) {
       // Onaydan once kontrol listesi: sorunlu her madde eczaci tarafindan isaretlenmis olmali
@@ -1155,7 +1230,12 @@ router.put('/:id', (req, res) => faturaGuncelle(req, res));
 router.get('/:id/kontrol', (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
-  res.json({ maddeler: kontrolListesi(f, kalemlerGetir(f.id)), onay: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null });
+  const kalemler = kalemlerGetir(f.id);
+  const { kesin, olasi } = belgeAdaylari(f.sube_id, f, { haricId: f.id, kalemler });
+  res.json({
+    maddeler: kontrolListesi(f, kalemler), onay: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null,
+    kesin_adaylar: adayBilgileri(kesin), olasi_adaylar: adayBilgileri(olasi)
+  });
 });
 
 // Kataloga baglanamayan satiri tek tikla bir urune bagla (ya da baglantiyi kaldir: ilac_id null)
@@ -1196,10 +1276,8 @@ router.post('/:id/yerel-oku', (req, res) => {
   if (!yerelOcrAnlamliMi(sonuc)) {
     return res.status(422).json({ error: 'Metinden okunabilir fatura bilgisi çıkarılamadı; mevcut düzenlemeleriniz korundu.', korundu: true });
   }
-  if (ettnCakisiyorMu(req.user.sube_id, sonuc.baslik.ettn, f.id)) {
-    return res.status(409).json({ error: 'Bu ETTN ile başka bir fatura daha önce alınmış; mevcut düzenlemeleriniz korundu.', korundu: true });
-  }
-  const { durum, uyarilar } = yerelOcrYaz(f.id, sonuc);
+  const { durum, uyarilar, tekrarlar } = yerelOcrYaz(f, sonuc);
+  if (tekrarlar) return tekrarYaniti(res, tekrarlar, { korundu: true });
   res.json({ ok: true, durum, okuyan: 'yerel-ocr', kalem_sayisi: sonuc.kalemler.length, uyarilar });
 });
 

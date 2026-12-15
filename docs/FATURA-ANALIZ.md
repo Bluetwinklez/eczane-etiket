@@ -1397,6 +1397,10 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Riskler: Eski otomatik vade dağıtımı ile açık tahsislerin çifte sayımı, eşzamanlı ödeme ve iptal.
 
 ### PAKET 05: Belge kimliği ve tekrar denetimi
+- **Sunucu tarafı uygulandı.** Belge özetleri fatura kaydında, şube kapsamında SHA-256 ile tutulur. XML yüklemesinde gönderilen dosya, fotoğraf ve PDF yüklemesinde gönderilen sayfalar özetlenir. Tekil ve kesin eşleşmede gelen biçim aynı fatura kimliğine bağlanır. ETTN veya VKN, numara, tarih, para birimi ve kuruş cinsinden toplam birlikte değerlendirilir. Olası adaylar belge başlığı, ortak sayfa veya benzer ürün satırlarıyla karşılaştırmaya açılır. Eşit tutar tek başına eşleşme sayılmaz.
+- Yükleme yanıtı olası adayları döndürür. Yetkili kullanıcı aynı dosyayı `iliskili_fatura_id` ile seçilen adaya bağlayabilir veya `ayri_belge=1` ile ayrı kaydedebilir. Kesin tekrar ayrı kaydedilemez. Mevcut istemciler PDF sayfalarını kaynak etiketi olmadan gönderdiğinden, mevcut akışta bunlar görsel olarak özetlenir. PDF etiketinin gönderilmesi ve aday seçiminin ekrana bağlanması istemci dosyalarında değişiklik gerektirir. Algısal görsel benzerliği yerine birebir ortak sayfa özeti kullanılır. Özgün dosya saklama Paket 16 kapsamındadır.
+- Mal kabul, stok ve tedarikçi borcu aynı belge anahtarını kullanır. Yazma işlemi, tekrar kontrolüyle birlikte veritabanında tek işlem olarak yürür. Siparişe bağlı kısmi teslimlerde aynı teslim içeriğinin tekrarı engellenir. Geçmiş kayıtlar saklanır ve özet bulunmadığında eldeki belge başlığıyla karşılaştırılır.
+- Beş yeni kimlik testi geçti. Mevcut iki gecikmeli OCR tarayıcı testi, aynı örnek görseli iki ayrı taslak olarak yüklemeyi beklediği için ikinci yüklemede 409 alıyor.
 - Bölümler: 5, 9, 10, 28, 36 (TEST 4, 10, 11), 40
 - Bağımlı: yok
 - Dosyalar: web/server/db.js, web/server/faturaKimligi.js, web/server/routes/faturalar.js, web/server/routes/malKabul.js, web/tests/fatura-kimligi.test.js
