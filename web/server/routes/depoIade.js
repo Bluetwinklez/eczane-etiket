@@ -23,41 +23,147 @@ const pozitifTamSayi = (v) => {
 function partiKaynagi(p, subeId) {
   const sorgu = db.prepare(
     `SELECT mk.tedarikci_id, k.birim_maliyet, k.parti_no FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
-     WHERE k.ilac_id = ? AND mk.sube_id = ? ${p.parti_no ? 'AND k.parti_no = ?' : ''} ORDER BY mk.tarih DESC, mk.id DESC LIMIT 1`
+     WHERE k.ilac_id = ? AND mk.sube_id = ? ${p.parti_no ? 'AND k.parti_no = ?' : ''} ORDER BY mk.tarih DESC, mk.id DESC, k.id DESC LIMIT 1`
   );
   const tam = p.parti_no ? sorgu.get(p.ilac_id, subeId, p.parti_no) : null;
   if (tam) return { ...tam, eslesme: 'parti' };
   const son = db
     .prepare(
       `SELECT mk.tedarikci_id, k.birim_maliyet FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
-       WHERE k.ilac_id = ? AND mk.sube_id = ? ORDER BY mk.tarih DESC, mk.id DESC LIMIT 1`
+       WHERE k.ilac_id = ? AND mk.sube_id = ? ORDER BY mk.tarih DESC, mk.id DESC, k.id DESC LIMIT 1`
     )
     .get(p.ilac_id, subeId);
   return son ? { ...son, eslesme: 'son_alis' } : { tedarikci_id: null, birim_maliyet: null, eslesme: null };
 }
 
+function iadeAdaylari(subeId, sinir) {
+  return db
+    .prepare(
+      `WITH adaylar AS (
+         SELECT p.id AS parti_id, p.ilac_id, p.parti_no, p.skt, p.miktar, i.ad, i.barkod, i.alis_fiyati
+         FROM ilac_partileri p
+         JOIN ilaclar i ON i.id = p.ilac_id
+         WHERE p.sube_id = ? AND p.miktar > 0 AND p.skt IS NOT NULL AND p.skt <= ?
+       ),
+       aday_ilaclar AS (
+         SELECT DISTINCT ilac_id FROM adaylar
+       ),
+       kabuller AS MATERIALIZED (
+         SELECT
+           k.ilac_id,
+           k.parti_no,
+           mk.tedarikci_id,
+           k.birim_maliyet,
+           mk.tarih,
+           mk.id AS mk_id,
+           k.id AS kalem_id
+         FROM aday_ilaclar ai
+         CROSS JOIN mal_kabul_kalemleri k ON k.ilac_id = ai.ilac_id
+         JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
+         WHERE mk.sube_id = ?
+       ),
+       parti_eslesme AS (
+         SELECT ilac_id, parti_no, tedarikci_id, birim_maliyet
+         FROM (
+           SELECT
+             ilac_id,
+             parti_no,
+             tedarikci_id,
+             birim_maliyet,
+             ROW_NUMBER() OVER (PARTITION BY ilac_id, parti_no ORDER BY tarih DESC, mk_id DESC, kalem_id DESC) AS rn
+           FROM kabuller
+           WHERE parti_no IS NOT NULL AND parti_no != ''
+         )
+         WHERE rn = 1
+       ),
+       son_alis AS (
+         SELECT ilac_id, tedarikci_id, birim_maliyet
+         FROM (
+           SELECT
+             ilac_id,
+             tedarikci_id,
+             birim_maliyet,
+             ROW_NUMBER() OVER (PARTITION BY ilac_id ORDER BY tarih DESC, mk_id DESC, kalem_id DESC) AS rn
+           FROM kabuller
+         )
+         WHERE rn = 1
+       )
+       SELECT
+         a.parti_id,
+         a.ilac_id,
+         a.parti_no,
+         a.skt,
+         a.miktar,
+         a.ad,
+         a.barkod,
+         a.alis_fiyati,
+         CASE
+           WHEN pe.ilac_id IS NOT NULL THEN pe.tedarikci_id
+           WHEN sa.ilac_id IS NOT NULL THEN sa.tedarikci_id
+           ELSE NULL
+         END AS tedarikci_id,
+         CASE
+           WHEN pe.ilac_id IS NOT NULL THEN pe.birim_maliyet
+           WHEN sa.ilac_id IS NOT NULL THEN sa.birim_maliyet
+           ELSE NULL
+         END AS kaynak_birim_maliyet,
+         CASE
+           WHEN pe.ilac_id IS NOT NULL THEN 'parti'
+           WHEN sa.ilac_id IS NOT NULL THEN 'son_alis'
+           ELSE NULL
+         END AS eslesme,
+         t.firma_adi AS tedarikci_adi
+       FROM adaylar a
+       LEFT JOIN parti_eslesme pe
+         ON pe.ilac_id = a.ilac_id
+        AND pe.parti_no = a.parti_no
+       LEFT JOIN son_alis sa
+         ON sa.ilac_id = a.ilac_id
+       LEFT JOIN tedarikciler t
+         ON t.id = CASE
+           WHEN pe.ilac_id IS NOT NULL THEN pe.tedarikci_id
+           WHEN sa.ilac_id IS NOT NULL THEN sa.tedarikci_id
+           ELSE NULL
+         END
+       ORDER BY a.skt, a.ad`
+    )
+    .all(subeId, sinir, subeId);
+}
+
 router.get('/adaylar', (req, res) => {
   const gun = Math.min(730, Math.max(1, Number(req.query.gun) || 120));
   const sinir = yerelGun(gun);
-  const partiler = db
-    .prepare(
-      `SELECT p.id AS parti_id, p.ilac_id, p.parti_no, p.skt, p.miktar, i.ad, i.barkod, i.alis_fiyati
-       FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
-       WHERE p.sube_id = ? AND p.miktar > 0 AND p.skt IS NOT NULL AND p.skt <= ?
-       ORDER BY p.skt, i.ad`
-    )
-    .all(req.user.sube_id, sinir);
-  const tedarikciler = new Map(db.prepare('SELECT id, firma_adi FROM tedarikciler').all().map((t) => [t.id, t.firma_adi]));
+  const partiler = iadeAdaylari(req.user.sube_id, sinir);
   const gruplar = new Map();
-  const b = yerelGun();
+  const bugunMs = new Date(yerelGun() + 'T00:00:00Z').getTime();
   for (const p of partiler) {
-    const k = partiKaynagi(p, req.user.sube_id);
-    const anahtar = k.tedarikci_id || 0;
-    if (!gruplar.has(anahtar)) gruplar.set(anahtar, { tedarikci_id: k.tedarikci_id, tedarikci_adi: tedarikciler.get(k.tedarikci_id) || 'Depo bilinmiyor', kalemler: [], toplam: 0 });
+    const anahtar = p.tedarikci_id || 0;
+    if (!gruplar.has(anahtar)) {
+      gruplar.set(anahtar, {
+        tedarikci_id: p.tedarikci_id,
+        tedarikci_adi: p.tedarikci_adi || 'Depo bilinmiyor',
+        kalemler: [],
+        toplam: 0
+      });
+    }
     const g = gruplar.get(anahtar);
-    const birim = y2(k.birim_maliyet ?? p.alis_fiyati ?? 0);
-    const kalan = Math.round((new Date(p.skt + 'T00:00:00Z') - new Date(b + 'T00:00:00Z')) / 86400000);
-    g.kalemler.push({ ...p, birim_maliyet: birim, tutar: y2(birim * p.miktar), kalan_gun: kalan, gecti: kalan < 0, eslesme: k.eslesme });
+    const birim = y2(p.kaynak_birim_maliyet ?? p.alis_fiyati ?? 0);
+    const kalan = Math.round((new Date(p.skt + 'T00:00:00Z').getTime() - bugunMs) / 86400000);
+    g.kalemler.push({
+      parti_id: p.parti_id,
+      ilac_id: p.ilac_id,
+      parti_no: p.parti_no,
+      skt: p.skt,
+      miktar: p.miktar,
+      ad: p.ad,
+      barkod: p.barkod,
+      alis_fiyati: p.alis_fiyati,
+      birim_maliyet: birim,
+      tutar: y2(birim * p.miktar),
+      kalan_gun: kalan,
+      gecti: kalan < 0,
+      eslesme: p.eslesme
+    });
     g.toplam = y2(g.toplam + birim * p.miktar);
   }
   res.json({ gun, gruplar: [...gruplar.values()].sort((a, b2) => (a.tedarikci_id ? 0 : 1) - (b2.tedarikci_id ? 0 : 1) || b2.toplam - a.toplam) });
