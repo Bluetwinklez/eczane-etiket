@@ -9,7 +9,7 @@ const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { dosyadanFatura, netBirim } = require('../eFatura');
 const { qrCoz, normalize, sayiCoz, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni } = require('../faturaOku');
-const { satirMaliyeti, kurus, para, adetOlcekle, birim, bolYuvarla } = require('../faturaMaliyet');
+const { satirMaliyeti } = require('../faturaMaliyet');
 const { alisDonemi } = require('../alisDonem');
 const { metindenFaturaCoz } = require('../faturaMetinCoz');
 const { asistanEtkinMi } = require('../asistan');
@@ -740,108 +740,48 @@ router.get('/aylik', (req, res) => {
 // ---- Depo karsilastirmasi: ayni urunu hangi tedarikciden kaca aldiniz? ----
 // Kaynak: stoga girmis mal kabuller (MF dahil birim maliyet) + henuz stoga alinmamis faturalar.
 function depoKarsilastirma(subeId, aralik) {
-  const bas = /^\d{4}-\d{2}-\d{2}$/.test(String(aralik.bas || '')) ? String(aralik.bas) : '0000-01-01';
-  const bit = /^\d{4}-\d{2}-\d{2}$/.test(String(aralik.bit || '')) ? String(aralik.bit) : '9999-12-31';
-  const satirlar = db
-    .prepare(
-      `SELECT mkk.ilac_id, i.ad, COALESCE(t.firma_adi, 'Belirtilmemiş') AS tedarikci, COALESCE(mk.fatura_tarihi, date(mk.tarih)) AS tarih,
-              mkk.adet, mkk.mf, mkk.alis_fiyati, mkk.birim_maliyet, NULL AS kalem_id
-       FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id JOIN ilaclar i ON i.id = mkk.ilac_id
-       LEFT JOIN tedarikciler t ON t.id = mk.tedarikci_id
-       LEFT JOIN faturalar mf ON mf.id = mk.fatura_id AND mf.sube_id = mk.sube_id
-       WHERE mk.sube_id = ? AND COALESCE(mk.fatura_tarihi, date(mk.tarih)) BETWEEN ? AND ?
-       AND (mk.fatura_id IS NULL OR mf.para_birimi = 'TRY')
-       UNION ALL
-       SELECT k.ilac_id, i.ad, COALESCE(f.tedarikci_ad, 'Belirtilmemiş'), COALESCE(f.tarih, date(f.olusturma)),
-              k.miktar, COALESCE(k.mf, 0), NULL, NULL, k.id
-       FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id JOIN ilaclar i ON i.id = k.ilac_id
-       WHERE f.sube_id = ? AND f.mal_kabul_id IS NULL AND f.belge_tipi NOT IN ('iade', 'fiyat_farki') AND f.para_birimi = 'TRY'
-       AND NOT EXISTS (SELECT 1 FROM mal_kabulleri mk WHERE mk.fatura_id = f.id AND mk.sube_id = f.sube_id)
-       AND k.ilac_id IS NOT NULL AND k.miktar > 0 AND COALESCE(f.tarih, date(f.olusturma)) BETWEEN ? AND ?`
-    )
-    .all(subeId, bas, bit, subeId, bas, bit);
-  // Faturadan gelen satirlarin birim maliyeti hesaplanir
-  const faturaSatiri = db.prepare('SELECT * FROM fatura_kalemleri WHERE id = ?');
-  const urunler = new Map();
-  for (const r of satirlar) {
-    if (r.birim_maliyet === null) {
-      const k = faturaSatiri.get(r.kalem_id);
-      const m = k ? satirMaliyeti(k) : null;
-      if (m?.birim_maliyet_dahil == null) continue;
-      r.alis_fiyati = m.net_birim_dahil;
-      r.birim_maliyet = m.birim_maliyet_dahil;
-      r.tutar = m.kdv_dahil;
+  return agirIs.depoKarsilastirmaHesapla(db, subeId, aralik, { tumu: true });
+}
+
+function iptalliAgirIs(isAdi, veriHazirla, yanitla) {
+  return async (req, res, next) => {
+    const iptal = new AbortController();
+    const baglantiKapandi = () => {
+      if (!res.writableEnded) iptal.abort();
+    };
+    res.once('close', baglantiKapandi);
+    try {
+      const sonuc = await agirIs.calistir(isAdi, veriHazirla(req), { signal: iptal.signal });
+      if (res.writableEnded || iptal.signal.aborted) return;
+      yanitla(req, res, sonuc);
+    } catch (err) {
+      if (iptal.signal.aborted || err.code === 'ABORT_ERR') return;
+      next(err);
+    } finally {
+      res.off('close', baglantiKapandi);
     }
-    const adet = adetOlcekle(r.adet);
-    const mf = adetOlcekle(r.mf ?? 0);
-    const tutar = kurus(r.tutar ?? r.birim_maliyet * (r.adet + (r.mf || 0)));
-    if (adet === null || mf === null || adet < 0n || mf < 0n || adet + mf === 0n || tutar === null) continue;
-    if (!urunler.has(r.ilac_id)) urunler.set(r.ilac_id, { ilac_id: r.ilac_id, ad: r.ad, depolar: new Map() });
-    const u = urunler.get(r.ilac_id);
-    if (!u.depolar.has(r.tedarikci)) u.depolar.set(r.tedarikci, { tedarikci: r.tedarikci, alim: 0, adet: 0, mf: 0, gelen: 0n, tutar: 0n, son_tarih: null, son_maliyet: null, en_dusuk: Infinity });
-    const d = u.depolar.get(r.tedarikci);
-    d.alim += 1;
-    d.adet += r.adet;
-    d.mf += r.mf || 0;
-    d.gelen += adet + mf;
-    d.tutar += tutar;
-    d.en_dusuk = Math.min(d.en_dusuk, r.birim_maliyet);
-    if (!d.son_tarih || r.tarih >= d.son_tarih) (d.son_tarih = r.tarih), (d.son_maliyet = r.birim_maliyet);
-  }
-  const sonuc = [];
-  for (const u of urunler.values()) {
-    const sirali = [...u.depolar.values()].sort((a, b) => {
-      const fark = a.tutar * b.gelen - b.tutar * a.gelen;
-      return fark < 0n ? -1 : Number(fark > 0n);
-    });
-    const depolar = sirali.map(({ gelen, tutar, ...d }) => ({
-      ...d, ort_maliyet: birim(tutar, gelen), mf_orani: d.adet ? y2((d.mf / d.adet) * 100) : 0, tutar: para(tutar)
-    }));
-    const [enIyi] = depolar;
-    const [enUcuz] = sirali;
-    const toplamAdet = depolar.reduce((t, d) => t + d.adet + d.mf, 0);
-    const toplamTutar = sirali.reduce((t, d) => t + d.tutar, 0n);
-    const toplamGelen = sirali.reduce((t, d) => t + d.gelen, 0n);
-    // En ucuz depodan alinsaydi ne kadar tasarruf olurdu
-    const tasarruf = para(bolYuvarla(toplamTutar * enUcuz.gelen - enUcuz.tutar * toplamGelen, enUcuz.gelen));
-    sonuc.push({ ilac_id: u.ilac_id, ad: u.ad, depo_sayisi: depolar.length, en_iyi_depo: enIyi.tedarikci, en_iyi_maliyet: enIyi.ort_maliyet, fark_yuzde: depolar.length <= 1 ? 0 : enIyi.ort_maliyet ? y2(((depolar[depolar.length - 1].ort_maliyet - enIyi.ort_maliyet) / enIyi.ort_maliyet) * 100) : null, olasi_tasarruf: tasarruf > 0 ? tasarruf : 0, toplam_adet: toplamAdet, depolar });
-  }
-  sonuc.sort((a, b) => b.olasi_tasarruf - a.olasi_tasarruf || b.depo_sayisi - a.depo_sayisi || a.ad.localeCompare(b.ad, 'tr'));
-  // Depo ozeti: hangi depo kac urunde en ucuz
-  const ozet = new Map();
-  for (const u of sonuc)
-    for (const d of u.depolar) {
-      if (!ozet.has(d.tedarikci)) ozet.set(d.tedarikci, { tedarikci: d.tedarikci, urun: 0, en_ucuz: 0, tutar: 0, mf: 0, adet: 0 });
-      const o = ozet.get(d.tedarikci);
-      o.urun += 1;
-      o.tutar += d.tutar;
-      o.mf += d.mf;
-      o.adet += d.adet;
-      if (u.depo_sayisi > 1 && d.tedarikci === u.en_iyi_depo) o.en_ucuz += 1;
-    }
-  return {
-    urunler: sonuc,
-    depolar: [...ozet.values()].map((o) => ({ ...o, tutar: y2(o.tutar), mf_orani: o.adet ? y2((o.mf / o.adet) * 100) : 0 })).sort((a, b) => b.tutar - a.tutar),
-    toplam_tasarruf: y2(sonuc.reduce((t, u) => t + u.olasi_tasarruf, 0))
   };
 }
 
-router.get('/depo-karsilastirma', (req, res) => res.json(depoKarsilastirma(req.user.sube_id, req.query)));
-router.get('/depo-karsilastirma/excel', (req, res) => {
-  const v = depoKarsilastirma(req.user.sube_id, req.query);
-  const satir = [['Ürün', 'Depo', 'Alım', 'Adet', 'MF', 'MF %', 'Ort. birim maliyet', 'En düşük', 'Son maliyet', 'Son alım', 'Toplam tutar', 'En ucuz depo mu?']];
-  for (const u of v.urunler) for (const d of u.depolar) satir.push([u.ad, d.tedarikci, d.alim, d.adet, d.mf, d.mf_orani, d.ort_maliyet, d.en_dusuk, d.son_maliyet, d.son_tarih, d.tutar, u.depo_sayisi > 1 && d.tedarikci === u.en_iyi_depo ? 'Evet' : '']);
-  const ozet = [['Depo', 'Ürün sayısı', 'En ucuz olduğu ürün', 'Toplam alım', 'MF %'], ...v.depolar.map((d) => [d.tedarikci, d.urun, d.en_ucuz, d.tutar, d.mf_orani])];
-  const tasarruf = [['Ürün', 'Depo sayısı', 'En ucuz depo', 'En ucuz maliyet', 'Fiyat farkı %', 'Olası tasarruf'], ...v.urunler.filter((u) => u.depo_sayisi > 1).map((u) => [u.ad, u.depo_sayisi, u.en_iyi_depo, u.en_iyi_maliyet, u.fark_yuzde, u.olasi_tasarruf])];
-  res.set('Content-Disposition', 'attachment; filename="depo-karsilastirma.xlsx"');
-  res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(
-    xlsxYaz([
-      { ad: 'Tasarruf', satirlar: tasarruf, genislikler: [40, 10, 30, 14, 12, 14] },
-      { ad: 'Depolar', satirlar: ozet, genislikler: [30, 12, 18, 16, 8] },
-      { ad: 'Ürün-Depo', satirlar: satir, genislikler: [40, 30, 6, 8, 6, 7, 14, 12, 12, 12, 14, 10] }
-    ])
-  );
-});
+router.get(
+  '/depo-karsilastirma',
+  iptalliAgirIs(
+    'depoKarsilastirma',
+    (req) => ({ subeId: req.user.sube_id, query: req.query }),
+    (_req, res, sonuc) => res.json(sonuc)
+  )
+);
+router.get(
+  '/depo-karsilastirma/excel',
+  iptalliAgirIs(
+    'depoKarsilastirmaExcel',
+    (req) => ({ subeId: req.user.sube_id, query: req.query }),
+    (_req, res, govde) => {
+      res.set('Content-Disposition', 'attachment; filename="depo-karsilastirma.xlsx"');
+      res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(govde);
+    }
+  )
+);
 
 // Donem Excel'i: "Faturalar" ozeti + "Kalemler" (her satir faturasiyla)
 // Donem disa aktarimi: listede gorunen suzgec ve siralamayla ayni faturalar (iki sayfa: faturalar ve kalemler)
