@@ -64,6 +64,15 @@ function pdfRapor(rapor) {
   ekle('Finans', 'Brüt kâr', tl(rapor.ozet.brut_kar));
   ekle('Finans', 'Net kâr', tl(rapor.ozet.net_kar));
   ekle('Finans', 'Satış adedi', rapor.ozet.satis_adedi);
+  const alis = rapor.ozet.kesinlesmis_alis;
+  for (const grup of alis.para_birimleri) {
+    const tutar = grup.toplam === null ? 'Tutar eksik' : grup.toplam.toLocaleString('tr-TR', {
+      style: 'currency', currency: grup.para_birimi, currencyDisplay: 'code'
+    });
+    ekle('Finans', `KDV dahil kesinleşmiş net alış (${grup.para_birimi})`, tutar);
+  }
+  if (alis.kontrol_bekliyor) ekle('Finans', 'Dönem alış hesabı', 'Kontrol bekliyor');
+  ekle('Finans', 'Tedarikçiye yapılan ödemeler', tl(rapor.ozet.tedarikci_odemeleri));
   ekle('Depolar', 'Karşılaştırılan alımlarda olası tasarruf', tl(rapor.olasi_tasarruf));
   ekle('SKT', 'İmha edilen ürün adedi', rapor.skt.adet);
   ekle('SKT', 'SKT nedeniyle kayıtlı imha maliyeti', tl(rapor.skt.kayip));

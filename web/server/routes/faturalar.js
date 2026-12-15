@@ -10,6 +10,7 @@ const { requireRole } = require('../auth');
 const { dosyadanFatura, netBirim } = require('../eFatura');
 const { qrCoz, normalize, sayiCoz, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni } = require('../faturaOku');
 const { satirMaliyeti, kurus, para, adetOlcekle, birim, bolYuvarla } = require('../faturaMaliyet');
+const { alisDonemi } = require('../alisDonem');
 const { metindenFaturaCoz } = require('../faturaMetinCoz');
 const { asistanEtkinMi } = require('../asistan');
 const { turBul } = require('../urunGorsel');
@@ -633,7 +634,11 @@ router.get('/ozet', (req, res) => {
       .prepare(`SELECT COUNT(*) AS c FROM faturalar WHERE ${tarihsiz.where} AND date(olusturma) BETWEEN ? AND ? AND NOT (COALESCE(tarih, date(olusturma)) BETWEEN ? AND ?)`)
       .get(...tarihsiz.p, b, e, b, e).c;
   }
-  res.json({ ...o, liste_siniri: 500, tedarikciler, yapay_zeka: asistanEtkinMi(), aralik_disi: aralikDisi });
+  const secim = listeSorgusu(req.user.sube_id, { ...req.query, bas: '', bit: '' });
+  const kesinlesmis_alis = alisDonemi(req.user.sube_id, {
+    bas, bit, faturaSuzgeci: secim.where === 'sube_id = ?' ? undefined : secim
+  });
+  res.json({ ...o, liste_siniri: 500, tedarikciler, yapay_zeka: asistanEtkinMi(), aralik_disi: aralikDisi, kesinlesmis_alis });
 });
 
 // ---- Tedarikci bazinda aylik toplamlar (fatura tarihine gore; okunamayan faturalar sayilmaz) ----

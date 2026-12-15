@@ -1363,6 +1363,9 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Riskler: Eski tutar ile yeniden hesaplanan tutarın farklı çıkması, ara yuvarlama ve bilinmeyen girdiler.
 
 ### PAKET 02: Onaylı dönem alış hesabı
+- **Uygulandı.** Fatura özeti ve muhasebe özeti `kesinlesmis_alis` alanını döndürüyor. Aylık yönetici raporu aynı dönem hesabını kullanıyor. Onaylı fatura bağlı mal kabule öncelik veriyor. Aynı şubedeki VKN ve fatura numarası eşleşmesi de ikinci sayımı önlüyor. Onaysız belgeler, dışarıda kalan tarihsiz veya para birimi belirsiz kayıtlar ve kontrol durumu ayrıca gösteriliyor.
+- İade net alıştan düşülüyor. Fiyat farkının yönü kayıtlı tutarın işaretinden alınıyor. Para birimi ve KDV oranı toplamları kuruşla hesaplanıyor. Eski mal kabulde bilinen kabul tutarı kullanılıyor, matrah ve KDV ayrımı boş kalıyor. Belge arama filtreleri fatura listesiyle aynı kapsamı kullanıyor. Ödemeler cari özetin ayrı alanında kalıyor. Dönem başı ve sonu cari bakiyeleri Paket 03 kapsamında.
+- `web/tests/alis-donem.test.js` TEST 6 toplamını, bağlı ve VKN/no eşleşmeli mal kabulü, dönem ve şube ayrımını, dövizi, azaltan fiyat farkını ve karma KDV oranlarını kapsıyor.
 - Bölümler: 1, 3, 20, 22, 35, 36 (TEST 6), 38
 - Bağımlı: 01
 - Dosyalar: web/server/alisDonem.js, web/server/routes/faturalar.js, web/server/routes/muhasebe.js, web/server/aylikRapor.js, web/tests/alis-donem.test.js
