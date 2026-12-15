@@ -323,7 +323,7 @@ test('ürün listesi ilk sayfadan son sayfaya kadar sayfalı gider ve ilk sayfa 
   page.on('response', (r) => {
     const url = new URL(r.url());
     if (url.pathname === '/api/ilaclar' || url.pathname === '/api/ilaclar/ara') {
-      katalogIstekleri.push(r.body().then((b) => ({ pathname: url.pathname, search: url.search, bayt: b.length })));
+      katalogIstekleri.push(r.body().then((b) => ({ pathname: url.pathname, offset: url.searchParams.get('offset'), bayt: b.length })));
     }
   });
   await page.goto(eczam.base + '/#ilaclar');
@@ -345,8 +345,11 @@ test('ürün listesi ilk sayfadan son sayfaya kadar sayfalı gider ve ilk sayfa 
   await expect(devam).toBeDisabled();
 
   const olculen = await Promise.all(katalogIstekleri);
-  expect(olculen.length).toBeGreaterThanOrEqual(3);
-  expect(olculen.every((x) => x.pathname === '/api/ilaclar/ara')).toBe(true);
+  expect(olculen.map((x) => [x.pathname, x.offset])).toEqual([
+    ['/api/ilaclar/ara', '0'],
+    ['/api/ilaclar/ara', '100'],
+    ['/api/ilaclar/ara', '200']
+  ]);
   expect(olculen[0].bayt).toBeLessThanOrEqual(100 * 1024);
 
   // UrunSecici de /api/ilaclar/ara ile sayfali calisir
@@ -357,6 +360,9 @@ test('ürün listesi ilk sayfadan son sayfaya kadar sayfalı gider ve ilk sayfa 
   });
   await page.locator('[data-urun-secici] input[type="search"]').first().fill('Deneme Urun 0250');
   const seciciYanit = await seciciIstek;
+  const params = new URL(seciciYanit.url()).searchParams;
+  expect(params.get('offset')).toBe('0');
+  expect(params.has('filtre')).toBe(false);
   expect((await seciciYanit.body()).length).toBeLessThanOrEqual(100 * 1024);
   await expect(page.getByRole('option', { name: /Deneme Urun 0250/ })).toBeVisible();
 });

@@ -17,6 +17,7 @@ const {
 } = require('./hiz-fiksturu');
 const { toCsv, csvParcalari, csvTamponu } = require('../server/export');
 const agirIs = require('../server/agirIs');
+const { baseDb, dbContext } = require('../server/db');
 
 const TEKRAR = Math.max(20, Number.parseInt(process.env.ECZAM_HIZ_TEKRAR, 10) || 20);
 const MUTLAK_ESIK = process.env.ECZAM_HIZ_MUTLAK === '1';
@@ -27,7 +28,6 @@ const BUTCE_UCLARI = [
   { yol: '/api/ilaclar/ara?limit=100&offset=0', mutlakP95Ms: 180, prP95Ms: 400 },
   // Planın mevcut panel p95 ölçümü 736 ms. 180 ms hedefi Paket 02'ye bağlı.
   { yol: '/api/satislar/panel-ozet', mutlakP95Ms: 180, prP95Ms: 1200 },
-  { yol: '/api/ilaclar', mutlakP95Ms: 180, prP95Ms: 400 },
   { yol: '/api/ilaclar?limit=50&sayfa=1', mutlakP95Ms: 180, prP95Ms: 400 },
   { yol: '/api/musteriler?limit=50&sayfa=1', mutlakP95Ms: 180, prP95Ms: 400 },
   { yol: '/api/satislar?limit=50&sayfa=1', mutlakP95Ms: 180, prP95Ms: 400 },
@@ -35,6 +35,34 @@ const BUTCE_UCLARI = [
   { yol: '/api/ilaclar/disa-aktar', mutlakP95Ms: 4000, prP95Ms: 4000, mutlakProbeP95Ms: 100, prProbeP95Ms: 100, enCokBayt: Infinity }
 ];
 const EN_COK_BAYT = 100 * 1024;
+
+async function csvOlc(secenekler) {
+  const ornekler = [];
+  const durumlar = {};
+  // CSV sırasında 15 ms aralıklı yoklamalar ortak okuma kotasını doldurabilir.
+  // Her örnekten önce yalnızca test sunucusunun sayacını sıfırla.
+  for (let i = 0; i < TEKRAR; i++) {
+    const ornek = await ucOlc({ ...secenekler, tekrar: 1, isinma: i === 0 ? 1 : 0 });
+    ornekler.push(ornek);
+    for (const [durum, adet] of Object.entries(ornek.durumlar)) {
+      durumlar[durum] = (durumlar[durum] || 0) + adet;
+    }
+  }
+  const hatalar = ornekler.flatMap((ornek) => ornek.hatalar);
+  const birlestir = (alan) => istatistik(ornekler.map((ornek) => ornek[alan].ortanca), { minTekrar: TEKRAR });
+  return {
+    yol: secenekler.yol,
+    tekrar: TEKRAR,
+    basari: TEKRAR - hatalar.length,
+    hataSayisi: hatalar.length,
+    hatalar,
+    isinmaHatalari: ornekler[0].isinmaHatalari,
+    durumlar,
+    http: birlestir('http'),
+    govdeBayt: birlestir('govdeBayt'),
+    probe: birlestir('probe')
+  };
+}
 
 test('istatistik hesabi ortanca, p95 ve yetersiz tekrar kurallarini korur', () => {
   const cift = Array.from({ length: 20 }, (_, i) => i + 1);
@@ -149,7 +177,8 @@ test('20.000+ urunluk gercek disk fiksturu sayimlari ve ayri istemciyle 20 tekra
 
   for (const hedef of BUTCE_UCLARI) {
     const oncekiAsimSayisi = asilanEsikler.length;
-    const olcum = await ucOlc({
+    const olc = hedef.yol === '/api/ilaclar/disa-aktar' ? csvOlc : ucOlc;
+    const olcum = await olc({
       base: sunucu.base,
       cerez: sunucu.cerez,
       yol: hedef.yol,
@@ -179,7 +208,7 @@ test('20.000+ urunluk gercek disk fiksturu sayimlari ve ayri istemciyle 20 tekra
     const httpSiniri = MUTLAK_ESIK ? hedef.mutlakP95Ms : hedef.prP95Ms * normalizeOlcek;
     const probeSiniri = MUTLAK_ESIK
       ? (hedef.mutlakProbeP95Ms ?? 100)
-      : (hedef.prProbeP95Ms ?? hedef.prP95Ms) * normalizeOlcek;
+      : (hedef.prProbeP95Ms ?? hedef.prP95Ms * normalizeOlcek);
     for (const [ad, ozet, sinir] of [['HTTP', olcum.http, httpSiniri], ['Yoklama', olcum.probe, probeSiniri]]) {
       if (ozet.p95 > sinir) asilanEsikler.push(`${hedef.yol} ${ad} p95 ${ozet.p95.toFixed(1)} ms > ${sinir.toFixed(1)} ms`);
     }
@@ -236,17 +265,15 @@ test('20.000+ urunluk gercek disk fiksturu sayimlari ve ayri istemciyle 20 tekra
     }
   }
 
-  // Parametresiz /api/ilaclar gecis sozlesmesi: ilk 100 satir, <=100 KiB ve gecis basliklari
+  // Eski istemciler geçiş sırasında tam katalog almaya devam eder.
   const varsayilanYanit = await fetch(sunucu.base + '/api/ilaclar', { headers: { Cookie: sunucu.cerez } });
   assert.equal(varsayilanYanit.status, 200);
   assert.equal(varsayilanYanit.headers.get('deprecation'), 'true');
   assert.match(varsayilanYanit.headers.get('link') || '', /\/api\/ilaclar\/ara/);
-  assert.equal(varsayilanYanit.headers.get('x-katalog-gecis'), 'sayfali-varsayilan');
-  assert.equal(varsayilanYanit.headers.get('x-tam-liste-kesildi'), '1');
+  assert.equal(varsayilanYanit.headers.get('x-katalog-gecis'), 'tumu=1');
   assert.equal(Number(varsayilanYanit.headers.get('x-toplam')), fikstur.sayimlar.urun);
-  const varsayilanGovde = await varsayilanYanit.text();
-  assert.ok(Buffer.byteLength(varsayilanGovde) <= EN_COK_BAYT, `Ilk sayfa <=100 KiB olmali: ${Buffer.byteLength(varsayilanGovde)}`);
-  assert.equal(JSON.parse(varsayilanGovde).length, 100);
+  const varsayilanListe = await varsayilanYanit.json();
+  assert.equal(varsayilanListe.length, fikstur.sayimlar.urun);
 
   // Acik ?tumu=1 gecis yolu tum satirlari doner ve gecis basliklarini tasir
   const tumuYanit = await fetch(sunucu.base + '/api/ilaclar?tumu=1', { headers: { Cookie: sunucu.cerez } });
@@ -255,7 +282,7 @@ test('20.000+ urunluk gercek disk fiksturu sayimlari ve ayri istemciyle 20 tekra
   assert.equal(tumuYanit.headers.get('x-katalog-gecis'), 'tumu=1');
   assert.equal(Number(tumuYanit.headers.get('x-toplam')), fikstur.sayimlar.urun);
   const tumuListe = await tumuYanit.json();
-  assert.equal(tumuListe.length, fikstur.sayimlar.urun);
+  assert.deepEqual(tumuListe, varsayilanListe);
 
   const raporYolu = process.env.ECZAM_HIZ_RAPOR_DOSYASI;
   if (raporYolu) {
@@ -281,7 +308,7 @@ test('20.000+ urunluk gercek disk fiksturu sayimlari ve ayri istemciyle 20 tekra
       uclar: sonuclar.map(({ hedef, olcum }) => ({
         yol: hedef.yol,
         mutlakP95Ms: hedef.mutlakP95Ms,
-        enCokBayt: EN_COK_BAYT,
+        enCokBayt: hedef.enCokBayt ?? EN_COK_BAYT,
         basari: olcum.basari,
         hataSayisi: olcum.hataSayisi,
         hatalar: olcum.hatalar,
@@ -313,10 +340,20 @@ test('parca parca CSV uretimi toCsv ile bayt bayt aynidir ve formul kacisini kor
       not: i % 2 === 0 ? 'Satir 1\nSatir 2' : 'İğde Şurup',
       fiyat: -12.5 + i
     }));
-    const parcalar = [...csvParcalari(satirlar, sutunlar, { parcaSatiri: 3 })];
-    assert.ok(parcalar.length >= 1);
+    let okunan = 0;
+    function* kaynak() {
+      for (const satir of satirlar) {
+        okunan++;
+        yield satir;
+      }
+    }
+    const akis = csvParcalari(kaynak(), sutunlar, { parcaSatiri: 3 });
+    const ilk = akis.next();
+    assert.equal(okunan, Math.min(adet, 2), 'İlk parça için kaynak tamamen okunmamalı');
+    assert.deepEqual(Buffer.concat([ilk.value, ...akis]), csvTamponu(satirlar, sutunlar, { parcaSatiri: 3 }));
     const tampon = csvTamponu(satirlar, sutunlar, { parcaSatiri: 3 });
     assert.equal(tampon.toString('utf8'), '\uFEFF' + toCsv(satirlar, sutunlar), `adet=${adet}`);
+    if (adet > 0) assert.ok(tampon.toString('utf8').includes(`"'=SUM(A1),Deneme ""Urun"" 0";"Satir 1\nSatir 2";-12.5`));
   }
 });
 
@@ -354,8 +391,83 @@ test('katalog CSV rol yetkisi, sira ve gecis sozlesmesi kurallarini korur', asyn
     }
   }
 
-  // Iptal sinyali onceden tetiklenmisse agirIs ABORT_ERR doner
+  const ref = await admin.get('/api/ilaclar?tumu=1');
+  assert.equal(ref.headers.get('x-katalog-gecis'), 'tumu=1');
+});
+
+test('katalog geçiş bağlantısı ürün tipini ve yetkili şube seçimini korur', async (t) => {
+  const { base, kapat } = await sunucuBaslat();
+  t.after(kapat);
+  const admin = await girisliIstemci(base, 'admin');
+  const r = await admin.get('/api/ilaclar?tumu=1&sube_id=all&urun_tipi=dermokozmetik');
+  const link = r.headers.get('link').match(/^<([^>]+)>/)[1];
+  const params = new URL(link, base).searchParams;
+  assert.equal(params.get('sube_id'), 'all');
+  assert.equal(params.get('urun_tipi'), 'dermokozmetik');
+  assert.deepEqual((await admin.get('/api/ilaclar?tumu=1&urun_tipi=ilac&urun_tipi=dermokozmetik')).data, []);
+});
+
+test('şubesi olmayan kullanıcı katalogdan şubelerin stok ve parti toplamını alamaz', async (t) => {
+  const { base, kapat } = await sunucuBaslat();
+  t.after(kapat);
+  const eczaci = await girisliIstemci(base, 'eczaci');
+  const subeId = baseDb.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'eczaci'").get().sube_id;
+  const id = baseDb.prepare("INSERT INTO ilaclar (ad) VALUES ('Deneme Urun Sube')").run().lastInsertRowid;
+  t.after(() => {
+    baseDb.prepare("UPDATE kullanicilar SET sube_id = ? WHERE kullanici_adi = 'eczaci'").run(subeId);
+    baseDb.prepare('DELETE FROM ilaclar WHERE id = ?').run(id);
+  });
+  baseDb.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, 987)').run(id, subeId);
+  baseDb.prepare("INSERT INTO ilac_partileri (ilac_id, sube_id, parti_no, skt, giris_miktari, miktar) VALUES (?, ?, 'DENEME', '2035-01-01', 987, 987)").run(id, subeId);
+  baseDb.prepare("UPDATE kullanicilar SET sube_id = NULL WHERE kullanici_adi = 'eczaci'").run();
+  for (const yol of ['/api/ilaclar?tumu=1&sube_id=all', '/api/ilaclar/ara?q=Deneme+Urun+Sube&sube_id=all']) {
+    const r = await eczaci.get(yol);
+    const urun = (r.data.satirlar ?? r.data).find((satir) => satir.id === id);
+    assert.deepEqual([urun.stok, urun.en_yakin_skt, urun.aktif_parti_sayisi], [0, null, 0]);
+  }
+  const csv = await eczaci.get('/api/ilaclar/disa-aktar?sube_id=all');
+  assert.ok(csv.data.split('\n').includes('Deneme Urun Sube;;;;;Hayır;;0;10;0;0;'));
+});
+
+test('katalog CSV eski kayıtlardaki boş reçete alanını Hayır olarak yazar', async () => {
+  const id = baseDb.prepare("INSERT INTO ilaclar (ad, receteli) VALUES ('Deneme Urun Bos Recete', '')").run().lastInsertRowid;
+  try {
+    const csv = await agirIs.calistir('ilacCsv', { subeId: 1 });
+    assert.ok(csv.toString().split('\n').includes('Deneme Urun Bos Recete;;;;;Hayır;;0;10;0;0;'));
+  } finally {
+    baseDb.prepare('DELETE FROM ilaclar WHERE id = ?').run(id);
+  }
+});
+
+test('katalog işçisi önceden, çalışırken ve kuyruktayken iptal edilebilir', async () => {
   const iptal = new AbortController();
   iptal.abort();
   await assert.rejects(() => agirIs.calistir('ilacCsv', { subeId: 1 }, { signal: iptal.signal }), { code: 'ABORT_ERR' });
+  const fikstur = await diskFiksturuOlustur({
+    urun: 100, musteri: 20, satis: 20, satisKalemi: 60, fatura: 4, faturaKalemi: 40, tedarikci: 4
+  });
+  const baglanti = new DatabaseSync(fikstur.dbYolu, { readOnly: true });
+  const baslat = (signal) => dbContext.run(baglanti, () => agirIs.calistir('ilacCsv', { subeId: 1 }, { signal }));
+  const calisan = new AbortController();
+  const siradaki = new AbortController();
+  try {
+    const birinci = baslat(calisan.signal);
+    const ikinci = baslat();
+    const ucuncu = baslat(siradaki.signal);
+    const denetim = Promise.allSettled([
+      assert.rejects(birinci, { code: 'ABORT_ERR' }),
+      ikinci,
+      assert.rejects(ucuncu, { code: 'ABORT_ERR' })
+    ]);
+    siradaki.abort();
+    calisan.abort();
+    const [calisanSonuc, tamamlanan, kuyrukSonuc] = await denetim;
+    for (const sonuc of [calisanSonuc, tamamlanan, kuyrukSonuc]) {
+      if (sonuc.status === 'rejected') throw sonuc.reason;
+    }
+    assert.ok(Buffer.isBuffer(tamamlanan.value));
+  } finally {
+    baglanti.close();
+    fikstur.temizle();
+  }
 });

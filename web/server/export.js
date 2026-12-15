@@ -131,4 +131,4 @@ function pdfAkisi(title, rows, columns) {
   return doc;
 }
 
-module.exports = { toCsv, csvHucre, csvSatir, csvParcalari, csvTamponu, sendCsv, sendPdf, pdfOlustur, pdfAkisi };
+module.exports = { toCsv, csvParcalari, csvTamponu, sendCsv, sendPdf, pdfOlustur, pdfAkisi };
