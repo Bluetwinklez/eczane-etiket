@@ -10,8 +10,16 @@ permissions:
   contents: write
 
 jobs:
+  hiz-surum-kapisi:
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/web-test.yml
+    permissions:
+      contents: read
+
   build:
     name: Build EczaneEtiket.exe
+    needs: hiz-surum-kapisi
+    if: ${{ !cancelled() && (needs.hiz-surum-kapisi.result == 'success' || github.ref_type != 'tag') }}
     runs-on: windows-latest
 
     steps:

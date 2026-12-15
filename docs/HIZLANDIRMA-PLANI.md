@@ -663,7 +663,6 @@ PR kapısı 20 tekrar, gerçek dosya, sabit fixture ve temel yoklama normalizasy
 Her paket bir PR'dır. Bağımlılık alanı deney altyapısının veya önceki kod değişikliğinin gerekli olduğu durumda doludur.
 
 ### PAKET 01: Dosya verisi ve ölçüm kapısı
-- Durum: **Tamamlandı** (`web/tests/hiz-fiksturu.js`, `web/tests/hiz-butcesi.test.js`, `web/tests/hiz-acilis.test.js`, `.github/workflows/web-test.yml` eklendi; 20.016 ürün, 8.002 müşteri, 60.000 satış, 180.000 satış kalemi, 4.000 fatura, 40.000 fatura kalemi, 34 tedarikçi, 16.000 parti / 42,5 MiB disk fikstürü ve 7 uçta 20/20 ayrı istemci ölçümü doğrulandı)
 - Bağımlı: yok
 - Dosyalar: `web/tests/hiz-fiksturu.js`, `web/tests/hiz-butcesi.test.js`, `web/tests/hiz-acilis.test.js`, `.github/workflows/ ilgili CI işi`
 - Yapılacak: 1. Tek işlemli sentetik disk fikstürü. 2. Ayrı HTTP istemcisi, 20 tekrar ve byte/probe. 3. Kısa PR ve fiziksel sürüm kapısı.

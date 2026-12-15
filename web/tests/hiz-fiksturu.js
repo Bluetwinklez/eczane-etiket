@@ -1,8 +1,8 @@
 const fs = require('node:fs');
-const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { fork } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 
 const VARSAYILAN_SAYIMLAR = Object.freeze({
@@ -96,7 +96,7 @@ function sentetikVeriDoldur(db, secenekler = {}) {
     const tedarikciler = [];
     for (let i = 1; i <= hedef.tedarikci; i++) {
       const ad = `Deneme Depo ${i}`;
-      const id = tedarikciEkle.run(ad, `Deneme Yetkili ${i}`, `0212000${String(i).padStart(4, '0')}`).lastInsertRowid;
+      const id = tedarikciEkle.run(ad, `Deneme Yetkili ${i}`, `0000000${String(i).padStart(4, '0')}`).lastInsertRowid;
       tedarikciler.push({ id, ad });
     }
 
@@ -145,7 +145,7 @@ function sentetikVeriDoldur(db, secenekler = {}) {
       const no = i + 1;
       const id = Number(musteriEkle.run(
         `Deneme Musteri ${no}`,
-        `0500${String(1000000 + no)}`,
+        String(no).padStart(11, '0'),
         `deneme${no}@ornek.invalid`,
         `Deneme Mahalle ${no % 50}`
       ).lastInsertRowid);
@@ -222,7 +222,7 @@ function sentetikVeriDoldur(db, secenekler = {}) {
       const durum = i % 5 === 0 ? 'kontrol' : 'onaylandi';
       const tarih = faturaGunleri[i % faturaGunleri.length];
       const faturaNo = `DNM2026${String(i + 1).padStart(6, '0')}`;
-      const vkn = String(1000000000 + (i % tedarikciler.length));
+      const vkn = String(i % tedarikciler.length).padStart(10, '0');
 
       let kdvHaric = 0;
       for (let k = 0; k < kalemAdet; k++) {
@@ -280,35 +280,67 @@ function bosDiskDbOlustur(onek = 'eczam-hiz-bos-') {
   };
 }
 
-async function serbestPortBul() {
-  const srv = net.createServer();
-  await new Promise((resolve, reject) => {
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', resolve);
-  });
-  const { port } = srv.address();
-  await new Promise((resolve) => srv.close(resolve));
-  return port;
+function testCocuguBaslat(mod, dbYolu, ...argumanlar) {
+  const dizin = path.dirname(dbYolu);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([anahtar]) =>
+    /^(PATH|SYSTEMROOT|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|SYSTEMDRIVE|USERPROFILE)$/i.test(anahtar)
+  ));
+  const cocuk = fork(
+    __filename,
+    [mod, ...argumanlar],
+    {
+      cwd: dizin,
+      execArgv: ['--no-warnings=ExperimentalWarning'],
+      env: {
+        ...env,
+        PORT: '0',
+        ECZAM_HTTPS: '0',
+        ECZANEM_DB_PATH: dbYolu,
+        ECZANEM_YEDEK_DIZINI: path.join(dizin, 'yedekler'),
+        ECZANEM_SAAT_FARKI: '3'
+      },
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc']
+    }
+  );
+  let stderr = '';
+  cocuk.stderr.on('data', (parca) => { stderr = (stderr + parca).slice(-2000); });
+  cocuk.on('error', (hata) => { stderr = hata.message; });
+  const cikis = new Promise((resolve) => cocuk.once('close', (...durum) => resolve(durum)));
+
+  async function mesajBekle(tip, gonderilecek, zamanAsimiMs = 30000) {
+    const iptal = new AbortController();
+    const signal = AbortSignal.any([iptal.signal, AbortSignal.timeout(zamanAsimiMs)]);
+    try {
+      const yanit = once(cocuk, 'message', { signal });
+      const bekle = Promise.race([
+        yanit.then(([msg]) => msg),
+        cikis.then(([kod, sinyal]) => { throw new Error(`Süreç kapandı (${kod ?? sinyal}): ${stderr}`); })
+      ]);
+      if (gonderilecek && cocuk.connected) cocuk.send(gonderilecek, () => {});
+      const mesaj = await bekle;
+      if (mesaj.tip !== tip) throw new Error(`Beklenen IPC mesajı alınamadı: ${tip}`);
+      return mesaj;
+    } catch (hata) {
+      if (signal.aborted) throw new Error(`${tip} mesajı ${zamanAsimiMs} ms içinde alınamadı: ${stderr}`, { cause: hata });
+      throw hata;
+    } finally {
+      iptal.abort();
+    }
+  }
+
+  async function sonlandir() {
+    if (cocuk.exitCode === null && cocuk.signalCode === null) cocuk.kill();
+    await cikis;
+  }
+
+  return { cocuk, cikis, mesajBekle, sonlandir, stderrOku: () => stderr };
 }
 
 async function diskFiksturuOlustur(secenekler = {}) {
   const { dizin, dbYolu, temizle } = bosDiskDbOlustur('eczam-hiz-db-');
-  const cocuk = fork(
-    __filename,
-    ['--olustur', dbYolu, JSON.stringify(secenekler)],
-    {
-      execArgv: ['--no-warnings=ExperimentalWarning'],
-      env: { ...process.env, ECZANEM_DB_PATH: dbYolu, ECZANEM_SAAT_FARKI: '3' }
-    }
-  );
-  const cikis = once(cocuk, 'exit');
+  const { cikis, mesajBekle, sonlandir } = testCocuguBaslat('--olustur', dbYolu, JSON.stringify(secenekler));
   try {
-    const sonuc = await Promise.race([
-      once(cocuk, 'message').then(([msg]) => msg),
-      cikis.then(([kod, sinyal]) => {
-        throw new Error(`Fikstur olusturucu kapandi (${kod ?? sinyal})`);
-      })
-    ]);
+    const sonuc = await mesajBekle('olusturuldu', null, 90000);
     const [kod] = await cikis;
     if (kod !== 0) throw new Error(`Fikstur olusturucu hata kodu dondu: ${kod}`);
     const dosyaBayt = fs.statSync(dbYolu).size;
@@ -321,67 +353,45 @@ async function diskFiksturuOlustur(secenekler = {}) {
       temizle
     };
   } catch (err) {
-    cocuk.kill();
-    await cikis.catch(() => {});
+    await sonlandir();
     temizle();
     throw err;
   }
 }
 
-async function ayriSunucuBaslat({ dbYolu, ekEnv = {} }) {
-  const cocuk = fork(
-    __filename,
-    ['--sunucu', dbYolu],
-    {
-      execArgv: ['--no-warnings=ExperimentalWarning'],
-      env: {
-        ...process.env,
-        ECZANEM_DB_PATH: dbYolu,
-        ECZAM_HTTPS: '0',
-        ECZANEM_SAAT_FARKI: '3',
-        ...ekEnv
-      }
-    }
-  );
-  const cikis = once(cocuk, 'exit');
-  const hazir = await Promise.race([
-    once(cocuk, 'message').then(([msg]) => msg),
-    cikis.then(([kod, sinyal]) => {
-      throw new Error(`Olcum sunucusu kapandi (${kod ?? sinyal})`);
-    })
-  ]);
-  if (hazir.tip !== 'hazir') {
-    cocuk.kill();
-    await cikis.catch(() => {});
-    throw new Error(`Beklenmeyen sunucu yaniti: ${JSON.stringify(hazir)}`);
+async function ayriSunucuBaslat({ dbYolu }) {
+  const { cocuk, cikis, mesajBekle, sonlandir } = testCocuguBaslat('--sunucu', dbYolu);
+  let hazir;
+  try {
+    hazir = await mesajBekle('hazir');
+  } catch (hata) {
+    await sonlandir();
+    throw hata;
   }
 
   async function kotaSifirla() {
-    if (!cocuk.connected) return;
-    const yanit = new Promise((resolve) => {
-      const dinle = (msg) => {
-        if (msg && msg.tip === 'kota-sifirlandi') {
-          cocuk.off('message', dinle);
-          resolve();
-        }
-      };
-      cocuk.on('message', dinle);
-    });
-    cocuk.send({ tip: 'kota-sifirla' });
-    await yanit;
+    await mesajBekle('kota-sifirlandi', { tip: 'kota-sifirla' }, 5000);
+  }
+
+  async function sorguPlaniniAl(yol) {
+    const { plan, hata } = await mesajBekle('sorgu-plani', { tip: 'sorgu-plani', yol }, 20000);
+    return { plan, hata };
   }
 
   async function kapat() {
     if (cocuk.exitCode !== null || cocuk.signalCode !== null) return;
     if (cocuk.connected) {
-      cocuk.send({ tip: 'kapat' });
+      cocuk.send({ tip: 'kapat' }, () => {});
     }
     const zamanAsimi = setTimeout(() => {
       if (cocuk.exitCode === null) cocuk.kill();
     }, 4000);
     zamanAsimi.unref();
-    await cikis;
-    clearTimeout(zamanAsimi);
+    try {
+      await cikis;
+    } finally {
+      clearTimeout(zamanAsimi);
+    }
   }
 
   return {
@@ -390,6 +400,7 @@ async function ayriSunucuBaslat({ dbYolu, ekEnv = {} }) {
     pid: hazir.pid,
     surum: hazir.surum,
     kotaSifirla,
+    sorguPlaniniAl,
     kapat
   };
 }
@@ -398,6 +409,7 @@ async function tekHttpIstegi(base, yol, cerez, zamanAsimiMs) {
   const baslangic = performance.now();
   const res = await fetch(base + yol, {
     headers: cerez ? { Cookie: cerez } : undefined,
+    redirect: 'manual',
     signal: AbortSignal.timeout(zamanAsimiMs)
   });
   const buf = await res.arrayBuffer();
@@ -420,8 +432,14 @@ async function ucOlc({
   kotaSifirla
 }) {
   if (kotaSifirla) await kotaSifirla();
+  const isinmaHatalari = [];
   for (let i = 0; i < isinma; i++) {
-    await tekHttpIstegi(base, yol, cerez, zamanAsimiMs);
+    try {
+      const sonuc = await tekHttpIstegi(base, yol, cerez, zamanAsimiMs);
+      if (sonuc.status !== 200) isinmaHatalari.push(`HTTP ${sonuc.status}`);
+    } catch (hata) {
+      isinmaHatalari.push(hata.message);
+    }
   }
 
   const sureler = [];
@@ -432,11 +450,13 @@ async function ucOlc({
 
   for (let i = 0; i < tekrar; i++) {
     if (kotaSifirla && i % 5 === 0) await kotaSifirla();
-    const turProbelari = [];
+    const basariliProbelar = [];
+    let bekleyenProbe;
     const probeGonder = () => {
-      turProbelari.push(
-        tekHttpIstegi(base, probeYolu, cerez, zamanAsimiMs).catch((err) => ({ hata: err.message }))
-      );
+      if (bekleyenProbe) return;
+      bekleyenProbe = tekHttpIstegi(base, probeYolu, cerez, zamanAsimiMs)
+        .then((probe) => { if (probe.status === 200) basariliProbelar.push(probe.sureMs); }, () => {})
+        .finally(() => { bekleyenProbe = undefined; });
     };
 
     const anaIstek = tekHttpIstegi(base, yol, cerez, zamanAsimiMs).catch((err) => ({ hata: err.message }));
@@ -449,10 +469,7 @@ async function ucOlc({
       clearInterval(zamanlayici);
     }
 
-    const probeSonuclari = await Promise.all(turProbelari);
-    const basariliProbelar = probeSonuclari
-      .filter((p) => !p.hata && p.status === 200)
-      .map((p) => p.sureMs);
+    await bekleyenProbe;
 
     if (sonuc.hata) {
       hatalar.push(sonuc.hata);
@@ -476,6 +493,7 @@ async function ucOlc({
     tekrar,
     basari: sureler.length,
     hataSayisi: hatalar.length,
+    isinmaHatalari,
     durumlar,
     hatalar,
     http: istatistik(sureler, { minTekrar: tekrar }),
@@ -485,13 +503,29 @@ async function ucOlc({
 }
 
 async function cocukOlusturCalistir() {
-  const secenekler = process.argv[4] ? JSON.parse(process.argv[4]) : {};
+  const secenekler = JSON.parse(process.argv[3]);
   const { db, baseDb } = require('../server/db');
   const sonuc = sentetikVeriDoldur(db, secenekler);
   baseDb.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
   baseDb.close();
-  process.send(sonuc);
-  process.exit(0);
+  process.send({ tip: 'olusturuldu', ...sonuc }, () => process.disconnect());
+}
+
+function cocukAcilisCalistir() {
+  // Gerçek giriş noktası çalışır. Test, kurulum ayarlarını ve ağ arayüzlerini devralmaz.
+  require('../server/ortamDosyasi').yukle = () => [];
+  const app = require('../server/app');
+  const dinle = app.listen.bind(app);
+  app.listen = (_port, geriCagir) => {
+    const server = dinle(0, '127.0.0.1', (hata) => {
+      if (hata) throw hata;
+      geriCagir();
+      process.send({ tip: 'dinliyor', adres: server.address() });
+    });
+    return server;
+  };
+  require('../server/index');
+  process.once('disconnect', () => process.emit('SIGTERM'));
 }
 
 async function cocukSunucuCalistir() {
@@ -520,7 +554,7 @@ async function cocukSunucuCalistir() {
     const degisRes = await fetch(`${base}/api/auth/sifre-degistir`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cerez },
-      body: JSON.stringify({ mevcut_sifre: 'admin123', yeni_sifre: 'adminYeni2026' })
+      body: JSON.stringify({ mevcut_sifre: 'admin123', yeni_sifre: randomUUID() })
     });
     if (degisRes.status !== 200) {
       throw new Error(`Admin sifre degisimi basarisiz: ${degisRes.status}`);
@@ -547,6 +581,33 @@ async function cocukSunucuCalistir() {
     });
   }
 
+  async function sorguPlaniniCikar(yol) {
+    const plan = new Set();
+    const { prepare } = baseDb;
+    baseDb.prepare = function (sql) {
+      const ifade = prepare.call(this, sql);
+      if (/^\s*(SELECT|WITH)\b/i.test(sql)) {
+        try {
+          for (const { detail } of prepare.call(this, `EXPLAIN QUERY PLAN ${sql}`).all()) plan.add(detail);
+        } catch {
+          // Tanı sorgusu asıl isteğin çalışmasını etkilemesin.
+        }
+      }
+      return ifade;
+    };
+    let hata;
+    try {
+      app.locals.apiSinirlayici.sifirla();
+      const sonuc = await tekHttpIstegi(base, yol, cerez, 15000);
+      if (sonuc.status !== 200) hata = `HTTP ${sonuc.status}`;
+    } catch (err) {
+      hata = err.message;
+    } finally {
+      delete baseDb.prepare;
+    }
+    process.send({ tip: 'sorgu-plani', plan: [...plan], hata });
+  }
+
   process.on('message', (msg) => {
     if (!msg) return;
     if (msg.tip === 'kota-sifirla') {
@@ -554,6 +615,8 @@ async function cocukSunucuCalistir() {
       process.send({ tip: 'kota-sifirlandi' });
     } else if (msg.tip === 'kapat') {
       temizKapat();
+    } else if (msg.tip === 'sorgu-plani') {
+      void sorguPlaniniCikar(msg.yol);
     }
   });
   process.once('disconnect', temizKapat);
@@ -578,6 +641,8 @@ if (require.main === module) {
       console.error(err);
       process.exit(1);
     });
+  } else if (process.argv[2] === '--acilis') {
+    cocukAcilisCalistir();
   }
 }
 
@@ -587,7 +652,7 @@ module.exports = {
   sayimlariOku,
   sentetikVeriDoldur,
   bosDiskDbOlustur,
-  serbestPortBul,
+  testCocuguBaslat,
   diskFiksturuOlustur,
   ayriSunucuBaslat,
   ucOlc

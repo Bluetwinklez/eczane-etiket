@@ -2,19 +2,16 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
-const { once } = require('node:events');
 
 const {
   istatistik,
   bosDiskDbOlustur,
-  serbestPortBul,
+  testCocuguBaslat,
   diskFiksturuOlustur
 } = require('./hiz-fiksturu');
 
-const INDEX_YOLU = path.resolve(__dirname, '..', 'server', 'index.js');
-const TEKRAR = Math.max(1, Number(process.env.ECZAM_ACILIS_TEKRAR) || 2);
 const MUTLAK_ESIK = process.env.ECZAM_HIZ_MUTLAK === '1';
+const TEKRAR = Math.max(MUTLAK_ESIK ? 20 : 2, Number.parseInt(process.env.ECZAM_ACILIS_TEKRAR, 10) || 2);
 
 function surecYasiyorMu(pid) {
   if (!pid) return false;
@@ -26,60 +23,30 @@ function surecYasiyorMu(pid) {
   }
 }
 
+function acilisOzetiniYaz(t, ad, ozet) {
+  const sure = ozet.olculmedi
+    ? 'ortanca ve p95 için en az 20 tekrar gerekir'
+    : `ortanca ${ozet.ortanca.toFixed(1)} ms / p95 ${ozet.p95.toFixed(1)} ms`;
+  t.diagnostic(`${ad} DB açılış (n=${ozet.n}) | ${sure}`);
+}
+
 async function sunucuAcVeTemizle({ dbKaynakYolu = null, zamanAsimiMs = 30000 } = {}) {
   const { dizin, dbYolu, temizle } = bosDiskDbOlustur('eczam-acilis-');
-  const port = await serbestPortBul();
-  if (dbKaynakYolu) {
-    fs.copyFileSync(dbKaynakYolu, dbYolu);
-  }
-
-  const baslangic = performance.now();
-  const cocuk = spawn(
-    process.execPath,
-    ['--no-warnings=ExperimentalWarning', INDEX_YOLU],
-    {
-      cwd: dizin,
-      env: {
-        ...process.env,
-        PORT: String(port),
-        ECZAM_HTTPS: '0',
-        ECZANEM_DB_PATH: dbYolu,
-        ECZANEM_SAAT_FARKI: '3'
-      },
-      stdio: ['ignore', 'pipe', 'pipe']
-    }
-  );
-  const pid = cocuk.pid;
-  let stderrMetin = '';
-  cocuk.stderr.on('data', (parca) => {
-    stderrMetin += parca.toString();
-  });
-
-  const cikis = once(cocuk, 'exit');
-  let acilisMs = null;
-  let healthGovde = null;
-
+  let surec;
   try {
-    while (performance.now() - baslangic < zamanAsimiMs) {
-      if (cocuk.exitCode !== null || cocuk.signalCode !== null) {
-        throw new Error(`Sunucu hazir olmadan kapandi (kod=${cocuk.exitCode}, sinyal=${cocuk.signalCode}): ${stderrMetin.slice(0, 400)}`);
-      }
-      try {
-        const res = await fetch(`http://127.0.0.1:${port}/api/health`, {
-          signal: AbortSignal.timeout(500)
-        });
-        if (res.status === 200) {
-          healthGovde = await res.json();
-          acilisMs = performance.now() - baslangic;
-          break;
-        }
-      } catch {
-        // Sunucu henuz portu dinlemiyor; tekrar dene
-      }
-      await new Promise((r) => setTimeout(r, 25));
-    }
-
-    assert.notEqual(acilisMs, null, `Sunucu ${zamanAsimiMs} ms icinde /api/health 200 donmedi. stderr=${stderrMetin.slice(0, 400)}`);
+    if (dbKaynakYolu) fs.copyFileSync(dbKaynakYolu, dbYolu);
+    const baslangic = performance.now();
+    surec = testCocuguBaslat('--acilis', dbYolu);
+    const { cocuk, cikis, mesajBekle, stderrOku } = surec;
+    const { adres } = await mesajBekle('dinliyor', null, zamanAsimiMs);
+    assert.equal(adres.address, '127.0.0.1', 'Açılış sunucusu yalnızca döngü adresini dinlemeli');
+    const res = await fetch(`http://127.0.0.1:${adres.port}/api/health`, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(zamanAsimiMs)
+    });
+    assert.equal(res.status, 200, '/api/health 200 dönmeli');
+    const healthGovde = await res.json();
+    const acilisMs = performance.now() - baslangic;
     assert.equal(healthGovde?.ok, true, '/api/health ok: true donmeli');
     assert.equal(healthGovde?.uygulama, 'eczam', '/api/health uygulama: eczam donmeli');
 
@@ -93,32 +60,33 @@ async function sunucuAcVeTemizle({ dbKaynakYolu = null, zamanAsimiMs = 30000 } =
       if (cocuk.exitCode === null) cocuk.kill();
     }, 6000);
     zorla.unref();
-    const [cikisKodu] = await cikis;
-    clearTimeout(zorla);
+    try {
+      const [cikisKodu] = await cikis;
+      assert.equal(cikisKodu, 0, `Sunucu temiz kapanmalıydı (çıkış=${cikisKodu}): ${stderrOku()}`);
+    } finally {
+      clearTimeout(zorla);
+    }
     const kapanisMs = performance.now() - kapatmaBaslangic;
 
-    assert.equal(cikisKodu, 0, `Sunucu temiz kapanmaliydi (cikis=${cikisKodu}): ${stderrMetin.slice(0, 400)}`);
-    assert.equal(surecYasiyorMu(pid), false, `Sunucu sureci (pid=${pid}) kapanis sonrasi hala yasiyor`);
+    assert.equal(fs.readFileSync(path.join(bayrakDizin, 'durdur.bayrak'), 'utf8'), 'kapandi');
+    assert.equal(surecYasiyorMu(cocuk.pid), false, `Sunucu süreci (pid=${cocuk.pid}) kapanış sonrası hâlâ yaşıyor`);
 
     return { acilisMs, kapanisMs, healthGovde };
   } finally {
-    if (cocuk.exitCode === null && cocuk.signalCode === null) {
-      cocuk.kill();
-      await cikis.catch(() => {});
-    }
+    await surec?.sonlandir();
     temizle();
     assert.equal(fs.existsSync(dizin), false, 'Acilis testinin gecici dizini temizlenmeli');
   }
 }
 
-test('bos ve buyuk dosya veritabani ile sunucu acilisi 200 hazirlik noktasi ve surec temizligini dogrular', { timeout: 300000 }, async (t) => {
+test('bos ve buyuk dosya veritabani ile sunucu acilisi 200 hazirlik noktasi ve surec temizligini dogrular', { timeout: 600000 }, async (t) => {
   const bosSureler = [];
   for (let i = 0; i < TEKRAR; i++) {
     const { acilisMs } = await sunucuAcVeTemizle();
     bosSureler.push(acilisMs);
   }
-  const bosOzet = istatistik(bosSureler, { minTekrar: TEKRAR });
-  t.diagnostic(`Bos DB acilis (n=${bosOzet.n}): ortanca ${bosOzet.ortanca.toFixed(1)} ms / p95 ${bosOzet.p95.toFixed(1)} ms`);
+  const bosOzet = istatistik(bosSureler);
+  acilisOzetiniYaz(t, 'Boş', bosOzet);
 
   const fikstur = await diskFiksturuOlustur();
   const buyukSureler = [];
@@ -131,16 +99,11 @@ test('bos ve buyuk dosya veritabani ile sunucu acilisi 200 hazirlik noktasi ve s
     fikstur.temizle();
     assert.equal(fs.existsSync(fikstur.dizin), false, 'Buyuk acilis fikstur dizini temizlenmeli');
   }
-  const buyukOzet = istatistik(buyukSureler, { minTekrar: TEKRAR });
-  t.diagnostic(`Buyuk DB acilis (n=${buyukOzet.n}): ortanca ${buyukOzet.ortanca.toFixed(1)} ms / p95 ${buyukOzet.p95.toFixed(1)} ms`);
+  const buyukOzet = istatistik(buyukSureler);
+  acilisOzetiniYaz(t, 'Büyük', buyukOzet);
 
   assert.equal(bosOzet.n, TEKRAR);
   assert.equal(buyukOzet.n, TEKRAR);
-
-  if (MUTLAK_ESIK && TEKRAR >= 20) {
-    assert.ok(bosOzet.p95 <= 1500, `Bos DB acilis p95 asildi: ${bosOzet.p95.toFixed(1)} ms > 1500 ms`);
-    assert.ok(buyukOzet.p95 <= 2500, `Buyuk DB acilis p95 asildi: ${buyukOzet.p95.toFixed(1)} ms > 2500 ms`);
-  }
 
   const raporYolu = process.env.ECZAM_ACILIS_RAPOR_DOSYASI;
   if (raporYolu) {
@@ -152,5 +115,15 @@ test('bos ve buyuk dosya veritabani ile sunucu acilisi 200 hazirlik noktasi ve s
       bos: bosOzet,
       buyuk: buyukOzet
     }, null, 2));
+  }
+
+  if (MUTLAK_ESIK) {
+    const asilanEsikler = [[bosOzet, 1500, 'Boş'], [buyukOzet, 2500, 'Büyük']]
+      .filter(([ozet, esik]) => ozet.p95 > esik)
+      .map(([ozet, esik, ad]) => `${ad} DB açılış p95 ${ozet.p95.toFixed(1)} ms > ${esik} ms`);
+    assert.deepEqual(asilanEsikler, []);
+  } else if (TEKRAR < 20) {
+    assert.equal(bosOzet.olculmedi, true);
+    assert.equal(buyukOzet.olculmedi, true);
   }
 });

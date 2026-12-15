@@ -2,26 +2,33 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { createServer } = require('node:http');
+const { once } = require('node:events');
+const { DatabaseSync } = require('node:sqlite');
+const { setTimeout: bekle } = require('node:timers/promises');
 
 const {
   istatistik,
+  sayimlariOku,
   diskFiksturuOlustur,
   ayriSunucuBaslat,
   ucOlc
 } = require('./hiz-fiksturu');
 
-const TEKRAR = Math.max(20, Number(process.env.ECZAM_HIZ_TEKRAR) || 20);
+const TEKRAR = Math.max(20, Number.parseInt(process.env.ECZAM_HIZ_TEKRAR, 10) || 20);
 const MUTLAK_ESIK = process.env.ECZAM_HIZ_MUTLAK === '1';
 
 const BUTCE_UCLARI = [
-  { yol: '/api/auth/me', mutlakP95Ms: 35, prCarpani: 30, enCokBayt: 100 * 1024 },
-  { yol: '/api/ilaclar/ara?q=Deneme&limit=30', mutlakP95Ms: 120, prCarpani: 20, enCokBayt: 100 * 1024 },
-  { yol: '/api/satislar/panel-ozet', mutlakP95Ms: 180, prCarpani: 25, enCokBayt: 100 * 1024 },
-  { yol: '/api/ilaclar?limit=50&sayfa=1', mutlakP95Ms: 180, prCarpani: 20, enCokBayt: 100 * 1024 },
-  { yol: '/api/musteriler?limit=50&sayfa=1', mutlakP95Ms: 180, prCarpani: 20, enCokBayt: 100 * 1024 },
-  { yol: '/api/satislar?limit=50&sayfa=1', mutlakP95Ms: 180, prCarpani: 20, enCokBayt: 100 * 1024 },
-  { yol: '/api/faturalar?limit=50&sayfa=1', mutlakP95Ms: 180, prCarpani: 20, enCokBayt: 100 * 1024 }
+  { yol: '/api/auth/me', mutlakP95Ms: 35, prP95Ms: 250 },
+  { yol: '/api/ilaclar/ara?q=Deneme&limit=30', mutlakP95Ms: 120, prP95Ms: 400 },
+  // Planın mevcut panel p95 ölçümü 736 ms. 180 ms hedefi Paket 02'ye bağlı.
+  { yol: '/api/satislar/panel-ozet', mutlakP95Ms: 180, prP95Ms: 1200 },
+  { yol: '/api/ilaclar?limit=50&sayfa=1', mutlakP95Ms: 180, prP95Ms: 400 },
+  { yol: '/api/musteriler?limit=50&sayfa=1', mutlakP95Ms: 180, prP95Ms: 400 },
+  { yol: '/api/satislar?limit=50&sayfa=1', mutlakP95Ms: 180, prP95Ms: 400 },
+  { yol: '/api/faturalar?limit=50&sayfa=1', mutlakP95Ms: 180, prP95Ms: 450 }
 ];
+const EN_COK_BAYT = 100 * 1024;
 
 test('istatistik hesabi ortanca, p95 ve yetersiz tekrar kurallarini korur', () => {
   const cift = Array.from({ length: 20 }, (_, i) => i + 1);
@@ -48,17 +55,68 @@ test('istatistik hesabi ortanca, p95 ve yetersiz tekrar kurallarini korur', () =
   assert.equal(bos.n, 0);
 });
 
-test('20.000+ urunluk gercek disk fiksturu sayimlari ve ayri istemciyle 20 tekrarli hiz butcesi', { timeout: 120000 }, async (t) => {
+test('HTTP ölçümü yönlendirmeyi başarı saymaz', async (t) => {
+  const sunucu = createServer((req, res) => {
+    if (req.url === '/yonlendir') res.writeHead(302, { Location: '/sonuc' }).end();
+    else res.end('deneme');
+  }).listen(0, '127.0.0.1');
+  t.after(() => {
+    sunucu.closeAllConnections();
+    return new Promise((resolve) => sunucu.close(resolve));
+  });
+  await once(sunucu, 'listening');
+  const base = `http://127.0.0.1:${sunucu.address().port}`;
+  const olcum = await ucOlc({ base, yol: '/yonlendir', probeYolu: '/sonuc', tekrar: 2, isinma: 0 });
+  assert.deepEqual(olcum.durumlar, { 302: 2 });
+  assert.equal(olcum.basari, 0);
+  assert.equal(olcum.http.olculmedi, true);
+  assert.equal(olcum.govdeBayt.n, 0);
+});
+
+test('Yavaş HTTP uçlarında aynı anda yalnız bir kasa yoklaması bekler', async (t) => {
+  let etkinYoklama = 0;
+  let enCokEtkinYoklama = 0;
+  const sunucu = createServer(async (req, res) => {
+    const probe = req.url === '/probe';
+    if (probe) enCokEtkinYoklama = Math.max(enCokEtkinYoklama, ++etkinYoklama);
+    await bekle(probe ? 25 : 70);
+    if (probe) etkinYoklama--;
+    res.end('deneme');
+  }).listen(0, '127.0.0.1');
+  t.after(() => {
+    sunucu.closeAllConnections();
+    return new Promise((resolve) => sunucu.close(resolve));
+  });
+  await once(sunucu, 'listening');
+  const base = `http://127.0.0.1:${sunucu.address().port}`;
+  const olcum = await ucOlc({ base, yol: '/sonuc', probeYolu: '/probe', tekrar: 2, isinma: 0, probeAraligiMs: 2 });
+  assert.equal(olcum.probe.n, 2);
+  assert.equal(olcum.govdeBayt.p95, 6);
+  assert.equal(enCokEtkinYoklama, 1);
+});
+
+test('20.000+ urunluk gercek disk fiksturu sayimlari ve ayri istemciyle 20 tekrarli hiz butcesi', { timeout: 240000 }, async (t) => {
   const fikstur = await diskFiksturuOlustur();
   let sunucu = null;
   t.after(async () => {
-    if (sunucu) await sunucu.kapat();
-    fikstur.temizle();
+    try {
+      if (sunucu) await sunucu.kapat();
+    } finally {
+      fikstur.temizle();
+    }
     assert.equal(fs.existsSync(fikstur.dizin), false, 'Gecici fikstur dizini temizlenmeli');
   });
 
   // Gercek dosya ve sayim denetimi
   assert.equal(fs.existsSync(fikstur.dbYolu), true, 'Gercek SQLite dosyasi diskte olusmali');
+  const diskDb = new DatabaseSync(fikstur.dbYolu, { readOnly: true });
+  try {
+    assert.deepEqual({ ...sayimlariOku(diskDb) }, fikstur.sayimlar);
+    assert.equal(diskDb.prepare("SELECT COUNT(*) AS n FROM ilaclar WHERE ad GLOB 'Deneme Urun *'").get().n, 20000);
+    assert.equal(diskDb.prepare('SELECT COUNT(*) AS n FROM satis_kalemleri').get().n, 180000);
+  } finally {
+    diskDb.close();
+  }
   assert.ok(fikstur.dosyaBayt > 10 * 1024 * 1024, `Dosya boyutu beklenenden kucuk: ${fikstur.dosyaBayt} bayt`);
   assert.ok(fikstur.sayimlar.urun >= 20000, `Urun sayisi yetersiz: ${fikstur.sayimlar.urun}`);
   assert.ok(fikstur.sayimlar.musteri >= 8000, `Musteri sayisi yetersiz: ${fikstur.sayimlar.musteri}`);
@@ -80,9 +138,11 @@ test('20.000+ urunluk gercek disk fiksturu sayimlari ve ayri istemciyle 20 tekra
   assert.notEqual(sunucu.pid, process.pid, 'HTTP istemcisi sunucudan ayri surecte olmali');
 
   const sonuclar = [];
+  const asilanEsikler = [];
   let temelYoklamaMs = 5;
 
   for (const hedef of BUTCE_UCLARI) {
+    const oncekiAsimSayisi = asilanEsikler.length;
     const olcum = await ucOlc({
       base: sunucu.base,
       cerez: sunucu.cerez,
@@ -99,51 +159,40 @@ test('20.000+ urunluk gercek disk fiksturu sayimlari ve ayri istemciyle 20 tekra
 
     const ozetSatir =
       `${hedef.yol} | n=${olcum.basari}/${olcum.tekrar} hata=${olcum.hataSayisi} | ` +
-      `HTTP ${olcum.http.ortanca?.toFixed(1)} / ${olcum.http.p95?.toFixed(1)} ms | ` +
-      `govde ${(olcum.govdeBayt.p95 / 1024).toFixed(1)} KiB | ` +
-      `probe ${olcum.probe.ortanca?.toFixed(1)} / ${olcum.probe.p95?.toFixed(1)} ms | v${sunucu.surum}`;
+      `HTTP ${sureOzeti(olcum.http)} | ` +
+      `gövde ${olcum.govdeBayt.olculmedi ? 'ölçülmedi' : `${(olcum.govdeBayt.p95 / 1024).toFixed(1)} KiB`} | ` +
+      `yoklama ${sureOzeti(olcum.probe)} | v${sunucu.surum}`;
     t.diagnostic(ozetSatir);
 
-    assert.equal(
-      olcum.basari,
-      TEKRAR,
-      `${hedef.yol} icin 20 basarili tekrar bekleniyordu (basari=${olcum.basari}, hata=${olcum.hataSayisi}, hatalar=${JSON.stringify(olcum.hatalar)}, v${sunucu.surum})`
-    );
-    assert.equal(olcum.hataSayisi, 0, `${hedef.yol} hata verdi: ${JSON.stringify(olcum.hatalar)}`);
-    assert.equal(olcum.http.olculmedi, false, `${hedef.yol} HTTP suresi olculmedi`);
-    assert.equal(olcum.probe.olculmedi, false, `${hedef.yol} eszamanli yoklama olculmedi`);
-    assert.ok(
-      olcum.govdeBayt.p95 <= hedef.enCokBayt,
-      `${hedef.yol} govde p95 ${(olcum.govdeBayt.p95 / 1024).toFixed(1)} KiB > ${(hedef.enCokBayt / 1024).toFixed(0)} KiB (v${sunucu.surum})`
-    );
+    if (olcum.basari !== TEKRAR) asilanEsikler.push(`${hedef.yol} ${olcum.basari}/${TEKRAR} başarı: ${JSON.stringify(olcum.hatalar)}`);
+    if (olcum.probe.olculmedi) asilanEsikler.push(`${hedef.yol} yoklama ${olcum.probe.n}/${TEKRAR} ölçüm`);
+    if (olcum.govdeBayt.p95 > EN_COK_BAYT) asilanEsikler.push(`${hedef.yol} gövde p95 ${olcum.govdeBayt.p95} > ${EN_COK_BAYT} bayt`);
 
-    if (MUTLAK_ESIK) {
-      assert.ok(
-        olcum.http.p95 <= hedef.mutlakP95Ms,
-        `${hedef.yol} mutlak p95 asildi: ${olcum.http.p95.toFixed(1)} ms > ${hedef.mutlakP95Ms} ms (${ozetSatir})`
-      );
-      assert.ok(
-        olcum.probe.p95 <= 100,
-        `${hedef.yol} eszamanli probe p95 asildi: ${olcum.probe.p95.toFixed(1)} ms > 100 ms (${ozetSatir})`
-      );
-    } else {
-      const normalizeOlcek = Math.max(1, temelYoklamaMs / 5);
-      const prSiniriMs = Math.max(hedef.mutlakP95Ms * hedef.prCarpani, hedef.mutlakP95Ms * normalizeOlcek * 6);
-      assert.ok(
-        olcum.http.p95 <= prSiniriMs,
-        `${hedef.yol} PR guvenlik siniri asildi: ${olcum.http.p95.toFixed(1)} ms > ${prSiniriMs.toFixed(0)} ms (${ozetSatir})`
-      );
+    const normalizeOlcek = Math.min(3, Math.max(1, temelYoklamaMs / 5));
+    const httpSiniri = MUTLAK_ESIK ? hedef.mutlakP95Ms : hedef.prP95Ms * normalizeOlcek;
+    const probeSiniri = MUTLAK_ESIK ? 100 : hedef.prP95Ms * normalizeOlcek;
+    for (const [ad, ozet, sinir] of [['HTTP', olcum.http, httpSiniri], ['Yoklama', olcum.probe, probeSiniri]]) {
+      if (ozet.p95 > sinir) asilanEsikler.push(`${hedef.yol} ${ad} p95 ${ozet.p95.toFixed(1)} ms > ${sinir.toFixed(1)} ms`);
     }
+    olcum.basarisiz = asilanEsikler.length > oncekiAsimSayisi;
   }
 
   const raporYolu = process.env.ECZAM_HIZ_RAPOR_DOSYASI;
   if (raporYolu) {
+    for (const { hedef, olcum } of sonuclar.filter(({ olcum }) => olcum.basarisiz)) {
+      try {
+        olcum.sorguPlani = await sunucu.sorguPlaniniAl(hedef.yol);
+      } catch (hata) {
+        olcum.sorguPlani = { hata: hata.message };
+      }
+    }
     fs.mkdirSync(path.dirname(raporYolu), { recursive: true });
     fs.writeFileSync(raporYolu, JSON.stringify({
       tarih: new Date().toISOString(),
       surum: sunucu.surum,
       mutlakEsik: MUTLAK_ESIK,
       tekrar: TEKRAR,
+      asilanEsikler,
       fikstur: {
         sayimlar: fikstur.sayimlar,
         dosyaBayt: fikstur.dosyaBayt,
@@ -152,13 +201,22 @@ test('20.000+ urunluk gercek disk fiksturu sayimlari ve ayri istemciyle 20 tekra
       uclar: sonuclar.map(({ hedef, olcum }) => ({
         yol: hedef.yol,
         mutlakP95Ms: hedef.mutlakP95Ms,
-        enCokBayt: hedef.enCokBayt,
+        enCokBayt: EN_COK_BAYT,
         basari: olcum.basari,
         hataSayisi: olcum.hataSayisi,
+        hatalar: olcum.hatalar,
+        isinmaHatalari: olcum.isinmaHatalari,
+        durumlar: olcum.durumlar,
+        sorguPlani: olcum.sorguPlani,
         http: olcum.http,
         govdeBayt: olcum.govdeBayt,
         probe: olcum.probe
       }))
     }, null, 2));
   }
+  assert.deepEqual(asilanEsikler, []);
 });
+
+function sureOzeti(ozet) {
+  return ozet.olculmedi ? 'ölçülmedi' : `${ozet.ortanca.toFixed(1)} / ${ozet.p95.toFixed(1)} ms`;
+}

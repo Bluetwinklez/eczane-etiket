@@ -9,21 +9,12 @@ on:
   pull_request:
     branches: [ "main" ]
     paths: [ "web/**", ".github/workflows/web-test.yml" ]
-  release:
-    types: [ published ]
+  workflow_call:
   workflow_dispatch:
-    inputs:
-      mutlak_esik:
-        description: "Bolum 5 mutlak p95 esiklerini zorunlu kil (sabit Windows kosusu)"
-        type: boolean
-        default: true
-      kosucu:
-        description: "Surum kapisi kosucusu (windows-latest veya self-hosted)"
-        type: string
-        default: "windows-latest"
 
 jobs:
   test:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     name: Eczam Web (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     strategy:
@@ -66,6 +57,7 @@ jobs:
       run: npm run test:csp
 
   e2e:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     name: Eczam Web ve Mobil (Playwright)
     runs-on: ubuntu-latest
     defaults:
@@ -102,6 +94,7 @@ jobs:
       run: npm run test:e2e
 
   hiz-kapisi:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     name: Hiz Kapisi (Kisa PR)
     runs-on: ubuntu-latest
     defaults:
@@ -128,10 +121,11 @@ jobs:
       env:
         ECZAM_HIZ_MUTLAK: "0"
         ECZAM_HIZ_TEKRAR: "20"
+        # PR'da sağlık ve kapanış denetimi. Açılış p95'i sürüm işinde ölçülür.
         ECZAM_ACILIS_TEKRAR: "2"
         ECZAM_HIZ_RAPOR_DOSYASI: hiz-butcesi-rapor.json
         ECZAM_ACILIS_RAPOR_DOSYASI: hiz-acilis-rapor.json
-      run: node --test --no-warnings=ExperimentalWarning tests/hiz-butcesi.test.js tests/hiz-acilis.test.js
+      run: node --test --test-concurrency=1 --no-warnings=ExperimentalWarning tests/hiz-butcesi.test.js tests/hiz-acilis.test.js
 
     - name: Upload performance reports
       if: always()
@@ -146,8 +140,9 @@ jobs:
 
   hiz-surum-kapisi:
     name: Hiz Kapisi (Windows Surum)
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'release'
-    runs-on: ${{ inputs.kosucu || 'windows-latest' }}
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: [self-hosted, Windows, X64, eczam-hiz-fiziksel]
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: web
@@ -170,12 +165,12 @@ jobs:
 
     - name: Run Windows release performance gate
       env:
-        ECZAM_HIZ_MUTLAK: ${{ inputs.mutlak_esik == false && '0' || '1' }}
+        ECZAM_HIZ_MUTLAK: "1"
         ECZAM_HIZ_TEKRAR: "20"
         ECZAM_ACILIS_TEKRAR: "20"
         ECZAM_HIZ_RAPOR_DOSYASI: hiz-butcesi-surum-rapor.json
         ECZAM_ACILIS_RAPOR_DOSYASI: hiz-acilis-surum-rapor.json
-      run: node --test --no-warnings=ExperimentalWarning tests/hiz-butcesi.test.js tests/hiz-acilis.test.js
+      run: node --test --test-concurrency=1 --no-warnings=ExperimentalWarning tests/hiz-butcesi.test.js tests/hiz-acilis.test.js
 
     - name: Upload release performance reports
       if: always()
