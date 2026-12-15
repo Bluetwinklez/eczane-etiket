@@ -687,6 +687,7 @@ Her paket bir PR'dır. Bağımlılık alanı deney altyapısının veya önceki 
 - Riskler: Yanlış kişi veya depo eşleşmesi; miktar ve iade eşitliği gerekir.
 
 ### PAKET 04: Katalog dosyası ve tam liste sözleşmesi
+- Durum: Tamamlandı. Parametresiz `/api/ilaclar` ve `?tumu=1` geçiş boyunca 10.205,0 KiB'lik tam listeyi döndürür. `Deprecation`, `Link` ve `X-Katalog-Gecis` başlıkları istemciyi sayfalı uca yönlendirir. Sentetik dosya fikstüründe yapılan 20'şer tekrarda (ortanca / p95) tam liste 501,9 / 568,2 ms → 1.505,7 / 1.701,5 ms, eşzamanlı yoklaması 376,6 / 426,2 ms → 48,9 / 59,1 ms oldu. Etkileşimli ilk sayfa (`/api/ilaclar/ara?limit=100&offset=0`) 51,0 KiB kaldı ve 7,5 / 11,1 ms → 8,9 / 11,6 ms ölçüldü. CSV 562,6 / 605,6 ms → 1.197,3 / 1.324,2 ms, eşzamanlı yoklaması 507,8 / 550,3 ms → 5,5 / 13,2 ms oldu. Başlık ve 20.016 ürün satırı referans CSV ile bire bir karşılaştırıldı.
 - Bağımlı: 01
 - Dosyalar: `web/server/routes/ilaclar.js`, `web/server/agirIs.js`, `web/server/export.js`, `web/public/js/urunSecici.js`, `web/tests/hiz-butcesi.test.js`
 - Yapılacak: 1. UI tüketicilerinin mevcut sayfalı yolu kullandığını doğrula. 2. CSV'yi işçide parça parça üret. 3. Tam yanıt isteyen istemcileri geçiş sözleşmesine al.

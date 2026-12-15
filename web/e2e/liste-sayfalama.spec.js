@@ -314,3 +314,55 @@ test('mobil müşteri listesi ve satış seçicisi sonuçları sunucudan sınır
   await page.getByRole('button', { name: /Deneme Musteri 300/ }).click();
   await expect(page.locator('#hs-musteri')).toHaveText('Değiştir');
 });
+
+test('ürün listesi ilk sayfadan son sayfaya kadar sayfalı gider ve ilk sayfa 100 KiB altında kalır', async ({ page, eczam }) => {
+  urunleriOlustur(eczam.veritabani, 250);
+  await girisYap(page.request, eczam);
+  await page.addInitScript(() => sessionStorage.setItem('eczanem-arama-seed', 'Deneme Urun'));
+  const katalogIstekleri = [];
+  page.on('response', (r) => {
+    const url = new URL(r.url());
+    if (url.pathname === '/api/ilaclar' || url.pathname === '/api/ilaclar/ara') {
+      katalogIstekleri.push(r.body().then((b) => ({ pathname: url.pathname, offset: url.searchParams.get('offset'), bayt: b.length })));
+    }
+  });
+  await page.goto(eczam.base + '/#ilaclar');
+  const satirlar = page.locator('#ilac-tbody tr');
+  const devam = page.locator('#ilac-sonra');
+  await expect(satirlar).toHaveCount(100);
+  await expect(page.locator('#ilac-sayfa')).toHaveText('100 / 250');
+  await expect(satirlar.first()).toContainText('Deneme Urun 0001');
+  await expect(devam).toBeEnabled();
+
+  await devam.click();
+  await expect(satirlar).toHaveCount(200);
+  await expect(page.locator('#ilac-sayfa')).toHaveText('200 / 250');
+
+  await devam.click();
+  await expect(satirlar).toHaveCount(250);
+  await expect(page.locator('#ilac-sayfa')).toHaveText('250 / 250');
+  await expect(satirlar.last()).toContainText('Deneme Urun 0250');
+  await expect(devam).toBeDisabled();
+
+  const olculen = await Promise.all(katalogIstekleri);
+  expect(olculen.map((x) => [x.pathname, x.offset])).toEqual([
+    ['/api/ilaclar/ara', '0'],
+    ['/api/ilaclar/ara', '100'],
+    ['/api/ilaclar/ara', '200']
+  ]);
+  expect(olculen[0].bayt).toBeLessThanOrEqual(100 * 1024);
+
+  // UrunSecici de /api/ilaclar/ara ile sayfali calisir
+  await page.goto(eczam.base + '/#stok');
+  const seciciIstek = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === '/api/ilaclar/ara' && url.searchParams.get('limit') === '20' && r.ok();
+  });
+  await page.locator('[data-urun-secici] input[type="search"]').first().fill('Deneme Urun 0250');
+  const seciciYanit = await seciciIstek;
+  const params = new URL(seciciYanit.url()).searchParams;
+  expect(params.get('offset')).toBe('0');
+  expect(params.has('filtre')).toBe(false);
+  expect((await seciciYanit.body()).length).toBeLessThanOrEqual(100 * 1024);
+  await expect(page.getByRole('option', { name: /Deneme Urun 0250/ })).toBeVisible();
+});
