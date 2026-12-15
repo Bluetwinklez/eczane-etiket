@@ -943,6 +943,7 @@ sutunEkleGerekirse('mal_kabul_kalemleri', 'siparis_kalem_id', 'INTEGER REFERENCE
 sutunEkleGerekirse('mal_kabul_kalemleri', 'fatura_kalem_id', 'INTEGER REFERENCES fatura_kalemleri(id) ON DELETE SET NULL');
 sutunEkleGerekirse('mal_kabul_kalemleri', 'parti_id', 'INTEGER REFERENCES ilac_partileri(id) ON DELETE SET NULL');
 db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_fatura ON mal_kabulleri(fatura_id)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_kalem_fatura ON mal_kabul_kalemleri(fatura_kalem_id) WHERE fatura_kalem_id IS NOT NULL');
 sutunEkleGerekirse('sayimlar', 'tur', "TEXT NOT NULL DEFAULT 'adet' CHECK (tur IN ('adet', 'karekod'))");
 sutunEkleGerekirse('sayimlar', 'its_stok_listesi', 'TEXT');
 // Sayimdan sonra, sayim kapatilmadan once olan stok hareketleri (satis, mal kabul) kapanista hesaba katilir:

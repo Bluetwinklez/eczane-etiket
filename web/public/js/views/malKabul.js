@@ -22,7 +22,7 @@
               <td><input type="number" min="0" data-i="${i}" data-alan="mf" value="${s.mf}" style="width:60px" title="Mal fazlası (bedelsiz)" /></td>
               <td><input type="number" min="0" step="0.01" data-i="${i}" data-alan="alis_fiyati" value="${s.alis_fiyati}" style="width:90px" /></td>
               <td><input data-i="${i}" data-alan="parti_no" value="${UI.esc(s.parti_no || '')}" style="width:100px" /></td>
-              <td><input type="date" data-i="${i}" data-alan="skt" value="${s.skt || ''}" /></td>
+              <td><input type="date" data-i="${i}" data-alan="skt" value="${UI.esc(s.skt || '')}" /></td>
               <td class="num mk-birim">${UI.tl(birimMaliyet(s))}</td>
               <td class="num mk-tutar">${UI.tl(Number(s.alis_fiyati) * Number(s.adet || 0))}</td>
               <td><button type="button" class="secondary" data-sil="${i}">Sil</button></td>
@@ -60,12 +60,14 @@
   function karsilastirmaSatirlari() {
     const bos = { adet: 0, mf: 0 };
     const satirMap = new Map(karsilastirma.kalemler.map((k, i) => [k.ilac_id ?? `satir:${i}`, { ...k, taslak: { ...bos }, okutulan: 0 }]));
+    const faturaSatirMap = new Map([...satirMap.values()].flatMap((k) => k.fatura_kalem_ids.map((id) => [id, k])));
     for (const s of satirlar) {
-      if (!satirMap.has(s.ilac_id)) satirMap.set(s.ilac_id, {
+      const faturaKalemi = faturaSatirMap.get(s.fatura_kalem_id);
+      if (!faturaKalemi && !satirMap.has(s.ilac_id)) satirMap.set(s.ilac_id, {
         ilac_adi: s.ilac_adi, siparis_adedi: 0, siparis_eksik: 0, siparis_fazla: 0, teslim: bos, fatura_teslim: bos,
         fatura_beklenen: karsilastirma.fatura_id ? bos : null, taslak: { ...bos }, okutulan: 0, farklar: ['siparis_disi']
       });
-      const k = satirMap.get(s.ilac_id);
+      const k = faturaKalemi || satirMap.get(s.ilac_id);
       k.taslak.adet += Number(s.adet) || 0;
       k.taslak.mf += Number(s.mf) || 0;
       k.okutulan += (s.karekodlar || []).length;
@@ -263,7 +265,10 @@
       });
       document.getElementById('mk-okutmaya-basla').addEventListener('click', () => {
         fiyatTaslagi = new Map([...fiyatTaslagi, ...satirlar.map((s) => [s.ilac_id, s.alis_fiyati])]);
-        if (faturaId) okutmaPlani = faturaTaslagi;
+        if (faturaId) {
+          const fiyatlar = new Map(satirlar.map((s) => [s.fatura_kalem_id, s.alis_fiyati]));
+          okutmaPlani = faturaTaslagi.map((s) => ({ ...s, alis_fiyati: fiyatlar.get(s.fatura_kalem_id) ?? s.alis_fiyati }));
+        }
         satirlar = [];
         satirlariCiz();
         document.getElementById('mk-okut').focus();

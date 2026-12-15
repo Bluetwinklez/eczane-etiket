@@ -17,7 +17,7 @@ const { turBul } = require('../urunGorsel');
 const { xlsxYaz } = require('../xlsxYaz');
 const { toCsv } = require('../export');
 const agirIs = require('../agirIs');
-const { onizlemeHazirla, faturaSatirTeslimleri } = require('./malKabul');
+const { onizlemeHazirla, faturaOnizlemeTeslimleri } = require('./malKabul');
 const { kontrolListesi, isaretsizSorunlar } = require('../faturaKontrol');
 const { kilitliyseReddet } = require('../donemKilidi');
 const { yerelGun } = require('../zaman');
@@ -1010,12 +1010,12 @@ router.get('/:id/mal-kabul-onizleme', faturaYetki('stok_aktar'), (req, res) => {
   const uyarilar = [];
   if (f.mal_kabul_id) uyarilar.push(`Bu fatura zaten mal kabul #${f.mal_kabul_id} ile stoğa alındı.`);
   if (f.durum !== 'onaylandi') uyarilar.push('Stoğa almadan önce faturayı onaylayın.');
-  const teslimler = faturaSatirTeslimleri(f.id);
+  const teslimler = faturaOnizlemeTeslimleri(f.id);
   const satirlar = kalemler.map((k) => {
     const maliyet = satirMaliyeti({ ...k, para_birimi: f.para_birimi });
     const adet = Math.max(0, Math.round(Number(k.miktar) || 0));
     if (adet !== Number(k.miktar)) uyarilar.push(`${k.sira}. satır (${k.urun_adi}): miktar tam sayıya yuvarlandı.`);
-    return { fatura_kalem_id: k.id, ilac_id: k.ilac_id, teslim: teslimler.get(k.id), ad: k.urun_adi, barkod: k.barkod, adet, mf: Math.round(k.mf || 0), birim: k.birim, birim_fiyat_kdv_haric: maliyet.net_birim_haric, birim_fiyat_kdv_dahil: maliyet.net_birim_dahil, tutar: maliyet.tutar, kdv_tutari: maliyet.kdv_tutari, parti_no: k.parti_no, skt: k.skt };
+    return { fatura_kalem_id: k.id, ...teslimler.get(k.id), ad: k.urun_adi, barkod: k.barkod, adet, mf: Math.round(k.mf || 0), birim: k.birim, birim_fiyat_kdv_haric: maliyet.net_birim_haric, birim_fiyat_kdv_dahil: maliyet.net_birim_dahil, tutar: maliyet.tutar, kdv_tutari: maliyet.kdv_tutari, parti_no: k.parti_no, skt: k.skt };
   });
   const v = onizlemeHazirla({ fatura: { no: f.fatura_no, ettn: f.ettn, tarih: f.tarih, vade: f.vade_tarihi, para: f.para_birimi, tedarikci: { ad: f.tedarikci_ad, vkn: f.tedarikci_vkn }, kdv_haric: f.kdv_haric, kdv: f.kdv, odenecek: f.toplam }, satirlar, uyarilar }, req.user.sube_id, f.id);
   res.json({ ...v, siparis_id: f.siparis_id, stoga_aktarilabilir: f.durum === 'onaylandi' && !f.mal_kabul_id });

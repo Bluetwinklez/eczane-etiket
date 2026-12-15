@@ -1,0 +1,818 @@
+# Eczam hızlandırma planı
+
+Kaynak ağaç **68551a9**, uygulama **1.14.46**. Hedef tezgâh bilgisayarı **4 GB RAM, HDD veya yavaş SSD, 1366×768 ve eski ekran kartı**. Ölçüm makinesinin sınırları Bölüm 1'de, fiziksel cihaz kabulü Bölüm 5'tedir.
+
+## 1. Ölçüm yöntemi ve ortam
+
+Windows Server 2022 Datacenter Evaluation x64 (20348, 21H2), QEMU Virtual CPU 2.5+, 5 mantıksal vCPU (raporlanan yaklaşık 2,394 GHz), **10.172,4 MiB RAM**, Dengeli güç profili. Kayıt defterindeki disk QEMU HARDDISK sanal SCSI. Fiziksel HDD/SSD tipi **ölçülmedi**; Get-PhysicalDisk/CIM erişimi reddedildi. Node v24.22.0, SQLite 3.53.4, Python 3.15.2, Playwright 1.65.2, Chromium 159.0.8154.6.
+
+Fikstür başlangıcı **20.016 ürün, 8.002 müşteri, 60.000 satış, 180.000 satış kalemi, 4.000 alış faturası, 40.000 fatura kalemi, 32 tedarikçi, 15.933 ilaç partisi**. Ana dosya **37,3 MiB**.
+
+- Geçici dizinde gerçek SQLite dosyaları kullanıldı. Sentetik satırlar uygulamanın `db` bağlantısı üzerinden tek işlemde yazıldı. Tek şube ölçüldü. Satışlar 730 güne ve faturalar 365 güne yayıldı. Ürünlerin bir bölümünde eski stok/parti uyumluluk yolu çalıştırıldı. Gerçek hasta, hesap, yazıcı ve kamu bağlantısı kullanılmadı.
+- Ortanca çift örneklemde ortadaki iki değerin ortalaması; p95 sıralı örneklerde `ceil(0,95 × n)` sırasıdır. Tablolardaki çiftler **ortanca / p95**. Süre ms, boyut KiB/MiB. 20 geçerli tekrarın altında kalan süreler **ölçülmedi** olarak işaretlendi. Tekil tanı, kod envanteri ve dosya boyutları ayrıca belirtildi.
+- HTTP loopback üzerinden ayrı Node istemcisinden, gövde tamamen okunarak ölçüldü. Aksi belirtilmedikçe bir ısınma isteği gönderildi. Gövde baytı sıkıştırması açılmış boyuttur. Eşzamanlı `GET /api/auth/me` yoklamalarında tekrar başına en uzun başarılı cevap seçildi. Bu değer HTTP kuyruğu ve olay döngüsü etkisini birlikte gösterir. Kesintisiz blok için ayrıca `monitorEventLoopDelay` gerekir. Test kancası yalnızca deneme kota sayaçlarını sıfırladı. 4xx, kota reddi ve zaman aşımı başarı p95'ine katılmadı.
+- Chromium headless shell, 4× CDP CPU, ağ şekillendirmesi kapalı, masaüstü 1366×768 ve telefon 390×844. Masaüstü giriş form submit olayından KPI görünürlüğü ve iki animasyon karesine kadar. Geçiş hash değişiminden içerik değişimi, bekleyen fetch kalmaması ve iki kareye kadar. Bu sınırlar FCP veya LCP ölçümlerinden farklıdır. Tarayıcı bağlamı ilk kullanımda temiz; Windows disk önbelleği temizlenmedi.
+- HTTP, Playwright, açılış ve bellek örneklemleri bir süre aynı VM'de çakıştı. Yük etkisi p95'e dahildir. Hız bekçisi sabit disk, sürüm, güç modu ve antivirüs ayarıyla tek sürücü kullanmalıdır. VM ve headless kanıtı fiziksel HDD/GPU veya telefon pil ölçümü yerine geçmez.
+- `docs/GELISTIRME-PLANI.md` çalışma ağacında ve yerel `git log --all -- <dosya>` aramasında yoktu. Karşılaştırma için `docs/CALISMA_TALIMATI.md:61`, son 120 commit, `yavasIstek.js`, `agirIs.js`, `paralel-istek.test.js`, `rapor-hiz.test.js`, `oneri-hiz.test.js` kullanıldı. Ölü stok ve önerilerin toplu sorguları (`934dd5e`, `06a8328`), 60 sn bildirim önbelleği (`4862501`), ağır okuma işçileri (`a699c29`), sayfalama (`90f788a`, `6d6865e`), ilk yüklemede 82→28 betik (`1697e29`), hafif kip ve efekt azaltma (`45cddf6`, `c7e5ca4`), Tk önizleme ve pano optimizasyonu (`887a7dc`, `c405b07`) mevcut. Plan kalan darboğazları hedefler.
+
+## 2. Ölçüm sonuçları
+
+### 2.1 HTTP ve eşzamanlı kasa yoklaması
+
+203 yol parametresiz API GET bulundu; 185 rota 20 başarılı tekrar üretti. İlk taramada probe 15 ms aralıklı, ek koşuda eşzamanlı ve 35 ms sonra. İşçiyle tamamlanan uzun HTTP sürelerini kasa yoklamasıyla birlikte okuyun.
+
+| GET | n başarı | HTTP ms | Gövde KiB | Yoklama ms | Durum |
+| --- | --- | --- | --- | --- | --- |
+| `/api/faturalar/excel` | 20 | 12.794,8 / 20.596,3 | 2.065,2 / 2.065,2 | 20,7 / 210,2 | 200 |
+| `/api/faturalar/csv` | 20 | 12.616,3 / 19.309,5 | 3.653,6 / 3.653,6 | 5,9 / 36,3 | 200 |
+| `/api/raporlar/urun-tipi` | 20 | 4.042,9 / 6.886,6 | 0,5 / 0,5 | 4.043,8 / 6.886,9 | 200 |
+| `/api/raporlar/kar-zarar` | 20 | 1.596,3 / 4.965,1 | 83 / 83 | 1.397,5 / 4.936,3 | 200 |
+| `/api/stok-analizi` | 20 | 2.682,2 / 3.941,1 | 9.916,7 / 9.916,7 | 7,4 / 43,8 | 200 |
+| `/api/raporlar/olu-stok` | 20 | 987,4 / 3.803,3 | 955,8 / 955,8 | 742,2 / 1.278,9 | 200 |
+| `/api/raporlar/abc` | 20 | 1.133,3 / 3.579,2 | 1.658,7 / 1.658,7 | 918,3 / 1.924,4 | 200 |
+| `/api/gun-sonu/onizleme` | 20 | 1.539,1 / 3.306,4 | 3,1 / 3,1 | 1.314,7 / 3.279 | 200 |
+| `/api/ilaclar/disa-aktar` | 20 | 1.237,4 / 3.167,8 | 1.411,5 / 1.411,5 | 869,7 / 1.566,2 | 200 |
+| `/api/musteriler/disa-aktar` | 20 | 1.378 / 3.124,8 | 501,4 / 501,4 | 941,6 / 2.066,2 | 200 |
+| `/api/uts/csv` | 20 | 2.164 / 3.089 | 1,7 / 1,7 | 2.079,6 / 3.079,4 | 200 |
+| `/api/faturalar/depo-karsilastirma/excel` | 20 | 2.146,7 / 2.944,3 | 2.050,5 / 2.050,5 | 2.095,4 / 2.936,6 | 200 |
+| `/api/stok-analizi/siparis-onerisi` | 20 | 1.603,6 / 2.628,5 | 0,1 / 0,1 | 1.604,9 / 2.630,6 | 200 |
+| `/api/ilaclar` | 20 | 771,6 / 2.566,1 | 9.727,1 / 9.727,1 | 464,1 / 715,2 | 200 |
+| `/api/sistem/kurulum` | 20 | 1.881,3 / 2.346,7 | 1,5 / 1,5 | 1.726 / 2.227,7 | 200 |
+| `/api/raporlar/en-cok-satan` | 20 | 1.053,8 / 2.345,2 | 1,4 / 1,4 | 894,9 / 2.154,8 | 200 |
+| `/api/raporlar/urun-kar` | 20 | 1.282,7 / 2.046,5 | 136,7 / 136,7 | 1.165,7 / 1.746,5 | 200 |
+| `/api/faturalar/depo-karsilastirma` | 20 | 1.288,3 / 1.688,3 | 9.431,1 / 9.431,1 | 1.113,2 / 1.547 | 200 |
+| `/api/sistem/yedek-saglik` | 20 | 1.359,9 / 1.673,4 | 0,4 / 0,4 | 1.361,7 / 1.673,6 | 200 |
+| `/api/raporlar/depo-kar` | 20 | 1.105,4 / 1.614,8 | 0,1 / 0,1 | 1.108,4 / 1.615,6 | 200 |
+| `/api/raporlar/personel-performans` | 20 | 1.135,7 / 1.497,7 | 0,2 / 0,2 | 1.136,6 / 1.499,3 | 200 |
+| `/api/mobil/ozet` | 20 | 932,6 / 1.267,3 | 2,3 / 2,3 | 790,7 / 1.161,6 | 200 |
+| `/api/oneriler` | 20 | 439,9 / 1.149,2 | 2,9 / 2,9 | 355,6 / 983,8 | 200 |
+| `/api/siparisler/stok-yeterlilik` | 20 | 239 / 1.116,1 | 3.227,3 / 3.227,3 | 177,3 / 253,4 | 200 |
+| `/api/ilaclar/uyarilar` | 20 | 315,7 / 1.105,4 | 165,9 / 165,9 | 283,4 / 1.092,4 | 200 |
+| `/api/hatirlatmalar/ilac-bitis` | 20 | 645,5 / 1.012,2 | 0,3 / 0,3 | 646,6 / 1.013 | 200 |
+| `/api/transferler/oneri` | 20 | 464,9 / 897,3 | 0 / 0 | 467,4 / 900,7 | 200 |
+| `/api/siparisler/mevsimsel` | 20 | 319,8 / 773 | 1,7 / 1,7 | 268,1 / 662,5 | 200 |
+| `/api/satislar/panel-ozet` | 20 | 342,1 / 735,9 | 3 / 3 | 302,3 / 600,2 | 200 |
+| `/api/aylik-rapor/pdf` | 20 | 429,5 / 599,9 | 20,4 / 20,4 | 431,6 / 600,6 | 200 |
+
+Karşılaştırma ve kasa akışındaki seçilmiş uçlar
+
+| GET | n başarı | HTTP ms | Gövde KiB | Yoklama ms | Durum |
+| --- | --- | --- | --- | --- | --- |
+| `/api/auth/me` | 20 | 3,5 / 7 | 0,3 / 0,3 | 4,2 / 6 | 200 |
+| `/api/satislar/panel-ozet` | 20 | 342,1 / 735,9 | 3 / 3 | 302,3 / 600,2 | 200 |
+| `/api/faturalar/excel` | 20 | 12.794,8 / 20.596,3 | 2.065,2 / 2.065,2 | 20,7 / 210,2 | 200, TimeoutError |
+| `/api/faturalar/csv` | 20 | 12.616,3 / 19.309,5 | 3.653,6 / 3.653,6 | 5,9 / 36,3 | 200, TimeoutError |
+| `/api/ilaclar/ara?q=Deneme&limit=30` | 20 | 13,6 / 17,9 | 14,5 / 14,5 | 10,7 / 13,2 | 200 |
+| `/api/ilaclar?limit=50&sayfa=1` | 20 | 7,6 / 27,5 | 24,2 / 24,2 | 4,6 / 8 | 200 |
+| `/api/musteriler?limit=50&sayfa=1` | 20 | 6 / 8,5 | 19,2 / 19,2 | 4,5 / 5,4 | 200 |
+| `/api/satislar?limit=50&sayfa=1` | 20 | 6,3 / 25,1 | 34 / 34 | 4,5 / 6,2 | 200 |
+| `/api/faturalar?limit=50&sayfa=1` | 20 | 37,7 / 66,9 | 18,4 / 18,4 | 32,2 / 40,4 | 200 |
+| `/api/stok-analizi` | 20 | 2.682,2 / 3.941,1 | 9.916,7 / 9.916,7 | 7,4 / 43,8 | 200 |
+| `/api/stok-analizi/ozet` | 20 | 3,7 / 20 | 0,1 / 0,1 | 5,5 / 21,5 | 200 |
+| `/api/bildirim-merkezi` | 20 | 6,1 / 20,2 | 1,2 / 1,2 | 3,3 / 5 | 200 |
+| `/api/oneriler` | 20 | 439,9 / 1.149,2 | 2,9 / 2,9 | 355,6 / 983,8 | 200 |
+| `/api/hatirlatmalar/ilac-bitis` | 20 | 645,5 / 1.012,2 | 0,3 / 0,3 | 646,6 / 1.013 | 200 |
+| `/api/depo-iade/adaylar` | 20 | 378,8 / 583,5 | 741,8 / 741,8 | 340,7 / 413,8 | 200 |
+| `/api/aylik-rapor/pdf` | 20 | 429,5 / 599,9 | 20,4 / 20,4 | 431,6 / 600,6 | 200 |
+
+| Yazma | Başarı / n | HTTP ms | Gövde KiB | Yoklama ms | Durum |
+| --- | --- | --- | --- | --- | --- |
+| POST satis (3) | 20 / 20 | 9,4 / 29,8 | 1,3 / 1,3 | 2,4 / 14,1 | 201 |
+| PUT urun | 20 / 20 | 5,4 / 45,3 | 0,5 / 0,5 | 2,3 / 29,3 | 200 |
+| PUT fatura kaydet (10) | 20 / 20 | 6,7 / 8,4 | 0 / 0 | 2,3 / 5,9 | 200 |
+| PUT fatura onay (10) | 20 / 20 | 9,5 / 11,8 | 0 / 0 | 2,5 / 4,1 | 200 |
+| POST fatura stoga al (10) | 20 / 20 | 9,9 / 42,1 | 2 / 2 | 2,4 / 4,1 | 201 |
+| POST mal kabul (10) | 20 / 20 | 10,2 / 21,8 | 2 / 2 | 2,4 / 4,3 | 201 |
+| POST aktarim CSV analiz (500) | 20 / 20 | 18,2 / 30,4 | 0,8 / 0,8 | 3,8 / 16 | 200 |
+| POST aktarim baslat (500) | 20 / 20 | 4.386,7 / 5.481,4 | 0,1 / 0,1 | 4.363 / 5.483,9 | 202 |
+| CSV aktarim tamamlanma (500) | 20 / 20 | 5.885,2 / 7.069,7 | 1,3 / 1,3 | 4.363 / 5.483,9 | 200 |
+
+3 kalem satış, 10 kalem fatura ve mal kabul, 500 CSV satırı. Aktarım tamamlanması 25 ms durum yoklamasıyla izlendi. İlk fatura onayları kontrol maddeleri işaretlenmediği için 409 döndü. İlk CSV arka plan işçisi, ölçüm ön yüklemesini kısıtlı ortama devraldı ve kesildi; kanca korumalı hale getirilip deneme tekrarlandı. Ayrı uzun kabul denemesinde ilk CSV başlangıcı zaman aşımına uğradı ve sonraki 19 başlangıç 409 döndü. Yedek dizini izole edilen son koşu için tabloda yeterli başarı olduğunda o seri kullanıldı. Tam fatura ihracının ek koşusunda istemci zaman aşımı 60 sn ve 2 probe ile ölçüldü. **Fatura paketleriyle birlikte**.
+
+<details><summary>Kalan başarılı GET’ler ve ölçülemeyen adresler</summary>
+
+| GET | n başarı | HTTP ms | Gövde KiB | Yoklama ms | Durum |
+| --- | --- | --- | --- | --- | --- |
+| `/api/depo-iade/adaylar` | 20 | 378,8 / 583,5 | 741,8 / 741,8 | 340,7 / 413,8 | 200 |
+| `/api/musteriler/segmentler` | 20 | 239,9 / 569,2 | 1.980,9 / 1.980,9 | 178,4 / 236,9 | 200 |
+| `/api/siparisler/oneri` | 20 | 137,4 / 477,8 | 0 / 0 | 152,1 / 478,4 | 200 |
+| `/api/raporlar/stok-yaslandirma` | 20 | 244,7 / 313,1 | 3.004,3 / 3.004,3 | 189,4 / 249,9 | 200 |
+| `/api/raporlar/kritik-stok-skt` | 20 | 126,9 / 256,8 | 76,5 / 76,5 | 115,3 / 156 | 200 |
+| `/api/raporlar/kampanya-performansi` | 20 | 111,4 / 245,2 | 0 / 0 | 112,8 / 246,4 | 200 |
+| `/api/musteriler/cift-kayitlar` | 20 | 111,2 / 214,2 | 0 / 0 | 112,3 / 220,7 | 200 |
+| `/api/raporlar/satis` | 20 | 162,8 / 205,1 | 42,1 / 42,1 | 145,6 / 178,2 | 200 |
+| `/api/kasa-kapanislari/x-raporu` | 20 | 148,4 / 191,2 | 0,5 / 0,5 | 148,9 / 190,9 | 200 |
+| `/api/muhasebe/kasa` | 20 | 150,4 / 181 | 3,3 / 3,3 | 124,7 / 169,3 | 200 |
+| `/api/ilac-bilgi/gezgin` | 20 | 119,7 / 163,6 | 20,7 / 20,7 | 111,3 / 129,4 | 200 |
+| `/api/siparisler/oneriler` | 20 | 134,7 / 159,5 | 16,7 / 16,7 | 122,6 / 146 | 200 |
+| `/api/musteriler` | 20 | 129,2 / 158,1 | 3.070,1 / 3.070,1 | 83,7 / 90,7 | 200 |
+| `/api/hedefler` | 20 | 113,2 / 145,1 | 0,8 / 0,8 | 114,2 / 146,2 | 200 |
+| `/api/kasa-kapanislari/ozet` | 20 | 100,4 / 123,5 | 0,3 / 0,3 | 101,6 / 125 | 200 |
+| `/api/raporlar/parti-skt` | 20 | 60,1 / 117,6 | 779,4 / 779,4 | 43,7 / 52,3 | 200 |
+| `/api/muhasebe/gunluk` | 20 | 79,2 / 98,1 | 2,2 / 2,2 | 73,6 / 91,1 | 200 |
+| `/api/muhasebe/ozet` | 20 | 66,1 / 88,9 | 0,4 / 0,4 | 67,4 / 90,8 | 200 |
+| `/api/faturalar` | 20 | 47,7 / 81 | 184,5 / 184,5 | 41,3 / 48,1 | 200 |
+| `/api/satislar` | 20 | 16,4 / 80,5 | 340,6 / 340,6 | 11,8 / 84 | 200 |
+| `/api/faturalar?limit=50&sayfa=1` | 20 | 37,7 / 66,9 | 18,4 / 18,4 | 32,2 / 40,4 | 200 |
+| `/api/satislar/sgk-gruplari` | 20 | 48,8 / 66,4 | 0,3 / 0,3 | 50,3 / 67,7 | 200 |
+| `/api/ozel-sigorta` | 20 | 43,1 / 62,9 | 0 / 0 | 43,8 / 64,9 | 200 |
+| `/api/hedefler/aktif` | 20 | 58,4 / 62,6 | 0,1 / 0,1 | 59,2 / 66,3 | 200 |
+| `/api/raporlar/recete-sgk` | 20 | 37,6 / 50,8 | 0 / 0 | 38,7 / 51,6 | 200 |
+| `/api/raporlar/stok-degeri` | 20 | 36,7 / 47,3 | 3,5 / 3,5 | 32,9 / 38,8 | 200 |
+| `/api/raporlar/doktor-bazinda` | 20 | 37,2 / 46,9 | 0 / 0 | 37,8 / 48,4 | 200 |
+| `/api/raporlar/recete-defteri` | 20 | 38,6 / 45,5 | 0 / 0 | 40 / 47,3 | 200 |
+| `/api/kampanyalar/skt-onerileri` | 20 | 23,7 / 43,7 | 186,5 / 186,5 | 17,3 / 23,4 | 200 |
+| `/api/ilaclar/ozet` | 20 | 28,5 / 37,6 | 0,1 / 0,1 | 29,9 / 38,2 | 200 |
+| `/api/kalite/imha-adaylari` | 20 | 23,1 / 29,6 | 117,9 / 117,9 | 11,3 / 13,7 | 200 |
+| `/api/raporlar/yogunluk` | 20 | 12,1 / 28,6 | 3,7 / 3,7 | 8,6 / 12,7 | 200 |
+| `/api/faturalar/ozet` | 20 | 14,8 / 28,1 | 1,9 / 1,9 | 12,9 / 19 | 200 |
+| `/api/ilaclar?limit=50&sayfa=1` | 20 | 7,6 / 27,5 | 24,2 / 24,2 | 4,6 / 8 | 200 |
+| `/api/ilaclar/ara` | 20 | 12,4 / 27,4 | 48,4 / 48,4 | 6,8 / 8,4 | 200 |
+| `/api/sistem/yavas-istekler` | 20 | 6,8 / 27,4 | 26,3 / 26,3 | 3,7 / 6,3 | 200 |
+| `/api/yedekleme/otomatik` | 20 | 6,7 / 27 | 1,4 / 1,4 | 4,8 / 23,5 | 200 |
+| `POST satis (3)` | 20 | 8,7 / 26,9 | 1,3 / 1,3 | 2 / 3,1 | 201 |
+| `/api/ilaclar/filtreler` | 20 | 20,1 / 25,6 | 0,4 / 0,4 | 21,5 / 26,5 | 200 |
+| `/api/satislar?limit=50&sayfa=1` | 20 | 6,3 / 25,1 | 34 / 34 | 4,5 / 6,2 | 200 |
+| `POST fatura stoga al (10)` | 20 | 10,6 / 24,8 | 2 / 2 | 2,2 / 3,5 | 201 |
+| `/api/faturalar/aylik` | 20 | 18,4 / 23,4 | 4,1 / 4,1 | 15,3 / 18,6 | 200 |
+| `/api/faturalar/yardim/tedarikciler` | 20 | 11,7 / 22 | 1,2 / 1,2 | 8,9 / 13,6 | 200 |
+| `/api/sistem/durum` | 20 | 14,1 / 21,8 | 3,9 / 3,9 | 12,9 / 17 | 200 |
+| `/api/bildirim-merkezi` | 20 | 6,1 / 20,2 | 1,2 / 1,2 | 3,3 / 5 | 200 |
+| `/api/stok-analizi/ozet` | 20 | 3,7 / 20 | 0,1 / 0,1 | 5,5 / 21,5 | 200 |
+| `/api/ilaclar/ara?q=Deneme&limit=30` | 20 | 13,6 / 17,9 | 14,5 / 14,5 | 10,7 / 13,2 | 200 |
+| `POST mal kabul (10)` | 20 | 9,9 / 16,9 | 2 / 2 | 2,1 / 4,1 | 201 |
+| `/api/capraz-satis/kurallar` | 20 | 6,1 / 15,1 | 6,1 / 6,1 | 3,7 / 4,5 | 200 |
+| `/api/asistan/araclar` | 20 | 10,1 / 14,7 | 19,9 / 19,9 | 7,3 / 10,8 | 200 |
+| `/api/ilac-bilgi/derma-agaci` | 20 | 9,2 / 13,2 | 2,3 / 2,3 | 8 / 10,1 | 200 |
+| `PUT fatura kaydet (10)` | 20 | 6,5 / 13,1 | 0 / 0 | 2 / 2,5 | 200 |
+| `/api/etkilesimler` | 20 | 5 / 12,7 | 1,6 / 1,6 | 3,3 / 4,2 | 200 |
+| `/api/islem-kayitlari` | 20 | 5,9 / 11,2 | 2,5 / 2,5 | 3,7 / 4,9 | 200 |
+| `/mobil/` | 20 | 8 / 11,2 | 1,5 / 1,5 | 2,4 / 3,7 | 200 |
+| `/api/recete-kontrol/basvuru` | 20 | 4,5 / 11 | 5,4 / 5,4 | 2,9 / 4,5 | 200 |
+| `/api/fiyat-listesi/farklar` | 20 | 7,8 / 9,7 | 0 / 0 | 8,5 / 10,1 | 200 |
+| `/api/siparisler/depolar` | 20 | 6,8 / 9,6 | 4 / 4 | 4,9 / 6,9 | 200 |
+| `/` | 20 | 5 / 9,1 | 8,8 / 8,8 | 2,8 / 3,3 | 200 |
+| `/api/tedarikciler` | 20 | 4,7 / 8,8 | 5 / 5 | 3 / 3,9 | 200 |
+| `/api/tedarikciler/vadeler/liste` | 20 | 5,5 / 8,8 | 0 / 0 | 6 / 9,5 | 200 |
+| `/api/muhasebe/faturalar` | 20 | 7 / 8,7 | 0 / 0 | 8,1 / 10,4 | 200 |
+| `/api/musteriler?limit=50&sayfa=1` | 20 | 6 / 8,5 | 19,2 / 19,2 | 4,5 / 5,4 | 200 |
+| `/api/sistem/olcum` | 20 | 6,2 / 8,3 | 9,7 / 9,7 | 3,7 / 4,9 | 200 |
+| `/api/recete-kontrol/kurallar` | 20 | 4,6 / 7,7 | 6,3 / 6,3 | 3 / 4,4 | 200 |
+| `/api/bildirimler/toplu/segmentler` | 20 | 2,1 / 7,4 | 0,4 / 0,4 | 2,8 / 7,4 | 200 |
+| `/api/ilaclar/ice-aktar/sablon` | 20 | 3,5 / 7,2 | 0,2 / 0,2 | 4,1 / 8,4 | 200 |
+| `/api/urun-rehberi/toplu/durum` | 20 | 5,9 / 7,2 | 0,1 / 0,1 | 6,7 / 8,1 | 200 |
+| `/api/medula-kopru/gelen` | 20 | 2,7 / 7,1 | 0 / 0 | 3,4 / 7 | 200 |
+| `/api/auth/me` | 20 | 3,5 / 7 | 0,3 / 0,3 | 4,2 / 6 | 200 |
+| `/api/asistan/durum` | 20 | 4,4 / 6,4 | 0 / 0 | 5,8 / 8 | 200 |
+| `PUT urun` | 20 | 5,3 / 6,4 | 0,5 / 0,5 | 2 / 2,7 | 200 |
+| `/login.html` | 20 | 4,2 / 6,2 | 3,9 / 3,9 | 2,6 / 4 | 200 |
+| `/api/kalite/imhalar` | 20 | 4,3 / 6 | 0 / 0 | 5,3 / 7,6 | 200 |
+| `/api/cek-senet` | 20 | 2,4 / 5,8 | 0,2 / 0,2 | 3,1 / 5,8 | 200 |
+| `/api/mal-kabul` | 20 | 3 / 5,8 | 0 / 0 | 3,6 / 6,4 | 200 |
+| `/api/raporlar/tedarikci-alim` | 20 | 3 / 5,5 | 0 / 0 | 4,2 / 8,4 | 200 |
+| `/api/its/hareketler` | 20 | 3,8 / 5,4 | 0,1 / 0,1 | 5 / 6,8 | 200 |
+| `/api/kampanyalar` | 20 | 3,6 / 5,4 | 0 / 0 | 5 / 6,7 | 200 |
+| `/api/mobil-eslesme/bekleyen` | 20 | 3,1 / 5,4 | 0 / 0 | 3,6 / 7 | 200 |
+| `/api/asistan/baglanti` | 20 | 3,7 / 5,3 | 0,1 / 0,1 | 4,9 / 6,6 | 200 |
+| `/api/sistem/surum` | 20 | 3,9 / 5,3 | 0,1 / 0,1 | 4,9 / 6,6 | 200 |
+| `/api/yedekleme/bulut` | 20 | 4,1 / 5,3 | 0,1 / 0,1 | 4,8 / 6,7 | 200 |
+| `/api/raporlar/tedarikci-fiyat` | 20 | 3,7 / 5,2 | 0 / 0 | 4,6 / 6,6 | 200 |
+| `/api/auth/oturumlar` | 20 | 4,1 / 5,1 | 0,3 / 0,3 | 5,7 / 6,7 | 200 |
+| `/api/kalite/sicaklik` | 20 | 3,5 / 4,8 | 0,1 / 0,1 | 4,4 / 6,6 | 200 |
+| `/api/aylik-rapor/ayar` | 20 | 2,4 / 4,7 | 0,1 / 0,1 | 3,3 / 5 | 200 |
+| `/api/kullanicilar` | 20 | 2,9 / 4,6 | 0,6 / 0,6 | 3,4 / 5 | 200 |
+| `/api/veresiye` | 20 | 3,2 / 4,6 | 0,1 / 0,1 | 4 / 4,6 | 200 |
+| `/api/ayarlar` | 20 | 3,3 / 4,3 | 0 / 0 | 4,2 / 6,2 | 200 |
+| `/api/mobil-eslesme/cihazlar` | 20 | 2,7 / 4,3 | 0 / 0 | 4,2 / 6 | 200 |
+| `/api/kalite/geri-cagirmalar` | 20 | 3,3 / 4,2 | 0 / 0 | 4,6 / 5,9 | 200 |
+| `/api/kalite/sensorler` | 20 | 3,4 / 4,2 | 0 / 0 | 4,7 / 6 | 200 |
+| `/api/kamu/medula/receteler` | 20 | 3,4 / 4,2 | 0 / 0 | 4,8 / 6,1 | 200 |
+| `/api/ayarlar/donem-kilidi` | 20 | 3,1 / 4,1 | 0 / 0 | 4,4 / 5,9 | 200 |
+| `/api/ayarlar/doviz-kurlari` | 20 | 2,8 / 4,1 | 0,1 / 0,1 | 3,6 / 5,6 | 200 |
+| `/api/auth/iki-adim` | 20 | 2,7 / 4 | 0 / 0 | 3,6 / 5,5 | 200 |
+| `/api/musteriler/dogum-gunleri` | 20 | 3,1 / 4 | 0 / 0 | 3,8 / 5,1 | 200 |
+| `/api/bildirim-cihazlari` | 20 | 2,6 / 3,9 | 0,1 / 0,1 | 4,1 / 5,1 | 200 |
+| `/api/istekler` | 20 | 2,5 / 3,9 | 0 / 0 | 3,3 / 5,5 | 200 |
+| `/api/kamu/durum` | 20 | 3,3 / 3,9 | 0,7 / 0,7 | 4,1 / 5,4 | 200 |
+| `/api/raporlar/iadeler` | 20 | 2,5 / 3,9 | 0 / 0 | 2,8 / 4 | 200 |
+| `/api/ilaclar/fiyat-degisenler` | 20 | 3 / 3,8 | 0 / 0 | 4,2 / 4,8 | 200 |
+| `/api/kampanyalar/aktif` | 20 | 3 / 3,8 | 0 / 0 | 3,8 / 5,1 | 200 |
+| `/api/ilaclar/degisenler` | 20 | 2,8 / 3,6 | 0 / 0 | 4,1 / 5,3 | 200 |
+| `/api/islem-kayitlari/kaynaklar` | 20 | 2,9 / 3,6 | 0 / 0 | 3,9 / 5,4 | 200 |
+| `/api/istekler/hasta-baglantisi` | 20 | 2,8 / 3,6 | 0 / 0 | 3,5 / 4,7 | 200 |
+| `/api/kamu/its/kuyruk` | 20 | 3 / 3,6 | 0 / 0 | 4 / 5,5 | 200 |
+| `/api/kasa-kapanislari/hareketler` | 20 | 2,7 / 3,6 | 0 / 0 | 3,9 / 5 | 200 |
+| `/api/musteri-ekrani/anahtar` | 20 | 2,5 / 3,6 | 0,1 / 0,1 | 2,9 / 5,1 | 200 |
+| `/api/ozel-sigorta/kurumlar` | 20 | 2,5 / 3,6 | 0 / 0 | 3 / 4,9 | 200 |
+| `/api/bildirimler` | 20 | 2,2 / 3,5 | 0 / 0 | 3,1 / 4,4 | 200 |
+| `/api/kasa-kapanislari` | 20 | 3 / 3,5 | 0 / 0 | 4,1 / 5 | 200 |
+| `/api/nobetler` | 20 | 2,4 / 3,5 | 0 / 0 | 3,4 / 4,5 | 200 |
+| `/api/sistem/ayarlar/disa-aktar` | 20 | 2,1 / 3,5 | 0,1 / 0,1 | 2,8 / 4 | 200 |
+| `/api/veri-tasima/aktarimlar` | 20 | 2,5 / 3,5 | 0 / 0 | 3,1 / 5,1 | 200 |
+| `/api/banka/hesaplar` | 20 | 2,1 / 3,4 | 0 / 0 | 2,8 / 5,4 | 200 |
+| `/api/raporlar/kontrollu-ilac` | 20 | 2,5 / 3,4 | 0 / 0 | 3,2 / 4,6 | 200 |
+| `/api/sistem/hata-raporu` | 20 | 2,6 / 3,4 | 0,2 / 0,2 | 3,3 / 4,5 | 200 |
+| `/api/health` | 20 | 2,4 / 3,3 | 0 / 0 | 2,8 / 4,2 | 200 |
+| `/api/muhasebe/aylik-paket/kolonlar` | 20 | 2,5 / 3,3 | 0,9 / 0,9 | 3,1 / 4,8 | 200 |
+| `/api/sistem/https` | 20 | 2,6 / 3,3 | 0,1 / 0,1 | 3,6 / 4,4 | 200 |
+| `/api/titck/pasif-stok` | 20 | 2 / 3,3 | 0 / 0 | 2,5 / 4,8 | 200 |
+| `/api/capraz-satis/secenekler` | 20 | 1,9 / 3,1 | 0,7 / 0,7 | 2,4 / 3,7 | 200 |
+| `/api/emanetler` | 20 | 2,2 / 3,1 | 0 / 0 | 2,8 / 4,5 | 200 |
+| `/api/musteriler/kvkk/saklama` | 20 | 2,5 / 3,1 | 0 / 0 | 3,6 / 4,5 | 200 |
+| `/api/musteriler/sadakat/ayarlar` | 20 | 2,5 / 3,1 | 0 / 0 | 3,5 / 4,7 | 200 |
+| `/api/sgk/durum` | 20 | 1,8 / 3,1 | 0,2 / 0,2 | 2,1 / 4,1 | 200 |
+| `/api/subeler` | 20 | 1,9 / 3,1 | 0,3 / 0,3 | 2,3 / 3,3 | 200 |
+| `/api/faturalar/klasor` | 20 | 2,1 / 3 | 0 / 0 | 2,3 / 3,2 | 200 |
+| `/api/hediye-cekleri` | 20 | 2,3 / 3 | 0 / 0 | 2,9 / 4,4 | 200 |
+| `/api/takip/raporlar` | 20 | 2,3 / 3 | 0,1 / 0,1 | 2,6 / 3,7 | 200 |
+| `/api/recete-kontrol` | 20 | 1,9 / 2,9 | 0,1 / 0,1 | 2,2 / 4 | 200 |
+| `/api/recete-kontrol/ozet` | 20 | 2,1 / 2,9 | 0,1 / 0,1 | 2,5 / 4,1 | 200 |
+| `/api/sayimlar` | 20 | 2,3 / 2,9 | 0 / 0 | 2,7 / 4,1 | 200 |
+| `/api/sistem/duyurular` | 20 | 2,2 / 2,9 | 0 / 0 | 2,8 / 4 | 200 |
+| `/api/sistem/guncelleme` | 20 | 2,4 / 2,9 | 0,2 / 0,2 | 3,1 / 3,7 | 200 |
+| `/api/sistem/iki-adim-politikasi` | 20 | 2,2 / 2,9 | 0 / 0 | 3 / 4,1 | 200 |
+| `/api/depo-iade` | 20 | 2,3 / 2,8 | 0 / 0 | 2,7 / 3,5 | 200 |
+| `/api/e-arsiv` | 20 | 2,2 / 2,8 | 0 / 0 | 2,7 / 3,7 | 200 |
+| `/api/e-arsiv/ayarlar` | 20 | 2,1 / 2,8 | 0,3 / 0,3 | 2,8 / 4 | 200 |
+| `/api/musteri-gruplari` | 20 | 1,7 / 2,8 | 0 / 0 | 2,1 / 3,8 | 200 |
+| `/api/siparisler` | 20 | 2,2 / 2,8 | 0 / 0 | 2,6 / 3,3 | 200 |
+| `/api/sistem/ayarlar/degisiklikler` | 20 | 2 / 2,8 | 0,1 / 0,1 | 2,5 / 4,1 | 200 |
+| `/api/yedekleme/otomatik/ayar` | 20 | 2 / 2,8 | 0,1 / 0,1 | 2,9 / 4,3 | 200 |
+| `/api/faturalar/yardim/urun-ara` | 20 | 2 / 2,7 | 0 / 0 | 2,3 / 3,3 | 200 |
+| `/api/fiyat-listesi/ileri` | 20 | 1,7 / 2,7 | 0 / 0 | 2,2 / 3,7 | 200 |
+| `/api/takip/olcum-tipleri` | 20 | 2,3 / 2,7 | 0,5 / 0,5 | 2,4 / 3,3 | 200 |
+| `/api/transferler/subeler` | 20 | 2,2 / 2,7 | 0,1 / 0,1 | 3,4 / 3,8 | 200 |
+| `/api/belgeler/yedek-ayari` | 20 | 1,9 / 2,6 | 0 / 0 | 2,6 / 3,8 | 200 |
+| `/api/faturalar/yardim/urun` | 20 | 1,3 / 2,6 | 0 / 0 | 1,7 / 3 | 200 |
+| `/api/gorevler` | 20 | 1,6 / 2,6 | 0 / 0 | 2,2 / 3,9 | 200 |
+| `/api/nobetler/export` | 20 | 2 / 2,6 | 0 / 0 | 2,8 / 4,1 | 200 |
+| `/api/veresiye/planlar` | 20 | 2 / 2,6 | 0,1 / 0,1 | 2,5 / 3,5 | 200 |
+| `/api/iadeler` | 20 | 1,8 / 2,5 | 0 / 0 | 2,3 / 3,3 | 200 |
+| `/api/satislar/bekleyen` | 20 | 2 / 2,5 | 0 / 0 | 2,4 / 3,8 | 200 |
+| `/api/titck/durum` | 20 | 1,7 / 2,5 | 0,1 / 0,1 | 2,2 / 3,5 | 200 |
+| `/api/veri-tasima/alanlar` | 20 | 2,1 / 2,5 | 0,5 / 0,5 | 2,9 / 3,9 | 200 |
+| `/api/gorevler/etiketler` | 20 | 1,7 / 2,4 | 0,1 / 0,1 | 2,2 / 3,2 | 200 |
+| `/api/gun-sonu/ayar` | 20 | 1,7 / 2,4 | 0,1 / 0,1 | 1,9 / 2,6 | 200 |
+| `/api/sgk/icd` | 20 | 1,8 / 2,3 | 0 / 0 | 2,1 / 3,4 | 200 |
+| `/api/transferler` | 20 | 1,8 / 2,3 | 0 / 0 | 2,3 / 3 | 200 |
+| `/api/gorevler/ekip` | 20 | 1,5 / 2,2 | 0,2 / 0,2 | 2 / 2,9 | 200 |
+| `/api/vardiyalar/notlar` | 20 | 1,7 / 2,2 | 0 / 0 | 2,4 / 2,9 | 200 |
+| `/api/giderler` | 20 | 1,4 / 2,1 | 0 / 0 | 1,8 / 2,4 | 200 |
+| `/api/vardiyalar` | 20 | 1,4 / 2,1 | 0,3 / 0,3 | 1,9 / 2,7 | 200 |
+| `/api/vardiyalar/bugun` | 20 | 1,4 / 2,1 | 0 / 0 | 2 / 2,9 | 200 |
+| `/api/okc/ayar` | 20 | 1,1 / 1,8 | 0,1 / 0,1 | 1,4 / 2,3 | 200 |
+
+| Adres | Neden |
+| --- | --- |
+| `/api/asistan/etiket-kuyrugu` | ölçülmedi · Kota, yeterli başarı yok |
+| `/api/asistan/izinler` | ölçülmedi · Parametresiz yanıt 429; gereken girdi veya ayar yok |
+| `/api/belgeler` | ölçülmedi · Parametresiz yanıt 400; gereken girdi veya ayar yok |
+| `/api/emanetler/mutabakat` | ölçülmedi · Parametresiz yanıt 400; gereken girdi veya ayar yok |
+| `/api/ilac-bilgi/karsilastir` | ölçülmedi · Parametresiz yanıt 400; gereken girdi veya ayar yok |
+| `/api/ilac-bilgi/tespit` | ölçülmedi · Parametresiz yanıt 400; gereken girdi veya ayar yok |
+| `/api/ilaclar/karekod` | ölçülmedi · Parametresiz yanıt 400; gereken girdi veya ayar yok |
+| `/api/its/seri` | ölçülmedi · Parametresiz yanıt 400; gereken girdi veya ayar yok |
+| `/api/kalite/geri-cagirma/sorgu` | ölçülmedi · Parametresiz yanıt 400; gereken girdi veya ayar yok |
+| `/api/mal-kabul/uclu` | ölçülmedi · Parametresiz yanıt 404; gereken girdi veya ayar yok |
+| `/api/musteri-ekrani/akis` | ölçülmedi · SSE sürekli açık |
+| `/api/raporlar/envanter` | ölçülmedi · Parametresiz yanıt 400; gereken girdi veya ayar yok |
+| `/api/stok-analizi/excel` | ölçülmedi · Kota, yeterli başarı yok |
+| `/api/takip/olcumler` | ölçülmedi · Parametresiz yanıt 400; gereken girdi veya ayar yok |
+| `/api/titck/ara` | ölçülmedi · Parametresiz yanıt 400; gereken girdi veya ayar yok |
+| `/api/uts` | ölçülmedi · Kota, yeterli başarı yok |
+| `/api/veri-tasima/yerel/tara` | ölçülmedi · Yerel kaynak taraması veya haricî ayar kapsamı |
+| `/api/yedekleme/export` | ölçülmedi · Zaman aşımı |
+
+</details>
+
+### 2.2 Sunucu açılışı
+
+| İş | Boş n=20 | Büyük n=20 |
+| --- | --- | --- |
+| Yeni süreç → health 200 | 31.053,9 / 43.983,4 | 31.700,6 / 64.867,9 |
+| App ve bağımlılıkları | 25.657,3 / 36.903,9 | 22.765,9 / 51.751,1 |
+| DB açma, mevcut şema ve göçler | 845,4 / 3.152,5 | 888,8 / 2.064,8 |
+| Parti eşitleme | 10,1 / 30,4 | 59,3 / 116,8 |
+| Statik özet ve HTML | 321,1 / 2.475,1 | 450,7 / 2.542 |
+| Katalog modülü | 2,3 / 4,9 | 2,5 / 6,9 |
+| Mobil katalog modülü | 2,3 / 86,4 | 2,3 / 7,9 |
+| İlaç bilgi modülü | 2,6 / 6,7 | 10,2 / 83,9 |
+| Çapraz satış veri modülü | 2,4 / 5,2 | 2,5 / 11,3 |
+| Fiyat güncelleme (vadesi gelmiş kalem yok) | 0,4 / 1,2 | 0,6 / 1,5 |
+| Demo denetimi | 0,1 / 0,3 | 0,1 / 0,2 |
+| Otomatik yedek (kapalı) | 0,1 / 0,3 | 0,1 / 0,2 |
+| Gün sonu kaydı | 0,5 / 1,4 | 0,5 / 2,5 |
+| Fatura izleyici kaydı | 0,2 / 0,6 | 0,2 / 0,3 |
+| Aylık rapor kaydı | 0,1 / 0,3 | 0,1 / 0,4 |
+| İşlem temizleme kaydı | 0,4 / 0,7 | 0,4 / 1,3 |
+| HTTPS ayarı (kapalı) | 7,8 / 152,1 | 15,1 / 106,8 |
+
+server/index.js, HTTP, her boş koşuda yeni dosya ve büyükte güncel şema kopyası. İç içe süreler toplanmaz. Tek tek DDL, tüm kataloğu belleğe alma, aktif TLS üretimi, vadesi gelmiş toplu fiyat, ITS/Medula zamanlayıcı kaydı ve gerçek dış zamanlayıcı işleri **ölçülmedi**. Zamanlayıcı satırları yalnız kayıt maliyeti. `web/server/index.js:72–112`
+
+### 2.3 Sunucu belleği
+
+| Nokta | n | RSS MiB | heapUsed MiB |
+| --- | --- | --- | --- |
+| Açılış empty | 20 | 115,5 / 124,8 | 35,3 / 39,1 |
+| Açılış large | 20 | 118,8 / 125,6 | 35,3 / 41,5 |
+| Kullanım sırasında | 30 | 296,6 / 360,5 | 62 / 73,8 |
+| 15 dk sonrası | 20 | 296,2 / 296,2 | 73,9 / 74,1 |
+
+Yaklaşık 2 sn aralıkla 10 okuma ve her 5 okumada satış. Durumlar 200 × 449, POST 201 × 90, TimeoutError × 1. Koşu 15,1 dk. Son 20 okuma aynı sürecin 100 ms aralıklı örnekleri. 20 bağımsız 15 dk koşu ölçülmedi. İlk uzun koşuda günlük otomatik yedek de devreye girdi; yedeksiz kontrol koşusu ölçülmedi. RSS işçi/native payı dahil, heapUsed ana izolatındır.
+
+| Yapı | Sınır ve içerik |
+| --- | --- |
+| yavasIstek.js:3–26, olcum.js:4 | 200 yavaş istek ve 5 dk gecikme. Rota sayaçları anahtar sayısına göre. |
+| apiSinirlayici.js:8–34 | Dakika/20.000 anahtar. |
+| oturumDeposu.js:15–37 | SQLite oturum, son yazma Map’i, 15 dk temizleme. Test sonunda 1 oturum. |
+| routes/stokAnalizi.js:13–37, bildirimMerkezi.js:312–335 | 60 sn; filtre/rol/bağlantı kapsamı. Byte bazında toplam sınır ölçülmedi. |
+| routes/veriTasima.js:15–22,46–50,98,263 | 150 MB analiz isteği limiti, token 1 saat, aktarım işleri en çok 100. Toplam yük ve yerel tarama Map’i üst sınırı ölçülmedi. |
+| agirIs.js:4–6,22–61 | 2 işçi ve başlayan işe 5 dk. Kuyruk boyutu/bayt üst sınırı yok. |
+
+### 2.4 SQLite, sorgu planı ve disk
+
+| PRAGMA | Başlangıç | Aday |
+| --- | --- | --- |
+| journal_mode | wal | WAL koru; DELETE/FULL kıyas |
+| synchronous | 1 | NORMAL mevcut; FULL dayanıklılık kıyası |
+| cache_size | -2000 | -8192 KiB aday |
+| mmap_size | 0 | 32 MiB aday |
+| temp_store | 0 | MEMORY A/B |
+| busy_timeout | 5000 | 5000; kısa bekleme yeniden deneme ile |
+| wal_autocheckpoint | 1000 | 500 A/B |
+| page_count | 9541 | mevcut |
+| page_size | 4096 | mevcut |
+| freelist_count | 0 | mevcut |
+| auto_vacuum | 0 | mevcut |
+
+| Varyant | S1 ms | S2 ms | 650 satır commit ms | WAL tepe MiB | sqlite_stat | Tekil kurulum ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| base | 1.376,4 / 2.255 | 483,8 / 664,6 | 5,5 / 11 | 1,9 | yok | 0 |
+| cache8MiB | 263,8 / 1.510,6 | 204,1 / 857,8 | 3,1 / 5,3 | 1,9 | yok | 0 |
+| mmap32MiB | 167 / 361,1 | 367,1 / 586,1 | 3,1 / 5,1 | 1,9 | yok | 0 |
+| tempMemory | 1.311,3 / 1.874,3 | 320,9 / 497,7 | 2,8 / 3,4 | 1,9 | yok | 0 |
+| optimize | 101,5 / 203,6 | 331,7 / 534,4 | 2,7 / 4,3 | 1,9 | sqlite_stat1 | 113,8 |
+| analyze | 76,5 / 175,9 | 252,3 / 410,1 | 5,9 / 20,2 | 1,9 | sqlite_stat1 | 97,6 |
+| shortBusy | 788,8 / 1.224,9 | 279,4 / 435,4 | 3 / 5,9 | 1,9 | yok | 0 |
+| writeFull | 757,9 / 1.690,1 | 350,7 / 561,3 | 13,5 / 25,2 | 1,9 | yok | 0 |
+| checkpoint500 | 945,2 / 1.641,2 | 358,5 / 593,9 | 4,7 / 22,4 | 1,9 | yok | 0 |
+| deleteJournal | 1.704,7 / 2.557 | 367,2 / 566,9 | 67,2 / 95,6 | 0 | yok | 201,4 |
+
+S1/S2 mikrotestte `/api/hatirlatmalar/ilac-bitis` ve `/api/ilaclar/uyarilar`. 20 tekrar, sıcak OS önbelleği ve gerçek dosya kopyaları. PRAGMA kurulum maliyeti tekil. Varyantlar ardışık, aynı anda başka ölçümler koştu. ANALYZE ve optimize adayları gözlenen farklara rağmen ayar kararı için rastgele sıralı tekrar ve plan değişikliği doğrulaması ister.
+
+| busy_timeout | 225 ms kilit altında ms | SQLITE_BUSY |
+| --- | --- | --- |
+| 5000 | 286,9 / 374,1 | 0 / 20 |
+| 1500 | 275,2 / 332,2 | 0 / 20 |
+| 50 | 111 / 275,3 | 14 / 20 |
+
+| Sorgu | ms | EXPLAIN |
+| --- | --- | --- |
+| yerel gun | 27,4 / 137,1 | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` |
+| UTC aralik | 0,1 / 0,2 | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=? AND tarih>? AND tarih<?)` |
+| urun metin | 8,8 / 25,7 | `SCAN ilaclar` → `USE TEMP B-TREE FOR ORDER BY` |
+| barkod | 0,1 / 0,1 | `SEARCH ilaclar USING INDEX sqlite_autoindex_ilaclar_1 (barkod=?)` |
+
+İki tarih ifadesi için bugün sayım ve tutar aynı çıktı.
+
+Başlangıçta sqlite_stat yok. Kaynakta ANALYZE/PRAGMA optimize çağrısı bulunmadı. Seed işleminden sonra WAL 38 MiB, kullanım sonu WAL 4 MiB ve DB 37,8 MiB. İlk boş sayfa 0. WAL tahsisli dosya boyutu. Uzun okuyucu checkpoint baskısı ve VACUUM A/B **ölçülmedi**. Bu fikstürde rutin VACUUM için boş sayfa kanıtı yok. Üretimde boş sayfa, serbest disk, doğrulanmış yedek ve bakım penceresiyle karar ver. [SQLite PRAGMA belgeleri](https://www.sqlite.org/pragma.html)
+
+EXPLAIN QUERY PLAN ayrı SQL izinden. 335 rota/SQL bileşimi, aşağıda tek profilde ≥8 ms olan kaynaklı ifadeler. SQL başına zaman yalnız 20 tekrar grubuna alınanlarda var. SCAN USING INDEX dizinin tamamını dolaşabilir; SEARCH (sube_id=?) tarih aralığının kullanılmadığına işaret eder.
+
+| Uç / iş | Kaynak | Plan | SQL ms |
+| --- | --- | --- | --- |
+| `/api/hatirlatmalar/ilac-bitis` | `web/server/routes/hatirlatmalar.js:64` | `SEARCH sa USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH sk USING COVERING INDEX idx_satis_kalemleri_satis_ilac (satis_id=?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?)` → `USE TEMP B-TREE FOR GROUP BY` | 1.376,4 / 2.255 |
+| `/api/gun-sonu/onizleme` | `web/server/routes/hatirlatmalar.js:64` | `SEARCH sa USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH sk USING COVERING INDEX idx_satis_kalemleri_satis_ilac (satis_id=?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?)` → `USE TEMP B-TREE FOR GROUP BY` | 1.376,4 / 2.255 |
+| `/api/bildirim-merkezi` | `web/server/routes/hatirlatmalar.js:64` | `SEARCH sa USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH sk USING COVERING INDEX idx_satis_kalemleri_satis_ilac (satis_id=?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?)` → `USE TEMP B-TREE FOR GROUP BY` | 1.376,4 / 2.255 |
+| `/api/ilaclar/uyarilar` | `web/server/routes/ilaclar.js:63` | `SCAN i USING INDEX idx_ilaclar_ad_nocase` → `SEARCH s USING INDEX sqlite_autoindex_ilac_stok_1 (ilac_id=? AND sube_id=?) LEFT-JOIN` → `CORRELATED SCALAR SUBQUERY 1` → `SEARCH p USING INDEX idx_ilac_partileri_ilac_sube_skt (ilac_id=? AND sube_id=?)` → `CORRELATED SCALAR SUBQUERY 2` → `SEARCH p USING INDEX idx_ilac_partileri_ilac_sube (ilac_id=? AND sube_id=?)` → `USE TEMP B-TREE FOR ORDER BY` | 483,8 / 664,6 |
+| `/api/raporlar/olu-stok` | `web/server/routes/raporlar.js:703` | `MATERIALIZE son_satislar` → `SEARCH sa USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH sk USING COVERING INDEX idx_satis_kalemleri_satis_ilac (satis_id=?)` → `USE TEMP B-TREE FOR GROUP BY` → `MATERIALIZE parti_skt` → `SEARCH ilac_partileri USING INDEX idx_bm_parti_skt (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` → `SEARCH s USING INDEX idx_ilac_stok_sube_ilac (sube_id=?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?)` → `BLOOM FILTER ON ss (ilac_id=?)` → `SEARCH ss USING AUTOMATIC COVERING INDEX (ilac_id=?) LEFT-JOIN` → `BLOOM FILTER ON p (ilac_id=?)` → `SEARCH p USING AUTOMATIC COVERING INDEX (ilac_id=?) LEFT-JOIN` → `USE TEMP B-TREE FOR ORDER BY` | 742 / 2.154,5 |
+| `/api/faturalar/depo-karsilastirma` | `web/server/routes/faturalar.js:687` | `COMPOUND QUERY` → `LEFT-MOST SUBQUERY` → `SEARCH mk USING INDEX idx_mal_kabulleri_sube_tarih (sube_id=?)` → `SEARCH mkk USING INDEX idx_mal_kabul_kalemleri_kabul (mal_kabul_id=?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?)` → `SEARCH t USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN` → `UNION ALL` → `SEARCH f USING INDEX idx_bm_fatura (sube_id=?)` → `CORRELATED SCALAR SUBQUERY 2` → `SEARCH mk USING INDEX idx_mal_kabul_fatura (fatura_id=?)` → `SEARCH k USING INDEX idx_fatura_kalemleri_fatura (fatura_id=?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?)` | 799,8 / 1.290,7 |
+| `/api/ilaclar/disa-aktar` | `web/server/routes/ilaclar.js:63` | `SCAN i USING INDEX idx_ilaclar_ad_nocase` → `SEARCH s USING INDEX sqlite_autoindex_ilac_stok_1 (ilac_id=? AND sube_id=?) LEFT-JOIN` → `CORRELATED SCALAR SUBQUERY 1` → `SEARCH p USING INDEX idx_ilac_partileri_ilac_sube_skt (ilac_id=? AND sube_id=?)` → `CORRELATED SCALAR SUBQUERY 2` → `SEARCH p USING INDEX idx_ilac_partileri_ilac_sube (ilac_id=? AND sube_id=?)` → `USE TEMP B-TREE FOR ORDER BY` | 483,8 / 664,6 |
+| `/api/ilaclar` | `web/server/routes/ilaclar.js:63` | `SCAN i USING INDEX idx_ilaclar_ad_nocase` → `SEARCH s USING INDEX sqlite_autoindex_ilac_stok_1 (ilac_id=? AND sube_id=?) LEFT-JOIN` → `CORRELATED SCALAR SUBQUERY 1` → `SEARCH p USING INDEX idx_ilac_partileri_ilac_sube_skt (ilac_id=? AND sube_id=?)` → `CORRELATED SCALAR SUBQUERY 2` → `SEARCH p USING INDEX idx_ilac_partileri_ilac_sube (ilac_id=? AND sube_id=?)` → `USE TEMP B-TREE FOR ORDER BY` | 483,8 / 664,6 |
+| `/api/faturalar/depo-karsilastirma/excel` | `web/server/routes/faturalar.js:687` | `COMPOUND QUERY` → `LEFT-MOST SUBQUERY` → `SEARCH mk USING INDEX idx_mal_kabulleri_sube_tarih (sube_id=?)` → `SEARCH mkk USING INDEX idx_mal_kabul_kalemleri_kabul (mal_kabul_id=?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?)` → `SEARCH t USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN` → `UNION ALL` → `SEARCH f USING INDEX idx_bm_fatura (sube_id=?)` → `CORRELATED SCALAR SUBQUERY 2` → `SEARCH mk USING INDEX idx_mal_kabul_fatura (fatura_id=?)` → `SEARCH k USING INDEX idx_fatura_kalemleri_fatura (fatura_id=?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?)` | 799,8 / 1.290,7 |
+| `/api/satislar/panel-ozet` | `web/server/routes/satislar.js:554` | `SEARCH sa USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH sk USING INDEX idx_satis_kalemleri_satis_ilac (satis_id=?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?)` → `USE TEMP B-TREE FOR GROUP BY` → `USE TEMP B-TREE FOR ORDER BY` | 167,2 / 828,2 |
+| `/api/ilac-bilgi/gezgin` | `web/server/routes/ilacBilgi.js:37` | `SCAN i USING INDEX idx_ilaclar_ad_nocase` → `SEARCH s USING INDEX sqlite_autoindex_ilac_stok_1 (ilac_id=? AND sube_id=?) LEFT-JOIN` → `SEARCH b USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN` → `USE TEMP B-TREE FOR ORDER BY` | 135,1 / 375,3 |
+| `/api/satislar/panel-ozet` | `web/server/routes/satislar.js:605` | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | 92,6 / 405,4 |
+| `/api/faturalar` | `web/server/routes/faturalar.js:580` | `SEARCH faturalar USING INDEX idx_faturalar_sube_tarih (sube_id=?)` → `CORRELATED SCALAR SUBQUERY 1` → `SEARCH k USING COVERING INDEX idx_fatura_kalemleri_fatura (fatura_id=?)` → `CORRELATED SCALAR SUBQUERY 2` → `SEARCH k USING INDEX idx_fatura_kalemleri_fatura (fatura_id=?)` → `USE TEMP B-TREE FOR ORDER BY` | 49,7 / 311,7 |
+| `/api/gun-sonu/onizleme` | `web/server/routes/muhasebe.js:244` | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | 26,6 / 139,2 |
+| `/api/bildirim-merkezi` | `web/server/routes/bildirimMerkezi.js:25` | `SEARCH satislar USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` | 24,4 / 45,9 |
+| `/api/hedefler` | `web/server/routes/hedefler.js:26` | `CO-ROUTINE aylar` → `MERGE (UNION)` → `LEFT` → `MATERIALIZE satis` → `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` → `SCAN satis` → `USE TEMP B-TREE FOR ORDER BY` → `RIGHT` → `MATERIALIZE iade` → `SEARCH iadeler USING INDEX idx_iadeler_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` → `SCAN iade` → `USE TEMP B-TREE FOR ORDER BY` → `SCAN aylar` → `BLOOM FILTER ON satis (ay=?)` → `SEARCH satis USING AUTOMATIC COVERING INDEX (ay=?) LEFT-JOIN` → `BLOOM FILTER ON iade (ay=?)` → `SEARCH iade USING AUTOMATIC COVERING INDEX (ay=?) LEFT-JOIN` | 187,5 / 494,7 |
+| `/api/satislar/panel-ozet` | `web/server/routes/satislar.js:588` | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | 26,4 / 82,2 |
+| `/api/gun-sonu/onizleme` | `web/server/gunSonuOzeti.js:34` | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` | 23,9 / 49,9 |
+| `/api/aylik-rapor/pdf` | `web/server/aylikRapor.js:44` | `SEARCH s USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH k USING INDEX idx_satis_kalemleri_satis (satis_id=?)` → `USE TEMP B-TREE FOR GROUP BY` → `USE TEMP B-TREE FOR ORDER BY` | 91,1 / 299,7 |
+| `/api/aylik-rapor/pdf` | `web/server/routes/raporlar.js:517` | `SEARCH sa USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH sk USING INDEX idx_satis_kalemleri_satis (satis_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | 63,3 / 404,8 |
+| `/api/oneriler` | `web/server/stokAnaliz.js:32` | `MATERIALIZE satis` → `SEARCH sa USING COVERING INDEX idx_satislar_sube_tarih (sube_id=? AND tarih>?)` → `SEARCH sk USING INDEX idx_satis_kalemleri_satis (satis_id=?)` → `USE TEMP B-TREE FOR GROUP BY` → `MATERIALIZE iade` → `SEARCH ia USING INDEX idx_iadeler_sube_tarih (sube_id=? AND tarih>?)` → `SEARCH sa USING INTEGER PRIMARY KEY (rowid=?)` → `SEARCH ik USING INDEX idx_iade_kalemleri_iade (iade_id=?)` → `USE TEMP B-TREE FOR GROUP BY` → `SCAN i USING INDEX idx_ilaclar_ad_nocase` → `SEARCH s USING INDEX sqlite_autoindex_ilac_stok_1 (ilac_id=? AND sube_id=?) LEFT-JOIN` → `BLOOM FILTER ON sa (ilac_id=?)` → `SEARCH sa USING AUTOMATIC COVERING INDEX (ilac_id=?) LEFT-JOIN` → `BLOOM FILTER ON ia (ilac_id=?)` → `SEARCH ia USING AUTOMATIC COVERING INDEX (ilac_id=?) LEFT-JOIN` → `USE TEMP B-TREE FOR ORDER BY` | 99,3 / 511,2 |
+| `/api/kasa-kapanislari/ozet` | `web/server/routes/kasaKapanislari.js:146` | `SEARCH satislar USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` | 29,3 / 122,5 |
+| `/api/aylik-rapor/pdf` | `web/server/routes/faturalar.js:687` | `COMPOUND QUERY` → `LEFT-MOST SUBQUERY` → `SEARCH mk USING INDEX idx_mal_kabulleri_sube_tarih (sube_id=?)` → `SEARCH mkk USING INDEX idx_mal_kabul_kalemleri_kabul (mal_kabul_id=?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?)` → `SEARCH t USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN` → `UNION ALL` → `SEARCH f USING INDEX idx_bm_fatura (sube_id=?)` → `CORRELATED SCALAR SUBQUERY 2` → `SEARCH mk USING INDEX idx_mal_kabul_fatura (fatura_id=?)` → `SEARCH k USING INDEX idx_fatura_kalemleri_fatura (fatura_id=?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?)` | 799,8 / 1.290,7 |
+| `/api/aylik-rapor/pdf` | `web/server/routes/raporlar.js:488` | `CO-ROUTINE satis_ozeti` → `SEARCH sa USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH k USING INDEX idx_satis_kalemleri_satis_ilac (satis_id=?) LEFT-JOIN` → `USE TEMP B-TREE FOR GROUP BY` → `SCAN s` → `SEARCH u USING INTEGER PRIMARY KEY (rowid=?)` → `USE TEMP B-TREE FOR GROUP BY` → `USE TEMP B-TREE FOR ORDER BY` | 116 / 430,3 |
+| `/api/aylik-rapor/pdf` | `web/server/routes/muhasebe.js:49` | `SEARCH s USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH k USING INDEX idx_satis_kalemleri_satis_ilac (satis_id=?)` | ölçülmedi |
+| `/api/hedefler/aktif` | `web/server/routes/hedefler.js:26` | `CO-ROUTINE aylar` → `MERGE (UNION)` → `LEFT` → `MATERIALIZE satis` → `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` → `SCAN satis` → `USE TEMP B-TREE FOR ORDER BY` → `RIGHT` → `MATERIALIZE iade` → `SEARCH iadeler USING INDEX idx_iadeler_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` → `SCAN iade` → `USE TEMP B-TREE FOR ORDER BY` → `SCAN aylar` → `BLOOM FILTER ON satis (ay=?)` → `SEARCH satis USING AUTOMATIC COVERING INDEX (ay=?) LEFT-JOIN` → `BLOOM FILTER ON iade (ay=?)` → `SEARCH iade USING AUTOMATIC COVERING INDEX (ay=?) LEFT-JOIN` | 187,5 / 494,7 |
+| `/api/gun-sonu/onizleme` | `web/server/routes/bildirimMerkezi.js:25` | `SCAN i` → `SEARCH s USING INDEX sqlite_autoindex_ilac_stok_1 (ilac_id=? AND sube_id=?) LEFT-JOIN` | ölçülmedi |
+| `/api/kasa-kapanislari/ozet` | `web/server/routes/kasaKapanislari.js:138` | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | ölçülmedi |
+| `/api/kasa-kapanislari/x-raporu` | `web/server/routes/kasaKapanislari.js:146` | `SEARCH satislar USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` | 29,3 / 122,5 |
+| `/api/oneriler` | `web/server/oneriler.js:100` | `MATERIALIZE satilanlar` → `SEARCH sa USING COVERING INDEX idx_satislar_sube_tarih (sube_id=? AND tarih>?)` → `SEARCH sk USING COVERING INDEX idx_satis_kalemleri_satis_ilac (satis_id=?)` → `USE TEMP B-TREE FOR GROUP BY` → `SEARCH s USING INDEX idx_ilac_stok_sube_ilac (sube_id=?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?)` → `BLOOM FILTER ON sa (ilac_id=?)` → `SEARCH sa USING AUTOMATIC COVERING INDEX (ilac_id=?) LEFT-JOIN` → `USE TEMP B-TREE FOR ORDER BY` | ölçülmedi |
+| `/api/satislar/panel-ozet` | `web/server/routes/satislar.js:622` | `SEARCH sa USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH sk USING INDEX idx_satis_kalemleri_satis (satis_id=?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN` → `USE TEMP B-TREE FOR GROUP BY` → `USE TEMP B-TREE FOR ORDER BY` | ölçülmedi |
+| `faturaCsv` | `web/server/routes/faturalar.js:765` | `SEARCH faturalar USING INDEX idx_faturalar_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR ORDER BY` | ölçülmedi |
+| `/api/gun-sonu/onizleme` | `web/server/routes/muhasebe.js:42` | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` | ölçülmedi |
+| `/api/oneriler` | `web/server/oneriler.js:117` | `SEARCH sa USING INDEX idx_satislar_sube_tarih (sube_id=?)` | ölçülmedi |
+| `/api/oneriler` | `web/server/oneriler.js:133` | `SEARCH sa USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH sk USING INDEX idx_satis_kalemleri_satis (satis_id=?)` → `USE TEMP B-TREE FOR GROUP BY` → `USE TEMP B-TREE FOR ORDER BY` | ölçülmedi |
+| `/api/kasa-kapanislari/x-raporu` | `web/server/routes/kasaKapanislari.js:215` | `SEARCH sa USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH k USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN` → `USE TEMP B-TREE FOR GROUP BY` → `USE TEMP B-TREE FOR ORDER BY` | ölçülmedi |
+| `/api/satislar/panel-ozet` | `web/server/routes/satislar.js:533` | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | ölçülmedi |
+| `/api/gun-sonu/onizleme` | `web/server/gunSonuOzeti.js:40` | `SEARCH sa USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH sk USING INDEX idx_satis_kalemleri_satis (satis_id=?)` → `USE TEMP B-TREE FOR GROUP BY` → `USE TEMP B-TREE FOR ORDER BY` | ölçülmedi |
+| `/api/aylik-rapor/pdf` | `web/server/routes/muhasebe.js:42` | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` | ölçülmedi |
+| `/api/gun-sonu/onizleme` | `web/server/routes/muhasebe.js:255` | `SEARCH sa USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH so USING INDEX idx_satis_odemeleri_satis (satis_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | ölçülmedi |
+| `/api/depo-iade/adaylar` | `web/server/routes/depoIade.js:49` | `SEARCH p USING INDEX idx_bm_parti_skt (sube_id=? AND skt>? AND skt<?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?)` → `USE TEMP B-TREE FOR LAST TERM OF ORDER BY` | ölçülmedi |
+| `/api/kasa-kapanislari/ozet` | `web/server/routes/kasaKapanislari.js:29` | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | ölçülmedi |
+| `/api/gun-sonu/onizleme` | `web/server/routes/muhasebe.js:49` | `SEARCH s USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH k USING INDEX idx_satis_kalemleri_satis_ilac (satis_id=?)` | ölçülmedi |
+| `/api/gun-sonu/onizleme` | `web/server/routes/muhasebe.js:226` | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | ölçülmedi |
+| `/api/gun-sonu/onizleme` | `web/server/routes/bildirimMerkezi.js:25` | `SEARCH satislar USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` | 24,4 / 45,9 |
+| `/api/oneriler` | `web/server/oneriler.js:124` | `SEARCH sa USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH sk USING INDEX idx_satis_kalemleri_satis_ilac (satis_id=?)` | ölçülmedi |
+| `/api/kasa-kapanislari/x-raporu` | `web/server/routes/kasaKapanislari.js:138` | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | ölçülmedi |
+| `/api/kasa-kapanislari/x-raporu` | `web/server/routes/kasaKapanislari.js:29` | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | ölçülmedi |
+| `/api/oneriler` | `web/server/oneriler.js:127` | `SEARCH sa USING INDEX idx_satislar_sube_tarih (sube_id=?)` | ölçülmedi |
+| `/api/kasa-kapanislari/ozet` | `web/server/routes/kasaKapanislari.js:49` | `SEARCH sa USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH so USING INDEX idx_satis_odemeleri_satis (satis_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | ölçülmedi |
+| `/api/kasa-kapanislari/x-raporu` | `web/server/routes/kasaKapanislari.js:49` | `SEARCH sa USING COVERING INDEX idx_satislar_sube_tarih (sube_id=?)` → `SEARCH so USING INDEX idx_satis_odemeleri_satis (satis_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | ölçülmedi |
+| `/api/gun-sonu/onizleme` | `web/server/routes/muhasebe.js:235` | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | ölçülmedi |
+| `/api/ilaclar/filtreler` | `web/server/routes/ilaclar.js:150` | `SCAN ilaclar` → `USE TEMP B-TREE FOR DISTINCT` | ölçülmedi |
+| `/api/kasa-kapanislari/x-raporu` | `web/server/routes/kasaKapanislari.js:208` | `SEARCH satislar USING INDEX idx_satislar_sube_tarih (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | ölçülmedi |
+| `/api/ilaclar/ozet` | `web/server/routes/ilaclar.js:129` | `SCAN i` → `CORRELATED SCALAR SUBQUERY 1` → `SEARCH ilac_stok USING INDEX sqlite_autoindex_ilac_stok_1 (ilac_id=? AND sube_id=?)` | ölçülmedi |
+| `/api/bildirim-merkezi` | `web/server/routes/bildirimMerkezi.js:25` | `SCAN i` → `SEARCH s USING INDEX sqlite_autoindex_ilac_stok_1 (ilac_id=? AND sube_id=?) LEFT-JOIN` | ölçülmedi |
+| `/api/gun-sonu/onizleme` | `web/server/routes/bildirimMerkezi.js:25` | `SEARCH ist USING INDEX idx_bm_istek (sube_id=? AND durum=?)` → `SEARCH s USING INDEX sqlite_autoindex_ilac_stok_1 (ilac_id=? AND sube_id=?)` | ölçülmedi |
+| `/api/faturalar/aylik` | `web/server/routes/faturalar.js:637` | `SEARCH faturalar USING INDEX idx_bm_fatura (sube_id=?)` → `USE TEMP B-TREE FOR GROUP BY` | ölçülmedi |
+| `/api/faturalar?durum=onay_bekleyen&sirala=tarih&yon=artan` | `web/server/routes/faturalar.js:580` | `SEARCH faturalar USING INDEX idx_bm_fatura (sube_id=? AND durum=? AND mal_kabul_id=?)` → `CORRELATED SCALAR SUBQUERY 1` → `SEARCH k USING COVERING INDEX idx_fatura_kalemleri_fatura (fatura_id=?)` → `CORRELATED SCALAR SUBQUERY 2` → `SEARCH k USING INDEX idx_fatura_kalemleri_fatura (fatura_id=?)` → `USE TEMP B-TREE FOR ORDER BY` | ölçülmedi |
+| `/api/oneriler` | `web/server/oneriler.js:45` | `SEARCH p USING INDEX idx_bm_parti_skt (sube_id=? AND skt>? AND skt<?)` → `SEARCH i USING INTEGER PRIMARY KEY (rowid=?)` | ölçülmedi |
+| `/api/gun-sonu/onizleme` | `web/server/routes/fiyatListesi.js:86` | `SCAN i` → `SEARCH h USING INTEGER PRIMARY KEY (rowid=?)` → `CORRELATED SCALAR SUBQUERY 1` → `SEARCH fiyat_hareketleri USING INDEX idx_fiyat_hareketleri (ilac_id=?)` → `USE TEMP B-TREE FOR ORDER BY` | ölçülmedi |
+| `/api/bildirim-merkezi` | `web/server/routes/fiyatListesi.js:86` | `SCAN i` → `SEARCH h USING INTEGER PRIMARY KEY (rowid=?)` → `CORRELATED SCALAR SUBQUERY 1` → `SEARCH fiyat_hareketleri USING INDEX idx_fiyat_hareketleri (ilac_id=?)` → `USE TEMP B-TREE FOR ORDER BY` | ölçülmedi |
+| `/api/gun-sonu/onizleme` | `web/server/routes/hatirlatmalar.js:65` | `SEARCH sk USING INDEX idx_satis_kalemleri_ilac (ilac_id=?)` → `SEARCH sa USING INTEGER PRIMARY KEY (rowid=?)` → `CORRELATED SCALAR SUBQUERY 1` → `SEARCH ik USING INDEX idx_iade_kalemleri_kalem (satis_kalem_id=?)` | ölçülmedi |
+
+Sık tam taramalar ve sıralamalar için önce tarih fonksiyonunu WHERE’den çıkar ve mevcut satislar(sube_id,tarih) dizinini kullan. Katalog alt dize taramasında barkod eşitliğini koru, diğerleri için FTS5 pilotu. Faturada mevcut idx_bm_fatura ile (sube_id,durum,tarih,id) adayını karşılaştır. Depo iade için (ilac_id,parti_no,mal_kabul_id) seçicilik gösterebilirse değerlendir. Fatura dizinleri **Fatura paketleriyle birlikte**. İzdeki bütün SQL sorgularının ayrı 20 tekrar süresi **ölçülmedi**.
+
+### 2.5 Masaüstü Playwright
+
+| Senaryo | n | Hazır ms | JS KiB | CSS KiB | JSON KiB | Long task adedi | En uzun ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| login cam | 20 | 4.644 / 6.991,2 | 131,6 / 131,6 | 7,4 / 7,4 | 7,6 / 8,7 | 1 / 4 | 174,5 / 370 |
+| login hafif | 20 | 4.671,9 / 7.945,1 | 131,6 / 131,6 | 7,4 / 7,4 | 7,6 / 8,7 | 2 / 4 | 119 / 384 |
+| anasayfa | 20 | 4.253,2 / 4.913,9 | 0 / 0 | 0 / 0 | 7,1 / 7,1 | 4 / 7 | 156,5 / 435 |
+| satis | 20 | 2.470,4 / 4.103,4 | 0 / 0 | 0 / 0 | 0,9 / 0,9 | 2 / 5 | 215 / 480 |
+| ilaclar | 20 | 1.441,8 / 2.178,9 | 7,7 / 7,7 | 0 / 0 | 2,5 / 2,5 | 2 / 4 | 109 / 464 |
+| musteriler | 20 | 1.258,9 / 3.454,4 | 8,6 / 8,6 | 0 / 0 | 1,8 / 1,8 | 1 / 4 | 75 / 344 |
+| faturalar | 20 | 2.138,3 / 3.069,8 | 28,9 / 28,9 | 0 / 0 | 1,6 / 1,7 | 3 / 4 | 249 / 1.278 |
+| stok-analizi | 20 | 5.603,6 / 8.301,6 | 5,1 / 5,1 | 0 / 0 | 4 / 4 | 3 / 7 | 221 / 597 |
+| mal-kabul | 20 | 1.079,3 / 5.325,7 | 8,4 / 8,4 | 0 / 0 | 0,4 / 0,4 | 1 / 3 | 98,5 / 148 |
+| siparisler | 20 | 1.041,3 / 1.956,4 | 7 / 7 | 0 / 0 | 1,5 / 1,7 | 1 / 3 | 74 / 132 |
+| tedarikciler | 20 | 633,3 / 1.116,2 | 3,2 / 3,2 | 0 / 0 | 0,4 / 0,4 | 0 / 2 | 0 / 187 |
+| raporlar | 20 | 1.339,3 / 2.596,9 | 4,7 / 4,7 | 0 / 0 | 1,4 / 1,4 | 1 / 4 | 82,5 / 502 |
+| analiz | 20 | 1.011,8 / 1.771,3 | 2,5 / 2,5 | 0 / 0 | 1,1 / 1,1 | 1 / 3 | 62 / 116 |
+| stok | 20 | 862,3 / 1.922 | 2,6 / 2,6 | 0 / 0 | 2,3 / 2,3 | 1 / 2 | 60 / 167 |
+| iadeler | 20 | 723,6 / 1.610,8 | 3,5 / 3,5 | 0 / 0 | 5,5 / 5,5 | 0 / 2 | 0 / 152 |
+| gorevler | 20 | 606,7 / 1.772,5 | 2,3 / 2,3 | 0 / 0 | 0,3 / 0,3 | 1 / 2 | 55 / 122 |
+| sistem | 20 | 2.322,9 / 4.334,8 | 18,4 / 18,4 | 0 / 0 | 7 / 7,7 | 5 / 8 | 271 / 476 |
+
+JS/CSS/JSON ağdan gelen sıkıştırılmış gövde; tarayıcı cache gövdesi hariç. Cam/hafif aynı cam tasarımının iki kipi. İlk denemede 6 sn hazır olma zaman aşımı, tamamlayıcı koşuda 30 sn kullanıldı. İlk denemede zaman aşımına uğrayan sonuçlar p95 dışındadır; p95, başarılı açılışların dağılımıdır. Fiziksel GPU boya/kompozisyon ayrımı ve gerçek eczane ekran popülerliği **ölçülmedi**.
+
+| Etkileşim | n | ms | Doğrulama |
+| --- | --- | --- | --- |
+| Barkod Enter → doğru yeni sepet satırı | 20 | 181,7 / 354 | Ardışık ayrı barkodlar |
+| Yazma → doğru sonuç | 20 | 424,8 / 515,4 | Son input, 200 ms debounce dahil |
+| Fiziksel USB ve klavye event-to-paint | 0 | ölçülmedi | Donanım ve paint işaretleyicisi yok. |
+
+| 200 geçiş ve GC | Önce | Son | Ara ortanca / p95 |
+| --- | --- | --- | --- |
+| JS heap MiB | 2,8 | 6,3 | 4,8 / 6,2 |
+| CDP DOM düğümü | 2.738 | 34.099 | 19.201 / 32.531 |
+| Bağlı eleman | 876 | 877 | 876 / 877 |
+
+Tek 200 geçiş denemesinde her 10 geçiş sonrası GC, toplam 20 ara örnek. 20 bağımsız tam gezinme koşusu ölçülmedi. Son ekran ve başlangıç ekranı ana sayfa; gizli taslak kullanılan ayrı koşu gerekir.
+
+### 2.6 Statik dosyalar ve Coverage
+
+| Kaynak | Identity KiB | gzip KiB | Brotli KiB | gzip ms | Brotli ms | Cache-Control | ETag tekrar |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `/` | 8,8 / 8,8 | 2,3 / 2,3 | 2,3 / 2,3 | 3,1 / 5,4 | 2,8 / 11,2 | no-cache | 304 |
+| `/login.html` | 3,9 / 3,9 | 1,3 / 1,3 | 1,2 / 1,2 | 1,5 / 2,4 | 2,7 / 4,3 | no-cache | 304 |
+| `/mobil/` | 1,5 / 1,5 | 0,6 / 0,6 | 0,5 / 0,5 | 4,4 / 5,3 | 4,3 / 5,1 | no-cache | 304 |
+| `/mobil/mobil.js` | 104,7 / 104,7 | 31,9 / 31,9 | 32,4 / 32,4 | 6,4 / 9,4 | 6,6 / 10,4 | no-cache | 304 |
+| `/mobil/sw.js` | 2 / 2 | 0,9 / 0,9 | 0,9 / 0,9 | 2,6 / 3,5 | 3 / 3,7 | no-cache | 304 |
+| `/js/app.js` | 45,3 / 45,3 | 13 / 13 | 13,6 / 13,6 | 3,8 / 5,7 | 4,1 / 7,3 | no-cache | 304 |
+| `/css/style.css` | 74,4 / 74,4 | 15,6 / 15,6 | 16,6 / 16,6 | 6,6 / 9,1 | 7,5 / 10,8 | no-cache | 304 |
+| `/js/app.js?v=0dbabde42c` | 45,3 / 45,3 | 13 / 13 | 13,6 / 13,6 | 4,9 / 11,3 | 4,5 / 7,6 | public, max-age=31536000, immutable | 304 |
+
+| Dosya grubu | Adet | Toplam KiB | En büyükleri |
+| --- | --- | --- | --- |
+| Font | 4 | 144,1 | `fonts/bricolage-grotesque-latin.woff2` 75,1 KiB, `fonts/bricolage-grotesque-latin-ext.woff2` 30 KiB, `fonts/manrope-latin.woff2` 24,3 KiB |
+| Görsel | 7 | 117,7 | `mobil/ikonlar/appstore-1024.png` 52,5 KiB, `mobil/ikonlar/ikon-512.png` 26 KiB, `mobil/ikonlar/ikon-maskable-512.png` 20,6 KiB |
+
+| İlk KPI Coverage | n | Kullanılmayan % |
+| --- | --- | --- |
+| js | 20 | 68,3 / 68,3 |
+| css | 20 | 83,7 / 83,7 |
+
+Masaüstü 30, giriş 3, mobil 9 betik. Erken hafifKip ve tema-başlangıç; sonda API/UI, ortak yardımcılar, görünümler, bildirim ve app.js (web/public/index.html:7–16,102–129). Coverage, V8 ve CSS kaynak konumu aralıklarının kapsamını ölçer; bu oranlar statik dosyanın ağ boyutunu göstermez. statik.js:34–86 query string içerik sürümü, 1 yıl immutable, font/görsel 7 gün, HTML/SW no-cache, sürümsüz betik ETag. app.js:86 gzip/br. Gerçek OCR ilk indirme ve yüklenen ürün görselleri **ölçülmedi**.
+
+### 2.7 Telefon 390 px
+
+| Senaryo | n | Hazır ms | JS KiB | CSS KiB | JSON KiB | Long task adedi | En uzun ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| mobil ilk ozet | 20 | 3.650,5 / 7.116,3 | 176,3 / 176,3 | 9,7 / 9,7 | 16,2 / 23,4 | 5 / 7 | 333 / 702 |
+| mobil ozet | 20 | 1.840,5 / 2.818,1 | 0 / 0 | 0 / 0 | 8,2 / 15,2 | 2 / 4 | 170,5 / 466 |
+| mobil hizli-satis | 20 | 1.236 / 2.057,6 | 0 / 0 | 0 / 0 | 14,3 / 21,6 | 2 / 3 | 208,5 / 502 |
+| mobil urunler | 20 | 1.108 / 2.157,5 | 0 / 0 | 0 / 0 | 16,2 / 23,4 | 2 / 4 | 179 / 383 |
+| mobil fatura-tara | 20 | 1.149,6 / 1.829,4 | 0 / 0 | 0 / 0 | 14,7 / 21,8 | 3 / 3 | 267,5 / 421 |
+| mobil bildirim | 20 | 1.119,1 / 2.174 | 0 / 0 | 0 / 0 | 7,9 / 15,1 | 3 / 4 | 180,5 / 267 |
+| mobil profil | 20 | 1.017,6 / 2.109,7 | 0 / 0 | 0 / 0 | 7,6 / 15 | 2 / 3 | 149,5 / 310 |
+
+İlk özet önceden API ile giriş yapılmış temiz bağlamda. Şifre/QR uçtan uca giriş, pil ve gerçek cihazdaki ağ **ölçülmedi**.
+
+| Davranış | Kanıt ve sonuç |
+| --- | --- |
+| SW | mobil/sw.js:3–39 network-first kabuk, API pas geçilir. eczanem-mobil-v80, tanıda 22 Cache Storage kaydı; eski cache silinir. |
+| Kuyruk | mobil.js:301–315, 60 sn; aktif/ görünür ve bekleyen kuyruk varsa. Çevrimdışı durumda sağlık çağrısı. |
+| Eşleşme | mobil.js:615–635, 2 sn koşullu yoklama. |
+| Fatura | mobil-islemler.js:2225, okunuyor iken 4 sn. Teorik kesintisiz 900 istek/saat. Fatura paketleriyle birlikte. |
+| Rozet | mobil.js:1982–1993 uygun rota geçişinde yenileme. Ekran geçişi arttıkça ilgili ağ çağrısı artar. |
+
+### 2.8 Etiket programı
+
+| Python 3.15.2 | n | Ortanca / p95 | Yöntem |
+| --- | --- | --- | --- |
+| data import süreç dahil | 20 | 1.865,1 / 3.043,3 | Yeni süreç, -B -X importtime |
+| run_app import süreç dahil | 20 | 2.442,4 / 5.507,2 | Yeni süreç, main çağrılmadı |
+| load_drug_list | 20 | 122,2 / 194,1 | 2,4 MiB gerçek JSON; 20.000 ilaç |
+| search_drugs geniş / tam | 20 | 67,9 / 325,2 · 37 / 76,3 | Yüklenmiş liste, arama ve sıralama |
+| Veri ve arama çalışma kümesi MiB | 20 | 35,6 / 36,5 | Windows GetProcessMemoryInfo; Tk yok |
+| 3 etiket PDF | 0 | ölçülmedi | ModuleNotFoundError("No module named 'reportlab'", name='reportlab') |
+| Tk gizli başlatma ve idle | 20 | 15.264 / 17.695,9 | Gizli pencere, Medula dinleyicisi kapalı, ekran 1920×1080 |
+| Tk gizli önizleme | 20 | 25,5 / 453,7 | Doğrudan callback ve update_idletasks; 150 ms debounce hariç |
+| Tk gizli arama | 20 | 33,3 / 51 | Doğrudan callback ve update_idletasks; debounce hariç |
+| Tk çalışma kümesi MiB | 20 | 74,3 / 83,6 | Gizli pencere, çalışma kümesi |
+| Tk görünür ilk çizim ve sürücü | 0 | ölçülmedi | Canlı pencere/print sürücüsü kullanılmadı. |
+| PyInstaller onedir/onefile/UPX | 0 | ölçülmedi | Paketli ikili, PyInstaller ve UPX yok. |
+
+data.py:344–356,406–440 JSON ve her sorguda tam liste normalleştirmesi. main.py:42–47,1698,2024–2080 arama/önizleme 150 ms; pano aktif 800 ms, boşta 3 sn. label_pdf.py:569–616,686 PDF ve yazıcı gönderimi ayrı. eczane_etiket.spec:42–64 klasör/UPX kapalı, tek dosya UPX açık isteği ve geçici açma. Kurulum zaten klasör biçiminde. Aynı imza, bağımlılık ve Defender koşulunda üç yapı karşılaştırılmalı.
+
+### 2.9 Kurulum ve arka plan
+
+| Konu | Kanıt | Ölçüm |
+| --- | --- | --- |
+| Açılış | kurulum/sihirbaz/eczam.iss:107–112 kullanıcı başlangıç kısayolu wscript ile VBS çağırır. | Kısayol → sağlık ölçülmedi, doğrudan Node Bölüm 2.2. |
+| Gizli konsol ve tekrar | eczam-gizli-baslat.vbs:4 pencere 0; eczam-sunucu.bat:3–16 paketli Node, 5 MB civarı log, 5 sn tekrar. | 5 sn kod aralığı; gerçek yeniden başlama ölçülmedi. |
+| Durdurma | web/server/index.js:18–52 250 ms bayrak kontrolü, 3 sn kapanış yarışı ve WAL TRUNCATE. | Gerçek kapanış, çift örnek ve uzun bağlantı ölçülmedi. |
+| Defender | Get-MpComputerStatus erişimi reddedildi. | web/data ve node taraması ölçülmedi. |
+| Güç | powercfg Dengeli. | Yüksek performans ve uyku dönüşü A/B ölçülmedi. |
+
+Yükseltilmiş Defender Performance Analyzer ile önce web/data ve kurulu Node yolunun etkisini ayır. Kurulum Node 24.23.0 paketliyor (kurulum/sihirbaz/paket-hazirla.ps1:13), bu koşu 24.22.0 ile yapıldı; sürüm kıyası ölçülmedi. Fayda kanıtlanırsa yönetici onayıyla yalnız güvenilen, ACL korumalı dar veri alt dizininde süreli ve geri alınabilir dışlama pilotu. Node süreci veya bütün klasör dışlaması, içe alınan veya çalıştırılan dosyalar için tarama kapsamını daraltır. Kurulum varsayılan olarak dışlama eklemez. Güç A/B’de uyku dönüşü ve enerji ölçülür. [Defender Performance Analyzer](https://learn.microsoft.com/en-us/defender-endpoint/performance-analyzer-reference)
+
+## 3. Bulgular
+
+**En yavaş 10 geçerli HTTP sonucu**
+
+- `/api/faturalar/excel` 12.794,8 / 20.596,3 ms, 2.065,2 / 2.065,2 KiB, eşzamanlı yoklama 20,7 / 210,2 ms. İşçide fatura başına kalem çekimi ve tamponlu XLSX. **Fatura paketleriyle birlikte**. `web/server/routes/faturalar.js:765–815`.
+- `/api/faturalar/csv` 12.616,3 / 19.309,5 ms, 3.653,6 / 3.653,6 KiB, eşzamanlı yoklama 5,9 / 36,3 ms. İşçi zaten mevcut; fatura başına kalem çekimi ve tam dosya maliyeti. **Fatura paketleriyle birlikte**. `web/server/routes/faturalar.js:765–825`.
+- `/api/raporlar/urun-tipi` 4.042,9 / 6.886,6 ms, 0,5 / 0,5 KiB, eşzamanlı yoklama 4.043,8 / 6.886,9 ms. Geniş satış/kalem birleşiminde gruplama, küçük JSON’a rağmen uzun SQL. `web/server/routes/raporlar.js:616`.
+- `/api/raporlar/kar-zarar` 1.596,3 / 4.965,1 ms, 83 / 83 KiB, eşzamanlı yoklama 1.397,5 / 4.936,3 ms. Satış özeti geniş dönemde ana olay döngüsünde çalışıyor. `web/server/routes/raporlar.js:455`.
+- `/api/stok-analizi` 2.682,2 / 3.941,1 ms, 9.916,7 / 9.916,7 KiB, eşzamanlı yoklama 7,4 / 43,8 ms. Hesaplama zaten salt okunur işçide. Kullanıcı sonuç beklerken kasa probe düşük. İşçi hazırlığı, toplu sorgular ve sonuç kopyası maliyet adayları. `web/server/routes/stokAnalizi.js:101 ve web/server/agirIsci.js:9–26`.
+- `/api/raporlar/olu-stok` 987,4 / 3.803,3 ms, 955,8 / 955,8 KiB, eşzamanlı yoklama 742,2 / 1.278,9 ms. Toplu sorgu zaten var. Son satış ve parti CTE materyalizasyonu ve sıralama maliyeti büyüyor. `web/server/routes/raporlar.js:679`.
+- `/api/raporlar/abc` 1.133,3 / 3.579,2 ms, 1.658,7 / 1.658,7 KiB, eşzamanlı yoklama 918,3 / 1.924,4 ms. Ürün bazında hesap ve geniş liste; SQL/serileştirme ayrı profillenecek. `web/server/routes/raporlar.js:510`.
+- `/api/gun-sonu/onizleme` 1.539,1 / 3.306,4 ms, 3,1 / 3,1 KiB, eşzamanlı yoklama 1.314,7 / 3.279 ms. Yerel tarih fonksiyonu ve birden çok senkron rapor. `web/server/gunSonuOzeti.js:24`.
+- `/api/ilaclar/disa-aktar` 1.237,4 / 3.167,8 ms, 1.411,5 / 1.411,5 KiB, eşzamanlı yoklama 869,7 / 1.566,2 ms. Katalog okuma ve CSV üretimi ana istek yolunda. `web/server/routes/ilaclar.js:189`.
+- `/api/musteriler/disa-aktar` 1.378 / 3.124,8 ms, 501,4 / 501,4 KiB, eşzamanlı yoklama 941,6 / 2.066,2 ms. Tam müşteri verisi ve CSV hazırlığı kasayı bekletiyor. `web/server/routes/musteriler.js`.
+
+**Diğer bulgular**
+
+- **İlk KPI.** gosterge.js:208–235 ilk KPI’yı destek kartlarıyla aynı Promise.all içinde bekletiyor. Panel 342,1 / 735,9 ms, cam giriş 4.644 / 6.991,2 ms. Fatura kartları **Fatura paketleriyle birlikte**.
+- **Aday taramaları.** hatirlatmalar.js:35–92 ve depoIade.js:23–65 aday başına SQL. HTTP 645,5 / 1.012,2 ve 378,8 / 583,5 ms. Çok sayıda ucuz sorgu birlikte kasayı geciktirebilir.
+- **Bellek.** 15 dk RSS 296,2 / 296,2 MiB ve heap 73,9 / 74,1 MiB. agirIs.js:23–53, routes/stokAnalizi.js:13–36 ve routes/veriTasima.js:15–22 işçi, önbellek ve tampon izolasyon adayları.
+- **Açılış.** Büyük DB 31.700,6 / 64.867,9 ms, require app 22.765,9 / 51.751,1 ms, statik 450,7 / 2.542 ms. app.js:1–63,121 ve statik.js:37–48. Senkron disk işi ve VM beklemesi birlikte.
+- **Görsel yük.** gosterge.css:21,158,163; cam.css:29,48,99,143; style.css:207,805,898; mobil.css:64,181,203,218,287. 18–22 px blur ve bazı sürekli mobil animasyonlar açık. Hafif 4.671,9 / 7.945,1 ms. Gerçek GPU boya etkisi ölçülmedi.
+- **Tk araması.** data.py:344–356,406–440 geniş arama 67,9 / 325,2 ms ve JSON 122,2 / 194,1 ms. Aramada ürün adları tekrar normalize ediliyor. Arayüzde buna 150 ms debounce ekleniyor.
+- **Gezinmede ayrılmış DOM.** 200 geçişte bağlı elemanlar 876 → 877, CDP DOM düğümleri 2.738 → 34.099, JS heap 2,8 → 6,3 MiB. web/public/js/views/gosterge.js:560–566,607–616 iki document keydown kapanışını ancak sonraki tuş olayında kaldırıyor. Tuşsuz gezinmede bu kapanışlar eski paneli tutabilir. Heap snapshot ve dinleyici sayısı ile baskın yolu doğrula. app.js:397–440 mevcut taslak saklama davranışı korunur.
+- **Aktarım kabulü.** 500 satır 4.386,7 / 5.481,4 ms. routes/veriTasima.js:205–234,255–300 işçi öncesi senkron hazırlık/yedek yolu. Yedek ve işçi sürelerini ayrı izle.
+
+## 4. Öneriler
+
+Puanlar **etki / emek / risk**, 1 düşük, 5 yüksek. Etki önceliklendirme puanıdır. Sayısal performans hedefleri Bölüm 5'tedir.
+
+### Hızlı kazanç (1 PR)
+
+| Öneri | Puan | Uygulama kararı |
+| --- | --- | --- |
+| Ana sayfa KPI ve destek kartları | 5 / 2 / 2 | Satış ve ilaç özetleri hazır olur olmaz çiz. Stok, öneri ve ekip kartlarını bağımsız beklet. Fatura kartları **Fatura paketleriyle birlikte**. |
+| Yerel gün için UTC yarı açık sınır | 5 / 2 / 3 | Mevcut şube+tarih dizinini kullanarak `date(tarih, ?)` filtresini değiştir. Grup etiketi yerel gün kalır. İade ve gece yarısı doğruluğunu test et. |
+| Açılışta statik manifest | 4 / 2 / 2 | Kurulum derlemesinde içerik özeti. Geliştirmede canlı hesaplama yedeği ve eski kurulumdan geçiş denetimi. |
+| POS ve hafif kip | 4 / 2 / 2 | Ölçülmüş giriş/çizim gecikmesine göre arama isteğini iptal et veya efektleri azalt. Barkod tam eşleşmesini ve kontrası koru. |
+| Telefon boşta yoklaması | 3 / 2 / 2 | Görünmeyen sekmede çalışma durur, görünürken ihtiyaç varsa tek tazeleme. Fatura **Fatura paketleriyle birlikte**. |
+
+### Orta
+
+| Öneri | Puan | Uygulama kararı |
+| --- | --- | --- |
+| İlaç bitişi ve depo iade kaynaklarını toplu çöz | 5 / 3 / 3 | Son satış, iade, son uyarı ve parti kaynağını aday kümesinde toplu al. |
+| Katalog CSV akışı ve eski tam liste | 5 / 3 / 3 | Etkileşimli tüketicilerin mevcut sayfalı sözleşmesini doğrula. CSV'yi işçide akıt. Parametresiz eski istemcileri uyumluluk sürecine al. |
+| Fatura depo kıyası | 5 / 3 / 3 | Özet, ayrıntı sayfası ve tam dosya aynı hesaplardan çıkar. **Fatura paketleriyle birlikte** 11–15, 23, 25, 29. |
+| Varlık bütçesi | 3 / 3 / 2 | Küçük resim, gerekli font/karakter alt kümesi, ayrı dinamik paket ve içerik özeti. Boyutları Türkçe glif ve kurulum güncellemesiyle doğrula. |
+| SQLite bakım ve bellek sınırları | 4 / 3 / 3 | `PRAGMA optimize` adayını seçici dene. Önbellek giriş/bayt bütçesi, aktarım token kotası, WAL telemetrisi. Dayanıklılık ve uzun okuyucu testi. |
+| Tk arama ve kurulum açılışı | 3 / 3 / 2 | Normalize metni katalog değişiminde yenile. Mevcut onedir yolunu tek dosya ve UPX ile ölç. Güncelleyiciyle sağlık ve temiz kapanış. |
+
+### Büyük (mimari)
+
+| Seçenek | Puan | Karar ve karşılaştırma |
+| --- | --- | --- |
+| Kalıcı salt okunur işçi havuzu | 5 / 4 / 3 | Mevcut iş başına spawn ile önce 1, sonra 2 kalıcı işçiyi karşılaştır. Kuyruk ve byte sınırı, iptal, snapshot kapanışı. Aynı olay döngüsündeki `DatabaseSync` bağlantı havuzu eşzamanlı yürütme sağlamaz. Kalıcılık spawn maliyetini azaltabilir ve sürekli RSS'yi yükseltebilir. |
+| Tek yazıcı kuyruğu | 4 / 5 / 5 | Yazıcı rekabeti ölçülürse satış önceliği ve sonuç sadece commit sonrası. İçe aktarımı küçük işlemlere ayırmanın atomiklik bedelini tart. Kısa bekleme tekrar gerektirir, uzun senkron bekleme ana olay döngüsünü tutabilir. |
+| Sürümlü sunucu önbelleği | 3 / 3 / 3 | Şube, rol, filtre, zaman ve veri nesli anahtarı; birleştirilmiş yeniden hesap ve byte kotası. Hız, isabet oranına bağlı. Bildirimlerdeki mevcut 60 sn yapıyı koru. |
+| Şube/gün/ürün ve ay özet tabloları | 5 / 5 / 5 | Hâlâ ağır kalan raporlar için gölge tablo. Tetikleyici anlık tutarlılık verir, yazmayı ve WAL'ı büyütür. Gecelik hesap daha basit, gün içi tazeliği düşürür. İptal, iade, taşıma/geri alma, göç ve yeniden üretim ham defterle kuru karşılaştırılsın. Fatura özeti **Fatura paketleriyle birlikte**. |
+| FTS5 araması | 3 / 4 / 3 | Gömülü SQLite derleme bayrağını doğrula. Türkçe normalizasyon, kısa alt dize, sıralama ve eşit barkod testi. Yerleşik FTS5 varsa yeni paket yok. |
+| Sanal listeleme | 3 / 4 / 3 | Yalnız ölçülen uzun listede, örneğin stok analizi. Mevcut API sayfalaması korunur. Odak, ekran okuyucu, seçilen satır, yazdırma ve sayfa içi arama etkilerini test et. |
+| Kritik betikleri tek pakette birleştirme | 3 / 4 / 3 | Yeni paket eklemeden açık sıralı Node derleme betiği, güvenli ayırıcı, CSP ve çeviri. Kritik kabuk ve özellik grubu ayrı profillenir. Tek paketin önbellek geçersizliği ve ayrıştırma bedeli karşılaştırılır. |
+| Windows hizmeti | 3 / 4 / 4 | Oturum açılmadan çalışması gereken yerlerde hizmet uyumlu barındırıcı, en az yetkili hesap, veri/sertifika ACL, güncelleme ve geri alma. Kısayol ile hizmet karşılaştırması hazır olma, kurtarma ve RSS ile yapılır. |
+
+**Eczacı kararı.** Native FTS eklentisi, üçüncü taraf hizmet sarmalayıcı, ek görsel codec veya sanal liste kütüphanesi yeni bağımlılık olur. Temel plan ve ilk pilotlar bunları gerektirmez. Node sürümünde destekli hattı kurulum ve CI'da eşleştir. `--max-old-space-size=192` ve `256` adaylarını toplu dışa aktarım, PDF, uzun oturum ve GC ile dene. Bu bayrak V8 old space'i sınırlar; işçi, SQLite, tampon ve süreç RSS'sini ayrıca ölç. [Node CLI belgeleri](https://nodejs.org/api/cli.html#--max-old-space-sizesize-in-mib)
+
+## 5. Hedefler
+
+Değerler büyük dosya verisi ve referans 4 GB Windows cihazı için p95 hedefleridir. En uzun görev, WAL ve bütünlük koşulları ayrıca sınanır.
+
+| Kapsam | Hedef |
+| --- | --- |
+| HTTP | `auth/me` ≤35 ms; ürün ara ≤120 ms; satış panel özeti ve sayfalı ürün/müşteri/satış/fatura ≤180 ms, sayfa JSON ≤100 KiB; diğer küçük GET ≤250 ms. Gün sonu, ilaç bitişi, iade adayları ≤350 ms; stok analizi ≤750 ms; fatura kıyas ilk 50 satır ≤500 ms ve ≤150 KiB; CSV/XLSX ≤5 sn; yedek ≤8 sn. |
+| Yazma ve yarış | Satış 3 kalem, ürün düzenleme ≤150 ms. Fatura kaydet, onay, stoğa alma ile bağımsız mal kabul 10 kalemde ayrı ayrı ≤300 ms. CSV 500 analiz ≤400 ms, kabul ≤500 ms, sonuç ≤3 sn. Eşzamanlı auth p95 ≤100 ms; normal yükte hiçbir olay döngüsü gecikmesi >200 ms. |
+| Başlangıç | Boş ≤1,5 sn, büyük ≤2,5 sn; DB aç/göç ≤650 ms, parti ≤100 ms, statik ≤75 ms, fiyat ≤30 ms, katalog ≤50 ms, ilk zamanlayıcı kayıtları toplam ≤50 ms. |
+| Node ve SQLite | Açılış RSS ≤150 MiB, heap ≤60 MiB; 15 dk RSS <250 MiB, heap ≤100 MiB. Daraltılan SQL p95 en az %20 düşer ve satış p95 en çok %10 artar. WAL tipik ≤16 MiB, uzun okuyucuda ≤64 MiB, sonrasında ≤16 MiB. Boş sayfa oranı %20 altında ise rutin VACUUM yok. |
+| Desktop ve varlıklar | Giriş→KPI <1,5 sn; 15 ekran ilk ziyaret ≤1,5 sn ve sıcak geçiş ≤750 ms. İlk sayfa sıkıştırılmış JS ≤275, CSS ≤100, JSON ≤100 KiB. İlk KPI'ya kadar ≤2 uzun görev ve tek görev ≤100 ms. Barkod ≤100 ms, arama son tuş→sonuç ≤300 ms ve klavye paint ≤50 ms. |
+| DOM, statik ve mobil | 200 geçiş+GC sonrası heap artışı ≤10 MiB, DOM ≤%10 artış. Kabuk ≤28 betik; font ve dekoratif görsel ayrı ayrı ≤100 KiB. Versioned tekrar indirme 0 gövde baytı. Giriş Coverage senaryosunda kullanılmayan JS ≤%65, CSS ≤%85. 390 px ilk özet ≤1,8 sn, geçiş ≤800 ms, uzun görev ≤100 ms. Boşta ≤1 istek/dk, gizli sekmede fatura yoklama 0; SW kabuk ≤500 KiB. Telefon ekranı açık/kapalı A/B'de 30 dk uyanma veya enerji ≥%20 azalır. |
+| Tk ve kurulum | Kurulu ilk çizim ≤2 sn, 20 bin JSON p95 ≤120 ms, arama ve önizleme ≤220 ms, 3 etiket PDF ≤250 ms, çalışma kümesi ≤120 MiB. Kısayoldan sağlık ≤4 sn, temiz durma ≤4 sn, tek sunucu örneği. |
+
+## 6. Kalıcı hız bekçisi
+
+PR kapısı 20 tekrar, gerçek dosya, sabit fixture ve temel yoklama normalizasyonu kullanır. Başarısız koşu gövde baytları, hata sayısı, sorgu planı ve sürümle kaydolur. Gecelik veya sürüm öncesi fiziksel 4 GB/HDD koşusu Bölüm 5'in mutlak hedeflerini kullanır.
+
+| Test | Bütçe ve denetim |
+| --- | --- |
+| `web/tests/hiz-butcesi.test.js` (yeni) | auth 35, arama 120, panel 180 ms. Sayfalı ürün/müşteri/satış/fatura 180 ms ve 100 KiB. |
+| `web/tests/paralel-istek.test.js` | İlac bitişi, gün sonu, iade adayları, tam katalog CSV, fatura kıyas/dışa aktarım sırasında probe ≤100 ve olay döngüsü ≤200 ms. |
+| `web/tests/rapor-hiz.test.js`, `web/tests/oneri-hiz.test.js` | Ölü stok 450, öneriler 350, stok analizi ilk sayfa 750 ms, doğru sonuç, dizin aralığı ve sorgu sayısı. |
+| `web/tests/hiz-yazmalar.test.js`, `web/tests/db-wal.test.js` | Bölüm 5 yazma bütçeleri, yarışta satış/parti/cari bütünlüğü, WAL 16/64 MiB ve kesinti/geri alma. |
+| `web/tests/hiz-acilis.test.js`, `web/tests/hiz-bellek.test.js` | 1,5/2,5 sn startup ve 15 dk RSS <250 MiB, heap ≤100 MiB; test dışında DB temizliği. |
+| `web/e2e/hiz-butcesi.spec.js`, `web/e2e/bellek.spec.js` | KPI 1,5 sn, 15 ekran, barkod 100 ms, arama 300 ms, 200 geçiş+GC ve taslak/odak koruma. |
+| `web/e2e/mobil.spec.js`, `web/tests/statik.test.js` | 390 px ilk özet 1,8 sn, geçiş 800 ms, SW güncelleme ve çevrimdışı, cache/codec/asset sınırı, gizli ekran yoklama 0. |
+| `tests/test_etiket_hiz.py`, `kurulum/sihirbaz/deneme.ps1` | Tk içe aktarma, kaynak/paket ilk çizim, arama, önizleme, PDF, 20 başlat/durdur, sağlık ≤4 sn, tek süreç. |
+
+## 7. İŞ PAKETLERİ
+
+Her paket bir PR'dır. Bağımlılık alanı deney altyapısının veya önceki kod değişikliğinin gerekli olduğu durumda doludur.
+
+### PAKET 01: Dosya verisi ve ölçüm kapısı
+- Bağımlı: yok
+- Dosyalar: `web/tests/hiz-fiksturu.js`, `web/tests/hiz-butcesi.test.js`, `web/tests/hiz-acilis.test.js`, `.github/workflows/ ilgili CI işi`
+- Yapılacak: 1. Tek işlemli sentetik disk fikstürü. 2. Ayrı HTTP istemcisi, 20 tekrar ve byte/probe. 3. Kısa PR ve fiziksel sürüm kapısı.
+- Ölçüt: Mevcut 5.000 ürün fikstürü → 20.000+ ürün, 180.000 kalem ve her uçta 20 başarı; fixture sayım ve istatistik testi.
+- Kabul testleri: web/tests/hiz-butcesi.test.js gerçek dosya ve sayımları; web/tests/hiz-acilis.test.js 200 hazırlık noktası ve süreç temizliğini denetler.
+- Riskler: Paylaşımlı CI oynaklığı; mutlak eşikler sabit Windows koşusunda değerlendirilir.
+
+### PAKET 02: Satış özetinde tarih dizini
+- Bağımlı: 01
+- Dosyalar: `web/server/zaman.js`, `web/server/routes/satislar.js`, `web/server/gunSonuOzeti.js`, `web/server/netCiro.js`, `web/tests/rapor-hiz.test.js`
+- Yapılacak: 1. Yerel günün yarı açık UTC sınırını üret. 2. Pahalı tarih WHERE ifadelerini değiştir. 3. Plan ve referans çıktı karşılaştır.
+- Ölçüt: Gün sonu 1.539,1 / 3.306,4 ms, panel özeti 342,1 / 735,9 ms → p95 350/180 ms ve probe ≤100 ms. 20 dosya DB sorgusu ve eşzamanlı probe.
+- Kabul testleri: web/tests/rapor-hiz.test.js gece yarısı/iade/şube; web/tests/paralel-istek.test.js kasa.
+- Riskler: Saat farkı, son gün ve iade muhasebesi.
+
+### PAKET 03: İlaç bitişi ve depo iade adayları
+- Bağımlı: 01
+- Dosyalar: `web/server/routes/hatirlatmalar.js`, `web/server/routes/depoIade.js`, `web/server/db.js`, `web/tests/aday-hiz.test.js`
+- Yapılacak: 1. Son alım/net miktar/bildirim için toplu SQL. 2. İade adaylarında parti önceliğiyle toplu tedarikçi çözümü. 3. Dizin gerekiyorsa EXPLAIN teyidi.
+- Ölçüt: İlaç bitişi 645,5 / 1.012,2 ms, iade adayları 378,8 / 583,5 ms → her iki uç p95 ≤350 ms, probe ≤100 ms. 20 HTTP ve plan karşılaştırması.
+- Kabul testleri: web/tests/aday-hiz.test.js şube, ileti izni, parti ve iade çıktısı.
+- Riskler: Yanlış kişi veya depo eşleşmesi; miktar ve iade eşitliği gerekir.
+
+### PAKET 04: Katalog dosyası ve tam liste sözleşmesi
+- Durum: Tamamlandı. Parametresiz `/api/ilaclar` ve `?tumu=1` geçiş boyunca 10.205,0 KiB'lik tam listeyi döndürür. `Deprecation`, `Link` ve `X-Katalog-Gecis` başlıkları istemciyi sayfalı uca yönlendirir. Sentetik dosya fikstüründe yapılan 20'şer tekrarda (ortanca / p95) tam liste 501,9 / 568,2 ms → 1.505,7 / 1.701,5 ms, eşzamanlı yoklaması 376,6 / 426,2 ms → 48,9 / 59,1 ms oldu. Etkileşimli ilk sayfa (`/api/ilaclar/ara?limit=100&offset=0`) 51,0 KiB kaldı ve 7,5 / 11,1 ms → 8,9 / 11,6 ms ölçüldü. CSV 562,6 / 605,6 ms → 1.197,3 / 1.324,2 ms, eşzamanlı yoklaması 507,8 / 550,3 ms → 5,5 / 13,2 ms oldu. Başlık ve 20.016 ürün satırı referans CSV ile bire bir karşılaştırıldı.
+- Bağımlı: 01
+- Dosyalar: `web/server/routes/ilaclar.js`, `web/server/agirIs.js`, `web/server/export.js`, `web/public/js/urunSecici.js`, `web/tests/hiz-butcesi.test.js`
+- Yapılacak: 1. UI tüketicilerinin mevcut sayfalı yolu kullandığını doğrula. 2. CSV'yi işçide parça parça üret. 3. Tam yanıt isteyen istemcileri geçiş sözleşmesine al.
+- Ölçüt: Tam liste 9.727,1 / 9.727,1 KiB, CSV 1.237,4 / 3.167,8 ms → ilk etkileşimli sayfa ≤100 KiB, CSV ≤4 sn ve probe p95 ≤100 ms. Tam CSV satır kıyası ile doğrula.
+- Kabul testleri: web/e2e/liste-sayfalama.spec.js ilk/son sayfa; web/tests/hiz-butcesi.test.js CSV bütünlük, sıra ve rol.
+- Riskler: Eski entegrasyonlar, sıralama, kesilmiş aktarım.
+
+### PAKET 05: Fatura kıyasının özet ve ayrıntısı
+- Bağımlı: 01
+- Dosyalar: `web/server/routes/faturalar.js`, `web/server/agirIs.js`, `web/public/js/views/faturalar.js`, `web/tests/fatura-kiyas-hiz.test.js`
+- Yapılacak: 1. Fatura paketleriyle birlikte 11–15, 23, 25 ve 29. 2. Dar ilk sayfa, ayrıntı filtreleri ve tam işçi çıktısı. 3. Eski kıyas toplamını doğrula.
+- Ölçüt: Depo kıyası 1.288,3 / 1.688,3 ms ve 9.431,1 / 9.431,1 KiB, XLSX 2.146,7 / 2.944,3 ms → ilk sayfa ≤500 ms ve ≤150 KiB, XLSX ≤5 sn ve probe ≤100 ms. 20 tekrar.
+- Kabul testleri: web/tests/fatura-kiyas-hiz.test.js tutar, tarih aralığı ve yetki; web/e2e/depo-ekstre.spec.js kıyas ve indirme.
+- Riskler: İade işaretleri, aynı tarihli son maliyet ve kuruş farkı.
+
+### PAKET 06: Açılış manifesti ve stok eşitleme
+- Bağımlı: 01
+- Dosyalar: `web/server/statik.js`, `web/server/app.js`, `web/server/partiler.js`, `kurulum/sihirbaz/paket-hazirla.ps1`, `web/tests/hiz-acilis.test.js`
+- Yapılacak: 1. Statik özeti paket üretiminde hesapla. 2. Etkilenen parti satırını kaydet. 3. Uyumluluk eşitlemesini fark bulunan ürün/şubede test et.
+- Ölçüt: Büyük DB 31.700,6 / 64.867,9 ms, statik 450,7 / 2.542 ms, parti 59,3 / 116,8 ms → büyük DB ≤2,5 sn, statik ≤75 ms ve parti ≤100 ms. Aynı fiziksel makinede 20 süreç.
+- Kabul testleri: web/tests/hiz-acilis.test.js 20 boş/büyük açılış, eski veride FEFO ve sürüm başlıkları.
+- Riskler: Yarım güncelleme ve eski stok farkı; sağlık öncesi tutarlılık.
+
+### PAKET 07: KPI ve destek kartları
+- Bağımlı: 01
+- Dosyalar: `web/public/js/views/gosterge.js`, `web/public/js/views/anasayfa.js`, `web/e2e/hiz-butcesi.spec.js`
+- Yapılacak: 1. Satış/ilaç özetleriyle ilk KPI. 2. Diğer kartlar bağımsız çizilir. 3. Fatura paketleriyle birlikte fatura kartı filtre ve yetkisi.
+- Ölçüt: Cam giriş→KPI 4.644 / 6.991,2 ms → p95 <1,5 sn. 20 temiz bağlamda 4× CPU ve kontrollü kart gecikmesi.
+- Kabul testleri: web/e2e/hiz-butcesi.spec.js geciken kart ve ilk KPI; web/e2e/fatura-ana-sayfa.spec.js mevcut rozetler.
+- Riskler: Yerleşim kayması, yeni rotaya geçildiğinde eski yanıt.
+
+### PAKET 08: POS ve hafif kip
+- Bağımlı: 01
+- Dosyalar: `web/public/js/views/satis.js`, `web/public/css/gosterge.css`, `web/public/css/cam.css`, `web/e2e/hiz-butcesi.spec.js`
+- Yapılacak: 1. Enter ve gerçek sepet mutasyonunu işaretle. 2. Son arama isteğine öncelik ver. 3. Hafif kipte ölçümle pahalı bulunan modal ve çubuk efektini azalt.
+- Ölçüt: Barkod 181,7 / 354 ms, son tuştan listeye 424,8 / 515,4 ms, cam girişte en uzun görev 174,5 / 370 ms → barkod ≤100 ms, arama ≤300 ms, long task ≤100 ms. 20 ardışık gerçek sepet mutasyonu.
+- Kabul testleri: web/e2e/hiz-butcesi.spec.js 20 farklı barkod; web/e2e/gorunum.spec.js klavye, kontrast, kip tercihi.
+- Riskler: Yanlış ürün, karekod akışı ve odak kaybı.
+
+### PAKET 09: Statik kabuk ve çevrimdışı bütçe
+- Bağımlı: 01
+- Dosyalar: `web/server/statik.js`, `web/public/index.html`, `web/public/mobil/index.html`, `web/public/mobil/sw.js`, `web/tests/statik.test.js`
+- Yapılacak: 1. Font/görsel/kritik JS boyutu. 2. Kamera/OCR'ı tembel yükleme ve offline sözleşmesiyle ayır. 3. SW ve statik sürümü güncelleme testinde eşleştir. Fatura paketleriyle birlikte 20–22.
+- Ölçüt: Masaüstü 30 betik, font envanteri 144,1 KiB ve telefon SW 22 kayıt → ≤28 kritik betik, ilk ekranda font ≤100 KiB, kabuk ağdan ≤500 KiB. 20 temiz bağlam, başlık ve Cache Storage.
+- Kabul testleri: web/tests/statik.test.js codec ve cache; web/e2e/mobil.spec.js offline ve ilk tarama.
+- Riskler: Eski SW ve yeni uygulama karışımı, font glifleri.
+
+### PAKET 10: Telefon boşta yoklaması
+- Bağımlı: 01
+- Dosyalar: `web/public/mobil/mobil.js`, `web/public/mobil/mobil-islemler.js`, `web/public/mobil/mobil.css`, `web/e2e/mobil.spec.js`
+- Yapılacak: 1. Rozet çağrısını birleştir. 2. Görünmeyen sekmede artan bekleme ve durdurma. 3. Fatura paketleriyle birlikte 22, 27 ve 29.
+- Ölçüt: Kodda 4/60/2 sn koşullu yoklamalar → gizli fatura yoklama 0, boşta ≤1 istek/dk, cihazda ≥%20 pil/uyanma farkı.
+- Kabul testleri: web/e2e/mobil.spec.js fake clock, görünürlük, yeniden bağlanma ve kuyruk yinelenmesi.
+- Riskler: Bekleyen işin geç görünmesi; görünürken tek tazeleme.
+
+### PAKET 11: WAL ve bellek bütçeleri
+- Bağımlı: 01
+- Dosyalar: `web/server/db.js`, `web/server/routes/stokAnalizi.js`, `web/server/routes/veriTasima.js`, `web/server/oturumDeposu.js`, `web/tests/db-wal.test.js`, `web/tests/hiz-bellek.test.js`
+- Yapılacak: 1. PRAGMA optimize ve seçici plan. 2. Aktarım token sahip/bayt sınırları. 3. Cache isabeti ve boyut ölçümü. 4. Freelist eşikli bakım. Fatura paketleriyle birlikte 29–30 bakım doğrulaması.
+- Ölçüt: 15 dk RSS 296,2 / 296,2 MiB, kullanım sonu WAL 4 MiB → RSS <250 MiB ve WAL tipik ≤16 MiB, yoğun ≤64 MiB. 15 dk iş yükü ve checkpoint stresi.
+- Kabul testleri: web/tests/db-wal.test.js uzun okuyucu/boş alan; web/tests/hiz-bellek.test.js token, oturum ve 15 dk yük.
+- Riskler: Gereksiz tahliye, WAL pinleme ve daha fazla yeniden hesap.
+
+### PAKET 12: Kalıcı okuma işçisi pilotu
+- Bağımlı: 01
+- Dosyalar: `web/server/agirIs.js`, `web/server/agirIsci.js`, `web/server/routes/aylikRapor.js`, `web/tests/agir-is.test.js`
+- Yapılacak: 1. İş başına, kalıcı 1 ve kalıcı 2 işçi A/B. 2. Kuyruk/bayt sınırı, iptal ve snapshot kapat. 3. Aylık PDF pilotu. Fatura paketleriyle birlikte 29 dışa aktarım kuyruğu.
+- Ölçüt: Aylık PDF 429,5 / 599,9 ms, probe 431,6 / 600,6 ms → PDF ≤500 ms, probe ≤100 ms, RSS <250 MiB. Üç işçi modeli 20 tekrar.
+- Kabul testleri: web/tests/agir-is.test.js iptal, çökme, sıra, işlem içi okuma ve bağlantı yeniden açma.
+- Riskler: Kalıcı RSS, uzun snapshot, büyük yapı kopyalama.
+
+### PAKET 13: Veri taşıma ve yazıcı kilidi
+- Bağımlı: 01
+- Dosyalar: `web/server/routes/veriTasima.js`, `web/server/veriTasimaIsci.js`, `web/tests/hiz-yazmalar.test.js`, `web/tests/yuk-eszamanli-satis.test.js`
+- Yapılacak: 1. Yedek ve commit zamanını ayır. 2. İçe aktarım sürerken satış etkisini ölç. 3. Kanıt varsa tek yazıcı kuyruğu pilotu.
+- Ölçüt: 500 satır kabul 4.386,7 / 5.481,4 ms, tamamlama 5.885,2 / 7.069,7 → p95 kabul ≤500 ms, tamamlama ≤3 sn ve eşzamanlı satış ≤150 ms. 20 yeni paket ve satır başına sonuç denetimi.
+- Kabul testleri: web/tests/hiz-yazmalar.test.js kesinti/geri alma; web/tests/yuk-eszamanli-satis.test.js iki kasa.
+- Riskler: Çift kayıt, işlem atomikliği ve kuyruğun kapanırken boşalması.
+
+### PAKET 14: Ürün araması ve uzun liste pilotu
+- Bağımlı: 01
+- Dosyalar: `web/server/katalog.js`, `web/server/db.js`, `web/public/js/views/stokAnalizi.js`, `web/e2e/liste-sayfalama.spec.js`
+- Yapılacak: 1. FTS5 desteği ve Türkçe A/B. 2. Barkod/1–2 karakter uyumluluğu. 3. DOM ölçümü gerektirirse ölçülü sanal liste pilotu.
+- Ölçüt: Arama 13,6 / 17,9 ms, stok analizi 4× ilk ziyaret 5.603,6 / 8.301,6 ms → arama ≤120 ms, stok analizi ≤1,5 sn, görünümde ≤1.500 bağlı düğüm. 20 HTTP ve tarayıcı ölçümü.
+- Kabul testleri: web/e2e/liste-sayfalama.spec.js seçim, klavye, filtre; web/tests/hiz-butcesi.test.js dizin.
+- Riskler: Arama sıralaması, ekran okuyucu, indeks yazma/WAL maliyeti.
+
+### PAKET 15: Gölge satış özet tablosu
+- Bağımlı: 02
+- Dosyalar: `web/server/db.js`, `web/server/netCiro.js`, `web/server/routes/raporlar.js`, `web/tests/rapor-hiz.test.js`
+- Yapılacak: 1. Şube/yerel gün/ürün gölge özet. 2. İptal, iade, geri alma ve backfill eşitliği. 3. Özellik bayraklı tek rapor. Fatura maliyeti kullanılırsa Fatura paketleriyle birlikte 12–15.
+- Ölçüt: Mevcut panel özeti 342,1 / 735,9 ms → Paket 02 sonrası aynı 20 tekrarlı bazdan en az %30 p95 azalma, yazma artışı ≤%10 ve fark 0 kuruş.
+- Kabul testleri: web/tests/rapor-hiz.test.js göç, ay sonu, iade, saat farkı ve bayrakla geri dönüş.
+- Riskler: Sapma ve uzun backfill; ham defter referans.
+
+### PAKET 16: Etiket ve paket kıyası
+- Bağımlı: yok
+- Dosyalar: `eczane_etiket/data.py`, `eczane_etiket/main.py`, `eczane_etiket/label_pdf.py`, `eczane_etiket.spec`, `tests/test_etiket_hiz.py`
+- Yapılacak: 1. Tam bağımlılıklı Windows ile Tk/PDF bazını al. 2. Normalize arama anahtarını tekrar kullan. 3. Onedir ve onefile UPX A/B.
+- Ölçüt: JSON 122,2 / 194,1 ms, gizli Tk arama 33,3 / 51 ms, önizleme 25,5 / 453,7 ms → JSON ≤120 ms, arama/önizleme uçtan uca ≤220 ms, 3 PDF ≤250 ms ve RSS ≤120 MiB. 20 farklı kayıt ve eş paket.
+- Kabul testleri: tests/test_etiket_hiz.py 20 tekrar; tests/test_onizleme_gecikme.py ve tests/test_label_pdf.py çıktı eşitliği.
+- Riskler: Kullanım sırası, PDF glifleri, UPX imzası ve Defender.
+
+### PAKET 17: Windows hazırlık ve kurtarma
+- Bağımlı: 01
+- Dosyalar: `kurulum/eczam-sunucu.bat`, `kurulum/eczam-baslat.bat`, `kurulum/eczam-gizli-baslat.vbs`, `kurulum/sihirbaz/eczam.iss`, `kurulum/sihirbaz/deneme.ps1`
+- Yapılacak: 1. Tek örnek ve sağlık. 2. Artan sınırlı yeniden deneme. 3. Hizmeti ayrı kurulum A/B'sinde test et.
+- Ölçüt: Sabit çöküş aralığı 5 sn, kısayol açılışı ölçülmedi → sağlık/durma ≤4 sn, süreç sayısı 1.
+- Kabul testleri: kurulum/sihirbaz/deneme.ps1 20 başlat/durdur, çift tıklama, port meşgul ve yükseltme.
+- Riskler: Hizmet hesabı, veri ACL, yönetici izni ve güncelleme yarışı.
+
+
+### PAKET 18: Müşteri ve ÜTS dosya akışı
+- Bağımlı: 01, 04
+- Dosyalar: web/server/routes/musteriler.js, web/server/routes/uts.js, web/server/agirIs.js, web/server/export.js, web/tests/hiz-butcesi.test.js
+- Yapılacak: 1. Müşteri ve ÜTS CSV okumalarını bounded işçi/çıktı üretimine taşı. 2. ÜTS sorgusunda şube, ürün tipi ve tarih kısıtının planını denetle. 3. İptal, büyük dosya ve doğru karakter kaçışını doğrula.
+- Ölçüt: Müşteri CSV 1.378 / 3.124,8 ms ve ÜTS CSV 2.164 / 3.089 ms → her dosya ≤4 sn, eşzamanlı auth ≤100 ms ve olay döngüsü ≤200 ms. 20 HTTP tekrar.
+- Kabul testleri: web/tests/hiz-butcesi.test.js CSV satır sayısı, rol ve başlıklar; web/e2e/uts-defteri.spec.js filtre, durum ve çıktı davranışı.
+- Riskler: Müşteri kişisel verisinin erişim kuralı ve CSV formül kaçışı; işçi dosya yolunu ve iptali doğrulamalı.
+
+
+### PAKET 19: Gezinmede ayrılmış DOM düğümleri
+- Bağımlı: 01
+- Dosyalar: web/public/js/app.js, web/public/js/views/gosterge.js, web/e2e/bellek.spec.js, web/e2e/sayfa-saklama.spec.js
+- Yapılacak: 1. 5 ekran ve 200 geçişte sınırlı heap snapshot ile retainer zincirini çıkar. 2. Ana sayfanın Escape ve slash dinleyicilerini sonraki klavye olayını beklemeden görünüm yaşam döngüsünde kaldır. 3. Saklı taslak ve devam eden istek senaryolarını ayrı sınayıp dinleyicileri geri yükle.
+- Ölçüt: 200 geçişte CDP düğümü 2.738 → 34.099, heap 2,8 → 6,3 MiB → aynı başlangıç ekranına dönüşte düğüm artışı ≤%10, heap artışı ≤10 MiB. Her 10 geçişte GC ve dinleyici sayacı.
+- Kabul testleri: web/e2e/bellek.spec.js sayfa ve dinleyici büyümesi; web/e2e/sayfa-saklama.spec.js taslağa dönüş, modal ve klavye yolu.
+- Riskler: Taslak silinmesi, Escape ve slash işlevlerinin bozulması ve çalışan isteğin yanlışlıkla iptali.

@@ -155,6 +155,100 @@ test('faturasız siparişte sayaç sınırı üzerindeki fiziksel miktar fazla g
   assert.deepEqual(ozet.farklar, ['fazla']);
 });
 
+test('teslimde elle eşleştirilen fatura satırı sonraki kabullerde aynı ürünü kullanır', async (t) => {
+  const s = await sunucuBaslat();
+  t.after(() => s.kapat());
+  const e = await girisliIstemci(s.base, 'admin');
+  const { id, kalemId } = denemeFaturasi(null, 2, 0);
+  const teslim = (ilac_id, anahtar) => e.post('/api/mal-kabul', {
+    fatura_id: id, teslim_istek_anahtari: anahtar.repeat(32),
+    kalemler: [{ ilac_id, fatura_kalem_id: kalemId, adet: 1, alis_fiyati: 20 }]
+  });
+  const [eslesmeyen] = (await e.get(`/api/mal-kabul/uclu?fatura_id=${id}`)).data.kalemler;
+  assert.deepEqual(eslesmeyen.fatura_kalem_ids, [kalemId]);
+  assert.equal((await teslim(1, 'a')).status, 201);
+  const [ozet] = (await e.get(`/api/mal-kabul/uclu?fatura_id=${id}`)).data.kalemler;
+  assert.deepEqual([ozet.ilac_id, ozet.fatura_teslim.adet, ozet.kalan], [1, 1, 1]);
+  const [satir] = (await e.get(`/api/faturalar/${id}/mal-kabul-onizleme`)).data.satirlar;
+  assert.equal(satir.ilac_id, 1);
+  assert.equal((await teslim(2, 'b')).status, 400);
+  assert.equal((await teslim(1, 'b')).status, 201);
+});
+
+test('eski kabulün lotu aynı ürünün doğru fatura satırından düşülür', async (t) => {
+  const s = await sunucuBaslat();
+  t.after(() => s.kapat());
+  const e = await girisliIstemci(s.base, 'admin');
+  const { id, kalemId } = denemeFaturasi(1, 1, 0);
+  db.prepare("UPDATE fatura_kalemleri SET parti_no = 'DENEME-A' WHERE id = ?").run(kalemId);
+  db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, ilac_id, urun_adi, miktar, birim_fiyat, kdv_orani, parti_no)
+    VALUES (?, 2, 1, 'Deneme Urun 1', 1, 20, 0, 'DENEME-B')`).run(id);
+  const onceki = db.prepare('INSERT INTO mal_kabulleri (sube_id, fatura_id) VALUES (1, ?)').run(id).lastInsertRowid;
+  db.prepare(`INSERT INTO mal_kabul_kalemleri (mal_kabul_id, ilac_id, adet, alis_fiyati, birim_maliyet, parti_no)
+    VALUES (?, 1, 1, 20, 20, 'DENEME-B')`).run(onceki);
+  const onizleme = await e.get(`/api/faturalar/${id}/mal-kabul-onizleme`);
+  assert.equal(onizleme.status, 200);
+  assert.deepEqual(onizleme.data.satirlar.map((satir) => satir.teslim.adet), [0, 1]);
+  const teslim = (parti_no) => e.post('/api/mal-kabul', {
+    fatura_id: id, kalemler: [{ ilac_id: 1, adet: 1, alis_fiyati: 20, parti_no }]
+  });
+  assert.equal((await teslim('DENEME-B')).status, 409);
+  const son = await teslim('DENEME-A');
+  assert.equal(son.status, 201);
+  assert.equal(son.data.kalemler[0].fatura_kalem_id, kalemId);
+});
+
+test('sonradan gelen MF, eski kabulün maliyetini değiştirmeden ürün alış maliyetine yansır', async (t) => {
+  const s = await sunucuBaslat();
+  t.after(() => s.kapat());
+  const e = await girisliIstemci(s.base, 'admin');
+  const { id } = denemeFaturasi(1, 10, 1);
+  const teslim = (adet, mf) => e.post('/api/mal-kabul', {
+    fatura_id: id, tedarikci_id: 1, kalemler: [{ ilac_id: 1, adet, mf, alis_fiyati: 20 }]
+  });
+  const ilk = await teslim(10, 0);
+  assert.equal(ilk.status, 201);
+  assert.equal((await e.get('/api/ilaclar/1')).data.alis_fiyati, 20);
+  const son = await teslim(0, 1);
+  assert.equal(son.status, 201);
+  assert.equal((await e.get('/api/ilaclar/1')).data.alis_fiyati, 18.18);
+  assert.equal((await e.get(`/api/mal-kabul/${ilk.data.id}`)).data.kalemler[0].birim_maliyet, 20);
+  assert.equal((await e.get(`/api/faturalar/${id}`)).data.cari.tutar, 200);
+});
+
+test('siparişin tedarikçisiyle eşleşen onaysız fatura örtük bağlantıda da stoğa alınmaz', async (t) => {
+  const s = await sunucuBaslat();
+  t.after(() => s.kapat());
+  const e = await girisliIstemci(s.base, 'admin');
+  const { id } = denemeFaturasi(1, 1, 0, 'okundu');
+  const tarih = '2026-11-21';
+  const vkn = '1234567891';
+  db.prepare('UPDATE faturalar SET tarih = ?, tedarikci_vkn = ? WHERE id = ?').run(tarih, vkn, id);
+  const tedarikci = Number(db.prepare("INSERT INTO tedarikciler(firma_adi, vergi_no) VALUES ('Deneme Depo 8', ?)").run(vkn).lastInsertRowid);
+  const { data: siparis } = await e.post('/api/siparisler', {
+    tedarikci_id: tedarikci, kalemler: [{ ilac_id: 1, istenen_adet: 1 }]
+  });
+  const yanit = await e.post('/api/mal-kabul', {
+    siparis_id: siparis.id, fatura_no: 'DNM-07', fatura_tarihi: tarih,
+    kalemler: [{ ilac_id: 1, adet: 1, alis_fiyati: 20 }]
+  });
+  assert.deepEqual([yanit.status, yanit.data.kod], [409, 'fatura_onaysiz']);
+  assert.equal(db.prepare('SELECT COUNT(*) AS adet FROM mal_kabulleri WHERE siparis_id = ?').get(siparis.id).adet, 0);
+});
+
+test('fatura karşılaştırması arşivle aynı şube sınırını uygular', async (t) => {
+  const s = await sunucuBaslat();
+  t.after(() => s.kapat());
+  const e = await girisliIstemci(s.base, 'admin');
+  const { id } = denemeFaturasi(1, 3, 0);
+  const sube = db.prepare("INSERT INTO subeler (ad) VALUES ('Deneme Sube 7')").run().lastInsertRowid;
+  db.prepare('UPDATE faturalar SET sube_id = ? WHERE id = ?').run(sube, id);
+  assert.equal((await e.get(`/api/faturalar/${id}/mal-kabul-onizleme`)).status, 404);
+  const yanit = await e.get(`/api/mal-kabul/uclu?fatura_id=${id}`);
+  assert.equal(yanit.status, 404);
+  assert.deepEqual(yanit.data, { error: 'Fatura bulunamadı' });
+});
+
 test('fatura ve siparis teslimleri parca parca ayni kayitlara islenir', async () => {
   const s = await sunucuBaslat();
   try {
