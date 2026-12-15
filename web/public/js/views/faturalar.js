@@ -1621,23 +1621,55 @@
     });
   }
 
-  async function depoCiz(container, view) {
+  let depoOturumu = 0;
+  let depoAraZamanlayici = null;
+  async function depoCiz(container, view, { odak = null } = {}) {
     const f = view.filtre || (view.filtre = { bas: ayBasi(), bit: bugun(), q: '' });
-    const qs = new URLSearchParams({ bas: view.depoBas || '', bit: f.bit }).toString();
+    const df = view.depoFiltre || (view.depoFiltre = { q: '', tedarikci: '', sadece_coklu: false, sayfa: 1, limit: 50 });
+    const oturum = ++depoOturumu;
+    const parametreler = {
+      bas: view.depoBas || '',
+      bit: f.bit || '',
+      sayfa: String(df.sayfa || 1),
+      limit: String(df.limit || 50)
+    };
+    if (df.q) parametreler.q = df.q;
+    if (df.tedarikci) parametreler.tedarikci = df.tedarikci;
+    if (df.sadece_coklu) parametreler.sadece_coklu = '1';
+    const qs = new URLSearchParams(parametreler).toString();
+    const excelParametreler = { bas: view.depoBas || '', bit: f.bit || '' };
+    if (df.q) excelParametreler.q = df.q;
+    if (df.tedarikci) excelParametreler.tedarikci = df.tedarikci;
+    if (df.sadece_coklu) excelParametreler.sadece_coklu = '1';
+    const excelQs = new URLSearchParams(excelParametreler).toString();
     const v = await Api.get(`/api/faturalar/depo-karsilastirma?${qs}`);
-    const coklu = v.urunler.filter((u) => u.depo_sayisi > 1);
+    if (oturum !== depoOturumu) return;
+    const toplamUrun = v.toplam_urun ?? v.urunler.length;
+    const cokluSayisi = v.coklu_depo_urun ?? v.urunler.filter((u) => u.depo_sayisi > 1).length;
+    const filtreliUrun = v.filtreli_urun ?? v.urunler.length;
+    const sayfa = v.sayfa || 1;
+    const toplamSayfa = v.toplam_sayfa || 1;
+    df.sayfa = sayfa;
+    const depoSecenekleri = v.depolar
+      .map((d) => `<option value="${UI.esc(d.tedarikci)}"${df.tedarikci === d.tedarikci ? ' selected' : ''}>${UI.esc(d.tedarikci)}</option>`)
+      .join('');
     container.innerHTML = `
       <div class="card">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px">
-          <div><label>Başlangıç</label><input id="dk-bas" type="date" value="${view.depoBas || ''}" /></div>
-          <div><label>Bitiş</label><input id="dk-bit" type="date" value="${f.bit}" /></div>
+          <div><label>Başlangıç</label><input id="dk-bas" type="date" value="${UI.esc(view.depoBas || '')}" /></div>
+          <div><label>Bitiş</label><input id="dk-bit" type="date" value="${UI.esc(f.bit || '')}" /></div>
+          <div><label>Ürün ara</label><input id="dk-ara" type="search" placeholder="Ürün adı..." value="${UI.esc(df.q || '')}" /></div>
+          <div><label>Depo</label><select id="dk-tedarikci"><option value="">Tüm depolar</option>${depoSecenekleri}</select></div>
+          <label style="display:flex;align-items:center;gap:6px;margin-bottom:6px;cursor:pointer">
+            <input id="dk-coklu" type="checkbox"${df.sadece_coklu ? ' checked' : ''} /> Yalnızca çoklu depo
+          </label>
           <span style="flex:1"></span>
-          <a class="dugme" href="/api/faturalar/depo-karsilastirma/excel?${qs}" download>⬇ Excel'e aktar</a>
+          <a id="dk-excel" class="dugme" href="/api/faturalar/depo-karsilastirma/excel?${excelQs}" download>⬇ Excel'e aktar</a>
         </div>
         <p class="form-ipucu" style="margin-top:0">Stoğa alınan mal kabuller ve okunan faturalardan, aynı ürünü hangi depodan kaça aldığınız (mal fazlası dahil birim maliyet) karşılaştırılır.</p>
         <div class="kpi-satir" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px">
-          <div class="card" style="margin:0"><small class="form-ipucu">Karşılaştırılan ürün</small><h2 style="margin:4px 0 0">${v.urunler.length}</h2></div>
-          <div class="card" style="margin:0"><small class="form-ipucu">Birden fazla depodan alınan</small><h2 style="margin:4px 0 0">${coklu.length}</h2></div>
+          <div class="card" style="margin:0"><small class="form-ipucu">Karşılaştırılan ürün</small><h2 style="margin:4px 0 0">${toplamUrun}</h2></div>
+          <div class="card" style="margin:0"><small class="form-ipucu">Birden fazla depodan alınan</small><h2 style="margin:4px 0 0">${cokluSayisi}</h2></div>
           <div class="card" style="margin:0"><small class="form-ipucu">En ucuz depodan alınsaydı tasarruf</small><h2 style="margin:4px 0 0;color:var(--success)">${UI.tl(v.toplam_tasarruf)}</h2></div>
         </div>
         ${
@@ -1649,9 +1681,8 @@
         }
         ${
           v.urunler.length
-            ? `<h4 style="margin:16px 0 6px">Ürünler <small class="form-ipucu">(en çok tasarruf fırsatı olandan başlayarak)</small></h4><div class="tablo-kaydir"><table><thead><tr><th>Ürün</th><th>Depo</th><th class="num">Alım</th><th class="num">Adet + MF</th><th class="num">Ort. birim maliyet</th><th class="num">Son maliyet</th><th>Son alım</th></tr></thead><tbody>
+            ? `<h4 style="margin:16px 0 6px">Ürünler <small class="form-ipucu">(en çok tasarruf fırsatı olandan başlayarak · ${filtreliUrun} ürün)</small></h4><div class="tablo-kaydir"><table><thead><tr><th>Ürün</th><th>Depo</th><th class="num">Alım</th><th class="num">Adet + MF</th><th class="num">Ort. birim maliyet</th><th class="num">Son maliyet</th><th>Son alım</th></tr></thead><tbody>
               ${v.urunler
-                .slice(0, 300)
                 .map((u) =>
                   u.depolar
                     .map(
@@ -1663,18 +1694,78 @@
                     .join('')
                 )
                 .join('')}
-            </tbody></table></div>`
-            : ''
+            </tbody></table></div>
+            ${
+              toplamSayfa > 1
+                ? `<div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px">
+                    <button id="dk-onceki" class="secondary"${sayfa <= 1 ? ' disabled' : ''}>← Önceki</button>
+                    <span class="form-ipucu">Sayfa ${sayfa} / ${toplamSayfa}</span>
+                    <button id="dk-sonraki" class="secondary"${sayfa >= toplamSayfa ? ' disabled' : ''}>Sonraki →</button>
+                  </div>`
+                : ''
+            }`
+            : (toplamUrun > 0 ? '<p class="form-ipucu" style="margin-top:12px">Seçili filtrelere uyan ürün bulunamadı.</p>' : '')
         }
       </div>`;
+    const yenile = (secenek) => depoCiz(container, view, secenek).catch((err) => UI.toast(err.message, 'error'));
     container.querySelector('#dk-bas').addEventListener('change', (e) => {
       view.depoBas = e.target.value;
-      depoCiz(container, view).catch((err) => UI.toast(err.message, 'error'));
+      df.sayfa = 1;
+      yenile();
     });
     container.querySelector('#dk-bit').addEventListener('change', (e) => {
       f.bit = e.target.value;
-      depoCiz(container, view).catch((err) => UI.toast(err.message, 'error'));
+      df.sayfa = 1;
+      yenile();
     });
+    const araGirdi = container.querySelector('#dk-ara');
+    araGirdi.addEventListener('input', (e) => {
+      df.q = e.target.value.trim();
+      df.sayfa = 1;
+      clearTimeout(depoAraZamanlayici);
+      depoAraZamanlayici = setTimeout(() => yenile({ odak: 'dk-ara' }), 250);
+    });
+    araGirdi.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        clearTimeout(depoAraZamanlayici);
+        df.q = e.target.value.trim();
+        df.sayfa = 1;
+        yenile({ odak: 'dk-ara' });
+      }
+    });
+    container.querySelector('#dk-tedarikci').addEventListener('change', (e) => {
+      df.tedarikci = e.target.value;
+      df.sayfa = 1;
+      yenile();
+    });
+    container.querySelector('#dk-coklu').addEventListener('change', (e) => {
+      df.sadece_coklu = e.target.checked;
+      df.sayfa = 1;
+      yenile();
+    });
+    const onceki = container.querySelector('#dk-onceki');
+    if (onceki) {
+      onceki.addEventListener('click', () => {
+        if (df.sayfa > 1) {
+          df.sayfa -= 1;
+          yenile();
+        }
+      });
+    }
+    const sonraki = container.querySelector('#dk-sonraki');
+    if (sonraki) {
+      sonraki.addEventListener('click', () => {
+        if (df.sayfa < toplamSayfa) {
+          df.sayfa += 1;
+          yenile();
+        }
+      });
+    }
+    if (odak === 'dk-ara') {
+      araGirdi.focus();
+      araGirdi.setSelectionRange(araGirdi.value.length, araGirdi.value.length);
+    }
   }
 
   const view = {

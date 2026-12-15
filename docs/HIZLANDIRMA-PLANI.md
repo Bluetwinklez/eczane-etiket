@@ -696,6 +696,7 @@ Her paket bir PR'dır. Bağımlılık alanı deney altyapısının veya önceki 
 - Riskler: Eski entegrasyonlar, sıralama, kesilmiş aktarım.
 
 ### PAKET 05: Fatura kıyasının özet ve ayrıntısı
+- Durum: Tamamlandı. Depo karşılaştırmasındaki satır başına SQL (N+1) kaldırıldı, ilk sayfa varsayılan 50 ürünle daraltıldı, ayrıntı filtreleri (`q`, `tedarikci`, `sadece_coklu`, `sayfa`, `limit`) ve sayfalama eklendi; hem JSON hem tam XLSX üretimi hafif salt okunur işçiye taşındı. Sentetik 20.000+ ürünlük dosya fikstüründe 20'şer tekrarda (ortanca / p95) `/api/faturalar/depo-karsilastirma` 1.741,3 / 1.891,4 ms → 352,4 / 392,1 ms, gövde 9.646,7 KiB → 27,4 KiB, eşzamanlı yoklama 1.589,2 / 1.754,1 ms → 4,2 / 7,8 ms oldu. `/api/faturalar/depo-karsilastirma/excel` 2.386,8 / 2.623,7 ms → 1.263,9 / 1.427,9 ms, gövde 2.317,5 KiB korundu, eşzamanlı yoklama 2.394,0 / 2.625,0 ms → 7,1 / 16,2 ms oldu. Eski tam kıyas toplamı (`toplam_tasarruf`, `depolar` özeti ve ilk 50 ürün) bire bir doğrulandı.
 - Bağımlı: 01
 - Dosyalar: `web/server/routes/faturalar.js`, `web/server/agirIs.js`, `web/public/js/views/faturalar.js`, `web/tests/fatura-kiyas-hiz.test.js`
 - Yapılacak: 1. Fatura paketleriyle birlikte 11–15, 23, 25 ve 29. 2. Dar ilk sayfa, ayrıntı filtreleri ve tam işçi çıktısı. 3. Eski kıyas toplamını doğrula.

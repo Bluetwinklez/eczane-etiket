@@ -74,3 +74,44 @@ test('depo ekstresi Excel (.xlsx) dosyasi olarak yuklenir ve karsilastirilir', a
   await expect(sonuc).toContainText('1 fatura sistemde yok');
   await expect(sonuc).toContainText('XL-7');
 });
+
+test('depo karsilastirma sekmesi filtreleri uygular ve Excel dosyasini indirir', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  const vt = eczam.veritabani;
+  const bugun = new Date().toISOString().slice(0, 10);
+  const ilac1 = Number(vt.prepare("INSERT INTO ilaclar (ad, barkod) VALUES ('Deneme Urun Kiyas A', '8699900001001')").run().lastInsertRowid);
+  const ilac2 = Number(vt.prepare("INSERT INTO ilaclar (ad, barkod) VALUES ('Deneme Urun Tek B', '8699900001002')").run().lastInsertRowid);
+  const f1 = Number(vt.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam, para_birimi) VALUES (1, 'elle', 'onaylandi', 'Deneme Ucuz Depo', 'DK-1', ?, 100, 'TRY')").run(bugun).lastInsertRowid);
+  const f2 = Number(vt.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam, para_birimi) VALUES (1, 'elle', 'onaylandi', 'Deneme Pahali Depo', 'DK-2', ?, 200, 'TRY')").run(bugun).lastInsertRowid);
+  vt.prepare("INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, ilac_id, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar) VALUES (?, 1, 'Deneme Urun Kiyas A', ?, 10, 0, 10, 0, 0, 100)").run(f1, ilac1);
+  vt.prepare("INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, ilac_id, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar) VALUES (?, 1, 'Deneme Urun Kiyas A', ?, 10, 0, 15, 0, 0, 150)").run(f2, ilac1);
+  vt.prepare("INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, ilac_id, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar) VALUES (?, 2, 'Deneme Urun Tek B', ?, 5, 0, 10, 0, 0, 50)").run(f2, ilac2);
+
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator('[data-fa-sekme="depo"]').click();
+
+  await expect(page.locator('#fa-govde')).toContainText('Deneme Urun Kiyas A');
+  await expect(page.locator('#fa-govde')).toContainText('Deneme Urun Tek B');
+  await expect(page.locator('#fa-govde')).toContainText('Deneme Ucuz Depo');
+  await expect(page.locator('#fa-govde')).toContainText('En ucuz');
+
+  // Yalnizca coklu depo filtresi tek depolu urunu gizler
+  await page.locator('#dk-coklu').check();
+  await expect(page.locator('#fa-govde')).toContainText('Deneme Urun Kiyas A');
+  await expect(page.locator('#fa-govde')).not.toContainText('Deneme Urun Tek B');
+
+  // Excel indirme dugmesi gecerli xlsx dosyasi indirir
+  const [indirme] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('#dk-excel').click()
+  ]);
+  expect(indirme.suggestedFilename()).toBe('depo-karsilastirma.xlsx');
+  const dosya = await indirme.path();
+  expect(dosya).toBeTruthy();
+  const icerik = require('node:fs').readFileSync(dosya);
+  expect(icerik.subarray(0, 2).toString('utf8')).toBe('PK');
+  expect(hatalar).toEqual([]);
+});
