@@ -1,4 +1,4 @@
-const { yerelGun, sqlYerelGun } = require('../zaman');
+const { yerelGun, sqlYerelGun, sqlDizinliYerelGunAraligi } = require('../zaman');
 const express = require('express');
 const { fiyatFarklari } = require('./fiyatListesi');
 const { db, baseDb, dbContext } = require('../db');
@@ -14,13 +14,15 @@ const TTL_MS = 60_000;
 
 // Kullanicinin rolune ve subesine gore dikkat gerektiren isleri tek listede toplar.
 // Her oge: kod, baslik, aciklama, sayi, seviye (danger/warn/info/ok), link (hash)
-function bildirimOgeleri(user) {
+function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
   const sube = user.sube_id;
   const bugun = yerelGun();
   const yonetici = user.rol === 'admin' || user.rol === 'eczaci';
   const ogeler = [];
   const ekle = (oge) => {
-    if (oge.sayi > 0) ogeler.push(oge);
+    if (yalnizUyarilar && oge.seviye !== 'danger' && oge.seviye !== 'warn') return;
+    const adet = typeof oge.sayi === 'function' ? oge.sayi() : oge.sayi;
+    if (adet > 0) ogeler.push({ ...oge, sayi: adet });
   };
   const sayi = (sql, ...p) => db.prepare(sql).get(...p).c;
 
@@ -90,7 +92,7 @@ function bildirimOgeleri(user) {
     kod: 'sicaklik_olcum_yok',
     baslik: 'Bugün sıcaklık ölçülmedi',
     aciklama: 'Soğuk zincir dolabı için bugün kayıt girilmedi',
-    sayi:
+    sayi: () =>
       db.prepare('SELECT 1 FROM sicaklik_kayitlari WHERE sube_id = ? LIMIT 1').get(sube) &&
       !db.prepare(`SELECT 1 FROM sicaklik_kayitlari WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ?`).get(sube, bugun)
         ? 1
@@ -103,7 +105,7 @@ function bildirimOgeleri(user) {
     kod: 'dogum_gunu',
     baslik: 'Bugün doğum günü olan müşteri',
     aciklama: 'Kutlama mesajı gönderebilirsiniz (ileti izni olanlara)',
-    sayi: yaklasanDogumGunleri(0).length,
+    sayi: () => yaklasanDogumGunleri(0).length,
     seviye: 'ok',
     link: '#musteriler'
   });
@@ -128,12 +130,11 @@ function bildirimOgeleri(user) {
     link: '#hasta-takip'
   });
 
-  const bitenler = bitisTahminleri(sube).filter((r) => r.kalan_gun <= 3 && r.kalan_gun >= -30 && !r.hatirlatildi);
   ekle({
     kod: 'ilac_bitis',
     baslik: 'İlacı biten müşteri',
     aciklama: '3 gün içinde bitecek/bitmiş kronik ilaçlar, henüz hatırlatılmadı',
-    sayi: bitenler.length,
+    sayi: () => bitisTahminleri(sube).filter((r) => r.kalan_gun <= 3 && r.kalan_gun >= -30 && !r.hatirlatildi).length,
     seviye: 'info',
     link: '#hatirlatmalar'
   });
@@ -141,7 +142,7 @@ function bildirimOgeleri(user) {
     kod: 'istek_geldi',
     baslik: 'İstenen ürün geldi',
     aciklama: 'İstek defterindeki ürün stokta; müşteriye haber verin',
-    sayi: sayi(
+    sayi: () => sayi(
       `SELECT COUNT(*) AS c FROM istekler ist JOIN ilac_stok s ON s.ilac_id = ist.ilac_id AND s.sube_id = ist.sube_id
        WHERE ist.sube_id = ? AND ist.durum = 'bekliyor' AND s.stok >= ist.adet`,
       sube
@@ -171,13 +172,14 @@ function bildirimOgeleri(user) {
     seviye: 'danger',
     link: '#veresiye'
   });
+  const { dun } = db.prepare("SELECT date(?, '-1 day') AS dun").get(bugun);
   ekle({
     kod: 'kasa_acik',
     baslik: 'Dünün kasası kapatılmadı',
     aciklama: 'Dün satış yapıldı ama gün sonu kasa kapanışı yapılmadı',
     sayi:
-      sayi(`SELECT COUNT(*) AS c FROM satislar WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = date(?, '-1 day')`, sube, bugun) > 0 &&
-      !db.prepare("SELECT id FROM kasa_kapanislari WHERE sube_id = ? AND tarih = date(?, '-1 day')").get(sube, bugun)
+      db.prepare(`SELECT 1 FROM satislar WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} LIMIT 1`).get(sube, dun, dun, dun, dun) &&
+      !db.prepare('SELECT id FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(sube, dun)
         ? 1
         : 0,
     seviye: 'warn',
@@ -195,7 +197,7 @@ function bildirimOgeleri(user) {
     kod: 'nobet_bugun',
     baslik: 'Bugün nöbetçisiniz',
     aciklama: 'Nöbet takviminde bugün işaretli',
-    sayi: sayi("SELECT COUNT(*) AS c FROM nobetler WHERE sube_id = ? AND tarih = ?", sube, bugun),
+    sayi: () => sayi('SELECT COUNT(*) AS c FROM nobetler WHERE sube_id = ? AND tarih = ?', sube, bugun),
     seviye: 'info',
     link: '#nobetler'
   });
@@ -294,7 +296,7 @@ function bildirimOgeleri(user) {
       kod: 'emanet_acik',
       baslik: 'Açık emanet',
       aciklama: 'Kapanmamış emanet ilaç kayıtları',
-      sayi: sayi("SELECT COUNT(*) AS c FROM emanetler WHERE sube_id = ? AND durum = 'acik'", sube),
+      sayi: () => sayi("SELECT COUNT(*) AS c FROM emanetler WHERE sube_id = ? AND durum = 'acik'", sube),
       seviye: 'info',
       link: '#emanetler'
     });
@@ -302,7 +304,7 @@ function bildirimOgeleri(user) {
       kod: 'sayim_acik',
       baslik: 'Açık stok sayımı',
       aciklama: 'Başlatılmış ama tamamlanmamış sayım',
-      sayi: sayi("SELECT COUNT(*) AS c FROM sayimlar WHERE sube_id = ? AND durum = 'acik'", sube),
+      sayi: () => sayi("SELECT COUNT(*) AS c FROM sayimlar WHERE sube_id = ? AND durum = 'acik'", sube),
       seviye: 'info',
       link: '#sayim'
     });

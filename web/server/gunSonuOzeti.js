@@ -45,7 +45,7 @@ function ozetOlustur(subeId, tarih) {
        WHERE sa.sube_id = ? AND ${gunKosulu} GROUP BY sk.ilac_id ORDER BY adet DESC, tutar DESC LIMIT 5`
     )
     .all(subeId, ...gunParametreleri);
-  const dikkat = bildirimOgeleri({ sube_id: subeId, rol: 'admin' }).ogeler.filter((o) => ['danger', 'warn'].includes(o.seviye));
+  const { ogeler: dikkat } = bildirimOgeleri({ sube_id: subeId, rol: 'admin' }, { yalnizUyarilar: true });
   return {
     tarih,
     sube: sube.ad,

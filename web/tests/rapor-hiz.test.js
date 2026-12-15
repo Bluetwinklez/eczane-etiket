@@ -12,6 +12,7 @@ const {
   sqlSaatFarki
 } = require('../server/zaman');
 const { ozetOlustur } = require('../server/gunSonuOzeti');
+const { bildirimOgeleri } = require('../server/routes/bildirimMerkezi');
 const { diskFiksturuOlustur, ayriSunucuBaslat, ucOlc } = require('./hiz-fiksturu');
 
 let sunucu;
@@ -422,9 +423,51 @@ test('panel ve gün sonu özeti gece yarısı, iade, şube ve tarih dizini plan�
       const plan = hazirla.call(baseDb, 'EXPLAIN QUERY PLAN ' + sql).all(...parametreler).map((r) => r.detail).join('\n');
       assert.match(plan, /idx_satislar_sube_tarih\s*\(sube_id=\?\s+AND\s+tarih>\?\s+AND\s+tarih<\?\)/i);
     }
+    const muhasebeSorgulari = sorgular.filter(({ sql }) => /\b(?:SUM\(k\.alis_fiyati|SUM\(so\.tutar|SUM\(toplam_tutar\s*-|SUM\(hediye_ceki_tutari\)|SUM\(COALESCE\(sigorta_tutari|AS ciro)/i.test(sql)
+      && /BETWEEN/i.test(sql));
+    assert.equal(muhasebeSorgulari.length, 6);
+    for (const { sql, parametreler } of muhasebeSorgulari) {
+      const plan = hazirla.call(baseDb, 'EXPLAIN QUERY PLAN ' + sql).all(...parametreler).map((r) => r.detail).join('\n');
+      assert.match(plan, /idx_satislar_sube_tarih \(sube_id=\? AND tarih[<>]/i, `Muhasebe tarih aralığını kullanmadı:\n${plan}`);
+    }
   } finally {
     db.prepare("UPDATE kullanicilar SET sube_id = ? WHERE kullanici_adi = 'admin'").run(oncekiSube);
   }
+});
+
+test('gün sonu uyarıları tam bildirim listesindeki uyarılarla eşleşir ve ilaç bitişi sorgusunu çalıştırmaz', (t) => {
+  const sube = subeEkle();
+  urunEkle('Deneme Urun Uyari', 10);
+  const hazirla = baseDb.prepare;
+  let bitisSorgulari = 0;
+  t.mock.method(baseDb, 'prepare', function (sql) {
+    if (sql.includes('i.kutu_gun > 0')) bitisSorgulari++;
+    return hazirla.call(this, sql);
+  });
+
+  const { ogeler } = bildirimOgeleri({ sube_id: sube, rol: 'admin' });
+  assert.equal(bitisSorgulari, 1);
+  const beklenen = ogeler.filter(({ seviye }) => seviye === 'danger' || seviye === 'warn')
+    .map(({ baslik, sayi, seviye }) => ({ baslik, sayi, seviye }));
+  assert.ok(beklenen.some(({ baslik }) => baslik === 'Kritik stok'));
+  bitisSorgulari = 0;
+
+  const { dikkat } = ozetOlustur(sube, yerelGun());
+  assert.deepEqual(dikkat, beklenen);
+  assert.equal(bitisSorgulari, 0);
+});
+
+test('gün sonu muhasebesi UTC ISO kayıtlarını ve gece yarısındaki kasa ayrımını korur', () => {
+  const sube = subeEkle();
+  const satisEkle = db.prepare("INSERT INTO satislar (sube_id, tarih, toplam_tutar, odeme_tipi) VALUES (?, ?, ?, 'nakit')");
+  satisEkle.run(sube, '2026-05-09T21:00:00Z', 20);
+  satisEkle.run(sube, '2026-05-10T20:59:59Z', 30);
+  satisEkle.run(sube, '2026-05-10T21:00:00Z', 40);
+  satisEkle.run(sube, '2026-05-09T20:59:59Z', 50);
+  const { satis_adedi, brut_hasilat, kasa } = ozetOlustur(sube, '2026-05-10');
+  assert.equal(satis_adedi, 2);
+  assert.equal(brut_hasilat, 50);
+  assert.equal(kasa.nakit, 50);
 });
 
 test('satış listesi yerel günün son saniyesindeki ISO zaman damgasını döndürür', async () => {
@@ -469,7 +512,7 @@ test('disk fikstüründe panel ve gün sonu gecikmesini eşzamanlı kasa yoklama
   olcumSunucusu = await ayriSunucuBaslat({ dbYolu: fikstur.dbYolu });
   const panelYolu = '/api/satislar/panel-ozet';
   const ozet = ({ ortanca, p95 }) => `${ortanca.toFixed(1)} / ${p95.toFixed(1)} ms`;
-  let panelOlcumu;
+  const olcumler = new Map();
   for (const yol of [panelYolu, '/api/gun-sonu/onizleme']) {
     const olcum = await ucOlc({
       base: olcumSunucusu.base,
@@ -482,7 +525,7 @@ test('disk fikstüründe panel ve gün sonu gecikmesini eşzamanlı kasa yoklama
     assert.equal(olcum.basari, 20, JSON.stringify(olcum.hatalar));
     assert.ok(olcum.probe.n >= 20 && !olcum.probe.olculmedi, 'Kasa yoklaması için 20 geçerli ölçüm gerekli');
     t.diagnostic(`${yol} (n=20), HTTP ${ozet(olcum.http)}, yoklama ${ozet(olcum.probe)}`);
-    if (yol === panelYolu) panelOlcumu = olcum;
+    olcumler.set(yol, olcum);
   }
 
   // Paylaşımlı çalıştırıcılarda tam geçmişi taramaya geri dönüşü yakala.
@@ -491,7 +534,10 @@ test('disk fikstüründe panel ve gün sonu gecikmesini eşzamanlı kasa yoklama
   assert.match(plan.join('\n'), /idx_satislar_sube_tarih \(sube_id=\? AND tarih>\? AND tarih<\?\)/);
   // Paket 01 gibi mutlak bütçeyi fiziksel performans koşusunda uygula.
   if (process.env.ECZAM_HIZ_MUTLAK === '1') {
-    assert.ok(panelOlcumu.http.p95 <= 180, `Panel HTTP ${ozet(panelOlcumu.http)}`);
-    assert.ok(panelOlcumu.probe.p95 <= 100, `Panel kasa yoklaması ${ozet(panelOlcumu.probe)}`);
+    for (const [yol, butce] of [[panelYolu, 180], ['/api/gun-sonu/onizleme', 350]]) {
+      const { http, probe } = olcumler.get(yol);
+      assert.ok(http.p95 <= butce, `${yol} HTTP ${ozet(http)}`);
+      assert.ok(probe.p95 <= 100, `${yol} kasa yoklaması ${ozet(probe)}`);
+    }
   }
 });

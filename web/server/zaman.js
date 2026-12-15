@@ -20,6 +20,13 @@ function sqlYerelGun(alan) {
   return `date(${alan}, '${sqlSaatFarki()}')`;
 }
 
+// ISO zaman damgalarını önce dizinle daralt. Geniş sınırlar, T ayracını ve saat dilimi
+// eki olan eski kayıtları korur. Kesin yerel günü SQLite hesaplar. Parametreler: bas, bit, bas, bit.
+function sqlDizinliYerelGunAraligi(alan) {
+  return `${alan} BETWEEN COALESCE(date(?, '-2 days'), '') AND COALESCE(date(?, '+3 days'), ':')
+    AND ${sqlYerelGun(alan)} BETWEEN ? AND ?`;
+}
+
 function yerelGun(gunFarki = 0) {
   const tarih = yerelSimdi();
   tarih.setUTCDate(tarih.getUTCDate() + gunFarki);
@@ -69,6 +76,7 @@ module.exports = {
   sqlSaatFarki,
   yerelSimdi,
   sqlYerelGun,
+  sqlDizinliYerelGunAraligi,
   yerelGun,
   gecerliGun,
   GUN_DENETIMI,
