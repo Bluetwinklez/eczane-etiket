@@ -2,7 +2,7 @@
 // Ayarlanan saatte e-postayla gonderilir (SMTP ayarli degilse "simule" olarak kaydedilir).
 const nodemailer = require('nodemailer');
 const { db, ayarOku, ayarYaz } = require('./db');
-const { yerelSimdi, sqlSaatFarki } = require('./zaman');
+const { yerelSimdi, yerelGunUtcBaslangic, yerelGunUtcAraligi, sqlSaatFarki } = require('./zaman');
 const { smtpYapilandirilmisMi } = require('./bildirim');
 
 const AYAR = 'gun_sonu_eposta';
@@ -28,17 +28,24 @@ function ozetOlustur(subeId, tarih) {
   const sube = db.prepare('SELECT id, ad FROM subeler WHERE id = ?').get(subeId) || { id: subeId, ad: '' };
   const m = ozetHesapla(subeId, tarih, tarih);
   const kasa = kasaHesapla(subeId, tarih, tarih).find((r) => r.tarih === tarih) || {};
-  const fark = sqlSaatFarki();
+  const dunBas = yerelGunUtcBaslangic(tarih, -1);
+  const { bas: gunBas, bit: gunBit } = yerelGunUtcAraligi(tarih);
+  // İşaretli ISO yılları SQLite'ın dört haneli zaman damgalarıyla sıralanamaz.
+  const dizinli = !dunBas.startsWith('-') && !gunBit.startsWith('+');
+  const dunKosulu = dizinli ? 'tarih >= ? AND tarih < ?' : "date(tarih, ?) = date(?, '-1 day')";
+  const gunKosulu = dizinli ? 'sa.tarih >= ? AND sa.tarih < ?' : 'date(sa.tarih, ?) = ?';
+  const dunParametreleri = dizinli ? [dunBas, gunBas] : [sqlSaatFarki(), tarih];
+  const gunParametreleri = dizinli ? [gunBas, gunBit] : [sqlSaatFarki(), tarih];
   const dun = db
-    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar WHERE sube_id = ? AND date(tarih, ?) = date(?, '-1 day')`)
-    .get(subeId, fark, tarih).ciro;
+    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar WHERE sube_id = ? AND ${dunKosulu}`)
+    .get(subeId, ...dunParametreleri).ciro;
   const enCok = db
     .prepare(
       `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, SUM(sk.ara_toplam) AS tutar FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-       WHERE sa.sube_id = ? AND date(sa.tarih, ?) = ? GROUP BY sk.ilac_id ORDER BY adet DESC, tutar DESC LIMIT 5`
+       WHERE sa.sube_id = ? AND ${gunKosulu} GROUP BY sk.ilac_id ORDER BY adet DESC, tutar DESC LIMIT 5`
     )
-    .all(subeId, fark, tarih);
-  const dikkat = bildirimOgeleri({ sube_id: subeId, rol: 'admin' }).ogeler.filter((o) => ['danger', 'warn'].includes(o.seviye));
+    .all(subeId, ...gunParametreleri);
+  const { ogeler: dikkat } = bildirimOgeleri({ sube_id: subeId, rol: 'admin' }, { yalnizUyarilar: true });
   return {
     tarih,
     sube: sube.ad,
