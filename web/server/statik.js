@@ -59,8 +59,17 @@ function dosyaBilgileri(kok, yollar) {
   });
 }
 
-function statikManifestiYaz(manifestYolu = MANIFEST_YOLU, kok = KOK) {
+function statikManifestiYaz(manifestYolu = MANIFEST_YOLU, kok = KOK, { kurulumIcin = false } = {}) {
   const yollar = varlikYollari(kok);
+  if (kurulumIcin) {
+    // Inno Setup zaman damgalarını iki saniyeye yuvarlar. Paket dosyalarını
+    // önceden hizalayınca açılışta yaklaşık eşleşmeye gerek kalmaz.
+    for (const yol of yollar) {
+      const dosya = path.join(kok, yol);
+      const { atime, mtimeMs } = fs.statSync(dosya);
+      fs.utimesSync(dosya, atime, Math.floor(mtimeMs / 2000) * 2);
+    }
+  }
   const manifest = {
     sema: 1,
     uygulamaSurumu: UYGULAMA_SURUMU,
@@ -77,9 +86,7 @@ function manifestDosyalariUyuyor(kok, kayitlar) {
     const kayit = kayitlar[i];
     if (!Array.isArray(kayit)) return false;
     const [paketYolu, paketBoyutu, paketDamgasi] = kayit;
-    // Inno Setup varsayılan olarak damgayı önceki iki saniye sınırına yuvarlar.
-    return yol === paketYolu && boyut === paketBoyutu && Number.isFinite(paketDamgasi) &&
-      (damga === paketDamgasi || damga === Math.floor(paketDamgasi / 2000) * 2000);
+    return yol === paketYolu && boyut === paketBoyutu && damga === paketDamgasi;
   });
 }
 
@@ -151,6 +158,6 @@ function statikSunucu({ kok = KOK, manifestYolu = MANIFEST_YOLU } = {}) {
   return router;
 }
 
-if (require.main === module) statikManifestiYaz(process.argv[2]);
+if (require.main === module) statikManifestiYaz(undefined, undefined, { kurulumIcin: true });
 
 module.exports = { statikSunucu, surumHesapla, sayfaHazirla, statikManifestiYaz };

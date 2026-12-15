@@ -704,7 +704,7 @@ Her paket bir PR'dır. Bağımlılık alanı deney altyapısının veya önceki 
 - Riskler: İade işaretleri, aynı tarihli son maliyet ve kuruş farkı.
 
 ### PAKET 06: Açılış manifesti ve stok eşitleme
-- Paket uygulandı. Paket üretiminde JS/CSS içerik özeti hesaplanır. Sunucu dosya listesini, boyutları ve zaman damgalarını doğrular. Eksik, bozuk veya uyuşmayan manifestte canlı özeti hesaplar. Damga karşılaştırması kurulumdaki iki saniyelik yuvarlamayı kabul eder. Aynı boyut ve kabul edilen damgayla değiştirilmiş dosyalar bu denetimle ayırt edilemez. [Inno Setup zaman damgası ayarı](https://jrsoftware.org/inno-setup/documentation/topic_setup_timestamprounding.htm)
+- Paket uygulandı. Paket üretiminde kopyalanan JS/CSS dosyalarının damgaları kurulumun iki saniyelik çözünürlüğüne hizalanır ve içerik özeti hesaplanır. Sunucu dosya listesini, boyutları ve damgaları tam eşleşme ile doğrular. Eksik, bozuk veya uyuşmayan manifestte canlı özeti hesaplar. Boyutu ve damgası birebir korunan içerik değişiklikleri için bu denetimin kapsamı dosya üst verileriyle sınırlıdır. [Inno Setup zaman damgası ayarı](https://jrsoftware.org/inno-setup/documentation/topic_setup_timestamprounding.htm)
 - Uyumluluk eşitlemesi yalnız fark bulunan ürün/şubelerde yazar. Eksik miktara açılış partisi ekler, fazlayı FEFO ile düşer ve hata halinde tüm eşitlemeyi geri alır. Asistan rotası ilk oturumlu istekte yüklenir. Fatura rotası açılışta yüklenir. İlk dışa aktarım sırasında modül yüklemesinin kasa yoklamasıyla çakışması 500 ms sınırını aşmıştı.
 - Bağımlı: 01
 - Dosyalar: `web/server/statik.js`, `web/server/app.js`, `web/server/partiler.js`, `kurulum/sihirbaz/paket-hazirla.ps1`, `web/tests/hiz-acilis.test.js`

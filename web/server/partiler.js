@@ -101,7 +101,7 @@ function partileriEsitle() {
     db.exec('RELEASE parti_esitleme');
     return farklar.length;
   } catch (hata) {
-    db.exec('ROLLBACK TO parti_esitleme; RELEASE parti_esitleme');
+    if (db.isTransaction !== false) db.exec('ROLLBACK TO parti_esitleme; RELEASE parti_esitleme');
     throw hata;
   }
 }

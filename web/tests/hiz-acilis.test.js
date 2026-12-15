@@ -81,7 +81,7 @@ function acilisSureciBaslat(dizin, dbYolu, manifestYolu) {
   return { cocuk, cikis, stderrOku: () => stderr };
 }
 
-async function sunucuAcVeTemizle({ dbKaynakYolu = null, manifestYolu, hazirlikKontrolu, zamanAsimiMs = 90000 } = {}) {
+async function sunucuAcVeTemizle({ dbKaynakYolu = null, manifestYolu, hazirlikKontrolu, zamanAsimiMs = 30000 } = {}) {
   const { dizin, dbYolu, temizle } = bosDiskDbOlustur('eczam-acilis-');
   let cocuk;
   let cikis;
@@ -215,8 +215,8 @@ if (process.argv[2] !== '--acilis-olc') {
     const ac = () => statikSunucu({ kok, manifestYolu }).surum;
     const ilkSurum = surumHesapla(kok);
     assert.equal(ac(), ilkSurum, 'eski kurulumda manifest olmayabilir');
-    statikManifestiYaz(manifestYolu, kok);
-    fs.utimesSync(js, kurulumDamgasi, kurulumDamgasi);
+    statikManifestiYaz(manifestYolu, kok, { kurulumIcin: true });
+    assert.equal(fs.statSync(js).mtimeMs, kurulumDamgasi * 1000, 'paket damgası kurulumda değişmemeli');
     const oku = t.mock.method(fs, 'readFileSync');
     assert.equal(ac(), ilkSurum);
     assert.equal(oku.mock.calls.some(({ arguments: [yol] }) => yol === js), false);
@@ -232,6 +232,28 @@ if (process.argv[2] !== '--acilis-olc') {
     assert.notEqual(ac(), guncelSurum, 'yeni dosya manifesti geçersiz kılmalı');
     fs.writeFileSync(manifestYolu, '{"sema":');
     assert.equal(ac(), surumHesapla(kok));
+  });
+
+  test('yuvarlama sınırındaki farklı içerik eski manifest sürümünü kullanmaz', (t) => {
+    const { dizin, temizle } = bosDiskDbOlustur('eczam-statik-');
+    t.after(temizle);
+    const { statikManifestiYaz, statikSunucu, surumHesapla } = require('../server/statik');
+    const manifestYolu = path.join(dizin, 'manifest.json');
+    const js = path.join(dizin, 'js', 'app.js');
+    fs.mkdirSync(path.dirname(js));
+    fs.mkdirSync(path.join(dizin, 'css'));
+    fs.writeFileSync(path.join(dizin, 'index.html'), '<script src="js/app.js"></script>');
+    fs.writeFileSync(path.join(dizin, 'login.html'), '<script src="js/app.js"></script>');
+    const damga = Math.floor(Date.now() / 2000) * 2;
+    fs.writeFileSync(js, 'const x = 1;');
+    fs.utimesSync(js, damga, damga + 0.5);
+    statikManifestiYaz(manifestYolu, dizin);
+    const eskiSurum = surumHesapla(dizin);
+    fs.writeFileSync(js, 'const x = 2;');
+    fs.utimesSync(js, damga, damga);
+    const surum = statikSunucu({ kok: dizin, manifestYolu }).surum;
+    assert.notEqual(surum, eskiSurum);
+    assert.equal(surum, surumHesapla(dizin));
   });
 
   test('eski stoklar sağlık yanıtından önce yalnız fark bulunan şubelerde FEFO ile eşitlenir', async (t) => {
@@ -259,26 +281,34 @@ if (process.argv[2] !== '--acilis-olc') {
       CREATE TRIGGER deneme_esit_parti BEFORE UPDATE ON ilac_partileri
       WHEN OLD.sube_id = ${esitSube}
       BEGIN SELECT RAISE(ABORT, 'Eşit partiye yazıldı'); END;
-      CREATE TRIGGER deneme_parti_hatasi BEFORE UPDATE OF miktar ON ilac_partileri
-      WHEN OLD.parti_no = 'AYNI-SKT'
-      BEGIN SELECT RAISE(ABORT, 'Deneme parti hatası'); END;
     `);
-    // Açılış ayrı bağlantıda çalışır. Hatalı DB'yi doğrudan kullanıp diskte geri almayı doğrula.
-    const { cocuk, cikis, stderrOku } = acilisSureciBaslat(fikstur.dizin, fikstur.dbYolu, manifestYolu);
     try {
-      const [kod] = await Promise.race([
-        cikis,
-        once(cocuk, 'message', { signal: AbortSignal.timeout(30000) })
-      ]);
-      assert.equal(kod, 1);
-      assert.match(stderrOku(), /Deneme parti hatası/);
-      assert.equal(vt.prepare("SELECT miktar FROM ilac_partileri WHERE parti_no = 'ERKEN'").get().miktar, 2);
-      assert.equal(vt.prepare('SELECT COUNT(*) AS n FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ?').get(ilacId, eksikSube).n, 0);
-      vt.exec('DROP TRIGGER deneme_parti_hatasi');
+      for (const hataTuru of ['ABORT', 'ROLLBACK']) {
+        await t.test(`${hataTuru} ilk hatayı bildirir ve kısmi stok yazmaz`, async () => {
+          vt.exec(`
+            CREATE TRIGGER deneme_parti_hatasi BEFORE UPDATE OF miktar ON ilac_partileri
+            WHEN OLD.parti_no = 'AYNI-SKT'
+            BEGIN SELECT RAISE(${hataTuru}, 'Deneme parti hatası'); END;
+          `);
+          const { cocuk, cikis, stderrOku } = acilisSureciBaslat(fikstur.dizin, fikstur.dbYolu, manifestYolu);
+          try {
+            const [kod] = await Promise.race([
+              cikis,
+              once(cocuk, 'message', { signal: AbortSignal.timeout(30000) })
+            ]);
+            assert.equal(kod, 1);
+            assert.match(stderrOku(), /Deneme parti hatası/);
+            assert.equal(vt.prepare("SELECT miktar FROM ilac_partileri WHERE parti_no = 'ERKEN'").get().miktar, 2);
+            assert.equal(vt.prepare('SELECT COUNT(*) AS n FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ?').get(ilacId, eksikSube).n, 0);
+          } finally {
+            if (cocuk.exitCode === null && cocuk.signalCode === null) cocuk.kill();
+            await cikis;
+            vt.exec('DROP TRIGGER deneme_parti_hatasi');
+          }
+        });
+      }
       vt.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
     } finally {
-      if (cocuk.exitCode === null && cocuk.signalCode === null) cocuk.kill();
-      await cikis;
       vt.close();
     }
     statikManifestiYaz(manifestYolu);
@@ -306,11 +336,13 @@ if (process.argv[2] !== '--acilis-olc') {
         const surum = surumHesapla();
         for (const yol of ['/', '/login.html']) {
           const res = await fetch(base + yol);
+          assert.equal(res.status, 200);
           assert.equal(res.headers.get('cache-control'), 'no-cache');
           assert.match(await res.text(), new RegExp(`(?:js|css)/[^"]+\\?v=${surum}"`));
         }
         for (const [sorgu, onbellek] of [[`?v=${surum}`, 'public, max-age=31536000, immutable'], ['', 'no-cache']]) {
           const res = await fetch(`${base}/js/app.js${sorgu}`);
+          assert.equal(res.status, 200);
           assert.equal(res.headers.get('cache-control'), onbellek);
           await res.arrayBuffer();
         }
