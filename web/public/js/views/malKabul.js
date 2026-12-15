@@ -39,28 +39,44 @@
     document.getElementById('mk-toplam').textContent = `${adet} kutu · Fatura toplamı ${UI.tl(toplam)}`;
     const tablo = document.getElementById('mk-uclu-satirlar');
     if (!karsilastirma || !tablo) return;
-    const satirMap = new Map(karsilastirma.kalemler.filter((k) => k.ilac_id).map((k) => [k.ilac_id, { ...k, taslak: 0, okutulan: 0 }]));
-    const eslesmeyen = karsilastirma.kalemler.filter((k) => !k.ilac_id);
-    for (const s of satirlar) {
-      if (!satirMap.has(s.ilac_id)) satirMap.set(s.ilac_id, { ilac_adi: s.ilac_adi, siparis_adedi: 0, teslim_adedi: 0, kalan: 0, taslak: 0, okutulan: 0, farklar: ['siparis_disi'] });
-      const k = satirMap.get(s.ilac_id);
-      k.taslak += (Number(s.adet) || 0) + (Number(s.mf) || 0);
-      k.okutulan += (s.karekodlar || []).length;
-    }
-    tablo.innerHTML = [...satirMap.values(), ...eslesmeyen].map((k) => {
-      const kalan = Math.max(0, k.kalan - (k.taslak || 0));
-      const kritik = k.farklar.includes('siparis_disi') || k.farklar.includes('fiyat_farki');
-      const fark = kalan || k.farklar.includes('fazla') || k.farklar.includes('eksik') && k.fatura_adedi != null && k.fatura_adedi < k.siparis_adedi || (k.taslak || 0) > k.kalan;
+    tablo.innerHTML = karsilastirmaSatirlari().map((k) => {
       const etiketler = [];
-      if (k.farklar.includes('siparis_disi')) etiketler.push('Sipariş dışı');
-      if (k.farklar.includes('fiyat_farki')) etiketler.push('Fiyat farkı');
-      if (kalan || (k.fatura_adedi != null && k.fatura_adedi < k.siparis_adedi)) etiketler.push('Eksik');
-      if (k.farklar.includes('fazla') || (k.taslak || 0) > k.kalan) etiketler.push('Fazla');
-      if (!etiketler.length) etiketler.push('Tamam');
+      if (k.siparisDisi) etiketler.push(WebDil.t('Sipariş dışı'));
+      if (k.kalan) etiketler.push(`${WebDil.t('Eksik')} · ${miktarYaz(k.eksik)}`);
+      if (k.fazla.adet || k.fazla.mf) etiketler.push(`${WebDil.t('Fazla')} · ${miktarYaz(k.fazla)}`);
+      if (k.fiyat_farki) etiketler.push(`${WebDil.t('Fiyat farkı')} · ${UI.tl(k.fiyat_farki)}`);
+      const rozet = k.siparisDisi || k.fiyat_farki ? 'danger' : etiketler.length ? 'warn' : 'ok';
+      if (!etiketler.length) etiketler.push(WebDil.t('Tamam'));
       const fiyat = k.siparis_birim_fiyati == null ? '—' : UI.tl(k.siparis_birim_fiyati);
       const faturaFiyat = k.fatura_net_birim_fiyati == null ? '—' : UI.tl(k.fatura_net_birim_fiyati);
-      return `<tr><td>${UI.esc(k.ilac_adi)}</td><td>${k.siparis_adedi}</td><td>${k.fatura_adedi ?? '—'}</td><td>${k.teslim_adedi}</td><td>${k.okutulan || 0} / ${k.taslak || 0}</td><td>${kalan}</td><td>${fiyat}</td><td>${faturaFiyat}</td><td>${k.fatura_iskontosu == null ? '—' : UI.tl(k.fatura_iskontosu)}</td><td><span class="badge ${kritik ? 'danger' : fark ? 'warn' : 'ok'}">${etiketler.map((e) => UI.esc(WebDil.t(e))).join(' · ')}</span></td></tr>`;
+      return `<tr><td>${UI.esc(k.ilac_adi)}</td><td>${karsilastirma.siparis_id ? k.siparis_adedi : '—'}</td><td>${k.fatura_beklenen ? miktarYaz(k.fatura_beklenen) : '—'}</td><td>${miktarYaz(k.teslim)}</td><td>${k.okutulan} / ${miktarYaz(k.taslak)}</td><td>${k.kalan}</td><td>${fiyat}</td><td>${faturaFiyat}</td><td>${k.fatura_iskontosu == null ? '—' : UI.tl(k.fatura_iskontosu)}</td><td><span class="badge ${rozet}">${etiketler.map((etiket) => UI.esc(etiket)).join(' · ')}</span></td></tr>`;
     }).join('');
+  }
+
+  function miktarYaz({ adet, mf }) {
+    return mf ? `${adet} + ${mf} MF` : String(adet);
+  }
+
+  function karsilastirmaSatirlari() {
+    const bos = { adet: 0, mf: 0 };
+    const satirMap = new Map(karsilastirma.kalemler.map((k, i) => [k.ilac_id ?? `satir:${i}`, { ...k, taslak: { ...bos }, okutulan: 0 }]));
+    for (const s of satirlar) {
+      if (!satirMap.has(s.ilac_id)) satirMap.set(s.ilac_id, {
+        ilac_adi: s.ilac_adi, siparis_adedi: 0, siparis_eksik: 0, siparis_fazla: 0, teslim: bos, fatura_teslim: bos,
+        fatura_beklenen: karsilastirma.fatura_id ? bos : null, taslak: { ...bos }, okutulan: 0, farklar: ['siparis_disi']
+      });
+      const k = satirMap.get(s.ilac_id);
+      k.taslak.adet += Number(s.adet) || 0;
+      k.taslak.mf += Number(s.mf) || 0;
+      k.okutulan += (s.karekodlar || []).length;
+    }
+    return [...satirMap.values()].map((k) => {
+      const fark = (alan) => k.fatura_beklenen ? k.fatura_beklenen[alan] - k.fatura_teslim[alan] - k.taslak[alan] : 0;
+      const siparisFarki = karsilastirma.siparis_id ? k.siparis_eksik - k.siparis_fazla - k.taslak.adet : 0;
+      const eksik = { adet: Math.max(0, siparisFarki, fark('adet')), mf: Math.max(0, fark('mf')) };
+      const fazla = { adet: Math.max(0, -siparisFarki, -fark('adet')), mf: Math.max(0, -fark('mf')) };
+      return { ...k, eksik, fazla, kalan: eksik.adet + eksik.mf, siparisDisi: Boolean(karsilastirma.siparis_id && k.farklar.includes('siparis_disi')) };
+    });
   }
 
   function satirEkle(ilac, ek) {
@@ -189,14 +205,27 @@
             UI.toast(`Ürün kayıtlı değil (barkod ${barkod})`, 'error');
             return;
           }
-          // Ayni urun ve parti zaten varsa adedini artir
-          const mevcut = satirlar.find((s) => s.ilac_id === ilac.id && (s.parti_no || '') === (ek.parti_no || '') && (s.skt || '') === (ek.skt || ''));
+          let alan = 'adet';
+          if (faturaId) {
+            if (!okutmaPlani) return UI.toast('Fatura kutularını saymak için okutmayı başlatın', 'error');
+            const adaylar = okutmaPlani.filter((s) => s.ilac_id === ilac.id);
+            const partiAdaylari = adaylar.filter((s) => ek.parti_no && s.parti_no === ek.parti_no && (!s.skt || s.skt === ek.skt));
+            const plan = partiAdaylari.length === 1 ? partiAdaylari[0] : adaylar.length === 1 ? adaylar[0] : null;
+            if (!plan) return UI.toast('Bu kutunun fatura satırını ürün ve partiyle eşleştirin', 'error');
+            const girilen = satirlar.filter((s) => s.fatura_kalem_id === plan.fatura_kalem_id);
+            const toplam = (alan) => girilen.reduce((t, s) => t + (Number(s[alan]) || 0), 0);
+            alan = toplam('adet') < plan.adet ? 'adet' : 'mf';
+            if (toplam(alan) >= plan[alan]) return UI.toast('Faturada kalan kutu miktarı aşıldı', 'error');
+            ek = { ...ek, fatura_kalem_id: plan.fatura_kalem_id, parti_no: ek.parti_no || plan.parti_no, skt: ek.skt || plan.skt };
+          }
+          const mevcut = satirlar.find((s) => s.ilac_id === ilac.id && s.fatura_kalem_id === ek.fatura_kalem_id && (s.parti_no || '') === (ek.parti_no || '') && (s.skt || '') === (ek.skt || ''));
           if (mevcut) {
-            mevcut.adet = Number(mevcut.adet) + 1;
+            mevcut[alan] = Number(mevcut[alan]) + 1;
             if (ek.karekodlar) mevcut.karekodlar = (mevcut.karekodlar || []).concat(ek.karekodlar);
             satirlariCiz();
           } else {
-            satirEkle(ilac, { ...ek, alis_fiyati: fiyatTaslagi.get(ilac.id) ?? ilac.alis_fiyati });
+            const fiyat = okutmaPlani?.find((s) => s.fatura_kalem_id === ek.fatura_kalem_id)?.alis_fiyati;
+            satirEkle(ilac, { ...ek, adet: 0, [alan]: 1, alis_fiyati: fiyat ?? fiyatTaslagi.get(ilac.id) ?? ilac.alis_fiyati });
           }
         } catch (err) {
           UI.toast(err.message, 'error');
@@ -205,10 +234,14 @@
       const seciliSiparis = document.getElementById('mk-siparis');
       const uclu = document.getElementById('mk-uclu');
       let fiyatTaslagi = new Map();
+      let faturaTaslagi = [];
+      let okutmaPlani = null;
       async function karsilastir() {
         const siparisId = seciliSiparis.value;
         const dosyaId = faturaId;
-        karsilastirma = siparisId ? await Api.get('/api/mal-kabul/uclu?' + new URLSearchParams({ siparis_id: siparisId, ...(dosyaId ? { fatura_id: dosyaId } : {}) })) : null;
+        karsilastirma = siparisId || dosyaId ? await Api.get('/api/mal-kabul/uclu?' + new URLSearchParams({
+          ...(siparisId ? { siparis_id: siparisId } : {}), ...(dosyaId ? { fatura_id: dosyaId } : {})
+        })) : null;
         uclu.hidden = !karsilastirma;
         uclu.open = Boolean(karsilastirma);
         document.getElementById('mk-fiyat-notu-ac').hidden = !dosyaId;
@@ -230,20 +263,19 @@
       });
       document.getElementById('mk-okutmaya-basla').addEventListener('click', () => {
         fiyatTaslagi = new Map([...fiyatTaslagi, ...satirlar.map((s) => [s.ilac_id, s.alis_fiyati])]);
+        if (faturaId) okutmaPlani = faturaTaslagi;
         satirlar = [];
         satirlariCiz();
         document.getElementById('mk-okut').focus();
       });
       document.getElementById('mk-eksik-notu').addEventListener('click', async () => {
         if (!karsilastirma) return;
-        const notlar = karsilastirma.kalemler.flatMap((k) => {
-          const teslim = satirlar.filter((s) => s.ilac_id === k.ilac_id).reduce((sum, s) => sum + Number(s.adet), 0);
-          const kalan = Math.max(0, k.kalan - teslim);
-          return kalan ? [`${k.ilac_adi}: ${kalan} kutu eksik`] : [];
-        });
+        const notlar = karsilastirmaSatirlari().filter((k) => k.kalan)
+          .map((k) => `${k.ilac_adi}: ${miktarYaz(k.eksik)} kutu eksik`);
         if (!notlar.length) return UI.toast('Eksik teslim kalemi yok');
+        const baslik = karsilastirma.siparis_id ? `Sipariş #${karsilastirma.siparis_id}` : `Fatura #${karsilastirma.fatura_id}`;
         try {
-          await navigator.clipboard.writeText([`Sipariş #${karsilastirma.siparis_id}`, ...notlar].join('\n'));
+          await navigator.clipboard.writeText([baslik, ...notlar].join('\n'));
           UI.toast('Eksik teslim notu kopyalandı', 'success');
         } catch { UI.toast('Eksik teslim notu kopyalanamadı', 'error'); }
       });
@@ -277,7 +309,7 @@
           const yanit = await fetch('/api/mal-kabul/e-fatura', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: await dosya.arrayBuffer() });
           const v = await yanit.json();
           if (!yanit.ok) throw new Error(v.error || 'e-Fatura okunamadı');
-          eFaturaOnizle(v, tedarikciler);
+          eFaturaOnizle(v.fatura_id ? await Api.get(`/api/faturalar/${v.fatura_id}/mal-kabul-onizleme`) : v, tedarikciler);
         } catch (err) {
           UI.toast(err.message, 'error');
         }
@@ -313,7 +345,7 @@
                   ${s.ilac_id && s.eslesme === 'ad' ? '<br><small class="form-ipucu">adla eşleşti, kontrol edin</small>' : ''}</td></tr>`
             )
             .join('')}</tbody></table></div>
-          <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="button" id="ef-aktar">Forma aktar</button></div>`);
+          <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="button" id="ef-aktar" ${v.stoga_aktarilabilir === false ? 'disabled' : ''}>Forma aktar</button></div>`);
         const seciciler = v.satirlar.map((satir, i) => {
           const secici = window.UrunSecici.bagla(modal.querySelector('#ef-' + i).closest('[data-urun-secici]'));
           if (satir.ilac_id) secici.sec({ id: satir.ilac_id, ad: satir.ilac_adi });
@@ -365,11 +397,19 @@
           seciciler.forEach((secici, i) => {
             const s = v.satirlar[i];
             const ilac = secici.urun();
-            if (!ilac || !(s.adet > 0)) return;
-            yeni.push({ ilac_id: ilac.id, ilac_adi: ilac.ad, adet: s.adet, mf: s.mf || 0, alis_fiyati: kdvDahil ? s.birim_fiyat_kdv_dahil : s.birim_fiyat_kdv_haric, parti_no: s.parti_no || '', skt: s.skt || '' });
+            const adet = Math.max(0, s.adet - (s.teslim?.adet || 0));
+            const mf = Math.max(0, (s.mf || 0) - (s.teslim?.mf || 0));
+            if (!ilac || (!adet && !mf)) return;
+            const fiyat = kdvDahil ? s.birim_fiyat_kdv_dahil : s.birim_fiyat_kdv_haric;
+            yeni.push({
+              ilac_id: ilac.id, ilac_adi: ilac.ad, fatura_kalem_id: s.fatura_kalem_id,
+              adet, mf, alis_fiyati: fiyat ?? (adet ? '' : 0), parti_no: s.parti_no || '', skt: s.skt || ''
+            });
           });
           if (!yeni.length) return UI.toast('Aktarılacak eşleşmiş satır yok', 'error');
           satirlar = yeni;
+          faturaTaslagi = yeni.map((s) => ({ ...s }));
+          okutmaPlani = null;
           const tedId = modal.querySelector('#ef-ted').value;
           if (tedId) document.getElementById('mk-tedarikci').value = tedId;
           document.getElementById('mk-fatura').value = f.no || '';
@@ -377,23 +417,13 @@
           faturaVkn = f.tedarikci.vkn || null;
           faturaId = v.fatura_id || null;
           faturaVade = f.vade || null;
-          if (v.siparis_id) seciliSiparis.value = String(v.siparis_id);
+          if (v.siparis_id) {
+            const id = String(v.siparis_id);
+            if (![...seciliSiparis.options].some((o) => o.value === id)) seciliSiparis.add(new Option(`Sipariş #${id}`, id));
+            seciliSiparis.value = id;
+          }
           try {
             await karsilastir();
-            if (v.siparis_id && karsilastirma) {
-              const teslimler = new Map(karsilastirma.kalemler.map((k) => [k.ilac_id, { ...k.fatura_teslim }]));
-              for (const satir of satirlar) {
-                const onceki = teslimler.get(satir.ilac_id);
-                if (!onceki) continue;
-                const adet = Math.min(onceki.adet, satir.adet);
-                const mf = Math.min(onceki.mf, satir.mf);
-                satir.adet -= adet;
-                satir.mf -= mf;
-                onceki.adet -= adet;
-                onceki.mf -= mf;
-              }
-              satirlar = satirlar.filter((s) => s.adet > 0 || s.mf > 0);
-            }
             fiyatTaslagi = new Map(satirlar.map((k) => [k.ilac_id, k.alis_fiyati]));
           } catch (err) { UI.toast(err.message, 'error'); }
           satirlariCiz();
@@ -404,6 +434,7 @@
       }
 
       const kaydetDugmesi = document.getElementById('mk-kaydet');
+      let sonIstek;
       kaydetDugmesi.addEventListener('click', async () => {
         if (!satirlar.length) {
           UI.toast('En az bir kalem ekleyin', 'error');
@@ -411,8 +442,10 @@
         }
         // Cift tiklama ayni mal kabulu iki kez gondermesin
         if (kaydetDugmesi.disabled) return;
+        if (satirlar.some((s) => Number(s.adet) > 0 && s.alis_fiyati === '')) return UI.toast('Ücretli kutular için alış fiyatını girin', 'error');
         kaydetDugmesi.disabled = true;
-        const gonder = (ek = {}) => Api.post('/api/mal-kabul', {
+        const gonder = (ek = {}) => {
+          const veri = {
             ...ek,
             tedarikci_id: Number(document.getElementById('mk-tedarikci').value) || null,
             siparis_id: Number(document.getElementById('mk-siparis').value) || null,
@@ -424,7 +457,17 @@
             vade_tarihi: faturaVade,
             fiyat_farki_notu: document.getElementById('mk-fiyat-notu').value,
             kalemler: satirlar.map((s) => ({ ...s, adet: Number(s.adet), mf: Number(s.mf) || 0, alis_fiyati: Number(s.alis_fiyati) }))
-          });
+          };
+          if (faturaId) {
+            const icerik = JSON.stringify(veri);
+            if (sonIstek?.icerik !== icerik) {
+              const anahtar = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('');
+              sonIstek = { icerik, anahtar };
+            }
+            veri.teslim_istek_anahtari = sonIstek.anahtar;
+          }
+          return Api.post('/api/mal-kabul', veri);
+        };
         try {
           let k;
           try {
