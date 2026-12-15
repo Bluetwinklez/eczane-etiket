@@ -685,7 +685,6 @@ Her paket bir PR'dır. Bağımlılık alanı deney altyapısının veya önceki 
 - Ölçüt: İlaç bitişi 645,5 / 1.012,2 ms, iade adayları 378,8 / 583,5 ms → her iki uç p95 ≤350 ms, probe ≤100 ms. 20 HTTP ve plan karşılaştırması.
 - Kabul testleri: web/tests/aday-hiz.test.js şube, ileti izni, parti ve iade çıktısı.
 - Riskler: Yanlış kişi veya depo eşleşmesi; miktar ve iade eşitliği gerekir.
-- Durum: Tamamlandı. `idx_ilaclar_kronik` ve `idx_mal_kabul_kalemleri_ilac_parti` dizinleri eklendi; `bitisTahminleri` ve `/api/depo-iade/adaylar` tek toplu SQL'e taşındı. 20 tekrarlı disk fikstürü ölçümü (ortanca / p95): `/api/hatirlatmalar/ilac-bitis` önce HTTP 155,2 / 192,6 ms (probe 157,0 / 193,6 ms) → sonra HTTP 3,3 / 4,9 ms (probe 4,3 / 5,8 ms); `/api/depo-iade/adaylar` önce HTTP 412,9 / 533,4 ms (probe 389,8 / 436,8 ms) → sonra HTTP 58,6 / 90,5 ms (probe 45,6 / 53,0 ms).
 
 ### PAKET 04: Katalog dosyası ve tam liste sözleşmesi
 - Bağımlı: 01

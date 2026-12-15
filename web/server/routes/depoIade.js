@@ -23,23 +23,24 @@ const pozitifTamSayi = (v) => {
 function partiKaynagi(p, subeId) {
   const sorgu = db.prepare(
     `SELECT mk.tedarikci_id, k.birim_maliyet, k.parti_no FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
-     WHERE k.ilac_id = ? AND mk.sube_id = ? ${p.parti_no ? 'AND k.parti_no = ?' : ''} ORDER BY mk.tarih DESC, mk.id DESC, k.id DESC LIMIT 1`
+     WHERE k.ilac_id = ? AND mk.sube_id = ? ${p.parti_no ? 'AND k.parti_no = ?' : ''} ORDER BY mk.tarih DESC, mk.id DESC, k.id LIMIT 1`
   );
   const tam = p.parti_no ? sorgu.get(p.ilac_id, subeId, p.parti_no) : null;
   if (tam) return { ...tam, eslesme: 'parti' };
   const son = db
     .prepare(
       `SELECT mk.tedarikci_id, k.birim_maliyet FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
-       WHERE k.ilac_id = ? AND mk.sube_id = ? ORDER BY mk.tarih DESC, mk.id DESC, k.id DESC LIMIT 1`
+       WHERE k.ilac_id = ? AND mk.sube_id = ? ORDER BY mk.tarih DESC, mk.id DESC, k.id LIMIT 1`
     )
     .get(p.ilac_id, subeId);
   return son ? { ...son, eslesme: 'son_alis' } : { tedarikci_id: null, birim_maliyet: null, eslesme: null };
 }
 
 function iadeAdaylari(subeId, sinir) {
+  // Adayları bir kez çıkar. SQLite, iki eşleşme tablosuna otomatik dizinle erişebilir.
   return db
     .prepare(
-      `WITH adaylar AS (
+      `WITH adaylar AS MATERIALIZED (
          SELECT p.id AS parti_id, p.ilac_id, p.parti_no, p.skt, p.miktar, i.ad, i.barkod, i.alis_fiyati
          FROM ilac_partileri p
          JOIN ilaclar i ON i.id = p.ilac_id
@@ -62,7 +63,7 @@ function iadeAdaylari(subeId, sinir) {
          JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
          WHERE mk.sube_id = ?
        ),
-       parti_eslesme AS (
+       parti_eslesme AS MATERIALIZED (
          SELECT ilac_id, parti_no, tedarikci_id, birim_maliyet
          FROM (
            SELECT
@@ -70,20 +71,20 @@ function iadeAdaylari(subeId, sinir) {
              parti_no,
              tedarikci_id,
              birim_maliyet,
-             ROW_NUMBER() OVER (PARTITION BY ilac_id, parti_no ORDER BY tarih DESC, mk_id DESC, kalem_id DESC) AS rn
+             ROW_NUMBER() OVER (PARTITION BY ilac_id, parti_no ORDER BY tarih DESC, mk_id DESC, kalem_id) AS rn
            FROM kabuller
            WHERE parti_no IS NOT NULL AND parti_no != ''
          )
          WHERE rn = 1
        ),
-       son_alis AS (
+       son_alis AS MATERIALIZED (
          SELECT ilac_id, tedarikci_id, birim_maliyet
          FROM (
            SELECT
              ilac_id,
              tedarikci_id,
              birim_maliyet,
-             ROW_NUMBER() OVER (PARTITION BY ilac_id ORDER BY tarih DESC, mk_id DESC, kalem_id DESC) AS rn
+             ROW_NUMBER() OVER (PARTITION BY ilac_id ORDER BY tarih DESC, mk_id DESC, kalem_id) AS rn
            FROM kabuller
          )
          WHERE rn = 1

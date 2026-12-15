@@ -32,6 +32,7 @@ function bitisTahminleri(subeId, filtre = {}) {
   const kronikKosullar = ['i.kutu_gun > 0'];
   const satisKosullar = ['sa.musteri_id IS NOT NULL'];
   const params = [];
+  const bugunTarihi = bugun();
 
   if (filtre.ilacId) {
     kronikKosullar.push('i.id = ?');
@@ -45,46 +46,39 @@ function bitisTahminleri(subeId, filtre = {}) {
     satisKosullar.push('sa.musteri_id = ?');
     params.push(filtre.musteriId);
   }
+  let bitisKosulu = 'h.bitis_tarihi IS NOT NULL';
+  if (filtre.gun !== undefined) {
+    bitisKosulu = "h.bitis_tarihi BETWEEN date(?, '-30 days') AND date(?, '+' || ? || ' days')";
+    params.push(bugunTarihi, bugunTarihi, Math.floor(filtre.gun));
+  }
 
   const sql = `
     WITH kronik AS (
-      SELECT i.id, i.ad, i.kutu_gun
+      SELECT i.id, i.kutu_gun
       FROM ilaclar i
       WHERE ${kronikKosullar.join(' AND ')}
     ),
-    satis_gunluk AS MATERIALIZED (
+    satis_gunluk AS (
       SELECT
         sa.musteri_id,
         sk.ilac_id,
         ${gunIfadesi} AS alim_gunu,
         sk.id AS satis_kalem_id,
         sk.adet AS satis_adet,
-        i.ad AS ilac_adi,
         i.kutu_gun
       FROM kronik i
       CROSS JOIN satis_kalemleri sk ON sk.ilac_id = i.id
       JOIN satislar sa ON sa.id = sk.satis_id
       WHERE ${satisKosullar.join(' AND ')}
     ),
-    son_alimlar AS (
-      SELECT musteri_id, ilac_id, MAX(alim_gunu) AS son_alim
+    alim_gunleri AS (
+      SELECT *, MAX(alim_gunu) OVER (PARTITION BY musteri_id, ilac_id) AS son_alim
       FROM satis_gunluk
-      GROUP BY musteri_id, ilac_id
     ),
-    son_kalemler AS (
-      SELECT
-        sg.musteri_id,
-        sg.ilac_id,
-        sg.alim_gunu AS son_alim,
-        sg.satis_kalem_id,
-        sg.satis_adet,
-        sg.ilac_adi,
-        sg.kutu_gun
-      FROM satis_gunluk sg
-      JOIN son_alimlar s
-        ON s.musteri_id = sg.musteri_id
-       AND s.ilac_id = sg.ilac_id
-       AND s.son_alim = sg.alim_gunu
+    son_kalemler AS MATERIALIZED (
+      SELECT musteri_id, ilac_id, son_alim, satis_kalem_id, satis_adet, kutu_gun
+      FROM alim_gunleri
+      WHERE alim_gunu = son_alim
     ),
     iade_toplam AS (
       SELECT ik.satis_kalem_id, SUM(ik.adet) AS iade_adet
@@ -97,20 +91,18 @@ function bitisTahminleri(subeId, filtre = {}) {
         sk.musteri_id,
         sk.ilac_id,
         sk.son_alim,
-        sk.ilac_adi,
         sk.kutu_gun,
         COALESCE(SUM(sk.satis_adet), 0) - COALESCE(SUM(COALESCE(it.iade_adet, 0)), 0) AS adet
       FROM son_kalemler sk
       LEFT JOIN iade_toplam it ON it.satis_kalem_id = sk.satis_kalem_id
-      GROUP BY sk.musteri_id, sk.ilac_id, sk.son_alim, sk.ilac_adi, sk.kutu_gun
+      GROUP BY sk.musteri_id, sk.ilac_id, sk.son_alim, sk.kutu_gun
       HAVING adet > 0
     ),
-    hesap AS (
+    hesap AS MATERIALIZED (
       SELECT
         n.musteri_id,
         n.ilac_id,
         n.son_alim,
-        n.ilac_adi,
         n.kutu_gun,
         n.adet,
         date(n.son_alim, '+' || (n.adet * n.kutu_gun) || ' days') AS bitis_tarihi
@@ -123,21 +115,23 @@ function bitisTahminleri(subeId, filtre = {}) {
       m.email,
       m.ileti_izni,
       h.ilac_id,
-      h.ilac_adi,
+      i.ad AS ilac_adi,
       h.son_alim,
       h.adet,
       h.kutu_gun,
       h.bitis_tarihi,
       ih.tarih AS hatirlatildi
     FROM hesap h
+    JOIN ilaclar i ON i.id = h.ilac_id
     JOIN musteriler m ON m.id = h.musteri_id
     LEFT JOIN ilac_hatirlatmalari ih
       ON ih.musteri_id = h.musteri_id
      AND ih.ilac_id = h.ilac_id
      AND ih.bitis_tarihi = h.bitis_tarihi
+    WHERE ${bitisKosulu}
     ORDER BY h.bitis_tarihi ASC`;
 
-  const bugunMs = new Date(bugun() + 'T00:00:00Z').getTime();
+  const bugunMs = new Date(bugunTarihi + 'T00:00:00Z').getTime();
   return db
     .prepare(sql)
     .all(...params)
@@ -163,7 +157,7 @@ function bitisTahminleri(subeId, filtre = {}) {
 router.get('/ilac-bitis', (req, res) => {
   const gun = Math.min(90, Math.max(0, Number(req.query.gun ?? 7) || 0));
   const subeId = resolveSubeId(req, req.query.sube_id);
-  res.json(bitisTahminleri(subeId).filter((r) => r.kalan_gun <= gun && r.kalan_gun >= -30));
+  res.json(bitisTahminleri(subeId, { gun }));
 });
 
 function varsayilanMesaj(kayit, eczaneAdi) {

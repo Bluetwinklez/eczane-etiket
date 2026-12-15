@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { DatabaseSync } = require('node:sqlite');
 
 process.env.ECZANEM_SAAT_FARKI = '3';
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
@@ -12,6 +13,33 @@ let admin;
 
 const subeEkle = (ad) => db.prepare('INSERT INTO subeler (ad) VALUES (?)').run(ad).lastInsertRowid;
 const gunOnceTimestamp = (gun) => `${yerelGun(-gun)} 10:00:00`;
+
+function adayFiksturuDoldur(dbYolu) {
+  const diskDb = new DatabaseSync(dbYolu);
+  try {
+    diskDb.exec('BEGIN');
+    diskDb.exec('UPDATE ilaclar SET kutu_gun = 30 WHERE id % 20 = 1');
+    diskDb.prepare(`
+      INSERT INTO mal_kabulleri (sube_id, tedarikci_id, tarih)
+      SELECT u.sube_id, t.id, ? FROM tedarikciler t
+      CROSS JOIN kullanicilar u WHERE u.kullanici_adi = 'admin'
+    `).run(gunOnceTimestamp(45));
+    diskDb.exec(`
+      INSERT INTO mal_kabul_kalemleri (mal_kabul_id, ilac_id, adet, alis_fiyati, birim_maliyet, parti_no)
+      SELECT mk.id, p.ilac_id, p.giris_miktari, i.alis_fiyati, i.alis_fiyati,
+             CASE WHEN p.id % 4 = 0 THEN NULL ELSE p.parti_no END
+      FROM ilac_partileri p
+      JOIN ilaclar i ON i.id = p.ilac_id
+      JOIN (
+        SELECT id, sube_id, ROW_NUMBER() OVER (ORDER BY id) AS sira, COUNT(*) OVER () AS toplam
+        FROM mal_kabulleri
+      ) mk ON mk.sube_id = p.sube_id AND mk.sira = p.id % mk.toplam + 1;
+      COMMIT;
+    `);
+  } finally {
+    diskDb.close();
+  }
+}
 
 test.before(async () => {
   sunucu = await sunucuBaslat();
@@ -63,6 +91,9 @@ test('ilaç bitişi şube, ileti izni, aynı gün çoklu satış/iade ve hatırl
   // mIzinli ayni ilaci sube2'de 10 gun once almis: sube1 hesabini bozmamali.
   const sube2Satis = satisEkle.run(mIzinli, sube2, gunOnceTimestamp(10)).lastInsertRowid;
   kalemEkle.run(sube2Satis, ilac1, 'Deneme Kronik 1', 1);
+  // Aynı yerel gündeki başka şube satışı da sube1 net adedine katılmamalı.
+  const sube2AyniGun = satisEkle.run(mIzinli, sube2, `${yerelGun(-26)}T21:30:00Z`).lastInsertRowid;
+  kalemEkle.run(sube2AyniGun, ilac1, 'Deneme Kronik 1', 9);
 
   // mIzinsiz sube1: 12 gun once 1 kutu (15 gunluk) -> 3 gun kaldi, ileti_izni = false.
   const izinsizSatis = satisEkle.run(mIzinsiz, sube1, gunOnceTimestamp(12)).lastInsertRowid;
@@ -100,16 +131,6 @@ test('ilaç bitişi şube, ileti izni, aynı gün çoklu satış/iade ve hatırl
 
   const yanit1 = await admin.get(`/api/hatirlatmalar/ilac-bitis?sube_id=${sube1}&gun=7`);
   assert.equal(yanit1.status, 200);
-  assert.equal(sorgular.length, 1, 'İlaç bitişi tek toplu SQL ifadesi çalıştırmalı');
-
-  const plan = hazirla.call(baseDb, 'EXPLAIN QUERY PLAN ' + sorgular[0].sql)
-    .all(...sorgular[0].parametreler)
-    .map((r) => r.detail)
-    .join('\n');
-  assert.match(plan, /idx_ilaclar_kronik/, `Kronik ürün dizini kullanılmalı:\n${plan}`);
-  assert.doesNotMatch(plan, /CORRELATED/i, `İlişkili alt sorgu olmamalı:\n${plan}`);
-  assert.doesNotMatch(plan, /idx_satislar_sube_tarih/, `Tüm satış geçmişi taranmamalı:\n${plan}`);
-
   assert.equal(yanit1.data.length, 2);
   const [ilk, ikinci] = yanit1.data;
   assert.equal(ilk.musteri_id, mIzinsiz);
@@ -126,6 +147,15 @@ test('ilaç bitişi şube, ileti izni, aynı gün çoklu satış/iade ve hatırl
   assert.equal(ikinci.bitis_tarihi, beklenenBitis1);
   assert.equal(ikinci.ileti_izni, true);
   assert.ok(ikinci.hatirlatildi, 'Hatırlatma tarihi toplu sorguda gelmeli');
+  assert.equal(sorgular.length, 1, 'İlaç bitişi tek toplu SQL ifadesi çalıştırmalı');
+
+  const plan = hazirla.call(baseDb, 'EXPLAIN QUERY PLAN ' + sorgular[0].sql)
+    .all(...sorgular[0].parametreler)
+    .map((r) => r.detail)
+    .join('\n');
+  assert.match(plan, /idx_ilaclar_kronik/, `Kronik ürün dizini kullanılmalı:\n${plan}`);
+  assert.doesNotMatch(plan, /CORRELATED/i, `İlişkili alt sorgu olmamalı:\n${plan}`);
+  assert.doesNotMatch(plan, /idx_satislar_sube_tarih/, `Tüm satış geçmişi taranmamalı:\n${plan}`);
 
   // Sube2'de mIzinli'nin 10 gun once aldigi 30 gunluk ilac 20 gun sonra biter -> gun=7'de gorunmez, gun=25'te gorunur.
   const yanit2Dar = await admin.get(`/api/hatirlatmalar/ilac-bitis?sube_id=${sube2}&gun=7`);
@@ -236,8 +266,9 @@ test('depo iade adayları parti önceliği, son alış yedeği, şube izolasyonu
   assert.equal(kEski.tutar, 50);
   assert.equal(kEski.eslesme, 'parti');
   assert.equal(kEski.gecti, false);
+  assert.equal(gA.toplam, 50);
 
-  // P-COK (parti eslesmesi -> daha yeni depoB 15.00) + P-ESLESMEZ (son_alis -> depoB 15.00).
+  // P-COK daha yeni kabulden 15, P-ESLESMEZ aynı kabulün ilk satırından 20 alır.
   const gB = gruplar.find((g) => g.tedarikci_id === depoB);
   assert.ok(gB);
   const kCok = gB.kalemler.find((k) => k.parti_id === pCok);
@@ -248,9 +279,10 @@ test('depo iade adayları parti önceliği, son alış yedeği, şube izolasyonu
 
   const kSon = gB.kalemler.find((k) => k.parti_id === pSonAlis);
   assert.ok(kSon);
-  assert.equal(kSon.birim_maliyet, 15);
-  assert.equal(kSon.tutar, 45);
+  assert.equal(kSon.birim_maliyet, 20);
+  assert.equal(kSon.tutar, 60);
   assert.equal(kSon.eslesme, 'son_alis');
+  assert.equal(gB.toplam, 90);
 
   // P-BILINMEZ: diger subedeki mal kabul sızmamali; depo bilinmiyor grubunda ve urun alis_fiyati (14.5) ile gelmeli.
   const gBilinmez = gruplar.find((g) => g.tedarikci_id === null);
@@ -262,9 +294,54 @@ test('depo iade adayları parti önceliği, son alış yedeği, şube izolasyonu
   assert.equal(kBil.tutar, 29);
   assert.equal(kBil.eslesme, null);
   assert.equal(kBil.gecti, true);
+  assert.equal(gBilinmez.toplam, gBilinmez.kalemler.reduce((toplam, k) => toplam + k.tutar, 0));
 
   // Bilinmeyen depo grubu en sonda olmali.
   assert.equal(gruplar[gruplar.length - 1].tedarikci_id, null);
+});
+
+test('aynı kabulde eşit tarihli kalemlerde aday ve kaydedilen iade ilk kalemin maliyetini kullanır', async () => {
+  const { sube_id: sube } = db.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin'").get();
+  const urun = db.prepare("INSERT INTO ilaclar (ad) VALUES ('Deneme Eşit Kabul Ürünü')").run().lastInsertRowid;
+  const kabul = db.prepare('INSERT INTO mal_kabulleri (sube_id, tarih) VALUES (?, ?)').run(sube, gunOnceTimestamp(10)).lastInsertRowid;
+  const kalemEkle = db.prepare(`
+    INSERT INTO mal_kabul_kalemleri (mal_kabul_id, ilac_id, adet, alis_fiyati, birim_maliyet, parti_no)
+    VALUES (?, ?, 1, ?, ?, 'P-ESIT')
+  `);
+  kalemEkle.run(kabul, urun, 25, 25);
+  kalemEkle.run(kabul, urun, 10, 10);
+  db.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, 1)').run(urun, sube);
+  const parti = db.prepare(`
+    INSERT INTO ilac_partileri (ilac_id, sube_id, parti_no, skt, giris_miktari, miktar)
+    VALUES (?, ?, 'P-ESIT', ?, 1, 1)
+  `).run(urun, sube, yerelGun(5)).lastInsertRowid;
+
+  const adaylar = await admin.get('/api/depo-iade/adaylar');
+  assert.equal(adaylar.status, 200);
+  const aday = adaylar.data.gruplar.flatMap((g) => g.kalemler).find((k) => k.parti_id === parti);
+  assert.equal(aday?.birim_maliyet, 25);
+
+  const iade = await admin.post('/api/depo-iade', { kalemler: [{ parti_id: parti, adet: 1 }] });
+  assert.equal(iade.status, 201);
+  assert.equal(iade.data.toplam, 25);
+});
+
+test('takvim sınırını aşan ilaç için hatırlatma kaydı oluşturulmaz', async () => {
+  const { sube_id: sube } = db.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin'").get();
+  const urun = db.prepare("INSERT INTO ilaclar (ad, kutu_gun) VALUES ('Deneme Takvim Ürünü', 30)").run().lastInsertRowid;
+  const musteri = db.prepare("INSERT INTO musteriler (ad_soyad, telefon) VALUES ('Deneme Takvim Müşterisi', '00000000000')").run().lastInsertRowid;
+  const satis = db.prepare("INSERT INTO satislar (musteri_id, sube_id, tarih) VALUES (?, ?, '9999-12-01 10:00:00')").run(musteri, sube).lastInsertRowid;
+  db.prepare(`
+    INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, ara_toplam)
+    VALUES (?, ?, 'Deneme Takvim Ürünü', 2, 1, 2)
+  `).run(satis, urun);
+  const yanit = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', {
+    musteri_id: musteri,
+    ilac_id: urun,
+    kanal: 'whatsapp'
+  });
+  assert.equal(yanit.status, 404);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ilac_hatirlatmalari WHERE musteri_id = ?').get(musteri).n, 0);
 });
 
 test('disk fikstüründe ilaç bitişi ve depo iade adayları 20 tekrar HTTP, eşzamanlı kasa yoklaması ve plan kapısını geçer', { timeout: 240000 }, async (t) => {
@@ -278,11 +355,14 @@ test('disk fikstüründe ilaç bitişi ve depo iade adayları 20 tekrar HTTP, e�
     }
   });
 
+  adayFiksturuDoldur(fikstur.dbYolu);
   olcumSunucusu = await ayriSunucuBaslat({ dbYolu: fikstur.dbYolu });
+  const bitisYolu = '/api/hatirlatmalar/ilac-bitis';
+  const iadeYolu = '/api/depo-iade/adaylar';
   const ozet = ({ ortanca, p95 }) => `${ortanca.toFixed(1)} / ${p95.toFixed(1)} ms`;
   const olcumler = new Map();
 
-  for (const yol of ['/api/hatirlatmalar/ilac-bitis', '/api/depo-iade/adaylar']) {
+  for (const yol of [bitisYolu, iadeYolu]) {
     const olcum = await ucOlc({
       base: olcumSunucusu.base,
       cerez: olcumSunucusu.cerez,
@@ -297,25 +377,42 @@ test('disk fikstüründe ilaç bitişi ve depo iade adayları 20 tekrar HTTP, e�
     olcumler.set(yol, olcum);
   }
 
-  const bitisPlan = await olcumSunucusu.sorguPlaniniAl('/api/hatirlatmalar/ilac-bitis');
+  const headers = { Cookie: olcumSunucusu.cerez };
+  const bitisler = await (await fetch(olcumSunucusu.base + bitisYolu, { headers })).json();
+  assert.ok(bitisler.length >= 100, 'Ölçüm fikstüründe ilaç bitişi adayları bulunmalı');
+  const { gruplar } = await (await fetch(olcumSunucusu.base + iadeYolu, { headers })).json();
+  const iadeKalemleri = gruplar.flatMap((g) => g.kalemler);
+  for (const eslesme of ['parti', 'son_alis']) {
+    assert.ok(iadeKalemleri.filter((k) => k.eslesme === eslesme).length >= 100);
+  }
+
+  const bitisPlan = await olcumSunucusu.sorguPlaniniAl(bitisYolu);
   assert.equal(bitisPlan.hata, undefined);
   const bitisMetin = bitisPlan.plan.join('\n');
   assert.match(bitisMetin, /idx_ilaclar_kronik/);
   assert.doesNotMatch(bitisMetin, /CORRELATED/i);
   assert.doesNotMatch(bitisMetin, /idx_satislar_sube_tarih/);
 
-  const iadePlan = await olcumSunucusu.sorguPlaniniAl('/api/depo-iade/adaylar');
+  const iadePlan = await olcumSunucusu.sorguPlaniniAl(iadeYolu);
   assert.equal(iadePlan.hata, undefined);
   const iadeMetin = iadePlan.plan.join('\n');
   assert.match(iadeMetin, /idx_bm_parti_skt/);
   assert.match(iadeMetin, /idx_mal_kabul_kalemleri_ilac_parti/);
   assert.doesNotMatch(iadeMetin, /CORRELATED/i);
+  // Eşleşme tabloları her aday için baştan taranırsa kabul geçmişi büyüdükçe süre katlanır.
+  assert.match(iadeMetin, /SEARCH pe .*\(ilac_id=\? AND parti_no=\?\)/);
+  assert.match(iadeMetin, /SEARCH sa .*\(ilac_id=\?\).*LEFT-JOIN/);
 
-  if (process.env.ECZAM_HIZ_MUTLAK === '1') {
-    for (const yol of ['/api/hatirlatmalar/ilac-bitis', '/api/depo-iade/adaylar']) {
-      const { http, probe } = olcumler.get(yol);
-      assert.ok(http.p95 <= 350, `${yol} HTTP ${ozet(http)}`);
-      assert.ok(probe.p95 <= 100, `${yol} kasa yoklaması ${ozet(probe)}`);
-    }
+  // Paket 01'in PR kapısı gibi, paylaşımlı çalıştırıcıda taban HTTP gecikmesini hesaba kat.
+  const temel = await ucOlc({
+    base: olcumSunucusu.base, cerez: olcumSunucusu.cerez, kotaSifirla: olcumSunucusu.kotaSifirla, yol: '/api/auth/me', tekrar: 20
+  });
+  assert.equal(temel.basari, 20, JSON.stringify(temel.hatalar));
+  const mutlak = process.env.ECZAM_HIZ_MUTLAK === '1';
+  const olcek = mutlak ? 1 : Math.min(3, Math.max(1, temel.http.ortanca / 5));
+  const probeSiniri = (mutlak ? 100 : 150) * olcek;
+  for (const [yol, { http, probe }] of olcumler) {
+    assert.ok(http.p95 <= 350 * olcek, `${yol} HTTP ${ozet(http)}`);
+    assert.ok(probe.p95 <= probeSiniri, `${yol} kasa yoklaması ${ozet(probe)}`);
   }
 });
