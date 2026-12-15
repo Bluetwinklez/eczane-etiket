@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.48]
+
+### Diğer
+
+- Bağımlılıklar ve iç düzeltmeler
+
 ## [1.14.47]
 
 ### Faturalar
