@@ -1751,6 +1751,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_bm_emanet ON emanetler (sube_id, durum);
   CREATE INDEX IF NOT EXISTS idx_bm_sayim ON sayimlar (sube_id, durum);
   CREATE INDEX IF NOT EXISTS idx_bm_its_reddedilen ON its_bildirimleri (sube_id, gonderim) WHERE deneme_kaydi = 0 AND durum = 'reddedildi';
+  CREATE INDEX IF NOT EXISTS idx_ilaclar_kronik ON ilaclar (kutu_gun) WHERE kutu_gun > 0;
+  CREATE INDEX IF NOT EXISTS idx_mal_kabul_kalemleri_ilac_parti ON mal_kabul_kalemleri (ilac_id, parti_no, mal_kabul_id, birim_maliyet);
 `);
 
 // Veri tasima gecmisi ve geri alma kayitlari: her uygulanan aktarim ozetiyle saklanir;
