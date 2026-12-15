@@ -470,6 +470,32 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_tedarikci_hareketleri ON tedarikci_hareketleri (tedarikci_id, sube_id);
 `);
+sutunEkleGerekirse('tedarikci_hareketleri', 'tahsis_verisi', 'TEXT');
+sutunEkleGerekirse('tedarikci_hareketleri', 'istek_anahtari', 'TEXT');
+sutunEkleGerekirse('tedarikci_hareketleri', 'istek_ozeti', 'TEXT');
+sutunEkleGerekirse('tedarikci_hareketleri', 'ters_odeme_id', 'INTEGER REFERENCES tedarikci_hareketleri(id)');
+db.exec(`
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_tedarikci_odeme_istegi
+    ON tedarikci_hareketleri(sube_id, tedarikci_id, istek_anahtari) WHERE istek_anahtari IS NOT NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_tedarikci_ters_odeme
+    ON tedarikci_hareketleri(ters_odeme_id) WHERE ters_odeme_id IS NOT NULL;
+  -- Mevcut yedek ödeme hareketlerini taşır. Tahsis kayıtları o hareketin parçasıdır.
+  CREATE VIEW IF NOT EXISTS tedarikci_odeme_tahsisleri AS
+    SELECT o.id AS odeme_id, o.sube_id, o.tedarikci_id,
+      json_extract(t.value, '$.fatura_hareket_id') AS fatura_hareket_id,
+      json_extract(t.value, '$.tutar_kurus') AS tutar_kurus
+    FROM tedarikci_hareketleri o JOIN json_each(o.tahsis_verisi) t;
+  CREATE TRIGGER IF NOT EXISTS trg_tedarikci_odeme_tahsis_gecmisi BEFORE DELETE ON tedarikci_hareketleri
+  WHEN (SELECT foreign_keys FROM pragma_foreign_keys) = 1 AND (
+    OLD.istek_anahtari IS NOT NULL OR EXISTS (
+      SELECT 1 FROM tedarikci_odeme_tahsisleri
+      WHERE sube_id = OLD.sube_id AND tedarikci_id = OLD.tedarikci_id AND fatura_hareket_id = OLD.id
+    )
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'FOREIGN KEY constraint failed');
+  END;
+`);
 sutunEkleGerekirse('tedarikciler', 'vade_gun', 'INTEGER NOT NULL DEFAULT 30');
 sutunEkleGerekirse('siparisler', 'depo_siparis_no', 'TEXT');
 // SQLite CHECK degisikligi icin tabloyu ayni kolonlar ve kimliklerle yeniden kur.
