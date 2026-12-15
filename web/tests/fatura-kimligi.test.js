@@ -143,3 +143,14 @@ test('eski kayıtta içerik özeti olmasa da belge bulunur ve yeni özet yedekte
   geriYukle(tablolar, ayarlar);
   assert.equal(db.prepare('SELECT belge_ozetleri FROM faturalar WHERE id = ?').get(id).belge_ozetleri, kayit.belge_ozetleri);
 });
+
+test('fotoğraf okunduktan sonra aynı fotoğraf kimliksiz tekrar gönderilirse ikinci fatura oluşmaz', async () => {
+  const gorsel = sayfa(5);
+  const ilk = await e.post('/api/faturalar', { sayfalar: [gorsel] });
+  assert.equal(ilk.status, 201);
+  assert.equal((await e.put('/api/faturalar/' + ilk.data.id, { fatura_no: 'DNM2026000000005', tarih: TARIH })).status, 200);
+  const tekrar = await e.post('/api/faturalar', { sayfalar: [gorsel] });
+  assert.equal(tekrar.status, 409);
+  assert.equal(tekrar.data.kod, 'kesin_mukerrer');
+  assert.equal(tekrar.data.fatura_id, ilk.data.id);
+});

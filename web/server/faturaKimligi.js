@@ -86,9 +86,7 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [] } = {}
     const ayniTarih = yeni.tarih && yeni.tarih === eski.tarih;
     const ayniToplam = yeni.toplam !== null && yeni.toplam === eski.toplam && yeni.para && yeni.para === eski.para;
     const { ayni, ortakSayfa } = ozet ? gorselEslesme(ozet, kayit) : {};
-    // Birinde okunmuş kimlik varken diğerinde boş sayfalar varsa, yalnız görsel karşılaştırmaya açılır.
-    const esitKimlikDuzeyi = Boolean(yeni.ettn || yeni.no) === Boolean(eski.ettn || eski.no);
-    if (ayni && (!ozet.sayfalar || esitKimlikDuzeyi)) kesin.push({ kayit, neden: 'dosya' });
+    if (ayni) kesin.push({ kayit, neden: 'dosya' });
     else if (ayniNo && ayniVkn && ayniTarih && ayniToplam) kesin.push({ kayit, neden: 'belge_bilgileri' });
     else if (ayniNo && (ayniVkn || (yeni.ad && yeni.ad === eski.ad))) olasi.push({ kayit, neden: 'belge_bilgileri' });
     else if (ortakSayfa) olasi.push({ kayit, neden: 'ortak_sayfa' });

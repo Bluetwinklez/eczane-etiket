@@ -1178,7 +1178,8 @@ test('API yerel-oku: yetki, sube, bozuk girdi, koruma ve guven bayraklari', asyn
 
     // 2) AI kapaliyken ocr_metin ile doğrudan yerel-ocr okur
     const iadeMetin = `İADE FATURASI\n${ORNEK_METIN.replace('11111111-2222-4333-8444-555555555555', '22222222-3333-4444-8555-666666666666')}`;
-    const ocrFoto = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA], ocr_metin: iadeMetin });
+    const iadeSayfa = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 11), Buffer.from([0xff, 0xd9])]).toString('base64')}`;
+    const ocrFoto = await eczaci.post('/api/faturalar', { sayfalar: [iadeSayfa], ocr_metin: iadeMetin });
     assert.equal(ocrFoto.status, 201);
     assert.equal(ocrFoto.data.okuyan, 'yerel-ocr');
     const okunanOcr = (await eczaci.get(`/api/faturalar/${ocrFoto.data.id}`)).data;
@@ -1230,7 +1231,8 @@ test('API yerel-oku: yetki, sube, bozuk girdi, koruma ve guven bayraklari', asyn
     assert.deepEqual([guncel.kalemler[0].parti_no, guncel.kalemler[0].skt], ['P-26', '2028-06-30']);
 
     // Ayni ETTN baska faturada tekrar yerel-oku ile okunursa 500 yerine 409 doner
-    const digerFoto = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA] });
+    const digerSayfa = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 13), Buffer.from([0xff, 0xd9])]).toString('base64')}`;
+    const digerFoto = await eczaci.post('/api/faturalar', { sayfalar: [digerSayfa] });
     const cakisma = await eczaci.post(`/api/faturalar/${digerFoto.data.id}/yerel-oku`, { metin: ORNEK_METIN });
     assert.equal(cakisma.status, 409);
     assert.equal(cakisma.data.korundu, true);

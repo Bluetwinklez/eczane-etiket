@@ -239,7 +239,8 @@ test('yeniden okuma: suren okuma ikinci kez baslamaz, stoga alinan fatura okunma
   const s = await sunucuBaslat();
   try {
     const eczaci = await girisliIstemci(s.base, 'eczaci');
-    const { id } = (await eczaci.post('/api/faturalar', { sayfalar: [SAYFA] })).data;
+    const yenidenSayfa = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 9), Buffer.from([0xff, 0xd9])]).toString('base64')}`;
+    const { id } = (await eczaci.post('/api/faturalar', { sayfalar: [yenidenSayfa] })).data;
     await bekle(() => cagri === 1);
     const ikinci = await eczaci.post(`/api/faturalar/${id}/yeniden-oku`);
     assert.equal(ikinci.status, 409);

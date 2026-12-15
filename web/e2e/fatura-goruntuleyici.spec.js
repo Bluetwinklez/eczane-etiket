@@ -8,8 +8,8 @@ const { test, expect, girisYap } = require('./yardimcilar');
 const GORUNTU = process.env.ECZAM_TARAMA_KLASORU || '';
 
 // Iki sayfalik fatura: tarayicida cizilen gercek JPEG'ler (sunucu yalnizca gercek resim kabul eder)
-async function faturaResimleri(page) {
-  return page.evaluate(() => [1, 2].map((n) => {
+async function faturaResimleri(page, etiket = '') {
+  return page.evaluate((ek) => [1, 2].map((n) => {
     const c = document.createElement('canvas');
     c.width = 600;
     c.height = 840;
@@ -18,10 +18,10 @@ async function faturaResimleri(page) {
     g.fillRect(0, 0, 600, 840);
     g.fillStyle = '#123';
     g.font = '28px sans-serif';
-    g.fillText(`DENEME DEPOSU — SAYFA ${n}`, 40, 80);
+    g.fillText(`DENEME DEPOSU${ek ? ` ${ek}` : ''} — SAYFA ${n}`, 40, 80);
     for (let i = 0; i < 12; i++) g.fillRect(40, 140 + i * 50, 520, 4);
     return c.toDataURL('image/jpeg', 0.8);
-  }));
+  }), etiket);
 }
 
 test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', async ({ page, eczam }) => {
@@ -207,16 +207,16 @@ test('fatura goruntuleyici: gecici gorsel hatasi tekrar dene ile kurtarilir ve g
   await page.goto(eczam.base + '/#faturalar');
   await expect(page.locator('#fa-liste-kart')).toBeVisible();
 
-  const sayfalar = await faturaResimleri(page);
-  const faturaOlustur = async () => {
+  const faturaOlustur = async (etiket) => {
+    const sayfalar = await faturaResimleri(page, etiket);
     const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
     expect(yanit.status()).toBe(201);
     const { id } = await yanit.json();
     await expect.poll(() => eczam.veritabani.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).not.toBe('okunuyor');
     return id;
   };
-  const id1 = await faturaOlustur();
-  const id2 = await faturaOlustur();
+  const id1 = await faturaOlustur('1');
+  const id2 = await faturaOlustur('2');
   await page.reload();
 
   const satir1 = page.locator(`tr[data-id="${id1}"]`);
