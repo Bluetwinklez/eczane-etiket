@@ -17,6 +17,16 @@
   const ayBasi = () => bugun().slice(0, 8) + '01';
 
   let ayrintiOturumu = 0;
+  const oturumDamgasi = (kullanici) => (kullanici ? `${kullanici.id}-${kullanici.sube_id || ''}` : '');
+  const sayfaUrl = (id, n, f, kullanici) => {
+    const p = new URLSearchParams();
+    const surum = f?.revizyon || f?.guncelleme || f?.olusturma || '';
+    if (surum) p.set('v', String(surum));
+    const u = oturumDamgasi(kullanici);
+    if (u) p.set('u', u);
+    const qs = p.toString();
+    return `/api/faturalar/${id}/sayfa/${n}${qs ? '?' + qs : ''}`;
+  };
 
   async function yerelOcrOku(container, view, f, oturum) {
     const dugme = container.querySelector('#fa-yerel-oku');
@@ -43,10 +53,10 @@
       if (!window.FaturaOCR || typeof window.FaturaOCR.oku !== 'function') {
         throw new Error('Yerel OCR modülü yüklenemedi.');
       }
-      const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => `/api/faturalar/${f.id}/sayfa/${i + 1}?v=${encodeURIComponent(f.guncelleme || '')}`);
+      const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => sayfaUrl(f.id, i + 1, f, view.kullanici));
       const metin = await window.FaturaOCR.oku(sayfalar, yaz);
       yaz('Okunan satırlar ayrıştırılıyor…');
-      const r = await SayfaIsleri.istek(container, () => Api.post(`/api/faturalar/${f.id}/yerel-oku`, { metin }));
+      const r = await SayfaIsleri.istek(container, () => Api.post(`/api/faturalar/${f.id}/yerel-oku`, { metin, revizyon: f.revizyon }));
       if (!aktifMi()) {
         if (ayniGorunumMu() && durum) durum.hidden = true;
         return false;
@@ -314,8 +324,8 @@
     });
     const cizim = () => {
       const f = liste[d.konum];
-      const temelAdres = `/api/faturalar/${f.id}/sayfa/${d.sayfa}?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}`;
-      const adres = d.tekrar ? `${temelAdres}&tekrar=${d.tekrar}` : temelAdres;
+      const temelAdres = sayfaUrl(f.id, d.sayfa, f, view.kullanici);
+      const adres = d.tekrar ? `${temelAdres}${temelAdres.includes('?') ? '&' : '?'}tekrar=${d.tekrar}` : temelAdres;
       if (img.getAttribute('src') !== adres) {
         hataGoster(false);
         aktifAdres = adres;
@@ -504,7 +514,7 @@
                 .map(
                   (x) => `<tr class="tiklanir" data-id="${x.id}" style="cursor:pointer">
                     <td class="fa-kucuk">${x.sayfa_sayisi > 0
-                      ? `<button type="button" class="fa-kucuk-resim secondary" data-gor="${x.id}" title="Faturayı büyük aç"><img loading="lazy" src="/api/faturalar/${x.id}/sayfa/1" alt="${UI.esc((x.tedarikci_ad || 'Fatura') + ' ' + (x.fatura_no || ''))} küçük resim" /></button>`
+                      ? `<button type="button" class="fa-kucuk-resim secondary" data-gor="${x.id}" title="Faturayı büyük aç"><img loading="lazy" src="${sayfaUrl(x.id, 1, x, view.kullanici)}" alt="${UI.esc((x.tedarikci_ad || 'Fatura') + ' ' + (x.fatura_no || ''))} küçük resim" /></button>`
                       : `<span class="fa-kucuk-yok" title="${x.kaynak === 'xml' ? 'e-Fatura (görüntü yok)' : 'Görüntü yok'}">${x.kaynak === 'xml' ? '🧾' : '—'}</span>`}</td>
                     <td>${UI.esc(UI.tarih(x.tarih || x.olusturma.slice(0, 10)))}<br><small class="form-ipucu">${KAYNAK[x.kaynak] || ''}${x.okuyan === 'depo' ? ' · ' + WebDil.t('Depodan gelen') : ''}${x.klasorden ? ' · <span class="badge muted">Klasörden gelen</span>' : ''}${x.sayfa_sayisi > 1 ? ` · ${x.sayfa_sayisi} sayfa` : ''}</small></td>
                     <td>${UI.esc(x.tedarikci_ad || '—')}</td><td>${UI.esc(x.fatura_no || '—')}${belgeRozeti(x.belge_tipi)}</td>
@@ -995,7 +1005,9 @@
     const oturum = ++ayrintiOturumu;
     const f = await Api.get(`/api/faturalar/${beklenenId}`);
     if (!container.isConnected || view.kok !== container || view.acik !== beklenenId || ayrintiOturumu !== oturum) return;
-    const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => `/api/faturalar/${f.id}/sayfa/${i + 1}?v=${encodeURIComponent(f.guncelleme || '')}`);
+    const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => sayfaUrl(f.id, i + 1, f, view.kullanici));
+    const cariKilitli = Boolean(f.tedarikci_hareket_id && !f.ters_islem_hareket_id);
+    const kilitli = Boolean(f.mal_kabul_id || cariKilitli || f.iptal_tarihi);
     const alan = (ad, etiket, tur = 'text', ek = '') => `<div><label>${etiket}</label><input name="${ad}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(f[ad]))}" ${ek} /></div>`;
     container.innerHTML = `
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
@@ -1004,9 +1016,9 @@
         <span class="form-ipucu">${KAYNAK[f.kaynak] || ''}${f.klasorden ? ' · Klasörden gelen' : ''}${f.okuyan ? ` · okuyan: ${UI.esc(f.okuyan)}` : ''}${f.qr ? ' · karekod ✓' : ''}</span>
         ${f.mal_kabul_id ? `<button type="button" class="secondary" id="fa-stok-alindi" disabled title="Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa işlendi">📦 Stoğa alındı (mal kabul #${f.mal_kabul_id})</button>` : f.belge_tipi === 'iade' ? '<button type="button" class="secondary" id="fa-stok-iade" disabled title="İade faturası stoğa alınmaz. Ürünleri depoya geri gönderdiyseniz Depoya İade ekranından işleyin.">↩ İade faturası · stoğa alınmaz</button>' : f.belge_tipi === 'fiyat_farki' ? (f.tedarikci_hareket_id ? `<button type="button" class="secondary" id="fa-ff-islendi" disabled title="Tedarikçi cari hesabına fatura hareketi olarak işlendi">✓ Tedarikçi hesabına işlendi</button>` : '<button type="button" id="fa-ff-isle" title="Mal gelmediği için stoğa alınmaz; tutar tedarikçi cari hesabına fatura olarak eklenir">± Tedarikçi hesabına işle</button>') : f.kalemler.length ? '<button id="fa-stok">Stoğa al</button>' : ''}
         <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
-        ${f.kaynak === 'foto' && (f.sayfa_sayisi || 0) > 0 && !f.mal_kabul_id && f.durum !== 'okunuyor' ? '<button type="button" class="secondary" id="fa-yerel-oku" title="Yapay zeka olmadan tarayıcıda yerel OCR ile oku">🔍 Yerel OCR ile oku</button>' : ''}
-        ${f.kaynak === 'foto' ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
-        ${f.mal_kabul_id || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
+        ${f.kaynak === 'foto' && (f.sayfa_sayisi || 0) > 0 && !kilitli && f.durum !== 'okunuyor' ? '<button type="button" class="secondary" id="fa-yerel-oku" title="Yapay zeka olmadan tarayıcıda yerel OCR ile oku">🔍 Yerel OCR ile oku</button>' : ''}
+        ${f.kaynak === 'foto' && !kilitli ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
+        ${f.mal_kabul_id || f.tedarikci_hareket_id || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
       </div>
       <div class="card" id="fa-ocr-durum" role="status" hidden style="margin-bottom:12px"></div>
       ${f.durum === 'okunuyor' ? '<div class="card" style="margin-bottom:12px">⏳ Yapay zeka faturayı okuyor; sayfa birkaç saniyede kendini yenileyecek.</div>' : ''}
@@ -1273,7 +1285,7 @@
       if (unut) {
         unut.disabled = true;
         try {
-          await Api.put(`/api/faturalar/${f.id}/kalem/${unut.dataset.unut}/ilac`, { ilac_id: null });
+          await Api.put(`/api/faturalar/${f.id}/kalem/${unut.dataset.unut}/ilac`, { ilac_id: null, revizyon: f.revizyon });
           UI.toast('Bağlantı kaldırıldı; bu tedarikçi için unutuldu', 'success');
           ayrintiCiz(container, view);
         } catch (err) {
@@ -1308,7 +1320,7 @@
     let kaydediliyor = false;
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (kaydediliyor || f.mal_kabul_id || !formAktifMi()) return;
+      if (kaydediliyor || kilitli || !formAktifMi()) return;
       const v = Object.fromEntries(new FormData(form));
       const kalemler = [...govde.querySelectorAll('tr')]
         .map((tr) => ({ ...Object.fromEntries([...tr.querySelectorAll('[data-a]')].map((i) => [i.dataset.a, i.value])), id: Number(tr.dataset.kalemId) || undefined, ilac_id: Number(tr.dataset.ilac) || null }))
@@ -1340,12 +1352,16 @@
         }
       };
       try {
-        await Api.put(`/api/faturalar/${f.id}`, { ...v, kalemler, onayla, kontrol_onay });
+        await Api.put(`/api/faturalar/${f.id}`, { ...v, kalemler, onayla, kontrol_onay, revizyon: f.revizyon });
       } catch (err) {
         kaydediliyor = false;
         if (ayniFormMu()) {
           kilidiAc();
           if (formAktifMi()) UI.toast(err.message, 'error');
+          if (err.data?.kod === 'revizyon_cakismasi') {
+            ayrintiCiz(container, view).catch(() => {});
+            return;
+          }
           // Duzeltmelerden sonra yeni bir sorun cikti: liste sunucunun gordugu haliyle yenilenir (formdaki yazilanlar kalir)
           if (err.data && Array.isArray(err.data.maddeler)) kontrolCiz(err.data.maddeler);
           else onayDurumu();
@@ -1426,7 +1442,7 @@
         const kok = view.kok || container;
         try {
           await SayfaIsleri.izle(kok, async () => {
-            await Api.post(`/api/faturalar/${f.id}/yeniden-oku`);
+            await Api.post(`/api/faturalar/${f.id}/yeniden-oku`, { revizyon: f.revizyon });
             return ocrSonucunuBekle(kok, view, f.id);
           });
         } catch (err) {
@@ -1449,7 +1465,7 @@
       const isle = async (tedarikciId) => {
         dugme.disabled = true;
         try {
-          const r = await Api.post(`/api/faturalar/${f.id}/tedarikci-hesabina-isle`, tedarikciId ? { tedarikci_id: tedarikciId } : {});
+          const r = await Api.post(`/api/faturalar/${f.id}/tedarikci-hesabina-isle`, { ...(tedarikciId ? { tedarikci_id: tedarikciId } : {}), revizyon: f.revizyon });
           UI.toast(`${r.tedarikci.firma_adi} hesabına ${UI.tl(r.tutar)} işlendi`, 'success');
           ayrintiCiz(container, view);
           return true;
@@ -1511,7 +1527,7 @@
         if (!b || kaydediliyor) return;
         b.disabled = true;
         try {
-          await Api.put(`/api/faturalar/${f.id}/kalem/${b.dataset.bagla}/ilac`, { ilac_id: Number(b.dataset.ilacId) });
+          await Api.put(`/api/faturalar/${f.id}/kalem/${b.dataset.bagla}/ilac`, { ilac_id: Number(b.dataset.ilacId), revizyon: f.revizyon });
           UI.toast('Satır katalogdaki ürüne bağlandı', 'success');
           ayrintiCiz(container, view);
         } catch (err) {
@@ -1523,7 +1539,7 @@
         .then((k) => kontrolCiz(k.maddeler))
         .catch(() => (kontrolKutu.innerHTML = '<span class="form-ipucu">Kontrol listesi yüklenemedi.</span>'));
     }
-    if (f.mal_kabul_id) form.querySelectorAll('input, button').forEach((el) => (el.disabled = true));
+    if (kilitli) form.querySelectorAll('input, select, button').forEach((el) => (el.disabled = true));
     if (f.durum === 'okunuyor' && !izlenenFaturalar.has(f.id)) yoklamayiKur(container, () => ayrintiCiz(container, view).catch(() => {}));
   }
 
@@ -1788,7 +1804,19 @@
     async render(container, ctx) {
       // Menuden yeniden gelindiginde (yeni icerik alani) liste acilir
       if (container !== view.kok) view.acik = null;
-      if (ctx?.user) view.kullanici = ctx.user;
+      if (ctx?.user) {
+        const yeniSahip = oturumDamgasi(ctx.user);
+        if (view.sahip && view.sahip !== yeniSahip) {
+          view.acik = null;
+          view.filtre = null;
+          view.aylikAcik = false;
+          view.ekstreTed = null;
+          ayrintiOturumu += 1;
+          document.querySelectorAll('.fa-gorucu').forEach((el) => el.remove());
+        }
+        view.sahip = yeniSahip;
+        view.kullanici = ctx.user;
+      }
       // "#faturalar?durum=hata" gibi adresle gelindiyse (bildirim, ana sayfa): o durumdaki BUTUN faturalar listelenir,
       // tarih araligi bos birakilir; yoksa bu aydan eski onay bekleyen fatura gorunmezdi
       const durumSorgu = ctx?.sorgu?.get?.('durum');

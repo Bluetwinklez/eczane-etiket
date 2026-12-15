@@ -1227,6 +1227,12 @@ window.EczamEklenti = (M) => {
   }
 
   // Taranan fatura goruntuleyicisi: tam ekran, sayfa degistir, buyut (genislik; scale() kullanilmaz), dondur
+  function faturaSayfaUrl(f, sayfaNo) {
+    const surum = encodeURIComponent(f.revizyon || f.guncelleme || f.olusturma || '');
+    const u = encodeURIComponent(`${oturum.kullanici?.id || ''}-${oturum.kullanici?.sube_id || ''}`);
+    return `/api/faturalar/${f.id}/sayfa/${sayfaNo}?v=${surum}&u=${u}`;
+  }
+
   function faturaGoruntule(f, acici, kapsayici, baslangicSayfa = 1) {
     if (!f) return;
     const yerelSayfalar = Array.isArray(f.sayfalar) ? f.sayfalar : null;
@@ -1265,7 +1271,7 @@ window.EczamEklenti = (M) => {
     const ileriBtn = kok.querySelector('[data-g=ileri]');
     const sayfaUrl = (sayfaNo, tekrar) => {
       if (yerelSayfalar) return yerelSayfalar[sayfaNo - 1] || '';
-      const baz = `/api/faturalar/${f.id}/sayfa/${sayfaNo}?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}`;
+      const baz = faturaSayfaUrl(f, sayfaNo);
       return tekrar ? `${baz}&deneme=${++denemeNo}` : baz;
     };
     const hataGoster = (goster) => {
@@ -1474,7 +1480,7 @@ window.EczamEklenti = (M) => {
         sonVeri = veri;
         const birim = /^[A-Z]{3}$/.test(veri.para_birimi) ? veri.para_birimi : 'TRY';
         const bicim = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: birim });
-        const duzenlenebilir = !veri.mal_kabul_id && veri.durum !== 'okunuyor';
+        const duzenlenebilir = !veri.mal_kabul_id && !(veri.tedarikci_hareket_id && !veri.ters_islem_hareket_id) && !veri.iptal_tarihi && veri.durum !== 'okunuyor';
         const secenek = { esc, ondalik, para: bicim.format, tarih: tarihKisa, duzenlenebilir };
         liste.innerHTML = veri.kalemler.map((kalem) => window.FaturaKalemKart.kart(kalem, secenek)).join('');
         filtre.checked = filtreAcik;
@@ -1499,7 +1505,7 @@ window.EczamEklenti = (M) => {
     const onaylaGonder = async (kontrolOnay, hataDurumu) => {
       durumAyarla('onayliyor');
       try {
-        await put(`/api/faturalar/${fatura.id}`, { onayla: true, kontrol_onay: kontrolOnay });
+        await put(`/api/faturalar/${fatura.id}`, { onayla: true, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
         toast('Fatura onaylandı');
         await yukle();
         if (typeof onaySonrasi === 'function') onaySonrasi();
@@ -1507,6 +1513,11 @@ window.EczamEklenti = (M) => {
         if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
       } catch (err) {
         toast(hataMesaji(err));
+        if (err?.data?.kod === 'revizyon_cakismasi') {
+          await yukle();
+          durumAyarla('bosta');
+          return;
+        }
         durumAyarla(hataDurumu);
       }
     };
@@ -1706,7 +1717,7 @@ window.EczamEklenti = (M) => {
           durumAyarla('kaydediyor');
           try {
             const guncelKalemler = [...sonVeri.kalemler.map(kalemGovdesi), kalemGovdesi(yeni)];
-            await put(`/api/faturalar/${fatura.id}`, { kalemler: guncelKalemler });
+            await put(`/api/faturalar/${fatura.id}`, { kalemler: guncelKalemler, revizyon: sonVeri?.revizyon });
             toast('Satır eklendi');
             await yukle();
             if (typeof onaySonrasi === 'function') onaySonrasi();
@@ -1714,6 +1725,11 @@ window.EczamEklenti = (M) => {
             if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
           } catch (err) {
             toast(hataMesaji(err));
+            if (err?.data?.kod === 'revizyon_cakismasi') {
+              await yukle();
+              durumAyarla('bosta');
+              return;
+            }
             durumAyarla('duzenle');
           }
         });
@@ -1730,7 +1746,7 @@ window.EczamEklenti = (M) => {
         const kalanlar = sonVeri.kalemler.filter((k) => k.sira !== sira).map(kalemGovdesi);
         durumAyarla('kaydediyor');
         try {
-          await put(`/api/faturalar/${fatura.id}`, { kalemler: kalanlar });
+          await put(`/api/faturalar/${fatura.id}`, { kalemler: kalanlar, revizyon: sonVeri?.revizyon });
           toast('Satır silindi');
           await yukle();
           if (typeof onaySonrasi === 'function') onaySonrasi();
@@ -1738,6 +1754,7 @@ window.EczamEklenti = (M) => {
           if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
         } catch (err) {
           toast(hataMesaji(err));
+          if (err?.data?.kod === 'revizyon_cakismasi') await yukle();
           durumAyarla('bosta');
         }
         return;
@@ -1768,13 +1785,18 @@ window.EczamEklenti = (M) => {
         durumAyarla('kaydediyor');
         try {
           const guncelKalemler = sonVeri.kalemler.map((k) => kalemGovdesi(k.sira === sira ? duz : k));
-          await put(`/api/faturalar/${fatura.id}`, { kalemler: guncelKalemler });
+          await put(`/api/faturalar/${fatura.id}`, { kalemler: guncelKalemler, revizyon: sonVeri?.revizyon });
           toast('Kalem kaydedildi');
           await yukle();
           durumAyarla('bosta');
           if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
         } catch (err) {
           toast(hataMesaji(err));
+          if (err?.data?.kod === 'revizyon_cakismasi') {
+            await yukle();
+            durumAyarla('bosta');
+            return;
+          }
           durumAyarla('duzenle');
         }
       });
@@ -2205,7 +2227,7 @@ window.EczamEklenti = (M) => {
           ? listeKart(
               liste
                 .map(
-                  (f) => `<div class="ft-fatura-oge"><div class="satir"${f.sayfa_sayisi ? ` data-fatura="${f.id}" role="button" tabindex="0" style="cursor:pointer"` : ''}>${f.sayfa_sayisi ? `<img class="ft-kucuk" src="/api/faturalar/${f.id}/sayfa/1?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}" alt="" loading="lazy" />` : ''}<div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${tarihKisa(f.tarih || f.olusturma)} · ${f.kalem_sayisi} kalem${f.toplam !== null ? ` · ${f.belge_tipi === 'iade' ? '−' : ''}${tl(f.toplam)}` : ''}${f.mal_kabul_id ? ' · stokta' : ''}${f.hafiza_kalem ? ` · <span class="ft-hafiza" title="Bu tedarikçinin önceki faturasında elle bağlanan ürünler kendiliğinden bağlandı">🧠 ${f.hafiza_kalem} ürün önceki faturadan</span>` : ''}</small></div>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade" title="İade faturası: stoğa alınmaz, toplamdan düşer">İade</span> ' : ''}${f.belge_tipi === 'fiyat_farki' ? '<span class="rozet ft-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz">Fiyat farkı</span> ' : ''}<span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span></div>
+                  (f) => `<div class="ft-fatura-oge"><div class="satir"${f.sayfa_sayisi ? ` data-fatura="${f.id}" role="button" tabindex="0" style="cursor:pointer"` : ''}>${f.sayfa_sayisi ? `<img class="ft-kucuk" src="${faturaSayfaUrl(f, 1)}" alt="" loading="lazy" />` : ''}<div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${tarihKisa(f.tarih || f.olusturma)} · ${f.kalem_sayisi} kalem${f.toplam !== null ? ` · ${f.belge_tipi === 'iade' ? '−' : ''}${tl(f.toplam)}` : ''}${f.mal_kabul_id ? ' · stokta' : ''}${f.hafiza_kalem ? ` · <span class="ft-hafiza" title="Bu tedarikçinin önceki faturasında elle bağlanan ürünler kendiliğinden bağlandı">🧠 ${f.hafiza_kalem} ürün önceki faturadan</span>` : ''}</small></div>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade" title="İade faturası: stoğa alınmaz, toplamdan düşer">İade</span> ' : ''}${f.belge_tipi === 'fiyat_farki' ? '<span class="rozet ft-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz">Fiyat farkı</span> ' : ''}<span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span></div>
                     ${f.kalem_sayisi > 0 ? `<button type="button" class="hap" data-ft-kalem="${f.id}" aria-label="${esc(f.fatura_no || f.tedarikci_ad || 'Fatura')} kalemlerini incele">Kalemleri incele</button>` : ''}</div>`
                 )
                 .join('')

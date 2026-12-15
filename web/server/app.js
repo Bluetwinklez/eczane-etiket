@@ -217,7 +217,13 @@ app.use('/api/oneriler', requireLogin, onerilerRoutes);
 app.use('/api/asistan', requireLogin, asistanRoutes);
 app.use('/api/veri-tasima', requireLogin, requireRole('admin'), require('./routes/veriTasima'));
 app.use('/api/urun-rehberi', requireLogin, require('./routes/urunRehberi'));
-app.use('/api/faturalar', requireLogin, requireRole('admin', 'eczaci'), require('./routes/faturalar'));
+app.use('/api/faturalar', requireLogin, requireRole('admin', 'eczaci'), (req, res, next) => {
+  // Fatura verileri ve sayfa görselleri oturumlar arasında tarayıcı önbelleğinden sızmamalıdır.
+  res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Vary', 'Cookie');
+  next();
+}, require('./routes/faturalar'));
 
 // Saglik kontrolu; Eczam Mobil (iOS) yerel agda sunucuyu bunu yoklayarak bulur.
 // Kimlik bilgisi tasimadigi icin her kaynaktan okunabilir (capacitor://localhost dahil).

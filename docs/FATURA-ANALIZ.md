@@ -1409,6 +1409,10 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Riskler: Geçmiş çiftler, ETTN’siz benzerlik, yanlış birleştirme ve yeniden gönderim.
 
 ### PAKET 06: Belge değişiklik geçmişi
+- **Uygulandı.** `faturalar` tablosuna ekleyici `revizyon`, `iptal_tarihi`, `iptal_nedeni`, `iptal_kullanici_id`, `ters_islem_hareket_id` ve `degisiklik_gecmisi` sütunları ile `fatura_gecmisi` görünümü eklendi; yedekleme ve geri yükleme mevcut `faturalar` tablosu üzerinden bu verileri korur.
+- Düzenleme, onay, kalem eşleştirme, yerel OCR, yeniden okuma, cari işleme, yumuşak iptal (`POST /:id/iptal`) ve ters işlem (`POST /:id/ters-islem`) akışlarında koşullu revizyon yazması (`revizyon` alanı ve `If-Match` başlığı), önce/sonra anlık görüntüsü ve gerekçe kaydı uygulandı. Mevcut satır kimlikleri (`fatura_kalemleri.id`) düzenlemelerde korunur.
+- Bağlı stok (`mal_kabul_id` / `mal_kabulleri`) ve cari (`tedarikci_hareket_id` / `tedarikci_hareketleri`) hareket kontrolü düzenleme, yeniden okuma, iptal ve silme uçlarında zorunlu kılındı; ters işlem ikinci kez uygulanamaz.
+- İşlem bazlı sunucu yetkisi (`faturaYetki`), köken/başlık kontrolü (`baslikKontrolu`) ve fatura/görsel yanıtlarında `Cache-Control: private, no-store, no-cache, must-revalidate` + `Vary: Cookie` uygulandı; web, mobil ve asistan istemcileri revizyon ve oturum yalıtımına bağlandı.
 - Bölümler: 7, 8, 9, 32, 36 (TEST 10, 11), 40
 - Bağımlı: 05
 - Dosyalar: web/server/db.js, web/server/faturaGecmisi.js, web/server/routes/faturalar.js, web/server/app.js, web/server/asistan/yazanAraclar.js, web/public/js/views/faturalar.js, web/public/mobil/mobil-islemler.js, web/tests/fatura-gecmisi.test.js
