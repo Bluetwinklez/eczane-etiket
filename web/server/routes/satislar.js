@@ -17,9 +17,7 @@ const {
   yerelSimdi,
   sqlYerelGun,
   yerelGun,
-  gecerliGun,
   yerelGunUtcBaslangic,
-  yerelGunUtcBitis,
   yerelGunUtcAraligi
 } = require('../zaman');
 const { isletmeAyarlari } = require('./ayarlar');
@@ -488,22 +486,12 @@ router.get('/', (req, res) => {
     params.push(subeId);
   }
   if (baslangic) {
-    if (gecerliGun(baslangic)) {
-      sql += ' AND sa.tarih >= ?';
-      params.push(yerelGunUtcBaslangic(baslangic));
-    } else {
-      sql += ` AND ${sqlYerelGun('sa.tarih')} >= ?`;
-      params.push(baslangic);
-    }
+    sql += ` AND ${sqlYerelGun('sa.tarih')} >= ?`;
+    params.push(baslangic);
   }
   if (bitis) {
-    if (gecerliGun(bitis)) {
-      sql += ' AND sa.tarih < ?';
-      params.push(yerelGunUtcBitis(bitis));
-    } else {
-      sql += ` AND ${sqlYerelGun('sa.tarih')} <= ?`;
-      params.push(bitis);
-    }
+    sql += ` AND ${sqlYerelGun('sa.tarih')} <= ?`;
+    params.push(bitis);
   }
   if (musteri_id) {
     sql += ' AND sa.musteri_id = ?';

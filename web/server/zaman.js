@@ -39,7 +39,7 @@ const GUN_MS = 86400000;
 const SAAT_MS = 3600000;
 
 function utcDamga(ms) {
-  return new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+  return new Date(ms).toISOString().replace('T', ' ').split('.')[0];
 }
 
 // Yerel takvim gununun (YYYY-AA-GG) UTC baslangici: [bas, bit) yari acik araliginin alt siniri.
