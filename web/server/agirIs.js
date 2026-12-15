@@ -26,16 +26,15 @@ function hizliKurus(deger) {
   return kurus(deger);
 }
 
-function depoKiyasSecenekleri(aralik = {}, { varsayilanTumu = false } = {}) {
+function depoKiyasSecenekleri(aralik = {}, { tumu = false } = {}) {
   const bas = /^\d{4}-\d{2}-\d{2}$/.test(String(aralik.bas || '')) ? String(aralik.bas) : '0000-01-01';
   const bit = /^\d{4}-\d{2}-\d{2}$/.test(String(aralik.bit || '')) ? String(aralik.bit) : '9999-12-31';
   const q = tekDeger(aralik.q).trim().slice(0, 100).toLocaleLowerCase('tr-TR');
-  const tedarikci = tekDeger(aralik.tedarikci).trim().slice(0, 200);
+  const tedarikci = tekDeger(aralik.tedarikci);
   const cokluHam = tekDeger(aralik.sadece_coklu ?? aralik.coklu).trim().toLocaleLowerCase('tr-TR');
   const sadeceCoklu = cokluHam === '1' || cokluHam === 'true' || cokluHam === 'evet';
   const limitHam = aralik.limit === undefined || aralik.limit === '' ? null : Number(tekDeger(aralik.limit));
   const sayfaHam = aralik.sayfa === undefined || aralik.sayfa === '' ? 1 : Number(tekDeger(aralik.sayfa));
-  const tumu = varsayilanTumu && limitHam === null && aralik.sayfa === undefined;
   const limit = Number.isInteger(limitHam) && limitHam > 0
     ? Math.min(limitHam, DEPO_KIYAS_EN_COK_LIMIT)
     : DEPO_KIYAS_VARSAYILAN_LIMIT;
@@ -43,24 +42,24 @@ function depoKiyasSecenekleri(aralik = {}, { varsayilanTumu = false } = {}) {
   return { bas, bit, q, tedarikci, sadeceCoklu, tumu, limit, sayfa };
 }
 
-function depoKarsilastirmaHesapla(baglanti, subeId, aralik = {}, { varsayilanTumu = false } = {}) {
-  const sec = depoKiyasSecenekleri(aralik, { varsayilanTumu });
+function depoKarsilastirmaHesapla(baglanti, subeId, aralik = {}, secenekler) {
+  const sec = depoKiyasSecenekleri(aralik, secenekler);
   const satirlar = baglanti
     .prepare(
       `SELECT mkk.ilac_id, i.ad, COALESCE(t.firma_adi, 'Belirtilmemiş') AS tedarikci, COALESCE(mk.fatura_tarihi, date(mk.tarih)) AS tarih,
               mkk.adet, mkk.mf, mkk.birim_maliyet,
               NULL AS birim_fiyat, NULL AS iskonto_orani, NULL AS kdv_orani, NULL AS kdv_tutari, NULL AS tutar,
-              1 AS kaynak_sira, mk.id AS kaynak_id, mkk.id AS satir_id
+              0 AS kaynak_sira, mk.id AS kaynak_id, mkk.id AS satir_id
        FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id JOIN ilaclar i ON i.id = mkk.ilac_id
        LEFT JOIN tedarikciler t ON t.id = mk.tedarikci_id
        LEFT JOIN faturalar mf ON mf.id = mk.fatura_id AND mf.sube_id = mk.sube_id
        WHERE mk.sube_id = ? AND COALESCE(mk.fatura_tarihi, date(mk.tarih)) BETWEEN ? AND ?
-       AND (mk.fatura_id IS NULL OR (mf.para_birimi = 'TRY' AND mf.belge_tipi NOT IN ('iade', 'fiyat_farki')))
+       AND (mk.fatura_id IS NULL OR mf.para_birimi = 'TRY')
        UNION ALL
        SELECT k.ilac_id, i.ad, COALESCE(f.tedarikci_ad, 'Belirtilmemiş'), COALESCE(f.tarih, date(f.olusturma)),
               k.miktar, COALESCE(k.mf, 0), NULL,
               k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar,
-              0 AS kaynak_sira, f.id AS kaynak_id, k.id AS satir_id
+              1 AS kaynak_sira, f.id AS kaynak_id, k.id AS satir_id
        FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id JOIN ilaclar i ON i.id = k.ilac_id
        WHERE f.sube_id = ? AND f.mal_kabul_id IS NULL AND f.belge_tipi NOT IN ('iade', 'fiyat_farki') AND f.para_birimi = 'TRY'
        AND NOT EXISTS (SELECT 1 FROM mal_kabulleri mk WHERE mk.fatura_id = f.id AND mk.sube_id = f.sube_id)
@@ -131,6 +130,7 @@ function depoKarsilastirmaHesapla(baglanti, subeId, aralik = {}, { varsayilanTum
     d.gelen += gelen;
     d.tutar += tutarKurus;
     if (birimMaliyet < d.en_dusuk) d.en_dusuk = birimMaliyet;
+    // Eski kıyasta aynı güne düşen fatura satırı, önce okunan mal kabul satırının üzerine yazılırdı.
     const dahaYeni = !d.son_tarih
       || r.tarih > d.son_tarih
       || (r.tarih === d.son_tarih && (
@@ -211,13 +211,14 @@ function depoKarsilastirmaHesapla(baglanti, subeId, aralik = {}, { varsayilanTum
     (b.tasarrufKurus > a.tasarrufKurus ? 1 : b.tasarrufKurus < a.tasarrufKurus ? -1 : 0)
     || b.depoSayisi - a.depoSayisi
     || TR_SIRALA.compare(a.ad, b.ad)
+    || a.ilac_id - b.ilac_id
   );
   const filtreliUrun = adaylar.length;
   const toplamSayfa = sec.tumu ? 1 : Math.max(1, Math.ceil(filtreliUrun / sec.limit));
   const sayfa = sec.tumu ? 1 : Math.min(sec.sayfa, toplamSayfa);
 
   let secilenler;
-  if (sec.tumu || filtreliUrun <= sec.sayfa * sec.limit * 2) {
+  if (sec.tumu || filtreliUrun <= sayfa * sec.limit * 2) {
     adaylar.sort(kiyasla);
     secilenler = sec.tumu ? adaylar : adaylar.slice((sayfa - 1) * sec.limit, sayfa * sec.limit);
   } else {
@@ -301,7 +302,7 @@ function depoKarsilastirmaHesapla(baglanti, subeId, aralik = {}, { varsayilanTum
 }
 
 function depoKarsilastirmaExcelUret(baglanti, { subeId, query }) {
-  const v = depoKarsilastirmaHesapla(baglanti, subeId, query, { varsayilanTumu: true });
+  const v = depoKarsilastirmaHesapla(baglanti, subeId, query, { tumu: true });
   const satir = [['Ürün', 'Depo', 'Alım', 'Adet', 'MF', 'MF %', 'Ort. birim maliyet', 'En düşük', 'Son maliyet', 'Son alım', 'Toplam tutar', 'En ucuz depo mu?']];
   for (const u of v.urunler) for (const d of u.depolar) satir.push([u.ad, d.tedarikci, d.alim, d.adet, d.mf, d.mf_orani, d.ort_maliyet, d.en_dusuk, d.son_maliyet, d.son_tarih, d.tutar, u.depo_sayisi > 1 && d.tedarikci === u.en_iyi_depo ? 'Evet' : '']);
   const ozet = [['Depo', 'Ürün sayısı', 'En ucuz olduğu ürün', 'Toplam alım', 'MF %'], ...v.depolar.map((d) => [d.tedarikci, d.urun, d.en_ucuz, d.tutar, d.mf_orani])];
@@ -314,7 +315,7 @@ function depoKarsilastirmaExcelUret(baglanti, { subeId, query }) {
 }
 
 const HAFIF_ISLER = new Map([
-  ['depoKarsilastirma', (baglanti, { subeId, query }) => depoKarsilastirmaHesapla(baglanti, subeId, query, { varsayilanTumu: false })],
+  ['depoKarsilastirma', (baglanti, { subeId, query }) => depoKarsilastirmaHesapla(baglanti, subeId, query)],
   ['depoKarsilastirmaExcel', depoKarsilastirmaExcelUret]
 ]);
 
@@ -370,9 +371,9 @@ if (!isMainThread && workerData?.hafif) {
   }
 
   function hafifIsciAl() {
-    while (bosHafifIsciler.length) {
+    if (bosHafifIsciler.length) {
       const kayit = bosHafifIsciler.pop();
-      clearTimeout(kayit.bostaZamanlayici);
+      kayit.temizle();
       kayit.isci.ref();
       return kayit.isci;
     }
@@ -384,17 +385,20 @@ if (!isMainThread && workerData?.hafif) {
       void isci.terminate();
       return;
     }
-    const kayit = { isci, bostaZamanlayici: null };
     const temizle = () => {
       const konum = bosHafifIsciler.indexOf(kayit);
       if (konum !== -1) bosHafifIsciler.splice(konum, 1);
-      clearTimeout(kayit.bostaZamanlayici);
+      clearTimeout(bostaZamanlayici);
+      isci.off('error', temizle);
+      isci.off('exit', temizle);
     };
-    kayit.bostaZamanlayici = setTimeout(() => {
+    const kayit = { isci, temizle };
+    const bostaZamanlayici = setTimeout(() => {
       temizle();
       void isci.terminate();
     }, HAFIF_BOSTA_MS);
-    kayit.bostaZamanlayici.unref();
+    bostaZamanlayici.unref();
+    isci.once('error', temizle);
     isci.once('exit', temizle);
     isci.unref();
     bosHafifIsciler.push(kayit);
@@ -430,14 +434,20 @@ if (!isMainThread && workerData?.hafif) {
       else resolve(sonuc);
       siradakiniBaslat();
     };
-    const calismaIptal = () => bitir(iptalHatasi(), null, false);
+    let sonlandirmaHatasi;
+    const sonlandir = (err) => {
+      if (sonlandirmaHatasi) return;
+      sonlandirmaHatasi = err;
+      void isci.terminate();
+    };
+    const calismaIptal = () => sonlandir(iptalHatasi());
     if (signal) signal.addEventListener('abort', calismaIptal, { once: true });
     const zamanlayici = setTimeout(() => {
-      bitir(Object.assign(new Error('Ağır okuma işi zaman aşımına uğradı'), { code: 'AGIR_IS_ZAMAN_ASIMI' }), null, false);
+      sonlandir(Object.assign(new Error('Ağır okuma işi zaman aşımına uğradı'), { code: 'AGIR_IS_ZAMAN_ASIMI' }));
     }, ZAMAN_ASIMI_MS);
     zamanlayici.unref();
     const mesajAl = (mesaj) => {
-      if (!mesaj || mesaj.id !== isId) return;
+      if (sonlandirmaHatasi || mesaj.id !== isId) return;
       if (mesaj.hata) {
         const err = new Error(mesaj.hata);
         if (mesaj.kod) err.code = mesaj.kod;
@@ -447,12 +457,16 @@ if (!isMainThread && workerData?.hafif) {
         bitir(null, tampon ? Buffer.from(sonuc.buffer, sonuc.byteOffset, sonuc.byteLength) : sonuc, true);
       }
     };
-    const hataAl = (err) => bitir(err, null, false);
-    const cikisAl = (kod) => bitir(new Error(`Ağır okuma işçisi sonuç vermeden kapandı (${kod})`), null, false);
+    const hataAl = (err) => { sonlandirmaHatasi ??= err; };
+    const cikisAl = (kod) => bitir(sonlandirmaHatasi ?? new Error(`Ağır okuma işçisi sonuç vermeden kapandı (${kod})`), null, false);
     isci.on('message', mesajAl);
     isci.once('error', hataAl);
     isci.once('exit', cikisAl);
-    isci.postMessage({ id: isId, isAdi, veri, veritabani });
+    try {
+      isci.postMessage({ id: isId, isAdi, veri, veritabani });
+    } catch (err) {
+      bitir(err, null, true);
+    }
   }
 
   function siradakiniBaslat() {
@@ -529,5 +543,5 @@ if (!isMainThread && workerData?.hafif) {
     });
   }
 
-  module.exports = { calistir, isiYurut, depoKarsilastirmaHesapla, depoKarsilastirmaExcelUret };
+  module.exports = { calistir, isiYurut, depoKarsilastirmaHesapla };
 }

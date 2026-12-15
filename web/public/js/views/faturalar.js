@@ -1623,7 +1623,9 @@
 
   let depoOturumu = 0;
   let depoAraZamanlayici = null;
-  async function depoCiz(container, view, { odak = null } = {}) {
+  async function depoCiz(container, view) {
+    if (!container.isConnected) return;
+    clearTimeout(depoAraZamanlayici);
     const f = view.filtre || (view.filtre = { bas: ayBasi(), bit: bugun(), q: '' });
     const df = view.depoFiltre || (view.depoFiltre = { q: '', tedarikci: '', sadece_coklu: false, sayfa: 1, limit: 50 });
     const oturum = ++depoOturumu;
@@ -1642,24 +1644,36 @@
     if (df.tedarikci) excelParametreler.tedarikci = df.tedarikci;
     if (df.sadece_coklu) excelParametreler.sadece_coklu = '1';
     const excelQs = new URLSearchParams(excelParametreler).toString();
-    const v = await Api.get(`/api/faturalar/depo-karsilastirma?${qs}`);
-    if (oturum !== depoOturumu) return;
+    let v;
+    try {
+      v = await Api.get(`/api/faturalar/depo-karsilastirma?${qs}`);
+    } catch (err) {
+      if (oturum !== depoOturumu || !container.isConnected) return;
+      throw err;
+    }
+    if (oturum !== depoOturumu || !container.isConnected) return;
+    const oncekiArama = container.querySelector('#dk-ara');
+    const odakli = oncekiArama && document.activeElement === oncekiArama;
+    const secimBas = oncekiArama?.selectionStart;
+    const secimBit = oncekiArama?.selectionEnd;
     const toplamUrun = v.toplam_urun ?? v.urunler.length;
     const cokluSayisi = v.coklu_depo_urun ?? v.urunler.filter((u) => u.depo_sayisi > 1).length;
     const filtreliUrun = v.filtreli_urun ?? v.urunler.length;
     const sayfa = v.sayfa || 1;
     const toplamSayfa = v.toplam_sayfa || 1;
     df.sayfa = sayfa;
-    const depoSecenekleri = v.depolar
-      .map((d) => `<option value="${UI.esc(d.tedarikci)}"${df.tedarikci === d.tedarikci ? ' selected' : ''}>${UI.esc(d.tedarikci)}</option>`)
+    const depoAdlari = v.depolar.map((d) => d.tedarikci);
+    if (df.tedarikci && !depoAdlari.includes(df.tedarikci)) depoAdlari.push(df.tedarikci);
+    const depoSecenekleri = depoAdlari
+      .map((ad) => `<option value="${UI.esc(ad)}"${df.tedarikci === ad ? ' selected' : ''}>${UI.esc(ad)}</option>`)
       .join('');
     container.innerHTML = `
       <div class="card">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px">
           <div><label>Başlangıç</label><input id="dk-bas" type="date" value="${UI.esc(view.depoBas || '')}" /></div>
           <div><label>Bitiş</label><input id="dk-bit" type="date" value="${UI.esc(f.bit || '')}" /></div>
-          <div><label>Ürün ara</label><input id="dk-ara" type="search" placeholder="Ürün adı..." value="${UI.esc(df.q || '')}" /></div>
-          <div><label>Depo</label><select id="dk-tedarikci"><option value="">Tüm depolar</option>${depoSecenekleri}</select></div>
+          <div><label for="dk-ara">Ürün ara</label><input id="dk-ara" type="search" placeholder="Ürün adı..." value="${UI.esc(df.q || '')}" /></div>
+          <div><label for="dk-tedarikci">Depo</label><select id="dk-tedarikci"><option value="">Tüm depolar</option>${depoSecenekleri}</select></div>
           <label style="display:flex;align-items:center;gap:6px;margin-bottom:6px;cursor:pointer">
             <input id="dk-coklu" type="checkbox"${df.sadece_coklu ? ' checked' : ''} /> Yalnızca çoklu depo
           </label>
@@ -1707,7 +1721,7 @@
             : (toplamUrun > 0 ? '<p class="form-ipucu" style="margin-top:12px">Seçili filtrelere uyan ürün bulunamadı.</p>' : '')
         }
       </div>`;
-    const yenile = (secenek) => depoCiz(container, view, secenek).catch((err) => UI.toast(err.message, 'error'));
+    const yenile = () => depoCiz(container, view).catch((err) => UI.toast(err.message, 'error'));
     container.querySelector('#dk-bas').addEventListener('change', (e) => {
       view.depoBas = e.target.value;
       df.sayfa = 1;
@@ -1720,18 +1734,18 @@
     });
     const araGirdi = container.querySelector('#dk-ara');
     araGirdi.addEventListener('input', (e) => {
-      df.q = e.target.value.trim();
+      df.q = e.target.value;
       df.sayfa = 1;
+      depoOturumu += 1;
       clearTimeout(depoAraZamanlayici);
-      depoAraZamanlayici = setTimeout(() => yenile({ odak: 'dk-ara' }), 250);
+      depoAraZamanlayici = setTimeout(yenile, 250);
     });
     araGirdi.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        clearTimeout(depoAraZamanlayici);
-        df.q = e.target.value.trim();
+        df.q = e.target.value;
         df.sayfa = 1;
-        yenile({ odak: 'dk-ara' });
+        yenile();
       }
     });
     container.querySelector('#dk-tedarikci').addEventListener('change', (e) => {
@@ -1762,9 +1776,9 @@
         }
       });
     }
-    if (odak === 'dk-ara') {
+    if (odakli) {
       araGirdi.focus();
-      araGirdi.setSelectionRange(araGirdi.value.length, araGirdi.value.length);
+      araGirdi.setSelectionRange(secimBas, secimBit);
     }
   }
 

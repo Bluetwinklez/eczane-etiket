@@ -740,7 +740,7 @@ router.get('/aylik', (req, res) => {
 // ---- Depo karsilastirmasi: ayni urunu hangi tedarikciden kaca aldiniz? ----
 // Kaynak: stoga girmis mal kabuller (MF dahil birim maliyet) + henuz stoga alinmamis faturalar.
 function depoKarsilastirma(subeId, aralik) {
-  return agirIs.depoKarsilastirmaHesapla(db, subeId, aralik, { varsayilanTumu: true });
+  return agirIs.depoKarsilastirmaHesapla(db, subeId, aralik, { tumu: true });
 }
 
 function iptalliAgirIs(isAdi, veriHazirla, yanitla) {

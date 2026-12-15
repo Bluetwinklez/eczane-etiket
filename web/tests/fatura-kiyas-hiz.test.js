@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { DatabaseSync } = require('node:sqlite');
+const { xlsxOku } = require('../server/xlsxOku');
 
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const {
@@ -12,36 +13,33 @@ const {
 } = require('./hiz-fiksturu');
 const { depoKarsilastirma } = require('../server/routes/faturalar');
 const { dbContext } = require('../server/db');
+const { calistir } = require('../server/agirIs');
 
 const TEKRAR = Math.max(20, Number.parseInt(process.env.ECZAM_HIZ_TEKRAR, 10) || 20);
 const MUTLAK_ESIK = process.env.ECZAM_HIZ_MUTLAK === '1';
 
-async function kiyasOlc(secenekler) {
+async function kiyasOlc(sunucu, yol) {
   const ornekler = [];
-  const durumlar = {};
   for (let i = 0; i < TEKRAR; i++) {
-    const ornek = await ucOlc({ ...secenekler, tekrar: 1, isinma: i === 0 ? 1 : 0 });
+    // Yoklamalar bir sonraki örneğin okuma kotasını tüketmemeli.
+    const ornek = await ucOlc({
+      base: sunucu.base,
+      cerez: sunucu.cerez,
+      yol,
+      tekrar: 1,
+      isinma: i === 0 ? 1 : 0,
+      kotaSifirla: sunucu.kotaSifirla,
+      zamanAsimiMs: 30000
+    });
+    assert.equal(ornek.basari, 1, `${yol}: ${ornek.hatalar.join(', ')}`);
     ornekler.push(ornek);
-    for (const [durum, adet] of Object.entries(ornek.durumlar)) {
-      durumlar[durum] = (durumlar[durum] || 0) + adet;
-    }
   }
-  const hatalar = ornekler.flatMap((o) => o.hatalar);
-  const birlestir = (alan) => istatistik(ornekler.map((o) => o[alan].ortanca), { minTekrar: TEKRAR });
-  return {
-    yol: secenekler.yol,
-    tekrar: TEKRAR,
-    basari: TEKRAR - hatalar.length,
-    hataSayisi: hatalar.length,
-    hatalar,
-    durumlar,
-    http: birlestir('http'),
-    govdeBayt: birlestir('govdeBayt'),
-    probe: birlestir('probe')
-  };
+  return Object.fromEntries(['http', 'govdeBayt', 'probe'].map((alan) => [
+    alan, istatistik(ornekler.map((o) => o[alan].ortanca), { minTekrar: TEKRAR })
+  ]));
 }
 
-test('depo karsilastirma ve excel yalnizca eczaci ve admin yetkisiyle acilir', async (t) => {
+test('depo kiyas sayfasi ve filtreli Excel rol ve sube sinirlarini korur', async (t) => {
   const sunucu = await sunucuBaslat();
   t.after(() => sunucu.kapat());
 
@@ -58,12 +56,32 @@ test('depo karsilastirma ve excel yalnizca eczaci ve admin yetkisiyle acilir', a
   assert.equal(personelExcel.status, 403);
 
   const eczaci = await girisliIstemci(sunucu.base, 'eczaci');
-  assert.equal((await eczaci.get('/api/faturalar/depo-karsilastirma')).status, 200);
-  const eczaciExcel = await fetch(`${sunucu.base}/api/faturalar/depo-karsilastirma/excel`, {
+  const admin = await girisliIstemci(sunucu.base, 'admin');
+  const { db } = require('../server/db');
+  const sube = Number(db.prepare("INSERT INTO subeler (ad) VALUES ('Deneme Şube')").run().lastInsertRowid);
+  const ilacEkle = db.prepare('INSERT INTO ilaclar (ad) VALUES (?)');
+  const faturaEkle = db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tarih) VALUES (?, 'elle', 'onaylandi', ?, '2026-06-01')");
+  const kalemEkle = db.prepare('INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, ilac_id, miktar, kdv_tutari, tutar) VALUES (?, 1, ?, ?, 1, 0, 10)');
+  for (const [subeId, ad, depo] of [[1, 'Deneme Yerel Ürün', 'Deneme Yerel Depo'], [sube, 'Deneme Diğer Ürün', 'Deneme Diğer Depo']]) {
+    kalemEkle.run(faturaEkle.run(subeId, depo).lastInsertRowid, ad, ilacEkle.run(ad).lastInsertRowid);
+  }
+  const sorgu = `bas=2026-06-01&bit=2026-06-01&q=yerel&sube_id=${sube}`;
+  for (const istemci of [eczaci, admin]) {
+    const yanit = await istemci.get(`/api/faturalar/depo-karsilastirma?${sorgu}`);
+    assert.equal(yanit.status, 200);
+    assert.equal(yanit.data.filtreli_urun, 1);
+    assert.equal(yanit.data.toplam_urun, 1);
+    assert.deepEqual(yanit.data.urunler.map((u) => u.ad), ['Deneme Yerel Ürün']);
+    assert.deepEqual(yanit.data.depolar.map((d) => d.tedarikci), ['Deneme Yerel Depo']);
+  }
+  const eczaciExcel = await fetch(`${sunucu.base}/api/faturalar/depo-karsilastirma/excel?${sorgu}`, {
     headers: { Cookie: eczaci.cerez() }
   });
   assert.equal(eczaciExcel.status, 200);
   assert.match(eczaciExcel.headers.get('content-type') || '', /spreadsheetml/);
+  const sayfalar = Object.fromEntries(xlsxOku(Buffer.from(await eczaciExcel.arrayBuffer())).map((s) => [s.ad, s.satirlar]));
+  assert.deepEqual(sayfalar['Ürün-Depo'].slice(1).map((s) => s[0]), ['Deneme Yerel Ürün']);
+  assert.deepEqual(sayfalar.Depolar.slice(1).map((s) => s[0]), ['Deneme Yerel Depo']);
 });
 
 test('depo karsilastirma tutar, kurus, iade isaretleri, ayni tarihli son maliyet ve tarih araligini dogru hesaplar', async (t) => {
@@ -87,6 +105,9 @@ test('depo karsilastirma tutar, kurus, iade isaretleri, ayni tarihli son maliyet
   kalemEkle.run(f1, urunId, 10, 0, 10.001, 100.01);
   const f2 = Number(faturaEkle.run('Deneme Depo A', 'FA-2', '2026-03-10', 125.00, 'alis', 'TRY').lastInsertRowid);
   kalemEkle.run(f2, urunId, 10, 0, 12.5, 125.0);
+  const tedarikci = db.prepare("INSERT INTO tedarikciler (firma_adi) VALUES ('Deneme Depo A')").run().lastInsertRowid;
+  const kabul = db.prepare("INSERT INTO mal_kabulleri (sube_id, tedarikci_id, fatura_tarihi) VALUES (1, ?, '2026-03-10')").run(tedarikci).lastInsertRowid;
+  db.prepare('INSERT INTO mal_kabul_kalemleri (mal_kabul_id, ilac_id, adet, alis_fiyati, birim_maliyet) VALUES (?, ?, 10, 15, 15)').run(kabul, urunId);
 
   // Ikinci depo daha ucuz (MF dahil: 8 + 2 = 10 adet, 90.00 TL -> 9.00 TL/adet)
   const f3 = Number(faturaEkle.run('Deneme Depo B', 'FB-1', '2026-03-11', 90.0, 'alis', 'TRY').lastInsertRowid);
@@ -114,18 +135,18 @@ test('depo karsilastirma tutar, kurus, iade isaretleri, ayni tarihli son maliyet
 
   const depoA = u.depolar.find((d) => d.tedarikci === 'Deneme Depo A');
   const depoB = u.depolar.find((d) => d.tedarikci === 'Deneme Depo B');
-  assert.equal(depoA.tutar, 225.01);
+  assert.equal(depoA.tutar, 375.01);
   assert.equal(depoA.son_tarih, '2026-03-10');
   assert.equal(depoA.son_maliyet, 12.5);
-  assert.equal(depoA.ort_maliyet, 11.2505);
+  assert.equal(depoA.ort_maliyet, 12.50033333);
   assert.equal(depoB.tutar, 90);
   assert.equal(depoB.adet, 8);
   assert.equal(depoB.mf, 2);
   assert.equal(depoB.mf_orani, 25);
 
-  // Toplam 30 adet, en ucuz 9 TL -> 270 TL; gercek toplam 315.01 TL -> tasarruf 45.01 TL (kurus farki 0)
-  assert.equal(u.olasi_tasarruf, 45.01);
-  assert.equal(data.toplam_tasarruf, 45.01);
+  // 40 adet en ucuz depodan 360 TL; toplam alım 465,01 TL.
+  assert.equal(u.olasi_tasarruf, 105.01);
+  assert.equal(data.toplam_tasarruf, 105.01);
 
   // Tarih araligi disindaki depo Nisan sorgusunda gorunur
   const nisan = (await eczaci.get('/api/faturalar/depo-karsilastirma?bas=2026-04-01&bit=2026-04-30')).data;
@@ -150,12 +171,18 @@ test('dar ilk sayfa, sayfalama, ayrinti filtreleri ve eski kiyas toplami bire bi
   `);
 
   const fA = Number(faturaEkle.run('Deneme Depo Alfa', 'ALFA-1').lastInsertRowid);
-  const fB = Number(faturaEkle.run('Deneme Depo Beta', 'BETA-1').lastInsertRowid);
+  const betaAdi = ' Deneme Depo Beta ';
+  const fB = Number(faturaEkle.run(betaAdi, 'BETA-1').lastInsertRowid);
+  const urunIdleri = [];
   for (let i = 1; i <= 60; i++) {
-    const ad = i === 1 ? 'Deneme İğne Özel 1' : `Deneme Urun ${String(i).padStart(2, '0')}`;
+    const ad = i === 1 ? 'Deneme İğne Özel 1' : 'Deneme Urun';
     const id = Number(ilacEkle.run(ad, `86999222${String(i).padStart(5, '0')}`).lastInsertRowid);
-    kalemEkle.run(fA, i, ad, id, 10, 100);
+    urunIdleri.push(id);
     if (i <= 15) kalemEkle.run(fB, i, ad, id, 12, 120);
+  }
+  // Aynı isim ve tasarrufa sahip ürünlerin sırası, kalem ekleme sırasından bağımsızdır.
+  for (let i = 60; i >= 1; i--) {
+    kalemEkle.run(fA, i, i === 1 ? 'Deneme İğne Özel 1' : 'Deneme Urun', urunIdleri[i - 1], 10, 100);
   }
 
   const tam = depoKarsilastirma(1, { bas: '2026-05-01', bit: '2026-05-31' });
@@ -169,8 +196,11 @@ test('dar ilk sayfa, sayfalama, ayrinti filtreleri ve eski kiyas toplami bire bi
   assert.equal(sayfa1.filtreli_urun, 60);
   assert.equal(sayfa1.sayfa, 1);
   assert.equal(sayfa1.toplam_sayfa, 2);
-  assert.equal(sayfa1.toplam_tasarruf, tam.toplam_tasarruf);
-  assert.deepEqual(sayfa1.depolar, tam.depolar);
+  assert.equal(sayfa1.toplam_tasarruf, 300);
+  assert.deepEqual(sayfa1.depolar, [
+    { tedarikci: 'Deneme Depo Alfa', urun: 60, en_ucuz: 15, tutar: 6000, mf: 0, adet: 600, mf_orani: 0 },
+    { tedarikci: betaAdi, urun: 15, en_ucuz: 0, tutar: 1800, mf: 0, adet: 150, mf_orani: 0 }
+  ]);
 
   const sayfa2 = (await eczaci.get('/api/faturalar/depo-karsilastirma?bas=2026-05-01&bit=2026-05-31&sayfa=2&limit=50')).data;
   assert.equal(sayfa2.urunler.length, 10);
@@ -179,6 +209,9 @@ test('dar ilk sayfa, sayfalama, ayrinti filtreleri ve eski kiyas toplami bire bi
     [...sayfa1.urunler, ...sayfa2.urunler].map((u) => u.ilac_id),
     tam.urunler.map((u) => u.ilac_id)
   );
+  const ilkKucukSayfa = (await eczaci.get('/api/faturalar/depo-karsilastirma?bas=2026-05-01&bit=2026-05-31&limit=3')).data;
+  assert.deepEqual(ilkKucukSayfa.urunler.map((u) => u.ilac_id), urunIdleri.slice(0, 3));
+  assert.deepEqual(ilkKucukSayfa.urunler, sayfa1.urunler.slice(0, 3));
 
   // Turkce karakterli urun aramasi (i/İ uyumu)
   const aranan = (await eczaci.get('/api/faturalar/depo-karsilastirma?bas=2026-05-01&bit=2026-05-31&q=' + encodeURIComponent('iğne'))).data;
@@ -191,17 +224,43 @@ test('dar ilk sayfa, sayfalama, ayrinti filtreleri ve eski kiyas toplami bire bi
   assert.equal(coklu.filtreli_urun, 15);
   assert.ok(coklu.urunler.every((u) => u.depo_sayisi > 1));
 
-  const beta = (await eczaci.get('/api/faturalar/depo-karsilastirma?bas=2026-05-01&bit=2026-05-31&tedarikci=' + encodeURIComponent('Deneme Depo Beta'))).data;
+  const beta = (await eczaci.get('/api/faturalar/depo-karsilastirma?bas=2026-05-01&bit=2026-05-31&tedarikci=' + encodeURIComponent(betaAdi))).data;
   assert.equal(beta.filtreli_urun, 15);
-  assert.ok(beta.urunler.every((u) => u.depolar.some((d) => d.tedarikci === 'Deneme Depo Beta')));
+  assert.ok(beta.urunler.every((u) => u.depolar.some((d) => d.tedarikci === betaAdi)));
 
   // Excel ciktisi gecerli zip/xlsx doner
-  const excelYanit = await fetch(`${sunucu.base}/api/faturalar/depo-karsilastirma/excel?bas=2026-05-01&bit=2026-05-31`, {
+  const excelYanit = await fetch(`${sunucu.base}/api/faturalar/depo-karsilastirma/excel?bas=2026-05-01&bit=2026-05-31&sayfa=2&limit=1`, {
     headers: { Cookie: eczaci.cerez() }
   });
   assert.equal(excelYanit.status, 200);
   const excelTampon = Buffer.from(await excelYanit.arrayBuffer());
-  assert.equal(excelTampon.subarray(0, 2).toString('utf8'), 'PK');
+  const kitap = Object.fromEntries(xlsxOku(excelTampon).map((s) => [s.ad, s.satirlar]));
+  assert.equal(kitap['Ürün-Depo'].length, 76);
+  assert.equal(kitap.Tasarruf.length, 16);
+});
+
+test('dosya iscisinin yeniden kullanimi dinleyici biriktirmez ve gonderim hatasindan sonra is alir', { timeout: 10000 }, async (t) => {
+  const fikstur = await diskFiksturuOlustur({
+    urun: 20, musteri: 2, satis: 2, satisKalemi: 2, fatura: 2, faturaKalemi: 2, partiOrani: 0, tedarikci: 2
+  });
+  const baglanti = new DatabaseSync(fikstur.dbYolu, { readOnly: true });
+  const uyarilar = [];
+  const uyariAl = (uyari) => {
+    if (uyari.name === 'MaxListenersExceededWarning' && uyari.emitter?.constructor.name === 'Worker') uyarilar.push(uyari);
+  };
+  process.on('warning', uyariAl);
+  t.after(() => {
+    process.off('warning', uyariAl);
+    baglanti.close();
+    fikstur.temizle();
+  });
+  const is = (query) => dbContext.run(baglanti, () => calistir('depoKarsilastirma', { subeId: 1, query }));
+  for (let i = 0; i < 12; i++) await is({});
+  assert.deepEqual(uyarilar.map((uyari) => uyari.type), []);
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(is({ q: () => {} }), { name: 'DataCloneError' });
+  }
+  assert.equal((await is({})).sayfa, 1);
 });
 
 test('20.000+ urunluk disk fiksturunde depo kiyasi ilk sayfa ve excel hiz butcesini korur', { timeout: 240000 }, async (t) => {
@@ -229,49 +288,26 @@ test('20.000+ urunluk disk fiksturunde depo kiyasi ilk sayfa ve excel hiz butces
   const temelYoklamaMs = Math.max(1, temel.http.ortanca || 5);
   const normalizeOlcek = Math.min(3, Math.max(1, temelYoklamaMs / 5));
 
-  const jsonOlcum = await kiyasOlc({
-    base: sunucu.base,
-    cerez: sunucu.cerez,
-    yol: '/api/faturalar/depo-karsilastirma',
-    kotaSifirla: sunucu.kotaSifirla,
-    zamanAsimiMs: 30000
-  });
-  const xlsxOlcum = await kiyasOlc({
-    base: sunucu.base,
-    cerez: sunucu.cerez,
-    yol: '/api/faturalar/depo-karsilastirma/excel',
-    kotaSifirla: sunucu.kotaSifirla,
-    zamanAsimiMs: 30000
-  });
+  const hedefler = [
+    { yol: '/api/faturalar/depo-karsilastirma', mutlakMs: 500, prMs: 1000, enCokBayt: 150 * 1024 },
+    { yol: '/api/faturalar/depo-karsilastirma/excel', mutlakMs: 5000, prMs: 6000, enCokBayt: Infinity }
+  ];
+  for (const hedef of hedefler) {
+    const olcum = await kiyasOlc(sunucu, hedef.yol);
+    assert.ok(olcum.govdeBayt.p95 <= hedef.enCokBayt, `${hedef.yol}: gövde p95 ${(olcum.govdeBayt.p95 / 1024).toFixed(1)} KiB`);
+    assert.equal(olcum.probe.n, TEKRAR, `${hedef.yol}: kasa yoklamasının örnek sayısı`);
+    t.diagnostic(
+      `${hedef.yol} | n=${olcum.http.n}/${TEKRAR} | ` +
+      `HTTP ${olcum.http.ortanca.toFixed(1)} / ${olcum.http.p95.toFixed(1)} ms | ` +
+      `gövde ${(olcum.govdeBayt.p95 / 1024).toFixed(1)} KiB | ` +
+      `yoklama ${olcum.probe.ortanca.toFixed(1)} / ${olcum.probe.p95.toFixed(1)} ms`
+    );
+    const httpSinir = MUTLAK_ESIK ? hedef.mutlakMs : hedef.prMs * normalizeOlcek;
+    assert.ok(olcum.http.p95 <= httpSinir, `${hedef.yol}: HTTP p95 ${olcum.http.p95.toFixed(1)} ms > ${httpSinir.toFixed(1)} ms`);
+    assert.ok(olcum.probe.p95 <= 100, `${hedef.yol}: yoklama p95 ${olcum.probe.p95.toFixed(1)} ms > 100 ms`);
+  }
 
-  t.diagnostic(
-    `depo-karsilastirma | n=${jsonOlcum.basari}/${TEKRAR} | ` +
-    `HTTP ${jsonOlcum.http.ortanca.toFixed(1)} / ${jsonOlcum.http.p95.toFixed(1)} ms | ` +
-    `govde ${(jsonOlcum.govdeBayt.p95 / 1024).toFixed(1)} KiB | ` +
-    `probe ${jsonOlcum.probe.ortanca.toFixed(1)} / ${jsonOlcum.probe.p95.toFixed(1)} ms`
-  );
-  t.diagnostic(
-    `depo-karsilastirma/excel | n=${xlsxOlcum.basari}/${TEKRAR} | ` +
-    `HTTP ${xlsxOlcum.http.ortanca.toFixed(1)} / ${xlsxOlcum.http.p95.toFixed(1)} ms | ` +
-    `govde ${(xlsxOlcum.govdeBayt.p95 / 1024).toFixed(1)} KiB | ` +
-    `probe ${xlsxOlcum.probe.ortanca.toFixed(1)} / ${xlsxOlcum.probe.p95.toFixed(1)} ms`
-  );
-
-  assert.equal(jsonOlcum.basari, TEKRAR);
-  assert.equal(xlsxOlcum.basari, TEKRAR);
-
-  // Ilk sayfa govde <= 150 KiB, probe <= 100 ms, HTTP <= 500 ms (mutlak) / olcekli PR butcesi
-  assert.ok(jsonOlcum.govdeBayt.p95 <= 150 * 1024, `govde p95 ${(jsonOlcum.govdeBayt.p95 / 1024).toFixed(1)} KiB > 150 KiB`);
-  const jsonHttpSinir = MUTLAK_ESIK ? 500 : 1000 * normalizeOlcek;
-  assert.ok(jsonOlcum.http.p95 <= jsonHttpSinir, `depo-karsilastirma HTTP p95 ${jsonOlcum.http.p95.toFixed(1)} ms > ${jsonHttpSinir.toFixed(1)} ms`);
-  assert.ok(jsonOlcum.probe.p95 <= 100, `depo-karsilastirma probe p95 ${jsonOlcum.probe.p95.toFixed(1)} ms > 100 ms`);
-
-  // XLSX HTTP <= 5000 ms (mutlak) / olcekli PR butcesi, probe <= 100 ms
-  const xlsxHttpSinir = MUTLAK_ESIK ? 5000 : 6000 * normalizeOlcek;
-  assert.ok(xlsxOlcum.http.p95 <= xlsxHttpSinir, `depo-karsilastirma/excel HTTP p95 ${xlsxOlcum.http.p95.toFixed(1)} ms > ${xlsxHttpSinir.toFixed(1)} ms`);
-  assert.ok(xlsxOlcum.probe.p95 <= 100, `depo-karsilastirma/excel probe p95 ${xlsxOlcum.probe.p95.toFixed(1)} ms > 100 ms`);
-
-  // Eski tam kiyas toplami ile ilk sayfa ozetinin bire bir esitligini dogrula
+  // İşçi ilk sayfayı ve toplamları tam çıktıyla aynı veri kümesinden üretir.
   await sunucu.kotaSifirla();
   const ilkSayfaYanit = await fetch(`${sunucu.base}/api/faturalar/depo-karsilastirma`, {
     headers: { Cookie: sunucu.cerez }

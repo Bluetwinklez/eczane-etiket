@@ -103,6 +103,20 @@ test('depo karsilastirma sekmesi filtreleri uygular ve Excel dosyasini indirir',
   await expect(page.locator('#fa-govde')).toContainText('Deneme Urun Kiyas A');
   await expect(page.locator('#fa-govde')).not.toContainText('Deneme Urun Tek B');
 
+  const arama = page.getByRole('searchbox', { name: 'Ürün ara' });
+  await arama.fill('  kiyas ');
+  await arama.press('Home');
+  await arama.press('ArrowRight');
+  const oncekiArama = await arama.elementHandle();
+  const aramaYaniti = page.waitForResponse((r) => new URL(r.url()).searchParams.get('q')?.trim() === 'kiyas');
+  await arama.press('Enter');
+  await aramaYaniti;
+  await expect.poll(() => oncekiArama.evaluate((el) => el.isConnected)).toBe(false);
+  await expect(arama).toHaveValue('  kiyas ');
+  await expect(arama).toBeFocused();
+  await expect.poll(() => arama.evaluate((el) => el.selectionStart)).toBe(1);
+  await expect(page.locator('#fa-govde')).toContainText('Deneme Urun Kiyas A');
+
   // Excel indirme dugmesi gecerli xlsx dosyasi indirir
   const [indirme] = await Promise.all([
     page.waitForEvent('download'),
@@ -112,6 +126,12 @@ test('depo karsilastirma sekmesi filtreleri uygular ve Excel dosyasini indirir',
   const dosya = await indirme.path();
   expect(dosya).toBeTruthy();
   const icerik = require('node:fs').readFileSync(dosya);
-  expect(icerik.subarray(0, 2).toString('utf8')).toBe('PK');
+  const urunler = require('../server/xlsxOku').xlsxOku(icerik).find((s) => s.ad === 'Ürün-Depo').satirlar;
+  expect(urunler.slice(1).map((s) => s[0])).toEqual(['Deneme Urun Kiyas A', 'Deneme Urun Kiyas A']);
+
+  await page.getByLabel('Depo', { exact: true }).selectOption('Deneme Ucuz Depo');
+  await page.locator('#dk-bit').fill('2000-01-01');
+  await expect(page.locator('#fa-govde')).not.toContainText('Deneme Urun Kiyas A');
+  await expect(page.getByLabel('Depo', { exact: true })).toHaveValue('Deneme Ucuz Depo');
   expect(hatalar).toEqual([]);
 });
