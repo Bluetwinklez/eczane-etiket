@@ -4,14 +4,12 @@ const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { sendCsv, sendPdf } = require('../export');
-const { sqlSaatFarki, yerelGun } = require('../zaman');
+const { yerelGun, sqlYerelGun: gunSql, sqlDizinliYerelGunAraligi, GUN_DENETIMI: TARIH } = require('../zaman');
 const { cariDonemOku, cariDonemi, cariHareketleri, acikCariFaturalari, cariBakiye, cariRaporSatirlari } = require('../cariDonem');
 const { alisDonemi } = require('../alisDonem');
 
 const router = express.Router();
-const TARIH = require('../zaman').GUN_DENETIMI;
 const y2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-const gunSql = (alan) => `date(${alan}, '${sqlSaatFarki()}')`;
 
 function subeOku(req) {
   const q = Number(req.query.sube_id);
@@ -24,16 +22,16 @@ function satisToplamlari(subeId, bas, bit) {
   const satis = db
     .prepare(
       `SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS ciro
-       FROM satislar WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ?`
+       FROM satislar WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')}`
     )
-    .get(subeId, bas, bit);
+    .get(subeId, bas, bit, bas, bit);
   const maliyet = db
     .prepare(
       `SELECT COALESCE(SUM(k.alis_fiyati * k.adet), 0) AS m
        FROM satis_kalemleri k JOIN satislar s ON s.id = k.satis_id
-       WHERE s.sube_id = ? AND ${gunSql('s.tarih')} BETWEEN ? AND ?`
+       WHERE s.sube_id = ? AND ${sqlDizinliYerelGunAraligi('s.tarih')}`
     )
-    .get(subeId, bas, bit).m;
+    .get(subeId, bas, bit, bas, bit).m;
   const iade = db
     .prepare(
       `SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS tutar
@@ -200,27 +198,27 @@ function kasaHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(toplam_tutar - COALESCE(hediye_ceki_tutari, 0) - COALESCE(sigorta_tutari, 0)) AS t FROM satislar
-       WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND odeme_tipi != 'karma' GROUP BY g, odeme_tipi`
+       WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND odeme_tipi != 'karma' GROUP BY g, odeme_tipi`
     )
-    .all(subeId, bas, bit)) {
+    .all(subeId, bas, bit, bas, bit)) {
     gun(r.g)[alanOf(r.odeme_tipi)] += r.t;
   }
   // Hediye cekiyle odenen kisim: ciro ama kasaya girmez
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, SUM(hediye_ceki_tutari) AS t FROM satislar
-       WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND hediye_ceki_tutari > 0 GROUP BY g`
+       WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND hediye_ceki_tutari > 0 GROUP BY g`
     )
-    .all(subeId, bas, bit)) {
+    .all(subeId, bas, bit, bas, bit)) {
     gun(r.g).hediye_ceki += r.t;
   }
   // Ozel sigorta kurum payi: ciro ama kurumdan alacak; dovizli nakit: TL kasasi yerine doviz kasasina girer
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, SUM(COALESCE(sigorta_tutari, 0)) AS sig, SUM(CASE WHEN doviz_cinsi IS NOT NULL THEN ROUND(doviz_tutari * doviz_kuru, 2) ELSE 0 END) AS dvz
-       FROM satislar WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND (sigorta_tutari > 0 OR doviz_cinsi IS NOT NULL) GROUP BY g`
+       FROM satislar WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND (sigorta_tutari > 0 OR doviz_cinsi IS NOT NULL) GROUP BY g`
     )
-    .all(subeId, bas, bit)) {
+    .all(subeId, bas, bit, bas, bit)) {
     const d = gun(r.g);
     d.ozel_sigorta += r.sig;
     d.doviz += r.dvz;
@@ -229,9 +227,9 @@ function kasaHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('sa.tarih')} AS g, so.odeme_tipi, SUM(so.tutar) AS t FROM satis_odemeleri so JOIN satislar sa ON sa.id = so.satis_id
-       WHERE sa.sube_id = ? AND ${gunSql('sa.tarih')} BETWEEN ? AND ? GROUP BY g, so.odeme_tipi`
+       WHERE sa.sube_id = ? AND ${sqlDizinliYerelGunAraligi('sa.tarih')} GROUP BY g, so.odeme_tipi`
     )
-    .all(subeId, bas, bit)) {
+    .all(subeId, bas, bit, bas, bit)) {
     gun(r.g)[alanOf(r.odeme_tipi)] += r.t;
   }
   for (const r of db
