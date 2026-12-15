@@ -2,7 +2,7 @@
 // Ayarlanan saatte e-postayla gonderilir (SMTP ayarli degilse "simule" olarak kaydedilir).
 const nodemailer = require('nodemailer');
 const { db, ayarOku, ayarYaz } = require('./db');
-const { yerelSimdi, sqlSaatFarki } = require('./zaman');
+const { yerelSimdi, yerelGunUtcBaslangic, yerelGunUtcAraligi } = require('./zaman');
 const { smtpYapilandirilmisMi } = require('./bildirim');
 
 const AYAR = 'gun_sonu_eposta';
@@ -28,16 +28,17 @@ function ozetOlustur(subeId, tarih) {
   const sube = db.prepare('SELECT id, ad FROM subeler WHERE id = ?').get(subeId) || { id: subeId, ad: '' };
   const m = ozetHesapla(subeId, tarih, tarih);
   const kasa = kasaHesapla(subeId, tarih, tarih).find((r) => r.tarih === tarih) || {};
-  const fark = sqlSaatFarki();
+  const dunBas = yerelGunUtcBaslangic(tarih, -1);
+  const { bas: gunBas, bit: gunBit } = yerelGunUtcAraligi(tarih);
   const dun = db
-    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar WHERE sube_id = ? AND date(tarih, ?) = date(?, '-1 day')`)
-    .get(subeId, fark, tarih).ciro;
+    .prepare('SELECT COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar WHERE sube_id = ? AND tarih >= ? AND tarih < ?')
+    .get(subeId, dunBas, gunBas).ciro;
   const enCok = db
     .prepare(
       `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, SUM(sk.ara_toplam) AS tutar FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-       WHERE sa.sube_id = ? AND date(sa.tarih, ?) = ? GROUP BY sk.ilac_id ORDER BY adet DESC, tutar DESC LIMIT 5`
+       WHERE sa.sube_id = ? AND sa.tarih >= ? AND sa.tarih < ? GROUP BY sk.ilac_id ORDER BY adet DESC, tutar DESC LIMIT 5`
     )
-    .all(subeId, fark, tarih);
+    .all(subeId, gunBas, gunBit);
   const dikkat = bildirimOgeleri({ sube_id: subeId, rol: 'admin' }).ogeler.filter((o) => ['danger', 'warn'].includes(o.seviye));
   return {
     tarih,

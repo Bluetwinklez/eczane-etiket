@@ -12,7 +12,16 @@ const { sepetHesapla } = require('../kampanyalar');
 const { musteriBakiyesi, cariHareketEkle } = require('../cari');
 const { puanUygula, puanHareketi } = require('../sadakat');
 const { RECETE_TURLERI, KONTROLLU_TURLER } = require('../sabitler');
-const { sqlSaatFarki, yerelSimdi, sqlYerelGun, yerelGun } = require('../zaman');
+const {
+  sqlSaatFarki,
+  yerelSimdi,
+  sqlYerelGun,
+  yerelGun,
+  gecerliGun,
+  yerelGunUtcBaslangic,
+  yerelGunUtcBitis,
+  yerelGunUtcAraligi
+} = require('../zaman');
 const { isletmeAyarlari } = require('./ayarlar');
 const { gtinAnahtar, kodlariCoz, seriDurumu, hareketYaz } = require('../its');
 
@@ -479,12 +488,22 @@ router.get('/', (req, res) => {
     params.push(subeId);
   }
   if (baslangic) {
-    sql += ` AND ${sqlYerelGun('sa.tarih')} >= ?`;
-    params.push(baslangic);
+    if (gecerliGun(baslangic)) {
+      sql += ' AND sa.tarih >= ?';
+      params.push(yerelGunUtcBaslangic(baslangic));
+    } else {
+      sql += ` AND ${sqlYerelGun('sa.tarih')} >= ?`;
+      params.push(baslangic);
+    }
   }
   if (bitis) {
-    sql += ` AND ${sqlYerelGun('sa.tarih')} <= ?`;
-    params.push(bitis);
+    if (gecerliGun(bitis)) {
+      sql += ' AND sa.tarih < ?';
+      params.push(yerelGunUtcBitis(bitis));
+    } else {
+      sql += ` AND ${sqlYerelGun('sa.tarih')} <= ?`;
+      params.push(bitis);
+    }
   }
   if (musteri_id) {
     sql += ' AND sa.musteri_id = ?';
@@ -519,39 +538,43 @@ router.get('/sgk-gruplari', requireRole('admin', 'eczaci'), (req, res) => {
 router.get('/panel-ozet', (req, res) => {
   const fark = sqlSaatFarki();
   const subeId = req.user.sube_id;
-  const yerelGun = (gunOnce) => {
-    const d = yerelSimdi();
-    d.setUTCDate(d.getUTCDate() - gunOnce);
+  const simdi = yerelSimdi();
+  const gunOnce = (n) => {
+    const d = new Date(simdi.getTime());
+    d.setUTCDate(d.getUTCDate() - n);
     return d.toISOString().slice(0, 10);
   };
 
+  const gun13Bas = yerelGunUtcBaslangic(gunOnce(13));
   const gunlukSatirlar = db
     .prepare(
       `SELECT date(tarih, ?) AS gun, SUM(toplam_tutar) AS toplam, COUNT(*) AS adet
-       FROM satislar WHERE sube_id = ? AND date(tarih, ?) >= ? GROUP BY gun`
+       FROM satislar WHERE sube_id = ? AND tarih >= ? GROUP BY gun`
     )
-    .all(fark, subeId, fark, yerelGun(13));
+    .all(fark, subeId, gun13Bas);
   const gunHaritasi = Object.fromEntries(gunlukSatirlar.map((r) => [r.gun, r]));
   const gunluk = [];
   for (let i = 13; i >= 0; i--) {
-    const gun = yerelGun(i);
+    const gun = gunOnce(i);
     const r = gunHaritasi[gun];
     gunluk.push({ gun, toplam: r ? Math.round(r.toplam * 100) / 100 : 0, adet: r ? r.adet : 0 });
   }
 
   // Kategori karsilastirmasi: son 30 gun / onceki 30 gun (yarim ay ile tam ayi kiyaslamamak icin)
+  const son30Bas = yerelGunUtcBaslangic(gunOnce(29));
+  const onceki30Bas = yerelGunUtcBaslangic(gunOnce(59));
   const kategoriSatirlari = db
     .prepare(
       `SELECT COALESCE(NULLIF(TRIM(i.kategori), ''), 'Diğer') AS kategori,
-              SUM(CASE WHEN date(sa.tarih, ?) >= ? THEN sk.ara_toplam ELSE 0 END) AS son_30,
-              SUM(CASE WHEN date(sa.tarih, ?) < ? THEN sk.ara_toplam ELSE 0 END) AS onceki_30
+              SUM(CASE WHEN sa.tarih >= ? THEN sk.ara_toplam ELSE 0 END) AS son_30,
+              SUM(CASE WHEN sa.tarih < ? THEN sk.ara_toplam ELSE 0 END) AS onceki_30
        FROM satis_kalemleri sk
        JOIN satislar sa ON sa.id = sk.satis_id
        JOIN ilaclar i ON i.id = sk.ilac_id
-       WHERE sa.sube_id = ? AND date(sa.tarih, ?) >= ?
+       WHERE sa.sube_id = ? AND sa.tarih >= ?
        GROUP BY 1 ORDER BY son_30 DESC, onceki_30 DESC`
     )
-    .all(fark, yerelGun(29), fark, yerelGun(29), subeId, fark, yerelGun(59));
+    .all(son30Bas, son30Bas, subeId, onceki30Bas);
   // Radar okunakli kalsin diye en fazla 6 eksen: ilk 5 kategori + "Diğer"
   let kategoriler = kategoriSatirlari;
   if (kategoriSatirlari.length > 6) {
@@ -579,13 +602,14 @@ router.get('/panel-ozet', (req, res) => {
     .all(subeId);
 
   // Gosterge paneli: bugunun saatlik cirosu (yerel saat), son 12 ay ve son 7 gunun en cok satani
+  const { bas: bugunBas, bit: bugunBit } = yerelGunUtcAraligi(gunOnce(0));
   const saatHaritasi = Object.fromEntries(
     db
       .prepare(
         `SELECT CAST(strftime('%H', tarih, ?) AS INTEGER) AS saat, SUM(toplam_tutar) AS toplam, COUNT(*) AS adet
-         FROM satislar WHERE sube_id = ? AND date(tarih, ?) = ? GROUP BY saat`
+         FROM satislar WHERE sube_id = ? AND tarih >= ? AND tarih < ? GROUP BY saat`
       )
-      .all(fark, subeId, fark, yerelGun(0))
+      .all(fark, subeId, bugunBas, bugunBit)
       .map((r) => [r.saat, r])
   );
   const saatlik = [];
@@ -594,32 +618,26 @@ router.get('/panel-ozet', (req, res) => {
     saatlik.push({ saat, toplam: r ? Math.round(r.toplam * 100) / 100 : 0, adet: r ? r.adet : 0 });
   }
 
-  const simdi = yerelSimdi();
-  const ayBaslangic = new Date(Date.UTC(simdi.getUTCFullYear(), simdi.getUTCMonth() - 11, 1)).toISOString().slice(0, 10);
-  const ayHaritasi = Object.fromEntries(
-    db
-      .prepare(
-        `SELECT strftime('%Y-%m', tarih, ?) AS ay, SUM(toplam_tutar) AS toplam, COUNT(*) AS adet
-         FROM satislar WHERE sube_id = ? AND date(tarih, ?) >= ? GROUP BY ay`
-      )
-      .all(fark, subeId, fark, ayBaslangic)
-      .map((r) => [r.ay, r])
+  const aySorgu = db.prepare(
+    'SELECT COALESCE(SUM(toplam_tutar), 0) AS toplam, COUNT(*) AS adet FROM satislar WHERE sube_id = ? AND tarih >= ? AND tarih < ?'
   );
   const aylik = [];
   for (let i = 11; i >= 0; i--) {
-    const ay = new Date(Date.UTC(simdi.getUTCFullYear(), simdi.getUTCMonth() - i, 1)).toISOString().slice(0, 7);
-    const r = ayHaritasi[ay];
-    aylik.push({ ay, toplam: r ? Math.round(r.toplam * 100) / 100 : 0, adet: r ? r.adet : 0 });
+    const basGun = new Date(Date.UTC(simdi.getUTCFullYear(), simdi.getUTCMonth() - i, 1)).toISOString().slice(0, 10);
+    const bitGun = new Date(Date.UTC(simdi.getUTCFullYear(), simdi.getUTCMonth() - i + 1, 1)).toISOString().slice(0, 10);
+    const r = aySorgu.get(subeId, yerelGunUtcBaslangic(basGun), yerelGunUtcBaslangic(bitGun));
+    aylik.push({ ay: basGun.slice(0, 7), toplam: Math.round(r.toplam * 100) / 100, adet: r.adet });
   }
 
+  const yildizBas = yerelGunUtcBaslangic(gunOnce(6));
   const yildiz =
     db
       .prepare(
         `SELECT sk.ilac_id, MAX(sk.ilac_adi) AS ad, i.kategori, SUM(sk.adet) AS adet, ROUND(SUM(sk.ara_toplam), 2) AS ciro
          FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id LEFT JOIN ilaclar i ON i.id = sk.ilac_id
-         WHERE sa.sube_id = ? AND date(sa.tarih, ?) >= ? GROUP BY sk.ilac_id ORDER BY adet DESC, ciro DESC LIMIT 1`
+         WHERE sa.sube_id = ? AND sa.tarih >= ? GROUP BY sk.ilac_id ORDER BY adet DESC, ciro DESC LIMIT 1`
       )
-      .get(subeId, fark, yerelGun(6)) || null;
+      .get(subeId, yildizBas) || null;
 
   res.json({ gunluk, kategoriler, son_satislar: sonSatislar, saatlik, aylik, yildiz });
 });

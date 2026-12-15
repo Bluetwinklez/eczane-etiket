@@ -671,6 +671,7 @@ Her paket bir PR'dır. Bağımlılık alanı deney altyapısının veya önceki 
 - Riskler: Paylaşımlı CI oynaklığı; mutlak eşikler sabit Windows koşusunda değerlendirilir.
 
 ### PAKET 02: Satış özetinde tarih dizini
+- Durum: Tamamlandı (kısmi hedef: `/api/satislar/panel-ozet` 255,4 / 285,8 ms → **70,2 / 93,5 ms**, probe 253,1 / 282,9 ms → **67,7 / 90,3 ms** ile p95 ≤180 ms ve probe ≤100 ms hedeflerini geçti; `/api/gun-sonu/onizleme` 496,3 / 558,3 ms → **413,6 / 464,2 ms**, probe 488,6 / 556,2 ms → **411,8 / 462,3 ms**; kalan süre Paket 03 kapsamındaki `hatirlatmalar.js` (`bildirimOgeleri`) ve paket dışındaki `muhasebe.js` çağrılarından gelir).
 - Bağımlı: 01
 - Dosyalar: `web/server/zaman.js`, `web/server/routes/satislar.js`, `web/server/gunSonuOzeti.js`, `web/server/netCiro.js`, `web/tests/rapor-hiz.test.js`
 - Yapılacak: 1. Yerel günün yarı açık UTC sınırını üret. 2. Pahalı tarih WHERE ifadelerini değiştir. 3. Plan ve referans çıktı karşılaştır.
