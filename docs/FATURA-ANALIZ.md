@@ -1374,6 +1374,9 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Riskler: Geçmiş onaysız ama işlenmiş kayıtlar, VKN/no eşleştirmesi, TRY dışı veri ve eksik tarih.
 
 ### PAKET 03: Cari dönem bakiyesi
+- **Uygulandı.** Tedarikçi ve muhasebe API’lerinde `cari_donem`, aylık yönetici raporunda cari açılış ve kapanış yer alıyor. Geçerli belge günü esas alınıyor. Eski tarihsiz cari hareketler için yerel kayıt günü kullanılıyor. Bitişten sonraki hareketler kapanışa girmiyor. Kapanış borcu, avansı ve alacağı tedarikçi, şube ve para birimi bazında tutuluyor.
+- Cari tutarlar işlenmiş hareketlerden geliyor. Belge bağlantıları döviz ve fiyat farkı türünü belirliyor. Eski `odeme/iade` kayıtları iade, veri taşıma devirleri düzeltme olarak okunuyor. Borcu aşan gerçek ödeme avans olarak izleniyor. Bağlantısız eski hareketler TL kabul ediliyor. Açık ödeme tahsisi ve ayrı dövizli ödeme kaydı bu pakette eklenmedi.
+- `web/tests/cari-donem.test.js` 2.000 + 17.850 − 9.000 = 10.850 TL hesabını, sonraki ay ödemesini, döviz ve şube ayrımını, avans ve belge alacağını ve eski kayıtların dönem kilidini kapsıyor.
 - Bölümler: 15, 18, 22, 36 (TEST 6)
 - Bağımlı: 02
 - Dosyalar: web/server/cariDonem.js, web/server/routes/tedarikciler.js, web/server/routes/muhasebe.js, web/server/aylikRapor.js, web/tests/cari-donem.test.js

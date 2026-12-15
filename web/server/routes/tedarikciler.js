@@ -2,6 +2,7 @@ const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
+const { cariDonemOku, cariDonemi, cariHareketleri, acikCariFaturalari, cariBakiye, hareketGunu } = require('../cariDonem');
 
 const yonetici = requireRole('admin', 'eczaci');
 const yuvarla = (n) => Math.round(n * 100) / 100;
@@ -37,68 +38,40 @@ router.get('/', (req, res) => {
   res.json(tedarikcileriAra(req.query.q));
 });
 
-// ---- Tedarikci cari hesabi: faturalar borc, odemeler alacak ----
-function cariBakiye(tedarikciId, subeId) {
-  const r = db
-    .prepare(
-      `SELECT COALESCE(SUM(CASE WHEN tip = 'fatura' THEN tutar ELSE -tutar END), 0) AS b
-       FROM tedarikci_hareketleri WHERE tedarikci_id = ? ${subeId ? 'AND sube_id = ?' : ''}`
-    )
-    .get(...(subeId ? [tedarikciId, subeId] : [tedarikciId]));
-  return yuvarla(r.b);
-}
-
-// Odemeler faturalara vade sirasiyla (eskiden yeniye) dagitilir; acik kalan tutarlar doner
 function acikFaturalar(tedarikciId, subeId) {
-  const faturalar = db
-    .prepare(
-      `SELECT *, ${sqlYerelGun('tarih')} AS kayit_gunu
-       FROM tedarikci_hareketleri WHERE tedarikci_id = ? AND sube_id = ? AND tip = 'fatura'
-       ORDER BY COALESCE(vade_tarihi, belge_tarihi, ${sqlYerelGun('tarih')}), id`
-    )
-    .all(tedarikciId, subeId);
-  let odenen = db
-    .prepare("SELECT COALESCE(SUM(tutar), 0) AS t FROM tedarikci_hareketleri WHERE tedarikci_id = ? AND sube_id = ? AND tip = 'odeme'")
-    .get(tedarikciId, subeId).t;
-  const acik = [];
-  for (const f of faturalar) {
-    const kapanan = Math.min(odenen, f.tutar);
-    odenen -= kapanan;
-    const kalan = yuvarla(f.tutar - kapanan);
-    if (kalan > 0.005) acik.push({ ...f, kalan });
-  }
-  return acik;
+  return acikCariFaturalari(cariHareketleri(subeId, tedarikciId));
 }
 
 router.get('/vadeler/liste', yonetici, (req, res) => {
   const gun = Math.min(Math.max(Number(req.query.gun) || 30, 1), 365);
   const sinir = yerelGun(gun);
   const bugun = yerelGun();
-  const tedarikciler = db.prepare('SELECT id, firma_adi FROM tedarikciler').all();
   const liste = [];
-  for (const t of tedarikciler) {
-    for (const f of acikFaturalar(t.id, req.user.sube_id)) {
-      const vade = f.vade_tarihi || f.belge_tarihi || f.kayit_gunu;
-      if (vade <= sinir) liste.push({ ...f, firma_adi: t.firma_adi, vade, gecikmis: vade < bugun });
-    }
+  for (const f of acikCariFaturalari(cariHareketleri(req.user.sube_id))) {
+    const vade = f.vade_tarihi || f.hareket_gunu;
+    if (vade && vade <= sinir) liste.push({ ...f, vade, gecikmis: vade < bugun });
   }
-  liste.sort((a, b) => a.vade.localeCompare(b.vade));
-  res.json({ liste, toplam: yuvarla(liste.reduce((s, f) => s + f.kalan, 0)) });
+  const toplam = liste.reduce((s, f) => s + (f.para_birimi === 'TRY' ? f.kalan : 0), 0);
+  res.json({ liste, toplam: yuvarla(toplam) });
 });
 
 router.get('/:id/cari', yonetici, (req, res) => {
   const t = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
   if (!t) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
-  const hareketler = db
-    .prepare(
-      `SELECT h.*, k.ad_soyad AS kullanici_adi FROM tedarikci_hareketleri h LEFT JOIN kullanicilar k ON k.id = h.kullanici_id
-       WHERE h.tedarikci_id = ? AND h.sube_id = ? ORDER BY h.tarih DESC, h.id DESC`
-    )
-    .all(t.id, req.user.sube_id);
-  res.json({ tedarikci: t, bakiye: cariBakiye(t.id, req.user.sube_id), acik_faturalar: acikFaturalar(t.id, req.user.sube_id), hareketler });
+  const donem = cariDonemOku(req.query);
+  if (donem.hata) return res.status(400).json({ error: donem.hata });
+  const sube = req.user.sube_id;
+  const hareketler = cariHareketleri(sube, t.id);
+  res.json({
+    tedarikci: t,
+    bakiye: cariBakiye(t.id, sube, hareketler),
+    acik_faturalar: acikCariFaturalari(hareketler),
+    cari_donem: cariDonemi(sube, donem, hareketler),
+    hareketler: hareketler.reverse()
+  });
 });
 
-const { kilitliyseReddet } = require('../donemKilidi');
+const { kilitTarihi, kilitliyseReddet } = require('../donemKilidi');
 const ODEME_SEKILLERI = ['havale', 'nakit', 'kredi_karti', 'cek', 'senet'];
 router.post('/:id/hareketler', yonetici, (req, res) => {
   if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
@@ -137,10 +110,11 @@ router.post('/:id/hareketler', yonetici, (req, res) => {
 });
 
 router.delete('/hareketler/:id', requireRole('admin'), (req, res) => {
-  const h = db.prepare('SELECT * FROM tedarikci_hareketleri WHERE id = ? AND sube_id = ?').get(req.params.id, req.user.sube_id);
+  const h = db.prepare(`SELECT *, ${sqlYerelGun('tarih')} AS kayit_gunu
+    FROM tedarikci_hareketleri WHERE id = ? AND sube_id = ?`).get(req.params.id, req.user.sube_id);
   if (!h) return res.status(404).json({ error: 'Hareket bulunamadı' });
   if (h.mal_kabul_id) return res.status(409).json({ error: 'Mal kabulden oluşan fatura buradan silinemez' });
-  if (kilitliyseReddet(res, h.belge_tarihi)) return;
+  if (kilitliyseReddet(res, hareketGunu(h))) return;
   db.prepare('DELETE FROM tedarikci_hareketleri WHERE id = ?').run(h.id);
   res.status(204).end();
 });
@@ -205,7 +179,15 @@ router.put('/:id', yonetici, (req, res) => {
 router.delete('/:id', yonetici, (req, res) => {
   const existing = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
-  if (Math.abs(cariBakiye(existing.id)) > 0.005) {
+  const hareketler = cariHareketleri(undefined, existing.id);
+  const kilit = kilitTarihi();
+  const kilitli = kilit && hareketler.find((h) => h.hareket_gunu && h.hareket_gunu <= kilit);
+  if (kilitli && kilitliyseReddet(res, kilitli.hareket_gunu)) return;
+  const subeler = Map.groupBy(hareketler, (h) => h.sube_id);
+  if ([...subeler].some(([sube, satirlar]) => {
+    const d = cariDonemi(sube, { bas: '0000-01-01', bit: '9999-12-31' }, satirlar);
+    return d.kontrol_bekliyor || d.para_birimleri.some((g) => g.kapanis_bakiyesi !== 0);
+  })) {
     return res.status(409).json({ error: 'Cari bakiyesi kapanmamış tedarikçi silinemez' });
   }
   db.prepare('DELETE FROM tedarikciler WHERE id = ?').run(req.params.id);
