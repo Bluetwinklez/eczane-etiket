@@ -9,60 +9,30 @@ const demo = require('./demo');
 const SqliteOturumDeposu = require('./oturumDeposu');
 const { partileriEsitle } = require('./partiler');
 const { islemKaydiMiddleware } = require('./islemKaydi');
-const authRoutes = require('./routes/auth');
-const ilaclarRoutes = require('./routes/ilaclar');
-const satislarRoutes = require('./routes/satislar');
-const musterilerRoutes = require('./routes/musteriler');
-const tedarikcilerRoutes = require('./routes/tedarikciler');
-const raporlarRoutes = require('./routes/raporlar');
-const kaliteRoutes = require('./routes/kalite');
-const ayarlarRoutes = require('./routes/ayarlar');
-const sistemRoutes = require('./routes/sistem');
-const mobilRoutes = require('./routes/mobil');
-const asistanRoutes = require('./routes/asistan');
-const onerilerRoutes = require('./routes/oneriler');
-const kullanicilarRoutes = require('./routes/kullanicilar');
-const subelerRoutes = require('./routes/subeler');
-const bildirimlerRoutes = require('./routes/bildirimler');
-const yedeklemeRoutes = require('./routes/yedekleme');
-const kasaKapanislariRoutes = require('./routes/kasaKapanislari');
-const giderlerRoutes = require('./routes/giderler');
-const cekSenetRoutes = require('./routes/cekSenet');
-const kamuBaglantiRoutes = require('./routes/kamuBaglanti');
-const muhasebeRoutes = require('./routes/muhasebe');
-const itsRoutes = require('./routes/its');
-const ilacBilgiRoutes = require('./routes/ilacBilgi');
-const titckRoutes = require('./routes/titck');
-const takipRoutes = require('./routes/takip');
-const sgkRoutes = require('./routes/sgk');
-const receteOkuRoutes = require('./routes/receteOku');
-const fiyatListesiRoutes = require('./routes/fiyatListesi');
-const depoIadeRoutes = require('./routes/depoIade');
-const eArsivRoutes = require('./routes/eArsiv');
-const gunSonuRoutes = require('./routes/gunSonu');
-const musteriEkrani = require('./routes/musteriEkrani');
-const siparislerRoutes = require('./routes/siparisler');
-const gorevlerRoutes = require('./routes/gorevler');
-const nobetlerRoutes = require('./routes/nobetler');
-const islemKayitlariRoutes = require('./routes/islemKayitlari');
-const kampanyalarRoutes = require('./routes/kampanyalar');
-const veresiyeRoutes = require('./routes/veresiye');
-const iadelerRoutes = require('./routes/iadeler');
-const etkilesimlerRoutes = require('./routes/etkilesimler');
-const hatirlatmalarRoutes = require('./routes/hatirlatmalar');
-const sayimlarRoutes = require('./routes/sayimlar');
-const transferlerRoutes = require('./routes/transferler');
-const malKabulRoutes = require('./routes/malKabul');
-const isteklerRoutes = require('./routes/istekler');
-const emanetlerRoutes = require('./routes/emanetler');
-const hedeflerRoutes = require('./routes/hedefler');
-const vardiyalarRoutes = require('./routes/vardiyalar');
-const bildirimMerkeziRoutes = require('./routes/bildirimMerkezi');
 
 // Parti kayitlari ile toplam stoklari baslangicta esitle (eski veritabanlari icin)
-partileriEsitle();
+const partiEsitleme = partileriEsitle({ detay: true });
+
+// Rota modulleri ilk istekte yuklenir; acilista kullanilmayan agir bagimliliklar sagligi bekletmez.
+function tembelRota(yukleyici) {
+  let hedef = null;
+  return (req, res, next) => {
+    if (!hedef) {
+      const sonuc = yukleyici();
+      if (Array.isArray(sonuc)) {
+        const alt = express.Router();
+        alt.use(...sonuc);
+        hedef = alt;
+      } else {
+        hedef = sonuc;
+      }
+    }
+    return hedef(req, res, next);
+  };
+}
 
 const app = express();
+app.locals.partiEsitleme = partiEsitleme;
 app.locals.yavasIstek = require('./yavasIstek').yavasIstekOlustur();
 
 // SESSION_SECRET verilmemisse uretilen anahtar DB'de saklanir; boylece
@@ -119,6 +89,7 @@ app.use(
 );
 
 const statik = require('./statik').statikSunucu();
+app.locals.statik = { surum: statik.surum, manifestKullanildi: statik.manifestKullanildi };
 app.use((req, res, next) => /^\/api(?:\/|$)/i.test(req.path) ? next() : statik(req, res, next));
 app.locals.olcum = require('./olcum').olcumOlustur();
 app.use(app.locals.olcum.araKatman);
@@ -141,89 +112,91 @@ app.use((req, res, next) => {
 app.use(require('./demoSpaces'));
 app.use(require('./mobileIdempotency'));
 // Hasta formuna girilen kisisel bilgiler ve takip numarasi genel islem kaydina yazilmaz.
-app.use('/api/hasta-istek', require('./routes/hastaIstek'));
-app.use('/api/kalite/sensor', require('./routes/sogukSensor'));
+app.use('/api/hasta-istek', tembelRota(() => require('./routes/hastaIstek')));
+app.use('/api/kalite/sensor', tembelRota(() => require('./routes/sogukSensor')));
 app.use('/api', islemKaydiMiddleware);
-app.use('/api/medula-kopru', require('./routes/medulaKopru'));
-app.use('/api/auth', authRoutes);
-app.use('/api/mobil-eslesme', require('./routes/mobilEslesme').acik, require('./routes/mobilEslesme').oturumlu);
-app.use('/api/ilaclar', requireLogin, ilaclarRoutes);
-app.use('/api/satislar', requireLogin, satislarRoutes);
-app.use('/api/belgeler', requireLogin, requireRole('admin', 'eczaci'), require('./routes/belgeler'));
-app.use('/api/okc', requireLogin, requireRole('admin', 'eczaci'), require('./routes/okc'));
-const kvkk = require('./routes/kvkk');
-app.use('/api/musteriler/kvkk', requireLogin, requireRole('admin'), kvkk.router);
-app.use('/api/musteriler', requireLogin, musterilerRoutes);
-app.use('/api/musteri-gruplari', requireLogin, requireRole('admin', 'eczaci'), require('./routes/musteriGruplari'));
-app.get('/kvkk-aydinlatma.html', kvkk.aydinlatma);
-app.use('/api/tedarikciler', requireLogin, tedarikcilerRoutes);
-app.use('/api/raporlar', requireLogin, requireRole('admin', 'eczaci'), raporlarRoutes);
-app.use('/api/kullanicilar', requireLogin, requireRole('admin'), kullanicilarRoutes);
-app.use('/api/subeler', requireLogin, subelerRoutes);
-app.use('/api/bildirimler', requireLogin, bildirimlerRoutes);
-app.use('/api/bildirim-cihazlari', requireLogin, require('./routes/bildirimCihazlari'));
-app.use('/api/yedekleme', requireLogin, requireRole('admin'), yedeklemeRoutes);
-app.use('/api/kasa-kapanislari', requireLogin, kasaKapanislariRoutes);
-app.use('/api/giderler', requireLogin, requireRole('admin', 'eczaci'), giderlerRoutes);
-app.use('/api/cek-senet', requireLogin, requireRole('admin', 'eczaci'), cekSenetRoutes);
-app.use('/api/kamu', requireLogin, requireRole('admin', 'eczaci'), kamuBaglantiRoutes);
-app.use('/api/ilac-bilgi', requireLogin, ilacBilgiRoutes);
-app.use('/api/titck', requireLogin, titckRoutes);
-app.use('/api/takip', requireLogin, takipRoutes);
-app.use('/api/sgk', requireLogin, sgkRoutes);
-app.use('/api/sgk-mali', requireLogin, requireRole('admin', 'eczaci'), require('./routes/sgkMali'));
-app.use('/api/sgk-donem', requireLogin, requireRole('admin', 'eczaci'), require('./routes/sgkDonem'));
-app.use('/api/recete-oku', requireLogin, receteOkuRoutes);
-app.use('/api/recete-kontrol', requireLogin, require('./routes/receteKontrol'));
-app.use('/api/capraz-satis', requireLogin, require('./routes/caprazSatis'));
-app.use('/api/stok-analizi', requireLogin, requireRole('admin', 'eczaci'), require('./routes/stokAnalizi'));
-app.use('/api/fiyat-listesi', requireLogin, fiyatListesiRoutes);
-app.use('/api/depo-iade', requireLogin, depoIadeRoutes);
-app.use('/api/e-arsiv', requireLogin, eArsivRoutes);
-app.use('/api/gun-sonu', requireLogin, gunSonuRoutes);
-app.use('/api/aylik-rapor', requireLogin, requireRole('admin'), require('./routes/aylikRapor'));
+app.use('/api/medula-kopru', tembelRota(() => require('./routes/medulaKopru')));
+app.use('/api/auth', tembelRota(() => require('./routes/auth')));
+app.use('/api/mobil-eslesme', tembelRota(() => {
+  const m = require('./routes/mobilEslesme');
+  return [m.acik, m.oturumlu];
+}));
+app.use('/api/ilaclar', requireLogin, tembelRota(() => require('./routes/ilaclar')));
+app.use('/api/satislar', requireLogin, tembelRota(() => require('./routes/satislar')));
+app.use('/api/belgeler', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/belgeler')));
+app.use('/api/okc', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/okc')));
+app.use('/api/musteriler/kvkk', requireLogin, requireRole('admin'), tembelRota(() => require('./routes/kvkk').router));
+app.use('/api/musteriler', requireLogin, tembelRota(() => require('./routes/musteriler')));
+app.use('/api/musteri-gruplari', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/musteriGruplari')));
+app.get('/kvkk-aydinlatma.html', tembelRota(() => require('./routes/kvkk').aydinlatma));
+app.use('/api/tedarikciler', requireLogin, tembelRota(() => require('./routes/tedarikciler')));
+app.use('/api/raporlar', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/raporlar')));
+app.use('/api/kullanicilar', requireLogin, requireRole('admin'), tembelRota(() => require('./routes/kullanicilar')));
+app.use('/api/subeler', requireLogin, tembelRota(() => require('./routes/subeler')));
+app.use('/api/bildirimler', requireLogin, tembelRota(() => require('./routes/bildirimler')));
+app.use('/api/bildirim-cihazlari', requireLogin, tembelRota(() => require('./routes/bildirimCihazlari')));
+app.use('/api/yedekleme', requireLogin, requireRole('admin'), tembelRota(() => require('./routes/yedekleme')));
+app.use('/api/kasa-kapanislari', requireLogin, tembelRota(() => require('./routes/kasaKapanislari')));
+app.use('/api/giderler', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/giderler')));
+app.use('/api/cek-senet', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/cekSenet')));
+app.use('/api/kamu', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/kamuBaglanti')));
+app.use('/api/ilac-bilgi', requireLogin, tembelRota(() => require('./routes/ilacBilgi')));
+app.use('/api/titck', requireLogin, tembelRota(() => require('./routes/titck')));
+app.use('/api/takip', requireLogin, tembelRota(() => require('./routes/takip')));
+app.use('/api/sgk', requireLogin, tembelRota(() => require('./routes/sgk')));
+app.use('/api/sgk-mali', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/sgkMali')));
+app.use('/api/sgk-donem', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/sgkDonem')));
+app.use('/api/recete-oku', requireLogin, tembelRota(() => require('./routes/receteOku')));
+app.use('/api/recete-kontrol', requireLogin, tembelRota(() => require('./routes/receteKontrol')));
+app.use('/api/capraz-satis', requireLogin, tembelRota(() => require('./routes/caprazSatis')));
+app.use('/api/stok-analizi', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/stokAnalizi')));
+app.use('/api/fiyat-listesi', requireLogin, tembelRota(() => require('./routes/fiyatListesi')));
+app.use('/api/depo-iade', requireLogin, tembelRota(() => require('./routes/depoIade')));
+app.use('/api/e-arsiv', requireLogin, tembelRota(() => require('./routes/eArsiv')));
+app.use('/api/gun-sonu', requireLogin, tembelRota(() => require('./routes/gunSonu')));
+app.use('/api/aylik-rapor', requireLogin, requireRole('admin'), tembelRota(() => require('./routes/aylikRapor')));
 // Musteri ekrani: canli akis girissiz (gizli anahtarla), kasa tarafi girisli
-app.use('/api/musteri-ekrani/akis', musteriEkrani.akis);
-app.use('/api/musteri-ekrani', ...musteriEkrani.kasa);
-app.use('/api/its', requireLogin, requireRole('admin', 'eczaci'), itsRoutes);
-app.use('/api/muhasebe', requireLogin, requireRole('admin', 'eczaci'), muhasebeRoutes);
-app.use('/api/kampanyalar', requireLogin, kampanyalarRoutes);
-app.use('/api/hediye-cekleri', requireLogin, require('./routes/hediyeCekleri'));
-app.use('/api/ozel-sigorta', requireLogin, require('./routes/ozelSigorta'));
-app.use('/api/banka', requireLogin, requireRole('admin', 'eczaci'), require('./routes/banka'));
-app.use('/api/uts', requireLogin, requireRole('admin', 'eczaci'), require('./routes/uts'));
-app.use('/api/veresiye', requireLogin, veresiyeRoutes);
-app.use('/api/iadeler', requireLogin, requireRole('admin', 'eczaci'), iadelerRoutes);
-app.use('/api/etkilesimler', requireLogin, etkilesimlerRoutes);
-app.use('/api/hatirlatmalar', requireLogin, hatirlatmalarRoutes);
-app.use('/api/sayimlar', requireLogin, requireRole('admin', 'eczaci'), sayimlarRoutes);
-app.use('/api/transferler', requireLogin, requireRole('admin', 'eczaci'), transferlerRoutes);
-app.use('/api/mal-kabul', requireLogin, requireRole('admin', 'eczaci'), malKabulRoutes);
-app.use('/api/istekler', requireLogin, isteklerRoutes);
-app.use('/api/emanetler', requireLogin, requireRole('admin', 'eczaci'), emanetlerRoutes);
-app.use('/api/hedefler', requireLogin, hedeflerRoutes);
-app.use('/api/vardiyalar', requireLogin, vardiyalarRoutes);
-app.use('/api/bildirim-merkezi', requireLogin, bildirimMerkeziRoutes);
-app.use('/api/siparisler', requireLogin, requireRole('admin', 'eczaci'), siparislerRoutes);
-app.use('/api/gorevler', requireLogin, gorevlerRoutes);
-app.use('/api/nobetler', requireLogin, nobetlerRoutes);
-app.use('/api/islem-kayitlari', requireLogin, requireRole('admin'), islemKayitlariRoutes);
+app.use('/api/musteri-ekrani/akis', tembelRota(() => require('./routes/musteriEkrani').akis));
+app.use('/api/musteri-ekrani', tembelRota(() => require('./routes/musteriEkrani').kasa));
+app.use('/api/its', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/its')));
+app.use('/api/muhasebe', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/muhasebe')));
+app.use('/api/kampanyalar', requireLogin, tembelRota(() => require('./routes/kampanyalar')));
+app.use('/api/hediye-cekleri', requireLogin, tembelRota(() => require('./routes/hediyeCekleri')));
+app.use('/api/ozel-sigorta', requireLogin, tembelRota(() => require('./routes/ozelSigorta')));
+app.use('/api/banka', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/banka')));
+app.use('/api/uts', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/uts')));
+app.use('/api/veresiye', requireLogin, tembelRota(() => require('./routes/veresiye')));
+app.use('/api/iadeler', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/iadeler')));
+app.use('/api/etkilesimler', requireLogin, tembelRota(() => require('./routes/etkilesimler')));
+app.use('/api/hatirlatmalar', requireLogin, tembelRota(() => require('./routes/hatirlatmalar')));
+app.use('/api/sayimlar', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/sayimlar')));
+app.use('/api/transferler', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/transferler')));
+app.use('/api/mal-kabul', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/malKabul')));
+app.use('/api/istekler', requireLogin, tembelRota(() => require('./routes/istekler')));
+app.use('/api/emanetler', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/emanetler')));
+app.use('/api/hedefler', requireLogin, tembelRota(() => require('./routes/hedefler')));
+app.use('/api/vardiyalar', requireLogin, tembelRota(() => require('./routes/vardiyalar')));
+app.use('/api/bildirim-merkezi', requireLogin, tembelRota(() => require('./routes/bildirimMerkezi')));
+app.use('/api/siparisler', requireLogin, requireRole('admin', 'eczaci'), tembelRota(() => require('./routes/siparisler')));
+app.use('/api/gorevler', requireLogin, tembelRota(() => require('./routes/gorevler')));
+app.use('/api/nobetler', requireLogin, tembelRota(() => require('./routes/nobetler')));
+app.use('/api/islem-kayitlari', requireLogin, requireRole('admin'), tembelRota(() => require('./routes/islemKayitlari')));
 
-app.use('/api/kalite', requireLogin, kaliteRoutes);
-app.use('/api/ayarlar', requireLogin, ayarlarRoutes);
-app.use('/api/sistem', requireLogin, sistemRoutes);
-app.use('/api/mobil', requireLogin, mobilRoutes);
-app.use('/api/oneriler', requireLogin, onerilerRoutes);
-app.use('/api/asistan', requireLogin, asistanRoutes);
-app.use('/api/veri-tasima', requireLogin, requireRole('admin'), require('./routes/veriTasima'));
-app.use('/api/urun-rehberi', requireLogin, require('./routes/urunRehberi'));
+app.use('/api/kalite', requireLogin, tembelRota(() => require('./routes/kalite')));
+app.use('/api/ayarlar', requireLogin, tembelRota(() => require('./routes/ayarlar')));
+app.use('/api/sistem', requireLogin, tembelRota(() => require('./routes/sistem')));
+app.use('/api/mobil', requireLogin, tembelRota(() => require('./routes/mobil')));
+app.use('/api/oneriler', requireLogin, tembelRota(() => require('./routes/oneriler')));
+app.use('/api/asistan', requireLogin, tembelRota(() => require('./routes/asistan')));
+app.use('/api/veri-tasima', requireLogin, requireRole('admin'), tembelRota(() => require('./routes/veriTasima')));
+app.use('/api/urun-rehberi', requireLogin, tembelRota(() => require('./routes/urunRehberi')));
 app.use('/api/faturalar', requireLogin, requireRole('admin', 'eczaci'), (req, res, next) => {
   // Fatura verileri ve sayfa görselleri oturumlar arasında tarayıcı önbelleğinden sızmamalıdır.
   res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
   res.set('Pragma', 'no-cache');
   res.set('Vary', 'Cookie');
   next();
-}, require('./routes/faturalar'));
+}, tembelRota(() => require('./routes/faturalar')));
 
 // Saglik kontrolu; Eczam Mobil (iOS) yerel agda sunucuyu bunu yoklayarak bulur.
 // Kimlik bilgisi tasimadigi icin her kaynaktan okunabilir (capacitor://localhost dahil).

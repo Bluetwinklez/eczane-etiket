@@ -60,6 +60,8 @@ Push-Location $web
 try {
   & (Join-Path $Cikti 'node\node.exe') -e "require('node:sqlite'); require('express'); require('pdfkit'); require('tesseract.js'); console.log('paketler tamam', process.version)"
   if ($LASTEXITCODE -ne 0) { Dur 'gömülen Node.js paketleri yükleyemedi' }
+  & (Join-Path $Cikti 'node\node.exe') -e "const { manifestYaz } = require('./server/statik'); const m = manifestYaz(); console.log('statik manifest hazir:', m.surum, m.dosyaSayisi)"
+  if ($LASTEXITCODE -ne 0) { Dur 'statik manifest oluşturulamadı' }
 } finally { Pop-Location }
 
 # 3) Başlatma betikleri ve simge

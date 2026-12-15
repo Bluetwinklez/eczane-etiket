@@ -704,6 +704,7 @@ Her paket bir PR'dır. Bağımlılık alanı deney altyapısının veya önceki 
 - Riskler: İade işaretleri, aynı tarihli son maliyet ve kuruş farkı.
 
 ### PAKET 06: Açılış manifesti ve stok eşitleme
+- Durum: Tamamlandı. `web/server/statik.js` görece dosya yollarından deterministik `statik-manifest.json` üretir ve açılışta paket sürümü + dosya boyutu denetimiyle okur; yarım güncelleme veya eksik manifestte canlı hesaplamaya düşer. `kurulum/sihirbaz/paket-hazirla.ps1` kurulum paketlemesinde manifesti üretir. `web/server/partiler.js` uyumluluk eşitlemesini `SAVEPOINT` içinde toplu sorgu ve tek hazırlanmış eklemeyle çalıştırır, FEFO düşümünü korur ve etkilenen parti satırlarını `parti_esitleme_son` ayarına kaydeder. `web/server/app.js` rota modüllerini ilk istekte tembel yükler; sağlık öncesi parti eşitleme ve statik sürüm hazırlığı korunur. Bu makinede yapılan 20'şer tekrarlı ölçümlerde (ortanca / p95): boş DB açılışı 2.434,6 / 3.331,1 ms → 1.274,9 / 1.407,9 ms (hedef ≤1.500 ms), büyük DB açılışı 3.588,9 / 4.580,8 ms → 1.360,6 / 1.463,7 ms (hedef ≤2.500 ms), manifestli statik açılış 81,5 / 118,1 ms → 6,3 / 11,9 ms (hedef ≤75 ms), 4.032 fark bulunan büyük DB parti eşitleme 1.021,6 / 1.144,3 ms → 65,6 / 72,6 ms (hedef ≤100 ms) oldu.
 - Bağımlı: 01
 - Dosyalar: `web/server/statik.js`, `web/server/app.js`, `web/server/partiler.js`, `kurulum/sihirbaz/paket-hazirla.ps1`, `web/tests/hiz-acilis.test.js`
 - Yapılacak: 1. Statik özeti paket üretiminde hesapla. 2. Etkilenen parti satırını kaydet. 3. Uyumluluk eşitlemesini fark bulunan ürün/şubede test et.
