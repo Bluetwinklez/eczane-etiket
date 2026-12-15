@@ -19,8 +19,8 @@ function parolaliPdfUret() {
   });
 }
 
-async function ornekFaturaGorseli(page) {
-  return page.evaluate(() => {
+async function ornekFaturaGorseli(page, etiket = '') {
+  return page.evaluate((ek) => {
     const c = document.createElement('canvas');
     c.width = 600;
     c.height = 840;
@@ -29,10 +29,10 @@ async function ornekFaturaGorseli(page) {
     g.fillRect(0, 0, 600, 840);
     g.fillStyle = '#111111';
     g.font = '24px sans-serif';
-    g.fillText('ANADOLU ECZA DEPOSU', 40, 80);
+    g.fillText('ANADOLU ECZA DEPOSU' + (ek ? ` ${ek}` : ''), 40, 80);
     g.fillText('1 PAROL 500 MG 8699546090115 10 KUTU 14,10 %10 14,10 141,00', 40, 160);
     return [c.toDataURL('image/jpeg', 0.85)];
-  });
+  }, etiket);
 }
 
 test('gerçek yerel OCR tarayıcıda sentetik faturanın numarasını okur', async ({ page, eczam }) => {
@@ -216,10 +216,11 @@ test('gecikmeli yerel OCR sırasında başka faturaya geçilince eski iş yeni f
 
   try {
     await girisYap(page.request, eczam);
-    const sayfalar = await ornekFaturaGorseli(page);
+    const sayfalarA = await ornekFaturaGorseli(page, 'A');
+    const sayfalarB = await ornekFaturaGorseli(page, 'B');
 
-    const ekleA = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
-    const ekleB = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+    const ekleA = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar: sayfalarA } });
+    const ekleB = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar: sayfalarB } });
     expect(ekleA.status()).toBe(201);
     expect(ekleB.status()).toBe(201);
     const faturaA = await ekleA.json();
@@ -279,10 +280,11 @@ test('gecikmeli yerel OCR sırasında başka bölüme geçilince eski iş yeni e
 
   try {
     await girisYap(page.request, eczam);
-    const sayfalar = await ornekFaturaGorseli(page);
+    const sayfalarA = await ornekFaturaGorseli(page, 'A');
+    const sayfalarB = await ornekFaturaGorseli(page, 'B');
 
-    const ekleA = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
-    const ekleB = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+    const ekleA = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar: sayfalarA } });
+    const ekleB = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar: sayfalarB } });
     expect(ekleA.status()).toBe(201);
     expect(ekleB.status()).toBe(201);
     const faturaA = await ekleA.json();
