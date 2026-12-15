@@ -1385,6 +1385,10 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Riskler: Kayıt tarihi ile belge tarihi, eski iade temsilinin doğru okunması, dönem kilidi.
 
 ### PAKET 04: Ödeme tahsisi ve vade
+- **Uygulandı.** Tedarikçi cari hesabında bir ödeme birden çok açık TL belgesine dağıtılabiliyor. Bir belge birden çok ödemeyle kapanabiliyor. Açık borç, dağıtılmamış ödeme avansı ve belge alacağı ayrı gösteriliyor. Yönetici ödemeyi ters hareketle geri alabiliyor. Özgün hareket ve tahsisler, kaydeden kullanıcı ve tarihle birlikte geçmişte kalıyor.
+- Tahsis satırları, ödeme ve istek anahtarı tek işlemde yazılıyor. Aynı şube ve tedarikçide aynı anahtar ve içerik önceki ödemeyi döndürüyor. Tahsisler, mevcut JSON yedeğiyle taşınabilmeleri için ödeme hareketinde saklanıyor ve ayrı SQL görünümünden okunuyor. Ayrı bir fiziksel tablo, bu paketin dosya kapsamı dışındaki yedek listesine ekleme gerektiriyor.
+- **Eski kayıtların sırası.** Önce açık tahsisler işlenir. Tahsis alanı gönderilmeden kaydedilmiş eski ödemeler ve borç azaltan belge hareketleri, aynı şube, tedarikçi ve para birimindeki kalan borcu en erken vadeden başlayarak kapatır. Vadesiz kayıtta belge günü, o da yoksa yerel kayıt günü kullanılır. Eşit vadede küçük hareket kimliği önce gelir. İadeler cari mahsupta yer alır ve gerçek ödeme toplamına eklenmez.
+- Tedarikçiler ekranı bugün, yarın, gecikmiş ve bugünden son sınır günü dahil 7/15/30 günlük vadeleri liste ve takvimde gösteriyor. Vade uyarıları aynı kalan borcu kullanıyor. Yeni ödeme kaydı ve elle tahsis TL ile sınırlı. Faturalar ekranına ayrı sekme eklenmesi ve bildirim tercihlerinin genişletilmesi bu paketin dosya kapsamı dışında kaldı.
 - Bölümler: 3, 15, 18, 29, 40
 - Bağımlı: 03
 - Dosyalar: web/server/db.js, web/server/odemeTahsis.js, web/server/routes/tedarikciler.js, web/public/js/views/tedarikciler.js, web/tests/fatura-odeme-tahsis.test.js
