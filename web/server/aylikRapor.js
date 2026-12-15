@@ -2,6 +2,7 @@ const { db, ayarOku, ayarYaz } = require('./db');
 const { yerelSimdi, sqlYerelGun } = require('./zaman');
 const { gonder } = require('./gunSonuOzeti');
 const { pdfAkisi } = require('./export');
+const { cariRaporSatirlari } = require('./cariDonem');
 
 const ANAHTAR = 'aylik_yonetici_raporu:';
 const VARSAYILAN = { aktif: false, adres: '', saat: '08:00' };
@@ -72,7 +73,19 @@ function pdfRapor(rapor) {
     ekle('Finans', `KDV dahil kesinleşmiş net alış (${grup.para_birimi})`, tutar);
   }
   if (alis.kontrol_bekliyor) ekle('Finans', 'Dönem alış hesabı', 'Kontrol bekliyor');
-  ekle('Finans', 'Tedarikçiye yapılan ödemeler', tl(rapor.ozet.tedarikci_odemeleri));
+  const cari = rapor.ozet.cari_donem;
+  const paraYaz = (tutar, kod) => tutar.toLocaleString('tr-TR', {
+    style: 'currency', currency: kod, currencyDisplay: 'code'
+  });
+  for (const s of cariRaporSatirlari(cari)) {
+    ekle('Tedarikçi carisi', s.kalem, paraYaz(s.tutar, s.para_birimi));
+  }
+  for (const s of cari.tedarikciler) {
+    const yaz = (tutar) => paraYaz(tutar, s.para_birimi);
+    ekle('Tedarikçiler', s.firma_adi,
+      `Açılış ${yaz(s.acilis_bakiyesi)} · Kapanış ${yaz(s.kapanis_bakiyesi)} · Avans ${yaz(s.kapanis_avansi)} · Alacak ${yaz(s.kapanis_alacagi)}`);
+  }
+  if (cari.kontrol_bekliyor) ekle('Tedarikçi carisi', 'Cari dönem hesabı', 'Kontrol bekliyor');
   ekle('Depolar', 'Karşılaştırılan alımlarda olası tasarruf', tl(rapor.olasi_tasarruf));
   ekle('SKT', 'İmha edilen ürün adedi', rapor.skt.adet);
   ekle('SKT', 'SKT nedeniyle kayıtlı imha maliyeti', tl(rapor.skt.kayip));
