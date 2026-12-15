@@ -6,6 +6,7 @@ const { requireRole } = require('../auth');
 const { sendCsv, sendPdf } = require('../export');
 const { sqlSaatFarki, yerelSimdi, sqlYerelGun } = require('../zaman');
 const { cariBakiye, acikFaturalar } = require('./tedarikciler');
+const { alisDonemi } = require('../alisDonem');
 
 const router = express.Router();
 const TARIH = require('../zaman').GUN_DENETIMI;
@@ -144,6 +145,7 @@ function ozetHesapla(subeId, bas, bit) {
     net_kar: netKar,
     net_marj: netHasilat > 0 ? y2((netKar / netHasilat) * 100) : 0,
     ...a,
+    kesinlesmis_alis: alisDonemi(subeId, { bas, bit }),
     ...borcDurumu(subeId)
   };
 }
