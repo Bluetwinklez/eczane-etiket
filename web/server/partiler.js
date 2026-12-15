@@ -79,24 +79,31 @@ function partiMiktariniKontrolEt(partiId, ilacId, subeId) {
 // once olusmus stok (veya parti icermeyen bir yedekten geri yukleme) icin
 // ilacin varsayilan SKT'si ile bir "acilis" partisi olusturulur.
 function partileriEsitle() {
-  const farklar = db
-    .prepare(
-      `SELECT s.ilac_id, s.sube_id, s.stok, COALESCE(SUM(p.miktar), 0) AS parti_toplam
+  // Yedek geri yükleme kendi işleminin içinden de çağırır. Açılışta tüm farklar
+  // birlikte kaydedilir, herhangi bir satır hata verirse önceki düzeltmeler geri alınır.
+  db.exec('SAVEPOINT parti_esitleme');
+  try {
+    const farklar = db.prepare(
+      `SELECT s.ilac_id, s.sube_id, s.stok - COALESCE(SUM(p.miktar), 0) AS fark
        FROM ilac_stok s
        LEFT JOIN ilac_partileri p ON p.ilac_id = s.ilac_id AND p.sube_id = s.sube_id
        GROUP BY s.ilac_id, s.sube_id
-       HAVING s.stok != parti_toplam`
-    )
-    .all();
-
-  for (const f of farklar) {
-    if (f.stok > f.parti_toplam) {
-      partiGiris(f.ilac_id, f.sube_id, f.stok - f.parti_toplam, { kaynak: 'acilis' });
-    } else {
-      partiCikis(f.ilac_id, f.sube_id, f.parti_toplam - f.stok);
+       HAVING fark != 0`
+    ).all();
+    const acilisPartisiEkle = db.prepare(
+      `INSERT INTO ilac_partileri (ilac_id, sube_id, skt, giris_miktari, miktar, kaynak)
+       VALUES (?, ?, (SELECT skt FROM ilaclar WHERE id = ?), ?, ?, 'acilis')`
+    );
+    for (const { ilac_id, sube_id, fark } of farklar) {
+      if (fark > 0) acilisPartisiEkle.run(ilac_id, sube_id, ilac_id, fark, fark);
+      else partiCikis(ilac_id, sube_id, -fark);
     }
+    db.exec('RELEASE parti_esitleme');
+    return farklar.length;
+  } catch (hata) {
+    db.exec('ROLLBACK TO parti_esitleme; RELEASE parti_esitleme');
+    throw hata;
   }
-  return farklar.length;
 }
 
 module.exports = { partiGiris, partiCikis, partiyeGeriEkle, partiMiktariniKontrolEt, partileriEsitle, FEFO_SIRASI };
