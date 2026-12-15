@@ -139,6 +139,20 @@ test('yumuşak iptal gerekçe, revizyon ve olay kaydıyla çalışır ve yedekte
   assert.equal((await eczaci.get('/api/faturalar?q=GEC-2026-002')).data.length, 0);
   assert.equal((await eczaci.get('/api/faturalar?durum=iptal&q=GEC-2026-002')).data.length, 1);
 
+  // İptal edilen fatura ekstre karşılaştırmasında etkin belge sayılmaz ve aynı numarayla yeniden elle açılabilir
+  const ekstre = await eczaci.post('/api/faturalar/ekstre-karsilastir', {
+    tedarikci: 'Deneme Depo B',
+    icerik: 'Fatura No;Tarih;Tutar\nGEC-2026-002;2026-12-06;220,00\n'
+  });
+  assert.equal(ekstre.status, 200);
+  assert.equal(ekstre.data.sadece_ekstrede.length, 1);
+  assert.equal(ekstre.data.eslesen.length, 0);
+  const yeniden = await eczaci.post('/api/faturalar/elle', {
+    tedarikci_ad: 'Deneme Depo B', fatura_no: 'GEC-2026-002', tarih: '2026-12-06', toplam: 220
+  });
+  assert.equal(yeniden.status, 201);
+  assert.equal((await eczaci.del(`/api/faturalar/${yeniden.data.id}`)).status, 204);
+
   // Yedekleme ve geri yüklemede revizyon ve geçmiş korunur
   const { tablolar, ayarlar } = JSON.parse(JSON.stringify(yedekVerisi()));
   geriYukle(tablolar, ayarlar);

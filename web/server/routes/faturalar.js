@@ -359,7 +359,7 @@ async function okut(app, id) {
     db.exec('BEGIN IMMEDIATE');
     try {
       const guncel = faturaGetir(id, f.sube_id);
-      if (!guncel || guncel.durum !== 'okunuyor') {
+      if (!guncel || guncel.durum !== 'okunuyor' || guncel.iptal_tarihi || bagliMaliHareket(guncel).aktifBagli) {
         db.exec('ROLLBACK');
         return;
       }
@@ -478,7 +478,7 @@ router.post('/elle', faturaYetki('yukle'), (req, res) => {
   if (b.tarih != null && !(typeof b.tarih === 'string' && GUN_RE.test(b.tarih) && tarihCoz(b.tarih) === b.tarih)) return res.status(400).json({ error: 'Tarih geçersiz' });
   if (b.toplam != null && !(typeof b.toplam === 'number' && Number.isFinite(b.toplam) && b.toplam > 0 && b.toplam < 1e9)) return res.status(400).json({ error: 'Toplam geçersiz' });
   if (b.belge_tipi != null && !BELGE_TIPLERI.includes(b.belge_tipi)) return res.status(400).json({ error: 'Belge tipi geçersiz' });
-  if (no && ted && db.prepare("SELECT 1 FROM faturalar WHERE sube_id = ? AND fatura_no = ? AND COALESCE(tedarikci_ad, '') = ?").get(req.user.sube_id, no, ted)) {
+  if (no && ted && db.prepare("SELECT 1 FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL AND fatura_no = ? AND COALESCE(tedarikci_ad, '') = ?").get(req.user.sube_id, no, ted)) {
     return res.status(409).json({ error: 'Bu tedarikçinin bu numaralı faturası zaten var', kod: 'mukerrer' });
   }
   const id = Number(
@@ -1078,7 +1078,7 @@ router.post('/ekstre-karsilastir', faturaYetki('goruntule'), (req, res) => {
   const ad = tedarikci.trim();
   const faturalar = db.prepare(
     `SELECT id, fatura_no, tarih, toplam, belge_tipi FROM faturalar
-     WHERE sube_id = ? AND COALESCE(NULLIF(tedarikci_ad, ''), '—') = ? AND durum NOT IN ('hata', 'okunuyor')
+     WHERE sube_id = ? AND iptal_tarihi IS NULL AND COALESCE(NULLIF(tedarikci_ad, ''), '—') = ? AND durum NOT IN ('hata', 'okunuyor')
        AND COALESCE(tarih, date(olusturma)) BETWEEN ? AND ? ORDER BY COALESCE(tarih, date(olusturma)), id`
   ).all(req.user.sube_id, ad, bas, bit);
   res.json({ tedarikci: ad, donem: { bas: tarihler[0], bit: tarihler[tarihler.length - 1] }, atlanan: r.atlanan, satir: r.satirlar.length, ...karsilastir(r.satirlar, faturalar) });
@@ -1398,6 +1398,15 @@ router.put('/:id/kalem/:sira/ilac', faturaYetki('duzenle'), (req, res) => {
       db.exec('ROLLBACK');
       return res.status(404).json({ error: 'Fatura bulunamadı' });
     }
+    if (taze.iptal_tarihi) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: 'İptal edilmiş fatura düzenlenemez.', kod: 'fatura_iptal' });
+    }
+    const tazeBag = bagliMaliHareket(taze);
+    if (tazeBag.aktifBagli) {
+      db.exec('ROLLBACK');
+      return bagliHareketHatasi(res, tazeBag, 'artık düzenlenemez');
+    }
     const beklenenRev = rev.revizyon ?? taze.revizyon;
     if (beklenenRev !== taze.revizyon) {
       db.exec('ROLLBACK');
@@ -1490,6 +1499,15 @@ router.post('/:id/yeniden-oku', faturaYetki('duzenle'), (req, res) => {
     if (taze.durum === 'okunuyor') {
       db.exec('ROLLBACK');
       return res.status(409).json({ error: 'Fatura şu anda okunuyor; bitmesini bekleyin.' });
+    }
+    if (taze.iptal_tarihi) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: 'İptal edilmiş fatura yeniden okunamaz.', kod: 'fatura_iptal' });
+    }
+    const tazeBag = bagliMaliHareket(taze);
+    if (tazeBag.aktifBagli) {
+      db.exec('ROLLBACK');
+      return bagliHareketHatasi(res, tazeBag, 'yeniden okunamaz');
     }
     const beklenenRev = rev.revizyon ?? taze.revizyon;
     if (beklenenRev !== taze.revizyon) {
@@ -1633,7 +1651,7 @@ router.post('/:id/ters-islem', faturaYetki('borc_duzelt'), (req, res) => {
       db.exec('ROLLBACK');
       return revizyonCakismasiYaniti(res, art.guncelRevizyon);
     }
-    const tersTutar = -Math.abs(Math.round(Number(hareket.tutar) * 100) / 100);
+    const tersTutar = -Math.round(Number(hareket.tutar) * 100) / 100;
     const belgeTarihi = yerelGun();
     tersHareketId = Number(db.prepare(
       `INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, vade_tarihi, aciklama, kullanici_id, belge_anahtari)
@@ -1654,7 +1672,7 @@ router.post('/:id/ters-islem', faturaYetki('borc_duzelt'), (req, res) => {
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');
-    if (/UNIQUE constraint failed.*fatura_gecmisi/i.test(String(err.message))) {
+    if (err.kod === 'ters_islem_zaten_uygulandi' || /UNIQUE constraint failed.*(fatura_gecmisi|ters_islem|belge_anahtari)/i.test(String(err.message))) {
       return res.status(409).json({ error: 'Bu fatura için ters işlem daha önce uygulandı; ikinci kez uygulanamaz.', kod: 'ters_islem_zaten_uygulandi' });
     }
     throw err;
