@@ -68,7 +68,6 @@ function siradakiniBaslat() {
       }
       siradakiniBaslat();
     });
-    isci.unref();
   }
 }
 

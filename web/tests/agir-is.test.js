@@ -87,12 +87,17 @@ function dosyaBaglantisi(t) {
   return baglanti;
 }
 
+function isciIzle(t) {
+  const iz = t.mock.method(Worker.prototype, 'once');
+  return () => Array.from(new Set(iz.mock.calls.map(({ this: isci }) => isci)));
+}
+
 test('ağır okumalar sürerken oturum yoklaması 500 ms içinde yanıtlanır', async (t) => {
   const { cerez } = await sunucu(t, baseDb);
   const baglanti = dosyaBaglantisi(t);
   const buyuk = process.env.ECZAM_AGIR_IS_OLCUM === '1';
   denemeVerisi(baglanti, ...(buyuk ? [20000, 60000, 4000, 10, 16000] : [2400, 7200, 450, 8, 1000]));
-  const isciler = t.mock.method(Worker.prototype, 'unref');
+  const isciler = isciIzle(t);
   let baslangic;
   const { getir } = await sunucu(t, baglanti, { cerez, istekBasladi: (url) => {
     if (adresler.includes(url)) baslangic?.();
@@ -118,7 +123,7 @@ test('ağır okumalar sürerken oturum yoklaması 500 ms içinde yanıtlanır', 
     const izle = async () => {
       let hedef = await basladi;
       do {
-        const isci = isciler.mock.calls[olcumler.length]?.this;
+        const isci = isciler()[olcumler.length];
         isciCalisirkenYoklandi ||= Boolean(isci && isci.threadId !== -1);
         const yoklama = await getir('/api/auth/me');
         assert.equal(yoklama.status, 200);
@@ -138,7 +143,7 @@ test('ağır okumalar sürerken oturum yoklaması 500 ms içinde yanıtlanır', 
     assert.ok(enUzun < 500, `${adres}: ${enUzun.toFixed(1)} ms`);
     assert.ok(isciCalisirkenYoklandi, `${adres} için işçi çalışırken yoklama yapılmadı`);
   }
-  assert.equal(isciler.mock.callCount(), adresler.length);
+  assert.equal(isciler().length, adresler.length);
 });
 
 test('dosya işçisinin yanıtları işçisiz bellek yoluyla aynı, şifreli yedek açılabilir', async (t) => {
@@ -146,7 +151,7 @@ test('dosya işçisinin yanıtları işçisiz bellek yoluyla aynı, şifreli yed
   denemeVerisi(baseDb, 12, 36, 5, 3, 40);
   const baglanti = dosyaBaglantisi(t);
   const dosya = await sunucu(t, baglanti, { cerez: bellek.cerez });
-  const isciler = t.mock.method(Worker.prototype, 'unref');
+  const isciler = isciIzle(t);
   const akislar = t.mock.method(app.response, 'sendFile');
   const yedek = '/api/yedekleme/export';
   const alma = async (getir, adres) => {
@@ -159,9 +164,9 @@ test('dosya işçisinin yanıtları işçisiz bellek yoluyla aynı, şifreli yed
   for (const [i, adres] of adresler.entries()) {
     const sorgu = adres.startsWith('/api/faturalar') ? '?q=DENEME&yon=artan' : '';
     const ana = await alma(bellek.getir, adres + sorgu);
-    assert.equal(isciler.mock.callCount(), i);
+    assert.equal(isciler().length, i);
     const isci = await alma(dosya.getir, adres + sorgu);
-    assert.equal(isciler.mock.callCount(), i + 1);
+    assert.equal(isciler().length, i + 1);
     assert.equal(isci.headers.get('content-type'), ana.headers.get('content-type'));
     if (adres === yedek) {
       assert.equal(isci.headers.get('cache-control'), 'no-store');
@@ -195,14 +200,13 @@ test('en fazla iki işçi çalışır, beş dakikada sonlandırılır ve boşala
   const { calistir } = require('../server/agirIs');
   const { yerelGun } = require('../server/zaman');
   const baglanti = dosyaBaglantisi(t);
-  // İşçiler bu testte kendileri tamamlanana kadar test sürecini açık tutar.
-  const baslatilan = t.mock.method(Worker.prototype, 'unref', function () { return this; });
+  const baslatilan = isciIzle(t);
   const sonlandirilan = t.mock.method(Worker.prototype, 'terminate');
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const baslat = () => dbContext.run(baglanti, () => calistir('stokAnalizi', { subeId: 1, gun: 30, bugun: yerelGun() }));
   const ilkIsler = Promise.allSettled([baslat(), baslat()]);
   const ucuncu = baslat();
-  assert.equal(baslatilan.mock.callCount(), 2);
+  assert.equal(baslatilan().length, 2);
   t.mock.timers.tick(299_999);
   assert.equal(sonlandirilan.mock.callCount(), 0);
   t.mock.timers.tick(1);
@@ -211,6 +215,6 @@ test('en fazla iki işçi çalışır, beş dakikada sonlandırılır ve boşala
     assert.equal(sonuc.status, 'rejected');
     assert.equal(sonuc.reason.code, 'AGIR_IS_ZAMAN_ASIMI');
   }
-  assert.equal(baslatilan.mock.callCount(), 3);
+  assert.equal(baslatilan().length, 3);
   assert.deepEqual(JSON.parse(await ucuncu).donemler, [30, 60, 90, 180, 365]);
 });
