@@ -655,6 +655,34 @@ sutunEkleGerekirse('faturalar', 'vade_tarihi', 'TEXT');
 sutunEkleGerekirse('faturalar', 'belge_tipi', "TEXT NOT NULL DEFAULT 'alis'");
 // Fiyat farki faturasinin tedarikci cari hesabina islendigi hareket (iki kez islenmesin)
 sutunEkleGerekirse('faturalar', 'tedarikci_hareket_id', 'INTEGER REFERENCES tedarikci_hareketleri(id) ON DELETE SET NULL');
+// Ekleyici belge revizyonu, yumusak iptal, ters islem ve degisiklik gecmisi sutunlari
+sutunEkleGerekirse('faturalar', 'revizyon', 'INTEGER NOT NULL DEFAULT 1');
+sutunEkleGerekirse('faturalar', 'iptal_tarihi', 'TEXT');
+sutunEkleGerekirse('faturalar', 'iptal_nedeni', 'TEXT');
+sutunEkleGerekirse('faturalar', 'iptal_kullanici_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
+sutunEkleGerekirse('faturalar', 'ters_islem_hareket_id', 'INTEGER REFERENCES tedarikci_hareketleri(id) ON DELETE SET NULL');
+sutunEkleGerekirse('faturalar', 'degisiklik_gecmisi', "TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(degisiklik_gecmisi) AND json_type(degisiklik_gecmisi) = 'array')");
+// Fatura degisiklik gecmisi gorunumu: mevcut yedek faturalar tablosuyla tasinir, olaylar ekleyici olarak saklanir.
+db.exec(`
+  CREATE UNIQUE INDEX IF NOT EXISTS uq_faturalar_ters_islem ON faturalar (ters_islem_hareket_id)
+    WHERE ters_islem_hareket_id IS NOT NULL;
+  CREATE VIEW IF NOT EXISTS fatura_gecmisi AS
+    SELECT
+      f.id AS fatura_id,
+      f.sube_id,
+      CAST(json_extract(o.value, '$.id') AS INTEGER) AS id,
+      CAST(json_extract(o.value, '$.revizyon') AS INTEGER) AS revizyon,
+      json_extract(o.value, '$.islem_turu') AS islem_turu,
+      CAST(json_extract(o.value, '$.kullanici_id') AS INTEGER) AS kullanici_id,
+      json_extract(o.value, '$.kullanici_adi') AS kullanici_adi,
+      json_extract(o.value, '$.fatura_no') AS fatura_no,
+      json_extract(o.value, '$.gerekce') AS gerekce,
+      json_extract(o.value, '$.onceki') AS onceki_deger,
+      json_extract(o.value, '$.sonraki') AS yeni_deger,
+      json_extract(o.value, '$.ters_islem_anahtari') AS ters_islem_anahtari,
+      json_extract(o.value, '$.olusturma') AS olusturma
+    FROM faturalar f JOIN json_each(f.degisiklik_gecmisi) o;
+`);
 // Satirin kataloga nasil baglandigi: 'barkod', 'elle' ya da 'hafiza' (ayni tedarikcinin onceki faturasinda elle baglanan ad)
 sutunEkleGerekirse('fatura_kalemleri', 'ilac_kaynak', 'TEXT');
 sutunEkleGerekirse('fatura_kalemleri', 'parti_no', 'TEXT');
