@@ -1,22 +1,47 @@
 const path = require('path');
 const PDFDocument = require('pdfkit');
 
+const VARSAYILAN_CSV_PARCA_SATIRI = 500;
+
+function csvHucre(value) {
+  let text = value == null ? '' : String(value).replace(/;/g, ',');
+  // Excel formul enjeksiyonu: =, +, -, @ ile baslayan METIN hucreleri formul olarak calismasin
+  // (sayilar ve negatif tutarlar oldugu gibi kalir)
+  // Bastaki bosluk ve tirnak da atlanir: "=1+1" gibi tirnakli deger de formul sayilmasin
+  if (typeof value === 'string' && /^[\s"']*[=+\-@\t\r]/.test(text) && !/^[+-]?\d+([.,]\d+)?$/.test(text)) text = "'" + text;
+  return /["\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function csvSatir(row, columns) {
+  return columns.map((c) => csvHucre(row[c.alan])).join(';');
+}
+
 function toCsv(rows, columns) {
   const header = columns.map((c) => c.baslik).join(';');
-  const lines = rows.map((row) =>
-    columns
-      .map((c) => {
-        const value = row[c.alan];
-        let text = value == null ? '' : String(value).replace(/;/g, ',');
-        // Excel formul enjeksiyonu: =, +, -, @ ile baslayan METIN hucreleri formul olarak calismasin
-        // (sayilar ve negatif tutarlar oldugu gibi kalir)
-        // Bastaki bosluk ve tirnak da atlanir: "=1+1" gibi tirnakli deger de formul sayilmasin
-        if (typeof value === 'string' && /^[\s"']*[=+\-@\t\r]/.test(text) && !/^[+-]?\d+([.,]\d+)?$/.test(text)) text = "'" + text;
-        return /["\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-      })
-      .join(';')
-  );
+  const lines = rows.map((row) => csvSatir(row, columns));
   return [header, ...lines].join('\n');
+}
+
+// Satirlari bellekte tek dev diziye biriktirmeden parca parca UTF-8 tamponlarina cevirir
+function* csvParcalari(satirlar, columns, { bom = true, parcaSatiri = VARSAYILAN_CSV_PARCA_SATIRI } = {}) {
+  const limit = Math.max(1, Number(parcaSatiri) || VARSAYILAN_CSV_PARCA_SATIRI);
+  let parca = [(bom ? '\uFEFF' : '') + columns.map((c) => c.baslik).join(';')];
+  let ilkParca = true;
+  for (const row of satirlar) {
+    parca.push(csvSatir(row, columns));
+    if (parca.length >= limit) {
+      yield Buffer.from((ilkParca ? '' : '\n') + parca.join('\n'), 'utf8');
+      parca = [];
+      ilkParca = false;
+    }
+  }
+  if (parca.length) {
+    yield Buffer.from((ilkParca ? '' : '\n') + parca.join('\n'), 'utf8');
+  }
+}
+
+function csvTamponu(satirlar, columns, secenekler) {
+  return Buffer.concat([...csvParcalari(satirlar, columns, secenekler)]);
 }
 
 function sendCsv(res, filename, rows, columns) {
@@ -106,4 +131,4 @@ function pdfAkisi(title, rows, columns) {
   return doc;
 }
 
-module.exports = { toCsv, sendCsv, sendPdf, pdfOlustur, pdfAkisi };
+module.exports = { toCsv, csvHucre, csvSatir, csvParcalari, csvTamponu, sendCsv, sendPdf, pdfOlustur, pdfAkisi };

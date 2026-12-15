@@ -4,7 +4,8 @@ const { db, ayarOku } = require('../db');
 const { katalogSayfasi } = require('../katalog');
 const { tutarliSayfa, sayfaBilgisi, aramaMetni } = require('../sayfalama');
 const { sqlTurkceKucuk } = require('../aramaMetni');
-const { sendCsv } = require('../export');
+const { csvTamponu } = require('../export');
+const agirIs = require('../agirIs');
 const { requireRole } = require('../auth');
 const { URUN_TIPLERI, RECETE_TURLERI, URUN_SINIRLARI } = require('../sabitler');
 const { partiGiris, partiCikis, partiMiktariniKontrolEt, FEFO_SIRASI } = require('../partiler');
@@ -75,7 +76,116 @@ function ilacWithStok(subeId) {
     .all();
 }
 
-router.get('/', (req, res) => {
+const CSV_SUTUNLAR = [
+  { alan: 'ad', baslik: 'Ad' },
+  { alan: 'barkod', baslik: 'Barkod' },
+  { alan: 'kategori', baslik: 'Kategori' },
+  { alan: 'uretici', baslik: 'Üretici' },
+  { alan: 'etken_madde', baslik: 'Etken Madde' },
+  { alan: 'receteli', baslik: 'Reçeteli' },
+  { alan: 'raf_konumu', baslik: 'Raf' },
+  { alan: 'stok', baslik: 'Stok' },
+  { alan: 'kritik_stok', baslik: 'Kritik Stok' },
+  { alan: 'alis_fiyati', baslik: 'Alış Fiyatı' },
+  { alan: 'satis_fiyati', baslik: 'Satış Fiyatı' },
+  { alan: 'en_yakin_skt', baslik: 'En Yakın SKT' }
+];
+
+const KATALOG_GECIS_LINK = '</api/ilaclar/ara?limit=100&offset=0>; rel="successor-version"';
+
+function ilacTamListe(baglanti, { subeId = null, urunTipi = '', rol = '' } = {}) {
+  const filtre = urunTipi ? ' WHERE i.urun_tipi = ?' : '';
+  const rows = subeId
+    ? baglanti
+      .prepare(
+        `WITH parti_ozet AS (
+           SELECT ilac_id, MIN(skt) AS en_yakin_skt, COUNT(*) AS aktif_parti_sayisi
+           FROM ilac_partileri
+           WHERE sube_id = ? AND miktar > 0
+           GROUP BY ilac_id
+         )
+         SELECT i.*, COALESCE(s.stok, 0) AS stok,
+                p.en_yakin_skt AS en_yakin_skt,
+                COALESCE(p.aktif_parti_sayisi, 0) AS aktif_parti_sayisi
+         FROM ilaclar i
+         LEFT JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = ?
+         LEFT JOIN parti_ozet p ON p.ilac_id = i.id${filtre}
+         ORDER BY i.ad, i.id`
+      )
+      .all(...(urunTipi ? [subeId, subeId, urunTipi] : [subeId, subeId]))
+    : baglanti
+      .prepare(
+        `WITH stok_ozet AS (
+           SELECT ilac_id, SUM(stok) AS stok
+           FROM ilac_stok
+           GROUP BY ilac_id
+         ),
+         parti_ozet AS (
+           SELECT ilac_id, MIN(skt) AS en_yakin_skt, COUNT(*) AS aktif_parti_sayisi
+           FROM ilac_partileri
+           WHERE miktar > 0
+           GROUP BY ilac_id
+         )
+         SELECT i.*, COALESCE(s.stok, 0) AS stok,
+                p.en_yakin_skt AS en_yakin_skt,
+                COALESCE(p.aktif_parti_sayisi, 0) AS aktif_parti_sayisi
+         FROM ilaclar i
+         LEFT JOIN stok_ozet s ON s.ilac_id = i.id
+         LEFT JOIN parti_ozet p ON p.ilac_id = i.id${filtre}
+         ORDER BY i.ad, i.id`
+      )
+      .all(...(urunTipi ? [urunTipi] : []));
+  for (const row of rows) {
+    delete row.arama_metni;
+    if (rol === 'kasiyer') delete row.alis_fiyati;
+  }
+  return rows;
+}
+
+function ilacCsv(baglanti, { subeId = null } = {}) {
+  const sorgu = subeId
+    ? baglanti.prepare(
+        `WITH parti_skt AS (
+           SELECT ilac_id, MIN(skt) AS en_yakin_skt
+           FROM ilac_partileri
+           WHERE sube_id = ? AND miktar > 0
+           GROUP BY ilac_id
+         )
+         SELECT i.ad, i.barkod, i.kategori, i.uretici, i.etken_madde,
+                CASE WHEN i.receteli != 0 THEN 'Evet' ELSE 'Hayır' END AS receteli,
+                i.raf_konumu, COALESCE(s.stok, 0) AS stok, i.kritik_stok,
+                i.alis_fiyati, i.satis_fiyati, p.en_yakin_skt
+         FROM ilaclar i
+         LEFT JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = ?
+         LEFT JOIN parti_skt p ON p.ilac_id = i.id
+         ORDER BY i.ad, i.id`
+      )
+    : baglanti.prepare(
+        `WITH stok_ozet AS (
+           SELECT ilac_id, SUM(stok) AS stok
+           FROM ilac_stok
+           GROUP BY ilac_id
+         ),
+         parti_skt AS (
+           SELECT ilac_id, MIN(skt) AS en_yakin_skt
+           FROM ilac_partileri
+           WHERE miktar > 0
+           GROUP BY ilac_id
+         )
+         SELECT i.ad, i.barkod, i.kategori, i.uretici, i.etken_madde,
+                CASE WHEN i.receteli != 0 THEN 'Evet' ELSE 'Hayır' END AS receteli,
+                i.raf_konumu, COALESCE(s.stok, 0) AS stok, i.kritik_stok,
+                i.alis_fiyati, i.satis_fiyati, p.en_yakin_skt
+         FROM ilaclar i
+         LEFT JOIN stok_ozet s ON s.ilac_id = i.id
+         LEFT JOIN parti_skt p ON p.ilac_id = i.id
+         ORDER BY i.ad, i.id`
+      );
+  const satirlar = subeId ? sorgu.iterate(subeId, subeId) : sorgu.iterate();
+  return csvTamponu(satirlar, CSV_SUTUNLAR);
+}
+
+router.get('/', async (req, res, next) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   if (req.query.sayfali === '1') return res.json(katalogYaniti(req, subeId));
   if (['q', 'limit', 'offset', 'sirala', 'filtre', 'hizli'].some(alan => req.query[alan] !== undefined)) {
@@ -83,14 +193,36 @@ router.get('/', (req, res) => {
     if (sonuc.toplam !== null) res.set('X-Toplam', String(sonuc.toplam));
     return res.json(sonuc.satirlar);
   }
-  let rows = ilacWithStok(subeId);
-
-  if (req.query.urun_tipi) rows = rows.filter((r) => r.urun_tipi === req.query.urun_tipi);
-  for (const row of rows) {
-    delete row.arama_metni;
-    if (req.user.rol === 'kasiyer') delete row.alis_fiyati;
+  if (req.query.tumu === '1') {
+    const iptal = new AbortController();
+    const baglantiKapandi = () => {
+      if (!res.writableEnded) iptal.abort();
+    };
+    res.once('close', baglantiKapandi);
+    try {
+      const urunTipi = typeof req.query.urun_tipi === 'string' ? req.query.urun_tipi : '';
+      const rows = await agirIs.calistir('ilacTamListe', { subeId, urunTipi, rol: req.user.rol }, { signal: iptal.signal });
+      if (res.writableEnded || iptal.signal.aborted) return;
+      res.set('Deprecation', 'true');
+      res.set('Link', KATALOG_GECIS_LINK);
+      res.set('X-Katalog-Gecis', 'tumu=1');
+      res.set('X-Toplam', String(rows.length));
+      return res.json(rows);
+    } catch (err) {
+      if (iptal.signal.aborted || err.code === 'ABORT_ERR') return;
+      return next(err);
+    } finally {
+      res.off('close', baglantiKapandi);
+    }
   }
-  res.json(rows);
+  const sonuc = katalogSayfasi(subeId, { ...req.query, limit: 100, offset: 0 }, req.user.rol, true);
+  res.set('Deprecation', 'true');
+  res.set('Link', KATALOG_GECIS_LINK);
+  res.set('X-Katalog-Gecis', 'sayfali-varsayilan');
+  res.set('X-Sayfa-Limiti', '100');
+  res.set('X-Toplam', String(sonuc.toplam));
+  if (sonuc.toplam > sonuc.satirlar.length) res.set('X-Tam-Liste-Kesildi', '1');
+  res.json(sonuc.satirlar);
 });
 
 function katalogKimligi(subeId) {
@@ -186,22 +318,24 @@ function ekAlanlariKaydet(id, govde) {
 // Urun listesini (sube stoku ile) Excel uyumlu CSV olarak indirir
 router.get('/degisenler', require('../mobilKatalog'));
 
-router.get('/disa-aktar', requireRole('admin', 'eczaci'), (req, res) => {
-  const rows = ilacWithStok(req.user.sube_id).map((r) => ({ ...r, receteli: r.receteli ? 'Evet' : 'Hayır' }));
-  sendCsv(res, 'ilaclar.csv', rows, [
-    { alan: 'ad', baslik: 'Ad' },
-    { alan: 'barkod', baslik: 'Barkod' },
-    { alan: 'kategori', baslik: 'Kategori' },
-    { alan: 'uretici', baslik: 'Üretici' },
-    { alan: 'etken_madde', baslik: 'Etken Madde' },
-    { alan: 'receteli', baslik: 'Reçeteli' },
-    { alan: 'raf_konumu', baslik: 'Raf' },
-    { alan: 'stok', baslik: 'Stok' },
-    { alan: 'kritik_stok', baslik: 'Kritik Stok' },
-    { alan: 'alis_fiyati', baslik: 'Alış Fiyatı' },
-    { alan: 'satis_fiyati', baslik: 'Satış Fiyatı' },
-    { alan: 'en_yakin_skt', baslik: 'En Yakın SKT' }
-  ]);
+router.get('/disa-aktar', requireRole('admin', 'eczaci'), async (req, res, next) => {
+  const iptal = new AbortController();
+  const baglantiKapandi = () => {
+    if (!res.writableEnded) iptal.abort();
+  };
+  res.once('close', baglantiKapandi);
+  try {
+    const govde = await agirIs.calistir('ilacCsv', { subeId: req.user.sube_id }, { signal: iptal.signal });
+    if (res.writableEnded || iptal.signal.aborted) return;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="ilaclar.csv"');
+    res.send(govde);
+  } catch (err) {
+    if (iptal.signal.aborted || err.code === 'ABORT_ERR') return;
+    next(err);
+  } finally {
+    res.off('close', baglantiKapandi);
+  }
 });
 
 // Ayni etken madde(ler)e sahip, bu subede stogu olan diger urunler
@@ -873,3 +1007,4 @@ module.exports = router;
 module.exports.katalogOzeti = katalogOzeti;
 module.exports.sktUyarilari = sktUyarilari;
 module.exports.ilacGuncelle = ilacGuncelle;
+module.exports.agirIsler = { csv: ilacCsv, tamListe: ilacTamListe };
