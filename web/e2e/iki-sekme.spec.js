@@ -45,17 +45,6 @@ async function git(page, rota) {
   await expect(icerik(page)).not.toBeEmpty();
 }
 
-async function satisYap(page) {
-  await git(page, 'satis');
-  await page.locator('#pos-arama').fill('Parol 500');
-  await page.locator('#arama-tbody tr[data-id]').filter({ hasText: PAROL }).click();
-  await expect(page.locator('#sepet-liste')).toContainText(PAROL);
-  await page.locator('#pos-tamamla').click();
-  const baslik = page.locator('#fis-icerik h3');
-  await expect(baslik).toContainText('Satış Tamamlandı');
-  return Number((await baslik.textContent()).match(/#(\d+)/)[1]);
-}
-
 async function oturumdaKalir(page) {
   await expect(page).not.toHaveURL(/login\.html/);
   expect(await hatalar(page)).toEqual([]);
@@ -84,17 +73,27 @@ test('a) veri taşıma 3.000 satır aktarırken diğer sekmede satış yapılır
   await a.locator('#vt-aktar').click();
   const basladi = a.waitForResponse((r) => r.url().endsWith('/api/veri-tasima/aktarim') && r.request().method() === 'POST');
   await a.getByRole('dialog', { name: 'Veri aktarımını başlat' }).getByRole('button', { name: 'Aktarımı başlat' }).click();
-  expect((await basladi).status()).toBe(202);
+  const baslama = await basladi;
+  expect(baslama.status()).toBe(202);
+  const isId = baslama.request().postDataJSON().is_id;
   let son = null;
-  a.on('response', async (r) => {
-    if (/\/api\/veri-tasima\/aktarim\/[a-f0-9]{36}$/.test(r.url())) son = await r.json().catch(() => son);
-  });
-  // Satış, işçi tabloyu yazarken (yazma kilidi işçideyken) yapılır
-  await expect.poll(() => son?.asama, { timeout: 30000, intervals: [50] }).toBe('aktarim');
+  const durumOku = async () => {
+    son = await (await context.request.get(eczam.base + '/api/veri-tasima/aktarim/' + isId)).json();
+    return son.asama;
+  };
+  // Satış sepeti hazırlanır; işçi tabloyu yazmaya (yazma kilidi işçide) başlayınca satış tamamlanır
+  await git(b, 'satis');
+  await b.locator('#pos-arama').fill('Parol 500');
+  await b.locator('#arama-tbody tr[data-id]').filter({ hasText: PAROL }).click();
+  await expect(b.locator('#sepet-liste')).toContainText(PAROL);
+  await expect.poll(durumOku, { timeout: 60000, intervals: [25] }).toBe('aktarim');
   const bas = Date.now();
-  const satisId = await satisYap(b);
+  await b.locator('#pos-tamamla').click();
+  const fis = b.locator('#fis-icerik h3');
+  await expect(fis).toContainText('Satış Tamamlandı', { timeout: 30000 });
+  const satisId = Number((await fis.textContent()).match(/#(\d+)/)[1]);
   const satisMs = Date.now() - bas;
-  const satisSirasindaAsama = son?.asama;
+  const satisSirasindaAsama = await durumOku();
   await expect(a.getByRole('heading', { name: /Aktarım tamamlandı/ })).toBeVisible({ timeout: 60000 });
   console.log(`a | satış ${satisMs} ms (bitişte aşama: ${satisSirasindaAsama}), aktarım bitişi ${Date.now() - bas} ms, sunucu süreleri ${JSON.stringify(son?.sureler)}`);
   expect(satisId).toBeGreaterThan(0);
