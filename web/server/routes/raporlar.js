@@ -984,6 +984,24 @@ router.get('/stok-yaslandirma', (req, res) => {
   ]);
 });
 
+// Gölge satış özeti (server/satisOzeti.js): ham defterle tutarlılık denetimi ve yeniden kurma. Yalnızca yönetici.
+// Denetim tüm defteri bir kez toplar; dosya veritabanında ayrı iş parçacığında çalışır.
+router.get('/satis-ozeti', async (req, res) => {
+  if (req.user.rol !== 'admin') return res.status(403).json({ error: 'Bu işlem için yönetici yetkisi gerekli' });
+  const satisOzeti = require('../satisOzeti');
+  res.json({ bayrak: satisOzeti.bayrakAcik(), ...(await satisOzeti.denetleArkaPlanda(db)) });
+});
+
+// Tetikleyiciler ve tablolar hemen yeniden kurulur, geçmiş arka planda parça parça doldurulur.
+// Doldurma bitene kadar raporlar ham defterden hesaplanır.
+router.post('/satis-ozeti/yeniden-kur', (req, res) => {
+  if (req.user.rol !== 'admin') return res.status(403).json({ error: 'Bu işlem için yönetici yetkisi gerekli' });
+  const satisOzeti = require('../satisOzeti');
+  satisOzeti.yenidenKur(db, { arkaPlanda: true });
+  const durum = satisOzeti.durumOku(db);
+  res.json({ ok: true, bekleyen: durum.kesim - durum.islenen });
+});
+
 module.exports = router;
 module.exports.urunKar = urunKar;
 module.exports.personelPerformansi = personelPerformansi;

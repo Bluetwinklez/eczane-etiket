@@ -19,8 +19,9 @@ after(() => sunucu.kapat());
 test('yedek tüm veri tablolarını kapsar (oturum, ayar, işlem kaydı ve yeniden indirilebilen TİTCK listesi hariç)', () => {
   const tablolar = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((r) => r.name);
   // ilac_arama_fts: ilaclar.arama_metni'nden tetikleyicilerle üretilen arama dizini; geri yüklemede yeniden dolar.
-  const eksik = tablolar.filter((t) => !TABLO_SIRASI.includes(t) && !['ayarlar', 'oturumlar', 'islem_kayitlari', 'titck_ilaclar'].includes(t) && !t.startsWith('sgk_') &&
-    t !== 'ilac_arama_fts' && !t.startsWith('ilac_arama_fts_'));
+  // satis_ozet_*: ham defterden türetilen gölge özet; geri yüklemede yeniden kurulur
+  const eksik = tablolar.filter((t) => !TABLO_SIRASI.includes(t) && !['ayarlar', 'oturumlar', 'islem_kayitlari', 'titck_ilaclar'].includes(t) &&
+    !t.startsWith('sgk_') && !t.startsWith('satis_ozet_') && t !== 'ilac_arama_fts' && !t.startsWith('ilac_arama_fts_'));
   assert.deepEqual(eksik, []);
 });
 

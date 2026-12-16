@@ -1954,4 +1954,12 @@ function aktarimIzleriniTemizle() {
 }
 aktarimIzleriniTemizle();
 
+// Gölge satış özeti (şube / yerel gün / ürün / kategori). Kurulu ve güncel özet açılışta yalnızca iki küçük
+// okuma yapar. İlk kurulumda büyük geçmiş, sunucu açıldıktan sonra kısa parçalarla doldurulur.
+{
+  const satisOzeti = require('./satisOzeti');
+  const { bekleyen } = satisOzeti.kur(db);
+  if (bekleyen > 0 && require('node:worker_threads').isMainThread) satisOzeti.arkaPlandaDoldur(baseDb);
+}
+
 module.exports = { aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, ayarIstekBaglami, ekstreIzlemeDeposu, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
