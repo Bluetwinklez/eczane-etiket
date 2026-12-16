@@ -49,6 +49,10 @@ test('statik: HTML tazelenir, js/css surumlu ve bir yil onbellekte, sikistirma v
     assert.match(login, new RegExp(`css/cam\\.css\\?v=${surum}`));
 
     // Mobil HTML ve SW surumu ayni icerik ozetiyle eslesir
+    const mobilYonlendirme = await fetch(s.base + '/mobil?eslesme=1', { redirect: 'manual' });
+    assert.equal(mobilYonlendirme.status, 301);
+    assert.equal(mobilYonlendirme.headers.get('location'), '/mobil/?eslesme=1', '/mobil yonlendirmesi sorgu dizisini korumali');
+
     const mobilSayfa = await fetch(s.base + '/mobil/');
     assert.equal(mobilSayfa.headers.get('cache-control'), 'no-cache');
     const mobilHtml = await mobilSayfa.text();

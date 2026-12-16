@@ -105,17 +105,25 @@ const TEMBEL_YUKLE_JS = `(function () {
 
   if (!window.EczamBelgeler) {
     window.EczamBelgeler = {
+      _tembel: true,
       async ac(tur, kayitId) {
         await betikYukle('js/belgeler.js');
+        if (!window.EczamBelgeler || window.EczamBelgeler._tembel) throw new Error('Belgeler modülü yüklenemedi.');
         return window.EczamBelgeler.ac(tur, kayitId);
       }
     };
   }
   if (!window.AsistanPenceresi) {
     window.AsistanPenceresi = {
+      _tembel: true,
       baslat(izinliSayfalar) {
         return betikYukle('js/asistanPenceresi.js')
-          .then(() => window.AsistanPenceresi && window.AsistanPenceresi.baslat(izinliSayfalar))
+          .then(() => {
+            if (window.AsistanPenceresi && !window.AsistanPenceresi._tembel) {
+              return window.AsistanPenceresi.baslat(izinliSayfalar);
+            }
+            return undefined;
+          })
           .catch(() => {});
       }
     };
@@ -269,7 +277,10 @@ function statikSunucu({ kok = KOK, manifestYolu = MANIFEST_YOLU } = {}) {
 
   if (sayfalar.has('mobil/index.html')) {
     router.get(['/mobil', '/mobil/', '/mobil/index.html'], (req, res) => {
-      if (req.path === '/mobil') return res.redirect(301, '/mobil/');
+      if (req.path === '/mobil') {
+        const soru = req.originalUrl.indexOf('?');
+        return res.redirect(301, '/mobil/' + (soru >= 0 ? req.originalUrl.slice(soru) : ''));
+      }
       res.set('Cache-Control', 'no-cache');
       res.type('html').send(sayfalar.get('mobil/index.html'));
     });

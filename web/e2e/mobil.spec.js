@@ -2120,10 +2120,29 @@ test('mobil kabuk ilk yüklemede kamera/OCR ve ağır font indirmez, SW çevrimd
   });
   expect(cevrimdisiHata).toMatch(/Çevrimdışı|yüklenemedi/i);
 
-  // Çevrimiçine dönünce ilk taramada ZXing tembel yüklenir
+  // Çevrimiçine dönünce SW aktifken yapılan yenileme Cache Storage'da çift kayıt üretmemeli
   await context.setOffline(false);
   await page.goto(eczam.base + '/mobil/#/ozet');
   await expect(page.locator('#alt-gezinme')).toBeVisible();
+  const yenilemeSonrasiSw = await page.evaluate(async () => {
+    const adlar = await globalThis.caches.keys();
+    let bayt = 0;
+    let kayit = 0;
+    for (const ad of adlar) {
+      const c = await globalThis.caches.open(ad);
+      const keys = await c.keys();
+      kayit += keys.length;
+      for (const k of keys) {
+        const resp = await c.match(k);
+        if (resp) bayt += (await resp.clone().arrayBuffer()).byteLength;
+      }
+    }
+    return { bayt, kayit };
+  });
+  expect(yenilemeSonrasiSw.kayit).toBe(swBilgi.kayit);
+  expect(yenilemeSonrasiSw.bayt).toBeLessThanOrEqual(500 * 1024);
+
+  // İlk taramada ZXing tembel yüklenir
   const zxingIstegi = page.waitForRequest((req) => new URL(req.url()).pathname === '/mobil/vendor/zxing.min.js');
   await page.evaluate(async () => {
     const tuval = globalThis.document.createElement('canvas');

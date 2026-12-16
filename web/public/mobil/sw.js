@@ -40,7 +40,7 @@ self.addEventListener('fetch', (e) => {
       .then((cevap) => {
         if (cevap.ok && onbelleklenebilir) {
           const kopya = cevap.clone();
-          caches.open(SURUM).then((c) => c.put(istek, kopya));
+          caches.open(SURUM).then((c) => c.put(url.pathname, kopya));
         }
         return cevap;
       })
