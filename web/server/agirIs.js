@@ -545,6 +545,7 @@ if (!isMainThread && workerData?.hafif) {
   const isler = new Map([
     ['stokAnalizi', () => require('./routes/stokAnalizi').agirIsler.liste],
     ['stokExcel', () => require('./routes/stokAnalizi').agirIsler.excel],
+    ['alisStokAnalizi', () => require('./alisStokAnalizi').agirIs],
     ['faturaExcel', () => require('./routes/faturalar').agirIsler.excel],
     ['faturaCsv', () => require('./routes/faturalar').agirIsler.csv],
     ['depoKarsilastirma', () => HAFIF_ISLER.get('depoKarsilastirma')],
