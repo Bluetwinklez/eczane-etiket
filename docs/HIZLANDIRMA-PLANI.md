@@ -794,6 +794,29 @@ Aynı Windows ortamında yerel Chrome ile 20'şer temiz tarayıcı bağlamında 
 - Riskler: Bekleyen işin geç görünmesi; görünürken tek tazeleme.
 
 ### PAKET 11: WAL ve bellek bütçeleri
+- Durum: Kısmen tamamlandı. WAL hedefleri tuttu, **RSS <250 MiB hedefi tutmadı**. `db.js` açılışta yalnız `journal_size_limit = 16 MiB` kurar. Bakım zamanlayıcıyla ve yalnız ana iş parçacığında çalışır:
+  - WAL 16 MiB'ı aşınca önce PASSIVE denetim noktası yapılır. Uzun okuyucu yoksa `busy_timeout = 0` ile TRUNCATE yapılır, böylece olay döngüsü beklemez.
+  - Her 6 saatte bir `analysis_limit = 400` ile seçici `PRAGMA optimize` çalışır.
+  - Boş sayfa oranı ≥%20 ve en az 2048 boş sayfa varsa, yalnız yerel 03–04 saatleri arasında ve yeterli boş disk varsa ayrı işçi bağlantısında VACUUM yapılır.
+  - Veri taşımada kullanıcı başına en çok 3 analiz tokenı tutulur. Bir token en çok 256 MiB, toplam 512 MiB yaklaşık bellek tutabilir; aşan yükleme 413 alır, toplam aşımında en eski analiz bırakılır.
+  - Stok analizi özet önbelleği isabet/ıska/tahliye sayar, JSON baytını ölçer ve 256 KiB bütçe uygular.
+  - Kesinti testleri: yazma ve VACUUM sırasında süreç zorla öldürüldü; onaylanan işlemler kaybolmadı, `integrity_check` ok. `synchronous = NORMAL` korundu: süreç çökmesinde veri kaybı yok, elektrik kesintisinde son işlemler kaybolabilir.
+- Ölçüm (sentetik dosya fikstürü, ~2 sn'de bir okuma ve her 5 okumada satış; 15 dk; ortanca / p95; kullanım için 10 sn aralıklı 81–83 örnek, bitiş için 100 ms aralıklı 20 örnek):
+
+| Ölçüm | Önce | Sonra | Hedef |
+| --- | ---: | ---: | ---: |
+| Kullanım RSS | 408,3 / 507,4 MiB | 422,0 / 501,0 MiB | <250 MiB |
+| 15 dk sonu RSS | 344,2 / 350,0 MiB | 448,9 / 448,9 MiB | <250 MiB |
+| 15 dk sonu heapUsed | 83,9 / 84,0 MiB | 62,5 / 62,5 MiB | ≤100 MiB |
+| WAL (kullanım / en çok) | 4,4 / 4,4 MiB | 4,4 / 4,4 MiB | ≤16 / ≤64 MiB |
+| Uzun okuyucu altında WAL (test) | — | ~24 MiB, okuyucu bitince ≤16 MiB | ≤64 / ≤16 MiB |
+| `PRAGMA optimize` (20 tekrar A/B): ilaç bitişi / uyarılar | 5,2 / 6,6 ms; 431,0 / 606,6 ms | 5,1 / 7,5 ms; 429,2 / 1.005,1 ms | anlamlı fark yok |
+
+- Windows'ta RSS çalışma kümesidir ve makine belleği dar olduğunda kırpılır; aynı kodla bitiş RSS 344–449 MiB arasında oynadı. Kod değişiklikleri RSS'yi değiştirmiyor. RSS'yi belirleyen etkenler V8 yaşlı nesil büyümesi ve iş başına açılan `agirIs` işçileri (Paket 12).
+- **Node bayrağı uygulanmadı.** 5 dk koşularda bitiş RSS değerleri: bayraksız 383,7, `--max-old-space-size=384` ile 300,6, `256` ile 240,8, `192` ile 272,8, `128` ile 216,4 MiB. Ancak `256` ile tam yedek dışa aktarımı (bayraksız 112 MiB) 500 döndü, 30 MiB CSV veri taşıma analizinde de sunucu "JavaScript heap out of memory" ile çöktü. Bayrak yedeği ve veri taşımayı bozacağı için başlatıcıya eklenmedi.
+- **Ayrı iş:** `veriOkuyucu` büyük CSV/XLSX dosyasını ana iş parçacığında ayrıştırıyor. Bayraksız sunucu 100 MiB CSV analizinde ~1,8 GB'a çıktı. Ayrıştırma işçiye taşınmalı ya da akışla yapılmalı; ardından yedek dışa aktarımı akışa alınırsa `--max-old-space-size=256` yeniden denenebilir.
+- 15 dk yük testi `ECZAM_HIZ_BELLEK_DK=15` ile çalışır. WAL için kesin bütçe uygular. RSS ve heap için yalnız gerileme sınırı uygular: 600 / 200 MiB; `ECZAM_RSS_BUTCE` / `ECZAM_HEAP_BUTCE` ile sıkılaştırılabilir. Fatura 29–30 bakım doğrulaması o paketler gelince yapılacak.
+- Risk: Büyük veritabanında gece VACUUM'u 5 sn'yi aşarsa eşzamanlı yazma "database is locked" alabilir.
 - Bağımlı: 01
 - Dosyalar: `web/server/db.js`, `web/server/routes/stokAnalizi.js`, `web/server/routes/veriTasima.js`, `web/server/oturumDeposu.js`, `web/tests/db-wal.test.js`, `web/tests/hiz-bellek.test.js`
 - Yapılacak: 1. PRAGMA optimize ve seçici plan. 2. Aktarım token sahip/bayt sınırları. 3. Cache isabeti ve boyut ölçümü. 4. Freelist eşikli bakım. Fatura paketleriyle birlikte 29–30 bakım doğrulaması.

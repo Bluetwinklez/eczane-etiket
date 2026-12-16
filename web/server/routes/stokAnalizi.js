@@ -11,6 +11,20 @@ const { sqlTurkceKucuk } = require('../aramaMetni');
 const router = express.Router();
 const onbellekler = new WeakMap();
 const TTL_MS = 60_000;
+const ONBELLEK_KAYIT = 8;
+const ONBELLEK_BAYT = 256 * 1024;
+// Önbellek isabeti ve tutulan yaklaşık JSON baytı (bellek bütçesi ölçümü).
+const olcum = { isabet: 0, iska: 0, tahliye: 0, gecersiz: 0, bayt: 0, kayit: 0 };
+
+function alanSil(alan, anahtar, sayac) {
+  const v = alan.sonuclar.get(anahtar);
+  if (!v) return;
+  alan.sonuclar.delete(anahtar);
+  alan.bayt -= v.bayt;
+  olcum.bayt -= v.bayt;
+  olcum.kayit--;
+  olcum[sayac]++;
+}
 
 function onbellekliOzet({ sube_id, rol }) {
   const baglanti = dbContext.getStore() || baseDb;
@@ -21,20 +35,37 @@ function onbellekliOzet({ sube_id, rol }) {
   const disDegisim = baglanti.prepare('PRAGMA data_version').get().data_version;
   let alan = onbellekler.get(baglanti);
   if (!alan || alan.degisim !== degisim || alan.disDegisim !== disDegisim) {
-    alan = { degisim, disDegisim, sonuclar: new Map() };
+    if (alan) for (const k of [...alan.sonuclar.keys()]) alanSil(alan, k, 'gecersiz');
+    alan = { degisim, disDegisim, sonuclar: new Map(), bayt: 0 };
     onbellekler.set(baglanti, alan);
   }
   const anahtar = JSON.stringify([sube_id, rol, bugun]);
   const simdi = performance.now();
   for (const [k, v] of alan.sonuclar) {
-    if (v.bitis <= simdi) alan.sonuclar.delete(k);
+    if (v.bitis <= simdi) alanSil(alan, k, 'tahliye');
   }
   const kayit = alan.sonuclar.get(anahtar);
-  if (kayit) return kayit.sonuc;
+  if (kayit) {
+    olcum.isabet++;
+    return kayit.sonuc;
+  }
+  olcum.iska++;
   const sonuc = stokAnalizi(sube_id, 30, bugun).ozet;
-  if (alan.sonuclar.size >= 8) alan.sonuclar.delete(alan.sonuclar.keys().next().value);
-  alan.sonuclar.set(anahtar, { sonuc, bitis: simdi + TTL_MS });
+  const bayt = Buffer.byteLength(JSON.stringify(sonuc));
+  if (bayt > ONBELLEK_BAYT) return sonuc;
+  while (alan.sonuclar.size && (alan.sonuclar.size >= ONBELLEK_KAYIT || alan.bayt + bayt > ONBELLEK_BAYT)) {
+    alanSil(alan, alan.sonuclar.keys().next().value, 'tahliye');
+  }
+  alan.sonuclar.set(anahtar, { sonuc, bitis: simdi + TTL_MS, bayt });
+  alan.bayt += bayt;
+  olcum.bayt += bayt;
+  olcum.kayit++;
   return sonuc;
+}
+
+function onbellekOlcumu() {
+  const toplam = olcum.isabet + olcum.iska;
+  return { ...olcum, isabet_orani: toplam ? olcum.isabet / toplam : 0, bayt_siniri: ONBELLEK_BAYT, kayit_siniri: ONBELLEK_KAYIT };
 }
 
 function donem(req) {
@@ -194,3 +225,4 @@ router.get('/excel', async (req, res) => {
 
 module.exports = router;
 module.exports.agirIsler = { liste, excel };
+module.exports.onbellekOlcumu = onbellekOlcumu;

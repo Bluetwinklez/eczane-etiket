@@ -25,6 +25,7 @@ db.exec(`
   PRAGMA busy_timeout = 5000;
   PRAGMA journal_mode = WAL;
   PRAGMA synchronous = NORMAL;
+  PRAGMA journal_size_limit = 16777216;
 
   CREATE TABLE IF NOT EXISTS subeler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1929,4 +1930,108 @@ aktarimIzleriniTemizle();
   if (bekleyen > 0 && require('node:worker_threads').isMainThread) satisOzeti.arkaPlandaDoldur(baseDb);
 }
 
-module.exports = { aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, ayarIstekBaglami, ekstreIzlemeDeposu, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
+// WAL ve boş alan bakımı. Açılışta yalnız journal_size_limit kurulur; geri kalanı zamanlayıcıyla çalışır.
+// Denetim noktası bekleme yapmaz (busy_timeout 0), böylece uzun okuyucu varken olay döngüsü durmaz.
+const WAL_TIPIK_BAYT = 16 * 1024 * 1024;
+const WAL_YOGUN_BAYT = 64 * 1024 * 1024;
+const BOS_SAYFA_ORANI = 0.2;
+const BOS_SAYFA_EN_AZ = 2048;
+const BAKIM_SAATLERI = [3, 4];
+
+function walBayti(dosya = dbPath) {
+  if (dosya === ':memory:') return 0;
+  try {
+    return fs.statSync(dosya + '-wal').size;
+  } catch {
+    return 0;
+  }
+}
+
+function vtDurumu(baglanti = baseDb, dosya = dbPath) {
+  const s = baglanti.prepare('SELECT * FROM pragma_page_count, pragma_freelist_count, pragma_page_size, pragma_cache_size').get();
+  return {
+    sayfa: s.page_count, bos_sayfa: s.freelist_count, bos_oran: s.page_count ? s.freelist_count / s.page_count : 0,
+    db_bayt: s.page_count * s.page_size, wal_bayt: walBayti(dosya), cache_size: s.cache_size
+  };
+}
+
+function walBakimi(baglanti = baseDb, dosya = dbPath) {
+  const once = walBayti(dosya);
+  if (dosya === ':memory:' || baglanti.isTransaction || once <= WAL_TIPIK_BAYT) return { once, wal_bayt: once, islem: 'yok' };
+  const pasif = baglanti.prepare('PRAGMA wal_checkpoint(PASSIVE)').get();
+  let islem = pasif.busy || pasif.log !== pasif.checkpointed ? 'okuyucu_bekliyor' : 'pasif';
+  if (islem === 'pasif') {
+    baglanti.exec('PRAGMA busy_timeout = 0');
+    try {
+      if (!baglanti.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy) islem = 'kisaltildi';
+    } finally {
+      baglanti.exec('PRAGMA busy_timeout = 5000');
+    }
+  }
+  return { once, wal_bayt: walBayti(dosya), islem };
+}
+
+// Yalnız değişen tablolar ve en çok 400 satırlık örnekle istatistik (sqlite_stat1) güncellenir.
+function vtOptimize(baglanti = baseDb) {
+  if (baglanti.isTransaction) return false;
+  baglanti.exec('PRAGMA analysis_limit = 400; PRAGMA optimize');
+  return true;
+}
+
+// Boş sayfa oranı eşiği aşarsa VACUUM gece penceresinde ayrı bağlantıda (işçi) yapılır.
+function bosAlanBakimiGerekli(durum) {
+  return durum.bos_sayfa >= BOS_SAYFA_EN_AZ && durum.bos_oran >= BOS_SAYFA_ORANI;
+}
+
+function bosAlanBakimi({ dosya = dbPath, baglanti = baseDb, saat = require('./zaman').yerelSimdi().getUTCHours(), zorla = false } = {}) {
+  if (dosya === ':memory:') return Promise.resolve({ yapildi: false, sebep: 'bellek' });
+  const durum = vtDurumu(baglanti, dosya);
+  if (!bosAlanBakimiGerekli(durum)) return Promise.resolve({ yapildi: false, sebep: 'esik_alti', durum });
+  if (!zorla && !BAKIM_SAATLERI.includes(saat)) return Promise.resolve({ yapildi: false, sebep: 'pencere_disi', durum });
+  try {
+    const { bavail, bsize } = fs.statfsSync(path.dirname(dosya));
+    if (bavail * bsize < 2 * durum.db_bayt + WAL_YOGUN_BAYT) return Promise.resolve({ yapildi: false, sebep: 'disk_dolu', durum });
+  } catch { /* statfs desteklenmezse VACUUM kendi hatasını verir */ }
+  const { Worker } = require('node:worker_threads');
+  const kod = `const { workerData, parentPort } = require('node:worker_threads');
+    const vt = new (require('node:sqlite').DatabaseSync)(workerData.dosya);
+    try {
+      vt.exec('PRAGMA busy_timeout = 2000; VACUUM');
+      parentPort.postMessage({ busy: vt.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy });
+    } finally { vt.close(); }`;
+  return new Promise((tamam) => {
+    const isci = new Worker(kod, { eval: true, workerData: { dosya } });
+    let mesaj = null;
+    isci.once('message', (m) => { mesaj = m; });
+    isci.once('error', (hata) => tamam({ yapildi: false, sebep: 'hata', hata: hata.message, durum }));
+    isci.once('exit', () => { if (mesaj) tamam({ yapildi: true, once: durum, durum: vtDurumu(baglanti, dosya) }); });
+  });
+}
+
+let bakimZamanlayicilari = [];
+function bakimiBaslat() {
+  if (bakimZamanlayicilari.length || dbPath === ':memory:' || !require('node:worker_threads').isMainThread) return false;
+  const guvenli = (ad, is) => () => {
+    try {
+      const sonuc = is();
+      if (sonuc && typeof sonuc.then === 'function') sonuc.catch((hata) => console.error(`Veritabanı bakımı (${ad}):`, hata.message));
+    } catch (hata) {
+      console.error(`Veritabanı bakımı (${ad}):`, hata.message);
+    }
+  };
+  bakimZamanlayicilari = [
+    setTimeout(guvenli('optimize', () => vtOptimize()), 2 * 60 * 1000),
+    setInterval(guvenli('optimize', () => vtOptimize()), 6 * 60 * 60 * 1000),
+    setInterval(guvenli('wal', () => walBakimi()), 60 * 1000),
+    setInterval(guvenli('bos alan', () => bosAlanBakimi()), 60 * 60 * 1000),
+  ];
+  for (const z of bakimZamanlayicilari) z.unref();
+  return true;
+}
+function bakimiDurdur() {
+  for (const z of bakimZamanlayicilari) clearTimeout(z);
+  bakimZamanlayicilari = [];
+}
+if (process.env.ECZAM_VT_BAKIMI !== '0') bakimiBaslat();
+
+module.exports = { WAL_TIPIK_BAYT, WAL_YOGUN_BAYT, walBayti, vtDurumu, walBakimi, vtOptimize, bosAlanBakimiGerekli, bosAlanBakimi, bakimiBaslat, bakimiDurdur, aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, ayarIstekBaglami, ekstreIzlemeDeposu, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
