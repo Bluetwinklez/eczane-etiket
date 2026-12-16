@@ -132,3 +132,39 @@ test('sayfa saklama: istek sürerken bırakılan ana sayfa dönünce isteği tam
   await expect(yapilacak).toContainText('Deneme görevi 19');
   expect(hatalar).toEqual([]);
 });
+
+test('sayfa saklama: satış ekranı kısayolları (F2, F8, Ctrl+Enter) gidip dönünce çalışır, başka sayfada çalışmaz', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  const arama = page.locator('#pos-arama');
+  await expect(arama).toBeVisible();
+  const f2Dene = async () => {
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('F2');
+    await expect(arama).toBeFocused();
+  };
+  await f2Dene();
+  // Baska sayfadayken kisayol satis ekranini etkilemez (tek dinleyici, sayfaya bagli)
+  await page.evaluate(() => { location.hash = '#giderler'; });
+  await expect(page.locator('#page-title')).toHaveText('Giderler');
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('F2');
+  expect(await page.evaluate(() => document.activeElement?.id)).not.toBe('pos-arama');
+  // Donuste kisayollar yeniden calisir
+  await page.evaluate(() => { location.hash = '#satis'; });
+  await expect(arama).toBeVisible();
+  await f2Dene();
+  // F8 ve Ctrl+Enter ilgili dugmeleri tiklar
+  await page.evaluate(() => {
+    globalThis.__kisayol = [];
+    for (const id of ['pos-beklet', 'pos-tamamla']) {
+      document.getElementById(id).addEventListener('click', (e) => { e.stopImmediatePropagation(); globalThis.__kisayol.push(id); }, true);
+    }
+  });
+  await page.keyboard.press('F8');
+  await page.keyboard.press('Control+Enter');
+  expect(await page.evaluate(() => globalThis.__kisayol)).toEqual(['pos-beklet', 'pos-tamamla']);
+  expect(hatalar).toEqual([]);
+});
