@@ -271,6 +271,21 @@ function yerelYedekOku(yol, sifre = yerelYedekSifresi()) {
   return { ...veri, tablolar: require('./totpYedek').yedekTotpAc(veri.tablolar, veri.totp_kasasi) };
 }
 
+// Geri yükleme sonunda partileriEsitle(), stoğu partilerden fazla olan (ilaç, şube) çiftleri için
+// 'acilis' partisi ekler (uygulama açılışında da böyle). Yedeğin tüm parti satırları yerinde olmalı;
+// fazladan yalnızca bu açılış partileri olabilir.
+function partiSatirlariniDenetle(yedektekiler) {
+  const yedekteki = new Set(yedektekiler.map((x) => x.id));
+  const yuklenen = new Set();
+  for (const { id, kaynak } of db.prepare('SELECT id, kaynak FROM ilac_partileri').all()) {
+    if (!yedekteki.has(id) && kaynak !== 'acilis') throw new YedekHatasi('"ilac_partileri" tablosunda yedekte olmayan satır var.');
+    yuklenen.add(id);
+  }
+  for (const id of yedekteki) {
+    if (!yuklenen.has(id)) throw new YedekHatasi('"ilac_partileri" tablosunda satır sayısı yedekle eşleşmiyor.');
+  }
+}
+
 // Sadece sema kopyalanir. Geri yukleme gecici veritabani baglaminda calisir.
 // ayar: işçide çalışırken ana iş parçacığının çözdüğü yol ve şifre ({ yol, sifre }).
 function yedegiDogrula(dosya, ayar = {}) {
@@ -307,6 +322,10 @@ function yedegiDogrula(dosya, ayar = {}) {
         throw new YedekHatasi('Geçici veritabanı bütünlük kontrolünden geçmedi.');
       }
       for (const tablo of TABLO_SIRASI) {
+        if (tablo === 'ilac_partileri') {
+          partiSatirlariniDenetle(tablolar[tablo]);
+          continue;
+        }
         const { n } = db.prepare(`SELECT COUNT(*) AS n FROM ${tablo}`).get();
         if (n !== tablolar[tablo].length) throw new YedekHatasi(`"${tablo}" tablosunda satır sayısı yedekle eşleşmiyor.`);
       }
