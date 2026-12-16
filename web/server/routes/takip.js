@@ -145,8 +145,12 @@ router.post('/olcumler', (req, res) => {
 });
 
 router.delete('/olcumler/:id', yonetici, (req, res) => {
-  const info = db.prepare('DELETE FROM musteri_olcumleri WHERE id = ?').run(req.params.id);
-  if (!info.changes) return res.status(404).json({ error: 'Ölçüm bulunamadı' });
+  const olcum = db.prepare('SELECT id, sube_id FROM musteri_olcumleri WHERE id = ?').get(req.params.id);
+  // Baska subenin olcumu silinemez; eski kayitlarda sube bilgisi yoktur (rapor ve belgelerdeki kuralla ayni)
+  if (!olcum || (olcum.sube_id != null && !require('../subeErisim').subeErisimi(req, olcum))) {
+    return res.status(404).json({ error: 'Ölçüm bulunamadı' });
+  }
+  db.prepare('DELETE FROM musteri_olcumleri WHERE id = ?').run(olcum.id);
   res.status(204).end();
 });
 
