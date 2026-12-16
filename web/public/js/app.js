@@ -353,6 +353,7 @@ const SAKLI_SINIR = 6;
 const kabukPencereAc = UI.openModal;
 let aktifSayfa = null;
 let istekSayfasi = null;
+let sayfasizIstek = false;
 
 function taslakVar(sayfa) {
   if (sayfa.taslak?.()) return true;
@@ -534,6 +535,16 @@ const SayfaIsleri = {
       istekSayfasi = onceki;
     }
   },
+  // Sayfanın işi sayılmayan arka plan isteği (ör. gecikmiş bildirim): sonraki sayfaya bağlanıp onu saklatmaz.
+  baglantisiz(is) {
+    const onceki = sayfasizIstek;
+    sayfasizIstek = true;
+    try {
+      return is();
+    } finally {
+      sayfasizIstek = onceki;
+    }
+  },
   taslak(content, denetle) {
     const sayfa = SAYFA_KAYITLARI.get(content);
     if (sayfa) sayfa.taslak = denetle;
@@ -594,7 +605,7 @@ function sayfaIsleriniIzle() {
   };
   const asilFetch = window.fetch.bind(window);
   window.fetch = function (girdi, secenek) {
-    const sayfa = istekSayfasi || aktifSayfa;
+    const sayfa = sayfasizIstek ? null : istekSayfasi || aktifSayfa;
     if (!sayfa) return asilFetch(girdi, secenek);
     const yontem = String(secenek?.method || girdi?.method || 'GET').toUpperCase();
     const bildir = sayfa.izlenen === 0 && !['GET', 'HEAD'].includes(yontem);
