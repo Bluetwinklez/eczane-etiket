@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 3;
+const SEMA_SURUMU = 4;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2038,6 +2038,38 @@ db.exec(`
   ekle('fatura_kalemleri', 'UPDATE', kalem('OLD') + kalem('NEW'));
   db.exec(tetikleyiciler.join('\n'));
 }
+  // Fatura paketi 27: fatura bildirimleri (şartname 29). Her olay şube ve kalıcı anahtarla tek satırdır; aynı olay
+  // ikinci kez yazılmaz, aşaması (vade eşiği, rapor sürümü) değişince güncellenir, çözülünce durumu değişir.
+  // Başlık, seviye ve bağlantı türden türetilir. Okunma kullanıcı başınadır. Göç semaKur() içindedir (SEMA_SURUMU 4).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS fatura_bildirimleri (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+      anahtar TEXT NOT NULL,
+      tur TEXT NOT NULL,
+      esik INTEGER,
+      kesinlik TEXT NOT NULL DEFAULT 'kesin' CHECK (kesinlik IN ('kesin', 'kontrol')),
+      aciklama TEXT NOT NULL,
+      fatura_id INTEGER,
+      veri TEXT CHECK (veri IS NULL OR json_valid(veri)),
+      durum TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('acik', 'cozuldu', 'arsiv')),
+      olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+      guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+      bildirim TEXT NOT NULL DEFAULT (datetime('now')),
+      cozulme TEXT,
+      push_durum TEXT CHECK (push_durum IS NULL OR push_durum IN ('gonderildi', 'gonderilmedi')),
+      UNIQUE (sube_id, anahtar)
+    );
+    CREATE INDEX IF NOT EXISTS idx_fatura_bildirimleri_liste ON fatura_bildirimleri (sube_id, durum, bildirim);
+    CREATE TABLE IF NOT EXISTS fatura_bildirim_okunmalari (
+      bildirim_id INTEGER NOT NULL REFERENCES fatura_bildirimleri(id) ON DELETE CASCADE,
+      kullanici_id INTEGER NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
+      zaman TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (bildirim_id, kullanici_id)
+    ) WITHOUT ROWID;
+  `);
+  // Kullanıcının fatura bildirimi tercihleri (tür açık/kapalı, vade eşikleri); boşsa varsayılanlar geçerlidir.
+  sutunEkleGerekirse('kullanicilar', 'fatura_bildirim_tercihleri', 'TEXT');
 } // semaKur() sonu
 
 // Eksik hazir kurallari ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir

@@ -10,7 +10,9 @@ const TURLER = {
   fatura: { baslik: 'Fatura okuma tamamlandı', mesaj: 'Sonucu Eczam’da kontrol edin.', yonetim: true },
   fatura_hata: { baslik: 'Fatura okunamadı', mesaj: 'İşlem sonucunu Eczam’da kontrol edin.', yonetim: true, tercih: 'fatura' },
   urun_bilgisi: { baslik: 'Ürün bilgisi işlemi tamamlandı', mesaj: 'Sonucu Eczam’da kontrol edin.', yonetim: true },
-  ilac_hatirlatma: { baslik: 'İlaç hatırlatmaları var', mesaj: 'Hatırlatmaları Eczam’da görüntüleyin.', yonetim: true, gunluk: 'son_ilac_hatirlatma' }
+  ilac_hatirlatma: { baslik: 'İlaç hatırlatmaları var', mesaj: 'Hatırlatmaları Eczam’da görüntüleyin.', yonetim: true, gunluk: 'son_ilac_hatirlatma' },
+  // Fatura bildirimleri (faturaBildirimleri.js): içerik sabittir; tutar, tedarikçi ve belge no kilit ekranına çıkmaz.
+  fatura_bildirimi: { baslik: 'Yeni fatura bildirimi', mesaj: 'Ayrıntıyı Eczam’daki bildirimlerde görüntüleyin.', yonetim: true }
 };
 const TERCIHLER = Object.keys(TURLER).filter((k) => !TURLER[k].tercih);
 

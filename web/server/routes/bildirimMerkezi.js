@@ -337,9 +337,47 @@ function onbellekliBildirim(user, taze) {
   return sonuc;
 }
 
+// Fatura bildirimleri (Paket 27) önbelleğe girmez: okundu işareti hemen yansır. Tek dizinli sorgudur.
+const faturaBildirimleri = require('../faturaBildirimleri');
+function faturaOzeti(user) {
+  try {
+    return faturaBildirimleri.kullaniciBildirimleri(user, { limit: 10 });
+  } catch (err) {
+    console.error('Fatura bildirimleri okunamadi', err.message);
+    return { okunmamis: 0, olaylar: [] };
+  }
+}
+
 router.get('/', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json(onbellekliBildirim(req.user, req.query.taze === '1'));
+  res.json({ ...onbellekliBildirim(req.user, req.query.taze === '1'), fatura: faturaOzeti(req.user) });
+});
+
+const kimlikOku = (v) => (/^\d{1,15}$/.test(String(v)) ? Number(v) : null);
+router.get('/fatura', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const limit = Math.min(Math.max(kimlikOku(req.query.limit) ?? 30, 1), 100);
+  res.json(faturaBildirimleri.kullaniciBildirimleri(req.user, { limit }));
+});
+
+router.get('/fatura/tercihler', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(faturaBildirimleri.tercihCevabi(req.user));
+});
+
+router.put('/fatura/tercihler', (req, res) => {
+  if (!faturaBildirimleri.tercihKaydet(req.user, req.body)) return res.status(400).json({ error: 'Geçersiz bildirim tercihi' });
+  res.json(faturaBildirimleri.tercihCevabi(req.user));
+});
+
+router.post('/fatura/okundu', (req, res) => {
+  res.json({ isaretlenen: faturaBildirimleri.tumunuOkunduIsaretle(req.user) });
+});
+
+router.post('/fatura/:id/okundu', (req, res) => {
+  // Başka şubenin ya da kullanıcının göremediği bildirim 404 döner (varlığı sızdırılmaz).
+  if (!faturaBildirimleri.okunduIsaretle(req.user, kimlikOku(req.params.id))) return res.status(404).json({ error: 'Bildirim bulunamadı' });
+  res.json({ ok: true });
 });
 
 module.exports = router;
