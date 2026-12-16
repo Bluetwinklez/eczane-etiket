@@ -137,12 +137,18 @@ test('UBL faturası stoğa alınır ve mal kabule bağlanır', async ({ page, ec
   await page.goto(eczam.base + '/#faturalar');
   await page.locator('#fa-xml').setInputFiles(ornek('e-fatura-ornek.xml'));
   await expect(page.locator('#fa-form input[name=fatura_no]')).toHaveValue('DEP2026000012345');
+  await expect(page.locator('#fa-kontrol')).toContainText('Onaydan önce kontrol listesi');
+  for (const kutu of await page.locator('#fa-kontrol [data-kontrol]:not(:disabled)').all()) {
+    if (!(await kutu.isChecked())) await kutu.check();
+  }
+  await page.locator('#fa-onayla').click();
+  await expect.poll(() => eczam.veritabani.prepare("SELECT durum FROM faturalar WHERE fatura_no = 'DEP2026000012345'").get()?.durum).toBe('onaylandi');
   await page.locator('#fa-stok').click();
   await expect(page).toHaveURL(/#mal-kabul$/);
   await page.locator('#ef-aktar').click();
   await expect(page.locator('#mk-fatura')).toHaveValue('DEP2026000012345');
   await page.locator('#mk-kaydet').click();
-  await expect.poll(() => eczam.veritabani.prepare('SELECT mal_kabul_id FROM faturalar').get()?.mal_kabul_id).toBeGreaterThan(0);
+  await expect.poll(() => eczam.veritabani.prepare('SELECT mk.id FROM mal_kabulleri mk JOIN faturalar f ON f.id = mk.fatura_id').get()?.id).toBeGreaterThan(0);
 });
 
 test('eski Excel dosyası önizlenir ve kataloğa aktarılır', async ({ page, eczam }) => {

@@ -319,3 +319,19 @@ test('ikinci subenin siparisine erisilemez, eksik teslim gerekceyle stoksuz kapa
     await s.kapat();
   }
 });
+
+test('kısmi teslim alınan faturanın ayrıntısı bağlı mal kabul kimliğini ve cari durumunu döndürür', async (t) => {
+  const s = await sunucuBaslat();
+  t.after(() => s.kapat());
+  const e = await girisliIstemci(s.base, 'admin');
+  const { id, kalemId } = denemeFaturasi(1, 4, 0);
+  const teslim = await e.post('/api/mal-kabul', {
+    tedarikci_id: 1, fatura_id: id,
+    kalemler: [{ ilac_id: 1, fatura_kalem_id: kalemId, adet: 2, alis_fiyati: 20 }]
+  });
+  assert.equal(teslim.status, 201, JSON.stringify(teslim.data));
+  const fatura = (await e.get(`/api/faturalar/${id}`)).data;
+  assert.equal(fatura.mal_kabul_id, null);
+  assert.equal(fatura.bagli_mal_kabul_id, teslim.data.id);
+  assert.equal(fatura.cari.tutar, 40);
+});

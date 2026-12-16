@@ -256,6 +256,11 @@ test('cari veya stok bağlı belge silinemez ve ters işlem ikinci kez uygulanma
     tedarikci_ad: 'Deneme Depo Cari', fatura_no: 'ST-2026-001', tarih: '2026-12-07', toplam: 100
   });
   assert.equal(alis.status, 201);
+  const alisKontrol = (await eczaci.get(`/api/faturalar/${alis.data.id}/kontrol`)).data;
+  const alisOnay = await eczaci.put(`/api/faturalar/${alis.data.id}`, {
+    onayla: true, revizyon: 1, kontrol_onay: alisKontrol.maddeler.filter((m) => m.sorun).map((m) => m.kod)
+  });
+  assert.equal(alisOnay.status, 200, JSON.stringify(alisOnay.data));
   const kabul = await eczaci.post('/api/mal-kabul', {
     tedarikci_id: tedId, fatura_id: alis.data.id,
     kalemler: [{ ilac_id: ilacId, adet: 2, alis_fiyati: 50 }]

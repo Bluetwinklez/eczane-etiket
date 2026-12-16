@@ -1050,9 +1050,10 @@ router.get('/:id/gecmis', faturaYetki('goruntule'), (req, res) => {
 router.get('/:id', faturaYetki('goruntule'), (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  const bag = bagliMaliHareket(f);
   etagYaz(res, f.revizyon);
   sayfaOnbellekBasliklari(res);
-  res.json({ ...f, degisiklik_gecmisi: undefined, belge_ozetleri: ozetleriOku(f), cari: cariDurumu(f), uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [], onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null, qr: Boolean(f.qr_veri), qr_veri: undefined, kalemler: fiyatBilgisiEkle(kalemlerGetir(f.id), f) });
+  res.json({ ...f, bagli_mal_kabul_id: bag.malKabulId, degisiklik_gecmisi: undefined, belge_ozetleri: ozetleriOku(f), cari: cariDurumu(f), uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [], onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null, qr: Boolean(f.qr_veri), qr_veri: undefined, kalemler: fiyatBilgisiEkle(kalemlerGetir(f.id), f) });
 });
 
 // Depo ekstresi ile karsilastirma: depodan gelen cari ekstre (CSV/TXT) secilen tedarikcinin faturalariyla eslestirilir.

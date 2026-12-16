@@ -71,6 +71,12 @@ test('fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca 
   await page.locator('#fa-xml').setInputFiles({ name: 'vadeli.xml', mimeType: 'application/xml', buffer: Buffer.from(xml) });
   await expect(page.locator('#fa-form input[name=fatura_no]')).toHaveValue('DEP2026000012345');
   await expect(page.locator('#fa-form [name=vade_tarihi]')).toHaveValue('2099-02-20');
+  await expect(page.locator('#fa-kontrol')).toContainText('Onaydan önce kontrol listesi');
+  for (const kutu of await page.locator('#fa-kontrol [data-kontrol]:not(:disabled)').all()) {
+    if (!(await kutu.isChecked())) await kutu.check();
+  }
+  await page.locator('#fa-onayla').click();
+  await expect.poll(() => eczam.veritabani.prepare("SELECT durum FROM faturalar WHERE fatura_no = 'DEP2026000012345'").get()?.durum).toBe('onaylandi');
   await page.locator('#fa-stok').click();
   await expect(page).toHaveURL(/#mal-kabul$/);
   // Onizlemede vade gorunur; tedarikci VKN ile eslesir (ornek veride kayitli), eslesmezse eklenir
@@ -79,9 +85,9 @@ test('fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca 
   await expect(page.locator('#ef-ted')).not.toHaveValue('');
   await page.locator('#ef-aktar').click();
   await page.locator('#mk-kaydet').click();
-  const fatura = () => eczam.veritabani.prepare("SELECT id, mal_kabul_id FROM faturalar WHERE fatura_no = 'DEP2026000012345'").get();
-  await expect.poll(() => fatura().mal_kabul_id).toBeGreaterThan(0);
-  const hareket = eczam.veritabani.prepare("SELECT vade_tarihi, tutar FROM tedarikci_hareketleri WHERE mal_kabul_id = ? AND tip = 'fatura'").get(fatura().mal_kabul_id);
+  const kabul = () => eczam.veritabani.prepare("SELECT mk.id FROM mal_kabulleri mk JOIN faturalar f ON f.id = mk.fatura_id WHERE f.fatura_no = 'DEP2026000012345'").get();
+  await expect.poll(() => kabul()?.id).toBeGreaterThan(0);
+  const hareket = eczam.veritabani.prepare("SELECT vade_tarihi, tutar FROM tedarikci_hareketleri WHERE mal_kabul_id = ? AND tip = 'fatura'").get(kabul().id);
   expect(hareket.vade_tarihi).toBe('2099-02-20');
 
   // Ayrinti: cari hesap durumu (acik, vade)
