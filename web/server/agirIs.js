@@ -555,6 +555,7 @@ if (!isMainThread && workerData?.hafif) {
     ['ilacCsv', () => require('./routes/ilaclar').agirIsler.csv],
     ['ilacTamListe', () => require('./routes/ilaclar').agirIsler.tamListe],
     ['yedekExport', () => require('./yedek').yedekDisaAktar],
+    ['harcamaDegisimi', () => require('./routes/aylikRapor').agirIsler.harcamaDegisimi],
     ['aylikRaporPdf', () => {
       // raporVerisi bu rotaları tembel yükler. Modül açılışındaki yazmalar işçinin salt okunur bağlantısına gitmesin.
       for (const modul of ['./routes/muhasebe', './routes/raporlar', './routes/faturalar']) require(modul);
