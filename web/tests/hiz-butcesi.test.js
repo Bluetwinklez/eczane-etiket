@@ -25,6 +25,9 @@ const MUTLAK_ESIK = process.env.ECZAM_HIZ_MUTLAK === '1';
 const BUTCE_UCLARI = [
   { yol: '/api/auth/me', mutlakP95Ms: 35, prP95Ms: 250 },
   { yol: '/api/ilaclar/ara?q=Deneme&limit=30', mutlakP95Ms: 120, prP95Ms: 400 },
+  // Paket 14: bütün kataloğu tarayan seçici ve sonuçsuz aramalar trigram diziniyle.
+  { yol: '/api/ilaclar/ara?q=Deneme%20Urun%2019999&limit=30', mutlakP95Ms: 120, prP95Ms: 400 },
+  { yol: '/api/ilaclar/ara?q=yokboyleurun&limit=100&offset=0', mutlakP95Ms: 120, prP95Ms: 400 },
   { yol: '/api/ilaclar/ara?limit=100&offset=0', mutlakP95Ms: 180, prP95Ms: 400 },
   // Planın mevcut panel p95 ölçümü 736 ms. 180 ms hedefi Paket 02'ye bağlı.
   { yol: '/api/satislar/panel-ozet', mutlakP95Ms: 180, prP95Ms: 1200 },
@@ -470,6 +473,144 @@ test('katalog işçisi önceden, çalışırken ve kuyruktayken iptal edilebilir
     baglanti.close();
     fikstur.temizle();
   }
+});
+
+// Paket 14: trigram dizinli ürün araması eski instr() yoluyla aynı satırları aynı sırayla verir.
+const TURKCE_URUNLER = [
+  ['İĞNE Şurup', '8690000000101', 'Vitamin', 'parasetamol', 'A1'],
+  ['ışık kremi', '8690000000102', 'Dermokozmetik', null, 'B2'],
+  ['IŞIK Losyon', '8690000000103', null, 'Çinko', null],
+  ['Isik Deneme', '8690000000104', 'VİTAMİN', null, 'ç3'],
+  ['Çay Ağacı Yağı', '8690000000105', 'Göz', 'ÜRE', 'Ç3'],
+  ['Göz Damlası Ü', null, 'Deneme "Tırnak" Kategori', 'a"b', null],
+  ['Deneme Urun OR NOT', '8690000000107', 'NEAR(x)*', '%_', 'raf-1'],
+  ['iğde Şampuan', '8690000000108', 'Şampuan', 'İyot', 'a1']
+];
+const TURKCE_ARAMALAR = [
+  'iğne', 'İĞNE', 'IŞIK', 'ışık', 'isik', 'Isik', 'ISIK', 'çay ağ', 'Ü', 'ü', 'ür', 'üre', 'a1', 'A1', 'ç3', 'Ç3',
+  '86', '869', '8690000000105', 'vitamin', 'VİTAMİN', 'vıtamın', 'para', 'parasetamol x', '"', 'a"b', '"tırnak"',
+  'or not', 'OR', 'NEAR(x)', '*', '%_', "x'y", 'ne ş', 'şam', 'İyot', 'iyot', 'deneme', 'raf-1', '   ', 'kremi\u0000'
+];
+
+function katalogKopyasi(dosya, { dizinsiz }) {
+  baseDb.prepare('VACUUM INTO ?').run(dosya);
+  const vt = new DatabaseSync(dosya);
+  if (dizinsiz) {
+    vt.exec('DROP TRIGGER ilac_arama_fts_guncelle; DROP TRIGGER ilac_arama_fts_sil; DROP TABLE ilac_arama_fts;');
+  }
+  return vt;
+}
+
+test('ürün araması: trigram dizini ile eski instr yolu Türkçe harflerde aynı sonucu ve sırayı verir', (t) => {
+  const { katalogSayfasi } = require('../server/katalog');
+  const ekle = baseDb.prepare('INSERT INTO ilaclar (ad, barkod, kategori, etken_madde, raf_konumu) VALUES (?, ?, ?, ?, ?)');
+  const idler = TURKCE_URUNLER.map((u) => Number(ekle.run(...u).lastInsertRowid));
+  const dizin = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'eczam-fts-'));
+  const yeni = katalogKopyasi(path.join(dizin, 'yeni.db'), { dizinsiz: false });
+  const eski = katalogKopyasi(path.join(dizin, 'eski.db'), { dizinsiz: true });
+  t.after(() => {
+    yeni.close();
+    eski.close();
+    fs.rmSync(dizin, { recursive: true, force: true });
+    baseDb.prepare(`DELETE FROM ilaclar WHERE id IN (${idler.join(',')})`).run();
+  });
+  const planlar = [];
+  const { prepare } = yeni;
+  yeni.prepare = function (sql) {
+    if (sql.includes('i.id IN (SELECT rowid FROM ilac_arama_fts')) planlar.push(prepare.call(this, `EXPLAIN QUERY PLAN ${sql}`));
+    return prepare.call(this, sql);
+  };
+  let eslesmeVar = 0;
+  for (const q of TURKCE_ARAMALAR) {
+    for (const sirala of ['ad', 'ad_ters', 'stok']) {
+      const sorgu = { q, sirala, limit: 100, offset: 0 };
+      const a = dbContext.run(eski, () => katalogSayfasi(1, sorgu, 'admin'));
+      const b = dbContext.run(yeni, () => katalogSayfasi(1, sorgu, 'admin'));
+      assert.deepEqual(b, a, `arama ${JSON.stringify(q)} sıra ${sirala}`);
+      eslesmeVar += a.toplam > 0 ? 1 : 0;
+    }
+  }
+  assert.ok(eslesmeVar > 40, 'Aramaların çoğu en az bir ürün bulmalı');
+  assert.ok(planlar.length > 0, '3+ karakterlik aramalar trigram dizinini kullanmalı');
+  delete yeni.prepare;
+  // Kısa arama ve barkod tam eşleşmesi eski davranışla aynı kalır.
+  const ara = (q) => dbContext.run(yeni, () => katalogSayfasi(1, { q, limit: 100 }, 'admin').satirlar.map((r) => r.ad));
+  assert.deepEqual(ara('IŞIK'), ['IŞIK Losyon', 'ışık kremi']);
+  assert.deepEqual(ara('Isik'), ['Isik Deneme']);
+  assert.deepEqual(ara('isik'), []);
+  assert.deepEqual(dbContext.run(yeni, () => katalogSayfasi(1, { barkod: '8690000000105', limit: 1 }, 'admin', false).satirlar.map((r) => r.ad)), ['Çay Ağacı Yağı']);
+});
+
+test('ürün arama dizini ekleme, ad/barkod değişikliği ve silmede eşzamanlı kalır', () => {
+  const ara = (q) => baseDb.prepare('SELECT rowid AS id FROM ilac_arama_fts WHERE ilac_arama_fts MATCH ? ORDER BY rowid').all(`"${q}"`).map((r) => r.id);
+  const id = Number(baseDb.prepare("INSERT INTO ilaclar (ad, barkod) VALUES ('Deneme Şeftali Özü', '8690000000999')").run().lastInsertRowid);
+  try {
+    assert.deepEqual(ara('şeftali'), [id]);
+    assert.deepEqual(ara('0000999'), [id]);
+    baseDb.prepare("UPDATE ilaclar SET ad = 'Deneme Ilgaz Kayısı', barkod = '8690000000888' WHERE id = ?").run(id);
+    assert.deepEqual(ara('şeftali'), []);
+    assert.deepEqual(ara('0000999'), []);
+    assert.deepEqual(ara('ılgaz kayısı'), [id]);
+    assert.deepEqual(ara('0000888'), [id]);
+    baseDb.prepare("UPDATE ilaclar SET satis_fiyati = 12 WHERE id = ?").run(id);
+    assert.deepEqual(ara('ılgaz'), [id]);
+  } finally {
+    baseDb.prepare('DELETE FROM ilaclar WHERE id = ?').run(id);
+  }
+  assert.deepEqual(ara('ılgaz'), []);
+  const { n: dizinde } = baseDb.prepare('SELECT COUNT(*) AS n FROM ilac_arama_fts').get();
+  const { n: urunde } = baseDb.prepare('SELECT COUNT(*) AS n FROM ilaclar WHERE arama_metni IS NOT NULL').get();
+  assert.equal(dizinde, urunde);
+});
+
+test('ürün arama dizini eski veritabanında bir kez kurulur, sonraki açılışta yeniden doldurulmaz', { timeout: 120000 }, async (t) => {
+  const fikstur = await diskFiksturuOlustur({
+    urun: 2000, musteri: 10, satis: 10, satisKalemi: 30, fatura: 2, faturaKalemi: 20, tedarikci: 2
+  });
+  t.after(() => fikstur.temizle());
+  const sayim = () => {
+    const vt = new DatabaseSync(fikstur.dbYolu, { readOnly: true });
+    try {
+      return vt.prepare(`SELECT (SELECT COUNT(*) FROM ilac_arama_fts) AS dizin,
+        (SELECT COUNT(*) FROM ilaclar WHERE arama_metni IS NOT NULL) AS urun,
+        (SELECT COUNT(*) FROM ilac_arama_fts WHERE ilac_arama_fts MATCH '"deneme urun 1999"') AS bulunan,
+        (SELECT COUNT(*) FROM sqlite_schema WHERE name LIKE 'ilac_arama_fts%') AS nesne`).get();
+    } finally {
+      vt.close();
+    }
+  };
+  const beklenen = { dizin: fikstur.sayimlar.urun, urun: fikstur.sayimlar.urun, bulunan: 1, nesne: 8 };
+  assert.ok(fikstur.sayimlar.urun >= 2000);
+  assert.deepEqual({ ...sayim() }, beklenen);
+  // Dizin öncesi sürümden gelen dosya: tablo ve tetikleyiciler yok.
+  const eski = new DatabaseSync(fikstur.dbYolu);
+  eski.exec('DROP TRIGGER ilac_arama_fts_guncelle; DROP TRIGGER ilac_arama_fts_sil; DROP TABLE ilac_arama_fts; PRAGMA wal_checkpoint(TRUNCATE);');
+  eski.close();
+  const sunucu = await ayriSunucuBaslat({ dbYolu: fikstur.dbYolu });
+  try {
+    const r = await fetch(sunucu.base + '/api/ilaclar/ara?q=' + encodeURIComponent('DENEME URUN 1999') + '&limit=5', { headers: { Cookie: sunucu.cerez } });
+    assert.equal(r.status, 200);
+    assert.deepEqual((await r.json()).satirlar.map((s) => s.ad), ['Deneme Urun 1999']);
+  } finally {
+    await sunucu.kapat();
+  }
+  assert.deepEqual({ ...sayim() }, beklenen);
+  // İkinci açılış dizini yeniden kurmaz: şema kaydı ve içerik aynı kalır.
+  const kayit = () => {
+    const vt = new DatabaseSync(fikstur.dbYolu, { readOnly: true });
+    try {
+      return vt.prepare("SELECT rowid, sql FROM sqlite_schema WHERE name IN ('ilac_arama_fts', 'idx_ilaclar_raf_arama') ORDER BY name").all().map((r) => ({ ...r }));
+    } finally {
+      vt.close();
+    }
+  };
+  const once = kayit();
+  require('node:child_process').execFileSync(process.execPath, ['-e', "require('./server/db').baseDb.close()"], {
+    cwd: path.join(__dirname, '..'), env: { ...process.env, ECZANEM_DB_PATH: fikstur.dbYolu }, stdio: 'ignore'
+  });
+  assert.equal(once.length, 2);
+  assert.deepEqual(kayit(), once);
+  assert.deepEqual({ ...sayim() }, beklenen);
 });
 
 // Paket 18: müşteri ve ÜTS dosyaları salt okunur işçide üretilir.

@@ -19,6 +19,19 @@ function sayiAl(deger, varsayilan, enAz, enCok) {
   return Number.isSafeInteger(sayi) ? Math.max(enAz, Math.min(enCok, sayi)) : varsayilan;
 }
 
+// Trigram dizini (db.js: ilac_arama_fts) seçici aramada bütün kataloğu taramaz. 1–2 karakterlik aramalar,
+// dizini olmayan yan bağlantılar ve FTS_ESIK'ten çok ürüne uyan geniş aramalar instr() yolunda kalır:
+// geniş aramada ad sırasıyla ilk sayfa zaten erken dolar, dizinden binlerce satır toplamak daha yavaştır.
+const FTS_ESIK = 1000;
+const ftsIfadesi = (aranan) => `"${aranan.replaceAll('"', '""')}"`;
+function ftsKullanilir(aranan) {
+  // NUL karakteri FTS sorgu metnini keser; o arama da eski yoldan yapılır.
+  if ([...aranan].length < 3 || aranan.includes('\u0000')) return false;
+  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'ilac_arama_fts'").get()) return false;
+  return db.prepare('SELECT COUNT(*) AS n FROM (SELECT 1 FROM ilac_arama_fts WHERE ilac_arama_fts MATCH ? LIMIT ?)')
+    .get(ftsIfadesi(aranan), FTS_ESIK + 1).n <= FTS_ESIK;
+}
+
 function katalogSayfasi(sube, sorgu, rol, toplamIste = true) {
   const q = typeof sorgu.q === 'string' ? sorgu.q.trim().slice(0, 120) : '';
   const limit = sayiAl(sorgu.limit, 100, 1, 100);
@@ -49,8 +62,15 @@ function katalogSayfasi(sube, sorgu, rol, toplamIste = true) {
   }
   if (q) {
     const aranan = q.toLocaleLowerCase('tr-TR');
-    kosullar.push(`(instr(i.arama_metni, ?)>0 OR ${sqlTurkceKucuk('i.raf_konumu')}=?)`);
-    params.push(aranan, aranan);
+    const raf = `${sqlTurkceKucuk('i.raf_konumu')}=?`;
+    if (ftsKullanilir(aranan)) {
+      // 3+ karakterde trigram eşleşmesi instr() ile aynı alt dize kümesidir; sıra ORDER BY ile aynı kalır.
+      kosullar.push(`(i.id IN (SELECT rowid FROM ilac_arama_fts WHERE ilac_arama_fts MATCH ?) OR ${raf})`);
+      params.push(ftsIfadesi(aranan), aranan);
+    } else {
+      kosullar.push(`(instr(i.arama_metni, ?)>0 OR ${raf})`);
+      params.push(aranan, aranan);
+    }
   }
   if (typeof sorgu.urun_tipi === 'string' && sorgu.urun_tipi) {
     kosullar.push('i.urun_tipi=?');
