@@ -153,27 +153,3 @@
 
 /* Secili sekmenin yazisi koyu zeminde okunur olsun (ustteki genel renk kurali eziyordu) */
 :root[data-tasarim="cam"] .sekme.aktif { color: var(--btn-fg); }
-
-/* Hafif kip: modal, yan/ust/alt cubuk ve kart efektlerini azalt; kontrast korunur */
-:root[data-tasarim="cam"][data-hafif="1"] .card,
-:root[data-tasarim="cam"][data-hafif="1"] .modal,
-:root[data-tasarim="cam"][data-hafif="1"] .login-card {
-  animation: none;
-  box-shadow: none;
-}
-:root[data-tasarim="cam"][data-hafif="1"] :is(.card, .login-card, .sidebar, .topbar .ikon-btn, .modal-backdrop, .alt-cubuk) {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-:root[data-tasarim="cam"][data-hafif="1"] :is(.sidebar, .topbar .ikon-btn, .alt-cubuk, .stat-tile, .sidebar a, .kenar-btn svg) {
-  transition: none;
-}
-:root[data-tasarim="cam"][data-hafif="1"] :is(.sidebar, .nav-gosterge, .stat-tile:hover) {
-  box-shadow: none;
-}
-:root[data-tasarim="cam"][data-hafif="1"] :is(.stat-tile:hover, .sidebar a:hover) {
-  transform: none;
-}
-:root[data-tasarim="cam"][data-hafif="1"] .modal {
-  border: 1px solid var(--ez-border);
-}

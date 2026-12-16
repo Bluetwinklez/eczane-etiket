@@ -189,22 +189,3 @@
   .gst-ciz { stroke-dashoffset: 0; }
   .gst-yay-dolu { stroke-dashoffset: var(--dolu); }
 }
-:root[data-hafif="1"] .gst *,
-:root[data-hafif="1"] .gst-gir { animation: none !important; transition: none !important; }
-:root[data-hafif="1"] .gst-cam,
-:root[data-hafif="1"] .gorunum-cubugu div {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  box-shadow: none;
-}
-:root[data-hafif="1"] .gorunum-cubugu div { border: 1px solid var(--ez-border); }
-:root[data-hafif="1"] .gst-kart,
-:root[data-hafif="1"] .gst-islem,
-:root[data-hafif="1"] .gst-yildiz { box-shadow: none; }
-:root[data-hafif="1"] .gst-kart:hover,
-:root[data-hafif="1"] .gst-islem:hover,
-:root[data-hafif="1"] .gst-yildiz:hover,
-:root[data-hafif="1"] .gst-islem:hover .gst-islem-ikon,
-:root[data-hafif="1"] .gst-gorevler li:hover { transform: none; box-shadow: none; }
-:root[data-hafif="1"] .gst-ciz { stroke-dashoffset: 0; }
-:root[data-hafif="1"] .gst-yay-dolu { stroke-dashoffset: var(--dolu); }

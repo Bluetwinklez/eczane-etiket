@@ -1,105 +1,13 @@
 /* global SayfaIsleri */
 (function () {
-  const BARKOD_DESEN = /^\d{6,20}$/;
-  const ARAMA_DEBOUNCE_MS = 60;
-  const ARAMA_LIMIT = 25;
-  const SEPET_YAN_IS_DEBOUNCE_MS = 250;
-
   let sepet = [];
   let sepetKarekod = []; // okutulan karekodlar: { kod, ilac_id }
   let sonAramaSonuclari = [];
-  let sonAramaSorgusu = '';
-  let aramaSira = 0;
-  let aramaIptal = null;
-  let sepetYanIsTimer = null;
-  let bekleyenEnterIsareti = false;
   let genelKisayolDinleyici = null;
   let onizlemeSayaci = 0;
   let etkilesimSayaci = 0;
   let sonEtkilesim = null;
   let aktifKampanyalar = [];
-
-  function isaretKoy(ad) {
-    try {
-      if (typeof performance !== 'undefined' && typeof performance.mark === 'function') performance.mark(ad);
-    } catch { /* performans API yoksa yoksay */ }
-  }
-
-  function olcumKoy(ad, baslangic, bitis) {
-    try {
-      if (typeof performance !== 'undefined' && typeof performance.measure === 'function') performance.measure(ad, baslangic, bitis);
-    } catch { /* eksik isaret veya eski ortam */ }
-  }
-
-  function enterIsaretiBaslat() {
-    bekleyenEnterIsareti = true;
-    isaretKoy('eczam:pos-enter');
-  }
-
-  function sepetMutasyonuIsaretle() {
-    if (!bekleyenEnterIsareti) return;
-    bekleyenEnterIsareti = false;
-    isaretKoy('eczam:pos-sepet-mutasyon');
-    olcumKoy('eczam:pos-barkod-ekle', 'eczam:pos-enter', 'eczam:pos-sepet-mutasyon');
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => {
-        isaretKoy('eczam:pos-sepet-paint');
-        olcumKoy('eczam:pos-barkod-paint', 'eczam:pos-enter', 'eczam:pos-sepet-paint');
-      });
-    }
-  }
-
-  function aramaIsteginiIptalEt() {
-    if (aramaIptal) {
-      aramaIptal.abort();
-      aramaIptal = null;
-    }
-  }
-
-  async function aramaGetir(url, signal) {
-    if (typeof fetch !== 'function') return Api.get(url);
-    let res;
-    try {
-      res = await fetch(url, { method: 'GET', headers: {}, credentials: 'same-origin', signal });
-    } catch (err) {
-      if (err && err.name === 'AbortError') return null;
-      window.dispatchEvent(new CustomEvent('eczanem:baglanti', { detail: { var: false } }));
-      throw new Error('Sunucuya ulaşılamıyor; bağlantıyı kontrol edin', { cause: err });
-    }
-    window.dispatchEvent(new CustomEvent('eczanem:baglanti', { detail: { var: true } }));
-    const contentType = res.headers.get('content-type') || '';
-    const data = contentType.includes('application/json') ? await res.json() : await res.text();
-    if (res.status === 401) {
-      if (!location.pathname.endsWith('login.html')) window.location.href = 'login.html';
-      throw new Error((data && data.error) || 'Oturum sona erdi');
-    }
-    if (res.status === 403 && data && ['SIFRE_DEGISTIRILMELI', 'IKI_ADIM_KURULUM'].includes(data.kod)) {
-      if (!location.pathname.endsWith('login.html')) window.location.href = 'login.html';
-      throw new Error(data.error);
-    }
-    if (!res.ok) {
-      const err = new Error((data && data.error) || 'Bir hata oluştu');
-      err.status = res.status;
-      err.data = data;
-      throw err;
-    }
-    return data;
-  }
-
-  function sepetYanIsleriPlanla() {
-    clearTimeout(sepetYanIsTimer);
-    if (!sepet.length) {
-      onizlemeGuncelle();
-      etkilesimKontrolEt();
-      oneriGuncelle();
-      return;
-    }
-    sepetYanIsTimer = setTimeout(() => {
-      onizlemeGuncelle();
-      etkilesimKontrolEt();
-      oneriGuncelle();
-    }, SEPET_YAN_IS_DEBOUNCE_MS);
-  }
 
   function sepetAraToplam() {
     return sepet.reduce((sum, k) => sum + k.adet * k.satis_fiyati, 0);
@@ -112,31 +20,30 @@
     return Math.min(ust, Math.max(0, Number(el.value) || 0));
   }
 
-  function sepetSatirHtml(k, idx) {
-    return `
+  function sepetiCiz() {
+    const liste = document.getElementById('sepet-liste');
+    liste.innerHTML = sepet.length
+      ? sepet
+          .map(
+            (k, idx) => `
         <div class="cart-item">
           <div class="name">${UI.esc(k.ad)}<br /><small>${UI.tl(k.satis_fiyati)} / adet</small><div class="kampanya-etiketi" data-ilac="${k.ilac_id}"></div>
             ${['ilac', 'takviye'].includes(k.urun_tipi || 'ilac') ? `<input class="sepet-kullanim" data-idx="${idx}" placeholder="${WebDil.t("Kullanım (örn. Günde 2x1 tok)")}" value="${UI.esc(k.kullanim || '')}" />` : ''}</div>
           <input type="number" min="1" max="${k.mevcutStok}" value="${k.adet}" data-idx="${idx}" class="sepet-adet" aria-label="${WebDil.t('Adet')} · ${UI.esc(k.ad)}" />
           <button class="secondary" data-action="cikar" data-idx="${idx}">${WebDil.t("Sil")}</button>
-        </div>`;
-  }
+        </div>`
+          )
+          .join('')
+      : `<div class="empty-state">${WebDil.t("Sepet boş")}</div>`;
 
-  function sepetOzetiniGuncelle() {
     const araToplam = sepetAraToplam();
     const yuzde = indirimYuzdesiOku();
     const indirimTutari = Math.round(araToplam * (yuzde / 100) * 100) / 100;
     toplamlariYaz({ ara_toplam: araToplam, kampanya_indirimi: 0, indirim_tutari: indirimTutari, toplam_tutar: araToplam - indirimTutari });
     recetePaneliniGuncelle();
-    sepetYanIsleriPlanla();
-  }
-
-  function sepetiCiz() {
-    const liste = document.getElementById('sepet-liste');
-    liste.innerHTML = sepet.length
-      ? sepet.map((k, idx) => sepetSatirHtml(k, idx)).join('')
-      : `<div class="empty-state">${WebDil.t("Sepet boş")}</div>`;
-    sepetOzetiniGuncelle();
+    onizlemeGuncelle();
+    etkilesimKontrolEt();
+    oneriGuncelle();
   }
 
   // Urun rehberinden kasa kartlari: satistan once hastaya sorulacaklar ve birlikte onerilebilecek stoktaki urunler
@@ -380,7 +287,7 @@
         indirim: Math.round(((h.kampanya_indirimi || 0) + (h.indirim_tutari || 0) + (h.puan_indirimi || 0)) * 100) / 100,
         toplam: h.toplam_tutar
       });
-    }, 250);
+    }, 150);
   }
 
   function toplamlariYaz(h) {
@@ -455,29 +362,15 @@
   const kullanimEtiketleriAc = (satisId) => window.KullanimEtiketleriAc(satisId);
 
   function sepeteEkle(ilac) {
-    const liste = document.getElementById('sepet-liste');
-    const idx = sepet.findIndex((k) => k.ilac_id === ilac.id);
-    if (idx !== -1) {
-      const mevcut = sepet[idx];
-      if (mevcut.adet >= ilac.stok) {
-        bekleyenEnterIsareti = false;
-        return false;
-      }
-      mevcut.adet += 1;
-      const adetInput = liste && liste.querySelector(`.sepet-adet[data-idx="${idx}"]`);
-      if (adetInput) {
-        adetInput.value = String(mevcut.adet);
-        sepetOzetiniGuncelle();
-      } else {
-        sepetiCiz();
-      }
+    const mevcut = sepet.find((k) => k.ilac_id === ilac.id);
+    if (mevcut) {
+      if (mevcut.adet < ilac.stok) mevcut.adet += 1;
     } else {
       if (ilac.stok <= 0) {
-        bekleyenEnterIsareti = false;
         UI.toast(WebDil.t("Bu ilacın stoğu yok"), 'error');
-        return false;
+        return;
       }
-      const yeni = {
+      sepet.push({
         ilac_id: ilac.id,
         ad: ilac.ad,
         satis_fiyati: ilac.satis_fiyati,
@@ -487,17 +380,9 @@
         recete_turu: ilac.recete_turu || null,
         urun_tipi: ilac.urun_tipi || 'ilac',
         kullanim: ''
-      };
-      sepet.push(yeni);
-      if (liste && sepet.length > 1 && liste.querySelector('.cart-item')) {
-        liste.insertAdjacentHTML('beforeend', sepetSatirHtml(yeni, sepet.length - 1));
-        sepetOzetiniGuncelle();
-      } else {
-        sepetiCiz();
-      }
+      });
     }
-    sepetMutasyonuIsaretle();
-    return true;
+    sepetiCiz();
   }
 
   // Okutulan kutudan daha once miadi dolacak bir parti stokta varsa (FEFO) eczaciya sorulur
@@ -584,37 +469,13 @@
     }
   }
 
-  async function aramaSonuclariniCiz(q, { barkodOncelik = false } = {}) {
+  async function aramaSonuclariniCiz(q) {
     const tbody = document.getElementById('arama-tbody');
     const arama = document.getElementById('pos-arama');
-    aramaIsteginiIptalEt();
-    const sira = ++aramaSira;
-    if (!q) {
-      sonAramaSonuclari = [];
-      sonAramaSorgusu = '';
-      if (tbody && tbody.isConnected) {
-        tbody.innerHTML = `<tr><td colspan="4" class="empty-state">${WebDil.t("Aramak için ilaç adı veya barkod yazın")}</td></tr>`;
-      }
-      return [];
-    }
-    const denetleyici = typeof AbortController === 'function' ? new AbortController() : null;
-    aramaIptal = denetleyici;
-    const signal = denetleyici ? denetleyici.signal : undefined;
-    let sonuclar = null;
-    if (barkodOncelik && BARKOD_DESEN.test(q)) {
-      const tam = await aramaGetir('/api/ilaclar/ara?' + new URLSearchParams({ barkod: q, limit: 1 }), signal);
-      if (tam === null || sira !== aramaSira) return [];
-      if (tam.satirlar && tam.satirlar.length) sonuclar = tam.satirlar;
-    }
-    if (!sonuclar) {
-      const veri = await aramaGetir('/api/ilaclar/ara?' + new URLSearchParams({ q, limit: ARAMA_LIMIT }), signal);
-      if (veri === null || sira !== aramaSira) return [];
-      sonuclar = veri.satirlar || [];
-    }
-    if (aramaIptal === denetleyici) aramaIptal = null;
-    if (!tbody || !tbody.isConnected || arama.value.trim() !== q) return [];
+    const params = new URLSearchParams({ q, limit: 100 });
+    const sonuclar = q ? (await Api.get('/api/ilaclar/ara?' + params)).satirlar : [];
+    if (!tbody.isConnected || arama.value.trim() !== q) return [];
     sonAramaSonuclari = sonuclar;
-    sonAramaSorgusu = q;
     tbody.innerHTML = sonuclar.length
       ? sonuclar
           .map(
@@ -629,8 +490,6 @@
           )
           .join('')
       : `<tr><td colspan="4" class="empty-state">${WebDil.t("Aramak için ilaç adı veya barkod yazın")}</td></tr>`;
-    isaretKoy('eczam:pos-arama-sonuc');
-    olcumKoy('eczam:pos-arama', 'eczam:pos-arama-girdi', 'eczam:pos-arama-sonuc');
     return sonuclar;
   }
 
@@ -818,53 +677,31 @@
       const aramaInput = document.getElementById('pos-arama');
       aramaInput.addEventListener('input', (e) => {
         clearTimeout(aramaTimer);
-        aramaIsteginiIptalEt();
-        aramaSira += 1;
         sonAramaSonuclari = [];
-        sonAramaSorgusu = '';
         document.getElementById('arama-tbody').replaceChildren();
-        isaretKoy('eczam:pos-arama-girdi');
         // Karekod okutuluyorsa okuyucunun Enter'ini bekle, ara sonuc listesi gosterme
         if (UI.karekodaBenziyor(e.target.value)) return;
-        const q = e.target.value.trim();
-        if (!q) {
-          aramaSonuclariniCiz('');
-          return;
-        }
-        aramaTimer = setTimeout(
-          () => aramaSonuclariniCiz(q, { barkodOncelik: BARKOD_DESEN.test(q) }).catch((err) => UI.toast(err.message, 'error')),
-          ARAMA_DEBOUNCE_MS
-        );
+        aramaTimer = setTimeout(() => aramaSonuclariniCiz(e.target.value.trim()).catch((err) => UI.toast(err.message, 'error')), 200);
       });
       aramaInput.addEventListener('keydown', async (e) => {
         if (e.key !== 'Enter') return;
         if (UI.karekodaBenziyor(aramaInput.value)) {
           e.preventDefault();
           clearTimeout(aramaTimer);
-          aramaIsteginiIptalEt();
-          enterIsaretiBaslat();
           await karekodIleEkle(aramaInput.value);
-          bekleyenEnterIsareti = false;
           aramaInput.value = '';
-          if (aramaInput.isConnected && document.activeElement !== aramaInput) aramaInput.focus();
           return;
         }
         const q = aramaInput.value.trim();
         if (!q) return;
         e.preventDefault();
         clearTimeout(aramaTimer);
-        enterIsaretiBaslat();
         try {
-          const [ilk] = sonAramaSorgusu === q && sonAramaSonuclari.length
-            ? sonAramaSonuclari
-            : await aramaSonuclariniCiz(q, { barkodOncelik: true });
+          const [ilk] = sonAramaSonuclari.length ? sonAramaSonuclari : await aramaSonuclariniCiz(q);
           if (ilk) sepeteEkle(ilk);
-          else bekleyenEnterIsareti = false;
         } catch (err) {
-          bekleyenEnterIsareti = false;
           UI.toast(err.message, 'error');
         }
-        if (aramaInput.isConnected && document.activeElement !== aramaInput) aramaInput.focus();
       });
 
       container.querySelectorAll('[data-hizli]').forEach((b) =>
