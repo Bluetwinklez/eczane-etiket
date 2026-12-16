@@ -488,17 +488,25 @@ const HAFIF_ISLER = new Map([
   ['utsCsv', utsCsvUret]
 ]);
 
+// İşçi sonucu ana iş parçacığına gönderir. Tampon kopyalanmadan aktarılır; bayt sınırını aşan sonuç gönderilmez.
+function sonucGonder(port, id, sonuc, enCokBayt) {
+  const tampon = Buffer.isBuffer(sonuc);
+  if (tampon && enCokBayt && sonuc.byteLength > enCokBayt) {
+    port.postMessage({ id, hata: `Ağır okuma sonucu çok büyük (${sonuc.byteLength} bayt)`, kod: 'AGIR_IS_COK_BUYUK' });
+    return;
+  }
+  if (tampon && sonuc.byteLength !== sonuc.buffer.byteLength) sonuc = Uint8Array.from(sonuc);
+  port.postMessage({ id, sonuc, tampon }, tampon ? [sonuc.buffer] : []);
+}
+
 // Hafif isci yolu: db.js ve express'i yuklemeden yalnizca salt okunur SQLite ile calisir.
 if (!isMainThread && workerData?.hafif) {
-  parentPort.on('message', ({ id, isAdi, veri, veritabani }) => {
+  parentPort.on('message', ({ id, isAdi, veri, veritabani, enCokBayt }) => {
     let baglanti;
     try {
       baglanti = new DatabaseSync(veritabani, { readOnly: true });
       baglanti.exec('PRAGMA busy_timeout = 5000; BEGIN');
-      let sonuc = HAFIF_ISLER.get(isAdi)(baglanti, veri);
-      const tampon = Buffer.isBuffer(sonuc);
-      if (tampon && sonuc.byteLength !== sonuc.buffer.byteLength) sonuc = Uint8Array.from(sonuc);
-      parentPort.postMessage({ id, sonuc, tampon }, tampon ? [sonuc.buffer] : []);
+      sonucGonder(parentPort, id, HAFIF_ISLER.get(isAdi)(baglanti, veri), enCokBayt);
     } catch (err) {
       parentPort.postMessage({ id, hata: err?.message || String(err), kod: err?.code });
     } finally {
@@ -512,11 +520,27 @@ if (!isMainThread && workerData?.hafif) {
 
   const ISCI_SINIRI = 2;
   const ZAMAN_ASIMI_MS = 5 * 60 * 1000;
-  const HAFIF_BOSTA_MS = 15 * 1000;
+  // Paket 12: tam işçi (db.js + rotalar) iş başına açılır ('is') ya da 1-2 tanesi boşta sıcak tutulur.
+  const kipHam = String(process.env.ECZAM_AGIR_ISCI_KIP || '').trim();
+  const KALICI_AGIR = kipHam === 'is' ? 0 : kipHam === '2' ? 2 : 1;
+  // Sınırlar testlerde değiştirilebilir: kuyrukta en çok iş, tek sonucun en çok baytı ve boşta bekleme.
+  const sinirlar = {
+    sira: 32,
+    bayt: 256 * 1024 * 1024,
+    hafifBostaMs: 15 * 1000,
+    agirBostaMs: 2 * 60 * 1000
+  };
   const sira = [];
   let calisan = 0;
-  const bosHafifIsciler = [];
-  let hafifIsId = 0;
+  let isId = 0;
+  let isciIsi = 0;
+  let acilanIsci = 0;
+  let kapandi = false;
+  const calisanIsler = new Set();
+  const havuzlar = {
+    hafif: { bos: [], kalici: () => ISCI_SINIRI, bostaMs: () => sinirlar.hafifBostaMs, dosya: __filename, workerData: { hafif: true } },
+    agir: { bos: [], kalici: () => KALICI_AGIR, bostaMs: () => sinirlar.agirBostaMs, dosya: require.resolve('./agirIsci'), workerData: { kalici: true } }
+  };
 
   const isler = new Map([
     ['stokAnalizi', () => require('./routes/stokAnalizi').agirIsler.liste],
@@ -529,11 +553,20 @@ if (!isMainThread && workerData?.hafif) {
     ['utsCsv', () => HAFIF_ISLER.get('utsCsv')],
     ['ilacCsv', () => require('./routes/ilaclar').agirIsler.csv],
     ['ilacTamListe', () => require('./routes/ilaclar').agirIsler.tamListe],
-    ['yedekExport', () => require('./yedek').yedekDisaAktar]
+    ['yedekExport', () => require('./yedek').yedekDisaAktar],
+    ['aylikRaporPdf', () => {
+      // raporVerisi bu rotaları tembel yükler. Modül açılışındaki yazmalar işçinin salt okunur bağlantısına gitmesin.
+      for (const modul of ['./routes/muhasebe', './routes/raporlar', './routes/faturalar']) require(modul);
+      return require('./routes/aylikRapor').agirIsler.pdf;
+    }]
   ]);
 
   function iptalHatasi() {
     return Object.assign(new Error('Ağır okuma işi iptal edildi'), { code: 'ABORT_ERR' });
+  }
+
+  function kapandiHatasi() {
+    return Object.assign(new Error('Sunucu kapanıyor; ağır okuma işi yapılmadı'), { code: 'AGIR_IS_KAPANDI', status: 503 });
   }
 
   function isiYurut(isAdi, baglanti, veri) {
@@ -541,24 +574,45 @@ if (!isMainThread && workerData?.hafif) {
     return dbContext.run(baglanti, () => is(baglanti, veri));
   }
 
-  function hafifIsciAl() {
-    if (bosHafifIsciler.length) {
-      const kayit = bosHafifIsciler.pop();
+  // Veri nesli: bağlantının kendi yazıları (total_changes) ve diğer bağlantıların commit'leri (data_version).
+  // Herhangi bir yazıda değişir; önbellek bu anahtarla bayat sonuç vermez. Açık işlemde ya da bellek
+  // veritabanında null döner (iş o bağlantıda, önbelleksiz çalışır).
+  const baglantiKimlikleri = new WeakMap();
+  let sonBaglantiKimligi = 0;
+  function veriNesli(baglanti = dbContext.getStore() || baseDb) {
+    if (baglanti.isTransaction) return null;
+    const dosya = baglanti.prepare("SELECT file FROM pragma_database_list WHERE name = 'main'").get()?.file;
+    if (!dosya) return null;
+    if (!baglantiKimlikleri.has(baglanti)) baglantiKimlikleri.set(baglanti, ++sonBaglantiKimligi);
+    const degisim = baglanti.prepare('SELECT total_changes() AS n').get().n;
+    const disDegisim = baglanti.prepare('PRAGMA data_version').get().data_version;
+    return `${baglantiKimlikleri.get(baglanti)}:${degisim}:${disDegisim}:${dosya}`;
+  }
+
+  function isciAl(havuz, nesil) {
+    if (havuz.bos.length) {
+      let konum = havuz.bos.length - 1;
+      if (nesil) {
+        const eslesen = havuz.bos.findLastIndex((k) => k.isci.sonNesil === nesil);
+        if (eslesen !== -1) konum = eslesen;
+      }
+      const [kayit] = havuz.bos.splice(konum, 1);
       kayit.temizle();
       kayit.isci.ref();
       return kayit.isci;
     }
-    return new Worker(__filename, { workerData: { hafif: true } });
+    acilanIsci++;
+    return new Worker(havuz.dosya, { workerData: havuz.workerData });
   }
 
-  function hafifIsciIadeEt(isci) {
-    if (bosHafifIsciler.length >= ISCI_SINIRI) {
+  function isciIadeEt(havuz, isci) {
+    if (kapandi || havuz.bos.length >= havuz.kalici()) {
       void isci.terminate();
       return;
     }
     const temizle = () => {
-      const konum = bosHafifIsciler.indexOf(kayit);
-      if (konum !== -1) bosHafifIsciler.splice(konum, 1);
+      const konum = havuz.bos.indexOf(kayit);
+      if (konum !== -1) havuz.bos.splice(konum, 1);
       clearTimeout(bostaZamanlayici);
       isci.off('error', temizle);
       isci.off('exit', temizle);
@@ -567,25 +621,28 @@ if (!isMainThread && workerData?.hafif) {
     const bostaZamanlayici = setTimeout(() => {
       temizle();
       void isci.terminate();
-    }, HAFIF_BOSTA_MS);
+    }, havuz.bostaMs());
     bostaZamanlayici.unref();
     isci.once('error', temizle);
     isci.once('exit', temizle);
     isci.unref();
-    bosHafifIsciler.push(kayit);
+    havuz.bos.push(kayit);
   }
 
-  function hafifGorevBaslat(gorev) {
-    const { isAdi, veri, veritabani, signal, resolve, reject } = gorev;
+  // Kalıcı işçide iş: iş mesajla gider, işçi her iş için bağlantıyı açar ve iş bitince kapatır.
+  // İptal, zaman aşımı ve çökmede işçi sonlandırılır ve havuza dönmez.
+  function havuzGoreviBaslat(gorev, havuz) {
+    const { isAdi, veri, veritabani, nesil, signal, resolve, reject } = gorev;
     let isci;
     try {
-      isci = hafifIsciAl();
+      isci = isciAl(havuz, nesil);
     } catch (err) {
       reject(err);
       return;
     }
     calisan++;
-    const isId = ++hafifIsId;
+    isciIsi++;
+    const id = ++isId;
     let bitti = false;
     const temizleDinleyiciler = () => {
       clearTimeout(zamanlayici);
@@ -593,14 +650,17 @@ if (!isMainThread && workerData?.hafif) {
       isci.off('message', mesajAl);
       isci.off('error', hataAl);
       isci.off('exit', cikisAl);
+      calisanIsler.delete(kayit);
     };
     const bitir = (err, sonuc, iadeEt) => {
       if (bitti) return;
       bitti = true;
       temizleDinleyiciler();
       calisan--;
-      if (iadeEt) hafifIsciIadeEt(isci);
-      else void isci.terminate();
+      if (iadeEt) {
+        isci.sonNesil = nesil;
+        isciIadeEt(havuz, isci);
+      } else void isci.terminate();
       if (err) reject(err);
       else resolve(sonuc);
       siradakiniBaslat();
@@ -611,6 +671,8 @@ if (!isMainThread && workerData?.hafif) {
       sonlandirmaHatasi = err;
       void isci.terminate();
     };
+    const kayit = { sonlandir };
+    calisanIsler.add(kayit);
     const calismaIptal = () => sonlandir(iptalHatasi());
     if (signal) signal.addEventListener('abort', calismaIptal, { once: true });
     const zamanlayici = setTimeout(() => {
@@ -618,7 +680,7 @@ if (!isMainThread && workerData?.hafif) {
     }, ZAMAN_ASIMI_MS);
     zamanlayici.unref();
     const mesajAl = (mesaj) => {
-      if (sonlandirmaHatasi || mesaj.id !== isId) return;
+      if (sonlandirmaHatasi || mesaj.id !== id) return;
       if (mesaj.hata) {
         const err = new Error(mesaj.hata);
         if (mesaj.kod) err.code = mesaj.kod;
@@ -634,59 +696,69 @@ if (!isMainThread && workerData?.hafif) {
     isci.once('error', hataAl);
     isci.once('exit', cikisAl);
     try {
-      isci.postMessage({ id: isId, isAdi, veri, veritabani });
+      isci.postMessage({ id, isAdi, veri, veritabani, enCokBayt: sinirlar.bayt });
     } catch (err) {
       bitir(err, null, true);
     }
   }
 
+  // İş başına işçi (eski yol, ECZAM_AGIR_ISCI_KIP=is): işçi işi workerData ile alır ve bitince kapanır.
+  function tekIsciGoreviBaslat(gorev) {
+    const { isAdi, veri, veritabani, signal, resolve, reject } = gorev;
+    let isci;
+    try {
+      isci = new Worker(require.resolve('./agirIsci'), { workerData: { isAdi, veri, veritabani, enCokBayt: sinirlar.bayt } });
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    acilanIsci++;
+    calisan++;
+    isciIsi++;
+    let mesaj;
+    let hata;
+    const sonlandir = (err) => {
+      hata ??= err;
+      void isci.terminate();
+    };
+    const kayit = { sonlandir };
+    calisanIsler.add(kayit);
+    const calismaIptal = () => sonlandir(iptalHatasi());
+    if (signal) signal.addEventListener('abort', calismaIptal, { once: true });
+    const zamanlayici = setTimeout(() => {
+      sonlandir(Object.assign(new Error('Ağır okuma işi zaman aşımına uğradı'), { code: 'AGIR_IS_ZAMAN_ASIMI' }));
+    }, ZAMAN_ASIMI_MS);
+    zamanlayici.unref();
+    isci.once('message', (sonuc) => { mesaj = sonuc; });
+    isci.once('error', (err) => { hata ??= err; });
+    isci.once('exit', (kod) => {
+      clearTimeout(zamanlayici);
+      if (signal) signal.removeEventListener('abort', calismaIptal);
+      calisanIsler.delete(kayit);
+      calisan--;
+      if (hata) reject(hata);
+      else if (mesaj?.hata) reject(Object.assign(new Error(mesaj.hata), mesaj.kod ? { code: mesaj.kod } : {}));
+      else if (kod !== 0 || !mesaj) reject(new Error(`Ağır okuma işçisi sonuç vermeden kapandı (${kod})`));
+      else {
+        const { sonuc, tampon } = mesaj;
+        resolve(tampon ? Buffer.from(sonuc.buffer, sonuc.byteOffset, sonuc.byteLength) : sonuc);
+      }
+      siradakiniBaslat();
+    });
+  }
+
   function siradakiniBaslat() {
     while (calisan < ISCI_SINIRI && sira.length) {
       const gorev = sira.shift();
-      const { isAdi, veri, veritabani, signal, siraIptal, resolve, reject } = gorev;
+      const { signal, siraIptal, reject } = gorev;
       if (signal && siraIptal) signal.removeEventListener('abort', siraIptal);
       if (signal?.aborted) {
         reject(iptalHatasi());
         continue;
       }
-      if (HAFIF_ISLER.has(isAdi)) {
-        hafifGorevBaslat(gorev);
-        continue;
-      }
-      let isci;
-      try {
-        isci = new Worker(require.resolve('./agirIsci'), { workerData: { isAdi, veri, veritabani } });
-      } catch (err) {
-        reject(err);
-        continue;
-      }
-      calisan++;
-      let mesaj;
-      let hata;
-      const calismaIptal = () => {
-        hata ??= iptalHatasi();
-        void isci.terminate();
-      };
-      if (signal) signal.addEventListener('abort', calismaIptal, { once: true });
-      const zamanlayici = setTimeout(() => {
-        hata = Object.assign(new Error('Ağır okuma işi zaman aşımına uğradı'), { code: 'AGIR_IS_ZAMAN_ASIMI' });
-        void isci.terminate();
-      }, ZAMAN_ASIMI_MS);
-      zamanlayici.unref();
-      isci.once('message', (sonuc) => { mesaj = sonuc; });
-      isci.once('error', (err) => { hata ??= err; });
-      isci.once('exit', (kod) => {
-        clearTimeout(zamanlayici);
-        if (signal) signal.removeEventListener('abort', calismaIptal);
-        calisan--;
-        if (hata) reject(hata);
-        else if (kod !== 0 || !mesaj) reject(new Error(`Ağır okuma işçisi sonuç vermeden kapandı (${kod})`));
-        else {
-          const { sonuc, tampon } = mesaj;
-          resolve(tampon ? Buffer.from(sonuc.buffer, sonuc.byteOffset, sonuc.byteLength) : sonuc);
-        }
-        siradakiniBaslat();
-      });
+      if (HAFIF_ISLER.has(gorev.isAdi)) havuzGoreviBaslat(gorev, havuzlar.hafif);
+      else if (KALICI_AGIR) havuzGoreviBaslat(gorev, havuzlar.agir);
+      else tekIsciGoreviBaslat(gorev);
     }
   }
 
@@ -697,8 +769,12 @@ if (!isMainThread && workerData?.hafif) {
     const veritabani = baglanti.prepare("SELECT file FROM pragma_database_list WHERE name = 'main'").get()?.file;
     // Açık bir işlemin henüz kaydedilmemiş değişikliklerini yalnızca aynı bağlantı görür.
     if (!veritabani || baglanti.isTransaction) return isiYurut(isAdi, baglanti, veri);
+    if (kapandi) throw kapandiHatasi();
+    if (sira.length >= sinirlar.sira) {
+      throw Object.assign(new Error('Ağır okuma sırası dolu; biraz sonra yeniden deneyin'), { code: 'AGIR_IS_SIRA_DOLU', status: 503 });
+    }
     return new Promise((resolve, reject) => {
-      const gorev = { isAdi, veri, veritabani, signal, siraIptal: null, resolve, reject };
+      const gorev = { isAdi, veri, veritabani, nesil: veri?.nesil ?? null, signal, siraIptal: null, resolve, reject };
       if (signal) {
         gorev.siraIptal = () => {
           const konum = sira.indexOf(gorev);
@@ -714,9 +790,45 @@ if (!isMainThread && workerData?.hafif) {
     });
   }
 
+  // Sunucu kapanırken: sıradaki işler reddedilir, çalışan ve boştaki işçiler sonlandırılır.
+  // Böylece işçilerin okuma anlık görüntüsü WAL denetim noktasını bekletmez.
+  async function kapat() {
+    kapandi = true;
+    for (const gorev of sira.splice(0)) {
+      if (gorev.signal && gorev.siraIptal) gorev.signal.removeEventListener('abort', gorev.siraIptal);
+      gorev.reject(kapandiHatasi());
+    }
+    const bekleyen = [];
+    for (const havuz of Object.values(havuzlar)) {
+      for (const { isci, temizle } of havuz.bos.splice(0)) {
+        temizle();
+        bekleyen.push(isci.terminate());
+      }
+    }
+    for (const kayit of calisanIsler) kayit.sonlandir(kapandiHatasi());
+    await Promise.allSettled(bekleyen);
+  }
+
+  function durum() {
+    return {
+      kip: KALICI_AGIR ? `kalici${KALICI_AGIR}` : 'is',
+      calisan,
+      sira: sira.length,
+      bosHafif: havuzlar.hafif.bos.length,
+      bosAgir: havuzlar.agir.bos.length,
+      isciIsi,
+      acilanIsci
+    };
+  }
+
   module.exports = {
     calistir,
     isiYurut,
+    veriNesli,
+    kapat,
+    durum,
+    sinirlar,
+    sonucGonder,
     depoKarsilastirmaHesapla,
     musteriSegmentleriHesapla,
     MUSTERI_SEGMENT_ADLARI,

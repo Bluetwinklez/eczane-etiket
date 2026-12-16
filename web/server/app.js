@@ -264,6 +264,8 @@ app.use((err, req, res, next) => {
   const { hataKaydet } = require('./hataGunlugu');
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Gönderilen veri çok büyük' });
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'İstek gövdesi okunamadı' });
+  // Ağır okuma sırası dolu ya da sunucu kapanıyor: istemci biraz sonra yeniden dener
+  if ((err.code === 'AGIR_IS_SIRA_DOLU' || err.code === 'AGIR_IS_KAPANDI') && !res.headersSent) return res.status(503).json({ error: err.message });
   // Yanlis turde deger (nesne, dizi, cok buyuk sayi) veritabanina baglanamadiysa bu istemci hatasidir
   if (/cannot be bound to SQLite parameter|datatype mismatch|Unknown named parameter/i.test(String(err.message))) return res.status(400).json({ error: 'Gönderilen değerlerden biri geçersiz' });
   // Baska kayitlarda kullanilan kayit silinemez (ornegin siparisi olan tedarikci)

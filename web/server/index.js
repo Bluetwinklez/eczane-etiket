@@ -21,7 +21,9 @@ function kapat(bayrakla) {
   Promise.race([
     Promise.all(sunucular.map((sunucu) => new Promise((bitti) => sunucu.close(bitti)))),
     new Promise((bitti) => setTimeout(bitti, 3000).unref()),
-  ]).then(() => {
+  ]).then(async () => {
+    // Çalışan ağır okuma işçisi kapanmadan WAL sıfırlanamaz (okuma anlık görüntüsü açık kalır).
+    await Promise.race([require('./agirIs').kapat(), new Promise((bitti) => setTimeout(bitti, 1000).unref())]);
     let kod = 0;
     try {
       const { busy } = baseDb.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
