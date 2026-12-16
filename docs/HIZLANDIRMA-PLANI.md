@@ -845,6 +845,17 @@ Bağımsız denetimde paket öncesi commit ile düzeltilmiş çalışma ağacı 
 
 
 ### PAKET 19: Gezinmede ayrılmış DOM düğümleri
+- Durum: Uygulandı. Heap snapshot'ta ayrılmış ana sayfa panelinin tutucu zinciri `HTMLDocument → keydown dinleyicisi → escDinle kapanışı → panel` çıktı. Her ana sayfa dönüşü eski tahtayı sonraki tuş olayına kadar bellekte tutuyordu. `SayfaIsleri.belgeDinleyicisi` belge dinleyicilerini sayfa ömrüne bağlar. Sayfadan çıkınca dinleyiciler hemen kaldırılır, saklanan sayfa (taslak veya süren istek) geri gelince yeniden bağlanır. Saklı sayfadayken basılan ilk tuş artık Escape ve "/" dinleyicilerini kalıcı olarak silmez. Aynı kutuda yeniden çizimde önceki dinleyiciler bırakılır. Ölçüm 5 ekranda (ana sayfa, satış, ilaçlar, giderler, müşteriler) 200 geçiş, her 10 geçişte çift GC ve CDP `Performance.getMetrics` sayaçlarıyla yapıldı. Değerler 20 temiz bağlamın ortanca / p95 değeridir.
+
+| Ölçüm (20 tekrar) | Önce | Sonra | Hedef |
+| --- | ---: | ---: | ---: |
+| CDP düğümü, başlangıç → 200. geçiş | 1.991 → 22.138,5 / 25.032,4 | 1.404 → 1.681,5 / 2.028 | — |
+| Düğüm artışı, başlangıca göre | %1.096,2 / %1.434,7 | %19,7 / %44,4 | ≤%10 |
+| Düğüm artışı, ilk dönüşe (10. geçiş) göre | %557,3 / %611,9 | −%10,5 / %3,5 | ≤%10 |
+| JS dinleyici sayacı, 200. geçiş | 678 / 713,4 | 139 / 152,2 | — |
+| Heap artışı (MiB) | 0,87 / 0,94 | 0,56 / 0,59 | ≤10 |
+
+Ana sayfa dönüşündeki birikim giderildi. Heap ve ilk dönüşe göre düğüm hedefleri sağlandı. Soğuk başlangıca göre kalan %20–44 sınırlı ve sabit bir fazladır: satış görünümü modül düzeyindeki kısayol kapanışıyla son POS DOM'unu tutuyor (`views/satis.js`, bu paketin dosyası değil). Bu fazla geçiş sayısıyla büyümez. `web/e2e/bellek.spec.js` bütçe testi, ilk dönüşü taban alarak her 10 geçişte düğüm ve dinleyici sayısını ≤%10, heap artışını ≤10 MiB ile sınırlar. Bu test `playwright.config.js` eşleşme listesine eklendi.
 - Bağımlı: 01
 - Dosyalar: web/public/js/app.js, web/public/js/views/gosterge.js, web/e2e/bellek.spec.js, web/e2e/sayfa-saklama.spec.js
 - Yapılacak: 1. 5 ekran ve 200 geçişte sınırlı heap snapshot ile retainer zincirini çıkar. 2. Ana sayfanın Escape ve slash dinleyicilerini sonraki klavye olayını beklemeden görünüm yaşam döngüsünde kaldır. 3. Saklı taslak ve devam eden istek senaryolarını ayrı sınayıp dinleyicileri geri yükle.

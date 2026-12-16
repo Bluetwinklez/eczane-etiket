@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 // Gosterge (Ana Sayfa): banko tahtasi. Ustte gunun ozeti (ciro, satis adedi, aylik hedef, stok uyarilari,
 // yapilacaklar), ortada uc sutunlu tahta (son satislar, gorev/recete kontrolu, emanet-fatura-SKT),
 // sagda secili kartin ayrintisi, altta durum seridi. Butun sayilar gercek API yanitlarindan gelir;
@@ -214,10 +215,31 @@
       <span>${esc(recete.toplam)} reçete · ${esc(recete.hatali)} hatalı · ${esc(recete.incele)} incele · ${esc(recete.bekleyen)} bekliyor</span></div></li>`;
   }
 
+  // Escape ve "/" dinleyicileri ana sayfanin yasam dongusune baglidir: sayfa kabugu (SayfaIsleri)
+  // sayfadan cikinca kaldirir, saklanan sayfa geri gelince yeniden baglar. Ayni kutuda yeniden
+  // cizimde oncekiler hemen kaldirilir; kapanislar eski paneli ve tahtayi bellekte tutmaz.
+  let dinleyiciKaldiricilar = [];
+  function belgeDinleyicileriniKaldir() {
+    const kaldiricilar = dinleyiciKaldiricilar;
+    dinleyiciKaldiricilar = [];
+    kaldiricilar.forEach((kaldir) => kaldir());
+  }
+  function belgeDinleyicileriniBagla(container, dinleyiciler) {
+    belgeDinleyicileriniKaldir();
+    dinleyiciKaldiricilar = dinleyiciler.map((dinleyici) => {
+      if (typeof SayfaIsleri !== 'undefined' && SayfaIsleri.belgeDinleyicisi) {
+        return SayfaIsleri.belgeDinleyicisi(container, 'keydown', dinleyici);
+      }
+      document.addEventListener('keydown', dinleyici);
+      return () => document.removeEventListener('keydown', dinleyici);
+    });
+  }
+
   let renderSayaci = 0;
 
   async function render(container) {
     globalKisayollariBagla();
+    belgeDinleyicileriniKaldir();
     seciliSatisId = null;
     const buRender = ++renderSayaci;
     const aktifMi = () => buRender === renderSayaci && container.isConnected !== false;
@@ -694,10 +716,9 @@
     };
     paneliCiz();
     const escDinle = (e) => {
-      if (!document.body.contains(panel)) return document.removeEventListener('keydown', escDinle);
+      if (panel.isConnected === false) return belgeDinleyicileriniKaldir();
       if (e.key === 'Escape' && panel.classList.contains('acik')) cekmeceKapat();
     };
-    document.addEventListener('keydown', escDinle);
     const kartlariBagla = () => {
       container.querySelectorAll('.v15-card[data-kid]').forEach((el) => {
         el.addEventListener('click', () => {
@@ -790,7 +811,7 @@
       });
     }
     const slashDinle = (e) => {
-      if (!document.body.contains(panel)) return document.removeEventListener('keydown', slashDinle);
+      if (panel.isConnected === false) return belgeDinleyicileriniKaldir();
       if (e.key !== '/' || e.ctrlKey || e.altKey || e.metaKey) return;
       const tag = (e.target && e.target.tagName) || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -799,7 +820,7 @@
         tahtaAra.focus();
       }
     };
-    document.addEventListener('keydown', slashDinle);
+    belgeDinleyicileriniBagla(container, [escDinle, slashDinle]);
     kartlariBagla();
     hizliSatisBagla(container);
     ilkCizildi = true;
