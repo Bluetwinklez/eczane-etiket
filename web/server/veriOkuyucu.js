@@ -427,6 +427,13 @@ const DESTEKLENMEYEN = {
   '7z': '7z arşivi açılamaz; dosyaları ZIP olarak sıkıştırın ya da ayrı ayrı yükleyin.'
 };
 
+// Okuyucularin kendi Turkce hatalari (duz Error, kodsuz) oldugu gibi gosterilir. SQLite, Buffer
+// ya da JSON hatalari Ingilizcedir ve ic ayrinti tasir; kullaniciya sade bir aciklama gider.
+function okumaHatasiMetni(err) {
+  if (err instanceof Error && err.constructor === Error && err.code === undefined && err.message) return err.message;
+  return 'içerik bozuk ya da biçimi tanınmadı';
+}
+
 // Tek dosyayi tablolara cevirir; ZIP icindekileri ozyinelemeli acar
 function dosyadanTablolar(buf, ad, derinlik = 0) {
   const uzanti = (path.extname(ad).slice(1) || '').toLowerCase();
@@ -492,10 +499,10 @@ function dosyadanTablolar(buf, ad, derinlik = 0) {
       }
     }
   } catch (err) {
-    uyarilar.push(`${ad}: okunamadı (${err.message})`);
+    uyarilar.push(`${ad}: okunamadı (${okumaHatasiMetni(err)})`);
   }
   if (!tablolar.length && !uyarilar.length) uyarilar.push(`${ad}: içinde tablo bulunamadı`);
   return { tablolar, uyarilar };
 }
 
-module.exports = { dosyadanTablolar, metneCevir, xlsOku, dbfOku, sqlOku, htmlOku, tabloYap, EN_FAZLA_SATIR };
+module.exports = { dosyadanTablolar, okumaHatasiMetni, metneCevir, xlsOku, dbfOku, sqlOku, htmlOku, tabloYap, EN_FAZLA_SATIR };

@@ -11,7 +11,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
-const { dosyadanTablolar } = require('./veriOkuyucu');
+const { dosyadanTablolar, okumaHatasiMetni } = require('./veriOkuyucu');
 const V = require('./veriTasima');
 
 const ANAHTAR = /eczanem|eczane|farmakom|farma|pharma|ecza|medula|ilac|ilaç|recete|reçete/i;
@@ -299,7 +299,7 @@ async function kaynakOku(k) {
           const r = dosyadanTablolar(fs.readFileSync(cikti), `${k.veritabani}.${t.tablo}.csv`);
           tablolar.push(...r.tablolar.map((x) => ({ ...x, kaynak: `${k.veritabani} › ${t.sema}.${t.tablo}` })));
         } catch (err) {
-          uyarilar.push(`${t.tablo}: okunamadı (${err.message})`);
+          uyarilar.push(`${t.tablo}: okunamadı (${okumaHatasiMetni(err)})`);
         }
       }
     } else if (k.tur === 'access') {
@@ -329,7 +329,7 @@ async function kaynakOku(k) {
           const r = dosyadanTablolar(fs.readFileSync(cikti), `${t.tablo}.csv`);
           tablolar.push(...r.tablolar.map((x) => ({ ...x, kaynak: `${k.ad} › ${t.tablo}` })));
         } catch (err) {
-          uyarilar.push(`${t.tablo}: okunamadı (${err.message})`);
+          uyarilar.push(`${t.tablo}: okunamadı (${okumaHatasiMetni(err)})`);
         }
       }
     }
