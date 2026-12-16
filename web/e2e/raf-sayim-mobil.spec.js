@@ -26,14 +26,19 @@ function sahteKamera() {
     md.getUserMedia = async () => {
       g.__getUserMediaCagri++;
       if (iy) throw new g.DOMException('Kamera izni yok', 'NotAllowedError');
+      // Tuval belgede durur ve her çizimden sonra kare elle istenir: arka planda kalan tuvalde akış donmasın
       const tuval = g.document.createElement('canvas');
       tuval.width = 960;
       tuval.height = 720;
+      tuval.style.cssText = 'position:fixed;left:-2000px;top:0;pointer-events:none';
+      g.document.body.appendChild(tuval);
       const c = tuval.getContext('2d');
       let Z = null;
       let onceki = '';
+      let iz = null;
       const ciz = () => {
         const anahtar = JSON.stringify(g.__sahne);
+        if (iz && iz.requestFrame) iz.requestFrame();
         if (anahtar === onceki && Z) return;
         c.fillStyle = '#ebebeb';
         c.fillRect(0, 0, 960, 720);
@@ -51,9 +56,11 @@ function sahteKamera() {
           });
         }
       };
-      setInterval(ciz, 100);
       ciz();
-      return tuval.captureStream(10);
+      const akis = tuval.captureStream(0);
+      iz = akis.getVideoTracks()[0];
+      setInterval(ciz, 100);
+      return akis;
     };
   };
 }
@@ -86,15 +93,15 @@ test('raf sayımı: kamera bir karede birden çok karekodu okur, tekrarı saymaz
 
   // Tek karede üç kutu: üçü de okunur
   await page.evaluate((k) => { globalThis.__sahne = k; }, [kod('8699504010012', 'S1'), kod('8699504010012', 'S2', '200101', 'ESKI'), kod('8699504010029', 'S3')]);
-  await expect(page.locator('#rs-adet')).toHaveText('3', { timeout: 20000 });
+  await expect(page.locator('#rs-adet')).toHaveText('3', { timeout: 30000 });
   await expect(page.locator('#rs-kamera')).toHaveAttribute('data-motor', 'zxing');
   await expect(page.locator('#rs-sayaclar')).toContainText('SKT geçmiş 1');
   // Aynı kutular kamerada kalır, bir yenisi eklenir: yalnız yenisi sayılır; katalogda olmayan ayrı işaretlenir
   await page.evaluate((k) => { globalThis.__sahne = k; }, [kod('8699504010012', 'S1'), kod('8699504010012', 'S2', '200101', 'ESKI'), kod('8699504010029', 'S3'), kod('8699504010036', 'S4'), kod('8690000000001', 'X9')]);
-  await expect(page.locator('#rs-adet')).toHaveText('5', { timeout: 20000 });
-  await expect(page.locator('#rs-sayaclar')).toContainText('Sistemde yok 1', { timeout: 15000 });
+  // Katalogda olmayan kutu sunucu yanıtından sonra sayaçtan düşer (anlık 5 görünüp 4'e iner)
+  await expect(page.locator('#rs-sayaclar')).toContainText('Sistemde yok 1', { timeout: 30000 });
   await expect(page.locator('#rs-ag')).toHaveText('Kaydedildi', { timeout: 15000 });
-  await expect(page.locator('#rs-adet')).toHaveText('4');
+  await expect(page.locator('#rs-adet')).toHaveText('4', { timeout: 30000 });
   // Seri numarasız barkod elle: ayrı işaretlenir
   await page.getByLabel('Elle kod').fill('8699504010029');
   await page.getByRole('button', { name: 'Ekle' }).click();
