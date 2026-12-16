@@ -4,6 +4,7 @@ const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { cariDonemOku, cariDonemi, cariHareketleri, cariBakiye, hareketGunu } = require('../cariDonem');
 const { kurus, para } = require('../faturaMaliyet');
+const { tedarikciFiyatUygunlugu } = require('../alisGecmisi');
 const { hareketIslemi, tahsisleriOku, istekOzeti, hareketAlanlari, tahsisGorunumu, vadeListesi } = require('../odemeTahsis');
 
 const yonetici = requireRole('admin', 'eczaci');
@@ -266,6 +267,15 @@ router.get('/:id/kampanya-uyumu', yonetici, (req, res) => {
     : donemOku(req.query);
   if (d.hata) return res.status(400).json({ error: d.hata });
   res.json(kampanya.kampanyaUyumu(req.user.sube_id, t.id, d.bas, d.bit));
+});
+
+// Paket 11: eşdeğer geçmiş alışlara göre fiyat uygunluğu; yeterli kıyas yoksa değerlendirme yok
+router.get('/:id/fiyat-uygunlugu', yonetici, (req, res) => {
+  const t = db.prepare('SELECT id, firma_adi, vergi_no FROM tedarikciler WHERE id = ?').get(req.params.id);
+  if (!t) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
+  const v = tedarikciFiyatUygunlugu(db, req.user.sube_id, t, { ...req.query, bugun: undefined });
+  if (v.hata) return res.status(400).json({ error: v.hata });
+  res.json({ tedarikci_id: t.id, ...v });
 });
 
 router.get('/:id', (req, res) => {

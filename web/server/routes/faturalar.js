@@ -5,12 +5,13 @@ const { createHash } = require('node:crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { db, ekstreIzlemeDeposu } = require('../db');
+const { db, ekstreIzlemeDeposu, ayarOku, ayarYaz } = require('../db');
 const { requireRole } = require('../auth');
 const { dosyadanFatura, netBirim } = require('../eFatura');
 const { qrCoz, normalize, sayiCoz, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni } = require('../faturaOku');
 const { satirMaliyeti } = require('../faturaMaliyet');
 const { alisDonemi } = require('../alisDonem');
+const { VARSAYILAN_ESIK, esikOku, fiyatGecmisi, faturaSatirKiyasi, depoKiyasi, donemMaliyetDegisimleri } = require('../alisGecmisi');
 const { metindenFaturaCoz } = require('../faturaMetinCoz');
 const { asistanEtkinMi } = require('../asistan');
 const { turBul } = require('../urunGorsel');
@@ -112,6 +113,7 @@ function sonAlisMaliyetleri(fatura, kalemler) {
 function fiyatBilgisiEkle(kalemler, fatura) {
   const urun = db.prepare('SELECT alis_fiyati, satis_fiyati FROM ilaclar WHERE id = ?');
   const sonAlislar = sonAlisMaliyetleri(fatura, kalemler);
+  const gecmis = faturaSatirKiyasi(db, fatura, kalemler, { esik: zamEsigi(fatura.sube_id) });
   return kalemler.map((k) => {
     const n = netBirim(k);
     const maliyet = satirMaliyeti({ ...k, para_birimi: fatura.para_birimi });
@@ -119,7 +121,7 @@ function fiyatBilgisiEkle(kalemler, fatura) {
     // Katalogdaki alis fiyati MF dahil birim maliyettir; karsilastirma da ayni temelde yapilir
     const yeni = maliyet.birim_maliyet_dahil;
     const degisim = fatura.para_birimi === 'TRY' && u && u.alis_fiyati > 0 && yeni !== null ? y2(((yeni - u.alis_fiyati) / u.alis_fiyati) * 100) : null;
-    const satir = { ...k, net_birim_haric: n.haric, net_birim_dahil: n.dahil, birim_maliyet: yeni, maliyet, katalog_alis: u ? u.alis_fiyati : null, katalog_satis: u ? u.satis_fiyati : null, alis_degisim: degisim, son_alis_maliyeti: sonAlislar.get(k.ilac_id) ?? null };
+    const satir = { ...k, net_birim_haric: n.haric, net_birim_dahil: n.dahil, birim_maliyet: yeni, maliyet, katalog_alis: u ? u.alis_fiyati : null, katalog_satis: u ? u.satis_fiyati : null, alis_degisim: degisim, son_alis_maliyeti: sonAlislar.get(k.ilac_id) ?? null, gecmis_maliyet: gecmis.get(k.id) ?? null };
     return { ...satir, ...kalemGuveni(satir) };
   });
 }
@@ -899,6 +901,38 @@ function iptalliAgirIs(isAdi, veriHazirla, yanitla) {
     }
   };
 }
+
+// Paket 11: eşdeğer geçmiş maliyet, depo kıyası ve ayarlanabilir zam eşiği (şube bazında)
+const zamEsigiAnahtari = (sube) => 'fatura_zam_esigi_' + sube;
+function zamEsigi(sube) {
+  return esikOku(ayarOku(zamEsigiAnahtari(sube)));
+}
+const gecmisSorgusu = (req) => ({ ...req.query, bugun: undefined, esik: esikOku(tekDeger(req.query.esik), zamEsigi(req.user.sube_id)) });
+const gecmisYaniti = (res, sonuc) => (sonuc.hata ? res.status(400).json({ error: sonuc.hata }) : res.json(sonuc));
+router.get('/alis-gecmisi/esik', faturaYetki('goruntule'), (req, res) => {
+  res.json({ esik: zamEsigi(req.user.sube_id), varsayilan: VARSAYILAN_ESIK });
+});
+router.put('/alis-gecmisi/esik', faturaYetki('duzenle'), (req, res) => {
+  const ham = req.body?.esik;
+  const n = typeof ham === 'number' || (typeof ham === 'string' && ham.trim()) ? Number(ham) : NaN;
+  if (!Number.isFinite(n) || n < 0 || n > 1000) return res.status(400).json({ error: 'Eşik 0 ile 1000 arasında bir yüzde olmalı' });
+  ayarYaz(zamEsigiAnahtari(req.user.sube_id), String(n));
+  res.json({ esik: zamEsigi(req.user.sube_id), varsayilan: VARSAYILAN_ESIK });
+});
+router.get('/alis-gecmisi/urun/:ilacId', faturaYetki('goruntule'), (req, res) => {
+  const id = Number(req.params.ilacId);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Geçersiz ürün' });
+  const urun = db.prepare('SELECT id, ad, barkod FROM ilaclar WHERE id = ?').get(id);
+  if (!urun) return res.status(404).json({ error: 'Ürün bulunamadı' });
+  const q = gecmisSorgusu(req);
+  res.json({ ...fiyatGecmisi(db, req.user.sube_id, id, { vergi: q.vergi, esik: q.esik }), ad: urun.ad, barkod: urun.barkod });
+});
+router.get('/alis-gecmisi/depo-kiyasi', faturaYetki('goruntule'), (req, res) => {
+  gecmisYaniti(res, depoKiyasi(db, req.user.sube_id, gecmisSorgusu(req)));
+});
+router.get('/alis-gecmisi/donem', faturaYetki('goruntule'), (req, res) => {
+  gecmisYaniti(res, donemMaliyetDegisimleri(db, req.user.sube_id, gecmisSorgusu(req)));
+});
 
 router.get(
   '/depo-karsilastirma',
