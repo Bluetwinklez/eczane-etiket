@@ -725,6 +725,7 @@ Paket 01 disk fikstürüyle aynı Windows/QEMU makinesinde değişiklik öncesi 
 Statik hazırlık ve parti eşitleme hedefleri VM'de sağlandı. Uçtan uca açılış p95'i büyük DB'de 2,5 saniye, boş DB'de 1,5 saniye hedeflerini aştı. Fiziksel Windows cihazında kurulum sonrası ölçüm ve mutlak sürüm kapısı doğrulaması bekliyor.
 
 ### PAKET 07: KPI ve destek kartları
+- Durum: Uygulandı (mutlak p95 <1,5 sn hedefi tek başına bu paketle aşılamadı). `gosterge.js` ve `anasayfa.js` (klasik görünüm) ilk KPI'yı yalnızca `/api/satislar/panel-ozet` ve `/api/ilaclar/ozet` yanıtlarıyla çizer; hedef, son satışlar, görevler, reçete, emanet, fatura, stok özeti, nöbet, sistem durumu ve SGK kartları bağımsız dolar. Rota değişimi veya yeniden çizimde eski yanıtlar yoksayılır, eşzamanlı `sistemDurumu` çağrıları tekilleştirilir, `kurulumKarti` ilk çizim sonrasına ertelenir. Fatura kartı filtre ve rol yetkisi (yalnızca yönetici/eczacı) korunur. Büyük dosya fikstüründe 20 temiz bağlam, 4× CPU ve 1366×768 cam görünümde giriş→KPI (ortanca / p95): gecikmesiz 2.964,1 / 3.250,2 ms → 2.045,9 / 2.913,2 ms; 1.500 ms kontrollü destek kartı gecikmesiyle 4.482,0 / 4.779,3 ms → 2.238,0 / 2.517,4 ms. Kalan süre ağırlıklı olarak `index.html` betik yükü (Paket 09) ve kabuk başlangıç isteklerinden gelir.
 - Bağımlı: 01
 - Dosyalar: `web/public/js/views/gosterge.js`, `web/public/js/views/anasayfa.js`, `web/e2e/hiz-butcesi.spec.js`
 - Yapılacak: 1. Satış/ilaç özetleriyle ilk KPI. 2. Diğer kartlar bağımsız çizilir. 3. Fatura paketleriyle birlikte fatura kartı filtre ve yetkisi.

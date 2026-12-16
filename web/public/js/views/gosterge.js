@@ -62,6 +62,7 @@
 
   async function etiketOnizle(onizleme, satisId) {
     const veri = await Api.get(`/api/satislar/${satisId}/kullanim-etiketleri`).catch(() => null);
+    if (!onizleme || onizleme.isConnected === false) return;
     const kalemler = (veri?.kalemler || []).filter((k) => ['ilac', 'takviye', null, undefined].includes(k.urun_tipi));
     if (!kalemler.length) return;
     const kalemSecimi = kalemler.length > 1
@@ -158,24 +159,32 @@
     };
   }
 
-  // Sol menudeki durum kutusu ve ana sayfanin alt seridi ayni kaynaktan beslenir.
-  async function sistemDurumu() {
-    const [kamu, sicaklik] = await Promise.all([
-      yoneticiMi() ? Api.get('/api/kamu/durum').catch(() => null) : Promise.resolve(null),
-      Api.get('/api/kalite/sicaklik?gun=7&limit=1').catch(() => null)
-    ]);
-    const durum = { kamu: kamuOzeti(kamu), soguk: sogukOzeti(sicaklik) };
-    const yaz = (satirId, noktaId, metinId, bilgi) => {
-      const satir = document.getElementById(satirId);
-      if (!satir) return;
-      satir.hidden = !bilgi;
-      if (!bilgi) return;
-      document.getElementById(metinId).textContent = bilgi.metin;
-      document.getElementById(noktaId).className = 'sb-nokta ' + bilgi.sinif;
-    };
-    yaz('sb-kamu-satir', 'sb-kamu-nokta', 'sb-kamu-durum', durum.kamu);
-    yaz('sb-soguk-satir', 'sb-soguk-nokta', 'sb-soguk-zincir', durum.soguk);
-    return durum;
+  // Sol menudeki durum kutusu ve ana sayfanin alt seridi ayni kaynaktan beslenir;
+  // eszamanli cagrilar ayni istegi paylasir.
+  let aktifSistemDurumu = null;
+  function sistemDurumu() {
+    if (aktifSistemDurumu) return aktifSistemDurumu;
+    aktifSistemDurumu = (async () => {
+      const [kamu, sicaklik] = await Promise.all([
+        yoneticiMi() ? Api.get('/api/kamu/durum').catch(() => null) : Promise.resolve(null),
+        Api.get('/api/kalite/sicaklik?gun=7&limit=1').catch(() => null)
+      ]);
+      const durum = { kamu: kamuOzeti(kamu), soguk: sogukOzeti(sicaklik) };
+      const yaz = (satirId, noktaId, metinId, bilgi) => {
+        const satir = document.getElementById(satirId);
+        if (!satir) return;
+        satir.hidden = !bilgi;
+        if (!bilgi) return;
+        document.getElementById(metinId).textContent = bilgi.metin;
+        document.getElementById(noktaId).className = 'sb-nokta ' + bilgi.sinif;
+      };
+      yaz('sb-kamu-satir', 'sb-kamu-nokta', 'sb-kamu-durum', durum.kamu);
+      yaz('sb-soguk-satir', 'sb-soguk-nokta', 'sb-soguk-zincir', durum.soguk);
+      return durum;
+    })().finally(() => {
+      aktifSistemDurumu = null;
+    });
+    return aktifSistemDurumu;
   }
 
   // SGK recete gruplari (A/B/C), bugun ve bu ay. Kayitlara gore hesaplanir; Medula fatura dokumu degildir.
@@ -205,30 +214,232 @@
       <span>${esc(recete.toplam)} reçete · ${esc(recete.hatali)} hatalı · ${esc(recete.incele)} incele · ${esc(recete.bekleyen)} bekliyor</span></div></li>`;
   }
 
+  let renderSayaci = 0;
+
   async function render(container) {
     globalKisayollariBagla();
     seciliSatisId = null;
+    const buRender = ++renderSayaci;
+    const aktifMi = () => buRender === renderSayaci && container.isConnected !== false;
     container.innerHTML = '<div class="gst gst-yukleniyor"><div class="gst-donen" role="status" aria-label="Yükleniyor"></div></div>';
 
     const bugun = new Date();
     const ayStr = `${bugun.getFullYear()}-${String(bugun.getMonth() + 1).padStart(2, '0')}`;
+    const bugunIso = `${bugun.getFullYear()}-${String(bugun.getMonth() + 1).padStart(2, '0')}-${String(bugun.getDate()).padStart(2, '0')}`;
     const yonetici = yoneticiMi();
-    const bos = (v) => Promise.resolve(v);
 
-    const [ozet, uyarilar, emanetler, recete, sonSatislar, gorevler, nobetler, faturalar, hedef, stok, durum, sgk] = await Promise.all([
-      Api.get('/api/satislar/panel-ozet').catch(() => null),
-      Api.get('/api/ilaclar/ozet?skt_ornek=1').catch(() => null),
-      yonetici ? Api.get('/api/emanetler').catch(() => []) : bos([]),
-      Api.get('/api/recete-kontrol/ozet').catch(() => null),
-      Api.get('/api/satislar?limit=6').catch(() => []),
-      Api.get('/api/gorevler?durum=bekliyor').catch(() => []),
-      Api.get('/api/nobetler?ay=' + ayStr).catch(() => []),
-      yonetici ? Promise.all([Api.get('/api/faturalar?durum=onay_bekleyen&sirala=tarih&yon=artan'), Api.get('/api/faturalar?durum=hata&sirala=tarih&yon=artan')]).catch(() => [[], []]) : bos([[], []]),
-      Api.get('/api/hedefler/aktif').catch(() => null),
-      yonetici ? Api.get('/api/stok-analizi/ozet').catch(() => null) : bos(null),
-      sistemDurumu().catch(() => ({ kamu: null, soguk: null })),
-      yonetici ? Api.get('/api/satislar/sgk-gruplari').catch(() => null) : bos(null)
-    ]);
+    // Ilk KPI yalnizca satis ve ilac ozetlerini bekler; diger kartlar bagimsiz yuklenir.
+    const ozetP = Api.get('/api/satislar/panel-ozet').catch(() => null);
+    const uyarilarP = Api.get('/api/ilaclar/ozet?skt_ornek=1').catch(() => null);
+
+    let ilkCizildi = false;
+    const veri = {
+      emanetListe: [],
+      emanetYuklendi: !yonetici,
+      recete: null,
+      receteYuklendi: false,
+      satisListe: [],
+      satisYuklendi: false,
+      gorevListe: [],
+      gorevYuklendi: false,
+      nobetListe: [],
+      nobetYuklendi: false,
+      faturaBekleyen: [],
+      faturaHatali: [],
+      faturaYuklendi: !yonetici,
+      hedef: null,
+      hedefYuklendi: false,
+      stok: null,
+      stokYuklendi: !yonetici,
+      durum: { kamu: null, soguk: null },
+      sgk: null
+    };
+
+    let kartlar = [];
+    let seciliId = null;
+    let aktifFiltre = 'tumu';
+    let aramaMetni = '';
+    let tahtaYenile = () => {};
+    let yapilacakYenile = () => {};
+    let hedefYenile = () => {};
+    let faturaSeritYenile = () => {};
+    let emanetSeritYenile = () => {};
+    let receteBilgiYenile = () => {};
+    let nobetYenile = () => {};
+    let durumYenile = () => {};
+    let sgkYenile = () => {};
+
+    const kartlariKur = (uyarilar) => {
+      const yeni = [];
+      veri.satisListe.slice(0, 4).forEach((s) => {
+        const kalem = Number(s.kalem_sayisi) || 0;
+        const odeme = ODEME[s.odeme_tipi] || s.odeme_tipi || '—';
+        yeni.push({
+          id: 'satis-' + s.id, sutun: 'gelen', satis: true, satisId: s.id,
+          tur: s.recete_no ? 'REÇETE' : 'SATIŞ',
+          ad: s.musteri_adi || `Fiş #${s.id}`,
+          adet: kalem,
+          ozet: `${kalem} kalem · ${odeme}`,
+          etiketler: s.recete_no ? [['#REÇETE', 'b']] : [],
+          kisi: s.satan_kullanici || '',
+          zaman: saat(s.tarih),
+          tutar: Number(s.toplam_tutar) || 0,
+          altBilgi: `Fiş #${s.id} · ${odeme} · ${UI.tarih(s.tarih)}`,
+          odeme,
+          href: yonetici ? '#raporlar' : '#kasa-kapanisi'
+        });
+      });
+      veri.gorevListe.slice(0, 4).forEach((gv) => {
+        const acil = gv.oncelik === 'yuksek';
+        yeni.push({
+          id: 'gorev-' + gv.id, sutun: 'kontrol', acil,
+          tur: acil ? 'ACİL' : 'GÖREV',
+          ad: gv.baslik || 'Görev',
+          adet: 1,
+          ozet: gv.aciklama || '',
+          etiketler: [[acil ? '#ACİL' : '#GÖREV', acil ? 'r' : 'a']],
+          kisi: gv.atanan_adi || '',
+          zaman: gv.son_tarih ? gun(gv.son_tarih) : '',
+          altBilgi: `Görev #${gv.id}${gv.atanan_adi ? ' · ' + gv.atanan_adi : ''}`,
+          href: '#gorevler'
+        });
+      });
+      veri.emanetListe.slice(0, 2).forEach((em) => {
+        yeni.push({
+          id: 'emanet-' + em.id, sutun: 'emanet', altGrup: 'emanet',
+          tur: 'EMANET',
+          ad: em.karsi_eczane || 'Emanet',
+          adet: Number(em.adet) || 0,
+          ozet: `${em.ilac_adi || 'İlaç'} · ${em.yon === 'verilen' ? 'verildi' : 'alındı'}${em.telefon ? ' · ' + em.telefon : ''}`,
+          etiketler: [['#EMANET', 'g']],
+          kisi: em.kaydeden || '',
+          zaman: gun(em.tarih),
+          altBilgi: `Emanet #${em.id} · ${em.adet} adet`,
+          href: '#emanetler',
+          iletisim: em.telefon && window.EczamWA
+            ? window.EczamWA.dugme(em.telefon, window.EczamWA.SABLONLAR.emanet({ ad: em.karsi_eczane, ilac: em.ilac_adi, adet: em.adet, tarih: em.tarih, yon: em.yon }))
+              + window.EczamWA.smsDugme(em.telefon, window.EczamWA.SABLONLAR.emanet({ ad: em.karsi_eczane, ilac: em.ilac_adi, adet: em.adet, tarih: em.tarih, yon: em.yon }))
+            : ''
+        });
+      });
+      const faturaKarti = (f, hatali) => ({
+        id: 'fatura-' + f.id, sutun: 'emanet', altGrup: 'depo', acil: hatali,
+        tur: 'FATURA',
+        ad: f.tedarikci_ad || `Fatura #${f.fatura_no || f.id}`,
+        adet: Number(f.kalem_sayisi) || 0,
+        ozet: `${f.fatura_no || '#' + f.id} · ${hatali ? 'okunamadı' : 'onay bekliyor'}`,
+        etiketler: [['#FATURA', 'b']],
+        zaman: gun(f.tarih || f.olusturma),
+        tutar: Number(f.toplam) || 0,
+        altBilgi: hatali ? 'Alış faturası okunamadı; yeniden okutun ya da elle girin' : `Alış faturası · ${f.fatura_no || f.id}`,
+        href: hatali ? '#faturalar?durum=hata' : '#faturalar?durum=onay_bekleyen'
+      });
+      veri.faturaHatali.slice(0, 2).forEach((f) => yeni.push(faturaKarti(f, true)));
+      veri.faturaBekleyen.slice(0, 3).forEach((f) => yeni.push(faturaKarti(f, false)));
+      const x = uyarilar?.skt_ornek;
+      if (x) {
+        yeni.push({
+          id: 'skt-' + x.parti_id, sutun: 'emanet', altGrup: 'depo', acil: true,
+          tur: 'SKT',
+          ad: x.ad || 'Yaklaşan SKT',
+          adet: Number(x.stok) || 0,
+          ozet: `SKT: ${gun(x.skt)} · Stok: ${x.stok ?? 0} kutu${x.parti_no ? ' · Parti ' + x.parti_no : ''}`,
+          etiketler: [[x.durum === 'sona_ermis' ? '#SKT GEÇTİ' : '#SKT YAKIN', 'r']],
+          zaman: gun(x.skt),
+          altBilgi: 'SKT uyarısı',
+          href: yonetici ? '#depo-iade' : '#ilaclar'
+        });
+      }
+      kartlar = yeni;
+    };
+
+    const destekIzle = (soz, uygula) => {
+      soz.then((yanit) => {
+        if (!aktifMi()) return;
+        uygula(yanit);
+      });
+    };
+
+    // Destek kartlari paralel baslar ama ilk KPI cizimini bekletmez.
+    destekIzle(Api.get('/api/satislar?limit=6').catch(() => []), (sonSatislar) => {
+      veri.satisListe = Array.isArray(sonSatislar) ? sonSatislar.slice(0, 6) : [];
+      veri.satisYuklendi = true;
+      if (ilkCizildi) tahtaYenile();
+    });
+    destekIzle(Api.get('/api/gorevler?durum=bekliyor').catch(() => []), (gorevler) => {
+      veri.gorevListe = Array.isArray(gorevler) ? gorevler : [];
+      veri.gorevYuklendi = true;
+      if (ilkCizildi) {
+        tahtaYenile();
+        yapilacakYenile();
+      }
+    });
+    destekIzle(Api.get('/api/recete-kontrol/ozet').catch(() => null), (recete) => {
+      veri.recete = recete;
+      veri.receteYuklendi = true;
+      if (ilkCizildi) {
+        tahtaYenile();
+        yapilacakYenile();
+        receteBilgiYenile();
+      }
+    });
+    destekIzle(Api.get('/api/hedefler/aktif').catch(() => null), (hedef) => {
+      veri.hedef = hedef;
+      veri.hedefYuklendi = true;
+      if (ilkCizildi) hedefYenile();
+    });
+    destekIzle(Api.get('/api/nobetler?ay=' + ayStr).catch(() => []), (nobetler) => {
+      veri.nobetListe = Array.isArray(nobetler) ? nobetler : [];
+      veri.nobetYuklendi = true;
+      if (ilkCizildi) nobetYenile();
+    });
+    destekIzle(sistemDurumu().catch(() => ({ kamu: null, soguk: null })), (durum) => {
+      veri.durum = durum || { kamu: null, soguk: null };
+      if (ilkCizildi) durumYenile();
+    });
+    if (yonetici) {
+      destekIzle(Api.get('/api/emanetler').catch(() => []), (emanetler) => {
+        // /api/emanetler { emanetler: [...] } dondurur (eski surumler dizi dondurur)
+        const emanetHam = Array.isArray(emanetler) ? emanetler : emanetler && Array.isArray(emanetler.emanetler) ? emanetler.emanetler : [];
+        veri.emanetListe = emanetHam.filter((e) => e.durum === 'acik');
+        veri.emanetYuklendi = true;
+        if (ilkCizildi) {
+          tahtaYenile();
+          emanetSeritYenile();
+        }
+      });
+      // Onay bekleyen (en eskisi once) ve okunamayan alis faturalari: sunucu suzgeciyle, tarih sinirsiz
+      destekIzle(
+        Promise.all([
+          Api.get('/api/faturalar?durum=onay_bekleyen&sirala=tarih&yon=artan'),
+          Api.get('/api/faturalar?durum=hata&sirala=tarih&yon=artan')
+        ]).catch(() => [[], []]),
+        (faturalar) => {
+          const [bekleyen, hatali] = Array.isArray(faturalar) && faturalar.length === 2
+            ? faturalar.map((x) => (Array.isArray(x) ? x : []))
+            : [[], []];
+          veri.faturaBekleyen = bekleyen;
+          veri.faturaHatali = hatali;
+          veri.faturaYuklendi = true;
+          if (ilkCizildi) {
+            tahtaYenile();
+            faturaSeritYenile();
+          }
+        }
+      );
+      destekIzle(Api.get('/api/stok-analizi/ozet').catch(() => null), (stok) => {
+        veri.stok = stok;
+        veri.stokYuklendi = true;
+        if (ilkCizildi) yapilacakYenile();
+      });
+      destekIzle(Api.get('/api/satislar/sgk-gruplari').catch(() => null), (sgk) => {
+        veri.sgk = sgk;
+        if (ilkCizildi) sgkYenile();
+      });
+    }
+
+    const [ozet, uyarilar] = await Promise.all([ozetP, uyarilarP]);
+    if (!aktifMi()) return;
 
     const gunluk = ozet && Array.isArray(ozet.gunluk) && ozet.gunluk.length ? ozet.gunluk : [{ toplam: 0, adet: 0 }];
     const buGun = gunluk[gunluk.length - 1] || { toplam: 0, adet: 0 };
@@ -236,110 +447,15 @@
     const degisim = (a, b) => (b > 0 ? Math.round(((a - b) / b) * 1000) / 10 : null);
     const ciroDegisim = degisim(buGun.toplam, dun.toplam);
     const adetDegisim = degisim(buGun.adet, dun.adet);
-    const hedefOran = hedef && hedef.hedef ? hedef.gerceklesen / hedef.hedef : null;
 
     const kritikSayi = uyarilar?.kritik_stok ?? 0;
     const sktSayi = uyarilar?.skt_yaklasan ?? 0;
-    // /api/emanetler { emanetler: [...] } dondurur (eski surumler dizi dondurur)
-    const emanetHam = Array.isArray(emanetler) ? emanetler : emanetler && Array.isArray(emanetler.emanetler) ? emanetler.emanetler : [];
-    const emanetListe = emanetHam.filter((e) => e.durum === 'acik');
-    const satisListe = Array.isArray(sonSatislar) ? sonSatislar.slice(0, 6) : [];
-    const gorevListe = Array.isArray(gorevler) ? gorevler : [];
-    const nobetListe = Array.isArray(nobetler) ? nobetler : [];
-    // Onay bekleyen (en eskisi once) ve okunamayan alis faturalari: sunucu suzgeciyle, tarih sinirsiz
-    const [faturaBekleyen, faturaHatali] = Array.isArray(faturalar) && faturalar.length === 2 ? faturalar.map((x) => (Array.isArray(x) ? x : [])) : [[], []];
-    const faturaListe = [...faturaHatali, ...faturaBekleyen];
+    const faturaSayisi = () => veri.faturaHatali.length + veri.faturaBekleyen.length;
+    const receteBekleyenSayisi = () => (veri.recete ? Number(veri.recete.bekleyen || 0) + Number(veri.recete.bakilacak || 0) : 0);
+    const receteToplamSayisi = () => (veri.recete ? Number(veri.recete.toplam || 0) : 0);
+    const siradakiNobet = () => veri.nobetListe.find((n) => n.tarih >= bugunIso);
 
-    const bugunIso = `${bugun.getFullYear()}-${String(bugun.getMonth() + 1).padStart(2, '0')}-${String(bugun.getDate()).padStart(2, '0')}`;
-    const siradakiNobet = nobetListe.find((n) => n.tarih >= bugunIso);
-    const receteBekleyen = recete ? Number(recete.bekleyen || 0) + Number(recete.bakilacak || 0) : 0;
-    const receteToplam = recete ? Number(recete.toplam || 0) : 0;
-
-    // Tahta kartlari: her biri gercek bir kayittan gelir
-    const kartlar = [];
-    satisListe.slice(0, 4).forEach((s) => {
-      const kalem = Number(s.kalem_sayisi) || 0;
-      const odeme = ODEME[s.odeme_tipi] || s.odeme_tipi || '—';
-      kartlar.push({
-        id: 'satis-' + s.id, sutun: 'gelen', satis: true, satisId: s.id,
-        tur: s.recete_no ? 'REÇETE' : 'SATIŞ',
-        ad: s.musteri_adi || `Fiş #${s.id}`,
-        adet: kalem,
-        ozet: `${kalem} kalem · ${odeme}`,
-        etiketler: s.recete_no ? [['#REÇETE', 'b']] : [],
-        kisi: s.satan_kullanici || '',
-        zaman: saat(s.tarih),
-        tutar: Number(s.toplam_tutar) || 0,
-        altBilgi: `Fiş #${s.id} · ${odeme} · ${UI.tarih(s.tarih)}`,
-        odeme,
-        href: yonetici ? '#raporlar' : '#kasa-kapanisi'
-      });
-    });
-    gorevListe.slice(0, 4).forEach((gv) => {
-      const acil = gv.oncelik === 'yuksek';
-      kartlar.push({
-        id: 'gorev-' + gv.id, sutun: 'kontrol', acil,
-        tur: acil ? 'ACİL' : 'GÖREV',
-        ad: gv.baslik || 'Görev',
-        adet: 1,
-        ozet: gv.aciklama || '',
-        etiketler: [[acil ? '#ACİL' : '#GÖREV', acil ? 'r' : 'a']],
-        kisi: gv.atanan_adi || '',
-        zaman: gv.son_tarih ? gun(gv.son_tarih) : '',
-        altBilgi: `Görev #${gv.id}${gv.atanan_adi ? ' · ' + gv.atanan_adi : ''}`,
-        href: '#gorevler'
-      });
-    });
-    emanetListe.slice(0, 2).forEach((em) => {
-      kartlar.push({
-        id: 'emanet-' + em.id, sutun: 'emanet', altGrup: 'emanet',
-        tur: 'EMANET',
-        ad: em.karsi_eczane || 'Emanet',
-        adet: Number(em.adet) || 0,
-        ozet: `${em.ilac_adi || 'İlaç'} · ${em.yon === 'verilen' ? 'verildi' : 'alındı'}${em.telefon ? ' · ' + em.telefon : ''}`,
-        etiketler: [['#EMANET', 'g']],
-        kisi: em.kaydeden || '',
-        zaman: gun(em.tarih),
-        altBilgi: `Emanet #${em.id} · ${em.adet} adet`,
-        href: '#emanetler',
-        iletisim: em.telefon && window.EczamWA
-          ? window.EczamWA.dugme(em.telefon, window.EczamWA.SABLONLAR.emanet({ ad: em.karsi_eczane, ilac: em.ilac_adi, adet: em.adet, tarih: em.tarih, yon: em.yon }))
-            + window.EczamWA.smsDugme(em.telefon, window.EczamWA.SABLONLAR.emanet({ ad: em.karsi_eczane, ilac: em.ilac_adi, adet: em.adet, tarih: em.tarih, yon: em.yon }))
-          : ''
-      });
-    });
-    const faturaKarti = (f, hatali) => ({
-      id: 'fatura-' + f.id, sutun: 'emanet', altGrup: 'depo', acil: hatali,
-      tur: 'FATURA',
-      ad: f.tedarikci_ad || `Fatura #${f.fatura_no || f.id}`,
-      adet: Number(f.kalem_sayisi) || 0,
-      ozet: `${f.fatura_no || '#' + f.id} · ${hatali ? 'okunamadı' : 'onay bekliyor'}`,
-      etiketler: [['#FATURA', 'b']],
-      zaman: gun(f.tarih || f.olusturma),
-      tutar: Number(f.toplam) || 0,
-      altBilgi: hatali ? 'Alış faturası okunamadı; yeniden okutun ya da elle girin' : `Alış faturası · ${f.fatura_no || f.id}`,
-      href: hatali ? '#faturalar?durum=hata' : '#faturalar?durum=onay_bekleyen'
-    });
-    faturaHatali.slice(0, 2).forEach((f) => kartlar.push(faturaKarti(f, true)));
-    faturaBekleyen.slice(0, 3).forEach((f) => kartlar.push(faturaKarti(f, false)));
-    const x = uyarilar?.skt_ornek;
-    if (x) {
-      kartlar.push({
-        id: 'skt-' + x.parti_id, sutun: 'emanet', altGrup: 'depo', acil: true,
-        tur: 'SKT',
-        ad: x.ad || 'Yaklaşan SKT',
-        adet: Number(x.stok) || 0,
-        ozet: `SKT: ${gun(x.skt)} · Stok: ${x.stok ?? 0} kutu${x.parti_no ? ' · Parti ' + x.parti_no : ''}`,
-        etiketler: [[x.durum === 'sona_ermis' ? '#SKT GEÇTİ' : '#SKT YAKIN', 'r']],
-        zaman: gun(x.skt),
-        altBilgi: 'SKT uyarısı',
-        href: yonetici ? '#depo-iade' : '#ilaclar'
-      });
-    }
-
-    let seciliId = null;
-    let aktifFiltre = 'tumu';
-    let aramaMetni = '';
+    kartlariKur(uyarilar);
 
     const kartHtml = (k) => `
       <button type="button" class="v15-card secondary ${k.id === seciliId ? 'selected' : ''} ${k.acil ? 'urgent' : ''}" data-kid="${esc(k.id)}" aria-pressed="${k.id === seciliId}">
@@ -381,22 +497,24 @@
       const s2 = gorunen('kontrol');
       const s3a = gorunen('emanet', 'emanet');
       const s3b = gorunen('emanet', 'depo');
+      const receteBekleyen = receteBekleyenSayisi();
+      const receteToplam = receteToplamSayisi();
       return `
         <div class="v15-col" data-sutun="gelen">
           <div class="v15-chead"><span class="v15-cname">Son satışlar</span><span class="v15-ccnt">${s1.length}</span></div>
-          ${s1.length ? s1.map(kartHtml).join('') : bosSonuc('Henüz satış yok.', '#satis', '+ Yeni satış (F2)')}
+          ${s1.length ? s1.map(kartHtml).join('') : veri.satisYuklendi ? bosSonuc('Henüz satış yok.', '#satis', '+ Yeni satış (F2)') : '<p class="gst-bos">Yükleniyor…</p>'}
         </div>
         <div class="v15-col" data-sutun="kontrol">
           <div class="v15-chead"><span class="v15-cname">Kontrol &amp; görevler</span><span class="v15-ccnt">${s2.length + (receteBekleyen ? 1 : 0)}</span></div>
           ${receteBekleyen ? bosKart(`${receteBekleyen} reçete kontrol bekliyor (bu ay toplam ${receteToplam}).`, '#recete-kontrol', 'Reçete Kontrol →') : ''}
-          ${s2.length ? s2.map(kartHtml).join('') : bosSonuc('Bekleyen görev yok.', '#gorevler', '+ Görev ekle')}
+          ${s2.length ? s2.map(kartHtml).join('') : veri.gorevYuklendi ? bosSonuc('Bekleyen görev yok.', '#gorevler', '+ Görev ekle') : '<p class="gst-bos">Yükleniyor…</p>'}
         </div>
         <div class="v15-col" data-sutun="hazir">
           <div class="v15-chead"><span class="v15-cname">${yonetici ? 'Emanet, fatura &amp; SKT' : 'SKT uyarıları'}</span><span class="v15-ccnt">${s3a.length + s3b.length}</span></div>
-          ${yonetici ? `<div class="v15-csub"><span>Açık emanetler</span><span class="mono">${emanetListe.length}</span></div>
-          ${s3a.length ? s3a.map(kartHtml).join('') : bosSonuc('Açık emanet kaydı yok.', '#emanetler', 'Emanetler →')}
-          <div class="v15-csub v15-csub-ara"><span>Fatura &amp; SKT</span><span class="mono">${faturaListe.length + sktSayi}</span></div>` : ''}
-          ${s3b.length ? s3b.map(kartHtml).join('') : bosSonuc(yonetici ? 'Onay bekleyen fatura veya yaklaşan SKT yok.' : 'Yaklaşan SKT yok.', yonetici ? '#faturalar?durum=onay_bekleyen' : '#ilaclar', yonetici ? 'Faturalar →' : '')}
+          ${yonetici ? `<div class="v15-csub"><span>Açık emanetler</span><span class="mono">${veri.emanetListe.length}</span></div>
+          ${s3a.length ? s3a.map(kartHtml).join('') : veri.emanetYuklendi ? bosSonuc('Açık emanet kaydı yok.', '#emanetler', 'Emanetler →') : '<p class="gst-bos">Yükleniyor…</p>'}
+          <div class="v15-csub v15-csub-ara"><span>Fatura &amp; SKT</span><span class="mono">${faturaSayisi() + sktSayi}</span></div>` : ''}
+          ${s3b.length ? s3b.map(kartHtml).join('') : veri.faturaYuklendi ? bosSonuc(yonetici ? 'Onay bekleyen fatura veya yaklaşan SKT yok.' : 'Yaklaşan SKT yok.', yonetici ? '#faturalar?durum=onay_bekleyen' : '#ilaclar', yonetici ? 'Faturalar →' : '') : '<p class="gst-bos">Yükleniyor…</p>'}
         </div>`;
     };
 
@@ -446,16 +564,33 @@
 
     const degisimRozet = (v) =>
       v == null ? '<small class="gst-not">dün satış yok</small>' : `<small class="gst-not ${v >= 0 ? 'artis' : 'azalis'}">${v >= 0 ? '▲' : '▼'} %${Math.abs(v).toLocaleString('tr-TR')} düne göre</small>`;
-    const kpi = (baslik, deger, alt) => `<div class="v15-kpi"><span class="v15-kpi-baslik">${baslik}</span><b class="v15-kpi-deger">${deger}</b>${alt}</div>`;
-    const yapilacaklar = `${receteSatiri(recete)}${stokSatiri(stok)}${
-      gorevListe.length
-        ? gorevListe.slice(0, 4).map((gv) => `<li><span class="gst-gorev-ikon ${esc(gv.oncelik)}" aria-hidden="true">${gv.oncelik === 'yuksek' ? '!' : '✓'}</span>
-            <div><small>${gv.oncelik === 'yuksek' ? 'Yüksek öncelik' : gv.oncelik === 'dusuk' ? 'Düşük öncelik' : 'Görev'}</small><b>${esc(gv.baslik)}</b>${gv.aciklama ? `<span>${esc(gv.aciklama)}</span>` : ''}</div></li>`).join('')
-        : '<li class="gst-bos">Bekleyen görev yok</li>'
-    }`;
+    const kpi = (baslik, deger, alt, ad = '') => `<div class="v15-kpi"${ad ? ` data-kpi="${ad}"` : ''}><span class="v15-kpi-baslik">${baslik}</span><b class="v15-kpi-deger">${deger}</b>${alt}</div>`;
+    const hedefIcerigi = () => {
+      if (!veri.hedefYuklendi) return `<span class="v15-kpi-baslik">Aylık hedef</span><b class="v15-kpi-deger">…</b><small class="gst-not">Yükleniyor…</small>`;
+      const hedefOran = veri.hedef && veri.hedef.hedef ? veri.hedef.gerceklesen / veri.hedef.hedef : null;
+      return `<span class="v15-kpi-baslik">Aylık hedef</span><b class="v15-kpi-deger">${hedefOran == null ? 'Hedef yok' : '%' + Math.round(hedefOran * 100)}</b>${
+        hedefOran == null
+          ? `<small class="gst-not">${yonetici ? '<a href="#analiz">Hedef belirle</a>' : 'Yönetici belirler'}</small>`
+          : `<small class="gst-not">${UI.tl(veri.hedef.gerceklesen)} / ${UI.tl(veri.hedef.hedef)}</small>`
+      }`;
+    };
+    const yapilacaklarHtml = () => {
+      const satirlari = `${receteSatiri(veri.recete)}${stokSatiri(veri.stok)}${
+        veri.gorevListe.length
+          ? veri.gorevListe.slice(0, 4).map((gv) => `<li><span class="gst-gorev-ikon ${esc(gv.oncelik)}" aria-hidden="true">${gv.oncelik === 'yuksek' ? '!' : '✓'}</span>
+              <div><small>${gv.oncelik === 'yuksek' ? 'Yüksek öncelik' : gv.oncelik === 'dusuk' ? 'Düşük öncelik' : 'Görev'}</small><b>${esc(gv.baslik)}</b>${gv.aciklama ? `<span>${esc(gv.aciklama)}</span>` : ''}</div></li>`).join('')
+          : ''
+      }`;
+      if (satirlari) return satirlari;
+      return veri.gorevYuklendi && veri.receteYuklendi && veri.stokYuklendi
+        ? '<li class="gst-bos">Bekleyen görev yok</li>'
+        : '<li class="gst-bos">Yükleniyor…</li>';
+    };
 
-    const kamu = durum.kamu;
-    const soguk = durum.soguk;
+    const kamu = veri.durum.kamu;
+    const soguk = veri.durum.soguk;
+    const faturaAdet = faturaSayisi();
+    const nobet = siradakiNobet();
 
     container.innerHTML = `
       <div class="v15-wrap">
@@ -463,8 +598,8 @@
           <a class="v15-tool active" href="#anasayfa"><span>Banko tahtası</span></a>
           <a class="v15-tool" href="#satis"><span>Satış <span class="tk">F2</span></span></a>
           <a class="v15-tool" href="#recete-kontrol"><span>Reçete Kontrol <span class="tk">F3</span></span></a>
-          ${yonetici ? `<a class="v15-tool" href="#faturalar${faturaListe.length ? '?durum=onay_bekleyen' : ''}">${faturaListe.length ? `<span class="v15-cnt">${faturaListe.length}</span>` : ''}<span>Faturalar <span class="tk">F4</span></span></a>` : ''}
-          ${yonetici ? `<a class="v15-tool" href="#emanetler">${emanetListe.length ? `<span class="v15-cnt a">${emanetListe.length}</span>` : ''}<span>Emanet</span></a>` : ''}
+          ${yonetici ? `<a class="v15-tool" data-ribbon="faturalar" href="#faturalar${faturaAdet ? '?durum=onay_bekleyen' : ''}">${faturaAdet ? `<span class="v15-cnt">${faturaAdet}</span>` : ''}<span>Faturalar <span class="tk">F4</span></span></a>` : ''}
+          ${yonetici ? `<a class="v15-tool" data-ribbon="emanetler" href="#emanetler">${veri.emanetListe.length ? `<span class="v15-cnt a">${veri.emanetListe.length}</span>` : ''}<span>Emanet</span></a>` : ''}
           <a class="v15-tool" href="#veresiye"><span>Veresiye <span class="tk">F6</span></span></a>
           ${yonetici ? '<a class="v15-tool" href="#mal-kabul"><span>Mal Kabul</span></a><a class="v15-tool" href="#its"><span>İTS Defteri</span></a>' : ''}
           <a class="v15-tool" href="#ilaclar"><span>İlaç &amp; Stok</span></a>
@@ -474,16 +609,15 @@
           <summary>Günün özeti</summary>
           <div class="v15-ozet-govde">
             <div class="v15-kpiler">
-              ${kpi('Bugünkü ciro', UI.tl(buGun.toplam || 0), degisimRozet(ciroDegisim))}
-              ${kpi('Satış', `${esc(buGun.adet || 0)} <small>adet</small>`, degisimRozet(adetDegisim))}
-              ${kpi('Aylık hedef', hedefOran == null ? 'Hedef yok' : '%' + Math.round(hedefOran * 100),
-                hedefOran == null ? `<small class="gst-not">${yonetici ? '<a href="#analiz">Hedef belirle</a>' : 'Yönetici belirler'}</small>` : `<small class="gst-not">${UI.tl(hedef.gerceklesen)} / ${UI.tl(hedef.hedef)}</small>`)}
+              ${kpi('Bugünkü ciro', UI.tl(buGun.toplam || 0), degisimRozet(ciroDegisim), 'ciro')}
+              ${kpi('Satış', `${esc(buGun.adet || 0)} <small>adet</small>`, degisimRozet(adetDegisim), 'satis')}
+              <div class="v15-kpi" data-kpi="hedef">${hedefIcerigi()}</div>
               ${kpi('Stok uyarıları', esc(kritikSayi + sktSayi),
-                `<small class="gst-not"><a href="#ilaclar">${kritikSayi} kritik stok</a> · <a href="${yonetici ? '#depo-iade' : '#ilaclar'}">${sktSayi} SKT yakın</a></small>`)}
+                `<small class="gst-not"><a href="#ilaclar">${kritikSayi} kritik stok</a> · <a href="${yonetici ? '#depo-iade' : '#ilaclar'}">${sktSayi} SKT yakın</a></small>`, 'stok')}
             </div>
             <div class="v15-yapilacak">
               <div class="gst-bolum-baslik"><h3>Yapılacaklar</h3><a href="#gorevler">tümü</a></div>
-              <ul class="gst-gorevler">${yapilacaklar}</ul>
+              <ul class="gst-gorevler" data-slot="yapilacak">${yapilacaklarHtml()}</ul>
             </div>
           </div>
         </details>
@@ -496,7 +630,7 @@
                 <div class="v15-stats">
                   <span>Kasa: <b>${UI.tl(buGun.toplam || 0)}</b></span>
                   <span>Bugün: <b>${esc(buGun.adet || 0)} satış</b></span>
-                  <span>Kontrol: <b>${receteBekleyen} reçete</b></span>
+                  <span data-stat="recete">Kontrol: <b>${receteBekleyenSayisi()} reçete</b></span>
                 </div>
               </div>
               <div class="v16-toolbar">
@@ -522,19 +656,19 @@
           <aside class="v15-ins" id="v15-ins" aria-label="Seçili kart"></aside>
         </div>
 
-        ${sgkSeridi(sgk)}
+        <div data-slot="sgk">${sgkSeridi(veri.sgk)}</div>
         <footer class="v15-footer" aria-label="Durum şeridi">
           <div class="v15-fg">
-            ${kamu ? `<span class="v15-kamu"><span class="sb-nokta ${kamu.sinif}"></span><b>${esc(kamu.metin)}</b></span>` : ''}
-            <span>Bu ay reçete: <b>${receteToplam}</b></span>
+            <span data-footer="kamu">${kamu ? `<span class="v15-kamu"><span class="sb-nokta ${kamu.sinif}"></span><b>${esc(kamu.metin)}</b></span>` : ''}</span>
+            <span data-footer="recete">Bu ay reçete: <b>${receteToplamSayisi()}</b></span>
             <span>Kritik stok: <b>${kritikSayi}</b></span>
           </div>
           <div class="v15-fg">
             <span>Günlük kasa: <b>${UI.tl(buGun.toplam || 0)}</b></span>
-            ${yonetici ? `<span>Açık emanet: <b>${emanetListe.length}</b></span>` : ''}
+            ${yonetici ? `<span data-footer="emanet">Açık emanet: <b>${veri.emanetListe.length}</b></span>` : ''}
             <span>SKT (&lt;30 gün): <b class="v15-kritik">${sktSayi}</b></span>
-            ${soguk ? `<span class="v15-soguk"><span class="sb-nokta ${soguk.sinif}"></span>${esc(soguk.metin)}</span>` : ''}
-            <span>Nöbet: <b>${siradakiNobet ? gun(siradakiNobet.tarih) : 'planlı yok'}</b></span>
+            <span data-footer="soguk">${soguk ? `<span class="v15-soguk"><span class="sb-nokta ${soguk.sinif}"></span>${esc(soguk.metin)}</span>` : ''}</span>
+            <span data-footer="nobet">Nöbet: <b>${nobet ? gun(nobet.tarih) : veri.nobetYuklendi ? 'planlı yok' : '…'}</b></span>
           </div>
         </footer>
       </div>
@@ -582,10 +716,62 @@
         });
       });
     };
-    const tahtaYenile = () => {
-      container.querySelector('#v15-cols').innerHTML = sutunCiz(aktifFiltre, aramaMetni);
+    tahtaYenile = () => {
+      kartlariKur(uyarilar);
+      const sutunKutu = container.querySelector('#v15-cols');
+      if (sutunKutu) sutunKutu.innerHTML = sutunCiz(aktifFiltre, aramaMetni);
+      const tumuDugme = container.querySelector('.v15-fpill[data-filtre="tumu"]');
+      if (tumuDugme) tumuDugme.textContent = `Tümü (${kartlar.length})`;
       kartlariBagla();
     };
+    yapilacakYenile = () => {
+      const liste = container.querySelector('[data-slot="yapilacak"]');
+      if (liste) liste.innerHTML = yapilacaklarHtml();
+    };
+    hedefYenile = () => {
+      const kutu = container.querySelector('[data-kpi="hedef"]');
+      if (kutu) kutu.innerHTML = hedefIcerigi();
+    };
+    faturaSeritYenile = () => {
+      const link = container.querySelector('[data-ribbon="faturalar"]');
+      if (!link) return;
+      const sayi = faturaSayisi();
+      link.setAttribute('href', `#faturalar${sayi ? '?durum=onay_bekleyen' : ''}`);
+      link.innerHTML = `${sayi ? `<span class="v15-cnt">${sayi}</span>` : ''}<span>Faturalar <span class="tk">F4</span></span>`;
+    };
+    emanetSeritYenile = () => {
+      const link = container.querySelector('[data-ribbon="emanetler"]');
+      if (link) {
+        link.innerHTML = `${veri.emanetListe.length ? `<span class="v15-cnt a">${veri.emanetListe.length}</span>` : ''}<span>Emanet</span>`;
+      }
+      const alt = container.querySelector('[data-footer="emanet"]');
+      if (alt) alt.innerHTML = `Açık emanet: <b>${veri.emanetListe.length}</b>`;
+    };
+    receteBilgiYenile = () => {
+      const ust = container.querySelector('[data-stat="recete"]');
+      if (ust) ust.innerHTML = `Kontrol: <b>${receteBekleyenSayisi()} reçete</b>`;
+      const alt = container.querySelector('[data-footer="recete"]');
+      if (alt) alt.innerHTML = `Bu ay reçete: <b>${receteToplamSayisi()}</b>`;
+    };
+    nobetYenile = () => {
+      const alt = container.querySelector('[data-footer="nobet"]');
+      if (!alt) return;
+      const n = siradakiNobet();
+      alt.innerHTML = `Nöbet: <b>${n ? gun(n.tarih) : 'planlı yok'}</b>`;
+    };
+    durumYenile = () => {
+      const k = veri.durum.kamu;
+      const s = veri.durum.soguk;
+      const kamuEl = container.querySelector('[data-footer="kamu"]');
+      if (kamuEl) kamuEl.innerHTML = k ? `<span class="v15-kamu"><span class="sb-nokta ${k.sinif}"></span><b>${esc(k.metin)}</b></span>` : '';
+      const sogukEl = container.querySelector('[data-footer="soguk"]');
+      if (sogukEl) sogukEl.innerHTML = s ? `<span class="v15-soguk"><span class="sb-nokta ${s.sinif}"></span>${esc(s.metin)}</span>` : '';
+    };
+    sgkYenile = () => {
+      const slot = container.querySelector('[data-slot="sgk"]');
+      if (slot) slot.innerHTML = sgkSeridi(veri.sgk);
+    };
+
     container.querySelectorAll('.v15-fpill').forEach((btn) => {
       btn.addEventListener('click', () => {
         aktifFiltre = btn.dataset.filtre;
@@ -616,6 +802,7 @@
     document.addEventListener('keydown', slashDinle);
     kartlariBagla();
     hizliSatisBagla(container);
+    ilkCizildi = true;
   }
 
   // Ana sayfadan hizli satis hazirligi: urun barkod ya da adla bulunur, liste sessionStorage ile
