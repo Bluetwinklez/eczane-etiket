@@ -18,6 +18,9 @@ window.EczamEklenti = (M) => {
     kameraDur = null;
   };
   M.ekranTemizle.push(kamerayiKapat);
+  // Fatura listesi yoklamasi ekran degisince hemen kapanir (dinleyici bir sonraki gorunurluk olayini beklemez).
+  let faturaBekleme = null;
+  M.ekranTemizle.push(() => { faturaBekleme?.durdur(); faturaBekleme = null; });
 
   // Urun arama kutusu + sonuc listesi (satis ve mal kabul ortak)
   function urunAraKutusu(kapsayici, secildi, { kamera = true } = {}) {
@@ -2221,12 +2224,14 @@ window.EczamEklenti = (M) => {
     // Okunan fatura varken liste 4 sn'de bir, sonra giderek seyrek sorulur (10 dk sonra dakikada bir);
     // sekme gorunmezken sorulmaz, gorununce tek tazeleme hemen yapilir.
     let okunuyor = false;
+    faturaBekleme?.durdur();
     const bekleme = gorunurYoklama({
       canli: listeEtkin,
       etkin: () => okunuyor,
       bekle: (n) => (n < 3 ? 4000 : n < 8 ? 10000 : n < 20 ? 30000 : 60000),
       calis: () => sonCiz()
     });
+    faturaBekleme = bekleme;
     const sonCiz = async () => {
       if (!listeEtkin()) return;
       try {

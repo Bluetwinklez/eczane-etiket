@@ -2179,16 +2179,25 @@ const sekmeGorunur = (page, gorunur) =>
     globalThis.document.dispatchEvent(new globalThis.Event('visibilitychange'));
   }, gorunur);
 // Sahte saati 2 sn'lik adımlarla ilerletir; her adımda gerçek ağ yanıtlarının işlenmesi için kısa bekler.
-const sureIlerle = async (page, ms) => {
-  for (let gecen = 0; gecen < ms; gecen += 2000) {
-    await page.clock.runFor(2000);
+const sureIlerle = async (page, ms, adim = 2000) => {
+  for (let gecen = 0; gecen < ms; gecen += adim) {
+    await page.clock.runFor(adim);
     await page.waitForTimeout(8);
+  }
+};
+// Açılış istekleri (kimlik, rozet, katalog eşitleme) bitip ağ 400 ms sessiz kalana dek bekler; ölçüm bundan sonra başlar.
+const aliSakin = async (page, liste) => {
+  let onceki = -1;
+  for (let i = 0; i < 50 && onceki !== liste.length; i++) {
+    onceki = liste.length;
+    await page.waitForTimeout(400);
   }
 };
 const yoklamaSayisi = (liste, onek) => liste.filter((u) => u.startsWith(onek)).length;
 const OKUNUYOR = [{ id: 1, fatura_no: 'BEKLEYEN-P10', durum: 'okunuyor', kalem_sayisi: 0 }];
 
 test('boşta yoklama: görünmeyen sekmede fatura, bildirim ve kuyruk isteği atılmaz; görününce tek tazeleme yapılır', async ({ page, eczam }) => {
+  test.setTimeout(120000);
   await girisYap(page.request, eczam);
   await page.clock.install();
   let faturaSorgusu = 0;
@@ -2199,10 +2208,11 @@ test('boşta yoklama: görünmeyen sekmede fatura, bildirim ve kuyruk isteği at
   const istekler = apiIstekleri(page);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   await expect(page.locator('#ft-son')).toContainText('BEKLEYEN-P10');
+  await aliSakin(page, istekler);
   await sekmeGorunur(page, false);
   const baslangic = istekler.length;
-  await sureIlerle(page, 10 * 60 * 1000);
-  expect(istekler.length - baslangic).toBe(0);
+  await sureIlerle(page, 10 * 60 * 1000, 10000);
+  expect(istekler.slice(baslangic)).toEqual([]);
   await sekmeGorunur(page, true);
   await expect.poll(() => yoklamaSayisi(istekler, '/api/faturalar')).toBe(faturaSorgusu);
   await page.waitForTimeout(100);
@@ -2211,12 +2221,14 @@ test('boşta yoklama: görünmeyen sekmede fatura, bildirim ve kuyruk isteği at
 });
 
 test('boşta yoklama: görünür bekleyen fatura aralığı artar (10 dk içinde dakikada en çok 3 istek)', async ({ page, eczam }) => {
+  test.setTimeout(120000);
   await girisYap(page.request, eczam);
   await page.clock.install();
   await page.route('**/api/faturalar?limit=10', (route) => route.fulfill({ json: OKUNUYOR }));
   const istekler = apiIstekleri(page);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   await expect(page.locator('#ft-son')).toContainText('BEKLEYEN-P10');
+  await aliSakin(page, istekler);
   const baslangic = istekler.length;
   await sureIlerle(page, 10 * 60 * 1000);
   const sayi = istekler.length - baslangic;
@@ -2226,12 +2238,13 @@ test('boşta yoklama: görünür bekleyen fatura aralığı artar (10 dk içinde
 });
 
 test('boşta yoklama: görünür, boş kuyruklu telefon 10 dakikada istek atmaz; ekran gezintisi rozeti sık sormaz', async ({ page, eczam }) => {
+  test.setTimeout(120000);
   await girisYap(page.request, eczam);
   await page.clock.install();
   const istekler = apiIstekleri(page);
   await page.goto(eczam.base + '/mobil/#/ozet');
   await expect(page.locator('.ozet-karsilama, #ekran, main').first()).toBeVisible();
-  await page.waitForTimeout(300);
+  await aliSakin(page, istekler);
   const baslangic = istekler.length;
   await sureIlerle(page, 10 * 60 * 1000);
   const bosta = istekler.length - baslangic;
@@ -2250,6 +2263,7 @@ test('boşta yoklama: görünür, boş kuyruklu telefon 10 dakikada istek atmaz;
 });
 
 test('boşta yoklama: görünmeyen sekmede eşleşme beklemesi durur, görününce hemen sorar', async ({ page, eczam }) => {
+  test.setTimeout(120000);
   await page.clock.install();
   const istekler = apiIstekleri(page);
   await page.goto(eczam.base + '/mobil/');
@@ -2257,13 +2271,14 @@ test('boşta yoklama: görünmeyen sekmede eşleşme beklemesi durur, görünün
   await sekmeGorunur(page, false);
   await page.waitForTimeout(100);
   const baslangic = istekler.length;
-  await sureIlerle(page, 5 * 60 * 1000);
+  await sureIlerle(page, 5 * 60 * 1000, 10000);
   expect(yoklamaSayisi(istekler.slice(baslangic), '/api/auth/cihaz-giris')).toBe(0);
   await sekmeGorunur(page, true);
   await expect.poll(() => yoklamaSayisi(istekler.slice(baslangic), '/api/auth/cihaz-giris')).toBe(1);
 });
 
 test('boşta yoklama: bekleyen kayıt yoklaması gizliyken susar, görününce hemen dener ve kayıt tek kez gönderilir', async ({ page, eczam }) => {
+  test.setTimeout(120000);
   await girisYap(page.request, eczam);
   const ben = await (await page.request.get(eczam.base + '/api/auth/me')).json();
   await page.clock.install();
@@ -2280,10 +2295,11 @@ test('boşta yoklama: bekleyen kayıt yoklaması gizliyken susar, görününce h
     ]));
     globalThis.dispatchEvent(new globalThis.Event('offline'));
   }, ben);
+  await aliSakin(page, istekler);
   await sekmeGorunur(page, false);
   const baslangic = istekler.length;
-  await sureIlerle(page, 10 * 60 * 1000);
-  expect(istekler.length - baslangic).toBe(0);
+  await sureIlerle(page, 10 * 60 * 1000, 10000);
+  expect(istekler.slice(baslangic)).toEqual([]);
   expect(saglik).toBe(0);
   await page.unroute('**/api/health');
   await sekmeGorunur(page, true);
@@ -2295,12 +2311,13 @@ test('boşta yoklama: bekleyen kayıt yoklaması gizliyken susar, görününce h
 });
 
 test('boşta yoklama: sekme geri görününce biten oturum algılanır ve giriş ekranı açılır', async ({ page, eczam }) => {
+  test.setTimeout(120000);
   await girisYap(page.request, eczam);
   await page.clock.install();
   await page.goto(eczam.base + '/mobil/#/ozet');
   await page.waitForTimeout(300);
   await sekmeGorunur(page, false);
-  await sureIlerle(page, 20 * 60 * 1000);
+  await sureIlerle(page, 20 * 60 * 1000, 20000);
   await page.route('**/api/bildirim-merkezi', (route) => route.fulfill({ status: 401, json: { error: 'Oturum sona erdi' } }));
   await sekmeGorunur(page, true);
   await expect(page).toHaveURL(/#\/giris/);
