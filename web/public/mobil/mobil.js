@@ -228,13 +228,56 @@
     }, 'Çevrimdışı nakit satış');
   }
 
+  // ---------- Gorunur sekme yoklamasi ----------
+  // Telefon arka plandayken ya da ekran kapaliyken hicbir yoklama calismaz (pil ve ag). Sekme
+  // tekrar gorunur olunca bekleme sifirlanir ve tek bir tazeleme hemen yapilir; oturumun bitmesi
+  // de bu ilk istekle (401) anlasilir. bekle(n): n. ardisik turdan once beklenecek ms (artan aralik).
+  // etkin(): false ise zamanlayici kurulmaz; canli(): false ise yoklayici kalici olarak kapanir.
+  function gorunurYoklama({ calis, bekle, etkin = () => true, canli = () => true }) {
+    let zaman = null;
+    let deneme = 0;
+    let kosuyor = false;
+    let bitti = false;
+    const sustur = () => { clearTimeout(zaman); zaman = null; };
+    function durdur() {
+      bitti = true;
+      sustur();
+      document.removeEventListener('visibilitychange', gorunurluk);
+    }
+    function planla() {
+      sustur();
+      if (bitti || document.hidden) return;
+      if (!canli()) return durdur();
+      if (etkin()) zaman = setTimeout(kos, bekle(deneme++));
+    }
+    async function kos() {
+      zaman = null;
+      if (bitti || document.hidden || kosuyor) return;
+      if (!canli()) return durdur();
+      if (!etkin()) return;
+      kosuyor = true;
+      try { await calis(); } catch { /* Sonraki turda yeniden denenir. */ } finally { kosuyor = false; }
+    }
+    function gorunurluk() {
+      if (document.hidden) return sustur();
+      if (bitti) return;
+      if (!canli()) return durdur();
+      deneme = 0;
+      kos();
+    }
+    document.addEventListener('visibilitychange', gorunurluk);
+    return { planla, durdur, sifirla: () => { deneme = 0; } };
+  }
+
   // ---------- Cevrimdisi kuyruk (sayim, istek, sicaklik) ----------
   const KUYRUK = 'eczanem:kuyruk';
+  let kuyrukPlanla = () => {}; // asagida kuyruk yoklamasi kurulunca baglanir
   const kuyrukOku = () => yerel(KUYRUK, []);
   let kuyrukIslemi = null;
   function kuyrukKaydet(k) {
     // Never report success if device storage is full/unavailable.
     localStorage.setItem(KUYRUK, JSON.stringify(k));
+    kuyrukPlanla();
   }
   async function kuyruklaGonder(yontem, url, govde, aciklama) {
     const id = crypto.randomUUID();
@@ -290,6 +333,7 @@
   }
   window.addEventListener('online', () => {
     cevrimiciMi = true;
+    kuyrukYoklama.sifirla();
     kuyruguBosalt();
     katalogGuncelle(true);
   });
@@ -297,19 +341,28 @@
     cevrimiciMi = false;
   });
   // Wi-Fi acik ama bilgisayar kapaliyken 'online' olayi gelmez: bekleyen kayit varsa
-  // dakikada bir sunucuyu yoklar, ulasinca kuyrugu gonderir.
-  setInterval(async () => {
-    if (!oturum.kullanici || kuyrukIslemi || document.hidden) return;
-    if (!kuyrukOku().some((x) => x.kullaniciId === oturum.kullanici.id && !x.hata)) return;
-    if (!cevrimiciMi) {
+  // dakikada bir sunucuyu yoklar, ulasinca kuyrugu gonderir. Ulasilamazsa aralik 5 dakikaya kadar
+  // uzar; gorunmeyen sekmede hic yoklamaz, gorununce hemen dener.
+  const kuyrukBekliyor = () => Boolean(oturum.kullanici) && kuyrukOku().some((x) => x.kullaniciId === oturum.kullanici.id && !x.hata);
+  const kuyrukYoklama = gorunurYoklama({
+    etkin: kuyrukBekliyor,
+    bekle: (n) => Math.min(60000 * 2 ** Math.min(n, 3), 300000),
+    calis: async () => {
       try {
-        const r = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
-        if (!r.ok) return;
-        cevrimiciMi = true;
-      } catch { return; }
+        if (kuyrukIslemi) return;
+        if (!cevrimiciMi) {
+          try {
+            const r = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+            if (!r.ok) return;
+            cevrimiciMi = true;
+          } catch { return; }
+        }
+        kuyrukYoklama.sifirla();
+        await kuyruguBosalt();
+      } finally { kuyrukYoklama.planla(); }
     }
-    kuyruguBosalt();
-  }, 60000);
+  });
+  kuyrukPlanla = kuyrukYoklama.planla;
 
   // ---------- Toast / sheet ----------
   let toastZ;
@@ -380,6 +433,35 @@
     { k: 'bildirim', ad: 'Bildirim', ikon: 'zil' }
   ];
   let bildirimSayisi = 0;
+  // Rozet sayisi tek yerden tazelenir: surerken ikinci istek acilmaz, 15 sn icinde tekrar sorulmaz.
+  // Bildirim ekrani da ayni istegi kullanir (rozetSayisiniYaz). Gorunur olunca bayatsa tazelenir.
+  const ROZET_ARALIK = 15_000;
+  let rozetSon = 0;
+  let rozetIstegi = null;
+  let aktifEkran = 'ozet';
+  function rozetSayisiniYaz(toplam) {
+    rozetSon = Date.now();
+    if (toplam !== bildirimSayisi) {
+      bildirimSayisi = toplam;
+      return true;
+    }
+    return false;
+  }
+  function rozetTazele({ zorla = false } = {}) {
+    if (rozetIstegi || !oturum.kullanici) return;
+    if (!zorla && Date.now() - rozetSon < ROZET_ARALIK) return;
+    rozetSon = Date.now();
+    const ekran = aktifEkran;
+    rozetIstegi = get('/api/bildirim-merkezi')
+      .then((d) => {
+        if (rozetSayisiniYaz(d.toplam) && aktifEkran === ekran && ekran !== 'bildirim') gezinmeCiz(ekran);
+      })
+      .catch(() => {})
+      .finally(() => { rozetIstegi = null; });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && oturum.kullanici) rozetTazele();
+  });
   // Ozet ekranindaki hizli islemler menusu (yetkili: yalnizca yonetici/eczaci)
   const HIZLI_ISLEMLER = [
     { k: 'hizli-satis', ad: 'Hızlı satış', ikon: 'sepet', renk: 'bg-mavi' },
@@ -557,7 +639,7 @@
     // Sifresiz giris: telefon bilgisayara eslesir. Telefon bir anahtar uretir, bilgisayarda oturumu acik kullanici
     // ekrandaki kodu "Izin ver" ile onaylar; sonra telefon o hesapla sifre sormadan girer (bkz. server/mobilEslesme.js).
     let yoklama = null;
-    function eslesmeDurdur() { if (yoklama) clearTimeout(yoklama); yoklama = null; }
+    function eslesmeDurdur() { yoklama?.durdur(); yoklama = null; }
     const anahtarOku = () => { try { return localStorage.getItem(CIHAZ_ANAHTARI) || ''; } catch { return ''; } };
     const anahtarYaz = (v) => { try { if (v) localStorage.setItem(CIHAZ_ANAHTARI, v); else localStorage.removeItem(CIHAZ_ANAHTARI); } catch { /* Depolama kapalıysa şifreyle girilir. */ } };
     function yeniAnahtar() {
@@ -622,17 +704,22 @@
         <p class="alt-yazi">Eczane bilgisayarındaki Eczam'da "Telefon bağlanmak istiyor" penceresi açılır. Kod aynıysa <b>İzin ver</b>'e basın. Telefon, orada oturumu açık kullanıcının hesabıyla açılır.</p>
         <p class="eslesme-kod" aria-label="Eşleştirme kodu">${kodBicim(kod)}</p>
         <p class="alt-yazi eslesme-bekle">Onay bekleniyor…</p>`);
-      const dene = async () => {
-        if (!document.body.contains(eslesmeKutu)) return;
-        try {
-          const r = await istek('/api/auth/cihaz-giris', { anahtar });
-          if (!document.body.contains(eslesmeKutu) || yoklama === null) return;
-          if (r.durum === 200) return girisTamam(r.veri);
-          if (r.durum !== 202) return eslesmeBaslat();
-        } catch { /* Bağlantı koptu: bir sonraki denemede yeniden sorulur. */ }
-        yoklama = setTimeout(dene, 2000);
-      };
-      yoklama = setTimeout(dene, 2000);
+      // Gorunmeyen sekmede sormaz; ilk iki dakika 2 sn, sonra 5 sn aralikla sorar.
+      const bu = gorunurYoklama({
+        canli: () => yoklama === bu && document.body.contains(eslesmeKutu),
+        bekle: (n) => (n < 60 ? 2000 : 5000),
+        calis: async () => {
+          try {
+            const r = await istek('/api/auth/cihaz-giris', { anahtar });
+            if (!document.body.contains(eslesmeKutu) || yoklama !== bu) return;
+            if (r.durum === 200) return girisTamam(r.veri);
+            if (r.durum !== 202) return eslesmeBaslat();
+          } catch { /* Bağlantı koptu: bir sonraki denemede yeniden sorulur. */ }
+          bu.planla();
+        }
+      });
+      yoklama = bu;
+      bu.planla();
     }
     function girisTamam(veri) {
       eslesmeDurdur();
@@ -1693,7 +1780,7 @@
     } catch (e) {
       return cerceve('Bildirimler', 'bildirim', hataKutusu(e));
     }
-    bildirimSayisi = d.toplam;
+    rozetSayisiniYaz(d.toplam);
     cerceve(
       'Bildirimler',
       'bildirim',
@@ -1952,7 +2039,7 @@
   if (typeof window.EczamEklenti === 'function') {
     Object.assign(
       EKRANLAR,
-      window.EczamEklenti({ $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumuKapat, uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle })
+      window.EczamEklenti({ gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumuKapat, uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle })
     );
   }
   async function yonlendir() {
@@ -1985,17 +2072,9 @@
     kuyruguBosalt();
     katalogGuncelle();
     (EKRANLAR[ad] || ozetEkrani)(new URLSearchParams(sorgu || ''));
-    // Bildirim rozeti icin sayiyi arka planda tazele
-    if (ad !== 'bildirim') {
-      get('/api/bildirim-merkezi')
-        .then((d) => {
-          if (d.toplam !== bildirimSayisi) {
-            bildirimSayisi = d.toplam;
-            gezinmeCiz(ad);
-          }
-        })
-        .catch(() => {});
-    }
+    // Bildirim rozeti icin sayiyi arka planda tazele (ekran basina degil, en cok 15 sn'de bir)
+    aktifEkran = ad;
+    if (ad !== 'bildirim') rozetTazele();
   }
   window.addEventListener('hashchange', yonlendir);
   yonlendir();
