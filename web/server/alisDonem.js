@@ -108,11 +108,12 @@ function belgeOzeti(b, kod) {
     fatura_no: b.fatura_no, tedarikci_ad: b.tedarikci_ad, tarih: b.tarih, para_birimi: kod, toplam: para(kurus(b.toplam)) };
 }
 
-function alisDonemi(sube, { bas, bit, faturaSuzgeci } = {}) {
+// belgeler: true ise kesinleşmiş toplama giren her belgenin işaretli kuruş tutarları da döner (Paket 12 iç kullanımı).
+function alisDonemi(sube, { bas, bit, faturaSuzgeci, belgeler = false } = {}) {
   const { kosul, p } = donemKosulu('tarih', 'olusturma', bas, bit);
   // faturaSuzgeci, liste rotasının parametreli sorgusundan gelir. Belge aramalarında kapsam listedeki faturalardır.
   const filtre = faturaSuzgeci || { where: 'sube_id = ?', p: [sube] };
-  const faturalar = db.prepare(`SELECT id, 'fatura' AS kaynak, durum, belge_tipi, fatura_no, tedarikci_ad,
+  const faturalar = db.prepare(`SELECT id, 'fatura' AS kaynak, durum, belge_tipi, belge_turu, fatura_no, tedarikci_ad,
         tarih, para_birimi, kdv_haric, kdv, toplam
       FROM faturalar WHERE (${filtre.where})${kosul} ORDER BY id`).all(...filtre.p, ...p);
   const kabuller = faturaSuzgeci ? [] : eskiKabuller(sube, bas, bit);
@@ -121,6 +122,7 @@ function alisDonemi(sube, { bas, bit, faturaSuzgeci } = {}) {
   const paraGruplari = new Map();
   const onaysiz = [];
   const haric = [];
+  const dahilBelgeler = [];
   let eksik = false;
   for (const b of [...faturalar, ...kabuller]) {
     const kod = paraBirimi(b.para_birimi);
@@ -139,6 +141,9 @@ function alisDonemi(sube, { bas, bit, faturaSuzgeci } = {}) {
     }
     const g = paraGruplari.get(kod);
     const { tutarlar, yon } = belgeTutarlari(b);
+    if (belgeler) {
+      dahilBelgeler.push({ id: b.id, kaynak: b.kaynak, belge_tipi: b.belge_tipi, belge_turu: b.belge_turu ?? null, para_birimi: kod, tutarlar });
+    }
     g.adet++;
     if (b.kaynak === 'mal_kabul') g.mal_kabul_adet++;
     else if (b.belge_tipi === 'alis') g.alis_adet++;
@@ -155,7 +160,9 @@ function alisDonemi(sube, { bas, bit, faturaSuzgeci } = {}) {
     kdv_gruplari: [...g.kdv_gruplari.values()].sort((a, b) => (a.oran ?? Infinity) - (b.oran ?? Infinity))
       .map(({ oran, matrah, kdv }) => ({ oran, matrah: para(matrah), kdv: para(kdv) }))
   }));
-  return { para_birimleri, onaysiz, haric, kontrol_bekliyor: eksik || onaysiz.length > 0 || haric.length > 0 };
+  const sonuc = { para_birimleri, onaysiz, haric, kontrol_bekliyor: eksik || onaysiz.length > 0 || haric.length > 0 };
+  if (belgeler) sonuc.belgeler = dahilBelgeler;
+  return sonuc;
 }
 
 module.exports = { alisDonemi };
