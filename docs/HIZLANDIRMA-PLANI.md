@@ -734,7 +734,7 @@ Statik hazırlık ve parti eşitleme hedefleri VM'de sağlandı. Uçtan uca aç�
 - Riskler: Yerleşim kayması, yeni rotaya geçildiğinde eski yanıt.
 
 ### PAKET 08: POS ve hafif kip
-- Paket uygulandı. Enter ve başarılı sepet mutasyonu tarayıcıda işaretlenir. Standart sayısal barkodlar tam eşleşmeyle aranır. Arama ilk 100 satırla sınırlı kalır, toplam sayımı atlanır, eski sonuçlar yok sayılır ve Enter aynı güncel isteği paylaşır. Hafif kipte pencere ve çubuk kontrollerindeki geçişler azaltılır.
+- Paket uygulandı, 20.000 ürünlü arama ve giriş hedefleri açık. Enter ve başarılı sepet mutasyonu tarayıcıda işaretlenir. Standart sayısal barkod tam eşleşmezse metin sonuçları gösterilir. Bu sonuçlar elle seçilebilir. Arama ilk 100 satırla sınırlı kalır, toplam sayımı atlanır, eski sonuçlar yok sayılır ve Enter aynı güncel isteği paylaşır. Karekodlar kasada okutma sırasıyla işlenir. Geciken parti yanıtı başka sayfada onay penceresi açmaz. Hafif kipte pencere ve çubuk kontrollerindeki geçişler azaltılır.
 - Bağımlı: 01
 - Dosyalar: `web/public/js/views/satis.js`, `web/public/css/gosterge.css`, `web/public/css/cam.css`, `web/e2e/hiz-butcesi.spec.js`
 - Yapılacak: 1. Enter ve gerçek sepet mutasyonunu işaretle. 2. Son arama isteğine öncelik ver. 3. Hafif kipte ölçümle pahalı bulunan modal ve çubuk efektini azalt.
@@ -742,7 +742,7 @@ Statik hazırlık ve parti eşitleme hedefleri VM'de sağlandı. Uçtan uca aç�
 - Kabul testleri: web/e2e/hiz-butcesi.spec.js 20 farklı barkod; web/e2e/gorunum.spec.js klavye, kontrast, kip tercihi.
 - Riskler: Yanlış ürün, karekod akışı ve odak kaybı.
 
-Aynı Windows ortamında yerel Chrome 158, 1366×768 ve 4× CPU kısıtlaması kullanıldı. POS ölçümleri 20.000 sentetik ürünlü dosya veritabanında, giriş ölçümleri varsayılan test veritabanında 20 temiz oturumla yapıldı. POS süreleri klavye/input olayından doğru DOM değişikliğine kadar ölçüldü. Giriş örneği giriş formu yüklenmesinden ilk KPI ve iki animasyon karesine kadar gözlenen en uzun ana iş parçacığı görevini içerir. Değerler ortanca / p95 olarak milisaniye cinsindendir.
+İlk uygulama ölçümünde aynı Windows ortamında yerel Chrome 158, 1366×768 ve 4× CPU kısıtlaması kullanıldı. POS ölçümleri 20.000 sentetik ürünlü dosya veritabanında, giriş ölçümleri varsayılan test veritabanında 20 temiz oturumla yapıldı. POS süreleri klavye/input olayından doğru DOM değişikliğine kadar ölçüldü. Giriş örneği giriş formu yüklenmesinden ilk KPI ve iki animasyon karesine kadar gözlenen en uzun ana iş parçacığı görevini içerir. Değerler ortanca / p95 olarak milisaniye cinsindendir.
 
 | Ölçüm (20 tekrar) | Önce | Sonra | Hedef p95 |
 | --- | ---: | ---: | ---: |
@@ -752,6 +752,15 @@ Aynı Windows ortamında yerel Chrome 158, 1366×768 ve 4× CPU kısıtlaması k
 | Hafif kipte giriş → en uzun görev | 494 / 627 | 495 / 566 | 100 |
 
 Barkod bütçesi sağlandı. 20.000 ürünlü aramada ve girişte p95 bütçesi aşıldı. 500 ürünlü Playwright regresyonu 20 barkod ve 20 arama için süre bütçesini denetler. Büyük fikstür ve 20 temiz giriş tekrarı `ECZAM_POS_OLCUM=1` ile çalıştırılır. Pencere ve çubuk geçişleri klavye ve kip kalıcılığıyla birlikte doğrulanır. Fiziksel okuyucu ve GPU kompozisyon maliyeti ölçülmedi.
+
+Bağımsız denetimde paket öncesi commit ile düzeltilmiş çalışma ağacı aynı Chrome 158, 1366×768 ve 4× CPU kısıtlamasıyla karşılaştırıldı. Her satır 20 tekrarın ortanca / p95 değerini milisaniye cinsinden gösterir. Aynı makinede diğer doğrulama koşuları da çalışıyordu.
+
+| Ölçüm | Önce | Sonra | Hedef p95 |
+| --- | ---: | ---: | ---: |
+| Barkod Enter → doğru yeni sepet satırı | 64,1 / 218,2 | 31,35 / 54,2 | 100 |
+| Son input → doğru arama sonucu | 497 / 819,2 | 267,05 / 461,3 | 300 |
+| Cam giriş → en uzun görev | 730 / 1.041 | 648 / 976 | 100 |
+| Hafif kipte giriş → en uzun görev | 639 / 819 | 549 / 754 | 100 |
 
 ### PAKET 09: Statik kabuk ve çevrimdışı bütçe
 - Bağımlı: 01

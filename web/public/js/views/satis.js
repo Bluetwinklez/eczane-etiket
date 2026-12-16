@@ -8,6 +8,7 @@
   let etkilesimSayaci = 0;
   let sonEtkilesim = null;
   let aktifKampanyalar = [];
+  const tamBarkodDeseni = /^(?:\d{8}|\d{12,14})$/;
 
   function enterIsaretle(zaman) {
     performance.clearMarks('pos-enter');
@@ -392,6 +393,8 @@
     }
     sepetiCiz();
     if (enterZamani !== undefined) {
+      performance.clearMarks('pos-sepet-mutasyonu');
+      performance.clearMeasures('pos-enter-sepet');
       const mutasyon = performance.mark('pos-sepet-mutasyonu');
       performance.measure('pos-enter-sepet', { start: enterZamani, end: mutasyon.startTime });
     }
@@ -399,9 +402,10 @@
   }
 
   // Okutulan kutudan daha once miadi dolacak bir parti stokta varsa (FEFO) eczaciya sorulur
-  async function yakinPartiOnayi(ilac, karekod) {
+  async function yakinPartiOnayi(ilac, karekod, kasaAcikMi) {
     if (!karekod || !karekod.skt) return true;
     const partiler = await Api.get(`/api/ilaclar/${ilac.id}/partiler`).catch(() => []);
+    if (!kasaAcikMi()) return false;
     const yakin = (Array.isArray(partiler) ? partiler : []).find(
       (p) => p.skt && p.skt < karekod.skt && Number(p.miktar) > 0 && (!karekod.parti_no || p.parti_no !== karekod.parti_no)
     );
@@ -415,10 +419,11 @@
   }
 
   // Karekod okutulunca urunu sepete ekler; SKT'si gecmis kutunun satisini engeller
-  async function karekodIleEkle(metin, enterZamani, guncelMi) {
+  async function karekodIleEkle(metin, enterZamani, kasaAcikMi) {
     try {
+      if (!kasaAcikMi()) return;
       const sonuc = await UI.karekodSorgula(metin);
-      if (!guncelMi()) return;
+      if (!kasaAcikMi()) return;
       if (sonuc.seri_durum === 'satis') {
         UI.toast(`${sonuc.ilac ? sonuc.ilac.ad : 'Ürün'}: seri ${sonuc.karekod.seri_no} daha önce satılmış görünüyor!`, 'error');
         return;
@@ -435,15 +440,15 @@
         UI.toast(`${sonuc.ilac.ad}: kutunun SKT'si geçmiş (${UI.tarih(sonuc.karekod.skt)}). Satılamaz!`, 'error');
         return;
       }
-      if (!(await yakinPartiOnayi(sonuc.ilac, sonuc.karekod))) return;
-      if (!guncelMi() || !sepeteEkle(sonuc.ilac, enterZamani)) return;
+      if (!(await yakinPartiOnayi(sonuc.ilac, sonuc.karekod, kasaAcikMi))) return;
+      if (!kasaAcikMi() || !sepeteEkle(sonuc.ilac, enterZamani)) return;
       if (sonuc.karekod.seri_no) sepetKarekod.push({ kod: metin.trim(), ilac_id: sonuc.ilac.id });
       const bilgi = [sonuc.karekod.parti_no && `Parti ${sonuc.karekod.parti_no}`, sonuc.karekod.skt && `SKT ${UI.tarih(sonuc.karekod.skt)}`]
         .filter(Boolean)
         .join(' · ');
       UI.toast(`${sonuc.ilac.ad} eklendi${bilgi ? ' — ' + bilgi : ''}`, 'success');
     } catch (err) {
-      if (guncelMi()) UI.toast(err.message, 'error');
+      if (kasaAcikMi()) UI.toast(err.message, 'error');
     }
   }
 
@@ -684,14 +689,19 @@
       }
       let aramaTimer;
       let arama = { q: '' };
+      let karekodKuyrugu;
       const aramaInput = container.querySelector('#pos-arama');
-      const guncelAramaMi = (istek) => istek === arama && aramaInput.isConnected && aramaInput.value.trim() === istek.q;
+      const kasaAcikMi = () => document.getElementById('pos-arama') === aramaInput;
+      const guncelAramaMi = (istek) => istek === arama && kasaAcikMi() && aramaInput.value.trim() === istek.q;
       const ara = (istek) => {
         if (!guncelAramaMi(istek)) return [];
         // Kasa sadece ilk sayfayı çizer. Varsayılan 100 satırla toplam sayımını atla.
-        const barkod = /^(?:\d{8}|\d{12,14})$/.test(istek.q);
-        const params = new URLSearchParams(barkod ? { q: '', barkod: istek.q } : { q: istek.q });
-        istek.sonuc ??= Api.get('/api/ilaclar?' + params).then((satirlar) => {
+        const getir = (params) => Api.get('/api/ilaclar?' + new URLSearchParams(params));
+        const metinAra = () => getir({ q: istek.q });
+        istek.sonuc ??= (tamBarkodDeseni.test(istek.q)
+          ? getir({ q: '', barkod: istek.q }).then((satirlar) =>
+            satirlar.length || !guncelAramaMi(istek) ? satirlar : metinAra())
+          : metinAra()).then((satirlar) => {
           if (!guncelAramaMi(istek)) return [];
           aramaSonuclariniCiz(aramaTablosu, satirlar);
           return satirlar;
@@ -727,19 +737,30 @@
         if (istek.enterBekliyor || e.repeat) return;
         clearTimeout(aramaTimer);
         enterIsaretle(e.timeStamp);
+        if (UI.karekodaBenziyor(q)) {
+          aramaInput.value = '';
+          aramayiSifirla('');
+          aramaSonuclariniCiz(aramaTablosu, []);
+          const tamamla = container.querySelector('#pos-tamamla');
+          tamamla.disabled = true;
+          // Okutulmuş kutuları sırayla işle; yeni input devam eden SKT/FEFO kontrolünü iptal etmez.
+          const siradaki = Promise.resolve(karekodKuyrugu).then(() => karekodIleEkle(q, e.timeStamp, kasaAcikMi));
+          karekodKuyrugu = siradaki;
+          try {
+            await siradaki;
+          } finally {
+            if (karekodKuyrugu === siradaki) {
+              karekodKuyrugu = undefined;
+              tamamla.disabled = false;
+            }
+          }
+          return;
+        }
         istek.enterBekliyor = true;
         try {
-          if (UI.karekodaBenziyor(q)) {
-            await karekodIleEkle(q, e.timeStamp, () => guncelAramaMi(istek));
-            if (guncelAramaMi(istek)) {
-              aramaInput.value = '';
-              aramayiSifirla('');
-              aramaSonuclariniCiz(aramaTablosu, []);
-            }
-          } else {
-            const [ilk] = await ara(istek);
-            if (ilk && guncelAramaMi(istek)) sepeteEkle(ilk, e.timeStamp);
-          }
+          const [ilk] = await ara(istek);
+          // Tam barkod bulunmazsa metin sonuçlarını göster, okutulan kod yerine benzer ürünü ekleme.
+          if (ilk && guncelAramaMi(istek) && (!tamBarkodDeseni.test(q) || ilk.barkod === q)) sepeteEkle(ilk, e.timeStamp);
         } finally {
           istek.enterBekliyor = false;
         }

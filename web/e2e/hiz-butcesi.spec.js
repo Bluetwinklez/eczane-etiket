@@ -14,8 +14,8 @@ function kapiOlustur() {
 }
 
 test('POS bütçesi: 20 farklı barkod ve 20 son arama sonucu', async ({ page, eczam }) => {
-  test.setTimeout(90000);
   const buyukOlcum = Boolean(process.env.ECZAM_POS_OLCUM);
+  test.setTimeout(buyukOlcum ? 240000 : 90000);
   const urunSayisi = buyukOlcum ? 20000 : 500;
   sentetikVeriDoldur(eczam.veritabani, {
     urun: urunSayisi, musteri: 0, satis: 0, satisKalemi: 0, fatura: 0, faturaKalemi: 0
@@ -31,12 +31,13 @@ test('POS bütçesi: 20 farklı barkod ve 20 son arama sonucu', async ({ page, e
   const arama = page.locator('#pos-arama');
   const barkodSureleri = [];
   const aramaSureleri = [];
+  const enterOlcumleri = [];
 
   async function gozle(olay, secici, ad) {
     await arama.evaluate((input, { olay, secici, ad }) => {
-      window.posOlcum = new Promise((resolve, reject) => {
+      window.posOlcum = new Promise((resolve) => {
         let baslangic;
-        input.addEventListener(olay, (e) => { baslangic = e.timeStamp; }, { capture: true, once: true });
+        let zamanAsimi;
         const gozlem = new MutationObserver(() => {
           if (baslangic === undefined || !Array.from(document.querySelectorAll(secici)).some((el) =>
             el.firstChild?.textContent === ad)) return;
@@ -45,10 +46,13 @@ test('POS bütçesi: 20 farklı barkod ve 20 son arama sonucu', async ({ page, e
           resolve(performance.now() - baslangic);
         });
         gozlem.observe(document.querySelector(olay === 'input' ? '#arama-tbody' : '#sepet-liste'), { childList: true, subtree: true });
-        const zamanAsimi = setTimeout(() => {
-          gozlem.disconnect();
-          reject(new Error('Beklenen POS güncellemesi gelmedi: ' + ad));
-        }, 5000);
+        input.addEventListener(olay, (e) => {
+          baslangic = e.timeStamp;
+          zamanAsimi = setTimeout(() => {
+            gozlem.disconnect();
+            resolve(null);
+          }, 15000);
+        }, { capture: true, once: true });
       });
     }, { olay, secici, ad });
   }
@@ -59,7 +63,9 @@ test('POS bütçesi: 20 farklı barkod ve 20 son arama sonucu', async ({ page, e
     await arama.fill(barkod);
     await gozle('keydown', '#sepet-liste .cart-item .name', ad);
     await arama.press('Enter');
-    barkodSureleri.push(await page.evaluate(() => window.posOlcum));
+    const sure = await page.evaluate(() => window.posOlcum);
+    expect(sure, `Barkod sepete eklenmeli: ${ad}`).not.toBeNull();
+    barkodSureleri.push(sure);
     await expect(page.locator('#sepet-liste .cart-item')).toHaveCount(i - urunSayisi + 20);
     await expect(page.getByRole('spinbutton', { name: `Adet · ${ad}`, exact: true })).toHaveValue('1');
     await expect(arama).toBeFocused();
@@ -68,19 +74,22 @@ test('POS bütçesi: 20 farklı barkod ve 20 son arama sonucu', async ({ page, e
       performance.getEntriesByName('pos-sepet-mutasyonu', 'mark').length,
       performance.getEntriesByName('pos-enter-sepet', 'measure').length
     ]);
-    expect(isaretler).toEqual([1, 1, 1]);
+    enterOlcumleri.push(isaretler);
   }
 
   for (let i = urunSayisi - 19; i <= urunSayisi; i++) {
     const ad = `Deneme Urun ${i}`;
     await gozle('input', '#arama-tbody .pos-urun-sec', ad);
     await arama.fill(ad);
-    aramaSureleri.push(await page.evaluate(() => window.posOlcum));
+    const sure = await page.evaluate(() => window.posOlcum);
+    expect(sure, `Arama sonucu gelmeli: ${ad}`).not.toBeNull();
+    aramaSureleri.push(sure);
   }
 
   const barkod = istatistik(barkodSureleri);
   const aramaSonucu = istatistik(aramaSureleri);
   console.log('POS ölçümü (ms)', { barkod, arama: aramaSonucu });
+  expect.soft(enterOlcumleri).toEqual(Array.from({ length: 20 }, () => [1, 1, 1]));
   if (!buyukOlcum) {
     expect(barkod.p95, 'Barkod Enter → gerçek sepet satırı (ms)').toBeLessThanOrEqual(100);
     expect(aramaSonucu.p95, 'Son input → doğru sonuç (ms)').toBeLessThanOrEqual(300);
@@ -89,7 +98,7 @@ test('POS bütçesi: 20 farklı barkod ve 20 son arama sonucu', async ({ page, e
 
 test('ölçüm: cam girişinde ve hafif kipte en uzun görev', async ({ browser, eczam }) => {
   test.skip(!process.env.ECZAM_POS_OLCUM, '20 temiz bağlamlı yerel ölçüm');
-  test.setTimeout(300000);
+  test.setTimeout(480000);
   for (const hafif of [false, true]) {
     const sureler = [];
     for (let i = 0; i < 20; i++) {
@@ -99,9 +108,15 @@ test('ölçüm: cam girişinde ve hafif kipte en uzun görev', async ({ browser,
         await page.addInitScript((hafif) => {
           if (hafif) localStorage.setItem('eczam_hafif', '1');
           window.uzunGorevler = [];
-          new PerformanceObserver((liste) => window.uzunGorevler.push(...liste.getEntries().map((gorev) => gorev.duration)))
-            .observe({ type: 'longtask', buffered: true });
-          document.addEventListener('submit', () => sessionStorage.setItem('posGirisEnUzun', Math.max(0, ...window.uzunGorevler)), { once: true });
+          const gozlem = new PerformanceObserver((liste) => window.uzunGorevler.push(...liste.getEntries().map((gorev) => gorev.duration)));
+          gozlem.observe({ type: 'longtask', buffered: true });
+          window.enUzunGorev = () => {
+            window.uzunGorevler.push(...gozlem.takeRecords().map((gorev) => gorev.duration));
+            return Math.max(0, ...window.uzunGorevler);
+          };
+          if (window.location.pathname === '/login.html') {
+            window.addEventListener('pagehide', () => sessionStorage.setItem('posGirisEnUzun', window.enUzunGorev()), { once: true });
+          }
         }, hafif);
         const cdp = await context.newCDPSession(page);
         await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
@@ -112,8 +127,13 @@ test('ölçüm: cam girişinde ve hafif kipte en uzun görev', async ({ browser,
         await expect(page.locator('.v15-kpi-deger').first()).toBeVisible({ timeout: 20000 });
         sureler.push(await page.evaluate(async () => {
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          return Math.max(Number(sessionStorage.getItem('posGirisEnUzun')), ...window.uzunGorevler);
+          return Math.max(Number(sessionStorage.getItem('posGirisEnUzun')), window.enUzunGorev());
         }));
+        if (hafif && i === 19) {
+          await page.evaluate(() => localStorage.setItem('eczam:anasayfa-gorunum', 'klasik'));
+          await page.reload();
+          expect.soft(await page.locator('.gorunum-cubugu button').first().evaluate((el) => getComputedStyle(el).transitionProperty)).toBe('none');
+        }
       } finally {
         await context.close();
       }
@@ -177,6 +197,84 @@ test('barkod Enter tam eşleşmeyi ekler, stok sınırında sepet mutasyonu öl�
   await expect(arama).toBeFocused();
 });
 
+test('tam barkod yoksa sayısal metin bulunur ve Enter benzer ürünü sepete eklemez', async ({ page, eczam }) => {
+  const aranan = '12345678';
+  const ad = `Deneme Urun ${aranan}`;
+  const urun = eczam.veritabani.prepare('INSERT INTO ilaclar (ad, barkod, satis_fiyati) VALUES (?, ?, 10)')
+    .run(ad, '9900100000005').lastInsertRowid;
+  eczam.veritabani.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, 1)').run(urun);
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  const arama = page.locator('#pos-arama');
+  await arama.fill(aranan);
+  await arama.press('Enter');
+  const sonuc = page.getByRole('button', { name: ad, exact: true });
+  await expect(sonuc).toBeVisible();
+  await expect(page.locator('#sepet-liste .cart-item')).toHaveCount(0);
+  await sonuc.click();
+  await expect(page.getByRole('spinbutton', { name: `Adet · ${ad}`, exact: true })).toHaveValue('1');
+});
+
+test('ilk karekod yanıtı gecikse de iki okutma sırayla sepete işlenir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  const ilkIstek = kapiOlustur();
+  const ilkYanit = kapiOlustur();
+  const kodlar = ['(01)08699900000001(21)DENEME1', '(01)08699900000002(21)DENEME2'];
+  await page.route('**/api/ilaclar/karekod?*', async (route) => {
+    const kod = new URL(route.request().url()).searchParams.get('kod');
+    const sira = kodlar.indexOf(kod) + 1;
+    if (sira === 1) {
+      ilkIstek.ac();
+      await ilkYanit.soz;
+    }
+    await route.fulfill({ json: {
+      ilac: { id: sira, ad: `Deneme Urun ${sira}`, stok: 5, satis_fiyati: 10 },
+      karekod: { seri_no: `DENEME${sira}` }
+    } });
+  });
+  const arama = page.locator('#pos-arama');
+  await arama.fill(kodlar[0]);
+  await arama.press('Enter');
+  await ilkIstek.soz;
+  await arama.fill(kodlar[1]);
+  await arama.press('Enter');
+  const tamamla = page.locator('#pos-tamamla');
+  const beklerkenKapali = await tamamla.isDisabled();
+  ilkYanit.ac();
+  await expect(page.locator('#sepet-liste .cart-item .name')).toHaveText([/Deneme Urun 1/, /Deneme Urun 2/]);
+  expect(beklerkenKapali).toBe(true);
+  await expect(tamamla).toBeEnabled();
+  await expect(arama).toHaveValue('');
+  await expect(arama).toBeFocused();
+});
+
+test('kasa sayfasından çıkınca geciken parti yanıtı başka sayfada onay açmaz', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  await page.route('**/api/ilaclar/karekod?*', (route) => route.fulfill({ json: {
+    ilac: { id: 1001, ad: 'Deneme Urun 1', stok: 5, satis_fiyati: 10 },
+    karekod: { seri_no: 'DENEME1', parti_no: 'DENEME', skt: '2099-09-30' }
+  } }));
+  const partiIstegi = kapiOlustur();
+  const partiYaniti = kapiOlustur();
+  await page.route('**/api/ilaclar/1001/partiler', async (route) => {
+    partiIstegi.ac();
+    await partiYaniti.soz;
+    await route.fulfill({ json: [{ parti_no: 'DENEME2', miktar: 1, skt: '2099-08-31' }] });
+  });
+  const arama = page.locator('#pos-arama');
+  await arama.fill('(01)08699900000001(21)DENEME1');
+  await arama.press('Enter');
+  await partiIstegi.soz;
+  await page.evaluate(() => { window.location.hash = '#anasayfa'; });
+  await expect(page.locator('.v15-kpi-deger').first()).toBeVisible();
+  await expect(page.locator('#sakli-sayfalar [data-sakli-sayfa="satis"]')).toHaveCount(1);
+  partiYaniti.ac();
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+});
+
 test('hafif kip pencere ve görünüm çubuğu geçişlerini keser, klavye ve kayıtlı tercih çalışır', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.addInitScript(() => localStorage.setItem('eczam:anasayfa-gorunum', 'klasik'));
@@ -199,6 +297,13 @@ test('hafif kip pencere ve görünüm çubuğu geçişlerini keser, klavye ve ka
   await page.keyboard.press('Escape');
   await expect(pencere).toHaveCount(0);
   await expect(ac).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const altCubuk = page.locator('.alt-cubuk a').first();
+  await expect(altCubuk).toBeVisible();
+  await page.evaluate(() => { document.documentElement.dataset.tasarim = 'klasik'; });
+  expect(await altCubuk.evaluate(gecis)).toBe('none');
+  await page.evaluate(() => window.EczamHafifKip.ayarla(false));
+  expect(await altCubuk.evaluate(gecis)).toContain('flex-basis');
 });
 
 test('geciken destek kartlari ilk KPI yi bekletmez; fatura karti ve rozeti sonradan bagimsiz dolar', async ({ page, eczam }) => {
