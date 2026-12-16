@@ -64,6 +64,8 @@ const AYARLAR = {
   ECZAM_APNS_SANDBOX: { denet: acKapa, beklenen: '0 ya da 1' },
   ECZAM_BULUT: { denet: acKapa, beklenen: '0 ya da 1' },
   ECZAM_DEMO: { denet: acKapa, beklenen: '0 ya da 1' },
+  // 0: panel özeti gölge satış özeti yerine ham defterden hesaplanır (server/satisOzeti.js)
+  ECZAM_SATIS_OZETI: { denet: acKapa, beklenen: '0 ya da 1' },
   ECZAM_DEMO_KULLANICI: { denet: herhangi },
   ECZAM_DEMO_SIFRE: { denet: herhangi, gizli: true },
   ECZAM_ADMIN_SIFRE: { denet: herhangi, gizli: true },

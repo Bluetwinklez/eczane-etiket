@@ -823,6 +823,7 @@ Sonuç: Kasa yoklaması PDF sırasında 422–504 / 607–630 ms'den 4–5 / 10�
 - Riskler: Kalıcı RSS, uzun snapshot, büyük yapı kopyalama.
 
 ### PAKET 13: Veri taşıma ve yazıcı kilidi
+- Durum: Uygulandı (kabul ve eşzamanlı satış hedefi tuttu; uçtan uca tamamlama ≤3 sn hedefi büyük dosyada tutmadı). Arka plan aktarımında (`POST /api/veri-tasima/aktarim`, dosya veritabanı) zorunlu yedek istek yolundan aktarım işçisine taşındı. İstek yalnız çift kayıt denetimini ve `veri_aktarimlari` kaydını bekler, 202 hemen döner. İşçi önce `yedek.aktarimOncesiYedekAl()` ile tek okuma görüntüsünden JSON yedeği yazar, yedek adını aktarım kaydına işler, ancak ondan sonra tabloları kendi `BEGIN IMMEDIATE` işlemlerinde yazar. Yedek alınamazsa hiçbir satır yazılmaz; durum `kesildi`, `kod: yedek_alinamadi` ve neden her tablo sonucunda görünür. Durum yanıtı `asama` (`yedek` / `aktarim` / `bitti`) ve `sureler.yedek_ms` / `sureler.aktarim_ms` ile yedek ve yazma süresini ayrı verir. İşçi ana sürecin ortamını devralır (yedek/belge klasörü, yedek şifresi); şemayı yalnız kendi belleğinde kurar. Eşzamanlı `POST /aktar` ve bellek veritabanı yolu değişmedi. Haftalık yedek doğrulaması da artık işçide çalışır; eski yolda ilk aktarımda kasayı 22 sn bekletti. Tek yazıcı kuyruğu pilotu yapılmadı: 500 satırda satış p95'i 150 ms altında kaldı. Bir tablonun yazma işlemi sürerken gelen satış o işlemin sonunu bekler (500 satırda en uzun 775 ms). Çok büyük tablolarda bu bekleme uzar; tabloyu küçük işlemlere bölmek "tablo ya hep ya hiç" sözleşmesini bozacağı için eczacı kararına bırakıldı. Kalan tamamlama süresinin %80'i 37 MiB dosyanın JSON yedeği; hedef için yedek biçimi veya yedeğin artımlı alınması ayrı karar ister.
 - Bağımlı: 01
 - Dosyalar: `web/server/routes/veriTasima.js`, `web/server/veriTasimaIsci.js`, `web/tests/hiz-yazmalar.test.js`, `web/tests/yuk-eszamanli-satis.test.js`
 - Yapılacak: 1. Yedek ve commit zamanını ayır. 2. İçe aktarım sürerken satış etkisini ölç. 3. Kanıt varsa tek yazıcı kuyruğu pilotu.
@@ -830,7 +831,42 @@ Sonuç: Kasa yoklaması PDF sırasında 422–504 / 607–630 ms'den 4–5 / 10�
 - Kabul testleri: web/tests/hiz-yazmalar.test.js kesinti/geri alma; web/tests/yuk-eszamanli-satis.test.js iki kasa.
 - Riskler: Çift kayıt, işlem atomikliği ve kuyruğun kapanırken boşalması.
 
+20.016 ürünlük disk fikstürü (37 MiB), ayrı sunucu süreci, her tekrarda yeni 500 satırlık paket ve aynı anda iki kasa (250 ms aralıkla satış). Aynı test sürümüyle önce ve sonra ölçüldü; değerler ortanca / p95. Makine ölçüm sırasında %80–100 CPU yükündeydi.
+
+| Ölçüm (20 paket) | Önce | Sonra | Hedef |
+| --- | ---: | ---: | ---: |
+| Aktarım kabulü (202) | 4.251,1 / 5.167,4 ms | 13,7 / 75,4 ms | ≤500 ms |
+| Aktarım tamamlanması | 5.361,8 / 6.561,9 ms | 4.966,7 / 5.658,8 ms | ≤3 sn |
+| İşçide yedek | ölçülmedi (istekte) | 3.997,0 / 4.617,0 ms | — |
+| İşçide yazma (500 satır) | ölçülmedi | 448,0 / 512,0 ms | ≤3 sn |
+| Aktarım sürerken satış | 20,2 / 4.352,9 ms (n=163, en uzun 22.471,6) | 6,8 / 71,6 ms (n=859, en uzun 774,7) | ≤150 ms |
+
+Her paketin her satırı ad, alış/satış fiyatı ve stokla bire bir denetlendi; kasa stoğu satılan adet kadar azaldı, `integrity_check` ok. Bütçe testi `web/tests/hiz-yazmalar.test.js` (PR sınırı kabul 1,5 sn, tamamlama 15 sn, yazma 3 sn, satış 600 ms × yük ölçeği; `ECZAM_HIZ_MUTLAK=1` ile Bölüm 5 hedefleri). Aynı dosyada yazmadan önce yedek sırası, yedek hatası ve işlem ortasında süreç öldürme (yarım kayıt yok, yeniden açılışta tekrar aktarım ve geri alma) sınanır; `web/tests/yuk-eszamanli-satis.test.js` iki kasa ile aktarımı birlikte koşar.
+
 ### PAKET 14: Ürün araması ve uzun liste pilotu
+- Durum: Uygulandı. Arama ve DOM hedefleri sağlandı. Stok analizi ilk ziyaret hedefi (≤1,5 sn) sağlanamadı: süre sunucudaki analiz hesabına bağlı (aynı fikstürde HTTP 1.740 / 2.280 ms), bu paketin dosyalarında değil.
+- Arama: Gömülü SQLite'ta FTS5 var (3.53.4, `ENABLE_FTS5`); yeni paket yok. `ilac_arama_fts` trigram dizini (`case_sensitive 1`) zaten Türkçe küçük harfli `arama_metni` üzerine kurulur, tetikleyicilerle güncel tutulur ve ilk açılışta tek işlemde doldurulur (20.016 üründe 181–195 ms, dosya +3,5 MiB). Raf eşitliği için ifade dizini `idx_ilaclar_raf_arama` eklendi; yoksa OR koşulu bütün kataloğu tarıyordu. 1–2 karakter, NUL içeren arama ve 1.000'den çok ürüne uyan geniş aramalar eski `instr()` yolunda kalır (geniş aramada ad sırasıyla ilk sayfa erken dolar, A/B'de dizin yolu 11 → 45 ms'ye çıkıyordu). Barkod tam eşleşmesi değişmedi. Eski ve yeni yolun Türkçe harf, tırnak, FTS sözdizimi ve sıralama eşitliği `web/tests/hiz-butcesi.test.js`'te denetlenir. Yedek doğrulaması şema kopyalarken FTS gölge tablolarını atlar (`web/server/yedek.js`); dizin yedeğe yazılmaz, geri yüklemede tetikleyicilerle yeniden dolar.
+- Yazma maliyeti (A/B, 2.000 ürün tek işlemde): ekleme 247 → 1.090 ms, güncelleme 56 → 172 ms; silme farkı ölçüm gürültüsünde. Toplu katalog içe aktarımında ürün başına yaklaşık 0,4 ms ek yazma beklenir.
+- Uzun liste: Stok analizi ürün ve SKT tablolarında 60 satırdan uzun listede yalnız görünen satırlar ±8 tampon DOM'da tutulur. `aria-rowcount`/`aria-rowindex` gerçek sırayı bildirir, odaktaki satır korunur, yazdırmada bütün satırlar çizilir. Sayfa içi tarayıcı araması (Ctrl+F) yalnız çizili satırları bulur; liste araması sunucuda çalışır.
+
+Paket 01 disk fikstürü (20.016 ürün), aynı Windows/QEMU makinesi, 20 tekrar, ortanca / p95. Önce değerleri değişiklik öncesi ağacın ayrı kopyasıyla alındı; makinede başka paketlerin testleri de koşuyordu.
+
+| Ölçüm | Önce | Sonra | Hedef |
+| --- | ---: | ---: | ---: |
+| `ara?q=Deneme&limit=30` (geniş) | 22,7 / 30,8 ms | 21,7 / 33,5 ms | 120 ms |
+| `ara?q=Deneme Urun 19999&limit=30` | 37,2 / 44,5 ms | 10,6 / 11,8 ms | 120 ms |
+| `ara?q=urun 1999&limit=100` | 41,3 / 46,9 ms | 11,1 / 33,7 ms | 120 ms |
+| `ara?q=yokboyleurun&limit=100` (sonuçsuz) | 33,9 / 38,3 ms | 4,4 / 5,1 ms | 120 ms |
+| `ara?q=8699900019999` (barkod metni) | 25,1 / 30,1 ms | 13,5 / 19,3 ms | 120 ms |
+| `ara?q=19` / `q=7` (kısa, değişmeyen yol) | 21,3 / 25,9 · 16,8 / 23,0 ms | 24,0 / 35,9 · 22,8 / 40,1 ms | 120 ms |
+| Seçici aramada eşzamanlı kasa yoklaması | 39,4 / 46,6 ms | 11,9 / 18,7 ms | 100 ms |
+| Stok analizi ilk sayfa HTTP | 1.866,5 / 2.264,7 ms | 1.740,0 / 2.280,2 ms | 750 ms |
+| Stok analizi 4× CPU ilk ziyaret (1366×768) | 4.028,3 / 5.723,1 ms | 2.568,6 / 3.565,2 ms | 1.500 ms |
+| İlk sayfada bağlı öğe | 2.730 | 816 | 1.500 |
+| 1.000 satır yüklüyken bağlı öğe | 21.458 | 1.158 | 1.500 |
+| "Daha fazla göster" (100 → 1.000 satır, 4× CPU) | 6.129 / 11.722 ms | 2.672,5 / 4.174 ms | — |
+
+Kalan iş: stok analizi her sayfa isteğinde bütün analizi yeni işçide baştan hesaplıyor (`web/server/routes/stokAnalizi.js` `liste`, `web/server/stokAnalizi.js`). İlk ziyaret hedefi için sonucun sayfalar arasında önbelleğe alınması veya hesabın hızlanması gerekir (Paket 11/12 alanı).
 - Bağımlı: 01
 - Dosyalar: `web/server/katalog.js`, `web/server/db.js`, `web/public/js/views/stokAnalizi.js`, `web/e2e/liste-sayfalama.spec.js`
 - Yapılacak: 1. FTS5 desteği ve Türkçe A/B. 2. Barkod/1–2 karakter uyumluluğu. 3. DOM ölçümü gerektirirse ölçülü sanal liste pilotu.
@@ -839,6 +875,9 @@ Sonuç: Kasa yoklaması PDF sırasında 422–504 / 607–630 ms'den 4–5 / 10�
 - Riskler: Arama sıralaması, ekran okuyucu, indeks yazma/WAL maliyeti.
 
 ### PAKET 15: Gölge satış özet tablosu
+- Durum: Uygulandı. `web/server/satisOzeti.js` şube/yerel gün (`satis_ozet_gun`), şube/gün/ürün (`satis_ozet_urun`) ve şube/gün/kategori (`satis_ozet_kategori`) gölge tablolarını `satislar`, `satis_kalemleri` ve `ilaclar` tetikleyicileriyle aynı işlem içinde günceller; geri alınan işlem özeti de geri alır. Ekleme, kademeli ve yabancı anahtar kapalı silme, kalem/satış düzeltmesi, kalem taşıma, tarih ve kategori değişikliği izlenir. Yalnız `YYYY-AA-GG SS:DD:ss` biçimli geçerli damgalar güne bağlanır; başka biçim gören şube ham deftere döner. Panel özeti (`/api/satislar/panel-ozet`) bayraklı tek rapordur: `ECZAM_SATIS_OZETI=0`, saat farkı değişikliği, süren doldurma veya şubede standart dışı tarih ham sorguya döndürür; iki yol bire bir aynı yanıtı verir (eşit toplamlarda kategori ve ürün kimliğiyle sabit sıra). Göç: kurulu özette açılış 0,1 / 0,2 ms; eski dosyada tablo+tetikleyici kurulumu 17–104 ms, 60.000 satışlık geçmiş açılıştan sonra 500 satışlık adımlarla arka planda dolar (adım ortanca 43 ms, en uzun 186 ms, toplam ≈7 sn). Sürüm, saat farkı ya da eksik tetikleyici açılışta yeniden kurmayı tetikler. Yedekten geri yükleme ve fikstür tetikleyicisiz yazıp aynı işlemde baştan doldurur (geri yükleme 7,2 → 9,3–9,8 sn). Yönetici: `GET /api/raporlar/satis-ozeti` (ham defterle ayrı iş parçacığında denetim) ve `POST /api/raporlar/satis-ozeti/yeniden-kur`. Fatura maliyeti kullanılmadı; `netCiro.js` değişmedi.
+- Ölçüm (Paket 01 disk fikstürü, 20.016 ürün / 60.000 satış / 180.000 kalem, ayrı HTTP istemcisi, 30 tekrar, iki tur dönüşümlü, ortanca / p95 ms): panel özeti 83,3 / 104,8 ve 78,2 / 121,5 → 11,9 / 14,7 ve 11,2 / 24,8 (p95 en az %76 düşüş); eşzamanlı yoklama 78,3 / 88,0 ve 75,4 / 93,6 → 9,9 / 11,6 ve 8,8 / 12,9. 3 kalemli satış POST, aynı sunucuda tetikleyici kaldırılıp konarak 10'arlı dönüşümlü bloklar (n=100): 7,17 / 12,98 → 7,66 / 22,56 (ortanca +%6,8; p95 yük oynaklığı içinde). Tüm denetimlerde fark 0 (1e-6 tolerans). Fikstür üretimi 7,2–7,6 → 8,6–9,8 sn.
+- Kalan: SQL düzeyinde satış+3 kalem ifadesi tek başına tetikleyiciyle belirgin pahalanır (mikro ölçümde ≈+60–90 µs); HTTP satışta bu %10 içinde kaldı. Fiziksel 4 GB/HDD cihazda ölçülmedi.
 - Bağımlı: 02
 - Dosyalar: `web/server/db.js`, `web/server/netCiro.js`, `web/server/routes/raporlar.js`, `web/tests/rapor-hiz.test.js`
 - Yapılacak: 1. Şube/yerel gün/ürün gölge özet. 2. İptal, iade, geri alma ve backfill eşitliği. 3. Özellik bayraklı tek rapor. Fatura maliyeti kullanılırsa Fatura paketleriyle birlikte 12–15.
