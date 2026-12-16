@@ -232,6 +232,12 @@ app.use((err, req, res, next) => {
   const { hataKaydet } = require('./hataGunlugu');
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Gönderilen veri çok büyük' });
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'İstek gövdesi okunamadı' });
+  if (err.type === 'charset.unsupported') return res.status(415).json({ error: 'İstek gövdesi UTF-8 karakter kümesiyle gönderilmeli' });
+  if (err.type === 'encoding.unsupported') return res.status(415).json({ error: 'İstek gövdesinin sıkıştırma biçimi desteklenmiyor' });
+  // Adresteki bozuk yüzde kodlaması (%ZZ gibi) ve okunamayan gövde istemci hatasıdır; sunucu hatası sayılmaz
+  if (err instanceof URIError && err.status === 400) return res.status(400).json({ error: 'Adresteki bir değer okunamadı' });
+  const istemciDurumu = Number(err.status || err.statusCode);
+  if (err.expose && istemciDurumu >= 400 && istemciDurumu < 500 && !res.headersSent) return res.status(istemciDurumu).json({ error: 'İstek okunamadı' });
   // Ağır okuma sırası dolu ya da sunucu kapanıyor: istemci biraz sonra yeniden dener
   if ((err.code === 'AGIR_IS_SIRA_DOLU' || err.code === 'AGIR_IS_KAPANDI') && !res.headersSent) return res.status(503).json({ error: err.message });
   // Yanlis turde deger (nesne, dizi, cok buyuk sayi) veritabanina baglanamadiysa bu istemci hatasidir

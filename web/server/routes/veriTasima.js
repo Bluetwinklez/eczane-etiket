@@ -5,7 +5,7 @@ const { Worker } = require('node:worker_threads');
 const path = require('node:path');
 const { db, dbContext, aktarimIzleriniTemizle } = require('../db');
 const { tablolariAktar } = require('../veriTasimaIsi');
-const { dosyadanTablolar } = require('../veriOkuyucu');
+const { dosyadanTablolar, okumaHatasiMetni } = require('../veriOkuyucu');
 const V = require('../veriTasima');
 const Y = require('../yerelKaynak');
 const yedek = require('../yedek');
@@ -120,7 +120,7 @@ router.post('/yerel/oku', async (req, res) => {
       o.tablolar.push(...r.tablolar);
       uyarilar.push(...r.uyarilar);
     } catch (err) {
-      uyarilar.push(`${k.ad}: okunamadı (${err.message})`);
+      uyarilar.push(`${k.ad}: okunamadı (${okumaHatasiMetni(err)})`);
     }
   }
   if (o.tablolar.length > 100) o.tablolar.length = 100;
