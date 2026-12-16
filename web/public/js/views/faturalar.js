@@ -1599,8 +1599,40 @@
         sonuc.innerHTML = `<p class="badge danger">${UI.esc(err.message)}</p>`;
         return;
       }
-      const temiz = !v.farkli.length && !v.sadece_ekstrede.length && !v.sadece_bizde.length;
       const no = (x) => UI.esc(x.belge_no || x.fatura_no || '—');
+      const tarih = (x) => UI.esc(UI.tarih(x.tarih));
+      const ekstreTutari = (x) => (x.borc || 0) - (x.alacak || 0);
+      const ekstreSutunlari = [['Tarih', tarih], ['Belge no', no], ['Tutar', (x) => UI.tl(ekstreTutari(x)), 'num']];
+      const eksikHareketler = (baslik, kayitlar) => tablo(baslik, (kayitlar || []).map((x) => ({
+        kayit: x.ekstre || x.hareket || x.fatura, eksikTaraf: x.eksik_taraf
+      })), [
+        ['Tarih', (x) => tarih(x.kayit)], ['Belge no', (x) => no(x.kayit)],
+        ['Tutar', (x) => UI.tl(x.kayit.toplam ?? ekstreTutari(x.kayit)), 'num'],
+        ['Durum', (x) => x.eksikTaraf === 'sistem' ? 'Sistemde yok' : 'Ekstrede yok']
+      ]);
+      const ekTablolar = [
+        tablo('Ekstrede mükerrer kayıt', (v.mukerrer || []).flatMap((g, i) => g.satirlar.map((s) => ({ ...s, grup: i + 1 }))), [
+          ['Grup', (x) => x.grup], ...ekstreSutunlari,
+          ['Satır', (x) => UI.esc(x.kaynak?.satir_no ?? x.kaynak?.tablo_satir_no ?? '—')]
+        ]),
+        tablo('Sistemde mükerrer fatura', (v.mukerrer_bizde || []).flatMap((g, i) => g.faturalar.map((f) => ({ ...f, grup: i + 1 }))), [
+          ['Grup', (x) => x.grup], ['Tarih', tarih], ['Fatura no', no], ['Kayıt', (x) => `#${UI.esc(x.id)}`],
+          ['Toplam', (x) => UI.tl(x.toplam), 'num']
+        ]),
+        tablo('Belirsiz eşleşme', v.belirsiz || [], [
+          ...ekstreSutunlari.map(([etiket, deger, sinif]) => [etiket, (x) => deger(x.ekstre), sinif]),
+          ['Adaylar', (x) => x.adaylar.map((a) => `${no(a)} (${a.belge_turu === 'odeme' ? 'Ödeme' : 'Kayıt'} #${UI.esc(a.id)}, ${tarih(a)}, ${UI.tl(a.toplam)})`).join('<br>') || 'Aday bulunamadı'],
+          ['Durum', (x) => x.neden === 'onay_bekliyor' ? 'Onay bekliyor' : 'Eşleşme doğrulanamadı']
+        ]),
+        tablo('Cari hareket tutarı farklı', v.hareket_farki || [], [
+          ['Tarih', (x) => tarih(x.ekstre)], ['Belge no', (x) => no(x.ekstre.belge_no ? x.ekstre : x.hareket)],
+          ['Ekstrede', (x) => UI.tl(x.ekstre_tutari), 'num'], ['Sistemde', (x) => UI.tl(x.sistem_tutari), 'num'],
+          ['Fark', (x) => UI.tl(x.fark), 'num']
+        ]),
+        eksikHareketler('Eşleşmeyen ödeme', v.eksik_odeme),
+        eksikHareketler('Eşleşmeyen iade', v.eksik_iade)
+      ].join('');
+      const temiz = !v.farkli.length && !v.sadece_ekstrede.length && !v.sadece_bizde.length && !ekTablolar;
       sonuc.innerHTML = `
         <p>${UI.esc(UI.tarih(v.donem.bas))} – ${UI.esc(UI.tarih(v.donem.bit))} · ${v.satir} satır okundu${v.atlanan ? `, ${v.atlanan} satır atlandı` : ''} ·
           <span class="badge ok">${v.eslesen.length} fatura eşleşti</span>
@@ -1610,8 +1642,9 @@
           ${v.odeme.adet ? `<span class="badge muted">${v.odeme.adet} ödeme · ${UI.tl(v.odeme.toplam)}</span>` : ''}</p>
         ${temiz ? '<p class="badge ok ek-temiz">Ekstre ile faturalar birbirini tutuyor.</p>' : ''}
         ${tablo('Ekstrede var, sistemde yok (fatura yüklenmemiş olabilir)', v.sadece_ekstrede.map((x, i) => ({ ...x, _i: i })), [['Tarih', (x) => UI.esc(UI.tarih(x.tarih))], ['Belge no', no], ['Açıklama', (x) => UI.esc(x.aciklama || '')], ['Borç', (x) => (x.borc ? UI.tl(x.borc) : ''), 'num'], ['Alacak', (x) => (x.alacak ? UI.tl(x.alacak) : ''), 'num'], ['', (x) => `<button type="button" class="secondary" data-ek-elle="${x._i}" title="Tedarikçi, numara, tarih ve tutar dolu bir elle fatura açar">✍️ Elle gir</button>`]])}
-        ${tablo('Tutarı farklı', v.farkli, [['Tarih', (x) => UI.esc(UI.tarih(x.ekstre.tarih))], ['Belge no', (x) => no(x.ekstre)], ['Ekstrede', (x) => UI.tl(x.ekstre.borc || -x.ekstre.alacak), 'num'], ['Faturada', (x) => UI.tl((x.fatura.belge_tipi === 'iade' ? -1 : 1) * Number(x.fatura.toplam || 0)), 'num'], ['Fark', (x) => UI.tl(x.fark), 'num']])}
-        ${tablo('Sistemde var, ekstrede yok', v.sadece_bizde, [['Tarih', (x) => UI.esc(UI.tarih(x.tarih))], ['Fatura no', no], ['Tip', (x) => (x.belge_tipi === 'iade' ? 'İade' : x.belge_tipi === 'fiyat_farki' ? 'Fiyat farkı' : 'Alış')], ['Toplam', (x) => UI.tl(x.toplam || 0), 'num']])}`;
+        ${tablo('Tutarı farklı', v.farkli, [['Tarih', (x) => tarih(x.ekstre)], ['Belge no', (x) => no(x.ekstre)], ['Ekstrede', (x) => UI.tl(x.ekstre_tutari), 'num'], ['Faturada', (x) => UI.tl(x.sistem_tutari), 'num'], ['Fark', (x) => UI.tl(x.fark), 'num']])}
+        ${tablo('Sistemde var, ekstrede yok', v.sadece_bizde, [['Tarih', tarih], ['Fatura no', no], ['Tip', (x) => (x.belge_tipi === 'iade' ? 'İade' : x.belge_tipi === 'fiyat_farki' ? 'Fiyat farkı' : 'Alış')], ['Toplam', (x) => UI.tl(x.toplam || 0), 'num']])}
+        ${ekTablolar}`;
       // Sistemde olmayan faturayi tek tikla elle girise ac: ust bilgiler ekstreden dolar, kalemler elle girilir
       sonuc.querySelectorAll('[data-ek-elle]').forEach((d) =>
         d.addEventListener('click', async () => {
