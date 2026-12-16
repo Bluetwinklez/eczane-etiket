@@ -9,6 +9,7 @@ const { demoHesabiMi } = require('../demo');
 const { TABLO_SIRASI, otomatikYedekleriListele } = require('../yedek');
 const paket = require('../../package.json');
 const { surumBilgisi, guncellemeKontrol } = require('../surum');
+const { yenilikler, surumGecerliMi } = require('../surumNotlari');
 const { hataKaydet, sonHatalar } = require('../hataGunlugu');
 const { aktarimAyarlariGecerliMi } = require('../ayarDenetimi');
 const { nesneOku } = require('../ayarJson');
@@ -281,6 +282,13 @@ router.post('/yedek-saglik/test', requireRole('admin'), (req, res) => {
 
 // ---- Destek: hata raporu, tarayici hatasi kaydi, guncelleme kontrolu ----
 router.get('/surum', (req, res) => res.json({ ...surumBilgisi(), node: process.version, platform: process.platform }));
+
+// "Bu surumde ne degisti": CHANGELOG.md'den sonra=<surum>'den yeni bolumler (en cok 5). Yalniz duz metin.
+router.get('/yenilikler', (req, res) => {
+  const sonra = req.query.sonra;
+  if (sonra !== undefined && !surumGecerliMi(sonra)) return res.status(400).json({ error: 'Geçersiz sürüm' });
+  res.json(yenilikler(sonra));
+});
 
 // Tarayicida yakalanan hata (kullanici bildirmeden de kaydedilir); her istek kisa tutulur.
 // Kullanici basina saatte en fazla 60 kayit: elle gonderilen yigin kayit gunlugu dondurup

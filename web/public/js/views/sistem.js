@@ -812,6 +812,7 @@
             <tr><td>Node.js</td><td>${UI.esc(d.node)} (${UI.esc(d.platform)})</td></tr>
             <tr><td>Sunucu saati</td><td>${new Date(d.sunucu_saati).toLocaleString('tr-TR')}</td></tr>
             <tr><td>Veritabanı dosyası</td><td>${UI.esc(d.veritabani.yol)} · ${d.veritabani.toplam_kayit.toLocaleString('tr-TR')} kayıt</td></tr>
+            <tr><td>Sürüm notları</td><td><button type="button" class="secondary" id="surum-notlari-ac">${WebDil.t('Sürüm notlarını göster')}</button></td></tr>
             <tr><td>Aktif oturum</td><td>${d.aktif_oturum}</td></tr>
             <tr><td>Yedek dosyası</td><td>${d.yedek_sayisi} adet${d.son_yedek ? ` · son: ${UI.esc(d.son_yedek.dosya)} (${boyutYaz(d.son_yedek.boyut)})` : ''}</td></tr>
             <tr><td>E-posta (SMTP)</td><td>${d.smtp ? '<span class="badge ok">Yapılandırıldı</span>' : '<span class="badge muted">Yok — e-postalar simüle edilir</span>'}</td></tr>
@@ -881,6 +882,7 @@
         if (yavasKart.isConnected) yavasKart.querySelector('[role="status"]').textContent = err.message;
       });
 
+      container.querySelector('#surum-notlari-ac')?.addEventListener('click', () => SurumNotlari.goster());
       Api.get('/api/sistem/https').then((h) => {
         const kart = container.querySelector('#https-kart');
         if (!kart) return;

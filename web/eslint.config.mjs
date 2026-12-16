@@ -8,7 +8,7 @@ const sharedScripts = {
   'web-dil.js': 'WebDil',
   'ikonlar.js': 'Ikon',
   'views/anasayfa.js': 'AnaSayfaView',
-  'sistemAraclari.js': 'SistemAraclari',
+  'sistemAraclari.js': ['SistemAraclari', 'SurumNotlari'],
   'bildirimMerkezi.js': 'BildirimMerkezi',
   'telefonEslesme.js': 'TelefonEslesme'
 };
