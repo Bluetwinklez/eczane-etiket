@@ -2,6 +2,8 @@ const { Worker, isMainThread, parentPort, workerData } = require('node:worker_th
 const { DatabaseSync } = require('node:sqlite');
 const { satirMaliyeti, kurus, para, adetOlcekle, birim, bolYuvarla } = require('./faturaMaliyet');
 const { xlsxYaz } = require('./xlsxYaz');
+const { csvTamponu } = require('./export');
+const { sqlYerelGun } = require('./zaman');
 
 const OLCEK = 100_000_000n;
 const TR_SIRALA = new Intl.Collator('tr');
@@ -314,9 +316,176 @@ function depoKarsilastirmaExcelUret(baglanti, { subeId, query }) {
   ]);
 }
 
+// RFM benzeri müşteri segmentleri: son alım, sıklık ve harcamaya göre
+const MUSTERI_SEGMENT_ADLARI = { sadik: 'Sadık', yeni: 'Yeni', risk: 'Kaybedilmek üzere', kayip: 'Kayıp', ara: 'Ara sıra', hic: 'Alışveriş yok' };
+
+// Tarihin bugüne göre kaç gün önce olduğu (negatif = geçmiş)
+function gunFarki(tarih) {
+  return -Math.floor((Date.now() - new Date(String(tarih).replace(' ', 'T') + 'Z').getTime()) / 86400000);
+}
+
+function musteriSegmentleriHesapla(baglanti, idler) {
+  const rows = baglanti
+    .prepare(
+      `SELECT m.id, m.ad_soyad, m.telefon, m.ileti_izni,
+              MIN(sa.tarih) AS ilk_alim, MAX(sa.tarih) AS son_alim,
+              SUM(CASE WHEN sa.tarih >= datetime('now', '-180 days') THEN 1 ELSE 0 END) AS alim_180,
+              COUNT(sa.id) AS alim_toplam,
+              ROUND(COALESCE(SUM(CASE WHEN sa.tarih >= datetime('now', '-365 days') THEN sa.toplam_tutar END), 0), 2) AS harcama_365,
+              CAST(julianday('now') - julianday(MAX(sa.tarih)) AS INTEGER) AS gun_once
+       FROM musteriler m LEFT JOIN satislar sa ON sa.musteri_id = m.id
+       ${idler ? 'WHERE m.id IN (SELECT value FROM json_each(?))' : ''}
+       GROUP BY m.id ORDER BY harcama_365 DESC, m.ad_soyad`
+    )
+    .all(...(idler ? [JSON.stringify(idler)] : []));
+  return rows.map((r) => {
+    let segment;
+    if (!r.alim_toplam) segment = 'hic';
+    else if (gunFarki(r.ilk_alim) >= -30) segment = 'yeni';
+    else if (r.gun_once <= 45 && r.alim_180 >= 4) segment = 'sadik';
+    else if (r.gun_once > 120) segment = 'kayip';
+    else if (r.gun_once > 45 && r.alim_toplam >= 2) segment = 'risk';
+    else segment = 'ara';
+    return { ...r, segment, segment_adi: MUSTERI_SEGMENT_ADLARI[segment] };
+  });
+}
+
+const MUSTERI_CSV_SUTUNLARI = [
+  { alan: 'ad_soyad', baslik: 'Ad Soyad' },
+  { alan: 'telefon', baslik: 'Telefon' },
+  { alan: 'email', baslik: 'E-posta' },
+  { alan: 'dogum_tarihi', baslik: 'Doğum Tarihi' },
+  { alan: 'adres', baslik: 'Adres' },
+  { alan: 'ileti_izni', baslik: 'İleti İzni' },
+  { alan: 'segment', baslik: 'Segment' },
+  { alan: 'son_alim', baslik: 'Son Alım' },
+  { alan: 'bakiye', baslik: 'Veresiye Bakiyesi (TL)' }
+];
+
+// Müşteri CSV'si: bakiye müşteri başına sorgu yerine tek gruplu sorguyla, satırlar akarak üretilir.
+// TC kimlik no dosyaya yazılmaz; yetki denetimi rotadadır.
+function musteriCsvUret(baglanti) {
+  const segmentler = new Map(musteriSegmentleriHesapla(baglanti).map((m) => [m.id, m]));
+  const bakiyeler = new Map();
+  for (const r of baglanti.prepare(
+    `SELECT musteri_id, SUM(CASE WHEN tip = 'borc' THEN tutar ELSE -tutar END) AS bakiye
+     FROM cari_hareketler GROUP BY musteri_id`
+  ).iterate()) bakiyeler.set(r.musteri_id, r.bakiye);
+  function* satirlar() {
+    const sorgu = baglanti.prepare(
+      'SELECT id, ad_soyad, telefon, email, dogum_tarihi, adres, ileti_izni FROM musteriler ORDER BY ad_soyad, id'
+    );
+    for (const m of sorgu.iterate()) {
+      const seg = segmentler.get(m.id);
+      yield {
+        ...m,
+        ileti_izni: m.ileti_izni ? 'Evet' : 'Hayır',
+        segment: seg ? seg.segment_adi : '',
+        son_alim: seg && seg.son_alim ? seg.son_alim.slice(0, 10) : '',
+        bakiye: Math.round((bakiyeler.get(m.id) ?? 0) * 100) / 100
+      };
+    }
+  }
+  return csvTamponu(satirlar(), MUSTERI_CSV_SUTUNLARI);
+}
+
+const UTS_GUN = /^\d{4}-\d{2}-\d{2}$/;
+const UTS_DURUMLARI = ['bekliyor', 'bildirildi', 'gerekmez'];
+const UTS_EN_COK_SATIR = 2000;
+// aday² < ORAN × toplam kalem ise küçük aday kümesinden başlamak, tarih sırasıyla taramaktan ucuzdur.
+const UTS_PLAN_ORANI = 1000;
+
+// Plan seçimi (Paket 18 ölçümü, 180.000 kalem):
+// - tarih: satışlardan (şube, tarih) dizini ile yeni → eski taranır, LIMIT erken biter; tarih aralığı
+//   dizin aralığıyla daraltılır. Medikal satır yoğunsa en ucuz yol budur.
+// - urun: medikal ürünlerden ilac_id dizini ile kaleme, oradan satışa iner. Medikal satış azsa
+//   şubenin bütün kalemleri taranmaz. Şube ve tarih satış satırında denetlenir.
+// - bildirim: bildirildi/gerekmez listesinde işaretli kayıtlardan başlar.
+function utsPlaniSec(baglanti, subeId, durum) {
+  const bekliyor = durum === 'bekliyor';
+  // Toplam kalem için en büyük kimlik yeterli bir tahmindir. Aday yalnızca eşiğe kadar sayılır.
+  const toplam = baglanti.prepare('SELECT COALESCE(MAX(id), 0) AS n FROM satis_kalemleri').get().n;
+  const esik = Math.ceil(Math.sqrt(UTS_PLAN_ORANI * toplam));
+  const { aday } = baglanti.prepare(
+    `SELECT COUNT(*) AS aday FROM (${bekliyor
+      ? "SELECT 1 FROM satis_kalemleri WHERE ilac_id IN (SELECT id FROM ilaclar WHERE urun_tipi = 'medikal')"
+      : 'SELECT 1 FROM uts_bildirimleri WHERE sube_id = ? AND durum = ?'} LIMIT ?)`
+  ).get(...(bekliyor ? [] : [subeId, durum]), esik);
+  if (aday >= esik) return 'tarih';
+  return bekliyor ? 'urun' : 'bildirim';
+}
+
+const UTS_KAYNAKLARI = {
+  tarih: `FROM satislar s
+       CROSS JOIN satis_kalemleri k ON k.satis_id = s.id
+       JOIN ilaclar i ON i.id = k.ilac_id
+       LEFT JOIN uts_bildirimleri u ON u.satis_kalem_id = k.id`,
+  urun: `FROM ilaclar i
+       CROSS JOIN satis_kalemleri k ON k.ilac_id = i.id
+       CROSS JOIN satislar s ON s.id = k.satis_id
+       LEFT JOIN uts_bildirimleri u ON u.satis_kalem_id = k.id`,
+  bildirim: `FROM uts_bildirimleri u
+       CROSS JOIN satis_kalemleri k ON k.id = u.satis_kalem_id
+       CROSS JOIN satislar s ON s.id = k.satis_id
+       JOIN ilaclar i ON i.id = k.ilac_id`
+};
+
+// ÜTS defteri satırları: şube, medikal ürün tipi, yerel gün aralığı ve durum. En çok 2000 satır.
+// Tarih aralığı önce geniş UTC sınırıyla dizinden daraltılır, kesin yerel gün ardından hesaplanır.
+function utsSatirlari(baglanti, subeId, q = {}) {
+  const gun = sqlYerelGun('s.tarih');
+  const kosul = ["i.urun_tipi = 'medikal'", 's.sube_id = ?'];
+  const p = [subeId];
+  const bas = typeof q.bas === 'string' && UTS_GUN.test(q.bas) ? q.bas : null;
+  const bit = typeof q.bit === 'string' && UTS_GUN.test(q.bit) ? q.bit : null;
+  if (bas) {
+    kosul.push(`s.tarih >= COALESCE(date(?, '-2 days'), '')`, `${gun} >= ?`);
+    p.push(bas, bas);
+  }
+  if (bit) {
+    kosul.push(`s.tarih < COALESCE(date(?, '+3 days'), ':')`, `${gun} <= ?`);
+    p.push(bit, bit);
+  }
+  const durum = UTS_DURUMLARI.includes(q.durum) ? q.durum : 'bekliyor';
+  kosul.push(durum === 'bekliyor' ? 'u.satis_kalem_id IS NULL' : 'u.durum = ?');
+  if (durum !== 'bekliyor') p.push(durum);
+  const plan = utsPlaniSec(baglanti, subeId, durum);
+  return baglanti
+    .prepare(
+      `SELECT k.id AS kalem_id, s.id AS satis_id, ${gun} AS gun, k.ilac_adi, i.barkod, k.adet,
+              k.adet - COALESCE((SELECT SUM(adet) FROM iade_kalemleri WHERE satis_kalem_id = k.id), 0) AS net_adet,
+              COALESCE(s.hasta_tc, m.tc_no) AS tc, m.ad_soyad AS musteri,
+              COALESCE(u.durum, 'bekliyor') AS durum, u.lot, u.seri, u.uts_no, u.notlar, u.bildirim_tarihi
+       ${UTS_KAYNAKLARI[plan]}
+       LEFT JOIN musteriler m ON m.id = s.musteri_id
+       WHERE ${kosul.join(' AND ')}
+       ORDER BY s.tarih DESC, k.id DESC LIMIT ${UTS_EN_COK_SATIR}`
+    )
+    .all(...p)
+    .filter((r) => r.net_adet > 0 || durum !== 'bekliyor');
+}
+
+// ÜTS dosyası ; ayraçlı ve CRLF satırlıdır. Formül gibi başlayan metin (baştaki boşluk ve tırnak dahil)
+// tek tırnakla metne çevrilir; ayraç, tırnak ve satır sonu içeren hücre tırnaklanır.
+function utsCsvHucre(v) {
+  const s = v == null ? '' : String(v);
+  if (/^[\s"']*[=+\-@\t\r]/.test(s)) return `"'${s.replace(/"/g, '""')}"`;
+  return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function utsCsvUret(baglanti, { subeId, query }) {
+  const satir = ['﻿Tarih;Satış No;Ürün No (Barkod);Ürün;Lot;Seri;Adet;Alıcı TC;Durum'];
+  for (const r of utsSatirlari(baglanti, subeId, query)) {
+    satir.push([r.gun, r.satis_id, utsCsvHucre(r.barkod), utsCsvHucre(r.ilac_adi), utsCsvHucre(r.lot), utsCsvHucre(r.seri), r.net_adet, utsCsvHucre(r.tc), r.durum].join(';'));
+  }
+  return Buffer.from(satir.join('\r\n'), 'utf8');
+}
+
 const HAFIF_ISLER = new Map([
   ['depoKarsilastirma', (baglanti, { subeId, query }) => depoKarsilastirmaHesapla(baglanti, subeId, query)],
-  ['depoKarsilastirmaExcel', depoKarsilastirmaExcelUret]
+  ['depoKarsilastirmaExcel', depoKarsilastirmaExcelUret],
+  ['musteriCsv', (baglanti) => musteriCsvUret(baglanti)],
+  ['utsCsv', utsCsvUret]
 ]);
 
 // Hafif isci yolu: db.js ve express'i yuklemeden yalnizca salt okunur SQLite ile calisir.
@@ -356,6 +525,8 @@ if (!isMainThread && workerData?.hafif) {
     ['faturaCsv', () => require('./routes/faturalar').agirIsler.csv],
     ['depoKarsilastirma', () => HAFIF_ISLER.get('depoKarsilastirma')],
     ['depoKarsilastirmaExcel', () => HAFIF_ISLER.get('depoKarsilastirmaExcel')],
+    ['musteriCsv', () => HAFIF_ISLER.get('musteriCsv')],
+    ['utsCsv', () => HAFIF_ISLER.get('utsCsv')],
     ['ilacCsv', () => require('./routes/ilaclar').agirIsler.csv],
     ['ilacTamListe', () => require('./routes/ilaclar').agirIsler.tamListe],
     ['yedekExport', () => require('./yedek').yedekDisaAktar]
@@ -543,5 +714,14 @@ if (!isMainThread && workerData?.hafif) {
     });
   }
 
-  module.exports = { calistir, isiYurut, depoKarsilastirmaHesapla };
+  module.exports = {
+    calistir,
+    isiYurut,
+    depoKarsilastirmaHesapla,
+    musteriSegmentleriHesapla,
+    MUSTERI_SEGMENT_ADLARI,
+    utsSatirlari,
+    utsCsvHucre,
+    UTS_DURUMLARI
+  };
 }
