@@ -81,9 +81,13 @@ test('dosya veritabanında panel toplamları ana iş parçacığındaki bağlant
   });
   await backup(baseDb, dbYolu);
   baglanti = new DatabaseSync(dbYolu);
+  baglanti.exec(`INSERT INTO satislar (sube_id, toplam_tutar, odeme_tipi)
+    VALUES (2, 98765, 'nakit')`);
   const hazirla = baglanti.prepare.bind(baglanti);
+  let isciOncesi;
   t.mock.method(baglanti, 'prepare', (sql) => {
     assert.doesNotMatch(sql, /SUM\(.*\)|FROM satislar sa LEFT JOIN musteriler/i);
+    if (sql.includes('pragma_database_list')) isciOncesi?.();
     return hazirla(sql);
   });
 
@@ -91,7 +95,20 @@ test('dosya veritabanında panel toplamları ana iş parçacığındaki bağlant
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const istemci = await girisliIstemci(`http://127.0.0.1:${server.address().port}`, 'kasiyer');
-  const sonuc = await istemci.get('/api/satislar/panel-ozet');
+  const sonuc = await istemci.get('/api/satislar/panel-ozet?sube_id=2');
   assert.equal(sonuc.status, 200);
   assert.deepEqual(sonuc.data, beklenen);
+
+  isciOncesi = () => hazirla("UPDATE kullanicilar SET sube_id = 2 WHERE kullanici_adi = 'kasiyer'").run();
+  const eskiSube = await istemci.get('/api/satislar/panel-ozet');
+  assert.equal(eskiSube.status, 403);
+  assert.equal(eskiSube.data.son_satislar, undefined);
+
+  isciOncesi = () => {
+    baseDb.prepare(`UPDATE oturumlar SET veri = '{}'
+      WHERE json_extract(veri, '$.userId') = (SELECT id FROM kullanicilar WHERE kullanici_adi = 'kasiyer')`).run();
+  };
+  const iptalEdilen = await istemci.get('/api/satislar/panel-ozet');
+  assert.equal(iptalEdilen.status, 401);
+  assert.equal(iptalEdilen.data.son_satislar, undefined);
 });

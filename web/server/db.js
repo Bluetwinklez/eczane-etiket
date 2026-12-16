@@ -21,13 +21,6 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // busy_timeout: veri tasima isci ipligi ya da yedekleme yazarken kasadaki satis aninda "database is locked"
 // hatasi almasin, kilit birakilana kadar (en cok 5 sn) beklesin
-db.exec(`
-  PRAGMA foreign_keys = ON;
-  PRAGMA busy_timeout = 5000;
-  PRAGMA journal_mode = WAL;
-  PRAGMA synchronous = NORMAL;
-`);
-
 function ayarOku(anahtar) {
   const row = db.prepare('SELECT deger FROM ayarlar WHERE anahtar = ?').get(anahtar);
   return row ? row.deger : null;
@@ -147,12 +140,18 @@ function aktarimIzleriniTemizle() {
 
 // Şema veya bir defalık veri dönüşümü değiştiğinde bu sayıyı artır.
 const SEMA_SURUMU = 1;
-const semaSurumu = () => db.prepare('PRAGMA user_version').get().user_version;
+function semaSurumu() {
+  const { user_version: surum } = db.prepare('PRAGMA user_version').get();
+  if (surum > SEMA_SURUMU) {
+    throw new Error('Veritabanı şeması bu Eczam sürümünden daha yeni');
+  }
+  return surum;
+}
 const siparisSemasiniOku = () => db.prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'siparisler'").get()?.sql;
 const siparisDurumlariEksik = (sql) => sql && (!sql.includes("'kismi_teslim'") || !sql.includes("'teslim_alindi'"));
 
-function semayiGuncelle() {
-  if (semaSurumu() >= SEMA_SURUMU) return;
+function semayiGuncelle(mevcutSurum) {
+  if (mevcutSurum === SEMA_SURUMU) return;
 
   // Eski sipariş tablosunu yeniden kurarken bağlı kalemlerin silinmesini önle.
   const siparisYenilenecek = siparisDurumlariEksik(siparisSemasiniOku());
@@ -1939,7 +1938,10 @@ CREATE TABLE IF NOT EXISTS okc_islemleri (
 }
 
 try {
-  semayiGuncelle();
+  db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000');
+  const mevcutSurum = semaSurumu();
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL');
+  semayiGuncelle(mevcutSurum);
   aktarimIzleriniTemizle();
 } catch (hata) {
   // Bağlantı kapanırken tamamlanmamış göç geri alınır.

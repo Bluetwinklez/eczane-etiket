@@ -3,7 +3,7 @@ const { grupBakiyesi } = require('../musteriGrubu');
 const { createHash } = require('node:crypto');
 const { db } = require('../db');
 const { calistir } = require('../agirIs');
-const { requireRole } = require('../auth');
+const { requireLogin, requireRole } = require('../auth');
 const { sgkGruplari } = require('../sgkGruplari');
 
 const { tutarOku, tlMetni } = require('../girdi');
@@ -516,12 +516,29 @@ router.get('/sgk-gruplari', requireRole('admin', 'eczaci'), (req, res) => {
 });
 
 router.get('/panel-ozet', async (req, res) => {
+  const { sube_id: subeId, yetki_surumu: yetkiSurumu } = req.user;
   const iptal = new AbortController();
   const kapandi = () => iptal.abort();
   res.once('close', kapandi);
   try {
-    const ozet = await calistir('panelOzeti', { subeId: req.user.sube_id }, { signal: iptal.signal });
-    res.json(ozet);
+    const ozet = await calistir('panelOzeti', { subeId }, { signal: iptal.signal });
+    if (iptal.signal.aborted) return;
+    const guncelOturum = await new Promise((resolve, reject) => {
+      req.sessionStore.get(req.sessionID, (hata, oturum) => hata ? reject(hata) : resolve(oturum));
+    });
+    if (iptal.signal.aborted) return;
+    if (guncelOturum?.userId !== req.user.id) {
+      return res.status(401).json({ error: 'Oturum geçersiz' });
+    }
+    if (guncelOturum.kilitli) {
+      return res.status(423).json({ error: 'Ekran kilitli', kod: 'EKRAN_KILITLI' });
+    }
+    requireLogin(req, res, () => {
+      if (req.user.sube_id !== subeId || req.user.yetki_surumu !== yetkiSurumu) {
+        return res.status(403).json({ error: 'İstek sırasında erişim yetkiniz değişti' });
+      }
+      res.json(ozet);
+    });
   } catch (hata) {
     if (!iptal.signal.aborted) throw hata;
   } finally {

@@ -274,6 +274,22 @@ if (process.argv[2] !== '--acilis-olc') {
     }
   });
 
+  test('daha yeni şemalı veritabanı açılış bakımı çalıştırılmadan reddedilir', (t) => {
+    const { dbYolu, temizle } = bosDiskDbOlustur('eczam-yeni-sema-');
+    t.after(temizle);
+    const vt = semaBaglantisiniAc(dbYolu);
+    const surum = vt.prepare('PRAGMA user_version').get().user_version;
+    vt.exec(`PRAGMA user_version = ${surum + 1}`);
+    vt.close();
+
+    const prepare = DatabaseSync.prototype.prepare;
+    t.mock.method(DatabaseSync.prototype, 'prepare', function (sql) {
+      assert.doesNotMatch(sql, /DELETE FROM veri_aktarim_kayitlari/);
+      return prepare.call(this, sql);
+    });
+    assert.throws(() => semaBaglantisiniAc(dbYolu), /veritabanı şeması.*daha yeni/i);
+  });
+
   test('paket manifesti içerikleri tekrar okumaz ve yarım güncellemede canlı özete döner', (t) => {
     const { dizin, temizle } = bosDiskDbOlustur('eczam-statik-');
     t.after(temizle);
