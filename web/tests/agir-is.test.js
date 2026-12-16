@@ -361,13 +361,36 @@ test('bayt sınırını aşan sonuç reddedilir ve işçi havuzda kalır; sıra 
   assert.ok(Buffer.isBuffer(await dosyadaCalistir(baglanti, 'ilacCsv', { subeId: 1 })));
   assert.equal(sonIsci(), isci, 'iş hatası işçiyi sonlandırmamalı');
 
+  // HTTP 503 kontrolü bitene kadar çalışan işlerin erken tamamlanıp sırayı boşaltmasını önle.
+  const orijinalGonder = Worker.prototype.postMessage;
+  const bekleyenMesajlar = [];
+  let beklet = true;
+  t.mock.method(Worker.prototype, 'postMessage', function (...args) {
+    if (beklet) {
+      bekleyenMesajlar.push([this, args]);
+      return;
+    }
+    return orijinalGonder.apply(this, args);
+  });
+  const serbestBirak = () => {
+    beklet = false;
+    for (const [hedef, args] of bekleyenMesajlar.splice(0)) orijinalGonder.apply(hedef, args);
+  };
+
   agirIs.sinirlar.sira = 1;
   const isler = [1, 2, 3].map(() => dosyadaCalistir(baglanti, 'ilacCsv', { subeId: 1 }));
-  assert.deepEqual([agirIs.durum().calisan, agirIs.durum().sira], [2, 1]);
-  await assert.rejects(dosyadaCalistir(baglanti, 'ilacCsv', { subeId: 1 }), { code: 'AGIR_IS_SIRA_DOLU', status: 503 });
-  const dolu = await getir(STOK_YOLU);
-  assert.equal(dolu.status, 503);
-  assert.match((await dolu.json()).error, /sırası dolu/);
+  let tamam = false;
+  try {
+    assert.deepEqual([agirIs.durum().calisan, agirIs.durum().sira], [2, 1]);
+    await assert.rejects(dosyadaCalistir(baglanti, 'ilacCsv', { subeId: 1 }), { code: 'AGIR_IS_SIRA_DOLU', status: 503 });
+    const dolu = await getir(STOK_YOLU);
+    assert.equal(dolu.status, 503);
+    assert.match((await dolu.json()).error, /sırası dolu/);
+    tamam = true;
+  } finally {
+    serbestBirak();
+    if (!tamam) await Promise.allSettled(isler);
+  }
   for (const sonuc of await Promise.all(isler)) assert.ok(Buffer.isBuffer(sonuc));
 });
 
