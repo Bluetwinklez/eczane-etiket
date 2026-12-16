@@ -1170,3 +1170,13 @@ th.num .fa-sirala { text-align: right; width: 100%; }
   .ek-tablo td[data-et=""] { justify-content: flex-end; }
   .ek-tablo td[data-et=""]::before { content: none; }
 }
+
+/* Telefon: acik pencere alt cubugun ustunde kalir (altindaki dugmeler cubugun arkasinda kalmasin), ozet satirlari ve kisa baglantilar parmakla vurulur */
+@media (max-width: 800px) {
+  .modal-backdrop { z-index: 1250; }
+  .modal { max-height: calc(100dvh - 32px); }
+  details > summary { padding-block: 9px; }
+  .satir-menu > summary { padding-block: 9px; }
+  .fa-sirala { min-width: 36px; min-height: 36px; }
+  .gst-bolum-baslik a { display: inline-flex; align-items: center; min-width: 36px; min-height: 36px; justify-content: flex-end; }
+}
