@@ -383,6 +383,11 @@ async function ayriSunucuBaslat({ dbYolu }) {
     return { plan, hata };
   }
 
+  // Yedek sürerken sunucu yanıt vermeye devam etmeli: sonucu beklemeden döner, bitişi bekletir.
+  function yedekBaslat() {
+    return mesajBekle('yedek-bitti', { tip: 'yedek' }, 120000);
+  }
+
   async function kapat() {
     if (cocuk.exitCode !== null || cocuk.signalCode !== null) return;
     if (cocuk.connected) {
@@ -407,6 +412,7 @@ async function ayriSunucuBaslat({ dbYolu }) {
     kotaSifirla,
     bellekOlc,
     sorguPlaniniAl,
+    yedekBaslat,
     kapat
   };
 }
@@ -627,6 +633,12 @@ async function cocukSunucuCalistir() {
       process.send({ tip: 'bellek', rss: m.rss, heapUsed: m.heapUsed, heapTotal: m.heapTotal, external: m.external, arrayBuffers: m.arrayBuffers });
     } else if (msg.tip === 'kapat') {
       temizKapat();
+    } else if (msg.tip === 'yedek') {
+      // Günlük otomatik yedek: sunucu süreci kendi yedeğini alır, sonucu bildirir.
+      require('../server/yedek').gunlukYedekAl().then(
+        (sonuc) => process.send({ tip: 'yedek-bitti', sonuc }),
+        (hata) => process.send({ tip: 'yedek-bitti', hata: hata.message })
+      );
     } else if (msg.tip === 'sorgu-plani') {
       void sorguPlaniniCikar(msg.yol);
     }
