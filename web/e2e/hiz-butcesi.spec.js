@@ -1,4 +1,4 @@
-/* global requestAnimationFrame */
+/* global requestAnimationFrame, document, getComputedStyle */
 // Hiz butcesi (Paket 07): Ana sayfada ilk KPI yalnizca satis/ilac ozetleriyle cizilir;
 // geciken destek kartlari ilk KPI'yi bekletmez, yerlesim kaymasi yapmaz ve rota degisince eski yanit yoksayilir.
 const { test, expect, girisYap } = require('./yardimcilar');
@@ -119,5 +119,139 @@ test('kasiyer rolunde fatura ve yonetici destek kartlari istenmez, ilk KPI hemen
   expect(istekler.filter((u) => /\/api\/(faturalar|emanetler|stok-analizi|satislar\/sgk-gruplari|kamu)/.test(u))).toEqual([]);
   await expect(page.locator('.v15-fpill[data-filtre="emanet"]')).toHaveCount(0);
   await expect(page.locator('a.v15-tool[data-ribbon="faturalar"]')).toHaveCount(0);
+  expect(hatalar).toEqual([]);
+});
+
+test('POS barkod hiz butcesi: 20 farkli barkod ardisik gercek sepet mutasyonu yapar, odak ve isaretler korunur', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  const vt = eczam.veritabani;
+  const urunEkle = vt.prepare(
+    'INSERT INTO ilaclar (ad, barkod, kategori, uretici, receteli, kritik_stok, alis_fiyati, satis_fiyati) VALUES (?, ?, ?, ?, 0, 5, 10, 20)'
+  );
+  const stokEkle = vt.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, 25)');
+  const barkodlar = [];
+  for (let i = 1; i <= 20; i++) {
+    const ad = `Deneme Barkod ${String(i).padStart(2, '0')}`;
+    const barkod = `8699988${String(i).padStart(6, '0')}`;
+    const id = Number(urunEkle.run(ad, barkod, 'Vitamin', 'Deneme Lab').lastInsertRowid);
+    stokEkle.run(id);
+    barkodlar.push({ ad, barkod });
+  }
+
+  await girisYap(page.request, eczam);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(eczam.base + '/#satis', { waitUntil: 'networkidle' });
+
+  const arama = page.locator('#pos-arama');
+  await expect(arama).toBeVisible();
+  await arama.focus();
+
+  for (let i = 0; i < barkodlar.length; i++) {
+    const { ad, barkod } = barkodlar[i];
+    await arama.fill(barkod);
+    await arama.press('Enter');
+    await expect(page.locator('#sepet-liste .cart-item')).toHaveCount(i + 1);
+    await expect(page.locator('#sepet-liste')).toContainText(ad);
+    await expect(arama).toBeFocused();
+  }
+
+  const olcumler = await page.evaluate(() =>
+    performance.getEntriesByName('eczam:pos-barkod-ekle').map((e) => e.duration)
+  );
+  expect(olcumler.length).toBe(20);
+  const sirali = [...olcumler].sort((a, b) => a - b);
+  const p95 = sirali[Math.min(sirali.length - 1, Math.ceil(0.95 * sirali.length) - 1)];
+  // PR kapisi (4x CPU): her barkod hizli tamamlanmali ve p95 belirgin regresyon yapmamali
+  expect(p95).toBeLessThan(200);
+  expect(hatalar).toEqual([]);
+});
+
+test('POS arama onceligi: geciken eski arama yaniti son sonucu ezmez ve yanlis urun eklenmez', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  const vt = eczam.veritabani;
+  const u1 = Number(vt.prepare("INSERT INTO ilaclar (ad, barkod, kategori, uretici, receteli, kritik_stok, alis_fiyati, satis_fiyati) VALUES ('Deneme Yavas Urun', '8699977000001', 'Vitamin', 'Deneme Lab', 0, 5, 10, 20)").run().lastInsertRowid);
+  const u2 = Number(vt.prepare("INSERT INTO ilaclar (ad, barkod, kategori, uretici, receteli, kritik_stok, alis_fiyati, satis_fiyati) VALUES ('Deneme Hizli Urun', '8699977000002', 'Vitamin', 'Deneme Lab', 0, 5, 10, 30)").run().lastInsertRowid);
+  vt.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, 10)').run(u1);
+  vt.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, 10)').run(u2);
+
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(eczam.base + '/#satis', { waitUntil: 'networkidle' });
+
+  const eskiKapi = kapiOlustur();
+  let eskiIstekGeldi = false;
+  await page.route(/\/api\/ilaclar\/ara\?/, async (route) => {
+    const url = route.request().url();
+    if (url.includes('Deneme+Yavas') || url.includes('Deneme%20Yavas')) {
+      eskiIstekGeldi = true;
+      await eskiKapi.soz;
+    }
+    await route.continue();
+  });
+
+  const arama = page.locator('#pos-arama');
+  await arama.fill('Deneme Yavas');
+  await page.waitForTimeout(120);
+  expect(eskiIstekGeldi).toBe(true);
+
+  // Eski istek kapida beklerken yeni arama yapilir
+  await arama.fill('Deneme Hizli');
+  await expect(page.locator('#arama-tbody')).toContainText('Deneme Hizli Urun');
+
+  // Eski istek simdi serbest birakilir; yeni sonucu ezmemeli
+  eskiKapi.ac();
+  await page.waitForTimeout(150);
+  await expect(page.locator('#arama-tbody')).toContainText('Deneme Hizli Urun');
+  await expect(page.locator('#arama-tbody')).not.toContainText('Deneme Yavas Urun');
+
+  await arama.press('Enter');
+  await expect(page.locator('#sepet-liste')).toContainText('Deneme Hizli Urun');
+  await expect(page.locator('#sepet-liste')).not.toContainText('Deneme Yavas Urun');
+  expect(hatalar).toEqual([]);
+});
+
+test('hafif kip: modal ve cubuk efektleri kapatilir, klavye Esc calisir', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('eczam_hafif', '1'));
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(eczam.base + '/#satis', { waitUntil: 'networkidle' });
+  await expect(page.locator('html')).toHaveAttribute('data-hafif', '1');
+
+  const cubukStil = await page.evaluate(() => {
+    const yan = getComputedStyle(document.querySelector('.sidebar'));
+    const ikon = getComputedStyle(document.querySelector('.topbar .ikon-btn'));
+    return {
+      yanBlur: yan.backdropFilter,
+      yanGolge: yan.boxShadow,
+      ikonBlur: ikon.backdropFilter
+    };
+  });
+  expect(cubukStil.yanBlur).toBe('none');
+  expect(cubukStil.yanGolge).toBe('none');
+  expect(cubukStil.ikonBlur).toBe('none');
+
+  await page.locator('#pos-bekleyenler').click();
+  await expect(page.locator('.modal')).toBeVisible();
+  const modalStil = await page.evaluate(() => {
+    const perde = getComputedStyle(document.querySelector('.modal-backdrop'));
+    const pencere = getComputedStyle(document.querySelector('.modal'));
+    return {
+      perdeBlur: perde.backdropFilter,
+      pencereAnim: pencere.animationName,
+      pencereGolge: pencere.boxShadow
+    };
+  });
+  expect(modalStil.perdeBlur).toBe('none');
+  expect(modalStil.pencereAnim).toBe('none');
+  expect(modalStil.pencereGolge).toBe('none');
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.modal')).toHaveCount(0);
   expect(hatalar).toEqual([]);
 });
