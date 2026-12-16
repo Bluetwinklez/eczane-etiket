@@ -373,25 +373,25 @@ function aktifOdemeTahsisiVarMi(subeId, tedarikciId, hareketId) {
   return db.prepare(
     `SELECT t.odeme_id, t.tutar_kurus
      FROM tedarikci_odeme_tahsisleri t
-     WHERE t.sube_id = ? AND t.tedarikci_id = ? AND t.fatura_hareket_id = ?
+     WHERE t.sube_id = ? AND t.tedarikci_id = ? AND (t.fatura_hareket_id = ? OR t.odeme_id = ?)
        AND NOT EXISTS (
          SELECT 1 FROM tedarikci_hareketleri r
          WHERE r.sube_id = t.sube_id AND r.ters_odeme_id = t.odeme_id
        )
      LIMIT 1`
-  ).get(subeId, tedarikciId, hareketId) || null;
+  ).get(subeId, tedarikciId, hareketId, hareketId) || null;
 }
 
-function cariTersKayitOlustur({ hareket, subeId, kullanici, gerekce, faturaId = null, tersAnahtar }) {
+function cariTersKayitOlustur({ hareket, subeId, kullanici, gerekce, faturaId = null, tersAnahtar, kaynakTarihFallback = null }) {
   if (!hareket || hareket.sube_id !== subeId) {
     return { durum: 404, kod: 'cari_hareket_yok', hata: 'Bağlı tedarikçi hareketi bulunamadı.' };
   }
-  if (hareket.ters_hareket_id) {
+  if (hareket.ters_hareket_id || hareket.ters_odeme_id) {
     return { durum: 409, kod: 'ters_kayit_terslenemez', hata: 'Ters kayıt hareketi yeniden terslenemez.' };
   }
   const mevcutTers = db.prepare(
-    'SELECT id FROM tedarikci_hareketleri WHERE sube_id = ? AND (ters_hareket_id = ? OR (? IS NOT NULL AND belge_anahtari = ?)) LIMIT 1'
-  ).get(subeId, hareket.id, tersAnahtar ?? null, tersAnahtar ?? null);
+    'SELECT id FROM tedarikci_hareketleri WHERE sube_id = ? AND (ters_hareket_id = ? OR ters_odeme_id = ? OR (? IS NOT NULL AND belge_anahtari = ?)) LIMIT 1'
+  ).get(subeId, hareket.id, hareket.id, tersAnahtar ?? null, tersAnahtar ?? null);
   if (mevcutTers) {
     return {
       durum: 409,
@@ -401,7 +401,9 @@ function cariTersKayitOlustur({ hareket, subeId, kullanici, gerekce, faturaId = 
     };
   }
   const belgeTarihi = yerelGun();
-  const kaynakTarih = GUN_DENETIMI.test(String(hareket.belge_tarihi || '')) ? hareket.belge_tarihi : null;
+  const adayTarih = [hareket.belge_tarihi, kaynakTarihFallback, String(hareket.tarih || '').slice(0, 10)]
+    .find((t) => GUN_DENETIMI.test(String(t || '')));
+  const kaynakTarih = adayTarih || null;
   for (const tarih of [kaynakTarih, belgeTarihi]) {
     if (!tarih) continue;
     if (kilitliMi(tarih)) {

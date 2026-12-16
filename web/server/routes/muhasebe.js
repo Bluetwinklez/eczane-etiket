@@ -469,17 +469,30 @@ router.get('/faturalar', (req, res) => {
 // Alis iadesi (tedarikciye mal iadesi / iade faturasi): cari borcu azaltir, nakit odeme sayilmaz
 router.post('/alis-iadesi', requireRole('admin', 'eczaci'), (req, res) => {
   const b = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
-  const t = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(b.tedarikci_id);
+  const tedarikciId = Number(b.tedarikci_id);
+  if (!Number.isSafeInteger(tedarikciId) || tedarikciId <= 0) return res.status(400).json({ error: 'Tedarikçi geçersiz' });
+  const t = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(tedarikciId);
   if (!t) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
-  const tutar = y2(b.tutar);
+  const hamTutar = Number(b.tutar);
+  const tutar = Number.isFinite(hamTutar) ? y2(hamTutar) : NaN;
   if (!(tutar > 0) || tutar > 1e9) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
   const belgeTarihi = b.belge_tarihi || yerelGun();
-  if (!TARIH.test(belgeTarihi)) return res.status(400).json({ error: 'Belge tarihi geçersiz' });
+  if (typeof belgeTarihi !== 'string' || !TARIH.test(belgeTarihi)) return res.status(400).json({ error: 'Belge tarihi geçersiz' });
   if (require('../donemKilidi').kilitliyseReddet(res, belgeTarihi)) return;
+  if (b.belge_no !== undefined && b.belge_no !== null && typeof b.belge_no !== 'string') {
+    return res.status(400).json({ error: 'Belge numarası geçersiz' });
+  }
+  if (b.aciklama !== undefined && b.aciklama !== null && typeof b.aciklama !== 'string') {
+    return res.status(400).json({ error: 'Açıklama geçersiz' });
+  }
   const nedenSonuc = iadeNedeniCoz(b.iade_nedeni);
   if (nedenSonuc.hata) return res.status(400).json({ error: nedenSonuc.hata });
-  const kdvHaric = b.kdv_haric === undefined || b.kdv_haric === null || b.kdv_haric === '' ? null : y2(b.kdv_haric);
-  const kdv = b.kdv === undefined || b.kdv === null || b.kdv === '' ? null : y2(b.kdv);
+  const kdvHaricVar = b.kdv_haric !== undefined && b.kdv_haric !== null && b.kdv_haric !== '';
+  const kdvVar = b.kdv !== undefined && b.kdv !== null && b.kdv !== '';
+  const hamKdvHaric = kdvHaricVar ? Number(b.kdv_haric) : null;
+  const hamKdv = kdvVar ? Number(b.kdv) : null;
+  const kdvHaric = kdvHaricVar ? (Number.isFinite(hamKdvHaric) ? y2(hamKdvHaric) : NaN) : null;
+  const kdv = kdvVar ? (Number.isFinite(hamKdv) ? y2(hamKdv) : NaN) : null;
   if ((kdvHaric !== null && (!(kdvHaric >= 0) || kdvHaric > 1e9)) || (kdv !== null && (!(kdv >= 0) || kdv > 1e9))) {
     return res.status(400).json({ error: 'Matrah veya KDV tutarı geçersiz' });
   }
@@ -537,8 +550,8 @@ router.post('/alis-iadesi', requireRole('admin', 'eczaci'), (req, res) => {
          ) VALUES (?, ?, 'odeme', ?, ?, ?, 'iade', ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
-        t.id, req.user.sube_id, tutar, b.belge_no || bagliFatura?.fatura_no || null, belgeTarihi,
-        b.aciklama || 'Alış iadesi', req.user.id, faturaId, nihaiKaynakId, nihaiNeden,
+        t.id, req.user.sube_id, tutar, (b.belge_no ? b.belge_no.trim().slice(0, 60) : null) || bagliFatura?.fatura_no || null, belgeTarihi,
+        (b.aciklama ? b.aciklama.trim().slice(0, 300) : null) || 'Alış iadesi', req.user.id, faturaId, nihaiKaynakId, nihaiNeden,
         kdvHaric ?? bagliFatura?.kdv_haric ?? null, kdv ?? bagliFatura?.kdv ?? null
       );
     hareketId = Number(info.lastInsertRowid);
@@ -596,7 +609,8 @@ router.post('/hareket/:id/ters-islem', requireRole('admin', 'eczaci'), (req, res
       kullanici: req.user,
       gerekce: ger.gerekce,
       faturaId: bagliFatura?.id ?? hareket.fatura_id ?? null,
-      tersAnahtar: bagliFatura ? `ters:fatura:${bagliFatura.id}` : `ters:hareket:${hareket.id}`
+      tersAnahtar: bagliFatura ? `ters:fatura:${bagliFatura.id}` : `ters:hareket:${hareket.id}`,
+      kaynakTarihFallback: bagliFatura?.tarih ?? null
     });
     if (!tersSonuc.ok) {
       db.exec('ROLLBACK');

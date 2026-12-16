@@ -448,6 +448,28 @@ test('ters kayit iade ve borc azaltan fiyat farkini sifirlar; kapanmis cari ve d
   assert.equal(muhTersTekrar.status, 409);
   assert.equal(muhTersTekrar.data.kod, 'ters_islem_zaten_uygulandi');
 
+  // Aktif tahsisli ödeme hareketi muhasebe ters-islem ile terslenemez
+  const odemeId = odeme.data.hareket.id;
+  const odemeTers = await eczaci.post(`/api/muhasebe/hareket/${odemeId}/ters-islem`, { gerekce: 'Tahsisli ödeme ters denemesi' });
+  assert.equal(odemeTers.status, 409, JSON.stringify(odemeTers.data));
+  assert.equal(odemeTers.data.kod, 'kapanmis_cari_kayit');
+
+  // Tedarikçi üzerinden geri alınmış ödeme (ters_odeme_id) ikinci kez terslenemez; geri alma satırı da terslenemez
+  assert.equal((await admin.del(`/api/tedarikciler/hareketler/${odemeId}`)).status, 204);
+  const ciftOdemeTers = await eczaci.post(`/api/muhasebe/hareket/${odemeId}/ters-islem`, { gerekce: 'Geri alınmış ödeme tekrar ters' });
+  assert.equal(ciftOdemeTers.status, 409, JSON.stringify(ciftOdemeTers.data));
+  assert.equal(ciftOdemeTers.data.kod, 'ters_islem_zaten_uygulandi');
+  const geriAlmaSatiri = db.prepare('SELECT id FROM tedarikci_hareketleri WHERE ters_odeme_id = ?').get(odemeId);
+  const geriAlmaTers = await eczaci.post(`/api/muhasebe/hareket/${geriAlmaSatiri.id}/ters-islem`, { gerekce: 'Geri alma satırı ters' });
+  assert.equal(geriAlmaTers.status, 409, JSON.stringify(geriAlmaTers.data));
+  assert.equal(geriAlmaTers.data.kod, 'ters_kayit_terslenemez');
+
+  // Geçersiz sayısal matrah/KDV muhasebe alış iadesinde reddedilir
+  const bozukIade = await eczaci.post('/api/muhasebe/alis-iadesi', {
+    tedarikci_id: tedId, tutar: 100, kdv_haric: 'abc'
+  });
+  assert.equal(bozukIade.status, 400);
+
   // Şube izolasyonu: başka şubedeki orijinal faturaya bağlanamaz
   const digerSube = Number(db.prepare("INSERT INTO subeler (ad) VALUES ('İkinci Şube 8')").run().lastInsertRowid);
   const digerAlisId = Number(db.prepare(

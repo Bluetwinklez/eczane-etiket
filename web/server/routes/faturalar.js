@@ -1817,7 +1817,8 @@ router.post('/:id/ters-islem', faturaYetki('borc_duzelt'), (req, res) => {
       kullanici: req.user,
       gerekce: ger.gerekce,
       faturaId: taze.id,
-      tersAnahtar: `ters:fatura:${taze.id}`
+      tersAnahtar: `ters:fatura:${taze.id}`,
+      kaynakTarihFallback: taze.tarih
     });
     if (!tersSonuc.ok) {
       db.exec('ROLLBACK');
@@ -1847,7 +1848,7 @@ router.post('/:id/ters-islem', faturaYetki('borc_duzelt'), (req, res) => {
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');
-    if (err.kod === 'ters_islem_zaten_uygulandi' || /UNIQUE constraint failed.*(fatura_gecmisi|ters_islem|belge_anahtari)/i.test(String(err.message))) {
+    if (err.kod === 'ters_islem_zaten_uygulandi' || /UNIQUE constraint failed.*(fatura_gecmisi|ters_islem|ters_hareket_id|belge_anahtari)/i.test(String(err.message))) {
       return res.status(409).json({ error: 'Bu fatura için ters işlem daha önce uygulandı; ikinci kez uygulanamaz.', kod: 'ters_islem_zaten_uygulandi' });
     }
     throw err;
