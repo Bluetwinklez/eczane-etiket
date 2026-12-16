@@ -136,6 +136,8 @@ app.use((req, res, next) => {
   req.body ??= {};
   next();
 });
+// Veri tasima iscisi tabloyu yazarken yazma istekleri kilidi olay dongusunu durdurmadan bekler
+app.use('/api', require('./yazmaKilidi').araKatman);
 
 app.use(require('./demoSpaces'));
 app.use(require('./mobileIdempotency'));

@@ -389,7 +389,8 @@
           await gecmisiYukle(container);
           return r.durum === 'tamamlandi' && !r.sonuclar.some((s) => s.hata);
         }
-        await new Promise((resolve) => setTimeout(resolve, 500));
+        // Saniyede bir; sekme arkadayken 5 sn (istek bütçesi), öne gelince hemen güncel durum
+        await SayfaIsleri.yoklamaBekle(1000);
       }
     } catch (err) {
       yazi.textContent = err.message;
