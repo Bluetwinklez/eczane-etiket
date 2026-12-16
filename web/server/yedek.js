@@ -468,6 +468,12 @@ function otomatikYedekAl({ zorla = false } = {}) {
   return otomatikYedegiYaz(JSON.stringify(yedekVerisi()));
 }
 
+// Veri aktarimi oncesi zorunlu yedek: gunluk sinir yok, tek okuma goruntusunden
+// yazilir. Aktarim iscisinde calisir; asil olay dongusunu bekletmez.
+async function aktarimOncesiYedekAl() {
+  return otomatikYedegiYaz(await gunlukYedekMetni());
+}
+
 let gunlukYedekSuruyor = false;
 async function gunlukYedekAl() {
   if (gunlukYedekSuruyor) return { alindi: false, sebep: 'yedekleme suruyor' };
@@ -545,4 +551,4 @@ function otomatikYedeklemeyiBaslat() {
   return zamanlayici;
 }
 
-module.exports = { YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, yedekDisaAktar, otomatikYedekAl, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };
+module.exports = { YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, yedekDisaAktar, otomatikYedekAl, aktarimOncesiYedekAl, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };

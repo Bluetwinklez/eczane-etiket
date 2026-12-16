@@ -810,12 +810,25 @@ Aynı Windows ortamında yerel Chrome ile 20'şer temiz tarayıcı bağlamında 
 - Riskler: Kalıcı RSS, uzun snapshot, büyük yapı kopyalama.
 
 ### PAKET 13: Veri taşıma ve yazıcı kilidi
+- Durum: Uygulandı (kabul ve eşzamanlı satış hedefi tuttu; uçtan uca tamamlama ≤3 sn hedefi büyük dosyada tutmadı). Arka plan aktarımında (`POST /api/veri-tasima/aktarim`, dosya veritabanı) zorunlu yedek istek yolundan aktarım işçisine taşındı. İstek yalnız çift kayıt denetimini ve `veri_aktarimlari` kaydını bekler, 202 hemen döner. İşçi önce `yedek.aktarimOncesiYedekAl()` ile tek okuma görüntüsünden JSON yedeği yazar, yedek adını aktarım kaydına işler, ancak ondan sonra tabloları kendi `BEGIN IMMEDIATE` işlemlerinde yazar. Yedek alınamazsa hiçbir satır yazılmaz; durum `kesildi`, `kod: yedek_alinamadi` ve neden her tablo sonucunda görünür. Durum yanıtı `asama` (`yedek` / `aktarim` / `bitti`) ve `sureler.yedek_ms` / `sureler.aktarim_ms` ile yedek ve yazma süresini ayrı verir. İşçi ana sürecin ortamını devralır (yedek/belge klasörü, yedek şifresi); şemayı yalnız kendi belleğinde kurar. Eşzamanlı `POST /aktar` ve bellek veritabanı yolu değişmedi. Haftalık yedek doğrulaması da artık işçide çalışır; eski yolda ilk aktarımda kasayı 22 sn bekletti. Tek yazıcı kuyruğu pilotu yapılmadı: 500 satırda satış p95'i 150 ms altında kaldı. Bir tablonun yazma işlemi sürerken gelen satış o işlemin sonunu bekler (500 satırda en uzun 775 ms). Çok büyük tablolarda bu bekleme uzar; tabloyu küçük işlemlere bölmek "tablo ya hep ya hiç" sözleşmesini bozacağı için eczacı kararına bırakıldı. Kalan tamamlama süresinin %80'i 37 MiB dosyanın JSON yedeği; hedef için yedek biçimi veya yedeğin artımlı alınması ayrı karar ister.
 - Bağımlı: 01
 - Dosyalar: `web/server/routes/veriTasima.js`, `web/server/veriTasimaIsci.js`, `web/tests/hiz-yazmalar.test.js`, `web/tests/yuk-eszamanli-satis.test.js`
 - Yapılacak: 1. Yedek ve commit zamanını ayır. 2. İçe aktarım sürerken satış etkisini ölç. 3. Kanıt varsa tek yazıcı kuyruğu pilotu.
 - Ölçüt: 500 satır kabul 4.386,7 / 5.481,4 ms, tamamlama 5.885,2 / 7.069,7 → p95 kabul ≤500 ms, tamamlama ≤3 sn ve eşzamanlı satış ≤150 ms. 20 yeni paket ve satır başına sonuç denetimi.
 - Kabul testleri: web/tests/hiz-yazmalar.test.js kesinti/geri alma; web/tests/yuk-eszamanli-satis.test.js iki kasa.
 - Riskler: Çift kayıt, işlem atomikliği ve kuyruğun kapanırken boşalması.
+
+20.016 ürünlük disk fikstürü (37 MiB), ayrı sunucu süreci, her tekrarda yeni 500 satırlık paket ve aynı anda iki kasa (250 ms aralıkla satış). Aynı test sürümüyle önce ve sonra ölçüldü; değerler ortanca / p95. Makine ölçüm sırasında %80–100 CPU yükündeydi.
+
+| Ölçüm (20 paket) | Önce | Sonra | Hedef |
+| --- | ---: | ---: | ---: |
+| Aktarım kabulü (202) | 4.251,1 / 5.167,4 ms | 13,7 / 75,4 ms | ≤500 ms |
+| Aktarım tamamlanması | 5.361,8 / 6.561,9 ms | 4.966,7 / 5.658,8 ms | ≤3 sn |
+| İşçide yedek | ölçülmedi (istekte) | 3.997,0 / 4.617,0 ms | — |
+| İşçide yazma (500 satır) | ölçülmedi | 448,0 / 512,0 ms | ≤3 sn |
+| Aktarım sürerken satış | 20,2 / 4.352,9 ms (n=163, en uzun 22.471,6) | 6,8 / 71,6 ms (n=859, en uzun 774,7) | ≤150 ms |
+
+Her paketin her satırı ad, alış/satış fiyatı ve stokla bire bir denetlendi; kasa stoğu satılan adet kadar azaldı, `integrity_check` ok. Bütçe testi `web/tests/hiz-yazmalar.test.js` (PR sınırı kabul 1,5 sn, tamamlama 15 sn, yazma 3 sn, satış 600 ms × yük ölçeği; `ECZAM_HIZ_MUTLAK=1` ile Bölüm 5 hedefleri). Aynı dosyada yazmadan önce yedek sırası, yedek hatası ve işlem ortasında süreç öldürme (yarım kayıt yok, yeniden açılışta tekrar aktarım ve geri alma) sınanır; `web/tests/yuk-eszamanli-satis.test.js` iki kasa ile aktarımı birlikte koşar.
 
 ### PAKET 14: Ürün araması ve uzun liste pilotu
 - Bağımlı: 01
