@@ -372,10 +372,21 @@ function saklamaYeriAc(hedef) {
   return false;
 }
 
+// Gorunumun belgeye bagladigi dinleyiciler (Escape, "/" gibi) yalniz sayfa ekrandayken bagli kalir.
+// Sayfadan cikinca hemen kaldirilir: kapanisin tuttugu eski DOM sonraki tus olayini beklemeden serbest kalir.
+// Saklanan sayfa geri gelince ayni dinleyiciler yeniden baglanir.
+function belgeDinleyicileriniAc(sayfa, acik) {
+  for (const { tur, dinleyici } of sayfa.belgeDinleyicileri || []) {
+    if (acik) document.addEventListener(tur, dinleyici);
+    else document.removeEventListener(tur, dinleyici);
+  }
+}
+
 function sakliyiSil(key) {
   const s = SAKLI_SAYFALAR.get(key);
   if (!s) return;
   SAKLI_SAYFALAR.delete(key);
+  s.belgeDinleyicileri = [];
   s.content.remove();
   s.pencereler.forEach((m) => m.remove());
   s.sakliKok?.host.remove();
@@ -415,6 +426,8 @@ function sayfayiBirak(hedef, adres) {
     return false;
   }
   aktifSayfa = null;
+  belgeDinleyicileriniAc(sayfa, false);
+  if (!sakla) sayfa.belgeDinleyicileri = [];
   for (const m of document.querySelectorAll('body > .modal-backdrop')) {
     if (!sakla || !pencereler.includes(m)) m.remove();
   }
@@ -527,6 +540,21 @@ const SayfaIsleri = {
   },
   pencereAc(content, html) {
     return sayfaPenceresiAc(SAYFA_KAYITLARI.get(content), html);
+  },
+  // Belgeye sayfa omru boyunca dinleyici baglar; donen islev dinleyiciyi erkenden kaldirir.
+  belgeDinleyicisi(content, tur, dinleyici) {
+    const sayfa = SAYFA_KAYITLARI.get(content);
+    if (!sayfa) {
+      document.addEventListener(tur, dinleyici);
+      return () => document.removeEventListener(tur, dinleyici);
+    }
+    const kayit = { tur, dinleyici };
+    (sayfa.belgeDinleyicileri ||= []).push(kayit);
+    if (sayfa === aktifSayfa) document.addEventListener(tur, dinleyici);
+    return () => {
+      document.removeEventListener(tur, dinleyici);
+      sayfa.belgeDinleyicileri = sayfa.belgeDinleyicileri.filter((d) => d !== kayit);
+    };
   },
   pencereBagla(content, modal, menuYeri) {
     const sayfa = SAYFA_KAYITLARI.get(content);
@@ -657,12 +685,13 @@ async function rotayiRenderEt() {
     sakli.bitti = false;
     sakli.bildir = false;
     aktifSayfa = sakli;
+    belgeDinleyicileriniAc(sakli, true);
     return;
   }
   sakliyiSil(key);
   const content = eskiContent.cloneNode(false);
   eskiContent.replaceWith(content);
-  const sayfa = { key, adres, content, mesgul: 0, izlenen: 0, bitti: false, bildir: false, alanlar: new Map(), pencereler: [] };
+  const sayfa = { key, adres, content, mesgul: 0, izlenen: 0, bitti: false, bildir: false, alanlar: new Map(), pencereler: [], belgeDinleyicileri: [] };
   aktifSayfa = sayfa;
   SAYFA_KAYITLARI.set(content, sayfa);
   const betikler = SAYFA_BETIKLERI[key];
