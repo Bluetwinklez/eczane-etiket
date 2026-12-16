@@ -193,3 +193,184 @@ test('gosterge: stok özetini KPI ve Fatura & SKT sütununda kullanır, arama bo
   assert.match(sutunlar.innerHTML, /data-kid="skt-42"/);
   assert.match(sutunlar.innerHTML, /data-kid="fatura-7"/);
 });
+
+function ertelenmis() {
+  let coz;
+  const soz = new Promise((resolve) => { coz = resolve; });
+  return { soz, coz };
+}
+
+test('gosterge: ilk KPI destek kartlari beklerken hemen cizilir, geciken kartlar bagimsiz dolar', async () => {
+  const hedefS = ertelenmis();
+  const faturaS = ertelenmis();
+  const emanetS = ertelenmis();
+  const stokS = ertelenmis();
+  const sgkS = ertelenmis();
+
+  const slotlar = {
+    '[data-kpi="hedef"]': { innerHTML: '' },
+    '[data-slot="yapilacak"]': { innerHTML: '' },
+    '[data-ribbon="faturalar"]': { href: '', innerHTML: '', setAttribute(k, v) { this[k] = v; } },
+    '[data-ribbon="emanetler"]': { innerHTML: '' },
+    '[data-footer="emanet"]': { innerHTML: '' },
+    '[data-slot="sgk"]': { innerHTML: '' },
+    '.v15-fpill[data-filtre="tumu"]': { textContent: '' },
+    '#v15-cols': { innerHTML: '' },
+    '#v15-ins': { innerHTML: '', querySelector: () => oge(), querySelectorAll: () => [] },
+    '#v15-hizli': null,
+    '#v16-board-ara': oge()
+  };
+  const container = {
+    isConnected: true,
+    innerHTML: '',
+    querySelector: (s) => slotlar[s] || null,
+    querySelectorAll: () => []
+  };
+  const window = { KullanimEtiketi, matchMedia: () => ({ matches: false }) };
+  runInNewContext(kaynak, {
+    window,
+    CURRENT_USER: { rol: 'admin' },
+    document: { getElementById: () => null, addEventListener() {} },
+    UI: { esc: String, tarih: (v) => String(v || ''), tl: (n) => `${n} TL` },
+    Api: {
+      get: (yol) => {
+        if (yol === '/api/satislar/panel-ozet') return Promise.resolve({ gunluk: [{ toplam: 100, adet: 2 }, { toplam: 250, adet: 5 }] });
+        if (yol === '/api/ilaclar/ozet?skt_ornek=1') return Promise.resolve({ kritik_stok: 4, skt_yaklasan: 1 });
+        if (yol === '/api/hedefler/aktif') return hedefS.soz;
+        if (yol.startsWith('/api/faturalar?durum=onay_bekleyen')) return faturaS.soz;
+        if (yol.startsWith('/api/faturalar?durum=hata')) return Promise.resolve([]);
+        if (yol === '/api/emanetler') return emanetS.soz;
+        if (yol === '/api/stok-analizi/ozet') return stokS.soz;
+        if (yol === '/api/satislar/sgk-gruplari') return sgkS.soz;
+        return Promise.resolve([]);
+      }
+    },
+    sessionStorage: { getItem: () => '[]' }
+  });
+
+  // Destek kartlari henuz donmeden render tamamlanir ve ilk KPI cizilir.
+  await window.EczamGosterge.render(container);
+  assert.match(container.innerHTML, /250 TL/);
+  assert.match(container.innerHTML, /Stok uyarıları<\/span><b class="v15-kpi-deger">5<\/b>/);
+  assert.doesNotMatch(container.innerHTML, /Geciken Depo/);
+
+  // Destek kartlari sonradan bagimsiz olarak gelir.
+  hedefS.coz({ hedef: 1000, gerceklesen: 400 });
+  faturaS.coz([{ id: 99, fatura_no: 'F-99', tedarikci_ad: 'Geciken Depo', kalem_sayisi: 3 }]);
+  emanetS.coz([{ id: 5, durum: 'acik', karsi_eczane: 'Deneme Eczanesi', ilac_adi: 'Deneme Urun 1', adet: 2 }]);
+  stokS.coz({ bitecek: 7, skt_riskli: 2, skt_risk_deger: 50, satmayan: 1 });
+  sgkS.coz({ bugun: { A: { adet: 1, tutar: 50 } }, ay: { A: { adet: 2, tutar: 100 } } });
+  await new Promise(setImmediate);
+
+  assert.match(slotlar['[data-kpi="hedef"]'].innerHTML, /%40/);
+  assert.match(slotlar['#v15-cols'].innerHTML, /Geciken Depo/);
+  assert.equal(slotlar['[data-ribbon="faturalar"]'].href, '#faturalar?durum=onay_bekleyen');
+  assert.match(slotlar['[data-ribbon="faturalar"]'].innerHTML, /v15-cnt">1/);
+  assert.match(slotlar['[data-slot="yapilacak"]'].innerHTML, /Bitecek \/ tükenen: 7/);
+  assert.match(slotlar['[data-slot="sgk"]'].innerHTML, /SGK reçete grupları/);
+});
+
+test('gosterge: yeni rotaya gecildiginde eski destek karti yaniti DOM uzerine yazmaz', async () => {
+  const hedefS = ertelenmis();
+  const faturaS = ertelenmis();
+  const slotlar = {
+    '[data-kpi="hedef"]': { innerHTML: 'BASLANGIC' },
+    '[data-ribbon="faturalar"]': { href: '#faturalar', innerHTML: 'BASLANGIC', setAttribute(k, v) { this[k] = v; } },
+    '#v15-cols': { innerHTML: 'BASLANGIC' },
+    '#v15-ins': { innerHTML: '', querySelector: () => oge(), querySelectorAll: () => [] },
+    '#v15-hizli': null,
+    '#v16-board-ara': oge()
+  };
+  const container = {
+    isConnected: true,
+    innerHTML: '',
+    querySelector: (s) => slotlar[s] || null,
+    querySelectorAll: () => []
+  };
+  const window = { KullanimEtiketi, matchMedia: () => ({ matches: false }) };
+  runInNewContext(kaynak, {
+    window,
+    CURRENT_USER: { rol: 'admin' },
+    document: { getElementById: () => null, addEventListener() {} },
+    UI: { esc: String, tarih: (v) => String(v || ''), tl: (n) => `${n} TL` },
+    Api: {
+      get: (yol) => {
+        if (yol === '/api/satislar/panel-ozet') return Promise.resolve({ gunluk: [{ toplam: 10, adet: 1 }] });
+        if (yol === '/api/ilaclar/ozet?skt_ornek=1') return Promise.resolve({ kritik_stok: 0, skt_yaklasan: 0 });
+        if (yol === '/api/hedefler/aktif') return hedefS.soz;
+        if (yol.startsWith('/api/faturalar?durum=onay_bekleyen')) return faturaS.soz;
+        return Promise.resolve([]);
+      }
+    },
+    sessionStorage: { getItem: () => '[]' }
+  });
+
+  await window.EczamGosterge.render(container);
+  // Kullanici baska rotaya gecti -> eski container artik bagli degil.
+  container.isConnected = false;
+  hedefS.coz({ hedef: 500, gerceklesen: 250 });
+  faturaS.coz([{ id: 77, fatura_no: 'ESKI-77', tedarikci_ad: 'Eski Yanit' }]);
+  await new Promise(setImmediate);
+
+  assert.equal(slotlar['[data-kpi="hedef"]'].innerHTML, 'BASLANGIC');
+  assert.equal(slotlar['#v15-cols'].innerHTML, 'BASLANGIC');
+  assert.equal(slotlar['[data-ribbon="faturalar"]'].href, '#faturalar');
+});
+
+test('anasayfa klasik: ilk KPI destek kartlari beklerken cizilir ve rota degisince eski yanit yoksayilir', async () => {
+  const anasayfaKaynak = readFileSync(require.resolve('../public/js/views/anasayfa.js'), 'utf8');
+  const oneriS = ertelenmis();
+  const hedefS = ertelenmis();
+  const slotlar = {
+    '[data-slot="oneri"]': { innerHTML: 'BOS' },
+    '[data-slot="promo"]': { innerHTML: 'BOS' },
+    '[data-slot="bekleyen"]': { innerHTML: '' },
+    '[data-slot="ekip"]': { innerHTML: '' },
+    '[data-slot="duyuru"]': { innerHTML: '' },
+    '#hizli-ara': oge(),
+    '#hizli-ara-input': { value: '' }
+  };
+  const container = {
+    isConnected: true,
+    innerHTML: '',
+    appendChild() {},
+    prepend() {},
+    querySelector: (s) => slotlar[s] || null,
+    querySelectorAll: () => []
+  };
+  const baglam = {
+    window: {},
+    CURRENT_USER: { rol: 'eczaci' },
+    localStorage: { getItem: () => 'klasik', setItem() {} },
+    document: {
+      createElement: () => ({ className: '', innerHTML: '', querySelectorAll: () => [] })
+    },
+    Ikon: { svg: () => '' },
+    UI: { esc: String, bugun: () => '2026-12-16', tarih: (v) => String(v || ''), tl: (n) => `${n} TL` },
+    Api: {
+      get: (yol) => {
+        if (yol === '/api/satislar/panel-ozet') {
+          const gunluk = Array.from({ length: 14 }, (_, i) => ({ gun: `2026-12-${String(i + 1).padStart(2, '0')}`, toplam: i === 13 ? 333 : 10, adet: i === 13 ? 4 : 1 }));
+          return Promise.resolve({ gunluk, son_satislar: [], kategoriler: [] });
+        }
+        if (yol === '/api/ilaclar/ozet') return Promise.resolve({ kritik_stok: 2, skt_yaklasan: 1 });
+        if (yol === '/api/oneriler') return oneriS.soz;
+        if (yol === '/api/hedefler/aktif') return hedefS.soz;
+        return Promise.resolve([]);
+      }
+    }
+  };
+  runInNewContext(`${anasayfaKaynak}\nwindow.AnaSayfaView = AnaSayfaView;`, baglam);
+
+  await baglam.window.AnaSayfaView.render(container);
+  assert.match(container.innerHTML, /333 TL/);
+  assert.match(container.innerHTML, /Kritik Stok/);
+
+  container.isConnected = false;
+  oneriS.coz({ bitmek_uzere: [], skt_indirim: [], mesajlar: [], gun_sonu: { ciro: 1, dun_ciro: 1, satis_adedi: 1 }, olu_stok: { adet: 0, gun: 30 } });
+  hedefS.coz({ hedef: 1000, gerceklesen: 500, yuzde: 50 });
+  await new Promise(setImmediate);
+
+  assert.equal(slotlar['[data-slot="oneri"]'].innerHTML, 'BOS');
+  assert.equal(slotlar['[data-slot="promo"]'].innerHTML, 'BOS');
+});

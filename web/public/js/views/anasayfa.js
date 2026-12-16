@@ -296,30 +296,102 @@ const AnaSayfaView = (() => {
     </section>`;
   }
 
-  async function klasikRender(container) {
+  let renderSayaci = 0;
+
+  async function klasikRender(container, buRender) {
+    const aktifMi = () => buRender === renderSayaci && container.isConnected !== false;
     container.innerHTML = '<div class="empty-state">Yükleniyor...</div>';
     const buAy = UI.bugun().slice(0, 7);
     const yoneticiMi = CURRENT_USER.rol === 'admin' || CURRENT_USER.rol === 'eczaci';
 
-    const [ozet, uyarilar, gorevler, nobetler, siparisler, hedef, ekip, duyurular, oneri, receteOzet, stokOzet] = await Promise.all([
-      Api.get('/api/satislar/panel-ozet'),
-      Api.get('/api/ilaclar/ozet'),
-      Api.get('/api/gorevler?durum=bekliyor'),
-      Api.get('/api/nobetler?ay=' + buAy),
-      yoneticiMi ? Api.get('/api/siparisler?durum=beklemede') : Promise.resolve([]),
-      Api.get('/api/hedefler/aktif').catch(() => null),
-      Api.get('/api/vardiyalar/bugun').catch(() => []),
-      Api.get('/api/sistem/duyurular').catch(() => []),
-      Api.get('/api/oneriler').catch(() => null),
-      Api.get('/api/recete-kontrol/ozet').catch(() => null),
-      yoneticiMi ? Api.get('/api/stok-analizi/ozet').catch(() => null) : Promise.resolve(null)
-    ]);
+    // Ilk KPI ve grafikler yalnizca satis/ilac ozetlerini bekler; destek kartlari bagimsiz cizilir.
+    const ozetP = Api.get('/api/satislar/panel-ozet');
+    const uyarilarP = Api.get('/api/ilaclar/ozet');
+
+    let ilkCizildi = false;
+    const veri = {
+      gorevler: [],
+      gorevYuklendi: false,
+      nobetler: [],
+      nobetYuklendi: false,
+      siparisler: [],
+      siparisYuklendi: !yoneticiMi,
+      hedef: null,
+      hedefYuklendi: false,
+      ekip: [],
+      ekipYuklendi: false,
+      duyurular: [],
+      duyuruYuklendi: false,
+      oneri: null,
+      receteOzet: null,
+      stokOzet: null
+    };
+
+    let duyuruYenile = () => {};
+    let ekipYenile = () => {};
+    let bekleyenYenile = () => {};
+    let promoYenile = () => {};
+    let oneriYenile = () => {};
+
+    const destekIzle = (soz, uygula) => {
+      soz.then((yanit) => {
+        if (!aktifMi()) return;
+        uygula(yanit);
+      });
+    };
+
+    destekIzle(Api.get('/api/gorevler?durum=bekliyor').catch(() => []), (d) => {
+      veri.gorevler = Array.isArray(d) ? d : [];
+      veri.gorevYuklendi = true;
+      if (ilkCizildi) bekleyenYenile();
+    });
+    destekIzle(Api.get('/api/nobetler?ay=' + buAy).catch(() => []), (d) => {
+      veri.nobetler = Array.isArray(d) ? d : [];
+      veri.nobetYuklendi = true;
+      if (ilkCizildi) bekleyenYenile();
+    });
+    if (yoneticiMi) {
+      destekIzle(Api.get('/api/siparisler?durum=beklemede').catch(() => []), (d) => {
+        veri.siparisler = Array.isArray(d) ? d : [];
+        veri.siparisYuklendi = true;
+        if (ilkCizildi) bekleyenYenile();
+      });
+      destekIzle(Api.get('/api/stok-analizi/ozet').catch(() => null), (d) => {
+        veri.stokOzet = d;
+        if (ilkCizildi) bekleyenYenile();
+      });
+    }
+    destekIzle(Api.get('/api/hedefler/aktif').catch(() => null), (d) => {
+      veri.hedef = d;
+      veri.hedefYuklendi = true;
+      if (ilkCizildi) promoYenile();
+    });
+    destekIzle(Api.get('/api/vardiyalar/bugun').catch(() => []), (d) => {
+      veri.ekip = Array.isArray(d) ? d : [];
+      veri.ekipYuklendi = true;
+      if (ilkCizildi) ekipYenile();
+    });
+    destekIzle(Api.get('/api/sistem/duyurular').catch(() => []), (d) => {
+      veri.duyurular = Array.isArray(d) ? d : [];
+      veri.duyuruYuklendi = true;
+      if (ilkCizildi) duyuruYenile();
+    });
+    destekIzle(Api.get('/api/oneriler').catch(() => null), (d) => {
+      veri.oneri = d;
+      if (ilkCizildi) oneriYenile();
+    });
+    destekIzle(Api.get('/api/recete-kontrol/ozet').catch(() => null), (d) => {
+      veri.receteOzet = d;
+      if (ilkCizildi) bekleyenYenile();
+    });
+
+    const [ozet, uyarilar] = await Promise.all([ozetP, uyarilarP]);
+    if (!aktifMi()) return;
 
     const g = ozet.gunluk;
     const bugun = g[g.length - 1], dun = g[g.length - 2];
     const haftaToplam = g.slice(7).reduce((t, x) => t + x.toplam, 0);
     const gecenHaftaToplam = g.slice(0, 7).reduce((t, x) => t + x.toplam, 0);
-    const calisanlar = ekip.filter((v) => v.tip === 'calisma');
 
     const sonSatislar = ozet.son_satislar.length
       ? ozet.son_satislar
@@ -336,38 +408,55 @@ const AnaSayfaView = (() => {
           .join('')
       : '<li class="empty-state">Henüz satış yok</li>';
 
-    const ekipHtml = calisanlar.length
-      ? calisanlar
-          .map((v) => `<span class="avatar buyuk" style="background:${avatarTonu(v.ad_soyad)}" title="${UI.esc(v.ad_soyad)} · ${v.baslangic}–${UI.tarih(v.bitis)}">${UI.esc(basHarfler(v.ad_soyad))}</span>`)
-          .join('')
-      : '<span class="ekip-bos">Bugün için vardiya girilmemiş</span>';
+    const ekipHtml = () => {
+      if (!veri.ekipYuklendi) return '<span class="ekip-bos">Yükleniyor…</span>';
+      const calisanlar = veri.ekip.filter((v) => v.tip === 'calisma');
+      return calisanlar.length
+        ? calisanlar
+            .map((v) => `<span class="avatar buyuk" style="background:${avatarTonu(v.ad_soyad)}" title="${UI.esc(v.ad_soyad)} · ${v.baslangic}–${UI.tarih(v.bitis)}">${UI.esc(basHarfler(v.ad_soyad))}</span>`)
+            .join('')
+        : '<span class="ekip-bos">Bugün için vardiya girilmemiş</span>';
+    };
 
-    const hedefVar = hedef && hedef.hedef;
-    const promo = hedefVar
-      ? `<p class="promo-baslik">${hedef.yuzde >= 100 ? `Aylık hedef <span class="promo-halka">%${Math.round(hedef.yuzde)}</span> ile aşıldı` : `Aylık hedefte <span class="promo-halka">%${Math.round(hedef.yuzde)}</span> tamam`}</p>
-         <p class="promo-alt">${UI.tl(hedef.gerceklesen)} / ${UI.tl(hedef.hedef)}</p>
-         <div class="promo-cubuk"><div style="width:${Math.min(100, hedef.yuzde)}%"></div></div>`
-      : `<p class="promo-baslik">Bu hafta <span class="promo-halka">${g.slice(7).reduce((t, x) => t + x.adet, 0)}</span> satış</p>
-         <p class="promo-alt">Aylık hedef koyup ilerlemeyi buradan izleyebilirsiniz.</p>`;
+    const promoHtml = () => {
+      const hedef = veri.hedef;
+      const hedefVar = hedef && hedef.hedef;
+      return hedefVar
+        ? `<p class="promo-baslik">${hedef.yuzde >= 100 ? `Aylık hedef <span class="promo-halka">%${Math.round(hedef.yuzde)}</span> ile aşıldı` : `Aylık hedefte <span class="promo-halka">%${Math.round(hedef.yuzde)}</span> tamam`}</p>
+           <p class="promo-alt">${UI.tl(hedef.gerceklesen)} / ${UI.tl(hedef.hedef)}</p>
+           <div class="promo-cubuk"><div style="width:${Math.min(100, hedef.yuzde)}%"></div></div>`
+        : `<p class="promo-baslik">Bu hafta <span class="promo-halka">${g.slice(7).reduce((t, x) => t + x.adet, 0)}</span> satış</p>
+           <p class="promo-alt">${veri.hedefYuklendi ? 'Aylık hedef koyup ilerlemeyi buradan izleyebilirsiniz.' : 'Hedef bilgisi yükleniyor…'}</p>`;
+    };
 
-    const bekleyen = [
-      { ikon: 'gorevler', ad: 'Bekleyen görev', sayi: gorevler.length, link: '#gorevler', alt: gorevler[0] ? gorevler[0].baslik : 'Hepsi tamam' },
-      ...(receteOzet && receteOzet.toplam
-        ? [{ ikon: 'recete-kontrol', ad: 'Bakılacak reçete (bu ay)', sayi: receteOzet.bekleyen + receteOzet.bakilacak, link: '#recete-kontrol',
-            alt: `${receteOzet.toplam} reçete · ${receteOzet.hatali} hatalı · ${receteOzet.incele} incele · ${receteOzet.bekleyen} bekliyor` }]
-        : []),
-      ...(stokOzet && (stokOzet.bitecek || stokOzet.skt_riskli || stokOzet.satmayan)
-        ? [{ ikon: 'stok-analizi', ad: 'Bitecek / tükenen ürün', sayi: stokOzet.bitecek, link: '#stok-analizi',
-            alt: `${stokOzet.skt_riskli} SKT riskli · ${stokOzet.satmayan} satmayan (son 30 gün)` }]
-        : []),
-      { ikon: 'nobetler', ad: 'Bu ayki nöbet', sayi: nobetler.length, link: '#nobetler', alt: nobetler[0] ? 'İlki: ' + nobetler[0].tarih : 'Kayıt yok' },
-      ...(yoneticiMi
-        ? [{ ikon: 'siparisler', ad: 'Bekleyen sipariş', sayi: siparisler.length, link: '#siparisler', alt: siparisler[0] ? '#' + siparisler[0].id + ' ' + (siparisler[0].tedarikci_adi || '') : 'Sipariş yok' }]
-        : [])
-    ];
+    const bekleyenHtml = () => {
+      const { gorevler, receteOzet, stokOzet, nobetler, siparisler } = veri;
+      const bekleyen = [
+        { ikon: 'gorevler', ad: 'Bekleyen görev', sayi: gorevler.length, link: '#gorevler', alt: gorevler[0] ? gorevler[0].baslik : veri.gorevYuklendi ? 'Hepsi tamam' : 'Yükleniyor…' },
+        ...(receteOzet && receteOzet.toplam
+          ? [{ ikon: 'recete-kontrol', ad: 'Bakılacak reçete (bu ay)', sayi: receteOzet.bekleyen + receteOzet.bakilacak, link: '#recete-kontrol',
+              alt: `${receteOzet.toplam} reçete · ${receteOzet.hatali} hatalı · ${receteOzet.incele} incele · ${receteOzet.bekleyen} bekliyor` }]
+          : []),
+        ...(stokOzet && (stokOzet.bitecek || stokOzet.skt_riskli || stokOzet.satmayan)
+          ? [{ ikon: 'stok-analizi', ad: 'Bitecek / tükenen ürün', sayi: stokOzet.bitecek, link: '#stok-analizi',
+              alt: `${stokOzet.skt_riskli} SKT riskli · ${stokOzet.satmayan} satmayan (son 30 gün)` }]
+          : []),
+        { ikon: 'nobetler', ad: 'Bu ayki nöbet', sayi: nobetler.length, link: '#nobetler', alt: nobetler[0] ? 'İlki: ' + nobetler[0].tarih : veri.nobetYuklendi ? 'Kayıt yok' : 'Yükleniyor…' },
+        ...(yoneticiMi
+          ? [{ ikon: 'siparisler', ad: 'Bekleyen sipariş', sayi: siparisler.length, link: '#siparisler', alt: siparisler[0] ? '#' + siparisler[0].id + ' ' + (siparisler[0].tedarikci_adi || '') : veri.siparisYuklendi ? 'Sipariş yok' : 'Yükleniyor…' }]
+          : [])
+      ];
+      return bekleyen
+        .map((b) => `<li><a href="${b.link}">
+          <span class="bekleyen-ikon">${Ikon.svg(b.ikon)}</span>
+          <span class="islem-metin"><b>${b.ad}</b><small>${UI.esc(b.alt)}</small></span>
+          <span class="bekleyen-sayi ${b.sayi ? 'dolu' : ''}">${b.sayi}</span></a></li>`)
+        .join('');
+    };
 
-    const duyuruHtml =
-      duyurular.length || yoneticiMi
+    const duyuruHtml = () => {
+      const duyurular = veri.duyurular;
+      return duyurular.length || yoneticiMi
         ? `<section class="duyuru-pano" aria-label="Duyurular">
             <div class="duyuru-bas">${Ikon.svg('duyuru')}<b>Duyurular</b>${yoneticiMi ? '<button type="button" class="secondary" id="duyuru-ekle">+ Duyuru</button>' : ''}</div>
             ${
@@ -379,13 +468,14 @@ const AnaSayfaView = (() => {
                         ${yoneticiMi ? `<button type="button" class="secondary" data-duyuru-sil="${d.id}" aria-label="Duyuruyu sil">Sil</button>` : ''}</li>`
                     )
                     .join('')}</ul>`
-                : '<p class="form-ipucu" style="margin:0">Ekibe duyuru yok. "+ Duyuru" ile ekleyebilirsiniz.</p>'
+                : `<p class="form-ipucu" style="margin:0">${veri.duyuruYuklendi ? 'Ekibe duyuru yok. "+ Duyuru" ile ekleyebilirsiniz.' : 'Duyurular yükleniyor…'}</p>`
             }
           </section>`
         : '';
+    };
 
     container.innerHTML = `
-      ${duyuruHtml}
+      <div data-slot="duyuru">${duyuruHtml()}</div>
       <div class="panel-grid">
         <div class="kpi kpi-vurgu">
           <span class="kpi-etiket">Bugünkü Ciro</span>
@@ -426,7 +516,7 @@ const AnaSayfaView = (() => {
             ${Ikon.svg('ara')}<input id="hizli-ara-input" placeholder="Barkod okutun veya ilaç arayın" autocomplete="off" />
           </form>
           <div class="ekip-satir"><span class="mini-baslik">Bugün ekipte</span>
-            <div class="ekip">${ekipHtml}<a class="avatar buyuk ekle" href="#vardiya" title="Vardiya çizelgesi">${Ikon.svg('arti')}</a></div>
+            <div class="ekip" data-slot="ekip">${ekipHtml()}<a class="avatar buyuk ekle" href="#vardiya" title="Vardiya çizelgesi">${Ikon.svg('arti')}</a></div>
           </div>
           <div class="kisayollar">
             ${[['iadeler', 'İade', yoneticiMi], ['kasa-kapanisi', 'Kasa', true], ['hatirlatmalar', 'Hatırlatma', true], ['istekler', 'İstek', true]]
@@ -440,13 +530,8 @@ const AnaSayfaView = (() => {
 
         <section class="card p-bekleyen">
           <div class="kart-bas"><h3>Yapılacaklar</h3></div>
-          <ul class="bekleyen-liste">
-            ${bekleyen
-              .map((b) => `<li><a href="${b.link}">
-                <span class="bekleyen-ikon">${Ikon.svg(b.ikon)}</span>
-                <span class="islem-metin"><b>${b.ad}</b><small>${UI.esc(b.alt)}</small></span>
-                <span class="bekleyen-sayi ${b.sayi ? 'dolu' : ''}">${b.sayi}</span></a></li>`)
-              .join('')}
+          <ul class="bekleyen-liste" data-slot="bekleyen">
+            ${bekleyenHtml()}
           </ul>
         </section>
 
@@ -458,63 +543,89 @@ const AnaSayfaView = (() => {
         </section>
 
         <section class="p-promo">
-          ${promo}
+          <div data-slot="promo">${promoHtml()}</div>
           <a class="promo-link" href="#analiz">Satış analizine git ${Ikon.svg('ok')}</a>
           ${MASKOT}
         </section>
 
-        ${oneriKarti(oneri, yoneticiMi)}
+        <div data-slot="oneri" style="display:contents">${oneriKarti(veri.oneri, yoneticiMi)}</div>
       </div>
     `;
 
-    const duyuruEkle = container.querySelector('#duyuru-ekle');
-    if (duyuruEkle) {
-      duyuruEkle.addEventListener('click', () => {
-        const modal = UI.openModal(`
-          <h3>Yeni Duyuru</h3>
-          <form id="duyuru-form">
-            <div><label>Başlık</label><input name="baslik" required maxlength="120" /></div>
-            <div style="margin-top:10px"><label>Açıklama</label><textarea name="metin" rows="3" maxlength="1000"></textarea></div>
-            <div class="form-grid" style="margin-top:10px">
-              <div><label>Bitiş tarihi (opsiyonel)</label><input name="bitis" type="date" /></div>
-            </div>
-            <div><label><input type="checkbox" name="onemli" style="width:auto" /> Önemli (üstte ve vurgulu)</label></div>
-            ${CURRENT_USER.rol === 'admin' ? '<div><label><input type="checkbox" name="tum_subeler" style="width:auto" /> Tüm şubelere</label></div>' : ''}
-            <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Yayınla</button></div>
-          </form>`);
-        modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-        modal.querySelector('#duyuru-form').addEventListener('submit', async (e) => {
-          e.preventDefault();
-          const f = e.target;
+    const duyurulariBagla = () => {
+      const duyuruEkle = container.querySelector('#duyuru-ekle');
+      if (duyuruEkle) {
+        duyuruEkle.addEventListener('click', () => {
+          const modal = UI.openModal(`
+            <h3>Yeni Duyuru</h3>
+            <form id="duyuru-form">
+              <div><label>Başlık</label><input name="baslik" required maxlength="120" /></div>
+              <div style="margin-top:10px"><label>Açıklama</label><textarea name="metin" rows="3" maxlength="1000"></textarea></div>
+              <div class="form-grid" style="margin-top:10px">
+                <div><label>Bitiş tarihi (opsiyonel)</label><input name="bitis" type="date" /></div>
+              </div>
+              <div><label><input type="checkbox" name="onemli" style="width:auto" /> Önemli (üstte ve vurgulu)</label></div>
+              ${CURRENT_USER.rol === 'admin' ? '<div><label><input type="checkbox" name="tum_subeler" style="width:auto" /> Tüm şubelere</label></div>' : ''}
+              <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Yayınla</button></div>
+            </form>`);
+          modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+          modal.querySelector('#duyuru-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const f = e.target;
+            try {
+              await Api.post('/api/sistem/duyurular', {
+                baslik: f.baslik.value,
+                metin: f.metin.value,
+                bitis: f.bitis.value || null,
+                onemli: f.onemli.checked,
+                tum_subeler: f.tum_subeler ? f.tum_subeler.checked : false
+              });
+              UI.closeModal(modal);
+              UI.toast('Duyuru yayınlandı', 'success');
+              render(container);
+            } catch (err) {
+              UI.toast(err.message, 'error');
+            }
+          });
+        });
+      }
+      container.querySelectorAll('[data-duyuru-sil]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          if (!(await UI.confirmSil('Duyuru silinsin mi?'))) return;
           try {
-            await Api.post('/api/sistem/duyurular', {
-              baslik: f.baslik.value,
-              metin: f.metin.value,
-              bitis: f.bitis.value || null,
-              onemli: f.onemli.checked,
-              tum_subeler: f.tum_subeler ? f.tum_subeler.checked : false
-            });
-            UI.closeModal(modal);
-            UI.toast('Duyuru yayınlandı', 'success');
+            await Api.del('/api/sistem/duyurular/' + b.dataset.duyuruSil);
             render(container);
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
-      });
-    }
-    container.querySelectorAll('[data-duyuru-sil]').forEach((b) =>
-      b.addEventListener('click', async () => {
-        if (!(await UI.confirmSil('Duyuru silinsin mi?'))) return;
-        try {
-          await Api.del('/api/sistem/duyurular/' + b.dataset.duyuruSil);
-          render(container);
-        } catch (err) {
-          UI.toast(err.message, 'error');
-        }
-      })
-    );
+        })
+      );
+    };
 
+    duyuruYenile = () => {
+      const slot = container.querySelector('[data-slot="duyuru"]');
+      if (!slot) return;
+      slot.innerHTML = duyuruHtml();
+      duyurulariBagla();
+    };
+    ekipYenile = () => {
+      const slot = container.querySelector('[data-slot="ekip"]');
+      if (slot) slot.innerHTML = `${ekipHtml()}<a class="avatar buyuk ekle" href="#vardiya" title="Vardiya çizelgesi">${Ikon.svg('arti')}</a>`;
+    };
+    bekleyenYenile = () => {
+      const slot = container.querySelector('[data-slot="bekleyen"]');
+      if (slot) slot.innerHTML = bekleyenHtml();
+    };
+    promoYenile = () => {
+      const slot = container.querySelector('[data-slot="promo"]');
+      if (slot) slot.innerHTML = promoHtml();
+    };
+    oneriYenile = () => {
+      const slot = container.querySelector('[data-slot="oneri"]');
+      if (slot) slot.innerHTML = oneriKarti(veri.oneri, yoneticiMi);
+    };
+
+    duyurulariBagla();
     trendEtkilesimi(container, g);
     radarEtkilesimi(container, ozet.kategoriler);
     container.querySelector('#hizli-ara').addEventListener('submit', (e) => {
@@ -523,6 +634,7 @@ const AnaSayfaView = (() => {
       try { sessionStorage.setItem('eczanem-arama-seed', deger); } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
       location.hash = '#ilaclar';
     });
+    ilkCizildi = true;
   }
 
   // Gorunum: yeni Gosterge (varsayilan) ya da Klasik; secim bu tarayicida hatirlanir
@@ -552,7 +664,7 @@ const AnaSayfaView = (() => {
     container.appendChild(cubuk);
   }
   // Yonetici: ilk kurulum kontrol listesi (gizlenebilir) ve kritik yedek uyarisi (gizlenemez)
-  async function kurulumKarti(container) {
+  async function kurulumKarti(container, buRender) {
     if (CURRENT_USER.rol !== 'admin') return;
     let k;
     let y;
@@ -561,7 +673,7 @@ const AnaSayfaView = (() => {
     } catch {
       return;
     }
-    if (!container.isConnected) return;
+    if (buRender !== renderSayaci || !container.isConnected) return;
     let gizli = false;
     try {
       gizli = localStorage.getItem('eczam:kurulum-gizle') === String(k.tamamlanan);
@@ -624,11 +736,17 @@ const AnaSayfaView = (() => {
   }
 
   async function render(container) {
+    const buRender = ++renderSayaci;
     const g = gorunum();
     if (g === 'gosterge' && window.EczamGosterge) await window.EczamGosterge.render(container);
-    else await klasikRender(container);
+    else await klasikRender(container, buRender);
+    if (buRender !== renderSayaci || container.isConnected === false) return;
     gorunumCubugu(container, window.EczamGosterge ? g : 'klasik');
-    kurulumKarti(container);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => kurulumKarti(container, buRender));
+    } else {
+      kurulumKarti(container, buRender);
+    }
   }
 
   return { render, basHarfler };
