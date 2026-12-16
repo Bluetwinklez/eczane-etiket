@@ -988,3 +988,28 @@ Ana sayfa dönüşündeki birikim giderildi. Heap ve ilk dönüşe göre düğü
 - Ölçüt: 200 geçişte CDP düğümü 2.738 → 34.099, heap 2,8 → 6,3 MiB → aynı başlangıç ekranına dönüşte düğüm artışı ≤%10, heap artışı ≤10 MiB. Her 10 geçişte GC ve dinleyici sayacı.
 - Kabul testleri: web/e2e/bellek.spec.js sayfa ve dinleyici büyümesi; web/e2e/sayfa-saklama.spec.js taslağa dönüş, modal ve klavye yolu.
 - Riskler: Taslak silinmesi, Escape ve slash işlevlerinin bozulması ve çalışan isteğin yanlışlıkla iptali.
+
+### Sürüm hız kapısı düzeltmesi (açılış süresi ve panel özeti)
+- Durum: Uygulandı.
+- Darboğazlar ve değişiklikler:
+  1. `web/server/db.js` ve `web/server/ornekVeri.js`: Tüm ilk kurulum/göç adımları tek `BEGIN IMMEDIATE ... COMMIT` işleminde toplandı; `sutunEkleGerekirse` tablo kolonlarını önbelleğe aldı; `PRAGMA user_version` (`SEMA_SURUMU = 3`; main ile birleşince kampanya/gider tabloları ile alış raporu tabloları/tetikleyicileri de `semaKur()` içinde kaldı, eski sürüm 1 veritabanları yeniden göçer) eşleştiğinde yüzlerce `CREATE ... IF NOT EXISTS`, `PRAGMA table_info`, `demoMetinleriniDuzelt` (180 `UPDATE`, büyük veritabanında ~1.086 ms) ve başlangıç verisi döngüleri atlanır. Eksik `ilac_arama_fts`, `satisOzeti.kur` ve doluysa `aktarimIzleriniTemizle` her açılışta denetlenir. `demoMetinleriniDuzelt` tek geçişli `CASE ... WHERE IN` sorgusuna indirildi.
+  2. `web/server/faturaOku.js`, `web/server/bildirim.js`, `web/server/gunSonuOzeti.js`: Açılış yolunda gereksiz yüklenen `@anthropic-ai/sdk`, `openai`, `./asistan` (~1.084 ms) ve `nodemailer` (~183 ms) ilk kullanıma ertelendi (`AnthropicHata`/`OpenAIHata` tembel erişiciyle korunur).
+  3. `web/server/app.js` ve `web/server/index.js`: Ana kasa/panel/fatura rotaları açılışta hazır tutulup ikincil rotalar ilk istekte yüklendi; periyodik arka plan zamanlayıcıları (`yedek`, `gunSonuOzeti`, `faturaKlasoru`, `aylikRapor`, `islemKaydi`, `kamu/its`, `kamu/medula`, `fiyatListesi`) HTTP dinleme başladıktan sonraya alındı.
+  4. `web/server/partiler.js`: `partileriEsitle()` eksik partileri tek toplu `INSERT ... SELECT` ile yazar; genel parti ve stok toplamları eşitse ikinci `GROUP BY` fazlalık taraması atlanır.
+  5. `web/server/routes/satislar.js`: `/api/satislar/panel-ozet` gölge yolda 14 günlük ve 12 aylık `satis_ozet_gun` okumasını tek sorguda birleştirir; `ECZAM_SATIS_OZETI !== '0'` ve açık işlem dışındayken `total_changes()` + `PRAGMA data_version` + şube/gün/saat farkı anahtarlı 60 sn önbellek kullanır (herhangi bir bağlantının yazısında anında düşer).
+- Ölçümler (`ECZAM_HIZ_MUTLAK=1`, n=20, ortanca / p95 ms; önceki yerel açılış tekil profil, önceki sürüm kapısı Windows çalıştırıcısı):
+
+| Ölçüm | Önce (Windows sürüm kapısı / yerel) | Sonra (yerel, sakin koşu) | Hedef (p95) |
+| --- | ---: | ---: | ---: |
+| Boş DB açılış | 2.037,0 / 3.335,0 (yerel ~2.619–2.953) | 1.099,3 / 1.261,4 | ≤ 1.500 ms |
+| Büyük DB açılış | 3.529,0 / 5.547,0 (yerel ~3.429–3.560) | 774,3 / 840,3 | ≤ 2.500 ms |
+| Büyük DB statik | — (yerel ~33–46) | 23,3 / 27,8 | ≤ 75 ms |
+| Büyük DB parti | — (yerel ~51–63) | 79,5 / 99,5 | ≤ 100 ms |
+| `db.js` tekil (büyük DB) | 1.177–1.398 | 17,4–22,2 | — |
+| `/api/satislar/panel-ozet` HTTP | yerel 12,1 / 21,0 | 5,0 / 6,9 | ≤ 180 ms |
+| `/api/satislar/panel-ozet` yoklama | 115,5 p95 (yerel 10,0 / 17,3) | 3,4 / 4,4 | ≤ 100 ms |
+
+- Eklenen regresyon testleri: `web/tests/acilis-ve-panel-hiz.test.js` (`PRAGMA user_version` hızlı yolu ve eski sürüm göçü, açılışta ağır SDK yüklenmemesi, toplu `partileriEsitle`, `panel-ozet` önbellek ve satış sonrası anında tazeleme).
+
+- main ile birleştirme sonrası ölçüm (`ECZAM_HIZ_MUTLAK=1`, n=20, ortanca / p95 ms, yerel): main tek başına boş DB 2.348,6 / 2.586,0, büyük DB 2.814,2 / 3.043,9, parti 60,2 / 122,5; birleşmiş dal boş DB 938,0 / 1.045,6, büyük DB 660,4 / 829,1, statik 19,7 / 25,0, parti 48,9 / 54,3. Yoğun makinede (çok sayıda eşzamanlı süreç) aynı dal boş DB p95 2.422 ms'ye çıkabiliyor; boş DB'de kalan süre ilk kurulumdaki 3 scrypt (~190 ms) ve ~140 ALTER'den oluşur.
+- Fatura paketi 14 birleşmesi sonrası (sakin koşu): boş DB 958,5 / 1.074,1, büyük DB 666,5 / 746,6, statik 20,8 / 25,7, parti 58,8 / 73,2 ms. `tests/sema-surumu-gocu.test.js`, sürüm 2 ve sürüm kaydı olmayan veritabanında alış raporu tablo ve tetikleyicilerinin açılışta kurulduğunu doğrular.

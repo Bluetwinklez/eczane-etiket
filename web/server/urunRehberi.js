@@ -2,9 +2,6 @@
 // etkilesimler, eczaci danismanlik onerileri ve birlikte onerilebilecek urunler.
 // Bir kez yapay zekayla (panelde bagli saglayici) olusturulur, veritabaninda saklanir ve
 // eczaci tarafindan duzeltilebilir. Resmi kaynak her zaman KUB / Kullanma Talimatidir.
-const { db, ayarOku, ayarYaz } = require('./db');
-const { anahtarBilgisi } = require('./asistanAnahtar');
-const { varsayilanIstemci, MODEL } = require('./asistan');
 
 const metin = (aciklama) => ({ anyOf: [{ type: 'string' }, { type: 'null' }], description: aciklama });
 const liste = (aciklama) => ({ type: 'array', items: { type: 'string' }, description: aciklama });
@@ -100,14 +97,17 @@ function urunTanimi(ilac) {
 
 const hata = (m) => Object.assign(new Error(m), { kullanici: true });
 
-async function yapayZekaIleOlustur(ilac, client = varsayilanIstemci()) {
+async function yapayZekaIleOlustur(ilac, client) {
+  const { anahtarBilgisi } = require('./asistanAnahtar');
+  const { varsayilanIstemci, MODEL } = require('./asistan');
+  const istemci = client || varsayilanIstemci();
   const { saglayici, model } = anahtarBilgisi();
   const istem = `${urunTanimi(ilac)}\n\nBu ürün için eczane ürün rehberini hazırla.`;
   let ham;
   let kullanilan;
   if (saglayici === 'openai') {
     kullanilan = model || process.env.ECZAM_OPENAI_MODEL || 'gpt-5.5';
-    const y = await client.chat.completions.create({
+    const y = await istemci.chat.completions.create({
       model: kullanilan,
       max_completion_tokens: 8000,
       response_format: { type: 'json_schema', json_schema: { name: 'urun_rehberi', schema: SEMA, strict: true } },
@@ -121,7 +121,7 @@ async function yapayZekaIleOlustur(ilac, client = varsayilanIstemci()) {
     ham = m.content;
   } else {
     kullanilan = MODEL();
-    const y = await client.beta.messages.create({
+    const y = await istemci.beta.messages.create({
       model: kullanilan,
       max_tokens: 8000,
       betas: ['server-side-fallback-2026-07-01'],
@@ -147,6 +147,7 @@ async function yapayZekaIleOlustur(ilac, client = varsayilanIstemci()) {
 
 // Birlikte onerilebilecek urun turlerini katalogdaki (subede stoklu) urunlerle eslestir
 function katalogEslestir(rehber, ilacId, subeId) {
+  const { db } = require('./db');
   const sorgu = db.prepare(
     `SELECT i.id, i.ad, i.satis_fiyati, i.raf_konumu, i.gorsel_surum, COALESCE(s.stok, 0) AS stok
      FROM ilaclar i LEFT JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = ?
@@ -245,7 +246,8 @@ const ORNEKLER = {
   }
 };
 
-function ornekleriYukle() {
+function ornekleriYukle(baglam) {
+  const { db, ayarOku, ayarYaz } = baglam || require('./db');
   if (ayarOku('urun_rehberi_ornek_v1')) return;
   const ekle = db.prepare(`INSERT OR IGNORE INTO urun_rehberi (ilac_id, veri, kaynak, olusturan) SELECT id, ?, 'ornek', 'Eczam örnek içerik' FROM ilaclar WHERE ad = ?`);
   for (const [ad, veri] of Object.entries(ORNEKLER)) ekle.run(JSON.stringify(normalize(veri)), ad);

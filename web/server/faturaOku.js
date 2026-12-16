@@ -2,10 +2,8 @@
 // (2) fotograf sayfalari -> yapay zeka (baglanti panelden secilen Anthropic ya da OpenAI) ile
 // baslik + tum kalemler (yapilandirilmis cikti / JSON semasi). Okunan veri tabloya yazilir,
 // kullanici web panelinde kontrol edip duzeltebilir.
-const Anthropic = require('@anthropic-ai/sdk');
-const OpenAI = require('openai');
+// Agir AI SDK'lari yalnizca fatura okuma gercekten cagrildiginda yuklenir (acilis hizi).
 const { anahtarBilgisi } = require('./asistanAnahtar');
-const { varsayilanIstemci, MODEL } = require('./asistan');
 const { gecerliGun, yerelGun } = require('./zaman');
 const { gtinGecerli } = require('../public/js/barkod');
 
@@ -117,12 +115,13 @@ const TALIMAT = `Sen bir Türk eczanesinin alış faturası okuyucususun. Görse
 - İade faturası ise belge_tipi "iade", fiyat farkı faturası ise "fiyat_farki", normal alış faturası ise "alis" olsun.
 - Tarih YYYY-MM-DD biçiminde olsun.`;
 
-async function yapayZekaIleOku({ gorseller, qr = null, client = varsayilanIstemci() }) {
+async function yapayZekaIleOku({ gorseller, qr = null, client }) {
   const { saglayici, model } = anahtarBilgisi();
+  const istemci = client === undefined ? require('./asistan').varsayilanIstemci() : client;
   const ek = qr ? `\nFaturanın QR kodundan okunan kesin veri (bununla tutarlı ol): ${JSON.stringify(qr)}` : '';
   let ham;
   if (saglayici === 'openai') {
-    const yanit = await client.chat.completions.create({
+    const yanit = await istemci.chat.completions.create({
       model: model || process.env.ECZAM_OPENAI_MODEL || 'gpt-5.5',
       max_completion_tokens: 16000,
       response_format: { type: 'json_schema', json_schema: { name: 'fatura', schema: SEMA, strict: true } },
@@ -142,8 +141,8 @@ async function yapayZekaIleOku({ gorseller, qr = null, client = varsayilanIstemc
     if (yanit.choices[0].finish_reason === 'length') throw Object.assign(new Error('Fatura çok uzun; sayfaları ayrı ayrı yükleyin.'), { kullanici: true });
     ham = mesaj.content;
   } else {
-    const yanit = await client.beta.messages.create({
-      model: MODEL(),
+    const yanit = await istemci.beta.messages.create({
+      model: require('./asistan').MODEL(),
       max_tokens: 16000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
@@ -367,6 +366,9 @@ function kalemGuveni(k) {
   return { guven, uyari_bayraklari: bayraklar };
 }
 
-const AnthropicHata = Anthropic.APIError;
-const OpenAIHata = OpenAI.APIError;
-module.exports = { qrCoz, sayiCoz, normalize, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni, SEMA, AnthropicHata, OpenAIHata };
+const faturaOkuExports = { qrCoz, sayiCoz, normalize, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni, SEMA };
+Object.defineProperties(faturaOkuExports, {
+  AnthropicHata: { enumerable: true, get: () => require('@anthropic-ai/sdk').APIError },
+  OpenAIHata: { enumerable: true, get: () => require('openai').APIError }
+});
+module.exports = faturaOkuExports;

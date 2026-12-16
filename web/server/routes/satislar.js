@@ -1,7 +1,7 @@
 const express = require('express');
 const { grupBakiyesi } = require('../musteriGrubu');
 const { createHash } = require('node:crypto');
-const { db } = require('../db');
+const { db, baseDb, dbContext } = require('../db');
 const { requireRole } = require('../auth');
 const { sgkGruplari } = require('../sgkGruplari');
 
@@ -27,6 +27,23 @@ const satisOzeti = require('../satisOzeti');
 const ODEME_TIPLERI = ['nakit', 'kredi_karti', 'sgk', 'veresiye', 'karma'];
 
 const router = express.Router();
+
+// Panel ozeti onbellegi: yalnizca golge ozet acikken ve acik islem disinda kullanilir.
+// Her yazida (bu baglanti veya baska baglanti) total_changes / PRAGMA data_version degisir ve aninda dusurulur.
+const panelOnbellekler = new WeakMap();
+const PANEL_ONBELLEK_TTL_MS = 60_000;
+
+function panelOnbellekAlani(baglanti) {
+  if (baglanti.isTransaction) return null;
+  const degisim = baglanti.prepare('SELECT total_changes() AS n').get().n;
+  const disDegisim = baglanti.prepare('PRAGMA data_version').get().data_version;
+  let alan = panelOnbellekler.get(baglanti);
+  if (!alan || alan.degisim !== degisim || alan.disDegisim !== disDegisim) {
+    alan = { degisim, disDegisim, sonuclar: new Map() };
+    panelOnbellekler.set(baglanti, alan);
+  }
+  return alan;
+}
 
 function resolveSubeId(req, queryValue) {
   if (req.user.rol === 'admin' && queryValue) {
@@ -542,25 +559,63 @@ router.get('/panel-ozet', (req, res) => {
     d.setUTCDate(d.getUTCDate() - n);
     return d.toISOString().slice(0, 10);
   };
+  const bugun = gunOnce(0);
+  const baglanti = dbContext.getStore() || baseDb;
+  const onbellekKullan = satisOzeti.bayrakAcik();
+  const alan = onbellekKullan ? panelOnbellekAlani(baglanti) : null;
+  const onbellekAnahtar = alan ? `${subeId}|${bugun}|${fark}` : null;
+  if (alan) {
+    const t = performance.now();
+    for (const [k, v] of alan.sonuclar) {
+      if (v.bitis <= t) alan.sonuclar.delete(k);
+    }
+    const kayit = alan.sonuclar.get(onbellekAnahtar);
+    if (kayit) return res.json(kayit.sonuc);
+  }
 
   // Gölge özet (server/satisOzeti.js) okunabilirse gün/ay/kategori/ürün toplamları oradan gelir.
   // Bayrak kapalıysa ya da özet hazır değilse aynı sonuçlar ham defterden hesaplanır.
   const golge = satisOzeti.okunabilir(db, subeId);
+  const ayBasi = (i) => new Date(Date.UTC(simdi.getUTCFullYear(), simdi.getUTCMonth() - i, 1)).toISOString().slice(0, 10);
 
-  const gunlukSatirlar = golge
-    ? db
+  let gunHaritasi;
+  let golgeAylar = null;
+  if (golge) {
+    // 14 gunluk ve 12 aylik veriyi tek satis_ozet_gun okumasinda topla (en cok ~366 satir).
+    const gun13 = gunOnce(13);
+    const ilkAy = ayBasi(11);
+    const sonAySinir = ayBasi(-1);
+    const baslangicGun = ilkAy < gun13 ? ilkAy : gun13;
+    const tumGunler = db
       .prepare(
         `SELECT gun, toplam_tutar AS toplam, satis_adedi AS adet
-         FROM satis_ozet_gun WHERE sube_id = ? AND gun >= ? AND satis_adedi <> 0`
+         FROM satis_ozet_gun WHERE sube_id = ? AND gun >= ? AND gun < ? AND satis_adedi <> 0`
       )
-      .all(subeId, gunOnce(13))
-    : db
+      .all(subeId, baslangicGun, sonAySinir);
+    gunHaritasi = {};
+    golgeAylar = {};
+    for (const r of tumGunler) {
+      if (r.gun >= gun13) gunHaritasi[r.gun] = r;
+      if (r.gun >= ilkAy) {
+        const ay = r.gun.slice(0, 7);
+        const mevcut = golgeAylar[ay];
+        if (mevcut) {
+          mevcut.toplam += r.toplam;
+          mevcut.adet += r.adet;
+        } else {
+          golgeAylar[ay] = { toplam: r.toplam, adet: r.adet };
+        }
+      }
+    }
+  } else {
+    const gunlukSatirlar = db
       .prepare(
         `SELECT date(tarih, ?) AS gun, SUM(toplam_tutar) AS toplam, COUNT(*) AS adet
          FROM satislar WHERE sube_id = ? AND tarih >= ? GROUP BY gun`
       )
       .all(fark, subeId, yerelGunUtcBaslangic(gunOnce(13)));
-  const gunHaritasi = Object.fromEntries(gunlukSatirlar.map((r) => [r.gun, r]));
+    gunHaritasi = Object.fromEntries(gunlukSatirlar.map((r) => [r.gun, r]));
+  }
   const gunluk = [];
   for (let i = 13; i >= 0; i--) {
     const gun = gunOnce(i);
@@ -636,23 +691,11 @@ router.get('/panel-ozet', (req, res) => {
     saatlik.push({ saat, toplam: r ? Math.round(r.toplam * 100) / 100 : 0, adet: r ? r.adet : 0 });
   }
 
-  const ayBasi = (i) => new Date(Date.UTC(simdi.getUTCFullYear(), simdi.getUTCMonth() - i, 1)).toISOString().slice(0, 10);
   const aySorgu = golge
     ? null
     : db.prepare(
       'SELECT COALESCE(SUM(toplam_tutar), 0) AS toplam, COUNT(*) AS adet FROM satislar WHERE sube_id = ? AND tarih >= ? AND tarih < ?'
     );
-  const golgeAylar = golge
-    ? Object.fromEntries(
-      db
-        .prepare(
-          `SELECT substr(gun, 1, 7) AS ay, SUM(toplam_tutar) AS toplam, SUM(satis_adedi) AS adet
-           FROM satis_ozet_gun WHERE sube_id = ? AND gun >= ? AND gun < ? AND satis_adedi <> 0 GROUP BY 1`
-        )
-        .all(subeId, ayBasi(11), ayBasi(-1))
-        .map((r) => [r.ay, r])
-    )
-    : null;
   const aylik = [];
   for (let i = 11; i >= 0; i--) {
     const basGun = ayBasi(i);
@@ -697,7 +740,12 @@ router.get('/panel-ozet', (req, res) => {
         .get(subeId, yildizBas) || null;
   }
 
-  res.json({ gunluk, kategoriler, son_satislar: sonSatislar, saatlik, aylik, yildiz });
+  const sonuc = { gunluk, kategoriler, son_satislar: sonSatislar, saatlik, aylik, yildiz };
+  if (alan && golge) {
+    if (alan.sonuclar.size >= 8) alan.sonuclar.delete(alan.sonuclar.keys().next().value);
+    alan.sonuclar.set(onbellekAnahtar, { sonuc, bitis: performance.now() + PANEL_ONBELLEK_TTL_MS });
+  }
+  res.json(sonuc);
 });
 
 // Kutuya yapistirilacak kullanim etiketleri icin satis bilgisi (eczane, hasta, kalem kullanimlari)

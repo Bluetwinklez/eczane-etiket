@@ -73,9 +73,13 @@ const DEMO_METINLER = [
   ['Fatma Sahin', 'Fatma Şahin']
 ];
 function demoMetinleriniDuzelt() {
+  const degerler = DEMO_METINLER.flatMap(([eski, yeni]) => [eski, yeni]);
+  const eskiler = DEMO_METINLER.map(([eski]) => eski);
+  const whenSql = DEMO_METINLER.map(() => 'WHEN ? THEN ?').join(' ');
+  const inSql = DEMO_METINLER.map(() => '?').join(', ');
   for (const [tablo, alan] of DEMO_METIN_DUZELTMELERI) {
-    const guncelle = db.prepare(`UPDATE ${tablo} SET ${alan} = ? WHERE ${alan} = ?`);
-    for (const [eski, yeni] of DEMO_METINLER) guncelle.run(yeni, eski);
+    db.prepare(`UPDATE ${tablo} SET ${alan} = CASE ${alan} ${whenSql} ELSE ${alan} END WHERE ${alan} IN (${inSql})`)
+      .run(...degerler, ...eskiler);
   }
 }
 
@@ -93,12 +97,12 @@ const ORNEK_GUVENLIK = {
   'Talcid 500mg 20 Tablet': [null, 12, 0, 'B1']
 };
 function ornekGuvenlikBilgileriniDoldur() {
+  if (ayarOku('ornek_guvenlik_dolduruldu')) return;
   const guncelle = db.prepare(
     `UPDATE ilaclar SET gebelik_uyari = COALESCE(gebelik_uyari, ?), min_yas = COALESCE(min_yas, ?),
        yasli_uyari = CASE WHEN yasli_uyari = 0 THEN ? ELSE yasli_uyari END, raf_konumu = COALESCE(raf_konumu, ?)
      WHERE ad = ?`
   );
-  if (ayarOku('ornek_guvenlik_dolduruldu')) return;
   // Kasada hizli tus olarak en cok satilan demo urunleri
   const hizliTus = db.prepare('UPDATE ilaclar SET hizli_tus = 1 WHERE ad = ?');
   for (const ad of ['Parol 500mg 20 Tablet', 'Aspirin 100mg 30 Tablet', 'Nurofen 400mg 24 Tablet', "Cerrahi Maske 50'li", 'Talcid 500mg 20 Tablet', 'Supradyn Energy 30 Tablet']) {
@@ -217,14 +221,22 @@ function seedIfEmpty() {
   }
 }
 
-function ornekVeriyiYukle(baglam) {
+function baglamiAyarla(baglam) {
   ({ db, ayarOku, ayarYaz, hashPassword } = baglam);
+}
+
+function ornekVeriyiYukle(baglam) {
+  baglamiAyarla(baglam);
+  const yeniKurulum = db.prepare('SELECT COUNT(*) AS c FROM subeler').get().c === 0;
   seedIfEmpty();
   ornekEtkenMaddeleriDoldur();
   ornekKutuGunleriniDoldur();
   ornekReceteTurleriniDoldur();
-  demoMetinleriniDuzelt();
+  if (!ayarOku('demo_metin_duzeltildi')) {
+    if (!yeniKurulum) demoMetinleriniDuzelt();
+    ayarYaz('demo_metin_duzeltildi', '1');
+  }
   ornekGuvenlikBilgileriniDoldur();
 }
 
-module.exports = { ornekVeriyiYukle, demoMetinleriniDuzelt };
+module.exports = { baglamiAyarla, ornekVeriyiYukle, demoMetinleriniDuzelt };
