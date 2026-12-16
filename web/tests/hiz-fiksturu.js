@@ -290,7 +290,7 @@ function testCocuguBaslat(mod, dbYolu, ...argumanlar) {
     [mod, ...argumanlar],
     {
       cwd: dizin,
-      execArgv: ['--no-warnings=ExperimentalWarning'],
+      execArgv: ['--no-warnings=ExperimentalWarning', '--expose-gc'],
       env: {
         ...env,
         PORT: '0',
@@ -373,6 +373,11 @@ async function ayriSunucuBaslat({ dbYolu }) {
     await mesajBekle('kota-sifirlandi', { tip: 'kota-sifirla' }, 5000);
   }
 
+  async function bellekOlc() {
+    const { rss, heapUsed, heapTotal, external, arrayBuffers } = await mesajBekle('bellek', { tip: 'bellek' }, 10000);
+    return { rss, heapUsed, heapTotal, external, arrayBuffers };
+  }
+
   async function sorguPlaniniAl(yol) {
     const { plan, hata } = await mesajBekle('sorgu-plani', { tip: 'sorgu-plani', yol }, 20000);
     return { plan, hata };
@@ -400,6 +405,7 @@ async function ayriSunucuBaslat({ dbYolu }) {
     pid: hazir.pid,
     surum: hazir.surum,
     kotaSifirla,
+    bellekOlc,
     sorguPlaniniAl,
     kapat
   };
@@ -614,6 +620,11 @@ async function cocukSunucuCalistir() {
     if (msg.tip === 'kota-sifirla') {
       app.locals.apiSinirlayici?.sifirla?.();
       process.send({ tip: 'kota-sifirlandi' });
+    } else if (msg.tip === 'bellek') {
+      // Ölçümden önce çöp toplanır: V8'in boş bellekten fazla ayırdığı eski nesil, gerçek tutulan belleği gizlemesin.
+      global.gc?.();
+      const m = process.memoryUsage();
+      process.send({ tip: 'bellek', rss: m.rss, heapUsed: m.heapUsed, heapTotal: m.heapTotal, external: m.external, arrayBuffers: m.arrayBuffers });
     } else if (msg.tip === 'kapat') {
       temizKapat();
     } else if (msg.tip === 'sorgu-plani') {

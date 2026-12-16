@@ -381,3 +381,44 @@ test('fatura bildirimleri: eksik teslimat, fiyat artışı ve depo ekstresi uyu�
   assert.equal(olay(`ekstre:${id}`).durum, 'cozuldu');
   assert.equal(olay(`fiyat_artisi:${yeni}`).durum, 'acik');
 });
+
+test('fatura bildirimleri göçü: sürüm 3 ve sürüm kaydı olmayan veritabanında açılışta tablolar ve sütun oluşur', () => {
+  const pathMod = require('node:path');
+  const { execFileSync } = require('node:child_process');
+  const { DatabaseSync } = require('node:sqlite');
+  const { bosDiskDbOlustur } = require('./hiz-fiksturu');
+  const { SEMA_SURUMU } = require('../server/db');
+  assert.ok(SEMA_SURUMU >= 4);
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-f27-');
+  const ac = () => JSON.parse(execFileSync(process.execPath, ['--no-warnings=ExperimentalWarning', '-e',
+    `const { baseDb } = require('./server/db');
+     const tablo = (ad) => Boolean(baseDb.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(ad));
+     console.log(JSON.stringify({
+       v: baseDb.prepare('PRAGMA user_version').get().user_version,
+       bildirim: tablo('fatura_bildirimleri'), okunma: tablo('fatura_bildirim_okunmalari'),
+       dizin: Boolean(baseDb.prepare("SELECT 1 FROM sqlite_master WHERE name = 'idx_fatura_bildirimleri_liste'").get()),
+       sutun: baseDb.prepare('PRAGMA table_info(kullanicilar)').all().some((k) => k.name === 'fatura_bildirim_tercihleri')
+     }));
+     baseDb.close();`
+  ], { cwd: pathMod.join(__dirname, '..'), env: { ...process.env, ECZANEM_DB_PATH: dbYolu, ECZAM_VT_BAKIMI: '0' }, encoding: 'utf8' }).trim().split('\n').pop());
+  const eskiye = (surum) => {
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      vt.exec(`DROP TABLE fatura_bildirim_okunmalari; DROP TABLE fatura_bildirimleri;
+        ALTER TABLE kullanicilar DROP COLUMN fatura_bildirim_tercihleri; PRAGMA user_version = ${surum};`);
+      assert.equal(vt.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'fatura_bildirim%'").get().n, 0);
+    } finally {
+      vt.close();
+    }
+  };
+  try {
+    const ilk = ac();
+    assert.deepEqual(ilk, { v: SEMA_SURUMU, bildirim: true, okunma: true, dizin: true, sutun: true });
+    for (const surum of [3, 0]) {
+      eskiye(surum);
+      assert.deepEqual(ac(), { v: SEMA_SURUMU, bildirim: true, okunma: true, dizin: true, sutun: true }, `surum ${surum}`);
+    }
+  } finally {
+    temizle();
+  }
+});

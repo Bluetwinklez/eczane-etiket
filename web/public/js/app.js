@@ -525,6 +525,17 @@ function sayfaPenceresiniBagla(sayfa, modal, menuYeri) {
   menuYeri.appendChild(secim);
 }
 
+const SEKME_OLAYI = 'eczam:sekme';
+let sekmeKanaliNesnesi;
+function sekmeKanali() {
+  if (sekmeKanaliNesnesi !== undefined) return sekmeKanaliNesnesi;
+  sekmeKanaliNesnesi = typeof BroadcastChannel === 'function' ? new BroadcastChannel('eczam-sekmeler') : null;
+  sekmeKanaliNesnesi?.addEventListener('message', (e) => {
+    if (e.data && typeof e.data === 'object') document.dispatchEvent(new CustomEvent(SEKME_OLAYI, { detail: e.data }));
+  });
+  return sekmeKanaliNesnesi;
+}
+
 const SayfaIsleri = {
   istek(content, is) {
     const onceki = istekSayfasi;
@@ -566,6 +577,33 @@ const SayfaIsleri = {
       document.removeEventListener(tur, dinleyici);
       sayfa.belgeDinleyicileri = sayfa.belgeDinleyicileri.filter((d) => d !== kayit);
     };
+  },
+  // Aynı tarayıcıdaki diğer sekmelere kısa bildirim (ör. ürün kaydedildi); kendi sekmesine gelmez.
+  yayinla(ileti) {
+    try {
+      sekmeKanali()?.postMessage(ileti);
+    } catch { /* Kanal kapalıysa diğer sekmeler kendi yenilemesiyle güncellenir. */ }
+  },
+  // Diğer sekmeden gelen bildirim, sayfa ekrandayken dinlenir (belge dinleyicisiyle aynı yaşam döngüsü).
+  sekmeDinle(content, dinleyici) {
+    sekmeKanali();
+    return SayfaIsleri.belgeDinleyicisi(content, SEKME_OLAYI, (e) => dinleyici(e.detail));
+  },
+  // Yoklama aralığı: sekme arkadayken seyrek sorulur (istek bütçesi), öne gelince beklemeden sorulur.
+  yoklamaBekle(gorunurMs, gizliMs = gorunurMs * 5) {
+    return new Promise((coz) => {
+      let zaman = null;
+      const degisti = () => {
+        if (document.visibilityState === 'visible') bitir();
+      };
+      const bitir = () => {
+        clearTimeout(zaman);
+        document.removeEventListener('visibilitychange', degisti);
+        coz();
+      };
+      zaman = setTimeout(bitir, document.visibilityState === 'hidden' ? gizliMs : gorunurMs);
+      document.addEventListener('visibilitychange', degisti);
+    });
   },
   pencereBagla(content, modal, menuYeri) {
     const sayfa = SAYFA_KAYITLARI.get(content);
@@ -740,6 +778,24 @@ async function rotayiRenderEt() {
   }
 }
 
+// Oturum başka sekmede kapatıldı ya da süresi doldu (401). Yarım iş yoksa doğrudan giriş sayfasına gidilir;
+// doldurulmuş form veya süren iş varsa sessizce atılmaz, kullanıcıya ne kaybolacağı söylenir.
+let oturumUyarisiAcik = false;
+function yarimIsVar() {
+  return [aktifSayfa, ...SAKLI_SAYFALAR.values()].some((s) => s && taslakVar(s));
+}
+async function oturumKapandi() {
+  if (!yarimIsVar()) return Api.girisSayfasinaGit();
+  if (oturumUyarisiAcik) return;
+  oturumUyarisiAcik = true;
+  const git = await UI.onay('Oturumunuz kapandı: başka bir sekmede çıkış yapılmış ya da oturum süresi dolmuş olabilir.\n\n' +
+    'Bu sekmede kaydedilmemiş bilgi var; giriş sayfasına geçince kaybolur. Gerekirse not alın, sonra yeniden giriş yapın.', {
+    baslik: 'Oturum kapandı', onayMetni: 'Giriş sayfasına git', vazgecMetni: 'Sayfada kal'
+  });
+  oturumUyarisiAcik = false;
+  if (git) Api.girisSayfasinaGit();
+}
+
 async function init() {
   try {
     const { user } = await Api.get('/api/auth/me');
@@ -751,6 +807,7 @@ async function init() {
   } catch {
     return; // Api.get zaten login sayfasina yonlendirir
   }
+  Api.oturumKapandi = oturumKapandi;
 
   document.getElementById('user-name').textContent = CURRENT_USER.ad_soyad;
   const roller = { admin: WebDil.t('Yönetici'), eczaci: WebDil.t('Eczacı'), kasiyer: WebDil.t('Kasiyer') };

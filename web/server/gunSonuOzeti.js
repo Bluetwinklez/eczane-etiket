@@ -1,6 +1,5 @@
 // Gun sonu ozeti: gunun cirosu, kar, kasa kirilimi, en cok satanlar ve dikkat gerektiren isler.
 // Ayarlanan saatte e-postayla gonderilir (SMTP ayarli degilse "simule" olarak kaydedilir).
-const nodemailer = require('nodemailer');
 const { db, ayarOku, ayarYaz } = require('./db');
 const { yerelSimdi, yerelGunUtcBaslangic, yerelGunUtcAraligi, sqlSaatFarki } = require('./zaman');
 const { smtpYapilandirilmisMi } = require('./bildirim');
@@ -109,7 +108,7 @@ async function gonder(adres, icerik, transporter) {
   try {
     const t =
       transporter ||
-      nodemailer.createTransport({
+      require('nodemailer').createTransport({
         host: process.env.SMTP_HOST,
         port: Number(process.env.SMTP_PORT) || 587,
         secure: process.env.SMTP_SECURE === 'true',
