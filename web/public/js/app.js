@@ -1068,6 +1068,7 @@ async function init() {
   SistemAraclari.baslat(CURRENT_USER);
   window.AsistanPenceresi.baslat(NAV.filter(menuIcinRolUygunMu).map(({ key }) => key));
   rotayiRenderEt();
+  SurumNotlari.baslat(CURRENT_USER);
 }
 
 init();
