@@ -84,14 +84,17 @@ function partileriEsitle() {
   db.exec('SAVEPOINT parti_esitleme');
   try {
     // Eksik partiler (stok > parti toplami): tek toplu INSERT...SELECT ile acilis partisi eklenir.
+    // ilaclar.skt yalnizca eksik satirlar icin alt sorguyla okunur (esit satirlar ilaclar tablosuna dokunmaz).
     const eklenen = db.prepare(
       `INSERT INTO ilac_partileri (ilac_id, sube_id, skt, giris_miktari, miktar, kaynak)
-       SELECT s.ilac_id, s.sube_id, i.skt, s.stok - COALESCE(SUM(p.miktar), 0), s.stok - COALESCE(SUM(p.miktar), 0), 'acilis'
-       FROM ilac_stok s
-       JOIN ilaclar i ON i.id = s.ilac_id
-       LEFT JOIN ilac_partileri p ON p.ilac_id = s.ilac_id AND p.sube_id = s.sube_id
-       GROUP BY s.ilac_id, s.sube_id
-       HAVING s.stok > COALESCE(SUM(p.miktar), 0)`
+       SELECT f.ilac_id, f.sube_id, (SELECT skt FROM ilaclar WHERE id = f.ilac_id), f.fark, f.fark, 'acilis'
+       FROM (
+         SELECT s.ilac_id, s.sube_id, s.stok - COALESCE(SUM(p.miktar), 0) AS fark
+         FROM ilac_stok s
+         LEFT JOIN ilac_partileri p ON p.ilac_id = s.ilac_id AND p.sube_id = s.sube_id
+         GROUP BY s.ilac_id, s.sube_id
+         HAVING fark > 0
+       ) f`
     ).run().changes;
 
     // Yukaridaki ekleme sonrasi her (ilac, sube) icin parti toplami >= stok olur.
