@@ -346,11 +346,17 @@ test('panel ve gün sonu özeti gece yarısı, iade, şube ve tarih dizini plan�
 
   const oncekiSube = db.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin'").get().sube_id;
   db.prepare("UPDATE kullanicilar SET sube_id = ? WHERE kullanici_adi = 'admin'").run(sube);
+  const oncekiBayrak = process.env.ECZAM_SATIS_OZETI;
   try {
+    // Gölge özet açıkken aynı yanıt; plan denetimi aşağıda ham defter yolunda yapılır.
+    const golgeRes = await admin.get('/api/satislar/panel-ozet');
+    assert.equal(golgeRes.status, 200);
+    process.env.ECZAM_SATIS_OZETI = '0';
     sorgular.length = 0;
     const panelRes = await admin.get('/api/satislar/panel-ozet');
     assert.equal(panelRes.status, 200);
     const panel = panelRes.data;
+    assert.deepEqual(golgeRes.data, panel);
 
     // Referans date(tarih, '+3 hours') sorgulariyla birebir karsilastirma
     const refGunluk = hazirla.call(
@@ -431,6 +437,8 @@ test('panel ve gün sonu özeti gece yarısı, iade, şube ve tarih dizini plan�
       assert.match(plan, /idx_satislar_sube_tarih \(sube_id=\? AND tarih[<>]/i, `Muhasebe tarih aralığını kullanmadı:\n${plan}`);
     }
   } finally {
+    if (oncekiBayrak === undefined) delete process.env.ECZAM_SATIS_OZETI;
+    else process.env.ECZAM_SATIS_OZETI = oncekiBayrak;
     db.prepare("UPDATE kullanicilar SET sube_id = ? WHERE kullanici_adi = 'admin'").run(oncekiSube);
   }
 });
@@ -532,6 +540,9 @@ test('disk fikstüründe panel ve gün sonu gecikmesini eşzamanlı kasa yoklama
   const { plan, hata } = await olcumSunucusu.sorguPlaniniAl(panelYolu);
   assert.equal(hata, undefined);
   assert.match(plan.join('\n'), /idx_satislar_sube_tarih \(sube_id=\? AND tarih>\? AND tarih<\?\)/);
+  // Gölge satış özeti fikstürde kurulu; panel özet tablolarını birincil anahtar aralığıyla okur.
+  assert.match(plan.join('\n'), /satis_ozet_kategori USING PRIMARY KEY \(sube_id=\? AND gun>\?\)/);
+  assert.match(plan.join('\n'), /satis_ozet_gun USING PRIMARY KEY \(sube_id=\? AND gun>\?/);
   // Paket 01 gibi mutlak bütçeyi fiziksel performans koşusunda uygula.
   if (process.env.ECZAM_HIZ_MUTLAK === '1') {
     for (const [yol, butce] of [[panelYolu, 180], ['/api/gun-sonu/onizleme', 350]]) {
@@ -540,4 +551,378 @@ test('disk fikstüründe panel ve gün sonu gecikmesini eşzamanlı kasa yoklama
       assert.ok(probe.p95 <= 100, `${yol} kasa yoklaması ${ozet(probe)}`);
     }
   }
+});
+
+// ---- Paket 15: gölge satış özeti ----
+const satisOzeti = require('../server/satisOzeti');
+
+function bayrakla(deger, fn) {
+  const onceki = process.env.ECZAM_SATIS_OZETI;
+  if (deger === undefined) delete process.env.ECZAM_SATIS_OZETI;
+  else process.env.ECZAM_SATIS_OZETI = deger;
+  const geriKoy = () => {
+    if (onceki === undefined) delete process.env.ECZAM_SATIS_OZETI;
+    else process.env.ECZAM_SATIS_OZETI = onceki;
+  };
+  let sonuc;
+  try {
+    sonuc = fn();
+  } catch (hata) {
+    geriKoy();
+    throw hata;
+  }
+  return Promise.resolve(sonuc).finally(geriKoy);
+}
+
+async function adminSubesiyle(sube, fn) {
+  const onceki = db.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin'").get().sube_id;
+  db.prepare("UPDATE kullanicilar SET sube_id = ? WHERE kullanici_adi = 'admin'").run(sube);
+  try {
+    return await fn();
+  } finally {
+    db.prepare("UPDATE kullanicilar SET sube_id = ? WHERE kullanici_adi = 'admin'").run(onceki);
+  }
+}
+
+const panelAl = async () => {
+  const yanit = await admin.get('/api/satislar/panel-ozet');
+  assert.equal(yanit.status, 200);
+  return yanit.data;
+};
+
+// Aynı şubede gölge özet ve ham defter yanıtı bire bir aynı olmalı (son satışlar dahil tüm alanlar).
+async function panelEsit(sube, mesaj) {
+  return adminSubesiyle(sube, async () => {
+    const golge = await bayrakla(undefined, panelAl);
+    const ham = await bayrakla('0', panelAl);
+    assert.deepEqual(golge, ham, mesaj);
+    return golge;
+  });
+}
+
+function tutarli(mesaj) {
+  const denetim = satisOzeti.denetle(db);
+  assert.equal(denetim.fark_sayisi, 0, `${mesaj}: ${JSON.stringify(denetim.farklar.slice(0, 3))}`);
+  assert.equal(denetim.hazir, true, mesaj);
+}
+
+const utcKaydir = (damga, saniye) =>
+  new Date(Date.parse(damga.replace(' ', 'T') + 'Z') + saniye * 1000).toISOString().replace('T', ' ').slice(0, 19);
+
+test('gölge satış özeti ay sonu, iade, iptal, düzeltme ve geçmiş tarihli kayıtta ham defterle birebir kalır', async (t) => {
+  const sube = subeEkle();
+  const kategoriEkle = db.prepare('INSERT INTO ilaclar (ad, kategori, alis_fiyati) VALUES (?, ?, 1)');
+  const urunA = kategoriEkle.run('Deneme Urun Ozet A', 'Vitamin').lastInsertRowid;
+  const urunB = kategoriEkle.run('Deneme Urun Ozet B', null).lastInsertRowid;
+  const urunC = kategoriEkle.run('Deneme Urun Ozet C', '  ').lastInsertRowid;
+  const satisEkle = db.prepare(
+    "INSERT INTO satislar (sube_id, tarih, ara_toplam, toplam_tutar, odeme_tipi) VALUES (?, ?, ?, ?, 'nakit')"
+  );
+  const kalemEkle = db.prepare(
+    'INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, ?, ?, ?, ?, 0, ?)'
+  );
+  const satis = (tarih, kalemler) => {
+    const toplam = kalemler.reduce((a, [, , tutar]) => a + tutar, 0);
+    const id = satisEkle.run(sube, tarih, toplam, toplam).lastInsertRowid;
+    for (const [urun, adet, tutar, ad] of kalemler) kalemEkle.run(id, urun, ad || `Deneme Urun ${urun}`, adet, tutar, tutar);
+    return id;
+  };
+
+  // Ay sonu: bu ayın ilk yerel saniyesi ve bir önceki saniye (geçen ayın son saniyesi)
+  const buAy = yerelGun(0).slice(0, 8) + '01';
+  const ayBasi = yerelGunUtcBaslangic(buAy);
+  const ayIlk = satis(ayBasi, [[urunA, 1, 10]]);
+  satis(utcKaydir(ayBasi, -1), [[urunA, 2, 20]]);
+  // 11 ay önce (aylık grafikte) ve 12 ay önce (dışında)
+  const onBirAy = new Date(Date.UTC(Number(buAy.slice(0, 4)), Number(buAy.slice(5, 7)) - 12, 1)).toISOString().slice(0, 10);
+  satis(yerelGunUtcBaslangic(onBirAy), [[urunB, 1, 7.5]]);
+  satis(utcKaydir(yerelGunUtcBaslangic(onBirAy), -1), [[urunB, 1, 99]]);
+  // Kuruş toplamı: 0,1 + 0,2 gibi ikili kayan nokta değerleri
+  for (let i = 0; i < 60; i++) {
+    satis(yerelGunUtcBaslangic(yerelGun(-(i % 59))).replace(/:00$/, ':' + String(i % 60).padStart(2, '0')),
+      [[i % 3 === 0 ? urunA : i % 3 === 1 ? urunB : urunC, 1 + (i % 4), [0.1, 0.2, 0.3, 19.99][i % 4]]]);
+  }
+  // Ürün adı satışta değişmiş olabilir: yıldız ürünün adı MAX(ilac_adi)
+  satis(yerelGunUtcBaslangic(yerelGun(-1)), [[urunC, 40, 400, 'Deneme Urun Ozet C Eski Ad']]);
+  await panelEsit(sube, 'ilk yükleme');
+  tutarli('ilk yükleme');
+
+  // Geçmiş tarihli kayıt (40 gün önce) ve gelecek tarihli kayıt
+  satis(yerelGunUtcBaslangic(yerelGun(-40)), [[urunA, 1, 55.55]]);
+  satis(yerelGunUtcBitis(yerelGun(0)), [[urunB, 1, 5]]);
+  await panelEsit(sube, 'geçmiş tarihli kayıt');
+
+  // İade ham satış toplamını değiştirmez; iki yol da aynı kalır.
+  const iade = db.prepare("INSERT INTO iadeler (satis_id, sube_id, toplam_tutar, odeme_tipi) VALUES (?, ?, 10, 'nakit')").run(ayIlk, sube);
+  const iadeKalemi = db.prepare('SELECT id FROM satis_kalemleri WHERE satis_id = ?').get(ayIlk).id;
+  db.prepare('INSERT INTO iade_kalemleri (iade_id, satis_kalem_id, ilac_id, ilac_adi, adet, tutar) VALUES (?, ?, ?, ?, 1, 10)')
+    .run(iade.lastInsertRowid, iadeKalemi, urunA, 'Deneme Urun Ozet A');
+  await panelEsit(sube, 'iade');
+  tutarli('iade');
+
+  // Düzeltmeler: kalem tutarı/adedi, satış tarihi gün değiştirir, kalem başka satışa taşınır, kategori değişir
+  const duzeltilecek = satis(yerelGunUtcBaslangic(yerelGun(-2)), [[urunA, 1, 10], [urunB, 2, 20]]);
+  const hedef = satis(yerelGunUtcBaslangic(yerelGun(-35)), [[urunC, 1, 1]]);
+  db.prepare('UPDATE satis_kalemleri SET ara_toplam = 12.34, adet = 3 WHERE satis_id = ? AND ilac_id = ?').run(duzeltilecek, urunA);
+  db.prepare('UPDATE satislar SET tarih = ?, toplam_tutar = 32.34 WHERE id = ?').run(yerelGunUtcBaslangic(yerelGun(-31)), duzeltilecek);
+  db.prepare('UPDATE satis_kalemleri SET satis_id = ? WHERE satis_id = ? AND ilac_id = ?').run(hedef, duzeltilecek, urunB);
+  db.prepare("UPDATE ilaclar SET kategori = 'Ağrı Kesici' WHERE id = ?").run(urunA);
+  db.prepare("UPDATE ilaclar SET kategori = 'Ağrı Kesici ' WHERE id = ?").run(urunC);
+  await panelEsit(sube, 'düzeltme');
+  tutarli('düzeltme');
+
+  // İptal: kademeli silme, kalem silme ve yabancı anahtar kapalıyken yetim kalem / sonradan gelen satış
+  db.prepare('DELETE FROM satislar WHERE id = ?').run(duzeltilecek);
+  db.prepare('DELETE FROM satis_kalemleri WHERE satis_id = ? AND ilac_id = ?').run(hedef, urunC);
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.prepare('DELETE FROM satislar WHERE id = ?').run(hedef);
+    const { n } = db.prepare("SELECT seq + 1000 AS n FROM sqlite_sequence WHERE name = 'satislar'").get();
+    kalemEkle.run(n, urunA, 'Deneme Urun Ozet A', 1, 3, 3);
+    tutarli('yetim kalem');
+    db.prepare("INSERT INTO satislar (id, sube_id, tarih, toplam_tutar) VALUES (?, ?, ?, 3)").run(n, sube, yerelGunUtcBaslangic(yerelGun(-3)));
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+  await panelEsit(sube, 'iptal');
+  tutarli('iptal');
+
+  // Geri alınan işlem özeti de geri alır
+  const once = satisOzeti.denetle(db);
+  db.exec('BEGIN');
+  satis(yerelGunUtcBaslangic(yerelGun(0)), [[urunA, 1, 1000]]);
+  db.exec('ROLLBACK');
+  assert.equal(once.fark_sayisi, 0);
+  tutarli('geri alma');
+
+  // Toplu yazım ve geri yükleme yolu: işlem geri alınırsa tetikleyiciler yerinde kalır
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    satisOzeti.askiyaAl(db);
+    db.exec('DELETE FROM satis_kalemleri');
+    assert.equal(satisOzeti.tetikleyicilerTamMi(db), false);
+  } finally {
+    db.exec('ROLLBACK');
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+  assert.equal(satisOzeti.tetikleyicilerTamMi(db), true);
+  assert.equal(satisOzeti.durumOku(db).kesim, satisOzeti.durumOku(db).islenen);
+  tutarli('askıya alma geri alındı');
+  satisOzeti.topluYaz(db, () => satis(yerelGunUtcBaslangic(yerelGun(-4)), [[urunB, 2, 8.8]]));
+  tutarli('toplu yazım');
+  await panelEsit(sube, 'toplu yazım');
+
+  // Bayrak: gölge yol özet tablolarını okur, kapalıyken hiç okumaz
+  assert.equal(satisOzeti.okunabilir(db, sube), true);
+  const okunanlar = [];
+  const hazirla = baseDb.prepare;
+  t.mock.method(baseDb, 'prepare', function (sql) {
+    okunanlar.push(sql);
+    return hazirla.call(this, sql);
+  });
+  await adminSubesiyle(sube, async () => {
+    okunanlar.length = 0;
+    await bayrakla(undefined, panelAl);
+    assert.ok(okunanlar.some((sql) => /FROM satis_ozet_kategori/.test(sql)), 'gölge özet okunmadı');
+    assert.ok(!okunanlar.some((sql) => /JOIN ilaclar i ON i\.id = sk\.ilac_id\s+WHERE sa\.sube_id/.test(sql)));
+    okunanlar.length = 0;
+    await bayrakla('0', panelAl);
+    assert.ok(!okunanlar.some((sql) => /satis_ozet_/.test(sql)), 'bayrak kapalıyken özet okundu');
+  });
+  t.mock.restoreAll();
+
+  // Biçimi standart olmayan tarih o şubede ham defter yoluna döndürür
+  const isoSube = subeEkle();
+  db.prepare("INSERT INTO satislar (sube_id, tarih, toplam_tutar) VALUES (?, ?, 5)").run(isoSube, yerelGun(0) + 'T09:00:00Z');
+  db.prepare("INSERT INTO satislar (sube_id, tarih, toplam_tutar) VALUES (?, ?, 6)").run(isoSube, yerelGunUtcBaslangic(yerelGun(0)));
+  assert.equal(satisOzeti.okunabilir(db, isoSube), false);
+  assert.equal(satisOzeti.okunabilir(db, sube), true);
+  await panelEsit(isoSube, 'ISO zaman damgası');
+  tutarli('ISO zaman damgası');
+});
+
+test('gölge özet göçü idempotent, kesintili doldurmada tutarlı ve yeniden kurulabilir', async () => {
+  const sube = subeEkle();
+  const urun = db.prepare("INSERT INTO ilaclar (ad, kategori) VALUES ('Deneme Urun Goc', 'Vitamin')").run().lastInsertRowid;
+  const satisEkle = db.prepare('INSERT INTO satislar (sube_id, tarih, toplam_tutar) VALUES (?, ?, ?)');
+  const kalemEkle = db.prepare('INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, ara_toplam) VALUES (?, ?, ?, 1, ?, ?)');
+
+  // Eski sürüm dosyası: özet ve tetikleyici yok, satışlar sonradan yazılmış
+  satisOzeti.tetikleyicileriKaldir(db);
+  db.exec('DROP TABLE satis_ozet_durum');
+  const eskiler = [];
+  for (let i = 0; i < 30; i++) {
+    const id = satisEkle.run(sube, yerelGunUtcBaslangic(yerelGun(-i)), 10 + i).lastInsertRowid;
+    kalemEkle.run(id, urun, 'Deneme Urun Goc', 10 + i, 10 + i);
+    eskiler.push(id);
+  }
+
+  // Göç: doldurma arka plana kalır (eşzamanlı sınır 0), bu sürede rapor ham defterden gelir
+  const goc = satisOzeti.kur(db, { eszamanliSinir: 0 });
+  assert.equal(goc.kuruldu, true);
+  assert.ok(goc.bekleyen > 0);
+  assert.equal(satisOzeti.okunabilir(db, sube), false);
+  await panelEsit(sube, 'doldurma sürerken');
+
+  // Doldurma sürerken yazılanlar: yeni satış, eski satışın tarihi/kalemi değişir, eski satış silinir
+  const yeni = satisEkle.run(sube, yerelGunUtcBaslangic(yerelGun(0)), 7).lastInsertRowid;
+  kalemEkle.run(yeni, urun, 'Deneme Urun Goc', 7, 7);
+  db.prepare('UPDATE satislar SET tarih = ? WHERE id = ?').run(yerelGunUtcBaslangic(yerelGun(-45)), eskiler[0]);
+  kalemEkle.run(eskiler[1], urun, 'Deneme Urun Goc', 1, 1);
+  db.prepare('DELETE FROM satislar WHERE id = ?').run(eskiler[2]);
+  let adim = 0;
+  while (satisOzeti.doldurmaAdimi(db, 997)) adim++;
+  assert.ok(adim >= 1);
+  assert.equal(satisOzeti.okunabilir(db, sube), true);
+  tutarli('kesintili doldurma');
+  await panelEsit(sube, 'doldurma sonrası');
+
+  // İdempotent ve hızlı: kurulu özet yeniden kurulmaz
+  const sureler = [];
+  for (let i = 0; i < 20; i++) {
+    const bas = performance.now();
+    const tekrar = satisOzeti.kur(db);
+    sureler.push(performance.now() - bas);
+    assert.deepEqual(tekrar, { kuruldu: false, bekleyen: 0 });
+  }
+  sureler.sort((a, b) => a - b);
+  assert.ok(sureler[18] < 20, `Kurulu özette açılış göçü ${sureler[18].toFixed(2)} ms`);
+
+  // Eksik tetikleyici (yarıda kalmış toplu yazım) açılışta fark edilir ve özet yeniden kurulur
+  db.exec('DROP TRIGGER trg_satis_ozeti_kalem_ekle');
+  kalemEkle.run(yeni, urun, 'Deneme Urun Goc', 2, 2);
+  assert.equal(satisOzeti.kur(db, { hemen: true }).kuruldu, true);
+  tutarli('eksik tetikleyici');
+
+  // Yönetici yolu: denetim ve arka planda yeniden kurma; eczacı erişemez
+  const denetim = await admin.get('/api/raporlar/satis-ozeti');
+  assert.equal(denetim.status, 200);
+  assert.equal(denetim.data.fark_sayisi, 0);
+  assert.equal(denetim.data.hazir, true);
+  const eczaci = await girisliIstemci(sunucu.base, 'eczaci');
+  assert.equal((await eczaci.get('/api/raporlar/satis-ozeti')).status, 403);
+  assert.equal((await eczaci.post('/api/raporlar/satis-ozeti/yeniden-kur')).status, 403);
+  const kurma = await admin.post('/api/raporlar/satis-ozeti/yeniden-kur');
+  assert.equal(kurma.status, 200);
+  for (let i = 0; i < 400 && satisOzeti.durumOku(db).islenen < satisOzeti.durumOku(db).kesim; i++) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  tutarli('yeniden kurma');
+  await panelEsit(sube, 'yeniden kurma sonrası');
+});
+
+test('saat farkı değişince gölge özet ham deftere döner ve yeni farkla yeniden kurulur', async () => {
+  const sube = subeEkle();
+  const urun = db.prepare("INSERT INTO ilaclar (ad, kategori) VALUES ('Deneme Urun Saat', 'Vitamin')").run().lastInsertRowid;
+  const satisEkle = db.prepare('INSERT INTO satislar (sube_id, tarih, toplam_tutar) VALUES (?, ?, ?)');
+  const kalemEkle = db.prepare('INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, ara_toplam) VALUES (?, ?, ?, 1, ?, ?)');
+  // UTC 21:30 ile 23:30 arası: +3 saatte ertesi gün, 0 saatte aynı gün
+  for (let i = 0; i < 20; i++) {
+    const tarih = utcKaydir(yerelGunUtcBaslangic(yerelGun(-i)), 30 * 60 + (i % 3) * 3600);
+    const id = satisEkle.run(sube, tarih, 5 + i).lastInsertRowid;
+    kalemEkle.run(id, urun, 'Deneme Urun Saat', 5 + i, 5 + i);
+  }
+  const onceki = process.env.ECZANEM_SAAT_FARKI;
+  try {
+    const ucSaat = await panelEsit(sube, '+3 saat');
+    process.env.ECZANEM_SAAT_FARKI = '0';
+    assert.equal(satisOzeti.okunabilir(db, sube), false, 'eski farkla kurulmuş özet okunmamalı');
+    const sifirSaat = await panelEsit(sube, 'fark değişti, özet kurulmadan');
+    assert.notDeepEqual(sifirSaat.gunluk, ucSaat.gunluk);
+    assert.equal(satisOzeti.kur(db, { hemen: true }).kuruldu, true);
+    assert.equal(satisOzeti.okunabilir(db, sube), true);
+    tutarli('0 saat');
+    assert.deepEqual(await panelEsit(sube, '0 saatle kurulmuş özet'), sifirSaat);
+  } finally {
+    process.env.ECZANEM_SAAT_FARKI = onceki;
+    satisOzeti.kur(db, { hemen: true });
+  }
+  tutarli('+3 saate dönüş');
+});
+
+test('hız bütçesi: gölge özet panel p95 süresini en az %30 düşürür, satış yazımı en çok %10 yavaşlar', async (t) => {
+  const sube = subeEkle();
+  const kategoriler = ['Vitamin', 'Agri Kesici', 'Dermokozmetik', 'Sindirim', 'Goz Bakim', 'Anne Bebek', 'Ilk Yardim', ''];
+  db.exec('BEGIN');
+  const urunler = [];
+  try {
+    const urunEkleK = db.prepare('INSERT INTO ilaclar (ad, kategori, alis_fiyati, satis_fiyati) VALUES (?, ?, 5, 10)');
+    const stok = db.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, 100000)');
+    for (let i = 0; i < 3000; i++) {
+      const id = urunEkleK.run(`Deneme Urun Butce ${i + 1}`, kategoriler[i % kategoriler.length]).lastInsertRowid;
+      stok.run(id, sube);
+      urunler.push(id);
+    }
+    const satisEkle = db.prepare('INSERT INTO satislar (sube_id, tarih, ara_toplam, toplam_tutar) VALUES (?, ?, 30, 30)');
+    const kalemEkle = db.prepare(
+      'INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, ara_toplam) VALUES (?, ?, ?, 1, 10, 10)'
+    );
+    for (let i = 0; i < 12000; i++) {
+      // Satışlar panelin 60 günlük kategori penceresinde yoğun: ham yolun asıl maliyeti burası
+      const tarih = utcKaydir(yerelGunUtcBaslangic(yerelGun(-(i % 60))), 8 * 3600 + (i % 600) * 60);
+      const id = satisEkle.run(sube, tarih).lastInsertRowid;
+      for (let k = 0; k < 3; k++) kalemEkle.run(id, urunler[(i * 3 + k) % urunler.length], 'Deneme Urun Butce');
+    }
+    db.exec('COMMIT');
+  } catch (hata) {
+    db.exec('ROLLBACK');
+    throw hata;
+  }
+  tutarli('12.000 satış');
+  // Uzun senkron yazımdan sonra süresi dolan keep-alive bağlantıları kapansın (ECONNRESET yarışı)
+  await new Promise((r) => setTimeout(r, 100));
+
+  const yuzde95 = (dizi) => [...dizi].sort((a, b) => a - b)[Math.ceil(dizi.length * 0.95) - 1];
+  const ortanca = (dizi) => {
+    const s = [...dizi].sort((a, b) => a - b);
+    return (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+  };
+  await adminSubesiyle(sube, async () => {
+    // Panel: iki yol 5'erli bloklarla dönüşümlü, yolun kendi çöp toplaması kendi bloğunda kalsın diye
+    // her bloğun ilk isteği ısınma sayılır. Yol başına 30 ölçüm.
+    const sure = { golge: [], ham: [] };
+    for (let blok = 0; blok < 12; blok++) {
+      const [yol, bayrak] = blok % 2 ? ['ham', '0'] : ['golge', undefined];
+      for (let i = -1; i < 5; i++) {
+        const bas = performance.now();
+        await bayrakla(bayrak, panelAl);
+        if (i >= 0) sure[yol].push(performance.now() - bas);
+      }
+    }
+    const metin = `panel-ozet (n=30) gölge ${ortanca(sure.golge).toFixed(1)} / ${yuzde95(sure.golge).toFixed(1)} ms, ` +
+      `ham ${ortanca(sure.ham).toFixed(1)} / ${yuzde95(sure.ham).toFixed(1)} ms`;
+    t.diagnostic(metin);
+    assert.ok(ortanca(sure.golge) <= ortanca(sure.ham) * 0.7, metin);
+    assert.ok(yuzde95(sure.golge) <= yuzde95(sure.ham) * 0.7, metin);
+
+    // Satış yazımı: 3 kalemli satış, istek istek tetikleyicili/tetikleyicisiz dönüşümlü (yük kayması iki yola eşit
+    // dağılsın). Şema değişikliği zamanlamanın dışında; her istek aynı yeniden hazırlama maliyetini taşır.
+    const tetikler = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_satis_ozeti_%'").all();
+    const yazma = { acik: [], kapali: [] };
+    try {
+      for (let n = -2; n < 120; n++) {
+        // ABBA sırası: periyodik işler (WAL denetim noktası, çöp toplama) tek yola hizalanmasın
+        const mod = [0, 3].includes(((n % 4) + 4) % 4) ? 'kapali' : 'acik';
+        if (n % 20 === 0) require('../server/app').locals.apiSinirlayici?.sifirla?.();
+        satisOzeti.tetikleyicileriKaldir(db);
+        if (mod === 'acik') for (const { sql } of tetikler) db.exec(sql);
+        const kalemler = [0, 1, 2].map((k) => ({ ilac_id: urunler[((n + 2) * 3 + k) % urunler.length], adet: 1 }));
+        const bas = performance.now();
+        const yanit = await admin.post('/api/satislar', { kalemler, odeme_tipi: 'nakit' });
+        const gecen = performance.now() - bas;
+        assert.equal(yanit.status, 201, JSON.stringify(yanit.data?.error));
+        if (n >= 0) yazma[mod].push(gecen);
+      }
+    } finally {
+      // Tetikleyicisiz bloktaki satışlar özete yeniden kurmayla girer
+      satisOzeti.yenidenKur(db);
+    }
+    t.diagnostic(`satış yazımı tetikleyicili ${ortanca(yazma.acik).toFixed(2)} / ${yuzde95(yazma.acik).toFixed(2)} ms, ` +
+      `tetikleyicisiz ${ortanca(yazma.kapali).toFixed(2)} / ${yuzde95(yazma.kapali).toFixed(2)} ms`);
+    // Paylaşımlı makinede (paralel test dosyaları) ölçüm oynaklığı için 2 ms mutlak pay
+    assert.ok(ortanca(yazma.acik) <= ortanca(yazma.kapali) * 1.1 + 2,
+      `Satış yazımı ${ortanca(yazma.acik).toFixed(2)} ms, tetikleyicisiz ${ortanca(yazma.kapali).toFixed(2)} ms`);
+  });
+  tutarli('yazma ölçümü sonrası');
 });
