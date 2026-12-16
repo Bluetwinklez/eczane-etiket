@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 4;
+const SEMA_SURUMU = 5;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2070,6 +2070,53 @@ db.exec(`
   `);
   // Kullanıcının fatura bildirimi tercihleri (tür açık/kapalı, vade eşikleri); boşsa varsayılanlar geçerlidir.
   sutunEkleGerekirse('kullanicilar', 'fatura_bildirim_tercihleri', 'TEXT');
+
+  // Karekodla raf sayımı (SEMA_SURUMU 5). Telefon sayımı raf/bölüm adıyla yürütür; her okuma telefonda
+  // kimlik alır ve ağ kesilse de bir kez yazılır: seri numaralı kutu (sayım, GTIN, seri) ile, seri numarasız
+  // barkod okuması (sayım, okuma kimliği) ile tekildir. Elle adet düzeltmesi gerekçesiyle saklanır; stok yalnız
+  // eczacı/yönetici onayıyla (onaylayan, onay zamanı) değişir.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sayim_bolumleri (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,
+      istemci_id TEXT NOT NULL,
+      ad TEXT NOT NULL,
+      durum TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('acik', 'duraklatildi', 'bitti')),
+      kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      baslangic TEXT NOT NULL DEFAULT (datetime('now')),
+      guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (sayim_id, istemci_id)
+    );
+    CREATE TABLE IF NOT EXISTS sayim_barkod_okumalari (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,
+      okuma_id TEXT NOT NULL,
+      bolum_id INTEGER REFERENCES sayim_bolumleri(id) ON DELETE SET NULL,
+      barkod TEXT NOT NULL,
+      ilac_id INTEGER REFERENCES ilaclar(id) ON DELETE SET NULL,
+      kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      zaman TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (sayim_id, okuma_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_sayim_barkod_okumalari_urun ON sayim_barkod_okumalari (sayim_id, ilac_id);
+    CREATE TABLE IF NOT EXISTS sayim_duzeltmeleri (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,
+      ilac_id INTEGER NOT NULL REFERENCES ilaclar(id) ON DELETE CASCADE,
+      onceki INTEGER,
+      yeni INTEGER NOT NULL,
+      gerekce TEXT NOT NULL,
+      kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      zaman TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_sayim_duzeltmeleri_urun ON sayim_duzeltmeleri (sayim_id, ilac_id);
+  `);
+  sutunEkleGerekirse('sayim_karekodlari', 'bolum_id', 'INTEGER REFERENCES sayim_bolumleri(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('sayim_karekodlari', 'okuma_id', 'TEXT');
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_sayim_karekodlari_bolum ON sayim_karekodlari (bolum_id);
+    CREATE INDEX IF NOT EXISTS idx_sayim_barkod_okumalari_bolum ON sayim_barkod_okumalari (bolum_id);`);
+  sutunEkleGerekirse('sayimlar', 'onaylayan_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('sayimlar', 'onay_zamani', 'TEXT');
 } // semaKur() sonu
 
 // Eksik hazir kurallari ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir

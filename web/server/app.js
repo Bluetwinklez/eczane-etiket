@@ -164,6 +164,8 @@ app.use('/api/iadeler', requireLogin, requireRole('admin', 'eczaci'), tembelRota
 app.use('/api/etkilesimler', requireLogin, tembelRota('./routes/etkilesimler'));
 app.use('/api/hatirlatmalar', requireLogin, tembelRota('./routes/hatirlatmalar'));
 app.use('/api/sayimlar', requireLogin, requireRole('admin', 'eczaci'), tembelRota('./routes/sayimlar'));
+// Karekodla raf sayımı: okutma her rolde açık; düzeltme rota içinde eczacı/yöneticiyle sınırlı, stoğa işleme /api/sayimlar/:id/tamamla.
+app.use('/api/raf-sayim', requireLogin, tembelRota('./routes/rafSayim'));
 app.use('/api/transferler', requireLogin, requireRole('admin', 'eczaci'), tembelRota('./routes/transferler'));
 app.use('/api/mal-kabul', requireLogin, requireRole('admin', 'eczaci'), tembelRota('./routes/malKabul'));
 app.use('/api/istekler', requireLogin, tembelRota('./routes/istekler'));
