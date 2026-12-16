@@ -203,6 +203,8 @@ function geriYukle(tablolar, ayarlar) {
   const { eksik, bilinmeyen, kolonlar } = yedekDogrula(tablolar);
   db.exec('PRAGMA foreign_keys = OFF');
   db.exec('BEGIN IMMEDIATE');
+  // Gölge satış özeti satır satır izlenmez; aynı işlemde ham defterden baştan doldurulur.
+  const satisOzetiniKur = require('./satisOzeti').askiyaAl(db);
   try {
     ayarYaz('katalog_geri_yukleniyor', '1');
     for (const tablo of [...TABLO_SIRASI].reverse()) {
@@ -243,6 +245,7 @@ function geriYukle(tablolar, ayarlar) {
     }
     db.prepare("DELETE FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor'").run();
     ayarYaz('katalog_seri', randomUUID());
+    satisOzetiniKur();
     db.exec('COMMIT');
     db.exec('PRAGMA foreign_keys = ON');
     return { satir_sayisi: satirSayisi, eksik_tablolar: eksik, yok_sayilan_tablolar: bilinmeyen };
