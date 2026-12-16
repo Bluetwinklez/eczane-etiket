@@ -297,7 +297,7 @@ begin
             if not KlasorKopyala(Kaynak + '\' + Bulunan.Name, Hedef + '\' + Bulunan.Name, False) then
               Result := False;
           end
-          else if (Bulunan.Name <> 'durdur.bayrak') and not FileExists(Hedef + '\' + Bulunan.Name) then
+          else if (Bulunan.Name <> 'durdur.bayrak') and (Bulunan.Name <> 'sunucu.kilit') and not FileExists(Hedef + '\' + Bulunan.Name) then
           begin
             if not FileCopy(Kaynak + '\' + Bulunan.Name, Hedef + '\' + Bulunan.Name, True) then
               Result := False;

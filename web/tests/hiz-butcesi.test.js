@@ -612,3 +612,328 @@ test('ürün arama dizini eski veritabanında bir kez kurulur, sonraki açılı�
   assert.deepEqual(kayit(), once);
   assert.deepEqual({ ...sayim() }, beklenen);
 });
+
+// Paket 18: müşteri ve ÜTS dosyaları salt okunur işçide üretilir.
+const MUSTERI_CSV_YOLU = '/api/musteriler/disa-aktar';
+const UTS_CSV_YOLU = '/api/uts/csv';
+const MUSTERI_CSV_BASLIK = '﻿Ad Soyad;Telefon;E-posta;Doğum Tarihi;Adres;İleti İzni;Segment;Son Alım;Veresiye Bakiyesi (TL)';
+const UTS_CSV_BASLIK = '﻿Tarih;Satış No;Ürün No (Barkod);Ürün;Lot;Seri;Adet;Alıcı TC;Durum';
+const DOSYA_BUTCELERI = [
+  { yol: MUSTERI_CSV_YOLU, httpP95Ms: 4000, probeP95Ms: 100, olayDongusuP95Ms: 200 },
+  { yol: UTS_CSV_YOLU, httpP95Ms: 4000, probeP95Ms: 100, olayDongusuP95Ms: 200 },
+  { yol: `${UTS_CSV_YOLU}?durum=bekliyor&bas=2025-01-01&bit=2026-12-31`, httpP95Ms: 4000, probeP95Ms: 100, olayDongusuP95Ms: 200 }
+];
+
+// Fikstürde ürünlerin onda biri medikal olur; müşterilerin yarısında cari hareket bulunur.
+function dosyaVerisiEkle(dbYolu) {
+  const db = new DatabaseSync(dbYolu);
+  try {
+    db.exec('BEGIN');
+    db.exec("UPDATE ilaclar SET urun_tipi = 'medikal' WHERE ad GLOB 'Deneme Urun *' AND id % 10 = 0");
+    db.exec("UPDATE satislar SET hasta_tc = '10000000146' WHERE id % 7 = 0");
+    const cari = db.prepare('INSERT INTO cari_hareketler (musteri_id, tip, tutar) VALUES (?, ?, ?)');
+    for (const { id } of db.prepare('SELECT id FROM musteriler WHERE id % 2 = 0').all()) {
+      cari.run(id, 'borc', 100.1 + (id % 37));
+      if (id % 4 === 0) cari.run(id, 'tahsilat', 40.05);
+    }
+    // Formül gibi başlayan metinler dosyada hücre olarak kalmalı.
+    db.exec(`UPDATE musteriler SET ad_soyad = ' =HYPERLINK("http://ornek.invalid";"Deneme")' WHERE id = (SELECT MIN(id) FROM musteriler)`);
+    const kalem = db.prepare(`SELECT k.id FROM satis_kalemleri k JOIN ilaclar i ON i.id = k.ilac_id JOIN satislar s ON s.id = k.satis_id
+      WHERE i.urun_tipi = 'medikal' ORDER BY s.tarih DESC, k.id DESC LIMIT 1`).get();
+    db.prepare("UPDATE satis_kalemleri SET ilac_adi = ? WHERE id = ?").run('\t=1+1;Deneme "Medikal"', kalem.id);
+    db.exec('COMMIT');
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  } finally {
+    db.close();
+  }
+}
+
+// Eski müşteri CSV'si: bakiye müşteri başına ayrı sorguyla bulunurdu.
+function beklenenMusteriCsv(baglanti) {
+  const segmentler = new Map(agirIs.musteriSegmentleriHesapla(baglanti).map((m) => [m.id, m]));
+  const bakiye = baglanti.prepare(
+    "SELECT COALESCE(SUM(CASE WHEN tip = 'borc' THEN tutar ELSE -tutar END), 0) AS bakiye FROM cari_hareketler WHERE musteri_id = ?"
+  );
+  const satirlar = baglanti.prepare('SELECT * FROM musteriler ORDER BY ad_soyad, id').all().map((m) => ({
+    ...m,
+    ileti_izni: m.ileti_izni ? 'Evet' : 'Hayır',
+    segment: segmentler.get(m.id)?.segment_adi ?? '',
+    son_alim: segmentler.get(m.id)?.son_alim?.slice(0, 10) ?? '',
+    bakiye: Math.round(bakiye.get(m.id).bakiye * 100) / 100
+  }));
+  return '﻿' + toCsv(satirlar, [
+    { alan: 'ad_soyad', baslik: 'Ad Soyad' },
+    { alan: 'telefon', baslik: 'Telefon' },
+    { alan: 'email', baslik: 'E-posta' },
+    { alan: 'dogum_tarihi', baslik: 'Doğum Tarihi' },
+    { alan: 'adres', baslik: 'Adres' },
+    { alan: 'ileti_izni', baslik: 'İleti İzni' },
+    { alan: 'segment', baslik: 'Segment' },
+    { alan: 'son_alim', baslik: 'Son Alım' },
+    { alan: 'bakiye', baslik: 'Veresiye Bakiyesi (TL)' }
+  ]);
+}
+
+// Eski ÜTS sorgusu (satış kalemlerinden başlayan plan) referans çıktıyı üretir.
+function beklenenUtsCsv(baglanti, subeId) {
+  const gun = "date(s.tarih, '+3 hours')";
+  const satirlar = baglanti.prepare(
+    `SELECT s.id AS satis_id, ${gun} AS gun, k.ilac_adi, i.barkod,
+            k.adet - COALESCE((SELECT SUM(adet) FROM iade_kalemleri WHERE satis_kalem_id = k.id), 0) AS net_adet,
+            COALESCE(s.hasta_tc, m.tc_no) AS tc, COALESCE(u.durum, 'bekliyor') AS durum, u.lot, u.seri
+     FROM satis_kalemleri k JOIN satislar s ON s.id = k.satis_id JOIN ilaclar i ON i.id = k.ilac_id
+     LEFT JOIN musteriler m ON m.id = s.musteri_id LEFT JOIN uts_bildirimleri u ON u.satis_kalem_id = k.id
+     WHERE s.sube_id = ? AND i.urun_tipi = 'medikal' AND u.satis_kalem_id IS NULL
+     ORDER BY s.tarih DESC, k.id DESC LIMIT 2000`
+  ).all(subeId).filter((r) => r.net_adet > 0);
+  const h = agirIs.utsCsvHucre;
+  return [UTS_CSV_BASLIK, ...satirlar.map((r) => [r.gun, r.satis_id, h(r.barkod), h(r.ilac_adi), h(r.lot), h(r.seri), r.net_adet, h(r.tc), r.durum].join(';'))].join('\r\n');
+}
+
+// utsSatirlari'nin çalıştırdığı liste sorgusunun planını aynı parametrelerle çıkarır.
+function utsPlani(baglanti, subeId, sorgu) {
+  let plan;
+  const izleyici = {
+    prepare(sql) {
+      const ifade = baglanti.prepare(sql);
+      return {
+        get: (...p) => ifade.get(...p),
+        all(...p) {
+          plan = baglanti.prepare('EXPLAIN QUERY PLAN ' + sql).all(...p).map((r) => r.detail);
+          return ifade.all(...p);
+        }
+      };
+    }
+  };
+  agirIs.utsSatirlari(izleyici, subeId, sorgu);
+  return plan;
+}
+
+async function dosyaOlc(sunucu, yol) {
+  const ornekler = [];
+  const olayDongusu = [];
+  const basliklar = { Cookie: sunucu.cerez };
+  for (let i = 0; i < TEKRAR; i++) {
+    await fetch(sunucu.base + '/api/sistem/yavas-istekler', { method: 'DELETE', headers: basliklar });
+    ornekler.push(await ucOlc({ base: sunucu.base, cerez: sunucu.cerez, yol, tekrar: 1, isinma: i === 0 ? 1 : 0, kotaSifirla: sunucu.kotaSifirla }));
+    const ozet = await fetch(sunucu.base + '/api/sistem/yavas-istekler', { headers: basliklar });
+    olayDongusu.push((await ozet.json()).en_uzun_gecikme_ms);
+  }
+  const birlestir = (alan) => istatistik(ornekler.map((o) => o[alan].ortanca), { minTekrar: TEKRAR });
+  return {
+    basari: ornekler.filter((o) => o.basari === 1).length,
+    hatalar: ornekler.flatMap((o) => o.hatalar),
+    http: birlestir('http'),
+    govdeBayt: birlestir('govdeBayt'),
+    probe: birlestir('probe'),
+    olayDongusu: istatistik(olayDongusu, { minTekrar: TEKRAR })
+  };
+}
+
+test('müşteri ve ÜTS CSV dosya fikstüründe 20 tekrarlı hız bütçesi, satır kıyası ve sorgu planı', { timeout: 300000 }, async (t) => {
+  const fikstur = await diskFiksturuOlustur();
+  let sunucu = null;
+  t.after(async () => {
+    try {
+      if (sunucu) await sunucu.kapat();
+    } finally {
+      fikstur.temizle();
+    }
+  });
+  dosyaVerisiEkle(fikstur.dbYolu);
+
+  // Medikal satış yoğun (kalemlerin ~%10'u): plan satışlardan tarih sırasıyla başlar ve erken biter.
+  // Tarih aralığında (şube, tarih) dizin aralığı, işaretli kayıt yokken bildirim tablosu kullanılır.
+  const planDb = new DatabaseSync(fikstur.dbYolu, { readOnly: true });
+  try {
+    const subeId = planDb.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin'").get().sube_id;
+    const tumu = utsPlani(planDb, subeId, {});
+    assert.match(tumu[0], /^SEARCH s USING INDEX idx_satislar_sube_tarih \(sube_id=\?\)$/, tumu.join(' | '));
+    assert.ok(!tumu.includes('USE TEMP B-TREE FOR ORDER BY'), `Tarih sırası dizinden gelmeli: ${tumu.join(' | ')}`);
+    const aralik = utsPlani(planDb, subeId, { bas: '2026-11-01', bit: '2026-11-30' });
+    assert.match(aralik[0], /^SEARCH s USING INDEX idx_satislar_sube_tarih \(sube_id=\? AND tarih>\? AND tarih<\?\)$/, aralik.join(' | '));
+    const bildirilen = utsPlani(planDb, subeId, { durum: 'bildirildi' });
+    assert.match(bildirilen[0], /^SCAN u\b/, bildirilen.join(' | '));
+    assert.ok(bildirilen.some((d) => /^SEARCH k USING INTEGER PRIMARY KEY/.test(d)), bildirilen.join(' | '));
+  } finally {
+    planDb.close();
+  }
+
+  sunucu = await ayriSunucuBaslat({ dbYolu: fikstur.dbYolu });
+  // Temel: dosya isteği olmadan auth süresi ve olay döngüsü. Paylaşımlı makinede PR eşiği bu tabanla
+  // ölçeklenir; ECZAM_HIZ_MUTLAK=1 iken mutlak 100/200 ms bütçesi uygulanır.
+  const temel = await dosyaOlc(sunucu, '/api/auth/me');
+  const probeOlcek = Math.min(3, Math.max(1, (temel.http.ortanca ?? 5) / 5));
+  const donguTabani = temel.olayDongusu.p95 ?? 0;
+  t.diagnostic(`temel auth ${sureOzeti(temel.http)} | boşta olay döngüsü ${sureOzeti(temel.olayDongusu)}`);
+  const asilanEsikler = [];
+  for (const butce of DOSYA_BUTCELERI) {
+    const olcum = await dosyaOlc(sunucu, butce.yol);
+    t.diagnostic(
+      `${butce.yol} | n=${olcum.basari}/${TEKRAR} | HTTP ${sureOzeti(olcum.http)} | ` +
+      `gövde ${olcum.govdeBayt.olculmedi ? 'ölçülmedi' : `${(olcum.govdeBayt.p95 / 1024).toFixed(1)} KiB`} | ` +
+      `yoklama ${sureOzeti(olcum.probe)} | olay döngüsü ${sureOzeti(olcum.olayDongusu)}`
+    );
+    if (olcum.basari !== TEKRAR) asilanEsikler.push(`${butce.yol} ${olcum.basari}/${TEKRAR} başarı: ${JSON.stringify(olcum.hatalar)}`);
+    for (const [ad, ozet, sinir] of [
+      ['HTTP', olcum.http, butce.httpP95Ms],
+      ['Yoklama', olcum.probe, MUTLAK_ESIK ? butce.probeP95Ms : butce.probeP95Ms * probeOlcek],
+      ['Olay döngüsü', olcum.olayDongusu, MUTLAK_ESIK ? butce.olayDongusuP95Ms : butce.olayDongusuP95Ms + donguTabani]
+    ]) {
+      if (ozet.olculmedi) asilanEsikler.push(`${butce.yol} ${ad} ${ozet.n}/${TEKRAR} ölçüm`);
+      else if (ozet.p95 > sinir) asilanEsikler.push(`${butce.yol} ${ad} p95 ${ozet.p95.toFixed(1)} ms > ${sinir.toFixed(1)} ms`);
+    }
+  }
+  assert.deepEqual(asilanEsikler, []);
+
+  // Tam satır kıyası: işçi çıktısı eski sorgu ve müşteri başına bakiye ile bayt bayt aynı.
+  await sunucu.kotaSifirla();
+  const [musteriYanit, utsYanit] = await Promise.all([MUSTERI_CSV_YOLU, UTS_CSV_YOLU].map((yol) =>
+    fetch(sunucu.base + yol, { headers: { Cookie: sunucu.cerez } })));
+  for (const [yanit, dosya] of [[musteriYanit, 'musteriler.csv'], [utsYanit, 'uts-bekliyor.csv']]) {
+    assert.equal(yanit.status, 200);
+    assert.match(yanit.headers.get('content-type') || '', /^text\/csv; charset=utf-8/i);
+    assert.equal(yanit.headers.get('content-disposition'), `attachment; filename="${dosya}"`);
+  }
+  const musteriMetin = Buffer.from(await musteriYanit.arrayBuffer()).toString('utf8');
+  const utsMetin = Buffer.from(await utsYanit.arrayBuffer()).toString('utf8');
+  const refDb = new DatabaseSync(fikstur.dbYolu, { readOnly: true });
+  try {
+    const subeId = refDb.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin'").get().sube_id;
+    const musteriSayisi = refDb.prepare('SELECT COUNT(*) AS n FROM musteriler').get().n;
+    const musteriSatirlari = musteriMetin.split('\n');
+    assert.equal(musteriSatirlari[0], MUSTERI_CSV_BASLIK);
+    assert.equal(musteriSatirlari.length, musteriSayisi + 1, 'Başlık + tüm müşteriler CSV içinde olmalı');
+    assert.ok(musteriSatirlari.some((satir) => satir.startsWith(`"' =HYPERLINK(""http://ornek.invalid"",""Deneme"")";`)), 'Formül gibi başlayan müşteri adı metne çevrilmeli');
+    const beklenenMusteri = beklenenMusteriCsv(refDb).split('\n');
+    for (let i = 0; i < beklenenMusteri.length; i++) {
+      if (musteriSatirlari[i] !== beklenenMusteri[i]) assert.fail(`Müşteri CSV satır ${i + 1} farklı:\n  gelen:    ${musteriSatirlari[i]}\n  beklenen: ${beklenenMusteri[i]}`);
+    }
+
+    const utsSatirlari = utsMetin.split('\r\n');
+    const beklenenUts = beklenenUtsCsv(refDb, subeId).split('\r\n');
+    assert.equal(utsSatirlari[0], UTS_CSV_BASLIK);
+    assert.ok(utsSatirlari.length > 1000, `ÜTS dosyası büyük olmalı: ${utsSatirlari.length}`);
+    assert.ok(utsSatirlari.length <= 2001, 'ÜTS dosyası 2000 satırla sınırlı');
+    assert.equal(utsSatirlari.length, beklenenUts.length);
+    for (let i = 0; i < beklenenUts.length; i++) {
+      if (utsSatirlari[i] !== beklenenUts[i]) assert.fail(`ÜTS CSV satır ${i + 1} farklı:\n  gelen:    ${utsSatirlari[i]}\n  beklenen: ${beklenenUts[i]}`);
+    }
+    assert.ok(utsSatirlari.some((s) => s.includes(';"\'\t=1+1;Deneme ""Medikal""";')), 'Formül gibi başlayan ürün adı metne çevrilmeli');
+  } finally {
+    refDb.close();
+  }
+});
+
+test('müşteri ve ÜTS CSV rol, başlık, bakiye ve formül kaçışını korur', async (t) => {
+  const { base, kapat } = await sunucuBaslat();
+  t.after(kapat);
+  const admin = await girisliIstemci(base, 'admin');
+  const eczaci = await girisliIstemci(base, 'eczaci');
+  const kasiyer = await girisliIstemci(base, 'kasiyer');
+  for (const yol of [MUSTERI_CSV_YOLU, UTS_CSV_YOLU]) {
+    assert.equal((await kasiyer.get(yol)).status, 403, `${yol} kasiyere kapalı`);
+    const yetkisiz = await fetch(base + yol);
+    assert.equal(yetkisiz.status, 401, `${yol} oturumsuz kapalı`);
+  }
+
+  const musteri = baseDb.prepare("INSERT INTO musteriler (ad_soyad, telefon, tc_no) VALUES (?, '05550000000', '10000000146')")
+    .run('@Deneme Musteri;Formul').lastInsertRowid;
+  baseDb.prepare("INSERT INTO cari_hareketler (musteri_id, tip, tutar) VALUES (?, 'borc', 10.25), (?, 'borc', 0.5), (?, 'tahsilat', 3)")
+    .run(musteri, musteri, musteri);
+  const urun = baseDb.prepare(
+    "SELECT i.id FROM ilaclar i JOIN ilac_stok st ON st.ilac_id = i.id WHERE st.stok >= 3 AND i.receteli = 0 AND i.recete_turu IS NULL AND i.id != 1 LIMIT 1"
+  ).get().id;
+  const eski = baseDb.prepare('SELECT ad, urun_tipi FROM ilaclar WHERE id = ?').get(urun);
+  baseDb.prepare("UPDATE ilaclar SET urun_tipi = 'medikal', ad = ? WHERE id = ?").run(' -1+1 Deneme Medikal', urun);
+  t.after(() => baseDb.prepare('UPDATE ilaclar SET ad = ?, urun_tipi = ? WHERE id = ?').run(eski.ad, eski.urun_tipi, urun));
+  const satis = (await admin.post('/api/satislar', {
+    kalemler: [{ ilac_id: urun, adet: 2 }], odeme_tipi: 'nakit', hasta_tc: '10000000146', musteri_id: musteri
+  })).data;
+  assert.ok(satis.id, JSON.stringify(satis));
+
+  // istemci.get() BOM'u siler; ham baytlar ayrıca okunur.
+  const hamCsv = async (istemci, yol) => {
+    const yanit = await fetch(base + yol, { headers: { Cookie: istemci.cerez() } });
+    return { status: yanit.status, headers: yanit.headers, data: Buffer.from(await yanit.arrayBuffer()).toString('utf8') };
+  };
+  const [adminMusteri, eczaciMusteri] = await Promise.all([hamCsv(admin, MUSTERI_CSV_YOLU), hamCsv(eczaci, MUSTERI_CSV_YOLU)]);
+  for (const yanit of [adminMusteri, eczaciMusteri]) {
+    assert.equal(yanit.status, 200);
+    assert.match(yanit.headers.get('content-type'), /^text\/csv; charset=utf-8/i);
+    assert.equal(yanit.headers.get('content-disposition'), 'attachment; filename="musteriler.csv"');
+  }
+  assert.equal(adminMusteri.data, eczaciMusteri.data);
+  const musteriSatirlari = adminMusteri.data.split('\n');
+  assert.equal(musteriSatirlari[0], MUSTERI_CSV_BASLIK);
+  assert.equal(musteriSatirlari.length, baseDb.prepare('SELECT COUNT(*) AS n FROM musteriler').get().n + 1);
+  const formulSatiri = musteriSatirlari.find((s) => s.includes('Deneme Musteri'));
+  assert.ok(formulSatiri.startsWith("'@Deneme Musteri,Formul;05550000000;"), formulSatiri);
+  assert.ok(formulSatiri.endsWith(';Yeni;' + new Date().toISOString().slice(0, 10) + ';7.75'), formulSatiri);
+  assert.ok(!adminMusteri.data.includes('10000000146'), 'Müşteri dosyasına TC yazılmaz');
+  assert.equal(adminMusteri.data, beklenenMusteriCsv(baseDb));
+
+  const uts = await hamCsv(eczaci, `${UTS_CSV_YOLU}?durum=bekliyor`);
+  assert.equal(uts.status, 200);
+  assert.match(uts.headers.get('content-type'), /^text\/csv; charset=utf-8/i);
+  assert.equal(uts.headers.get('content-disposition'), 'attachment; filename="uts-bekliyor.csv"');
+  const utsSatirlari = uts.data.split('\r\n');
+  assert.equal(utsSatirlari[0], UTS_CSV_BASLIK);
+  const satir = utsSatirlari.find((s) => s.split(';')[1] === String(satis.id));
+  assert.ok(satir, uts.data);
+  assert.equal(satir.split(';').slice(3).join(';'), `"' -1+1 Deneme Medikal";;;2;10000000146;bekliyor`);
+  // Medikal satış az: plan ürün tipinden başlar, kaleme ilac_id dizini ile iner, satışı birincil anahtarla okur.
+  const subeId = baseDb.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'eczaci'").get().sube_id;
+  const plan = utsPlani(baseDb, subeId, {});
+  assert.match(plan[0], /^SCAN i\b/, plan.join(' | '));
+  assert.ok(plan.some((d) => /^SEARCH k USING (COVERING )?INDEX idx_satis_kalemleri_ilac\b/.test(d)), plan.join(' | '));
+  assert.ok(plan.some((d) => /^SEARCH s USING INTEGER PRIMARY KEY/.test(d)), plan.join(' | '));
+  assert.equal(agirIs.utsCsvHucre('\t=1+1'), `"'\t=1+1"`);
+  assert.equal(agirIs.utsCsvHucre('"=1+1'), `"'""=1+1"`);
+  assert.equal(agirIs.utsCsvHucre('Deneme;Urun'), '"Deneme;Urun"');
+  assert.equal(agirIs.utsCsvHucre('8690000000001'), '8690000000001');
+
+  // Geçersiz veya dizi filtreler yoksayılır; dosya adı yalnızca bilinen durumu taşır.
+  const garip = await hamCsv(admin, `${UTS_CSV_YOLU}?durum=../x&bas=2026-01-01&bas=2026-02-01&bit=x`);
+  assert.equal(garip.status, 200);
+  assert.equal(garip.headers.get('content-disposition'), 'attachment; filename="uts-bekliyor.csv"');
+  assert.equal(garip.data, uts.data);
+});
+
+test('müşteri ve ÜTS dosya işçisi önceden, çalışırken ve kuyruktayken iptal edilebilir', async () => {
+  for (const isAdi of ['musteriCsv', 'utsCsv']) {
+    const iptal = new AbortController();
+    iptal.abort();
+    await assert.rejects(() => agirIs.calistir(isAdi, { subeId: 1, query: {} }, { signal: iptal.signal }), { code: 'ABORT_ERR' });
+  }
+  const fikstur = await diskFiksturuOlustur({
+    urun: 100, musteri: 20, satis: 20, satisKalemi: 60, fatura: 4, faturaKalemi: 40, tedarikci: 4
+  });
+  const baglanti = new DatabaseSync(fikstur.dbYolu, { readOnly: true });
+  try {
+    for (const isAdi of ['musteriCsv', 'utsCsv']) {
+      const baslat = (signal) => dbContext.run(baglanti, () => agirIs.calistir(isAdi, { subeId: 1, query: {} }, { signal }));
+      const calisan = new AbortController();
+      const siradaki = new AbortController();
+      const birinci = baslat(calisan.signal);
+      const ikinci = baslat();
+      const ucuncu = baslat(siradaki.signal);
+      const denetim = Promise.allSettled([
+        assert.rejects(birinci, { code: 'ABORT_ERR' }),
+        ikinci,
+        assert.rejects(ucuncu, { code: 'ABORT_ERR' })
+      ]);
+      siradaki.abort();
+      calisan.abort();
+      const [calisanSonuc, tamamlanan, kuyrukSonuc] = await denetim;
+      for (const sonuc of [calisanSonuc, tamamlanan, kuyrukSonuc]) {
+        if (sonuc.status === 'rejected') throw sonuc.reason;
+      }
+      assert.ok(Buffer.isBuffer(tamamlanan.value));
+      assert.ok(tamamlanan.value.toString('utf8').startsWith(isAdi === 'musteriCsv' ? MUSTERI_CSV_BASLIK : UTS_CSV_BASLIK));
+    }
+  } finally {
+    baglanti.close();
+    fikstur.temizle();
+  }
+});

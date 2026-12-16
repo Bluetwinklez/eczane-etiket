@@ -3,7 +3,8 @@
   let sepet = [];
   let sepetKarekod = []; // okutulan karekodlar: { kod, ilac_id }
   let sonAramaSonuclari = [];
-  let genelKisayolDinleyici = null;
+  // Kisayol dinleyicisi sayfa omruna baglanir; modul duzeyinde kapanis tutulmaz (son POS ekranini bellekte tutardi).
+  const kisayolKaldiricilari = new WeakMap();
   let onizlemeSayaci = 0;
   let etkilesimSayaci = 0;
   let sonEtkilesim = null;
@@ -1230,8 +1231,8 @@
         });
       });
 
-      if (genelKisayolDinleyici) document.removeEventListener('keydown', genelKisayolDinleyici);
-      genelKisayolDinleyici = (e) => {
+      kisayolKaldiricilari.get(container)?.();
+      const genelKisayolDinleyici = (e) => {
         if (location.hash !== '#satis') return;
         if (e.key === 'F2') {
           e.preventDefault();
@@ -1244,7 +1245,7 @@
           document.getElementById('pos-tamamla')?.click();
         }
       };
-      document.addEventListener('keydown', genelKisayolDinleyici);
+      kisayolKaldiricilari.set(container, SayfaIsleri.belgeDinleyicisi(container, 'keydown', genelKisayolDinleyici));
     }
   };
 

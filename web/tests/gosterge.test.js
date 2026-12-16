@@ -65,11 +65,16 @@ async function gostergeyiAc(kalemler = [], { rol = 'kasiyer', yanitlar = {} } = 
   };
   const acilanEtiketler = [];
   const istekler = [];
+  const belgeDinleyicileri = new Set();
   const window = { KullanimEtiketi, matchMedia: () => ({ matches: false }), KullanimEtiketleriAc: (id) => acilanEtiketler.push(id) };
   runInNewContext(kaynak, {
     window,
     CURRENT_USER: { rol },
-    document: { getElementById: () => null, addEventListener() {} },
+    document: {
+      getElementById: () => null,
+      addEventListener: (_tur, dinleyici) => belgeDinleyicileri.add(dinleyici),
+      removeEventListener: (_tur, dinleyici) => belgeDinleyicileri.delete(dinleyici)
+    },
     UI: { esc: String, tarih: () => '', tl: String },
     Api: { get: async (yol) => {
       istekler.push(yol);
@@ -82,8 +87,22 @@ async function gostergeyiAc(kalemler = [], { rol = 'kasiyer', yanitlar = {} } = 
     sessionStorage: { getItem: () => JSON.stringify([{ id: 1, ad: 'Test ürünü', satis_fiyati: 127.45, adet: 1 }]) }
   });
   await window.EczamGosterge.render(container);
-  return { kart, panel, etiket, acilanEtiketler, sepet, alinan, ustu, arama, sutunlar, onizleme, kalemSec, dozlar, container, istekler };
+  return { kart, panel, etiket, acilanEtiketler, sepet, alinan, ustu, arama, sutunlar, onizleme, kalemSec, dozlar, container, istekler, window, belgeDinleyicileri };
 }
+
+test('gosterge: ayni kutuda yeniden cizim Escape ve / dinleyicilerini biriktirmez, kopan panel dinleyiciyi hemen birakir', async () => {
+  const { window, container, panel, belgeDinleyicileri } = await gostergeyiAc();
+  // 1 genel kisayol (F3/F4/F6/F10, bir kez baglanir) + Escape + /
+  const genel = [...belgeDinleyicileri][0];
+  assert.equal(belgeDinleyicileri.size, 3);
+  await window.EczamGosterge.render(container);
+  await window.EczamGosterge.render(container);
+  assert.equal(belgeDinleyicileri.size, 3);
+  // Panel belgeden koptuysa ilk tus olayi sayfanin iki dinleyicisini de kaldirir
+  panel.isConnected = false;
+  [...belgeDinleyicileri][1]({ key: 'a', target: {} });
+  assert.deepEqual([...belgeDinleyicileri], [genel]);
+});
 
 test('gosterge: onizleme secili satis kaleminin kayitli dozunu ve ac/tok bilgisini gosterir', async () => {
   const { kart, onizleme, kalemSec, dozlar } = await gostergeyiAc([

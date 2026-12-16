@@ -763,12 +763,27 @@ Bağımsız denetimde paket öncesi commit ile düzeltilmiş çalışma ağacı 
 | Hafif kipte giriş → en uzun görev | 639 / 819 | 549 / 754 | 100 |
 
 ### PAKET 09: Statik kabuk ve çevrimdışı bütçe
+- Durum: Tamamlandı. Masaüstü ilk ekranında kritik olmayan 3 betik (`fatura-ocr.js`, `belgeler.js`, `asistanPenceresi.js`) ve mobilde kamera/OCR (`vendor/zxing.min.js`, `/js/fatura-ocr.js`) ilk kullanımda sürümlü yüklenen `tembel-yukle.js` katmanına ayrıldı (`index.html` 30 → 28 kritik betik); çevrimdışı durumda henüz indirilmemiş modüller için anlaşılır hata mesajı ve çevrimiçi ilk kullanım sonrası SW önbellekleme sözleşmesi eklendi. İlk ekranda başlık fontu `kabuk-font.css` ile yalnız `Manrope` (latin + latin-ext, 39,1 KiB, Türkçe glifler tam) kullanacak biçimde daraltıldı. `statik.js` mobil JS/CSS ve `sw.js` dosyalarını içerik özetine dahil eder, `/mobil/` HTML bağlantılarını `?v=<surum>` ile `immutable` sunar ve `/mobil/sw.js` içindeki `SURUM` değerini `eczanem-mobil-<surum>` olarak statik sürümle eşleştirir.
 - Bağımlı: 01
 - Dosyalar: `web/server/statik.js`, `web/public/index.html`, `web/public/mobil/index.html`, `web/public/mobil/sw.js`, `web/tests/statik.test.js`
 - Yapılacak: 1. Font/görsel/kritik JS boyutu. 2. Kamera/OCR'ı tembel yükleme ve offline sözleşmesiyle ayır. 3. SW ve statik sürümü güncelleme testinde eşleştir. Fatura paketleriyle birlikte 20–22.
 - Ölçüt: Masaüstü 30 betik, font envanteri 144,1 KiB ve telefon SW 22 kayıt → ≤28 kritik betik, ilk ekranda font ≤100 KiB, kabuk ağdan ≤500 KiB. 20 temiz bağlam, başlık ve Cache Storage.
 - Kabul testleri: web/tests/statik.test.js codec ve cache; web/e2e/mobil.spec.js offline ve ilk tarama.
 - Riskler: Eski SW ve yeni uygulama karışımı, font glifleri.
+
+Aynı Windows ortamında yerel Chrome ile 20'şer temiz tarayıcı bağlamında (masaüstü 1366×768 ve mobil 390×844) değişiklik öncesi ve sonrası ölçüldü. Değerler ortanca / p95 biçimindedir.
+
+| Ölçüm (20 temiz bağlam) | Önce | Sonra | Hedef |
+| --- | ---: | ---: | ---: |
+| Masaüstü `index.html` kritik betik adedi | 30 | 28 | ≤28 |
+| Masaüstü ilk ekranda font (ağdan) | 146,8 / 146,8 KiB | 40,4 / 40,4 KiB | ≤100 KiB |
+| Masaüstü kabuk ağdan | 357,2 / 357,2 KiB | 249,3 / 249,3 KiB | ≤500 KiB |
+| Masaüstü hazır süresi | 591,0 / 793,3 ms | 640,1 / 1.586,6 ms | — |
+| Mobil ilk ekranda font (ağdan) | 40,4 / 146,8 KiB | 40,4 / 40,4 KiB | ≤100 KiB |
+| Mobil kabuk ağdan | 236,8 / 343,2 KiB | 141,8 / 141,8 KiB | ≤500 KiB |
+| Mobil SW Cache Storage kayıt | 22,0 / 22,0 | 19,0 / 19,0 | — |
+| Mobil SW Cache Storage boyut | 831,6 / 831,6 KiB | 372,4 / 372,4 KiB | ≤500 KiB |
+| Mobil hazır süresi | 396,8 / 726,6 ms | 361,0 / 972,6 ms | — |
 
 ### PAKET 10: Telefon boşta yoklaması
 - Bağımlı: 01
@@ -842,12 +857,30 @@ Kalan iş: stok analizi her sayfa isteğinde bütün analizi yeni işçide başt
 - Riskler: Sapma ve uzun backfill; ham defter referans.
 
 ### PAKET 16: Etiket ve paket kıyası
+- Durum: Kod tarafı uygulandı; onedir/onefile UPX A/B ve farklı forma geçişteki Tk yerleşim süresi açık. `data.py` ad anahtarını (`tr_fold`) LRU önbellekte tutar, `search_drugs`/`find_drug` her sorguda 20.000 adı yeniden sadeleştirmez; `drugs.json` bayt olarak okunur ve normalizasyon hızlı yoldan geçer. `main.py` aynı formdaki ilaca geçişte (ve odak çıkışında aynı ilaçta) hızlı talimat düğmelerini silip yeniden kurmaz; form değişince var olan düğmeleri yeniden kullanır. Bu yeniden kurma, gizli pencerede ilaç seçimi başına tüm pencere yerleşimini baştan hesaplatıyordu (Bölüm 2.8'deki 453,7 ms önizleme p95'inin kaynağı). `eczane_etiket.spec` A/B için `ECZANE_ETIKET_UPX=0/1` kabul eder; varsayılan değişmedi. Bu makinede PyInstaller ve UPX olmadığı, Windows derlemesi yapılamadığı için A/B ölçülmedi. Hız bütçesi `tests/test_etiket_hiz.py` (20 tekrar; `ECZAM_HIZ_MUTLAK=1` ile plan hedefleri).
 - Bağımlı: yok
 - Dosyalar: `eczane_etiket/data.py`, `eczane_etiket/main.py`, `eczane_etiket/label_pdf.py`, `eczane_etiket.spec`, `tests/test_etiket_hiz.py`
 - Yapılacak: 1. Tam bağımlılıklı Windows ile Tk/PDF bazını al. 2. Normalize arama anahtarını tekrar kullan. 3. Onedir ve onefile UPX A/B.
 - Ölçüt: JSON 122,2 / 194,1 ms, gizli Tk arama 33,3 / 51 ms, önizleme 25,5 / 453,7 ms → JSON ≤120 ms, arama/önizleme uçtan uca ≤220 ms, 3 PDF ≤250 ms ve RSS ≤120 MiB. 20 farklı kayıt ve eş paket.
 - Kabul testleri: tests/test_etiket_hiz.py 20 tekrar; tests/test_onizleme_gecikme.py ve tests/test_label_pdf.py çıktı eşitliği.
 - Riskler: Kullanım sırası, PDF glifleri, UPX imzası ve Defender.
+
+Paket 16 ölçümü: Windows Server 2022, Python 3.15.2, reportlab 5.1.3, gizli Tk penceresi, 20.000 sentetik kayıt (4,95 MiB `drugs.json`, girintili). Makine ölçüm sırasında başka işlerle %100 CPU yükündeydi; önce/sonra aynı betikle iki tur dönüşümlü koşuldu, tablo iki turun aralığıdır (ortanca / p95, duvar saati ms). Tk satırları çağrı + `update_idletasks`; 150 ms gecikme hariç.
+
+| Ölçüm (20 tekrar) | Önce | Sonra | Hedef |
+| --- | ---: | ---: | ---: |
+| load_drug_list | 256–282 / 331–380 | 207–284 / 297–376 | ≤120 (açık) |
+| search_drugs geniş | 84–94 / 129–151 | 52–68 / 96–137 | — |
+| search_drugs tam ad | 63–75 / 89–127 | 23–28 / 40–58 | — |
+| Tk gizli arama | 49–66 / 225–277 | 37–40 / 250–295 | +150 ≤220 |
+| Tk ilaç seçimi, aynı form | 612–653 / 824–870 | 7–8 / 14–18 | +150 ≤220 |
+| Tk odak çıkışı, aynı ilaç | 366–510 / 534–573 | 6–14 / 8–27 | — |
+| Tk ilaç seçimi, farklı form | 680–713 / 1.568–1.651 | 640–780 / 1.145–1.603 | açık |
+| Tk önizleme | 4–6 / 14 | 3–5 / 11–23 | +150 ≤220 |
+| 3 etiket PDF | 17–28 / 37–98 | 14–19 / 38–78 | ≤250 |
+| Çalışma kümesi MiB | 103–104 | 106–107 | ≤120 |
+
+`load_drug_list` yükte gürültülü; aynı makinede ayrık ölçümde 360 / 508 → 185 / 218 ms. Form değişiminde yalnızca çerçeve başlığının değişmesi bile bu makinede ~220 ms CPU yerleşim maliyeti; çözümü Tk düzenini değiştirmeyi gerektirir, bu pakette yapılmadı. Önbellek ~4 MiB ek bellek getirir.
 
 ### PAKET 17: Windows hazırlık ve kurtarma
 - Bağımlı: 01
@@ -856,9 +889,11 @@ Kalan iş: stok analizi her sayfa isteğinde bütün analizi yeni işçide başt
 - Ölçüt: Sabit çöküş aralığı 5 sn, kısayol açılışı ölçülmedi → sağlık/durma ≤4 sn, süreç sayısı 1.
 - Kabul testleri: kurulum/sihirbaz/deneme.ps1 20 başlat/durdur, çift tıklama, port meşgul ve yükseltme.
 - Riskler: Hizmet hesabı, veri ACL, yönetici izni ve güncelleme yarışı.
+- Durum: Kısmen uygulandı. `eczam-sunucu.bat` kilit dosyasıyla (`web/data/sunucu.kilit`) tek örnek çalışır; çöküşte 1, 2, 4, 8, 16, 30 sn artan bekleme kullanır (sabit 5 sn kalktı), 10 hızlı çöküşten sonra bırakır, bekleme sırasında durdurma bayrağını görür. `eczam-gizli-baslat.vbs` kilitliyken ikinci süreç açmaz, `eczam-baslat.bat` ve `eczam-durdur.bat` `PORT` değişkenine uyar; durdurma en çok 4 sn bekler ve başlatıcı kilidi bırakınca döner (güncelleme dosyaları ezerken kilitli kalmaz), zorla kapatma yalnızca node.exe sürecine uygulanır. `deneme.ps1 -Hiz` geçici klasör, geçici port ve geçici veriyle 20 başlat/durdur, çift tıklama, port meşgul ve yükseltme senaryolarını çalıştırır. Aynı makinede, başka işlerin yüklediği ortamda ve aynı anda dönüşümlü 20'şer tur (ortanca / p95): başlatma→sağlık eski 3.207 / 14.998 ms, yeni 6.439 / 25.935 ms (yük dalgalanması; sakin turlarda ikisi de ≈2.6–3,2 sn, yani başlatma süresi değişmedi); durdurma 2.515 / 5.255 → 2.690 / 14.935 ms (yük). Yeni betiklerle sakin koşuda 20 tur: başlatma 2.623 / 3.953 ms, durdurma 2.396 / 3.161 ms, süreç sayısı 1 node + 1 yönetici. Çift tıklama (2 gizli başlatıcı + 2 kısayol): eski betiklerde 4–5 yönetici süreci ve 9.653 ms durdurma, yenide 1 node + 1 yönetici ve 2.737 ms. Port meşgul: eski sabit 5 sn, yeni 1, 2, 4 sn. Windows hizmeti (hesap, veri ACL, yönetici izni) ve gerçek kurulum sihirbazıyla yükseltme A/B'si **ölçülmedi** (bu makinede kurulum ve hizmet kurulmadı); Inno Setup derleyicisi bulunmadığından `eczam.iss` yalnızca `sunucu.kilit` dosyasının eski kurulumdan taşınmaması için değişti ve derlenmedi.
 
 
 ### PAKET 18: Müşteri ve ÜTS dosya akışı
+- Durum: Uygulandı. Müşteri ve ÜTS CSV'si `agirIs.js` hafif salt okunur işçisinde üretilir (en çok 2 eşzamanlı iş, sıra iptali, istemci bağlantıyı kapatınca işçi sonlandırılır). İşçinin açtığı dosya yolu sunucunun kendi bağlantısından alınır; istekten yalnızca `bas`, `bit` ve `durum` geçer. Müşteri bakiyesi müşteri başına sorgu yerine tek gruplu sorguyla bulunur, satırlar akarak CSV'ye yazılır ve TC dosyaya girmez. ÜTS listesi en çok 2000 satırdır. Plan, medikal kalem sayısı `aday² < 1000 × toplam kalem` ise ürün tipinden (`idx_satis_kalemleri_ilac`), bildirildi/gerekmez listesinde işaretli kayıtlardan, aksi halde `(sube_id, tarih)` dizininden yeni → eski başlar. Tarih aralığı geniş UTC sınırıyla dizinde daraltılır, kesin yerel gün ardından denetlenir. Ürün tipinden başlayan plan tarih aralığında satışı birincil anahtarla okur. ÜTS hücrelerinde baştaki boşluk veya tırnaktan sonra gelen `= + - @`, sekme ve satır başı da metne çevrilir. Bekleyen sayısı da ürün tipinden sayılır. `export.js` pdfkit'i yalnızca PDF üretirken yükler.
 - Bağımlı: 01, 04
 - Dosyalar: web/server/routes/musteriler.js, web/server/routes/uts.js, web/server/agirIs.js, web/server/export.js, web/tests/hiz-butcesi.test.js
 - Yapılacak: 1. Müşteri ve ÜTS CSV okumalarını bounded işçi/çıktı üretimine taşı. 2. ÜTS sorgusunda şube, ürün tipi ve tarih kısıtının planını denetle. 3. İptal, büyük dosya ve doğru karakter kaçışını doğrula.
@@ -866,8 +901,34 @@ Kalan iş: stok analizi her sayfa isteğinde bütün analizi yeni işçide başt
 - Kabul testleri: web/tests/hiz-butcesi.test.js CSV satır sayısı, rol ve başlıklar; web/e2e/uts-defteri.spec.js filtre, durum ve çıktı davranışı.
 - Riskler: Müşteri kişisel verisinin erişim kuralı ve CSV formül kaçışı; işçi dosya yolunu ve iptali doğrulamalı.
 
+Paket 01 disk fikstürü (20.016 ürün, 8.002 müşteri, 180.000 kalem) ayrı sunucu sürecinde, 15 ms aralıklı `auth/me` yoklamasıyla 20'şer HTTP tekrarı ölçüldü. Olay döngüsü her tekrardan önce sıfırlanan `/api/sistem/yavas-istekler` gecikme özetinden (20 ms çözünürlük) okundu. "Medikal" satırlarında ürünlerin onda biri medikal, müşterilerin yarısında cari hareket vardır. Değerler ortanca / p95, ms. İki ölçüm aynı paylaşımlı makinede farklı arka plan yükü altında alındı; HTTP farkının bir bölümü yükten gelebilir.
+
+| Uç | HTTP önce | HTTP sonra | auth önce | auth sonra | Olay döngüsü önce | Olay döngüsü sonra |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Müşteri CSV (807,5 KiB) | 760,7 / 1.026,0 | 232,4 / 273,5 | 708,1 / 1.009,0 | 4,4 / 10,3 | 20,2 / 945,3 | 31,7 / 34,9 |
+| ÜTS CSV, standart fikstür (boş liste) | 315,3 / 364,1 | 24,3 / 29,7 | 317,9 / 365,6 | 3,5 / 5,0 | ölçülemedi* | 0,0 / 27,2 |
+| ÜTS CSV, standart, 2 yıllık aralık | 431,2 / 503,2 | 25,7 / 32,9 | 437,0 / 512,0 | 3,9 / 5,1 | 0,0 / 413,9 | 0,0 / 26,2 |
+| Müşteri CSV, medikal (817,3 KiB) | 872,1 / 978,6 | 291,7 / 344,6 | 818,8 / 913,9 | 6,0 / 7,6 | 28,8 / 907,5 | 31,7 / 33,7 |
+| ÜTS CSV, medikal (2000 satır, 126,6 KiB) | 91,7 / 115,8 | 186,2 / 270,5 | 84,3 / 111,0 | 9,4 / 17,9 | 0,0 / 93,0 | 32,8 / 39,9 |
+| ÜTS CSV, medikal, 2 yıllık aralık | 101,0 / 120,1 | 115,3 / 150,0 | 92,0 / 115,7 | 4,4 / 7,4 | 0,0 / 98,6 | 31,7 / 32,2 |
+
+\* Kısa isteklerde gecikme histogramına örnek düşmediği için 0 görünür; önceki ÜTS satırlarında kasa engeli auth sütunundadır.
+
+Her dosya ≤4 sn, eşzamanlı auth ≤100 ms ve olay döngüsü ≤200 ms hedefleri sağlandı. Yoğun medikal ÜTS dosyasında HTTP süresi işçi bağlantısı ve sayım sorgusu yüzünden 90–150 ms uzadı; kasa yoklaması bu sırada 84 / 111 ms'den 9 / 18 ms'ye indi. Sorgu düzeyinde (20 tekrar, aynı süreç) medikal satışı az fikstürde ÜTS listesi tarihsiz 347,8 / 615,3 → 17,3 / 21,1 ms, bildirildi listesi 382,1 / 601,0 → 0,3 / 1,3 ms oldu. Medikal oranı %10 ve %50 iken tarih planı korunur ve süre 20–110 ms aralığında kalır. Sonuçlar eski sorguyla satır satır aynıdır. `web/tests/hiz-butcesi.test.js` 20 tekrarlı bütçe, tam satır kıyası, plan, rol, başlık, kaçış ve iptal; `web/e2e/uts-defteri.spec.js` filtre, durum ve dosya çıktısını denetler. Fiziksel 4 GB/HDD cihazda ölçülmedi.
+
 
 ### PAKET 19: Gezinmede ayrılmış DOM düğümleri
+- Durum: Uygulandı. Heap snapshot'ta ayrılmış ana sayfa panelinin tutucu zinciri `HTMLDocument → keydown dinleyicisi → escDinle kapanışı → panel` çıktı. Her ana sayfa dönüşü eski tahtayı sonraki tuş olayına kadar bellekte tutuyordu. `SayfaIsleri.belgeDinleyicisi` belge dinleyicilerini sayfa ömrüne bağlar. Sayfadan çıkınca dinleyiciler hemen kaldırılır, saklanan sayfa (taslak veya süren istek) geri gelince yeniden bağlanır. Saklı sayfadayken basılan ilk tuş artık Escape ve "/" dinleyicilerini kalıcı olarak silmez. Aynı kutuda yeniden çizimde önceki dinleyiciler bırakılır. Ölçüm 5 ekranda (ana sayfa, satış, ilaçlar, giderler, müşteriler) 200 geçiş, her 10 geçişte çift GC ve CDP `Performance.getMetrics` sayaçlarıyla yapıldı. Değerler 20 temiz bağlamın ortanca / p95 değeridir.
+
+| Ölçüm (20 tekrar) | Önce | Sonra | Hedef |
+| --- | ---: | ---: | ---: |
+| CDP düğümü, başlangıç → 200. geçiş | 1.991 → 22.138,5 / 25.032,4 | 1.404 → 1.681,5 / 2.028 | — |
+| Düğüm artışı, başlangıca göre | %1.096,2 / %1.434,7 | %19,7 / %44,4 | ≤%10 |
+| Düğüm artışı, ilk dönüşe (10. geçiş) göre | %557,3 / %611,9 | −%10,5 / %3,5 | ≤%10 |
+| JS dinleyici sayacı, 200. geçiş | 678 / 713,4 | 139 / 152,2 | — |
+| Heap artışı (MiB) | 0,87 / 0,94 | 0,56 / 0,59 | ≤10 |
+
+Ana sayfa dönüşündeki birikim giderildi. Heap ve ilk dönüşe göre düğüm hedefleri sağlandı. Soğuk başlangıca göre kalan %20–44 sınırlı ve sabit bir fazladır: satış görünümü modül düzeyindeki kısayol kapanışıyla son POS DOM'unu tutuyor (`views/satis.js`, bu paketin dosyası değil). Bu fazla geçiş sayısıyla büyümez. `web/e2e/bellek.spec.js` bütçe testi, ilk dönüşü taban alarak her 10 geçişte düğüm ve dinleyici sayısını ≤%10, heap artışını ≤10 MiB ile sınırlar. Bu test `playwright.config.js` eşleşme listesine eklendi.
 - Bağımlı: 01
 - Dosyalar: web/public/js/app.js, web/public/js/views/gosterge.js, web/e2e/bellek.spec.js, web/e2e/sayfa-saklama.spec.js
 - Yapılacak: 1. 5 ekran ve 200 geçişte sınırlı heap snapshot ile retainer zincirini çıkar. 2. Ana sayfanın Escape ve slash dinleyicilerini sonraki klavye olayını beklemeden görünüm yaşam döngüsünde kaldır. 3. Saklı taslak ve devam eden istek senaryolarını ayrı sınayıp dinleyicileri geri yükle.

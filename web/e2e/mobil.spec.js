@@ -2069,3 +2069,96 @@ test('iPhone Fatura Tara fotoğraf taslağındaki küçük resme dokununca seçi
 
   expect(hatalar).toEqual([]);
 });
+
+test('mobil kabuk ilk yüklemede kamera/OCR ve ağır font indirmez, SW çevrimdışı açar ve ilk taramada tembel yükler', async ({ page, context, eczam }) => {
+  const hatalar = [];
+  const istekler = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  page.on('request', (req) => istekler.push(new URL(req.url()).pathname));
+
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/ozet');
+  await expect(page.locator('#alt-gezinme')).toBeVisible();
+  await page.evaluate(() => globalThis.document.fonts.ready);
+
+  // İlk ekranda zxing, fatura-ocr ve Bricolage fontu indirilmemeli
+  expect(istekler).not.toContain('/mobil/vendor/zxing.min.js');
+  expect(istekler).not.toContain('/js/fatura-ocr.js');
+  expect(istekler.some((p) => p.includes('bricolage-grotesque'))).toBe(false);
+
+  // SW kurulur, cache adı statik sürümle eşleşir ve Cache Storage <= 500 KiB kalır
+  const swBilgi = await page.evaluate(async () => {
+    await globalThis.navigator.serviceWorker.ready;
+    const adlar = await globalThis.caches.keys();
+    let bayt = 0;
+    let kayit = 0;
+    for (const ad of adlar) {
+      const c = await globalThis.caches.open(ad);
+      const keys = await c.keys();
+      kayit += keys.length;
+      for (const k of keys) {
+        const resp = await c.match(k);
+        if (resp) bayt += (await resp.clone().arrayBuffer()).byteLength;
+      }
+    }
+    return { adlar, bayt, kayit };
+  });
+  expect(swBilgi.adlar.some((a) => /^eczanem-mobil-[0-9a-f]{10}$/.test(a))).toBe(true);
+  expect(swBilgi.bayt).toBeLessThanOrEqual(500 * 1024);
+
+  // Çevrimdışında kabuk SW önbelleğinden açılır; indirilmemiş OCR anlaşılır çevrimdışı hata verir
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#uygulama')).toBeVisible();
+  const cevrimdisiHata = await page.evaluate(async () => {
+    try {
+      await globalThis.FaturaOCR.oku(['data:image/png;base64,iVBORw0KGgo=']);
+      return '';
+    } catch (e) {
+      return e.message;
+    }
+  });
+  expect(cevrimdisiHata).toMatch(/Çevrimdışı|yüklenemedi/i);
+
+  // Çevrimiçine dönünce SW aktifken yapılan yenileme Cache Storage'da çift kayıt üretmemeli
+  await context.setOffline(false);
+  await page.goto(eczam.base + '/mobil/#/ozet');
+  await expect(page.locator('#alt-gezinme')).toBeVisible();
+  const yenilemeSonrasiSw = await page.evaluate(async () => {
+    const adlar = await globalThis.caches.keys();
+    let bayt = 0;
+    let kayit = 0;
+    for (const ad of adlar) {
+      const c = await globalThis.caches.open(ad);
+      const keys = await c.keys();
+      kayit += keys.length;
+      for (const k of keys) {
+        const resp = await c.match(k);
+        if (resp) bayt += (await resp.clone().arrayBuffer()).byteLength;
+      }
+    }
+    return { bayt, kayit };
+  });
+  expect(yenilemeSonrasiSw.kayit).toBe(swBilgi.kayit);
+  expect(yenilemeSonrasiSw.bayt).toBeLessThanOrEqual(500 * 1024);
+
+  // İlk taramada ZXing tembel yüklenir
+  const zxingIstegi = page.waitForRequest((req) => new URL(req.url()).pathname === '/mobil/vendor/zxing.min.js');
+  await page.evaluate(async () => {
+    const tuval = globalThis.document.createElement('canvas');
+    tuval.width = 40;
+    tuval.height = 40;
+    const ctx = tuval.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 40, 40);
+    const r = new globalThis.ZXing.BrowserMultiFormatReader();
+    try {
+      await r.decodeFromImageUrl(tuval.toDataURL('image/png'));
+    } catch {
+      // Boş görselde kod bulunamaması beklenir; önemli olan kütüphanenin yüklenmesi
+    }
+  });
+  await zxingIstegi;
+  expect(await page.evaluate(() => Boolean(globalThis.ZXing && !globalThis.ZXing._tembel))).toBe(true);
+  expect(hatalar).toEqual([]);
+});
