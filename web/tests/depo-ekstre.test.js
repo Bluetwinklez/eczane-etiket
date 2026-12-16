@@ -231,6 +231,78 @@ test('POST /api/faturalar/elle: ekstreden gelen ust bilgilerle dolu acilir; bozu
   }
 });
 
+test('uzun belge numarası kesilerek farklı bir faturaya bağlanmaz', () => {
+  const no = 'D'.repeat(60);
+  const { satirlar } = depoEkstreAyristir(`Tarih;Belge No;Tutar\n02.06.2025;${no}7;100`);
+  assert.equal(satirlar[0].belge_no, no + '7');
+  const k = karsilastir(satirlar, [{ id: 1, tarih: '2025-06-02', fatura_no: no, toplam: 100 }]);
+  assert.deepEqual(k.kesin_eslesen, []);
+  assert.equal(k.sadece_ekstrede[0].belge_no, no + '7');
+});
+
+test('bakiye işlem tutarı olarak okunmaz, taşan tutar atlanır', () => {
+  const bakiye = depoEkstreAyristir('Tarih;Bakiye Tutarı\n02.06.2025;100');
+  assert.ok(bakiye.hata);
+  const { satirlar, atlanan } = depoEkstreAyristir(`Tarih;Tutar\n02.06.2025;1${'0'.repeat(307)}\n03.06.2025;100`);
+  assert.equal(atlanan, 1);
+  assert.deepEqual(satirlar.map((x) => x.borc), [100]);
+});
+
+test('onaysız fatura önizlemede kalır ve kesin mutabakata girmez', () => {
+  const { satirlar } = depoEkstreAyristir('Tarih;Belge No;Tutar\n02.06.2025;D-1;100');
+  const f = { id: 1, tarih: '2025-06-02', fatura_no: 'D-1', toplam: 100, durum: 'okundu' };
+  const k = karsilastir(satirlar, [f]);
+  assert.deepEqual(k.kesin_eslesen, []);
+  assert.equal(k.belirsiz[0].neden, 'onay_bekliyor');
+  assert.equal(k.eslesen[0].fatura.id, 1);
+  assert.equal(karsilastir(satirlar, [{ ...f, durum: 'onaylandi' }]).kesin_eslesen[0].fatura.id, 1);
+});
+
+test('aynı gün ve tutardaki referanssız havaleler mükerrer diye düşülmez', () => {
+  const { satirlar } = depoEkstreAyristir('Tarih;Açıklama;Tutar\n02.06.2025;Havale;-100\n02.06.2025;Havale;-100');
+  const k = karsilastir(satirlar, [], [{ id: 1, tarih: '2025-06-02', toplam: 100 }]);
+  assert.deepEqual(k.mukerrer, []);
+  assert.deepEqual(k.kesin_eslesen, []);
+  assert.equal(k.belirsiz.length, 2);
+  assert.deepEqual(k.odeme, { adet: 2, toplam: 200 });
+});
+
+test('satır sınırını aşan ve açıkça dövizli ekstreler kısmi TL karşılaştırmasına girmez', () => {
+  const irsaliye = 'Tarih;Belge No;Tutar\n02.06.2025;D-1;100\n';
+  assert.ok(depoEkstreAyristir(irsaliye + '03.06.2025;D-2;100\n'.repeat(5000)).hata);
+  assert.ok(depoEkstreAyristir('Tarih;Belge No;Tutar;Para Birimi\n02.06.2025;D-1;100;TRY\n03.06.2025;D-2;100;USD').hata);
+  const { depoEkstreTablolardan } = require('../server/depoEkstre');
+  const tablo = { basliklar: ['Tarih', 'Tutar'], satirlar: [['45810', 100]] };
+  assert.ok(depoEkstreTablolardan([{ ...tablo, kesildi: true }]).hata);
+  assert.equal(depoEkstreTablolardan([tablo]).satirlar.length, 1);
+});
+
+test('Excel 1904 takvimi kaynak seri değerini korur ve doğru güne eşleşir', async () => {
+  const { xlsxYaz } = require('../server/xlsxYaz');
+  const { zipDosyalari, dosyaOku } = require('../server/xlsxOku');
+  const { zip } = require('../server/zipYaz');
+  const sayfa = [{ ad: 'Ekstre', satirlar: [['Tarih', 'Belge No', 'Tutar'], [44348.75, 'X-1904', 100]] }];
+  const orijinal = xlsxYaz(sayfa);
+  const dizin = zipDosyalari(orijinal);
+  const icerik = zip([...dizin.keys()].map((ad) => {
+    const xml = dosyaOku(orijinal, dizin, ad);
+    return { ad, veri: ad === 'xl/workbook.xml' ? xml.replace('<sheets>', '<workbookPr date1904="1"/><sheets>') : xml };
+  }));
+  const s = await sunucuBaslat();
+  try {
+    db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam) VALUES (1, 'elle', 'onaylandi', 'Deneme Depo 1904', 'X-1904', '2025-06-02', 100)").run();
+    const e = await girisliIstemci(s.base, 'eczaci');
+    const r = await e.post('/api/faturalar/ekstre-karsilastir', {
+      tedarikci: 'Deneme Depo 1904', dosya_adi: 'deneme-1904.xlsx', dosya_base64: Buffer.from(icerik).toString('base64')
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.donem.bas, '2025-06-02');
+    assert.equal(r.data.kesin_eslesen[0].ekstre.kaynak.hucreler[0], '44348.75');
+  } finally {
+    await s.kapat();
+  }
+});
+
 test('Excel ekstre: .xlsx dosyasi (tarih Excel sayisi, tutar sayi) okunur; bozuk dosya ve alanlar 400', async () => {
   const { xlsxYaz } = require('../server/xlsxYaz');
   const { excelTarihi, depoEkstreTablolardan } = require('../server/depoEkstre');

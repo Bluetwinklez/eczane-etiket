@@ -24,6 +24,7 @@ const { yerelGun, sqlYerelGun } = require('../zaman');
 const { cariHareketleri } = require('../cariDonem');
 const { depoEkstreAyristir, depoEkstreTablolardan, karsilastir } = require('../depoEkstre');
 const { dosyadanTablolar } = require('../veriOkuyucu');
+const { zipDosyalari, dosyaOku } = require('../xlsxOku');
 const { tarihCoz } = require('../bankaEkstre');
 const { acikFaturalar } = require('./tedarikciler');
 const {
@@ -1149,9 +1150,15 @@ function ekstreOnizle(req, res, next) {
     // Excel (.xlsx / .xls) ya da HTML olarak kaydedilmis ekstre: tarayici dosyayi base64 gonderir
     if (typeof dosya64 !== 'string' || !dosya64.trim() || !/^[A-Za-z0-9+/=\s]+$/.test(dosya64)) return res.status(400).json({ error: 'Ekstre dosyası geçersiz' });
     if (dosya64.length > 7000000) return res.status(413).json({ error: 'Ekstre dosyası çok büyük (en fazla 5 MB)' });
-    const okunan = dosyadanTablolar(Buffer.from(dosya64, 'base64'), dosyaAdi.trim());
+    const dosya = Buffer.from(dosya64, 'base64');
+    const okunan = dosyadanTablolar(dosya, dosyaAdi.trim());
     if (!okunan.tablolar.length) return res.status(400).json({ error: (okunan.uyarilar[0] || 'Dosyada tablo bulunamadı').slice(0, 300) });
-    r = depoEkstreTablolardan(okunan.tablolar);
+    let tarih1904 = false;
+    if (dosya[0] === 0x50 && dosya[1] === 0x4b) {
+      const kitap = dosyaOku(dosya, zipDosyalari(dosya), 'xl/workbook.xml') ?? '';
+      tarih1904 = /<workbookPr\b[^>]*\sdate1904\s*=\s*(["'])(?:1|true)\1/.test(kitap);
+    }
+    r = depoEkstreTablolardan(okunan.tablolar, tarih1904);
   } else {
     if (typeof icerik !== 'string' || !icerik.trim()) return res.status(400).json({ error: 'Ekstre dosyası boş' });
     if (icerik.length > 5000000) return res.status(413).json({ error: 'Ekstre dosyası çok büyük (en fazla 5 MB)' });
