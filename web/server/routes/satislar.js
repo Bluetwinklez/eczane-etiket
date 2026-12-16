@@ -374,7 +374,9 @@ router.post('/', (req, res) => {
       `INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam, kalem_indirimi, kampanya_id, kampanya_adi, kamu_fiyati)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT kamu_fiyati FROM ilac_bilgi WHERE ilac_id = ?))`
     );
-    const updateStok = db.prepare('UPDATE ilac_stok SET stok = ? WHERE ilac_id = ? AND sube_id = ?');
+    // Stok, okunan degere gore degil yerinde azaltilir: sepet denetlendikten sonra yazma kilidini bekleyen
+    // satisin arasinda baska bir baglanti (aktarim iscisi, diger kasa) stogu degistirdiyse onun yazdigi kaybolmasin.
+    const updateStok = db.prepare('UPDATE ilac_stok SET stok = stok - ? WHERE ilac_id = ? AND sube_id = ? AND stok >= ?');
     const insertHareket = db.prepare(
       `INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, 'cikis', ?, ?)`
     );
@@ -397,13 +399,16 @@ router.post('/', (req, res) => {
 
     hesap.kalemler.forEach((k, idx) => {
       const { ilac, adet } = k;
-      const { mevcutStok } = hazirlanmis[idx];
       const kalemInfo = insertKalem.run(
         satisId, ilac.id, ilac.ad, adet, ilac.satis_fiyati, ilac.alis_fiyati, k.net, k.kalem_indirimi, k.kampanya_id, k.kampanya_adi, ilac.id
       );
       if (kullanimlar.has(ilac.id)) kullanimYaz.run(kullanimlar.get(ilac.id), kalemInfo.lastInsertRowid);
       if (oneriIdleri.has(ilac.id)) oneriYaz.run(kalemInfo.lastInsertRowid);
-      updateStok.run(mevcutStok - adet, ilac.id, subeId);
+      if (!updateStok.run(adet, ilac.id, subeId, adet).changes) {
+        const kalan = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilac.id, subeId)?.stok ?? 0;
+        throw Object.assign(new Error(`Yetersiz stok: ${ilac.ad} (mevcut: ${kalan})`), { status: 409 });
+      }
+      hazirlanmis[idx].mevcutStok = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilac.id, subeId).stok + adet;
       // FEFO: SKT'si en yakin partiden dus, iade icin dagilimi sakla
       for (const d of partiCikis(ilac.id, subeId, adet, null, { enErkenSkt: yerelGun() })) {
         insertKalemParti.run(kalemInfo.lastInsertRowid, d.parti_id, d.adet);

@@ -808,11 +808,41 @@ router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
   }
 });
 
+// Iyimser eszamanlilik: form acildigindaki degerler (govde.onceki) kayittakiyle tutmuyorsa baska bir sekme
+// ya da kullanici bu arada kaydetmistir. Eski formun tamami gonderildiginde onun degisikligi sessizce
+// geri yazilmasin diye kayit reddedilir; istemci guncel degerlerle formu yenileyip yeniden kaydeder.
+const CAKISMA_ALANLARI = {
+  ad: 'Ad', barkod: 'Barkod', kategori: 'Kategori', uretici: 'Üretici', alis_fiyati: 'Alış fiyatı',
+  satis_fiyati: 'Satış fiyatı', kritik_stok: 'Kritik stok', skt: 'Varsayılan SKT', urun_tipi: 'Ürün tipi',
+  etken_madde: 'Etken madde', kutu_gun: 'Kutu süresi', recete_turu: 'Reçete türü'
+};
+const SAYISAL_CAKISMA = new Set(['alis_fiyati', 'satis_fiyati', 'kritik_stok', 'kutu_gun']);
+function cakismaDegeri(alan, v) {
+  if (bosMu(v)) return alan === 'urun_tipi' ? 'ilac' : '';
+  if (SAYISAL_CAKISMA.has(alan)) return Number.isFinite(Number(v)) ? String(Math.round(Number(v) * 100) / 100) : String(v);
+  return String(v).trim();
+}
+function degisenAlanlar(existing, onceki) {
+  if (!onceki || typeof onceki !== 'object' || Array.isArray(onceki)) return [];
+  return Object.keys(CAKISMA_ALANLARI)
+    .filter((alan) => Object.hasOwn(onceki, alan) && cakismaDegeri(alan, onceki[alan]) !== cakismaDegeri(alan, existing[alan]))
+    .map((alan) => ({ alan, baslik: CAKISMA_ALANLARI[alan], onceki: onceki[alan] ?? null, guncel: existing[alan] ?? null }));
+}
+
 function ilacGuncelle(req, res, onizle) {
   const existing = db.prepare('SELECT * FROM ilaclar WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'İlaç bulunamadı' });
 
   const govde = govdeAl(req);
+  const degisen = degisenAlanlar(existing, govde.onceki);
+  if (degisen.length) {
+    return res.status(409).json({
+      error: 'Bu ürün siz düzenlerken başka bir sekmede ya da kullanıcı tarafından değiştirildi.',
+      kod: 'KAYIT_DEGISTI',
+      degisen,
+      guncel: katalogSayfasi(req.user.sube_id, { id: existing.id, limit: 1 }, req.user.rol, false).satirlar[0]
+    });
+  }
   const alanHatasi = urunAlanHatasi(govde);
   if (alanHatasi) return res.status(400).json({ error: alanHatasi });
   // Gonderilmeyen alan eski degerini korur: eksik govdeli bir istek fiyati 0'a, barkodu bosa cekmesin

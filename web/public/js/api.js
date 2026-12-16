@@ -27,7 +27,8 @@ const Api = (function () {
     const data = contentType.includes('application/json') ? await res.json() : await res.text();
 
     if (res.status === 401) {
-      if (!girisSayfasindaMi) window.location.href = 'login.html';
+      // Oturum başka sekmede kapatılmış ya da süresi dolmuş olabilir: uygulama yarım işi sorabilir
+      if (!girisSayfasindaMi) (api.oturumKapandi || girisSayfasinaGit)();
       throw new Error((data && data.error) || 'Oturum sona erdi');
     }
 
@@ -35,6 +36,9 @@ const Api = (function () {
       if (!girisSayfasindaMi) window.location.href = 'login.html';
       throw new Error(data.error);
     }
+
+    // Ekran başka sekmede kilitlendi: bu sekme de kilit ekranını gösterir (sistemAraclari.js)
+    if (res.status === 423 && data && data.kod === 'EKRAN_KILITLI') window.dispatchEvent(new CustomEvent('eczanem:ekran-kilitli'));
 
     if (!res.ok) {
       const message = (data && data.error) || 'Bir hata oluştu';
@@ -46,11 +50,23 @@ const Api = (function () {
     return data;
   }
 
-  return {
+  // Giriş sayfası nedenini gösterir; girişten sonra kalınan sayfaya dönülür.
+  function girisSayfasinaGit() {
+    try {
+      if (/^#[a-z0-9-]+$/.test(location.hash)) sessionStorage.setItem('eczam:donus', location.hash);
+    } catch { /* Depolama kapalıysa ana sayfaya dönülür. */ }
+    window.location.href = 'login.html?oturum=kapandi';
+  }
+
+  const api = {
     get: (url) => request('GET', url),
     post: (url, body) => request('POST', url, body),
     put: (url, body) => request('PUT', url, body),
     del: (url) => request('DELETE', url),
-    downloadUrl: (url) => url
+    downloadUrl: (url) => url,
+    girisSayfasinaGit,
+    // Uygulama kabuğu atar: kaydedilmemiş iş varken kullanıcıya sorar (bkz. app.js)
+    oturumKapandi: null
   };
+  return api;
 })();

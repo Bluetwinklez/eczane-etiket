@@ -9,6 +9,7 @@ const { dosyadanTablolar } = require('../veriOkuyucu');
 const V = require('../veriTasima');
 const Y = require('../yerelKaynak');
 const yedek = require('../yedek');
+const { arkaYaziciBasladi } = require('../yazmaKilidi');
 
 const router = express.Router();
 // Analiz edilen dosyalar kisa sure bellekte tutulur (kullaniciya ozel)
@@ -341,6 +342,8 @@ router.post('/aktarim', (req, res) => {
       const worker = new Worker(path.join(__dirname, '..', 'veriTasimaIsci.js'), {
         workerData: { veritabani, hazir, secenekler, yedekAl: true }
       });
+      const yaziciBitti = arkaYaziciBasladi(veritabani);
+      worker.once('exit', yaziciBitti);
       worker.on('message', (mesaj) => {
         if (mesaj.yedek !== undefined) {
           is.yedek_dosyasi = mesaj.yedek;

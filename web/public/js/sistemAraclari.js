@@ -107,13 +107,19 @@ const SistemAraclari = (() => {
       return Boolean(document.getElementById('ekran-kilidi'));
     }
   }
-  function kilitle() {
+  // Kilit oturumundur, sekmenin degil: sunucu kilitliyken diger sekmeler de kilit ekranini gosterir,
+  // biri acinca digerleri de acilir (localStorage "storage" olayiyla).
+  const KILIT_DURUMU = 'eczam:kilit-durumu';
+  function kilitle({ yerel = false } = {}) {
     if (!kullanici || document.getElementById('ekran-kilidi')) return;
     try {
       sessionStorage.setItem(ANAHTAR.kilitli, '1');
     } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     // Kilit sunucuda da tutulur; yeni sekme acmak kilidi asmaz
-    Api.post('/api/auth/kilitle').catch(() => {});
+    if (!yerel) {
+      Api.post('/api/auth/kilitle').catch(() => {});
+      yaz(KILIT_DURUMU, 'kilitli:' + Date.now());
+    }
     window.CommandPalette?.kapat();
     document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
     const katman = document.createElement('div');
@@ -152,10 +158,11 @@ const SistemAraclari = (() => {
     });
     katman.querySelector('#kilit-cikis').addEventListener('click', cikisYap);
   }
-  function kilidiAc() {
+  function kilidiAc({ yerel = false } = {}) {
     try {
       sessionStorage.removeItem(ANAHTAR.kilitli);
     } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
+    if (!yerel) yaz(KILIT_DURUMU, 'acik:' + Date.now());
     const katman = document.getElementById('ekran-kilidi');
     if (katman) katman.remove();
     // Sayfa kilitliyken acildiysa veriler yuklenememistir; yeniden yukle
@@ -169,11 +176,29 @@ const SistemAraclari = (() => {
     } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     window.location.href = 'login.html';
   }
+  // Bosta kalma butun sekmelerde birlikte sayilir: kullanici bir sekmede calisirken arkadaki sekmenin
+  // sayaci dolup sunucudaki oturumu (dolayisiyla calisilan sekmeyi de) kilitlemesin.
+  const SON_ETKINLIK = 'eczam:son-etkinlik';
+  let sonEtkinlikYazimi = 0;
+  function etkinlikOldu() {
+    if (kilitliMi()) return;
+    bostaSayaciniKur();
+    const simdi = Date.now();
+    if (simdi - sonEtkinlikYazimi < 5000) return;
+    sonEtkinlikYazimi = simdi;
+    yaz(SON_ETKINLIK, String(simdi));
+  }
   function bostaSayaciniKur() {
     clearTimeout(bostaZamanlayici);
     const dk = Number(oku(ANAHTAR.kilit, '15'));
     if (!dk || document.getElementById('ekran-kilidi')) return;
-    bostaZamanlayici = setTimeout(kilitle, dk * 60 * 1000);
+    const doldu = () => {
+      // Diger sekmedeki son etkinlik henuz bostalik suresini doldurmadiysa kalan sure kadar beklenir
+      const kalan = Number(oku(SON_ETKINLIK, '0')) + dk * 60 * 1000 - Date.now();
+      if (kalan > 1000) bostaZamanlayici = setTimeout(doldu, kalan);
+      else kilitle();
+    };
+    bostaZamanlayici = setTimeout(doldu, dk * 60 * 1000);
   }
 
   // ---- Baglanti koptu bandi ----
@@ -241,7 +266,14 @@ const SistemAraclari = (() => {
     if (kenarBtn) kenarBtn.addEventListener('click', kenarDegistir);
     window.addEventListener('eczanem:baglanti', (e) => baglantiDurumu(e.detail.var));
     window.addEventListener('offline', () => baglantiDurumu(false));
-    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((t) => document.addEventListener(t, () => !kilitliMi() && bostaSayaciniKur(), { passive: true }));
+    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((t) => document.addEventListener(t, etkinlikOldu, { passive: true }));
+    window.addEventListener('storage', (e) => {
+      if (e.key === SON_ETKINLIK && !kilitliMi()) bostaSayaciniKur();
+      else if (e.key === KILIT_DURUMU && e.newValue?.startsWith('kilitli:')) kilitle({ yerel: true });
+      else if (e.key === KILIT_DURUMU && e.newValue?.startsWith('acik:') && document.getElementById('ekran-kilidi')) kilidiAc({ yerel: true });
+    });
+    // Sunucu oturumu baska sekmede kilitlendi (423): bu sekme de kilit ekranini gosterir
+    window.addEventListener('eczanem:ekran-kilitli', () => kilitle({ yerel: true }));
     document.addEventListener('keydown', (e) => {
       if (e.ctrlKey && e.shiftKey && (e.key === 'L' || e.key === 'l')) {
         e.preventDefault();
