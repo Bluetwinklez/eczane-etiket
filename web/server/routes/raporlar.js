@@ -1,6 +1,7 @@
 const express = require('express');
 const { db, ayarOku } = require('../db');
 const { depoKiyasi, donemMaliyetDegisimleri, esikOku } = require('../alisGecmisi');
+const { rotaYanitla } = require('../alisStokAnalizi');
 const { sendCsv, sendPdf } = require('../export');
 const { URUN_TIPLERI, RECETE_TURLERI, KONTROLLU_TURLER } = require('../sabitler');
 const { sqlSaatFarki, yerelGun, sqlYerelGun } = require('../zaman');
@@ -864,6 +865,12 @@ router.get('/maliyet-degisimleri', (req, res) => {
   if (v.hata) return res.status(400).json({ error: v.hata });
   res.json(v);
 });
+
+// Paket 13: stok, satış ve kârlılık analizi (server/alisStokAnalizi.js). Ağır okuma işçisinde çalışır.
+router.get('/alis-stok-analizi', (req, res) =>
+  rotaYanitla(req, res, { tur: 'liste', subeId: resolveSubeId(req, req.query.sube_id) || req.user.sube_id }));
+router.get('/alis-stok-analizi/urun/:ilacId', (req, res) =>
+  rotaYanitla(req, res, { tur: 'urun', subeId: resolveSubeId(req, req.query.sube_id) || req.user.sube_id, ilacId: req.params.ilacId }));
 
 // Saatlik yogunluk: haftanin gunu x saat (yerel saat) satis adedi ve cirosu
 router.get('/yogunluk', (req, res) => {
