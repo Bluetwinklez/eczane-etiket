@@ -1,0 +1,166 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { db } = require('../server/db');
+
+const GS = '\x1d';
+let s;
+let admin;
+let eczaci;
+let kasiyer;
+
+before(async () => {
+  s = await sunucuBaslat();
+  admin = await girisliIstemci(s.base, 'admin');
+  eczaci = await girisliIstemci(s.base, 'eczaci');
+  kasiyer = await girisliIstemci(s.base, 'kasiyer');
+});
+after(() => s.kapat());
+
+const stok = async (id) => (await admin.get(`/api/ilaclar/${id}`)).data.stok;
+const okuma = (ham) => ({ id: randomUUID(), ham });
+const karekod = (gtin, seri, skt = '291231', parti = 'P1') => `01${gtin.padStart(14, '0')}21${seri}${GS}17${skt}${GS}10${parti}`;
+
+async function acikSayimlariKapat() {
+  for (const x of (await admin.get('/api/sayimlar')).data.filter((y) => y.durum === 'acik')) await admin.post(`/api/sayimlar/${x.id}/iptal`, {});
+}
+
+test('raf sayımı: çoklu okuma tekilleşir, yeniden gönderim sayacı artırmaz, kasiyer kör sayar ve onaylayamaz', async () => {
+  await acikSayimlariKapat();
+  const parolStok = await stok(1);
+  const aspirinStok = await stok(2);
+  assert.equal((await kasiyer.post('/api/sayimlar', { tur: 'karekod' })).status, 403, 'kasiyer sayım başlatamaz');
+  const yok = await kasiyer.get('/api/raf-sayim/acik');
+  assert.equal(yok.status, 200);
+  assert.equal(yok.data.sayim, null);
+  assert.equal(yok.data.yetki.onaylayabilir, false);
+
+  const sayim = (await eczaci.post('/api/sayimlar', { tur: 'karekod', aciklama: 'Raf sayımı deneme' })).data;
+  const url = `/api/raf-sayim/${sayim.id}`;
+  const acik = await kasiyer.get('/api/raf-sayim/acik');
+  assert.equal(acik.data.sayim.id, sayim.id);
+  assert.equal(acik.data.yetki.kor, true);
+
+  const bolum = { istemci_id: randomUUID(), ad: 'Raf A1' };
+  const paket = {
+    bolum,
+    okumalar: [
+      okuma(karekod('8699504010012', 'S0001')),
+      okuma(']d2' + karekod('8699504010012', 'S0002', '200101', 'ESKI')), // SKT geçmiş
+      okuma(karekod('8699504010012', 'S0001')), // aynı kutu tekrar okundu
+      okuma('8699504010029'), // seri numarasız EAN-13
+      okuma(karekod('8690000000001', 'X1')), // katalogda yok
+      okuma('0108699504010012XXXX') // bozuk
+    ]
+  };
+  const r = await kasiyer.post(url + '/okumalar', paket);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.sonuclar.map((x) => x.durum), ['eklendi', 'eklendi', 'zaten', 'eklendi', 'katalogda_yok', 'bozuk']);
+  assert.equal(r.data.sonuclar[1].skt_durumu, 'gecmis');
+  assert.equal(r.data.sonuclar[1].parti_no, 'ESKI');
+  assert.equal(r.data.sonuclar[2].ayni_okuma, false, 'farklı okumada aynı kutu');
+  assert.equal(r.data.sonuclar[3].seri_yok, true);
+  assert.equal(r.data.sonuclar[1].sayilan, 2);
+  assert.equal(r.data.bolum.ad, 'Raf A1');
+
+  // Yanıt kayboldu: telefon aynı paketi yeniden gönderir; hiçbir sayaç artmaz
+  const tekrar = await kasiyer.post(url + '/okumalar', paket);
+  assert.equal(tekrar.status, 200);
+  assert.deepEqual(tekrar.data.sonuclar.map((x) => [x.durum, x.ayni_okuma]), [
+    ['zaten', true], ['zaten', true], ['zaten', false], ['zaten', true], ['zaten', true], ['bozuk', undefined]
+  ]);
+  assert.equal(db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = 1').get(sayim.id).sayilan, 2);
+  assert.equal(db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = 2').get(sayim.id).sayilan, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sayim_karekodlari WHERE sayim_id = ?').get(sayim.id).n, 3);
+  // Seri numarasız ikinci kutu ayrı okuma kimliğiyle +1 sayılır
+  assert.equal((await kasiyer.post(url + '/okumalar', { bolum: { ...bolum, durum: 'duraklatildi' }, okumalar: [okuma('8699504010029')] })).data.sonuclar[0].sayilan, 2);
+
+  // Kör sayım: kasiyer sistem stoğunu ve farkı görmez
+  const kor = await kasiyer.get(url + '/sonuc');
+  assert.equal(kor.data.kor, true);
+  assert.equal(kor.data.satirlar.length, 2);
+  assert.ok(kor.data.satirlar.every((x) => !('sistem_stok' in x) && !('fark' in x)));
+  assert.equal(kor.data.ozet.sistemde_yok, 1);
+  assert.equal(kor.data.bolumler[0].durum, 'duraklatildi');
+  assert.equal(kor.data.bolumler[0].okunan, 5);
+  assert.equal((await kasiyer.get(url + '/sonuc?durum=eksik')).status, 403);
+  assert.equal((await kasiyer.get(url + '/urun/1')).data.urun.sistem_stok, undefined);
+
+  // Eczacı karşılaştırması
+  const tam = await eczaci.get(url + '/sonuc');
+  assert.equal(tam.data.kor, false);
+  assert.equal(tam.data.ozet.sayilan_urun, 2);
+  assert.equal(tam.data.ozet.eksik, 2);
+  assert.equal(tam.data.ozet.eksik_adet, parolStok - 2 + aspirinStok - 2);
+  assert.equal(tam.data.ozet.seri_yok_kutu, 2);
+  assert.ok(tam.data.ozet.sayilmayan > 0);
+  const parol = tam.data.satirlar.find((x) => x.id === 1);
+  assert.equal(parol.fark, 2 - parolStok);
+  assert.equal(parol.skt_durumu, 'gecmis');
+  const yokListe = (await eczaci.get(url + '/sonuc?durum=sistemde_yok')).data.satirlar;
+  assert.deepEqual(yokListe.map((x) => [x.kod, x.adet, x.neden]), [['8690000000001', 1, 'katalogda_yok']]);
+  assert.equal((await eczaci.get(url + '/bilinmeyen/' + yokListe[0].kod)).data.seriler[0].seri_no, 'X1');
+  const sayilmayan = await eczaci.get(url + '/sonuc?durum=sayilmayan&limit=5');
+  assert.ok(sayilmayan.data.satirlar.length > 0 && sayilmayan.data.satirlar.every((x) => x.sayilan === null && x.sistem_stok > 0));
+
+  // Ürün ayrıntısı: seri, SKT, parti ve bölüm
+  const detay = (await eczaci.get(url + '/urun/1')).data;
+  assert.deepEqual(detay.seriler.map((x) => [x.seri_no, x.skt, x.parti_no, x.bolum_adi]), [['S0002', '2020-01-01', 'ESKI', 'Raf A1'], ['S0001', '2029-12-31', 'P1', 'Raf A1']]);
+
+  // Gerekçeli düzeltme: kasiyer yapamaz, gerekçe zorunlu, eski/yeni adet kayda geçer
+  assert.equal((await kasiyer.post(url + '/duzeltme', { ilac_id: 2, sayilan: aspirinStok, gerekce: 'Arka raf' })).status, 403);
+  assert.equal((await eczaci.post(url + '/duzeltme', { ilac_id: 2, sayilan: aspirinStok, gerekce: '' })).status, 400);
+  assert.equal((await eczaci.post(url + '/duzeltme', { ilac_id: 2, sayilan: aspirinStok, gerekce: 'Arka rafta koli' })).status, 200);
+  assert.deepEqual((await eczaci.get(url + '/urun/2')).data.duzeltmeler.map((d) => [d.onceki, d.yeni, d.gerekce]), [[2, aspirinStok, 'Arka rafta koli']]);
+  assert.equal((await eczaci.get(url + '/sonuc?durum=esit')).data.satirlar[0].id, 2);
+
+  // Şube sınırı: başka şubedeki kullanıcı sayımı göremez ve yazamaz
+  const ikinci = Number(db.prepare("INSERT INTO subeler(ad) VALUES ('Raf İkinci Şube')").run().lastInsertRowid);
+  db.prepare("UPDATE kullanicilar SET sube_id = ? WHERE kullanici_adi = 'kasiyer'").run(ikinci);
+  try {
+    assert.equal((await kasiyer.get(url + '/sonuc')).status, 404);
+    assert.equal((await kasiyer.post(url + '/okumalar', { okumalar: [okuma('8699504010029')] })).status, 404);
+    assert.equal((await kasiyer.get(url + '/urun/1')).status, 404);
+    assert.equal((await kasiyer.get('/api/raf-sayim/acik')).data.sayim, null);
+  } finally {
+    db.prepare("UPDATE kullanicilar SET sube_id = 1 WHERE kullanici_adi = 'kasiyer'").run();
+  }
+
+  // Onay: kasiyer stoğa işleyemez; eczacı onaylayınca sayım farkı hareketiyle stok değişir
+  assert.equal((await kasiyer.post(`/api/sayimlar/${sayim.id}/tamamla`, {})).status, 403);
+  const onay = await eczaci.post(`/api/sayimlar/${sayim.id}/tamamla`, {});
+  assert.equal(onay.status, 200);
+  assert.equal(await stok(1), 2);
+  assert.equal(await stok(2), aspirinStok);
+  const hareket = db.prepare("SELECT tip, adet, aciklama FROM stok_hareketleri WHERE ilac_id = 1 ORDER BY id DESC LIMIT 1").get();
+  assert.deepEqual({ ...hareket }, { tip: 'cikis', adet: parolStok - 2, aciklama: `Sayım farkı (sayım #${sayim.id})` });
+  const kayit = db.prepare('SELECT onaylayan_id, onay_zamani FROM sayimlar WHERE id = ?').get(sayim.id);
+  assert.equal(kayit.onaylayan_id, 2);
+  assert.ok(kayit.onay_zamani);
+  const kapali = await eczaci.get(url + '/sonuc');
+  assert.equal(kapali.data.sayim.onaylayan_adi.length > 0, true);
+  assert.equal(kapali.data.bolumler[0].durum, 'bitti');
+  assert.deepEqual([kapali.data.ozet.esit, kapali.data.ozet.eksik, kapali.data.ozet.eksik_adet], [1, 1, parolStok - 2], 'kapanıştaki kayıtlı farka göre');
+  assert.equal((await kasiyer.post(url + '/okumalar', { okumalar: [okuma('8699504010029')] })).status, 409);
+});
+
+test('raf sayımı: bozuk istekler reddedilir, kapsam dışı ürün sistemde olmayan olarak ayrılır', async () => {
+  await acikSayimlariKapat();
+  const sayim = (await admin.post('/api/sayimlar', { kategori: 'Antibiyotik' })).data;
+  const url = `/api/raf-sayim/${sayim.id}/okumalar`;
+  assert.equal((await eczaci.post(url, ['x'])).status, 400);
+  assert.equal((await eczaci.post(url, { okumalar: [] })).status, 400);
+  assert.equal((await eczaci.post(url, { okumalar: [{ id: 'kisa', ham: '8699504010029' }] })).status, 400);
+  assert.equal((await eczaci.post(url, { okumalar: [{ id: randomUUID(), ham: 'x'.repeat(241) }] })).status, 400);
+  const aynı = randomUUID();
+  assert.equal((await eczaci.post(url, { okumalar: [{ id: aynı, ham: '1' }, { id: aynı, ham: '2' }] })).status, 400);
+  assert.equal((await eczaci.post(url, { okumalar: Array.from({ length: 501 }, () => okuma('8699504010029')) })).status, 400);
+  assert.equal((await eczaci.post(url, { bolum: { istemci_id: randomUUID(), ad: ' ' }, okumalar: [] })).status, 400);
+
+  const r = await eczaci.post(url, { okumalar: [okuma(karekod('8699504010012', 'K1')), okuma(karekod('8699504010036', 'K2'))] });
+  assert.deepEqual(r.data.sonuclar.map((x) => x.durum), ['kapsam_disi', 'eklendi']);
+  const yok = (await eczaci.get(`/api/raf-sayim/${sayim.id}/sonuc?durum=sistemde_yok`)).data.satirlar;
+  assert.deepEqual(yok.map((x) => [x.kod, x.neden, x.katalog_adi]), [['8699504010012', 'kapsam_disi', 'Parol 500mg 20 Tablet']]);
+  await admin.post(`/api/sayimlar/${sayim.id}/iptal`, {});
+});

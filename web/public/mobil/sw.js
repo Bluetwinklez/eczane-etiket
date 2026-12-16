@@ -7,6 +7,7 @@ const KABUK = [
   '/mobil/mobil-katalog.js', '/mobil/mobil-dil.js', '/mobil/manifest.webmanifest',
   '/mobil/ikonlar/ikon-192.png', '/mobil/fatura-gorsel-kalitesi.js',
   '/mobil/fatura-gonderim.js', '/mobil/fatura-kalem-kart.js',
+  '/mobil/gs1.js', '/mobil/raf-sayim-cekirdek.js', '/mobil/raf-sayim-tarayici.js', '/mobil/raf-sayim.js',
   '/img/logo-isaret.svg', '/favicon.svg',
   '/fonts/manrope-latin.woff2', '/fonts/manrope-latin-ext.woff2', '/gizlilik.html'
 ];
