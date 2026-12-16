@@ -1007,7 +1007,8 @@
     if (!container.isConnected || view.kok !== container || view.acik !== beklenenId || ayrintiOturumu !== oturum) return;
     const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => sayfaUrl(f.id, i + 1, f, view.kullanici));
     const cariKilitli = Boolean(f.tedarikci_hareket_id && !f.ters_islem_hareket_id);
-    const kilitli = Boolean(f.mal_kabul_id || cariKilitli || f.iptal_tarihi);
+    const stokBagli = Boolean(f.mal_kabul_id || f.bagli_mal_kabul_id);
+    const kilitli = Boolean(stokBagli || cariKilitli || f.iptal_tarihi);
     const alan = (ad, etiket, tur = 'text', ek = '') => `<div><label>${etiket}</label><input name="${ad}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(f[ad]))}" ${ek} /></div>`;
     container.innerHTML = `
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
@@ -1018,15 +1019,15 @@
         <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
         ${f.kaynak === 'foto' && (f.sayfa_sayisi || 0) > 0 && !kilitli && f.durum !== 'okunuyor' ? '<button type="button" class="secondary" id="fa-yerel-oku" title="Yapay zeka olmadan tarayıcıda yerel OCR ile oku">🔍 Yerel OCR ile oku</button>' : ''}
         ${f.kaynak === 'foto' && !kilitli ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
-        ${f.mal_kabul_id || f.tedarikci_hareket_id || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
+        ${stokBagli || f.tedarikci_hareket_id || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
       </div>
       <div class="card" id="fa-ocr-durum" role="status" hidden style="margin-bottom:12px"></div>
       ${f.durum === 'okunuyor' ? '<div class="card" style="margin-bottom:12px">⏳ Yapay zeka faturayı okuyor; sayfa birkaç saniyede kendini yenileyecek.</div>' : ''}
       ${f.hata ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--danger)">${UI.esc(f.hata)}</div>` : ''}
-      ${!f.kalemler.length && f.durum !== 'okunuyor' && !f.mal_kabul_id ? `<div class="card" id="fa-elle-kart" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      ${!f.kalemler.length && f.durum !== 'okunuyor' && !kilitli ? `<div class="card" id="fa-elle-kart" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <span style="flex:1;min-width:200px">${f.kaynak === 'elle' ? 'Bu fatura elle giriliyor.' : 'Bu faturanın satırları okunamadı ya da henüz okunmadı.'} Tedarikçi, fatura no ve tutarları yazıp satırları tek tek girebilirsiniz.</span>
         <button type="button" id="fa-elle-gir">✍️ Satırları elle gir</button></div>` : ''}
-      ${f.mal_kabul_id ? `<div class="card" style="margin-bottom:12px">📦 Bu fatura stoğa alındı; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}${cariSatiri(f.cari)}</div>` : ''}
+      ${stokBagli ? `<div class="card" style="margin-bottom:12px">📦 ${f.mal_kabul_id ? 'Bu fatura stoğa alındı' : `Bu fatura kısmen stoğa alındı (mal kabul #${f.bagli_mal_kabul_id})`}; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}${cariSatiri(f.cari)}</div>` : ''}
       ${f.kalemler.length && f.durum !== 'okunuyor' ? '<div class="card" id="fa-kontrol" style="margin-bottom:12px"><span class="form-ipucu">Kontrol listesi hazırlanıyor…</span></div>' : ''}
       ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
@@ -1080,7 +1081,7 @@
           <div class="modal-actions" style="justify-content:space-between;flex-wrap:wrap">
             <button type="button" class="secondary" id="fa-ekle" title="Alt+N">+ Satır ekle</button>
             <small class="form-ipucu" id="fa-kisayollar">Kısayollar: Ctrl+S kaydet · Ctrl+Enter kaydet ve onayla · Alt+N satır ekle · Esc listeye dön (bir alana yazmıyorken)</small>
-            <span style="display:flex;gap:8px;align-items:center">${f.durum === 'onaylandi' && f.onay_kontrol && !f.mal_kabul_id ? `<small class="form-ipucu">Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} · ${UI.tarih(f.onay_kontrol.zaman)}</small>` : ''}<button type="submit" ${f.mal_kabul_id ? 'disabled' : ''}>Kaydet</button><button type="submit" data-onay="1" id="fa-onayla" ${f.mal_kabul_id ? 'disabled' : ''}>Kaydet ve onayla</button></span>
+            <span style="display:flex;gap:8px;align-items:center">${f.durum === 'onaylandi' && f.onay_kontrol && !kilitli ? `<small class="form-ipucu">Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} · ${UI.tarih(f.onay_kontrol.zaman)}</small>` : ''}<button type="submit" ${kilitli ? 'disabled' : ''}>Kaydet</button><button type="submit" data-onay="1" id="fa-onayla" ${kilitli ? 'disabled' : ''}>Kaydet ve onayla</button></span>
           </div>
         </form>
       </div>`;
@@ -1509,14 +1510,14 @@
     const kontrolKutu = container.querySelector('#fa-kontrol');
     // Sorunlu maddelerin hepsi isaretlenmeden onay dugmesi kapali kalir
     const onayDurumu = () => {
-      if (!kontrolKutu || f.mal_kabul_id) return;
+      if (!kontrolKutu || kilitli) return;
       const eksik = [...kontrolKutu.querySelectorAll('[data-kontrol]:not(:checked)')].length;
       onayDugmesi.disabled = kaydediliyor || eksik > 0;
       onayDugmesi.title = eksik ? 'Önce kontrol listesindeki sorunlu maddeleri işaretleyin' : '';
     };
     function kontrolCiz(maddeler) {
       if (!kontrolKutu) return;
-      kontrolKutu.innerHTML = kontrolKartiHtml(maddeler, Boolean(f.mal_kabul_id));
+      kontrolKutu.innerHTML = kontrolKartiHtml(maddeler, kilitli);
       if (f.durum === 'onaylandi' && f.onay_kontrol) kontrolKutu.querySelectorAll('[data-kontrol]').forEach((c) => (c.checked = true));
       onayDurumu();
     }

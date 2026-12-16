@@ -67,7 +67,7 @@ test('fatura kontrol listesi: isaretlenmeden onaylanmaz, satir kataloga baglanir
 });
 
 test('fatura kontrol listesi: telefon genisliginde tasma yok; stoga alinan faturada form kilitli', async ({ page, eczam }) => {
-  const { id, parol } = await faturaHazirla(page, eczam);
+  const { id, urun, parol } = await faturaHazirla(page, eczam);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(eczam.base + '/#faturalar');
   await page.locator('#fa-liste-kart tbody tr', { hasText: 'KD-1' }).first().click();
@@ -80,7 +80,18 @@ test('fatura kontrol listesi: telefon genisliginde tasma yok; stoga alinan fatur
     await page.locator('#fa-kontrol').screenshot({ path: join(GORUNTU, 'fatura-kontrol-390.png') });
   }
 
-  const mk = await page.request.post(eczam.base + '/api/mal-kabul', { data: { fatura_no: 'KD-1', fatura_tarihi: '2026-12-08', fatura_id: id, kalemler: [{ ilac_id: parol.id, adet: 10, alis_fiyati: 15.51 }] } });
+  await expect(page.request.put(`${eczam.base}/api/faturalar/${id}/kalem/2/ilac`, { data: { ilac_id: urun } })).resolves.toMatchObject({ status: expect.any(Function) });
+  const kontrol = await (await page.request.get(`${eczam.base}/api/faturalar/${id}/kontrol`)).json();
+  const onay = await page.request.put(`${eczam.base}/api/faturalar/${id}`, {
+    data: { onayla: true, kontrol_onay: kontrol.maddeler.filter((m) => m.sorun).map((m) => m.kod) }
+  });
+  expect(onay.status()).toBe(200);
+  const mk = await page.request.post(eczam.base + '/api/mal-kabul', {
+    data: {
+      fatura_no: 'KD-1', fatura_tarihi: '2026-12-08', fatura_id: id,
+      kalemler: [{ ilac_id: parol.id, adet: 10, alis_fiyati: 15.51 }, { ilac_id: urun, adet: 1, alis_fiyati: 118 }]
+    }
+  });
   expect(mk.status()).toBe(201);
   await page.reload();
   await page.locator('#fa-liste-kart tbody tr', { hasText: 'KD-1' }).first().click();

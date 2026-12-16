@@ -1,0 +1,29 @@
+﻿ECZAM KURULUMU
+
+Bu sihirbaz iki programı kurar. İstediğinizi bir sonraki adımda seçebilirsiniz.
+
+1) Eczam Programı
+   Satış, stok, reçete, veresiye, raporlar ve telefon uygulaması bağlantısı.
+   Tarayıcıda açılır. Sunucusu bu bilgisayarda çalışır; verileriniz bu bilgisayarda kalır.
+
+2) Eczane Etiket
+   İlaç etiketi, teslim fişi, gün sonu özeti ve İlaç Rehberi.
+
+BİLMENİZ GEREKENLER
+
+- İnternet gerekmez. Node.js, Python ya da başka bir program kurmanıza gerek yoktur.
+- Yönetici yetkisi istemez; yalnızca bu Windows kullanıcısı için kurulur.
+- Daha önce kurduysanız üzerine kurabilirsiniz. Veritabanınız, yedekleriniz ve ayarlarınız korunur.
+- Programı kaldırırken verileriniz size sorulmadan silinmez.
+- İlk açılışta Windows Güvenlik Duvarı izin sorarsa "İzin ver" deyin. Telefondan bağlanmak için gerekir.
+
+İLK AÇILIŞ
+
+Eczam Programına ilk giriş: kullanıcı adı admin, şifre admin123.
+İlk girişte şifreyi değiştirmeniz istenir. Yeni şifrenizi unutmayın.
+Bu ilk giriş yalnızca programın kurulu olduğu bilgisayardan yapılabilir.
+
+GÜNCELLEME
+
+Yeni sürüm çıktığında Başlat menüsündeki "Eczam Güncelle" kısayolu indirme sayfasını açar.
+Yeni Eczam-Kurulum.exe dosyasını indirip çalıştırmanız yeterlidir.
