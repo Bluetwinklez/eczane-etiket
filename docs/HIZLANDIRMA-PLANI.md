@@ -911,3 +911,23 @@ Ana sayfa dönüşündeki birikim giderildi. Heap ve ilk dönüşe göre düğü
 - Ölçüt: 200 geçişte CDP düğümü 2.738 → 34.099, heap 2,8 → 6,3 MiB → aynı başlangıç ekranına dönüşte düğüm artışı ≤%10, heap artışı ≤10 MiB. Her 10 geçişte GC ve dinleyici sayacı.
 - Kabul testleri: web/e2e/bellek.spec.js sayfa ve dinleyici büyümesi; web/e2e/sayfa-saklama.spec.js taslağa dönüş, modal ve klavye yolu.
 - Riskler: Taslak silinmesi, Escape ve slash işlevlerinin bozulması ve çalışan isteğin yanlışlıkla iptali.
+
+### v1.14.48 açılış ve panel özeti
+
+Windows sürüm koşucusunda düzeltme öncesi boş DB açılışı 2.037 / 3.335 ms, büyük DB açılışı 3.529 / 5.547 ms (ortanca / p95) ve panel sırasında oturum yoklaması p95 115,5 ms idi. Yerel Windows ölçümleri Node 24.22.0 ve aynı sentetik disk fikstürüyle alındı. İlk yerel tam koşuda açılış testi zaman aşımına uğradı ve panel yoklaması 105,6 / 176,6 ms ölçüldü.
+
+Yerel aşama profili, panel için kapsayıcı dizin eklenmeden önce alınan tek örnektir. Süreler milisaniye, DB toplamı süreç başlatma ve HTTP sağlık yanıtı hariçtir. Dizin sütunu dizin oluşturan SQL bloklarını da kapsar.
+
+| Durum | DB toplamı | Dizin içeren DDL | Kolon denetimleri | PRAGMA | Klasör hazırlığı | Eski ürün ve müşteri metin taramaları | Stok ve parti eşitlemesi |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Boş DB, önce | 1.741,2 | 278,5 | 65,9 | 129,1 | 0,5 | 1,6 | 2,9 |
+| Boş DB, sonra | 825,5 | 16,0 | 12,1 | 120,5 | 0,7 | 0,4 | 6,0 |
+| Büyük DB, önce | 1.902,4 | 3,9 | 10,3 | 6,0 | 25,4 | 1.747,4 | 139,4 |
+| Büyük DB, ilk göç | 721,0 | 1,7 | 9,2 | 4,9 | 0,4 | 219,7 | 88,9 |
+| Büyük DB, sonraki açılış | 11,8 | 0 | 0 | 3,9 | 0,3 | 0 | 22,9 |
+
+Şema, dizinler, eski veri dönüşümleri ve SQLite şema sürümü tek işlemde kaydedilir. Sürüm güncelse kolon denetimleri, ETTN çakışma taraması, katalog arama metni doldurma ve başlangıç kayıtları atlanır. Metin dönüşümü gereken göçlerde her alan için tek güncelleme yapılır. Stok ve parti farkları sağlık yanıtından önce eşitlenir.
+
+Vadesi gelen fiyat ve eski işlem kaydı denetimleri, bekleyen kaydı olmayan boş disk fikstüründe sırasıyla 5,7 ve 0,7 ms sürdü.
+
+Panel satışları şube ve tarih diziniyle daraltır, kategori toplamlarını tutarı da içeren satış kalemi dizininden okur ve disk sorgularını salt okunur işçide tek okuma işlemi içinde yürütür. Düzeltmeden sonra 20 tekrarlı mutlak bütçeli rapor testinde HTTP 103,6 / 150,8 ms, oturum yoklaması 5,9 / 12,0 ms ölçüldü. Geniş hız bütçesi koşusunda panel yoklaması 20,4 / 86,6 ms, HTTP 174,9 / 642,5 ms oldu. Sonraki seri rapor koşusunda yoklama p95 124,3 ms ile hedefi aştı. Açılış testi zaman aşımı nedeniyle p95 üretemedi. Fiziksel Windows sürüm koşucusunda düzeltme sonrası sonuç henüz doğrulanmadı.

@@ -1,7 +1,12 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { createServer } = require('node:http');
+const { once } = require('node:events');
+const { backup, DatabaseSync } = require('node:sqlite');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
-const { db } = require('../server/db');
+const { bosDiskDbOlustur } = require('./hiz-fiksturu');
+const { baseDb, db, dbContext } = require('../server/db');
+const app = require('../server/app');
 
 let sunucu;
 let kasiyer;
@@ -56,4 +61,37 @@ test('panel ozeti: gosterge icin saatlik, 12 aylik seri ve haftanin yildizi', as
   const saatToplami = Math.round(r.saatlik.reduce((t, s) => t + s.toplam, 0) * 100) / 100;
   assert.ok(saatToplami <= bugun.toplam + 0.01);
   assert.ok(r.yildiz && r.yildiz.adet > 0 && r.yildiz.ad);
+});
+
+test('dosya veritabanında panel toplamları ana iş parçacığındaki bağlantıyı meşgul etmez', async (t) => {
+  const satis = await kasiyer.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 1 }] });
+  assert.equal(satis.status, 201);
+  const beklenen = (await kasiyer.get('/api/satislar/panel-ozet')).data;
+  assert.equal(beklenen.son_satislar[0].id, satis.data.id);
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-panel-');
+  let baglanti;
+  let server;
+  t.after(async () => {
+    if (server?.listening) {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+    baglanti?.close();
+    temizle();
+  });
+  await backup(baseDb, dbYolu);
+  baglanti = new DatabaseSync(dbYolu);
+  const hazirla = baglanti.prepare.bind(baglanti);
+  t.mock.method(baglanti, 'prepare', (sql) => {
+    assert.doesNotMatch(sql, /SUM\(.*\)|FROM satislar sa LEFT JOIN musteriler/i);
+    return hazirla(sql);
+  });
+
+  server = createServer((req, res) => dbContext.run(baglanti, () => app(req, res)));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const istemci = await girisliIstemci(`http://127.0.0.1:${server.address().port}`, 'kasiyer');
+  const sonuc = await istemci.get('/api/satislar/panel-ozet');
+  assert.equal(sonuc.status, 200);
+  assert.deepEqual(sonuc.data, beklenen);
 });

@@ -72,10 +72,14 @@ const DEMO_METINLER = [
   ['Selcuk Ecza Deposu', 'Selçuk Ecza Deposu'],
   ['Fatma Sahin', 'Fatma Şahin']
 ];
-function demoMetinleriniDuzelt() {
+function demoMetinleriniDuzelt(baglanti = db) {
+  const eskiMetinler = DEMO_METINLER.map(([eski]) => eski);
+  const kosullar = eskiMetinler.map(() => '?').join(', ');
+  const durumlar = eskiMetinler.map(() => 'WHEN ? THEN ?').join(' ');
+  const degerler = DEMO_METINLER.flat();
   for (const [tablo, alan] of DEMO_METIN_DUZELTMELERI) {
-    const guncelle = db.prepare(`UPDATE ${tablo} SET ${alan} = ? WHERE ${alan} = ?`);
-    for (const [eski, yeni] of DEMO_METINLER) guncelle.run(yeni, eski);
+    baglanti.prepare(`UPDATE ${tablo} SET ${alan} = CASE ${alan} ${durumlar} END WHERE ${alan} IN (${kosullar})`)
+      .run(...degerler, ...eskiMetinler);
   }
 }
 

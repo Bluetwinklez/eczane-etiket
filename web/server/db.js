@@ -5,6 +5,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { isletmeAyariniCoz } = require('./ayarDenetimi');
 
 const fs = require('node:fs');
+const ornekVeri = require('./ornekVeri');
 
 const dbPath = process.env.ECZANEM_DB_PATH || path.join(__dirname, '..', 'data', 'eczane.db');
 if (dbPath !== ':memory:') fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -25,7 +26,152 @@ db.exec(`
   PRAGMA busy_timeout = 5000;
   PRAGMA journal_mode = WAL;
   PRAGMA synchronous = NORMAL;
+`);
 
+function ayarOku(anahtar) {
+  const row = db.prepare('SELECT deger FROM ayarlar WHERE anahtar = ?').get(anahtar);
+  return row ? row.deger : null;
+}
+
+// Yerel izleme kayıtları JSON yedeğinden bağımsızdır. Katalog serisi, geri
+// yüklemede yeniden kullanılan şube, fatura ve kullanıcı kimliklerini ayırır.
+function ekstreIzlemeDeposu(subeId) {
+  const onEk = `depo_ekstre_uyusmazlik:${ayarOku('katalog_seri')}:${subeId}:`;
+  return {
+    listele(onceki) {
+      return db.prepare('SELECT deger FROM ayarlar WHERE anahtar >= ? AND anahtar < ? ORDER BY anahtar DESC LIMIT 100')
+        .all(onEk, onEk + onceki).map(({ deger }) => JSON.parse(deger));
+    },
+    getir(id) {
+      return JSON.parse(ayarOku(onEk + id));
+    },
+    kaydet(kayit) {
+      return db.prepare('INSERT INTO ayarlar (anahtar, deger) VALUES (?, ?) ON CONFLICT (anahtar) DO NOTHING')
+        .run(onEk + kayit.id, JSON.stringify(kayit)).changes > 0;
+    },
+    guncelle(kayit, oncekiRevizyon) {
+      return db.prepare("UPDATE ayarlar SET deger = ? WHERE anahtar = ? AND json_extract(deger, '$.revizyon') = ?")
+        .run(JSON.stringify(kayit), onEk + kayit.id, oncekiRevizyon).changes > 0;
+    }
+  };
+}
+
+// Yalnızca güvenli olduğu bilinen alanların değerleri kayda girer.
+const KAYDA_ACIK_AYARLAR = new Map([
+  ['isletme_ayarlari', isletmeAyariniCoz],
+  ['yedek_belgeler_dahil', (v) => v === '1'],
+  ['yonetici_iki_adim_zorunlu', (v) => v === '1'],
+  ['https_yonlendirme', (v) => require('./tls').YONLENDIRME_MODLARI.includes(v) ? v : 'yerel'],
+  ['kvkk_saklama_yili', (v) => /^\d{1,3}$/.test(v) && Number(v) <= 100 ? Number(v) : null],
+  ['donem_kilidi', (v) => require('./zaman').GUN_DENETIMI.test(v) ? v : null]
+]);
+
+// Ayarlar tablosu arka plan işlerinin durumunu da tutar.
+const ISLETIM_DURUMU = /^(?:katalog_(?:seri|geri_yukleniyor)$|son_(?:otomatik_yedek|yedek_dogrulama|yedek_hatasi)$|kamu:medula-(?:hata|son|dun):)/;
+
+function ayarYaz(anahtar, deger) {
+  const yaz = db.prepare(
+    'INSERT INTO ayarlar (anahtar, deger) VALUES (?, ?) ON CONFLICT(anahtar) DO UPDATE SET deger = excluded.deger'
+  );
+  const baglam = ayarIstekBaglami.getStore();
+  const req = baglam?.req;
+  if (!req?.user || req.res.writableEnded || ISLETIM_DURUMU.test(anahtar)) {
+    yaz.run(anahtar, deger);
+    return;
+  }
+
+  baglam.ayarYazildi = true;
+  db.exec('SAVEPOINT ayar_yaz');
+  try {
+    const eski = ayarOku(anahtar);
+    yaz.run(anahtar, deger);
+    const yeni = ayarOku(anahtar);
+    const acikDeger = KAYDA_ACIK_AYARLAR.get(anahtar);
+    const detay = acikDeger ? { once: acikDeger(eski), sonra: acikDeger(yeni) } : { degisiklik: 'değiştirildi' };
+    if (eski !== yeni && (!acikDeger || JSON.stringify(detay.once) !== JSON.stringify(detay.sonra))) {
+      db.prepare(`INSERT INTO islem_kayitlari
+        (kullanici_id, kullanici_adi, sube_id, yontem, yol, kaynak, kayit_id, durum_kodu, detay, ip)
+        VALUES (?, ?, ?, ?, ?, 'ayar_degisikligi', ?, 200, ?, ?)`)
+        .run(req.user.id, req.user.kullanici_adi, req.user.sube_id, req.method,
+          req.originalUrl.split('?')[0].slice(0, 300), anahtar, JSON.stringify(detay), req.ip);
+    }
+    db.exec('RELEASE ayar_yaz');
+  } catch (err) {
+    db.exec('ROLLBACK TO ayar_yaz; RELEASE ayar_yaz');
+    throw err;
+  }
+}
+
+function hashPassword(plain, salt = crypto.randomBytes(16).toString('hex')) {
+  const hash = crypto.scryptSync(plain, salt, 64).toString('hex');
+  return { hash, salt };
+}
+
+function verifyPassword(plain, salt, hash) {
+  const check = crypto.scryptSync(plain, salt, 64).toString('hex');
+  return crypto.timingSafeEqual(Buffer.from(check, 'hex'), Buffer.from(hash, 'hex'));
+}
+
+function baslangicReceteKurallari() {
+  const ekle = db.prepare(
+    `INSERT OR IGNORE INTO recete_kurallari (kod, ad, anahtar, rapor_gerekli, branslar, icd, max_gunluk_doz, doz_birimi, aciklama, kaynak)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'baslangic')`
+  );
+  for (const k of require('./receteKontrol').BASLANGIC_KURALLARI) {
+    ekle.run(k.kod, k.ad, k.anahtar, k.rapor_gerekli || 0, k.branslar || null, k.icd || null, k.max_gunluk_doz ?? null, k.doz_birimi || null, k.aciklama || null);
+  }
+}
+
+function baslangicBasvuru() {
+  const ekle = db.prepare("INSERT OR IGNORE INTO recete_basvuru (tur, baslik, metin, kaynak, baslangic_kod) VALUES (?, ?, ?, 'baslangic', ?)");
+  for (const k of require('./receteBasvuru').BASLANGIC) ekle.run(k.tur, k.baslik, k.metin, k.kod);
+}
+
+function baslangicCaprazSatis() {
+  const ekle = db.prepare(
+    `INSERT OR IGNORE INTO capraz_satis_kurallari (tur, tetik_tur, tetik, urun_anahtar, gerekce, yas_gruplari, kaynak, baslangic_kod)
+     VALUES (?, ?, ?, ?, ?, ?, 'baslangic', ?)`
+  );
+  for (const k of require('./caprazSatisVeri').BASLANGIC) ekle.run(k.tur, k.tetik_tur, k.tetik, k.urun_anahtar, k.gerekce, k.yas_gruplari || null, k.kod);
+}
+
+// Geri alma izleri, işlem geçmişinden daha kısa süre saklanır.
+const { sqlYerelGun, yerelGun } = require('./zaman');
+const aktarimGuncelMiSql = (alan) => sqlYerelGun(alan) + ' >= ?';
+function aktarimIzleriniTemizle() {
+  db.prepare(
+    "DELETE FROM veri_aktarim_kayitlari WHERE aktarim_id IN (SELECT id FROM veri_aktarimlari WHERE durum IN ('geri_alindi', 'kismi_geri_alindi') OR NOT (" +
+    aktarimGuncelMiSql('zaman') + '))'
+  ).run(yerelGun(-90));
+}
+
+// Şema veya bir defalık veri dönüşümü değiştiğinde bu sayıyı artır.
+const SEMA_SURUMU = 1;
+const semaSurumu = () => db.prepare('PRAGMA user_version').get().user_version;
+const siparisSemasiniOku = () => db.prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'siparisler'").get()?.sql;
+const siparisDurumlariEksik = (sql) => sql && (!sql.includes("'kismi_teslim'") || !sql.includes("'teslim_alindi'"));
+
+function semayiGuncelle() {
+  if (semaSurumu() >= SEMA_SURUMU) return;
+
+  // Eski sipariş tablosunu yeniden kurarken bağlı kalemlerin silinmesini önle.
+  const siparisYenilenecek = siparisDurumlariEksik(siparisSemasiniOku());
+  if (siparisYenilenecek) db.exec('PRAGMA foreign_keys = OFF');
+  db.exec('BEGIN IMMEDIATE');
+  // Başka bir süreç yazma kilidini beklerken göçü tamamlamış olabilir.
+  if (semaSurumu() < SEMA_SURUMU) {
+    semayiKur();
+    if (siparisYenilenecek && db.prepare('PRAGMA foreign_key_check').get()) {
+      throw new Error('Şema göçünden sonra yabancı anahtar denetimi başarısız');
+    }
+    db.exec(`PRAGMA user_version = ${SEMA_SURUMU}`);
+  }
+  db.exec('COMMIT');
+  if (siparisYenilenecek) db.exec('PRAGMA foreign_keys = ON');
+}
+
+function semayiKur() {
+  db.exec(`
   CREATE TABLE IF NOT EXISTS subeler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ad TEXT NOT NULL,
@@ -215,15 +361,15 @@ db.exec(`
   );
 `);
 
-function sutunEkleGerekirse(tablo, sutun, tanim) {
-  const kolonlar = db.prepare(`PRAGMA table_info(${tablo})`).all();
-  if (!kolonlar.some((k) => k.name === sutun)) {
-    db.exec(`ALTER TABLE ${tablo} ADD COLUMN ${sutun} ${tanim}`);
+  function sutunEkleGerekirse(tablo, sutun, tanim) {
+    const kolonlar = db.prepare(`PRAGMA table_info(${tablo})`).all();
+    if (!kolonlar.some((k) => k.name === sutun)) {
+      db.exec(`ALTER TABLE ${tablo} ADD COLUMN ${sutun} ${tanim}`);
+    }
   }
-}
 
-sutunEkleGerekirse('satislar', 'okc_fis_no', 'TEXT');
-db.exec(`
+  sutunEkleGerekirse('satislar', 'okc_fis_no', 'TEXT');
+  db.exec(`
 CREATE TABLE IF NOT EXISTS okc_islemleri (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   sube_id INTEGER NOT NULL REFERENCES subeler(id),
@@ -239,14 +385,14 @@ CREATE TABLE IF NOT EXISTS okc_islemleri (
   UNIQUE (satis_id)
 );
 `);
-sutunEkleGerekirse('satislar', 'ara_toplam', 'REAL NOT NULL DEFAULT 0');
-sutunEkleGerekirse('satislar', 'indirim_tutari', 'REAL NOT NULL DEFAULT 0');
-sutunEkleGerekirse('musteriler', 'grup_id', 'INTEGER REFERENCES musteri_gruplari(id) ON DELETE SET NULL');
-db.exec('CREATE INDEX IF NOT EXISTS idx_musteriler_grup ON musteriler(grup_id)');
-sutunEkleGerekirse('musteriler', 'saglik_notu', 'TEXT');
-sutunEkleGerekirse('kullanicilar', 'sifre_degistirilmeli', 'INTEGER NOT NULL DEFAULT 0');
-sutunEkleGerekirse('kullanicilar', 'yetki_surumu', 'INTEGER NOT NULL DEFAULT 0');
-db.exec(`
+  sutunEkleGerekirse('satislar', 'ara_toplam', 'REAL NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('satislar', 'indirim_tutari', 'REAL NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('musteriler', 'grup_id', 'INTEGER REFERENCES musteri_gruplari(id) ON DELETE SET NULL');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_musteriler_grup ON musteriler(grup_id)');
+  sutunEkleGerekirse('musteriler', 'saglik_notu', 'TEXT');
+  sutunEkleGerekirse('kullanicilar', 'sifre_degistirilmeli', 'INTEGER NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('kullanicilar', 'yetki_surumu', 'INTEGER NOT NULL DEFAULT 0');
+  db.exec(`
   CREATE TRIGGER IF NOT EXISTS trg_kullanici_yetki_surumu
   AFTER UPDATE OF rol, sube_id, aktif, sifre_hash ON kullanicilar
   WHEN OLD.rol IS NOT NEW.rol OR OLD.sube_id IS NOT NEW.sube_id
@@ -255,14 +401,14 @@ db.exec(`
     UPDATE kullanicilar SET yetki_surumu = OLD.yetki_surumu + 1 WHERE id = NEW.id;
   END;
 `);
-// Iki adimli dogrulama (TOTP): sir ve tek kullanimlik yedek kod ozetleri
-sutunEkleGerekirse('kullanicilar', 'totp_sirri', 'TEXT');
-sutunEkleGerekirse('kullanicilar', 'totp_aktif', 'INTEGER NOT NULL DEFAULT 0');
-sutunEkleGerekirse('kullanicilar', 'totp_yedek', 'TEXT');
-sutunEkleGerekirse('kullanicilar', 'totp_son_adim', 'INTEGER');
-sutunEkleGerekirse('ilaclar', 'urun_tipi', "TEXT NOT NULL DEFAULT 'ilac'");
+  // Iki adimli dogrulama (TOTP): sir ve tek kullanimlik yedek kod ozetleri
+  sutunEkleGerekirse('kullanicilar', 'totp_sirri', 'TEXT');
+  sutunEkleGerekirse('kullanicilar', 'totp_aktif', 'INTEGER NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('kullanicilar', 'totp_yedek', 'TEXT');
+  sutunEkleGerekirse('kullanicilar', 'totp_son_adim', 'INTEGER');
+  sutunEkleGerekirse('ilaclar', 'urun_tipi', "TEXT NOT NULL DEFAULT 'ilac'");
 
-db.exec(`
+  db.exec(`
   CREATE TABLE IF NOT EXISTS ayarlar (
     anahtar TEXT PRIMARY KEY,
     deger TEXT NOT NULL
@@ -294,7 +440,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_satislar_musteri ON satislar (musteri_id);
   CREATE INDEX IF NOT EXISTS idx_satis_kalemleri_satis ON satis_kalemleri (satis_id);
   CREATE INDEX IF NOT EXISTS idx_satis_kalemleri_ilac ON satis_kalemleri (ilac_id);
-  CREATE INDEX IF NOT EXISTS idx_satis_kalemleri_satis_ilac ON satis_kalemleri (satis_id, ilac_id);
+  DROP INDEX IF EXISTS idx_satis_kalemleri_satis_ilac;
+  CREATE INDEX IF NOT EXISTS idx_satis_kalemleri_satis_ilac_tutar ON satis_kalemleri (satis_id, ilac_id, ara_toplam);
   CREATE INDEX IF NOT EXISTS idx_stok_hareketleri_ilac ON stok_hareketleri (ilac_id, sube_id);
 
   -- Parti/lot bazli stok: ilac_stok.stok toplam miktari tutar, partiler bu
@@ -342,19 +489,19 @@ db.exec(`
   );
 `);
 
-sutunEkleGerekirse('kampanyalar', 'skt_tarihi', 'TEXT');
-sutunEkleGerekirse('kampanyalar', 'skt_sube_id', 'INTEGER');
-sutunEkleGerekirse('satis_kalemleri', 'kalem_indirimi', 'REAL NOT NULL DEFAULT 0');
-sutunEkleGerekirse('satis_kalemleri', 'kampanya_id', 'INTEGER');
-sutunEkleGerekirse('satis_kalemleri', 'kampanya_adi', 'TEXT');
-sutunEkleGerekirse('satislar', 'kampanya_indirimi', 'REAL NOT NULL DEFAULT 0');
-sutunEkleGerekirse('musteriler', 'veresiye_limiti', 'REAL');
-sutunEkleGerekirse('kasa_kapanislari', 'veresiye_sistem', 'REAL NOT NULL DEFAULT 0');
-sutunEkleGerekirse('kasa_kapanislari', 'tahsilat_sistem', 'REAL NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('kampanyalar', 'skt_tarihi', 'TEXT');
+  sutunEkleGerekirse('kampanyalar', 'skt_sube_id', 'INTEGER');
+  sutunEkleGerekirse('satis_kalemleri', 'kalem_indirimi', 'REAL NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('satis_kalemleri', 'kampanya_id', 'INTEGER');
+  sutunEkleGerekirse('satis_kalemleri', 'kampanya_adi', 'TEXT');
+  sutunEkleGerekirse('satislar', 'kampanya_indirimi', 'REAL NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('musteriler', 'veresiye_limiti', 'REAL');
+  sutunEkleGerekirse('kasa_kapanislari', 'veresiye_sistem', 'REAL NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('kasa_kapanislari', 'tahsilat_sistem', 'REAL NOT NULL DEFAULT 0');
 
-// Veresiye (cari hesap) defteri: borc = veresiye satis, tahsilat = musteriden
-// alinan odeme, iade = veresiye satisin iadesi. Bakiye = borc - tahsilat - iade.
-db.exec(`
+  // Veresiye (cari hesap) defteri: borc = veresiye satis, tahsilat = musteriden
+  // alinan odeme, iade = veresiye satisin iadesi. Bakiye = borc - tahsilat - iade.
+  db.exec(`
   CREATE TABLE IF NOT EXISTS cari_hareketler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     musteri_id INTEGER NOT NULL REFERENCES musteriler(id) ON DELETE CASCADE,
@@ -399,37 +546,37 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_iade_kalemleri_iade ON iade_kalemleri (iade_id);
 `);
 
-sutunEkleGerekirse('satis_kalemi_partileri', 'iade_edilen', 'INTEGER NOT NULL DEFAULT 0');
-sutunEkleGerekirse('cari_hareketler', 'tahsilat_istek_id', 'TEXT');
-db.exec(`
+  sutunEkleGerekirse('satis_kalemi_partileri', 'iade_edilen', 'INTEGER NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('cari_hareketler', 'tahsilat_istek_id', 'TEXT');
+  db.exec(`
   CREATE UNIQUE INDEX IF NOT EXISTS idx_cari_tahsilat_istek ON cari_hareketler (sube_id, tahsilat_istek_id)
   WHERE tahsilat_istek_id IS NOT NULL;
 `);
-sutunEkleGerekirse('kasa_kapanislari', 'iade_sistem', 'REAL NOT NULL DEFAULT 0');
-sutunEkleGerekirse('ilaclar', 'etken_madde', 'TEXT');
-// Bir kutunun kac gun yettigi (kronik ilaclar icin bitis hatirlatmasi); bos = takip edilmez
-sutunEkleGerekirse('ilaclar', 'kutu_gun', 'INTEGER');
-sutunEkleGerekirse('satislar', 'puan_indirimi', 'REAL NOT NULL DEFAULT 0');
-sutunEkleGerekirse('satislar', 'kullanilan_puan', 'INTEGER NOT NULL DEFAULT 0');
-sutunEkleGerekirse('satislar', 'kazanilan_puan', 'INTEGER NOT NULL DEFAULT 0');
-// Recete bilgisi (satisa bagli) ve ilacin gerektirdigi recete turu
-sutunEkleGerekirse('satislar', 'yerel_aktarim_id', 'TEXT');
-db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_satis_yerel_aktarim ON satislar(yerel_aktarim_id) WHERE yerel_aktarim_id IS NOT NULL');
-sutunEkleGerekirse('satislar', 'recete_no', 'TEXT');
-sutunEkleGerekirse('satislar', 'recete_turu', 'TEXT');
-sutunEkleGerekirse('satislar', 'recete_tarihi', 'TEXT');
-sutunEkleGerekirse('satislar', 'doktor_adi', 'TEXT');
-sutunEkleGerekirse('satislar', 'hasta_tc', 'TEXT');
-// null: normal; 'kirmizi' / 'yesil': kontrollu (defter tutulur); 'mor' / 'turuncu': ozel receteli
-sutunEkleGerekirse('ilaclar', 'recete_turu', 'TEXT');
-// Satista girilen kullanim talimati (orn. 'Gunde 2x1 tok') - hasta kullanim karti icin
-sutunEkleGerekirse('satis_kalemleri', 'kullanim', 'TEXT');
-// Kalem kasadaki bir oneriden (rehber 'birlikte onerin', SKT onceligi) mi eklendi: personel performansinda olculur
-sutunEkleGerekirse('satis_kalemleri', 'oneri', 'INTEGER NOT NULL DEFAULT 0');
-// Ticari elektronik ileti onayi (IYS): toplu kampanya mesajlari yalnizca onayli musterilere
-sutunEkleGerekirse('musteriler', 'ileti_izni', 'INTEGER NOT NULL DEFAULT 0');
-// Ekip duyuru panosu
-db.exec(`
+  sutunEkleGerekirse('kasa_kapanislari', 'iade_sistem', 'REAL NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('ilaclar', 'etken_madde', 'TEXT');
+  // Bir kutunun kac gun yettigi (kronik ilaclar icin bitis hatirlatmasi); bos = takip edilmez
+  sutunEkleGerekirse('ilaclar', 'kutu_gun', 'INTEGER');
+  sutunEkleGerekirse('satislar', 'puan_indirimi', 'REAL NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('satislar', 'kullanilan_puan', 'INTEGER NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('satislar', 'kazanilan_puan', 'INTEGER NOT NULL DEFAULT 0');
+  // Recete bilgisi (satisa bagli) ve ilacin gerektirdigi recete turu
+  sutunEkleGerekirse('satislar', 'yerel_aktarim_id', 'TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_satis_yerel_aktarim ON satislar(yerel_aktarim_id) WHERE yerel_aktarim_id IS NOT NULL');
+  sutunEkleGerekirse('satislar', 'recete_no', 'TEXT');
+  sutunEkleGerekirse('satislar', 'recete_turu', 'TEXT');
+  sutunEkleGerekirse('satislar', 'recete_tarihi', 'TEXT');
+  sutunEkleGerekirse('satislar', 'doktor_adi', 'TEXT');
+  sutunEkleGerekirse('satislar', 'hasta_tc', 'TEXT');
+  // null: normal; 'kirmizi' / 'yesil': kontrollu (defter tutulur); 'mor' / 'turuncu': ozel receteli
+  sutunEkleGerekirse('ilaclar', 'recete_turu', 'TEXT');
+  // Satista girilen kullanim talimati (orn. 'Gunde 2x1 tok') - hasta kullanim karti icin
+  sutunEkleGerekirse('satis_kalemleri', 'kullanim', 'TEXT');
+  // Kalem kasadaki bir oneriden (rehber 'birlikte onerin', SKT onceligi) mi eklendi: personel performansinda olculur
+  sutunEkleGerekirse('satis_kalemleri', 'oneri', 'INTEGER NOT NULL DEFAULT 0');
+  // Ticari elektronik ileti onayi (IYS): toplu kampanya mesajlari yalnizca onayli musterilere
+  sutunEkleGerekirse('musteriler', 'ileti_izni', 'INTEGER NOT NULL DEFAULT 0');
+  // Ekip duyuru panosu
+  db.exec(`
   CREATE TABLE IF NOT EXISTS duyurular (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER REFERENCES subeler(id),
@@ -442,8 +589,8 @@ db.exec(`
   );
 `);
 
-// Kasa ve finans: gun ici kasa giris/cikislari, tedarikci cari hesabi
-db.exec(`
+  // Kasa ve finans: gun ici kasa giris/cikislari, tedarikci cari hesabi
+  db.exec(`
   CREATE TABLE IF NOT EXISTS kasa_hareketleri (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id),
@@ -470,11 +617,11 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_tedarikci_hareketleri ON tedarikci_hareketleri (tedarikci_id, sube_id);
 `);
-sutunEkleGerekirse('tedarikci_hareketleri', 'tahsis_verisi', 'TEXT');
-sutunEkleGerekirse('tedarikci_hareketleri', 'istek_anahtari', 'TEXT');
-sutunEkleGerekirse('tedarikci_hareketleri', 'istek_ozeti', 'TEXT');
-sutunEkleGerekirse('tedarikci_hareketleri', 'ters_odeme_id', 'INTEGER REFERENCES tedarikci_hareketleri(id)');
-db.exec(`
+  sutunEkleGerekirse('tedarikci_hareketleri', 'tahsis_verisi', 'TEXT');
+  sutunEkleGerekirse('tedarikci_hareketleri', 'istek_anahtari', 'TEXT');
+  sutunEkleGerekirse('tedarikci_hareketleri', 'istek_ozeti', 'TEXT');
+  sutunEkleGerekirse('tedarikci_hareketleri', 'ters_odeme_id', 'INTEGER REFERENCES tedarikci_hareketleri(id)');
+  db.exec(`
   CREATE UNIQUE INDEX IF NOT EXISTS idx_tedarikci_odeme_istegi
     ON tedarikci_hareketleri(sube_id, tedarikci_id, istek_anahtari) WHERE istek_anahtari IS NOT NULL;
   CREATE UNIQUE INDEX IF NOT EXISTS idx_tedarikci_ters_odeme
@@ -496,48 +643,32 @@ db.exec(`
     SELECT RAISE(ABORT, 'FOREIGN KEY constraint failed');
   END;
 `);
-sutunEkleGerekirse('tedarikciler', 'vade_gun', 'INTEGER NOT NULL DEFAULT 30');
-sutunEkleGerekirse('siparisler', 'depo_siparis_no', 'TEXT');
-// SQLite CHECK degisikligi icin tabloyu ayni kolonlar ve kimliklerle yeniden kur.
-const siparisSemasi = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'siparisler'").get().sql;
-if (!siparisSemasi.includes("'kismi_teslim'")) {
-  const sira = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'siparisler'").get()?.seq ?? 0;
-  db.exec('PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;');
-  try {
-    db.exec(siparisSemasi.replace('CREATE TABLE siparisler', 'CREATE TABLE siparisler_yeni')
-      .replace("'gonderildi', 'teslim_alindi'", "'gonderildi', 'kismi_teslim'"));
+  sutunEkleGerekirse('tedarikciler', 'vade_gun', 'INTEGER NOT NULL DEFAULT 30');
+  sutunEkleGerekirse('siparisler', 'depo_siparis_no', 'TEXT');
+  // SQLite CHECK degisikligi icin tabloyu ayni kolonlar ve kimliklerle yeniden kur.
+  const siparisSemasi = siparisSemasiniOku();
+  if (siparisDurumlariEksik(siparisSemasi)) {
+    const sira = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'siparisler'").get()?.seq ?? 0;
+    db.exec(siparisSemasi.replace(/^CREATE TABLE (?:"siparisler"|siparisler)/, 'CREATE TABLE siparisler_yeni')
+      .replace(/'gonderildi'\s*,\s*'(teslim_alindi|kismi_teslim)'/, "'gonderildi', 'kismi_teslim', 'teslim_alindi'"));
     db.exec('INSERT INTO siparisler_yeni SELECT * FROM siparisler; DROP TABLE siparisler; ALTER TABLE siparisler_yeni RENAME TO siparisler;');
     if (sira) {
       db.prepare("DELETE FROM sqlite_sequence WHERE name = 'siparisler'").run();
       db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('siparisler', ?)").run(sira);
     }
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  } finally {
-    db.exec('PRAGMA foreign_keys = ON');
   }
-}
-if (!db.prepare('PRAGMA table_info(siparis_kalemleri)').all().some((k) => k.name === 'teslim_alinan')) {
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  if (!db.prepare('PRAGMA table_info(siparis_kalemleri)').all().some((k) => k.name === 'teslim_alinan')) {
     sutunEkleGerekirse('siparis_kalemleri', 'teslim_alinan', 'INTEGER NOT NULL DEFAULT 0');
     db.exec("UPDATE siparis_kalemleri SET teslim_alinan = istenen_adet WHERE siparis_id IN (SELECT id FROM siparisler WHERE durum = 'teslim_alindi')");
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
   }
-}
-sutunEkleGerekirse('siparisler', 'kapatma_gerekcesi', 'TEXT');
+  sutunEkleGerekirse('siparisler', 'kapatma_gerekcesi', 'TEXT');
 
-sutunEkleGerekirse('tedarikciler', 'vergi_no', 'TEXT');
-sutunEkleGerekirse('kasa_kapanislari', 'kasa_giris_sistem', 'REAL NOT NULL DEFAULT 0');
-sutunEkleGerekirse('kasa_kapanislari', 'kasa_cikis_sistem', 'REAL NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('tedarikciler', 'vergi_no', 'TEXT');
+  sutunEkleGerekirse('kasa_kapanislari', 'kasa_giris_sistem', 'REAL NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('kasa_kapanislari', 'kasa_cikis_sistem', 'REAL NOT NULL DEFAULT 0');
 
-// Kalite: geri cagirma, imha tutanagi, soguk zincir sicaklik defteri
-db.exec(`
+  // Kalite: geri cagirma, imha tutanagi, soguk zincir sicaklik defteri
+  db.exec(`
   CREATE TABLE IF NOT EXISTS geri_cagirmalar (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id),
@@ -584,24 +715,24 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_sicaklik_sube_tarih ON sicaklik_kayitlari (sube_id, tarih);
 `);
 
-// Hasta guvenligi: gebelik/emzirme ve yas uyarilari, raf konumu
-sutunEkleGerekirse('musteriler', 'dogum_tarihi', 'TEXT');
-sutunEkleGerekirse('musteriler', 'gebelik_durumu', 'TEXT');
-sutunEkleGerekirse('musteriler', 'acik_riza_tarihi', 'TEXT');
-sutunEkleGerekirse('musteriler', 'acik_riza_kapsami', 'TEXT');
-sutunEkleGerekirse('musteriler', 'riza_kaynagi', 'TEXT');
-sutunEkleGerekirse('musteriler', 'anonimlestirme_tarihi', 'TEXT');
-sutunEkleGerekirse('musteriler', 'kvkk_guncelleme', 'TEXT');
+  // Hasta guvenligi: gebelik/emzirme ve yas uyarilari, raf konumu
+  sutunEkleGerekirse('musteriler', 'dogum_tarihi', 'TEXT');
+  sutunEkleGerekirse('musteriler', 'gebelik_durumu', 'TEXT');
+  sutunEkleGerekirse('musteriler', 'acik_riza_tarihi', 'TEXT');
+  sutunEkleGerekirse('musteriler', 'acik_riza_kapsami', 'TEXT');
+  sutunEkleGerekirse('musteriler', 'riza_kaynagi', 'TEXT');
+  sutunEkleGerekirse('musteriler', 'anonimlestirme_tarihi', 'TEXT');
+  sutunEkleGerekirse('musteriler', 'kvkk_guncelleme', 'TEXT');
 
-sutunEkleGerekirse('ilaclar', 'gebelik_uyari', 'TEXT');
-sutunEkleGerekirse('ilaclar', 'min_yas', 'INTEGER');
-sutunEkleGerekirse('ilaclar', 'yasli_uyari', 'INTEGER NOT NULL DEFAULT 0');
-sutunEkleGerekirse('ilaclar', 'raf_konumu', 'TEXT');
-sutunEkleGerekirse('ilaclar', 'hizli_tus', 'INTEGER NOT NULL DEFAULT 0');
-// Eczanenin cektigi urun fotografi degisince artar (dosya: urun-gorselleri/<id>.*); 0 = fotograf yok
-sutunEkleGerekirse('ilaclar', 'gorsel_surum', 'INTEGER NOT NULL DEFAULT 0');
-sutunEkleGerekirse('ilaclar', 'arama_metni', 'TEXT');
-db.exec(`
+  sutunEkleGerekirse('ilaclar', 'gebelik_uyari', 'TEXT');
+  sutunEkleGerekirse('ilaclar', 'min_yas', 'INTEGER');
+  sutunEkleGerekirse('ilaclar', 'yasli_uyari', 'INTEGER NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('ilaclar', 'raf_konumu', 'TEXT');
+  sutunEkleGerekirse('ilaclar', 'hizli_tus', 'INTEGER NOT NULL DEFAULT 0');
+  // Eczanenin cektigi urun fotografi degisince artar (dosya: urun-gorselleri/<id>.*); 0 = fotograf yok
+  sutunEkleGerekirse('ilaclar', 'gorsel_surum', 'INTEGER NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('ilaclar', 'arama_metni', 'TEXT');
+  db.exec(`
   CREATE TRIGGER IF NOT EXISTS ilac_katalog_arama_ekle AFTER INSERT ON ilaclar
   BEGIN
     UPDATE ilaclar SET arama_metni = ${sqlKatalogMetni('new')} WHERE id = new.id;
@@ -615,10 +746,10 @@ db.exec(`
 `);
 
 
-// Fatura arsivi: telefonla taranan (fotograf + QR) ya da e-fatura XML'i yuklenen alis faturalari.
-// Kalemler yapay zekayla okunur ya da elle duzenlenir; fotograf dosyalari veritabaninda degil
-// "fatura-gorselleri/<fatura_id>/<sayfa>.jpg" altinda durur.
-db.exec(`
+  // Fatura arsivi: telefonla taranan (fotograf + QR) ya da e-fatura XML'i yuklenen alis faturalari.
+  // Kalemler yapay zekayla okunur ya da elle duzenlenir; fotograf dosyalari veritabaninda degil
+  // "fatura-gorselleri/<fatura_id>/<sayfa>.jpg" altinda durur.
+  db.exec(`
   CREATE TABLE IF NOT EXISTS faturalar (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id),
@@ -643,35 +774,35 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_fatura ON fatura_kalemleri (fatura_id);
 `);
-sutunEkleGerekirse('faturalar', 'mal_kabul_id', 'INTEGER REFERENCES mal_kabulleri(id) ON DELETE SET NULL');
-sutunEkleGerekirse('faturalar', 'siparis_id', 'INTEGER REFERENCES siparisler(id) ON DELETE SET NULL');
-sutunEkleGerekirse('faturalar', 'klasorden', 'INTEGER NOT NULL DEFAULT 0');
-// Onaydan once kontrol listesinde eczacinin isaretledigi maddeler: { kullanici, zaman, isaretlenen: [kod] }
-sutunEkleGerekirse('faturalar', 'onay_kontrol', 'TEXT');
-// Faturada yazan son odeme gunu (e-Fatura PaymentDueDate ya da elle). Mal kabulde cari hesabin vadesi bu olur.
-sutunEkleGerekirse('faturalar', 'vade_tarihi', 'TEXT');
-// Belge tipi: 'alis' (normal alis faturasi) ya da 'iade' (e-Fatura InvoiceTypeCode IADE ya da elle secilen).
-// Iade faturasi stoga alinmaz; toplamlarda alistan duser.
-sutunEkleGerekirse('faturalar', 'belge_tipi', "TEXT NOT NULL DEFAULT 'alis'");
-// Ekleyici belge turu, iade baglantisi ve fiyat farki yonu/vergi alanlari (Paket 08)
-sutunEkleGerekirse('faturalar', 'belge_turu', "TEXT CHECK (belge_turu IS NULL OR belge_turu IN ('alis', 'iade', 'fiyat_farki', 'irsaliye', 'genel_gider', 'hizmet'))");
-sutunEkleGerekirse('faturalar', 'kaynak_fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');
-sutunEkleGerekirse('faturalar', 'iade_nedeni', "TEXT CHECK (iade_nedeni IS NULL OR iade_nedeni IN ('hasarli_urun', 'yanlis_urun', 'eksik_hatali_teslimat', 'skt', 'fiyat_uyusmazligi', 'fazla_gonderim', 'diger'))");
-sutunEkleGerekirse('faturalar', 'fiyat_farki_yonu', "TEXT CHECK (fiyat_farki_yonu IS NULL OR fiyat_farki_yonu IN ('borc_artiran', 'borc_azaltan'))");
-sutunEkleGerekirse('faturalar', 'fiyat_farki_matrah', 'REAL');
-sutunEkleGerekirse('faturalar', 'fiyat_farki_kdv', 'REAL');
-sutunEkleGerekirse('faturalar', 'fiyat_farki_toplam', 'REAL');
-// Fiyat farki faturasinin tedarikci cari hesabina islendigi hareket (iki kez islenmesin)
-sutunEkleGerekirse('faturalar', 'tedarikci_hareket_id', 'INTEGER REFERENCES tedarikci_hareketleri(id) ON DELETE SET NULL');
-// Ekleyici belge revizyonu, yumusak iptal, ters islem ve degisiklik gecmisi sutunlari
-sutunEkleGerekirse('faturalar', 'revizyon', 'INTEGER NOT NULL DEFAULT 1');
-sutunEkleGerekirse('faturalar', 'iptal_tarihi', 'TEXT');
-sutunEkleGerekirse('faturalar', 'iptal_nedeni', 'TEXT');
-sutunEkleGerekirse('faturalar', 'iptal_kullanici_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
-sutunEkleGerekirse('faturalar', 'ters_islem_hareket_id', 'INTEGER REFERENCES tedarikci_hareketleri(id) ON DELETE SET NULL');
-sutunEkleGerekirse('faturalar', 'degisiklik_gecmisi', "TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(degisiklik_gecmisi) AND json_type(degisiklik_gecmisi) = 'array')");
-// Fatura degisiklik gecmisi gorunumu: mevcut yedek faturalar tablosuyla tasinir, olaylar ekleyici olarak saklanir.
-db.exec(`
+  sutunEkleGerekirse('faturalar', 'mal_kabul_id', 'INTEGER REFERENCES mal_kabulleri(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('faturalar', 'siparis_id', 'INTEGER REFERENCES siparisler(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('faturalar', 'klasorden', 'INTEGER NOT NULL DEFAULT 0');
+  // Onaydan once kontrol listesinde eczacinin isaretledigi maddeler: { kullanici, zaman, isaretlenen: [kod] }
+  sutunEkleGerekirse('faturalar', 'onay_kontrol', 'TEXT');
+  // Faturada yazan son odeme gunu (e-Fatura PaymentDueDate ya da elle). Mal kabulde cari hesabin vadesi bu olur.
+  sutunEkleGerekirse('faturalar', 'vade_tarihi', 'TEXT');
+  // Belge tipi: 'alis' (normal alis faturasi) ya da 'iade' (e-Fatura InvoiceTypeCode IADE ya da elle secilen).
+  // Iade faturasi stoga alinmaz; toplamlarda alistan duser.
+  sutunEkleGerekirse('faturalar', 'belge_tipi', "TEXT NOT NULL DEFAULT 'alis'");
+  // Ekleyici belge turu, iade baglantisi ve fiyat farki yonu/vergi alanlari (Paket 08)
+  sutunEkleGerekirse('faturalar', 'belge_turu', "TEXT CHECK (belge_turu IS NULL OR belge_turu IN ('alis', 'iade', 'fiyat_farki', 'irsaliye', 'genel_gider', 'hizmet'))");
+  sutunEkleGerekirse('faturalar', 'kaynak_fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('faturalar', 'iade_nedeni', "TEXT CHECK (iade_nedeni IS NULL OR iade_nedeni IN ('hasarli_urun', 'yanlis_urun', 'eksik_hatali_teslimat', 'skt', 'fiyat_uyusmazligi', 'fazla_gonderim', 'diger'))");
+  sutunEkleGerekirse('faturalar', 'fiyat_farki_yonu', "TEXT CHECK (fiyat_farki_yonu IS NULL OR fiyat_farki_yonu IN ('borc_artiran', 'borc_azaltan'))");
+  sutunEkleGerekirse('faturalar', 'fiyat_farki_matrah', 'REAL');
+  sutunEkleGerekirse('faturalar', 'fiyat_farki_kdv', 'REAL');
+  sutunEkleGerekirse('faturalar', 'fiyat_farki_toplam', 'REAL');
+  // Fiyat farki faturasinin tedarikci cari hesabina islendigi hareket (iki kez islenmesin)
+  sutunEkleGerekirse('faturalar', 'tedarikci_hareket_id', 'INTEGER REFERENCES tedarikci_hareketleri(id) ON DELETE SET NULL');
+  // Ekleyici belge revizyonu, yumusak iptal, ters islem ve degisiklik gecmisi sutunlari
+  sutunEkleGerekirse('faturalar', 'revizyon', 'INTEGER NOT NULL DEFAULT 1');
+  sutunEkleGerekirse('faturalar', 'iptal_tarihi', 'TEXT');
+  sutunEkleGerekirse('faturalar', 'iptal_nedeni', 'TEXT');
+  sutunEkleGerekirse('faturalar', 'iptal_kullanici_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('faturalar', 'ters_islem_hareket_id', 'INTEGER REFERENCES tedarikci_hareketleri(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('faturalar', 'degisiklik_gecmisi', "TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(degisiklik_gecmisi) AND json_type(degisiklik_gecmisi) = 'array')");
+  // Fatura degisiklik gecmisi gorunumu: mevcut yedek faturalar tablosuyla tasinir, olaylar ekleyici olarak saklanir.
+  db.exec(`
   CREATE UNIQUE INDEX IF NOT EXISTS uq_faturalar_ters_islem ON faturalar (ters_islem_hareket_id)
     WHERE ters_islem_hareket_id IS NOT NULL;
   CREATE VIEW IF NOT EXISTS fatura_gecmisi AS
@@ -691,19 +822,19 @@ db.exec(`
       json_extract(o.value, '$.olusturma') AS olusturma
     FROM faturalar f JOIN json_each(f.degisiklik_gecmisi) o;
 `);
-// Satirin kataloga nasil baglandigi: 'barkod', 'elle' ya da 'hafiza' (ayni tedarikcinin onceki faturasinda elle baglanan ad)
-sutunEkleGerekirse('fatura_kalemleri', 'ilac_kaynak', 'TEXT');
-sutunEkleGerekirse('fatura_kalemleri', 'parti_no', 'TEXT');
-sutunEkleGerekirse('fatura_kalemleri', 'skt', 'TEXT');
-sutunEkleGerekirse('fatura_kalemleri', 'kaynak_kalem_id', 'INTEGER REFERENCES fatura_kalemleri(id) ON DELETE SET NULL');
-sutunEkleGerekirse('fatura_kalemleri', 'iade_nedeni', "TEXT CHECK (iade_nedeni IS NULL OR iade_nedeni IN ('hasarli_urun', 'yanlis_urun', 'eksik_hatali_teslimat', 'skt', 'fiyat_uyusmazligi', 'fazla_gonderim', 'diger'))");
-db.exec(`
+  // Satirin kataloga nasil baglandigi: 'barkod', 'elle' ya da 'hafiza' (ayni tedarikcinin onceki faturasinda elle baglanan ad)
+  sutunEkleGerekirse('fatura_kalemleri', 'ilac_kaynak', 'TEXT');
+  sutunEkleGerekirse('fatura_kalemleri', 'parti_no', 'TEXT');
+  sutunEkleGerekirse('fatura_kalemleri', 'skt', 'TEXT');
+  sutunEkleGerekirse('fatura_kalemleri', 'kaynak_kalem_id', 'INTEGER REFERENCES fatura_kalemleri(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('fatura_kalemleri', 'iade_nedeni', "TEXT CHECK (iade_nedeni IS NULL OR iade_nedeni IN ('hasarli_urun', 'yanlis_urun', 'eksik_hatali_teslimat', 'skt', 'fiyat_uyusmazligi', 'fazla_gonderim', 'diger'))");
+  db.exec(`
   CREATE INDEX IF NOT EXISTS idx_faturalar_kaynak_fatura ON faturalar (sube_id, kaynak_fatura_id) WHERE kaynak_fatura_id IS NOT NULL;
   CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_kaynak ON fatura_kalemleri (kaynak_kalem_id) WHERE kaynak_kalem_id IS NOT NULL;
 `);
-// Tedarikci + urun adi (ya da katalogda olmayan barkod) -> katalogdaki urun. Eczaci bir satiri elle baglayinca ogrenilir,
-// ayni tedarikciden gelen sonraki faturalarda barkodla eslesmeyen satir kendiliginden baglanir.
-db.exec(`
+  // Tedarikci + urun adi (ya da katalogda olmayan barkod) -> katalogdaki urun. Eczaci bir satiri elle baglayinca ogrenilir,
+  // ayni tedarikciden gelen sonraki faturalarda barkodla eslesmeyen satir kendiliginden baglanir.
+  db.exec(`
   CREATE TABLE IF NOT EXISTS fatura_urun_hafizasi (
     tedarikci_anahtar TEXT NOT NULL,
     urun_anahtar TEXT NOT NULL,
@@ -713,14 +844,14 @@ db.exec(`
     PRIMARY KEY (tedarikci_anahtar, urun_anahtar)
   );
 `);
-db.exec("CREATE INDEX IF NOT EXISTS idx_faturalar_ettn ON faturalar (lower(trim(ettn))) WHERE ettn IS NOT NULL");
-// Eski mukerrer belgeler silinmez. Eski veride cakisma varsa yeni kayitlar tetikleyiciyle korunur.
-if (!db.prepare(`SELECT 1 FROM faturalar WHERE trim(COALESCE(ettn, '')) <> ''
+  db.exec("CREATE INDEX IF NOT EXISTS idx_faturalar_ettn ON faturalar (lower(trim(ettn))) WHERE ettn IS NOT NULL");
+  // Eski mukerrer belgeler silinmez. Eski veride cakisma varsa yeni kayitlar tetikleyiciyle korunur.
+  if (!db.prepare(`SELECT 1 FROM faturalar WHERE trim(COALESCE(ettn, '')) <> ''
   GROUP BY sube_id, lower(trim(ettn)) HAVING COUNT(*) > 1 LIMIT 1`).get()) {
-  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_faturalar_sube_ettn ON faturalar (sube_id, lower(trim(ettn)))
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_faturalar_sube_ettn ON faturalar (sube_id, lower(trim(ettn)))
     WHERE trim(COALESCE(ettn, '')) <> ''`);
-}
-db.exec(`
+  }
+  db.exec(`
   CREATE TRIGGER IF NOT EXISTS trg_fatura_ettn_yeni BEFORE INSERT ON faturalar
   WHEN trim(COALESCE(NEW.ettn, '')) <> '' AND EXISTS (
     SELECT 1 FROM faturalar WHERE sube_id = NEW.sube_id AND lower(trim(ettn)) = lower(trim(NEW.ettn))
@@ -733,8 +864,8 @@ db.exec(`
 `);
 
 
-// Ayni ilac bitis donemi icin musteriye tekrar tekrar hatirlatma gitmesin
-db.exec(`
+  // Ayni ilac bitis donemi icin musteriye tekrar tekrar hatirlatma gitmesin
+  db.exec(`
   CREATE TABLE IF NOT EXISTS ilac_hatirlatmalari (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     musteri_id INTEGER NOT NULL REFERENCES musteriler(id) ON DELETE CASCADE,
@@ -942,20 +1073,20 @@ db.exec(`
     tarih TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
-sutunEkleGerekirse('mal_kabulleri', 'fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');
-sutunEkleGerekirse('faturalar', 'belge_ozetleri', "TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(belge_ozetleri) AND json_type(belge_ozetleri) = 'array')");
-sutunEkleGerekirse('mal_kabulleri', 'belge_anahtari', 'TEXT');
-sutunEkleGerekirse('mal_kabulleri', 'teslim_ozeti', 'TEXT');
-sutunEkleGerekirse('mal_kabulleri', 'teslim_istek_anahtari', 'TEXT');
-sutunEkleGerekirse('stok_hareketleri', 'belge_anahtari', 'TEXT');
-sutunEkleGerekirse('tedarikci_hareketleri', 'belge_anahtari', 'TEXT');
-sutunEkleGerekirse('tedarikci_hareketleri', 'fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');
-sutunEkleGerekirse('tedarikci_hareketleri', 'kaynak_fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');
-sutunEkleGerekirse('tedarikci_hareketleri', 'iade_nedeni', 'TEXT');
-sutunEkleGerekirse('tedarikci_hareketleri', 'ters_hareket_id', 'INTEGER REFERENCES tedarikci_hareketleri(id) ON DELETE SET NULL');
-sutunEkleGerekirse('tedarikci_hareketleri', 'kdv_haric', 'REAL');
-sutunEkleGerekirse('tedarikci_hareketleri', 'kdv', 'REAL');
-db.exec(`
+  sutunEkleGerekirse('mal_kabulleri', 'fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('faturalar', 'belge_ozetleri', "TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(belge_ozetleri) AND json_type(belge_ozetleri) = 'array')");
+  sutunEkleGerekirse('mal_kabulleri', 'belge_anahtari', 'TEXT');
+  sutunEkleGerekirse('mal_kabulleri', 'teslim_ozeti', 'TEXT');
+  sutunEkleGerekirse('mal_kabulleri', 'teslim_istek_anahtari', 'TEXT');
+  sutunEkleGerekirse('stok_hareketleri', 'belge_anahtari', 'TEXT');
+  sutunEkleGerekirse('tedarikci_hareketleri', 'belge_anahtari', 'TEXT');
+  sutunEkleGerekirse('tedarikci_hareketleri', 'fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('tedarikci_hareketleri', 'kaynak_fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('tedarikci_hareketleri', 'iade_nedeni', 'TEXT');
+  sutunEkleGerekirse('tedarikci_hareketleri', 'ters_hareket_id', 'INTEGER REFERENCES tedarikci_hareketleri(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('tedarikci_hareketleri', 'kdv_haric', 'REAL');
+  sutunEkleGerekirse('tedarikci_hareketleri', 'kdv', 'REAL');
+  db.exec(`
   CREATE INDEX IF NOT EXISTS idx_mal_kabul_belge ON mal_kabulleri(sube_id, belge_anahtari) WHERE belge_anahtari IS NOT NULL;
   CREATE INDEX IF NOT EXISTS idx_tedarikci_hareket_belge ON tedarikci_hareketleri(sube_id, belge_anahtari) WHERE belge_anahtari IS NOT NULL;
   CREATE UNIQUE INDEX IF NOT EXISTS uq_tedarikci_hareket_ters ON tedarikci_hareketleri(ters_hareket_id) WHERE ters_hareket_id IS NOT NULL;
@@ -969,25 +1100,25 @@ db.exec(`
     SELECT RAISE(ABORT, 'Bu belge türü mal stok girişi olarak işlenemez');
   END;
 `);
-sutunEkleGerekirse('mal_kabul_kalemleri', 'siparis_kalem_id', 'INTEGER REFERENCES siparis_kalemleri(id) ON DELETE SET NULL');
-sutunEkleGerekirse('mal_kabul_kalemleri', 'fatura_kalem_id', 'INTEGER REFERENCES fatura_kalemleri(id) ON DELETE SET NULL');
-sutunEkleGerekirse('mal_kabul_kalemleri', 'parti_id', 'INTEGER REFERENCES ilac_partileri(id) ON DELETE SET NULL');
-db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_fatura ON mal_kabulleri(fatura_id)');
-db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_kalem_fatura ON mal_kabul_kalemleri(fatura_kalem_id) WHERE fatura_kalem_id IS NOT NULL');
-sutunEkleGerekirse('sayimlar', 'tur', "TEXT NOT NULL DEFAULT 'adet' CHECK (tur IN ('adet', 'karekod'))");
-sutunEkleGerekirse('sayimlar', 'its_stok_listesi', 'TEXT');
-// Sayimdan sonra, sayim kapatilmadan once olan stok hareketleri (satis, mal kabul) kapanista hesaba katilir:
-// hareket_sinir = urun sayildigi andaki son stok hareketi; sonraki_hareket = kapanista bulunan net fark
-sutunEkleGerekirse('sayim_kalemleri', 'hareket_sinir', 'INTEGER');
-sutunEkleGerekirse('sayim_kalemleri', 'sonraki_hareket', 'INTEGER');
-sutunEkleGerekirse('emanetler', 'karsi_gln', 'TEXT');
-sutunEkleGerekirse('emanetler', 'kabul_durumu', "TEXT NOT NULL DEFAULT 'bekliyor' CHECK (kabul_durumu IN ('bekliyor', 'kabul', 'ret'))");
-sutunEkleGerekirse('emanetler', 'kabul_zamani', 'TEXT');
-sutunEkleGerekirse('emanetler', 'kabul_kullanici_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('mal_kabul_kalemleri', 'siparis_kalem_id', 'INTEGER REFERENCES siparis_kalemleri(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('mal_kabul_kalemleri', 'fatura_kalem_id', 'INTEGER REFERENCES fatura_kalemleri(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('mal_kabul_kalemleri', 'parti_id', 'INTEGER REFERENCES ilac_partileri(id) ON DELETE SET NULL');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_fatura ON mal_kabulleri(fatura_id)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_kalem_fatura ON mal_kabul_kalemleri(fatura_kalem_id) WHERE fatura_kalem_id IS NOT NULL');
+  sutunEkleGerekirse('sayimlar', 'tur', "TEXT NOT NULL DEFAULT 'adet' CHECK (tur IN ('adet', 'karekod'))");
+  sutunEkleGerekirse('sayimlar', 'its_stok_listesi', 'TEXT');
+  // Sayimdan sonra, sayim kapatilmadan once olan stok hareketleri (satis, mal kabul) kapanista hesaba katilir:
+  // hareket_sinir = urun sayildigi andaki son stok hareketi; sonraki_hareket = kapanista bulunan net fark
+  sutunEkleGerekirse('sayim_kalemleri', 'hareket_sinir', 'INTEGER');
+  sutunEkleGerekirse('sayim_kalemleri', 'sonraki_hareket', 'INTEGER');
+  sutunEkleGerekirse('emanetler', 'karsi_gln', 'TEXT');
+  sutunEkleGerekirse('emanetler', 'kabul_durumu', "TEXT NOT NULL DEFAULT 'bekliyor' CHECK (kabul_durumu IN ('bekliyor', 'kabul', 'ret'))");
+  sutunEkleGerekirse('emanetler', 'kabul_zamani', 'TEXT');
+  sutunEkleGerekirse('emanetler', 'kabul_kullanici_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
 
 
-// Etken madde ciftleri arasindaki bilinen etkilesimler (madde_a < madde_b sirali saklanir)
-db.exec(`
+  // Etken madde ciftleri arasindaki bilinen etkilesimler (madde_a < madde_b sirali saklanir)
+  db.exec(`
   CREATE TABLE IF NOT EXISTS etkilesimler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     madde_a TEXT NOT NULL,
@@ -998,110 +1129,26 @@ db.exec(`
   );
 `);
 
-// Sinirli ornek veri seti: klinik karar destek sisteminin yerini tutmaz.
-if (db.prepare('SELECT COUNT(*) AS c FROM etkilesimler').get().c === 0) {
-  const ekle = db.prepare('INSERT OR IGNORE INTO etkilesimler (madde_a, madde_b, seviye, aciklama) VALUES (?, ?, ?, ?)');
-  const ornekler = [
-    ['asetilsalisilik asit', 'ibuprofen', 'orta', 'İbuprofen, düşük doz aspirinin antiplatelet (kalbi koruyucu) etkisini azaltabilir; birlikte kullanımda mide-bağırsak kanama riski artar.'],
-    ['asetilsalisilik asit', 'essitalopram', 'orta', "SSRI'lar ile aspirinin birlikte kullanımında kanama riski artar."],
-    ['essitalopram', 'ibuprofen', 'orta', "SSRI'lar ile NSAİİ'lerin birlikte kullanımında özellikle mide-bağırsak kanama riski artar."],
-    ['diklofenak', 'essitalopram', 'orta', "SSRI'lar ile NSAİİ'lerin birlikte kullanımında kanama riski artar."],
-    ['diklofenak', 'ibuprofen', 'orta', "İki NSAİİ'nin birlikte kullanımı ek fayda sağlamadan mide ve böbrek yan etki riskini artırır."],
-    ['ibuprofen', 'metoprolol', 'hafif', "NSAİİ'ler beta blokerlerin tansiyon düşürücü etkisini azaltabilir; tansiyon takibi önerilir."],
-    ['essitalopram', 'tramadol', 'ciddi', 'Serotonin sendromu ve nöbet riski artar.'],
-    ['asetilsalisilik asit', 'varfarin', 'ciddi', 'Kanama riski belirgin şekilde artar.'],
-    ['ibuprofen', 'varfarin', 'ciddi', 'Kanama riski belirgin şekilde artar.'],
-    ['hidrotalsit', 'siprofloksasin', 'orta', 'Antasitler siprofloksasinin emilimini azaltır; en az 2 saat arayla alınmalıdır.']
-  ];
-  for (const [a, b, seviye, aciklama] of ornekler) ekle.run(a, b, seviye, aciklama);
-}
-
-function ayarOku(anahtar) {
-  const row = db.prepare('SELECT deger FROM ayarlar WHERE anahtar = ?').get(anahtar);
-  return row ? row.deger : null;
-}
-
-// Yerel izleme kayıtları JSON yedeğinden bağımsızdır. Katalog serisi, geri
-// yüklemede yeniden kullanılan şube, fatura ve kullanıcı kimliklerini ayırır.
-function ekstreIzlemeDeposu(subeId) {
-  const onEk = `depo_ekstre_uyusmazlik:${ayarOku('katalog_seri')}:${subeId}:`;
-  return {
-    listele(onceki) {
-      return db.prepare('SELECT deger FROM ayarlar WHERE anahtar >= ? AND anahtar < ? ORDER BY anahtar DESC LIMIT 100')
-        .all(onEk, onEk + onceki).map(({ deger }) => JSON.parse(deger));
-    },
-    getir(id) {
-      return JSON.parse(ayarOku(onEk + id));
-    },
-    kaydet(kayit) {
-      return db.prepare('INSERT INTO ayarlar (anahtar, deger) VALUES (?, ?) ON CONFLICT (anahtar) DO NOTHING')
-        .run(onEk + kayit.id, JSON.stringify(kayit)).changes > 0;
-    },
-    guncelle(kayit, oncekiRevizyon) {
-      return db.prepare("UPDATE ayarlar SET deger = ? WHERE anahtar = ? AND json_extract(deger, '$.revizyon') = ?")
-        .run(JSON.stringify(kayit), onEk + kayit.id, oncekiRevizyon).changes > 0;
-    }
-  };
-}
-
-// Yalnızca güvenli olduğu bilinen alanların değerleri kayda girer.
-const KAYDA_ACIK_AYARLAR = new Map([
-  ['isletme_ayarlari', isletmeAyariniCoz],
-  ['yedek_belgeler_dahil', (v) => v === '1'],
-  ['yonetici_iki_adim_zorunlu', (v) => v === '1'],
-  ['https_yonlendirme', (v) => require('./tls').YONLENDIRME_MODLARI.includes(v) ? v : 'yerel'],
-  ['kvkk_saklama_yili', (v) => /^\d{1,3}$/.test(v) && Number(v) <= 100 ? Number(v) : null],
-  ['donem_kilidi', (v) => require('./zaman').GUN_DENETIMI.test(v) ? v : null]
-]);
-
-// Ayarlar tablosu arka plan işlerinin durumunu da tutar.
-const ISLETIM_DURUMU = /^(?:katalog_(?:seri|geri_yukleniyor)$|son_(?:otomatik_yedek|yedek_dogrulama|yedek_hatasi)$|kamu:medula-(?:hata|son|dun):)/;
-
-function ayarYaz(anahtar, deger) {
-  const yaz = db.prepare(
-    'INSERT INTO ayarlar (anahtar, deger) VALUES (?, ?) ON CONFLICT(anahtar) DO UPDATE SET deger = excluded.deger'
-  );
-  const baglam = ayarIstekBaglami.getStore();
-  const req = baglam?.req;
-  if (!req?.user || req.res.writableEnded || ISLETIM_DURUMU.test(anahtar)) {
-    yaz.run(anahtar, deger);
-    return;
+  // Sinirli ornek veri seti: klinik karar destek sisteminin yerini tutmaz.
+  if (db.prepare('SELECT COUNT(*) AS c FROM etkilesimler').get().c === 0) {
+    const ekle = db.prepare('INSERT OR IGNORE INTO etkilesimler (madde_a, madde_b, seviye, aciklama) VALUES (?, ?, ?, ?)');
+    const ornekler = [
+      ['asetilsalisilik asit', 'ibuprofen', 'orta', 'İbuprofen, düşük doz aspirinin antiplatelet (kalbi koruyucu) etkisini azaltabilir; birlikte kullanımda mide-bağırsak kanama riski artar.'],
+      ['asetilsalisilik asit', 'essitalopram', 'orta', "SSRI'lar ile aspirinin birlikte kullanımında kanama riski artar."],
+      ['essitalopram', 'ibuprofen', 'orta', "SSRI'lar ile NSAİİ'lerin birlikte kullanımında özellikle mide-bağırsak kanama riski artar."],
+      ['diklofenak', 'essitalopram', 'orta', "SSRI'lar ile NSAİİ'lerin birlikte kullanımında kanama riski artar."],
+      ['diklofenak', 'ibuprofen', 'orta', "İki NSAİİ'nin birlikte kullanımı ek fayda sağlamadan mide ve böbrek yan etki riskini artırır."],
+      ['ibuprofen', 'metoprolol', 'hafif', "NSAİİ'ler beta blokerlerin tansiyon düşürücü etkisini azaltabilir; tansiyon takibi önerilir."],
+      ['essitalopram', 'tramadol', 'ciddi', 'Serotonin sendromu ve nöbet riski artar.'],
+      ['asetilsalisilik asit', 'varfarin', 'ciddi', 'Kanama riski belirgin şekilde artar.'],
+      ['ibuprofen', 'varfarin', 'ciddi', 'Kanama riski belirgin şekilde artar.'],
+      ['hidrotalsit', 'siprofloksasin', 'orta', 'Antasitler siprofloksasinin emilimini azaltır; en az 2 saat arayla alınmalıdır.']
+    ];
+    for (const [a, b, seviye, aciklama] of ornekler) ekle.run(a, b, seviye, aciklama);
   }
 
-  baglam.ayarYazildi = true;
-  db.exec('SAVEPOINT ayar_yaz');
-  try {
-    const eski = ayarOku(anahtar);
-    yaz.run(anahtar, deger);
-    const yeni = ayarOku(anahtar);
-    const acikDeger = KAYDA_ACIK_AYARLAR.get(anahtar);
-    const detay = acikDeger ? { once: acikDeger(eski), sonra: acikDeger(yeni) } : { degisiklik: 'değiştirildi' };
-    if (eski !== yeni && (!acikDeger || JSON.stringify(detay.once) !== JSON.stringify(detay.sonra))) {
-      db.prepare(`INSERT INTO islem_kayitlari
-        (kullanici_id, kullanici_adi, sube_id, yontem, yol, kaynak, kayit_id, durum_kodu, detay, ip)
-        VALUES (?, ?, ?, ?, ?, 'ayar_degisikligi', ?, 200, ?, ?)`)
-        .run(req.user.id, req.user.kullanici_adi, req.user.sube_id, req.method,
-          req.originalUrl.split('?')[0].slice(0, 300), anahtar, JSON.stringify(detay), req.ip);
-    }
-    db.exec('RELEASE ayar_yaz');
-  } catch (err) {
-    db.exec('ROLLBACK TO ayar_yaz; RELEASE ayar_yaz');
-    throw err;
-  }
-}
-
-function hashPassword(plain, salt = crypto.randomBytes(16).toString('hex')) {
-  const hash = crypto.scryptSync(plain, salt, 64).toString('hex');
-  return { hash, salt };
-}
-
-function verifyPassword(plain, salt, hash) {
-  const check = crypto.scryptSync(plain, salt, 64).toString('hex');
-  return crypto.timingSafeEqual(Buffer.from(check, 'hex'), Buffer.from(hash, 'hex'));
-}
-
-// Karekod (seri no) hareket defteri: kutu bazli takip. Gercek ITS bildirimi icin hazirlik kaydidir.
-db.exec(`
+  // Karekod (seri no) hareket defteri: kutu bazli takip. Gercek ITS bildirimi icin hazirlik kaydidir.
+  db.exec(`
   CREATE TABLE IF NOT EXISTS karekod_hareketleri (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id),
@@ -1123,11 +1170,11 @@ db.exec(`
   -- Karekoddaki 14 haneli GTIN ile 13 haneli barkod bastaki sifirlar atilarak eslestirilir
   CREATE INDEX IF NOT EXISTS idx_ilaclar_barkod_sifirsiz ON ilaclar (ltrim(barkod, '0'));
 `);
-sutunEkleGerekirse('karekod_hareketleri', 'mal_kabul_kalem_id', 'INTEGER REFERENCES mal_kabul_kalemleri(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('karekod_hareketleri', 'mal_kabul_kalem_id', 'INTEGER REFERENCES mal_kabul_kalemleri(id) ON DELETE SET NULL');
 
-// Ilac karti bilgileri: tablet gorunumu (ilac tespit), ATC/endikasyon, kamu fiyatlari, SUT/KUB/KT notlari.
-// Veriyi eczane girer veya CSV ile iceri aktarir; hazir bir ilac veritabani paketlenmez.
-db.exec(`
+  // Ilac karti bilgileri: tablet gorunumu (ilac tespit), ATC/endikasyon, kamu fiyatlari, SUT/KUB/KT notlari.
+  // Veriyi eczane girer veya CSV ile iceri aktarir; hazir bir ilac veritabani paketlenmez.
+  db.exec(`
   CREATE TABLE IF NOT EXISTS ilac_bilgi (
     ilac_id INTEGER PRIMARY KEY REFERENCES ilaclar(id) ON DELETE CASCADE,
     atc_kodu TEXT,
@@ -1169,8 +1216,8 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_titck_atc ON titck_ilaclar (atc_kodu);
 `);
-// Hasta takibi: raporlu ilac (rapor bitis uyarisi) ve musteri olcumleri (tansiyon, seker...)
-db.exec(`
+  // Hasta takibi: raporlu ilac (rapor bitis uyarisi) ve musteri olcumleri (tansiyon, seker...)
+  db.exec(`
   CREATE TABLE IF NOT EXISTS hasta_raporlari (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     musteri_id INTEGER NOT NULL REFERENCES musteriler(id) ON DELETE CASCADE,
@@ -1200,8 +1247,8 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_musteri_olcumleri ON musteri_olcumleri (musteri_id, tip, tarih);
 `);
-// Depoya iade: miadi yaklasan partilerin tedarikciye iadesi (iade formu icin kalemleriyle)
-db.exec(`
+  // Depoya iade: miadi yaklasan partilerin tedarikciye iadesi (iade formu icin kalemleriyle)
+  db.exec(`
   CREATE TABLE IF NOT EXISTS depo_iadeleri (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id),
@@ -1239,8 +1286,8 @@ db.exec(`
     olusturma_tarihi TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
-sutunEkleGerekirse('kullanicilar', 'push_tercihleri', 'TEXT');
-db.exec(`
+  sutunEkleGerekirse('kullanicilar', 'push_tercihleri', 'TEXT');
+  db.exec(`
   CREATE TABLE IF NOT EXISTS bildirim_cihazlari (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kullanici_id INTEGER NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
@@ -1254,9 +1301,9 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_bildirim_cihazlari_kullanici ON bildirim_cihazlari (kullanici_id);
 `);
-// Telefon eslestirme: telefon yerel agda bilgisayari bulur, bilgisayardaki oturum acik kullanici "Izin ver" der;
-// telefon o kullanicinin hesabiyla sifre sormadan girer. Telefonun anahtari sunucuda yalnizca ozet (SHA-256) olarak tutulur.
-db.exec(`
+  // Telefon eslestirme: telefon yerel agda bilgisayari bulur, bilgisayardaki oturum acik kullanici "Izin ver" der;
+  // telefon o kullanicinin hesabiyla sifre sormadan girer. Telefonun anahtari sunucuda yalnizca ozet (SHA-256) olarak tutulur.
+  db.exec(`
   CREATE TABLE IF NOT EXISTS mobil_cihazlar (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE CASCADE,
@@ -1272,8 +1319,8 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_mobil_cihazlar_kullanici ON mobil_cihazlar (kullanici_id);
 `);
-// SGK SUT ilac listeleri (resmi dosyadan yuklenir, yeniden yuklenebilir oldugu icin yedege girmez)
-db.exec(`
+  // SGK SUT ilac listeleri (resmi dosyadan yuklenir, yeniden yuklenebilir oldugu icin yedege girmez)
+  db.exec(`
   CREATE TABLE IF NOT EXISTS sgk_ek4a (
     barkod TEXT PRIMARY KEY,
     kamu_no TEXT,
@@ -1323,14 +1370,14 @@ db.exec(`
     metin TEXT NOT NULL
   );
 `);
-// Dermokozmetik kategori agaci (ana kategori / alt kategori)
-sutunEkleGerekirse('ilac_bilgi', 'derma_ana', 'TEXT');
-sutunEkleGerekirse('ilac_bilgi', 'derma_alt', 'TEXT');
+  // Dermokozmetik kategori agaci (ana kategori / alt kategori)
+  sutunEkleGerekirse('ilac_bilgi', 'derma_ana', 'TEXT');
+  sutunEkleGerekirse('ilac_bilgi', 'derma_alt', 'TEXT');
 
-require('./ornekVeri').ornekVeriyiYukle({ db, ayarOku, ayarYaz, hashPassword });
+  ornekVeri.ornekVeriyiYukle({ db, ayarOku, ayarYaz, hashPassword });
 
-// Urun rehberi: ne icin kullanilir, nasil kullanilir, uyarilar, oneriler (yapay zeka ya da eczaci yazar)
-db.exec(`CREATE TABLE IF NOT EXISTS urun_rehberi (
+  // Urun rehberi: ne icin kullanilir, nasil kullanilir, uyarilar, oneriler (yapay zeka ya da eczaci yazar)
+  db.exec(`CREATE TABLE IF NOT EXISTS urun_rehberi (
   ilac_id INTEGER PRIMARY KEY REFERENCES ilaclar(id) ON DELETE CASCADE,
   veri TEXT NOT NULL,
   kaynak TEXT NOT NULL DEFAULT 'yapay-zeka' CHECK (kaynak IN ('yapay-zeka', 'eczaci', 'ornek')),
@@ -1339,13 +1386,13 @@ db.exec(`CREATE TABLE IF NOT EXISTS urun_rehberi (
   guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
 )`);
 
-db.exec(`CREATE TABLE IF NOT EXISTS mobil_istekler (
+  db.exec(`CREATE TABLE IF NOT EXISTS mobil_istekler (
   kullanici_id INTEGER NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
   anahtar TEXT NOT NULL, ozet TEXT NOT NULL, durum INTEGER NOT NULL, yanit TEXT NOT NULL,
   PRIMARY KEY (kullanici_id, anahtar)
 )`);
 
-db.exec(`
+  db.exec(`
   CREATE TABLE IF NOT EXISTS veri_tasima_profilleri (
     kullanici_id INTEGER NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
     baslik_imzasi TEXT NOT NULL,
@@ -1362,9 +1409,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_vt_tedarikci_vergi ON tedarikciler (vergi_no);
 `);
 
-sutunEkleGerekirse('istekler', 'kaynak', "TEXT NOT NULL DEFAULT 'personel'");
-sutunEkleGerekirse('istekler', 'hasta_onay_zamani', 'TEXT');
-db.exec(`
+  sutunEkleGerekirse('istekler', 'kaynak', "TEXT NOT NULL DEFAULT 'personel'");
+  sutunEkleGerekirse('istekler', 'hasta_onay_zamani', 'TEXT');
+  db.exec(`
   CREATE TABLE IF NOT EXISTS hasta_istek_baglantilari (
     sube_id INTEGER PRIMARY KEY REFERENCES subeler(id) ON DELETE CASCADE,
     baglanti TEXT NOT NULL UNIQUE
@@ -1376,7 +1423,7 @@ db.exec(`
   );
 `);
 
-db.exec(`
+  db.exec(`
   CREATE TABLE IF NOT EXISTS sicaklik_sensorleri (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
@@ -1387,12 +1434,12 @@ db.exec(`
     iptal_zamani TEXT
   );
 `);
-sutunEkleGerekirse('sicaklik_kayitlari', 'sensor_id', 'INTEGER REFERENCES sicaklik_sensorleri(id)');
-sutunEkleGerekirse('sicaklik_kayitlari', 'nem', 'REAL');
-db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sicaklik_sensor_tarih
+  sutunEkleGerekirse('sicaklik_kayitlari', 'sensor_id', 'INTEGER REFERENCES sicaklik_sensorleri(id)');
+  sutunEkleGerekirse('sicaklik_kayitlari', 'nem', 'REAL');
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sicaklik_sensor_tarih
   ON sicaklik_kayitlari (sensor_id, tarih) WHERE sensor_id IS NOT NULL`);
 
-db.exec(`
+  db.exec(`
   CREATE TABLE IF NOT EXISTS aylik_rapor_gonderimleri (
     sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
     ay TEXT NOT NULL,
@@ -1402,8 +1449,8 @@ db.exec(`
   );
 `);
 
-// Cek ve senet takibi: alinan (musteriden/kurumdan) ve verilen (depoya) belgeler, vade ve durum
-db.exec(`
+  // Cek ve senet takibi: alinan (musteriden/kurumdan) ve verilen (depoya) belgeler, vade ve durum
+  db.exec(`
   CREATE TABLE IF NOT EXISTS cek_senetler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
@@ -1427,8 +1474,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_cek_senet_vade ON cek_senetler (sube_id, durum, vade_tarihi);
 `);
 
-// Ileri tarihli fiyat: belirtilen gun gelince satis fiyati kendiliginden degisir
-db.exec(`
+  // Ileri tarihli fiyat: belirtilen gun gelince satis fiyati kendiliginden degisir
+  db.exec(`
   CREATE TABLE IF NOT EXISTS ileri_fiyatlar (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ilac_id INTEGER NOT NULL REFERENCES ilaclar(id) ON DELETE CASCADE,
@@ -1443,8 +1490,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_ileri_fiyat_bekleyen ON ileri_fiyatlar (durum, gecerlilik_tarihi);
 `);
 
-// Kamu baglantilari: Medula'dan aktarilan receteler (ayni recete iki kez satis olmasin) ve ITS bildirim kuyrugu
-db.exec(`
+  // Kamu baglantilari: Medula'dan aktarilan receteler (ayni recete iki kez satis olmasin) ve ITS bildirim kuyrugu
+  db.exec(`
   CREATE TABLE IF NOT EXISTS belgeler (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
@@ -1552,21 +1599,21 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_its_bildirim_durum ON its_bildirimleri (sube_id, durum, id);
 `);
-// Deneme modunda olusan kayitlar gercek bildirimlerden ayri tutulur; canliya gecince gonderilmez
-sutunEkleGerekirse('medula_receteler', 'majistral_tutar', 'REAL');
-sutunEkleGerekirse('medula_receteler', 'muayene_ucreti', 'REAL');
-sutunEkleGerekirse('medula_receteler', 'kamu_fiyat_farki', 'REAL');
-sutunEkleGerekirse('satis_kalemleri', 'kamu_fiyati', 'REAL');
-sutunEkleGerekirse('medula_receteler', 'donem_id', 'INTEGER REFERENCES sgk_donemleri(id) ON DELETE SET NULL');
-sutunEkleGerekirse('its_bildirimleri', 'deneme_kaydi', 'INTEGER NOT NULL DEFAULT 0');
-// Istek gonderildi ama yanit alinamadi (zaman asimi, baglanti koptu): bildirim ITS'ye ulasmis olabilir
-sutunEkleGerekirse('its_bildirimleri', 'belirsiz', 'INTEGER NOT NULL DEFAULT 0');
+  // Deneme modunda olusan kayitlar gercek bildirimlerden ayri tutulur; canliya gecince gonderilmez
+  sutunEkleGerekirse('medula_receteler', 'majistral_tutar', 'REAL');
+  sutunEkleGerekirse('medula_receteler', 'muayene_ucreti', 'REAL');
+  sutunEkleGerekirse('medula_receteler', 'kamu_fiyat_farki', 'REAL');
+  sutunEkleGerekirse('satis_kalemleri', 'kamu_fiyati', 'REAL');
+  sutunEkleGerekirse('medula_receteler', 'donem_id', 'INTEGER REFERENCES sgk_donemleri(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('its_bildirimleri', 'deneme_kaydi', 'INTEGER NOT NULL DEFAULT 0');
+  // Istek gonderildi ama yanit alinamadi (zaman asimi, baglanti koptu): bildirim ITS'ye ulasmis olabilir
+  sutunEkleGerekirse('its_bildirimleri', 'belirsiz', 'INTEGER NOT NULL DEFAULT 0');
 
-sutunEkleGerekirse('ilaclar', 'guncelleme', 'TEXT');
-sutunEkleGerekirse('satislar', 'cevrimdisi_ozet', 'TEXT');
-// Hediye ceki: satilan cek musteriden onceden alinan paradir (ciro degil); kasada odeme olarak kullanilir.
-// Kullanilan tutar satisin cirosunu degistirmez, yalnizca kasaya giren nakit/kart o kadar az beklenir.
-db.exec(`
+  sutunEkleGerekirse('ilaclar', 'guncelleme', 'TEXT');
+  sutunEkleGerekirse('satislar', 'cevrimdisi_ozet', 'TEXT');
+  // Hediye ceki: satilan cek musteriden onceden alinan paradir (ciro degil); kasada odeme olarak kullanilir.
+  // Kullanilan tutar satisin cirosunu degistirmez, yalnizca kasaya giren nakit/kart o kadar az beklenir.
+  db.exec(`
   CREATE TABLE IF NOT EXISTS hediye_cekleri (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id),
@@ -1593,12 +1640,12 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_hediye_ceki_hareketleri_cek ON hediye_ceki_hareketleri (cek_id);
 `);
-sutunEkleGerekirse('satislar', 'hediye_ceki_id', 'INTEGER REFERENCES hediye_cekleri(id) ON DELETE SET NULL');
-sutunEkleGerekirse('satislar', 'hediye_ceki_tutari', 'REAL NOT NULL DEFAULT 0');
-sutunEkleGerekirse('iadeler', 'hediye_ceki_tutari', 'REAL NOT NULL DEFAULT 0');
-// Anlasmali ozel/tamamlayici sigorta: satisin bir kismini kurum oder (alacak), kalani hasta nakit/kartla oder.
-// Kurum payi ciroya dahildir, kasaya girmez; kurumdan tahsil edilince alacak kapanir.
-db.exec(`
+  sutunEkleGerekirse('satislar', 'hediye_ceki_id', 'INTEGER REFERENCES hediye_cekleri(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('satislar', 'hediye_ceki_tutari', 'REAL NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('iadeler', 'hediye_ceki_tutari', 'REAL NOT NULL DEFAULT 0');
+  // Anlasmali ozel/tamamlayici sigorta: satisin bir kismini kurum oder (alacak), kalani hasta nakit/kartla oder.
+  // Kurum payi ciroya dahildir, kasaya girmez; kurumdan tahsil edilince alacak kapanir.
+  db.exec(`
   CREATE TABLE IF NOT EXISTS sigorta_kurumlari (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id),
@@ -1621,18 +1668,18 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_sigorta_tahsilatlari_kurum ON sigorta_tahsilatlari (kurum_id, tarih);
 `);
-sutunEkleGerekirse('satislar', 'sigorta_kurum_id', 'INTEGER REFERENCES sigorta_kurumlari(id) ON DELETE SET NULL');
-sutunEkleGerekirse('satislar', 'sigorta_provizyon', 'TEXT');
-sutunEkleGerekirse('satislar', 'sigorta_tutari', 'REAL NOT NULL DEFAULT 0');
-sutunEkleGerekirse('iadeler', 'sigorta_tutari', 'REAL NOT NULL DEFAULT 0');
-// Dovizli nakit tahsilat: musteri nakdi yabanci parayla oder, para ustu TL verilir.
-// Satis TL'dir; dovizin TL karsiligi (satistaki kurla) nakit icindedir, kasada ayrica doviz olarak beklenir.
-sutunEkleGerekirse('satislar', 'doviz_cinsi', 'TEXT');
-sutunEkleGerekirse('satislar', 'doviz_tutari', 'REAL');
-sutunEkleGerekirse('satislar', 'doviz_kuru', 'REAL');
-// Banka mutabakati: ekstre hareketleri ice aktarilir, programdaki kayitlarla (POS gunu, tedarikci odemesi,
-// gider, cek/senet, ozel sigorta tahsilati) eslestirilir ya da aciklama yazilip kapatilir.
-db.exec(`
+  sutunEkleGerekirse('satislar', 'sigorta_kurum_id', 'INTEGER REFERENCES sigorta_kurumlari(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('satislar', 'sigorta_provizyon', 'TEXT');
+  sutunEkleGerekirse('satislar', 'sigorta_tutari', 'REAL NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('iadeler', 'sigorta_tutari', 'REAL NOT NULL DEFAULT 0');
+  // Dovizli nakit tahsilat: musteri nakdi yabanci parayla oder, para ustu TL verilir.
+  // Satis TL'dir; dovizin TL karsiligi (satistaki kurla) nakit icindedir, kasada ayrica doviz olarak beklenir.
+  sutunEkleGerekirse('satislar', 'doviz_cinsi', 'TEXT');
+  sutunEkleGerekirse('satislar', 'doviz_tutari', 'REAL');
+  sutunEkleGerekirse('satislar', 'doviz_kuru', 'REAL');
+  // Banka mutabakati: ekstre hareketleri ice aktarilir, programdaki kayitlarla (POS gunu, tedarikci odemesi,
+  // gider, cek/senet, ozel sigorta tahsilati) eslestirilir ya da aciklama yazilip kapatilir.
+  db.exec(`
   CREATE TABLE IF NOT EXISTS banka_hesaplari (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id),
@@ -1661,9 +1708,9 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_banka_hareketleri_hesap ON banka_hareketleri (hesap_id, tarih);
 `);
-// UTS (Urun Takip Sistemi) bildirim defteri: medikal urun satislari tuketiciye verme bildirimi icin izlenir.
-// Bildirim ÜTS'ye bu programdan canli yapilmaz; satir bildirildi/gerekmez olarak isaretlenir, lot/seri yazilir.
-db.exec(`
+  // UTS (Urun Takip Sistemi) bildirim defteri: medikal urun satislari tuketiciye verme bildirimi icin izlenir.
+  // Bildirim ÜTS'ye bu programdan canli yapilmaz; satir bildirildi/gerekmez olarak isaretlenir, lot/seri yazilir.
+  db.exec(`
   CREATE TABLE IF NOT EXISTS uts_bildirimleri (
     satis_kalem_id INTEGER PRIMARY KEY REFERENCES satis_kalemleri(id) ON DELETE CASCADE,
     sube_id INTEGER NOT NULL REFERENCES subeler(id),
@@ -1678,10 +1725,10 @@ db.exec(`
   );
 `);
 
-// Veresiye odeme plani (taksit): musterinin borcu esit taksitlere bolunur.
-// Odenen tutar, plan kurulduktan sonraki (id > baslangic_hareket_id) tahsilat
-// ve iadelerden hesaplanir ve en eski taksitten baslanarak dagitilir.
-db.exec(`
+  // Veresiye odeme plani (taksit): musterinin borcu esit taksitlere bolunur.
+  // Odenen tutar, plan kurulduktan sonraki (id > baslangic_hareket_id) tahsilat
+  // ve iadelerden hesaplanir ve en eski taksitten baslanarak dagitilir.
+  db.exec(`
   CREATE TABLE IF NOT EXISTS odeme_planlari (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     musteri_id INTEGER NOT NULL REFERENCES musteriler(id) ON DELETE CASCADE,
@@ -1703,7 +1750,7 @@ db.exec(`
     PRIMARY KEY (plan_id, sira)
   );
 `);
-db.exec(`
+  db.exec(`
   CREATE TABLE IF NOT EXISTS katalog_degisiklikleri (
     sira INTEGER PRIMARY KEY AUTOINCREMENT,
     ilac_id INTEGER NOT NULL,
@@ -1738,11 +1785,11 @@ db.exec(`
     INSERT INTO katalog_degisiklikleri (ilac_id, sube_id) VALUES (OLD.ilac_id, OLD.sube_id);
   END;
 `);
-if (!ayarOku('katalog_seri')) ayarYaz('katalog_seri', crypto.randomUUID());
+  if (!ayarOku('katalog_seri')) ayarYaz('katalog_seri', crypto.randomUUID());
 
-// Recete kontrol: eczacinin duzenledigi kurallar, kontrol edilen receteler ve notlari.
-// Hasta adi/TC saklanmaz; yalnizca yas ve cinsiyet (kural icin gerekli).
-db.exec(`
+  // Recete kontrol: eczacinin duzenledigi kurallar, kontrol edilen receteler ve notlari.
+  // Hasta adi/TC saklanmaz; yalnizca yas ve cinsiyet (kural icin gerekli).
+  db.exec(`
   CREATE TABLE IF NOT EXISTS recete_kurallari (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kod TEXT UNIQUE,
@@ -1792,21 +1839,12 @@ db.exec(`
     zaman TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
-// Eksik hazir kurallari ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir
-function baslangicReceteKurallari() {
-  const ekle = db.prepare(
-    `INSERT OR IGNORE INTO recete_kurallari (kod, ad, anahtar, rapor_gerekli, branslar, icd, max_gunluk_doz, doz_birimi, aciklama, kaynak)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'baslangic')`
-  );
-  for (const k of require('./receteKontrol').BASLANGIC_KURALLARI) {
-    ekle.run(k.kod, k.ad, k.anahtar, k.rapor_gerekli || 0, k.branslar || null, k.icd || null, k.max_gunluk_doz ?? null, k.doz_birimi || null, k.aciklama || null);
-  }
-}
-baslangicReceteKurallari();
+  // Eksik hazir kurallari ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir
+  baslangicReceteKurallari();
 
-// Recete Kontrol basvuru sayfalari: Medula uyarilari ve "hangi brans hangi raporu yazar".
-// Genel bilgiden yazildi; eczaci dogrulayana kadar "dogrulanmadi" rozetiyle gosterilir.
-db.exec(`
+  // Recete Kontrol basvuru sayfalari: Medula uyarilari ve "hangi brans hangi raporu yazar".
+  // Genel bilgiden yazildi; eczaci dogrulayana kadar "dogrulanmadi" rozetiyle gosterilir.
+  db.exec(`
   CREATE TABLE IF NOT EXISTS recete_basvuru (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     tur TEXT NOT NULL CHECK (tur IN ('medula_uyari', 'brans_rapor')),
@@ -1820,20 +1858,16 @@ db.exec(`
     guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
-// Eksik hazir basvuru kayitlarini ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir
-// Gorev etiketleri (SGK ret, Rapor bitiyor, ...) ve gorevin acildigi recete kontrolu
-sutunEkleGerekirse('gorevler', 'etiketler', "TEXT NOT NULL DEFAULT '[]'");
-sutunEkleGerekirse('gorevler', 'recete_kontrol_id', 'INTEGER REFERENCES recete_kontrolleri(id) ON DELETE SET NULL');
+  // Eksik hazir basvuru kayitlarini ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir
+  // Gorev etiketleri (SGK ret, Rapor bitiyor, ...) ve gorevin acildigi recete kontrolu
+  sutunEkleGerekirse('gorevler', 'etiketler', "TEXT NOT NULL DEFAULT '[]'");
+  sutunEkleGerekirse('gorevler', 'recete_kontrol_id', 'INTEGER REFERENCES recete_kontrolleri(id) ON DELETE SET NULL');
 
-function baslangicBasvuru() {
-  const ekle = db.prepare("INSERT OR IGNORE INTO recete_basvuru (tur, baslik, metin, kaynak, baslangic_kod) VALUES (?, ?, ?, 'baslangic', ?)");
-  for (const k of require('./receteBasvuru').BASLANGIC) ekle.run(k.tur, k.baslik, k.metin, k.kod);
-}
-baslangicBasvuru();
+  baslangicBasvuru();
 
-// Capraz satis kurallari: tani / etken madde / sikayet / kronik hastaliga gore katalogdan oneri ya da kacinma.
-// Hazir kurallar genel bilgiden yazildi; eczaci dogrulayana kadar "dogrulanmadi" rozetiyle gosterilir.
-db.exec(`
+  // Capraz satis kurallari: tani / etken madde / sikayet / kronik hastaliga gore katalogdan oneri ya da kacinma.
+  // Hazir kurallar genel bilgiden yazildi; eczaci dogrulayana kadar "dogrulanmadi" rozetiyle gosterilir.
+  db.exec(`
   CREATE TABLE IF NOT EXISTS capraz_satis_kurallari (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     tur TEXT NOT NULL CHECK (tur IN ('oneri', 'kacinma')),
@@ -1851,17 +1885,10 @@ db.exec(`
     guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
-function baslangicCaprazSatis() {
-  const ekle = db.prepare(
-    `INSERT OR IGNORE INTO capraz_satis_kurallari (tur, tetik_tur, tetik, urun_anahtar, gerekce, yas_gruplari, kaynak, baslangic_kod)
-     VALUES (?, ?, ?, ?, ?, ?, 'baslangic', ?)`
-  );
-  for (const k of require('./caprazSatisVeri').BASLANGIC) ekle.run(k.tur, k.tetik_tur, k.tetik, k.urun_anahtar, k.gerekce, k.yas_gruplari || null, k.kod);
-}
-baslangicCaprazSatis();
+  baslangicCaprazSatis();
 
-// Bildirim merkezindeki sube, durum ve tarih sayimlari.
-db.exec(`
+  // Bildirim merkezindeki sube, durum ve tarih sayimlari.
+  db.exec(`
   CREATE INDEX IF NOT EXISTS idx_bm_parti_skt ON ilac_partileri (sube_id, skt) WHERE miktar > 0;
   CREATE INDEX IF NOT EXISTS idx_bm_istek ON istekler (sube_id, durum);
   CREATE INDEX IF NOT EXISTS idx_bm_vardiya ON vardiya_notlari (sube_id, tamamlandi);
@@ -1876,9 +1903,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_mal_kabul_kalemleri_ilac_parti ON mal_kabul_kalemleri (ilac_id, parti_no, mal_kabul_id, birim_maliyet);
 `);
 
-// Veri tasima gecmisi ve geri alma kayitlari: her uygulanan aktarim ozetiyle saklanir;
-// eklenen ve guncellenen kayitlarin eski degerleri geri alma icin kaydedilir.
-db.exec(`
+  // Veri tasima gecmisi ve geri alma kayitlari: her uygulanan aktarim ozetiyle saklanir;
+  // eklenen ve guncellenen kayitlarin eski degerleri geri alma icin kaydedilir.
+  db.exec(`
   CREATE TABLE IF NOT EXISTS veri_aktarimlari (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sube_id INTEGER NOT NULL REFERENCES subeler(id),
@@ -1909,16 +1936,15 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_veri_aktarim_kayitlari_aktarim ON veri_aktarim_kayitlari (aktarim_id, id);
   CREATE INDEX IF NOT EXISTS idx_veri_aktarim_kayitlari_kayit ON veri_aktarim_kayitlari (aktarim_id, tablo, kayit_id);
 `);
-
-// Geri alma izleri, işlem geçmişinden daha kısa süre saklanır.
-const { sqlYerelGun, yerelGun } = require('./zaman');
-const aktarimGuncelMiSql = (alan) => sqlYerelGun(alan) + ' >= ?';
-function aktarimIzleriniTemizle() {
-  db.prepare(
-    "DELETE FROM veri_aktarim_kayitlari WHERE aktarim_id IN (SELECT id FROM veri_aktarimlari WHERE durum IN ('geri_alindi', 'kismi_geri_alindi') OR NOT (" +
-    aktarimGuncelMiSql('zaman') + '))'
-  ).run(yerelGun(-90));
 }
-aktarimIzleriniTemizle();
 
-module.exports = { aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, ayarIstekBaglami, ekstreIzlemeDeposu, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
+try {
+  semayiGuncelle();
+  aktarimIzleriniTemizle();
+} catch (hata) {
+  // Bağlantı kapanırken tamamlanmamış göç geri alınır.
+  baseDb.close();
+  throw hata;
+}
+
+module.exports = { aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, ayarIstekBaglami, ekstreIzlemeDeposu, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: () => ornekVeri.demoMetinleriniDuzelt(db) };

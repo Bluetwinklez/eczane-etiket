@@ -485,6 +485,7 @@ const HAFIF_ISLER = new Map([
   ['depoKarsilastirma', (baglanti, { subeId, query }) => depoKarsilastirmaHesapla(baglanti, subeId, query)],
   ['depoKarsilastirmaExcel', depoKarsilastirmaExcelUret],
   ['musteriCsv', (baglanti) => musteriCsvUret(baglanti)],
+  ['panelOzeti', require('./panelOzeti')],
   ['utsCsv', utsCsvUret]
 ]);
 
@@ -526,6 +527,7 @@ if (!isMainThread && workerData?.hafif) {
     ['depoKarsilastirma', () => HAFIF_ISLER.get('depoKarsilastirma')],
     ['depoKarsilastirmaExcel', () => HAFIF_ISLER.get('depoKarsilastirmaExcel')],
     ['musteriCsv', () => HAFIF_ISLER.get('musteriCsv')],
+    ['panelOzeti', () => HAFIF_ISLER.get('panelOzeti')],
     ['utsCsv', () => HAFIF_ISLER.get('utsCsv')],
     ['ilacCsv', () => require('./routes/ilaclar').agirIsler.csv],
     ['ilacTamListe', () => require('./routes/ilaclar').agirIsler.tamListe],

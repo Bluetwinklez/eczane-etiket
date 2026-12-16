@@ -138,6 +138,19 @@ async function sunucuAcVeTemizle({ dbKaynakYolu = null, manifestYolu, hazirlikKo
   }
 }
 
+function semaBaglantisiniAc(dbYolu) {
+  const dbModulu = require.resolve('../server/db');
+  const oncekiYol = process.env.ECZANEM_DB_PATH;
+  process.env.ECZANEM_DB_PATH = dbYolu;
+  try {
+    return require(dbModulu).baseDb;
+  } finally {
+    delete require.cache[dbModulu];
+    if (oncekiYol === undefined) delete process.env.ECZANEM_DB_PATH;
+    else process.env.ECZANEM_DB_PATH = oncekiYol;
+  }
+}
+
 if (process.argv[2] === '--acilis-olc') acilisCocugu();
 
 if (process.argv[2] !== '--acilis-olc') test('bos ve buyuk dosya veritabani ile sunucu acilisi 200 hazirlik noktasi ve surec temizligini dogrular', { timeout: 600000 }, async (t) => {
@@ -197,6 +210,70 @@ if (process.argv[2] !== '--acilis-olc') test('bos ve buyuk dosya veritabani ile 
 });
 
 if (process.argv[2] !== '--acilis-olc') {
+  test('şema sürümü yalnız başarılı göçte kaydedilir ve sonraki açılışta eski veriler tekrar taranmaz', (t) => {
+    const { dbYolu, temizle } = bosDiskDbOlustur('eczam-sema-');
+    t.after(temizle);
+    const exec = DatabaseSync.prototype.exec;
+    const hatali = t.mock.method(DatabaseSync.prototype, 'exec', function (sql) {
+      if (sql.includes('CREATE TABLE IF NOT EXISTS veri_aktarimlari')) throw new Error('Deneme göç hatası');
+      return exec.call(this, sql);
+    });
+    assert.throws(() => semaBaglantisiniAc(dbYolu), /Deneme göç hatası/);
+    hatali.mock.restore();
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      assert.equal(vt.prepare('PRAGMA user_version').get().user_version, 0);
+      assert.equal(vt.prepare("SELECT name FROM sqlite_schema WHERE name = 'subeler'").get(), undefined);
+    } finally {
+      vt.close();
+    }
+    semaBaglantisiniAc(dbYolu).close();
+    const prepare = DatabaseSync.prototype.prepare;
+    t.mock.method(DatabaseSync.prototype, 'prepare', function (sql) {
+      assert.doesNotMatch(sql, /table_info|GROUP BY sube_id, lower|UPDATE ilaclar SET (ad|kategori) =/i);
+      return prepare.call(this, sql);
+    });
+    const db = semaBaglantisiniAc(dbYolu);
+    try {
+      assert.ok(db.prepare('PRAGMA user_version').get().user_version > 0);
+      assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+      assert.ok(db.prepare('SELECT 1 FROM subeler').get());
+    } finally {
+      db.close();
+    }
+  });
+
+  test('eski sipariş şeması teslim edilmiş kayıtları ve bağlı kalemleri koruyarak yükseltilir', (t) => {
+    const { dbYolu, temizle } = bosDiskDbOlustur('eczam-eski-sema-');
+    t.after(temizle);
+    const vt = semaBaglantisiniAc(dbYolu);
+    try {
+      const sql = vt.prepare("SELECT sql FROM sqlite_schema WHERE name = 'siparisler'").get().sql;
+      vt.exec(`
+        PRAGMA foreign_keys = OFF;
+        DROP TABLE siparisler;
+        ${sql.replace("'kismi_teslim', ", '')};
+        ALTER TABLE siparis_kalemleri DROP COLUMN teslim_alinan;
+        INSERT INTO siparisler (id, tedarikci_id, sube_id, durum) VALUES (27, 1, 1, 'teslim_alindi');
+        INSERT INTO siparis_kalemleri (siparis_id, ilac_id, ilac_adi, istenen_adet) VALUES (27, 1, 'Deneme Urun 1', 4);
+        PRAGMA user_version = 0;
+      `);
+    } finally {
+      vt.close();
+    }
+    const db = semaBaglantisiniAc(dbYolu);
+    try {
+      assert.equal(db.prepare('SELECT durum FROM siparisler WHERE id = 27').get().durum, 'teslim_alindi');
+      assert.equal(db.prepare('SELECT teslim_alinan FROM siparis_kalemleri WHERE siparis_id = 27').get().teslim_alinan, 4);
+      db.exec("UPDATE siparisler SET durum = 'kismi_teslim' WHERE id = 27");
+      assert.equal(db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'siparisler'").get().seq, 27);
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+      assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+    } finally {
+      db.close();
+    }
+  });
+
   test('paket manifesti içerikleri tekrar okumaz ve yarım güncellemede canlı özete döner', (t) => {
     const { dizin, temizle } = bosDiskDbOlustur('eczam-statik-');
     t.after(temizle);

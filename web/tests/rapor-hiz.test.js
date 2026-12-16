@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { DatabaseSync } = require('node:sqlite');
 
 process.env.ECZANEM_SAAT_FARKI = '3';
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
@@ -12,6 +13,7 @@ const {
   sqlSaatFarki
 } = require('../server/zaman');
 const { ozetOlustur } = require('../server/gunSonuOzeti');
+const panelOzeti = require('../server/panelOzeti');
 const { bildirimOgeleri } = require('../server/routes/bildirimMerkezi');
 const { diskFiksturuOlustur, ayriSunucuBaslat, ucOlc } = require('./hiz-fiksturu');
 
@@ -528,10 +530,28 @@ test('disk fikstüründe panel ve gün sonu gecikmesini eşzamanlı kasa yoklama
     olcumler.set(yol, olcum);
   }
 
-  // Paylaşımlı çalıştırıcılarda tam geçmişi taramaya geri dönüşü yakala.
-  const { plan, hata } = await olcumSunucusu.sorguPlaniniAl(panelYolu);
-  assert.equal(hata, undefined);
-  assert.match(plan.join('\n'), /idx_satislar_sube_tarih \(sube_id=\? AND tarih>\? AND tarih<\?\)/);
+  // HTTP ölçümü işçiyi kullanır. Aynı sorguları fikstürde gerçek parametreleriyle EXPLAIN et.
+  const baglanti = new DatabaseSync(fikstur.dbYolu, { readOnly: true });
+  try {
+    const { sube_id: subeId } = baglanti.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin'").get();
+    const plan = new Set();
+    panelOzeti({
+      prepare(sql) {
+        const ifade = baglanti.prepare(sql);
+        const aciklama = baglanti.prepare(`EXPLAIN QUERY PLAN ${sql}`);
+        const calistir = (yontem, parametreler) => {
+          for (const { detail } of aciklama.all(...parametreler)) plan.add(detail);
+          return ifade[yontem](...parametreler);
+        };
+        return { get: (...p) => calistir('get', p), all: (...p) => calistir('all', p) };
+      }
+    }, { subeId });
+    const ayrintilar = [...plan].join('\n');
+    assert.match(ayrintilar, /idx_satislar_sube_tarih \(sube_id=\? AND tarih>\? AND tarih<\?\)/);
+    assert.match(ayrintilar, /SEARCH sk USING COVERING INDEX idx_satis_kalemleri_satis_ilac_tutar \(satis_id=\?\)/);
+  } finally {
+    baglanti.close();
+  }
   // Paket 01 gibi mutlak bütçeyi fiziksel performans koşusunda uygula.
   if (process.env.ECZAM_HIZ_MUTLAK === '1') {
     for (const [yol, butce] of [[panelYolu, 180], ['/api/gun-sonu/onizleme', 350]]) {
