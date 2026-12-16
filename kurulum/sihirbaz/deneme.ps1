@@ -2,10 +2,214 @@
 # Sırasıyla: sessiz kurulum, dosya ve kısayol denetimi, sunucuyu başlatma, etiket programını açma,
 # üzerine kurulum (veriler korunuyor mu), kaldırma (veriler duruyor mu), eski kurulumdan veri taşıma.
 #   pwsh kurulum\sihirbaz\deneme.ps1 -Kurulum cikti\Eczam-Kurulum.exe
-param([Parameter(Mandatory = $true)][string]$Kurulum)
+# Kurulum dosyası olmadan yalnızca başlatma betiklerinin hız ve tek örnek denemesi (geçici port ve klasör):
+#   powershell -File kurulum\sihirbaz\deneme.ps1 -Hiz [-Tekrar 20] [-Port 3917] [-KurulumKlasoru <betik klasörü>] [-Cikti sonuc.json]
+param([string]$Kurulum, [switch]$Hiz, [int]$Tekrar = 20, [int]$Port = 3917, [string]$KurulumKlasoru, [switch]$HttpsAcik, [switch]$SadeceOlcum, [string]$Cikti)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
+function Adim([string]$m) { Write-Host "`n=== $m ===" -ForegroundColor Cyan }
+function Dogrula([bool]$kosul, [string]$m) {
+  if (-not $kosul) { throw "BAŞARISIZ: $m" }
+  Write-Host "  tamam: $m"
+}
+
+# --- Hız denemesi (-Hiz): kurulum dosyası gerekmez. Başlatma betiklerini geçici bir klasörde, geçici port ve
+# geçici veriyle dener: 20 başlat/durdur, çift tıklama, port meşgul ve yükseltme. Yalnızca kendi başlattığı
+# (geçici klasördeki node.exe ve eczam-sunucu.bat) süreçleri durdurur. Gerçek kuruluma ve 3000 portuna dokunmaz.
+function Yuzdelik([double[]]$deger, [double]$oran) {
+  if (-not $deger -or $deger.Count -eq 0) { return 0 }
+  $s = @($deger | Sort-Object)
+  return $s[[Math]::Max(0, [Math]::Ceiling($oran * $s.Count) - 1)]
+}
+function HizDenemesi {
+  $kok = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+  $bat = if ($KurulumKlasoru) { (Resolve-Path $KurulumKlasoru).Path } else { Join-Path $kok 'kurulum' }
+  $gecici = Join-Path $env:TEMP ('eczam-baslatma-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+  $kurulumDizini = Join-Path $gecici 'kurulum'
+  $web = Join-Path $gecici 'web'
+  $veri = Join-Path $web 'data'
+  $nodeYolu = Join-Path $gecici 'node\node.exe'
+  $vbs = Join-Path $kurulumDizini 'eczam-gizli-baslat.vbs'
+  $sunucuBat = Join-Path $kurulumDizini 'eczam-sunucu.bat'
+  $durdurBat = Join-Path $kurulumDizini 'eczam-durdur.bat'
+  $baslatBat = Join-Path $kurulumDizini 'eczam-baslat.bat'
+  $adres = "http://127.0.0.1:$Port/api/health"
+  $sonuc = [ordered]@{}
+  $hatalar = New-Object System.Collections.ArrayList
+
+  function Kontrol([bool]$kosul, [string]$m) {
+    if ($kosul) { Write-Host "  tamam: $m" } else { Write-Host "  BAŞARISIZ: $m" -ForegroundColor Red; [void]$hatalar.Add($m) }
+  }
+  function Saglik {
+    try {
+      $i = [Net.HttpWebRequest]::Create($adres); $i.Timeout = 1500; $i.Proxy = $null
+      $y = $i.GetResponse(); $k = [int]$y.StatusCode; $y.Close(); return $k -eq 200
+    } catch { return $false }
+  }
+  function Surecler {
+    $dugumler = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -eq $nodeYolu })
+    $yoneticiler = @(Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($sunucuBat) })
+    return [pscustomobject]@{ Node = $dugumler.Count; Yonetici = $yoneticiler.Count }
+  }
+  function Temizle {
+    Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object { $_.CommandLine -and ($_.CommandLine.Contains($sunucuBat) -or $_.CommandLine.Contains($baslatBat)) } |
+      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -eq $nodeYolu } |
+      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  }
+  function Baslat([int]$zamanAsimiMs = 60000) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$vbs`"" | Out-Null
+    while ($sw.ElapsedMilliseconds -lt $zamanAsimiMs) { if (Saglik) { return $sw.ElapsedMilliseconds }; Start-Sleep -Milliseconds 40 }
+    return -1
+  }
+  function Bekle([scriptblock]$kosul, [int]$zamanAsimiMs = 10000) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt $zamanAsimiMs) { if (& $kosul) { return $sw.ElapsedMilliseconds }; Start-Sleep -Milliseconds 40 }
+    return -1
+  }
+  # Durdurma süresi: eczam-durdur.bat başlar -> süreçlerin tamamı gider, port kapanır
+  function Durdur {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    & cmd.exe /d /c "`"$durdurBat`" sessiz" | Out-Null
+    $kod = $LASTEXITCODE
+    [void](Bekle { $s = Surecler; ($s.Node -eq 0) -and ($s.Yonetici -eq 0) -and -not (Saglik) } 8000)
+    return [pscustomobject]@{ Ms = $sw.ElapsedMilliseconds; Kod = $kod }
+  }
+  function Gunluk([int]$son = 15) {
+    $g = Join-Path $veri 'sunucu.log'
+    if (Test-Path -LiteralPath $g) { return @(Get-Content -LiteralPath $g -Tail $son) }
+    return @()
+  }
+
+  $eskiEnv = @{}
+  foreach ($a in 'PORT', 'HTTPS_PORT', 'ECZAM_HTTPS', 'ECZAM_DEMO', 'TARAYICI_ACMA', 'ECZANEM_DB_PATH') { $eskiEnv[$a] = [Environment]::GetEnvironmentVariable($a) }
+  $dinleyici = $null
+  try {
+    Adim "Hız denemesi hazırlığı ($gecici, port $Port, betikler: $bat)"
+    New-Item -ItemType Directory -Force -Path $kurulumDizini, $veri, (Split-Path $nodeYolu) | Out-Null
+    Copy-Item -Path (Join-Path $bat '*') -Include '*.bat', '*.vbs' -Destination $kurulumDizini
+    Copy-Item -LiteralPath (Get-Command node).Source -Destination $nodeYolu
+    foreach ($d in 'server', 'public') { & robocopy (Join-Path $kok "web\$d") (Join-Path $web $d) /E /NFL /NDL /NJH /NJS /NP | Out-Null }
+    Copy-Item -LiteralPath (Join-Path $kok 'web\package.json') -Destination $web
+    # Paketler başka klasördeki kopyaya bağlanır (yeni paket kurulmaz)
+    & cmd.exe /c "mklink /J `"$(Join-Path $web 'node_modules')`" `"$(Join-Path $kok 'web\node_modules')`"" | Out-Null
+    Dogrula (Test-Path -LiteralPath (Join-Path $web 'node_modules\express\package.json')) 'geçici kurulum hazır'
+    $env:PORT = "$Port"; $env:HTTPS_PORT = "$($Port + 1)"; $env:ECZAM_DEMO = '0'; $env:TARAYICI_ACMA = '0'
+    $env:ECZAM_HTTPS = if ($HttpsAcik) { '1' } else { '0' }
+    $env:ECZANEM_DB_PATH = Join-Path $veri 'eczane.db'
+    Dogrula (-not (Saglik)) "deneme portu ($Port) boş"
+
+    Adim "1) $Tekrar kez başlat / durdur"
+    $baslatma = @(); $durma = @(); $bozuk = 0
+    for ($i = 1; $i -le $Tekrar; $i++) {
+      $b = Baslat
+      if ($b -lt 0) { Gunluk | Write-Host; $bozuk++; Temizle; continue }
+      $s = Surecler
+      if ($s.Node -ne 1 -or $s.Yonetici -ne 1) { $bozuk++; Write-Host "  tur ${i}: node=$($s.Node) yönetici=$($s.Yonetici)" -ForegroundColor Yellow }
+      $d = Durdur
+      if ($d.Kod -ne 0) { $bozuk++; Write-Host "  tur ${i}: durdur kodu $($d.Kod)" -ForegroundColor Yellow }
+      $baslatma += $b; $durma += $d.Ms
+      Temizle
+    }
+    $sonuc.baslatmaOrtanca = Yuzdelik $baslatma 0.5; $sonuc.baslatmaP95 = Yuzdelik $baslatma 0.95
+    $sonuc.durmaOrtanca = Yuzdelik $durma 0.5; $sonuc.durmaP95 = Yuzdelik $durma 0.95
+    Write-Host ("  başlatma→sağlık ms: ortanca {0}, p95 {1} ({2} tur)" -f $sonuc.baslatmaOrtanca, $sonuc.baslatmaP95, $baslatma.Count)
+    Write-Host ("  durdurma ms:        ortanca {0}, p95 {1}" -f $sonuc.durmaOrtanca, $sonuc.durmaP95)
+    Kontrol ($bozuk -eq 0 -and $baslatma.Count -eq $Tekrar) "$Tekrar turun hepsinde sağlık geldi, 1 node + 1 yönetici, durdur 0 koduyla bitti (bozuk: $bozuk)"
+    Kontrol ($sonuc.baslatmaP95 -le 4000) 'başlatma→sağlık p95 ≤ 4 sn'
+    Kontrol ($sonuc.durmaP95 -le 4000) 'durdurma p95 ≤ 4 sn'
+
+    $sonuc.baslatmaOrnekleri = $baslatma; $sonuc.durmaOrnekleri = $durma
+    if ($SadeceOlcum) { if ($Cikti) { ($sonuc | ConvertTo-Json) | Set-Content -LiteralPath $Cikti -Encoding UTF8 }; return }
+    Adim '2) Çift tıklama: aynı anda birkaç başlatma'
+    Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$vbs`"" | Out-Null
+    Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$vbs`"" | Out-Null
+    Start-Process -FilePath 'cmd.exe' -ArgumentList '/d', '/c', "`"$baslatBat`"" -WindowStyle Hidden | Out-Null
+    Start-Process -FilePath 'cmd.exe' -ArgumentList '/d', '/c', "`"$baslatBat`"" -WindowStyle Hidden | Out-Null
+    Kontrol ((Bekle { Saglik } 60000) -ge 0) 'çift tıklamadan sonra sunucu sağlıklı'
+    Start-Sleep 4
+    $s = Surecler
+    $sonuc.ciftTiklamaNode = $s.Node; $sonuc.ciftTiklamaYonetici = $s.Yonetici
+    Kontrol ($s.Node -eq 1 -and $s.Yonetici -eq 1) "çift tıklamada tek sunucu süreci (node=$($s.Node), yönetici=$($s.Yonetici))"
+    Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$vbs`"" | Out-Null
+    Start-Sleep 3
+    $s = Surecler
+    Kontrol ($s.Node -eq 1 -and $s.Yonetici -eq 1) "çalışırken yeniden tıklama süreç eklemedi (node=$($s.Node), yönetici=$($s.Yonetici))"
+    $d = Durdur
+    Kontrol ($d.Kod -eq 0 -and $d.Ms -le 4000) "çift tıklama sonrası durdurma $($d.Ms) ms"
+    Temizle
+
+    Adim '3) Port meşgul: artan, sınırlı yeniden deneme'
+    $dinleyici = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::IPv6Any, $Port); $dinleyici.Server.DualMode = $true
+    $dinleyici.Start()
+    Remove-Item -LiteralPath (Join-Path $veri 'sunucu.log') -Force -ErrorAction SilentlyContinue
+    Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$vbs`"" | Out-Null
+    [void](Bekle { @(Gunluk 40 | Select-String -Pattern 'sn sonra yeniden').Count -ge 3 } 30000)
+    $s = Surecler
+    $log = Gunluk 40
+    Kontrol (-not (Saglik)) 'meşgul portta sunucu açılmadı'
+    Kontrol ($s.Yonetici -eq 1 -and $s.Node -le 1) "yeniden deneme tek yönetici ve en çok bir node ile sürüyor (node=$($s.Node), yönetici=$($s.Yonetici))"
+    $beklemeler = @($log | Select-String -Pattern '(\d+) sn sonra yeniden' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
+    $sonuc.portMesgulBeklemeler = ($beklemeler -join ',')
+    Write-Host "  gözlenen bekleme dizisi (sn): $($sonuc.portMesgulBeklemeler)"
+    $artan = $beklemeler.Count -ge 2
+    for ($k = 1; $k -lt $beklemeler.Count; $k++) { if ($beklemeler[$k] -lt $beklemeler[$k - 1]) { $artan = $false } }
+    Kontrol ($artan -and $beklemeler[0] -le 2) 'bekleme süreleri 1 sn''den başlayıp artıyor (sabit 5 sn değil)'
+    $dinleyici.Stop(); $dinleyici = $null
+    $sonuc.portBosalinca = Bekle { Saglik } 40000
+    Kontrol ($sonuc.portBosalinca -ge 0) "port boşalınca sunucu kendi açıldı ($($sonuc.portBosalinca) ms)"
+    $d = Durdur
+    Kontrol ($d.Kod -eq 0 -and $d.Ms -le 4000) "durdurma $($d.Ms) ms"
+    Temizle
+    # Yeniden denemenin ortasında durdurma: bekleme döngüsü bayrağı görmeli
+    $dinleyici = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::IPv6Any, $Port); $dinleyici.Server.DualMode = $true
+    $dinleyici.Start()
+    Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$vbs`"" | Out-Null
+    Start-Sleep 6
+    $d = Durdur
+    $s = Surecler
+    Kontrol ($d.Kod -eq 0 -and $d.Ms -le 5000 -and $s.Yonetici -eq 0) "bekleme sırasında (en çok 5 sn) durdurma $($d.Ms) ms, yönetici kalmadı"
+    $dinleyici.Stop(); $dinleyici = $null
+    Temizle
+
+    Adim '4) Yükseltme: durdurulunca dosyalar ezilebilir, sonra yeniden açılır'
+    [void](Baslat)
+    $d = Durdur
+    Kontrol ($d.Kod -eq 0) 'durdurma tamam'
+    $ezildi = $true
+    try {
+      [IO.File]::AppendAllText($sunucuBat, "`r`nrem yukseltme`r`n")
+      [IO.File]::AppendAllText((Join-Path $veri 'sunucu.kilit'), '')
+      Copy-Item -LiteralPath (Join-Path $kok 'web\server\index.js') -Destination (Join-Path $web 'server\index.js') -Force
+    } catch { $ezildi = $false; Write-Host "  $($_.Exception.Message)" }
+    Kontrol $ezildi 'durdurma döndüğünde betik, kilit ve sunucu dosyaları kilitsiz (güncelleme ezebilir)'
+    Kontrol ((Baslat) -ge 0) 'yükseltmeden sonra sunucu yeniden açıldı'
+    $s = Surecler
+    Kontrol ($s.Node -eq 1 -and $s.Yonetici -eq 1) "yükseltmeden sonra tek süreç (node=$($s.Node), yönetici=$($s.Yonetici))"
+    [void](Durdur)
+  }
+  finally {
+    if ($dinleyici) { $dinleyici.Stop() }
+    foreach ($a in $eskiEnv.Keys) { [Environment]::SetEnvironmentVariable($a, $eskiEnv[$a]) }
+    if (Test-Path -LiteralPath $kurulumDizini) {
+      & cmd.exe /d /c "`"$durdurBat`" sessiz" 2>$null | Out-Null
+      Temizle
+      Start-Sleep 1
+      # Bağlantı (junction) önce kaldırılır; asıl node_modules'a dokunulmaz
+      $bag = Join-Path $web 'node_modules'
+      if (Test-Path -LiteralPath $bag) { & cmd.exe /c "rmdir `"$bag`"" | Out-Null }
+      Remove-Item -LiteralPath $gecici -Recurse -Force -ErrorAction SilentlyContinue
+    }
+  }
+  if ($Cikti) { ($sonuc | ConvertTo-Json) | Set-Content -LiteralPath $Cikti -Encoding UTF8 }
+  if ($hatalar.Count) { throw "Hız denemesi başarısız: $($hatalar -join '; ')" }
+  Write-Host "`nHız denemesi baştan sona geçti." -ForegroundColor Green
+}
+
+if ($Hiz) { HizDenemesi; exit 0 }
+if (-not $Kurulum) { throw 'Kurulum dosyası (-Kurulum) ya da -Hiz verilmeli' }
 $Kurulum = (Resolve-Path $Kurulum).Path
 $Gecici = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
 # Boşluklu ve Türkçe harfli klasör: betiklerdeki tırnaklama hataları burada ortaya çıkar
