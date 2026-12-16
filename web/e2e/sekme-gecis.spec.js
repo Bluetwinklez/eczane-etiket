@@ -179,6 +179,12 @@ test('fatura kısayolu başka sayfadayken açık taslağı kapatmaz', async ({ p
 test('geciken alış fiyatı önerisi Faturalar sayfasını örtmez', async ({ page, eczam }) => {
   await ac(page, eczam, 'faturalar');
   await page.locator('#fa-xml').setInputFiles(require.resolve('../tests/ornekler/e-fatura-ornek.xml'));
+  await expect(page.locator('#fa-kontrol')).toContainText('Onaydan önce kontrol listesi');
+  for (const kutu of await page.locator('#fa-kontrol [data-kontrol]:not(:disabled)').all()) {
+    if (!(await kutu.isChecked())) await kutu.check();
+  }
+  await page.locator('#fa-onayla').click();
+  await expect.poll(() => eczam.veritabani.prepare("SELECT durum FROM faturalar WHERE fatura_no = 'DEP2026000012345'").get()?.durum).toBe('onaylandi');
   await page.locator('#fa-stok').click();
   await page.locator('#ef-aktar').click();
   await expect(page.locator('#ef-aktar')).toHaveCount(0);

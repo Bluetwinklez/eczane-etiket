@@ -200,6 +200,11 @@ test('stoga alinmis fatura duzenlenemez, satiri baglanamaz', async () => {
     { urun_adi: 'PAROL', barkod: parol.barkod, miktar: 1, birim_fiyat: 15.5, kdv_orani: 10, kdv_tutari: 1.55, tutar: 15.5 },
     { urun_adi: 'Bilinmeyen', miktar: 1, birim_fiyat: 1, kdv_orani: 10, kdv_tutari: 0.1, tutar: 1 }
   ]);
+  const kontrol = (await eczaci.get(`/api/faturalar/${id}/kontrol`)).data;
+  const onay = await eczaci.put(`/api/faturalar/${id}`, {
+    onayla: true, kontrol_onay: kontrol.maddeler.filter((m) => m.sorun).map((m) => m.kod)
+  });
+  assert.equal(onay.status, 200, JSON.stringify(onay.data));
   const mk = await eczaci.post('/api/mal-kabul', { fatura_no: 'ST-1', fatura_tarihi: '2026-12-07', fatura_id: id, kalemler: [{ ilac_id: parol.id, adet: 1, alis_fiyati: 17.05 }] });
   assert.equal(mk.status, 201, JSON.stringify(mk.data));
   const d = await eczaci.put(`/api/faturalar/${id}`, { kalemler: [{ urun_adi: 'PAROL', barkod: parol.barkod, miktar: 50, tutar: 775 }] });

@@ -17,7 +17,7 @@ const { turBul } = require('../urunGorsel');
 const { xlsxYaz } = require('../xlsxYaz');
 const { toCsv } = require('../export');
 const agirIs = require('../agirIs');
-const { onizlemeHazirla } = require('./malKabul');
+const { onizlemeHazirla, faturaOnizlemeTeslimleri } = require('./malKabul');
 const { kontrolListesi, isaretsizSorunlar } = require('../faturaKontrol');
 const { kilitliyseReddet } = require('../donemKilidi');
 const { yerelGun } = require('../zaman');
@@ -1009,30 +1009,35 @@ router.get('/:id/mal-kabul-onizleme', faturaYetki('stok_aktar'), (req, res) => {
   if (!kalemler.length) return res.status(400).json({ error: 'Faturada ürün satırı yok' });
   const uyarilar = [];
   if (f.mal_kabul_id) uyarilar.push(`Bu fatura zaten mal kabul #${f.mal_kabul_id} ile stoğa alındı.`);
-  if (f.durum !== 'onaylandi') uyarilar.push('Fatura henüz onaylanmadı; satırları kontrol ettiğinizden emin olun.');
+  if (f.durum !== 'onaylandi') uyarilar.push('Stoğa almadan önce faturayı onaylayın.');
+  const teslimler = faturaOnizlemeTeslimleri(f.id);
   const satirlar = kalemler.map((k) => {
     const maliyet = satirMaliyeti({ ...k, para_birimi: f.para_birimi });
     const adet = Math.max(0, Math.round(Number(k.miktar) || 0));
     if (adet !== Number(k.miktar)) uyarilar.push(`${k.sira}. satır (${k.urun_adi}): miktar tam sayıya yuvarlandı.`);
-    return { ad: k.urun_adi, barkod: k.barkod, adet, mf: Math.round(k.mf || 0), birim: k.birim, birim_fiyat_kdv_haric: maliyet.net_birim_haric, birim_fiyat_kdv_dahil: maliyet.net_birim_dahil, tutar: maliyet.tutar, kdv_tutari: maliyet.kdv_tutari, parti_no: k.parti_no, skt: k.skt };
+    return { fatura_kalem_id: k.id, ...teslimler.get(k.id), ad: k.urun_adi, barkod: k.barkod, adet, mf: Math.round(k.mf || 0), birim: k.birim, birim_fiyat_kdv_haric: maliyet.net_birim_haric, birim_fiyat_kdv_dahil: maliyet.net_birim_dahil, tutar: maliyet.tutar, kdv_tutari: maliyet.kdv_tutari, parti_no: k.parti_no, skt: k.skt };
   });
   const v = onizlemeHazirla({ fatura: { no: f.fatura_no, ettn: f.ettn, tarih: f.tarih, vade: f.vade_tarihi, para: f.para_birimi, tedarikci: { ad: f.tedarikci_ad, vkn: f.tedarikci_vkn }, kdv_haric: f.kdv_haric, kdv: f.kdv, odenecek: f.toplam }, satirlar, uyarilar }, req.user.sube_id, f.id);
-  // Katalog eslesmesi: faturada barkodla eslesmis satir korunur
-  v.satirlar.forEach((s, i) => {
-    if (!s.ilac_id && kalemler[i].ilac_id) s.ilac_id = kalemler[i].ilac_id;
-  });
-  res.json({ ...v, siparis_id: f.siparis_id });
+  res.json({ ...v, siparis_id: f.siparis_id, stoga_aktarilabilir: f.durum === 'onaylandi' && !f.mal_kabul_id });
 });
 
 // Stoga alinmis faturanin tedarikci cari hesabindaki durumu: vade, kalan borc (odemeler en eski vadeden kapatilir)
 function cariDurumu(f) {
-  if (!f.mal_kabul_id) return null;
-  const h = db.prepare("SELECT id, tedarikci_id, tutar, vade_tarihi FROM tedarikci_hareketleri WHERE mal_kabul_id = ? AND sube_id = ? AND tip = 'fatura' ORDER BY id LIMIT 1").get(f.mal_kabul_id, f.sube_id);
-  if (!h) return null;
-  const acik = acikFaturalar(h.tedarikci_id, f.sube_id).find((x) => x.id === h.id);
-  const kalan = acik ? y2(acik.kalan) : 0;
-  const durum = kalan <= 0.005 ? 'odendi' : h.vade_tarihi && h.vade_tarihi < yerelGun() ? 'gecikti' : 'acik';
-  return { tedarikci_id: h.tedarikci_id, tutar: y2(h.tutar), kalan, vade_tarihi: h.vade_tarihi || null, durum };
+  const hareketler = db.prepare(`SELECT h.id, h.tedarikci_id, h.tutar, h.vade_tarihi
+    FROM tedarikci_hareketleri h JOIN mal_kabulleri mk ON mk.id = h.mal_kabul_id
+    WHERE mk.sube_id = ? AND h.sube_id = mk.sube_id AND h.tip = 'fatura'
+      AND (mk.fatura_id = ? OR mk.id = ?) ORDER BY h.id`).all(f.sube_id, f.id, f.mal_kabul_id);
+  if (!hareketler.length) return null;
+  const acik = new Map();
+  for (const tedarikciId of new Set(hareketler.map((h) => h.tedarikci_id))) {
+    for (const h of acikFaturalar(tedarikciId, f.sube_id)) acik.set(h.id, h.kalan);
+  }
+  const kalan = y2(hareketler.reduce((t, h) => t + (acik.get(h.id) || 0), 0));
+  const tutar = y2(hareketler.reduce((t, h) => t + h.tutar, 0));
+  const vade = (kalan > 0 ? hareketler.filter((h) => acik.get(h.id) > 0) : hareketler)
+    .map((h) => h.vade_tarihi).filter(Boolean).sort()[0] || null;
+  const durum = kalan <= 0.005 ? 'odendi' : vade && vade < yerelGun() ? 'gecikti' : 'acik';
+  return { tedarikci_id: hareketler[0].tedarikci_id, tutar, kalan, vade_tarihi: vade, durum };
 }
 
 router.get('/:id/gecmis', faturaYetki('goruntule'), (req, res) => {
@@ -1045,9 +1050,10 @@ router.get('/:id/gecmis', faturaYetki('goruntule'), (req, res) => {
 router.get('/:id', faturaYetki('goruntule'), (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  const bag = bagliMaliHareket(f);
   etagYaz(res, f.revizyon);
   sayfaOnbellekBasliklari(res);
-  res.json({ ...f, degisiklik_gecmisi: undefined, belge_ozetleri: ozetleriOku(f), cari: cariDurumu(f), uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [], onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null, qr: Boolean(f.qr_veri), qr_veri: undefined, kalemler: fiyatBilgisiEkle(kalemlerGetir(f.id), f) });
+  res.json({ ...f, bagli_mal_kabul_id: bag.malKabulId, degisiklik_gecmisi: undefined, belge_ozetleri: ozetleriOku(f), cari: cariDurumu(f), uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [], onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null, qr: Boolean(f.qr_veri), qr_veri: undefined, kalemler: fiyatBilgisiEkle(kalemlerGetir(f.id), f) });
 });
 
 // Depo ekstresi ile karsilastirma: depodan gelen cari ekstre (CSV/TXT) secilen tedarikcinin faturalariyla eslestirilir.

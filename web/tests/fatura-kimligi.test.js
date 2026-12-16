@@ -69,6 +69,12 @@ test('fotoğraf, PDF sayfaları ve XML aynı kimliği ve tek stok/cari hareketin
   assert.equal(fatura.ettn, ETTN);
   assert.equal((await e.get('/api/faturalar?q=' + NO)).data.length, 1);
 
+  const kontrol = (await e.get(`/api/faturalar/${foto.data.id}/kontrol`)).data;
+  const onay = await e.put(`/api/faturalar/${foto.data.id}`, {
+    onayla: true, kontrol_onay: kontrol.maddeler.filter((m) => m.sorun).map((m) => m.kod)
+  });
+  assert.equal(onay.status, 200, JSON.stringify(onay.data));
+
   const ilacId = Number(db.prepare("INSERT INTO ilaclar(ad) VALUES ('Deneme Urun 1')").run().lastInsertRowid);
   const tedId = Number(db.prepare("INSERT INTO tedarikciler(firma_adi, vergi_no) VALUES ('Deneme Depo 1', ?)").run(VKN).lastInsertRowid);
   const govde = { tedarikci_id: tedId, fatura_id: foto.data.id, kalemler: [{ ilac_id: ilacId, adet: 2, alis_fiyati: 50 }] };

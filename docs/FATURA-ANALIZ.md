@@ -1421,6 +1421,8 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Riskler: Eski satır kimliğinin yeniden yazılması, kullanıcı görünümü ve belge izinleri.
 
 ### PAKET 07: Kısmi teslimat ve mal fazlası
+- **Uygulandı, tam doğrulama bekliyor.** Ücretli ve MF teslimleri ayrı izleniyor. Sonraki teslimler aynı fatura satırına bağlanıyor. Bağlı fatura stok ve cari aktarımından önce onay gerektiriyor.
+- Aylık raporun depo bazında eksik teslimat görünümü rapor paketlerinin kapsamındadır.
 - Bölümler: 9, 13 (stok), 22, 36 (TEST 5)
 - Bağımlı: 01, 05
 - Dosyalar: web/server/db.js, web/server/routes/malKabul.js, web/server/routes/siparisler.js, web/server/routes/faturalar.js, web/public/js/views/malKabul.js, web/tests/uclu-mal-kabul.test.js

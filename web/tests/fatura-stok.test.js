@@ -54,6 +54,8 @@ test('taranan fatura stoga alinir, fiyat degisimi onerilir, depo karsilastirmasi
     assert.equal(o.satirlar[0].birim_fiyat_kdv_dahil, 19.8);
     assert.equal(o.fatura.no, 'HDF1');
 
+    const kontrol = (await e.get(`/api/faturalar/${f.id}/kontrol`)).data;
+    assert.equal((await e.put(`/api/faturalar/${f.id}`, { onayla: true, kontrol_onay: kontrol.maddeler.filter((m) => m.sorun).map((m) => m.kod) })).status, 200);
     const ted = (await e.post('/api/tedarikciler', { firma_adi: 'Hedef Ecza Deposu' })).data;
     const mk = await e.post('/api/mal-kabul', { tedarikci_id: ted.id, fatura_no: 'HDF1', fatura_tarihi: '2026-12-01', fatura_id: f.id, kalemler: [{ ilac_id: parol.id, adet: 10, mf: 2, alis_fiyati: 19.8 }] });
     assert.equal(mk.status, 201, JSON.stringify(mk.data));
@@ -111,6 +113,8 @@ test('XML fatura satırının parti ve SKT bilgisi düzenleme sonrası mal kabul
   assert.deepEqual([ilkOnizleme.data.satirlar[0].parti_no, ilkOnizleme.data.satirlar[0].skt], ['L2610A', '2028-06-30']);
 
   assert.equal((await e.put(`/api/faturalar/${id}`, { kalemler: fatura.kalemler.map((kalem) => ({ ...kalem, parti_no: undefined, skt: undefined })) })).status, 200);
+  const kontrol = (await e.get(`/api/faturalar/${id}/kontrol`)).data;
+  assert.equal((await e.put(`/api/faturalar/${id}`, { onayla: true, kontrol_onay: kontrol.maddeler.filter((m) => m.sorun).map((m) => m.kod) })).status, 200);
   const { data: onizleme } = await e.get(`/api/faturalar/${id}/mal-kabul-onizleme`);
   const satir = onizleme.satirlar.find((kalem) => kalem.ilac_id === parol.ilac_id);
   assert.deepEqual([satir.parti_no, satir.skt], ['L2610A', '2028-06-30']);
