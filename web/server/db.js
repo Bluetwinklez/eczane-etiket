@@ -653,6 +653,14 @@ sutunEkleGerekirse('faturalar', 'vade_tarihi', 'TEXT');
 // Belge tipi: 'alis' (normal alis faturasi) ya da 'iade' (e-Fatura InvoiceTypeCode IADE ya da elle secilen).
 // Iade faturasi stoga alinmaz; toplamlarda alistan duser.
 sutunEkleGerekirse('faturalar', 'belge_tipi', "TEXT NOT NULL DEFAULT 'alis'");
+// Ekleyici belge turu, iade baglantisi ve fiyat farki yonu/vergi alanlari (Paket 08)
+sutunEkleGerekirse('faturalar', 'belge_turu', "TEXT CHECK (belge_turu IS NULL OR belge_turu IN ('alis', 'iade', 'fiyat_farki', 'irsaliye', 'genel_gider', 'hizmet'))");
+sutunEkleGerekirse('faturalar', 'kaynak_fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');
+sutunEkleGerekirse('faturalar', 'iade_nedeni', "TEXT CHECK (iade_nedeni IS NULL OR iade_nedeni IN ('hasarli_urun', 'yanlis_urun', 'eksik_hatali_teslimat', 'skt', 'fiyat_uyusmazligi', 'fazla_gonderim', 'diger'))");
+sutunEkleGerekirse('faturalar', 'fiyat_farki_yonu', "TEXT CHECK (fiyat_farki_yonu IS NULL OR fiyat_farki_yonu IN ('borc_artiran', 'borc_azaltan'))");
+sutunEkleGerekirse('faturalar', 'fiyat_farki_matrah', 'REAL');
+sutunEkleGerekirse('faturalar', 'fiyat_farki_kdv', 'REAL');
+sutunEkleGerekirse('faturalar', 'fiyat_farki_toplam', 'REAL');
 // Fiyat farki faturasinin tedarikci cari hesabina islendigi hareket (iki kez islenmesin)
 sutunEkleGerekirse('faturalar', 'tedarikci_hareket_id', 'INTEGER REFERENCES tedarikci_hareketleri(id) ON DELETE SET NULL');
 // Ekleyici belge revizyonu, yumusak iptal, ters islem ve degisiklik gecmisi sutunlari
@@ -687,6 +695,12 @@ db.exec(`
 sutunEkleGerekirse('fatura_kalemleri', 'ilac_kaynak', 'TEXT');
 sutunEkleGerekirse('fatura_kalemleri', 'parti_no', 'TEXT');
 sutunEkleGerekirse('fatura_kalemleri', 'skt', 'TEXT');
+sutunEkleGerekirse('fatura_kalemleri', 'kaynak_kalem_id', 'INTEGER REFERENCES fatura_kalemleri(id) ON DELETE SET NULL');
+sutunEkleGerekirse('fatura_kalemleri', 'iade_nedeni', "TEXT CHECK (iade_nedeni IS NULL OR iade_nedeni IN ('hasarli_urun', 'yanlis_urun', 'eksik_hatali_teslimat', 'skt', 'fiyat_uyusmazligi', 'fazla_gonderim', 'diger'))");
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_faturalar_kaynak_fatura ON faturalar (sube_id, kaynak_fatura_id) WHERE kaynak_fatura_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_kaynak ON fatura_kalemleri (kaynak_kalem_id) WHERE kaynak_kalem_id IS NOT NULL;
+`);
 // Tedarikci + urun adi (ya da katalogda olmayan barkod) -> katalogdaki urun. Eczaci bir satiri elle baglayinca ogrenilir,
 // ayni tedarikciden gelen sonraki faturalarda barkodla eslesmeyen satir kendiliginden baglanir.
 db.exec(`
@@ -934,9 +948,25 @@ sutunEkleGerekirse('mal_kabulleri', 'belge_anahtari', 'TEXT');
 sutunEkleGerekirse('mal_kabulleri', 'teslim_ozeti', 'TEXT');
 sutunEkleGerekirse('stok_hareketleri', 'belge_anahtari', 'TEXT');
 sutunEkleGerekirse('tedarikci_hareketleri', 'belge_anahtari', 'TEXT');
+sutunEkleGerekirse('tedarikci_hareketleri', 'fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');
+sutunEkleGerekirse('tedarikci_hareketleri', 'kaynak_fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');
+sutunEkleGerekirse('tedarikci_hareketleri', 'iade_nedeni', 'TEXT');
+sutunEkleGerekirse('tedarikci_hareketleri', 'ters_hareket_id', 'INTEGER REFERENCES tedarikci_hareketleri(id) ON DELETE SET NULL');
+sutunEkleGerekirse('tedarikci_hareketleri', 'kdv_haric', 'REAL');
+sutunEkleGerekirse('tedarikci_hareketleri', 'kdv', 'REAL');
 db.exec(`
   CREATE INDEX IF NOT EXISTS idx_mal_kabul_belge ON mal_kabulleri(sube_id, belge_anahtari) WHERE belge_anahtari IS NOT NULL;
   CREATE INDEX IF NOT EXISTS idx_tedarikci_hareket_belge ON tedarikci_hareketleri(sube_id, belge_anahtari) WHERE belge_anahtari IS NOT NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS uq_tedarikci_hareket_ters ON tedarikci_hareketleri(ters_hareket_id) WHERE ters_hareket_id IS NOT NULL;
+  CREATE TRIGGER IF NOT EXISTS trg_mal_kabul_belge_turu BEFORE INSERT ON mal_kabulleri
+  WHEN NEW.fatura_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM faturalar
+    WHERE id = NEW.fatura_id
+      AND COALESCE(belge_turu, belge_tipi, 'alis') IN ('iade', 'fiyat_farki', 'irsaliye', 'hizmet', 'genel_gider')
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'Bu belge türü mal stok girişi olarak işlenemez');
+  END;
 `);
 sutunEkleGerekirse('mal_kabul_kalemleri', 'siparis_kalem_id', 'INTEGER REFERENCES siparis_kalemleri(id) ON DELETE SET NULL');
 db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_fatura ON mal_kabulleri(fatura_id)');

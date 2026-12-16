@@ -1429,6 +1429,10 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Riskler: Mevcut teslim sayacı, lot maliyeti, kısmi cari yazma ve geçiş dönemi.
 
 ### PAKET 08: Belge türü ve ters cari hareket
+- **Uygulandı (sunucu, şema ve testler; Paket 07 bağımlılığı hariç).** `faturalar` tablosuna ekleyici `belge_turu` (`alis`, `iade`, `fiyat_farki`, `irsaliye`, `genel_gider`, `hizmet`), `kaynak_fatura_id`, `iade_nedeni` ve açık `fiyat_farki_yonu` / `fiyat_farki_matrah` / `fiyat_farki_kdv` / `fiyat_farki_toplam` sütunları; `fatura_kalemleri` tablosuna `kaynak_kalem_id` ve `iade_nedeni`; `tedarikci_hareketleri` tablosuna `fatura_id`, `kaynak_fatura_id`, `iade_nedeni`, `ters_hareket_id`, `kdv_haric` ve `kdv` eklendi. Eski `belge_tipi` sütunu geriye dönük uyumluluk için korundu.
+- `web/server/faturaHareketi.js` ortak belge türü, iade nedeni, orijinal belge/satır bağlantısı, fazla iade reddi (`409 fazla_iade`), borç artıran/borç azaltan fiyat farkı normalizasyonu ve cari ters kayıt mantığını merkezileştirdi.
+- İadeler `odeme_sekli='iade'` ile cari borcu azaltır, gerçek ödeme (`odeme`) toplamına girmez. `+110` ve `−110` fiyat farkı zıt yönlerde cariye işlenir, her ikisi de stokta sıfır değişim bırakır. İrsaliye, hizmet ve genel gider belgeleri mal kabul önizlemesinde (`409`) ve veritabanı tetikleyicisiyle (`trg_mal_kabul_belge_turu`) mal stok girişi dışında tutulur; irsaliye cari borca da işlenmez.
+- Ters kayıtlar (`POST /api/faturalar/:id/ters-islem` ve `POST /api/muhasebe/hareket/:id/ters-islem`) dönem kilidi (`409 donem_kilitli`), aktif ödeme tahsisli kapanmış cari kayıt (`409 kapanmis_cari_kayit`) ve çift ters kayıt korumasıyla çalışır. Paket 07 henüz `main` dalında olmadığından ve `web/server/routes/malKabul.js` bu paketin dosya kapsamı dışında kaldığından kısmi teslimat/mal kabul tarafındaki ek kontroller Paket 07’ye bırakıldı.
 - Bölümler: 18, 20, 21, 22, 36 (TEST 6), 40
 - Bağımlı: 02, 06, 07
 - Dosyalar: web/server/db.js, web/server/faturaHareketi.js, web/server/routes/faturalar.js, web/server/routes/muhasebe.js, web/tests/fatura-tur-hareket.test.js
