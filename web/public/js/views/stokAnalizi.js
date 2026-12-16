@@ -21,6 +21,109 @@
   let d = null;
   let durum;
 
+  // Uzun liste pilotu: SANAL_ESIK'ten uzun ürün/SKT tablosunda yalnız görünen satırlar (± tampon) DOM'da
+  // durur; boşluk satırları kaydırma boyunu korur. aria-rowcount/aria-rowindex ekran okuyucuya gerçek
+  // satır sayısını ve sırayı bildirir. Odaktaki satır silinmez; yazdırmada bütün satırlar çizilir.
+  const SANAL_ESIK = 60;
+  const SANAL_TAMPON = 8;
+  const SANAL_ILK = 30;
+  let sanal = null;
+
+  function sanalSira(i) {
+    return sanal ? ` aria-rowindex="${i + 2}" data-sanal="${i}"` : '';
+  }
+
+  function sanalBaslat(satirlar, sutun, satirHtml) {
+    sanalBirak();
+    if (satirlar.length <= SANAL_ESIK) return satirlar.map((s, i) => satirHtml(s, i)).join('');
+    sanal = { satirlar, sutun, satirHtml, bas: 0, bit: Math.min(SANAL_ILK, satirlar.length), h: 0, tbody: null, kare: 0 };
+    const bosluk = (ad) => `<tr class="sa-bosluk" data-bosluk="${ad}" aria-hidden="true"><td colspan="${sutun}" style="padding:0;border:0;height:0"></td></tr>`;
+    return bosluk('ust') + satirlar.slice(0, sanal.bit).map((s, i) => satirHtml(s, i)).join('') + bosluk('alt');
+  }
+
+  function sanalBirak() {
+    if (!sanal) return;
+    cancelAnimationFrame(sanal.kare);
+    document.removeEventListener('scroll', sanal.dinle, true);
+    window.removeEventListener('resize', sanal.dinle);
+    window.removeEventListener('beforeprint', sanal.yazdirOnce);
+    window.removeEventListener('afterprint', sanal.dinle);
+    sanal = null;
+  }
+
+  // innerHTML yazıldıktan sonra tabloya bağlanır.
+  function sanalBagla(kok) {
+    if (!sanal || sanal.tbody) return;
+    const s = sanal;
+    s.tbody = kok.querySelector('#sa-icerik tbody');
+    s.tbody.closest('table').setAttribute('aria-rowcount', String(s.satirlar.length + 1));
+    s.tbody.closest('table').querySelector('thead tr').setAttribute('aria-rowindex', '1');
+    s.ust = s.tbody.querySelector('[data-bosluk="ust"] td');
+    s.alt = s.tbody.querySelector('[data-bosluk="alt"] td');
+    const satirlar = s.tbody.querySelectorAll('tr[data-sanal]');
+    s.h = Math.max(20, (satirlar[satirlar.length - 1].getBoundingClientRect().bottom - satirlar[0].getBoundingClientRect().top) / satirlar.length || 0);
+    s.dinle = () => {
+      if (s.kare) return;
+      s.kare = requestAnimationFrame(() => {
+        s.kare = 0;
+        sanalGuncelle(s);
+      });
+    };
+    s.yazdirOnce = () => sanalPencere(s, 0, s.satirlar.length);
+    document.addEventListener('scroll', s.dinle, { capture: true, passive: true });
+    window.addEventListener('resize', s.dinle);
+    window.addEventListener('beforeprint', s.yazdirOnce);
+    window.addEventListener('afterprint', s.dinle);
+    sanalGuncelle(s);
+  }
+
+  function sanalGuncelle(s) {
+    if (s !== sanal) return;
+    if (!s.tbody.isConnected) return sanalBirak();
+    if (!s.tbody.offsetParent) return; // saklı sayfa
+    const n = s.satirlar.length;
+    const ust = s.tbody.getBoundingClientRect().top;
+    let bas = Math.max(0, Math.min(n, Math.floor(-ust / s.h) - SANAL_TAMPON));
+    let bit = Math.max(bas, Math.min(n, Math.ceil((window.innerHeight - ust) / s.h) + SANAL_TAMPON));
+    // Klavye odağındaki satır pencereden çıkarılmaz (yakınsa pencere ona kadar genişler).
+    const odak = document.activeElement?.closest?.('tr[data-sanal]');
+    if (odak && s.tbody.contains(odak)) {
+      const i = Number(odak.dataset.sanal);
+      if (i < bas && bit - i <= 200) bas = i;
+      if (i >= bit && i + 1 - bas <= 200) bit = i + 1;
+    }
+    if (bas !== s.bas || bit !== s.bit) sanalPencere(s, bas, bit);
+  }
+
+  function sanalPencere(s, bas, bit) {
+    const satirHtml = (i) => s.satirHtml(s.satirlar[i], i);
+    const aralik = (a, b) => Array.from({ length: Math.max(0, b - a) }, (_, k) => satirHtml(a + k)).join('');
+    const ustSatir = s.ust.parentElement;
+    const altSatir = s.alt.parentElement;
+    const odak = document.activeElement?.closest?.('tr[data-sanal]');
+    if (odak && s.tbody.contains(odak) && (Number(odak.dataset.sanal) < bas || Number(odak.dataset.sanal) >= bit)) {
+      // Uzak satırdaki odak belgeye düşmesin: tablo kutusu odağı alır, Tab oradan devam eder.
+      const kutu = s.tbody.closest('.tablo-kaydir');
+      kutu.tabIndex = -1;
+      kutu.focus({ preventScroll: true });
+    }
+    if (bit <= s.bas || bas >= s.bit) {
+      for (const tr of s.tbody.querySelectorAll('tr[data-sanal]')) tr.remove();
+      ustSatir.insertAdjacentHTML('afterend', aralik(bas, bit));
+    } else {
+      for (const tr of s.tbody.querySelectorAll('tr[data-sanal]')) {
+        const i = Number(tr.dataset.sanal);
+        if (i < bas || i >= bit) tr.remove();
+      }
+      if (bas < s.bas) ustSatir.insertAdjacentHTML('afterend', aralik(bas, s.bas));
+      if (bit > s.bit) altSatir.insertAdjacentHTML('beforebegin', aralik(s.bit, bit));
+    }
+    s.bas = bas;
+    s.bit = bit;
+    s.ust.style.height = `${bas * s.h}px`;
+    s.alt.style.height = `${(s.satirlar.length - bit) * s.h}px`;
+  }
+
   function kart(ad, deger, alt, suz) {
     const secili = suz != null && durum.suzgec === suz && durum.sekme === 'urun';
     const govde = `<small class="form-ipucu">${ad}</small><h2 style="margin:4px 0 0">${deger}</h2>${alt ? `<small class="form-ipucu">${alt}</small>` : ''}`;
@@ -41,9 +144,7 @@
       ${
         uyan.length
           ? `<div class="tablo-kaydir"><table><thead><tr>${baslik('ad', 'Ürün')}<th>Durum</th><th>ABC</th>${baslik('stok', 'Stok')}${baslik('stok_degeri', 'Stok değeri')}${baslik('adet', `Satış (${d.ozet.gun} gün)`)}${baslik('ciro', 'Ciro')}${baslik('yetecek_gun', 'Kaç gün yeter')}${baslik('satilmayan_gun', 'Son satış')}<th>En yakın SKT</th>${baslik('skt_risk_deger', 'SKT riski')}</tr></thead><tbody>
-          ${uyan
-            .map(
-              (u) => `<tr><td><button type="button" class="fa-sirala" data-kart="${u.id}" title="İlaç kartını aç" style="text-align:left">${esc(u.ad)}</button>${u.kategori ? `<br><small class="form-ipucu">${esc(u.kategori)}</small>` : ''}</td>
+          ${sanalBaslat(uyan, 11, (u, i) => `<tr${sanalSira(i)}><td><button type="button" class="fa-sirala" data-kart="${u.id}" title="İlaç kartını aç" style="text-align:left">${esc(u.ad)}</button>${u.kategori ? `<br><small class="form-ipucu">${esc(u.kategori)}</small>` : ''}</td>
               <td>${u.etiketler.map((e) => `<span class="badge ${ROZET[e]}">${esc(d.etiket_adlari[e])}</span>`).join(' ')}</td>
               <td>${u.abc}</td><td>${u.stok}</td><td>${UI.tl(u.stok_degeri)}</td>
               <td>${u.adet}${u.gecen_yil_adet ? ` <small class="form-ipucu" title="Geçen yıl aynı dönemde ${u.gecen_yil_adet} kutu">· geçen yıl ${u.gecen_yil_adet}</small>` : ''}${u.degisim !== null ? ` <small class="form-ipucu" title="Önceki ${d.ozet.gun} günde ${u.onceki_adet}">${u.degisim > 0 ? '▲' : u.degisim < 0 ? '▼' : '='} %${Math.abs(u.degisim)}</small>` : u.adet && !u.onceki_adet ? ' <small class="form-ipucu">yeni</small>' : ''}</td>
@@ -52,8 +153,7 @@
               <td>${u.son_satis ? `${UI.tarih(u.son_satis)}<br><small class="form-ipucu">${u.satilmayan_gun} gün önce</small>` : '<small class="form-ipucu">hiç satılmadı</small>'}</td>
               <td>${u.en_yakin_skt ? UI.tarih(u.en_yakin_skt) : '—'}</td>
               <td>${u.skt_risk_adet ? `${u.skt_risk_adet} adet<br><small class="form-ipucu">${UI.tl(u.skt_risk_deger)}</small>` : '—'}</td></tr>`
-            )
-            .join('')}</tbody></table></div>`
+          )}</tbody></table></div>`
           : '<div class="empty-state">Bu süzgece uyan ürün yok.</div>'
       }`;
   }
@@ -62,13 +162,10 @@
     kok.querySelector('#sa-icerik').innerHTML = d.skt.length
       ? `<p class="form-ipucu" style="margin-top:0">Miadı geçmiş ya da ${d.esikler.skt_ufuk} gün içinde dolacak partiler. "Satılır" sütunu, son ${d.ozet.gun} günün satış hızıyla ve en yakın SKT'li parti önce verilerek (FEFO) miat dolmadan kaç kutunun satılabileceğini tahmin eder.</p>
         <div class="tablo-kaydir"><table><thead><tr><th>Ürün</th><th>Parti</th><th>SKT</th><th>Kalan</th><th>Miktar</th><th>Satılır</th><th>Riskli</th><th>Riskli tutar</th><th>Öneri</th></tr></thead><tbody>
-        ${d.skt
-          .map(
-            (p) => `<tr><td><button type="button" class="fa-sirala" data-kart="${p.ilac_id}" title="İlaç kartını aç" style="text-align:left">${esc(p.ad)}</button></td><td>${esc(p.parti_no || '—')}</td><td>${UI.tarih(p.skt)}</td>
+        ${sanalBaslat(d.skt, 9, (p, i) => `<tr${sanalSira(i)}><td><button type="button" class="fa-sirala" data-kart="${p.ilac_id}" title="İlaç kartını aç" style="text-align:left">${esc(p.ad)}</button></td><td>${esc(p.parti_no || '—')}</td><td>${UI.tarih(p.skt)}</td>
             <td style="white-space:nowrap"><span class="badge ${p.kalan_gun < 0 ? 'danger' : p.kalan_gun <= 90 ? 'warn' : 'muted'}">${p.kalan_gun < 0 ? `${-p.kalan_gun} gün geçti` : `${p.kalan_gun} gün`}</span></td>
             <td>${p.miktar}</td><td>${p.satilabilir}</td><td>${p.risk ? `<b>${p.risk}</b>` : '0'}</td><td>${p.risk ? UI.tl(p.risk_deger) : '—'}</td><td><small>${esc(p.oneri)}</small></td></tr>`
-          )
-          .join('')}</tbody></table></div>
+        )}</tbody></table></div>
         <p class="form-ipucu"><a href="#depo-iade">Depoya iade</a> · <a href="#transferler">Şube transferi</a> · <a href="#kampanyalar">Kampanya</a> · <a href="#kalite">İmha tutanağı</a></p>`
       : `<div class="empty-state">Miadı geçmiş ya da ${d.esikler.skt_ufuk} gün içinde dolacak parti yok.</div>`;
   }
@@ -107,9 +204,11 @@
       b.setAttribute('aria-pressed', String(s));
     });
     kok.querySelector('#sa-excel').href = `/api/stok-analizi/excel?gun=${durum.gun}`;
+    sanalBirak();
     if (durum.sekme === 'skt') sktTablosu(kok);
     else if (durum.sekme === 'grup') grupTablosu(kok);
     else urunTablosu(kok);
+    sanalBagla(kok);
     kok.querySelector('#sa-sayi').textContent = durum.sekme === 'grup'
       ? `Kategori ${d.kategoriler.length} / ${d.grup_toplamlari.kategoriler} · Tedarikçi ${d.tedarikciler.length} / ${d.grup_toplamlari.tedarikciler}`
       : `${(d.urunler || d.skt).length} / ${d.toplam}`;
@@ -156,6 +255,7 @@
 
   const view = {
     async render(container) {
+      sanalBirak();
       d = null;
       durum = { gun: 30, suzgec: '', sekme: 'urun', offset: 0,
         aramalar: { urun: '', skt: '', grup: '' }, siralar: { urun: 'adet', skt: '', grup: '' } };

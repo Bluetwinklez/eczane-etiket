@@ -803,6 +803,29 @@ Bağımsız denetimde paket öncesi commit ile düzeltilmiş çalışma ağacı 
 - Riskler: Çift kayıt, işlem atomikliği ve kuyruğun kapanırken boşalması.
 
 ### PAKET 14: Ürün araması ve uzun liste pilotu
+- Durum: Uygulandı. Arama ve DOM hedefleri sağlandı. Stok analizi ilk ziyaret hedefi (≤1,5 sn) sağlanamadı: süre sunucudaki analiz hesabına bağlı (aynı fikstürde HTTP 1.740 / 2.280 ms), bu paketin dosyalarında değil.
+- Arama: Gömülü SQLite'ta FTS5 var (3.53.4, `ENABLE_FTS5`); yeni paket yok. `ilac_arama_fts` trigram dizini (`case_sensitive 1`) zaten Türkçe küçük harfli `arama_metni` üzerine kurulur, tetikleyicilerle güncel tutulur ve ilk açılışta tek işlemde doldurulur (20.016 üründe 181–195 ms, dosya +3,5 MiB). Raf eşitliği için ifade dizini `idx_ilaclar_raf_arama` eklendi; yoksa OR koşulu bütün kataloğu tarıyordu. 1–2 karakter, NUL içeren arama ve 1.000'den çok ürüne uyan geniş aramalar eski `instr()` yolunda kalır (geniş aramada ad sırasıyla ilk sayfa erken dolar, A/B'de dizin yolu 11 → 45 ms'ye çıkıyordu). Barkod tam eşleşmesi değişmedi. Eski ve yeni yolun Türkçe harf, tırnak, FTS sözdizimi ve sıralama eşitliği `web/tests/hiz-butcesi.test.js`'te denetlenir. Yedek doğrulaması şema kopyalarken FTS gölge tablolarını atlar (`web/server/yedek.js`); dizin yedeğe yazılmaz, geri yüklemede tetikleyicilerle yeniden dolar.
+- Yazma maliyeti (A/B, 2.000 ürün tek işlemde): ekleme 247 → 1.090 ms, güncelleme 56 → 172 ms; silme farkı ölçüm gürültüsünde. Toplu katalog içe aktarımında ürün başına yaklaşık 0,4 ms ek yazma beklenir.
+- Uzun liste: Stok analizi ürün ve SKT tablolarında 60 satırdan uzun listede yalnız görünen satırlar ±8 tampon DOM'da tutulur. `aria-rowcount`/`aria-rowindex` gerçek sırayı bildirir, odaktaki satır korunur, yazdırmada bütün satırlar çizilir. Sayfa içi tarayıcı araması (Ctrl+F) yalnız çizili satırları bulur; liste araması sunucuda çalışır.
+
+Paket 01 disk fikstürü (20.016 ürün), aynı Windows/QEMU makinesi, 20 tekrar, ortanca / p95. Önce değerleri değişiklik öncesi ağacın ayrı kopyasıyla alındı; makinede başka paketlerin testleri de koşuyordu.
+
+| Ölçüm | Önce | Sonra | Hedef |
+| --- | ---: | ---: | ---: |
+| `ara?q=Deneme&limit=30` (geniş) | 22,7 / 30,8 ms | 21,7 / 33,5 ms | 120 ms |
+| `ara?q=Deneme Urun 19999&limit=30` | 37,2 / 44,5 ms | 10,6 / 11,8 ms | 120 ms |
+| `ara?q=urun 1999&limit=100` | 41,3 / 46,9 ms | 11,1 / 33,7 ms | 120 ms |
+| `ara?q=yokboyleurun&limit=100` (sonuçsuz) | 33,9 / 38,3 ms | 4,4 / 5,1 ms | 120 ms |
+| `ara?q=8699900019999` (barkod metni) | 25,1 / 30,1 ms | 13,5 / 19,3 ms | 120 ms |
+| `ara?q=19` / `q=7` (kısa, değişmeyen yol) | 21,3 / 25,9 · 16,8 / 23,0 ms | 24,0 / 35,9 · 22,8 / 40,1 ms | 120 ms |
+| Seçici aramada eşzamanlı kasa yoklaması | 39,4 / 46,6 ms | 11,9 / 18,7 ms | 100 ms |
+| Stok analizi ilk sayfa HTTP | 1.866,5 / 2.264,7 ms | 1.740,0 / 2.280,2 ms | 750 ms |
+| Stok analizi 4× CPU ilk ziyaret (1366×768) | 4.028,3 / 5.723,1 ms | 2.568,6 / 3.565,2 ms | 1.500 ms |
+| İlk sayfada bağlı öğe | 2.730 | 816 | 1.500 |
+| 1.000 satır yüklüyken bağlı öğe | 21.458 | 1.158 | 1.500 |
+| "Daha fazla göster" (100 → 1.000 satır, 4× CPU) | 6.129 / 11.722 ms | 2.672,5 / 4.174 ms | — |
+
+Kalan iş: stok analizi her sayfa isteğinde bütün analizi yeni işçide baştan hesaplıyor (`web/server/routes/stokAnalizi.js` `liste`, `web/server/stokAnalizi.js`). İlk ziyaret hedefi için sonucun sayfalar arasında önbelleğe alınması veya hesabın hızlanması gerekir (Paket 11/12 alanı).
 - Bağımlı: 01
 - Dosyalar: `web/server/katalog.js`, `web/server/db.js`, `web/public/js/views/stokAnalizi.js`, `web/e2e/liste-sayfalama.spec.js`
 - Yapılacak: 1. FTS5 desteği ve Türkçe A/B. 2. Barkod/1–2 karakter uyumluluğu. 3. DOM ölçümü gerektirirse ölçülü sanal liste pilotu.

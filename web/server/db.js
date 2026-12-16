@@ -1,4 +1,4 @@
-const { sqlKatalogMetni } = require('./aramaMetni');
+const { sqlKatalogMetni, sqlTurkceKucuk } = require('./aramaMetni');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
@@ -613,6 +613,39 @@ db.exec(`
   END;
   UPDATE ilaclar SET arama_metni = ${sqlKatalogMetni('ilaclar')} WHERE arama_metni IS NULL;
 `);
+// Ürün araması için trigram dizini. arama_metni zaten Türkçe küçük harfli olduğundan dizin harf
+// dönüşümü yapmaz (case_sensitive 1); 3+ karakterlik aramada instr() ile aynı satırları bulur.
+// Tablo yalnız ilk açılışta tek işlemle kurulup doldurulur; sonraki açılışlar yalnız şema kaydına bakar.
+// Yeni ürünlerde arama_metni de tetikleyiciyle yazıldığından ekleme "UPDATE OF arama_metni" yolundan geçer.
+const KATALOG_FTS_TETIKLEYICILERI = `
+  CREATE TRIGGER IF NOT EXISTS ilac_arama_fts_guncelle AFTER UPDATE OF id, arama_metni ON ilaclar
+  BEGIN
+    DELETE FROM ilac_arama_fts WHERE rowid = old.id;
+    INSERT INTO ilac_arama_fts(rowid, metin) SELECT new.id, new.arama_metni WHERE new.arama_metni IS NOT NULL;
+  END;
+  CREATE TRIGGER IF NOT EXISTS ilac_arama_fts_sil AFTER DELETE ON ilaclar
+  BEGIN
+    DELETE FROM ilac_arama_fts WHERE rowid = old.id;
+  END;
+`;
+if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'ilac_arama_fts'").get()) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec(`
+      CREATE VIRTUAL TABLE ilac_arama_fts USING fts5(metin, tokenize = 'trigram case_sensitive 1');
+      INSERT INTO ilac_arama_fts(rowid, metin) SELECT id, arama_metni FROM ilaclar WHERE arama_metni IS NOT NULL;
+      ${KATALOG_FTS_TETIKLEYICILERI}
+    `);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+} else {
+  db.exec(KATALOG_FTS_TETIKLEYICILERI);
+}
+// Aramadaki raf eşitliği (katalog.js) dizinle çözülür; yoksa OR koşulu bütün kataloğu tarar.
+db.exec(`CREATE INDEX IF NOT EXISTS idx_ilaclar_raf_arama ON ilaclar(${sqlTurkceKucuk('raf_konumu')})`);
 
 
 // Fatura arsivi: telefonla taranan (fotograf + QR) ya da e-fatura XML'i yuklenen alis faturalari.
