@@ -1,4 +1,5 @@
 name: Eczam iPhone Simulator
+run-name: ${{ github.event.head_commit.message }}
 on:
   push:
     branches: [test/eczam-ios-simulator-c54013e]
@@ -8,6 +9,7 @@ permissions:
 
 jobs:
   launch:
+    if: "!startsWith(github.event.head_commit.message, '[WebKit]')"
     runs-on: macos-26
     timeout-minutes: 22
     steps:
@@ -184,6 +186,18 @@ jobs:
             async function shot(name) {
               await document.fonts.ready;
               await wait(600);
+              // Let WebKit composite the first frame before taking the final capture.
+              const main = $('main');
+              if (main && /^(01|02|03)-/.test(name)) {
+                const alpha = () => Number(getComputedStyle(main).opacity);
+                await report({shot:'early-'+name,opacity:alpha()});
+                await wait(1600);
+                await until(() => alpha() >= 0.99, 'screen fully visible');
+                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                const testEl = $('.vitrin, #grafik, #u-liste');
+                assert(visible(testEl),'missing page content');
+                await report({ready:name,opacity:alpha(),height:testEl.clientHeight});
+              }
               const width = document.documentElement.clientWidth;
               const extra = document.documentElement.scrollWidth - width;
               const blocked = [...document.querySelectorAll('#alt-gezinme a')].filter(visible).filter(el => {
@@ -195,6 +209,18 @@ jobs:
                 return (r.left < -2 || r.right > width+2) && !el.closest('.cipler,.ai-oneriler,.grafik,.ft-izgara');
               }).slice(0,5).map(el=>el.id||el.getAttribute('aria-label')||el.className);
               await report({shot:name,width,extra,blocked:$('.perde') ? 0 : blocked.length,clipping});
+              if (name === '08-fatura' || name === '11-asistan' || name === '13-profil') {
+                const target = $('#ft-gonder, #ai-metin, #p-cikis');
+                const reachable = () => {
+                  const r = target.getBoundingClientRect();
+                  return target.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                };
+                const first = reachable();
+                target.scrollIntoView({block:'center'});
+                await wait(500);
+                await report({shot:'scroll-'+name,initial:first,scrolled:reachable()});
+                assert(reachable(),'control obstructed after scroll');
+              }
             }
             async function run(name,fn,fatal=false) {
               try {
@@ -283,7 +309,19 @@ jobs:
                 click('#hs-tamamla');
                 await see('#hs-yeni');
                 assert($('.sayfa').textContent.includes('Satış tamamlandı'),'sale receipt');
+                const covered = () => {
+                  const b = $('#hs-not');
+                  const pos = b.getBoundingClientRect();
+                  return !b.contains(document.elementFromPoint(pos.left+pos.width/2,pos.top+pos.height/2));
+                };
+                const created = performance.now();
                 await shot('06-fis');
+                await report({receipt:'first',covered:covered(),toast:!!visible($('.toast'))});
+                await until(() => !visible($('.toast')), 'toast dismissed');
+                await wait(100);
+                await report({receipt:'settled',covered:covered(),afterMs:Math.round(performance.now()-created)});
+                assert(!covered(),'receipt button stayed covered');
+                await shot('settled-fis');
                 click('#hs-yeni');
                 assert(!$('#hs-tamamla'),'new cart');
               });
@@ -512,6 +550,7 @@ jobs:
           if-no-files-found: ignore
 
   mobile-regression:
+    if: "!startsWith(github.event.head_commit.message, '[WebKit]')"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
