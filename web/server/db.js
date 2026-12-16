@@ -2009,6 +2009,66 @@ function aktarimIzleriniTemizle() {
 }
 aktarimIzleriniTemizle();
 
+// Fatura paketi 14: ay sonu alış raporu arşivi (şartname 22, 35). Sürüm satırı değiştirilemez; düzeltme yeni
+// sürüm olarak eklenir. Kuyruk, raporu etkileyen her yazımda ilgili (şube, ay) satırının sayacını artırır.
+// Açılışta yalnız IF NOT EXISTS ifadeleri çalışır; veri taşıma ya da tarama yoktur.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS alis_rapor_surumleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    ay TEXT NOT NULL,
+    surum INTEGER NOT NULL CHECK (surum >= 1),
+    durum TEXT NOT NULL CHECK (durum IN ('kesin', 'kontrol_bekliyor')),
+    neden TEXT NOT NULL,
+    aciklama TEXT,
+    kullanici_id INTEGER,
+    ozet TEXT NOT NULL,
+    veri TEXT NOT NULL CHECK (json_valid(veri)),
+    fark TEXT CHECK (fark IS NULL OR json_valid(fark)),
+    olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (sube_id, ay, surum)
+  );
+  CREATE TRIGGER IF NOT EXISTS trg_alis_rapor_surumu_degismez BEFORE UPDATE ON alis_rapor_surumleri BEGIN
+    SELECT RAISE(ABORT, 'Arşivlenmiş rapor sürümü değiştirilemez; düzeltme yeni sürüm olarak eklenir.');
+  END;
+  CREATE TABLE IF NOT EXISTS alis_rapor_kuyrugu (
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    ay TEXT NOT NULL,
+    degisim INTEGER NOT NULL DEFAULT 1,
+    eklenme TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (sube_id, ay)
+  ) WITHOUT ROWID;
+`);
+{
+  // Belge tarihi takvim günüdür. Kayıt zamanı UTC'dir; yerel ay -12..+14 saat içindeki iki aydan biridir.
+  const gunAyi = (x) => [`substr(${x}, 1, 7)`];
+  const damgaAyi = (x) => [`substr(date(${x}, '-12 hours'), 1, 7)`, `substr(date(${x}, '+14 hours'), 1, 7)`];
+  const kaynaklar = {
+    faturalar: (r) => ({ sube: `${r}.sube_id`, aylar: [...gunAyi(`${r}.tarih`), ...damgaAyi(`${r}.olusturma`)] }),
+    mal_kabulleri: (r) => ({ sube: `${r}.sube_id`, aylar: [...gunAyi(`${r}.fatura_tarihi`), ...damgaAyi(`${r}.tarih`)] }),
+    tedarikci_hareketleri: (r) => ({ sube: `${r}.sube_id`, aylar: [...gunAyi(`${r}.belge_tarihi`), ...damgaAyi(`${r}.tarih`)] }),
+    giderler: (r) => ({ sube: `${r}.sube_id`, aylar: gunAyi(`${r}.tarih`) })
+  };
+  const isaretle = ({ sube, aylar }, kaynak = '') => `INSERT INTO alis_rapor_kuyrugu (sube_id, ay)
+    SELECT s, a FROM (${aylar.map((a) => `SELECT ${sube} AS s, ${a} AS a${kaynak}`).join(' UNION ')})
+    WHERE s IS NOT NULL AND a GLOB '[0-9][0-9][0-9][0-9]-[01][0-9]'
+    ON CONFLICT (sube_id, ay) DO UPDATE SET degisim = degisim + 1;`;
+  const tetikleyiciler = [];
+  const olayAdi = { INSERT: 'ekle', DELETE: 'sil', UPDATE: 'guncelle' };
+  const ekle = (tablo, olay, govde) => tetikleyiciler.push(
+    `CREATE TRIGGER IF NOT EXISTS trg_alis_rapor_kuyrugu_${tablo}_${olayAdi[olay]} AFTER ${olay} ON ${tablo} BEGIN ${govde} END;`);
+  for (const [tablo, kaynak] of Object.entries(kaynaklar)) {
+    ekle(tablo, 'INSERT', isaretle(kaynak('NEW')));
+    ekle(tablo, 'DELETE', isaretle(kaynak('OLD')));
+    ekle(tablo, 'UPDATE', isaretle(kaynak('OLD')) + isaretle(kaynak('NEW')));
+  }
+  const kalem = (r) => isaretle(kaynaklar.faturalar('f'), ` FROM faturalar f WHERE f.id = ${r}.fatura_id`);
+  ekle('fatura_kalemleri', 'INSERT', kalem('NEW'));
+  ekle('fatura_kalemleri', 'DELETE', kalem('OLD'));
+  ekle('fatura_kalemleri', 'UPDATE', kalem('OLD') + kalem('NEW'));
+  db.exec(tetikleyiciler.join('\n'));
+}
+
 // Gölge satış özeti (şube / yerel gün / ürün / kategori). Kurulu ve güncel özet açılışta yalnızca iki küçük
 // okuma yapar. İlk kurulumda büyük geçmiş, sunucu açıldıktan sonra kısa parçalarla doldurulur.
 {

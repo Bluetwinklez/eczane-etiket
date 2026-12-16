@@ -357,4 +357,4 @@ function ayDegisimi(subeId, ay, oncekiAyDegeri = oncekiAy(ay)) {
   return { ay, onceki_ay: oncekiAyDegeri, ...harcamaDegisimi(subeId, { guncel: ayAraligi(ay), onceki: ayAraligi(oncekiAyDegeri) }) };
 }
 
-module.exports = { harcamaDegisimi, ayDegisimi, oncekiAy, ayAraligi, EN_UZUN_GUN };
+module.exports = { harcamaDegisimi, ayDegisimi, oncekiAy, ayAraligi, giderDonemi, EN_UZUN_GUN };
