@@ -20,7 +20,9 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 1;
+const SEMA_SURUMU = 2;
+// WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
+if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
 // busy_timeout: veri tasima isci ipligi ya da yedekleme yazarken kasadaki satis aninda "database is locked"
 // hatasi almasin, kilit birakilana kadar (en cok 5 sn) beklesin
@@ -1121,6 +1123,58 @@ sutunEkleGerekirse('emanetler', 'karsi_gln', 'TEXT');
 sutunEkleGerekirse('emanetler', 'kabul_durumu', "TEXT NOT NULL DEFAULT 'bekliyor' CHECK (kabul_durumu IN ('bekliyor', 'kabul', 'ret'))");
 sutunEkleGerekirse('emanetler', 'kabul_zamani', 'TEXT');
 sutunEkleGerekirse('emanetler', 'kabul_kullanici_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
+// Tedarikci kampanya kosullari (Paket 10): satis kampanyalarindan ayri, tarihli ve urune bagli.
+// Tutarlar kurus tamsayi; yalnizca sozlesmeyle dogrulanan kosul kesin kayip uretir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS tedarik_kampanyalari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    tedarikci_id INTEGER NOT NULL REFERENCES tedarikciler(id),
+    ad TEXT NOT NULL,
+    tur TEXT NOT NULL CHECK (tur IN ('mf', 'yuzde_iskonto', 'tutar_ustu_indirim')),
+    baz_adet INTEGER CHECK (baz_adet IS NULL OR baz_adet > 0),
+    mf_adet INTEGER CHECK (mf_adet IS NULL OR mf_adet > 0),
+    iskonto_orani REAL CHECK (iskonto_orani IS NULL OR (iskonto_orani > 0 AND iskonto_orani < 100)),
+    esik_kurus INTEGER CHECK (esik_kurus IS NULL OR esik_kurus > 0),
+    indirim_kurus INTEGER CHECK (indirim_kurus IS NULL OR indirim_kurus > 0),
+    baslangic TEXT NOT NULL,
+    bitis TEXT NOT NULL CHECK (bitis >= baslangic),
+    dogrulama TEXT NOT NULL DEFAULT 'dogrulanmadi' CHECK (dogrulama IN ('dogrulanmadi', 'sozlesme')),
+    dogrulama_belgesi TEXT,
+    dogrulayan_kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    dogrulama_zamani TEXT,
+    aktif INTEGER NOT NULL DEFAULT 1 CHECK (aktif IN (0, 1)),
+    notlar TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    revizyon INTEGER NOT NULL DEFAULT 1,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_tedarik_kampanya_tarih ON tedarik_kampanyalari (sube_id, tedarikci_id, baslangic, bitis);
+  CREATE TABLE IF NOT EXISTS tedarik_kampanya_urunleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kampanya_id INTEGER NOT NULL REFERENCES tedarik_kampanyalari(id) ON DELETE CASCADE,
+    ilac_id INTEGER REFERENCES ilaclar(id) ON DELETE CASCADE,
+    barkod TEXT,
+    CHECK (ilac_id IS NOT NULL OR barkod IS NOT NULL)
+  );
+  CREATE INDEX IF NOT EXISTS idx_tedarik_kampanya_urun ON tedarik_kampanya_urunleri (kampanya_id);
+`);
+// Gider belgesi baglantisi (Paket 10): ayrintili kategori, sabit/degisken ve tekil kaynak referansi.
+// Ayni belge (ayni VKN + belge no ya da ayni fatura) yalnizca bir gider kaydina baglanabilir.
+{
+  const giderSutunlari = new Set(db.prepare('PRAGMA table_info(giderler)').all().map((k) => k.name));
+  for (const [sutun, tanim] of [
+    ['alt_kategori', 'TEXT'],
+    ['gider_tipi', "TEXT CHECK (gider_tipi IS NULL OR gider_tipi IN ('sabit', 'degisken'))"],
+    ['kaynak_fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL'],
+    ['kaynak_ref', 'TEXT']
+  ]) if (!giderSutunlari.has(sutun)) db.exec(`ALTER TABLE giderler ADD COLUMN ${sutun} ${tanim}`);
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_giderler_kaynak_ref ON giderler (sube_id, kaynak_ref) WHERE kaynak_ref IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_giderler_kaynak_fatura ON giderler (kaynak_fatura_id) WHERE kaynak_fatura_id IS NOT NULL;
+  `);
+}
 
 
 // Etken madde ciftleri arasindaki bilinen etkilesimler (madde_a < madde_b sirali saklanir)
@@ -1988,4 +2042,108 @@ if (mevcutSemaSurumu !== SEMA_SURUMU) {
 if (db.prepare('SELECT 1 FROM veri_aktarim_kayitlari LIMIT 1').get()) aktarimIzleriniTemizle();
 if (satisOzetiBekleyen > 0 && require('node:worker_threads').isMainThread) satisOzeti.arkaPlandaDoldur(baseDb);
 
-module.exports = { SEMA_SURUMU, aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, ayarIstekBaglami, ekstreIzlemeDeposu, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: ornekVeri.demoMetinleriniDuzelt };
+// WAL ve boş alan bakımı. Açılışta yalnız journal_size_limit kurulur; geri kalanı zamanlayıcıyla çalışır.
+// Denetim noktası bekleme yapmaz (busy_timeout 0), böylece uzun okuyucu varken olay döngüsü durmaz.
+const WAL_TIPIK_BAYT = 16 * 1024 * 1024;
+const WAL_YOGUN_BAYT = 64 * 1024 * 1024;
+const BOS_SAYFA_ORANI = 0.2;
+const BOS_SAYFA_EN_AZ = 2048;
+const BAKIM_SAATLERI = [3, 4];
+
+function walBayti(dosya = dbPath) {
+  if (dosya === ':memory:') return 0;
+  try {
+    return fs.statSync(dosya + '-wal').size;
+  } catch {
+    return 0;
+  }
+}
+
+function vtDurumu(baglanti = baseDb, dosya = dbPath) {
+  const s = baglanti.prepare('SELECT * FROM pragma_page_count, pragma_freelist_count, pragma_page_size, pragma_cache_size').get();
+  return {
+    sayfa: s.page_count, bos_sayfa: s.freelist_count, bos_oran: s.page_count ? s.freelist_count / s.page_count : 0,
+    db_bayt: s.page_count * s.page_size, wal_bayt: walBayti(dosya), cache_size: s.cache_size
+  };
+}
+
+function walBakimi(baglanti = baseDb, dosya = dbPath) {
+  const once = walBayti(dosya);
+  if (dosya === ':memory:' || baglanti.isTransaction || once <= WAL_TIPIK_BAYT) return { once, wal_bayt: once, islem: 'yok' };
+  const pasif = baglanti.prepare('PRAGMA wal_checkpoint(PASSIVE)').get();
+  let islem = pasif.busy || pasif.log !== pasif.checkpointed ? 'okuyucu_bekliyor' : 'pasif';
+  if (islem === 'pasif') {
+    baglanti.exec('PRAGMA busy_timeout = 0');
+    try {
+      if (!baglanti.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy) islem = 'kisaltildi';
+    } finally {
+      baglanti.exec('PRAGMA busy_timeout = 5000');
+    }
+  }
+  return { once, wal_bayt: walBayti(dosya), islem };
+}
+
+// Yalnız değişen tablolar ve en çok 400 satırlık örnekle istatistik (sqlite_stat1) güncellenir.
+function vtOptimize(baglanti = baseDb) {
+  if (baglanti.isTransaction) return false;
+  baglanti.exec('PRAGMA analysis_limit = 400; PRAGMA optimize');
+  return true;
+}
+
+// Boş sayfa oranı eşiği aşarsa VACUUM gece penceresinde ayrı bağlantıda (işçi) yapılır.
+function bosAlanBakimiGerekli(durum) {
+  return durum.bos_sayfa >= BOS_SAYFA_EN_AZ && durum.bos_oran >= BOS_SAYFA_ORANI;
+}
+
+function bosAlanBakimi({ dosya = dbPath, baglanti = baseDb, saat = require('./zaman').yerelSimdi().getUTCHours(), zorla = false } = {}) {
+  if (dosya === ':memory:') return Promise.resolve({ yapildi: false, sebep: 'bellek' });
+  const durum = vtDurumu(baglanti, dosya);
+  if (!bosAlanBakimiGerekli(durum)) return Promise.resolve({ yapildi: false, sebep: 'esik_alti', durum });
+  if (!zorla && !BAKIM_SAATLERI.includes(saat)) return Promise.resolve({ yapildi: false, sebep: 'pencere_disi', durum });
+  try {
+    const { bavail, bsize } = fs.statfsSync(path.dirname(dosya));
+    if (bavail * bsize < 2 * durum.db_bayt + WAL_YOGUN_BAYT) return Promise.resolve({ yapildi: false, sebep: 'disk_dolu', durum });
+  } catch { /* statfs desteklenmezse VACUUM kendi hatasını verir */ }
+  const { Worker } = require('node:worker_threads');
+  const kod = `const { workerData, parentPort } = require('node:worker_threads');
+    const vt = new (require('node:sqlite').DatabaseSync)(workerData.dosya);
+    try {
+      vt.exec('PRAGMA busy_timeout = 2000; VACUUM');
+      parentPort.postMessage({ busy: vt.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy });
+    } finally { vt.close(); }`;
+  return new Promise((tamam) => {
+    const isci = new Worker(kod, { eval: true, workerData: { dosya } });
+    let mesaj = null;
+    isci.once('message', (m) => { mesaj = m; });
+    isci.once('error', (hata) => tamam({ yapildi: false, sebep: 'hata', hata: hata.message, durum }));
+    isci.once('exit', () => { if (mesaj) tamam({ yapildi: true, once: durum, durum: vtDurumu(baglanti, dosya) }); });
+  });
+}
+
+let bakimZamanlayicilari = [];
+function bakimiBaslat() {
+  if (bakimZamanlayicilari.length || dbPath === ':memory:' || !require('node:worker_threads').isMainThread) return false;
+  const guvenli = (ad, is) => () => {
+    try {
+      const sonuc = is();
+      if (sonuc && typeof sonuc.then === 'function') sonuc.catch((hata) => console.error(`Veritabanı bakımı (${ad}):`, hata.message));
+    } catch (hata) {
+      console.error(`Veritabanı bakımı (${ad}):`, hata.message);
+    }
+  };
+  bakimZamanlayicilari = [
+    setTimeout(guvenli('optimize', () => vtOptimize()), 2 * 60 * 1000),
+    setInterval(guvenli('optimize', () => vtOptimize()), 6 * 60 * 60 * 1000),
+    setInterval(guvenli('wal', () => walBakimi()), 60 * 1000),
+    setInterval(guvenli('bos alan', () => bosAlanBakimi()), 60 * 60 * 1000),
+  ];
+  for (const z of bakimZamanlayicilari) z.unref();
+  return true;
+}
+function bakimiDurdur() {
+  for (const z of bakimZamanlayicilari) clearTimeout(z);
+  bakimZamanlayicilari = [];
+}
+if (process.env.ECZAM_VT_BAKIMI !== '0') bakimiBaslat();
+
+module.exports = { SEMA_SURUMU, WAL_TIPIK_BAYT, WAL_YOGUN_BAYT, walBayti, vtDurumu, walBakimi, vtOptimize, bosAlanBakimiGerekli, bosAlanBakimi, bakimiBaslat, bakimiDurdur, aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, ayarIstekBaglami, ekstreIzlemeDeposu, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };

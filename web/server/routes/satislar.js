@@ -469,7 +469,11 @@ router.post('/', (req, res) => {
 
     const satis = db.prepare('SELECT * FROM satislar WHERE id = ?').get(satisId);
     const items = db.prepare('SELECT * FROM satis_kalemleri WHERE satis_id = ?').all(satisId);
-    if (req.user.rol === 'kasiyer') for (const k of items) delete k.alis_fiyati;
+    if (req.user.rol === 'kasiyer') {
+      for (const k of items) delete k.alis_fiyati;
+      // Karttaki TC satisa otomatik yazilir; kasiyer listede ve satis ekraninda goremedigi TC'yi yanittan da almaz
+      delete satis.hasta_tc;
+    }
     const dusukStokUyarisi = hazirlanmis
       .filter((k) => k.mevcutStok - k.adet <= k.ilac.kritik_stok)
       .map((k) => ({ ilac_id: k.ilac.id, ad: k.ilac.ad, kalan_stok: k.mevcutStok - k.adet }));

@@ -2,6 +2,7 @@ const express = require('express');
 const R = require('../aylikRapor');
 const { smtpYapilandirilmisMi } = require('../bildirim');
 const agirIs = require('../agirIs');
+const { ayDegisimi } = require('../alisDegisim');
 
 const router = express.Router();
 const durum = (sube) => ({
@@ -28,27 +29,51 @@ async function pdf(_baglanti, { subeId, ay }) {
   return Buffer.concat(parcalar);
 }
 
-router.get('/pdf', async (req, res) => {
-  const ay = req.query.ay || R.oncekiAy();
-  if (typeof ay !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(ay) || ay < '2000-01' || ay >= R.oAy()) {
-    return res.status(400).json({ error: 'Tamamlanmış bir ay seçin (YYYY-AA).' });
-  }
-  // İstemci vazgeçerse sıradaki iş düşer, çalışan işçi sonlandırılır.
+// İstemci vazgeçerse sıradaki iş düşer, çalışan işçi sonlandırılır. Vazgeçilmişse undefined döner.
+async function agirCalistir(res, isAdi, veri) {
   const iptal = new AbortController();
   const kapandi = () => { if (!res.writableEnded) iptal.abort(); };
   res.once('close', kapandi);
-  let govde;
+  let sonuc;
   try {
-    govde = await agirIs.calistir('aylikRaporPdf', { subeId: req.user.sube_id, ay }, { signal: iptal.signal });
+    sonuc = await agirIs.calistir(isAdi, veri, { signal: iptal.signal });
   } catch (err) {
-    if (iptal.signal.aborted && err.code === 'ABORT_ERR') return;
+    if (iptal.signal.aborted && err.code === 'ABORT_ERR') return undefined;
     throw err;
   } finally {
     res.off('close', kapandi);
   }
-  if (iptal.signal.aborted) return;
+  return iptal.signal.aborted ? undefined : sonuc;
+}
+
+const ayGecerli = (ay) => typeof ay === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(ay) && ay >= '2000-01';
+
+router.get('/pdf', async (req, res) => {
+  const ay = req.query.ay || R.oncekiAy();
+  if (!ayGecerli(ay) || ay >= R.oAy()) {
+    return res.status(400).json({ error: 'Tamamlanmış bir ay seçin (YYYY-AA).' });
+  }
+  const govde = await agirCalistir(res, 'aylikRaporPdf', { subeId: req.user.sube_id, ay });
+  if (govde === undefined) return;
   res.set('Cache-Control', 'no-store').attachment(`eczam-yonetici-raporu-${ay}.pdf`).type('application/pdf').send(govde);
 });
 
+// Fatura paketi 12: iki ayın kesinleşmiş net alış farkı ve nedenleri (şartname 24). Varsayılan son tamamlanmış ay.
+async function harcamaDegisimi(_baglanti, { subeId, ay, onceki }) {
+  return ayDegisimi(subeId, ay, onceki);
+}
+
+router.get('/harcama-degisimi', async (req, res) => {
+  const ay = req.query.ay || R.oncekiAy();
+  const onceki = req.query.onceki || undefined;
+  if (!ayGecerli(ay) || ay > R.oAy() || (onceki !== undefined && (!ayGecerli(onceki) || onceki >= ay))) {
+    return res.status(400).json({ error: 'Ayı YYYY-AA biçiminde seçin; önceki ay seçilen aydan önce olmalı.' });
+  }
+  const sonuc = await agirCalistir(res, 'harcamaDegisimi', { subeId: req.user.sube_id, ay, onceki });
+  if (sonuc === undefined) return;
+  if (sonuc.hata) return res.status(400).json({ error: sonuc.hata });
+  res.set('Cache-Control', 'no-store').json({ ...sonuc, ay_tamamlanmadi: ay === R.oAy() });
+});
+
 module.exports = router;
-module.exports.agirIsler = { pdf };
+module.exports.agirIsler = { pdf, harcamaDegisimi };

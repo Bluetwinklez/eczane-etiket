@@ -4,6 +4,7 @@
 const { db } = require('./db');
 const { kurus, para, satirMaliyeti } = require('./faturaMaliyet');
 const { gecerliGun, yerelGun } = require('./zaman');
+const { kampanyaKontrolMaddesi } = require('./tedarikKampanyasi');
 
 const y2 = (n) => Math.round(n * 100) / 100;
 // Yuvarlama payi: satir satir yuvarlanan tutarlar fatura toplamindan birkac kurus sapabilir
@@ -175,6 +176,12 @@ function kontrolListesi(fatura, kalemler) {
     if (detay.length) {
       maddeler.push({ kod: 'skt', baslik: 'Miadı geçmiş SKT yok', sorun_baslik: 'Miadı geçmiş SKT içeren satır var', sorun: true, detay: kisalt(detay) });
     }
+  }
+
+  // 7) Kayitli tedarikci kampanyasina uyum (yalnizca faturanin tarihinde gecerli kampanya varsa eklenir)
+  {
+    const madde = kampanyaKontrolMaddesi(fatura, kalemler);
+    if (madde) maddeler.push({ ...madde, detay: kisalt(madde.detay) });
   }
 
   return maddeler;

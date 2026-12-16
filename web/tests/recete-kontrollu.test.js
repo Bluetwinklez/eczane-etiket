@@ -1,6 +1,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { db } = require('../server/db');
 
 let sunucu;
 let admin;
@@ -38,7 +39,9 @@ test('recete bilgisiyle satis yapilir; TC kayitli musteriden alinir; kontrollu i
     recete_tarihi: '2026-10-01'
   });
   assert.equal(s.status, 201);
-  assert.equal(s.data.hasta_tc, '12345678901');
+  // Kasiyer TC yi yanittan gormez; kayit yine de karttan alinir
+  assert.equal(s.data.hasta_tc, undefined);
+  assert.equal(db.prepare('SELECT hasta_tc FROM satislar WHERE id = ?').get(s.data.id).hasta_tc, '12345678901');
   assert.equal(s.data.recete_no, 'YR-2026-001');
 
   await admin.post('/api/iadeler', { satis_id: s.data.id, kalemler: [{ satis_kalem_id: s.data.kalemler.find((x) => x.ilac_id === XANAX).id, adet: 1 }] });

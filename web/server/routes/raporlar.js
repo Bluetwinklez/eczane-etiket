@@ -1,5 +1,7 @@
 const express = require('express');
-const { db } = require('../db');
+const { db, ayarOku } = require('../db');
+const { depoKiyasi, donemMaliyetDegisimleri, esikOku } = require('../alisGecmisi');
+const { rotaYanitla } = require('../alisStokAnalizi');
 const { sendCsv, sendPdf } = require('../export');
 const { URUN_TIPLERI, RECETE_TURLERI, KONTROLLU_TURLER } = require('../sabitler');
 const { sqlSaatFarki, yerelGun, sqlYerelGun } = require('../zaman');
@@ -821,6 +823,54 @@ router.get('/tedarikci-fiyat', (req, res) => {
     { alan: 'son_alim', baslik: 'Son Alim' }
   ]);
 });
+
+// Paket 11: eşdeğer geçmiş maliyetle depo kıyası (onaylı fatura + eski mal kabul; güncel teklif değildir)
+function maliyetSorgusu(req) {
+  const esik = esikOku(typeof req.query.esik === 'string' ? req.query.esik : undefined,
+    esikOku(ayarOku('fatura_zam_esigi_' + req.user.sube_id)));
+  return { subeId: resolveSubeId(req, req.query.sube_id) || req.user.sube_id, sorgu: { ...req.query, bugun: undefined, esik } };
+}
+router.get('/depo-maliyet-kiyasi', (req, res) => {
+  const { subeId, sorgu } = maliyetSorgusu(req);
+  const v = depoKiyasi(db, subeId, { ...sorgu, ...(req.query.format ? { limit: 500 } : {}) });
+  if (v.hata) return res.status(400).json({ error: v.hata });
+  if (!req.query.format || req.query.format === 'json') return res.json(v);
+  const satirlar = [];
+  for (const u of v.urunler) {
+    for (const d of u.depolar) {
+      satirlar.push({
+        ad: u.ad, ambalaj: u.ambalaj, birim: u.birim, para_birimi: u.para_birimi, depo: d.depo, alim: d.alim,
+        ortalama: d.ortalama, son_maliyet: d.son_maliyet, son_tarih: d.son_tarih,
+        en_ucuz: u.depo_sayisi > 1 && d.depo === u.en_dusuk_depo ? 'Evet' : '', fark: d.en_ucuza_gore_fark
+      });
+    }
+  }
+  cikisYap(req, res, 'depo-maliyet-kiyasi', 'Depo Maliyet Kıyası (geçmiş alışlar)', satirlar, [
+    { alan: 'ad', baslik: 'Ürün' },
+    { alan: 'ambalaj', baslik: 'Ambalaj (barkod)' },
+    { alan: 'birim', baslik: 'Birim' },
+    { alan: 'para_birimi', baslik: 'Para Birimi' },
+    { alan: 'depo', baslik: 'Depo' },
+    { alan: 'alim', baslik: 'Alım' },
+    { alan: 'ortalama', baslik: 'Ağırlıklı Ort. Maliyet' },
+    { alan: 'son_maliyet', baslik: 'Son Maliyet' },
+    { alan: 'son_tarih', baslik: 'Son Alış' },
+    { alan: 'en_ucuz', baslik: 'En Düşük' },
+    { alan: 'fark', baslik: `En Düşüğe Fark (${v.miktar} adet)` }
+  ]);
+});
+router.get('/maliyet-degisimleri', (req, res) => {
+  const { subeId, sorgu } = maliyetSorgusu(req);
+  const v = donemMaliyetDegisimleri(db, subeId, sorgu);
+  if (v.hata) return res.status(400).json({ error: v.hata });
+  res.json(v);
+});
+
+// Paket 13: stok, satış ve kârlılık analizi (server/alisStokAnalizi.js). Ağır okuma işçisinde çalışır.
+router.get('/alis-stok-analizi', (req, res) =>
+  rotaYanitla(req, res, { tur: 'liste', subeId: resolveSubeId(req, req.query.sube_id) || req.user.sube_id }));
+router.get('/alis-stok-analizi/urun/:ilacId', (req, res) =>
+  rotaYanitla(req, res, { tur: 'urun', subeId: resolveSubeId(req, req.query.sube_id) || req.user.sube_id, ilacId: req.params.ilacId }));
 
 // Saatlik yogunluk: haftanin gunu x saat (yerel saat) satis adedi ve cirosu
 router.get('/yogunluk', (req, res) => {
