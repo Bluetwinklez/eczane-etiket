@@ -505,7 +505,8 @@ async function ucOlc({
 async function cocukOlusturCalistir() {
   const secenekler = JSON.parse(process.argv[3]);
   const { db, baseDb } = require('../server/db');
-  const sonuc = sentetikVeriDoldur(db, secenekler);
+  // Gölge satış özeti satır satır tetikleyici yerine yükleme sonunda tek seferde doldurulur.
+  const sonuc = require('../server/satisOzeti').topluYaz(db, () => sentetikVeriDoldur(db, secenekler));
   baseDb.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
   baseDb.close();
   process.send({ tip: 'olusturuldu', ...sonuc }, () => process.disconnect());
