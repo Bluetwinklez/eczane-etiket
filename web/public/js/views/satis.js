@@ -279,6 +279,7 @@
     ekranKanali = null;
   }
   let ekranZamanlayici = null;
+  let ekranIcerigi = null;
   let tesekkurZamani = 0;
   function musteriEkraninaGonder(durum) {
     if (ekranKanali) ekranKanali.postMessage(durum);
@@ -287,15 +288,18 @@
   function musteriEkraniGuncelle(h) {
     clearTimeout(ekranZamanlayici);
     ekranZamanlayici = setTimeout(() => {
+      // Sayfa terk edilmişse gönderme; sonraki sayfanın "işlem bitti" işi sanılıp o sayfayı saklatmasın.
+      const icerik = ekranIcerigi?.deref();
+      if (!icerik?.isConnected) return;
       // Satis bitince sepet bosalir; tesekkur ekrani birkac saniye kalsin
       if (!sepet.length && Date.now() - tesekkurZamani < 8000) return;
-      musteriEkraninaGonder({
+      SayfaIsleri.istek(icerik, () => musteriEkraninaGonder({
         durum: sepet.length ? 'sepet' : 'bos',
         kalemler: sepet.map((k) => ({ ad: k.ad, adet: k.adet, tutar: Math.round(k.satis_fiyati * k.adet * 100) / 100 })),
         ara_toplam: h.ara_toplam,
         indirim: Math.round(((h.kampanya_indirimi || 0) + (h.indirim_tutari || 0) + (h.puan_indirimi || 0)) * 100) / 100,
         toplam: h.toplam_tutar
-      });
+      }));
     }, 150);
   }
 
@@ -509,6 +513,7 @@
 
   const view = {
     async render(container, ctx) {
+      ekranIcerigi = new WeakRef(container); // güçlü tutulursa son satış ekranının DOM'u bellekte kalır
       SayfaIsleri.taslak(container, () => sepet.length > 0);
       let ayarlar;
       let hizliUrunler;

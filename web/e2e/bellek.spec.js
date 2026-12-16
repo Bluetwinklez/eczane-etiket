@@ -1,4 +1,4 @@
-/* global NAV, menuIcinRolUygunMu, aktifSayfa, document, window, location */
+/* global SAKLI_SAYFALAR, NAV, menuIcinRolUygunMu, aktifSayfa, document, window, location */
 const { readFile } = require('node:fs/promises');
 const { test, expect, girisYap } = require('./yardimcilar');
 const app = require('../server/app');
@@ -108,6 +108,37 @@ test('5 ekranda 200 geçişte ana sayfaya dönüşte düğüm, dinleyici ve heap
     expect(s.dinleyici, 'ana sayfaya dönüşte dinleyici').toBeLessThanOrEqual(ilk.dinleyici * 1.1);
   }
   expect(son.heap - bas.heap, 'heap artışı').toBeLessThanOrEqual(10 * 1024 * 1024);
+});
+
+// Satış ekranının müşteri ekranı bildirimi (gecikmeli POST) sayfa terk edildikten sonra gidince
+// sonraki sayfanın bitmiş işi sanılıp o sayfayı bellekte tutardı (düğümler ve sahte "işlem tamamlandı").
+test('satıştan çıkınca gecikmiş müşteri ekranı bildirimi sonraki sayfayı saklatmaz', async ({ page, eczam }) => {
+  // 150 ms'lik bildirim zamanlayıcısı elle tetiklenir: sayfa terk edildikten sonra ateşlenmiş gibi.
+  await page.addInitScript(() => {
+    const asil = window.setTimeout;
+    window.__tutulan = [];
+    window.setTimeout = function (f, d, ...a) {
+      if (d === 150 && typeof f === 'function' && String(f).includes('musteriEkraninaGonder')) {
+        window.__tutulan.push(f);
+        return 0;
+      }
+      return asil.call(this, f, d, ...a);
+    };
+  });
+  await page.route('**/api/musteri-ekrani', async (route) => {
+    await new Promise((r) => setTimeout(r, 300));
+    await route.continue();
+  });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base);
+  await sayfaAc(page, 'anasayfa');
+  await sayfaAc(page, 'satis');
+  expect(await page.evaluate(() => window.__tutulan.length)).toBeGreaterThan(0);
+  await sayfaAc(page, 'musteriler');
+  await page.evaluate(() => window.__tutulan.splice(0).forEach((f) => f()));
+  await sayfaAc(page, 'anasayfa');
+  await page.waitForTimeout(800);
+  expect(await page.evaluate(() => SAKLI_SAYFALAR.has('musteriler'))).toBe(false);
 });
 
 test('Sistem ekranı gerçek hız ölçümü yapar ve kişisel verisiz JSON indirir', async ({ page, eczam }) => {
