@@ -2069,6 +2069,39 @@ db.exec(`
   db.exec(tetikleyiciler.join('\n'));
 }
 
+// Fatura paketi 27: fatura bildirimleri (şartname 29). Her olay şube ve kalıcı anahtarla tek satırdır; aynı olay
+// ikinci kez yazılmaz, aşaması (vade eşiği, rapor sürümü) değişince güncellenir, çözülünce durumu değişir.
+// Başlık, seviye ve bağlantı türden türetilir. Okunma kullanıcı başınadır. Açılışta yalnız IF NOT EXISTS çalışır.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS fatura_bildirimleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+    anahtar TEXT NOT NULL,
+    tur TEXT NOT NULL,
+    esik INTEGER,
+    kesinlik TEXT NOT NULL DEFAULT 'kesin' CHECK (kesinlik IN ('kesin', 'kontrol')),
+    aciklama TEXT NOT NULL,
+    fatura_id INTEGER,
+    veri TEXT CHECK (veri IS NULL OR json_valid(veri)),
+    durum TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('acik', 'cozuldu', 'arsiv')),
+    olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+    bildirim TEXT NOT NULL DEFAULT (datetime('now')),
+    cozulme TEXT,
+    push_durum TEXT CHECK (push_durum IS NULL OR push_durum IN ('gonderildi', 'gonderilmedi')),
+    UNIQUE (sube_id, anahtar)
+  );
+  CREATE INDEX IF NOT EXISTS idx_fatura_bildirimleri_liste ON fatura_bildirimleri (sube_id, durum, bildirim);
+  CREATE TABLE IF NOT EXISTS fatura_bildirim_okunmalari (
+    bildirim_id INTEGER NOT NULL REFERENCES fatura_bildirimleri(id) ON DELETE CASCADE,
+    kullanici_id INTEGER NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
+    zaman TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (bildirim_id, kullanici_id)
+  ) WITHOUT ROWID;
+`);
+// Kullanıcının fatura bildirimi tercihleri (tür açık/kapalı, vade eşikleri); boşsa varsayılanlar geçerlidir.
+sutunEkleGerekirse('kullanicilar', 'fatura_bildirim_tercihleri', 'TEXT');
+
 // Gölge satış özeti (şube / yerel gün / ürün / kategori). Kurulu ve güncel özet açılışta yalnızca iki küçük
 // okuma yapar. İlk kurulumda büyük geçmiş, sunucu açıldıktan sonra kısa parçalarla doldurulur.
 {

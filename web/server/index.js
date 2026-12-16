@@ -79,6 +79,8 @@ require('./faturaKlasoru').izlemeyiBaslat();
 require('./aylikRapor').zamanlayiciBaslat();
 // Ay sonu alış raporu: eksik ayları kuyruklar, kapanmış ayları değişmez sürüm olarak arşivler (açılıştan 1 dk sonra).
 require('./alisRaporu').kapanisZamanlayicisiBaslat();
+// Fatura bildirimleri: ilk denetim açılıştan 2 dk sonra, sonra 5 dk'da bir (ana iş parçacığını uzun tutmaz).
+require('./faturaBildirimleri').zamanlayiciBaslat();
 require('./islemKaydi').kayitTemizligiBaslat();
 // Medula/ITS: ITS kuyrugu 2 dakikada bir gonderilir; "otomatik" acik subelerde gunun Medula
 // receteleri 08:00-23:00 arasi yarim saatte bir alinir

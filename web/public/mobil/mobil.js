@@ -439,6 +439,8 @@
   let rozetSon = 0;
   let rozetIstegi = null;
   let aktifEkran = 'ozet';
+  // Rozet: bildirim merkezi sayıları + okunmamış fatura bildirimleri (telefon bildirimi izni olmasa da)
+  const rozetToplami = (d) => (Number(d?.toplam) || 0) + (Number(d?.fatura?.okunmamis) || 0);
   function rozetSayisiniYaz(toplam) {
     rozetSon = Date.now();
     if (toplam !== bildirimSayisi) {
@@ -454,7 +456,7 @@
     const ekran = aktifEkran;
     rozetIstegi = get('/api/bildirim-merkezi')
       .then((d) => {
-        if (rozetSayisiniYaz(d.toplam) && aktifEkran === ekran && ekran !== 'bildirim') gezinmeCiz(ekran);
+        if (rozetSayisiniYaz(rozetToplami(d)) && aktifEkran === ekran && ekran !== 'bildirim') gezinmeCiz(ekran);
       })
       .catch(() => {})
       .finally(() => { rozetIstegi = null; });
@@ -1780,14 +1782,15 @@
     } catch (e) {
       return cerceve('Bildirimler', 'bildirim', hataKutusu(e));
     }
-    rozetSayisiniYaz(d.toplam);
+    rozetSayisiniYaz(rozetToplami(d));
+    const fb = d.fatura && Array.isArray(d.fatura.olaylar) ? d.fatura : { okunmamis: 0, olaylar: [] };
     cerceve(
       'Bildirimler',
       'bildirim',
       `${cevrimdisiNot(d)}
       <button class="hap siyah" id="sicaklik-ac" style="margin-bottom:16px">❄️ Soğuk zincir ölçümü gir</button>
       ${
-        d.ogeler.length
+        d.ogeler.length || fb.olaylar.length
           ? d.ogeler
               .map(
                 (o) => `<div class="kart ${SEVIYE_RENK[o.seviye] || 'bg-krem'}" style="padding:14px 16px"><div style="display:flex;gap:12px;align-items:center">
@@ -1796,8 +1799,29 @@
               )
               .join('')
           : `<div class="bos">${MASKOT}<p>Her şey yolunda! Bekleyen uyarı yok.</p></div>`
-      }`
+      }
+      ${fb.olaylar.length ? `<section id="fb-liste" style="margin-top:8px">
+        <div style="display:flex;align-items:center;gap:8px;margin:8px 0"><h2 style="font-size:18px;margin:0;flex:1">Fatura bildirimleri</h2>
+        ${fb.okunmamis && !d.__onbellekten ? '<button class="hap" id="fb-hepsi">Tümünü okundu say</button>' : ''}</div>
+        <p class="alt-yazi" style="margin:0 0 8px">Telefon bildirimi kapalı olsa da fatura bildirimleri burada listelenir.</p>
+        ${fb.olaylar.map((o) => `<div class="kart ${o.durum === 'cozuldu' ? 'bg-yesil' : SEVIYE_RENK[o.seviye] || 'bg-krem'}" style="padding:14px 16px">
+          <h2 style="font-size:16px;margin:0 0 2px">${o.okundu ? '' : '• '}${esc(o.baslik)}</h2>
+          <div style="font-weight:600;font-size:13.5px">${esc(o.aciklama)}</div>
+          ${o.cozum ? `<div style="font-size:13px;margin-top:4px">${esc(o.cozum)}</div>` : ''}
+          ${o.okundu || d.__onbellekten ? '' : `<button class="hap" style="margin-top:8px" data-fb-okundu="${Number(o.id)}">Okundu</button>`}
+        </div>`).join('')}</section>` : ''}`
     );
+    const okunduGonder = async (adres) => {
+      try {
+        await post(adres, {});
+        bildirimEkrani();
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+    uyg.querySelectorAll('[data-fb-okundu]').forEach((b) => (b.onclick = () => okunduGonder(`/api/bildirim-merkezi/fatura/${Number(b.dataset.fbOkundu)}/okundu`)));
+    const hepsi = $('#fb-hepsi');
+    if (hepsi) hepsi.onclick = () => okunduGonder('/api/bildirim-merkezi/fatura/okundu');
     $('#sicaklik-ac').addEventListener('click', () => {
       const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);margin:0 0 12px">Soğuk zincir ölçümü</h2>
         <form id="sic-form"><label class="etiket" for="sic-d">Dolap</label><input class="alan" id="sic-d" value="Buzdolabı" />
@@ -1824,8 +1848,34 @@
   let pushKisi;
   const PUSH_BASLIK = {
     gun_sonu: 'Gün sonu özeti', kritik_stok: 'Kritik stok', sicaklik: 'Soğuk zincir uyarısı', fatura: 'Fatura okuma',
-    urun_bilgisi: 'Toplu ürün bilgisi', ilac_hatirlatma: 'İlaç hatırlatmaları'
+    urun_bilgisi: 'Toplu ürün bilgisi', ilac_hatirlatma: 'İlaç hatırlatmaları', fatura_bildirimi: 'Fatura bildirimleri'
   };
+
+  // Fatura bildirimi tercihleri: hangi türler ve vade için kaç gün önce. Telefon izninden bağımsızdır.
+  const VADE_ESIK_AD = { 15: '15 gün önce', 7: '7 gün önce', 3: '3 gün önce', 1: '1 gün önce', 0: 'Vade günü' };
+  async function faturaTercihProfili(hedef) {
+    const t = await get('/api/bildirim-merkezi/fatura/tercihler');
+    if (!hedef.isConnected || !t.turler.length) return;
+    hedef.hidden = false;
+    const vadeVar = t.turler.some((x) => x.kod === 'vade_yaklasiyor');
+    hedef.innerHTML = `<h3>Fatura bildirimleri</h3>
+      <form data-fatura-tercih>
+        ${t.turler.map((x) => `<label class="satir"><span>${esc(x.ad)}</span><input type="checkbox" name="tur" value="${esc(x.kod)}" ${x.acik ? 'checked' : ''} /></label>`).join('')}
+        ${vadeVar ? `<p class="alt-yazi" style="margin:10px 0 4px">Vade hatırlatması</p>
+          ${t.vade_secenekleri.map((e) => `<label class="satir"><span>${VADE_ESIK_AD[e] || e}</span><input type="checkbox" name="esik" value="${Number(e)}" ${t.vade_esikleri.includes(e) ? 'checked' : ''} /></label>`).join('')}` : ''}
+        <button class="hap" type="submit">Bildirim tercihlerini kaydet</button>
+      </form>`;
+    hedef.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      const kutular = [...e.target.querySelectorAll('input')];
+      const govde = { turler: Object.fromEntries(kutular.filter((b) => b.name === 'tur').map((b) => [b.value, b.checked])) };
+      if (vadeVar) govde.vade_esikleri = kutular.filter((b) => b.name === 'esik' && b.checked).map((b) => Number(b.value));
+      try {
+        await put('/api/bildirim-merkezi/fatura/tercihler', govde);
+        toast('Bildirim tercihleri kaydedildi');
+      } catch (err) { toast(err.message); }
+    };
+  }
   const cevirPush = (metin) => window.EczamDil?.t(metin) || metin;
 
   function pushKaydol(izinSor = false) {
@@ -1929,6 +1979,7 @@
         <div class="satir"><div class="ad">Sürüm<small>Eczam Mobil 1.0</small></div></div>
       </section>
       <section class="kart" id="p-push" hidden></section>
+      <section class="kart" id="p-fatura-bildirim" hidden></section>
       <div style="display:grid;gap:12px">
         ${bekleyen.length ? '<button class="hap" id="p-gonder">Bekleyenleri şimdi gönder</button><button class="hap" id="p-bekleyen">Bekleyen kayıtları incele</button>' : ''}
         <div class="cipler" role="group" aria-label="Dil"><button class="hap ${window.EczamDil && EczamDil.dil === 'tr' ? 'secili' : ''}" data-dil="tr">Türkçe</button><button class="hap ${window.EczamDil && EczamDil.dil === 'en' ? 'secili' : ''}" data-dil="en">English</button></div>
@@ -1944,6 +1995,7 @@
       { geri: true }
     );
     pushProfili($('#p-push')).catch(() => {});
+    faturaTercihProfili($('#p-fatura-bildirim')).catch(() => {});
     uyg.querySelectorAll('[data-dil]').forEach((b) => (b.onclick = () => window.EczamDil && EczamDil.ayarla(b.dataset.dil)));
     const temaSecimi = $('#p-tema');
     temaSecimi.value = mobilTemaOku();

@@ -69,7 +69,7 @@ const satirOku = (tablo) => JSON.stringify(db.prepare(`SELECT * FROM "${tablo}" 
 
 const IDOR_TABLOLARI = [
   'musteri_olcumleri', 'hasta_raporlari', 'giderler', 'siparisler', 'gorevler', 'nobetler', 'banka_hesaplari', 'banka_hareketleri',
-  'cek_senetler', 'kasa_hareketleri', 'emanetler', 'sayimlar', 'sicaklik_sensorleri', 'istekler', 'tedarik_kampanyalari', 'faturalar',
+  'cek_senetler', 'kasa_hareketleri', 'emanetler', 'sayimlar', 'sicaklik_sensorleri', 'istekler', 'tedarik_kampanyalari', 'faturalar', 'fatura_bildirimleri',
   'sigorta_kurumlari', 'hediye_cekleri', 'vardiya_notlari', 'duyurular', 'recete_kontrolleri', 'satislar', 'transferler', 'mal_kabulleri',
   'iadeler', 'depo_iadeleri', 'e_arsiv_faturalari', 'bekleyen_sepetler', 'sicaklik_kayitlari', 'geri_cagirmalar', 'imhalar'
 ];
@@ -147,7 +147,12 @@ const YENI_UCLAR = [
   ['GET', '/api/tedarikciler'],
   ['GET', '/api/bildirimler'],
   ['GET', '/api/e-arsiv/satis/1/xml'],
-  ['DELETE', '/api/takip/olcumler/1']
+  ['DELETE', '/api/takip/olcumler/1'],
+  ['GET', '/api/bildirim-merkezi/fatura'],
+  ['GET', '/api/bildirim-merkezi/fatura/tercihler'],
+  ['PUT', '/api/bildirim-merkezi/fatura/tercihler'],
+  ['POST', '/api/bildirim-merkezi/fatura/okundu'],
+  ['POST', '/api/bildirim-merkezi/fatura/1/okundu']
 ];
 
 test('oturumsuz istek: yeni ve hassas uclarin hepsi 401 doner', async () => {
@@ -160,7 +165,7 @@ test('oturumsuz istek: yeni ve hassas uclarin hepsi 401 doner', async () => {
 // ---- 2. Rol siniri (rol x uc) ----
 // Kasiyer yonetim, maliyet, rapor, yedek ve kullanici uclarinin hicbirine giremez.
 const KASIYER_YASAK = [
-  ...YENI_UCLAR.filter(([, yol]) => !/^\/api\/(ilaclar|satislar|musteriler|tedarikciler|bildirimler)(\/\d+)?$/.test(yol) &&
+  ...YENI_UCLAR.filter(([, yol]) => !/^\/api\/(ilaclar|satislar|musteriler|tedarikciler|bildirimler)(\/\d+)?$/.test(yol) && !yol.startsWith('/api/bildirim-merkezi/') &&
     !yol.startsWith('/api/e-arsiv/satis/') && !yol.startsWith('/api/takip/')),
   ['GET', '/api/raporlar/kar'],
   ['GET', '/api/raporlar/urun-kar'],
@@ -380,7 +385,10 @@ const IDOR = [
   ['eczaci', 'GET', `/api/mal-kabul/${KIMLIK}`, 'mal_kabulleri'],
   ['kasiyer', 'DELETE', `/api/satislar/bekleyen/${KIMLIK}`, 'bekleyen_sepetler'],
   ['kasiyer', 'POST', `/api/satislar/bekleyen/${KIMLIK}/geri-al`, 'bekleyen_sepetler'],
-  ['eczaci', 'GET', `/api/kalite/imhalar/${KIMLIK}/tutanak`, 'imhalar']
+  ['eczaci', 'GET', `/api/kalite/imhalar/${KIMLIK}/tutanak`, 'imhalar'],
+  ['eczaci', 'POST', `/api/bildirim-merkezi/fatura/${KIMLIK}/okundu`, 'fatura_bildirimleri'],
+  ['kasiyer', 'POST', `/api/bildirim-merkezi/fatura/${KIMLIK}/okundu`, 'fatura_bildirimleri'],
+  ['admin', 'POST', `/api/bildirim-merkezi/fatura/${KIMLIK}/okundu`, 'fatura_bildirimleri']
 ];
 
 const istemciler = () => ({ eczaci, kasiyer, admin });
