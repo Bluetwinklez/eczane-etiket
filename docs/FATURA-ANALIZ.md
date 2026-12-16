@@ -1443,6 +1443,13 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Riskler: Eski tür izin listesi, dönem kilidi ve kapanmış cari kayıtlar.
 
 ### PAKET 09: Depo ekstresi eşleştirme ve izleme
+- **Sunucu tarafı uygulandı.** Paket 03 ve 05 `main` dalında. TL ekstresi kuruşla karşılaştırılıyor. Tutar eşitliği, doğru işlem yönü, belge günü ve birbiriyle çelişmeyen belge numaraları inceleniyor. Yalnızca tek karşılığı bulunan satır bağlanıyor. Tek taraflı kayıtlar, ödeme ve iade eksikleri, mükerrerler ve belirsiz adaylar API’de ayrı dönüyor. Cari karşılaştırmada şubenin aktif gerçek ödemeleri ve faturaya bağlanmamış iadeleri kullanılıyor.
+- Karşılaştırma önizlemesi mali kayıtlara yazmaz. CSV/TXT için özgün satır metni ve başlangıç satır numarası, Excel için mevcut okuyucunun tablo adı, hücreleri ve tablodaki veri sırası dönüyor. XLSX sayısal tarihlerinde çalışma kitabının 1900 veya 1904 takvimi kullanılıyor. Eski XLS için mevcut okuyucunun 1900 varsayımı geçerli. Satır sınırı aşıldığında veya işlem satırında TL dışında bir para birimi açıkça belirtildiğinde karşılaştırma reddediliyor.
+- Onay bekleyen faturalar önizlemede görünmeye devam ediyor. Kesin eşleşme alanına ancak onaylı faturalar ve uyumlu cari hareketler giriyor. Belge numaraları kesilmeden karşılaştırılıyor.
+- `POST /api/faturalar/ekstre-uyusmazliklari` önizlemeden seçilen farkın kanıtını, durumunu, sorumlusunu, notunu ve belge referansını kaydeder. Aynı yoldan kayıtlar listelenir. `PUT /api/faturalar/ekstre-uyusmazliklari/:id` izleme alanlarını revizyon denetimiyle günceller. Kayıtlar, sorumlular ve fatura referansları şube kapsamındadır.
+- Ekran bağlantısı ve mesaj taslağı Paket 26 kapsamındadır. PDF ve dövizli ekstreler sonraki çalışmaya kaldı. Uyuşmazlıklar yerel veritabanında saklanır ve JSON yedeğinin kapsamı dışındadır. Geri yükleme yeni bir katalog serisi açar. Önceki serinin izleme kayıtları yerel veritabanında arşiv olarak kalır.
+- Mevcut ekstre ekranının başarı mesajı yalnızca tutar farkı ve tek taraflı fatura listelerini kontrol ediyor. Mükerrer, belirsiz veya eksik ödeme/iade bulunan bir önizlemede de görünebiliyor.
+- `web/tests/depo-ekstre.test.js` 6.000/6.030 TL farkını, değişmeyen cari bakiyeyi, karşılıklı tekillik ve mükerrerleri, ödeme/iade yönlerini, kaynak satırını ve şube yetkilerini kapsıyor.
 - Bölümler: 19, 22, 28, 36 (TEST 7)
 - Bağımlı: 03, 05
 - Dosyalar: web/server/db.js, web/server/depoEkstre.js, web/server/routes/faturalar.js, web/tests/depo-ekstre.test.js

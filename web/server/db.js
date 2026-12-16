@@ -1021,6 +1021,29 @@ function ayarOku(anahtar) {
   return row ? row.deger : null;
 }
 
+// Yerel izleme kayıtları JSON yedeğinden bağımsızdır. Katalog serisi, geri
+// yüklemede yeniden kullanılan şube, fatura ve kullanıcı kimliklerini ayırır.
+function ekstreIzlemeDeposu(subeId) {
+  const onEk = `depo_ekstre_uyusmazlik:${ayarOku('katalog_seri')}:${subeId}:`;
+  return {
+    listele(onceki) {
+      return db.prepare('SELECT deger FROM ayarlar WHERE anahtar >= ? AND anahtar < ? ORDER BY anahtar DESC LIMIT 100')
+        .all(onEk, onEk + onceki).map(({ deger }) => JSON.parse(deger));
+    },
+    getir(id) {
+      return JSON.parse(ayarOku(onEk + id));
+    },
+    kaydet(kayit) {
+      return db.prepare('INSERT INTO ayarlar (anahtar, deger) VALUES (?, ?) ON CONFLICT (anahtar) DO NOTHING')
+        .run(onEk + kayit.id, JSON.stringify(kayit)).changes > 0;
+    },
+    guncelle(kayit, oncekiRevizyon) {
+      return db.prepare("UPDATE ayarlar SET deger = ? WHERE anahtar = ? AND json_extract(deger, '$.revizyon') = ?")
+        .run(JSON.stringify(kayit), onEk + kayit.id, oncekiRevizyon).changes > 0;
+    }
+  };
+}
+
 // Yalnızca güvenli olduğu bilinen alanların değerleri kayda girer.
 const KAYDA_ACIK_AYARLAR = new Map([
   ['isletme_ayarlari', isletmeAyariniCoz],
@@ -1898,4 +1921,4 @@ function aktarimIzleriniTemizle() {
 }
 aktarimIzleriniTemizle();
 
-module.exports = { aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, ayarIstekBaglami, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
+module.exports = { aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, ayarIstekBaglami, ekstreIzlemeDeposu, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
