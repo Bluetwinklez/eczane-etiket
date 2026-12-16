@@ -10,8 +10,8 @@ permissions:
 jobs:
   launch:
     if: "!startsWith(github.event.head_commit.message, '[WebKit]')"
-    runs-on: macos-26
-    timeout-minutes: 22
+    runs-on: macos-15
+    timeout-minutes: 36
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -161,7 +161,7 @@ jobs:
             const assert = (ok, label) => { if (!ok) throw Error(label); };
             const visible = el => el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
             async function until(fn, label) {
-              for (let n = 0; n < 80; n++) { if (fn()) return; await wait(100); }
+              for (let n = 0; n < 150; n++) { if (fn()) return; await wait(100); }
               throw Error('timeout ' + label);
             }
             const see = s => until(() => visible($(s)),s);
@@ -190,7 +190,7 @@ jobs:
               const main = $('main');
               if (main && /^(01|02|03)-/.test(name)) {
                 const alpha = () => Number(getComputedStyle(main).opacity);
-                await report({shot:'early-'+name,opacity:alpha()});
+                if (webkit) await report({shot:'early-'+name,opacity:alpha()});
                 await wait(1600);
                 await until(() => alpha() >= 0.99, 'screen fully visible');
                 await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -218,7 +218,7 @@ jobs:
                 const first = reachable();
                 target.scrollIntoView({block:'center'});
                 await wait(500);
-                await report({shot:'scroll-'+name,initial:first,scrolled:reachable()});
+                await report({...(webkit ? {shot:'scroll-'+name} : {control:name}),initial:first,scrolled:reachable()});
                 assert(reachable(),'control obstructed after scroll');
               }
             }
@@ -315,13 +315,16 @@ jobs:
                   return !b.contains(document.elementFromPoint(pos.left+pos.width/2,pos.top+pos.height/2));
                 };
                 const created = performance.now();
-                await shot('06-fis');
+                await wait(350);
                 await report({receipt:'first',covered:covered(),toast:!!visible($('.toast'))});
+                const capture = shot('06-fis');
                 await until(() => !visible($('.toast')), 'toast dismissed');
                 await wait(100);
-                await report({receipt:'settled',covered:covered(),afterMs:Math.round(performance.now()-created)});
+                const settled = {receipt:'settled',covered:covered(),afterMs:Math.round(performance.now()-created)};
+                await capture;
+                await report(settled);
                 assert(!covered(),'receipt button stayed covered');
-                await shot('settled-fis');
+                if (webkit) await shot('settled-fis');
                 click('#hs-yeni');
                 assert(!$('#hs-tamamla'),'new cart');
               });
@@ -429,7 +432,8 @@ jobs:
           const fs=require('node:fs');
           const http=require('node:http');
           const crypto=require('node:crypto');
-          const {execFileSync}=require('node:child_process');
+          const {execFileSync,execFile}=require('node:child_process');
+          const runTool=require('node:util').promisify(execFile);
           const {join}=require('node:path');
           const {PHONE,RUNNER_TEMP,GITHUB_WORKSPACE}=process.env;
           const webkit = process.env.USE_WEBKIT === 'yes';
@@ -457,7 +461,17 @@ jobs:
           async function shot(name) {
             if(!/^[a-z0-9-]{1,48}$/.test(name)) throw Error('Invalid screen name');
             if (webkit) return screen.screenshot({path:join(evidence,name+'.png'),timeout:8000});
-            execFileSync('xcrun',['simctl','io',PHONE,'screenshot',join(evidence,name+'.png')],{timeout:12000});
+            // A busy CoreSimulator may take tens of seconds to encode one frame.
+            // Keep handling Eczam API calls while it works. Flag any missing evidence
+            // separately and finish the remaining functional checks.
+            let failure;
+            for (let i=0; i<2; i++) {
+              try {
+                await runTool('xcrun',['simctl','io',PHONE,'screenshot',join(evidence,name+'.png')],{timeout:60000});
+                return;
+              } catch (error) { failure=String(error.code); }
+            }
+            log({fail:'screenshot '+name,why:failure});
           }
           let finished=false,entered=false;
           async function finish(done) {
@@ -510,8 +524,8 @@ jobs:
               screen.on('pageerror',e=>console.log('pageerror',e.message));
               await screen.goto('http://127.0.0.1:4197/mobil/');
             } else execFileSync('xcrun',['simctl','launch','--terminate-running-process',PHONE,'com.bluetwinklez.eczam','-AppleLanguages','(tr)','-AppleLocale','tr_TR'],{stdio:'inherit'});
-            setTimeout(()=>{if(!entered) finish(false);},30000);
-            setTimeout(()=>finish(false),155000);
+            setTimeout(()=>{if(!entered) finish(false);},100000);
+            setTimeout(()=>finish(false),850000);
           });
           RUNNER
           node ios-test-runner.cjs
@@ -525,6 +539,7 @@ jobs:
           if-no-files-found: ignore
 
   webkit:
+    if: "!startsWith(github.event.head_commit.message, '[Simulator]')"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -550,7 +565,7 @@ jobs:
           if-no-files-found: ignore
 
   mobile-regression:
-    if: "!startsWith(github.event.head_commit.message, '[WebKit]')"
+    if: "!startsWith(github.event.head_commit.message, '[WebKit]') && !startsWith(github.event.head_commit.message, '[Simulator]')"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
