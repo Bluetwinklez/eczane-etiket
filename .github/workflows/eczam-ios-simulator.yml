@@ -36,7 +36,7 @@ jobs:
                         for runtime, group in devices.items() if '.iOS-' in runtime
                         for d in group if d['isAvailable'] and d['name'].startswith('iPhone')]
               if phones:
-                  runtime, model, udid = max(phones)
+                  runtime, model, udid = max(phones, key=lambda p: (p[0], p[1] in ('iPhone 17','iPhone 16 Pro','iPhone 15 Pro','iPhone 13 Pro'), 'SE' not in p[1], p[1]))
                   print(call('xcodebuild','-version'), model, runtime)
                   with open(os.environ['GITHUB_ENV'], 'a') as f:
                       print("DEVELOPER_DIR=" + os.environ['DEVELOPER_DIR'],file=f)
@@ -66,6 +66,12 @@ jobs:
           page.write_text(html.replace(marker, '<script src="smoke-fixture.js"></script>' + marker))
           PY
           cat > ios/App/App/public/smoke-fixture.js <<'JS'
+          if (localStorage.getItem('smoke-stage') === 'inside') {
+            localStorage.setItem('eczanem:sunucu', 'http://127.0.0.1:4197');
+            const request = window.fetch.bind(window);
+            window.fetch = (url, options) => new URL(url, location.href).origin === 'http://127.0.0.1:4197'
+              ? request(url, options) : Promise.reject(new Error('Isolated network'));
+          } else {
           window.fetch = (_, opts) => new Promise((resolve, reject) => {
             if (opts?.signal) opts.signal.addEventListener('abort', () => reject(new Error('isolated')), {once: true});
           });
@@ -74,12 +80,14 @@ jobs:
               localStorage.setItem('smoke-stage', 'manual');
               return;
             }
+            localStorage.setItem('smoke-stage', 'inside');
             const button = document.getElementById('elle');
             if (button.hidden || document.getElementById('arama').hidden) return;
             button.click();
             document.getElementById('adres').value = 'http://eczam.example.invalid';
             document.getElementById('baglan').click();
           });
+          }
           JS
       - name: Build for iOS Simulator only
         working-directory: mobil-uygulama
@@ -130,11 +138,346 @@ jobs:
             test "$passed" -eq 1
             echo "Verified on iOS Simulator: $stage" >> "$GITHUB_STEP_SUMMARY"
           done
-      - name: Save only simulator screenshots
+      - name: Exercise Eczam with the real local server and an in-memory database
+        working-directory: web
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --omit=dev
+          cat > "$RUNNER_TEMP/drive.js" <<'DRIVER'
+          (async () => {
+            'use strict';
+            const $ = s => document.querySelector(s);
+            const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+            const assert = (ok, label) => { if (!ok) throw Error(label); };
+            const visible = el => el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+            async function until(fn, label) {
+              for (let n = 0; n < 80; n++) { if (fn()) return; await wait(100); }
+              throw Error('timeout ' + label);
+            }
+            const see = s => until(() => visible($(s)),s);
+            function click(s) {
+              const el = $(s);
+              assert(visible(el) && !el.disabled, 'button ' + s);
+              el.click();
+            }
+            function type(s,v,event='input') {
+              const el = $(s);
+              el.value = v;
+              el.dispatchEvent(new Event(event,{bubbles:true}));
+            }
+            const report = async payload => {
+              const r = await fetch('/__check', {method:'POST',body:JSON.stringify(payload)});
+              if (!r.ok) throw Error('report');
+            };
+            const errors = [];
+            window.addEventListener('error',e => errors.push(e.message));
+            window.addEventListener('unhandledrejection',e => errors.push(String(e.reason)));
+            async function shot(name) {
+              await document.fonts.ready;
+              await wait(600);
+              const width = document.documentElement.clientWidth;
+              const extra = document.documentElement.scrollWidth - width;
+              const blocked = [...document.querySelectorAll('#alt-gezinme a')].filter(visible).filter(el => {
+                const r = el.getBoundingClientRect();
+                return !el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+              });
+              await report({shot:name,width,extra,blocked:$('.perde') ? 0 : blocked.length});
+            }
+            async function run(name,fn,fatal=false) {
+              try {
+                await fn();
+                await report({ok:name});
+              } catch (e) {
+                await report({fail:name,why:e.message,view:location.hash,alert:$('.hata-kutu')?.textContent?.slice(0,140)});
+                if (fatal) throw e;
+                $('.sayfa-kapat')?.click();
+              }
+            }
+            const tab = name => click('[data-sekme="'+name+'"]');
+            async function home() {
+              tab('ozet');
+              await see('.vitrin');
+            }
+            async function shortcut(key) {
+              await home();
+              const s='.islem-izgara a[href="#/'+key+'"]';
+              $(s).scrollIntoView({block:'center'});
+              click(s);
+              await until(() => location.hash === '#/'+key && $('main') && !$('.vitrin') && !$('main .yukleniyor'),'route '+key);
+              assert(!$('main .hata-kutu'),key+' error');
+            }
+            try {
+              await run('login',async () => {
+                assert(/EczamApp/.test(navigator.userAgent),'iOS app user agent');
+                await until(() => visible($('#sifre-ile')) || visible($('#giris-form')),'login');
+                if (!visible($('#giris-form'))) click('#sifre-ile');
+                await see('#kad');
+                type('#kad','admin');
+                type('#sif',__RANDOM_TEST_PASSWORD__);
+                click('#giris-form button[type=submit]');
+                await see('.vitrin');
+                assert($('.vitrin .tutar').textContent.length,'empty total');
+                await shot('01-ozet');
+              },true);
+              await run('periods and graph',async () => {
+                for(const period of ['hafta','ay','gun']){
+                  click('[data-donem="'+period+'"]');
+                  await see('[data-donem="'+period+'"].secili');
+                }
+                click('.vitrin a');
+                await see('#grafik .cubuk');
+                click('#grafik .cubuk');
+                await see('#grafik .cubuk:first-child.secili');
+                await shot('02-grafik');
+              });
+              await run('stock filters and search',async () => {
+                tab('urunler');
+                await see('#u-liste [data-id]');
+                for (const filter of ['kritik','skt','']){
+                  click('[data-filtre="'+filter+'"]');
+                  await see('[data-filtre="'+filter+'"].secili');
+                  await until(() => $('#u-durum')?.textContent.includes('ürün'),'results');
+                }
+                await shot('03-urunler');
+                type('#u-ara','deneme-olmayan-urun-76019');
+                await see('#u-liste .bos');
+                type('#u-ara','Parol 500');
+                await until(() => $('#u-liste [data-id]')?.textContent.includes('Parol 500mg'),'product search');
+                click('#u-liste [data-id]');
+                await see('#u-arti');
+                assert($('.urun-ust h2').textContent.includes('Parol 500mg'),'product name');
+                const price=$('#u-toplam').textContent;
+                click('#u-arti');
+                assert($('#u-adet').textContent==='2' && $('#u-toplam').textContent!==price,'quantity and price');
+                click('#u-eksi');
+                assert($('#u-toplam').textContent===price,'price reset');
+                await shot('04-urun-karti');
+                click('.sayfa-kapat');
+              });
+              await run('quick sale',async () => {
+                await shortcut('hizli-satis');
+                type('#ua-ara','Parol 500');
+                await see('#hs-ara button[data-id]');
+                assert($('#hs-ara button[data-id]').textContent.includes('Parol 500mg'),'cart selection');
+                click('#hs-ara button[data-id]');
+                await see('#hs-tamamla');
+                click('[data-arti]');
+                assert($('#hs-sepet .satir b').textContent==='2','cart increase');
+                click('[data-eksi]');
+                assert($('#hs-sepet .satir b').textContent==='1','cart decrease');
+                await shot('05-sepet');
+                $('#hs-tamamla').scrollIntoView({block:'center'});
+                click('#hs-tamamla');
+                await see('#hs-yeni');
+                assert($('.sayfa').textContent.includes('Satış tamamlandı'),'sale receipt');
+                await shot('06-fis');
+                click('#hs-yeni');
+                assert(!$('#hs-tamamla'),'new cart');
+              });
+              await run('tasks create and complete',async () => {
+                await shortcut('gorevler');
+                click('#g-yeni');
+                type('#g-baslik','Test raf kontrolü');
+                click('#g-form button[type=submit]');
+                const task = () => [...document.querySelectorAll('[data-tamam]')].find(b=>b.parentNode.textContent.includes('Test raf kontrolü'));
+                await until(() => task()?.dataset.durum==='bekliyor','pending task');
+                task().click();
+                await until(()=>task()?.dataset.durum==='tamamlandi','completed task');
+                await wait(1600);
+                await shot('07-gorevler');
+              });
+              await run('invoice draft',async () => {
+                await shortcut('fatura-tara');
+                await see('#ft-gonder');
+                assert($('#ft-gonder').disabled,'empty invoice');
+                const c=document.createElement('canvas');
+                c.width=320; c.height=450;
+                const ctx=c.getContext('2d');
+                ctx.fillStyle='#fff'; ctx.fillRect(0,0,320,450);
+                ctx.fillStyle='#111'; ctx.font='bold 24px sans-serif'; ctx.fillText('TEST FATURASI',20,60);
+                const dt=new DataTransfer();
+                dt.items.add(new File([await new Promise(r=>c.toBlob(r))],'test.png',{type:'image/png'}));
+                $('#ft-galeri').files=dt.files;
+                $('#ft-galeri').dispatchEvent(new Event('change',{bubbles:true}));
+                await see('#ft-sayfalar img');
+                await until(()=>!$('#ft-gonder').disabled && $('#ft-kalite').textContent.includes('düşük'),'quality warning');
+                await shot('08-fatura');
+                await shortcut('fatura-tara');
+                await see('#ft-sayfalar img');
+                click('[aria-label="Sayfa 1 sil"]');
+                await until(()=>!$('#ft-sayfalar img') && $('#ft-gonder').disabled,'clear draft');
+              });
+              for (const key of ['musteriler','kasa','iade','muhasebe','mal-kabul','hatirlatma','gun-sonu','siparisler','oneri']){
+                await run('menu '+key,async () => {
+                  await shortcut(key);
+                  await wait(300);
+                  assert($('main').innerText.trim().length>0 && !$('main .hata-kutu') && !$('main .yukleniyor'),'empty or error');
+                  await shot('09-'+key);
+                });
+              }
+              await run('inbox',async () => {
+                tab('bildirim');
+                await see('#sicaklik-ac');
+                await shot('10-bildirim');
+                click('#sicaklik-ac');
+                await see('#sic-form');
+                click('.sayfa-kapat');
+              });
+              await run('assistant UI',async () => {
+                tab('asistan');
+                await see('#ai-metin');
+                await shot('11-asistan');
+              });
+              await run('profile and dark theme',async () => {
+                await home();
+                click('header [href="#/profil"]');
+                await see('#p-tema');
+                assert(!!$('#p-sunucu'),'server switch');
+                type('#p-tema','dark','change');
+                await home();
+                assert(document.documentElement.dataset.theme==='dark','theme restored');
+                await shot('12-gece');
+                click('header [href="#/profil"]');
+                await see('#p-tema');
+                type('#p-tema','light','change');
+                assert(document.documentElement.dataset.theme==='light','theme reset');
+                await shot('13-profil');
+              });
+              await run('manual QR list and barcode lookup',async () => {
+                tab('tara');
+                await see('#elle');
+                const submit = text => { type('#elle',text); click('#elle-form button'); };
+                click('#qr-toplu');
+                for(const code of ['TEST-A','TEST-A','TEST-B']) submit(code);
+                click('#qr-liste');
+                await see('#qr-metin');
+                assert($('#qr-metin').value==='TEST-A\nTEST-B','deduplicate');
+                await shot('14-notlar');
+                click('#qr-temizle');
+                assert($('#qr-liste').hidden,'clear codes');
+                click('[data-mod="sorgu"]');
+                submit('8699504010012');
+                await see('.urun-ust h2');
+                assert($('.urun-ust h2').textContent.includes('Parol 500mg'),'barcode product');
+                click('.sayfa-kapat');
+              });
+              await run('logout',async () => {
+                await home();
+                click('header [href="#/profil"]');
+                await see('#p-cikis');
+                click('#p-cikis');
+                await see('#giris-form');
+                assert((await fetch('/api/auth/me')).status===401,'session not invalidated');
+              });
+            } finally {
+              await report({done:true,errors});
+            }
+          })();
+          DRIVER
+          cat > ios-test-runner.cjs <<'RUNNER'
+          const fs=require('node:fs');
+          const http=require('node:http');
+          const crypto=require('node:crypto');
+          const {execFileSync}=require('node:child_process');
+          const {join}=require('node:path');
+          const {PHONE,RUNNER_TEMP,GITHUB_WORKSPACE}=process.env;
+          const evidence=join(GITHUB_WORKSPACE,'evidence');
+          process.env.ECZANEM_DB_PATH=':memory:';
+          const page='public/mobil/index.html';
+          const html=fs.readFileSync(page,'utf8');
+          fs.writeFileSync(page,html.replace('</body>','<script src="/__drive.js"></script></body>'));
+          const app=require('./server/app');
+          const {db,hashPassword}=require('./server/db');
+          const password=crypto.randomBytes(24).toString('hex');
+          const {hash,salt}=hashPassword(password);
+          db.prepare("UPDATE kullanicilar SET sifre_hash=?,sifre_salt=?,sifre_degistirilmeli=0 WHERE kullanici_adi='admin'").run(hash,salt);
+          const driver=fs.readFileSync(join(RUNNER_TEMP,'drive.js'),'utf8').replace('__RANDOM_TEST_PASSWORD__',JSON.stringify(password));
+          const read=()=>db.prepare("SELECT (SELECT COUNT(*) FROM satislar) AS sales, (SELECT SUM(stok) FROM ilac_stok JOIN ilaclar ON ilaclar.id=ilac_stok.ilac_id WHERE barkod='8699504010012') AS stock").get();
+          const before=read();
+          const events=[];
+          function log(data) {
+            events.push(data);
+            console.log(JSON.stringify(data));
+            fs.writeFileSync(join(evidence,'report.json'),JSON.stringify(events,null,2));
+          }
+          function shot(name) {
+            if(!/^[a-z0-9-]{1,48}$/.test(name)) throw Error('Invalid screen name');
+            execFileSync('xcrun',['simctl','io',PHONE,'screenshot',join(evidence,name+'.png')],{timeout:12000});
+          }
+          let finished=false,entered=false;
+          function finish(done) {
+            if(finished) return;
+            finished=true;
+            if(!done) log({fail:'timeout'});
+            const after=read();
+            const sales=after.sales-before.sales, stock=after.stock-before.stock;
+            log({before,after,sales,stock});
+            if(sales!==1||stock!==-1) log({fail:'database delta'});
+            const passed=events.filter(x=>x.ok).length;
+            const failed=events.filter(x=>x.fail||x.errors?.length||x.extra>1||x.blocked>0);
+            if(failed.length || !done) shot('diagnostic');
+            const summary=['### Eczam iOS in-app tests',passed+' scenarios passed, '+failed.length+' checks flagged. Sales delta '+sales+', stock delta '+stock+'.',...events.filter(x=>x.ok||x.fail).map(x=>(x.ok?'* PASS ':'* FAIL ')+(x.ok||x.fail))];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary.join('\n')+'\n');
+            setTimeout(()=>process.exit(done && !failed.length && passed===20 ? 0:1),300);
+          }
+          const server=http.createServer((req,res)=>{
+            const path=req.url.split('?')[0];
+            if(path==='/__drive.js'){
+              entered=true;
+              res.writeHead(200,{'Content-Type':'application/javascript','Cache-Control':'no-store'});
+              return res.end(driver);
+            }
+            if(path==='/__check' && req.method==='POST'){
+              let body='';
+              req.on('data',b=>{body+=b;if(body.length>4000)req.destroy();});
+              req.on('end',()=>{
+                const data=JSON.parse(body);
+                log(data);
+                if(data.shot) shot(data.shot);
+                res.writeHead(204);res.end();
+                if(data.done) finish(true);
+              });
+              return;
+            }
+            res.on('finish',()=>{
+              if(path==='/api/health'|| path==='/mobil/'||path==='/api/auth/login'||res.statusCode>=400)
+                console.log(req.method,path,res.statusCode);
+            });
+            app(req,res);
+          });
+          server.listen(4197,'127.0.0.1',()=>{
+            console.log('Isolated test server ready',before);
+            execFileSync('xcrun',['simctl','launch','--terminate-running-process',PHONE,'com.bluetwinklez.eczam','-AppleLanguages','(tr)','-AppleLocale','tr_TR'],{stdio:'inherit'});
+            setTimeout(()=>{if(!entered) finish(false);},30000);
+            setTimeout(()=>finish(false),155000);
+          });
+          RUNNER
+          node ios-test-runner.cjs
+      - name: Save synthetic simulator evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: eczam-iphone-simulator
-          path: evidence/*.png
+          path: evidence/
           retention-days: 5
           if-no-files-found: ignore
+
+  mobile-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.x
+      - run: npm ci
+      - name: Test the mobile interface in Chromium with an iPhone viewport
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test --project="iPhone 13" --trace off --reporter=list
