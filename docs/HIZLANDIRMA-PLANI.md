@@ -854,12 +854,28 @@ Paket 16 ölçümü: Windows Server 2022, Python 3.15.2, reportlab 5.1.3, gizli 
 
 
 ### PAKET 18: Müşteri ve ÜTS dosya akışı
+- Durum: Uygulandı. Müşteri ve ÜTS CSV'si `agirIs.js` hafif salt okunur işçisinde üretilir (en çok 2 eşzamanlı iş, sıra iptali, istemci bağlantıyı kapatınca işçi sonlandırılır). İşçinin açtığı dosya yolu sunucunun kendi bağlantısından alınır; istekten yalnızca `bas`, `bit` ve `durum` geçer. Müşteri bakiyesi müşteri başına sorgu yerine tek gruplu sorguyla bulunur, satırlar akarak CSV'ye yazılır ve TC dosyaya girmez. ÜTS listesi en çok 2000 satırdır. Plan, medikal kalem sayısı `aday² < 1000 × toplam kalem` ise ürün tipinden (`idx_satis_kalemleri_ilac`), bildirildi/gerekmez listesinde işaretli kayıtlardan, aksi halde `(sube_id, tarih)` dizininden yeni → eski başlar. Tarih aralığı geniş UTC sınırıyla dizinde daraltılır, kesin yerel gün ardından denetlenir. Ürün tipinden başlayan plan tarih aralığında satışı birincil anahtarla okur. ÜTS hücrelerinde baştaki boşluk veya tırnaktan sonra gelen `= + - @`, sekme ve satır başı da metne çevrilir. Bekleyen sayısı da ürün tipinden sayılır. `export.js` pdfkit'i yalnızca PDF üretirken yükler.
 - Bağımlı: 01, 04
 - Dosyalar: web/server/routes/musteriler.js, web/server/routes/uts.js, web/server/agirIs.js, web/server/export.js, web/tests/hiz-butcesi.test.js
 - Yapılacak: 1. Müşteri ve ÜTS CSV okumalarını bounded işçi/çıktı üretimine taşı. 2. ÜTS sorgusunda şube, ürün tipi ve tarih kısıtının planını denetle. 3. İptal, büyük dosya ve doğru karakter kaçışını doğrula.
 - Ölçüt: Müşteri CSV 1.378 / 3.124,8 ms ve ÜTS CSV 2.164 / 3.089 ms → her dosya ≤4 sn, eşzamanlı auth ≤100 ms ve olay döngüsü ≤200 ms. 20 HTTP tekrar.
 - Kabul testleri: web/tests/hiz-butcesi.test.js CSV satır sayısı, rol ve başlıklar; web/e2e/uts-defteri.spec.js filtre, durum ve çıktı davranışı.
 - Riskler: Müşteri kişisel verisinin erişim kuralı ve CSV formül kaçışı; işçi dosya yolunu ve iptali doğrulamalı.
+
+Paket 01 disk fikstürü (20.016 ürün, 8.002 müşteri, 180.000 kalem) ayrı sunucu sürecinde, 15 ms aralıklı `auth/me` yoklamasıyla 20'şer HTTP tekrarı ölçüldü. Olay döngüsü her tekrardan önce sıfırlanan `/api/sistem/yavas-istekler` gecikme özetinden (20 ms çözünürlük) okundu. "Medikal" satırlarında ürünlerin onda biri medikal, müşterilerin yarısında cari hareket vardır. Değerler ortanca / p95, ms. İki ölçüm aynı paylaşımlı makinede farklı arka plan yükü altında alındı; HTTP farkının bir bölümü yükten gelebilir.
+
+| Uç | HTTP önce | HTTP sonra | auth önce | auth sonra | Olay döngüsü önce | Olay döngüsü sonra |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Müşteri CSV (807,5 KiB) | 760,7 / 1.026,0 | 232,4 / 273,5 | 708,1 / 1.009,0 | 4,4 / 10,3 | 20,2 / 945,3 | 31,7 / 34,9 |
+| ÜTS CSV, standart fikstür (boş liste) | 315,3 / 364,1 | 24,3 / 29,7 | 317,9 / 365,6 | 3,5 / 5,0 | ölçülemedi* | 0,0 / 27,2 |
+| ÜTS CSV, standart, 2 yıllık aralık | 431,2 / 503,2 | 25,7 / 32,9 | 437,0 / 512,0 | 3,9 / 5,1 | 0,0 / 413,9 | 0,0 / 26,2 |
+| Müşteri CSV, medikal (817,3 KiB) | 872,1 / 978,6 | 291,7 / 344,6 | 818,8 / 913,9 | 6,0 / 7,6 | 28,8 / 907,5 | 31,7 / 33,7 |
+| ÜTS CSV, medikal (2000 satır, 126,6 KiB) | 91,7 / 115,8 | 186,2 / 270,5 | 84,3 / 111,0 | 9,4 / 17,9 | 0,0 / 93,0 | 32,8 / 39,9 |
+| ÜTS CSV, medikal, 2 yıllık aralık | 101,0 / 120,1 | 115,3 / 150,0 | 92,0 / 115,7 | 4,4 / 7,4 | 0,0 / 98,6 | 31,7 / 32,2 |
+
+\* Kısa isteklerde gecikme histogramına örnek düşmediği için 0 görünür; önceki ÜTS satırlarında kasa engeli auth sütunundadır.
+
+Her dosya ≤4 sn, eşzamanlı auth ≤100 ms ve olay döngüsü ≤200 ms hedefleri sağlandı. Yoğun medikal ÜTS dosyasında HTTP süresi işçi bağlantısı ve sayım sorgusu yüzünden 90–150 ms uzadı; kasa yoklaması bu sırada 84 / 111 ms'den 9 / 18 ms'ye indi. Sorgu düzeyinde (20 tekrar, aynı süreç) medikal satışı az fikstürde ÜTS listesi tarihsiz 347,8 / 615,3 → 17,3 / 21,1 ms, bildirildi listesi 382,1 / 601,0 → 0,3 / 1,3 ms oldu. Medikal oranı %10 ve %50 iken tarih planı korunur ve süre 20–110 ms aralığında kalır. Sonuçlar eski sorguyla satır satır aynıdır. `web/tests/hiz-butcesi.test.js` 20 tekrarlı bütçe, tam satır kıyası, plan, rol, başlık, kaçış ve iptal; `web/e2e/uts-defteri.spec.js` filtre, durum ve dosya çıktısını denetler. Fiziksel 4 GB/HDD cihazda ölçülmedi.
 
 
 ### PAKET 19: Gezinmede ayrılmış DOM düğümleri

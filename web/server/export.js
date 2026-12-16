@@ -1,5 +1,8 @@
 const path = require('path');
-const PDFDocument = require('pdfkit');
+
+// pdfkit yalnızca PDF üretilirken yüklenir. CSV işçisi bu modülü hafif açar.
+let PDFDocument;
+const pdfSinifi = () => (PDFDocument ??= require('pdfkit'));
 
 const VARSAYILAN_CSV_PARCA_SATIRI = 500;
 
@@ -56,7 +59,8 @@ const FONT_NORMAL = path.join(__dirname, 'fonts', 'DejaVuSans.ttf');
 const FONT_KALIN = path.join(__dirname, 'fonts', 'DejaVuSans-Bold.ttf');
 
 function tabloPdf(title, rows, columns) {
-  const doc = new PDFDocument({ margin: 40, size: 'A4' });
+  const Pdf = pdfSinifi();
+  const doc = new Pdf({ margin: 40, size: 'A4' });
   doc.registerFont('govde', FONT_NORMAL);
   doc.registerFont('kalin', FONT_KALIN);
 
