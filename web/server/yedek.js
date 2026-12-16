@@ -11,6 +11,9 @@ const { partileriEsitle } = require('./partiler');
 const TABLO_SIRASI = [
   'subeler',
   'aylik_rapor_gonderimleri',
+  // Fatura tablolarından önce: geri yüklemede belge eklerken tetikleyicilerin yazdığı kuyruk satırları çakışmaz.
+  'alis_rapor_surumleri',
+  'alis_rapor_kuyrugu',
   'kullanicilar',
   'bildirim_cihazlari',
   'mobil_cihazlar',

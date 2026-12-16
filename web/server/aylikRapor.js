@@ -53,7 +53,17 @@ function raporVerisi(sube, ay) {
     .get(sube, bas, bit);
   const toplamTasarruf = depo.urunler.filter((u) => u.depo_sayisi > 1).reduce((t, u) => t + u.olasi_tasarruf, 0);
   return { ay, sube_adi: subeAdi, ozet, cok_satan: cokSatan, zararli, olasi_tasarruf: Math.round(toplamTasarruf * 100) / 100,
-    skt, personel: personelPerformansi(sube, bas, bit) };
+    skt, personel: personelPerformansi(sube, bas, bit), alis_arsivi: alisArsivOzeti(sube, ay) };
+}
+
+// Fatura paketi 14: kapanmış ayın arşivlenmiş alış raporu sürümü (kapanış anındaki tutarlar).
+function alisArsivOzeti(sube, ay) {
+  const son = require('./alisRaporu').sonSurum(sube, ay);
+  if (!son) return null;
+  const { meta, veri } = son;
+  return { surum: meta.surum, durum: meta.durum, neden: meta.neden, olusturma: meta.olusturma,
+    toplamlar: veri.a_genel.map((g) => ({ para_birimi: g.para_birimi, toplam: g.toplam })),
+    haric_belge: veri.haric_belgeler.length };
 }
 
 function pdfRapor(rapor) {
@@ -73,6 +83,16 @@ function pdfRapor(rapor) {
     ekle('Finans', `KDV dahil kesinleşmiş net alış (${grup.para_birimi})`, tutar);
   }
   if (alis.kontrol_bekliyor) ekle('Finans', 'Dönem alış hesabı', 'Kontrol bekliyor');
+  const arsiv = rapor.alis_arsivi;
+  if (!arsiv) ekle('Alış arşivi', 'Ay sonu alış raporu', 'Henüz arşivlenmedi');
+  else {
+    ekle('Alış arşivi', 'Ay sonu alış raporu sürümü', `${arsiv.surum} · ${arsiv.durum === 'kesin' ? 'Kesin' : 'Kontrol bekliyor'} · ${arsiv.olusturma} (UTC)`);
+    for (const g of arsiv.toplamlar) {
+      ekle('Alış arşivi', `Arşivdeki KDV dahil net alış (${g.para_birimi})`, g.toplam === null ? 'Tutar eksik'
+        : g.toplam.toLocaleString('tr-TR', { style: 'currency', currency: g.para_birimi, currencyDisplay: 'code' }));
+    }
+    if (arsiv.haric_belge) ekle('Alış arşivi', 'Toplama girmeyen belge', arsiv.haric_belge);
+  }
   const cari = rapor.ozet.cari_donem;
   const paraYaz = (tutar, kod) => tutar.toLocaleString('tr-TR', {
     style: 'currency', currency: kod, currencyDisplay: 'code'
