@@ -10,7 +10,117 @@ const express = require('express');
 const KOK = path.join(__dirname, '..', 'public');
 const MANIFEST_YOLU = path.join(__dirname, 'statik-manifest.json');
 const UYGULAMA_SURUMU = require('../package.json').version;
-const SURUMLU_SAYFALAR = ['index.html', 'login.html'];
+const SURUMLU_SAYFALAR = ['index.html', 'login.html', 'mobil/index.html'];
+
+// İlk ekranda yalnız Manrope (latin + latin-ext, ~39 KiB) yüklenir; Türkçe glifler korunur.
+const KABUK_FONT_CSS = ":root { --font-baslik: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif; }\n";
+
+// Kritik olmayan modülleri (kamera/ZXing, yerel OCR, belge/etiket/e-Arşiv pencereleri)
+// ilk kullanımda sürümlü olarak yükler; çevrimdışında önbellek yoksa anlaşılır hata verir.
+const TEMBEL_YUKLE_JS = `(function () {
+  const surumSorgu = document.currentScript ? new URL(document.currentScript.src).search : '';
+  const yuklenenler = new Map();
+  function betikYukle(adres, cevrimdisiMesaj) {
+    if (yuklenenler.has(adres)) return yuklenenler.get(adres);
+    const istek = new Promise((tamam, hata) => {
+      const s = document.createElement('script');
+      s.src = adres.includes('?') ? adres : adres + surumSorgu;
+      s.async = false;
+      s.onload = () => tamam();
+      s.onerror = () => {
+        yuklenenler.delete(adres);
+        s.remove();
+        const cevrimdisi = typeof navigator !== 'undefined' && navigator.onLine === false;
+        hata(new Error(cevrimdisi && cevrimdisiMesaj ? cevrimdisiMesaj : 'Modül yüklenemedi.'));
+      };
+      document.head.appendChild(s);
+    });
+    yuklenenler.set(adres, istek);
+    return istek;
+  }
+
+  if (!window.FaturaOCR) {
+    window.FaturaOCR = {
+      _tembel: true,
+      async oku(sayfalar, ilerleme) {
+        await betikYukle('/js/fatura-ocr.js', 'Çevrimdışı durumda yerel OCR modülü henüz indirilmedi. Bağlantı varken bir kez açın.');
+        if (!window.FaturaOCR || window.FaturaOCR._tembel) throw new Error('Yerel OCR modülü yüklenemedi.');
+        return window.FaturaOCR.oku(sayfalar, ilerleme);
+      }
+    };
+  }
+
+  if (location.pathname.startsWith('/mobil/')) {
+    if (!window.ZXing) {
+      const zxingYukle = () => betikYukle('/mobil/vendor/zxing.min.js', 'Çevrimdışı durumda barkod tarayıcı kütüphanesi henüz indirilmedi. Bağlantı varken bir kez açın.');
+      const ipucuCoz = (ipucu, Z) => {
+        if (!(ipucu instanceof Map)) return ipucu;
+        const yeni = new Map();
+        for (const [k, v] of ipucu.entries()) {
+          const gk = typeof k === 'string' && Z.DecodeHintType[k] !== undefined ? Z.DecodeHintType[k] : k;
+          const gv = Array.isArray(v) ? v.map((x) => (typeof x === 'string' && Z.BarcodeFormat[x] !== undefined ? Z.BarcodeFormat[x] : x)) : v;
+          yeni.set(gk, gv);
+        }
+        return yeni;
+      };
+      class BrowserMultiFormatReader {
+        constructor(ipucu, aralik) {
+          this._ipucu = ipucu;
+          this._aralik = aralik;
+          this._gercek = null;
+          this._durdu = false;
+        }
+        async _hazirla() {
+          await zxingYukle();
+          const Z = window.ZXing;
+          if (!Z || Z._tembel) throw new Error('Barkod tarayıcı kütüphanesi yüklenemedi.');
+          if (this._durdu) return null;
+          if (!this._gercek) this._gercek = new Z.BrowserMultiFormatReader(ipucuCoz(this._ipucu, Z), this._aralik);
+          return this._gercek;
+        }
+        async decodeFromConstraints(kisitlar, video, geriCagir) {
+          const r = await this._hazirla();
+          if (!r || this._durdu) return null;
+          return r.decodeFromConstraints(kisitlar, video, geriCagir);
+        }
+        async decodeFromImageUrl(url) {
+          const r = await this._hazirla();
+          if (!r || this._durdu) return null;
+          return r.decodeFromImageUrl(url);
+        }
+        reset() {
+          this._durdu = true;
+          if (this._gercek) this._gercek.reset();
+        }
+      }
+      window.ZXing = {
+        _tembel: true,
+        DecodeHintType: { POSSIBLE_FORMATS: 'POSSIBLE_FORMATS', TRY_HARDER: 'TRY_HARDER' },
+        BarcodeFormat: { EAN_13: 'EAN_13', EAN_8: 'EAN_8', CODE_128: 'CODE_128', QR_CODE: 'QR_CODE', DATA_MATRIX: 'DATA_MATRIX' },
+        BrowserMultiFormatReader
+      };
+    }
+    return;
+  }
+
+  if (!window.EczamBelgeler) {
+    window.EczamBelgeler = {
+      async ac(tur, kayitId) {
+        await betikYukle('js/belgeler.js');
+        return window.EczamBelgeler.ac(tur, kayitId);
+      }
+    };
+  }
+  if (!window.AsistanPenceresi) {
+    window.AsistanPenceresi = {
+      baslat(izinliSayfalar) {
+        return betikYukle('js/asistanPenceresi.js')
+          .then(() => window.AsistanPenceresi && window.AsistanPenceresi.baslat(izinliSayfalar))
+          .catch(() => {});
+      }
+    };
+  }
+})();\n`;
 
 // OCR paketlerinden yalnizca tarayicinin gerektirdigi dosyalar sunulur.
 const ocrKutuphane = path.dirname(require.resolve('tesseract.js/package.json'));
@@ -41,13 +151,27 @@ function dosyalar(klasor) {
 }
 
 function varlikYollari(kok) {
-  return ['js', 'css'].flatMap(klasor => dosyalar(path.join(kok, klasor)))
-    .map(yol => path.relative(kok, yol).split(path.sep).join('/')).sort();
+  const yollar = [];
+  for (const klasor of ['js', 'css']) {
+    const tam = path.join(kok, klasor);
+    if (fs.existsSync(tam)) yollar.push(...dosyalar(tam));
+  }
+  const mobilKok = path.join(kok, 'mobil');
+  if (fs.existsSync(mobilKok)) {
+    for (const d of fs.readdirSync(mobilKok, { withFileTypes: true })) {
+      if (!d.isFile()) continue;
+      const uz = path.extname(d.name).toLowerCase();
+      if (uz === '.js' || uz === '.css') yollar.push(path.join(mobilKok, d.name));
+    }
+  }
+  return yollar.map((yol) => path.relative(kok, yol).split(path.sep).join('/')).sort();
 }
 
 // Göreli yollar sayesinde paket ve kurulu kopya aynı içerik sürümünü kullanır.
 function surumHesapla(kok = KOK, yollar = varlikYollari(kok)) {
   const h = crypto.createHash('sha1');
+  h.update('kabuk-font.css\0').update(KABUK_FONT_CSS).update('\0');
+  h.update('tembel-yukle.js\0').update(TEMBEL_YUKLE_JS).update('\0');
   for (const yol of yollar) h.update(yol).update('\0').update(fs.readFileSync(path.join(kok, yol))).update('\0');
   return h.digest('hex').slice(0, 10);
 }
@@ -106,7 +230,17 @@ function manifestSurumunuOku(kok, manifestYolu) {
 
 function sayfaHazirla(dosya, surum, kok = KOK) {
   const html = fs.readFileSync(path.join(kok, dosya), 'utf8');
-  return html.replace(/((?:src|href)=")((?:js|css)\/[^"?#]+\.(?:js|css))"/g, `$1$2?v=${surum}"`);
+  return html.replace(/((?:src|href)=")((?:\/?(?:js|css)\/|[a-zA-Z0-9._-]+\/)*[^"?#:<>]+\.(?:js|css))"/g, (tam, on, yol) => {
+    if (/^(?:https?:)?\/\//i.test(yol)) return tam;
+    return `${on}${yol}?v=${surum}"`;
+  });
+}
+
+function swHazirla(surum, kok = KOK) {
+  const yol = path.join(kok, 'mobil', 'sw.js');
+  if (!fs.existsSync(yol)) return null;
+  const kaynak = fs.readFileSync(yol, 'utf8');
+  return kaynak.replace(/const SURUM = 'eczanem-mobil-[^']+';/, `const SURUM = 'eczanem-mobil-${surum}';`);
 }
 
 function kutuphaneDosyasiniGonder(res, dosya, next) {
@@ -117,7 +251,12 @@ function kutuphaneDosyasiniGonder(res, dosya, next) {
 
 function statikSunucu({ kok = KOK, manifestYolu = MANIFEST_YOLU } = {}) {
   const surum = manifestSurumunuOku(kok, manifestYolu) ?? surumHesapla(kok);
-  const sayfalar = new Map(SURUMLU_SAYFALAR.map((d) => [d, sayfaHazirla(d, surum, kok)]));
+  const sayfalar = new Map(
+    SURUMLU_SAYFALAR
+      .filter((d) => fs.existsSync(path.join(kok, d)))
+      .map((d) => [d, sayfaHazirla(d, surum, kok)])
+  );
+  const swMetni = swHazirla(surum, kok);
   const router = express.Router();
 
   router.get(['/', '/index.html', '/login.html'], (req, res, next) => {
@@ -126,6 +265,31 @@ function statikSunucu({ kok = KOK, manifestYolu = MANIFEST_YOLU } = {}) {
     if (!html) return next();
     res.set('Cache-Control', 'no-cache');
     res.type('html').send(html);
+  });
+
+  if (sayfalar.has('mobil/index.html')) {
+    router.get(['/mobil', '/mobil/', '/mobil/index.html'], (req, res) => {
+      if (req.path === '/mobil') return res.redirect(301, '/mobil/');
+      res.set('Cache-Control', 'no-cache');
+      res.type('html').send(sayfalar.get('mobil/index.html'));
+    });
+  }
+
+  if (swMetni) {
+    router.get('/mobil/sw.js', (req, res) => {
+      res.set('Cache-Control', 'no-cache');
+      res.type('application/javascript; charset=utf-8').send(swMetni);
+    });
+  }
+
+  router.get('/css/kabuk-font.css', (req, res) => {
+    res.set('Cache-Control', /[?&]v=/.test(req.originalUrl) ? 'public, max-age=31536000, immutable' : 'no-cache');
+    res.type('text/css; charset=utf-8').send(KABUK_FONT_CSS);
+  });
+
+  router.get('/js/tembel-yukle.js', (req, res) => {
+    res.set('Cache-Control', /[?&]v=/.test(req.originalUrl) ? 'public, max-age=31536000, immutable' : 'no-cache');
+    res.type('application/javascript; charset=utf-8').send(TEMBEL_YUKLE_JS);
   });
 
   for (const [adres, dosya] of Object.entries(OCR_DOSYALARI)) {
@@ -160,4 +324,4 @@ function statikSunucu({ kok = KOK, manifestYolu = MANIFEST_YOLU } = {}) {
 
 if (require.main === module) statikManifestiYaz(undefined, undefined, { kurulumIcin: true });
 
-module.exports = { statikSunucu, surumHesapla, sayfaHazirla, statikManifestiYaz };
+module.exports = { statikSunucu, surumHesapla, sayfaHazirla, swHazirla, statikManifestiYaz };

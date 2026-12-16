@@ -1,11 +1,13 @@
 // Eczam Mobil servis calisani: uygulama kabugu onbelleklenir (cevrimdisi acilir),
-// bazi GET API cagrilari agdan once denenir, ag yoksa onbellekten doner.
-const SURUM = 'eczanem-mobil-v80';
+// kamera/OCR gibi agir kutuphaneler ilk kullanimda tembel yuklenip onbelleklenir.
+const SURUM = 'eczanem-mobil-v81';
 const KABUK = [
-  '/mobil/', '/mobil/index.html', '/mobil/mobil.css', '/mobil/mobil.js', '/mobil/mobil-islemler.js', '/mobil/mobil-katalog.js', '/mobil/mobil-dil.js', '/mobil/vendor/zxing.min.js',
-  '/mobil/manifest.webmanifest', '/mobil/ikonlar/ikon-192.png', '/mobil/ikonlar/ikon-512.png', '/mobil/fatura-gorsel-kalitesi.js', '/mobil/fatura-gonderim.js',
-  '/mobil/fatura-kalem-kart.js', '/img/logo-isaret.svg', '/favicon.svg', '/js/fatura-ocr.js',
-  '/fonts/bricolage-grotesque-latin.woff2', '/fonts/bricolage-grotesque-latin-ext.woff2',
+  '/mobil/', '/mobil/index.html', '/mobil/mobil.css', '/css/kabuk-font.css',
+  '/js/tembel-yukle.js', '/mobil/mobil.js', '/mobil/mobil-islemler.js',
+  '/mobil/mobil-katalog.js', '/mobil/mobil-dil.js', '/mobil/manifest.webmanifest',
+  '/mobil/ikonlar/ikon-192.png', '/mobil/fatura-gorsel-kalitesi.js',
+  '/mobil/fatura-gonderim.js', '/mobil/fatura-kalem-kart.js',
+  '/img/logo-isaret.svg', '/favicon.svg',
   '/fonts/manrope-latin.woff2', '/fonts/manrope-latin-ext.woff2', '/gizlilik.html'
 ];
 
@@ -26,11 +28,17 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
   // API: her zaman agdan (oturum/guncel veri); onbellekleme uygulama kodunda (localStorage)
   if (url.pathname.startsWith('/api/')) return;
-  // Uygulama kabugu: once agdan dene (yeni surum gelsin), olmazsa onbellek
+  // Uygulama kabugu ve tembel yuklenen kamera/OCR betikleri: once agdan dene, olmazsa onbellek
+  const onbelleklenebilir = url.pathname.startsWith('/mobil/')
+    || url.pathname.startsWith('/fonts/')
+    || url.pathname.startsWith('/img/')
+    || url.pathname === '/css/kabuk-font.css'
+    || url.pathname === '/js/tembel-yukle.js'
+    || url.pathname === '/js/fatura-ocr.js';
   e.respondWith(
     fetch(istek)
       .then((cevap) => {
-        if (cevap.ok && (url.pathname.startsWith('/mobil/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/img/'))) {
+        if (cevap.ok && onbelleklenebilir) {
           const kopya = cevap.clone();
           caches.open(SURUM).then((c) => c.put(istek, kopya));
         }
