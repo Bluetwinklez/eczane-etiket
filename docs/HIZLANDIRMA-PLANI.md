@@ -704,12 +704,25 @@ Her paket bir PR'dır. Bağımlılık alanı deney altyapısının veya önceki 
 - Riskler: İade işaretleri, aynı tarihli son maliyet ve kuruş farkı.
 
 ### PAKET 06: Açılış manifesti ve stok eşitleme
+- Paket uygulandı. Paket üretiminde kopyalanan JS/CSS dosyalarının damgaları kurulumun iki saniyelik çözünürlüğüne hizalanır ve içerik özeti hesaplanır. Sunucu dosya listesini, boyutları ve damgaları tam eşleşme ile doğrular. Eksik, bozuk veya uyuşmayan manifestte canlı özeti hesaplar. Boyutu ve damgası birebir korunan içerik değişiklikleri için bu denetimin kapsamı dosya üst verileriyle sınırlıdır. [Inno Setup zaman damgası ayarı](https://jrsoftware.org/inno-setup/documentation/topic_setup_timestamprounding.htm)
+- Uyumluluk eşitlemesi yalnız fark bulunan ürün/şubelerde yazar. Eksik miktara açılış partisi ekler, fazlayı FEFO ile düşer ve hata halinde tüm eşitlemeyi geri alır. Asistan rotası ilk oturumlu istekte yüklenir. Fatura rotası açılışta yüklenir. İlk dışa aktarım sırasında modül yüklemesinin kasa yoklamasıyla çakışması 500 ms sınırını aşmıştı.
 - Bağımlı: 01
 - Dosyalar: `web/server/statik.js`, `web/server/app.js`, `web/server/partiler.js`, `kurulum/sihirbaz/paket-hazirla.ps1`, `web/tests/hiz-acilis.test.js`
 - Yapılacak: 1. Statik özeti paket üretiminde hesapla. 2. Etkilenen parti satırını kaydet. 3. Uyumluluk eşitlemesini fark bulunan ürün/şubede test et.
 - Ölçüt: Büyük DB 31.700,6 / 64.867,9 ms, statik 450,7 / 2.542 ms, parti 59,3 / 116,8 ms → büyük DB ≤2,5 sn, statik ≤75 ms ve parti ≤100 ms. Aynı fiziksel makinede 20 süreç.
 - Kabul testleri: web/tests/hiz-acilis.test.js 20 boş/büyük açılış, eski veride FEFO ve sürüm başlıkları.
 - Riskler: Yarım güncelleme ve eski stok farkı; sağlık öncesi tutarlılık.
+
+Paket 01 disk fikstürüyle aynı Windows/QEMU makinesinde değişiklik öncesi ve sonrası 20'şer boş ve büyük süreç çalıştırıldı. Süreler ortanca / p95 olarak milisaniye cinsindendir.
+
+| İş | Önce | Sonra | Hedef p95 |
+| --- | ---: | ---: | ---: |
+| Boş DB, yeni süreç → sağlık 200 | 2.752,6 / 4.308,6 | 2.665,8 / 3.101,5 | 1.500 |
+| Büyük DB, yeni süreç → sağlık 200 | 3.834,2 / 4.187,9 | 2.853,2 / 4.014,0 | 2.500 |
+| Büyük DB, statik özet ve HTML | 79,4 / 119,1 | 15,0 / 21,3 | 75 |
+| Büyük DB, parti eşitleme | 1.019,8 / 1.101,9 | 49,8 / 65,4 | 100 |
+
+Statik hazırlık ve parti eşitleme hedefleri VM'de sağlandı. Uçtan uca açılış p95'i büyük DB'de 2,5 saniye, boş DB'de 1,5 saniye hedeflerini aştı. Fiziksel Windows cihazında kurulum sonrası ölçüm ve mutlak sürüm kapısı doğrulaması bekliyor.
 
 ### PAKET 07: KPI ve destek kartları
 - Durum: Uygulandı (mutlak p95 <1,5 sn hedefi tek başına bu paketle aşılamadı). `gosterge.js` ve `anasayfa.js` (klasik görünüm) ilk KPI'yı yalnızca `/api/satislar/panel-ozet` ve `/api/ilaclar/ozet` yanıtlarıyla çizer; hedef, son satışlar, görevler, reçete, emanet, fatura, stok özeti, nöbet, sistem durumu ve SGK kartları bağımsız dolar. Rota değişimi veya yeniden çizimde eski yanıtlar yoksayılır, eşzamanlı `sistemDurumu` çağrıları tekilleştirilir, `kurulumKarti` ilk çizim sonrasına ertelenir. Fatura kartı filtre ve rol yetkisi (yalnızca yönetici/eczacı) korunur. Büyük dosya fikstüründe 20 temiz bağlam, 4× CPU ve 1366×768 cam görünümde giriş→KPI (ortanca / p95): gecikmesiz 2.964,1 / 3.250,2 ms → 2.045,9 / 2.913,2 ms; 1.500 ms kontrollü destek kartı gecikmesiyle 4.482,0 / 4.779,3 ms → 2.238,0 / 2.517,4 ms. Kalan süre ağırlıklı olarak `index.html` betik yükü (Paket 09) ve kabuk başlangıç isteklerinden gelir.
