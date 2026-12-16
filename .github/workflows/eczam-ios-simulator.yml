@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   launch:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -45,6 +45,8 @@ jobs:
           else:
               raise SystemExit("No available iPhone simulator")
           PY
+      - name: Start simulator while Xcode builds
+        run: xcrun simctl boot "$PHONE" || xcrun simctl bootstatus "$PHONE" -b
       - name: Test shell and sync Capacitor
         working-directory: mobil-uygulama
         run: |
@@ -141,9 +143,14 @@ jobs:
       - name: Exercise Eczam with the real local server and an in-memory database
         working-directory: web
         shell: bash
-        run: |
+        run: &check-screens |
           set -euo pipefail
-          npm ci --omit=dev
+          if [ "${USE_WEBKIT:-no}" = yes ]; then
+            npm ci
+            npx playwright install --with-deps webkit
+          else
+            npm ci --omit=dev
+          fi
           cat > "$RUNNER_TEMP/drive.js" <<'DRIVER'
           (async () => {
             'use strict';
@@ -171,6 +178,7 @@ jobs:
               if (!r.ok) throw Error('report');
             };
             const errors = [];
+            const webkit = __WEBKIT__;
             window.addEventListener('error',e => errors.push(e.message));
             window.addEventListener('unhandledrejection',e => errors.push(String(e.reason)));
             async function shot(name) {
@@ -182,7 +190,11 @@ jobs:
                 const r = el.getBoundingClientRect();
                 return !el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
               });
-              await report({shot:name,width,extra,blocked:$('.perde') ? 0 : blocked.length});
+              const clipping = [...document.querySelectorAll('main button,main input,main a,.sayfa button')].filter(visible).filter(el=>{
+                const r=el.getBoundingClientRect();
+                return (r.left < -2 || r.right > width+2) && !el.closest('.cipler,.ai-oneriler,.grafik,.ft-izgara');
+              }).slice(0,5).map(el=>el.id||el.getAttribute('aria-label')||el.className);
+              await report({shot:name,width,extra,blocked:$('.perde') ? 0 : blocked.length,clipping});
             }
             async function run(name,fn,fatal=false) {
               try {
@@ -209,7 +221,7 @@ jobs:
             }
             try {
               await run('login',async () => {
-                assert(/EczamApp/.test(navigator.userAgent),'iOS app user agent');
+                if (!webkit) assert(/EczamApp/.test(navigator.userAgent),'iOS app user agent');
                 await until(() => visible($('#sifre-ile')) || visible($('#giris-form')),'login');
                 if (!visible($('#giris-form'))) click('#sifre-ile');
                 await see('#kad');
@@ -333,7 +345,7 @@ jobs:
                 await home();
                 click('header [href="#/profil"]');
                 await see('#p-tema');
-                assert(!!$('#p-sunucu'),'server switch');
+                if (!webkit) assert(!!$('#p-sunucu'),'server switch');
                 type('#p-tema','dark','change');
                 await home();
                 assert(document.documentElement.dataset.theme==='dark','theme restored');
@@ -382,7 +394,9 @@ jobs:
           const {execFileSync}=require('node:child_process');
           const {join}=require('node:path');
           const {PHONE,RUNNER_TEMP,GITHUB_WORKSPACE}=process.env;
+          const webkit = process.env.USE_WEBKIT === 'yes';
           const evidence=join(GITHUB_WORKSPACE,'evidence');
+          fs.mkdirSync(evidence,{recursive:true});
           process.env.ECZANEM_DB_PATH=':memory:';
           const page='public/mobil/index.html';
           const html=fs.readFileSync(page,'utf8');
@@ -392,21 +406,23 @@ jobs:
           const password=crypto.randomBytes(24).toString('hex');
           const {hash,salt}=hashPassword(password);
           db.prepare("UPDATE kullanicilar SET sifre_hash=?,sifre_salt=?,sifre_degistirilmeli=0 WHERE kullanici_adi='admin'").run(hash,salt);
-          const driver=fs.readFileSync(join(RUNNER_TEMP,'drive.js'),'utf8').replace('__RANDOM_TEST_PASSWORD__',JSON.stringify(password));
+          const driver=fs.readFileSync(join(RUNNER_TEMP,'drive.js'),'utf8').replace('__WEBKIT__',String(webkit)).replace('__RANDOM_TEST_PASSWORD__',JSON.stringify(password));
           const read=()=>db.prepare("SELECT (SELECT COUNT(*) FROM satislar) AS sales, (SELECT SUM(stok) FROM ilac_stok JOIN ilaclar ON ilaclar.id=ilac_stok.ilac_id WHERE barkod='8699504010012') AS stock").get();
           const before=read();
+          let browser,screen;
           const events=[];
           function log(data) {
             events.push(data);
             console.log(JSON.stringify(data));
             fs.writeFileSync(join(evidence,'report.json'),JSON.stringify(events,null,2));
           }
-          function shot(name) {
+          async function shot(name) {
             if(!/^[a-z0-9-]{1,48}$/.test(name)) throw Error('Invalid screen name');
+            if (webkit) return screen.screenshot({path:join(evidence,name+'.png'),timeout:8000});
             execFileSync('xcrun',['simctl','io',PHONE,'screenshot',join(evidence,name+'.png')],{timeout:12000});
           }
           let finished=false,entered=false;
-          function finish(done) {
+          async function finish(done) {
             if(finished) return;
             finished=true;
             if(!done) log({fail:'timeout'});
@@ -416,9 +432,10 @@ jobs:
             if(sales!==1||stock!==-1) log({fail:'database delta'});
             const passed=events.filter(x=>x.ok).length;
             const failed=events.filter(x=>x.fail||x.errors?.length||x.extra>1||x.blocked>0);
-            if(failed.length || !done) shot('diagnostic');
-            const summary=['### Eczam iOS in-app tests',passed+' scenarios passed, '+failed.length+' checks flagged. Sales delta '+sales+', stock delta '+stock+'.',...events.filter(x=>x.ok||x.fail).map(x=>(x.ok?'* PASS ':'* FAIL ')+(x.ok||x.fail))];
+            if(failed.length || !done) await shot('diagnostic');
+            const summary=[webkit ? '### Eczam mobile WebKit tests' : '### Eczam iOS in-app tests',passed+' scenarios passed, '+failed.length+' checks flagged. Sales delta '+sales+', stock delta '+stock+'.',...events.filter(x=>x.ok||x.fail).map(x=>(x.ok?'* PASS ':'* FAIL ')+(x.ok||x.fail))];
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary.join('\n')+'\n');
+            if (browser) await browser.close();
             setTimeout(()=>process.exit(done && !failed.length && passed===20 ? 0:1),300);
           }
           const server=http.createServer((req,res)=>{
@@ -431,10 +448,10 @@ jobs:
             if(path==='/__check' && req.method==='POST'){
               let body='';
               req.on('data',b=>{body+=b;if(body.length>4000)req.destroy();});
-              req.on('end',()=>{
+              req.on('end',async ()=>{
                 const data=JSON.parse(body);
                 log(data);
-                if(data.shot) shot(data.shot);
+                if(data.shot) await shot(data.shot);
                 res.writeHead(204);res.end();
                 if(data.done) finish(true);
               });
@@ -446,9 +463,15 @@ jobs:
             });
             app(req,res);
           });
-          server.listen(4197,'127.0.0.1',()=>{
+          server.listen(4197,'127.0.0.1',async ()=>{
             console.log('Isolated test server ready',before);
-            execFileSync('xcrun',['simctl','launch','--terminate-running-process',PHONE,'com.bluetwinklez.eczam','-AppleLanguages','(tr)','-AppleLocale','tr_TR'],{stdio:'inherit'});
+            if (webkit) {
+              const pw = require('playwright');
+              browser = await pw.webkit.launch();
+              screen = await browser.newPage({...pw.devices['iPhone 13 Pro'], locale:'tr-TR',timezoneId:'Europe/Istanbul'});
+              screen.on('pageerror',e=>console.log('pageerror',e.message));
+              await screen.goto('http://127.0.0.1:4197/mobil/');
+            } else execFileSync('xcrun',['simctl','launch','--terminate-running-process',PHONE,'com.bluetwinklez.eczam','-AppleLanguages','(tr)','-AppleLocale','tr_TR'],{stdio:'inherit'});
             setTimeout(()=>{if(!entered) finish(false);},30000);
             setTimeout(()=>finish(false),155000);
           });
@@ -459,6 +482,31 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: eczam-iphone-simulator
+          path: evidence/
+          retention-days: 5
+          if-no-files-found: ignore
+
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.x
+      - name: Mobile WebKit, iPhone 13 Pro viewport and local Eczam server
+        working-directory: web
+        shell: bash
+        env:
+          USE_WEBKIT: 'yes'
+        run: *check-screens
+      - name: Save only synthetic WebKit screens and assertions
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: eczam-webkit
           path: evidence/
           retention-days: 5
           if-no-files-found: ignore
