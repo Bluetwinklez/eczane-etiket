@@ -763,12 +763,27 @@ Bağımsız denetimde paket öncesi commit ile düzeltilmiş çalışma ağacı 
 | Hafif kipte giriş → en uzun görev | 639 / 819 | 549 / 754 | 100 |
 
 ### PAKET 09: Statik kabuk ve çevrimdışı bütçe
+- Durum: Tamamlandı. Masaüstü ilk ekranında kritik olmayan 3 betik (`fatura-ocr.js`, `belgeler.js`, `asistanPenceresi.js`) ve mobilde kamera/OCR (`vendor/zxing.min.js`, `/js/fatura-ocr.js`) ilk kullanımda sürümlü yüklenen `tembel-yukle.js` katmanına ayrıldı (`index.html` 30 → 28 kritik betik); çevrimdışı durumda henüz indirilmemiş modüller için anlaşılır hata mesajı ve çevrimiçi ilk kullanım sonrası SW önbellekleme sözleşmesi eklendi. İlk ekranda başlık fontu `kabuk-font.css` ile yalnız `Manrope` (latin + latin-ext, 39,1 KiB, Türkçe glifler tam) kullanacak biçimde daraltıldı. `statik.js` mobil JS/CSS ve `sw.js` dosyalarını içerik özetine dahil eder, `/mobil/` HTML bağlantılarını `?v=<surum>` ile `immutable` sunar ve `/mobil/sw.js` içindeki `SURUM` değerini `eczanem-mobil-<surum>` olarak statik sürümle eşleştirir.
 - Bağımlı: 01
 - Dosyalar: `web/server/statik.js`, `web/public/index.html`, `web/public/mobil/index.html`, `web/public/mobil/sw.js`, `web/tests/statik.test.js`
 - Yapılacak: 1. Font/görsel/kritik JS boyutu. 2. Kamera/OCR'ı tembel yükleme ve offline sözleşmesiyle ayır. 3. SW ve statik sürümü güncelleme testinde eşleştir. Fatura paketleriyle birlikte 20–22.
 - Ölçüt: Masaüstü 30 betik, font envanteri 144,1 KiB ve telefon SW 22 kayıt → ≤28 kritik betik, ilk ekranda font ≤100 KiB, kabuk ağdan ≤500 KiB. 20 temiz bağlam, başlık ve Cache Storage.
 - Kabul testleri: web/tests/statik.test.js codec ve cache; web/e2e/mobil.spec.js offline ve ilk tarama.
 - Riskler: Eski SW ve yeni uygulama karışımı, font glifleri.
+
+Aynı Windows ortamında yerel Chrome ile 20'şer temiz tarayıcı bağlamında (masaüstü 1366×768 ve mobil 390×844) değişiklik öncesi ve sonrası ölçüldü. Değerler ortanca / p95 biçimindedir.
+
+| Ölçüm (20 temiz bağlam) | Önce | Sonra | Hedef |
+| --- | ---: | ---: | ---: |
+| Masaüstü `index.html` kritik betik adedi | 30 | 28 | ≤28 |
+| Masaüstü ilk ekranda font (ağdan) | 146,8 / 146,8 KiB | 40,4 / 40,4 KiB | ≤100 KiB |
+| Masaüstü kabuk ağdan | 357,2 / 357,2 KiB | 249,3 / 249,3 KiB | ≤500 KiB |
+| Masaüstü hazır süresi | 591,0 / 793,3 ms | 640,1 / 1.586,6 ms | — |
+| Mobil ilk ekranda font (ağdan) | 40,4 / 146,8 KiB | 40,4 / 40,4 KiB | ≤100 KiB |
+| Mobil kabuk ağdan | 236,8 / 343,2 KiB | 141,8 / 141,8 KiB | ≤500 KiB |
+| Mobil SW Cache Storage kayıt | 22,0 / 22,0 | 19,0 / 19,0 | — |
+| Mobil SW Cache Storage boyut | 831,6 / 831,6 KiB | 372,4 / 372,4 KiB | ≤500 KiB |
+| Mobil hazır süresi | 396,8 / 726,6 ms | 361,0 / 972,6 ms | — |
 
 ### PAKET 10: Telefon boşta yoklaması
 - Bağımlı: 01
