@@ -112,7 +112,7 @@ test('5 ekranda 200 geçişte ana sayfaya dönüşte düğüm, dinleyici ve heap
 
 // Satış ekranının müşteri ekranı bildirimi (gecikmeli POST) sayfa terk edildikten sonra gidince
 // sonraki sayfanın bitmiş işi sanılıp o sayfayı bellekte tutardı (düğümler ve sahte "işlem tamamlandı").
-test('satıştan çıkınca gecikmiş müşteri ekranı bildirimi sonraki sayfayı saklatmaz', async ({ page, eczam }) => {
+test('satıştan çıkınca gecikmiş müşteri ekranı bildirimi yine gider ama sonraki sayfayı saklatmaz', async ({ page, eczam }) => {
   // 150 ms'lik bildirim zamanlayıcısı elle tetiklenir: sayfa terk edildikten sonra ateşlenmiş gibi.
   await page.addInitScript(() => {
     const asil = window.setTimeout;
@@ -125,7 +125,9 @@ test('satıştan çıkınca gecikmiş müşteri ekranı bildirimi sonraki sayfay
       return asil.call(this, f, d, ...a);
     };
   });
+  const gonderilen = [];
   await page.route('**/api/musteri-ekrani', async (route) => {
+    if (route.request().method() === 'POST') gonderilen.push(route.request().postDataJSON());
     await new Promise((r) => setTimeout(r, 300));
     await route.continue();
   });
@@ -139,6 +141,9 @@ test('satıştan çıkınca gecikmiş müşteri ekranı bildirimi sonraki sayfay
   await sayfaAc(page, 'anasayfa');
   await page.waitForTimeout(800);
   expect(await page.evaluate(() => SAKLI_SAYFALAR.has('musteriler'))).toBe(false);
+  // Müşteri ekranı bayat kalmasın: gecikmiş bildirim yine gitmiş olmalı.
+  expect(gonderilen).toHaveLength(1);
+  expect(gonderilen[0]).toMatchObject({ durum: 'bos' });
 });
 
 test('Sistem ekranı gerçek hız ölçümü yapar ve kişisel verisiz JSON indirir', async ({ page, eczam }) => {

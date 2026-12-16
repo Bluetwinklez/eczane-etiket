@@ -279,7 +279,6 @@
     ekranKanali = null;
   }
   let ekranZamanlayici = null;
-  let ekranIcerigi = null;
   let tesekkurZamani = 0;
   function musteriEkraninaGonder(durum) {
     if (ekranKanali) ekranKanali.postMessage(durum);
@@ -288,12 +287,11 @@
   function musteriEkraniGuncelle(h) {
     clearTimeout(ekranZamanlayici);
     ekranZamanlayici = setTimeout(() => {
-      // Sayfa terk edilmişse gönderme; sonraki sayfanın "işlem bitti" işi sanılıp o sayfayı saklatmasın.
-      const icerik = ekranIcerigi?.deref();
-      if (!icerik?.isConnected) return;
+      // Sayfa terk edilmiş olabilir: bildirim yine gider (müşteri ekranı son durumu görsün) ama
+      // hiçbir sayfaya bağlanmaz; sonraki sayfanın "işlem bitti" işi sanılıp o sayfayı saklatmaz.
       // Satis bitince sepet bosalir; tesekkur ekrani birkac saniye kalsin
       if (!sepet.length && Date.now() - tesekkurZamani < 8000) return;
-      SayfaIsleri.istek(icerik, () => musteriEkraninaGonder({
+      SayfaIsleri.baglantisiz(() => musteriEkraninaGonder({
         durum: sepet.length ? 'sepet' : 'bos',
         kalemler: sepet.map((k) => ({ ad: k.ad, adet: k.adet, tutar: Math.round(k.satis_fiyati * k.adet * 100) / 100 })),
         ara_toplam: h.ara_toplam,
@@ -513,7 +511,6 @@
 
   const view = {
     async render(container, ctx) {
-      ekranIcerigi = new WeakRef(container); // güçlü tutulursa son satış ekranının DOM'u bellekte kalır
       SayfaIsleri.taslak(container, () => sepet.length > 0);
       let ayarlar;
       let hizliUrunler;
