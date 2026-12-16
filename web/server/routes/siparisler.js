@@ -6,6 +6,7 @@ const { sendPdf } = require('../export');
 const { requireRole } = require('../auth');
 const depo = require('../depolar');
 const { stokYeterlilik } = require('../stokAnaliz');
+const { rotaYanitla } = require('../alisStokAnalizi');
 
 const { mevsimselTahmin } = require('../mevsimsel');
 const { URUN_SINIRLARI } = require('../sabitler');
@@ -180,6 +181,10 @@ function siparisOnerisi(subeId, gun, urunler = null) {
   }
   return [...gruplar.values()].sort((a, b) => (a.tedarikci_id ? 0 : 1) - (b.tedarikci_id ? 0 : 1) || b.tutar - a.tutar);
 }
+
+// Paket 13: satış hızı, sezon, açık sipariş, geçmiş maliyet, vade ve SKT sinyalleriyle satın alma önerisi.
+// Hiçbir kayıt yazmaz; gruplar POST /oneri biçimindedir ve sipariş ancak kullanıcı onaylayınca oluşur.
+router.get('/alis-onerileri', (req, res) => rotaYanitla(req, res, { tur: 'oneri', subeId: req.user.sube_id }));
 
 router.get('/oneri', (req, res) => {
   const gun = Math.min(30, Math.max(1, Number(req.query.gun) || 7));
