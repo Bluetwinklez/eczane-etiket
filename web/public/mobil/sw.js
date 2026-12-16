@@ -1,21 +1,28 @@
-// Eczam Mobil servis calisani: uygulama kabugu onbelleklenir (cevrimdisi acilir),
-// bazi GET API cagrilari agdan once denenir, ag yoksa onbellekten doner.
-const SURUM = 'eczanem-mobil-v80';
+// Kabuk bir bütün olarak kurulur. Açık sekmeler kapanana kadar eski sürüm çalışır.
+const STATIK_SURUM = '__STATIK_SURUM__';
+const ON_EK = 'eczanem-mobil-';
+const SURUM = ON_EK + STATIK_SURUM;
+const SORGU = '?v=' + STATIK_SURUM;
+const ANA_SAYFA = '/mobil/' + SORGU;
+const KAMERA_BETIGI = '/mobil/vendor/zxing.min.js' + SORGU;
 const KABUK = [
-  '/mobil/', '/mobil/index.html', '/mobil/mobil.css', '/mobil/mobil.js', '/mobil/mobil-islemler.js', '/mobil/mobil-katalog.js', '/mobil/mobil-dil.js', '/mobil/vendor/zxing.min.js',
-  '/mobil/manifest.webmanifest', '/mobil/ikonlar/ikon-192.png', '/mobil/ikonlar/ikon-512.png', '/mobil/fatura-gorsel-kalitesi.js', '/mobil/fatura-gonderim.js',
-  '/mobil/fatura-kalem-kart.js', '/img/logo-isaret.svg', '/favicon.svg', '/js/fatura-ocr.js',
+  ANA_SAYFA,
+  ...['/mobil/mobil.css', '/mobil/baslangic.js', '/mobil/mobil.js', '/mobil/mobil-islemler.js', '/mobil/mobil-katalog.js',
+    '/mobil/mobil-dil.js', '/mobil/fatura-gorsel-kalitesi.js', '/mobil/fatura-gonderim.js', '/mobil/fatura-kalem-kart.js'].map((yol) => yol + SORGU),
+  '/mobil/manifest.webmanifest', '/mobil/ikonlar/ikon-180.png', '/mobil/ikonlar/ikon-192.png', '/img/logo-isaret.svg', '/favicon.svg',
   '/fonts/bricolage-grotesque-latin.woff2', '/fonts/bricolage-grotesque-latin-ext.woff2',
   '/fonts/manrope-latin.woff2', '/fonts/manrope-latin-ext.woff2', '/gizlilik.html'
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SURUM).then((c) => c.addAll(KABUK)).then(() => self.skipWaiting()));
+  // Sürümlü betikleri ilk sayfayla paylaş, sürümsüz görsel ve fontları kurulumda yenile.
+  const istekler = KABUK.map((yol) => new Request(yol, { cache: yol.endsWith(SORGU) ? 'default' : 'reload' }));
+  e.waitUntil(caches.open(SURUM).then((c) => c.addAll(istekler)));
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((adlar) => Promise.all(adlar.filter((a) => a !== SURUM).map((a) => caches.delete(a)))).then(() => self.clients.claim())
+    caches.keys().then((adlar) => Promise.all(adlar.filter((a) => a.startsWith(ON_EK) && a !== SURUM).map((a) => caches.delete(a)))).then(() => self.clients.claim())
   );
 });
 
@@ -24,18 +31,20 @@ self.addEventListener('fetch', (e) => {
   if (istek.method !== 'GET') return;
   const url = new URL(istek.url);
   if (url.origin !== location.origin) return;
-  // API: her zaman agdan (oturum/guncel veri); onbellekleme uygulama kodunda (localStorage)
-  if (url.pathname.startsWith('/api/')) return;
-  // Uygulama kabugu: once agdan dene (yeni surum gelsin), olmazsa onbellek
-  e.respondWith(
-    fetch(istek)
-      .then((cevap) => {
-        if (cevap.ok && (url.pathname.startsWith('/mobil/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/img/'))) {
-          const kopya = cevap.clone();
-          caches.open(SURUM).then((c) => c.put(istek, kopya));
-        }
-        return cevap;
-      })
-      .catch(() => caches.match(istek, { ignoreSearch: true }).then((c) => c || (istek.mode === 'navigate' ? caches.match('/mobil/index.html') : Response.error())))
-  );
+  const adres = url.pathname + url.search;
+  const anaSayfa = istek.mode === 'navigate' && !url.search && ['/mobil/', '/mobil/index.html'].includes(url.pathname);
+  if (anaSayfa || KABUK.includes(adres)) {
+    e.respondWith(caches.open(SURUM).then((c) => c.match(anaSayfa ? ANA_SAYFA : istek)).then((cevap) => cevap || fetch(istek)));
+  } else if (adres === KAMERA_BETIGI) {
+    // Barkod okuyucu, bu sürümdeki ilk çevrimiçi okumadan sonra çevrimdışı da çalışır.
+    e.respondWith((async () => {
+      const c = await caches.open(SURUM);
+      const kayit = await c.match(istek);
+      if (kayit) return kayit;
+      const cevap = await fetch(istek);
+      if (cevap.ok) await c.put(istek, cevap.clone()).catch(() => {});
+      return cevap;
+    })());
+  }
+  // API, belge görselleri ve OCR kaynakları servis çalışanı önbelleğine girmez.
 });
