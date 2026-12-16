@@ -69,6 +69,8 @@ const AYARLAR = {
   ECZAM_DEMO_KULLANICI: { denet: herhangi },
   ECZAM_DEMO_SIFRE: { denet: herhangi, gizli: true },
   ECZAM_ADMIN_SIFRE: { denet: herhangi, gizli: true },
+  // Ağır okuma işçisi: is (iş başına), 1 ya da 2 kalıcı işçi
+  ECZAM_AGIR_ISCI_KIP: { denet: (v) => ['is', '1', '2'].includes(v), beklenen: 'is, 1 ya da 2' },
   // Kod disinda (test, kurulum betigi, barindirma) kullanilanlar
   ECZAM_CHROMIUM_PATH: { denet: herhangi },
   ECZAM_CHROMIUM: { denet: herhangi },

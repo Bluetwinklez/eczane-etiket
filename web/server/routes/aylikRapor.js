@@ -1,6 +1,7 @@
 const express = require('express');
 const R = require('../aylikRapor');
 const { smtpYapilandirilmisMi } = require('../bildirim');
+const agirIs = require('../agirIs');
 
 const router = express.Router();
 const durum = (sube) => ({
@@ -20,15 +21,34 @@ router.put('/ayar', (req, res) => {
   res.json(durum(req.user.sube_id));
 });
 
-router.get('/pdf', (req, res) => {
+// Paket 12 pilotu: rapor verisi ve PDF salt okunur işçide tek anlık görüntüden üretilir; kasa beklemez.
+async function pdf(_baglanti, { subeId, ay }) {
+  const parcalar = [];
+  for await (const parca of R.pdfRapor(R.raporVerisi(subeId, ay))) parcalar.push(parca);
+  return Buffer.concat(parcalar);
+}
+
+router.get('/pdf', async (req, res) => {
   const ay = req.query.ay || R.oncekiAy();
   if (typeof ay !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(ay) || ay < '2000-01' || ay >= R.oAy()) {
     return res.status(400).json({ error: 'Tamamlanmış bir ay seçin (YYYY-AA).' });
   }
-  const belge = R.pdfRapor(R.raporVerisi(req.user.sube_id, ay));
-  res.set('Cache-Control', 'no-store').attachment(`eczam-yonetici-raporu-${ay}.pdf`).type('application/pdf');
-  belge.on('error', (err) => res.destroy(err));
-  belge.pipe(res);
+  // İstemci vazgeçerse sıradaki iş düşer, çalışan işçi sonlandırılır.
+  const iptal = new AbortController();
+  const kapandi = () => { if (!res.writableEnded) iptal.abort(); };
+  res.once('close', kapandi);
+  let govde;
+  try {
+    govde = await agirIs.calistir('aylikRaporPdf', { subeId: req.user.sube_id, ay }, { signal: iptal.signal });
+  } catch (err) {
+    if (iptal.signal.aborted && err.code === 'ABORT_ERR') return;
+    throw err;
+  } finally {
+    res.off('close', kapandi);
+  }
+  if (iptal.signal.aborted) return;
+  res.set('Cache-Control', 'no-store').attachment(`eczam-yonetici-raporu-${ay}.pdf`).type('application/pdf').send(govde);
 });
 
 module.exports = router;
+module.exports.agirIsler = { pdf };
