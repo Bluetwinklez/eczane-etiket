@@ -1395,6 +1395,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS urun_rehberi (
   guncelleyen_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
   guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
 )`);
+require('./urunRehberi').ornekleriYukle({ db, ayarOku, ayarYaz });
 
 db.exec(`CREATE TABLE IF NOT EXISTS mobil_istekler (
   kullanici_id INTEGER NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
