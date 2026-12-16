@@ -19,7 +19,6 @@ const kaliteRoutes = require('./routes/kalite');
 const ayarlarRoutes = require('./routes/ayarlar');
 const sistemRoutes = require('./routes/sistem');
 const mobilRoutes = require('./routes/mobil');
-const asistanRoutes = require('./routes/asistan');
 const onerilerRoutes = require('./routes/oneriler');
 const kullanicilarRoutes = require('./routes/kullanicilar');
 const subelerRoutes = require('./routes/subeler');
@@ -214,7 +213,8 @@ app.use('/api/ayarlar', requireLogin, ayarlarRoutes);
 app.use('/api/sistem', requireLogin, sistemRoutes);
 app.use('/api/mobil', requireLogin, mobilRoutes);
 app.use('/api/oneriler', requireLogin, onerilerRoutes);
-app.use('/api/asistan', requireLogin, asistanRoutes);
+// Asistan akışını ilk oturumlu istekte yükle.
+app.use('/api/asistan', requireLogin, (req, res, next) => require('./routes/asistan')(req, res, next));
 app.use('/api/veri-tasima', requireLogin, requireRole('admin'), require('./routes/veriTasima'));
 app.use('/api/urun-rehberi', requireLogin, require('./routes/urunRehberi'));
 app.use('/api/faturalar', requireLogin, requireRole('admin', 'eczaci'), (req, res, next) => {
