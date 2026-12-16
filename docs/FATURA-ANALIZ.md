@@ -1443,6 +1443,11 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Riskler: Eski tür izin listesi, dönem kilidi ve kapanmış cari kayıtlar.
 
 ### PAKET 09: Depo ekstresi eşleştirme ve izleme
+- **Sunucu tarafı uygulandı.** Paket 03 ve 05 `main` dalında. TL ekstresi kuruşla karşılaştırılıyor. Tutar eşitliği, doğru işlem yönü, belge günü ve birbiriyle çelişmeyen belge numaraları inceleniyor. Yalnızca tek karşılığı bulunan satır bağlanıyor. Tek taraflı kayıtlar, ödeme ve iade eksikleri, mükerrerler ve belirsiz adaylar API’de ayrı dönüyor. Cari karşılaştırmada şubenin aktif gerçek ödemeleri ve faturaya bağlanmamış iadeleri kullanılıyor.
+- Karşılaştırma önizlemesi mali kayıtlara yazmaz. CSV/TXT için özgün satır metni ve başlangıç satır numarası, Excel için mevcut okuyucunun tablo adı, hücreleri ve tablodaki veri sırası dönüyor. Excel sayısal tarihlerinde okuyucunun 1900 tarih sistemi kullanılıyor.
+- `POST /api/faturalar/ekstre-uyusmazliklari` önizlemeden seçilen farkın kanıtını, durumunu, sorumlusunu, notunu ve belge referansını kaydeder. Aynı yoldan kayıtlar listelenir. `PUT /api/faturalar/ekstre-uyusmazliklari/:id` izleme alanlarını revizyon denetimiyle günceller. Kayıtlar, sorumlular ve fatura referansları şube kapsamındadır.
+- Ekran bağlantısı ve mesaj taslağı Paket 26 kapsamındadır. PDF ve dövizli ekstreler sonraki çalışmaya kaldı. Uyuşmazlıklar yerel veritabanında saklanır ve JSON yedeğinin kapsamı dışındadır. Geri yükleme yeni bir katalog serisi açar. Önceki serinin izleme kayıtları yerel veritabanında arşiv olarak kalır.
+- `web/tests/depo-ekstre.test.js` 6.000/6.030 TL farkını, değişmeyen cari bakiyeyi, karşılıklı tekillik ve mükerrerleri, ödeme/iade yönlerini, kaynak satırını ve şube yetkilerini kapsıyor.
 - Bölümler: 19, 22, 28, 36 (TEST 7)
 - Bağımlı: 03, 05
 - Dosyalar: web/server/db.js, web/server/depoEkstre.js, web/server/routes/faturalar.js, web/tests/depo-ekstre.test.js

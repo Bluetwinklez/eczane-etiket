@@ -2,6 +2,9 @@
 // Ekstre CSV/TXT: baslik satirinda Tarih ve Borc/Alacak (ya da Tutar) sutunlari, varsa Belge/Fatura No.
 // Depo acisindan faturamiz "borc" (eczane borclanir), odeme ve iade "alacak" olarak yazilir.
 const { satirBol, sayiCoz, tarihCoz, trFold } = require('./bankaEkstre');
+const { kurus, para } = require('./faturaMaliyet');
+const { belgeTuruOku } = require('./faturaHareketi');
+const { gecerliGun } = require('./zaman');
 
 const BASLIK = {
   tarih: ['belge tarihi', 'fatura tarihi', 'islem tarihi', 'tarih', 'date'],
@@ -36,18 +39,19 @@ function sutunBul(basliklar) {
 }
 
 // Fatura numarasi karsilastirmasi: bosluk, tire ve buyuk/kucuk harf farki yok sayilir
-const noAnahtar = (n) => String(n || '').toLocaleUpperCase('tr-TR').replace(/[^0-9A-ZÇĞİÖŞÜ]/g, '');
+const noMetni = (n) => String(n ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleUpperCase('tr-TR');
+const noAnahtar = (n) => noMetni(n).replace(/[\s-]/g, '');
 
 // Excel tarihleri sayi olarak gelir (1900 duzeni, 1 = 1 Ocak 1900; 25569 = 1 Ocak 1970)
 function excelTarihi(n) {
   if (typeof n !== 'number' || !Number.isFinite(n) || n < 36526 || n > 73050) return null;
-  return new Date(Math.round((n - 25569) * 86400000)).toISOString().slice(0, 10);
+  return new Date((Math.floor(n) - 25569) * 86400000).toISOString().slice(0, 10);
 }
 // Excel okuyucusu hucreleri metin verir: "45810" gibi bes haneli (ondalikli olabilir) sayi Excel tarihidir
 const tarihHucre = (v) => {
   if (typeof v === 'number') return excelTarihi(v);
-  const m = typeof v === 'string' ? /^\s*(\d{5})(\.\d+)?\s*$/.exec(v) : null;
-  return m ? excelTarihi(Number(m[1] + (m[2] || ''))) : tarihCoz(v);
+  const m = typeof v === 'string' ? /^\s*(\d{5})([.,]\d+)?\s*$/.exec(v) : null;
+  return m ? excelTarihi(Number(m[0].trim().replace(',', '.'))) : tarihCoz(v);
 };
 // Hucre sayi ya da metin olabilir (Excel sayiyi sayi olarak verir; CSV'de "1.234,50" metindir)
 const sayiHucre = (v) => (typeof v === 'number' ? (Number.isFinite(v) ? Math.round(v * 100) / 100 : null) : sayiCoz(v));
@@ -58,8 +62,12 @@ function satirCoz(a, sutun) {
   let borc = 0;
   let alacak = 0;
   if (sutun.borc >= 0 && sutun.alacak >= 0) {
-    borc = Math.abs(sayiHucre(a[sutun.borc]) || 0);
-    alacak = Math.abs(sayiHucre(a[sutun.alacak]) || 0);
+    const oku = (i) => String(a[i] ?? '').trim() ? sayiHucre(a[i]) : 0;
+    borc = oku(sutun.borc);
+    alacak = oku(sutun.alacak);
+    if (borc === null || alacak === null) return null;
+    borc = Math.abs(borc);
+    alacak = Math.abs(alacak);
   } else {
     const t = sayiHucre(a[sutun.tutar]) || 0;
     if (t > 0) borc = t;
@@ -74,12 +82,12 @@ const SUTUN_YETERLI = (s) => s.tarih >= 0 && ((s.borc >= 0 && s.alacak >= 0) || 
 const EN_FAZLA_SATIR = 5000;
 
 // Hucre satirlarindan (metin ya da Excel) ekstre: ilk 20 satirda baslik aranir
-function satirlardanEkstre(hucreSatirlari) {
+function satirlardanEkstre(hucreSatirlari, kaynak) {
   let baslikNo = -1;
   let sutun = null;
   for (let i = 0; i < Math.min(20, hucreSatirlari.length) && baslikNo < 0; i++) {
     const adlar = hucreSatirlari[i].map((h) => (h === null || h === undefined ? '' : String(h)));
-    if (adlar.filter(Boolean).length < 3) continue;
+    if (adlar.filter(Boolean).length < 2) continue;
     const s = sutunBul(adlar);
     if (SUTUN_YETERLI(s)) {
       baslikNo = i;
@@ -89,14 +97,15 @@ function satirlardanEkstre(hucreSatirlari) {
   if (baslikNo < 0) return null;
   const sonuc = [];
   let atlanan = 0;
-  for (const a of hucreSatirlari.slice(baslikNo + 1)) {
+  for (let i = baslikNo + 1; i < hucreSatirlari.length; i++) {
+    const a = hucreSatirlari[i];
     if (!a.some((h) => h !== null && h !== undefined && String(h).trim() !== '')) continue;
     const s = satirCoz(a, sutun);
     if (!s) {
       atlanan++;
       continue;
     }
-    sonuc.push(s);
+    sonuc.push({ ...s, kaynak: kaynak(a, i) });
     if (sonuc.length >= EN_FAZLA_SATIR) break;
   }
   return { satirlar: sonuc, atlanan };
@@ -106,12 +115,29 @@ const BASLIK_HATASI = 'Başlık satırı bulunamadı: "Tarih" ile "Borç" ve "Al
 
 // Metin (CSV/TXT): ayirac (; sekme , |) en cok baslik bulduran olan secilir
 // -> { satirlar: [{ tarih, belge_no, aciklama, borc, alacak }], atlanan } ya da { hata }
-function depoEkstreAyristir(icerik) {
+function depoEkstreAyristir(icerik, dosyaAdi = null) {
   const metin = String(icerik || '').replace(/^\uFEFF/, '');
-  const satirlar = metin.split(/\r?\n/).filter((s) => s.trim());
+  const satirlar = [];
+  let tirnak = false;
+  let bas = 0;
+  let fizikselSatir = 1;
+  let satirNo = 1;
+  for (let i = 0; i < metin.length; i++) {
+    if (metin[i] === '"') tirnak = !tirnak;
+    if (metin[i] !== '\r' && metin[i] !== '\n') continue;
+    if (!tirnak) satirlar.push({ satir: metin.slice(bas, i), satirNo });
+    if (metin[i] === '\r' && metin[i + 1] === '\n') i++;
+    fizikselSatir++;
+    if (tirnak) continue;
+    bas = i + 1;
+    satirNo = fizikselSatir;
+  }
+  if (tirnak) return { hata: 'Ekstrede kapanmamış tırnak var' };
+  if (bas < metin.length) satirlar.push({ satir: metin.slice(bas), satirNo });
   if (satirlar.length < 2) return { hata: 'Dosyada başlık ve en az bir satır olmalı' };
   for (const ayirac of [';', '\t', ',', '|']) {
-    const r = satirlardanEkstre(satirlar.map((s) => satirBol(s, ayirac)));
+    const r = satirlardanEkstre(satirlar.map((s) => satirBol(s.satir, ayirac)),
+      (_, i) => ({ dosya_adi: dosyaAdi, satir_no: satirlar[i].satirNo, ham_satir: satirlar[i].satir }));
     if (r && r.satirlar.length) return r;
   }
   return { hata: BASLIK_HATASI };
@@ -120,51 +146,155 @@ function depoEkstreAyristir(icerik) {
 // Excel / HTML gibi dosyalardan okunan tablolar (veriOkuyucu): ekstre gibi gorunen ilk sayfa kullanilir
 function depoEkstreTablolardan(tablolar) {
   for (const t of tablolar) {
-    const r = satirlardanEkstre([t.basliklar, ...t.satirlar]);
+    const r = satirlardanEkstre([t.basliklar, ...t.satirlar],
+      (hucreler, i) => ({ tablo: t.kaynak ?? null, tablo_satir_no: i, hucreler }));
     if (r && r.satirlar.length) return r;
   }
   return { hata: BASLIK_HATASI };
 }
 
 const gunFarki = (a, b) => Math.abs(Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 86400000;
+const trPara = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
 
-// Ekstre satirlari ile faturalar eslestirilir: once fatura no, sonra ayni tutar ve en fazla 3 gun tarih farki.
-// Iade faturasi ekstrede alacak, alis ve fiyat farki borc tarafinda aranir.
-function karsilastir(ekstre, faturalar) {
-  const kalan = faturalar.map((f) => ({ ...f, _no: noAnahtar(f.fatura_no), _tutar: Math.round(Number(f.toplam || 0) * 100) / 100 }));
-  const eslesen = [];
-  const sadeceEkstrede = [];
-  let odeme = 0;
-  let odemeAdet = 0;
-  const al = (i) => kalan.splice(i, 1)[0];
-  for (const s of ekstre) {
-    const iadeTarafi = s.alacak > 0;
-    const tutar = iadeTarafi ? s.alacak : s.borc;
-    const no = noAnahtar(s.belge_no);
-    let i = no ? kalan.findIndex((f) => f._no && f._no === no) : -1;
-    if (i < 0) {
-      i = kalan.findIndex((f) => (f.belge_tipi === 'iade') === iadeTarafi && Math.abs(f._tutar - tutar) < 0.01 && f.tarih && gunFarki(f.tarih, s.tarih) <= 3);
-    }
-    if (i >= 0) {
-      const f = al(i);
-      const fark = Math.round(((f.belge_tipi === 'iade' ? -1 : 1) * f._tutar - (s.borc - s.alacak)) * 100) / 100;
-      eslesen.push({ ekstre: s, fatura: { id: f.id, fatura_no: f.fatura_no, tarih: f.tarih, toplam: f.toplam, belge_tipi: f.belge_tipi }, fark });
-    } else if (iadeTarafi && !no) {
-      // Belge numarasi olmayan alacak satiri odemedir; fatura beklenmez
-      odeme += s.alacak;
-      odemeAdet += 1;
-    } else sadeceEkstrede.push(s);
+function gruplandir(liste, anahtar) {
+  const gruplar = new Map();
+  for (const oge of liste) {
+    const k = anahtar(oge);
+    if (k === null) continue;
+    if (!gruplar.has(k)) gruplar.set(k, []);
+    gruplar.get(k).push(oge);
   }
-  const yuvarla = (n) => Math.round(n * 100) / 100;
+  return gruplar;
+}
+
+function ekstreTuru(s) {
+  if (s.borc && s.alacak) return 'belirsiz';
+  const aciklama = trFold(s.aciklama);
+  if (/\biade\b/.test(aciklama)) return s.alacak ? 'iade' : 'belirsiz';
+  if (/\b(odeme|havale|eft|dekont|tahsilat)\b/.test(aciklama)) return s.alacak ? 'odeme' : 'belirsiz';
+  if (s.borc) return 'borc';
+  return s.belge_no ? 'alacak' : 'belirsiz';
+}
+
+function sistemKaydi(belge, hareket = false) {
+  const tur = hareket ? belge.hareket_turu ?? 'odeme' : belgeTuruOku(belge);
+  const tutar = kurus(tur === 'fiyat_farki' ? belge.fiyat_farki_toplam ?? belge.toplam : belge.toplam);
+  let isaretli = tutar;
+  if (tutar !== null) {
+    if (tur === 'iade' || tur === 'odeme' || belge.fiyat_farki_yonu === 'borc_azaltan') isaretli = tutar > 0n ? -tutar : tutar;
+    else if (belge.fiyat_farki_yonu === 'borc_artiran') isaretli = tutar < 0n ? -tutar : tutar;
+  }
+  const { id, fatura_no, tarih, durum, para_birimi } = belge;
+  const veri = {
+    id, fatura_no, tarih, toplam: para(tur === 'fiyat_farki' ? isaretli : tutar),
+    belge_tipi: belge.belge_tipi ?? tur, belge_turu: tur, durum, para_birimi
+  };
+  if (tur === 'fiyat_farki') veri.fiyat_farki_yonu = belge.fiyat_farki_yonu;
   return {
-    eslesen,
-    farkli: eslesen.filter((e) => Math.abs(e.fark) >= 0.01),
-    sadece_ekstrede: sadeceEkstrede,
-    sadece_bizde: kalan.map((f) => ({ id: f.id, fatura_no: f.fatura_no, tarih: f.tarih, toplam: f.toplam, belge_tipi: f.belge_tipi })),
-    odeme: { adet: odemeAdet, toplam: yuvarla(odeme) },
+    tur, tutar: isaretli, no: noAnahtar(fatura_no), ettn: belge.ettn?.trim().toLowerCase(), hareket, veri,
+    tarih: gecerliGun(tarih) ? tarih : null, kayitGunu: belge.kayit_gunu
+  };
+}
+
+function eslesmeSonucu(s, kayit) {
+  const fark = kayit.tutar - s.tutar;
+  const sonuc = {
+    ekstre: s.veri, [kayit.hareket ? 'hareket' : 'fatura']: kayit.veri,
+    sistem_tutari: para(kayit.tutar), ekstre_tutari: para(s.tutar), fark: para(fark)
+  };
+  if (fark !== 0n) {
+    const tutar = trPara.format(Math.abs(sonuc.fark));
+    sonuc.aciklama = fark < 0n ? `Depo ekstresinde ${tutar} TL fazla borç görünüyor.`
+      : `Depo ekstresinde ${tutar} TL eksik borç görünüyor.`;
+  }
+  return sonuc;
+}
+
+// Bir adayın hem ekstrede hem sistemde tek bir karşılığı bulunmalı. Bir satırın
+// elenmesi diğer satırın aday listesini değiştirmez.
+function karsilastir(ekstre, faturalar, hareketler = [], donem = null) {
+  const satirlar = ekstre.map((veri) => ({
+    veri, tur: ekstreTuru(veri), no: noAnahtar(veri.belge_no), tutar: kurus(veri.borc) - kurus(veri.alacak)
+  }));
+  const sistem = [...faturalar.map((f) => sistemKaydi(f)), ...hareketler.map((h) => sistemKaydi(h, true))]
+    .filter((k) => k.tur !== 'irsaliye');
+  const numaralar = gruplandir(sistem, (k) => k.no || null);
+  const tutarlar = gruplandir(sistem, (k) => k.tutar);
+  const mukerrer = [...gruplandir(satirlar, (s) => JSON.stringify([
+    s.veri.tarih, s.no, s.veri.borc, s.veri.alacak, s.tur, s.no ? '' : trFold(s.veri.aciklama)
+  ])).values()].filter((g) => g.length > 1);
+  const mukerrerBizde = [...gruplandir(sistem, (k) => k.hareket ? null : k.ettn
+    ? JSON.stringify(['ettn', k.ettn]) : k.no && k.tutar !== null
+      ? JSON.stringify([k.no, k.veri.tarih, String(k.tutar), k.tur]) : null).values()].filter((g) => g.length > 1);
+  const tekrarSatirlar = new Set(mukerrer.flat());
+  const tekrarKayitlar = new Set(mukerrerBizde.flat());
+  const kullanim = new Map();
+
+  for (const s of satirlar) {
+    const yakin = (k) => k.tarih && gunFarki(s.veri.tarih, k.tarih) <= 3;
+    const uyumlu = (k) => {
+      if (k.tutar === null || k.tutar === 0n || (k.tutar > 0n) !== (s.tutar > 0n)) return false;
+      if (s.tur === 'odeme' || k.tur === 'odeme') return s.tur === k.tur;
+      if (s.tur === 'iade') return k.tur === 'iade';
+      return true;
+    };
+    const ayniNo = (numaralar.get(s.no) ?? []).filter((k) => (!k.tarih || yakin(k)) && (s.tur === 'odeme') === (k.tur === 'odeme'));
+    s.adaylar = ayniNo.length ? ayniNo : (tutarlar.get(s.tutar) ?? [])
+      .filter((k) => yakin(k) && uyumlu(k) && (!s.no || !k.no));
+    const [aday] = s.adaylar;
+    const ekstreNo = noMetni(s.veri.belge_no);
+    const sistemNo = noMetni(aday?.veri.fatura_no);
+    const celiskiliNo = ayniNo.length && ekstreNo !== sistemNo && ekstreNo !== s.no && sistemNo !== aday.no;
+    s.baglanabilir = s.tur !== 'belirsiz' && s.adaylar.length === 1 && yakin(aday) && !celiskiliNo && uyumlu(aday);
+    for (const k of s.adaylar) kullanim.set(k, (kullanim.get(k) ?? 0) + 1);
+  }
+
+  const sonuc = {
+    eslesen: [], kesin_eslesen: [], farkli: [], hareket_farki: [], sadece_ekstrede: [], sadece_bizde: [],
+    eksik_odeme: [], eksik_iade: [], belirsiz: [],
+    mukerrer: mukerrer.map((g) => ({ satirlar: g.map((s) => s.veri) })),
+    mukerrer_bizde: mukerrerBizde.map((g) => ({ faturalar: g.map((k) => k.veri) }))
+  };
+  let odeme = 0n;
+  let odemeAdet = 0;
+  for (const s of satirlar) {
+    if (tekrarSatirlar.has(s)) continue;
+    const [aday] = s.adaylar;
+    if (s.baglanabilir && kullanim.get(aday) === 1 && !tekrarKayitlar.has(aday)) {
+      const e = eslesmeSonucu(s, aday);
+      if (e.fatura) sonuc.eslesen.push(e); // Mevcut fatura ekranı farkları da bu sayıya dahil eder.
+      if (e.fark === 0) sonuc.kesin_eslesen.push(e);
+      else (e.fatura ? sonuc.farkli : sonuc.hareket_farki).push(e);
+    } else if (s.adaylar.length || s.tur === 'belirsiz' || s.tur === 'alacak') {
+      sonuc.belirsiz.push({ ekstre: s.veri, adaylar: s.adaylar.map((k) => k.veri) });
+    } else if (s.tur === 'odeme' || s.tur === 'iade') {
+      sonuc['eksik_' + s.tur].push({ eksik_taraf: 'sistem', ekstre: s.veri });
+    } else {
+      sonuc.sadece_ekstrede.push(s.veri);
+    }
+    if (s.tur === 'odeme') {
+      odeme -= s.tutar;
+      odemeAdet++;
+    }
+  }
+  for (const k of sistem) {
+    if (kullanim.has(k) || tekrarKayitlar.has(k)) continue;
+    const gun = k.tarih ?? k.kayitGunu;
+    if (donem && (gun < donem.bas || gun > donem.bit)) continue;
+    if (k.tur === 'odeme' || k.tur === 'iade') {
+      const alan = k.hareket ? 'hareket' : 'fatura';
+      sonuc['eksik_' + k.tur].push({ eksik_taraf: 'ekstre', [alan]: k.veri });
+    } else {
+      sonuc.sadece_bizde.push(k.veri);
+    }
+  }
+
+  return {
+    ...sonuc,
+    odeme: { adet: odemeAdet, toplam: para(odeme) },
     ozet: {
-      ekstre_borc: yuvarla(ekstre.reduce((t, s) => t + s.borc, 0)),
-      ekstre_alacak: yuvarla(ekstre.reduce((t, s) => t + s.alacak, 0))
+      ekstre_borc: para(ekstre.reduce((t, s) => t + kurus(s.borc), 0n)),
+      ekstre_alacak: para(ekstre.reduce((t, s) => t + kurus(s.alacak), 0n))
     }
   };
 }

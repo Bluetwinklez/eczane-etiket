@@ -5,7 +5,7 @@ const { createHash } = require('node:crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { db } = require('../db');
+const { db, ekstreIzlemeDeposu } = require('../db');
 const { requireRole } = require('../auth');
 const { dosyadanFatura, netBirim } = require('../eFatura');
 const { qrCoz, normalize, sayiCoz, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni } = require('../faturaOku');
@@ -20,7 +20,8 @@ const agirIs = require('../agirIs');
 const { onizlemeHazirla, faturaOnizlemeTeslimleri } = require('./malKabul');
 const { kontrolListesi, isaretsizSorunlar } = require('../faturaKontrol');
 const { kilitliyseReddet } = require('../donemKilidi');
-const { yerelGun } = require('../zaman');
+const { yerelGun, sqlYerelGun } = require('../zaman');
+const { cariHareketleri } = require('../cariDonem');
 const { depoEkstreAyristir, depoEkstreTablolardan, karsilastir } = require('../depoEkstre');
 const { dosyadanTablolar } = require('../veriOkuyucu');
 const { tarihCoz } = require('../bankaEkstre');
@@ -1099,6 +1100,17 @@ router.get('/:id/gecmis', faturaYetki('goruntule'), (req, res) => {
   res.json({ fatura_id: f.id, revizyon: f.revizyon, kayitlar: gecmisListele(f.id, f.sube_id) });
 });
 
+const uyusmazlikYolu = '/ekstre-uyusmazliklari';
+const uyusmazlikDurumlari = new Set(['incelenecek', 'depoya_bildirilecek', 'yanit_bekleniyor', 'duzeltme_bekleniyor', 'cozuldu']);
+const uyusmazlikIdGecerli = (id) => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id);
+router.get(uyusmazlikYolu, faturaYetki('goruntule'), (req, res) => {
+  sayfaOnbellekBasliklari(res);
+  if (req.query.onceki !== undefined && !uyusmazlikIdGecerli(req.query.onceki)) {
+    return res.status(400).json({ error: 'Geçersiz kayıt sırası' });
+  }
+  res.json(ekstreIzlemeDeposu(req.user.sube_id).listele(req.query.onceki ?? 'g'));
+});
+
 router.get('/:id', faturaYetki('goruntule'), (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
@@ -1122,38 +1134,123 @@ router.get('/:id', faturaYetki('goruntule'), (req, res) => {
   });
 });
 
-// Depo ekstresi ile karsilastirma: depodan gelen cari ekstre (CSV/TXT) secilen tedarikcinin faturalariyla eslestirilir.
-// Ekstrede olup sistemde olmayan (yuklenmemis) faturalar, tutari farkli olanlar ve ekstrede olmayan faturalar listelenir.
-router.post('/ekstre-karsilastir', faturaYetki('goruntule'), (req, res) => {
+// Karşılaştırma ve seçili uyuşmazlığın doğrulanması aynı salt okunur önizlemeyi kullanır.
+function ekstreOnizle(req, res, next) {
+  sayfaOnbellekBasliklari(res);
   if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const { tedarikci, icerik, dosya_base64: dosya64, dosya_adi: dosyaAdi } = req.body;
   if (typeof tedarikci !== 'string' || !tedarikci.trim() || tedarikci.length > 200) return res.status(400).json({ error: 'Tedarikçiyi seçin' });
+  if ((dosya64 !== undefined || dosyaAdi !== undefined)
+    && (typeof dosyaAdi !== 'string' || !dosyaAdi.trim() || dosyaAdi.length > 200)) {
+    return res.status(400).json({ error: 'Dosya adı geçersiz' });
+  }
   let r;
   if (dosya64 !== undefined) {
     // Excel (.xlsx / .xls) ya da HTML olarak kaydedilmis ekstre: tarayici dosyayi base64 gonderir
     if (typeof dosya64 !== 'string' || !dosya64.trim() || !/^[A-Za-z0-9+/=\s]+$/.test(dosya64)) return res.status(400).json({ error: 'Ekstre dosyası geçersiz' });
     if (dosya64.length > 7000000) return res.status(413).json({ error: 'Ekstre dosyası çok büyük (en fazla 5 MB)' });
-    if (typeof dosyaAdi !== 'string' || !dosyaAdi.trim() || dosyaAdi.length > 200) return res.status(400).json({ error: 'Dosya adı geçersiz' });
     const okunan = dosyadanTablolar(Buffer.from(dosya64, 'base64'), dosyaAdi.trim());
     if (!okunan.tablolar.length) return res.status(400).json({ error: (okunan.uyarilar[0] || 'Dosyada tablo bulunamadı').slice(0, 300) });
     r = depoEkstreTablolardan(okunan.tablolar);
   } else {
     if (typeof icerik !== 'string' || !icerik.trim()) return res.status(400).json({ error: 'Ekstre dosyası boş' });
     if (icerik.length > 5000000) return res.status(413).json({ error: 'Ekstre dosyası çok büyük (en fazla 5 MB)' });
-    r = depoEkstreAyristir(icerik);
+    r = depoEkstreAyristir(icerik, dosyaAdi?.trim());
   }
   if (r.hata) return res.status(400).json({ error: r.hata });
   const tarihler = r.satirlar.map((x) => x.tarih).sort();
   const gun = (t, n) => new Date(Date.parse(t + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
-  const bas = gun(tarihler[0], -3);
-  const bit = gun(tarihler[tarihler.length - 1], 3);
+  const donem = { bas: tarihler[0], bit: tarihler.at(-1) };
+  const bas = gun(donem.bas, -3);
+  const bit = gun(donem.bit, 3);
   const ad = tedarikci.trim();
+  const sube = req.user.sube_id;
+  const belgeGunu = `COALESCE(date(tarih), ${sqlYerelGun('olusturma')})`;
   const faturalar = db.prepare(
-    `SELECT id, fatura_no, tarih, toplam, belge_tipi FROM faturalar
-     WHERE sube_id = ? AND iptal_tarihi IS NULL AND COALESCE(NULLIF(tedarikci_ad, ''), '—') = ? AND durum NOT IN ('hata', 'okunuyor')
-       AND COALESCE(tarih, date(olusturma)) BETWEEN ? AND ? ORDER BY COALESCE(tarih, date(olusturma)), id`
-  ).all(req.user.sube_id, ad, bas, bit);
-  res.json({ tedarikci: ad, donem: { bas: tarihler[0], bit: tarihler[tarihler.length - 1] }, atlanan: r.atlanan, satir: r.satirlar.length, ...karsilastir(r.satirlar, faturalar) });
+    `SELECT id, fatura_no, tarih, ${belgeGunu} AS kayit_gunu, toplam, belge_tipi, belge_turu, durum, ettn,
+       para_birimi, fiyat_farki_yonu, fiyat_farki_toplam FROM faturalar
+     WHERE sube_id = ? AND iptal_tarihi IS NULL AND ters_islem_hareket_id IS NULL
+       AND COALESCE(NULLIF(tedarikci_ad, ''), '—') = ? AND durum NOT IN ('hata', 'okunuyor')
+       AND COALESCE(NULLIF(upper(trim(para_birimi)), ''), 'TRY') = 'TRY'
+       AND ${belgeGunu} BETWEEN ? AND ? ORDER BY ${belgeGunu}, id`
+  ).all(sube, ad, bas, bit);
+  const tedarikciler = db.prepare('SELECT id FROM tedarikciler WHERE firma_adi = ? LIMIT 2').all(ad);
+  const hareketler = tedarikciler.length === 1 ? cariHareketleri(sube, tedarikciler[0].id) : [];
+  const tersKayitlar = new Set(hareketler.flatMap((h) => [h.ters_odeme_id, h.ters_hareket_id]));
+  const bagliCari = db.prepare('SELECT 1 FROM faturalar WHERE sube_id = ? AND tedarikci_hareket_id = ?');
+  const cariKayitlar = hareketler.filter((h) => ['odeme', 'iade'].includes(h.hareket_turu) && h.para_birimi === 'TRY' && h.tutar > 0
+    && h.hareket_gunu >= bas && h.hareket_gunu <= bit && !h.ters_odeme_id && !h.ters_hareket_id && !tersKayitlar.has(h.id)
+    && (h.hareket_turu !== 'iade' || (!h.fatura_id && !bagliCari.get(sube, h.id))))
+    .map((h) => ({
+      id: h.id, tarih: h.hareket_gunu, fatura_no: h.belge_no, toplam: h.tutar,
+      para_birimi: h.para_birimi, hareket_turu: h.hareket_turu
+    }));
+  const sonuc = karsilastir(r.satirlar, faturalar, cariKayitlar, donem);
+  const kategoriler = ['farkli', 'hareket_farki', 'sadece_ekstrede', 'sadece_bizde', 'eksik_odeme', 'eksik_iade', 'mukerrer', 'mukerrer_bizde', 'belirsiz'];
+  const uyusmazliklar = kategoriler.flatMap((kategori) => sonuc[kategori].map((kanit) => ({
+    kategori, kanit, anahtar: createHash('sha256').update(JSON.stringify([ad, kategori, kanit])).digest('hex')
+  })));
+  res.locals.ekstre = {
+    tedarikci: ad, donem, para_birimi: 'TRY', atlanan: r.atlanan, satir: r.satirlar.length, ...sonuc, uyusmazliklar
+  };
+  next();
+}
+
+router.post('/ekstre-karsilastir', faturaYetki('goruntule'), ekstreOnizle, (_req, res) => res.json(res.locals.ekstre));
+
+function uyusmazlikAlanlari(govde, sube, varsayilan = {}) {
+  const { durum = varsayilan.durum ?? 'incelenecek', sorumlu_id: sorumlu = varsayilan.sorumlu_id ?? null,
+    not: notMetni = varsayilan.not ?? '', belge_fatura_id: belge = varsayilan.belge_fatura_id ?? null,
+    belge_referansi: referans = varsayilan.belge_referansi ?? '' } = govde;
+  const kimlikGecerli = (id) => id === null || (Number.isSafeInteger(id) && id > 0);
+  if (!uyusmazlikDurumlari.has(durum) || !kimlikGecerli(sorumlu) || !kimlikGecerli(belge)
+    || typeof notMetni !== 'string' || notMetni.length > 4000 || typeof referans !== 'string' || referans.length > 300) {
+    return { durumKodu: 400, hata: 'Uyuşmazlık bilgileri geçersiz' };
+  }
+  if (sorumlu !== null && !db.prepare("SELECT 1 FROM kullanicilar WHERE id = ? AND sube_id = ? AND aktif = 1 AND rol IN ('admin', 'eczaci')").get(sorumlu, sube)) {
+    return { durumKodu: 404, hata: 'Sorumlu kullanıcı bulunamadı' };
+  }
+  if (belge !== null && !faturaGetir(belge, sube)) return { durumKodu: 404, hata: 'Fatura bulunamadı' };
+  return { degerler: { durum, sorumlu_id: sorumlu, not: notMetni.trim(), belge_fatura_id: belge, belge_referansi: referans.trim() } };
+}
+
+router.post(uyusmazlikYolu, faturaYetki('duzenle'), ekstreOnizle, (req, res) => {
+  const onizleme = res.locals.ekstre;
+  const secilen = onizleme.uyusmazliklar.find((x) => x.anahtar === req.body.anahtar);
+  if (!secilen) return res.status(409).json({ error: 'Uyuşmazlık bulunamadı. Önizlemeyi yenileyin.' });
+  const sube = req.user.sube_id;
+  const alanlar = uyusmazlikAlanlari(req.body, sube, { sorumlu_id: req.user.id });
+  if (alanlar.hata) return res.status(alanlar.durumKodu).json({ error: alanlar.hata });
+  const zaman = new Date().toISOString();
+  const kayit = {
+    id: secilen.anahtar, sube_id: sube, tedarikci: onizleme.tedarikci, ...secilen, ...alanlar.degerler,
+    olusturan_id: req.user.id, guncelleyen_id: req.user.id, olusturma: zaman, guncelleme: zaman, revizyon: 1
+  };
+  const depo = ekstreIzlemeDeposu(sube);
+  if (depo.kaydet(kayit)) return res.status(201).json(kayit);
+  res.json(depo.getir(kayit.id));
+});
+
+router.put(uyusmazlikYolu + '/:id', faturaYetki('duzenle'), (req, res) => {
+  sayfaOnbellekBasliklari(res);
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const sube = req.user.sube_id;
+  const id = req.params.id;
+  const depo = ekstreIzlemeDeposu(sube);
+  const kayit = uyusmazlikIdGecerli(id) ? depo.getir(id) : null;
+  if (!kayit) return res.status(404).json({ error: 'Uyuşmazlık bulunamadı' });
+  const rev = revizyonOku(req, req.body);
+  if (rev.hata || rev.revizyon === null) return res.status(400).json({ error: rev.hata || 'Revizyon bilgisi gerekli' });
+  const alanlar = uyusmazlikAlanlari(req.body, sube, kayit);
+  if (alanlar.hata) return res.status(alanlar.durumKodu).json({ error: alanlar.hata });
+  const yeni = {
+    ...kayit, ...alanlar.degerler, guncelleyen_id: req.user.id, guncelleme: new Date().toISOString(), revizyon: rev.revizyon + 1
+  };
+  if (!depo.guncelle(yeni, rev.revizyon)) return res.status(409).json({
+    error: 'Uyuşmazlık değiştirildi. Güncel kaydı yükleyip tekrar deneyin.',
+    kod: 'revizyon_cakismasi', guncel_revizyon: depo.getir(id)?.revizyon ?? null
+  });
+  res.json(yeni);
 });
 
 // Fiyat farki (+ veya -), iade, hizmet ve genel gider faturalarini tedarikci cari hesabina isler (mal stogu degismez).
