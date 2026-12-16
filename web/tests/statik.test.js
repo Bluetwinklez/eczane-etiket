@@ -33,9 +33,14 @@ test('statik: açılış betikleri ve çevrimdışı kabuk ağ bütçesini korur
   const yollar = runInNewContext(sw + '\nKABUK', { self: { addEventListener() {} } });
   assert.equal(new Set(yollar).size, yollar.length);
   assert.ok(yollar.every((yol) => !/zxing|ocr|\/api\//.test(yol)));
+  const manifest = await (await fetch(s.base + '/mobil/manifest.webmanifest')).json();
+  for (const ikon of manifest.icons) assert.ok(yollar.includes('/mobil/' + ikon.src), ikon.src);
   for (const codec of ['br', 'gzip']) {
     const yanitlar = await Promise.all(yollar.map((yol) => kodluIstek(s.base, yol, codec)));
     assert.ok(yanitlar.every((yanit) => yanit.durum === 200));
+    const baslangicBetigi = await kodluIstek(s.base, '/mobil/baslangic.js', codec);
+    assert.equal(baslangicBetigi.basliklar['content-encoding'], codec);
+    assert.match(baslangicBetigi.basliklar.vary, /Accept-Encoding/i);
     const boyut = yanitlar.reduce((toplam, yanit) => toplam + yanit.boyut, 0);
     assert.ok(boyut <= 500 * 1024, `${codec}: ${boyut} bayt`);
   }
@@ -69,6 +74,13 @@ test('statik: mobil güncelleme HTML, betik ve servis çalışanını birlikte s
     const betik = await fetch(base + '/mobil/mobil.js?v=' + router.surum);
     assert.match(betik.headers.get('cache-control'), /immutable/);
     await betik.text();
+    const baslangic = '/mobil/baslangic.js?v=' + router.surum;
+    const kodlu = await kodluIstek(base, baslangic, 'br');
+    assert.equal(kodlu.durum, 200);
+    assert.match(kodlu.basliklar['cache-control'], /immutable/);
+    const ayni = await kodluIstek(base, baslangic, 'br', { 'If-None-Match': kodlu.basliklar.etag });
+    assert.equal(ayni.durum, 304);
+    assert.equal(ayni.boyut, 0);
     return worker.headers.get('etag');
   }
 
@@ -83,6 +95,11 @@ test('statik: mobil güncelleme HTML, betik ve servis çalışanını birlikte s
     assert.equal(eski.status, 409);
     assert.equal(eski.headers.get('cache-control'), 'no-store');
   }
+  fs.unlinkSync(path.join(kok, 'mobil/sw.js'));
+  router = statikSunucu({ kok, manifestYolu });
+  assert.equal((await fetch(base + '/')).status, 200);
+  assert.equal((await fetch(base + '/mobil/')).status, 200);
+  assert.equal((await fetch(base + '/mobil/sw.js')).status, 404);
 });
 
 test('statik: kamera ve OCR ilk çağrıda yüklenir, bağlantı hatası yeniden denenebilir', async (t) => {
@@ -134,20 +151,26 @@ test('statik: mobil çevrimdışı kabuk yalnız kendi sürümünün kaynakları
   const olaylar = {};
   const kayitlar = new Map();
   const silinenler = [];
+  const kurulumKipleri = new Map();
   let bagli = true;
   let atlandi = false;
+  let onbellekAdi;
   const fetchTaklidi = async (istek) => {
     if (!bagli) throw new Error('Çevrimdışı');
     return new Response(istek.url);
   };
   const cache = {
     async addAll(istekler) {
-      for (const istek of istekler) kayitlar.set(istek.url, await fetchTaklidi(istek));
+      for (const istek of istekler) {
+        const istekNesnesi = typeof istek === 'string' ? new Request(s.base + istek) : istek;
+        kurulumKipleri.set(istekNesnesi.url, istekNesnesi.cache);
+        kayitlar.set(istekNesnesi.url, await fetchTaklidi(istekNesnesi));
+      }
     },
     match: async (istek) => kayitlar.get(typeof istek === 'string' ? s.base + istek : istek.url)?.clone(),
     put: async (istek, cevap) => { kayitlar.set(istek.url, cevap); }
   };
-  const { surum, anaSayfa, kamera } = runInNewContext(await yanit.text() + '\n({ surum: SURUM, anaSayfa: ANA_SAYFA, kamera: KAMERA_BETIGI })', {
+  runInNewContext(await yanit.text(), {
     self: {
       addEventListener: (ad, calistir) => { olaylar[ad] = calistir; },
       clients: { claim: async () => {} },
@@ -158,8 +181,12 @@ test('statik: mobil çevrimdışı kabuk yalnız kendi sürümünün kaynakları
     Response,
     URL,
     caches: {
-      open: async (ad) => { assert.equal(ad, surum); return cache; },
-      keys: async () => [surum, 'eczanem-mobil-v80', 'baska-uygulama'],
+      open: async (ad) => {
+        onbellekAdi ??= ad;
+        assert.equal(ad, onbellekAdi);
+        return cache;
+      },
+      keys: async () => [onbellekAdi, 'eczanem-mobil-v80', 'baska-uygulama'],
       delete: async (ad) => { silinenler.push(ad); }
     },
     fetch: fetchTaklidi
@@ -167,6 +194,12 @@ test('statik: mobil çevrimdışı kabuk yalnız kendi sürümünün kaynakları
   const bitir = (ad) => new Promise((resolve) => olaylar[ad]({ waitUntil: resolve }));
   await bitir('install');
   assert.equal(atlandi, false);
+  assert.match(onbellekAdi, /^eczanem-mobil-[a-f0-9]{10}$/);
+  const sorgu = '?v=' + onbellekAdi.slice('eczanem-mobil-'.length);
+  const anaSayfa = '/mobil/' + sorgu;
+  const kamera = '/mobil/vendor/zxing.min.js' + sorgu;
+  assert.equal(kurulumKipleri.get(s.base + '/mobil/mobil.js' + sorgu), 'default');
+  assert.equal(kurulumKipleri.get(s.base + '/fonts/manrope-latin.woff2'), 'no-cache');
   await bitir('activate');
   assert.deepEqual(silinenler, ['eczanem-mobil-v80']);
   function iste(yol, mode = 'same-origin') {
@@ -176,6 +209,8 @@ test('statik: mobil çevrimdışı kabuk yalnız kendi sürümünün kaynakları
   }
   bagli = false;
   assert.equal(await (await iste('/mobil/index.html', 'navigate')).text(), s.base + anaSayfa);
+  assert.equal(await (await iste('/mobil/?kaynak=kisayol', 'navigate')).text(), s.base + anaSayfa);
+  assert.equal(iste('/mobil/?v=eski', 'navigate'), undefined);
   assert.equal(iste('/mobil/mobil.js?v=eski'), undefined);
   assert.equal(iste('/api/auth/me'), undefined);
   assert.equal(iste('/ocr/worker.min.js'), undefined);
@@ -199,12 +234,6 @@ test('statik: HTML tazelenir, js/css surumlu ve bir yil onbellekte, sikistirma a
     const js = await fetch(`${s.base}/js/app.js?v=${m[1]}`, { headers: { 'Accept-Encoding': 'gzip' } });
     assert.equal(js.headers.get('cache-control'), 'public, max-age=31536000, immutable');
     assert.equal(js.headers.get('content-encoding'), 'gzip');
-    const brotli = await fetch(`${s.base}/js/app.js?v=${m[1]}`, { headers: { 'Accept-Encoding': 'br' } });
-    assert.equal(brotli.headers.get('content-encoding'), 'br');
-    assert.match(brotli.headers.get('vary'), /Accept-Encoding/i);
-    const ayni = await kodluIstek(s.base, `/js/app.js?v=${m[1]}`, 'br', { 'If-None-Match': brotli.headers.get('etag') });
-    assert.equal(ayni.durum, 304);
-    assert.equal(ayni.boyut, 0);
     assert.equal((await fetch(s.base + '/js/app.js')).headers.get('cache-control'), 'no-cache', 'surumsuz istek dogrulanir');
     assert.equal((await fetch(s.base + '/mobil/sw.js')).headers.get('cache-control'), 'no-cache', 'service worker her zaman taze');
     assert.match((await fetch(s.base + '/fonts/manrope-latin.woff2')).headers.get('cache-control'), /max-age=604800/);

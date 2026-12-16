@@ -220,7 +220,8 @@ function statikSunucu({ kok = KOK, manifestYolu = MANIFEST_YOLU } = {}) {
   const sayfalar = new Map(SURUMLU_SAYFALAR.map((d) => [d, sayfaHazirla(d, surum, kok)]));
   const mobilVar = fs.existsSync(path.join(kok, MOBIL_SAYFA));
   if (mobilVar) sayfalar.set(MOBIL_SAYFA, sayfaHazirla(MOBIL_SAYFA, surum, kok));
-  const sw = mobilVar ? fs.readFileSync(path.join(kok, MOBIL_SW), 'utf8').replace('__STATIK_SURUM__', surum) : null;
+  const swYolu = path.join(kok, MOBIL_SW);
+  const sw = mobilVar && fs.existsSync(swYolu) ? fs.readFileSync(swYolu, 'utf8').replace('__STATIK_SURUM__', surum) : null;
   const hataYakalaYolu = path.join(kok, 'js/hataYakala.js');
   const hataYakala = fs.existsSync(hataYakalaYolu) ? fs.readFileSync(hataYakalaYolu, 'utf8') : '';
   const baslangicBetigi = (mobil) => `(${ozellikleriHazirla})(globalThis, ${JSON.stringify(surum)}, ${mobil});\n`;

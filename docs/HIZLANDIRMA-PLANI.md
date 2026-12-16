@@ -763,22 +763,22 @@ Bağımsız denetimde paket öncesi commit ile düzeltilmiş çalışma ağacı 
 | Hafif kipte giriş → en uzun görev | 639 / 819 | 549 / 754 | 100 |
 
 ### PAKET 09: Statik kabuk ve çevrimdışı bütçe
-- Durum: Statik kabuk uygulandı, ilk ekran font hedefi açık. Masaüstü 30 → 28, mobil 9 → 8 açılış betiğine indi. Belge penceresi ve yerel OCR ilk kullanımda yüklenir. Mobil web barkod okuyucu bu sürümde ilk çevrimiçi yüklemeden sonra çevrimdışı kullanılabilir. İlk kullanım bağlantısızsa elle barkod girişi açıktır. OCR motoru, dil dosyaları, belge görselleri ve API yanıtları SW kabuğunun dışında kalır. Mobil HTML, betikler ve SW aynı içerik sürümünü kullanır. Yeni SW, eski sürümü kullanan son sekme kapanınca etkinleşir. Fatura 20–22 işlerinin kapsamı açık.
-- Ölçüm: Kurulu Chrome 159 ile aynı sentetik bellek içi fikstürde, API oturumu hazır, masaüstü 1366×768 ve mobil 390×844. Önce ve sonra her ekran için 20 temiz bağlam kullanıldı. Süre navigasyondan fontların hazır olmasına, mobilde ayrıca SW kurulumunun tamamlanmasına kadardır. Ağ boyutu sıkıştırılmış statik yanıt gövdelerini sayar ve mobilde SW kurulum isteklerini de içerir. Cache Storage boyutu açılmış gövdelerin toplamıdır. Değerler ortanca / p95 sırasındadır.
+- Statik kabuk uygulandı. İlk ekran font hedefi açık. Masaüstü 30 → 28, mobil 9 → 8 açılış betiğine indi. Belge penceresi ve yerel OCR ilk kullanımda yüklenir. Mobil web barkod okuyucu ilk çevrimiçi yüklemeden sonra çevrimdışı çalışır. İlk kullanım bağlantısızsa elle barkod girişi açıktır. OCR motoru, dil dosyaları, belge görselleri ve API yanıtları SW kabuğunun dışında kalır. Mobil HTML, betikler ve SW aynı içerik sürümünü kullanır. Yeni SW, eski sürümü kullanan son sekme kapanınca etkinleşir. Bağımlı Paket 01 ana dalda. Fatura 20–22 ile ortak işler açık.
+- Bağımsız denetimde paket öncesi commit ile düzeltilmiş çalışma ağacı Chrome 159 ile aynı sentetik bellek içi fikstürde ölçüldü. API oturumu önceden açıldı. Masaüstü 1366×768 ve mobil 390×844 için ayrı ayrı 20 temiz bağlam kullanıldı. Süre navigasyondan fontların hazır olmasına, mobilde ayrıca SW kurulumunun tamamlanmasına kadardır. Testler eşzamanlı çalıştığı için süreler aynı makinedeki diğer yüklerden etkilenebilir. Ağ boyutu sıkıştırılmış statik yanıt gövdelerini ve mobildeki SW kurulum isteklerini kapsar. Cache Storage boyutu açılmış gövdelerin toplamıdır. Değerler ortanca / p95 sırasındadır.
 
 | Ölçüm | Önce | Sonra |
 | --- | ---: | ---: |
-| Masaüstü süre (ms) | 503,79 / 597,14 | 578,29 / 699,28 |
-| Mobil süre (ms) | 349,18 / 429,44 | 328,12 / 428,90 |
-| Masaüstü statik ağ (KiB) | 323,64 / 323,64 | 322,02 / 322,02 |
-| Mobil sayfa ve SW statik ağ (KiB) | 367,38 / 367,38 | 273,56 / 395,32 |
+| Masaüstü süre (ms) | 1.696,69 / 3.089,25 | 1.537,84 / 2.357,83 |
+| Mobil süre (ms) | 1.173,77 / 2.011,98 | 785,37 / 1.547,35 |
+| Masaüstü statik ağ (KiB) | 323,15 / 323,15 | 321,55 / 321,55 |
+| Mobil sayfa ve SW statik ağ (KiB) | 371,22 / 371,22 | 304,31 / 304,31 |
 | İlk ekran fontları, iki ekran (KiB) | 144,12 / 144,12 | 144,12 / 144,12 |
-| Masaüstü ilk ekran görselleri (KiB) | 1,44 / 1,44 | 1,44 / 1,44 |
-| Mobil ilk ekran görselleri (KiB) | 0,72 / 0,72 | 0,72 / 0,72 |
-| Mobil Cache Storage (KiB) | 831,65 / 831,65 | 481,99 / 481,99 |
-| Mobil Cache Storage kayıt sayısı | 22 / 22 | 20 / 20 |
+| Masaüstü ilk ekran `img` istekleri (KiB) | 0,72 / 0,72 | 0,72 / 0,72 |
+| Mobil ilk ekran `img` istekleri (KiB) | 0 / 0 | 0 / 0 |
+| Mobil Cache Storage (KiB) | 831,65 / 831,65 | 528,66 / 528,66 |
+| Mobil Cache Storage kayıt sayısı | 22 / 22 | 22 / 22 |
 
-- 28 betik ve 500 KiB ağ hedefleri karşılandı. Masaüstü yükleme süresi uzadı. Mobilde ortanca düştü, p95 birbirine yakın kaldı. Mevcut görünüm ve Türkçe glifler korunduğu için 100 KiB font hedefi karşılanmadı. HTML ve SW `no-cache`, içerik sürümlü mobil JS `immutable` döner. Birim testleri gzip/Brotli aktarım bütçesini, gövdesiz `304` yanıtını ve güncellemede HTML/SW sürüm eşleşmesini denetler. Chrome'un sahte kamerasıyla kabuk, ilk çevrimdışı tarama uyarısı, ilk çevrimiçi kamera ve sonraki çevrimdışı kamera doğrulandı.
+- 28 betik ve 500 KiB ağ hedefleri karşılandı. İlk ekranda dört font 144,12 KiB tuttu ve 100 KiB hedefi aşıldı. HTML ve SW `no-cache`, içerik sürümlü mobil JS `immutable` döner. SW sürümsüz varlıkları kurulumda yeniden doğrular. Birim testleri gzip/Brotli aktarım bütçesini, gövdesiz `304` yanıtını, manifest simgelerinin çevrimdışı erişimini ve güncellemede HTML/SW sürüm eşleşmesini denetler. Chrome'un sahte kamerasıyla sorgu parametreli kabuk, ilk çevrimdışı taramada elle giriş, ilk çevrimiçi kamera ve sonraki çevrimdışı kamera doğrulandı.
 
 - Bağımlı: 01
 - Dosyalar: `web/server/statik.js`, `web/public/index.html`, `web/public/mobil/index.html`, `web/public/mobil/sw.js`, `web/tests/statik.test.js`

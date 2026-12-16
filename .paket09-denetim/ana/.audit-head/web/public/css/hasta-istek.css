@@ -1,0 +1,10 @@
+.hasta-istek { min-height: 100vh; display: block; }
+.hasta-istek-icerik { max-width: 36rem; margin: auto; padding: 2rem 1rem; }
+.hasta-istek-icerik section { margin-block: 1rem; }
+.hasta-istek-icerik form { display: grid; gap: 0.75rem; }
+.hasta-istek-icerik form > button { justify-self: start; }
+.hasta-istek-icerik details { padding: 0.75rem; border: 1px solid var(--border); border-radius: 0.5rem; }
+.hasta-istek-icerik summary { cursor: pointer; font-weight: 600; }
+.hasta-istek-onay { display: flex; gap: 0.5rem; align-items: center; }
+.hasta-istek-onay input { width: auto; }
+.hasta-istek-balkupu { position: absolute; left: -10000px; }

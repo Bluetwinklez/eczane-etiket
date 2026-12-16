@@ -1,0 +1,701 @@
+# Değişiklik Günlüğü
+
+Bu proje [Semantic Versioning](https://semver.org/lang/tr/) benzeri bir
+sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__init__.py`
+içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
+penceresinde gösterilir.
+
+## [1.14.47]
+
+### Faturalar
+
+- Fatura işlemleri ihtiyaçlarla karşılaştırıldı ve eksikler için bir iş planı hazırlandı.
+
+### Görünüm
+
+- Web panelinde eksik İngilizce çeviriler eklendi.
+
+### Diğer
+
+- Bağımlılıklar güncellendi
+
+## [1.14.46]
+
+1.14.45'ten sonra birleşen 36 değişikliği (#333–#368) toplar.
+
+### Fatura okuma (yerel OCR)
+
+- Alt satıra düşen bilgiler artık kaleme ve faturaya bağlanıyor: toplamlar, fatura numarası, fatura ve vade tarihi, VKN, parti, SKT, barkod/GTIN.
+- Ay/yıl biçimli SKT, satır sonundaki yüzde oranları (barkodsuz satırlarda da), etiketli KDV ve iskonto oranları, noktalı birimle yazılan mal fazlası (M.F.) ve satıcı/tedarikçi adı ayrıştırılıyor.
+- ETTN ile satıcı kimliği ayrı okunuyor; belge türü ve tarih tanınıyor. Bozuk KDV metninde fatura miktarı korunuyor.
+
+### Alış Faturaları (web)
+
+- Kalem tablosunda Enter ile gezinme, satır bölme ve satır birleştirme.
+- Miadı geçmiş SKT için uyarı bayrağı; onay kontrol listesinde de gösteriliyor.
+- Aynı fotoğraf ikinci kez gönderilmiyor; açılamayan fatura görseli yeniden deneniyor; fatura kaydı sırasında OCR görünümü korunuyor.
+
+### Telefon
+
+- Fatura kalem kartından düzenleme (parti ve SKT dahil), kalem ekleme ve silme, kalemler penceresinden onaylama ve onaylı faturayı stoğa alma.
+- Aynı faturanın telefonda düzenlenmesiyle onaylanması artık çakışmıyor.
+- Fatura taslağı ve fotoğrafı işlem sürerken korunuyor; geciken ya da bekleyen kamera oturumu kapatılıyor; ürün araması eklendi.
+
+### Masaüstü etiket programı
+
+- Etiket önizlemesi ve A4 hasta çizelgesi yenilendi; yarım kalan etiket taslağı korunuyor.
+- Test baskısı ve geçmişten yazdırma sağlamlaştırıldı.
+
+### Genel
+
+- Uygulama güncelleme geçmişi gösteriliyor.
+- Kayıt uçlarında bozuk gövde (dizi, yanlış türde değer) reddediliyor: fatura, sipariş, mal kabul, tedarikçi, depo iade, veresiye, emanet, gider, görev, sayım, kampanya, nöbet, vardiya, çek/senet, kasa, hedef, hatırlatma ve müşteri grubu.
+
+Denenmeyenler: yerel OCR gerçek fatura fotoğraflarıyla, telefon gerçek cihazda, Medula/İTS/ÖKC gerçek bağlantıyla denenmedi.
+
+## [1.14.45]
+
+### Fatura ve mobil
+
+- Web fatura düzenleme ekranına yan fotoğraf önizleme paneli eklendi.
+- Yerel OCR artık parti/SKT alanlarını, aynı satırdaki fatura/vade tarihlerini, fatura numarasındaki bölüm boşluklarını ve etiketli toplamları daha doğru okuyor; barkod kontrol hanesi doğrulanıyor.
+- XML faturalarındaki parti ve SKT bilgileri stoğa taşınıyor; onay listesinde kuruş farkları ve mükerrer fatura kontrolü doğru tedarikçiyle gösteriliyor.
+- Mobil fatura görüntüleyicisinde klavye odağı, yakınlaştırma, kalemleri yeniden yükleme, silinen sayfa karekodu ve parola korumalı PDF / çoklu ZIP bildirimleri iyileştirildi.
+
+### Masaüstü etiket programı
+
+- Etiket ölçüleri otomatik reçete algılamasından ayrıldı; okunamayan Medula reçetesinde form korunuyor.
+- Başarısız etiket yazdırma ve A4 çizelge açılış hatalarında geçici PDF dosyaları temizleniyor.
+
+## [1.14.44]
+
+### Fatura ve mobil
+
+- Mobilde fotoğrafları döndürüp sıralayın. Çözünürlük veya kontrast düşükse gönderim öncesi uyarı görünür.
+- Yerel OCR ile faturayı okuyun, yükleme ilerlemesini izleyin ve kontrol gereken kalemleri kartlarda inceleyin. Bağlantı hatasından sonra gönderimi aynı taslakla yeniden deneyebilirsiniz.
+- OCR sonuçlarında bir kuruşluk toplam farkı da gösterilir. Web paneli, aynı şubenin son alışına göre yüzde 15’i aşan fiyat artışını işaretler.
+- Aynı ETTN ya da bağlantı kesintisinden sonra tekrarlanan aynı gönderim ikinci fatura oluşturmaz.
+
+### Masaüstü etiket programı
+
+- A4 ilaç çizelgesinin her sayfasında doz başlıkları tekrarlanır. Uzun adlar kenar boşluklarına sığdırılır.
+- Açılmayan yazıcı için hata gösterilir ve başarısız PDF kaydında var olan dosya korunur. Program dar ekranlarda pencereye sığar.
+
+## [1.14.43]
+
+### Hız ve donma
+
+- Depo iadesi onay beklerken aynı düğmeye tekrar basmak ikinci bir onay penceresi açmaz. Vazgeçerseniz iadeyi yeniden başlatabilirsiniz.
+
+### Veri taşıma
+
+- Dosya sütunlarını eşleştirmek için kullandığınız düzeni kaydederken, adını panelin kendi penceresinde girebilirsiniz. Varsa önceki ad hazır gelir.
+
+### Ayarlar
+
+- Yapay zekâ sohbetini kullanmak için yöneticinin Ayarlar'dan Claude anahtarını girmesi gerekir. Bağlantı yoksa sohbet penceresinden komut paletini açabilirsiniz. Yapay zekâ penceresi gerçek Claude bağlantısıyla henüz denenmedi.
+
+### Görünüm
+
+- Silme onayları, bilgi mesajları ve metin girişleri programın kendi penceresinde açılır. Bu pencereleri klavyeyle kullanabilir, Esc ile kapatabilirsiniz. Dar ekranda hızlı satışın üzerindeki pencereye de ulaşabilirsiniz.
+
+### Etiket programı
+
+- Panelde kullanım etiketi satırları otomatik kopyalanamazsa, satırlar bir pencere içinde gösterilir. Buradan elle kopyalayıp masaüstüne aktarabilirsiniz.
+
+### Sistem ekranı
+
+- Yönetici, İşlem Kaydı ekranında yapay zekânın hangi işlemi yaptığını ve kimin onay verdiğini görebilir. Sohbet mesajları işlem kaydına yazılmaz.
+
+### Diğer
+
+- Panelin sağ altından yapay zekâ sohbetini açabilirsiniz. Yetkinize göre stok, fiyat, son kullanma tarihi, sipariş, alış faturası ve satış özeti bilgilerine bakar. Önerdiği sayfayı düğmeye basarak açabilirsiniz.
+- Sohbet, yetkinize göre fatura bilgisi, ürün fiyatı veya raf yeri değişikliği önerebilir, sipariş taslağı hazırlayabilir ve eczane içi görev ekleyebilir. Onay kartında neyin değişeceğini görürsünüz. Yalnızca onay verdiğiniz işlemler uygulanır. Hasta, müşteri, reçete ve veresiye kayıtlarına dokunmaz.
+
+## [1.14.42]
+
+### Hız ve donma
+
+- Panel ilk açılışta daha az yükleme yapar. Bir sayfa ilk kez açıldığında hazırlanır ve sonraki geçişlerde o hazırlık tekrarlanmaz.
+- Ana sayfa, müşteri listesi, uzun süredir satılmayan ürünlerin raporu ve sipariş önerileri daha hızlı hazırlanır. Stok analizi yapılırken, faturalar dışa aktarılırken veya yedek indirilirken paneldeki diğer işler daha az bekler.
+- Bildirim zili her sayfa geçişinde yeniden kontrol yapmaz. Zili açtığınızda bildirimler güncellenir.
+
+### Veri taşıma
+
+- Dosyalardaki barkod, tutar, tarih ve adlar daha doğru okunur. Aynı ürünün farklı partileri ayrı kalır. Aktarım öncesi hangi satırların sorunlu olduğunu görebilir, hata listesini indirebilirsiniz.
+- Rapor çıktıları ve sütunlu metin dosyaları da okunur. Tekrarlanan başlık ve toplam satırları atlanır. Dosya satış veya hareket dökümüne benziyorsa uyarı çıkar ve stok aktarımı için elle seçim gerekir. Borç ve alacak ekstresinde aynı kişinin satırları tek açılış bakiyesinde toplanır.
+- Kayıtları değiştirmeden aktarımı deneyebilir, dosyadaki toplamlarla işlenecek tutarları karşılaştırabilirsiniz. Aynı dosya yeniden seçilirse uyarı çıkar. Aktarımdan önce yedek alınır. Yönetici, sonradan değişen kayıtları ve mali hareketleri koruyarak aktarımı geri alabilir.
+
+### Ayarlar
+
+- Ayarlar başlıklara ayrıldı ve arama eklendi. Yönetici işletme ve belge yedeği tercihlerini parolalar yer almadan dosyaya alabilir, içe aktarmadan önce değişiklikleri görebilir ve son ayar değişikliklerini inceleyebilir.
+- e-Arşiv KDV oranı boş veya hatalı girilirse uyarı çıkar ve eski değer korunur. Kullanım etiketi için seçtiğiniz ölçü bir sonraki açılışta da gelir.
+
+### Görünüm
+
+- Panelin sayfalarında renkler, düğmeler ve yazılar daha tutarlı görünüyor. Durmadan hareket eden süsler ve bulanık arka planlar azaltıldı. Hafif kip ile görsel efektleri daha da azaltabilirsiniz.
+- Ana sayfadaki kartlarda arama yapabilirsiniz. Hızlı satışta tam tutarı veya banknotu seçince para üstü hesaplanır.
+
+### Etiket programı
+
+- Yazı yazarken etiket ön izlemesi kısa bir beklemeden sonra yenilenir. Windows'ta kopyalanan metin değişmedikçe yeniden okunmaz. Böylece yazarken ve ilaç ararken program daha az oyalanır.
+- Etiketin renkleri ve yerleşimi yenilendi, eczane logosu ayrılan alana sığdırılıyor. Eski etiket kayıtları yıllara göre arşivlenir ve geçmişten yine görülebilir.
+- Kullanım talimatı açıkça belirtiyorsa etikette aç veya tok karnına bilgisi gösterilir. Panelin ana sayfasında satış kalemini seçerek o ürünün etiket ön izlemesini görebilirsiniz. Talimatta vakit yazmıyorsa doz kutuları boş kalır.
+
+### Sistem ekranı
+
+- Yönetici hız testi yapabilir, sonucu dosyaya kaydedebilir ve boş disk alanını, bellek kullanımını ve son yedek durumunu görebilir. Yavaş işlemlerin süreleri ayrı bir listede görünür ve liste sıfırlanabilir.
+
+### Diğer
+
+- Başka sayfaya geçtiğinizde satış sepeti ve yarım formlar korunur. Fatura yükleme, rapor hazırlama ve veri taşıma gibi işler sürer. Döndüğünüzde sonucu kendi sayfasında görürsünüz.
+- Ctrl+K ile açılan komut paletinden sayfalara gidebilir ve bazı işlemleri başlatabilirsiniz. Kayıt değiştiren işlemler önce ön izleme ve onay ister. Palet, ileride eklenecek yapay zekâ penceresinin temelini oluşturuyor.
+- Güncellemeden önce son kayıtları da içeren bir yedek alınır. Yedek alınamazsa program güncellemeyi durdurur.
+
+## [1.14.41]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Yarım kalan iş başka sayfaya geçince kaybolmaz.** Eskiden bir sayfada iş sürerken (kayıt, içe aktarma, fatura yükleme) ya da bir pencere doldurulmuşken başka sayfaya geçince o sayfa tamamen siliniyordu.
+  - Süren işlem arkada devam eder. Bitince "işlem tamamlandı" bildirimi çıkar; sayfaya dönünce sonuç ekrandadır.
+  - İçine bir şey yazılmış pencere ve form, sayfaya dönünce kaldığı gibi durur.
+  - Yarım işi olmayan sayfa eskisi gibi baştan çizilir, yani güncel veri görünür. Aynı anda en çok 5 sayfa saklanır.
+
+## [1.14.40]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Tedarikçiler sayfası telefonda kart olur:** Dar ekranda "Cari Hesap", "Düzenle" ve "Sil" düğmeleri yana kayıp gizleniyordu (cari hesap alış faturalarına bağlı olduğu için telefondan ulaşılamıyordu). Satırlar artık alt alta kart olarak görünür; her alanın adı kartta yazar, düğmeler ekranın içinde kalır. Masaüstü görünümü değişmedi.
+- Test: `e2e/tedarikci-telefon.spec.js` (düzeltme olmadan "Cari Hesap" düğmesi 788 pikselde, ekranın dışında kalıyordu).
+
+## [1.14.39]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Depo ekstresi Excel olarak da yüklenir:** Alış Faturaları > "Ekstre karşılaştır" artık `.xlsx` ve `.xls` dosyalarını da okuyor (depolar ekstreyi çoğunlukla Excel gönderir). Excel'in tarih sayıları (45810 gibi) tarihe çevrilir. CSV ve TXT eskisi gibi çalışır. Dosyada başlık satırı ilk 20 satırda aranır; ekstre gibi görünen ilk sayfa kullanılır.
+
+## [1.14.38]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde düzeltme var.
+
+- **Ekstre karşılaştırma telefonda:** Sonuç tabloları telefonda yana kayıyordu; "✍️ Elle gir" düğmesi, Borç ve Alacak sütunları ekranın dışında kalıyordu. Telefonda her satır artık alt alta bir kart: bütün alanlar ve düğme görünür.
+
+## [1.14.37]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Ekstre karşılaştırmasından elle fatura:** "Ekstrede var, sistemde yok" listesindeki her satırda "✍️ Elle gir" düğmesi var. Düğme, tedarikçi, fatura no, tarih ve tutarı ekstreden dolu bir elle fatura açar; geriye yalnızca kalemleri girmek kalır. Ekstrede alacak tarafında olan satır iade faturası olarak açılır.
+- Aynı tedarikçinin aynı numaralı faturası zaten varsa ikinci kez açılmaz.
+
+## [1.14.36]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Depo ekstresi karşılaştırma:** Alış Faturaları'nda yeni "📑 Ekstre karşılaştır" sekmesi var.
+  - Deponun gönderdiği cari ekstre (CSV ya da TXT) seçilen tedarikçinin faturalarıyla karşılaştırılır.
+  - Ekstrede olup sistemde olmayan faturalar (yüklenmemiş olabilir), tutarı farklı olanlar ve sistemde olup ekstrede olmayanlar ayrı listelenir.
+  - Faturalar önce fatura numarasıyla eşleştirilir; bulunamazsa aynı tutar ve en fazla 3 gün tarih farkıyla. Belge numarası olmayan alacak satırları ödeme sayılır.
+  - Türkçe sayı biçimi (1.234,50), "Borç/Alacak" ya da tek "Tutar" sütunu ve Windows'un Türkçe karakter kodlaması okunur.
+
+## [1.14.35]
+
+- **Etiket programı:** 1366×768 dizüstü ekranlarda "Son Yazdırılanlar" listesi artık görünür.
+  - Önceden canlı önizleme sabit 13 satır yer kaplıyordu ve listede yalnızca başlık kalıyordu.
+  - Önizleme artık ekranın boyuna göre küçülüyor (en az 5 satır), listede en az 4 kayıt görünüyor.
+  - Büyük ekranda değişiklik yok. Etiketin tamamı yine "Büyüt" ile görülebilir.
+
+## [1.14.34]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Fiyat farkı faturası tek tıkla tedarikçi hesabına işlenir.** Fatura ayrıntısında "± Tedarikçi hesabına işle" düğmesi var.
+  - Tutar, tedarikçinin cari hesabına fatura hareketi olarak eklenir. Belge numarası ve tarihi faturadan alınır. Vade, faturada varsa ondan, yoksa tedarikçinin vade gününden hesaplanır.
+  - Tedarikçi, faturadaki vergi numarasıyla bulunur. Eşleşen kayıt yoksa bir pencerede seçilir.
+  - Fatura bir kez işlenir; düğme "✓ Tedarikçi hesabına işlendi" olur ve fatura onaylı sayılır. Hareket Tedarikçiler ekranından silinirse fatura yeniden işlenebilir.
+  - Kilitli döneme ait fatura işlenmez.
+
+## [1.14.33]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde ve telefonda yenilik var.
+
+- **Fiyat farkı faturası:** Alış Faturaları'nda yeni belge tipi. Depo, daha önce gelen mal için fiyat farkını faturaladığında kullanılır.
+  - Mal gelmediği için stoğa alınmaz; "Stoğa al" kapalıdır, mal kabul de reddedilir.
+  - Ürünlerin son alış fiyatı hesabına katılmaz.
+  - Toplamlara alış gibi eklenir; özet kartında ayrıca gösterilir.
+  - Listede, ayrıntıda ve telefonda "Fiyat farkı" rozetiyle görünür; belge tipi süzgecinde seçilebilir. Excel ve muhasebe paketinde de "Fiyat farkı" yazar.
+  - Bildirim merkezindeki "stoğa alınmamış fatura" uyarısında sayılmaz.
+  - Borç tedarikçi hesabına kendiliğinden geçmez; Tedarikçiler ekranında fatura hareketi olarak işlenir.
+
+## [1.14.32]
+
+Etiket programının kendisi değişmedi; telefon uygulamasında ve kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Telefon, "Fatura Tara" ekranı:**
+  - Son faturalarda iade faturası "İade" rozetiyle görünür; tutarı eksi işaretli yazılır.
+  - Ürünleri önceki faturadan kendiliğinden bağlanan faturada "🧠 N ürün önceki faturadan" yazar.
+  - Liste artık yalnızca son 10 faturayı ister; eskiden 500 faturayı indirip 10'unu gösteriyordu.
+- **Web paneli (sunucu):** Fatura listesi `?limit=` alıyor (1–500). Her faturada önceki faturadan bağlanan kalem sayısı da geliyor (`hafiza_kalem`).
+
+## [1.14.31]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Ana sayfada alış faturası kartları:**
+  - Onay bekleyen faturalardan en eski 3'ü ve okunamayan faturalardan 2'si kart olarak görünür. Eskiden yalnızca bir tane görünüyordu, okunamayanlar hiç görünmüyordu.
+  - Sayılar artık bütün faturalardan hesaplanır; eskiden son 500 faturaya bakılıyordu.
+- **Doğrudan süzülmüş listeye gitme:** Ana sayfadaki "Faturalar" bağlantısı ve bildirim merkezindeki fatura uyarıları, Alış Faturaları sayfasını o durumdaki bütün faturalarla açar. Bu aydan eski bir fatura artık gizli kalmaz; eskiden sayfa yalnızca bu ayı gösteriyordu.
+- **Yeni durum seçeneği:** Alış Faturaları sayfasında "Onay bekleyen (hepsi)".
+
+## [1.14.30]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Bildirim merkezinde alış faturası uyarıları** (yönetici ve eczacı; tıklayınca Alış Faturaları açılır):
+  - Okunamayan fatura (kırmızı).
+  - Onay bekleyen fatura: okunmuş ya da girilmiş, henüz kontrol edilip onaylanmamış.
+  - Stoğa alınmamış fatura: 2 günden uzun süredir onaylı ama stoğa girmemiş. İade faturaları sayılmaz.
+  - Telefonda İngilizce çevirileri de var.
+- **SGK Dönem Kapanışı ve SGK Mali Kalemler:** ay seçici artık bütün satırı kaplamıyor (240 piksel). Dönem durumu rozeti, tanımlı olmayan bir renk sınıfı yerine gri rozetle görünüyor.
+
+## [1.14.29]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Alış faturasında ürün adı hafızası:** depolar ürünü kendi adıyla (ve bazen katalogda olmayan barkodla) yazar; eczacı böyle bir satırı katalogdaki ürüne bir kez elle bağlayınca program öğrenir. Aynı tedarikçiden (VKN'ye, yoksa adına göre) gelen sonraki faturalarda aynı ad ya da barkod kendiliğinden bağlanır. Büyük/küçük harf ve boşluk farkı (Türkçe İ/ı dahil) gözetilmez; başka tedarikçide bağlanmaz.
+    - Bu satırlarda "🧠 Önceki faturadan" rozeti ve "Unut" düğmesi var: yanlış bağlantı kaldırılır ve o tedarikçi için unutulur.
+    - Kaydetmek hafızayı şişirmez; stoğa alma önizlemesi bu bağlantıyı kullanır. Hafıza yedeğe dahil.
+  - **Fatura satırları:** "Katalog" rozeti tablonun en sağındaydı ve 1366 px ekranda tabloyu yana kaydırmadan görünmüyordu; artık ürün adının hemen altında.
+
+## [1.14.28]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde düzeltme ve yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **İade faturası:** e-Fatura'da tipi "İADE" yazan fatura artık iade faturası olarak kaydedilir. Önceden yalnızca bir uyarı çıkıyor, "Stoğa al" ile stoğa ve tedarikçi borcuna eklenebiliyordu (stok ve borç yanlış artıyordu).
+    - İade faturası stoğa alınmaz; ayrıntıda "Stoğa al" yerine pasif "İade faturası · stoğa alınmaz" düğmesi görünür.
+    - Listede "↩ İade" rozeti ve "Belge tipi" süzgeci (Alış / İade) var.
+    - Özet kartları ve tedarikçi bazında aylık toplamda iade alıştan düşer ("Net toplam"); iade faturaları ayrıca sayılır.
+    - Tip, ayrıntıdaki "Belge tipi" alanından elle değiştirilebilir. Excel'de "Belge Tipi" sütunu, muhasebe paketinde "İade faturası" yazar.
+    - Depo karşılaştırması ve son alış fiyatı önerisi iade faturalarını saymaz.
+  - **Giderler:** tarih süzgecindeki iki kutu etiketsiz ve sayfa genişliğinde alt alta duruyordu. Artık "Başlangıç" ve "Bitiş" etiketli, yan yana; sayfa bu ayla açılır ve tarih değişince liste kendiliğinden yenilenir.
+
+## [1.14.27]
+
+- **Etiket programı:**
+  - İlaç güvenlik uyarılarında grup adı artık sözcüğün başında aranır. Önceden B12 ampulü "BETOLVEX" adının içinde "ETOL" geçtiği için ağrı kesici (NSAİİ) sayılıyor, CORASPIN ile birlikte girilince yanlış "ciddi kanama riski" uyarısı çıkıyordu.
+  - Toplu reçetede aynı uyarı (ör. iki ağrı kesici) artık bir kez yazılır; önceden ilaç adları ters sırayla ikinci kez sayılıyordu.
+  - Yeni bilgi uyarısı: iki kan sulandırıcı (ör. CORASPIN ve PLAVIX) birlikte girilince hastaya kanama belirtilerini sormanız hatırlatılır. Uyarı listesi genel bilgiden yazıldı, resmî bir kaynakla doğrulanmadı.
+- **Eczam web paneli (kurulumla gelir):**
+  - **Alış faturasında vade tarihi:** e-Fatura'daki son ödeme günü (PaymentDueDate) okunur; fotoğraftan okumada da yapay zekâ faturada yazıyorsa vadeyi alır. Vade fatura ekranında görülür ve düzeltilir, listede ("Vade 15.01.2027", stoğa alınmamış ve vadesi geçmişse "geçti") ve Excel'de görünür, vadeye göre sıralanır. Fatura tarihinden önceki vade uyarı verir.
+  - Fatura stoğa alınınca tedarikçi cari hesabına **faturadaki vadeyle** işlenir; faturada vade yoksa eskisi gibi fatura tarihi + tedarikçinin vade günü kullanılır. Stoğa alınmış faturanın ekranında cari durumu (açık / ödendi / vadesi geçti, kalan borç) görünür.
+  - Tarihler GG.AA.YYYY yazılır: fatura listesi, mal kabul geçmişi, e-Fatura önizlemesi ve Stok Hareketleri'ndeki kritik stok SKT'si önceden "2027-07-12" biçimindeydi.
+
+## [1.14.26]
+
+- **Etiket programı:** yeni profil (ilk kurulum) artık eczacının kararındaki "☀️ Gündüz" temasıyla açılır; önceden sabit "Güneş" temasıyla açılıyordu. Var olan profiller kendi seçtikleri temada kalır.
+- **Eczam web paneli (kurulumla gelir):** Sistem Durumu sayfası ve kurulumdaki `surum.json` programın gerçek sürümünü gösterir; önceden hep "v1.0.0" yazıyordu (`web/package.json` sürümü hiç artırılmıyordu). Artık bir test üç sürümün (`eczane_etiket/__init__.py`, `pyproject.toml`, `web/package.json`) aynı olmasını denetler.
+
+## [1.14.25]
+
+Etiket programının kendisi değişmedi; telefon uygulamasında ve kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Telefon şifresiz bağlanır:** telefon uygulaması eczanenin Wi-Fi'sinde bilgisayarı bulur ve 6 haneli bir kod gösterir. Bilgisayarda oturumu açık kullanıcıya "Telefon bağlanmak istiyor" penceresi açılır; kod aynıysa "İzin ver" denir ve telefon o hesapla şifre sormadan açılır. Oturum süresi (8 saat) değişmedi; süre dolunca telefon kendi anahtarıyla yeniden girer. Şifre isteyen işlemler yine şifre ister.
+  - Eşleştirme yalnızca yerel ağdan istenebilir; istek 10 dakika geçerlidir, aynı yerden en fazla 3 bekleyen istek olur.
+  - Telefonun anahtarı sunucuda yalnızca özet olarak tutulur. Bağlı telefonlar bilgisayarda "Açık oturumlarım" penceresinde görünür ve kaldırılabilir. Şifre değişince, hesap kapatılınca ya da "Tüm oturumları kapat" denince telefonlar yeniden onay ister.
+  - Kullanıcı adı ve şifreyle giriş seçeneği duruyor.
+- **Demo kaldırıldı:** telefon uygulamasında "Demo ile dene" düğmesi yok; uygulama demo sunucusuna bağlanmaz, kayıtlıysa siler ve eczanenin bilgisayarını arar. Demo sunucusunda telefon demo hesabıyla kendiliğinden girmez; uygulamadaysa eczane aramasına döner. TestFlight derlemesi artık demoyla açılmaz.
+
+## [1.14.24]
+
+- **Etiket programı:**
+  - "Medula Çekim" düğmesi bazı temalarda görünmüyor ya da okunmuyordu; artık her temada okunur.
+  - Koyu temayla açılışta "Kullanım Talimatı" ve "Neden Kullanılır" kutuları beyaz zeminde açık yazıyla kalıyordu; artık temanın renklerini alır.
+- **Eczam web paneli (kurulumla gelir):**
+  - Tutar alanlarına (hediye çeki, özel sigorta, veresiye ve sigorta tahsilatı, kasa hareketi, sayılan nakit) boş, dizi ya da doğru/yanlış değeri gönderilince kayıt artık reddedilir; önceden 0 TL ya da 1 TL sayılabiliyordu. Yazı alanına nesne gönderilince "[object Object]" kaydedilmez.
+  - Hata mesajlarındaki tutarlar Türkçe yazılır (ör. "1.234,50 TL").
+  - "Hızlı satış" yüzen düğmesi hiçbir sayfada sayfanın son satırını örtmez.
+
+## [1.14.23]
+
+Etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **SGK reçete grupları:** ana sayfanın altında yöneticiye bugünkü ve bu ayki reçeteler A / B / C grubuna göre adet ve tutarla gösterilir. A: raporlu ilaç içeren reçete (Reçete Kontrol'de "rapor var" işareti ya da müşterinin süresi içindeki, satılan ilaçla eşleşen hasta raporu); B: geri kalan reçeteler. C (kan ürünü, sıralı dağıtım) kayıtlarda ayırt edilemediği için sayı yazılmaz ("—"). Medula'dan gelen reçetede tutar Medula'dan alınır. Şerit "kayıtlara göre (Medula değil)" diye işaretlidir; kural kamuya açık SGK kaynaklarından yazıldı, eczacı Medula fatura dökümüyle karşılaştırmalıdır.
+
+## [1.14.22]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Veresiye taksitlendirme (yeni):** Veresiye sayfasında müşterinin "Hesap / Tahsilat" penceresinde yönetici ya da eczacı borcun tamamını veya bir kısmını 2-24 taksite böler (ilk vade ve isteğe bağlı not). Taksitler her ay aynı gün vadelenir (ayın son günü korunur, 31 Ocak → 28/29 Şubat); kuruş farkı son taksite eklenir. Plandan sonra alınan tahsilatlar ve veresiye iadeleri en eski taksitten başlayarak düşülür; her taksit Ödendi, Kısmi, Bekliyor ya da Gecikti olarak görünür. Veresiye listesinde "Taksit" sütunu (geciken tutar ya da bir sonraki vade) ve "Taksiti Geciken" kutusu var; geciken taksit bildirim merkezine düşer. Bir müşterinin aynı anda tek açık planı olur; plan iptal edilebilir (borç değişmez). Kasiyer planı görür ve tahsilat alır, plan kuramaz.
+- **Telefon–bilgisayar bağlantısı:**
+  - **Güvenlik duvarı izni (yeni):** Kurulum, Windows Güvenlik Duvarında Eczam portlarını (3000 ve 3443; `.env` içinde değiştirildiyse o portlar) açmıyordu; ağ "Ortak" görünüyorsa ya da Windows'un sorusu kapatıldıysa telefon bilgisayarı hiç bulamıyordu. Kurulumun son sayfasında işaretli gelen "Telefonun bağlanabilmesi için Windows Güvenlik Duvarında izin ver" seçeneği yönetici onayı isteyip izni ekler. İzin yalnızca aynı yerel ağdaki cihazlara açılır, internete açılmaz. Başlat menüsünde "Eczam → Telefon Bağlantısına İzin Ver" kısayolu var. Program kaldırılınca izin de silinir.
+  - **Telefon uygulaması:** Otomatik taramaya telefon ve bilgisayar paylaşım (hotspot) ağları eklendi (192.168.43.x, 192.168.137.x, 172.20.10.x).
+  - **Bekleyen kayıtlar:** Wi-Fi açık ama bilgisayar kapalıyken telefonda bekleyen kayıtlar, bilgisayar açılınca kendiliğinden gitmiyordu. Artık telefon bekleyen kayıt varken dakikada bir bilgisayarı yokluyor ve ulaşınca kayıtları gönderiyor.
+
+## [1.14.21]
+
+- **Kargo etiketi (yeni, etiket programı):** Dosya → "Kargo Etiketi…" (komut aramasında da var). Gönderen (eczane adı, adres, telefon; adres bir sonraki sefer için hatırlanır), alıcı (ad, adres, ilçe, il, telefon), paket sayısı, "Soğuk zincir +2/+8 °C" ve "Kırılır" uyarıları, not. 10x15 cm termal ya da A4'e (kesip yapıştırmak için) basılır; gönderi no Code 128 barkodla yazılır, paket sayısı kadar sayfa çıkar (Paket 1/3, 2/3…). Telefonlar 0 5XX XXX XX XX biçimine getirilir. Alıcı adı formdaki hastadan gelir. Kargo firmasının barkodunun yerine geçmez.
+- **Eczam web paneli (kurulumla gelir):**
+  - **Banka mutabakatı (yeni):** Rapor → "Banka Mutabakatı". Banka hesabı eklenir, internet bankacılığından indirilen ekstre (CSV/TXT) yüklenir. Okuyucu ";", "," ve sekme ayıracını, "Tarih/Tutar" ya da "Borç/Alacak" sütunlarını, 1.234,56 ve 1,234.56 sayı biçimlerini ve Türkçe karakterli (Windows-1254) dosyaları tanır. Aynı dosya tekrar yüklenince kayıt çoğalmaz. Tutarı ve tarihi (±5 gün) tek bir kayıtla tutan hareket kendiliğinden eşleşir. Adaylar: girişte POS günü (banka %5'e kadar komisyon kesmiş olabilir; fark notta yazar), özel sigorta ödemesi, alınan çek/senet; çıkışta tedarikçi ödemesi (havale/kart), gider, verilen çek/senet. Karşılığı olmayan hareket (banka masrafı, faiz) açıklama yazılarak kapatılır; eşleşme geri alınabilir.
+  - **ÜTS bildirim defteri (yeni):** Müşteri & Eczacılık → "ÜTS Defteri". Ürün tipi "Medikal Ürün" olan ürünlerin satışları bekleyen olarak listelenir; iade edilen adet düşer. Liste CSV olarak alınır (ürün no, lot/seri, adet, alıcı TC). ÜTS'de bildirim yapıldıktan sonra satır lot ya da seri no ile "bildirildi" ya da "gerekmez" olarak işaretlenir. Program ÜTS'ye kendisi bağlanmaz.
+  - **Kasa:** satış tamamlanınca kasa ekranı yeniden çizilirken hemen başka sayfaya geçilirse eski ekranın kodu yeni sayfada hata veriyordu ("innerHTML" hatası); artık sayfadan çıkıldıysa çizim durur.
+
+## [1.14.20]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Dövizli nakit tahsilat (yeni):** Yönetici Kullanıcılar sayfasındaki "Döviz kurları" kartından USD, EUR ve GBP kurunu elle girer ya da "TCMB'den al" ile efektif alış kurunu alır. Kasada nakit ödemede para birimi seçilir; alınan döviz TL'ye çevrilir, para üstü TL verilir. Satış TL yazılır; döviz, cinsi, tutarı ve satış anındaki kurla saklanır. Kasa kapanışında beklenen nakit yalnızca TL'dir; kasada olması gereken döviz ayrıca gösterilir. Muhasebe kasa raporunda "Döviz (TL karşılığı)" sütunu var.
+  - **Anlaşmalı özel/tamamlayıcı sigorta (yeni):** Satış → "Özel Sigorta" sayfasında kurum tanımlanır (ad, vergi no, ödeme vadesi). Kasada "Özel sigorta" alanından kurum seçilir, kurum payı ve provizyon no girilir; hasta yalnızca kalanını nakit, kart ya da bölünmüş ödemeyle öder. Kurum payı ciroya dahildir, kasaya girmez; kurumdan alacak olarak izlenir. Kurum sayfasında alacak, tarih aralıklı satış dökümü (CSV) ve kurumdan gelen ödeme kaydı var. İadede kurum payı orantılı olarak alacaktan düşer, hastaya yalnızca kendi payı ödenir. Kasa kapanışı, muhasebe kasa raporu ("Özel sigorta payı" sütunu) ve muhasebe paketi buna göre; ödeme kaydı dönem kilidine uyar.
+  - **ÖKC:** kurum payı fişe ayrı ödeme satırı ("ozel_sigorta") olarak gönderilir; gerçek cihazla denenmedi.
+
+## [1.14.19]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Hediye çeki (yeni):** Satış → "Hediye Çekleri" sayfasında çek satılır (tutar, nakit ya da kart, isteğe bağlı alıcı ve son kullanma), "HC-XXXX-XXXX" kodu ve barkodlu çek yazdırılır. Kasada "Hediye çeki" alanına kod yazılıp uygulanır; satışın tamamı ya da bir kısmı çekle ödenir, kalan nakit, kart ya da bölünmüş ödemeyle alınır; para üstü kalan tutara göre hesaplanır.
+  - **Hesaplar:** çek satışı ciroya sayılmaz, parası kasaya (nakit) ya da POS'a (kart) girer; çek kullanılınca satışın cirosu tam yazılır, kasaya giren nakit/kart çekle ödenen kadar az beklenir. Kasa kapanışı, muhasebe kasa raporu ("Hediye çeki ile ödenen", "Hediye çeki satışı" sütunları) ve muhasebe paketi buna göre. İadede çekle ödenen pay çeke geri yüklenir, kalanı müşteriye ödenir. Kullanılmamış çeki yönetici iptal eder (para bugünün kasasından düşülür). Süresi dolan ya da iptal edilen çek kullanılamaz. Veresiye ve SGK satışında çek kullanılamaz.
+  - **ÖKC:** çekle ödenen kısım fişe ayrı ödeme satırı ("hediye_ceki") olarak gönderilir; gerçek cihazla denenmedi.
+
+## [1.14.18]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde yenilik var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Dönem kilidi (yeni):** Muhasebe → "🔒 Dönem kilidi". Yönetici muhasebeciye teslim ettiği dönemi kilitler; seçilen güne kadar (o gün dahil) giderler, tedarikçi cari hareketleri, alış iadesi, çek/senet ve alış faturaları eklenemez, değiştirilemez, silinemez; açık dönemdeki kayıt da kilitli bir tarihe taşınamaz. Satış ve mal kabul bugüne yazıldığı için etkilenmez. En geç dünün tarihi kilitlenebilir; kilidi yalnızca yönetici kaldırır.
+  - **Stok Analizi:** arama kutusuna yazıp hemen "SKT takibi" ya da "Kategori / Tedarikçi" sekmesine geçince gecikmeli arama ürün listesini o sekmenin üstüne çiziyordu; düzeldi. Dönem hızlı değiştirilince eski dönemin geç gelen sonucu yenisinin üstüne yazılmıyor.
+
+## [1.14.17]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde düzeltme ve yenilikler var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Mal kabul:** siparişe bağlı olmayan aynı fatura numarası (aynı tedarikçi) ikinci kez stoğa girmiyor; ekranda "Yine de stoğa kaydedilsin mi?" sorulur. "Kaydet" çift tıklamada iki kez gönderilmiyor (#224).
+  - **Kör kasa kapanışı (yeni ayar):** Kullanıcılar → Yetki Ayarları'ndan açılır. Açıkken kasiyer, kasadaki nakdi saymadan önce sistemin beklediği tutarı ve kapanıştan sonra farkı görmez, X raporunu açamaz; fark eczacı ve yöneticiye görünür. Varsayılan kapalı.
+  - **SKT (miad) etiketi:** Raf Etiketleri'nde "SKT (miad) etiketi" seçilince ay/yıl ve parti no girilip seçili ürünler için son kullanma tarihi etiketi basılır (karekodu olmayan ürünler için).
+
+## [1.14.16]
+
+- **Eczane Etiket:**
+  - **Reçete yapıştırma (Hızlı Yapıştır):** Medula ekranındaki "Doktor Adı Soyadı:", "Hekim Adı:", "Uzm. Dr. …", "Hasta T.C. Kimlik No:", doğum tarihi, cinsiyet, reçete türü, branş, telefon, adres, rapor no gibi başlık satırları artık ilaç sayılmıyor (eskiden doktorun ya da hastanın bilgisiyle etiket taslağı çıkıyordu). "Tanılar:" tanı olarak okunuyor (#221).
+  - **Gösterge paneli (F11):** koyu temalarda öngörü yazıları ve kart rakamları, açık temalarda soluk kart başlıkları okunmuyordu; renkler tonu korunarak okunur hale getirildi (#221). Öngörülerde yüzde eki sayıya uyuyor ("%50'si", "%40'ı"); 20 işlemden azla "en yoğun saat / ek personel" önerisi yapılmıyor; "PAROL" ile "Parol" en çok basılanlarda tek ilaç sayılıyor (#222).
+- **Eczam web paneli (kurulumla gelir) — Alış Faturaları:**
+  - **Elle giriş:** barkod okutunca (ya da yazınca) katalogdaki ürünün adı ve bu eczanenin o ürünü son aldığı faturadaki birim fiyat, iskonto, KDV oranı ve birim dolar; okuyucunun Enter'ı imleci miktara geçirir. Ürün adıyla katalogda aranabilir, listeden seçilince aynı bilgiler dolar. Tutar (miktar × fiyat − iskonto) ve KDV kendiliğinden hesaplanır; elle yazılan tutar ezilmez. "Toplamları satırlardan doldur" fatura toplamlarını satırlardan doldurur. Tedarikçi, Tedarikçiler listesinden ve önceki faturalardan seçilir; VKN boşsa dolar. Elle açılan faturada tarih bugünle başlar.
+  - **Liste:** seçili tarih aralığında yüklenen ama fatura tarihi başka döneme düşen faturalar için uyarı ve "Tarih süzgecini kaldır" düğmesi (eskiden yüklenen eski tarihli fatura listede kayboluyordu).
+  - **Güvenlik:** stoğa alınmış (mal kabule bağlı) fatura ve okunmakta olan fatura silinemiyor; ekranda bu faturalarda "Sil" düğmesi yok. Okuma sürerken silinen faturaya okuma sonucu yazılmıyor.
+
+## [1.14.15]
+
+Bu sürümde etiket programının kendisi değişmedi; kurulumla gelen Eczam web panelinde düzeltme ve yenilikler var.
+
+- **Eczam web paneli (kurulumla gelir):**
+  - **Ana sayfa (banko tahtası):** Medula/İTS kapalıyken "bağlı" yazmıyor (yalnızca canlı modda ve ayarlar tamamsa "canlı mod"); sahte "#İTS", "doğrulandı", "termal etiket hazır" yazıları kaldırıldı. Satış kartı gerçek tutarı, kalem sayısını, ödeme tipini, yerel saati ve satanı gösteriyor. Günün özeti (ciro, satış, aylık hedef, stok uyarıları, Yapılacaklar) geri geldi. Kasiyer yetkisi olmayan bilgiyi istemiyor. F5 sayfayı yeniden yüklüyor. Açık emanetler artık görünüyor (#215 ve sonrası).
+  - **Hızlı satış:** ana sayfadan barkod okutarak ya da adla ürün eklenip "Alınan" tutara göre para üstü hesaplanıyor; "Satışa aktar" ile ürünler kasadaki sepete geçiyor. Kasada nakit ödemede de "Nakit alınan → Para üstü" var.
+  - **Kullanım etiketi:** 50×30 ve A4 etikette 4 bölmeli doz çizelgesi (SABAH | ÖĞLE | AKŞAM | GECE); ana sayfada seçili satış için "Kullanım etiketi" ve F10.
+  - **Emanet:** açık emanet için karşı eczaneye tek tıkla WhatsApp ya da SMS (hazır metin; eczacı gözden geçirip gönderir).
+  - **Kasa:** okutulan karekodlu kutudan daha yakın SKT'li parti stokta varsa sorulur.
+  - **Reçete Kontrol:** reçete rengi rozeti (kırmızı, mor, turuncu, yeşil; kataloga bağlı ilaçlardan), stoktaki partisi 30 gün içinde dolan ilaç için SKT uyarısı, tek tıkla muadil karşılaştırma.
+  - **Görünüm:** gece modunda ve klasik görünümde okunmayan yazı kalmadı; "Turuncu" renk seçeneği kaldırıldı; 1440 pikselden dar ekranda sağ panel çekmece; telefonda sayfa başlığı kesilmiyor; indirim yokken "-0,00 TL" yazmıyor; ekran kilitliyken oturum biterse şifre iki kez sorulmuyor.
+
+## [1.14.14]
+
+- **Doz çizelgesi etikete basılır:** "Doz çizelgesi" işaretliyse 50×30, 60×40 ve 80×50 termal etikette talimatın altına 4 bölmeli çizelge (SABAH | ÖĞLE | AKŞAM | GECE) basılır. Yeri önceden ayrılır: talimat yazısı küçülür, alt bant (eczane adı) ezilmez. Daha önce çizelge hiç basılmıyordu.
+- **Canlı önizleme:** aynı çizelge önizlemede de görünür (siyah çerçeve, dolu bölmede koyu başlık). Barkod değeri yoksa önizleme uydurma barkod numarası göstermez.
+- **Sayısız talimat:** "Gerektiğinde sürünüz" gibi sayı içermeyen talimat çizelgeye "sabah 1" yazmıyordu; artık boş kalır.
+- **Okunmayan düğmeler:** "Eczam v3 (Gece)" temasında koyu zemin üstünde koyu yazılı düğmeler (Majistral, Hesaplar, Dashboard, Ayarlar, Test Etiketi, doz düğmeleri, hızlı talimatlar…) ve "Eczam v3 (Gündüz)" temasında koyu yeşil "Yazdır (F12)", "Medula Çekim", "Büyüt" düğmeleri okunuyor. Tema uygulanırken her düğme ve yazının zeminine göre kontrastı denetlenir (en az 4,5); yetmeyen yazı siyah ya da beyaza çekilir. Her tema için test var.
+- **Koyu temalar:** uyarı çipleri, açılır kutular ve zaman çipleri artık yalnızca "Gece Nöbeti" temasında değil, bütün koyu temalarda koyu renk alır (temada "is_dark" alanı).
+- **Durum şeritleri:** taslak ve güvenlik uyarısı şeritleri ile durum çubuğu yazısı koyu temada parlak açık zemin göstermez.
+- **Tema adı:** siyah-mavi OLED temanın adı "OLED Gece" oldu; bu temayı seçmiş profiller kendiliğinden yeni ada geçer.
+- **Varsayılan tema:** yeni kurulumda varsayılan tema yeniden "☀️ Gündüz" (eczacının kararı beklenirken güvenli seçim).
+- Etiket PDF'inde uyarı satırındaki emoji (bazı yazıcılarda kutu çıkıyordu) "!" oldu.
+
+## [1.14.13]
+
+- **Doz ızgarası:** "Günde 2x1,5" talimatı ızgarada "1/5" (beşte bir) görünüyordu; artık "1,5". "2x0,5" de "½" görünür.
+- **Geçmiş:** tarih süzgecinde bitiş günü seçilince o günün kayıtları listeye gelmiyordu; düzeldi.
+- **Dosyalar:** ilaç listesi, geçmiş ve profil dosyaları yazılırken hata olursa eski dosya bozulmaz; bozuk dosyanın kopyası saklanır.
+- **Geçmiş dosyası:** elle düzenlenip alanlarına yanlış türde değer yazılmış (ör. hasta adı sayı, uyarılar liste değil) geçmiş kayıtları pano ve gün sonu özetini çökertmez; kayıtlar okunurken toparlanır.
+- **Profiller:** profil düzenlenirken kimliği silinip profilin kaybolması önlendi; bozuk PIN kaydı programı çökertmez.
+- **Etiket:** boşluksuz çok uzun bir ilaç adı ya da parti/SKT satırı etiketten taşmaz.
+- **Eczam web paneli (kurulumla gelir):**
+  - **Veresiye:** tahsilat düğmesine iki kez basınca ya da bağlantı tekrar gönderince tahsilat iki kez yazılmaz.
+  - **Çek/senet:** `0,001 TL` sunucu hatası vermez; iade edilmiş belge doğrudan tahsil edilemez.
+  - **Kasa kapanışı:** kapanıştan sonra gelen satış ve iade, kayıtlı kapanışa göre fark olarak görünür.
+  - **Satış iadesi:** indirimli satışta parça parça iade ödenen tutarı aşmaz (1,01 TL'lik satışa 1,02 TL iade); karma ödemede kuruşlar doğru kanala düşer.
+
+## [1.14.12]
+
+- **Yedekleme:** yedek dosyası yazılırken hata olursa (disk dolu, kilitli dosya) yarım yedek kalmaz, eski yedek bozulmaz. Geri yükleme yarıda kalırsa önceki dosyalar geri konur; bozuk sıkıştırılmış arşiv anlaşılır hata verir.
+- **Z raporu ve fiş PDF'i:** PDF yazılırken hata olursa eski dosya bozulmaz. Gece yarısında alınan Z raporunda tarih ile saat birbirini tutar. Bozuk geçmiş kaydı Z raporunu çökertmez.
+- **Tutarlar:** fişte ve fiyat hesabında kuruşlar doğru yuvarlanır (10,125 TL → 10,13 TL); bozuk ya da eksi fiyat/adet eksi tutar üretmez.
+- **Eczam web paneli (kurulumla gelir):**
+  - **Transfer:** iptal edilen transfer teslim alınınca hedef şubeye stok eklenmez.
+  - **Emanet:** kısmi iade ile mahsup birlikte yapılınca iade sayısı yanlış görünmez. Yanlış partiden stok düşülmez. Aynı kapanış iki kez stok hareketi yazmaz.
+  - **Depoya iade:** aynı iade belgesi iki kez stoktan düşülüp cariye yazılamaz. Stok yetmezse iade kaydedilmez. Düğmeye iki kez basmak iki iade açmaz.
+
+## [1.14.11]
+
+- **İlaç Rehberi küçük ekranda:** pencere en küçük boyuta (860×560) inince alttaki "bu bilgiler genel özettir" uyarısı tamamen kayboluyordu; artık her boyutta en altta görünür. Hesaplar sekmesinde çocuk dozu kartının son alanı ve sonucu kesiliyordu; sekme artık kaydırılabilir.
+- Küçük ekranlı bilgisayarlarda (ör. 1024×600) İlaç Rehberi ekrandan büyük açılmaz.
+- **Profil PIN kodu:** PIN penceresinde "İptal"e basınca ya da pencere kapatılınca profilin PIN kilidi siliniyordu; artık hiçbir şey değişmez.
+- **İlaç listesi güncellemesi:** güncelleme yarıda kesilirse (ağ hatası, zaman aşımı) yerel ilaç listesi yarım listeyle eziliyordu; artık eski liste korunur. API'den büyük harfle gelen Türkçe form adları (ŞURUP, KAPSÜL) şablonlarla eşleşir.
+- **Gösterge:** "Bugünkü hasta" sayısında "İsmail" ile "ismail" iki ayrı kişi sayılıyordu; düzeldi.
+- **Stok:** miktar kutusu boş, harf ya da eksi bırakılınca program hata veriyordu; artık uyarı çıkar. Türkçe Excel'den kaydedilen (noktalı virgüllü, Windows-1254) stok CSV dosyaları okunur; okunamayan dosyada hata mesajı çıkar. Kimliği eksik stok kaydı her açılışta yeni kimlik alıp SKT/düzenle/sil işlemlerini bozuyordu; düzeldi.
+- **Geçmiş:** "Sıfırla" tarih süzgecini de temizler; CSV dışa aktarma kilitli dosyada çökmez.
+- **Eczam web paneli (kurulumla gelir):** sayım, müşteri isteği, sadakat ayarları, tedarikçi vadesi, vardiya notu, dolap sıcaklığı, duyuru ve reçete okumada yanlış türdeki değerler (ör. 0 adet, boş sayım) artık sessizce kabul edilmiyor.
+
+## [1.14.10]
+
+- **Yabancı dilde etiket talimatı (çeviri) doğru dozu yazar:** "Günde 2x1,5" İngilizcede "1 dose", "Günde 12x1" "1 time a day" olarak çevriliyordu. Artık kesirli ve birimli dozlar ("2x1,5", "3x1/2", "3x yarım ölçek", "8 saatte bir 2 tablet") doğru çevrilir; talimatta miktar yazmıyorsa miktar uydurulmaz.
+- **Açlık/tokluk yanlış eklenmez:** "Doktorun önerdiği şekilde" içindeki "tok" ya da "İlaç bitene kadar" içindeki "aç" yüzünden çeviriye "After meals" / "Before meals" ekleniyordu; artık yalnızca tam sözcük olarak aranır.
+- BÜYÜK harfle yazılmış talimatlarda "İÇİLECEK", "ÇİĞNENECEK", "DAMLATILACAK" gibi uygulama şekilleri tanınır.
+- **Eczam web paneli (kurulumla gelir):** Reçete Kontrol'de "Medula reçetelerini otomatik kontrol et" anahtarı (varsayılan kapalı; yalnızca canlı Medula ile).
+
+## [1.14.9]
+
+- Etiket programında değişiklik yok; bu sürüm kurulumdaki **Eczam web paneli** için:
+  - **Stok Analizi:** geçen yılın aynı dönemiyle karşılaştırma ve "Geçen yıl daha çok" etiketi (mevsimsel hatırlatma); kategori ve tedarikçi bazında görünüm (Excel'de iki yeni sayfa).
+  - **Bildirim merkezi:** "Bu hafta yeni stok uyarısı": bu hafta yeni bitecek / tükenen ve SKT riskli ürünler (eczacı ve yönetici görür).
+
+## [1.14.8]
+
+- Etiket programında değişiklik yok; bu sürüm kurulumdaki **Eczam web paneli** ve telefon uygulaması için:
+  - **Telefonda Fatura Tara:** PDF fatura yükleme, son faturalarda küçük resim ve dokununca tam ekran görüntüleyici (sayfa, büyüt, döndür).
+  - **Stok Analizi:** "Sipariş önerisi" düğmesi; bitecek ya da süzülen ürünlerden, seçilen gün kadar yetecek miktarda, en ucuza alınan depoya göre taslak sipariş (eldeki stok ve yoldaki siparişler düşülür).
+  - **Ana sayfa:** "Yapılacaklar"da stok durumu (bitecek / tükenen, SKT riski, satmayan).
+
+## [1.14.7]
+
+- Etiket programında değişiklik yok; bu sürüm kurulumdaki **Eczam web paneli** için:
+  - **Çapraz satış:** reçetedeki tanı ve etken maddeye, reçetesiz müşteride yaş grubu, şikâyet ve kronik hastalığa göre katalogdaki reçetesiz ürünlerden öneri; kaçınma kuralları ve etkileşim listesine takılan ürünler "kaçınılacak" olarak gösterilir. Hazır kurallar doğrulanmamıştır, eczacı düzenler.
+  - **Alış faturaları:** tedarikçi bazında aylık toplam; fatura ayrıntısında klavye kısayolları (Ctrl+S, Ctrl+Enter, Alt+N, Esc).
+
+## [1.14.6]
+
+- **İlaç güvenliği uyarıları Türkçe büyük harfte de çalışır:** ilaç adı Türkçe klavyeyle ya da Medula'dan BÜYÜK harfle gelince ("MAJEZİK", "COUMADİN", "KLACİD") "İ" harfi yüzünden ilacın sınıfı bulunamıyor, örneğin kan sulandırıcı + ağrı kesici "ciddi kanama riski" uyarısı hiç çıkmıyordu. Artık yazımdan bağımsız eşleşir.
+- **Eczam web paneli (kurulumla gelir):** Reçete Kontrol'de bekleyen numaralar Medula'dan doldurulur; Medula uyarıları ve "hangi branş hangi raporu yazar" başvuru sayfaları; görevlere etiket (SGK ret, Rapor bitiyor, Eksik ilaç, Doktor aranacak, Veresiye, Acil) ve "Bu reçeteden görev oluştur"; ekrandan kural ekleme düzeldi.
+
+## [1.14.5]
+
+- **Bozuk ayar dosyaları programı durdurmuyor:** `profiles.json` elle değiştirilmiş, yarım kalmış ya da beklenmeyen biçimdeyse program açılışta çöküp hiç açılmıyordu. Artık kullanılabilen profiller korunur, kullanılamayanlar atlanır, hiç yoksa varsayılan "Eczanem" profili açılır; bozuk dosyanın bir kopyası `profiles.json.bozuk` adıyla saklanır. Yanlış türdeki PIN kaydı PIN sorgusunu çökertmez.
+- Personel listesi (`staff.json`), talimat şablonları (`templates.json`), ilaç API ayarı (`api_config.json`) ve ilaç listesindeki kullanım sayacı (`drugs.json`) da bozuk ya da yanlış biçimli dosyada çökmeden varsayılana döner.
+
+## [1.14.4]
+
+- **Medula pano izleyicisi BÜYÜK harfli Medula metnini tanır:** Medula ekranındaki başlıklar ("T.C. KİMLİK NO", "TESLİM ALAN", "İLAÇ ADI", "KULLANIM PERİYODU") büyük harfle kopyalanınca "İ" harfi yüzünden eşleşmiyor, reçete otomatik yakalanmıyordu. Artık Türkçe harf kuralıyla karşılaştırılıyor.
+- **Çok büyük pano metni:** panoya Excel sayfası ya da günlük dosyası gibi çok büyük (200.000 karakterden uzun) bir metin kopyalanınca izleyici onu her 800 ms'de baştan taramaz ve reçete saymaz.
+- **Tedavi bitiş tarihi:** kesirli ve birimli dozlar doğru hesaplanır. "3x1/2" günde 3 tablet sayılıp bitiş tarihi erken basılıyordu (30 tablette 10 gün yerine artık 20 gün); "2x1,5", "günde 2 defa yarım", "2x1 ölçek" (100 ml şurupta 50 gün yerine 10 gün) ve "3x yarım ölçek" de düzeldi. Okunamayan talimatta eski davranış sürer.
+
+## [1.14.3]
+
+- **Hızlı Yapıştır (reçete metni):** yalnızca sıra numarası ("1.", "2)"), listede olmayan bir barkod, çizgi ya da tutar olan satırlar artık adı boş ilaç olarak listeye düşmüyor. Medula'dan ya da başka yerden kopyalanan metindeki görünmez karakterler (BOM, yön işaretleri) temizleniyor; bu yüzden eşleşmeyen ilaçlar artık eşleşiyor ve etikete görünmez karakter gitmiyor. İlaç eşleştirmesi Türkçe harf kuralıyla yapılıyor.
+
+## [1.14.2]
+
+- **Etikette Türkçe büyük harf:** kullanım şekli, tanı şeridi ve eczane adı büyütülürken "i" harfi noktasız basılıyordu ("GÜNDE IKI KEZ", "ENFEKSIYONU", "ŞIFA ECZANESI"). Artık "GÜNDE İKİ KEZ", "ENFEKSİYONU", "ŞİFA ECZANESİ". Önizleme, teslim fişi, gün sonu özeti ve hasta mesajı da düzeldi. Etiket dili İngilizce ya da Almanca seçilmişse o dilin kuralı uygulanır.
+- **Aramalar:** hasta ve stok aramasında büyük/küçük ve Türkçe harf farkı gözetilmez; "ışık" yazınca "IŞIK YILDIZ", "ali celik" yazınca "ALİ ÇELİK" bulunur. Aynı hasta iki farklı yazımla iki ayrı kişi sayılmaz.
+
+## [1.14.1]
+
+- **Ayarlar penceresi:** başlığı "Etiket Programı Ayarları" oldu (eczane programıyla karışıyordu). Sekme adları kısaldı, dar pencerede yarım kesilmiyor. Yazıların arkasındaki farklı renkli kutular gitti. "Kapat" düğmesi pencere kısa kalsa da görünür. Özet sekmesi kaydırılabilir. Pencere ekran boyutuna göre açılır.
+- Etikette saklama koşulu yazısı barkodun üstüne binmez (60x40 mm etikette çakışıyordu).
+
+## [1.14.0]
+
+- **Doz aşımı ve etkileşim uyarıları güvenilir hâle geldi:**
+  - Adı Türkçe büyük harfle yazılmış ilaçlarda ("KLACİD", "LİPİTOR", "DİAFORMİN", "İBUPROFEN") hiçbir uyarı çıkmıyordu; düzeltildi.
+  - Kullanım şekli elle yazılırken ya da doz düğmeleriyle değişince de doz aşımı denetlenir (eskiden yalnızca ilaç seçilirken bakılıyordu).
+  - "2x1,5", "3x1/2", "günde 2 defa yarım", "8 saatte bir 2 tablet", "3x5 ml" biçimleri okunur (eskiden "1,5" 1 sayılıyor, "saatte bir" hiç okunmuyordu).
+  - İlaç dozu doğru okunur: "875/125 MG" 875 mg (eskiden 125), "1 G" 1000 mg, "0,5 MG" 0,5 mg (eskiden 5). Şurupta "mg/5 ml" hesaba katılır.
+  - Adda doz yazmıyorsa 500 mg varsayılır ve uyarıda bu açıkça belirtilir; damla, puf ya da dozu bilinmeyen şurupta tahmin yürütülmez.
+- **Uyarı şeridi:** aynı uyarı iki kez yazılmaz; en ağır uyarı (KRİTİK) başta gelir; sığmayanlar için "+2 uyarı daha" yazar (eskiden ilk üçten sonrası sessizce gizleniyordu). Düzeyler Türkçe. Ses yalnızca uyarı değişince çalar. Şerit sola yaslı ve pencere genişliğine göre satır kırar.
+- **Üst menü:** dar pencerede sığmayan bölümler yarım kesilmek yerine "⋯" menüsüne taşınır ("Dashboard" yarım görünüyor, "Gün Sonu" hiç görünmüyordu).
+
+## [1.13.0]
+
+- **Uydurma tutar kaldırıldı:** program ilaç fiyatı tutmadığı hâlde her etiketi 95 TL sayıp "günlük ciro" gösteriyor, hastaya verilen fişe de aynı tutarı yazıyordu. Artık tutar ve ciro yalnızca kayıtta gerçek fiyat varsa görünür.
+  - Dashboard'un ilk kartı "Bugünkü hasta" sayısını gösterir; "Ciro" grafiği ve "Tutar" sütunu fiyat yokken gizlenir.
+  - F9 fişi "İlaç Teslim Fişi" oldu: ilaç, kullanım şekli, adet; altında "mali belge değildir" notu.
+  - "Z-Raporu" adı "Gün Sonu Özeti" oldu (yazarkasa Z raporu sanılmasın); "resmi rapor" ifadesi kaldırıldı.
+- **Teslim fişi düzeni:** uzun ilaç adı ve kullanım şekli kırpılmak yerine alt satıra geçer; termal fişin boyu içeriğe göre ayarlanır (uzun notlar kâğıdın dışında kalmıyordu); A4 fişte sütunlar üst üste binmez, 18'den fazla kalem artık atılmaz, yeni sayfaya geçer.
+- **Gün sonu özeti:** hasta sayısı ve "dikkat gerektiren stoklar" (SKT'si geçen, yaklaşan, azalan) eklendi; uzun ilaç adı adet sütununun üstüne binmez; başlıklardaki kare (□) işaretleri gitti; bozuk tarih verilince hata yerine bugünün özeti çıkar.
+- **Dashboard:** kart başlıklarının arkasındaki farklı renkli kutular düzeltildi; pencere ekrana göre boyutlanır ve kaydırılabilir, küçük ekranda "Kapat" düğmesi ve stok tablosu kesilmez.
+- Geçmiş ya da stok dosyası elle bozulmuşsa (liste değil, eksik alan, metin olarak yazılmış adet) ekranlar çökmez; bozuk satırlar atlanır.
+
+## [1.12.0]
+
+- **Otomatik günlük yedek:** program her gün ilk açılışta verilerin yedeğini alır; son 7 günün yedeği veri klasöründeki `yedekler` altında saklanır.
+- **Güvenli geri yükleme:** yedek önce doğrulanır (bozuk, yanlış biçimli ya da aşırı büyük dosya reddedilir), sonra mevcut verinin kopyası alınır, en son dosyalar değiştirilir. Önceden bozuk bir arşiv çalışan veriyi silebiliyor, zip olmayan dosyada hiçbir ileti çıkmıyordu.
+- Yedek artık İlaç Rehberi'ne eklenen eczane notlarını ve ekran ayarlarını da içerir.
+- **İlaç listesi içe aktarma:**
+  - Türkçe Excel'in ürettiği noktalı virgülle ayrılmış ve Windows-1254 kodlu CSV dosyaları doğru okunur (önceden bütün satır tek sütun sanılıyordu).
+  - "Adet" ya da "Adres" sütunu ilaç adı sanılmaz.
+  - Boş ya da yanlış dosya mevcut listeyi silmez.
+  - Mevcut ilaçların kullanım sayısı ve dosyada boş bırakılan bilgileri korunur; aynı ad iki kez alınmaz.
+  - Excel'in sayı olarak tuttuğu barkodlar ("8699…0.0") düzeltilir.
+- İlaç listesi dosyası bozuksa program varsayılan listeyle açılır.
+
+## [1.11.1]
+
+- **Basılan etikette uzun ilaç adı:** ad etiketin dışına taşıyor, tarih de adın üstüne basılıyordu. Artık ad en fazla iki satıra bölünür, tarih altına yazılır.
+- **Kullanım amacı şeridi:** uzun yazı iki yandan kırpılıyordu; artık sığmayan kısım "…" ile kesilir. Uzun hasta adı da etiket dışına taşmaz.
+- **Talimat alt banda taşmaz:** çok uzun talimat eczane adının yazdığı alt bandın üstüne binmez; sığana kadar küçülür.
+- **Ambalaj iki kez yazılmaz:** "AUGMENTIN ... 14 TABLET 14 Tablet" yerine ad bir kez yazılır (önizleme, etiket ve çizelge).
+- Önizlemede renkli şeritler artık tek satır yüksekliğinde.
+
+## [1.11.0]
+
+- **Yeni görünüm (varsayılan tema "Güneş"):**
+  - Dört canlı tema: 🌼 Güneş (krem, sarı, kömür), 🌤️ Gökyüzü (mavi, siyah), 🍑 Mercan, 🪻 Lila. Eski temalar da duruyor.
+  - Üst çubukta hap şeklinde bölüm menüsü (seçili bölüm koyu), büyük karşılama başlığı ve günün sayıları (bugün etiket, bugün hasta, kayıtlı ilaç).
+  - Bütün düğmeler ve kartlar yuvarlak köşeli; etiket önizlemesi koyu vurgu kartında.
+  - Pencere daralınca önizleme sütunu küçülür, form alanları tek sütuna iner; hiçbir alan kesilmez.
+- **İlaç Rehberi (Ctrl+R):** program artık yalnızca etiket basmıyor.
+  - **İlaç Bilgisi:** 31 sık kullanılan etken madde / ilaç grubu için kullanım, genel doz, nasıl alınır, yan etkiler, dikkat edilecekler, gebelik, etkileşimler, reçete türü ve rapor gerekliliği. Piyasa adıyla da bulunur. Her karta eczane notu eklenebilir.
+  - **Rapor Kuralları:** 12 ilaç grubu için SUT genel özeti (kim rapor düzenler, hangi koşullar aranır, ilgili SUT maddesi).
+  - **Reçete Türleri:** normal, yeşil, kırmızı, turuncu, mor ve izlemeye tabi ilaçlar.
+  - **Majistral:** 12 yaygın formül; bileşim istenen miktara ölçeklenir, hazırlama adımları, saklama, önerilen son kullanma. "Etikete Aktar" ile etiket formu tek tıkla dolar.
+  - **Hesaplar:** yüzde, seyreltme (C1×V1 = C2×V2), alligasyon ve kiloya göre çocuk dozu.
+  - **Etkileşim:** yazılan ilaçlar arasında ilaç–ilaç, besin ve 65 yaş üstü uyarıları.
+  - İlaç seçilince formun altında kısa not çıkar: etken madde, özel reçete türü, rapor maddesi.
+  - Rehberdeki bilgiler genel özettir; ürünün KÜB/KT'si, Medula provizyonu ve güncel SUT esastır (ekranda da yazar).
+- Kopyalanan talimatın Medula reçetesi sanılıp soru penceresi açması düzeltildi.
+
+## [1.10.0]
+
+- **Ana ekran yeniden düzenlendi:**
+  - Pencere artık ekranı kaplayarak açılır; boyutu ve konumu hatırlanır (önceden 850x670 açılıyor, içerik kesiliyordu).
+  - Üst çubuk sadeleşti: sık kullanılan beş düğme kaldı, diğer her şey **Dosya / Düzen / Görünüm / Araçlar / Yardım** menüsüne taşındı. Başlık ve eczane adı artık ekrandan taşmıyor.
+  - Etiket boyutu, etiket dili, tema ve yazı boyutu tek bir ayar satırında.
+  - Form kaydırılabilir; **Yazdır** düğmesi küçük ekranda da hep görünür.
+  - Önizleme ve geçmiş sütunu sabit genişlikte (önceden daracık kalıyordu).
+- **Yeni kolaylıklar:**
+  - **Komut Ara (Ctrl+K):** bütün işlemler yazarak bulunup çalıştırılır.
+  - **Sık kullanılan ilaçlar:** en çok etiketi basılan ilaçlar tek tıkla forma gelir.
+  - **Hastanın önceki ilaçları (🕘):** hastanın eski etiketleri listelenir, çift tıkla forma yüklenir.
+  - **Geçmişte arama:** "Son Yazdırılanlar" listesi hasta ya da ilaç adına göre süzülür.
+  - **Günlük sayaç:** alt çubukta bugün basılan etiket ve hasta sayısı.
+  - **Doz saati ekle (🕐):** talimata "Saat: 08:00 - 20:00" gibi saat bilgisi eklenir.
+  - **Etikete sığma uyarısı:** talimat seçili etiket boyutuna sığmayacaksa kırmızı uyarı.
+  - **Talimatı panoya kopyala.**
+  - **Yarım kalan etiket kaybolmaz:** form 15 saniyede bir taslağa yazılır; program kapanır ya da elektrik kesilirse açılışta "Geri yükle" bandı çıkar.
+  - **Temizlenen formu geri getir (Ctrl+Shift+Z).**
+  - **Son etiketi tekrar yazdır (Ctrl+L).**
+  - **Yazı boyutu (%90–%150)** ve **tam ekran (Alt+Enter).**
+- **Python yoksa otomatik kurulum:** `baslat.bat`, bilgisayarda Python 3.11+ bulamazsa önce winget ile, olmazsa python.org'daki resmi kurucuyla kendisi kurar. İndirilen kurucunun SHA-256 özeti ve dijital imzası doğrulanmadan çalıştırılmaz; yönetici yetkisi gerekmez.
+- Testler kullanıcının gerçek veri klasörüne (`~/.eczane_etiket`) artık dokunmuyor.
+
+## [1.8.0]
+
+- **30 Görsel/UX ve 30 Kodlama/Arka Uç Yeniliği (Büyük V2 Güncellemesi):**
+  - **Çoklu Dil Reçete Motoru (`translator.py`):** Reçete talimatlarını yabancı hastalar ve sağlık turistleri için İngilizce 🇬🇧, Arapça 🇸🇾, Almanca 🇩🇪 ve Rusça 🇷🇺 klinik standartlarda anında tercüme etme.
+  - **İleri Klinik Eczacılık & Güvenlik (`clinical.py`):**
+    - 200+ ilaç çifti arasında majör etkileşim ve kanama/toksisite kontrolü.
+    - Maksimum günlük doz aşımı uyarısı (Parasetamol >4000mg, İbuprofen >2400mg vb.).
+    - Kilo (kg) bazlı pediatrik doz hesaplayıcı ve süspansiyon ölçek rehberi.
+    - 65 yaş üzeri geriatrik Beers kriterleri risk filtresi.
+    - Besin-ilaç etkileşim kuralları (Greyfurt, Süt, Alkol, Demir).
+  - **Hasta Danışmanlık & WhatsApp / SMS Motoru (`counseling_msg.py`):** Hastanın cep telefonuna tek tıkla kopyalanıp gönderilebilen biçimlendirilmiş ilaç kullanım ve SGK bitiş tarihi bilgilendirme metinleri.
+  - **Gün Sonu Finansal Z-Raporu (`z_report.py`):** Kapanışta basılabilen, ciro, satılan ilaçlar, personel payı ve ıslak imza alanlı profesyonel PDF Z-Raporu.
+  - **SGK Katılım Payı & Finansal Hesaplayıcı (`pricing.py`):** Çalışan (%20), Emekli (%10), Raporlu (%0) ve Ücretli (%100) katılım payı, fiyat farkı ve KDV hesaplama motoru.
+  - **Sistem Sağlık ve Kendi Kendini Teşhis Modülü (`diagnostics.py`):** Python, Tkinter, DejaVu fontları, JSON yazma izinleri, ReportLab ve yazıcı durumunu anlık denetleyen teşhis paneli.
+  - **Yeni OLED & Gece Temaları (`theme.py`):** `ocean` (🌊 Okyanus Mavisi) ve `cosmic` (🌌 Kozmik Gece Neon) tema paletleri.
+  - **106 Kapsamlı Otomatik Test:** `tests/test_v2_features.py` dahil tüm testler %100 yeşil.
+
+## [1.7.0]
+
+- **Klinik Güvenlik & Mükerrer Doz Koruması (Drug Safety Guard):**
+  - Seçilen ilaç ile reçetedeki diğer ilaçlar arasında dinamik klinik çapraz kontroller eklendi:
+    - **Mükerrer Parasetamol:** Aynı reçetede birden fazla parasetamol içeren ilaç (ör. Parol + A-Ferin) girildiğinde 4000 mg toksisite sınırı uyarısı.
+    - **Çift NSAİİ:** İki farklı NSAİİ ağrı kesici (ör. Majezik + Apranax) girildiğinde mide kanaması ve böbrek yükü uyarısı.
+    - **Kan Sulandırıcı + NSAİİ:** Coraspin/Plavix gibi antiagreganlar ile NSAİİ'lerin birlikte kullanımında ciddi gastrointestinal kanama riski uyarısı.
+    - **Çift Antibiyotik:** Birden fazla sistemik antibiyotik kullanım uyarısı.
+    - **Çift Mide Koruyucu:** Birden fazla PPI / antasit kullanım uyarısı.
+    - **Çift Antihistaminik:** Birden fazla alerji ilacında aşırı sedasyon uyarısı.
+  - Arayüzde formun hemen üstünde anlık beliren renkli klinik uyarı bilgi bandı.
+- **Hasta İlaç Kullanım Çizelgesi (A4 PDF):**
+  - Hastaya verilmek üzere tek tıkla profesyonel A4 ebadında **"Hasta İlaç Kullanım Çizelgesi"** çıktısı alma desteği eklendi (`📄 Hasta Çizelgesi (A4)`).
+  - İlaç adı, kutu ambalajı, 4 sütunlu (Sabah | Öğle | Akşam | Gece) görsel doz matrisi, kullanım şekli & yemek zamanı, tanı/endikasyon, SGK tekrar alım tarihi ve hasta uyarı maddeleri tek bir şık dokümanda toplanır.
+- **2D DataMatrix (GS1 İTS Karekod) Akıllı Parti/Lot ve SKT Ayrıştırma:**
+  - Optik barkod okuyucudan gelen 2D karekoddan GTIN, Seri No (SN), Son Kullanma Tarihi (GG.AA.YYYY) ve Parti No (Lot No) otomatik ayıklanır.
+  - Formdaki yeni "Parti No" ve "SKT" alanlarına doldurulur ve etiket üzerine basılır.
+- **Hasta Geçmişi & Otomatik Tamamlama (Autocomplete):**
+  - Hasta adı alanına yazıldığında geçmişteki son 50 hasta listelenir; hasta seçildiğinde geçmiş ilaç geçmişiyle bağlantı kurulabilir.
+- **POS Kasa Sesli Geri Bildirim Sistemi:**
+  - Karekod/barkod okutulduğunda, etiket yazdırıldığında veya PDF kaydedildiğinde POS "bip" onay sesi; klinik güvenlik uyarılarında ise sesli ikaz verilir.
+- **Zenginleştirilmiş Türkiye İlaç Kütüphanesi:**
+  - 32 yeni popüler ilaç tohum verisine eklenerek toplam ilaç sayısı 67'ye ulaştı (kardiyovasküler, diyabet, antibiyotik, dermatoloji, solunum ve analjezikler).
+- **88 Kapsamlı Otomatik Test:**
+  - `tests/test_safety.py` ve `tests/test_patient_schedule.py` test paketleri eklenerek test sayısı 88'e çıkarıldı (%100 yeşil).
+
+## [1.6.0]
+
+- **Kalıcı Tema ve Yazıcı Tercihleri:** Arayüz teması (Gündüz, Gece Nöbeti, Eczane Yeşili) ve seçilen yazıcı eczane profiline kaydedilir; uygulama yeniden açıldığında otomatik yüklenir.
+- **Akıllı İlaç Ambalajı Çıkarma:** İlaç adı seçildiğinde (`AUGMENTIN 14 TABLET`, `PAROL 20 TABLET` vb.) ambalaj miktarı derişimlerden (`/5ml`) bağımsız olarak doğru ayıklanır ve forma doldurulur.
+- **Anında Otomatik SGK Bitiş Hesabı:** İlaç veya dozaj seçildiği anda SGK tekrar reçete yazdırabilme tarihi hesaplanır; tanımsız `_auto_calc_refill_date` hatası giderildi.
+- **Genişletilmiş Tıbbi Uyarı Çipleri (8 Seçenek, 2 Satır):** `🧊 Buzdolabında Saklayınız (2-8°C)` (Soğuk Zincir) ve `⏱️ Açıldıktan Sonra 15 Gün` (Kullanım Ömrü) çipleri eklendi.
+- **Toplu Reçete Ayrıştırmasında Tam Destek:** Hızlı yapıştır ile Medula'dan aktarılan reçetelerde ambalaj adedi, dozaj çizelgesi ve SGK kutu bitiş tarihi otomatik üretilir.
+- **Geçmiş & CSV Raporlama:** Geçmiş tablosuna ve CSV dışa aktarıma "SGK Bitiş" sütunu eklendi; geçmişten tekrar yazdırmada hedef yazıcı seçimi entegre edildi.
+- **Admin Paneli Profil Ayarları:** Eczane profili düzenleme formuna tema ve sistem yazıcısı seçicileri eklendi.
+- **GitHub Topluluk & CI/CD Dağıtımı:** Çoklu platform CI testleri (`.github/workflows/test.yml`), Windows bağımsız `.exe` derleme ve release iş akışı (`.github/workflows/release.yml`), `pyproject.toml`, `baslat.bat`, `CONTRIBUTING.md` ve `SECURITY.md` eklendi.
+- **Arayüz ve Dokümantasyon:** v1.6.0 yüksek çözünürlüklü ekran görüntüsü ve kapsamlı README mimari kılavuzu yenilendi.
+
+## [1.5.0]
+
+- **3 Temalı Dinamik Tasarım Motoru:** ☀️ Gündüz (Ferah Medikal), 🌙 Gece Nöbeti (Dark Mode), 🌿 Eczane Yeşili (Geleneksel Medikal) ve üst barda anlık tema değiştirici
+- **Pediatrik Mod (Çocuk Şurup & Damla Asistanı):** Çocuk tedavileri için tek tıkla 5ml / 2.5ml ölçek ve damla doz kalıpları
+- **Etiket Üzerinde Görsel Doz Çizelgesi:** Yaşlı ve yabancı hastalar için etiket üzerine 4 sütunlu `SABAH | ÖĞLE | AKŞAM | GECE` görsel matrisi basımı
+- **SGK Kutu Bitiş & Tekrar Alım Asistanı:** Ambalaj miktarı ve günlük doza göre kutu bitiş tarihini otomatik hesaplama ve etikete yazdırma
+- **Besin & İlaç Etkileşim Asistanı:** Süt ürünleri, greyfurt, çay/kahve ve alkol uyarılarını tek tıkla prospektüs notuna ekleme
+- **Doğrudan Sistem Yazıcısı Seçimi:** Varsayılan OS yazıcısını değiştirmeden doğrudan termal etiket yazıcısına çıktı gönderme
+
+## [1.4.0]
+
+- **Modern Slate & Medical Blue Tasarım:** Segoe UI tipografisi, şık koyu lacivert başlık ve canlı önizleme etiketi kartı
+- **Doz Zamanı & Açlık/Tokluk Asistanı Matrisi:** ☀️ Sabah, 🌤️ Öğle, 🌙 Akşam, 🛌 Gece ve 🍽️ Tok, 🥣 Aç, 🥪 Ara çipleri + 1x1, 2x1, 3x1, 4x1 doz çarpanları
+- **Özel Eczane Uyarı Çipleri:** Çalkalayınız, Uyku Yapabilir, Sütle Almayınız, Bol Su İle, Kutuyu Bitiriniz, Işıktan Koruyunuz etiketleri ve PDF güvenlik bandı
+- **Majistral (Yapma İlaç) Modu:** Eczane yapımı ilaçlar için tek tıkla 30 gün SKT, saklama koşulları ve haricen kullanım talimatları
+- **1D Barkod (Code128) Basımı:** Termal ve A4 etiketlerin altına taranabilir barkod basma desteği
+- **Hızlı Şablon Değiştirici:** Üst başlıktan 50x30, 60x40, 80x50 mm etiket boyutlarını doğrudan seçebilme
+- **Test Baskısı & Tekrar Yazdır:** Tek tıkla yazıcı kalibrasyon testi ve geçmişten tek tuşla tekrar yazdırma
+
+## [1.3.0]
+
+- Admin Panelinde silme onayı: ilaç, stok kaydı, personel ve talimat şablonu
+  silmeden önce artık onay isteniyor (önceden yalnızca profil silmede vardı)
+- Geçmiş & Raporlar sekmesine tarih aralığı filtresi (Başlangıç/Bitiş) ve
+  filtreli CSV dışa aktarım eklendi
+- Tedavi bitiş tarihi "GG.AA.YYYY" formatında değilse yazdırma/kaydetmeden
+  önce uyarı gösteriliyor
+- Forma "Ambalaj Bilgisi (opsiyonel)" alanı eklendi (etiket başlığında ilaç
+  adının yanına eklenir; `LabelEntry.package_info` daha önce vardı ama
+  formda kullanılmıyordu)
+- İlaç örnek listesine 7 yeni, iyi bilinen ürün eklendi (28 → 35)
+
+## [1.2.0]
+
+- İlk çalıştırmada kısa bir kurulum penceresiyle eczane adı/telefonu sorma
+- Uygulama ikonu (pencere başlığı + Windows .exe ikonu)
+- "Hakkında" penceresi (sürüm numarası, lisans, kaynak kod bağlantısı)
+
+## [1.1.0]
+
+- **Hızlı Yapıştır**: Reçete metnini yapıştırıp ilaçları otomatik ayrıştırarak
+  toplu etiket listesine aktarma (Medula bağlantısı değildir, tamamen yerel
+  metin ayrıştırmadır)
+- İstatistik/özet panosu (Admin Paneli → İstatistikler): en çok basılan
+  ilaçlar, en aktif personel, son 7 günün etiket sayısı
+- Stokta düşük miktar uyarısı: ürün başına opsiyonel minimum stok eşiği
+- İsteğe bağlı QR kod (yalnızca A4 sayfa şablonunda): ilaç bilgilerini
+  içeren, tamamen çevrimdışı okunan küçük bir kod
+
+## [1.0.0]
+
+- İlk MVP: Hızlı Etiket ekranı, forma göre değişen talimat butonları, tekli/
+  toplu etiket modu, Admin Paneli (profiller, ilaç listesi, talimat
+  şablonları, personel, geçmiş/raporlar, stok/SKT takibi, yedekleme),
+  barkod okuyucu desteği, Türkçe karakter desteği (gömülü DejaVu Sans),
+  Windows .exe paketleme (PyInstaller)
