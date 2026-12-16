@@ -91,6 +91,8 @@ const TABLO_SIRASI = [
   'faturalar',
   'fatura_kalemleri',
   'fatura_urun_hafizasi',
+  'tedarik_kampanyalari',
+  'tedarik_kampanya_urunleri',
   'urun_rehberi',
   'duyurular',
   'hediye_cekleri',

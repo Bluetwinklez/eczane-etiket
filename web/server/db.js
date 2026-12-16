@@ -1020,6 +1020,58 @@ sutunEkleGerekirse('emanetler', 'karsi_gln', 'TEXT');
 sutunEkleGerekirse('emanetler', 'kabul_durumu', "TEXT NOT NULL DEFAULT 'bekliyor' CHECK (kabul_durumu IN ('bekliyor', 'kabul', 'ret'))");
 sutunEkleGerekirse('emanetler', 'kabul_zamani', 'TEXT');
 sutunEkleGerekirse('emanetler', 'kabul_kullanici_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
+// Tedarikci kampanya kosullari (Paket 10): satis kampanyalarindan ayri, tarihli ve urune bagli.
+// Tutarlar kurus tamsayi; yalnizca sozlesmeyle dogrulanan kosul kesin kayip uretir.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS tedarik_kampanyalari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    tedarikci_id INTEGER NOT NULL REFERENCES tedarikciler(id),
+    ad TEXT NOT NULL,
+    tur TEXT NOT NULL CHECK (tur IN ('mf', 'yuzde_iskonto', 'tutar_ustu_indirim')),
+    baz_adet INTEGER CHECK (baz_adet IS NULL OR baz_adet > 0),
+    mf_adet INTEGER CHECK (mf_adet IS NULL OR mf_adet > 0),
+    iskonto_orani REAL CHECK (iskonto_orani IS NULL OR (iskonto_orani > 0 AND iskonto_orani < 100)),
+    esik_kurus INTEGER CHECK (esik_kurus IS NULL OR esik_kurus > 0),
+    indirim_kurus INTEGER CHECK (indirim_kurus IS NULL OR indirim_kurus > 0),
+    baslangic TEXT NOT NULL,
+    bitis TEXT NOT NULL CHECK (bitis >= baslangic),
+    dogrulama TEXT NOT NULL DEFAULT 'dogrulanmadi' CHECK (dogrulama IN ('dogrulanmadi', 'sozlesme')),
+    dogrulama_belgesi TEXT,
+    dogrulayan_kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    dogrulama_zamani TEXT,
+    aktif INTEGER NOT NULL DEFAULT 1 CHECK (aktif IN (0, 1)),
+    notlar TEXT,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    revizyon INTEGER NOT NULL DEFAULT 1,
+    olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_tedarik_kampanya_tarih ON tedarik_kampanyalari (sube_id, tedarikci_id, baslangic, bitis);
+  CREATE TABLE IF NOT EXISTS tedarik_kampanya_urunleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kampanya_id INTEGER NOT NULL REFERENCES tedarik_kampanyalari(id) ON DELETE CASCADE,
+    ilac_id INTEGER REFERENCES ilaclar(id) ON DELETE CASCADE,
+    barkod TEXT,
+    CHECK (ilac_id IS NOT NULL OR barkod IS NOT NULL)
+  );
+  CREATE INDEX IF NOT EXISTS idx_tedarik_kampanya_urun ON tedarik_kampanya_urunleri (kampanya_id);
+`);
+// Gider belgesi baglantisi (Paket 10): ayrintili kategori, sabit/degisken ve tekil kaynak referansi.
+// Ayni belge (ayni VKN + belge no ya da ayni fatura) yalnizca bir gider kaydina baglanabilir.
+{
+  const giderSutunlari = new Set(db.prepare('PRAGMA table_info(giderler)').all().map((k) => k.name));
+  for (const [sutun, tanim] of [
+    ['alt_kategori', 'TEXT'],
+    ['gider_tipi', "TEXT CHECK (gider_tipi IS NULL OR gider_tipi IN ('sabit', 'degisken'))"],
+    ['kaynak_fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL'],
+    ['kaynak_ref', 'TEXT']
+  ]) if (!giderSutunlari.has(sutun)) db.exec(`ALTER TABLE giderler ADD COLUMN ${sutun} ${tanim}`);
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_giderler_kaynak_ref ON giderler (sube_id, kaynak_ref) WHERE kaynak_ref IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_giderler_kaynak_fatura ON giderler (kaynak_fatura_id) WHERE kaynak_fatura_id IS NOT NULL;
+  `);
+}
 
 
 // Etken madde ciftleri arasindaki bilinen etkilesimler (madde_a < madde_b sirali saklanir)

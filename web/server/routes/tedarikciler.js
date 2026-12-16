@@ -1,4 +1,4 @@
-const { yerelGun, sqlYerelGun } = require('../zaman');
+const { yerelGun, sqlYerelGun, gecerliGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
@@ -174,6 +174,100 @@ router.delete('/hareketler/:id', requireRole('admin'), (req, res) => {
   res.status(sonuc.durum).end();
 });
 
+// ---- Tedarikci kampanya kosullari (satis kampanyalarindan ayri) ----
+const kampanya = require('../tedarikKampanyasi');
+
+function donemOku(q) {
+  const bas = q.bas ?? q.baslangic;
+  const bit = q.bit ?? q.bitis;
+  if (bas === undefined && bit === undefined) {
+    const bugun = yerelGun();
+    return { bas: `${bugun.slice(0, 7)}-01`, bit: bugun };
+  }
+  if (typeof bas !== 'string' || typeof bit !== 'string' || !gecerliGun(bas) || !gecerliGun(bit) || bit < bas) return { hata: 'Dönem başlangıç ve bitiş günü geçersiz' };
+  return { bas, bit };
+}
+
+function kimlikOku(v) {
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+router.get('/kampanyalar', yonetici, (req, res) => {
+  const tedarikciId = req.query.tedarikci_id === undefined ? null : kimlikOku(req.query.tedarikci_id);
+  if (req.query.tedarikci_id !== undefined && !tedarikciId) return res.status(400).json({ error: 'Tedarikçi geçersiz' });
+  const tarih = req.query.tarih;
+  if (tarih !== undefined && (typeof tarih !== 'string' || !gecerliGun(tarih))) return res.status(400).json({ error: 'Tarih geçersiz' });
+  res.json(kampanya.kampanyalariListele(req.user.sube_id, { tedarikciId, tarih: tarih || null, tumu: req.query.tumu === '1' }));
+});
+
+router.get('/kampanyalar/eksikler', yonetici, (req, res) => {
+  const d = donemOku(req.query);
+  if (d.hata) return res.status(400).json({ error: d.hata });
+  const tedarikciId = req.query.tedarikci_id === undefined ? null : kimlikOku(req.query.tedarikci_id);
+  if (req.query.tedarikci_id !== undefined && !tedarikciId) return res.status(400).json({ error: 'Tedarikçi geçersiz' });
+  res.json(kampanya.donemKampanyaOzeti(req.user.sube_id, d.bas, d.bit, tedarikciId));
+});
+
+router.get('/kampanyalar/fatura/:faturaId', yonetici, (req, res) => {
+  const f = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(kimlikOku(req.params.faturaId), req.user.sube_id);
+  if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  const kalemler = db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira, id').all(f.id);
+  res.json({ fatura_id: f.id, ...kampanya.faturaKampanyaKontrolu(f, kalemler) });
+});
+
+function kampanyaYaz(req, res, mevcut) {
+  const hazir = kampanya.kampanyaHazirla(req.body, mevcut);
+  if (hazir.hata) return res.status(400).json({ error: hazir.hata });
+  if (!db.prepare('SELECT 1 FROM tedarikciler WHERE id = ?').get(hazir.kampanya.tedarikci_id)) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
+  if (!kampanya.urunlerGecerliMi(hazir.urunler)) return res.status(400).json({ error: 'Kampanya ürünü katalogda bulunamadı' });
+  if (hazir.kampanya.tur === 'mf' && hazir.urunler === null && mevcut && !mevcut.urunler.length) {
+    return res.status(400).json({ error: 'MF kampanyası en az bir ürüne bağlı olmalı' });
+  }
+  return hazir;
+}
+
+router.post('/kampanyalar', yonetici, (req, res) => {
+  const hazir = kampanyaYaz(req, res, null);
+  if (!hazir || res.headersSent) return;
+  const id = kampanya.kampanyaEkle(req.user.sube_id, req.user.id, hazir);
+  res.status(201).json(kampanya.kampanyaGetir(id, req.user.sube_id));
+});
+
+router.put('/kampanyalar/:kid', yonetici, (req, res) => {
+  const mevcut = kampanya.kampanyaGetir(kimlikOku(req.params.kid), req.user.sube_id);
+  if (!mevcut) return res.status(404).json({ error: 'Kampanya bulunamadı' });
+  if (!duzNesneMi(req.body) || Number(req.body.revizyon) !== mevcut.revizyon) {
+    return res.status(409).json({ error: 'Kampanya başka bir yerde değiştirildi; yeniden açıp tekrar deneyin.', kod: 'revizyon', revizyon: mevcut.revizyon });
+  }
+  const hazir = kampanyaYaz(req, res, mevcut);
+  if (!hazir || res.headersSent) return;
+  if (!kampanya.kampanyaGuncelle(mevcut, req.user.id, hazir)) {
+    return res.status(409).json({ error: 'Kampanya başka bir yerde değiştirildi; yeniden açıp tekrar deneyin.', kod: 'revizyon' });
+  }
+  res.json(kampanya.kampanyaGetir(mevcut.id, req.user.sube_id));
+});
+
+// Silme yerine pasife alinir: gecmis faturalarin kampanya kaniti korunur
+router.delete('/kampanyalar/:kid', yonetici, (req, res) => {
+  const sonuc = db.prepare(`UPDATE tedarik_kampanyalari SET aktif = 0, revizyon = revizyon + 1, guncelleme = datetime('now')
+    WHERE id = ? AND sube_id = ? AND aktif = 1`).run(kimlikOku(req.params.kid), req.user.sube_id);
+  if (!sonuc.changes && !db.prepare('SELECT 1 FROM tedarik_kampanyalari WHERE id = ? AND sube_id = ?').get(kimlikOku(req.params.kid), req.user.sube_id)) {
+    return res.status(404).json({ error: 'Kampanya bulunamadı' });
+  }
+  res.status(204).end();
+});
+
+router.get('/:id/kampanya-uyumu', yonetici, (req, res) => {
+  const t = db.prepare('SELECT id FROM tedarikciler WHERE id = ?').get(kimlikOku(req.params.id));
+  if (!t) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
+  const d = req.query.bas === undefined && req.query.bit === undefined
+    ? { bas: `${Number(yerelGun().slice(0, 4)) - 1}${yerelGun().slice(4)}`, bit: yerelGun() }
+    : donemOku(req.query);
+  if (d.hata) return res.status(400).json({ error: d.hata });
+  res.json(kampanya.kampanyaUyumu(req.user.sube_id, t.id, d.bas, d.bit));
+});
+
 router.get('/:id', (req, res) => {
   const row = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
@@ -234,6 +328,9 @@ router.put('/:id', yonetici, (req, res) => {
 router.delete('/:id', yonetici, (req, res) => {
   const existing = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
+  if (db.prepare('SELECT 1 FROM tedarik_kampanyalari WHERE tedarikci_id = ? LIMIT 1').get(existing.id)) {
+    return res.status(409).json({ error: 'Kampanya koşulu kayıtlı tedarikçi silinemez' });
+  }
   const hareketler = cariHareketleri(undefined, existing.id);
   if (hareketler.some((h) => h.istek_anahtari !== null || h.ters_odeme_id !== null)) {
     return res.status(409).json({ error: 'Ödeme işlem geçmişi olan tedarikçi silinemez' });
