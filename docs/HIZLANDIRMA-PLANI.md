@@ -786,6 +786,7 @@ Aynı Windows ortamında yerel Chrome ile 20'şer temiz tarayıcı bağlamında 
 | Mobil hazır süresi | 396,8 / 726,6 ms | 361,0 / 972,6 ms | — |
 
 ### PAKET 10: Telefon boşta yoklaması
+- Durum: Uygulandı (tarayıcıda ölçüldü; gerçek telefonda pil/uyanma ölçülmedi). `mobil.js` içindeki `gorunurYoklama` görünmeyen sekmede zamanlayıcı kurmaz, görünür olunca bekleme sıfırlanır ve tek tazeleme hemen yapılır. Fatura listesi (4 sn), eşleşme beklemesi (2 sn) ve bekleyen kayıt yoklaması (60 sn; ulaşılamazsa 5 dk'ya kadar uzar) bunu kullanır; fatura aralığı 4 sn'den 10 dk sonra dakikada 1'e uzar. Rozet çağrısı tek yolda toplandı: ekran değişiminde en çok 15 sn'de bir ve sürerken ikinci istek açılmaz; Bildirim ekranı aynı sayacı kullanır. Oturum sonu, sekme görünür olunca giden ilk istekteki 401 ile algılanır (oturum süresine dokunulmadı). Ölçüm (iPhone 13 görünümü, sahte saat, 10 dk, tek koşu): gizli sekmede fatura bekleyen ekran 149 → 0 istek, gizli eşleşme beklemesi 5 dk'da 121 → 0, görünür bekleyen fatura 14,9 → 2,2 istek/dk, görünür boşta 0 → 0, 20 hızlı ekran değişiminde rozet isteği 20 → 1. Bütçe: `web/e2e/mobil.spec.js` (boşta yoklama testleri), `web/tests/mobil-yoklama.test.js`.
 - Bağımlı: 01
 - Dosyalar: `web/public/mobil/mobil.js`, `web/public/mobil/mobil-islemler.js`, `web/public/mobil/mobil.css`, `web/e2e/mobil.spec.js`
 - Yapılacak: 1. Rozet çağrısını birleştir. 2. Görünmeyen sekmede artan bekleme ve durdurma. 3. Fatura paketleriyle birlikte 22, 27 ve 29.

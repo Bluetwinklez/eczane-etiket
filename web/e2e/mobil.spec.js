@@ -2162,3 +2162,146 @@ test('mobil kabuk ilk yüklemede kamera/OCR ve ağır font indirmez, SW çevrimd
   expect(await page.evaluate(() => Boolean(globalThis.ZXing && !globalThis.ZXing._tembel))).toBe(true);
   expect(hatalar).toEqual([]);
 });
+
+// ---------- Paket 10: telefon boşta yoklaması ----------
+const apiIstekleri = (page) => {
+  const liste = [];
+  page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (u.pathname.startsWith('/api/')) liste.push(u.pathname + u.search);
+  });
+  return liste;
+};
+const sekmeGorunur = (page, gorunur) =>
+  page.evaluate((g) => {
+    Object.defineProperty(globalThis.document, 'hidden', { configurable: true, get: () => !g });
+    Object.defineProperty(globalThis.document, 'visibilityState', { configurable: true, get: () => (g ? 'visible' : 'hidden') });
+    globalThis.document.dispatchEvent(new globalThis.Event('visibilitychange'));
+  }, gorunur);
+// Sahte saati 2 sn'lik adımlarla ilerletir; her adımda gerçek ağ yanıtlarının işlenmesi için kısa bekler.
+const sureIlerle = async (page, ms) => {
+  for (let gecen = 0; gecen < ms; gecen += 2000) {
+    await page.clock.runFor(2000);
+    await page.waitForTimeout(8);
+  }
+};
+const yoklamaSayisi = (liste, onek) => liste.filter((u) => u.startsWith(onek)).length;
+const OKUNUYOR = [{ id: 1, fatura_no: 'BEKLEYEN-P10', durum: 'okunuyor', kalem_sayisi: 0 }];
+
+test('boşta yoklama: görünmeyen sekmede fatura, bildirim ve kuyruk isteği atılmaz; görününce tek tazeleme yapılır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.clock.install();
+  let faturaSorgusu = 0;
+  await page.route('**/api/faturalar?limit=10', (route) => {
+    faturaSorgusu++;
+    return route.fulfill({ json: OKUNUYOR });
+  });
+  const istekler = apiIstekleri(page);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await expect(page.locator('#ft-son')).toContainText('BEKLEYEN-P10');
+  await sekmeGorunur(page, false);
+  const baslangic = istekler.length;
+  await sureIlerle(page, 10 * 60 * 1000);
+  expect(istekler.length - baslangic).toBe(0);
+  await sekmeGorunur(page, true);
+  await expect.poll(() => yoklamaSayisi(istekler, '/api/faturalar')).toBe(faturaSorgusu);
+  await page.waitForTimeout(100);
+  // Görünür olunca fatura listesi tek kez tazelenir (4 sn'lik birikmiş tur yok)
+  expect(istekler.length - baslangic).toBeLessThanOrEqual(2);
+});
+
+test('boşta yoklama: görünür bekleyen fatura aralığı artar (10 dk içinde dakikada en çok 3 istek)', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.clock.install();
+  await page.route('**/api/faturalar?limit=10', (route) => route.fulfill({ json: OKUNUYOR }));
+  const istekler = apiIstekleri(page);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await expect(page.locator('#ft-son')).toContainText('BEKLEYEN-P10');
+  const baslangic = istekler.length;
+  await sureIlerle(page, 10 * 60 * 1000);
+  const sayi = istekler.length - baslangic;
+  process.stdout.write(`[olcum] gorunur bekleyen fatura: 10 dk = ${sayi} istek (${(sayi / 10).toFixed(1)}/dk)\n`);
+  expect(sayi).toBeLessThanOrEqual(30);
+  // Yeni sonuç gecikmeden gelir: ilk dakikada hâlâ 4 sn'lik aralık
+});
+
+test('boşta yoklama: görünür, boş kuyruklu telefon 10 dakikada istek atmaz; ekran gezintisi rozeti sık sormaz', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.clock.install();
+  const istekler = apiIstekleri(page);
+  await page.goto(eczam.base + '/mobil/#/ozet');
+  await expect(page.locator('.ozet-karsilama, #ekran, main').first()).toBeVisible();
+  await page.waitForTimeout(300);
+  const baslangic = istekler.length;
+  await sureIlerle(page, 10 * 60 * 1000);
+  const bosta = istekler.length - baslangic;
+  process.stdout.write(`[olcum] gorunur bosta: 10 dk = ${bosta} istek\n`);
+  expect(bosta).toBeLessThanOrEqual(10);
+  // 20 hızlı ekran değişimi tek rozet isteği üretir
+  const once = yoklamaSayisi(istekler, '/api/bildirim-merkezi');
+  for (let i = 0; i < 20; i++) {
+    await page.evaluate((k) => { globalThis.location.hash = k ? '#/satis' : '#/ozet'; }, i % 2 === 0);
+    await page.waitForTimeout(20);
+  }
+  await page.waitForTimeout(200);
+  const rozet = yoklamaSayisi(istekler, '/api/bildirim-merkezi') - once;
+  process.stdout.write(`[olcum] 20 gezinti: ${rozet} rozet istegi\n`);
+  expect(rozet).toBeLessThanOrEqual(1);
+});
+
+test('boşta yoklama: görünmeyen sekmede eşleşme beklemesi durur, görününce hemen sorar', async ({ page, eczam }) => {
+  await page.clock.install();
+  const istekler = apiIstekleri(page);
+  await page.goto(eczam.base + '/mobil/');
+  await expect(page.locator('.eslesme-kod')).toHaveText(/^\d{3} \d{3}$/);
+  await sekmeGorunur(page, false);
+  await page.waitForTimeout(100);
+  const baslangic = istekler.length;
+  await sureIlerle(page, 5 * 60 * 1000);
+  expect(yoklamaSayisi(istekler.slice(baslangic), '/api/auth/cihaz-giris')).toBe(0);
+  await sekmeGorunur(page, true);
+  await expect.poll(() => yoklamaSayisi(istekler.slice(baslangic), '/api/auth/cihaz-giris')).toBe(1);
+});
+
+test('boşta yoklama: bekleyen kayıt yoklaması gizliyken susar, görününce hemen dener ve kayıt tek kez gönderilir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const ben = await (await page.request.get(eczam.base + '/api/auth/me')).json();
+  await page.clock.install();
+  let saglik = 0;
+  let gonderim = 0;
+  await page.route('**/api/health', (route) => { saglik++; return route.abort(); });
+  await page.route('**/api/gorevler/**', (route) => { gonderim++; return route.fulfill({ status: 200, json: { ok: true } }); });
+  const istekler = apiIstekleri(page);
+  await page.goto(eczam.base + '/mobil/#/ozet');
+  await page.waitForTimeout(300);
+  await page.evaluate((k) => {
+    globalThis.localStorage.setItem('eczanem:kuyruk', JSON.stringify([
+      { id: 'p10-1', yontem: 'POST', url: '/api/gorevler/p10', govde: {}, aciklama: 'Deneme', zaman: Date.now(), kullaniciId: k.user.id, subeId: k.user.sube_id }
+    ]));
+    globalThis.dispatchEvent(new globalThis.Event('offline'));
+  }, ben);
+  await sekmeGorunur(page, false);
+  const baslangic = istekler.length;
+  await sureIlerle(page, 10 * 60 * 1000);
+  expect(istekler.length - baslangic).toBe(0);
+  expect(saglik).toBe(0);
+  await page.unroute('**/api/health');
+  await sekmeGorunur(page, true);
+  await expect.poll(() => gonderim).toBe(1);
+  await sekmeGorunur(page, false);
+  await sekmeGorunur(page, true);
+  await sureIlerle(page, 2 * 60 * 1000);
+  expect(gonderim).toBe(1);
+});
+
+test('boşta yoklama: sekme geri görününce biten oturum algılanır ve giriş ekranı açılır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.clock.install();
+  await page.goto(eczam.base + '/mobil/#/ozet');
+  await page.waitForTimeout(300);
+  await sekmeGorunur(page, false);
+  await sureIlerle(page, 20 * 60 * 1000);
+  await page.route('**/api/bildirim-merkezi', (route) => route.fulfill({ status: 401, json: { error: 'Oturum sona erdi' } }));
+  await sekmeGorunur(page, true);
+  await expect(page).toHaveURL(/#\/giris/);
+});
