@@ -15,12 +15,53 @@ const router = express.Router();
 const oturumlar = new Map();
 const aktarimlar = new Map();
 const OMUR = 60 * 60 * 1000;
+// Bellek bütçesi: kullanıcı başına en çok 3 analiz (token), token başına ve toplamda yaklaşık bayt sınırı.
+// Sınır aşılınca en uzun süredir kullanılmayan analiz bırakılır; tek başına sınırı aşan yükleme reddedilir.
+const butce = { kullanici: 3, token: 256 * 1024 * 1024, toplam: 512 * 1024 * 1024 };
 const veritabaniDosyasi = () => db.prepare('PRAGMA database_list').get().file || null;
 function temizle() {
   const simdi = Date.now();
   for (const [k, v] of oturumlar) if (simdi - v.zaman > OMUR) oturumlar.delete(k);
   for (const [k, v] of aktarimlar) if (v.durum !== 'suruyor' && simdi - v.zaman > OMUR) aktarimlar.delete(k);
 }
+// Ayrıştırılmış tablonun bellekteki yaklaşık boyutu (UTF-16 metin + hücre başına sabit pay).
+function tabloBayti(t) {
+  if (t.bayt !== undefined) return t.bayt;
+  let n = 0;
+  for (const s of t.basliklar || []) n += 2 * String(s ?? '').length + 16;
+  for (const satir of t.satirlar || []) {
+    n += 16;
+    for (const h of Array.isArray(satir) ? satir : []) n += 16 + (typeof h === 'string' ? 2 * h.length : 8);
+  }
+  Object.defineProperty(t, 'bayt', { value: n });
+  return n;
+}
+const oturumBayti = (o) => o.tablolar.reduce((n, t) => n + tabloBayti(t), 0);
+function yeniOturum(req) {
+  const kendi = [...oturumlar.values()].filter((v) => v.kullanici === req.user.id).sort((a, b) => a.zaman - b.zaman);
+  while (kendi.length >= butce.kullanici) oturumlar.delete(kendi.shift().token);
+  const o = { token: crypto.randomBytes(16).toString('hex'), kullanici: req.user.id, veritabani: veritabaniDosyasi(), zaman: Date.now(), tablolar: [] };
+  oturumlar.set(o.token, o);
+  return o;
+}
+// Tablolar eklendikten sonra çağrılır. false: yükleme tek başına sınırı aşıyor (eklenenler geri alınır).
+function baytButcesi(o, ilk) {
+  if (oturumBayti(o) > butce.token) {
+    o.tablolar.length = ilk;
+    if (!ilk) oturumlar.delete(o.token);
+    return false;
+  }
+  let toplam = 0;
+  for (const v of oturumlar.values()) toplam += oturumBayti(v);
+  for (const v of [...oturumlar.values()].sort((a, b) => a.zaman - b.zaman)) {
+    if (toplam <= butce.toplam) break;
+    if (v === o) continue;
+    toplam -= oturumBayti(v);
+    oturumlar.delete(v.token);
+  }
+  return true;
+}
+const BUTCE_HATASI = 'Yüklenen veri bellek sınırını aşıyor; dosyaları daha küçük parçalar hâlinde yükleyin.';
 function oturumGetir(req, token) {
   const o = oturumlar.get(String(token || ''));
   if (!o || o.kullanici !== req.user.id || o.veritabani !== veritabaniDosyasi()) return null;
@@ -63,10 +104,7 @@ router.post('/yerel/oku', async (req, res) => {
   const idler = Array.isArray(req.body && req.body.kaynaklar) ? req.body.kaynaklar.slice(0, 20) : [];
   if (!kayit || !idler.length) return res.status(400).json({ error: 'Önce bilgisayarı tarayın ve kaynak seçin' });
   let o = req.body.token ? oturumGetir(req, req.body.token) : null;
-  if (!o) {
-    o = { token: crypto.randomBytes(16).toString('hex'), kullanici: req.user.id, veritabani: veritabaniDosyasi(), zaman: Date.now(), tablolar: [] };
-    oturumlar.set(o.token, o);
-  }
+  if (!o) o = yeniOturum(req);
   const uyarilar = [];
   const ilk = o.tablolar.length;
   for (const id of idler) {
@@ -85,6 +123,7 @@ router.post('/yerel/oku', async (req, res) => {
     }
   }
   if (o.tablolar.length > 100) o.tablolar.length = 100;
+  if (!baytButcesi(o, ilk)) return res.status(413).json({ error: BUTCE_HATASI });
   const ozetler = o.tablolar.map((t, i) => ozet(t, i, req.user.id));
   res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: V.otomatikSecim(ozetler) });
 });
@@ -102,8 +141,7 @@ router.post('/analiz', express.raw({ type: () => true, limit: '150mb' }), (req, 
   let o = req.query.token ? oturumGetir(req, req.query.token) : null;
   if (!o) {
     if (oturumlar.size > 50) return res.status(503).json({ error: 'Sunucu meşgul; biraz sonra deneyin' });
-    o = { token: crypto.randomBytes(16).toString('hex'), kullanici: req.user.id, veritabani: veritabaniDosyasi(), zaman: Date.now(), tablolar: [] };
-    oturumlar.set(o.token, o);
+    o = yeniOturum(req);
   }
   const { tablolar, uyarilar } = dosyadanTablolar(req.body, ad);
   const dosyaOzeti = crypto.createHash('sha256').update(req.body).digest('hex');
@@ -114,6 +152,7 @@ router.post('/analiz', express.raw({ type: () => true, limit: '150mb' }), (req, 
   const ilk = o.tablolar.length;
   o.tablolar.push(...tablolar);
   if (o.tablolar.length > 100) o.tablolar.length = 100;
+  if (!baytButcesi(o, ilk)) return res.status(413).json({ error: BUTCE_HATASI });
   const ozetler = o.tablolar.map((t, i) => ozet(t, i, req.user.id));
   const oncekiAktarim = V.oncekiAktarimBul(dosyaOzeti);
   res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: V.otomatikSecim(ozetler), onceki_aktarim: oncekiAktarim });
@@ -403,3 +442,9 @@ router.get('/aktarim/:id', (req, res) => {
 });
 
 module.exports = router;
+module.exports.bellekButcesi = butce;
+module.exports.analizOlcumu = () => {
+  let bayt = 0;
+  for (const o of oturumlar.values()) bayt += oturumBayti(o);
+  return { token: oturumlar.size, bayt };
+};

@@ -22,6 +22,9 @@ const adresler = [
 
 async function sunucu(t, baglanti, { cerez, istekBasladi = () => {} } = {}) {
   const server = createServer((req, res) => {
+    // Her yanıttan sonra bağlantı kapanır: fetch (undici) boştaki bağlantının ayrıştırıcı zamanlayıcısını
+    // test bittikten sonra çalıştırmasın (Node 22'de "parser.deref(...) undefined" hatası).
+    res.shouldKeepAlive = false;
     istekBasladi(req.url);
     dbContext.run(baglanti, () => app(req, res));
   });
