@@ -70,6 +70,16 @@
       });
     };
     s.yazdirOnce = () => sanalPencere(s, 0, s.satirlar.length);
+    // Tab/Shift+Tab pencere kenarındaki satıra gelince pencere hemen genişler: kaydırma güncellemesi
+    // (requestAnimationFrame) gecikse ya da tuşa hızlı basılsa da odak tablodan dışarı kaçmaz.
+    s.tbody.addEventListener('focusin', (e) => {
+      const tr = e.target.closest?.('tr[data-sanal]');
+      if (!tr || s !== sanal) return;
+      const i = Number(tr.dataset.sanal);
+      const bas = i <= s.bas ? Math.max(0, s.bas - SANAL_TAMPON) : s.bas;
+      const bit = i >= s.bit - 1 ? Math.min(s.satirlar.length, s.bit + SANAL_TAMPON) : s.bit;
+      if (bas !== s.bas || bit !== s.bit) sanalPencere(s, bas, bit);
+    });
     document.addEventListener('scroll', s.dinle, { capture: true, passive: true });
     window.addEventListener('resize', s.dinle);
     window.addEventListener('beforeprint', s.yazdirOnce);

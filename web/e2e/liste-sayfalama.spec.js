@@ -423,7 +423,15 @@ test('stok analizi uzun listede görünen satırları tutar; seçim, klavye, fil
   await page.goto(eczam.base + '/#stok-analizi');
   await expect(page.locator('#sa-sayi')).toHaveText('100 / 300');
   await page.locator('#sa-icerik [data-kart]', { hasText: 'Deneme Urun 0001' }).focus();
-  for (let i = 0; i < 80; i++) await page.keyboard.press('Tab');
+  // Kaydırma güncellemesi hiç çalışmasa da (yavaş makinede geciken kare) Tab sıradaki satıra gider.
+  await page.evaluate(() => {
+    window.asilKare = window.requestAnimationFrame;
+    window.requestAnimationFrame = () => 0;
+  });
+  for (let i = 0; i < 40; i++) await page.keyboard.press('Tab');
+  await expect(page.locator(':focus')).toHaveText('Deneme Urun 0041');
+  await page.evaluate(() => { window.requestAnimationFrame = window.asilKare; });
+  for (let i = 0; i < 40; i++) await page.keyboard.press('Tab');
   await expect(page.locator(':focus')).toHaveText('Deneme Urun 0081');
   await expect(page.locator(':focus')).toBeInViewport();
   await expect(page.locator(':focus').locator('xpath=ancestor::tr')).toHaveAttribute('aria-rowindex', '82');
