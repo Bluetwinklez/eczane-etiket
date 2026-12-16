@@ -326,12 +326,16 @@ async function aktarimBaslat(api, ad, icerik, ek = {}) {
 
 async function aktarimBekle(api, isId, kosul = (d) => d.durum !== 'suruyor', zamanAsimiMs = 120000) {
   const bas = performance.now();
+  // Yoklama artan aralıkla yapılır: yükte uzayan aktarım dakikalık okuma ve
+  // IP bütçesini (apiSinirlayici) tüketip 429 almasın.
+  let aralik = 20;
   for (;;) {
     const r = await api.get('/api/veri-tasima/aktarim/' + isId);
     assert.equal(r.status, 200, JSON.stringify(r.data));
     if (kosul(r.data)) return r.data;
     assert.ok(performance.now() - bas < zamanAsimiMs, 'aktarım beklenen duruma gelmedi: ' + JSON.stringify(r.data));
-    await bekle(20);
+    await bekle(aralik);
+    aralik = Math.min(aralik * 2, 400);
   }
 }
 
