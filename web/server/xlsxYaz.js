@@ -5,9 +5,9 @@ const { zip } = require('./zipYaz');
 
 const xmlKacis = (s) =>
   String(s)
-    // XML 1.0'da gecersiz kontrol karakterleri atilir
+    // XML 1.0'da gecersiz kontrol karakterleri, U+FFFE/U+FFFF ve eslesmemis vekil (surrogate) karakterler atilir
     // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -19,15 +19,27 @@ function sutunAdi(i) {
   return ad;
 }
 
-// Sayi bicimleri: 3 = #,##0 · 4 = #,##0.00 (yerlesik)
+// Excel hucresinde en cok 32.767 karakter olabilir; fazlasi dosyayi bozuk gosterir.
+const EN_UZUN_METIN = 32767;
+// Formul gibi baslayan metin (=, +, -, @, sekme, satir basi): hucre zaten metin (inlineStr) olarak yazilir,
+// ayrica "quotePrefix" stiliyle isaretlenir; kullanici hucreyi duzenleyip Enter'a bassa da formule donmez.
+const FORMUL_GIBI = /^[\s"']*[=+\-@\t\r]/;
+
+// Stiller: 0 = genel · 1 = baslik · 2 = #,##0.00 · 3 = metin (quotePrefix)
+// Hucre: sayi, metin ya da { deger: sayi, para: true } (tutar her zaman iki ondalikla gosterilir).
 function hucre(deger, ref, baslik) {
   const stil = baslik ? ' s="1"' : '';
   if (deger === null || deger === undefined || deger === '') return '';
+  if (typeof deger === 'object' && typeof deger.deger === 'number' && Number.isFinite(deger.deger)) {
+    return `<c r="${ref}" s="${baslik ? 1 : 2}"><v>${deger.deger}</v></c>`;
+  }
   if (typeof deger === 'number' && Number.isFinite(deger)) {
     const s = baslik ? 1 : Number.isInteger(deger) ? 0 : 2;
     return `<c r="${ref}"${s ? ` s="${s}"` : ''}><v>${deger}</v></c>`;
   }
-  return `<c r="${ref}" t="inlineStr"${stil}><is><t xml:space="preserve">${xmlKacis(deger)}</t></is></c>`;
+  const metin = String(typeof deger === 'object' ? (deger.deger ?? '') : deger).slice(0, EN_UZUN_METIN);
+  const s = baslik ? stil : FORMUL_GIBI.test(metin) ? ' s="3"' : '';
+  return `<c r="${ref}" t="inlineStr"${s}><is><t xml:space="preserve">${xmlKacis(metin)}</t></is></c>`;
 }
 
 function sayfaXml({ satirlar, genislikler = [] }) {
@@ -54,7 +66,7 @@ const STILLER =
   '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
   '<fill><patternFill patternType="solid"><fgColor rgb="FFE3F1FC"/></patternFill></fill></fills>' +
   '<borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs>' +
-  '<cellXfs count="3"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf numFmtId="4" applyNumberFormat="1"/></cellXfs>' +
+  '<cellXfs count="4"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf numFmtId="4" applyNumberFormat="1"/><xf quotePrefix="1"/></cellXfs>' +
   '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
   '</styleSheet>';
 
@@ -97,4 +109,4 @@ function xlsxYaz(sayfalar) {
   ]);
 }
 
-module.exports = { xlsxYaz, sutunAdi };
+module.exports = { xlsxYaz, sutunAdi, FORMUL_GIBI };
