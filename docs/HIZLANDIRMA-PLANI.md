@@ -819,12 +819,30 @@ Bağımsız denetimde paket öncesi commit ile düzeltilmiş çalışma ağacı 
 - Riskler: Sapma ve uzun backfill; ham defter referans.
 
 ### PAKET 16: Etiket ve paket kıyası
+- Durum: Kod tarafı uygulandı; onedir/onefile UPX A/B ve farklı forma geçişteki Tk yerleşim süresi açık. `data.py` ad anahtarını (`tr_fold`) LRU önbellekte tutar, `search_drugs`/`find_drug` her sorguda 20.000 adı yeniden sadeleştirmez; `drugs.json` bayt olarak okunur ve normalizasyon hızlı yoldan geçer. `main.py` aynı formdaki ilaca geçişte (ve odak çıkışında aynı ilaçta) hızlı talimat düğmelerini silip yeniden kurmaz; form değişince var olan düğmeleri yeniden kullanır. Bu yeniden kurma, gizli pencerede ilaç seçimi başına tüm pencere yerleşimini baştan hesaplatıyordu (Bölüm 2.8'deki 453,7 ms önizleme p95'inin kaynağı). `eczane_etiket.spec` A/B için `ECZANE_ETIKET_UPX=0/1` kabul eder; varsayılan değişmedi. Bu makinede PyInstaller ve UPX olmadığı, Windows derlemesi yapılamadığı için A/B ölçülmedi. Hız bütçesi `tests/test_etiket_hiz.py` (20 tekrar; `ECZAM_HIZ_MUTLAK=1` ile plan hedefleri).
 - Bağımlı: yok
 - Dosyalar: `eczane_etiket/data.py`, `eczane_etiket/main.py`, `eczane_etiket/label_pdf.py`, `eczane_etiket.spec`, `tests/test_etiket_hiz.py`
 - Yapılacak: 1. Tam bağımlılıklı Windows ile Tk/PDF bazını al. 2. Normalize arama anahtarını tekrar kullan. 3. Onedir ve onefile UPX A/B.
 - Ölçüt: JSON 122,2 / 194,1 ms, gizli Tk arama 33,3 / 51 ms, önizleme 25,5 / 453,7 ms → JSON ≤120 ms, arama/önizleme uçtan uca ≤220 ms, 3 PDF ≤250 ms ve RSS ≤120 MiB. 20 farklı kayıt ve eş paket.
 - Kabul testleri: tests/test_etiket_hiz.py 20 tekrar; tests/test_onizleme_gecikme.py ve tests/test_label_pdf.py çıktı eşitliği.
 - Riskler: Kullanım sırası, PDF glifleri, UPX imzası ve Defender.
+
+Paket 16 ölçümü: Windows Server 2022, Python 3.15.2, reportlab 5.1.3, gizli Tk penceresi, 20.000 sentetik kayıt (4,95 MiB `drugs.json`, girintili). Makine ölçüm sırasında başka işlerle %100 CPU yükündeydi; önce/sonra aynı betikle iki tur dönüşümlü koşuldu, tablo iki turun aralığıdır (ortanca / p95, duvar saati ms). Tk satırları çağrı + `update_idletasks`; 150 ms gecikme hariç.
+
+| Ölçüm (20 tekrar) | Önce | Sonra | Hedef |
+| --- | ---: | ---: | ---: |
+| load_drug_list | 256–282 / 331–380 | 207–284 / 297–376 | ≤120 (açık) |
+| search_drugs geniş | 84–94 / 129–151 | 52–68 / 96–137 | — |
+| search_drugs tam ad | 63–75 / 89–127 | 23–28 / 40–58 | — |
+| Tk gizli arama | 49–66 / 225–277 | 37–40 / 250–295 | +150 ≤220 |
+| Tk ilaç seçimi, aynı form | 612–653 / 824–870 | 7–8 / 14–18 | +150 ≤220 |
+| Tk odak çıkışı, aynı ilaç | 366–510 / 534–573 | 6–14 / 8–27 | — |
+| Tk ilaç seçimi, farklı form | 680–713 / 1.568–1.651 | 640–780 / 1.145–1.603 | açık |
+| Tk önizleme | 4–6 / 14 | 3–5 / 11–23 | +150 ≤220 |
+| 3 etiket PDF | 17–28 / 37–98 | 14–19 / 38–78 | ≤250 |
+| Çalışma kümesi MiB | 103–104 | 106–107 | ≤120 |
+
+`load_drug_list` yükte gürültülü; aynı makinede ayrık ölçümde 360 / 508 → 185 / 218 ms. Form değişiminde yalnızca çerçeve başlığının değişmesi bile bu makinede ~220 ms CPU yerleşim maliyeti; çözümü Tk düzenini değiştirmeyi gerektirir, bu pakette yapılmadı. Önbellek ~4 MiB ek bellek getirir.
 
 ### PAKET 17: Windows hazırlık ve kurtarma
 - Bağımlı: 01
