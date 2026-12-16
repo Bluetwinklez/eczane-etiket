@@ -281,7 +281,9 @@ function yedegiDogrula(dosya) {
   let gecici;
   try {
     const sema = db.prepare(
+      // FTS5 gölge tabloları sanal tabloyla birlikte kendiliğinden kurulur; ayrıca kopyalanmaz.
       `SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'
+         AND name NOT IN (SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'shadow')
        ORDER BY CASE type WHEN 'table' THEN 1 WHEN 'index' THEN 2 WHEN 'view' THEN 3 ELSE 4 END, rowid`
     ).all();
     gecici = new DatabaseSync(path.join(dizin, 'test.sqlite'));
