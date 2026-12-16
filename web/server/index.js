@@ -78,6 +78,8 @@ function arkaPlanIsleriniBaslat() {
   require('./gunSonuOzeti').gunSonuZamanlayiciBaslat();
   require('./faturaKlasoru').izlemeyiBaslat();
   require('./aylikRapor').zamanlayiciBaslat();
+  // Ay sonu alış raporu: eksik ayları kuyruklar, kapanmış ayları değişmez sürüm olarak arşivler (açılıştan 1 dk sonra).
+  require('./alisRaporu').kapanisZamanlayicisiBaslat();
   require('./islemKaydi').kayitTemizligiBaslat();
   // Medula/ITS: ITS kuyrugu 2 dakikada bir gonderilir; "otomatik" acik subelerde gunun Medula
   // receteleri 08:00-23:00 arasi yarim saatte bir alinir. Moduller ilk zamanlayici tetiginde yuklenir.
