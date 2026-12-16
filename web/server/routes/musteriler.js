@@ -5,7 +5,8 @@ const { musteriBakiyesi } = require('../cari');
 const sadakat = require('../sadakat');
 const { requireRole } = require('../auth');
 const { bildirimGonder } = require('../bildirim');
-const { sendCsv } = require('../export');
+const agirIs = require('../agirIs');
+const { musteriSegmentleriHesapla, MUSTERI_SEGMENT_ADLARI } = agirIs;
 const { etkilesimleriBul, alerjiKontrol } = require('../etkilesim');
 const { subeErisimi } = require('../subeErisim');
 const { sayfaIstendi, sayfaSinirlari, tutarliSayfa, sayfaBilgisi, aramaMetni, diziSayfasi, sirala } = require('../sayfalama');
@@ -94,59 +95,32 @@ router.get('/', (req, res) => {
   }));
 });
 
-// Musteri listesini Excel uyumlu CSV olarak indirir (yonetici/eczaci)
-router.get('/disa-aktar', requireRole('admin', 'eczaci'), (req, res) => {
-  const seg = Object.fromEntries(musteriSegmentleri().map((m) => [m.id, m]));
-  const rows = db.prepare('SELECT * FROM musteriler ORDER BY ad_soyad').all().map((m) => ({
-    ...m,
-    ileti_izni: m.ileti_izni ? 'Evet' : 'Hayır',
-    segment: seg[m.id] ? seg[m.id].segment_adi : '',
-    son_alim: seg[m.id] && seg[m.id].son_alim ? seg[m.id].son_alim.slice(0, 10) : '',
-    bakiye: musteriBakiyesi(m.id)
-  }));
-  sendCsv(res, 'musteriler.csv', rows, [
-    { alan: 'ad_soyad', baslik: 'Ad Soyad' },
-    { alan: 'telefon', baslik: 'Telefon' },
-    { alan: 'email', baslik: 'E-posta' },
-    { alan: 'dogum_tarihi', baslik: 'Doğum Tarihi' },
-    { alan: 'adres', baslik: 'Adres' },
-    { alan: 'ileti_izni', baslik: 'İleti İzni' },
-    { alan: 'segment', baslik: 'Segment' },
-    { alan: 'son_alim', baslik: 'Son Alım' },
-    { alan: 'bakiye', baslik: 'Veresiye Bakiyesi (TL)' }
-  ]);
+// Musteri listesini Excel uyumlu CSV olarak indirir (yonetici/eczaci).
+// Dosya salt okunur iscide uretilir; istemci baglantiyi kapatirsa is iptal edilir.
+router.get('/disa-aktar', requireRole('admin', 'eczaci'), async (req, res, next) => {
+  const iptal = new AbortController();
+  const baglantiKapandi = () => {
+    if (!res.writableEnded) iptal.abort();
+  };
+  res.once('close', baglantiKapandi);
+  try {
+    const govde = await agirIs.calistir('musteriCsv', {}, { signal: iptal.signal });
+    if (res.writableEnded || iptal.signal.aborted) return;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="musteriler.csv"');
+    res.send(govde);
+  } catch (err) {
+    if (iptal.signal.aborted || err.code === 'ABORT_ERR') return;
+    next(err);
+  } finally {
+    res.off('close', baglantiKapandi);
+  }
 });
 
-// RFM benzeri musteri segmentleri: son alim, sikligi ve harcamaya gore
-const SEGMENT_ADLARI = { sadik: 'Sadık', yeni: 'Yeni', risk: 'Kaybedilmek üzere', kayip: 'Kayıp', ara: 'Ara sıra', hic: 'Alışveriş yok' };
+// RFM benzeri musteri segmentleri: son alim, sikligi ve harcamaya gore (hesap agirIs.js icinde, CSV iscisiyle ortak)
+const SEGMENT_ADLARI = MUSTERI_SEGMENT_ADLARI;
 function musteriSegmentleri(idler) {
-  const rows = db
-    .prepare(
-      `SELECT m.id, m.ad_soyad, m.telefon, m.ileti_izni,
-              MIN(sa.tarih) AS ilk_alim, MAX(sa.tarih) AS son_alim,
-              SUM(CASE WHEN sa.tarih >= datetime('now', '-180 days') THEN 1 ELSE 0 END) AS alim_180,
-              COUNT(sa.id) AS alim_toplam,
-              ROUND(COALESCE(SUM(CASE WHEN sa.tarih >= datetime('now', '-365 days') THEN sa.toplam_tutar END), 0), 2) AS harcama_365,
-              CAST(julianday('now') - julianday(MAX(sa.tarih)) AS INTEGER) AS gun_once
-       FROM musteriler m LEFT JOIN satislar sa ON sa.musteri_id = m.id
-       ${idler ? 'WHERE m.id IN (SELECT value FROM json_each(?))' : ''}
-       GROUP BY m.id ORDER BY harcama_365 DESC, m.ad_soyad`
-    )
-    .all(...(idler ? [JSON.stringify(idler)] : []));
-  return rows.map((r) => {
-    let segment;
-    if (!r.alim_toplam) segment = 'hic';
-    else if (julianDay(r.ilk_alim) >= -30) segment = 'yeni';
-    else if (r.gun_once <= 45 && r.alim_180 >= 4) segment = 'sadik';
-    else if (r.gun_once > 120) segment = 'kayip';
-    else if (r.gun_once > 45 && r.alim_toplam >= 2) segment = 'risk';
-    else segment = 'ara';
-    return { ...r, segment, segment_adi: SEGMENT_ADLARI[segment] };
-  });
-}
-// tarihin bugune gore kac gun once oldugu (negatif = gecmis)
-function julianDay(tarih) {
-  return -Math.floor((Date.now() - new Date(String(tarih).replace(' ', 'T') + 'Z').getTime()) / 86400000);
+  return musteriSegmentleriHesapla(db, idler);
 }
 
 router.get('/segmentler', (req, res) => {
