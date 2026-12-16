@@ -82,8 +82,30 @@ const ETIKET_ADI = {
 
 const URUN_SIRALARI = { ad: 1, ad_ters: -1, adet: -1, stok: -1, stok_degeri: -1, ciro: -1, yetecek_gun: 1, satilmayan_gun: -1, skt_risk_deger: -1 };
 
-function liste(baglanti, { subeId, gun, bugun, sorgu }) {
+// Paket 12: sayfa, sekme, arama ve sıralama değişimleri aynı analizi kalıcı işçide yeniden kullanır.
+// Anahtar veri neslini (her yazıda değişir), şubeyi, dönemi ve yerel günü içerir; 'now' pencereleri
+// kaydığı için sonuç en çok ANALIZ_TTL_MS kullanılır. Nesil yoksa (açık işlem, bellek DB) önbellek yok.
+const analizOnbellegi = new Map();
+const ANALIZ_TTL_MS = 60_000;
+const ANALIZ_EN_COK = 4;
+
+function onbellekliAnaliz(subeId, gun, bugun, nesil) {
+  if (!nesil) return stokAnalizi(subeId, gun, bugun);
+  const simdi = performance.now();
+  for (const [k, v] of analizOnbellegi) {
+    if (v.nesil !== nesil || v.bitis <= simdi) analizOnbellegi.delete(k);
+  }
+  const anahtar = JSON.stringify([subeId, gun, bugun]);
+  const kayit = analizOnbellegi.get(anahtar);
+  if (kayit) return kayit.analiz;
   const analiz = stokAnalizi(subeId, gun, bugun);
+  if (analizOnbellegi.size >= ANALIZ_EN_COK) analizOnbellegi.delete(analizOnbellegi.keys().next().value);
+  analizOnbellegi.set(anahtar, { nesil, analiz, bitis: simdi + ANALIZ_TTL_MS });
+  return analiz;
+}
+
+function liste(baglanti, { subeId, gun, bugun, sorgu, nesil }) {
+  const analiz = onbellekliAnaliz(subeId, gun, bugun, nesil);
   const meta = { ozet: analiz.ozet, esikler: analiz.esikler, donemler: DONEMLER, etiket_adlari: ETIKET_ADI };
   if (!sorgu) return Buffer.from(JSON.stringify({ ...analiz, ...meta }));
 
@@ -129,6 +151,22 @@ function liste(baglanti, { subeId, gun, bugun, sorgu }) {
   return Buffer.from(JSON.stringify({ ...meta, ...sonuc, ...sayfaBilgisi(sayfa) }));
 }
 
+// İstemci bağlantıyı kapatırsa sıradaki iş düşer, çalışan işçi sonlandırılır. Yanıt verilmeyecekse undefined.
+async function iptalli(res, calistir) {
+  const iptal = new AbortController();
+  const kapandi = () => { if (!res.writableEnded) iptal.abort(); };
+  res.once('close', kapandi);
+  try {
+    const sonuc = await calistir(iptal.signal);
+    return iptal.signal.aborted ? undefined : sonuc;
+  } catch (err) {
+    if (iptal.signal.aborted && err.code === 'ABORT_ERR') return undefined;
+    throw err;
+  } finally {
+    res.off('close', kapandi);
+  }
+}
+
 router.get('/', async (req, res) => {
   const gun = donem(req);
   if (!gun) return res.status(400).json({ error: `Dönem ${DONEMLER.join(', ')} günden biri olmalı` });
@@ -137,8 +175,10 @@ router.get('/', async (req, res) => {
     ...sayfaSinirlari(req.query), surum: typeof req.query.surum === 'string' ? req.query.surum : undefined,
     q: aramaMetni(req.query), sekme: metin('sekme'), suzgec: metin('suzgec'), sira: metin('sirala')
   } : null;
-  const govde = await agirIs.calistir('stokAnalizi', { subeId: req.user.sube_id, gun, bugun: yerelGun(), sorgu });
-  res.type('application/json; charset=utf-8').send(govde);
+  const govde = await iptalli(res, (signal) => agirIs.calistir('stokAnalizi', {
+    subeId: req.user.sube_id, gun, bugun: yerelGun(), sorgu, nesil: agirIs.veriNesli()
+  }, { signal }));
+  if (govde) res.type('application/json; charset=utf-8').send(govde);
 });
 
 // Ana sayfa satiri: son 30 gunun ozeti (bitecek / tukenen, SKT riski, satmayan)
@@ -187,8 +227,8 @@ const grupSatirlari = (ad, liste, gun) => [
   ...liste.map((g) => [g.ad, g.urun, g.adet, g.ciro, g.kar, g.stok_degeri, g.satmayan, g.satmayan_deger, g.bitecek, g.skt_risk_deger])
 ];
 
-function excel(_baglanti, { subeId, gun, bugun }) {
-  const v = stokAnalizi(subeId, gun, bugun);
+function excel(_baglanti, { subeId, gun, bugun, nesil }) {
+  const v = onbellekliAnaliz(subeId, gun, bugun, nesil);
   const urun = [[
     'Ürün', 'Barkod', 'Kategori', 'Durum', 'ABC', 'Stok', 'Stok değeri (alış)', `Son ${gun} gün satış`, `Önceki ${gun} gün`, 'Değişim %', 'Geçen yıl aynı dönem', 'Geçen yıla göre %',
     'Ciro', 'Brüt kâr', 'Günlük satış', 'Kaç gün yeter', 'Son satış', 'En yakın SKT', 'SKT riski (adet)', 'SKT riski (TL)'
@@ -218,7 +258,10 @@ router.get('/excel', async (req, res) => {
   const gun = donem(req);
   if (!gun) return res.status(400).json({ error: `Dönem ${DONEMLER.join(', ')} günden biri olmalı` });
   const bugun = yerelGun();
-  const govde = await agirIs.calistir('stokExcel', { subeId: req.user.sube_id, gun, bugun });
+  const govde = await iptalli(res, (signal) => agirIs.calistir('stokExcel', {
+    subeId: req.user.sube_id, gun, bugun, nesil: agirIs.veriNesli()
+  }, { signal }));
+  if (!govde) return;
   res.set('Content-Disposition', `attachment; filename="stok-analizi-${gun}-gun-${bugun}.xlsx"`);
   res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(govde);
 });

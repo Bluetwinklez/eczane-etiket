@@ -2,7 +2,7 @@
 // mobil.js'ten ONCE yuklenir ve window.EczamEklenti(M) ile ekranlari kaydeder; M, cekirdegin yardimcilarini verir.
 window.EczamEklenti = (M) => {
   'use strict';
-  const { $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc } = M;
+  const { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc } = M;
   const yonetici = () => ['admin', 'eczaci'].includes(oturum.kullanici.rol);
   const bos = (m) => `<div class="bos-kart">${m}</div>`;
   const listeKart = (satirlar) => `<div class="kart bg-krem liste-kart">${satirlar}</div>`;
@@ -18,6 +18,9 @@ window.EczamEklenti = (M) => {
     kameraDur = null;
   };
   M.ekranTemizle.push(kamerayiKapat);
+  // Fatura listesi yoklamasi ekran degisince hemen kapanir (dinleyici bir sonraki gorunurluk olayini beklemez).
+  let faturaBekleme = null;
+  M.ekranTemizle.push(() => { faturaBekleme?.durdur(); faturaBekleme = null; });
 
   // Urun arama kutusu + sonuc listesi (satis ve mal kabul ortak)
   function urunAraKutusu(kapsayici, secildi, { kamera = true } = {}) {
@@ -2218,6 +2221,17 @@ window.EczamEklenti = (M) => {
 
     const kutu = $('#ft-son');
     const listeEtkin = () => kutu.isConnected && gecerliTaslak();
+    // Okunan fatura varken liste 4 sn'de bir, sonra giderek seyrek sorulur (10 dk sonra dakikada bir);
+    // sekme gorunmezken sorulmaz, gorununce tek tazeleme hemen yapilir.
+    let okunuyor = false;
+    faturaBekleme?.durdur();
+    const bekleme = gorunurYoklama({
+      canli: listeEtkin,
+      etkin: () => okunuyor,
+      bekle: (n) => (n < 3 ? 4000 : n < 8 ? 10000 : n < 20 ? 30000 : 60000),
+      calis: () => sonCiz()
+    });
+    faturaBekleme = bekleme;
     const sonCiz = async () => {
       if (!listeEtkin()) return;
       try {
@@ -2244,7 +2258,8 @@ window.EczamEklenti = (M) => {
           const fatura = liste.find((f) => f.id === Number(el.dataset.ftKalem));
           el.addEventListener('click', () => faturaKalemleriniAc(fatura, el, kutu, sonCiz));
         });
-        if (liste.some((f) => f.durum === 'okunuyor')) setTimeout(sonCiz, 4000);
+        okunuyor = liste.some((f) => f.durum === 'okunuyor');
+        bekleme.planla();
       } catch (err) {
         if (listeEtkin()) kutu.innerHTML = hataKutusu(err);
       }
