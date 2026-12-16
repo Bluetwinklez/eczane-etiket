@@ -100,9 +100,20 @@ test('kasiyer rolunde fatura ve yonetici destek kartlari istenmez, ilk KPI hemen
   const yanit = await page.request.post(eczam.base + '/api/auth/login', { data: { kullanici_adi: 'kasiyer', sifre } });
   expect(yanit.status()).toBe(200);
 
+  const destekKapi = kapiOlustur();
+  let bekleyenDestek = 0;
+  await page.route(DESTEK_DESEN, async (route) => {
+    bekleyenDestek += 1;
+    await destekKapi.soz;
+    await route.continue();
+  });
+
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(eczam.base + '/#anasayfa');
-  await expect(page.locator('.v15-kpiler .v15-kpi-deger').first()).toBeVisible();
+  await expect(page.locator('.v15-kpiler .v15-kpi-deger').first()).toBeVisible({ timeout: 20000 });
+  expect(bekleyenDestek).toBeGreaterThan(0);
+
+  destekKapi.ac();
   await page.waitForLoadState('networkidle');
 
   expect(istekler.filter((u) => /\/api\/(faturalar|emanetler|stok-analizi|satislar\/sgk-gruplari|kamu)/.test(u))).toEqual([]);
