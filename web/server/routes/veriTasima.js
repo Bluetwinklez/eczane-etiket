@@ -191,8 +191,12 @@ function surenAktarim(veritabani) {
   return [...aktarimlar.values()].some((is) => is.durum === 'suruyor' && is.veritabani === veritabani);
 }
 
-// Cift kayit denetimi + aktarim oncesi zorunlu otomatik yedek + veri_aktarimlari kaydi
-function aktarimBaslatHazirlik(req, hazir) {
+const yedekHatasiMetni = (mesaj) => 'Aktarımdan önce otomatik yedek alınamadı: ' + (mesaj || 'bilinmeyen hata');
+
+// Cift kayit denetimi + aktarim oncesi zorunlu otomatik yedek + veri_aktarimlari kaydi.
+// yedekIsciye: dosya veritabaninda yedek aktarim iscisinde, yazmadan hemen once alinir;
+// istek yalnizca denetim ve kaydi bekler (kabul ile yedek/commit zamani ayrilir).
+function aktarimBaslatHazirlik(req, hazir, { yedekIsciye = false } = {}) {
   const dosyaOzeti = V.dosyaOzetiHesapla(hazir);
   const tekilOzetler = hazir.map((h) => V.tabloOzeti(h.t));
   const onceki = V.oncekiAktarimBul(dosyaOzeti, tekilOzetler);
@@ -206,20 +210,19 @@ function aktarimBaslatHazirlik(req, hazir) {
       }
     };
   }
-  let yedekSonuc;
+  let yedekSonuc = null;
   try {
     aktarimIzleriniTemizle();
-    yedekSonuc = yedek.otomatikYedekAl({ zorla: true });
-    if (!yedekSonuc || !yedekSonuc.alindi) {
-      throw new Error(yedekSonuc?.sebep || 'yedek oluşturulamadı');
+    if (!yedekIsciye) {
+      yedekSonuc = yedek.otomatikYedekAl({ zorla: true });
+      if (!yedekSonuc || !yedekSonuc.alindi) {
+        throw new Error(yedekSonuc?.sebep || 'yedek oluşturulamadı');
+      }
     }
   } catch (err) {
     return {
       status: 500,
-      body: {
-        error: 'Aktarımdan önce otomatik yedek alınamadı: ' + (err?.message || 'bilinmeyen hata'),
-        kod: 'yedek_alinamadi'
-      }
+      body: { error: yedekHatasiMetni(err?.message), kod: 'yedek_alinamadi' }
     };
   }
   const dosyaAdi = [...new Set(hazir.map((h) => h.t.dosya_adi || h.t.kaynak))].join(', ').slice(0, 200);
@@ -229,9 +232,9 @@ function aktarimBaslatHazirlik(req, hazir) {
     dosyaAdi,
     dosyaOzeti,
     tekilOzetler,
-    yedekDosyasi: yedekSonuc.dosya
+    yedekDosyasi: yedekSonuc?.dosya || null
   });
-  return { aktarimId, yedekDosyasi: yedekSonuc.dosya, dosyaAdi, dosyaOzeti };
+  return { aktarimId, yedekDosyasi: yedekSonuc?.dosya || null, dosyaAdi, dosyaOzeti };
 }
 
 router.post('/aktar', (req, res) => {
@@ -263,13 +266,14 @@ router.post('/aktarim', (req, res) => {
   if (aktarimlar.size >= 100) return res.status(503).json({ error: 'Aktarım hizmeti meşgul. Biraz sonra yeniden deneyin.' });
   const { hazir, hata } = aktarimHazirla(req);
   if (hata) return res.status(400).json({ error: hata });
-  const on = aktarimBaslatHazirlik(req, hazir);
+  const on = aktarimBaslatHazirlik(req, hazir, { yedekIsciye: Boolean(veritabani) });
   if (on.status) return res.status(on.status).json(on.body);
   const secenekler = { ...secenek(req, false), aktarimId: on.aktarimId };
   const is = {
     kullanici: req.user.id, veritabani, zaman: Date.now(), durum: 'suruyor',
+    asama: veritabani ? 'yedek' : 'aktarim', sureler: { yedek_ms: null, aktarim_ms: null },
     islenen: 0, toplam: hazir.reduce((n, h) => n + h.t.satirlar.length, 0), sonuclar: [],
-    duzenle: Boolean(req.body.duzenle), duzenleme: null,
+    duzenle: Boolean(req.body.duzenle), duzenleme: null, hata: null, kod: null,
     aktarim_id: on.aktarimId, yedek_dosyasi: on.yedekDosyasi, karsilastirma: null
   };
   const duzenlemeYap = () => {
@@ -285,6 +289,7 @@ router.post('/aktarim', (req, res) => {
     is.sonuclar = tablolariAktar(hazir, secenekler, (n) => { is.islenen = n; });
     is.karsilastirma = V.aktarimKaydiTamamla(on.aktarimId, is.sonuclar).karsilastirma;
     duzenlemeYap();
+    is.asama = 'bitti';
     is.durum = 'tamamlandi';
   } else {
     const aktifBaglanti = dbContext.getStore();
@@ -292,26 +297,42 @@ router.post('/aktarim', (req, res) => {
       // Aktarim yazarken normal API okumalarinin kilitlenmemesi icin.
       const { journal_mode } = db.prepare('PRAGMA journal_mode = WAL').get();
       if (journal_mode !== 'wal') throw new Error('WAL etkinleştirilemedi');
+      // Isci ana surecin ortamini devralir (yedek/belge klasoru, yedek sifresi);
+      // kendi db.js semasini bellekte kurar ve asil dosyaya ayri baglantiyla yazar.
       const worker = new Worker(path.join(__dirname, '..', 'veriTasimaIsci.js'), {
-        env: { ECZANEM_DB_PATH: ':memory:' }, workerData: { veritabani, hazir, secenekler }
+        workerData: { veritabani, hazir, secenekler, yedekAl: true }
       });
       worker.on('message', (mesaj) => {
+        if (mesaj.yedek !== undefined) {
+          is.yedek_dosyasi = mesaj.yedek;
+          is.sureler.yedek_ms = Math.round(mesaj.yedekMs);
+          is.asama = 'aktarim';
+        }
+        if (mesaj.yedekHatasi !== undefined) {
+          // Hicbir satir yazilmadi; neden her tablo sonucunda da gorunur.
+          is.hata = yedekHatasiMetni(mesaj.yedekHatasi);
+          is.kod = 'yedek_alinamadi';
+          is.sonuclar = hazir.map((h) => ({ kaynak: h.t.kaynak, tur: h.tur, hata: is.hata + '; hiçbir kayıt değiştirilmedi.' }));
+        }
         if (mesaj.islenen !== undefined) is.islenen = mesaj.islenen;
         if (mesaj.sonuc) is.sonuclar.push(mesaj.sonuc);
+        if (mesaj.aktarimMs !== undefined) is.sureler.aktarim_ms = Math.round(mesaj.aktarimMs);
       });
-      worker.on('error', () => {}); // Kesintinin durumu exit olayinda kaydedilir.
+      worker.on('error', (err) => console.error('Aktarim iscisi hatasi', err?.message)); // Durum exit olayinda kaydedilir.
       worker.on('exit', (kod) => {
+        const basarili = kod === 0 && !is.hata;
         const bitir = () => {
           try {
-            is.karsilastirma = V.aktarimKaydiTamamla(on.aktarimId, is.sonuclar, { hatali: kod !== 0 }).karsilastirma;
+            is.karsilastirma = V.aktarimKaydiTamamla(on.aktarimId, is.hata ? [] : is.sonuclar, { hatali: !basarili }).karsilastirma;
           } catch (err) {
             console.error('Aktarim ozeti kaydedilemedi', err.message);
           }
-          if (kod === 0) duzenlemeYap();
+          if (basarili) duzenlemeYap();
         };
         if (aktifBaglanti) dbContext.run(aktifBaglanti, bitir);
         else bitir();
-        is.durum = kod === 0 ? 'tamamlandi' : 'kesildi';
+        is.asama = 'bitti';
+        is.durum = basarili ? 'tamamlandi' : 'kesildi';
         is.zaman = Date.now();
       });
     } catch {
@@ -367,6 +388,10 @@ router.get('/aktarim/:id', (req, res) => {
   const sonuclar = is.sonuclar.map(({ hata_kayitlari, ...sonuc }) => ({ ...sonuc, hata_sayisi: hata_kayitlari?.length ?? 0 }));
   res.set('Cache-Control', 'no-store').json({
     durum: is.durum,
+    asama: is.asama,
+    sureler: is.sureler,
+    hata: is.hata,
+    kod: is.kod,
     islenen: is.islenen,
     toplam: is.toplam,
     sonuclar,

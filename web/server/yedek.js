@@ -281,7 +281,9 @@ function yedegiDogrula(dosya) {
   let gecici;
   try {
     const sema = db.prepare(
+      // FTS5 gölge tabloları sanal tabloyla birlikte kendiliğinden kurulur; ayrıca kopyalanmaz.
       `SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'
+         AND name NOT IN (SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'shadow')
        ORDER BY CASE type WHEN 'table' THEN 1 WHEN 'index' THEN 2 WHEN 'view' THEN 3 ELSE 4 END, rowid`
     ).all();
     gecici = new DatabaseSync(path.join(dizin, 'test.sqlite'));
@@ -468,6 +470,12 @@ function otomatikYedekAl({ zorla = false } = {}) {
   return otomatikYedegiYaz(JSON.stringify(yedekVerisi()));
 }
 
+// Veri aktarimi oncesi zorunlu yedek: gunluk sinir yok, tek okuma goruntusunden
+// yazilir. Aktarim iscisinde calisir; asil olay dongusunu bekletmez.
+async function aktarimOncesiYedekAl() {
+  return otomatikYedegiYaz(await gunlukYedekMetni());
+}
+
 let gunlukYedekSuruyor = false;
 async function gunlukYedekAl() {
   if (gunlukYedekSuruyor) return { alindi: false, sebep: 'yedekleme suruyor' };
@@ -545,4 +553,4 @@ function otomatikYedeklemeyiBaslat() {
   return zamanlayici;
 }
 
-module.exports = { YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, yedekDisaAktar, otomatikYedekAl, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };
+module.exports = { YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, yedekDisaAktar, otomatikYedekAl, aktarimOncesiYedekAl, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };
