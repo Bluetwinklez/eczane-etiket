@@ -32,7 +32,7 @@ test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', as
 
   // Fotografla yuklenen fatura (okuyucu fikstürde taklit) ve bir de e-Fatura XML'i
   const sayfalar = await faturaResimleri(page);
-  const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+  const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar, dis_aktarim_onayi: true } });
   expect(yanit.status()).toBe(201);
   const { id } = await yanit.json();
   await expect.poll(() => eczam.veritabani.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).not.toBe('okunuyor');
@@ -119,7 +119,7 @@ test('fatura ayrintisi yan onizleme: sayfa gecisi, dondurme, yakinlastirma ve fo
   await expect(page.locator('#fa-liste-kart')).toBeVisible();
 
   const sayfalar = await faturaResimleri(page);
-  const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+  const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar, dis_aktarim_onayi: true } });
   expect(yanit.status()).toBe(201);
   const { id } = await yanit.json();
   await expect.poll(() => eczam.veritabani.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).not.toBe('okunuyor');
@@ -209,7 +209,7 @@ test('fatura goruntuleyici: gecici gorsel hatasi tekrar dene ile kurtarilir ve g
 
   const faturaOlustur = async (etiket) => {
     const sayfalar = await faturaResimleri(page, etiket);
-    const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+    const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar, dis_aktarim_onayi: true } });
     expect(yanit.status()).toBe(201);
     const { id } = await yanit.json();
     await expect.poll(() => eczam.veritabani.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).not.toBe('okunuyor');

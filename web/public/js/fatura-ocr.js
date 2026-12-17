@@ -1,6 +1,7 @@
 // Tarayicida cevrimdisi yerel fatura OCR yardimcisi (Tesseract.js).
-// Ortak API: window.FaturaOCR.oku(sayfalar, ilerleme)
+// Ortak API: window.FaturaOCR.oku(sayfalar, ilerleme) -> metin; okuAyrintili(...) -> { metin, konumlar, motor }
 (function () {
+  const MOTOR = 'tesseract.js-tur';
   // Tarayicida Tesseract.js kutuphanesini bir kez yukler; hata halinde yeniden denemeye izin verir.
   let ocrYukleniyor = null;
   const ocrYukle = () => {
@@ -50,24 +51,21 @@
       hist[l]++;
     }
     const toplam = gri.length;
-    let alt = 0;
-    let ust = 255;
-    let sayac = 0;
-    for (let i = 0; i < 256; i++) {
-      sayac += hist[i];
-      if (sayac >= toplam * 0.02) {
-        alt = i;
-        break;
+    const yuzdelik = (oran, asagidan) => {
+      let sayac = 0;
+      for (let k = 0; k < 256; k++) {
+        const i = asagidan ? k : 255 - k;
+        sayac += hist[i];
+        if (sayac >= toplam * oran) return i;
       }
-    }
-    sayac = 0;
-    for (let i = 255; i >= 0; i--) {
-      sayac += hist[i];
-      if (sayac >= toplam * 0.02) {
-        ust = i;
-        break;
-      }
-    }
+      return asagidan ? 0 : 255;
+    };
+    let alt = yuzdelik(0.02, true);
+    const ust = yuzdelik(0.02, false);
+    // Az yazılı (seyrek) sayfada %2'lik alt uç da zemine düşer; germe zemini siyaha çevirip sayfayı boş okutur.
+    // Bu durumda koyu uç yazının kendisinden (%0,2) alınır; o da zemindeyse germe yapılmaz.
+    if (ust - alt < 48) alt = yuzdelik(0.002, true);
+    if (ust - alt < 48) alt = Math.max(0, ust - 255);
     const aralik = Math.max(1, ust - alt);
     for (let p = 0, q = 0; p < d.length; p += 4, q++) {
       const v = Math.max(0, Math.min(255, Math.round(((gri[q] - alt) * 255) / aralik)));
@@ -79,9 +77,29 @@
     return c;
   }
 
-  async function oku(sayfalar, ilerleme) {
+  // Tesseract blok çıktısından satır konumları (hazırlanan sayfa pikselinde) ve motorun ölçtüğü satır güveni.
+  // Konum yalnız alan kaynağını göstermek içindir; motor ölçmediyse güven boş kalır, uydurulmaz.
+  function satirKonumlari(veri) {
+    const satirlar = [];
+    for (const blok of veri?.blocks || []) {
+      for (const paragraf of blok?.paragraphs || []) {
+        for (const satir of paragraf?.lines || []) {
+          const metin = String(satir?.text || '').replace(/\s+/g, ' ').trim();
+          const k = satir?.bbox;
+          if (!metin || !k || ![k.x0, k.y0, k.x1, k.y1].every(Number.isFinite)) continue;
+          const guven = Number.isFinite(satir.confidence) ? Math.max(0, Math.min(100, Math.round(satir.confidence * 10) / 10)) : null;
+          satirlar.push({ metin: metin.slice(0, 500), x: k.x0, y: k.y0, genislik: k.x1 - k.x0, yukseklik: k.y1 - k.y0, guven });
+          if (satirlar.length >= 2000) return satirlar;
+        }
+      }
+    }
+    return satirlar;
+  }
+
+  // Ayrıntılı okuma: { metin, konumlar: [{ sayfa, genislik, yukseklik, satirlar }], motor }. Belge cihazdan çıkmaz.
+  async function okuAyrintili(sayfalar, ilerleme) {
     const liste = Array.isArray(sayfalar) ? sayfalar.filter(Boolean) : [];
-    if (!liste.length) return '';
+    if (!liste.length) return { metin: '', konumlar: [], motor: MOTOR };
     const bildir = typeof ilerleme === 'function' ? ilerleme : () => {};
     bildir('Yerel OCR modülü hazırlanıyor…');
     let worker = null;
@@ -100,14 +118,17 @@
         }
       });
       const parcalar = [];
+      const konumlar = [];
       for (let i = 0; i < liste.length; i++) {
         bildir(`Sayfa ${i + 1} / ${liste.length} hazırlanıyor ve okunuyor…`);
         const tuval = await ocrGoruntuHazirla(liste[i]);
-        const sonuc = await worker.recognize(tuval);
+        const sonuc = await worker.recognize(tuval, {}, { text: true, blocks: true });
         const metin = sonuc?.data?.text?.trim();
         if (metin) parcalar.push(`--- SAYFA ${i + 1} ---\n${metin}`);
+        const satirlar = satirKonumlari(sonuc?.data);
+        if (satirlar.length) konumlar.push({ sayfa: i + 1, genislik: tuval.width, yukseklik: tuval.height, satirlar });
       }
-      return parcalar.join('\n');
+      return { metin: parcalar.join('\n'), konumlar, motor: MOTOR };
     } catch (hata) {
       if (hata instanceof Error) throw hata;
       throw new Error(typeof hata === 'string' && hata ? hata : 'Yerel OCR tamamlanamadı.', { cause: hata });
@@ -116,5 +137,9 @@
     }
   }
 
-  window.FaturaOCR = { oku };
+  async function oku(sayfalar, ilerleme) {
+    return (await okuAyrintili(sayfalar, ilerleme)).metin;
+  }
+
+  window.FaturaOCR = { oku, okuAyrintili };
 })();

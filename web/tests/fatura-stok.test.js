@@ -33,7 +33,7 @@ test('taranan fatura stoga alinir, fiyat degisimi onerilir, depo karsilastirmasi
         kalemler: [{ urun_adi: 'PAROL 500MG 20 TB', barkod: parol.barkod, miktar: 10, mf: 2, birim: 'ADET', birim_fiyat: 18, iskonto_orani: null, kdv_orani: 10, kdv_tutari: 18, tutar: 180 }]
       }
     });
-    const r = await e.post('/api/faturalar', { sayfalar: [SAYFA] });
+    const r = await e.post('/api/faturalar', { sayfalar: [SAYFA], dis_aktarim_onayi: true });
     const f = await bekle(async () => {
       const d = (await e.get(`/api/faturalar/${r.data.id}`)).data;
       return d.durum !== 'okunuyor' && d;

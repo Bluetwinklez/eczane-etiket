@@ -120,6 +120,7 @@ test('b) alış faturası okunurken diğer sekmede stok aranır ve ürün düzen
   };
   try {
     const yuklendi = a.waitForResponse((r) => r.url().endsWith('/api/faturalar') && r.request().method() === 'POST');
+    await a.locator('#fa-dis-okuma').check();
     await a.locator('#fa-foto').setInputFiles({ name: 'iki-sekme.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });
     expect((await yuklendi).status()).toBe(201);
     await b.locator('#ilac-ara').fill('Parol 500');

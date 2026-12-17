@@ -181,9 +181,50 @@ test('iPhone görünümünde fatura fotoğrafı sunucuya gönderilir', async ({ 
   });
   await page.locator('#ft-galeri').setInputFiles({ name: 'deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
   await expect(page.locator('#ft-gonder')).toBeEnabled();
+  // Bu akış yapay zekâ okumasını da içerir: belge için dış aktarım onayı verilir
+  await page.locator('#ft-dis-okuma').check();
   await page.locator('#ft-gonder').click();
   await expect(page.locator('#ft-son')).toContainText('E2E-DEMO');
   expect(eczam.veritabani.prepare("SELECT kaynak FROM faturalar WHERE fatura_no = 'E2E-DEMO'").get().kaynak).toBe('foto');
+});
+
+test('iPhone Fatura Tara dış aktarım onay kutusu: işaretsizken belge bekliyor kalır, işaretliyken yapay zekâyla okunur', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const resim = (yazi) => page.evaluate((m) => {
+    const c = globalThis.document.createElement('canvas');
+    c.width = 160;
+    c.height = 90;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 160, 90);
+    ctx.fillStyle = '#000';
+    ctx.fillText(m, 10, 36);
+    return c.toDataURL('image/png').split(',')[1];
+  }, yazi);
+  const onay = page.locator('#ft-dis-okuma');
+  await expect(onay).not.toBeChecked();
+  const govdeler = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/faturalar')) govdeler.push(r.postDataJSON());
+  });
+
+  // İşaretsiz: belge dış hizmete gönderilmez, fatura bekliyor kalır
+  await page.locator('#ft-galeri').setInputFiles({ name: 'onaysiz.png', mimeType: 'image/png', buffer: Buffer.from(await resim('Onaysiz'), 'base64') });
+  await page.locator('#ft-gonder').click();
+  await expect(page.getByText(/belge yapay zekâya gönderilmedi/)).toBeVisible();
+  await expect.poll(() => eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM faturalar').get().n).toBe(1);
+  expect(eczam.veritabani.prepare('SELECT durum, fatura_no FROM faturalar').get()).toEqual({ durum: 'bekliyor', fatura_no: null });
+  expect(govdeler[0].dis_aktarim_onayi).toBeUndefined();
+
+  // İşaretli: onay bu belgeyle gider, belge okunur; kutu gönderimden sonra temizlenir
+  await page.locator('#ft-galeri').setInputFiles({ name: 'onayli.png', mimeType: 'image/png', buffer: Buffer.from(await resim('Onayli'), 'base64') });
+  await onay.check();
+  await page.locator('#ft-gonder').click();
+  await expect(page.locator('#ft-son')).toContainText('E2E-DEMO');
+  expect(govdeler[1].dis_aktarim_onayi).toBe(true);
+  await expect(onay).not.toBeChecked();
+  expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM fatura_dis_aktarim_onaylari WHERE kullanildi = 1").get().n).toBe(1);
 });
 
 test('fatura yükleme oranı ve sunucu bekleme durumu gösterilir, bağlantı hatası taslağı korur', async ({ page, eczam }) => {
@@ -539,6 +580,8 @@ test('iPhone görünümünde PDF fatura eklenir; listede küçük resim, dokunun
   await expect(sayfalar.nth(0)).toHaveAttribute('src', ilkSira[1]);
   await expect(onceki).toBeDisabled();
   const istek = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/faturalar');
+  // Bu akış yapay zekâ okumasını da içerir: belge için dış aktarım onayı verilir
+  await page.locator('#ft-dis-okuma').check();
   await page.locator('#ft-gonder').click();
   expect((await istek).postDataJSON().sayfalar).toEqual([ilkSira[1], ilkSira[0]]);
   const satir = page.locator('#ft-son [data-fatura]').first();
@@ -741,6 +784,8 @@ test('iPhone Fatura Tara sayfasında portre fotoğraf 90° saat yönünde dönd�
   await expect.poll(() => img2.evaluate((el) => [el.naturalWidth, el.naturalHeight])).toEqual([100, 180]);
 
   const istekSozu = page.waitForRequest((req) => req.url().endsWith('/api/faturalar') && req.method() === 'POST');
+  // Bu akış yapay zekâ okumasını da içerir: belge için dış aktarım onayı verilir
+  await page.locator('#ft-dis-okuma').check();
   await page.locator('#ft-gonder').click();
   const istek = await istekSozu;
   const govde = istek.postDataJSON();
@@ -950,6 +995,8 @@ test('iPhone Fatura Tara görüntüleyicide yüklenemeyen sayfa hata verir ve te
     { name: 'sayfa-2.png', mimeType: 'image/png', buffer: Buffer.from(sayfa2, 'base64') }
   ]);
   await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(2);
+  // Bu akış yapay zekâ okumasını da içerir: belge için dış aktarım onayı verilir
+  await page.locator('#ft-dis-okuma').check();
   await page.locator('#ft-gonder').click();
   const satir = page.locator('#ft-son [data-fatura]').first();
   await expect(satir).toContainText('E2E-DEMO');

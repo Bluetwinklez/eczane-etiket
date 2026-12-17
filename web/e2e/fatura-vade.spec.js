@@ -36,7 +36,7 @@ test('fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca 
       kalemler: [{ urun_adi: 'Test ürünü', barkod: '9900100000005', miktar: 1, birim_fiyat: 20, tutar: 20, kdv_tutari: 2, kdv_orani: 10 }]
     })
   });
-  const r = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar: [`data:image/jpeg;base64,${JPEG.toString('base64')}`] } });
+  const r = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar: [`data:image/jpeg;base64,${JPEG.toString('base64')}`], dis_aktarim_onayi: true } });
   expect(r.status()).toBe(201);
   const fotoId = (await r.json()).id;
   await expect.poll(() => eczam.veritabani.prepare('SELECT vade_tarihi FROM faturalar WHERE id = ?').get(fotoId).vade_tarihi).toBe('2099-01-15');
