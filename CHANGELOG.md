@@ -5,6 +5,19 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.50]
+
+### Faturalar
+
+- Fatura tablosunda değişiklikler geri alınıp yeniden uygulanabiliyor. Birden çok satır kopyalanabiliyor, tabloya topluca bilgi yapıştırılabiliyor ve seçili satırlar birlikte düzenlenebiliyor.
+- Konumu bilinen bir alana tıklanınca belgedeki ilgili satır işaretleniyor. Yalnızca hatalı satırlar gösterilebiliyor ve hatalar arasında geçilebiliyor. Tablo kaydırılırken fatura toplamı ve hesaplanan fark görünür kalıyor.
+- Birden çok belge birlikte yüklenebiliyor. Taslak oluşturmadan önce sayfalar sıralanabiliyor, ayrılabiliyor veya aynı faturada birleştirilebiliyor. Yalnızca başarısız olan belgeler yeniden denenebiliyor.
+- Yönetici, şubesi için yapay zekâyla fatura okumaya kalıcı izin verebiliyor. İzin açıkken her belge için ayrı onay sorulmuyor. Gönderimden önce kişisel bilgiler gizleniyor. Bu bilgiler gizlenemezse belge gönderilmiyor.
+
+### Telefon
+
+- Şubenin kalıcı izni açıksa fatura tarama ekranı bunu gösteriyor ve belge başına ayrı onay istemiyor.
+
 ## [1.14.49]
 
 ### Hız
