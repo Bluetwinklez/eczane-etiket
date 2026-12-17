@@ -79,6 +79,32 @@
     }
   }
 
+  // Belge kamerası, kırpma ve kalite ölçümü (Paket 20) ilk kullanımda yüklenir
+  let taramaSozu = null;
+  function taramaModulu() {
+    if (window.FaturaTarama) return Promise.resolve(window.FaturaTarama);
+    if (!taramaSozu) {
+      taramaSozu = new Promise((tamam, hata) => {
+        const s = document.createElement('script');
+        s.src = 'js/fatura-tarama.js';
+        s.onload = () => (window.FaturaTarama ? tamam(window.FaturaTarama) : hata(new Error('Belge kamerası yüklenemedi.')));
+        s.onerror = () => { taramaSozu = null; hata(new Error('Belge kamerası yüklenemedi.')); };
+        document.head.appendChild(s);
+      });
+    }
+    return taramaSozu;
+  }
+  // Fotoğraf kalitesi: uyarı metinleri (yüklemeyi engellemez)
+  async function kaliteMesajlari(kaynak) {
+    try {
+      const FT = await taramaModulu();
+      const s = await FT.analizEt(kaynak);
+      return s.hazir ? [] : s.mesajlar;
+    } catch {
+      return [];
+    }
+  }
+
   // Bilgisayardan fotograf yukleme (telefondaki gibi kucultup gonderir)
   async function kucult(dosya) {
     const bmp = await createImageBitmap(dosya);
@@ -520,6 +546,7 @@
           <a class="dugme" id="fa-excel" href="/api/faturalar/excel?${qs}" download>⬇ Excel'e aktar</a>
           <a class="dugme secondary" id="fa-csv" href="/api/faturalar/csv?${qs}" download title="Kalemler, tek dosya">CSV</a>
           <label class="dugme secondary">Fotoğraf / PDF yükle<input id="fa-foto" type="file" accept="image/*,application/pdf,.pdf" multiple hidden /></label>
+          <button class="secondary" type="button" id="fa-kamera" title="Bilgisayar kamerasıyla sayfa sayfa çekin: canlı köşe, bulanıklık ve ışık kontrolü, kırpma ve döndürme">📷 Kamerayla tara</button>
           ${o.yapay_zeka ? '<label class="form-ipucu" title="İşaretlenirse yalnız bu yüklemenin sayfaları yapay zekâ hizmetine gönderilir; işaretsizse belge cihazdan çıkmaz"><input type="checkbox" id="fa-dis-okuma" /> Yapay zekâ ile oku</label>' : ''}
           <button class="secondary" type="button" id="fa-elle">✍️ Elle fatura gir</button>
           <button class="secondary" type="button" id="fa-depodan">${WebDil.t('Depodan fatura al')}</button>
@@ -650,7 +677,8 @@
         fotoYuklemeDurumunuYansit(kok);
       };
       try {
-        const secilen = dosyalar.filter((d) => /^image\//.test(d.type) || d.type === 'application/pdf' || /\.pdf$/i.test(d.name));
+        // Kameradan gelen sayfalar hazırdır: { hazir: true, gorsel, ozgun, ad, duzenleme }
+        const secilen = dosyalar.filter((d) => d.hazir || /^image\//.test(d.type) || d.type === 'application/pdf' || /\.pdf$/i.test(d.name));
         if (!secilen.length) {
           UI.toast('Yalnızca fotoğraf (JPEG, PNG, WebP) ya da PDF gönderilebilir. e-Fatura için "e-Fatura XML" düğmesini kullanın.', 'error');
           return;
@@ -660,6 +688,9 @@
         const ozgunler = [];
         let ozgunBoyut = 0;
         let ozgunDisarida = 0;
+        let ozgunFoto = 0;
+        let ozgunFotoDisarida = 0;
+        const kaliteNotlari = [];
         let fazla = false;
         let pdfKesildi = false;
         for (const d of secilen) {
@@ -668,9 +699,28 @@
             fazla = true;
             break;
           }
-          if (/^image\//.test(d.type)) {
+          if (d.hazir) {
+            sayfalar.push(d.gorsel);
+            // Kırpılan/döndürülen sayfanın kameradan gelen özgün karesi değiştirilmeden ayrıca saklanır
+            if (d.duzenleme && d.ozgun) {
+              if (ozgunler.length < 3 && ozgunBoyut + d.ozgun.size <= 10 * 1024 * 1024) {
+                ozgunler.push({ ad: d.ad, veri: await base64Oku(d.ozgun) });
+                ozgunBoyut += d.ozgun.size;
+                ozgunFoto++;
+              } else ozgunFotoDisarida++;
+            }
+          } else if (/^image\//.test(d.type)) {
             goster(`Fotoğraf hazırlanıyor: ${d.name}`, null);
-            sayfalar.push(await kucult(d));
+            let gorsel;
+            try {
+              gorsel = await kucult(d);
+            } catch (e) {
+              if (/\.hei[cf]$/i.test(d.name) || /hei[cf]/i.test(d.type)) throw new Error('Bu tarayıcı HEIC/HEIF fotoğrafı açamıyor. Fotoğrafı JPEG olarak kaydedip yükleyin.', { cause: e });
+              throw e;
+            }
+            sayfalar.push(gorsel);
+            const notlar = await kaliteMesajlari(gorsel);
+            if (notlar.length) kaliteNotlari.push(`Sayfa ${sayfalar.length}: ${notlar.join(' ')}`);
           } else {
             goster(`PDF sayfaları hazırlanıyor: ${d.name}`, null);
             const p = await pdfSayfalari(d, kalan);
@@ -688,6 +738,9 @@
         if (fazla) UI.toast('Bir faturada en fazla 6 sayfa görüntüsü olabilir; ilk 6 sayfa gönderildi.');
         else if (pdfKesildi) UI.toast('İlk 6 sayfanın görüntüsü gönderildi; özgün PDF bütün sayfalarıyla saklanır.');
         if (ozgunDisarida) UI.toast(`${ozgunDisarida} PDF özgün dosya olarak saklanamadı (en çok 3 dosya, toplam 10 MB); yalnız sayfa görüntüleri gönderildi.`, 'error');
+        if (ozgunFoto) UI.toast(`${ozgunFoto} düzenlenmiş sayfanın özgün kamera karesi ayrıca saklanıyor; okuma düzenlenmiş sayfadan yapılır.`);
+        if (ozgunFotoDisarida) UI.toast(`${ozgunFotoDisarida} düzenlenmiş sayfanın özgün karesi saklanamadı (en çok 3 dosya, toplam 10 MB); yalnız düzenlenmiş görüntü gönderildi.`, 'error');
+        if (kaliteNotlari.length) UI.toast(`Görüntü kalitesi: ${kaliteNotlari.join(' · ')} Okuma sonucunu kontrol edin ya da daha net bir fotoğraf yükleyin.`);
         goster(`Gönderiliyor (${sayfalar.length} sayfa)… %0`, 0);
         const govde = ozgunler.length ? { sayfalar, ozgun_belgeler: ozgunler } : { sayfalar };
         // Belge bazında dış aktarım onayı: kutu yalnız bu yükleme için geçerlidir, gönderimden sonra temizlenir
@@ -735,6 +788,24 @@
       }
     };
     fotoYuklemeDurumunuYansit(kok);
+    // Bilgisayar kamerası: canlı yönlendirme, çok sayfa, önizleme, kırpma/döndürme; sayfalar aynı yükleme yolundan gider.
+    // Kamera yoksa ya da izin verilmezse "Fotoğraf / PDF yükle" yolu aynen sürer.
+    container.querySelector('#fa-kamera').addEventListener('click', async (e) => {
+      if (aktifFotoYukleme) return;
+      const dugme = e.currentTarget;
+      dugme.disabled = true;
+      let FT = null;
+      try {
+        FT = await taramaModulu();
+        if (!FT.yetenekler().canliKamera) throw Object.assign(new Error(), { name: 'NotFoundError' });
+        const cekilen = await FT.kameraOturumu({ enFazla: 6, baslik: 'Fatura sayfası çek' });
+        if (cekilen.length) await gonder(cekilen.map((s) => ({ hazir: true, ...s })));
+      } catch (err) {
+        UI.toast(FT && err?.name && err.name !== 'Error' ? FT.kameraHataMesaji(err) : err?.message || 'Kamera açılamadı', 'error');
+      } finally {
+        if (dugme.isConnected) dugme.disabled = false;
+      }
+    });
     container.querySelector('#fa-foto').addEventListener('change', (e) => {
       const dosyalar = [...(e.target.files || [])];
       e.target.value = '';
