@@ -307,13 +307,15 @@ function yerelOcrYaz(fatura, sonuc, { kullanici = null, beklenenRevizyon = null,
 
 // ozgunler: istemcinin gönderdiği özgün dosyalar ({ ad, veri, uzanti, pdf }); pdfSonuc: metin katmanından okuma.
 // Okuma önceliği (şartname 6): PDF metin katmanı > karekod > yerel OCR metni > yapay zekâ.
-function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, islem, kaynak, secim, ozgunler = [], pdfSonuc = null }) {
+// Paket 17: ozetSayfalari belge özetine giren sayfalar (kuyrukta PDF dahil bütün belgeler); icerde(id) aynı
+// yazma işleminde, fatura yazıldıktan sonra çalışır (kuyruk grubu durumu); hata verirse her şey geri alınır.
+function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, islem, kaynak, secim, ozgunler = [], pdfSonuc = null, ozetSayfalari = null, icerde = null }) {
   const qrBasligi = qr ? normalize({ kalemler: [] }, qr).baslik : null;
   const sonuc = pdfSonuc || (!yz && ocrMetin ? metindenFaturaCoz(ocrMetin, qr) : null);
   const yerelSonuc = yerelOcrAnlamliMi(sonuc) ? sonuc : null;
   const okuyan = pdfSonuc ? 'pdf-metin' : 'yerel-ocr';
   const baslik = yerelSonuc?.baslik || qrBasligi || {};
-  const ozet = dosyaOzeti(kaynak, qr ? 'qr' : yerelSonuc ? okuyan : 'dosya', { sayfalar: resimler });
+  const ozet = dosyaOzeti(kaynak, qr ? 'qr' : yerelSonuc ? okuyan : 'dosya', { sayfalar: ozetSayfalari || resimler });
   let olusanKlasor;
   const yazilanlar = [];
   const ozgunleriYaz = (faturaId) => ozgunler.map((belge) =>
@@ -373,6 +375,7 @@ function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, isle
       ...(karar.adaylar.length ? { adaylar: karar.adaylar } : {}),
       ...(ozgunBelgeler.length ? { ozgun_belgeler: ozgunBelgeler.map((b) => ({ ...b, yeni_kayit: undefined })) } : {})
     };
+    if (icerde) icerde(id);
     if (islem) {
       db.prepare('INSERT INTO mobil_istekler (kullanici_id, anahtar, ozet, durum, yanit) VALUES (?, ?, ?, 201, ?)')
         .run(kullanici.id, islem.anahtar, islem.ozet, JSON.stringify(fatura));
@@ -394,7 +397,7 @@ async function okut(app, id) {
   const qr = f.qr_veri ? qrCoz(f.qr_veri) : null;
   try {
     const gorseller = sayfalar(id).map((s) => ({ tur: s.tur, veri: fs.readFileSync(s.yol) }));
-    const okuyucu = app.locals.faturaOkuyucu || ((g) => yapayZekaIleOku(g));
+    const okuyucu = app?.locals.faturaOkuyucu || ((g) => yapayZekaIleOku(g));
     const { veri, okuyan } = await okuyucu({ gorseller, qr });
     // Okuma surerken fatura silindiyse sonuc yazilmaz (sahipsiz satir kalmasin)
     db.exec('BEGIN IMMEDIATE');
@@ -531,6 +534,120 @@ router.post('/', faturaYetki('yukle'), express.json({ limit: '45mb' }), async (r
   else if (okumaYz) setImmediate(() => okut(req.app, kayit.fatura.id));
   res.status(201).json(okumaYolu && !kayit.tekrar ? { ...kayit.fatura, okuma_yolu: okumaYolu } : kayit.fatura);
 });
+
+// ---- Paket 17: çok belgeli yükleme kuyruğu ve gruplama (faturaKuyrugu.js) ----
+// POST /kuyruk { kip, belge_sayisi } -> iş; POST /kuyruk/:id/belge (JSON { sira, ad, veri, ocr_metin, qr } ya da
+// ham gövde ?sira=&ad=) -> belge; GET /kuyruk/:id -> belge/grup durumu ve ilerleme; POST /kuyruk/:id/grupla;
+// POST /kuyruk/:id/yeniden (yalnız başarısız belgeler); DELETE /kuyruk/:id.
+const kuyruk = require('../faturaKuyrugu');
+const demoKuyrugu = process.env.ECZAM_DEMO === '1';
+// Yapay zekâ okuması (gerekirse) kuyruktan birer birer yürür; uygulama (test okuyucusu) ilk istekte alınır
+let kuyrukUygulamasi = null;
+let kuyrukYzZinciri = Promise.resolve();
+
+function kuyrukIsi(fn) {
+  return async (req, res) => {
+    if (demoKuyrugu) return res.status(503).json({ error: 'Toplu yükleme kuyruğu tanıtım sürümünde kapalı', kod: 'kuyruk_kapali' });
+    kuyrukUygulamasi ??= req.app;
+    try {
+      await fn(req, res);
+    } catch (err) {
+      if (err instanceof kuyruk.KuyrukHatasi || err instanceof FB.BelgeHatasi) {
+        return res.status(err.status).json({ error: err.message, kod: err.kod, ...(err.ek || {}) });
+      }
+      throw err;
+    }
+  };
+}
+const kuyrukKimligi = (deger) => (typeof deger === 'string' && /^[1-9]\d{0,15}$/.test(deger) ? Number(deger) : null);
+
+// Kuyruk grubunun taslağı: mevcut fotoğraf/PDF kaydı yolu (tekrar denetimi, özgün belge, işlem geçmişi) kullanılır.
+function kuyrukTaslagiYaz({ is, belgeler, secim, icerde }) {
+  const k = db.prepare('SELECT id, kullanici_adi, ad_soyad FROM kullanicilar WHERE id = ?').get(is.kullanici_id);
+  const kullanici = { ...(k || { id: null }), sube_id: is.sube_id };
+  const qrMetin = belgeler.find((b) => b.qr)?.qr ?? null;
+  const qr = qrCoz(qrMetin);
+  const metin = belgeler.map((b, i) => `--- SAYFA ${i + 1} ---\n${kuyruk.devirSatirlariniAt(b.metin)}`).join('\n');
+  let pdfSonuc = null;
+  let ocrMetin = null;
+  if (belgeler.every((b) => b.uzanti === 'pdf' && b.pdf?.okuma_yolu === 'pdf_metin')) {
+    const cozulen = metindenFaturaCoz(metin, qr);
+    if (cozulen.kalemler.length || (cozulen.baslik.fatura_no && cozulen.baslik.toplam !== null)) pdfSonuc = cozulen;
+  }
+  if (!pdfSonuc && belgeler.some((b) => b.metin && b.metin.trim())) ocrMetin = metin;
+  const yerelOkundu = pdfSonuc || (ocrMetin && yerelOcrAnlamliMi(metindenFaturaCoz(ocrMetin, qr)));
+  const yz = !yerelOkundu && asistanEtkinMi();
+  const sonuc = fotoFaturaKaydet({
+    kullanici, qr, qrMetin, yz, ocrMetin, islem: null, secim, pdfSonuc, icerde,
+    kaynak: belgeler.some((b) => b.uzanti === 'pdf') ? 'pdf' : 'foto',
+    resimler: belgeler.filter((b) => b.uzanti !== 'pdf').map((b) => ({ veri: b.veri, uzanti: b.uzanti })),
+    ozetSayfalari: belgeler.map((b) => ({ veri: b.veri })),
+    ozgunler: belgeler.map((b) => ({
+      ad: b.ad, veri: b.veri, uzanti: b.uzanti, pdf: b.pdf || undefined,
+      ...(b.pdf?.okuma_yolu === 'pdf_metin' && !pdfSonuc ? { okumaYolu: 'ocr' } : {})
+    }))
+  });
+  return sonuc.fatura ? { ...sonuc, okut: yz } : sonuc;
+}
+
+router.post('/kuyruk', faturaYetki('yukle'), kuyrukIsi((req, res) => {
+  const anahtar = req.get('Idempotency-Key');
+  if (anahtar !== undefined && !/^[a-zA-Z0-9._-]{1,128}$/.test(anahtar)) return res.status(400).json({ error: 'Geçersiz işlem kimliği' });
+  const { is, tekrar } = kuyruk.isAc({ kullanici: req.user, kip: req.body.kip, belgeSayisi: req.body.belge_sayisi, anahtar });
+  if (tekrar) res.set('Idempotency-Replayed', 'true');
+  res.status(tekrar ? 200 : 201).json(kuyruk.isDurumu(is.id, req.user.sube_id));
+}));
+
+router.get('/kuyruk', faturaYetki('goruntule'), kuyrukIsi((req, res) => {
+  res.json({ isler: kuyruk.isListesi(req.user.sube_id, { hepsi: req.query.hepsi === '1' }) });
+}));
+
+router.get('/kuyruk/:id', faturaYetki('goruntule'), kuyrukIsi((req, res) => {
+  const id = kuyrukKimligi(req.params.id);
+  const durum = id && kuyruk.isDurumu(id, req.user.sube_id);
+  if (!durum) return res.status(404).json({ error: 'Yükleme işi bulunamadı' });
+  res.json(durum);
+}));
+
+const kuyrukHamGovde = express.raw({ type: (req) => !req.is('application/json'), limit: '11mb' });
+router.post('/kuyruk/:id/belge', faturaYetki('yukle'), kuyrukHamGovde, kuyrukIsi((req, res) => {
+  const isId = kuyrukKimligi(req.params.id);
+  if (!isId) return res.status(404).json({ error: 'Yükleme işi bulunamadı' });
+  let girdi;
+  if (Buffer.isBuffer(req.body)) {
+    girdi = { sira: Number(req.query.sira), ad: typeof req.query.ad === 'string' ? req.query.ad : undefined, veri: req.body };
+  } else {
+    const g = req.body || {};
+    if (typeof g.veri !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(g.veri)) return res.status(400).json({ error: 'Belge verisi geçersiz', kod: 'belge_gecersiz' });
+    if (g.ad !== undefined && typeof g.ad !== 'string') return res.status(400).json({ error: 'Belge adı geçersiz', kod: 'belge_gecersiz' });
+    girdi = { sira: g.sira, ad: g.ad, veri: Buffer.from(g.veri, 'base64'), ocrMetin: g.ocr_metin ?? null, qr: g.qr ?? null };
+  }
+  const sonuc = kuyruk.belgeEkle({ kullanici: req.user, isId, ...girdi });
+  const belge = kuyruk.isDurumu(isId, req.user.sube_id).belgeler.find((b) => b.id === sonuc.belge.id);
+  if (sonuc.yeniden_gonderim) res.set('Idempotency-Replayed', 'true');
+  res.status(sonuc.yeniden_gonderim ? 200 : 201).json({ belge, ...(sonuc.tekrar ? { tekrar: true } : {}) });
+}));
+
+router.post('/kuyruk/:id/grupla', faturaYetki('yukle'), kuyrukIsi((req, res) => {
+  const isId = kuyrukKimligi(req.params.id);
+  if (!isId) return res.status(404).json({ error: 'Yükleme işi bulunamadı' });
+  const { gruplar, disarida, oneriyi_onayla: onayla } = req.body || {};
+  const sonuc = kuyruk.grupla({ kullanici: req.user, isId, gruplar, disarida: disarida ?? [], oneriyiOnayla: onayla === true });
+  res.json({ ...sonuc, durum: kuyruk.isDurumu(isId, req.user.sube_id) });
+}));
+
+router.post('/kuyruk/:id/yeniden', faturaYetki('yukle'), kuyrukIsi((req, res) => {
+  const isId = kuyrukKimligi(req.params.id);
+  if (!isId) return res.status(404).json({ error: 'Yükleme işi bulunamadı' });
+  const sonuc = kuyruk.yenidenIsle({ kullanici: req.user, isId, belgeIdleri: req.body?.belgeler ?? null });
+  res.json({ ...sonuc, durum: kuyruk.isDurumu(isId, req.user.sube_id) });
+}));
+
+router.delete('/kuyruk/:id', faturaYetki('yukle'), kuyrukIsi((req, res) => {
+  const isId = kuyrukKimligi(req.params.id);
+  if (!isId) return res.status(404).json({ error: 'Yükleme işi bulunamadı' });
+  res.json(kuyruk.isIptal({ kullanici: req.user, isId }));
+}));
 
 // ---- Fotografi ya da XML'i olmayan fatura: bos acilir, satirlar elle girilir ----
 // Elle fatura: bos acilir; depo ekstresinden gelince ust bilgiler (tedarikci, no, tarih, toplam, tip) dolu acilir
@@ -2191,6 +2308,16 @@ router.delete('/:id', faturaYetki('iptal'), (req, res) => {
   FB.sahipsizleriKaldir(ozgunler);
   res.status(204).end();
 });
+
+// Kuyruk açılışta kaldığı yerden sürer (tanıtım sürümünde her ziyaretçinin ayrı veritabanı olduğundan kapalı)
+if (!demoKuyrugu) {
+  kuyruk.baslat({
+    taslakYaz: kuyrukTaslagiYaz,
+    okut: (id) => {
+      kuyrukYzZinciri = kuyrukYzZinciri.then(() => okut(kuyrukUygulamasi, id)).catch(() => {});
+    }
+  });
+}
 
 module.exports = router;
 module.exports.xmlIceriAl = xmlIceriAl;
