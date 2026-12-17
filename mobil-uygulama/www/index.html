@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#f9b572" />
+  <meta name="theme-color" content="#eef3f8" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0c1622" media="(prefers-color-scheme: dark)" />
   <title>Eczam</title>
   <link rel="stylesheet" href="baglan.css" />
 </head>
@@ -15,13 +16,13 @@
     <div id="hata" class="hata" role="alert" hidden></div>
 
     <section id="arama" class="arama" hidden>
-      <div class="durum"><span class="donen" aria-hidden="true"></span><span id="arama-metin">Eczanedeki Eczam aranıyor…</span></div>
+      <div class="durum" role="status"><span class="donen" aria-hidden="true"></span><span id="arama-metin">Eczanedeki Eczam aranıyor…</span></div>
       <div class="ilerleme"><div id="arama-cubuk"></div></div>
       <p class="ipucu" id="arama-ayrinti"></p>
     </section>
 
     <section id="bulunanlar" hidden>
-      <p class="alt">Birden fazla Eczam bulundu. Bağlanmak istediğinizi seçin:</p>
+      <p class="alt">Sunucu seçenekleri</p>
       <div id="bulunan-liste" class="liste"></div>
     </section>
 
@@ -32,9 +33,13 @@
       <p class="ipucu">İnternet üzerindeki adresler HTTPS gerektirir. Yerel ağ adresleri (ör. 192.168.1.20:3000) HTTP ile de kullanılabilir.</p>
     </form>
 
-    <button id="tekrar-ara" class="ikincil" type="button" hidden>Tekrar ara</button>
-    <button id="elle" class="metin-dugme" type="button" hidden>Adresi elle gir</button>
+    <button id="tekrar-ara" class="ikincil" type="button" hidden>Yeniden dene</button>
+    <button id="elle" class="metin-dugme" type="button" hidden>Sunucu seç</button>
+    <button id="agda-ara" class="ikincil" type="button" hidden>Yerel ağda ara</button>
+    <button id="kayitli-baglan" class="ikincil" type="button" hidden>Kayıtlı sunucuya bağlan</button>
+    <button id="taslak-ac" class="ikincil" type="button" hidden>Çevrimdışı taslakları açmayı dene</button>
     <a class="baglanti" href="#" id="gizlilik" hidden>Gizlilik politikası</a>
+    <noscript><p>Sunucuya bağlanmak için JavaScript gerekir.</p></noscript>
   </main>
   <script src="baglan.js"></script>
 </body>

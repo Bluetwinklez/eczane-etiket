@@ -2,6 +2,8 @@
 (() => {
   'use strict';
 
+  window.webkit?.messageHandlers?.eczamAcilis?.postMessage({ asama: 'mobil_js_baslangici', ms: performance.now() });
+
   // ---------- Yardimcilar ----------
   const YEREL = (window.EczamDil && window.EczamDil.yerel) || 'tr-TR';
   const $ = (s, k = document) => k.querySelector(s);
@@ -415,6 +417,12 @@
 
   // ---------- Toast / sheet ----------
   let toastZ;
+  function toastKapat() {
+    clearTimeout(toastZ);
+    const t = $('.toast');
+    if (t) t.hidden = true;
+  }
+
   function toast(m) {
     let t = $('.toast');
     if (!t) {
@@ -459,10 +467,11 @@
     });
   }
 
-  function sayfaAc(html) {
+  function sayfaAc(html, { animasyon = true } = {}) {
+    toastKapat();
     const perde = document.createElement('div');
     perde.className = 'perde';
-    perde.innerHTML = `<div class="sayfa" role="dialog" aria-modal="true"><div class="tutamak"></div><button type="button" class="sayfa-kapat" aria-label="Kapat">×</button>${html}</div>`;
+    perde.innerHTML = `<div class="sayfa${animasyon ? '' : ' sayfa-aninda'}" role="dialog" aria-modal="true"><div class="tutamak"></div><button type="button" class="sayfa-kapat" aria-label="Kapat">×</button>${html}</div>`;
     perde.addEventListener('click', (e) => e.target === perde && perde.remove());
     // Icerik sonradan degisse de kapat dugmesi calisir
     perde.addEventListener('click', (e) => e.target.closest('.sayfa-kapat') && perde.remove());
@@ -474,6 +483,13 @@
   // ---------- Duzen (iskelet) ----------
   const uyg = $('#uygulama');
   const gezinme = $('#alt-gezinme');
+  let ekranNo = 0;
+  function ekranGuncelligi(yukleme = null) {
+    const no = ekranNo;
+    const hash = location.hash;
+    const kisi = oturum.kullanici;
+    return () => no === ekranNo && hash === location.hash && kisi === oturum.kullanici && (!yukleme || yukleme.isConnected);
+  }
   const karekodMenuAcik = yerel('eczam:karekod-menu', true) !== false;
   const SEKMELER = [
     { k: 'ozet', ad: 'Özet', ikon: 'ev' },
@@ -600,7 +616,7 @@
         <a class="yuvarlak" href="#/bildirim" aria-label="Bildirimler">${svg('zil')}${bildirimSayisi ? '<i class="nokta"></i>' : ''}</a>
       </header>`
           : `<header class="ust-bar">
-        ${geri ? `<a class="yuvarlak" href="${karekodMenuAcik && aktif === 'tara' ? '#/tara' : '#/ozet'}" aria-label="Geri">${svg('geri')}</a>` : `<a class="yuvarlak" href="#/ozet" aria-label="Eczam ana sayfa"><img src="../img/logo-isaret.svg" alt="" /></a>`}
+        ${geri ? `<a class="yuvarlak" href="${typeof geri === 'string' ? geri : karekodMenuAcik && aktif === 'tara' ? '#/tara' : '#/ozet'}" aria-label="Geri">${svg('geri')}</a>` : `<a class="yuvarlak" href="#/ozet" aria-label="Eczam ana sayfa"><img src="../img/logo-isaret.svg" alt="" /></a>`}
         <h1>${esc(baslik)}</h1>
         ${avatar}
       </header>`
@@ -669,8 +685,16 @@
     const form = $('#giris-form');
     const eslesmeKutu = $('#eslesme');
     const sifreIle = $('#sifre-ile');
+    let elleGiris = false;
+    sifreIle.hidden = false;
     const formuGoster = () => { form.hidden = false; sifreIle.hidden = true; };
-    sifreIle.onclick = () => { eslesmeDurdur(); eslesmeKutu.hidden = true; formuGoster(); $('#kad').focus(); };
+    sifreIle.onclick = () => {
+      elleGiris = true;
+      eslesmeDurdur();
+      eslesmeKutu.hidden = true;
+      formuGoster();
+      $('#kad').focus();
+    };
     async function girisYap() {
       const dugme = form.querySelector('button');
       if (dugme.disabled) return;
@@ -704,7 +728,8 @@
     // Sifresiz giris: telefon bilgisayara eslesir. Telefon bir anahtar uretir, bilgisayarda oturumu acik kullanici
     // ekrandaki kodu "Izin ver" ile onaylar; sonra telefon o hesapla sifre sormadan girer (bkz. server/mobilEslesme.js).
     let yoklama = null;
-    function eslesmeDurdur() { yoklama?.durdur(); yoklama = null; }
+    let eslesmeNo = 0;
+    function eslesmeDurdur() { eslesmeNo++; yoklama?.durdur(); yoklama = null; }
     const anahtarOku = () => { try { return localStorage.getItem(CIHAZ_ANAHTARI) || ''; } catch { return ''; } };
     const anahtarYaz = (v) => { try { if (v) localStorage.setItem(CIHAZ_ANAHTARI, v); else localStorage.removeItem(CIHAZ_ANAHTARI); } catch { /* Depolama kapalıysa şifreyle girilir. */ } };
     function yeniAnahtar() {
@@ -728,11 +753,14 @@
     const kodBicim = (k) => esc(String(k).replace(/^(\d{3})(\d{3})$/, '$1 $2'));
     async function eslesmeBaslat({ yeniden = false } = {}) {
       eslesmeDurdur();
+      const no = eslesmeNo;
+      const guncel = () => no === eslesmeNo && !elleGiris && document.body.contains(form);
       let anahtar = yeniden ? '' : anahtarOku();
       eslesmeGoster('<p class="alt-yazi">Eczane bilgisayarına bağlanılıyor…</p>');
       try {
         if (anahtar) {
           const r = await istek('/api/auth/cihaz-giris', { anahtar });
+          if (!guncel()) return;
           if (r.durum === 200) return girisTamam(r.veri);
           if (r.durum === 202) return onayBekle(anahtar, r.veri.kod);
           if (r.durum === 403 && r.veri?.kod === 'HESAP_KURULUMU') {
@@ -751,6 +779,7 @@
         }
         anahtar = yeniAnahtar();
         const r = await istek('/api/mobil-eslesme/istek', { anahtar, ad: cihazAdi() });
+        if (!guncel()) return;
         if (r.durum !== 201) {
           // Internetteki sunucu ya da eslestirme kapali: yalnizca sifreyle giris
           eslesmeKutu.hidden = true;
@@ -760,6 +789,7 @@
         anahtarYaz(anahtar);
         onayBekle(anahtar, r.veri.kod);
       } catch {
+        if (!guncel()) return;
         eslesmeKutu.hidden = true;
         formuGoster();
       }
@@ -798,7 +828,7 @@
       .then((r) => r.json())
       .catch(() => null)
       .then((h) => {
-        if (!document.body.contains(form)) return;
+        if (elleGiris || !document.body.contains(form)) return;
         if (h && h.demo) {
           // Demo sunucusu kaldirildi: uygulamadaysa eczanenin bilgisayarini aramaya don
           if (uygulamaIcinde()) {
@@ -940,12 +970,15 @@
   // ---------- Ekran: stok ve satis (grafik) ----------
   async function satisEkrani() {
     cerceve('Stok & Satış', 'satis', '<div class="yukleniyor">Yükleniyor…</div>');
+    const guncel = ekranGuncelligi($('main', uyg));
     let d;
     try {
       d = await get('/api/mobil/ozet?donem=' + donem, { onbellek: true });
     } catch (e) {
-      return cerceve('Stok & Satış', 'satis', hataKutusu(e));
+      if (guncel()) cerceve('Stok & Satış', 'satis', hataKutusu(e));
+      return;
     }
+    if (!guncel()) return;
     const maks = Math.max(1, ...d.seri.map((s) => s.toplam));
     let secili = d.seri.length - 1;
     const BG = ['bg-turuncu', 'bg-pembe', 'bg-mavi', 'bg-sari'];
@@ -1141,19 +1174,8 @@
     }
   }
 
-  async function urunKarti(ilac) {
-    const perde = sayfaAc(`<div class="yukleniyor">Yükleniyor…</div>`);
-    let partiler = [];
-    let muadil = [];
-    let analiz = null;
-    try {
-      [partiler, muadil, analiz] = await Promise.all([
-        get(`/api/ilaclar/${ilac.id}/partiler`, { onbellek: true }).catch(() => []),
-        ilac.etken_madde ? get(`/api/ilaclar/${ilac.id}/muadiller`).catch(() => []) : [],
-        get(`/api/ilaclar/${ilac.id}/analiz`, { onbellek: true }).catch(() => null)
-      ]);
-    } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
-    const hizHtml = () => {
+  function urunKarti(ilac) {
+    const hizHtml = (analiz) => {
       if (!analiz) return '';
       const en = Math.max(1, ...analiz.haftalik);
       const bar = analiz.haftalik
@@ -1168,7 +1190,7 @@
     const sepetVar = Boolean(window.EczamSepet);
     let adet = 1;
     const stokEtiket = ilac.stok <= 0 ? 'Stok yok' : ilac.stok <= ilac.kritik_stok ? 'Kritik stok' : 'Stokta';
-    $('.sayfa', perde).innerHTML = `<div class="tutamak"></div><button type="button" class="sayfa-kapat" aria-label="Kapat">×</button>
+    const perde = sayfaAc(`
       <div class="urun-gorsel${ilac.gorsel_surum ? ' foto-var' : ''}">${urunGorseli(ilac)}<span class="rozet ${stokRenk}">${stokEtiket} · ${ilac.stok}</span>${
         ['admin', 'eczaci'].includes(oturum.kullanici && oturum.kullanici.rol)
           ? `<label class="foto-dugme" title="Fotoğraf çek veya yükle">📷 ${ilac.gorsel_surum ? 'Değiştir' : 'Fotoğraf ekle'}<input type="file" accept="image/*" capture="environment" id="u-foto" hidden /></label>`
@@ -1186,33 +1208,34 @@
       ${ilac.receteli ? '<div class="satir"><div class="ad">Reçeteli ilaç</div><span class="rozet sari">Reçete</span></div>' : ''}
       ${ilac.gebelik_uyari ? `<div class="satir"><div class="ad">Gebelik/emzirme<small>${ilac.gebelik_uyari === 'kontrendike' ? 'Kontrendike' : 'Dikkatli kullanılmalı'}</small></div><span class="rozet kirmizi">Uyarı</span></div>` : ''}
       </div>
-      ${hizHtml()}
-      ${
-        partiler.length
-          ? `<h3>Partiler</h3>${partiler
-              .filter((p) => p.miktar > 0)
-              .map((p) => `<div class="satir"><div class="ad">${esc(p.parti_no || 'Partisiz')}<small>SKT ${esc(p.skt || '—')}</small></div><span class="rozet">${p.miktar} adet</span></div>`)
-              .join('')}`
-          : ''
-      }
-      ${
-        muadil.length
-          ? `<h3>Muadiller</h3>${muadil
-              .slice(0, 6)
-              .map((m) => `<div class="satir"><div class="ad">${esc(m.ad)}<small>${tl(m.satis_fiyati)}${m.raf_konumu ? ' · ' + esc(m.raf_konumu) : ''}</small></div><span class="rozet ${m.stok > 0 ? 'yesil' : 'kirmizi'}">${m.stok}</span></div>`)
-              .join('')}`
-          : ''
-      }
-      <div id="u-rehber" class="rehber"><div class="yukleniyor">Ürün bilgisi yükleniyor…</div></div>
       ${
         sepetVar
           ? `<div class="satin-al"><div><small>Toplam fiyat</small><b id="u-toplam">${tl(ilac.satis_fiyati)}</b></div><button class="hap siyah" id="u-sepet">Sepete ekle</button></div>`
           : ''
       }
+      <div id="u-ayrintilar"></div>
+      <div id="u-rehber" class="rehber"><div class="yukleniyor">Ürün bilgisi yükleniyor…</div></div>
       <div style="display:grid;gap:10px;margin-top:14px">
         <button class="hap" id="u-istek">İstek defterine ekle</button>
         <button class="hap" id="u-kapat">Kapat</button>
-      </div>`;
+      </div>`);
+    const ayrintilar = $('#u-ayrintilar', perde);
+    get(`/api/ilaclar/${ilac.id}/analiz`, { onbellek: true }).then((analiz) => {
+      if (ayrintilar.isConnected && Array.isArray(analiz?.haftalik)) ayrintilar.insertAdjacentHTML('afterbegin', hizHtml(analiz));
+    }).catch(() => {});
+    get(`/api/ilaclar/${ilac.id}/partiler`, { onbellek: true }).then((partiler) => {
+      if (!ayrintilar.isConnected || !partiler.length) return;
+      ayrintilar.insertAdjacentHTML('beforeend', `<h3>Partiler</h3>${partiler
+        .filter((p) => p.miktar > 0)
+        .map((p) => `<div class="satir"><div class="ad">${esc(p.parti_no || 'Partisiz')}<small>SKT ${esc(p.skt || '—')}</small></div><span class="rozet">${p.miktar} adet</span></div>`).join('')}`);
+    }).catch(() => {});
+    if (ilac.etken_madde) {
+      get(`/api/ilaclar/${ilac.id}/muadiller`).then((muadil) => {
+        if (!ayrintilar.isConnected || !muadil.length) return;
+        ayrintilar.insertAdjacentHTML('beforeend', `<h3>Muadiller</h3>${muadil.slice(0, 6)
+          .map((m) => `<div class="satir"><div class="ad">${esc(m.ad)}<small>${tl(m.satis_fiyati)}${m.raf_konumu ? ' · ' + esc(m.raf_konumu) : ''}</small></div><span class="rozet ${m.stok > 0 ? 'yesil' : 'kirmizi'}">${m.stok}</span></div>`).join('')}`);
+      }).catch(() => {});
+    }
     $('#u-kapat', perde).onclick = () => perde.remove();
     rehberYukle(ilac, perde);
     const fotoGirdi = $('#u-foto', perde);
@@ -1320,12 +1343,12 @@
     });
     if (sorgu && sorgu.get('ara') === '1') arama.focus();
     daha.onclick = () => yukle(true);
-    await yukle();
     uyg.querySelectorAll('[data-filtre]').forEach((b) => b.addEventListener('click', () => (location.hash = '#/urunler' + (b.dataset.filtre ? '?filtre=' + b.dataset.filtre : ''))));
-    $('#u-liste').addEventListener('click', (e) => {
+    hedef.addEventListener('click', (e) => {
       const b = e.target.closest('[data-id]');
       if (b) urunKarti(liste.find((i) => i.id === Number(b.dataset.id)));
     });
+    await yukle();
   }
 
   const androidEklenti = (ad) => window.Capacitor?.getPlatform?.() === 'android' ? window.Capacitor.Plugins?.[ad] : null;
@@ -1585,12 +1608,15 @@
   const AI_ONERILER = ['Bugünün satış özeti', 'Stoğu bitmek üzere olanlar', "SKT'si yaklaşan ürünler", 'Bu hafta en çok satanlar', 'Parol stokta var mı?'];
   const saatYaz = (t) => new Date(t).toLocaleTimeString(YEREL, { hour: '2-digit', minute: '2-digit' });
   async function asistanEkrani() {
+    cerceve('Eczam Asistan', 'asistan', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    const guncel = ekranGuncelligi($('main', uyg));
     let durum = { etkin: true };
     try {
       durum = await get('/api/asistan/durum');
     } catch (e) {
       if (e.cevrimdisi) durum = { etkin: false, cevrimdisi: true };
     }
+    if (!guncel()) return;
     cerceve(
       'Eczam Asistan',
       'asistan',
@@ -1763,12 +1789,15 @@
   const SEVIYE_RENK = { danger: 'bg-mercan', warn: 'bg-sari', info: 'bg-mavi', ok: 'bg-yesil' };
   async function bildirimEkrani() {
     cerceve('Bildirimler', 'bildirim', '<div class="yukleniyor">Yükleniyor…</div>');
+    const guncel = ekranGuncelligi($('main', uyg));
     let d;
     try {
       d = await get('/api/bildirim-merkezi', { onbellek: true });
     } catch (e) {
-      return cerceve('Bildirimler', 'bildirim', hataKutusu(e));
+      if (guncel()) cerceve('Bildirimler', 'bildirim', hataKutusu(e));
+      return;
     }
+    if (!guncel()) return;
     rozetSayisiniYaz(rozetToplami(d));
     const fb = d.fatura && Array.isArray(d.fatura.olaylar) ? d.fatura : { okunmamis: 0, olaylar: [] };
     cerceve(
@@ -1819,8 +1848,8 @@
         e.preventDefault();
         try {
           const r = await kuyruklaGonder('POST', '/api/kalite/sicaklik', { dolap: $('#sic-d', perde).value, sicaklik: Number($('#sic-t', perde).value) }, 'Sıcaklık ölçümü');
-          toast(r.kuyrukta ? 'Sıraya alındı' : r.aralik_disi ? `Dikkat: ${r.sicaklik} °C aralık dışında!` : 'Ölçüm kaydedildi');
           perde.remove();
+          toast(r.kuyrukta ? 'Sıraya alındı' : r.aralik_disi ? `Dikkat: ${r.sicaklik} °C aralık dışında!` : 'Ölçüm kaydedildi');
           if (!r.kuyrukta) bildirimEkrani();
         } catch (err) {
           toast(err.message);
@@ -1951,9 +1980,12 @@
 
   // ---------- Ekran: profil ----------
   async function profilEkrani() {
+    cerceve('Profil', 'profil', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    const guncel = ekranGuncelligi($('main', uyg));
     const u = oturum.kullanici;
     const bekleyen = kuyrukOku().filter(aktifKuyrukOgesiMi);
     const rafBekleyenler = await window.EczamRafSayimOturum?.bekleyenTaslaklar?.().catch(() => []) || [];
+    if (!guncel()) return;
     const rafBekleyenToplam = rafBekleyenler.reduce((t, x) => t + x.bekleyen, 0);
     const toplamBekleyen = bekleyen.length + rafBekleyenToplam;
     const bagli = cevrimiciMi && sunucuYanitVerdi;
@@ -2079,9 +2111,10 @@
     };
     const sunucuDugme = $('#p-sunucu');
     if (sunucuDugme) {
-      // Yerel kabuktaki baglanti ekranina don (kayitli adres silinir)
+      // Yerel bağlantı ekranı eski adresi yeni sunucu seçilene kadar saklar.
       sunucuDugme.onclick = async () => {
-        if (window.confirm('Bu cihazdaki sunucu bağlantısı kaldırılsın ve farklı bir eczane sunucusu seçilsin mi?')) {
+        const metin = 'Sunucu seçim ekranı açılsın mı? Bu iPhone’daki sunucu bildirimleri kapatılır.';
+        if (window.confirm(window.EczamDil?.t(metin) || metin)) {
           await pushKapat().catch(() => {});
           const kabuk = window.Capacitor?.getPlatform?.() === 'android' ? 'https://localhost' : 'capacitor://localhost';
           location.href = kabuk + '/index.html?degistir=1';
@@ -2142,13 +2175,17 @@
   };
   // Islem ekranlari (mobil-islemler.js) cekirdegin yardimcilariyla kaydolur
   const ekranTemizle = [];
-  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumuKapat, sunucuErisiminiDogrula, sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle, karekodMenuAcik };
+  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumuKapat, sunucuErisiminiDogrula, sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
   if (typeof window.EczamEklenti === 'function') Object.assign(EKRANLAR, window.EczamEklenti(cekirdekYardimcilari));
   // Karekodla raf sayımı (raf-sayim.js): giriş, kamera ve sonuç ekranları
   if (typeof window.EczamRafSayim === 'function') Object.assign(EKRANLAR, window.EczamRafSayim(cekirdekYardimcilari));
   async function yonlendir() {
+    const no = ++ekranNo;
+    const hash = location.hash;
+    const secimGuncel = () => no === ekranNo && hash === location.hash;
     taramayiDurdur();
     ekranTemizle.forEach((f) => f());
+    toastKapat();
     document.querySelectorAll('.perde').forEach((p) => p.remove());
     const [yol, sorgu] = location.hash.replace(/^#\/?/, '').split('?');
     const ad = yol === 'karekod' ? 'tara' : yol || 'ozet';
@@ -2156,12 +2193,14 @@
     if (!oturum.kullanici) {
       try {
         const me = await get('/api/auth/me');
+        if (!secimGuncel()) return;
         if (me.user.sifre_degistirilmeli) {
           oturum.kullanici = me.user;
           return girisEkrani(null, true);
         }
         oturum.kullanici = me.user;
       } catch (e) {
+        if (!secimGuncel()) return;
         if (e.cevrimdisi) {
           // Cevrimdisi iken son bilinen kullaniciyla onbellekteki ekranlar acilabilsin
           const son = yerel('eczanem:kullanici', null);

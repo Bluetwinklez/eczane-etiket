@@ -27,3 +27,21 @@ test('network failure is distinguished from no matching products', async () => {
  assert.match($('#u-liste').innerHTML, /Server offline/);
  assert.doesNotMatch($('#u-liste').innerHTML, /Sonuç bulunamadı/);
 });
+
+test('ürün listesinden ayrıldıktan sonra ilk arama yeni ekrana tıklama dinleyicisi eklemez', async () => {
+ const bekleyen = [];
+ const eskiListe = { isConnected: true, addEventListener() {} };
+ const alan = { value: '', addEventListener() {} };
+ const bas = source.indexOf('  async function urunlerEkrani(');
+ const son = source.indexOf('  // Kamera:', bas);
+ const baglam = {
+   $: (secici) => secici === '#u-liste' ? (eskiListe.isConnected ? eskiListe : null) : alan,
+   uyg: { querySelectorAll: () => [] }, cerceve() {},
+   katalogdaAra: () => new Promise((resolve) => bekleyen.push(resolve)),
+ };
+ const ekran = vm.runInNewContext(source.slice(bas, son) + '\nurunlerEkrani;', baglam);
+ const yukleme = ekran(new URLSearchParams());
+ eskiListe.isConnected = false;
+ bekleyen[0]({ satirlar: [], toplam: 0 });
+ await assert.doesNotReject(yukleme);
+});

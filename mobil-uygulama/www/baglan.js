@@ -18,6 +18,24 @@
   const ESKI_DEMO = /^https:\/\/eczam-demo\.onrender\.com$/;
   const ESZAMANLI = 64;
   const YOKLAMA_MS = 1200;
+  const ACILIS_MS = 12_000;
+  const simdi = () => window.performance?.now() ?? Date.now();
+  const olcumler = [];
+  const jsBaslangici = simdi();
+  function olc(asama, ms) {
+    const sure = Math.max(0, Math.round(ms));
+    olcumler.push({ asama, ms: sure });
+    window.webkit?.messageHandlers?.eczamAcilis?.postMessage({ asama, ms: sure });
+  }
+  function baglantiOlc(basla, adres) {
+    olc('sunucu_baglantisi', simdi() - basla);
+    // Cross-origin Resource Timing yalnız izin verilen evreleri verir.
+    const zamanlama = window.performance?.getEntriesByName(adres + '/api/health', 'resource').at(-1);
+    if (!zamanlama || zamanlama.startTime < basla) return;
+    if (zamanlama.domainLookupStart > 0) olc('yoklama_dns', zamanlama.domainLookupEnd - zamanlama.domainLookupStart);
+    if (zamanlama.secureConnectionStart > 0) olc('yoklama_https', zamanlama.connectEnd - zamanlama.secureConnectionStart);
+  }
+  olc('kabuk_js_baslangici', window.performance ? jsBaslangici : 0);
 
   const $ = (s) => document.querySelector(s);
   const hataKutu = $('#hata');
@@ -32,6 +50,9 @@
   const bulunanListe = $('#bulunan-liste');
   const tekrarDugme = $('#tekrar-ara');
   const elleDugme = $('#elle');
+  const agDugme = $('#agda-ara');
+  const kayitliDugme = $('#kayitli-baglan');
+  const taslakDugme = $('#taslak-ac');
   const aciklama = $('#aciklama');
 
   const oku = () => {
@@ -40,12 +61,6 @@
     } catch (e) {
       return '';
     }
-  };
-  const yaz = (v) => {
-    try {
-      if (v) localStorage.setItem(ANAHTAR, v);
-      else localStorage.removeItem(ANAHTAR);
-    } catch (e) {}
   };
   const hata = (m) => {
     hataKutu.textContent = m;
@@ -97,8 +112,11 @@
   }
 
   // Adreste Eczam varsa { adres, ad } doner; yoksa null
-  async function yokla(adres, ms) {
+  async function yokla(adres, ms, signal) {
+    if (signal?.aborted) return null;
     const kontrol = new AbortController();
+    const iptal = () => kontrol.abort();
+    signal?.addEventListener('abort', iptal, { once: true });
     const zaman = setTimeout(() => kontrol.abort(), ms);
     try {
       const r = await fetch(adres + '/api/health', {
@@ -117,9 +135,9 @@
       return null;
     } finally {
       clearTimeout(zaman);
+      signal?.removeEventListener('abort', iptal);
     }
   }
-  const dogrula = async (adres) => Boolean(await yokla(adres, 8000));
 
   function guvenliAday(adres) {
     const url = new URL(adres);
@@ -156,13 +174,18 @@
   }
 
   // Testler için dışa açılır (tarayıcıda zararsız)
-  window.EczamBaglan = { adresiHazirla, yerelAdresMi, agAdresleri, agiTara, guvenliAday, AGLAR, ESKI_DEMO };
+  window.EczamBaglan = { adresiHazirla, yerelAdresMi, agAdresleri, agiTara, guvenliAday, AGLAR, ESKI_DEMO, olcumler };
 
-  function ac(adres) {
-    window.location.replace(adres + '/mobil/');
+  let geciliyor = false;
+  function ac(adres, hedef = '') {
+    yeniIslem();
+    geciliyor = true;
+    olc('webview_gecisi', 0);
+    window.location.replace(adres + '/mobil/' + hedef);
   }
   function kaydetVeAc(adres) {
-    yaz(adres);
+    try { localStorage.setItem(ANAHTAR, adres); } catch { /* Bağlantı yine açılabilir. */ }
+    kayitli = adres;
     ac(adres);
   }
 
@@ -178,64 +201,103 @@
       b.type = 'button';
       b.className = 'ikincil';
       b.textContent = etiket;
-      b.addEventListener('click', () => { yeniIslem(); kaydetVeAc(hedef); });
+      b.addEventListener('click', () => kaydetVeAc(hedef));
       bulunanListe.appendChild(b);
     }
   }
 
-  let islem = 0;
-  function yeniIslem() {
-    islem += 1;
+  let islem;
+  let zaman;
+  let agSirasi = 0;
+  function yeniIslem(asama) {
+    islem?.abort();
+    clearTimeout(zaman);
+    islem = new AbortController();
     dugme.disabled = false;
     dugme.textContent = 'Bağlan';
-    return islem;
+    if (asama) {
+      const basla = simdi();
+      zaman = setTimeout(() => {
+        olc(asama, simdi() - basla);
+        kurtarmaGoster('Bağlantı zamanında kurulamadı.');
+      }, ACILIS_MS);
+    }
+    return islem.signal;
+  }
+  function secenekleriGoster() {
+    tekrarDugme.hidden = false;
+    kayitliDugme.hidden = !kayitli;
+    taslakDugme.hidden = !kayitli;
+  }
+  function kurtarmaGoster(mesaj) {
+    yeniIslem();
+    arama.hidden = true;
+    bulunanlar.hidden = true;
+    elleDugme.hidden = false;
+    agDugme.hidden = true;
+    secenekleriGoster();
+    aciklama.textContent = 'Bağlantıyı yeniden deneyebilir veya sunucu seçebilirsiniz.';
+    hata(mesaj);
   }
   function elleGirisGoster(deger) {
     yeniIslem();
     arama.hidden = true;
     bulunanlar.hidden = true;
-    tekrarDugme.hidden = true;
     elleDugme.hidden = true;
+    agDugme.hidden = false;
     form.hidden = false;
     aciklama.textContent = 'Eczanenizin Eczam sunucu adresini yazın. Adresi eczane bilgisayarındaki Eczam ekranında ya da yöneticinizden öğrenebilirsiniz.';
-    if (deger) adresInput.value = deger;
+    adresInput.value = deger;
+    secenekleriGoster();
+    tekrarDugme.hidden = true;
   }
 
-  async function aramayiBaslat({ yeniden = 0 } = {}) {
-    const kimlik = yeniIslem();
+  async function aramayiBaslat() {
+    sonDeneme = 'kesif';
+    const signal = yeniIslem('yerel_ag_kesfi');
     hata('');
     form.hidden = true;
     bulunanlar.hidden = true;
     tekrarDugme.hidden = true;
     elleDugme.hidden = false;
+    agDugme.hidden = true;
     arama.hidden = false;
+    aciklama.textContent = 'Eczam sunucuları yerel ağda aranıyor.';
     aramaMetin.textContent = 'Eczanedeki Eczam aranıyor…';
-    const basla = Date.now();
+    aramaCubuk.style.width = '0';
+    const basla = simdi();
+    const baslangicSirasi = agSirasi;
     const sonuclar = await agiTara({
-      iptal: () => kimlik !== islem,
+      aglar: [...AGLAR.slice(baslangicSirasi), ...AGLAR.slice(0, baslangicSirasi)],
+      iptal: () => signal.aborted,
+      yoklayici: (adres, ms) => yokla(adres, ms, signal),
       ilerleme: ({ ag, sira, toplam }) => {
+        agSirasi = (baslangicSirasi + sira + 1) % toplam;
         aramaAyrinti.textContent = `${ag}.x ağı taranıyor`;
         aramaCubuk.style.width = `${Math.round(((sira + 1) / toplam) * 100)}%`;
       },
     });
-    if (kimlik !== islem) return;
+    if (signal.aborted) return;
+    clearTimeout(zaman);
+    olc('yerel_ag_kesfi', simdi() - basla);
     arama.hidden = true;
     // Ayni sunucu birden cok kez donmesin
     const tekil = [...new Map(sonuclar.map((s) => [s.adres, s])).values()];
     // Daha once bir sunucu kayitliysa yeni bulunan adres sorulmadan kaydedilmez:
     // agdaki baska bir cihaz kendini Eczam gibi gosterip sahte giris ekrani acamasin
     const oncekiKayit = oku();
-    if (tekil.length === 1 && !oncekiKayit) {
+    if (tekil.length === 1 && !oncekiKayit && parametre.get('degistir') !== '1') {
       aramaMetin.textContent = 'Bulundu';
       return kaydetVeAc(tekil[0].adres);
     }
     if (tekil.length >= 1) {
+      secenekleriGoster();
       elleDugme.hidden = false;
       bulunanlar.hidden = false;
       bulunanListe.textContent = '';
       if (oncekiKayit) {
         const uyari = document.createElement('p');
-        uyari.textContent = 'Kayıtlı sunucuya ulaşılamadı. Aşağıdaki adres sizin eczanenizin mi? Emin değilseniz dokunmayın.';
+        uyari.textContent = 'Bağlanmadan önce adresin eczanenize ait olduğunu doğrulayın.';
         bulunanListe.appendChild(uyari);
       }
       for (const s of tekil) {
@@ -249,35 +311,40 @@
       }
       return;
     }
-    // Hic yanit yok ve tarama cok kisa surduyse iOS "Yerel Ag" izni henuz verilmemistir: biraz bekleyip yeniden dene
-    if (Date.now() - basla < 4000 && yeniden < 3) {
-      aramaMetin.textContent = 'Yerel ağ izni bekleniyor…';
-      arama.hidden = false;
-      setTimeout(() => kimlik === islem && aramayiBaslat({ yeniden: yeniden + 1 }), 3000);
-      return;
-    }
-    hata('Eczanedeki Eczam bulunamadı. Telefonun eczanenin Wi-Fi ağına bağlı olduğundan, Eczam\'ın bilgisayarda açık olduğundan ve "Yerel Ağ" iznini verdiğinizden emin olun (Ayarlar › Eczam › Yerel Ağ).');
-    tekrarDugme.hidden = false;
-    elleDugme.hidden = false;
+    kurtarmaGoster('Eczam bulunamadı. Wi-Fi bağlantısını, bilgisayarda Eczam’ın açık olduğunu ve Yerel Ağ iznini kontrol edin (Ayarlar › Eczam › Yerel Ağ).');
   }
 
-  elleDugme.addEventListener('click', () => elleGirisGoster(''));
+  elleDugme.addEventListener('click', () => {
+    hata('');
+    elleGirisGoster(kayitli);
+    adresInput.focus?.();
+  });
 
-  tekrarDugme.addEventListener('click', () => aramayiBaslat());
+  tekrarDugme.addEventListener('click', () => {
+    if (sonDeneme === 'kayitli') kayitliSunucuyaBaglan();
+    else if (sonDeneme === 'elle') form.requestSubmit();
+    else aramayiBaslat();
+  });
+  kayitliDugme.addEventListener('click', () => kayitliSunucuyaBaglan());
+  agDugme.addEventListener('click', () => aramayiBaslat());
+  taslakDugme.addEventListener('click', () => { if (kayitli) ac(kayitli, '#/profil'); });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     hata('');
     const s = adresiHazirla(adresInput.value);
     if (s.hata) return hata(s.hata);
-    const kimlik = yeniIslem();
+    sonDeneme = 'elle';
+    const signal = yeniIslem('sunucu_baglantisi');
+    tekrarDugme.hidden = true;
     dugme.disabled = true;
     dugme.textContent = 'Bağlanılıyor…';
-    const tamam = guvenliAday(s.adres) ? await yerelYokla(s.adres, 2500, yokla, () => kimlik !== islem) : await yokla(s.adres, 8000);
-    if (kimlik !== islem) return;
-    dugme.disabled = false;
-    dugme.textContent = 'Bağlan';
-    if (!tamam) return hata('Bu adreste bir Eczam sunucusu bulunamadı. Adresi ve internet bağlantınızı kontrol edin.');
+    const basla = simdi();
+    const yoklayici = (adres, ms) => yokla(adres, ms, signal);
+    const tamam = guvenliAday(s.adres) ? await yerelYokla(s.adres, 2500, yoklayici, () => signal.aborted) : await yoklayici(s.adres, 8000);
+    if (signal.aborted) return;
+    baglantiOlc(basla, tamam?.adres || s.adres);
+    if (!tamam) return kurtarmaGoster('Bu adreste Eczam’a ulaşılamadı. Adresi ve bağlantınızı kontrol edin.');
     kaydetVeAc(tamam.adres);
   });
 
@@ -286,43 +353,45 @@
   const hamKayit = oku();
   let kayitli = hamKayit ? adresiHazirla(hamKayit).adres || '' : '';
   if (ESKI_DEMO.test(kayitli)) kayitli = '';
-  if (hamKayit && !kayitli) yaz('');
-  if (parametre.get('degistir') === '1') {
-    yaz('');
-    aramayiBaslat();
-  } else if (kayitli) {
-    const kimlik = yeniIslem();
+  if (hamKayit && !kayitli) {
+    try { localStorage.removeItem(ANAHTAR); } catch { /* Tarama yine yapılabilir. */ }
+  }
+  let sonDeneme = 'kesif';
+  async function kayitliSunucuyaBaglan() {
+    if (!kayitli) return;
+    sonDeneme = 'kayitli';
+    const signal = yeniIslem('sunucu_baglantisi');
+    hata('');
+    form.hidden = true;
+    bulunanlar.hidden = true;
+    agDugme.hidden = true;
     elleDugme.hidden = false;
+    kayitliDugme.hidden = true;
+    tekrarDugme.hidden = true;
+    arama.hidden = false;
+    aramaMetin.textContent = 'Kayıtlı sunucu kontrol ediliyor…';
+    aramaAyrinti.textContent = '';
+    aramaCubuk.style.width = '0';
     aciklama.textContent = 'Eczanenizin sunucusuna bağlanılıyor…';
-    (async () => {
-      const https = guvenliAday(kayitli);
-      if (https) {
-        const guvenli = await yokla(https, 2500);
-        if (kimlik !== islem) return;
-        if (guvenli) return guvenliGecisOner(guvenli.adres, kayitli);
-      }
-      const tamam = await dogrula(kayitli);
-      if (kimlik !== islem) return;
-      if (tamam) return ac(kayitli);
-      let host = '';
-      try {
-        host = new URL(kayitli).hostname;
-      } catch (e) {}
-      // Yerel sunucunun adresi degismis olabilir (modem yeni IP vermis): agda yeniden ara
-      if (yerelAdresMi(host)) {
-        aramayiBaslat();
-      } else {
-        elleGirisGoster(kayitli);
-        hata('Kayıtlı sunucuya ulaşılamıyor. İnternet bağlantınızı kontrol edin ya da adresi değiştirin.');
-      }
-      // Cevrimdisiyken de uygulama onbellekten acilabilsin
-      const yine = document.createElement('button');
-      yine.type = 'button';
-      yine.className = 'ikincil';
-      yine.textContent = 'Yine de aç (çevrimdışı)';
-      yine.addEventListener('click', () => { yeniIslem(); ac(kayitli); });
-      $('#kutu').appendChild(yine);
-    })();
+    const basla = simdi();
+    const https = guvenliAday(kayitli);
+    const guvenli = https && await yokla(https, 2500, signal);
+    if (signal.aborted) return;
+    const tamam = guvenli || await yokla(kayitli, 8000, signal);
+    if (signal.aborted) return;
+    clearTimeout(zaman);
+    baglantiOlc(basla, tamam?.adres || kayitli);
+    if (guvenli) return guvenliGecisOner(guvenli.adres, kayitli);
+    if (tamam) return ac(kayitli);
+    kurtarmaGoster('Kayıtlı sunucuya ulaşılamadı. Bağlantıyı kontrol edin veya Sunucu seç ile yerel ağı arayın.');
+  }
+  if (parametre.get('kurtarma') === '1') {
+    sonDeneme = kayitli ? 'kayitli' : 'kesif';
+    kurtarmaGoster('Uygulama ekranı zamanında açılamadı.');
+  } else if (parametre.get('degistir') === '1') {
+    elleGirisGoster(kayitli);
+  } else if (kayitli) {
+    kayitliSunucuyaBaglan();
   } else {
     aramayiBaslat();
   }
@@ -332,4 +401,10 @@
     gizlilik.hidden = false;
     gizlilik.href = kayitli + '/gizlilik.html';
   }
+  olc('kabuk_js_hazir', simdi() - jsBaslangici);
+  window.requestAnimationFrame?.(() => {
+    window.requestAnimationFrame(() => {
+      if (!geciliyor) olc('kabuk_ilk_kullanilabilir', simdi());
+    });
+  });
 })();
