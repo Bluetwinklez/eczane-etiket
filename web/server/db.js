@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 13;
+const SEMA_SURUMU = 14;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2440,6 +2440,16 @@ db.exec(`
       UNIQUE (sayim_id, cihaz_id)
     );
     CREATE INDEX IF NOT EXISTS idx_sayim_cihazlari_sayim ON sayim_cihazlari (sayim_id, durum);
+  `);
+  // Karekod P2 (SEMA_SURUMU 14): çok telefonlu ortak sayım ve canlı takip alanları.
+  sutunEkleGerekirse('sayim_cihazlari', 'bekleyen_sayisi', 'INTEGER NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('sayim_cihazlari', 'gonderim_durumu', "TEXT NOT NULL DEFAULT 'hazir'");
+  sutunEkleGerekirse('sayim_cihazlari', 'son_senkron_zamani', 'TEXT');
+  sutunEkleGerekirse('sayim_cihazlari', 'aktif_bolum_id', 'INTEGER REFERENCES sayim_bolumleri(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('sayim_cihazlari', 'son_hata', 'TEXT');
+  sutunEkleGerekirse('sayim_bolumleri', 'bekleyen_sayisi', 'INTEGER NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('sayim_bolumleri', 'son_senkron_zamani', 'TEXT');
+  db.exec(`
     CREATE TABLE IF NOT EXISTS sayim_kontrol_kayitlari (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,

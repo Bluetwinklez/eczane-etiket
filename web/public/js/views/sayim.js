@@ -34,38 +34,205 @@
     cevrimdisi_bekleyen: '<span class="badge warn">Eşleşme bekliyor</span>'
   };
   const SKT_ROZETI = { gecmis: '<span class="badge danger">SKT geçmiş</span>', yakin: '<span class="badge warn">SKT yakın</span>', belirsiz: '<span class="badge danger">SKT belirsiz</span>' };
+  const CANLI_TAKIP_ANAHTAR = 'eczam:sayim-canli-takip';
+  const BAGLANTI_ROZETI = {
+    aktif: '<span class="badge ok">● Aktif</span>',
+    yavas: '<span class="badge warn">◐ Yavaş</span>',
+    kopuk: '<span class="badge danger">✕ Bağlantı koptu</span>',
+    kayip: '<span class="badge danger">! Kayıp</span>',
+    arizali: '<span class="badge danger">! Arızalı</span>',
+    ayrildi: '<span class="badge muted">○ Ayrıldı</span>'
+  };
+  const GONDERIM_ROZETI = {
+    hazir: '<span class="badge ok">✓ Güncel</span>',
+    gonderiliyor: '<span class="badge warn">↻ Gönderiliyor</span>',
+    bekliyor: '<span class="badge warn">◷ Bekliyor</span>',
+    hata: '<span class="badge danger">! Hata</span>',
+    cevrimdisi: '<span class="badge danger">○ Çevrimdışı</span>'
+  };
+  function sureBicimle(saniye) {
+    const s = Math.max(0, Math.floor(Number(saniye) || 0));
+    const saat = Math.floor(s / 3600);
+    const dk = Math.floor((s % 3600) / 60);
+    const sn = s % 60;
+    const iki = (n) => String(n).padStart(2, '0');
+    return saat > 0 ? `${saat}:${iki(dk)}:${iki(sn)}` : `${iki(dk)}:${iki(sn)}`;
+  }
+  function canliTakipAcikMi() {
+    try { return localStorage.getItem(CANLI_TAKIP_ANAHTAR) !== '0'; } catch { return true; }
+  }
+  function canliTakipAyarla(acik) {
+    try { localStorage.setItem(CANLI_TAKIP_ANAHTAR, acik ? '1' : '0'); } catch { /* Depolama kapalı olabilir. */ }
+  }
+
   function rafIzle(container, sayim) {
     const kutu = container.querySelector('#sayim-raf');
     if (!kutu) return;
     let sekme = 'tumu';
     let veri = null;
-    async function yukle() {
+    let canliVeri = null;
+    let canliMod = 'yoklama'; // 'sse' | 'yoklama' | 'kapali'
+    let canliAcik = canliTakipAcikMi();
+    let kaynak = null;
+    let sseYenidenTimer = null;
+    let sureTimer = null;
+    let sonSureTaban = 0;
+    let sonSureAlimMs = Date.now();
+    let sonSurum = null;
+    let cekirdekRef = null;
+
+    function sseKapat() {
+      if (kaynak) {
+        try { kaynak.close(); } catch { /* Kapanmış olabilir. */ }
+        kaynak = null;
+      }
+      if (sseYenidenTimer) {
+        clearTimeout(sseYenidenTimer);
+        sseYenidenTimer = null;
+      }
+    }
+    function sureGuncelle() {
+      if (!kutu.isConnected) {
+        if (sureTimer) { clearInterval(sureTimer); sureTimer = null; }
+        sseKapat();
+        return;
+      }
+      const el = kutu.querySelector('#sayim-sure-deger');
+      if (!el || sayim.durum !== 'acik' || !canliVeri) return;
+      const gecen = Math.floor((Date.now() - sonSureAlimMs) / 1000);
+      el.textContent = sureBicimle(sonSureTaban + gecen);
+    }
+    function canliVeriIsle(yeni) {
+      if (!yeni || !kutu.isConnected) return;
+      canliVeri = yeni;
+      sonSureTaban = yeni.sayim?.sure_saniye ?? 0;
+      sonSureAlimMs = Date.now();
+      const yeniSurum = yeni.sayim?.surum ?? null;
+      if (cekirdekRef && veri) ciz(cekirdekRef);
+      if (sonSurum !== null && yeniSurum !== null && yeniSurum !== sonSurum) {
+        sonSurum = yeniSurum;
+        yukleSonuc().catch(() => {});
+      } else if (sonSurum === null) {
+        sonSurum = yeniSurum;
+      }
+    }
+    function sseBaslat() {
+      sseKapat();
+      if (!canliAcik || sayim.durum !== 'acik' || !kutu.isConnected || typeof EventSource !== 'function') {
+        canliMod = canliAcik ? 'yoklama' : 'kapali';
+        return;
+      }
+      try {
+        const es = new EventSource(`/api/raf-sayim/${sayim.id}/canli-akis`);
+        kaynak = es;
+        es.addEventListener('open', () => {
+          if (kaynak !== es || !kutu.isConnected) return;
+          canliMod = 'sse';
+          const badge = kutu.querySelector('#sayim-canli-mod');
+          if (badge) badge.textContent = '● Canlı akış (SSE)';
+        });
+        es.addEventListener('durum', (ev) => {
+          if (kaynak !== es || !kutu.isConnected) return;
+          canliMod = 'sse';
+          try { canliVeriIsle(JSON.parse(ev.data)); } catch { /* Geçersiz JSON yoksayılır. */ }
+        });
+        es.onerror = () => {
+          if (kaynak !== es) return;
+          sseKapat();
+          canliMod = 'yoklama';
+          const badge = kutu.querySelector('#sayim-canli-mod');
+          if (badge) badge.textContent = '◐ Kontrollü sorgulama';
+          if (kutu.isConnected && canliAcik && sayim.durum === 'acik') {
+            sseYenidenTimer = setTimeout(() => sseBaslat(), 30000);
+          }
+        };
+      } catch {
+        canliMod = 'yoklama';
+      }
+    }
+    async function yukleSonuc() {
       const [sonuc] = await Promise.all([
         SayfaIsleri.istek(container, () => Api.get(`/api/raf-sayim/${sayim.id}/sonuc?durum=${sekme}&limit=200`)),
         import('/mobil/raf-sayim-cekirdek.js')
       ]);
       veri = sonuc;
-      if (kutu.isConnected) ciz(globalThis.EczamRafSayimCekirdek);
+      cekirdekRef = globalThis.EczamRafSayimCekirdek;
+      if (kutu.isConnected) ciz(cekirdekRef);
+    }
+    async function yukle() {
+      const istekler = [
+        SayfaIsleri.istek(container, () => Api.get(`/api/raf-sayim/${sayim.id}/sonuc?durum=${sekme}&limit=200`)),
+        import('/mobil/raf-sayim-cekirdek.js')
+      ];
+      if (canliAcik) {
+        istekler.push(Api.get(`/api/raf-sayim/${sayim.id}/canli`).catch(() => null));
+      }
+      const [sonuc, , canli] = await Promise.all(istekler);
+      veri = sonuc;
+      cekirdekRef = globalThis.EczamRafSayimCekirdek;
+      if (canli) {
+        canliVeri = canli;
+        sonSureTaban = canli.sayim?.sure_saniye ?? 0;
+        sonSureAlimMs = Date.now();
+        sonSurum = canli.sayim?.surum ?? sonSurum;
+      }
+      if (kutu.isConnected) ciz(cekirdekRef);
+    }
+    function canliPanelHtml() {
+      if (!canliAcik || !canliVeri) return '';
+      const { ozet: co, cihazlar: ci = [], cakismalar = [] } = canliVeri;
+      const sureMetni = sureBicimle(sonSureTaban + (sayim.durum === 'acik' ? Math.floor((Date.now() - sonSureAlimMs) / 1000) : 0));
+      return `
+        <div id="sayim-canli-panel" style="margin:10px 0">
+          ${cakismalar.length ? `<div class="badge danger" role="alert" style="display:block;margin-bottom:8px;white-space:normal">! Aynı rafa birden fazla çalışan girdi: ${cakismalar.map((c) => `"${UI.esc(c.raf)}" (${c.bolumler.map((b) => UI.esc([b.kullanici_adi || 'Çalışan', b.cihaz_adi || b.cihaz_id].filter(Boolean).join(' · '))).join(' / ')})`).join(' · ')}</div>` : ''}
+          <div class="stat-row" style="margin-bottom:10px">
+            <div class="stat-tile c-lilac"><div class="label">Toplam Kutu</div><div class="value">${co.toplam_kutu}</div><small class="muted">✓ ${co.onayli_kutu} onaylı · ◷ ${co.bekleyen_kutu} bekleyen</small></div>
+            <div class="stat-tile c-mint"><div class="label">Benzersiz Ürün</div><div class="value">${co.benzersiz_urun}</div><small class="muted">Sayılan farklı ürün</small></div>
+            <div class="stat-tile c-amber"><div class="label">Raflar</div><div class="value">${co.tamamlanan_raf} / ${co.toplam_raf}</div><small class="muted">${co.acik_raf} açık · ${co.tamamlanan_raf} tamamlandı</small></div>
+            <div class="stat-tile c-rose"><div class="label">Kontrol Gereken</div><div class="value">${co.kontrol_sayisi}</div><small class="muted">Açık inceleme kaydı</small></div>
+            <div class="stat-tile"><div class="label">Aktif Cihaz</div><div class="value">${co.aktif_cihaz}</div><small class="muted">${co.kopuk_cihaz ? `! ${co.kopuk_cihaz} bağlantı koptu` : 'Tüm cihazlar bağlı'}</small></div>
+            <div class="stat-tile"><div class="label">Sayım Süresi</div><div class="value" id="sayim-sure-deger">${sureMetni}</div><small class="muted">${sayim.durum === 'acik' ? 'Devam ediyor' : 'Tamamlandı'}</small></div>
+          </div>
+          ${ci.length ? `
+            <h4 style="margin:8px 0 4px">Cihazlar ve gönderim durumu (${ci.length})</h4>
+            <div class="tablo-kaydir"><table>
+              <thead><tr><th>Çalışan</th><th>Cihaz</th><th>Raf</th><th class="num">Onaylı</th><th class="num">Bekleyen</th><th>Gönderim</th><th>Bağlantı</th><th>Son bağlantı</th><th>Son senkron</th></tr></thead>
+              <tbody>${ci.map((c) => `<tr>
+                <td>${UI.esc(c.kullanici_adi || '-')}</td>
+                <td>${UI.esc(c.cihaz_adi || c.cihaz_id)}</td>
+                <td>${UI.esc(c.aktif_raf_adi || '-')}</td>
+                <td class="num">${c.onayli}</td>
+                <td class="num">${c.bekleyen}</td>
+                <td>${GONDERIM_ROZETI[c.gonderim_durumu] || UI.esc(c.gonderim_durumu)}${c.son_hata ? ` <small class="muted" title="${UI.esc(c.son_hata)}">${UI.esc(c.son_hata)}</small>` : ''}</td>
+                <td>${BAGLANTI_ROZETI[c.baglanti_durumu] || UI.esc(c.baglanti_durumu)}</td>
+                <td>${c.son_baglanti ? UI.tarih(c.son_baglanti) : '-'}</td>
+                <td>${c.son_senkron ? UI.tarih(c.son_senkron) : '-'}</td>
+              </tr>`).join('')}</tbody>
+            </table></div>` : ''}
+        </div>`;
     }
     function ciz(cekirdek) {
       const { ozet, bolumler, satirlar, toplam, engeller = [], kontroller = [] } = veri;
       const sayaclar = cekirdek.sunucuSayaclari(veri);
       const sayacMetni = Object.entries(cekirdek.SAYAC_DURUMLARI)
         .map(([durum, { ad }]) => `${ad} ${sayaclar[durum] ?? '—'}`).join(' · ');
-      const okumaVar = bolumler.length || ozet.sayilan_kutu || ozet.sistemde_yok || kontroller.length;
+      const okumaVar = bolumler.length || ozet.sayilan_kutu || ozet.sistemde_yok || kontroller.length || (canliVeri?.cihazlar?.length > 0);
       kutu.hidden = !okumaVar;
       if (!okumaVar) return;
       const sayilar = { tumu: ozet.sayilan_urun, eksik: ozet.eksik, fazla: ozet.fazla, esit: ozet.esit, sistemde_yok: ozet.sistemde_yok, sayilmayan: ozet.sayilmayan };
+      const modMetni = !canliAcik ? 'Klasik görünüm' : canliMod === 'sse' ? '● Canlı akış (SSE)' : '◐ Kontrollü sorgulama';
       kutu.innerHTML = `
         <div class="toolbar"><h3 style="margin:0">Raf sayımı (telefon)</h3><span class="form-ipucu" style="margin:0">${sayacMetni}</span>
           <div class="spacer"></div>
+          <button type="button" class="secondary" id="raf-canli-anahtar" aria-pressed="${canliAcik}">${canliAcik ? 'Canlı takip: Açık' : 'Canlı takip: Kapalı'}</button>
           <button type="button" class="secondary" id="raf-gecmis">İşlem geçmişi</button>
-          ${sayim.durum === 'acik' ? '<span class="form-ipucu" style="margin:0" role="status">Canlı izleniyor</span>' : ''}</div>
+          ${sayim.durum === 'acik' ? `<span class="form-ipucu" id="sayim-canli-mod" style="margin:0" role="status">${modMetni}</span>` : ''}</div>
+        ${canliPanelHtml()}
         ${engeller.length ? `<div class="badge warn" style="display:block;margin-bottom:8px;white-space:normal">${engeller.map((e) => UI.esc(e.mesaj)).join(' · ')}</div>` : ''}
         ${veri.skt_inceleme ? `<p class="badge warn">${WebDil.t('Stok onayından önce SKT uyarılarını inceleyin.')}</p>` : ''}
-        ${bolumler.length ? `<table><thead><tr><th>Raf / bölüm</th><th>Sayan</th><th class="num">Okuma</th><th>Durum</th><th>Son okuma</th><th></th></tr></thead><tbody>${bolumler.map((b) => `<tr>
-          <td>${UI.esc(b.ad)}</td><td>${UI.esc(b.kullanici_adi || b.atanan_adi || '-')}</td><td class="num">${b.okunan}</td><td>${BOLUM_DURUMU[b.durum] || UI.esc(b.durum)}</td><td>${b.son_okuma ? UI.tarih(b.son_okuma) : '-'}</td>
-          <td class="actions-col">${sayim.durum === 'acik' && b.durum === 'cevrimdisi_bekleyen' ? `<button type="button" class="secondary" data-raf-esle="${b.id}">Eşleştir</button>` : ''}${sayim.durum === 'acik' && b.durum !== 'iptal' && b.durum !== 'bitti' ? ` <button type="button" class="danger secondary" data-raf-iptal="${b.id}">İptal / Yeniden ata</button>` : ''}</td></tr>`).join('')}</tbody></table>` : ''}
+        ${bolumler.length ? `<h4 style="margin:8px 0 4px">Raflar (${bolumler.length})</h4><div class="tablo-kaydir"><table><thead><tr><th>Raf / bölüm</th><th>Sayan</th><th>Cihaz</th><th class="num">Onaylı</th><th class="num">Bekleyen</th><th class="num">Kontrol</th><th>Durum</th><th>Son senkron</th><th></th></tr></thead><tbody>${bolumler.map((b) => `<tr>
+          <td>${UI.esc(b.ad)}</td><td>${UI.esc(b.kullanici_adi || b.atanan_adi || '-')}</td><td>${UI.esc(b.cihaz_adi || b.cihaz_id || '-')}</td><td class="num">${b.onayli ?? b.okunan}</td><td class="num">${b.bekleyen_sayisi ?? 0}</td><td class="num">${b.kontrol_sayisi ?? 0}</td><td>${BOLUM_DURUMU[b.durum] || UI.esc(b.durum)}</td><td>${b.son_senkron_zamani ? UI.tarih(b.son_senkron_zamani) : (b.son_okuma ? UI.tarih(b.son_okuma) : '-')}</td>
+          <td class="actions-col">${sayim.durum === 'acik' && b.durum === 'cevrimdisi_bekleyen' ? `<button type="button" class="secondary" data-raf-esle="${b.id}">Eşleştir</button>` : ''}${sayim.durum === 'acik' && b.durum !== 'iptal' && b.durum !== 'bitti' ? ` <button type="button" class="danger secondary" data-raf-iptal="${b.id}">İptal / Yeniden ata</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
         ${kontroller.length && sayim.durum === 'acik' ? `<div style="margin:8px 0"><strong>Açık kontrol kayıtları (${kontroller.length})</strong><ul>${kontroller.map((k) => `<li>${UI.esc(k.aciklama || k.tur)}${k.ilac_adi ? ` (${UI.esc(k.ilac_adi)})` : ''} <button type="button" class="secondary" data-kontrol-coz="${k.id}">Gerekçeyle çöz</button></li>`).join('')}</ul></div>` : ''}
         <div class="toolbar" role="tablist" aria-label="Karşılaştırma">${RAF_SEKMELERI.filter(([k]) => k !== 'sayilmayan' || sayim.durum === 'acik').map(([k, ad]) => `<button type="button" role="tab" aria-selected="${k === sekme}" class="${k === sekme ? '' : 'secondary'}" data-raf-sekme="${k}">${ad} (${sayilar[k]})</button>`).join('')}</div>
         <table><thead><tr>${sekme === 'sistemde_yok' ? '<th>Kod</th><th>Katalogdaki ad</th><th>Neden</th><th class="num">Kutu</th><th>En yakın SKT</th>' : '<th>Ürün</th><th class="num">Sistem</th><th class="num">Sayılan</th><th>Fark</th><th>Okuma</th><th>SKT</th>'}</tr></thead>
@@ -75,6 +242,18 @@
               <td>${u.seri_adet || 0} seri${u.seri_yok_adet ? ` · <span class="badge muted">${u.seri_yok_adet} seri numarasız</span>` : ''}${u.duzeltme ? ' · <span class="badge muted">elle düzeltildi</span>' : ''}</td><td>${SKT_ROZETI[u.skt_durumu] || UI.esc(u.en_yakin_skt || '-')}</td></tr>`).join('')
           : '<tr><td colspan="6" class="empty-state">Bu listede ürün yok</td></tr>'}</tbody></table>
         ${toplam > satirlar.length ? `<p class="form-ipucu">İlk ${satirlar.length} / ${toplam} satır gösteriliyor.</p>` : ''}`;
+      kutu.querySelector('#raf-canli-anahtar')?.addEventListener('click', () => {
+        canliAcik = !canliAcik;
+        canliTakipAyarla(canliAcik);
+        if (canliAcik) {
+          sseBaslat();
+          yukle().catch(() => {});
+        } else {
+          sseKapat();
+          canliMod = 'kapali';
+          if (cekirdekRef) ciz(cekirdekRef);
+        }
+      });
       kutu.querySelector('#raf-gecmis')?.addEventListener('click', async () => {
         try {
           const { gecmis } = await Api.get(`/api/raf-sayim/${sayim.id}/gecmis`);
@@ -150,14 +329,26 @@
         } catch (err) { UI.toast(err.message, 'error'); }
       });
     }
-    // Açık sayımda telefonlardan gelen okumalar birkaç saniyede bir yansır (arka sekmede seyrek)
+    // Açık sayımda önce SSE canlı akış açılır; bağlantı koparsa kontrollü sorgulamaya (5s/30s) düşer.
+    // SSE aktifken de cihaz kopukluk eşikleri için 15 saniyede bir hafif tazeleme yapılır.
     (async () => {
       try { await yukle(); } catch (err) { UI.toast(err.message, 'error'); return; }
+      if (sayim.durum === 'acik' && kutu.isConnected) {
+        if (canliAcik) sseBaslat();
+        sureTimer = setInterval(sureGuncelle, 1000);
+      }
       while (sayim.durum === 'acik' && kutu.isConnected) {
-        await SayfaIsleri.yoklamaBekle(5000, 30000);
-        if (!kutu.isConnected) return;
+        const onBekle = canliAcik && canliMod === 'sse' ? 15000 : 5000;
+        await SayfaIsleri.yoklamaBekle(onBekle, 30000);
+        if (!kutu.isConnected) {
+          sseKapat();
+          if (sureTimer) { clearInterval(sureTimer); sureTimer = null; }
+          return;
+        }
         try { await yukle(); } catch { /* Bir sonraki turda yeniden denenir. */ }
       }
+      sseKapat();
+      if (sureTimer) { clearInterval(sureTimer); sureTimer = null; }
     })();
   }
 

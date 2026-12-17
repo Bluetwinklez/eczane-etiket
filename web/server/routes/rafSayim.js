@@ -24,10 +24,15 @@ const yoneticiMi = (req) => ['admin', 'eczaci'].includes(req.user.rol);
 const KIMLIK = /^[A-Za-z0-9._-]{8,64}$/;
 const CIHAZ_KIMLIK = /^[A-Za-z0-9._-]{4,64}$/;
 const BOLUM_DURUMLARI = new Set(['acik', 'duraklatildi', 'bitti']);
+const GONDERIM_DURUMLARI = new Set(['hazir', 'gonderiliyor', 'bekliyor', 'hata', 'cevrimdisi']);
 const SONUC_DURUMLARI = ['tumu', 'esit', 'eksik', 'fazla', 'sistemde_yok', 'sayilmayan'];
 const KONTROL_KARARLARI = new Set(['cozuldu', 'yeniden_sayildi', 'yoksayildi']);
 const EN_COK_OKUMA = 500;
 const PAKET_BOYUTU = 200;
+const CANLI_EN_FAZLA_DINLEYICI = 10;
+const CIHAZ_YAVAS_SANIYE = 25;
+const CIHAZ_KOPUK_SANIYE = 45;
+const rafAnahtar = (ad) => String(ad || '').trim().normalize('NFC').toLocaleLowerCase('tr-TR');
 const geriAl = () => { try { db.exec('ROLLBACK'); } catch { /* İşlem zaten kapanmış olabilir. */ } };
 const tarihUyarisi = (skt, bugun) => (skt && !gecerliGun(skt) ? 'belirsiz' : sktDurumu(skt, bugun));
 
@@ -58,16 +63,17 @@ function urunBulucu() {
 }
 const kapsamdaMi = (kapsam, ilac) => Boolean(ilac) && (!kapsam.kategori || ilac.kategori === kapsam.kategori) && (!kapsam.urun_tipi || ilac.urun_tipi === kapsam.urun_tipi);
 
-function bolumler(sayimId, kullanici = null) {
-  return db.prepare(`
+function bolumler(sayimId, kullanici = null, { goruntuleyen = null, yetkili = true } = {}) {
+  const satirlar = db.prepare(`
     SELECT b.id, b.sayim_id, s.durum AS sayim_durumu, b.istemci_id, b.ad, b.durum, b.baslangic, b.guncelleme,
-           b.atanmis, b.cevrimdisi_taslak, b.cihaz_id, b.cihaz_adi, b.atanan_kullanici_id,
-           b.beklenen_kayit, b.iptal_gerekce, b.iptal_zamani, b.yeniden_atama_kaynak_id,
+           b.atanmis, b.cevrimdisi_taslak, b.cihaz_id, b.cihaz_adi, b.kullanici_id, b.atanan_kullanici_id,
+           b.beklenen_kayit, b.bekleyen_sayisi, b.son_senkron_zamani, b.iptal_gerekce, b.iptal_zamani, b.yeniden_atama_kaynak_id,
            u.ad_soyad AS kullanici_adi, a.ad_soyad AS atanan_adi, ip.ad_soyad AS iptal_eden_adi,
            (SELECT COUNT(*) FROM sayim_karekodlari c WHERE c.bolum_id = b.id) AS seri_okunan,
            (SELECT COUNT(*) FROM sayim_barkod_okumalari o WHERE o.bolum_id = b.id) AS seri_yok_okunan,
            (SELECT COUNT(*) FROM sayim_karekodlari c WHERE c.bolum_id = b.id AND c.ilac_id IS NOT NULL) +
            (SELECT COUNT(*) FROM sayim_barkod_okumalari o WHERE o.bolum_id = b.id AND o.ilac_id IS NOT NULL) AS onayli,
+           (SELECT COUNT(*) FROM sayim_kontrol_kayitlari k WHERE k.bolum_id = b.id AND k.durum = 'acik') AS kontrol_sayisi,
            (SELECT MAX(z) FROM (SELECT MAX(c.zaman) AS z FROM sayim_karekodlari c WHERE c.bolum_id = b.id
               UNION ALL SELECT MAX(o.zaman) FROM sayim_barkod_okumalari o WHERE o.bolum_id = b.id)) AS son_okuma
     FROM sayim_bolumleri b
@@ -81,19 +87,198 @@ function bolumler(sayimId, kullanici = null) {
       ...b,
       atanmis: Boolean(b.atanmis),
       cevrimdisi_taslak: Boolean(b.cevrimdisi_taslak),
+      bekleyen_sayisi: Number(b.bekleyen_sayisi) || 0,
+      kontrol_sayisi: Number(b.kontrol_sayisi) || 0,
       okunan: b.seri_okunan + b.seri_yok_okunan
     }));
+  if (kullanici || yetkili || !goruntuleyen) return satirlar;
+  // Bir kullanıcının çevrimdışı taslağı başka sıradan kullanıcıya gösterilmez.
+  return satirlar.filter((b) => !(b.cevrimdisi_taslak || b.durum === 'cevrimdisi_bekleyen') ||
+    b.kullanici_id === goruntuleyen.id || b.atanan_kullanici_id === goruntuleyen.id);
 }
 
 function cihazlar(sayimId) {
   return db.prepare(`
     SELECT c.id, c.cihaz_id, c.cihaz_adi, c.durum, c.gerekce, c.katilim_zamani, c.son_gorulme,
-           c.kullanici_id, u.ad_soyad AS kullanici_adi
+           c.bekleyen_sayisi, c.gonderim_durumu, c.son_senkron_zamani, c.aktif_bolum_id, c.son_hata,
+           c.kullanici_id, u.ad_soyad AS kullanici_adi, b.ad AS aktif_raf_adi
     FROM sayim_cihazlari c
     LEFT JOIN kullanicilar u ON u.id = c.kullanici_id
+    LEFT JOIN sayim_bolumleri b ON b.id = c.aktif_bolum_id
     WHERE c.sayim_id = ?
     ORDER BY c.id
   `).all(sayimId);
+}
+
+function sqlZamanMs(zaman) {
+  if (!zaman) return null;
+  const iso = typeof zaman === 'string' && zaman.includes(' ') && !zaman.includes('T')
+    ? zaman.replace(' ', 'T') + 'Z' : zaman;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function rafCakismalari(sayimId, mevcutRaflar = null) {
+  const raflar = (mevcutRaflar || bolumler(sayimId, null, { yetkili: true }))
+    .filter((b) => ['atanmis', 'acik', 'duraklatildi', 'cevrimdisi_bekleyen'].includes(b.durum));
+  const gruplar = new Map();
+  for (const b of raflar) {
+    const k = rafAnahtar(b.ad);
+    if (!k) continue;
+    const liste = gruplar.get(k) || [];
+    liste.push(b);
+    gruplar.set(k, liste);
+  }
+  const sonuc = [];
+  for (const liste of gruplar.values()) {
+    if (liste.length < 2) continue;
+    const calisanlar = new Set(liste.map((b) => b.kullanici_id ?? b.atanan_kullanici_id).filter((v) => v != null));
+    const cihazSet = new Set(liste.map((b) => b.cihaz_id).filter(Boolean));
+    if (calisanlar.size > 1 || cihazSet.size > 1) {
+      sonuc.push({
+        raf: liste[0].ad,
+        bolumler: liste.map((b) => ({
+          id: b.id,
+          ad: b.ad,
+          durum: b.durum,
+          kullanici_id: b.kullanici_id ?? b.atanan_kullanici_id ?? null,
+          kullanici_adi: b.kullanici_adi || b.atanan_adi || null,
+          cihaz_id: b.cihaz_id || null,
+          cihaz_adi: b.cihaz_adi || null
+        }))
+      });
+    }
+  }
+  return sonuc;
+}
+
+function canliDurumHesapla(sayim) {
+  const simdiMs = Date.now();
+  const basMs = sqlZamanMs(sayim.baslangic);
+  const bitMs = sayim.bitis ? sqlZamanMs(sayim.bitis) : simdiMs;
+  const sureSaniye = basMs != null && bitMs != null ? Math.max(0, Math.floor((bitMs - basMs) / 1000)) : 0;
+  const raflar = bolumler(sayim.id, null, { yetkili: true });
+  const hamCihazlar = cihazlar(sayim.id);
+  const { onayli: onayliKutu } = db.prepare(`
+    SELECT
+      (SELECT COUNT(*) FROM sayim_karekodlari WHERE sayim_id = @sayim AND ilac_id IS NOT NULL) +
+      (SELECT COUNT(*) FROM sayim_barkod_okumalari WHERE sayim_id = @sayim AND ilac_id IS NOT NULL) AS onayli
+  `).get({ sayim: sayim.id });
+  const { benzersiz: benzersizUrun } = db.prepare(
+    'SELECT COUNT(*) AS benzersiz FROM sayim_kalemleri WHERE sayim_id = ? AND sayilan > 0'
+  ).get(sayim.id);
+  const { acikKontrol: kontrolSayisi } = db.prepare(
+    "SELECT COUNT(*) AS acikKontrol FROM sayim_kontrol_kayitlari WHERE sayim_id = ? AND durum = 'acik'"
+  ).get(sayim.id);
+
+  const cihazListesi = hamCihazlar.map((c) => {
+    const cihazRaflari = raflar.filter((r) => r.durum !== 'iptal' && r.cihaz_id === c.cihaz_id);
+    const acikCihazRafi = cihazRaflari.find((r) => r.id === c.aktif_bolum_id)
+      || cihazRaflari.find((r) => ['acik', 'duraklatildi', 'cevrimdisi_bekleyen'].includes(r.durum))
+      || cihazRaflari[cihazRaflari.length - 1] || null;
+    const onayli = cihazRaflari.reduce((t, r) => t + (r.onayli || 0), 0);
+    const kontrol = cihazRaflari.reduce((t, r) => t + (r.kontrol_sayisi || 0), 0);
+    const rafBekleyen = cihazRaflari.reduce((t, r) => t + (r.bekleyen_sayisi || 0), 0);
+    const bekleyen = Math.max(Number(c.bekleyen_sayisi) || 0, rafBekleyen);
+    const sonGorulmeMs = sqlZamanMs(c.son_gorulme);
+    const farkSn = sonGorulmeMs != null ? (simdiMs - sonGorulmeMs) / 1000 : Infinity;
+    let baglantiDurumu = c.durum;
+    if (c.durum === 'aktif') {
+      baglantiDurumu = farkSn > CIHAZ_KOPUK_SANIYE ? 'kopuk' : farkSn > CIHAZ_YAVAS_SANIYE ? 'yavas' : 'aktif';
+    }
+    const gonderimDurumu = baglantiDurumu === 'kopuk' && bekleyen > 0
+      ? 'cevrimdisi'
+      : (GONDERIM_DURUMLARI.has(c.gonderim_durumu) ? c.gonderim_durumu : (bekleyen > 0 ? 'bekliyor' : 'hazir'));
+    const sonSenkron = c.son_senkron_zamani
+      || cihazRaflari.map((r) => r.son_senkron_zamani || r.son_okuma).filter(Boolean).sort().pop()
+      || null;
+    return {
+      id: c.id,
+      cihaz_id: c.cihaz_id,
+      cihaz_adi: c.cihaz_adi || c.cihaz_id,
+      kullanici_id: c.kullanici_id,
+      kullanici_adi: c.kullanici_adi || null,
+      durum: c.durum,
+      baglanti_durumu: baglantiDurumu,
+      aktif_raf_id: acikCihazRafi?.id ?? c.aktif_bolum_id ?? null,
+      aktif_raf_adi: acikCihazRafi?.ad ?? c.aktif_raf_adi ?? null,
+      onayli,
+      bekleyen,
+      kontrol,
+      gonderim_durumu: gonderimDurumu,
+      son_baglanti: c.son_gorulme || null,
+      son_senkron: sonSenkron,
+      son_hata: c.son_hata || null
+    };
+  });
+
+  const cihazIds = new Set(cihazListesi.map((c) => c.cihaz_id));
+  const cihazaBagliOlmayanBekleyen = raflar
+    .filter((r) => r.durum !== 'iptal' && (!r.cihaz_id || !cihazIds.has(r.cihaz_id)))
+    .reduce((t, r) => t + (r.bekleyen_sayisi || 0), 0);
+  const bekleyenKutu = cihazListesi.reduce((t, c) => t + c.bekleyen, 0) + cihazaBagliOlmayanBekleyen;
+  const etkinRaflar = raflar.filter((r) => r.durum !== 'iptal');
+  const tamamlananRaf = etkinRaflar.filter((r) => r.durum === 'bitti').length;
+  const acikRaf = etkinRaflar.length - tamamlananRaf;
+  const aktifCihaz = cihazListesi.filter((c) => c.baglanti_durumu === 'aktif' || c.baglanti_durumu === 'yavas').length;
+  const kopukCihaz = cihazListesi.filter((c) => ['kopuk', 'kayip', 'arizali'].includes(c.baglanti_durumu)).length;
+
+  return {
+    sayim: {
+      id: sayim.id,
+      durum: sayim.durum,
+      baslangic: sayim.baslangic,
+      bitis: sayim.bitis || null,
+      surum: sayim.surum ?? 1,
+      sure_saniye: sureSaniye
+    },
+    ozet: {
+      toplam_kutu: onayliKutu + bekleyenKutu,
+      onayli_kutu: onayliKutu,
+      bekleyen_kutu: bekleyenKutu,
+      benzersiz_urun: benzersizUrun,
+      kontrol_sayisi: kontrolSayisi,
+      acik_raf: acikRaf,
+      tamamlanan_raf: tamamlananRaf,
+      toplam_raf: etkinRaflar.length,
+      aktif_cihaz: aktifCihaz,
+      kopuk_cihaz: kopukCihaz
+    },
+    cihazlar: cihazListesi,
+    raflar,
+    cakismalar: rafCakismalari(sayim.id, raflar),
+    sunucu_zamani: new Date(simdiMs).toISOString()
+  };
+}
+
+const canliDinleyiciler = new Map(); // sayimId -> Set(res)
+const canliZamanlayicilar = new Map(); // sayimId -> timeout
+
+function canliYayinla(sayimId) {
+  const kume = canliDinleyiciler.get(sayimId);
+  if (!kume || !kume.size) return;
+  if (canliZamanlayicilar.has(sayimId)) return;
+  const t = setTimeout(() => {
+    canliZamanlayicilar.delete(sayimId);
+    const aktifKume = canliDinleyiciler.get(sayimId);
+    if (!aktifKume || !aktifKume.size) return;
+    let sayim;
+    try {
+      sayim = db.prepare('SELECT id, sube_id, durum, baslangic, bitis, COALESCE(surum, 1) AS surum FROM sayimlar WHERE id = ?').get(sayimId);
+    } catch { return; }
+    if (!sayim) return;
+    const paket = `event: durum\ndata: ${JSON.stringify(canliDurumHesapla(sayim))}\n\n`;
+    for (const res of [...aktifKume]) {
+      try {
+        res.write(paket);
+      } catch {
+        aktifKume.delete(res);
+      }
+    }
+    if (!aktifKume.size) canliDinleyiciler.delete(sayimId);
+  }, 150);
+  if (typeof t.unref === 'function') t.unref();
+  canliZamanlayicilar.set(sayimId, t);
 }
 
 function acikKontroller(sayimId, kullaniciId = null) {
@@ -119,11 +304,12 @@ const sayimOzeti = (s) => ({
 router.get('/acik', (req, res) => {
   const sayim = db.prepare(`SELECT s.*, u.ad_soyad AS kullanici_adi FROM sayimlar s LEFT JOIN kullanicilar u ON u.id = s.kullanici_id
     WHERE s.sube_id = ? AND s.durum = 'acik' ORDER BY s.id DESC LIMIT 1`).get(req.user.sube_id);
+  const yetkili = yoneticiMi(req);
   res.json({
     sayim: sayim ? sayimOzeti(sayim) : null,
-    bolumler: sayim ? bolumler(sayim.id) : [],
+    bolumler: sayim ? bolumler(sayim.id, null, { goruntuleyen: req.user, yetkili }) : [],
     cihazlar: sayim ? cihazlar(sayim.id) : [],
-    yetki: { baslatabilir: yoneticiMi(req), onaylayabilir: yoneticiMi(req), kor: !yoneticiMi(req) }
+    yetki: { baslatabilir: yetkili, onaylayabilir: yetkili, kor: !yetkili }
   });
 });
 
@@ -187,11 +373,115 @@ router.post('/:id/cihaz-katil', (req, res) => {
       detay: { cihaz_id: cihazId, cihaz_adi: cihazAdi }
     });
     db.exec('COMMIT');
+    canliYayinla(sayim.id);
     res.json({ cihaz: kayit });
   } catch (err) {
     geriAl();
     throw err;
   }
+});
+
+// Cihaz durum / nabız bildirimi: aktif raf, bekleyen kutu sayısı ve gönderim durumunu günceller.
+// Bir cihaz koptuğunda diğer cihazlar etkilenmez; sunucu son_gorulme eşiğine göre kopukluğu tespit eder.
+router.post('/:id/cihaz-durum', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  if (sayim.durum !== 'acik') return res.status(409).json({ error: 'Sayım kapanmış', kod: 'SAYIM_KAPALI' });
+  const cihazId = typeof req.body.cihaz_id === 'string' ? req.body.cihaz_id.trim() : '';
+  if (!CIHAZ_KIMLIK.test(cihazId)) return res.status(400).json({ error: 'Cihaz kimliği geçersiz' });
+  const cihazAdi = typeof req.body.cihaz_adi === 'string' && req.body.cihaz_adi.trim()
+    ? req.body.cihaz_adi.trim().slice(0, 80) : null;
+  const bekleyen = req.body.bekleyen_sayisi == null ? null : Number(req.body.bekleyen_sayisi);
+  if (bekleyen !== null && (!Number.isSafeInteger(bekleyen) || bekleyen < 0 || bekleyen > SINIRLAR.EN_BUYUK_ADET)) {
+    return res.status(400).json({ error: 'Bekleyen kutu sayısı geçersiz' });
+  }
+  const gonderimDurumu = req.body.gonderim_durumu == null ? null : String(req.body.gonderim_durumu);
+  if (gonderimDurumu !== null && !GONDERIM_DURUMLARI.has(gonderimDurumu)) {
+    return res.status(400).json({ error: 'Gönderim durumu geçersiz' });
+  }
+  const bolumIstemciId = typeof req.body.bolum_istemci_id === 'string' && KIMLIK.test(req.body.bolum_istemci_id)
+    ? req.body.bolum_istemci_id : null;
+  const sonHata = typeof req.body.son_hata === 'string' && req.body.son_hata.trim()
+    ? req.body.son_hata.trim().slice(0, 160) : null;
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (db.prepare('SELECT durum FROM sayimlar WHERE id = ?').get(sayim.id)?.durum !== 'acik') {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: 'Sayım kapanmış', kod: 'SAYIM_KAPALI' });
+    }
+    const bolum = bolumIstemciId ? bolumBul(sayim.id, bolumIstemciId) : null;
+    const kendiBolumu = bolum && (bolum.kullanici_id === req.user.id || bolum.atanan_kullanici_id === req.user.id || yoneticiMi(req))
+      ? bolum : null;
+    const hedefDurum = gonderimDurumu ?? (bekleyen != null ? (bekleyen > 0 ? 'bekliyor' : 'hazir') : 'hazir');
+    const kayit = db.prepare(`
+      INSERT INTO sayim_cihazlari
+        (sayim_id, sube_id, cihaz_id, cihaz_adi, kullanici_id, bekleyen_sayisi, gonderim_durumu, aktif_bolum_id, son_hata)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(sayim_id, cihaz_id) DO UPDATE SET
+        cihaz_adi = COALESCE(excluded.cihaz_adi, sayim_cihazlari.cihaz_adi),
+        kullanici_id = excluded.kullanici_id,
+        durum = CASE WHEN sayim_cihazlari.durum = 'ayrildi' THEN 'aktif' ELSE sayim_cihazlari.durum END,
+        bekleyen_sayisi = COALESCE(?, sayim_cihazlari.bekleyen_sayisi),
+        gonderim_durumu = COALESCE(?, sayim_cihazlari.gonderim_durumu),
+        aktif_bolum_id = COALESCE(excluded.aktif_bolum_id, sayim_cihazlari.aktif_bolum_id),
+        son_hata = ?,
+        son_gorulme = datetime('now')
+      RETURNING id, cihaz_id, cihaz_adi, kullanici_id, durum, bekleyen_sayisi, gonderim_durumu, aktif_bolum_id, son_gorulme, son_senkron_zamani, son_hata
+    `).get(
+      sayim.id, sayim.sube_id, cihazId, cihazAdi, req.user.id, bekleyen ?? 0, hedefDurum, kendiBolumu?.id ?? null, sonHata,
+      bekleyen, gonderimDurumu, sonHata
+    );
+    if (kendiBolumu && bekleyen !== null) {
+      db.prepare('UPDATE sayim_bolumleri SET bekleyen_sayisi = ? WHERE id = ?').run(bekleyen, kendiBolumu.id);
+    }
+    db.exec('COMMIT');
+    canliYayinla(sayim.id);
+    res.json({ cihaz: kayit });
+  } catch (err) {
+    geriAl();
+    throw err;
+  }
+});
+
+// Bilgisayar canlı takip ekranı anlık verisi (yalnız yönetici ve eczacı)
+router.get('/:id/canli', requireRole('admin', 'eczaci'), (req, res) => {
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  res.json(canliDurumHesapla(sayim));
+});
+
+// Bilgisayar canlı takip SSE akışı: tek yönlü canlı olay akışı, ek npm paketi gerektirmez,
+// oturum ve şube yetkisini korur; bağlantı koparsa istemci kontrollü sorgulamaya (/canli) düşer.
+router.get('/:id/canli-akis', requireRole('admin', 'eczaci'), (req, res) => {
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  const mevcut = canliDinleyiciler.get(sayim.id) || new Set();
+  if (mevcut.size >= CANLI_EN_FAZLA_DINLEYICI) {
+    return res.status(429).json({ error: 'Bu sayım için çok fazla canlı takip ekranı açık. Kullanılmayan sekmeleri kapatın.' });
+  }
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  });
+  res.write(`event: durum\ndata: ${JSON.stringify(canliDurumHesapla(sayim))}\n\n`);
+  if (!canliDinleyiciler.has(sayim.id)) canliDinleyiciler.set(sayim.id, new Set());
+  canliDinleyiciler.get(sayim.id).add(res);
+  const nabiz = setInterval(() => {
+    try { res.write(': nabiz\n\n'); } catch { /* Bağlantı kapanınca close olayı temizler. */ }
+  }, 25000);
+  if (typeof nabiz.unref === 'function') nabiz.unref();
+  req.on('close', () => {
+    clearInterval(nabiz);
+    const kume = canliDinleyiciler.get(sayim.id);
+    if (kume) {
+      kume.delete(res);
+      if (!kume.size) canliDinleyiciler.delete(sayim.id);
+    }
+  });
 });
 
 // Yetkili kullanıcı açık sayıma atanmış raf(lar) ekler; teslim edilmeden sayım tamamlanamaz
@@ -250,6 +540,7 @@ router.post('/:id/raflar', requireRole('admin', 'eczaci'), (req, res) => {
     }
     sayimSurumArtir(sayim.id);
     db.exec('COMMIT');
+    canliYayinla(sayim.id);
     res.status(201).json({ raflar: eklenen });
   } catch (err) {
     geriAl();
@@ -338,6 +629,7 @@ router.post('/:id/raflar/:bolumId/iptal-et', requireRole('admin', 'eczaci'), (re
     }
     sayimSurumArtir(sayim.id);
     db.exec('COMMIT');
+    canliYayinla(sayim.id);
     res.json({ iptal_edilen_id: bolum.id, yeni_raf: yeniRaf });
   } catch (err) {
     geriAl();
@@ -402,6 +694,7 @@ router.post('/:id/raflar/:bolumId/esle', requireRole('admin', 'eczaci'), (req, r
     });
     sayimSurumArtir(sayim.id);
     db.exec('COMMIT');
+    canliYayinla(sayim.id);
     res.json({ bolum_id: sonucBolumId, durum: hedefDurum });
   } catch (err) {
     geriAl();
@@ -412,13 +705,16 @@ router.post('/:id/raflar/:bolumId/esle', requireRole('admin', 'eczaci'), (req, r
 function okumalariDogrula(b) {
   if (!duzNesneMi(b)) return 'Geçersiz istek gövdesi';
   if (b.bolum !== undefined && b.bolum !== null) {
-    const { istemci_id: id, ad, durum, cihaz_id: cihazId, beklenen_kayit: beklenenKayit } = b.bolum;
+    const { istemci_id: id, ad, durum, cihaz_id: cihazId, beklenen_kayit: beklenenKayit,
+      bekleyen_sayisi: bekleyenSayisi, gonderim_durumu: gonderimDurumu } = b.bolum;
     if (!duzNesneMi(b.bolum) || typeof id !== 'string' || !KIMLIK.test(id)) return 'Bölüm kimliği geçersiz';
     if (typeof ad !== 'string' || !ad.trim() || ad.trim().length > 80) return 'Raf/bölüm adı 1-80 karakter olmalı';
     if (durum !== undefined && !BOLUM_DURUMLARI.has(durum)) return 'Bölüm durumu geçersiz';
     if (cihazId != null && (typeof cihazId !== 'string' || !CIHAZ_KIMLIK.test(cihazId))) return 'Cihaz kimliği geçersiz';
     if (b.bolum.raf_ac === true && (!cihazId || b.paketli !== true)) return 'Raf açmak için cihaz kimliği gerekli';
     if (beklenenKayit != null && (!Number.isSafeInteger(beklenenKayit) || beklenenKayit < 0)) return 'Beklenen kayıt sayısı geçersiz';
+    if (bekleyenSayisi != null && (!Number.isSafeInteger(bekleyenSayisi) || bekleyenSayisi < 0 || bekleyenSayisi > SINIRLAR.EN_BUYUK_ADET)) return 'Bekleyen kutu sayısı geçersiz';
+    if (gonderimDurumu != null && !GONDERIM_DURUMLARI.has(gonderimDurumu)) return 'Gönderim durumu geçersiz';
   }
   const liste = b.okumalar ?? [];
   const sinir = b.paketli === true ? PAKET_BOYUTU : EN_COK_OKUMA;
@@ -531,11 +827,13 @@ router.post('/:id/okumalar', (req, res) => {
     }
     let bolum = null;
     let oncekiBolum;
+    const uyarilar = [];
     if (req.body.bolum) {
       const {
         istemci_id: istemciId, ad, durum = 'acik',
         cihaz_id: cihazId = null, cihaz_adi: cihazAdi = null,
-        cevrimdisi_taslak: cevrimdisiTaslak = false, beklenen_kayit: beklenenKayit = null
+        cevrimdisi_taslak: cevrimdisiTaslak = false, beklenen_kayit: beklenenKayit = null,
+        bekleyen_sayisi: bekleyenSayisi = null, gonderim_durumu: gonderimDurumu = null
       } = req.body.bolum;
       oncekiBolum = bolumBul(sayim.id, istemciId);
       if (oncekiBolum?.durum === 'iptal') {
@@ -554,35 +852,71 @@ router.post('/:id/okumalar', (req, res) => {
         db.exec('ROLLBACK');
         return res.status(409).json({ error: 'Bu raf açık paket gönderimine uygun değil', kod: 'RAF_PAKET_DURUMU' });
       }
+      const rafAdi = rafAnahtar(ad);
+      const ayniAdliBolumler = db.prepare(`
+        SELECT b.id, b.istemci_id, b.ad, b.durum, b.cihaz_id, b.cihaz_adi, b.kullanici_id, b.atanan_kullanici_id,
+               u.ad_soyad AS kullanici_adi, a.ad_soyad AS atanan_adi
+        FROM sayim_bolumleri b
+        LEFT JOIN kullanicilar u ON u.id = b.kullanici_id
+        LEFT JOIN kullanicilar a ON a.id = b.atanan_kullanici_id
+        WHERE b.sayim_id = ? AND b.durum != 'iptal'
+      `).all(sayim.id).filter((r) => rafAnahtar(r.ad) === rafAdi);
+      const ayniRaf = !oncekiBolum ? ayniAdliBolumler[0] : null;
       if (req.body.bolum.raf_ac === true) {
-        const rafAdi = ad.trim().normalize('NFC').toLocaleLowerCase('tr-TR');
-        const ayniRaf = !oncekiBolum && db.prepare(`SELECT ad, cihaz_id FROM sayim_bolumleri
-          WHERE sayim_id = ? AND durum != 'iptal'`).all(sayim.id)
-          .find((r) => r.ad.trim().normalize('NFC').toLocaleLowerCase('tr-TR') === rafAdi);
         const rafCihazi = oncekiBolum?.cihaz_id ?? ayniRaf?.cihaz_id;
-        if (rafCihazi && rafCihazi !== cihazId) {
+        const baskaKullanici = ayniRaf && ((ayniRaf.kullanici_id != null && ayniRaf.kullanici_id !== req.user.id)
+          || (ayniRaf.atanan_kullanici_id != null && ayniRaf.atanan_kullanici_id !== req.user.id));
+        if ((rafCihazi && rafCihazi !== cihazId) || baskaKullanici) {
+          const kaynak = ayniRaf || oncekiBolum;
+          const kisi = kaynak?.kullanici_adi || kaynak?.atanan_adi || null;
+          const cihazEtiket = kaynak?.cihaz_adi || kaynak?.cihaz_id || null;
+          const detay = [kisi, cihazEtiket].filter(Boolean).join(' · ');
           db.exec('ROLLBACK');
-          return res.status(409).json({ error: 'Bu raf başka bir telefonda açık veya o telefona atanmış.', kod: 'RAF_BASKA_CIHAZ' });
+          return res.status(409).json({
+            error: detay
+              ? `"${ad.trim()}" rafı şu anda ${detay} tarafından sayılıyor.`
+              : 'Bu raf başka bir telefonda açık veya o telefona atanmış.',
+            kod: 'RAF_BASKA_CIHAZ',
+            cakisan: {
+              bolum_id: kaynak?.id ?? null,
+              ad: kaynak?.ad ?? ad.trim(),
+              durum: kaynak?.durum ?? null,
+              kullanici_adi: kisi,
+              cihaz_id: kaynak?.cihaz_id ?? null,
+              cihaz_adi: kaynak?.cihaz_adi ?? null
+            }
+          });
         }
         if (ayniRaf) {
           db.exec('ROLLBACK');
           return res.status(409).json({ error: 'Bu raf sayımda zaten var. Raflarım ekranından açın.', kod: 'RAF_ZATEN_VAR' });
         }
-      }
-      if (cihazId) {
-        db.prepare(`
-          INSERT INTO sayim_cihazlari (sayim_id, sube_id, cihaz_id, cihaz_adi, kullanici_id)
-          VALUES (?, ?, ?, ?, ?)
-          ON CONFLICT(sayim_id, cihaz_id) DO UPDATE SET
-            cihaz_adi = COALESCE(excluded.cihaz_adi, sayim_cihazlari.cihaz_adi),
-            son_gorulme = datetime('now')
-        `).run(sayim.id, sayim.sube_id, cihazId, typeof cihazAdi === 'string' ? cihazAdi.trim().slice(0, 80) : null, req.user.id);
+      } else {
+        // Eski istemci veya çevrimdışı açılıp sonradan senkronize olan ikinci çalışan aynı rafa girdiyse uyar.
+        const baskaAciklar = ayniAdliBolumler.filter((r) => r.istemci_id !== istemciId
+          && ['atanmis', 'acik', 'duraklatildi', 'cevrimdisi_bekleyen'].includes(r.durum)
+          && ((r.kullanici_id != null && r.kullanici_id !== req.user.id) || (cihazId && r.cihaz_id && r.cihaz_id !== cihazId)));
+        for (const r of baskaAciklar) {
+          const kisi = r.kullanici_adi || r.atanan_adi || 'Başka bir çalışan';
+          uyarilar.push({
+            kod: 'AYNI_RAF_CAKISMA',
+            bolum_id: r.id,
+            raf: r.ad,
+            kullanici_adi: r.kullanici_adi || r.atanan_adi || null,
+            cihaz_id: r.cihaz_id || null,
+            cihaz_adi: r.cihaz_adi || null,
+            mesaj: `"${r.ad}" rafında ${kisi} de sayım yapıyor.`
+          });
+        }
       }
       const yeniCevrimdisi = !oncekiBolum && cevrimdisiTaslak === true;
       const cevrimdisiBekliyor = yeniCevrimdisi || Boolean(oncekiBolum?.cevrimdisi_taslak);
       const hedefDurum = cevrimdisiBekliyor ? 'cevrimdisi_bekleyen' : durum;
-      bolum = db.prepare(`INSERT INTO sayim_bolumleri (sayim_id, istemci_id, ad, durum, kullanici_id, cihaz_id, cihaz_adi, cevrimdisi_taslak, beklenen_kayit)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      const temizCihazAdi = typeof cihazAdi === 'string' && cihazAdi.trim() ? cihazAdi.trim().slice(0, 80) : null;
+      const guncelBekleyen = bekleyenSayisi != null ? bekleyenSayisi : 0;
+      const guncelGonderim = gonderimDurumu || (guncelBekleyen > 0 ? 'gonderiliyor' : 'hazir');
+      bolum = db.prepare(`INSERT INTO sayim_bolumleri (sayim_id, istemci_id, ad, durum, kullanici_id, cihaz_id, cihaz_adi, cevrimdisi_taslak, beklenen_kayit, bekleyen_sayisi, son_senkron_zamani)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
         ON CONFLICT(sayim_id, istemci_id) DO UPDATE SET
           ad = excluded.ad,
           durum = CASE WHEN sayim_bolumleri.cevrimdisi_taslak = 1 THEN 'cevrimdisi_bekleyen' ELSE excluded.durum END,
@@ -590,10 +924,28 @@ router.post('/:id/okumalar', (req, res) => {
           cihaz_id = COALESCE(excluded.cihaz_id, sayim_bolumleri.cihaz_id),
           cihaz_adi = COALESCE(excluded.cihaz_adi, sayim_bolumleri.cihaz_adi),
           beklenen_kayit = COALESCE(excluded.beklenen_kayit, sayim_bolumleri.beklenen_kayit),
+          bekleyen_sayisi = excluded.bekleyen_sayisi,
+          son_senkron_zamani = datetime('now'),
           guncelleme = datetime('now')
         RETURNING id, istemci_id, ad, durum, baslangic, cevrimdisi_taslak, beklenen_kayit`)
         .get(sayim.id, istemciId, ad.trim(), hedefDurum, req.user.id, cihazId,
-          typeof cihazAdi === 'string' ? cihazAdi.trim().slice(0, 80) : null, yeniCevrimdisi ? 1 : 0, beklenenKayit);
+          temizCihazAdi, yeniCevrimdisi ? 1 : 0, beklenenKayit, guncelBekleyen);
+      if (cihazId) {
+        db.prepare(`
+          INSERT INTO sayim_cihazlari (sayim_id, sube_id, cihaz_id, cihaz_adi, kullanici_id, bekleyen_sayisi, gonderim_durumu, son_senkron_zamani, aktif_bolum_id, son_hata)
+          VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, NULL)
+          ON CONFLICT(sayim_id, cihaz_id) DO UPDATE SET
+            cihaz_adi = COALESCE(excluded.cihaz_adi, sayim_cihazlari.cihaz_adi),
+            kullanici_id = excluded.kullanici_id,
+            durum = CASE WHEN sayim_cihazlari.durum = 'ayrildi' THEN 'aktif' ELSE sayim_cihazlari.durum END,
+            bekleyen_sayisi = excluded.bekleyen_sayisi,
+            gonderim_durumu = excluded.gonderim_durumu,
+            son_senkron_zamani = datetime('now'),
+            aktif_bolum_id = excluded.aktif_bolum_id,
+            son_hata = NULL,
+            son_gorulme = datetime('now')
+        `).run(sayim.id, sayim.sube_id, cihazId, temizCihazAdi, req.user.id, guncelBekleyen, guncelGonderim, bolum.id);
+      }
       if (yeniCevrimdisi) {
         db.prepare(`INSERT OR IGNORE INTO sayim_kontrol_kayitlari (sayim_id, bolum_id, okuma_id, tur, aciklama)
           VALUES (?, ?, ?, 'cevrimdisi_taslak', ?)`).run(sayim.id, bolum.id, `taslak:${bolum.id}`, `Çevrimdışı oluşturulan "${bolum.ad}" taslağı eşleşme bekliyor`);
@@ -748,9 +1100,11 @@ router.post('/:id/okumalar', (req, res) => {
     if (seriVar && sayim.tur !== 'karekod') db.prepare("UPDATE sayimlar SET tur = 'karekod' WHERE id = ?").run(sayim.id);
     if (degisiklikVar) sayimSurumArtir(sayim.id);
     db.exec('COMMIT');
+    canliYayinla(sayim.id);
     const say = (d) => sonuclar.filter((s) => s.durum === d).length;
     res.json({
       bolum, sonuclar,
+      ...(uyarilar.length ? { uyarilar } : {}),
       ozet: { eklenen: say('eklendi'), zaten: say('zaten'), katalogda_yok: say('katalogda_yok'), kapsam_disi: say('kapsam_disi'), bozuk: say('bozuk') + say('skt_belirsiz') }
     });
   } catch (err) {
@@ -803,7 +1157,11 @@ router.post('/:id/bolum-kapat', (req, res) => {
         return res.status(409).json({ error: 'Sayım kapanmış', kod: 'SAYIM_KAPALI' });
       }
       // Rafı kapatmak stok yazmaz; stok yalnız yetkili onayında (/api/sayimlar/:id/tamamla) güncellenir.
-      db.prepare("UPDATE sayim_bolumleri SET durum = 'bitti', guncelleme = datetime('now') WHERE id = ?").run(bolum.id);
+      db.prepare("UPDATE sayim_bolumleri SET durum = 'bitti', bekleyen_sayisi = 0, son_senkron_zamani = datetime('now'), guncelleme = datetime('now') WHERE id = ?").run(bolum.id);
+      if (bolum.cihaz_id) {
+        db.prepare("UPDATE sayim_cihazlari SET bekleyen_sayisi = 0, gonderim_durumu = 'hazir', son_senkron_zamani = datetime('now'), son_gorulme = datetime('now'), son_hata = NULL WHERE sayim_id = ? AND cihaz_id = ?")
+          .run(sayim.id, bolum.cihaz_id);
+      }
       islemGecmisiYaz({
         sayimId: sayim.id, subeId: sayim.sube_id, bolumId: bolum.id, islem: 'raf_kapat',
         kullaniciId: req.user.id, detay: { son_sira: sonSira, kayit_sayisi: kayitSayisi, surum }
@@ -812,6 +1170,7 @@ router.post('/:id/bolum-kapat', (req, res) => {
       durum.durum = 'bitti';
     }
     db.exec('COMMIT');
+    canliYayinla(sayim.id);
     res.json({ bolum: durum });
   } catch (err) {
     geriAl();
@@ -921,7 +1280,7 @@ router.get('/:id/sonuc', (req, res) => {
   const kontroller = !kor ? acikKontroller(sayim.id) : [];
   res.json({
     sayim: sayimOzeti(tam), kor, durum, ozet: kor ? korOzet : ozet, okuma_sayaclari: okumaSayaclari,
-    bolumler: bolumler(sayim.id), cihazlar: cihazlar(sayim.id), satirlar, toplam,
+    bolumler: bolumler(sayim.id, null, { goruntuleyen: req.user, yetkili: !kor }), cihazlar: cihazlar(sayim.id), satirlar, toplam,
     skt_inceleme: sktInceleme, engeller, kontroller
   });
 });
@@ -1024,6 +1383,7 @@ router.post('/:id/duzeltme', requireRole('admin', 'eczaci'), (req, res) => {
     });
     sayimSurumArtir(sayim.id);
     db.exec('COMMIT');
+    canliYayinla(sayim.id);
   } catch (err) {
     geriAl();
     throw err;
@@ -1117,6 +1477,7 @@ router.post('/:id/geri-al', requireRole('admin', 'eczaci'), (req, res) => {
     });
     sayimSurumArtir(sayim.id);
     db.exec('COMMIT');
+    canliYayinla(sayim.id);
     res.json({ ilac_id: ilacId, onceki, sayilan: yeni });
   } catch (err) {
     geriAl();
@@ -1148,6 +1509,7 @@ router.post('/:id/kontroller/:kontrolId/incele', (req, res) => {
       islem: 'kontrol_coz', kullaniciId: req.user.id, neden: gerekce, detay: { kontrol_id: kayit.id, karar: 'incele' } });
     sayimSurumArtir(sayim.id);
     db.exec('COMMIT');
+    canliYayinla(sayim.id);
     res.json({ id: kayit.id, durum: kayit.durum });
   } catch (err) {
     geriAl();
@@ -1191,6 +1553,7 @@ router.post('/:id/kontroller/:kontrolId/coz', requireRole('admin', 'eczaci'), (r
     });
     sayimSurumArtir(sayim.id);
     db.exec('COMMIT');
+    canliYayinla(sayim.id);
     res.json({ id: kayit.id, durum: karar });
   } catch (err) {
     geriAl();
