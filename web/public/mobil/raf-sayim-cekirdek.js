@@ -125,6 +125,7 @@
       baslangic: Number.isFinite(bolumHam.baslangic) ? bolumHam.baslangic : simdi,
       gonderilen_durum: bolumHam.gonderilen_durum ?? null,
       sunucu_id: bolumHam.sunucu_id ?? null,
+      ...(GS1.rafEtiketiKimligiGecerli(bolumHam.raf_etiketi_id) ? { raf_etiketi_id: bolumHam.raf_etiketi_id } : {}),
       paket_durumu: bolumHam.paket_durumu ?? null,
       ...(bolumHam.cihaz_id ? { cihaz_id: bolumHam.cihaz_id } : {}),
       ...(bolumHam.cihaz_adi ? { cihaz_adi: bolumHam.cihaz_adi } : {}),
@@ -370,6 +371,7 @@
       o.sonuc = {
         durum, sayima_alindi: durum === 'eklendi' && s.sayima_alindi !== false,
         ilac_id: s.ilac_id ?? null, ilac_adi: s.ilac_adi ?? null, sayilan: s.sayilan ?? null,
+        ...(s.raf_uyarisi ? { raf_uyarisi: s.raf_uyarisi } : {}),
         ...(s.sunucu_zamani ? { sunucu_zamani: s.sunucu_zamani, cihaz_id: s.cihaz_id } : {})
       };
       if (s.ilac_adi && !o.ilac_adi) o.ilac_adi = s.ilac_adi;
@@ -379,6 +381,10 @@
     if (yanit && yanit.bolum) {
       taslak.bolum.sunucu_id = yanit.bolum.id;
       taslak.bolum.gonderilen_durum = yanit.bolum.durum;
+      if (GS1.rafEtiketiKimligiGecerli(yanit.bolum.raf_etiketi_id)) {
+        taslak.bolum.raf_etiketi_id = yanit.bolum.raf_etiketi_id;
+        taslak.bolum.ad = yanit.bolum.ad;
+      }
     }
     return guncellenen;
   }
@@ -440,6 +446,7 @@
           bolum: {
             istemci_id: istemciId, ad, durum,
             ...(bolum.cihaz_id ? { cihaz_id: bolum.cihaz_id } : {}),
+            ...(bolum.raf_etiketi_id ? { raf_etiketi_id: bolum.raf_etiketi_id } : {}),
             ...(bolum.cihaz_adi ? { cihaz_adi: bolum.cihaz_adi } : {}),
             ...(bolum.raf_ac ? { raf_ac: true } : {}),
             ...(bolum.cevrimdisi_taslak ? { cevrimdisi_taslak: true } : {}),

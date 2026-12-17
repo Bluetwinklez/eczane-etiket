@@ -7,7 +7,7 @@ const { bosDiskDbOlustur } = require('./hiz-fiksturu');
 
 const WEB_KOK = path.join(__dirname, '..');
 const YENI_TABLOLAR = [
-  'sayim_bolumleri', 'sayim_barkod_okumalari', 'sayim_duzeltmeleri', 'sayim_okuma_yanitlari',
+  'raf_etiketleri', 'sayim_bolumleri', 'sayim_barkod_okumalari', 'sayim_duzeltmeleri', 'sayim_okuma_yanitlari',
   'sayim_cihazlari', 'sayim_kontrol_kayitlari', 'sayim_islem_gecmisi'
 ];
 
@@ -198,10 +198,38 @@ test('sürüm 13 açılışta çoklu cihaz ve canlı takip sütunlarını ekler'
   }
 });
 
+test('sürüm 14 açılışta raf etiketi kataloğunu ve isteğe bağlı bölüm bağlantısını ekler', () => {
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-raf-etiketi-');
+  try {
+    ac(dbYolu);
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      vt.exec(`ALTER TABLE sayim_bolumleri DROP COLUMN raf_etiketi_id;
+        DROP TABLE raf_etiketleri;
+        INSERT INTO sayimlar (sube_id, kullanici_id, tur) VALUES (1, 1, 'karekod');
+        INSERT INTO sayim_bolumleri (sayim_id, istemci_id, ad) VALUES (last_insert_rowid(), 'deneme-raf-v14', 'Deneme Raf');
+        PRAGMA user_version = 14;`);
+    } finally {
+      vt.close();
+    }
+    assert.ok(ac(dbYolu).v >= 15);
+    const yeni = new DatabaseSync(dbYolu);
+    try {
+      assert.deepEqual(yeni.prepare('SELECT * FROM raf_etiketleri').all(), []);
+      assert.equal(yeni.prepare("SELECT raf_etiketi_id FROM sayim_bolumleri WHERE istemci_id = 'deneme-raf-v14'").get().raf_etiketi_id, null);
+    } finally {
+      yeni.close();
+    }
+  } finally {
+    temizle();
+  }
+});
+
 test('yeni sayım tabloları yedeğe girer', () => {
   const kaynak = require('node:fs').readFileSync(path.join(WEB_KOK, 'server', 'yedek.js'), 'utf8');
   const liste = kaynak.slice(kaynak.indexOf('const TABLO_SIRASI'), kaynak.indexOf('];', kaynak.indexOf('const TABLO_SIRASI')));
   for (const t of YENI_TABLOLAR) assert.ok(liste.includes(`'${t}'`), t);
+  assert.ok(liste.indexOf("'raf_etiketleri'") < liste.indexOf("'sayim_bolumleri'"));
   assert.ok(liste.indexOf("'sayim_bolumleri'") < liste.indexOf("'sayim_karekodlari'"), 'bölümler okumalardan önce geri yüklenir');
   assert.ok(liste.indexOf("'sayim_bolumleri'") < liste.indexOf("'sayim_okuma_yanitlari'"));
 });

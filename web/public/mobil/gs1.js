@@ -134,7 +134,20 @@
   // Seri numarasiz duz barkod (EAN-13, EAN-8, GTIN-14)
   const barkodMu = (metin) => /^\d{8}$|^\d{12,14}$/.test(String(metin || '').trim());
 
+  // Raf kodu yalnızca şube kataloğundaki bir kaydı işaret eder.
+  const RAF_ETIKETI_ONEKI = 'ECZAM-RAF:1:';
+  const rafEtiketiMetni = (ham) => String(ham ?? '').trim().replace(/^\]Q\d/, '');
+  const rafEtiketiMi = (ham) => rafEtiketiMetni(ham).startsWith(RAF_ETIKETI_ONEKI);
+  const rafEtiketiKimligiGecerli = (id) => typeof id === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+  function rafEtiketiCoz(ham) {
+    const metin = rafEtiketiMetni(ham);
+    const id = metin.slice(RAF_ETIKETI_ONEKI.length);
+    return metin.startsWith(RAF_ETIKETI_ONEKI) && rafEtiketiKimligiGecerli(id) ? id : null;
+  }
+
   function rafOkumasiCoz(ham) {
+    if (rafEtiketiMi(ham)) return { hata: 'raf_etiketi' };
     const alanlar = karekodAlanlari(ham);
     if (alanlar?.['01']) {
       if (!alanlar['17'] || tarihHatasi(alanlar)) {
@@ -150,5 +163,6 @@
   // GTIN karsilastirma anahtari: bastaki sifirlar atilir (EAN-13 ile GTIN-14 ayni urunu gosterir)
   const gtinAnahtar = (g) => String(g || '').replace(/\D/g, '').replace(/^0+/, '');
 
-  return { karekodCoz, rafOkumasiCoz, karekodMu, barkodMu, gtinAnahtar, normallestir, tarihCevir, GS };
+  return { karekodCoz, rafOkumasiCoz, karekodMu, barkodMu, gtinAnahtar, normallestir, tarihCevir, GS,
+    RAF_ETIKETI_ONEKI, rafEtiketiCoz, rafEtiketiMi, rafEtiketiKimligiGecerli };
 });

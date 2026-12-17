@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const C = require('../public/mobil/raf-sayim-cekirdek');
+const GS1 = require('../public/mobil/gs1');
 
 const kaynak = (ad) => fs.readFileSync(path.join(__dirname, '../public/mobil', ad), 'utf8');
 
@@ -21,7 +22,8 @@ test('Karekod dördüncü sekmedir, eski adres menüyü açar ve işlemler ayrı
 });
 
 async function menuyuAc({ rol, taslaklar = [], bolumler = [], sunucuBolumleri = [], bagli = true, sayim = null,
-  ekran = '', raf = '', ozet = null, kameraBaslat = () => assert.fail('Menü kamerayı açtı') }) {
+  ekran = '', raf = '', ozet = null, rafEtiketi = null, etiketAcik = true, kaydet = () => assert.fail('Beklenmeyen kayıt'),
+  kameraBaslat = () => assert.fail('Menü kamerayı açtı') }) {
   const dugumler = new Map();
   const $ = (secici) => {
     if (!dugumler.has(secici)) dugumler.set(secici, {
@@ -36,8 +38,10 @@ async function menuyuAc({ rol, taslaklar = [], bolumler = [], sunucuBolumleri = 
     Date, URLSearchParams, navigator: { onLine: true }, location: { hash: '#/tara' },
     document: { body: {}, activeElement: null },
     MutationObserver: class { observe() {} disconnect() {} },
-    window: { addEventListener() {}, removeEventListener() {}, EczamGS1: { karekodMu: () => false },
-      EczamRafSayimCekirdek: { ...C, depo: () => ({ hepsi: async () => taslaklar, oku: async (k) => taslaklar.find((t) => t.anahtar === k) }) } }
+    window: { addEventListener() {}, removeEventListener() {}, EczamGS1: GS1,
+      EczamRafSayimCekirdek: { ...C, depo: () => ({
+        hepsi: async () => taslaklar, oku: async (k) => taslaklar.find((t) => t.anahtar === k), yaz: kaydet
+      }) } }
   };
   const ayarlar = new Map([['eczam:raf-cihazi', 'deneme-cihaz']]);
   vm.createContext(ctx);
@@ -48,7 +52,13 @@ async function menuyuAc({ rol, taslaklar = [], bolumler = [], sunucuBolumleri = 
     sayfaAc: (html) => { $('#perde').innerHTML = html; return $('#perde'); },
     yerel: (ad, varsayilan) => ayarlar.get(ad) ?? varsayilan, yerelYaz: (ad, deger) => ayarlar.set(ad, deger),
     get: async (yol) => {
-      if (yol.endsWith('/acik')) return { sayim, bolumler: sunucuBolumleri, yetki: { baslatabilir: rol === 'eczaci' } };
+      if (yol.endsWith('/acik')) return {
+        sayim, bolumler: sunucuBolumleri, raf_etiketi_acik: etiketAcik, yetki: { baslatabilir: rol === 'eczaci' }
+      };
+      if (yol.startsWith('/api/raf-sayim/etiketler/')) {
+        assert.equal(yol, '/api/raf-sayim/etiketler/' + rafEtiketi?.id);
+        return rafEtiketi;
+      }
       if (yol.endsWith('/ozet')) return ozet;
       return bolumler;
     },
@@ -125,6 +135,30 @@ test('raf etiketi formu doldurur, bağlantıyı yürütmez ve başka telefonun r
   await r.$('#km-yeni').onsubmit({ preventDefault() {} });
   assert.match(r.$('#km-raf-uyari').textContent, /başka bir telefonda/);
   assert.equal(r.ctx.location.hash, '#/tara');
+});
+
+test('akıllı raf etiketi güncel adla doğru taslağa otomatik döner ve kutu eklemez', async () => {
+  const { randomUUID } = require('node:crypto');
+  const id = randomUUID();
+  const t = C.yeniTaslak({ sahip: '1:1', sayimId: 4, bolumAdi: 'Deneme Raf Eski Adı' });
+  t.bolum.raf_etiketi_id = id;
+  let okundu;
+  let durdu = false;
+  const r = await menuyuAc({ rol: 'kasiyer', sayim: { id: 4 }, ekran: 'yeni', taslaklar: [t],
+    rafEtiketi: { id, ad: 'Deneme Raf Yeni Adı' },
+    kameraBaslat: async (_, geri) => { okundu = geri; return () => { durdu = true; }; },
+    kaydet: async (taslak) => assert.equal(taslak.okumalar.length, 0)
+  });
+  await r.$('#km-etiket').onclick();
+  await okundu('8699504010012');
+  assert.equal(r.ctx.location.hash, '#/tara');
+  await okundu(GS1.RAF_ETIKETI_ONEKI + id);
+  assert.equal(r.$('#km-raf-ad').value, 'Deneme Raf Yeni Adı');
+  assert.equal(t.bolum.ad, 'Deneme Raf Yeni Adı');
+  assert.equal(durdu, true);
+  assert.equal(r.ctx.location.hash, '#/raf-sayim-tara?t=' + encodeURIComponent(t.anahtar));
+  assert.equal((await menuyuAc({ rol: 'kasiyer', sayim: { id: 4 }, ekran: 'yeni', etiketAcik: false }))
+    .icerik.includes('id="km-etiket"'), false);
 });
 
 test('tarama ayarları cihazda kaydedilir ve menü anahtarı eski Tara ekranını geri getirir', async () => {

@@ -6,6 +6,7 @@ window.EczamRafSayim = (M) => {
   const { $, esc, get, post, toast, sayfaAc, cerceve, hataKutusu, oturum, yerelYaz } = M;
   const C = window.EczamRafSayimCekirdek;
   const T = window.EczamRafTarayici;
+  const GS1 = window.EczamGS1;
   const YEREL = (window.EczamDil && window.EczamDil.yerel) || 'tr-TR';
   const depo = () => C.depo();
   const sahip = () => (oturum.kullanici ? `${oturum.kullanici.id}:${oturum.kullanici.sube_id}` : '');
@@ -29,6 +30,7 @@ window.EczamRafSayim = (M) => {
 
   let kamera = null;
   let menuTemizle = () => {};
+  let rafEtiketleriAcik = true;
   let ozetAnahtari = null;
   let aktif = null; // { taslak, guncelle, esitlePlanla, cevreTemizle, onlineOldu, offlineOldu }
   const kamerayiKapat = () => {
@@ -366,6 +368,7 @@ window.EczamRafSayim = (M) => {
         : sayimKapali ? 'kapali' : t.bolum.durum === 'bitti' ? 'teslim_bekliyor' : t.bolum.durum;
       raflar.set(anahtar, {
         ...sunucu, ...sayac, taslak: t, sayim_id: t.sayim_id, istemci_id: t.bolum.istemci_id, ad: t.bolum.ad,
+        raf_etiketi_id: sunucuBolumu?.raf_etiketi_id ?? sunucu?.raf_etiketi_id ?? t.bolum.raf_etiketi_id,
         durum, sonKayit: t.guncelleme
       });
     }
@@ -426,6 +429,7 @@ window.EczamRafSayim = (M) => {
       get('/api/raf-sayim/acik').catch(() => null), get('/api/raf-sayim/raflarim').catch(() => []), taslaklar(), agSonucu
     ]);
     if (!canli()) return;
+    if (bilgi) rafEtiketleriAcik = bilgi.raf_etiketi_acik !== false;
     const raflar = menuRaflari(yerelTaslaklar, sunucuRaflari, bilgi);
     const acikSayim = bilgi?.sayim;
     const yetkili = bilgi?.yetki?.baslatabilir ?? ['admin', 'eczaci'].includes(oturum.kullanici?.rol);
@@ -531,7 +535,7 @@ window.EczamRafSayim = (M) => {
       };
       return;
     }
-    yeniRafFormu(kutu, acikSayim, params, raflar, sunucuRaflari, bilgi.bolumler, canli);
+    yeniRafFormu(kutu, acikSayim, params, raflar, sunucuRaflari, bilgi.bolumler, canli, rafEtiketleriAcik);
   }
 
   async function menuListesi(kutu, ekran, sayim, raflar, canli) {
@@ -583,13 +587,15 @@ window.EczamRafSayim = (M) => {
     sessiz.onchange = ses.onchange = titresim.onchange = modSec.onchange = kaydet;
   }
 
-  function yeniRafFormu(kutu, sayim, params, raflar, sunucuRaflari, bolumler, canli) {
+  const rafEtiketiGetir = (id) => get('/api/raf-sayim/etiketler/' + encodeURIComponent(id));
+
+  function yeniRafFormu(kutu, sayim, params, raflar, sunucuRaflari, bolumler, canli, etiketAcik) {
     const secilen = raflar.find((r) => r.sayim_id === sayim.id && rafKimligi(r) === params.get('raf'));
     kutu.innerHTML = `<form id="km-yeni" class="km-kart">
-      <label for="km-raf-ad">${kmMetin('Raf adı veya etiket kodu')}</label>
+      <label for="km-raf-ad">${kmMetin(etiketAcik ? 'Raf adı veya etiket kodu' : 'Raf veya bölüm adı')}</label>
       <input class="alan" id="km-raf-ad" maxlength="80" required autocomplete="off" value="${esc(secilen?.ad || '')}"/>
-      <button class="km-dugme" id="km-etiket" type="button">${kmIkon('tara')}${kmMetin('Raf etiketini okut')}</button>
-      <div id="km-etiket-kamera" class="kamera kapali" hidden></div>
+      ${etiketAcik ? `<button class="km-dugme" id="km-etiket" type="button">${kmIkon('tara')}${kmMetin('Raf etiketini okut')}</button>
+        <div id="km-etiket-kamera" class="kamera kapali" hidden></div>` : ''}
       <button class="km-dugme" type="submit">${kmMetin('Rafı aç ve tara')}</button>
       <p id="km-raf-uyari" role="alert" hidden></p>
     </form>`;
@@ -606,22 +612,24 @@ window.EczamRafSayim = (M) => {
     const kameraKapat = () => { durdur?.(); durdur = null; };
     const oncekiTemizlik = menuTemizle;
     menuTemizle = () => { kameraKapat(); oncekiTemizlik(); };
-    etiket.onclick = async () => {
+    if (etiket) etiket.onclick = async () => {
       etiket.disabled = true;
       etiketOkundu = false;
       kameraAlani.hidden = false;
-      const dur = await M.kameraBaslat(kameraAlani, (kod) => {
+      const dur = await M.kameraBaslat(kameraAlani, async (kod) => {
         if (!canli() || etiketOkundu) return;
-        const ad = String(kod).trim().replace(/^raf:\s*/i, '').trim();
-        if (!rafAdiGecerli(ad) || window.EczamGS1.karekodMu(ad)) {
+        const id = GS1.rafEtiketiCoz(kod);
+        const eskiAd = /^raf:\s*(.+)$/i.exec(String(kod).trim())?.[1]?.trim();
+        if (!id && (!eskiAd || !rafAdiGecerli(eskiAd) || GS1.karekodMu(eskiAd) || GS1.barkodMu(eskiAd))) {
           uyariYaz('Raf etiketi okunamadı. Raf adını elle girebilirsiniz.');
           return;
         }
         etiketOkundu = true;
-        girdi.value = ad;
         kameraKapat();
         kameraAlani.hidden = true;
         etiket.disabled = false;
+        if (id) return rafAc('', id);
+        girdi.value = eskiAd;
         uyariYaz('');
         girdi.focus();
       });
@@ -629,19 +637,24 @@ window.EczamRafSayim = (M) => {
       else durdur = dur;
       if (canli() && !dur) etiket.disabled = false;
     };
-    form.onsubmit = async (e) => {
-      e.preventDefault();
+    async function rafAc(ad, etiketId) {
       if (bekliyor) return;
-      const ad = girdi.value.trim();
-      if (!rafAdiGecerli(ad)) return uyariYaz('Geçerli bir raf adı veya etiket kodu girin.');
-      const ayniAd = (r) => r.durum !== 'iptal' && rafAdiKarsilastir(r.ad) === rafAdiKarsilastir(ad);
+      if (!etiketId && (!rafAdiGecerli(ad) || GS1.rafEtiketiMi(ad))) return uyariYaz('Geçerli bir raf adı veya etiket kodu girin.');
       bekliyor = gonder.disabled = true;
+      if (etiket) etiket.disabled = true;
       uyariYaz('');
       try {
+        if (etiketId) {
+          const kayit = await rafEtiketiGetir(etiketId);
+          if (!canli()) return;
+          ad = girdi.value = kayit.ad;
+        }
+        const rafBul = (liste) => (etiketId && liste.find((r) => r.durum !== 'iptal' && r.raf_etiketi_id === etiketId)) ||
+          liste.find((r) => r.durum !== 'iptal' && (!etiketId || !r.raf_etiketi_id) && rafAdiKarsilastir(r.ad) === rafAdiKarsilastir(ad));
         const taslaklarSon = await taslaklar();
         if (!canli()) return;
-        const mevcut = menuRaflari(taslaklarSon, sunucuRaflari, { sayim, bolumler }).find((r) => r.sayim_id === sayim.id && ayniAd(r));
-        const sunucuRaf = bolumler.find(ayniAd);
+        const mevcut = rafBul(menuRaflari(taslaklarSon, sunucuRaflari, { sayim, bolumler }).filter((r) => r.sayim_id === sayim.id));
+        const sunucuRaf = rafBul(bolumler);
         const cihaz = cihazKimligi();
         const baskaCalisan = sunucuRaf && ((sunucuRaf.cihaz_id && sunucuRaf.cihaz_id !== cihaz)
           || (sunucuRaf.kullanici_id != null && sunucuRaf.kullanici_id !== oturum.kullanici?.id)
@@ -654,6 +667,12 @@ window.EczamRafSayim = (M) => {
             : 'Bu raf başka bir telefonda açık veya o telefona atanmış.');
         }
         if (mevcut?.taslak) {
+          if (etiketId && rafDevamEdebilir(mevcut)) {
+            mevcut.taslak.bolum.raf_etiketi_id = etiketId;
+            mevcut.taslak.bolum.ad = ad;
+            await taslagiYaz(mevcut.taslak);
+            if (!canli()) return;
+          }
           location.hash = rafDevamEdebilir(mevcut) ? taslakYolu(mevcut.taslak) : kmYol('ozet', rafKimligi(mevcut));
           return;
         }
@@ -662,7 +681,8 @@ window.EczamRafSayim = (M) => {
           else uyariYaz('Bu raf sayımda zaten var.');
           return;
         }
-        const t = C.yeniTaslak({ sahip: sahip(), sayimId: sayim.id, bolumAdi: sunucuRaf?.ad || ad, kimlik: sunucuRaf?.istemci_id });
+        const t = C.yeniTaslak({ sahip: sahip(), sayimId: sayim.id, bolumAdi: etiketId ? ad : (sunucuRaf?.ad || ad), kimlik: sunucuRaf?.istemci_id });
+        if (etiketId) t.bolum.raf_etiketi_id = etiketId;
         t.bolum.cihaz_id = cihaz;
         t.bolum.cihaz_adi = cihazAdi();
         t.bolum.raf_ac = true;
@@ -677,8 +697,16 @@ window.EczamRafSayim = (M) => {
         if (canli()) uyariYaz(err.message);
       } finally {
         bekliyor = gonder.disabled = false;
+        if (etiket && !durdur) etiket.disabled = false;
       }
+    }
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const ad = girdi.value.trim();
+      return rafAc(ad, etiketAcik ? GS1.rafEtiketiCoz(ad) : null);
     };
+    const okutulan = params.get('etiket');
+    if (etiketAcik && GS1.rafEtiketiKimligiGecerli(okutulan)) rafAc('', okutulan);
   }
 
   function rafAdiGecerli(ad) {
@@ -1136,6 +1164,9 @@ window.EczamRafSayim = (M) => {
     if (okuma.seri_yok) rozetler.push(`<span class="rozet">${kmMetin('Seri numarasız')}</span>`);
     const skt = SKT_ROZET[okuma.skt_durumu];
     if (skt) rozetler.push(`<span class="rozet ${skt[0]}">${cevir(skt[1])}</span>`);
+    const rafUyarisi = okuma.sonuc?.raf_uyarisi;
+    if (rafUyarisi) rozetler.push(`<span class="rozet sari"><span aria-hidden="true">!</span>
+      ${kmMetin('Yanlış raftaki ürün')} · ${kmMetin('Beklenen raf')} ${esc(rafUyarisi.beklenen_raf)}</span>`);
     const ekParcalar = [
       okuma.skt ? 'SKT ' + tarihKisa(okuma.skt) : null,
       okuma.parti_no ? 'Parti ' + esc(okuma.parti_no) : null,
@@ -1150,7 +1181,7 @@ window.EczamRafSayim = (M) => {
           <div class="rs-son-durum rs-durum-${durum}"><span aria-hidden="true">${simge}</span> ${cevir(durumAdi)} · ${cevir(metin)}</div>
           <div class="rs-son-ad">${esc(ad)}</div>
           <div class="rs-son-ek">${ek || '&nbsp;'}</div>
-          ${okuma.seri_yok || skt ? `<div class="rs-rozetler">${rozetler.slice(1).join('')}</div>` : ''}
+          ${rozetler.length > 1 ? `<div class="rs-rozetler">${rozetler.slice(1).join('')}</div>` : ''}
         </div><span class="rs-son-ok" aria-hidden="true">${kmIkon('ileri')}</span>`
       : `<div class="rs-son-ad">${esc(ad)}</div><div class="rs-son-ek">${ek || '&nbsp;'}</div><div class="rs-rozetler">${rozetler.join('')}</div>`;
     if (kutu.innerHTML !== icerik) kutu.innerHTML = icerik;
@@ -1245,7 +1276,7 @@ window.EczamRafSayim = (M) => {
             <a class="rs-yuvarlak" id="rs-geri-menu" href="${params.get('geri') === 'ozet' ? rafOzetYolu(taslak) : '#/tara'}"
               aria-label="${kmMetin(params.get('geri') === 'ozet' ? 'Raf özeti' : 'Karekod menüsü')}">${kmIkon('geri')}</a>
             <div class="rs-tam-baslik">
-              <b>${esc(taslak.bolum.ad)}</b>
+              <b id="rs-raf-adi">${esc(taslak.bolum.ad)}</b>
               <small><span id="rs-mod-etiket">${kmMetin(TARAMA_MODLARI[taramaModu])}</span> · <span class="rs-ag" id="rs-ag" role="status" aria-live="polite"></span></small>
             </div>
             <div class="rs-tam-sag">
@@ -1448,6 +1479,10 @@ window.EczamRafSayim = (M) => {
         ag.dataset.durum = 'tamam';
       }
       kayitHatasiGoster();
+      if (tamEkran) {
+        const rafBasligi = $('#rs-raf-adi');
+        if (rafBasligi && rafBasligi.textContent !== taslak.bolum.ad) rafBasligi.textContent = taslak.bolum.ad;
+      }
       const son = $('#rs-son');
       const sonOkuma = (son && son.dataset.okuma && taslak.okumalar.find((x) => x.id === son.dataset.okuma))
         || taslak.okumalar[taslak.okumalar.length - 1] || null;
@@ -1529,6 +1564,33 @@ window.EczamRafSayim = (M) => {
     let adetPerdesi;
     let sonSerisiz;
     const incelemeId = params.get('inceleme');
+    let rafEtiketiAraniyor = false;
+    let sonRafEtiketi = null;
+    let buRafEtiketi = taslak.bolum.raf_etiketi_id;
+    async function etiketleRafDegistir(id) {
+      rafEtiketiAraniyor = true;
+      const kapsam = sahip();
+      try {
+        const raf = await rafEtiketiGetir(id);
+        if (!canli() || sahip() !== kapsam || location.hash !== hedef || duraklatildi) return;
+        if (rafAdiKarsilastir(raf.ad) === rafAdiKarsilastir(taslak.bolum.ad)) {
+          buRafEtiketi = id;
+          return;
+        }
+        kamerayiKapat();
+        await kaydet();
+        if (!canli() || sahip() !== kapsam || location.hash !== hedef) return;
+        arkaPlaniBaslat(taslak);
+        location.hash = kmYol('yeni') + '&etiket=' + encodeURIComponent(id);
+      } catch (err) {
+        if (canli() && sahip() === kapsam && location.hash === hedef) {
+          if (err.kod === 'RAF_ETIKETI_KAPALI') rafEtiketleriAcik = false;
+          else toast(cevir(err.message));
+        }
+      } finally {
+        rafEtiketiAraniyor = false;
+      }
+    }
     function yeniOkumayiGoster(o) {
       sonKarti(o, false, { taslak, tamEkran });
       yereldeAdBul(o.gtin).then((ad) => {
@@ -1564,6 +1626,19 @@ window.EczamRafSayim = (M) => {
       const engelli = adetPerdesi?.isConnected;
       if (engelli && metinler.includes(sonSerisiz?.ham)) sonSerisiz.zaman = simdi;
       if (engelli || kayitDurduruldu || taslak.bolum.durum === 'bitti') return metinler.map(() => 'yoksay');
+      if (tamEkran && rafEtiketleriAcik) {
+        const etiketler = new Set(metinler.filter(GS1.rafEtiketiMi));
+        const diger = [...etiketler].find((kod) => !buRafEtiketi || GS1.rafEtiketiCoz(kod) !== buRafEtiketi);
+        if (diger && !rafEtiketiAraniyor && (elle || sonRafEtiketi?.kod !== diger || simdi - sonRafEtiketi.zaman >= 2500)) {
+          sonRafEtiketi = { kod: diger, zaman: simdi };
+          const id = GS1.rafEtiketiCoz(diger);
+          if (etiketler.size > 1) toast(cevir('Bir seferde yalnız bir raf etiketi okutun.'));
+          else if (id) etiketleRafDegistir(id);
+          else if (elle) toast(cevir('Raf etiketi okunamadı. Raf adını elle girebilirsiniz.'));
+        }
+        // Başka raf etiketiyle aynı karedeki kutuları önceki rafa yazma.
+        if (diger || rafEtiketiAraniyor) return metinler.map(() => 'yoksay');
+      }
       let adetIstegi;
       const durumlar = metinler.map((metin) => {
         const r = C.okumaEkle(taslak, metin, { elle, simdi, adetDogrula: tamEkran,
@@ -1598,6 +1673,7 @@ window.EczamRafSayim = (M) => {
           return kameraDurumu(r.okuma);
         }
         if (r.durum === 'bekle') return 'yoksay';
+        if (r.durum === 'raf_etiketi') return 'yoksay';
         if (r.durum === 'bozuk') {
           if (elle) toast('Karekod okunamadı; kodu kontrol edin');
           return 'kontrol';

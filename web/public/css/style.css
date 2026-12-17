@@ -500,6 +500,22 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .etiket-duzen { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 16px; align-items: start; }
 @media (max-width: 900px) { .etiket-duzen { grid-template-columns: 1fr; } }
 .etiket-sayfa { display: grid; grid-template-columns: repeat(var(--etiket-sutun, 4), 1fr); gap: 4px; background: #fff; padding: 6px; border-radius: var(--radius-sm); }
+.etiket-sayfa .akilli-raf-etiketi {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+  padding: 6px;
+  border: 1px dashed #666;
+  background: #fff;
+  color: #111;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.akilli-raf-etiketi img { max-width: 100%; height: auto; aspect-ratio: 1; }
+.akilli-raf-etiketi .raf-ad { max-height: none; }
 .raf-etiket { border: 1px dashed #bbb; padding: 6px 7px; color: #111; background: #fff; display: flex; flex-direction: column; gap: 2px; min-height: 92px; }
 .raf-ad { font-size: 11px; font-weight: 600; line-height: 1.2; max-height: 2.4em; overflow: hidden; }
 .raf-fiyat { color: #000; line-height: 1; }
