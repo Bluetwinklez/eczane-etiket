@@ -106,6 +106,22 @@ function tamamlamaEngelleri(sayimId) {
     });
   }
 
+  const acikIkinciSayimlar = db.prepare(`
+    SELECT s2.ilac_id, i.ad, s2.durum
+    FROM sayim_ikinci_sayimlar s2
+    JOIN ilaclar i ON i.id = s2.ilac_id
+    WHERE s2.sayim_id = ? AND s2.durum IN ('acik', 'tamamlandi')
+    ORDER BY s2.id
+  `).all(sayimId);
+  if (acikIkinciSayimlar.length) {
+    engeller.push({
+      kod: 'IKINCI_SAYIM_ACIK',
+      adet: acikIkinciSayimlar.length,
+      urunler: acikIkinciSayimlar.map((u) => ({ ilac_id: u.ilac_id, ad: u.ad, durum: u.durum })),
+      mesaj: `Karara bağlanmamış ${acikIkinciSayimlar.length} adet ikinci sayım kaydı var. Stok onayından önce inceleyin.`
+    });
+  }
+
   return engeller;
 }
 
@@ -176,7 +192,11 @@ router.get('/', (req, res) => {
   sql += ' AND s.sube_id = ?';
   const params = [sube];
   sql += ' ORDER BY s.id DESC LIMIT 100';
-  res.json(db.prepare(sql).all(...params));
+  const kor = !yoneticiRolMu(req);
+  const liste = db.prepare(sql).all(...params).map((s) => (
+    kor ? { ...s, farkli_urun: null, fark_degeri: null } : s
+  ));
+  res.json(liste);
 });
 
 router.post('/', (req, res) => {
@@ -300,23 +320,28 @@ router.get('/:id', (req, res) => {
   const gorunenParametreler = [...temel.params, ...filtreParametreleri];
   const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
   const offset = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
+  const kor = !yoneticiRolMu(req);
   const urunler = db.prepare(gorunenSql + ' ORDER BY i.ad COLLATE NOCASE, i.id' + (sayfali ? ' LIMIT ? OFFSET ?' : ''))
     .all(...gorunenParametreler, ...(sayfali ? [limit, offset] : [])).map((u) => {
+    if (kor) {
+      return { id: u.id, ad: u.ad, barkod: u.barkod, kategori: u.kategori, urun_tipi: u.urun_tipi, sayilan: u.sayilan };
+    }
     // Acik sayimda fark guncel stoga gore; tamamlanmista kapanistaki kayda gore
     // Sayildiktan sonraki satis/giris hesaba katilir: fark = (sayilan + sonraki hareket) - sistem
     const fark = sayim.durum === 'tamamlandi' ? u.kayitli_fark : u.sayilan == null ? null : Math.max(0, u.sayilan + u.sonraki) - u.sistem_stok;
     return { ...u, sonraki: kapali ? u.kapanis_sonraki ?? 0 : u.sonraki, kapanis_sonraki: undefined, fark, fark_degeri: fark == null ? null : Math.round(fark * u.alis_fiyati * 100) / 100 };
   });
   const fark = kapali ? 'kayitli_fark' : '(MAX(0, sayilan + sonraki) - sistem_stok)';
-  const ozet = db.prepare(`
+  const hamOzet = db.prepare(`
     SELECT COUNT(*) AS toplam_urun, COUNT(sayilan) AS sayilan_urun,
            COALESCE(SUM(${fark}>0),0) AS fazla, COALESCE(SUM(${fark}<0),0) AS eksik,
            ROUND(COALESCE(SUM(ROUND(${fark}*alis_fiyati,2)),0),2) AS fark_degeri
     FROM (${temel.sql})`
   ).get(...temel.params);
+  const ozet = kor ? { toplam_urun: hamOzet.toplam_urun, sayilan_urun: hamOzet.sayilan_urun } : hamOzet;
   const toplam = sayfali ? db.prepare(`SELECT COUNT(*) AS n FROM (${gorunenSql})`).get(...gorunenParametreler).n : urunler.length;
-  const sktInceleme = sayim.durum === 'acik' && sktIncelemesiGerekli(sayim.id);
-  res.json({ ...sayim, its_stok_listesi: undefined, its_listesi_var: Boolean(sayim.its_stok_listesi), kapsam: sayim.kapsam ? JSON.parse(sayim.kapsam) : null, urunler, ozet, toplam, skt_inceleme: sktInceleme });
+  const sktInceleme = !kor && sayim.durum === 'acik' && sktIncelemesiGerekli(sayim.id);
+  res.json({ ...sayim, kor, its_stok_listesi: undefined, its_listesi_var: Boolean(sayim.its_stok_listesi), kapsam: sayim.kapsam ? JSON.parse(sayim.kapsam) : null, urunler, ozet, toplam, skt_inceleme: sktInceleme });
 });
 
 router.put('/:id/karekod', (req, res) => {

@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { farkHesapla, siniflandir, ozetle, sktDurumu } = require('../server/sayimKarsilastir');
+const {
+  farkHesapla, siniflandir, ozetle, sktDurumu,
+  sktEsikleriCoz, sktGrubu, sktGrupla, ikinciSayimKarsilastir
+} = require('../server/sayimKarsilastir');
 
 test('fark: sayılan + sayımdan sonraki net hareket - sistem stoğu', () => {
   assert.equal(farkHesapla({ sayilan: 5, sistem_stok: 8 }), -3);
@@ -35,4 +38,67 @@ test('SKT uyarısı: geçmiş, 6 ay içinde yakın, iyi; ay sonu taşması', () 
   assert.equal(sktDurumu('2027-02-28', '2026-08-31'), 'yakin');
   assert.equal(sktDurumu(null, '2026-12-17'), null);
   assert.equal(sktDurumu('31.12.2027', '2026-12-17'), null);
+});
+
+test('SKT eşikleri ayrıştırma ve aralık sınıflandırması (geçmiş, 30/60/90/180, üstü, belirlenemeyen)', () => {
+  assert.deepEqual(sktEsikleriCoz(), [30, 60, 90, 180]);
+  assert.deepEqual(sktEsikleriCoz('90, 15, 45, 15'), [15, 45, 90]);
+  assert.equal(sktEsikleriCoz('0,30'), null);
+  assert.equal(sktEsikleriCoz('abc'), null);
+
+  const bugun = '2026-12-17';
+  assert.equal(sktGrubu('2026-12-16', bugun).kod, 'gecmis');
+  assert.equal(sktGrubu('2027-01-16', bugun).kod, '30');
+  assert.equal(sktGrubu('2027-02-10', bugun).kod, '60');
+  assert.equal(sktGrubu('2027-03-10', bugun).kod, '90');
+  assert.equal(sktGrubu('2027-06-01', bugun).kod, '180');
+  assert.equal(sktGrubu('2027-07-01', bugun).kod, '180_ustu');
+  assert.equal(sktGrubu(null, bugun).kod, 'belirsiz');
+  assert.equal(sktGrubu('2027-02-31', bugun).kod, 'belirsiz');
+
+  // Özel ayarlanabilir eşikler
+  assert.equal(sktGrubu('2027-01-01', bugun, [15, 45]).kod, '15');
+  assert.equal(sktGrubu('2027-02-10', bugun, [15, 45]).kod, '45_ustu');
+});
+
+test('SKT gruplama: ürün/raf/parti/şube/SKT/adet gruplar ve aynı kutuyu iki kez saymaz', () => {
+  const bugun = '2026-12-17';
+  const kutular = [
+    { ilac_id: 1, urun_adi: 'Deneme Urun 1', gtin: '8699504010012', seri_no: 'S1', parti_no: 'P1', skt: '2026-12-10', raf: 'Raf A', sube_adi: 'Merkez' },
+    // Aynı kutu (GTIN + seri_no) tekrar gelirse ikinci kez sayılmamalı
+    { ilac_id: 1, urun_adi: 'Deneme Urun 1', gtin: '08699504010012', seri_no: 'S1', parti_no: 'P1', skt: '2026-12-10', raf: 'Raf A', sube_adi: 'Merkez' },
+    { ilac_id: 1, urun_adi: 'Deneme Urun 1', gtin: '8699504010012', seri_no: 'S2', parti_no: 'P1', skt: '2026-12-10', raf: 'Raf A', sube_adi: 'Merkez' },
+    { ilac_id: 1, urun_adi: 'Deneme Urun 1', gtin: '8699504010012', seri_no: 'S3', parti_no: 'P2', skt: '2027-01-10', raf: 'Raf B', sube_adi: 'Merkez' },
+    { ilac_id: 2, urun_adi: 'Deneme Urun 2', barkod: '8699504010029', seri_no: null, okuma_id: 'okuma-tek-1', parti_no: null, skt: null, raf: 'Raf A', sube_adi: 'Merkez' },
+    // Aynı serisiz okuma_id tekrar gelirse iki kez sayılmaz
+    { ilac_id: 2, urun_adi: 'Deneme Urun 2', barkod: '8699504010029', seri_no: null, okuma_id: 'okuma-tek-1', parti_no: null, skt: null, raf: 'Raf A', sube_adi: 'Merkez' }
+  ];
+  const rapor = sktGrupla(kutular, { bugun });
+  assert.equal(rapor.ozet.toplam_kutu, 4);
+  assert.equal(rapor.ozet.gecmis, 2);
+  assert.equal(rapor.ozet['30'], 1);
+  assert.equal(rapor.ozet.belirsiz, 1);
+  assert.equal(rapor.satirlar.length, 3);
+  assert.equal(rapor.satirlar[0].adet, 2);
+  assert.equal(rapor.satirlar[0].raf, 'Raf A');
+  assert.equal(rapor.satirlar[0].parti, 'P1');
+  assert.equal(rapor.satirlar[0].sube, 'Merkez');
+});
+
+test('ikinci sayım karşılaştırması: birinci ve ikinci sayımı yan yana değerlendirir', () => {
+  const k1 = ikinciSayimKarsilastir({
+    birinci_sayilan: 4, ikinci_sayilan: 7, sistem_stok: 7, alis_fiyati: 10, durum: 'tamamlandi'
+  });
+  assert.equal(k1.birinci_fark, -3);
+  assert.equal(k1.ikinci_fark, 0);
+  assert.equal(k1.tur_farki, 3);
+  assert.equal(k1.birinci_maliyet_farki, -30);
+  assert.equal(k1.ikinci_maliyet_farki, 0);
+  assert.equal(k1.uyum, 'sistemle_esit');
+
+  const k2 = ikinciSayimKarsilastir({
+    birinci_sayilan: 4, ikinci_sayilan: 4, sistem_stok: 7, alis_fiyati: 10, durum: 'tamamlandi'
+  });
+  assert.equal(k2.tur_farki, 0);
+  assert.equal(k2.uyum, 'birinci_ile_esit');
 });

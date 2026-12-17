@@ -24,7 +24,44 @@
 
   // Telefonla karekod raf sayımı: bölümler canlı izlenir, sonuç sistem stoğuyla karşılaştırılır,
   // satıra tıklanınca okunan seri/SKT/parti görünür ve adet gerekçeyle düzeltilir.
-  const RAF_SEKMELERI = [['tumu', 'Sayılan'], ['eksik', 'Eksik'], ['fazla', 'Fazla'], ['esit', 'Eşit'], ['sistemde_yok', 'Sistemde yok'], ['sayilmayan', 'Sayılmayan']];
+  const RAF_SEKMELERI = [
+    ['tumu', 'Sayılan'],
+    ['esit', 'Eşit'],
+    ['eksik', 'Eksik'],
+    ['fazla', 'Fazla'],
+    ['sistemde_yok', 'Sistemde yok'],
+    ['sayilmayan', 'Hiç sayılmayan'],
+    ['yeniden_sayim', 'Yeniden sayım']
+  ];
+  const KONTROL_DURUMU_ROZETI = {
+    normal: '<span class="badge ok">✓ Normal</span>',
+    yeniden_sayim: '<span class="badge warn">↻ Yeniden sayım</span>',
+    kontrol_bekliyor: '<span class="badge danger">! Kontrol bekliyor</span>',
+    ikinci_sayim_acik: '<span class="badge warn">◷ 2. sayım açık</span>',
+    ikinci_sayim_tamam: '<span class="badge warn">⇄ 2. sayım incele</span>',
+    ikinci_sayim_onayli: '<span class="badge ok">✓ 2. sayım onaylı</span>',
+    sayilmadi: '<span class="badge muted">○ Sayılmadı</span>'
+  };
+  const IKINCI_UYUM_ROZETI = {
+    bekliyor: '<span class="badge muted">◷ Bekliyor</span>',
+    ikisi_de_esit: '<span class="badge ok">✓ 1. ve 2. eşit (sistemle uyumlu)</span>',
+    sistemle_esit: '<span class="badge ok">✓ 2. sayım sistemle eşit</span>',
+    birinci_ile_esit: '<span class="badge warn">═ 1. sayımla eşit (fark doğrulandı)</span>',
+    farkli: '<span class="badge danger">! 1. ve 2. sayım farklı</span>'
+  };
+  const SKT_FARK_ANAHTAR = 'eczam:sayim-skt-fark-analiz';
+  function sktFarkAcikMi() {
+    try { return localStorage.getItem(SKT_FARK_ANAHTAR) !== '0'; } catch { return true; }
+  }
+  function sktFarkAyarla(acik) {
+    try { localStorage.setItem(SKT_FARK_ANAHTAR, acik ? '1' : '0'); } catch { /* Depolama kapalı olabilir. */ }
+  }
+  function sktSinifRozeti(sinif, etiket) {
+    if (sinif === 'gecmis') return `<span class="badge danger">✕ ${UI.esc(etiket || 'Geçmiş')}</span>`;
+    if (sinif === 'belirsiz') return `<span class="badge danger">? ${UI.esc(etiket || 'Belirlenemeyen')}</span>`;
+    if (String(sinif).endsWith('_ustu')) return `<span class="badge ok">✓ ${UI.esc(etiket)}</span>`;
+    return `<span class="badge warn">◷ ${UI.esc(etiket)}</span>`;
+  }
   const BOLUM_DURUMU = {
     atanmis: '<span class="badge warn">Atandı</span>',
     acik: '<span class="badge warn">Okunuyor</span>',
@@ -73,6 +110,12 @@
     let canliVeri = null;
     let canliMod = 'yoklama'; // 'sse' | 'yoklama' | 'kapali'
     let canliAcik = canliTakipAcikMi();
+    let gelismisAnalizAcik = sktFarkAcikMi();
+    let ikinciVeri = null;
+    let sktVeri = null;
+    let sktEsiklerMetin = '30, 60, 90, 180';
+    let sktSinifFiltre = 'tumu';
+    let sktArama = '';
     let kaynak = null;
     let sseYenidenTimer = null;
     let sureTimer = null;
@@ -150,6 +193,22 @@
         canliMod = 'yoklama';
       }
     }
+    async function yukleSktVeIkinci() {
+      if (!gelismisAnalizAcik || veri?.skt_fark_analizi_acik === false) {
+        sktVeri = null;
+        ikinciVeri = null;
+        return;
+      }
+      const qs = new URLSearchParams({ esikler: sktEsiklerMetin.replace(/\s+/g, '') });
+      if (sktSinifFiltre && sktSinifFiltre !== 'tumu') qs.set('sinif', sktSinifFiltre);
+      if (sktArama.trim()) qs.set('q', sktArama.trim());
+      const [skt, ikinci] = await Promise.all([
+        Api.get(`/api/raf-sayim/${sayim.id}/skt-raporu?${qs}`).catch(() => null),
+        Api.get(`/api/raf-sayim/${sayim.id}/ikinci-sayim`).catch(() => null)
+      ]);
+      sktVeri = skt;
+      ikinciVeri = ikinci;
+    }
     async function yukleSonuc() {
       const [sonuc] = await Promise.all([
         SayfaIsleri.istek(container, () => Api.get(`/api/raf-sayim/${sayim.id}/sonuc?durum=${sekme}&limit=200`)),
@@ -157,6 +216,7 @@
       ]);
       veri = sonuc;
       cekirdekRef = globalThis.EczamRafSayimCekirdek;
+      await yukleSktVeIkinci();
       if (kutu.isConnected) ciz(cekirdekRef);
     }
     async function yukle() {
@@ -176,6 +236,7 @@
         sonSureAlimMs = Date.now();
         sonSurum = canli.sayim?.surum ?? sonSurum;
       }
+      await yukleSktVeIkinci();
       if (kutu.isConnected) ciz(cekirdekRef);
     }
     function canliPanelHtml() {
@@ -211,37 +272,216 @@
             </table></div>` : ''}
         </div>`;
     }
+    function ikinciSayimHtml() {
+      if (!gelismisAnalizAcik || veri?.skt_fark_analizi_acik === false) return '';
+      const kor = Boolean(veri?.kor);
+      const liste = ikinciVeri?.satirlar || [];
+      const farkliVar = !kor && sayim.durum === 'acik' && ((veri?.ozet?.eksik || 0) + (veri?.ozet?.fazla || 0) > 0);
+      if (!liste.length && !farkliVar) return '';
+      return `
+        <div id="sayim-ikinci-panel" style="margin:14px 0;padding-top:10px;border-top:1px solid var(--border, #ddd)">
+          <div class="toolbar">
+            <h4 style="margin:0">İkinci Sayım (Yalnız Fark Çıkan Ürünler)</h4>
+            <div class="spacer"></div>
+            ${farkliVar ? '<button type="button" id="raf-ikinci-baslat">Farklı Ürünlere 2. Sayım Başlat</button>' : ''}
+          </div>
+          ${liste.length ? `
+            <p class="form-ipucu" style="margin:4px 0 8px">İkinci sayım birinci sayıma eklenmez; iki sonuç yan yana karşılaştırılır.</p>
+            <div class="tablo-kaydir"><table>
+              <thead><tr>
+                <th>Ürün</th><th>Raf</th>
+                ${kor ? '<th class="num">2. Sayım</th><th>Durum</th><th>İşlem</th>'
+                  : '<th class="num">Sistem</th><th class="num">1. Sayım</th><th class="num">2. Sayım</th><th class="num">2. − 1.</th><th class="num">2. Fark</th><th class="num">Maliyet Farkı</th><th>Uyum</th><th>İşlem</th>'}
+              </tr></thead>
+              <tbody>${liste.map((r) => `<tr>
+                <td>${UI.esc(r.ad)}</td>
+                <td>${UI.esc((r.raflar || []).join(', ') || '-')}</td>
+                ${kor ? `<td class="num">${r.ikinci_sayilan ?? 0}</td><td>${UI.esc(r.durum)}</td>
+                  <td class="actions-col">${sayim.durum === 'acik' && r.durum === 'acik'
+                    ? `<button type="button" class="secondary" data-ikinci-gir="${r.ilac_id}">Adet gir</button>` : '-'}</td>`
+                  : `<td class="num">${r.sistem_stok}</td>
+                    <td class="num">${r.birinci_sayim}</td>
+                    <td class="num"><strong>${r.ikinci_sayim}</strong></td>
+                    <td class="num">${r.tur_farki > 0 ? `+${r.tur_farki}` : r.tur_farki}</td>
+                    <td class="num">${r.ikinci_fark > 0 ? `+${r.ikinci_fark}` : r.ikinci_fark}</td>
+                    <td class="num">${UI.tl(r.ikinci_maliyet_farki)}</td>
+                    <td>${IKINCI_UYUM_ROZETI[r.uyum] || UI.esc(r.uyum)}</td>
+                    <td class="actions-col">
+                      ${sayim.durum === 'acik' && r.durum === 'acik'
+                        ? `<button type="button" class="secondary" data-ikinci-gir="${r.ilac_id}">2. Sayım Gir</button>` : ''}
+                      ${sayim.durum === 'acik' && (r.durum === 'acik' || r.durum === 'tamamlandi')
+                        ? ` <button type="button" data-ikinci-karar="ikinci" data-ikinci-ilac="${r.ilac_id}">2. Sayımı Esas Al</button>
+                            <button type="button" class="secondary" data-ikinci-karar="birinci" data-ikinci-ilac="${r.ilac_id}">1. Sayımı Koru</button>`
+                        : `<span class="badge muted">${r.karar === 'ikinci' ? '2. sayım esas alındı' : r.karar === 'birinci' ? '1. sayım korundu' : UI.esc(r.durum)}</span>`}
+                    </td>`}
+              </tr>`).join('')}</tbody>
+            </table></div>` : '<p class="form-ipucu">Henüz ikinci sayım başlatılmadı.</p>'}
+        </div>`;
+    }
+    function sktRaporuHtml() {
+      if (!gelismisAnalizAcik || veri?.skt_fark_analizi_acik === false || !sktVeri) return '';
+      const { ozet: so, satirlar: sktSatirlar = [], disa_aktarabilir: disaAktar } = sktVeri;
+      const qs = new URLSearchParams({ esikler: sktEsiklerMetin.replace(/\s+/g, '') });
+      if (sktSinifFiltre && sktSinifFiltre !== 'tumu') qs.set('sinif', sktSinifFiltre);
+      if (sktArama.trim()) qs.set('q', sktArama.trim());
+      const pdfUrl = `/api/raf-sayim/${sayim.id}/skt-raporu?format=pdf&${qs}`;
+      const xlsxUrl = `/api/raf-sayim/${sayim.id}/skt-raporu?format=xlsx&${qs}`;
+      return `
+        <div id="sayim-skt-rapor" style="margin:14px 0;padding-top:10px;border-top:1px solid var(--border, #ddd)">
+          <div class="toolbar">
+            <h4 style="margin:0">SKT Raporu (${so.toplam_kutu} tekil kutu · ${so.toplam_grup} grup)</h4>
+            <div class="spacer"></div>
+            <label for="skt-esikler-girdi" class="form-ipucu" style="margin:0">Gün eşikleri:</label>
+            <input id="skt-esikler-girdi" type="text" value="${UI.esc(sktEsiklerMetin)}" style="width:140px" aria-label="SKT gün eşikleri">
+            <button type="button" class="secondary" id="skt-esik-uygula">Uygula</button>
+            ${disaAktar ? `<a class="hap-link" href="${pdfUrl}" id="skt-pdf-indir">PDF İndir</a>
+              <a class="hap-link" href="${xlsxUrl}" id="skt-excel-indir">Excel İndir</a>` : ''}
+          </div>
+          <div class="toolbar" role="tablist" aria-label="SKT aralıkları" style="margin:6px 0">
+            <button type="button" role="tab" aria-selected="${sktSinifFiltre === 'tumu'}" class="${sktSinifFiltre === 'tumu' ? '' : 'secondary'}" data-skt-sinif="tumu">Tümü (${so.toplam_kutu})</button>
+            ${(so.araliklar || []).map((a) => `<button type="button" role="tab" aria-selected="${sktSinifFiltre === a.kod}" class="${sktSinifFiltre === a.kod ? '' : 'secondary'}" data-skt-sinif="${UI.esc(a.kod)}">${UI.esc(a.etiket)} (${a.kutu})</button>`).join('')}
+            <div class="spacer"></div>
+            <input id="skt-rapor-ara" type="search" value="${UI.esc(sktArama)}" placeholder="Ürün, raf, parti ara..." style="width:190px">
+          </div>
+          <div class="tablo-kaydir"><table>
+            <thead><tr><th>Ürün</th><th>Raf</th><th>Parti</th><th>Şube</th><th>SKT</th><th class="num">Kalan Gün</th><th>Durum</th><th class="num">Adet</th></tr></thead>
+            <tbody>${sktSatirlar.length ? sktSatirlar.map((s) => `<tr>
+              <td>${UI.esc(s.urun_adi)}</td>
+              <td>${UI.esc(s.raf || '-')}</td>
+              <td>${UI.esc(s.parti || '-')}</td>
+              <td>${UI.esc(s.sube || '-')}</td>
+              <td>${UI.esc(s.skt || (s.ham_skt ? `${s.ham_skt} (geçersiz)` : 'Belirlenemeyen'))}</td>
+              <td class="num">${s.kalan_gun == null ? '-' : s.kalan_gun}</td>
+              <td>${sktSinifRozeti(s.sinif, s.sinif_etiket)}</td>
+              <td class="num"><strong>${s.adet}</strong></td>
+            </tr>`).join('') : '<tr><td colspan="8" class="empty-state">Bu aralıkta kutu bulunamadı</td></tr>'}</tbody>
+          </table></div>
+        </div>`;
+    }
     function ciz(cekirdek) {
-      const { ozet, bolumler, satirlar, toplam, engeller = [], kontroller = [] } = veri;
+      const { ozet, bolumler, satirlar, toplam, engeller = [], kontroller = [], kor = false } = veri;
       const sayaclar = cekirdek.sunucuSayaclari(veri);
       const sayacMetni = Object.entries(cekirdek.SAYAC_DURUMLARI)
         .map(([durum, { ad }]) => `${ad} ${sayaclar[durum] ?? '—'}`).join(' · ');
       const okumaVar = bolumler.length || ozet.sayilan_kutu || ozet.sistemde_yok || kontroller.length || (canliVeri?.cihazlar?.length > 0);
       kutu.hidden = !okumaVar;
       if (!okumaVar) return;
-      const sayilar = { tumu: ozet.sayilan_urun, eksik: ozet.eksik, fazla: ozet.fazla, esit: ozet.esit, sistemde_yok: ozet.sistemde_yok, sayilmayan: ozet.sayilmayan };
+      const sayilar = {
+        tumu: ozet.sayilan_urun,
+        esit: ozet.esit,
+        eksik: ozet.eksik,
+        fazla: ozet.fazla,
+        sistemde_yok: ozet.sistemde_yok,
+        sayilmayan: ozet.sayilmayan,
+        yeniden_sayim: ozet.yeniden_sayim ?? 0
+      };
+      const gorunenSekmeler = RAF_SEKMELERI.filter(([k]) => {
+        if (kor && !['tumu', 'sistemde_yok'].includes(k)) return false;
+        if (k === 'sayilmayan' && sayim.durum !== 'acik') return false;
+        if (k === 'yeniden_sayim' && (!gelismisAnalizAcik || veri.skt_fark_analizi_acik === false)) return false;
+        return true;
+      });
       const modMetni = !canliAcik ? 'Klasik görünüm' : canliMod === 'sse' ? '● Canlı akış (SSE)' : '◐ Kontrollü sorgulama';
+      const detayliTablo = gelismisAnalizAcik && veri.skt_fark_analizi_acik !== false;
       kutu.innerHTML = `
         <div class="toolbar"><h3 style="margin:0">Raf sayımı (telefon)</h3><span class="form-ipucu" style="margin:0">${sayacMetni}</span>
           <div class="spacer"></div>
+          ${veri.skt_fark_analizi_acik !== false ? `<button type="button" class="secondary" id="raf-analiz-anahtar" aria-pressed="${gelismisAnalizAcik}">${gelismisAnalizAcik ? 'SKT & Fark Analizi: Açık' : 'SKT & Fark Analizi: Kapalı'}</button>` : ''}
           <button type="button" class="secondary" id="raf-canli-anahtar" aria-pressed="${canliAcik}">${canliAcik ? 'Canlı takip: Açık' : 'Canlı takip: Kapalı'}</button>
-          <button type="button" class="secondary" id="raf-gecmis">İşlem geçmişi</button>
+          ${!kor ? '<button type="button" class="secondary" id="raf-gecmis">İşlem geçmişi</button>' : ''}
           ${sayim.durum === 'acik' ? `<span class="form-ipucu" id="sayim-canli-mod" style="margin:0" role="status">${modMetni}</span>` : ''}</div>
         ${canliPanelHtml()}
         ${engeller.length ? `<div class="badge warn" style="display:block;margin-bottom:8px;white-space:normal">${engeller.map((e) => UI.esc(e.mesaj)).join(' · ')}</div>` : ''}
         ${veri.skt_inceleme ? `<p class="badge warn">${WebDil.t('Stok onayından önce SKT uyarılarını inceleyin.')}</p>` : ''}
         ${bolumler.length ? `<h4 style="margin:8px 0 4px">Raflar (${bolumler.length})</h4><div class="tablo-kaydir"><table><thead><tr><th>Raf / bölüm</th><th>Sayan</th><th>Cihaz</th><th class="num">Onaylı</th><th class="num">Bekleyen</th><th class="num">Kontrol</th><th>Durum</th><th>Son senkron</th><th></th></tr></thead><tbody>${bolumler.map((b) => `<tr>
           <td>${UI.esc(b.ad)}</td><td>${UI.esc(b.kullanici_adi || b.atanan_adi || '-')}</td><td>${UI.esc(b.cihaz_adi || b.cihaz_id || '-')}</td><td class="num">${b.onayli ?? b.okunan}</td><td class="num">${b.bekleyen_sayisi ?? 0}</td><td class="num">${b.kontrol_sayisi ?? 0}</td><td>${BOLUM_DURUMU[b.durum] || UI.esc(b.durum)}</td><td>${b.son_senkron_zamani ? UI.tarih(b.son_senkron_zamani) : (b.son_okuma ? UI.tarih(b.son_okuma) : '-')}</td>
-          <td class="actions-col">${sayim.durum === 'acik' && b.durum === 'cevrimdisi_bekleyen' ? `<button type="button" class="secondary" data-raf-esle="${b.id}">Eşleştir</button>` : ''}${sayim.durum === 'acik' && b.durum !== 'iptal' && b.durum !== 'bitti' ? ` <button type="button" class="danger secondary" data-raf-iptal="${b.id}">İptal / Yeniden ata</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
+          <td class="actions-col">${!kor && sayim.durum === 'acik' && b.durum === 'cevrimdisi_bekleyen' ? `<button type="button" class="secondary" data-raf-esle="${b.id}">Eşleştir</button>` : ''}${!kor && sayim.durum === 'acik' && b.durum !== 'iptal' && b.durum !== 'bitti' ? ` <button type="button" class="danger secondary" data-raf-iptal="${b.id}">İptal / Yeniden ata</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
         ${kontroller.length && sayim.durum === 'acik' ? `<div style="margin:8px 0"><strong>Açık kontrol kayıtları (${kontroller.length})</strong><ul>${kontroller.map((k) => `<li>${UI.esc(k.aciklama || k.tur)}${k.ilac_adi ? ` (${UI.esc(k.ilac_adi)})` : ''} <button type="button" class="secondary" data-kontrol-coz="${k.id}">Gerekçeyle çöz</button></li>`).join('')}</ul></div>` : ''}
-        <div class="toolbar" role="tablist" aria-label="Karşılaştırma">${RAF_SEKMELERI.filter(([k]) => k !== 'sayilmayan' || sayim.durum === 'acik').map(([k, ad]) => `<button type="button" role="tab" aria-selected="${k === sekme}" class="${k === sekme ? '' : 'secondary'}" data-raf-sekme="${k}">${ad} (${sayilar[k]})</button>`).join('')}</div>
-        <table><thead><tr>${sekme === 'sistemde_yok' ? '<th>Kod</th><th>Katalogdaki ad</th><th>Neden</th><th class="num">Kutu</th><th>En yakın SKT</th>' : '<th>Ürün</th><th class="num">Sistem</th><th class="num">Sayılan</th><th>Fark</th><th>Okuma</th><th>SKT</th>'}</tr></thead>
+        <div class="toolbar" role="tablist" aria-label="Karşılaştırma">${gorunenSekmeler.map(([k, ad]) => `<button type="button" role="tab" aria-selected="${k === sekme}" class="${k === sekme ? '' : 'secondary'}" data-raf-sekme="${k}">${ad} (${sayilar[k] ?? 0})</button>`).join('')}</div>
+        <div class="tablo-kaydir"><table><thead><tr>${sekme === 'sistemde_yok'
+          ? '<th>Kod</th><th>Katalogdaki ad</th><th>Neden</th><th class="num">Kutu</th><th>En yakın SKT</th>'
+          : kor
+            ? '<th>Ürün</th><th class="num">Fiziksel Sayım</th><th>Raf</th><th>Parti</th><th>Okuma</th><th>SKT</th>'
+            : detayliTablo
+              ? '<th>Ürün</th><th class="num">Sistem</th><th class="num">Fiziksel Sayım</th><th class="num">Net Hareket</th><th>Fark</th><th class="num">Eksik</th><th class="num">Fazla</th><th>Raf</th><th>Parti</th><th>SKT</th><th class="num">Maliyet Farkı</th><th>Kontrol Durumu</th>'
+              : '<th>Ürün</th><th class="num">Sistem</th><th class="num">Sayılan</th><th>Fark</th><th>Okuma</th><th>SKT</th>'
+        }</tr></thead>
         <tbody>${satirlar.length ? satirlar.map((u) => sekme === 'sistemde_yok'
           ? `<tr><td>${UI.esc(u.kod)}</td><td>${UI.esc(u.katalog_adi || '-')}</td><td>${cekirdek.KONTROL_NEDENLERI[u.neden] || cekirdek.SAYAC_DURUMLARI.kontrol.ad}</td><td class="num">${u.adet}</td><td>${UI.esc(u.en_yakin_skt || '-')}</td></tr>`
-          : `<tr data-raf-urun="${u.id}" style="cursor:pointer" tabindex="0"><td>${UI.esc(u.ad)}${u.yeniden_sayim ? ' <span class="badge warn">Yeniden sayım</span>' : ''}</td><td class="num">${u.sistem_stok}</td><td class="num">${u.sayilan ?? '-'}</td><td>${farkHucre(u)}</td>
-              <td>${u.seri_adet || 0} seri${u.seri_yok_adet ? ` · <span class="badge muted">${u.seri_yok_adet} seri numarasız</span>` : ''}${u.duzeltme ? ' · <span class="badge muted">elle düzeltildi</span>' : ''}</td><td>${SKT_ROZETI[u.skt_durumu] || UI.esc(u.en_yakin_skt || '-')}</td></tr>`).join('')
-          : '<tr><td colspan="6" class="empty-state">Bu listede ürün yok</td></tr>'}</tbody></table>
-        ${toplam > satirlar.length ? `<p class="form-ipucu">İlk ${satirlar.length} / ${toplam} satır gösteriliyor.</p>` : ''}`;
+          : kor
+            ? `<tr data-raf-urun="${u.id}" style="cursor:pointer" tabindex="0"><td>${UI.esc(u.ad)}</td><td class="num">${u.sayilan ?? '-'}</td><td>${UI.esc((u.raflar || []).join(', ') || '-')}</td><td>${UI.esc((u.partiler || []).join(', ') || '-')}</td><td>${u.seri_adet || 0} seri${u.seri_yok_adet ? ` · <span class="badge muted">${u.seri_yok_adet} seri numarasız</span>` : ''}</td><td>${SKT_ROZETI[u.skt_durumu] || UI.esc(u.en_yakin_skt || '-')}</td></tr>`
+            : detayliTablo
+              ? `<tr data-raf-urun="${u.id}" style="cursor:pointer" tabindex="0">
+                  <td>${UI.esc(u.ad)}${u.duzeltme ? ' <span class="badge muted">elle düzeltildi</span>' : ''}</td>
+                  <td class="num">${u.sistem_stok}</td>
+                  <td class="num">${u.sayilan ?? '-'}</td>
+                  <td class="num">${u.sonraki ? (u.sonraki > 0 ? `+${u.sonraki}` : u.sonraki) : '0'}</td>
+                  <td>${farkHucre(u)}</td>
+                  <td class="num">${u.eksik || 0}</td>
+                  <td class="num">${u.fazla || 0}</td>
+                  <td>${UI.esc(u.raf_ozeti || '-')}</td>
+                  <td>${UI.esc(u.parti_ozeti || '-')}</td>
+                  <td>${u.skt_grubu ? sktSinifRozeti(u.skt_grubu.kod, u.en_yakin_skt || u.skt_grubu.etiket) : (SKT_ROZETI[u.skt_durumu] || UI.esc(u.en_yakin_skt || '-'))}</td>
+                  <td class="num">${u.maliyet_farki != null ? UI.tl(u.maliyet_farki) : '-'}</td>
+                  <td>${KONTROL_DURUMU_ROZETI[u.kontrol_durumu] || UI.esc(u.kontrol_durumu || 'normal')}</td>
+                </tr>`
+              : `<tr data-raf-urun="${u.id}" style="cursor:pointer" tabindex="0"><td>${UI.esc(u.ad)}${u.yeniden_sayim ? ' <span class="badge warn">Yeniden sayım</span>' : ''}</td><td class="num">${u.sistem_stok}</td><td class="num">${u.sayilan ?? '-'}</td><td>${farkHucre(u)}</td>
+                  <td>${u.seri_adet || 0} seri${u.seri_yok_adet ? ` · <span class="badge muted">${u.seri_yok_adet} seri numarasız</span>` : ''}${u.duzeltme ? ' · <span class="badge muted">elle düzeltildi</span>' : ''}</td><td>${SKT_ROZETI[u.skt_durumu] || UI.esc(u.en_yakin_skt || '-')}</td></tr>`).join('')
+          : `<tr><td colspan="${detayliTablo && !kor && sekme !== 'sistemde_yok' ? 12 : 6}" class="empty-state">Bu listede ürün yok</td></tr>`}</tbody></table></div>
+        ${toplam > satirlar.length ? `<p class="form-ipucu">İlk ${satirlar.length} / ${toplam} satır gösteriliyor.</p>` : ''}
+        ${ikinciSayimHtml()}
+        ${sktRaporuHtml()}`;
+      kutu.querySelector('#raf-analiz-anahtar')?.addEventListener('click', () => {
+        gelismisAnalizAcik = !gelismisAnalizAcik;
+        sktFarkAyarla(gelismisAnalizAcik);
+        if (!gelismisAnalizAcik && sekme === 'yeniden_sayim') sekme = 'tumu';
+        yukle().catch((err) => UI.toast(err.message, 'error'));
+      });
+      kutu.querySelector('#raf-ikinci-baslat')?.addEventListener('click', async () => {
+        try {
+          const r = await Api.post(`/api/raf-sayim/${sayim.id}/ikinci-sayim/baslat`, {});
+          UI.toast(`${r.eklenen} farklı ürün için ikinci sayım başlatıldı`, 'success');
+          await yukle();
+        } catch (err) { UI.toast(err.message, 'error'); }
+      });
+      kutu.querySelectorAll('[data-ikinci-gir]').forEach((b) => b.addEventListener('click', async () => {
+        const girilen = window.prompt('İkinci sayım fiziksel adedini girin (birinci sayıma eklenmez):');
+        if (girilen === null || girilen.trim() === '') return;
+        const adet = Number(girilen.trim());
+        if (!Number.isInteger(adet) || adet < 0) return UI.toast('Geçerli bir tam sayı girin', 'error');
+        try {
+          await Api.post(`/api/raf-sayim/${sayim.id}/ikinci-sayim/okumalar`, {
+            ilac_id: Number(b.dataset.ikinciGir), sayilan: adet, tamamla: true
+          });
+          UI.toast('İkinci sayım kaydedildi', 'success');
+          await yukle();
+        } catch (err) { UI.toast(err.message, 'error'); }
+      }));
+      kutu.querySelectorAll('[data-ikinci-karar]').forEach((b) => b.addEventListener('click', async () => {
+        const karar = b.dataset.ikinciKarar;
+        const ilacId = Number(b.dataset.ikinciIlac);
+        const gerekce = window.prompt(`${karar === 'ikinci' ? '2. sayımı esas alma' : '1. sayımı koruma'} gerekçesini yazın (en az 3 karakter):`);
+        if (!gerekce || gerekce.trim().length < 3) return;
+        try {
+          await Api.post(`/api/raf-sayim/${sayim.id}/ikinci-sayim/${ilacId}/karar`, { karar, gerekce: gerekce.trim() });
+          UI.toast(karar === 'ikinci' ? 'İkinci sayım esas alındı' : 'Birinci sayım korundu', 'success');
+          await yukle();
+        } catch (err) { UI.toast(err.message, 'error'); }
+      }));
+      kutu.querySelector('#skt-esik-uygula')?.addEventListener('click', () => {
+        const girdi = kutu.querySelector('#skt-esikler-girdi')?.value || '30, 60, 90, 180';
+        sktEsiklerMetin = girdi.trim() || '30, 60, 90, 180';
+        sktSinifFiltre = 'tumu';
+        yukleSktVeIkinci().then(() => { if (cekirdekRef && kutu.isConnected) ciz(cekirdekRef); }).catch((err) => UI.toast(err.message, 'error'));
+      });
+      kutu.querySelectorAll('[data-skt-sinif]').forEach((b) => b.addEventListener('click', () => {
+        sktSinifFiltre = b.dataset.sktSinif;
+        yukleSktVeIkinci().then(() => { if (cekirdekRef && kutu.isConnected) ciz(cekirdekRef); }).catch((err) => UI.toast(err.message, 'error'));
+      }));
+      kutu.querySelector('#skt-rapor-ara')?.addEventListener('change', (e) => {
+        sktArama = e.target.value || '';
+        yukleSktVeIkinci().then(() => { if (cekirdekRef && kutu.isConnected) ciz(cekirdekRef); }).catch((err) => UI.toast(err.message, 'error'));
+      });
       kutu.querySelector('#raf-canli-anahtar')?.addEventListener('click', () => {
         canliAcik = !canliAcik;
         canliTakipAyarla(canliAcik);
@@ -307,7 +547,7 @@
       let d;
       try { d = await Api.get(`/api/raf-sayim/${sayim.id}/urun/${ilacId}`); } catch (err) { return UI.toast(err.message, 'error'); }
       const modal = UI.openModal(`<h3>${UI.esc(d.urun.ad)}</h3>
-        <p class="form-ipucu">Sistem ${d.urun.sistem_stok} · Sayılan ${d.urun.sayilan ?? 0} · ${UI.esc(d.urun.barkod || '')}</p>
+        <p class="form-ipucu">${d.urun.sistem_stok !== undefined ? `Sistem ${d.urun.sistem_stok} · ` : ''}Sayılan ${d.urun.sayilan ?? 0} · ${UI.esc(d.urun.barkod || '')}</p>
         ${d.seriler.length ? `<div class="tablo-kaydir" style="max-height:260px"><table><thead><tr><th>Seri no</th><th>SKT</th><th>Parti</th><th>Bölüm</th><th>Sayan</th></tr></thead><tbody>${d.seriler.map((k) => `<tr>
           <td>${UI.esc(k.seri_no)}</td><td>${UI.esc(k.skt || '-')} ${SKT_ROZETI[k.skt_durumu] || ''}</td><td>${UI.esc(k.parti_no || '-')}</td><td>${UI.esc(k.bolum_adi || '-')}</td><td>${UI.esc(k.kullanici_adi || '-')}</td></tr>`).join('')}</tbody></table></div>` : ''}
         ${d.seri_yok.length ? `<p>Seri numarasız okuma: ${d.seri_yok.length}</p>` : ''}
@@ -356,13 +596,14 @@
     const kaydetZamanlayicilari = new Map();
     const s = await Api.get(`/api/sayimlar/${id}?limit=100`);
     const acik = s.durum === 'acik';
+    const kor = Boolean(s.kor);
     container.innerHTML = `
       <div class="toolbar">
         <button class="secondary" id="sayim-geri">← Sayımlar</button>
         <h3 style="margin:0">Sayım #${s.id} ${DURUM[s.durum]}</h3>
         <span class="form-ipucu" style="margin:0">${kapsamMetni(s.kapsam)} · ${UI.tarih(s.baslangic)}</span>
         <div class="spacer"></div>
-        ${acik ? '<button class="danger secondary" id="sayim-iptal">İptal Et</button><button id="sayim-tamamla">Farkları Onayla ve Stoğu Güncelle</button>' : ''}
+        ${acik && !kor ? '<button class="danger secondary" id="sayim-iptal">İptal Et</button><button id="sayim-tamamla">Farkları Onayla ve Stoğu Güncelle</button>' : ''}
       </div>
       ${s.durum === 'tamamlandi' && s.onay_zamani ? `<p class="form-ipucu">Onaylayan: ${UI.esc(s.onaylayan_adi || '-')} · ${UI.tarih(s.onay_zamani)}</p>` : ''}
       <div class="stat-row" id="sayim-ozet"></div>
@@ -386,7 +627,7 @@
       }
       <div class="card">
         <table>
-          <thead><tr><th>Ürün</th><th>Barkod</th><th class="num">Sistem Stoğu</th><th class="num">Sayılan</th><th>Fark</th><th class="num">Fark Değeri</th></tr></thead>
+          <thead><tr><th>Ürün</th><th>Barkod</th>${kor ? '' : '<th class="num">Sistem Stoğu</th>'}<th class="num">Sayılan</th>${kor ? '' : '<th>Fark</th><th class="num">Fark Değeri</th>'}</tr></thead>
           <tbody id="sayim-tbody"></tbody>
         </table>
         <div class="toolbar"><button class="secondary" id="sayim-once">Önceki</button><span id="sayim-sayfa" role="status"></span><button class="secondary" id="sayim-sonra">Sonraki</button></div>
@@ -427,7 +668,9 @@
 
     const ozetCiz = () => {
       const { sayilan_urun, toplam_urun, fazla, eksik, fark_degeri } = s.ozet;
-      document.getElementById('sayim-ozet').innerHTML = `
+      document.getElementById('sayim-ozet').innerHTML = kor
+        ? `<div class="stat-tile c-lilac"><div class="label">Sayılan Ürün</div><div class="value">${sayilan_urun} / ${toplam_urun}</div></div>`
+        : `
         <div class="stat-tile c-lilac"><div class="label">Sayılan Ürün</div><div class="value">${sayilan_urun} / ${toplam_urun}</div></div>
         <div class="stat-tile c-amber"><div class="label">Fazla Çıkan</div><div class="value">${fazla}</div></div>
         <div class="stat-tile c-rose"><div class="label">Eksik Çıkan</div><div class="value">${eksik}</div></div>
@@ -442,28 +685,31 @@
               (u) => `<tr data-satir="${u.id}">
                 <td>${UI.esc(u.ad)}</td>
                 <td>${UI.esc(u.barkod || '-')}</td>
-                <td class="num">${s.durum === 'tamamlandi' ? u.kapanis_stok : u.sistem_stok}</td>
+                ${kor ? '' : `<td class="num">${s.durum === 'tamamlandi' ? u.kapanis_stok : u.sistem_stok}</td>`}
                 <td class="num">${
                   acik
                     ? `<input type="number" min="0" max="1000000" class="sayim-adet" data-ilac="${u.id}" value="${u.sayilan ?? ''}" style="width:90px" />`
                     : u.sayilan
                 }</td>
-                <td class="sayim-fark">${farkHucre(u)}</td>
-                <td class="num sayim-deger">${u.fark ? UI.tl(u.fark * u.alis_fiyati) : '-'}</td>
+                ${kor ? '' : `<td class="sayim-fark">${farkHucre(u)}</td><td class="num sayim-deger">${u.fark ? UI.tl(u.fark * u.alis_fiyati) : '-'}</td>`}
               </tr>`
             )
             .join('')
-        : '<tr><td colspan="6" class="empty-state">Ürün yok</td></tr>';
+        : `<tr><td colspan="${kor ? 3 : 6}" class="empty-state">Ürün yok</td></tr>`;
     };
 
     const satiriGuncelle = (u) => {
       // Yeni sayilan adet o anki rafi gosterir: sonraki hareket sifirdan baslar
-      u.sonraki = 0;
-      u.fark = u.sayilan == null ? null : u.sayilan - u.sistem_stok;
       const tr = container.querySelector(`tr[data-satir="${u.id}"]`);
+      if (!kor) {
+        u.sonraki = 0;
+        u.fark = u.sayilan == null ? null : u.sayilan - u.sistem_stok;
+        if (tr) {
+          tr.querySelector('.sayim-fark').innerHTML = farkHucre(u);
+          tr.querySelector('.sayim-deger').textContent = u.fark ? UI.tl(u.fark * u.alis_fiyati) : '-';
+        }
+      }
       if (tr) {
-        tr.querySelector('.sayim-fark').innerHTML = farkHucre(u);
-        tr.querySelector('.sayim-deger').textContent = u.fark ? UI.tl(u.fark * u.alis_fiyati) : '-';
         const inp = tr.querySelector('.sayim-adet');
         if (inp && document.activeElement !== inp) inp.value = u.sayilan ?? '';
       }
@@ -579,7 +825,7 @@
       }
     });
 
-    document.getElementById('sayim-tamamla').addEventListener('click', async () => {
+    document.getElementById('sayim-tamamla')?.addEventListener('click', async () => {
       const { sayilan_urun, fazla, eksik } = s.ozet;
       const mesaj = WebDil.t('{sayilan} ürün sayıldı, {fark} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek (sayımdan sonraki satış ve girişler hesaba katılır) ve her fark "sayım farkı" hareketi olarak kaydedilecek. Onaylıyor musunuz?', {
         sayilan: sayilan_urun, fark: fazla + eksik
@@ -596,7 +842,7 @@
         UI.toast(err.message, 'error');
       }
     });
-    document.getElementById('sayim-iptal').addEventListener('click', async () => {
+    document.getElementById('sayim-iptal')?.addEventListener('click', async () => {
       if (!(await UI.onay('Sayım iptal edilsin mi? Stoklara dokunulmaz.'))) return;
       await Api.post(`/api/sayimlar/${s.id}/iptal`, {});
       rotayiRenderEt();
