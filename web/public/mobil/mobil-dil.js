@@ -19,6 +19,8 @@
   const SOZLUK = {
     'Tema': 'Theme', 'Cihaz teması': 'Device theme', 'Aydınlık': 'Light', 'Karanlık': 'Dark',
     'Tema tercihi kaydedilemedi': 'Could not save the theme preference',
+    'Sunucu seçim ekranı açılsın mı? Bu iPhone’daki sunucu bildirimleri kapatılır.': 'Open server selection? Server notifications on this iPhone will be turned off.',
+    'Satış tamamlanıyor…': 'Completing sale…',
     'İndirim (%)': 'Discount (%)', 'İndirimli satış için sunucu bağlantısı gerekir.': 'Discounted sales require a server connection.',
     'Kör kasa kapanışı': 'Blind till close', 'Web kasa kapanışını aç': 'Open till close in the web panel',
     'Raf sayımı': 'Shelf count',

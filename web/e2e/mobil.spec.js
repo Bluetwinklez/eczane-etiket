@@ -1,6 +1,74 @@
 const { Buffer } = require('node:buffer');
 const { test, expect, girisYap } = require('./yardimcilar');
 
+test('geciken muhasebe yanıtı geçilen hızlı satış ekranını değiştirmez', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  let tamamla;
+  await page.route('**/api/muhasebe/ozet?*', async (route) => {
+    const cevap = await route.fetch();
+    await new Promise((resolve) => { tamamla = resolve; });
+    await route.fulfill({ response: cevap });
+  });
+  await page.goto(eczam.base + '/mobil/#/muhasebe');
+  await expect.poll(() => Boolean(tamamla)).toBe(true);
+  await page.evaluate(() => { globalThis.location.hash = '#/hizli-satis'; });
+  await expect(page.locator('#ua-ara')).toBeVisible();
+  const yanit = page.waitForResponse('**/api/muhasebe/ozet?*');
+  tamamla();
+  expect(await (await yanit).finished()).toBeNull();
+  await page.waitForFunction(() => Object.keys(globalThis.localStorage).some((k) => k.startsWith('onb:/api/muhasebe/ozet?')));
+  await expect(page.locator('h1')).toHaveText('Hızlı Satış');
+  await expect(page.locator('#ua-ara')).toBeVisible();
+});
+
+test('siparişe bağlı ve bağımsız mal kabul taslakları ayrı açılır ve doğru ekrana döner', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.route('**/api/siparisler/41', (route) => route.fulfill({
+    json: { id: 41, kalemler: [{ ilac_id: 1, ilac_adi: 'Deneme Urun 1', istenen_adet: 2 }] }
+  }));
+  await page.goto(eczam.base + '/mobil/#/mal-kabul?siparis=41');
+  await expect(page.locator('#mk-liste')).toContainText('Deneme Urun 1');
+  await page.getByRole('textbox', { name: 'Parti no' }).fill('DENEME');
+  await page.getByRole('link', { name: 'Geri', exact: true }).tap();
+  await expect(page).toHaveURL(/#\/siparisler$/);
+  await page.evaluate(() => { globalThis.location.hash = '#/mal-kabul'; });
+  await expect(page.locator('#mk-liste')).toContainText('Henüz ürün eklenmedi');
+  await page.evaluate(() => { globalThis.location.hash = '#/mal-kabul?siparis=41'; });
+  await expect(page.getByRole('textbox', { name: 'Parti no' })).toHaveValue('DENEME');
+});
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
+  test(`${viewport.width} px telefonda ana ekranlar açılır ve sayfa yatayda taşmaz`, async ({ page, eczam }) => {
+    await page.setViewportSize(viewport);
+    await girisYap(page.request, eczam);
+    const hatalar = [];
+    page.on('pageerror', (e) => hatalar.push(e.message));
+    await page.goto(eczam.base + '/mobil/#/profil');
+    await page.locator('#p-tema').selectOption('dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    const ekranlar = [
+      ['ozet', '.selam-bar'], ['urunler', '#u-ara'],
+      ['satis', '#grafik'], ['hizli-satis', '#ua-ara'], ['iade', 'h1', 'İade'], ['fatura-tara', '#ft-gonder'],
+      ['siparisler', '#sp-liste'], ['mal-kabul', '#mk-ara'], ['kasa', 'h1', 'Günün Kasası'], ['gun-sonu', '#gs-paylas'],
+      ['muhasebe', '[data-donem="ay"]'], ['musteriler', 'h1', 'Müşteriler'], ['hatirlatma', 'h1', 'İlaç Hatırlatmaları'],
+      ['gorevler', '#g-yeni'], ['bildirim', '#sicaklik-ac'], ['asistan', '.ai-kutu'],
+      ['tara', '.km-ust'], ['profil', '#p-tema']
+    ];
+    for (const [yol, secici, baslik] of ekranlar) {
+      await page.evaluate((hedef) => { globalThis.location.hash = '#/' + hedef; }, yol);
+      const hedef = page.locator('#uygulama ' + secici).first();
+      if (baslik) await expect(hedef).toHaveText(baslik);
+      else await expect(hedef).toBeVisible();
+      await expect(page.locator('#uygulama .yukleniyor')).toHaveCount(0);
+      const tasma = await page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth);
+      expect(tasma, yol).toBeLessThanOrEqual(1);
+    }
+    await page.getByRole('button', { name: 'English', exact: true }).tap();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    expect(hatalar).toEqual([]);
+  });
+}
+
 test('390 pikselde kalem odağı korunur ve çevrimdışı taslak diğer cihazın revizyonunu ezmez', async ({ page, browser, eczam }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await girisYap(page.request, eczam);
@@ -57,6 +125,33 @@ test('390 pikselde kalem odağı korunur ve çevrimdışı taslak diğer cihazı
   await expect(kartlar.getByText(`Sunucudaki revizyon ${revizyon + 1}`)).toBeHidden();
   expect(db.prepare('SELECT revizyon FROM faturalar WHERE id = ?').get(id).revizyon).toBe(revizyon + 1);
   expect(db.prepare('SELECT urun_adi FROM fatura_kalemleri WHERE fatura_id = ?').all(id)).toEqual([{ urun_adi: 'Deneme Urun 3' }]);
+});
+
+test('ürün kartı satış analizi beklerken sepete ürün eklenebilir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  let bitir;
+  const bekle = new Promise((resolve) => { bitir = resolve; });
+  await page.route('**/api/ilaclar/*/analiz', async (route) => {
+    await bekle;
+    await route.abort();
+  });
+  try {
+    await page.route('**/api/ilaclar/ara?*', (route) => {
+      const sorgu = new URL(route.request().url()).searchParams.get('q');
+      return route.fulfill({ json: sorgu
+        ? { toplam: 1, satirlar: [{ id: 1, ad: 'Deneme Urun 1', satis_fiyati: 25, stok: 5 }] }
+        : { toplam: 0, satirlar: [] } });
+    });
+    await page.goto(eczam.base + '/mobil/#/urunler');
+    await page.locator('#u-ara').fill('Deneme Urun');
+    await page.getByRole('button', { name: /Deneme Urun 1/ }).tap();
+    await page.locator('#u-sepet').tap({ timeout: 2000 });
+    await expect(page.locator('.toast')).toContainText('Deneme Urun 1 eklendi');
+    await page.evaluate(() => { globalThis.location.hash = '#/hizli-satis'; });
+    await expect(page.locator('#hs-sepet')).toContainText('Deneme Urun 1');
+  } finally {
+    bitir();
+  }
 });
 
 test('Fatura Tara yeniden açıldığında eski ekran liste sorgusu başlatmaz', async ({ page, eczam }) => {
