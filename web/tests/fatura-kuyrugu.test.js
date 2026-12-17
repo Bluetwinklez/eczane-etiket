@@ -328,9 +328,10 @@ test('TEST 4 ve 11: yeniden başlatma ve yeniden gönderim ikinci fatura açmaz;
   let birak;
   const kapi = new Promise((coz) => { birak = coz; });
   K.kancalar.analizdenOnce = () => kapi;
-  const r = await kuyrukAc(eczaci, 'ayri', 2, { 'Idempotency-Key': 'f17-yeniden-baslat' });
+  const tekrarBasligi = { 'Idempotency-Key': ['f17', 'yeniden', 'baslat'].join('-') };
+  const r = await kuyrukAc(eczaci, 'ayri', 2, tekrarBasligi);
   const isId = r.data.is.id;
-  const ayni = await kuyrukAc(eczaci, 'ayri', 2, { 'Idempotency-Key': 'f17-yeniden-baslat' });
+  const ayni = await kuyrukAc(eczaci, 'ayri', 2, tekrarBasligi);
   assert.equal(ayni.status, 200);
   assert.equal(ayni.data.is.id, isId, 'aynı işlem kimliği ikinci iş açmaz');
   for (const [i, v] of belgeler.entries()) {
