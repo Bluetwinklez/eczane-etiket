@@ -9,6 +9,116 @@ let sayac = 0;
 const kimlik = () => `okuma-${String(++sayac).padStart(6, '0')}`;
 const taslakYap = (sayimId = 7) => C.yeniTaslak({ sahip: '3:1', sayimId, bolumAdi: 'Raf B2', kimlik: 'bolum-000001' });
 
+for (const n of [0, 1, 199, 200, 201, 400, 401, 1000]) {
+  test(`raf kapanışı ${n} kaydı 200'lük paketlerle onayladıktan sonra ayrı gider`, async () => {
+    const t = taslakYap();
+    for (let i = 0; i < n; i++) C.okumaEkle(t, kod('P' + i), { kimlik });
+    t.bolum.durum = 'bitti';
+    const paketler = [];
+    let sonSira = 0;
+    const gonderilen = await C.esitle(t, {
+      kaydet: async () => {},
+      gonder: async ({ bolum, okumalar }) => {
+        assert.equal(bolum.durum, 'acik');
+        paketler.push(okumalar.length);
+        for (const o of okumalar) assert.equal(o.sira, ++sonSira);
+        return {
+          bolum: { id: 1, durum: 'acik', surum: paketler.length, son_sira: sonSira, kayit_sayisi: sonSira },
+          sonuclar: okumalar.map(({ id }) => ({ id, durum: 'eklendi' }))
+        };
+      },
+      kapat: async (govde) => {
+        assert.equal(C.ozet(t).bekleyen, 0);
+        assert.equal(govde.istemci_id, t.bolum.istemci_id);
+        assert.deepEqual([govde.son_sira, govde.kayit_sayisi, govde.surum], [n, n, paketler.length]);
+        return { bolum: { id: 1, durum: 'bitti', surum: govde.surum, son_sira: n, kayit_sayisi: n } };
+      }
+    });
+    assert.equal(gonderilen, n);
+    assert.deepEqual(paketler, n ? Array.from({ length: Math.ceil(n / 200) }, (_, i) => Math.min(200, n - i * 200)) : [0]);
+    assert.equal(t.bolum.gonderilen_durum, 'bitti');
+  });
+}
+
+test('kısmi yanıt kalıcı saklanır ve yeniden açılınca sadece eksik okuma gider', async () => {
+  const t = taslakYap();
+  const depo = C.bellekDepo();
+  const [a, b] = ['KISMI1', 'KISMI2'].map((seri) => C.okumaEkle(t, kod(seri), { kimlik }).okuma.id);
+  t.bolum.durum = 'bitti';
+  const bolum = { id: 1, durum: 'acik', surum: 1, son_sira: 2, kayit_sayisi: 2 };
+  await assert.rejects(C.esitle(t, {
+    kaydet: depo.yaz,
+    gonder: async () => ({ bolum, sonuclar: [{ id: a, durum: 'eklendi' }] }),
+    kapat: async () => assert.fail('Eksik onayla kapanmamalı')
+  }), { kod: 'RAF_EKSIK_YANIT' });
+  const geri = await depo.oku(t.anahtar);
+  assert.equal(geri.bolum.istemci_id, t.bolum.istemci_id);
+  assert.equal(C.ozet(geri).bekleyen, 1);
+  await C.esitle(geri, {
+    kaydet: depo.yaz,
+    gonder: async ({ okumalar }) => {
+      assert.deepEqual(okumalar.map(({ id, sira }) => [id, sira]), [[b, 2]]);
+      return { bolum, sonuclar: [{ id: b, durum: 'eklendi' }] };
+    },
+    kapat: async () => ({ bolum: { ...bolum, durum: 'bitti' } })
+  });
+  assert.equal(C.ozet(geri).onayli, 2);
+});
+
+test('eski taslakta onaylanmış kayıt yeniden gönderilmez, eksik kayıtla aynı raf kapanır', async () => {
+  const eski = taslakYap();
+  const a = C.okumaEkle(eski, kod('ESKIA'), { kimlik }).okuma;
+  const b = C.okumaEkle(eski, kod('ESKIB'), { kimlik }).okuma;
+  C.yanitIsle(eski, { bolum: { id: 1, durum: 'bitti' }, sonuclar: [{ id: a.id, durum: 'eklendi' }] });
+  eski.bolum.durum = 'bitti';
+  const t = C.taslakGecir(eski);
+  const bolum = { id: 1, durum: 'acik', surum: 1, son_sira: 1, kayit_sayisi: 1 };
+  assert.equal(await C.esitle(t, {
+    kaydet: async () => {},
+    gonder: async (govde) => {
+      assert.equal(govde.bolum.istemci_id, eski.bolum.istemci_id);
+      assert.equal(govde.bolum.durum, 'acik');
+      assert.deepEqual(govde.okumalar.map(({ id, sira }) => [id, sira]), [[b.id, 1]]);
+      return { bolum, sonuclar: [{ id: b.id, durum: 'eklendi' }] };
+    },
+    kapat: async (govde) => {
+      assert.equal(govde.kayit_sayisi, 1);
+      return { bolum: { ...bolum, durum: 'bitti' } };
+    }
+  }), 1);
+  assert.equal(C.ozet(t).onayli, 2);
+  assert.equal(t.bolum.gonderilen_durum, 'bitti');
+});
+
+test('kesintisiz tarama gönderim zamanını ertelemez, ağ hataları artan aralıkla denenir', () => {
+  let zaman = 0;
+  const plan = new Map();
+  let gonderim = 0;
+  const zamanlayici = C.gonderimZamanlayici(() => { gonderim++; }, {
+    kur: (fn, ms) => { plan.set(++zaman, { fn, ms }); return zaman; },
+    temizle: (id) => plan.delete(id)
+  });
+  zamanlayici.planla();
+  zamanlayici.planla();
+  assert.equal(zaman, 1);
+  const calistir = (ms) => {
+    const [[id, gorev]] = plan;
+    assert.equal(gorev.ms, ms);
+    plan.delete(id);
+    gorev.fn();
+  };
+  calistir(500);
+  for (const ms of [1000, 2000, 4000]) {
+    zamanlayici.yenidenDene();
+    zamanlayici.planla();
+    calistir(ms);
+  }
+  zamanlayici.sifirla();
+  zamanlayici.planla(0);
+  calistir(0);
+  assert.equal(gonderim, 5);
+});
+
 test('aynı raftaki beş kutu kesin yanıt gelene kadar bekler, katalog dışı kutu kontrole ayrılır', async () => {
   const t = taslakYap();
   const depo = C.bellekDepo();
@@ -36,7 +146,7 @@ test('aynı raftaki beş kutu kesin yanıt gelene kadar bekler, katalog dışı 
     gonder: async (govde) => {
       assert.deepEqual(sayaclar(geri), [0, 5, 0, 0]);
       return {
-        bolum: { id: 1, durum: 'acik' },
+        bolum: { id: 1, durum: 'acik', surum: 1, son_sira: 5, kayit_sayisi: 5 },
         sonuclar: govde.okumalar.map(({ id }, i) => i === 4
           ? { id, durum: 'katalogda_yok' }
           : { id, durum: 'eklendi', ilac_id: 1, sayilan: i + 1 })
@@ -164,7 +274,8 @@ function sahteSunucu() {
         sayilan.n++;
         return { id: o.id, durum: 'eklendi', ilac_adi: 'Deneme Urun 1', sayilan: sayilan.n };
       });
-      return { bolum: { id: 1, durum: govde.bolum.durum }, sonuclar };
+      const n = seriler.size + okumalar.size;
+      return { bolum: { id: 1, durum: govde.bolum.durum, surum: 1, son_sira: n, kayit_sayisi: n }, sonuclar };
     }
   };
 }
@@ -196,19 +307,34 @@ test('çevrimdışı taslak: ağ yokken okumalar telefonda kalır, bağlantı ge
   assert.equal(C.ozet(geri).bekleyen, 0);
   assert.equal(C.ozet(geri).onayli, 4, 'sayım adedi dönen ayni_okuma yanıtı bizim okumamız sayılır');
   assert.equal(geri.okumalar[0].sonuc.ilac_adi, 'Deneme Urun 1');
-  // Gönderilen bir daha gönderilmez; yalnız bölüm durumu değişince boş paket gider
+  // Gönderilen bir daha gönderilmez; bölüm ayrı bir istekle kapanır.
   assert.equal(await C.esitle(geri, { gonder: kayipli, kaydet: depo.yaz }), 0);
   assert.equal(istek, 2);
   geri.bolum.durum = 'bitti';
-  await C.esitle(geri, { gonder: kayipli, kaydet: depo.yaz });
-  assert.equal(istek, 3);
+  let kapanis = 0;
+  await C.esitle(geri, {
+    gonder: kayipli,
+    kaydet: depo.yaz,
+    kapat: async ({ surum, son_sira, kayit_sayisi }) => {
+      kapanis++;
+      return { bolum: { id: 1, durum: 'bitti', surum, son_sira, kayit_sayisi } };
+    }
+  });
+  assert.equal(istek, 2);
+  assert.equal(kapanis, 1);
   assert.equal((await depo.oku(t.anahtar)).bolum.gonderilen_durum, 'bitti');
 });
 
 test('başka telefonda sayılmış kutu yerel sayaçtan düşer; kapanmış sayım taslağı kilitler', async () => {
   const t = taslakYap();
   C.okumaEkle(t, kod('Z1'), { kimlik });
-  await C.esitle(t, { gonder: async (g) => ({ sonuclar: g.okumalar.map((o) => ({ id: o.id, durum: 'zaten', ayni_okuma: false })) }), kaydet: async () => {} });
+  await C.esitle(t, {
+    gonder: async (g) => ({
+      bolum: { id: 1, durum: 'acik', surum: 1, son_sira: 1, kayit_sayisi: 1 },
+      sonuclar: g.okumalar.map((o) => ({ id: o.id, durum: 'zaten', ayni_okuma: false }))
+    }),
+    kaydet: async () => {}
+  });
   assert.deepEqual([C.ozet(t).onayli, C.ozet(t).tekrar], [0, 1]);
   C.okumaEkle(t, kod('Z2'), { kimlik });
   const kapali = Object.assign(new Error('Sayım kapanmış'), { durum: 409, kod: 'SAYIM_KAPALI' });
@@ -247,10 +373,19 @@ test('gerçek sunucuyla: taslak paketler hâlinde gider, kayıp yanıttan sonra 
     const t = C.yeniTaslak({ sahip: '2:1', sayimId: sayim.id, bolumAdi: 'Raf C1' });
     for (let i = 0; i < 5; i++) C.okumaEkle(t, kod('G' + i));
     let kayip = true;
+    let ilkYanit;
     const gonder = async (govde) => {
       const r = await eczaci.post(`/api/raf-sayim/${sayim.id}/okumalar`, govde);
       if (r.status !== 200) throw Object.assign(new Error(r.data.error), { durum: r.status, kod: r.data.kod });
-      if (kayip) { kayip = false; throw Object.assign(new Error('Sunucuya ulaşılamıyor'), { cevrimdisi: true }); }
+      if (kayip) {
+        kayip = false;
+        ilkYanit = r.data;
+        throw Object.assign(new Error('Sunucuya ulaşılamıyor'), { cevrimdisi: true });
+      }
+      if (r.data.sonuclar[0]?.id === ilkYanit.sonuclar[0].id) {
+        assert.deepEqual(r.data.sonuclar, ilkYanit.sonuclar);
+        assert.equal(r.data.bolum.surum, ilkYanit.bolum.surum);
+      }
       return r.data;
     };
     await assert.rejects(C.esitle(t, { gonder, kaydet: async () => {}, paket: 2 }));
@@ -464,7 +599,10 @@ test('kuyruk ve eşitleme hesap, şube, sayım ve rafla sınırlıdır; sahipTem
     gonder: async (govde) => {
       cagri++;
       aktifSube = 2; // İlk paketten sonra şube değişti: ikinci paket gönderilmemeli
-      return { bolum: { id: 1, durum: 'acik' }, sonuclar: govde.okumalar.map(({ id }) => ({ id, durum: 'eklendi', sayilan: 1 })) };
+      return {
+        bolum: { id: 1, durum: 'acik', surum: 1, son_sira: 2, kayit_sayisi: 2 },
+        sonuclar: govde.okumalar.map(({ id }) => ({ id, durum: 'eklendi', sayilan: 1 }))
+      };
     }
   });
   assert.equal(cagri, 1);

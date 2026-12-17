@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 11;
+const SEMA_SURUMU = 12;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2373,6 +2373,18 @@ db.exec(`
       ON fatura_kalemleri (fatura_id, ilac_kaynak);
     CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_liste_sira
       ON fatura_kalemleri (fatura_id, sira, id);
+  `);
+  // Raf paketleri: her okumanın ilk sonucu, kabul edilmeyen kutular dahil, kapanışa kadar doğrulanabilir.
+  sutunEkleGerekirse('sayim_bolumleri', 'paket_surumu', 'INTEGER');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sayim_okuma_yanitlari (
+      bolum_id INTEGER NOT NULL REFERENCES sayim_bolumleri(id) ON DELETE CASCADE,
+      sira INTEGER NOT NULL CHECK (sira > 0),
+      okuma_id TEXT NOT NULL,
+      sonuc TEXT NOT NULL,
+      PRIMARY KEY (bolum_id, sira),
+      UNIQUE (bolum_id, okuma_id)
+    );
   `);
 } // semaKur() sonu
 

@@ -6,7 +6,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { bosDiskDbOlustur } = require('./hiz-fiksturu');
 
 const WEB_KOK = path.join(__dirname, '..');
-const YENI_TABLOLAR = ['sayim_bolumleri', 'sayim_barkod_okumalari', 'sayim_duzeltmeleri'];
+const YENI_TABLOLAR = ['sayim_bolumleri', 'sayim_barkod_okumalari', 'sayim_duzeltmeleri', 'sayim_okuma_yanitlari'];
 
 function ac(dbYolu) {
   const cikti = execFileSync(process.execPath, [
@@ -29,6 +29,7 @@ test('şema sürümü 4 olan veritabanı açılışta raf sayımı tablo ve süt
     const vt = new DatabaseSync(dbYolu);
     try {
       vt.exec(`PRAGMA foreign_keys = OFF;
+        DROP TABLE IF EXISTS sayim_okuma_yanitlari;
         DROP TABLE sayim_duzeltmeleri; DROP TABLE sayim_barkod_okumalari; DROP TABLE sayim_bolumleri;
         CREATE TABLE sayim_karekodlari_eski (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -75,9 +76,37 @@ test('şema sürümü 4 olan veritabanı açılışta raf sayımı tablo ve süt
   }
 });
 
+test('sürüm 11 açılışta paket yanıtları şemasına geçer ve eski rafı korur', () => {
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-kk-paket-');
+  try {
+    ac(dbYolu);
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      vt.exec(`DROP TABLE IF EXISTS sayim_okuma_yanitlari;
+        ALTER TABLE sayim_bolumleri DROP COLUMN paket_surumu;
+        INSERT INTO sayimlar (sube_id, kullanici_id, tur) VALUES (1, 1, 'karekod');
+        INSERT INTO sayim_bolumleri (sayim_id, istemci_id, ad) VALUES (last_insert_rowid(), 'deneme-raf-1', 'Deneme Raf 1');
+        PRAGMA user_version = 11;`);
+    } finally {
+      vt.close();
+    }
+    assert.ok(ac(dbYolu).v >= 12);
+    const yeni = new DatabaseSync(dbYolu);
+    try {
+      assert.equal(yeni.prepare("SELECT paket_surumu FROM sayim_bolumleri WHERE istemci_id = 'deneme-raf-1'").get().paket_surumu, null);
+      assert.ok(sutunlar(yeni, 'sayim_okuma_yanitlari').includes('sira'));
+    } finally {
+      yeni.close();
+    }
+  } finally {
+    temizle();
+  }
+});
+
 test('yeni sayım tabloları yedeğe girer', () => {
   const kaynak = require('node:fs').readFileSync(path.join(WEB_KOK, 'server', 'yedek.js'), 'utf8');
   const liste = kaynak.slice(kaynak.indexOf('const TABLO_SIRASI'), kaynak.indexOf('];', kaynak.indexOf('const TABLO_SIRASI')));
   for (const t of YENI_TABLOLAR) assert.ok(liste.includes(`'${t}'`), t);
   assert.ok(liste.indexOf("'sayim_bolumleri'") < liste.indexOf("'sayim_karekodlari'"), 'bölümler okumalardan önce geri yüklenir');
+  assert.ok(liste.indexOf("'sayim_bolumleri'") < liste.indexOf("'sayim_okuma_yanitlari'"));
 });
