@@ -118,32 +118,47 @@
   }
 
   function tabloKarti(t) {
-    const tur = t.secilen_tur || t.tur;
+    const tur = t.secilen_tur || (t.nesne_turu ? '' : t.tur);
     const es = t.secilen_eslestirme || t.eslestirme;
-    return `<div class="card" data-tablo="${t.id}" style="margin-bottom:12px">
+    const eslestir = tur && tur !== 'atla';
+    const sayi = t.nesne_turu ? t.toplam_satir : t.satir_sayisi;
+    const oneri = { urun: 'Ürün olabilir', musteri: 'Müşteri olabilir', tedarikci: 'Tedarikçi olabilir' }[t.oneri_turu];
+    return `<div class="card" data-tablo="${t.id}" style="margin-bottom:12px;min-width:0;overflow-wrap:anywhere">
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-        <b style="flex:1 1 260px">${UI.esc(t.kaynak)} <span class="form-ipucu">· ${t.satir_sayisi.toLocaleString('tr-TR')} satır</span></b>
-        <select data-tur style="width:auto">${Object.entries(TUR).map(([k, e]) => `<option value="${k}" ${tur === k ? 'selected' : ''}>${e}</option>`).join('')}</select>
+        <b style="flex:1 1 260px;min-width:0">${UI.esc(t.kaynak)}
+          <span class="form-ipucu">${t.nesne_turu ? (t.nesne_turu === 'gorunum' ? '· Görünüm ' : '· Tablo ') : ''}· ${sayi == null ? 'Satır sayısı alınamadı' : `${sayi.toLocaleString('tr-TR')} satır`}</span>
+        </b>
+        <select data-tur aria-label="Aktarım türü" style="width:auto;max-width:100%">
+          ${t.nesne_turu ? `<option value="" disabled ${!tur ? 'selected' : ''}>Tür seçin</option>` : ''}
+          ${Object.entries(TUR).map(([k, e]) => `<option value="${k}" ${tur === k ? 'selected' : ''}>${t.nesne_turu && k === 'atla' ? 'Atla' : e}</option>`).join('')}
+        </select>
       </div>
+      ${oneri ? `<p class="form-ipucu">${oneri}</p>` : ''}
       ${t.kesme_uyarisi ? `<div class="form-ipucu" style="color:var(--warning)">⚠ ${UI.esc(t.kesme_uyarisi)}</div>` : ''}
       ${t.hareket_uyarisi ? `<div class="form-ipucu vt-hareket-uyari" style="color:var(--warning)">⚠ ${UI.esc(t.hareket_uyarisi)}</div>` : ''}
-      ${
-        tur === 'atla'
-          ? '<p class="form-ipucu">Bu tablo aktarılmayacak.</p>'
-          : `<div class="form-ipucu" data-onizleme-uyari hidden style="color:var(--warning);background:var(--warning-soft);padding:6px 10px;border-radius:var(--radius-sm);margin-top:8px"></div>
-            <div class="tablo-kaydir" style="margin-top:8px"><table class="vt-tablo"><thead><tr>${t.basliklar
-              .map((b, i) => `<th><div class="form-ipucu" style="font-weight:600">${UI.esc(b)}</div><select data-kolon="${i}" class="${es[i] ? 'vt-esli' : ''}">${alanSecenek(tur, es[i])}</select></th>`)
+      ${tur === 'atla' ? '<p class="form-ipucu">Bu tablo aktarılmayacak.</p>' : ''}
+      ${t.onizleme_hatasi ? '<p class="form-ipucu" role="status">Önizleme okunamadı.</p>' : ''}
+      ${t.nesne_turu && sayi === 0 ? '<p class="form-ipucu">Kayıt yok.</p>' : ''}
+      ${eslestir ? '<div class="form-ipucu" data-onizleme-uyari hidden style="color:var(--warning);background:var(--warning-soft);padding:6px 10px;border-radius:var(--radius-sm);margin-top:8px"></div>' : ''}
+      ${eslestir || t.nesne_turu ? `<div class="tablo-kaydir" style="margin-top:8px;max-width:100%;overflow-x:auto" role="region" aria-label="İlk 5 satır" tabindex="0"><table class="vt-tablo"><thead><tr>${t.basliklar
+              .map((b, i) => `<th scope="col"><div class="form-ipucu" style="font-weight:600">${UI.esc(b)}</div>${eslestir ? `<select data-kolon="${i}" aria-label="${UI.esc(b)} eşleştirmesi" class="${es[i] ? 'vt-esli' : ''}">${alanSecenek(tur, es[i])}</select>` : ''}</th>`)
               .join('')}</tr></thead>
-            <tbody>${t.ornek
-              .map((s, si) => `<tr data-satir="${si + 2}">${s.map((h, hi) => `<td data-kolon-hucre="${hi}">${UI.esc(h === null ? '' : String(h).slice(0, 40))}</td>`).join('')}</tr>`)
-              .join('')}</tbody></table></div>
-            <div class="toolbar" style="margin:6px 0">
+            <tbody>${t.ornek.slice(0, 5)
+              .map((s, si) => `<tr data-satir="${si + 2}">${s.map((h, hi) => `<td data-kolon-hucre="${hi}">${UI.esc(h == null ? '' : String(h).slice(0, 40))}</td>`).join('')}</tr>`)
+              .join('')}</tbody></table></div>` : ''}
+      ${eslestir && t.yalniz_onizleme ? `
+        <form data-sql-hazirla style="margin-top:8px">
+          ${t.sql_giris ? `<label>SQL kullanıcı adı <input data-sql-kullanici maxlength="128" required /></label>
+            <label>Şifre <input data-sql-sifre type="password" maxlength="128" autocomplete="new-password" required /></label>` : ''}
+          <button type="submit" class="secondary">Aktarım satırlarını oku</button>
+          <p class="form-ipucu" role="status" data-sql-durum></p>
+        </form>` : ''}
+      ${eslestir && !t.yalniz_onizleme ? `<div class="toolbar" style="margin:6px 0">
               <div class="form-ipucu" data-onizleme></div>
               <div class="spacer"></div>
               <span class="form-ipucu" data-profil>${t.profil_adi ? UI.esc(t.profil_adi) : ''}</span>
               <button class="secondary" data-profil-kaydet>Profili kaydet</button>
-            </div>`
-      }
+            </div>` : ''}
     </div>`;
   }
 
@@ -221,6 +236,7 @@
     durum.otomatik = otomatik || [];
     const secili = new Map(durum.otomatik.map((o) => [o.id, o]));
     for (const t of durum.tablolar) {
+      if (t.nesne_turu) continue;
       const o = secili.get(t.id);
       if (o) {
         t.secilen_tur = o.tur;
@@ -242,8 +258,6 @@
     baglanti_reddedildi: ['danger', 'Bağlantı reddedildi'],
     zaman_asimi: ['danger', 'Zaman aşımı'],
     veritabani_yok: ['warn', 'Veritabanı yok'],
-    bos_veritabani: ['warn', 'Boş veritabanı'],
-    tablo_esigi_altinda: ['warn', 'Eşik altında'],
     powershell_hatasi: ['danger', 'Tarama hatası']
   };
 
@@ -315,14 +329,14 @@
                   <td><b>${UI.esc(k.ad)}</b>${k.program ? `<br><small class="form-ipucu">${UI.esc(k.program)}</small>` : ''}</td><td>${TUR_AD[k.tur]}</td>
                   <td><small class="form-ipucu">${
                     k.tur === 'sqlserver'
-                      ? `${k.tablo_sayisi} tablo; işe yarar: ${k.aday_tablolar.map((a) => `${UI.esc(a.tablo)} (${a.satir.toLocaleString('tr-TR')})`).join(', ')}`
+                      ? `${k.tablo_sayisi} tablo ve görünüm`
                       : k.okunur
                         ? `${boyut(k.boyut || 0)} · ${UI.tarih(k.degisme)}`
                         : UI.esc(k.neden || '')
                   }</small></td></tr>`
               )
               .join('')}</tbody></table></div>
-            <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="vt-yerel-oku">Seçilenleri oku ve otomatik eşleştir</button></div>`
+            <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="vt-yerel-oku">Seçilen kaynakları oku</button></div>`
           : '<p class="form-ipucu">Okunabilecek veri kaynağı bulunamadı. Eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.</p>'
       }
       ${taramaSebepleriHtml(sebepler, !r.kaynaklar.length || onemliSebep)}`;
@@ -427,12 +441,8 @@
     const dene = form.querySelector('button');
     let sunucularYuklendi = false;
     let istek = 0;
-    let baglanti;
-    let sifreSuresi;
     function temizle() {
       istek++;
-      baglanti = null;
-      clearTimeout(sifreSuresi);
       dene.disabled = false;
       durumKutu.textContent = '';
       liste.innerHTML = '';
@@ -476,7 +486,9 @@
       dene.disabled = true;
       durumKutu.textContent = 'Bağlantı deneniyor…';
       try {
-        const r = await Api.post(`${YEREL_API}/sql/dene`, veri);
+        const deneme = Api.post(`${YEREL_API}/sql/dene`, veri);
+        delete veri.sifre;
+        const r = await deneme;
         if (sira !== istek) return;
         durumKutu.textContent = r.mesaj;
         if (r.durum !== 'baglandi') return;
@@ -484,30 +496,29 @@
           liste.textContent = 'Listelenebilen veritabanı yok.';
           return;
         }
-        baglanti = veri;
-        if (veri.giris === 'sql') {
-          sifreSuresi = setTimeout(() => {
-            temizle();
-            durumKutu.textContent = 'Bağlantı bilgileri bellekten silindi. Bağlantıyı yeniden deneyin.';
-          }, 5 * 60 * 1000);
-        }
         liste.innerHTML = `<div style="max-height:240px;overflow:auto;margin-bottom:8px">${r.veritabanlari.map((d, i) => `
           <div><label><input type="checkbox" data-veritabani="${i}" ${d.durum === 'baglandi' ? '' : 'disabled'} /> ${UI.esc(d.ad)} · ${d.satir == null ? UI.esc(d.mesaj) : `${d.satir.toLocaleString('tr-TR')} satır`}</label></div>`).join('')}</div>
-          <button type="button" id="vt-sql-oku" ${r.veritabanlari.some((d) => d.durum === 'baglandi') ? '' : 'disabled'}>Seçilen veritabanlarını oku</button>`;
+          ${veri.giris === 'sql' && r.veritabanlari.some((d) => d.durum === 'baglandi') ? '<label>Önizleme için SQL şifresi <input data-sql-okuma-sifre type="password" autocomplete="new-password" maxlength="128" /></label>' : ''}
+          <button type="button" id="vt-sql-oku" ${r.veritabanlari.some((d) => d.durum === 'baglandi') ? '' : 'disabled'}>Tablo ve görünümleri listele</button>`;
         liste.querySelector('#vt-sql-oku').addEventListener('click', async (olay) => {
           const veritabanlari = [...liste.querySelectorAll('[data-veritabani]:checked')].map((g) => r.veritabanlari[Number(g.dataset.veritabani)].ad);
           if (!veritabanlari.length || veritabanlari.length > 20) return UI.toast('1–20 veritabanı seçin.', 'error');
-          if (!baglanti) return;
-          const ayar = baglanti;
-          baglanti = null;
-          clearTimeout(sifreSuresi);
-          olay.currentTarget.disabled = true;
+          const dugme = olay.currentTarget;
+          const okumaSifresi = liste.querySelector('[data-sql-okuma-sifre]');
+          if (okumaSifresi && !okumaSifresi.value) return UI.toast('Önizleme için SQL şifresini girin.', 'error');
+          dugme.disabled = true;
           durumKutu.textContent = 'Seçilen veritabanları okunuyor…';
           try {
-            await SayfaIsleri.izle(container, () => yerelAnaliz(container, '/sql/oku', { ...ayar, veritabanlari }));
+            await SayfaIsleri.izle(container, () => {
+              const sifre = okumaSifresi?.value;
+              if (okumaSifresi) okumaSifresi.value = '';
+              return yerelAnaliz(container, '/sql/oku', { ...veri, veritabanlari, sifre });
+            });
             if (sira === istek) durumKutu.textContent = 'Okuma tamamlandı. Sonuçları aşağıda inceleyin.';
           } catch (err) {
             if (sira === istek) durumKutu.textContent = err.message;
+          } finally {
+            dugme.disabled = false;
           }
         });
       } catch (err) {
@@ -724,21 +735,24 @@
 
   function ciz(container) {
     const govde = container.querySelector('#vt-govde');
+    const { stok_uzerine_yaz: stokYaz, fiyat_guncelle: fiyatGuncelle } = secenekler(container);
+    const fiyatSecildi = !govde.querySelector('#vt-fiyat') || fiyatGuncelle;
+    const duzenle = govde.querySelector('#vt-duzenle')?.checked;
     govde.innerHTML = `
       ${durum.uyarilar.length ? `<div class="card" style="border-left:4px solid var(--warning);margin-bottom:12px">${durum.uyarilar.map((u) => `<div>• ${UI.esc(u)}</div>`).join('')}</div>` : ''}
       ${
         durum.tablolar.length
           ? `<div class="card" style="margin-bottom:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center">
-              <b style="flex:1">${durum.tablolar.length} tablo bulundu. Türünü ve sütunlarını kontrol edin; yanlış eşleşen sütunu değiştirin.</b>
-              <label style="margin:0">Stok <select id="vt-stok" style="width:auto"><option value="yaz">Dosyadaki stok olsun (üzerine yaz)</option><option value="ekle">Mevcut stoğa ekle</option></select></label>
-              <label style="margin:0"><input type="checkbox" id="vt-fiyat" style="width:auto" checked /> Mevcut ürünlerin fiyatlarını güncelle</label>
-              <label style="margin:0"><input type="checkbox" id="vt-duzenle" style="width:auto" /> TİTCK ile kataloğu ayrıca düzenle (geri alma kapsamı dışında)</label>
+              <b style="flex:1 1 200px;min-width:0">${durum.tablolar.length} kaynak bulundu. Aktarım türünü ve sütun eşleştirmelerini seçin.</b>
+              <label style="margin:0;max-width:100%">Stok <select id="vt-stok" style="width:auto;max-width:100%"><option value="yaz" ${stokYaz ? 'selected' : ''}>Dosyadaki stok olsun (üzerine yaz)</option><option value="ekle" ${stokYaz ? '' : 'selected'}>Mevcut stoğa ekle</option></select></label>
+              <label style="margin:0"><input type="checkbox" id="vt-fiyat" style="width:auto" ${fiyatSecildi ? 'checked' : ''} /> Mevcut ürünlerin fiyatlarını güncelle</label>
+              <label style="margin:0"><input type="checkbox" id="vt-duzenle" style="width:auto" ${duzenle ? 'checked' : ''} /> TİTCK ile kataloğu ayrıca düzenle (geri alma kapsamı dışında)</label>
               <button class="secondary" id="vt-kuru">🔍 Kuru çalıştırma</button>
               <button id="vt-aktar">⬇ Seçilenleri aktar</button>
             </div>
             ${
               durum.otomatik && durum.otomatik.length
-                ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--success)">⚡ <b>Otomatik seçildi:</b> ${durum.otomatik.map((o) => `${TUR[o.tur]} ← <i>${UI.esc(o.kaynak)}</i> (${o.satir.toLocaleString('tr-TR')} satır)`).join(' · ')}. Diğer tablolar "Aktarma" olarak işaretlendi; isterseniz değiştirin.</div>`
+                ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--success);overflow-wrap:anywhere">⚡ <b>Otomatik seçilen dosya tabloları</b> ${durum.otomatik.map((o) => `${TUR[o.tur]} ← <i>${UI.esc(o.kaynak)}</i> (${o.satir.toLocaleString('tr-TR')} satır)`).join(' · ')}</div>`
                 : ''
             }
             ${durum.tablolar.map(tabloKarti).join('')}`
@@ -747,6 +761,32 @@
     for (const t of durum.tablolar) onizle(container, t);
     govde.querySelectorAll('[data-tablo]').forEach((kart) => {
       const t = durum.tablolar.find((x) => x.id === Number(kart.dataset.tablo));
+      kart.querySelector('[data-sql-hazirla]')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const dugme = form.querySelector('button');
+        if (dugme.disabled) return;
+        const kutu = form.querySelector('[data-sql-durum]');
+        const sifre = form.querySelector('[data-sql-sifre]');
+        const kullanici = form.querySelector('[data-sql-kullanici]');
+        const token = durum.token;
+        dugme.disabled = true;
+        kutu.textContent = 'Satırlar okunuyor…';
+        try {
+          const { tablo } = await SayfaIsleri.izle(container, () => {
+            const veri = { token, id: t.id, kullanici: kullanici?.value, sifre: sifre?.value };
+            if (sifre) sifre.value = '';
+            return Api.post(`${YEREL_API}/sql/hazirla`, veri);
+          });
+          if (durum.token !== token || !durum.tablolar.includes(t)) return;
+          Object.assign(t, tablo);
+          ciz(container);
+        } catch (err) {
+          kutu.textContent = err.message;
+        } finally {
+          dugme.disabled = false;
+        }
+      });
       const profilDugme = kart.querySelector('[data-profil-kaydet]');
       profilDugme?.addEventListener('click', async () => {
         const ad = await UI.sor('Eşleştirme profili adı', { varsayilan: t.profil_adi || '' });
@@ -795,13 +835,14 @@
     if (fiyat) fiyat.addEventListener('change', tekrar);
     const seciliIslemler = () =>
       durum.tablolar
-        .filter((t) => (t.secilen_tur || t.tur) !== 'atla')
+        .filter((t) => t.nesne_turu ? t.secilen_tur && t.secilen_tur !== 'atla' : (t.secilen_tur || t.tur) !== 'atla')
         .map((t) => ({ id: t.id, tur: t.secilen_tur || t.tur, eslestirme: t.secilen_eslestirme || t.eslestirme }));
     const kuruDugme = govde.querySelector('#vt-kuru');
     if (kuruDugme)
       kuruDugme.addEventListener('click', async () => {
         const islemler = seciliIslemler();
         if (!islemler.length) return UI.toast('Aktarılacak tablo yok', 'error');
+        if (durum.tablolar.some((t) => t.yalniz_onizleme && t.secilen_tur && t.secilen_tur !== 'atla')) return UI.toast('Önce seçilen tabloların aktarım satırlarını okuyun.', 'error');
         kuruDugme.disabled = true;
         try {
           await SayfaIsleri.izle(container, () => kuruRaporGoster(container, islemler), false);
@@ -814,6 +855,7 @@
       aktar.addEventListener('click', async () => {
         const islemler = seciliIslemler();
         if (!islemler.length) return UI.toast('Aktarılacak tablo yok', 'error');
+        if (durum.tablolar.some((t) => t.yalniz_onizleme && t.secilen_tur && t.secilen_tur !== 'atla')) return UI.toast('Önce seçilen tabloların aktarım satırlarını okuyun.', 'error');
         const onay = await onayPenceresi(
           container,
           'Veri aktarımını başlat',

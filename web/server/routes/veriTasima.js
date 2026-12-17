@@ -76,14 +76,21 @@ function ozet(t, id, kullaniciId) {
   const oneriler = Object.fromEntries(Object.keys(V.ALANLAR).map((k) => [k, V.eslestir(k, t.basliklar)]));
   if (profil) oneriler[tur] = JSON.parse(profil.eslestirme);
   return {
-    id, kaynak: t.kaynak, satir_sayisi: t.satirlar.length, toplam_satir: t.toplam_satir || t.satirlar.length,
+    id, kaynak: t.kaynak, satir_sayisi: t.satirlar.length, toplam_satir: t.sql_kaynak ? t.toplam_satir : (t.toplam_satir ?? t.satirlar.length),
     kesildi: Boolean(t.kesildi), kesme_uyarisi: t.kesme_uyarisi || null,
     atlanan_satir: t.atlanan_satir || 0,
     hareket_uyarisi: tur === 'urun' && V.hareketListesiMi(t.basliklar) ? V.HAREKET_UYARISI : null,
-    basliklar: t.basliklar, ornek: t.satirlar.slice(0, 5), tur, eslestirme: oneriler[tur], oneriler, profil_adi: profil?.ad
+    basliklar: t.basliklar, ornek: t.satirlar.slice(0, 5), tur: t.sql_kaynak ? null : tur,
+    eslestirme: t.sql_kaynak ? {} : oneriler[tur], oneriler, profil_adi: profil?.ad,
+    ...(t.sql_kaynak && {
+      nesne_turu: t.nesne_turu, yalniz_onizleme: t.yalniz_onizleme, onizleme_hatasi: t.onizleme_hatasi,
+      sql_giris: t.sql_kaynak.sql_giris, oneri_turu: Object.keys(oneriler[tur]).length ? tur : null
+    })
   };
 }
 
+const otomatikOner = (ozetler) => V.otomatikSecim(ozetler.filter((t) => !t.nesne_turu));
+const dosyaYeri = (o) => Math.max(0, 100 - o.tablolar.filter((t) => !t.sql_kaynak).length);
 // ---- Bu bilgisayardaki eczane programlarini bul ----
 const sonTarama = new Map();
 const yerel = express.Router();
@@ -124,8 +131,7 @@ async function yerelTara(req, res, secim) {
     res.json({
       ...r,
       kaynaklar: r.kaynaklar.map((k) => ({
-        id: k.id, ad: k.ad, tur: k.tur, program: k.program, okunur: k.okunur, neden: k.neden, boyut: k.boyut, degisme: k.degisme, tablo_sayisi: k.tablo_sayisi,
-        aday_tablolar: (k.adaylar || []).map((a) => ({ tablo: a.tablo, satir: a.satir, tur: a.tur }))
+        id: k.id, ad: k.ad, tur: k.tur, program: k.program, okunur: k.okunur, neden: k.neden, boyut: k.boyut, degisme: k.degisme, tablo_sayisi: k.tablo_sayisi
       })),
       sebepler: (r.sebepler || []).map(({ bolum, kod, hedef, neden }) => ({ bolum, kod, hedef, neden }))
     });
@@ -146,30 +152,35 @@ yerel.post('/tara', (req, res) => {
   return yerelTara(req, res, { klasorler: [...new Set(dahil)], haric: new Set(disarida), derinlik });
 });
 
-// Secilen kaynaklari oku; tablolar analiz oturumuna eklenir, her tur icin otomatik secim onerilir
+// SQL nesneleri önizleme olarak eklenir, dosyalar mevcut aktarım akışını kullanır.
 async function yerelAnaliz(req, res, kaynaklar, oku) {
   temizle();
-  let o = req.body.token ? oturumGetir(req, req.body.token) : null;
-  if (!o) o = yeniOturum(req);
+  const tablolar = [];
   const uyarilar = [];
-  const ilk = o.tablolar.length;
   for (const k of kaynaklar) {
     try {
       const r = await oku(k);
       for (const t of r.tablolar) {
         t.dosya_adi = k.ad || t.kaynak;
-        t.dosya_ozeti = V.tabloOzeti(t);
+        if (!t.yalniz_onizleme) t.dosya_ozeti = V.tabloOzeti(t);
+        tablolar.push(t);
       }
-      o.tablolar.push(...r.tablolar);
       uyarilar.push(...r.uyarilar);
     } catch (err) {
       uyarilar.push(`${k.ad}: okunamadı (${okumaHatasiMetni(err)})`);
     }
   }
-  if (o.tablolar.length > 100) o.tablolar.length = 100;
+  const o = oturumGetir(req, req.body.token) || yeniOturum(req);
+  const ilk = o.tablolar.length;
+  let kalan = dosyaYeri(o);
+  for (const t of tablolar) {
+    if (!t.sql_kaynak && kalan === 0) continue;
+    if (!t.sql_kaynak) kalan--;
+    o.tablolar.push(t);
+  }
   if (!baytButcesi(o, ilk)) return res.status(413).json({ error: BUTCE_HATASI });
   const ozetler = o.tablolar.map((t, i) => ozet(t, i, req.user.id));
-  res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: V.otomatikSecim(ozetler) });
+  res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: otomatikOner(ozetler) });
 }
 
 yerel.post('/oku', async (req, res) => {
@@ -202,6 +213,31 @@ yerel.post('/sql/oku', async (req, res) => {
   }
 });
 
+yerel.post('/sql/hazirla', async (req, res) => {
+  temizle();
+  const { token, id, kullanici, sifre } = req.body || {};
+  const o = oturumGetir(req, token);
+  const t = Number.isInteger(id) && o?.tablolar[id];
+  if (!t?.sql_kaynak) return res.status(400).json({ error: 'Tablo bulunamadı. Veritabanını yeniden okuyun.' });
+  if (!t.yalniz_onizleme) return res.json({ tablo: ozet(t, id, req.user.id) });
+  const { sunucu, sql_giris } = t.sql_kaynak;
+  const ayar = Y.sqlAyarlari({ sunucu, giris: sql_giris ? 'sql' : 'windows', kullanici, sifre });
+  if (!ayar) return res.status(400).json({ error: 'SQL kullanıcı adını ve şifresini girin.' });
+  try {
+    const hazir = await Y.sqlTabloHazirla(t, ayar);
+    if (oturumGetir(req, token) !== o) return res.status(409).json({ error: 'Analizin süresi doldu. Veritabanını yeniden okuyun.' });
+    if (o.tablolar[id] !== t) return res.json({ tablo: ozet(o.tablolar[id], id, req.user.id) });
+    if (!hazir) return res.status(409).json({ error: 'Tablonun sütunları değişti. Veritabanını yeniden okuyun.' });
+    if (oturumBayti(o) - tabloBayti(t) + tabloBayti(hazir) > butce.token) return res.status(413).json({ error: BUTCE_HATASI });
+    hazir.dosya_ozeti = V.tabloOzeti(hazir);
+    o.tablolar[id] = hazir;
+    baytButcesi(o, o.tablolar.length);
+    res.json({ tablo: ozet(hazir, id, req.user.id) });
+  } catch {
+    res.status(502).json({ error: 'Tablonun satırları okunamadı. Bağlantıyı ve okuma iznini kontrol edin.' });
+  }
+});
+
 // Aktarim sonrasi katalog duzenleme (TITCK ile tamamlama, ad temizligi)
 router.post('/duzenle', (req, res) => res.json(V.katalogDuzenle()));
 
@@ -224,12 +260,11 @@ router.post('/analiz', express.raw({ type: () => true, limit: '150mb' }), (req, 
     t.dosya_ozeti = dosyaOzeti;
   }
   const ilk = o.tablolar.length;
-  o.tablolar.push(...tablolar);
-  if (o.tablolar.length > 100) o.tablolar.length = 100;
+  o.tablolar.push(...tablolar.slice(0, dosyaYeri(o)));
   if (!baytButcesi(o, ilk)) return res.status(413).json({ error: BUTCE_HATASI });
   const ozetler = o.tablolar.map((t, i) => ozet(t, i, req.user.id));
   const oncekiAktarim = V.oncekiAktarimBul(dosyaOzeti);
-  res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: V.otomatikSecim(ozetler), onceki_aktarim: oncekiAktarim });
+  res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: otomatikOner(ozetler), onceki_aktarim: oncekiAktarim });
 });
 
 function istekCoz(req, is) {
@@ -237,6 +272,8 @@ function istekCoz(req, is) {
   if (!o) return { hata: 'Yüklenen dosyaların süresi doldu; yeniden yükleyin' };
   const t = o.tablolar[Number(is.id)];
   if (!t) return { hata: 'Tablo bulunamadı' };
+  if (t.sql_kaynak && !Y.desteklenirMi().destek) return { hata: 'Yerel veritabanı aktarımı bu ortamda kapalı.' };
+  if (t.yalniz_onizleme) return { hata: 'Önce tablonun aktarım satırlarını okuyun.' };
   if (!Object.hasOwn(V.ALANLAR, is.tur)) return { hata: 'Geçersiz veri türü' };
   const eslestirme = {};
   const kullanilan = new Set();

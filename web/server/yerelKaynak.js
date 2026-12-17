@@ -11,7 +11,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const childProcess = require('child_process');
-const { dosyadanTablolar, okumaHatasiMetni } = require('./veriOkuyucu');
+const { dosyadanTablolar, okumaHatasiMetni, veritabaniTablosu, EN_FAZLA_SATIR } = require('./veriOkuyucu');
 const V = require('./veriTasima');
 
 const ANAHTAR = /eczane|farma|pharma|ecza|medula|ilac|ilaç|recete|reçete/i;
@@ -285,6 +285,27 @@ function Hata-Kodu($e) {
   return 'sunucu_yok'
 }`;
 
+const sqlNesneAdi = (sema, tablo) => [sema, tablo].map((ad) => `[${String(ad).replace(/]/g, ']]')}]`).join('.');
+const SQL_SATIRLARI = `
+function Oku-Satirlar($komut) {
+  $satirlar = New-Object 'System.Collections.Generic.List[object]'
+  $r = $komut.ExecuteReader()
+  try {
+    $basliklar = @(for ($i = 0; $i -lt $r.FieldCount; $i++) { $r.GetName($i) })
+    while ($r.Read()) {
+      $satir = New-Object 'object[]' $r.FieldCount
+      for ($i = 0; $i -lt $r.FieldCount; $i++) {
+        if ($r.IsDBNull($i)) { continue }
+        $deger = $r.GetValue($i)
+        if ($deger -is [byte[]]) { continue }
+        $satir[$i] = $deger.ToString()
+      }
+      $satirlar.Add($satir)
+    }
+    return @{ basliklar = $basliklar; satirlar = $satirlar.ToArray() }
+  } finally { $r.Dispose() }
+}`;
+
 const BETIKLER = {
   // Kayit defterindeki yuklu programlar ve yerel SQL Server ornekleri (64/32 bit kayit, calisan servisler, LocalDB)
   programlar: () => `
@@ -337,7 +358,8 @@ try {
   sqlListele: ({ sunucu, veritabani, sqlGiris }) => `
 ${sqlBaslat(sunucu, sqlGiris)}
 ${SQL_HATA_KODU}
-$sonuc = @()
+${SQL_SATIRLARI}
+$sonuc = New-Object 'System.Collections.Generic.List[object]'
 ${veritabani ? `$dbs = @(${psMetin(veritabani)})` : `
 $cn = Ac-Kaynak 'master'
 try {
@@ -349,27 +371,55 @@ foreach ($d in $dbs) {
   try {
     $cn = Ac-Kaynak $d
     try {
-      $c = $cn.CreateCommand()
-      $c.CommandText = "SELECT s.name, t.name, SUM(p.rows), STUFF((SELECT '|' + c.name FROM sys.columns c WHERE c.object_id = t.object_id ORDER BY c.column_id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 1, '') FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id JOIN sys.partitions p ON p.object_id = t.object_id AND p.index_id IN (0,1) GROUP BY s.name, t.name, t.object_id"
+      $c = $cn.CreateCommand(); $c.CommandTimeout = 10
+      $c.CommandText = "SELECT o.object_id, s.name, o.name, o.type, c.name FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id LEFT JOIN sys.columns c ON c.object_id = o.object_id WHERE o.type IN ('U', 'V') AND o.is_ms_shipped = 0 ORDER BY s.name, o.name, c.column_id"
       $r = $c.ExecuteReader()
-      while ($r.Read()) { $sonuc += @{ veritabani = $d; sema = $r.GetString(0); tablo = $r.GetString(1); satir = [int64]$r.GetValue(2); sutunlar = [string]$r.GetValue(3) } }
+      $nesneler = [ordered]@{}
+      try {
+        while ($r.Read()) {
+          $id = [string]$r.GetInt32(0)
+          if (!$nesneler.Contains($id)) {
+            $nesneler[$id] = @{ veritabani = $d; sema = $r.GetString(1); tablo = $r.GetString(2); nesne_turu = $r.GetString(3).Trim(); satir = $null; basliklar = (New-Object 'System.Collections.Generic.List[string]'); satirlar = @() }
+          }
+          if (!$r.IsDBNull(4)) { $nesneler[$id].basliklar.Add($r.GetString(4)) }
+        }
+      } finally { $r.Dispose() }
+      foreach ($t in $nesneler.Values) {
+        $t.basliklar = $t.basliklar.ToArray()
+        ${veritabani ? `
+        $ad = '[' + $t.sema.Replace(']', ']]') + '].[' + $t.tablo.Replace(']', ']]') + ']'
+        try {
+          $c.CommandText = 'SELECT COUNT_BIG(*) FROM ' + $ad
+          $t.satir = [int64]$c.ExecuteScalar()
+        } catch { $t.sayim_hatasi = $true }
+        try {
+          $c.CommandText = 'SELECT TOP 5 * FROM ' + $ad
+          $ornek = Oku-Satirlar $c
+          $t.basliklar = $ornek.basliklar
+          $t.satirlar = $ornek.satirlar
+        } catch { $t.onizleme_hatasi = $true }` : ''}
+        $sonuc.Add($t)
+      }
     } finally { $cn.Dispose() }
   } catch {
     ${veritabani ? "@{ durum = (Hata-Kodu $_.Exception) } | ConvertTo-Json -Compress; return" : "[Console]::Error.WriteLine('ECZAM_YEREL_SQL')"}
   }
 }
-@($sonuc) | ConvertTo-Json -Depth 3 -Compress`,
-  // Secilen tabloyu CSV'ye (UTF-8) disa aktar
-  sqlAktar: ({ sunucu, veritabani, sema, tablo, cikti, ust, sqlGiris }) => `
+ConvertTo-Json -InputObject ($sonuc.ToArray()) -Depth 6 -Compress`,
+  // Seçilen tabloyu bir aktarım için oku.
+  sqlAktar: ({ sunucu, veritabani, sema, tablo, ust, sqlGiris }) => `
 ${sqlBaslat(sunucu, sqlGiris)}
+${SQL_SATIRLARI}
 $cn = Ac-Kaynak ${psMetin(veritabani)}
 try {
   $c = $cn.CreateCommand(); $c.CommandTimeout = 120
-  $c.CommandText = ${psMetin(`SELECT TOP ${Math.min(100000, Math.max(1, Number.parseInt(ust, 10) || 100000))} * FROM [${String(sema).replace(/]/g, ']]')}].[${String(tablo).replace(/]/g, ']]')}]`)}
-  $da = New-Object System.Data.SqlClient.SqlDataAdapter $c; $dt = New-Object System.Data.DataTable; [void]$da.Fill($dt)
-} finally { $cn.Dispose() }
-$dt | Select-Object * -ExcludeProperty RowError, RowState, Table, ItemArray, HasErrors | Export-Csv -Path ${psMetin(cikti)} -NoTypeInformation -Encoding UTF8
-'{"ok":true}'`,
+  $c.CommandText = ${psMetin(`SELECT COUNT_BIG(*) FROM ${sqlNesneAdi(sema, tablo)}`)}
+  $sayim = [int64]$c.ExecuteScalar()
+  $c.CommandText = ${psMetin(`SELECT TOP ${Math.min(EN_FAZLA_SATIR, Math.max(1, Number.parseInt(ust, 10) || EN_FAZLA_SATIR))} * FROM ${sqlNesneAdi(sema, tablo)}`)}
+  $sonuc = Oku-Satirlar $c
+  $sonuc.satir = $sayim
+  ConvertTo-Json -InputObject $sonuc -Depth 6 -Compress
+} finally { $cn.Dispose() }`,
   // Access dosyasindaki tablolar ve sutunlar
   accessListele: ({ dosya }) => `
 $ErrorActionPreference='Stop'
@@ -474,7 +524,6 @@ function sqlOrnekleriTopla(r) {
   return [...gorulen.values()];
 }
 
-const sqlAdaylari = (tablolar) => tablolar.filter((t) => t.puan >= 3).sort((a, b) => b.puan - a.puan || b.satir - a.satir);
 const SQL_DURUM = {
   baglandi: 'Bağlandı.',
   sunucu_yok: 'Sunucu bulunamadı veya yanıt vermedi.',
@@ -515,8 +564,24 @@ async function sqlDene(ayar) {
   }
 }
 
+function sqlTablo(kaynak, sonuc, sqlGiris, onizleme = false) {
+  const basliklar = sonuc.basliklar;
+  const gizliSutunlar = basliklar.map((ad) =>
+    /sifre|parola|password|passwd|connectionstring|connstr|baglantidize|token|secret|apikey/.test(
+      ad.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').replace(/[^a-z]/g, '')
+    )
+  );
+  const satirlar = sonuc.satirlar.slice(0, onizleme ? 5 : EN_FAZLA_SATIR).map((s) => s.map((deger, i) => {
+    if (gizliSutunlar[i]) return null;
+    if (typeof deger !== 'string') return deger;
+    if (sqlGiris?.sifre && deger.includes(sqlGiris.sifre)) return null;
+    if (/\b(?:data source|server|initial catalog|database|provider|uid|pwd|password|integrated security)\s*=.*;/is.test(deger)) return null;
+    return onizleme ? deger.slice(0, 200) : deger;
+  }));
+  return veritabaniTablosu(kaynak, basliklar, satirlar, sonuc.satir, onizleme);
+}
+
 async function sqlSecileniOku(ayar, veritabani) {
-  const k = { tur: 'sqlserver', ad: veritabani, veritabani, sunucu: ayar.sunucu };
   const uyari = (metin) => ({ tablolar: [], uyarilar: [`${veritabani}: ${metin}`] });
   let sonuc;
   try {
@@ -525,9 +590,20 @@ async function sqlSecileniOku(ayar, veritabani) {
     return uyari(SQL_DURUM.sunucu_yok);
   }
   if (sonuc?.durum) return uyari(sqlDurumu(sonuc.durum).mesaj);
-  k.adaylar = sqlAdaylari(dizi(sonuc).filter((t) => t.satir > 0).map((t) => ({ ...t, ...tabloPuani(t.sutunlar, t.tablo) })));
-  if (!k.adaylar.length) return uyari('Eşleştirilebilen dolu tablo bulunamadı.');
-  return kaynakOku(k, ayar.sqlGiris);
+  const tablolar = dizi(sonuc).map((t) => ({
+    ...sqlTablo(`${veritabani} › ${t.sema}.${t.tablo}`, t, ayar.sqlGiris, true),
+    sql_kaynak: { sunucu: ayar.sunucu, veritabani, sema: t.sema, tablo: t.tablo, sql_giris: Boolean(ayar.sqlGiris) },
+    nesne_turu: t.nesne_turu === 'V' ? 'gorunum' : 'tablo',
+    onizleme_hatasi: Boolean(t.onizleme_hatasi),
+    yalniz_onizleme: true
+  }));
+  return tablolar.length ? { tablolar, uyarilar: [] } : uyari('Tablo veya görünüm bulunamadı.');
+}
+
+async function sqlTabloHazirla(t, ayar) {
+  const sonuc = await powershell('sqlAktar', { ...t.sql_kaynak, ...ayar, ust: EN_FAZLA_SATIR });
+  if (!sonuc.basliklar || sonuc.basliklar.length !== t.basliklar.length || sonuc.basliklar.some((ad, i) => ad !== t.basliklar[i])) return null;
+  return { ...t, ...sqlTablo(t.kaynak, sonuc, ayar.sqlGiris), yalniz_onizleme: false, onizleme_hatasi: false };
 }
 
 // ---- Tarama: programlar + kaynaklar ----
@@ -589,18 +665,6 @@ async function tara(secim) {
       gruplar.get(t.veritabani).push(t);
     }
     for (const [vt, ts] of gruplar) {
-      const dolu = ts.filter((t) => t.satir > 0);
-      if (!dolu.length) {
-        sebepler.push({ bolum: 'sqlserver', kod: 'bos_veritabani', hedef: `${vt} (SQL Server ${sunucu})`, neden: `${ts.length} tablo incelendi ancak hepsi boş (0 satır).` });
-        continue;
-      }
-      const puanli = dolu.map((t) => ({ ...t, ...tabloPuani(t.sutunlar, t.tablo) }));
-      const adaylar = sqlAdaylari(puanli);
-      if (!adaylar.length) {
-        const enYuksek = Math.max(...puanli.map((t) => t.puan));
-        sebepler.push({ bolum: 'sqlserver', kod: 'tablo_esigi_altinda', hedef: `${vt} (SQL Server ${sunucu})`, neden: `${dolu.length} dolu tablo incelendi ancak hiçbiri ürün, müşteri veya tedarikçi tablosu eşiğine (en az 3 puan) ulaşamadı (en yüksek puan: ${enYuksek}).` });
-        continue;
-      }
       kaynaklar.push({
         id: id(`s:${sunucu}:${vt}`),
         tur: 'sqlserver',
@@ -609,8 +673,7 @@ async function tara(secim) {
         sunucu,
         veritabani: vt,
         okunur: true,
-        tablo_sayisi: ts.length,
-        adaylar: adaylar.slice(0, 12).map((t) => ({ sema: t.sema, tablo: t.tablo, satir: t.satir, tur: t.tur, puan: t.puan, alanlar: t.alanlar }))
+        tablo_sayisi: ts.length
       });
     }
   }
@@ -621,25 +684,14 @@ async function tara(secim) {
 }
 
 // ---- Secilen kaynagi tablolara cevir ----
-async function kaynakOku(k, sqlGiris) {
+async function kaynakOku(k) {
   if (k.tur === 'dosya') return dosyadanTablolar(fs.readFileSync(k.yol), k.ad);
+  if (k.tur === 'sqlserver') return sqlSecileniOku({ sunucu: k.sunucu }, k.veritabani);
   const gecici = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-yerel-'));
   const tablolar = [];
   const uyarilar = [];
   try {
-    if (k.tur === 'sqlserver') {
-      // Yalnizca isimize yarayan aday tablolar disa aktarilir (yuzlerce tablo okunmaz)
-      for (const [i, t] of (k.adaylar || []).slice(0, 8).entries()) {
-        const cikti = path.join(gecici, `t${i}.csv`);
-        try {
-          await powershell('sqlAktar', { sunucu: k.sunucu, veritabani: k.veritabani, sema: t.sema, tablo: t.tablo, cikti, ust: 100000, sqlGiris });
-          const r = dosyadanTablolar(fs.readFileSync(cikti), `${k.veritabani}.${t.tablo}.csv`);
-          tablolar.push(...r.tablolar.map((x) => ({ ...x, kaynak: `${k.veritabani} › ${t.sema}.${t.tablo}` })));
-        } catch (err) {
-          uyarilar.push(`${t.tablo}: okunamadı (${okumaHatasiMetni(err)})`);
-        }
-      }
-    } else if (k.tur === 'access') {
+    if (k.tur === 'access') {
       let liste = [];
       for (const x86 of [false, true]) {
         try {
@@ -676,4 +728,4 @@ async function kaynakOku(k, sqlGiris) {
   return { tablolar, uyarilar };
 }
 
-module.exports = { desteklenirMi, tara, kaynakOku, klasorTara, gezginKokleri, gezginYolu, klasorListele, sqlSunuculari, sqlAyarlari, sqlDene, sqlSecileniOku, tabloPuani, powershellAyarla, BETIKLER };
+module.exports = { desteklenirMi, tara, kaynakOku, klasorTara, gezginKokleri, gezginYolu, klasorListele, sqlSunuculari, sqlAyarlari, sqlDene, sqlSecileniOku, sqlTabloHazirla, tabloPuani, powershellAyarla, BETIKLER };

@@ -84,7 +84,7 @@ test('yerel seçenekler ve okuma yöneticiyle sınırlıdır; bulut modunda yük
   assert.equal((await eczaci.get(`${API}/secenekler`)).status, 403);
   ortamAyarla(t, 'ECZAM_BULUT', '1');
   assert.equal((await admin.get(`${API}/secenekler`)).data.destek, false);
-  for (const rota of ['/klasor', '/tara', '/oku', '/sql/dene', '/sql/oku']) {
+  for (const rota of ['/klasor', '/tara', '/oku', '/sql/dene', '/sql/oku', '/sql/hazirla']) {
     assert.equal((await eczaci.post(`${API}${rota}`)).status, 403);
     assert.equal((await admin.post(`${API}${rota}`)).status, 403);
   }
@@ -129,27 +129,62 @@ test('SQL sunucuları, bağlantı durumları, boş ve erişilemeyen veritabanlar
   assert.equal(uzak.status, 400);
 });
 
-test('SQL kullanıcı girişiyle yalnız işaretlenen veritabanı analiz edilir; kimlik bilgisi yanıta girmez', async (t) => {
-  const { admin } = await yerelOrtam(t);
+test('SQL seçilen veritabanındaki tüm nesneleri sayar, beş satır gösterir ve aktarımı açık seçime bırakır', async (t) => {
+  const { admin, base } = await yerelOrtam(t);
   const sifre = 'test-test-test';
   const ad = 'Deneme;Arsiv';
+  const baglanti = ['Server=localhost', 'Database=Deneme Arsiv'].join(';');
+  const basliklar = ['Barkod', 'UrunAdi', 'Fiyat', 'Stok', 'SQL Şifre', 'Not'];
+  const satirlar = Array.from({ length: 7 }, (_, i) => ['8690000000001', `Deneme Urun ${i + 1}`, '12', '3', sifre, baglanti]);
   const islemler = [];
   Y.powershellAyarla(async (islem, ayar) => {
     assert.deepEqual(ayar.sqlGiris, { kullanici: 'deneme', sifre });
     islemler.push([islem, ayar.veritabani]);
     if (islem === 'sqlDene') return { durum: 'baglandi', veritabanlari: [{ ad, satir: 1, durum: 'baglandi' }, { ad: 'Deneme Diger', satir: 1, durum: 'baglandi' }] };
-    if (islem === 'sqlListele') return { veritabani: ad, sema: 'dbo', tablo: 'Urunler', satir: 1, sutunlar: 'Barkod|UrunAdi|Fiyat|Stok' };
+    if (islem === 'sqlListele') return [
+      ...Array.from({ length: 101 }, (_, i) => ({
+        veritabani: ad, sema: 'dbo', tablo: `Deneme Kayit ${i + 1}`, nesne_turu: 'U',
+        satir: 0, basliklar: ['Deneme Kod'], satirlar: []
+      })),
+      { veritabani: ad, sema: 'arsiv', tablo: 'Urunler', nesne_turu: 'V', satir: 7, basliklar, satirlar },
+      { veritabani: ad, sema: 'arsiv', tablo: 'Deneme Kapali', nesne_turu: 'V', satir: null, basliklar: ['Deneme Kod'], satirlar: [], onizleme_hatasi: true }
+    ];
     assert.equal(islem, 'sqlAktar');
-    fs.writeFileSync(ayar.cikti, CSV);
-    return { ok: true };
+    assert.equal(ayar.sema, 'arsiv');
+    assert.equal(ayar.tablo, 'Urunler');
+    return { basliklar, satirlar, satir: 7 };
   });
   const giris = { sunucu: '.\\SQLEXPRESS', giris: 'sql', kullanici: 'deneme', sifre };
   assert.equal((await admin.post(`${API}/sql/dene`, giris)).data.durum, 'baglandi');
   const sonuc = await admin.post(`${API}/sql/oku`, { ...giris, veritabanlari: [ad] });
   assert.equal(sonuc.status, 200);
-  assert.equal(sonuc.data.tablolar[0].satir_sayisi, 1);
+  assert.equal(sonuc.data.tablolar.length, 103);
+  assert.deepEqual(sonuc.data.otomatik, []);
+  assert.equal(sonuc.data.tablolar[0].toplam_satir, 0);
+  assert.deepEqual(sonuc.data.tablolar[0].ornek, []);
+  const gorunum = sonuc.data.tablolar[101];
+  assert.equal(gorunum.nesne_turu, 'gorunum');
+  assert.equal(gorunum.toplam_satir, 7);
+  assert.equal(gorunum.oneri_turu, 'urun');
+  assert.equal(gorunum.tur, null);
+  assert.deepEqual(gorunum.ornek, satirlar.slice(0, 5).map((s) => [...s.slice(0, 4), null, null]));
+  assert.equal(sonuc.data.tablolar[102].toplam_satir, null);
+  assert.equal(sonuc.data.tablolar[102].onizleme_hatasi, true);
+  const token = sonuc.data.token;
+  const islem = { token, id: gorunum.id, tur: 'tedarikci', eslestirme: { 1: 'firma_adi' } };
+  assert.equal((await admin.post('/api/veri-tasima/onizle', islem)).status, 400);
+  assert.deepEqual(islemler, [['sqlDene', undefined], ['sqlListele', ad]]);
+  const eczaci = await girisliIstemci(base, 'eczaci');
+  assert.equal((await eczaci.post(`${API}/sql/hazirla`, { token, id: gorunum.id, kullanici: 'deneme', sifre })).status, 403);
+  assert.equal((await admin.post(`${API}/sql/hazirla`, { token, id: gorunum.id })).status, 400);
+  const hazir = await admin.post(`${API}/sql/hazirla`, { token, id: gorunum.id, kullanici: 'deneme', sifre, tablo: 'Deneme Diger' });
+  assert.equal(hazir.status, 200);
+  assert.equal(hazir.data.tablo.yalniz_onizleme, false);
+  assert.equal(hazir.data.tablo.satir_sayisi, 7);
+  assert.equal((await admin.post('/api/veri-tasima/onizle', islem)).status, 200);
   assert.deepEqual(islemler, [['sqlDene', undefined], ['sqlListele', ad], ['sqlAktar', ad]]);
-  assert.ok(!JSON.stringify(sonuc.data).includes(sifre));
+  assert.ok(!JSON.stringify([sonuc.data, hazir.data]).includes(sifre));
+  assert.ok(!JSON.stringify([sonuc.data, hazir.data]).includes(baglanti));
 });
 
 test('SqlClient salt okunur açılır, şifre yalnız stdin üzerinden iletilir ve süreç hatası temizlenir', async (t) => {
@@ -170,9 +205,42 @@ test('SqlClient salt okunur açılır, şifre yalnız stdin üzerinden iletilir 
   for (const islem of ['sqlDene', 'sqlListele', 'sqlAktar']) {
     const betik = Y.BETIKLER[islem]({ sunucu: 'localhost', veritabani: 'Deneme', sema: 'dbo', tablo: 'Urunler', cikti: 'deneme.csv', sqlGiris: giris });
     assert.match(betik, /ApplicationIntent\]::ReadOnly/);
-    assert.match(betik, /CommandText = ["']SELECT /);
+    const komutlar = [...betik.matchAll(/CommandText = (["'])(\w+)/g)];
+    assert.ok(komutlar.length);
+    assert.ok(komutlar.every((komut) => komut[2] === 'SELECT'));
     assert.ok(!betik.includes(sifre));
   }
+});
+
+test('SQL listeleme betiği tabloları ve görünümleri sayar ve önizlemeyi beş satırla sınırlar', () => {
+  const betik = Y.BETIKLER.sqlListele({ sunucu: 'localhost', veritabani: "Deneme 'Arsiv'" });
+  assert.match(betik, /o\.type IN \('U', 'V'\)/);
+  assert.match(betik, /SELECT COUNT_BIG\(\*\) FROM/);
+  assert.match(betik, /SELECT TOP 5 \* FROM/);
+  assert.match(betik, /\.Replace\('\]', '\]\]'\)/);
+  assert.match(betik, /'Deneme ''Arsiv'''/);
+});
+
+test('veritabanı kartı tür seçilmeden ve atlandığında önizlemeyi gösterir', () => {
+  const kaynak = fs.readFileSync(require.resolve('../public/js/views/veriTasima.js'), 'utf8');
+  const tabloKarti = runInNewContext(kaynak.replace('  Views.veriTasima = view;', '  globalThis.tabloKarti = tabloKarti;') + '\ntabloKarti;', {
+    UI: { esc: (s) => String(s ?? '').replace(/</g, '&lt;').replace(/"/g, '&quot;') }
+  });
+  const tablo = {
+    id: 9, kaynak: 'Deneme › dbo.<Gorunum>', nesne_turu: 'gorunum', tur: 'musteri', oneri_turu: 'musteri',
+    yalniz_onizleme: true, toplam_satir: 12, satir_sayisi: 5, basliklar: ['Ad Soyad'], eslestirme: {},
+    ornek: Array.from({ length: 6 }, (_, i) => [`Deneme Musteri ${i + 1}`])
+  };
+  const html = tabloKarti(tablo);
+  assert.match(html, /Görünüm · 12 satır/);
+  assert.match(html, /&lt;Gorunum>/);
+  assert.match(html, /Müşteri olabilir/);
+  assert.match(html, /value="" disabled selected/);
+  for (const tur of ['urun', 'musteri', 'tedarikci', 'atla']) assert.match(html, new RegExp(`value="${tur}"`));
+  assert.equal((html.match(/<tr data-satir=/g) || []).length, 5);
+  assert.doesNotMatch(html, /Musteri 6|data-sql-hazirla/);
+  assert.match(html, /max-width:100%;overflow-x:auto/);
+  assert.match(tabloKarti({ ...tablo, secilen_tur: 'atla' }), /Deneme Musteri 5/);
 });
 
 test('arayüz taramadan önce seçenekleri çizer, dar düzen ve sürükle-bırak girişi korunur', async () => {

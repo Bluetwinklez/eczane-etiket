@@ -65,7 +65,7 @@ test('tara: SQL servisi bulunamadığında sql_servisi_yok sebebi döner', async
   assert.ok(r.sebepler.some((s) => s.bolum === 'sqlserver' && s.kod === 'sql_servisi_yok'));
 });
 
-test('tara: SQL bağlantı reddedildi, izin yok, tablo eşiği altında ve boş veritabanı sebeplerini döner; iç hata sızdırmaz', async (t) => {
+test('tara: SQL hatalarını temizler ve boş ya da eşleşmeyen tablolu veritabanlarını listeler', async (t) => {
   const kok = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-sql-sebep-'));
   const eskiKok = process.env.ECZAM_TARAMA_KOKLERI;
   process.env.ECZAM_TARAMA_KOKLERI = kok;
@@ -99,8 +99,9 @@ test('tara: SQL bağlantı reddedildi, izin yok, tablo eşiği altında ve boş 
   const r = await Y.tara();
   assert.ok(r.sebepler.some((s) => s.kod === 'baglanti_reddedildi' && s.hedef.includes('REDDEDILDI')));
   assert.ok(r.sebepler.some((s) => s.kod === 'izin_yok' && s.hedef.includes('IZINSIZ')));
-  assert.ok(r.sebepler.some((s) => s.kod === 'tablo_esigi_altinda' && s.hedef.includes('DenemeEsikDB')));
-  assert.ok(r.sebepler.some((s) => s.kod === 'bos_veritabani' && s.hedef.includes('DenemeBosDB')));
+  assert.deepEqual(r.kaynaklar.filter((k) => k.tur === 'sqlserver').map((k) => [k.veritabani, k.tablo_sayisi]), [
+    ['DenemeEsikDB', 1], ['DenemeBosDB', 1]
+  ]);
   const tumMetin = JSON.stringify(r.sebepler);
   assert.ok(!tumMetin.includes('test-test-test'), 'bağlantı ayrıntısı ekrana sızmamalı');
   assert.ok(!tumMetin.includes('Login failed'), 'ham SQL hatası ekrana sızmamalı');
@@ -148,7 +149,7 @@ test('arayüz: yerelTara tarama sebeplerini ekranda gösterir ve HTML kaçışı
             kaynaklar: [],
             sebepler: [
               { bolum: 'klasor', kod: 'klasor_yok', hedef: 'D:\\<Deneme>', neden: 'Klasör bulunamadı.' },
-              { bolum: 'sqlserver', kod: 'tablo_esigi_altinda', hedef: 'DenemeDB', neden: '2 dolu tablo incelendi ancak eşiğe ulaşamadı.' }
+              { bolum: 'sqlserver', kod: 'izin_yok', hedef: 'DenemeDB', neden: 'Veritabanı erişim izni yok.' }
             ]
           };
         }
@@ -165,7 +166,7 @@ test('arayüz: yerelTara tarama sebeplerini ekranda gösterir ve HTML kaçışı
   await yerelTara(container);
   assert.match(kutu.innerHTML, /id="vt-tarama-sebepleri" open/);
   assert.match(kutu.innerHTML, /Klasör yok/);
-  assert.match(kutu.innerHTML, /Eşik altında/);
+  assert.match(kutu.innerHTML, /İzin yok/);
   assert.match(kutu.innerHTML, /D:\\&lt;Deneme&gt;/);
   assert.ok(!kutu.innerHTML.includes('<Deneme>'), 'HTML kaçışı uygulanmalı');
 });
