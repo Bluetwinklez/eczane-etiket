@@ -301,3 +301,46 @@ test('eski demo sunucusu kayıtlıysa QR bağlantısı gösterilir', () => {
   assert.equal(oku('mobil-uygulama', 'www', 'baglan.js').includes('Demo ile dene'), false);
   assert.equal(oku('.github', 'workflows', 'testflight.yml').includes('ECZAM_MOBIL_ACILIS=demo'), false, 'TestFlight derlemesi demoyla acilmaz');
 });
+
+test('iPhone kabuğunda yerleşik barkod okuyucu yolu açık (A6)', async () => {
+  const pkg = JSON.parse(oku('mobil-uygulama', 'package.json'));
+  assert.ok(pkg.dependencies['@capacitor/barcode-scanner']);
+  const spm = oku('mobil-uygulama', 'ios', 'App', 'CapApp-SPM', 'Package.swift');
+  assert.match(spm, /CapacitorBarcodeScanner/);
+
+  const elements = new Map();
+  const element = () => ({
+    events: {}, children: [], hidden: false, disabled: false, value: '', style: {},
+    addEventListener(name, fn) { this.events[name] = fn; },
+    appendChild(child) { this.children.push(child); },
+    querySelector: () => element(),
+  });
+  const get = (id) => {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  };
+  const cagrilar = [];
+  const context = {
+    document: { querySelector: get, createElement: element },
+    location: { search: '', replace() {} },
+    localStorage: { getItem: () => '', setItem() {}, removeItem() {} },
+    fetch: async () => ({ ok: false }),
+    Capacitor: {
+      getPlatform: () => 'ios',
+      Plugins: {
+        CapacitorBarcodeScanner: {
+          scanBarcode: async (opts) => {
+            cagrilar.push(opts);
+            return { ScanResult: '' };
+          }
+        }
+      }
+    },
+    URL, URLSearchParams, AbortController,
+    setTimeout: () => 1, clearTimeout() {},
+  };
+  context.window = context;
+  vm.runInNewContext(oku('mobil-uygulama', 'www', 'baglan.js'), context);
+  await get('#qr-oku').events.click();
+  assert.deepEqual(cagrilar, [{ hint: 11, cameraDirection: 1, scanOrientation: 1 }]);
+});

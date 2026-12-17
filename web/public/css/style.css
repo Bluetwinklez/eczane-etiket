@@ -1357,6 +1357,7 @@ th.num .fa-sirala { text-align: right; width: 100%; }
 .telefon-bagla ol, .telefon-bagla ul { padding-inline-start: 1.4em; }
 .telefon-bagla li + li { margin-top: 5px; }
 .telefon-bagla-adresler code { white-space: normal; }
+.telefon-bagla-parmak-izi { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
 #telefon-bagla-adres { max-width: 100%; }
 #telefon-bagla-qr svg {
   display: block;

@@ -249,6 +249,11 @@ label.etiket { display: block; font-weight: 700; margin: 0 0 6px 6px; font-size:
 @media (max-width: 360px) { .mk-parti-skt { grid-template-columns: minmax(0, 1fr); } }
 @keyframes yukari { from { transform: translateY(40%); opacity: 0; } }
 .sayfa > h2:first-of-type, .sayfa > .urun-baslik { padding-right: 44px; }
+.sertifika-adimlar { margin: 0 0 14px; padding-inline-start: 20px; font-size: 14px; line-height: 1.5; }
+.sertifika-adimlar li + li { margin-top: 8px; }
+.sertifika-kutu { background: var(--beyaz); border-radius: 16px; padding: 12px 14px; margin-bottom: 12px; box-shadow: var(--golge-kucuk); min-width: 0; max-width: 100%; }
+.sertifika-kod { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.45; color: var(--metin); overflow-wrap: anywhere; word-break: break-all; user-select: all; }
+.sertifika-eylemler { display: grid; gap: 10px; }
 
 /* Urun detay: buyuk gorsel, adet secici, toplam fiyat */
 .urun-gorsel { background: linear-gradient(160deg, #d9edfc, #f1f7fd); border-radius: 26px; height: 210px; display: flex; align-items: center; justify-content: center; margin: 6px 0 14px; position: relative; }
