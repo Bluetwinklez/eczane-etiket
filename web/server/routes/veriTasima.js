@@ -288,7 +288,14 @@ function istekCoz(req, is) {
   if (eksik) return { hata: `${t.kaynak}: ${eksik}` };
   return { t, eslestirme };
 }
-const secenek = (req, kuru) => ({ subeId: req.user.sube_id, kullaniciId: req.user.id, stokUzerineYaz: req.body.stok_uzerine_yaz !== false, fiyatGuncelle: req.body.fiyat_guncelle !== false, kuru });
+const secenek = (req, kuru) => ({
+  subeId: req.user.sube_id,
+  kullaniciId: req.user.id,
+  stokUzerineYaz: req.body.stok_uzerine_yaz !== false,
+  stogaDokunma: req.body.stoga_dokunma === true,
+  fiyatGuncelle: req.body.fiyat_guncelle !== false,
+  kuru
+});
 
 router.post('/profil', (req, res) => {
   const c = istekCoz(req, req.body || {});

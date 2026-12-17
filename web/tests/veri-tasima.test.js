@@ -195,6 +195,73 @@ test('stok uzerine yazilarak azaltilirsa partiler de azalir (parti toplami stokl
   assert.equal(partiToplami(), ilac.stok);
 });
 
+test('Stoğa dokunma yeni ürün ve müşteri aktarırken stok, parti ve hareket kayıtlarını korur', async () => {
+  const { randomBytes } = require('node:crypto');
+  const { db } = require('../server/db');
+  const { aktar } = require('../server/veriTasima');
+  const s = await sunucuBaslat();
+  try {
+    const admin = await girisliIstemci(s.base, 'admin');
+    const mevcutBarkod = '9999900000751';
+    const yeniBarkod = '9999900000752';
+    const mevcutAd = 'Deneme Urun 751';
+    const yeniAd = 'Deneme Urun 752';
+    const musteriAd = 'Deneme Musteri 75';
+    aktar('urun', { satirlar: [[mevcutAd, mevcutBarkod, 7, 'P1', 10]] },
+      { 0: 'ad', 1: 'barkod', 2: 'stok', 3: 'parti_no', 4: 'satis_fiyati' },
+      { subeId: 1, kullaniciId: 1, stokUzerineYaz: true });
+
+    const stokKayitlari = () => ['ilac_stok', 'ilac_partileri', 'stok_hareketleri'].map((tablo) => db.prepare(
+      `SELECT k.* FROM ${tablo} k JOIN ilaclar i ON i.id = k.ilac_id WHERE i.barkod IN (?, ?) ORDER BY k.rowid`
+    ).all(mevcutBarkod, yeniBarkod));
+    const oncekiStok = stokKayitlari();
+    assert.deepEqual(oncekiStok.map((kayitlar) => kayitlar.length), [1, 1, 1]);
+    assert.equal(oncekiStok[0][0].stok, 7);
+
+    const yukle = async (ad, govde, token) => {
+      const sorgu = new URLSearchParams({ ad });
+      if (token) sorgu.set('token', token);
+      const cevap = await fetch(`${s.base}/api/veri-tasima/analiz?${sorgu}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Cookie: admin.cerez() }, body: govde
+      });
+      assert.equal(cevap.status, 200);
+      return cevap.json();
+    };
+    const urun = await yukle('deneme-stok.csv', [
+      'Ürün Adı;Barkod;Stok;Parti No;Satış Fiyatı',
+      `${mevcutAd};${mevcutBarkod};30;P2;25`,
+      `${yeniAd};${yeniBarkod};12;P3;15`
+    ].join('\n'));
+    const musteri = await yukle('deneme-musteri.csv', `Ad Soyad;Bakiye\n${musteriAd};25`, urun.token);
+    const islemler = [urun.tablolar[0], musteri.tablolar[0]].map(({ id, tur, eslestirme }) => ({ id, tur, eslestirme }));
+    const secenek = { token: urun.token, stoga_dokunma: true };
+
+    const onizleme = await admin.post('/api/veri-tasima/onizle', { ...secenek, ...islemler[0] });
+    assert.equal(onizleme.status, 200);
+    assert.equal(onizleme.data.stok_girisi, 0);
+    const kuru = await admin.post('/api/veri-tasima/kuru-calistir', { ...secenek, islemler, stok_uzerine_yaz: false });
+    assert.equal(kuru.status, 200);
+    assert.equal(kuru.data.karsilastirma.dosya.toplam_stok, 42);
+    assert.equal(kuru.data.karsilastirma.yazilan.toplam_stok, 0);
+
+    const isId = randomBytes(18).toString('hex');
+    const baslat = await admin.post('/api/veri-tasima/aktarim', { ...secenek, islemler, is_id: isId });
+    assert.equal(baslat.status, 202);
+    const durum = await admin.get(`/api/veri-tasima/aktarim/${isId}`);
+    assert.equal(durum.status, 200);
+    assert.equal(durum.data.durum, 'tamamlandi');
+    const sonuc = durum.data.sonuclar.find((tablo) => tablo.tur === 'urun');
+    assert.deepEqual([sonuc.eklendi, sonuc.guncellendi, sonuc.stok_girisi], [1, 1, 0]);
+    assert.equal(durum.data.sonuclar.find((tablo) => tablo.tur === 'musteri').bakiye_aktarilan, 25);
+    assert.equal(db.prepare('SELECT satis_fiyati FROM ilaclar WHERE barkod = ?').get(mevcutBarkod).satis_fiyati, 25);
+    assert.equal(db.prepare('SELECT ad FROM ilaclar WHERE barkod = ?').get(yeniBarkod).ad, yeniAd);
+    assert.ok(db.prepare('SELECT id FROM musteriler WHERE ad_soyad = ?').get(musteriAd));
+    assert.deepEqual(stokKayitlari(), oncekiStok);
+  } finally {
+    await s.kapat();
+  }
+});
+
 test('ayni telefonu kullanan aile bireyi baskasinin kartina yazilmaz; bozuk tarih ve dev bakiye aktarilmaz', async () => {
   const s = await sunucuBaslat();
   try {
@@ -639,6 +706,19 @@ test('sutun tanima: kod/no/numara miktar veya fiyat olmaz, miktar/adet fiyat olm
 
   const karisik = eslestir('urun', ['Stok Kodu', 'İLAÇ ADI', 'BARKOD NO', 'Satış Miktarı', 'Stok Miktarı', 'Satış Fiyatı', 'Fiyat No']);
   assert.deepEqual(karisik, { 1: 'ad', 2: 'barkod', 4: 'stok', 5: 'satis_fiyati' });
+});
+
+test('otomatik eşleme ID, KOD ve NO son ekli kimlik sütunları yerine gerçek alanları seçer', () => {
+  const urunKimlikleri = ['Stok Miktarı ID', 'Perakende Satış Fiyatı SatırKOD', 'Birim Alış Fiyatı ReferansID', 'Ürün Adı KayıtNO'];
+  const musteriKimlikleri = ['Ad Soyad MüşteriID', 'Ad KayıtNO', 'Soyad KayıtKOD'];
+  assert.deepEqual(eslestir('urun', urunKimlikleri), {});
+  assert.deepEqual(eslestir('musteri', musteriKimlikleri), {});
+  assert.deepEqual(eslestir('urun', [
+    ...urunKimlikleri, 'Depo Stok Miktarı', 'Liste Perakende Satış Fiyatı', 'Liste Birim Alış Fiyatı', 'Ticari Ürün Adı', 'Barkod No', 'Parti No'
+  ]), { 4: 'stok', 5: 'satis_fiyati', 6: 'alis_fiyati', 7: 'ad', 8: 'barkod', 9: 'parti_no' });
+  assert.deepEqual(eslestir('musteri', [
+    ...musteriKimlikleri, 'Kayıt Ad Soyad', 'Telefon No'
+  ]), { 3: 'ad_soyad', 4: 'telefon' });
 });
 
 test('100.000 satir siniri asilinca acik uyari doner ve sonuc ozetinde gorunur', async () => {

@@ -228,6 +228,7 @@
   }
   const secenekler = (c) => ({
     stok_uzerine_yaz: (c.querySelector('#vt-stok') || {}).value !== 'ekle',
+    stoga_dokunma: Boolean(c.querySelector('#vt-stoga-dokunma')?.checked),
     fiyat_guncelle: Boolean((c.querySelector('#vt-fiyat') || {}).checked)
   });
 
@@ -799,7 +800,7 @@
 
   function ciz(container) {
     const govde = container.querySelector('#vt-govde');
-    const { stok_uzerine_yaz: stokYaz, fiyat_guncelle: fiyatGuncelle } = secenekler(container);
+    const { stok_uzerine_yaz: stokYaz, stoga_dokunma: stogaDokunma, fiyat_guncelle: fiyatGuncelle } = secenekler(container);
     const fiyatSecildi = !govde.querySelector('#vt-fiyat') || fiyatGuncelle;
     const duzenle = govde.querySelector('#vt-duzenle')?.checked;
     govde.innerHTML = `
@@ -808,7 +809,15 @@
         durum.tablolar.length
           ? `<div class="card" style="margin-bottom:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center">
               <b style="flex:1 1 200px;min-width:0">${durum.tablolar.length} kaynak bulundu. Aktarım türünü ve sütun eşleştirmelerini seçin.</b>
-              <label style="margin:0;max-width:100%">Stok <select id="vt-stok" style="width:auto;max-width:100%"><option value="yaz" ${stokYaz ? 'selected' : ''}>Dosyadaki stok olsun (üzerine yaz)</option><option value="ekle" ${stokYaz ? '' : 'selected'}>Mevcut stoğa ekle</option></select></label>
+              <label style="margin:0;min-width:0;max-width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+                Stok <select id="vt-stok" style="width:auto;min-width:0;max-width:100%" ${stogaDokunma ? 'disabled' : ''}>
+                  <option value="yaz" ${stokYaz ? 'selected' : ''}>Dosyadaki stok olsun (üzerine yaz)</option>
+                  <option value="ekle" ${stokYaz ? '' : 'selected'}>Mevcut stoğa ekle</option>
+                </select>
+              </label>
+              <label style="margin:0;max-width:100%">
+                <input type="checkbox" id="vt-stoga-dokunma" style="width:auto" ${stogaDokunma ? 'checked' : ''} /> Stoğa dokunma
+              </label>
               <label style="margin:0"><input type="checkbox" id="vt-fiyat" style="width:auto" ${fiyatSecildi ? 'checked' : ''} /> Mevcut ürünlerin fiyatlarını güncelle</label>
               <label style="margin:0"><input type="checkbox" id="vt-duzenle" style="width:auto" ${duzenle ? 'checked' : ''} /> TİTCK ile kataloğu ayrıca düzenle (geri alma kapsamı dışında)</label>
               <button class="secondary" id="vt-kuru">🔍 Kuru çalıştırma</button>
@@ -895,6 +904,11 @@
     const tekrar = () => durum.tablolar.forEach((t) => onizle(container, t));
     const stokSec = govde.querySelector('#vt-stok');
     if (stokSec) stokSec.addEventListener('change', tekrar);
+    const stogaDokunmaSec = govde.querySelector('#vt-stoga-dokunma');
+    if (stokSec && stogaDokunmaSec) stogaDokunmaSec.addEventListener('change', () => {
+      stokSec.disabled = stogaDokunmaSec.checked;
+      tekrar();
+    });
     const fiyat = govde.querySelector('#vt-fiyat');
     if (fiyat) fiyat.addEventListener('change', tekrar);
     const seciliIslemler = () =>
