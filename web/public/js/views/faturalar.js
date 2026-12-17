@@ -724,15 +724,22 @@
     }
   }
 
-  async function listeCiz(container, view) {
+  async function listeCiz(container, view, hedefImlecler) {
     const istek = {};
     listeIstekleri.set(container, istek);
     const f = view.filtre || (view.filtre = { bas: ayBasi(), bit: bugun(), q: '' });
     f.sirala = f.sirala || 'tarih';
     f.yon = f.yon || 'azalan';
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
-    const [liste, klasor, o] = await Promise.all([Api.get(`/api/faturalar?${qs}`), Api.get('/api/faturalar/klasor'), Api.get(`/api/faturalar/ozet?${qs}`)]);
+    const imlecler = hedefImlecler || (view.listeSayfasi?.qs === qs ? view.listeSayfasi.imlecler : [null]);
+    const listeSorgu = new URLSearchParams(qs);
+    listeSorgu.set('sayfali', '1');
+    if (imlecler.at(-1)) listeSorgu.set('imlec', imlecler.at(-1));
+    const [{ kayitlar: liste, sonraki_imlec: sonrakiImlec }, klasor, o] = await Promise.all([
+      Api.get(`/api/faturalar?${listeSorgu}`), Api.get('/api/faturalar/klasor'), Api.get(`/api/faturalar/ozet?${qs}`)
+    ]);
     if (!container.isConnected || listeIstekleri.get(container) !== istek) return;
+    view.listeSayfasi = { qs, imlecler };
     const siralamaDugmesi = ([a, e]) => {
       const aktif = f.sirala === a;
       const ok = aktif ? (f.yon === 'artan' ? ' ▲' : ' ▼') : '';
@@ -811,9 +818,14 @@
                 )
                 .join('')}
             </tbody></table></div>
-            ${o.adet > liste.length ? `<p class="fa-detay-bos form-ipucu">İlk ${liste.length} fatura gösteriliyor. Toplam ve Excel, süzgece uyan ${o.adet} faturayı kapsar.</p>` : ''}`
+            `
             : '<p class="fa-detay-bos form-ipucu">Bu süzgeçle fatura yok. Fotoğrafı buraya sürükleyebilir veya yukarıdaki yükleme seçeneklerini kullanabilirsiniz.</p>'
         }
+        ${imlecler.length > 1 || sonrakiImlec ? `<div class="modal-actions">
+          <button type="button" class="secondary" id="fa-liste-onceki" ${imlecler.length === 1 ? 'disabled' : ''}>Önceki</button>
+          <span class="form-ipucu" role="status">Sayfa ${imlecler.length} · ${o.adet} fatura</span>
+          <button type="button" class="secondary" id="fa-liste-sonraki" ${sonrakiImlec ? '' : 'disabled'}>Sonraki</button>
+        </div>` : ''}
         </section>
         <section class="card fa-calisma-kart" id="fa-secili-detay" aria-label="Seçili faturanın detayları"></section>
       </div>
@@ -910,7 +922,7 @@
       }).catch(() => { /* panel yüklenemezse fatura listesi çalışmaya devam eder */ });
     }
 
-    const yenile = () => listeCiz(container, view).catch((e) => UI.toast(e.message, 'error'));
+    const yenile = () => listeCiz(container, view, [null]).catch((e) => UI.toast(e.message, 'error'));
     for (const dugme of container.querySelectorAll('[data-fa-dosya]')) {
       dugme.addEventListener('click', () => container.querySelector(`#${dugme.dataset.faDosya}`).click());
     }
@@ -921,6 +933,15 @@
         yenile().then(() => container.querySelector(`[data-fa-durum="${f.durum}"]`)?.focus());
       })
     );
+    const sayfayaGit = (hedef, odakId) => {
+      listeCiz(container, view, hedef).then(() => {
+        const dugme = container.querySelector(odakId);
+        if (dugme && !dugme.disabled) dugme.focus();
+        else container.querySelector('tr[data-id]')?.focus();
+      }).catch((e) => UI.toast(e.message, 'error'));
+    };
+    container.querySelector('#fa-liste-onceki')?.addEventListener('click', () => sayfayaGit(imlecler.slice(0, -1), '#fa-liste-onceki'));
+    container.querySelector('#fa-liste-sonraki')?.addEventListener('click', () => sayfayaGit([...imlecler, sonrakiImlec], '#fa-liste-sonraki'));
     container.querySelector('#fa-tarihsiz')?.addEventListener('click', () => {
       f.bas = '';
       f.bit = '';
@@ -1433,7 +1454,39 @@
     const beklenenId = view.acik;
     if (!beklenenId) return;
     const oturum = ++ayrintiOturumu;
-    const [f, FT] = await Promise.all([Api.get(`/api/faturalar/${beklenenId}`), tabloModulu()]);
+    const sorgu = view.kalemleriAcikId === beklenenId ? '' : '?kalemler=gerektiginde';
+    const f = await Api.get(`/api/faturalar/${beklenenId}${sorgu}`);
+    if (!container.isConnected || view.kok !== container || view.acik !== beklenenId || ayrintiOturumu !== oturum) return;
+    if (f.kalemler_bekliyor) {
+      const baslik = [f.tedarikci_ad, f.fatura_no].filter(Boolean).join(' · ') || `Fatura #${f.id}`;
+      container.innerHTML = `<div class="card">
+        <button type="button" class="secondary" id="fa-uzun-geri">← Listeye dön</button>
+        <h2>${UI.esc(baslik)}</h2>
+        <p class="form-ipucu">${f.kalem_sayisi} kalem${f.tarih ? ' · ' + UI.esc(UI.tarih(f.tarih)) : ''}</p>
+        ${f.sayfa_sayisi ? '<button type="button" class="secondary" id="fa-uzun-onizle">Belgeyi görüntüle</button>' : ''}
+        <button type="button" id="fa-uzun-kalemler">Kalemleri aç</button>
+      </div>`;
+      container.querySelector('#fa-uzun-geri').addEventListener('click', () => {
+        view.acik = null;
+        view.render(container);
+      });
+      container.querySelector('#fa-uzun-onizle')?.addEventListener('click', () => goruntuleyiciAc(container, [{ ...f, baslik }], 0));
+      const dugme = container.querySelector('#fa-uzun-kalemler');
+      dugme.addEventListener('click', async () => {
+        dugme.disabled = true;
+        view.kalemleriAcikId = f.id;
+        try {
+          await ayrintiCiz(container, view);
+        } catch (err) {
+          if (view.kalemleriAcikId === f.id) view.kalemleriAcikId = null;
+          dugme.disabled = false;
+          if (dugme.isConnected) UI.toast(err.message, 'error');
+        }
+      });
+      dugme.focus();
+      return;
+    }
+    const FT = await tabloModulu();
     if (!container.isConnected || view.kok !== container || view.acik !== beklenenId || ayrintiOturumu !== oturum) return;
     const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => sayfaUrl(f.id, i + 1, f, view.kullanici));
     const cariKilitli = Boolean(f.tedarikci_hareket_id && !f.ters_islem_hareket_id);
@@ -1512,7 +1565,7 @@
           </div>
           <div class="fa-onizleme-alan" role="region" tabindex="0" aria-label="Seçili fatura sayfası önizlemesi"><${sayfalar.length === 1 ? 'button type="button" data-sayfa="1" aria-label="Fatura sayfasını tam ekran aç"' : 'div'} class="fa-onizleme-kutu"><img src="${sayfalar[0]}" alt="Fatura sayfa 1" draggable="false" /><span class="fa-vurgu-katman" aria-hidden="true" hidden><span class="fa-vurgu-kutu"></span></span></${sayfalar.length === 1 ? 'button' : 'div'}></div>
           <p class="fa-kaynak-bilgi form-ipucu" id="fa-kaynak-bilgi" aria-live="polite">Tablodaki ya da başlıktaki bir alana tıklayınca kaynağı ve belgedeki satırı burada görünür.</p>
-          ${sayfalar.length > 1 ? `<div class="fa-onizleme-kucukler" role="group" aria-label="Fatura sayfaları">${sayfalar.map((u, i) => `<button type="button" class="fa-sayfa-resim secondary${i === 0 ? ' aktif' : ''}" data-sayfa="${i + 1}" aria-label="Sayfa ${i + 1}" aria-pressed="${i === 0 ? 'true' : 'false'}" title="Sayfa ${i + 1}"><img src="${u}" alt="Fatura sayfa ${i + 1}" loading="lazy" /><span class="fa-sayfa-no">${i + 1}</span></button>`).join('')}</div>` : ''}
+          ${sayfalar.length > 1 ? `<div class="fa-onizleme-kucukler" role="group" aria-label="Fatura sayfaları">${sayfalar.map((u, i) => `<button type="button" class="fa-sayfa-resim secondary${i === 0 ? ' aktif' : ''}" data-sayfa="${i + 1}" aria-label="Sayfa ${i + 1}" aria-pressed="${i === 0 ? 'true' : 'false'}" title="Sayfa ${i + 1}">${sayfalar.length <= 10 ? `<img src="${u}" alt="" loading="lazy" decoding="async" /><span class="fa-sayfa-no">${i + 1}</span>` : i + 1}</button>`).join('')}</div>` : ''}
         </div>` : ''}
         <form id="fa-form" class="card" style="min-width:0">
           <div class="form-grid">
@@ -3071,6 +3124,8 @@
           view.acik = null;
           view.sekme = 'liste';
           view.filtre = null;
+          view.listeSayfasi = null;
+          view.kalemleriAcikId = null;
           view.arsivFiltre = null;
           view.aylikAcik = false;
           view.ekstreTed = null;
@@ -3153,6 +3208,7 @@
         history.replaceState(null, '', '#faturalar');
       }
       view.kok = container;
+      if (view.kalemleriAcikId !== view.acik) view.kalemleriAcikId = null;
       if (view.acik) return ayrintiCiz(container, view);
       ayrintiOturumu += 1;
       const sekmeler = [
