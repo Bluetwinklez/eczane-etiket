@@ -469,6 +469,83 @@ body.karekod-zemin .alt-gezinme a.aktif span { position: static; width: auto; he
   .karekod-zemin .ekran-giris, .karekod-zemin .tarama-cizgi, .karekod-zemin .alt-gezinme { animation: none; }
   .karekod-zemin .alt-gezinme a, .karekod-zemin .alt-gezinme svg { transition: none; }
 }
+.ro-ekran { position: fixed; z-index: 20; inset: 0; display: flex; flex-direction: column; background: var(--km-zemin); color: var(--km-metin); }
+.ro-baslik {
+  display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px; align-items: center; gap: 8px;
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 24px max(12px, env(safe-area-inset-left));
+  background: linear-gradient(125deg, #a81637, #c91d40 67%, #ba183b); color: #fff; text-align: center;
+}
+.ro-baslik h1 { margin: 0; font: 800 1.2rem var(--font-baslik); }
+.ro-baslik p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.ro-baslik svg, .ro-dugme svg { width: 20px; height: 20px; flex: 0 0 auto; }
+.ro-geri { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #fff2; color: inherit; }
+.ro-baslik [role="status"] { display: grid; justify-items: center; gap: 3px; overflow-wrap: anywhere; }
+.ro-baslik small { font-size: .75rem; }
+.ro-icerik {
+  min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain;
+  padding: 0 max(12px, env(safe-area-inset-right)) 16px max(12px, env(safe-area-inset-left));
+  background: linear-gradient(#c91d40 30px, transparent 30px) no-repeat;
+}
+.ro-icerik > * { max-width: 660px; margin-inline: auto; }
+.ro-icerik h2 { margin-block: 16px 9px; font: 800 1.1rem var(--font-baslik); }
+.ro-sayaclar { display: grid; grid-template-columns: repeat(4, minmax(44px, 1fr)); padding: 8px 4px; border-radius: 20px; background: var(--km-kart); box-shadow: var(--km-golge); }
+.ro-sayaclar button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 68px; padding: 6px 2px; border: 0; background: transparent; color: var(--km-metin); font: inherit; overflow-wrap: anywhere; }
+.ro-sayaclar button + button { border-inline-start: 1px solid var(--km-cizgi); }
+.ro-sayaclar button[aria-pressed="true"] { border-radius: 10px; background: var(--km-mavi-zemin); box-shadow: inset 0 -3px currentColor; }
+.ro-sayaclar [data-raf-sayac="onayli"] span { color: var(--km-onay); }
+.ro-sayaclar [data-raf-sayac="bekleyen"] span { color: var(--km-bekleyen); }
+.ro-sayaclar [data-raf-sayac="tekrar"] span { color: var(--km-tekrar); }
+.ro-sayaclar [data-raf-sayac="kontrol"] span { color: var(--km-vurgu-koyu); font-weight: 900; }
+:root[data-theme="dark"] .ro-sayaclar [data-raf-sayac="kontrol"] span { color: #ff9aac; }
+.ro-sayaclar strong { font-size: 1.4rem; }
+.ro-sayaclar small { font-size: .75rem; }
+.ro-suz { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 8px; }
+.ro-ekran .alan, .ro-perde .alan { min-height: 44px; }
+.ro-suz input { grid-column: 1 / -1; font-size: max(16px, 1rem); }
+.ro-suz select { width: 100%; margin: 0; }
+.ro-dugme {
+  display: flex; justify-content: center; align-items: center; gap: 8px; width: 100%; min-width: 44px; min-height: 48px;
+  padding: 8px 12px; border: 1px solid transparent; border-radius: 14px; background: var(--km-mavi-zemin, var(--beyaz));
+  color: var(--km-metin, var(--metin)); font: inherit; font-weight: 750; text-align: center; cursor: pointer;
+}
+.ro-birincil { background: #bc1739; color: #fff; }
+.ro-dugme:disabled { opacity: .65; cursor: wait; }
+.ro-ekran .ro-gonder { margin-top: 8px; background: var(--km-sari-zemin); color: var(--km-bekleyen); }
+#ro-mesaj:empty { display: none; }
+.ro-liste { margin-block: 12px; border-radius: 20px; background: var(--km-kart); box-shadow: var(--km-golge); }
+.ro-liste > p { margin: 0; padding: 18px; color: var(--km-ikincil); }
+.ro-satir {
+  display: grid; grid-template-columns: 42px minmax(0, 1fr) auto 14px; align-items: center; gap: 8px;
+  width: 100%; min-height: 66px; padding: 9px 10px; border: 0; border-radius: 12px; background: transparent;
+  color: var(--km-metin); font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer;
+}
+.ro-satir + .ro-satir { border-top: 1px solid var(--km-cizgi); }
+.ro-satir small { display: block; margin-top: 3px; color: var(--km-ikincil); font-size: .75rem; }
+.ro-satir .ro-uyari { color: var(--km-bekleyen); font-weight: 750; }
+.ro-satir > svg { width: 14px; height: 14px; }
+.ro-alt {
+  display: flex; justify-content: center; gap: 10px; border-top: 1px solid var(--km-cizgi); background: var(--km-kart);
+  padding: 10px max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+.ro-alt:empty { display: none; }
+.ro-alt > * { margin: 0; width: min(45%, 275px); }
+.ro-alt .ro-birincil { width: min(55%, 385px); }
+.ro-perde .sayfa { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.ro-perde .sayfa-kapat { width: 44px; height: 44px; }
+.ro-perde .ro-dugme { margin-top: 8px; }
+.ro-perde .ro-kapanis-not { padding: 12px; border-radius: 14px; background: var(--km-sari-zemin); color: var(--km-bekleyen); }
+.ro-bilgi { margin: 0 0 12px; }
+.ro-bilgi div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--km-cizgi, var(--cizgi)); }
+.ro-bilgi dd { margin: 0; font-weight: 750; overflow-wrap: anywhere; }
+.ro-kutu-detay { margin: 12px 0; padding-block: 8px; border-top: 1px solid var(--km-cizgi); }
+.ro-gerekce { display: grid; gap: 6px; }
+.ro-gerekce textarea { min-height: 78px; resize: vertical; font: inherit; }
+.ro-adet { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; gap: 8px; }
+.ro-adet .ro-dugme { margin: 0; }
+.ro-adet input { margin: 0; text-align: center; font-size: max(16px, 1rem); }
+.ro-ekran :focus-visible, .ro-perde :focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+@media (prefers-reduced-motion: reduce) { .ro-perde .sayfa { animation: none; } }
+
 /* Asistan */
 :root[data-theme="dark"] body.ai-zemin { background: linear-gradient(170deg, #0f2236 0%, #191a33 45%, #231b1a 100%) fixed; }
 :root[data-theme="dark"] body.ai-zemin .ust-bar { background: rgba(15, 30, 48, 0.7); }

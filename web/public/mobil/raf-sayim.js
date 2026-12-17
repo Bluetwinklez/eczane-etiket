@@ -29,6 +29,7 @@ window.EczamRafSayim = (M) => {
 
   let kamera = null;
   let menuTemizle = () => {};
+  let ozetAnahtari = null;
   let aktif = null; // { taslak, guncelle, esitlePlanla, cevreTemizle, onlineOldu, offlineOldu }
   const kamerayiKapat = () => {
     if (kamera) kamera.dur();
@@ -51,7 +52,7 @@ window.EczamRafSayim = (M) => {
     taslaklar().then((liste) => {
       const [ekran, sorgu] = location.hash.split('?');
       const acikAnahtar = ekran === '#/raf-sayim-tara' ? new URLSearchParams(sorgu).get('t') : null;
-      for (const t of liste) if (t.anahtar !== acikAnahtar) arkaPlaniBaslat(t);
+      for (const t of liste) if (t.anahtar !== acikAnahtar && t.anahtar !== ozetAnahtari) arkaPlaniBaslat(t);
     }).catch(() => {});
   });
   window.addEventListener('offline', () => {
@@ -160,7 +161,7 @@ window.EczamRafSayim = (M) => {
         if (!t) continue;
         const r = await esitle(t);
         const o = C.ozet(t);
-        if (!r.hata && !o.bekleyen && t.bolum.gonderilen_durum === 'bitti' && !yerelKontroller(t).length) {
+        if (!r.hata && !o.bekleyen && t.bolum.gonderilen_durum === 'bitti' && !t.bolum.kontrol_dogrula && !yerelKontroller(t).length) {
           await depo().sil(t.anahtar).catch(() => {});
         }
         kalan += o.bekleyen;
@@ -308,6 +309,7 @@ window.EczamRafSayim = (M) => {
   const kmYol = (ekran, secim = '') => '#/tara?ekran=' + ekran + (secim ? '&raf=' + encodeURIComponent(secim) : '');
   const rafKimligi = (r) => r.sayim_id + ':' + (r.istemci_id ?? r.bolum.istemci_id);
   const taslakYolu = (t) => '#/raf-sayim-tara?t=' + encodeURIComponent(t.anahtar);
+  const rafOzetYolu = (t) => kmYol('ozet', rafKimligi(t));
   const rafAdiKarsilastir = (ad) => ad.trim().normalize('NFC').toLocaleLowerCase('tr-TR');
   const kmRafTarihi = (zaman) => new Date(zaman).toLocaleString(YEREL, { dateStyle: 'short', timeStyle: 'short' });
   const kmDugme = (yol, ad, ikon, sinif = '') => `<a href="${esc(yol)}" class="km-dugme ${sinif}">${kmIkon(ikon)}<span>${kmMetin(ad)}</span></a>`;
@@ -439,7 +441,7 @@ window.EczamRafSayim = (M) => {
     }
 
     if (ekran === 'raflar') {
-      kutu.innerHTML = `<div class="km-grup">${raflar.length ? raflar.map((r) => kmSatir(kmYol('ozet', rafKimligi(r)), r.ad,
+      kutu.innerHTML = `<div class="km-grup">${raflar.length ? raflar.map((r) => kmSatir(kmYol('ozet', rafKimligi(r)) + '&geri=raflar', r.ad,
         [cevir(rafDurumu(r)), rozetMetni(r), r.taslak && yerelTaslaklar.length > 1 ? cevir('Son kayıt') + ' ' + kmRafTarihi(r.sonKayit) : ''].filter(Boolean).join(' · '),
         r.durum === 'bitti' ? 'liste' : 'raf', r.durum === 'bitti' ? 'km-yesil' : '')).join('') : `<p class="km-kart">${kmMetin('Henüz kayıtlı raf yok.')}</p>`}</div>
         ${kmDugme(kmYol('yeni'), 'Yeni raf', 'arti', 'km-ayri')}`;
@@ -452,15 +454,8 @@ window.EczamRafSayim = (M) => {
         kutu.innerHTML = `<p class="km-kart">${kmMetin('Raf bulunamadı.')}</p>${kmDugme(kmYol('raflar'), 'Raflarım', 'liste')}`;
         return;
       }
-      const t = secilen.taslak;
-      kutu.innerHTML = `<section class="km-kart"><h2>${esc(secilen.ad)}</h2><p>${kmMetin(rafDurumu(secilen))} · ${esc(rozetMetni(secilen))}</p>
-        ${t ? `<p>${esc(sayacMetni(secilen, ['tekrar', 'kontrol']))}</p>` : ''}
-        ${rafDevamEdebilir(secilen) ? kmDugme(taslakYolu(t), 'Taramaya devam et', 'tara') : ''}
-        ${secilen.durum === 'teslim_bekliyor' ? kmDugme('#/raf-sayim', 'Gönderimi incele', 'gonder') : ''}
-        ${!t && acikSayim?.id === secilen.sayim_id && !secilen.okunan && ['acik', 'atanmis', 'duraklatildi'].includes(secilen.durum)
-          ? kmDugme(kmYol('yeni', rafKimligi(secilen)), 'Rafı aç', 'tara') : ''}
-        ${kmDugme('#/raf-sayim-sonuc?id=' + secilen.sayim_id, 'Sayım sonuçları', 'grafik')}</section>`;
-      return;
+      menuTemizle();
+      return rafOzetiEkrani(secilen, params, acikSayim?.id === secilen.sayim_id);
     }
 
     if (ekran === 'gecmis' || ekran === 'skt' || ekran === 'kontroller') {
@@ -659,6 +654,413 @@ window.EczamRafSayim = (M) => {
       !Array.from(ad).some((harf) => harf.charCodeAt(0) < 32 || harf.charCodeAt(0) === 127);
   }
 
+  const RAF_FILTRELERI = {
+    tumu: 'Tümü', onayli: 'Onaylanan', bekleyen: 'Bekleyen', tekrar: 'Tekrar', sistemde_yok: 'Sistemde olmayan',
+    skt_yakin: 'SKT yaklaşan', skt_gecmis: 'SKT geçmiş', serisiz: 'Serisiz', kontrol: 'Kontrol bekleyen'
+  };
+  const rafDugme = (id, metin, ikon = '', sinif = '') =>
+    `<button id="${id}" type="button" class="ro-dugme ${sinif}">${ikon ? kmIkon(ikon) : ''}<span>${kmMetin(metin)}</span></button>`;
+  const rafBilgiSatiri = (etiket, deger) => `<div><dt>${kmMetin(etiket)}</dt><dd>${esc(deger ?? '—')}</dd></div>`;
+  const rafZaman = (v) => v ? kmRafTarihi(typeof v === 'string' && v.includes(' ') ? v.replace(' ', 'T') + 'Z' : v) : '—';
+
+  function rafPerde(baslik, icerik) {
+    const odak = document.activeElement;
+    const perde = sayfaAc(`<h2 id="ro-perde-baslik">${esc(baslik)}</h2>${icerik}`);
+    perde.classList.add('ro-perde');
+    const diyalog = $('[role="dialog"]', perde);
+    diyalog.setAttribute('aria-labelledby', 'ro-perde-baslik');
+    const kapat = $('.sayfa-kapat', perde);
+    kapat.setAttribute('aria-label', cevir('Kapat'));
+    kapat.focus();
+    perde.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') perde.remove();
+      if (e.key !== 'Tab') return;
+      const alanlar = diyalog.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea');
+      const ilk = alanlar[0];
+      const son = alanlar[alanlar.length - 1];
+      if ((e.shiftKey && document.activeElement === ilk) || (!e.shiftKey && document.activeElement === son)) {
+        e.preventDefault();
+        (e.shiftKey ? son : ilk).focus();
+      }
+    });
+    const gozlem = new MutationObserver(() => {
+      if (perde.isConnected) return;
+      gozlem.disconnect();
+      if (odak?.isConnected && !$('.perde')) odak.focus();
+    });
+    gozlem.observe(document.body, { childList: true });
+    return perde;
+  }
+
+  function gerekceFormu(baslik, ek, eylem, gonder) {
+    const perde = rafPerde(cevir(baslik), `${ek}<form class="ro-gerekce">
+      <label for="ro-gerekce">${kmMetin('Gerekçe')}</label>
+      <textarea class="alan" id="ro-gerekce" minlength="3" maxlength="300" required></textarea>
+      <button class="ro-dugme ro-birincil" type="submit">${kmMetin(eylem)}</button></form>`);
+    const form = $('form', perde);
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const gerekce = $('#ro-gerekce', perde).value.trim();
+      if (gerekce.length < 3) return toast(cevir('Gerekçe en az 3 karakter olmalı'));
+      const dugme = $('button[type="submit"]', form);
+      dugme.disabled = true;
+      try {
+        await gonder(gerekce, perde);
+        perde.remove();
+      } catch (err) {
+        toast(err.message);
+        dugme.disabled = false;
+      }
+    };
+    return perde;
+  }
+
+  function adetAlani(etiket, deger, min, max) {
+    return `<label for="ro-adet">${kmMetin(etiket)}</label><div class="ro-adet">${rafDugme('ro-azalt', '−')}
+      <input class="alan" type="number" inputmode="numeric" id="ro-adet" value="${deger}" min="${min}" max="${max}" required />
+      ${rafDugme('ro-artir', '+')}</div>`;
+  }
+
+  function adetDugmeleriniBagla(perde) {
+    const girdi = $('#ro-adet', perde);
+    for (const [id, ad, fark] of [['ro-azalt', 'Adedi azalt', -1], ['ro-artir', 'Adedi artır', 1]]) {
+      const dugme = $('#' + id, perde);
+      dugme.setAttribute('aria-label', cevir(ad));
+      dugme.onclick = () => {
+        const min = Number(girdi.min);
+        const hedef = Number.isFinite(girdi.valueAsNumber) ? girdi.valueAsNumber + fark : min;
+        girdi.value = Math.max(min, Math.min(Number(girdi.max), hedef));
+      };
+    }
+    return girdi;
+  }
+
+  async function rafOzetiEkrani(raf, params, acikSayim) {
+    const hedef = location.hash;
+    const oturumKapsami = sahip();
+    const yetkili = ['admin', 'eczaci'].includes(oturum.kullanici?.rol);
+    const api = `/api/raf-sayim/${raf.sayim_id}`;
+    let taslak = raf.taslak;
+    let sunucu = null;
+    let bagli = false;
+    let mesgul = false;
+    let yenileme = 0;
+    let kapanisPerdesi;
+    let filtre = 'tumu';
+    let gorunenler = [];
+    const sonIcerik = new WeakMap();
+    const anahtar = taslak?.anahtar;
+    ozetAnahtari = anahtar;
+    await arkaPlaniDurdur(anahtar);
+    if (anahtar) taslak = await depo().oku(anahtar).catch(() => null) || taslak;
+    if (hedef !== location.hash || sahip() !== oturumKapsami) {
+      if (ozetAnahtari === anahtar) ozetAnahtari = null;
+      return;
+    }
+
+    const geri = params.get('geri') === 'raflar' ? kmYol('raflar') : '#/tara';
+    const arama = 'Ürün, barkod, seri veya parti ara';
+    cerceve('Raf özeti', 'tara', `<section class="ro-ekran" aria-labelledby="ro-baslik">
+      <header class="ro-baslik">
+        <a class="ro-geri" href="${esc(geri)}" aria-label="${kmMetin('Geri')}">${kmIkon('geri')}</a>
+        <div><h1 id="ro-baslik">${kmMetin('Raf özeti')}</h1><p>${esc(raf.ad)}</p></div>
+        <span id="ro-ag" role="status"></span>
+      </header>
+      <div class="ro-icerik">
+        <div class="ro-sayaclar">${Object.entries(C.SAYAC_DURUMLARI).map(([k, { ad, simge }]) =>
+          `<button type="button" data-raf-sayac="${k}" aria-pressed="false">
+            <span aria-hidden="true">${simge}</span><strong>—</strong><small>${kmMetin(ad)}</small></button>`).join('')}</div>
+        <h2>${kmMetin('Sayılan ürünler')}</h2>
+        <div class="ro-suz">
+          <input class="alan" id="ro-ara" type="search" placeholder="${kmMetin(arama)}" aria-label="${kmMetin(arama)}" />
+          <label for="ro-filtre">${kmMetin('Filtre')}</label>
+          <select class="alan" id="ro-filtre">${Object.entries(RAF_FILTRELERI).map(([k, ad]) =>
+            `<option value="${k}">${kmMetin(ad)}</option>`).join('')}</select>
+        </div>
+        <div id="ro-bekleyen"></div><p id="ro-mesaj" role="status"></p>
+        <div class="ro-liste" id="ro-liste"></div>
+        ${yetkili ? rafDugme('ro-gecmis', 'İşlem geçmişi', 'liste') : ''}
+      </div><footer class="ro-alt" id="ro-alt"></footer>
+    </section>`, { karekod: true, rafOzeti: true });
+    const kok = $('.ro-ekran');
+    const canli = () => kok.isConnected && hedef === location.hash && sahip() === oturumKapsami;
+    const durum = () => taslak?.bolum.gonderilen_durum === 'bitti' ? 'bitti' : sunucu?.durum || raf.durum;
+    const sayimAcik = () => sunucu ? sunucu.sayim_durumu === 'acik' : acikSayim;
+    const taslakAcik = () => taslak && !taslak.kapali && ['acik', 'duraklatildi'].includes(taslak.bolum.durum) &&
+      !['bitti', 'iptal', 'kapali'].includes(durum()) && (!sunucu || sayimAcik());
+    const ozet = () => C.rafOzeti(taslak, sunucu);
+    const tarama = () => taslak ? taslakYolu(taslak) + '&geri=ozet' : kmYol('yeni', rafKimligi(raf));
+    const altMetin = (s) => [
+      s.doz, s.parti_no && cevir('Parti') + ' ' + s.parti_no, s.skt && 'SKT ' + tarihKisa(s.skt)
+    ].filter(Boolean).join(' · ');
+    const uyarilar = (s) => [
+      s.filtreler.has('kontrol') && 'Kontrol bekleyen',
+      s.filtreler.has('sistemde_yok') && 'Sistemde olmayan',
+      s.filtreler.has('bekleyen') && 'Bekleyen',
+      s.filtreler.has('tekrar') && 'Tekrar',
+      s.filtreler.has('serisiz') && 'Serisiz',
+      SKT_ROZET[s.skt_durumu]?.[1]
+    ].filter(Boolean);
+    const satirAdi = (s) => s.ad || s.gtin || cevir(s.tekrar ? 'Sayıma eklenmeyen tekrar' : 'İncelenecek karekod');
+    function icerigiYaz(dugum, html) {
+      if (sonIcerik.get(dugum) === html) return;
+      dugum.innerHTML = html;
+      sonIcerik.set(dugum, html);
+    }
+    function listeyiCiz(satirlar = ozet().satirlar) {
+      gorunenler = C.rafSatirlariniSuz(satirlar, filtre, $('#ro-ara', kok).value);
+      icerigiYaz($('#ro-liste', kok), gorunenler.length ? gorunenler.map((s, i) =>
+        `<button class="ro-satir" type="button" data-raf-satir="${i}">
+          <span class="km-simge">${kmIkon('kutu')}</span><span><strong>${esc(satirAdi(s))}</strong>
+            ${altMetin(s) ? `<small>${esc(altMetin(s))}</small>` : ''}
+            ${uyarilar(s).length ? `<small class="ro-uyari">${esc(uyarilar(s).map(cevir).join(' · '))}</small>` : ''}</span>
+          <span><b>${s.tekrar ?? s.adet}</b> <small>${kmMetin(s.tekrar || filtre === 'tekrar' ? 'Tekrar' : 'Kutu')}</small></span>${kmIkon('ileri')}</button>`
+      ).join('') : `<p>${kmMetin('Bu filtreye uygun okuma yok.')}</p>`);
+    }
+    function filtrele(k) {
+      filtre = k;
+      $('#ro-filtre', kok).value = k;
+      kok.querySelectorAll('[data-raf-sayac]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rafSayac === k)));
+      listeyiCiz();
+    }
+    function ciz() {
+      if (!canli()) return;
+      const { sayac, satirlar } = ozet();
+      const agMetni = bagli ? 'Bağlı' : navigator.onLine ? 'Bağlantı doğrulanamadı' : 'Çevrimdışı';
+      icerigiYaz($('#ro-ag', kok), `${kmIkon(bagli ? 'bulut' : 'uyari')}<small>${kmMetin(agMetni)}</small>`);
+      kok.querySelectorAll('[data-raf-sayac]').forEach((b) => {
+        const alan = $('strong', b);
+        const adet = taslak || sunucu ? String(sayac[b.dataset.rafSayac]) : '—';
+        if (alan.textContent !== adet) alan.textContent = adet;
+      });
+      icerigiYaz($('#ro-bekleyen', kok), sayac.bekleyen ? rafDugme('ro-gonder',
+        cevir('N kutu gönderilmeyi bekliyor · Şimdi gönder').replace('N', sayac.bekleyen), 'gonder', 'ro-gonder') : '');
+      const mesaj = cevir(durum() === 'bitti' ? 'Raf tamamlandı' :
+        taslak?.bolum.durum === 'bitti' ? 'Raf kapanışı için sunucu onayı bekleniyor' :
+          !taslak && !sunucu ? 'Raf kayıtları alınamadı' : '');
+      if ($('#ro-mesaj', kok).textContent !== mesaj) $('#ro-mesaj', kok).textContent = mesaj;
+      const rafAcilabilir = !taslak && sayimAcik() && !raf.okunan && ['acik', 'atanmis', 'duraklatildi'].includes(durum());
+      icerigiYaz($('#ro-alt', kok), `
+        ${taslakAcik() || rafAcilabilir ? kmDugme(tarama(), 'Tara', 'tara') : ''}
+        ${taslakAcik() ? rafDugme('ro-bitir', 'Rafı bitir', 'onay', 'ro-birincil') : ''}
+        ${taslak?.bolum.durum === 'bitti' && durum() !== 'bitti' ? rafDugme('ro-kapanis-tekrar', 'Tekrar dene', 'gonder') : ''}
+        ${durum() === 'bitti' || (!taslakAcik() && !rafAcilabilir && taslak?.bolum.durum !== 'bitti') ?
+          kmDugme('#/raf-sayim-sonuc?id=' + raf.sayim_id, 'Sayım sonuçları', 'grafik') : ''}`);
+      listeyiCiz(satirlar);
+      if (kapanisPerdesi?.isConnected) kapanisiCiz();
+    }
+    async function yenile() {
+      const sira = ++yenileme;
+      const yanit = navigator.onLine ? await get(`${api}/raflar/${encodeURIComponent(raf.istemci_id)}/ozet`).catch(() => null) : null;
+      if (!canli() || sira !== yenileme) return;
+      bagli = Boolean(yanit);
+      if (yanit) sunucu = yanit;
+      ciz();
+    }
+    async function gonder() {
+      if (!navigator.onLine) throw new Error(cevir('Çevrimdışı'));
+      if (!taslak) return;
+      await taslagiYaz(taslak);
+      const { hata } = await esitle(taslak);
+      if (hata) throw hata;
+    }
+    async function islemYap(islem) {
+      if (!canli() || mesgul) throw new Error(cevir('Raf işlemi sürüyor'));
+      mesgul = true;
+      try {
+        await islem();
+      } finally {
+        mesgul = false;
+        if (canli()) await yenile();
+      }
+    }
+    function kapanisiCiz() {
+      const { sayac } = ozet();
+      const govde = $('#ro-kapanis-govde', kapanisPerdesi);
+      const bitirilebilir = taslakAcik() && bagli && !sayac.bekleyen && !sayac.kontrol;
+      icerigiYaz(govde, `<p>${esc(raf.ad)} · ${esc(cevir('N onaylı kutu').replace('N', sayac.onayli))}</p>
+        <dl class="ro-bilgi">${rafBilgiSatiri('Bekleyen kutu', sayac.bekleyen)}
+          ${rafBilgiSatiri('Sayıma eklenmeyen tekrar', sayac.tekrar)}${rafBilgiSatiri('İncelenecek kod', sayac.kontrol)}</dl>
+        <p class="ro-kapanis-not">${kmMetin(sayac.bekleyen ? 'Bekleyenleri gönder. Sunucu onayı gelince rafı kontrol et.' :
+          sayac.kontrol ? 'Rafı bitirmeden önce açık kontrolleri inceleyin.' :
+            bagli ? 'Raf bitince stok değişmez.' : 'Rafı bitirmek için sunucuya bağlanın.')}</p>
+        ${sayac.bekleyen ? rafDugme('ro-kapanis-gonder', 'Bekleyenleri gönder', 'gonder', 'ro-birincil') : ''}
+        ${bitirilebilir ? rafDugme('ro-kapanis-bitir', 'Rafı bitir', 'onay', 'ro-birincil') : ''}
+        ${rafDugme('ro-kapanis-kal', 'Sayımda kal')}`);
+      $('#ro-kapanis-kal', govde).onclick = () => kapanisPerdesi.remove();
+      const gonderBtn = $('#ro-kapanis-gonder', govde);
+      if (gonderBtn) gonderBtn.onclick = () => dugmeIslemi(gonderBtn, gonder);
+      const bitir = $('#ro-kapanis-bitir', govde);
+      if (bitir) bitir.onclick = () => dugmeIslemi(bitir, async () => {
+        if (!taslakAcik() || !bagli || ozet().sayac.bekleyen || ozet().sayac.kontrol) return;
+        taslak.bolum.kontrol_dogrula = true;
+        taslak.bolum.durum = 'bitti';
+        try {
+          await taslagiYaz(taslak);
+        } catch (e) {
+          taslak.bolum.durum = taslak.bolum.gonderilen_durum === 'duraklatildi' ? 'duraklatildi' : 'acik';
+          throw e;
+        }
+        await gonder();
+        kapanisPerdesi.remove();
+        toast(cevir('Raf tamamlandı'));
+      });
+    }
+    async function dugmeIslemi(dugme, islem) {
+      dugme.disabled = true;
+      try { await islemYap(islem); } catch (e) { toast(e.message); }
+      finally { dugme.disabled = false; }
+    }
+    function kapanisAc() {
+      kapanisPerdesi = rafPerde(cevir('Kapanış kontrolü'), '<div id="ro-kapanis-govde"></div>');
+      kapanisiCiz();
+    }
+    function incelemeAc(o) {
+      const { kontrol } = o;
+      const kararlar = { incele: 'Yetkiliye bırak', yeniden_sayildi: 'Yeniden sayıldı', yoksayildi: 'Sayıma alma' };
+      gerekceFormu('Gerekçeli inceleme', `<p>${esc(kontrol?.aciklama || cevir(C.KONTROL_NEDENLERI[o.neden] || 'İncelenecek kod'))}</p>
+        ${yetkili ? `<label for="ro-karar">${kmMetin('Karar')}</label><select class="alan" id="ro-karar">${Object.entries(kararlar).map(([k, metin]) =>
+          `<option value="${k}">${kmMetin(metin)}</option>`).join('')}</select>` : ''}`,
+      yetkili ? 'Kaydet' : 'Yetkiliye bırak', (gerekce, perde) => islemYap(async () => {
+        if (!navigator.onLine) throw new Error(cevir('Çevrimdışı'));
+        let kontrolId = kontrol?.id;
+        if (!kontrolId && taslak) {
+          const yerel = taslak.okumalar.find((x) => x.id === o.id);
+          if (yerel?.yerel_kontrol) C.yerelKontroluKuyrukla(taslak, yerel);
+          await gonder();
+          await yenile();
+          kontrolId = sunucu?.kontroller.find((k) => k.okuma_id === o.id)?.id;
+        }
+        if (!kontrolId) throw new Error(cevir('Kontrol kaydı bulunamadı'));
+        const karar = $('#ro-karar', perde)?.value || 'incele';
+        await post(`${api}/kontroller/${kontrolId}/${karar === 'incele' ? 'incele' : 'coz'}`, { gerekce, karar });
+      }));
+    }
+    function kutuAyrintisi(s) {
+      const ilac = yetkili && sayimAcik() && !s.filtreler.has('bekleyen') && s.okumalar.find((o) => o.durum === 'onayli' && o.ilac_id);
+      const duzeltilebilir = ilac && (raf.id || taslak?.bolum.sunucu_id);
+      const perde = rafPerde(satirAdi(s), `<p>${esc(altMetin(s))}</p>
+        ${duzeltilebilir ? rafDugme('ro-adet-duzelt', 'Sayım toplamını düzelt') : ''}
+        ${s.okumalar.map((o, i) => {
+        const d = C.SAYAC_DURUMLARI[o.durum];
+        const geriAlinabilir = (taslakAcik() && o.durum === 'bekleyen') ||
+          (yetkili && sayimAcik() && o.durum === 'onayli' && o.ilac_id && !o.id.startsWith('seri:'));
+        return `<section class="ro-kutu-detay"><h3>${d ? `${d.simge} ${kmMetin(d.ad)}` : kmMetin('İncelendi')}</h3>
+          <dl class="ro-bilgi">${rafBilgiSatiri('Seri', o.seri_no)}${rafBilgiSatiri('GTIN / Barkod', o.gtin || s.gtin)}
+          ${yetkili ? `${rafBilgiSatiri('İşlem kimliği', o.id)}${rafBilgiSatiri('Sayım', o.sayim_id ?? raf.sayim_id)}
+            ${rafBilgiSatiri('Şube', o.sube_id ?? taslak?.sube_id)}${rafBilgiSatiri('Raf', raf.ad)}
+            ${rafBilgiSatiri('Kullanıcı', o.kullanici_id ?? taslak?.kullanici_id)}${rafBilgiSatiri('Cihaz', o.cihaz_id ?? taslak?.bolum.cihaz_id)}
+            ${rafBilgiSatiri('Okuma zamanı', rafZaman(o.okuma_zamani))}${rafBilgiSatiri('Sunucuya ulaşma zamanı', rafZaman(o.sunucu_zamani))}` : ''}
+          </dl>
+          ${o.kontrol?.aciklama || C.KONTROL_NEDENLERI[o.neden] ? `<p>${esc(o.kontrol?.aciklama || cevir(C.KONTROL_NEDENLERI[o.neden]))}</p>` : ''}
+          ${o.kontrol?.inceleme ? `<p>${kmMetin('Yetkiliye iletildi')} · ${esc(o.kontrol.inceleme)}</p>` : ''}
+          ${o.durum === 'kontrol' && taslakAcik() ? rafDugme('ro-yeniden-' + i, 'Yeniden okut', 'tara') : ''}
+          ${o.durum === 'kontrol' && (sayimAcik() || taslakAcik()) ? rafDugme('ro-incele-' + i, 'Gerekçeli inceleme') : ''}
+          ${geriAlinabilir ? rafDugme('ro-geri-al-' + i, 'Bu okumayı gerekçeli geri al', 'iade') : ''}</section>`;
+      }).join('')}`);
+      if (duzeltilebilir) $('#ro-adet-duzelt', perde).onclick = async (e) => {
+        const dugme = e.currentTarget;
+        dugme.disabled = true;
+        try {
+          const veri = await get(`${api}/urun/${ilac.ilac_id}`);
+          if (!canli() || !perde.isConnected || !veri.duzeltilebilir) return;
+          const onceki = veri.urun.sayilan ?? null;
+          perde.remove();
+          const duzeltme = gerekceFormu('Sayım toplamını düzelt',
+            `<p>${esc(satirAdi(s))}</p>${adetAlani('Sayım toplamı', onceki ?? 0, 0, 1000000)}`, 'Adedi düzelt',
+            (gerekce, formPerdesi) => islemYap(async () => {
+              const girdi = $('#ro-adet', formPerdesi);
+              if (!girdi.reportValidity()) throw new Error(cevir('Geçerli bir adet girin'));
+              await post(`${api}/duzeltme`, {
+                ilac_id: ilac.ilac_id, bolum_id: raf.id || taslak.bolum.sunucu_id,
+                sayilan: girdi.valueAsNumber, beklenen_sayilan: onceki, gerekce
+              });
+              toast(cevir('Adet düzeltildi'));
+            }));
+          adetDugmeleriniBagla(duzeltme);
+        } catch (err) {
+          toast(err.message);
+        } finally {
+          dugme.disabled = false;
+        }
+      };
+      s.okumalar.forEach((o, i) => {
+        const yeniden = $('#ro-yeniden-' + i, perde);
+        if (yeniden) yeniden.onclick = () => dugmeIslemi(yeniden, async () => {
+          const yerel = taslak.okumalar.find((x) => x.id === o.id);
+          if (yerel?.yerel_kontrol) {
+            C.yerelKontroluKuyrukla(taslak, yerel);
+            await taslagiYaz(taslak);
+          }
+          if (canli()) location.hash = tarama() +
+            (/^[A-Za-z0-9._-]{8,64}$/.test(o.id) ? '&inceleme=' + encodeURIComponent(o.id) : '');
+        });
+        const incele = $('#ro-incele-' + i, perde);
+        if (incele) incele.onclick = () => { perde.remove(); incelemeAc(o); };
+        const geriAl = $('#ro-geri-al-' + i, perde);
+        if (geriAl) geriAl.onclick = () => {
+          perde.remove();
+          gerekceFormu('Bu okumayı gerekçeli geri al', `<p>${esc(satirAdi(s))}</p>`, 'Geri al', (gerekce) => islemYap(async () => {
+            if (o.durum === 'onayli') {
+              await post(`${api}/geri-al`, { ilac_id: o.ilac_id, okuma_id: o.id, bolum_id: raf.id || taslak?.bolum.sunucu_id, gerekce });
+            }
+            if (taslak?.okumalar.some((x) => x.id === o.id)) {
+              const r = C.okumaGeriAl(taslak, o.id, { gerekce, sunucuOnayli: o.durum === 'onayli' });
+              if (r.durum === 'gonderim_bekleniyor') throw new Error(cevir('Geri almadan önce bekleyen kutuları gönderin'));
+              await taslagiYaz(taslak);
+              await bekleyenSayisiniYaz();
+            }
+          }));
+        };
+      });
+    }
+    function gecmisiAc() {
+      const eylemler = { geri_al: 'Geri alındı', kontrol_coz: 'İncelendi', duzeltme: 'Elle düzeltildi' };
+      const kayitlar = (sunucu?.gecmis || []).map((g) => ({
+        ...g.detay, zaman: g.zaman, gerekce: g.neden, eylem: g.detay?.karar === 'incele' ? 'Yetkiliye iletildi' : eylemler[g.islem],
+        kullanici_id: g.detay?.kullanici_id || g.kullanici_id, onceki: g.onceki_miktar, yeni: g.yeni_miktar
+      })).concat((taslak?.geri_almalar || []).filter((g) => !g.sunucu_onayli || !sunucu)
+        .map((g) => ({ ...g, eylem: 'Geri alındı', kullanici_id: taslak.kullanici_id })));
+      rafPerde(cevir('İşlem geçmişi'), kayitlar.length ? kayitlar.reverse().map((g) => `<section class="ro-kutu-detay">
+        <h3>${kmMetin(g.eylem)}</h3><p>${esc(g.gerekce)}</p><dl class="ro-bilgi">
+          ${rafBilgiSatiri('Zaman', rafZaman(g.zaman))}${rafBilgiSatiri('Kullanıcı', g.kullanici_id)}
+          ${g.yeni != null ? rafBilgiSatiri('Sayım toplamı', `${g.onceki ?? '—'} → ${g.yeni}`) : ''}
+          ${g.okuma_id ? `${rafBilgiSatiri('İşlem kimliği', g.okuma_id)}${rafBilgiSatiri('GTIN / Barkod', g.gtin)}
+            ${rafBilgiSatiri('Seri', g.seri_no)}${rafBilgiSatiri('Parti', g.parti_no)}${rafBilgiSatiri('SKT', tarihKisa(g.skt))}
+            ${rafBilgiSatiri('Cihaz', g.cihaz_id)}${rafBilgiSatiri('Okuma zamanı', rafZaman(g.okuma_zamani))}
+            ${rafBilgiSatiri('Sunucuya ulaşma zamanı', rafZaman(g.sunucu_zamani))}` : ''}
+        </dl></section>`).join('') : `<p>${kmMetin('Bu rafta işlem geçmişi yok.')}</p>`);
+    }
+    const yoklama = M.gorunurYoklama({ canli, bekle: () => 15000, calis: async () => {
+      if (!mesgul) await yenile();
+      yoklama.planla();
+    } });
+    const agDegisti = () => { if (!mesgul) yenile(); };
+    window.addEventListener('online', agDegisti);
+    window.addEventListener('offline', agDegisti);
+    menuTemizle = () => {
+      if (ozetAnahtari === anahtar) ozetAnahtari = null;
+      yoklama.durdur();
+      window.removeEventListener('online', agDegisti);
+      window.removeEventListener('offline', agDegisti);
+    };
+    kok.onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.rafSayac) filtrele(b.dataset.rafSayac === filtre ? 'tumu' : b.dataset.rafSayac);
+      if (b.dataset.rafSatir != null) kutuAyrintisi(gorunenler[Number(b.dataset.rafSatir)]);
+      if (b.id === 'ro-gonder' || b.id === 'ro-kapanis-tekrar') dugmeIslemi(b, gonder);
+      if (b.id === 'ro-bitir') kapanisAc();
+      if (b.id === 'ro-gecmis') gecmisiAc();
+    };
+    $('#ro-ara', kok).oninput = () => listeyiCiz();
+    $('#ro-filtre', kok).onchange = (e) => filtrele(e.target.value);
+    ciz();
+    await yenile();
+    if (canli() && taslakAcik() && params.get('kapanis') === '1') kapanisAc();
+    yoklama.planla();
+  }
+
   // ---------- Ekran 2: kamera ----------
   const TARAMA_MODLARI = Object.freeze({
     coklu: 'Çoklu tarama',
@@ -776,7 +1178,8 @@ window.EczamRafSayim = (M) => {
       return;
     }
     if (taslak.bolum.durum === 'bitti') {
-      location.hash = C.esitlemeBekliyor(taslak) ? (tamEkran ? kmYol('raflar') : '#/raf-sayim') : '#/raf-sayim-sonuc?id=' + taslak.sayim_id;
+      location.hash = tamEkran ? rafOzetYolu(taslak)
+        : C.esitlemeBekliyor(taslak) ? '#/raf-sayim' : '#/raf-sayim-sonuc?id=' + taslak.sayim_id;
       return;
     }
     if (taslak.bolum.raf_ac && !taslak.bolum.sunucu_id) {
@@ -807,7 +1210,8 @@ window.EczamRafSayim = (M) => {
         </div>
         <div class="rs-tam-ust">
           <div class="rs-ust rs-tam-bar">
-            <a class="rs-yuvarlak" id="rs-geri-menu" href="#/tara" aria-label="${kmMetin('Karekod menüsü')}">${kmIkon('geri')}</a>
+            <a class="rs-yuvarlak" id="rs-geri-menu" href="${params.get('geri') === 'ozet' ? rafOzetYolu(taslak) : '#/tara'}"
+              aria-label="${kmMetin(params.get('geri') === 'ozet' ? 'Raf özeti' : 'Karekod menüsü')}">${kmIkon('geri')}</a>
             <div class="rs-tam-baslik">
               <b>${esc(taslak.bolum.ad)}</b>
               <small><span id="rs-mod-etiket">${kmMetin(TARAMA_MODLARI[taramaModu])}</span> · <span class="rs-ag" id="rs-ag" role="status" aria-live="polite"></span></small>
@@ -834,7 +1238,7 @@ window.EczamRafSayim = (M) => {
           <div class="rs-son rs-cam-kart" id="rs-son" role="button" tabindex="0" aria-label="${kmMetin('Son okunan ürün ayrıntısı')}"></div>
           <div class="rs-sayaclar" id="rs-sayaclar"></div>
           <div class="rs-alt-cubuk">
-            <a class="rs-yan-dugme" id="rs-liste-git" href="${kmYol('ozet', rafKimligi(taslak))}">${kmIkon('liste')}<span>${kmMetin('Liste')}</span></a>
+            <a class="rs-yan-dugme" id="rs-liste-git" href="${rafOzetYolu(taslak)}">${kmIkon('liste')}<span>${kmMetin('Liste')}</span></a>
             <button type="button" class="rs-duraklat-ana" id="rs-duraklat">${kmIkon('duraklat')}<span>${kmMetin('Duraklat')}</span></button>
             <button type="button" class="rs-yan-dugme" id="rs-bitir">${kmIkon('onay')}<span>${kmMetin('Rafı bitir')}</span></button>
           </div>
@@ -1063,10 +1467,54 @@ window.EczamRafSayim = (M) => {
       }
       return durum === 'okundu' || durum === 'kaydedildi' ? 'bekleyen' : durum;
     };
+    let adetPerdesi;
+    let sonSerisiz;
+    const incelemeId = params.get('inceleme');
+    function yeniOkumayiGoster(o) {
+      sonKarti(o, false, { taslak, tamEkran });
+      yereldeAdBul(o.gtin).then((ad) => {
+        if (canli() && !kayitDurduruldu && C.okumaAdiYaz(taslak, o, ad)) {
+          kaydet().catch(() => {});
+        }
+      });
+      kaydet().catch(() => {});
+      esitlePlanla();
+      guncelle();
+    }
+
+    function adetDogrulamaAc(ham) {
+      adetPerdesi = rafPerde(cevir('Serisiz kutu adedini doğrula'), `<p>${kmMetin('Barkod')} · ${esc(ham)}</p>
+        <form class="ro-gerekce">
+          ${adetAlani('Adet', 1, 1, C.ELLE_ADET_SINIRI)}
+          <button class="ro-dugme ro-birincil" type="submit">${kmMetin('Adedi onayla')}</button>
+        </form>`);
+      const perde = adetPerdesi;
+      const girdi = adetDugmeleriniBagla(perde);
+      $('form', perde).onsubmit = (e) => {
+        e.preventDefault();
+        if (!canli() || kayitDurduruldu) return;
+        const okumalar = C.serisizAdetEkle(taslak, ham, girdi.valueAsNumber);
+        if (!okumalar.length) return;
+        yeniOkumayiGoster(okumalar[okumalar.length - 1]);
+        perde.remove();
+      };
+    }
+
     const isle = (metinler, { elle = false } = {}) => {
-      if (kayitDurduruldu || taslak.bolum.durum === 'bitti') return metinler.map(() => 'yoksay');
-      return metinler.map((metin) => {
-        const r = C.okumaEkle(taslak, metin, { elle });
+      const simdi = Date.now();
+      const engelli = adetPerdesi?.isConnected;
+      if (engelli && metinler.includes(sonSerisiz?.ham)) sonSerisiz.zaman = simdi;
+      if (engelli || kayitDurduruldu || taslak.bolum.durum === 'bitti') return metinler.map(() => 'yoksay');
+      let adetIstegi;
+      const durumlar = metinler.map((metin) => {
+        const r = C.okumaEkle(taslak, metin, { elle, simdi, adetDogrula: tamEkran,
+          yenidenOkumaId: tamEkran && /^[A-Za-z0-9._-]{8,64}$/.test(incelemeId || '') ? incelemeId : null });
+        if (r.durum === 'adet_gerekli') {
+          const ayni = sonSerisiz?.ham === metin && simdi - sonSerisiz.zaman < C.SERISIZ_BEKLEME;
+          if (ayni) sonSerisiz.zaman = simdi;
+          if (elle || !ayni) adetIstegi ??= metin;
+          return 'yoksay';
+        }
         if (r.durum === 'kontrol') {
           if (r.yeni) {
             sonKarti(r.okuma, false, { taslak, tamEkran });
@@ -1077,18 +1525,8 @@ window.EczamRafSayim = (M) => {
           return 'kontrol';
         }
         if (r.durum === 'yeni') {
-          const o = r.okuma;
-          sonKarti(o, false, { taslak, tamEkran });
-          yereldeAdBul(o.gtin).then((ad) => {
-            if (ad && !o.ilac_adi) {
-              o.ilac_adi = ad;
-              if (canli() && $('#rs-son').dataset.okuma === o.id) guncelle();
-            }
-          });
-          kaydet().catch(() => {});
-          esitlePlanla();
-          guncelle();
-          return kameraDurumu(o);
+          yeniOkumayiGoster(r.okuma);
+          return kameraDurumu(r.okuma);
         }
         if (r.durum === 'zaten') {
           if (r.bildir) {
@@ -1108,6 +1546,11 @@ window.EczamRafSayim = (M) => {
         if (elle) toast('Bu kod ilaç karekodu ya da barkodu değil');
         return 'yoksay';
       });
+      if (adetIstegi) {
+        sonSerisiz = { ham: adetIstegi, zaman: simdi };
+        adetDogrulamaAc(adetIstegi);
+      }
+      return durumlar;
     };
 
     function elleGirisAc() {
@@ -1166,6 +1609,7 @@ window.EczamRafSayim = (M) => {
             C.okumaGeriAl(taslak, okuma.id, { gerekce, sunucuOnayli: true });
           } else {
             const sonuc = C.okumaGeriAl(taslak, okuma.id, { gerekce });
+            if (sonuc.durum === 'gonderim_bekleniyor') throw new Error(cevir('Geri almadan önce bekleyen kutuları gönderin'));
             if (sonuc.durum !== 'yerel_geri_alindi') throw new Error(cevir('Okuma geri alınamadı'));
           }
           await kaydet();
@@ -1453,7 +1897,25 @@ window.EczamRafSayim = (M) => {
       kaydet().catch(() => {});
       esitlePlanla(0);
     };
+    async function ozeteGit(yol) {
+      kamerayiKapat();
+      try { await kaydet(); } catch {
+        return;
+      }
+      if (canli()) location.hash = yol;
+    }
+    const liste = $('#rs-liste-git');
+    if (tamEkran && liste) liste.onclick = (e) => {
+      e.preventDefault();
+      ozeteGit(rafOzetYolu(taslak));
+    };
+    const geriMenu = $('#rs-geri-menu');
+    if (tamEkran && geriMenu && params.get('geri') === 'ozet') geriMenu.onclick = (e) => {
+      e.preventDefault();
+      ozeteGit(rafOzetYolu(taslak));
+    };
     $('#rs-bitir').onclick = async () => {
+      if (tamEkran) return ozeteGit(rafOzetYolu(taslak) + '&kapanis=1');
       const o = C.ozet(taslak);
       if (!window.confirm(`"${taslak.bolum.ad}" · ${sayacMetni(o)}. Bölüm bitirilip kaydedilsin mi?`)) return;
       kamerayiKapat();

@@ -137,7 +137,9 @@
   function rafOkumasiCoz(ham) {
     const alanlar = karekodAlanlari(ham);
     if (alanlar?.['01']) {
-      if (!alanlar['17'] || tarihHatasi(alanlar)) return { hata: 'skt_belirsiz', gtin: alanlar['01'] };
+      if (!alanlar['17'] || tarihHatasi(alanlar)) {
+        return { hata: 'skt_belirsiz', gtin: alanlar['01'], seri_no: alanlar['21'] || null, parti_no: alanlar['10'] || null };
+      }
       return { karekod: karekodOlustur(alanlar) };
     }
     if (karekodMu(ham)) return { hata: 'bozuk' };

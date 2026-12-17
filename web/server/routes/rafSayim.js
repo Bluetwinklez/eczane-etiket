@@ -430,6 +430,7 @@ function okumalariDogrula(b) {
   for (const o of liste) {
     if (!duzNesneMi(o) || typeof o.id !== 'string' || !KIMLIK.test(o.id)) return 'Okuma kimliği geçersiz';
     if (typeof o.ham !== 'string' || !o.ham.trim() || o.ham.length > 240) return 'Okunan kod 1-240 karakter olmalı';
+    if (o.yeniden_okuma_id != null && (typeof o.yeniden_okuma_id !== 'string' || !KIMLIK.test(o.yeniden_okuma_id))) return 'İlk okuma kimliği geçersiz';
     if (kimlikler.has(o.id)) return 'Aynı okuma kimliği iki kez gönderildi';
     kimlikler.add(o.id);
     if (b.paketli === true) {
@@ -446,6 +447,60 @@ function bolumBul(sayimId, istemciId) {
     FROM sayim_bolumleri WHERE sayim_id = ? AND istemci_id = ?`)
     .get(sayimId, istemciId);
 }
+
+router.get('/:id/raflar/:istemciId/ozet', (req, res) => {
+  const sayim = sayimGetir(req.params.id, req);
+  const bolum = sayim && bolumBul(sayim.id, req.params.istemciId);
+  const yetkili = yoneticiMi(req);
+  if (!bolum || (!yetkili && ![bolum.kullanici_id, bolum.atanan_kullanici_id].includes(req.user.id))) {
+    return res.status(404).json({ error: 'Raf bulunamadı' });
+  }
+  const etkin = db.prepare(`
+    SELECT COALESCE(c.okuma_id, 'seri:' || c.id) AS id, c.gtin, c.seri_no, c.parti_no, c.skt, 0 AS seri_yok,
+      i.id AS ilac_id, i.ad AS ilac_adi, i.barkod, c.kullanici_id, c.zaman AS sunucu_zamani
+    FROM sayim_karekodlari c LEFT JOIN ilaclar i ON i.id = c.ilac_id WHERE c.bolum_id = ?
+    UNION ALL
+    SELECT o.okuma_id, o.barkod, NULL, NULL, NULL, 1, i.id, i.ad, o.barkod, o.kullanici_id, o.zaman
+    FROM sayim_barkod_okumalari o LEFT JOIN ilaclar i ON i.id = o.ilac_id WHERE o.bolum_id = ?
+  `).all(bolum.id, bolum.id);
+  const kutular = new Map(etkin.map((o) => [o.id, { ...o, gtin: gtinAnahtar(o.gtin), durum: o.ilac_id ? 'onayli' : 'kontrol' }]));
+  const gecmis = db.prepare(`
+    SELECT islem, neden, detay, zaman, kullanici_id, onceki_miktar, yeni_miktar FROM sayim_islem_gecmisi
+    WHERE sayim_id = ? AND bolum_id = ? AND islem IN ('geri_al', 'kontrol_coz', 'duzeltme')
+    ORDER BY id
+  `).all(sayim.id, bolum.id).map((g) => ({ ...g, detay: g.detay ? JSON.parse(g.detay) : null }));
+  const geriAlinanlar = new Set(gecmis.filter((g) => g.islem === 'geri_al').map((g) => g.detay?.okuma_id));
+  const incelemeler = new Map(gecmis.filter((g) => g.detay?.karar === 'incele').map((g) => [g.detay.kontrol_id, g.neden]));
+  const kontroller = acikKontroller(sayim.id).filter((k) => k.bolum_id === bolum.id).map((k) => ({
+    ...k, inceleme: incelemeler.get(k.id) ?? null,
+    aciklama: !yetkili && k.tur === 'hareket_belirsiz' ? 'Rafın yeniden sayılması gerekiyor' : k.aciklama
+  }));
+  const paket = db.prepare('SELECT sonuc FROM sayim_okuma_yanitlari WHERE bolum_id = ? ORDER BY sira').all(bolum.id);
+  for (const { sonuc } of paket) {
+    const o = JSON.parse(sonuc);
+    if (geriAlinanlar.has(o.id) || (o.sayima_alindi && !kutular.has(o.id))) continue;
+    const eski = kutular.get(o.id);
+    kutular.set(o.id, {
+      id: o.id, gtin: o.gtin ?? eski?.gtin, barkod: o.barkod ?? eski?.barkod,
+      seri_no: o.seri_no, parti_no: o.parti_no, skt: o.skt, seri_yok: o.seri_yok,
+      ilac_id: o.ilac_id, ilac_adi: o.ilac_adi, cihaz_id: o.cihaz_id,
+      kullanici_id: o.kullanici_id ?? eski?.kullanici_id ?? bolum.kullanici_id,
+      okuma_zamani: o.okuma_zamani, sunucu_zamani: o.sunucu_zamani ?? eski?.sunucu_zamani,
+      neden: o.durum, durum: o.sayima_alindi ? 'onayli' : o.durum === 'zaten' ? 'tekrar' : 'kontrol'
+    });
+  }
+  for (const k of kontroller) {
+    const o = kutular.get(k.okuma_id);
+    if (o?.durum === 'kontrol') o.neden ??= k.tur;
+  }
+  const okumalar = [...kutular.values()].map((o) => {
+    if (yetkili) return { ...o, sayim_id: sayim.id, sube_id: sayim.sube_id, bolum_id: bolum.id };
+    const { id, gtin, barkod, parti_no, skt, seri_yok, ilac_adi, neden, durum, seri_no } = o;
+    return { id, gtin, barkod, parti_no, skt, seri_yok, ilac_adi, neden, durum,
+      seri_no: o.kullanici_id === req.user.id ? seri_no : null };
+  });
+  res.json({ durum: bolum.durum, sayim_durumu: sayim.durum, okumalar, kontroller, ...(yetkili ? { gecmis } : {}) });
+});
 
 function paketDurumu(bolum) {
   const { son_sira, kayit_sayisi } = db.prepare(`
@@ -560,6 +615,13 @@ router.post('/:id/okumalar', (req, res) => {
     const seriEkle = db.prepare(`INSERT INTO sayim_karekodlari (sayim_id, gtin, seri_no, parti_no, skt, ilac_id, kullanici_id, bolum_id, okuma_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sayim_id, gtin, seri_no) DO NOTHING`);
     const seriOku = db.prepare('SELECT okuma_id, ilac_id FROM sayim_karekodlari WHERE sayim_id = ? AND gtin = ? AND seri_no = ?');
+    const eslesenSeriyiSay = db.prepare(`
+      UPDATE sayim_karekodlari SET ilac_id = ?, parti_no = ?, skt = ?, kullanici_id = ?, okuma_id = ?, zaman = datetime('now')
+      WHERE sayim_id = ? AND bolum_id = ? AND gtin = ? AND seri_no = ? AND ilac_id IS NULL AND okuma_id = ?
+        AND EXISTS (SELECT 1 FROM sayim_kontrol_kayitlari k WHERE k.sayim_id = sayim_karekodlari.sayim_id
+          AND k.bolum_id = sayim_karekodlari.bolum_id AND k.okuma_id = sayim_karekodlari.okuma_id
+          AND k.tur IN ('katalogda_yok', 'kapsam_disi') AND k.durum = 'acik')
+    `);
     const barkodEkle = db.prepare(`INSERT INTO sayim_barkod_okumalari (sayim_id, okuma_id, bolum_id, barkod, ilac_id, kullanici_id)
       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(sayim_id, okuma_id) DO NOTHING`);
     const barkodOku = db.prepare('SELECT okuma_id, ilac_id FROM sayim_barkod_okumalari WHERE sayim_id = ? AND okuma_id = ?');
@@ -569,19 +631,25 @@ router.post('/:id/okumalar', (req, res) => {
     const kalemOku = db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?');
     const kontrolEkle = db.prepare(`INSERT OR IGNORE INTO sayim_kontrol_kayitlari (sayim_id, bolum_id, ilac_id, okuma_id, kod, tur, aciklama)
       VALUES (?, ?, ?, ?, ?, ?, ?)`);
+    const eskiKontrolOku = db.prepare(`
+      SELECT k.id, k.tur, y.sonuc FROM sayim_kontrol_kayitlari k
+      JOIN sayim_okuma_yanitlari y ON y.bolum_id = k.bolum_id AND y.okuma_id = k.okuma_id
+      WHERE k.sayim_id = ? AND k.bolum_id = ? AND k.okuma_id = ? AND k.durum = 'acik'
+        AND k.tur IN ('katalogda_yok', 'kapsam_disi', 'skt_belirsiz')
+    `);
     const araHareketBul = db.prepare(`SELECT id, tip, adet, aciklama, tarih FROM stok_hareketleri
       WHERE ilac_id = ? AND sube_id = ? AND tarih >= ? ORDER BY id DESC LIMIT 1`);
     let seriVar = false;
     let degisiklikVar = Boolean(req.body.bolum && (!oncekiBolum || bolum.durum !== oncekiBolum.durum || bolum.ad !== oncekiBolum.ad));
 
     const okuVeSay = (o) => {
-      const { karekod: k, barkod: duzBarkod, hata, gtin: hataGtin } = rafOkumasiCoz(o.ham);
+      const { karekod: k, barkod: duzBarkod, hata, gtin: hataGtin, seri_no: hataSeri, parti_no: hataParti } = rafOkumasiCoz(o.ham);
       if (hata) {
         const tur = hata === 'skt_belirsiz' ? 'skt_belirsiz' : 'bozuk';
         kontrolEkle.run(sayim.id, bolum?.id ?? null, null, o.id, hataGtin || null, tur,
           tur === 'skt_belirsiz' ? 'Karekoddaki tarih eksik veya geçersiz' : 'Karekod okunamadı');
         degisiklikVar = true;
-        return { id: o.id, durum: tur };
+        return { id: o.id, durum: tur, gtin: gtinAnahtar(hataGtin) || null, seri_no: hataSeri, parti_no: hataParti };
       }
       const kod = k ? k.gtin : duzBarkod;
       const ilac = urunBul(kod);
@@ -596,6 +664,10 @@ router.post('/:id/okumalar', (req, res) => {
       if (k?.seri_no) {
         seriVar = true;
         yeni = seriEkle.run(sayim.id, temel.gtin, k.seri_no, k.parti_no, k.skt, ilacId, req.user.id, bolum?.id ?? null, o.id).changes > 0;
+        if (!yeni && paketli && ilacId && o.yeniden_okuma_id && o.yeniden_okuma_id !== o.id) {
+          yeni = eslesenSeriyiSay.run(ilacId, k.parti_no, k.skt, req.user.id, o.id, sayim.id, bolum.id,
+            temel.gtin, k.seri_no, o.yeniden_okuma_id).changes > 0;
+        }
         if (!yeni) onceki = seriOku.get(sayim.id, temel.gtin, k.seri_no);
       } else {
         yeni = barkodEkle.run(sayim.id, o.id, bolum?.id ?? null, k ? k.barkod : duzBarkod, ilacId, req.user.id).changes > 0;
@@ -637,13 +709,33 @@ router.post('/:id/okumalar', (req, res) => {
       }
       const ayniOkuma = onceki?.okuma_id === o.id;
       const sayimaAlindi = durum === 'eklendi' || (ayniOkuma && onceki.ilac_id != null);
-      return { ...temel, durum, ayni_okuma: ayniOkuma, sayima_alindi: sayimaAlindi, sayilan, ...(yenidenSayim ? { yeniden_sayim: true } : {}) };
+      if (paketli && yeni && ilacId && k?.seri_no && o.yeniden_okuma_id) {
+        const kontrol = eskiKontrolOku.get(sayim.id, bolum.id, o.yeniden_okuma_id);
+        const ilk = kontrol && JSON.parse(kontrol.sonuc);
+        if (ilk?.gtin === temel.gtin && ilk.seri_no === k.seri_no) {
+          const neden = 'Yeniden okunan karekod sunucuda onaylandı';
+          db.prepare(`UPDATE sayim_kontrol_kayitlari
+            SET durum = 'yeniden_sayildi', cozum_gerekce = ?, cozen_id = ?, cozum_zamani = datetime('now') WHERE id = ?`)
+            .run(neden, req.user.id, kontrol.id);
+          islemGecmisiYaz({
+            sayimId: sayim.id, subeId: sayim.sube_id, bolumId: bolum.id, ilacId, islem: 'kontrol_coz',
+            kullaniciId: req.user.id, neden, detay: { kontrol_id: kontrol.id, tur: kontrol.tur, karar: 'yeniden_sayildi', okuma_id: o.id }
+          });
+        }
+      }
+      return { ...temel, barkod: ilac?.barkod || kod, durum, ayni_okuma: ayniOkuma, sayima_alindi: sayimaAlindi, sayilan, ...(yenidenSayim ? { yeniden_sayim: true } : {}) };
     };
     const yanitEkle = paketli ? db.prepare('INSERT INTO sayim_okuma_yanitlari (bolum_id, sira, okuma_id, sonuc) VALUES (?, ?, ?, ?)') : null;
     const sonuclar = liste.map((o) => {
       if (kayitliYanitlar.has(o.id)) return kayitliYanitlar.get(o.id);
       const sonuc = okuVeSay(o);
-      if (paketli) yanitEkle.run(bolum.id, o.sira, o.id, JSON.stringify(sonuc));
+      if (paketli) {
+        Object.assign(sonuc, {
+          kullanici_id: req.user.id, cihaz_id: req.body.bolum.cihaz_id ?? oncekiBolum?.cihaz_id ?? null,
+          okuma_zamani: utcSqlZamani(o.zaman) ? o.zaman : null, sunucu_zamani: new Date().toISOString()
+        });
+        yanitEkle.run(bolum.id, o.sira, o.id, JSON.stringify(sonuc));
+      }
       return sonuc;
     });
     if (paketli) {
@@ -700,6 +792,12 @@ router.post('/:id/bolum-kapat', (req, res) => {
       return res.status(409).json({ error: 'Raf kayıtları eksik aktarılmış', kod: 'RAF_EKSIK_AKTARIM' });
     }
     if (bolum.durum !== 'bitti') {
+      if (req.body.kontrol_dogrula === true && db.prepare(
+        "SELECT 1 FROM sayim_kontrol_kayitlari WHERE sayim_id = ? AND bolum_id = ? AND durum = 'acik' LIMIT 1"
+      ).get(sayim.id, bolum.id)) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: 'Raf kapanmadan önce kontrol kayıtlarını inceleyin', kod: 'RAF_KONTROL_BEKLIYOR' });
+      }
       if (db.prepare('SELECT durum FROM sayimlar WHERE id = ?').get(sayim.id)?.durum !== 'acik') {
         db.exec('ROLLBACK');
         return res.status(409).json({ error: 'Sayım kapanmış', kod: 'SAYIM_KAPALI' });
@@ -877,12 +975,16 @@ router.post('/:id/duzeltme', requireRole('admin', 'eczaci'), (req, res) => {
   if (sayim.durum !== 'acik') return res.status(409).json({ error: 'Sayım kapanmış', kod: 'SAYIM_KAPALI' });
   const ilacId = Number(req.body.ilac_id);
   const sayilan = req.body.sayilan;
+  const beklenenSayilan = req.body.beklenen_sayilan;
   const gerekce = typeof req.body.gerekce === 'string' ? req.body.gerekce.trim() : '';
   const bolumId = req.body.bolum_id != null ? Number(req.body.bolum_id) : null;
   if (!Number.isSafeInteger(ilacId) || ilacId <= 0) return res.status(400).json({ error: 'Ürün seçimi geçersiz' });
   if (bolumId != null && (!Number.isSafeInteger(bolumId) || bolumId <= 0)) return res.status(400).json({ error: 'Raf seçimi geçersiz' });
   if (!Number.isInteger(sayilan) || sayilan < 0 || sayilan > SINIRLAR.EN_BUYUK_ADET) {
     return res.status(400).json({ error: 'Sayılan adet 0 veya pozitif tam sayı olmalı' });
+  }
+  if (beklenenSayilan !== undefined && beklenenSayilan !== null && (!Number.isSafeInteger(beklenenSayilan) || beklenenSayilan < 0)) {
+    return res.status(400).json({ error: 'Önceki adet geçersiz' });
   }
   if (gerekce.length < 3 || gerekce.length > 300) return res.status(400).json({ error: 'Düzeltme gerekçesi 3-300 karakter olmalı' });
   const { sql, params } = kapsamSorgusu(sayim);
@@ -894,8 +996,17 @@ router.post('/:id/duzeltme', requireRole('admin', 'eczaci'), (req, res) => {
       db.exec('ROLLBACK');
       return res.status(409).json({ error: 'Sayım kapanmış', kod: 'SAYIM_KAPALI' });
     }
-    const onceki = db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?').get(sayim.id, ilacId)?.sayilan ?? null;
-    const yenidenBekliyor = Boolean(db.prepare('SELECT yeniden_sayim FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?').get(sayim.id, ilacId)?.yeniden_sayim);
+    if (bolumId != null && !db.prepare('SELECT 1 FROM sayim_bolumleri WHERE id = ? AND sayim_id = ?').get(bolumId, sayim.id)) {
+      db.exec('ROLLBACK');
+      return res.status(400).json({ error: 'Raf seçimi geçersiz' });
+    }
+    const kalem = db.prepare('SELECT sayilan, yeniden_sayim FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?').get(sayim.id, ilacId);
+    const onceki = kalem?.sayilan ?? null;
+    const yenidenBekliyor = Boolean(kalem?.yeniden_sayim);
+    if (beklenenSayilan !== undefined && beklenenSayilan !== onceki) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: 'Sayılan adet değişti. Ürünü yeniden açıp güncel adedi kontrol edin.' });
+    }
     if (onceki === sayilan && !yenidenBekliyor) {
       db.exec('ROLLBACK');
       return res.status(400).json({ error: 'Adet değişmedi' });
@@ -947,18 +1058,35 @@ router.post('/:id/geri-al', requireRole('admin', 'eczaci'), (req, res) => {
     const onceki = mevcut.sayilan;
     let yeni;
     let kayitBolumId = bolumId;
+    let okumaGecmisi = null;
     if (okumaId) {
-      const seri = db.prepare('SELECT id, bolum_id FROM sayim_karekodlari WHERE sayim_id = ? AND ilac_id = ? AND okuma_id = ?').get(sayim.id, ilacId, okumaId);
-      const barkod = !seri ? db.prepare('SELECT id, bolum_id FROM sayim_barkod_okumalari WHERE sayim_id = ? AND ilac_id = ? AND okuma_id = ?').get(sayim.id, ilacId, okumaId) : null;
+      const seri = db.prepare('SELECT * FROM sayim_karekodlari WHERE sayim_id = ? AND ilac_id = ? AND okuma_id = ?').get(sayim.id, ilacId, okumaId);
+      const barkod = !seri ? db.prepare('SELECT * FROM sayim_barkod_okumalari WHERE sayim_id = ? AND ilac_id = ? AND okuma_id = ?').get(sayim.id, ilacId, okumaId) : null;
       if (!seri && !barkod) {
+        const eski = db.prepare(`SELECT bolum_id, onceki_miktar, yeni_miktar FROM sayim_islem_gecmisi
+          WHERE sayim_id = ? AND ilac_id = ? AND islem = 'geri_al' AND json_extract(detay, '$.okuma_id') = ? ORDER BY id DESC LIMIT 1`)
+          .get(sayim.id, ilacId, okumaId);
         db.exec('ROLLBACK');
+        if (eski && (bolumId == null || bolumId === eski.bolum_id)) return res.json({ ilac_id: ilacId, onceki: eski.onceki_miktar, sayilan: eski.yeni_miktar });
         return res.status(404).json({ error: 'Geri alınacak okuma bulunamadı' });
       }
+      const kayit = seri || barkod;
+      if (bolumId != null && bolumId !== kayit.bolum_id) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: 'Okuma bu rafa ait değil' });
+      }
+      kayitBolumId = kayit.bolum_id;
+      const ilkYanit = db.prepare('SELECT sonuc FROM sayim_okuma_yanitlari WHERE bolum_id = ? AND okuma_id = ?').get(kayitBolumId, okumaId);
+      const meta = ilkYanit && JSON.parse(ilkYanit.sonuc);
+      okumaGecmisi = {
+        okuma_id: okumaId, durum: 'geri_alindi', gtin: gtinAnahtar(seri?.gtin ?? barkod?.barkod),
+        seri_no: seri?.seri_no ?? null, parti_no: seri?.parti_no ?? null, skt: seri?.skt ?? null,
+        kullanici_id: kayit.kullanici_id, cihaz_id: meta?.cihaz_id ?? null,
+        okuma_zamani: meta?.okuma_zamani ?? null, sunucu_zamani: meta?.sunucu_zamani ?? kayit.zaman
+      };
       if (seri) {
-        kayitBolumId = kayitBolumId ?? seri.bolum_id;
         db.prepare('DELETE FROM sayim_karekodlari WHERE id = ?').run(seri.id);
       } else {
-        kayitBolumId = kayitBolumId ?? barkod.bolum_id;
         db.prepare('DELETE FROM sayim_barkod_okumalari WHERE id = ?').run(barkod.id);
       }
       yeni = Math.max(0, onceki - 1);
@@ -985,11 +1113,42 @@ router.post('/:id/geri-al', requireRole('admin', 'eczaci'), (req, res) => {
     islemGecmisiYaz({
       sayimId: sayim.id, subeId: sayim.sube_id, bolumId: kayitBolumId, ilacId, islem: 'geri_al',
       kullaniciId: req.user.id, oncekiMiktar: onceki, yeniMiktar: yeni, neden: gerekce,
-      detay: okumaId ? { okuma_id: okumaId } : null
+      detay: okumaGecmisi
     });
     sayimSurumArtir(sayim.id);
     db.exec('COMMIT');
     res.json({ ilac_id: ilacId, onceki, sayilan: yeni });
+  } catch (err) {
+    geriAl();
+    throw err;
+  }
+});
+
+router.post('/:id/kontroller/:kontrolId/incele', (req, res) => {
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  const gerekce = typeof req.body?.gerekce === 'string' ? req.body.gerekce.trim() : '';
+  if (gerekce.length < 3 || gerekce.length > 300) return res.status(400).json({ error: 'İnceleme gerekçesi 3-300 karakter olmalı' });
+  const kontrolId = Number(req.params.kontrolId);
+  if (!Number.isSafeInteger(kontrolId) || kontrolId <= 0) return res.status(400).json({ error: 'Kontrol kaydı geçersiz' });
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const kayit = db.prepare(`SELECT k.*, b.kullanici_id, b.atanan_kullanici_id
+      FROM sayim_kontrol_kayitlari k LEFT JOIN sayim_bolumleri b ON b.id = k.bolum_id
+      WHERE k.id = ? AND k.sayim_id = ?`).get(kontrolId, sayim.id);
+    if (!kayit || (!yoneticiMi(req) && ![kayit.kullanici_id, kayit.atanan_kullanici_id].includes(req.user.id))) {
+      db.exec('ROLLBACK');
+      return res.status(404).json({ error: 'Kontrol kaydı bulunamadı' });
+    }
+    if (sayim.durum !== 'acik' || kayit.durum !== 'acik') {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: 'Bu kontrol kaydı artık açık değil' });
+    }
+    islemGecmisiYaz({ sayimId: sayim.id, subeId: sayim.sube_id, bolumId: kayit.bolum_id, ilacId: kayit.ilac_id,
+      islem: 'kontrol_coz', kullaniciId: req.user.id, neden: gerekce, detay: { kontrol_id: kayit.id, karar: 'incele' } });
+    sayimSurumArtir(sayim.id);
+    db.exec('COMMIT');
+    res.json({ id: kayit.id, durum: kayit.durum });
   } catch (err) {
     geriAl();
     throw err;
