@@ -1027,12 +1027,7 @@ body:has(#hs-fab:not([hidden])) .content { padding-bottom: 96px; }
   .musteri-tablo th:nth-child(4), .musteri-tablo td:nth-child(4),
   .veresiye-tablo th:nth-child(2), .veresiye-tablo td:nth-child(2),
   .veresiye-tablo th:nth-child(4), .veresiye-tablo td:nth-child(4),
-  .veresiye-tablo th:nth-child(6), .veresiye-tablo td:nth-child(6),
-  /* Ilk sutun kucuk resim: telefonda fatura no, kalem, KDV haric ve KDV gizlenir (tarih, tedarikci, toplam, durum kalir) */
-  .fatura-tablo th:nth-child(4), .fatura-tablo td:nth-child(4),
-  .fatura-tablo th:nth-child(5), .fatura-tablo td:nth-child(5),
-  .fatura-tablo th:nth-child(6), .fatura-tablo td:nth-child(6),
-  .fatura-tablo th:nth-child(7), .fatura-tablo td:nth-child(7) { display: none; }
+  .veresiye-tablo th:nth-child(6), .veresiye-tablo td:nth-child(6) { display: none; }
   /* Dokunma hedefleri: parmakla basilabilir yukseklik */
   .content button, .content .dugme, .content a.hap-link, .content select,
   .content input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]) { min-height: 38px; }
@@ -1048,13 +1043,143 @@ body:has(#hs-fab:not([hidden])) .content { padding-bottom: 96px; }
   #arama-tbody td:first-child { white-space: normal; }
 }
 
+/* Gelen faturalar: filtreler, liste ve seçili fatura */
+.fa-liste-filtre {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 16px;
+  padding: 12px 16px;
+  margin-bottom: 8px;
+}
+
+.fa-durum-cipleri, .fa-filtre-alanlari, .fa-liste-araclari {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fa-filtre-alanlari { flex: 1 1 640px; align-items: end; }
+.fa-filtre-alanlari > div { min-width: 0; max-width: 100%; }
+.fa-filtre-alanlari select { max-width: 13rem; }
+.fa-filtre-ara { flex: 1 1 220px; }
+.fa-liste-araclari label { margin: 0; }
+.fa-belge-araclari { margin-bottom: 12px; }
+
+.fa-durum-cipleri .fa-durum-cip {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 5px 12px;
+  font-size: var(--ez-yazi-kucuk);
+  white-space: nowrap;
+}
+
+.fa-durum-cip span { margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
+.fa-durum-cipleri .fa-durum-cip[aria-pressed="true"] {
+  background: var(--ez-accent-soft);
+  border-color: var(--ez-accent-fg);
+  color: var(--ez-accent-fg);
+}
+
+.fa-calisma-alani {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  align-items: start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.fa-calisma-alani .fa-calisma-kart { min-width: 0; margin: 0; padding: 0; }
+.fa-calisma-baslik {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-soft);
+  overflow-wrap: anywhere;
+}
+
+.fa-calisma-baslik h2 { margin: 0; font-size: 16px; }
+.fa-liste-toplam { text-align: end; font-variant-numeric: tabular-nums; }
+.fa-hucre-alt { display: block; margin-top: 3px; }
+.fa-calisma-tablo { max-height: clamp(20rem, 51vh, 39rem); overflow: auto; }
+.fa-calisma-tablo table { font-variant-numeric: tabular-nums; }
+.fa-calisma-tablo :is(th, td) { padding: 8px 10px; }
+.fa-calisma-tablo th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.fa-calisma-tablo .fa-sirala { display: block; }
+.fa-calisma-tablo .fa-sirala + .fa-sirala { margin-top: 3px; }
+.fa-calisma-tablo td:first-child { min-width: 9rem; overflow-wrap: anywhere; }
+.fa-calisma-tablo tbody tr:nth-child(even) td { background: var(--ez-zebra); }
+#fa-liste-kart tr[data-id] { cursor: pointer; }
+#fa-liste-kart tbody tr[data-id]:hover td { background: var(--ez-row-hover); }
+#fa-liste-kart tbody tr.fa-liste-secili td { background: var(--ez-accent-soft); }
+#fa-liste-kart tbody tr.fa-liste-secili td:first-child { box-shadow: inset 3px 0 var(--ez-accent-fg); }
+.fa-fatura-kimlik { display: flex; align-items: center; gap: 8px; }
+.fa-fatura-kimlik > div { min-width: 0; }
+.fa-fatura-kimlik .fa-kucuk-resim { flex: 0 0 auto; }
+.fa-fatura-sec, .fa-fatura-sec:hover {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  text-align: start;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+
+.fa-fatura-sec:hover { text-decoration: underline; }
+.fa-detay-meta, .fa-detay-toplam {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.fa-detay-meta { padding: 12px 16px; }
+.fa-detay-meta > div, .fa-detay-toplam > div {
+  min-width: 0;
+  padding: 8px;
+  border-radius: var(--ez-kose-kontrol);
+  background: var(--surface-2);
+}
+
+.fa-detay-meta dt, .fa-detay-toplam dt { font-size: var(--ez-yazi-kucuk); color: var(--text-muted); }
+.fa-detay-meta dd, .fa-detay-toplam dd {
+  margin: 4px 0 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.fa-detay-karekod { margin: 0 16px 8px; padding: 6px 8px; background: var(--surface-2); border-radius: var(--ez-kose-kontrol); }
+.fa-detay-bos { padding: 12px 16px; margin: 0; }
+.fa-detay-alt { padding: 12px 16px; border-top: 1px solid var(--border); }
+.fa-detay-alt .fa-liste-araclari { margin-top: 12px; }
+.fa-detay-toplam .fa-genel-toplam { background: var(--ez-accent-soft); }
+.fa-genel-toplam dd { color: var(--ez-accent-fg); font-size: 16px; }
+.fa-mf { color: var(--success); }
+
+@media (max-width: 1100px) {
+  .fa-calisma-alani { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* ---- Alis faturalari: kucuk resim, goruntuleyici, surukle-birak (renkler mevcut tema degiskenlerinden) ---- */
-.fatura-tablo-resimli td.fa-kucuk { width: 52px; padding-top: 6px; padding-bottom: 6px; }
 .fa-kucuk-resim, .fa-sayfa-resim { display: block; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: transparent; cursor: zoom-in; overflow: hidden; }
 .fa-kucuk-resim { width: 44px; height: 56px; }
 .fa-kucuk-resim img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
 .fa-kucuk-resim:hover, .fa-kucuk-resim:focus-visible, .fa-sayfa-resim:hover, .fa-sayfa-resim:focus-visible { outline: 2px solid var(--btn-bg); outline-offset: 1px; }
-.fa-kucuk-yok { display: inline-flex; width: 44px; height: 56px; align-items: center; justify-content: center; border: 1px dashed var(--border); border-radius: 6px; color: var(--text-muted); }
 .fa-sayfa-resim { width: 100%; margin-bottom: 8px; border-radius: 8px; }
 .fa-sayfa-resim img { width: 100%; display: block; }
 .fa-onizleme-kart {

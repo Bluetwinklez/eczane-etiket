@@ -48,8 +48,8 @@ test('iade faturası: rozet, süzgeç, net toplam, stoğa alınmaz; tip düzelti
   // Suzgec yalniz iade faturalarini birakir: listedeki her fatura satirinda iade rozeti var
   const rozetsiz = await page.locator('#fa-liste-kart tbody tr:has(td .badge):not(:has(.fa-iade))').count();
   expect(rozetsiz).toBe(0);
-  await expect(page.locator('.kpi-satir')).toContainText('Net toplam (iade düşüldü)');
-  await expect(page.locator('.kpi-satir')).toContainText('İade faturası (1)');
+  await expect(page.locator('.fa-liste-toplam')).toContainText('Net toplam (iade düşüldü)');
+  await expect(page.locator('.fa-liste-toplam')).toContainText('İade faturası (1)');
   await goruntu(page, 'fatura-iade-liste-1366.png');
 
   // Telefon genisligi: suzgecler ve rozet tasmaz
@@ -62,6 +62,7 @@ test('iade faturası: rozet, süzgeç, net toplam, stoğa alınmaz; tip düzelti
 
   // Tip elle "Alış faturası" yapilir: "Stoğa al" geri gelir, rozet kalkar
   await page.locator('#fa-liste-kart tbody tr', { hasText: 'IAD2026000000777' }).click();
+  await page.locator('#fa-onizleme-ac').click();
   await page.locator('#fa-belge-tipi').selectOption('alis');
   await page.locator('#fa-form button[type=submit]').first().click();
   await expect(page.locator('#fa-stok')).toBeVisible();

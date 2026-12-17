@@ -43,7 +43,7 @@ test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', as
   const kucuk = satir.locator('.fa-kucuk-resim img');
   await expect(kucuk).toBeVisible();
   await expect.poll(() => kucuk.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
-  await expect(page.locator('.kpi-satir')).toContainText('Onay bekleyen');
+  await expect(page.locator('.fa-durum-cipleri')).toContainText('Onay bekleyen');
   if (GORUNTU) {
     mkdirSync(GORUNTU, { recursive: true });
     await page.waitForTimeout(700);
@@ -101,7 +101,8 @@ test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', as
   expect((await indirme).suggestedFilename()).toMatch(/^faturalar-.*\.xlsx$/);
 
   // Ayrintida sayfa resmi secili sayfayi tam ekran acar; kalem satiri secilince vurgulanir
-  await page.locator(`tr[data-id="${id}"] td:nth-child(3)`).click();
+  await page.locator(`tr[data-id="${id}"] .fa-fatura-sec`).click();
+  await page.locator('#fa-onizleme-ac').click();
   await expect(page.locator('#fa-form')).toBeVisible();
   await page.locator('#fa-kalemler tbody tr').first().locator('input').first().focus();
   await expect(page.locator('#fa-kalemler tbody tr').first()).toHaveClass(/fa-secili/);
@@ -110,6 +111,48 @@ test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', as
   await expect(page.locator('.fa-gorucu .fa-gorucu-sayfa')).toContainText('Sayfa 2 / 2');
   await page.locator('.fa-gorucu').getByRole('button', { name: /Kapat/ }).click();
   await expect(page.locator('.fa-gorucu')).toHaveCount(0);
+});
+
+test('fatura listesi ve kalem detayı yan yana; seçim ve durum çipi ilgili faturayı gösterir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const vt = eczam.veritabani;
+  const faturaEkle = vt.prepare(`INSERT INTO faturalar
+    (sube_id, kaynak, durum, fatura_no, tedarikci_ad, kdv_haric, iskonto, kdv, toplam)
+    VALUES (1, 'elle', ?, ?, 'Deneme Depo', 95, 5, 9.5, 104.5)`);
+  const onayli = faturaEkle.run('onaylandi', 'DENEME-ONAYLI').lastInsertRowid;
+  const bekleyen = faturaEkle.run('kontrol', 'DENEME-BEKLEYEN').lastInsertRowid;
+  const kalemEkle = vt.prepare(`INSERT INTO fatura_kalemleri
+    (fatura_id, sira, urun_adi, miktar, mf, birim_fiyat, tutar, skt)
+    VALUES (?, 1, ?, 5, 1, 20, 95, '2028-04-01')`);
+  kalemEkle.run(onayli, 'Deneme Urun 1');
+  kalemEkle.run(bekleyen, 'Deneme Urun 2');
+
+  await page.goto(eczam.base + '/#faturalar?tip=alis');
+  const liste = page.locator('#fa-liste-kart');
+  const detay = page.locator('#fa-secili-detay');
+  await expect(liste.locator('tbody tr')).toHaveCount(2);
+  const ilkFatura = liste.getByRole('button', { name: /DENEME-ONAYLI/ });
+  await ilkFatura.focus();
+  await page.keyboard.press('Enter');
+  await expect(ilkFatura).toHaveAttribute('aria-pressed', 'true');
+  await expect(detay).toContainText('Deneme Urun 1');
+  await expect(detay).toContainText('+1 MF');
+  await expect(detay.locator('.fa-genel-toplam')).toContainText('104,50');
+  await expect(detay.getByRole('button', { name: 'Stoğa al' })).toBeVisible();
+  const sol = await liste.boundingBox();
+  const sag = await detay.boundingBox();
+  expect(sag.x).toBeGreaterThanOrEqual(sol.x + sol.width);
+  expect(sag.y).toBe(sol.y);
+
+  const chip = page.locator('[data-fa-durum="onay_bekleyen"]');
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#fa-durum')).toHaveValue('onay_bekleyen');
+  await expect(liste.locator('tbody tr')).toHaveCount(1);
+  await expect(detay).toContainText('Deneme Urun 2');
+  await expect(detay.getByRole('button', { name: 'Stoğa al' })).toHaveCount(0);
+  await expect(page.locator('#fa-form')).toHaveCount(0);
 });
 
 test('fatura ayrintisi yan onizleme: sayfa gecisi, dondurme, yakinlastirma ve form duzenlemeleri korunur', async ({ page, eczam }) => {
@@ -125,7 +168,8 @@ test('fatura ayrintisi yan onizleme: sayfa gecisi, dondurme, yakinlastirma ve fo
   await expect.poll(() => eczam.veritabani.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).not.toBe('okunuyor');
   await page.reload();
 
-  await page.locator(`tr[data-id="${id}"] td:nth-child(3)`).click();
+  await page.locator(`tr[data-id="${id}"] .fa-fatura-sec`).click();
+  await page.locator('#fa-onizleme-ac').click();
   await expect(page.locator('#fa-form')).toBeVisible();
 
   const onizleme = page.locator('.fa-onizleme-kart');
@@ -345,6 +389,7 @@ test('satın alma paneli: dört öncelikli kart, açılabilir göstergeler, onay
   await expect(onaysizSatir).toBeVisible();
   await expect(page.locator('#fa-liste-kart tbody tr')).toHaveCount(1);
   await onaysizSatir.click();
+  await page.locator('#fa-onizleme-ac').click();
   await expect(page.locator('#fa-form')).toBeVisible();
   await page.locator('#fa-geri').click();
   await expect(page.locator('#fa-durum')).toHaveValue('onay_bekleyen');

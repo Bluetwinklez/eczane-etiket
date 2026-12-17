@@ -94,6 +94,7 @@ test('fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca 
   await page.goto(eczam.base + '/#faturalar');
   await tarihSuzgeciniKaldir(page);
   await page.locator('#fa-liste-kart tbody tr', { hasText: 'DEP2026000012345' }).click();
+  await page.locator('#fa-onizleme-ac').click();
   const cari = page.locator('#fa-cari');
   await expect(cari).toContainText('Açık');
   await expect(cari).toContainText('vade 20.02.2099');
