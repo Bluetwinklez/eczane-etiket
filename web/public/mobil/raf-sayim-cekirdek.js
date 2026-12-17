@@ -127,6 +127,7 @@
       sunucu_id: bolumHam.sunucu_id ?? null,
       paket_durumu: bolumHam.paket_durumu ?? null,
       ...(bolumHam.cihaz_id ? { cihaz_id: bolumHam.cihaz_id } : {}),
+      ...(bolumHam.cihaz_adi ? { cihaz_adi: bolumHam.cihaz_adi } : {}),
       ...(bolumHam.raf_ac === true ? { raf_ac: true } : {}),
       ...(bolumHam.kontrol_dogrula === true ? { kontrol_dogrula: true } : {}),
       ...(bolumHam.cevrimdisi_taslak ? { cevrimdisi_taslak: true } : {})
@@ -433,13 +434,17 @@
         }
         await kaydet(taslak);
         if (!kapsamKontrol()) break;
+        const kalanBekleyen = Math.max(0, gonderilecekler(taslak, taslak.okumalar.length).length - gidecek.length);
         const yanit = await gonder({
           paketli: true,
           bolum: {
             istemci_id: istemciId, ad, durum,
             ...(bolum.cihaz_id ? { cihaz_id: bolum.cihaz_id } : {}),
+            ...(bolum.cihaz_adi ? { cihaz_adi: bolum.cihaz_adi } : {}),
             ...(bolum.raf_ac ? { raf_ac: true } : {}),
-            ...(bolum.cevrimdisi_taslak ? { cevrimdisi_taslak: true } : {})
+            ...(bolum.cevrimdisi_taslak ? { cevrimdisi_taslak: true } : {}),
+            bekleyen_sayisi: kalanBekleyen,
+            gonderim_durumu: kalanBekleyen > 0 ? 'gonderiliyor' : 'hazir'
           },
           okumalar: gidecek.map((o) => ({ id: o.id, ham: o.ham, sira: o.paket_sira,
             ...(Number.isFinite(o.zaman) ? { zaman: o.zaman } : {}),
@@ -450,6 +455,8 @@
         const durumUygun = sunucu?.durum === durum || (bolum.cevrimdisi_taslak && sunucu?.durum === 'cevrimdisi_bekleyen');
         if (!paketDurumuGecerli(sunucu, istemciId) || !durumUygun || !Array.isArray(yanit.sonuclar)) throw eksikYanit();
         bolum.paket_durumu = { surum: sunucu.surum, son_sira: sunucu.son_sira, kayit_sayisi: sunucu.kayit_sayisi };
+        if (Array.isArray(yanit.uyarilar) && yanit.uyarilar.length) bolum.son_uyarilar = yanit.uyarilar;
+        else delete bolum.son_uyarilar;
         const onaylanan = yanitIsle(taslak, yanit, gidecek).length;
         gonderilen += onaylanan;
         await kaydet(taslak);

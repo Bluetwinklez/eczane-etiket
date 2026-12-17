@@ -148,6 +148,7 @@ window.EczamRafSayim = (M) => {
     menuTemizle();
     for (const anahtar of arkaPlan.keys()) arkaPlaniDurdur(anahtar);
     adlar.clear();
+    yerelYaz('eczanem:raf-bekleyen', 0);
   });
   window.EczamRafSayimOturum = {
     bekleyenTaslaklar: async () => (await taslaklar()).filter((t) => !t.kapali && C.ozet(t).bekleyen > 0)
@@ -264,13 +265,27 @@ window.EczamRafSayim = (M) => {
         return;
       }
       try {
+        const rafAd = $('#rs-bolum').value.trim();
+        const cakisan = bolumler.find((b) => ['atanmis', 'acik', 'duraklatildi'].includes(b.durum)
+          && rafAdiKarsilastir(b.ad) === rafAdiKarsilastir(rafAd)
+          && ((b.kullanici_id != null && b.kullanici_id !== oturum.kullanici?.id)
+            || (b.cihaz_id && b.cihaz_id !== M.yerel(KM_CIHAZ, null))));
+        if (cakisan) {
+          const kisi = cakisan.kullanici_adi || cakisan.atanan_adi || cevir('Başka bir çalışan');
+          toast(`! "${cakisan.ad}" — ${kisi} ${cevir('bu rafta sayım yapıyor.')}`);
+          return;
+        }
         const taslak = C.yeniTaslak({
           sahip: sahip(),
           kullaniciId: oturum.kullanici.id,
           subeId: oturum.kullanici.sube_id,
           sayimId: s.id,
-          bolumAdi: $('#rs-bolum').value
+          bolumAdi: rafAd
         });
+        try {
+          taslak.bolum.cihaz_id = cihazKimligi();
+          taslak.bolum.cihaz_adi = cihazAdi();
+        } catch { /* Eski tarayıcı depolaması cihaz kimliğini saklayamayabilir. */ }
         await taslagiYaz(taslak);
         location.hash = '#/raf-sayim-tara?t=' + encodeURIComponent(taslak.anahtar) + '&gorunum=eski';
       } catch (err) {
@@ -303,6 +318,13 @@ window.EczamRafSayim = (M) => {
     yerelYaz(KM_CIHAZ, cihaz);
     if (M.yerel(KM_CIHAZ, null) !== cihaz) throw new Error('Telefon kimliği kaydedilemedi.');
     return cihaz;
+  }
+  function cihazAdi() {
+    const ua = String(navigator.userAgent || '');
+    if (/iPhone/i.test(ua)) return 'iPhone';
+    if (/iPad/i.test(ua)) return 'iPad';
+    if (/Android/i.test(ua)) return 'Android';
+    return 'Telefon';
   }
   const kmMetin = (m) => esc(cevir(m));
   const kmIkon = (ad) => M.svg?.(ad) || '';
@@ -499,7 +521,7 @@ window.EczamRafSayim = (M) => {
         const dugme = e.currentTarget;
         dugme.disabled = true;
         try {
-          await post(`/api/raf-sayim/${acikSayim.id}/cihaz-katil`, { cihaz_id: cihazKimligi() });
+          await post(`/api/raf-sayim/${acikSayim.id}/cihaz-katil`, { cihaz_id: cihazKimligi(), cihaz_adi: cihazAdi() });
           if (canli()) location.hash = kmYol(acikRaflar.length ? 'raflar' : 'yeni');
         } catch (err) {
           if (canli()) toast(cevir(err.message));
@@ -621,7 +643,16 @@ window.EczamRafSayim = (M) => {
         const mevcut = menuRaflari(taslaklarSon, sunucuRaflari, { sayim, bolumler }).find((r) => r.sayim_id === sayim.id && ayniAd(r));
         const sunucuRaf = bolumler.find(ayniAd);
         const cihaz = cihazKimligi();
-        if (sunucuRaf?.cihaz_id && sunucuRaf.cihaz_id !== cihaz) return uyariYaz('Bu raf başka bir telefonda açık veya o telefona atanmış.');
+        const baskaCalisan = sunucuRaf && ((sunucuRaf.cihaz_id && sunucuRaf.cihaz_id !== cihaz)
+          || (sunucuRaf.kullanici_id != null && sunucuRaf.kullanici_id !== oturum.kullanici?.id)
+          || (sunucuRaf.atanan_kullanici_id != null && sunucuRaf.atanan_kullanici_id !== oturum.kullanici?.id));
+        if (baskaCalisan) {
+          const kisi = sunucuRaf.kullanici_adi || sunucuRaf.atanan_adi;
+          const detay = [kisi, sunucuRaf.cihaz_adi].filter(Boolean).join(' · ');
+          return uyariYaz(detay
+            ? `! "${sunucuRaf.ad}" — ${detay} ${cevir('bu rafta sayım yapıyor.')}`
+            : 'Bu raf başka bir telefonda açık veya o telefona atanmış.');
+        }
         if (mevcut?.taslak) {
           location.hash = rafDevamEdebilir(mevcut) ? taslakYolu(mevcut.taslak) : kmYol('ozet', rafKimligi(mevcut));
           return;
@@ -633,6 +664,7 @@ window.EczamRafSayim = (M) => {
         }
         const t = C.yeniTaslak({ sahip: sahip(), sayimId: sayim.id, bolumAdi: sunucuRaf?.ad || ad, kimlik: sunucuRaf?.istemci_id });
         t.bolum.cihaz_id = cihaz;
+        t.bolum.cihaz_adi = cihazAdi();
         t.bolum.raf_ac = true;
         await taslagiYaz(t);
         if (!canli()) return;
@@ -1423,6 +1455,24 @@ window.EczamRafSayim = (M) => {
     };
 
     let esYaziliyor = false;
+    let sonCakismaMesaji = '';
+    const cihazDurumuBildir = (gonderimDurumu = null, sonHata = null) => {
+      if (!canli() || !navigator.onLine) return;
+      let cihazId = taslak.bolum.cihaz_id;
+      if (!cihazId) {
+        try { cihazId = cihazKimligi(); taslak.bolum.cihaz_id = cihazId; } catch { return; }
+      }
+      const o = C.ozet(taslak);
+      const durum = gonderimDurumu || (o.bekleyen > 0 ? (esYaziliyor ? 'gonderiliyor' : 'bekliyor') : 'hazir');
+      post(`/api/raf-sayim/${taslak.sayim_id}/cihaz-durum`, {
+        cihaz_id: cihazId,
+        cihaz_adi: taslak.bolum.cihaz_adi || cihazAdi(),
+        bolum_istemci_id: taslak.bolum.istemci_id,
+        bekleyen_sayisi: o.bekleyen,
+        gonderim_durumu: durum,
+        ...(sonHata ? { son_hata: String(sonHata).slice(0, 160) } : {})
+      }).catch(() => {});
+    };
     const esZaman = C.gonderimZamanlayici(async () => {
       if (!canli() || kayitDurduruldu || esYaziliyor || !navigator.onLine) return;
       esYaziliyor = true;
@@ -1435,9 +1485,18 @@ window.EczamRafSayim = (M) => {
         if (r.hata) {
           if (r.hata.cevrimdisi || !r.hata.durum || r.hata.durum >= 500) sunucuDurumu = 'yanit_yok';
           else sunucuDurumu = 'bagli';
-          if (!r.hata.cevrimdisi) toast(r.hata.message);
+          if (!r.hata.cevrimdisi) {
+            toast(r.hata.message);
+            cihazDurumuBildir('hata', r.hata.message);
+          }
         } else if (r.sunucuYaniti) {
           sunucuDurumu = 'bagli';
+          const cakisma = (taslak.bolum.son_uyarilar || []).find((u) => u.kod === 'AYNI_RAF_CAKISMA');
+          if (cakisma && cakisma.mesaj !== sonCakismaMesaji) {
+            sonCakismaMesaji = cakisma.mesaj;
+            kaliteUyariGoster({ simge: '!', metin: cakisma.mesaj });
+            toast(`! ${cakisma.mesaj}`);
+          }
         }
         if (taslak.kapali) {
           toast('Sayım kapanmış; bu taslaktaki okumalar gönderilemedi');
@@ -1787,6 +1846,9 @@ window.EczamRafSayim = (M) => {
     window.addEventListener('blur', arkaPlanaAl);
     window.addEventListener('focus', onPlanaDon);
 
+    const nabizTimer = setInterval(() => {
+      if (!arkaPlanaGecti) cihazDurumuBildir();
+    }, 15000);
     aktif = {
       taslak,
       esitlePlanla,
@@ -1796,12 +1858,14 @@ window.EczamRafSayim = (M) => {
         guncelle();
         esZaman.sifirla();
         esitlePlanla(0);
+        cihazDurumuBildir('gonderiliyor');
       },
       offlineOldu: () => {
         sunucuDurumu = 'yanit_yok';
         guncelle();
       },
       cevreTemizle: () => {
+        clearInterval(nabizTimer);
         esZaman.durdur();
         document.removeEventListener('visibilitychange', gorunurlukDegisti);
         window.removeEventListener('pagehide', arkaPlanaAl);
@@ -1814,6 +1878,7 @@ window.EczamRafSayim = (M) => {
     guncelle();
     if (!kayitDurduruldu) {
       esitlePlanla(0);
+      cihazDurumuBildir();
       kameraAc();
     } else {
       kameraMesaji(cevir('Telefona kalıcı kayıt yok'));

@@ -64,6 +64,8 @@
     'Sunucu yanıtı bekleniyor': 'Waiting for server response',
     'Sunucu yanıtı doğrulanmadı': 'Server response not yet verified',
     'Bu tarayıcıda kalıcı telefon depolaması kapalı. Veri kaybını önlemek için tarama durduruldu.': 'Persistent phone storage is unavailable in this browser. Scanning stopped to prevent data loss.',
+    'bu rafta sayım yapıyor.': 'is currently counting this shelf.',
+    'Başka bir çalışan': 'Another staff member',
     'Telefon depolama alanı dolu. Yer açıp Tekrar dene düğmesine basın.': 'Phone storage is full. Free up space and tap Try again.',
     'Okuma telefona kalıcı kaydedilemedi. Veri kaybını önlemek için tarama durduruldu.': 'Could not permanently save the scan on this phone. Scanning stopped to prevent data loss.',
     'Gönderilmemiş kayıtlar var': 'Unsent records pending',

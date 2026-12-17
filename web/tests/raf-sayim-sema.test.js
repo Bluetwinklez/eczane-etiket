@@ -164,6 +164,40 @@ test('sürüm 12 açılışta P0-6/7 şemasına (sürüm 13) geçer, eski rafı 
   }
 });
 
+test('sürüm 13 açılışta çoklu cihaz ve canlı takip sütunlarını ekler', () => {
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-kk-coklu-');
+  try {
+    ac(dbYolu);
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      vt.exec(`ALTER TABLE sayim_cihazlari DROP COLUMN bekleyen_sayisi;
+        ALTER TABLE sayim_cihazlari DROP COLUMN gonderim_durumu;
+        ALTER TABLE sayim_cihazlari DROP COLUMN son_senkron_zamani;
+        ALTER TABLE sayim_cihazlari DROP COLUMN aktif_bolum_id;
+        ALTER TABLE sayim_cihazlari DROP COLUMN son_hata;
+        ALTER TABLE sayim_bolumleri DROP COLUMN bekleyen_sayisi;
+        ALTER TABLE sayim_bolumleri DROP COLUMN son_senkron_zamani;
+        PRAGMA user_version = 13;`);
+    } finally {
+      vt.close();
+    }
+    assert.ok(ac(dbYolu).v >= 14);
+    const yeni = new DatabaseSync(dbYolu);
+    try {
+      for (const s of ['bekleyen_sayisi', 'gonderim_durumu', 'son_senkron_zamani', 'aktif_bolum_id', 'son_hata']) {
+        assert.ok(sutunlar(yeni, 'sayim_cihazlari').includes(s), s);
+      }
+      for (const s of ['bekleyen_sayisi', 'son_senkron_zamani']) {
+        assert.ok(sutunlar(yeni, 'sayim_bolumleri').includes(s), s);
+      }
+    } finally {
+      yeni.close();
+    }
+  } finally {
+    temizle();
+  }
+});
+
 test('yeni sayım tabloları yedeğe girer', () => {
   const kaynak = require('node:fs').readFileSync(path.join(WEB_KOK, 'server', 'yedek.js'), 'utf8');
   const liste = kaynak.slice(kaynak.indexOf('const TABLO_SIRASI'), kaynak.indexOf('];', kaynak.indexOf('const TABLO_SIRASI')));
