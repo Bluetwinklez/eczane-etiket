@@ -4,6 +4,7 @@ const { smtpYapilandirilmisMi } = require('../bildirim');
 const agirIs = require('../agirIs');
 const { ayDegisimi } = require('../alisDegisim');
 const AR = require('../alisRaporu');
+const C = require('../alisRaporCiktilari');
 const { yerelGun } = require('../zaman');
 
 const router = express.Router();
@@ -91,12 +92,51 @@ router.get('/alis', async (req, res) => {
   const arsiv = kapali ? AR.sonSurum(sube, donem.ay) : null;
   res.set('Cache-Control', 'no-store');
   if (arsiv && req.query.canli !== '1') {
-    return res.json({ kaynak: 'arsiv', donem, surum: arsiv.meta, bekleyen_guncelleme: AR.kuyruktaMi(sube, donem.ay), rapor: arsiv.veri });
+    const rapor_kimligi = C.raporKimligi(sube, donem, 'arsiv', arsiv.meta, arsiv.veri);
+    return res.json({ kaynak: 'arsiv', donem, surum: arsiv.meta, bekleyen_guncelleme: AR.kuyruktaMi(sube, donem.ay), rapor_kimligi, rapor: arsiv.veri });
   }
   const rapor = await agirCalistir(res, 'alisRaporu', { subeId: sube, ...donem, bugun: kapali ? donem.bit : bugun });
   if (rapor === undefined) return;
   res.json({ kaynak: 'canli', donem, surum: arsiv ? arsiv.meta : null, arsiv_bekleniyor: kapali && !arsiv,
-    arsivle_fark: arsiv ? AR.farkHesapla(arsiv.veri, rapor) : null, rapor });
+    arsivle_fark: arsiv ? AR.farkHesapla(arsiv.veri, rapor) : null, rapor_kimligi: C.raporKimligi(sube, donem, 'canli', null, rapor), rapor });
+});
+
+// Fatura paketi 15 (şartname 30): ekranla aynı rapor nesnesinden JSON, PDF, XLSX, CSV ve yazdırma görünümü.
+// Kaynak seçimi /alis ile aynıdır (kapanmış ayda son arşiv sürümü; surum=N ile belirli sürüm; canli=1 ile canlı hesap).
+// Üretim ağır okuma işçisindedir; istemci vazgeçerse iş iptal edilir. Veriler yalnız oturumdaki şubeden okunur.
+function ciktiGonder(res, sonuc) {
+  res.set({ 'Cache-Control': 'no-store', 'X-Eczam-Rapor-Kimligi': sonuc.kimlik.no });
+  if (sonuc.json) return res.json(sonuc.json);
+  const govde = Buffer.isBuffer(sonuc.govde) ? sonuc.govde : Buffer.from(sonuc.govde.buffer, sonuc.govde.byteOffset, sonuc.govde.byteLength);
+  if (!sonuc.dosya) {
+    // Yazdırma görünümü: betik, form ve dış kaynak yok; yalnız satır içi stil.
+    res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
+    return res.type(sonuc.tip).send(govde);
+  }
+  res.attachment(sonuc.dosya).type(sonuc.tip).send(govde);
+}
+
+async function ciktiCalistir(res, veri) {
+  const sonuc = await agirCalistir(res, 'alisRaporCikti', veri);
+  if (sonuc === undefined) return;
+  if (sonuc.hata) return res.status(sonuc.status || 400).json({ error: sonuc.hata });
+  ciktiGonder(res, sonuc);
+}
+
+router.get('/alis/cikti', async (req, res) => {
+  const istek = C.istekCoz(req.query, yerelGun());
+  if (istek.hata) return res.status(400).json({ error: istek.hata });
+  await ciktiCalistir(res, { subeId: req.user.sube_id, ...istek });
+});
+
+// Muhasebe dönem paketi (ZIP). İçerik seçimlidir; POST olduğu için işlem kaydına düşer.
+router.post('/alis/paket', async (req, res) => {
+  const govde = req.body && typeof req.body === 'object' ? req.body : {};
+  const istek = C.istekCoz({ ...govde, bicim: undefined, tur: undefined, tablo: undefined }, yerelGun());
+  if (istek.hata) return res.status(400).json({ error: istek.hata });
+  const icerik = require('../muhasebePaketi').alisPaketIcerigi(govde.icerik);
+  if (icerik.hata) return res.status(400).json({ error: icerik.hata });
+  await ciktiCalistir(res, { subeId: req.user.sube_id, ...istek, paket: true, icerik });
 });
 
 router.get('/alis/arsiv', (req, res) => {

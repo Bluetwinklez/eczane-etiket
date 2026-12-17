@@ -228,4 +228,129 @@ async function paketOlustur(sube, ay, secimler) {
   return zip(zipDosyalari);
 }
 
-module.exports = { PAKET_KOLONLARI, kolonlariDogrula, paketOlustur };
+// ---------------------------------------------------------------------------------------------
+// Fatura paketi 15 (şartname 30): Ay Sonu Alış Özeti'nden muhasebeci için dönem paketi.
+// Özet, Excel, belge listeleri ve KDV dökümü rapor nesnesinden (arşiv sürümü ya da canlı hesap) gelir.
+// Ödeme ve gider hareketleri aynı şubenin kayıtlarından listelenir ve toplamları raporla karşılaştırılır;
+// uyuşmazlık paket bilgisine yazılır. Özgün belgeler bu pakete eklenmez.
+const ALIS_PAKET_ICERIGI = {
+  ozet_pdf: { ad: 'Aylık özet PDF', yol: '01-Ozet/aylik-ozet.pdf' },
+  ayrintili_excel: { ad: 'Ayrıntılı Excel', yol: '02-Excel/ayrintili-rapor.xlsx' },
+  alis_faturalari: { ad: 'Alış faturaları', yol: '03-Faturalar/alis-faturalari.csv' },
+  iade_faturalari: { ad: 'İade faturaları', yol: '03-Faturalar/iade-faturalari.csv' },
+  fiyat_farki_faturalari: { ad: 'Fiyat farkı faturaları', yol: '03-Faturalar/fiyat-farki-faturalari.csv' },
+  gider_faturalari: { ad: 'Gider kayıtları', yol: '04-Giderler/gider-kayitlari.csv' },
+  odeme_hareketleri: { ad: 'Ödeme hareketleri', yol: '05-Odemeler/odeme-hareketleri.csv' },
+  kdv_dokumu: { ad: 'KDV dökümü', yol: '06-KDV/kdv-dokumu.csv' },
+  mutabakat_farklari: { ad: 'Mutabakat farkları', yol: '07-Mutabakat/mutabakat-farklari.csv' }
+};
+const ALIS_PAKET_SINIRI = 100_000;
+
+function alisPaketIcerigi(deger) {
+  if (deger === undefined) return Object.keys(ALIS_PAKET_ICERIGI);
+  if (!Array.isArray(deger) || !deger.length || deger.length > 20) return { hata: 'İçerik seçimi bir liste olmalı.' };
+  if (deger.includes('ozgun_belgeler')) return { hata: 'Özgün belgeler bu pakete eklenemez.' };
+  if (!deger.every((x) => typeof x === 'string' && Object.hasOwn(ALIS_PAKET_ICERIGI, x))) return { hata: 'Bilinmeyen paket içeriği.' };
+  return Object.keys(ALIS_PAKET_ICERIGI).filter((x) => deger.includes(x));
+}
+
+function odemeHareketleri(subeId, { bas, bit }) {
+  const { cariHareketleri } = require('./cariDonem');
+  return cariHareketleri(subeId).filter((h) => ['odeme', 'iade'].includes(h.hareket_turu) && h.hareket_gunu >= bas && h.hareket_gunu <= bit);
+}
+
+// giderDonemi (alisDegisim.js) ile aynı süzgeç: tedarik kategorisi ve onaylı alış faturasına bağlı gider dışarıda.
+function giderKayitlari(subeId, { bas, bit }) {
+  return db.prepare(`SELECT substr(g.tarih, 1, 10) AS tarih, g.kategori, g.alt_kategori, g.aciklama, g.tutar
+    FROM giderler g LEFT JOIN faturalar f ON f.id = g.kaynak_fatura_id AND f.sube_id = g.sube_id
+    WHERE g.sube_id = ? AND g.kategori <> 'tedarik' AND substr(g.tarih, 1, 10) BETWEEN ? AND ?
+      AND NOT (g.kaynak_fatura_id IS NOT NULL AND COALESCE(f.durum, '') = 'onaylandi')
+    ORDER BY g.tarih, g.id`).all(subeId, bas, bit);
+}
+
+async function alisDonemPaketi(subeId, kaynak, icerik = Object.keys(ALIS_PAKET_ICERIGI)) {
+  const { createHash } = require('node:crypto');
+  const { kurus: kurusOlc, para } = require('./faturaMaliyet');
+  const C = require('./alisRaporCiktilari');
+  const { rapor, meta } = kaynak;
+  const kimlik = C.raporKimligi(subeId, rapor.donem, kaynak.kaynak, meta, rapor);
+  const ek = C.belgeEkleri(subeId, rapor);
+  const T = C.tablolariKur(rapor, { kimlik, ek, meta });
+  const donem = { bas: rapor.donem.bas, bit: rapor.donem.bit };
+  const notlar = [];
+  const genel = new Map((rapor.a_genel || []).map((g) => [g.para_birimi, g]));
+  const belgeTablosu = (tip, ad) => ({ ...T.faturalar, ad,
+    satirlar: T.faturalar.satirlar.filter((_, i) => rapor.belge_kimlikleri[i].belge_tipi === tip) });
+  // Listelenen hareketlerin toplamı rapordaki tutarla aynı değilse paket bilgisine not düşülür.
+  const toplamKontrol = (ad, satirlar, alan) => {
+    const toplam = new Map();
+    for (const s of satirlar) {
+      const k = kurusOlc(s.tutar);
+      if (k === null) { notlar.push(`${ad}: tutarı okunamayan kayıt var.`); continue; }
+      toplam.set(s.para_birimi, (toplam.get(s.para_birimi) ?? 0n) + k);
+    }
+    for (const kod of new Set([...toplam.keys(), ...genel.keys()])) {
+      const liste = para(toplam.get(kod) ?? 0n);
+      const raporda = genel.get(kod)?.[alan] ?? 0;
+      if (raporda === null || liste !== raporda) {
+        notlar.push(`${ad} (${kod}) listesinin toplamı ${liste.toFixed(2)}, rapordaki tutar ${raporda === null ? 'hesaplanamadı' : raporda.toFixed(2)}. ` +
+          'Kayıtlar rapordan sonra değişmiş olabilir; raporu yeniden hesaplayın.');
+      }
+    }
+  };
+  const sinir = (liste, ad) => {
+    if (liste.length > ALIS_PAKET_SINIRI) throw Object.assign(new Error(`${ad} sayısı paket sınırını aşıyor.`), { status: 413 });
+    return liste;
+  };
+  const uretici = {
+    ozet_pdf: () => C.pdfUret(`Yönetici özeti · ${ek.subeAdi} · ${donem.bas} – ${donem.bit}`, T.bilgi, [], T, 'yonetici'),
+    ayrintili_excel: () => C.xlsxUret([T.bilgi, ...C.TURLER.ayrintili.tablolar.map((k) => T[k])]),
+    alis_faturalari: () => C.csvUret(belgeTablosu('alis', 'Alış faturaları')),
+    iade_faturalari: () => C.csvUret(belgeTablosu('iade', 'İade faturaları')),
+    fiyat_farki_faturalari: () => C.csvUret(belgeTablosu('fiyat_farki', 'Fiyat farkı faturaları')),
+    gider_faturalari: () => {
+      const satirlar = sinir(giderKayitlari(subeId, donem), 'Gider kaydı');
+      toplamKontrol('Gider kayıtları', satirlar.map((g) => ({ tutar: g.tutar, para_birimi: 'TRY' })), 'genel_gider');
+      return C.csvUret({ kolonlar: ['Tarih', 'Kategori', 'Alt kategori', 'Açıklama', 'Para birimi', 'Tutar'],
+        satirlar: satirlar.map((g) => [g.tarih, g.kategori, g.alt_kategori ?? '', g.aciklama ?? '', 'TRY', C.P(g.tutar, 'TRY')]) });
+    },
+    odeme_hareketleri: () => {
+      const hareketler = sinir(odemeHareketleri(subeId, donem), 'Ödeme hareketi');
+      toplamKontrol('Ödeme hareketleri', hareketler.filter((h) => h.hareket_turu === 'odeme'), 'odeme');
+      return C.csvUret({ kolonlar: ['Tarih', 'Tedarikçi', 'Tür', 'Ödeme şekli', 'Belge no', 'Para birimi', 'Tutar'],
+        satirlar: hareketler.map((h) => [h.hareket_gunu, h.firma_adi ?? '', h.hareket_turu === 'iade' ? 'İade (ödeme sayılmaz)' : 'Ödeme',
+          h.odeme_sekli ?? '', h.belge_no ?? '', h.para_birimi, C.P(h.tutar, h.para_birimi)]) });
+    },
+    kdv_dokumu: () => C.csvUret(T.kdv),
+    mutabakat_farklari: () => C.csvUret({ kolonlar: ['Kalem', 'Tedarikçi', 'Ayrıntı', 'Durum'], satirlar: [
+      ...((rapor.f_kontrol || []).find((x) => x.kod === 'ekstre_farki')?.kayitlar || [])
+        .map((u) => ['Açık depo ekstresi farkı', typeof u.tedarikci === 'string' ? u.tedarikci : '', u.kategori ?? '', u.durum ?? '']),
+      ...(rapor.haric_belgeler || []).filter((h) => h.kaynak === 'cari_hareket')
+        .map((h) => ['Toplama girmeyen cari hareket', '', `${h.tarih ?? ''} · ${h.neden}`, 'Kontrol bekliyor'])
+    ] })
+  };
+  const dosyalar = [];
+  for (const kod of icerik) {
+    dosyalar.push({ ad: ALIS_PAKET_ICERIGI[kod].yol, veri: Buffer.from(await uretici[kod]()), kod });
+  }
+  const bilgi = {
+    rapor: 'Ay Sonu Alış Özeti · muhasebe paketi',
+    rapor_kimligi: kimlik,
+    sube: ek.subeAdi,
+    donem: rapor.donem,
+    durum: rapor.durum,
+    surum: meta ? { surum: meta.surum, olusturma: meta.olusturma, neden: meta.neden } : null,
+    dosyalar: dosyalar.map((d) => ({ yol: d.ad, icerik: ALIS_PAKET_ICERIGI[d.kod].ad, bayt: d.veri.length,
+      sha256: createHash('sha256').update(d.veri).digest('hex') })),
+    dahil_edilmeyen: [
+      ...Object.keys(ALIS_PAKET_ICERIGI).filter((k) => !icerik.includes(k)).map((k) => ({ icerik: ALIS_PAKET_ICERIGI[k].ad, neden: 'Seçilmedi' })),
+      { icerik: 'Özgün belgeler', neden: 'Özgün belge dosyaları bu pakete eklenmez.' }
+    ],
+    notlar
+  };
+  dosyalar.push({ ad: 'paket-bilgisi.json', veri: Buffer.from(JSON.stringify(bilgi, null, 2), 'utf8') });
+  const ad = `eczam-alis-paketi-${kimlik.ay ?? `${kimlik.bas}_${kimlik.bit}`}${kimlik.surum ? `-s${kimlik.surum}` : ''}.zip`;
+  return { kimlik, dosya: ad, tip: 'application/zip', govde: zip(dosyalar.map(({ ad: yol, veri }) => ({ ad: yol, veri }))), notlar };
+}
+
+module.exports = { PAKET_KOLONLARI, kolonlariDogrula, paketOlustur, ALIS_PAKET_ICERIGI, alisPaketIcerigi, alisDonemPaketi };

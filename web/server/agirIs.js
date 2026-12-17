@@ -559,6 +559,11 @@ if (!isMainThread && workerData?.hafif) {
     ['gunlukYedek', () => (baglanti, veri) => require('./yedek').gunlukYedekIsi(baglanti, veri)],
     ['harcamaDegisimi', () => require('./routes/aylikRapor').agirIsler.harcamaDegisimi],
     ['alisRaporu', () => require('./alisRaporu').agirIs],
+    ['alisRaporCikti', () => {
+      // Paket modülü (eArsiv, eFatura) iş bağlamından önce yüklenir; açılış yazmaları salt okunur bağlantıya gitmez.
+      require('./muhasebePaketi');
+      return require('./alisRaporCiktilari').agirIs;
+    }],
     ['aylikRaporPdf', () => {
       // raporVerisi bu rotaları tembel yükler. Modül açılışındaki yazmalar işçinin salt okunur bağlantısına gitmesin.
       for (const modul of ['./routes/muhasebe', './routes/raporlar', './routes/faturalar']) require(modul);
