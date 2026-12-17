@@ -440,6 +440,11 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 .ft-sayfa button:disabled { opacity: 0.5; cursor: wait; }
 .ft-sayfa .ft-sil { top: 6px; right: 6px; width: 32px; height: 32px; font-size: 14px; }
 .ft-sayfa .ft-dondur { right: 6px; bottom: 6px; min-width: 44px; min-height: 44px; width: 44px; height: 44px; font-size: 18px; }
+/* Uzun etiket dar ekranda satır kırar; sayfayı yatay taşırmaz */
+.ft-girisler { flex-wrap: wrap; }
+.ft-girisler .hap { min-width: 0; padding-inline: 10px; white-space: normal; overflow-wrap: anywhere; }
+.ft-kamera-ac { display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; margin-top: 12px; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; text-align: center; }
+.ft-kamera-ac small { display: block; font-weight: 600; font-size: 12px; opacity: .8; }
 .ft-sayfa .ft-kirp { left: 6px; top: 6px; min-width: 44px; min-height: 44px; width: 44px; height: 44px; font-size: 18px; }
 @keyframes ft-gir { from { opacity: 0; transform: scale(0.9); } }
 @media (prefers-reduced-motion: reduce) { .ft-sayfa { animation: none; } }

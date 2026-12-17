@@ -279,3 +279,29 @@ test('web paneli: kamera izni yoksa açıklayıcı hata verilir ve fotoğraf yü
   await expect(page.locator('#fa-foto')).toBeEnabled();
   await expect(page.getByRole('button', { name: /Kamerayla tara/ })).toBeEnabled();
 });
+
+test('Fatura Tara 390 ve 360 piksel genişlikte yatay taşmaz; uzun düğme etiketleri satır kırar', async ({ page, eczam }) => {
+  telefon();
+  await page.addInitScript(sahteKamera(), { yetenek: false });
+  await girisYap(page.request, eczam);
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(eczam.base + '/mobil/#/fatura-tara');
+    await page.locator('#ft-galeri').setInputFiles({ name: 'dar.png', mimeType: 'image/png', buffer: await belgeFotografi(page) });
+    await expect(page.locator('#ft-sayfalar .ft-kirp')).toHaveCount(1);
+    const olcum = await page.evaluate(() => {
+      const d = globalThis.document;
+      const dugmeler = [d.querySelector('#ft-kamera-ac'), ...d.querySelectorAll('.ft-girisler .hap')];
+      return {
+        sayfa: d.documentElement.scrollWidth,
+        pencere: globalThis.innerWidth,
+        tasanDugme: dugmeler.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent.trim()),
+        sagKenar: Math.max(...dugmeler.map((b) => b.getBoundingClientRect().right))
+      };
+    });
+    expect(olcum.pencere, `${width} px`).toBe(width);
+    expect(olcum.sayfa, `${width} px`).toBeLessThanOrEqual(width);
+    expect(olcum.tasanDugme, `${width} px`).toEqual([]);
+    expect(olcum.sagKenar).toBeLessThanOrEqual(width);
+  }
+});
