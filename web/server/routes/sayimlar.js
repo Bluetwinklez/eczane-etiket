@@ -3,7 +3,9 @@ const { db } = require('../db');
 const { sqlTurkceKucuk } = require('../aramaMetni');
 const { partiGiris, partiCikis } = require('../partiler');
 const { subeErisimi } = require('../subeErisim');
-const { karekodCoz } = require('../karekod');
+const { rafOkumasiCoz } = require('../public/mobil/gs1.js');
+const { sktDurumu } = require('../sayimKarsilastir');
+const { gecerliGun, yerelGun } = require('../zaman');
 const { gtinAnahtar } = require('../its');
 const { itsListesiCoz } = require('./its');
 const { sendCsv } = require('../export');
@@ -32,6 +34,14 @@ const SONRAKI_NET = `COALESCE((SELECT SUM(CASE WHEN h.tip = 'giris' THEN h.adet 
   WHERE h.ilac_id = ? AND h.sube_id = ? AND h.id > ?), 0)`;
 const sonrakiNet = (ilacId, subeId, sinir) => (sinir == null ? 0 : db.prepare(`SELECT ${SONRAKI_NET} AS n`).get(ilacId, subeId, sinir).n);
 const sonHareket = () => db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM stok_hareketleri').get().id;
+
+function sktIncelemesiGerekli(sayimId, bugun = yerelGun()) {
+  const tarihler = db.prepare('SELECT DISTINCT skt FROM sayim_karekodlari WHERE sayim_id = ? AND ilac_id IS NOT NULL').iterate(sayimId);
+  for (const { skt } of tarihler) {
+    if (!gecerliGun(skt) || sktDurumu(skt, bugun) !== 'iyi') return true;
+  }
+  return false;
+}
 
 // Kapsam: { kategori } veya { urun_tipi } ya da bos (tum urunler)
 function kapsamSorgusu(sayim) {
@@ -131,7 +141,8 @@ router.get('/:id', (req, res) => {
     FROM (${temel.sql})`
   ).get(...temel.params);
   const toplam = sayfali ? db.prepare(`SELECT COUNT(*) AS n FROM (${gorunenSql})`).get(...gorunenParametreler).n : urunler.length;
-  res.json({ ...sayim, its_stok_listesi: undefined, its_listesi_var: Boolean(sayim.its_stok_listesi), kapsam: sayim.kapsam ? JSON.parse(sayim.kapsam) : null, urunler, ozet, toplam });
+  const sktInceleme = sayim.durum === 'acik' && sktIncelemesiGerekli(sayim.id);
+  res.json({ ...sayim, its_stok_listesi: undefined, its_listesi_var: Boolean(sayim.its_stok_listesi), kapsam: sayim.kapsam ? JSON.parse(sayim.kapsam) : null, urunler, ozet, toplam, skt_inceleme: sktInceleme });
 });
 
 router.put('/:id/karekod', (req, res) => {
@@ -143,7 +154,11 @@ router.put('/:id/karekod', (req, res) => {
       giris.some((k) => typeof k !== 'string' || !k.length || k.length > 240)) {
     return res.status(400).json({ error: 'En fazla 500 karekod içeren bir liste gönderin' });
   }
-  const kodlar = giris.map(karekodCoz);
+  const okumalar = giris.map(rafOkumasiCoz);
+  if (okumalar.some((o) => o.hata === 'skt_belirsiz')) {
+    return res.status(400).json({ error: 'Karekoddaki tarih eksik veya geçersiz. Kutuyu kontrol edin.', kod: 'SKT_BELIRSIZ' });
+  }
+  const kodlar = okumalar.map((o) => o.karekod);
   if (kodlar.some((k) => !k?.seri_no)) return res.status(400).json({ error: 'Seri numaralı ilaç karekodu gerekli' });
   const kapali = sayim.durum !== 'acik';
   if (kapali) return res.status(409).json({ error: 'Sayım kapanmış' });
@@ -283,6 +298,10 @@ router.post('/:id/tamamla', (req, res) => {
 
   db.exec('BEGIN IMMEDIATE');
   try {
+    if (req.body?.skt_incelendi !== true && sktIncelemesiGerekli(sayim.id)) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: 'Stok güncellemesinden önce SKT uyarılarını ve kullanılabilir adedi inceleyin.', kod: 'SKT_INCELEME' });
+    }
     const stokOku = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?');
     for (const k of kalemler) {
       const sistem = (stokOku.get(k.ilac_id, sayim.sube_id) || { stok: 0 }).stok;
@@ -329,4 +348,4 @@ router.post('/:id/iptal', (req, res) => {
 
 module.exports = router;
 // Karekodla raf sayımı (rafSayim.js) aynı kapsam, erişim ve hareket sınırı kurallarını kullanır.
-module.exports.yardimcilar = { sayimGetir, kapsamSorgusu, sonHareket, sonrakiNet };
+module.exports.yardimcilar = { sayimGetir, kapsamSorgusu, sonHareket, sonrakiNet, sktIncelemesiGerekli };

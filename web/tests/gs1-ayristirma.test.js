@@ -32,12 +32,31 @@ test('değişken uzunluklu alanlar: GS kaybolsa da sıra farklı olsa da ayrıl�
   // 1 ve 20 karakterlik seri sınırları
   assert.equal(GS1.karekodCoz('0108699504010012211').seri_no, '1');
   assert.equal(GS1.karekodCoz('010869950401001221' + 'A'.repeat(20)).seri_no, 'A'.repeat(20));
-  // "00" gün ayın son günü
-  assert.equal(GS1.karekodCoz(`010869950401001221X${GS}17280200`).skt, '2028-02-29');
   // Seri numarası olmayan karekod: GTIN ve SKT var, seri yok
   const serisiz = GS1.karekodCoz('01086995040100121729123110P9');
   assert.equal(serisiz.seri_no, null);
   assert.equal(serisiz.barkod, '8699504010012');
+});
+
+test('GS1 tarihleri takvimde var olmalı ve eksik tarih kabul edilmez', () => {
+  for (const tarih of ['270231', '280230', '270431', '271301', '270229', '27023', '']) {
+    assert.equal(GS1.tarihCevir(tarih), null, tarih);
+    for (const ai of ['11', '15', '17']) {
+      assert.equal(GS1.karekodCoz(`(01)08699504010012(${ai})${tarih}`), null, `${ai} ${tarih}`);
+    }
+  }
+  assert.equal(GS1.tarihCevir('280229'), '2028-02-29');
+  assert.equal(GS1.tarihCevir('000229'), '2000-02-29');
+  assert.equal(GS1.karekodCoz('010869950401001221SN17270231'), null);
+  assert.equal(GS1.karekodCoz('010869950401001221SN1727023'), null);
+  assert.equal(GS1.karekodCoz('010869950401001221SN1727023117270301'), null);
+  assert.equal(GS1.karekodCoz('(01)08699504010012(17)270231(17)270301'), null);
+});
+
+test('GS1 gün 00, artık yılda ve normal yılda ayın son günüdür', () => {
+  assert.equal(GS1.karekodCoz(`010869950401001221X${GS}17280200`).skt, '2028-02-29');
+  assert.equal(GS1.tarihCevir('270200'), '2027-02-28');
+  assert.equal(GS1.tarihCevir('270400'), '2027-04-30');
 });
 
 test('bozuk karekod reddedilir', () => {

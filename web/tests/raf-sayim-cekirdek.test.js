@@ -86,11 +86,11 @@ test('tekilleştirme: aynı GTIN+seri bir kez sayılır; GS biçimi ve AI sıras
   assert.equal(ekle('(01)08699504010012(21)A1(17)291231(10)P1').durum, 'zaten');
   assert.equal(ekle(kod('A1', '08699504010029')).durum, 'yeni', 'aynı seri başka GTIN');
   assert.equal(ekle(kod('A2', '08699504010012', '200101')).okuma.skt_durumu, 'gecmis');
-  assert.equal(ekle('0108699504010012XYZ').durum, 'bozuk');
+  assert.equal(ekle('0108699504010012XYZ').durum, 'kontrol');
   assert.equal(ekle('https://ornek.test/qr').durum, 'tanimsiz');
   assert.equal(ekle('  ').durum, 'bos');
-  assert.equal(t.okumalar.length, 3);
-  assert.deepEqual(C.ozet(t), { onayli: 0, bekleyen: 3, tekrar: 0, kontrol: 0, okundu: 3, kaydedildi: 0, seri_yok: 0, skt_gecmis: 1, skt_yakin: 0 });
+  assert.equal(t.okumalar.length, 4);
+  assert.deepEqual(C.ozet(t), { onayli: 0, bekleyen: 3, tekrar: 0, kontrol: 1, okundu: 3, kaydedildi: 0, seri_yok: 0, skt_gecmis: 1, skt_yakin: 0 });
 });
 
 test('kamerada duran seri tekrar sayacını artırmaz, kameraya dönen seri bir kez bildirilir', () => {
@@ -114,6 +114,34 @@ test('seri numarasız barkod: kamerada dururken tekrar sayılmaz, çıkıp geri 
   assert.equal(ekle(3950, true), 'yeni', 'elle giriş beklemeye takılmaz');
   assert.equal(C.ozet(t).seri_yok, 3);
   assert.ok(t.okumalar.every((o) => o.seri_yok && o.gtin === '8699504010029'));
+});
+
+test('belirsiz tarih ve sayısal DataMatrix içeriği kontrol olarak saklanır', async () => {
+  const t = taslakYap();
+  const depo = C.bellekDepo();
+  for (const ham of [kod('K1', undefined, '270231'), '010869950401001221K2', ']d28699504010012']) {
+    const ilk = C.okumaEkle(t, ham, { kimlik });
+    assert.equal(ilk.durum, 'kontrol');
+    assert.equal(C.kutuDurumu(ilk.okuma), 'kontrol');
+    assert.equal(C.okumaEkle(t, ham, { kimlik }).okuma.id, ilk.okuma.id);
+  }
+  assert.equal(t.okumalar[0].sonuc.durum, 'skt_belirsiz');
+  await C.taslakKaydet(t, depo.yaz);
+  const geri = await depo.oku(t.anahtar);
+  assert.deepEqual([C.ozet(geri).kontrol, C.ozet(geri).onayli, C.ozet(geri).seri_yok], [3, 0, 0]);
+  assert.deepEqual(C.gonderilecekler(geri), []);
+});
+
+test('geçmiş ve yakın SKT uyarıları sayım adedini artırmaz ve takvim dışı tarih uyarıya girmez', () => {
+  const t = taslakYap();
+  const ayar = { kimlik, bugun: '2027-01-15' };
+  const eski = C.okumaEkle(t, kod('E1', undefined, '270101'), ayar).okuma;
+  const yakin = C.okumaEkle(t, kod('Y1', undefined, '270202'), ayar).okuma;
+  C.okumaEkle(t, kod('Y1', undefined, '270202'), ayar);
+  C.yanitIsle(t, { sonuclar: [eski, yakin].map(({ id }) => ({ id, durum: 'eklendi', sayilan: 2 })) });
+  const o = C.ozet(t);
+  assert.deepEqual([o.onayli, o.skt_gecmis, o.skt_yakin], [2, 1, 1]);
+  assert.equal(C.sktDurumu('2027-02-31', ayar.bugun), null);
 });
 
 // Sunucunun tekilleştirme kuralını taklit eden sahte uç: (GTIN, seri) ve okuma kimliği

@@ -12,11 +12,13 @@ window.EczamRafSayim = (M) => {
   const tarihKisa = (t) => (t ? String(t).slice(0, 10).split('-').reverse().join('.') : '—');
   const tl = (n) => (Number(n) || 0).toLocaleString(YEREL, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺';
   const BOLUM_DURUM = { acik: 'Okunuyor', duraklatildi: 'Duraklatıldı', bitti: 'Bitti' };
-  const SKT_ROZET = { gecmis: ['kirmizi', 'SKT geçmiş'], yakin: ['sari', 'SKT yakın'] };
+  const SKT_ROZET = { gecmis: ['kirmizi', 'SKT geçmiş'], yakin: ['sari', 'SKT yakın'], belirsiz: ['kirmizi', 'SKT belirsiz'] };
+  const SKT_INCELEME = 'SKT uyarılarını ve kullanılabilir adetleri kontrol ederek stok farklarını onaylayın.';
   const cevir = (metin) => window.EczamDil?.t(metin) || metin;
   const sayacMetni = (o, durumlar = Object.keys(C.SAYAC_DURUMLARI)) =>
     durumlar.map((durum) => `${cevir(C.SAYAC_DURUMLARI[durum].ad)} ${o[durum] ?? '—'}`).join(' · ');
   const taslagiYaz = (t) => C.taslakKaydet(t, depo().yaz, { kalici: depo().tur !== 'bellek' });
+  const yerelKontroller = (t) => t.okumalar.filter((o) => o.yerel_kontrol || o.sonuc?.durum === 'skt_belirsiz');
 
   let kamera = null;
   let aktif = null; // { taslak, guncelle, esitlePlanla }
@@ -76,10 +78,13 @@ window.EczamRafSayim = (M) => {
   // ---------- Ekran 1: sayım ve raf/bölüm seçimi ----------
   function taslakSatiri(t) {
     const o = C.ozet(t);
-    const durum = t.kapali ? 'Sayım kapanmış' : t.bolum.durum === 'bitti' ? 'Gönderim bekliyor' : BOLUM_DURUM[t.bolum.durum];
+    const incele = t.bolum.gonderilen_durum === 'bitti' && !o.bekleyen && yerelKontroller(t).length;
+    const durum = incele ? 'Kontrol' : t.kapali ? 'Sayım kapanmış' : t.bolum.durum === 'bitti' ? 'Gönderim bekliyor' : BOLUM_DURUM[t.bolum.durum];
     const dugme = t.kapali
       ? `<button class="hap" data-taslak-sil="${esc(t.anahtar)}">Sil</button>`
-      : t.bolum.durum === 'bitti'
+      : incele
+        ? `<a class="hap" href="#/raf-sayim-sonuc?id=${t.sayim_id}">${cevir('Kontrol kayıtları')}</a>`
+        : t.bolum.durum === 'bitti'
         ? `<button class="hap" data-taslak-gonder="${esc(t.anahtar)}">Gönder</button>`
         : `<a class="hap secili" href="#/raf-sayim-tara?t=${encodeURIComponent(t.anahtar)}">Devam et</a>`;
     return `<div class="satir"><div class="ad">${esc(t.bolum.ad)}<small>Sayım #${t.sayim_id} · ${durum} · ${sayacMetni(o)}</small></div>${dugme}</div>`;
@@ -161,7 +166,7 @@ window.EczamRafSayim = (M) => {
       b.disabled = true;
       const r = await esitle(t);
       if (r.hata) toast(r.hata.cevrimdisi ? 'Bağlantı yok; taslak telefonda saklanıyor' : r.hata.message);
-      else if (!C.ozet(t).bekleyen && t.bolum.gonderilen_durum === 'bitti') await depo().sil(t.anahtar);
+      else if (!C.ozet(t).bekleyen && t.bolum.gonderilen_durum === 'bitti' && !yerelKontroller(t).length) await depo().sil(t.anahtar);
       girisEkrani();
     }));
   }
@@ -171,7 +176,8 @@ window.EczamRafSayim = (M) => {
     const kutu = $('#rs-son');
     if (!kutu || !okuma) return;
     const sonuc = okuma.sonuc && okuma.sonuc.durum;
-    const ad = (okuma.sonuc && okuma.sonuc.ilac_adi) || okuma.ilac_adi || (okuma.seri_yok ? 'Barkod ' : 'GTIN ') + okuma.gtin;
+    const ad = (okuma.sonuc && okuma.sonuc.ilac_adi) || okuma.ilac_adi ||
+      (okuma.gtin ? (okuma.seri_yok ? 'Barkod ' : 'GTIN ') + okuma.gtin : cevir('İncelenecek karekod'));
     const durum = tekrar ? 'tekrar' : C.kutuDurumu(okuma);
     const [sinif, metin] = {
       okundu: ['sari', 'Okundu · telefona kayıt bekliyor'],
@@ -184,7 +190,7 @@ window.EczamRafSayim = (M) => {
     const rozetler = [`<span class="rozet ${sinif}"><span aria-hidden="true">${simge}</span> ${cevir(durumAdi)} · ${cevir(metin)}</span>`];
     if (okuma.seri_yok) rozetler.push('<span class="rozet">Seri numarasız</span>');
     const skt = SKT_ROZET[okuma.skt_durumu];
-    if (skt) rozetler.push(`<span class="rozet ${skt[0]}">${skt[1]}</span>`);
+    if (skt) rozetler.push(`<span class="rozet ${skt[0]}">${cevir(skt[1])}</span>`);
     const ek = [okuma.skt ? 'SKT ' + tarihKisa(okuma.skt) : null, okuma.parti_no ? 'Parti ' + esc(okuma.parti_no) : null, okuma.seri_no ? 'Seri ' + esc(okuma.seri_no) : null].filter(Boolean).join(' · ');
     kutu.dataset.durum = durum;
     kutu.dataset.tekrar = String(tekrar);
@@ -329,6 +335,15 @@ window.EczamRafSayim = (M) => {
     };
     const isle = (metinler, { elle = false } = {}) => metinler.map((metin) => {
       const r = C.okumaEkle(taslak, metin, { elle });
+      if (r.durum === 'kontrol') {
+        if (r.yeni) {
+          sonKarti(r.okuma);
+          T.bildir('uyari');
+          kaydet().catch(() => {});
+          guncelle();
+        }
+        return 'kontrol';
+      }
       if (r.durum === 'yeni') {
         const o = r.okuma;
         sonKarti(o);
@@ -447,7 +462,7 @@ window.EczamRafSayim = (M) => {
       }
       const r = await esitle(taslak, kaydet);
       if (!r.hata && !C.ozet(taslak).bekleyen && taslak.bolum.gonderilen_durum === 'bitti') {
-        await depo().sil(taslak.anahtar).catch(() => {});
+        if (!yerelKontroller(taslak).length) await depo().sil(taslak.anahtar).catch(() => {});
         await bekleyenSayisiniYaz();
         toast('Bölüm kaydedildi');
         location.hash = '#/raf-sayim-sonuc?id=' + taslak.sayim_id;
@@ -472,7 +487,7 @@ window.EczamRafSayim = (M) => {
       s.duzeltme ? 'elle düzeltildi' : null
     ].filter(Boolean).join(' · ');
     const skt = SKT_ROZET[s.skt_durumu];
-    return `<button type="button" class="satir" data-urun="${s.id}"><div class="ad">${esc(s.ad)}<small>${ek}</small></div>${skt ? `<span class="rozet ${skt[0]}">${skt[1]}</span>` : ''}${kor ? `<span class="rozet">${s.sayilan}</span>` : farkRozeti(s)}</button>`;
+    return `<button type="button" class="satir" data-urun="${s.id}"><div class="ad">${esc(s.ad)}<small>${ek}</small></div>${skt ? `<span class="rozet ${skt[0]}">${cevir(skt[1])}</span>` : ''}${kor ? `<span class="rozet">${s.sayilan}</span>` : farkRozeti(s)}</button>`;
   }
   function yokSatiri(g) {
     const neden = C.KONTROL_NEDENLERI[g.neden] || C.SAYAC_DURUMLARI.kontrol.ad;
@@ -490,6 +505,8 @@ window.EczamRafSayim = (M) => {
     let q = '';
     let veri = null;
     let satirlar = [];
+    const kontroller = (await taslaklar()).filter((t) => t.sayim_id === id).flatMap((t) =>
+      yerelKontroller(t).map((o) => ({ raf: t.bolum.ad, gtin: o.gtin, neden: C.KONTROL_NEDENLERI[o.sonuc?.durum] })));
     cerceve('Sayım sonucu', 'tara', '<div id="rs-sonuc"><div class="bos-kart">Yükleniyor…</div></div>', { geri: true });
     const kutu = $('#rs-sonuc');
 
@@ -519,9 +536,11 @@ window.EczamRafSayim = (M) => {
         <div class="rs-ust"><div><b>Sayım #${sayim.id}</b><small>${esc(sayim.aciklama || '')}${sayim.durum === 'tamamlandi' ? ` · Onaylandı${sayim.onaylayan_adi ? ': ' + esc(sayim.onaylayan_adi) : ''} · ${tarihKisa(sayim.onay_zamani)}` : sayim.durum === 'iptal' ? ' · İptal' : ''}</small></div></div>
         <div class="${kor ? '' : 'kart-ikili'}">
           <div class="kart"><h2>Onaylı kutu</h2><div class="tutar" id="rs-toplam-kutu">${sayaclar.onayli ?? '—'}</div>
-            <div class="fark">${sayacMetni(sayaclar, ['bekleyen', 'tekrar', 'kontrol'])}</div></div>
+            <div class="fark">${sayacMetni({ ...sayaclar, kontrol: (sayaclar.kontrol ?? 0) + kontroller.length }, ['bekleyen', 'tekrar', 'kontrol'])}</div></div>
           ${kor ? '' : `<div class="kart"><h2>Net fark (alış)</h2><div class="tutar">${tl(ozet.fark_degeri)}</div><div class="fark">${ozet.eksik_adet} eksik · ${ozet.fazla_adet} fazla kutu</div></div>`}
         </div>
+        ${kontroller.length ? `<div class="kart"><h2>${cevir('Kontrol kayıtları')}</h2><ul>${kontroller.map(({ raf, gtin, neden }) =>
+          `<li>${esc(raf)}${gtin ? ` · GTIN ${esc(gtin)}` : ''} · ${esc(cevir(neden))}</li>`).join('')}</ul></div>` : ''}
         <div class="cipler" role="tablist" aria-label="Sonuç türü">${sekmeler.map(([k, ad, n]) => `<button type="button" role="tab" class="hap ${k === durum ? 'secili' : ''}" aria-selected="${k === durum}" data-sekme="${k}">${ad} <b>${n}</b></button>`).join('')}</div>
         <input class="alan" id="rs-ara" type="search" placeholder="Ürün adı veya barkod" aria-label="Sonuçlarda ara" value="${esc(q)}" autocomplete="off" />
         <div class="kart liste-kart rs-liste" id="rs-liste">${satirlar.length
@@ -529,6 +548,7 @@ window.EczamRafSayim = (M) => {
           : '<div class="bos-kart">Bu listede ürün yok</div>'}</div>
         ${satirlar.length < veri.toplam ? `<button type="button" class="hap" id="rs-daha">Daha fazla (${veri.toplam - satirlar.length})</button>` : ''}
         ${acik && !kor ? `<div class="kart rs-onay"><p>${acikBolum ? `<b>${acikBolum} bölüm hâlâ okunuyor.</b> ` : ''}Onaylayınca yalnız sayılan ürünlerin stoğu düzeltilir; her fark "sayım farkı" hareketi olarak kaydedilir. Sayılmayan ürünlere dokunulmaz.</p>
+            ${veri.skt_inceleme ? `<p class="rozet sari">${cevir('Stok onayından önce SKT uyarılarını inceleyin.')}</p>` : ''}
             <button type="button" class="hap siyah" id="rs-onayla">Farkları onayla ve stoğu güncelle</button></div>` : ''}
         ${acik && kor ? '<p class="rs-alt">Stok farklarını eczacı onaylar.</p>' : ''}`;
 
@@ -552,10 +572,11 @@ window.EczamRafSayim = (M) => {
       if (onay) onay.onclick = async () => {
         const bekleyen = (await taslaklar()).filter((t) => t.sayim_id === id && !t.kapali).reduce((n, t) => n + C.ozet(t).bekleyen, 0);
         const mesaj = `${ozet.sayilan_urun} ürün sayıldı: ${ozet.eksik} eksik, ${ozet.fazla} fazla.${bekleyen ? ` Bu telefonda gönderilmemiş ${bekleyen} okuma var.` : ''} Stoklar sayılan adetlere göre düzeltilecek. Onaylıyor musunuz?`;
-        if (!window.confirm(mesaj)) return;
+        const uyari = veri.skt_inceleme ? cevir(SKT_INCELEME) + ' ' : '';
+        if (!window.confirm(uyari + mesaj)) return;
         onay.disabled = true;
         try {
-          await post(`/api/sayimlar/${id}/tamamla`, {});
+          await post(`/api/sayimlar/${id}/tamamla`, { skt_incelendi: veri.skt_inceleme === true });
           toast('Sayım onaylandı, stoklar güncellendi');
           yukle();
         } catch (e) {
@@ -576,7 +597,7 @@ window.EczamRafSayim = (M) => {
         <p class="rs-alt">Sayılan ${d.urun.sayilan ?? 0}${d.urun.sistem_stok != null ? ' · Sistem ' + d.urun.sistem_stok : ''} · ${esc(d.urun.barkod || '')}</p>
         ${d.seriler.length ? `<h3>Okunan kutular (${d.seriler.length})</h3><div class="kart liste-kart rs-seriler">${d.seriler.map((s) => {
           const skt = SKT_ROZET[s.skt_durumu];
-          return `<div class="satir"><div class="ad">Seri ${esc(s.seri_no)}<small>Parti ${esc(s.parti_no || '—')} · ${esc(s.bolum_adi || 'Bölümsüz')}</small></div><span class="rozet ${skt ? skt[0] : ''}">SKT ${tarihKisa(s.skt)}</span></div>`;
+          return `<div class="satir"><div class="ad">Seri ${esc(s.seri_no)}<small>Parti ${esc(s.parti_no || '—')} · ${esc(s.bolum_adi || 'Bölümsüz')} · SKT ${esc(tarihKisa(s.skt))}</small></div>${skt ? `<span class="rozet ${skt[0]}">${cevir(skt[1])}</span>` : ''}</div>`;
         }).join('')}</div>` : ''}
         ${d.seri_yok.length ? `<p class="rs-alt">Seri numarasız okuma: ${d.seri_yok.length} (barkod ${esc(d.seri_yok[0].barkod)})</p>` : ''}
         ${d.duzeltmeler.length ? `<h3>Elle düzeltmeler</h3><div class="kart liste-kart">${d.duzeltmeler.map((x) => `<div class="satir"><div class="ad">${x.onceki ?? '—'} → ${x.yeni}<small>${esc(x.gerekce)} · ${esc(x.kullanici_adi || '')}</small></div></div>`).join('')}</div>` : ''}
