@@ -1,6 +1,6 @@
 // Alis faturalari: telefondan taranan (yapay zekayla okunan) ve e-fatura XML'inden gelen faturalar.
 // Liste -> fatura ayrintisi (sayfa fotograflari + duzenlenebilir kalem tablosu) -> Excel.
-/* global SayfaIsleri */
+/* global SayfaIsleri, module */
 (function () {
   const DURUM = {
     bekliyor: ['Elle girilecek', 'warn'],
@@ -494,10 +494,110 @@
     const [sinif, ad] = CARI_DURUM[c.durum] || CARI_DURUM.acik;
     return `<div id="fa-cari" style="margin-top:6px">Cari hesap: <span class="badge ${sinif}">${ad}</span> · borç ${UI.tl(c.tutar)}${c.kalan > 0 ? ` · kalan <b>${UI.tl(c.kalan)}</b>` : ''}${c.vade_tarihi ? ` · vade ${UI.esc(UI.tarih(c.vade_tarihi))}` : ''} · <a href="#tedarikciler">Tedarikçiler</a></div>`;
   };
-  const TIP_SECENEK = [['', 'Tümü'], ['alis', 'Alış faturası'], ['iade', 'İade faturası'], ['fiyat_farki', 'Fiyat farkı faturası']];
+  const BELGE_TURU_ETIKET = {
+    alis: 'Alış faturası',
+    iade: 'İade faturası',
+    fiyat_farki: 'Fiyat farkı faturası',
+    irsaliye: 'İrsaliye',
+    genel_gider: 'Genel gider faturası',
+    hizmet: 'Hizmet faturası'
+  };
+  const IADE_NEDENLERI = [
+    ['hasarli_urun', 'Hasarlı ürün'],
+    ['yanlis_urun', 'Yanlış ürün'],
+    ['eksik_hatali_teslimat', 'Eksik veya hatalı teslimat'],
+    ['skt', 'Son kullanma tarihi'],
+    ['fiyat_uyusmazligi', 'Fiyat uyuşmazlığı'],
+    ['fazla_gonderim', 'Fazla gönderim'],
+    ['diger', 'Diğer']
+  ];
+  const UYUSMAZLIK_DURUMLARI = {
+    incelenecek: ['İncelenecek', 'warn'],
+    depoya_bildirilecek: ['Depoya bildirilecek', 'danger'],
+    yanit_bekleniyor: ['Yanıt bekleniyor', 'warn'],
+    duzeltme_bekleniyor: ['Düzeltme bekleniyor', 'warn'],
+    cozuldu: ['Çözüldü', 'ok']
+  };
+  const UYUSMAZLIK_KATEGORI_AD = {
+    farkli: 'Tutarı farklı',
+    hareket_farki: 'Cari hareket farkı',
+    sadece_ekstrede: 'Yalnızca ekstrede',
+    sadece_bizde: 'Yalnızca sistemde',
+    eksik_odeme: 'Eksik ödeme',
+    eksik_iade: 'Eksik iade',
+    mukerrer: 'Ekstrede mükerrer',
+    mukerrer_bizde: 'Sistemde mükerrer',
+    belirsiz: 'Belirsiz eşleşme'
+  };
+  const TL_BICIM = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const paraYaz = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? '—' : `${TL_BICIM.format(Number(n))} TL`);
+  function ekstreKaynakMetni(kaynak) {
+    if (!kaynak || typeof kaynak !== 'object') return '';
+    if (kaynak.ham_satir) {
+      const yer = kaynak.satir_no ? `Satır ${kaynak.satir_no}` : 'Kaynak satırı';
+      const dosya = kaynak.dosya_adi ? `${kaynak.dosya_adi} · ` : '';
+      return `${dosya}${yer}: ${String(kaynak.ham_satir).trim()}`;
+    }
+    if (Array.isArray(kaynak.hucreler)) {
+      const tablo = kaynak.tablo ? `Tablo ${kaynak.tablo} · ` : '';
+      const yer = kaynak.tablo_satir_no ? `Satır ${kaynak.tablo_satir_no}` : 'Satır';
+      const icerik = kaynak.hucreler.map((h) => (h === null || h === undefined ? '' : String(h).trim())).filter(Boolean).join(' | ');
+      return `${tablo}${yer}: ${icerik}`;
+    }
+    return '';
+  }
+  function ekstreMesajTaslagoHazirla({ tedarikci, kategori, kanit, durum, not, belge_referansi } = {}) {
+    const k = kanit || {};
+    const katAd = UYUSMAZLIK_KATEGORI_AD[kategori] || kategori || 'Uyuşmazlık';
+    const ek = k.ekstre || (kategori === 'sadece_ekstrede' ? k : null);
+    const fat = k.fatura || (kategori === 'sadece_bizde' ? k : null);
+    const har = k.hareket || null;
+    const belgeNo = belge_referansi || ek?.belge_no || fat?.fatura_no || har?.fatura_no || 'Belirtilmemiş';
+    const tarih = ek?.tarih || fat?.tarih || har?.tarih || '';
+    const kaynakSatir = ekstreKaynakMetni(ek?.kaynak || k.satirlar?.[0]?.kaynak);
+    const satirlar = [
+      `Sayın ${tedarikci || 'Tedarikçi Yetkilisi'},`,
+      '',
+      `Cari hesap ekstresi kontrolümüzde aşağıdaki uyuşmazlık tespit edilmiştir (${katAd}):`,
+      `- Belge / Fatura No: ${belgeNo}${tarih ? ` (${tarih})` : ''}`
+    ];
+    if (k.sistem_tutari !== undefined && k.ekstre_tutari !== undefined) {
+      satirlar.push(`- Eczam kayıtlı tutar: ${paraYaz(k.sistem_tutari)}`);
+      satirlar.push(`- Depo ekstresi tutarı: ${paraYaz(k.ekstre_tutari)}`);
+      if (k.fark !== undefined) satirlar.push(`- Fark (Eczam − Ekstre): ${paraYaz(k.fark)}`);
+      if (k.aciklama) satirlar.push(`- Değerlendirme: ${k.aciklama}`);
+    } else if (ek) {
+      const tutar = (ek.borc || 0) - (ek.alacak || 0);
+      satirlar.push(`- Ekstre satır tutarı: ${paraYaz(tutar)}`);
+    } else if (fat || har) {
+      satirlar.push(`- Eczam kayıtlı tutar: ${paraYaz((fat || har).toplam)}`);
+    }
+    if (Array.isArray(k.adaylar) && k.adaylar.length) {
+      satirlar.push(`- Sistemdeki aday kayıtlar: ${k.adaylar.map((a) => `${a.fatura_no || '#' + a.id} (${a.tarih || '—'}, ${paraYaz(a.toplam)})`).join(', ')}`);
+    }
+    if (kaynakSatir) satirlar.push(`- Ekstre kaynak satırı: ${kaynakSatir}`);
+    if (durum && UYUSMAZLIK_DURUMLARI[durum]) satirlar.push(`- Takip durumu: ${UYUSMAZLIK_DURUMLARI[durum][0]}`);
+    if (not && String(not).trim()) satirlar.push(`- Not: ${String(not).trim()}`);
+    satirlar.push('', 'İlgili kaydın kontrol edilerek mutabakat sağlanmasını rica ederiz.');
+    return satirlar.join('\n');
+  }
+  const TIP_SECENEK = [['', 'Tümü'], ...Object.entries(BELGE_TURU_ETIKET)];
   const IADE_ROZETI = '<span class="badge warn fa-iade" title="İade faturası: stoğa alınmaz, toplamlarda alıştan düşer">↩ İade</span>';
   const FIYAT_FARKI_ROZETI = '<span class="badge muted fa-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz; borcu Tedarikçiler ekranında işlenir">± Fiyat farkı</span>';
-  const belgeRozeti = (tip) => (tip === 'iade' ? ' ' + IADE_ROZETI : tip === 'fiyat_farki' ? ' ' + FIYAT_FARKI_ROZETI : '');
+  const IRSALIYE_ROZETI = '<span class="badge muted fa-irsaliye" title="İrsaliye: mal stok girişi ve cari borç olarak işlenmez">📋 İrsaliye</span>';
+  const GIDER_ROZETI = '<span class="badge muted fa-gider" title="Genel gider faturası: mal stoğuna alınmaz, işletme giderine bağlanabilir">🧾 Genel gider</span>';
+  const HIZMET_ROZETI = '<span class="badge muted fa-hizmet" title="Hizmet faturası: mal stoğuna alınmaz, işletme giderine bağlanabilir">🛠 Hizmet</span>';
+  const belgeRozeti = (tip, yon) => {
+    if (tip === 'iade') return ' ' + IADE_ROZETI;
+    if (tip === 'fiyat_farki') {
+      const yonEtiket = yon === 'borc_azaltan' ? '− Borç azaltan' : yon === 'borc_artiran' ? '+ Borç artıran' : '± Fiyat farkı';
+      return yon ? ` <span class="badge ${yon === 'borc_azaltan' ? 'ok' : 'warn'} fa-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz">${yonEtiket}</span>` : ' ' + FIYAT_FARKI_ROZETI;
+    }
+    if (tip === 'irsaliye') return ' ' + IRSALIYE_ROZETI;
+    if (tip === 'genel_gider') return ' ' + GIDER_ROZETI;
+    if (tip === 'hizmet') return ' ' + HIZMET_ROZETI;
+    return '';
+  };
 
   // Özgün belge (Paket 16): değiştirilmeden saklanan dosya, özet, okuma yolu ve indirme
   const OKUMA_YOLU = { pdf_metin: ['PDF metin katmanından okundu', 'ok'], ocr: ['Metin katmanı yok: OCR ile okunmalı', 'warn'], xml: ['e-Fatura XML', 'ok'] };
@@ -622,7 +722,7 @@
                       ? `<button type="button" class="fa-kucuk-resim secondary" data-gor="${x.id}" title="Faturayı büyük aç"><img loading="lazy" src="${sayfaUrl(x.id, 1, x, view.kullanici)}" alt="${UI.esc((x.tedarikci_ad || 'Fatura') + ' ' + (x.fatura_no || ''))} küçük resim" /></button>`
                       : `<span class="fa-kucuk-yok" title="${x.kaynak === 'xml' ? 'e-Fatura (görüntü yok)' : 'Görüntü yok'}">${x.kaynak === 'xml' ? '🧾' : '—'}</span>`}</td>
                     <td>${UI.esc(UI.tarih(x.tarih || x.olusturma.slice(0, 10)))}<br><small class="form-ipucu">${KAYNAK[x.kaynak] || ''}${x.okuyan === 'depo' ? ' · ' + WebDil.t('Depodan gelen') : ''}${x.klasorden ? ' · <span class="badge muted">Klasörden gelen</span>' : ''}${x.sayfa_sayisi > 1 ? ` · ${x.sayfa_sayisi} sayfa` : ''}</small></td>
-                    <td>${UI.esc(x.tedarikci_ad || '—')}</td><td>${UI.esc(x.fatura_no || '—')}${belgeRozeti(x.belge_tipi)}</td>
+                    <td>${UI.esc(x.tedarikci_ad || '—')}</td><td>${UI.esc(x.fatura_no || '—')}${belgeRozeti(x.belge_turu || x.belge_tipi, x.fiyat_farki_yonu)}</td>
                     <td class="num">${x.kalem_sayisi}</td><td class="num">${x.kdv_haric !== null ? UI.tl(x.kdv_haric) : ''}</td><td class="num">${x.kdv !== null ? UI.tl(x.kdv) : ''}</td><td class="num"><b>${x.toplam !== null ? UI.tl(x.toplam) : ''}</b>${vadeYazisi(x)}</td>
                     <td>${durumRozeti(x)}</td></tr>`
                 )
@@ -1209,13 +1309,36 @@
     const cariKilitli = Boolean(f.tedarikci_hareket_id && !f.ters_islem_hareket_id);
     const stokBagli = Boolean(f.mal_kabul_id || f.bagli_mal_kabul_id);
     const kilitli = Boolean(stokBagli || cariKilitli || f.iptal_tarihi);
+    const belgeTuru = f.belge_turu || f.belge_tipi || 'alis';
+    const ustIslemDugmesi = () => {
+      if (f.mal_kabul_id) return `<button type="button" class="secondary" id="fa-stok-alindi" disabled title="Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa işlendi">📦 Stoğa alındı (mal kabul #${f.mal_kabul_id})</button>`;
+      if (belgeTuru === 'irsaliye') return '<button type="button" class="secondary" id="fa-stok-irsaliye" disabled title="İrsaliye mal stok girişi ve cari borç olarak işlenmez">📋 İrsaliye · stoğa alınmaz</button>';
+      if (belgeTuru === 'iade') {
+        return cariKilitli
+          ? '<button type="button" class="secondary" id="fa-ff-islendi" disabled title="İade faturası tedarikçi cari hesabına işlendi">✓ Cariye işlendi</button>'
+          : '<button type="button" class="secondary" id="fa-stok-iade" disabled title="İade faturası stoğa alınmaz. Ürünleri depoya geri gönderdiyseniz Depoya İade ekranından işleyin.">↩ İade · stoğa alınmaz</button><button type="button" id="fa-ff-isle" title="İade tutarını tedarikçi cari hesabından düşer (gerçek ödeme sayılmaz)">↩ Cariye işle</button>';
+      }
+      if (belgeTuru === 'fiyat_farki') {
+        return cariKilitli
+          ? '<button type="button" class="secondary" id="fa-ff-islendi" disabled title="Tedarikçi cari hesabına işlendi">✓ Tedarikçi hesabına işlendi</button>'
+          : '<button type="button" id="fa-ff-isle" title="Mal gelmediği için stoğa alınmaz; seçilen yöne göre tedarikçi cari hesabına işlenir">± Tedarikçi hesabına işle</button>';
+      }
+      if (belgeTuru === 'genel_gider' || belgeTuru === 'hizmet') {
+        return cariKilitli
+          ? '<button type="button" class="secondary" id="fa-ff-islendi" disabled title="Tedarikçi cari hesabına işlendi">✓ Tedarikçi hesabına işlendi</button>'
+          : '<button type="button" id="fa-ff-isle" title="Mal stoğuna alınmaz; tutar tedarikçi cari hesabına işlenir">🧾 Tedarikçi hesabına işle</button>';
+      }
+      return f.kalemler.length ? '<button id="fa-stok">Stoğa al</button>' : '';
+    };
     const alan = (ad, etiket, tur = 'text', ek = '') => `<div><label>${etiket}</label><input name="${ad}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(f[ad]))}" ${ek} /></div>`;
     container.innerHTML = `
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
         <button class="secondary" id="fa-geri">← Faturalar</button>
-        <h3 style="margin:0;flex:1">${UI.esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${UI.esc(f.fatura_no)}` : ''} ${rozet(f.durum)}${belgeRozeti(f.belge_tipi)}</h3>
+        <h3 style="margin:0;flex:1">${UI.esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${UI.esc(f.fatura_no)}` : ''} ${rozet(f.durum)}${belgeRozeti(belgeTuru, f.fiyat_farki_yonu)}</h3>
         <span class="form-ipucu">${KAYNAK[f.kaynak] || ''}${f.klasorden ? ' · Klasörden gelen' : ''}${f.okuyan ? ` · okuyan: ${UI.esc(f.okuyan)}` : ''}${f.qr ? ' · karekod ✓' : ''}</span>
-        ${f.mal_kabul_id ? `<button type="button" class="secondary" id="fa-stok-alindi" disabled title="Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa işlendi">📦 Stoğa alındı (mal kabul #${f.mal_kabul_id})</button>` : f.belge_tipi === 'iade' ? '<button type="button" class="secondary" id="fa-stok-iade" disabled title="İade faturası stoğa alınmaz. Ürünleri depoya geri gönderdiyseniz Depoya İade ekranından işleyin.">↩ İade faturası · stoğa alınmaz</button>' : f.belge_tipi === 'fiyat_farki' ? (f.tedarikci_hareket_id ? `<button type="button" class="secondary" id="fa-ff-islendi" disabled title="Tedarikçi cari hesabına fatura hareketi olarak işlendi">✓ Tedarikçi hesabına işlendi</button>` : '<button type="button" id="fa-ff-isle" title="Mal gelmediği için stoğa alınmaz; tutar tedarikçi cari hesabına fatura olarak eklenir">± Tedarikçi hesabına işle</button>') : f.kalemler.length ? '<button id="fa-stok">Stoğa al</button>' : ''}
+        ${ustIslemDugmesi()}
+        ${cariKilitli && !f.iptal_tarihi ? '<button type="button" class="secondary" id="fa-ters-islem" title="Cari hareketi silmeden ters kayıtla düzeltir">↺ Cari ters kayıt</button>' : ''}
+        ${f.ters_islem_hareket_id ? `<span class="badge muted" title="Bu faturanın cari hareketi ters kayıt #${f.ters_islem_hareket_id} ile düzeltildi">↺ Ters kayıt (#${f.ters_islem_hareket_id})</span>` : ''}
         <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
         ${f.kaynak === 'foto' && (f.sayfa_sayisi || 0) > 0 && !kilitli && f.durum !== 'okunuyor' ? '<button type="button" class="secondary" id="fa-yerel-oku" title="Yapay zeka olmadan tarayıcıda yerel OCR ile oku">🔍 Yerel OCR ile oku</button>' : ''}
         ${f.kaynak === 'foto' && !kilitli ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
@@ -1232,6 +1355,8 @@
       ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
       ${ozgunKart(f)}
+      ${(belgeTuru === 'genel_gider' || belgeTuru === 'hizmet') && !f.iptal_tarihi ? '<div class="card" id="fa-gider-baglanti" style="margin-bottom:12px"><span class="form-ipucu">Gider bağlantısı kontrol ediliyor…</span></div>' : ''}
+      ${belgeTuru === 'alis' && f.kalemler.length && f.durum !== 'okunuyor' ? '<div id="fa-kampanya-kart"></div>' : ''}
       ${f.iptal_tarihi ? '' : `<div class="card" id="fa-arsiv-meta" style="margin-bottom:12px">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button type="button" class="secondary" id="fa-favori-btn" aria-pressed="${f.favori ? 'true' : 'false'}" title="Favorilere ekle / çıkar">${f.favori ? '★ Favori' : '☆ Favorilere ekle'}</button>
@@ -1266,8 +1391,15 @@
             ${alan('fatura_no', 'Fatura no', 'text', 'maxlength="40"')}
             ${alan('tarih', 'Tarih', 'date')}
             ${alan('vade_tarihi', 'Vade tarihi', 'date', 'title="Faturada yazan son ödeme günü; stoğa alınınca tedarikçi cari hesabına bu vadeyle işlenir"')}
-            <div><label for="fa-belge-tipi">Belge tipi</label><select id="fa-belge-tipi" name="belge_tipi" title="İade faturası stoğa alınmaz ve toplamlarda alıştan düşer. Fiyat farkı faturasında mal gelmez; stoğa alınmaz, toplama eklenir.">
-              <option value="alis" ${!['iade', 'fiyat_farki'].includes(f.belge_tipi) ? 'selected' : ''}>Alış faturası</option><option value="iade" ${f.belge_tipi === 'iade' ? 'selected' : ''}>İade faturası</option><option value="fiyat_farki" ${f.belge_tipi === 'fiyat_farki' ? 'selected' : ''}>Fiyat farkı faturası</option></select></div>
+            <div><label for="fa-belge-tipi">Belge türü</label><select id="fa-belge-tipi" name="belge_turu" title="İade, fiyat farkı, irsaliye, genel gider ve hizmet belgeleri mal stoğuna alınmaz.">
+              ${Object.entries(BELGE_TURU_ETIKET).map(([k, ad]) => `<option value="${k}" ${belgeTuru === k ? 'selected' : ''}>${ad}</option>`).join('')}</select></div>
+            <div data-tur-alan="kaynak" ${belgeTuru === 'iade' || belgeTuru === 'fiyat_farki' ? '' : 'hidden'}><label for="fa-kaynak-fatura">Kaynak alış faturası no (ID)</label><div style="display:flex;gap:6px;align-items:center"><input id="fa-kaynak-fatura" name="kaynak_fatura_id" type="number" min="1" step="1" value="${UI.esc(sayi(f.kaynak_fatura_id))}" placeholder="Opsiyonel fatura ID" style="flex:1;min-width:90px" />${f.kaynak_fatura_id ? `<a class="dugme secondary" href="#faturalar?fatura=${Number(f.kaynak_fatura_id)}" title="Kaynak alış faturasını aç">#${Number(f.kaynak_fatura_id)}</a>` : ''}</div></div>
+            <div data-tur-alan="iade_nedeni" ${belgeTuru === 'iade' ? '' : 'hidden'}><label for="fa-iade-nedeni">İade nedeni</label><select id="fa-iade-nedeni" name="iade_nedeni">
+              <option value="">Seçin…</option>
+              ${IADE_NEDENLERI.map(([k, ad]) => `<option value="${k}" ${f.iade_nedeni === k ? 'selected' : ''}>${ad}</option>`).join('')}</select></div>
+            <div data-tur-alan="fiyat_farki_yonu" ${belgeTuru === 'fiyat_farki' ? '' : 'hidden'}><label for="fa-ff-yon">Fiyat farkı yönü</label><select id="fa-ff-yon" name="fiyat_farki_yonu">
+              <option value="borc_artiran" ${f.fiyat_farki_yonu !== 'borc_azaltan' ? 'selected' : ''}>+ Borç artıran (borca eklenir)</option>
+              <option value="borc_azaltan" ${f.fiyat_farki_yonu === 'borc_azaltan' ? 'selected' : ''}>− Borç azaltan (borçtan düşer)</option></select></div>
             ${alan('ettn', 'ETTN', 'text', 'maxlength="60"')}
             ${alan('para_birimi', 'Para birimi', 'text', 'maxlength="3"')}
             ${alan('kdv_haric', 'KDV hariç', 'number')}
@@ -1592,7 +1724,7 @@
       sabitGuncelle();
       if (odak) satirlarEl()[odak.satir]?.querySelector(`[data-a=${odak.alan}]`)?.focus();
     };
-    const BASLIK_ALANLARI = ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'belge_tipi', 'ettn', 'para_birimi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar'];
+    const BASLIK_ALANLARI = ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'belge_turu', 'kaynak_fatura_id', 'iade_nedeni', 'fiyat_farki_yonu', 'ettn', 'para_birimi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar'];
     const anlik = () => ({ baslik: Object.fromEntries(BASLIK_ALANLARI.map((a) => [a, form.elements[a]?.value ?? ''])), satirlar: tabloDurumu() });
     const geriBtn = form.querySelector('#fa-tablo-geri');
     const ileriBtn = form.querySelector('#fa-tablo-ileri');
@@ -1849,6 +1981,11 @@
       e.preventDefault();
       if (kaydediliyor || kilitli || !formAktifMi()) return;
       const v = Object.fromEntries(new FormData(form));
+      const seciliTur = v.belge_turu || 'alis';
+      v.belge_turu = seciliTur;
+      v.kaynak_fatura_id = (seciliTur === 'iade' || seciliTur === 'fiyat_farki') && v.kaynak_fatura_id ? Number(v.kaynak_fatura_id) : null;
+      v.iade_nedeni = seciliTur === 'iade' && v.iade_nedeni ? v.iade_nedeni : null;
+      v.fiyat_farki_yonu = seciliTur === 'fiyat_farki' ? (v.fiyat_farki_yonu || 'borc_artiran') : null;
       const kalemler = [...govde.querySelectorAll('tr')]
         .map((tr) => ({ ...Object.fromEntries([...tr.querySelectorAll('[data-a]')].map((i) => [i.dataset.a, i.value])), id: Number(tr.dataset.kalemId) || undefined, ilac_id: Number(tr.dataset.ilac) || null }))
         .filter((k) => k.urun_adi.trim());
@@ -2112,33 +2249,492 @@
         .then((k) => kontrolCiz(k.maddeler, k.kurallar))
         .catch(() => (kontrolKutu.innerHTML = '<span class="form-ipucu">Kontrol listesi yüklenemedi.</span>'));
     }
+    const turSecici = form.querySelector('#fa-belge-tipi');
+    if (turSecici) {
+      const turAlanlariniGuncelle = () => {
+        const t = turSecici.value;
+        const k = form.querySelector('[data-tur-alan="kaynak"]');
+        const i = form.querySelector('[data-tur-alan="iade_nedeni"]');
+        const y = form.querySelector('[data-tur-alan="fiyat_farki_yonu"]');
+        if (k) k.hidden = !(t === 'iade' || t === 'fiyat_farki');
+        if (i) i.hidden = t !== 'iade';
+        if (y) y.hidden = t !== 'fiyat_farki';
+      };
+      turSecici.addEventListener('change', turAlanlariniGuncelle);
+    }
+    container.querySelector('#fa-ters-islem')?.addEventListener('click', () => {
+      const m = UI.openModal(`<h3>Cari ters kayıt</h3>
+        <p class="form-ipucu">Bu faturanın tedarikçi cari hareketi silinmez; ters yönde düzeltme kaydı oluşturulur.</p>
+        <form id="fa-ters-form">
+          <label for="fa-ters-gerekce">Düzeltme gerekçesi</label>
+          <input id="fa-ters-gerekce" name="gerekce" required maxlength="300" placeholder="Örn: Yanlış tutar veya mükerrer cari kayıt" />
+          <div class="modal-actions"><button type="button" class="secondary" data-kapat>Vazgeç</button><button type="submit">Ters kayıt oluştur</button></div>
+        </form>`);
+      m.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
+      m.querySelector('#fa-ters-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const gerekce = m.querySelector('#fa-ters-gerekce').value.trim();
+        if (!gerekce) return;
+        const btn = m.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        try {
+          await Api.post(`/api/faturalar/${f.id}/ters-islem`, { gerekce, revizyon: f.revizyon });
+          UI.closeModal(m);
+          UI.toast('Cari ters kayıt oluşturuldu', 'success');
+          if (ayrintiOturumu === oturum) await ayrintiCiz(container, view);
+        } catch (err) {
+          btn.disabled = false;
+          UI.toast(err.message, 'error');
+        }
+      });
+    });
+    const giderKart = container.querySelector('#fa-gider-baglanti');
+    if (giderKart) {
+      const giderBaglantiCiz = async () => {
+        try {
+          const [oneriVeri, katVeri] = await Promise.all([
+            Api.get(`/api/giderler/fatura-onerisi/${f.id}`),
+            Api.get('/api/giderler/kategoriler')
+          ]);
+          if (ayrintiOturumu !== oturum || !giderKart.isConnected) return;
+          const katListe = katVeri.ayrintili || [];
+          const katAd = (kod) => katListe.find((k) => k.kod === kod)?.ad || kod || 'Diğer';
+          const tipAd = (t) => (t === 'sabit' ? 'Sabit gider' : t === 'degisken' ? 'Değişken gider' : 'Belirlenmemiş');
+          if (oneriVeri.bagli_gider) {
+            const g = oneriVeri.bagli_gider;
+            giderKart.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <span class="badge ok">✓ İşletme giderine bağlı (#${Number(g.id)})</span>
+              <span><b>${UI.esc(katAd(g.alt_kategori || g.kategori))}</b> · ${tipAd(g.gider_tipi)} · ${UI.tl(g.tutar)} · ${UI.esc(UI.tarih(g.tarih))}</span>
+              <a class="dugme secondary" href="#giderler">Giderleri aç</a>
+            </div>
+            <p class="form-ipucu" style="margin:6px 0 0">Bu belge tekil kaynak olarak işletme giderine bağlıdır; ikinci kez bağlanamaz. Tutar ve tarih faturadan gelir.</p>`;
+            return;
+          }
+          const oneri = oneriVeri.oneri || {};
+          const onayli = f.durum === 'onaylandi';
+          giderKart.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+              <b>İşletme giderine tekil bağlantı</b>
+              <span class="form-ipucu">${UI.esc(oneri.neden || '')}</span>
+            </div>
+            <form id="fa-gider-bagla-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+              <div><label for="fa-gb-kat">Gider kategorisi</label><select id="fa-gb-kat" name="alt_kategori">${katListe.map((k) => `<option value="${UI.esc(k.kod)}" ${oneri.alt_kategori === k.kod ? 'selected' : ''}>${UI.esc(k.ad)}</option>`).join('')}</select></div>
+              <div><label for="fa-gb-tip">Gider tipi</label><select id="fa-gb-tip" name="gider_tipi">
+                <option value="" ${!oneri.gider_tipi ? 'selected' : ''}>Belirlenmemiş</option>
+                <option value="sabit" ${oneri.gider_tipi === 'sabit' ? 'selected' : ''}>Sabit</option>
+                <option value="degisken" ${oneri.gider_tipi === 'degisken' ? 'selected' : ''}>Değişken</option>
+              </select></div>
+              <div style="flex:1;min-width:180px"><label for="fa-gb-acik">Açıklama</label><input id="fa-gb-acik" name="aciklama" maxlength="500" value="${UI.esc([f.tedarikci_ad, f.fatura_no].filter(Boolean).join(' · '))}" /></div>
+              <button type="submit" id="fa-gb-btn" ${onayli ? '' : 'disabled'} title="${onayli ? 'Bu faturayı tekil gider kaydı olarak bağlar' : 'Önce faturayı onaylayın'}">İşletme giderine bağla</button>
+            </form>
+            ${onayli ? '' : '<p class="form-ipucu" style="margin:6px 0 0">Önce faturayı onaylayın; onaysız belge işletme gider toplamına girmez.</p>'}`;
+          const katSel = giderKart.querySelector('#fa-gb-kat');
+          const tipSel = giderKart.querySelector('#fa-gb-tip');
+          katSel?.addEventListener('change', () => {
+            const sec = katListe.find((k) => k.kod === katSel.value);
+            if (sec && sec.onerilen_tip && tipSel) tipSel.value = sec.onerilen_tip;
+          });
+          giderKart.querySelector('#fa-gider-bagla-form')?.addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            const btn = giderKart.querySelector('#fa-gb-btn');
+            btn.disabled = true;
+            const fd = new FormData(ev.currentTarget);
+            try {
+              const r = await Api.post('/api/giderler/faturadan', {
+                fatura_id: f.id,
+                alt_kategori: fd.get('alt_kategori') || undefined,
+                gider_tipi: fd.get('gider_tipi') || undefined,
+                aciklama: fd.get('aciklama') || undefined
+              });
+              UI.toast(r.tekrar ? 'Bu fatura zaten işletme giderine bağlı' : 'Fatura işletme giderine bağlandı', r.tekrar ? 'warn' : 'success');
+              await giderBaglantiCiz();
+            } catch (err) {
+              btn.disabled = false;
+              UI.toast(err.message, 'error');
+            }
+          });
+        } catch {
+          if (giderKart.isConnected) giderKart.innerHTML = '<span class="form-ipucu">Gider bağlantısı bilgisi yüklenemedi.</span>';
+        }
+      };
+      giderBaglantiCiz();
+    }
+    const kampanyaKart = container.querySelector('#fa-kampanya-kart');
+    if (kampanyaKart) {
+      Api.get(`/api/tedarikciler/kampanyalar/fatura/${f.id}`).then((k) => {
+        if (ayrintiOturumu !== oturum || !kampanyaKart.isConnected) return;
+        const farklar = [...(k.kesin_kayip || []), ...(k.olasi_fark || []), ...(k.cakismalar || [])];
+        if (!farklar.length) return;
+        kampanyaKart.className = 'card';
+        kampanyaKart.style.marginBottom = '12px';
+        kampanyaKart.style.borderLeft = `4px solid var(--${k.kesin_kayip?.length ? 'warning' : 'btn-bg'})`;
+        kampanyaKart.innerHTML = `<b>Kampanya kontrolü</b>
+          <ul style="margin:6px 0 0;padding-left:18px">${farklar.map((x) => {
+            const dogrulanmis = x.dogrulama === 'sozlesme';
+            const tutar = x.yaklasik_tutar != null ? ` · yaklaşık ${UI.tl(x.yaklasik_tutar)}` : '';
+            const etiket = dogrulanmis ? '<span class="badge warn">Sözleşmeli</span>' : '<span class="badge muted">Doğrulanmamış</span>';
+            return `<li>${etiket} ${UI.esc(x.mesaj || x.neden || 'Kampanya farkı')}${tutar}</li>`;
+          }).join('')}</ul>`;
+      }).catch(() => {});
+    }
     if (kilitli) form.querySelectorAll('input, select, button').forEach((el) => (el.disabled = true));
     if (f.durum === 'okunuyor' && !izlenenFaturalar.has(f.id)) yoklamayiKur(container, () => ayrintiCiz(container, view).catch(() => {}));
   }
 
   // ---- Depo karsilastirmasi ----
-  // Depo cari ekstresi (CSV/TXT) secilen tedarikcinin faturalariyla karsilastirilir
+  // Depo cari ekstresi (CSV/TXT/Excel/PDF) secilen tedarikcinin faturalariyla karsilastirilir ve uyusmazliklar takip edilir
   async function ekstreCiz(container, view) {
     let tedarikciler = [];
+    let sorumlular = [];
     try {
-      tedarikciler = (await Api.get('/api/faturalar/ozet')).tedarikciler || [];
+      const [ozet, ekip] = await Promise.all([
+        Api.get('/api/faturalar/ozet'),
+        Api.get('/api/gorevler/ekip').catch(() => [])
+      ]);
+      tedarikciler = ozet.tedarikciler || [];
+      sorumlular = (Array.isArray(ekip) ? ekip : []).filter((u) => u.rol === 'admin' || u.rol === 'eczaci');
     } catch (err) {
       UI.toast(err.message, 'error');
     }
+    if (!sorumlular.length && view.kullanici?.id) {
+      sorumlular = [{ id: view.kullanici.id, ad_soyad: view.kullanici.ad_soyad || view.kullanici.kullanici_adi || 'Mevcut kullanıcı', rol: view.kullanici.rol }];
+    }
     if (!container.isConnected) return;
     container.innerHTML = `
-      <div class="card">
-        <p class="form-ipucu">Deponun gönderdiği cari ekstreyi (Excel, CSV, TXT ya da metinli PDF; "Tarih", "Belge/Fatura No", "Borç", "Alacak" sütunları) seçin. Ekstrede olup burada olmayan faturalar, tutarı farklı olanlar ve ekstrede görünmeyen faturalar listelenir. Belge numarası olmayan alacak satırları ödeme sayılır.</p>
+      <div class="card" style="margin-bottom:12px">
+        <p class="form-ipucu">Deponun gönderdiği cari ekstreyi (Excel, CSV, TXT ya da metinli PDF; "Tarih", "Belge/Fatura No", "Borç", "Alacak" sütunları) seçin. Ekstrede olup burada olmayan faturalar, tutarı farklı olanlar ve ekstrede görünmeyen faturalar listelenir. Belge numarası olmayan alacak satırları ödeme sayılır. <b>Önizleme salt okunurdur; ekstre farkları tedarikçi borcuna otomatik eklenmez.</b></p>
         <form id="ek-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
           <div><label for="ek-ted">Tedarikçi</label><select id="ek-ted" required>${tedarikciler.map((t) => `<option value="${UI.esc(t.ad)}" ${view.ekstreTed === t.ad ? 'selected' : ''}>${UI.esc(t.ad)} (${t.adet})</option>`).join('')}</select></div>
           <div><label for="ek-dosya">Ekstre dosyası</label><input id="ek-dosya" type="file" accept=".csv,.txt,.xlsx,.xls,.pdf,text/csv,text/plain,application/pdf" required /></div>
           <button type="submit" ${tedarikciler.length ? '' : 'disabled'}>Karşılaştır</button>
         </form>
         <div id="ek-sonuc"></div>
+      </div>
+      <div class="card" id="ek-takip-kart">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+          <h4 style="margin:0;flex:1">Kayıtlı uyuşmazlık takibi</h4>
+          <div style="display:flex;gap:6px;flex-wrap:wrap" id="ek-takip-suzgec">
+            <button type="button" class="secondary active" data-ek-suz="tumu">Tümü</button>
+            <button type="button" class="secondary" data-ek-suz="acik">Açık</button>
+            ${Object.entries(UYUSMAZLIK_DURUMLARI).map(([k, [ad]]) => `<button type="button" class="secondary" data-ek-suz="${k}">${ad}</button>`).join('')}
+          </div>
+        </div>
+        <div id="ek-takip-liste"><p class="form-ipucu">Uyuşmazlık kayıtları yükleniyor…</p></div>
       </div>`;
     const sonuc = container.querySelector('#ek-sonuc');
+    const takipListe = container.querySelector('#ek-takip-liste');
+    let kayitliMap = new Map();
+    let kayitliListe = [];
+    let takipSuzgec = 'tumu';
+    let sonGovde = null;
+    let sonSonuc = null;
+    let sonUyusmazlikMap = new Map();
+    const sorumluAdi = (id) => {
+      if (!id) return 'Atanmadı';
+      return sorumlular.find((u) => u.id === id)?.ad_soyad || `Kullanıcı #${id}`;
+    };
+    const durumRozetHtml = (d) => {
+      const [ad, sinif] = UYUSMAZLIK_DURUMLARI[d] || [d || 'İncelenecek', 'muted'];
+      return `<span class="badge ${sinif}">${UI.esc(ad)}</span>`;
+    };
+    const faturaAcDugmesi = (id, etiket) => (id ? `<button type="button" class="secondary" data-ek-fatura="${Number(id)}" title="Fatura ayrıntısını aç">${UI.esc(etiket || '#' + id)}</button>` : '');
+    const kopyala = async (metin) => {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(metin);
+          return true;
+        }
+      } catch {
+        /* fallback */
+      }
+      const ta = document.createElement('textarea');
+      ta.value = metin;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    };
+    function mesajModalAc(bilgi) {
+      const taslak = ekstreMesajTaslagoHazirla(bilgi);
+      const m = UI.openModal(`<h3>Depoya gönderimsiz mesaj taslağı</h3>
+        <p class="form-ipucu">Bu taslak hiçbir yere otomatik gönderilmez. Metni kontrol edip kopyalayarak kendi iletişim kanalınızdan iletebilirsiniz.</p>
+        <label for="ek-mesaj-metin">Mesaj metni</label>
+        <textarea id="ek-mesaj-metin" rows="10" style="width:100%;box-sizing:border-box">${UI.esc(taslak)}</textarea>
+        <div class="modal-actions">
+          <button type="button" class="secondary" data-kapat>Kapat</button>
+          <button type="button" id="ek-mesaj-kopyala">Metni kopyala</button>
+        </div>`);
+      m.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
+      m.querySelector('#ek-mesaj-kopyala').addEventListener('click', async () => {
+        const ok = await kopyala(m.querySelector('#ek-mesaj-metin').value);
+        UI.toast(ok ? 'Mesaj taslağı panoya kopyalandı' : 'Kopyalanamadı; metni elle seçip kopyalayın', ok ? 'success' : 'warn');
+      });
+    }
+    function takipModalAc({ anahtar, mevcut, kategori, kanit, tedarikci }) {
+      const k = kanit || mevcut?.kanit || {};
+      const kaynakMetni = ekstreKaynakMetni(k.ekstre?.kaynak || k.satirlar?.[0]?.kaynak || (kategori === 'sadece_ekstrede' ? k.kaynak : null));
+      const varsayilanRef = mevcut?.belge_referansi ?? k.ekstre?.belge_no ?? k.fatura?.fatura_no ?? k.belge_no ?? k.fatura_no ?? '';
+      const varsayilanFaturaId = mevcut?.belge_fatura_id ?? k.fatura?.id ?? (kategori === 'sadece_bizde' ? k.id : null) ?? '';
+      const varsayilanDurum = mevcut?.durum || 'incelenecek';
+      const varsayilanSorumlu = mevcut?.sorumlu_id ?? view.kullanici?.id ?? '';
+      const m = UI.openModal(`<h3>${mevcut ? 'Uyuşmazlık takibini düzenle' : 'Uyuşmazlığı takibe al'}</h3>
+        <p class="form-ipucu"><b>${UI.esc(tedarikci || mevcut?.tedarikci || '')}</b> · ${UI.esc(UYUSMAZLIK_KATEGORI_AD[kategori || mevcut?.kategori] || '')}${k.aciklama ? ` · ${UI.esc(k.aciklama)}` : ''}</p>
+        ${kaynakMetni ? `<p class="form-ipucu" style="word-break:break-word"><b>Kaynak satırı:</b> ${UI.esc(kaynakMetni)}</p>` : ''}
+        <form id="ek-takip-form">
+          <div class="form-grid">
+            <div><label for="ek-t-durum">İş durumu</label><select id="ek-t-durum" name="durum">${Object.entries(UYUSMAZLIK_DURUMLARI).map(([kod, [ad]]) => `<option value="${kod}" ${varsayilanDurum === kod ? 'selected' : ''}>${ad}</option>`).join('')}</select></div>
+            <div><label for="ek-t-sorumlu">Sorumlu</label><select id="ek-t-sorumlu" name="sorumlu_id"><option value="">Atanmadı</option>${sorumlular.map((u) => `<option value="${u.id}" ${Number(varsayilanSorumlu) === u.id ? 'selected' : ''}>${UI.esc(u.ad_soyad)}</option>`).join('')}</select></div>
+            <div><label for="ek-t-ref">Belge referansı</label><input id="ek-t-ref" name="belge_referansi" maxlength="300" value="${UI.esc(varsayilanRef)}" /></div>
+            <div><label for="ek-t-fid">İlgili fatura ID</label><input id="ek-t-fid" name="belge_fatura_id" type="number" min="1" step="1" value="${UI.esc(sayi(varsayilanFaturaId))}" placeholder="Opsiyonel" /></div>
+          </div>
+          <div><label for="ek-t-not">Not</label><textarea id="ek-t-not" name="not" rows="3" maxlength="4000" placeholder="Depo görüşmesi, beklenen düzeltme veya inceleme notu">${UI.esc(mevcut?.not || '')}</textarea></div>
+          <div class="modal-actions">
+            <button type="button" class="secondary" data-kapat>Vazgeç</button>
+            <button type="submit">Kaydet</button>
+          </div>
+        </form>`);
+      m.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
+      m.querySelector('#ek-takip-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const btn = m.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        const fd = new FormData(ev.currentTarget);
+        const alanlar = {
+          durum: fd.get('durum'),
+          sorumlu_id: fd.get('sorumlu_id') ? Number(fd.get('sorumlu_id')) : null,
+          not: String(fd.get('not') || '').trim(),
+          belge_referansi: String(fd.get('belge_referansi') || '').trim(),
+          belge_fatura_id: fd.get('belge_fatura_id') ? Number(fd.get('belge_fatura_id')) : null
+        };
+        try {
+          if (mevcut) {
+            await Api.put(`/api/faturalar/ekstre-uyusmazliklari/${mevcut.id}`, { ...alanlar, revizyon: mevcut.revizyon });
+            UI.toast('Uyuşmazlık takibi güncellendi', 'success');
+          } else {
+            await Api.post('/api/faturalar/ekstre-uyusmazliklari', { ...sonGovde, anahtar, ...alanlar });
+            UI.toast('Uyuşmazlık takibe alındı', 'success');
+          }
+          UI.closeModal(m);
+          await takipYukle();
+          if (sonSonuc) onizlemeCiz(sonSonuc);
+        } catch (err) {
+          btn.disabled = false;
+          UI.toast(err.message, 'error');
+          if (err.data?.kod === 'revizyon_cakismasi') {
+            UI.closeModal(m);
+            await takipYukle();
+          }
+        }
+      });
+    }
     // Telefonda satirlar alt alta kart olur (style.css .ek-tablo); data-et sutun adini etiket olarak verir
     const tablo = (baslik, satirlar, sutunlar) => satirlar.length ? `<h4>${baslik} (${satirlar.length})</h4><div class="table-wrap"><table class="ek-tablo"><thead><tr>${sutunlar.map(([e, , n]) => `<th class="${n || ''}">${e}</th>`).join('')}</tr></thead><tbody>${satirlar.map((x) => `<tr>${sutunlar.map(([e, f, n]) => `<td class="${n || ''}" data-et="${UI.esc(e)}">${f(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+    const ozetFark = (u) => {
+      const k = u.kanit || {};
+      if (k.aciklama) return `${UI.tl(k.sistem_tutari)} / ${UI.tl(k.ekstre_tutari)} · ${UI.esc(k.aciklama)}`;
+      if (k.ekstre) return UI.tl((k.ekstre.borc || 0) - (k.ekstre.alacak || 0));
+      if (k.fatura || k.hareket) return UI.tl((k.fatura || k.hareket).toplam || 0);
+      if (k.borc !== undefined || k.alacak !== undefined) return UI.tl((k.borc || 0) - (k.alacak || 0));
+      if (k.toplam !== undefined) return UI.tl(k.toplam || 0);
+      return '—';
+    };
+    const takipCiz = () => {
+      if (!takipListe.isConnected) return;
+      const suzulen = kayitliListe.filter((u) => (takipSuzgec === 'tumu' ? true : takipSuzgec === 'acik' ? u.durum !== 'cozuldu' : u.durum === takipSuzgec));
+      if (!suzulen.length) {
+        takipListe.innerHTML = '<p class="form-ipucu">Bu süzgeçte kayıtlı uyuşmazlık yok. Karşılaştırma sonucunda "Takibe al" ile kayıt ekleyebilirsiniz.</p>';
+        return;
+      }
+      takipListe.innerHTML = `<div class="table-wrap"><table class="ek-tablo"><thead><tr>
+        <th>Tedarikçi / Kategori</th><th>Belge ve tutar</th><th>Kaynak satırı</th><th>Durum / Sorumlu</th><th>Not</th><th></th>
+      </tr></thead><tbody>${suzulen.map((u) => {
+        const k = u.kanit || {};
+        const kaynak = ekstreKaynakMetni(k.ekstre?.kaynak || k.satirlar?.[0]?.kaynak || (u.kategori === 'sadece_ekstrede' ? k.kaynak : null));
+        const belgeNo = u.belge_referansi || k.ekstre?.belge_no || k.fatura?.fatura_no || k.belge_no || k.fatura_no || '—';
+        return `<tr data-takip-id="${UI.esc(u.id)}">
+          <td data-et="Tedarikçi"><b>${UI.esc(u.tedarikci || '—')}</b><br><small class="form-ipucu">${UI.esc(UYUSMAZLIK_KATEGORI_AD[u.kategori] || u.kategori)}</small></td>
+          <td data-et="Belge / Tutar">${UI.esc(belgeNo)} ${faturaAcDugmesi(u.belge_fatura_id)}<br><small class="form-ipucu">${ozetFark(u)}</small></td>
+          <td data-et="Kaynak satırı"><small style="word-break:break-word">${UI.esc(kaynak || '—')}</small></td>
+          <td data-et="Durum / Sorumlu">${durumRozetHtml(u.durum)}<br><small class="form-ipucu">${UI.esc(sorumluAdi(u.sorumlu_id))} · ${UI.esc(UI.tarih((u.guncelleme || u.olusturma || '').slice(0, 10)))}</small></td>
+          <td data-et="Not"><small style="word-break:break-word">${UI.esc(u.not || '—')}</small></td>
+          <td data-et=""><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+            <button type="button" class="secondary" data-ek-duzenle="${UI.esc(u.id)}">Takibi düzenle</button>
+            <button type="button" class="secondary" data-ek-taslak-kayit="${UI.esc(u.id)}">Mesaj taslağı</button>
+          </div></td>
+        </tr>`;
+      }).join('')}</tbody></table></div>`;
+    };
+    const takipYukle = async () => {
+      try {
+        const r = await Api.get('/api/faturalar/ekstre-uyusmazliklari');
+        kayitliListe = Array.isArray(r) ? r : (r.kayitlar || []);
+        kayitliMap = new Map(kayitliListe.map((u) => [u.id, u]));
+        takipCiz();
+      } catch {
+        if (takipListe.isConnected) takipListe.innerHTML = '<p class="form-ipucu">Uyuşmazlık kayıtları yüklenemedi.</p>';
+      }
+    };
+    container.querySelector('#ek-takip-suzgec').addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-ek-suz]');
+      if (!b) return;
+      takipSuzgec = b.dataset.ekSuz;
+      container.querySelectorAll('#ek-takip-suzgec [data-ek-suz]').forEach((x) => x.classList.toggle('active', x === b));
+      takipCiz();
+    });
+    const onizlemeCiz = (v) => {
+      sonUyusmazlikMap = new Map();
+      const katSayac = {};
+      for (const u of v.uyusmazliklar || []) {
+        const idx = katSayac[u.kategori] || 0;
+        katSayac[u.kategori] = idx + 1;
+        sonUyusmazlikMap.set(`${u.kategori}:${idx}`, u);
+      }
+      const anahtarBul = (kat, idx) => sonUyusmazlikMap.get(`${kat}:${idx}`)?.anahtar || '';
+      const takipDugmeleri = (kat, idx) => {
+        const anahtar = anahtarBul(kat, idx);
+        if (!anahtar) return '';
+        const mevcut = kayitliMap.get(anahtar);
+        const durum = mevcut ? `${durumRozetHtml(mevcut.durum)} ` : '';
+        return `<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">${durum}<button type="button" class="secondary" data-ek-takip="${UI.esc(anahtar)}" data-ek-kat="${kat}" data-ek-idx="${idx}">${mevcut ? 'Düzenle' : 'Takibe al'}</button><button type="button" class="secondary" data-ek-mesaj="${UI.esc(anahtar)}" data-ek-kat="${kat}" data-ek-idx="${idx}">Mesaj taslağı</button></div>`;
+      };
+      const no = (x) => UI.esc(x.belge_no || x.fatura_no || '—');
+      const tarih = (x) => UI.esc(UI.tarih(x.tarih));
+      const ekstreTutari = (x) => (x.borc || 0) - (x.alacak || 0);
+      const ekstreSutunlari = [['Tarih', tarih], ['Belge no', no], ['Tutar', (x) => UI.tl(ekstreTutari(x)), 'num']];
+      const eksikHareketler = (baslik, kat, kayitlar) => tablo(baslik, (kayitlar || []).map((x, i) => ({
+        kayit: x.ekstre || x.hareket || x.fatura, eksikTaraf: x.eksik_taraf, _i: i
+      })), [
+        ['Tarih', (x) => tarih(x.kayit)], ['Belge no', (x) => no(x.kayit)],
+        ['Tutar', (x) => UI.tl(x.kayit.toplam ?? ekstreTutari(x.kayit)), 'num'],
+        ['Durum', (x) => x.eksikTaraf === 'sistem' ? 'Sistemde yok' : 'Ekstrede yok'],
+        ['', (x) => takipDugmeleri(kat, x._i)]
+      ]);
+      const ekTablolar = [
+        tablo('Ekstrede mükerrer kayıt', (v.mukerrer || []).flatMap((g, i) => g.satirlar.map((s) => ({ ...s, grup: i + 1, _i: i }))), [
+          ['Grup', (x) => x.grup], ...ekstreSutunlari,
+          ['Kaynak satırı', (x) => `<small style="word-break:break-word">${UI.esc(ekstreKaynakMetni(x.kaynak) || String(x.kaynak?.satir_no ?? x.kaynak?.tablo_satir_no ?? '—'))}</small>`],
+          ['', (x) => takipDugmeleri('mukerrer', x._i)]
+        ]),
+        tablo('Sistemde mükerrer fatura', (v.mukerrer_bizde || []).flatMap((g, i) => g.faturalar.map((f) => ({ ...f, grup: i + 1, _i: i }))), [
+          ['Grup', (x) => x.grup], ['Tarih', tarih], ['Fatura no', no], ['Kayıt', (x) => faturaAcDugmesi(x.id)],
+          ['Toplam', (x) => UI.tl(x.toplam), 'num'],
+          ['', (x) => takipDugmeleri('mukerrer_bizde', x._i)]
+        ]),
+        tablo('Belirsiz eşleşme', (v.belirsiz || []).map((x, i) => ({ ...x, _i: i })), [
+          ...ekstreSutunlari.map(([etiket, deger, sinif]) => [etiket, (x) => deger(x.ekstre), sinif]),
+          ['Kaynak satırı', (x) => `<small style="word-break:break-word">${UI.esc(ekstreKaynakMetni(x.ekstre?.kaynak) || '—')}</small>`],
+          ['Adaylar', (x) => x.adaylar.map((a) => `${no(a)} (${a.belge_turu === 'odeme' ? 'Ödeme' : faturaAcDugmesi(a.id)}, ${tarih(a)}, ${UI.tl(a.toplam)})`).join('<br>') || 'Aday bulunamadı'],
+          ['Durum', (x) => x.neden === 'onay_bekliyor' ? 'Onay bekliyor' : 'Eşleşme doğrulanamadı'],
+          ['', (x) => takipDugmeleri('belirsiz', x._i)]
+        ]),
+        tablo('Cari hareket tutarı farklı', (v.hareket_farki || []).map((x, i) => ({ ...x, _i: i })), [
+          ['Tarih', (x) => tarih(x.ekstre)], ['Belge no', (x) => no(x.ekstre.belge_no ? x.ekstre : x.hareket)],
+          ['Ekstrede', (x) => UI.tl(x.ekstre_tutari), 'num'], ['Sistemde', (x) => UI.tl(x.sistem_tutari), 'num'],
+          ['Fark', (x) => `${UI.tl(x.fark)}${x.aciklama ? `<br><small class="form-ipucu">${UI.esc(x.aciklama)}</small>` : ''}`, 'num'],
+          ['', (x) => takipDugmeleri('hareket_farki', x._i)]
+        ]),
+        eksikHareketler('Eşleşmeyen ödeme', 'eksik_odeme', v.eksik_odeme),
+        eksikHareketler('Eşleşmeyen iade', 'eksik_iade', v.eksik_iade)
+      ].join('');
+      const temiz = !v.farkli.length && !v.sadece_ekstrede.length && !v.sadece_bizde.length && !ekTablolar;
+      sonuc.innerHTML = `
+        ${v.pdf ? `<p class="form-ipucu" id="ek-pdf-bilgi">PDF ekstre: ${v.pdf.sayfa_sayisi} sayfa, metin katmanından okundu.${v.pdf.bakiye_dogrulama === 'tutarli' ? ` Bakiye sütunu ${v.pdf.bakiye_kontrol} satırda doğrulandı.` : ' Bakiye sütunu olmadığından satırlar yalnız sütun hizasıyla doğrulandı; tutarları ekstreyle karşılaştırın.'}${v.pdf.dogrulanamayan ? ` Sütunu belirsiz ${v.pdf.dogrulanamayan} satır önizlemeye alınmadı.` : ''}</p>` : ''}
+        <p>${UI.esc(UI.tarih(v.donem.bas))} – ${UI.esc(UI.tarih(v.donem.bit))} · ${v.satir} satır okundu${v.atlanan ? `, ${v.atlanan} satır atlandı` : ''} ·
+          <span class="badge ok">${v.eslesen.length} fatura eşleşti</span>
+          ${v.farkli.length ? `<span class="badge warn">${v.farkli.length} tutar farkı</span>` : ''}
+          ${v.sadece_ekstrede.length ? `<span class="badge danger">${v.sadece_ekstrede.length} fatura sistemde yok</span>` : ''}
+          ${v.sadece_bizde.length ? `<span class="badge warn">${v.sadece_bizde.length} fatura ekstrede yok</span>` : ''}
+          ${v.odeme.adet ? `<span class="badge muted">${v.odeme.adet} ödeme · ${UI.tl(v.odeme.toplam)}</span>` : ''}</p>
+        ${temiz ? '<p class="badge ok ek-temiz">Ekstre ile faturalar birbirini tutuyor.</p>' : ''}
+        ${tablo('Ekstrede var, sistemde yok (fatura yüklenmemiş olabilir)', v.sadece_ekstrede.map((x, i) => ({ ...x, _i: i })), [
+          ['Tarih', (x) => UI.esc(UI.tarih(x.tarih))], ['Belge no', no], ['Açıklama', (x) => UI.esc(x.aciklama || '')],
+          ['Borç', (x) => (x.borc ? UI.tl(x.borc) : ''), 'num'], ['Alacak', (x) => (x.alacak ? UI.tl(x.alacak) : ''), 'num'],
+          ['Kaynak satırı', (x) => `<small style="word-break:break-word">${UI.esc(ekstreKaynakMetni(x.kaynak) || '—')}</small>`],
+          ['', (x) => `<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="secondary" data-ek-elle="${x._i}" title="Tedarikçi, numara, tarih ve tutar dolu bir elle fatura açar">✍️ Elle gir</button>${takipDugmeleri('sadece_ekstrede', x._i)}</div>`]
+        ])}
+        ${tablo('Tutarı farklı', v.farkli.map((x, i) => ({ ...x, _i: i })), [
+          ['Tarih', (x) => tarih(x.ekstre)], ['Belge no', (x) => `${no(x.ekstre)} ${faturaAcDugmesi(x.fatura?.id)}`],
+          ['Ekstrede', (x) => UI.tl(x.ekstre_tutari), 'num'], ['Faturada', (x) => UI.tl(x.sistem_tutari), 'num'],
+          ['Fark', (x) => `<b>${UI.tl(x.fark)}</b>${x.aciklama ? `<br><small class="form-ipucu">${UI.esc(x.aciklama)}</small>` : ''}`, 'num'],
+          ['Kaynak satırı', (x) => `<small style="word-break:break-word">${UI.esc(ekstreKaynakMetni(x.ekstre?.kaynak) || '—')}</small>`],
+          ['', (x) => takipDugmeleri('farkli', x._i)]
+        ])}
+        ${tablo('Sistemde var, ekstrede yok', v.sadece_bizde.map((x, i) => ({ ...x, _i: i })), [
+          ['Tarih', tarih], ['Fatura no', (x) => `${no(x)} ${faturaAcDugmesi(x.id)}`],
+          ['Tip', (x) => BELGE_TURU_ETIKET[x.belge_turu || x.belge_tipi] || 'Alış'],
+          ['Toplam', (x) => UI.tl(x.toplam || 0), 'num'],
+          ['', (x) => takipDugmeleri('sadece_bizde', x._i)]
+        ])}
+        ${ekTablolar}`;
+      // Sistemde olmayan faturayi tek tikla elle girise ac: ust bilgiler ekstreden dolar, kalemler elle girilir
+      sonuc.querySelectorAll('[data-ek-elle]').forEach((d) =>
+        d.addEventListener('click', async () => {
+          const x = v.sadece_ekstrede[Number(d.dataset.ekElle)];
+          d.disabled = true;
+          try {
+            const r = await Api.post('/api/faturalar/elle', {
+              tedarikci_ad: v.tedarikci === '—' ? null : v.tedarikci,
+              fatura_no: x.belge_no || null,
+              tarih: x.tarih,
+              toplam: x.borc || x.alacak,
+              belge_tipi: x.alacak && !x.borc ? 'iade' : 'alis'
+            });
+            view.sekme = 'liste';
+            view.acik = r.id;
+            view.elleBasla = true;
+            view.render(view.kok || container);
+          } catch (err) {
+            d.disabled = false;
+            UI.toast(err.message, 'error');
+          }
+        })
+      );
+    };
+    container.addEventListener('click', (ev) => {
+      const fBtn = ev.target.closest('[data-ek-fatura]');
+      if (fBtn) {
+        view.sekme = 'liste';
+        view.acik = Number(fBtn.dataset.ekFatura);
+        view.render(view.kok || container);
+        return;
+      }
+      const dBtn = ev.target.closest('[data-ek-duzenle]');
+      if (dBtn) {
+        const kayit = kayitliMap.get(dBtn.dataset.ekDuzenle);
+        if (kayit) takipModalAc({ anahtar: kayit.id, mevcut: kayit, kategori: kayit.kategori, kanit: kayit.kanit, tedarikci: kayit.tedarikci });
+        return;
+      }
+      const tkBtn = ev.target.closest('[data-ek-taslak-kayit]');
+      if (tkBtn) {
+        const kayit = kayitliMap.get(tkBtn.dataset.ekTaslakKayit);
+        if (kayit) mesajModalAc(kayit);
+        return;
+      }
+      const tBtn = ev.target.closest('[data-ek-takip]');
+      if (tBtn) {
+        const anahtar = tBtn.dataset.ekTakip;
+        const u = sonUyusmazlikMap.get(`${tBtn.dataset.ekKat}:${tBtn.dataset.ekIdx}`);
+        const mevcut = kayitliMap.get(anahtar) || null;
+        takipModalAc({ anahtar, mevcut, kategori: u?.kategori, kanit: u?.kanit, tedarikci: sonSonuc?.tedarikci });
+        return;
+      }
+      const mBtn = ev.target.closest('[data-ek-mesaj]');
+      if (mBtn) {
+        const anahtar = mBtn.dataset.ekMesaj;
+        const u = sonUyusmazlikMap.get(`${mBtn.dataset.ekKat}:${mBtn.dataset.ekIdx}`);
+        const mevcut = kayitliMap.get(anahtar) || null;
+        mesajModalAc({
+          tedarikci: sonSonuc?.tedarikci || mevcut?.tedarikci,
+          kategori: u?.kategori || mevcut?.kategori,
+          kanit: u?.kanit || mevcut?.kanit,
+          durum: mevcut?.durum,
+          not: mevcut?.not,
+          belge_referansi: mevcut?.belge_referansi
+        });
+      }
+    });
     container.querySelector('#ek-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const dosya = container.querySelector('#ek-dosya').files[0];
@@ -2164,7 +2760,7 @@
         } catch {
           icerik = new TextDecoder('windows-1254').decode(ham);
         }
-        govde = { tedarikci, icerik };
+        govde = { tedarikci, icerik, dosya_adi: dosya.name };
       }
       let v;
       try {
@@ -2173,77 +2769,11 @@
         sonuc.innerHTML = `<p class="badge danger">${UI.esc(err.message)}</p>`;
         return;
       }
-      const no = (x) => UI.esc(x.belge_no || x.fatura_no || '—');
-      const tarih = (x) => UI.esc(UI.tarih(x.tarih));
-      const ekstreTutari = (x) => (x.borc || 0) - (x.alacak || 0);
-      const ekstreSutunlari = [['Tarih', tarih], ['Belge no', no], ['Tutar', (x) => UI.tl(ekstreTutari(x)), 'num']];
-      const eksikHareketler = (baslik, kayitlar) => tablo(baslik, (kayitlar || []).map((x) => ({
-        kayit: x.ekstre || x.hareket || x.fatura, eksikTaraf: x.eksik_taraf
-      })), [
-        ['Tarih', (x) => tarih(x.kayit)], ['Belge no', (x) => no(x.kayit)],
-        ['Tutar', (x) => UI.tl(x.kayit.toplam ?? ekstreTutari(x.kayit)), 'num'],
-        ['Durum', (x) => x.eksikTaraf === 'sistem' ? 'Sistemde yok' : 'Ekstrede yok']
-      ]);
-      const ekTablolar = [
-        tablo('Ekstrede mükerrer kayıt', (v.mukerrer || []).flatMap((g, i) => g.satirlar.map((s) => ({ ...s, grup: i + 1 }))), [
-          ['Grup', (x) => x.grup], ...ekstreSutunlari,
-          ['Satır', (x) => UI.esc(x.kaynak?.satir_no ?? x.kaynak?.tablo_satir_no ?? '—')]
-        ]),
-        tablo('Sistemde mükerrer fatura', (v.mukerrer_bizde || []).flatMap((g, i) => g.faturalar.map((f) => ({ ...f, grup: i + 1 }))), [
-          ['Grup', (x) => x.grup], ['Tarih', tarih], ['Fatura no', no], ['Kayıt', (x) => `#${UI.esc(x.id)}`],
-          ['Toplam', (x) => UI.tl(x.toplam), 'num']
-        ]),
-        tablo('Belirsiz eşleşme', v.belirsiz || [], [
-          ...ekstreSutunlari.map(([etiket, deger, sinif]) => [etiket, (x) => deger(x.ekstre), sinif]),
-          ['Adaylar', (x) => x.adaylar.map((a) => `${no(a)} (${a.belge_turu === 'odeme' ? 'Ödeme' : 'Kayıt'} #${UI.esc(a.id)}, ${tarih(a)}, ${UI.tl(a.toplam)})`).join('<br>') || 'Aday bulunamadı'],
-          ['Durum', (x) => x.neden === 'onay_bekliyor' ? 'Onay bekliyor' : 'Eşleşme doğrulanamadı']
-        ]),
-        tablo('Cari hareket tutarı farklı', v.hareket_farki || [], [
-          ['Tarih', (x) => tarih(x.ekstre)], ['Belge no', (x) => no(x.ekstre.belge_no ? x.ekstre : x.hareket)],
-          ['Ekstrede', (x) => UI.tl(x.ekstre_tutari), 'num'], ['Sistemde', (x) => UI.tl(x.sistem_tutari), 'num'],
-          ['Fark', (x) => UI.tl(x.fark), 'num']
-        ]),
-        eksikHareketler('Eşleşmeyen ödeme', v.eksik_odeme),
-        eksikHareketler('Eşleşmeyen iade', v.eksik_iade)
-      ].join('');
-      const temiz = !v.farkli.length && !v.sadece_ekstrede.length && !v.sadece_bizde.length && !ekTablolar;
-      sonuc.innerHTML = `
-        ${v.pdf ? `<p class="form-ipucu" id="ek-pdf-bilgi">PDF ekstre: ${v.pdf.sayfa_sayisi} sayfa, metin katmanından okundu.${v.pdf.bakiye_dogrulama === 'tutarli' ? ` Bakiye sütunu ${v.pdf.bakiye_kontrol} satırda doğrulandı.` : ' Bakiye sütunu olmadığından satırlar yalnız sütun hizasıyla doğrulandı; tutarları ekstreyle karşılaştırın.'}${v.pdf.dogrulanamayan ? ` Sütunu belirsiz ${v.pdf.dogrulanamayan} satır önizlemeye alınmadı.` : ''}</p>` : ''}
-        <p>${UI.esc(UI.tarih(v.donem.bas))} – ${UI.esc(UI.tarih(v.donem.bit))} · ${v.satir} satır okundu${v.atlanan ? `, ${v.atlanan} satır atlandı` : ''} ·
-          <span class="badge ok">${v.eslesen.length} fatura eşleşti</span>
-          ${v.farkli.length ? `<span class="badge warn">${v.farkli.length} tutar farkı</span>` : ''}
-          ${v.sadece_ekstrede.length ? `<span class="badge danger">${v.sadece_ekstrede.length} fatura sistemde yok</span>` : ''}
-          ${v.sadece_bizde.length ? `<span class="badge warn">${v.sadece_bizde.length} fatura ekstrede yok</span>` : ''}
-          ${v.odeme.adet ? `<span class="badge muted">${v.odeme.adet} ödeme · ${UI.tl(v.odeme.toplam)}</span>` : ''}</p>
-        ${temiz ? '<p class="badge ok ek-temiz">Ekstre ile faturalar birbirini tutuyor.</p>' : ''}
-        ${tablo('Ekstrede var, sistemde yok (fatura yüklenmemiş olabilir)', v.sadece_ekstrede.map((x, i) => ({ ...x, _i: i })), [['Tarih', (x) => UI.esc(UI.tarih(x.tarih))], ['Belge no', no], ['Açıklama', (x) => UI.esc(x.aciklama || '')], ['Borç', (x) => (x.borc ? UI.tl(x.borc) : ''), 'num'], ['Alacak', (x) => (x.alacak ? UI.tl(x.alacak) : ''), 'num'], ['', (x) => `<button type="button" class="secondary" data-ek-elle="${x._i}" title="Tedarikçi, numara, tarih ve tutar dolu bir elle fatura açar">✍️ Elle gir</button>`]])}
-        ${tablo('Tutarı farklı', v.farkli, [['Tarih', (x) => tarih(x.ekstre)], ['Belge no', (x) => no(x.ekstre)], ['Ekstrede', (x) => UI.tl(x.ekstre_tutari), 'num'], ['Faturada', (x) => UI.tl(x.sistem_tutari), 'num'], ['Fark', (x) => UI.tl(x.fark), 'num']])}
-        ${tablo('Sistemde var, ekstrede yok', v.sadece_bizde, [['Tarih', tarih], ['Fatura no', no], ['Tip', (x) => (x.belge_tipi === 'iade' ? 'İade' : x.belge_tipi === 'fiyat_farki' ? 'Fiyat farkı' : 'Alış')], ['Toplam', (x) => UI.tl(x.toplam || 0), 'num']])}
-        ${ekTablolar}`;
-      // Sistemde olmayan faturayi tek tikla elle girise ac: ust bilgiler ekstreden dolar, kalemler elle girilir
-      sonuc.querySelectorAll('[data-ek-elle]').forEach((d) =>
-        d.addEventListener('click', async () => {
-          const x = v.sadece_ekstrede[Number(d.dataset.ekElle)];
-          d.disabled = true;
-          try {
-            const r = await Api.post('/api/faturalar/elle', {
-              tedarikci_ad: v.tedarikci === '—' ? null : v.tedarikci,
-              fatura_no: x.belge_no || null,
-              tarih: x.tarih,
-              toplam: x.borc || x.alacak,
-              belge_tipi: x.alacak && !x.borc ? 'iade' : 'alis'
-            });
-            view.sekme = 'liste';
-            view.acik = r.id;
-            view.elleBasla = true;
-            view.render(view.kok || container);
-          } catch (err) {
-            d.disabled = false;
-            UI.toast(err.message, 'error');
-          }
-        })
-      );
+      sonGovde = govde;
+      sonSonuc = v;
+      onizlemeCiz(v);
     });
+    await takipYukle();
   }
 
   let depoOturumu = 0;
@@ -2886,5 +3416,16 @@
     yukle();
   }
 
-  Views.faturalar = view;
+  if (typeof Views !== 'undefined') Views.faturalar = view;
+  if (typeof module === 'object' && module.exports) {
+    module.exports = {
+      BELGE_TURU_ETIKET,
+      IADE_NEDENLERI,
+      UYUSMAZLIK_DURUMLARI,
+      UYUSMAZLIK_KATEGORI_AD,
+      ekstreKaynakMetni,
+      ekstreMesajTaslagoHazirla,
+      belgeRozeti
+    };
+  }
 })();
