@@ -21,20 +21,14 @@ const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const Y = require('../server/yerelKaynak');
 
 // Sahte PowerShell: kayit defteri + bir SQL Server veritabani
-const SQL_CSV = 'Hasta Adı Soyadı,TC Kimlik No,Cep Telefonu,Bakiye\n"Zeynep Kaya","","0533 444 55 66","75,50"\n"Ali Veli","","05445556677","0"\n';
 Y.powershellAyarla(async (islem, p) => {
   if (islem === 'programlar') return { programlar: [{ DisplayName: 'Örnek Eczane Otomasyonu', InstallLocation: 'C:\\OrnekEczane', DisplayVersion: '9.1' }, { DisplayName: 'Google Chrome' }], sql: ['SQLEXPRESS'] };
   if (islem === 'sqlListele') {
     assert.equal(p.sunucu, 'localhost\\SQLEXPRESS');
     return [
-      { veritabani: 'EczaneDB', sema: 'dbo', tablo: 'HASTA', satir: 2, sutunlar: 'ID|Hasta Adı Soyadı|TC Kimlik No|Cep Telefonu|Bakiye' },
-      { veritabani: 'EczaneDB', sema: 'dbo', tablo: 'LOG', satir: 5000, sutunlar: 'ID|Zaman|Mesaj' }
+      { veritabani: 'EczaneDB', sema: 'dbo', tablo: 'HASTA', satir: 2, basliklar: ['Hasta Adı Soyadı', 'TC Kimlik No', 'Cep Telefonu', 'Bakiye'], satirlar: [['Deneme Musteri 1', null, null, '75,50']] },
+      { veritabani: 'EczaneDB', sema: 'dbo', tablo: 'LOG', satir: 5000, basliklar: ['ID', 'Zaman', 'Mesaj'], satirlar: [['1', null, 'Deneme Kayıt']] }
     ];
-  }
-  if (islem === 'sqlAktar') {
-    assert.equal(p.tablo, 'HASTA');
-    fs.writeFileSync(p.cikti, SQL_CSV);
-    return { ok: true };
   }
   throw new Error('beklenmeyen islem ' + islem);
 });
@@ -52,7 +46,7 @@ test('tarama: eczane klasorleri, kayit defteri ve SQL Server bulunur; ilgisiz ve
   assert.equal(r.kaynaklar.find((k) => k.ad === 'yedek.bak').okunur, false);
   const sql = r.kaynaklar.find((k) => k.tur === 'sqlserver');
   assert.equal(sql.veritabani, 'EczaneDB');
-  assert.deepEqual(sql.adaylar.map((a) => a.tablo), ['HASTA'], 'LOG gibi ilgisiz tablolar elenir');
+  assert.equal(sql.tablo_sayisi, 2);
   assert.equal(r.kaynaklar[0].tur, 'sqlserver', 'veritabani once onerilir');
 });
 
@@ -67,9 +61,10 @@ test('yerel kaynaklardan oku, otomatik sec, aktar ve duzenle', async () => {
     const sec = t.kaynaklar.filter((k) => k.okunur && (k.tur === 'sqlserver' || k.ad === 'stok.xls')).map((k) => k.id);
     const o = (await admin.post('/api/veri-tasima/yerel/oku', { kaynaklar: sec })).data;
     assert.ok(o.tablolar.length >= 3, JSON.stringify(o.uyarilar));
+    assert.deepEqual(o.tablolar.filter((x) => x.yalniz_onizleme).map((x) => x.kaynak), ['EczaneDB › dbo.HASTA', 'EczaneDB › dbo.LOG']);
+    assert.ok(o.otomatik.every((x) => !x.kaynak.includes('EczaneDB')));
     const turler = o.otomatik.map((x) => x.tur).sort();
     assert.deepEqual(turler, ['musteri', 'urun']);
-    // Musteri icin en iyi tablo: SQL'deki HASTA ya da xls'teki Hastalar (ikisi de uygun); urun: Stok Listesi
     assert.match(o.otomatik.find((x) => x.tur === 'urun').kaynak, /Stok Listesi/);
 
     // TITCK kaydi: aktarilacak yeni urunun barkoduyla

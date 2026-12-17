@@ -111,11 +111,11 @@ test('okuma hatası metni yalnız okuyucunun kendi hatasını gösterir', () => 
   assert.equal(okumaHatasiMetni('metin'), genel);
 });
 
-test('yerel SQL tablosu dışa aktarılamazsa komut satırı ve yol uyarıya düşmez', async (t) => {
+test('yerel SQL önizlemesi okunamazsa komut satırı ve yol uyarıya düşmez', async (t) => {
   t.after(() => Y.powershellAyarla(null));
   Y.powershellAyarla(async () => {
     throw Object.assign(new Error("Command failed: powershell.exe -Command Invoke-Sqlcmd -ServerInstance 'GIZLI\\SQL' -OutputFile 'C:\\gizli\\t0.csv'"), { code: 1 });
   });
-  const r = await Y.kaynakOku({ tur: 'sqlserver', sunucu: 'GIZLI\\SQL', veritabani: 'Eski', adaylar: [{ sema: 'dbo', tablo: 'Stok' }] });
-  assert.deepEqual(r.uyarilar, ['Stok: okunamadı (içerik bozuk ya da biçimi tanınmadı)']);
+  const r = await Y.kaynakOku({ tur: 'sqlserver', sunucu: 'GIZLI\\SQL', veritabani: 'Eski' });
+  assert.deepEqual(r.uyarilar, ['Eski: Sunucu bulunamadı veya yanıt vermedi.']);
 });

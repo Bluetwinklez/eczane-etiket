@@ -117,6 +117,15 @@ function tabloYap(kaynak, satirlar, toplamSatir = null) {
   };
 }
 
+// Veritabanı sütunları şemadan gelir. Boş tablolar ve tek sütunlu tablolar da geçerlidir.
+function veritabaniTablosu(kaynak, basliklar, satirlar, toplamSatir, onizleme = false) {
+  const kesildi = !onizleme && toplamSatir > EN_FAZLA_SATIR;
+  return {
+    kaynak, basliklar, satirlar, toplam_satir: toplamSatir, kesildi,
+    kesme_uyarisi: kesildi ? `${kaynak}: veritabanında ${sayiBicim(toplamSatir)} satır var, ilk ${sayiBicim(EN_FAZLA_SATIR)} okundu.` : null
+  };
+}
+
 // ---- Eski Excel (.xls, BIFF8): OLE bilesik dosyadan "Workbook" akisini oku ----
 function cfbAkis(buf, adlar) {
   if (buf.readUInt32LE(0) !== 0xe011cfd0) return null;
@@ -505,4 +514,4 @@ function dosyadanTablolar(buf, ad, derinlik = 0) {
   return { tablolar, uyarilar };
 }
 
-module.exports = { dosyadanTablolar, okumaHatasiMetni, metneCevir, xlsOku, dbfOku, sqlOku, htmlOku, tabloYap, EN_FAZLA_SATIR };
+module.exports = { dosyadanTablolar, okumaHatasiMetni, metneCevir, xlsOku, dbfOku, sqlOku, htmlOku, tabloYap, veritabaniTablosu, EN_FAZLA_SATIR };
