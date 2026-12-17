@@ -193,3 +193,21 @@ test('istek hatası yayınlanır, bağlantı kesilirse soru taslakta kalır', as
   await expect(metin).toHaveValue('Deneme Urun 1');
   await expect(kutu.getByRole('button', { name: /Komut paletini aç/ })).toBeVisible();
 });
+
+test('hazır finans sorusu dış yapay zekâ olmadan sunucunun kartıyla yanıtlanır', async ({ page, eczam }) => {
+  await page.route('**/api/asistan/durum?pencere=1', (route) => route.fulfill({ json: { etkin: false, yerel: true, saglayici: 'anthropic' } }));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#anasayfa');
+  await ac(page).click();
+  const kutu = panel(page);
+  await kutu.getByRole('textbox').fill('Bu ay ne oldu?');
+  await kutu.getByRole('button', { name: 'Gönder' }).click();
+  const kart = kutu.getByRole('region', { name: 'Alış özeti' });
+  await expect(kart).toBeVisible();
+  await expect(kart.getByText(/^Dönem: Bu ay \(\d{4}-\d{2}-01 – /)).toBeVisible();
+  await expect(kart.getByText(/^Şube: /)).toBeVisible();
+  await expect(kart.getByText(/^Filtreler: Belge durumu/)).toBeVisible();
+  // Belge yoksa sıfır kartı uydurulmaz; veri olmadığı açıkça söylenir.
+  await expect(kutu.getByText(/doğrulanmış kayıt yok|^KDV dahil net alış: [\d.]+,\d\d TL$/).first()).toBeVisible();
+  await expect(kart.getByText(/^Kaynak: Ay Sonu Alış Özeti · AAR-/)).toBeVisible();
+});

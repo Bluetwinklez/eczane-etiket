@@ -838,7 +838,7 @@
           <form hidden>
             ${[['admin', 'Yönetici'], ['eczaci', 'Eczacı'], ['kasiyer', 'Kasiyer']].map(([rol, baslik]) => `<fieldset>
               <legend>${baslik}</legend>
-              ${[['gezinme', 'Sayfa açma'], ['okuma', 'Bilgi sorgulama'], ['yazma', 'Onaylı işlem']].map(([tur, etiket]) =>
+              ${[['gezinme', 'Sayfa açma'], ['okuma', 'Bilgi sorgulama'], ['finans', 'Fatura ve finans soruları'], ['yazma', 'Onaylı işlem']].map(([tur, etiket]) =>
                 `<label><input type="checkbox" data-rol="${rol}" value="${tur}"> ${etiket}</label>`).join('')}
             </fieldset>`).join('')}
             <button type="submit">İzinleri kaydet</button>
