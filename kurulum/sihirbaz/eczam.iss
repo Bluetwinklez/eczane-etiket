@@ -72,7 +72,7 @@ Name: "etiket"; Description: "Eczane Etiket: ilaç etiketi, teslim fişi ve İla
 
 [Tasks]
 Name: "masaustu"; Description: "Masaüstüne kısayol koy"; GroupDescription: "Kısayollar:"
-Name: "acilis"; Description: "Bilgisayar açılınca Eczam sunucusunu arka planda başlat (önerilen)"; GroupDescription: "Başlangıç:"; Components: panel
+Name: "acilis"; Description: "Bilgisayar açılınca, oturum açılmadan Eczam sunucusunu başlat"; GroupDescription: "Başlangıç (görevi kaydetmek için yönetici onayı gerekebilir):"; Components: panel
 
 [Dirs]
 ; Veriler (veritabanı, yedekler, sertifika) kaldırma sırasında kendiliğinden silinmez.
@@ -105,7 +105,6 @@ Name: "{autoprograms}\Eczam\Eczane Etiket"; Filename: "{app}\etiket\EczaneEtiket
 Name: "{autoprograms}\Eczam\Eczam'ı Kaldır"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Eczam"; Filename: "{app}\kurulum\eczam-baslat.bat"; WorkingDir: "{app}\kurulum"; IconFilename: "{app}\kurulum\eczam.ico"; Comment: "Eczam Programını aç"; Flags: runminimized; Tasks: masaustu; Components: panel
 Name: "{autodesktop}\Eczane Etiket"; Filename: "{app}\etiket\EczaneEtiket.exe"; WorkingDir: "{app}\etiket"; Comment: "İlaç etiketi programı"; Tasks: masaustu; Components: etiket
-Name: "{userstartup}\Eczam Sunucu"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\kurulum\eczam-gizli-baslat.vbs"""; WorkingDir: "{app}\kurulum"; IconFilename: "{app}\kurulum\eczam.ico"; Comment: "Eczam sunucusu (arka plan)"; Tasks: acilis; Components: panel
 
 [Run]
 Filename: "{app}\kurulum\eczam-guvenlik-duvari.bat"; Parameters: "sessiz"; WorkingDir: "{app}\kurulum"; Description: "Telefonun bağlanabilmesi için Windows Güvenlik Duvarında izin ver (yönetici onayı istenir)"; Flags: postinstall waituntilterminated skipifsilent runhidden; Components: panel
@@ -121,6 +120,95 @@ var
   TasimaSayfasi: TInputOptionWizardPage;
   EskiKurulum: String;
   TasimaYedegi: String;
+  AcilisAyariBasarisiz: Boolean;
+
+function GetUserNameExW(Bicim: Integer; Tampon: String; var Boyut: Cardinal): Boolean;
+  external 'GetUserNameExW@secur32.dll stdcall';
+
+{ Yükseltilen PowerShell komutuna kullanıcı ve yol bilgilerini yalnızca sayısal veri olarak aktar. }
+function PowerShellMetin(Deger: String): String;
+var
+  I: Integer;
+begin
+  Result := '(-join [char[]]@(';
+  for I := 1 to Length(Deger) do
+  begin
+    if I > 1 then Result := Result + ',';
+    Result := Result + IntToStr(Ord(Deger[I]));
+  end;
+  Result := Result + '))';
+end;
+
+function AcilisGoreviniAyarla(Etkin, Sessiz: Boolean): Boolean;
+var
+  Hesap, Komut, PowerShell, Sistem: String;
+  Boyut: Cardinal;
+  Kod: Integer;
+begin
+  Result := False;
+  Boyut := 1024;
+  SetLength(Hesap, Boyut);
+  { NameSamCompatible: UAC başka bir yönetici hesabı kullansa da görev kurulum hesabına ait. }
+  if not GetUserNameExW(2, Hesap, Boyut) then
+  begin
+    Log('Açılış görevi için Windows hesabı bulunamadı.');
+    Exit;
+  end;
+  SetLength(Hesap, Boyut);
+
+  Sistem := ExpandConstant('{sys}');
+  PowerShell := Sistem + '\WindowsPowerShell\v1.0\powershell.exe';
+  Komut := '-NoProfile -NonInteractive -Command "' +
+    '$ErrorActionPreference = ''Stop''; ' +
+    '$account = [Security.Principal.NTAccount]::new(' + PowerShellMetin(Hesap) + '); ' +
+    '$sid = $account.Translate([Security.Principal.SecurityIdentifier]).Value; ' +
+    '$name = ''Eczam Sunucu - '' + $sid; ' +
+    '$scheduler = [Activator]::CreateInstance([type]::GetTypeFromProgID(''Schedule.Service'')); ' +
+    '$scheduler.Connect(); ' +
+    '$folder = $scheduler.GetFolder(''\''); ' +
+    '$task = $null; try { $task = $folder.GetTask($name) } catch { ' +
+      'if ($_.Exception.GetBaseException().HResult -ne -2147024894) { throw } }; ';
+  if Etkin then
+    { BOOT=8, EXEC=0, S4U=2, LUA=0, IGNORE_NEW=2, CREATE_OR_UPDATE=6. }
+    Komut := Komut +
+      '$dir = ' + PowerShellMetin(ExpandConstant('{app}\kurulum')) + '; ' +
+      '$cmd = ' + PowerShellMetin(Sistem + '\cmd.exe') + '; ' +
+      '$argsForTask = ''/d /v:off /c .\eczam-sunucu.bat''; ' +
+      'if ($task -and $task.Enabled) { ' +
+        '$current = $task.Definition; ' +
+        'if ($current.Actions.Count -eq 1 -and $current.Triggers.Count -eq 1 -and ' +
+          '$current.Triggers.Item(1).Type -eq 8 -and $current.Triggers.Item(1).Enabled -and ' +
+          '$current.Principal.LogonType -eq 2 -and $current.Principal.RunLevel -eq 0) { ' +
+          '$action = $current.Actions.Item(1); ' +
+          'if ($action.WorkingDirectory -ieq $dir -and $action.Path -ieq $cmd -and ' +
+            '$action.Arguments -eq $argsForTask) { exit 0 } } }; ' +
+      '$definition = $scheduler.NewTask(0); ' +
+      '$definition.Principal.UserId = $sid; $definition.Principal.LogonType = 2; ' +
+      '$definition.Principal.RunLevel = 0; ' +
+      '$definition.Triggers.Create(8) | Out-Null; ' +
+      '$action = $definition.Actions.Create(0); ' +
+      '$action.Path = $cmd; $action.Arguments = $argsForTask; $action.WorkingDirectory = $dir; ' +
+      '$definition.Settings.MultipleInstances = 2; $definition.Settings.ExecutionTimeLimit = ''PT0S''; ' +
+      '$definition.Settings.DisallowStartIfOnBatteries = $false; ' +
+      '$definition.Settings.StopIfGoingOnBatteries = $false; ' +
+      '$acl = ''D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGXSD;;;'' + $sid + '')''; ' +
+      '$folder.RegisterTaskDefinition($name, $definition, 6, $sid, $null, 2, $acl) | Out-Null; '
+  else
+    Komut := Komut + 'if ($task) { $folder.DeleteTask($name, 0) }; ';
+  Komut := Komut + 'exit 0"';
+
+  { İlk kayıt yönetici onayı isteyebilir. Sessiz kurulum gerekirse önceden yükseltilmelidir. }
+  Result := Exec(PowerShell, Komut, Sistem, SW_HIDE, ewWaitUntilTerminated, Kod) and (Kod = 0);
+  if not Result and not Sessiz then
+    Result := ShellExec('runas', PowerShell, Komut, Sistem, SW_HIDE, ewWaitUntilTerminated, Kod) and (Kod = 0);
+  if not Result then Log('Açılış görevi ayarlanamadı. Çıkış kodu: ' + IntToStr(Kod));
+end;
+
+function GetCustomSetupExitCode(): Integer;
+begin
+  Result := 0;
+  if AcilisAyariBasarisiz then Result := 10;
+end;
 
 { Daha önce PowerShell betiğiyle (git ile) yapılmış kurulumun veri klasörü: %USERPROFILE%\Eczam\web\data }
 function EskiVeriKlasoru(): String;
@@ -313,9 +401,11 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Yeni: String;
+  Yeni, EskiKisayol, Uyari: String;
+  OturumsuzAcilis: Boolean;
 begin
-  if (CurStep = ssPostInstall) and (EskiKurulum <> '') then
+  if CurStep <> ssPostInstall then Exit;
+  if EskiKurulum <> '' then
   begin
     Yeni := ExpandConstant('{app}');
     if VeritabaniDosyasiVar(Yeni + '\web\data\eczane.db') then
@@ -335,10 +425,33 @@ begin
     end;
     if FileExists(EskiKurulum + '\web\.env') and not FileExists(Yeni + '\web\.env') then
       FileCopy(EskiKurulum + '\web\.env', Yeni + '\web\.env', True);
-    { Eski kurulumun açılış kısayolu eski klasörü gösterir; iki sunucu birden açılmasın. }
-    if not WizardIsTaskSelected('acilis') then
-      DeleteFile(ExpandConstant('{userstartup}') + '\Eczam Sunucu.lnk');
     DeleteFile(ExpandConstant('{userdesktop}') + '\Eczam Güncelle.lnk');
+  end;
+
+  OturumsuzAcilis := WizardIsComponentSelected('panel') and WizardIsTaskSelected('acilis');
+  Uyari := '';
+  if not AcilisGoreviniAyarla(OturumsuzAcilis, WizardSilent()) then
+  begin
+    if OturumsuzAcilis then
+      Uyari := 'Oturum açılmadan başlatma görevi kaydedilemedi. Yönetici onayıyla kurulumu yeniden deneyebilirsiniz.'
+    else
+      Uyari := 'Açılış görevi silinemedi. Görev Zamanlayıcı’da “Eczam Sunucu -” ile başlayan hesabınıza ait görevi kaldırın.';
+  end
+  else
+  begin
+    EskiKisayol := ExpandConstant('{userstartup}\Eczam Sunucu.lnk');
+    if FileExists(EskiKisayol) and not DeleteFile(EskiKisayol) then
+    begin
+      Uyari := 'Eski Eczam Sunucu kısayolu silinemedi. Windows Başlangıç klasöründen kısayolu kaldırın.';
+      if OturumsuzAcilis and not AcilisGoreviniAyarla(False, WizardSilent()) then
+        Uyari := Uyari + ' Yeni görevi de Görev Zamanlayıcı’dan denetleyin.';
+    end;
+  end;
+  AcilisAyariBasarisiz := Uyari <> '';
+  if AcilisAyariBasarisiz then
+  begin
+    Log(Uyari);
+    if not WizardSilent() then MsgBox(Uyari, mbError, MB_OK);
   end;
 end;
 
@@ -347,6 +460,14 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Veri: String;
 begin
+  if CurUninstallStep = usUninstall then
+    if not AcilisGoreviniAyarla(False, UninstallSilent()) then
+    begin
+      Veri := 'Açılış görevi silinemedi. Görev Zamanlayıcı’da “Eczam Sunucu -” ile başlayan hesabınıza ait görevi silip kaldırmayı yeniden deneyin.';
+      Log(Veri);
+      if not UninstallSilent() then MsgBox(Veri, mbError, MB_OK);
+      Abort;
+    end;
   if CurUninstallStep = usPostUninstall then
   begin
     Veri := ExpandConstant('{app}') + '\web\data';

@@ -36,6 +36,36 @@ test('gizli başlatıcı ve kısayol betiği kilitliyken ikinci süreç açmaz',
   assert.match(oku('eczam-baslat.bat'), /PORT=3000/);
 });
 
+test('panel kurulumunda oturumsuz açılış seçeneği varsayılan olarak işaretlidir', () => {
+  const sihirbaz = oku('sihirbaz/eczam.iss');
+  const secenek = sihirbaz.split(/\r?\n/).find((satir) => satir.startsWith('Name: "acilis";'));
+  assert.ok(secenek);
+  assert.match(secenek, /Bilgisayar açılınca, oturum açılmadan Eczam sunucusunu başlat/);
+  assert.match(secenek, /Components: panel/);
+  assert.doesNotMatch(secenek, /Flags:/);
+});
+
+test('Windows açılış görevi sınırlı yetkiyle mevcut tek süreçli sunucu başlatıcısını çalıştırır', () => {
+  const sihirbaz = oku('sihirbaz/eczam.iss');
+  assert.match(sihirbaz, /Triggers\.Create\(8\)/);
+  assert.match(sihirbaz, /Principal\.LogonType = 2/);
+  assert.match(sihirbaz, /Principal\.RunLevel = 0/);
+  assert.match(sihirbaz, /RegisterTaskDefinition\(\$name, \$definition, 6, \$sid, \$null, 2, \$acl\)/);
+  assert.match(sihirbaz, /\/d \/v:off \/c \.\\eczam-sunucu\.bat/);
+  assert.match(sihirbaz, /MultipleInstances = 2/);
+  assert.match(sihirbaz, /ExecutionTimeLimit = ''PT0S''/);
+  assert.doesNotMatch(sihirbaz, /Name: "\{userstartup\}/);
+  assert.match(sihirbaz, /DeleteFile\(EskiKisayol\)/);
+});
+
+test('açılış seçimini kaldırmak ve programı kaldırmak zamanlanmış görevi siler', () => {
+  const sihirbaz = oku('sihirbaz/eczam.iss');
+  assert.match(sihirbaz, /OturumsuzAcilis := WizardIsComponentSelected\('panel'\) and WizardIsTaskSelected\('acilis'\)/);
+  assert.match(sihirbaz, /AcilisGoreviniAyarla\(OturumsuzAcilis, WizardSilent\(\)\)/);
+  assert.match(sihirbaz, /else\s+Komut := Komut \+ 'if \(\$task\) \{ \$folder\.DeleteTask\(\$name, 0\)/);
+  assert.match(sihirbaz, /usUninstall then\s+if not AcilisGoreviniAyarla\(False, UninstallSilent\(\)\)/);
+});
+
 // Gerçek betikleri geçici bir klasörde, sahte bir sunucu betiğiyle dener (yalnızca Windows).
 function geciciKurulum(sunucuKodu) {
   const dizin = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-baslatma-test-'));
