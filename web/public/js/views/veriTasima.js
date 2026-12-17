@@ -9,7 +9,7 @@
     bakiye: 'Bakiye (devir)', alacak: 'Alacak / ödenen (bakiyeden düşülür)', firma_adi: 'Firma adı', vergi_no: 'Vergi no', yetkili: 'Yetkili', vade_gun: 'Vade (gün)'
   };
   const TUR = { urun: '💊 Ürün / stok', musteri: '👤 Müşteri / hasta', tedarikci: '🏭 Tedarikçi / depo', atla: '— Aktarma —' };
-  let durum = { token: null, tablolar: [], alanlar: null, uyarilar: [] };
+  let durum = { token: null, tablolar: [], alanlar: null, uyarilar: [], firebirdDosyalari: [], aktifKaynakProfili: null };
   const AKTARIM_ANAHTARI = 'eczam:veri-tasima:son-aktarim';
   let bekleyenAktarim = null;
   const bekleyenGeriAlmalar = new Set();
@@ -283,7 +283,58 @@
   }
 
   const YEREL_API = '/api/veri-tasima/yerel';
+  const KAYNAK_PROFIL_ADLARI = { eski: 'Eski program', ana: 'Ana program' };
   const sqlOnerilenVt = new WeakMap();
+
+  function kaynakProfilTabloTurleriniUygula(tablolar, profil) {
+    const turler = profil?.tablo_turleri;
+    if (!turler || typeof turler !== 'object') return false;
+    let degisti = false;
+    for (const t of tablolar || []) {
+      const kayitliTur = turler[t.kaynak];
+      if (!kayitliTur || !['urun', 'musteri', 'tedarikci', 'atla'].includes(kayitliTur)) continue;
+      t.secilen_tur = kayitliTur;
+      t.secilen_eslestirme = kayitliTur === 'atla' ? {} : { ...(t.oneriler?.[kayitliTur] || t.eslestirme || {}) };
+      degisti = true;
+    }
+    return degisti;
+  }
+
+  function kaynakProfilOzetiMetni(profil) {
+    if (!profil) return 'Henüz kayıtlı değil.';
+    const parcalar = [];
+    if (profil.klasorler?.length) parcalar.push(`${profil.klasorler.length} klasör (derinlik ${profil.derinlik ?? 2})`);
+    if (profil.sql?.sunucu) {
+      const vtSayi = profil.sql.veritabanlari?.length || 0;
+      parcalar.push(`SQL: ${profil.sql.sunucu}${vtSayi ? ` (${profil.sql.veritabanlari.join(', ')})` : ''}`);
+    }
+    const turSayi = Object.keys(profil.tablo_turleri || {}).length;
+    if (turSayi) parcalar.push(`${turSayi} tablo türü`);
+    return parcalar.length ? parcalar.join(' · ') : 'Kayıtlı seçim yok.';
+  }
+
+  function firebirdYonergesiHtml(dosyaAdlari) {
+    const adlar = [...new Set((Array.isArray(dosyaAdlari) ? dosyaAdlari : []).filter(Boolean))];
+    if (!adlar.length) return '';
+    return `<div id="vt-firebird-yonerge" class="card" style="margin-top:10px;border-left:4px solid var(--warning);min-width:0;overflow-wrap:anywhere">
+      <b>Firebird veritabanı (.fdb / .gdb) bulundu — önce Excel'e aktarın</b>
+      <p class="form-ipucu" style="margin:6px 0">Bulunan dosyalar: ${adlar.map((a) => `<code>${UI.esc(a)}</code>`).join(', ')}</p>
+      <p class="form-ipucu" style="margin:6px 0">Firebird veritabanı doğrudan okunamaz. Verilerinizi eski programdan Excel'e aktarıp yükleyin:</p>
+      <ol class="form-ipucu" style="margin:6px 0 8px 18px;padding:0;line-height:1.6">
+        <li>Eski eczane programında <b>ürün/stok listesi</b>, <b>müşteri/hasta (cari) listesi</b> ve <b>tedarikçi/depo listesi</b> ekranlarını açın.</li>
+        <li>Her listede tüm kayıtları gösterip <b>Excel'e aktar</b> (<code>.xlsx</code> / <code>.xls</code>) veya <b>CSV / Dosyaya kaydet</b> seçeneğiyle kaydedin.</li>
+        <li>Kaydettiğiniz dosyaları aşağıdaki <b>"…ya da dosya yükleyin"</b> alanına sürükleyin ya da seçin; sütunlar otomatik eşleştirilir.</li>
+      </ol>
+      <button type="button" class="secondary" data-firebird-yukle style="max-width:100%">Dosya yükleme alanına git</button>
+    </div>`;
+  }
+
+  function firebirdYukleBagla(kutu, container) {
+    kutu?.querySelector?.('[data-firebird-yukle]')?.addEventListener('click', () => {
+      const birak = container.querySelector('#vt-birak');
+      if (birak && typeof birak.scrollIntoView === 'function') birak.scrollIntoView({ behavior: 'smooth' });
+    });
+  }
 
   function sqlIpucuUygula(container, ipucu) {
     const kutu = container.querySelector('#vt-sql');
@@ -337,6 +388,7 @@
     durum.tablolar.push(...v.tablolar);
     durum.uyarilar.push(...v.uyarilar);
     otomatikUygula(v.otomatik);
+    kaynakProfilTabloTurleriniUygula(durum.tablolar, durum.aktifKaynakProfili);
     ciz(container);
     if (container.getRootNode() === document) container.querySelector('#vt-govde').scrollIntoView({ behavior: 'smooth' });
   }
@@ -362,6 +414,7 @@
     const onSecili = (k) => k.okunur && (k.tur !== 'dosya' || (dosyaSayisi++ < 10 && !/\.(txt|json)$/i.test(k.ad)));
     const sebepler = Array.isArray(r.sebepler) ? r.sebepler : [];
     const sqlIpuclari = Array.isArray(r.sql_ipuclari) ? r.sql_ipuclari : [];
+    const firebirdAdlari = r.kaynaklar.filter((k) => k.bicim === 'firebird' || /\.(fdb|gdb)$/i.test(k.ad || '')).map((k) => k.ad);
     const onemliSebep = sebepler.some((s) => s.kod !== 'klasor_yok');
     kutu.innerHTML = `
       <div style="margin-top:12px">${
@@ -369,6 +422,7 @@
           ? `<b>Bulunan eczane programları:</b> ${r.programlar.map((p) => `<span class="badge ok">${UI.esc(p.ad)}${p.surum ? ' ' + UI.esc(p.surum) : ''}</span>`).join(' ')}`
           : '<b>Bilinen bir eczane programı klasörü bulunamadı.</b> Aşağıdan dosya yükleyebilirsiniz.'
       }</div>
+      ${firebirdYonergesiHtml(firebirdAdlari)}
       ${sqlIpuclariHtml(sqlIpuclari)}
       ${
         r.kaynaklar.length
@@ -392,6 +446,7 @@
             : '<p class="form-ipucu">Okunabilecek veri kaynağı bulunamadı. Eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.</p>'
       }
       ${taramaSebepleriHtml(sebepler, (!r.kaynaklar.length && !sqlIpuclari.length) || onemliSebep)}`;
+    firebirdYukleBagla(kutu, container);
     kutu.querySelectorAll?.('[data-sql-ipucu]')?.forEach((btn) =>
       btn.addEventListener('click', () => {
         const ip = sqlIpuclari[Number(btn.dataset.sqlIpucu)];
@@ -485,6 +540,24 @@
       SayfaIsleri.izle(container, () => yerelTara(container, secim));
     });
     goster();
+    return {
+      oku() {
+        const klasorler = [];
+        const haric = [];
+        for (const [yol, dahil] of secimler) (dahil ? klasorler : haric).push(yol);
+        const d = Number.parseInt(derinlik.value, 10);
+        return { klasorler, haric, derinlik: Number.isInteger(d) && d >= 0 && d <= 8 ? d : 2 };
+      },
+      uygula(profil) {
+        secimler.clear();
+        for (const yol of profil?.klasorler || []) secimler.set(yol, true);
+        for (const yol of profil?.haric || []) secimler.set(yol, false);
+        derinlik.value = String(Number.isInteger(profil?.derinlik) ? profil.derinlik : 2);
+        secimleriCiz();
+        if (profil?.klasorler?.length) kutu.open = true;
+        goster();
+      }
+    };
   }
 
   function sqlSecimi(container) {
@@ -493,12 +566,15 @@
     const sunucu = form.querySelector('#vt-sql-sunucu');
     const giris = form.querySelector('#vt-sql-giris');
     const kimlik = form.querySelector('#vt-sql-kimlik');
+    const kullanici = form.querySelector('#vt-sql-kullanici');
     const sifre = form.querySelector('#vt-sql-sifre');
     const durumKutu = kutu.querySelector('#vt-sql-durum');
     const liste = kutu.querySelector('#vt-sql-veritabanlari');
     const dene = form.querySelector('button');
     let sunucularYuklendi = false;
     let istek = 0;
+    let sonVeritabanlari = [];
+    let profilVeritabanlari = [];
     function temizle() {
       istek++;
       dene.disabled = false;
@@ -559,9 +635,13 @@
           return;
         }
         const onerilenVt = (sqlOnerilenVt.get(container) || '').toLocaleLowerCase('tr-TR');
+        const profilVtKume = new Set(profilVeritabanlari.map((ad) => ad.toLocaleLowerCase('tr-TR')));
+        sonVeritabanlari = r.veritabanlari;
         liste.innerHTML = `<div style="max-height:240px;overflow:auto;margin-bottom:8px">${r.veritabanlari.map((d, i) => {
-          const onerilen = Boolean(onerilenVt && d.ad && d.ad.toLocaleLowerCase('tr-TR') === onerilenVt);
-          return `<div><label><input type="checkbox" data-veritabani="${i}" ${d.durum === 'baglandi' ? (onerilen ? 'checked' : '') : 'disabled'} /> ${UI.esc(d.ad)}${onerilen ? ' <span class="badge ok">Önerilen</span>' : ''} · ${d.satir == null ? UI.esc(d.mesaj) : `${d.satir.toLocaleString('tr-TR')} satır`}</label></div>`;
+          const adKucuk = (d.ad || '').toLocaleLowerCase('tr-TR');
+          const onerilen = Boolean(onerilenVt && adKucuk === onerilenVt);
+          const secili = onerilen || profilVtKume.has(adKucuk);
+          return `<div><label><input type="checkbox" data-veritabani="${i}" ${d.durum === 'baglandi' ? (secili ? 'checked' : '') : 'disabled'} /> ${UI.esc(d.ad)}${onerilen ? ' <span class="badge ok">Önerilen</span>' : ''} · ${d.satir == null ? UI.esc(d.mesaj) : `${d.satir.toLocaleString('tr-TR')} satır`}</label></div>`;
         }).join('')}</div>
           ${veri.giris === 'sql' && r.veritabanlari.some((d) => d.durum === 'baglandi') ? '<label>Önizleme için SQL şifresi <input data-sql-okuma-sifre type="password" autocomplete="new-password" maxlength="128" /></label>' : ''}
           <button type="button" id="vt-sql-oku" ${r.veritabanlari.some((d) => d.durum === 'baglandi') ? '' : 'disabled'}>Tablo ve görünümleri listele</button>`;
@@ -592,10 +672,193 @@
         if (sira === istek) dene.disabled = false;
       }
     });
+    return {
+      oku() {
+        const sunucuAdi = sunucu.value.trim();
+        if (!sunucuAdi) return null;
+        const seciliKutular = [...liste.querySelectorAll('[data-veritabani]:checked')];
+        const veritabanlari = seciliKutular.length
+          ? seciliKutular.map((g) => sonVeritabanlari[Number(g.dataset.veritabani)]?.ad).filter(Boolean)
+          : [...profilVeritabanlari];
+        return {
+          sunucu: sunucuAdi,
+          giris: giris.value === 'sql' ? 'sql' : 'windows',
+          kullanici: giris.value === 'sql' ? (kullanici?.value || '').trim() : '',
+          veritabanlari
+        };
+      },
+      uygula(profil) {
+        const sql = profil?.sql;
+        profilVeritabanlari = [...(sql?.veritabanlari || [])];
+        sonVeritabanlari = [];
+        sifre.value = '';
+        if (!sql?.sunucu) {
+          sunucu.value = '';
+          giris.value = 'windows';
+          kimlik.hidden = true;
+          if (kullanici) kullanici.value = '';
+          temizle();
+          return;
+        }
+        kutu.open = true;
+        sunucu.value = sql.sunucu;
+        giris.value = sql.giris === 'sql' ? 'sql' : 'windows';
+        kimlik.hidden = giris.value !== 'sql';
+        if (kullanici) kullanici.value = giris.value === 'sql' ? (sql.kullanici || '') : '';
+        temizle();
+        durumKutu.textContent = sql.giris === 'sql'
+          ? 'Profil yüklendi. Şifre saklanmaz; SQL şifresini girip "Bağlantıyı dene" ile devam edin.'
+          : `Profil yüklendi (${sql.sunucu}${profilVeritabanlari.length ? ` · ${profilVeritabanlari.join(', ')}` : ''}).`;
+      },
+      async calistir(profil) {
+        const sql = profil?.sql;
+        if (!sql?.sunucu) return;
+        this.uygula(profil);
+        if (sql.giris === 'sql') {
+          sifre.focus?.();
+          return;
+        }
+        if (!sql.veritabanlari?.length) {
+          durumKutu.textContent = 'Profilde kayıtlı veritabanı yok; "Bağlantıyı dene" ile veritabanı seçin.';
+          return;
+        }
+        durumKutu.textContent = 'Profildeki veritabanları okunuyor…';
+        try {
+          await SayfaIsleri.izle(container, () => yerelAnaliz(container, '/sql/oku', {
+            sunucu: sql.sunucu,
+            giris: 'windows',
+            veritabanlari: sql.veritabanlari
+          }));
+          durumKutu.textContent = 'Profildeki veritabanları okundu. Deneme (kuru çalıştırma) veya gerçek aktarım yapabilirsiniz.';
+        } catch (err) {
+          durumKutu.textContent = err.message;
+        }
+      }
+    };
+  }
+
+  function kaynakProfilSecimi(container, baslangicProfiller, klasorKontrol, sqlKontrol) {
+    const kutu = container.querySelector('#vt-kaynak-profilleri');
+    if (!kutu?.querySelector) return;
+    let profiller = { eski: baslangicProfiller?.eski || null, ana: baslangicProfiller?.ana || null };
+    const secici = kutu.querySelector('#vt-profil-anahtar');
+    const ozetKutu = kutu.querySelector('#vt-profil-ozet');
+    const kaydetDugme = kutu.querySelector('#vt-profil-kaydet');
+    const yukleDugme = kutu.querySelector('#vt-profil-yukle');
+    const calistirDugme = kutu.querySelector('#vt-profil-calistir');
+    const silDugme = kutu.querySelector('#vt-profil-sil');
+    if (!secici || !ozetKutu || !kaydetDugme || !yukleDugme || !calistirDugme || !silDugme) return;
+
+    const aktifAnahtar = () => (secici.value === 'ana' ? 'ana' : 'eski');
+    const guncelle = () => {
+      const anahtar = aktifAnahtar();
+      const profil = profiller[anahtar] || null;
+      durum.aktifKaynakProfili = profil;
+      ozetKutu.textContent = `${KAYNAK_PROFIL_ADLARI[anahtar]}: ${kaynakProfilOzetiMetni(profil)}`;
+      yukleDugme.disabled = !profil;
+      calistirDugme.disabled = !profil || (!profil.klasorler?.length && !profil.sql?.sunucu);
+      silDugme.disabled = !profil;
+    };
+
+    secici.addEventListener('change', guncelle);
+
+    kaydetDugme.addEventListener('click', async () => {
+      const anahtar = aktifAnahtar();
+      const mevcut = profiller[anahtar];
+      const klasorVeri = klasorKontrol?.oku?.() || { klasorler: [], haric: [], derinlik: 2 };
+      const sqlVeri = sqlKontrol?.oku?.() || null;
+      const tabloTurleri = { ...(mevcut?.tablo_turleri || {}) };
+      for (const t of durum.tablolar) {
+        const tur = t.secilen_tur || (!t.nesne_turu ? t.tur : '');
+        if (tur && ['urun', 'musteri', 'tedarikci', 'atla'].includes(tur)) tabloTurleri[t.kaynak] = tur;
+      }
+      kaydetDugme.disabled = true;
+      try {
+        const r = await Api.put(`${YEREL_API}/profiller/${anahtar}`, {
+          ad: KAYNAK_PROFIL_ADLARI[anahtar],
+          klasorler: klasorVeri.klasorler,
+          haric: klasorVeri.haric,
+          derinlik: klasorVeri.derinlik,
+          sql: sqlVeri,
+          tablo_turleri: tabloTurleri
+        });
+        profiller = r.profiller || profiller;
+        guncelle();
+        UI.toast(`${KAYNAK_PROFIL_ADLARI[anahtar]} profili kaydedildi (şifre saklanmaz).`, 'success');
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      } finally {
+        kaydetDugme.disabled = false;
+      }
+    });
+
+    yukleDugme.addEventListener('click', () => {
+      const profil = profiller[aktifAnahtar()];
+      if (!profil) return;
+      durum.aktifKaynakProfili = profil;
+      klasorKontrol?.uygula?.(profil);
+      sqlKontrol?.uygula?.(profil);
+      if (kaynakProfilTabloTurleriniUygula(durum.tablolar, profil)) ciz(container);
+      UI.toast(`${profil.ad} profili yüklendi.`, 'success');
+    });
+
+    calistirDugme.addEventListener('click', async () => {
+      const profil = profiller[aktifAnahtar()];
+      if (!profil) return;
+      durum.aktifKaynakProfili = profil;
+      klasorKontrol?.uygula?.(profil);
+      sqlKontrol?.uygula?.(profil);
+      calistirDugme.disabled = true;
+      try {
+        if (profil.klasorler?.length) {
+          await SayfaIsleri.izle(container, () => yerelTara(container, {
+            klasorler: profil.klasorler,
+            haric: profil.haric || [],
+            derinlik: Number.isInteger(profil.derinlik) ? profil.derinlik : 2
+          }));
+        }
+        if (profil.sql?.sunucu) {
+          await sqlKontrol?.calistir?.(profil);
+        }
+      } finally {
+        guncelle();
+      }
+    });
+
+    silDugme.addEventListener('click', async () => {
+      const anahtar = aktifAnahtar();
+      silDugme.disabled = true;
+      try {
+        const r = await Api.del(`${YEREL_API}/profiller/${anahtar}`);
+        profiller = r.profiller || { ...profiller, [anahtar]: null };
+        guncelle();
+        UI.toast(`${KAYNAK_PROFIL_ADLARI[anahtar]} profili silindi.`, 'success');
+      } catch (err) {
+        UI.toast(err.message, 'error');
+        guncelle();
+      }
+    });
+
+    guncelle();
   }
 
   function yerelSeceneklerHtml() {
     return `<div style="min-width:0;overflow-wrap:anywhere">
+      <div id="vt-kaynak-profilleri" style="margin-bottom:10px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0;overflow-wrap:anywhere">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <label for="vt-profil-anahtar" style="margin:0;font-weight:600">Kaynak profili</label>
+          <select id="vt-profil-anahtar" style="width:auto;max-width:100%">
+            <option value="eski">Eski program</option>
+            <option value="ana">Ana program</option>
+          </select>
+          <button type="button" class="secondary" id="vt-profil-yukle" disabled>Profili yükle</button>
+          <button type="button" class="secondary" id="vt-profil-calistir" disabled>Profille tekrar çalıştır</button>
+          <button type="button" class="secondary" id="vt-profil-kaydet">Seçimleri profile kaydet</button>
+          <button type="button" class="secondary" id="vt-profil-sil" disabled>Sil</button>
+        </div>
+        <p id="vt-profil-ozet" class="form-ipucu" role="status" style="margin:6px 0 0;overflow-wrap:anywhere;word-break:break-word"></p>
+        <p class="form-ipucu" style="margin:2px 0 0">Klasör, sunucu, veritabanı ve tablo türleri saklanır; şifre saklanmaz. Deneme ve gerçek aktarım aynı seçimlerle tekrar çalıştırılabilir.</p>
+      </div>
       <details id="vt-klasor" style="margin-bottom:10px">
         <summary>Klasör seç</summary>
         <div id="vt-klasor-liste" style="margin:8px 0"></div>
@@ -634,8 +897,9 @@
         return;
       }
       kutu.innerHTML = yerelSeceneklerHtml();
-      klasorSecimi(container, r.kokler);
-      sqlSecimi(container);
+      const klasorKontrol = klasorSecimi(container, r.kokler);
+      const sqlKontrol = sqlSecimi(container);
+      kaynakProfilSecimi(container, r.profiller, klasorKontrol, sqlKontrol);
       container.querySelector('#vt-yerel-tara').addEventListener('click', () => SayfaIsleri.izle(container, () => yerelTara(container)));
     } catch (err) {
       kutu.textContent = err.message;
@@ -646,6 +910,7 @@
     const durumKutu = container.querySelector('#vt-durum');
     for (const [i, d] of [...dosyalar].entries()) {
       durumKutu.textContent = `Okunuyor: ${d.name} (${i + 1}/${dosyalar.length})…`;
+      if (/\.(fdb|gdb)$/i.test(d.name)) durum.firebirdDosyalari.push(d.name);
       try {
         const adres = `/api/veri-tasima/analiz?ad=${encodeURIComponent(d.name)}${durum.token ? `&token=${durum.token}` : ''}`;
         const res = await SayfaIsleri.istek(container, () => fetch(adres, {
@@ -666,6 +931,7 @@
     }
     durumKutu.textContent = '';
     if (durum.otomatik && durum.otomatik.length) otomatikUygula(durum.otomatik);
+    kaynakProfilTabloTurleriniUygula(durum.tablolar, durum.aktifKaynakProfili);
     ciz(container);
   }
 
@@ -730,7 +996,7 @@
           sessionStorage.removeItem(AKTARIM_ANAHTARI);
           dosya.disabled = false;
           sonucGoster(container, r.sonuclar, r.durum, r.duzenleme, is.id, r.karsilastirma, r.yedek_dosyasi);
-          durum = { ...durum, tablolar: [], uyarilar: [], token: null };
+          durum = { ...durum, tablolar: [], uyarilar: [], firebirdDosyalari: [], token: null };
           ciz(container);
           await gecmisiYukle(container);
           return r.durum === 'tamamlandi' && !r.sonuclar.some((s) => s.hata);
@@ -804,6 +1070,7 @@
     const fiyatSecildi = !govde.querySelector('#vt-fiyat') || fiyatGuncelle;
     const duzenle = govde.querySelector('#vt-duzenle')?.checked;
     govde.innerHTML = `
+      ${firebirdYonergesiHtml(durum.firebirdDosyalari)}
       ${durum.uyarilar.length ? `<div class="card" style="border-left:4px solid var(--warning);margin-bottom:12px">${durum.uyarilar.map((u) => `<div>• ${UI.esc(u)}</div>`).join('')}</div>` : ''}
       ${
         durum.tablolar.length
@@ -831,6 +1098,7 @@
             ${durum.tablolar.map(tabloKarti).join('')}`
           : ''
       }`;
+    firebirdYukleBagla(govde, container);
     for (const t of durum.tablolar) onizle(container, t);
     govde.querySelectorAll('[data-tablo]').forEach((kart) => {
       const t = durum.tablolar.find((x) => x.id === Number(kart.dataset.tablo));
