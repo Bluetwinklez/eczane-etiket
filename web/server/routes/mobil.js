@@ -151,5 +151,20 @@ router.get('/ozet', (req, res) => {
   });
 });
 
+// iPhone Safari guvenli baglanti (HTTPS) kurulum kilavuzu: yerel CA indirme yolu ve SHA-256 parmak izi.
+router.get('/sertifika', (req, res) => {
+  const d = require('../tls').durum();
+  const indirilebilir = Boolean(d.ca_indirilebilir);
+  res.set('Cache-Control', 'no-store').json({
+    aktif: Boolean(d.aktif),
+    ozel_sertifika: Boolean(d.ozel_sertifika),
+    ca_indirilebilir: indirilebilir,
+    ca_parmak_izi: indirilebilir ? (d.ca_parmak_izi || null) : null,
+    indirme_yolu: indirilebilir ? '/eczam-ca.crt' : null,
+    https_port: d.port || null,
+    simdi_https: Boolean(req.secure)
+  });
+});
+
 module.exports = router;
 module.exports.aralik = aralik;

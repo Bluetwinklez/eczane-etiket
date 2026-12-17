@@ -583,9 +583,12 @@
     qrDugme.disabled = true;
     try {
       const cap = window.Capacitor;
-      const tarayici = cap?.getPlatform?.() === 'android' && cap.Plugins?.CapacitorBarcodeScanner;
-      if (tarayici) {
-        const { ScanResult } = await tarayici.scanBarcode({ hint: 11, cameraDirection: 1, scanOrientation: 1, android: { scanningLibrary: 'zxing' } });
+      const platform = cap?.getPlatform?.();
+      const tarayici = (platform === 'android' || platform === 'ios') && cap.Plugins?.CapacitorBarcodeScanner;
+      if (tarayici?.scanBarcode) {
+        const secenek = { hint: 11, cameraDirection: 1, scanOrientation: 1 };
+        if (platform === 'android') secenek.android = { scanningLibrary: 'zxing' };
+        const { ScanResult } = await tarayici.scanBarcode(secenek);
         if (no === qrSira && ScanResult) await qrBaglan(ScanResult);
         return;
       }

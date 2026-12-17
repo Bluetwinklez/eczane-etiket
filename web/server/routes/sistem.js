@@ -235,7 +235,8 @@ router.post('/sms-test', requireRole('admin'), async (req, res) => {
 router.get('/telefon-baglanti', requireRole('admin'), async (req, res) => {
   res.set('Cache-Control', 'no-store');
   if (!telefonBaglantiAcikMi()) return res.status(404).json({ error: 'Telefon bağlantısı yalnızca yerel kurulumda açık.' });
-  res.json(await telefonBaglantiDurumu(req.app.locals.telefonDinleyicileri, require('../tls').yonlendirmeModu()));
+  const tls = require('../tls');
+  res.json(await telefonBaglantiDurumu(req.app.locals.telefonDinleyicileri, tls.yonlendirmeModu(), tls.durum()));
 });
 
 // HTTPS durumu: adresler, sertifika bitisi, CA parmak izi (cihaza kurarken karsilastirmak icin)

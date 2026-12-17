@@ -131,12 +131,21 @@ function agDurumu({ http, https, sertifika, arabirimler, windows, httpsYonlendir
   };
 }
 
-async function telefonBaglantiDurumu({ http, https, sertifika } = {}, httpsYonlendirme) {
+async function telefonBaglantiDurumu({ http, https, sertifika } = {}, httpsYonlendirme, tlsDurum) {
   const windows = await windowsDenetle();
+  const tls = tlsDurum || {};
+  const caIndirilebilir = Boolean(tls.ca_indirilebilir);
   return {
     windowsDestegi: process.platform === 'win32',
     ...telefonKimligi(),
-    ...agDurumu({ http, https, sertifika, arabirimler: os.networkInterfaces(), windows, httpsYonlendirme })
+    ...agDurumu({ http, https, sertifika, arabirimler: os.networkInterfaces(), windows, httpsYonlendirme }),
+    sertifika: {
+      aktif: Boolean(tls.aktif),
+      ozelSertifika: Boolean(tls.ozel_sertifika),
+      caIndirilebilir,
+      caParmakIzi: caIndirilebilir ? (tls.ca_parmak_izi || null) : null,
+      indirmeYolu: caIndirilebilir ? '/eczam-ca.crt' : null
+    }
   };
 }
 

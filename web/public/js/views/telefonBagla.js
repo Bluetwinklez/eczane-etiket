@@ -52,7 +52,7 @@
     async function qrCiz() {
       const a = adresler[Number(secim.value)];
       not.textContent = a.tur === 'https'
-        ? (a.sertifikaUyumlu ? 'HTTPS için telefonun eczane sertifikasına güvenmesi gerekir. Kurulum adımları Sistem Durumu ekranında.' :
+        ? (a.sertifikaUyumlu ? 'HTTPS için telefonun eczane sertifikasına güvenmesi gerekir. Kurulum adımları aşağıda ve Sistem Durumu ekranında.' :
           'Bu IP sertifikada yok. Sertifika hatası alırsanız başka bir adres seçin veya Eczam’ı yeniden başlatıp tekrar denetleyin.')
         : (httpYonlenir ? 'Bu adres tarayıcıda HTTPS’ye yönlendirilir. Telefonun eczane sertifikasına güvenmesi gerekir.' :
           'HTTP şifrelenmez. Bu adresi yalnızca güvendiğiniz eczane ağında kullanın.');
@@ -116,6 +116,27 @@
       <p class="form-ipucu">Telefon erişimini doğrulamak için seçtiğiniz adresi telefonda açın. Misafir ağları cihazlar arası bağlantıyı engelleyebilir.</p>`;
   }
 
+  function sertifikaKilavuzuGoster(alan, sertifika) {
+    if (!sertifika?.caIndirilebilir) {
+      alan.hidden = true;
+      alan.replaceChildren();
+      return;
+    }
+    const yol = sertifika.indirmeYolu || '/eczam-ca.crt';
+    alan.hidden = false;
+    alan.innerHTML = `
+      <h2 id="telefon-bagla-sertifika-baslik">iPhone’da Safari için güvenli bağlantı (sertifika)</h2>
+      <p class="form-ipucu">Safari’de güvenli (HTTPS) bağlantı ve tarayıcı kamerası için Eczam yerel sertifikasını iPhone’a bir kez kurun.</p>
+      <p><a class="hap-link" href="${UI.esc(yol)}" download>Eczam sertifikasını indir (${UI.esc(yol)})</a></p>
+      <ol>
+        <li>iPhone’da <strong>Safari</strong> ile bilgisayarın adresinin sonuna <code>${UI.esc(yol)}</code> ekleyerek açın ve <strong>İzin Ver</strong>’e dokunun.</li>
+        <li><strong>Ayarlar → Genel → VPN ve Aygıt Yönetimi</strong> (veya Ayarlar üstünde <strong>Profil İndirildi</strong>) → <strong>Eczam Yerel Sertifika Yetkilisi</strong> → <strong>Yükle</strong>.</li>
+        <li>Yüklerken <strong>Daha Fazla Bilgi</strong> bölümündeki <strong>SHA-256</strong> parmak izini aşağıdaki değerle karşılaştırın.</li>
+        <li><strong>Ayarlar → Genel → Hakkında → Sertifika Güven Ayarları</strong> → <strong>Eczam Yerel Sertifika Yetkilisi</strong> anahtarını açın.</li>
+      </ol>
+      ${sertifika.caParmakIzi ? `<p><strong>Doğrulanacak parmak izi (SHA-256):</strong><br><code class="telefon-bagla-parmak-izi">${UI.esc(sertifika.caParmakIzi)}</code></p>` : ''}`;
+  }
+
   window.Views = window.Views || {};
   window.Views.telefonBagla = {
     async render(container) {
@@ -131,6 +152,7 @@
             <h3>Bilgisayarın bağlantı adresleri</h3>
             <div id="telefon-bagla-adresler"></div>
           </section>
+          <section class="card" id="telefon-bagla-sertifika" aria-labelledby="telefon-bagla-sertifika-baslik" hidden></section>
           <section class="card" aria-labelledby="telefon-bagla-denetim-baslik">
             <h2 id="telefon-bagla-denetim-baslik">Bağlantı denetimi</h2>
             <button type="button" class="secondary">Yeniden denetle</button>
@@ -141,16 +163,20 @@
       const dugme = container.querySelector('button');
       const durum = container.querySelector('#telefon-bagla-durum');
       const adresler = container.querySelector('#telefon-bagla-adresler');
+      const sertifika = container.querySelector('#telefon-bagla-sertifika');
       const denetim = container.querySelector('#telefon-bagla-denetim');
       async function yenile() {
         dugme.disabled = true;
         durum.textContent = 'Bağlantı denetleniyor…';
         adresler.replaceChildren();
+        sertifika.hidden = true;
+        sertifika.replaceChildren();
         denetim.replaceChildren();
         try {
           const sonuc = await Api.get('/api/sistem/telefon-baglanti');
           if (!container.isConnected) return;
           adresleriGoster(adresler, sonuc);
+          sertifikaKilavuzuGoster(sertifika, sonuc.sertifika);
           denetimiGoster(denetim, sonuc);
           durum.textContent = 'Denetim güncellendi.';
         } catch (err) {

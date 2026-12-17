@@ -35,3 +35,61 @@ test('scanner requests rear HD video, filters repeats, exposes controls and rele
  assert.deepEqual(read, ['QR1']); assert.ok(resets > 0);
  stop();
 });
+
+test('iPhone kabuğunda HTTP üzerinde yerleşik CapacitorBarcodeScanner açılır', async () => {
+ const source = fs.readFileSync(path.join(__dirname, '../public/mobil/mobil.js'), 'utf8');
+ const code = source.slice(source.indexOf('  const androidEklenti'), source.indexOf('  // ---------- Tarama'));
+ const cagrilar = [];
+ const okunan = [];
+ const dugme = { disabled: false, onclick: null };
+ const camera = {
+  isConnected: true,
+  innerHTML: '',
+  classList: { removed: [], remove(c) { this.removed.push(c); } },
+  querySelector(sel) { return sel === '[data-yerlesik-tara]' ? dugme : null; }
+ };
+ const context = {
+  navigator: {},
+  window: {
+   isSecureContext: false,
+   Capacitor: {
+    getPlatform: () => 'ios',
+    Plugins: {
+     CapacitorBarcodeScanner: {
+      scanBarcode: async (secenek) => {
+       cagrilar.push(secenek);
+       return { ScanResult: '010869954601001121123456' };
+      }
+     }
+    }
+   }
+  },
+  Map, Date, Promise, document: { body: {} }, $: () => null, toast() {}, esc: String
+ };
+ vm.createContext(context); vm.runInContext(code + '\nglobalThis.start = kameraBaslat;', context);
+ const stop = await context.start(camera, (kod) => okunan.push(kod));
+ assert.equal(typeof stop, 'function');
+ assert.deepEqual(camera.classList.removed, ['kapali']);
+ assert.match(camera.innerHTML, /data-yerlesik-tara/);
+ await dugme.onclick();
+ assert.deepEqual(cagrilar, [{ hint: 17, cameraDirection: 1, scanOrientation: 1 }]);
+ assert.deepEqual(okunan, ['010869954601001121123456']);
+ stop();
+ assert.equal(dugme.onclick, null);
+});
+
+test('HTTP tarayıcıda kamera kullanılamıyorsa HTTPS ve sertifika uyarısı gösterilir', async () => {
+ const source = fs.readFileSync(path.join(__dirname, '../public/mobil/mobil.js'), 'utf8');
+ const code = source.slice(source.indexOf('  const androidEklenti'), source.indexOf('  // ---------- Tarama'));
+ const camera = { isConnected: true, innerHTML: '' };
+ const context = {
+  navigator: {},
+  window: { isSecureContext: false },
+  Map, Date, Promise, document: { body: {} }, $: () => null, toast() {}, esc: String
+ };
+ vm.createContext(context); vm.runInContext(code + '\nglobalThis.start = kameraBaslat;', context);
+ const stop = await context.start(camera, () => {});
+ assert.equal(stop, null);
+ assert.match(camera.innerHTML, /HTTPS/);
+ assert.match(camera.innerHTML, /sertifika/i);
+});

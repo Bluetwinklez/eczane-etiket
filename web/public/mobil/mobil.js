@@ -1568,6 +1568,10 @@
   }
 
   const androidEklenti = (ad) => window.Capacitor?.getPlatform?.() === 'android' ? window.Capacitor.Plugins?.[ad] : null;
+  const yerlesikEklenti = (ad) => {
+    const platform = window.Capacitor?.getPlatform?.();
+    return platform === 'android' || platform === 'ios' ? window.Capacitor.Plugins?.[ad] : null;
+  };
   function paylasimVar() {
     return Boolean(androidEklenti('Share') || navigator.share);
   }
@@ -1587,22 +1591,21 @@
     }
   }
 
-  // Kamera: yerel zxing (EAN-13, Code 128, QR, GS1 DataMatrix) — iOS WebView dahil her yerde calisir.
+  // Kamera: iOS/Android kabugunda yerlesik CapacitorBarcodeScanner (HTTP dahil); tarayicida yerel zxing.
   // kamera: kapsayici eleman, okundu(metin): her okumada cagrilir. Donus: durdurma fonksiyonu (kamera yoksa null).
   async function kameraBaslat(kamera, okundu) {
-    const tarayici = androidEklenti('CapacitorBarcodeScanner');
+    const tarayici = yerlesikEklenti('CapacitorBarcodeScanner');
     if (tarayici?.scanBarcode) {
       kamera.classList.remove('kapali');
-      kamera.innerHTML = '<button type="button" class="hap" data-android-tara>Barkod tara</button>';
-      const dugme = kamera.querySelector('[data-android-tara]');
+      kamera.innerHTML = '<button type="button" class="hap" data-yerlesik-tara>Barkod tara</button>';
+      const dugme = kamera.querySelector('[data-yerlesik-tara]');
       let kapali = false;
       dugme.onclick = async () => {
         dugme.disabled = true;
         try {
-          const { ScanResult } = await tarayici.scanBarcode({
-            hint: 17, cameraDirection: 1, scanOrientation: 1,
-            android: { scanningLibrary: 'zxing' }
-          });
+          const secenek = { hint: 17, cameraDirection: 1, scanOrientation: 1 };
+          if (window.Capacitor?.getPlatform?.() === 'android') secenek.android = { scanningLibrary: 'zxing' };
+          const { ScanResult } = await tarayici.scanBarcode(secenek);
           if (!kapali && kamera.isConnected && ScanResult) await okundu(ScanResult);
         } catch (err) {
           if (!kapali && !/cancel/i.test(err.message || '')) toast('Kamera açılamadı. Barkodu elle yazabilirsiniz.');
@@ -1613,7 +1616,9 @@
       return () => { kapali = true; dugme.onclick = null; };
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.ZXing) {
-      kamera.innerHTML = '<div>Bu cihazda kamera kullanılamıyor. Barkodu elle yazabilirsiniz.</div>';
+      kamera.innerHTML = window.isSecureContext === false
+        ? '<div>Tarayıcı kamerası güvenli (HTTPS) bağlantı gerektirir. iPhone Safari için Profil ekranından Eczam sertifikasını kurabilir veya barkodu elle yazabilirsiniz.</div>'
+        : '<div>Bu cihazda kamera kullanılamıyor. Barkodu elle yazabilirsiniz.</div>';
       return null;
     }
     let okuyucu;
@@ -2194,6 +2199,61 @@
     };
   }
 
+  function sertifikaKilavuzuAc(veri) {
+    const yol = veri.indirme_yolu || '/eczam-ca.crt';
+    const tamAdres = (location.origin && location.origin !== 'null' ? location.origin : '') + yol;
+    const parmakIzi = veri.ca_parmak_izi || '';
+    const perde = sayfaAc(
+      `<h2 style="font-family:var(--font-baslik);margin:0 0 8px">iPhone Safari güvenli bağlantı</h2>
+      <p class="alt-yazi" style="margin:0 0 12px">Safari’de güvenli bağlantı (HTTPS) ve tarayıcı kamerası için Eczam yerel sertifikasını iPhone’a bir kez kurun.</p>
+      <ol class="sertifika-adimlar">
+        <li>Aşağıdaki <code>/eczam-ca.crt</code> adresini iPhone’da <strong>Safari</strong> ile açın ve <strong>İzin Ver</strong>’e dokunun.</li>
+        <li><strong>Ayarlar → Genel → VPN ve Aygıt Yönetimi</strong> (veya Ayarlar üstünde <strong>Profil İndirildi</strong>) → <strong>Eczam Yerel Sertifika Yetkilisi</strong> → <strong>Yükle</strong>.</li>
+        <li>Yükleme ekranında <strong>Daha Fazla Bilgi</strong> bölümündeki <strong>SHA-256</strong> parmak izini aşağıdaki değerle karşılaştırın.</li>
+        <li><strong>Ayarlar → Genel → Hakkında → Sertifika Güven Ayarları</strong> → <strong>Eczam Yerel Sertifika Yetkilisi</strong> anahtarını açın.</li>
+      </ol>
+      ${parmakIzi ? `<div class="sertifika-kutu">
+        <div class="etiket" style="margin:0 0 4px">Doğrulanacak parmak izi (SHA-256)</div>
+        <code class="sertifika-kod" id="p-sertifika-parmak-izi">${esc(parmakIzi)}</code>
+      </div>` : ''}
+      <div class="sertifika-kutu">
+        <div class="etiket" style="margin:0 0 4px">Safari indirme adresi</div>
+        <code class="sertifika-kod">${esc(tamAdres)}</code>
+      </div>
+      <div class="sertifika-eylemler">
+        <a class="hap siyah" style="text-align:center;text-decoration:none" href="${esc(yol)}" target="_blank" rel="noopener noreferrer" download>Sertifikayı indir (/eczam-ca.crt)</a>
+        ${parmakIzi ? '<button type="button" class="hap" id="p-parmak-kopyala">Parmak izini kopyala</button>' : ''}
+        <button type="button" class="hap" id="p-sertifika-adres-kopyala">İndirme adresini kopyala</button>
+      </div>`
+    );
+    const kopyala = async (metin, mesaj) => {
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error('yok');
+        await navigator.clipboard.writeText(metin);
+        toast(mesaj);
+      } catch {
+        toast('Kopyalanamadı; metni seçip kopyalayabilirsiniz.');
+      }
+    };
+    const pDugme = $('#p-parmak-kopyala', perde);
+    if (pDugme) pDugme.onclick = () => kopyala(parmakIzi, 'Parmak izi kopyalandı');
+    const aDugme = $('#p-sertifika-adres-kopyala', perde);
+    if (aDugme) aDugme.onclick = () => kopyala(tamAdres, 'Sertifika adresi kopyalandı');
+  }
+
+  async function sertifikaProfili(hedef) {
+    if (!hedef) return;
+    const veri = await get('/api/mobil/sertifika');
+    if (!hedef.isConnected || !veri?.ca_indirilebilir) return;
+    hedef.hidden = false;
+    hedef.innerHTML = `<div class="satir">
+      <div class="ad">iPhone Safari sertifikası<small>Güvenli bağlantı (HTTPS) kurulum adımları ve SHA-256 parmak izi</small></div>
+      <span class="rozet ${veri.simdi_https ? 'yesil' : 'sari'}">${veri.simdi_https ? 'HTTPS' : 'HTTP'}</span>
+    </div>
+    <button type="button" class="hap" style="width:100%;margin-top:8px" id="p-sertifika-ac">Kurulum adımları ve parmak izi</button>`;
+    $('#p-sertifika-ac', hedef).onclick = () => sertifikaKilavuzuAc(veri);
+  }
+
   // ---------- Ekran: profil ----------
   async function profilEkrani() {
     cerceve('Profil', 'profil', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
@@ -2219,6 +2279,7 @@
         <div class="satir"><div class="ad">Bağlantı<small>${baglantiMetni}</small></div><span class="rozet ${baglantiRozet[0]}">${baglantiRozet[1]}</span></div>
         <div class="satir"><div class="ad">Sürüm<small>Eczam Mobil 1.0</small></div></div>
       </section>
+      <section class="kart" id="p-sertifika" hidden></section>
       <section class="kart" id="p-push" hidden></section>
       <section class="kart" id="p-fatura-bildirim" hidden></section>
       <div style="display:grid;gap:12px">
@@ -2238,6 +2299,7 @@
       </div>`,
       { geri: true }
     );
+    sertifikaProfili($('#p-sertifika')).catch(() => {});
     pushProfili($('#p-push')).catch(() => {});
     faturaTercihProfili($('#p-fatura-bildirim')).catch(() => {});
     uyg.querySelectorAll('[data-dil]').forEach((b) => (b.onclick = () => window.EczamDil && EczamDil.ayarla(b.dataset.dil)));
