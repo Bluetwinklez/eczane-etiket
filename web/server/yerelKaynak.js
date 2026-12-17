@@ -18,6 +18,22 @@ const ANAHTAR = /eczane|farma|pharma|ecza|medula|ilac|ilaç|recete|reçete/i;
 const KENDIMIZ = /eczam/i; // kendi kurulumumuzu atla
 const VERI_UZANTI = new Set(['dbf', 'db', 'sqlite', 's3db', 'db3', 'xls', 'xlsx', 'csv', 'txt', 'sql', 'json', 'zip', 'mdb', 'accdb', 'bak', 'fdb', 'gdb', 'mdf']);
 const OKUNUR = new Set(['dbf', 'db', 'sqlite', 's3db', 'db3', 'xls', 'xlsx', 'csv', 'txt', 'sql', 'json', 'zip']);
+const AYAR_UZANTI = new Set(['ini', 'config', 'xml']);
+const EN_FAZLA_AYAR_DOSYA = 100;
+const EN_BUYUK_AYAR_DOSYA = 1024 * 1024;
+const EN_FAZLA_SQL_IPUCU = 50;
+const SUNUCU_ANAHTAR = new Set([
+  'datasource', 'server', 'servername', 'sqlserver', 'sqlservername', 'sqlsunucu',
+  'dbserver', 'dbservername', 'dbsunucu', 'sunucu', 'sunucuadi', 'veritabanisunucu',
+  'veritabanisunucusu', 'sqlhost', 'dbhost', 'networkaddress', 'addr', 'address'
+]);
+const VT_ANAHTAR = new Set([
+  'initialcatalog', 'database', 'databasename', 'catalog', 'dbname', 'dbadi',
+  'veritabani', 'veritabaniadi', 'vtadi', 'sqldb', 'sqldatabase', 'sqlveritabani'
+]);
+const DISI_BOLUM = /^(mail|smtp|pop3|imap|ftp|sftp|proxy|http|https|web|api|update|guncelleme?|sms|medula|its|efatura|earsiv)$/i;
+const DB_BOLUM = /^(db|sql|database|veritabani|baglanti|connection|vt|mssql|sqlserver)/i;
+const SISTEM_VT = new Set(['master', 'tempdb', 'model', 'msdb']);
 const ATLA_KLASOR = /^(node_modules|\.git|windows|winsxs|\$recycle\.bin|system volume information|temp|tmp|cache|logs?|backup_old)$/i;
 const SISTEM_KLASOR_PARCA = /^(windows|windows\.old|winsxs|system32|syswow64|\$recycle\.bin|system volume information|recovery|boot|perflogs|msocache|windowsapps|windowspowershell|config\.msi|\$winreagent|\$windows\.~bt)$/i;
 const EN_FAZLA_DOSYA = 400;
@@ -115,14 +131,291 @@ function klasorListele(yol) {
   }
 }
 
+function anahtarNormal(s) {
+  return String(s || '')
+    .toLocaleLowerCase('tr-TR')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/ı/g, 'i')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function xmlCoz(s) {
+  return String(s || '')
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/&amp;/gi, '&');
+}
+
+function sunucuTemizle(ham) {
+  let s = String(ham || '').trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  s = s.replace(/^(?:tcp|np|lpc):/i, '').trim();
+  if (!s || s.length > 128) return null;
+  if (/[;=\r\n<>|?*"]/.test(s)) return null;
+  if (/^[a-z]:[\\/]/i.test(s) || /^\\\\[^\\]+\\[^\\]+\\/i.test(s)) return null;
+  if (/\.(?:mdb|accdb|db|sqlite|s3db|db3|fdb|gdb|mdf|ldf|bak|xml|ini|config|exe|dll|txt|csv|xls|xlsx|json)$/i.test(s)) return null;
+  if (/^https?:\/\//i.test(s)) return null;
+  if (!/^[\p{L}\p{N}._()\\,:-]+$/u.test(s)) return null;
+  if (s.split('\\').length > 2) return null;
+  return s;
+}
+
+function veritabaniTemizle(ham) {
+  let s = String(ham || '').trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")) || (s.startsWith('[') && s.endsWith(']'))) {
+    s = s.slice(1, -1).trim();
+  }
+  if (!s || s.length > 128) return null;
+  if (/[;=\r\n<>|?*\\/:"]/.test(s)) return null;
+  if (/\.(?:mdb|accdb|db|sqlite|s3db|db3|fdb|gdb|mdf|ldf|bak|xml|ini|config|exe|dll)$/i.test(s)) return null;
+  if (SISTEM_VT.has(s.toLocaleLowerCase('tr-TR'))) return null;
+  return s;
+}
+
+// Baglanti dizesinden yalnizca sunucu ve veritabani adini cikarir; sifre/kullanici okunmaz.
+function baglantiDizesiCoz(metin) {
+  const s = String(metin || '').trim();
+  const jdbc = s.match(/^jdbc:sqlserver:\/\/([^;/?#]+)(.*)$/i);
+  if (jdbc) {
+    const sunucu = sunucuTemizle(jdbc[1].replace(/:(\d+)$/, ',$1'));
+    const kalan = jdbc[2] ? baglantiDizesiCoz(`server=x;${jdbc[2]}`) : null;
+    const veritabani = kalan?.veritabani || null;
+    return sunucu || veritabani ? { sunucu, veritabani } : null;
+  }
+  if (!s.includes('=')) return null;
+  const parcalar = [];
+  let mevcut = '';
+  let tirnak = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (tirnak) {
+      if (ch === tirnak) tirnak = '';
+      mevcut += ch;
+    } else if (ch === '"' || ch === "'") {
+      tirnak = ch;
+      mevcut += ch;
+    } else if (ch === ';') {
+      if (mevcut.trim()) parcalar.push(mevcut.trim());
+      mevcut = '';
+    } else {
+      mevcut += ch;
+    }
+  }
+  if (mevcut.trim()) parcalar.push(mevcut.trim());
+  if (parcalar.length < 2) return null;
+
+  let sunucu = null;
+  let veritabani = null;
+  let hostAday = null;
+  let dbBelirtisi = false;
+  for (const p of parcalar) {
+    const eq = p.indexOf('=');
+    if (eq <= 0) continue;
+    const k = anahtarNormal(p.slice(0, eq));
+    const v = p.slice(eq + 1).trim();
+    if (SUNUCU_ANAHTAR.has(k)) {
+      sunucu = sunucu || sunucuTemizle(v);
+      dbBelirtisi = true;
+    } else if (k === 'host') {
+      hostAday = hostAday || sunucuTemizle(v);
+    } else if (VT_ANAHTAR.has(k)) {
+      veritabani = veritabani || veritabaniTemizle(v);
+      dbBelirtisi = true;
+    } else if ([
+      'integratedsecurity', 'trustedconnection', 'provider', 'userid', 'uid', 'username',
+      'driver', 'encrypt', 'trustservercertificate', 'multipleactiveresultsets',
+      'applicationintent', 'attachdbfilename', 'port'
+    ].includes(k)) {
+      dbBelirtisi = true;
+    }
+  }
+  if (!sunucu && hostAday && dbBelirtisi) sunucu = hostAday;
+  if (!sunucu && !veritabani) return null;
+  return { sunucu, veritabani };
+}
+
+function iniIpuclari(metin) {
+  const sonuc = [];
+  let bolum = '';
+  let mevcut = { sunucu: null, veritabani: null, host: null };
+  const kapat = () => {
+    const hostGecerli = mevcut.host && (mevcut.veritabani || DB_BOLUM.test(bolum) || /\\|local|127\.0\.0\.1/i.test(mevcut.host));
+    const s = mevcut.sunucu || (hostGecerli ? mevcut.host : null);
+    if (s || mevcut.veritabani) sonuc.push({ sunucu: s, veritabani: mevcut.veritabani });
+    mevcut = { sunucu: null, veritabani: null, host: null };
+  };
+  for (const hamSatir of String(metin || '').split(/\r?\n/)) {
+    const satir = hamSatir.trim();
+    if (!satir || satir.startsWith(';') || satir.startsWith('#') || satir.startsWith('//')) continue;
+    const baslik = satir.match(/^\[([^\]]+)\]$/);
+    if (baslik) {
+      kapat();
+      bolum = anahtarNormal(baslik[1]);
+      continue;
+    }
+    const eq = satir.indexOf('=');
+    if (eq <= 0) continue;
+    const k = anahtarNormal(satir.slice(0, eq));
+    const v = satir.slice(eq + 1).trim();
+    if ((v.includes('=') && v.includes(';')) || /^jdbc:sqlserver:\/\//i.test(v)) {
+      const c = baglantiDizesiCoz(v);
+      if (c) {
+        sonuc.push(c);
+        continue;
+      }
+    }
+    if (DISI_BOLUM.test(bolum)) continue;
+    if (SUNUCU_ANAHTAR.has(k)) mevcut.sunucu = mevcut.sunucu || sunucuTemizle(v);
+    else if (k === 'host') mevcut.host = mevcut.host || sunucuTemizle(v);
+    else if (VT_ANAHTAR.has(k)) mevcut.veritabani = mevcut.veritabani || veritabaniTemizle(v);
+  }
+  kapat();
+  return sonuc;
+}
+
+function xmlIpuclari(metin) {
+  const temiz = String(metin || '').replace(/<!--[\s\S]*?-->/g, '');
+  const sonuc = [];
+  const genel = { sunucu: null, veritabani: null };
+  const ozellikDesen = /([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
+  const etiketDesen = /<([a-zA-Z0-9_:-]+)\b([^<>]*)\/?>/g;
+  for (const es of temiz.matchAll(etiketDesen)) {
+    const etiket = anahtarNormal(es[1]);
+    const ozellikler = {};
+    for (const oz of es[2].matchAll(ozellikDesen)) {
+      ozellikler[anahtarNormal(oz[1])] = xmlCoz(oz[2] ?? oz[3] ?? '');
+    }
+    const degerler = Object.entries(ozellikler);
+    if (!degerler.length) continue;
+
+    let baglantiBulundu = false;
+    for (const [, val] of degerler) {
+      if ((val.includes('=') && val.includes(';')) || /^jdbc:sqlserver:\/\//i.test(val.trim())) {
+        const c = baglantiDizesiCoz(val);
+        if (c) {
+          sonuc.push(c);
+          baglantiBulundu = true;
+        }
+      }
+    }
+    if (baglantiBulundu) continue;
+
+    const anahtarAd = ozellikler.key || ozellikler.name || ozellikler.ad;
+    const anahtarDeger = ozellikler.value ?? ozellikler.deger;
+    if (anahtarAd && anahtarDeger !== undefined) {
+      const k = anahtarNormal(anahtarAd);
+      if (SUNUCU_ANAHTAR.has(k)) genel.sunucu = genel.sunucu || sunucuTemizle(anahtarDeger);
+      else if (VT_ANAHTAR.has(k)) genel.veritabani = genel.veritabani || veritabaniTemizle(anahtarDeger);
+      continue;
+    }
+
+    if (DISI_BOLUM.test(etiket)) continue;
+    let tagSunucu = null;
+    let tagVt = null;
+    for (const [k, val] of degerler) {
+      if (SUNUCU_ANAHTAR.has(k)) tagSunucu = tagSunucu || sunucuTemizle(val);
+      else if (VT_ANAHTAR.has(k)) tagVt = tagVt || veritabaniTemizle(val);
+    }
+    if (tagSunucu || tagVt) sonuc.push({ sunucu: tagSunucu, veritabani: tagVt });
+  }
+
+  const ayarDesen = /<setting\b[^>]*\bname\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>[\s\S]*?<value[^>]*>([^<>]*)<\/value>[\s\S]*?<\/setting>/gi;
+  for (const es of temiz.matchAll(ayarDesen)) {
+    const k = anahtarNormal(es[1] ?? es[2] ?? '');
+    const val = xmlCoz(es[3] || '').trim();
+    if (!val) continue;
+    if ((val.includes('=') && val.includes(';')) || /^jdbc:sqlserver:\/\//i.test(val)) {
+      const c = baglantiDizesiCoz(val);
+      if (c) {
+        sonuc.push(c);
+        continue;
+      }
+    }
+    if (SUNUCU_ANAHTAR.has(k)) genel.sunucu = genel.sunucu || sunucuTemizle(val);
+    else if (VT_ANAHTAR.has(k)) genel.veritabani = genel.veritabani || veritabaniTemizle(val);
+  }
+
+  const ogeDesen = /<([a-zA-Z0-9_:-]+)(?:\s[^<>]*)?>([^<>]+)<\/\1>/g;
+  for (const es of temiz.matchAll(ogeDesen)) {
+    const k = anahtarNormal(es[1]);
+    const val = xmlCoz(es[2]).trim();
+    if (!val) continue;
+    if ((val.includes('=') && val.includes(';')) || /^jdbc:sqlserver:\/\//i.test(val)) {
+      const c = baglantiDizesiCoz(val);
+      if (c) {
+        sonuc.push(c);
+        continue;
+      }
+    }
+    if (SUNUCU_ANAHTAR.has(k)) genel.sunucu = genel.sunucu || sunucuTemizle(val);
+    else if (VT_ANAHTAR.has(k)) genel.veritabani = genel.veritabani || veritabaniTemizle(val);
+  }
+
+  if (genel.sunucu || genel.veritabani) sonuc.push(genel);
+  return sonuc;
+}
+
+function ayarIpuclariTekillestir(liste) {
+  const gorulen = new Map();
+  const vtliSunucular = new Set();
+  for (const ip of liste) {
+    if (!ip || (!ip.sunucu && !ip.veritabani)) continue;
+    const sKey = (ip.sunucu || '').toLocaleLowerCase('tr-TR');
+    const vKey = (ip.veritabani || '').toLocaleLowerCase('tr-TR');
+    if (sKey && vKey) vtliSunucular.add(sKey);
+    const anahtar = `${sKey}|${vKey}`;
+    if (!gorulen.has(anahtar)) gorulen.set(anahtar, ip);
+  }
+  const sonuc = [];
+  for (const ip of gorulen.values()) {
+    const sKey = (ip.sunucu || '').toLocaleLowerCase('tr-TR');
+    if (sKey && !ip.veritabani && vtliSunucular.has(sKey)) continue;
+    sonuc.push(ip);
+    if (sonuc.length >= EN_FAZLA_SQL_IPUCU) break;
+  }
+  return sonuc;
+}
+
+function ayarMetnindenIpucuCikar(metin, uzanti = 'ini') {
+  const uz = String(uzanti || '').replace(/^\./, '').toLowerCase();
+  const ham = uz === 'xml' || uz === 'config' ? xmlIpuclari(metin) : iniIpuclari(metin);
+  return ayarIpuclariTekillestir(ham);
+}
+
+function ayarDosyasiOku(yol, uzanti) {
+  try {
+    const tampon = fs.readFileSync(yol);
+    if (!tampon.length || tampon.length > EN_BUYUK_AYAR_DOSYA) return [];
+    let metin;
+    if (tampon.length >= 2 && tampon[0] === 0xff && tampon[1] === 0xfe) {
+      metin = tampon.subarray(2).toString('utf16le');
+    } else {
+      metin = tampon.toString('utf8').replace(/^\uFEFF/, '');
+    }
+    return ayarMetnindenIpucuCikar(metin, uzanti || path.extname(yol).slice(1));
+  } catch {
+    return [];
+  }
+}
+
 // Kok klasorlerde adi eczane programina benzeyen klasorleri bul, iclerinde veri dosyalarini topla
 function klasorTara(kokler = taramaKokleri(), secim) {
   const programlar = new Map();
   const dosyalar = [];
   const sebepler = [];
+  const sqlIpuclari = [];
   let sinirAsildi = false;
   let okunanKokSayisi = 0;
   let gezilenKlasorSayisi = 0;
+  let okunanAyarDosya = 0;
   const klasorSiniri = 10000;
   const ekleProgram = (ad, yol) => {
     const k = yol.toLocaleLowerCase('tr-TR');
@@ -149,6 +442,25 @@ function klasorTara(kokler = taramaKokleri(), secim) {
         gez(yol, derinlik + 1, program, durum);
       } else if (g.isFile()) {
         const uz = path.extname(g.name).slice(1).toLowerCase();
+        if (AYAR_UZANTI.has(uz)) {
+          if (okunanAyarDosya < EN_FAZLA_AYAR_DOSYA && sqlIpuclari.length < EN_FAZLA_SQL_IPUCU) {
+            let st;
+            try {
+              st = fs.statSync(yol);
+            } catch (err) {
+              if (izinHatasiMi(err)) durum.izinHatasi++;
+              continue;
+            }
+            if (st.size > 0 && st.size <= EN_BUYUK_AYAR_DOSYA && !secim?.gorulen.has(yol)) {
+              secim?.gorulen.add(yol);
+              okunanAyarDosya++;
+              for (const ip of ayarDosyasiOku(yol, uz)) {
+                sqlIpuclari.push({ sunucu: ip.sunucu, veritabani: ip.veritabani, dosya: g.name, program });
+              }
+            }
+          }
+          continue;
+        }
         if (!VERI_UZANTI.has(uz)) continue;
         let st;
         try {
@@ -234,7 +546,7 @@ function klasorTara(kokler = taramaKokleri(), secim) {
   if (!programlar.size && okunanKokSayisi > 0) {
     sebepler.push({ bolum: 'klasor', kod: 'program_klasoru_yok', hedef: 'Klasör taraması', neden: 'Taranan klasörlerde bilinen bir eczane programı klasörü bulunamadı.' });
   }
-  return { programlar: [...programlar.values()], dosyalar, sebepler };
+  return { programlar: [...programlar.values()], dosyalar, sebepler, sql_ipuclari: ayarIpuclariTekillestir(sqlIpuclari) };
 }
 
 // ---- PowerShell kopru: islem adlari + parametreler (testte sahte calistirici enjekte edilir) ----
@@ -609,8 +921,8 @@ async function sqlTabloHazirla(t, ayar) {
 // ---- Tarama: programlar + kaynaklar ----
 async function tara(secim) {
   const d = desteklenirMi();
-  if (!d.destek) return { ...d, programlar: [], kaynaklar: [], sebepler: [] };
-  const { programlar, dosyalar, sebepler } = secim ? klasorTara(secim.klasorler, { ...secim, gorulen: new Set() }) : klasorTara();
+  if (!d.destek) return { ...d, programlar: [], kaynaklar: [], sebepler: [], sql_ipuclari: [] };
+  const { programlar, dosyalar, sebepler, sql_ipuclari } = secim ? klasorTara(secim.klasorler, { ...secim, gorulen: new Set() }) : klasorTara();
   const kaynaklar = [];
   const id = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 12);
   for (const f of dosyalar) {
@@ -628,7 +940,7 @@ async function tara(secim) {
     });
   }
   let sqlOrnekleri = [];
-  if (secim) return { destek: true, programlar, kaynaklar, sebepler };
+  if (secim) return { destek: true, programlar, kaynaklar, sebepler, sql_ipuclari };
   if (process.platform === 'win32' || powershell !== gercekPowershell) {
     try {
       const r = (await powershell('programlar')) || {};
@@ -680,7 +992,7 @@ async function tara(secim) {
   // Onerilen kaynaklar ustte: SQL Server > Access > veri dosyalari (yeni ve buyuk olan once)
   const sira = { sqlserver: 0, access: 1, dosya: 2 };
   kaynaklar.sort((a, b) => sira[a.tur] - sira[b.tur] || (b.okunur ? 1 : 0) - (a.okunur ? 1 : 0) || String(b.degisme || '').localeCompare(String(a.degisme || '')));
-  return { destek: true, programlar, kaynaklar, sebepler };
+  return { destek: true, programlar, kaynaklar, sebepler, sql_ipuclari };
 }
 
 // ---- Secilen kaynagi tablolara cevir ----
@@ -728,4 +1040,4 @@ async function kaynakOku(k) {
   return { tablolar, uyarilar };
 }
 
-module.exports = { desteklenirMi, tara, kaynakOku, klasorTara, gezginKokleri, gezginYolu, klasorListele, sqlSunuculari, sqlAyarlari, sqlDene, sqlSecileniOku, sqlTabloHazirla, tabloPuani, powershellAyarla, BETIKLER };
+module.exports = { desteklenirMi, tara, kaynakOku, klasorTara, ayarMetnindenIpucuCikar, ayarDosyasiOku, gezginKokleri, gezginYolu, klasorListele, sqlSunuculari, sqlAyarlari, sqlDene, sqlSecileniOku, sqlTabloHazirla, tabloPuani, powershellAyarla, BETIKLER };
