@@ -5,6 +5,50 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.49]
+
+### Hız
+
+- Programın açılışı, stok kayıtlarının eşitlenmesi ve ana sayfadaki satış özeti hızlandırıldı. Ana sayfanın diğer kutuları satış ve stok özetini bekletmeden ayrı ayrı yükleniyor.
+- Ürün araması ve stok analizindeki uzun listeler hızlandırıldı. Kasada karekodlar okutuldukları sırayla işleniyor. Sayfalar arasında dolaşırken bellek birikmesine yol açan sorunlar giderildi.
+- Otomatik yedekleme ve veri aktarımı öncesi yedek arka plana alındı. Müşteri ve ÜTS listeleri hazırlanırken diğer işlemler daha az bekliyor.
+
+### Faturalar
+
+- Kısmi teslimatta ücretli ve bedelsiz kutular ayrı izleniyor. Sonraki teslimler aynı fatura satırına bağlanıyor.
+- İade tedarikçi borcunu azaltıyor. Fiyat farkı, belgedeki yönüne göre borcu artırıyor veya azaltıyor. İade miktarı asıl belgeyle kontrol ediliyor.
+- Depo ekstresi karşılaştırmasında eksik ödemeler, iadeler ve birden çok karşılığı olan satırlar ayrı değerlendiriliyor. Metni okunabilen PDF ekstreleri de karşılaştırılabiliyor.
+- Yüklenen özgün fatura dosyası saklanıyor ve yetkili kullanıcılar faturanın ayrıntısından indirebiliyor. Metinli PDF faturalar doğrudan okunabiliyor.
+- Fatura bilgilerinin belgenin neresinden okunduğu kaydediliyor. Okunamayan tutarlar boş bırakılıyor ve çelişen bilgiler kontrol için işaretleniyor.
+- Ürün eşleştirmede barkod, tedarikçi ürün kodu ve şubenin önceki seçimleri dikkate alınıyor. Adı benzese bile dozu, biçimi veya ambalajı farklı ürün eşleştirme önerisine alınmıyor.
+- Çok sayfalı faturaları gruplamak ve yalnızca okunamayan belgeleri yeniden denemek için hazırlık yapıldı.
+- Eksik bedelsiz ürün ve indirimlerin kontrolü eklendi. Gider faturalarını tek gider kaydına bağlamak için hazırlık yapıldı.
+- Alış fiyatı geçmişi, depo fiyatları, harcama değişiminin nedenleri, stok fazlası ve kârlılık için yeni hesaplar eklendi.
+- Ay sonu alış özetinde önceki rapor korunuyor, sonraki belge değişiklikleri yeni bir rapor olarak saklanıyor. PDF, Excel ve muhasebe paketi çıktıları hazırlandı.
+- Fatura bildirimlerine eksik teslimat, fiyat artışı, yaklaşan vade ve benzeri uyarılar eklendi. Asistan penceresine alış özeti ve son alış fiyatı gibi hazır sorular eklendi.
+
+### Görünüm
+
+- Güncellemeden sonraki girişte “Bu sürümde ne değişti” penceresi açılıyor. Sürüm notlarına Sistem sayfasından da ulaşılabiliyor.
+- Hafif görünümde açılır pencerelerin ve çubukların geçiş efektleri azaltıldı.
+
+### Etiket programı
+
+- İlaç araması ve aynı biçimdeki ilaçlar arasında seçim hızlandırıldı.
+
+### Telefon
+
+- Raf sayımında birden çok kutunun karekodu okutulabiliyor. Sayım kaydedilip stokla karşılaştırılabiliyor.
+- Dar ekranda alt çubuğun örttüğü düğmeler erişilebilir hale getirildi. Bazı küçük düğmelere dokunmak kolaylaştı.
+- Fatura bildirimleri telefonda görülebiliyor ve bildirim tercihleri telefondan değiştirilebiliyor. Uygulama arka plandayken bazı kontroller duruyor, ekrana dönünce bilgiler yenileniyor.
+
+### Diğer
+
+- Açık iki sekmeden birinde ürün değiştirildiğinde, diğer sekme kaydetmeden önce değişikliği bildiriyor. Veri aktarımı sırasında diğer sekmenin yanıt vermesini engelleyen sorun giderildi.
+- Kasiyere gösterilen satış ve e-arşiv bilgilerinde müşteri kimliği korundu. Başka şubeye ait ölçümlerin silinmesi engellendi.
+- Bozuk dosyaları okurken oluşan hatalar ve yedek doğrulamasında ilaç partileriyle ilgili yanlış uyarı düzeltildi.
+- Windows’ta çift tıklamayla ikinci bir program kopyasının açılması önlendi. Beklenmedik kapanma sonrası yeniden başlatma düzeni iyileştirildi.
+
 ## [1.14.48]
 
 ### Diğer
