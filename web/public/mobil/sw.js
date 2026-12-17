@@ -1,13 +1,13 @@
 // Eczam Mobil servis calisani: uygulama kabugu onbelleklenir (cevrimdisi acilir),
 // kamera/OCR gibi agir kutuphaneler ilk kullanimda tembel yuklenip onbelleklenir.
-const SURUM = 'eczanem-mobil-v81';
+const SURUM = 'eczanem-mobil-v82';
 const KABUK = [
   '/mobil/', '/mobil/index.html', '/mobil/mobil.css', '/css/kabuk-font.css',
   '/js/tembel-yukle.js', '/mobil/mobil.js', '/mobil/mobil-islemler.js',
   '/mobil/mobil-katalog.js', '/mobil/mobil-dil.js', '/mobil/manifest.webmanifest',
   '/mobil/ikonlar/ikon-192.png', '/mobil/fatura-gorsel-kalitesi.js',
   '/mobil/fatura-gonderim.js', '/mobil/fatura-kalem-kart.js',
-  '/mobil/gs1.js', '/mobil/raf-sayim-cekirdek.js', '/mobil/raf-sayim-tarayici.js', '/mobil/raf-sayim.js',
+  '/mobil/gs1.js', '/mobil/raf-sayim-cekirdek.js', '/mobil/raf-sayim-tarayici.js', '/mobil/raf-sayim-worker.js', '/mobil/raf-sayim.js',
   '/img/logo-isaret.svg', '/favicon.svg',
   '/fonts/manrope-latin.woff2', '/fonts/manrope-latin-ext.woff2',
   '/fonts/bricolage-grotesque-latin.woff2', '/fonts/bricolage-grotesque-latin-ext.woff2', '/gizlilik.html'

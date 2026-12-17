@@ -673,3 +673,90 @@ body.karekod-zemin .alt-gezinme a.aktif span { position: static; width: auto; he
 .rs-liste { margin-top: 10px; }
 .rs-onay { margin-top: 14px; }
 .cipler .hap b { margin-left: 4px; }
+
+/* ---- Tam ekran çoklu tarama kamerası (Ekran 2) ---- */
+body.kamera-tam-ekran { overflow: hidden; background: #07101c; color: #f8fafc; }
+body.kamera-tam-ekran .uygulama { padding: 0; max-width: none; }
+body.kamera-tam-ekran #alt-gezinme { display: none; }
+.rs-tam-main { padding: 0; margin: 0; }
+.rs-tam { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; background: #07101c; color: #f8fafc; }
+.rs-tam-kamera { position: absolute; inset: 0; z-index: 0; border-radius: 0; margin: 0; aspect-ratio: auto; width: 100%; height: 100%; box-shadow: none; }
+.rs-tam-kamera.kapali { z-index: 3; background: rgba(10, 20, 34, 0.94); color: #f8fafc; padding: 96px 20px 180px; }
+.rs-kamera-hata-dugmeler { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.rs-kamera-hata-dugmeler .hap { min-height: 44px; min-width: 44px; }
+.rs-odak-halka { position: absolute; z-index: 2; width: 64px; height: 64px; margin: -32px 0 0 -32px; border: 2px solid #ffcf69; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 2px rgba(7, 16, 28, 0.5); animation: rs-odak 0.45s ease-out; }
+@keyframes rs-odak { from { transform: scale(1.35); opacity: 0.4; } to { transform: scale(1); opacity: 1; } }
+
+.rs-tam-ust { position: relative; z-index: 2; padding: max(10px, env(safe-area-inset-top)) 14px 10px; background: linear-gradient(180deg, rgba(7, 16, 28, 0.82) 0%, rgba(7, 16, 28, 0.45) 75%, transparent 100%); display: grid; gap: 8px; pointer-events: none; }
+.rs-tam-ust > * { pointer-events: auto; }
+.rs-tam-bar { margin: 0; display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.rs-tam-baslik { text-align: center; min-width: 0; }
+.rs-tam-baslik b { display: block; color: #fff; font-size: 1.05rem; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65); }
+.rs-tam-baslik small { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 5px; color: #dbe6f4; font-size: .75rem; font-weight: 700; }
+.rs-tam-bar .rs-ag { padding: 2px 8px; font-size: .72rem; background: rgba(15, 27, 44, 0.78); color: #73e2bd; border: 1px solid rgba(255, 255, 255, 0.14); }
+.rs-tam-bar .rs-ag[data-durum="gonderiliyor"], .rs-tam-bar .rs-ag[data-durum="belirsiz"] { color: #ffcf69; }
+.rs-tam-bar .rs-ag[data-durum="cevrimdisi"], .rs-tam-bar .rs-ag[data-durum="hata"] { color: #ff93a5; }
+.rs-tam-sag { display: flex; align-items: center; gap: 8px; }
+
+.rs-yuvarlak { display: inline-grid; place-items: center; width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(15, 27, 44, 0.76); color: #f8fafc; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); cursor: pointer; text-decoration: none; }
+.rs-yuvarlak svg { width: 20px; height: 20px; }
+.rs-yuvarlak.secili, .rs-yuvarlak[aria-pressed="true"] { background: #ffcf69; color: #0b1320; border-color: #ffcf69; }
+.rs-yuvarlak:focus-visible, .rs-mod-hap:focus-visible, .rs-duraklat-ana:focus-visible, .rs-yan-dugme:focus-visible, .rs-zoom-hap:focus-visible, .rs-tam .rs-son:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.rs-cam-kart { background: rgba(15, 27, 44, 0.78); color: #f8fafc; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 18px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28); }
+.rs-tam .rs-sayac { display: flex; align-items: stretch; justify-content: space-around; gap: 0; margin: 0; padding: 8px 6px; }
+.rs-sayac-hucre { flex: 1 1 0; display: grid; place-items: center; gap: 2px; padding: 2px 6px; min-width: 0; }
+.rs-sayac-hucre + .rs-sayac-hucre { border-left: 1px solid rgba(255, 255, 255, 0.12); }
+.rs-sayac-num { display: inline-flex; align-items: center; gap: 5px; font-size: 1.25rem; font-weight: 800; }
+.rs-sayac-hucre b { font-size: 1.35rem; line-height: 1.1; }
+.rs-sayac-hucre small { font-size: .74rem; color: #cbd8e8; font-weight: 700; }
+.rs-simge-onayli { color: #5ff4bd; }
+.rs-simge-bekleyen { color: #ffcf69; }
+.rs-simge-tekrar { color: #d5bdff; }
+.rs-simge-kontrol { color: #ff93a5; }
+.rs-sayac-kontrol { background: rgba(221, 35, 67, 0.22); border-radius: 12px; }
+
+.rs-uyari { margin: 0 auto; padding: 6px 12px; border-radius: 999px; background: rgba(15, 27, 44, 0.86); color: #ffcf69; border: 1px solid rgba(255, 207, 105, 0.45); font-size: .8rem; font-weight: 700; text-align: center; }
+
+.rs-tam-alt { position: relative; z-index: 2; padding: 8px 14px max(10px, env(safe-area-inset-bottom)); background: linear-gradient(0deg, rgba(7, 16, 28, 0.9) 0%, rgba(7, 16, 28, 0.58) 72%, transparent 100%); display: grid; gap: 8px; }
+.rs-zoom { display: flex; justify-content: center; gap: 6px; }
+.rs-zoom-hap { min-width: 44px; min-height: 36px; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(15, 27, 44, 0.75); color: #f8fafc; font-size: .78rem; font-weight: 800; cursor: pointer; }
+.rs-zoom-hap.secili { background: #f8fafc; color: #0b1320; border-color: #f8fafc; }
+
+.rs-arac-cubuk { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rs-arac-orta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.rs-mod-hap { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(15, 27, 44, 0.8); color: #f8fafc; font-size: .82rem; font-weight: 800; cursor: pointer; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.rs-mod-hap svg { width: 17px; height: 17px; }
+.rs-manuel-btn { background: #1fbf75; color: #07162a; border-color: #1fbf75; }
+
+.rs-tam .rs-son { margin: 0; padding: 11px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-left: 0; cursor: pointer; }
+.rs-son-govde { min-width: 0; flex: 1; }
+.rs-son-durum { display: inline-flex; align-items: center; gap: 5px; font-size: .78rem; font-weight: 800; color: #5ff4bd; margin-bottom: 2px; }
+.rs-durum-okundu, .rs-durum-kaydedildi { color: #ffcf69; }
+.rs-durum-tekrar { color: #d5bdff; }
+.rs-durum-kontrol { color: #ff93a5; }
+.rs-tam .rs-son-ad { color: #fff; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rs-tam .rs-son-ek { color: #cbd8e8; font-size: .78rem; margin: 2px 0 0; overflow-wrap: anywhere; }
+.rs-son-ok { flex: none; color: #cbd8e8; display: inline-flex; }
+.rs-son-ok svg { width: 20px; height: 20px; }
+.rs-tam .rs-sayaclar { margin: 0; }
+.rs-tam .rs-sayaclar:empty { display: none; }
+
+.rs-alt-cubuk { display: grid; grid-template-columns: minmax(64px, auto) 1fr minmax(64px, auto); align-items: center; gap: 10px; }
+.rs-yan-dugme { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 56px; min-height: 48px; padding: 4px 8px; border: 0; border-radius: 14px; background: transparent; color: #f8fafc; font-size: .75rem; font-weight: 700; text-decoration: none; cursor: pointer; }
+.rs-yan-dugme svg { width: 22px; height: 22px; }
+.rs-duraklat-ana { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; padding: 0 20px; border: 0; border-radius: 999px; background: #dd2343; color: #fff; font-family: var(--font-baslik); font-size: 1rem; font-weight: 800; cursor: pointer; box-shadow: 0 6px 18px rgba(221, 35, 67, 0.42); }
+.rs-duraklat-ana.devam { background: #1fbf75; color: #07162a; box-shadow: 0 6px 18px rgba(31, 191, 117, 0.38); }
+.rs-duraklat-ana svg { width: 20px; height: 20px; }
+.rs-elle-modal { display: grid; gap: 10px; margin-top: 8px; }
+.rs-elle-modal .alan, .rs-elle-modal .hap { min-height: 44px; }
+
+@media (max-height: 700px) {
+  .rs-tam-ust { padding-block: max(6px, env(safe-area-inset-top)) 6px; gap: 6px; }
+  .rs-tam-alt { padding-block: 6px max(6px, env(safe-area-inset-bottom)); gap: 6px; }
+  .rs-tam .rs-son { padding: 8px 12px; }
+  .rs-duraklat-ana { min-height: 46px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rs-odak-halka { animation: none; }
+}
