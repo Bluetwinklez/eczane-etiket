@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 6;
+const SEMA_SURUMU = 7;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2140,6 +2140,69 @@ db.exec(`
       UNIQUE (fatura_id, sha256)
     );
     CREATE INDEX IF NOT EXISTS idx_fatura_ozgun_sube_ozet ON fatura_ozgun_belgeleri (sube_id, sha256);
+  `);
+
+  // Fatura paketi 17 (SEMA_SURUMU 7): çok belgeli yükleme kuyruğu (faturaKuyrugu.js). İş, belge ve grup
+  // durumu kalıcıdır; program yeniden başlarsa kuyruk kaldığı yerden sürer. Belge dosyası geçici olarak
+  // "fatura-kuyrugu/i<iş>/<belge>.<uzantı>" altında durur, taslak açılınca silinir.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS fatura_kuyruk_isleri (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id),
+      kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      kip TEXT NOT NULL CHECK (kip IN ('ayri', 'sayfalar', 'otomatik')),
+      belge_sayisi INTEGER NOT NULL CHECK (belge_sayisi BETWEEN 1 AND 60),
+      durum TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('acik', 'tamamlandi', 'iptal')),
+      istek_anahtari TEXT,
+      olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+      guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (kullanici_id, istek_anahtari)
+    );
+    CREATE INDEX IF NOT EXISTS idx_fatura_kuyruk_isleri_sube ON fatura_kuyruk_isleri (sube_id, durum, id);
+    CREATE TABLE IF NOT EXISTS fatura_kuyruk_gruplari (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      is_id INTEGER NOT NULL REFERENCES fatura_kuyruk_isleri(id) ON DELETE CASCADE,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id),
+      sira INTEGER NOT NULL,
+      durum TEXT NOT NULL CHECK (durum IN ('oneri', 'kontrol', 'onaylandi', 'taslak', 'tekrar', 'hata')),
+      puan INTEGER,
+      gerekceler TEXT,
+      secim TEXT,
+      fatura_id INTEGER REFERENCES faturalar(id) ON DELETE SET NULL,
+      hata TEXT,
+      olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+      guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_fatura_kuyruk_gruplari_is ON fatura_kuyruk_gruplari (is_id, durum);
+    CREATE TABLE IF NOT EXISTS fatura_kuyruk_belgeleri (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      is_id INTEGER NOT NULL REFERENCES fatura_kuyruk_isleri(id) ON DELETE CASCADE,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id),
+      sira INTEGER NOT NULL CHECK (sira >= 1),
+      ad TEXT NOT NULL,
+      uzanti TEXT NOT NULL CHECK (uzanti IN ('pdf', 'jpg', 'png', 'webp')),
+      boyut INTEGER NOT NULL CHECK (boyut > 0),
+      sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
+      dosya_var INTEGER NOT NULL DEFAULT 1,
+      ocr_metin TEXT,
+      qr TEXT,
+      durum TEXT NOT NULL DEFAULT 'bekliyor' CHECK (durum IN ('bekliyor', 'isleniyor', 'okundu', 'hata', 'yeniden_tara', 'tekrar', 'taslak', 'cikarildi')),
+      deneme INTEGER NOT NULL DEFAULT 0,
+      hata TEXT,
+      sayfa_sayisi INTEGER,
+      okuma_yolu TEXT,
+      sinyaller TEXT,
+      tekrar_belge_id INTEGER REFERENCES fatura_kuyruk_belgeleri(id) ON DELETE SET NULL,
+      tekrar_fatura_id INTEGER REFERENCES faturalar(id) ON DELETE SET NULL,
+      grup_id INTEGER REFERENCES fatura_kuyruk_gruplari(id) ON DELETE SET NULL,
+      grup_sira INTEGER,
+      olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+      guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (is_id, sira)
+    );
+    CREATE INDEX IF NOT EXISTS idx_fatura_kuyruk_belgeleri_durum ON fatura_kuyruk_belgeleri (durum, id);
+    CREATE INDEX IF NOT EXISTS idx_fatura_kuyruk_belgeleri_ozet ON fatura_kuyruk_belgeleri (sube_id, sha256);
+    CREATE INDEX IF NOT EXISTS idx_fatura_kuyruk_belgeleri_grup ON fatura_kuyruk_belgeleri (grup_id);
   `);
 } // semaKur() sonu
 
