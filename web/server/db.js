@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 15;
+const SEMA_SURUMU = 16;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2516,6 +2516,51 @@ db.exec(`
     );
   `);
   sutunEkleGerekirse('sayim_bolumleri', 'raf_etiketi_id', 'TEXT REFERENCES raf_etiketleri(id) ON DELETE SET NULL');
+  // Karekod SKT ve fark analizi (SEMA_SURUMU 16): yalnız fark çıkan ürünlere ikinci sayım ve karşılaştırma.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sayim_ikinci_sayimlar (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,
+      ilac_id INTEGER NOT NULL REFERENCES ilaclar(id) ON DELETE CASCADE,
+      durum TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('acik', 'tamamlandi', 'onaylandi', 'iptal')),
+      birinci_sayilan INTEGER NOT NULL,
+      birinci_sistem_stok INTEGER NOT NULL,
+      birinci_sonraki INTEGER NOT NULL DEFAULT 0,
+      birinci_fark INTEGER NOT NULL,
+      ikinci_sayilan INTEGER NOT NULL DEFAULT 0,
+      ikinci_hareket_sinir INTEGER,
+      karar TEXT CHECK (karar IN ('ikinci', 'birinci')),
+      baslatan_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      tamamlayan_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      onaylayan_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      gerekce TEXT,
+      baslangic TEXT NOT NULL DEFAULT (datetime('now')),
+      bitis TEXT,
+      UNIQUE (sayim_id, ilac_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_sayim_ikinci_sayimlar_sayim ON sayim_ikinci_sayimlar (sayim_id, durum);
+    CREATE TABLE IF NOT EXISTS sayim_ikinci_sayim_okumalari (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,
+      ikinci_sayim_id INTEGER NOT NULL REFERENCES sayim_ikinci_sayimlar(id) ON DELETE CASCADE,
+      ilac_id INTEGER NOT NULL REFERENCES ilaclar(id) ON DELETE CASCADE,
+      okuma_id TEXT NOT NULL,
+      gtin TEXT,
+      seri_no TEXT,
+      parti_no TEXT,
+      skt TEXT,
+      barkod TEXT,
+      bolum_id INTEGER REFERENCES sayim_bolumleri(id) ON DELETE SET NULL,
+      kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      zaman TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (sayim_id, okuma_id)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_sayim_ikinci_okuma_seri
+      ON sayim_ikinci_sayim_okumalari (sayim_id, gtin, seri_no)
+      WHERE seri_no IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_sayim_ikinci_okuma_urun
+      ON sayim_ikinci_sayim_okumalari (sayim_id, ilac_id);
+  `);
 } // semaKur() sonu
 
 // Eksik hazir kurallari ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir

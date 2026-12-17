@@ -8,7 +8,8 @@ const { bosDiskDbOlustur } = require('./hiz-fiksturu');
 const WEB_KOK = path.join(__dirname, '..');
 const YENI_TABLOLAR = [
   'raf_etiketleri', 'sayim_bolumleri', 'sayim_barkod_okumalari', 'sayim_duzeltmeleri', 'sayim_okuma_yanitlari',
-  'sayim_cihazlari', 'sayim_kontrol_kayitlari', 'sayim_islem_gecmisi'
+  'sayim_cihazlari', 'sayim_kontrol_kayitlari', 'sayim_islem_gecmisi',
+  'sayim_ikinci_sayimlar', 'sayim_ikinci_sayim_okumalari'
 ];
 
 function ac(dbYolu) {
@@ -217,6 +218,38 @@ test('sürüm 14 açılışta raf etiketi kataloğunu ve isteğe bağlı bölüm
     try {
       assert.deepEqual(yeni.prepare('SELECT * FROM raf_etiketleri').all(), []);
       assert.equal(yeni.prepare("SELECT raf_etiketi_id FROM sayim_bolumleri WHERE istemci_id = 'deneme-raf-v14'").get().raf_etiketi_id, null);
+    } finally {
+      yeni.close();
+    }
+  } finally {
+    temizle();
+  }
+});
+
+test('sürüm 15 açılışta ikinci sayım tablolarını ve dizinlerini kurar, eski verileri korur', () => {
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-ikinci-sayim-');
+  try {
+    ac(dbYolu);
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      vt.exec(`PRAGMA foreign_keys = OFF;
+        DROP TABLE IF EXISTS sayim_ikinci_sayim_okumalari;
+        DROP TABLE IF EXISTS sayim_ikinci_sayimlar;
+        INSERT INTO sayimlar (sube_id, kullanici_id, tur) VALUES (1, 1, 'karekod');
+        INSERT INTO sayim_kalemleri (sayim_id, ilac_id, sayilan) VALUES (last_insert_rowid(), 1, 5);
+        PRAGMA user_version = 15;`);
+    } finally {
+      vt.close();
+    }
+    assert.ok(ac(dbYolu).v >= 16);
+    const yeni = new DatabaseSync(dbYolu);
+    try {
+      const tablolar = yeni.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name);
+      assert.ok(tablolar.includes('sayim_ikinci_sayimlar'));
+      assert.ok(tablolar.includes('sayim_ikinci_sayim_okumalari'));
+      const dizinler = yeni.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all().map((r) => r.name);
+      assert.ok(dizinler.includes('idx_sayim_ikinci_okuma_seri'));
+      assert.equal(yeni.prepare('SELECT sayilan FROM sayim_kalemleri WHERE ilac_id = 1 ORDER BY id DESC LIMIT 1').get().sayilan, 5);
     } finally {
       yeni.close();
     }
