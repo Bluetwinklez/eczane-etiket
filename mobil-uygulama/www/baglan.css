@@ -18,7 +18,13 @@ button { width: 100%; min-height: 44px; margin-top: 16px; border: 2px solid #142
 button:active { transform: translateY(2px); }
 button:disabled { opacity: .6; }
 button.ikincil { background: #fff; color: #111; box-shadow: 2px 2px 0 #111; }
-.hata { background: #ffe8ee; color: #7b1734; border: 2px solid currentColor; border-radius: 18px; padding: 10px 14px; font-weight: 700; }
+.hata { background: #ffe8ee; color: #7b1734; border: 2px solid currentColor; border-radius: 18px; padding: 12px 14px; font-weight: 700; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+.hata-baslik { margin: 0; font-size: 16px; font-weight: 800; line-height: 1.35; }
+.hata-ozet { margin: 6px 0 0; font-size: 13px; font-weight: 600; line-height: 1.45; }
+.hata-nedenler { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hata-neden { background: #fff7f9; color: #5f1027; border: 1.5px solid rgba(123, 23, 52, .28); border-radius: 12px; padding: 9px 11px; min-width: 0; max-width: 100%; }
+.hata-neden-baslik { display: block; font-size: 14px; font-weight: 800; line-height: 1.35; }
+.hata-neden-adim { margin: 4px 0 0; font-size: 13px; font-weight: 600; line-height: 1.45; color: #241920; }
 .ipucu { font-size: 13px; font-weight: 600; opacity: .8; line-height: 1.45; margin: 6px 4px 0; }
 .baglanti { text-align: center; font-weight: 700; margin-top: 8px; color: #111; }
 [hidden] { display: none !important; }
@@ -37,5 +43,7 @@ button.ikincil { background: #fff; color: #111; box-shadow: 2px 2px 0 #111; }
   .arama { color: #142132; }
   .baglanti { color: inherit; }
   .hata { background: #381b29; color: #ffd4e0; }
+  .hata-neden { background: #261420; color: #ffe6ed; border-color: rgba(255, 212, 224, .32); }
+  .hata-neden-adim { color: #f5dce4; }
   button:not(.metin-dugme) { border-color: #b9c5d0; }
 }

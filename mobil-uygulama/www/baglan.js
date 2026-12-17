@@ -39,6 +39,9 @@
 
   const $ = (s) => document.querySelector(s);
   const hataKutu = $('#hata');
+  const hataBaslik = $('#hata-baslik');
+  const hataOzet = $('#hata-ozet');
+  const hataNedenler = $('#hata-nedenler');
   const adresInput = $('#adres');
   const dugme = $('#baglan');
   const form = $('#form');
@@ -62,9 +65,172 @@
       return '';
     }
   };
+  const BAGLANTI_SEBEPLERI = {
+    yerel_ag_izni: {
+      kod: 'yerel_ag_izni',
+      baslik: 'Yerel Ağ izni kapalı',
+      adim: 'Telefonun Ayarlar › Eczam › Yerel Ağ iznini açın ve yeniden deneyin.',
+    },
+    ayni_ag_degil: {
+      kod: 'ayni_ag_degil',
+      baslik: 'Aynı ağda değilsiniz',
+      adim: 'Telefonu eczane bilgisayarının bağlı olduğu Wi-Fi ağına bağlayın; mobil veriyi veya misafir Wi-Fi’yi kapatın.',
+    },
+    eczam_kapali: {
+      kod: 'eczam_kapali',
+      baslik: 'Bilgisayarda Eczam kapalı',
+      adim: 'Eczane bilgisayarında Eczam programını açın ve çalışır durumda olduğunu kontrol edin.',
+    },
+    guvenlik_duvari: {
+      kod: 'guvenlik_duvari',
+      baslik: 'Güvenlik duvarı engelliyor',
+      adim: 'Eczane bilgisayarında Eczam › Telefon Bağla ekranından güvenlik duvarı kuralını kontrol edin (TCP 3000/3443 portlarına izin verin, Wi-Fi profilini Özel yapın).',
+    },
+    sertifika_guvenilmiyor: {
+      kod: 'sertifika_guvenilmiyor',
+      baslik: 'Sertifika güvenilmiyor',
+      adim: 'Eczane bilgisayarındaki yerel Eczam sertifikasını telefona yükleyip güvenin (iOS: Ayarlar › Genel › Hakkında › Sertifika Güven Ayarları) veya yerel ağda HTTP (http://…:3000) adresiyle bağlanın.',
+    },
+  };
+
+  const SEBEP_KISA_AD = {
+    yerel_ag: 'yerel_ag_izni',
+    ayni_ag: 'ayni_ag_degil',
+    kapali: 'eczam_kapali',
+    duvar: 'guvenlik_duvari',
+    sertifika: 'sertifika_guvenilmiyor',
+  };
+
+  function hataMetniCikar(err) {
+    if (!err) return { ham: '', tr: '' };
+    const ham = typeof err === 'string'
+      ? err
+      : [err.name, err.code, err.message, err.cause?.code, err.cause?.message].filter(Boolean).join(' ');
+    return { ham, tr: ham.toLocaleLowerCase('tr-TR') };
+  }
+
+  function kesinTani(kod, ozet) {
+    const neden = BAGLANTI_SEBEPLERI[kod];
+    return {
+      kesin: true,
+      kod: neden.kod,
+      baslik: neden.baslik,
+      ozet,
+      nedenler: [neden],
+      kisaMesaj: `${neden.baslik}. ${neden.adim}`,
+    };
+  }
+
+  function baglantiSebebiCoz(bilgi = {}) {
+    const sebepKod = SEBEP_KISA_AD[bilgi.sebep] || bilgi.sebep;
+    if (sebepKod && BAGLANTI_SEBEPLERI[sebepKod]) {
+      return kesinTani(sebepKod, 'Bağlantı bu nedenle kurulamadı.');
+    }
+    const metin = hataMetniCikar(bilgi.hata);
+    const httpsMetin = hataMetniCikar(bilgi.httpsHata);
+    const adres = String(bilgi.adres || '');
+    const httpsMi = /^https:/i.test(adres);
+    const cevrimici = bilgi.cevrimici !== undefined
+      ? bilgi.cevrimici
+      : (typeof navigator === 'undefined' ? true : navigator.onLine !== false);
+
+    const sertifikaDesen = /cert|ssl|tls|pkix|handshake|untrusted|sec_error|err_cert|kcfstreamerrordomainssl|bad_cert/i;
+    if (sertifikaDesen.test(metin.ham) || /sertifika/.test(metin.tr) ||
+      (httpsMi && (sertifikaDesen.test(httpsMetin.ham) || /sertifika/.test(httpsMetin.tr)))) {
+      return kesinTani('sertifika_guvenilmiyor', 'Sunucu sertifikası bu cihazda güvenilir bulunmadı.');
+    }
+    if (/local network|eperm|operation not permitted|not permitted|local_network/i.test(metin.ham) ||
+      /yerel ağ|yerel ag/.test(metin.tr)) {
+      return kesinTani('yerel_ag_izni', 'Telefon yerel ağdaki cihazlara erişime izin vermiyor.');
+    }
+    if (cevrimici === false ||
+      /offline|enetunreach|ehostunreach|no route to host|err_internet_disconnected|err_address_unreachable|err_network_changed/i.test(metin.ham) ||
+      /çevrimdışı/.test(metin.tr)) {
+      return kesinTani('ayni_ag_degil', 'Telefon eczane ağına bağlı görünmüyor.');
+    }
+    if (/econnrefused|connection refused|err_connection_refused|could not connect to the server/i.test(metin.ham) ||
+      bilgi.uygulamaUyumsuz === true ||
+      bilgi.durum === 502 || bilgi.durum === 503 || bilgi.durum === 504) {
+      return kesinTani('eczam_kapali', 'Bu adreste çalışan bir Eczam sunucusu yanıt vermedi.');
+    }
+    if (/firewall|err_blocked|blocked by|eacces/i.test(metin.ham) ||
+      /güvenlik duvar|guvenlik duvar/.test(metin.tr)) {
+      return kesinTani('guvenlik_duvari', 'Bilgisayardaki güvenlik duvarı bağlantıyı engelliyor.');
+    }
+
+    const zamanAsimi = Boolean(bilgi.zamanAsimi) ||
+      /timeout|timed out|etimedout/i.test(metin.ham) ||
+      /zaman aşım|zaman asim/.test(metin.tr);
+    let sira;
+    if (httpsMi) {
+      sira = zamanAsimi
+        ? ['guvenlik_duvari', 'ayni_ag_degil', 'eczam_kapali', 'sertifika_guvenilmiyor', 'yerel_ag_izni']
+        : ['sertifika_guvenilmiyor', 'eczam_kapali', 'guvenlik_duvari', 'ayni_ag_degil', 'yerel_ag_izni'];
+    } else if (zamanAsimi) {
+      sira = ['guvenlik_duvari', 'ayni_ag_degil', 'eczam_kapali', 'yerel_ag_izni', 'sertifika_guvenilmiyor'];
+    } else if (bilgi.baglam === 'kesif') {
+      sira = ['yerel_ag_izni', 'ayni_ag_degil', 'eczam_kapali', 'guvenlik_duvari', 'sertifika_guvenilmiyor'];
+    } else {
+      sira = ['eczam_kapali', 'ayni_ag_degil', 'guvenlik_duvari', 'yerel_ag_izni', 'sertifika_guvenilmiyor'];
+    }
+    const nedenler = sira.map((k) => BAGLANTI_SEBEPLERI[k]);
+    return {
+      kesin: false,
+      kod: 'belirsiz',
+      baslik: 'Bağlantı kurulamadı — olası sebepler',
+      ozet: 'Kesin sebep otomatik anlaşılamadı. Aşağıdaki adımları sırayla kontrol edin:',
+      nedenler,
+      kisaMesaj: `Bağlantı kurulamadı. Olası sebepler: ${nedenler.map((n) => n.baslik).join(', ')}.`,
+    };
+  }
+
   const hata = (m) => {
-    hataKutu.textContent = m;
-    hataKutu.hidden = !m;
+    if (!m) {
+      if (hataBaslik) hataBaslik.textContent = '';
+      if (hataOzet) { hataOzet.textContent = ''; hataOzet.hidden = true; }
+      if (hataNedenler) { hataNedenler.textContent = ''; hataNedenler.hidden = true; }
+      if (!hataBaslik) hataKutu.textContent = '';
+      hataKutu.hidden = true;
+      return;
+    }
+    if (typeof m === 'string') {
+      if (hataBaslik) {
+        hataBaslik.textContent = m;
+        if (hataOzet) { hataOzet.textContent = ''; hataOzet.hidden = true; }
+        if (hataNedenler) { hataNedenler.textContent = ''; hataNedenler.hidden = true; }
+      } else {
+        hataKutu.textContent = m;
+      }
+      hataKutu.hidden = false;
+      return;
+    }
+    if (hataBaslik) {
+      hataBaslik.textContent = m.baslik || '';
+      if (hataOzet) {
+        hataOzet.textContent = m.ozet || '';
+        hataOzet.hidden = !m.ozet;
+      }
+      if (hataNedenler) {
+        hataNedenler.textContent = '';
+        for (const neden of m.nedenler || []) {
+          const li = document.createElement('li');
+          li.className = 'hata-neden';
+          const baslik = document.createElement('strong');
+          baslik.className = 'hata-neden-baslik';
+          baslik.textContent = neden.baslik;
+          const adim = document.createElement('p');
+          adim.className = 'hata-neden-adim';
+          adim.textContent = neden.adim;
+          li.appendChild(baslik);
+          li.appendChild(adim);
+          hataNedenler.appendChild(li);
+        }
+        hataNedenler.hidden = !(m.nedenler && m.nedenler.length);
+      }
+    } else {
+      hataKutu.textContent = m.kisaMesaj || m.baslik || '';
+    }
+    hataKutu.hidden = false;
   };
 
   // Yerel ag: localhost, 10.x, 172.16-31.x, 192.168.x, *.local
@@ -112,12 +278,13 @@
   }
 
   // Adreste Eczam varsa { adres, ad } doner; yoksa null
-  async function yokla(adres, ms, signal) {
+  async function yokla(adres, ms, signal, hataKaydet) {
     if (signal?.aborted) return null;
     const kontrol = new AbortController();
+    let zamanAsimi = false;
     const iptal = () => kontrol.abort();
     signal?.addEventListener('abort', iptal, { once: true });
-    const zaman = setTimeout(() => kontrol.abort(), ms);
+    const zaman = setTimeout(() => { zamanAsimi = true; kontrol.abort(); }, ms);
     try {
       const r = await fetch(adres + '/api/health', {
         signal: kontrol.signal,
@@ -127,11 +294,22 @@
         headers: { 'Accept': 'application/json' },
       });
       const j = await r.json().catch(() => null);
-      if (!r.ok || !j || j.ok !== true) return null;
+      if (!r.ok) {
+        hataKaydet?.({ adres, durum: r.status });
+        return null;
+      }
+      if (!j || j.ok !== true) {
+        hataKaydet?.({ adres, durum: r.status, uygulamaUyumsuz: true });
+        return null;
+      }
       // Eski sunucular yalnizca { ok: true } doner; yeni sunucular kendini tanitir
-      if (j.uygulama && j.uygulama !== 'eczam') return null;
+      if (j.uygulama && j.uygulama !== 'eczam') {
+        hataKaydet?.({ adres, durum: r.status, uygulamaUyumsuz: true });
+        return null;
+      }
       return { adres, ad: typeof j.ad === 'string' ? j.ad : '' };
     } catch (e) {
+      if (!signal?.aborted) hataKaydet?.({ adres, hata: e, zamanAsimi });
       return null;
     } finally {
       clearTimeout(zaman);
@@ -174,7 +352,7 @@
   }
 
   // Testler için dışa açılır (tarayıcıda zararsız)
-  window.EczamBaglan = { adresiHazirla, yerelAdresMi, agAdresleri, agiTara, guvenliAday, AGLAR, ESKI_DEMO, olcumler };
+  window.EczamBaglan = { adresiHazirla, yerelAdresMi, agAdresleri, agiTara, guvenliAday, baglantiSebebiCoz, BAGLANTI_SEBEPLERI, AGLAR, ESKI_DEMO, olcumler };
 
   let geciliyor = false;
   function ac(adres, hedef = '') {
@@ -209,6 +387,7 @@
   let islem;
   let zaman;
   let agSirasi = 0;
+  let sonAdres = '';
   function yeniIslem(asama) {
     islem?.abort();
     clearTimeout(zaman);
@@ -219,7 +398,7 @@
       const basla = simdi();
       zaman = setTimeout(() => {
         olc(asama, simdi() - basla);
-        kurtarmaGoster('Bağlantı zamanında kurulamadı.');
+        kurtarmaGoster({ baglam: asama === 'yerel_ag_kesfi' ? 'kesif' : sonDeneme, adres: sonAdres, zamanAsimi: true });
       }, ACILIS_MS);
     }
     return islem.signal;
@@ -229,7 +408,7 @@
     kayitliDugme.hidden = !kayitli;
     taslakDugme.hidden = !kayitli;
   }
-  function kurtarmaGoster(mesaj) {
+  function kurtarmaGoster(bilgi) {
     yeniIslem();
     arama.hidden = true;
     bulunanlar.hidden = true;
@@ -237,7 +416,8 @@
     agDugme.hidden = true;
     secenekleriGoster();
     aciklama.textContent = 'Bağlantıyı yeniden deneyebilir veya sunucu seçebilirsiniz.';
-    hata(mesaj);
+    const tani = typeof bilgi === 'string' ? bilgi : baglantiSebebiCoz(bilgi);
+    hata(tani);
   }
   function elleGirisGoster(deger) {
     yeniIslem();
@@ -254,6 +434,7 @@
 
   async function aramayiBaslat() {
     sonDeneme = 'kesif';
+    sonAdres = '';
     const signal = yeniIslem('yerel_ag_kesfi');
     hata('');
     form.hidden = true;
@@ -267,10 +448,16 @@
     aramaCubuk.style.width = '0';
     const basla = simdi();
     const baslangicSirasi = agSirasi;
+    let kesifHatasi = null;
+    const hataKaydet = (b) => {
+      if (!kesifHatasi || (baglantiSebebiCoz({ ...b, baglam: 'kesif' }).kesin && !baglantiSebebiCoz({ ...kesifHatasi, baglam: 'kesif' }).kesin)) {
+        kesifHatasi = b;
+      }
+    };
     const sonuclar = await agiTara({
       aglar: [...AGLAR.slice(baslangicSirasi), ...AGLAR.slice(0, baslangicSirasi)],
       iptal: () => signal.aborted,
-      yoklayici: (adres, ms) => yokla(adres, ms, signal),
+      yoklayici: (adres, ms) => yokla(adres, ms, signal, hataKaydet),
       ilerleme: ({ ag, sira, toplam }) => {
         agSirasi = (baslangicSirasi + sira + 1) % toplam;
         aramaAyrinti.textContent = `${ag}.x ağı taranıyor`;
@@ -311,7 +498,7 @@
       }
       return;
     }
-    kurtarmaGoster('Eczam bulunamadı. Wi-Fi bağlantısını, bilgisayarda Eczam’ın açık olduğunu ve Yerel Ağ iznini kontrol edin (Ayarlar › Eczam › Yerel Ağ).');
+    kurtarmaGoster({ baglam: 'kesif', hata: kesifHatasi?.hata, zamanAsimi: Boolean(kesifHatasi?.zamanAsimi) });
   }
 
   elleDugme.addEventListener('click', () => {
@@ -335,16 +522,33 @@
     const s = adresiHazirla(adresInput.value);
     if (s.hata) return hata(s.hata);
     sonDeneme = 'elle';
+    sonAdres = s.adres;
     const signal = yeniIslem('sunucu_baglantisi');
     tekrarDugme.hidden = true;
     dugme.disabled = true;
     dugme.textContent = 'Bağlanılıyor…';
     const basla = simdi();
-    const yoklayici = (adres, ms) => yokla(adres, ms, signal);
+    let sonHata = null;
+    let httpsHata = null;
+    const hataKaydet = (b) => {
+      if (b.adres !== s.adres && /^https:/i.test(b.adres)) httpsHata = b;
+      else sonHata = b;
+    };
+    const yoklayici = (adres, ms) => yokla(adres, ms, signal, hataKaydet);
     const tamam = guvenliAday(s.adres) ? await yerelYokla(s.adres, 2500, yoklayici, () => signal.aborted) : await yoklayici(s.adres, 8000);
     if (signal.aborted) return;
     baglantiOlc(basla, tamam?.adres || s.adres);
-    if (!tamam) return kurtarmaGoster('Bu adreste Eczam’a ulaşılamadı. Adresi ve bağlantınızı kontrol edin.');
+    if (!tamam) {
+      return kurtarmaGoster({
+        baglam: 'elle',
+        adres: s.adres,
+        hata: sonHata?.hata,
+        zamanAsimi: Boolean(sonHata?.zamanAsimi),
+        durum: sonHata?.durum,
+        uygulamaUyumsuz: Boolean(sonHata?.uygulamaUyumsuz),
+        httpsHata: httpsHata?.hata,
+      });
+    }
     kaydetVeAc(tamam.adres);
   });
 
@@ -360,6 +564,7 @@
   async function kayitliSunucuyaBaglan() {
     if (!kayitli) return;
     sonDeneme = 'kayitli';
+    sonAdres = kayitli;
     const signal = yeniIslem('sunucu_baglantisi');
     hata('');
     form.hidden = true;
@@ -374,20 +579,35 @@
     aramaCubuk.style.width = '0';
     aciklama.textContent = 'Eczanenizin sunucusuna bağlanılıyor…';
     const basla = simdi();
+    let sonHata = null;
+    let httpsHata = null;
     const https = guvenliAday(kayitli);
-    const guvenli = https && await yokla(https, 2500, signal);
+    const guvenli = https && await yokla(https, 2500, signal, (b) => { httpsHata = b; });
     if (signal.aborted) return;
-    const tamam = guvenli || await yokla(kayitli, 8000, signal);
+    const tamam = guvenli || await yokla(kayitli, 8000, signal, (b) => { sonHata = b; });
     if (signal.aborted) return;
     clearTimeout(zaman);
     baglantiOlc(basla, tamam?.adres || kayitli);
     if (guvenli) return guvenliGecisOner(guvenli.adres, kayitli);
     if (tamam) return ac(kayitli);
-    kurtarmaGoster('Kayıtlı sunucuya ulaşılamadı. Bağlantıyı kontrol edin veya Sunucu seç ile yerel ağı arayın.');
+    kurtarmaGoster({
+      baglam: 'kayitli',
+      adres: kayitli,
+      hata: sonHata?.hata,
+      zamanAsimi: Boolean(sonHata?.zamanAsimi),
+      durum: sonHata?.durum,
+      uygulamaUyumsuz: Boolean(sonHata?.uygulamaUyumsuz),
+      httpsHata: httpsHata?.hata,
+    });
   }
   if (parametre.get('kurtarma') === '1') {
     sonDeneme = kayitli ? 'kayitli' : 'kesif';
-    kurtarmaGoster('Uygulama ekranı zamanında açılamadı.');
+    kurtarmaGoster({
+      baglam: 'kurtarma',
+      adres: kayitli,
+      zamanAsimi: true,
+      sebep: parametre.get('sebep') || '',
+    });
   } else if (parametre.get('degistir') === '1') {
     elleGirisGoster(kayitli);
   } else if (kayitli) {
