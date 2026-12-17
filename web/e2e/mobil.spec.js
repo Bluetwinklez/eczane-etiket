@@ -227,6 +227,36 @@ test('iPhone Fatura Tara dış aktarım onay kutusu: işaretsizken belge bekliyo
   expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM fatura_dis_aktarim_onaylari WHERE kullanildi = 1").get().n).toBe(1);
 });
 
+test('iPhone Fatura Tara: şubede kalıcı yapay zekâ izni açıkken belge başına kutu gösterilmez, belge onaysız okunur', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  expect((await page.request.put(eczam.base + '/api/faturalar/yz-izni', { data: { acik: true } })).status()).toBe(200);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await expect(page.locator('#ft-yz-kalici')).toContainText('kalıcı izin açık');
+  await expect(page.locator('#ft-dis-okuma')).toBeHidden();
+  const govdeler = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/faturalar')) govdeler.push(r.postDataJSON());
+  });
+  const resim = await page.evaluate(() => {
+    const c = globalThis.document.createElement('canvas');
+    c.width = 160;
+    c.height = 90;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 160, 90);
+    ctx.fillStyle = '#000';
+    ctx.fillText('Kalici izin', 10, 36);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({ name: 'kalici.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await page.locator('#ft-gonder').click();
+  await expect(page.locator('#ft-son')).toContainText('E2E-DEMO');
+  expect(govdeler[0].dis_aktarim_onayi).toBeUndefined();
+  expect(eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM fatura_dis_aktarim_onaylari').get().n).toBe(0);
+  const kayit = eczam.veritabani.prepare("SELECT detay FROM islem_kayitlari WHERE kaynak = 'fatura_maskeleme'").get();
+  expect(JSON.parse(kayit.detay)).toMatchObject({ izin: 'kalici_izin', gonderildi: true });
+});
+
 test('fatura yükleme oranı ve sunucu bekleme durumu gösterilir, bağlantı hatası taslağı korur', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.emulateMedia({ colorScheme: 'light' });
@@ -2261,7 +2291,8 @@ test('boşta yoklama: görünmeyen sekmede fatura, bildirim ve kuyruk isteği at
   await sureIlerle(page, 10 * 60 * 1000, 10000);
   expect(istekler.slice(baslangic)).toEqual([]);
   await sekmeGorunur(page, true);
-  await expect.poll(() => yoklamaSayisi(istekler, '/api/faturalar')).toBe(faturaSorgusu);
+  // Fatura listesi sorguları (ekran açılışındaki tek seferlik /api/faturalar/yz-izni okuması yoklama değildir)
+  await expect.poll(() => yoklamaSayisi(istekler, '/api/faturalar?')).toBe(faturaSorgusu);
   await page.waitForTimeout(100);
   // Görünür olunca fatura listesi tek kez tazelenir (4 sn'lik birikmiş tur yok)
   expect(istekler.length - baslangic).toBeLessThanOrEqual(2);

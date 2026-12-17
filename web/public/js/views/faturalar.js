@@ -520,7 +520,7 @@
           <a class="dugme" id="fa-excel" href="/api/faturalar/excel?${qs}" download>⬇ Excel'e aktar</a>
           <a class="dugme secondary" id="fa-csv" href="/api/faturalar/csv?${qs}" download title="Kalemler, tek dosya">CSV</a>
           <label class="dugme secondary">Fotoğraf / PDF yükle<input id="fa-foto" type="file" accept="image/*,application/pdf,.pdf" multiple hidden /></label>
-          ${o.yapay_zeka ? '<label class="form-ipucu" title="İşaretlenirse yalnız bu yüklemenin sayfaları yapay zekâ hizmetine gönderilir; işaretsizse belge cihazdan çıkmaz"><input type="checkbox" id="fa-dis-okuma" /> Yapay zekâ ile oku</label>' : ''}
+          ${!o.yapay_zeka ? '' : o.yz_kalici_izin ? '<span class="form-ipucu" id="fa-yz-kalici" title="Yönetici kalıcı izin verdi; kişisel bilgiler maskelenmiş kopya gönderilir">Yapay zekâ ile okuma: kalıcı izin açık</span>' : '<label class="form-ipucu" title="İşaretlenirse yalnız bu yüklemenin sayfaları yapay zekâ hizmetine gönderilir; işaretsizse belge cihazdan çıkmaz"><input type="checkbox" id="fa-dis-okuma" /> Yapay zekâ ile oku</label>'}
           <button class="secondary" type="button" id="fa-elle">✍️ Elle fatura gir</button>
           <button class="secondary" type="button" id="fa-depodan">${WebDil.t('Depodan fatura al')}</button>
           <label class="dugme secondary">e-Fatura XML<input id="fa-xml" type="file" accept=".xml,.zip,application/xml,text/xml,application/zip" hidden /></label>
@@ -1513,8 +1513,9 @@
     if (oku)
       oku.addEventListener('click', async () => {
         if (f.kalemler.length && !(await UI.confirmSil('Yeniden okununca elle yaptığınız düzeltmeler kaybolur. Devam edilsin mi?'))) return;
-        // Belge bazında dış aktarım onayı (Paket 18): sayfalar yalnız bu onayla yapay zekâ hizmetine gider
-        if (!(await UI.onay('Bu faturanın sayfa görüntüleri okunmak üzere yapay zekâ hizmetine gönderilecek. Bu belge için onaylıyor musunuz?', { baslik: 'Dış hizmete gönderim', onayMetni: 'Gönder ve oku' }))) return;
+        // Belge bazında dış aktarım onayı (Paket 18): sayfalar yalnız bu onayla ya da şubenin kalıcı izniyle gider
+        const kalici = await Api.get('/api/faturalar/yz-izni').then((d) => d.kalici_izin.acik, () => false);
+        if (!kalici && !(await UI.onay('Bu faturanın sayfa görüntüleri okunmak üzere yapay zekâ hizmetine gönderilecek. Bu belge için onaylıyor musunuz?', { baslik: 'Dış hizmete gönderim', onayMetni: 'Gönder ve oku' }))) return;
         const kok = view.kok || container;
         try {
           await SayfaIsleri.izle(kok, async () => {

@@ -42,6 +42,16 @@ const KAYDA_ACIK_AYARLAR = new Map([
   ['kvkk_saklama_yili', (v) => /^\d{1,3}$/.test(v) && Number(v) <= 100 ? Number(v) : null],
   ['donem_kilidi', (v) => require('./zaman').GUN_DENETIMI.test(v) ? v : null]
 ]);
+// Şube anahtarlı ayarlar: faturaları yapay zekâ ile okuma kalıcı izni (faturaYzIzni.js); kayda yalnız açık/kapalı girer
+const KAYDA_ACIK_ONEKLI = [
+  [/^fatura_yz_kalici_izin:\d+$/, (v) => {
+    try {
+      return JSON.parse(v)?.acik === true;
+    } catch {
+      return false;
+    }
+  }]
+];
 
 // Ayarlar tablosu arka plan işlerinin durumunu da tutar.
 const ISLETIM_DURUMU = /^(?:katalog_(?:seri|geri_yukleniyor)$|son_(?:otomatik_yedek|yedek_dogrulama|yedek_hatasi)$|kamu:medula-(?:hata|son|dun):)/;
@@ -91,7 +101,7 @@ function ayarYaz(anahtar, deger) {
     const eski = ayarOku(anahtar);
     yaz.run(anahtar, deger);
     const yeni = ayarOku(anahtar);
-    const acikDeger = KAYDA_ACIK_AYARLAR.get(anahtar);
+    const acikDeger = KAYDA_ACIK_AYARLAR.get(anahtar) || KAYDA_ACIK_ONEKLI.find(([desen]) => desen.test(anahtar))?.[1];
     const detay = acikDeger ? { once: acikDeger(eski), sonra: acikDeger(yeni) } : { degisiklik: 'değiştirildi' };
     if (eski !== yeni && (!acikDeger || JSON.stringify(detay.once) !== JSON.stringify(detay.sonra))) {
       db.prepare(`INSERT INTO islem_kayitlari

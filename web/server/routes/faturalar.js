@@ -9,7 +9,7 @@ const { db, ekstreIzlemeDeposu, ayarOku, ayarYaz } = require('../db');
 const { requireRole } = require('../auth');
 const { dosyadanFatura, netBirim, XML_ALAN_YOLLARI } = require('../eFatura');
 const {
-  qrCoz, normalize, sayiCoz, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni,
+  qrCoz, normalize, qrUygula, sayiCoz, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni,
   yapisalKaynaklar, kaynaklariYaz, elleDuzeltmeKaynaklari, guncelKaynaklar, kaynakGecmisi, okumaKaydiYaz, kaynakOzeti,
   okumaKayitlari, okumaHataKodu, disAktarimOnayiEkle, disAktarimOnayiKullan
 } = require('../faturaOku');
@@ -18,6 +18,8 @@ const { alisDonemi } = require('../alisDonem');
 const { VARSAYILAN_ESIK, esikOku, fiyatGecmisi, faturaSatirKiyasi, depoKiyasi, donemMaliyetDegisimleri } = require('../alisGecmisi');
 const { metindenFaturaCoz, alanKaynaklari } = require('../faturaMetinCoz');
 const { asistanEtkinMi } = require('../asistan');
+const { kaliciIzinAcikMi, kaliciIzinOku, kaliciIzinYaz } = require('../faturaYzIzni');
+const { gorselleriMaskele, qrMaskele, MaskeHatasi, NEDEN_METNI } = require('../faturaKisiselMaske');
 const { turBul } = require('../urunGorsel');
 const { xlsxYaz } = require('../xlsxYaz');
 const { toCsv } = require('../export');
@@ -365,7 +367,7 @@ function yerelOcrYaz(fatura, sonuc, { kullanici = null, beklenenRevizyon = null,
 // Paket 18: yz yalnız belge için dış aktarım onayı verildiyse doğrudur (onay kaydı burada açılır ve okut'a geçer);
 // yzOnayBekliyor yapay zekâ bağlı ama onay yok demektir (belge gönderilmez). ocrKonumlar/ocrMotor yerel OCR'ın
 // satır konumları ve motor adıdır; pdfBelge metin katmanından okunan özgün PDF'tir (konum ve kaynak belge).
-function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, islem, kaynak, secim, ozgunler = [], pdfSonuc = null, ozetSayfalari = null, icerde = null, yzOnayBekliyor = false, ocrKonumlar = null, ocrMotor = null, pdfBelge = null, sablonMetni = null }) {
+function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, islem, kaynak, secim, ozgunler = [], pdfSonuc = null, ozetSayfalari = null, icerde = null, yzOnayBekliyor = false, ocrKonumlar = null, ocrMotor = null, pdfBelge = null, sablonMetni = null, belgeOnayi = true }) {
   const qrBasligi = qr ? normalize({ kalemler: [] }, qr).baslik : null;
   const sonuc = pdfSonuc || (!yz && ocrMetin ? metindenFaturaCoz(ocrMetin, qr) : null);
   const yerelSonuc = yerelOcrAnlamliMi(sonuc) ? sonuc : null;
@@ -451,7 +453,8 @@ function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, isle
     if (yzOnayBekliyor) {
       okumaKaydiYaz({ faturaId: id, subeId: kullanici.sube_id, kullaniciId: kullanici.id, yol: 'yapay_zeka', durum: 'onay_yok', hataKodu: 'onay_yok', sayfaSayisi });
     }
-    const onayId = yz ? disAktarimOnayiEkle({ faturaId: id, subeId: kullanici.sube_id, kullaniciId: kullanici.id, sayfaSayisi }) : null;
+    // Kalıcı izinle gönderimde belge başına onay kaydı açılmaz
+    const onayId = yz && belgeOnayi ? disAktarimOnayiEkle({ faturaId: id, subeId: kullanici.sube_id, kullaniciId: kullanici.id, sayfaSayisi }) : null;
     const fatura = {
       id, durum, revizyon: olusan.revizyon, qr: Boolean(qr), ...(yerelSonuc ? { okuyan } : {}),
       ...(kaynakOzetleri ? { alan_kaynaklari: kaynakOzetleri } : {}),
@@ -474,24 +477,61 @@ function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, isle
   }
 }
 
+// Maskeleme işlem kaydı: hangi türlerin maskelendiği (değerler değil), izin yolu ve gönderilip gönderilmediği
+function maskeKaydiYaz({ fatura, kullaniciId, izin, gonderildi, turler, neden = null, sayfaSayisi }) {
+  const k = kullaniciId ? db.prepare('SELECT kullanici_adi FROM kullanicilar WHERE id = ?').get(kullaniciId) : null;
+  db.prepare(`INSERT INTO islem_kayitlari (kullanici_id, kullanici_adi, sube_id, yontem, yol, kaynak, kayit_id, durum_kodu, detay)
+    VALUES (?, ?, ?, 'YZ', ?, 'fatura_maskeleme', ?, ?, ?)`).run(
+    kullaniciId ?? null, k?.kullanici_adi ?? null, fatura.sube_id, `/api/faturalar/${fatura.id}/yapay-zeka`, String(fatura.id),
+    gonderildi ? 200 : 422, JSON.stringify({ izin, gonderildi, maskelenen_turler: turler, ...(neden ? { neden } : {}), sayfa_sayisi: sayfaSayisi })
+  );
+}
+const maskeUyarisi = (neden) => `Belge yapay zekâya gönderilmedi: kişisel bilgiler maskelenemedi (${NEDEN_METNI[neden] || 'bilinmeyen neden'}). Belge cihazda kaldı; "Yerel OCR ile oku" düğmesini kullanabilir ya da kalemleri elle girebilirsiniz.`;
+
 // Arka planda yapay zekayla oku (istek hemen doner; ekran durumu yoklar).
 // Paket 18: belge dış hizmete yalnız bu belge için verilmiş, kullanılmamış bir onayla gider (onayId); onay yoksa
 // dış istemci hiç çağrılmaz. Hata günlüğüne sağlayıcı iletisi (belge metni içerebilir) yazılmaz, yalnız sabit kod.
-async function okut(app, id, { onayId = null } = {}) {
+// Kalıcı izin (faturaYzIzni): şubede açıksa belge onayı aranmaz. Her iki yolda da sayfalar ve karekod kişisel bilgisi
+// maskelenmiş kopya olarak gider; maskelenemezse belge gönderilmez ve fatura "bekliyor"a döner.
+async function okut(app, id, { onayId = null, kullaniciId = null } = {}) {
   const f = db.prepare('SELECT * FROM faturalar WHERE id = ?').get(id);
   if (!f) return;
   const qr = f.qr_veri ? qrCoz(f.qr_veri) : null;
   const sayfaSayisi = f.sayfa_sayisi || null;
-  if (!disAktarimOnayiKullan(id, onayId)) {
+  const kalici = kaliciIzinAcikMi(f.sube_id);
+  const onayKullanildi = disAktarimOnayiKullan(id, onayId);
+  if (!kalici && !onayKullanildi) {
     okumaKaydiYaz({ faturaId: id, subeId: f.sube_id, yol: 'yapay_zeka', durum: 'onay_yok', hataKodu: 'onay_yok', sayfaSayisi });
     if (f.durum === 'okunuyor') basligiYaz(id, {}, { durum: 'bekliyor', uyarilar: JSON.stringify([YZ_ONAY_UYARISI]) });
     return;
   }
+  const izin = onayKullanildi ? 'belge_onayi' : 'kalici_izin';
+  const isleyen = kullaniciId ?? f.kullanici_id ?? null;
   const baslangic = Date.now();
   try {
-    const gorseller = sayfalar(id).map((s) => ({ tur: s.tur, veri: fs.readFileSync(s.yol) }));
-    const okuyucu = app?.locals.faturaOkuyucu || ((g) => yapayZekaIleOku(g));
-    const { veri, okuyan, ham } = await okuyucu({ gorseller, qr });
+    let maske;
+    try {
+      const gorseller = sayfalar(id).map((s) => ({ tur: s.tur, veri: fs.readFileSync(s.yol) }));
+      const adlar = require('../kisiselVeriMaske').musteriAdlari();
+      const sayfaMaskesi = await gorselleriMaskele(gorseller, { ocr: app?.locals.faturaSayfaOcr || null, adlar });
+      const qrMaskesi = qrMaskele(qr, { adlar });
+      maske = { gorseller: sayfaMaskesi.gorseller, qr: qrMaskesi.qr, turler: [...new Set([...sayfaMaskesi.turler, ...qrMaskesi.turler])] };
+    } catch (err) {
+      const neden = err instanceof MaskeHatasi ? err.neden : 'goruntu_cozulemedi';
+      console.error('Fatura maskeleme yapilamadi', id, neden);
+      try {
+        okumaKaydiYaz({ faturaId: id, subeId: f.sube_id, kullaniciId: isleyen, yol: 'yapay_zeka', durum: 'hata', hataKodu: 'maskelenemedi', sayfaSayisi });
+      } catch { /* fatura bu arada silindiyse okuma kaydı yazılamaz; belge yine gönderilmez */ }
+      maskeKaydiYaz({ fatura: f, kullaniciId: isleyen, izin, gonderildi: false, turler: [], neden, sayfaSayisi });
+      const guncel = faturaGetir(id, f.sube_id);
+      if (guncel && guncel.durum === 'okunuyor') basligiYaz(id, {}, { durum: 'bekliyor', hata: null, uyarilar: JSON.stringify([maskeUyarisi(neden)]) });
+      return;
+    }
+    maskeKaydiYaz({ fatura: f, kullaniciId: isleyen, izin, gonderildi: true, turler: maske.turler, sayfaSayisi });
+    const okuyucu = app?.locals.faturaOkuyucu || ((g) => yapayZekaIleOku({ ...g, client: app?.locals.faturaYzIstemcisi }));
+    const { veri, okuyan, ham } = await okuyucu({ gorseller: maske.gorseller, qr: maske.qr });
+    // Karekodun maskelenen kimlik alanı dahil kesin değerleri yerelde yeniden uygulanır
+    qrUygula(veri.baslik, qr);
     // Okuma surerken fatura silindiyse sonuc yazilmaz (sahipsiz satir kalmasin)
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -625,9 +665,11 @@ router.post('/', faturaYetki('yukle'), express.json({ limit: '45mb' }), async (r
       }
     }
   }
-  // Metin katmanı okunduysa belge dış yapay zekâya gönderilmez; gönderim belge bazında açık onay ister
-  const okumaYz = yz && !pdfSonuc && disOnay;
-  const yzOnayBekliyor = yz && !pdfSonuc && !disOnay;
+  // Metin katmanı okunduysa belge dış yapay zekâya gönderilmez; gönderim belge bazında açık onay ya da şubenin
+  // kalıcı iznini ister (her iki yolda da kişisel bilgi maskelenir)
+  const kalici = yz && !pdfSonuc && kaliciIzinAcikMi(req.user.sube_id);
+  const okumaYz = yz && !pdfSonuc && (disOnay || kalici);
+  const yzOnayBekliyor = yz && !pdfSonuc && !okumaYz;
   let islem = null;
   if (anahtar) {
     const gorselOzetleri = resimler.map((sayfa) => createHash('sha256').update(sayfa.veri).digest('hex'));
@@ -642,12 +684,12 @@ router.post('/', faturaYetki('yukle'), express.json({ limit: '45mb' }), async (r
   }
   const kayit = fotoFaturaKaydet({
     kullanici: req.user, resimler, qr, qrMetin, yz: okumaYz, ocrMetin, islem, kaynak, secim, ozgunler, pdfSonuc, pdfBelge,
-    yzOnayBekliyor, ocrKonumlar: konum.konumlar, ocrMotor: ocrMotoruOku(req.body.ocr_motor)
+    yzOnayBekliyor, ocrKonumlar: konum.konumlar, ocrMotor: ocrMotoruOku(req.body.ocr_motor), belgeOnayi: !kalici
   });
   if (kayit.durumKodu) return res.status(kayit.durumKodu).json(kayit);
   if (kayit.anahtarCakisiyor) return res.status(409).json({ error: 'İşlem kimliği farklı bir kayıt için kullanılmış' });
   if (kayit.tekrar) res.set('Idempotency-Replayed', 'true');
-  else if (okumaYz) setImmediate(() => okut(req.app, kayit.fatura.id, { onayId: kayit.onayId }));
+  else if (okumaYz) setImmediate(() => okut(req.app, kayit.fatura.id, { onayId: kayit.onayId, kullaniciId: req.user.id }));
   res.status(201).json(okumaYolu && !kayit.tekrar ? { ...kayit.fatura, okuma_yolu: okumaYolu } : kayit.fatura);
 });
 
@@ -693,10 +735,12 @@ function kuyrukTaslagiYaz({ is, belgeler, secim, icerde }) {
   if (!pdfSonuc && belgeler.some((b) => b.metin && b.metin.trim())) ocrMetin = metin;
   const yerelOkundu = pdfSonuc || (ocrMetin && yerelOcrAnlamliMi(metindenFaturaCoz(ocrMetin, qr)));
   // Paket 18: kuyruk belgeleri dış yapay zekâya kendiliğinden gönderilmez; taslak açıldıktan sonra kullanıcı
-  // belge bazında onay vererek "Yapay zekâ ile oku"yu seçebilir.
-  const yz = false;
+  // belge bazında onay vererek "Yapay zekâ ile oku"yu seçebilir. Şubede kalıcı izin açıksa yerelde okunamayan
+  // fotoğraflı taslak onay sorulmadan (maskelenerek) okunur; PDF sayfası sunucuda görüntü olmadığından gönderilmez.
+  const yzBagli = !yerelOkundu && asistanEtkinMi();
+  const yz = yzBagli && kaliciIzinAcikMi(is.sube_id) && belgeler.some((b) => b.uzanti !== 'pdf');
   const sonuc = fotoFaturaKaydet({
-    kullanici, qr, qrMetin, yz, ocrMetin, islem: null, secim, pdfSonuc, icerde, yzOnayBekliyor: !yerelOkundu && asistanEtkinMi(), sablonMetni: metin,
+    kullanici, qr, qrMetin, yz, ocrMetin, islem: null, secim, pdfSonuc, icerde, yzOnayBekliyor: yzBagli && !yz, sablonMetni: metin, belgeOnayi: false,
     kaynak: belgeler.some((b) => b.uzanti === 'pdf') ? 'pdf' : 'foto',
     resimler: belgeler.filter((b) => b.uzanti !== 'pdf').map((b) => ({ veri: b.veri, uzanti: b.uzanti })),
     ozetSayfalari: belgeler.map((b) => ({ veri: b.veri })),
@@ -1084,6 +1128,29 @@ router.get('/', faturaYetki('goruntule'), (req, res) => {
   res.json(faturalariListele(req.user.sube_id, req.query));
 });
 
+// Faturaları yapay zekâ ile okuma kalıcı izni (şube bazında). Okuma: fatura görebilen herkes (telefon ve web
+// yükleme alanı kutuyu buna göre gösterir); açma/kapama yalnız yönetici. Kayıt: ayar değişikliği (kim, ne zaman).
+router.get('/yz-izni', faturaYetki('goruntule'), (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ yapay_zeka: asistanEtkinMi(), kalici_izin: kaliciIzinOku(req.user.sube_id) });
+});
+router.put('/yz-izni', faturaYetki('yonetim'), requireRole('admin'), (req, res) => {
+  const b = req.body;
+  if (!duzNesneMi(b) || Object.keys(b).length !== 1 || typeof b.acik !== 'boolean') return res.status(400).json({ error: 'Geçersiz izin ayarı' });
+  const subeId = req.user.sube_id;
+  if (!Number.isSafeInteger(subeId) || subeId <= 0) return res.status(403).json({ error: 'Etkin şube gerekli' });
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const izin = kaliciIzinYaz(subeId, b.acik, req.user);
+    db.exec('COMMIT');
+    res.set('Cache-Control', 'no-store');
+    res.json({ yapay_zeka: asistanEtkinMi(), kalici_izin: izin });
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+});
+
 // Ozet kartlari (suzgece gore) ve suzgec secenekleri. Liste 500 satirla sinirli; toplamlar sinirsiz hesaplanir.
 router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
   const { where, p } = listeSorgusu(req.user.sube_id, req.query);
@@ -1125,7 +1192,10 @@ router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
   const kesinlesmis_alis = alisDonemi(req.user.sube_id, {
     bas, bit, faturaSuzgeci: secim.where === 'sube_id = ? AND iptal_tarihi IS NULL' ? undefined : secim
   });
-  res.json({ ...o, liste_siniri: 500, tedarikciler, yapay_zeka: asistanEtkinMi(), aralik_disi: aralikDisi, kesinlesmis_alis });
+  res.json({
+    ...o, liste_siniri: 500, tedarikciler, yapay_zeka: asistanEtkinMi(), yz_kalici_izin: kaliciIzinAcikMi(req.user.sube_id),
+    aralik_disi: aralikDisi, kesinlesmis_alis
+  });
 });
 
 // ---- Tedarikci bazinda aylik toplamlar (fatura tarihine gore; okunamayan faturalar sayilmaz) ----
@@ -2296,8 +2366,10 @@ router.post('/:id/yeniden-oku', faturaYetki('duzenle'), (req, res) => {
   const bag = bagliMaliHareket(f);
   if (bag.aktifBagli) return bagliHareketHatasi(res, bag, 'yeniden okunamaz');
   if (!asistanEtkinMi()) return res.status(503).json({ error: 'Yapay zeka bağlı değil. Sistem → Yapay Zeka Bağlantısı bölümünden bağlayın.' });
-  // Paket 18: sayfalar dış hizmete yalnız bu belge için açık onayla gönderilir; onaysız istekte istemci çağrılmaz
-  if (req.body?.dis_aktarim_onayi !== true) {
+  // Paket 18: sayfalar dış hizmete yalnız bu belge için açık onayla ya da şubenin kalıcı izniyle gönderilir;
+  // onaysız istekte istemci çağrılmaz
+  const kalici = kaliciIzinAcikMi(f.sube_id);
+  if (req.body?.dis_aktarim_onayi !== true && !kalici) {
     okumaKaydiYaz({ faturaId: f.id, subeId: f.sube_id, kullaniciId: req.user.id, yol: 'yapay_zeka', durum: 'onay_yok', hataKodu: 'onay_yok', sayfaSayisi: f.sayfa_sayisi || null });
     return res.status(409).json({
       error: 'Belge sayfaları yapay zekâ hizmetine gönderilecek. Bu belge için açıkça onay verin ya da yerel OCR kullanın.',
@@ -2344,13 +2416,13 @@ router.post('/:id/yeniden-oku', faturaYetki('duzenle'), (req, res) => {
       kullanici: req.user, faturaNo: taze.fatura_no, gerekce: ger.gerekce, onceki, sonraki
     });
     yeniRevizyon = art.revizyon;
-    onayId = disAktarimOnayiEkle({ faturaId: taze.id, subeId: taze.sube_id, kullaniciId: req.user.id, sayfaSayisi: taze.sayfa_sayisi || null });
+    onayId = kalici ? null : disAktarimOnayiEkle({ faturaId: taze.id, subeId: taze.sube_id, kullaniciId: req.user.id, sayfaSayisi: taze.sayfa_sayisi || null });
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
   }
-  setImmediate(() => okut(req.app, f.id, { onayId }));
+  setImmediate(() => okut(req.app, f.id, { onayId, kullaniciId: req.user.id }));
   etagYaz(res, yeniRevizyon);
   res.status(202).json({ durum: 'okunuyor', revizyon: yeniRevizyon });
 });
