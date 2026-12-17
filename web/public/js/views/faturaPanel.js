@@ -80,10 +80,16 @@
     ['30', 'Önümüzdeki 30 gün']
   ];
 
+  function yerelBugun(simdi = new Date()) {
+    if (typeof UI !== 'undefined' && typeof UI.bugun === 'function') return UI.bugun(simdi);
+    const t = new Date(simdi.getTime() - simdi.getTimezoneOffset() * 60000);
+    return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
+  }
+
   function ayAraligi(bugunStr) {
     const g = /^\d{4}-\d{2}-\d{2}$/.test(String(bugunStr || ''))
       ? String(bugunStr)
-      : new Date().toISOString().slice(0, 10);
+      : yerelBugun();
     const [y, m] = g.slice(0, 7).split('-').map(Number);
     const sonGun = new Date(Date.UTC(y, m, 0)).getUTCDate();
     return {
@@ -107,7 +113,7 @@
   function kartlariKur({ rapor = null, ayOzet = null, bugunOzet = null, vade = null, bugun = '', admin = true } = {}) {
     const gun = /^\d{4}-\d{2}-\d{2}$/.test(String(bugun || ''))
       ? String(bugun)
-      : rapor?.donem?.referans_gun || new Date().toISOString().slice(0, 10);
+      : rapor?.donem?.referans_gun || yerelBugun();
     const ay = rapor?.donem?.bas && rapor?.donem?.bit
       ? { bas: rapor.donem.bas, bit: rapor.donem.bit }
       : ayAraligi(gun);
@@ -496,10 +502,10 @@
       const p = raporSorgusu(durum);
       if (baglam === 'faturalar') {
         p.set('tip', 'alis-ozeti');
-        return `<a class="dugme secondary" href="#raporlar?${p.toString()}">📊 Raporlar ekranında aç</a>`;
+        return `<a class="dugme secondary" href="#raporlar?${esc(p.toString())}">📊 Raporlar ekranında aç</a>`;
       }
       p.set('sekme', 'raporlar');
-      return `<a class="dugme secondary" href="#faturalar?${p.toString()}">🧾 Faturalar ekranında aç</a>`;
+      return `<a class="dugme secondary" href="#faturalar?${esc(p.toString())}">🧾 Faturalar ekranında aç</a>`;
     };
 
     const guncelle = async () => {
@@ -543,11 +549,11 @@
             <span class="form-ipucu">Dönem: <b>${esc(tarihBicim(r.donem.bas))} – ${esc(tarihBicim(r.donem.bit))}</b></span>
             ${kimlik ? `<span class="form-ipucu" id="fa-rapor-kimlik" title="Ekran, PDF, Excel, CSV ve ZIP çıktıları bu kimlikle doğrulanır">Kimlik: <code>${esc(kimlik)}</code></span>` : ''}
             <span style="flex:1"></span>
-            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${ciktiQs({ bicim: 'pdf', tur: 'yonetici' })}" download>📄 Özet PDF</a>
-            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${ciktiQs({ bicim: 'pdf', tur: 'ayrintili' })}" download>📑 Ayrıntılı PDF</a>
-            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${ciktiQs({ bicim: 'xlsx' })}" download>⬇ Excel</a>
-            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${ciktiQs({ bicim: 'csv', tablo: 'genel' })}" download>CSV</a>
-            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${ciktiQs({ bicim: 'yazdir' })}" target="_blank" rel="noopener">🖨 Yazdır</a>
+            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'pdf', tur: 'yonetici' }))}" download>📄 Özet PDF</a>
+            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'pdf', tur: 'ayrintili' }))}" download>📑 Ayrıntılı PDF</a>
+            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'xlsx' }))}" download>⬇ Excel</a>
+            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'csv', tablo: 'genel' }))}" download>CSV</a>
+            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'yazdir' }))}" target="_blank" rel="noopener">🖨 Yazdır</a>
             <button type="button" class="secondary" id="fa-rapor-zip">📦 Muhasebe Paketi (ZIP)</button>
           </div>
           ${r.yonetici_ozeti?.maddeler?.length ? `<div style="border-left:3px solid var(--btn-bg);padding-left:10px;margin-bottom:8px">
@@ -813,7 +819,7 @@
         Api.get('/api/faturalar/ozet')
       ]);
       if (!container.isConnected) return;
-      const faturaHarita = new Map((ozet.tedarikciler || []).map((t) => [t.ad.toLocaleLowerCase('tr-TR'), t]));
+      const faturaHarita = new Map((ozet.tedarikciler || []).map((t) => [(t.ad || '').toLocaleLowerCase('tr-TR'), t]));
       container.innerHTML = `
         <div class="card" id="fa-tedarikciler-sekme">
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
@@ -944,7 +950,7 @@
           ${liste.length ? `<h4>Eksik Teslimat Tespit Edilenler (${liste.length})</h4>
             <div class="tablo-kaydir" style="margin-bottom:12px"><table><thead><tr><th>Fatura</th><th>Tedarikçi</th><th>Detay</th><th></th></tr></thead><tbody>
               ${liste.map((x) => `<tr><td>${esc(x.fatura_no || `#${x.id}`)}</td><td>${esc(x.tedarikci_ad || x.tedarikci || '—')}</td>
-                <td>${esc(x.neden || x.eksik_adet ? `${x.eksik_adet} adet eksik` : 'Eksik teslimat')}</td>
+                <td>${esc(x.neden || (x.eksik_adet ? `${x.eksik_adet} adet eksik` : 'Eksik teslimat'))}</td>
                 <td><button type="button" class="secondary" data-ac-fatura="${x.id}">Aç</button></td></tr>`).join('')}
             </tbody></table></div>` : '<p class="form-ipucu">Son 90 günde eksik teslimat kaydı yok.</p>'}
           <h4>Onaylandı · Stoğa Alınmamış (${stogaAlinmamis.length})</h4>

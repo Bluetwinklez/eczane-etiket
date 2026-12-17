@@ -608,7 +608,7 @@
           ${kart('Okunamayan', o.okunamayan, o.okunamayan ? ';color:var(--danger)' : '')}
           ${kart('Stoğa alınan', o.stokta)}
         </div>
-        ${o.aralik_disi ? `<div class="card" id="fa-aralik-disi" style="margin-bottom:12px;border-left:4px solid var(--info, var(--btn-bg));display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">Bu tarih aralığında yüklenen <b>${o.aralik_disi}</b> faturanın fatura tarihi başka bir döneme düşüyor; bu yüzden listede görünmüyor.</span><button type="button" class="secondary" id="fa-tarihsiz">Tarih süzgecini kaldır</button></div>` : ''}
+        ${o.aralik_disi ? `<div class="card" id="fa-aralik-disi" style="margin-bottom:12px;border-left:4px solid var(--btn-bg);display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">Bu tarih aralığında yüklenen <b>${o.aralik_disi}</b> faturanın fatura tarihi başka bir döneme düşüyor; bu yüzden listede görünmüyor.</span><button type="button" class="secondary" id="fa-tarihsiz">Tarih süzgecini kaldır</button></div>` : ''}
         <p class="form-ipucu" style="margin-top:0">Telefonda <b>Fatura Tara</b> ile çektiğiniz ya da buraya <b>sürükleyip bıraktığınız</b> fatura fotoğrafları yapay zekayla okunup tabloya dökülür. Küçük resme tıklayınca fatura büyük açılır; satıra tıklayınca kalemler açılır. Excel ve CSV, ekranda süzdüğünüz faturaları aynı sırayla aktarır.</p>
         ${klasor.aktif ? `<p class="form-ipucu" id="fa-klasor-durum">Gelen fatura klasörü açık.${klasor.son ?
           ` Son tarama: ${UI.tarih(klasor.son.tarih)} · ${klasor.son.alinan} alındı · ${klasor.son.tekrar} tekrar · ${klasor.son.hatali} hatalı.${klasor.son.hata ? ' ' + UI.esc(klasor.son.hata) : ''}` : ' Henüz tarama yapılmadı.'}</p>` : ''}
@@ -682,7 +682,7 @@
 
     // Satın alma kontrol paneli (4 öncelikli kart + açılabilir 8 gösterge): ortak veri sözleşmesiyle asenkron yüklenir
     const panelAlan = container.querySelector('#fa-panel-alan');
-    if (panelAlan) {
+    if (panelAlan && typeof panelModulu === 'function') {
       panelModulu().then(async (FP) => {
         if (!panelAlan.isConnected || listeIstekleri.get(container) !== istek) return;
         FP.panelIskeletCiz(panelAlan);
@@ -1016,7 +1016,7 @@
     const d = f.kalemler.filter((k) => k.alis_degisim !== null && k.alis_degisim !== undefined && Math.abs(k.alis_degisim) >= 1);
     if (!d.length) return '';
     const artan = d.filter((k) => k.alis_degisim > 0);
-    return `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--info, var(--btn-bg))"><b>💹 ${d.length} ürünün alış fiyatı değişmiş</b> ${artan.length ? `(${artan.length} ürün zamlı)` : ''}
+    return `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--btn-bg)"><b>💹 ${d.length} ürünün alış fiyatı değişmiş</b> ${artan.length ? `(${artan.length} ürün zamlı)` : ''}
       <ul style="margin:6px 0 0;padding-left:18px">${d
         .slice(0, 8)
         .map((k) => `<li>${UI.esc(k.urun_adi)}: ${UI.tl(k.katalog_alis)} → <b>${UI.tl(k.birim_maliyet)}</b> (${k.alis_degisim > 0 ? '+' : ''}%${k.alis_degisim.toLocaleString('tr-TR')}) · satış ${UI.tl(k.katalog_satis)}</li>`)
@@ -2371,9 +2371,15 @@
         const yeniSahip = oturumDamgasi(ctx.user);
         if (view.sahip && view.sahip !== yeniSahip) {
           view.acik = null;
+          view.sekme = 'liste';
           view.filtre = null;
           view.aylikAcik = false;
           view.ekstreTed = null;
+          view.raporSecim = null;
+          view.raporBolum = null;
+          view.vadeAralik = null;
+          view.donusFaturaId = null;
+          view.panelDigerAcik = false;
           ayrintiOturumu += 1;
           document.querySelectorAll('.fa-gorucu').forEach((el) => el.remove());
         }
