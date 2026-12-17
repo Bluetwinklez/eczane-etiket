@@ -172,7 +172,14 @@ label.etiket { display: block; font-weight: 700; margin: 0 0 6px 6px; font-size:
 .sayim-sinyal.yesil { background: #dff6e4; color: #145c2a; }
 .sayim-sinyal.turuncu { background: #ffe8c7; color: #8a4b00; }
 .sayim-sinyal.kirmizi { background: #ffd9d7; color: #9f1f24; }
-.hata-kutu { background: #ffe4e3; color: #9f1f24; border-radius: 16px; padding: 10px 14px; font-weight: 700; margin-bottom: 12px; }
+.hata-kutu { background: #ffe4e3; color: #9f1f24; border-radius: 16px; padding: 10px 14px; font-weight: 700; margin-bottom: 12px; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+.hata-kutu-tani { padding: 12px 14px; }
+.hata-kutu .hata-baslik { margin: 0; font-size: 15px; font-weight: 800; line-height: 1.35; }
+.hata-kutu .hata-ozet { margin: 6px 0 0; font-size: 13px; font-weight: 600; line-height: 1.45; }
+.hata-kutu .hata-nedenler { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hata-kutu .hata-neden { background: #fff6f5; color: #7e171b; border: 1px solid rgba(159, 31, 36, .24); border-radius: 12px; padding: 9px 11px; min-width: 0; max-width: 100%; }
+.hata-kutu .hata-neden-baslik { display: block; font-size: 14px; font-weight: 800; line-height: 1.35; }
+.hata-kutu .hata-neden-adim { margin: 4px 0 0; font-size: 13px; font-weight: 600; line-height: 1.45; color: #2b1a1b; }
 
 /* ---- Alt gezinme: acik buzlu cam, kayan mavi gosterge, ortada yapay zeka ---- */
 .alt-gezinme {
@@ -368,6 +375,8 @@ body:has(.perde) > .toast { top: calc(12px + env(safe-area-inset-top)); bottom: 
 :root[data-theme="dark"] .sayfa .tutamak { background: #2d4157; }
 :root[data-theme="dark"] .adet-secici button { background: #22344a; color: var(--metin); }
 :root[data-theme="dark"] .hata-kutu { background: #4a1f22; color: #ffd0d1; }
+:root[data-theme="dark"] .hata-kutu .hata-neden { background: #2d1417; color: #ffe2e3; border-color: rgba(255, 208, 209, .28); }
+:root[data-theme="dark"] .hata-kutu .hata-neden-adim { color: #f5d8d9; }
 :root[data-theme="dark"] .kamera.kapali { color: var(--gri); }
 /* Alt menu: koyu buzlu cam */
 :root[data-theme="dark"] .alt-gezinme { background: rgba(18, 30, 44, 0.82); border-color: rgba(255, 255, 255, 0.08); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
