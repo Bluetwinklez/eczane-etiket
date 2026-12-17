@@ -271,9 +271,10 @@
                   <td data-et="Yetkili">${UI.esc(t.yetkili || '-')}</td>
                   <td data-et="Telefon">${UI.esc(t.telefon || '-')}</td>
                   <td data-et="E-posta">${UI.esc(t.email || '-')}</td>
-                  <td class="actions-col" data-et="">${
+                  <td class="actions-col" data-et="" style="flex-wrap:wrap;white-space:normal">${
                     yonetici
                       ? `<a class="dugme secondary" href="#faturalar?tedarikci=${encodeURIComponent(t.firma_adi)}">Faturalar</a>
+                    <a class="dugme secondary" href="#raporlar?tip=alis-grafikleri&amp;tedarikci=${encodeURIComponent(t.firma_adi)}&amp;tedarikci_id=${Number(t.id)}" aria-label="${UI.esc(t.firma_adi)} alış grafikleri">Alış Grafikleri</a>
                     <button class="secondary" data-action="cari" data-id="${t.id}">Cari Hesap</button>
                     <button class="secondary" data-action="duzenle" data-id="${t.id}">Düzenle</button>
                     <button class="danger" data-action="sil" data-id="${t.id}">Sil</button>`

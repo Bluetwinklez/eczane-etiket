@@ -1687,6 +1687,11 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Riskler: Metin indeksinde hassas veri, eski belge eksikleri ve büyük sorgu performansı.
 
 ### PAKET 25: Tedarikçi ve maliyet grafikleri
+- **Arayüz ve regresyon testleri yazıldı. Doğrulama bekliyor.** Raporlar ekranındaki Tedarikçi ve Maliyet Grafikleri, Ay Sonu Alış Özeti ve tedarikçi listesindeki Alış Grafikleri bağlantısından açılır. Tedarikçi bağlantısı depo filtresini hazırlar.
+- Dönem kartı ile günlük ve aylık net alış ve KDV grafikleri aynı kesinleşmiş alış yanıtını kullanır. Yıl görünümü Ocak ayından bugüne kadar aylık dilimleri kapsar. Kartlar ve noktalar kendi dönem, depo ve para biriminde onaylı fatura listesini açar. Ürün görünümü gerçekleşmiş alış noktalarını ve depo ağırlıklı ortalamalarını eşdeğer kapsamda gösterir. Noktalar kaynak faturaya veya mal kabul kaydına gider. Tedarikçi fiyat uygunluğu yeterli ürün olduğunda gösterilir.
+- Stok ve kârlılık mevcut ürün analizi sonuçlarını, yönetici grafikleri ise alış raporundaki tedarikçi dağılımı, ödeme ve dönem sonu borç değerleriyle harcama değişimi bileşenlerini kullanır. Para birimleri ve eşdeğerlik grupları ayrıdır. Bilinmeyen tutarlar grafiğe girmez. Değerler her noktada yazıyla görünür ve noktalar klavye ve dokunmayla açılır. Grafik başına 20 nokta gösterilir.
+- Kalan kapsam: Kategori dağılımı grafiği, harcama değişimi bileşeni bazında kaynak belge filtresi ve Faturalar ekranındaki mevcut sekmelere doğrudan grafik ekleme. Harcama değişimi iki dönemin alış özetlerine gider. Dönem net alışındaki eski mal kabul toplamı için genel Mal Kabul bağlantısı gösterilir. Filtreli fatura listesi mevcut API'nin 500 kayıt sınırını kullanır.
+- `web/tests/fatura-grafik.test.js` aynı dönem ve depo için 17.850 TL'yi, geçmiş fiyatı, boş ve eksik veriyi ve artık gün sınırını kapsar. Mevcut `fatura-goruntuleyici.spec.js` içine mobil dokunma, klavye, filtreli fatura, fiyat geçmişi ve boş durum senaryosu eklendi. Hızlı kipte çalıştırılmadı.
 - Bölümler: 15, 16, 17, 22, 24, 25, 31
 - Bağımlı: 11, 12, 13, 14, 23, 24
 - Dosyalar: web/public/js/views/faturaAnalizleri.js, web/public/js/views/raporlar.js, web/public/js/views/tedarikciler.js, web/tests/fatura-grafik.test.js, web/e2e/fatura-goruntuleyici.spec.js
