@@ -1,6 +1,64 @@
 const { Buffer } = require('node:buffer');
 const { test, expect, girisYap } = require('./yardimcilar');
 
+test('390 pikselde kalem odağı korunur ve çevrimdışı taslak diğer cihazın revizyonunu ezmez', async ({ page, browser, eczam }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const resim = await page.evaluate(() => {
+    const c = globalThis.document.createElement('canvas');
+    c.width = 120;
+    c.height = 90;
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({ name: 'deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await page.locator('#ft-gonder').click();
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
+  const db = eczam.veritabani;
+  const { id, revizyon } = db.prepare('SELECT id, revizyon FROM faturalar').get();
+  db.prepare('UPDATE faturalar SET fatura_no = ? WHERE id = ?').run('DENEME-22', id);
+  const kalem = db.prepare('INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, miktar) VALUES (?, 1, ?, 1)')
+    .run(id, 'Deneme Urun 1');
+
+  await page.reload();
+  await page.getByRole('button', { name: 'DENEME-22 kalemlerini incele' }).click();
+  const kartlar = page.getByRole('dialog', { name: 'DENEME-22 fatura kalemleri' });
+  const belgeBtn = kartlar.getByRole('button', { name: 'Belgeyi göster' });
+  await belgeBtn.focus();
+  await page.keyboard.press('Enter');
+  const belge = page.locator('dialog.ft-gorucu');
+  await expect(belge).toBeVisible();
+  await expect(belge.getByRole('button', { name: 'Kapat' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(belgeBtn).toBeFocused();
+
+  await page.context().setOffline(true);
+  await kartlar.getByRole('button', { name: 'Düzenle' }).click();
+  await kartlar.getByLabel('Ürün adı').fill('Deneme Urun 2');
+  await kartlar.getByRole('button', { name: 'Kaydet' }).click();
+  await expect(kartlar.getByText('Kalem taslağı cihazda kayıtlı. Bağlantı bekleniyor.')).toBeVisible();
+
+  const digerCihaz = await browser.newContext();
+  try {
+    await girisYap(digerCihaz.request, eczam);
+    const yanit = await digerCihaz.request.put(eczam.base + '/api/faturalar/' + id, {
+      data: { revizyon, kalemler: [{ id: Number(kalem.lastInsertRowid), urun_adi: 'Deneme Urun 3', miktar: 1 }] }
+    });
+    expect(yanit.ok()).toBeTruthy();
+  } finally {
+    await digerCihaz.close();
+  }
+  await page.context().setOffline(false);
+  await expect(kartlar.getByText(`Cihazdaki taslak (temel revizyon ${revizyon})`)).toBeVisible();
+  await expect(kartlar.getByText(`Sunucudaki revizyon ${revizyon + 1}`)).toBeVisible();
+  await expect(kartlar.getByText('Deneme Urun 2', { exact: true })).toBeVisible();
+  await expect(kartlar.locator('.ft-kalem-esitleme').getByText('Deneme Urun 3', { exact: true })).toBeVisible();
+  await kartlar.getByRole('button', { name: 'Sunucudaki sürümü kullan' }).click();
+  await expect(kartlar.getByText(`Sunucudaki revizyon ${revizyon + 1}`)).toBeHidden();
+  expect(db.prepare('SELECT revizyon FROM faturalar WHERE id = ?').get(id).revizyon).toBe(revizyon + 1);
+  expect(db.prepare('SELECT urun_adi FROM fatura_kalemleri WHERE fatura_id = ?').all(id)).toEqual([{ urun_adi: 'Deneme Urun 3' }]);
+});
+
 test('Fatura Tara yeniden açıldığında eski ekran liste sorgusu başlatmaz', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.clock.install();
@@ -71,7 +129,7 @@ test('özet yüklenirken oturum biterse mobil giriş hatasız açılır', async 
   expect(hatalar).toEqual([]);
 });
 
-test('mobil fatura kayıt yanıtı kaybolursa yeniden gönderim aynı kaydı kullanır', async ({ page, eczam }) => {
+test('mobil fatura taslağı yeniden açılır, yanıt kaybolursa aynı istekle devam eder', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const denemeler = [];
@@ -93,6 +151,12 @@ test('mobil fatura kayıt yanıtı kaybolursa yeniden gönderim aynı kaydı kul
     return tuval.toDataURL('image/png').split(',')[1];
   });
   await page.locator('#ft-galeri').setInputFiles({ name: 'sentetik.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await expect(page.locator('#ft-gonder')).toBeEnabled();
+  await expect.poll(() => page.evaluate(async () => Boolean(await globalThis.caches.match('/mobil/fatura-taslak.js')))).toBe(true);
+  await page.context().setOffline(true);
+  await page.reload();
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+  await page.context().setOffline(false);
   const gonder = page.locator('#ft-gonder');
   const kayitSayisi = () => eczam.veritabani.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet;
   const once = kayitSayisi();
@@ -101,8 +165,9 @@ test('mobil fatura kayıt yanıtı kaybolursa yeniden gönderim aynı kaydı kul
   await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
   expect(kayitSayisi()).toBe(once + 1);
 
-  await gonder.click();
-  await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
+  await page.reload();
+  await expect.poll(() => denemeler.length, { timeout: 15000 }).toBe(2);
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(0, { timeout: 15000 });
   expect(denemeler).toHaveLength(2);
   expect(denemeler[0].anahtar).toBeTruthy();
   expect(denemeler[1]).toEqual({ anahtar: denemeler[0].anahtar, id: denemeler[0].id, tekrar: 'true' });
@@ -269,11 +334,11 @@ test('fatura yükleme oranı ve sunucu bekleme durumu gösterilir, bağlantı ha
   });
   await page.locator('#ft-galeri').setInputFiles({ name: 'deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
   await page.evaluate(() => {
-    globalThis.FaturaGonderim = { gonder: (_, __, { ilerleme, yuklendi }) => new Promise((_, reddet) => {
+    globalThis.FaturaGonderim.gonder = (_, __, { ilerleme, yuklendi }) => new Promise((_, reddet) => {
       ilerleme(35);
       globalThis.faturaYuklendi = yuklendi;
       globalThis.faturaBaglantiKes = () => reddet(new TypeError('bağlantı'));
-    }) };
+    });
   });
   const gonder = page.locator('#ft-gonder');
   await gonder.click();
@@ -2161,6 +2226,7 @@ test('mobil kabuk ilk yüklemede kamera/OCR ve ağır font indirmez, SW çevrimd
   // İlk ekranda zxing, fatura-ocr ve Bricolage fontu indirilmemeli
   expect(istekler).not.toContain('/mobil/vendor/zxing.min.js');
   expect(istekler).not.toContain('/js/fatura-ocr.js');
+  expect(istekler).not.toContain('/mobil/fatura-taslak.js');
   expect(istekler.some((p) => p.includes('bricolage-grotesque'))).toBe(false);
 
   // SW kurulur, cache adı statik sürümle eşleşir ve Cache Storage <= 500 KiB kalır
