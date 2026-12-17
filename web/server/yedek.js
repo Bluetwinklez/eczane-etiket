@@ -105,6 +105,8 @@ const TABLO_SIRASI = [
   'fatura_dis_aktarim_onaylari',
   'fatura_okuma_kayitlari',
   'fatura_urun_hafizasi',
+  'fatura_eslesme_gecmisi',
+  'fatura_tedarikci_sablonlari',
   'tedarik_kampanyalari',
   'tedarik_kampanya_urunleri',
   'urun_rehberi',
