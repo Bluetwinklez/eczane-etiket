@@ -5,8 +5,10 @@ const { hataKaydet } = require('./hataGunlugu');
 const { baseDb } = require('./db');
 const fs = require('node:fs');
 const path = require('node:path');
+const { X509Certificate } = require('node:crypto');
 
 const sunucular = [];
+const telefonDinleyicileri = app.locals.telefonDinleyicileri = {};
 // Windows başlatıcısı web klasöründe çalışır ve bu bayrakla yeniden başlatmayı durdurur.
 const durdurBayragi = path.resolve('data', 'durdur.bayrak');
 let kapaniyor = false;
@@ -145,19 +147,22 @@ if (tlsAyar) {
       console.log(`Eczam Programi HTTPS ${HTTPS_PORT} portunda calisiyor`);
     });
   sunucular.push(httpsSunucu);
+  telefonDinleyicileri.https = httpsSunucu;
+  telefonDinleyicileri.sertifika = new X509Certificate(tlsAyar.cert);
   const express = require('express');
   const http = express();
   http.disable('x-powered-by');
   http.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
   http.use(tls.httpYonlendirici(HTTPS_PORT));
   http.use(app);
-  sunucular.push(http.listen(PORT, () => {
+  telefonDinleyicileri.http = http.listen(PORT, () => {
     console.log(`Eczam Programi ${PORT} portunda calisiyor (sayfalar HTTPS'e yonlenir)`);
     setTimeout(arkaPlanIsleriniBaslat, 50).unref();
-  }));
+  });
 } else {
-  sunucular.push(app.listen(PORT, () => {
+  telefonDinleyicileri.http = app.listen(PORT, () => {
     console.log(`Eczam Programi ${PORT} portunda calisiyor`);
     setTimeout(arkaPlanIsleriniBaslat, 50).unref();
-  }));
+  });
 }
+sunucular.push(telefonDinleyicileri.http);

@@ -2,6 +2,7 @@
 // Menu gruplara ayrilir; grup basliklari yalnizca gorunur ogesi olan gruplar icin cizilir
 const NAV = [
   { key: 'anasayfa', label: WebDil.t("Ana Sayfa"), grup: '' },
+  { key: 'telefon-bagla', label: WebDil.t('Telefonu Bağla'), grup: '', roles: ['admin'] },
   { key: 'satis', label: WebDil.t("Satış (POS)"), grup: WebDil.t("Satış") },
   { key: 'recete-oku', label: WebDil.t("Reçete Oku"), grup: WebDil.t("Satış") },
   { key: 'recete-kontrol', label: WebDil.t("Reçete Kontrol"), grup: WebDil.t("Satış") },
@@ -116,6 +117,7 @@ const TITLES = {
   yedekleme: WebDil.t("Yedekleme"),
   'veri-tasima': WebDil.t("Veri Taşıma (başka programdan aktar)"),
   'islem-kaydi': WebDil.t("İşlem Kaydı"),
+  'telefon-bagla': WebDil.t('Telefonu Bağla'),
   sistem: WebDil.t("Sistem Durumu"),
   destek: WebDil.t("Destek / Hata Bildir")
 };
@@ -123,6 +125,7 @@ const TITLES = {
 let CURRENT_USER = null;
 
 function menuIcinRolUygunMu(item) {
+  if (item.key === 'telefon-bagla' && !CURRENT_USER.telefon_bagla) return false;
   return !item.roles || item.roles.includes(CURRENT_USER.rol);
 }
 
@@ -346,6 +349,7 @@ const SAYFA_BETIKLERI = {
   yedekleme: ['yedekleme'],
   'veri-tasima': ['veriTasima'],
   'islem-kaydi': ['islemKaydi'],
+  'telefon-bagla': ['telefonBagla'],
   sistem: ['sistem'],
   destek: ['destek']
 };

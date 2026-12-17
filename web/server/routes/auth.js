@@ -3,6 +3,7 @@ const { db, hashPassword, verifyPassword } = require('../db');
 const { login, oturumYanit, yoneticiIkiAdimZorunlu, requireOturum, requireLogin, sifreKuraliHatasi } = require('../auth');
 const sinirlayici = require('../girisSinirlayici');
 const { demoHesabiMi } = require('../demo');
+const { telefonBaglantiAcikMi } = require('../telefonBaglanti');
 const T = require('../totp');
 const eslesme = require('../mobilEslesme');
 
@@ -178,6 +179,7 @@ router.post('/logout', (req, res) => {
 router.get('/me', requireOturum, (req, res) => {
   const yanit = oturumYanit(req.user);
   if (yanit && yanit.user) yanit.user.kilitli = Boolean(req.session.kilitli);
+  if (yanit?.user) yanit.user.telefon_bagla = req.user.rol === 'admin' && telefonBaglantiAcikMi();
   res.json(yanit);
 });
 

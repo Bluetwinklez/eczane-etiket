@@ -932,6 +932,7 @@
         if (!kart) return;
         kart.innerHTML = `<h3>Güvenli bağlantı (HTTPS)</h3>
           <p class="form-ipucu" data-ayar-aciklama>Sunucu sertifikasını ve eski adreslerin güvenli adrese yönlendirme tercihini inceleyin.</p>
+          ${CURRENT_USER.telefon_bagla ? '<p><a class="hap-link" href="#telefon-bagla">Telefonu Bağla</a></p>' : ''}
           ${!h.aktif ? `<p><span class="badge muted">Kapalı</span> ${h.hata ? UI.esc(h.hata) : 'Bu sunucuda HTTPS kapalı (ECZAM_HTTPS=0 ya da bulut sunucusu).'}</p>` : `
           <p>${h.simdi_https ? '<span class="badge ok">Bu sayfa güvenli bağlantıyla açık</span>' : '<span class="badge warn">Bu sayfa şifresiz (HTTP) açık</span>'}
             ${h.ozel_sertifika ? ' · Kendi sertifikanız kullanılıyor' : ''} · Sertifika bitişi: ${UI.esc(String(h.bitis).slice(0, 10))}</p>

@@ -13,6 +13,7 @@ const { yenilikler, surumGecerliMi } = require('../surumNotlari');
 const { hataKaydet, sonHatalar } = require('../hataGunlugu');
 const { aktarimAyarlariGecerliMi } = require('../ayarDenetimi');
 const { nesneOku } = require('../ayarJson');
+const { telefonBaglantiAcikMi, telefonBaglantiDurumu } = require('../telefonBaglanti');
 
 const router = express.Router();
 const BASLANGIC = Date.now();
@@ -229,6 +230,12 @@ router.post('/sms-test', requireRole('admin'), async (req, res) => {
   } catch (err) {
     res.status(502).json({ error: err.message });
   }
+});
+
+router.get('/telefon-baglanti', requireRole('admin'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!telefonBaglantiAcikMi()) return res.status(404).json({ error: 'Telefon bağlantısı yalnızca yerel kurulumda açık.' });
+  res.json(await telefonBaglantiDurumu(req.app.locals.telefonDinleyicileri, require('../tls').yonlendirmeModu()));
 });
 
 // HTTPS durumu: adresler, sertifika bitisi, CA parmak izi (cihaza kurarken karsilastirmak icin)
