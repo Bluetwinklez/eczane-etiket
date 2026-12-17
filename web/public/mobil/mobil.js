@@ -48,6 +48,13 @@
   mobilTemaUygula();
 
   const IKON = {
+    arti: '<path d="M12 5v14M5 12h14"/>',
+    ileri: '<path d="m9 5 7 7-7 7"/>',
+    ok: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+    yardim: '<circle cx="12" cy="12" r="9"/><path d="M9.3 9a2.8 2.8 0 1 1 4 2.5c-.8.4-1.3 1.1-1.3 2M12 17h.01"/>',
+    bulut: '<path d="M7 18a4 4 0 0 1-.5-8 6 6 0 0 1 11-1 4.5 4.5 0 0 1-.5 9H7Z"/><path d="m9 13 2 2 4-4"/>',
+    uyari: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/>',
+    not: '<path d="M13 20H5V4h14v10l-6 6Zm0 0v-6h6M8 8h8M8 11h5"/>',
     ev: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/>',
     grafik: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
     tara: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M7 12h10"/>',
@@ -349,7 +356,8 @@
   async function sunucuErisiminiDogrula() {
     try {
       const r = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
-      if (!r.ok) {
+      const saglik = r.ok ? await r.json() : null;
+      if (saglik?.ok !== true || saglik.uygulama !== 'eczam') {
         cevrimiciMi = false;
         sunucuYanitVerdi = false;
         return false;
@@ -458,11 +466,12 @@
   // ---------- Duzen (iskelet) ----------
   const uyg = $('#uygulama');
   const gezinme = $('#alt-gezinme');
+  const karekodMenuAcik = yerel('eczam:karekod-menu', true) !== false;
   const SEKMELER = [
     { k: 'ozet', ad: 'Özet', ikon: 'ev' },
     { k: 'urunler', ad: 'Ürünler', ikon: 'kutu' },
     { k: 'asistan', ad: 'Asistan', ikon: 'ai', sinif: 'ai' },
-    { k: 'tara', ad: 'Tara', ikon: 'tara' },
+    { k: 'tara', ad: karekodMenuAcik ? 'Karekod' : 'Tara', ikon: 'tara' },
     { k: 'bildirim', ad: 'Bildirim', ikon: 'zil' }
   ];
   let bildirimSayisi = 0;
@@ -559,20 +568,24 @@
     const saat = new Date().getHours();
     return saat < 6 ? 'İyi geceler' : saat < 12 ? 'Günaydın' : saat < 18 ? 'İyi günler' : 'İyi akşamlar';
   }
-  function cerceve(baslik, aktif, icerik, { geri = false, selam = false } = {}) {
+  function cerceve(baslik, aktif, icerik, { geri = false, selam = false, karekod = false } = {}) {
     document.body.classList.toggle('ai-zemin', aktif === 'asistan');
+    document.body.classList.toggle('karekod-zemin', karekod);
     mobilTemaUygula();
     const kisi = oturum.kullanici || {};
     const avatar = `<a class="yuvarlak avatar" href="#/profil" aria-label="Profil">${esc(baslar(kisi.ad_soyad))}</a>`;
     uyg.innerHTML = `
       ${
-        selam
+        karekod
+          ? `<header class="km-ust"><a class="km-marka" href="#/ozet" aria-label="Eczam ana sayfa"><img src="../img/logo-isaret.svg" alt="" />Eczam</a>
+             <span id="km-baglanti" role="status"></span></header>`
+          : selam
           ? `<header class="ust-bar selam-bar">
         <a class="selam" href="#/profil" aria-label="Profil"><span class="yuvarlak avatar">${esc(baslar(kisi.ad_soyad))}</span><span><small>${selamMetni()}</small><b>${esc(kisi.ad_soyad || '')}</b></span></a>
         <a class="yuvarlak" href="#/bildirim" aria-label="Bildirimler">${svg('zil')}${bildirimSayisi ? '<i class="nokta"></i>' : ''}</a>
       </header>`
           : `<header class="ust-bar">
-        ${geri ? `<a class="yuvarlak" href="#/ozet" aria-label="Geri">${svg('geri')}</a>` : `<a class="yuvarlak" href="#/ozet" aria-label="Eczam ana sayfa"><img src="../img/logo-isaret.svg" alt="" /></a>`}
+        ${geri ? `<a class="yuvarlak" href="${karekodMenuAcik && aktif === 'tara' ? '#/tara' : '#/ozet'}" aria-label="Geri">${svg('geri')}</a>` : `<a class="yuvarlak" href="#/ozet" aria-label="Eczam ana sayfa"><img src="../img/logo-isaret.svg" alt="" /></a>`}
         <h1>${esc(baslik)}</h1>
         ${avatar}
       </header>`
@@ -590,6 +603,7 @@
   const CIHAZ_ANAHTARI = 'eczam:cihaz-anahtar';
   const uygulamaIcinde = () => Boolean(window.Capacitor?.getPlatform?.() && window.Capacitor.getPlatform() !== 'web') || /Ecza(nem|m)App\//.test(navigator.userAgent);
   function girisEkrani(mesaj, sifreDegis) {
+    document.body.classList.remove('karekod-zemin');
     gezinme.hidden = true;
     document.body.classList.remove('ai-zemin');
     if (sifreDegis) {
@@ -1427,26 +1441,31 @@
     return { ilac: tam, ek: null, liste };
   }
 
-  async function taraEkrani() {
+  async function taraEkrani(params) {
     taramayiDurdur();
+    const secim = params?.get('mod');
+    const islem = secim === 'sorgu' || secim === 'notlar';
     cerceve(
-      'Tara',
+      islem ? (secim === 'sorgu' ? 'Ürün sorgula' : 'Notlar’a aktar') : 'Tara',
       'tara',
-      `<div class="cipler"><button class="hap secili" data-mod="notlar">Notlar</button><button class="hap" data-mod="sorgu">Sorgu</button><a class="hap" href="#/raf-sayim">Raf sayımı</a></div>
+      `${islem ? '' : '<div class="cipler"><button class="hap secili" data-mod="notlar">Notlar</button><button class="hap" data-mod="sorgu">Sorgu</button><a class="hap" href="#/raf-sayim">Raf sayımı</a></div>'}
       <div id="sayim-bilgi"></div><button class="hap" id="qr-toplu">Toplu okumayı aç</button><button class="hap" id="qr-liste" hidden>Okunan kodlar (0)</button>
       <div class="kamera kapali" id="kamera"><div>Kamera hazırlanıyor…</div></div>
       <form id="elle-form" style="display:flex;gap:10px">
         <input class="alan" id="elle" inputmode="search" placeholder="Barkod yazın veya karekod yapıştırın" aria-label="Barkod" autocomplete="off" />
         <button class="yuvarlak" style="background:var(--yesil);width:56px;height:56px" type="submit" aria-label="Ara">${svg('ara')}</button>
-      </form>`
+      </form>`,
+      { geri: islem }
     );
-    let mod = 'notlar';
+    const kameraAlani = $('#kamera');
+    let mod = secim === 'sorgu' ? 'sorgu' : 'notlar';
     let sonOkunan = '';
     let sonZaman = 0;
 
     // Raf sayımı ayrı ekrandadır (#/raf-sayim): çoklu okuma, raf/bölüm taslağı ve karşılaştırma orada
     const modGuncelle = () => {
       uyg.querySelectorAll('[data-mod]').forEach((b) => b.classList.toggle('secili', b.dataset.mod === mod));
+      $('#qr-toplu').hidden = mod !== 'notlar';
       $('#sayim-bilgi').innerHTML = mod === 'notlar' ? '<p>Okunan kodu Notlar’a göndermek için paylaşım menüsünden Notlar’ı seçin. Kod Eczam’a kaydedilmez.</p>' : '';
     };
     uyg.querySelectorAll('[data-mod]').forEach((b) =>
@@ -1502,7 +1521,8 @@
       sonZaman = simdi;
       if (navigator.vibrate) navigator.vibrate(40);
       try {
-        const { ilac, liste } = await barkodCoz(metin);
+        const { ilac, ek, liste } = await barkodCoz(metin);
+        if (!kameraAlani.isConnected) return;
         if (!ilac) {
           if (liste && liste.length) {
             const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik)">Eşleşenler</h2>${liste
@@ -1519,7 +1539,10 @@
           } else toast('Ürün bulunamadı');
           return;
         }
-        urunKarti(ilac);
+        if (islem && ek?.karekod) {
+          sayfaAc(`<h2>${esc(ilac.ad)}</h2><div class="satir"><div class="ad">Stok <b>${esc(ilac.stok)}</b>
+            <small>Parti ${esc(ek.karekod.parti_no || '—')} · SKT ${esc(ek.karekod.skt || '—')}</small></div></div>`);
+        } else urunKarti(ilac);
       } catch (e) {
         toast(e.message);
       }
@@ -1536,8 +1559,9 @@
     });
 
     // Kamera: yerel zxing (EAN-13, Code 128, QR, GS1 DataMatrix) — iOS WebView dahil her yerde calisir
-    const dur = await kameraBaslat($('#kamera'), okundu);
-    if (dur) tarayici = { dur };
+    const dur = await kameraBaslat(kameraAlani, okundu);
+    if (dur && kameraAlani.isConnected) tarayici = { dur };
+    else dur?.();
   }
 
   // ---------- Ekran: yapay zeka asistani ----------
@@ -1941,6 +1965,7 @@
         <label>Tema<select id="p-tema" class="alan">
           <option value="sistem">Cihaz teması</option><option value="light">Aydınlık</option><option value="dark">Karanlık</option>
         </select></label>
+        <label class="satir"><span class="ad">Karekod menüsü</span><input type="checkbox" id="p-karekod-menu" ${karekodMenuAcik ? 'checked' : ''} /></label>
         <a class="hap" style="text-align:center;text-decoration:none" href="/gizlilik.html">Gizlilik politikası</a>
         <button class="hap" id="p-sifre">Şifremi değiştir</button>
         ${(window.Capacitor?.getPlatform?.() === 'android' || /Ecza(nem|m)App\//.test(navigator.userAgent)) ? '<button class="hap" id="p-sunucu">Sunucuyu değiştir</button>' : ''}
@@ -1958,6 +1983,14 @@
       try { localStorage.setItem(temaAnahtari, temaSecimi.value); }
       catch { toast('Tema tercihi kaydedilemedi'); }
       mobilTemaUygula();
+    };
+    $('#p-karekod-menu').onchange = (e) => {
+      yerelYaz('eczam:karekod-menu', e.target.checked);
+      if (yerel('eczam:karekod-menu', true) === e.target.checked) location.reload();
+      else {
+        e.target.checked = karekodMenuAcik;
+        toast('Karekod menüsü tercihi kaydedilemedi');
+      }
     };
     const g = $('#p-gonder');
     if (g) g.onclick = async () => { await kuyruguBosalt(); profilEkrani(); };
@@ -2087,10 +2120,14 @@
     })).catch(() => {});
   }
 
-  const EKRANLAR = { ozet: ozetEkrani, satis: satisEkrani, tara: taraEkrani, urunler: urunlerEkrani, bildirim: bildirimEkrani, profil: profilEkrani, asistan: asistanEkrani };
+  const EKRANLAR = {
+    ozet: ozetEkrani, satis: satisEkrani, urunler: urunlerEkrani, bildirim: bildirimEkrani, profil: profilEkrani, asistan: asistanEkrani,
+    tara: (params) => karekodMenuAcik ? EKRANLAR.karekod(params) : taraEkrani(params),
+    'tara-islem': taraEkrani
+  };
   // Islem ekranlari (mobil-islemler.js) cekirdegin yardimcilariyla kaydolur
   const ekranTemizle = [];
-  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumuKapat, sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle };
+  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumuKapat, sunucuErisiminiDogrula, sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle };
   if (typeof window.EczamEklenti === 'function') Object.assign(EKRANLAR, window.EczamEklenti(cekirdekYardimcilari));
   // Karekodla raf sayımı (raf-sayim.js): giriş, kamera ve sonuç ekranları
   if (typeof window.EczamRafSayim === 'function') Object.assign(EKRANLAR, window.EczamRafSayim(cekirdekYardimcilari));
@@ -2099,7 +2136,7 @@
     ekranTemizle.forEach((f) => f());
     document.querySelectorAll('.perde').forEach((p) => p.remove());
     const [yol, sorgu] = location.hash.replace(/^#\/?/, '').split('?');
-    const ad = yol || 'ozet';
+    const ad = yol === 'karekod' ? 'tara' : yol || 'ozet';
     if (ad === 'giris') return girisEkrani();
     if (!oturum.kullanici) {
       try {

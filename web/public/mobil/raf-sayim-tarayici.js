@@ -340,10 +340,10 @@
       if (ses && ses.state === 'suspended') ses.resume();
     } catch { ses = null; }
   }
-  function bildir(tur) {
+  function bildir(tur, { ses: sesAcik = true, titresim = true } = {}) {
     const nav = kok.navigator;
-    if (nav && typeof nav.vibrate === 'function') nav.vibrate(tur === 'yeni' ? 35 : tur === 'zaten' ? [25, 50, 25] : [120, 60, 120]);
-    if (!ses) return;
+    if (titresim && nav && typeof nav.vibrate === 'function') nav.vibrate(tur === 'yeni' ? 35 : tur === 'zaten' ? [25, 50, 25] : [120, 60, 120]);
+    if (!sesAcik || !ses) return;
     try {
       const o = ses.createOscillator();
       const g = ses.createGain();

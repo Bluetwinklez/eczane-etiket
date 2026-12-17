@@ -1,5 +1,5 @@
 // Eczam Mobil — karekodla raf sayımı ekranları. mobil.js'ten ÖNCE yüklenir ve window.EczamRafSayim(M) ile
-// üç ekran kaydeder: #/raf-sayim (sayım ve raf/bölüm seçimi), #/raf-sayim-tara (kamera), #/raf-sayim-sonuc (liste).
+// Karekod menüsünü ve mevcut raf seçimi, kamera ve sonuç ekranlarını kaydeder.
 // Okumalar önce telefondaki taslağa yazılır (raf-sayim-cekirdek.js), bağlantı varken hemen, yoksa sonra gönderilir.
 window.EczamRafSayim = (M) => {
   'use strict';
@@ -28,6 +28,7 @@ window.EczamRafSayim = (M) => {
   const yerelKontroller = (t) => t.okumalar.filter((o) => o.yerel_kontrol || o.sonuc?.durum === 'skt_belirsiz');
 
   let kamera = null;
+  let menuTemizle = () => {};
   let aktif = null; // { taslak, guncelle, esitlePlanla, cevreTemizle, onlineOldu, offlineOldu }
   const kamerayiKapat = () => {
     if (kamera) kamera.dur();
@@ -39,6 +40,7 @@ window.EczamRafSayim = (M) => {
     aktif = null;
   };
   M.ekranTemizle.push(aktifTemizle);
+  M.ekranTemizle.push(() => menuTemizle());
   window.addEventListener('online', () => {
     if (aktif?.onlineOldu) aktif.onlineOldu();
     for (const plan of arkaPlan.values()) {
@@ -141,6 +143,7 @@ window.EczamRafSayim = (M) => {
   const adlar = new Map();
   M.oturumTemizle?.push(() => {
     aktifTemizle();
+    menuTemizle();
     for (const anahtar of arkaPlan.keys()) arkaPlaniDurdur(anahtar);
     adlar.clear();
   });
@@ -290,6 +293,361 @@ window.EczamRafSayim = (M) => {
     }));
   }
 
+  // ---------- Karekod menüsü ----------
+  const KM_AYAR = 'eczam:karekod-tarama';
+  const KM_CIHAZ = 'eczam:raf-cihazi';
+  function cihazKimligi() {
+    const cihaz = M.yerel(KM_CIHAZ, null) || C.yeniKimlik();
+    yerelYaz(KM_CIHAZ, cihaz);
+    if (M.yerel(KM_CIHAZ, null) !== cihaz) throw new Error('Telefon kimliği kaydedilemedi.');
+    return cihaz;
+  }
+  const kmMetin = (m) => esc(cevir(m));
+  const kmIkon = (ad) => M.svg?.(ad) || '';
+  const kmYol = (ekran, secim = '') => '#/tara?ekran=' + ekran + (secim ? '&raf=' + encodeURIComponent(secim) : '');
+  const rafKimligi = (r) => r.sayim_id + ':' + (r.istemci_id ?? r.bolum.istemci_id);
+  const taslakYolu = (t) => '#/raf-sayim-tara?t=' + encodeURIComponent(t.anahtar);
+  const rafAdiKarsilastir = (ad) => ad.trim().normalize('NFC').toLocaleLowerCase('tr-TR');
+  const kmRafTarihi = (zaman) => new Date(zaman).toLocaleString(YEREL, { dateStyle: 'short', timeStyle: 'short' });
+  const kmDugme = (yol, ad, ikon, sinif = '') => `<a href="${esc(yol)}" class="km-dugme ${sinif}">${kmIkon(ikon)}<span>${kmMetin(ad)}</span></a>`;
+  const kmSatir = (yol, ad, alt, ikon, sinif = '') => `<a href="${esc(yol)}" class="km-satir">
+    <span class="km-simge ${sinif}">${kmIkon(ikon)}</span><span><strong>${kmMetin(ad)}</strong>${alt ? `<small>${esc(alt)}</small>` : ''}</span>${kmIkon('ileri')}</a>`;
+  const KM_KUTU = `<svg class="km-kutu" viewBox="0 0 130 130" aria-hidden="true">
+    <defs><linearGradient id="km-kutu-on" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#dde7fa"/></linearGradient>
+      <linearGradient id="km-kutu-yan" x2="0" y2="1"><stop stop-color="#dbe4f4"/><stop offset="1" stop-color="#9eb4d3"/></linearGradient></defs>
+    <g transform="rotate(-10 65 65)"><path d="M12 44 43 28l28 7v55l-31 16-28-9Z" fill="#0caaa0"/>
+      <path d="M12 44 43 28l28 7-31 17Z" fill="#8de3e2"/>
+      <path d="m59 23 34-12 22 10v62L81 95l-22-10Z" fill="#b6b8f4"/><path d="m59 23 34-12 22 10-34 13Z" fill="#fff"/>
+      <path d="m29 49 57-18 24 10v62l-57 17-24-10Z" fill="url(#km-kutu-yan)"/>
+      <path d="m29 49 57-18 24 10-57 17Z" fill="#fff"/><path d="m53 58 57-17v62l-57 17Z" fill="url(#km-kutu-on)"/>
+      <path d="m29 94 24 10v8l-24-10Z" fill="#007c80"/><path d="m53 104 57-17v8l-57 17Z" fill="#16a99e"/>
+      <path d="m36 63 10 4m-10 1 10 4m-10 1 7 3" stroke="#687e9e" stroke-width="2" fill="none" stroke-linecap="round"/>
+      <g transform="matrix(2.4 -.72 0 2.4 65 66)" fill="#152336">
+        <path d="M0 0h1v13h12v1H0zM2 0h1v1H2zm2 0h1v1H4zm2 0h1v1H6zm2 0h1v1H8zm2 0h1v1h-1zm2 0h1v1h-1zM12 2h1v1h-1zm0 2h1v1h-1zm0 2h1v1h-1zm0 2h1v1h-1zm0 2h1v1h-1zm0 2h1v1h-1z"/>
+        <path d="M2 2h3v2H4v2H2zm4 0h2v1h3v2H7V4H6zM5 5h2v2H5zm4 1h2v3H9zM2 8h2v3H2zm3 0h3v2H7v2H5zm4 2h2v2H9zM2 12h2v1H2z"/>
+      </g></g>
+    <path d="M17 35V23a4 4 0 0 1 4-4h12m64 0h12a4 4 0 0 1 4 4v12m0 57v12a4 4 0 0 1-4 4H97m-64 0H21a4 4 0 0 1-4-4V92" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none"/>
+  </svg>`;
+
+  function menuRaflari(yerelTaslaklar, sunucuRaflari, bilgi) {
+    const raflar = new Map(sunucuRaflari.map((r) => [rafKimligi(r), { ...r, sonKayit: Date.parse(r.guncelleme?.replace(' ', 'T') + 'Z') }]));
+    for (const t of yerelTaslaklar) {
+      const anahtar = rafKimligi(t);
+      const sunucu = raflar.get(anahtar);
+      const sayac = C.ozet(t);
+      const sunucuBolumu = bilgi?.sayim?.id === t.sayim_id && bilgi.bolumler?.find((r) => r.istemci_id === t.bolum.istemci_id);
+      const sayimKapali = t.kapali || sunucuBolumu?.durum === 'iptal' || (bilgi && bilgi.sayim?.id !== t.sayim_id);
+      const durum = sunucu?.durum === 'bitti' || t.bolum.gonderilen_durum === 'bitti' ? 'bitti'
+        : sayimKapali ? 'kapali' : t.bolum.durum === 'bitti' ? 'teslim_bekliyor' : t.bolum.durum;
+      raflar.set(anahtar, {
+        ...sunucu, ...sayac, taslak: t, sayim_id: t.sayim_id, istemci_id: t.bolum.istemci_id, ad: t.bolum.ad,
+        durum, sonKayit: t.guncelleme
+      });
+    }
+    return [...raflar.values()].sort((a, b) => (b.sonKayit || 0) - (a.sonKayit || 0));
+  }
+
+  const rafDevamEdebilir = (r) => r.taslak && ['acik', 'duraklatildi'].includes(r.durum);
+  const rafDurumu = (r) => ({
+    bitti: 'Tamamlandı', kapali: 'Sayım kapanmış', teslim_bekliyor: 'Gönderim bekliyor', acik: r.taslak ? 'Yarım kalan taslak' : 'Açık'
+  })[r.durum] || BOLUM_DURUM[r.durum] || 'Açık';
+  const rozetMetni = (s) => cevir('N onaylı · M bekliyor').replace('N', s.onayli ?? '—').replace('M', s.bekleyen ?? (s.durum === 'bitti' ? 0 : '—'));
+
+  async function menuEkrani(params = new URLSearchParams()) {
+    const ekran = params.get('ekran') || 'menu';
+    const basliklar = { menu: 'Karekod', raflar: 'Raflarım', yeni: 'Yeni raf', baslat: 'Yeni sayım başlat', katil: 'Açık sayıma katıl',
+      ozet: 'Raf özeti', gecmis: 'Sayım geçmişi', skt: 'Yaklaşan SKT listesi', kontroller: 'Kontrol bekleyen ürünler', ayarlar: 'Tarama ayarları' };
+    const baslik = basliklar[ekran] || basliklar.menu;
+    cerceve(baslik, 'tara', `<div class="km-baslik">
+      ${ekran === 'menu' ? '' : `<a href="#/tara" class="km-yuvarlak" aria-label="${kmMetin('Geri')}">${kmIkon('geri')}</a>`}
+      <h1>${kmMetin(baslik)}</h1><button id="km-yardim" class="km-yuvarlak" type="button" aria-label="${kmMetin('Yardım')}">${kmIkon('yardim')}</button>
+    </div><div id="km-icerik"><p class="km-kart" role="status">${kmMetin('Yükleniyor…')}</p></div>`, { karekod: true });
+    const kutu = $('#km-icerik');
+    const ag = $('#km-baglanti');
+    const oturumKapsami = sahip();
+    let kapandi = false;
+    let yoklamaSirasi = 0;
+    const canli = () => !kapandi && kutu.isConnected && sahip() === oturumKapsami;
+    const baglantiYaz = (metin, bagli = false) => {
+      if (!canli()) return;
+      ag.innerHTML = `<span class="${bagli ? 'km-bagli' : 'km-bekliyor'}">${kmIkon(bagli ? 'bulut' : 'uyari')}${kmMetin(metin)}</span>`;
+    };
+    const baglantiKontrol = async () => {
+      const sira = ++yoklamaSirasi;
+      const bagli = navigator.onLine && await M.sunucuErisiminiDogrula();
+      if (sira !== yoklamaSirasi) return;
+      baglantiYaz(bagli ? 'Bağlı' : navigator.onLine ? 'Sunucuya ulaşılamıyor' : 'Çevrimdışı', bagli);
+    };
+    baglantiYaz('Bağlantı kontrol ediliyor');
+    const yoklama = M.gorunurYoklama({ canli, bekle: () => 15000, calis: async () => {
+      await baglantiKontrol();
+      yoklama.planla();
+    } });
+    window.addEventListener('online', baglantiKontrol);
+    window.addEventListener('offline', baglantiKontrol);
+    menuTemizle = () => {
+      kapandi = true;
+      yoklama.durdur();
+      window.removeEventListener('online', baglantiKontrol);
+      window.removeEventListener('offline', baglantiKontrol);
+    };
+    const agSonucu = baglantiKontrol();
+    yoklama.planla();
+    $('#km-yardim').onclick = () => sayfaAc(`<h2>${kmMetin('Karekod yardımı')}</h2>
+      <p>${kmMetin('Sayım için bir raf açın veya kaydedilen taslağa dönün. Ürün sorgusu ve Notlar’a aktarma ayrı işlemlerdir.')}</p>`);
+
+    if (ekran === 'ayarlar') return menuAyarlari(kutu);
+    const [bilgi, sunucuRaflari, yerelTaslaklar] = await Promise.all([
+      get('/api/raf-sayim/acik').catch(() => null), get('/api/raf-sayim/raflarim').catch(() => []), taslaklar(), agSonucu
+    ]);
+    if (!canli()) return;
+    const raflar = menuRaflari(yerelTaslaklar, sunucuRaflari, bilgi);
+    const acikSayim = bilgi?.sayim;
+    const yetkili = bilgi?.yetki?.baslatabilir ?? ['admin', 'eczaci'].includes(oturum.kullanici?.rol);
+    const devam = raflar.find((r) => rafDevamEdebilir(r) && (!bilgi || acikSayim?.id === r.sayim_id));
+    const biten = raflar.find((r) => r.durum === 'bitti');
+    const raf = devam || (!acikSayim ? biten : null);
+    const acikRaflar = raflar.filter((r) => r.durum !== 'bitti' && r.durum !== 'kapali' && (r.sayim_durumu ?? 'acik') === 'acik' &&
+      (!bilgi || acikSayim?.id === r.sayim_id));
+    const sayimEylemi = yetkili ? 'Yeni sayım başlat' : 'Açık sayıma katıl';
+    const sayimYolu = kmYol(yetkili ? 'baslat' : 'katil');
+
+    if (ekran === 'menu') {
+      const birincil = devam
+        ? kmDugme(taslakYolu(devam.taslak), 'Taramaya devam et', 'tara', 'km-birincil')
+        : kmDugme(acikSayim ? kmYol(yetkili ? 'yeni' : 'katil') : sayimYolu, acikSayim && yetkili ? 'Yeni raf' : sayimEylemi, 'ok', 'km-birincil');
+      const rafAdedi = cevir('N açık raf · M tamamlandı').replace('N', acikRaflar.length).replace('M', raflar.filter((r) => r.durum === 'bitti').length);
+      kutu.innerHTML = `<section class="km-hero">${KM_KUTU}<div class="km-hero-metin">
+        <p class="km-ust-etiket"><span aria-hidden="true">●</span> ${kmMetin(devam || acikSayim ? 'DEVAM EDEN SAYIM' : biten ? 'RAF TAMAMLANDI' : 'RAF SAYIMI')}</p>
+        <h2>${esc(raf?.ad || acikSayim?.aciklama || cevir(bilgi ? 'Açık sayım yok' : 'Sayım bilgisi alınamadı'))}</h2>
+        <p>${raf ? esc(rozetMetni(raf)) : kmMetin(acikSayim ? 'Taramak için bir raf seçin.' : yetkili ? 'Kutuları raflara göre sayın.' : 'Sayımı eczacı başlatır.')}</p>
+        </div>${birincil}</section>
+        <div class="km-ikili">${kmDugme(kmYol('yeni'), 'Yeni raf', 'arti')}${kmDugme(raf ? kmYol('ozet', rafKimligi(raf)) : kmYol('raflar'), 'Raf özeti', 'grafik')}</div>
+        <h2 class="km-diger">${kmMetin('Diğer işlemler')}</h2>
+        <div class="km-grup">
+          ${kmSatir('#/tara-islem?mod=sorgu', 'Ürün sorgula', cevir('Stok, parti ve son kullanma tarihi'), 'ara')}
+          ${kmSatir('#/tara-islem?mod=notlar', 'Notlar’a aktar', cevir('Kodları sayım dışında topla'), 'not', 'km-mor')}
+          ${kmSatir(kmYol('raflar'), 'Raflarım', bilgi || raflar.length ? rafAdedi : '', 'liste', 'km-yesil')}
+        </div><details class="km-grup km-ekislemler"><summary>${kmMetin('Daha fazla işlem')}</summary>
+          ${kmSatir(kmYol('gecmis'), 'Sayım geçmişi', '', 'liste')}
+          ${kmSatir(kmYol('skt'), 'Yaklaşan SKT listesi', '', 'kutu', 'km-sari')}
+          ${kmSatir(kmYol('kontroller'), 'Kontrol bekleyen ürünler', '', 'uyari', 'km-sari')}
+          ${kmSatir(kmYol('ayarlar'), 'Tarama ayarları', '', 'tara', 'km-mor')}
+        </details>`;
+      return;
+    }
+
+    if (ekran === 'raflar') {
+      kutu.innerHTML = `<div class="km-grup">${raflar.length ? raflar.map((r) => kmSatir(kmYol('ozet', rafKimligi(r)), r.ad,
+        [cevir(rafDurumu(r)), rozetMetni(r), r.taslak && yerelTaslaklar.length > 1 ? cevir('Son kayıt') + ' ' + kmRafTarihi(r.sonKayit) : ''].filter(Boolean).join(' · '),
+        r.durum === 'bitti' ? 'liste' : 'raf', r.durum === 'bitti' ? 'km-yesil' : '')).join('') : `<p class="km-kart">${kmMetin('Henüz kayıtlı raf yok.')}</p>`}</div>
+        ${kmDugme(kmYol('yeni'), 'Yeni raf', 'arti', 'km-ayri')}`;
+      return;
+    }
+
+    if (ekran === 'ozet') {
+      const secilen = raflar.find((r) => rafKimligi(r) === params.get('raf'));
+      if (!secilen) {
+        kutu.innerHTML = `<p class="km-kart">${kmMetin('Raf bulunamadı.')}</p>${kmDugme(kmYol('raflar'), 'Raflarım', 'liste')}`;
+        return;
+      }
+      const t = secilen.taslak;
+      kutu.innerHTML = `<section class="km-kart"><h2>${esc(secilen.ad)}</h2><p>${kmMetin(rafDurumu(secilen))} · ${esc(rozetMetni(secilen))}</p>
+        ${t ? `<p>${esc(sayacMetni(secilen, ['tekrar', 'kontrol']))}</p>` : ''}
+        ${rafDevamEdebilir(secilen) ? kmDugme(taslakYolu(t), 'Taramaya devam et', 'tara') : ''}
+        ${secilen.durum === 'teslim_bekliyor' ? kmDugme('#/raf-sayim', 'Gönderimi incele', 'gonder') : ''}
+        ${!t && acikSayim?.id === secilen.sayim_id && !secilen.okunan && ['acik', 'atanmis', 'duraklatildi'].includes(secilen.durum)
+          ? kmDugme(kmYol('yeni', rafKimligi(secilen)), 'Rafı aç', 'tara') : ''}
+        ${kmDugme('#/raf-sayim-sonuc?id=' + secilen.sayim_id, 'Sayım sonuçları', 'grafik')}</section>`;
+      return;
+    }
+
+    if (ekran === 'gecmis' || ekran === 'skt' || ekran === 'kontroller') {
+      await menuListesi(kutu, ekran, acikSayim, raflar, canli);
+      return;
+    }
+
+    if (ekran === 'baslat' && yetkili && bilgi && !acikSayim) {
+      kutu.innerHTML = `<form id="km-baslat" class="km-kart"><label for="km-aciklama">${kmMetin('Açıklama')}</label>
+        <input id="km-aciklama" class="alan" maxlength="200" autocomplete="off" />
+        <button class="km-dugme" type="submit">${kmMetin('Yeni sayım başlat')}</button></form>`;
+      $('#km-baslat').onsubmit = async (e) => {
+        e.preventDefault();
+        const dugme = e.submitter;
+        if (dugme) dugme.disabled = true;
+        try {
+          await post('/api/sayimlar', { tur: 'karekod', aciklama: $('#km-aciklama').value.trim() || 'Raf sayımı' });
+          if (canli()) location.hash = kmYol('yeni');
+        } catch (err) {
+          if (canli()) toast(err.message);
+        } finally {
+          if (dugme) dugme.disabled = false;
+        }
+      };
+      return;
+    }
+
+    if (!acikSayim) {
+      kutu.innerHTML = `<p class="km-kart">${kmMetin(!bilgi ? 'Sayım bilgisi alınamadı' : yetkili ? 'Açık sayım yok' : 'Sayımı eczacı başlatır.')}
+        </p>${yetkili && bilgi ? kmDugme(sayimYolu, sayimEylemi, 'arti') : '<button type="button" id="km-yenile" class="km-dugme">' + kmMetin('Yeniden dene') + '</button>'}`;
+      const yenile = $('#km-yenile');
+      if (yenile) yenile.onclick = () => { menuTemizle(); menuEkrani(params); };
+      return;
+    }
+
+    if (ekran === 'katil') {
+      kutu.innerHTML = `<div class="km-kart"><h2>${esc(acikSayim.aciklama || cevir('Raf sayımı'))}</h2>
+        <button type="button" id="km-katil" class="km-dugme">${kmMetin('Açık sayıma katıl')}</button>
+        ${kmDugme(kmYol('raflar'), 'Raflarım', 'liste')}</div>`;
+      $('#km-katil').onclick = async (e) => {
+        const dugme = e.currentTarget;
+        dugme.disabled = true;
+        try {
+          await post(`/api/raf-sayim/${acikSayim.id}/cihaz-katil`, { cihaz_id: cihazKimligi() });
+          if (canli()) location.hash = kmYol(acikRaflar.length ? 'raflar' : 'yeni');
+        } catch (err) {
+          if (canli()) toast(cevir(err.message));
+        } finally {
+          dugme.disabled = false;
+        }
+      };
+      return;
+    }
+    yeniRafFormu(kutu, acikSayim, params, raflar, sunucuRaflari, bilgi.bolumler, canli);
+  }
+
+  async function menuListesi(kutu, ekran, sayim, raflar, canli) {
+    const satir = (ad, alt) => `<div class="km-kart km-kayit"><strong>${esc(ad)}</strong><small>${esc(alt)}</small></div>`;
+    try {
+      if (ekran === 'gecmis') {
+        const gecmis = await get('/api/raf-sayim/gecmis');
+        if (!canli()) return;
+        kutu.innerHTML = `<div class="km-grup">${gecmis.map((s) => kmSatir('#/raf-sayim-sonuc?id=' + s.id,
+          s.aciklama || cevir('Sayım') + ' #' + s.id,
+          cevir(s.durum === 'tamamlandi' ? 'Tamamlandı' : 'İptal') + ' · ' + tarihKisa(s.bitis || s.baslangic), 'liste')).join('') ||
+          `<p class="km-kart">${kmMetin('Henüz sayım geçmişi yok.')}</p>`}</div>`;
+        return;
+      }
+      const id = sayim?.id ?? raflar.find((r) => r.durum === 'bitti')?.sayim_id;
+      const veri = id ? await get(`/api/raf-sayim/${id}/menu-listeleri`) : { skt: [], kontroller: [] };
+      if (!canli()) return;
+      const yerel = ekran === 'kontroller' ? raflar.filter((r) => r.taslak && (!id || r.sayim_id === id)).flatMap((r) =>
+        yerelKontroller(r.taslak).filter((o) => o.yerel_kontrol).map((o) => satir(r.ad, cevir(C.KONTROL_NEDENLERI[o.sonuc?.durum] || 'Kontrol')))) : [];
+      const kayitlar = ekran === 'skt'
+        ? veri.skt.map((s) => satir(s.ad, [s.raf, s.parti_no, tarihKisa(s.skt), s.adet + ' ' + cevir('kutu')].filter(Boolean).join(' · ')))
+        : veri.kontroller.map((k) => satir(k.ilac_adi || k.bolum_adi || cevir('Kontrol'), k.aciklama || ''));
+      kutu.innerHTML = [...kayitlar, ...yerel].join('') || `<p class="km-kart">${kmMetin('Bu listede ürün yok')}</p>`;
+    } catch (err) {
+      if (canli()) kutu.innerHTML = hataKutusu(err);
+    }
+  }
+
+  const taramaAyari = () => M.yerel?.(KM_AYAR, {}) || {};
+  function menuAyarlari(kutu) {
+    const ayar = taramaAyari();
+    kutu.innerHTML = `<div class="km-kart km-ayar">
+      <label><input id="km-ses" type="checkbox" ${ayar.ses !== false ? 'checked' : ''}/> ${kmMetin('Tarama sesi')}</label>
+      <label><input id="km-titresim" type="checkbox" ${ayar.titresim !== false ? 'checked' : ''}/> ${kmMetin('Tarama titreşimi')}</label>
+    </div>`;
+    const ses = $('#km-ses');
+    const titresim = $('#km-titresim');
+    const kaydet = () => yerelYaz(KM_AYAR, { ses: ses.checked, titresim: titresim.checked });
+    ses.onchange = titresim.onchange = kaydet;
+  }
+
+  function yeniRafFormu(kutu, sayim, params, raflar, sunucuRaflari, bolumler, canli) {
+    const secilen = raflar.find((r) => r.sayim_id === sayim.id && rafKimligi(r) === params.get('raf'));
+    kutu.innerHTML = `<form id="km-yeni" class="km-kart">
+      <label for="km-raf-ad">${kmMetin('Raf adı veya etiket kodu')}</label>
+      <input class="alan" id="km-raf-ad" maxlength="80" required autocomplete="off" value="${esc(secilen?.ad || '')}"/>
+      <button class="km-dugme" id="km-etiket" type="button">${kmIkon('tara')}${kmMetin('Raf etiketini okut')}</button>
+      <div id="km-etiket-kamera" class="kamera kapali" hidden></div>
+      <button class="km-dugme" type="submit">${kmMetin('Rafı aç ve tara')}</button>
+      <p id="km-raf-uyari" role="alert" hidden></p>
+    </form>`;
+    const form = $('#km-yeni');
+    const girdi = $('#km-raf-ad');
+    const kameraAlani = $('#km-etiket-kamera');
+    const etiket = $('#km-etiket');
+    const gonder = $('button[type="submit"]', form);
+    const uyari = $('#km-raf-uyari');
+    const uyariYaz = (mesaj) => { uyari.hidden = !mesaj; uyari.textContent = cevir(mesaj); };
+    let durdur = null;
+    let etiketOkundu = false;
+    let bekliyor = false;
+    const kameraKapat = () => { durdur?.(); durdur = null; };
+    const oncekiTemizlik = menuTemizle;
+    menuTemizle = () => { kameraKapat(); oncekiTemizlik(); };
+    etiket.onclick = async () => {
+      etiket.disabled = true;
+      etiketOkundu = false;
+      kameraAlani.hidden = false;
+      const dur = await M.kameraBaslat(kameraAlani, (kod) => {
+        if (!canli() || etiketOkundu) return;
+        const ad = String(kod).trim().replace(/^raf:\s*/i, '').trim();
+        if (!rafAdiGecerli(ad) || window.EczamGS1.karekodMu(ad)) {
+          uyariYaz('Raf etiketi okunamadı. Raf adını elle girebilirsiniz.');
+          return;
+        }
+        etiketOkundu = true;
+        girdi.value = ad;
+        kameraKapat();
+        kameraAlani.hidden = true;
+        etiket.disabled = false;
+        uyariYaz('');
+        girdi.focus();
+      });
+      if (!canli() || etiketOkundu) dur?.();
+      else durdur = dur;
+      if (canli() && !dur) etiket.disabled = false;
+    };
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if (bekliyor) return;
+      const ad = girdi.value.trim();
+      if (!rafAdiGecerli(ad)) return uyariYaz('Geçerli bir raf adı veya etiket kodu girin.');
+      const ayniAd = (r) => r.durum !== 'iptal' && rafAdiKarsilastir(r.ad) === rafAdiKarsilastir(ad);
+      bekliyor = gonder.disabled = true;
+      uyariYaz('');
+      try {
+        const taslaklarSon = await taslaklar();
+        if (!canli()) return;
+        const mevcut = menuRaflari(taslaklarSon, sunucuRaflari, { sayim, bolumler }).find((r) => r.sayim_id === sayim.id && ayniAd(r));
+        const sunucuRaf = bolumler.find(ayniAd);
+        const cihaz = cihazKimligi();
+        if (sunucuRaf?.cihaz_id && sunucuRaf.cihaz_id !== cihaz) return uyariYaz('Bu raf başka bir telefonda açık veya o telefona atanmış.');
+        if (mevcut?.taslak) {
+          location.hash = rafDevamEdebilir(mevcut) ? taslakYolu(mevcut.taslak) : kmYol('ozet', rafKimligi(mevcut));
+          return;
+        }
+        if (sunucuRaf && (!mevcut || sunucuRaf.okunan || !['atanmis', 'acik', 'duraklatildi'].includes(sunucuRaf.durum))) {
+          if (mevcut) location.hash = kmYol('ozet', rafKimligi(mevcut));
+          else uyariYaz('Bu raf sayımda zaten var.');
+          return;
+        }
+        const t = C.yeniTaslak({ sahip: sahip(), sayimId: sayim.id, bolumAdi: sunucuRaf?.ad || ad, kimlik: sunucuRaf?.istemci_id });
+        t.bolum.cihaz_id = cihaz;
+        t.bolum.raf_ac = true;
+        await taslagiYaz(t);
+        if (!canli()) return;
+        const { hata } = await esitle(t);
+        if (['RAF_BASKA_CIHAZ', 'RAF_ZATEN_VAR'].includes(hata?.kod)) await depo().sil(t.anahtar);
+        if (!canli()) return;
+        if (hata) throw hata;
+        location.hash = taslakYolu(t);
+      } catch (err) {
+        if (canli()) uyariYaz(err.message);
+      } finally {
+        bekliyor = gonder.disabled = false;
+      }
+    };
+  }
+
+  function rafAdiGecerli(ad) {
+    return ad.length > 0 && ad.length <= 80 && !ad.includes('://') &&
+      !Array.from(ad).some((harf) => harf.charCodeAt(0) < 32 || harf.charCodeAt(0) === 127);
+  }
+
   // ---------- Ekran 2: kamera ----------
   function sonKarti(okuma, tekrar = false) {
     const kutu = $('#rs-son');
@@ -361,6 +719,17 @@ window.EczamRafSayim = (M) => {
       location.hash = C.esitlemeBekliyor(taslak) ? '#/raf-sayim' : '#/raf-sayim-sonuc?id=' + taslak.sayim_id;
       return;
     }
+    if (taslak.bolum.raf_ac && !taslak.bolum.sunucu_id) {
+      const { hata } = await esitle(taslak);
+      if (location.hash !== hedef || !C.taslakKapsamaUygunMu(taslak, aktifKapsam())) return;
+      if (hata || !taslak.bolum.sunucu_id) {
+        if (['RAF_BASKA_CIHAZ', 'RAF_ZATEN_VAR'].includes(hata?.kod) && !taslak.okumalar.length) await depo().sil(taslak.anahtar);
+        if (location.hash !== hedef) return;
+        toast(cevir(hata?.message || 'Sayım bilgisi alınamadı'));
+        location.hash = kmYol('raflar');
+        return;
+      }
+    }
     cerceve('Raf sayımı', 'tara', `<section class="rs-ekran" aria-label="Raf sayımı kamerası">
       <div class="rs-ust"><div><b>${esc(taslak.bolum.ad)}</b><small>Sayım #${taslak.sayim_id}</small></div><span class="rs-ag" id="rs-ag" role="status" aria-live="polite"></span></div>
       ${kameraSayaclari()}
@@ -377,7 +746,9 @@ window.EczamRafSayim = (M) => {
       <div class="rs-dugmeler"><button type="button" class="hap" id="rs-duraklat">Duraklat</button><button type="button" class="hap rs-bitir" id="rs-bitir">Bitir ve kaydet</button></div>
       <a class="rs-geri" href="#/raf-sayim">Taslaklara dön</a>
     </section>`, { geri: true });
-    document.addEventListener('pointerdown', T.sesHazirla, { once: true });
+    const geriBildirim = taramaAyari();
+    if (geriBildirim.ses !== false) document.addEventListener('pointerdown', T.sesHazirla, { once: true });
+    const bildir = (tur) => T.bildir(tur, geriBildirim);
     const ekranKoku = $('.rs-ekran');
     const canli = () => ekranKoku.isConnected;
     const kameraMesaji = (metin) => {
@@ -543,7 +914,7 @@ window.EczamRafSayim = (M) => {
         for (const x of taslak.okumalar) {
           if (!x.sonuc || once.has(x.id)) continue;
           const durum = C.kutuDurumu(x);
-          T.bildir(durum === 'onayli' ? 'yeni' : durum === 'tekrar' ? 'zaten' : 'uyari');
+          bildir(durum === 'onayli' ? 'yeni' : durum === 'tekrar' ? 'zaten' : 'uyari');
         }
         guncelle();
         if (!C.esitlemeBekliyor(taslak)) esZaman.sifirla();
@@ -566,7 +937,7 @@ window.EczamRafSayim = (M) => {
         if (r.durum === 'kontrol') {
           if (r.yeni) {
             sonKarti(r.okuma);
-            T.bildir('uyari');
+            bildir('uyari');
             kaydet().catch(() => {});
             guncelle();
           }
@@ -589,7 +960,7 @@ window.EczamRafSayim = (M) => {
         if (r.durum === 'zaten') {
           if (r.bildir) {
             sonKarti(r.okuma, true);
-            T.bildir('zaten');
+            bildir('zaten');
             kaydet().catch(() => {});
             guncelle();
             return 'tekrar';
@@ -904,5 +1275,5 @@ window.EczamRafSayim = (M) => {
     yukle();
   }
 
-  return { 'raf-sayim': girisEkrani, 'raf-sayim-tara': taraEkrani, 'raf-sayim-sonuc': sonucEkrani };
+  return { karekod: menuEkrani, 'raf-sayim': girisEkrani, 'raf-sayim-tara': taraEkrani, 'raf-sayim-sonuc': sonucEkrani };
 };

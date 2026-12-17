@@ -58,22 +58,26 @@ function urunBulucu() {
 }
 const kapsamdaMi = (kapsam, ilac) => Boolean(ilac) && (!kapsam.kategori || ilac.kategori === kapsam.kategori) && (!kapsam.urun_tipi || ilac.urun_tipi === kapsam.urun_tipi);
 
-function bolumler(sayimId) {
+function bolumler(sayimId, kullanici = null) {
   return db.prepare(`
-    SELECT b.id, b.istemci_id, b.ad, b.durum, b.baslangic, b.guncelleme,
+    SELECT b.id, b.sayim_id, s.durum AS sayim_durumu, b.istemci_id, b.ad, b.durum, b.baslangic, b.guncelleme,
            b.atanmis, b.cevrimdisi_taslak, b.cihaz_id, b.cihaz_adi, b.atanan_kullanici_id,
            b.beklenen_kayit, b.iptal_gerekce, b.iptal_zamani, b.yeniden_atama_kaynak_id,
            u.ad_soyad AS kullanici_adi, a.ad_soyad AS atanan_adi, ip.ad_soyad AS iptal_eden_adi,
            (SELECT COUNT(*) FROM sayim_karekodlari c WHERE c.bolum_id = b.id) AS seri_okunan,
            (SELECT COUNT(*) FROM sayim_barkod_okumalari o WHERE o.bolum_id = b.id) AS seri_yok_okunan,
+           (SELECT COUNT(*) FROM sayim_karekodlari c WHERE c.bolum_id = b.id AND c.ilac_id IS NOT NULL) +
+           (SELECT COUNT(*) FROM sayim_barkod_okumalari o WHERE o.bolum_id = b.id AND o.ilac_id IS NOT NULL) AS onayli,
            (SELECT MAX(z) FROM (SELECT MAX(c.zaman) AS z FROM sayim_karekodlari c WHERE c.bolum_id = b.id
               UNION ALL SELECT MAX(o.zaman) FROM sayim_barkod_okumalari o WHERE o.bolum_id = b.id)) AS son_okuma
     FROM sayim_bolumleri b
+    JOIN sayimlar s ON s.id = b.sayim_id
     LEFT JOIN kullanicilar u ON u.id = b.kullanici_id
     LEFT JOIN kullanicilar a ON a.id = b.atanan_kullanici_id
     LEFT JOIN kullanicilar ip ON ip.id = b.iptal_eden_id
-    WHERE b.sayim_id = ?
-    ORDER BY b.id`).all(sayimId).map((b) => ({
+    ${kullanici ? `WHERE s.sube_id = ? AND (b.kullanici_id = ? OR b.atanan_kullanici_id = ?) AND b.durum != 'iptal'
+      ORDER BY b.guncelleme DESC, b.id DESC` : 'WHERE b.sayim_id = ? ORDER BY b.id'}`)
+    .all(...(kullanici ? [kullanici.sube_id, kullanici.id, kullanici.id] : [sayimId])).map((b) => ({
       ...b,
       atanmis: Boolean(b.atanmis),
       cevrimdisi_taslak: Boolean(b.cevrimdisi_taslak),
@@ -92,16 +96,16 @@ function cihazlar(sayimId) {
   `).all(sayimId);
 }
 
-function acikKontroller(sayimId) {
+function acikKontroller(sayimId, kullaniciId = null) {
   return db.prepare(`
     SELECT k.id, k.bolum_id, k.ilac_id, k.okuma_id, k.kod, k.tur, k.durum, k.aciklama, k.olusturma,
            b.ad AS bolum_adi, i.ad AS ilac_adi
     FROM sayim_kontrol_kayitlari k
     LEFT JOIN sayim_bolumleri b ON b.id = k.bolum_id
     LEFT JOIN ilaclar i ON i.id = k.ilac_id
-    WHERE k.sayim_id = ? AND k.durum = 'acik'
+    WHERE k.sayim_id = ? AND k.durum = 'acik' AND (? IS NULL OR b.kullanici_id = ? OR b.atanan_kullanici_id = ?)
     ORDER BY k.id
-  `).all(sayimId);
+  `).all(sayimId, kullaniciId, kullaniciId, kullaniciId);
 }
 
 const sayimOzeti = (s) => ({
@@ -121,6 +125,35 @@ router.get('/acik', (req, res) => {
     cihazlar: sayim ? cihazlar(sayim.id) : [],
     yetki: { baslatabilir: yoneticiMi(req), onaylayabilir: yoneticiMi(req), kor: !yoneticiMi(req) }
   });
+});
+
+router.get('/raflarim', (req, res) => {
+  res.json(bolumler(null, req.user).map(({ id, sayim_id, sayim_durumu, istemci_id, ad, durum, guncelleme, cihaz_id, onayli, okunan }) =>
+    ({ id, sayim_id, sayim_durumu, istemci_id, ad, durum, guncelleme, cihaz_id, onayli, okunan })));
+});
+
+router.get('/gecmis', (req, res) => {
+  res.json(db.prepare(`SELECT id, durum, aciklama, baslangic, bitis FROM sayimlar
+    WHERE sube_id = ? AND tur = 'karekod' AND durum != 'acik' ORDER BY id DESC LIMIT 100`).all(req.user.sube_id));
+});
+
+router.get('/:id/menu-listeleri', (req, res) => {
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  const bugun = yerelGun();
+  const skt = db.prepare(`SELECT i.ad, b.ad AS raf, c.parti_no, c.skt, COUNT(*) AS adet
+    FROM sayim_karekodlari c JOIN ilaclar i ON i.id = c.ilac_id
+    LEFT JOIN sayim_bolumleri b ON b.id = c.bolum_id
+    WHERE c.sayim_id = ? AND c.skt >= ?
+    GROUP BY c.ilac_id, c.bolum_id, c.parti_no, c.skt
+    ORDER BY c.skt, i.ad, b.ad`).all(sayim.id, bugun).filter((s) => tarihUyarisi(s.skt, bugun) === 'yakin');
+  const yonetici = yoneticiMi(req);
+  const kontroller = acikKontroller(sayim.id, yonetici ? null : req.user.id)
+    .map(({ id, bolum_adi, ilac_adi, tur, aciklama }) => ({
+      id, bolum_adi, ilac_adi,
+      aciklama: !yonetici && tur === 'hareket_belirsiz' ? 'Rafın yeniden sayılması gerekiyor' : aciklama
+    }));
+  res.json({ skt, kontroller });
 });
 
 // Cihaz katılım kaydı: sayım başında veya sırasında katılan her cihaz sunucuda kaydedilir
@@ -384,6 +417,7 @@ function okumalariDogrula(b) {
     if (typeof ad !== 'string' || !ad.trim() || ad.trim().length > 80) return 'Raf/bölüm adı 1-80 karakter olmalı';
     if (durum !== undefined && !BOLUM_DURUMLARI.has(durum)) return 'Bölüm durumu geçersiz';
     if (cihazId != null && (typeof cihazId !== 'string' || !CIHAZ_KIMLIK.test(cihazId))) return 'Cihaz kimliği geçersiz';
+    if (b.bolum.raf_ac === true && (!cihazId || b.paketli !== true)) return 'Raf açmak için cihaz kimliği gerekli';
     if (beklenenKayit != null && (!Number.isSafeInteger(beklenenKayit) || beklenenKayit < 0)) return 'Beklenen kayıt sayısı geçersiz';
   }
   const liste = b.okumalar ?? [];
@@ -464,6 +498,21 @@ router.post('/:id/okumalar', (req, res) => {
       if (oncekiBolum?.paket_surumu != null && (!paketli || oncekiBolum.durum === 'bitti')) {
         db.exec('ROLLBACK');
         return res.status(409).json({ error: 'Bu raf açık paket gönderimine uygun değil', kod: 'RAF_PAKET_DURUMU' });
+      }
+      if (req.body.bolum.raf_ac === true) {
+        const rafAdi = ad.trim().normalize('NFC').toLocaleLowerCase('tr-TR');
+        const ayniRaf = !oncekiBolum && db.prepare(`SELECT ad, cihaz_id FROM sayim_bolumleri
+          WHERE sayim_id = ? AND durum != 'iptal'`).all(sayim.id)
+          .find((r) => r.ad.trim().normalize('NFC').toLocaleLowerCase('tr-TR') === rafAdi);
+        const rafCihazi = oncekiBolum?.cihaz_id ?? ayniRaf?.cihaz_id;
+        if (rafCihazi && rafCihazi !== cihazId) {
+          db.exec('ROLLBACK');
+          return res.status(409).json({ error: 'Bu raf başka bir telefonda açık veya o telefona atanmış.', kod: 'RAF_BASKA_CIHAZ' });
+        }
+        if (ayniRaf) {
+          db.exec('ROLLBACK');
+          return res.status(409).json({ error: 'Bu raf sayımda zaten var. Raflarım ekranından açın.', kod: 'RAF_ZATEN_VAR' });
+        }
       }
       if (cihazId) {
         db.prepare(`

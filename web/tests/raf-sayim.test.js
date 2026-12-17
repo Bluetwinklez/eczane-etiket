@@ -28,6 +28,49 @@ async function acikSayimlariKapat() {
   for (const x of (await admin.get('/api/sayimlar')).data.filter((y) => y.durum === 'acik')) await admin.post(`/api/sayimlar/${x.id}/iptal`, {});
 }
 
+test('yeni raf Türkçe adıyla tek sefer açılır, ikinci telefon uyarılır ve raf kullanıcı listesinde kalır', async () => {
+  await acikSayimlariKapat();
+  const sayim = (await eczaci.post('/api/sayimlar', { tur: 'karekod' })).data;
+  const yol = `/api/raf-sayim/${sayim.id}/okumalar`;
+  const bolum = { istemci_id: randomUUID(), ad: 'Deneme IŞIK Rafı', cihaz_id: 'deneme-cihaz-1', durum: 'acik', raf_ac: true };
+  const gonder = (b) => eczaci.post(yol, { paketli: true, bolum: b, okumalar: [] });
+  const [birinci, ikinci] = await Promise.all([gonder(bolum), gonder({ ...bolum, istemci_id: randomUUID(), ad: 'deneme ışık rafı', cihaz_id: 'deneme-cihaz-2' })]);
+  assert.deepEqual([birinci.status, ikinci.status].sort(), [200, 409]);
+  const kabul = birinci.status === 200 ? birinci.data.bolum : ikinci.data.bolum;
+  const ret = birinci.status === 409 ? birinci : ikinci;
+  assert.equal(ret.data.kod, 'RAF_BASKA_CIHAZ');
+  const liste = await eczaci.get('/api/raf-sayim/raflarim');
+  assert.ok(liste.data.some((raf) => raf.id === kabul.id && raf.onayli === 0));
+  assert.ok(!(await kasiyer.get('/api/raf-sayim/raflarim')).data.some((raf) => raf.id === kabul.id));
+  const kapanis = await eczaci.post(`/api/raf-sayim/${sayim.id}/bolum-kapat`, {
+    istemci_id: kabul.istemci_id, son_sira: 0, kayit_sayisi: 0, surum: kabul.surum
+  });
+  assert.equal(kapanis.status, 200);
+  assert.ok((await eczaci.get('/api/raf-sayim/raflarim')).data.some((raf) => raf.id === kabul.id && raf.durum === 'bitti'));
+});
+
+test('karekod menüsü yaklaşan SKT kayıtlarını parti ve rafla gruplar, çalışana kendi kontrollerini gösterir', async () => {
+  await acikSayimlariKapat();
+  const sayim = (await eczaci.post('/api/sayimlar', { tur: 'karekod' })).data;
+  const url = '/api/raf-sayim/' + sayim.id;
+  const raf = { istemci_id: randomUUID(), ad: 'Deneme Raf 2', cihaz_id: 'deneme-cihaz-2', durum: 'acik', raf_ac: true };
+  const skt = C.yerelGun().replaceAll('-', '').slice(2);
+  const okumalar = [
+    karekod('8699504010012', 'DENEME1', skt, 'PARTI1'),
+    karekod('8699504010012', 'DENEME2', skt, 'PARTI1'),
+    karekod('8699504010012', 'DENEME3', skt, 'PARTI2'),
+    karekod('8690000000001', 'DENEME4', skt, 'PARTI2')
+  ].map((ham, i) => ({ ...okuma(ham), sira: i + 1 }));
+  const kayit = await kasiyer.post(url + '/okumalar', { paketli: true, bolum: raf, okumalar });
+  assert.equal(kayit.status, 200);
+  const liste = await kasiyer.get(url + '/menu-listeleri');
+  assert.equal(liste.status, 200);
+  assert.deepEqual(liste.data.skt.map(({ raf: ad, parti_no, adet }) => [ad, parti_no, adet]).sort(),
+    [['Deneme Raf 2', 'PARTI1', 2], ['Deneme Raf 2', 'PARTI2', 1]]);
+  assert.ok(liste.data.kontroller.some((k) => k.bolum_adi === 'Deneme Raf 2'));
+  assert.ok(liste.data.kontroller.every((k) => !Object.hasOwn(k, 'okuma_id')));
+});
+
 test('201 kayıt: ikinci paket kesilince raf açık kalır, ayrı kapanış doğrulanır ve tekrarlanabilir', async () => {
   await acikSayimlariKapat();
   const sayim = (await eczaci.post('/api/sayimlar', { tur: 'karekod' })).data;
