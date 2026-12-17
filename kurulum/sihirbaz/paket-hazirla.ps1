@@ -49,6 +49,8 @@ $web = Join-Path $Cikti 'web'
 New-Item -ItemType Directory -Path $web | Out-Null
 Kopyala (Join-Path $Kok 'web\server') (Join-Path $web 'server')
 Kopyala (Join-Path $Kok 'web\public') (Join-Path $web 'public')
+# Sürüm notları: sunucu CHANGELOG.md'yi web klasörünün bir üstünden okur
+Copy-Item (Join-Path $Kok 'CHANGELOG.md') $Cikti
 foreach ($d in 'package.json', 'package-lock.json', '.env.example') { Copy-Item (Join-Path $Kok "web\$d") $web }
 Push-Location $web
 try {

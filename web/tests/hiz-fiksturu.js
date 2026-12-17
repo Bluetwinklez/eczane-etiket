@@ -290,7 +290,7 @@ function testCocuguBaslat(mod, dbYolu, ...argumanlar) {
     [mod, ...argumanlar],
     {
       cwd: dizin,
-      execArgv: ['--no-warnings=ExperimentalWarning'],
+      execArgv: ['--no-warnings=ExperimentalWarning', '--expose-gc'],
       env: {
         ...env,
         PORT: '0',
@@ -373,9 +373,19 @@ async function ayriSunucuBaslat({ dbYolu }) {
     await mesajBekle('kota-sifirlandi', { tip: 'kota-sifirla' }, 5000);
   }
 
+  async function bellekOlc() {
+    const { rss, heapUsed, heapTotal, external, arrayBuffers } = await mesajBekle('bellek', { tip: 'bellek' }, 10000);
+    return { rss, heapUsed, heapTotal, external, arrayBuffers };
+  }
+
   async function sorguPlaniniAl(yol) {
     const { plan, hata } = await mesajBekle('sorgu-plani', { tip: 'sorgu-plani', yol }, 20000);
     return { plan, hata };
+  }
+
+  // Yedek sürerken sunucu yanıt vermeye devam etmeli: sonucu beklemeden döner, bitişi bekletir.
+  function yedekBaslat() {
+    return mesajBekle('yedek-bitti', { tip: 'yedek' }, 120000);
   }
 
   async function kapat() {
@@ -400,7 +410,9 @@ async function ayriSunucuBaslat({ dbYolu }) {
     pid: hazir.pid,
     surum: hazir.surum,
     kotaSifirla,
+    bellekOlc,
     sorguPlaniniAl,
+    yedekBaslat,
     kapat
   };
 }
@@ -614,8 +626,19 @@ async function cocukSunucuCalistir() {
     if (msg.tip === 'kota-sifirla') {
       app.locals.apiSinirlayici?.sifirla?.();
       process.send({ tip: 'kota-sifirlandi' });
+    } else if (msg.tip === 'bellek') {
+      // Ölçümden önce çöp toplanır: V8'in boş bellekten fazla ayırdığı eski nesil, gerçek tutulan belleği gizlemesin.
+      global.gc?.();
+      const m = process.memoryUsage();
+      process.send({ tip: 'bellek', rss: m.rss, heapUsed: m.heapUsed, heapTotal: m.heapTotal, external: m.external, arrayBuffers: m.arrayBuffers });
     } else if (msg.tip === 'kapat') {
       temizKapat();
+    } else if (msg.tip === 'yedek') {
+      // Günlük otomatik yedek: sunucu süreci kendi yedeğini alır, sonucu bildirir.
+      require('../server/yedek').gunlukYedekAl().then(
+        (sonuc) => process.send({ tip: 'yedek-bitti', sonuc }),
+        (hata) => process.send({ tip: 'yedek-bitti', hata: hata.message })
+      );
     } else if (msg.tip === 'sorgu-plani') {
       void sorguPlaniniCikar(msg.yol);
     }

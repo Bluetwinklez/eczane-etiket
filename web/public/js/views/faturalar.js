@@ -152,7 +152,8 @@
       if (view.acik === id) await view.render(container);
       let f;
       do {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+        // Sekme arkadayken seyrek sorulur, öne gelince beklemeden
+        await SayfaIsleri.yoklamaBekle(1500);
         f = await Api.get(`/api/faturalar/${id}`);
       } while (f.durum === 'okunuyor');
       if (view.acik === id) await view.render(container);

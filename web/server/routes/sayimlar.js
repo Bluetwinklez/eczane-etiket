@@ -15,9 +15,10 @@ const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(
 function sayimGetir(id, req) {
   const sayim = db
     .prepare(
-      `SELECT s.*, u.ad_soyad AS kullanici_adi, sb.ad AS sube_adi
+      `SELECT s.*, u.ad_soyad AS kullanici_adi, sb.ad AS sube_adi, o.ad_soyad AS onaylayan_adi
        FROM sayimlar s
        LEFT JOIN kullanicilar u ON u.id = s.kullanici_id
+       LEFT JOIN kullanicilar o ON o.id = s.onaylayan_id
        LEFT JOIN subeler sb ON sb.id = s.sube_id
        WHERE s.id = ?`
     )
@@ -303,10 +304,13 @@ router.post('/:id/tamamla', (req, res) => {
         sayim.sube_id,
         fark > 0 ? 'giris' : 'cikis',
         Math.abs(fark),
-        `Sayım #${sayim.id} düzeltmesi`
+        `Sayım farkı (sayım #${sayim.id})`
       );
     }
-    db.prepare("UPDATE sayimlar SET durum = 'tamamlandi', bitis = datetime('now') WHERE id = ?").run(sayim.id);
+    // Stok yalnız eczacı/yönetici onayıyla değişir (rota rolü sınırlar); onaylayan ve zaman kayda geçer.
+    db.prepare("UPDATE sayimlar SET durum = 'tamamlandi', bitis = datetime('now'), onaylayan_id = ?, onay_zamani = datetime('now') WHERE id = ?")
+      .run(req.user.id, sayim.id);
+    db.prepare("UPDATE sayim_bolumleri SET durum = 'bitti', guncelleme = datetime('now') WHERE sayim_id = ? AND durum != 'bitti'").run(sayim.id);
     db.exec('COMMIT');
   } catch {
     db.exec('ROLLBACK');
@@ -324,3 +328,5 @@ router.post('/:id/iptal', (req, res) => {
 });
 
 module.exports = router;
+// Karekodla raf sayımı (rafSayim.js) aynı kapsam, erişim ve hareket sınırı kurallarını kullanır.
+module.exports.yardimcilar = { sayimGetir, kapsamSorgusu, sonHareket, sonrakiNet };

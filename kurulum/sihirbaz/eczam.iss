@@ -90,6 +90,7 @@ Type: filesandordirs; Name: "{app}\etiket"
 Source: "{#Kaynak}\node\node.exe"; Flags: dontcopy
 Source: "{#Kaynak}\web\server\guncelleme-yedegi.js"; Flags: dontcopy
 Source: "{#Kaynak}\surum.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Kaynak}\CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Kaynak}\kurulum\*"; DestDir: "{app}\kurulum"; Flags: ignoreversion
 Source: "{#Kaynak}\node\*"; DestDir: "{app}\node"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: panel
 Source: "{#Kaynak}\web\*"; DestDir: "{app}\web"; Excludes: "\data\*,\.env"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: panel

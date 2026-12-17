@@ -95,6 +95,8 @@ const TEMBEL_YUKLE_JS = `(function () {
       }
       window.ZXing = {
         _tembel: true,
+        // Raf sayımı kendi kare çözücüsünü kurar; yalnız kütüphanenin yüklenmesini bekler
+        yukle: zxingYukle,
         DecodeHintType: { POSSIBLE_FORMATS: 'POSSIBLE_FORMATS', TRY_HARDER: 'TRY_HARDER' },
         BarcodeFormat: { EAN_13: 'EAN_13', EAN_8: 'EAN_8', CODE_128: 'CODE_128', QR_CODE: 'QR_CODE', DATA_MATRIX: 'DATA_MATRIX' },
         BrowserMultiFormatReader

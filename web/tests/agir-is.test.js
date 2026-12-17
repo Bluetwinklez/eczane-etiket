@@ -364,13 +364,36 @@ test('bayt sınırını aşan sonuç reddedilir ve işçi havuzda kalır; sıra 
   assert.ok(Buffer.isBuffer(await dosyadaCalistir(baglanti, 'ilacCsv', { subeId: 1 })));
   assert.equal(sonIsci(), isci, 'iş hatası işçiyi sonlandırmamalı');
 
+  // HTTP 503 kontrolü bitene kadar çalışan işlerin erken tamamlanıp sırayı boşaltmasını önle.
+  const orijinalGonder = Worker.prototype.postMessage;
+  const bekleyenMesajlar = [];
+  let beklet = true;
+  t.mock.method(Worker.prototype, 'postMessage', function (...args) {
+    if (beklet) {
+      bekleyenMesajlar.push([this, args]);
+      return;
+    }
+    return orijinalGonder.apply(this, args);
+  });
+  const serbestBirak = () => {
+    beklet = false;
+    for (const [hedef, args] of bekleyenMesajlar.splice(0)) orijinalGonder.apply(hedef, args);
+  };
+
   agirIs.sinirlar.sira = 1;
   const isler = [1, 2, 3].map(() => dosyadaCalistir(baglanti, 'ilacCsv', { subeId: 1 }));
-  assert.deepEqual([agirIs.durum().calisan, agirIs.durum().sira], [2, 1]);
-  await assert.rejects(dosyadaCalistir(baglanti, 'ilacCsv', { subeId: 1 }), { code: 'AGIR_IS_SIRA_DOLU', status: 503 });
-  const dolu = await getir(STOK_YOLU);
-  assert.equal(dolu.status, 503);
-  assert.match((await dolu.json()).error, /sırası dolu/);
+  let tamam = false;
+  try {
+    assert.deepEqual([agirIs.durum().calisan, agirIs.durum().sira], [2, 1]);
+    await assert.rejects(dosyadaCalistir(baglanti, 'ilacCsv', { subeId: 1 }), { code: 'AGIR_IS_SIRA_DOLU', status: 503 });
+    const dolu = await getir(STOK_YOLU);
+    assert.equal(dolu.status, 503);
+    assert.match((await dolu.json()).error, /sırası dolu/);
+    tamam = true;
+  } finally {
+    serbestBirak();
+    if (!tamam) await Promise.allSettled(isler);
+  }
   for (const sonuc of await Promise.all(isler)) assert.ok(Buffer.isBuffer(sonuc));
 });
 
@@ -440,10 +463,17 @@ test('Paket 12: 20.000 ürünlük dosyada aylık PDF ve stok analizi 20 tekrarl�
   });
   sunucu = await ayriSunucuBaslat({ dbYolu: fikstur.dbYolu });
   const { base, cerez, kotaSifirla } = sunucu;
+  // RSS test sürecinden değil, ayrı sunucu sürecinden okunur (başka testlerin belleği karışmaz). Süreç tabanı
+  // (çalışma zamanı, yüklenen modüller, açık veritabanı) ölçüm öncesi çöp toplamayla alınır; bütçe tabana göre ARTIŞA uygulanır,
+  // böylece Node/V8 sürümü ya da işletim sistemi kaynaklı sabit pay bütçeyi oynatmaz. Çöp toplama RSS'i değiştirmiyor
+  // (heapUsed ~29 MiB sabit): artış işçilerin ve SQLite önbelleklerinin yerel belleğidir.
+  const taban = (await sunucu.bellekOlc()).rss / 1048576;
   const rssler = [];
+  const bellekler = [];
   const rssOku = async () => {
-    const res = await fetch(base + '/api/sistem/olcum', { headers: { Cookie: cerez } });
-    rssler.push((await res.json()).bellek.rss / 1048576);
+    const b = await sunucu.bellekOlc();
+    bellekler.push(b);
+    rssler.push(b.rss / 1048576);
   };
   const yaz = async () => {
     const res = await fetch(base + '/api/aylik-rapor/ayar', {
@@ -481,7 +511,11 @@ test('Paket 12: 20.000 ürünlük dosyada aylık PDF ve stok analizi 20 tekrarl�
   const rss = istatistik(rssler, { minTekrar: 1 });
   t.diagnostic(`temel auth ${ozet(temel.http)} | aylık PDF HTTP ${ozet(pdf.http)}, yoklama ${ozet(pdf.probe)}`);
   t.diagnostic(`stok yazmadan sonra ilk sayfa HTTP ${ozet(stokYazmaSonrasi.http)}, yoklama ${ozet(stokYazmaSonrasi.probe)}`);
-  t.diagnostic(`stok sonraki sayfa HTTP ${ozet(stokSonrakiSayfa.http)} | RSS en çok ${rss.max.toFixed(1)} MiB, son ${rssler.at(-1).toFixed(1)} MiB`);
+  const artis = rss.max - taban;
+  // Sıcak aşama: PDF aşamasında önbellekler dolar; stok aşamasındaki örnekler (son 8) dengede kalmalı, sürekli büyümemeli.
+  const dengeli = rssler.slice(-8);
+  const denge = Math.max(...dengeli) - Math.min(...dengeli);
+  t.diagnostic(`stok sonraki sayfa HTTP ${ozet(stokSonrakiSayfa.http)} | RSS taban ${taban.toFixed(1)}, en çok ${rss.max.toFixed(1)} (artış ${artis.toFixed(1)}), son ${rssler.at(-1).toFixed(1)} MiB, son 8 örnek farkı ${denge.toFixed(1)} MiB, heapUsed ${(bellekler.at(-1).heapUsed / 1048576).toFixed(1)} MiB`);
 
   const asilan = [];
   for (const [ad, s, mutlak, pr] of [
@@ -496,8 +530,14 @@ test('Paket 12: 20.000 ürünlük dosyada aylık PDF ve stok analizi 20 tekrarl�
     else if (s.p95 > sinir) asilan.push(`${ad} p95 ${s.p95.toFixed(1)} ms > ${sinir.toFixed(1)} ms`);
   }
   // Önceki: 15 dk RSS 296 MiB; tek kalıcı işçi ve bir analiz önbelleği bunu sınırsız büyütmemeli.
-  const rssSiniri = HIZ_MUTLAK ? 250 : 640;
-  if (rss.max > rssSiniri) asilan.push(`RSS ${rss.max.toFixed(1)} MiB > ${rssSiniri} MiB`);
+  // PR: tabana göre artış 560 MiB (yerel Node 24 ~380; CI'da görülen en kötü 659 MiB RSS, tabanı çıkarınca ~535) ve
+  // dengeye gelmiş aşamada 96 MiB'den fazla sürekli büyüme yok (yerelde 13-46). Mutlak mod: RSS 250 MiB.
+  if (HIZ_MUTLAK) {
+    if (rss.max > 250) asilan.push(`RSS ${rss.max.toFixed(1)} MiB > 250 MiB`);
+  } else {
+    if (artis > 560) asilan.push(`RSS artışı ${artis.toFixed(1)} MiB (taban ${taban.toFixed(1)}) > 560 MiB`);
+    if (denge > 96) asilan.push(`RSS dengeye gelmedi: son 8 örnek farkı ${denge.toFixed(1)} MiB > 96 MiB`);
+  }
   const hatalar = [...pdf.hatalar, ...stokYazmaSonrasi.hatalar, ...stokSonrakiSayfa.hatalar];
   assert.deepEqual(hatalar, []);
   assert.deepEqual(asilan, []);

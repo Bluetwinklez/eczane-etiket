@@ -5,10 +5,11 @@ const { Worker } = require('node:worker_threads');
 const path = require('node:path');
 const { db, dbContext, aktarimIzleriniTemizle } = require('../db');
 const { tablolariAktar } = require('../veriTasimaIsi');
-const { dosyadanTablolar } = require('../veriOkuyucu');
+const { dosyadanTablolar, okumaHatasiMetni } = require('../veriOkuyucu');
 const V = require('../veriTasima');
 const Y = require('../yerelKaynak');
 const yedek = require('../yedek');
+const { arkaYaziciBasladi } = require('../yazmaKilidi');
 
 const router = express.Router();
 // Analiz edilen dosyalar kisa sure bellekte tutulur (kullaniciya ozel)
@@ -119,7 +120,7 @@ router.post('/yerel/oku', async (req, res) => {
       o.tablolar.push(...r.tablolar);
       uyarilar.push(...r.uyarilar);
     } catch (err) {
-      uyarilar.push(`${k.ad}: okunamadı (${err.message})`);
+      uyarilar.push(`${k.ad}: okunamadı (${okumaHatasiMetni(err)})`);
     }
   }
   if (o.tablolar.length > 100) o.tablolar.length = 100;
@@ -341,6 +342,8 @@ router.post('/aktarim', (req, res) => {
       const worker = new Worker(path.join(__dirname, '..', 'veriTasimaIsci.js'), {
         workerData: { veritabani, hazir, secenekler, yedekAl: true }
       });
+      const yaziciBitti = arkaYaziciBasladi(veritabani);
+      worker.once('exit', yaziciBitti);
       worker.on('message', (mesaj) => {
         if (mesaj.yedek !== undefined) {
           is.yedek_dosyasi = mesaj.yedek;

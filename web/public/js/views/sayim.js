@@ -22,6 +22,86 @@
     return 'Tüm ürünler';
   }
 
+  // Telefonla karekod raf sayımı: bölümler canlı izlenir, sonuç sistem stoğuyla karşılaştırılır,
+  // satıra tıklanınca okunan seri/SKT/parti görünür ve adet gerekçeyle düzeltilir.
+  const RAF_SEKMELERI = [['tumu', 'Sayılan'], ['eksik', 'Eksik'], ['fazla', 'Fazla'], ['esit', 'Eşit'], ['sistemde_yok', 'Sistemde yok'], ['sayilmayan', 'Sayılmayan']];
+  const BOLUM_DURUMU = { acik: '<span class="badge warn">Okunuyor</span>', duraklatildi: '<span class="badge muted">Duraklatıldı</span>', bitti: '<span class="badge ok">Bitti</span>' };
+  const SKT_ROZETI = { gecmis: '<span class="badge danger">SKT geçmiş</span>', yakin: '<span class="badge warn">SKT yakın</span>' };
+  function rafIzle(container, sayim) {
+    const kutu = container.querySelector('#sayim-raf');
+    if (!kutu) return;
+    let sekme = 'tumu';
+    let veri = null;
+    async function yukle() {
+      veri = await SayfaIsleri.istek(container, () => Api.get(`/api/raf-sayim/${sayim.id}/sonuc?durum=${sekme}&limit=200`));
+      if (kutu.isConnected) ciz();
+    }
+    function ciz() {
+      const { ozet, bolumler, satirlar, toplam } = veri;
+      const okumaVar = bolumler.length || ozet.sayilan_kutu || ozet.sistemde_yok;
+      kutu.hidden = !okumaVar;
+      if (!okumaVar) return;
+      const sayilar = { tumu: ozet.sayilan_urun, eksik: ozet.eksik, fazla: ozet.fazla, esit: ozet.esit, sistemde_yok: ozet.sistemde_yok, sayilmayan: ozet.sayilmayan };
+      kutu.innerHTML = `
+        <div class="toolbar"><h3 style="margin:0">Raf sayımı (telefon)</h3><span class="form-ipucu" style="margin:0">${ozet.sayilan_kutu} kutu · ${ozet.seri_yok_kutu} seri numarasız · ${ozet.sistemde_yok_kutu} sistemde yok</span>
+          <div class="spacer"></div>${sayim.durum === 'acik' ? '<span class="form-ipucu" style="margin:0" role="status">Canlı izleniyor</span>' : ''}</div>
+        ${bolumler.length ? `<table><thead><tr><th>Raf / bölüm</th><th>Sayan</th><th class="num">Okuma</th><th>Durum</th><th>Son okuma</th></tr></thead><tbody>${bolumler.map((b) => `<tr>
+          <td>${UI.esc(b.ad)}</td><td>${UI.esc(b.kullanici_adi || '-')}</td><td class="num">${b.okunan}</td><td>${BOLUM_DURUMU[b.durum] || UI.esc(b.durum)}</td><td>${b.son_okuma ? UI.tarih(b.son_okuma) : '-'}</td></tr>`).join('')}</tbody></table>` : ''}
+        <div class="toolbar" role="tablist" aria-label="Karşılaştırma">${RAF_SEKMELERI.filter(([k]) => k !== 'sayilmayan' || sayim.durum === 'acik').map(([k, ad]) => `<button type="button" role="tab" aria-selected="${k === sekme}" class="${k === sekme ? '' : 'secondary'}" data-raf-sekme="${k}">${ad} (${sayilar[k]})</button>`).join('')}</div>
+        <table><thead><tr>${sekme === 'sistemde_yok' ? '<th>Kod</th><th>Katalogdaki ad</th><th>Neden</th><th class="num">Kutu</th><th>En yakın SKT</th>' : '<th>Ürün</th><th class="num">Sistem</th><th class="num">Sayılan</th><th>Fark</th><th>Okuma</th><th>SKT</th>'}</tr></thead>
+        <tbody>${satirlar.length ? satirlar.map((u) => sekme === 'sistemde_yok'
+          ? `<tr><td>${UI.esc(u.kod)}</td><td>${UI.esc(u.katalog_adi || '-')}</td><td>${u.neden === 'kapsam_disi' ? 'Sayım kapsamı dışında' : 'Katalogda yok'}</td><td class="num">${u.adet}</td><td>${UI.esc(u.en_yakin_skt || '-')}</td></tr>`
+          : `<tr data-raf-urun="${u.id}" style="cursor:pointer" tabindex="0"><td>${UI.esc(u.ad)}</td><td class="num">${u.sistem_stok}</td><td class="num">${u.sayilan ?? '-'}</td><td>${farkHucre(u)}</td>
+              <td>${u.seri_adet || 0} seri${u.seri_yok_adet ? ` · <span class="badge muted">${u.seri_yok_adet} seri numarasız</span>` : ''}${u.duzeltme ? ' · <span class="badge muted">elle düzeltildi</span>' : ''}</td><td>${SKT_ROZETI[u.skt_durumu] || UI.esc(u.en_yakin_skt || '-')}</td></tr>`).join('')
+          : '<tr><td colspan="6" class="empty-state">Bu listede ürün yok</td></tr>'}</tbody></table>
+        ${toplam > satirlar.length ? `<p class="form-ipucu">İlk ${satirlar.length} / ${toplam} satır gösteriliyor.</p>` : ''}`;
+      kutu.querySelectorAll('[data-raf-sekme]').forEach((b) => b.addEventListener('click', () => {
+        sekme = b.dataset.rafSekme;
+        yukle().catch((err) => UI.toast(err.message, 'error'));
+      }));
+      kutu.querySelectorAll('[data-raf-urun]').forEach((tr) => {
+        const ac = () => urunAyrintisi(Number(tr.dataset.rafUrun));
+        tr.addEventListener('click', ac);
+        tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') ac(); });
+      });
+    }
+    async function urunAyrintisi(ilacId) {
+      let d;
+      try { d = await Api.get(`/api/raf-sayim/${sayim.id}/urun/${ilacId}`); } catch (err) { return UI.toast(err.message, 'error'); }
+      const modal = UI.openModal(`<h3>${UI.esc(d.urun.ad)}</h3>
+        <p class="form-ipucu">Sistem ${d.urun.sistem_stok} · Sayılan ${d.urun.sayilan ?? 0} · ${UI.esc(d.urun.barkod || '')}</p>
+        ${d.seriler.length ? `<div class="tablo-kaydir" style="max-height:260px"><table><thead><tr><th>Seri no</th><th>SKT</th><th>Parti</th><th>Bölüm</th><th>Sayan</th></tr></thead><tbody>${d.seriler.map((k) => `<tr>
+          <td>${UI.esc(k.seri_no)}</td><td>${UI.esc(k.skt || '-')} ${SKT_ROZETI[k.skt_durumu] || ''}</td><td>${UI.esc(k.parti_no || '-')}</td><td>${UI.esc(k.bolum_adi || '-')}</td><td>${UI.esc(k.kullanici_adi || '-')}</td></tr>`).join('')}</tbody></table></div>` : ''}
+        ${d.seri_yok.length ? `<p>Seri numarasız okuma: ${d.seri_yok.length}</p>` : ''}
+        ${d.duzeltmeler.length ? `<p><strong>Elle düzeltmeler</strong></p><ul>${d.duzeltmeler.map((x) => `<li>${x.onceki ?? '-'} → ${x.yeni}: ${UI.esc(x.gerekce)} (${UI.esc(x.kullanici_adi || '-')}, ${UI.tarih(x.zaman)})</li>`).join('')}</ul>` : ''}
+        ${d.duzeltilebilir ? `<form id="raf-duzelt" class="form-grid"><div><label for="raf-d-adet">Doğru adet</label><input id="raf-d-adet" type="number" min="0" max="1000000" required value="${d.urun.sayilan ?? ''}"></div>
+          <div><label for="raf-d-gerekce">Gerekçe</label><input id="raf-d-gerekce" minlength="3" maxlength="300" required placeholder="örn. Arka rafta koli"></div>
+          <div class="modal-actions"><button type="button" class="secondary" data-kapat>Kapat</button><button type="submit">Adedi düzelt</button></div></form>`
+          : '<div class="modal-actions"><button type="button" class="secondary" data-kapat>Kapat</button></div>'}`);
+      modal.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(modal));
+      modal.querySelector('#raf-duzelt')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await Api.post(`/api/raf-sayim/${sayim.id}/duzeltme`, {
+            ilac_id: ilacId, sayilan: Number(modal.querySelector('#raf-d-adet').value), gerekce: modal.querySelector('#raf-d-gerekce').value.trim()
+          });
+          UI.closeModal(modal);
+          UI.toast('Adet düzeltildi', 'success');
+          await yukle();
+        } catch (err) { UI.toast(err.message, 'error'); }
+      });
+    }
+    // Açık sayımda telefonlardan gelen okumalar birkaç saniyede bir yansır (arka sekmede seyrek)
+    (async () => {
+      try { await yukle(); } catch (err) { UI.toast(err.message, 'error'); return; }
+      while (sayim.durum === 'acik' && kutu.isConnected) {
+        await SayfaIsleri.yoklamaBekle(5000, 30000);
+        if (!kutu.isConnected) return;
+        try { await yukle(); } catch { /* Bir sonraki turda yeniden denenir. */ }
+      }
+    })();
+  }
+
   async function sayimiAc(container, id) {
     const kaydetZamanlayicilari = new Map();
     const s = await Api.get(`/api/sayimlar/${id}?limit=100`);
@@ -32,9 +112,11 @@
         <h3 style="margin:0">Sayım #${s.id} ${DURUM[s.durum]}</h3>
         <span class="form-ipucu" style="margin:0">${kapsamMetni(s.kapsam)} · ${UI.tarih(s.baslangic)}</span>
         <div class="spacer"></div>
-        ${acik ? '<button class="danger secondary" id="sayim-iptal">İptal Et</button><button id="sayim-tamamla">Sayımı Tamamla</button>' : ''}
+        ${acik ? '<button class="danger secondary" id="sayim-iptal">İptal Et</button><button id="sayim-tamamla">Farkları Onayla ve Stoğu Güncelle</button>' : ''}
       </div>
+      ${s.durum === 'tamamlandi' && s.onay_zamani ? `<p class="form-ipucu">Onaylayan: ${UI.esc(s.onaylayan_adi || '-')} · ${UI.tarih(s.onay_zamani)}</p>` : ''}
       <div class="stat-row" id="sayim-ozet"></div>
+      <div class="card" id="sayim-raf" hidden></div>
       ${s.durum !== 'iptal' ? `<div class="card">
         <label for="sayim-its-dosya">${WebDil.t('İTS stok dosyasıyla karşılaştır')}</label>
         <div class="toolbar"><input type="file" id="sayim-its-dosya" accept=".csv,.txt,.tsv,text/csv,text/plain">
@@ -139,6 +221,7 @@
 
     ozetCiz();
     tabloCiz();
+    rafIzle(container, s);
 
     const tbody = container.querySelector('#sayim-tbody');
     const geri = container.querySelector('#sayim-once');
@@ -247,13 +330,13 @@
 
     document.getElementById('sayim-tamamla').addEventListener('click', async () => {
       const { sayilan_urun, fazla, eksik } = s.ozet;
-      const mesaj = WebDil.t('{sayilan} ürün sayıldı, {fark} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek (sayımdan sonraki satış ve girişler hesaba katılır). Onaylıyor musunuz?', {
+      const mesaj = WebDil.t('{sayilan} ürün sayıldı, {fark} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek (sayımdan sonraki satış ve girişler hesaba katılır) ve her fark "sayım farkı" hareketi olarak kaydedilecek. Onaylıyor musunuz?', {
         sayilan: sayilan_urun, fark: fazla + eksik
       });
       if (!(await UI.onay(mesaj, { tehlikeli: true }))) return;
       try {
         await Api.post(`/api/sayimlar/${s.id}/tamamla`, {});
-        UI.toast('Sayım tamamlandı, stoklar düzeltildi', 'success');
+        UI.toast('Sayım onaylandı, stoklar düzeltildi', 'success');
         sayimiAc(container, s.id);
       } catch (err) {
         UI.toast(err.message, 'error');

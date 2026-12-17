@@ -122,22 +122,53 @@
     };
   }
 
+  // Form açıldığındaki değerler sunucuya "onceki" olarak gider: bu arada başka sekme ya da kullanıcı
+  // kaydettiyse eski form onun değişikliğini sessizce geri yazmaz (409 KAYIT_DEGISTI).
+  const CAKISMA_ALANLARI = ['ad', 'barkod', 'kategori', 'uretici', 'alis_fiyati', 'satis_fiyati', 'kritik_stok', 'skt', 'urun_tipi', 'etken_madde', 'kutu_gun', 'recete_turu'];
+  const oncekiDegerler = (ilac) => Object.fromEntries(CAKISMA_ALANLARI.filter((a) => Object.hasOwn(ilac, a)).map((a) => [a, ilac[a] ?? null]));
+  const alanMetni = (v) => (v == null || v === '' ? '(boş)' : typeof v === 'number' ? v.toLocaleString('tr-TR') : String(v));
+
+  async function cakismayiGoster(form, ilac, data) {
+    const satirlar = data.degisen.map((d) => `${d.baslik}: ${alanMetni(d.onceki)} → ${alanMetni(d.guncel)}`).join('\n');
+    // Kullanıcının bu formda dokunmadığı alanlar güncel değeri alır; değiştirdikleri korunur
+    for (const d of data.degisen) {
+      const alan = form.elements[d.alan];
+      if (!alan) continue;
+      const ilk = ilac[d.alan] == null ? '' : String(ilac[d.alan]);
+      if (alan.value === ilk || (alan.tagName === 'SELECT' && d.alan === 'urun_tipi' && alan.value === (ilac.urun_tipi || 'ilac'))) {
+        alan.value = d.guncel == null ? '' : String(d.guncel);
+      }
+    }
+    Object.assign(ilac, data.guncel || {});
+    await UI.bilgi(`${data.error}\n\n${satirlar}\n\nForm güncel değerlerle yenilendi, sizin değiştirdiğiniz alanlar korundu. Kontrol edip yeniden kaydedin.`, { baslik: 'Kayıt başka yerde değişti' });
+  }
+
   function formuBagla(modal, ilac, onKaydedildi) {
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+    const onceki = ilac ? oncekiDegerler(ilac) : null;
     modal.querySelector('#ilac-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const veri = formVerisiTopla(e.target);
+      const form = e.target;
+      const veri = formVerisiTopla(form);
       try {
         if (ilac) {
-          await Api.put(`/api/ilaclar/${ilac.id}`, veri);
+          await Api.put(`/api/ilaclar/${ilac.id}`, { ...veri, onceki });
           UI.toast('İlaç güncellendi', 'success');
+          SayfaIsleri.yayinla({ tur: 'ilac', id: ilac.id });
         } else {
           await Api.post('/api/ilaclar', veri);
           UI.toast('İlaç eklendi', 'success');
+          SayfaIsleri.yayinla({ tur: 'ilac' });
         }
         UI.closeModal(modal);
         onKaydedildi();
       } catch (err) {
+        if (ilac && err.status === 409 && err.data?.kod === 'KAYIT_DEGISTI') {
+          await cakismayiGoster(form, ilac, err.data);
+          Object.assign(onceki, oncekiDegerler(ilac));
+          onKaydedildi();
+          return;
+        }
         UI.toast(err.message, 'error');
       }
     });
@@ -463,6 +494,10 @@
         return yenile(container.querySelector('#ilac-ara').value, devam).catch(err => UI.toast(err.message, 'error'));
       };
       let aramaTimer;
+      // Başka sekmede ürün kaydedilince bu sekmedeki liste de güncel fiyatı gösterir
+      SayfaIsleri.sekmeDinle(container, (ileti) => {
+        if (ileti.tur === 'ilac' && daha.isConnected) filtrele();
+      });
       container.querySelector('#ilac-sirala').onchange = () => filtrele();
       daha.onclick = () => filtrele(true);
       document.getElementById('ilac-tip-filtre').addEventListener('change', () => filtrele());
