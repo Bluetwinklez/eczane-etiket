@@ -228,20 +228,27 @@
   }
 
   const view = {
-    async render(container, { user }) {
+    async render(container, { user, sorgu }) {
       const yonetici = user.rol === 'admin' || user.rol === 'eczaci';
+      const vadeSorgu = sorgu?.get?.('vade');
+      const ilkVade = vadeSorgu && Object.hasOwn(VADE_ARALIKLARI, vadeSorgu) ? vadeSorgu : '30';
+      const qSorgu = sorgu?.get?.('q') || '';
+      if (vadeSorgu || qSorgu) history.replaceState(null, '', '#tedarikciler');
       container.innerHTML = `
         ${yonetici ? `<div class="card" id="vade-kart">
           <div class="kart-bas"><h3>Ödemeler ve Vadeler</h3></div>
           <div class="toolbar">
             <label>Vade aralığı <select id="vade-aralik">${['bugun', 'yarin', '7', '15', '30', 'gecikmis']
-              .map((k) => `<option value="${k}" ${k === '30' ? 'selected' : ''}>${VADE_ARALIKLARI[k]}</option>`).join('')}</select></label>
+              .map((k) => `<option value="${k}" ${k === ilkVade ? 'selected' : ''}>${VADE_ARALIKLARI[k]}</option>`).join('')}</select></label>
             <label>Görünüm <select id="vade-gorunum"><option value="liste">Liste</option><option value="takvim">Takvim</option></select></label>
+            <span class="spacer"></span>
+            <a class="dugme secondary" href="#faturalar?sekme=raporlar">📋 Ay Sonu Alış Özeti</a>
+            <a class="dugme secondary" href="#faturalar?sekme=odemeler">🧾 Faturalar Ödemeler</a>
           </div>
           <div id="vade-sonuc" aria-live="polite"></div>
         </div>` : ''}
         <div class="toolbar">
-          <input id="tedarikci-ara" placeholder="Tedarikçi ara..." style="max-width:320px" />
+          <input id="tedarikci-ara" placeholder="Tedarikçi ara..." value="${UI.esc(qSorgu)}" style="max-width:320px" />
           <div class="spacer"></div>
           ${yonetici ? '<button id="yeni-tedarikci-btn">+ Yeni Tedarikçi</button>' : ''}
         </div>
@@ -266,7 +273,8 @@
                   <td data-et="E-posta">${UI.esc(t.email || '-')}</td>
                   <td class="actions-col" data-et="">${
                     yonetici
-                      ? `<button class="secondary" data-action="cari" data-id="${t.id}">Cari Hesap</button>
+                      ? `<a class="dugme secondary" href="#faturalar?tedarikci=${encodeURIComponent(t.firma_adi)}">Faturalar</a>
+                    <button class="secondary" data-action="cari" data-id="${t.id}">Cari Hesap</button>
                     <button class="secondary" data-action="duzenle" data-id="${t.id}">Düzenle</button>
                     <button class="danger" data-action="sil" data-id="${t.id}">Sil</button>`
                       : ''
@@ -341,7 +349,7 @@
         }
       });
 
-      await Promise.all([yenile(), vadeleriYukle()]);
+      await Promise.all([yenile(qSorgu || undefined), vadeleriYukle()]);
     }
   };
 
