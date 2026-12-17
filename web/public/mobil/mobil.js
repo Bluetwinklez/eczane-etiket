@@ -576,13 +576,13 @@
     const saat = new Date().getHours();
     return saat < 6 ? 'İyi geceler' : saat < 12 ? 'Günaydın' : saat < 18 ? 'İyi günler' : 'İyi akşamlar';
   }
-  function cerceve(baslik, aktif, icerik, { geri = false, selam = false, karekod = false, tamEkranKamera = false } = {}) {
+  function cerceve(baslik, aktif, icerik, { geri = false, selam = false, karekod = false, tamEkranKamera = false, rafOzeti = false } = {}) {
     document.body.classList.toggle('ai-zemin', aktif === 'asistan');
     document.body.classList.toggle('karekod-zemin', karekod);
     document.body.classList.toggle('kamera-tam-ekran', tamEkranKamera);
     mobilTemaUygula();
-    if (tamEkranKamera) {
-      uyg.innerHTML = `<main class="ekran-giris rs-tam-main">${icerik}</main>`;
+    if (tamEkranKamera || rafOzeti) {
+      uyg.innerHTML = `<main${tamEkranKamera ? ' class="ekran-giris rs-tam-main"' : ''}>${icerik}</main>`;
       gezinme.hidden = true;
       window.scrollTo(0, 0);
       return;

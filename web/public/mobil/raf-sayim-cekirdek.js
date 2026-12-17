@@ -128,6 +128,7 @@
       paket_durumu: bolumHam.paket_durumu ?? null,
       ...(bolumHam.cihaz_id ? { cihaz_id: bolumHam.cihaz_id } : {}),
       ...(bolumHam.raf_ac === true ? { raf_ac: true } : {}),
+      ...(bolumHam.kontrol_dogrula === true ? { kontrol_dogrula: true } : {}),
       ...(bolumHam.cevrimdisi_taslak ? { cevrimdisi_taslak: true } : {})
     };
     const okumalar = Array.isArray(ham.okumalar) ? ham.okumalar.map((o, idx) => {
@@ -154,6 +155,7 @@
       sayim_id: sayimId,
       bolum,
       okumalar,
+      geri_almalar: Array.isArray(ham.geri_almalar) ? ham.geri_almalar : [],
       yerel_tekrar: Number(ham.yerel_tekrar) || 0,
       kapali: Boolean(ham.kapali),
       olusturma: simdi,
@@ -201,7 +203,7 @@
       for (const o of taslak.okumalar) {
         if (Number.isFinite(o.sira) && o.sira >= d.sonrakiSira) d.sonrakiSira = o.sira + 1;
         else d.sonrakiSira++;
-        if (o.yerel_kontrol) d.kontroller.set(o.anahtar, o);
+        if (o.yerel_kontrol || o.kontrol_okumasi) d.kontroller.set(o.anahtar, o);
         else if (!o.seri_yok && o.anahtar) d.seriler.set(o.anahtar, o);
       }
       dizinler.set(taslak, d);
@@ -212,17 +214,19 @@
   // Bir okutma sonucunu taslağa işler. Dönüş durumu:
   // yeni, zaten, bekle, kontrol (yerel inceleme kaydı), bozuk, tanimsiz, bos.
   // elle: kullanıcı kodu kendisi girdi; serisiz barkod bekleme süresine takılmaz.
-  function okumaEkle(taslak, hamMetin, { simdi = Date.now(), kimlik = yeniKimlik, bugun = yerelGun(new Date(simdi)), elle = false } = {}) {
+  function okumaEkle(taslak, hamMetin, { simdi = Date.now(), kimlik = yeniKimlik, bugun = yerelGun(new Date(simdi)), elle = false,
+    adetDogrula = false, yenidenOkumaId = null } = {}) {
     const ham = String(hamMetin ?? '').trim();
     if (!ham) return { durum: 'bos' };
     if (ham.length > 240) return { durum: 'bozuk' };
     const d = dizin(taslak);
-    const { karekod: k, barkod, hata, gtin } = GS1.rafOkumasiCoz(ham);
+    const { karekod: k, barkod, hata, gtin, seri_no: hataSeri, parti_no: hataParti } = GS1.rafOkumasiCoz(ham);
     if (hata === 'skt_belirsiz' || hata === 'bozuk') {
       const anahtar = GS1.normallestir(ham);
       const onceki = d.kontroller.get(anahtar);
       if (onceki) return { durum: 'kontrol', okuma: onceki };
-      const kontrol = { id: kimlik(), sira: d.sonrakiSira++, ham, anahtar, gtin, zaman: simdi, yerel_kontrol: true, yerel_kayit: false, gonderildi: false, sonuc: { durum: hata } };
+      const kontrol = { id: kimlik(), sira: d.sonrakiSira++, ham, anahtar, gtin: GS1.gtinAnahtar(gtin) || null,
+        seri_no: hataSeri, parti_no: hataParti, zaman: simdi, yerel_kontrol: true, yerel_kayit: false, gonderildi: false, sonuc: { durum: hata } };
       d.kontroller.set(anahtar, kontrol);
       d.kirliOkumalar.add(kontrol);
       taslak.okumalar.push(kontrol);
@@ -236,14 +240,22 @@
       const onceki = d.seriler.get(anahtar);
       const son = d.gorulen.get(anahtar);
       d.gorulen.set(anahtar, simdi);
-      if (onceki) {
+      const yeniden = yenidenOkumaId && (!onceki || (onceki.id === yenidenOkumaId &&
+        ['katalogda_yok', 'kapsam_disi'].includes(onceki.sonuc?.durum)));
+      if (onceki && !yeniden) {
         const bildir = elle || (son !== undefined && simdi - son >= SERISIZ_BEKLEME);
-        if (bildir) taslak.yerel_tekrar = (taslak.yerel_tekrar || 0) + 1;
+        if (bildir) {
+          taslak.yerel_tekrar = (taslak.yerel_tekrar || 0) + 1;
+          onceki.yerel_tekrar = (onceki.yerel_tekrar || 0) + 1;
+          d.kirliOkumalar.add(onceki);
+        }
         return { durum: 'zaten', okuma: onceki, bildir };
       }
       okuma = { anahtar, gtin: GS1.gtinAnahtar(k.gtin), seri_no: k.seri_no, skt: k.skt, parti_no: k.parti_no, seri_yok: false };
+      if (yeniden) okuma.yeniden_okuma_id = yenidenOkumaId;
       d.seriler.set(anahtar, okuma);
     } else {
+      if (adetDogrula) return { durum: 'adet_gerekli' };
       const gtin = GS1.gtinAnahtar(k ? k.gtin : barkod);
       const anahtar = `B|${gtin}`;
       const son = d.gorulen.get(anahtar);
@@ -256,6 +268,30 @@
     taslak.okumalar.push(okuma);
     taslak.guncelleme = simdi;
     return { durum: 'yeni', okuma };
+  }
+
+  const ELLE_ADET_SINIRI = 200;
+  function serisizAdetEkle(taslak, ham, adet, secenekler = {}) {
+    if (!Number.isSafeInteger(adet) || adet < 1 || adet > ELLE_ADET_SINIRI) return [];
+    const { karekod, barkod, hata } = GS1.rafOkumasiCoz(ham);
+    if (hata || karekod?.seri_no || (!karekod && !barkod)) return [];
+    return Array.from({ length: adet }, () => okumaEkle(taslak, ham, { ...secenekler, elle: true }).okuma);
+  }
+
+  function yerelKontroluKuyrukla(taslak, okuma) {
+    if (!okuma.yerel_kontrol) return;
+    const d = dizin(taslak);
+    okuma.kontrol_okumasi = true;
+    okuma.yerel_kontrol = false;
+    okuma.seri_yok = !okuma.seri_no;
+    d.kirliOkumalar.add(okuma);
+  }
+
+  function okumaAdiYaz(taslak, okuma, ad) {
+    if (!ad || okuma.ilac_adi || !taslak.okumalar.includes(okuma)) return false;
+    okuma.ilac_adi = ad;
+    dizin(taslak).kirliOkumalar.add(okuma);
+    return true;
   }
 
   // Bu raftaki (taslaktaki) aynı ürünün onaylı kutu sayısını döndürür.
@@ -282,11 +318,12 @@
       : taslak.okumalar.length - 1;
     if (idx < 0) return { durum: 'yok' };
     const okuma = taslak.okumalar[idx];
-    const sunucuda = Boolean(okuma.gonderildi && okuma.sonuc && !okuma.yerel_kontrol);
+    const sunucuda = sunucuOnayli || Boolean(okuma.gonderildi && okuma.sonuc && !okuma.yerel_kontrol);
+    if (okuma.paket_sira != null && !sunucuda) return { durum: 'gonderim_bekleniyor', okuma };
     if (sunucuda && !sunucuOnayli) return { durum: 'sunucu_gerekli', okuma };
     const d = dizin(taslak);
     taslak.okumalar.splice(idx, 1);
-    if (okuma.yerel_kontrol && d.kontroller.get(okuma.anahtar) === okuma) d.kontroller.delete(okuma.anahtar);
+    if (d.kontroller.get(okuma.anahtar) === okuma) d.kontroller.delete(okuma.anahtar);
     if (!okuma.seri_yok && okuma.anahtar && d.seriler.get(okuma.anahtar) === okuma) d.seriler.delete(okuma.anahtar);
     if (okuma.anahtar) d.gorulen.delete(okuma.anahtar);
     d.kirliOkumalar.delete(okuma);
@@ -296,9 +333,16 @@
       okuma_id: okuma.id,
       gtin: okuma.gtin || null,
       seri_no: okuma.seri_no || null,
+      parti_no: okuma.parti_no || null,
+      skt: okuma.skt || null,
+      okuma_zamani: okuma.zaman ?? null,
+      sunucu_zamani: okuma.sonuc?.sunucu_zamani ?? null,
+      cihaz_id: okuma.sonuc?.cihaz_id ?? taslak.bolum.cihaz_id ?? null,
+      paket_sira: okuma.paket_sira ?? null,
+      durum: 'geri_alindi',
       gerekce: temizGerekce.slice(0, 300),
       zaman: simdi,
-      sunucu_onayli: Boolean(sunucuda && sunucuOnayli)
+      sunucu_onayli: sunucuOnayli
     });
     taslak.guncelleme = simdi;
     return { durum: sunucuda ? 'sunucudan_geri_alindi' : 'yerel_geri_alindi', okuma };
@@ -324,7 +368,8 @@
       }
       o.sonuc = {
         durum, sayima_alindi: durum === 'eklendi' && s.sayima_alindi !== false,
-        ilac_id: s.ilac_id ?? null, ilac_adi: s.ilac_adi ?? null, sayilan: s.sayilan ?? null
+        ilac_id: s.ilac_id ?? null, ilac_adi: s.ilac_adi ?? null, sayilan: s.sayilan ?? null,
+        ...(s.sunucu_zamani ? { sunucu_zamani: s.sunucu_zamani, cihaz_id: s.cihaz_id } : {})
       };
       if (s.ilac_adi && !o.ilac_adi) o.ilac_adi = s.ilac_adi;
       d.kirliOkumalar.add(o);
@@ -356,7 +401,7 @@
     const bolum = taslak.bolum;
     const { istemci_id: istemciId, ad } = bolum;
     const sinir = Math.min(PAKET, Math.max(1, paket));
-    let sonSira = taslak.okumalar.reduce((enBuyuk, o) => Math.max(enBuyuk, o.paket_sira ?? 0), 0);
+    let sonSira = [...taslak.okumalar, ...(taslak.geri_almalar || [])].reduce((enBuyuk, o) => Math.max(enBuyuk, o.paket_sira ?? 0), 0);
     try {
       while (esitlemeBekliyor(taslak) && kapsamKontrol()) {
         const parca = gonderilecekler(taslak, sinir);
@@ -365,13 +410,15 @@
         const durum = bolum.durum === 'bitti' ? 'acik' : bolum.durum;
         if (!gidecek.length && bolum.durum === 'bitti' && bolum.paket_durumu) {
           const { surum, son_sira: sunucuSira, kayit_sayisi: sunucuKayit } = bolum.paket_durumu;
-          const kayitSayisi = taslak.okumalar.filter((o) => o.paket_sira != null && o.gonderildi && o.sonuc).length;
+          const kayitSayisi = taslak.okumalar.filter((o) => o.paket_sira != null && o.gonderildi && o.sonuc).length +
+            (taslak.geri_almalar || []).filter((o) => o.paket_sira != null && o.sunucu_onayli).length;
           if (sonSira !== kayitSayisi || sonSira !== sunucuSira || kayitSayisi !== sunucuKayit) {
             throw Object.assign(new Error('Raf kayıtları ve sunucu sürümü uyuşmuyor'), { kod: 'RAF_KAPANIS_UYUSMAZLIGI' });
           }
           await kaydet(taslak);
           if (!kapsamKontrol()) break;
-          const yanit = await kapat({ istemci_id: istemciId, son_sira: sonSira, kayit_sayisi: kayitSayisi, surum });
+          const yanit = await kapat({ istemci_id: istemciId, son_sira: sonSira, kayit_sayisi: kayitSayisi, surum,
+            ...(bolum.kontrol_dogrula ? { kontrol_dogrula: true } : {}) });
           const kapanis = yanit?.bolum;
           if (!paketDurumuGecerli(kapanis, istemciId) || kapanis.id !== bolum.sunucu_id || kapanis.durum !== 'bitti' ||
               kapanis.surum !== surum || kapanis.son_sira !== sonSira || kapanis.kayit_sayisi !== kayitSayisi) throw eksikYanit();
@@ -394,7 +441,10 @@
             ...(bolum.raf_ac ? { raf_ac: true } : {}),
             ...(bolum.cevrimdisi_taslak ? { cevrimdisi_taslak: true } : {})
           },
-          okumalar: gidecek.map((o) => ({ id: o.id, ham: o.ham, sira: o.paket_sira, ...(Number.isFinite(o.zaman) ? { zaman: o.zaman } : {}) }))
+          okumalar: gidecek.map((o) => ({ id: o.id, ham: o.ham, sira: o.paket_sira,
+            ...(Number.isFinite(o.zaman) ? { zaman: o.zaman } : {}),
+            ...(o.yeniden_okuma_id ? { yeniden_okuma_id: o.yeniden_okuma_id } : {})
+          }))
         });
         const sunucu = yanit?.bolum;
         const durumUygun = sunucu?.durum === durum || (bolum.cevrimdisi_taslak && sunucu?.durum === 'cevrimdisi_bekleyen');
@@ -406,6 +456,10 @@
         if (onaylanan !== gidecek.length) throw eksikYanit();
       }
     } catch (e) {
+      if (e?.kod === 'RAF_KONTROL_BEKLIYOR' && bolum.kontrol_dogrula && bolum.durum === 'bitti') {
+        bolum.durum = bolum.gonderilen_durum === 'duraklatildi' ? 'duraklatildi' : 'acik';
+        await kaydet(taslak);
+      }
       if (e?.kod === 'SAYIM_KAPALI' || (e?.durum === 404 && !e.kod)) {
         taslak.kapali = true;
         await kaydet(taslak);
@@ -458,6 +512,78 @@
     return o;
   }
 
+  function rafOzeti(taslak, sunucu = null, bugun = yerelGun()) {
+    const kayitlar = new Map((sunucu?.okumalar || []).map((o) => [o.id, o]));
+    const kontroller = new Map((sunucu?.kontroller || []).map((k) => [k.okuma_id, k]));
+    const yerel = taslak?.okumalar || [];
+    const gonderilmemis = new Set(yerel.filter((o) => !o.gonderildi).map((o) => o.id));
+    for (const o of yerel) {
+      const durum = kutuDurumu(o);
+      const kayit = kayitlar.get(o.id);
+      if (kayit) {
+        kayitlar.set(o.id, { ...kayit, yerel_tekrar: o.yerel_tekrar });
+      } else if (!sunucu || !o.gonderildi) {
+        kayitlar.set(o.id, { ...o, ham: undefined, durum: ['okundu', 'kaydedildi'].includes(durum) ? 'bekleyen' : durum,
+          neden: o.sonuc?.durum, ilac_adi: o.sonuc?.ilac_adi || o.ilac_adi,
+          ilac_id: o.sonuc?.ilac_id, okuma_zamani: o.zaman, sunucu_zamani: o.sonuc?.sunucu_zamani });
+      }
+    }
+    const sayac = { onayli: 0, bekleyen: 0, tekrar: 0, kontrol: 0 };
+    const satirlar = new Map();
+    let bagliTekrar = 0;
+    for (const kayit of kayitlar.values()) {
+      const kontrol = kontroller.get(kayit.id);
+      kontroller.delete(kayit.id);
+      const durum = kayit.durum === 'kontrol' && sunucu && !kontrol && !gonderilmemis.has(kayit.id)
+        ? 'incelendi' : kayit.durum;
+      if (Object.hasOwn(sayac, durum)) sayac[durum]++;
+      const tekrar = kayit.yerel_tekrar || 0;
+      bagliTekrar += tekrar;
+      sayac.tekrar += tekrar;
+      const anahtar = JSON.stringify([kayit.gtin || kayit.id, kayit.parti_no || null, kayit.skt || null]);
+      const satir = satirlar.get(anahtar) || { gtin: kayit.gtin, parti_no: kayit.parti_no, skt: kayit.skt, adet: 0, okumalar: [], filtreler: new Set(),
+        skt_durumu: kayit.skt ? sktDurumu(kayit.skt, bugun) : kayit.neden === 'skt_belirsiz' ? 'belirsiz' : null };
+      if (kayit.ilac_adi) satir.ad = kayit.ilac_adi;
+      if (durum === 'onayli' || durum === 'bekleyen') satir.adet++;
+      satir.filtreler.add(durum);
+      if (tekrar) satir.filtreler.add('tekrar');
+      if (kayit.seri_yok) satir.filtreler.add('serisiz');
+      if (satir.skt_durumu === 'yakin' || satir.skt_durumu === 'gecmis') satir.filtreler.add('skt_' + satir.skt_durumu);
+      if (['katalogda_yok', 'kapsam_disi'].includes(kayit.neden)) satir.filtreler.add('sistemde_yok');
+      satir.okumalar.push({ ...kayit, durum, kontrol });
+      satirlar.set(anahtar, satir);
+    }
+    for (const kontrol of kontroller.values()) {
+      sayac.kontrol++;
+      satirlar.set(kontrol.okuma_id, { ad: kontrol.ilac_adi, gtin: kontrol.kod, adet: 0, filtreler: new Set(['kontrol']),
+        okumalar: [{ id: kontrol.okuma_id, durum: 'kontrol', kontrol }] });
+    }
+    const eskiTekrar = Math.max(0, (taslak?.yerel_tekrar || 0) - bagliTekrar);
+    if (eskiTekrar) {
+      sayac.tekrar += eskiTekrar;
+      satirlar.set(null, { adet: 0, tekrar: eskiTekrar, filtreler: new Set(['tekrar']), okumalar: [] });
+    }
+    for (const satir of satirlar.values()) {
+      satir.doz = satir.ad?.match(/\b\d+(?:[.,]\d+)?\s*(?:mg\/ml|mg|mcg|µg|μg|g|ml|IU|Ü)\b/iu)?.[0];
+    }
+    return { sayac, satirlar: [...satirlar.values()] };
+  }
+
+  function rafSatirlariniSuz(satirlar, filtre, sorgu) {
+    const kucult = (v) => String(v ?? '').normalize('NFC').toLocaleLowerCase('tr-TR');
+    const kelimeler = kucult(sorgu).trim().split(/\s+/).filter(Boolean);
+    return satirlar.filter((s) => {
+      if (filtre !== 'tumu' && !s.filtreler.has(filtre)) return false;
+      const metin = [s.ad, s.gtin, s.parti_no, ...s.okumalar.flatMap((o) => [o.seri_no, o.barkod])].map(kucult).join(' ');
+      return kelimeler.every((k) => metin.includes(k));
+    }).map((s) => {
+      if (filtre === 'tekrar') return { ...s, adet: s.tekrar ?? s.okumalar.reduce((n, o) => n + (o.yerel_tekrar || 0) + Number(o.durum === 'tekrar'), 0) };
+      if (['onayli', 'bekleyen', 'kontrol'].includes(filtre)) return { ...s, adet: s.okumalar.filter((o) => o.durum === filtre).length };
+      if (filtre === 'sistemde_yok') return { ...s, adet: s.okumalar.filter((o) => ['katalogda_yok', 'kapsam_disi'].includes(o.neden)).length };
+      return s;
+    });
+  }
+
   // ---------- Kalıcı depo ----------
   const VT_ADI = 'eczam-raf-sayim';
   const TABLO = 'taslaklar';
@@ -477,6 +603,7 @@
       bolum: kopya(taslak.bolum),
       kapali: Boolean(taslak.kapali),
       yerel_tekrar: Number(taslak.yerel_tekrar) || 0,
+      geri_almalar: kopya(taslak.geri_almalar || []),
       okuma_sayisi: taslak.okumalar.length,
       olusturma: taslak.olusturma,
       guncelleme: taslak.guncelleme
@@ -725,6 +852,7 @@
     TASLAK_SURUMU, VT_SURUMU, SERISIZ_BEKLEME, PAKET, SAYAC_DURUMLARI, KONTROL_NEDENLERI, kutuDurumu, sunucuSayaclari,
     yeniKimlik, yerelGun, sktDurumu, sahipCoz, taslakKapsamaUygunMu, taslakGecir, depoHataSinifla,
     yeniTaslak, okumaEkle, okumaGeriAl, raftaOnayliAdet, gonderilecekler, esitlemeBekliyor, yanitIsle, esitle, gonderimZamanlayici, ozet, taslakKaydet,
+    rafOzeti, rafSatirlariniSuz, yerelKontroluKuyrukla, okumaAdiYaz, serisizAdetEkle, ELLE_ADET_SINIRI,
     depo, depoTemizle, sahipDepoTemizle, idbDepo, yerelDepo, bellekDepo
   };
 });

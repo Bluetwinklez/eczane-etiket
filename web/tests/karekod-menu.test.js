@@ -21,31 +21,66 @@ test('Karekod dördüncü sekmedir, eski adres menüyü açar ve işlemler ayrı
 });
 
 async function menuyuAc({ rol, taslaklar = [], bolumler = [], sunucuBolumleri = [], bagli = true, sayim = null,
-  ekran = '', kameraBaslat = () => assert.fail('Menü kamerayı açtı') }) {
+  ekran = '', raf = '', ozet = null, kameraBaslat = () => assert.fail('Menü kamerayı açtı') }) {
   const dugumler = new Map();
   const $ = (secici) => {
-    if (!dugumler.has(secici)) dugumler.set(secici, { isConnected: true, focus() {} });
+    if (!dugumler.has(secici)) dugumler.set(secici, {
+      isConnected: true, value: '', focus() {}, querySelectorAll: () => [],
+      setAttribute() {}, classList: { add() {} }, addEventListener() {},
+      remove() { this.isConnected = false; }
+    });
     return dugumler.get(secici);
   };
+  const ekranIcerikleri = [];
   const ctx = {
     Date, URLSearchParams, navigator: { onLine: true }, location: { hash: '#/tara' },
+    document: { body: {}, activeElement: null },
+    MutationObserver: class { observe() {} disconnect() {} },
     window: { addEventListener() {}, removeEventListener() {}, EczamGS1: { karekodMu: () => false },
-      EczamRafSayimCekirdek: { ...C, depo: () => ({ hepsi: async () => taslaklar }) } }
+      EczamRafSayimCekirdek: { ...C, depo: () => ({ hepsi: async () => taslaklar, oku: async (k) => taslaklar.find((t) => t.anahtar === k) }) } }
   };
   const ayarlar = new Map([['eczam:raf-cihazi', 'deneme-cihaz']]);
   vm.createContext(ctx);
   vm.runInContext(kaynak('raf-sayim.js'), ctx);
   const ekranlar = ctx.window.EczamRafSayim({
     $, esc: String, oturum: { kullanici: { id: 1, sube_id: 1, rol } }, ekranTemizle: [], oturumTemizle: [],
-    cerceve() {}, yerel: (ad, varsayilan) => ayarlar.get(ad) ?? varsayilan, yerelYaz: (ad, deger) => ayarlar.set(ad, deger),
-    get: async (yol) => yol.endsWith('/acik') ? { sayim, bolumler: sunucuBolumleri, yetki: { baslatabilir: rol === 'eczaci' } } : bolumler,
+    cerceve: (_, __, html) => ekranIcerikleri.push(html),
+    sayfaAc: (html) => { $('#perde').innerHTML = html; return $('#perde'); },
+    yerel: (ad, varsayilan) => ayarlar.get(ad) ?? varsayilan, yerelYaz: (ad, deger) => ayarlar.set(ad, deger),
+    get: async (yol) => {
+      if (yol.endsWith('/acik')) return { sayim, bolumler: sunucuBolumleri, yetki: { baslatabilir: rol === 'eczaci' } };
+      if (yol.endsWith('/ozet')) return ozet;
+      return bolumler;
+    },
     sunucuErisiminiDogrula: async () => bagli,
     gorunurYoklama: () => ({ planla() {}, durdur() {} }), kameraBaslat,
     post: () => assert.fail('Menü sayımı değiştirdi')
   });
-  await ekranlar.karekod(new URLSearchParams({ ekran }));
-  return { $, ctx, ayarlar, icerik: $('#km-icerik').innerHTML, baglanti: $('#km-baglanti').innerHTML };
+  await ekranlar.karekod(new URLSearchParams({ ekran, raf }));
+  return { $, ctx, ayarlar, ekranIcerikleri, icerik: $('#km-icerik').innerHTML, baglanti: $('#km-baglanti').innerHTML };
 }
+
+test('raf özeti bekleyeni, filtreleri ve kapanış kontrolünü gösterir; Sayımda kal rafı kapatmaz', async () => {
+  const taslak = C.yeniTaslak({ sahip: '1:1', sayimId: 4, bolumAdi: 'Deneme Raf 1' });
+  C.okumaEkle(taslak, '8699504010012', { elle: true });
+  const r = await menuyuAc({ rol: 'kasiyer', taslaklar: [taslak], sayim: { id: 4 }, ekran: 'ozet',
+    raf: '4:' + taslak.bolum.istemci_id, ozet: { durum: 'acik', sayim_durumu: 'acik', okumalar: [], kontroller: [] } });
+  assert.match(r.ekranIcerikleri.at(-1), /Raf özeti[\s\S]*Deneme Raf 1/);
+  assert.match(r.ekranIcerikleri.at(-1), /Ürün, barkod, seri veya parti ara/);
+  assert.match(r.$('#ro-bekleyen').innerHTML, /1 kutu gönderilmeyi bekliyor · Şimdi gönder/);
+  r.$('#ro-filtre').onchange({ target: { value: 'onayli' } });
+  assert.match(r.$('#ro-liste').innerHTML, /Bu filtreye uygun okuma yok/);
+  r.$('#ro-filtre').onchange({ target: { value: 'bekleyen' } });
+  assert.match(r.$('#ro-liste').innerHTML, /8699504010012/);
+  r.$('.ro-ekran').onclick({ target: { closest: () => ({ id: 'ro-bitir', dataset: {} }) } });
+  assert.match(r.$('#perde').innerHTML, /Kapanış kontrolü/);
+  assert.match(r.$('#ro-kapanis-govde').innerHTML, /Bekleyen kutu[\s\S]*Sayıma eklenmeyen tekrar[\s\S]*İncelenecek kod/);
+  assert.match(r.$('#ro-kapanis-govde').innerHTML, /Bekleyenleri gönder[\s\S]*Sayımda kal/);
+  assert.doesNotMatch(r.$('#ro-kapanis-govde').innerHTML, /id="ro-kapanis-bitir"/);
+  r.$('#ro-kapanis-kal').onclick();
+  assert.equal(r.$('#perde').isConnected, false);
+  assert.equal(taslak.bolum.durum, 'acik');
+});
 
 test('ilk kullanım rolü, bağlantı sunucu yanıtı ve tamamlanan raf gerçek kayıttan gösterilir', async () => {
   assert.match((await menuyuAc({ rol: 'eczaci' })).icerik, /Yeni sayım başlat/);

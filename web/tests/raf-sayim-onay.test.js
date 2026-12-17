@@ -28,6 +28,75 @@ async function acikSayimlariKapat() {
   }
 }
 
+test('raf özeti kutu geçmişini ve açık kontrolü gösterir, gerekçeli inceleme ve kapanış stok yazmaz', async () => {
+  await acikSayimlariKapat();
+  const { data: sayim } = await eczaci.post('/api/sayimlar', { tur: 'karekod', aciklama: 'Deneme raf özeti' });
+  const url = `/api/raf-sayim/${sayim.id}`;
+  const bolum = { istemci_id: randomUUID(), ad: 'Deneme Raf 1', durum: 'acik', cihaz_id: 'deneme-cihaz' };
+  const baslangicStok = await stok(1);
+  const zaman = Date.UTC(2030, 0, 1);
+  const a = okuma(karekod('8699504010012', 'DENEME1'), { sira: 1, zaman });
+  const b = okuma(karekod('1111111111111', 'DENEME2'), { sira: 2, zaman });
+  const paket = await kasiyer.post(`${url}/okumalar`, { bolum, okumalar: [a, b], paketli: true });
+  assert.equal(paket.status, 200);
+  const ozetYolu = `${url}/raflar/${bolum.istemci_id}/ozet`;
+  const { data: ozet } = await eczaci.get(ozetYolu);
+  const kutu = ozet.okumalar.find((o) => o.id === a.id);
+  assert.equal(kutu.okuma_zamani, zaman);
+  assert.equal(kutu.cihaz_id, bolum.cihaz_id);
+  assert.ok(kutu.sunucu_zamani);
+  assert.equal(kutu.seri_no, 'DENEME1');
+  assert.equal((await kasiyer.get(ozetYolu)).data.okumalar[0].cihaz_id, undefined);
+  const duzeltme = { ilac_id: 1, bolum_id: paket.data.bolum.id, beklenen_sayilan: 1, sayilan: 2, gerekce: 'Deneme elle doğrulandı' };
+  assert.equal((await kasiyer.post(`${url}/duzeltme`, duzeltme)).status, 403);
+  assert.equal((await eczaci.post(`${url}/duzeltme`, duzeltme)).status, 200);
+  assert.equal((await eczaci.post(`${url}/duzeltme`, { ...duzeltme, sayilan: 3 })).status, 409);
+  const geriAl = { ilac_id: 1, bolum_id: paket.data.bolum.id, okuma_id: a.id, gerekce: 'Deneme yanlış raftan okundu' };
+  assert.equal((await eczaci.post(`${url}/geri-al`, geriAl)).data.sayilan, 1);
+  assert.equal((await eczaci.post(`${url}/geri-al`, geriAl)).data.sayilan, 1);
+  const { data: duzeltilen } = await eczaci.get(ozetYolu);
+  assert.ok(!duzeltilen.okumalar.some((o) => o.id === a.id));
+  assert.equal(duzeltilen.gecmis.filter((g) => g.islem === 'geri_al').length, 1);
+  assert.equal(duzeltilen.gecmis.find((g) => g.islem === 'geri_al').detay.seri_no, 'DENEME1');
+  const kapanis = { istemci_id: bolum.istemci_id, son_sira: 2, kayit_sayisi: 2, surum: paket.data.bolum.surum, kontrol_dogrula: true };
+  assert.equal((await kasiyer.post(`${url}/bolum-kapat`, kapanis)).data.kod, 'RAF_KONTROL_BEKLIYOR');
+  const kontrol = ozet.kontroller.find((k) => k.okuma_id === b.id);
+  assert.equal((await kasiyer.post(`${url}/kontroller/${kontrol.id}/incele`, { gerekce: 'Etiket tekrar okundu, ürün eşleşmedi' })).status, 200);
+  assert.equal((await eczaci.get(ozetYolu)).data.kontroller.find((k) => k.id === kontrol.id).inceleme, 'Etiket tekrar okundu, ürün eşleşmedi');
+  assert.equal((await kasiyer.post(`${url}/kontroller/${kontrol.id}/coz`, { gerekce: 'Deneme gerekçesi' })).status, 403);
+  assert.equal((await eczaci.post(`${url}/kontroller/${kontrol.id}/coz`, { gerekce: 'Deneme gerekçesi', karar: 'yoksayildi' })).status, 200);
+  assert.equal((await kasiyer.post(`${url}/bolum-kapat`, kapanis)).data.bolum.durum, 'bitti');
+  assert.equal(await stok(1), baslangicStok);
+});
+
+test('yeniden okutma katalogla sonradan eşleşen kutuyu bir kez sayar ve ilk yanıtı korur', async () => {
+  await acikSayimlariKapat();
+  const { data: sayim } = await eczaci.post('/api/sayimlar', { tur: 'karekod', aciklama: 'Deneme yeniden okutma' });
+  const url = `/api/raf-sayim/${sayim.id}`;
+  const bolum = { istemci_id: randomUUID(), ad: 'Deneme Raf 2', durum: 'acik' };
+  const barkod = '8699999912345';
+  const ham = karekod(barkod, 'DENEME1');
+  const ilk = okuma(ham, { sira: 1 });
+  const gonder = (okumalar) => kasiyer.post(`${url}/okumalar`, { bolum, okumalar, paketli: true });
+  assert.equal((await gonder([ilk])).data.sonuclar[0].durum, 'katalogda_yok');
+  db.prepare('INSERT INTO ilaclar (ad, barkod) VALUES (?, ?)').run('Deneme Ürün 1', barkod);
+  try {
+    const yeni = okuma(ham, { sira: 2, yeniden_okuma_id: ilk.id });
+    assert.equal((await gonder([yeni])).data.sonuclar[0].durum, 'eklendi');
+    assert.equal((await gonder([ilk])).data.sonuclar[0].durum, 'katalogda_yok');
+    assert.equal((await gonder([okuma(ham, { sira: 3, yeniden_okuma_id: ilk.id })])).data.sonuclar[0].durum, 'zaten');
+    const { data } = await kasiyer.get(`${url}/raflar/${bolum.istemci_id}/ozet`);
+    assert.deepEqual(data.okumalar.map((o) => o.durum).sort(), ['kontrol', 'onayli', 'tekrar']);
+    assert.equal(data.kontroller.length, 0);
+    const { data: ozet } = await eczaci.get(`${url}/raflar/${bolum.istemci_id}/ozet`);
+    assert.equal(ozet.gecmis[0].detay.karar, 'yeniden_sayildi');
+  } finally {
+    await eczaci.post(`/api/sayimlar/${sayim.id}/iptal`, {});
+    db.prepare('DELETE FROM sayimlar WHERE id = ?').run(sayim.id);
+    db.prepare('DELETE FROM ilaclar WHERE barkod = ?').run(barkod);
+  }
+});
+
 test('sayım başında cihaz/raf kaydı, çevrimdışı taslak, tüm engellerde tamamla reddi ve sürüm kontrolü', async () => {
   await acikSayimlariKapat();
   const rafAId = `raf-${randomUUID()}`;

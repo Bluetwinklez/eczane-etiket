@@ -9,6 +9,61 @@ let sayac = 0;
 const kimlik = () => `okuma-${String(++sayac).padStart(6, '0')}`;
 const taslakYap = (sayimId = 7) => C.yeniTaslak({ sahip: '3:1', sayimId, bolumAdi: 'Raf B2', kimlik: 'bolum-000001' });
 
+test('raf özeti parti ve SKT bazında ayrılır, Türkçe ve seriyle aranır, tekrar adedi artırmaz', () => {
+  const t = taslakYap();
+  const ham = (seri, skt, parti) => kod(seri, undefined, skt).replace(/P1$/, parti);
+  const a = C.okumaEkle(t, ham('SERIA', '291231', 'P1'), { kimlik }).okuma;
+  C.okumaEkle(t, ham('SERIB', '290101', 'P1'), { kimlik });
+  C.okumaEkle(t, ham('SERIC', '291231', 'P2'), { kimlik });
+  C.yanitIsle(t, { sonuclar: [{ id: a.id, durum: 'eklendi', ilac_adi: 'Deneme İlaç 500 mg', sayima_alindi: true }] });
+  C.okumaEkle(t, a.ham, { kimlik, elle: true });
+  const raf = C.rafOzeti(C.taslakGecir(t));
+  assert.equal(raf.satirlar.length, 3);
+  assert.deepEqual(raf.sayac, { onayli: 1, bekleyen: 2, tekrar: 1, kontrol: 0 });
+  assert.equal(C.rafSatirlariniSuz(raf.satirlar, 'tumu', 'ilaç seria').length, 1);
+  assert.equal(C.rafSatirlariniSuz(raf.satirlar, 'bekleyen', 'P2').length, 1);
+  assert.equal(C.rafSatirlariniSuz(raf.satirlar, 'tekrar', '')[0].adet, 1);
+  assert.equal(raf.satirlar.find((s) => s.doz)?.doz, '500 mg');
+});
+
+test('gerekçeli geri alma paket sırasını ve kutu geçmişini saklar, belirsiz gönderimi silmez', async () => {
+  const t = taslakYap();
+  const { okuma } = C.okumaEkle(t, kod('DENEME1'), { kimlik });
+  okuma.paket_sira = 1;
+  assert.equal(C.okumaGeriAl(t, okuma.id, { gerekce: 'Yanlış raf' }).durum, 'gonderim_bekleniyor');
+  C.yanitIsle(t, { sonuclar: [{ id: okuma.id, durum: 'eklendi', sayima_alindi: true }] });
+  assert.equal(C.okumaGeriAl(t, okuma.id, { gerekce: 'Yanlış raf', sunucuOnayli: true }).durum, 'sunucudan_geri_alindi');
+  const saklanan = C.taslakGecir(t);
+  assert.equal(C.ozet(saklanan).onayli, 0);
+  assert.equal(saklanan.geri_almalar[0].paket_sira, 1);
+  assert.equal(saklanan.geri_almalar[0].parti_no, 'P1');
+  Object.assign(saklanan.bolum, {
+    durum: 'bitti', gonderilen_durum: 'acik', sunucu_id: 1, kontrol_dogrula: true,
+    paket_durumu: { surum: 1, son_sira: 1, kayit_sayisi: 1 }
+  });
+  await C.esitle(saklanan, {
+    kaydet: async () => {},
+    gonder: async () => assert.fail('Geri alınan kutu tekrar gönderildi'),
+    kapat: async (govde) => {
+      assert.equal(govde.kontrol_dogrula, true);
+      assert.equal(govde.son_sira, 1);
+      assert.equal(govde.kayit_sayisi, 1);
+      return { bolum: { ...govde, id: 1, durum: 'bitti' } };
+    }
+  });
+  assert.equal(saklanan.bolum.gonderilen_durum, 'bitti');
+});
+
+test('serisiz okutma elle doğrulama bekler ve doğrulanan her kutuya ayrı işlem kimliği verir', () => {
+  const t = taslakYap();
+  assert.equal(C.okumaEkle(t, '8699504010012', { kimlik, adetDogrula: true }).durum, 'adet_gerekli');
+  assert.equal(t.okumalar.length, 0);
+  assert.equal(C.serisizAdetEkle(t, '8699504010012', 2.5, { kimlik }).length, 0);
+  const eklenen = C.serisizAdetEkle(t, '8699504010012', 3, { kimlik });
+  assert.equal(new Set(eklenen.map((o) => o.id)).size, 3);
+  assert.equal(C.ozet(t).bekleyen, 3);
+});
+
 for (const n of [0, 1, 199, 200, 201, 400, 401, 1000]) {
   test(`raf kapanışı ${n} kaydı 200'lük paketlerle onayladıktan sonra ayrı gider`, async () => {
     const t = taslakYap();
