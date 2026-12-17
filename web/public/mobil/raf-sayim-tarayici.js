@@ -211,9 +211,17 @@
     if (sureMs > 220) return Math.min(enUzun, Math.round(Math.max(temel + 45, sureMs * 1.15)));
     if (duragan && bulunanSayisi === 0) return Math.min(enUzun, temel + 30);
     if (bulunanSayisi > 0 && sureMs < 90) return Math.max(enKisa, temel - 25);
-    if (sureMs < 70 && temel > 120) return Math.max(120, temel - 15);
+    if (sureMs < 70 && temel > Math.max(120, enKisa)) return Math.max(120, enKisa, temel - 15);
     return Math.max(enKisa, Math.min(enUzun, temel));
   }
+
+  function kameraAnalizAyari(hiz, uyarlanir, varsayilanAralik = 140) {
+    if (uyarlanir && hiz === 'hizli') return { aralik: 100, enKisa: 80, enUzun: 320, uyarlanir };
+    if (uyarlanir && hiz === 'tasarruf') return { aralik: 240, enKisa: 180, enUzun: 520, uyarlanir };
+    return { aralik: varsayilanAralik, enKisa: 90, enUzun: 360, uyarlanir };
+  }
+
+  const kameraHazirMi = (iz, hazirlik) => iz?.readyState === 'live' && !iz.muted && hazirlik >= 2;
 
   // Bölge için 4×4 parlaklık imzası (aynı durağan bölgeyi tekrar analiz etmemek için).
   function bolgeImzasi(parlaklik, genislik, b) {
@@ -476,7 +484,8 @@
   // Her kodun durumundan çerçevenin rengi ve simgesi seçilir.
   async function baslat(kapsayici, {
     okundu, durumlar, aralik = 140, mod: baslangicMod = 'coklu',
-    uyari = null, workerYolu = '/mobil/raf-sayim-worker.js'
+    uyari = null, workerYolu = '/mobil/raf-sayim-worker.js',
+    analizHizi = 'otomatik', uyarlanirAnaliz = true, yuksekKontrast = false
   } = {}) {
     const acilisBas = Date.now();
     const md = kok.navigator && kok.navigator.mediaDevices;
@@ -553,7 +562,14 @@
       const kutular = new Map();
       const bolgeOnbellegi = [];
       let enBuyukKenar = EN_BUYUK_KENAR;
-      let aktifAralik = aralik;
+      const analiz = kameraAnalizAyari(analizHizi, uyarlanirAnaliz, aralik);
+      let aktifAralik = analiz.aralik;
+      const analizAraliginiAyarla = (sure, bulunanSayisi, duragan = false) => {
+        if (!analiz.uyarlanir) return;
+        aktifAralik = uyarlanirAralikHesapla(aktifAralik, sure, {
+          bulunanSayisi, duragan, enKisa: analiz.enKisa, enUzun: analiz.enUzun
+        });
+      };
       let griTamponu = null;
       let oncekiOrnek = null;
       let sonUyari = null;
@@ -610,7 +626,15 @@
           const y = Math.min(...ys) - pay;
           const w = Math.max(24, en + pay * 2);
           const h = Math.max(24, boy + pay * 2);
-          koseliCerceveCiz(c, x, y, w, h, k.durum.renk, k.durum.simge, cizgi, yaziBoyutu);
+          if (yuksekKontrast) {
+            c.save();
+            c.shadowColor = '#000';
+            c.shadowBlur = 5;
+            koseliCerceveCiz(c, x, y, w, h, '#ffffff', k.durum.simge, cizgi + 2, yaziBoyutu);
+            c.restore();
+          } else {
+            koseliCerceveCiz(c, x, y, w, h, k.durum.renk, k.durum.simge, cizgi, yaziBoyutu);
+          }
           cizilen++;
         }
         katmanTemiz = cizilen === 0;
@@ -641,7 +665,7 @@
             dataMatrix: s.format === 'data_matrix',
             noktalar: (s.cornerPoints || []).map((p) => ({ x: p.x, y: p.y }))
           }));
-          aktifAralik = uyarlanirAralikHesapla(aktifAralik, sureMs, { bulunanSayisi: liste.length });
+          analizAraliginiAyarla(sureMs, liste.length);
           if (liste.some((b) => kodCokKucukMu(b.noktalar, vw, vh))) uyariBildir('cok_kucuk');
           else uyariBildir(null);
           return taramaModu === 'tekli' ? liste.slice(0, 1) : liste;
@@ -686,11 +710,8 @@
         olcum.kareSayisi++;
         olcum.toplamCozumMs += sureMs;
         olcum.sonCozumMs = sureMs;
-        enBuyukKenar = dinamikKenarHesapla(enBuyukKenar, sureMs);
-        aktifAralik = uyarlanirAralikHesapla(aktifAralik, sureMs, {
-          bulunanSayisi: hamSonuclar.length,
-          duragan: hareket < 3
-        });
+        if (analiz.uyarlanir) enBuyukKenar = dinamikKenarHesapla(enBuyukKenar, sureMs);
+        analizAraliginiAyarla(sureMs, hamSonuclar.length, hareket < 3);
         const olcekli = hamSonuclar.map((s) => ({ ...s, noktalar: s.noktalar.map((p) => ({ x: p.x / olcek, y: p.y / olcek })) }));
         if (olcekli.some((b) => kodCokKucukMu(b.noktalar, vw, vh))) uyariBildir('cok_kucuk');
         else uyariBildir(olcekli.length ? null : kalite.uyari);
@@ -741,6 +762,7 @@
 
       return {
         motor: detektor ? 'barcode-detector' : 'zxing',
+        saglik: () => calisiyor && kameraHazirMi(iz, video.readyState),
         olcumler: () => ({
           kameraAcilisMs: olcum.kameraAcilisMs,
           ilkAlgilamaMs: olcum.ilkAlgilamaMs,
@@ -807,16 +829,23 @@
       if (ses && ses.state === 'suspended') ses.resume();
     } catch { ses = null; }
   }
-  function bildir(tur, { ses: sesAcik = true, titresim = true, sessiz = false } = {}) {
+  function geriBildirimAyari(tur, { sesSeviyesi, titresimDeseni } = {}) {
+    return {
+      sesSeviyesi: sesSeviyesi === 'hafif' ? 0.025 : sesSeviyesi === 'guclu' ? 0.10 : 0.06,
+      titresim: titresimDeseni === 'kisa' ? 25 : tur === 'yeni' ? 35 : tur === 'zaten' ? [25, 50, 25] : [120, 60, 120]
+    };
+  }
+  function bildir(tur, { ses: sesAcik = true, titresim = true, sessiz = false, sesSeviyesi, titresimDeseni } = {}) {
     if (sessiz) return;
     const nav = kok.navigator;
-    if (titresim && nav && typeof nav.vibrate === 'function') nav.vibrate(tur === 'yeni' ? 35 : tur === 'zaten' ? [25, 50, 25] : [120, 60, 120]);
+    const ayar = geriBildirimAyari(tur, { sesSeviyesi, titresimDeseni });
+    if (titresim && nav && typeof nav.vibrate === 'function') nav.vibrate(ayar.titresim);
     if (!sesAcik || !ses) return;
     try {
       const o = ses.createOscillator();
       const g = ses.createGain();
       o.frequency.value = tur === 'yeni' ? 1320 : tur === 'zaten' ? 520 : 300;
-      g.gain.value = 0.06;
+      g.gain.value = ayar.sesSeviyesi;
       o.connect(g);
       g.connect(ses.destination);
       o.start();
@@ -826,7 +855,8 @@
 
   return {
     UYARI_METINLERI, dosemeler, adayBolgeler, gri, uyarlanirKontrast, kareKalitesiOlc, hareketOlc,
-    dinamikKenarHesapla, uyarlanirAralikHesapla, bolgeImzasi, kutuOrtusmeOrani, bolgeDegismediMi, kodCokKucukMu, ekranKoordinati,
+    dinamikKenarHesapla, uyarlanirAralikHesapla, kameraAnalizAyari, kameraHazirMi, geriBildirimAyari,
+    bolgeImzasi, kutuOrtusmeOrani, bolgeDegismediMi, kodCokKucukMu, ekranKoordinati,
     okuyucuKur, cokluCoz, baslat, hataSinifla, sesHazirla, bildir, zxingHazirla
   };
 });

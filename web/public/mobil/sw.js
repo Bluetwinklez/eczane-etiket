@@ -1,6 +1,6 @@
 // Eczam Mobil servis calisani: uygulama kabugu onbelleklenir (cevrimdisi acilir),
 // kamera/OCR gibi agir kutuphaneler ilk kullanimda tembel yuklenip onbelleklenir.
-const SURUM = 'eczanem-mobil-v82';
+const SURUM = 'eczanem-mobil-v83';
 const KABUK = [
   '/mobil/', '/mobil/index.html', '/mobil/mobil.css', '/css/kabuk-font.css',
   '/js/tembel-yukle.js', '/mobil/mobil.js', '/mobil/mobil-islemler.js',

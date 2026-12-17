@@ -157,6 +157,10 @@
       sayim_id: sayimId,
       bolum,
       okumalar,
+      manuel_kontroller: Array.isArray(ham.manuel_kontroller) ? ham.manuel_kontroller
+        .filter((k) => typeof k?.id === 'string' && typeof k.not === 'string' && k.not.trim())
+        .slice(0, 100).map((k) => ({ id: k.id, not: k.not.slice(0, 160), tamam: k.tamam === true })) : [],
+      manuel_kontrol_taslagi: typeof ham.manuel_kontrol_taslagi === 'string' ? ham.manuel_kontrol_taslagi.slice(0, 160) : '',
       geri_almalar: Array.isArray(ham.geri_almalar) ? ham.geri_almalar : [],
       yerel_tekrar: Number(ham.yerel_tekrar) || 0,
       kapali: Boolean(ham.kapali),
@@ -181,6 +185,8 @@
       sayim_id: sayimId,
       bolum: { istemci_id: kimlik, ad, durum: 'acik', baslangic: simdi, gonderilen_durum: null, sunucu_id: null },
       okumalar: [],
+      manuel_kontroller: [],
+      manuel_kontrol_taslagi: '',
       yerel_tekrar: 0,
       kapali: false,
       olusturma: simdi,
@@ -633,6 +639,32 @@
   }
 
   const satirAramaOnbellegi = new WeakMap();
+
+  function rafEkOzellikAcik(ayar, ad) {
+    const deger = ayar?.ekstralar?.[ad];
+    if (typeof deger === 'boolean') return deger;
+    return !['solEl', 'yuksekKontrast'].includes(ad);
+  }
+
+  function hizliYenidenSayimUygun(satir) {
+    return Number.isFinite(satir?.fark) && satir.fark !== 0 && satir.ikinci_sayim_durum !== 'tamamlandi';
+  }
+
+  function rafTaramaKayitlari(okumalar, { limit = Infinity, tekrar = true } = {}) {
+    const ms = (t) => {
+      if (typeof t === 'number') return t;
+      if (typeof t !== 'string') return 0;
+      return Date.parse(t.includes(' ') ? t.replace(' ', 'T') + 'Z' : t) || 0;
+    };
+    return okumalar.filter((o) => o.durum !== 'geri_alindi' && (tekrar || o.durum !== 'tekrar'))
+      .map((o) => ({
+        id: o.id, durum: o.durum, ilac_adi: o.ilac_adi, gtin: o.gtin, parti_no: o.parti_no, skt: o.skt,
+        zaman: ms(o.okuma_zamani) || ms(o.sunucu_zamani)
+      }))
+      .sort((a, b) => b.zaman - a.zaman)
+      .slice(0, limit);
+  }
+
   function rafSatirlariniSuz(satirlar, filtre, sorgu) {
     const kucult = (v) => String(v ?? '').normalize('NFC').toLocaleLowerCase('tr-TR');
     const kelimeler = sorgu ? kucult(sorgu).trim().split(/\s+/).filter(Boolean) : [];
@@ -679,6 +711,8 @@
       sube_id: taslak.sube_id ?? null,
       sayim_id: taslak.sayim_id,
       bolum: kopya(taslak.bolum),
+      manuel_kontroller: kopya(taslak.manuel_kontroller || []),
+      manuel_kontrol_taslagi: taslak.manuel_kontrol_taslagi || '',
       kapali: Boolean(taslak.kapali),
       yerel_tekrar: Number(taslak.yerel_tekrar) || 0,
       geri_almalar: kopya(taslak.geri_almalar || []),
@@ -975,7 +1009,8 @@
     TASLAK_SURUMU, VT_SURUMU, SERISIZ_BEKLEME, PAKET, SAYAC_DURUMLARI, KONTROL_NEDENLERI, kutuDurumu, sunucuSayaclari,
     yeniKimlik, yerelGun, sktDurumu, sahipCoz, taslakKapsamaUygunMu, taslakGecir, depoHataSinifla,
     yeniTaslak, okumaBul, okumaEkle, okumaGeriAl, raftaOnayliAdet, gonderilecekler, gonderilecekSayisi, esitlemeBekliyor, yanitIsle, esitle, gonderimZamanlayici, ozet, taslakKaydet,
-    rafOzeti, rafSatirlariniSuz, yerelKontroluKuyrukla, okumaAdiYaz, serisizAdetEkle, ELLE_ADET_SINIRI, olcumOlustur,
+    rafOzeti, rafSatirlariniSuz, rafEkOzellikAcik, rafTaramaKayitlari, hizliYenidenSayimUygun,
+    yerelKontroluKuyrukla, okumaAdiYaz, serisizAdetEkle, ELLE_ADET_SINIRI, olcumOlustur,
     depo, depoTemizle, sahipDepoTemizle, idbDepo, yerelDepo, bellekDepo
   };
 });

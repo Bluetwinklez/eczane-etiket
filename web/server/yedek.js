@@ -68,6 +68,7 @@ const TABLO_SIRASI = [
   'sayim_duzeltmeleri',
   'sayim_kontrol_kayitlari',
   'sayim_islem_gecmisi',
+  'sayim_baslangic_stoklari',
   'sayim_ikinci_sayimlar',
   'sayim_ikinci_sayim_okumalari',
   'transferler',
