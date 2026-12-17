@@ -1,5 +1,5 @@
 const { AxeBuilder } = require('@axe-core/playwright');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenSec } = require('./yardimcilar');
 
 test.use({ reducedMotion: 'reduce' });
 
@@ -22,7 +22,7 @@ test('giriş, ana sayfa, kasa, katalog ve raporlar erişilebilirlik taramasında
   for (const [ekran, hazir] of [['anasayfa', '#content .card'], ['satis', '#pos-arama'], ['ilaclar', '#content table'],
     ['ilac-karti', '#kart-ara'], ['raporlar', '#rapor-tip']]) {
     await test.step(ekran, async () => {
-      await page.locator(`#nav a[data-key="${ekran}"]`).click();
+      await menudenSec(page, ekran);
       await expect(page.locator(hazir).first()).toBeVisible();
       if (ekran === 'satis') {
         await page.locator('#pos-arama').fill('Parol 500');
@@ -87,7 +87,7 @@ test('ekran değiştiğinde geç gelen yedek ayarı yanıtı yeni sayfayı etkil
   try {
     await page.goto(eczam.base + '/#yedekleme');
     await istekGeldi;
-    await page.locator('#nav a[data-key="veri-tasima"]').click();
+    await menudenSec(page, 'veri-tasima');
     await expect(page.locator('#vt-dosya')).toBeAttached();
     const yanit = page.waitForResponse('**/api/yedekleme/bulut');
     yanitVer();
@@ -104,6 +104,10 @@ test('menü seçilince yazı ve zemin aynı anda değişir (arada okunmaz renk g
   await page.goto(eczam.base);
   await expect(page.locator('#content .card').first()).toBeVisible();
   for (const ekran of ['ilaclar', 'raporlar']) {
+    if (await page.locator(`#nav-diger a[data-key="${ekran}"]`).count()) {
+      const diger = page.locator('#nav-diger');
+      if (!(await diger.evaluate((el) => el.open))) await page.locator('#nav-diger > summary').click();
+    }
     await page.locator(`#nav a[data-key="${ekran}"]`).hover();
     // Tıklamadan sonra 600 ms boyunca her fırsatta seçili ögenin yazı ve zemin rengi okunur
     const renkler = await page.evaluate(async (key) => {
@@ -132,37 +136,79 @@ test('menü seçilince yazı ve zemin aynı anda değişir (arada okunmaz renk g
   }
 });
 
-test('klasik görünümde seçili menü ögesi kendi zeminini taşır', async ({ page, eczam }) => {
-  await page.addInitScript(() => globalThis.localStorage.setItem('eczanem-tasarim', 'klasik'));
+test('üst menü Diğer açılır listesi ve 1440 px altı kırılımlar taşmadan çalışır', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(eczam.base);
-  await page.locator('#nav a[data-key="raporlar"]').click();
+  await expect(page.locator('header.ust-nav')).toBeVisible();
+  await expect(page.locator('aside.sidebar')).toHaveCount(0);
+  const tasma = () => page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.document.documentElement.clientWidth);
+  expect(await tasma()).toBeLessThanOrEqual(1);
+
+  await menudenSec(page, 'raporlar');
   await expect(page.locator('#rapor-tip')).toBeVisible();
-  // İşaret (hap) yanlış yere düşse bile yazının altında zemin kalır
-  await expect.poll(() => page.evaluate(() => {
-    const g = globalThis.document.querySelector('#nav .nav-gosterge');
-    g.style.top = '0px';
-    g.style.height = '0px';
-    return globalThis.getComputedStyle(globalThis.document.querySelector('#nav a.active')).backgroundImage;
-  })).toMatch(/gradient/);
+  await expect(page.locator('#nav a[data-key="raporlar"]')).toHaveClass(/active/);
+  await expect(page.locator('#nav-diger > summary')).toHaveClass(/aktif-grup/);
+  await expect(page.locator('#nav-diger')).not.toHaveAttribute('open', '');
+
+  const diger = page.locator('#nav-diger > summary');
+  await diger.press('Enter');
+  await expect(page.locator('#nav-diger')).toHaveAttribute('open', '');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#nav-diger')).not.toHaveAttribute('open', '');
+  await expect(diger).toBeFocused();
+
+  await page.setViewportSize({ width: 1200, height: 768 });
+  expect(await tasma()).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: 320, height: 768 });
+  const menuAc = page.locator('#menu-ac-btn');
+  await menuAc.press('Enter');
+  await expect(menuAc).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#nav a[data-key="raporlar"]')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menuAc).toHaveAttribute('aria-expanded', 'false');
+  await expect(menuAc).toBeFocused();
+  await expect(page.locator('#ez-top-search')).toBeVisible();
+  await page.locator('#baglanti-durum > summary').click();
+  await expect(page.locator('#sb-soguk-satir')).toBeVisible();
+  const panel = await page.locator('.durum-panel').boundingBox();
+  expect(panel.x).toBeGreaterThanOrEqual(0);
+  expect(panel.x + panel.width).toBeLessThanOrEqual(320);
 });
 
-test('menü sonradan boyut değiştirirse seçili işaret seçili ögenin altında kalır', async ({ page, eczam }) => {
-  // İşaret (hap) klasik görünümde kullanılır; cam görünümde seçili öge kendi zeminini taşır, hap gizlidir
+test('üst menü klasik görünümde boyut değişse de seçili ögenin zemini ve işareti ögeye bağlıdır', async ({ page, eczam }) => {
   await page.addInitScript(() => globalThis.localStorage.setItem('eczanem-tasarim', 'klasik'));
   await girisYap(page.request, eczam);
   await page.goto(eczam.base);
-  await page.locator('#nav a[data-key="ilaclar"]').click();
-  await expect(page.locator('#content table').first()).toBeVisible();
-  const fark = () => page.evaluate(() => {
-    const a = globalThis.document.querySelector('#nav a.active');
-    const g = globalThis.document.querySelector('#nav .nav-gosterge');
-    return { ust: parseFloat(g.style.top) - a.offsetTop, boy: parseFloat(g.style.height) - a.offsetHeight, yer: a.offsetTop };
+  await menudenSec(page, 'ilaclar');
+  const secili = page.locator('#nav a.active');
+  await expect(secili).toHaveAttribute('aria-current', 'page');
+  const stiller = () => secili.evaluate((el) => {
+    const gorunum = el.ownerDocument.defaultView;
+    return {
+      zemin: gorunum.getComputedStyle(el).backgroundColor,
+      isaret: gorunum.getComputedStyle(el, '::after').backgroundColor
+    };
   });
-  const once = await fark();
-  expect(once).toMatchObject({ ust: 0, boy: 0 });
-  // Geç yüklenen yazı tipi ya da rozet gibi: üstteki bir öge büyür, seçili öge aşağı kayar
-  await page.evaluate(() => { globalThis.document.querySelector('#nav a').style.paddingBottom = '40px'; });
-  await expect.poll(async () => (await fark()).yer).toBeGreaterThan(once.yer);
-  await expect.poll(fark).toMatchObject({ ust: 0, boy: 0 });
+  const once = await stiller();
+  for (const renk of Object.values(once)) expect(renk).not.toBe('rgba(0, 0, 0, 0)');
+  const konum = await secili.boundingBox();
+  await page.locator('#nav a').first().evaluate((el) => { el.style.paddingRight = '40px'; });
+  await expect.poll(async () => (await secili.boundingBox()).x).toBeGreaterThan(konum.x);
+  expect(await stiller()).toEqual(once);
+});
+
+test('sayfa başlığındaki Yeni İlaç düğmesi katalogdaki formu açar ve diğer sayfalarda gizlenir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base);
+  const yeniIlac = page.locator('.sayfa-eylemler [data-sayfa-komutu="yeni-ilac-btn"]');
+  await expect(yeniIlac).toBeHidden();
+  await menudenSec(page, 'ilaclar');
+  await expect(yeniIlac).toBeVisible();
+  await yeniIlac.click();
+  await expect(page.getByRole('heading', { name: 'Yeni İlaç Ekle' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await menudenSec(page, 'satis');
+  await expect(yeniIlac).toBeHidden();
 });

@@ -95,11 +95,6 @@
     if (globalBaglandi) return;
     globalBaglandi = true;
 
-    const topAra = document.getElementById('ez-top-search');
-    if (topAra) topAra.addEventListener('click', () => document.getElementById('cp-ac-btn')?.click());
-    const hizliTema = document.getElementById('ez-hizli-tema');
-    if (hizliTema) hizliTema.addEventListener('click', () => document.getElementById('tema-btn')?.click());
-
     document.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !anaSayfadaMi()) return;
       const tag = (e.target && e.target.tagName) || '';
@@ -133,10 +128,10 @@
   };
   const gun = (t) => (t ? UI.tarih(String(t).slice(0, 10)) : '—');
 
-  // Medula / ITS durumu: yalnizca canli modda ve ayarlari tamamsa "canli" denir. Deneme modu ayrica yazilir.
+  // Durum ucu ayarları döndürür. Canlı modda bağlantının doğrulandığı bilgisi gelmez.
   function servisDurumu(ad, d, tamam) {
     if (!d || typeof d !== 'object') return { metin: `${ad}: bilinmiyor`, sinif: 'gri' };
-    if (d.mod === 'canli' && tamam) return { metin: `${ad}: canlı mod`, sinif: 'yesil' };
+    if (d.mod === 'canli' && tamam) return { metin: `${ad}: bağlantı doğrulanmadı`, sinif: 'gri' };
     if (d.mod === 'deneme') return { metin: `${ad}: deneme modu`, sinif: 'sari' };
     if (d.mod === 'canli') return { metin: `${ad}: ayarlanmadı`, sinif: 'gri' };
     return { metin: `${ad}: kapalı`, sinif: 'gri' };
@@ -145,10 +140,11 @@
     if (!kamu || typeof kamu !== 'object') return null;
     const m = servisDurumu('Medula', kamu.medula, Boolean(kamu.medula && kamu.medula.hazir === true));
     const i = servisDurumu('İTS', kamu.its, Boolean(kamu.its && kamu.its.kimlik_var && !(kamu.its.eksik_adres || []).length));
-    const sinif = m.sinif === 'yesil' && i.sinif === 'yesil' ? 'yesil' : m.sinif === 'gri' && i.sinif === 'gri' ? 'gri' : 'sari';
+    const sinif = m.sinif === 'sari' || i.sinif === 'sari' ? 'sari' : 'gri';
     return { metin: `${m.metin} · ${i.metin}`, sinif };
   }
   function sogukOzeti(sicaklik) {
+    if (!sicaklik) return { metin: 'Soğuk zincir: bilinmiyor', sinif: 'gri' };
     const son = sicaklik && Array.isArray(sicaklik.kayitlar) ? sicaklik.kayitlar[0] : null;
     if (!son || !Number.isFinite(Number(son.sicaklik))) return { metin: 'Soğuk zincir: ölçüm yok', sinif: 'gri' };
     const d = Number(son.sicaklik);
@@ -160,7 +156,7 @@
     };
   }
 
-  // Sol menudeki durum kutusu ve ana sayfanin alt seridi ayni kaynaktan beslenir;
+  // Üst menüdeki durum paneli ve ana sayfanın alt şeridi aynı kaynaktan beslenir;
   // eszamanli cagrilar ayni istegi paylasir.
   let aktifSistemDurumu = null;
   function sistemDurumu() {
@@ -170,7 +166,10 @@
         yoneticiMi() ? Api.get('/api/kamu/durum').catch(() => null) : Promise.resolve(null),
         Api.get('/api/kalite/sicaklik?gun=7&limit=1').catch(() => null)
       ]);
-      const durum = { kamu: kamuOzeti(kamu), soguk: sogukOzeti(sicaklik) };
+      const durum = {
+        kamu: yoneticiMi() ? kamuOzeti(kamu || {}) : null,
+        soguk: sogukOzeti(sicaklik)
+      };
       const yaz = (satirId, noktaId, metinId, bilgi) => {
         const satir = document.getElementById(satirId);
         if (!satir) return;
@@ -181,6 +180,11 @@
       };
       yaz('sb-kamu-satir', 'sb-kamu-nokta', 'sb-kamu-durum', durum.kamu);
       yaz('sb-soguk-satir', 'sb-soguk-nokta', 'sb-soguk-zincir', durum.soguk);
+      const ozet = document.getElementById('sb-ozet');
+      if (ozet && durum.kamu) {
+        ozet.textContent = durum.kamu.metin;
+        ozet.title = durum.kamu.metin;
+      }
       return durum;
     })().finally(() => {
       aktifSistemDurumu = null;

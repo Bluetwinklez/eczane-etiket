@@ -2,7 +2,7 @@
 const { join } = require('node:path');
 const { mkdtempSync, mkdirSync, copyFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenSec } = require('./yardimcilar');
 const { kodUret } = require('../server/totp');
 const { powershellAyarla } = require('../server/yerelKaynak');
 
@@ -254,7 +254,7 @@ test('yönetici menüsündeki bütün sayfalar konsol hatası vermeden açılır
   expect(anahtarlar.length).toBeGreaterThan(40);
   for (const anahtar of anahtarlar) {
     await test.step(anahtar, async () => {
-      await page.locator(`#nav a[data-key="${anahtar}"]`).click();
+      await menudenSec(page, anahtar);
       await expect(page.locator(`#nav a[data-key="${anahtar}"]`)).toHaveClass(/active/);
       await expect(page.locator('#content > *').first()).toBeAttached();
       await page.waitForLoadState('networkidle');

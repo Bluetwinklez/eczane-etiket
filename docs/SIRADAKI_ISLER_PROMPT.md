@@ -25,7 +25,7 @@ Proje iki parçadan oluşur ve her turda ikisine de bakılmalıdır:
 ## Değişmez kurallar
 
 **Görünüm ve özellikler**
-- Web paneli ve telefon uygulamasında renk ve tema artık değiştirilebilir (eczacının 9 Aralık 2026 kararı; v15 görünümü kalıyor). Okunurluk (kontrast) testleri her zaman geçmeli.
+- Web paneli ve telefon uygulamasında renk ve tema artık değiştirilebilir (17 Aralık 2026: yeni üst menülü tasarım). Okunurluk (kontrast) testleri her zaman geçmeli.
   - Bozuk bir yerleşimi düzeltebilirsin.
   - Yeni web ekranları yalnızca mevcut sınıfları (`card`, `badge`, `dugme`, `secondary`, `form-grid`, `tablo-kaydir`, `kpi-satir`) ve tema değişkenlerini kullanır.
   - `tema-mavi.css`, `secondary` sınıfı olmayan her düğmeye hap şeklinde köşe verir. Resim ya da kart saran düğmeye `secondary` ekle.

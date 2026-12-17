@@ -65,7 +65,7 @@ Bulacak bir şey yoksa uydurma: "bu turda sorun bulmadım" de.
 - Karekodlu satış stoğa iade edilirken kutuların karekodu okutulur. Karekod okunmuyorsa (yırtık, silik) iade nedeni yazılarak okutmadan geçilebilir; iade kaydında "[Karekod okunmadı]" notu kalır.
 - İlaç bitiş hatırlatması (hazır metin dahil) SMS ve e-posta ile yalnızca ileti izni vermiş müşteriye gider. WhatsApp iletisini eczacı kendi telefonundan gönderir; izin şartı aranmaz.
 - Eski etiket programı Python 3.11 ve üstünü ister; Python 3.10 desteklenmez (Pillow güvenlik açıkları).
-- Renk ve tema (9 Aralık 2026): web paneli ve telefon uygulamasında renk ve tema değiştirilebilir; v15 görünümü kalır. Okunurluk (kontrast) testleri her zaman geçmeli.
+- Renk ve tema (17 Aralık 2026: yeni üst menülü tasarım): web paneli ve telefon uygulamasında renk ve tema değiştirilebilir; yeni tasarım `eczam-is/tasarim` taslağına göre uygulanır. Okunurluk (kontrast) testleri her zaman geçmeli.
 - Randevu hatırlatması (9 Aralık 2026): istenmiyor, yapılmayacak. İlaç bitiş hatırlatması (Hatırlatmalar sayfası) yeterli.
 - Rakip ürün adları (9 Aralık 2026): başka firmaların ürün adları kodda, yorumlarda, testlerde ve belgelerde kullanılmaz; yerine nötr adlar yazılır ("banko tahtası", "4 bölmeli doz çizelgesi", "durum şeridi", "eski eczane programı").
 - Etiket programında varsayılan tema (9 Aralık 2026): "☀️ Gündüz" (`light`) kalır. Değiştirilmez; "Eczam v3" temaları seçilebilir olarak durur.
