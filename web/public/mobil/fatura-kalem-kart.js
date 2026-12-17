@@ -1,7 +1,7 @@
 (function (global) {
   'use strict';
 
-  function kart(kalem, { esc, ondalik, para, tarih, duzenlenebilir = false }) {
+  function kart(kalem, { esc, ondalik, para, tarih, duzenlenebilir = false, belgeSayfasi }) {
     const { sira, urun_adi, barkod, miktar, mf, kdv_orani, tutar, parti_no, skt, guven, uyari_bayraklari = [] } = kalem;
     const uyarilar = uyari_bayraklari.filter((bayrak) => bayrak.metin);
     const kontrol = guven === 'orta' || guven === 'dusuk' || uyarilar.length > 0;
@@ -20,9 +20,22 @@
       ${Number.isFinite(tutar) ? `<p>Satır tutarı <strong>${esc(para(tutar))}</strong></p>` : ''}
       ${kontrol ? `<p class="ft-kalem-uyari">Kontrol gerekli</p>` : ''}
       ${uyarilar.length ? `<ul class="ft-kalem-uyarilar" aria-label="Satır uyarıları">${uyarilar.map((bayrak) => `<li>${esc(bayrak.metin)}</li>`).join('')}</ul>` : ''}
+      ${belgeSayfasi ? `<button type="button" class="hap" data-kalem-belge="${esc(belgeSayfasi)}">Belgeyi göster</button>` : ''}
       ${duzenlenebilir ? `<div class="ft-kalem-islem"><button type="button" class="hap ft-kalem-duzenle" data-duzenle="${esc(sira ?? '')}">Düzenle</button><button type="button" class="hap ft-kalem-sil" data-sil="${esc(sira ?? '')}">Sil</button></div>` : ''}
     </li>`;
   }
 
-  global.FaturaKalemKart = { kart };
+  function revizyonKalemleri(kalemler, esc) {
+    const alanlar = {
+      urun_adi: 'Ürün', barkod: 'Barkod', miktar: 'Miktar', mf: 'Mal fazlası', birim: 'Birim',
+      birim_fiyat: 'Birim fiyat', iskonto_orani: 'İskonto %', kdv_orani: 'KDV %', kdv_tutari: 'KDV tutarı',
+      tutar: 'Tutar', parti_no: 'Parti no', skt: 'SKT'
+    };
+    if (!kalemler.length) return '<p>Kalem yok.</p>';
+    return `<ol>${kalemler.map((kalem) => `<li class="ft-kalem-kart"><dl class="ft-kalem-ozet">${Object.entries(alanlar)
+      .filter(([alan]) => kalem[alan] !== null && kalem[alan] !== undefined && kalem[alan] !== '')
+      .map(([alan, etiket]) => `<div><dt>${etiket}</dt><dd>${esc(kalem[alan])}</dd></div>`).join('')}</dl></li>`).join('')}</ol>`;
+  }
+
+  global.FaturaKalemKart = { kart, revizyonKalemleri };
 })(window);

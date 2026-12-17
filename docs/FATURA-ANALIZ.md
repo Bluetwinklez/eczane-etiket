@@ -1640,6 +1640,11 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Riskler: Mevcut Enter ve form davranışı, tarayıcı bellek kullanımı ve büyük tablo.
 
 ### PAKET 22: Mobil kalıcı taslak ve eşzamanlama
+- **Mobil taslak ve eşzamanlama uygulandı (17.12.2026).** 06, 17, 18 ve 20 main'de mevcut.
+- Tarama sayfaları, özgünler ve gönderim isteği kullanıcı ve şube bazında IndexedDB'de tutulur. Çıkışta mobil görünüm kapanır ve etkin taramadaki gönderilmemiş sayfalar temizlenir. Gönderim başlatılmışsa istek aynı hesap için saklanır. Kalem değişiklikleri Kaydet veya Sil işlemiyle kalıcı kuyruğa girer.
+- Tarama tekrarında aynı istek anahtarı kullanılır. Kalem yazımında sunucudaki revizyon kontrolü eski isteği reddeder. Çakışmada cihaz taslağı ile güncel sunucu kalemleri karşılaştırılır ve kullanıcı iki sürüm arasında seçim yapar.
+- Mobil tarama hesap başına tek belge taslağı açar. Toplu yükleme ve gruplama arayüzü Paket 21 kapsamındadır.
+- Tarayıcı depolama kotası ve işletim sisteminin depolamayı boşaltması taslakları etkileyebilir. Kullanıcı ve şube ayrımı uygulama oturumu düzeyindedir. Gerçek Android/iOS cihaz doğrulaması bekliyor.
 - Bölümler: 5, 8, 32, 36 (TEST 11, 12), 40
 - Bağımlı: 06, 17, 18, 20
 - Dosyalar: web/public/mobil/mobil-islemler.js, web/public/mobil/fatura-kalem-kart.js, web/public/mobil/fatura-gonderim.js, web/public/mobil/fatura-taslak.js, web/public/mobil/index.html, web/tests/fatura-mobil-taslak.test.js, web/e2e/mobil.spec.js
