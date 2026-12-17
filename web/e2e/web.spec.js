@@ -98,7 +98,7 @@ test('iki adımlı girişte doğrulama kodu istenir ve kabul edilir', async ({ p
     await expect(kod).toBeVisible();
     await kod.fill(kodUret(sir));
     await page.locator('#login-form button[type=submit]').click();
-    await expect(page.locator('#page-title')).toHaveText('Ana Sayfa');
+    await expect(page.locator('#page-title')).toHaveText('Günün Özeti');
   } finally {
     await api.dispose();
   }
@@ -107,7 +107,7 @@ test('iki adımlı girişte doğrulama kodu istenir ve kabul edilir', async ({ p
 test('F9 ile hızlı satış açılır ve klavyeyle sepete ürün eklenir', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base);
-  await expect(page.locator('#page-title')).toHaveText('Ana Sayfa');
+  await expect(page.locator('#page-title')).toHaveText('Günün Özeti');
   await page.keyboard.press('F9');
   const arama = page.locator('#hs-ara');
   await expect(arama).toBeFocused();

@@ -107,7 +107,7 @@ for (const gorunum of GORUNUMLER) {
       page.on('pageerror', (hata) => sorunlar.push(`${sayfa}: tarayici hatasi: ${hata.message}`));
       await rolIleGir(page, eczam, rol);
       await page.goto(eczam.base);
-      await expect(page.locator('#page-title')).toHaveText('Ana Sayfa');
+      await expect(page.locator('#page-title')).toHaveText('Günün Özeti');
       const menu = await page.evaluate(() => NAV.filter((n) => menuIcinRolUygunMu(n)).map((n) => n.key));
       expect(menu.length).toBeGreaterThan(20);
       let pencereSayisi = 0;

@@ -2,6 +2,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db } = require('../server/db');
+const { yerelGun, yerelGunUtcBaslangic } = require('../server/zaman');
 
 let sunucu;
 let kasiyer;
@@ -56,4 +57,39 @@ test('panel ozeti: gosterge icin saatlik, 12 aylik seri ve haftanin yildizi', as
   const saatToplami = Math.round(r.saatlik.reduce((t, s) => t + s.toplam, 0) * 100) / 100;
   assert.ok(saatToplami <= bugun.toplam + 0.01);
   assert.ok(r.yildiz && r.yildiz.adet > 0 && r.yildiz.ad);
+});
+
+test('günün özeti yerel gece satışlarını, tekil reçeteleri ve parçalı ödemeleri kapsar', async () => {
+  const bugun = yerelGun();
+  const ilk = (await kasiyer.get('/api/satislar/panel-ozet')).data;
+  const ekle = db.prepare(`INSERT INTO satislar
+    (sube_id, tarih, toplam_tutar, odeme_tipi, recete_no, hediye_ceki_tutari, sigorta_tutari)
+    VALUES (1, ?, ?, ?, ?, ?, ?)`);
+  const gece = yerelGunUtcBaslangic(bugun);
+  const karma = ekle.run(gece, 100, 'karma', 'Deneme Reçete', 10, 15).lastInsertRowid;
+  ekle.run(gece, 20, 'nakit', ' Deneme Reçete ', 0, 0);
+  ekle.run(yerelGunUtcBaslangic(bugun, -1), 900, 'nakit', 'Deneme Eski Reçete', 0, 0);
+  const parcaEkle = db.prepare('INSERT INTO satis_odemeleri (satis_id, odeme_tipi, tutar) VALUES (?, ?, ?)');
+  parcaEkle.run(karma, 'nakit', 35);
+  parcaEkle.run(karma, 'kredi_karti', 40);
+  const iade = db.prepare("INSERT INTO iadeler (satis_id, sube_id, toplam_tutar, odeme_tipi) VALUES (?, 1, 5, 'nakit')")
+    .run(karma).lastInsertRowid;
+
+  const r = (await kasiyer.get('/api/satislar/panel-ozet')).data;
+  assert.equal(r.bugun_recete, (ilk.bugun_recete ?? 0) + 1);
+  assert.equal(r.saatlik_tam.length, 24);
+  assert.deepEqual(r.saatlik_tam[0], {
+    saat: 0, adet: ilk.saatlik_tam[0].adet + 2, toplam: ilk.saatlik_tam[0].toplam + 120
+  });
+  const odemeler = { nakit: 55, kredi_karti: 40, karma: 0, hediye_ceki: 10, ozel_sigorta: 15 };
+  for (const [tip, tutar] of Object.entries(odemeler)) assert.equal(r.tahsilat[tip], ilk.tahsilat[tip] + tutar, tip);
+  assert.deepEqual(r.son_iadeler, []);
+
+  const admin = await girisliIstemci(sunucu.base, 'admin');
+  assert.equal((await admin.put('/api/ayarlar', { kor_kapanis: true })).status, 200);
+  const yetkili = (await admin.get('/api/satislar/panel-ozet')).data;
+  assert.deepEqual(yetkili.tahsilat, r.tahsilat);
+  assert.equal(yetkili.son_iadeler[0].id, iade);
+  assert.equal((await kasiyer.get('/api/satislar/panel-ozet')).data.tahsilat, null);
+  assert.equal((await admin.put('/api/ayarlar', { kor_kapanis: false })).status, 200);
 });

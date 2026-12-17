@@ -1,6 +1,25 @@
 /* global SayfaIsleri */
 (function () {
-  let mevcutListe = [];
+  const STOK_FILTRELERI = [
+    ['', 'Tümü', 'toplam', 'mavi'],
+    ['kritik', 'Kritik Stok', 'kritik', 'tehlike'],
+    ['miadi_yaklasan', 'Miadı Yaklaşan', 'miadi_yaklasan', 'uyari'],
+    ['miadi_dolmus', 'Miadı Dolmuş', 'miadi_dolmus', 'tehlike'],
+    ['soguk_raf', 'Soğuk Raf', 'soguk_raf', 'mavi'],
+    ['stok_disi', 'Stok Dışı', 'stok_disi', 'notr']
+  ];
+
+  function stokKartlari(ozet) {
+    const kart = (baslik, alan, ton, alt = '') => `<article class="operasyon-kpi" data-ton="${ton}">
+      <h3>${baslik}</h3><strong>${ozet ? ozet[alan].toLocaleString('tr-TR') : '—'}</strong>${alt ? `<small>${alt}</small>` : ''}
+    </article>`;
+    return [
+      kart('Toplam Ürün Çeşidi', 'toplam', 'mavi', ozet ? `${ozet.kutu.toLocaleString('tr-TR')} kutu${ozet.stok_degeri === undefined ? '' : ` · Alış değeri ${UI.tl(ozet.stok_degeri)}`}` : ''),
+      kart('Kritik Stok', 'kritik', 'tehlike', ozet ? `${ozet.stok_disi.toLocaleString('tr-TR')} ürün stok dışı` : ''),
+      kart('Miadı Yaklaşan', 'miadi_yaklasan', 'uyari', '90 gün içinde miadı dolacak partisi olan ürünler'),
+      kart('Miadı Dolmuş', 'miadi_dolmus', 'tehlike', 'Miadı geçmiş partisi bulunan ürünler')
+    ].join('');
+  }
 
   function yazmaYetkisiVar(ctx) {
     return ctx.user.rol === 'admin' || ctx.user.rol === 'eczaci';
@@ -15,7 +34,12 @@
   }
 
   function satirHtml(ilac, ctx) {
-    const stokRozeti = ilac.stok <= ilac.kritik_stok ? '<span class="badge danger">Kritik</span>' : '<span class="badge ok">Normal</span>';
+    const durum = [
+      ilac.stok <= 0 ? '<span class="badge muted">Stok dışı</span>' : '',
+      ilac.stok <= ilac.kritik_stok ? '<span class="badge danger">Kritik stok</span>' : '',
+      ilac.miadi_dolmus ? '<span class="badge danger">Miadı dolmuş</span>' : '',
+      ilac.miadi_yaklasan ? '<span class="badge warn">Miadı yakın</span>' : ''
+    ].filter(Boolean).join(' ') || '<span class="badge ok">Normal</span>';
     // Sik kullanilan iki islem satirda durur; digerleri "Diğer" menusunde (satir kalabalik olmasin)
     const yazma = yazmaYetkisiVar(ctx);
     const aksiyonlar = `
@@ -32,13 +56,16 @@
         </details>`;
 
     return `
-      <tr>
-        <td>${UI.esc(ilac.ad)}${ilac.etken_madde ? `<br /><small class="etken-madde">${UI.esc(ilac.etken_madde)}</small>` : ''} ${ilac.urun_tipi && ilac.urun_tipi !== 'ilac' ? `<span class="badge tip-${ilac.urun_tipi}">${UI.URUN_TIPLERI[ilac.urun_tipi] || ilac.urun_tipi}</span>` : ''} ${ilac.recete_turu ? `<span class="badge recete-${ilac.recete_turu}">${UI.RECETE_TURLERI[ilac.recete_turu]} reçete</span>` : ilac.receteli ? '<span class="badge muted">Reçeteli</span>' : ''} ${sktRozeti(ilac.en_yakin_skt)}</td>
-        <td>${UI.esc(ilac.barkod || '-')}</td>
-        <td>${UI.esc(ilac.kategori || '-')}</td>
-        <td class="num">${ilac.stok} ${stokRozeti}</td>
+      <tr class="${ilac.miadi_dolmus || ilac.stok <= ilac.kritik_stok ? 'stok-kritik' : ilac.miadi_yaklasan ? 'stok-uyari' : ''}">
+        <td><strong>${UI.esc(ilac.ad)}</strong>${ilac.etken_madde || ilac.kategori ? `<small class="operasyon-meta">${[ilac.etken_madde, ilac.kategori].filter(Boolean).map(UI.esc).join(' · ')}</small>` : ''} ${ilac.urun_tipi && ilac.urun_tipi !== 'ilac' ? `<span class="badge tip-${ilac.urun_tipi}">${UI.URUN_TIPLERI[ilac.urun_tipi] || ilac.urun_tipi}</span>` : ''} ${ilac.recete_turu ? `<span class="badge recete-${ilac.recete_turu}">${UI.RECETE_TURLERI[ilac.recete_turu]} reçete</span>` : ilac.receteli ? '<span class="badge muted">Reçeteli</span>' : ''}</td>
+        <td class="num">${UI.esc(ilac.barkod || '—')}</td>
+        <td class="num"><strong>${ilac.stok}</strong> / ${ilac.kritik_stok}</td>
+        <td class="num nowrap">${UI.tarih(ilac.en_yakin_skt)}${ilac.aktif_parti_sayisi > 1 ? ` <span class="badge muted" title="Elde stoğu olan parti sayısı">${ilac.aktif_parti_sayisi} parti</span>` : ''}</td>
+        <td>${ilac.raf_konumu ? `<span class="badge ${ilac.soguk_raf ? 'operasyon-mavi' : 'muted'}">${UI.esc(ilac.raf_konumu)}</span>`
+          : ilac.soguk_raf ? '<span class="badge operasyon-mavi">Soğuk zincir</span>' : '—'}</td>
+        ${yazma ? `<td class="num">${UI.tl(ilac.alis_fiyati)}</td>` : ''}
         <td class="num">${UI.tl(ilac.satis_fiyati)}</td>
-        <td class="nowrap">${UI.tarih(ilac.en_yakin_skt)}${ilac.aktif_parti_sayisi > 1 ? ` <span class="badge muted" title="Elde stoğu olan parti sayısı">${ilac.aktif_parti_sayisi} parti</span>` : ''}</td>
+        <td>${durum}</td>
         <td class="actions-col">${aksiyonlar}</td>
       </tr>
     `;
@@ -417,37 +444,71 @@
 
   const view = {
     async render(container, ctx) {
+      const yazma = yazmaYetkisiVar(ctx);
+      const ilkFiltre = ctx.sorgu?.get('filtre');
+      let stokFiltre = STOK_FILTRELERI.some(([deger]) => deger === ilkFiltre) ? ilkFiltre : '';
+      let mevcutListe = [];
       container.innerHTML = `
-        <div class="toolbar">
-          <input id="ilac-ara" placeholder="İlaç, barkod, etken madde veya kategori ara..." style="max-width:320px" />
-          <select id="ilac-tip-filtre" aria-label="${WebDil.t('Ürün Tipi')}" style="max-width:200px">
-            <option value="">Tüm ürün tipleri</option>
-            ${Object.entries(UI.URUN_TIPLERI).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
-          </select>
-          <div class="spacer"></div>
-          ${yazmaYetkisiVar(ctx) ? '<a class="hap-link ikincil-link" href="/api/ilaclar/disa-aktar" download>CSV Dışa Aktar</a><button class="secondary" id="ice-aktar-btn">CSV İçe Aktar</button><button class="secondary" id="toplu-fiyat-btn">Toplu Fiyat</button><button id="yeni-ilac-btn">+ Yeni İlaç</button>' : ''}
-        </div>
-        <div class="card">
-          <table class="ilac-tablo">
-            <thead><tr><th>Ad</th><th>Barkod</th><th>Kategori</th><th class="num">Stok</th><th class="num">Satış Fiyatı</th><th>SKT</th><th></th></tr></thead>
-            <tbody id="ilac-tbody"></tbody>
-          </table>
-          <div class="toolbar">
-            <label for="ilac-sirala">Sıralama</label><select id="ilac-sirala">
+        <section id="stok-ozet-kartlari" class="operasyon-kpiler" aria-label="Stok özeti">${stokKartlari(null)}</section>
+        <section class="card stok-filtreler" aria-label="Stok filtreleri">
+          <div class="stok-filtre-satiri">
+            <input id="ilac-ara" type="search" aria-label="Stok içinde ara" placeholder="Ürün, barkod, etken madde veya raf ara…" />
+            <select id="stok-kategori" aria-label="Kategori"><option value="">Tüm kategoriler</option></select>
+            <select id="stok-raf" aria-label="Raf"><option value="">Tüm raflar</option></select>
+            <select id="ilac-tip-filtre" aria-label="${WebDil.t('Ürün Tipi')}">
+              <option value="">Tüm ürün tipleri</option>
+              ${Object.entries(UI.URUN_TIPLERI).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
+            </select>
+            <select id="ilac-sirala" aria-label="Sıralama">
+              <option value="oncelik">Öncelikli uyarılar</option><option value="skt">Miat (yakından uzağa)</option>
               <option value="ad">Ad (A–Z)</option><option value="ad_ters">Ad (Z–A)</option>
               <option value="stok">Stok (azdan çoğa)</option><option value="stok_ters">Stok (çoktan aza)</option>
               <option value="fiyat">Fiyat (düşükten yükseğe)</option><option value="fiyat_ters">Fiyat (yüksekten düşüğe)</option>
             </select>
+          </div>
+          <div class="stok-haplar" role="group" aria-label="Hızlı durum filtreleri">
+            ${STOK_FILTRELERI.map(([deger, ad, , ton]) => `<button type="button" class="secondary stok-hap" data-stok-filtre="${deger}" data-ton="${ton}"
+              aria-pressed="${stokFiltre === deger}">${ad} <span class="stok-sayac">—</span></button>`).join('')}
+          </div>
+        </section>
+        <div class="toolbar stok-araclar">
+          <a class="hap-link ikincil-link" href="#stok">Stok Hareketleri</a>
+          ${yazma ? '<a class="hap-link ikincil-link" href="/api/ilaclar/disa-aktar" download>CSV Dışa Aktar</a><button class="secondary" id="ice-aktar-btn">CSV İçe Aktar</button><button class="secondary" id="toplu-fiyat-btn">Toplu Fiyat</button><button id="yeni-ilac-btn">+ Yeni Ürün</button>' : ''}
+        </div>
+        <section class="card operasyon-panel stok-liste" aria-label="Stok ve miat tablosu">
+          <div class="operasyon-tablo-kapsayici">
+            <table class="ilac-tablo operasyon-tablo">
+              <thead><tr><th>İlaç / Ürün Adı</th><th class="num">Barkod</th><th class="num">Stok / Min</th><th class="num">Miat (SKT)</th>
+                <th>Raf</th>${yazma ? '<th class="num">Alış</th>' : ''}<th class="num">Satış</th><th>Durum</th><th>İşlemler</th></tr></thead>
+              <tbody id="ilac-tbody"><tr><td colspan="${yazma ? 9 : 8}" class="empty-state">Yükleniyor…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="stok-liste-alt">
             <span id="ilac-sayfa" role="status"></span>
             <button id="ilac-sonra" class="secondary" disabled>Daha fazla göster</button>
           </div>
-        </div>
+        </section>
       `;
 
       let istek = 0;
       let offset = 0;
       let surum = '';
       const daha = container.querySelector('#ilac-sonra');
+      const kategori = container.querySelector('#stok-kategori');
+      const raf = container.querySelector('#stok-raf');
+      const haplar = Array.from(container.querySelectorAll('[data-stok-filtre]'));
+      const secenekleriYukle = async (secim, yol) => {
+        try {
+          const degerler = await Api.get(yol);
+          if (!secim.isConnected || !Array.isArray(degerler)) return;
+          for (const deger of degerler) secim.add(new Option(deger, deger));
+        } catch (err) {
+          if (secim.isConnected) UI.toast(err.message, 'error');
+        }
+      };
+      void secenekleriYukle(kategori, '/api/ilaclar/filtreler');
+      void secenekleriYukle(raf, '/api/ilaclar/filtreler?alan=raf_konumu');
+
       const yenile = async (q, devam = false) => {
         const numara = ++istek;
         const baslangic = devam ? offset : 0;
@@ -462,8 +523,12 @@
           }
         }
         if (numara !== istek || !daha.isConnected) return;
-        const params = new URLSearchParams({ limit: '100', offset: baslangic, surum: devam ? surum : '', sirala: container.querySelector('#ilac-sirala').value });
+        const params = new URLSearchParams({ limit: '100', offset: baslangic, surum: devam ? surum : '', stok_ozeti: '1',
+          sirala: container.querySelector('#ilac-sirala').value });
         if (q) params.set('q', q);
+        if (stokFiltre) params.set('filtre', stokFiltre);
+        if (kategori.value) params.set('kategori', kategori.value);
+        if (raf.value) params.set('raf_konumu', raf.value);
         const tip = document.getElementById('ilac-tip-filtre').value;
         if (tip) params.set('urun_tipi', tip);
         let veri;
@@ -474,17 +539,22 @@
           throw err;
         }
         if (numara !== istek || !daha.isConnected) return;
-        const { satirlar, toplam } = veri;
+        const { satirlar, toplam, stok_ozeti: ozet } = veri;
         devam = devam && !veri.yenilendi;
         surum = veri.surum;
         offset = (devam ? baslangic : 0) + satirlar.length;
         mevcutListe = devam ? mevcutListe.concat(satirlar) : satirlar;
         daha.disabled = offset >= toplam || !satirlar.length;
         container.querySelector('#ilac-sayfa').textContent = `${offset} / ${toplam}`;
+        container.querySelector('#stok-ozet-kartlari').innerHTML = stokKartlari(ozet);
+        haplar.forEach((dugme, i) => {
+          const sayi = ozet?.[STOK_FILTRELERI[i][2]];
+          dugme.querySelector('.stok-sayac').textContent = sayi?.toLocaleString('tr-TR') ?? '—';
+        });
         const tbody = document.getElementById('ilac-tbody');
         const html = satirlar.length
           ? satirlar.map((i) => satirHtml(i, ctx)).join('')
-          : '<tr><td colspan="7" class="empty-state">Kayıt bulunamadı</td></tr>';
+          : `<tr><td colspan="${yazma ? 9 : 8}" class="empty-state">Kayıt bulunamadı</td></tr>`;
         if (!devam) tbody.innerHTML = html;
         else if (satirlar.length) tbody.insertAdjacentHTML('beforeend', html);
       };
@@ -499,6 +569,14 @@
         if (ileti.tur === 'ilac' && daha.isConnected) filtrele();
       });
       container.querySelector('#ilac-sirala').onchange = () => filtrele();
+      kategori.onchange = raf.onchange = () => filtrele();
+      haplar.forEach((dugme) => {
+        dugme.onclick = () => {
+          stokFiltre = dugme.dataset.stokFiltre;
+          haplar.forEach((hap) => hap.setAttribute('aria-pressed', String(hap === dugme)));
+          filtrele();
+        };
+      });
       daha.onclick = () => filtrele(true);
       document.getElementById('ilac-tip-filtre').addEventListener('change', () => filtrele());
       document.getElementById('ilac-ara').addEventListener('input', () => {

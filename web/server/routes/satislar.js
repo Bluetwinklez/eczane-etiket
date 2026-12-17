@@ -560,10 +560,12 @@ router.get('/panel-ozet', (req, res) => {
     return d.toISOString().slice(0, 10);
   };
   const bugun = gunOnce(0);
+  const iadeGoster = req.user.rol === 'admin' || req.user.rol === 'eczaci';
+  const tahsilatGoster = req.user.rol !== 'kasiyer' || !isletmeAyarlari().kor_kapanis;
   const baglanti = dbContext.getStore() || baseDb;
   const onbellekKullan = satisOzeti.bayrakAcik();
   const alan = onbellekKullan ? panelOnbellekAlani(baglanti) : null;
-  const onbellekAnahtar = alan ? `${subeId}|${bugun}|${fark}` : null;
+  const onbellekAnahtar = alan ? `${subeId}|${bugun}|${fark}|${tahsilatGoster}|${iadeGoster}` : null;
   if (alan) {
     const t = performance.now();
     for (const [k, v] of alan.sonuclar) {
@@ -673,6 +675,11 @@ router.get('/panel-ozet', (req, res) => {
        WHERE sa.sube_id = ? ORDER BY sa.tarih DESC, sa.id DESC LIMIT 6`
     )
     .all(subeId);
+  const sonIadeler = iadeGoster ? db.prepare(
+    `SELECT i.id, i.satis_id, i.tarih, i.odeme_tipi, i.toplam_tutar, u.ad_soyad AS kullanici_adi
+     FROM iadeler i LEFT JOIN kullanicilar u ON u.id = i.kullanici_id
+     WHERE i.sube_id = ? ORDER BY i.tarih DESC, i.id DESC LIMIT 6`
+  ).all(subeId) : [];
 
   // Gosterge paneli: bugunun saatlik cirosu (yerel saat), son 12 ay ve son 7 gunun en cok satani
   const { bas: bugunBas, bit: bugunBit } = yerelGunUtcAraligi(gunOnce(0));
@@ -685,10 +692,45 @@ router.get('/panel-ozet', (req, res) => {
       .all(fark, subeId, bugunBas, bugunBit)
       .map((r) => [r.saat, r])
   );
-  const saatlik = [];
-  for (let saat = 8; saat <= 22; saat++) {
+  const saatlikTam = [];
+  for (let saat = 0; saat < 24; saat++) {
     const r = saatHaritasi[saat];
-    saatlik.push({ saat, toplam: r ? Math.round(r.toplam * 100) / 100 : 0, adet: r ? r.adet : 0 });
+    saatlikTam.push({ saat, toplam: r ? Math.round(r.toplam * 100) / 100 : 0, adet: r ? r.adet : 0 });
+  }
+  const { adet: bugunRecete } = db.prepare(
+    `SELECT COUNT(DISTINCT NULLIF(TRIM(recete_no), '')) AS adet
+     FROM satislar WHERE sube_id = ? AND tarih >= ? AND tarih < ?`
+  ).get(subeId, bugunBas, bugunBit);
+
+  // Satış cirosunun ödeme dağılımı. Karma ödemeler kendi kayıtlı nakit/kart parçalarına ayrılır.
+  let tahsilat = null;
+  if (tahsilatGoster) {
+    const satirlar = db.prepare(
+      `SELECT sa.odeme_tipi,
+              SUM(sa.toplam_tutar - COALESCE(sa.hediye_ceki_tutari, 0) - COALESCE(sa.sigorta_tutari, 0)) AS toplam,
+              SUM(sa.hediye_ceki_tutari) AS hediye_ceki, SUM(sa.sigorta_tutari) AS ozel_sigorta
+       FROM satislar sa WHERE sa.sube_id = ? AND sa.tarih >= ? AND sa.tarih < ? GROUP BY sa.odeme_tipi`
+    ).all(subeId, bugunBas, bugunBit);
+    tahsilat = { nakit: 0, kredi_karti: 0, sgk: 0, veresiye: 0, karma: 0, hediye_ceki: 0, ozel_sigorta: 0 };
+    for (const satir of satirlar) {
+      if (ODEME_TIPLERI.includes(satir.odeme_tipi)) tahsilat[satir.odeme_tipi] = satir.toplam;
+      tahsilat.hediye_ceki += satir.hediye_ceki || 0;
+      tahsilat.ozel_sigorta += satir.ozel_sigorta || 0;
+    }
+    if (satirlar.some((satir) => satir.odeme_tipi === 'karma')) {
+      const parcalar = db.prepare(
+        `SELECT so.odeme_tipi, SUM(so.tutar) AS tutar FROM satislar sa
+         CROSS JOIN satis_odemeleri so ON so.satis_id = sa.id
+         WHERE sa.sube_id = ? AND sa.tarih >= ? AND sa.tarih < ? AND sa.odeme_tipi = 'karma'
+         GROUP BY so.odeme_tipi`
+      ).all(subeId, bugunBas, bugunBit);
+      for (const parca of parcalar) {
+        if (!['nakit', 'kredi_karti'].includes(parca.odeme_tipi)) continue;
+        tahsilat[parca.odeme_tipi] += parca.tutar;
+        tahsilat.karma -= parca.tutar;
+      }
+    }
+    for (const tip of Object.keys(tahsilat)) tahsilat[tip] = Math.round(tahsilat[tip] * 100) / 100;
   }
 
   const aySorgu = golge
@@ -740,7 +782,10 @@ router.get('/panel-ozet', (req, res) => {
         .get(subeId, yildizBas) || null;
   }
 
-  const sonuc = { gunluk, kategoriler, son_satislar: sonSatislar, saatlik, aylik, yildiz };
+  const sonuc = {
+    gunluk, kategoriler, son_satislar: sonSatislar, saatlik: saatlikTam.slice(8, 23), aylik, yildiz,
+    saatlik_tam: saatlikTam, bugun_recete: bugunRecete, tahsilat, son_iadeler: sonIadeler
+  };
   if (alan && golge) {
     if (alan.sonuclar.size >= 8) alan.sonuclar.delete(alan.sonuclar.keys().next().value);
     alan.sonuclar.set(onbellekAnahtar, { sonuc, bitis: performance.now() + PANEL_ONBELLEK_TTL_MS });

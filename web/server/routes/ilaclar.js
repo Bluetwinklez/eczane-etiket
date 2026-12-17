@@ -212,9 +212,11 @@ function katalogKimligi(subeId) {
 
 function katalogYaniti(req, subeId) {
   const sayfa = tutarliSayfa(req.query, () => {
-    const alanlar = ['q', 'sirala', 'filtre', 'urun_tipi', 'hizli', 'id', 'idler', 'barkod', 'degisen_gun'];
+    const alanlar = ['q', 'sirala', 'filtre', 'urun_tipi', 'hizli', 'id', 'idler', 'barkod', 'degisen_gun',
+      'kategori', 'raf_konumu', 'stok_ozeti'];
     const kimlik = [katalogKimligi(subeId), alanlar.map((alan) => req.query[alan])];
-    if (req.query.filtre === 'skt' || req.query.sirala === 'skt') {
+    if (['skt', 'miadi_yaklasan', 'miadi_dolmus'].includes(req.query.filtre) ||
+        req.query.sirala === 'skt' || req.query.sirala === 'oncelik') {
       const kaynak = 'SELECT id, ilac_id, skt FROM ilac_partileri WHERE miktar > 0';
       const partiler = subeId
         ? db.prepare(kaynak + ' AND sube_id = ? ORDER BY id').all(subeId)
@@ -243,6 +245,18 @@ function katalogOzeti(sube, sktOrnek = false) {
   if (sktOrnek) {
     const row = db.prepare(SKT_UYARI_ALANLARI + kaynak + SKT_UYARI_SIRASI + ' LIMIT 1').get(...params);
     sonuc.skt_ornek = row ? sktDurumu(row, bugun) : null;
+    const miat = sktUyariSorgusu(sube, 90);
+    sonuc.miadi_yaklasan = db.prepare('SELECT COUNT(DISTINCT i.id) AS n ' + miat.kaynak + ' AND p.skt >= ?')
+      .get(...miat.params, miat.bugun).n;
+    const dolmus = db.prepare(SKT_UYARI_ALANLARI + kaynak + ' AND p.skt < ?' + SKT_UYARI_SIRASI + ' LIMIT 1')
+      .all(...params, bugun);
+    const yaklasan = db.prepare(SKT_UYARI_ALANLARI + miat.kaynak + ' AND p.skt >= ?' + SKT_UYARI_SIRASI + ' LIMIT 2')
+      .all(...miat.params, miat.bugun);
+    sonuc.miat_ornekleri = [...dolmus, ...yaklasan].map((r) => sktDurumu(r, miat.bugun));
+    sonuc.kritik_ornekler = kritik_stok
+      ? katalogSayfasi(sube, { filtre: 'kritik', sirala: 'stok', limit: 2 }, 'kasiyer', false).satirlar
+        .map(({ id, ad, stok, kritik_stok }) => ({ id, ad, stok, kritik_stok }))
+      : [];
   }
   return sonuc;
 }
@@ -252,6 +266,10 @@ router.get('/ozet', (req, res) => {
 });
 
 router.get('/filtreler', (req, res) => {
+  if (req.query.alan === 'raf_konumu') {
+    return res.json(db.prepare("SELECT DISTINCT raf_konumu FROM ilaclar WHERE raf_konumu <> '' ORDER BY raf_konumu")
+      .all().map(row => row.raf_konumu));
+  }
   if (req.query.alan === 'etken_madde') {
     const rows = db.prepare("SELECT DISTINCT etken_madde FROM ilaclar WHERE etken_madde IS NOT NULL").all();
     return res.json([...new Set(rows.flatMap(row => row.etken_madde.split(',').map(x => x.trim()).filter(Boolean)))].sort());
@@ -337,11 +355,11 @@ const SKT_UYARI_ALANLARI = `SELECT p.id AS parti_id, p.parti_no, p.skt, p.miktar
   i.id, i.ad, i.kritik_stok `;
 const SKT_UYARI_SIRASI = ' ORDER BY p.skt, i.ad, p.id';
 
-function sktUyariSorgusu(subeId) {
+function sktUyariSorgusu(subeId, gun = 30) {
   const bugun = yerelGun();
   const kaynak = `FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
     WHERE p.miktar > 0 AND p.skt IS NOT NULL AND p.skt <= ?${subeId ? ' AND p.sube_id = ?' : ''}`;
-  return { kaynak, params: subeId ? [yerelGun(30), subeId] : [yerelGun(30)], bugun };
+  return { kaynak, params: subeId ? [yerelGun(gun), subeId] : [yerelGun(gun)], bugun };
 }
 
 function sktDurumu(row, bugun) {

@@ -1619,6 +1619,227 @@ main textarea:focus {
   transform: none !important;
 }
 
+/* Günün özeti ve stok / miat listesi */
+.operasyon-kpiler {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--ez-bosluk-3);
+  margin-bottom: var(--ez-bosluk-3);
+}
+.v15-wrap > .operasyon-kpiler { margin-bottom: 0; }
+.operasyon-kpi {
+  min-width: 0;
+  display: grid;
+  gap: var(--ez-bosluk-2);
+  align-content: start;
+  padding: var(--ez-bosluk-4);
+  border: 1px solid var(--ez-border);
+  border-radius: var(--ez-kose-kart);
+  background: var(--ez-surface);
+  box-shadow: var(--ez-shadow-card);
+}
+.operasyon-kpi h3 {
+  margin: 0;
+  color: var(--ez-text-2);
+  font-size: var(--ez-yazi-etiket);
+}
+.operasyon-kpi > strong {
+  color: var(--operasyon-ton, var(--ez-text));
+  font-size: clamp(23px, 2.4vw, 31px);
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.operasyon-kpi small, .operasyon-meta {
+  display: block;
+  color: var(--ez-muted);
+  font-size: var(--ez-yazi-kucuk);
+}
+.operasyon-kpi[data-ton="mavi"], .stok-hap[data-ton="mavi"] { --operasyon-ton: var(--ez-accent-fg); --operasyon-zemin: var(--ez-accent-soft); }
+.operasyon-kpi[data-ton="yesil"] { --operasyon-ton: var(--ez-green-fg); }
+.operasyon-kpi[data-ton="uyari"], .stok-hap[data-ton="uyari"] { --operasyon-ton: var(--ez-warn); --operasyon-zemin: var(--ez-warn-soft); }
+.operasyon-kpi[data-ton="tehlike"], .stok-hap[data-ton="tehlike"] { --operasyon-ton: var(--ez-crit); --operasyon-zemin: var(--ez-crit-soft); }
+.badge.operasyon-mavi { background: var(--ez-accent-soft); color: var(--ez-accent-fg); }
+
+.ozet-ana-izgara, .ozet-alt-izgara, .ozet-uyarilar {
+  display: grid;
+  align-items: start;
+  gap: var(--ez-bosluk-3);
+}
+.ozet-ana-izgara { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+.ozet-alt-izgara { grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 1fr)); margin-bottom: var(--ez-bosluk-3); }
+.ozet-alt-izgara > .operasyon-panel { align-self: stretch; }
+.kabuk .card.operasyon-panel { min-width: 0; padding: 0; margin: 0; }
+.operasyon-panel-baslik, .stok-liste-alt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ez-bosluk-2);
+  padding: 11px var(--ez-bosluk-4);
+}
+.operasyon-panel-baslik { border-bottom: 1px solid var(--ez-border); }
+.kabuk .operasyon-panel-baslik h3 { margin: 0; font-size: 15px; }
+.operasyon-panel-baslik a, .operasyon-kpi a { color: var(--ez-accent-fg); font-weight: 650; }
+.operasyon-bos { margin: 0; padding: var(--ez-bosluk-4); color: var(--ez-muted); }
+.operasyon-liste { padding: 0; margin: 0; list-style: none; }
+.operasyon-liste > li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ez-bosluk-2);
+  padding: 8px var(--ez-bosluk-4);
+  font-variant-numeric: tabular-nums;
+}
+.operasyon-liste > li + li { border-top: 1px solid var(--ez-border-soft); }
+.operasyon-liste > li > :last-child { flex-shrink: 0; }
+.operasyon-tablo-kapsayici { min-width: 0; overflow-x: auto; }
+.operasyon-panel table.operasyon-tablo {
+  display: table;
+  width: 100%;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.operasyon-panel table.operasyon-tablo :is(th, td) { padding: 7px 10px; }
+.operasyon-panel table.operasyon-tablo th { white-space: nowrap; }
+.operasyon-panel table.operasyon-tablo td:first-child { overflow-wrap: anywhere; }
+.kabuk .operasyon-panel .operasyon-tablo tbody tr:nth-child(even) > td { background: var(--ez-zebra) !important; }
+.kabuk .operasyon-panel .operasyon-tablo tbody tr.stok-kritik > td { background: var(--ez-crit-soft) !important; }
+.kabuk .operasyon-panel .operasyon-tablo tbody tr.stok-uyari > td { background: var(--ez-warn-soft) !important; }
+.kabuk .operasyon-panel .operasyon-tablo tbody tr:hover > td { background: var(--ez-row-hover) !important; }
+.operasyon-tablo .ozet-islem {
+  text-align: left;
+  color: var(--ez-accent-fg) !important;
+  background: var(--ez-accent-soft) !important;
+  border: 1px solid var(--ez-accent-border);
+  padding: 4px 8px;
+}
+.ozet-saatler {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 3px;
+  padding: var(--ez-bosluk-4);
+  margin: 0;
+  list-style: none;
+}
+.ozet-saatler li {
+  height: 118px;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 3px;
+  align-items: end;
+}
+.ozet-sutun {
+  width: 100%;
+  height: var(--satis-orani);
+  border-radius: 3px 3px 0 0;
+  background: var(--ez-accent);
+}
+.ozet-saat { min-height: 16px; font-size: 11px; color: var(--ez-muted); }
+.operasyon-yalniz-okuyucu {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.ozet-tahsilat > li { display: grid; grid-template-columns: 1fr auto; row-gap: 4px; }
+.ozet-tahsilat-cizgi { grid-column: 1 / -1; height: 5px; background: var(--ez-surface-2); border-radius: 4px; }
+.ozet-tahsilat-cizgi > span { display: block; height: 100%; background: var(--ez-accent); border-radius: inherit; }
+.ozet-hizli-islemler {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ez-bosluk-2);
+  padding: var(--ez-bosluk-3);
+}
+.ozet-hizli-islemler a {
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  padding: 8px;
+  min-height: 44px;
+  color: var(--ez-accent-fg);
+  background: var(--ez-accent-soft);
+  border: 1px solid var(--ez-accent-border);
+  border-radius: var(--ez-kose-kontrol);
+}
+.ozet-hizli-islemler small { color: var(--ez-text-2); }
+.ozet-nobet {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 8px var(--ez-bosluk-3);
+  color: var(--ez-text-2);
+  background: var(--ez-surface-2);
+}
+
+.stok-filtre-satiri {
+  display: grid;
+  grid-template-columns: minmax(190px, 2fr) repeat(4, minmax(0, 1fr));
+  gap: var(--ez-bosluk-2);
+}
+.stok-filtre-satiri > :is(input, select) { min-width: 0; width: 100%; }
+.stok-haplar { display: flex; flex-wrap: wrap; gap: var(--ez-bosluk-2); margin-top: var(--ez-bosluk-3); }
+.stok-haplar .stok-hap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--ez-kose-hap);
+  color: var(--ez-text) !important;
+  background: var(--ez-surface) !important;
+  border: 1px solid var(--ez-border);
+  min-height: 32px;
+  padding: 3px 10px;
+}
+.stok-haplar .stok-hap[aria-pressed="true"] {
+  border-color: var(--ez-accent-fg);
+  background: var(--ez-accent-soft) !important;
+  color: var(--ez-accent-fg) !important;
+}
+.stok-sayac {
+  min-width: 22px;
+  padding: 1px 5px;
+  border-radius: var(--ez-kose-hap);
+  color: var(--operasyon-ton, var(--ez-text-2));
+  background: var(--operasyon-zemin, var(--ez-surface-2));
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.stok-liste .operasyon-tablo td { white-space: normal; }
+.stok-liste .operasyon-tablo td:first-child { min-width: 145px; max-width: 300px; }
+.stok-liste .operasyon-tablo td.num { white-space: nowrap; }
+.stok-liste .operasyon-tablo .badge { white-space: nowrap; }
+.stok-liste .satir-menu-liste { right: max(var(--ez-bosluk-4), env(safe-area-inset-right)); }
+.stok-liste-alt { color: var(--ez-muted); font-variant-numeric: tabular-nums; }
+.stok-araclar { margin: var(--ez-bosluk-3) 0; }
+
+@media (max-width: 1100px) {
+  .ozet-ana-izgara { grid-template-columns: minmax(0, 1fr); }
+  .ozet-uyarilar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ozet-uyarilar > :only-child { grid-column: 1 / -1; }
+  .stok-filtre-satiri { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stok-filtre-satiri > input { grid-column: 1 / -1; }
+}
+@media (max-width: 800px) {
+  .operasyon-kpiler { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ozet-alt-izgara, .ozet-uyarilar { grid-template-columns: minmax(0, 1fr); }
+  .stok-liste table.ilac-tablo :is(th, td):nth-child(n) { display: table-cell; }
+  .stok-haplar .stok-hap, .operasyon-tablo .ozet-islem, .ozet-nobet,
+  .operasyon-panel-baslik a, .operasyon-liste a.badge {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .operasyon-panel-baslik a, .operasyon-liste a.badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ozet-nobet { align-items: center; }
+}
+
 /* ==========================================================================
    7. HIZLI SATIŞ / KASA EKRANI (satis.html düzeni)
    Akış: 1. Satış türü & barkod okut -> 2. Hasta/reçete & sepet -> 3. Tahsilat + F-tuşu şeridi

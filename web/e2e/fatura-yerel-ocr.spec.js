@@ -328,7 +328,7 @@ test('gecikmeli yerel OCR sırasında başka bölüme geçilince eski iş yeni e
     await page.waitForFunction(() => window.__ocrIsler.length === 2);
 
     await page.locator('#nav a[data-key="ilaclar"]').click();
-    await expect(page.locator('#page-title')).toHaveText('İlaçlar');
+    await expect(page.locator('#page-title')).toHaveText('Stok ve Miat Listesi');
 
     const yanitB = page.waitForResponse(
       (res) => res.url().includes(`/api/faturalar/${faturaB.id}/yerel-oku`) && res.status() === 200
@@ -344,7 +344,7 @@ test('gecikmeli yerel OCR sırasında başka bölüme geçilince eski iş yeni e
     await expect
       .poll(() => eczam.veritabani.prepare('SELECT okuyan FROM faturalar WHERE id = ?').get(faturaB.id).okuyan)
       .toBe('yerel-ocr');
-    await expect(page.locator('#page-title')).toHaveText('İlaçlar');
+    await expect(page.locator('#page-title')).toHaveText('Stok ve Miat Listesi');
     await expect(page.locator('#content #fa-form')).toHaveCount(0);
     await expect(page.locator('#content #fa-ocr-durum')).toHaveCount(0);
     expect(hatalar).toEqual([]);
