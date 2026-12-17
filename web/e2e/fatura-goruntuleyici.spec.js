@@ -370,6 +370,60 @@ test('satın alma paneli: dört öncelikli kart, açılabilir göstergeler, onay
   await expect(page.locator('#vade-aralik')).toHaveValue('gecikmis');
 });
 
+test.describe('tedarikçi ve maliyet grafikleri', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('depo filtresi, klavye ve dokunma aynı belgeleri açar; geçmiş fiyat ve boş durum görünür', async ({ page, eczam }) => {
+    await girisYap(page.request, eczam);
+    const bugun = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' }).format(new Date());
+    const depo = 'Deneme Grafik Deposu';
+    eczam.veritabani.prepare('INSERT INTO tedarikciler (firma_adi) VALUES (?)').run(depo);
+    const urun = Number(eczam.veritabani.prepare('INSERT INTO ilaclar (ad, barkod) VALUES (?, ?)')
+      .run('Deneme Grafik Urun', '8690000000035').lastInsertRowid);
+    const ekle = eczam.veritabani.prepare(`INSERT INTO faturalar
+      (sube_id, kaynak, durum, belge_tipi, belge_turu, tedarikci_ad, fatura_no, tarih, kdv_haric, kdv, toplam, para_birimi)
+      VALUES (1, 'elle', ?, 'alis', 'alis', ?, ?, ?, ?, 0, ?, 'TRY')`);
+    const id = Number(ekle.run('onaylandi', depo, 'Deneme Grafik 1', bugun, 17850, 17850).lastInsertRowid);
+    ekle.run('okundu', depo, 'Deneme Grafik Onaysız', bugun, 900, 900);
+    ekle.run('onaylandi', 'Deneme Başka Depo', 'Deneme Grafik Diğer', bugun, 1200, 1200);
+    eczam.veritabani.prepare(`INSERT INTO fatura_kalemleri
+      (fatura_id, sira, urun_adi, barkod, miktar, mf, birim, birim_fiyat, kdv_orani, kdv_tutari, tutar, ilac_id)
+      VALUES (?, 1, 'Deneme Grafik Urun', '8690000000035', 210, 0, 'Adet', 85, 0, 0, 17850, ?)`).run(id, urun);
+
+    await page.goto(eczam.base + '/#tedarikciler');
+    await page.getByRole('link', { name: depo + ' alış grafikleri' }).tap();
+    await expect(page.getByLabel('Tedarikçi', { exact: true })).toHaveValue(depo);
+    const kart = page.locator('[data-net-alis="TRY"]');
+    const nokta = page.getByRole('list', { name: 'Net alış grafiği · TRY' }).getByRole('button', { name: /17\.850,00 TL/ });
+    await expect(kart).toHaveText('17.850,00 TL');
+    await nokta.focus();
+    await page.keyboard.press('Enter');
+    const ayrinti = page.locator('[data-grafik-ayrinti]');
+    await expect(ayrinti.getByRole('link', { name: 'Deneme Grafik 1' })).toHaveAttribute('href', '#faturalar?fatura=' + id);
+    await expect(ayrinti.getByRole('link')).toHaveCount(1);
+    await ayrinti.getByRole('button', { name: 'Kayıtları kapat' }).press('Space');
+    await expect(nokta).toBeFocused();
+    await kart.tap();
+    await expect(ayrinti.getByRole('link', { name: 'Deneme Grafik 1' })).toBeVisible();
+
+    await page.getByLabel('Tedarikçi', { exact: true }).fill('Deneme Kayıt Olmayan Depo');
+    await page.getByRole('button', { name: 'Grafiği göster' }).tap();
+    await expect(page.getByText('Seçilen kapsamda grafik için yeterli veri yok.')).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Net alış grafiği · TRY' })).toHaveCount(0);
+
+    await page.getByLabel('Grafik', { exact: true }).selectOption('fiyat');
+    await page.getByLabel('Ürün adı veya barkod').fill('Deneme Grafik Urun');
+    await page.getByRole('button', { name: 'Ürün ara' }).tap();
+    await expect(page.getByLabel('Ürün', { exact: true })).toHaveValue(String(urun));
+    await page.getByRole('button', { name: 'Grafiği göster' }).tap();
+    await expect(page.getByRole('heading', { name: 'Gerçekleşmiş geçmiş alış maliyeti' })).toBeVisible();
+    const fiyat = page.getByRole('list', { name: 'Birim maliyet geçmişi' }).getByRole('link', { name: /85,00 TL/ });
+    await expect(fiyat).toHaveAttribute('href', '#faturalar?fatura=' + id);
+    await fiyat.tap();
+    await expect(page.locator('#fa-form')).toBeVisible();
+  });
+});
+
 test('satın alma paneli ve sekmeler: 390, 768, 1366, 1440, 1920 ve açık/koyu temada taşmadan çalışır', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   for (const tema of ['light', 'dark']) {

@@ -21,6 +21,10 @@
   }
 
   const RAPORLAR = {
+    'alis-grafikleri': {
+      baslik: WebDil.t('Tedarikçi ve Maliyet Grafikleri'),
+      alisGrafikleri: true
+    },
     'alis-ozeti': {
       baslik: WebDil.t("Ay Sonu Alış Özeti"),
       alisOzeti: true
@@ -468,23 +472,43 @@
         clearTimeout(zaman);
         const no = ++istek;
         const tip = tipSelect.value;
-        const alisOzeti = Boolean(RAPORLAR[tip]?.alisOzeti);
-        alisAlan.hidden = !alisOzeti;
-        tabloEl.hidden = alisOzeti;
-        gorBtn.hidden = alisOzeti;
-        csvBtn.hidden = alisOzeti;
-        pdfBtn.hidden = alisOzeti;
-        if (alisOzeti) {
+        const { alisOzeti, alisGrafikleri } = RAPORLAR[tip];
+        const ozelRapor = alisOzeti || alisGrafikleri;
+        alisAlan.hidden = !ozelRapor;
+        tabloEl.hidden = Boolean(ozelRapor);
+        gorBtn.hidden = Boolean(ozelRapor);
+        csvBtn.hidden = Boolean(ozelRapor);
+        pdfBtn.hidden = Boolean(ozelRapor);
+        alisAlan.replaceChildren();
+        if (ozelRapor) {
           container.querySelector('#abc-filtreler').hidden = true;
           container.querySelector('#abc-sayfa').hidden = true;
+          const govde = alisAlan.appendChild(document.createElement('div'));
           try {
+            if (alisGrafikleri) {
+              await import(`./faturaAnalizleri.js${BETIK_SURUMU}`);
+              if (no === istek && govde.isConnected) window.FaturaAnalizleri.ciz(govde, { admin: ctx?.user?.rol === 'admin', sorgu });
+              return;
+            }
             const FP = await panelModulu();
-            if (no !== istek || !alisAlan.isConnected) return;
-            await FP.alisRaporuCiz(alisAlan, {
+            if (no !== istek || !govde.isConnected) return;
+            await FP.alisRaporuCiz(govde, {
               admin: ctx?.user?.rol === 'admin',
               baglam: 'raporlar',
               ...alisSecim
             });
+            if (no === istek && govde.isConnected) {
+              const grafik = document.createElement('button');
+              grafik.type = 'button';
+              grafik.className = 'secondary';
+              grafik.textContent = WebDil.t('Tedarikçi ve Maliyet Grafikleri');
+              grafik.addEventListener('click', () => {
+                tipSelect.value = 'alis-grafikleri';
+                tipSelect.dispatchEvent(new Event('change'));
+                tipSelect.focus();
+              });
+              govde.prepend(grafik);
+            }
           } catch (err) {
             if (no === istek) UI.toast(err.message, 'error');
           }
