@@ -91,16 +91,25 @@ test('raf sayımı: kamera bir karede birden çok karekodu okur, tekrarı saymaz
   await page.getByRole('button', { name: 'Okutmaya başla' }).click();
   await expect(page.locator('.rs-ust b')).toHaveText('A1 üst raf');
 
-  // Tek karede üç kutu: üçü de okunur
-  await page.evaluate((k) => { globalThis.__sahne = k; }, [kod('8699504010012', 'S1'), kod('8699504010012', 'S2', '200101', 'ESKI'), kod('8699504010029', 'S3')]);
-  await expect(page.locator('#rs-adet')).toHaveText('3', { timeout: 30000 });
   await expect(page.locator('#rs-kamera')).toHaveAttribute('data-motor', 'zxing');
+  let gonderimiBirak;
+  const gonderimBekliyor = new Promise((resolve) => { gonderimiBirak = resolve; });
+  await page.route('**/api/raf-sayim/*/okumalar', async (route) => {
+    if (route.request().postDataJSON().okumalar.length) await gonderimBekliyor;
+    await route.continue();
+  });
+  // Beş kutu aynı rafta okunur. Başarı durumu ve sayacı sunucuyu bekler.
+  try {
+    await page.evaluate((k) => { globalThis.__sahne = k; }, [kod('8699504010012', 'S1'), kod('8699504010012', 'S2', '200101', 'ESKI'), kod('8699504010029', 'S3'), kod('8699504010036', 'S4'), kod('8690000000001', 'X9')]);
+    await expect(page.locator('#rs-bekleyen')).toHaveText('5', { timeout: 30000 });
+    await expect(page.locator('#rs-adet')).toHaveText('0');
+    await expect(page.locator('#rs-son')).not.toContainText('Sayıldı');
+  } finally {
+    gonderimiBirak();
+  }
   await expect(page.locator('#rs-sayaclar')).toContainText('SKT geçmiş 1');
-  // Aynı kutular kamerada kalır, bir yenisi eklenir: yalnız yenisi sayılır; katalogda olmayan ayrı işaretlenir
-  await page.evaluate((k) => { globalThis.__sahne = k; }, [kod('8699504010012', 'S1'), kod('8699504010012', 'S2', '200101', 'ESKI'), kod('8699504010029', 'S3'), kod('8699504010036', 'S4'), kod('8690000000001', 'X9')]);
-  // Katalogda olmayan kutu sunucu yanıtından sonra sayaçtan düşer (anlık 5 görünüp 4'e iner)
-  await expect(page.locator('#rs-sayaclar')).toContainText('Sistemde yok 1', { timeout: 30000 });
-  await expect(page.locator('#rs-ag')).toHaveText('Kaydedildi', { timeout: 15000 });
+  await expect(page.locator('#rs-kontrol')).toHaveText('1', { timeout: 30000 });
+  await expect(page.locator('#rs-bekleyen')).toHaveText('0');
   await expect(page.locator('#rs-adet')).toHaveText('4', { timeout: 30000 });
   // Seri numarasız barkod elle: ayrı işaretlenir
   await page.getByLabel('Elle kod').fill('8699504010029');
@@ -120,7 +129,7 @@ test('raf sayımı: kamera bir karede birden çok karekodu okur, tekrarı saymaz
   await expect(page.locator('#rs-kamera')).toHaveAttribute('data-motor', 'zxing');
 
   await page.getByRole('button', { name: 'Bitir ve kaydet' }).click();
-  await expect(page.getByText('Sayılan kutu')).toBeVisible();
+  await expect(page.getByText('Onaylı kutu')).toBeVisible();
   await expect(page.locator('#rs-toplam-kutu')).toHaveText('5');
   await expect(page.getByRole('tab', { name: /Sistemde yok 1/ })).toBeVisible();
   await page.getByRole('tab', { name: /Eksik/ }).click();
@@ -163,22 +172,24 @@ test('raf sayımı: ağ yokken okumalar telefonda kalır, bağlantı gelince bir
 
   await context.setOffline(true);
   await page.evaluate((k) => { globalThis.__sahne = k; }, [kod('8699504010012', 'C1'), kod('8699504010029', 'C2')]);
-  await expect(page.locator('#rs-adet')).toHaveText('2');
+  await expect(page.locator('#rs-bekleyen')).toHaveText('2');
   await expect(page.locator('#rs-ag')).toHaveText('Çevrimdışı · telefonda', { timeout: 10000 });
   await page.evaluate((k) => { globalThis.__sahne = k; }, [kod('8699504010012', 'C1'), kod('8699504010029', 'C2'), kod('8699504010043', 'C3')]);
-  await expect(page.locator('#rs-adet')).toHaveText('3');
+  await expect(page.locator('#rs-bekleyen')).toHaveText('3');
+  await expect(page.locator('#rs-son')).toContainText('Telefona kaydedildi');
 
   // Ekrandan çıkıp dönülür: taslak telefondan (IndexedDB) okunur
   await page.getByRole('link', { name: 'Taslaklara dön' }).click();
-  await expect(page.locator('#rs-giris')).toContainText('3 gönderilmedi');
+  await expect(page.locator('#rs-giris')).toContainText('Onaylı 0 · Bekleyen 3');
   const sunucuda = async () => (await (await page.request.get(`${eczam.base}/api/raf-sayim/${sayimId}/sonuc`)).json()).ozet.sayilan_kutu;
   expect(await sunucuda()).toBe(0);
   await page.getByRole('link', { name: 'Devam et' }).click();
-  await expect(page.locator('#rs-adet')).toHaveText('3');
+  await expect(page.locator('#rs-adet')).toHaveText('0');
+  await expect(page.locator('#rs-bekleyen')).toHaveText('3');
 
   await context.setOffline(false);
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event('online')));
-  await expect(page.locator('#rs-ag')).toHaveText('Kaydedildi', { timeout: 15000 });
+  await expect(page.locator('#rs-ag')).toHaveText('Bekleyen kutu yok', { timeout: 15000 });
   await expect.poll(sunucuda).toBe(3);
   // Aynı kutular kamerada kalmaya devam eder, ekran yeniden açılır: sunucuda sayı artmaz
   await page.goto(eczam.base + '/mobil/#/raf-sayim');

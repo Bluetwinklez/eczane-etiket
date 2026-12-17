@@ -33,24 +33,31 @@
     let sekme = 'tumu';
     let veri = null;
     async function yukle() {
-      veri = await SayfaIsleri.istek(container, () => Api.get(`/api/raf-sayim/${sayim.id}/sonuc?durum=${sekme}&limit=200`));
-      if (kutu.isConnected) ciz();
+      const [sonuc] = await Promise.all([
+        SayfaIsleri.istek(container, () => Api.get(`/api/raf-sayim/${sayim.id}/sonuc?durum=${sekme}&limit=200`)),
+        import('/mobil/raf-sayim-cekirdek.js')
+      ]);
+      veri = sonuc;
+      if (kutu.isConnected) ciz(globalThis.EczamRafSayimCekirdek);
     }
-    function ciz() {
+    function ciz(cekirdek) {
       const { ozet, bolumler, satirlar, toplam } = veri;
+      const sayaclar = cekirdek.sunucuSayaclari(veri);
+      const sayacMetni = Object.entries(cekirdek.SAYAC_DURUMLARI)
+        .map(([durum, { ad }]) => `${ad} ${sayaclar[durum] ?? '—'}`).join(' · ');
       const okumaVar = bolumler.length || ozet.sayilan_kutu || ozet.sistemde_yok;
       kutu.hidden = !okumaVar;
       if (!okumaVar) return;
       const sayilar = { tumu: ozet.sayilan_urun, eksik: ozet.eksik, fazla: ozet.fazla, esit: ozet.esit, sistemde_yok: ozet.sistemde_yok, sayilmayan: ozet.sayilmayan };
       kutu.innerHTML = `
-        <div class="toolbar"><h3 style="margin:0">Raf sayımı (telefon)</h3><span class="form-ipucu" style="margin:0">${ozet.sayilan_kutu} kutu · ${ozet.seri_yok_kutu} seri numarasız · ${ozet.sistemde_yok_kutu} sistemde yok</span>
+        <div class="toolbar"><h3 style="margin:0">Raf sayımı (telefon)</h3><span class="form-ipucu" style="margin:0">${sayacMetni}</span>
           <div class="spacer"></div>${sayim.durum === 'acik' ? '<span class="form-ipucu" style="margin:0" role="status">Canlı izleniyor</span>' : ''}</div>
         ${bolumler.length ? `<table><thead><tr><th>Raf / bölüm</th><th>Sayan</th><th class="num">Okuma</th><th>Durum</th><th>Son okuma</th></tr></thead><tbody>${bolumler.map((b) => `<tr>
           <td>${UI.esc(b.ad)}</td><td>${UI.esc(b.kullanici_adi || '-')}</td><td class="num">${b.okunan}</td><td>${BOLUM_DURUMU[b.durum] || UI.esc(b.durum)}</td><td>${b.son_okuma ? UI.tarih(b.son_okuma) : '-'}</td></tr>`).join('')}</tbody></table>` : ''}
         <div class="toolbar" role="tablist" aria-label="Karşılaştırma">${RAF_SEKMELERI.filter(([k]) => k !== 'sayilmayan' || sayim.durum === 'acik').map(([k, ad]) => `<button type="button" role="tab" aria-selected="${k === sekme}" class="${k === sekme ? '' : 'secondary'}" data-raf-sekme="${k}">${ad} (${sayilar[k]})</button>`).join('')}</div>
         <table><thead><tr>${sekme === 'sistemde_yok' ? '<th>Kod</th><th>Katalogdaki ad</th><th>Neden</th><th class="num">Kutu</th><th>En yakın SKT</th>' : '<th>Ürün</th><th class="num">Sistem</th><th class="num">Sayılan</th><th>Fark</th><th>Okuma</th><th>SKT</th>'}</tr></thead>
         <tbody>${satirlar.length ? satirlar.map((u) => sekme === 'sistemde_yok'
-          ? `<tr><td>${UI.esc(u.kod)}</td><td>${UI.esc(u.katalog_adi || '-')}</td><td>${u.neden === 'kapsam_disi' ? 'Sayım kapsamı dışında' : 'Katalogda yok'}</td><td class="num">${u.adet}</td><td>${UI.esc(u.en_yakin_skt || '-')}</td></tr>`
+          ? `<tr><td>${UI.esc(u.kod)}</td><td>${UI.esc(u.katalog_adi || '-')}</td><td>${cekirdek.KONTROL_NEDENLERI[u.neden] || cekirdek.SAYAC_DURUMLARI.kontrol.ad}</td><td class="num">${u.adet}</td><td>${UI.esc(u.en_yakin_skt || '-')}</td></tr>`
           : `<tr data-raf-urun="${u.id}" style="cursor:pointer" tabindex="0"><td>${UI.esc(u.ad)}</td><td class="num">${u.sistem_stok}</td><td class="num">${u.sayilan ?? '-'}</td><td>${farkHucre(u)}</td>
               <td>${u.seri_adet || 0} seri${u.seri_yok_adet ? ` · <span class="badge muted">${u.seri_yok_adet} seri numarasız</span>` : ''}${u.duzeltme ? ' · <span class="badge muted">elle düzeltildi</span>' : ''}</td><td>${SKT_ROZETI[u.skt_durumu] || UI.esc(u.en_yakin_skt || '-')}</td></tr>`).join('')
           : '<tr><td colspan="6" class="empty-state">Bu listede ürün yok</td></tr>'}</tbody></table>
