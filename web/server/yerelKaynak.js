@@ -286,17 +286,28 @@ function Hata-Kodu($e) {
 }`;
 
 const BETIKLER = {
-  // Kayit defterindeki yuklu programlar
+  // Kayit defterindeki yuklu programlar ve yerel SQL Server ornekleri (64/32 bit kayit, calisan servisler, LocalDB)
   programlar: () => `
 $ErrorActionPreference='SilentlyContinue'
 $k = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'
 $p = Get-ItemProperty $k | Where-Object { $_.DisplayName } | Select-Object DisplayName, InstallLocation, Publisher, DisplayVersion
 $s = @()
-$n = Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\Instance Names\\SQL'
-if ($n) { $s = $n.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object { $_.Name } }
-$servisler = Get-Service -Name 'MSSQLSERVER','MSSQL$*' | ForEach-Object { $_.Name -replace '^MSSQL\\$', '' }
-$l = Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\\Microsoft SQL Server Local DB\\Instances') -Directory
-@{ programlar = @($p); sql = @((@($s) + @($servisler)) | Where-Object { $_ } | Sort-Object -Unique); localdb = @($l | ForEach-Object { $_.Name }) } | ConvertTo-Json -Depth 4 -Compress`,
+foreach ($yol in 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\Instance Names\\SQL','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Microsoft SQL Server\\Instance Names\\SQL') {
+  $n = Get-ItemProperty $yol
+  if ($n) { $s += $n.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object { $_.Name } }
+}
+foreach ($yol in 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Microsoft SQL Server') {
+  $n = Get-ItemProperty $yol
+  if ($n -and $n.InstalledInstances) { $s += @($n.InstalledInstances) }
+}
+$servisler = Get-Service *SQL* | Where-Object { $_.Status -eq 'Running' -and ($_.Name -eq 'MSSQLSERVER' -or $_.Name -like 'MSSQL$*') } | ForEach-Object { if ($_.Name -eq 'MSSQLSERVER') { 'MSSQLSERVER' } else { $_.Name -replace '^MSSQL\\$', '' } }
+$l = @()
+$ldir = Join-Path $env:LOCALAPPDATA 'Microsoft\\Microsoft SQL Server Local DB\\Instances'
+if (Test-Path -LiteralPath $ldir) { $l += Get-ChildItem -LiteralPath $ldir -Directory | ForEach-Object { $_.Name } }
+if (Get-Command sqllocaldb -ErrorAction SilentlyContinue) {
+  $l += (& sqllocaldb info) | Where-Object { $_ } | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[\\w$.-]+$' }
+}
+@{ programlar = @($p); sql = @((@($s) + @($servisler)) | Where-Object { $_ } | Sort-Object -Unique); localdb = @($l | Where-Object { $_ } | Sort-Object -Unique) } | ConvertTo-Json -Depth 4 -Compress`,
   sqlDene: ({ sunucu, sqlGiris }) => `
 ${sqlBaslat(sunucu, sqlGiris)}
 ${SQL_HATA_KODU}
@@ -436,7 +447,33 @@ function tabloPuani(sutunlar, ad = '') {
   return { tur, puan: eksik ? 0 : puan, alanlar: [...alanlar] };
 }
 
-const sqlOrnekAdi = (ad) => ad === 'MSSQLSERVER' ? 'localhost' : `localhost\\${ad}`;
+function sqlOrnekAdi(ad) {
+  const temiz = String(ad || '').trim();
+  if (!temiz) return null;
+  if (/^\(localdb\)\\/i.test(temiz)) return `(localdb)\\${temiz.slice('(localdb)\\'.length)}`;
+  if (/^(?:\.|localhost|127\.0\.0\.1|\(local\))(?:\\.+)?$/i.test(temiz)) return temiz;
+  const ornek = temiz.replace(/^MSSQL\$/i, '');
+  return /^MSSQLSERVER$/i.test(ornek) ? 'localhost' : `localhost\\${ornek}`;
+}
+
+function localdbOrnekAdi(ad) {
+  const temiz = String(ad || '').trim();
+  if (!temiz) return null;
+  return /^\(localdb\)\\/i.test(temiz) ? `(localdb)\\${temiz.slice('(localdb)\\'.length)}` : `(localdb)\\${temiz}`;
+}
+
+function sqlOrnekleriTopla(r) {
+  const gorulen = new Map();
+  const ekle = (sunucu) => {
+    if (!sunucu) return;
+    const anahtar = sunucu.toLocaleLowerCase('tr-TR');
+    if (!gorulen.has(anahtar)) gorulen.set(anahtar, sunucu);
+  };
+  for (const ad of [...dizi(r?.sql), ...dizi(r?.sql32), ...dizi(r?.servisler)]) ekle(sqlOrnekAdi(ad));
+  for (const ad of dizi(r?.localdb)) ekle(localdbOrnekAdi(ad));
+  return [...gorulen.values()];
+}
+
 const sqlAdaylari = (tablolar) => tablolar.filter((t) => t.puan >= 3).sort((a, b) => b.puan - a.puan || b.satir - a.satir);
 const SQL_DURUM = {
   baglandi: 'Bağlandı.',
@@ -447,8 +484,7 @@ const SQL_DURUM = {
 
 async function sqlSunuculari() {
   if (process.platform !== 'win32' && powershell === gercekPowershell) return [];
-  const r = await powershell('programlar');
-  return [...new Set([...dizi(r?.sql).map(sqlOrnekAdi), ...dizi(r?.localdb).map((ad) => `(localdb)\\${ad}`)])];
+  return sqlOrnekleriTopla(await powershell('programlar'));
 }
 
 function sqlAyarlari({ sunucu, giris, kullanici, sifre }) {
@@ -456,7 +492,7 @@ function sqlAyarlari({ sunucu, giris, kullanici, sifre }) {
   const ad = sunucu.trim();
   const [makine, ornek] = ad.split('\\');
   const yerel = ['.', 'localhost', '127.0.0.1', '(local)', '(localdb)', os.hostname().toLocaleLowerCase('tr-TR')];
-  if (!yerel.includes(makine.toLocaleLowerCase('tr-TR')) || (ad.includes('\\') && !/^[\p{L}\p{N}_$-]+$/u.test(ornek || '')) || ad.split('\\').length > 2) return null;
+  if (!yerel.includes(makine.toLocaleLowerCase('tr-TR')) || (ad.includes('\\') && !/^[\p{L}\p{N}_$-][\p{L}\p{N}_$.-]*$/u.test(ornek || '')) || ad.split('\\').length > 2) return null;
   if (giris === 'windows') return { sunucu: ad };
   if (giris !== 'sql' || typeof kullanici !== 'string' || !kullanici.trim() || kullanici.length > 128 || typeof sifre !== 'string' || !sifre || sifre.length > 128) return null;
   return { sunucu: ad, sqlGiris: { kullanici, sifre } };
@@ -523,7 +559,7 @@ async function tara(secim) {
       for (const p of dizi(r.programlar)) {
         if (ANAHTAR.test(`${p.DisplayName} ${p.Publisher || ''}`) && !KENDIMIZ.test(p.DisplayName) && !sistemKlasoruMu(p.InstallLocation)) programlar.push({ ad: p.DisplayName, yol: p.InstallLocation || null, surum: p.DisplayVersion || null, kaynak: 'kayit' });
       }
-      sqlOrnekleri = dizi(r.sql).map(sqlOrnekAdi);
+      sqlOrnekleri = sqlOrnekleriTopla(r);
       if (!sqlOrnekleri.length) {
         sebepler.push({ bolum: 'sqlserver', kod: 'sql_servisi_yok', hedef: 'SQL Server', neden: 'Bu bilgisayarda kurulu bir SQL Server servisi bulunamadı.' });
       }
