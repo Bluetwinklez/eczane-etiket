@@ -559,6 +559,8 @@ if (!isMainThread && workerData?.hafif) {
     ['gunlukYedek', () => (baglanti, veri) => require('./yedek').gunlukYedekIsi(baglanti, veri)],
     ['harcamaDegisimi', () => require('./routes/aylikRapor').agirIsler.harcamaDegisimi],
     ['alisRaporu', () => require('./alisRaporu').agirIs],
+    // Fatura paketi 16: PDF metin katmanı (sayfa ve konumla), parola ve bozukluk denetimi
+    ['pdfMetin', () => (_baglanti, veri) => require('./faturaBelge').pdfMetniCikar(veri.veri)],
     ['alisRaporCikti', () => {
       // Paket modülü (eArsiv, eFatura) iş bağlamından önce yüklenir; açılış yazmaları salt okunur bağlantıya gitmez.
       require('./muhasebePaketi');

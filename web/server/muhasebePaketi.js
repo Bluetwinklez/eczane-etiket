@@ -232,7 +232,8 @@ async function paketOlustur(sube, ay, secimler) {
 // Fatura paketi 15 (şartname 30): Ay Sonu Alış Özeti'nden muhasebeci için dönem paketi.
 // Özet, Excel, belge listeleri ve KDV dökümü rapor nesnesinden (arşiv sürümü ya da canlı hesap) gelir.
 // Ödeme ve gider hareketleri aynı şubenin kayıtlarından listelenir ve toplamları raporla karşılaştırılır;
-// uyuşmazlık paket bilgisine yazılır. Özgün belgeler bu pakete eklenmez.
+// uyuşmazlık paket bilgisine yazılır. Özgün belgeler (Paket 16) yalnız ayrı yetki ve açık onayla, aynı şubenin
+// rapordaki faturalarından, özetleri doğrulanarak "08-Ozgun-Belgeler" klasörüne eklenir.
 const ALIS_PAKET_ICERIGI = {
   ozet_pdf: { ad: 'Aylık özet PDF', yol: '01-Ozet/aylik-ozet.pdf' },
   ayrintili_excel: { ad: 'Ayrıntılı Excel', yol: '02-Excel/ayrintili-rapor.xlsx' },
@@ -246,12 +247,17 @@ const ALIS_PAKET_ICERIGI = {
 };
 const ALIS_PAKET_SINIRI = 100_000;
 
-function alisPaketIcerigi(deger) {
+const OZGUN_BELGELER = 'ozgun_belgeler';
+// Varsayılan içerikte özgün belge yoktur. ozgun.izinli: kullanıcının ayrı yetkisi ve açık onayı (ozgun_belgeler_onay).
+function alisPaketIcerigi(deger, ozgun = {}) {
   if (deger === undefined) return Object.keys(ALIS_PAKET_ICERIGI);
   if (!Array.isArray(deger) || !deger.length || deger.length > 20) return { hata: 'İçerik seçimi bir liste olmalı.' };
-  if (deger.includes('ozgun_belgeler')) return { hata: 'Özgün belgeler bu pakete eklenemez.' };
-  if (!deger.every((x) => typeof x === 'string' && Object.hasOwn(ALIS_PAKET_ICERIGI, x))) return { hata: 'Bilinmeyen paket içeriği.' };
-  return Object.keys(ALIS_PAKET_ICERIGI).filter((x) => deger.includes(x));
+  if (deger.includes(OZGUN_BELGELER)) {
+    if (!ozgun.yetkili) return { hata: 'Özgün belgeleri pakete ekleme yetkiniz yok.', status: 403 };
+    if (!ozgun.onay) return { hata: 'Özgün belgeler yalnız açık onayla (ozgun_belgeler_onay) pakete eklenir.' };
+  }
+  if (!deger.every((x) => typeof x === 'string' && (x === OZGUN_BELGELER || Object.hasOwn(ALIS_PAKET_ICERIGI, x)))) return { hata: 'Bilinmeyen paket içeriği.' };
+  return [...Object.keys(ALIS_PAKET_ICERIGI).filter((x) => deger.includes(x)), ...(deger.includes(OZGUN_BELGELER) ? [OZGUN_BELGELER] : [])];
 }
 
 function odemeHareketleri(subeId, { bas, bit }) {
@@ -331,8 +337,13 @@ async function alisDonemPaketi(subeId, kaynak, icerik = Object.keys(ALIS_PAKET_I
   };
   const dosyalar = [];
   for (const kod of icerik) {
+    if (kod === OZGUN_BELGELER) continue;
     dosyalar.push({ ad: ALIS_PAKET_ICERIGI[kod].yol, veri: Buffer.from(await uretici[kod]()), kod });
   }
+  // Özgün belgeler: rapordaki fatura kimliklerinden, yalnız bu şubenin kayıtları; özet tutmayan dosya eklenmez
+  const ozgun = icerik.includes(OZGUN_BELGELER)
+    ? require('./faturaBelge').paketOzgunBelgeleri(subeId, (rapor.belge_kimlikleri || []).filter((b) => b.kaynak === 'fatura').map((b) => b.id))
+    : null;
   const bilgi = {
     rapor: 'Ay Sonu Alış Özeti · muhasebe paketi',
     rapor_kimligi: kimlik,
@@ -340,14 +351,20 @@ async function alisDonemPaketi(subeId, kaynak, icerik = Object.keys(ALIS_PAKET_I
     donem: rapor.donem,
     durum: rapor.durum,
     surum: meta ? { surum: meta.surum, olusturma: meta.olusturma, neden: meta.neden } : null,
-    dosyalar: dosyalar.map((d) => ({ yol: d.ad, icerik: ALIS_PAKET_ICERIGI[d.kod].ad, bayt: d.veri.length,
-      sha256: createHash('sha256').update(d.veri).digest('hex') })),
+    dosyalar: [
+      ...dosyalar.map((d) => ({ yol: d.ad, icerik: ALIS_PAKET_ICERIGI[d.kod].ad, bayt: d.veri.length,
+        sha256: createHash('sha256').update(d.veri).digest('hex') })),
+      ...(ozgun?.dosyalar || []).map((d) => ({ yol: d.ad, icerik: 'Özgün belge', bayt: d.veri.length, sha256: d.sha256,
+        fatura_id: d.fatura_id, belge_id: d.belge_id }))
+    ],
     dahil_edilmeyen: [
       ...Object.keys(ALIS_PAKET_ICERIGI).filter((k) => !icerik.includes(k)).map((k) => ({ icerik: ALIS_PAKET_ICERIGI[k].ad, neden: 'Seçilmedi' })),
-      { icerik: 'Özgün belgeler', neden: 'Özgün belge dosyaları bu pakete eklenmez.' }
+      ...(ozgun ? ozgun.disarida.map((d) => ({ icerik: 'Özgün belgeler', fatura_id: d.fatura_id, belge_id: d.belge_id, neden: d.neden }))
+        : [{ icerik: 'Özgün belgeler', neden: 'Seçilmedi. Özgün belgeler ayrı yetki ve açık onayla eklenir.' }])
     ],
     notlar
   };
+  for (const d of ozgun?.dosyalar || []) dosyalar.push({ ad: d.ad, veri: d.veri });
   dosyalar.push({ ad: 'paket-bilgisi.json', veri: Buffer.from(JSON.stringify(bilgi, null, 2), 'utf8') });
   const ad = `eczam-alis-paketi-${kimlik.ay ?? `${kimlik.bas}_${kimlik.bit}`}${kimlik.surum ? `-s${kimlik.surum}` : ''}.zip`;
   return { kimlik, dosya: ad, tip: 'application/zip', govde: zip(dosyalar.map(({ ad: yol, veri }) => ({ ad: yol, veri }))), notlar };

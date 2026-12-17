@@ -31,6 +31,7 @@ const { acikFaturalar } = require('./tedarikciler');
 const {
   dosyaOzeti, ozetBagla, ozetleriOku, belgeAdaylari, adayBilgileri, yuklemeKarari, belgeAnahtari
 } = require('../faturaKimligi');
+const FB = require('../faturaBelge');
 const {
   faturaYetki, baslikKontrolu, revizyonOku, gerekceOku, sayfaOnbellekBasliklari, etagYaz,
   anlikGoruntu, bagliMaliHareket, revizyonArtir, revizyonCakismasiYaniti, tersIslemVarMi, olayKaydet, gecmisListele
@@ -245,12 +246,12 @@ function tekrarYaniti(res, adaylar, ek = {}) {
     adaylar: adayBilgileri(adaylar), ...ek
   });
 }
-function yerelOcrAlanlariniYaz(id, sonuc) {
+function yerelOcrAlanlariniYaz(id, sonuc, okuyan = 'yerel-ocr') {
   kalemleriYaz(id, sonuc.kalemler, [], sonuc.baslik);
   db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(id);
   const uyarilar = kontrolEt(sonuc);
   const durum = uyarilar.length ? 'kontrol' : 'okundu';
-  basligiYaz(id, sonuc.baslik, { durum, okuyan: 'yerel-ocr', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
+  basligiYaz(id, sonuc.baslik, { durum, okuyan, uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
   if (sonuc.belge_tipi === 'iade' || sonuc.belge_tipi === 'fiyat_farki') {
     db.prepare('UPDATE faturalar SET belge_tipi = ?, belge_turu = ? WHERE id = ?').run(sonuc.belge_tipi, sonuc.belge_tipi, id);
   }
@@ -304,13 +305,19 @@ function yerelOcrYaz(fatura, sonuc, { kullanici = null, beklenenRevizyon = null,
   }
 }
 
-function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, islem, kaynak, secim }) {
+// ozgunler: istemcinin gönderdiği özgün dosyalar ({ ad, veri, uzanti, pdf }); pdfSonuc: metin katmanından okuma.
+// Okuma önceliği (şartname 6): PDF metin katmanı > karekod > yerel OCR metni > yapay zekâ.
+function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, islem, kaynak, secim, ozgunler = [], pdfSonuc = null }) {
   const qrBasligi = qr ? normalize({ kalemler: [] }, qr).baslik : null;
-  const sonuc = !yz && ocrMetin ? metindenFaturaCoz(ocrMetin, qr) : null;
+  const sonuc = pdfSonuc || (!yz && ocrMetin ? metindenFaturaCoz(ocrMetin, qr) : null);
   const yerelSonuc = yerelOcrAnlamliMi(sonuc) ? sonuc : null;
+  const okuyan = pdfSonuc ? 'pdf-metin' : 'yerel-ocr';
   const baslik = yerelSonuc?.baslik || qrBasligi || {};
-  const ozet = dosyaOzeti(kaynak, qr ? 'qr' : yerelSonuc ? 'yerel-ocr' : 'dosya', { sayfalar: resimler });
+  const ozet = dosyaOzeti(kaynak, qr ? 'qr' : yerelSonuc ? okuyan : 'dosya', { sayfalar: resimler });
   let olusanKlasor;
+  const yazilanlar = [];
+  const ozgunleriYaz = (faturaId) => ozgunler.map((belge) =>
+    FB.ozgunKaydet({ faturaId, subeId: kullanici.sube_id, kullaniciId: kullanici.id, belge, yazilanlar }));
   db.exec('BEGIN IMMEDIATE');
   try {
     if (islem) {
@@ -321,8 +328,19 @@ function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, isle
         return cevap;
       }
     }
+    // Aynı özgün dosya bu şubede daha önce alındıysa ikinci fatura açılmaz
+    const ayniDosya = ozgunler.map((b) => FB.ayniOzgun(kullanici.sube_id, FB.ozet(b.veri))).find(Boolean);
+    if (ayniDosya) {
+      db.exec('COMMIT');
+      return {
+        durumKodu: 409, kod: 'kesin_mukerrer', mukerrer: true, tekrar: true, fatura_id: ayniDosya.fatura_id,
+        error: `Bu özgün belge daha önce #${ayniDosya.fatura_id} numaralı faturaya yüklenmiş.`
+      };
+    }
     const karar = yuklemeKarari(kullanici.sube_id, baslik, { ...secim, ozet, kalemler: yerelSonuc?.kalemler });
     if (karar.durumKodu) {
+      // Mevcut faturaya bağlanan belgenin özgün dosyası da o faturada saklanır
+      if (karar.baglandi && ozgunler.length) karar.ozgun_belgeler = ozgunleriYaz(karar.fatura_id);
       db.exec('COMMIT');
       return karar;
     }
@@ -332,7 +350,7 @@ function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, isle
       .run(kullanici.sube_id, kullanici.id, varsayilanDurum, resimler.length, qr ? qrMetin : null).lastInsertRowid);
     let durum = varsayilanDurum;
     if (yerelSonuc) {
-      ({ durum } = yerelOcrAlanlariniYaz(id, yerelSonuc));
+      ({ durum } = yerelOcrAlanlariniYaz(id, yerelSonuc, okuyan));
     } else if (yz) {
       if (qrBasligi) basligiYaz(id, qrBasligi);
     } else {
@@ -343,6 +361,7 @@ function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, isle
     fs.mkdirSync(k);
     olusanKlasor = k;
     resimler.forEach((r, i) => fs.writeFileSync(path.join(k, `${i + 1}.${r.uzanti}`), r.veri));
+    const ozgunBelgeler = ozgunleriYaz(id);
     ozetBagla({ id, sube_id: kullanici.sube_id }, ozet);
     const olusan = faturaGetir(id, kullanici.sube_id);
     olayKaydet({
@@ -350,8 +369,9 @@ function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, isle
       kullanici, faturaNo: olusan.fatura_no, sonraki: anlikGoruntu(olusan, kalemlerGetir(id))
     });
     const fatura = {
-      id, durum, revizyon: olusan.revizyon, qr: Boolean(qr), ...(yerelSonuc ? { okuyan: 'yerel-ocr' } : {}),
-      ...(karar.adaylar.length ? { adaylar: karar.adaylar } : {})
+      id, durum, revizyon: olusan.revizyon, qr: Boolean(qr), ...(yerelSonuc ? { okuyan } : {}),
+      ...(karar.adaylar.length ? { adaylar: karar.adaylar } : {}),
+      ...(ozgunBelgeler.length ? { ozgun_belgeler: ozgunBelgeler.map((b) => ({ ...b, yeni_kayit: undefined })) } : {})
     };
     if (islem) {
       db.prepare('INSERT INTO mobil_istekler (kullanici_id, anahtar, ozet, durum, yanit) VALUES (?, ?, ?, 201, ?)')
@@ -362,6 +382,7 @@ function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, isle
   } catch (err) {
     db.exec('ROLLBACK');
     if (olusanKlasor) fs.rmSync(olusanKlasor, { recursive: true, force: true });
+    FB.yazilanlariGeriAl(yazilanlar);
     throw err;
   }
 }
@@ -434,8 +455,9 @@ function yuklemeSecimi(req, res) {
   return { iliski: id === undefined ? null : Number(id), ayriBelge: ayri === '1' };
 }
 
-// ---- Telefondan taranan fatura: { sayfalar: ["data:image/jpeg;base64,...", ...], qr: "..." } ----
-router.post('/', faturaYetki('yukle'), express.json({ limit: '30mb' }), (req, res) => {
+// ---- Telefondan taranan fatura: { sayfalar: ["data:image/jpeg;base64,...", ...], qr: "...",
+//      ozgun_belgeler: [{ ad, veri: base64 }] (Paket 16: değiştirilmeden saklanan özgün PDF/fotoğraf) } ----
+router.post('/', faturaYetki('yukle'), express.json({ limit: '45mb' }), async (req, res) => {
   const secim = yuklemeSecimi(req, res);
   if (!secim) return;
   const anahtar = req.get('Idempotency-Key');
@@ -466,22 +488,48 @@ router.post('/', faturaYetki('yukle'), express.json({ limit: '30mb' }), (req, re
   const yz = !yerelOkuma && asistanEtkinMi();
   const kaynak = req.body.belge_kaynagi ?? 'foto';
   if (!['foto', 'pdf'].includes(kaynak)) return res.status(400).json({ error: 'Geçersiz belge kaynağı' });
+  const ozgunler = FB.govdedenOzgunler(req.body.ozgun_belgeler);
+  if (ozgunler.hata) return res.status(ozgunler.status).json({ error: ozgunler.hata, kod: 'ozgun_gecersiz' });
+  // PDF metin katmanı işçide okunur. Parolalı, bozuk ya da sınırı aşan PDF açık hatayla reddedilir; hiçbir şey yazılmaz.
+  let pdfSonuc = null;
+  let okumaYolu = null;
+  for (const belge of ozgunler) {
+    if (belge.uzanti !== 'pdf') continue;
+    belge.pdf = await FB.pdfOku(belge.veri);
+    const hata = FB.pdfHatasi(belge.pdf);
+    if (hata) return res.status(hata.status).json({ ...hata, dosya: FB.guvenliAd(belge.ad, 'pdf') });
+    okumaYolu ??= belge.pdf.okuma_yolu;
+    if (!pdfSonuc && belge.pdf.okuma_yolu === 'pdf_metin') {
+      // Metin katmanı ancak kalem ya da numara ve toplam veriyorsa okuma sayılır; yoksa belge OCR yoluna gider
+      const cozulen = metindenFaturaCoz(FB.metinOlustur(belge.pdf.sayfalar), qr);
+      if (cozulen.kalemler.length || (cozulen.baslik.fatura_no && cozulen.baslik.toplam !== null)) {
+        pdfSonuc = cozulen;
+        okumaYolu = 'pdf_metin';
+      } else {
+        okumaYolu = 'ocr';
+        belge.okumaYolu = 'ocr';
+      }
+    }
+  }
+  // Metin katmanı okunduysa belge dış yapay zekâya gönderilmez
+  const okumaYz = yz && !pdfSonuc;
   let islem = null;
   if (anahtar) {
     const gorselOzetleri = resimler.map((sayfa) => createHash('sha256').update(sayfa.veri).digest('hex'));
     const icerik = [req.user.sube_id, gorselOzetleri, qrMetin, ocrMetin, yerelOkuma];
     if (kaynak !== 'foto' || secim.iliski || secim.ayriBelge) icerik.push(kaynak, secim);
+    if (ozgunler.length) icerik.push(ozgunler.map((b) => FB.ozet(b.veri)));
     const ozet = createHash('sha256')
       .update(JSON.stringify(icerik))
       .digest('hex');
     islem = { anahtar: `fatura:${anahtar}`, ozet };
   }
-  const kayit = fotoFaturaKaydet({ kullanici: req.user, resimler, qr, qrMetin, yz, ocrMetin, islem, kaynak, secim });
+  const kayit = fotoFaturaKaydet({ kullanici: req.user, resimler, qr, qrMetin, yz: okumaYz, ocrMetin, islem, kaynak, secim, ozgunler, pdfSonuc });
   if (kayit.durumKodu) return res.status(kayit.durumKodu).json(kayit);
   if (kayit.anahtarCakisiyor) return res.status(409).json({ error: 'İşlem kimliği farklı bir kayıt için kullanılmış' });
   if (kayit.tekrar) res.set('Idempotency-Replayed', 'true');
-  else if (yz) setImmediate(() => okut(req.app, kayit.fatura.id));
-  res.status(201).json(kayit.fatura);
+  else if (okumaYz) setImmediate(() => okut(req.app, kayit.fatura.id));
+  res.status(201).json(okumaYolu && !kayit.tekrar ? { ...kayit.fatura, okuma_yolu: okumaYolu } : kayit.fatura);
 });
 
 // ---- Fotografi ya da XML'i olmayan fatura: bos acilir, satirlar elle girilir ----
@@ -587,10 +635,17 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = f
   const ettn = veri.baslik.ettn?.trim().toLowerCase();
   if ((klasorden || depodan) && !ettn) return { gecersiz: true, hata: 'Otomatik alınan faturada ETTN gerekli.' };
   const ozet = dosyaOzeti('xml', 'xml', { dosya });
+  // Özgün XML/ZIP baytı değiştirilmeden saklanır (Paket 16)
+  const ozgunTur = FB.turBul(dosya);
+  const ozgun = ['xml', 'zip'].includes(ozgunTur) && dosya.length <= FB.TURLER[ozgunTur].sinir
+    ? { veri: dosya, uzanti: ozgunTur, ad: `${String(b.no || 'e-fatura').slice(0, 60)}.${ozgunTur}`, okumaYolu: 'xml' } : null;
+  const yazilanlar = [];
+  const ozgunYaz = (faturaId) => ozgun && FB.ozgunKaydet({ faturaId, subeId, kullaniciId, belge: ozgun, yazilanlar });
   db.exec('BEGIN IMMEDIATE');
   try {
     const karar = yuklemeKarari(subeId, veri.baslik, { ...secim, ozet, kalemler: veri.kalemler, otomatik: klasorden || depodan });
     if (karar.durumKodu) {
+      if (karar.baglandi) ozgunYaz(karar.fatura_id);
       db.exec('COMMIT');
       return { ...karar, hata: karar.error };
     }
@@ -603,6 +658,7 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = f
     const durum = uyarilar.length ? 'kontrol' : 'okundu';
     basligiYaz(id, veri.baslik, { okuyan: depodan ? 'depo' : 'e-fatura', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, durum });
     ozetBagla({ id, sube_id: subeId }, ozet);
+    ozgunYaz(id);
     const olusan = faturaGetir(id, subeId);
     olayKaydet({
       faturaId: id, subeId, revizyon: olusan.revizyon, islemTuru: 'olusturma',
@@ -613,6 +669,7 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = f
     return { id, durum, revizyon: olusan.revizyon };
   } catch (err) {
     db.exec('ROLLBACK');
+    FB.yazilanlariGeriAl(yazilanlar);
     throw err;
   }
 }
@@ -1160,6 +1217,7 @@ router.get('/:id', faturaYetki('goruntule'), (req, res) => {
     iade_ozeti: iadeOzeti(f, hamKalemler),
     degisiklik_gecmisi: undefined,
     belge_ozetleri: ozetleriOku(f),
+    ozgun_belgeler: FB.ozgunListesi(f.id, f.sube_id),
     cari: cariDurumu(f),
     uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [],
     onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null,
@@ -1170,7 +1228,7 @@ router.get('/:id', faturaYetki('goruntule'), (req, res) => {
 });
 
 // Karşılaştırma ve seçili uyuşmazlığın doğrulanması aynı salt okunur önizlemeyi kullanır.
-function ekstreOnizle(req, res, next) {
+async function ekstreOnizle(req, res, next) {
   sayfaOnbellekBasliklari(res);
   if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const { tedarikci, icerik, dosya_base64: dosya64, dosya_adi: dosyaAdi } = req.body;
@@ -1185,14 +1243,36 @@ function ekstreOnizle(req, res, next) {
     if (typeof dosya64 !== 'string' || !dosya64.trim() || !/^[A-Za-z0-9+/=\s]+$/.test(dosya64)) return res.status(400).json({ error: 'Ekstre dosyası geçersiz' });
     if (dosya64.length > 7000000) return res.status(413).json({ error: 'Ekstre dosyası çok büyük (en fazla 5 MB)' });
     const dosya = Buffer.from(dosya64, 'base64');
-    const okunan = dosyadanTablolar(dosya, dosyaAdi.trim());
-    if (!okunan.tablolar.length) return res.status(400).json({ error: (okunan.uyarilar[0] || 'Dosyada tablo bulunamadı').slice(0, 300) });
-    let tarih1904 = false;
-    if (dosya[0] === 0x50 && dosya[1] === 0x4b) {
-      const kitap = dosyaOku(dosya, zipDosyalari(dosya), 'xl/workbook.xml') ?? '';
-      tarih1904 = /<workbookPr\b[^>]*\sdate1904\s*=\s*(["'])(?:1|true)\1/.test(kitap);
+    if (FB.turBul(dosya) === 'pdf') {
+      // PDF ekstre (Paket 16): metin katmanı işçide okunur; yalnız başlığa hizalanan ve bakiyesi tutan tablo önizlenir
+      const pdf = FB.ekstrePdfTablosu(await FB.pdfOku(dosya));
+      if (pdf.hata) return res.status(pdf.status).json({ error: pdf.hata, kod: 'pdf_ekstre' });
+      r = depoEkstreTablolardan(pdf.tablolar);
+      if (!r.hata) {
+        const bakiye = FB.bakiyeDogrula(r.satirlar, pdf.bilgi.bakiye_sutunu);
+        if (bakiye.durum === 'tutarsiz') {
+          return res.status(422).json({
+            error: `PDF ekstrede bakiye sütunu satırlarla tutmuyor (${bakiye.satir.tarih} · ${bakiye.satir.belge_no || 'belge no yok'}). ` +
+              'Tablo doğrulanamadı; depodan Excel ya da CSV isteyin.',
+            kod: 'pdf_ekstre'
+          });
+        }
+        r.atlanan += pdf.bilgi.dogrulanamayan;
+        r.pdf = {
+          sayfa_sayisi: pdf.bilgi.sayfa_sayisi, tekrar_baslik: pdf.bilgi.tekrar_baslik, dogrulanamayan: pdf.bilgi.dogrulanamayan,
+          bakiye_dogrulama: bakiye.durum, bakiye_kontrol: bakiye.kontrol ?? 0
+        };
+      }
+    } else {
+      const okunan = dosyadanTablolar(dosya, dosyaAdi.trim());
+      if (!okunan.tablolar.length) return res.status(400).json({ error: (okunan.uyarilar[0] || 'Dosyada tablo bulunamadı').slice(0, 300) });
+      let tarih1904 = false;
+      if (dosya[0] === 0x50 && dosya[1] === 0x4b) {
+        const kitap = dosyaOku(dosya, zipDosyalari(dosya), 'xl/workbook.xml') ?? '';
+        tarih1904 = /<workbookPr\b[^>]*\sdate1904\s*=\s*(["'])(?:1|true)\1/.test(kitap);
+      }
+      r = depoEkstreTablolardan(okunan.tablolar, tarih1904);
     }
-    r = depoEkstreTablolardan(okunan.tablolar, tarih1904);
   } else {
     if (typeof icerik !== 'string' || !icerik.trim()) return res.status(400).json({ error: 'Ekstre dosyası boş' });
     if (icerik.length > 5000000) return res.status(413).json({ error: 'Ekstre dosyası çok büyük (en fazla 5 MB)' });
@@ -1232,7 +1312,8 @@ function ekstreOnizle(req, res, next) {
     kategori, kanit, anahtar: createHash('sha256').update(JSON.stringify([ad, kategori, kanit])).digest('hex')
   })));
   res.locals.ekstre = {
-    tedarikci: ad, donem, para_birimi: 'TRY', atlanan: r.atlanan, satir: r.satirlar.length, ...sonuc, uyusmazliklar
+    tedarikci: ad, donem, para_birimi: 'TRY', atlanan: r.atlanan, satir: r.satirlar.length, ...sonuc, uyusmazliklar,
+    ...(r.pdf ? { pdf: r.pdf } : {})
   };
   next();
 }
@@ -1449,6 +1530,90 @@ router.get('/:id/sayfa/:n', faturaYetki('belge_indir'), (req, res) => {
   // Hassas fatura sayfa görselleri oturumlar arasında tarayıcı önbelleğinden sızmamalıdır.
   sayfaOnbellekBasliklari(res);
   res.type(s.tur).sendFile(s.yol);
+});
+
+// ---- Özgün belge (Paket 16): ayrı indirme yetkisi, şube sınırı ve bütünlük denetimi ----
+const kimlikGecerli = (v) => typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v) && Number.isSafeInteger(Number(v));
+function ozgunBul(req, res) {
+  if (!kimlikGecerli(req.params.id) || !kimlikGecerli(req.params.belge)) {
+    res.status(404).json({ error: 'Özgün belge bulunamadı' });
+    return null;
+  }
+  const kayit = FB.ozgunGetir(Number(req.params.id), Number(req.params.belge), req.user.sube_id);
+  if (!kayit) res.status(404).json({ error: 'Özgün belge bulunamadı' });
+  return kayit || null;
+}
+
+router.get('/:id/ozgun/:belge', faturaYetki('belge_indir'), (req, res) => {
+  if (!FB.ozgunYetkiliMi(req.user, 'indir')) return res.status(403).json({ error: 'Özgün belge indirme yetkiniz yok', kod: 'yetkisiz_islem' });
+  const kayit = ozgunBul(req, res);
+  if (!kayit) return;
+  let veri;
+  try {
+    veri = FB.dosyaOku(kayit);
+  } catch (err) {
+    if (err instanceof FB.BelgeHatasi) return res.status(err.status).json({ error: err.message, kod: err.kod });
+    throw err;
+  }
+  sayfaOnbellekBasliklari(res);
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'X-Eczam-Ozet': kayit.sha256
+  });
+  res.attachment(kayit.ad).type(FB.TURLER[kayit.uzanti].mime).send(veri);
+});
+
+router.get('/:id/ozgun/:belge/metin', faturaYetki('goruntule'), (req, res) => {
+  const kayit = ozgunBul(req, res);
+  if (!kayit) return;
+  sayfaOnbellekBasliklari(res);
+  res.json({
+    id: kayit.id, okuma_yolu: kayit.okuma_yolu, metin_durumu: kayit.metin_durumu, sayfa_sayisi: kayit.sayfa_sayisi,
+    ...(kayit.metin_katmani ? JSON.parse(kayit.metin_katmani) : { sayfalar: [] })
+  });
+});
+
+// Var olan faturaya özgün belge ekleme (ham gövde; ad sorgu parametresinde, yalnız görünen ad olarak kullanılır)
+router.post('/:id/ozgun', faturaYetki('yukle'), express.raw({ type: () => true, limit: '20mb' }), async (req, res) => {
+  if (!kimlikGecerli(req.params.id)) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  const f = faturaGetir(Number(req.params.id), req.user.sube_id);
+  if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  const veri = Buffer.isBuffer(req.body) ? req.body : null;
+  if (!veri || !veri.length) return res.status(400).json({ error: 'Dosya gönderilmedi' });
+  const uzanti = FB.turBul(veri);
+  if (!uzanti) return res.status(415).json({ error: 'Özgün belge PDF, JPEG, PNG, WebP, e-Fatura XML ya da ZIP olmalı', kod: 'ozgun_tur' });
+  if (veri.length > FB.TURLER[uzanti].sinir) {
+    return res.status(413).json({ error: `Özgün belge ${FB.TURLER[uzanti].sinir / 1024 / 1024} MB sınırını aşıyor; belge kaydedilmedi`, kod: 'ozgun_boyut' });
+  }
+  const ad = typeof req.query.ad === 'string' ? req.query.ad : undefined;
+  const belge = { veri, uzanti, ad };
+  if (uzanti === 'pdf') {
+    belge.pdf = await FB.pdfOku(veri);
+    const hata = FB.pdfHatasi(belge.pdf);
+    if (hata) return res.status(hata.status).json(hata);
+  }
+  const yazilanlar = [];
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (!faturaGetir(f.id, f.sube_id)) {
+      db.exec('ROLLBACK');
+      return res.status(404).json({ error: 'Fatura bulunamadı' });
+    }
+    const baska = FB.ayniOzgun(f.sube_id, FB.ozet(veri));
+    if (baska && baska.fatura_id !== f.id) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: `Bu özgün belge #${baska.fatura_id} numaralı faturaya bağlı.`, kod: 'kesin_mukerrer', fatura_id: baska.fatura_id });
+    }
+    const kayit = FB.ozgunKaydet({ faturaId: f.id, subeId: f.sube_id, kullaniciId: req.user.id, belge, yazilanlar });
+    db.exec('COMMIT');
+    const { yeni_kayit: yeni, ...govde } = kayit;
+    res.status(yeni ? 201 : 200).json(govde);
+  } catch (err) {
+    db.exec('ROLLBACK');
+    FB.yazilanlariGeriAl(yazilanlar);
+    throw err;
+  }
 });
 
 router.get('/:id/excel', faturaYetki('disa_aktar'), (req, res) => {
@@ -2015,6 +2180,7 @@ router.delete('/:id', faturaYetki('iptal'), (req, res) => {
   if (rev.revizyon !== null && rev.revizyon !== f.revizyon) {
     return revizyonCakismasiYaniti(res, f.revizyon);
   }
+  const ozgunler = db.prepare('SELECT sube_id, sha256, uzanti FROM fatura_ozgun_belgeleri WHERE fatura_id = ? AND sube_id = ?').all(f.id, f.sube_id);
   const sonuc = db.prepare('DELETE FROM faturalar WHERE id = ? AND sube_id = ? AND revizyon = ?').run(f.id, f.sube_id, f.revizyon);
   if (sonuc.changes === 0) {
     const guncel = faturaGetir(f.id, f.sube_id);
@@ -2022,6 +2188,7 @@ router.delete('/:id', faturaYetki('iptal'), (req, res) => {
     return revizyonCakismasiYaniti(res, guncel.revizyon);
   }
   fs.rmSync(klasor(f.id), { recursive: true, force: true });
+  FB.sahipsizleriKaldir(ozgunler);
   res.status(204).end();
 });
 

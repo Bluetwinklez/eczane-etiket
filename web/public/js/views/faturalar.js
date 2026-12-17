@@ -425,6 +425,32 @@
   const IADE_ROZETI = '<span class="badge warn fa-iade" title="İade faturası: stoğa alınmaz, toplamlarda alıştan düşer">↩ İade</span>';
   const FIYAT_FARKI_ROZETI = '<span class="badge muted fa-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz; borcu Tedarikçiler ekranında işlenir">± Fiyat farkı</span>';
   const belgeRozeti = (tip) => (tip === 'iade' ? ' ' + IADE_ROZETI : tip === 'fiyat_farki' ? ' ' + FIYAT_FARKI_ROZETI : '');
+
+  // Özgün belge (Paket 16): değiştirilmeden saklanan dosya, özet, okuma yolu ve indirme
+  const OKUMA_YOLU = { pdf_metin: ['PDF metin katmanından okundu', 'ok'], ocr: ['Metin katmanı yok: OCR ile okunmalı', 'warn'], xml: ['e-Fatura XML', 'ok'] };
+  const METIN_DURUMU = { metinli: 'Metinli PDF', metinsiz: 'Taranmış PDF (metin katmanı yok)', karma: 'Bazı sayfalarda metin katmanı yok' };
+  const boyutYazisi = (n) => (n >= 1048576 ? `${(n / 1048576).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  function ozgunKart(f) {
+    const liste = f.ozgun_belgeler || [];
+    return `<div class="card" id="fa-ozgun" style="margin-bottom:12px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b style="flex:1">Özgün belge (${liste.length})</b>
+        ${f.iptal_tarihi ? '' : '<label class="dugme secondary" title="PDF, fotoğraf ya da e-Fatura XML/ZIP; dosya değiştirilmeden saklanır">＋ Özgün belge ekle<input id="fa-ozgun-ekle" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.xml,.zip,application/pdf,image/jpeg,image/png,image/webp,application/xml,text/xml,application/zip" hidden /></label>'}</div>
+      ${liste.length ? `<ul class="fa-ozgun-liste" style="margin:8px 0 0;padding-left:18px">${liste.map((b) => {
+        const yol = OKUMA_YOLU[b.okuma_yolu];
+        return `<li data-ozgun="${b.id}"><a href="/api/faturalar/${f.id}/ozgun/${b.id}" download>${UI.esc(b.ad)}</a>
+          <small class="form-ipucu">· ${UI.esc(b.uzanti.toLocaleUpperCase('tr-TR'))} · ${boyutYazisi(b.boyut)}${b.sayfa_sayisi ? ` · ${b.sayfa_sayisi} sayfa` : ''}${METIN_DURUMU[b.metin_durumu] ? ` · ${METIN_DURUMU[b.metin_durumu]}` : ''}</small>
+          ${yol ? `<span class="badge ${yol[1]}">${yol[0]}</span>` : ''}
+          <br><small class="form-ipucu" title="SHA-256 özeti: dosya her indirmede bu özetle denetlenir">Özet ${UI.esc(b.sha256.slice(0, 16))}…</small></li>`;
+      }).join('')}</ul>` : '<p class="form-ipucu" style="margin:6px 0 0">Bu faturanın özgün dosyası saklanmıyor. PDF ya da XML ile yüklenen yeni faturalarda özgün dosya kendiliğinden saklanır.</p>'}
+    </div>`;
+  }
+  // Dosyanın baytları base64'e (özgün PDF fotoğraf sayfalarıyla aynı istekte gider)
+  async function base64Oku(dosya) {
+    const ham = new Uint8Array(await dosya.arrayBuffer());
+    let ikili = '';
+    for (let i = 0; i < ham.length; i += 0x8000) ikili += String.fromCharCode.apply(null, ham.subarray(i, i + 0x8000));
+    return btoa(ikili);
+  }
   const durumRozeti = (x) => (x.mal_kabul_id ? `<span class="badge ok" title="Mal kabul #${x.mal_kabul_id}">📦 Stokta</span>` : rozet(x.durum));
 
   const listeIstekleri = new WeakMap();
@@ -623,7 +649,12 @@
           return;
         }
         const sayfalar = [];
+        // Özgün PDF'ler değiştirilmeden sunucuda saklanır ve metin katmanı orada okunur (en çok 3 dosya, toplam 10 MB)
+        const ozgunler = [];
+        let ozgunBoyut = 0;
+        let ozgunDisarida = 0;
         let fazla = false;
+        let pdfKesildi = false;
         for (const d of secilen) {
           const kalan = 6 - sayfalar.length;
           if (kalan <= 0) {
@@ -637,12 +668,24 @@
             goster(`PDF sayfaları hazırlanıyor: ${d.name}`, null);
             const p = await pdfSayfalari(d, kalan);
             sayfalar.push(...p.sayfalar);
-            if (p.toplam > p.sayfalar.length) fazla = true;
+            if (ozgunler.length < 3 && ozgunBoyut + d.size <= 10 * 1024 * 1024) {
+              ozgunler.push({ ad: d.name, veri: await base64Oku(d) });
+              ozgunBoyut += d.size;
+              if (p.toplam > p.sayfalar.length) pdfKesildi = true;
+            } else {
+              ozgunDisarida++;
+              if (p.toplam > p.sayfalar.length) fazla = true;
+            }
           }
         }
-        if (fazla) UI.toast('Bir faturada en fazla 6 sayfa olabilir; ilk 6 sayfa gönderildi.');
+        if (fazla) UI.toast('Bir faturada en fazla 6 sayfa görüntüsü olabilir; ilk 6 sayfa gönderildi.');
+        else if (pdfKesildi) UI.toast('İlk 6 sayfanın görüntüsü gönderildi; özgün PDF bütün sayfalarıyla saklanır.');
+        if (ozgunDisarida) UI.toast(`${ozgunDisarida} PDF özgün dosya olarak saklanamadı (en çok 3 dosya, toplam 10 MB); yalnız sayfa görüntüleri gönderildi.`, 'error');
         goster(`Gönderiliyor (${sayfalar.length} sayfa)… %0`, 0);
-        const r = await ilerlemeliGonder('/api/faturalar', { sayfalar }, (o) => goster(`Gönderiliyor (${sayfalar.length} sayfa)… %${Math.round(o * 100)}`, o));
+        const govde = ozgunler.length ? { sayfalar, ozgun_belgeler: ozgunler } : { sayfalar };
+        const r = await ilerlemeliGonder('/api/faturalar', govde, (o) => goster(`Gönderiliyor (${sayfalar.length} sayfa)… %${Math.round(o * 100)}`, o));
+        if (r.okuma_yolu === 'pdf_metin') UI.toast('PDF metin katmanından okundu; satırları kontrol edin.', 'success');
+        else if (r.okuma_yolu === 'ocr' && r.durum !== 'okunuyor') UI.toast('PDF’te kullanılabilir metin katmanı yok; fatura OCR ile okunmalı.');
         view.acik = r.id;
         if (r.durum === 'okunuyor') {
           kilidiAc();
@@ -1032,6 +1075,7 @@
       ${f.kalemler.length && f.durum !== 'okunuyor' ? '<div class="card" id="fa-kontrol" style="margin-bottom:12px"><span class="form-ipucu">Kontrol listesi hazırlanıyor…</span></div>' : ''}
       ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
+      ${ozgunKart(f)}
       <div style="display:grid;grid-template-columns:${sayfalar.length ? 'minmax(240px,380px) minmax(0,1fr)' : 'minmax(0,1fr)'};gap:14px;align-items:start" class="fa-izgara">
         ${sayfalar.length ? `<div class="card fa-onizleme-kart" data-secili-sayfa="1" data-aci="0" data-olcek="1">
           <div class="fa-onizleme-ust">
@@ -1423,6 +1467,22 @@
     });
     container.querySelector('#fa-yerel-oku')?.addEventListener('click', () =>
       SayfaIsleri.izle(view.kok || container, () => yerelOcrOku(container, view, f, oturum)));
+    container.querySelector('#fa-ozgun-ekle')?.addEventListener('change', async (e) => {
+      const dosya = e.target.files[0];
+      e.target.value = '';
+      if (!dosya) return;
+      try {
+        const res = await fetch(`/api/faturalar/${f.id}/ozgun?ad=${encodeURIComponent(dosya.name)}`, {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: dosya
+        });
+        const d = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(d?.error || 'Özgün belge kaydedilemedi');
+        UI.toast(d.okuma_yolu === 'ocr' && d.uzanti === 'pdf' ? 'Özgün PDF saklandı; metin katmanı yok, OCR ile okunmalı' : 'Özgün belge saklandı', 'success');
+        if (ayrintiOturumu === oturum) await ayrintiCiz(container, view);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
     let yalnizSupheli = false;
     container.querySelector('#fa-supheli-suz')?.addEventListener('click', (e) => {
       yalnizSupheli = !yalnizSupheli;
@@ -1557,10 +1617,10 @@
     if (!container.isConnected) return;
     container.innerHTML = `
       <div class="card">
-        <p class="form-ipucu">Deponun gönderdiği cari ekstreyi (Excel, CSV ya da TXT; "Tarih", "Belge/Fatura No", "Borç", "Alacak" sütunları) seçin. Ekstrede olup burada olmayan faturalar, tutarı farklı olanlar ve ekstrede görünmeyen faturalar listelenir. Belge numarası olmayan alacak satırları ödeme sayılır.</p>
+        <p class="form-ipucu">Deponun gönderdiği cari ekstreyi (Excel, CSV, TXT ya da metinli PDF; "Tarih", "Belge/Fatura No", "Borç", "Alacak" sütunları) seçin. Ekstrede olup burada olmayan faturalar, tutarı farklı olanlar ve ekstrede görünmeyen faturalar listelenir. Belge numarası olmayan alacak satırları ödeme sayılır.</p>
         <form id="ek-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
           <div><label for="ek-ted">Tedarikçi</label><select id="ek-ted" required>${tedarikciler.map((t) => `<option value="${UI.esc(t.ad)}" ${view.ekstreTed === t.ad ? 'selected' : ''}>${UI.esc(t.ad)} (${t.adet})</option>`).join('')}</select></div>
-          <div><label for="ek-dosya">Ekstre dosyası</label><input id="ek-dosya" type="file" accept=".csv,.txt,.xlsx,.xls,text/csv,text/plain" required /></div>
+          <div><label for="ek-dosya">Ekstre dosyası</label><input id="ek-dosya" type="file" accept=".csv,.txt,.xlsx,.xls,.pdf,text/csv,text/plain,application/pdf" required /></div>
           <button type="submit" ${tedarikciler.length ? '' : 'disabled'}>Karşılaştır</button>
         </form>
         <div id="ek-sonuc"></div>
@@ -1577,7 +1637,9 @@
       view.ekstreTed = tedarikci;
       const ham = new Uint8Array(await dosya.arrayBuffer());
       // Excel (.xlsx zip, .xls OLE) dosyasi sunucuya oldugu gibi gider; CSV/TXT metin olarak okunur
-      const excelMi = (ham[0] === 0x50 && ham[1] === 0x4b) || (ham[0] === 0xd0 && ham[1] === 0xcf) || /\.(xlsx|xlsm|xls|html?)$/i.test(dosya.name);
+      // PDF ekstre de ikili gider; sunucu yalnız metin katmanı doğrulanabilen tabloyu önizler
+      const pdfMi = ham[0] === 0x25 && ham[1] === 0x50 && ham[2] === 0x44 && ham[3] === 0x46;
+      const excelMi = pdfMi || (ham[0] === 0x50 && ham[1] === 0x4b) || (ham[0] === 0xd0 && ham[1] === 0xcf) || /\.(xlsx|xlsm|xls|html?)$/i.test(dosya.name);
       let govde;
       if (excelMi) {
         let ikili = '';
@@ -1635,6 +1697,7 @@
       ].join('');
       const temiz = !v.farkli.length && !v.sadece_ekstrede.length && !v.sadece_bizde.length && !ekTablolar;
       sonuc.innerHTML = `
+        ${v.pdf ? `<p class="form-ipucu" id="ek-pdf-bilgi">PDF ekstre: ${v.pdf.sayfa_sayisi} sayfa, metin katmanından okundu.${v.pdf.bakiye_dogrulama === 'tutarli' ? ` Bakiye sütunu ${v.pdf.bakiye_kontrol} satırda doğrulandı.` : ' Bakiye sütunu olmadığından satırlar yalnız sütun hizasıyla doğrulandı; tutarları ekstreyle karşılaştırın.'}${v.pdf.dogrulanamayan ? ` Sütunu belirsiz ${v.pdf.dogrulanamayan} satır önizlemeye alınmadı.` : ''}</p>` : ''}
         <p>${UI.esc(UI.tarih(v.donem.bas))} – ${UI.esc(UI.tarih(v.donem.bit))} · ${v.satir} satır okundu${v.atlanan ? `, ${v.atlanan} satır atlandı` : ''} ·
           <span class="badge ok">${v.eslesen.length} fatura eşleşti</span>
           ${v.farkli.length ? `<span class="badge warn">${v.farkli.length} tutar farkı</span>` : ''}

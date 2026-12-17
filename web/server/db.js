@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 5;
+const SEMA_SURUMU = 6;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2117,6 +2117,30 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_sayim_barkod_okumalari_bolum ON sayim_barkod_okumalari (bolum_id);`);
   sutunEkleGerekirse('sayimlar', 'onaylayan_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
   sutunEkleGerekirse('sayimlar', 'onay_zamani', 'TEXT');
+
+  // Fatura paketi 16 (SEMA_SURUMU 6): özgün belge kayıtları. Dosya baytı "fatura-ozgun/s<şube>/<sha256>.<uzantı>"
+  // altında değiştirilmeden durur (faturaBelge.js); kayıt şube, boyut ve özetle bağlanır. PDF metin katmanı
+  // (sayfa ve konumla) ve okuma yolu (xml, pdf_metin, ocr) burada saklanır.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS fatura_ozgun_belgeleri (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      fatura_id INTEGER NOT NULL REFERENCES faturalar(id) ON DELETE CASCADE,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id),
+      kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      ad TEXT NOT NULL,
+      uzanti TEXT NOT NULL CHECK (uzanti IN ('pdf', 'jpg', 'png', 'webp', 'xml', 'zip')),
+      mime TEXT NOT NULL,
+      boyut INTEGER NOT NULL CHECK (boyut > 0),
+      sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
+      sayfa_sayisi INTEGER,
+      metin_durumu TEXT NOT NULL DEFAULT 'yok' CHECK (metin_durumu IN ('yok', 'metinli', 'metinsiz', 'karma')),
+      okuma_yolu TEXT CHECK (okuma_yolu IS NULL OR okuma_yolu IN ('xml', 'pdf_metin', 'ocr')),
+      metin_katmani TEXT,
+      olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (fatura_id, sha256)
+    );
+    CREATE INDEX IF NOT EXISTS idx_fatura_ozgun_sube_ozet ON fatura_ozgun_belgeleri (sube_id, sha256);
+  `);
 } // semaKur() sonu
 
 // Eksik hazir kurallari ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir

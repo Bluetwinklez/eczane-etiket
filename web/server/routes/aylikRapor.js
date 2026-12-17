@@ -134,8 +134,11 @@ router.post('/alis/paket', async (req, res) => {
   const govde = req.body && typeof req.body === 'object' ? req.body : {};
   const istek = C.istekCoz({ ...govde, bicim: undefined, tur: undefined, tablo: undefined }, yerelGun());
   if (istek.hata) return res.status(400).json({ error: istek.hata });
-  const icerik = require('../muhasebePaketi').alisPaketIcerigi(govde.icerik);
-  if (icerik.hata) return res.status(400).json({ error: icerik.hata });
+  // Özgün belgeler (Paket 16): ayrı yetki ve gövdede açık onay olmadan pakete girmez
+  const icerik = require('../muhasebePaketi').alisPaketIcerigi(govde.icerik, {
+    yetkili: require('../faturaBelge').ozgunYetkiliMi(req.user, 'pakete_ekle'), onay: govde.ozgun_belgeler_onay === true
+  });
+  if (icerik.hata) return res.status(icerik.status || 400).json({ error: icerik.hata });
   await ciktiCalistir(res, { subeId: req.user.sube_id, ...istek, paket: true, icerik });
 });
 

@@ -1115,6 +1115,7 @@ window.EczamEklenti = (M) => {
     faturaTaslagi = null;
     if (onceki) {
       onceki.sayfalar = [];
+      onceki.ozgunler = [];
       onceki.qr = null;
       onceki.qrKaynak = null;
       onceki.uyarilar.clear();
@@ -1819,7 +1820,7 @@ window.EczamEklenti = (M) => {
     const sahip = `${oturum.kullanici.id}:${oturum.kullanici.sube_id}`;
     if (faturaTaslagi?.sahip !== sahip) {
       faturaTaslaginiTemizle();
-      faturaTaslagi = { sahip, sayfalar: [], qr: null, qrKaynak: null, uyarilar: new Map(), sayfaEkleniyor: false, dondurmeSayisi: 0, gonderiliyor: false, gonderim: null, sonGonderim: null, gonderimDurumu: null, yenile: null };
+      faturaTaslagi = { sahip, sayfalar: [], ozgunler: [], qr: null, qrKaynak: null, uyarilar: new Map(), sayfaEkleniyor: false, dondurmeSayisi: 0, gonderiliyor: false, gonderim: null, sonGonderim: null, gonderimDurumu: null, yenile: null };
     }
     const taslak = faturaTaslagi;
     const gecerliTaslak = () => taslak === faturaTaslagi && `${oturum.kullanici?.id}:${oturum.kullanici?.sube_id}` === sahip;
@@ -1929,6 +1930,11 @@ window.EczamEklenti = (M) => {
               taslak.qrKaynak.add(donmus);
               if (!taslak.sayfalar.includes(ozgun)) taslak.qrKaynak.delete(ozgun);
             }
+            for (const o of taslak.ozgunler) {
+              if (!o.sayfalar.has(ozgun)) continue;
+              o.sayfalar.add(donmus);
+              if (!taslak.sayfalar.includes(ozgun)) o.sayfalar.delete(ozgun);
+            }
           } catch {
             if (gecerliTaslak()) toast('Sayfa döndürülemedi');
           } finally {
@@ -1942,6 +1948,9 @@ window.EczamEklenti = (M) => {
           if (!ekranEtkin() || taslak.gonderiliyor || taslak.dondurmeSayisi > 0) return;
           const [silinen] = taslak.sayfalar.splice(Number(b.dataset.sil), 1);
           if (!taslak.sayfalar.includes(silinen)) {
+            // Bütün sayfaları silinen PDF'in özgün dosyası da taslaktan çıkar
+            for (const o of taslak.ozgunler) o.sayfalar.delete(silinen);
+            taslak.ozgunler = taslak.ozgunler.filter((o) => o.sayfalar.size);
             taslak.uyarilar.delete(silinen);
             if (taslak.qrKaynak?.has(silinen)) {
               taslak.qrKaynak.delete(silinen);
@@ -1954,6 +1963,7 @@ window.EczamEklenti = (M) => {
           if (!taslak.sayfalar.length) {
             taslak.qr = null;
             taslak.qrKaynak = null;
+            taslak.ozgunler = [];
           }
           sayfalarCiz();
         })
@@ -2112,8 +2122,21 @@ window.EczamEklenti = (M) => {
         if (!gecerliTaslak()) return;
         const eklenecek = r.sayfalar.slice(0, Math.max(0, 6 - taslak.sayfalar.length));
         taslak.sayfalar.push(...eklenecek);
+        // Özgün PDF değiştirilmeden gönderilir; sunucu saklar ve metin katmanını okur (en çok 3 dosya, toplam 10 MB)
+        const ozgunBoyut = taslak.ozgunler.reduce((t, o) => t + o.boyut, 0);
+        let ozgunSaklanir = false;
+        if (eklenecek.length && taslak.ozgunler.length < 3 && ozgunBoyut + d.size <= 10 * 1024 * 1024) {
+          const ham = new Uint8Array(await d.arrayBuffer());
+          let ikili = '';
+          for (let i = 0; i < ham.length; i += 0x8000) ikili += String.fromCharCode.apply(null, ham.subarray(i, i + 0x8000));
+          if (!gecerliTaslak()) return;
+          taslak.ozgunler.push({ ad: d.name, veri: btoa(ikili), boyut: d.size, sayfalar: new Set(eklenecek) });
+          ozgunSaklanir = true;
+        } else if (eklenecek.length) toast('Özgün PDF saklanamayacak (en çok 3 dosya, toplam 10 MB); yalnız sayfa görüntüleri gönderilecek');
         if (!eklenecek.length && r.toplam > 0) toast('En fazla 6 sayfa');
-        else if (r.toplam > eklenecek.length) toast(`PDF'in ilk ${eklenecek.length} sayfası eklendi (en fazla 6 sayfa)`);
+        else if (r.toplam > eklenecek.length) {
+          toast(`PDF'in ilk ${eklenecek.length} sayfası eklendi (en fazla 6 sayfa)${ozgunSaklanir ? '; özgün PDF bütün sayfalarıyla saklanacak' : ''}`);
+        }
       } catch (hata) {
         if (gecerliTaslak()) {
           toast(hata.name === 'PasswordException' ? 'PDF parola korumalı. Parolasız bir kopya seçin.' : 'PDF açılamadı');
@@ -2153,11 +2176,13 @@ window.EczamEklenti = (M) => {
       try {
         const onceki = taslak.sonGonderim;
         const ayniIcerik = onceki && onceki.yerel === yerel && onceki.govde.qr === taslak.qr
+          && (onceki.govde.ozgun_belgeler?.length || 0) === taslak.ozgunler.length
           && onceki.govde.sayfalar.length === taslak.sayfalar.length
           && onceki.govde.sayfalar.every((sayfa, i) => sayfa === taslak.sayfalar[i]);
         let gonderim = onceki;
         if (!ayniIcerik) {
           const govde = { sayfalar: [...taslak.sayfalar], qr: taslak.qr };
+          if (taslak.ozgunler.length) govde.ozgun_belgeler = taslak.ozgunler.map(({ ad, veri }) => ({ ad, veri }));
           if (yerel) {
             govde.ocr_metin = await window.FaturaOCR.oku(govde.sayfalar, (metin) => gonderimDurumu(metin));
             if (!gecerliTaslak()) return;
@@ -2189,12 +2214,15 @@ window.EczamEklenti = (M) => {
         if (!res.ok) throw new Error(d?.error || 'Gönderilemedi');
         if (!Number.isInteger(d?.id) || d.id < 1) throw new Error('Gönderim doğrulanamadı. Aynı taslakla tekrar deneyin.');
         taslak.sayfalar = [];
+        taslak.ozgunler = [];
         taslak.qr = null;
         taslak.qrKaynak = null;
         taslak.uyarilar.clear();
         taslak.sonGonderim = null;
         gonderildi = true;
-        if (d.okuyan === 'yerel-ocr') {
+        if (d.okuyan === 'pdf-metin') {
+          toast('Gönderildi; PDF metin katmanından okunan kalemleri web panelinde kontrol edin');
+        } else if (d.okuyan === 'yerel-ocr') {
           toast('Gönderildi; yerel OCR ile okunan kalemleri web panelinde kontrol edin');
         } else if (d.durum === 'okunuyor') {
           toast('Gönderildi; yapay zeka okuyor');

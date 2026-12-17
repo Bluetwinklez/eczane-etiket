@@ -97,6 +97,7 @@ const TABLO_SIRASI = [
   'e_arsiv_faturalari',
   'faturalar',
   'fatura_kalemleri',
+  'fatura_ozgun_belgeleri',
   'fatura_urun_hafizasi',
   'tedarik_kampanyalari',
   'tedarik_kampanya_urunleri',
@@ -301,6 +302,7 @@ function yedegiDogrula(dosya, ayar = {}) {
     tablolar = veri.tablolar;
     veriAyarlari = veri.ayarlar;
     require('./belgeDosyalari').yuklemeyeHazirla(tablolar, veri.belge_dosyalari);
+    require('./faturaBelge').yuklemeyeHazirla(tablolar, veri.fatura_ozgun_dosyalari);
   } catch (err) {
     throw new YedekHatasi(err.kullanici ? err.message : 'Yedek dosyası okunamadı veya JSON biçimi bozuk.');
   }
@@ -393,8 +395,10 @@ function yedekVerisi() {
   for (const tablo of TABLO_SIRASI) tablolar[tablo] = [...yedekTablosu(tablo, kesim)];
   const belgeler = require('./belgeDosyalari');
   const belge_dosyalari = belgeler.yedegeDahilMi() ? belgeler.yedekle(tablolar.belgeler) : undefined;
+  // Özgün fatura belgeleri (Paket 16) her yedeğe girer; sınırı aşan ya da okunamayan dosya listelenir.
+  const fatura_ozgun_dosyalari = require('./faturaBelge').yedegeAl(tablolar.fatura_ozgun_belgeleri);
   const totp_kasasi = require('./totpYedek').yedekTotpAyir(tablolar);
-  return { yedek_surumu: 2, olusturma_tarihi: new Date().toISOString(), tablolar, ayarlar: ayarlariYedekle(), belge_dosyalari, totp_kasasi };
+  return { yedek_surumu: 2, olusturma_tarihi: new Date().toISOString(), tablolar, ayarlar: ayarlariYedekle(), belge_dosyalari, fatura_ozgun_dosyalari, totp_kasasi };
 }
 
 function yedekDisaAktar(_baglanti, { yol, sifre }) {
@@ -415,10 +419,18 @@ function* yedekMetniParcalari(kaynakBaglanti, sabit) {
       ? dbContext.run(kaynakBaglanti, () => belgeler.yedekle(belgeKayitlari))
       : undefined;
   let totp;
+  let ozgunDosyalari;
   const kesim = yerelGun(-90);
   for (const tablo of TABLO_SIRASI) {
     let parca = `"${tablo}":[`;
     const satirlar = tablo === 'belgeler' && belgeKayitlari ? belgeKayitlari : yedekTablosu(tablo, kesim);
+    if (tablo === 'fatura_ozgun_belgeleri') {
+      // Özgün fatura dosyaları aynı okuma görüntüsündeki kayıtlardan alınır (Paket 16)
+      const kayitlar = [...satirlar];
+      ozgunDosyalari = dbContext.run(kaynakBaglanti || db, () => require('./faturaBelge').yedegeAl(kayitlar));
+      yield parca + JSON.stringify(kayitlar).slice(1);
+      continue;
+    }
     if (tablo === 'kullanicilar') {
       const kullanicilar = [...satirlar];
       totp = require('./totpYedek').yedekTotpAyir({ kullanicilar });
@@ -435,6 +447,7 @@ function* yedekMetniParcalari(kaynakBaglanti, sabit) {
   const ek = {
     ayarlar: ayarlariYedekle(),
     belge_dosyalari: belgeDosyalari,
+    fatura_ozgun_dosyalari: ozgunDosyalari,
     totp_kasasi: totp
   };
   return {
