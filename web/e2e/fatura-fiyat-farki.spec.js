@@ -12,6 +12,7 @@ test('fiyat farki faturasi tedarikci hesabina tek tikla islenir', async ({ page,
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(eczam.base + '/#faturalar?durum=onay_bekleyen');
   await page.locator('#fa-liste-kart tbody tr', { hasText: 'FF-99' }).click();
+  await page.locator('#fa-onizleme-ac').click();
   await expect(page.locator('.fa-fiyat-farki').first()).toBeVisible();
   await page.locator('#fa-ff-isle').click();
   const pencere = page.locator('.modal', { hasText: 'Tedarikçiyi seçin' });

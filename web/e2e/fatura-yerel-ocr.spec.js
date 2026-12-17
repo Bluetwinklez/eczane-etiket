@@ -75,6 +75,7 @@ test('bir kuruşluk fatura toplamı farkı ayrıntıda görünür', async ({ pag
   expect(fatura.durum).toBe('kontrol');
   await page.goto(eczam.base + '/#faturalar');
   await page.locator(`#fa-liste-kart tbody tr[data-id="${fatura.id}"]`).click();
+  await page.locator('#fa-onizleme-ac').click();
   await expect(page.getByText(/KDV hariç toplamı .*Fark: 0,01 TL/)).toBeVisible();
   await expect(page.getByText(/ödenecek tutardan .*Fark: 0,01 TL/)).toBeVisible();
 });
@@ -123,6 +124,7 @@ test('fatura yerel OCR: AI kapaliyken okur, guven bayraklarini gosterir ve tasma
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto(eczam.base + '/#faturalar');
     await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+    await page.locator('#fa-onizleme-ac').click();
 
     const yerelBtn = page.locator('#fa-yerel-oku');
     await expect(yerelBtn).toBeVisible();
@@ -231,6 +233,7 @@ test('gecikmeli yerel OCR sırasında başka faturaya geçilince eski iş yeni f
     await gecikmeliSentetikOcrKur(page);
 
     await page.locator(`#fa-liste-kart tbody tr[data-id="${faturaA.id}"]`).click();
+    await page.locator('#fa-onizleme-ac').click();
     await page.locator('#fa-yerel-oku').click();
     await page.waitForFunction(() => window.__ocrIsler.length === 1);
     await expect(page.locator('#fa-ocr-durum')).toBeVisible();
@@ -238,6 +241,7 @@ test('gecikmeli yerel OCR sırasında başka faturaya geçilince eski iş yeni f
 
     await page.locator('#fa-geri').click();
     await page.locator(`#fa-liste-kart tbody tr[data-id="${faturaB.id}"]`).click();
+    await page.locator('#fa-onizleme-ac').click();
 
     const notAlani = page.locator('#fa-form input[name="notlar"]');
     await notAlani.fill('IKINCI FATURA TASLAK');
@@ -296,6 +300,7 @@ test('gecikmeli yerel OCR sırasında başka bölüme geçilince eski iş yeni e
 
     // 1) Fatura ayrintisindan liste -> Depo karsilastirma sekmesine gecis
     await page.locator(`#fa-liste-kart tbody tr[data-id="${faturaA.id}"]`).click();
+    await page.locator('#fa-onizleme-ac').click();
     await page.locator('#fa-yerel-oku').click();
     await page.waitForFunction(() => window.__ocrIsler.length === 1);
 
@@ -324,6 +329,7 @@ test('gecikmeli yerel OCR sırasında başka bölüme geçilince eski iş yeni e
     // 2) Fatura ayrintisindan baska ana bolume (#ilaclar) gecis
     await page.locator('button[data-fa-sekme="liste"]').click();
     await page.locator(`#fa-liste-kart tbody tr[data-id="${faturaB.id}"]`).click();
+    await page.locator('#fa-onizleme-ac').click();
     await page.locator('#fa-yerel-oku').click();
     await page.waitForFunction(() => window.__ocrIsler.length === 2);
 
@@ -374,6 +380,7 @@ test('aktif faturada yerel OCR hatası sonrası yeniden deneme çalışır', asy
     await gecikmeliSentetikOcrKur(page);
 
     await page.locator(`#fa-liste-kart tbody tr[data-id="${fatura.id}"]`).click();
+    await page.locator('#fa-onizleme-ac').click();
     await page.locator('#fa-yerel-oku').click();
     await page.waitForFunction(() => window.__ocrIsler.length === 1);
 
@@ -441,6 +448,7 @@ test('fatura kalem tablosu: Enter ile alt satira gecer ve iki satiri tek tikla b
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto(eczam.base + '/#faturalar');
   await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  await page.locator('#fa-onizleme-ac').click();
   await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(2);
 
   // Enter: formu gondermeden ayni sutunun alt satirina odaklar
@@ -679,6 +687,7 @@ test('fatura tablosu: alana tıklayınca belgede satır kutusu, F8 ile hatalı a
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.reload();
   await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  await page.locator('#fa-onizleme-ac').click();
   const satir = (i) => page.locator('#fa-kalemler tbody tr').nth(i);
   await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(2);
   const kart = page.locator('.fa-onizleme-kart');

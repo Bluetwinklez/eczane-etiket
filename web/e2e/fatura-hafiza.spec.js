@@ -39,6 +39,7 @@ test('ürün adı hafızası: önceki faturadan bağlanan satır rozetle gelir, 
   await page.goto(eczam.base + '/#faturalar');
   await expect(page.locator('#fa-liste-kart')).toBeVisible();
   await page.locator('#fa-liste-kart tbody tr', { hasText: 'HF-2' }).click();
+  await page.locator('#fa-onizleme-ac').click();
   const rozet = page.locator('#fa-kalemler .fa-hafiza');
   await expect(rozet).toBeVisible();
   await expect(rozet).toHaveText('🧠 Önceki faturadan');
