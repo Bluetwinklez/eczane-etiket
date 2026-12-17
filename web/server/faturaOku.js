@@ -115,7 +115,12 @@ const TALIMAT = `Sen bir Türk eczanesinin alış faturası okuyucususun. Görse
 - İade faturası ise belge_tipi "iade", fiyat farkı faturası ise "fiyat_farki", normal alış faturası ise "alis" olsun.
 - Tarih YYYY-MM-DD biçiminde olsun.`;
 
+// Dış sağlayıcıya yalnız kişisel bilgisi maskelenmiş kopya gider (faturaKisiselMaske.gorselleriMaskele); qr da
+// maskelenmiş karekod verisi olmalıdır. Maskelenmemiş sayfa gelirse istemci hiç çağrılmaz.
 async function yapayZekaIleOku({ gorseller, qr = null, client }) {
+  if (!Array.isArray(gorseller) || !gorseller.length || !gorseller.every((g) => g && g.maskeli === true)) {
+    throw Object.assign(new Error('Belge kişisel bilgileri maskelenmeden yapay zekâya gönderilemez.'), { kullanici: true, kod: 'maskelenemedi' });
+  }
   const { saglayici, model } = anahtarBilgisi();
   const istemci = client === undefined ? require('./asistan').varsayilanIstemci() : client;
   const ek = qr ? `\nFaturanın QR kodundan okunan kesin veri (bununla tutarlı ol): ${JSON.stringify(qr)}` : '';
@@ -224,9 +229,14 @@ function normalize(v, qr = null) {
     toplam: tutar(v && v.toplam),
     notlar: s(v && v.notlar)
   };
-  // QR kesin veridir: bos ya da celisen basliklarda QR kazanir
-  if (qr) for (const a of ['tedarikci_vkn', 'fatura_no', 'tarih', 'ettn', 'para_birimi', 'kdv_haric', 'kdv', 'toplam']) if (qr[a] !== null && qr[a] !== undefined) baslik[a] = qr[a];
+  qrUygula(baslik, qr);
   return { baslik, kalemler };
+}
+
+// QR kesin veridir: bos ya da celisen basliklarda QR kazanir
+function qrUygula(baslik, qr) {
+  if (qr) for (const a of ['tedarikci_vkn', 'fatura_no', 'tarih', 'ettn', 'para_birimi', 'kdv_haric', 'kdv', 'toplam']) if (qr[a] !== null && qr[a] !== undefined) baslik[a] = qr[a];
+  return baslik;
 }
 
 // Kullanicinin elle gonderdigi duzeltme: bozuk alan sessizce bosaltilmaz, hangi alanin yanlis oldugu soylenir
@@ -372,7 +382,7 @@ const vt = () => require('./db').db;
 const KAYNAK_YOLLARI = ['xml', 'pdf_metin', 'qr', 'ocr', 'yapay_zeka', 'elle'];
 const ISLEM_YOLLARI = ['xml', 'pdf_metin', 'qr', 'ocr', 'yapay_zeka'];
 // Okuma işlem kaydında yalnız bu sabit kodlar tutulur; hata iletisi (belge metni içerebilir) yazılmaz.
-const OKUMA_HATA_KODLARI = new Set(['metin_yok', 'saglayici_hatasi', 'saglayici_reddi', 'yanit_bozuk', 'kota', 'anahtar', 'cok_uzun', 'onay_yok', 'bilinmeyen']);
+const OKUMA_HATA_KODLARI = new Set(['metin_yok', 'saglayici_hatasi', 'saglayici_reddi', 'yanit_bozuk', 'kota', 'anahtar', 'cok_uzun', 'onay_yok', 'maskelenemedi', 'bilinmeyen']);
 const MOTOR_DESENI = /^[a-z0-9.+_-]{1,40}$/i;
 const sayiMi = (n) => typeof n === 'number' && Number.isFinite(n);
 
@@ -549,6 +559,7 @@ function okumaKayitlari(fatura, sinir = 50) {
 // Dış hizmete gönderim hatası: sağlayıcı iletisi belge içeriği taşıyabildiğinden yalnız sabit kod çıkarılır.
 function okumaHataKodu(err) {
   if (err?.kod === 'onay_yok') return 'onay_yok';
+  if (err?.kod === 'maskelenemedi') return 'maskelenemedi';
   if (err?.status === 401 || err?.status === 403) return 'anahtar';
   if (err?.status === 429 || /credit|quota/i.test(String(err?.message))) return 'kota';
   if (/reddetti/.test(String(err?.message))) return 'saglayici_reddi';
@@ -569,7 +580,7 @@ function disAktarimOnayiKullan(faturaId, onayId) {
 }
 
 const faturaOkuExports = {
-  qrCoz, sayiCoz, normalize, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni, SEMA,
+  qrCoz, sayiCoz, normalize, qrUygula, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni, SEMA,
   yapisalKaynaklar, kaynaklariYaz, elleDuzeltmeKaynaklari, guncelKaynaklar, kaynakGecmisi, okumaKaydiYaz, kaynakOzeti,
   okumaKayitlari, okumaHataKodu, disAktarimOnayiEkle, disAktarimOnayiKullan
 };

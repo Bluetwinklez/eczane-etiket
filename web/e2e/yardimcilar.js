@@ -11,6 +11,17 @@ process.env.ECZANEM_DB_PATH = ':memory:';
 const app = require('../server/app');
 const { db, dbContext, hashPassword } = require('../server/db');
 const { normalize } = require('../server/faturaOku');
+const { griPngYaz } = require('../server/faturaKisiselMaske');
+
+// Testlerin sahte sayfa baytları gerçek OCR'la okunamaz: maskeleme bu sahte konumlarla (kişisel bilgi yok) çalışır
+const SAHTE_SAYFA_PNG = griPngYaz({ genislik: 60, yukseklik: 40, gri: new Uint8Array(60 * 40).fill(255) });
+const sahteSayfaOcr = async () => ({
+  png: SAHTE_SAYFA_PNG,
+  satirlar: [
+    { metin: 'DENEME ECZA DEPOSU', x: 2, y: 2, genislik: 50, yukseklik: 6, kelimeler: [] },
+    { metin: 'FATURA NO DNM2026000000001', x: 2, y: 12, genislik: 50, yukseklik: 6, kelimeler: [] }
+  ]
+});
 
 const test = temelTest.extend({
   eczam: async ({ browserName }, use) => {
@@ -35,6 +46,7 @@ const test = temelTest.extend({
     const oncekiKlasor = process.env.ECZAM_FATURA_KLASORU;
     process.env.ECZAM_FATURA_KLASORU = join(dizin, 'faturalar');
     process.env.ANTHROPIC_API_KEY = randomBytes(16).toString('hex');
+    app.locals.faturaSayfaOcr = sahteSayfaOcr;
     app.locals.faturaOkuyucu = async () => ({
       okuyan: 'test',
       veri: normalize({
@@ -50,6 +62,7 @@ const test = temelTest.extend({
       if (oncekiKlasor === undefined) delete process.env.ECZAM_FATURA_KLASORU;
       else process.env.ECZAM_FATURA_KLASORU = oncekiKlasor;
       delete app.locals.faturaOkuyucu;
+      delete app.locals.faturaSayfaOcr;
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       veritabani.close();

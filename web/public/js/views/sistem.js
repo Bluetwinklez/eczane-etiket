@@ -47,12 +47,13 @@
       'Yapay zekâ kartında bağlantı durumuna bakın. Anahtarı sunucu ortamında ayarlayın ve başkalarıyla paylaşmayın.',
       'Fatura klasörü kullanacaksanız sunucunun okuyabileceği klasörü seçin. Önce bir örnek fatura ile kontrol edin.'
     ]],
-    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart', 'asistan-izin-kart'], [
+    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart', 'asistan-izin-kart', 'fatura-yz-izin-kart'], [
       'HTTPS kartında bağlantı durumunu inceleyin. Yönlendirmeyi değiştirmeden önce kullandığınız bilgisayar ve telefonun güvenli adrese eriştiğini kontrol edin.',
       'Yöneticiler için iki adımlı girişi zorunlu yapmadan önce doğrulama uygulamalarının ve kurtarma kodlarının hazır olduğunu doğrulayın.',
       'KVKK saklama alanını eczanenizin kayıt saklama planıyla karşılaştırın. Süreyi kısaltmadan önce hangi kayıtların etkileneceğini kontrol edin.',
       'Ortak bilgisayarda boşta ekran kilidi süresini seçin. Ayar bu tarayıcıya uygulanır.',
-      'Asistan araç izinlerinde, bu şubede her rolün hangi araçları kullanabileceğini seçip kaydedin. Bir izin değişince açık işlem önizlemelerini yeniden hazırlayın.'
+      'Asistan araç izinlerinde, bu şubede her rolün hangi araçları kullanabileceğini seçip kaydedin. Bir izin değişince açık işlem önizlemelerini yeniden hazırlayın.',
+      'Faturaları yapay zekâ ile okuma iznini bu şube için bir kez açın ya da kapatın. Açıkken belge başına onay sorulmaz; kişisel bilgiler maskelenmiş kopya gönderilir.'
     ]],
     ['sistem', 'Sistem', ['sistem-ozet', 'sunucu-kart', 'hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'tablo-kart'], [
       'Önce sürümü, sunucu saatini, son yedek tarihini ve kayıt sayılarını kontrol edin.',
@@ -486,6 +487,42 @@
     });
   }
 
+  // Faturaları yapay zekâ ile okuma kalıcı izni (yalnız yönetici; şube bazında, kim ve ne zaman işlem kaydında)
+  async function faturaYzIzinKarti(container) {
+    const kart = container.querySelector('#fatura-yz-izin-kart');
+    const kutu = kart.querySelector('#fatura-yz-izin');
+    const dugme = kart.querySelector('#fatura-yz-izin-kaydet');
+    const durum = kart.querySelector('#fatura-yz-izin-durum');
+    const goster = (d) => {
+      const izin = d.kalici_izin;
+      kutu.checked = izin.acik;
+      const kim = izin.tarih ? ` (${izin.kullanici_adi || 'bilinmeyen kullanıcı'}, ${UI.tarih(izin.tarih)})` : '';
+      durum.textContent = (izin.acik ? 'Kalıcı izin açık' : 'Kalıcı izin kapalı; her belge için onay istenir') + kim
+        + (d.yapay_zeka ? '' : '. Yapay zekâ bağlantısı kurulmadan belge gönderilmez.');
+    };
+    let ayar;
+    try {
+      ayar = await Api.get('/api/faturalar/yz-izni');
+    } catch {
+      return; // yonetici degilse ya da fatura yetkisi yoksa kart gizli kalir
+    }
+    kart.hidden = false;
+    goster(ayar);
+    dugme.addEventListener('click', async () => {
+      kutu.disabled = dugme.disabled = true;
+      try {
+        ayar = await Api.put('/api/faturalar/yz-izni', { acik: kutu.checked });
+        goster(ayar);
+        UI.toast('Fatura okuma izni kaydedildi', 'success');
+        ayarGecmisiniCiz(container);
+      } catch (err) {
+        durum.textContent = err.message;
+      } finally {
+        kutu.disabled = dugme.disabled = false;
+      }
+    });
+  }
+
   async function aiKartiCiz() {
     const kart = document.getElementById('ai-kart');
     if (!kart) return;
@@ -845,6 +882,13 @@
           </form>
           <p role="status">İzinler yükleniyor…</p>
         </section>
+        <section class="card" id="fatura-yz-izin-kart" aria-labelledby="fatura-yz-izin-baslik" data-ayar-sozcukleri="yapay zeka fatura okuma izin kişisel bilgi maskeleme" hidden>
+          <h3 id="fatura-yz-izin-baslik">Faturaları yapay zekâ ile oku</h3>
+          <p class="form-ipucu" data-ayar-aciklama>Kalıcı izin yalnız bu şubede geçerlidir. Açıkken yüklenen, yeniden okunan ve kuyruktaki faturalar belge başına onay sorulmadan yapay zekâya gönderilir. Her gönderimde TC kimlik no, telefon, e-posta, IBAN, kişi adı ve kişi adresi önce maskelenir; maskelenemeyen belge gönderilmez. Kapalıyken her belge için ayrı onay istenir.</p>
+          <label><input type="checkbox" id="fatura-yz-izin" style="width:auto" /> Faturaları yapay zekâ ile oku (kalıcı izin)</label>
+          <button type="button" id="fatura-yz-izin-kaydet">Kaydet</button>
+          <p class="form-ipucu" id="fatura-yz-izin-durum" role="status"></p>
+        </section>
         <div class="card" id="gs-kart">
           <h3>Gün sonu özeti e-postası</h3>
           <p class="form-ipucu" data-ayar-aciklama>Her akşam ayarlanan saatte günün satış ve kasa özeti e-postayla gönderilir.${d.smtp ? '' : ' E-posta gönderimi için SMTP ayarlarını yapıp sunucuyu yeniden başlatın.'}</p>
@@ -944,6 +988,7 @@
       });
       aiKartiCiz();
       asistanIzinKarti(container);
+      faturaYzIzinKarti(container);
       saklamaKartiCiz(container.querySelector('#kvkk-saklama')).catch((err) => UI.toast(err.message, 'error'));
       yedekSaglikCiz();
       faturaKlasoruKarti(container.querySelector('#fatura-klasoru')).catch((err) => UI.toast(err.message, 'error'));

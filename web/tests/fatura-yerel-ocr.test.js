@@ -1566,6 +1566,7 @@ test('Paket 18 API: kaynaklar sayfa ve konumla saklanır, düzeltme eski kaynağ
 test('Paket 18 kabul 3: belge bazında onay yoksa dış istemci çağrılmaz; hata günlüğü ve işlem kaydında belge metni ve kimlik alanı yok', async () => {
   process.env.ANTHROPIC_API_KEY = ['test', 'test', 'test'].join('-');
   const app = require('../server/app');
+  app.locals.faturaSayfaOcr = require('./helpers').sahteSayfaOcr();
   let cagri = 0;
   const GIZLI_VKN = '5555555555';
   const GIZLI_NO = 'GZL2026000000560';
@@ -1613,6 +1614,7 @@ test('Paket 18 kabul 3: belge bazında onay yoksa dış istemci çağrılmaz; ha
   } finally {
     console.error = eskiHata;
     delete app.locals.faturaOkuyucu;
+    delete app.locals.faturaSayfaOcr;
     delete process.env.ANTHROPIC_API_KEY;
     await s.kapat();
   }
