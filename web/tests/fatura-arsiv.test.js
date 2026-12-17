@@ -33,7 +33,6 @@ let kasiyer;
 let sube1;
 let sube2;
 let ilac1;
-let ilac2;
 
 function urunEkle(ad, barkod, kategori) {
   return Number(
@@ -74,7 +73,7 @@ test.before(async () => {
   adminSube2 = await girisliIstemci(s.base, 'admin');
 
   ilac1 = urunEkle('Deneme Arsiv Ilac 500 mg', '8699900240011', 'Agri Kesici');
-  ilac2 = urunEkle('Deneme Arsiv Surup 100 ml', '8699900240028', 'Pediatri');
+  urunEkle('Deneme Arsiv Surup 100 ml', '8699900240028', 'Pediatri');
 });
 
 test.after(async () => {
@@ -205,14 +204,15 @@ test('OCR metin indeksinde hassas kişisel veri (TCKN, IBAN, telefon, e-posta) m
   assert.ok(!temiz.includes('ornek@deneme.invalid'));
 
   const yukle = await eczaci.post('/api/faturalar', {
-    sayfalar: [KUCUK_PNG_VERI],
+    sayfalar: [KUCUK_PNG_VERI, KUCUK_PNG_VERI],
     ocr_metin: ham
   });
   assert.equal(yukle.status, 201, JSON.stringify(yukle.data));
 
   const tcAra = await eczaci.get('/api/faturalar/arsiv?ocr=12345678901');
   assert.equal(tcAra.status, 200);
-  assert.equal(tcAra.data.kayitlar.length, 0);
+  assert.doesNotMatch(db.prepare('SELECT ocr_metin FROM faturalar WHERE id = ?').get(yukle.data.id).ocr_metin, /12345678901/);
+  assert.equal(tcAra.data.kayitlar.length, 0, JSON.stringify(tcAra.data.kayitlar.map((k) => k.id)));
 
   const guvenliAra = await eczaci.get('/api/faturalar/arsiv?ocr=ARAMA_ANAHTAR_24');
   assert.equal(guvenliAra.status, 200);
@@ -242,7 +242,7 @@ test('başka şubeden belge, sayfa veya ürün faturası dönmez; özgün belge 
   });
   const ozgunEkle1 = await fetch(`${s.base}/api/faturalar/${fSube1}/ozgun?ad=sube1-belge.png`, {
     method: 'POST',
-    headers: { Cookie: eczaci.cookie, 'Content-Type': 'image/png' },
+    headers: { Cookie: eczaci.cerez(), 'Content-Type': 'image/png' },
     body: KUCUK_PNG
   });
   assert.equal(ozgunEkle1.status, 201);
@@ -270,7 +270,7 @@ test('başka şubeden belge, sayfa veya ürün faturası dönmez; özgün belge 
   });
   const ozgunEkle2 = await fetch(`${s.base}/api/faturalar/${fSube2}/ozgun?ad=sube2-gizli.png`, {
     method: 'POST',
-    headers: { Cookie: adminSube2.cookie, 'Content-Type': 'image/png' },
+    headers: { Cookie: adminSube2.cerez(), 'Content-Type': 'image/png' },
     body: KUCUK_PNG
   });
   assert.equal(ozgunEkle2.status, 201);
@@ -288,11 +288,11 @@ test('başka şubeden belge, sayfa veya ürün faturası dönmez; özgün belge 
   // Şube 1 eczacısı Şube 2'nin arşiv bilgisini güncelleyemez ve özgün belgesini açamaz
   assert.equal((await eczaci.put(`/api/faturalar/${fSube2}/arsiv`, { favori: true })).status, 404);
   const kacakIndir = await fetch(`${s.base}/api/faturalar/${fSube2}/ozgun/${ozgun2.id}`, {
-    headers: { Cookie: eczaci.cookie }
+    headers: { Cookie: eczaci.cerez() }
   });
   assert.equal(kacakIndir.status, 404);
   const kacakSayfa = await fetch(`${s.base}/api/faturalar/${fSube2}/sayfa/1`, {
-    headers: { Cookie: eczaci.cookie }
+    headers: { Cookie: eczaci.cerez() }
   });
   assert.equal(kacakSayfa.status, 404);
 
@@ -309,7 +309,7 @@ test('başka şubeden belge, sayfa veya ürün faturası dönmez; özgün belge 
 
   // İzinli kullanıcı özgün belgeyi açar, baytlar birebir tutar
   const izinliIndir = await fetch(`${s.base}${bagliBelge.ozgun_belgeler[0].indir_url}`, {
-    headers: { Cookie: eczaci.cookie }
+    headers: { Cookie: eczaci.cerez() }
   });
   assert.equal(izinliIndir.status, 200);
   assert.ok(Buffer.from(await izinliIndir.arrayBuffer()).equals(KUCUK_PNG));
@@ -319,7 +319,7 @@ test('başka şubeden belge, sayfa veya ürün faturası dönmez; özgün belge 
   assert.equal((await kasiyer.get(`/api/faturalar/arsiv/urun/${ilac1}`)).status, 403);
   assert.equal((await kasiyer.put(`/api/faturalar/${fSube1}/arsiv`, { favori: true })).status, 403);
   const kasiyerIndir = await fetch(`${s.base}/api/faturalar/${fSube1}/ozgun/${ozgun1.id}`, {
-    headers: { Cookie: kasiyer.cookie }
+    headers: { Cookie: kasiyer.cerez() }
   });
   assert.equal(kasiyerIndir.status, 403);
   assert.ok(sube1 > 0);

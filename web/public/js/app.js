@@ -846,7 +846,6 @@ async function init() {
   Api.oturumKapandi = oturumKapandi;
 
   document.getElementById('user-name').textContent = CURRENT_USER.ad_soyad;
-  document.getElementById('kullanici-btn').setAttribute('aria-label', WebDil.t('Kullanıcı menüsü') + ' · ' + CURRENT_USER.ad_soyad);
   const roller = { admin: WebDil.t('Yönetici'), eczaci: WebDil.t('Eczacı'), kasiyer: WebDil.t('Kasiyer') };
   document.getElementById('user-rol').textContent = WebDil.dil === 'en' ? roller[CURRENT_USER.rol] : CURRENT_USER.rol;
   const markaAlt = document.getElementById('marka-alt');

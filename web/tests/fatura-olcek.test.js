@@ -250,7 +250,7 @@ test('10.000 belge, 100.000 kalem ve 1.000 tedarikçiyle liste ortanca/p95 ve so
         mimari: os.arch(), islemci: os.cpus()[0]?.model, ram_mib: Math.round(os.totalmem() / 1048576), veritabani: ':memory:' },
       once, sonra
     }));
-    assert.deepEqual(ilk.kayitlar, beklenen);
+    assert.deepEqual(ilk.kayitlar, beklenen.map((kayit) => ({ ...kayit })));
     assert.equal(ilk.kayitlar[0].kalem_sayisi, 10);
     assert.equal(ilk.kayitlar[0].hafiza_kalem, 5);
     const { sonuc: sonraki, plan } = sorguPlaniniAl(() => faturaListeSayfasi(1, { ...sorgu, imlec: ilk.sonraki_imlec }));

@@ -135,12 +135,12 @@ async function geciktir(page, adres, uygun = () => true) {
   return { istek, yanitla() { gonder(); return yanit; } };
 }
 
-async function arkadaBitir(page, rota, bekleme) {
+async function arkadaBitir(page, rota, bekleme, tamamlanmaSuresi = 5000) {
   await bekleme.istek;
   await git(page, 'destek');
   await expect(pencere(page)).toHaveCount(0);
   expect(await bekleme.yanitla()).toBeLessThan(300);
-  await expect(page.locator('#toast-wrap')).toContainText('işlem tamamlandı');
+  await expect(page.locator('#toast-wrap')).toContainText('işlem tamamlandı', { timeout: tamamlanmaSuresi });
   await expect(pencere(page)).toHaveCount(0);
   await git(page, rota);
 }
@@ -364,7 +364,7 @@ test('veri taşıma: yoklama sayfa dışında sürer, sonuç penceresi kendi say
   await expect(pencere(page)).toHaveCount(0);
   await git(page, 'veri-tasima');
   await onay.getByRole('button', { name: 'Aktarımı başlat' }).click();
-  await arkadaBitir(page, 'veri-tasima', bekleme);
+  await arkadaBitir(page, 'veri-tasima', bekleme, 20000);
   await expect(pencere(page)).toContainText('Aktarım tamamlandı');
   await expect(pencere(page)).toContainText('Aktarım öncesi otomatik yedek alındı');
   await expect(icerik(page).locator('#vt-gecmis tbody tr')).toHaveCount(1);

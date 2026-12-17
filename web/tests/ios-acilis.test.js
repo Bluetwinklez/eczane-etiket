@@ -19,6 +19,7 @@ function kabuk(search = '') {
       hidden: true, style: {}, olay: {},
       addEventListener(ad, fn) { this.olay[ad] = fn; },
       appendChild() {},
+      querySelector: (secici) => alan(id + " " + secici),
     });
     return alanlar.get(id);
   };
@@ -58,6 +59,7 @@ test('açılış bütçesi dolunca bekleyen istek iptal edilir ve geciken yanıt
 
 test('sunucu seçimi ve çevrimdışı taslak açma eski sunucuyu ve bekleyen kayıtları korur', () => {
   const k = kabuk('?degistir=1');
+  k.alan('#elle').olay.click();
   assert.equal(k.alan('#form').hidden, false);
   assert.equal(k.alan('#adres').value, sunucu);
   assert.deepEqual(k.istekler, []);

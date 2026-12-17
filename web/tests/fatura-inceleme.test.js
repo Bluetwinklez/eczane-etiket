@@ -46,7 +46,7 @@ test('ekstre kaynak satırı ve gönderimsiz mesaj taslağı 6.000/6.030 farkın
 test('TEST 7: 6.000/6.030 farkı gösterilir, iş durumu kaydedilir ve tedarikçi borcu değişmez', async () => {
   const s = await sunucuBaslat();
   try {
-    const c = await girisliIstemci(s.base);
+    const c = await girisliIstemci(s.base, 'admin');
     const ad = 'Deneme Depo 6000';
     const tedId = Number(db.prepare('INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES (?, ?)').run(ad, '1234567890').lastInsertRowid);
     db.prepare("INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi) VALUES (?, 1, 'fatura', 6000, 'F-6000', '2026-10-10')").run(tedId);
@@ -55,7 +55,7 @@ test('TEST 7: 6.000/6.030 farkı gösterilir, iş durumu kaydedilir ve tedarikç
         .run(ad).lastInsertRowid
     );
 
-    const borcOnce = (await c.get('/api/tedarikciler')).body.find((t) => t.id === tedId).bakiye;
+    const borcOnce = (await c.get(`/api/tedarikciler/${tedId}/cari`)).data.bakiye;
     assert.equal(borcOnce, 6000);
 
     const govde = {
@@ -65,14 +65,14 @@ test('TEST 7: 6.000/6.030 farkı gösterilir, iş durumu kaydedilir ve tedarikç
     };
     const onizleme = await c.post('/api/faturalar/ekstre-karsilastir', govde);
     assert.equal(onizleme.status, 200);
-    assert.equal(onizleme.body.farkli.length, 1);
-    assert.equal(onizleme.body.farkli[0].sistem_tutari, 6000);
-    assert.equal(onizleme.body.farkli[0].ekstre_tutari, 6030);
-    assert.equal(onizleme.body.farkli[0].fark, -30);
-    assert.equal(onizleme.body.farkli[0].aciklama, 'Depo ekstresinde 30 TL fazla borç görünüyor.');
-    assert.equal(onizleme.body.farkli[0].ekstre.kaynak.satir_no, 2);
+    assert.equal(onizleme.data.farkli.length, 1);
+    assert.equal(onizleme.data.farkli[0].sistem_tutari, 6000);
+    assert.equal(onizleme.data.farkli[0].ekstre_tutari, 6030);
+    assert.equal(onizleme.data.farkli[0].fark, -30);
+    assert.equal(onizleme.data.farkli[0].aciklama, 'Depo ekstresinde 30 TL fazla borç görünüyor.');
+    assert.equal(onizleme.data.farkli[0].ekstre.kaynak.satir_no, 2);
 
-    const anahtar = onizleme.body.uyusmazliklar[0].anahtar;
+    const anahtar = onizleme.data.uyusmazliklar[0].anahtar;
     const kayit = await c.post('/api/faturalar/ekstre-uyusmazliklari', {
       ...govde,
       anahtar,
@@ -82,25 +82,25 @@ test('TEST 7: 6.000/6.030 farkı gösterilir, iş durumu kaydedilir ve tedarikç
       belge_referansi: 'F-6000'
     });
     assert.equal(kayit.status, 201);
-    assert.equal(kayit.body.durum, 'depoya_bildirilecek');
-    assert.equal(kayit.body.belge_fatura_id, fatId);
+    assert.equal(kayit.data.durum, 'depoya_bildirilecek');
+    assert.equal(kayit.data.belge_fatura_id, fatId);
 
-    const guncel = await c.put(`/api/faturalar/ekstre-uyusmazliklari/${kayit.body.id}`, {
+    const guncel = await c.put(`/api/faturalar/ekstre-uyusmazliklari/${kayit.data.id}`, {
       durum: 'yanit_bekleniyor',
       not: 'Depoya taslak iletildi',
-      revizyon: kayit.body.revizyon
+      revizyon: kayit.data.revizyon
     });
     assert.equal(guncel.status, 200);
-    assert.equal(guncel.body.durum, 'yanit_bekleniyor');
-    assert.equal(guncel.body.revizyon, 2);
+    assert.equal(guncel.data.durum, 'yanit_bekleniyor');
+    assert.equal(guncel.data.revizyon, 2);
 
     const liste = await c.get('/api/faturalar/ekstre-uyusmazliklari');
     assert.equal(liste.status, 200);
-    const kayitlar = Array.isArray(liste.body) ? liste.body : liste.body.kayitlar;
-    assert.ok(kayitlar.some((x) => x.id === kayit.body.id && x.durum === 'yanit_bekleniyor'));
+    const kayitlar = Array.isArray(liste.data) ? liste.data : liste.data.kayitlar;
+    assert.ok(kayitlar.some((x) => x.id === kayit.data.id && x.durum === 'yanit_bekleniyor'));
 
     // Ekstre karşılaştırması ve uyuşmazlık takibi tedarikçi borcunu DEĞİŞTİRMEZ
-    const borcSonra = (await c.get('/api/tedarikciler')).body.find((t) => t.id === tedId).bakiye;
+    const borcSonra = (await c.get(`/api/tedarikciler/${tedId}/cari`)).data.bakiye;
     assert.equal(borcSonra, borcOnce);
   } finally {
     await s.kapat();
@@ -110,7 +110,7 @@ test('TEST 7: 6.000/6.030 farkı gösterilir, iş durumu kaydedilir ve tedarikç
 test('aynı gideri ikinci kez bağlama ve mal alışını gidere bağlama reddedilir', async () => {
   const s = await sunucuBaslat();
   try {
-    const c = await girisliIstemci(s.base);
+    const c = await girisliIstemci(s.base, 'admin');
     const kiraFatId = Number(
       db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, toplam, para_birimi, belge_tipi, belge_turu, notlar) VALUES (1, 'elle', 'onaylandi', 'Deneme Kira A.Ş.', '9876543210', 'KIRA-2026-10', '2026-10-05', 25000, 'TRY', 'alis', 'genel_gider', 'İşyeri kirası')")
         .run().lastInsertRowid
@@ -122,20 +122,20 @@ test('aynı gideri ikinci kez bağlama ve mal alışını gidere bağlama redded
 
     const oneri = await c.get(`/api/giderler/fatura-onerisi/${kiraFatId}`);
     assert.equal(oneri.status, 200);
-    assert.equal(oneri.body.baglanabilir, true);
-    assert.equal(oneri.body.oneri.alt_kategori, 'kira');
-    assert.equal(oneri.body.bagli_gider, null);
+    assert.equal(oneri.data.baglanabilir, true);
+    assert.equal(oneri.data.oneri.alt_kategori, 'kira');
+    assert.equal(oneri.data.bagli_gider, null);
 
     // İlk bağlantı 201 oluşturur
     const ilk = await c.post('/api/giderler/faturadan', { fatura_id: kiraFatId, alt_kategori: 'kira', gider_tipi: 'sabit' });
     assert.equal(ilk.status, 201);
-    assert.equal(ilk.body.gider.kaynak_fatura_id, kiraFatId);
+    assert.equal(ilk.data.gider.kaynak_fatura_id, kiraFatId);
 
     // İkinci kez faturadan bağlama yeni gider oluşturmaz (tekil bağlantı)
     const ikinci = await c.post('/api/giderler/faturadan', { fatura_id: kiraFatId, alt_kategori: 'kira', gider_tipi: 'sabit' });
     assert.equal(ikinci.status, 200);
-    assert.equal(ikinci.body.tekrar, true);
-    assert.equal(ikinci.body.gider.id, ilk.body.gider.id);
+    assert.equal(ikinci.data.tekrar, true);
+    assert.equal(ikinci.data.gider.id, ilk.data.gider.id);
 
     // Aynı VKN + belge no ile elle ikinci gider girişi 409 ayni_belge ile reddedilir
     const elleTekrar = await c.post('/api/giderler', {
@@ -147,15 +147,15 @@ test('aynı gideri ikinci kez bağlama ve mal alışını gidere bağlama redded
       belge_no: 'kira-2026-10'
     });
     assert.equal(elleTekrar.status, 409);
-    assert.equal(elleTekrar.body.kod, 'ayni_belge');
+    assert.equal(elleTekrar.data.kod, 'ayni_belge');
 
     // Mal alışı faturasını işletme giderine bağlama 409 cifte_sayim ile reddedilir
     const alisGider = await c.post('/api/giderler/faturadan', { fatura_id: alisFatId, alt_kategori: 'diger' });
     assert.equal(alisGider.status, 409);
-    assert.equal(alisGider.body.kod, 'cifte_sayim');
+    assert.equal(alisGider.data.kod, 'cifte_sayim');
 
     // Faturaya bağlı giderin tutarı değiştirilemez, açıklaması değiştirilebilir
-    const tutarDegis = await c.put(`/api/giderler/${ilk.body.gider.id}`, {
+    const tutarDegis = await c.put(`/api/giderler/${ilk.data.gider.id}`, {
       kategori: 'kira',
       alt_kategori: 'kira',
       gider_tipi: 'sabit',
@@ -163,7 +163,7 @@ test('aynı gideri ikinci kez bağlama ve mal alışını gidere bağlama redded
       tarih: '2026-10-05'
     });
     assert.equal(tutarDegis.status, 409);
-    assert.equal(tutarDegis.body.kod, 'faturaya_bagli');
+    assert.equal(tutarDegis.data.kod, 'faturaya_bagli');
   } finally {
     await s.kapat();
   }
@@ -172,7 +172,7 @@ test('aynı gideri ikinci kez bağlama ve mal alışını gidere bağlama redded
 test('iade ve fiyat farkı kaynağı/yönü düzenlenebilir ve ters kayıtla düzeltilebilir', async () => {
   const s = await sunucuBaslat();
   try {
-    const c = await girisliIstemci(s.base);
+    const c = await girisliIstemci(s.base, 'admin');
     const tedId = Number(db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Deneme Depo FF', '5556667778')").run().lastInsertRowid);
     const kaynakId = Number(
       db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, toplam, para_birimi, belge_tipi, belge_turu) VALUES (1, 'elle', 'onaylandi', 'Deneme Depo FF', '5556667778', 'AL-1', '2026-10-01', 1000, 'TRY', 'alis', 'alis')")
@@ -189,21 +189,21 @@ test('iade ve fiyat farkı kaynağı/yönü düzenlenebilir ve ters kayıtla dü
       kaynak_fatura_id: kaynakId
     });
     assert.equal(ffOlus.status, 201);
-    const ffDetay = await c.get(`/api/faturalar/${ffOlus.body.id}`);
-    assert.equal(ffDetay.body.belge_turu, 'fiyat_farki');
-    assert.equal(ffDetay.body.fiyat_farki_yonu, 'borc_azaltan');
-    assert.equal(ffDetay.body.kaynak_fatura_id, kaynakId);
+    const ffDetay = await c.get(`/api/faturalar/${ffOlus.data.id}`);
+    assert.equal(ffDetay.data.belge_turu, 'fiyat_farki');
+    assert.equal(ffDetay.data.fiyat_farki_yonu, 'borc_azaltan');
+    assert.equal(ffDetay.data.kaynak_fatura_id, kaynakId);
 
-    const cari = await c.post(`/api/faturalar/${ffOlus.body.id}/tedarikci-hesabina-isle`, {
+    const cari = await c.post(`/api/faturalar/${ffOlus.data.id}/tedarikci-hesabina-isle`, {
       tedarikci_id: tedId,
-      revizyon: ffDetay.body.revizyon
+      revizyon: ffDetay.data.revizyon
     });
     assert.equal(cari.status, 201);
 
-    const ffSonra = await c.get(`/api/faturalar/${ffOlus.body.id}`);
-    const ters = await c.post(`/api/faturalar/${ffOlus.body.id}/ters-islem`, {
+    const ffSonra = await c.get(`/api/faturalar/${ffOlus.data.id}`);
+    const ters = await c.post(`/api/faturalar/${ffOlus.data.id}/ters-islem`, {
       gerekce: 'Hatalı fiyat farkı kaydı',
-      revizyon: ffSonra.body.revizyon
+      revizyon: ffSonra.data.revizyon
     });
     assert.equal(ters.status, 201);
   } finally {

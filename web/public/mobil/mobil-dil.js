@@ -207,7 +207,7 @@
     'Sayım başındaki stok': 'Opening stock', 'Sayılan adet': 'Counted quantity', 'Onaydan sonraki stok': 'Stock after approval',
     'İkinci sayım adedi': 'Recount quantity', 'İkinci sayımı kaydet': 'Save recount',
     'İkinci sayım incelemeye hazır.': 'The recount is ready for review.',
-    'Otomatik': 'Auto', 'Hızlı': 'Fast', 'Hafif': 'Quiet', 'Normal': 'Normal', 'Güçlü': 'Loud', 'dakika': 'min',
+    'Otomatik': 'Auto', 'Hızlı': 'Fast', 'Hafif': 'Quiet', 'Normal': 'Medium', 'Güçlü': 'Loud', 'dakika': 'min',
     'Sessiz mod': 'Silent mode', 'Sesi aç': 'Unmute', 'Sessiz mod açık': 'Silent mode on', 'Ses ve titreşim açık': 'Sound and vibration on',
     'Varsayılan tarama modu': 'Default scan mode', 'Çoklu tarama': 'Multi-scan', 'Tekli tarama': 'Single scan', 'Manuel tarama': 'Manual scan',
     'Şimdi tara': 'Scan now', 'Tarama hazır': 'Ready to scan', 'Yakınlaştırma': 'Zoom',

@@ -72,7 +72,7 @@ test('iPhone kabuğunda HTTP üzerinde yerleşik CapacitorBarcodeScanner açıl�
  assert.deepEqual(camera.classList.removed, ['kapali']);
  assert.match(camera.innerHTML, /data-yerlesik-tara/);
  await dugme.onclick();
- assert.deepEqual(cagrilar, [{ hint: 17, cameraDirection: 1, scanOrientation: 1 }]);
+ assert.deepEqual(cagrilar.map((secenekler) => ({ ...secenekler })), [{ hint: 17, cameraDirection: 1, scanOrientation: 1 }]);
  assert.deepEqual(okunan, ['010869954601001121123456']);
  stop();
  assert.equal(dugme.onclick, null);

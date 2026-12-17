@@ -44,6 +44,8 @@ const test = temelTest.extend({
     const base = 'http://127.0.0.1:' + server.address().port;
     const oncedenAnahtar = process.env.ANTHROPIC_API_KEY;
     const oncekiKlasor = process.env.ECZAM_FATURA_KLASORU;
+    const oncekiYedekDizini = process.env.ECZANEM_YEDEK_DIZINI;
+    process.env.ECZANEM_YEDEK_DIZINI = join(dizin, 'yedekler');
     process.env.ECZAM_FATURA_KLASORU = join(dizin, 'faturalar');
     process.env.ANTHROPIC_API_KEY = randomBytes(16).toString('hex');
     app.locals.faturaSayfaOcr = sahteSayfaOcr;
@@ -61,12 +63,14 @@ const test = temelTest.extend({
       else process.env.ANTHROPIC_API_KEY = oncedenAnahtar;
       if (oncekiKlasor === undefined) delete process.env.ECZAM_FATURA_KLASORU;
       else process.env.ECZAM_FATURA_KLASORU = oncekiKlasor;
+      if (oncekiYedekDizini === undefined) delete process.env.ECZANEM_YEDEK_DIZINI;
+      else process.env.ECZANEM_YEDEK_DIZINI = oncekiYedekDizini;
       delete app.locals.faturaOkuyucu;
       delete app.locals.faturaSayfaOcr;
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       veritabani.close();
-      rmSync(dizin, { recursive: true, force: true });
+      rmSync(dizin, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
     }
   }
 });

@@ -5,8 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const childProcess = require('node:child_process');
 const { runInNewContext } = require('node:vm');
-const Y = require('../server/yerelKaynak');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const Y = require('../server/yerelKaynak');
 
 const API = '/api/veri-tasima/yerel';
 const CSV = 'Barkod,UrunAdi,Fiyat,Stok\n8690000000001,Deneme Urun 1,12,3\n';

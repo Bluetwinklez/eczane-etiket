@@ -664,7 +664,7 @@
               </div>
 
               <!-- Hasta ve Reçete Bilgisi Şeridi -->
-              <div class="recete-kutu" aria-label="${WebDil.t('Hasta ve reçete bilgileri')}">
+              <div class="recete-kutu" role="group" aria-label="${WebDil.t('Hasta ve reçete bilgileri')}">
                 <div class="recete-ust-satir">
                   <div class="recete-alan">
                     <label for="pos-musteri-ara">${WebDil.t('Hasta / Müşteri (opsiyonel)')}</label>
@@ -800,7 +800,7 @@
                       <p class="para-ustu para-ustu--bos" id="pos-para-ustu" aria-live="polite"></p>
                     </div>
                   </div>
-                  <div class="banknot-cipler" aria-label="${WebDil.t('Hızlı tutar seçimi')}">
+                  <div class="banknot-cipler" role="group" aria-label="${WebDil.t('Hızlı tutar seçimi')}">
                     <button type="button" class="banknot" data-banknot="tam">${WebDil.t('Tam')}</button>
                     <button type="button" class="banknot" data-banknot="200">200 ₺</button>
                     <button type="button" class="banknot" data-banknot="500">500 ₺</button>

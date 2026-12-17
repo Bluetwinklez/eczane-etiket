@@ -666,7 +666,7 @@
   }
 
   function rafSatirlariniSuz(satirlar, filtre, sorgu) {
-    const kucult = (v) => String(v ?? '').normalize('NFC').toLocaleLowerCase('tr-TR');
+    const kucult = (v) => String(v ?? '').normalize('NFC').toLocaleLowerCase('tr-TR').replace(/ı/g, 'i');
     const kelimeler = sorgu ? kucult(sorgu).trim().split(/\s+/).filter(Boolean) : [];
     const aranan = kelimeler.length > 0;
     return satirlar.filter((s) => {

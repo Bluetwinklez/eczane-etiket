@@ -4,7 +4,7 @@ const { db } = require('../db');
 const { sqlTurkceKucuk } = require('../aramaMetni');
 const { partiGiris, partiCikis } = require('../partiler');
 const { subeErisimi } = require('../subeErisim');
-const { rafOkumasiCoz } = require('../public/mobil/gs1.js');
+const { rafOkumasiCoz } = require('../../public/mobil/gs1.js');
 const { sktDurumu } = require('../sayimKarsilastir');
 const { gecerliGun, yerelGun } = require('../zaman');
 const { gtinAnahtar } = require('../its');
@@ -179,6 +179,11 @@ function kapsamSorgusu(sayim) {
 }
 
 router.get('/', (req, res) => {
+  const kor = !yoneticiRolMu(req);
+  const sube = req.user.rol === 'admin' && req.query.sube_id ? Number(req.query.sube_id) : req.user.sube_id;
+  if (kor && !db.prepare("SELECT 1 FROM sayimlar WHERE sube_id = ? AND tur = 'karekod' AND durum = 'acik'").get(sube)) {
+    return res.status(403).json({ error: 'Sayım listesine erişim yetkiniz yok' });
+  }
   let sql = `
     SELECT s.id, s.sube_id, s.kullanici_id, s.durum, s.kapsam, s.aciklama, s.baslangic, s.bitis, s.tur, u.ad_soyad AS kullanici_adi,
            (SELECT COUNT(*) FROM sayim_kalemleri k WHERE k.sayim_id = s.id) AS sayilan_urun,
@@ -188,11 +193,10 @@ router.get('/', (req, res) => {
     FROM sayimlar s
     LEFT JOIN kullanicilar u ON u.id = s.kullanici_id
     WHERE 1=1`;
-  const sube = req.user.rol === 'admin' && req.query.sube_id ? Number(req.query.sube_id) : req.user.sube_id;
   sql += ' AND s.sube_id = ?';
+  if (kor) sql += " AND s.tur = 'karekod' AND s.durum = 'acik'";
   const params = [sube];
   sql += ' ORDER BY s.id DESC LIMIT 100';
-  const kor = !yoneticiRolMu(req);
   const liste = db.prepare(sql).all(...params).map((s) => (
     kor ? { ...s, farkli_urun: null, fark_degeri: null } : s
   ));
@@ -318,6 +322,9 @@ router.post('/', (req, res) => {
 router.get('/:id', (req, res) => {
   const sayim = sayimGetir(req.params.id, req);
   if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  if (!yoneticiRolMu(req) && (sayim.tur !== 'karekod' || sayim.durum !== 'acik')) {
+    return res.status(403).json({ error: 'Sayım ayrıntısına erişim yetkiniz yok' });
+  }
   const temel = kapsamSorgusu(sayim);
   const kapali = sayim.durum === 'tamamlandi';
   const sayfali = req.query.limit !== undefined;

@@ -1,3 +1,4 @@
+/* global document, window */
 // Alis Faturalari > Ekstre karsilastir: depo ekstresi yuklenir, sistemde olmayan fatura ve ekstrede olmayan fatura gorunur.
 const { Buffer } = require('node:buffer');
 const { test, expect, girisYap } = require('./yardimcilar');

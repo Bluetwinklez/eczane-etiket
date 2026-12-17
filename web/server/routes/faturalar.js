@@ -1166,9 +1166,9 @@ function faturaListeSayfasi(subeId, query) {
   const imlec = query.imlec === undefined ? null : listeImleciOku(query.imlec, kapsam);
   if (query.imlec !== undefined && !imlec) return null;
 
-  const oku = (kosul, parametreler, adet) => db.prepare(`
+  const oku = (kosul, parametreler, adet, sirala = sira) => db.prepare(`
     SELECT ${LISTE_ALANLARI}, ${alan} AS sira_degeri
-    FROM faturalar WHERE ${where}${kosul} ORDER BY ${sira} LIMIT ?
+    FROM faturalar WHERE ${where}${kosul} ORDER BY ${sirala} LIMIT ?
   `).all(...p, ...parametreler, adet);
 
   let kayitlar;
@@ -1177,7 +1177,7 @@ function faturaListeSayfasi(subeId, query) {
   } else {
     const op = yon === 'ASC' ? '>' : '<';
     // Eşit değer ve sonraki değerler ayrı aralıklar. Tarih indeksinde yoğun bir günde de ID'den başlanır.
-    kayitlar = oku(` AND ${alan} IS ? AND id ${op} ?`, [imlec.deger, imlec.id], limit + 1);
+    kayitlar = oku(` AND ${alan} IS ? AND id ${op} ?`, [imlec.deger, imlec.id], limit + 1, `id ${yon}`);
     if (kayitlar.length <= limit) {
       if (imlec.deger !== null) {
         kayitlar.push(...oku(` AND ${alan} ${op} ?`, [imlec.deger], limit + 1 - kayitlar.length));

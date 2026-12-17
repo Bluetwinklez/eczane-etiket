@@ -1,5 +1,4 @@
 const { test, expect, girisYap, menudenSec } = require('./yardimcilar');
-const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
 test('Telefonu Bağla menüden ve Sistem kartından açılır, QR kodu eşleştirmeye gider ve 390 pikselde taşmaz', async ({ page, browser, eczam }) => {
@@ -108,6 +107,7 @@ test('Mobil kabuk QR ile adres yazmadan bağlanır ve 390 pikselde taşmaz', asy
   await page.route('**/a4/**', (rota) => {
     const dosya = new URL(rota.request().url()).pathname.split('/').at(-1);
     if (dosya === 'baglanti-deposu.js') return rota.fulfill({ path: join(__dirname, '../public/mobil', dosya) });
+    if (dosya.endsWith('.woff2')) return rota.fulfill({ path: join(__dirname, '../public/fonts', dosya) });
     return rota.fulfill({ path: join(www, dosya) });
   });
   await page.route('**/api/health?telefon=*', (rota) => rota.fulfill({

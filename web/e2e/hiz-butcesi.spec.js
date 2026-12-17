@@ -40,7 +40,7 @@ test('POS bütçesi: 20 farklı barkod ve 20 son arama sonucu', async ({ page, e
         let zamanAsimi;
         const gozlem = new MutationObserver(() => {
           if (baslangic === undefined || !Array.from(document.querySelectorAll(secici)).some((el) =>
-            el.firstChild?.textContent === ad)) return;
+            el.textContent.trim() === ad)) return;
           clearTimeout(zamanAsimi);
           gozlem.disconnect();
           resolve(performance.now() - baslangic);
@@ -61,7 +61,7 @@ test('POS bütçesi: 20 farklı barkod ve 20 son arama sonucu', async ({ page, e
     const ad = `Deneme Urun ${i}`;
     const barkod = `86999${String(i).padStart(8, '0')}`;
     await arama.fill(barkod);
-    await gozle('keydown', '#sepet-liste .cart-item .name', ad);
+    await gozle('keydown', '#sepet-liste .cart-item .urun-ad', ad);
     await arama.press('Enter');
     const sure = await page.evaluate(() => window.posOlcum);
     expect(sure, `Barkod sepete eklenmeli: ${ad}`).not.toBeNull();

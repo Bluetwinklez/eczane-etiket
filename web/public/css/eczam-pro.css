@@ -540,7 +540,7 @@ body {
   .durum-ozet-yazi { max-width: 136px; }
 }
 
-@media (max-width: 1240px) {
+@media (max-width: 1350px) {
   .marka-alt { max-width: 96px; }
   .ust-sekme { padding: 0 8px; font-size: 12.5px; }
   .ez-top-search { width: auto; padding: 0 8px; }
@@ -612,11 +612,12 @@ body {
 }
 
 @media (max-width: 600px) {
+  .satis-ekran :is(.satis-dugme, summary) { min-height: 44px; }
   .ust-nav { padding: 0 var(--ez-bosluk-2); gap: var(--ez-bosluk-2); }
   .ust-sag { gap: var(--ez-bosluk-1); }
   .marka-alt { max-width: 76px; }
   .ust-nav .kullanici-cip { padding: 2px; width: 34px; justify-content: center; }
-  .ust-nav .kullanici-cip .kc-metin { display: none; }
+  .ust-nav .kullanici-cip .kc-metin { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .topbar.sayfa-ust, :root[data-tasarim="cam"] .topbar.sayfa-ust { padding: var(--ez-bosluk-2) var(--ez-bosluk-3) !important; }
   .ez-top-search .ez-kbd, #ez-hizli-tema { display: none; }
   .ez-top-cta .ez-cta-k { display: none; }
@@ -639,6 +640,10 @@ body {
 
 /* Altta 96px: yüzen "Hızlı satış" düğmesi sayfanın son satırını örtmesin */
 .content { padding: var(--ez-bosluk-4) var(--ez-bosluk-6) 96px !important; }
+body:has(#hs-fab:not([hidden])) #content { padding-bottom: 120px !important; }
+@media (max-width: 760px) {
+  body:has(#hs-fab:not([hidden])) #content { padding-bottom: 168px !important; }
+}
 @media (max-width: 800px) {
   .content { padding: 14px 14px 104px !important; }
 }

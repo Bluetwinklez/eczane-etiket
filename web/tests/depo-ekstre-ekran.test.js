@@ -13,20 +13,24 @@ const temizMesaj = 'Ekstre ile faturalar birbirini tutuyor.';
 
 async function ekstreSonucunuCiz(alanlar) {
   const Views = {};
-  const sonuc = { querySelectorAll: () => [] };
+  const sonuc = { querySelectorAll: () => [], addEventListener() {} };
   let gonder;
   const alan = {
     '#ek-sonuc': sonuc,
     '#ek-form': { addEventListener: (_olay, dinleyici) => { gonder = dinleyici; } },
     '#ek-dosya': { files: [{ name: 'deneme.csv', size: 1, arrayBuffer: async () => Uint8Array.of(65).buffer }] },
-    '#ek-ted': { value: 'Deneme Depo' }
+    '#ek-ted': { value: 'Deneme Depo' },
+    '#ek-takip-liste': { isConnected: true },
+    '#ek-takip-suzgec': { addEventListener() {} }
   };
-  const govde = { isConnected: true, querySelector: (secici) => alan[secici] };
+  const govde = { isConnected: true, querySelector: (secici) => alan[secici], addEventListener() {} };
   runInNewContext(kaynak, {
     Views, TextDecoder,
     UI: { esc: (deger) => String(deger).replaceAll('<', '&lt;').replaceAll('>', '&gt;'), tarih: String, tl: (deger) => `${deger} TL` },
     Api: {
-      get: async () => ({ tedarikciler: [{ ad: 'Deneme Depo', adet: 1 }] }),
+      get: async (url) => url === '/api/faturalar/ekstre-uyusmazliklari'
+        ? { kayitlar: [] }
+        : { tedarikciler: [{ ad: 'Deneme Depo', adet: 1 }] },
       post: async (url) => {
         assert.equal(url, '/api/faturalar/ekstre-karsilastir');
         return {
