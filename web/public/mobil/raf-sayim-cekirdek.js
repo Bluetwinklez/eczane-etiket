@@ -124,7 +124,8 @@
       durum: ['acik', 'duraklatildi', 'bitti'].includes(bolumHam.durum) ? bolumHam.durum : 'acik',
       baslangic: Number.isFinite(bolumHam.baslangic) ? bolumHam.baslangic : simdi,
       gonderilen_durum: bolumHam.gonderilen_durum ?? null,
-      sunucu_id: bolumHam.sunucu_id ?? null
+      sunucu_id: bolumHam.sunucu_id ?? null,
+      paket_durumu: bolumHam.paket_durumu ?? null
     };
     const okumalar = Array.isArray(ham.okumalar) ? ham.okumalar.map((o, idx) => {
       if (!o || typeof o !== 'object') return null;
@@ -253,16 +254,19 @@
     return { durum: 'yeni', okuma };
   }
 
-  const gonderilecekler = (taslak, limit = PAKET) => taslak.okumalar.filter((o) => !o.gonderildi && !o.yerel_kontrol).slice(0, limit);
+  const gonderilecekler = (taslak, limit = PAKET) => taslak.okumalar.filter((o) => (!o.gonderildi || !o.sonuc) && !o.yerel_kontrol).slice(0, limit);
+  const esitlemeBekliyor = (taslak) => !taslak.kapali &&
+    (taslak.bolum.gonderilen_durum !== taslak.bolum.durum || gonderilecekler(taslak, 1).length > 0);
 
   // Kayıp yanıtın tekrarında ilk okumanın kayıtlı kabulü kullanılır.
-  function yanitIsle(taslak, yanit) {
+  function yanitIsle(taslak, yanit, okumalar = taslak.okumalar) {
     const d = dizin(taslak);
-    const kimlige = new Map(taslak.okumalar.map((o) => [o.id, o]));
+    const kimlige = new Map(okumalar.map((o) => [o.id, o]));
     const guncellenen = [];
     for (const s of (yanit && yanit.sonuclar) || []) {
-      const o = kimlige.get(s.id);
-      if (!o) continue;
+      const o = kimlige.get(s?.id);
+      if (!o || o.yerel_kontrol || (o.gonderildi && o.sonuc) ||
+          (s.durum !== 'eklendi' && s.durum !== 'zaten' && !Object.hasOwn(KONTROL_NEDENLERI, s.durum))) continue;
       o.gonderildi = true;
       let durum = s.durum;
       if (durum === 'zaten' && s.ayni_okuma) {
@@ -283,36 +287,105 @@
     return guncellenen;
   }
 
-  // Bekleyen okumaları paketler hâlinde gönderir. gonder(govde) sunucu yanıtını döner, kaydet(taslak) kalıcı yazar.
-  // kapsam verilirse (nesne veya fonksiyon) her paket öncesi şube/hesap/sayım/raf eşleşmesi doğrulanır.
-  async function esitle(taslak, { gonder, kaydet, paket = PAKET, kapsam = null }) {
+  function paketDurumuGecerli(bolum, istemciId) {
+    return bolum && (bolum.istemci_id == null || bolum.istemci_id === istemciId) &&
+      [bolum.id, bolum.surum].every((n) => Number.isSafeInteger(n) && n > 0) &&
+      [bolum.son_sira, bolum.kayit_sayisi].every((n) => Number.isSafeInteger(n) && n >= 0);
+  }
+
+  const eksikYanit = () => Object.assign(new Error('Raf gönderimi için sunucu onayı eksik'), { kod: 'RAF_EKSIK_YANIT' });
+
+  // Önceki sürümde onaylanmış satırlar yeniden gönderilmez. Paket sıra numarası yeni kuyruğa aittir.
+  async function esitle(taslak, { gonder, kapat, kaydet, paket = PAKET, kapsam = null }) {
     let gonderilen = 0;
     const kapsamKontrol = () => {
       if (!kapsam) return true;
       const guncel = typeof kapsam === 'function' ? kapsam() : kapsam;
       return taslakKapsamaUygunMu(taslak, guncel);
     };
-    for (let tur = 0; tur < 1000; tur++) {
-      if (taslak.kapali || !kapsamKontrol()) break;
-      const parca = gonderilecekler(taslak, paket);
-      const bolumBekliyor = taslak.bolum.gonderilen_durum !== taslak.bolum.durum;
-      if (!parca.length && !bolumBekliyor) break;
-      const { istemci_id: istemciId, ad, durum } = taslak.bolum;
-      let yanit;
-      try {
-        yanit = await gonder({ bolum: { istemci_id: istemciId, ad, durum }, okumalar: parca.map((o) => ({ id: o.id, ham: o.ham })) });
-      } catch (e) {
-        if (e && (e.kod === 'SAYIM_KAPALI' || e.durum === 404)) {
-          taslak.kapali = true;
+    const bolum = taslak.bolum;
+    const { istemci_id: istemciId, ad } = bolum;
+    const sinir = Math.min(PAKET, Math.max(1, paket));
+    let sonSira = taslak.okumalar.reduce((enBuyuk, o) => Math.max(enBuyuk, o.paket_sira ?? 0), 0);
+    try {
+      while (esitlemeBekliyor(taslak) && kapsamKontrol()) {
+        const parca = gonderilecekler(taslak, sinir);
+        const sirali = parca.filter((o) => o.paket_sira != null);
+        const gidecek = sirali.length ? sirali : parca;
+        const durum = bolum.durum === 'bitti' ? 'acik' : bolum.durum;
+        if (!gidecek.length && bolum.durum === 'bitti' && bolum.paket_durumu) {
+          const { surum, son_sira: sunucuSira, kayit_sayisi: sunucuKayit } = bolum.paket_durumu;
+          const kayitSayisi = taslak.okumalar.filter((o) => o.paket_sira != null && o.gonderildi && o.sonuc).length;
+          if (sonSira !== kayitSayisi || sonSira !== sunucuSira || kayitSayisi !== sunucuKayit) {
+            throw Object.assign(new Error('Raf kayıtları ve sunucu sürümü uyuşmuyor'), { kod: 'RAF_KAPANIS_UYUSMAZLIGI' });
+          }
           await kaydet(taslak);
+          if (!kapsamKontrol()) break;
+          const yanit = await kapat({ istemci_id: istemciId, son_sira: sonSira, kayit_sayisi: kayitSayisi, surum });
+          const kapanis = yanit?.bolum;
+          if (!paketDurumuGecerli(kapanis, istemciId) || kapanis.id !== bolum.sunucu_id || kapanis.durum !== 'bitti' ||
+              kapanis.surum !== surum || kapanis.son_sira !== sonSira || kapanis.kayit_sayisi !== kayitSayisi) throw eksikYanit();
+          bolum.gonderilen_durum = 'bitti';
+          await kaydet(taslak);
+          break;
         }
-        throw e;
+        for (const o of gidecek) {
+          if (o.paket_sira != null) continue;
+          o.paket_sira = ++sonSira;
+          dizin(taslak).kirliOkumalar.add(o);
+        }
+        await kaydet(taslak);
+        if (!kapsamKontrol()) break;
+        const yanit = await gonder({
+          paketli: true,
+          bolum: { istemci_id: istemciId, ad, durum },
+          okumalar: gidecek.map((o) => ({ id: o.id, ham: o.ham, sira: o.paket_sira }))
+        });
+        const sunucu = yanit?.bolum;
+        if (!paketDurumuGecerli(sunucu, istemciId) || sunucu.durum !== durum || !Array.isArray(yanit.sonuclar)) throw eksikYanit();
+        bolum.paket_durumu = { surum: sunucu.surum, son_sira: sunucu.son_sira, kayit_sayisi: sunucu.kayit_sayisi };
+        const onaylanan = yanitIsle(taslak, yanit, gidecek).length;
+        gonderilen += onaylanan;
+        await kaydet(taslak);
+        if (onaylanan !== gidecek.length) throw eksikYanit();
       }
-      yanitIsle(taslak, yanit);
-      gonderilen += parca.length;
-      await kaydet(taslak);
+    } catch (e) {
+      if (e?.kod === 'SAYIM_KAPALI' || (e?.durum === 404 && !e.kod)) {
+        taslak.kapali = true;
+        await kaydet(taslak);
+      }
+      throw e;
     }
     return gonderilen;
+  }
+
+  function gonderimZamanlayici(gonder, { kur = setTimeout, temizle = clearTimeout } = {}) {
+    let zaman = null;
+    let gecikme = 0;
+    const durdur = () => {
+      if (zaman !== null) temizle(zaman);
+      zaman = null;
+    };
+    const planla = (bekle = 500) => {
+      if (zaman !== null) return;
+      zaman = kur(() => {
+        zaman = null;
+        gonder();
+      }, Math.max(bekle, gecikme));
+    };
+    return {
+      planla,
+      yenidenDene() {
+        durdur();
+        gecikme = Math.min(60000, gecikme ? gecikme * 2 : 1000);
+        planla();
+      },
+      sifirla() {
+        durdur();
+        gecikme = 0;
+      },
+      durdur
+    };
   }
 
   function ozet(taslak) {
@@ -592,7 +665,7 @@
   return {
     TASLAK_SURUMU, VT_SURUMU, SERISIZ_BEKLEME, PAKET, SAYAC_DURUMLARI, KONTROL_NEDENLERI, kutuDurumu, sunucuSayaclari,
     yeniKimlik, yerelGun, sktDurumu, sahipCoz, taslakKapsamaUygunMu, taslakGecir, depoHataSinifla,
-    yeniTaslak, okumaEkle, gonderilecekler, yanitIsle, esitle, ozet, taslakKaydet,
+    yeniTaslak, okumaEkle, gonderilecekler, esitlemeBekliyor, yanitIsle, esitle, gonderimZamanlayici, ozet, taslakKaydet,
     depo, depoTemizle, sahipDepoTemizle, idbDepo, yerelDepo, bellekDepo
   };
 });

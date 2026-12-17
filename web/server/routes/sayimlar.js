@@ -298,6 +298,10 @@ router.post('/:id/tamamla', (req, res) => {
 
   db.exec('BEGIN IMMEDIATE');
   try {
+    if (db.prepare("SELECT 1 FROM sayim_bolumleri WHERE sayim_id = ? AND paket_surumu IS NOT NULL AND durum != 'bitti' LIMIT 1").get(sayim.id)) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: 'Stok güncellemesinden önce bekleyen rafları kapatın.', kod: 'RAF_ACIK' });
+    }
     if (req.body?.skt_incelendi !== true && sktIncelemesiGerekli(sayim.id)) {
       db.exec('ROLLBACK');
       return res.status(409).json({ error: 'Stok güncellemesinden önce SKT uyarılarını ve kullanılabilir adedi inceleyin.', kod: 'SKT_INCELEME' });

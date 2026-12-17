@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db } = require('../server/db');
-const { sunucuSayaclari } = require('../public/mobil/raf-sayim-cekirdek');
+const C = require('../public/mobil/raf-sayim-cekirdek');
+const { sunucuSayaclari } = C;
 
 const GS = '\x1d';
 let s;
@@ -26,6 +27,78 @@ const karekod = (gtin, seri, skt = '291231', parti = 'P1') => `01${gtin.padStart
 async function acikSayimlariKapat() {
   for (const x of (await admin.get('/api/sayimlar')).data.filter((y) => y.durum === 'acik')) await admin.post(`/api/sayimlar/${x.id}/iptal`, {});
 }
+
+test('201 kayıt: ikinci paket kesilince raf açık kalır, ayrı kapanış doğrulanır ve tekrarlanabilir', async () => {
+  await acikSayimlariKapat();
+  const sayim = (await eczaci.post('/api/sayimlar', { tur: 'karekod' })).data;
+  const url = `/api/raf-sayim/${sayim.id}`;
+  const taslak = C.yeniTaslak({ sahip: '2:1', sayimId: sayim.id, bolumAdi: 'Deneme Raf 1' });
+  for (let i = 0; i < 201; i++) C.okumaEkle(taslak, karekod('8699504010012', 'DENEME' + i));
+  taslak.bolum.durum = 'bitti';
+  const gecersizPaket = await eczaci.post(url + '/okumalar', {
+    paketli: true,
+    bolum: { istemci_id: taslak.bolum.istemci_id, ad: taslak.bolum.ad, durum: 'acik' },
+    okumalar: taslak.okumalar.map(({ id, ham }, i) => ({ id, ham, sira: i + 1 }))
+  });
+  assert.equal(gecersizPaket.status, 400);
+  const depo = C.bellekDepo();
+  let kes = true;
+  let kapanisiKes = true;
+  let istek;
+  const paketler = [];
+  const secenek = {
+    kaydet: depo.yaz,
+    gonder: async (govde) => {
+      assert.equal(govde.bolum.durum, 'acik');
+      paketler.push(govde.okumalar.length);
+      if (kes && govde.okumalar.length === 1) throw new Error('Bağlantı kesildi');
+      const yanit = await eczaci.post(url + '/okumalar', govde);
+      assert.equal(yanit.status, 200);
+      return yanit.data;
+    },
+    kapat: async (govde) => {
+      istek = govde;
+      if (kapanisiKes) throw new Error('Kapanış isteği kesildi');
+      const adres = url + '/bolum-kapat';
+      for (const alan of ['son_sira', 'kayit_sayisi', 'surum']) {
+        assert.equal((await eczaci.post(adres, { ...govde, [alan]: govde[alan] - 1 })).status, 409);
+      }
+      const yanit = await eczaci.post(adres, govde);
+      assert.equal(yanit.status, 200);
+      throw new Error('Kapanış yanıtı kayboldu');
+    }
+  };
+  await assert.rejects(C.esitle(taslak, secenek), /Bağlantı kesildi/);
+  const ara = (await eczaci.get(url + '/sonuc')).data;
+  assert.equal(ara.bolumler[0].durum, 'acik');
+  assert.equal(ara.bolumler[0].okunan, 200);
+  assert.equal(istek, undefined);
+  assert.equal((await eczaci.post(`/api/sayimlar/${sayim.id}/tamamla`, {})).data.kod, 'RAF_ACIK');
+  kes = false;
+  const geri = await depo.oku(taslak.anahtar);
+  await assert.rejects(C.esitle(geri, secenek), /Kapanış isteği kesildi/);
+  assert.equal((await eczaci.get(url + '/sonuc')).data.bolumler[0].durum, 'acik');
+  assert.equal(C.ozet(geri).bekleyen, 0);
+  kapanisiKes = false;
+  await assert.rejects(C.esitle(geri, secenek), /Kapanış yanıtı kayboldu/);
+  assert.deepEqual(paketler, [200, 1, 1]);
+  assert.equal(geri.bolum.gonderilen_durum, 'acik');
+  const tekrar = await depo.oku(taslak.anahtar);
+  await C.esitle(tekrar, {
+    ...secenek,
+    gonder: async () => assert.fail('Onaylanan kayıtlar tekrar gönderilmemeli'),
+    kapat: async (govde) => {
+      assert.deepEqual(govde, istek);
+      const yanit = await eczaci.post(url + '/bolum-kapat', govde);
+      assert.equal(yanit.status, 200);
+      return yanit.data;
+    }
+  });
+  assert.equal(tekrar.bolum.gonderilen_durum, 'bitti');
+  const son = (await eczaci.get(url + '/sonuc')).data;
+  assert.equal(son.bolumler[0].okunan, 201);
+  assert.equal(son.satirlar[0].sayilan, 201);
+});
 
 test('raf sayımı: çoklu okuma tekilleşir, yeniden gönderim sayacı artırmaz, kasiyer kör sayar ve onaylayamaz', async () => {
   await acikSayimlariKapat();

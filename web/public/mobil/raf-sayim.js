@@ -41,6 +41,15 @@ window.EczamRafSayim = (M) => {
   M.ekranTemizle.push(aktifTemizle);
   window.addEventListener('online', () => {
     if (aktif?.onlineOldu) aktif.onlineOldu();
+    for (const plan of arkaPlan.values()) {
+      plan.sifirla();
+      plan.planla(0);
+    }
+    taslaklar().then((liste) => {
+      const [ekran, sorgu] = location.hash.split('?');
+      const acikAnahtar = ekran === '#/raf-sayim-tara' ? new URLSearchParams(sorgu).get('t') : null;
+      for (const t of liste) if (t.anahtar !== acikAnahtar) arkaPlaniBaslat(t);
+    }).catch(() => {});
   });
   window.addEventListener('offline', () => {
     if (aktif?.offlineOldu) aktif.offlineOldu();
@@ -66,13 +75,15 @@ window.EczamRafSayim = (M) => {
     if (!kapsam || !C.taslakKapsamaUygunMu(taslak, kapsam)) return Promise.resolve({ gonderilen: 0, kapsamDisi: true });
     if (esitlemeler.has(taslak.anahtar)) return esitlemeler.get(taslak.anahtar);
     let sunucuYaniti = false;
+    const istek = async (yol, govde) => {
+      const yanit = await post(`/api/raf-sayim/${taslak.sayim_id}/${yol}`, govde);
+      sunucuYaniti = true;
+      return yanit;
+    };
     const is = C.esitle(taslak, {
       kapsam: () => aktifKapsam(taslak.sayim_id, taslak.bolum?.istemci_id),
-      gonder: async (govde) => {
-        const y = await post(`/api/raf-sayim/${taslak.sayim_id}/okumalar`, govde);
-        sunucuYaniti = true;
-        return y;
-      },
+      gonder: (govde) => istek('okumalar', govde),
+      kapat: (govde) => istek('bolum-kapat', govde),
       kaydet
     }).then((gonderilen) => ({ gonderilen, sunucuYaniti }), (hata) => ({ hata, sunucuYaniti }))
       .finally(() => {
@@ -83,19 +94,66 @@ window.EczamRafSayim = (M) => {
     return is;
   }
 
+  const arkaPlan = new Map();
+  const yenidenDenenebilir = (e) => e && (!e.durum || [408, 425, 429].includes(e.durum) || e.durum >= 500);
+  function arkaPlaniDurdur(anahtar) {
+    arkaPlan.get(anahtar)?.durdur();
+    arkaPlan.delete(anahtar);
+    return esitlemeler.get(anahtar);
+  }
+
+  function arkaPlaniBaslat(taslak) {
+    const { anahtar } = taslak;
+    if (arkaPlan.has(anahtar) || !C.esitlemeBekliyor(taslak)) return;
+    let calisiyor = false;
+    const plan = C.gonderimZamanlayici(async () => {
+      if (!navigator.onLine || calisiyor) return;
+      calisiyor = true;
+      try {
+        await esitlemeler.get(anahtar);
+        const t = await depo().oku(anahtar);
+        if (arkaPlan.get(anahtar) !== plan) return;
+        if (!t || !C.esitlemeBekliyor(t)) {
+          arkaPlaniDurdur(anahtar);
+          return;
+        }
+        const sonuc = await esitle(t);
+        if (arkaPlan.get(anahtar) !== plan) return;
+        if (C.esitlemeBekliyor(t) && yenidenDenenebilir(sonuc.hata)) {
+          plan.yenidenDene();
+        } else {
+          arkaPlaniDurdur(anahtar);
+          if (!sonuc.hata && t.bolum.gonderilen_durum === 'bitti' && location.hash === '#/raf-sayim') {
+            girisEkrani().catch(() => {});
+          }
+        }
+      } catch {
+        if (arkaPlan.get(anahtar) === plan) plan.yenidenDene();
+      } finally {
+        calisiyor = false;
+      }
+    });
+    arkaPlan.set(anahtar, plan);
+    plan.planla(0);
+  }
+
   // Ürün adı: önce telefondaki katalog (çevrimdışı da çalışır), sonra sunucu yanıtı
   const adlar = new Map();
   M.oturumTemizle?.push(() => {
     aktifTemizle();
+    for (const anahtar of arkaPlan.keys()) arkaPlaniDurdur(anahtar);
     adlar.clear();
   });
   window.EczamRafSayimOturum = {
     bekleyenTaslaklar: async () => (await taslaklar()).filter((t) => !t.kapali && C.ozet(t).bekleyen > 0)
       .map((t) => ({ anahtar: t.anahtar, sayimId: t.sayim_id, bolumAdi: t.bolum.ad, bekleyen: C.ozet(t).bekleyen })),
     bekleyenleriGonder: async () => {
-      const liste = (await taslaklar()).filter((t) => !t.kapali && C.ozet(t).bekleyen > 0);
+      const liste = (await taslaklar()).filter(C.esitlemeBekliyor);
       let kalan = 0;
-      for (const t of liste) {
+      for (const kayit of liste) {
+        await arkaPlaniDurdur(kayit.anahtar);
+        const t = await depo().oku(kayit.anahtar);
+        if (!t) continue;
         const r = await esitle(t);
         const o = C.ozet(t);
         if (!r.hata && !o.bekleyen && t.bolum.gonderilen_durum === 'bitti' && !yerelKontroller(t).length) {
@@ -122,12 +180,15 @@ window.EczamRafSayim = (M) => {
   // ---------- Ekran 1: sayım ve raf/bölüm seçimi ----------
   function taslakSatiri(t) {
     const o = C.ozet(t);
-    const incele = t.bolum.gonderilen_durum === 'bitti' && !o.bekleyen && yerelKontroller(t).length;
-    const durum = incele ? 'Kontrol' : t.kapali ? 'Sayım kapanmış' : t.bolum.durum === 'bitti' ? 'Gönderim bekliyor' : BOLUM_DURUM[t.bolum.durum];
+    const bitti = t.bolum.gonderilen_durum === 'bitti' && !o.bekleyen;
+    const incele = bitti && yerelKontroller(t).length;
+    const durum = incele ? 'Kontrol' : t.kapali ? 'Sayım kapanmış' : bitti ? 'Bitti' : t.bolum.durum === 'bitti' ? 'Gönderim bekliyor' : BOLUM_DURUM[t.bolum.durum];
     const dugme = t.kapali
       ? `<button class="hap" data-taslak-sil="${esc(t.anahtar)}">Sil</button>`
       : incele
         ? `<a class="hap" href="#/raf-sayim-sonuc?id=${t.sayim_id}">${cevir('Kontrol kayıtları')}</a>`
+        : bitti
+        ? `<a class="hap" href="#/raf-sayim-sonuc?id=${t.sayim_id}">Sonuç</a>`
         : t.bolum.durum === 'bitti'
         ? `<button class="hap" data-taslak-gonder="${esc(t.anahtar)}">Gönder</button>`
         : `<a class="hap secili" href="#/raf-sayim-tara?t=${encodeURIComponent(t.anahtar)}">Devam et</a>`;
@@ -148,7 +209,7 @@ window.EczamRafSayim = (M) => {
     const yerel = await taslaklar();
     if (!kutu.isConnected) return;
     // Bekleyen okumalar arka planda gönderilir (bağlantı varsa)
-    if (!hata) for (const t of yerel) if (!t.kapali && C.ozet(t).bekleyen) esitle(t);
+    for (const t of yerel) arkaPlaniBaslat(t);
     const s = bilgi && bilgi.sayim;
     const yetki = (bilgi && bilgi.yetki) || {};
     const bolumler = (bilgi && bilgi.bolumler) || [];
@@ -218,8 +279,10 @@ window.EczamRafSayim = (M) => {
       girisEkrani();
     }));
     kutu.querySelectorAll('[data-taslak-gonder]').forEach((b) => (b.onclick = async () => {
-      const t = yerel.find((x) => x.anahtar === b.dataset.taslakGonder);
       b.disabled = true;
+      await arkaPlaniDurdur(b.dataset.taslakGonder);
+      const t = await depo().oku(b.dataset.taslakGonder);
+      if (!t) return girisEkrani();
       const r = await esitle(t);
       if (r.hata) toast(r.hata.cevrimdisi ? 'Bağlantı yok; taslak telefonda saklanıyor' : r.hata.message);
       else if (!C.ozet(t).bekleyen && t.bolum.gonderilen_durum === 'bitti' && !yerelKontroller(t).length) await depo().sil(t.anahtar);
@@ -281,7 +344,10 @@ window.EczamRafSayim = (M) => {
   async function taraEkrani(params) {
     aktifTemizle();
     const anahtar = params.get('t') || '';
+    const hedef = location.hash;
+    await arkaPlaniDurdur(anahtar);
     const taslak = anahtar ? await depo().oku(anahtar).catch(() => null) : null;
+    if (location.hash !== hedef) return;
     if (!taslak || !C.taslakKapsamaUygunMu(taslak, aktifKapsam())) {
       location.hash = '#/raf-sayim';
       return;
@@ -289,6 +355,10 @@ window.EczamRafSayim = (M) => {
     if (taslak.kapali) {
       toast('Bu sayım kapanmış');
       location.hash = '#/raf-sayim';
+      return;
+    }
+    if (taslak.bolum.durum === 'bitti') {
+      location.hash = C.esitlemeBekliyor(taslak) ? '#/raf-sayim' : '#/raf-sayim-sonuc?id=' + taslak.sayim_id;
       return;
     }
     cerceve('Raf sayımı', 'tara', `<section class="rs-ekran" aria-label="Raf sayımı kamerası">
@@ -320,7 +390,7 @@ window.EczamRafSayim = (M) => {
     // Kalıcı yazım: üst üste okumalar tek yazıma toplanır, sıra korunur.
     // Yazma başarısız olursa veya kalıcı depo yoksa tarama güvenli durdurulur.
     let yaziliyor = null;
-    let kirli = false;
+    let sonrakiYazim = null;
     let kayitHatasi = depo().kalici === false ? Object.assign(new Error('Telefonda kalıcı depolama kullanılamıyor'), { kod: 'KALICI_DEPO_YOK' }) : null;
     let kayitDurduruldu = Boolean(kayitHatasi);
     let duraklatildi = false;
@@ -371,16 +441,22 @@ window.EczamRafSayim = (M) => {
     };
 
     const kaydet = () => {
-      kirli = true;
-      if (yaziliyor) return yaziliyor;
-      yaziliyor = (async () => {
-        while (kirli) {
-          kirli = false;
-          await taslagiYaz(taslak);
+      if (yaziliyor) {
+        if (!sonrakiYazim) {
+          sonrakiYazim = yaziliyor.then(() => {
+            sonrakiYazim = null;
+            return kaydet();
+          }, (e) => {
+            sonrakiYazim = null;
+            throw e;
+          });
         }
+        return sonrakiYazim;
+      }
+      yaziliyor = taslagiYaz(taslak).then(() => {
         kayitHatasi = null;
         kayitDurduruldu = false;
-      })().catch((e) => {
+      }).catch((e) => {
         kayitHatasi = e;
         kayitDurduruldu = true;
         kamerayiKapat();
@@ -426,6 +502,9 @@ window.EczamRafSayim = (M) => {
           ag.textContent = cevir('Sunucu yanıtı bekleniyor');
           ag.dataset.durum = 'belirsiz';
         }
+      } else if (taslak.bolum.durum === 'bitti' && C.esitlemeBekliyor(taslak)) {
+        ag.textContent = cevir('Raf kapanışı için sunucu onayı bekleniyor');
+        ag.dataset.durum = !navigator.onLine ? 'cevrimdisi' : 'gonderiliyor';
       } else if (!navigator.onLine || sunucuDurumu === 'yanit_yok') {
         ag.textContent = cevir('Sunucu yanıt vermiyor');
         ag.dataset.durum = 'cevrimdisi';
@@ -439,12 +518,13 @@ window.EczamRafSayim = (M) => {
       if (sonOkuma) sonKarti(sonOkuma, son.dataset.tekrar === 'true');
     };
 
-    let esZaman = null;
-    const esitlePlanla = (bekle = 500) => {
-      clearTimeout(esZaman);
-      esZaman = setTimeout(async () => {
-        if (!canli() || kayitDurduruldu) return;
+    let esYaziliyor = false;
+    const esZaman = C.gonderimZamanlayici(async () => {
+      if (!canli() || kayitDurduruldu || esYaziliyor || !navigator.onLine) return;
+      esYaziliyor = true;
+      try {
         try { await kaydet(); } catch { return; }
+        if (!canli()) return;
         const once = new Set(taslak.okumalar.filter((x) => x.sonuc).map((x) => x.id));
         const r = await esitle(taslak, kaydet);
         if (!canli()) return;
@@ -466,16 +546,21 @@ window.EczamRafSayim = (M) => {
           T.bildir(durum === 'onayli' ? 'yeni' : durum === 'tekrar' ? 'zaten' : 'uyari');
         }
         guncelle();
-        if (r.hata && C.ozet(taslak).bekleyen) esitlePlanla(15000);
-      }, bekle);
-    };
+        if (!C.esitlemeBekliyor(taslak)) esZaman.sifirla();
+        else if (yenidenDenenebilir(r.hata)) esZaman.yenidenDene();
+        else if (!r.hata) esZaman.planla();
+      } finally {
+        esYaziliyor = false;
+      }
+    });
+    const esitlePlanla = (bekle) => esZaman.planla(bekle);
 
     const kameraDurumu = (o) => {
       const durum = C.kutuDurumu(o);
       return durum === 'okundu' || durum === 'kaydedildi' ? 'bekleyen' : durum;
     };
     const isle = (metinler, { elle = false } = {}) => {
-      if (kayitDurduruldu) return metinler.map(() => 'yoksay');
+      if (kayitDurduruldu || taslak.bolum.durum === 'bitti') return metinler.map(() => 'yoksay');
       return metinler.map((metin) => {
         const r = C.okumaEkle(taslak, metin, { elle });
         if (r.durum === 'kontrol') {
@@ -523,7 +608,7 @@ window.EczamRafSayim = (M) => {
 
     async function kameraAc() {
       kamerayiKapat();
-      if (kayitDurduruldu) return;
+      if (kayitDurduruldu || taslak.bolum.durum === 'bitti') return;
       const yer = $('#rs-kamera');
       if (!yer) return;
       yer.classList.remove('kapali');
@@ -536,7 +621,7 @@ window.EczamRafSayim = (M) => {
       try {
         const k = await T.baslat(yer, { okundu: (liste) => isle(liste), durumlar: C.SAYAC_DURUMLARI });
         if (!k) return;
-        if (!yer.isConnected || duraklatildi || kayitDurduruldu) {
+        if (!yer.isConnected || duraklatildi || kayitDurduruldu || taslak.bolum.durum === 'bitti') {
           k.dur();
           return;
         }
@@ -562,9 +647,12 @@ window.EczamRafSayim = (M) => {
 
     // Ani kapanma / arka plana geçmede bekleyen okumaları hemen kalıcı depoya yaz
     const acilKaydet = () => {
-      if ((kirli || C.ozet(taslak).okundu > 0) && !kayitDurduruldu) kaydet().catch(() => {});
+      if ((sonrakiYazim || C.ozet(taslak).okundu > 0) && !kayitDurduruldu) kaydet().catch(() => {});
     };
-    const gorunurlukDegisti = () => { if (document.visibilityState === 'hidden') acilKaydet(); };
+    const gorunurlukDegisti = () => {
+      if (document.visibilityState === 'hidden') acilKaydet();
+      else if (C.esitlemeBekliyor(taslak)) esitlePlanla(0);
+    };
     document.addEventListener('visibilitychange', gorunurlukDegisti);
     window.addEventListener('pagehide', acilKaydet);
 
@@ -575,6 +663,7 @@ window.EczamRafSayim = (M) => {
       onlineOldu: () => {
         sunucuDurumu = 'belirsiz';
         guncelle();
+        esZaman.sifirla();
         esitlePlanla(0);
       },
       offlineOldu: () => {
@@ -582,7 +671,7 @@ window.EczamRafSayim = (M) => {
         guncelle();
       },
       cevreTemizle: () => {
-        clearTimeout(esZaman);
+        esZaman.durdur();
         document.removeEventListener('visibilitychange', gorunurlukDegisti);
         window.removeEventListener('pagehide', acilKaydet);
       }
@@ -606,7 +695,7 @@ window.EczamRafSayim = (M) => {
       girdi.value = '';
     };
     $('#rs-duraklat').onclick = () => {
-      if (kayitDurduruldu) return;
+      if (kayitDurduruldu || taslak.bolum.durum === 'bitti') return;
       duraklatildi = !duraklatildi;
       const dugme = $('#rs-duraklat');
       if (duraklatildi) {
@@ -629,7 +718,7 @@ window.EczamRafSayim = (M) => {
       const o = C.ozet(taslak);
       if (!window.confirm(`"${taslak.bolum.ad}" · ${sayacMetni(o)}. Bölüm bitirilip kaydedilsin mi?`)) return;
       kamerayiKapat();
-      clearTimeout(esZaman);
+      esZaman.durdur();
       const dugme = $('#rs-bitir');
       dugme.disabled = true;
       taslak.bolum.durum = 'bitti';
@@ -637,7 +726,8 @@ window.EczamRafSayim = (M) => {
         dugme.disabled = false;
         return;
       }
-      const r = await esitle(taslak, kaydet);
+      const r = navigator.onLine ? await esitle(taslak, kaydet) : { hata: true };
+      if (!canli()) return;
       if (!r.hata && !C.ozet(taslak).bekleyen && taslak.bolum.gonderilen_durum === 'bitti') {
         if (!yerelKontroller(taslak).length) await depo().sil(taslak.anahtar).catch(() => {});
         await bekleyenSayisiniYaz();
@@ -645,7 +735,7 @@ window.EczamRafSayim = (M) => {
         location.hash = '#/raf-sayim-sonuc?id=' + taslak.sayim_id;
         return;
       }
-      toast(taslak.kapali ? 'Sayım kapanmış; okumalar gönderilemedi' : 'Sunucu onayı bekleyen okumalar var');
+      toast(taslak.kapali ? 'Sayım kapanmış; okumalar gönderilemedi' : 'Raf kapanışı için sunucu onayı bekleniyor');
       location.hash = '#/raf-sayim';
     };
   }

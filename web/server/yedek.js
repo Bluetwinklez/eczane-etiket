@@ -60,6 +60,7 @@ const TABLO_SIRASI = [
   'sayimlar',
   'sayim_kalemleri',
   'sayim_bolumleri',
+  'sayim_okuma_yanitlari',
   'sayim_karekodlari',
   'sayim_barkod_okumalari',
   'sayim_duzeltmeleri',
