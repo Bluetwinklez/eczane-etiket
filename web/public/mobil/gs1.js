@@ -26,39 +26,37 @@
     return s;
   }
 
-  function tarihGecerliMi(yymmdd) {
-    if (!/^\d{6}$/.test(yymmdd)) return false;
-    const ay = Number(yymmdd.slice(2, 4));
-    const gun = Number(yymmdd.slice(4, 6));
-    return ay >= 1 && ay <= 12 && gun >= 0 && gun <= 31;
-  }
-
   // YYMMDD -> YYYY-AA-GG; GS1'de gun "00" ayin son gunu demektir
   function tarihCevir(yymmdd) {
-    if (!tarihGecerliMi(yymmdd)) return null;
+    if (typeof yymmdd !== 'string' || !/^\d{6}$/.test(yymmdd)) return null;
     const yil = 2000 + Number(yymmdd.slice(0, 2));
     const ay = Number(yymmdd.slice(2, 4));
-    let gun = Number(yymmdd.slice(4, 6));
-    if (gun === 0) gun = new Date(Date.UTC(yil, ay, 0)).getUTCDate();
-    return `${yil}-${String(ay).padStart(2, '0')}-${String(gun).padStart(2, '0')}`;
+    const gun = Number(yymmdd.slice(4, 6));
+    if (ay < 1 || ay > 12) return null;
+    const sonGun = new Date(Date.UTC(yil, ay, 0)).getUTCDate();
+    if (gun > sonGun) return null;
+    return `${yil}-${yymmdd.slice(2, 4)}-${String(gun || sonGun).padStart(2, '0')}`;
   }
 
   function alanGecerliMi(ai, deger) {
     if (ai === '01') return /^\d{14}$/.test(deger);
-    if (TARIH_AI.has(ai)) return tarihGecerliMi(deger);
     return deger.length >= 1 && deger.length <= 20 && !deger.includes(GS);
   }
 
   // Geri izlemeli ayristirma: her AI en fazla bir kez gecebilir
-  function ayristir(s, kullanilan = {}) {
+  function ayristir(s, kullanilan = {}, tahmini = false) {
     if (s.length === 0) return kullanilan;
     if (s[0] === GS) return ayristir(s.slice(1), kullanilan);
     const ai = s.slice(0, 2);
-    if (kullanilan[ai] !== undefined) return null;
+    if (kullanilan[ai] !== undefined) {
+      // Yinelenen tarihi daha uzun bir seri/parti alanına gömerek kabul etme.
+      return TARIH_AI.has(ai) ? { ...kullanilan, [ai]: null } : null;
+    }
 
     if (SABIT_UZUNLUK[ai]) {
-      const deger = s.slice(2, 2 + SABIT_UZUNLUK[ai]);
-      if (deger.length !== SABIT_UZUNLUK[ai] || !alanGecerliMi(ai, deger)) return null;
+      const deger = s.slice(2, 2 + SABIT_UZUNLUK[ai]).split(GS, 1)[0];
+      if (ai === '01' && !alanGecerliMi(ai, deger)) return null;
+      if (TARIH_AI.has(ai) && tahmini && !/^\d{1,6}$/.test(deger)) return null;
       return ayristir(s.slice(2 + deger.length), { ...kullanilan, [ai]: deger });
     }
 
@@ -73,7 +71,7 @@
       // GS yok: kalanin tamami gecerli ayrisana kadar en kisa bolmeden basla
       for (let uzunluk = 1; uzunluk <= Math.min(20, govde.length); uzunluk++) {
         const deger = govde.slice(0, uzunluk);
-        const sonuc = ayristir(govde.slice(uzunluk), { ...kullanilan, [ai]: deger });
+        const sonuc = ayristir(govde.slice(uzunluk), { ...kullanilan, [ai]: deger }, true);
         if (sonuc) return sonuc;
       }
       return null;
@@ -87,22 +85,28 @@
     let m;
     let eslesen = '';
     while ((m = re.exec(s)) !== null) {
+      if (Object.hasOwn(alanlar, m[1])) return null;
       alanlar[m[1]] = m[2].trim();
       eslesen += m[0];
     }
     if (eslesen.replace(/\s/g, '') !== s.replace(/\s/g, '')) return null;
     for (const [ai, deger] of Object.entries(alanlar)) {
-      if ((SABIT_UZUNLUK[ai] || DEGISKEN.has(ai)) && !alanGecerliMi(ai, deger)) return null;
+      if ((ai === '01' || DEGISKEN.has(ai)) && !alanGecerliMi(ai, deger)) return null;
     }
     return alanlar;
   }
 
-  function karekodCoz(ham) {
+  function karekodAlanlari(ham) {
     const s = normallestir(ham);
     if (!s || s.length > 240) return null;
-    const alanlar = s.startsWith('(') ? parantezliAyristir(s) : ayristir(s);
-    if (!alanlar || !alanlar['01']) return null;
+    return s.startsWith('(') ? parantezliAyristir(s) : ayristir(s);
+  }
 
+  // Takvim doğrulaması ayrıştırmadan sonra yapılır. Böylece ayırıcı kaybolduğunda
+  // takvim dışı bir tarih geriye izleme sırasında seri/parti alanına yutulmaz.
+  const tarihHatasi = (alanlar) => [...TARIH_AI].some((ai) => Object.hasOwn(alanlar, ai) && !tarihCevir(alanlar[ai]));
+
+  function karekodOlustur(alanlar) {
     const gtin = alanlar['01'];
     return {
       gtin,
@@ -110,22 +114,39 @@
       barkod: gtin.startsWith('0') ? gtin.slice(1) : gtin,
       seri_no: alanlar['21'] || null,
       parti_no: alanlar['10'] || null,
-      skt: alanlar['17'] ? tarihCevir(alanlar['17']) : null,
-      uretim_tarihi: alanlar['11'] ? tarihCevir(alanlar['11']) : null
+      skt: tarihCevir(alanlar['17']),
+      uretim_tarihi: tarihCevir(alanlar['11'])
     };
   }
 
-  // Okutulan metin GS1 karekoda benziyor mu (sembol on eki, GS ayirici, parantezli bicim ya da 01+14 hane ve ardindan AI)
+  function karekodCoz(ham) {
+    const alanlar = karekodAlanlari(ham);
+    return alanlar?.['01'] && !tarihHatasi(alanlar) ? karekodOlustur(alanlar) : null;
+  }
+
+  // Okutulan metin GS1 karekoda benziyor mu (sembol on eki, GS ayirici, parantezli bicim ya da 01+14 hane)
   function karekodMu(metin) {
     const t = String(metin || '').trim();
-    return /^\][A-Za-z]\d/.test(t) || t.includes(GS) || t.startsWith('(01)') || /^01\d{14}(10|11|17|21)/.test(t);
+    const s = normallestir(t);
+    return /^\][A-Za-z]\d/.test(t) || t.includes(GS) || s.includes(GS) || s.startsWith('(01)') || /^01\d{14}/.test(s);
   }
 
   // Seri numarasiz duz barkod (EAN-13, EAN-8, GTIN-14)
   const barkodMu = (metin) => /^\d{8}$|^\d{12,14}$/.test(String(metin || '').trim());
 
+  function rafOkumasiCoz(ham) {
+    const alanlar = karekodAlanlari(ham);
+    if (alanlar?.['01']) {
+      if (!alanlar['17'] || tarihHatasi(alanlar)) return { hata: 'skt_belirsiz', gtin: alanlar['01'] };
+      return { karekod: karekodOlustur(alanlar) };
+    }
+    if (karekodMu(ham)) return { hata: 'bozuk' };
+    if (barkodMu(ham)) return { barkod: String(ham).trim() };
+    return { hata: 'tanimsiz' };
+  }
+
   // GTIN karsilastirma anahtari: bastaki sifirlar atilir (EAN-13 ile GTIN-14 ayni urunu gosterir)
   const gtinAnahtar = (g) => String(g || '').replace(/\D/g, '').replace(/^0+/, '');
 
-  return { karekodCoz, karekodMu, barkodMu, gtinAnahtar, normallestir, tarihCevir, GS };
+  return { karekodCoz, rafOkumasiCoz, karekodMu, barkodMu, gtinAnahtar, normallestir, tarihCevir, GS };
 });

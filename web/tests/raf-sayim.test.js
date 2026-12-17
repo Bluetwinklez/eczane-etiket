@@ -132,7 +132,11 @@ test('raf sayımı: çoklu okuma tekilleşir, yeniden gönderim sayacı artırma
 
   // Onay: kasiyer stoğa işleyemez; eczacı onaylayınca sayım farkı hareketiyle stok değişir
   assert.equal((await kasiyer.post(`/api/sayimlar/${sayim.id}/tamamla`, {})).status, 403);
-  const onay = await eczaci.post(`/api/sayimlar/${sayim.id}/tamamla`, {});
+  const inceleme = await eczaci.post(`/api/sayimlar/${sayim.id}/tamamla`, {});
+  assert.equal(inceleme.status, 409);
+  assert.equal(inceleme.data.kod, 'SKT_INCELEME');
+  assert.equal(await stok(1), parolStok);
+  const onay = await eczaci.post(`/api/sayimlar/${sayim.id}/tamamla`, { skt_incelendi: true });
   assert.equal(onay.status, 200);
   assert.equal(await stok(1), 2);
   assert.equal(await stok(2), aspirinStok);
@@ -146,6 +150,29 @@ test('raf sayımı: çoklu okuma tekilleşir, yeniden gönderim sayacı artırma
   assert.equal(kapali.data.bolumler[0].durum, 'bitti');
   assert.deepEqual([kapali.data.ozet.esit, kapali.data.ozet.eksik, kapali.data.ozet.eksik_adet], [1, 1, parolStok - 2], 'kapanıştaki kayıtlı farka göre');
   assert.equal((await kasiyer.post(url + '/okumalar', { okumalar: [okuma('8699504010029')] })).status, 409);
+});
+
+test('geçersiz ve eksik SKT ile sayısal DataMatrix sunucuda kutu oluşturmaz', async () => {
+  await acikSayimlariKapat();
+  const sayim = (await eczaci.post('/api/sayimlar', { tur: 'karekod' })).data;
+  const url = `/api/raf-sayim/${sayim.id}`;
+  const r = await eczaci.post(url + '/okumalar', {
+    okumalar: [
+      okuma(karekod('8699504010012', 'T1', '270231')),
+      okuma('010869950401001221T2'),
+      okuma(']d28699504010012'),
+      okuma('8699504010012')
+    ]
+  });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data.sonuclar.map((x) => x.durum), ['skt_belirsiz', 'skt_belirsiz', 'bozuk', 'eklendi']);
+  const masaustu = await eczaci.put(`/api/sayimlar/${sayim.id}/karekod`, { karekodlar: [karekod('8699504010012', 'T3', '270431')] });
+  assert.equal(masaustu.status, 400);
+  assert.equal(masaustu.data.kod, 'SKT_BELIRSIZ');
+  const sonuc = (await eczaci.get(url + '/sonuc')).data;
+  assert.equal(sonuc.okuma_sayaclari.onayli, 1);
+  assert.equal(sonuc.satirlar[0].sayilan, 1);
+  await eczaci.post(`/api/sayimlar/${sayim.id}/iptal`, {});
 });
 
 test('raf sayımı: bozuk istekler reddedilir, kapsam dışı ürün sistemde olmayan olarak ayrılır', async () => {

@@ -26,7 +26,7 @@
   // satıra tıklanınca okunan seri/SKT/parti görünür ve adet gerekçeyle düzeltilir.
   const RAF_SEKMELERI = [['tumu', 'Sayılan'], ['eksik', 'Eksik'], ['fazla', 'Fazla'], ['esit', 'Eşit'], ['sistemde_yok', 'Sistemde yok'], ['sayilmayan', 'Sayılmayan']];
   const BOLUM_DURUMU = { acik: '<span class="badge warn">Okunuyor</span>', duraklatildi: '<span class="badge muted">Duraklatıldı</span>', bitti: '<span class="badge ok">Bitti</span>' };
-  const SKT_ROZETI = { gecmis: '<span class="badge danger">SKT geçmiş</span>', yakin: '<span class="badge warn">SKT yakın</span>' };
+  const SKT_ROZETI = { gecmis: '<span class="badge danger">SKT geçmiş</span>', yakin: '<span class="badge warn">SKT yakın</span>', belirsiz: '<span class="badge danger">SKT belirsiz</span>' };
   function rafIzle(container, sayim) {
     const kutu = container.querySelector('#sayim-raf');
     if (!kutu) return;
@@ -52,6 +52,7 @@
       kutu.innerHTML = `
         <div class="toolbar"><h3 style="margin:0">Raf sayımı (telefon)</h3><span class="form-ipucu" style="margin:0">${sayacMetni}</span>
           <div class="spacer"></div>${sayim.durum === 'acik' ? '<span class="form-ipucu" style="margin:0" role="status">Canlı izleniyor</span>' : ''}</div>
+        ${veri.skt_inceleme ? `<p class="badge warn">${WebDil.t('Stok onayından önce SKT uyarılarını inceleyin.')}</p>` : ''}
         ${bolumler.length ? `<table><thead><tr><th>Raf / bölüm</th><th>Sayan</th><th class="num">Okuma</th><th>Durum</th><th>Son okuma</th></tr></thead><tbody>${bolumler.map((b) => `<tr>
           <td>${UI.esc(b.ad)}</td><td>${UI.esc(b.kullanici_adi || '-')}</td><td class="num">${b.okunan}</td><td>${BOLUM_DURUMU[b.durum] || UI.esc(b.durum)}</td><td>${b.son_okuma ? UI.tarih(b.son_okuma) : '-'}</td></tr>`).join('')}</tbody></table>` : ''}
         <div class="toolbar" role="tablist" aria-label="Karşılaştırma">${RAF_SEKMELERI.filter(([k]) => k !== 'sayilmayan' || sayim.durum === 'acik').map(([k, ad]) => `<button type="button" role="tab" aria-selected="${k === sekme}" class="${k === sekme ? '' : 'secondary'}" data-raf-sekme="${k}">${ad} (${sayilar[k]})</button>`).join('')}</div>
@@ -300,11 +301,12 @@
     document.getElementById('sayim-barkod').addEventListener('keydown', async (e) => {
       if (e.key !== 'Enter') return;
       e.preventDefault();
-      let kod = e.target.value.trim();
+      const kod = e.target.value.trim();
       e.target.value = '';
       if (!kod) return;
       try {
-        if (UI.karekodaBenziyor(kod)) {
+        await import('/mobil/gs1.js');
+        if (globalThis.EczamGS1.karekodMu(kod)) {
           const r = await Api.put(`/api/sayimlar/${s.id}/karekod`, { karekodlar: [kod] });
           const k = r.sonuclar[0];
           const satir = s.urunler.find((x) => x.id === k.ilac_id);
@@ -340,9 +342,12 @@
       const mesaj = WebDil.t('{sayilan} ürün sayıldı, {fark} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek (sayımdan sonraki satış ve girişler hesaba katılır) ve her fark "sayım farkı" hareketi olarak kaydedilecek. Onaylıyor musunuz?', {
         sayilan: sayilan_urun, fark: fazla + eksik
       });
-      if (!(await UI.onay(mesaj, { tehlikeli: true }))) return;
       try {
-        await Api.post(`/api/sayimlar/${s.id}/tamamla`, {});
+        const son = await Api.get(`/api/sayimlar/${s.id}?limit=1`);
+        const skt = son.skt_inceleme === true;
+        const uyari = skt ? WebDil.t('SKT uyarılarını ve kullanılabilir adetleri kontrol ederek stok farklarını onaylayın.') + ' ' : '';
+        if (!(await UI.onay(uyari + mesaj, { tehlikeli: true }))) return;
+        await Api.post(`/api/sayimlar/${s.id}/tamamla`, { skt_incelendi: skt });
         UI.toast('Sayım onaylandı, stoklar düzeltildi', 'success');
         sayimiAc(container, s.id);
       } catch (err) {

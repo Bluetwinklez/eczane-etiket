@@ -5,15 +5,15 @@
 const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
-const { karekodCoz, barkodMu } = require('../karekod');
+const { rafOkumasiCoz } = require('../public/mobil/gs1.js');
 const { gtinAnahtar } = require('../its');
 const { farkHesapla, siniflandir, ozetle, sktDurumu } = require('../sayimKarsilastir');
-const { yerelGun } = require('../zaman');
+const { gecerliGun, yerelGun } = require('../zaman');
 const { sqlTurkceKucuk } = require('../aramaMetni');
 const { URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
 const { yardimcilar } = require('./sayimlar');
 
-const { sayimGetir, kapsamSorgusu, sonHareket } = yardimcilar;
+const { sayimGetir, kapsamSorgusu, sonHareket, sktIncelemesiGerekli } = yardimcilar;
 const router = express.Router();
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const yoneticiMi = (req) => ['admin', 'eczaci'].includes(req.user.rol);
@@ -22,6 +22,7 @@ const BOLUM_DURUMLARI = new Set(['acik', 'duraklatildi', 'bitti']);
 const SONUC_DURUMLARI = ['tumu', 'esit', 'eksik', 'fazla', 'sistemde_yok', 'sayilmayan'];
 const EN_COK_OKUMA = 500;
 const geriAl = () => { try { db.exec('ROLLBACK'); } catch { /* İşlem zaten kapanmış olabilir. */ } };
+const tarihUyarisi = (skt, bugun) => (skt && !gecerliGun(skt) ? 'belirsiz' : sktDurumu(skt, bugun));
 
 function kapsamOku(sayim) {
   try { return sayim.kapsam ? JSON.parse(sayim.kapsam) : {}; } catch { return {}; }
@@ -132,10 +133,8 @@ router.post('/:id/okumalar', (req, res) => {
     let seriVar = false;
 
     const sonuclar = (req.body.okumalar || []).map((o) => {
-      const ham = o.ham.trim();
-      const k = karekodCoz(ham);
-      const duzBarkod = !k && barkodMu(ham) ? ham : null;
-      if (!k && !duzBarkod) return { id: o.id, durum: 'bozuk' };
+      const { karekod: k, barkod: duzBarkod, hata } = rafOkumasiCoz(o.ham);
+      if (hata) return { id: o.id, durum: hata === 'skt_belirsiz' ? hata : 'bozuk' };
       const kod = k ? k.gtin : duzBarkod;
       const ilac = urunBul(kod);
       const kapsamda = kapsamdaMi(kapsam, ilac);
@@ -165,7 +164,7 @@ router.post('/:id/okumalar', (req, res) => {
     const say = (d) => sonuclar.filter((s) => s.durum === d).length;
     res.json({
       bolum, sonuclar,
-      ozet: { eklenen: say('eklendi'), zaten: say('zaten'), katalogda_yok: say('katalogda_yok'), kapsam_disi: say('kapsam_disi'), bozuk: say('bozuk') }
+      ozet: { eklenen: say('eklendi'), zaten: say('zaten'), katalogda_yok: say('katalogda_yok'), kapsam_disi: say('kapsam_disi'), bozuk: say('bozuk') + say('skt_belirsiz') }
     });
   } catch (err) {
     geriAl();
@@ -231,7 +230,7 @@ router.get('/:id/sonuc', (req, res) => {
 
   const sayilanlar = sayilanSatirlar(sayim).map((s) => {
     const fark = farkHesapla(s, { kapali });
-    return { ...s, fark, sinif: siniflandir(fark), skt_durumu: sktDurumu(s.en_yakin_skt, bugun), fark_degeri: Math.round(fark * s.alis_fiyati * 100) / 100 };
+    return { ...s, fark, sinif: siniflandir(fark), skt_durumu: tarihUyarisi(s.en_yakin_skt, bugun), fark_degeri: Math.round(fark * s.alis_fiyati * 100) / 100 };
   });
   const yoklar = sistemdeYokGruplari(sayim, urunBul);
   const { sql: kapsamSql, params: kapsamParams } = kapsamSorgusu(sayim);
@@ -251,7 +250,7 @@ router.get('/:id/sonuc', (req, res) => {
   if (durum === 'sistemde_yok') {
     const liste = yoklar.filter((g) => araUygun(g.kod, g.katalog_adi));
     toplam = liste.length;
-    satirlar = liste.slice(offset, offset + limit).map((g) => ({ ...g, skt_durumu: sktDurumu(g.en_yakin_skt, bugun) }));
+    satirlar = liste.slice(offset, offset + limit).map((g) => ({ ...g, skt_durumu: tarihUyarisi(g.en_yakin_skt, bugun) }));
   } else if (durum === 'sayilmayan') {
     const filtre = q ? ` AND (instr(${sqlTurkceKucuk('i.ad')}, ?) > 0 OR instr(i.barkod, ?) > 0)` : '';
     const params = [...kapsamParams, ...(q ? [q, q] : [])];
@@ -269,7 +268,8 @@ router.get('/:id/sonuc', (req, res) => {
   const korOzet = { sayilan_urun: ozet.sayilan_urun, sayilan_kutu: ozet.sayilan_kutu, seri_yok_kutu: ozet.seri_yok_kutu, sistemde_yok: ozet.sistemde_yok, sistemde_yok_kutu: ozet.sistemde_yok_kutu };
   const tam = db.prepare(`SELECT s.*, u.ad_soyad AS kullanici_adi, o.ad_soyad AS onaylayan_adi FROM sayimlar s
     LEFT JOIN kullanicilar u ON u.id = s.kullanici_id LEFT JOIN kullanicilar o ON o.id = s.onaylayan_id WHERE s.id = ?`).get(sayim.id);
-  res.json({ sayim: sayimOzeti(tam), kor, durum, ozet: kor ? korOzet : ozet, okuma_sayaclari: okumaSayaclari, bolumler: bolumler(sayim.id), satirlar, toplam });
+  const sktInceleme = !kor && sayim.durum === 'acik' && sktIncelemesiGerekli(sayim.id, bugun);
+  res.json({ sayim: sayimOzeti(tam), kor, durum, ozet: kor ? korOzet : ozet, okuma_sayaclari: okumaSayaclari, bolumler: bolumler(sayim.id), satirlar, toplam, skt_inceleme: sktInceleme });
 });
 
 // Ürün satırına dokununca: okunan seri/SKT/parti, seri numarasız okumalar ve gerekçeli düzeltmeler
@@ -286,7 +286,7 @@ router.get('/:id/urun/:ilacId', (req, res) => {
   const seriler = db.prepare(`SELECT c.seri_no, c.skt, c.parti_no, c.zaman, b.ad AS bolum_adi, u.ad_soyad AS kullanici_adi
     FROM sayim_karekodlari c LEFT JOIN sayim_bolumleri b ON b.id = c.bolum_id LEFT JOIN kullanicilar u ON u.id = c.kullanici_id
     WHERE c.sayim_id = ? AND c.ilac_id = ? ORDER BY c.skt IS NULL, c.skt, c.id LIMIT 2000`).all(sayim.id, ilacId)
-    .map((s) => ({ ...s, skt_durumu: sktDurumu(s.skt, bugun) }));
+    .map((s) => ({ ...s, skt_durumu: s.skt ? tarihUyarisi(s.skt, bugun) : 'belirsiz' }));
   const seriYok = db.prepare(`SELECT o.barkod, o.zaman, b.ad AS bolum_adi, u.ad_soyad AS kullanici_adi
     FROM sayim_barkod_okumalari o LEFT JOIN sayim_bolumleri b ON b.id = o.bolum_id LEFT JOIN kullanicilar u ON u.id = o.kullanici_id
     WHERE o.sayim_id = ? AND o.ilac_id = ? ORDER BY o.id LIMIT 2000`).all(sayim.id, ilacId);
@@ -305,7 +305,7 @@ router.get('/:id/bilinmeyen/:kod', (req, res) => {
   const bugun = yerelGun();
   const seriler = db.prepare(`SELECT c.seri_no, c.skt, c.parti_no, c.zaman, b.ad AS bolum_adi FROM sayim_karekodlari c
     LEFT JOIN sayim_bolumleri b ON b.id = c.bolum_id WHERE c.sayim_id = ? AND c.ilac_id IS NULL AND c.gtin = ? ORDER BY c.id LIMIT 2000`)
-    .all(sayim.id, kod).map((s) => ({ ...s, skt_durumu: sktDurumu(s.skt, bugun) }));
+    .all(sayim.id, kod).map((s) => ({ ...s, skt_durumu: s.skt ? tarihUyarisi(s.skt, bugun) : 'belirsiz' }));
   const seriYok = db.prepare(`SELECT o.barkod, o.zaman, b.ad AS bolum_adi FROM sayim_barkod_okumalari o
     LEFT JOIN sayim_bolumleri b ON b.id = o.bolum_id WHERE o.sayim_id = ? AND o.ilac_id IS NULL AND ltrim(o.barkod, '0') = ? ORDER BY o.id LIMIT 2000`)
     .all(sayim.id, kod);

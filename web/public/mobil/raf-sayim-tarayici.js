@@ -14,6 +14,11 @@
   const DETEKTOR_BICIMLERI = ['data_matrix', 'ean_13', 'ean_8', 'code_128', 'qr_code'];
   const EN_BUYUK_KENAR = 1280;
 
+  // Sayım çekirdeği ve sunucu, yalnız metin alan eski istemcilerle aynı biçimi kullanır.
+  function okumaMetni(metin, dataMatrix) {
+    return dataMatrix && !/^\]d\d/i.test(metin) ? ']d2' + metin : metin;
+  }
+
   // Kareyi örtüşen döşemelere böler (1 = bütün kare). Kenardaki kod iki döşemeye de girsin diye %20 örtüşme.
   function dosemeler(genislik, yukseklik, izgaralar = [1, 2, 3], ortusme = 0.2) {
     const liste = [];
@@ -123,8 +128,10 @@
         const parca = tam ? kaynak : kaynak.crop(b.x, b.y, b.w, b.h);
         const sonuc = o.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(parca)));
         const metin = sonuc.getText();
-        if (metin && !bulunan.has(metin)) {
-          bulunan.set(metin, { metin, noktalar: (sonuc.getResultPoints() || []).filter(Boolean).map((p) => ({ x: p.getX() + b.x, y: p.getY() + b.y })) });
+        const dataMatrix = sonuc.getBarcodeFormat() === Z.BarcodeFormat.DATA_MATRIX;
+        const anahtar = okumaMetni(metin, dataMatrix);
+        if (metin && !bulunan.has(anahtar)) {
+          bulunan.set(anahtar, { metin, dataMatrix, noktalar: (sonuc.getResultPoints() || []).filter(Boolean).map((p) => ({ x: p.getX() + b.x, y: p.getY() + b.y })) });
         }
       } catch { /* Bu bölgede okunabilir kod yok. */ }
       if (typeof o.reset === 'function') o.reset();
@@ -255,7 +262,7 @@
       async function kareyiCoz() {
         if (detektor) {
           const sonuc = await detektor.detect(video);
-          return sonuc.map((s) => ({ metin: s.rawValue, noktalar: (s.cornerPoints || []).map((p) => ({ x: p.x, y: p.y })) }));
+          return sonuc.map((s) => ({ metin: s.rawValue, dataMatrix: s.format === 'data_matrix', noktalar: (s.cornerPoints || []).map((p) => ({ x: p.x, y: p.y })) }));
         }
         const vw = video.videoWidth;
         const vh = video.videoHeight;
@@ -284,10 +291,11 @@
           try {
             const bulunan = await kareyiCoz();
             if (calisiyor && bulunan.length) {
-              const sonuclar = okundu(bulunan.map((b) => b.metin)) || [];
+              const metinler = bulunan.map((b) => okumaMetni(b.metin, b.dataMatrix));
+              const sonuclar = okundu(metinler) || [];
               bulunan.forEach((b, i) => {
                 const durum = durumlar?.[sonuclar[i]];
-                if (durum && b.noktalar.length) kutular.set(b.metin, { noktalar: b.noktalar, durum, zaman: Date.now() });
+                if (durum && b.noktalar.length) kutular.set(metinler[i], { noktalar: b.noktalar, durum, zaman: Date.now() });
               });
             }
           } catch { /* Tek karelik çözme hatası taramayı durdurmaz. */ }

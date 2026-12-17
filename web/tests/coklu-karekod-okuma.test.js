@@ -65,6 +65,13 @@ test('boş ya da düz zeminde aday bölge çıkmaz, yazı satırı karekod sayı
   assert.deepEqual(adayBolgeler(serit, 320, 240), []);
 });
 
+test('ZXing sayısal DataMatrix içeriğini düz barkoddan ayırt etmek için sembol türünü korur', () => {
+  const metin = '8699504010012';
+  const { parlaklik, genislik, yukseklik } = rafGoruntusu([metin]);
+  const okumalar = cokluCoz(Z, okuyucuKur(Z), parlaklik, genislik, yukseklik);
+  assert.ok(okumalar.some((o) => o.metin === metin && o.dataMatrix));
+});
+
 test('RGBA kareden parlaklık', () => {
   const rgba = new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 255, 255, 0, 0, 255]);
   assert.deepEqual([...gri(rgba, 3, 1)], [255, 0, 63]);
