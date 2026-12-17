@@ -436,7 +436,8 @@ function gruplariYenile(isId) {
     const is = db.prepare('SELECT * FROM fatura_kuyruk_isleri WHERE id = ?').get(isId);
     if (!is || is.durum !== 'acik') return;
     oneriGruplariniSil(isId);
-    const tum = belgeleriGetir(isId);
+    const tum = db.prepare(`SELECT id, sira, durum, grup_id, sinyaller, tekrar_fatura_id, hata
+      FROM fatura_kuyruk_belgeleri WHERE is_id = ? ORDER BY sira`).all(isId);
     const adaylar = tum.filter((b) => b.durum === 'okundu' && !b.grup_id).map((b) => ({ ...b, sinyal: sinyalOku(b) }));
     if (!adaylar.length) return;
     const bekleyen = tum.length < is.belge_sayisi || tum.some((b) => ['bekliyor', 'isleniyor'].includes(b.durum));
@@ -565,23 +566,25 @@ function isIptal({ kullanici, isId }) {
 
 // İş bütün belgeleri sonuçlandığında kapanır; başarısız belge varsa açık kalır (yeniden işlenebilir).
 function isIlerlet(isId) {
-  const is = db.prepare('SELECT * FROM fatura_kuyruk_isleri WHERE id = ?').get(isId);
-  if (!is || is.durum !== 'acik') return;
-  const tum = belgeleriGetir(isId);
-  if (tum.length === is.belge_sayisi && tum.every((b) => BITMIS.includes(b.durum))) {
-    db.prepare("UPDATE fatura_kuyruk_isleri SET durum = 'tamamlandi', guncelleme = datetime('now') WHERE id = ? AND durum = 'acik'").run(isId);
-  }
+  db.prepare(`
+    UPDATE fatura_kuyruk_isleri SET durum = 'tamamlandi', guncelleme = datetime('now')
+    WHERE id = ? AND durum = 'acik'
+      AND belge_sayisi = (SELECT COUNT(*) FROM fatura_kuyruk_belgeleri WHERE is_id = fatura_kuyruk_isleri.id)
+      AND NOT EXISTS (SELECT 1 FROM fatura_kuyruk_belgeleri WHERE is_id = fatura_kuyruk_isleri.id
+        AND durum NOT IN (${BITMIS.map(() => '?').join(',')}))
+  `).run(isId, ...BITMIS);
 }
 
 // ---- İşleyici ----
-const kancalar = { analizdenOnce: null, taslakYazarken: null };
-const calisma = { bagimlilar: null, aktif: new Set(), taslakta: false, zamanlandi: false, bekleyenler: [] };
+const kancalar = { analizdenOnce: null, taslaktanOnce: null, taslakYazarken: null };
+const calisma = { bagimlilar: null, aktif: new Map(), taslakta: null, zamanlandi: false, bekleyenler: [] };
 
-function siradakiBelge() {
+function siradakiBelge(atlanacakSubeler = []) {
+  const subeKosulu = atlanacakSubeler.length ? `AND b.sube_id NOT IN (${atlanacakSubeler.map(() => '?').join(',')})` : '';
   return db.prepare(`UPDATE fatura_kuyruk_belgeleri SET durum = 'isleniyor', deneme = deneme + 1, guncelleme = datetime('now')
     WHERE id = (SELECT b.id FROM fatura_kuyruk_belgeleri b JOIN fatura_kuyruk_isleri i ON i.id = b.is_id
-      WHERE b.durum = 'bekliyor' AND i.durum = 'acik' ORDER BY b.id LIMIT 1)
-    RETURNING *`).get();
+      WHERE b.durum = 'bekliyor' AND i.durum = 'acik' ${subeKosulu} ORDER BY b.id LIMIT 1)
+    RETURNING *`).get(...atlanacakSubeler);
 }
 
 function sonucYaz(belge, alanlar) {
@@ -649,6 +652,7 @@ function grupDurumu(grupId, durum, ek = {}) {
 async function grupTaslagi(grup) {
   const belgeler = db.prepare('SELECT * FROM fatura_kuyruk_belgeleri WHERE grup_id = ? ORDER BY grup_sira').all(grup.id);
   try {
+    if (kancalar.taslaktanOnce) await kancalar.taslaktanOnce(grup);
     const hazir = [];
     for (const b of belgeler) {
       const veri = belgeDosyasiniOku(b);
@@ -708,24 +712,28 @@ async function grupTaslagi(grup) {
 
 function pompala() {
   if (!calisma.bagimlilar) return;
-  while (calisma.aktif.size < eszamanli()) {
-    const belge = siradakiBelge();
+  const sinir = eszamanli();
+  // Taslak hazırlığı da dosya okur ve PDF işler. Aynı bütçeden bir yer kullanır.
+  if (!calisma.taslakta && calisma.aktif.size < sinir) {
+    const grup = siradakiGrup();
+    if (grup) {
+      calisma.taslakta = grup;
+      grupTaslagi(grup).finally(() => {
+        calisma.taslakta = null;
+        tetikle();
+      });
+    }
+  }
+  while (calisma.aktif.size + Number(Boolean(calisma.taslakta)) < sinir) {
+    const calisanSubeler = new Set(calisma.aktif.values());
+    if (calisma.taslakta) calisanSubeler.add(calisma.taslakta.sube_id);
+    const belge = siradakiBelge([...calisanSubeler]) || (calisanSubeler.size ? siradakiBelge() : null);
     if (!belge) break;
-    calisma.aktif.add(belge.id);
+    calisma.aktif.set(belge.id, belge.sube_id);
     belgeIsle(belge).finally(() => {
       calisma.aktif.delete(belge.id);
       tetikle();
     });
-  }
-  if (!calisma.taslakta) {
-    const grup = siradakiGrup();
-    if (grup) {
-      calisma.taslakta = true;
-      grupTaslagi(grup).finally(() => {
-        calisma.taslakta = false;
-        tetikle();
-      });
-    }
   }
   if (!calisma.aktif.size && !calisma.taslakta) {
     for (const coz of calisma.bekleyenler.splice(0)) coz();
@@ -756,7 +764,7 @@ function bosalinca() {
 // Yarıda kalanları toparlar: işlenirken kalan belge sıraya döner, süresi geçen iş kapanır, sahipsiz dosya silinir.
 // yenidenBaslatma: bellekteki çalışan iş bilgisi yok sayılır (açılış; testte yeniden başlatma benzetimi)
 function kurtar({ yenidenBaslatma = false } = {}) {
-  const aktif = yenidenBaslatma ? [] : [...calisma.aktif];
+  const aktif = yenidenBaslatma ? [] : [...calisma.aktif.keys()];
   db.prepare(`UPDATE fatura_kuyruk_belgeleri SET durum = 'bekliyor', guncelleme = datetime('now')
     WHERE durum = 'isleniyor'${aktif.length ? ` AND id NOT IN (${aktif.map(() => '?').join(',')})` : ''}`).run(...aktif);
   const eskiler = db.prepare(`SELECT id FROM fatura_kuyruk_isleri WHERE durum = 'acik' AND guncelleme < datetime('now', ?)`).all(`-${ESKI_IS_GUNU} days`);
@@ -811,8 +819,23 @@ function kumeAnahtari(s) {
 function isDurumu(isId, subeId) {
   const is = isGetir(isId, subeId);
   if (!is) return null;
-  const belgeler = belgeleriGetir(isId);
+  const belgeler = db.prepare(`SELECT ${BELGE_GORUNUM_ALANLARI} FROM fatura_kuyruk_belgeleri WHERE is_id = ? ORDER BY sira`).all(isId);
   const gruplar = db.prepare('SELECT * FROM fatura_kuyruk_gruplari WHERE is_id = ? ORDER BY sira').all(isId);
+  return isGorunumu(is, belgeler, gruplar);
+}
+
+const BELGE_GORUNUM_ALANLARI = `is_id, id, sira, ad, uzanti, boyut, sha256, durum, hata, deneme, sayfa_sayisi, okuma_yolu, sinyaller,
+  grup_id, grup_sira, tekrar_belge_id, tekrar_fatura_id`;
+
+function belgeGorunumu(b) {
+  return {
+    id: b.id, sira: b.sira, ad: b.ad, uzanti: b.uzanti, boyut: b.boyut, sha256: b.sha256, durum: b.durum, hata: b.hata,
+    deneme: b.deneme, sayfa_sayisi: b.sayfa_sayisi, okuma_yolu: b.okuma_yolu, sinyaller: b.sinyaller ? sinyalOku(b) : null,
+    grup_id: b.grup_id, grup_sira: b.grup_sira, tekrar_belge_id: b.tekrar_belge_id, tekrar_fatura_id: b.tekrar_fatura_id
+  };
+}
+
+function isGorunumu(is, belgeler, gruplar) {
   const grupBelgeleri = new Map(gruplar.map((g) => [g.id, []]));
   for (const b of [...belgeler].sort((x, y) => (x.grup_sira ?? 0) - (y.grup_sira ?? 0))) {
     if (b.grup_id && grupBelgeleri.has(b.grup_id)) grupBelgeleri.get(b.grup_id).push(b);
@@ -854,24 +877,31 @@ function isDurumu(isId, subeId) {
       taslak: gruplar.filter((g) => g.durum === 'taslak').length
     },
     eksik_siralar: aralik(1, is.belge_sayisi).filter((n) => !alinan.has(n)),
-    belgeler: belgeler.map((b) => ({
-      id: b.id, sira: b.sira, ad: b.ad, uzanti: b.uzanti, boyut: b.boyut, sha256: b.sha256, durum: b.durum, hata: b.hata,
-      deneme: b.deneme, sayfa_sayisi: b.sayfa_sayisi, okuma_yolu: b.okuma_yolu, sinyaller: b.sinyaller ? sinyalOku(b) : null,
-      grup_id: b.grup_id, grup_sira: b.grup_sira, tekrar_belge_id: b.tekrar_belge_id, tekrar_fatura_id: b.tekrar_fatura_id
-    })),
+    belgeler: belgeler.map(belgeGorunumu),
     gruplar: grupGorunumu,
     kumeler: [...kumeler.values()]
   };
 }
 
 function isListesi(subeId, { hepsi = false } = {}) {
-  return db.prepare(`SELECT id FROM fatura_kuyruk_isleri WHERE sube_id = ? ${hepsi ? '' : "AND durum = 'acik'"} ORDER BY id DESC LIMIT 20`)
-    .all(subeId).map(({ id }) => isDurumu(id, subeId));
+  const isler = db.prepare(`SELECT * FROM fatura_kuyruk_isleri WHERE sube_id = ? ${hepsi ? '' : "AND durum = 'acik'"} ORDER BY id DESC LIMIT 20`).all(subeId);
+  if (!isler.length) return [];
+  const bileşenler = new Map(isler.map((is) => [is.id, { belgeler: [], gruplar: [] }]));
+  const idler = isler.map((is) => is.id);
+  const yerler = idler.map(() => '?').join(',');
+  const belgeler = db.prepare(`SELECT ${BELGE_GORUNUM_ALANLARI} FROM fatura_kuyruk_belgeleri WHERE is_id IN (${yerler}) ORDER BY is_id, sira`).all(...idler);
+  const gruplar = db.prepare(`SELECT * FROM fatura_kuyruk_gruplari WHERE is_id IN (${yerler}) ORDER BY is_id, sira`).all(...idler);
+  for (const b of belgeler) bileşenler.get(b.is_id).belgeler.push(b);
+  for (const g of gruplar) bileşenler.get(g.is_id).gruplar.push(g);
+  return isler.map((is) => {
+    const { belgeler: isBelgeleri, gruplar: isGruplari } = bileşenler.get(is.id);
+    return isGorunumu(is, isBelgeleri, isGruplari);
+  });
 }
 
 module.exports = {
   KIPLER, EN_FAZLA_BELGE, KuyrukHatasi, kancalar,
   kokDizin, dosyaYolu, sinyalCikar, devirSatirlariniAt, puanla, kumele, sayfaDenetimi,
-  isAc, belgeEkle, grupla, yenidenIsle, isIptal, isDurumu, isListesi,
+  isAc, belgeEkle, belgeGorunumu, grupla, yenidenIsle, isIptal, isDurumu, isListesi,
   baslat, kurtar, tetikle, bosalinca
 };

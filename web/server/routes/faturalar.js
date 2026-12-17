@@ -125,13 +125,19 @@ function sonAlisMaliyetleri(fatura, kalemler) {
 }
 // Katalogdaki urunle eslesen satirlara mevcut alis/satis fiyatini ve degisimi ekler
 function fiyatBilgisiEkle(kalemler, fatura) {
-  const urun = db.prepare('SELECT alis_fiyati, satis_fiyati FROM ilaclar WHERE id = ?');
+  const ilacIdleri = [...new Set(kalemler.map((k) => k.ilac_id).filter(Boolean))];
+  const katalog = new Map();
+  for (let i = 0; i < ilacIdleri.length; i += 500) {
+    const parca = ilacIdleri.slice(i, i + 500);
+    const urunler = db.prepare(`SELECT id, alis_fiyati, satis_fiyati FROM ilaclar WHERE id IN (${parca.map(() => '?').join(',')})`).all(...parca);
+    for (const urun of urunler) katalog.set(urun.id, urun);
+  }
   const sonAlislar = sonAlisMaliyetleri(fatura, kalemler);
   const gecmis = faturaSatirKiyasi(db, fatura, kalemler, { esik: zamEsigi(fatura.sube_id) });
   return kalemler.map((k) => {
     const n = netBirim(k);
     const maliyet = satirMaliyeti({ ...k, para_birimi: fatura.para_birimi });
-    const u = k.ilac_id ? urun.get(k.ilac_id) : null;
+    const u = katalog.get(k.ilac_id);
     // Katalogdaki alis fiyati MF dahil birim maliyettir; karsilastirma da ayni temelde yapilir
     const yeni = maliyet.birim_maliyet_dahil;
     const degisim = fatura.para_birimi === 'TRY' && u && u.alis_fiyati > 0 && yeni !== null ? y2(((yeni - u.alis_fiyati) / u.alis_fiyati) * 100) : null;
@@ -799,7 +805,7 @@ router.post('/kuyruk/:id/belge', faturaYetki('yukle'), kuyrukHamGovde, kuyrukIsi
     girdi = { sira: g.sira, ad: g.ad, veri: Buffer.from(g.veri, 'base64'), ocrMetin: g.ocr_metin ?? null, qr: g.qr ?? null };
   }
   const sonuc = kuyruk.belgeEkle({ kullanici: req.user, isId, ...girdi });
-  const belge = kuyruk.isDurumu(isId, req.user.sube_id).belgeler.find((b) => b.id === sonuc.belge.id);
+  const belge = kuyruk.belgeGorunumu(sonuc.belge);
   if (sonuc.yeniden_gonderim) res.set('Idempotency-Replayed', 'true');
   res.status(sonuc.yeniden_gonderim ? 200 : 201).json({ belge, ...(sonuc.tekrar ? { tekrar: true } : {}) });
 }));
@@ -1116,7 +1122,7 @@ function listeSorgusu(subeId, query) {
   if (tedarikci) (kosul.push("COALESCE(tedarikci_ad, '') = ?"), p.push(tedarikci === '—' ? '' : tedarikci));
   const alan = Object.hasOwn(SIRALAMA, tekDeger(query.sirala)) ? tekDeger(query.sirala) : 'tarih';
   const yon = tekDeger(query.yon) === 'artan' ? 'ASC' : 'DESC';
-  return { where: kosul.join(' AND '), p, sira: `${SIRALAMA[alan]} ${yon}, id ${yon}` };
+  return { where: kosul.join(' AND '), p, alan: SIRALAMA[alan], yon, sira: `${SIRALAMA[alan]} ${yon}, id ${yon}` };
 }
 
 // Liste en fazla 500 satir; telefon son faturalar icin ?limit=10 ister (500 satir cekip atmasin)
@@ -1124,14 +1130,15 @@ const limitOku = (deger) => {
   const n = Number(tekDeger(deger));
   return Number.isInteger(n) && n >= 1 && n <= 500 ? n : 500;
 };
+const LISTE_ALANLARI = `id, kaynak, klasorden, okuyan, durum, revizyon, iptal_tarihi, iptal_nedeni, mal_kabul_id, tedarikci_hareket_id, ters_islem_hareket_id, siparis_id,
+              belge_tipi, ${BELGE_TURU_SQL} AS belge_turu, kaynak_fatura_id, iade_nedeni, fiyat_farki_yonu, fiyat_farki_matrah, fiyat_farki_kdv, fiyat_farki_toplam,
+              tedarikci_ad, fatura_no, tarih, vade_tarihi, kdv_haric, kdv, toplam, para_birimi, sayfa_sayisi, olusturma,
+              favori, etiketler, notlar`;
 function faturalariListele(subeId, query) {
   const { where, p, sira } = listeSorgusu(subeId, query);
   return db
     .prepare(
-      `SELECT id, kaynak, klasorden, okuyan, durum, revizyon, iptal_tarihi, iptal_nedeni, mal_kabul_id, tedarikci_hareket_id, ters_islem_hareket_id, siparis_id,
-              belge_tipi, ${BELGE_TURU_SQL} AS belge_turu, kaynak_fatura_id, iade_nedeni, fiyat_farki_yonu, fiyat_farki_matrah, fiyat_farki_kdv, fiyat_farki_toplam,
-              tedarikci_ad, fatura_no, tarih, vade_tarihi, kdv_haric, kdv, toplam, para_birimi, sayfa_sayisi, olusturma,
-              favori, etiketler, notlar,
+      `SELECT ${LISTE_ALANLARI},
               (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id) AS kalem_sayisi,
               (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id AND k.ilac_kaynak = 'hafiza') AS hafiza_kalem
        FROM faturalar WHERE ${where} ORDER BY ${sira} LIMIT ${limitOku(query.limit)}`
@@ -1139,8 +1146,74 @@ function faturalariListele(subeId, query) {
     .all(...p);
 }
 
+function listeImleciOku(ham, kapsam) {
+  if (typeof ham !== 'string' || ham.length > 4096 || !/^[A-Za-z0-9_-]+$/.test(ham)) return null;
+  try {
+    const [imlecKapsami, deger, id] = JSON.parse(Buffer.from(ham, 'base64url').toString('utf8'));
+    if (imlecKapsami === kapsam && Number.isSafeInteger(id) && id > 0
+      && (deger === null || typeof deger === 'string' || Number.isFinite(deger))) return { deger, id };
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function faturaListeSayfasi(subeId, query) {
+  const { where, p, alan, yon, sira } = listeSorgusu(subeId, query);
+  const istenenLimit = Number(tekDeger(query.limit));
+  const limit = Number.isInteger(istenenLimit) && istenenLimit >= 1 && istenenLimit <= 100 ? istenenLimit : 50;
+  const kapsam = createHash('sha256').update(JSON.stringify([where, p, sira])).digest('base64url');
+  const imlec = query.imlec === undefined ? null : listeImleciOku(query.imlec, kapsam);
+  if (query.imlec !== undefined && !imlec) return null;
+
+  const oku = (kosul, parametreler, adet) => db.prepare(`
+    SELECT ${LISTE_ALANLARI}, ${alan} AS sira_degeri
+    FROM faturalar WHERE ${where}${kosul} ORDER BY ${sira} LIMIT ?
+  `).all(...p, ...parametreler, adet);
+
+  let kayitlar;
+  if (!imlec) {
+    kayitlar = oku('', [], limit + 1);
+  } else {
+    const op = yon === 'ASC' ? '>' : '<';
+    // Eşit değer ve sonraki değerler ayrı aralıklar. Tarih indeksinde yoğun bir günde de ID'den başlanır.
+    kayitlar = oku(` AND ${alan} IS ? AND id ${op} ?`, [imlec.deger, imlec.id], limit + 1);
+    if (kayitlar.length <= limit) {
+      if (imlec.deger !== null) {
+        kayitlar.push(...oku(` AND ${alan} ${op} ?`, [imlec.deger], limit + 1 - kayitlar.length));
+      } else if (yon === 'ASC') {
+        kayitlar.push(...oku(` AND ${alan} IS NOT NULL`, [], limit + 1 - kayitlar.length));
+      }
+      if (imlec.deger !== null && yon === 'DESC' && alan === SIRALAMA.tarih && kayitlar.length <= limit) {
+        kayitlar.push(...oku(` AND ${alan} IS NULL`, [], limit + 1 - kayitlar.length));
+      }
+    }
+  }
+  const devamVar = kayitlar.length > limit;
+  if (devamVar) kayitlar.pop();
+  const son = kayitlar.at(-1);
+  const sonraki_imlec = devamVar ? Buffer.from(JSON.stringify([kapsam, son.sira_degeri, son.id])).toString('base64url') : null;
+  const idler = kayitlar.map((f) => f.id);
+  const sayim = idler.length ? db.prepare(`
+    SELECT fatura_id, COUNT(*) AS kalem_sayisi, COUNT(CASE WHEN ilac_kaynak = 'hafiza' THEN 1 END) AS hafiza_kalem
+    FROM fatura_kalemleri WHERE fatura_id IN (${idler.map(() => '?').join(',')}) GROUP BY fatura_id
+  `).all(...idler) : [];
+  const sayilar = new Map(sayim.map(({ fatura_id, ...s }) => [fatura_id, s]));
+  return {
+    kayitlar: kayitlar.map((f) => {
+      delete f.sira_degeri;
+      return { ...f, ...(sayilar.get(f.id) || { kalem_sayisi: 0, hafiza_kalem: 0 }) };
+    }),
+    sonraki_imlec
+  };
+}
+
 router.get('/', faturaYetki('goruntule'), (req, res) => {
-  res.json(faturalariListele(req.user.sube_id, req.query));
+  if (req.query.sayfali !== '1') return res.json(faturalariListele(req.user.sube_id, req.query));
+  const sayfa = faturaListeSayfasi(req.user.sube_id, req.query);
+  if (!sayfa) return res.status(400).json({ error: 'Geçersiz fatura liste imleci' });
+  sayfaOnbellekBasliklari(res);
+  res.json(sayfa);
 });
 
 // Faturaları yapay zekâ ile okuma kalıcı izni (şube bazında). Okuma: fatura görebilen herkes (telefon ve web
@@ -1624,12 +1697,25 @@ router.get(uyusmazlikYolu, faturaYetki('goruntule'), (req, res) => {
 });
 
 router.get('/:id', faturaYetki('goruntule'), (req, res) => {
+  if (req.query.kalemler === 'gerektiginde') {
+    const ozet = db.prepare(`
+      SELECT f.id, f.fatura_no, f.tedarikci_ad, f.tarih, f.sayfa_sayisi, f.guncelleme, f.revizyon,
+        (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = f.id) AS kalem_sayisi
+      FROM faturalar f WHERE f.id = ? AND f.sube_id = ?
+    `).get(req.params.id, req.user.sube_id);
+    if (!ozet) return res.status(404).json({ error: 'Fatura bulunamadı' });
+    if (ozet.kalem_sayisi > 100) {
+      etagYaz(res, ozet.revizyon);
+      sayfaOnbellekBasliklari(res);
+      return res.json({ ...ozet, kalemler_bekliyor: true });
+    }
+  }
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
-  const hamKalemler = kalemlerGetir(f.id);
-  const bag = bagliMaliHareket(f);
   etagYaz(res, f.revizyon);
   sayfaOnbellekBasliklari(res);
+  const hamKalemler = kalemlerGetir(f.id);
+  const bag = bagliMaliHareket(f);
   res.json({
     ...f,
     bagli_mal_kabul_id: bag.malKabulId,
@@ -2662,5 +2748,6 @@ module.exports.xmlIceriAl = xmlIceriAl;
 module.exports.yaridaKalanlariKapat = yaridaKalanlariKapat;
 module.exports.depoKarsilastirma = depoKarsilastirma;
 module.exports.faturalariListele = faturalariListele;
+module.exports.faturaListeSayfasi = faturaListeSayfasi;
 module.exports.faturaGuncelle = faturaGuncelle;
 module.exports.agirIsler = { excel, csv };

@@ -1747,6 +1747,11 @@ Paketler yaklaşık 300–1.500 satırlık PR hedefiyle sınırlandı. Dosya lis
 - Riskler: Finans verisinin sağlayıcıya kapsam dışı aktarımı ve rapor sürümü uyumsuzluğu.
 
 ### PAKET 29: Fatura listesi ve kuyruk ölçeği
+- **Kod ve kabul testleri yazıldı. Hızlı kip nedeniyle doğrulama bekliyor.** Bağımlı Paket 17, 21 ve 24 ana dalda.
+- Şema 11 göçü fatura ve arşiv tarih sırası, kalem sayımı ve kalem sırası için üç ekleyici indeks kurar. Web fatura listesi 50'şer kayıt alır. İmleç sıralama değeri ve fatura kimliğiyle ilerler. Kalem sayıları sayfa başına toplu okunur. Excel ve CSV mevcut süzgeç kapsamını korur.
+- 100 kalemi aşan belge önce başlık ve görüntüleyiciyle açılır. Düzenleyici istendiğinde kalemlerin tamamı yüklenir. 10 sayfayı aşan belgede sayfa düğmeleri seçilen görüntüyü açar. Kuyruk iş listesi üç sorguyla okunur. PDF analizi ve tek taslak hazırlığı aynı süreç içi eşzamanlılık sınırını paylaşır. Bir şube çalışırken boş yer için diğer şubenin bekleyen belgesine öncelik verilir.
+- `fatura-olcek.test.js` aynı bellek içi sentetik veri üzerinde iki uygulamadan 24'er ilk sayfa ölçümü alacak şekilde yazıldı. Ortanca, p95, ölçüm ortamı ve imleç sorgu planı test çıktısına yazılır. İki yönde eşit değer ve boş tarih, uzun belge yükleme, şubeler arası kuyruk sınırı ve sürüm 10 açılış göçü de sınanır.
+- Bekleyen doğrulama: Testler, ESLint, Playwright ve benchmark çalıştırılmadı. Ortanca ve p95 henüz ölçülmedi. Arşivin gelişmiş filtreleri mevcut sayfalamayı kullanır. Uzun belgenin düzenleyicisi bütün satırlarla açılır.
 - Bölümler: 5, 28, 34, 36 (TEST 2)
 - Bağımlı: 17, 21, 24
 - Dosyalar: web/server/db.js, web/server/routes/faturalar.js, web/server/faturaKuyrugu.js, web/public/js/views/faturalar.js, web/tests/fatura-olcek.test.js
