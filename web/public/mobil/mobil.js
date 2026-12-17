@@ -76,7 +76,15 @@
     ai: '<path d="M12 3.5 13.6 8a2 2 0 0 0 1.2 1.2L19.5 11l-4.7 1.7a2 2 0 0 0-1.2 1.2L12 18.5l-1.6-4.6a2 2 0 0 0-1.2-1.2L4.5 11l4.7-1.8A2 2 0 0 0 10.4 8Z"/><path d="M19 3v3M17.5 4.5h3M5 17v3M3.5 18.5h3"/>',
     gonder: '<path d="M4 12 20 4l-6 16-2.5-6.5Z"/><path d="m11.5 13.5 3-3"/>',
     raf: '<path d="M4 3v18M20 3v18M4 9h16M4 15h16"/><path d="M7 9V6h3v3M13 15v-3h4v3"/>',
-    ampul: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3Z"/>'
+    ampul: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3Z"/>',
+    fener: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/>',
+    klavye: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"/>',
+    duraklat: '<path d="M9 5v14M15 5v14"/>',
+    devam: '<path d="m7 5 12 7-12 7V5Z"/>',
+    onay: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.3 2.3 4.8-5"/>',
+    ses: '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>',
+    sessiz: '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m22 9-6 6M16 9l6 6"/>',
+    odak: '<circle cx="12" cy="12" r="3"/><path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3"/>'
   };
   const svg = (ad) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IKON[ad]}</svg>`;
 
@@ -568,10 +576,17 @@
     const saat = new Date().getHours();
     return saat < 6 ? 'İyi geceler' : saat < 12 ? 'Günaydın' : saat < 18 ? 'İyi günler' : 'İyi akşamlar';
   }
-  function cerceve(baslik, aktif, icerik, { geri = false, selam = false, karekod = false } = {}) {
+  function cerceve(baslik, aktif, icerik, { geri = false, selam = false, karekod = false, tamEkranKamera = false } = {}) {
     document.body.classList.toggle('ai-zemin', aktif === 'asistan');
     document.body.classList.toggle('karekod-zemin', karekod);
+    document.body.classList.toggle('kamera-tam-ekran', tamEkranKamera);
     mobilTemaUygula();
+    if (tamEkranKamera) {
+      uyg.innerHTML = `<main class="ekran-giris rs-tam-main">${icerik}</main>`;
+      gezinme.hidden = true;
+      window.scrollTo(0, 0);
+      return;
+    }
     const kisi = oturum.kullanici || {};
     const avatar = `<a class="yuvarlak avatar" href="#/profil" aria-label="Profil">${esc(baslar(kisi.ad_soyad))}</a>`;
     uyg.innerHTML = `
@@ -2127,7 +2142,7 @@
   };
   // Islem ekranlari (mobil-islemler.js) cekirdegin yardimcilariyla kaydolur
   const ekranTemizle = [];
-  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumuKapat, sunucuErisiminiDogrula, sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle };
+  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumuKapat, sunucuErisiminiDogrula, sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle, karekodMenuAcik };
   if (typeof window.EczamEklenti === 'function') Object.assign(EKRANLAR, window.EczamEklenti(cekirdekYardimcilari));
   // Karekodla raf sayımı (raf-sayim.js): giriş, kamera ve sonuç ekranları
   if (typeof window.EczamRafSayim === 'function') Object.assign(EKRANLAR, window.EczamRafSayim(cekirdekYardimcilari));

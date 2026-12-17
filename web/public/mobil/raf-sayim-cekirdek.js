@@ -194,6 +194,7 @@
         kontroller: new Map(),
         gorulen: new Map(),
         kirliOkumalar: new Set(),
+        silinenOkumalar: new Set(),
         yazilanDepolar: new WeakSet(),
         sonrakiSira: 0
       };
@@ -255,6 +256,52 @@
     taslak.okumalar.push(okuma);
     taslak.guncelleme = simdi;
     return { durum: 'yeni', okuma };
+  }
+
+  // Bu raftaki (taslaktaki) aynı ürünün onaylı kutu sayısını döndürür.
+  function raftaOnayliAdet(taslak, okuma) {
+    if (!taslak || !okuma) return 0;
+    const hedefIlac = okuma.sonuc?.ilac_id ?? null;
+    const hedefGtin = okuma.gtin || null;
+    let n = 0;
+    for (const x of taslak.okumalar) {
+      if (kutuDurumu(x) !== 'onayli') continue;
+      if (hedefIlac != null && x.sonuc?.ilac_id === hedefIlac) n++;
+      else if (hedefIlac == null && hedefGtin && x.gtin === hedefGtin) n++;
+    }
+    return n;
+  }
+
+  // Gerekçeli geri alma: henüz sunucuya gönderilmemiş veya yerel kontrol kaydı ise taslaktan kaldırır;
+  // sunucuda onaylanmışsa sunucu onayı gerektiğini bildirir. sunucuOnayli=true ile sunucudan geri alınan kaydı yerelden de düşer.
+  function okumaGeriAl(taslak, okumaId = null, { gerekce = '', simdi = Date.now(), sunucuOnayli = false } = {}) {
+    const temizGerekce = String(gerekce || '').trim();
+    if (temizGerekce.length < 3) return { durum: 'gerekce_gerekli' };
+    const idx = okumaId
+      ? taslak.okumalar.findIndex((o) => o.id === okumaId)
+      : taslak.okumalar.length - 1;
+    if (idx < 0) return { durum: 'yok' };
+    const okuma = taslak.okumalar[idx];
+    const sunucuda = Boolean(okuma.gonderildi && okuma.sonuc && !okuma.yerel_kontrol);
+    if (sunucuda && !sunucuOnayli) return { durum: 'sunucu_gerekli', okuma };
+    const d = dizin(taslak);
+    taslak.okumalar.splice(idx, 1);
+    if (okuma.yerel_kontrol && d.kontroller.get(okuma.anahtar) === okuma) d.kontroller.delete(okuma.anahtar);
+    if (!okuma.seri_yok && okuma.anahtar && d.seriler.get(okuma.anahtar) === okuma) d.seriler.delete(okuma.anahtar);
+    if (okuma.anahtar) d.gorulen.delete(okuma.anahtar);
+    d.kirliOkumalar.delete(okuma);
+    d.silinenOkumalar.add(okuma.id);
+    if (!Array.isArray(taslak.geri_almalar)) taslak.geri_almalar = [];
+    taslak.geri_almalar.push({
+      okuma_id: okuma.id,
+      gtin: okuma.gtin || null,
+      seri_no: okuma.seri_no || null,
+      gerekce: temizGerekce.slice(0, 300),
+      zaman: simdi,
+      sunucu_onayli: Boolean(sunucuda && sunucuOnayli)
+    });
+    taslak.guncelleme = simdi;
+    return { durum: sunucuda ? 'sunucudan_geri_alindi' : 'yerel_geri_alindi', okuma };
   }
 
   const gonderilecekler = (taslak, limit = PAKET) => taslak.okumalar.filter((o) => (!o.gonderildi || !o.sonuc) && !o.yerel_kontrol).slice(0, limit);
@@ -524,14 +571,17 @@
         s.kayit_anahtari = `${taslak.anahtar}${KAYIT_AYIRICI}${s.id}`;
         return s;
       });
+      const silinecekler = [...d.silinenOkumalar];
       await islem([TABLO, OKUMA_TABLO], 'readwrite', (tx) => {
         tx.objectStore(TABLO).put(meta);
         const ost = tx.objectStore(OKUMA_TABLO);
+        for (const id of silinecekler) ost.delete(`${taslak.anahtar}${KAYIT_AYIRICI}${id}`);
         for (const s of satirlar) ost.put(s);
       });
       d.yazilanDepolar.add(api);
       delete taslak._v1Gecis;
       for (const o of yazilacaklar) d.kirliOkumalar.delete(o);
+      for (const id of silinecekler) d.silinenOkumalar.delete(id);
     };
     yaz.artimli = true;
 
@@ -674,7 +724,7 @@
   return {
     TASLAK_SURUMU, VT_SURUMU, SERISIZ_BEKLEME, PAKET, SAYAC_DURUMLARI, KONTROL_NEDENLERI, kutuDurumu, sunucuSayaclari,
     yeniKimlik, yerelGun, sktDurumu, sahipCoz, taslakKapsamaUygunMu, taslakGecir, depoHataSinifla,
-    yeniTaslak, okumaEkle, gonderilecekler, esitlemeBekliyor, yanitIsle, esitle, gonderimZamanlayici, ozet, taslakKaydet,
+    yeniTaslak, okumaEkle, okumaGeriAl, raftaOnayliAdet, gonderilecekler, esitlemeBekliyor, yanitIsle, esitle, gonderimZamanlayici, ozet, taslakKaydet,
     depo, depoTemizle, sahipDepoTemizle, idbDepo, yerelDepo, bellekDepo
   };
 });
