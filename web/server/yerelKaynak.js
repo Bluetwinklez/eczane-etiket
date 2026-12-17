@@ -18,6 +18,12 @@ const ANAHTAR = /eczane|farma|pharma|ecza|medula|ilac|ilaç|recete|reçete/i;
 const KENDIMIZ = /eczam/i; // kendi kurulumumuzu atla
 const VERI_UZANTI = new Set(['dbf', 'db', 'sqlite', 's3db', 'db3', 'xls', 'xlsx', 'csv', 'txt', 'sql', 'json', 'zip', 'mdb', 'accdb', 'bak', 'fdb', 'gdb', 'mdf']);
 const OKUNUR = new Set(['dbf', 'db', 'sqlite', 's3db', 'db3', 'xls', 'xlsx', 'csv', 'txt', 'sql', 'json', 'zip']);
+const FIREBIRD_UZANTI = new Set(['fdb', 'gdb']);
+const KAYNAK_PROFIL_ANAHTARLARI = Object.freeze({
+  eski: 'Eski program',
+  ana: 'Ana program'
+});
+const PROFIL_TABLO_TURLERI = new Set(['urun', 'musteri', 'tedarikci', 'atla']);
 const AYAR_UZANTI = new Set(['ini', 'config', 'xml']);
 const EN_FAZLA_AYAR_DOSYA = 100;
 const EN_BUYUK_AYAR_DOSYA = 1024 * 1024;
@@ -859,6 +865,120 @@ function sqlAyarlari({ sunucu, giris, kullanici, sifre }) {
   return { sunucu: ad, sqlGiris: { kullanici, sifre } };
 }
 
+function kaynakProfiliTemizle(anahtar, girdi = {}, { klasorDogrula = true } = {}) {
+  const profilAnahtari = String(anahtar || '');
+  if (!Object.hasOwn(KAYNAK_PROFIL_ANAHTARLARI, profilAnahtari)) {
+    return { hata: 'Geçersiz profil türü. Yalnızca "eski" veya "ana" profili kullanılabilir.' };
+  }
+  const ham = girdi && typeof girdi === 'object' && !Array.isArray(girdi) ? girdi : {};
+  const adHam = ham.ad === undefined || ham.ad === null ? '' : String(ham.ad).trim();
+  if (adHam.length > 80) return { hata: 'Profil adı en fazla 80 karakter olabilir.' };
+  const ad = adHam || KAYNAK_PROFIL_ANAHTARLARI[profilAnahtari];
+
+  const klasorListesiAl = (deger) => {
+    if (deger === undefined || deger === null) return { liste: [] };
+    if (!Array.isArray(deger) || deger.length > 100) return { hata: 'Klasör listesi en fazla 100 klasör içerebilir.' };
+    const sonuc = [];
+    const gorulen = new Set();
+    for (const oge of deger) {
+      if (typeof oge !== 'string' || !oge.trim() || oge.length > 512 || oge.includes('\0')) {
+        return { hata: 'Seçilen klasörlerden biri geçersiz.' };
+      }
+      const yol = klasorDogrula ? gezginYolu(oge) : (path.isAbsolute(oge) && !sistemKlasoruMu(oge) ? path.resolve(oge) : null);
+      if (!yol) return { hata: 'Seçilen klasörlerden birine erişilemiyor.' };
+      if (!gorulen.has(yol)) {
+        gorulen.add(yol);
+        sonuc.push(yol);
+      }
+    }
+    return { liste: sonuc };
+  };
+
+  const dahilSonuc = klasorListesiAl(ham.klasorler);
+  if (dahilSonuc.hata) return { hata: dahilSonuc.hata };
+  const haricSonuc = klasorListesiAl(ham.haric);
+  if (haricSonuc.hata) return { hata: haricSonuc.hata };
+
+  const derinlik = ham.derinlik === undefined || ham.derinlik === null ? 2 : Number(ham.derinlik);
+  if (!Number.isInteger(derinlik) || derinlik < 0 || derinlik > 8) {
+    return { hata: 'Alt klasör derinliği 0–8 arasında olmalı.' };
+  }
+
+  let sql = null;
+  if (ham.sql && typeof ham.sql === 'object' && !Array.isArray(ham.sql)) {
+    const sunucuHam = typeof ham.sql.sunucu === 'string' ? ham.sql.sunucu.trim() : '';
+    if (sunucuHam) {
+      const sunucuDenetim = sqlAyarlari({ sunucu: sunucuHam, giris: 'windows' });
+      if (!sunucuDenetim) return { hata: 'Geçerli bir yerel SQL Server adı girin.' };
+      const giris = ham.sql.giris === 'sql' ? 'sql' : 'windows';
+      let kullanici = '';
+      if (giris === 'sql') {
+        const kHam = typeof ham.sql.kullanici === 'string' ? ham.sql.kullanici.trim() : '';
+        if (kHam.length > 128 || /[;\r\n\0]/.test(kHam)) return { hata: 'SQL kullanıcı adı geçersiz.' };
+        kullanici = kHam;
+      }
+      const vtHam = ham.sql.veritabanlari;
+      const veritabanlari = [];
+      if (vtHam !== undefined && vtHam !== null) {
+        if (!Array.isArray(vtHam) || vtHam.length > 20) return { hata: 'En fazla 20 veritabanı saklanabilir.' };
+        const gorulenVt = new Set();
+        for (const vt of vtHam) {
+          if (typeof vt !== 'string' || !vt.trim() || vt.length > 128 || vt.includes('\0')) {
+            return { hata: 'Seçilen veritabanı adlarından biri geçersiz.' };
+          }
+          const temizVt = vt.trim();
+          const anahtarVt = temizVt.toLocaleLowerCase('tr-TR');
+          if (!gorulenVt.has(anahtarVt)) {
+            gorulenVt.add(anahtarVt);
+            veritabanlari.push(temizVt);
+          }
+        }
+      }
+      // Sifre ve baglanti dizesi profilde asla saklanmaz.
+      sql = { sunucu: sunucuDenetim.sunucu, giris, kullanici, veritabanlari };
+    }
+  }
+
+  const tabloTurleri = {};
+  if (ham.tablo_turleri && typeof ham.tablo_turleri === 'object' && !Array.isArray(ham.tablo_turleri)) {
+    const girdiler = Object.entries(ham.tablo_turleri);
+    if (girdiler.length > 200) return { hata: 'En fazla 200 tablo türü saklanabilir.' };
+    for (const [kaynak, tur] of girdiler) {
+      const k = String(kaynak || '').trim();
+      if (!k || k.length > 200 || k.includes('\0')) continue;
+      if (PROFIL_TABLO_TURLERI.has(tur)) tabloTurleri[k] = tur;
+    }
+  }
+
+  if (!dahilSonuc.liste.length && !sql && !Object.keys(tabloTurleri).length) {
+    return { hata: 'Kaydetmek için en az bir klasör, SQL Server veya tablo türü seçin.' };
+  }
+
+  return {
+    profil: {
+      anahtar: profilAnahtari,
+      ad,
+      klasorler: dahilSonuc.liste,
+      haric: haricSonuc.liste,
+      derinlik,
+      sql,
+      tablo_turleri: tabloTurleri,
+      guncelleme: typeof ham.guncelleme === 'string' && !klasorDogrula ? ham.guncelleme : new Date().toISOString()
+    }
+  };
+}
+
+function kaynakProfiliOkuJson(anahtar, hamJson) {
+  if (!hamJson) return null;
+  try {
+    const veri = JSON.parse(hamJson);
+    const sonuc = kaynakProfiliTemizle(anahtar, veri, { klasorDogrula: false });
+    return sonuc.profil || null;
+  } catch {
+    return null;
+  }
+}
+
 function sqlDurumu(kod) {
   const durum = Object.hasOwn(SQL_DURUM, kod) ? kod : 'sunucu_yok';
   return { durum, mesaj: SQL_DURUM[durum] };
@@ -930,13 +1050,14 @@ async function tara(secim) {
     kaynaklar.push({
       id: id('d:' + f.yol),
       tur: f.uzanti === 'mdb' || f.uzanti === 'accdb' ? 'access' : 'dosya',
+      bicim: FIREBIRD_UZANTI.has(f.uzanti) ? 'firebird' : null,
       program: f.program,
       ad: f.ad,
       yol: f.yol,
       boyut: f.boyut,
       degisme: f.degisme,
       okunur,
-      neden: okunur ? null : { bak: 'SQL Server yedeği; program açıkken veritabanından okunur (aşağıda SQL Server kaynağı varsa onu seçin).', fdb: 'Firebird veritabanı doğrudan okunamıyor; programdan Excel\'e aktarın.', gdb: 'Firebird veritabanı doğrudan okunamıyor; programdan Excel\'e aktarın.', mdf: 'SQL Server veri dosyası; veritabanı kaynağından okunur.' }[f.uzanti] || 'Bu bilgisayarda okunamıyor'
+      neden: okunur ? null : { bak: 'SQL Server yedeği; program açıkken veritabanından okunur (aşağıda SQL Server kaynağı varsa onu seçin).', fdb: 'Firebird veritabanı (.fdb/.gdb) doğrudan okunamaz; eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.', gdb: 'Firebird veritabanı (.fdb/.gdb) doğrudan okunamaz; eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.', mdf: 'SQL Server veri dosyası; veritabanı kaynağından okunur.' }[f.uzanti] || 'Bu bilgisayarda okunamıyor'
     });
   }
   let sqlOrnekleri = [];
@@ -1040,4 +1161,4 @@ async function kaynakOku(k) {
   return { tablolar, uyarilar };
 }
 
-module.exports = { desteklenirMi, tara, kaynakOku, klasorTara, ayarMetnindenIpucuCikar, ayarDosyasiOku, gezginKokleri, gezginYolu, klasorListele, sqlSunuculari, sqlAyarlari, sqlDene, sqlSecileniOku, sqlTabloHazirla, tabloPuani, powershellAyarla, BETIKLER };
+module.exports = { desteklenirMi, tara, kaynakOku, klasorTara, ayarMetnindenIpucuCikar, ayarDosyasiOku, gezginKokleri, gezginYolu, klasorListele, sqlSunuculari, sqlAyarlari, sqlDene, sqlSecileniOku, sqlTabloHazirla, KAYNAK_PROFIL_ANAHTARLARI, kaynakProfiliTemizle, kaynakProfiliOkuJson, tabloPuani, powershellAyarla, BETIKLER };

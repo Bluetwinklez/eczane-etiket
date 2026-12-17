@@ -3,7 +3,7 @@ const express = require('express');
 const crypto = require('node:crypto');
 const { Worker } = require('node:worker_threads');
 const path = require('node:path');
-const { db, dbContext, aktarimIzleriniTemizle } = require('../db');
+const { db, dbContext, aktarimIzleriniTemizle, ayarOku, ayarYaz } = require('../db');
 const { tablolariAktar } = require('../veriTasimaIsi');
 const { dosyadanTablolar, okumaHatasiMetni } = require('../veriOkuyucu');
 const V = require('../veriTasima');
@@ -103,7 +103,31 @@ yerel.use((req, res, next) => {
   res.status(403).json({ error: ortam.neden });
 });
 
-yerel.get('/secenekler', (req, res) => res.json({ destek: true, kokler: Y.gezginKokleri() }));
+const KAYNAK_PROFIL_ONEK = 'veri_tasima_kaynak_profili:';
+function kaynakProfilleriniOku() {
+  const sonuc = {};
+  for (const anahtar of Object.keys(Y.KAYNAK_PROFIL_ANAHTARLARI)) {
+    sonuc[anahtar] = Y.kaynakProfiliOkuJson(anahtar, ayarOku(KAYNAK_PROFIL_ONEK + anahtar));
+  }
+  return sonuc;
+}
+
+yerel.get('/secenekler', (req, res) => res.json({ destek: true, kokler: Y.gezginKokleri(), profiller: kaynakProfilleriniOku() }));
+yerel.get('/profiller', (req, res) => res.json({ profiller: kaynakProfilleriniOku() }));
+yerel.put('/profiller/:anahtar', (req, res) => {
+  const sonuc = Y.kaynakProfiliTemizle(req.params.anahtar, req.body || {});
+  if (sonuc.hata) return res.status(400).json({ error: sonuc.hata });
+  ayarYaz(KAYNAK_PROFIL_ONEK + sonuc.profil.anahtar, JSON.stringify(sonuc.profil));
+  res.json({ profil: sonuc.profil, profiller: kaynakProfilleriniOku() });
+});
+yerel.delete('/profiller/:anahtar', (req, res) => {
+  const anahtar = String(req.params.anahtar || '');
+  if (!Object.hasOwn(Y.KAYNAK_PROFIL_ANAHTARLARI, anahtar)) {
+    return res.status(400).json({ error: 'Geçersiz profil türü. Yalnızca "eski" veya "ana" profili kullanılabilir.' });
+  }
+  db.prepare('DELETE FROM ayarlar WHERE anahtar = ?').run(KAYNAK_PROFIL_ONEK + anahtar);
+  res.json({ ok: true, profiller: kaynakProfilleriniOku() });
+});
 yerel.get('/sql/sunucular', async (req, res) => {
   try {
     res.json({ sunucular: await Y.sqlSunuculari() });
@@ -131,7 +155,7 @@ async function yerelTara(req, res, secim) {
     res.json({
       ...r,
       kaynaklar: r.kaynaklar.map((k) => ({
-        id: k.id, ad: k.ad, tur: k.tur, program: k.program, okunur: k.okunur, neden: k.neden, boyut: k.boyut, degisme: k.degisme, tablo_sayisi: k.tablo_sayisi
+        id: k.id, ad: k.ad, tur: k.tur, bicim: k.bicim || null, program: k.program, okunur: k.okunur, neden: k.neden, boyut: k.boyut, degisme: k.degisme, tablo_sayisi: k.tablo_sayisi
       })),
       sebepler: (r.sebepler || []).map(({ bolum, kod, hedef, neden }) => ({ bolum, kod, hedef, neden })),
       sql_ipuclari: (r.sql_ipuclari || []).map(({ sunucu, veritabani, dosya, program }) => ({ sunucu, veritabani, dosya, program }))
