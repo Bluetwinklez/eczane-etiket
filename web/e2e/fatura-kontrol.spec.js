@@ -32,6 +32,7 @@ test('fatura kontrol listesi: isaretlenmeden onaylanmaz, satir kataloga baglanir
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto(eczam.base + '/#faturalar');
   await page.locator('#fa-liste-kart tbody tr', { hasText: 'KD-1' }).first().click();
+  await page.locator('#fa-onizleme-ac').click();
   const kart = page.locator('#fa-kontrol');
   await expect(kart).toContainText('Onaydan önce kontrol listesi');
   await expect(kart).toContainText('KDV %18 olağan değil');
@@ -71,6 +72,7 @@ test('fatura kontrol listesi: telefon genisliginde tasma yok; stoga alinan fatur
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(eczam.base + '/#faturalar');
   await page.locator('#fa-liste-kart tbody tr', { hasText: 'KD-1' }).first().click();
+  await page.locator('#fa-onizleme-ac').click();
   await expect(page.locator('#fa-kontrol')).toContainText('Onaydan önce kontrol listesi');
   const tasma = await page.locator('#fa-kontrol').evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(tasma).toBeLessThanOrEqual(1);
@@ -95,6 +97,7 @@ test('fatura kontrol listesi: telefon genisliginde tasma yok; stoga alinan fatur
   expect(mk.status()).toBe(201);
   await page.reload();
   await page.locator('#fa-liste-kart tbody tr', { hasText: 'KD-1' }).first().click();
+  await page.locator('#fa-onizleme-ac').click();
   await expect(page.locator('#fa-stok-alindi')).toBeDisabled();
   await expect(page.locator('#fa-stok-alindi')).toContainText('Stoğa alındı');
   await expect(page.locator('#fa-stok')).toHaveCount(0);
@@ -143,6 +146,7 @@ test('fatura ayrintisi klavye kisayollari: Alt+N satir ekler, Ctrl+S kaydeder, E
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto(eczam.base + '/#faturalar');
   await page.locator('#fa-liste-kart tbody tr', { hasText: 'KS-1' }).first().click();
+  await page.locator('#fa-onizleme-ac').click();
   const form = page.locator('#fa-form');
   await expect(form).toBeVisible();
   await expect(page.locator('#fa-kisayollar')).toContainText('Ctrl+S');
