@@ -1,4 +1,4 @@
-/* global document, window -- page.evaluate ve addInitScript icindeki kod tarayicida calisir */
+/* global document, window, location -- page.evaluate ve addInitScript icindeki kod tarayicida calisir */
 // Alis faturalari: yapay zeka kapaliyken tarayicida yerel OCR ile okuma, satir guven bayraklari,
 // supheli satirlari suzme/uste alma ve masaustu + 390 px mobil gorunum kontrolu.
 const PDFDocument = require('pdfkit');
@@ -485,4 +485,168 @@ test('fatura kalem tablosu: Enter ile alt satira gecer ve iki satiri tek tikla b
   const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(tasma).toBeLessThanOrEqual(4);
   expect(hatalar).toEqual([]);
+});
+
+// ---- Paket 18: gerçek yerel OCR motoru, belge varyantları ve alan bazında hata ölçümü ----
+// Sentetik belgeler tarayıcıda çizilir; temiz, eğik, bulanık ve düşük ışıklı fotoğraf ile taranmış PDF (görüntü
+// gömülü, metin katmanı yok) varyantları gerçek Tesseract (tur) ile okunur. Okunan metin sunucuda ayrıştırılır ve
+// her alan beklenen değerle karşılaştırılır; doğru ve hatalı alanlar ayrı sayılır.
+function gtin(govde12) {
+  const t = [...govde12].reduce((top, h, i) => top + Number(h) * (i % 2 ? 3 : 1), 0);
+  return govde12 + ((10 - (t % 10)) % 10);
+}
+const OCR_B1 = gtin('869900000001');
+const OCR_B2 = gtin('869900000002');
+const sentetikSayfalar = (no, cokSayfa) => {
+  const bas = ['DENEME ECZA DEPOSU A.S.', 'SATICI VKN: 1234567801', `Fatura No: ${no}`, 'Fatura Tarihi: 05.12.2026'];
+  const k1 = `1 DENEME URUN BIR ${OCR_B1} 10 KUTU 50,00 %0 %10 50,00 500,00`;
+  const k2 = `2 DENEME URUN IKI ${OCR_B2} 2 ADET 100,00 %0 %20 40,00 200,00`;
+  const son = ['Ara Toplam: 700,00', 'Hesaplanan KDV: 90,00', 'Ödenecek Tutar: 790,00 TL'];
+  return cokSayfa ? [[...bas, k1, 'Nakli Yekün: 500,00'], ['Devreden: 500,00', k2, ...son]] : [[...bas, k1, k2, ...son]];
+};
+const BEKLENEN = (no) => ({
+  fatura_no: no, tarih: '2026-12-05', tedarikci_vkn: '1234567801', toplam: 790, kdv: 90, kalem_sayisi: 2,
+  k1_barkod: OCR_B1, k1_tutar: 500, k1_miktar: 10, k2_barkod: OCR_B2, k2_tutar: 200, k2_kdv_orani: 20
+});
+
+// Tarayıcıda sayfa görseli: varyant { aci (derece), bulanik (px), karanlik (0-1) }
+async function sayfaGorselleri(page, sayfalar, varyant = {}) {
+  return page.evaluate(async ({ sayfalar: liste, v }) => {
+    await document.fonts.load('600 34px Manrope');
+    return liste.map((satirlar) => {
+      const c = document.createElement('canvas');
+      c.width = 1500;
+      c.height = 1100;
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height);
+      g.save();
+      if (v.aci) {
+        g.translate(c.width / 2, c.height / 2);
+        g.rotate((v.aci * Math.PI) / 180);
+        g.translate(-c.width / 2, -c.height / 2);
+      }
+      if (v.bulanik) g.filter = `blur(${v.bulanik}px)`;
+      g.fillStyle = '#111';
+      g.font = '600 34px Manrope';
+      satirlar.forEach((s, i) => g.fillText(s, 50, 90 + i * 80));
+      g.restore();
+      if (v.karanlik) {
+        g.fillStyle = `rgba(20, 20, 30, ${v.karanlik})`;
+        g.fillRect(0, 0, c.width, c.height);
+      }
+      return c.toDataURL('image/jpeg', 0.9);
+    });
+  }, { sayfalar, v: varyant });
+}
+
+// Taranmış PDF: sayfa görselleri metin katmanı olmadan PDF'e gömülür, tarayıcıda PDF.js ile yeniden çizilir
+function taranmisPdf(gorseller) {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: [750, 550], margin: 0, autoFirstPage: false });
+    const parcalar = [];
+    doc.on('data', (p) => parcalar.push(p));
+    doc.on('end', () => resolve(Buffer.concat(parcalar)));
+    doc.on('error', reject);
+    for (const g of gorseller) {
+      doc.addPage({ size: [750, 550], margin: 0 });
+      doc.image(Buffer.from(g.split(',')[1], 'base64'), 0, 0, { width: 750, height: 550 });
+    }
+    doc.end();
+  });
+}
+async function pdfSayfalariniCiz(page, pdf) {
+  return page.evaluate(async (b64) => {
+    const lib = await import(new URL('/pdf/pdf.min.mjs', location.href).href);
+    lib.GlobalWorkerOptions.workerSrc = new URL('/pdf/pdf.worker.min.mjs', location.href).href;
+    const veri = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const belge = await lib.getDocument({ data: veri, isEvalSupported: false }).promise;
+    const cikti = [];
+    for (let n = 1; n <= belge.numPages; n++) {
+      const sayfa = await belge.getPage(n);
+      const viewport = sayfa.getViewport({ scale: 2 });
+      const c = document.createElement('canvas');
+      c.width = Math.round(viewport.width);
+      c.height = Math.round(viewport.height);
+      const g = c.getContext('2d');
+      await sayfa.render({ canvasContext: g, viewport }).promise;
+      cikti.push(c.toDataURL('image/jpeg', 0.9));
+    }
+    return cikti;
+  }, pdf.toString('base64'));
+}
+
+// Okunan faturanın alanlarını beklenenle karşılaştırır: { dogru: [...], hatali: [{ alan, beklenen, okunan }] }
+function alanHatasi(f, beklenen) {
+  const [k1, k2] = f.kalemler;
+  const okunan = {
+    fatura_no: f.fatura_no, tarih: f.tarih, tedarikci_vkn: f.tedarikci_vkn, toplam: f.toplam, kdv: f.kdv, kalem_sayisi: f.kalemler.length,
+    k1_barkod: k1?.barkod ?? null, k1_tutar: k1?.tutar ?? null, k1_miktar: k1?.miktar ?? null,
+    k2_barkod: k2?.barkod ?? null, k2_tutar: k2?.tutar ?? null, k2_kdv_orani: k2?.kdv_orani ?? null
+  };
+  const dogru = [];
+  const hatali = [];
+  for (const [alan, deger] of Object.entries(beklenen)) {
+    if (okunan[alan] === deger) dogru.push(alan);
+    else hatali.push({ alan, beklenen: deger, okunan: okunan[alan] });
+  }
+  return { dogru, hatali };
+}
+
+test('gerçek yerel OCR: temiz, çok sayfalı, eğik, bulanık, düşük ışıklı fotoğraf ve taranmış PDF; alan bazında hata ölçülür', async ({ page, eczam }, testInfo) => {
+  test.setTimeout(300000);
+  const oncekiAnahtar = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  try {
+    await girisYap(page.request, eczam);
+    await page.goto(eczam.base + '/mobil/#/fatura-tara');
+    await expect.poll(() => page.evaluate(() => typeof window.FaturaOCR?.okuAyrintili)).toBe('function');
+
+    const varyantlar = [
+      { ad: 'temiz', no: 'DNM2026000000701', cok: false, v: {}, esik: 1 },
+      { ad: 'cok_sayfa', no: 'DNM2026000000702', cok: true, v: {}, esik: 1 },
+      { ad: 'egik', no: 'DNM2026000000703', cok: false, v: { aci: 1.5 }, esik: 0.75 },
+      { ad: 'bulanik', no: 'DNM2026000000704', cok: false, v: { bulanik: 1.2 }, esik: 0.75 },
+      { ad: 'dusuk_isik', no: 'DNM2026000000705', cok: false, v: { karanlik: 0.45 }, esik: 0.75 },
+      { ad: 'taranmis_pdf', no: 'DNM2026000000706', cok: true, v: {}, pdf: true, esik: 1 },
+      { ad: 'egik_taranmis_pdf', no: 'DNM2026000000707', cok: false, v: { aci: 1.5 }, pdf: true, esik: 0.75 }
+    ];
+    const olcum = [];
+    for (const vr of varyantlar) {
+      let gorseller = await sayfaGorselleri(page, sentetikSayfalar(vr.no, vr.cok), vr.v);
+      if (vr.pdf) gorseller = await pdfSayfalariniCiz(page, await taranmisPdf(gorseller));
+      const okuma = await page.evaluate((s) => window.FaturaOCR.okuAyrintili(s), gorseller);
+      expect(okuma.motor).toBe('tesseract.js-tur');
+      expect(okuma.konumlar.length, vr.ad).toBe(gorseller.length);
+      const r = await page.request.post(eczam.base + '/api/faturalar', {
+        data: { sayfalar: gorseller, ocr_metin: okuma.metin, okuma: 'yerel', ocr_konumlar: okuma.konumlar, ocr_motor: okuma.motor }
+      });
+      expect(r.status(), `${vr.ad}: ${await r.text()}`).toBe(201);
+      const { id } = await r.json();
+      const f = await (await page.request.get(`${eczam.base}/api/faturalar/${id}`)).json();
+      const { dogru, hatali } = alanHatasi(f, BEKLENEN(vr.no));
+      const oran = dogru.length / (dogru.length + hatali.length);
+      olcum.push({
+        varyant: vr.ad, esik: vr.esik, dogru: dogru.length, hatali: hatali.length, oran: Math.round(oran * 100) / 100, hatali_alanlar: hatali,
+        ...(hatali.length ? { kalem_satirlari: okuma.metin.split(/\r?\n/).filter((x) => /DENEME|URUN|TOPLAM|Fatura/i.test(x)) } : {})
+      });
+      // Okunan numaranın kaynağı sayfa ve satır kutusuyla bağlanır; güven motorun ölçümüdür
+      const kaynak = (await (await page.request.get(`${eczam.base}/api/faturalar/${id}/kaynaklar`)).json()).guncel;
+      if (f.fatura_no === vr.no) {
+        expect(kaynak.baslik.fatura_no.sayfa, vr.ad).toBe(1);
+        expect(kaynak.baslik.fatura_no.konum, vr.ad).not.toBeNull();
+        expect(kaynak.baslik.fatura_no.guven, vr.ad).toBeGreaterThan(0);
+      }
+      // Okunamayan alan uydurulmaz: boş alan sıfır değildir ve kaynağında kontrol gerekli görünür
+      for (const h of hatali) {
+        if (h.okunan === null && ['toplam', 'fatura_no', 'tarih'].includes(h.alan)) expect(kaynak.baslik[h.alan]?.kontrol, `${vr.ad} ${h.alan}`).toBe(true);
+      }
+    }
+    testInfo.annotations.push({ type: 'alan_hatasi', description: JSON.stringify(olcum) });
+    console.log('Yerel OCR alan ölçümü:', JSON.stringify(olcum));
+    for (const o of olcum) expect(o.oran, JSON.stringify(o)).toBeGreaterThanOrEqual(o.esik);
+  } finally {
+    if (oncekiAnahtar === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = oncekiAnahtar;
+  }
 });

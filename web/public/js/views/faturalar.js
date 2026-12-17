@@ -54,9 +54,15 @@
         throw new Error('Yerel OCR modülü yüklenemedi.');
       }
       const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => sayfaUrl(f.id, i + 1, f, view.kullanici));
-      const metin = await window.FaturaOCR.oku(sayfalar, yaz);
+      // Satır konumları ve motorun ölçtüğü güven alan kaynağına bağlanır (Paket 18)
+      const okuma = typeof window.FaturaOCR.okuAyrintili === 'function'
+        ? await window.FaturaOCR.okuAyrintili(sayfalar, yaz)
+        : { metin: await window.FaturaOCR.oku(sayfalar, yaz) };
+      const govde = { metin: okuma.metin, revizyon: f.revizyon };
+      if (okuma.konumlar?.length) govde.konumlar = okuma.konumlar;
+      if (okuma.motor) govde.motor = okuma.motor;
       yaz('Okunan satırlar ayrıştırılıyor…');
-      const r = await SayfaIsleri.istek(container, () => Api.post(`/api/faturalar/${f.id}/yerel-oku`, { metin, revizyon: f.revizyon }));
+      const r = await SayfaIsleri.istek(container, () => Api.post(`/api/faturalar/${f.id}/yerel-oku`, govde));
       if (!aktifMi()) {
         if (ayniGorunumMu() && durum) durum.hidden = true;
         return false;
@@ -514,6 +520,7 @@
           <a class="dugme" id="fa-excel" href="/api/faturalar/excel?${qs}" download>⬇ Excel'e aktar</a>
           <a class="dugme secondary" id="fa-csv" href="/api/faturalar/csv?${qs}" download title="Kalemler, tek dosya">CSV</a>
           <label class="dugme secondary">Fotoğraf / PDF yükle<input id="fa-foto" type="file" accept="image/*,application/pdf,.pdf" multiple hidden /></label>
+          ${o.yapay_zeka ? '<label class="form-ipucu" title="İşaretlenirse yalnız bu yüklemenin sayfaları yapay zekâ hizmetine gönderilir; işaretsizse belge cihazdan çıkmaz"><input type="checkbox" id="fa-dis-okuma" /> Yapay zekâ ile oku</label>' : ''}
           <button class="secondary" type="button" id="fa-elle">✍️ Elle fatura gir</button>
           <button class="secondary" type="button" id="fa-depodan">${WebDil.t('Depodan fatura al')}</button>
           <label class="dugme secondary">e-Fatura XML<input id="fa-xml" type="file" accept=".xml,.zip,application/xml,text/xml,application/zip" hidden /></label>
@@ -683,7 +690,12 @@
         if (ozgunDisarida) UI.toast(`${ozgunDisarida} PDF özgün dosya olarak saklanamadı (en çok 3 dosya, toplam 10 MB); yalnız sayfa görüntüleri gönderildi.`, 'error');
         goster(`Gönderiliyor (${sayfalar.length} sayfa)… %0`, 0);
         const govde = ozgunler.length ? { sayfalar, ozgun_belgeler: ozgunler } : { sayfalar };
+        // Belge bazında dış aktarım onayı: kutu yalnız bu yükleme için geçerlidir, gönderimden sonra temizlenir
+        const disOnay = kok.querySelector('#fa-dis-okuma');
+        if (disOnay?.checked) govde.dis_aktarim_onayi = true;
+        if (disOnay) disOnay.checked = false;
         const r = await ilerlemeliGonder('/api/faturalar', govde, (o) => goster(`Gönderiliyor (${sayfalar.length} sayfa)… %${Math.round(o * 100)}`, o));
+        if (r.dis_aktarim_onayi_gerekli) UI.toast('Belge yapay zekâya gönderilmedi; yerel OCR ile okuyabilir ya da onay vererek yapay zekâyla okutabilirsiniz.');
         if (r.okuma_yolu === 'pdf_metin') UI.toast('PDF metin katmanından okundu; satırları kontrol edin.', 'success');
         else if (r.okuma_yolu === 'ocr' && r.durum !== 'okunuyor') UI.toast('PDF’te kullanılabilir metin katmanı yok; fatura OCR ile okunmalı.');
         view.acik = r.id;
@@ -1501,10 +1513,12 @@
     if (oku)
       oku.addEventListener('click', async () => {
         if (f.kalemler.length && !(await UI.confirmSil('Yeniden okununca elle yaptığınız düzeltmeler kaybolur. Devam edilsin mi?'))) return;
+        // Belge bazında dış aktarım onayı (Paket 18): sayfalar yalnız bu onayla yapay zekâ hizmetine gider
+        if (!(await UI.onay('Bu faturanın sayfa görüntüleri okunmak üzere yapay zekâ hizmetine gönderilecek. Bu belge için onaylıyor musunuz?', { baslik: 'Dış hizmete gönderim', onayMetni: 'Gönder ve oku' }))) return;
         const kok = view.kok || container;
         try {
           await SayfaIsleri.izle(kok, async () => {
-            await Api.post(`/api/faturalar/${f.id}/yeniden-oku`, { revizyon: f.revizyon });
+            await Api.post(`/api/faturalar/${f.id}/yeniden-oku`, { revizyon: f.revizyon, dis_aktarim_onayi: true });
             return ocrSonucunuBekle(kok, view, f.id);
           });
         } catch (err) {

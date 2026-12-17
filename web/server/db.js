@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 7;
+const SEMA_SURUMU = 8;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2203,6 +2203,69 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_fatura_kuyruk_belgeleri_durum ON fatura_kuyruk_belgeleri (durum, id);
     CREATE INDEX IF NOT EXISTS idx_fatura_kuyruk_belgeleri_ozet ON fatura_kuyruk_belgeleri (sube_id, sha256);
     CREATE INDEX IF NOT EXISTS idx_fatura_kuyruk_belgeleri_grup ON fatura_kuyruk_belgeleri (grup_id);
+  `);
+
+  // Fatura paketi 18 (SEMA_SURUMU 8): alan kaynakları, belge bazında dış aktarım onayı ve okuma işlem kaydı.
+  // Alan kaynağı değişmez kayıttır (güncelleme tetikleyiciyle engellenir): yeniden okuma ve kullanıcı düzeltmesi
+  // eski satırı silmeden yeni satır ekler; revizyon, değişiklik geçmişindeki olayın revizyonudur. Satır yalnız
+  // fatura silinince gider. Okuma işlem kaydında belge metni, numara, VKN ya da tutar tutulmaz.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS fatura_alan_kaynaklari (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      fatura_id INTEGER NOT NULL REFERENCES faturalar(id) ON DELETE CASCADE,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id),
+      revizyon INTEGER,
+      alan TEXT NOT NULL,
+      kalem_sira INTEGER,
+      kalem_id INTEGER,
+      deger TEXT,
+      orijinal_metin TEXT,
+      yol TEXT NOT NULL CHECK (yol IN ('xml', 'pdf_metin', 'qr', 'ocr', 'yapay_zeka', 'elle')),
+      ozgun_belge_id INTEGER,
+      xml_yolu TEXT,
+      sayfa INTEGER,
+      x REAL,
+      y REAL,
+      genislik REAL,
+      yukseklik REAL,
+      guven REAL CHECK (guven IS NULL OR (guven >= 0 AND guven <= 100)),
+      secili INTEGER NOT NULL DEFAULT 1 CHECK (secili IN (0, 1)),
+      kontrol INTEGER NOT NULL DEFAULT 0 CHECK (kontrol IN (0, 1)),
+      gerekce TEXT,
+      kullanici_id INTEGER,
+      olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_fatura_alan_kaynaklari_fatura ON fatura_alan_kaynaklari (fatura_id, id);
+    CREATE TRIGGER IF NOT EXISTS trg_fatura_alan_kaynagi_degismez BEFORE UPDATE ON fatura_alan_kaynaklari
+    BEGIN SELECT RAISE(ABORT, 'Alan kaynağı değiştirilemez; düzeltme yeni kaynak olarak eklenir'); END;
+    CREATE TABLE IF NOT EXISTS fatura_dis_aktarim_onaylari (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      fatura_id INTEGER NOT NULL REFERENCES faturalar(id) ON DELETE CASCADE,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id),
+      kullanici_id INTEGER,
+      hedef TEXT NOT NULL DEFAULT 'yapay_zeka' CHECK (hedef IN ('yapay_zeka')),
+      sayfa_sayisi INTEGER,
+      kullanildi INTEGER NOT NULL DEFAULT 0 CHECK (kullanildi IN (0, 1)),
+      olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_fatura_dis_aktarim_onaylari_fatura ON fatura_dis_aktarim_onaylari (fatura_id, id);
+    CREATE TABLE IF NOT EXISTS fatura_okuma_kayitlari (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      fatura_id INTEGER REFERENCES faturalar(id) ON DELETE SET NULL,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id),
+      kullanici_id INTEGER,
+      yol TEXT NOT NULL CHECK (yol IN ('xml', 'pdf_metin', 'qr', 'ocr', 'yapay_zeka')),
+      motor TEXT,
+      durum TEXT NOT NULL CHECK (durum IN ('tamam', 'bos', 'hata', 'onay_yok')),
+      hata_kodu TEXT,
+      sayfa_sayisi INTEGER,
+      alan_sayisi INTEGER,
+      kontrol_sayisi INTEGER,
+      celiski_sayisi INTEGER,
+      sure_ms INTEGER,
+      olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_fatura_okuma_kayitlari_sube ON fatura_okuma_kayitlari (sube_id, id);
   `);
 } // semaKur() sonu
 

@@ -46,6 +46,12 @@ const TEMBEL_YUKLE_JS = `(function () {
         await betikYukle('/js/fatura-ocr.js', 'Çevrimdışı durumda yerel OCR modülü henüz indirilmedi. Bağlantı varken bir kez açın.');
         if (!window.FaturaOCR || window.FaturaOCR._tembel) throw new Error('Yerel OCR modülü yüklenemedi.');
         return window.FaturaOCR.oku(sayfalar, ilerleme);
+      },
+      // Satır konumları ve ölçülen güvenle okuma (Paket 18)
+      async okuAyrintili(sayfalar, ilerleme) {
+        await betikYukle('/js/fatura-ocr.js', 'Çevrimdışı durumda yerel OCR modülü henüz indirilmedi. Bağlantı varken bir kez açın.');
+        if (!window.FaturaOCR || window.FaturaOCR._tembel) throw new Error('Yerel OCR modülü yüklenemedi.');
+        return window.FaturaOCR.okuAyrintili(sayfalar, ilerleme);
       }
     };
   }

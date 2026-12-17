@@ -4,13 +4,16 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-process.env.ECZAM_FATURA_KLASORU = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-fatura-yerel-ocr-'));
+const GECICI = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-f18-yerel-ocr-'));
+process.env.ECZAM_FATURA_KLASORU = path.join(GECICI, 'gorseller');
+process.env.ECZAM_FATURA_OZGUN_DIZINI = path.join(GECICI, 'ozgun');
+test.after(() => fs.rmSync(GECICI, { recursive: true, force: true }));
 
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db } = require('../server/db');
 const { qrCoz, kalemGuveni, normalize, duzeltmeHatasi } = require('../server/faturaOku');
 const Barkod = require('../public/js/barkod');
-const { metindenFaturaCoz, ocrSayiDuzelt, belgeTipiBul } = require('../server/faturaMetinCoz');
+const { metindenFaturaCoz, ocrSayiDuzelt, belgeTipiBul, alanKaynaklari } = require('../server/faturaMetinCoz');
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7), Buffer.from([0xff, 0xd9])]);
 const SAYFA = `data:image/jpeg;base64,${JPEG.toString('base64')}`;
@@ -1312,4 +1315,371 @@ test('yerel OCR metin cozumleyici: noktalı birim (AD./FLAKON) ve M.F./MAL FAZLA
   assert.equal(sonuc.kalemler.length, 2);
   assert.deepEqual([sonuc.kalemler[0].miktar, sonuc.kalemler[0].mf, sonuc.kalemler[0].birim, sonuc.kalemler[0].tutar], [4, 1, 'AD', 200]);
   assert.deepEqual([sonuc.kalemler[1].miktar, sonuc.kalemler[1].mf, sonuc.kalemler[1].birim, sonuc.kalemler[1].tutar], [5, 2, 'FLAKON', 400]);
+});
+
+// ---- Paket 18: alan kaynakları ve yerel okuma ----
+// Sentetik veri: uydurma depo ve ürün adları; barkodların kontrol hanesi hesaplanır.
+function gtin(govde12) {
+  const t = [...govde12].reduce((top, h, i) => top + Number(h) * (i % 2 ? 3 : 1), 0);
+  return govde12 + ((10 - (t % 10)) % 10);
+}
+const B1 = gtin('869900000001');
+const B2 = gtin('869900000002');
+const B3 = gtin('869900000003');
+async function bekle(kosul, sure = 5000) {
+  const son = Date.now() + sure;
+  while (Date.now() < son) {
+    const v = await kosul();
+    if (v) return v;
+    await new Promise((coz) => setTimeout(coz, 25));
+  }
+  throw new Error('Beklenen durum oluşmadı');
+}
+const kaynagi = (satirlar, alan, kalemSira = null) => satirlar.filter((r) => r.alan === alan && r.kalem_sira === kalemSira);
+
+test('Paket 18 kabul 1a: alıcı ve satıcı ayrılır; satıcı VKN kaynağı etiketli satırdır, alıcı VKN satıcıya atanmaz', () => {
+  const metin = [
+    '--- SAYFA 1 ---',
+    'SATICI: DENEME ECZA DEPOSU A.S.',
+    'SATICI VKN: 1111111111',
+    'ALICI: DENEME ECZANESI  ALICI VKN: 2222222222',
+    'Fatura No: DNM2026000000501',
+    'Fatura Tarihi: 05.12.2026',
+    `1 DENEME URUN BIR 20 TABLET ${B1} 10 KUTU 50,00 %0 %10 50,00 500,00`,
+    'Ödenecek Tutar: 550,00 TL'
+  ].join('\n');
+  const r = metindenFaturaCoz(metin);
+  assert.equal(r.baslik.tedarikci_vkn, '1111111111');
+  assert.equal(r.baslik.tedarikci_ad, 'DENEME ECZA DEPOSU A.S.');
+  const { satirlar } = alanKaynaklari(r, { yol: 'ocr' });
+  const vkn = kaynagi(satirlar, 'tedarikci_vkn');
+  assert.equal(vkn.length, 1);
+  assert.deepEqual([vkn[0].deger, vkn[0].orijinal_metin, vkn[0].sayfa, vkn[0].kontrol], ['1111111111', 'SATICI VKN: 1111111111', 1, false]);
+  assert.equal(kaynagi(satirlar, 'tedarikci_ad')[0].kontrol, false);
+  assert.ok(!satirlar.some((x) => x.deger === '2222222222'), 'alıcı VKN hiçbir alana kaynak olmaz');
+
+  // Etiketsiz VKN ve etiketsiz satıcı adı tahmin edilir; kaynağı belirsiz sayılır ve kontrole düşer
+  const sezgisel = metindenFaturaCoz(['DENEME ECZA DEPOSU TIC. A.S.', 'VKN: 3333333333', 'Fatura No: DNM2026000000502'].join('\n'));
+  const sk = alanKaynaklari(sezgisel, { yol: 'ocr' }).satirlar;
+  assert.equal(kaynagi(sk, 'tedarikci_vkn')[0].kontrol, true);
+  assert.match(kaynagi(sk, 'tedarikci_vkn')[0].gerekce, /satıcı VKN tahmin edildi/);
+  assert.match(kaynagi(sk, 'tedarikci_ad')[0].gerekce, /etiketsiz satırdan/);
+
+  // İki farklı açık satıcı VKN'si: alan boş kalır, kontrol gerekçesi çelişkiyi söyler
+  const iki = metindenFaturaCoz(['SATICI VKN: 1111111111', 'SATICI VKN: 4444444444', 'Fatura No: DNM2026000000503'].join('\n'));
+  assert.equal(iki.baslik.tedarikci_vkn, null);
+  const ik = kaynagi(alanKaynaklari(iki, { yol: 'ocr' }).satirlar, 'tedarikci_vkn')[0];
+  assert.deepEqual([ik.deger, ik.kontrol], [null, true]);
+  assert.match(ik.gerekce, /birden çok satıcı VKN/);
+});
+
+test('Paket 18 kabul 1b: devreden ve nakli yekün satırları kalem ya da belge toplamı sayılmaz', () => {
+  const metin = [
+    '--- SAYFA 1 ---',
+    'DENEME ECZA DEPOSU A.S.',
+    'Fatura No: DNM2026000000510',
+    'Fatura Tarihi: 05.12.2026',
+    `1 DENEME URUN BIR 20 TABLET ${B1} 10 KUTU 50,00 %0 %10 50,00 500,00`,
+    'Nakli Yekün: 500,00',
+    'Sonraki sayfaya devreden toplam 500,00',
+    '--- SAYFA 2 ---',
+    'Önceki Sayfadan Devreden Ara Toplam: 500,00',
+    'Devreden: 500,00 TL',
+    `2 DENEME URUN IKI 30 KAPSUL ${B2} 2 ADET 100,00 %0 %20 40,00 200,00`,
+    'Ara Toplam: 700,00',
+    'Hesaplanan KDV: 90,00',
+    'Ödenecek Tutar: 790,00 TL'
+  ].join('\n');
+  const r = metindenFaturaCoz(metin);
+  assert.deepEqual(r.kalemler.map((k) => k.urun_adi), ['DENEME URUN BIR 20 TABLET', 'DENEME URUN IKI 30 KAPSUL']);
+  assert.deepEqual([r.baslik.kdv_haric, r.baslik.kdv, r.baslik.toplam], [700, 90, 790]);
+  const { satirlar } = alanKaynaklari(r, { yol: 'ocr' });
+  const ikinci = kaynagi(satirlar, 'tutar', 2)[0];
+  assert.deepEqual([ikinci.deger, ikinci.sayfa], [200, 2]);
+  assert.equal(kaynagi(satirlar, 'kdv_haric')[0].orijinal_metin, 'Ara Toplam: 700,00');
+});
+
+test('Paket 18 kabul 1c: karma KDV oranları toplanır, zincir iskonto birleşik orana çevrilir ve kaynağında gösterilir', () => {
+  const metin = [
+    'DENEME ECZA DEPOSU A.S.',
+    'Fatura No: DNM2026000000520',
+    'Fatura Tarihi: 05.12.2026',
+    `1 DENEME URUN BIR 20 TABLET ${B1} 10 KUTU 50,00 %10 %10 45,00 450,00`,
+    `2 DENEME URUN IKI 30 KAPSUL ${B2} 5 ADET 100,00 İSK %10+5 KDV %20 85,50 427,50`,
+    `3 DENEME KREM UC 30 GR ${B3} 4 ADET 25,00 %10+%5+%5 %1 0,81 81,23`,
+    'Ara Toplam: 958,73',
+    'Hesaplanan KDV (%1): 0,81',
+    'Hesaplanan KDV (%10): 45,00',
+    'Hesaplanan KDV (%20): 85,50',
+    'Ödenecek Tutar: 1.090,04'
+  ].join('\n');
+  const r = metindenFaturaCoz(metin);
+  assert.equal(r.kalemler.length, 3);
+  assert.deepEqual([r.kalemler[1].miktar, r.kalemler[1].mf, r.kalemler[1].birim_fiyat, r.kalemler[1].iskonto_orani, r.kalemler[1].kdv_orani, r.kalemler[1].kdv_tutari, r.kalemler[1].tutar],
+    [5, null, 100, 14.5, 20, 85.5, 427.5]);
+  assert.deepEqual([r.kalemler[2].miktar, r.kalemler[2].iskonto_orani, r.kalemler[2].kdv_orani, r.kalemler[2].tutar], [4, 18.77, 1, 81.23]);
+  assert.equal(r.baslik.kdv, 131.31);
+  const { satirlar } = alanKaynaklari(r, { yol: 'ocr' });
+  const kdv = kaynagi(satirlar, 'kdv')[0];
+  assert.match(kdv.gerekce, /%1 0,81 \+ %10 45,00 \+ %20 85,50/);
+  const isk = kaynagi(satirlar, 'iskonto_orani', 2)[0];
+  assert.match(isk.gerekce, /Zincir iskonto %10 \+ %5 birleşik %14\.5/);
+  assert.equal(isk.kontrol, false);
+  // Genel KDV toplamı yazılıysa oran satırları toplanmaz
+  const genel = metindenFaturaCoz(['Fatura No: DNM2026000000521', 'Hesaplanan KDV (%10): 45,00', 'Hesaplanan KDV (%20): 85,50', 'Toplam KDV: 130,00'].join('\n'));
+  assert.equal(genel.baslik.kdv, 45);
+});
+
+test('Paket 18 kabul 1d: okunamayan rakam uydurulmaz, sıfır yazılmaz; harf karışan tutar düzeltilip kontrole düşer', () => {
+  const metin = [
+    'DENEME ECZA DEPOSU A.S.',
+    'Fatura No: DNM2026000000530',
+    `1 DENEME URUN BIR 20 TABLET ${B1} 2 ADET ?? %0 %1 3,00 3OO,O0`,
+    `2 DENEME URUN IKI 30 KAPSUL ${B2} 2 ADET 15,00 %0 %10 1?,?0 30,00`,
+    'DENEME KREM UC 30 GR 3 ADET 4?,50 %0 %20 ??,?? ???',
+    'Ödenecek Tutar: ????'
+  ].join('\n');
+  const r = metindenFaturaCoz(metin);
+  assert.equal(r.kalemler.length, 3);
+  const [a, b, c] = r.kalemler;
+  assert.deepEqual([a.birim_fiyat, a.kdv_tutari, a.tutar], [null, 3, 300]);
+  assert.deepEqual([b.birim_fiyat, b.kdv_tutari, b.tutar], [15, null, 30], 'okunamayan KDV tutarı orandan doldurulmaz');
+  assert.deepEqual([c.urun_adi, c.miktar, c.birim_fiyat, c.kdv_tutari, c.tutar], ['DENEME KREM UC 30 GR', 3, null, null, null]);
+  assert.deepEqual([r.baslik.tarih, r.baslik.toplam], [null, null]);
+
+  const { satirlar } = alanKaynaklari(r, { yol: 'ocr' });
+  const bf = kaynagi(satirlar, 'birim_fiyat', 1)[0];
+  assert.deepEqual([bf.deger, bf.kontrol], [null, true]);
+  assert.match(bf.gerekce, /uydurulmadı, boş bırakıldı/);
+  const tutar = kaynagi(satirlar, 'tutar', 1)[0];
+  assert.deepEqual([tutar.deger, tutar.kontrol], [300, true]);
+  assert.match(tutar.gerekce, /"3OO,O0" → 300,00/);
+  for (const alan of ['tarih', 'toplam']) {
+    const k = kaynagi(satirlar, alan)[0];
+    assert.deepEqual([k.deger, k.kontrol], [null, true], alan);
+    assert.match(k.gerekce, /okunamadı; boş bırakıldı/);
+  }
+  assert.ok(!satirlar.some((x) => x.deger === 0 && ['birim_fiyat', 'tutar', 'toplam'].includes(x.alan)), 'okunamayan değer sıfır olmaz');
+  // Hesaplanan KDV tutarı belgeden okunmuş gibi gösterilmez
+  const hes = kaynagi(alanKaynaklari(metindenFaturaCoz(`1 DENEME URUN BIR ${B1} 2 ADET 10,00 %10 20,00`), { yol: 'ocr' }).satirlar, 'kdv_tutari', 1)[0];
+  assert.deepEqual([hes.deger, hes.kontrol], [2, true]);
+  assert.match(hes.gerekce, /hesaplandı/);
+});
+
+test('Paket 18: konum ve ölçülen güven satıra bağlanır, ölçüm yoksa güven boş kalır; PDF metni karekoddan önce gelir ve çelişki açık döner', () => {
+  const metin = ['--- SAYFA 1 ---', 'DENEME ECZA DEPOSU A.S.', 'Fatura No: DNM2026000000540', '--- SAYFA 2 ---', `1 DENEME URUN BIR 20 TABLET ${B1} 10 KUTU 50,00 %0 %10 50,00 500,00`, 'Ödenecek Tutar: 550,00 TL'].join('\n');
+  const konumlar = [
+    { sayfa: 1, satirlar: [{ metin: 'Fatura No: DNM2026000000540', x: 40, y: 80, genislik: 300, yukseklik: 20, guven: 91.5 }] },
+    { sayfa: 2, satirlar: [{ metin: `1 DENEME URUN BIR 20 TABLET ${B1} 10 KUTU 50,00 %0 %10 50,00 500,00`, x: 10, y: 200, genislik: 900, yukseklik: 22, guven: 61 }] }
+  ];
+  const { satirlar } = alanKaynaklari(metindenFaturaCoz(metin), { yol: 'ocr', konumlar });
+  const no = kaynagi(satirlar, 'fatura_no')[0];
+  assert.deepEqual([no.sayfa, no.x, no.y, no.genislik, no.yukseklik, no.guven, no.kontrol], [1, 40, 80, 300, 20, 91.5, false]);
+  const t = kaynagi(satirlar, 'tutar', 1)[0];
+  assert.deepEqual([t.sayfa, t.y, t.guven, t.kontrol], [2, 200, 61, true]);
+  assert.match(t.gerekce, /güveni düşük \(%61\)/);
+  const top = kaynagi(satirlar, 'toplam')[0];
+  assert.deepEqual([top.sayfa, top.x, top.guven], [2, null, null], 'konumu gelmeyen satırda güven uydurulmaz');
+
+  const qr = qrCoz(JSON.stringify({ no: 'QRF2026000000541', odenecek: '550,00' }));
+  const pdf = metindenFaturaCoz(metin, qr, { oncelik: 'metin' });
+  assert.equal(pdf.baslik.fatura_no, 'DNM2026000000540');
+  const pk = alanKaynaklari(pdf, { yol: 'pdf_metin' });
+  assert.equal(pk.celiskiler.length, 1);
+  assert.deepEqual(pk.celiskiler[0].kaynaklar.map((x) => [x.yol, x.deger]), [['pdf_metin', 'DNM2026000000540'], ['qr', 'QRF2026000000541']]);
+  const iki = kaynagi(pk.satirlar, 'fatura_no');
+  assert.deepEqual(iki.map((x) => [x.yol, x.secili, x.kontrol]), [['pdf_metin', true, true], ['qr', false, true]]);
+  // Yerel OCR yolunda karekod kesin veridir
+  const ocr = metindenFaturaCoz(metin, qr);
+  assert.equal(ocr.baslik.fatura_no, 'QRF2026000000541');
+  assert.deepEqual(kaynagi(alanKaynaklari(ocr, { yol: 'ocr' }).satirlar, 'fatura_no').map((x) => [x.yol, x.secili]), [['ocr', false], ['qr', true]]);
+});
+
+test('Paket 18 API: kaynaklar sayfa ve konumla saklanır, düzeltme eski kaynağı silmeden eklenir, kayıt değiştirilemez, yetki ve şube sınırı', async () => {
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  const s = await sunucuBaslat();
+  try {
+    const eczaci = await girisliIstemci(s.base, 'eczaci');
+    const kasiyer = await girisliIstemci(s.base, 'kasiyer');
+    const metin = ['--- SAYFA 1 ---', 'SATICI: DENEME ECZA DEPOSU A.S.', 'SATICI VKN: 1111111111', 'Fatura No: DNM2026000000550', 'Fatura Tarihi: 05.12.2026',
+      `1 DENEME URUN BIR 20 TABLET ${B1} 10 KUTU ?? %0 %10 50,00 500,00`, 'Ödenecek Tutar: 550,00 TL'].join('\n');
+    const konumlar = [{ sayfa: 1, genislik: 1200, yukseklik: 1600, satirlar: [{ metin: 'Fatura No: DNM2026000000550', x: 50, y: 120, genislik: 400, yukseklik: 24, guven: 93 }] }];
+    const sayfa = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 21), Buffer.from([0xff, 0xd9])]).toString('base64')}`;
+    assert.equal((await eczaci.post('/api/faturalar', { sayfalar: [sayfa], ocr_metin: metin, okuma: 'yerel', ocr_konumlar: [{ sayfa: 0, satirlar: [] }] })).status, 400);
+    assert.equal((await eczaci.post('/api/faturalar', { sayfalar: [sayfa], ocr_metin: metin, okuma: 'yerel', ocr_konumlar: [{ sayfa: 1, satirlar: [{ metin: 'x', x: 'a', y: 1, genislik: 1, yukseklik: 1 }] }] })).status, 400);
+    const r = await eczaci.post('/api/faturalar', { sayfalar: [sayfa], ocr_metin: metin, okuma: 'yerel', ocr_konumlar: konumlar, ocr_motor: 'tesseract.js-tur' });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    assert.ok(r.data.alan_kaynaklari.kontrol >= 1);
+    const id = r.data.id;
+
+    const k1 = (await eczaci.get(`/api/faturalar/${id}/kaynaklar`)).data;
+    const no = k1.guncel.baslik.fatura_no;
+    assert.deepEqual([no.yol, no.deger, no.sayfa, no.konum, no.guven, no.orijinal_metin], ['ocr', 'DNM2026000000550', 1, { x: 50, y: 120, genislik: 400, yukseklik: 24 }, 93, 'Fatura No: DNM2026000000550']);
+    assert.equal(k1.guncel.kalemler[1].birim_fiyat.kontrol, true);
+    assert.ok(k1.guncel.kontrol.some((x) => x.alan === 'birim_fiyat' && x.kalem_sira === 1));
+    assert.deepEqual(k1.okuma_kayitlari.map((x) => [x.yol, x.motor, x.durum]), [['ocr', 'tesseract.js-tur', 'tamam']]);
+    const detay = (await eczaci.get(`/api/faturalar/${id}`)).data;
+    assert.equal(detay.alan_kaynaklari.baslik.fatura_no.yol, 'ocr');
+    assert.equal(detay.kalemler[0].birim_fiyat, null, 'okunamayan fiyat sıfır kaydedilmez');
+
+    // Kullanıcı düzeltmesi: eski OCR kaynağı durur, yeni "elle" kaynağı eklenir; revizyon değişiklik geçmişiyle eşleşir
+    const kalem = detay.kalemler[0];
+    const duz = await eczaci.put(`/api/faturalar/${id}`, {
+      fatura_no: 'DNM2026000000551', revizyon: detay.revizyon,
+      kalemler: [{ id: kalem.id, urun_adi: kalem.urun_adi, barkod: kalem.barkod, miktar: 10, birim: 'KUTU', birim_fiyat: 50, iskonto_orani: 0, kdv_orani: 10, kdv_tutari: 50, tutar: 500 }]
+    });
+    assert.equal(duz.status, 200, JSON.stringify(duz.data));
+    const k2 = (await eczaci.get(`/api/faturalar/${id}/kaynaklar`)).data;
+    assert.deepEqual([k2.guncel.baslik.fatura_no.yol, k2.guncel.baslik.fatura_no.deger, k2.guncel.baslik.fatura_no.kontrol], ['elle', 'DNM2026000000551', false]);
+    assert.equal(k2.guncel.kalemler[1].birim_fiyat.yol, 'elle');
+    assert.match(k2.guncel.baslik.fatura_no.orijinal_metin, /Önceki değer: DNM2026000000550/);
+    const gecmisNo = k2.gecmis.filter((x) => x.alan === 'fatura_no');
+    assert.deepEqual(gecmisNo.map((x) => [x.yol, x.deger]), [['ocr', 'DNM2026000000550'], ['elle', 'DNM2026000000551']]);
+    assert.ok(!k2.guncel.kontrol.some((x) => x.alan === 'birim_fiyat'), 'düzeltilen alan artık kontrol beklemez');
+    const olaylar = (await eczaci.get(`/api/faturalar/${id}/gecmis`)).data;
+    const olayListesi = olaylar.kayitlar;
+    assert.ok(olayListesi.some((o) => o.revizyon === gecmisNo[1].revizyon), 'düzeltme kaynağı değişiklik geçmişindeki revizyona bağlı');
+    assert.throws(() => db.prepare('UPDATE fatura_alan_kaynaklari SET deger = ? WHERE id = ?').run('"X"', gecmisNo[0].id), /değiştirilemez/);
+
+    // Yetki ve şube sınırı
+    const baskaId = Number(db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, sayfa_sayisi) VALUES (2, 'foto', 'bekliyor', 1)").run().lastInsertRowid);
+    assert.equal((await eczaci.get(`/api/faturalar/${baskaId}/kaynaklar`)).status, 404);
+    const kasiyerYanit = await kasiyer.get(`/api/faturalar/${id}/kaynaklar`);
+    assert.ok([403, 404].includes(kasiyerYanit.status), String(kasiyerYanit.status));
+    assert.equal((await eczaci.post(`/api/faturalar/${id}/yerel-oku`, { metin, konumlar: 'bozuk' })).status, 400);
+
+    // e-Fatura XML: kaynak öğe yoluyla bağlanır
+    const xml = fs.readFileSync(path.join(__dirname, 'ornekler', 'e-fatura-ornek.xml'));
+    const x = await fetch(s.base + '/api/faturalar/xml', { method: 'POST', headers: { Cookie: eczaci.cerez(), 'Content-Type': 'application/octet-stream' }, body: xml });
+    const xd = await x.json();
+    assert.equal(x.status, 201, JSON.stringify(xd));
+    const xk = (await eczaci.get(`/api/faturalar/${xd.id}/kaynaklar`)).data;
+    assert.deepEqual([xk.guncel.baslik.fatura_no.yol, xk.guncel.baslik.fatura_no.xml_yolu], ['xml', 'Invoice/cbc:ID']);
+    assert.match(xk.guncel.kalemler[1].urun_adi.xml_yolu, /InvoiceLine\[1\]\/cac:Item\/cbc:Name$/);
+    assert.ok(xk.guncel.baslik.fatura_no.ozgun_belge_id > 0);
+  } finally {
+    await s.kapat();
+  }
+});
+
+test('Paket 18 kabul 3: belge bazında onay yoksa dış istemci çağrılmaz; hata günlüğü ve işlem kaydında belge metni ve kimlik alanı yok', async () => {
+  process.env.ANTHROPIC_API_KEY = ['test', 'test', 'test'].join('-');
+  const app = require('../server/app');
+  let cagri = 0;
+  const GIZLI_VKN = '5555555555';
+  const GIZLI_NO = 'GZL2026000000560';
+  app.locals.faturaOkuyucu = async () => {
+    cagri++;
+    throw Object.assign(new Error(`Sağlayıcı yanıtı: SATICI VKN ${GIZLI_VKN} Fatura No ${GIZLI_NO} DENEME URUN BIR`), { status: 500 });
+  };
+  const yazilanlar = [];
+  const eskiHata = console.error;
+  console.error = (...a) => yazilanlar.push(a.map(String).join(' '));
+  const s = await sunucuBaslat();
+  try {
+    const eczaci = await girisliIstemci(s.base, 'eczaci');
+    const sayfa = (n) => `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, n), Buffer.from([0xff, 0xd9])]).toString('base64')}`;
+    const r = await eczaci.post('/api/faturalar', { sayfalar: [sayfa(31)] });
+    assert.equal(r.status, 201);
+    assert.deepEqual([r.data.durum, r.data.dis_aktarim_onayi_gerekli], ['bekliyor', true]);
+    assert.equal((await eczaci.post('/api/faturalar', { sayfalar: [sayfa(32)], dis_aktarim_onayi: 'evet' })).status, 400);
+    const yeniden = await eczaci.post(`/api/faturalar/${r.data.id}/yeniden-oku`, {});
+    assert.deepEqual([yeniden.status, yeniden.data.kod], [409, 'dis_aktarim_onayi_gerekli']);
+    await new Promise((coz) => setTimeout(coz, 50));
+    assert.equal(cagri, 0, 'onaysız istekte dış istemci çağrılmadı');
+    const f0 = (await eczaci.get(`/api/faturalar/${r.data.id}`)).data;
+    assert.match(f0.uyarilar.join(' '), /dış aktarım onayı verilmedi/);
+
+    // Açık onayla bir kez gönderilir; onay kaydı kullanılmış olur
+    app.locals.apiSinirlayici.sifirla();
+    assert.equal((await eczaci.post(`/api/faturalar/${r.data.id}/yeniden-oku`, { dis_aktarim_onayi: true })).status, 202);
+    await bekle(async () => (await eczaci.get(`/api/faturalar/${r.data.id}`)).data.durum === 'hata');
+    assert.equal(cagri, 1);
+    const onaylar = db.prepare('SELECT kullanildi, kullanici_id FROM fatura_dis_aktarim_onaylari WHERE fatura_id = ?').all(r.data.id);
+    assert.equal(onaylar.length, 1);
+    assert.equal(onaylar[0].kullanildi, 1);
+    assert.ok(onaylar[0].kullanici_id > 0);
+
+    const gunluk = yazilanlar.join('\n');
+    assert.match(gunluk, /Fatura okuma hatasi/);
+    for (const gizli of [GIZLI_VKN, GIZLI_NO, 'DENEME URUN']) assert.ok(!gunluk.includes(gizli), `günlükte ${gizli} yok`);
+    const kayitlar = db.prepare('SELECT * FROM fatura_okuma_kayitlari WHERE fatura_id = ? ORDER BY id').all(r.data.id);
+    assert.deepEqual(kayitlar.map((k) => [k.yol, k.durum, k.hata_kodu]), [
+      ['yapay_zeka', 'onay_yok', 'onay_yok'], ['yapay_zeka', 'onay_yok', 'onay_yok'], ['yapay_zeka', 'hata', 'saglayici_hatasi']
+    ]);
+    const tumu = JSON.stringify(db.prepare('SELECT * FROM fatura_okuma_kayitlari').all());
+    for (const gizli of [GIZLI_VKN, GIZLI_NO, 'DENEME', '1111111111', 'DNM2026']) assert.ok(!tumu.includes(gizli), `işlem kaydında ${gizli} yok`);
+  } finally {
+    console.error = eskiHata;
+    delete app.locals.faturaOkuyucu;
+    delete process.env.ANTHROPIC_API_KEY;
+    await s.kapat();
+  }
+});
+
+test('Paket 18: SEMA_SURUMU 7 veritabanı açılışta kaynak, onay ve işlem kaydı tablolarını kurar; tablolar yedek listesinde', () => {
+  const { execFileSync } = require('node:child_process');
+  const { DatabaseSync } = require('node:sqlite');
+  const { TABLO_SIRASI } = require('../server/yedek');
+  for (const t of ['fatura_alan_kaynaklari', 'fatura_dis_aktarim_onaylari', 'fatura_okuma_kayitlari']) assert.ok(TABLO_SIRASI.includes(t), t);
+  const dizin = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-f18-sema-'));
+  const dbYolu = path.join(dizin, 'eczane.db');
+  const ac = () => JSON.parse(execFileSync(process.execPath, [
+    '--no-warnings=ExperimentalWarning', '-e',
+    "const { baseDb, SEMA_SURUMU } = require('./server/db'); console.log(JSON.stringify({ v: baseDb.prepare('PRAGMA user_version').get().user_version, hedef: SEMA_SURUMU })); baseDb.close();"
+  ], { cwd: path.join(__dirname, '..'), env: { ...process.env, ECZANEM_DB_PATH: dbYolu, ECZANEM_SAAT_FARKI: '3' }, encoding: 'utf8' }).trim().split('\n').pop());
+  try {
+    const ilk = ac();
+    assert.equal(ilk.v, ilk.hedef);
+    assert.ok(ilk.hedef >= 8);
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      vt.exec(`DROP TABLE fatura_alan_kaynaklari; DROP TABLE fatura_dis_aktarim_onaylari; DROP TABLE fatura_okuma_kayitlari;
+        INSERT INTO faturalar (sube_id, kaynak, fatura_no, durum) VALUES (1, 'elle', 'ESKI-F18', 'bekliyor');
+        PRAGMA user_version = 7;`);
+    } finally {
+      vt.close();
+    }
+    const son = ac();
+    assert.equal(son.v, son.hedef);
+    const yeni = new DatabaseSync(dbYolu);
+    try {
+      for (const [tablo, sutunlar] of [
+        ['fatura_alan_kaynaklari', ['alan', 'kalem_sira', 'kalem_id', 'deger', 'orijinal_metin', 'yol', 'ozgun_belge_id', 'xml_yolu', 'sayfa', 'x', 'y', 'genislik', 'yukseklik', 'guven', 'secili', 'kontrol', 'gerekce', 'kullanici_id', 'revizyon', 'olusturma']],
+        ['fatura_dis_aktarim_onaylari', ['fatura_id', 'sube_id', 'kullanici_id', 'hedef', 'kullanildi']],
+        ['fatura_okuma_kayitlari', ['yol', 'motor', 'durum', 'hata_kodu', 'alan_sayisi', 'kontrol_sayisi', 'celiski_sayisi']]
+      ]) {
+        const var_ = yeni.prepare(`PRAGMA table_info(${tablo})`).all().map((r) => r.name);
+        for (const s of sutunlar) assert.ok(var_.includes(s), `${tablo}.${s}`);
+      }
+      assert.ok(yeni.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_fatura_alan_kaynagi_degismez'").get());
+      assert.equal(yeni.prepare("SELECT fatura_no FROM faturalar WHERE fatura_no = 'ESKI-F18'").get().fatura_no, 'ESKI-F18');
+    } finally {
+      yeni.close();
+    }
+  } finally {
+    fs.rmSync(dizin, { recursive: true, force: true });
+  }
+});
+
+test('Paket 18: rakam okunan yüzde işareti yalnız tutarlar doğrularsa düzeltilir; doğrulanamayan sütun yok sayılıp kontrole düşer', () => {
+  // Gerçek motor çıktısı (Manrope, temiz sayfa): "%0 %10" -> "260 2610", "%0 %20" -> "60 2620"
+  const r = metindenFaturaCoz([
+    `1 DENEME URUN BIR ${B1} 10 KUTU 50,00 260 2610 50,00 500,00`,
+    `2 DENEME URUN IKI ${B2} 2 ADET 100,00 60 2620 40,00 200,00`,
+    `3 DENEME URUN UC ${B3} 2 ADET 100,00 777 40,00 200,00`,
+    `4 DENEME URUN DORT ${B3} 2 ADET 100,00 2610 33,00 200,00`
+  ].join('\n'));
+  const ozet = (k) => [k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar];
+  assert.deepEqual(ozet(r.kalemler[0]), [50, 0, 10, 50, 500]);
+  assert.deepEqual(ozet(r.kalemler[1]), [100, 0, 20, 40, 200]);
+  assert.deepEqual(ozet(r.kalemler[2]), [100, null, null, 40, 200], 'aradaki hücre orana uymuyorsa oran uydurulmaz');
+  // Hiçbir oran tutmuyorsa eski sütun sırası kalır ama kesin sayılmaz (aşağıda kontrol gerekçesi)
+  assert.deepEqual(ozet(r.kalemler[3]), [100, null, null, 2610, 200]);
+  const { satirlar } = alanKaynaklari(r, { yol: 'ocr' });
+  const oran = kaynagi(satirlar, 'kdv_orani', 1)[0];
+  assert.deepEqual([oran.kontrol, oran.gerekce], [true, 'OCR harf/rakam düzeltmesi: "2610" → %10']);
+  assert.match(kaynagi(satirlar, 'birim_fiyat', 3)[0].gerekce, /Okunamayan sütun yok sayıldı: 777/);
+  assert.match(kaynagi(satirlar, 'kdv_tutari', 4)[0].gerekce, /sırası kesinleşmedi/);
 });

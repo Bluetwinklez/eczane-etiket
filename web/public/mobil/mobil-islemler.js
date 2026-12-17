@@ -1840,6 +1840,7 @@ window.EczamEklenti = (M) => {
        <div id="ft-qr"></div>
        <div class="kamera kapali" id="ft-kamera" hidden></div>
        <label class="ft-ocr-secim"><input id="ft-yerel-ocr" type="checkbox" /> Telefonda yerel OCR ile oku</label>
+       <label class="ft-ocr-secim"><input id="ft-dis-okuma" type="checkbox" /> Yapay zekâ ile oku (bu belgenin sayfaları dış hizmete gider)</label>
        <button class="hap" id="ft-gonder" type="button" style="width:100%;margin-top:8px;background:var(--ana);color:#fff" disabled>Web panele gönder</button>
        <p id="ft-gonderim-durum" class="alt-yazi" role="status" hidden></p>
        <progress id="ft-gonderim-ilerleme" class="ft-gonderim-ilerleme" max="100" aria-label="Fatura yükleme ilerlemesi" hidden></progress>
@@ -1856,6 +1857,7 @@ window.EczamEklenti = (M) => {
     const qrKutusu = $('#ft-qr');
     const kameraKutusu = $('#ft-kamera');
     const yerelOcr = $('#ft-yerel-ocr');
+    const disOkuma = $('#ft-dis-okuma');
     const gonderBtn = $('#ft-gonder');
     const ekranEtkin = () => gecerliTaslak() && izgarasi.isConnected;
     let seciliSayfa = 0;
@@ -1889,7 +1891,7 @@ window.EczamEklenti = (M) => {
       for (const dugme of qrKutusu.querySelectorAll('button')) {
         dugme.disabled = taslak.gonderiliyor;
       }
-      for (const girdi of [fotoGirdi, galeriGirdi, pdfGirdi, yerelOcr]) {
+      for (const girdi of [fotoGirdi, galeriGirdi, pdfGirdi, yerelOcr, disOkuma]) {
         girdi.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor;
       }
       gonderBtn.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor || !taslak.sayfalar.length || taslak.dondurmeSayisi > 0;
@@ -2170,12 +2172,14 @@ window.EczamEklenti = (M) => {
     gonderBtn.addEventListener('click', async () => {
       if (!ekranEtkin() || taslak.gonderiliyor || taslak.sayfaEkleniyor || taslak.dondurmeSayisi || !taslak.sayfalar.length) return;
       const yerel = yerelOcr.checked;
+      // Belge bazında dış aktarım onayı (Paket 18): yalnız yerel okuma seçilmediyse ve kutu işaretliyse
+      const disOnay = !yerel && disOkuma.checked;
       let gonderildi = false;
       taslak.gonderiliyor = true;
       sayfalarCiz();
       try {
         const onceki = taslak.sonGonderim;
-        const ayniIcerik = onceki && onceki.yerel === yerel && onceki.govde.qr === taslak.qr
+        const ayniIcerik = onceki && onceki.yerel === yerel && Boolean(onceki.govde.dis_aktarim_onayi) === disOnay && onceki.govde.qr === taslak.qr
           && (onceki.govde.ozgun_belgeler?.length || 0) === taslak.ozgunler.length
           && onceki.govde.sayfalar.length === taslak.sayfalar.length
           && onceki.govde.sayfalar.every((sayfa, i) => sayfa === taslak.sayfalar[i]);
@@ -2183,8 +2187,17 @@ window.EczamEklenti = (M) => {
         if (!ayniIcerik) {
           const govde = { sayfalar: [...taslak.sayfalar], qr: taslak.qr };
           if (taslak.ozgunler.length) govde.ozgun_belgeler = taslak.ozgunler.map(({ ad, veri }) => ({ ad, veri }));
+          if (disOnay) govde.dis_aktarim_onayi = true;
           if (yerel) {
-            govde.ocr_metin = await window.FaturaOCR.oku(govde.sayfalar, (metin) => gonderimDurumu(metin));
+            const bildir = (metin) => gonderimDurumu(metin);
+            if (typeof window.FaturaOCR.okuAyrintili === 'function') {
+              const okuma = await window.FaturaOCR.okuAyrintili(govde.sayfalar, bildir);
+              govde.ocr_metin = okuma.metin;
+              if (okuma.konumlar?.length) govde.ocr_konumlar = okuma.konumlar;
+              if (okuma.motor) govde.ocr_motor = okuma.motor;
+            } else {
+              govde.ocr_metin = await window.FaturaOCR.oku(govde.sayfalar, bildir);
+            }
             if (!gecerliTaslak()) return;
             if (!govde.ocr_metin) throw new Error('Fotoğraflardan metin okunamadı. Sayfaları kontrol edin veya yerel okumayı kapatın.');
             govde.okuma = 'yerel';
@@ -2220,12 +2233,15 @@ window.EczamEklenti = (M) => {
         taslak.uyarilar.clear();
         taslak.sonGonderim = null;
         gonderildi = true;
+        if (ekranEtkin()) disOkuma.checked = false;
         if (d.okuyan === 'pdf-metin') {
           toast('Gönderildi; PDF metin katmanından okunan kalemleri web panelinde kontrol edin');
         } else if (d.okuyan === 'yerel-ocr') {
           toast('Gönderildi; yerel OCR ile okunan kalemleri web panelinde kontrol edin');
         } else if (d.durum === 'okunuyor') {
           toast('Gönderildi; yapay zeka okuyor');
+        } else if (d.dis_aktarim_onayi_gerekli) {
+          toast('Gönderildi; belge yapay zekâya gönderilmedi. Web panelde yerel OCR ile okuyun ya da onay verin');
         } else {
           toast('Gönderildi; kalemleri web panelde girin');
         }

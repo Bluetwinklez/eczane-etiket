@@ -242,6 +242,7 @@ test('fotoğraf yüklemesi ve OCR arkada tamamlanır', async ({ page, eczam }) =
     return okuyucu(...args);
   };
   try {
+    await page.locator('#fa-dis-okuma').check();
     await page.locator('#fa-foto').setInputFiles({ name: 'test.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });
     await bekleme.istek;
     await git(page, 'destek');

@@ -276,5 +276,26 @@ function dosyadanFatura(tampon) {
   return faturaCoz(tampon.toString('utf8').replace(/^\uFEFF/, ''));
 }
 
+// Alan kaynağı (Paket 18): her alanın UBL belgesindeki öğe yolu. "{n}" fatura satırının belgedeki sırasıdır.
+const XML_ALAN_YOLLARI = {
+  baslik: {
+    fatura_no: 'Invoice/cbc:ID', ettn: 'Invoice/cbc:UUID', tarih: 'Invoice/cbc:IssueDate',
+    vade_tarihi: 'Invoice/cac:PaymentMeans/cbc:PaymentDueDate',
+    tedarikci_ad: 'Invoice/cac:AccountingSupplierParty/cac:Party/cac:PartyName/cbc:Name',
+    tedarikci_vkn: 'Invoice/cac:AccountingSupplierParty/cac:Party/cac:PartyIdentification/cbc:ID',
+    kdv_haric: 'Invoice/cac:LegalMonetaryTotal/cbc:TaxExclusiveAmount', kdv: 'Invoice/cac:TaxTotal/cbc:TaxAmount',
+    toplam: 'Invoice/cac:LegalMonetaryTotal/cbc:PayableAmount'
+  },
+  kalem: {
+    urun_adi: 'Invoice/cac:InvoiceLine[{n}]/cac:Item/cbc:Name', barkod: 'Invoice/cac:InvoiceLine[{n}]/cac:Item',
+    miktar: 'Invoice/cac:InvoiceLine[{n}]/cbc:InvoicedQuantity', birim: 'Invoice/cac:InvoiceLine[{n}]/cbc:InvoicedQuantity/@unitCode',
+    birim_fiyat: 'Invoice/cac:InvoiceLine[{n}]/cac:Price/cbc:PriceAmount', tutar: 'Invoice/cac:InvoiceLine[{n}]/cbc:LineExtensionAmount',
+    iskonto_orani: 'Invoice/cac:InvoiceLine[{n}]/cac:AllowanceCharge', kdv_orani: 'Invoice/cac:InvoiceLine[{n}]/cac:TaxTotal/cac:TaxSubtotal/cbc:Percent',
+    kdv_tutari: 'Invoice/cac:InvoiceLine[{n}]/cac:TaxTotal/cbc:TaxAmount', mf: 'Invoice/cac:InvoiceLine[{n}]',
+    parti_no: 'Invoice/cac:InvoiceLine[{n}]/cac:Item/cac:ItemInstance/cac:LotIdentification/cbc:LotNumberID',
+    skt: 'Invoice/cac:InvoiceLine[{n}]/cac:Item/cac:ItemInstance/cac:LotIdentification/cbc:ExpiryDate'
+  }
+};
+
 // Satirin iskonto dusulmus birim fiyati (KDV haric ve dahil)
-module.exports = { xmlAgac, faturaCoz, dosyadanFatura, netBirim: eskiNetBirim };
+module.exports = { xmlAgac, faturaCoz, dosyadanFatura, netBirim: eskiNetBirim, XML_ALAN_YOLLARI };
