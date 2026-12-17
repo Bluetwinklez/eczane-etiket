@@ -99,7 +99,7 @@ yerel.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
   const ortam = Y.desteklenirMi();
   if (ortam.destek) return next();
-  if (req.method === 'GET' && (req.path === '/secenekler' || req.path === '/tara')) return res.json({ ...ortam, programlar: [], kaynaklar: [], sebepler: [] });
+  if (req.method === 'GET' && (req.path === '/secenekler' || req.path === '/tara')) return res.json({ ...ortam, programlar: [], kaynaklar: [], sebepler: [], sql_ipuclari: [] });
   res.status(403).json({ error: ortam.neden });
 });
 
@@ -133,7 +133,8 @@ async function yerelTara(req, res, secim) {
       kaynaklar: r.kaynaklar.map((k) => ({
         id: k.id, ad: k.ad, tur: k.tur, program: k.program, okunur: k.okunur, neden: k.neden, boyut: k.boyut, degisme: k.degisme, tablo_sayisi: k.tablo_sayisi
       })),
-      sebepler: (r.sebepler || []).map(({ bolum, kod, hedef, neden }) => ({ bolum, kod, hedef, neden }))
+      sebepler: (r.sebepler || []).map(({ bolum, kod, hedef, neden }) => ({ bolum, kod, hedef, neden })),
+      sql_ipuclari: (r.sql_ipuclari || []).map(({ sunucu, veritabani, dosya, program }) => ({ sunucu, veritabani, dosya, program }))
     });
   } catch {
     res.status(500).json({ error: 'Bilgisayar taranamadı' });

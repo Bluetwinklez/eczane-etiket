@@ -282,6 +282,53 @@
   }
 
   const YEREL_API = '/api/veri-tasima/yerel';
+  const sqlOnerilenVt = new WeakMap();
+
+  function sqlIpucuUygula(container, ipucu) {
+    const kutu = container.querySelector('#vt-sql');
+    if (!kutu || !ipucu?.sunucu) return;
+    kutu.open = true;
+    const sunucu = kutu.querySelector('#vt-sql-sunucu');
+    const secenekler = kutu.querySelector('#vt-sql-sunucular');
+    const durumKutu = kutu.querySelector('#vt-sql-durum');
+    const liste = kutu.querySelector('#vt-sql-veritabanlari');
+    if (secenekler && Array.isArray([...(secenekler.options || [])])) {
+      const mevcut = [...(secenekler.options || [])].find((o) => o.value === ipucu.sunucu);
+      if (!mevcut && typeof secenekler.add === 'function' && typeof Option === 'function') {
+        secenekler.add(new Option(ipucu.sunucu, ipucu.sunucu));
+      }
+      secenekler.value = ipucu.sunucu;
+    }
+    if (sunucu) sunucu.value = ipucu.sunucu;
+    if (liste) liste.innerHTML = '';
+    if (ipucu.veritabani) sqlOnerilenVt.set(container, ipucu.veritabani);
+    else sqlOnerilenVt.delete(container);
+    if (durumKutu) {
+      durumKutu.textContent = ipucu.veritabani
+        ? `Önerilen sunucu (${ipucu.sunucu}) ve veritabanı (${ipucu.veritabani}) seçildi. Bağlantıyı deneyin.`
+        : `Önerilen sunucu (${ipucu.sunucu}) dolduruldu. Bağlantıyı deneyin.`;
+    }
+    if (typeof kutu.scrollIntoView === 'function' && container.getRootNode?.() === document) {
+      kutu.scrollIntoView({ behavior: 'smooth' });
+    }
+  }
+
+  function sqlIpuclariHtml(ipuclari) {
+    const liste = Array.isArray(ipuclari) ? ipuclari : [];
+    if (!liste.length) return '';
+    return `<div id="vt-sql-ipuclari" style="margin-top:10px;border-left:3px solid var(--btn-bg);padding-left:10px;min-width:0;overflow-wrap:anywhere">
+      <b>Ayar dosyalarından bulunan SQL Server ipuçları (${liste.length})</b>
+      <p class="form-ipucu" style="margin:4px 0 6px">Yalnızca sunucu ve veritabanı adı önerilir; şifreler okunmaz ve gösterilmez.</p>
+      <ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px">
+        ${liste
+          .map((ip, i) => `<li data-sql-ipucu-satir="${i}" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;overflow-wrap:anywhere;word-break:break-word">
+            <span>${ip.sunucu ? `<b>${UI.esc(ip.sunucu)}</b>` : '<span class="form-ipucu">Sunucu belirtilmemiş</span>'}${ip.veritabani ? ` · Veritabanı: <b>${UI.esc(ip.veritabani)}</b>` : ''} <small class="form-ipucu">(${UI.esc(ip.dosya || '')})</small></span>
+            ${ip.sunucu ? `<button type="button" class="secondary" data-sql-ipucu="${i}">SQL Server alanına doldur</button>` : ''}
+          </li>`)
+          .join('')}
+      </ul>
+    </div>`;
+  }
 
   async function yerelAnaliz(container, yol, veri) {
     const v = await Api.post(`${YEREL_API}${yol}`, { ...veri, token: durum.token });
@@ -313,6 +360,7 @@
     let dosyaSayisi = 0;
     const onSecili = (k) => k.okunur && (k.tur !== 'dosya' || (dosyaSayisi++ < 10 && !/\.(txt|json)$/i.test(k.ad)));
     const sebepler = Array.isArray(r.sebepler) ? r.sebepler : [];
+    const sqlIpuclari = Array.isArray(r.sql_ipuclari) ? r.sql_ipuclari : [];
     const onemliSebep = sebepler.some((s) => s.kod !== 'klasor_yok');
     kutu.innerHTML = `
       <div style="margin-top:12px">${
@@ -320,6 +368,7 @@
           ? `<b>Bulunan eczane programları:</b> ${r.programlar.map((p) => `<span class="badge ok">${UI.esc(p.ad)}${p.surum ? ' ' + UI.esc(p.surum) : ''}</span>`).join(' ')}`
           : '<b>Bilinen bir eczane programı klasörü bulunamadı.</b> Aşağıdan dosya yükleyebilirsiniz.'
       }</div>
+      ${sqlIpuclariHtml(sqlIpuclari)}
       ${
         r.kaynaklar.length
           ? `<div class="tablo-kaydir" style="margin-top:8px;max-height:320px;overflow:auto"><table><thead><tr><th></th><th>Kaynak</th><th>Tür</th><th>Ayrıntı</th></tr></thead><tbody>
@@ -337,9 +386,17 @@
               )
               .join('')}</tbody></table></div>
             <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="vt-yerel-oku">Seçilen kaynakları oku</button></div>`
-          : '<p class="form-ipucu">Okunabilecek veri kaynağı bulunamadı. Eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.</p>'
+          : sqlIpuclari.length
+            ? ''
+            : '<p class="form-ipucu">Okunabilecek veri kaynağı bulunamadı. Eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.</p>'
       }
-      ${taramaSebepleriHtml(sebepler, !r.kaynaklar.length || onemliSebep)}`;
+      ${taramaSebepleriHtml(sebepler, (!r.kaynaklar.length && !sqlIpuclari.length) || onemliSebep)}`;
+    kutu.querySelectorAll?.('[data-sql-ipucu]')?.forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const ip = sqlIpuclari[Number(btn.dataset.sqlIpucu)];
+        if (ip) sqlIpucuUygula(container, ip);
+      })
+    );
     const oku = kutu.querySelector('#vt-yerel-oku');
     if (oku)
       oku.addEventListener('click', async () => {
@@ -450,6 +507,7 @@
     kutu.addEventListener('toggle', async () => {
       if (!kutu.open) {
         sifre.value = '';
+        sqlOnerilenVt.delete(container);
         temizle();
         return;
       }
@@ -472,7 +530,10 @@
       kimlik.hidden = giris.value !== 'sql';
       if (kimlik.hidden) sifre.value = '';
     });
-    form.addEventListener('input', temizle);
+    form.addEventListener('input', (e) => {
+      if (e?.target === sunucu) sqlOnerilenVt.delete(container);
+      temizle();
+    });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       temizle();
@@ -496,8 +557,11 @@
           liste.textContent = 'Listelenebilen veritabanı yok.';
           return;
         }
-        liste.innerHTML = `<div style="max-height:240px;overflow:auto;margin-bottom:8px">${r.veritabanlari.map((d, i) => `
-          <div><label><input type="checkbox" data-veritabani="${i}" ${d.durum === 'baglandi' ? '' : 'disabled'} /> ${UI.esc(d.ad)} · ${d.satir == null ? UI.esc(d.mesaj) : `${d.satir.toLocaleString('tr-TR')} satır`}</label></div>`).join('')}</div>
+        const onerilenVt = (sqlOnerilenVt.get(container) || '').toLocaleLowerCase('tr-TR');
+        liste.innerHTML = `<div style="max-height:240px;overflow:auto;margin-bottom:8px">${r.veritabanlari.map((d, i) => {
+          const onerilen = Boolean(onerilenVt && d.ad && d.ad.toLocaleLowerCase('tr-TR') === onerilenVt);
+          return `<div><label><input type="checkbox" data-veritabani="${i}" ${d.durum === 'baglandi' ? (onerilen ? 'checked' : '') : 'disabled'} /> ${UI.esc(d.ad)}${onerilen ? ' <span class="badge ok">Önerilen</span>' : ''} · ${d.satir == null ? UI.esc(d.mesaj) : `${d.satir.toLocaleString('tr-TR')} satır`}</label></div>`;
+        }).join('')}</div>
           ${veri.giris === 'sql' && r.veritabanlari.some((d) => d.durum === 'baglandi') ? '<label>Önizleme için SQL şifresi <input data-sql-okuma-sifre type="password" autocomplete="new-password" maxlength="128" /></label>' : ''}
           <button type="button" id="vt-sql-oku" ${r.veritabanlari.some((d) => d.durum === 'baglandi') ? '' : 'disabled'}>Tablo ve görünümleri listele</button>`;
         liste.querySelector('#vt-sql-oku').addEventListener('click', async (olay) => {
