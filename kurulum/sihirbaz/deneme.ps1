@@ -216,6 +216,8 @@ $Gecici = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
 $Hedef = Join-Path $Gecici 'Eczam Deneme Kurulumu'
 $Masaustu = [Environment]::GetFolderPath('Desktop')
 $Acilis = [Environment]::GetFolderPath('Startup')
+$EskiAcilisKisayolu = Join-Path $Acilis 'Eczam Sunucu.lnk'
+$AcilisGoreviAdi = 'Eczam Sunucu - ' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $Baslat = Join-Path ([Environment]::GetFolderPath('Programs')) 'Eczam'
 $Saglik = 'http://localhost:3000/api/health'
 $Yardimci = Join-Path $Gecici ("Eczam Yedek Denemesi " + [Guid]::NewGuid())
@@ -240,9 +242,11 @@ function SunucuBekle([int]$saniye = 90) {
   for ($i = 0; $i -lt $saniye; $i++) { if (SunucuAcik) { return $true }; Start-Sleep 1 }
   return $false
 }
-function Kur([string]$klasor, [string]$gunluk) {
-  $p = Start-Process -FilePath $Kurulum -Wait -PassThru -ArgumentList @(
-    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=`"$klasor`"", "/LOG=`"$gunluk`"")
+function Kur([string]$klasor, [string]$gunluk, [switch]$AcilisiKapat) {
+  $argumanlar = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
+    "/DIR=`"$klasor`"", "/LOG=`"$gunluk`"")
+  if ($AcilisiKapat) { $argumanlar += '/TASKS=masaustu' }
+  $p = Start-Process -FilePath $Kurulum -Wait -PassThru -ArgumentList $argumanlar
   if ($p.ExitCode -ne 0) {
     if (Test-Path $gunluk) { Get-Content $gunluk -Tail 60 }
     throw "Kurulum $($p.ExitCode) koduyla bitti"
@@ -253,8 +257,13 @@ function GunlukGoster([string]$klasor) {
   if (Test-Path -LiteralPath $g) { Write-Host '--- sunucu.log ---'; Get-Content -LiteralPath $g -Tail 60 }
 }
 
+$AcilisDenemesiBasladi = $false
 try {
   Adim '1) Sessiz kurulum'
+  Dogrula (-not (Get-ScheduledTask -TaskPath '\' -TaskName $AcilisGoreviAdi -ErrorAction SilentlyContinue)) 'deneme öncesinde Eczam açılış görevi yok'
+  DosyaYok $EskiAcilisKisayolu
+  $AcilisDenemesiBasladi = $true
+  New-Item -ItemType File -Path $EskiAcilisKisayolu | Out-Null
   Kur $Hedef (Join-Path $Gecici 'kurulum-1.log')
   foreach ($d in 'surum.json', 'unins000.exe', 'node\node.exe', 'web\server\index.js', 'web\public\index.html',
       'web\package.json', 'web\node_modules\express\package.json', 'etiket\EczaneEtiket.exe',
@@ -268,7 +277,11 @@ try {
   }
   DosyaVar (Join-Path $Masaustu 'Eczam.lnk')
   DosyaVar (Join-Path $Masaustu 'Eczane Etiket.lnk')
-  DosyaVar (Join-Path $Acilis 'Eczam Sunucu.lnk')
+  DosyaYok $EskiAcilisKisayolu
+  $acilisGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $AcilisGoreviAdi
+  Dogrula ($acilisGorevi.Triggers.CimClass.CimClassName -eq 'MSFT_TaskBootTrigger') 'varsayılan görev Windows açılışında tetiklenir'
+  Dogrula ($acilisGorevi.Principal.LogonType -eq 'S4U' -and $acilisGorevi.Principal.RunLevel -eq 'Limited') 'görev oturumdan bağımsız ve sınırlı yetkiyle çalışır'
+  Dogrula ($acilisGorevi.Actions.WorkingDirectory -eq (Join-Path $Hedef 'kurulum')) 'görevin çalışma dizini kurulan sunucuya ait'
   DosyaVar (Join-Path $Baslat 'Eczam.lnk')
   DosyaVar (Join-Path $Baslat 'Eczam Güncelle.lnk')
   $surum = Get-Content -LiteralPath (Join-Path $Hedef 'surum.json') -Raw | ConvertFrom-Json
@@ -284,14 +297,17 @@ try {
 
   Adim '2) Sunucu, kurulan Node.js ile açılıyor mu'
   Dogrula (-not (SunucuAcik)) 'kurulumdan önce 3000 portu boş'
-  Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$(Join-Path $Hedef 'kurulum\eczam-gizli-baslat.vbs')`""
+  Start-ScheduledTask -InputObject $acilisGorevi
   if (-not (SunucuBekle)) { GunlukGoster $Hedef; throw 'Sunucu 90 saniyede açılmadı' }
   Dogrula $true 'sağlık denetimi 200 döndü'
   DosyaVar (Join-Path $Hedef 'web\data\eczane.db')
   $sayfa = Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 'http://localhost:3000/'
   Dogrula ($sayfa.StatusCode -eq 200 -and $sayfa.Content.Length -gt 500) 'ana sayfa geliyor'
   $node = Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -eq (Join-Path $Hedef 'node\node.exe') }
-  Dogrula ([bool]$node) 'çalışan sunucu kurulumla gelen node.exe'
+  Dogrula (@($node).Count -eq 1) 'görev kurulumla gelen node.exe ile bir sunucu başlattı'
+  Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$(Join-Path $Hedef 'kurulum\eczam-gizli-baslat.vbs')`"" -Wait
+  $sonrakiNode = Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -eq (Join-Path $Hedef 'node\node.exe') }
+  Dogrula (@($sonrakiNode).Count -eq 1 -and $sonrakiNode.ProcessId -eq $node.ProcessId) 'oturumdaki başlatıcı ikinci sunucu açmadı'
 
   Adim '3) Eczane Etiket açılıyor mu'
   $etiket = Start-Process -FilePath (Join-Path $Hedef 'etiket\EczaneEtiket.exe') -PassThru
@@ -331,7 +347,8 @@ try {
   DosyaVar (Join-Path $Hedef 'web\data\isaret.txt')
   DosyaVar (Join-Path $Hedef 'web\.env')
   DosyaYok (Join-Path $Masaustu 'Eczam.lnk')
-  DosyaYok (Join-Path $Acilis 'Eczam Sunucu.lnk')
+  DosyaYok $EskiAcilisKisayolu
+  Dogrula (-not (Get-ScheduledTask -TaskPath '\' -TaskName $AcilisGoreviAdi -ErrorAction SilentlyContinue)) 'kaldırma açılış görevini sildi'
   DosyaYok $Baslat
   Start-Sleep 3
   Dogrula (-not (SunucuAcik)) 'kaldırma sunucuyu durdurdu'
@@ -369,6 +386,12 @@ process.exit(0);
   if (-not (SunucuBekle)) { GunlukGoster $Yeni; throw 'Taşınan veriyle sunucu açılmadı' }
   Dogrula $true 'taşınan veritabanıyla sunucu açıldı'
 
+  Adim '7) Açılış seçeneğini kapat'
+  Dogrula ([bool](Get-ScheduledTask -TaskPath '\' -TaskName $AcilisGoreviAdi)) 'seçenek kapatılmadan önce görev kayıtlı'
+  Kur $Yeni (Join-Path $Gecici 'kurulum-4.log') -AcilisiKapat
+  Dogrula (-not (Get-ScheduledTask -TaskPath '\' -TaskName $AcilisGoreviAdi -ErrorAction SilentlyContinue)) 'seçeneği kapatmak kayıtlı görevi sildi'
+  DosyaYok $EskiAcilisKisayolu
+
   Write-Host "`nKurulum denemesi baştan sona geçti." -ForegroundColor Green
 }
 finally {
@@ -376,6 +399,10 @@ finally {
   foreach ($k in $Hedef, (Join-Path $Gecici 'Eczam Taşıma Denemesi')) {
     $dur = Join-Path $k 'kurulum\eczam-durdur.bat'
     if (Test-Path -LiteralPath $dur) { & cmd.exe /c "`"$dur`" sessiz" | Out-Null }
+  }
+  if ($AcilisDenemesiBasladi) {
+    Unregister-ScheduledTask -TaskPath '\' -TaskName $AcilisGoreviAdi -Confirm:$false -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $EskiAcilisKisayolu -Force -ErrorAction SilentlyContinue
   }
   Get-Process EczaneEtiket -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $geciciNode, $geciciYedekBetigi, $Yardimci -Force -ErrorAction SilentlyContinue
