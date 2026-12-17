@@ -440,6 +440,7 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 .ft-sayfa button:disabled { opacity: 0.5; cursor: wait; }
 .ft-sayfa .ft-sil { top: 6px; right: 6px; width: 32px; height: 32px; font-size: 14px; }
 .ft-sayfa .ft-dondur { right: 6px; bottom: 6px; min-width: 44px; min-height: 44px; width: 44px; height: 44px; font-size: 18px; }
+.ft-sayfa .ft-kirp { left: 6px; top: 6px; min-width: 44px; min-height: 44px; width: 44px; height: 44px; font-size: 18px; }
 @keyframes ft-gir { from { opacity: 0; transform: scale(0.9); } }
 @media (prefers-reduced-motion: reduce) { .ft-sayfa { animation: none; } }
 /* Fatura listesinde kucuk resim ve tam ekran goruntuleyici (mevcut renk degiskenleri) */
