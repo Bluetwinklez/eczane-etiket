@@ -195,11 +195,31 @@ test('TestFlight iş akışı: üç mod ve gerekli secret adları', () => {
   const y = oku('.github', 'workflows', 'testflight.yml');
   assert.match(y, /upload:/);
   assert.match(y, /provision_only:/);
+  assert.match(y, /push_notifications:/);
   for (const s of ['IOS_APPSTORE_P12_BASE64', 'IOS_APPSTORE_P12_PASSWORD', 'ASC_API_KEY_ID', 'ASC_API_ISSUER_ID', 'ASC_API_PRIVATE_KEY_BASE64',
     'ASC_ADMIN_KEY_ID', 'ASC_ADMIN_PRIVATE_KEY', 'IOS_TEAM_ID', 'IOS_BUNDLE_ID', 'IOS_APPSTORE_PROFILE_BASE64']) {
     assert.ok(y.includes(`secrets.${s}`), s);
   }
   assert.ok(!/65S88D9LF5/.test(y), 'takım kimliği secret olarak okunmalı');
+});
+
+test('TestFlight iş akışı: Push yetkisi yoksa durmaz, varsayılan bildirimsiz derler (A9)', () => {
+  const y = oku('.github', 'workflows', 'testflight.yml');
+  // Varsayılan bildirimsiz (K1) ve sonradan ayarla açılabilir olmalı
+  assert.match(y, /push_notifications:\s*\n\s*description:[^\n]+\n\s*type:\s*boolean\s*\n\s*default:\s*false/);
+  assert.match(y, /ENABLE_PUSH_NOTIFICATIONS:\s*\$\{\{\s*inputs\.push_notifications == true \|\| vars\.IOS_PUSH_NOTIFICATIONS == 'true'\s*\}\}/);
+  // Profilde Push yoksa hata verip durmamalı, uyarı verip USE_PUSH_NOTIFICATIONS=0 ile devam etmeli
+  assert.ok(!y.includes("::error::App Store profili üretim Push Notifications yetkisi içermiyor"), 'profilde Push yoksa derleme durmamalı');
+  assert.match(y, /::warning::App Store profili üretim Push Notifications yetkisi içermiyor/);
+  assert.match(y, /USE_PUSH_NOTIFICATIONS=\$use_push/);
+  // ios_signing.rb bildirimsiz modda CODE_SIGN_ENTITLEMENTS ve APS_ENVIRONMENT ayarlarını kaldırır
+  assert.match(y, /ruby tool\/ios_signing\.rb [^\n]*"\$\{USE_PUSH_NOTIFICATIONS:-0\}"/);
+  assert.match(y, /if \[\[ "\$\{USE_PUSH_NOTIFICATIONS:-0\}" == "1" \]\]; then/);
+  assert.match(y, /Bildirimsiz derlemede aps-environment olmamalı/);
+
+  const rb = oku('tool', 'ios_signing.rb');
+  assert.match(rb, /s\.delete\('CODE_SIGN_ENTITLEMENTS'\)/);
+  assert.match(rb, /s\.delete\('APS_ENVIRONMENT'\)/);
 });
 
 // Exercise delayed network responses against real connection-screen event handlers.

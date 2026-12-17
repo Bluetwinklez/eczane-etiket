@@ -12,8 +12,9 @@ Ortam değişkenleri:
   CERT_SERIAL     dağıtım sertifikasının seri numarası (hex)
   PROFILE_DIR     profillerin kurulacağı klasör(ler), ':' ile ayrılır
   DRY_RUN=1       yalnızca durumu bildirir, hiçbir şeyi değiştirmez
+  ENABLE_PUSH_NOTIFICATIONS  "true"/"1" ise Push yetkisi eklenir (varsayılan kapalı)
 
-Çıktı (GITHUB_ENV varsa): SIGNING_MODE=api|legacy, APP_PROFILE_NAME
+Çıktı (GITHUB_ENV varsa): SIGNING_MODE=api|legacy, APP_PROFILE_NAME, USE_PUSH_NOTIFICATIONS
 """
 
 import base64
@@ -27,10 +28,19 @@ PROFILE_NAME = "Eczam CI App"
 APP_NAME = "Eczam"
 
 
-def targets(main_id):
+def push_enabled(env=None):
+    """Push bildirim derlemesinin ayar ile açılıp açılmadığını döndürür."""
+    env = os.environ if env is None else env
+    return (env.get("ENABLE_PUSH_NOTIFICATIONS") or "").strip().lower() in (
+        "1", "true", "yes", "evet"
+    )
+
+
+def targets(main_id, include_push=True):
     """Her hedef için bundle ID, görünen ad, profil ve gerekli yetenekler."""
+    capabilities = ["PUSH_NOTIFICATIONS"] if include_push else []
     return [{"identifier": main_id, "name": APP_NAME,
-             "profile": PROFILE_NAME, "capabilities": ["PUSH_NOTIFICATIONS"]}]
+             "profile": PROFILE_NAME, "capabilities": capabilities}]
 
 
 def find_bundle(api, identifier):
@@ -59,6 +69,8 @@ def ensure_bundle(api, target, dry):
 
 
 def ensure_capabilities(api, bundle_id, target):
+    if not target["capabilities"]:
+        return
     res = api.call("GET", f"/bundleIds/{bundle_id}/bundleIdCapabilities")
     enabled = {item["attributes"].get("capabilityType")
                for item in res.get("data", [])}
@@ -127,17 +139,21 @@ def write_env(**values):
 def provision(api=None):
     env = os.environ
     dry = env.get("DRY_RUN") == "1"
+    use_push = push_enabled(env)
     api = api or Api(env["ASC_API_KEY_ID"], env["ASC_API_ISSUER_ID"],
                      env["ASC_API_PRIVATE_KEY_PATH"])
     dirs = [d for d in env.get("PROFILE_DIR", "").split(":") if d]
     cert_id = None if dry else find_certificate(api, env["CERT_SERIAL"])
-    for target in targets(env["IOS_BUNDLE_ID"]):
+    for target in targets(env["IOS_BUNDLE_ID"], include_push=use_push):
         bundle_id = ensure_bundle(api, target, dry)
         if dry:
             continue
         ensure_capabilities(api, bundle_id, target)
         recreate_profile(api, bundle_id, cert_id, target, dirs)
-        write_env(APP_PROFILE_NAME=target["profile"])
+        write_env(
+            APP_PROFILE_NAME=target["profile"],
+            USE_PUSH_NOTIFICATIONS="1" if use_push else "0",
+        )
     print("İmzalama kurulumu tamam")
 
 
