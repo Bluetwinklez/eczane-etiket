@@ -175,8 +175,8 @@
   }
 
   // kapsayici: video ve katmanın çizileceği eleman. okundu(liste) her karede bulunan kodlarla çağrılır ve
-  // her biri için 'yeni' | 'zaten' | 'uyari' | 'yoksay' döndürür (kutunun rengi).
-  async function baslat(kapsayici, { okundu, aralik = 140 } = {}) {
+  // Her kodun durumundan çerçevenin rengi ve simgesi seçilir.
+  async function baslat(kapsayici, { okundu, durumlar, aralik = 140 } = {}) {
     const md = kok.navigator && kok.navigator.mediaDevices;
     if (!md || typeof md.getUserMedia !== 'function') {
       const e = new Error(kok.isSecureContext === false ? 'Kamera yalnız güvenli (https) bağlantıda açılır.' : 'Bu cihazda kamera kullanılamıyor.');
@@ -220,7 +220,7 @@
       const tuval = kok.document.createElement('canvas');
       const baglam = tuval.getContext('2d', { willReadFrequently: true });
       const doseme = { liste: null, sira: 0, boyut: '' };
-      const kutular = [];
+      const kutular = new Map();
 
       const ciz = () => {
         const w = video.videoWidth;
@@ -230,17 +230,27 @@
         const c = katman.getContext('2d');
         c.clearRect(0, 0, w, h);
         const simdi = Date.now();
-        for (let i = kutular.length - 1; i >= 0; i--) if (simdi - kutular[i].zaman > 700) kutular.splice(i, 1);
-        c.lineWidth = Math.max(3, Math.round(w / 240));
-        for (const k of kutular) {
+        const cizgi = Math.max(3, Math.round(w / 240));
+        c.font = `bold ${Math.max(20, Math.round(w / 32))}px sans-serif`;
+        for (const [metin, k] of kutular) {
+          if (simdi - k.zaman > 700) {
+            kutular.delete(metin);
+            continue;
+          }
           const xs = k.noktalar.map((p) => p.x);
           const ys = k.noktalar.map((p) => p.y);
           const pay = Math.max(8, (Math.max(...xs) - Math.min(...xs)) * 0.2);
-          c.strokeStyle = k.renk;
-          c.strokeRect(Math.min(...xs) - pay, Math.min(...ys) - pay, Math.max(...xs) - Math.min(...xs) + 2 * pay, Math.max(...ys) - Math.min(...ys) + 2 * pay);
+          const x = Math.min(...xs) - pay;
+          const y = Math.min(...ys) - pay;
+          c.lineWidth = cizgi;
+          c.strokeStyle = k.durum.renk;
+          c.strokeRect(x, y, Math.max(...xs) - x + pay, Math.max(...ys) - y + pay);
+          c.strokeStyle = '#0b1320';
+          c.fillStyle = k.durum.renk;
+          c.strokeText(k.durum.simge, Math.max(0, x), Math.max(w / 32, y));
+          c.fillText(k.durum.simge, Math.max(0, x), Math.max(w / 32, y));
         }
       };
-      const RENK = { yeni: '#1fbf75', zaten: '#f3b33d', uyari: '#e5484d' };
 
       async function kareyiCoz() {
         if (detektor) {
@@ -274,10 +284,10 @@
           try {
             const bulunan = await kareyiCoz();
             if (calisiyor && bulunan.length) {
-              const durumlar = okundu(bulunan.map((b) => b.metin)) || [];
+              const sonuclar = okundu(bulunan.map((b) => b.metin)) || [];
               bulunan.forEach((b, i) => {
-                const renk = RENK[durumlar[i]];
-                if (renk && b.noktalar.length) kutular.push({ noktalar: b.noktalar, renk, zaman: Date.now() });
+                const durum = durumlar?.[sonuclar[i]];
+                if (durum && b.noktalar.length) kutular.set(b.metin, { noktalar: b.noktalar, durum, zaman: Date.now() });
               });
             }
           } catch { /* Tek karelik çözme hatası taramayı durdurmaz. */ }

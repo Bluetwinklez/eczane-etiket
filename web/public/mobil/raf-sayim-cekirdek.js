@@ -9,10 +9,31 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (GS1, kok) {
   'use strict';
   const TASLAK_SURUMU = 1;
-  // Seri numarası olmayan barkod kameradan kaybolmadan tekrar sayılmaz: son görülmeden bu kadar ms geçmeli
+  // Kamera aynı kutuyu görmeye devam ederken yeni bir okuma veya tekrar olayı oluşmaz.
   const SERISIZ_BEKLEME = 2000;
   const PAKET = 200;
-  const SAYILMAYAN = new Set(['zaten', 'bozuk', 'katalogda_yok', 'kapsam_disi']);
+  const SAYAC_DURUMLARI = Object.freeze({
+    onayli: { ad: 'Onaylı', simge: '✓', renk: '#1fbf75' },
+    bekleyen: { ad: 'Bekleyen', simge: '◷', renk: '#f3b33d' },
+    tekrar: { ad: 'Tekrar', simge: '↶', renk: '#bd9aff' },
+    kontrol: { ad: 'Kontrol', simge: '!', renk: '#e5484d' }
+  });
+  const KONTROL_NEDENLERI = Object.freeze({ bozuk: 'Karekod okunamadı', katalogda_yok: 'Katalogda yok', kapsam_disi: 'Sayım kapsamı dışında' });
+
+  function kutuDurumu(okuma) {
+    if (!okuma.gonderildi || !okuma.sonuc) return okuma.yerel_kayit === false ? 'okundu' : 'kaydedildi';
+    const { durum, sayilan, sayima_alindi: sayimaAlindi } = okuma.sonuc;
+    // Eski taslaklarda kayıp yanıtın tekrarı da "eklendi" olarak saklanıyordu.
+    if (durum === 'eklendi') return (sayimaAlindi ?? (sayilan > 0)) ? 'onayli' : 'kontrol';
+    return durum === 'zaten' ? 'tekrar' : 'kontrol';
+  }
+
+  const sunucuSayaclari = (veri) => ({
+    onayli: veri.okuma_sayaclari?.onayli ?? null,
+    bekleyen: null,
+    tekrar: null,
+    kontrol: veri.okuma_sayaclari?.kontrol ?? veri.ozet.sistemde_yok_kutu
+  });
 
   const yeniKimlik = () => (kok.crypto && typeof kok.crypto.randomUUID === 'function'
     ? kok.crypto.randomUUID()
@@ -48,7 +69,7 @@
     };
   }
 
-  // Çalışma anı durumu (kalıcı değil): seri numaralı kutu dizini ve serisiz barkodların son görülme zamanı
+  // Çalışma anı durumu (kalıcı değil): seri numaralı kutu dizini ve kodların son görülme zamanı.
   const dizinler = new WeakMap();
   function dizin(taslak) {
     let d = dizinler.get(taslak);
@@ -61,7 +82,7 @@
   }
 
   // Bir okutma sonucunu taslağa işler. Dönüş durumu:
-  // yeni (sayıldı), zaten (bu kutu bu taslakta zaten var), bekle (serisiz barkod hâlâ kamerada), bozuk, tanimsiz, bos.
+  // yeni (okundu), zaten (bu kutu bu taslakta zaten var), bekle (serisiz barkod hâlâ kamerada), bozuk, tanimsiz, bos.
   // elle: kullanıcı kodu kendisi girdi; serisiz barkod bekleme süresine takılmaz.
   function okumaEkle(taslak, hamMetin, { simdi = Date.now(), kimlik = yeniKimlik, bugun = yerelGun(new Date(simdi)), elle = false } = {}) {
     const ham = String(hamMetin ?? '').trim();
@@ -73,7 +94,13 @@
     if (k && k.seri_no) {
       const anahtar = `S|${GS1.gtinAnahtar(k.gtin)}|${k.seri_no}`;
       const onceki = d.seriler.get(anahtar);
-      if (onceki) return { durum: 'zaten', okuma: onceki };
+      const son = d.gorulen.get(anahtar);
+      d.gorulen.set(anahtar, simdi);
+      if (onceki) {
+        const bildir = elle || (son !== undefined && simdi - son >= SERISIZ_BEKLEME);
+        if (bildir) taslak.yerel_tekrar = (taslak.yerel_tekrar || 0) + 1;
+        return { durum: 'zaten', okuma: onceki, bildir };
+      }
       okuma = { anahtar, gtin: GS1.gtinAnahtar(k.gtin), seri_no: k.seri_no, skt: k.skt, parti_no: k.parti_no, seri_yok: false };
       d.seriler.set(anahtar, okuma);
     } else if (k || GS1.barkodMu(ham)) {
@@ -87,7 +114,7 @@
       // GS1 karekoda benzeyen ama çözülemeyen (yarım okunmuş, bozuk basılmış) kod ayrı bildirilir
       return { durum: GS1.karekodMu(ham) || /^(\][A-Za-z]\d)?\(?01\)?\d{14}/.test(ham) ? 'bozuk' : 'tanimsiz' };
     }
-    Object.assign(okuma, { id: kimlik(), ham, zaman: simdi, skt_durumu: sktDurumu(okuma.skt, bugun), gonderildi: false, sonuc: null });
+    Object.assign(okuma, { id: kimlik(), ham, zaman: simdi, skt_durumu: sktDurumu(okuma.skt, bugun), yerel_kayit: false, gonderildi: false, sonuc: null });
     taslak.okumalar.push(okuma);
     taslak.guncelleme = simdi;
     return { durum: 'yeni', okuma };
@@ -95,7 +122,7 @@
 
   const gonderilecekler = (taslak, limit = PAKET) => taslak.okumalar.filter((o) => !o.gonderildi).slice(0, limit);
 
-  // Sunucu yanıtını taslağa işler. "zaten" + ayni_okuma: önceki gönderimin yanıtı kaybolmuş, kutu bizim sayımımız.
+  // Kayıp yanıtın tekrarında ilk okumanın kayıtlı kabulü kullanılır.
   function yanitIsle(taslak, yanit) {
     const kimlige = new Map(taslak.okumalar.map((o) => [o.id, o]));
     const guncellenen = [];
@@ -103,8 +130,14 @@
       const o = kimlige.get(s.id);
       if (!o) continue;
       o.gonderildi = true;
-      const durum = s.durum === 'zaten' && s.ayni_okuma ? 'eklendi' : s.durum;
-      o.sonuc = { durum, ilac_id: s.ilac_id ?? null, ilac_adi: s.ilac_adi ?? null, sayilan: s.sayilan ?? null };
+      let durum = s.durum;
+      if (durum === 'zaten' && s.ayni_okuma) {
+        durum = (s.sayima_alindi ?? (s.sayilan > 0)) ? 'eklendi' : s.ilac_id ? 'kapsam_disi' : 'katalogda_yok';
+      }
+      o.sonuc = {
+        durum, sayima_alindi: durum === 'eklendi' && s.sayima_alindi !== false,
+        ilac_id: s.ilac_id ?? null, ilac_adi: s.ilac_adi ?? null, sayilan: s.sayilan ?? null
+      };
       if (s.ilac_adi && !o.ilac_adi) o.ilac_adi = s.ilac_adi;
       guncellenen.push(o);
     }
@@ -143,14 +176,12 @@
   }
 
   function ozet(taslak) {
-    const o = { kutu: 0, seri_yok: 0, bekleyen: 0, katalogda_yok: 0, skt_gecmis: 0, skt_yakin: 0, baska_cihazda: 0 };
+    const o = { onayli: 0, bekleyen: 0, tekrar: taslak.yerel_tekrar || 0, kontrol: 0, okundu: 0, kaydedildi: 0, seri_yok: 0, skt_gecmis: 0, skt_yakin: 0 };
     for (const x of taslak.okumalar) {
-      if (!x.gonderildi) o.bekleyen++;
-      const durum = x.sonuc && x.sonuc.durum;
-      if (durum === 'zaten') o.baska_cihazda++;
-      if (durum === 'katalogda_yok' || durum === 'kapsam_disi') o.katalogda_yok++;
-      if (SAYILMAYAN.has(durum)) continue;
-      o.kutu++;
+      const durum = kutuDurumu(x);
+      o[durum]++;
+      if (durum === 'okundu' || durum === 'kaydedildi') o.bekleyen++;
+      if (durum === 'tekrar' || durum === 'kontrol') continue;
       if (x.seri_yok) o.seri_yok++;
       if (x.skt_durumu === 'gecmis') o.skt_gecmis++;
       if (x.skt_durumu === 'yakin') o.skt_yakin++;
@@ -163,6 +194,13 @@
   const TABLO = 'taslaklar';
   const YEREL_ONEK = 'eczanem:raf-taslak:';
   const kopya = (v) => JSON.parse(JSON.stringify(v));
+
+  async function taslakKaydet(taslak, yaz, { kalici = true } = {}) {
+    const yazilan = taslak.okumalar.filter((o) => o.yerel_kayit === false);
+    if (!kalici || !yazilan.length) return yaz(taslak);
+    await yaz({ ...taslak, okumalar: taslak.okumalar.map((o) => ({ ...o, yerel_kayit: true })) });
+    for (const o of yazilan) o.yerel_kayit = true;
+  }
 
   function idbDepo(idb) {
     let acilis = null;
@@ -232,7 +270,8 @@
   const depoTemizle = () => depo().temizle().catch(() => {});
 
   return {
-    SERISIZ_BEKLEME, PAKET, yeniKimlik, yerelGun, sktDurumu, yeniTaslak, okumaEkle, gonderilecekler, yanitIsle, esitle, ozet,
+    SERISIZ_BEKLEME, PAKET, SAYAC_DURUMLARI, KONTROL_NEDENLERI, kutuDurumu, sunucuSayaclari,
+    yeniKimlik, yerelGun, sktDurumu, yeniTaslak, okumaEkle, gonderilecekler, yanitIsle, esitle, ozet, taslakKaydet,
     depo, depoTemizle, idbDepo, yerelDepo, bellekDepo
   };
 });

@@ -13,6 +13,10 @@ window.EczamRafSayim = (M) => {
   const tl = (n) => (Number(n) || 0).toLocaleString(YEREL, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺';
   const BOLUM_DURUM = { acik: 'Okunuyor', duraklatildi: 'Duraklatıldı', bitti: 'Bitti' };
   const SKT_ROZET = { gecmis: ['kirmizi', 'SKT geçmiş'], yakin: ['sari', 'SKT yakın'] };
+  const cevir = (metin) => window.EczamDil?.t(metin) || metin;
+  const sayacMetni = (o, durumlar = Object.keys(C.SAYAC_DURUMLARI)) =>
+    durumlar.map((durum) => `${cevir(C.SAYAC_DURUMLARI[durum].ad)} ${o[durum] ?? '—'}`).join(' · ');
+  const taslagiYaz = (t) => C.taslakKaydet(t, depo().yaz, { kalici: depo().tur !== 'bellek' });
 
   let kamera = null;
   let aktif = null; // { taslak, guncelle, esitlePlanla }
@@ -41,11 +45,11 @@ window.EczamRafSayim = (M) => {
 
   // Aynı taslak için tek gönderim: üst üste çağrılar aynı işi bekler
   const esitlemeler = new Map();
-  function esitle(taslak) {
+  function esitle(taslak, kaydet = taslagiYaz) {
     if (esitlemeler.has(taslak.anahtar)) return esitlemeler.get(taslak.anahtar);
     const is = C.esitle(taslak, {
       gonder: (govde) => post(`/api/raf-sayim/${taslak.sayim_id}/okumalar`, govde),
-      kaydet: (t) => depo().yaz(t)
+      kaydet
     }).then((gonderilen) => ({ gonderilen }), (hata) => ({ hata }))
       .finally(() => {
         esitlemeler.delete(taslak.anahtar);
@@ -78,7 +82,7 @@ window.EczamRafSayim = (M) => {
       : t.bolum.durum === 'bitti'
         ? `<button class="hap" data-taslak-gonder="${esc(t.anahtar)}">Gönder</button>`
         : `<a class="hap secili" href="#/raf-sayim-tara?t=${encodeURIComponent(t.anahtar)}">Devam et</a>`;
-    return `<div class="satir"><div class="ad">${esc(t.bolum.ad)}<small>Sayım #${t.sayim_id} · ${o.kutu} kutu · ${durum}${o.bekleyen ? ` · ${o.bekleyen} gönderilmedi` : ''}</small></div>${dugme}</div>`;
+    return `<div class="satir"><div class="ad">${esc(t.bolum.ad)}<small>Sayım #${t.sayim_id} · ${durum} · ${sayacMetni(o)}</small></div>${dugme}</div>`;
   }
 
   async function girisEkrani() {
@@ -118,7 +122,7 @@ window.EczamRafSayim = (M) => {
           <label class="etiket" for="rs-bolum">Raf veya bölüm adı</label>
           <input class="alan" id="rs-bolum" maxlength="80" required placeholder="ör. A3 üst raf" autocomplete="off" />
           <button class="hap siyah" type="submit">Okutmaya başla</button></form>
-          <p class="rs-alt">Telefonu rafa tutun; görüntüdeki bütün karekodlar okunur, her kutu bir kez sayılır.${yetki.kor ? ' Sistem stoğu sayım sırasında gösterilmez.' : ''}</p></div>` : ''}
+          <p class="rs-alt">Telefonu rafa tutun ve okuma durumunu ekrandan takip edin.${yetki.kor ? ' Sistem stoğu sayım sırasında gösterilmez.' : ''}</p></div>` : ''}
       ${yerel.length ? `<h3 class="rs-baslik">Bu telefondaki taslaklar</h3><div class="kart liste-kart">${yerel.map(taslakSatiri).join('')}</div>` : ''}
       ${bolumler.length ? `<h3 class="rs-baslik">Bölümler (tüm telefonlar)</h3><div class="kart liste-kart">${bolumler.map((b) => `<div class="satir"><div class="ad">${esc(b.ad)}<small>${esc(b.kullanici_adi || '')} · ${b.okunan} okuma</small></div><span class="rozet ${b.durum === 'bitti' ? 'yesil' : b.durum === 'duraklatildi' ? 'sari' : ''}">${BOLUM_DURUM[b.durum] || esc(b.durum)}</span></div>`).join('')}</div>` : ''}`;
 
@@ -163,25 +167,34 @@ window.EczamRafSayim = (M) => {
   }
 
   // ---------- Ekran 2: kamera ----------
-  function sonKarti(okuma, tur) {
+  function sonKarti(okuma, tekrar = false) {
     const kutu = $('#rs-son');
     if (!kutu || !okuma) return;
     const sonuc = okuma.sonuc && okuma.sonuc.durum;
     const ad = (okuma.sonuc && okuma.sonuc.ilac_adi) || okuma.ilac_adi || (okuma.seri_yok ? 'Barkod ' : 'GTIN ') + okuma.gtin;
-    const rozetler = [];
-    if (tur === 'zaten') rozetler.push('<span class="rozet sari">Zaten okundu</span>');
-    else if (sonuc === 'zaten') rozetler.push('<span class="rozet sari">Başka telefonda sayılmış</span>');
-    else rozetler.push('<span class="rozet yesil">Sayıldı</span>');
+    const durum = tekrar ? 'tekrar' : C.kutuDurumu(okuma);
+    const [sinif, metin] = {
+      okundu: ['sari', 'Okundu · telefona kayıt bekliyor'],
+      kaydedildi: ['sari', 'Telefona kaydedildi · onay bekliyor'],
+      onayli: ['yesil', 'Sayıldı'],
+      tekrar: ['', tekrar ? 'Zaten okundu' : 'Başka telefonda sayılmış'],
+      kontrol: ['kirmizi', C.KONTROL_NEDENLERI[sonuc] || 'Kutu onayı doğrulanamadı']
+    }[durum];
+    const { ad: durumAdi, simge } = C.SAYAC_DURUMLARI[durum] || C.SAYAC_DURUMLARI.bekleyen;
+    const rozetler = [`<span class="rozet ${sinif}"><span aria-hidden="true">${simge}</span> ${cevir(durumAdi)} · ${cevir(metin)}</span>`];
     if (okuma.seri_yok) rozetler.push('<span class="rozet">Seri numarasız</span>');
-    if (sonuc === 'katalogda_yok') rozetler.push('<span class="rozet kirmizi">Katalogda yok</span>');
-    if (sonuc === 'kapsam_disi') rozetler.push('<span class="rozet kirmizi">Sayım kapsamı dışında</span>');
     const skt = SKT_ROZET[okuma.skt_durumu];
     if (skt) rozetler.push(`<span class="rozet ${skt[0]}">${skt[1]}</span>`);
     const ek = [okuma.skt ? 'SKT ' + tarihKisa(okuma.skt) : null, okuma.parti_no ? 'Parti ' + esc(okuma.parti_no) : null, okuma.seri_no ? 'Seri ' + esc(okuma.seri_no) : null].filter(Boolean).join(' · ');
-    kutu.dataset.durum = sonuc === 'katalogda_yok' || sonuc === 'kapsam_disi' || okuma.skt_durumu === 'gecmis' ? 'uyari' : tur;
+    kutu.dataset.durum = durum;
+    kutu.dataset.tekrar = String(tekrar);
     kutu.dataset.okuma = okuma.id;
-    kutu.innerHTML = `<div class="rs-son-ad">${esc(ad)}</div><div class="rs-son-ek">${ek || '&nbsp;'}</div><div class="rs-rozetler">${rozetler.join('')}</div>`;
+    const icerik = `<div class="rs-son-ad">${esc(ad)}</div><div class="rs-son-ek">${ek || '&nbsp;'}</div><div class="rs-rozetler">${rozetler.join('')}</div>`;
+    if (kutu.innerHTML !== icerik) kutu.innerHTML = icerik;
   }
+
+  const kameraSayaclari = () => `<div class="rs-sayac" role="status" aria-atomic="true">${Object.entries(C.SAYAC_DURUMLARI).map(([durum, { ad, simge }]) =>
+    `<div><span><span aria-hidden="true">${simge}</span> ${cevir(ad)}</span><b id="${durum === 'onayli' ? 'rs-adet' : 'rs-' + durum}">0</b></div>`).join('')}</div>`;
 
   function kameraHatasi(e) {
     const yer = $('#rs-kamera');
@@ -199,8 +212,8 @@ window.EczamRafSayim = (M) => {
     }[tur];
     yer.classList.add('kapali');
     yer.innerHTML = `<div class="rs-kamera-hata" role="alert">${metin}<p>Bu arada kodları aşağıdaki kutuya elle girebilirsiniz.</p>
-      <button type="button" class="hap" id="rs-tekrar">Tekrar dene</button></div>`;
-    $('#rs-tekrar').onclick = () => aktif && aktif.kameraAc();
+      <button type="button" class="hap" id="rs-kamera-tekrar">Tekrar dene</button></div>`;
+    $('#rs-kamera-tekrar').onclick = () => aktif && aktif.kameraAc();
   }
 
   async function taraEkrani(params) {
@@ -218,8 +231,8 @@ window.EczamRafSayim = (M) => {
     }
     cerceve('Raf sayımı', 'tara', `<section class="rs-ekran" aria-label="Raf sayımı kamerası">
       <div class="rs-ust"><div><b>${esc(taslak.bolum.ad)}</b><small>Sayım #${taslak.sayim_id}</small></div><span class="rs-ag" id="rs-ag"></span></div>
+      ${kameraSayaclari()}
       <div class="rs-kamera" id="rs-kamera">
-        <div class="rs-sayac"><b id="rs-adet" aria-live="polite">0</b><span>kutu</span></div>
         <div class="rs-kamera-mesaj" id="rs-kamera-mesaj">Kamera hazırlanıyor…</div>
         <div class="rs-arac"><button type="button" class="hap" id="rs-fener" hidden>Fener</button><button type="button" class="hap" id="rs-odak" hidden>Odakla</button></div>
       </div>
@@ -244,43 +257,55 @@ window.EczamRafSayim = (M) => {
     // Kalıcı yazım: üst üste okumalar tek yazıma toplanır, sıra korunur
     let yaziliyor = null;
     let kirli = false;
+    let kayitHatasi = null;
     const kaydet = () => {
       kirli = true;
       if (yaziliyor) return yaziliyor;
       yaziliyor = (async () => {
         while (kirli) {
           kirli = false;
-          await depo().yaz(taslak);
+          await taslagiYaz(taslak);
         }
-      })().catch((e) => toast('Taslak telefona kaydedilemedi: ' + e.message)).finally(() => { yaziliyor = null; });
+        kayitHatasi = null;
+      })().catch((e) => {
+        kayitHatasi = e;
+        toast('Taslak telefona kaydedilemedi: ' + e.message);
+        throw e;
+      }).finally(() => {
+        yaziliyor = null;
+        guncelle();
+      });
       return yaziliyor;
     };
 
     const guncelle = () => {
       if (!canli()) return;
       const o = C.ozet(taslak);
-      const adet = $('#rs-adet');
-      if (adet) adet.textContent = o.kutu;
+      for (const durum of Object.keys(C.SAYAC_DURUMLARI)) {
+        const adet = $(durum === 'onayli' ? '#rs-adet' : '#rs-' + durum);
+        if (adet.textContent !== String(o[durum])) adet.textContent = o[durum];
+      }
       const cip = (n, metin, sinif = '') => (n ? `<span class="rozet ${sinif}">${metin} ${n}</span>` : '');
       $('#rs-sayaclar').innerHTML = [
-        cip(o.seri_yok, 'Seri numarasız'), cip(o.katalogda_yok, 'Sistemde yok', 'kirmizi'), cip(o.skt_gecmis, 'SKT geçmiş', 'kirmizi'),
-        cip(o.skt_yakin, 'SKT yakın', 'sari'), cip(o.baska_cihazda, 'Başka telefonda', 'sari'), cip(o.bekleyen, 'Gönderilmeyi bekleyen')
+        cip(o.seri_yok, 'Seri numarasız'), cip(o.skt_gecmis, 'SKT geçmiş', 'kirmizi'), cip(o.skt_yakin, 'SKT yakın', 'sari')
       ].join('');
       const ag = $('#rs-ag');
-      ag.textContent = o.bekleyen ? (navigator.onLine ? 'Gönderiliyor' : 'Çevrimdışı · telefonda') : 'Kaydedildi';
+      ag.textContent = kayitHatasi ? 'Telefona kaydedilemedi' : o.okundu
+        ? (depo().tur === 'bellek' ? 'Telefona kalıcı kayıt yok' : 'Telefona kaydediliyor')
+        : o.bekleyen ? (navigator.onLine ? 'Sunucu onayı bekleniyor' : 'Çevrimdışı · telefonda') : 'Bekleyen kutu yok';
       ag.dataset.durum = o.bekleyen ? (navigator.onLine ? 'gonderiliyor' : 'cevrimdisi') : 'tamam';
       const son = $('#rs-son');
       const sonOkuma = son && son.dataset.okuma && taslak.okumalar.find((x) => x.id === son.dataset.okuma);
-      if (sonOkuma && sonOkuma.sonuc) sonKarti(sonOkuma, son.dataset.durum === 'zaten' ? 'zaten' : 'yeni');
+      if (sonOkuma) sonKarti(sonOkuma, son.dataset.tekrar === 'true');
     };
 
     let esZaman = null;
     const esitlePlanla = (bekle = 500) => {
       clearTimeout(esZaman);
       esZaman = setTimeout(async () => {
-        await kaydet();
+        try { await kaydet(); } catch { return; }
         const once = new Set(taslak.okumalar.filter((x) => x.sonuc).map((x) => x.id));
-        const r = await esitle(taslak);
+        const r = await esitle(taslak, kaydet);
         if (!canli()) return;
         if (r.hata && !r.hata.cevrimdisi) toast(r.hata.message);
         if (taslak.kapali) {
@@ -290,45 +315,48 @@ window.EczamRafSayim = (M) => {
         }
         for (const x of taslak.okumalar) {
           if (!x.sonuc || once.has(x.id)) continue;
-          if (['katalogda_yok', 'kapsam_disi'].includes(x.sonuc.durum)) T.bildir('uyari');
+          const durum = C.kutuDurumu(x);
+          T.bildir(durum === 'onayli' ? 'yeni' : durum === 'tekrar' ? 'zaten' : 'uyari');
         }
         guncelle();
         if (r.hata && C.ozet(taslak).bekleyen) esitlePlanla(15000);
       }, bekle);
     };
 
-    const zatenBildirimi = new Map();
+    const kameraDurumu = (o) => {
+      const durum = C.kutuDurumu(o);
+      return durum === 'okundu' || durum === 'kaydedildi' ? 'bekleyen' : durum;
+    };
     const isle = (metinler, { elle = false } = {}) => metinler.map((metin) => {
       const r = C.okumaEkle(taslak, metin, { elle });
       if (r.durum === 'yeni') {
         const o = r.okuma;
-        sonKarti(o, 'yeni');
-        T.bildir(o.skt_durumu === 'gecmis' ? 'uyari' : 'yeni');
+        sonKarti(o);
         yereldeAdBul(o.gtin).then((ad) => {
           if (ad && !o.ilac_adi) {
             o.ilac_adi = ad;
-            if (canli() && $('#rs-son').dataset.okuma === o.id) sonKarti(o, 'yeni');
+            if (canli() && $('#rs-son').dataset.okuma === o.id) guncelle();
           }
         });
-        kaydet();
+        kaydet().catch(() => {});
         esitlePlanla();
         guncelle();
-        return o.skt_durumu === 'gecmis' ? 'uyari' : 'yeni';
+        return 'bekleyen';
       }
       if (r.durum === 'zaten') {
-        // Kamerada duran kutu her karede yeniden bildirilmez
-        const son = zatenBildirimi.get(r.okuma.id) || 0;
-        if (elle || Date.now() - son > 2500) {
-          zatenBildirimi.set(r.okuma.id, Date.now());
-          sonKarti(r.okuma, 'zaten');
+        if (r.bildir) {
+          sonKarti(r.okuma, true);
           T.bildir('zaten');
+          kaydet().catch(() => {});
+          guncelle();
+          return 'tekrar';
         }
-        return 'zaten';
+        return kameraDurumu(r.okuma);
       }
-      if (r.durum === 'bekle') return 'zaten';
+      if (r.durum === 'bekle') return 'yoksay';
       if (r.durum === 'bozuk') {
         if (elle) toast('Karekod okunamadı; kodu kontrol edin');
-        return 'uyari';
+        return 'kontrol';
       }
       if (elle) toast('Bu kod ilaç karekodu ya da barkodu değil');
       return 'yoksay';
@@ -341,13 +369,13 @@ window.EczamRafSayim = (M) => {
       if (!yer) return;
       yer.classList.remove('kapali');
       yer.querySelector('.rs-kamera-hata')?.remove();
-      if (!$('#rs-adet', yer)) {
-        yer.innerHTML = `<div class="rs-sayac"><b id="rs-adet" aria-live="polite">0</b><span>kutu</span></div><div class="rs-kamera-mesaj" id="rs-kamera-mesaj">Kamera hazırlanıyor…</div>
+      if (!$('#rs-kamera-mesaj', yer)) {
+        yer.innerHTML = `<div class="rs-kamera-mesaj" id="rs-kamera-mesaj">Kamera hazırlanıyor…</div>
           <div class="rs-arac"><button type="button" class="hap" id="rs-fener" hidden>Fener</button><button type="button" class="hap" id="rs-odak" hidden>Odakla</button></div>`;
         guncelle();
       }
       try {
-        const k = await T.baslat(yer, { okundu: (liste) => isle(liste) });
+        const k = await T.baslat(yer, { okundu: (liste) => isle(liste), durumlar: C.SAYAC_DURUMLARI });
         if (!k) return;
         if (!yer.isConnected || duraklatildi) {
           k.dur();
@@ -402,19 +430,22 @@ window.EczamRafSayim = (M) => {
         kameraMesaji('Kamera hazırlanıyor…');
         kameraAc();
       }
-      kaydet();
+      kaydet().catch(() => {});
       esitlePlanla(0);
     };
     $('#rs-bitir').onclick = async () => {
       const o = C.ozet(taslak);
-      if (!window.confirm(`"${taslak.bolum.ad}" bölümünde ${o.kutu} kutu okundu. Bölüm bitirilip kaydedilsin mi?`)) return;
+      if (!window.confirm(`"${taslak.bolum.ad}" · ${sayacMetni(o)}. Bölüm bitirilip kaydedilsin mi?`)) return;
       kamerayiKapat();
       clearTimeout(esZaman);
       const dugme = $('#rs-bitir');
       dugme.disabled = true;
       taslak.bolum.durum = 'bitti';
-      await kaydet();
-      const r = await esitle(taslak);
+      try { await kaydet(); } catch {
+        dugme.disabled = false;
+        return;
+      }
+      const r = await esitle(taslak, kaydet);
       if (!r.hata && !C.ozet(taslak).bekleyen && taslak.bolum.gonderilen_durum === 'bitti') {
         await depo().sil(taslak.anahtar).catch(() => {});
         await bekleyenSayisiniYaz();
@@ -422,7 +453,7 @@ window.EczamRafSayim = (M) => {
         location.hash = '#/raf-sayim-sonuc?id=' + taslak.sayim_id;
         return;
       }
-      toast(taslak.kapali ? 'Sayım kapanmış; okumalar gönderilemedi' : 'Bağlantı gelince gönderilecek; taslak telefonda saklandı');
+      toast(taslak.kapali ? 'Sayım kapanmış; okumalar gönderilemedi' : 'Sunucu onayı bekleyen okumalar var');
       location.hash = '#/raf-sayim';
     };
     kameraAc();
@@ -444,7 +475,7 @@ window.EczamRafSayim = (M) => {
     return `<button type="button" class="satir" data-urun="${s.id}"><div class="ad">${esc(s.ad)}<small>${ek}</small></div>${skt ? `<span class="rozet ${skt[0]}">${skt[1]}</span>` : ''}${kor ? `<span class="rozet">${s.sayilan}</span>` : farkRozeti(s)}</button>`;
   }
   function yokSatiri(g) {
-    const neden = g.neden === 'kapsam_disi' ? 'Sayım kapsamı dışında' : 'Katalogda yok';
+    const neden = C.KONTROL_NEDENLERI[g.neden] || C.SAYAC_DURUMLARI.kontrol.ad;
     return `<button type="button" class="satir" data-kod="${esc(g.kod)}"><div class="ad">${g.katalog_adi ? esc(g.katalog_adi) : 'Kod ' + esc(g.kod)}<small>${neden} · ${g.seri_yok_adet ? g.seri_yok_adet + ' seri numarasız · ' : ''}${esc(g.kod)}</small></div><span class="rozet kirmizi">${g.adet} kutu</span></button>`;
   }
 
@@ -477,6 +508,7 @@ window.EczamRafSayim = (M) => {
 
     function ciz() {
       const { sayim, ozet, kor } = veri;
+      const sayaclar = C.sunucuSayaclari(veri);
       const acik = sayim.durum === 'acik';
       const sekmeler = kor
         ? [['tumu', 'Sayılan', ozet.sayilan_urun], ['sistemde_yok', 'Sistemde yok', ozet.sistemde_yok]]
@@ -485,11 +517,10 @@ window.EczamRafSayim = (M) => {
       const acikBolum = veri.bolumler.filter((b) => b.durum !== 'bitti').length;
       kutu.innerHTML = `
         <div class="rs-ust"><div><b>Sayım #${sayim.id}</b><small>${esc(sayim.aciklama || '')}${sayim.durum === 'tamamlandi' ? ` · Onaylandı${sayim.onaylayan_adi ? ': ' + esc(sayim.onaylayan_adi) : ''} · ${tarihKisa(sayim.onay_zamani)}` : sayim.durum === 'iptal' ? ' · İptal' : ''}</small></div></div>
-        <div class="kart-ikili">
-          <div class="kart"><h2>Sayılan kutu</h2><div class="tutar" id="rs-toplam-kutu">${ozet.sayilan_kutu}</div><div class="fark">${ozet.seri_yok_kutu ? ozet.seri_yok_kutu + ' seri numarasız' : 'hepsi seri numaralı'}</div></div>
-          ${kor
-            ? `<div class="kart"><h2>Sistemde yok</h2><div class="tutar">${ozet.sistemde_yok_kutu}</div><div class="fark">kutu</div></div>`
-            : `<div class="kart"><h2>Net fark (alış)</h2><div class="tutar">${tl(ozet.fark_degeri)}</div><div class="fark">${ozet.eksik_adet} eksik · ${ozet.fazla_adet} fazla kutu</div></div>`}
+        <div class="${kor ? '' : 'kart-ikili'}">
+          <div class="kart"><h2>Onaylı kutu</h2><div class="tutar" id="rs-toplam-kutu">${sayaclar.onayli ?? '—'}</div>
+            <div class="fark">${sayacMetni(sayaclar, ['bekleyen', 'tekrar', 'kontrol'])}</div></div>
+          ${kor ? '' : `<div class="kart"><h2>Net fark (alış)</h2><div class="tutar">${tl(ozet.fark_degeri)}</div><div class="fark">${ozet.eksik_adet} eksik · ${ozet.fazla_adet} fazla kutu</div></div>`}
         </div>
         <div class="cipler" role="tablist" aria-label="Sonuç türü">${sekmeler.map(([k, ad, n]) => `<button type="button" role="tab" class="hap ${k === durum ? 'secili' : ''}" aria-selected="${k === durum}" data-sekme="${k}">${ad} <b>${n}</b></button>`).join('')}</div>
         <input class="alan" id="rs-ara" type="search" placeholder="Ürün adı veya barkod" aria-label="Sonuçlarda ara" value="${esc(q)}" autocomplete="off" />

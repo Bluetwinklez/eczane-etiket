@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db } = require('../server/db');
+const { sunucuSayaclari } = require('../public/mobil/raf-sayim-cekirdek');
 
 const GS = '\x1d';
 let s;
@@ -70,6 +71,7 @@ test('raf sayımı: çoklu okuma tekilleşir, yeniden gönderim sayacı artırma
   assert.deepEqual(tekrar.data.sonuclar.map((x) => [x.durum, x.ayni_okuma]), [
     ['zaten', true], ['zaten', true], ['zaten', false], ['zaten', true], ['zaten', true], ['bozuk', undefined]
   ]);
+  assert.deepEqual(tekrar.data.sonuclar.map((x) => x.sayima_alindi), [true, true, false, true, false, undefined]);
   assert.equal(db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = 1').get(sayim.id).sayilan, 2);
   assert.equal(db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = 2').get(sayim.id).sayilan, 1);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sayim_karekodlari WHERE sayim_id = ?').get(sayim.id).n, 3);
@@ -82,6 +84,7 @@ test('raf sayımı: çoklu okuma tekilleşir, yeniden gönderim sayacı artırma
   assert.equal(kor.data.satirlar.length, 2);
   assert.ok(kor.data.satirlar.every((x) => !('sistem_stok' in x) && !('fark' in x)));
   assert.equal(kor.data.ozet.sistemde_yok, 1);
+  assert.deepEqual(sunucuSayaclari(kor.data), { onayli: 4, bekleyen: null, tekrar: null, kontrol: 1 });
   assert.equal(kor.data.bolumler[0].durum, 'duraklatildi');
   assert.equal(kor.data.bolumler[0].okunan, 5);
   assert.equal((await kasiyer.get(url + '/sonuc?durum=eksik')).status, 403);

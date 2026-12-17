@@ -121,9 +121,10 @@ router.post('/:id/okumalar', (req, res) => {
     }
     const seriEkle = db.prepare(`INSERT INTO sayim_karekodlari (sayim_id, gtin, seri_no, parti_no, skt, ilac_id, kullanici_id, bolum_id, okuma_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sayim_id, gtin, seri_no) DO NOTHING`);
-    const seriOku = db.prepare('SELECT okuma_id FROM sayim_karekodlari WHERE sayim_id = ? AND gtin = ? AND seri_no = ?');
+    const seriOku = db.prepare('SELECT okuma_id, ilac_id FROM sayim_karekodlari WHERE sayim_id = ? AND gtin = ? AND seri_no = ?');
     const barkodEkle = db.prepare(`INSERT INTO sayim_barkod_okumalari (sayim_id, okuma_id, bolum_id, barkod, ilac_id, kullanici_id)
       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(sayim_id, okuma_id) DO NOTHING`);
+    const barkodOku = db.prepare('SELECT okuma_id, ilac_id FROM sayim_barkod_okumalari WHERE sayim_id = ? AND okuma_id = ?');
     const sinir = sonHareket();
     const artir = db.prepare(`INSERT INTO sayim_kalemleri (sayim_id, ilac_id, sayilan, hareket_sinir) VALUES (?, ?, 1, ?)
       ON CONFLICT(sayim_id, ilac_id) DO UPDATE SET sayilan = sayilan + 1, hareket_sinir = excluded.hareket_sinir RETURNING sayilan`);
@@ -144,18 +145,20 @@ router.post('/:id/okumalar', (req, res) => {
         skt_durumu: sktDurumu(k?.skt, bugun), seri_yok: !k?.seri_no, ilac_id: ilac?.id ?? null, ilac_adi: ilac?.ad ?? null
       };
       let yeni;
-      let ayniOkuma = false;
+      let onceki;
       if (k?.seri_no) {
         seriVar = true;
         yeni = seriEkle.run(sayim.id, temel.gtin, k.seri_no, k.parti_no, k.skt, ilacId, req.user.id, bolum?.id ?? null, o.id).changes > 0;
-        if (!yeni) ayniOkuma = seriOku.get(sayim.id, temel.gtin, k.seri_no)?.okuma_id === o.id;
+        if (!yeni) onceki = seriOku.get(sayim.id, temel.gtin, k.seri_no);
       } else {
         yeni = barkodEkle.run(sayim.id, o.id, bolum?.id ?? null, k ? k.barkod : duzBarkod, ilacId, req.user.id).changes > 0;
-        ayniOkuma = !yeni;
+        if (!yeni) onceki = barkodOku.get(sayim.id, o.id);
       }
       const sayilan = yeni && ilacId ? artir.get(sayim.id, ilacId, sinir).sayilan : ilacId ? kalemOku.get(sayim.id, ilacId)?.sayilan ?? 0 : null;
       const durum = !yeni ? 'zaten' : !ilac ? 'katalogda_yok' : !kapsamda ? 'kapsam_disi' : 'eklendi';
-      return { ...temel, durum, ayni_okuma: ayniOkuma, sayilan };
+      const ayniOkuma = onceki?.okuma_id === o.id;
+      const sayimaAlindi = durum === 'eklendi' || (ayniOkuma && onceki.ilac_id != null);
+      return { ...temel, durum, ayni_okuma: ayniOkuma, sayima_alindi: sayimaAlindi, sayilan };
     });
     if (seriVar && sayim.tur !== 'karekod') db.prepare("UPDATE sayimlar SET tur = 'karekod' WHERE id = ?").run(sayim.id);
     db.exec('COMMIT');
@@ -235,6 +238,12 @@ router.get('/:id/sonuc', (req, res) => {
   const sayilmayanSql = `${kapsamSql} AND k.sayilan IS NULL AND COALESCE(st.stok, 0) > 0`;
   const sayilmayanSayisi = sayim.durum === 'acik' && !kor ? db.prepare(`SELECT COUNT(*) AS n FROM (${sayilmayanSql})`).get(...kapsamParams).n : 0;
   const ozet = ozetle(sayilanlar, { sistemdeYok: yoklar.length, sistemdeYokKutu: yoklar.reduce((t, g) => t + g.adet, 0), sayilmayan: sayilmayanSayisi, kapali });
+  const { onayli } = db.prepare(`
+    SELECT
+      (SELECT COUNT(*) FROM sayim_karekodlari WHERE sayim_id = @sayim AND ilac_id IS NOT NULL) +
+      (SELECT COUNT(*) FROM sayim_barkod_okumalari WHERE sayim_id = @sayim AND ilac_id IS NOT NULL) AS onayli
+  `).get({ sayim: sayim.id });
+  const okumaSayaclari = { onayli, kontrol: ozet.sistemde_yok_kutu };
 
   const araUygun = (...alanlar) => !q || alanlar.some((a) => String(a || '').toLocaleLowerCase('tr-TR').includes(q));
   let satirlar;
@@ -260,7 +269,7 @@ router.get('/:id/sonuc', (req, res) => {
   const korOzet = { sayilan_urun: ozet.sayilan_urun, sayilan_kutu: ozet.sayilan_kutu, seri_yok_kutu: ozet.seri_yok_kutu, sistemde_yok: ozet.sistemde_yok, sistemde_yok_kutu: ozet.sistemde_yok_kutu };
   const tam = db.prepare(`SELECT s.*, u.ad_soyad AS kullanici_adi, o.ad_soyad AS onaylayan_adi FROM sayimlar s
     LEFT JOIN kullanicilar u ON u.id = s.kullanici_id LEFT JOIN kullanicilar o ON o.id = s.onaylayan_id WHERE s.id = ?`).get(sayim.id);
-  res.json({ sayim: sayimOzeti(tam), kor, durum, ozet: kor ? korOzet : ozet, bolumler: bolumler(sayim.id), satirlar, toplam });
+  res.json({ sayim: sayimOzeti(tam), kor, durum, ozet: kor ? korOzet : ozet, okuma_sayaclari: okumaSayaclari, bolumler: bolumler(sayim.id), satirlar, toplam });
 });
 
 // Ürün satırına dokununca: okunan seri/SKT/parti, seri numarasız okumalar ve gerekçeli düzeltmeler

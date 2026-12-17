@@ -25,6 +25,7 @@ test('web paneli telefonla yürüyen raf sayımını canlı izler, ayrıntıyı 
   const kart = page.locator('#sayim-raf');
   await expect(kart).toContainText('Raf sayımı (telefon)');
   await expect(kart).toContainText('Vitrin 1');
+  await expect(kart).toContainText('Onaylı 2 · Bekleyen — · Tekrar — · Kontrol 1');
   await expect(kart.getByRole('tab', { name: 'Sistemde yok (1)' })).toBeVisible();
   await expect(kart.locator('tr[data-raf-urun="1"]')).toContainText('2 seri');
 
@@ -45,6 +46,7 @@ test('web paneli telefonla yürüyen raf sayımını canlı izler, ayrıntıyı 
   await modal.getByLabel('Gerekçe').fill('Depoda bir kutu');
   await modal.getByRole('button', { name: 'Adedi düzelt' }).click();
   await expect(kart.locator('tr[data-raf-urun="1"]')).toContainText('elle düzeltildi');
+  await expect(kart).toContainText('Onaylı 3 · Bekleyen — · Tekrar — · Kontrol 1');
 
   await page.getByRole('button', { name: 'Farkları Onayla ve Stoğu Güncelle' }).click();
   await page.locator('[data-uyari-onay]').click();
