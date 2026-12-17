@@ -203,8 +203,22 @@ test('raf sayımı: çoklu okuma tekilleşir, yeniden gönderim sayacı artırma
     db.prepare("UPDATE kullanicilar SET sube_id = 1 WHERE kullanici_adi = 'kasiyer'").run();
   }
 
-  // Onay: kasiyer stoğa işleyemez; eczacı onaylayınca sayım farkı hareketiyle stok değişir
+  // Onay: kasiyer stoğa işleyemez; duraklatılmış raf ve çözülmemiş kontrol kaydı varken reddedilir
   assert.equal((await kasiyer.post(`/api/sayimlar/${sayim.id}/tamamla`, {})).status, 403);
+  const duraklatEngel = await eczaci.post(`/api/sayimlar/${sayim.id}/tamamla`, {});
+  assert.equal(duraklatEngel.status, 409);
+  assert.equal(duraklatEngel.data.kod, 'RAF_DURAKLATILDI');
+  assert.equal(await stok(1), parolStok);
+  // Raf teslim edilir ama çözülmemiş kontrol kayıtları (katalogda_yok, bozuk) hâlâ engel oluşturur
+  assert.equal((await kasiyer.post(url + '/okumalar', { bolum: { ...bolum, durum: 'bitti' }, okumalar: [] })).status, 200);
+  const kontrolEngel = await eczaci.post(`/api/sayimlar/${sayim.id}/tamamla`, {});
+  assert.equal(kontrolEngel.status, 409);
+  assert.equal(kontrolEngel.data.kod, 'KONTROL_COZULMEDI');
+  const acikKontrolListesi = (await eczaci.get(url + '/sonuc')).data.kontroller;
+  assert.ok(acikKontrolListesi.length >= 2);
+  for (const k of acikKontrolListesi) {
+    assert.equal((await eczaci.post(`${url}/kontroller/${k.id}/coz`, { gerekce: 'Deneme kontrol incelemesi tamamlandı' })).status, 200);
+  }
   const inceleme = await eczaci.post(`/api/sayimlar/${sayim.id}/tamamla`, {});
   assert.equal(inceleme.status, 409);
   assert.equal(inceleme.data.kod, 'SKT_INCELEME');

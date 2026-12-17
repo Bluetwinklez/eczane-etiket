@@ -173,11 +173,30 @@ function ilacCsv(baglanti, { subeId }) {
   return csvTamponu(satirlar, CSV_SUTUNLAR);
 }
 
+function korSayimAktifMi(req) {
+  if (!req?.user || ['admin', 'eczaci'].includes(req.user.rol)) return false;
+  return Boolean(db.prepare("SELECT 1 FROM sayimlar WHERE sube_id = ? AND durum = 'acik' LIMIT 1").get(req.user.sube_id));
+}
+
+function korSatirlariTemizle(satirlar) {
+  for (const r of satirlar) {
+    delete r.stok;
+    delete r.alis_fiyati;
+  }
+  return satirlar;
+}
+
 router.get('/', async (req, res, next) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  if (req.query.sayfali === '1') return res.json(katalogYaniti(req, subeId));
+  const kor = korSayimAktifMi(req);
+  if (req.query.sayfali === '1') {
+    const yanit = katalogYaniti(req, subeId);
+    if (kor) korSatirlariTemizle(yanit.satirlar);
+    return res.json(yanit);
+  }
   if (['q', 'limit', 'offset', 'sirala', 'filtre', 'hizli'].some(alan => req.query[alan] !== undefined)) {
     const sonuc = katalogSayfasi(subeId, req.query, req.user.rol, req.query.limit !== undefined);
+    if (kor) korSatirlariTemizle(sonuc.satirlar);
     if (sonuc.toplam !== null) res.set('X-Toplam', String(sonuc.toplam));
     return res.json(sonuc.satirlar);
   }
@@ -194,6 +213,7 @@ router.get('/', async (req, res, next) => {
     res.set('Link', katalogGecisLinki(req, subeId, urunTipi));
     res.set('X-Katalog-Gecis', 'tumu=1');
     res.set('X-Toplam', String(toplam));
+    if (kor) return res.json(korSatirlariTemizle(JSON.parse(govde)));
     return res.type('json').send(govde);
   } catch (err) {
     if (iptal.signal.aborted || err.code === 'ABORT_ERR') return;
@@ -228,7 +248,11 @@ function katalogYaniti(req, subeId) {
   return { ...katalogSayfasi(subeId, { ...req.query, ...sayfa }, req.user.rol), ...sayfaBilgisi(sayfa) };
 }
 
-router.get('/ara', (req, res) => res.json(katalogYaniti(req, resolveSubeId(req, req.query.sube_id))));
+router.get('/ara', (req, res) => {
+  const yanit = katalogYaniti(req, resolveSubeId(req, req.query.sube_id));
+  if (korSayimAktifMi(req)) korSatirlariTemizle(yanit.satirlar);
+  res.json(yanit);
+});
 
 function katalogOzeti(sube, sktOrnek = false) {
   const stok = sube
@@ -262,7 +286,14 @@ function katalogOzeti(sube, sktOrnek = false) {
 }
 
 router.get('/ozet', (req, res) => {
-  res.json(katalogOzeti(resolveSubeId(req, req.query.sube_id), req.query.skt_ornek === '1'));
+  const ozet = katalogOzeti(resolveSubeId(req, req.query.sube_id), req.query.skt_ornek === '1');
+  if (korSayimAktifMi(req)) {
+    ozet.kritik_stok = null;
+    if (Array.isArray(ozet.kritik_ornekler)) {
+      ozet.kritik_ornekler = ozet.kritik_ornekler.map(({ id, ad, kritik_stok }) => ({ id, ad, kritik_stok }));
+    }
+  }
+  res.json(ozet);
 });
 
 router.get('/filtreler', (req, res) => {
@@ -685,6 +716,10 @@ router.get('/:id', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   const [row] = katalogSayfasi(subeId, { id: req.params.id, limit: 1 }, req.user.rol, false).satirlar;
   if (!row) return res.status(404).json({ error: 'İlaç bulunamadı' });
+  if (korSayimAktifMi(req)) {
+    delete row.stok;
+    delete row.alis_fiyati;
+  }
   res.json(row);
 });
 
@@ -701,11 +736,16 @@ router.get('/:id/partiler', (req, res) => {
   }
   if (!tumu) sql += ' AND p.miktar > 0';
   sql += ` ${FEFO_SIRASI.replace(/\b(skt|id)\b/g, 'p.$1')}`;
-  res.json(db.prepare(sql).all(...params));
+  const satirlar = db.prepare(sql).all(...params);
+  if (korSayimAktifMi(req)) {
+    for (const s of satirlar) delete s.miktar;
+  }
+  res.json(satirlar);
 });
 
 // Urunun satis hizi: son 30 gun, haftalik kirilim, stogun kac gun yetecegi
 router.get('/:id/analiz', (req, res) => {
+  if (korSayimAktifMi(req)) return res.status(403).json({ error: 'Kör sayım sırasında stok analizi görüntülenemez', kod: 'KOR_SAYIM' });
   const ilac = db.prepare('SELECT id FROM ilaclar WHERE id = ?').get(req.params.id);
   if (!ilac) return res.status(404).json({ error: 'İlaç bulunamadı' });
   res.json(urunAnalizi(ilac.id, req.user.sube_id));
@@ -1020,6 +1060,7 @@ router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => {
 });
 
 router.get('/:id/hareketler', (req, res) => {
+  if (korSayimAktifMi(req)) return res.status(403).json({ error: 'Kör sayım sırasında stok hareketleri görüntülenemez', kod: 'KOR_SAYIM' });
   const subeId = resolveSubeId(req, req.query.sube_id);
   const rows = subeId
     ? db

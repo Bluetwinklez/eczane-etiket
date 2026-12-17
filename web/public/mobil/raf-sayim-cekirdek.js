@@ -338,11 +338,16 @@
         if (!kapsamKontrol()) break;
         const yanit = await gonder({
           paketli: true,
-          bolum: { istemci_id: istemciId, ad, durum },
-          okumalar: gidecek.map((o) => ({ id: o.id, ham: o.ham, sira: o.paket_sira }))
+          bolum: {
+            istemci_id: istemciId, ad, durum,
+            ...(bolum.cihaz_id ? { cihaz_id: bolum.cihaz_id } : {}),
+            ...(bolum.cevrimdisi_taslak ? { cevrimdisi_taslak: true } : {})
+          },
+          okumalar: gidecek.map((o) => ({ id: o.id, ham: o.ham, sira: o.paket_sira, ...(Number.isFinite(o.zaman) ? { zaman: o.zaman } : {}) }))
         });
         const sunucu = yanit?.bolum;
-        if (!paketDurumuGecerli(sunucu, istemciId) || sunucu.durum !== durum || !Array.isArray(yanit.sonuclar)) throw eksikYanit();
+        const durumUygun = sunucu?.durum === durum || (bolum.cevrimdisi_taslak && sunucu?.durum === 'cevrimdisi_bekleyen');
+        if (!paketDurumuGecerli(sunucu, istemciId) || !durumUygun || !Array.isArray(yanit.sonuclar)) throw eksikYanit();
         bolum.paket_durumu = { surum: sunucu.surum, son_sira: sunucu.son_sira, kayit_sayisi: sunucu.kayit_sayisi };
         const onaylanan = yanitIsle(taslak, yanit, gidecek).length;
         gonderilen += onaylanan;

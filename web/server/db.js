@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 12;
+const SEMA_SURUMU = 13;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -180,6 +180,28 @@ function siparisCheckGocunuYap() {
     if (sira) {
       db.prepare("DELETE FROM sqlite_sequence WHERE name = 'siparisler'").run();
       db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('siparisler', ?)").run(sira);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+
+function sayimBolumleriCheckGocunuYap() {
+  const sema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'sayim_bolumleri'").get()?.sql;
+  if (!sema || sema.includes("'atanmis'")) return;
+  const sira = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'sayim_bolumleri'").get()?.seq ?? 0;
+  db.exec('PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;');
+  try {
+    db.exec(sema.replace('CREATE TABLE sayim_bolumleri', 'CREATE TABLE sayim_bolumleri_yeni')
+      .replace("('acik', 'duraklatildi', 'bitti')", "('atanmis', 'acik', 'duraklatildi', 'bitti', 'iptal', 'cevrimdisi_bekleyen')"));
+    db.exec('INSERT INTO sayim_bolumleri_yeni SELECT * FROM sayim_bolumleri; DROP TABLE sayim_bolumleri; ALTER TABLE sayim_bolumleri_yeni RENAME TO sayim_bolumleri;');
+    if (sira) {
+      db.prepare("DELETE FROM sqlite_sequence WHERE name = 'sayim_bolumleri'").run();
+      db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('sayim_bolumleri', ?)").run(sira);
     }
     db.exec('COMMIT');
   } catch (err) {
@@ -2092,7 +2114,7 @@ db.exec(`
       sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,
       istemci_id TEXT NOT NULL,
       ad TEXT NOT NULL,
-      durum TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('acik', 'duraklatildi', 'bitti')),
+      durum TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('atanmis', 'acik', 'duraklatildi', 'bitti', 'iptal', 'cevrimdisi_bekleyen')),
       kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
       baslangic TEXT NOT NULL DEFAULT (datetime('now')),
       guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
@@ -2386,6 +2408,94 @@ db.exec(`
       UNIQUE (bolum_id, okuma_id)
     );
   `);
+  // Karekod P0-6/7 (SEMA_SURUMU 13): sayım sürümü, katılan cihazlar, atanmış/iptal/çevrimdışı raflar,
+  // kontrol kayıtları, hareket belirsizliği yeniden sayım bayrağı ve değiştirilemez işlem geçmişi.
+  sutunEkleGerekirse('sayimlar', 'surum', 'INTEGER NOT NULL DEFAULT 1');
+  sutunEkleGerekirse('sayim_kalemleri', 'yeniden_sayim', 'INTEGER NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('sayim_kalemleri', 'yeniden_sayim_nedeni', 'TEXT');
+  sutunEkleGerekirse('sayim_bolumleri', 'cihaz_id', 'TEXT');
+  sutunEkleGerekirse('sayim_bolumleri', 'cihaz_adi', 'TEXT');
+  sutunEkleGerekirse('sayim_bolumleri', 'atanan_kullanici_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('sayim_bolumleri', 'atanmis', 'INTEGER NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('sayim_bolumleri', 'cevrimdisi_taslak', 'INTEGER NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('sayim_bolumleri', 'beklenen_kayit', 'INTEGER');
+  sutunEkleGerekirse('sayim_bolumleri', 'iptal_gerekce', 'TEXT');
+  sutunEkleGerekirse('sayim_bolumleri', 'iptal_eden_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('sayim_bolumleri', 'iptal_zamani', 'TEXT');
+  sutunEkleGerekirse('sayim_bolumleri', 'yeniden_atama_kaynak_id', 'INTEGER REFERENCES sayim_bolumleri(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('sayim_duzeltmeleri', 'bolum_id', 'INTEGER REFERENCES sayim_bolumleri(id) ON DELETE SET NULL');
+  sutunEkleGerekirse('sayim_duzeltmeleri', 'tur', "TEXT NOT NULL DEFAULT 'duzeltme'");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sayim_cihazlari (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id),
+      cihaz_id TEXT NOT NULL,
+      cihaz_adi TEXT,
+      kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      durum TEXT NOT NULL DEFAULT 'aktif' CHECK (durum IN ('aktif', 'kayip', 'arizali', 'ayrildi')),
+      gerekce TEXT,
+      katilim_zamani TEXT NOT NULL DEFAULT (datetime('now')),
+      son_gorulme TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (sayim_id, cihaz_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_sayim_cihazlari_sayim ON sayim_cihazlari (sayim_id, durum);
+    CREATE TABLE IF NOT EXISTS sayim_kontrol_kayitlari (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,
+      bolum_id INTEGER REFERENCES sayim_bolumleri(id) ON DELETE SET NULL,
+      ilac_id INTEGER REFERENCES ilaclar(id) ON DELETE SET NULL,
+      okuma_id TEXT,
+      kod TEXT,
+      tur TEXT NOT NULL CHECK (tur IN ('katalogda_yok', 'kapsam_disi', 'bozuk', 'skt_belirsiz', 'hareket_belirsiz', 'cevrimdisi_taslak')),
+      durum TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('acik', 'cozuldu', 'yeniden_sayildi', 'yoksayildi')),
+      aciklama TEXT,
+      cozum_gerekce TEXT,
+      cozen_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      cozum_zamani TEXT,
+      olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (sayim_id, tur, okuma_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_sayim_kontrol_sayim ON sayim_kontrol_kayitlari (sayim_id, durum);
+    CREATE TABLE IF NOT EXISTS sayim_islem_gecmisi (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id),
+      bolum_id INTEGER REFERENCES sayim_bolumleri(id) ON DELETE SET NULL,
+      ilac_id INTEGER REFERENCES ilaclar(id) ON DELETE SET NULL,
+      islem TEXT NOT NULL CHECK (islem IN (
+        'sayim_baslat', 'cihaz_katil', 'raf_ata', 'raf_esle', 'raf_kapat',
+        'raf_iptal', 'raf_yeniden_ata', 'duzeltme', 'geri_al',
+        'kontrol_coz', 'hareket_uyarisi', 'stok_onay', 'sayim_iptal'
+      )),
+      kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      onaylayan_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      onceki_miktar INTEGER,
+      yeni_miktar INTEGER,
+      neden TEXT,
+      detay TEXT,
+      zaman TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_sayim_islem_gecmisi_sayim ON sayim_islem_gecmisi (sayim_id, id);
+    CREATE TRIGGER IF NOT EXISTS trg_sayim_islem_gecmisi_degismez BEFORE UPDATE ON sayim_islem_gecmisi
+    BEGIN SELECT RAISE(ABORT, 'Sayım işlem geçmişi değiştirilemez'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_sayim_islem_gecmisi_silinmez BEFORE DELETE ON sayim_islem_gecmisi
+    WHEN (SELECT durum FROM sayimlar WHERE id = OLD.sayim_id) = 'tamamlandi'
+      AND COALESCE((SELECT deger FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor'), '0') != '1'
+    BEGIN SELECT RAISE(ABORT, 'Onaylanmış sayımın işlem geçmişi silinemez'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_sayim_onayli_silinmez BEFORE DELETE ON sayimlar
+    WHEN OLD.durum = 'tamamlandi'
+      AND COALESCE((SELECT deger FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor'), '0') != '1'
+    BEGIN SELECT RAISE(ABORT, 'Onaylanmış sayım kaydı silinemez'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_sayim_kalem_onayli_silinmez BEFORE DELETE ON sayim_kalemleri
+    WHEN (SELECT durum FROM sayimlar WHERE id = OLD.sayim_id) = 'tamamlandi'
+      AND COALESCE((SELECT deger FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor'), '0') != '1'
+    BEGIN SELECT RAISE(ABORT, 'Onaylanmış sayımın kalemleri silinemez'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_sayim_duzeltme_onayli_silinmez BEFORE DELETE ON sayim_duzeltmeleri
+    WHEN (SELECT durum FROM sayimlar WHERE id = OLD.sayim_id) = 'tamamlandi'
+      AND COALESCE((SELECT deger FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor'), '0') != '1'
+    BEGIN SELECT RAISE(ABORT, 'Onaylanmış sayımın düzeltme geçmişi silinemez'); END;
+  `);
 } // semaKur() sonu
 
 // Eksik hazir kurallari ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir
@@ -2430,6 +2540,7 @@ let satisOzetiBekleyen;
 const mevcutSemaSurumu = db.prepare('PRAGMA user_version').get().user_version;
 if (mevcutSemaSurumu !== SEMA_SURUMU) {
   siparisCheckGocunuYap();
+  sayimBolumleriCheckGocunuYap();
   db.exec('BEGIN IMMEDIATE');
   try {
     semaKur();
