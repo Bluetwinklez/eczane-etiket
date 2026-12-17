@@ -951,6 +951,47 @@
     };
   }
 
+  function cihazDepo(cihaz, eski, ekEski) {
+    const alan = 'raf';
+    const anahtar = (a) => cihaz.dosyaAdi(a);
+    let gecis;
+    async function hazir() {
+      if (!await cihaz.kimlik()) return false;
+      gecis ??= (async () => {
+        for (const depo of [eski, ekEski].filter(Boolean)) {
+          for (const t of await depo.hepsi()) {
+            const ad = anahtar(t.anahtar);
+            if (!await cihaz.depo.oku(alan, ad)) await cihaz.depo.yaz(alan, ad, t);
+            await depo.sil(t.anahtar);
+          }
+        }
+      })().catch((hata) => { gecis = null; throw hata; });
+      await gecis;
+      return true;
+    }
+    const oku = async (a) => await hazir() ? taslakGecir(await cihaz.depo.oku(alan, anahtar(a))) : eski.oku(a);
+    const sil = async (a) => await hazir() ? cihaz.depo.sil(alan, anahtar(a)) : eski.sil(a);
+    async function hepsi() {
+      if (!await hazir()) return eski.hepsi();
+      const taslaklar = [];
+      for (const ad of await cihaz.depo.anahtarlar(alan)) {
+        const t = taslakGecir(await cihaz.depo.oku(alan, ad));
+        if (t) taslaklar.push(t);
+      }
+      return taslaklar;
+    }
+    return {
+      kalici: true, oku, sil, hepsi,
+      yaz: async (t) => await hazir() ? cihaz.depo.yaz(alan, anahtar(t.anahtar), t) : eski.yaz(t),
+      sahipTemizle: async (sahipDegeri) => {
+        for (const t of await hepsi()) if (t.sahip === sahipDegeri) await sil(t.anahtar);
+      },
+      temizle: async () => {
+        for (const t of await hepsi()) await sil(t.anahtar);
+      },
+    };
+  }
+
   let varsayilan = null;
   let kalicilikIstendi = false;
   function depo() {
@@ -958,6 +999,8 @@
     try {
       if (kok.indexedDB) varsayilan = idbDepo(kok.indexedDB);
       else if (kok.localStorage) varsayilan = yerelDepo(kok.localStorage);
+      if (kok.EczamCihaz) varsayilan = cihazDepo(kok.EczamCihaz, varsayilan || bellekDepo(),
+        kok.indexedDB && kok.localStorage ? yerelDepo(kok.localStorage) : null);
     } catch { /* Gizli tarama gibi durumlarda depolama kapalı olabilir. */ }
     if (!kalicilikIstendi && varsayilan?.kalici && kok.navigator?.storage?.persist) {
       kalicilikIstendi = true;
@@ -1011,6 +1054,6 @@
     yeniTaslak, okumaBul, okumaEkle, okumaGeriAl, raftaOnayliAdet, gonderilecekler, gonderilecekSayisi, esitlemeBekliyor, yanitIsle, esitle, gonderimZamanlayici, ozet, taslakKaydet,
     rafOzeti, rafSatirlariniSuz, rafEkOzellikAcik, rafTaramaKayitlari, hizliYenidenSayimUygun,
     yerelKontroluKuyrukla, okumaAdiYaz, serisizAdetEkle, ELLE_ADET_SINIRI, olcumOlustur,
-    depo, depoTemizle, sahipDepoTemizle, idbDepo, yerelDepo, bellekDepo
+    depo, depoTemizle, sahipDepoTemizle, idbDepo, yerelDepo, bellekDepo, cihazDepo
   };
 });

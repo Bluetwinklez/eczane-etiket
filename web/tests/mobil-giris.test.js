@@ -23,6 +23,7 @@ async function run({ demo = null, cikis = false, uygulama = false, eslesme = 201
     location: yer, oturum: {}, URLSearchParams, crypto: webcrypto, btoa, navigator: { userAgent: 'iPhone EczamApp/1.0' }, window: {},
     gorunurYoklama: () => ({ planla() {}, durdur() {}, sifirla() {} }),
     setTimeout: () => 1, clearTimeout() {}, CIHAZ_ANAHTARI: 'eczam:cihaz-anahtar', uygulamaIcinde: () => uygulama, yonlendir() {},
+    cihazGirisKaydi: null, cihazGirisKaydet: async () => {},
     localStorage: { getItem: (k) => depo.get(k) ?? null, setItem: (k, v) => depo.set(k, v), removeItem: (k) => depo.delete(k) },
     sessionStorage: { v: cikis ? { 'eczam:cikis': '1' } : {}, getItem(k) { return this.v[k] ?? null; }, removeItem(k) { delete this.v[k]; } },
     fetch: async (url, ayar) => {

@@ -1,9 +1,13 @@
 const { test, expect, girisYap, menudenSec } = require('./yardimcilar');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 
 test('Telefonu Bağla menüden ve Sistem kartından açılır, QR kodu eşleştirmeye gider ve 390 pikselde taşmaz', async ({ page, browser, eczam }) => {
   const http = 'http://192.0.2.23:3000';
   const https = 'https://192.0.2.23:3443';
   const durum = {
+    bilgisayar: 'deneme-bilgisayar',
+    kimlik: 'A'.repeat(87),
     dinleme: { http: 3000, https: 3443 },
     aglar: [{ ad: 'Deneme Wi-Fi', ip: '192.0.2.23', adresler: [
       { tur: 'http', adres: http, sertifikaUyumlu: null },
@@ -40,7 +44,7 @@ test('Telefonu Bağla menüden ve Sistem kartından açılır, QR kodu eşleşti
   await page.getByLabel('QR kodunun adresi').selectOption({ label: http });
   const qr = page.getByRole('img', { name: 'Telefonla eşleştirme QR kodu' });
   await expect(qr).toBeVisible();
-  const url = await qr.evaluate(async (svg) => {
+  const icerik = await qr.evaluate(async (svg) => {
     const resim = globalThis.document.createElement('img');
     const metin = new globalThis.XMLSerializer().serializeToString(svg);
     resim.src = 'data:image/svg+xml,' + encodeURIComponent(metin);
@@ -57,7 +61,7 @@ test('Telefonu Bağla menüden ve Sistem kartından açılır, QR kodu eşleşti
     const okuyucu = new globalThis.ZXing.BrowserQRCodeReader();
     return (await okuyucu.decodeFromImageElement(resim)).getText();
   });
-  expect(url).toBe(http + '/mobil/#/giris');
+  expect(JSON.parse(icerik)).toEqual(['eczam-1', http, durum.bilgisayar, durum.kimlik]);
   expect(await page.evaluate(() => globalThis.document.documentElement.scrollWidth)).toBe(390);
   const alan = await qr.boundingBox();
   expect(alan.x + alan.width).toBeLessThanOrEqual(390);
@@ -71,8 +75,7 @@ test('Telefonu Bağla menüden ve Sistem kartından açılır, QR kodu eşleşti
   const telefon = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
     const ekran = await telefon.newPage();
-    const hedef = new URL(url);
-    await ekran.goto(eczam.base + hedef.pathname + hedef.hash);
+    await ekran.goto(eczam.base + '/mobil/#/giris');
     const kod = ekran.locator('.eslesme-kod');
     await expect(kod).toHaveText(/^\d{3} \d{3}$/);
     const onay = page.locator('.modal', { hasText: 'Telefon bağlanmak istiyor' });
@@ -82,6 +85,41 @@ test('Telefonu Bağla menüden ve Sistem kartından açılır, QR kodu eşleşti
   } finally {
     await telefon.close();
   }
+});
+
+test('Mobil kabuk QR ile adres yazmadan bağlanır ve 390 pikselde taşmaz', async ({ page, eczam }) => {
+  const www = join(__dirname, '../../mobil-uygulama/www');
+  const kimlik = 'A'.repeat(87);
+  const bilgisayar = 'deneme-bilgisayar';
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(({ bilgisayar, kimlik, adres }) => {
+    globalThis.webkit = { messageHandlers: { eczamDepo: { postMessage: async ({ islem }) => {
+      if (islem === 'dogrula' || islem === 'bagla') return true;
+      return null;
+    } } } };
+    globalThis.ZXing = { BrowserQRCodeReader: class {
+      async decodeFromConstraints(_kosullar, _video, okundu) {
+        okundu({ getText: () => JSON.stringify(['eczam-1', adres, bilgisayar, kimlik]) });
+      }
+      reset() {}
+    } };
+    Object.defineProperty(globalThis.navigator, 'mediaDevices', { value: { getUserMedia() {} } });
+  }, { adres: eczam.base, bilgisayar, kimlik });
+  await page.route('**/a4/**', (rota) => {
+    const dosya = new URL(rota.request().url()).pathname.split('/').at(-1);
+    if (dosya === 'baglanti-deposu.js') return rota.fulfill({ path: join(__dirname, '../public/mobil', dosya) });
+    return rota.fulfill({ path: join(www, dosya) });
+  });
+  await page.route('**/api/health?telefon=*', (rota) => rota.fulfill({
+    json: { ok: true, uygulama: 'eczam', bilgisayar, kimlik, imza: 'test-test-test' },
+  }));
+  await page.goto(eczam.base + '/a4/index.html');
+  await expect(page.locator('#adres')).toBeHidden();
+  expect(await page.evaluate(() => globalThis.document.documentElement.scrollWidth)).toBe(390);
+  await page.getByRole('button', { name: 'Bağlantı QR kodunu okut' }).click();
+  await expect(page).toHaveURL(/\/mobil\//);
+  const kayit = await page.evaluate(() => JSON.parse(globalThis.localStorage.getItem('eczanem:sunucu-bilgisayar')));
+  expect(kayit).toEqual({ adres: eczam.base, bilgisayar, kimlik });
 });
 
 test('bulut yöneticisinin menüsünde, doğrudan rotasında ve Sistem kartında Telefonu Bağla açılmaz', async ({ page, eczam }) => {

@@ -1182,6 +1182,9 @@ window.EczamEklenti = (M) => {
   };
   async function faturaOturumunuDogrula(depo) {
     if (navigator.onLine === false) throw new TypeError('Bağlantı bekleniyor');
+    if (M.bagliKurulumMu?.() && !await M.sunucuErisiminiDogrula()) {
+      throw Object.assign(new TypeError('Kayıtlı bilgisayara ulaşılamadı.'), { cevrimdisi: true });
+    }
     const kim = faturaSahibi();
     let user;
     try { ({ user } = await get('/api/auth/me')); } catch (hata) {
@@ -1304,6 +1307,39 @@ window.EczamEklenti = (M) => {
     'Çevrimdışı durumda belge kamerası henüz indirilmedi. Bağlantı varken bir kez açın.');
   const faturaTaslagiYukle = () => faturaBetigiYukle('/mobil/fatura-taslak.js', 'FaturaTaslak', 'Fatura taslakları yüklenemedi.',
     'Fatura taslaklarını çevrimdışı kullanmak için Fatura Tara ekranını bağlantı varken açın.');
+  let bekleyenFaturaIslemi;
+  let arkaPlanTarama;
+  function bekleyenFaturalariGonder() {
+    if (bekleyenFaturaIslemi || !yonetici() || document.hidden || navigator.onLine === false) return;
+    const kisi = oturum.kullanici;
+    const ekranAcik = () => /^#\/fatura-tara(?:\?|$)/.test(location.hash);
+    const istek = new AbortController();
+    arkaPlanTarama = istek;
+    faturaKalemIstekleri.add(istek);
+    bekleyenFaturaIslemi = (async () => {
+      await faturaTaslagiYukle();
+      if (kisi !== oturum.kullanici) return;
+      const depo = faturaDeposuAc();
+      await bekleyenKalemleriEsitle();
+      if (ekranAcik() || faturaTaslagi) return;
+      const kayit = await depo.oku('tarama');
+      const gonderim = kayit?.sonGonderim;
+      if (!gonderim || !await faturaOturumunuDogrula(depo) || ekranAcik() || faturaTaslagi) return;
+      const yanit = await window.FaturaGonderim.gonder(gonderim.govde, gonderim.anahtar, { signal: istek.signal });
+      const sonuc = await yanit.json().catch(() => null);
+      if (yanit.ok && Number.isInteger(sonuc?.id) && sonuc.id > 0) {
+        await depo.taramayiTamamla(gonderim.anahtar);
+        if (depo.etkin()) toast('Bekleyen fatura gönderildi');
+      }
+    })().catch(() => {
+      // Sunucu onayı alınana kadar aynı kayıt ve gönderim kimliği saklanır.
+    }).finally(() => {
+      faturaKalemIstekleri.delete(istek);
+      bekleyenFaturaIslemi = null;
+      arkaPlanTarama = null;
+    });
+  }
+  M.oturumHazir?.push(bekleyenFaturalariGonder);
   function blobBase64(blob) {
     return blob.arrayBuffer().then((tampon) => {
       const ham = new Uint8Array(tampon);
@@ -2060,6 +2096,8 @@ window.EczamEklenti = (M) => {
       if (rotaEtkin() && oturum.kullanici) return cerceve('Fatura Tara', 'ozet', hataKutusu(hata), { geri: true });
       return;
     }
+    arkaPlanTarama?.abort();
+    if (bekleyenFaturaIslemi) await bekleyenFaturaIslemi;
     if (!rotaEtkin() || !oturum.kullanici || !yonetici()) return;
     const { faturaHeicMi, faturaSayfasiHazirla, faturaKaliteYazisi, pdfSayfalari } = hazirlik;
     const depo = faturaDeposuAc();

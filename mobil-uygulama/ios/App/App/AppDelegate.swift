@@ -2,6 +2,7 @@ import UIKit
 import Capacitor
 import WebKit
 import OSLog
+import CryptoKit
 
 private enum Acilis {
     static let gunluk = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Eczam", category: "Acilis")
@@ -94,6 +95,7 @@ final class EczamBridgeViewController: CAPBridgeViewController {
         webView?.scrollView.backgroundColor = .systemBackground
         guard let icerik = webView?.configuration.userContentController else { return }
         icerik.add(AcilisMesajlari(self), name: "eczamAcilis")
+        icerik.addScriptMessageHandler(CihazDeposu(), contentWorld: .page, name: "eczamDepo")
         icerik.addUserScript(WKUserScript(
             source: Self.olcumKodu, injectionTime: .atDocumentStart, forMainFrameOnly: true
         ))
@@ -206,5 +208,135 @@ private final class AcilisMesajlari: NSObject, WKScriptMessageHandler {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         controller?.acilisMesaji(message)
+    }
+}
+
+private final class CihazDeposu: NSObject, WKScriptMessageHandlerWithReply {
+    private let isler = DispatchQueue(label: "eczam.cihaz-deposu")
+    private var yetkiliAdres: String?
+    private var kurulumKimligi: String?
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
+              let veri = message.body as? [String: Any], let islem = veri["islem"] as? String,
+              let bilesenler = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            replyHandler(nil, "Geçersiz cihaz deposu isteği.")
+            return
+        }
+        let yerel = url.scheme == "capacitor" && url.host == "localhost"
+        guard yerel || ["/mobil", "/mobil/", "/mobil/index.html"].contains(url.path) else {
+            replyHandler(nil, "Geçersiz cihaz deposu kaynağı.")
+            return
+        }
+        var kaynak = URLComponents()
+        kaynak.scheme = bilesenler.scheme
+        kaynak.host = bilesenler.host
+        kaynak.port = bilesenler.port
+        let adres = kaynak.string
+        isler.async {
+            do {
+                let sonuc = try self.calistir(islem, veri: veri, kabuk: yerel, adres: adres)
+                DispatchQueue.main.async { replyHandler(sonuc, nil) }
+            } catch {
+                DispatchQueue.main.async { replyHandler(nil, "Cihaz deposu işlemi tamamlanamadı.") }
+            }
+        }
+    }
+
+    private func calistir(_ islem: String, veri: [String: Any], kabuk: Bool, adres: String?) throws -> Any {
+        if kabuk {
+            if islem == "ayir" {
+                yetkiliAdres = nil
+                kurulumKimligi = nil
+                return true
+            }
+            if islem == "dogrula" { return imzayiDogrula(veri) }
+            if islem == "aglar" { return ipv4Adresleri() }
+            if islem == "bagla", let hedef = veri["adres"] as? String, let url = URL(string: hedef),
+               ["http", "https"].contains(url.scheme ?? ""), url.host != nil, url.user == nil,
+               let kimlik = veri["kimlik"] as? String, imzayiDogrula(veri) {
+                yetkiliAdres = hedef
+                kurulumKimligi = kimlik
+                return true
+            }
+        }
+        let kimlik = kurulumKimligi ?? ""
+        let yetkili = adres != nil && adres == yetkiliAdres && !kimlik.isEmpty
+        if islem == "durum" { return yetkili }
+        if islem == "kimlik" {
+            if yetkili { return kimlik }
+            return NSNull()
+        }
+        if islem == "dogrula" { return yetkili && kimlik == veri["kimlik"] as? String && imzayiDogrula(veri) }
+        guard yetkili, let alan = veri["alan"] as? String, ["kuyruk", "raf", "fatura", "cihaz"].contains(alan) else {
+            return NSNull()
+        }
+        let fm = FileManager.default
+        var kok = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("eczam-depo", isDirectory: true)
+        try fm.createDirectory(at: kok, withIntermediateDirectories: true)
+        var ozellikler = URLResourceValues()
+        ozellikler.isExcludedFromBackup = true
+        try kok.setResourceValues(ozellikler)
+        let dizin = kok.appendingPathComponent(kimlik, isDirectory: true).appendingPathComponent(alan, isDirectory: true)
+        if islem == "liste" {
+            if !fm.fileExists(atPath: dizin.path) { return [String]() }
+            return try fm.contentsOfDirectory(atPath: dizin.path).filter { gecerli($0) }
+        }
+        guard let anahtar = veri["anahtar"] as? String, gecerli(anahtar) else { throw CocoaError(.fileWriteInvalidFileName) }
+        let dosya = dizin.appendingPathComponent(anahtar)
+        switch islem {
+        case "oku":
+            if !fm.fileExists(atPath: dosya.path) { return NSNull() }
+            return try String(contentsOf: dosya, encoding: .utf8)
+        case "sil":
+            if fm.fileExists(atPath: dosya.path) { try fm.removeItem(at: dosya) }
+        case "yaz":
+            guard let deger = veri["deger"] as? String else { throw CocoaError(.fileWriteUnknown) }
+            try fm.createDirectory(at: dizin, withIntermediateDirectories: true)
+            try Data(deger.utf8).write(to: dosya, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        default:
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return true
+    }
+
+    private func gecerli(_ metin: String, desen: String = "^[A-Za-z0-9_-]{1,200}$") -> Bool {
+        metin.range(of: desen, options: .regularExpression) != nil && !metin.contains("\n")
+    }
+
+    private func imzayiDogrula(_ veri: [String: Any]) -> Bool {
+        guard let kod = veri["kod"] as? String, gecerli(kod, desen: "^[a-f0-9]{32}$"),
+              let kimlik = veri["kimlik"] as? String, gecerli(kimlik, desen: "^[A-Za-z0-9_-]{87}$"),
+              let ham = base64Url(kimlik), let kodluImza = veri["imza"] as? String, let imza = base64Url(kodluImza),
+              let acik = try? P256.Signing.PublicKey(x963Representation: ham),
+              let der = try? P256.Signing.ECDSASignature(derRepresentation: imza) else { return false }
+        return acik.isValidSignature(der, for: Data(("eczam-telefon:" + kod).utf8))
+    }
+
+    private func base64Url(_ metin: String) -> Data? {
+        var normal = metin.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        normal += String(repeating: "=", count: (4 - normal.utf8.count % 4) % 4)
+        return Data(base64Encoded: normal)
+    }
+
+    private func ipv4Adresleri() -> [String] {
+        var liste: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&liste) == 0, let ilk = liste else { return [] }
+        defer { freeifaddrs(ilk) }
+        var adresler = [String]()
+        var oge = liste
+        while let simdiki = oge {
+            let arayuz = simdiki.pointee
+            oge = arayuz.ifa_next
+            guard let adres = arayuz.ifa_addr, adres.pointee.sa_family == UInt8(AF_INET),
+                  arayuz.ifa_flags & UInt32(IFF_LOOPBACK) == 0, arayuz.ifa_flags & UInt32(IFF_UP) != 0 else { continue }
+            var metin = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(adres, socklen_t(adres.pointee.sa_len), &metin, socklen_t(metin.count), nil, 0, NI_NUMERICHOST) == 0 {
+                adresler.append(String(cString: metin))
+            }
+        }
+        return adresler
     }
 }

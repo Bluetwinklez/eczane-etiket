@@ -1,9 +1,8 @@
-// Eczam Mobil kabugu: eczanedeki Eczam sunucusunu yerel agda kendisi bulur, dogrular, kaydeder
-// ve uygulamayi ona acar. Bulamazsa (ya da internetteki bir sunucu icin) adres elle girilir.
-// Adres cihazda saklanir (localStorage).
+// Eczam Mobil kabuğu: QR ile bağlantı, kayıtlı bilgisayarı yeniden bulma ve elle bağlantı.
 (() => {
   'use strict';
   const ANAHTAR = 'eczanem:sunucu';
+  const BILGISAYAR = 'eczanem:sunucu-bilgisayar';
   const PORT = 3000;
   const HTTPS_PORT = 3443;
   // Turkiye'deki modemlerin yaygin yerel aglari; en yaygin olan once taranir
@@ -57,6 +56,12 @@
   const kayitliDugme = $('#kayitli-baglan');
   const taslakDugme = $('#taslak-ac');
   const aciklama = $('#aciklama');
+  const qrDugme = $('#qr-oku');
+  const qrKamera = $('#qr-kamera');
+  const qrVideo = qrKamera.querySelector('video');
+  const cihaz = window.EczamCihaz;
+  let okuyucu;
+  let qrSira = 0;
 
   const oku = () => {
     try {
@@ -236,6 +241,7 @@
   // Yerel ag: localhost, 10.x, 172.16-31.x, 192.168.x, *.local
   function yerelAdresMi(host) {
     if (host === 'localhost' || /\.local$/i.test(host)) return true;
+    if (/^\[f[cd][a-f0-9]{2}:[a-f0-9:]+\]$/i.test(host)) return true;
     // Match complete IPv4 addresses, never public names such as 192.168.example.com.
     if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return false;
     const ip = host.split('.').map(Number);
@@ -278,7 +284,7 @@
   }
 
   // Adreste Eczam varsa { adres, ad } doner; yoksa null
-  async function yokla(adres, ms, signal, hataKaydet) {
+  async function yokla(adres, ms, signal, hataKaydet, kod) {
     if (signal?.aborted) return null;
     const kontrol = new AbortController();
     let zamanAsimi = false;
@@ -286,7 +292,7 @@
     signal?.addEventListener('abort', iptal, { once: true });
     const zaman = setTimeout(() => { zamanAsimi = true; kontrol.abort(); }, ms);
     try {
-      const r = await fetch(adres + '/api/health', {
+      const r = await fetch(adres + '/api/health' + (kod ? '?telefon=' + kod : ''), {
         signal: kontrol.signal,
         cache: 'no-store',
         credentials: 'omit',
@@ -307,7 +313,7 @@
         hataKaydet?.({ adres, durum: r.status, uygulamaUyumsuz: true });
         return null;
       }
-      return { adres, ad: typeof j.ad === 'string' ? j.ad : '' };
+      return { adres, ad: typeof j.ad === 'string' ? j.ad : '', bilgisayar: j.bilgisayar, kimlik: j.kimlik, imza: j.imza, kod };
     } catch (e) {
       if (!signal?.aborted) hataKaydet?.({ adres, hata: e, zamanAsimi });
       return null;
@@ -315,6 +321,73 @@
       clearTimeout(zaman);
       signal?.removeEventListener('abort', iptal);
     }
+  }
+
+  const kimlikGecerli = (kimlik) => typeof kimlik === 'string' && /^[\w-]{87}$/.test(kimlik);
+  const adGecerli = (ad) => typeof ad === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,62})(?:\.[a-z0-9][a-z0-9-]{0,62})*$/i.test(ad) && ad.length <= 253;
+  const ayniAd = (a, b) => adGecerli(a) && a.toLowerCase() === b.toLowerCase();
+  function qrCoz(metin) {
+    try {
+      const icerik = JSON.parse(metin);
+      if (!Array.isArray(icerik) || icerik.length !== 4 || icerik[0] !== 'eczam-1') return null;
+      const [, hamAdres, bilgisayar, kimlik] = icerik;
+      const url = new URL(hamAdres);
+      const gecerli = url.protocol === 'https:' || (url.protocol === 'http:' && yerelAdresMi(url.hostname));
+      return gecerli && url.origin === hamAdres && adGecerli(bilgisayar) && kimlikGecerli(kimlik)
+        ? { adres: url.origin, bilgisayar, kimlik } : null;
+    } catch { return null; }
+  }
+
+  async function imzaliYokla(adres, ms, signal, beklenen) {
+    if (!cihaz || signal.aborted) return null;
+    const kod = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('');
+    const sonuc = await yokla(adres, ms, signal, null, kod);
+    if (!sonuc || !adGecerli(sonuc.bilgisayar) || !kimlikGecerli(sonuc.kimlik) || typeof sonuc.imza !== 'string') return null;
+    if (beklenen && (!ayniAd(sonuc.bilgisayar, beklenen.bilgisayar) || sonuc.kimlik !== beklenen.kimlik)) return null;
+    return await cihaz.istek('dogrula', sonuc).catch(() => false) && !signal.aborted ? sonuc : null;
+  }
+
+  async function yeniAdresiBul(kayit, signal, { yoklaAday = imzaliYokla, kopru = cihaz } = {}) {
+    const onceki = new URL(kayit.adres);
+    const adlar = kayit.bilgisayar.includes('.') ? [kayit.bilgisayar] : [kayit.bilgisayar + '.local', kayit.bilgisayar];
+    const aday = (ad) => {
+      const url = new URL(onceki);
+      url.hostname = ad;
+      return url.origin;
+    };
+    const denenen = new Set();
+    async function dene(adres, ms = YOKLAMA_MS) {
+      if (denenen.has(adres) || signal.aborted) return null;
+      denenen.add(adres);
+      return yoklaAday(adres, ms, signal, kayit);
+    }
+    const dns = await Promise.all(adlar.filter((ad) => onceki.protocol === 'https:' || /\.local$/i.test(ad))
+      .map((ad) => dene(aday(ad), 1800)));
+    const dogrudan = dns.find(Boolean);
+    if (dogrudan || signal.aborted) return dogrudan || null;
+    const adiCoz = (ad) => kopru?.istek('coz', { ad }).catch(() => []) ?? Promise.resolve([]);
+    // Sistem DNS çözümlemesi uzun sürerse yerel ağ taraması beklemez.
+    const cozum = new Promise((coz) => {
+      const zaman = setTimeout(() => coz([]), 900);
+      Promise.all(adlar.map(adiCoz)).then((liste) => { clearTimeout(zaman); coz(liste.flat()); });
+    });
+    const [ipler, arayuzler] = await Promise.all([cozum, kopru?.istek('aglar').catch(() => []) ?? []]);
+    const ozelIpv4 = (ip) => typeof ip === 'string' && /^[\d.]+$/.test(ip) && yerelAdresMi(ip) && !ip.startsWith('127.');
+    const cozulmus = (await Promise.all(ipler.filter(ozelIpv4).map((ip) => dene(aday(ip))))).find(Boolean);
+    if (cozulmus || signal.aborted) return cozulmus || null;
+    const aglar = [...new Set([...arayuzler, onceki.hostname].filter(ozelIpv4).map((ip) => ip.split('.').slice(0, 3).join('.')))];
+    let bulunan = null;
+    for (const ag of aglar) {
+      let sira = 1;
+      await Promise.all(Array.from({ length: ESZAMANLI }, async () => {
+        while (!bulunan && !signal.aborted && sira <= 254) {
+          const sonuc = await dene(aday(ag + '.' + sira++), 650);
+          bulunan ||= sonuc;
+        }
+      }));
+      if (bulunan || signal.aborted) break;
+    }
+    return bulunan;
   }
 
   function guvenliAday(adres) {
@@ -352,7 +425,7 @@
   }
 
   // Testler için dışa açılır (tarayıcıda zararsız)
-  window.EczamBaglan = { adresiHazirla, yerelAdresMi, agAdresleri, agiTara, guvenliAday, baglantiSebebiCoz, BAGLANTI_SEBEPLERI, AGLAR, ESKI_DEMO, olcumler };
+  window.EczamBaglan = { adresiHazirla, yerelAdresMi, agAdresleri, agiTara, guvenliAday, baglantiSebebiCoz, qrCoz, yeniAdresiBul, BAGLANTI_SEBEPLERI, AGLAR, ESKI_DEMO, olcumler };
 
   let geciliyor = false;
   function ac(adres, hedef = '') {
@@ -361,7 +434,27 @@
     olc('webview_gecisi', 0);
     window.location.replace(adres + '/mobil/' + hedef);
   }
-  function kaydetVeAc(adres) {
+  async function kaydetVeAc(adres, kanit, signal) {
+    if (kanit) {
+      if (signal?.aborted) return;
+      if (!await cihaz.istek('bagla', kanit).catch(() => false)) {
+        if (!signal?.aborted) kurtarmaGoster('Bilgisayarın bağlantısı telefona kaydedilemedi.');
+        return;
+      }
+    } else if (cihaz) {
+      if (adres === kayitli && bilgisayarOku()) return kurtarmaGoster('Kayıtlı bilgisayar doğrulanamadı. Güncel QR kodunu okutun.');
+      await cihaz.istek('ayir').catch(() => {});
+    }
+    if (signal?.aborted) return;
+    try {
+      if (kanit) localStorage.setItem(BILGISAYAR, JSON.stringify({ adres, bilgisayar: kanit.bilgisayar, kimlik: kanit.kimlik }));
+      else if (adres !== kayitli) localStorage.removeItem(BILGISAYAR);
+    } catch {
+      if (kanit) {
+        await cihaz.istek('ayir').catch(() => {});
+        return kurtarmaGoster('Bilgisayar adı telefona kaydedilemedi. Cihaz depolamasını kontrol edin.');
+      }
+    }
     try { localStorage.setItem(ANAHTAR, adres); } catch { /* Bağlantı yine açılabilir. */ }
     kayitli = adres;
     ac(adres);
@@ -389,6 +482,7 @@
   let agSirasi = 0;
   let sonAdres = '';
   function yeniIslem(asama) {
+    kamerayiKapat();
     islem?.abort();
     clearTimeout(zaman);
     islem = new AbortController();
@@ -412,6 +506,7 @@
     yeniIslem();
     arama.hidden = true;
     bulunanlar.hidden = true;
+    form.hidden = true;
     elleDugme.hidden = false;
     agDugme.hidden = true;
     secenekleriGoster();
@@ -431,6 +526,108 @@
     secenekleriGoster();
     tekrarDugme.hidden = true;
   }
+
+  function qrSecenekleri() {
+    yeniIslem();
+    arama.hidden = true;
+    bulunanlar.hidden = true;
+    form.hidden = true;
+    elleDugme.hidden = false;
+    agDugme.hidden = false;
+    secenekleriGoster();
+    tekrarDugme.hidden = true;
+    aciklama.textContent = 'Bilgisayarda Eczam → Telefonu Bağla ekranını açın. Telefonu aynı Wi-Fi ağına bağlayın.';
+  }
+
+  function kamerayiKapat() {
+    qrSira++;
+    okuyucu?.reset();
+    okuyucu = null;
+    qrVideo.srcObject?.getTracks().forEach((iz) => iz.stop());
+    qrVideo.srcObject = null;
+    qrVideo.hidden = true;
+    qrKamera.hidden = true;
+    qrDugme.disabled = false;
+  }
+  let zxing;
+  function qrOkuyucuyuYukle() {
+    if (window.ZXing) return Promise.resolve(window.ZXing);
+    return zxing ??= new Promise((coz, reddet) => {
+      const betik = document.createElement('script');
+      betik.src = 'zxing.min.js';
+      betik.onload = () => coz(window.ZXing);
+      betik.onerror = () => { betik.remove(); reddet(new Error('QR okuyucu yüklenemedi.')); };
+      document.head.appendChild(betik);
+    }).catch((err) => { zxing = null; throw err; });
+  }
+  async function qrBaglan(metin) {
+    const kayit = qrCoz(metin);
+    if (!kayit) {
+      kamerayiKapat();
+      return hata('Eczam’daki Telefonu Bağla ekranında gösterilen QR kodunu okutun.');
+    }
+    sonDeneme = 'qr';
+    const signal = yeniIslem('sunucu_baglantisi');
+    sonAdres = kayit.adres;
+    arama.hidden = false;
+    aramaMetin.textContent = 'QR kodundaki bilgisayar doğrulanıyor…';
+    const tamam = await imzaliYokla(kayit.adres, 4000, signal, kayit) || await yeniAdresiBul(kayit, signal);
+    if (signal.aborted) return;
+    if (!tamam) return kurtarmaGoster('QR kodundaki bilgisayara ulaşılamadı. Aynı Wi-Fi ağına bağlanıp güncel kodu okutun.');
+    return kaydetVeAc(tamam.adres, tamam, signal);
+  }
+  qrDugme.addEventListener('click', async () => {
+    qrSecenekleri();
+    hata('');
+    const no = qrSira;
+    qrDugme.disabled = true;
+    try {
+      const cap = window.Capacitor;
+      const tarayici = cap?.getPlatform?.() === 'android' && cap.Plugins?.CapacitorBarcodeScanner;
+      if (tarayici) {
+        const { ScanResult } = await tarayici.scanBarcode({ hint: 11, cameraDirection: 1, scanOrientation: 1, android: { scanningLibrary: 'zxing' } });
+        if (no === qrSira && ScanResult) await qrBaglan(ScanResult);
+        return;
+      }
+      const ZXing = await qrOkuyucuyuYukle();
+      if (no !== qrSira) return;
+      qrKamera.hidden = false;
+      if (!navigator.mediaDevices?.getUserMedia) return;
+      qrVideo.hidden = false;
+      const tarama = okuyucu = new ZXing.BrowserQRCodeReader();
+      await tarama.decodeFromConstraints({ video: { facingMode: { ideal: 'environment' } }, audio: false }, qrVideo, (sonuc) => {
+        if (no === qrSira && sonuc) qrBaglan(sonuc.getText());
+      });
+      if (no !== qrSira) tarama.reset();
+    } catch (err) {
+      if (no === qrSira && !/cancel/i.test(err.message || '')) {
+        kamerayiKapat();
+        qrKamera.hidden = false;
+        hata('Canlı kamera açılamadı. QR kodunun fotoğrafını çekebilir veya kamera iznini kontrol edebilirsiniz.');
+      }
+    } finally {
+      if (no === qrSira) qrDugme.disabled = !qrKamera.hidden;
+    }
+  });
+  $('#qr-kapat').addEventListener('click', kamerayiKapat);
+  $('#qr-fotograf').addEventListener('change', async (olay) => {
+    const girdi = olay.currentTarget;
+    const secilen = girdi.files[0];
+    girdi.value = '';
+    if (!secilen) return;
+    const no = qrSira;
+    const url = URL.createObjectURL(secilen);
+    try {
+      const ZXing = await qrOkuyucuyuYukle();
+      const resim = document.createElement('img');
+      resim.src = url;
+      const sonuc = await new ZXing.BrowserQRCodeReader().decodeFromImageElement(resim);
+      if (no === qrSira) await qrBaglan(sonuc.getText());
+    } catch {
+      if (no === qrSira) hata('Fotoğrafta QR kodu okunamadı. Kamerayı koda yaklaştırıp yeniden çekin.');
+    } finally { URL.revokeObjectURL(url); }
+  });
+  window.addEventListener?.('pagehide', kamerayiKapat);
 
   async function aramayiBaslat() {
     sonDeneme = 'kesif';
@@ -475,7 +672,8 @@
     const oncekiKayit = oku();
     if (tekil.length === 1 && !oncekiKayit && parametre.get('degistir') !== '1') {
       aramaMetin.textContent = 'Bulundu';
-      return kaydetVeAc(tekil[0].adres);
+      const imzali = await imzaliYokla(tekil[0].adres, 1800, signal);
+      return kaydetVeAc(tekil[0].adres, imzali, signal);
     }
     if (tekil.length >= 1) {
       secenekleriGoster();
@@ -493,7 +691,11 @@
         b.className = 'ikincil';
         const guvensiz = /^https:/.test(oncekiKayit) && /^http:/.test(s.adres) ? ' (güvensiz bağlantı)' : '';
         b.textContent = `${s.ad || 'Eczam'} · ${s.adres.replace(/^https?:\/\//, '')}${guvensiz}`;
-        b.addEventListener('click', () => kaydetVeAc(s.adres));
+        b.addEventListener('click', async () => {
+          const signal = yeniIslem('sunucu_baglantisi');
+          const imzali = await imzaliYokla(s.adres, 1800, signal);
+          return kaydetVeAc(s.adres, imzali, signal);
+        });
         bulunanListe.appendChild(b);
       }
       return;
@@ -510,6 +712,7 @@
   tekrarDugme.addEventListener('click', () => {
     if (sonDeneme === 'kayitli') kayitliSunucuyaBaglan();
     else if (sonDeneme === 'elle') form.requestSubmit();
+    else if (sonDeneme === 'qr') qrDugme.click();
     else aramayiBaslat();
   });
   kayitliDugme.addEventListener('click', () => kayitliSunucuyaBaglan());
@@ -549,16 +752,23 @@
         httpsHata: httpsHata?.hata,
       });
     }
-    kaydetVeAc(tamam.adres);
+    const imzali = await imzaliYokla(tamam.adres, 1800, signal);
+    return kaydetVeAc(tamam.adres, imzali, signal);
   });
 
   // Kayitli sunucu varsa dogrudan ac; "?degistir=1" ile adres ekrani gosterilir
   const parametre = new URLSearchParams(location.search);
   const hamKayit = oku();
-  let kayitli = hamKayit ? adresiHazirla(hamKayit).adres || '' : '';
+  let kayitli = bilgisayarOku()?.adres || (hamKayit ? adresiHazirla(hamKayit).adres || '' : '');
   if (ESKI_DEMO.test(kayitli)) kayitli = '';
   if (hamKayit && !kayitli) {
     try { localStorage.removeItem(ANAHTAR); } catch { /* Tarama yine yapılabilir. */ }
+  }
+  function bilgisayarOku() {
+    try {
+      const kayit = JSON.parse(localStorage.getItem(BILGISAYAR));
+      return kayit ? qrCoz(JSON.stringify(['eczam-1', kayit.adres, kayit.bilgisayar, kayit.kimlik])) : null;
+    } catch { return null; }
   }
   let sonDeneme = 'kesif';
   async function kayitliSunucuyaBaglan() {
@@ -579,6 +789,19 @@
     aramaCubuk.style.width = '0';
     aciklama.textContent = 'Eczanenizin sunucusuna bağlanılıyor…';
     const basla = simdi();
+    const bilgisayar = bilgisayarOku();
+    if (bilgisayar) {
+      const eski = await imzaliYokla(kayitli, 1800, signal, bilgisayar);
+      if (!eski && !signal.aborted) aramaMetin.textContent = `${bilgisayar.bilgisayar} yeniden aranıyor…`;
+      const tamam = eski || await yeniAdresiBul(bilgisayar, signal);
+      if (signal.aborted) return;
+      baglantiOlc(basla, tamam?.adres || kayitli);
+      if (tamam) return kaydetVeAc(tamam.adres, tamam, signal);
+      return kurtarmaGoster({ baglam: 'kayitli', adres: kayitli, zamanAsimi: true });
+    }
+    const imzali = cihaz && await imzaliYokla(kayitli, 1800, signal);
+    if (signal.aborted) return;
+    if (imzali) return kaydetVeAc(imzali.adres, imzali, signal);
     let sonHata = null;
     let httpsHata = null;
     const https = guvenliAday(kayitli);
@@ -609,11 +832,11 @@
       sebep: parametre.get('sebep') || '',
     });
   } else if (parametre.get('degistir') === '1') {
-    elleGirisGoster(kayitli);
+    qrSecenekleri();
   } else if (kayitli) {
     kayitliSunucuyaBaglan();
   } else {
-    aramayiBaslat();
+    qrSecenekleri();
   }
 
   const gizlilik = $('#gizlilik');

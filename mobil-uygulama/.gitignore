@@ -1,4 +1,6 @@
 node_modules/
+www/baglanti-deposu.js
+www/zxing.min.js
 # Xcode / derleme çıktıları
 ios/App/build/
 ios/App/Pods/

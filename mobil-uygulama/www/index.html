@@ -12,11 +12,19 @@
   <main class="kutu" id="kutu">
     <div class="logo"><img src="logo-isaret.svg" alt="" /></div>
     <h1>Eczam<br />Mobil</h1>
-    <p class="alt" id="aciklama">Eczanenizdeki Eczam'ı arıyoruz. Telefonun eczanenin Wi-Fi ağına bağlı olması yeterli.</p>
+    <p class="alt" id="aciklama">Bilgisayarda Eczam → Telefonu Bağla ekranını açın. Telefonu aynı Wi-Fi ağına bağlayın.</p>
     <section id="hata" class="hata" role="alert" aria-live="assertive" hidden>
       <p id="hata-baslik" class="hata-baslik"></p>
       <p id="hata-ozet" class="hata-ozet" hidden></p>
       <ul id="hata-nedenler" class="hata-nedenler" hidden></ul>
+    </section>
+
+    <button id="qr-oku" type="button">Bağlantı QR kodunu okut</button>
+    <section id="qr-kamera" hidden>
+      <video playsinline muted aria-label="QR kamerası" hidden></video>
+      <label for="qr-fotograf">QR kodunun fotoğrafını çek</label>
+      <input id="qr-fotograf" type="file" accept="image/*" capture="environment" />
+      <button id="qr-kapat" class="ikincil" type="button">Kamerayı kapat</button>
     </section>
 
     <section id="arama" class="arama" hidden>
@@ -45,6 +53,7 @@
     <a class="baglanti" href="#" id="gizlilik" hidden>Gizlilik politikası</a>
     <noscript><p>Sunucuya bağlanmak için JavaScript gerekir.</p></noscript>
   </main>
+  <script src="baglanti-deposu.js"></script>
   <script src="baglan.js"></script>
 </body>
 </html>

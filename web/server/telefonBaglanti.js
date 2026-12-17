@@ -3,6 +3,8 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { isIP } = require('node:net');
 const { promisify } = require('node:util');
+const { createPrivateKey, createPublicKey, generateKeyPairSync, sign } = require('node:crypto');
+const { domainToASCII } = require('node:url');
 
 const calistir = promisify(execFile);
 const PROFILLER = ['Public', 'Private', 'Domain'];
@@ -40,6 +42,26 @@ ConvertTo-Json -InputObject $durum -Compress -Depth 5
 
 function telefonBaglantiAcikMi(env = process.env) {
   return !env.RENDER && env.ECZAM_BULUT !== '1' && env.ECZAM_DEMO !== '1';
+}
+
+function telefonKimligi(meydanOkuma) {
+  const { db, ayarOku } = require('./db');
+  const alan = 'telefon_kurulum_imzasi';
+  let pem = ayarOku(alan);
+  if (!pem) {
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    db.prepare('INSERT OR IGNORE INTO ayarlar (anahtar, deger) VALUES (?, ?)')
+      .run(alan, privateKey.export({ type: 'pkcs8', format: 'pem' }));
+    pem = ayarOku(alan);
+  }
+  const ozel = createPrivateKey(pem);
+  const { x, y } = createPublicKey(ozel).export({ format: 'jwk' });
+  const kimlik = Buffer.concat([Buffer.from([4]), Buffer.from(x, 'base64url'), Buffer.from(y, 'base64url')]).toString('base64url');
+  return {
+    bilgisayar: domainToASCII(os.hostname()),
+    kimlik,
+    ...(meydanOkuma ? { imza: sign('sha256', Buffer.from('eczam-telefon:' + meydanOkuma), ozel).toString('base64url') } : {})
+  };
 }
 
 let windowsIstegi;
@@ -113,8 +135,9 @@ async function telefonBaglantiDurumu({ http, https, sertifika } = {}, httpsYonle
   const windows = await windowsDenetle();
   return {
     windowsDestegi: process.platform === 'win32',
+    ...telefonKimligi(),
     ...agDurumu({ http, https, sertifika, arabirimler: os.networkInterfaces(), windows, httpsYonlendirme })
   };
 }
 
-module.exports = { telefonBaglantiAcikMi, telefonBaglantiDurumu, agDurumu };
+module.exports = { telefonBaglantiAcikMi, telefonBaglantiDurumu, agDurumu, telefonKimligi };
