@@ -58,12 +58,16 @@ function sendCsv(res, filename, rows, columns) {
 const FONT_NORMAL = path.join(__dirname, 'fonts', 'DejaVuSans.ttf');
 const FONT_KALIN = path.join(__dirname, 'fonts', 'DejaVuSans-Bold.ttf');
 
-function tabloPdf(title, rows, columns) {
+function a4Pdf() {
   const Pdf = pdfSinifi();
   const doc = new Pdf({ margin: 40, size: 'A4' });
   doc.registerFont('govde', FONT_NORMAL);
   doc.registerFont('kalin', FONT_KALIN);
+  return doc;
+}
 
+function tabloPdf(title, rows, columns) {
+  const doc = a4Pdf();
   const sol = doc.page.margins.left;
   const genislik = doc.page.width - sol - doc.page.margins.right;
   const colWidth = genislik / columns.length;
@@ -110,11 +114,58 @@ function tabloPdf(title, rows, columns) {
 }
 
 function sendPdf(res, filename, title, rows, columns) {
+  pdfIndir(res, filename, tabloPdf(title, rows, columns));
+}
+
+function pdfIndir(res, filename, doc) {
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-  const doc = tabloPdf(title, rows, columns);
   doc.pipe(res);
   doc.end();
+}
+
+function rafKarekodCizimi(kod) {
+  const { QRCodeWriter, BarcodeFormat } = require('../public/mobil/vendor/zxing.min.js');
+  // ZXing dört modül beyaz kenarı matrise dahil eder.
+  const matris = new QRCodeWriter().encode(kod, BarcodeFormat.QR_CODE, 0, 0, null);
+  const boyut = matris.getWidth();
+  const parcalar = [];
+  for (let y = 0; y < boyut; y++) {
+    for (let x = 0; x < boyut;) {
+      const bas = x;
+      while (x < boyut && matris.get(x, y)) x++;
+      if (bas < x) parcalar.push(`M${bas} ${y}h${x - bas}v1H${bas}z`);
+      else x++;
+    }
+  }
+  return { boyut, yol: parcalar.join('') };
+}
+
+function rafEtiketiPdfIndir(res, etiketler, sutun) {
+  const doc = a4Pdf();
+  const { left, right, top, bottom } = doc.page.margins;
+  const aralik = 4;
+  const genislik = (doc.page.width - left - right - aralik * (sutun - 1)) / sutun;
+  const yukseklik = 165;
+  const qrOlcusu = 77;
+  const satirSayisi = Math.floor((doc.page.height - top - bottom + aralik) / (yukseklik + aralik));
+  const sayfada = satirSayisi * sutun;
+  etiketler.forEach(({ ad, kod }, i) => {
+    const sira = i % sayfada;
+    if (i > 0 && sira === 0) doc.addPage();
+    const x = left + (sira % sutun) * (genislik + aralik);
+    const y = top + Math.floor(sira / sutun) * (yukseklik + aralik);
+    const qr = rafKarekodCizimi(kod);
+    doc.save().lineWidth(0.5).dash(2).rect(x, y, genislik, yukseklik).stroke('#666').restore();
+    doc.save().translate(x + (genislik - qrOlcusu) / 2, y + 5).scale(qrOlcusu / qr.boyut);
+    doc.path(qr.yol).fill('#000').restore();
+    const metinGenisligi = genislik - 10;
+    const metinYuksekligi = yukseklik - 92;
+    doc.font('kalin').fontSize(10).fillColor('#111');
+    if (doc.heightOfString(ad, { width: metinGenisligi }) > metinYuksekligi) doc.fontSize(8);
+    doc.text(ad, x + 5, y + 87, { align: 'center', width: metinGenisligi, height: metinYuksekligi, ellipsis: true });
+  });
+  pdfIndir(res, 'raf-etiketleri.pdf', doc);
 }
 
 function pdfOlustur(title, rows, columns) {
@@ -135,4 +186,4 @@ function pdfAkisi(title, rows, columns) {
   return doc;
 }
 
-module.exports = { toCsv, csvParcalari, csvTamponu, sendCsv, sendPdf, pdfOlustur, pdfAkisi };
+module.exports = { toCsv, csvParcalari, csvTamponu, sendCsv, sendPdf, pdfOlustur, pdfAkisi, rafKarekodCizimi, rafEtiketiPdfIndir };

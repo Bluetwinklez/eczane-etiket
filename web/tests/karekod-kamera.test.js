@@ -44,6 +44,7 @@ async function kameraEkraniAc({
   params = {},
   baslat = null,
   rol = 'eczaci',
+  get = async () => ({}),
   post = async () => ({})
 } = {}) {
   const dugumler = new Map();
@@ -124,7 +125,7 @@ async function kameraEkraniAc({
     toast: (m) => toastlar.push(m),
     yerel: (ad, varsayilan) => ayarlar.get(ad) ?? varsayilan,
     yerelYaz: (ad, v) => ayarlar.set(ad, v),
-    get: async () => ({}),
+    get,
     post,
     sunucuBagliMi: () => true
   });
@@ -172,6 +173,31 @@ test('kamera izni reddedilince çökmez; Ayarlar adımları, Tekrar dene ve Elle
   assert.match(r.$('#rs-kamera').innerHTML, /Ayarlar › Eczam › Kamera/);
   assert.match(r.$('#rs-kamera').innerHTML, /rs-kamera-tekrar/);
   assert.match(r.$('#rs-kamera').innerHTML, /rs-kamera-elle/);
+});
+
+test('ürün ve başka raf etiketi aynı karedeyse önceki rafta kutu saymaz ve raf seçimine geçer', async () => {
+  const { randomUUID } = require('node:crypto');
+  const taslak = C.yeniTaslak({ sahip: '1:1', sayimId: 7, bolumAdi: 'Deneme Raf A' });
+  const id = randomUUID();
+  const kod = GS1.RAF_ETIKETI_ONEKI + id;
+  let okundu;
+  let durdu = false;
+  const r = await kameraEkraniAc({
+    taslak,
+    baslat: async (_, ayar) => {
+      okundu = ayar.okundu;
+      return { dur: () => { durdu = true; } };
+    },
+    get: async (yol) => {
+      assert.equal(yol, '/api/raf-sayim/etiketler/' + id);
+      return { id, ad: 'Deneme Raf B' };
+    }
+  });
+  assert.deepEqual(Array.from(okundu([kod, ']d2010869950401001221DENEME1\x1d17291231'])), ['yoksay', 'yoksay']);
+  await new Promise((tamam) => setImmediate(tamam));
+  assert.equal(durdu, true);
+  assert.equal(r.ctx.location.hash, '#/tara?ekran=yeni&etiket=' + id);
+  assert.equal(taslak.okumalar.length, 0);
 });
 
 test('arka plana geçince kamera ve fener kapanır, geri dönünce aynı raf ve sayımla yeniden açılır', async () => {

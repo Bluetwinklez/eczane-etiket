@@ -6,7 +6,8 @@ const { randomUUID } = require('node:crypto');
 const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
-const { rafOkumasiCoz } = require('../public/mobil/gs1.js');
+const { rafOkumasiCoz, rafEtiketiMi, rafEtiketiKimligiGecerli, RAF_ETIKETI_ONEKI } = require('../public/mobil/gs1.js');
+const { rafKarekodCizimi, rafEtiketiPdfIndir } = require('../export');
 const { gtinAnahtar } = require('../its');
 const { farkHesapla, siniflandir, ozetle, sktDurumu } = require('../sayimKarsilastir');
 const { gecerliGun, yerelGun } = require('../zaman');
@@ -35,6 +36,88 @@ const CIHAZ_KOPUK_SANIYE = 45;
 const rafAnahtar = (ad) => String(ad || '').trim().normalize('NFC').toLocaleLowerCase('tr-TR');
 const geriAl = () => { try { db.exec('ROLLBACK'); } catch { /* İşlem zaten kapanmış olabilir. */ } };
 const tarihUyarisi = (skt, bugun) => (skt && !gecerliGun(skt) ? 'belirsiz' : sktDurumu(skt, bugun));
+const RAF_ETIKETI_SINIRI = 100;
+const rafEtiketiAcik = () => process.env.ECZANEM_RAF_ETIKETI !== '0';
+const rafEtiketiBul = (subeId, id) => db.prepare('SELECT id, ad FROM raf_etiketleri WHERE sube_id = ? AND id = ?').get(subeId, id);
+const rafEtiketiVerisi = ({ id, ad }) => ({ id, ad, kod: RAF_ETIKETI_ONEKI + id });
+const rafEtiketiYok = (res) => res.status(404).json({ error: 'Raf etiketi bulunamadı.', kod: 'RAF_ETIKETI_YOK' });
+const rafAdiGecerli = (ad) => typeof ad === 'string' && ad.trim().length >= 1 && ad.trim().length <= 80 &&
+  !ad.includes('://') && !rafEtiketiMi(ad) && [...ad.trim()].every((h) => h.charCodeAt(0) >= 32 && h.charCodeAt(0) !== 127);
+
+router.use('/etiketler', (req, res, next) => {
+  if (!rafEtiketiAcik()) return res.status(404).json({ error: 'Akıllı raf etiketleri kapalı.', kod: 'RAF_ETIKETI_KAPALI' });
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
+
+router.get('/etiketler/durum', (req, res) => res.json({ acik: true }));
+
+router.get('/etiketler', (req, res) => {
+  const raflar = db.prepare('SELECT id, ad FROM raf_etiketleri WHERE sube_id = ? ORDER BY ad_anahtari').all(req.user.sube_id);
+  res.json(raflar.map(rafEtiketiVerisi));
+});
+
+router.post('/etiketler', requireRole('admin', 'eczaci'), (req, res) => {
+  const adlar = req.body?.adlar;
+  if (!Array.isArray(adlar) || !adlar.length || adlar.length > RAF_ETIKETI_SINIRI || !adlar.every(rafAdiGecerli)) {
+    return res.status(400).json({ error: '1–100 raf adı girin. Her ad 1–80 karakter olmalı.' });
+  }
+  const ekle = db.prepare(`INSERT INTO raf_etiketleri (id, sube_id, ad, ad_anahtari)
+    VALUES (?, ?, ?, ?) ON CONFLICT(sube_id, ad_anahtari) DO NOTHING`);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const etiketler = [];
+    for (const giris of adlar) {
+      const ad = giris.trim().normalize('NFC');
+      const id = randomUUID();
+      if (!ekle.run(id, req.user.sube_id, ad, rafAnahtar(ad)).changes) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: `“${ad}” raf etiketi zaten var.` });
+      }
+      etiketler.push(rafEtiketiVerisi({ id, ad }));
+    }
+    db.exec('COMMIT');
+    res.status(201).json(etiketler);
+  } catch (err) {
+    geriAl();
+    throw err;
+  }
+});
+
+router.put('/etiketler/:etiketId', requireRole('admin', 'eczaci'), (req, res) => {
+  const sube = req.user.sube_id;
+  const id = req.params.etiketId;
+  if (!rafEtiketiBul(sube, id)) return rafEtiketiYok(res);
+  if (!rafAdiGecerli(req.body?.ad)) return res.status(400).json({ error: 'Raf adı 1–80 karakter olmalı.' });
+  const ad = req.body.ad.trim().normalize('NFC');
+  const anahtar = rafAnahtar(ad);
+  const sonuc = db.prepare(`UPDATE raf_etiketleri SET ad = ?, ad_anahtari = ?
+    WHERE sube_id = ? AND id = ? AND NOT EXISTS (
+      SELECT 1 FROM raf_etiketleri WHERE sube_id = ? AND ad_anahtari = ? AND id <> ?
+    )`).run(ad, anahtar, sube, id, sube, anahtar, id);
+  if (!sonuc.changes) return res.status(409).json({ error: `“${ad}” raf etiketi zaten var.` });
+  res.json(rafEtiketiVerisi({ id, ad }));
+});
+
+router.get('/etiketler/pdf', (req, res) => {
+  const idler = [...new Set([req.query.id ?? []].flat())];
+  const sutun = Number(req.query.sutun ?? 4);
+  if (!idler.length || idler.length > RAF_ETIKETI_SINIRI || !idler.every(rafEtiketiKimligiGecerli) || ![3, 4, 5].includes(sutun)) {
+    return res.status(400).json({ error: 'PDF için 1–100 etiket ve geçerli bir boyut seçin.' });
+  }
+  const etiketler = idler.map((id) => rafEtiketiBul(req.user.sube_id, id));
+  if (etiketler.some((r) => !r)) return rafEtiketiYok(res);
+  return rafEtiketiPdfIndir(res, etiketler.map(rafEtiketiVerisi), sutun);
+});
+
+router.get(['/etiketler/:etiketId', '/etiketler/:etiketId/gorsel'], (req, res) => {
+  const raf = rafEtiketiBul(req.user.sube_id, req.params.etiketId);
+  if (!raf) return rafEtiketiYok(res);
+  const etiket = rafEtiketiVerisi(raf);
+  if (!req.path.endsWith('/gorsel')) return res.json(etiket);
+  const { boyut, yol } = rafKarekodCizimi(etiket.kod);
+  res.type('image/svg+xml').send(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${boyut} ${boyut}" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h${boyut}v${boyut}H0z"/><path fill="#000" d="${yol}"/></svg>`);
+});
 
 function utcSqlZamani(deger) {
   if (deger == null || deger === '') return null;
@@ -50,7 +133,7 @@ function kapsamOku(sayim) {
 
 // Barkod sütunu tekil dizinli: GTIN-14 / EAN-13 / EAN-8 biçimlerinin hepsi dizinle aranır (ltrim taraması yok).
 function urunBulucu() {
-  const sorgu = db.prepare('SELECT id, ad, barkod, kategori, urun_tipi FROM ilaclar WHERE barkod IN (?, ?, ?, ?, ?) ORDER BY id LIMIT 1');
+  const sorgu = db.prepare('SELECT id, ad, barkod, kategori, urun_tipi, raf_konumu FROM ilaclar WHERE barkod IN (?, ?, ?, ?, ?) ORDER BY id LIMIT 1');
   const onbellek = new Map();
   return (kod) => {
     const anahtar = gtinAnahtar(kod);
@@ -65,7 +148,7 @@ const kapsamdaMi = (kapsam, ilac) => Boolean(ilac) && (!kapsam.kategori || ilac.
 
 function bolumler(sayimId, kullanici = null, { goruntuleyen = null, yetkili = true } = {}) {
   const satirlar = db.prepare(`
-    SELECT b.id, b.sayim_id, s.durum AS sayim_durumu, b.istemci_id, b.ad, b.durum, b.baslangic, b.guncelleme,
+    SELECT b.id, b.sayim_id, s.durum AS sayim_durumu, b.istemci_id, b.ad, b.raf_etiketi_id, b.durum, b.baslangic, b.guncelleme,
            b.atanmis, b.cevrimdisi_taslak, b.cihaz_id, b.cihaz_adi, b.kullanici_id, b.atanan_kullanici_id,
            b.beklenen_kayit, b.bekleyen_sayisi, b.son_senkron_zamani, b.iptal_gerekce, b.iptal_zamani, b.yeniden_atama_kaynak_id,
            u.ad_soyad AS kullanici_adi, a.ad_soyad AS atanan_adi, ip.ad_soyad AS iptal_eden_adi,
@@ -307,6 +390,7 @@ router.get('/acik', (req, res) => {
   const yetkili = yoneticiMi(req);
   res.json({
     sayim: sayim ? sayimOzeti(sayim) : null,
+    raf_etiketi_acik: rafEtiketiAcik(),
     bolumler: sayim ? bolumler(sayim.id, null, { goruntuleyen: req.user, yetkili }) : [],
     cihazlar: sayim ? cihazlar(sayim.id) : [],
     yetki: { baslatabilir: yetkili, onaylayabilir: yetkili, kor: !yetkili }
@@ -314,8 +398,8 @@ router.get('/acik', (req, res) => {
 });
 
 router.get('/raflarim', (req, res) => {
-  res.json(bolumler(null, req.user).map(({ id, sayim_id, sayim_durumu, istemci_id, ad, durum, guncelleme, cihaz_id, onayli, okunan }) =>
-    ({ id, sayim_id, sayim_durumu, istemci_id, ad, durum, guncelleme, cihaz_id, onayli, okunan })));
+  res.json(bolumler(null, req.user).map(({ id, sayim_id, sayim_durumu, istemci_id, ad, raf_etiketi_id, durum, guncelleme, cihaz_id, onayli, okunan }) =>
+    ({ id, sayim_id, sayim_durumu, istemci_id, ad, raf_etiketi_id, durum, guncelleme, cihaz_id, onayli, okunan })));
 });
 
 router.get('/gecmis', (req, res) => {
@@ -712,6 +796,7 @@ function okumalariDogrula(b) {
     if (durum !== undefined && !BOLUM_DURUMLARI.has(durum)) return 'Bölüm durumu geçersiz';
     if (cihazId != null && (typeof cihazId !== 'string' || !CIHAZ_KIMLIK.test(cihazId))) return 'Cihaz kimliği geçersiz';
     if (b.bolum.raf_ac === true && (!cihazId || b.paketli !== true)) return 'Raf açmak için cihaz kimliği gerekli';
+    if (b.bolum.raf_etiketi_id != null && !rafEtiketiKimligiGecerli(b.bolum.raf_etiketi_id)) return 'Raf etiketi kimliği geçersiz';
     if (beklenenKayit != null && (!Number.isSafeInteger(beklenenKayit) || beklenenKayit < 0)) return 'Beklenen kayıt sayısı geçersiz';
     if (bekleyenSayisi != null && (!Number.isSafeInteger(bekleyenSayisi) || bekleyenSayisi < 0 || bekleyenSayisi > SINIRLAR.EN_BUYUK_ADET)) return 'Bekleyen kutu sayısı geçersiz';
     if (gonderimDurumu != null && !GONDERIM_DURUMLARI.has(gonderimDurumu)) return 'Gönderim durumu geçersiz';
@@ -726,6 +811,7 @@ function okumalariDogrula(b) {
   for (const o of liste) {
     if (!duzNesneMi(o) || typeof o.id !== 'string' || !KIMLIK.test(o.id)) return 'Okuma kimliği geçersiz';
     if (typeof o.ham !== 'string' || !o.ham.trim() || o.ham.length > 240) return 'Okunan kod 1-240 karakter olmalı';
+    if (rafEtiketiMi(o.ham)) return 'Raf etiketi ürün okuması olarak gönderilemez';
     if (o.yeniden_okuma_id != null && (typeof o.yeniden_okuma_id !== 'string' || !KIMLIK.test(o.yeniden_okuma_id))) return 'İlk okuma kimliği geçersiz';
     if (kimlikler.has(o.id)) return 'Aynı okuma kimliği iki kez gönderildi';
     kimlikler.add(o.id);
@@ -739,7 +825,7 @@ function okumalariDogrula(b) {
 
 function bolumBul(sayimId, istemciId) {
   return db.prepare(`SELECT id, istemci_id, ad, durum, kullanici_id, atanan_kullanici_id, paket_surumu,
-    atanmis, cevrimdisi_taslak, beklenen_kayit, baslangic, cihaz_id
+    atanmis, cevrimdisi_taslak, beklenen_kayit, baslangic, cihaz_id, raf_etiketi_id
     FROM sayim_bolumleri WHERE sayim_id = ? AND istemci_id = ?`)
     .get(sayimId, istemciId);
 }
@@ -782,6 +868,7 @@ router.get('/:id/raflar/:istemciId/ozet', (req, res) => {
       ilac_id: o.ilac_id, ilac_adi: o.ilac_adi, cihaz_id: o.cihaz_id,
       kullanici_id: o.kullanici_id ?? eski?.kullanici_id ?? bolum.kullanici_id,
       okuma_zamani: o.okuma_zamani, sunucu_zamani: o.sunucu_zamani ?? eski?.sunucu_zamani,
+      ...(o.raf_uyarisi ? { raf_uyarisi: o.raf_uyarisi } : {}),
       neden: o.durum, durum: o.sayima_alindi ? 'onayli' : o.durum === 'zaten' ? 'tekrar' : 'kontrol'
     });
   }
@@ -793,6 +880,7 @@ router.get('/:id/raflar/:istemciId/ozet', (req, res) => {
     if (yetkili) return { ...o, sayim_id: sayim.id, sube_id: sayim.sube_id, bolum_id: bolum.id };
     const { id, gtin, barkod, parti_no, skt, seri_yok, ilac_adi, neden, durum, seri_no } = o;
     return { id, gtin, barkod, parti_no, skt, seri_yok, ilac_adi, neden, durum,
+      ...(o.raf_uyarisi ? { raf_uyarisi: o.raf_uyarisi } : {}),
       seri_no: o.kullanici_id === req.user.id ? seri_no : null };
   });
   res.json({ durum: bolum.durum, sayim_durumu: sayim.durum, okumalar, kontroller, ...(yetkili ? { gecmis } : {}) });
@@ -802,7 +890,8 @@ function paketDurumu(bolum) {
   const { son_sira, kayit_sayisi } = db.prepare(`
     SELECT COALESCE(MAX(sira), 0) AS son_sira, COUNT(*) AS kayit_sayisi FROM sayim_okuma_yanitlari WHERE bolum_id = ?
   `).get(bolum.id);
-  return { id: bolum.id, istemci_id: bolum.istemci_id, ad: bolum.ad, durum: bolum.durum, surum: bolum.paket_surumu, son_sira, kayit_sayisi };
+  return { id: bolum.id, istemci_id: bolum.istemci_id, ad: bolum.ad, durum: bolum.durum, surum: bolum.paket_surumu, son_sira, kayit_sayisi,
+    ...(bolum.raf_etiketi_id ? { raf_etiketi_id: bolum.raf_etiketi_id } : {}) };
 }
 
 // Okumalar: her biri telefonda üretilmiş kimlikle gelir. Seri numaralı kutu sayımda bir kez sayılır
@@ -827,10 +916,11 @@ router.post('/:id/okumalar', (req, res) => {
     }
     let bolum = null;
     let oncekiBolum;
+    let rafEtiketi;
     const uyarilar = [];
     if (req.body.bolum) {
       const {
-        istemci_id: istemciId, ad, durum = 'acik',
+        istemci_id: istemciId, ad: girilenAd, durum = 'acik', raf_etiketi_id: etiketId,
         cihaz_id: cihazId = null, cihaz_adi: cihazAdi = null,
         cevrimdisi_taslak: cevrimdisiTaslak = false, beklenen_kayit: beklenenKayit = null,
         bekleyen_sayisi: bekleyenSayisi = null, gonderim_durumu: gonderimDurumu = null
@@ -852,15 +942,35 @@ router.post('/:id/okumalar', (req, res) => {
         db.exec('ROLLBACK');
         return res.status(409).json({ error: 'Bu raf açık paket gönderimine uygun değil', kod: 'RAF_PAKET_DURUMU' });
       }
+      if (oncekiBolum?.raf_etiketi_id && etiketId && oncekiBolum.raf_etiketi_id !== etiketId) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: 'Bu bölüm başka bir raf etiketiyle eşleşmiş.' });
+      }
+      const bagliEtiketId = oncekiBolum?.raf_etiketi_id || etiketId;
+      if (bagliEtiketId) {
+        rafEtiketi = rafEtiketiBul(sayim.sube_id, bagliEtiketId);
+        if (!rafEtiketi) {
+          db.exec('ROLLBACK');
+          return rafEtiketiYok(res);
+        }
+        if (oncekiBolum && !oncekiBolum.raf_etiketi_id && rafAnahtar(oncekiBolum.ad) !== rafAnahtar(rafEtiketi.ad)) {
+          db.exec('ROLLBACK');
+          return res.status(409).json({ error: 'Raf etiketi bu bölümle eşleşmiyor.' });
+        }
+      } else if (rafEtiketiAcik()) {
+        rafEtiketi = db.prepare('SELECT id, ad FROM raf_etiketleri WHERE sube_id = ? AND ad_anahtari = ?')
+          .get(sayim.sube_id, rafAnahtar(oncekiBolum?.ad ?? girilenAd));
+      }
+      const ad = rafEtiketi?.ad ?? girilenAd;
       const rafAdi = rafAnahtar(ad);
       const ayniAdliBolumler = db.prepare(`
-        SELECT b.id, b.istemci_id, b.ad, b.durum, b.cihaz_id, b.cihaz_adi, b.kullanici_id, b.atanan_kullanici_id,
+        SELECT b.id, b.istemci_id, b.ad, b.raf_etiketi_id, b.durum, b.cihaz_id, b.cihaz_adi, b.kullanici_id, b.atanan_kullanici_id,
                u.ad_soyad AS kullanici_adi, a.ad_soyad AS atanan_adi
         FROM sayim_bolumleri b
         LEFT JOIN kullanicilar u ON u.id = b.kullanici_id
         LEFT JOIN kullanicilar a ON a.id = b.atanan_kullanici_id
         WHERE b.sayim_id = ? AND b.durum != 'iptal'
-      `).all(sayim.id).filter((r) => rafAnahtar(r.ad) === rafAdi);
+      `).all(sayim.id).filter((r) => r.raf_etiketi_id && rafEtiketi ? r.raf_etiketi_id === rafEtiketi.id : rafAnahtar(r.ad) === rafAdi);
       const ayniRaf = !oncekiBolum ? ayniAdliBolumler[0] : null;
       if (req.body.bolum.raf_ac === true) {
         const rafCihazi = oncekiBolum?.cihaz_id ?? ayniRaf?.cihaz_id;
@@ -915,10 +1025,12 @@ router.post('/:id/okumalar', (req, res) => {
       const temizCihazAdi = typeof cihazAdi === 'string' && cihazAdi.trim() ? cihazAdi.trim().slice(0, 80) : null;
       const guncelBekleyen = bekleyenSayisi != null ? bekleyenSayisi : 0;
       const guncelGonderim = gonderimDurumu || (guncelBekleyen > 0 ? 'gonderiliyor' : 'hazir');
-      bolum = db.prepare(`INSERT INTO sayim_bolumleri (sayim_id, istemci_id, ad, durum, kullanici_id, cihaz_id, cihaz_adi, cevrimdisi_taslak, beklenen_kayit, bekleyen_sayisi, son_senkron_zamani)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      bolum = db.prepare(`INSERT INTO sayim_bolumleri (sayim_id, istemci_id, ad, durum, kullanici_id, cihaz_id, cihaz_adi,
+          cevrimdisi_taslak, beklenen_kayit, bekleyen_sayisi, raf_etiketi_id, son_senkron_zamani)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
         ON CONFLICT(sayim_id, istemci_id) DO UPDATE SET
           ad = excluded.ad,
+          raf_etiketi_id = COALESCE(sayim_bolumleri.raf_etiketi_id, excluded.raf_etiketi_id),
           durum = CASE WHEN sayim_bolumleri.cevrimdisi_taslak = 1 THEN 'cevrimdisi_bekleyen' ELSE excluded.durum END,
           kullanici_id = COALESCE(sayim_bolumleri.kullanici_id, excluded.kullanici_id),
           cihaz_id = COALESCE(excluded.cihaz_id, sayim_bolumleri.cihaz_id),
@@ -927,9 +1039,9 @@ router.post('/:id/okumalar', (req, res) => {
           bekleyen_sayisi = excluded.bekleyen_sayisi,
           son_senkron_zamani = datetime('now'),
           guncelleme = datetime('now')
-        RETURNING id, istemci_id, ad, durum, baslangic, cevrimdisi_taslak, beklenen_kayit`)
+        RETURNING id, istemci_id, ad, durum, baslangic, cevrimdisi_taslak, beklenen_kayit, raf_etiketi_id`)
         .get(sayim.id, istemciId, ad.trim(), hedefDurum, req.user.id, cihazId,
-          temizCihazAdi, yeniCevrimdisi ? 1 : 0, beklenenKayit, guncelBekleyen);
+          temizCihazAdi, yeniCevrimdisi ? 1 : 0, beklenenKayit, guncelBekleyen, rafEtiketi?.id ?? null);
       if (cihazId) {
         db.prepare(`
           INSERT INTO sayim_cihazlari (sayim_id, sube_id, cihaz_id, cihaz_adi, kullanici_id, bekleyen_sayisi, gonderim_durumu, son_senkron_zamani, aktif_bolum_id, son_hata)
@@ -1027,6 +1139,10 @@ router.post('/:id/okumalar', (req, res) => {
       }
       const sayilan = yeni && ilacId ? artir.get(sayim.id, ilacId, sinir).sayilan : ilacId ? kalemOku.get(sayim.id, ilacId)?.sayilan ?? 0 : null;
       const durum = !yeni ? 'zaten' : !ilac ? 'katalogda_yok' : !kapsamda ? 'kapsam_disi' : 'eklendi';
+      const beklenenRaf = ilac?.raf_konumu?.trim();
+      const rafUyarisi = durum === 'eklendi' && rafEtiketiAcik() && rafEtiketi && beklenenRaf &&
+        rafAnahtar(beklenenRaf) !== rafAnahtar(rafEtiketi.ad) ?
+        { kod: 'YANLIS_RAFTAKI_URUN', okunan_raf: rafEtiketi.ad, beklenen_raf: beklenenRaf } : null;
       if (yeni) degisiklikVar = true;
       if (durum === 'katalogda_yok' || durum === 'kapsam_disi') {
         kontrolEkle.run(sayim.id, bolum?.id ?? null, ilac?.id ?? null, o.id, temel.gtin, durum,
@@ -1075,7 +1191,8 @@ router.post('/:id/okumalar', (req, res) => {
           });
         }
       }
-      return { ...temel, barkod: ilac?.barkod || kod, durum, ayni_okuma: ayniOkuma, sayima_alindi: sayimaAlindi, sayilan, ...(yenidenSayim ? { yeniden_sayim: true } : {}) };
+      return { ...temel, barkod: ilac?.barkod || kod, durum, ayni_okuma: ayniOkuma, sayima_alindi: sayimaAlindi, sayilan,
+        ...(yenidenSayim ? { yeniden_sayim: true } : {}), ...(rafUyarisi ? { raf_uyarisi: rafUyarisi } : {}) };
     };
     const yanitEkle = paketli ? db.prepare('INSERT INTO sayim_okuma_yanitlari (bolum_id, sira, okuma_id, sonuc) VALUES (?, ?, ?, ?)') : null;
     const sonuclar = liste.map((o) => {
@@ -1091,7 +1208,8 @@ router.post('/:id/okumalar', (req, res) => {
       return sonuc;
     });
     if (paketli) {
-      const degisti = liste.length > kayitliYanitlar.size || bolum.durum !== oncekiBolum?.durum || bolum.ad !== oncekiBolum?.ad;
+      const degisti = liste.length > kayitliYanitlar.size || bolum.durum !== oncekiBolum?.durum || bolum.ad !== oncekiBolum?.ad ||
+        bolum.raf_etiketi_id !== oncekiBolum?.raf_etiketi_id;
       bolum.paket_surumu = (oncekiBolum?.paket_surumu ?? 0) + Number(degisti || oncekiBolum?.paket_surumu == null);
       db.prepare('UPDATE sayim_bolumleri SET paket_surumu = ? WHERE id = ?').run(bolum.paket_surumu, bolum.id);
       bolum = paketDurumu(bolum);

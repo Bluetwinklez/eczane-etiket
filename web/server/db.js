@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 14;
+const SEMA_SURUMU = 15;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2506,6 +2506,16 @@ db.exec(`
       AND COALESCE((SELECT deger FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor'), '0') != '1'
     BEGIN SELECT RAISE(ABORT, 'Onaylanmış sayımın düzeltme geçmişi silinemez'); END;
   `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS raf_etiketleri (
+      id TEXT PRIMARY KEY NOT NULL,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+      ad TEXT NOT NULL,
+      ad_anahtari TEXT NOT NULL,
+      UNIQUE (sube_id, ad_anahtari)
+    );
+  `);
+  sutunEkleGerekirse('sayim_bolumleri', 'raf_etiketi_id', 'TEXT REFERENCES raf_etiketleri(id) ON DELETE SET NULL');
 } // semaKur() sonu
 
 // Eksik hazir kurallari ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir

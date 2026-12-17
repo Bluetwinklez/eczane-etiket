@@ -8,6 +8,149 @@
   let ilaclar = [];
   const seciliUrunler = new Map();
   const secim = new Map(); // ilac_id -> adet
+  const RAF_ETIKETI_YOLU = '/api/raf-sayim/etiketler';
+  const RAF_ETIKETI_SINIRI = 100;
+
+  async function rafEtiketleriCiz(container, yazma) {
+    const etiketler = new Map((await Api.get(RAF_ETIKETI_YOLU)).map((r) => [r.id, r]));
+    if (!container.isConnected) return;
+    const secilenler = new Set();
+    container.innerHTML = `
+      <div class="toolbar no-print"><a href="#etiketler">Fiyat ve SKT etiketleri</a></div>
+      <div class="etiket-duzen">
+        <section class="card etiket-panel no-print">
+          <h3>Akıllı raf etiketleri</h3>
+          ${yazma ? `<form id="are-ekle">
+            <label for="are-adlar">Raf veya bölüm adları</label>
+            <textarea id="are-adlar" rows="4" maxlength="8100" required aria-describedby="are-ipucu"></textarea>
+            <p class="form-ipucu" id="are-ipucu">Her satıra bir ad girin. Tek seferde en fazla 100 etiket oluşturabilirsiniz.</p>
+            <button type="submit">Oluştur</button>
+          </form>
+          <form id="are-duzenle" hidden>
+            <label for="are-ad">Raf veya bölüm adı</label>
+            <input id="are-ad" maxlength="80" required />
+            <button type="submit">Kaydet</button>
+            <button type="button" class="secondary" id="are-vazgec">Vazgeç</button>
+          </form>` : ''}
+          <div class="tablo-kaydir">
+            <table>
+              <thead><tr><th scope="col">Seç</th><th scope="col">Raf veya bölüm</th>${yazma ? '<th scope="col">İşlem</th>' : ''}</tr></thead>
+              <tbody id="are-liste"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="card">
+          <div class="toolbar no-print">
+            <label for="are-boyut">Etiket boyutu</label>
+            <select id="are-boyut" data-sayfa-gecisi style="width:auto">${Object.entries(BOYUTLAR).map(([v, b]) => `<option value="${v}" ${v === 'orta' ? 'selected' : ''}>${b.ad}</option>`).join('')}</select>
+            <span class="form-ipucu" id="are-sayac" role="status"></span>
+            <a class="dugme secondary" id="are-pdf" hidden>PDF indir</a>
+            <button type="button" id="are-yazdir" disabled>Yazdır</button>
+          </div>
+          <div class="etiket-sayfa" id="etiket-sayfa"></div>
+        </section>
+      </div>`;
+    const alan = (id) => container.querySelector('#' + id);
+    const liste = alan('are-liste');
+    const sayfa = alan('etiket-sayfa');
+    const boyut = alan('are-boyut');
+    const pdf = alan('are-pdf');
+    const yazdir = alan('are-yazdir');
+    const listeCiz = () => {
+      const sirali = [...etiketler.values()].sort((a, b) => a.ad.localeCompare(b.ad, 'tr-TR', { numeric: true }));
+      liste.innerHTML = sirali.length ? sirali.map(({ id, ad }) => `<tr>
+        <td><input type="checkbox" value="${id}" data-sayfa-gecisi aria-label="${UI.esc(ad)} etiketini seç" style="width:auto" ${secilenler.has(id) ? 'checked' : ''} /></td>
+        <th scope="row">${UI.esc(ad)}</th>
+        ${yazma ? `<td><button type="button" class="secondary" data-raf-duzenle="${id}" aria-label="${UI.esc(ad)} etiketini düzenle">Düzenle</button></td>` : ''}
+      </tr>`).join('') : `<tr><td colspan="${yazma ? 3 : 2}" class="empty-state">Raf etiketi yok</td></tr>`;
+    };
+    const onizle = () => {
+      const sutun = BOYUTLAR[boyut.value].sutun;
+      sayfa.style.setProperty('--etiket-sutun', sutun);
+      sayfa.innerHTML = [...secilenler].map((id) => `<div class="raf-etiket akilli-raf-etiketi">
+        <img src="${RAF_ETIKETI_YOLU}/${id}/gorsel" width="104" height="104" alt="Raf karekodu" />
+        <div class="raf-ad">${UI.esc(etiketler.get(id).ad)}</div>
+      </div>`).join('') || '<p class="empty-state">Önizlemek için etiket seçin</p>';
+      alan('are-sayac').textContent = `${secilenler.size} etiket`;
+      yazdir.disabled = pdf.hidden = !secilenler.size;
+      const sorgu = new URLSearchParams({ sutun });
+      for (const id of secilenler) sorgu.append('id', id);
+      pdf.href = RAF_ETIKETI_YOLU + '/pdf?' + sorgu;
+    };
+    liste.onchange = (e) => {
+      const id = e.target.value;
+      if (!etiketler.has(id)) return;
+      if (e.target.checked) {
+        if (secilenler.size >= RAF_ETIKETI_SINIRI) {
+          e.target.checked = false;
+          UI.toast('Bir seferde en fazla 100 etiket seçebilirsiniz.', 'error');
+          return;
+        }
+        secilenler.add(id);
+      } else secilenler.delete(id);
+      onizle();
+    };
+    boyut.onchange = onizle;
+    yazdir.onclick = async () => {
+      const gorseller = [...sayfa.querySelectorAll('img')];
+      try {
+        await Promise.all(gorseller.map((gorsel) => gorsel.decode()));
+        if (sayfa.isConnected && gorseller.every((gorsel) => gorsel.isConnected)) window.print();
+      } catch {
+        if (sayfa.isConnected) UI.toast('Karekod görselleri yüklenemedi.', 'error');
+      }
+    };
+    if (yazma) {
+      const ekle = alan('are-ekle');
+      const duzenle = alan('are-duzenle');
+      const kaydet = async (form, islem) => {
+        const dugme = form.querySelector('button[type="submit"]');
+        if (dugme.disabled) return;
+        dugme.disabled = true;
+        try { await islem(); }
+        catch (err) { if (container.isConnected) UI.toast(err.message, 'error'); }
+        finally { dugme.disabled = false; }
+      };
+      ekle.onsubmit = (e) => {
+        e.preventDefault();
+        return kaydet(ekle, async () => {
+          const adlar = alan('are-adlar').value.split(/\r?\n/).map((ad) => ad.trim()).filter(Boolean);
+          const yeni = await Api.post(RAF_ETIKETI_YOLU, { adlar });
+          for (const raf of yeni) {
+            etiketler.set(raf.id, raf);
+            if (secilenler.size < RAF_ETIKETI_SINIRI) secilenler.add(raf.id);
+          }
+          ekle.reset();
+          listeCiz();
+          onizle();
+        });
+      };
+      const duzenleKapat = () => { duzenle.reset(); duzenle.hidden = true; ekle.hidden = false; };
+      liste.onclick = (e) => {
+        const dugme = e.target.closest('[data-raf-duzenle]');
+        if (!dugme || duzenle.querySelector('button[type="submit"]').disabled) return;
+        const raf = etiketler.get(dugme.dataset.rafDuzenle);
+        duzenle.dataset.id = raf.id;
+        alan('are-ad').value = raf.ad;
+        ekle.hidden = true;
+        duzenle.hidden = false;
+        alan('are-ad').focus();
+      };
+      alan('are-vazgec').onclick = duzenleKapat;
+      duzenle.onsubmit = (e) => {
+        e.preventDefault();
+        return kaydet(duzenle, async () => {
+          const raf = await Api.put(RAF_ETIKETI_YOLU + '/' + duzenle.dataset.id, { ad: alan('are-ad').value });
+          etiketler.set(raf.id, raf);
+          duzenleKapat();
+          listeCiz();
+          onizle();
+        });
+      };
+    }
+    listeCiz();
+    onizle();
+  }
 
   function etiketHtml(ilac) {
     const [lira, kurus] = Number(ilac.satis_fiyati).toFixed(2).split('.');
@@ -82,7 +225,9 @@
         return;
       }
       const yazma = ctx && ['admin', 'eczaci'].includes(ctx.user.rol);
+      if (ctx?.sorgu?.get('tur') === 'raf') return rafEtiketleriCiz(container, yazma);
       container.innerHTML = `
+        <div class="toolbar no-print" id="et-akilli-raf" hidden><a class="dugme secondary" href="#etiketler?tur=raf">Akıllı raf etiketleri</a></div>
         ${yazma ? `<div class="card no-print" id="fl-kart" style="margin-bottom:14px">
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
             <b>Fiyat listesi</b>
@@ -124,6 +269,8 @@
           </div>
         </div>
       `;
+      const rafBaglantisi = container.querySelector('#et-akilli-raf');
+      Api.get(RAF_ETIKETI_YOLU + '/durum').then(() => { rafBaglantisi.hidden = false; }).catch(() => {});
 
       let offset = 0;
       let istek = 0;
