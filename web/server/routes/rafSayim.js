@@ -14,7 +14,7 @@ const {
   farkHesapla, siniflandir, ozetle, sktDurumu,
   sktEsikleriCoz, sktGrubu, sktGrupla, ikinciSayimKarsilastir
 } = require('../sayimKarsilastir');
-const { gecerliGun, yerelGun } = require('../zaman');
+const { gecerliGun, yerelGun, yerelGunUtcAraligi } = require('../zaman');
 const { sqlTurkceKucuk } = require('../aramaMetni');
 const { URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
 const { yardimcilar } = require('./sayimlar');
@@ -410,6 +410,87 @@ router.get('/raflarim', (req, res) => {
 router.get('/gecmis', (req, res) => {
   res.json(db.prepare(`SELECT id, durum, aciklama, baslangic, bitis FROM sayimlar
     WHERE sube_id = ? AND tur = 'karekod' AND durum != 'acik' ORDER BY id DESC LIMIT 100`).all(req.user.sube_id));
+});
+
+router.get('/gunluk-rapor', requireRole('admin', 'eczaci'), (req, res) => {
+  const gun = req.query.gun ?? yerelGun();
+  const format = req.query.format ?? 'json';
+  if (!gecerliGun(gun) || !['json', 'xlsx', 'pdf'].includes(format)) {
+    return res.status(400).json({ error: 'Rapor günü veya biçimi geçersiz.' });
+  }
+  const { bas, bit } = yerelGunUtcAraligi(gun);
+  const satirlar = db.prepare(`
+    WITH etkinlik AS (
+      SELECT c.sayim_id, c.bolum_id, c.kullanici_id, COUNT(*) AS onayli, 0 AS tamamlanan
+        FROM sayimlar s JOIN sayim_karekodlari c ON c.sayim_id = s.id
+        WHERE s.sube_id = @sube AND s.tur = 'karekod' AND s.durum != 'iptal'
+          AND c.ilac_id IS NOT NULL AND c.zaman >= @bas AND c.zaman < @bit
+        GROUP BY c.sayim_id, c.bolum_id, c.kullanici_id
+      UNION ALL
+      SELECT c.sayim_id, c.bolum_id, c.kullanici_id, COUNT(*), 0
+        FROM sayimlar s JOIN sayim_barkod_okumalari c ON c.sayim_id = s.id
+        WHERE s.sube_id = @sube AND s.tur = 'karekod' AND s.durum != 'iptal'
+          AND c.ilac_id IS NOT NULL AND c.zaman >= @bas AND c.zaman < @bit
+        GROUP BY c.sayim_id, c.bolum_id, c.kullanici_id
+      UNION ALL
+      SELECT g.sayim_id, g.bolum_id, g.kullanici_id, 0, 1
+        FROM sayim_islem_gecmisi g JOIN sayimlar s ON s.id = g.sayim_id
+        JOIN sayim_bolumleri b ON b.id = g.bolum_id
+        WHERE s.sube_id = @sube AND s.tur = 'karekod' AND s.durum != 'iptal' AND b.durum = 'bitti'
+          AND g.islem = 'raf_kapat' AND g.zaman >= @bas AND g.zaman < @bit
+    )
+    SELECT e.sayim_id, COALESCE(b.ad, '—') AS raf, COALESCE(u.ad_soyad, '—') AS calisan,
+           SUM(e.onayli) AS onayli, SUM(e.tamamlanan) AS tamamlanan
+    FROM etkinlik e LEFT JOIN sayim_bolumleri b ON b.id = e.bolum_id
+      LEFT JOIN kullanicilar u ON u.id = e.kullanici_id
+    GROUP BY e.sayim_id, e.bolum_id, e.kullanici_id
+    ORDER BY e.sayim_id DESC, raf, calisan
+  `).all({ sube: req.user.sube_id, bas, bit });
+  if (format === 'json') return res.json({ gun, satirlar });
+  const kolonlar = [
+    { alan: 'sayim_id', baslik: 'Sayım' }, { alan: 'raf', baslik: 'Raf' }, { alan: 'calisan', baslik: 'Çalışan' },
+    { alan: 'onayli', baslik: 'Onaylı kutu' }, { alan: 'tamamlanan', baslik: 'Tamamlanan raf' }
+  ];
+  const ad = `gunluk-raf-sayimi-${gun}`;
+  if (format === 'pdf') return sendPdf(res, ad + '.pdf', `Günlük Raf Sayımı · ${gun}`, satirlar, kolonlar);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${ad}.xlsx"`);
+  return res.send(xlsxYaz([{ ad: gun, genislikler: [12, 26, 28, 16, 20],
+    satirlar: [kolonlar.map((k) => k.baslik), ...satirlar.map((s) => kolonlar.map((k) => s[k.alan]))]
+  }]));
+});
+
+router.get('/:id/ilerleme', (req, res) => {
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  const yetkili = yoneticiMi(req);
+  const raflar = bolumler(sayim.id, null, { goruntuleyen: req.user, yetkili }).filter((r) => r.durum !== 'iptal');
+  const biten = raflar.filter((r) => r.durum === 'bitti').length;
+  const kalan = raflar.length - biten;
+  const baslangic = sqlZamanMs(sayim.baslangic);
+  const gecenSaniye = baslangic == null ? 0 : Math.max(0, (Date.now() - baslangic) / 1000);
+  const calisanlar = yetkili ? db.prepare(`
+    WITH etkinlik AS (
+      SELECT kullanici_id, COUNT(*) AS onayli, 0 AS tamamlanan
+      FROM sayim_karekodlari WHERE sayim_id = @sayim AND ilac_id IS NOT NULL GROUP BY kullanici_id
+      UNION ALL
+      SELECT kullanici_id, COUNT(*), 0
+      FROM sayim_barkod_okumalari WHERE sayim_id = @sayim AND ilac_id IS NOT NULL GROUP BY kullanici_id
+      UNION ALL
+      SELECT g.kullanici_id, 0, COUNT(DISTINCT b.id)
+      FROM sayim_islem_gecmisi g JOIN sayim_bolumleri b ON b.id = g.bolum_id AND b.durum = 'bitti'
+      WHERE g.sayim_id = @sayim AND g.islem = 'raf_kapat' GROUP BY g.kullanici_id
+    )
+    SELECT COALESCE(u.ad_soyad, '—') AS ad, SUM(e.onayli) AS onayli, SUM(e.tamamlanan) AS tamamlanan
+    FROM etkinlik e LEFT JOIN kullanicilar u ON u.id = e.kullanici_id
+    GROUP BY e.kullanici_id ORDER BY ad
+  `).all({ sayim: sayim.id }) : [];
+  res.json({
+    kalan_raf: kalan, toplam_raf: raflar.length,
+    tamamlanan_yuzde: raflar.length ? Math.round(100 * biten / raflar.length) : null,
+    kalan_saniye: sayim.durum === 'acik' && biten ? Math.ceil(gecenSaniye * kalan / biten) : null,
+    calisanlar
+  });
 });
 
 router.get('/:id/menu-listeleri', (req, res) => {
@@ -835,6 +916,44 @@ function bolumBul(sayimId, istemciId) {
     .get(sayimId, istemciId);
 }
 
+router.get('/:id/raflar/:istemciId/eksikler', requireRole('admin', 'eczaci'), (req, res) => {
+  const sayim = sayimGetir(req.params.id, req);
+  const bolum = sayim && bolumBul(sayim.id, req.params.istemciId);
+  if (!bolum || bolum.durum === 'iptal') return res.status(404).json({ error: 'Raf bulunamadı' });
+  const ad = rafAnahtar(rafEtiketiBul(sayim.sube_id, bolum.raf_etiketi_id)?.ad || bolum.ad);
+  const kapsam = kapsamOku(sayim);
+  const adaylar = db.prepare(`
+    SELECT i.id, i.ad, i.barkod, i.kategori, i.urun_tipi, i.raf_konumu
+    FROM ilaclar i
+    LEFT JOIN ilac_stok st ON st.ilac_id = i.id AND st.sube_id = @sube
+    LEFT JOIN sayim_baslangic_stoklari bs ON bs.sayim_id = @sayim AND bs.ilac_id = i.id
+    WHERE COALESCE(bs.stok, st.stok, 0) > 0 AND i.raf_konumu IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM sayim_karekodlari c WHERE c.bolum_id = @raf AND c.ilac_id = i.id)
+      AND NOT EXISTS (SELECT 1 FROM sayim_barkod_okumalari o WHERE o.bolum_id = @raf AND o.ilac_id = i.id)
+    ORDER BY i.ad, i.id
+  `).all({ sube: sayim.sube_id, sayim: sayim.id, raf: bolum.id });
+  const satirlar = adaylar.filter((i) => kapsamdaMi(kapsam, i) && rafAnahtar(i.raf_konumu) === ad)
+    .map(({ id, ad, barkod }) => ({ id, ad, barkod }));
+  res.json({ satirlar });
+});
+
+router.get('/:id/stok-karsilastirma', requireRole('admin', 'eczaci'), (req, res) => {
+  if (process.env.ECZANEM_RAF_STOK_KARSILASTIRMA === '0') return res.status(404).json({ error: 'Stok karşılaştırması kapalı.' });
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim || sayim.tur !== 'karekod') return res.status(404).json({ error: 'Sayım bulunamadı' });
+  const tamam = sayim.durum === 'tamamlandi';
+  const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
+  const offset = Math.min(1e9, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
+  const satirlar = db.prepare(`
+    SELECT i.id, i.ad, bs.stok AS once, k.sayilan,
+           ${tamam ? 'k.sistem_stok + k.fark' : 'NULL'} AS sonra
+    FROM sayim_kalemleri k JOIN ilaclar i ON i.id = k.ilac_id
+    LEFT JOIN sayim_baslangic_stoklari bs ON bs.sayim_id = k.sayim_id AND bs.ilac_id = k.ilac_id
+    WHERE k.sayim_id = ? ORDER BY i.ad, i.id LIMIT ? OFFSET ?
+  `).all(sayim.id, limit + 1, offset);
+  res.json({ satirlar: satirlar.slice(0, limit), daha: satirlar.length > limit });
+});
+
 router.get('/:id/raflar/:istemciId/ozet', (req, res) => {
   const sayim = sayimGetir(req.params.id, req);
   const bolum = sayim && bolumBul(sayim.id, req.params.istemciId);
@@ -885,6 +1004,7 @@ router.get('/:id/raflar/:istemciId/ozet', (req, res) => {
     if (yetkili) return { ...o, sayim_id: sayim.id, sube_id: sayim.sube_id, bolum_id: bolum.id };
     const { id, gtin, barkod, parti_no, skt, seri_yok, ilac_adi, neden, durum, seri_no } = o;
     return { id, gtin, barkod, parti_no, skt, seri_yok, ilac_adi, neden, durum,
+      okuma_zamani: o.okuma_zamani, sunucu_zamani: o.sunucu_zamani,
       ...(o.raf_uyarisi ? { raf_uyarisi: o.raf_uyarisi } : {}),
       seri_no: o.kullanici_id === req.user.id ? seri_no : null };
   });
@@ -1145,9 +1265,10 @@ router.post('/:id/okumalar', (req, res) => {
       const sayilan = yeni && ilacId ? artir.get(sayim.id, ilacId, sinir).sayilan : ilacId ? kalemOku.get(sayim.id, ilacId)?.sayilan ?? 0 : null;
       const durum = !yeni ? 'zaten' : !ilac ? 'katalogda_yok' : !kapsamda ? 'kapsam_disi' : 'eklendi';
       const beklenenRaf = ilac?.raf_konumu?.trim();
-      const rafUyarisi = durum === 'eklendi' && rafEtiketiAcik() && rafEtiketi && beklenenRaf &&
-        rafAnahtar(beklenenRaf) !== rafAnahtar(rafEtiketi.ad) ?
-        { kod: 'YANLIS_RAFTAKI_URUN', okunan_raf: rafEtiketi.ad, beklenen_raf: beklenenRaf } : null;
+      const okunanRaf = rafEtiketi?.ad || bolum?.ad;
+      const rafUyarisi = durum === 'eklendi' && process.env.ECZANEM_RAF_YANLIS_RAF_UYARISI !== '0' && okunanRaf && beklenenRaf &&
+        rafAnahtar(beklenenRaf) !== rafAnahtar(okunanRaf) ?
+        { kod: 'YANLIS_RAFTAKI_URUN', okunan_raf: okunanRaf, beklenen_raf: beklenenRaf } : null;
       if (yeni) degisiklikVar = true;
       if (durum === 'katalogda_yok' || durum === 'kapsam_disi') {
         kontrolEkle.run(sayim.id, bolum?.id ?? null, ilac?.id ?? null, o.id, temel.gtin, durum,
@@ -1461,7 +1582,8 @@ router.get('/:id/sonuc', (req, res) => {
   res.json({
     sayim: sayimOzeti(tam), kor, durum, ozet: kor ? korOzet : ozet, okuma_sayaclari: okumaSayaclari,
     bolumler: bolumler(sayim.id, null, { goruntuleyen: req.user, yetkili: !kor }), cihazlar: cihazlar(sayim.id), satirlar, toplam,
-    skt_inceleme: sktInceleme, engeller, kontroller, skt_fark_analizi_acik: sktFarkAnaliziAcik()
+    skt_inceleme: sktInceleme, engeller, kontroller, skt_fark_analizi_acik: sktFarkAnaliziAcik(),
+    stok_karsilastirma_acik: !kor && process.env.ECZANEM_RAF_STOK_KARSILASTIRMA !== '0'
   });
 });
 
@@ -1770,6 +1892,14 @@ router.get('/:id/skt-raporu', (req, res) => {
   const sayim = sayimGetir(req.params.id, req);
   if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
   const yetkili = yoneticiMi(req);
+  if (req.query.raf_id !== undefined && (typeof req.query.raf_id !== 'string' || !KIMLIK.test(req.query.raf_id))) {
+    return res.status(400).json({ error: 'Raf kimliği geçersiz.' });
+  }
+  const bolum = req.query.raf_id === undefined ? null : bolumBul(sayim.id, req.query.raf_id);
+  if (req.query.raf_id !== undefined && (!bolum || bolum.durum === 'iptal' ||
+      (!yetkili && ![bolum.kullanici_id, bolum.atanan_kullanici_id].includes(req.user.id)))) {
+    return res.status(404).json({ error: 'Raf bulunamadı' });
+  }
   const format = typeof req.query.format === 'string' ? req.query.format.trim().toLocaleLowerCase('tr-TR') : 'json';
   if (!['json', 'pdf', 'xlsx', 'excel', 'csv'].includes(format)) {
     return res.status(400).json({ error: 'Geçersiz rapor biçimi' });
@@ -1791,9 +1921,9 @@ router.get('/:id/skt-raporu', (req, res) => {
     FROM sayim_karekodlari c
     LEFT JOIN ilaclar i ON i.id = c.ilac_id
     LEFT JOIN sayim_bolumleri b ON b.id = c.bolum_id
-    WHERE c.sayim_id = ?
+    WHERE c.sayim_id = ? ${bolum ? 'AND c.bolum_id = ?' : ''}
     ORDER BY c.id
-  `).all(subeAdi, sayim.id);
+  `).all(subeAdi, sayim.id, ...(bolum ? [bolum.id] : []));
 
   const serisizKutular = db.prepare(`
     SELECT o.ilac_id, COALESCE(i.ad, o.barkod) AS urun_adi, COALESCE(i.barkod, o.barkod) AS barkod,
@@ -1802,9 +1932,9 @@ router.get('/:id/skt-raporu', (req, res) => {
     FROM sayim_barkod_okumalari o
     LEFT JOIN ilaclar i ON i.id = o.ilac_id
     LEFT JOIN sayim_bolumleri b ON b.id = o.bolum_id
-    WHERE o.sayim_id = ?
+    WHERE o.sayim_id = ? ${bolum ? 'AND o.bolum_id = ?' : ''}
     ORDER BY o.id
-  `).all(subeAdi, sayim.id);
+  `).all(subeAdi, sayim.id, ...(bolum ? [bolum.id] : []));
 
   const rapor = sktGrupla([...seriKutular, ...serisizKutular], { bugun, esikler });
   const sinifFiltre = typeof req.query.sinif === 'string' && req.query.sinif !== 'tumu' ? req.query.sinif.trim() : '';

@@ -456,6 +456,11 @@ body.karekod-zemin {
 .km-ayri { margin-top: 10px; }
 .km-ayar label { display: flex; gap: 8px; align-items: center; min-height: 44px; }
 .km-ayar input { accent-color: var(--km-vurgu-koyu); }
+.km-ayar summary { min-height: 44px; padding-block: 12px; cursor: pointer; }
+.km-ayar .km-dugme { margin-block: 8px; }
+.km-manuel-satir { display: flex; align-items: center; gap: 12px; min-height: 44px; overflow-wrap: anywhere; }
+.km-manuel-satir input { flex: none; }
+.ro-perde .ro-dugme[hidden], #km-baglanti[hidden] { display: none; }
 .karekod-zemin :is(a, button, input, summary):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .karekod-zemin .ekran-giris { animation: km-giris 180ms ease-out both; }
 @keyframes km-giris { from { opacity: .65; transform: translateY(4px); } }
@@ -545,6 +550,8 @@ body.karekod-zemin .alt-gezinme a.aktif span { position: static; width: auto; he
 .ro-perde .sayfa { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 .ro-perde .sayfa-kapat { width: 44px; height: 44px; }
 .ro-perde .ro-dugme { margin-top: 8px; }
+.ro-perde .km-kart { border: 1px solid var(--km-cizgi, currentColor); }
+.ro-perde .km-kayit small { color: var(--km-ikincil, var(--metin)); }
 .ro-perde .ro-kapanis-not { padding: 12px; border-radius: 14px; background: var(--km-sari-zemin); color: var(--km-bekleyen); }
 .ro-bilgi { margin: 0 0 12px; }
 .ro-bilgi div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--km-cizgi, var(--cizgi)); }
@@ -832,6 +839,18 @@ body.kamera-tam-ekran #alt-gezinme { display: none; }
 .rs-tam .rs-sayaclar:empty { display: none; }
 
 .rs-alt-cubuk { display: grid; grid-template-columns: minmax(64px, auto) 1fr minmax(64px, auto); align-items: center; gap: 10px; }
+.rs-sol-el .rs-alt-cubuk { grid-template-columns: minmax(0, 1fr) auto auto; }
+.rs-sol-el .rs-duraklat-ana { grid-column: 1; grid-row: 1; }
+.rs-sol-el #rs-liste-git { grid-column: 2; grid-row: 1; }
+.rs-sol-el .rs-arac-cubuk { flex-direction: row-reverse; }
+.rs-saglik { justify-self: center; padding: 4px 8px; max-width: 100%; background: #101a2a; color: #fff; border-radius: 8px; font-size: .75rem; }
+.rs-yuksek-kontrast .rs-tam-kamera video { filter: grayscale(1) contrast(1.35); }
+.rs-yuksek-kontrast .rs-tam-ust, .rs-yuksek-kontrast .rs-tam-alt,
+.rs-yuksek-kontrast .rs-son, .rs-yuksek-kontrast .rs-sayac { background: #000; color: #fff; }
+.rs-yuksek-kontrast .rs-yuvarlak, .rs-yuksek-kontrast .rs-duraklat-ana,
+.rs-yuksek-kontrast .rs-mod-hap, .rs-yuksek-kontrast .rs-yan-dugme { background: #fff; color: #000; border: 1px solid #000; }
+.rs-yuksek-kontrast .rs-yuvarlak:focus-visible, .rs-yuksek-kontrast .rs-duraklat-ana:focus-visible,
+.rs-yuksek-kontrast .rs-mod-hap:focus-visible, .rs-yuksek-kontrast .rs-yan-dugme:focus-visible { outline-color: #ffdf5e; }
 .rs-yan-dugme { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 56px; min-height: 48px; padding: 4px 8px; border: 0; border-radius: 14px; background: transparent; color: #f8fafc; font-size: .75rem; font-weight: 700; text-decoration: none; cursor: pointer; }
 .rs-yan-dugme svg { width: 22px; height: 22px; }
 .rs-duraklat-ana { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; padding: 0 20px; border: 0; border-radius: 999px; background: #dd2343; color: #fff; font-family: var(--font-baslik); font-size: 1rem; font-weight: 800; cursor: pointer; box-shadow: 0 6px 18px rgba(221, 35, 67, 0.42); }

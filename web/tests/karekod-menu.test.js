@@ -23,7 +23,7 @@ test('Karekod dördüncü sekmedir, eski adres menüyü açar ve işlemler ayrı
 
 async function menuyuAc({ rol, taslaklar = [], bolumler = [], sunucuBolumleri = [], bagli = true, sayim = null,
   ekran = '', raf = '', ozet = null, rafEtiketi = null, etiketAcik = true, kaydet = () => assert.fail('Beklenmeyen kayıt'),
-  kameraBaslat = () => assert.fail('Menü kamerayı açtı') }) {
+  taramaAyarlari = {}, kameraBaslat = () => assert.fail('Menü kamerayı açtı') }) {
   const dugumler = new Map();
   const $ = (secici) => {
     if (!dugumler.has(secici)) dugumler.set(secici, {
@@ -43,7 +43,7 @@ async function menuyuAc({ rol, taslaklar = [], bolumler = [], sunucuBolumleri = 
         hepsi: async () => taslaklar, oku: async (k) => taslaklar.find((t) => t.anahtar === k), yaz: kaydet
       }) } }
   };
-  const ayarlar = new Map([['eczam:raf-cihazi', 'deneme-cihaz']]);
+  const ayarlar = new Map([['eczam:raf-cihazi', 'deneme-cihaz'], ['eczam:karekod-tarama', taramaAyarlari]]);
   vm.createContext(ctx);
   vm.runInContext(kaynak('raf-sayim.js'), ctx);
   const ekranlar = ctx.window.EczamRafSayim({
@@ -170,4 +170,22 @@ test('tarama ayarları cihazda kaydedilir ve menü anahtarı eski Tara ekranın�
   assert.equal(r.ayarlar.get('eczam:karekod-tarama').titresim, true);
   assert.match(kaynak('mobil.js'), /yerel\('eczam:karekod-menu', true\) !== false/);
   assert.match(kaynak('raf-sayim-tarayici.js'), /if \(!sesAcik \|\| !ses\) return/);
+});
+
+test('ek menü ayarları geçmiş taslağa erişimi ve rapor bağlantısını ayrı kapatır', async () => {
+  const taslak = C.yeniTaslak({ sahip: '1:1', sayimId: 4, bolumAdi: 'Deneme Raf 1' });
+  const secenekler = { rol: 'eczaci', taslaklar: [taslak], sayim: { id: 4 } };
+  const acik = await menuyuAc(secenekler);
+  assert.match(acik.icerik, /ekran=kurtarma/);
+  assert.match(acik.icerik, /ekran=gunluk/);
+  const kapali = await menuyuAc({ ...secenekler, taramaAyarlari: { ekstralar: { kurtarma: false, gunluk: false, saglik: false } } });
+  assert.doesNotMatch(kapali.icerik, /ekran=kurtarma|ekran=gunluk/);
+  assert.match(kapali.icerik, /Taramaya devam et/);
+  assert.equal(kapali.$('#km-baglanti').hidden, true);
+  const ayarlar = await menuyuAc({ ...secenekler, ekran: 'ayarlar' });
+  for (const ad of ['sonOn', 'taramaGecmisi', 'yanlisRaf', 'eksikRaf', 'sktRaf', 'kalanRaf', 'rafYuzde', 'kalanSure',
+    'calisan', 'gunluk', 'excel', 'pdf', 'kurtarma', 'otomatikTaslak', 'analiz', 'geriBildirim',
+    'solEl', 'yuksekKontrast', 'hizliSayim', 'stok', 'saglik', 'manuelKontrol']) {
+    assert.match(ayarlar.icerik, new RegExp('data-raf-ek="' + ad + '"'));
+  }
 });

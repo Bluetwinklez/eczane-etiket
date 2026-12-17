@@ -8,7 +8,7 @@ const { bosDiskDbOlustur } = require('./hiz-fiksturu');
 const WEB_KOK = path.join(__dirname, '..');
 const YENI_TABLOLAR = [
   'raf_etiketleri', 'sayim_bolumleri', 'sayim_barkod_okumalari', 'sayim_duzeltmeleri', 'sayim_okuma_yanitlari',
-  'sayim_cihazlari', 'sayim_kontrol_kayitlari', 'sayim_islem_gecmisi',
+  'sayim_cihazlari', 'sayim_kontrol_kayitlari', 'sayim_islem_gecmisi', 'sayim_baslangic_stoklari',
   'sayim_ikinci_sayimlar', 'sayim_ikinci_sayim_okumalari'
 ];
 
@@ -21,6 +21,25 @@ function ac(dbYolu) {
 }
 
 const sutunlar = (vt, tablo) => vt.prepare(`PRAGMA table_info(${tablo})`).all().map((r) => r.name);
+
+test('sürüm 17 açılışta stok anlık görüntüsü tablosunu kurar ve eski sayımı korur', () => {
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-kk-stok-');
+  try {
+    ac(dbYolu);
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      vt.exec(`DROP TABLE sayim_baslangic_stoklari;
+        INSERT INTO sayimlar (sube_id, kullanici_id, tur, aciklama) VALUES (1, 1, 'karekod', 'Deneme Sayım 1');
+        PRAGMA user_version = 17;`);
+    } finally { vt.close(); }
+    assert.ok(ac(dbYolu).v >= 18);
+    const yeni = new DatabaseSync(dbYolu);
+    try {
+      assert.equal(yeni.prepare("SELECT COUNT(*) AS n FROM sayimlar WHERE aciklama = 'Deneme Sayım 1'").get().n, 1);
+      assert.deepEqual(sutunlar(yeni, 'sayim_baslangic_stoklari'), ['sayim_id', 'ilac_id', 'stok']);
+    } finally { yeni.close(); }
+  } finally { temizle(); }
+});
 
 test('şema sürümü 4 olan veritabanı açılışta raf sayımı tablo ve sütunlarını kurar, eski sayım verisi korunur', () => {
   const { dbYolu, temizle } = bosDiskDbOlustur('eczam-kk-sema-');

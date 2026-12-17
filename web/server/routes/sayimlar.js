@@ -268,6 +268,14 @@ router.post('/', (req, res) => {
       .prepare('INSERT INTO sayimlar (sube_id, kullanici_id, kapsam, aciklama, tur) VALUES (?, ?, ?, ?, ?)')
       .run(req.user.sube_id, req.user.id, Object.keys(kapsam).length ? JSON.stringify(kapsam) : null, aciklama?.trim() || null, tur);
     sayimId = Number(info.lastInsertRowid);
+    if (tur === 'karekod' && process.env.ECZANEM_RAF_STOK_KARSILASTIRMA !== '0') {
+      db.prepare(`INSERT INTO sayim_baslangic_stoklari (sayim_id, ilac_id, stok)
+        SELECT ?, i.id, COALESCE(st.stok, 0)
+        FROM ilaclar i LEFT JOIN ilac_stok st ON st.ilac_id = i.id AND st.sube_id = ?
+        WHERE (? IS NULL OR i.kategori = ?) AND (? IS NULL OR i.urun_tipi = ?)`)
+        .run(sayimId, req.user.sube_id, kapsam.kategori ?? null, kapsam.kategori ?? null,
+          kapsam.urun_tipi ?? null, kapsam.urun_tipi ?? null);
+    }
     islemGecmisiYaz({
       sayimId, subeId: req.user.sube_id, islem: 'sayim_baslat', kullaniciId: req.user.id,
       neden: aciklama?.trim() || null, detay: { tur, raf_sayisi: raflar.length, cihaz_sayisi: cihazlar.length }

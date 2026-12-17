@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 17;
+const SEMA_SURUMU = 18;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2578,6 +2578,13 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_sayim_bolumleri_sayim_durum
       ON sayim_bolumleri (sayim_id, durum);
   `);
+  // Sayım başlamadan hemen önceki şube stoğu. Eski sayımlar için geriye dönük değer üretilmez.
+  db.exec(`CREATE TABLE IF NOT EXISTS sayim_baslangic_stoklari (
+    sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,
+    ilac_id INTEGER NOT NULL REFERENCES ilaclar(id) ON DELETE CASCADE,
+    stok INTEGER NOT NULL,
+    PRIMARY KEY (sayim_id, ilac_id)
+  )`);
 } // semaKur() sonu
 
 // Eksik hazir kurallari ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir
