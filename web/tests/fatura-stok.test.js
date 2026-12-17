@@ -4,8 +4,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 process.env.ECZAM_FATURA_KLASORU = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-fatura-stok-'));
-const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, sahteSayfaOcr } = require('./helpers');
 const app = require('../server/app');
+// Sahte sayfa baytları gerçek OCR'la okunamaz; maskeleme sahte OCR konumlarıyla çalışır
+app.locals.faturaSayfaOcr = sahteSayfaOcr();
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(100, 7)]);
 const SAYFA = `data:image/jpeg;base64,${JPEG.toString('base64')}`;

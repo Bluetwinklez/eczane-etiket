@@ -16,6 +16,27 @@
   const bugun = () => UI.bugun();
   const ayBasi = () => bugun().slice(0, 8) + '01';
 
+  // Tablo durumu ve çoklu belge ekranı ayrı betikte (Paket 21); sayfa betiğiyle aynı sürüm sorgusuyla yüklenir
+  const BETIK_SURUMU = typeof document !== 'undefined' && document.currentScript?.src ? new URL(document.currentScript.src).search : '';
+  let tabloYukleniyor = null;
+  function tabloModulu() {
+    if (window.FaturaTablo) return Promise.resolve(window.FaturaTablo);
+    if (!tabloYukleniyor) {
+      tabloYukleniyor = new Promise((coz, reddet) => {
+        const s = document.createElement('script');
+        s.src = `js/faturaTablo.js${BETIK_SURUMU}`;
+        s.onload = () => (window.FaturaTablo ? coz(window.FaturaTablo) : reddet(new Error('Fatura tablosu yüklenemedi.')));
+        s.onerror = () => {
+          tabloYukleniyor = null;
+          s.remove();
+          reddet(new Error('Fatura tablosu yüklenemedi; bağlantıyı kontrol edin.'));
+        };
+        document.head.appendChild(s);
+      });
+    }
+    return tabloYukleniyor;
+  }
+
   let ayrintiOturumu = 0;
   const oturumDamgasi = (kullanici) => (kullanici ? `${kullanici.id}-${kullanici.sube_id || ''}` : '');
   const sayfaUrl = (id, n, f, kullanici) => {
@@ -546,8 +567,9 @@
           <a class="dugme" id="fa-excel" href="/api/faturalar/excel?${qs}" download>⬇ Excel'e aktar</a>
           <a class="dugme secondary" id="fa-csv" href="/api/faturalar/csv?${qs}" download title="Kalemler, tek dosya">CSV</a>
           <label class="dugme secondary">Fotoğraf / PDF yükle<input id="fa-foto" type="file" accept="image/*,application/pdf,.pdf" multiple hidden /></label>
+          <button class="secondary" type="button" id="fa-coklu" title="Birden çok faturayı ya da uzun faturaları kuyrukla yükle; sayfaları önizlemede faturalara dağıt">📚 Çoklu belge yükle</button>
           <button class="secondary" type="button" id="fa-kamera" title="Bilgisayar kamerasıyla sayfa sayfa çekin: canlı köşe, bulanıklık ve ışık kontrolü, kırpma ve döndürme">📷 Kamerayla tara</button>
-          ${o.yapay_zeka ? '<label class="form-ipucu" title="İşaretlenirse yalnız bu yüklemenin sayfaları yapay zekâ hizmetine gönderilir; işaretsizse belge cihazdan çıkmaz"><input type="checkbox" id="fa-dis-okuma" /> Yapay zekâ ile oku</label>' : ''}
+          ${!o.yapay_zeka ? '' : o.yz_kalici_izin ? '<span class="form-ipucu" id="fa-yz-kalici" title="Yönetici kalıcı izin verdi; kişisel bilgiler maskelenmiş kopya gönderilir">Yapay zekâ ile okuma: kalıcı izin açık</span>' : '<label class="form-ipucu" title="İşaretlenirse yalnız bu yüklemenin sayfaları yapay zekâ hizmetine gönderilir; işaretsizse belge cihazdan çıkmaz"><input type="checkbox" id="fa-dis-okuma" /> Yapay zekâ ile oku</label>'}
           <button class="secondary" type="button" id="fa-elle">✍️ Elle fatura gir</button>
           <button class="secondary" type="button" id="fa-depodan">${WebDil.t('Depodan fatura al')}</button>
           <label class="dugme secondary">e-Fatura XML<input id="fa-xml" type="file" accept=".xml,.zip,application/xml,text/xml,application/zip" hidden /></label>
@@ -588,7 +610,8 @@
             : '<p class="form-ipucu">Bu süzgeçle fatura yok. Telefondan <b>Fatura Tara</b> ile, yukarıdan fotoğraf / XML yükleyerek ya da fotoğrafı bu alana sürükleyerek ekleyin.</p>'
         }
       </div>
-      <details class="card" id="fa-aylik-kart" ${view.aylikAcik ? 'open' : ''}><summary><b>📅 Tedarikçi bazında aylık toplam</b></summary><div id="fa-aylik" style="margin-top:10px"></div></details>`;
+      <details class="card" id="fa-aylik-kart" ${view.aylikAcik ? 'open' : ''}><summary><b>📅 Tedarikçi bazında aylık toplam</b></summary><div id="fa-aylik" style="margin-top:10px"></div></details>
+      <details class="card" id="fa-hafiza-kart"><summary><b>🧠 Ürün eşleşme hafızası</b></summary><div id="fa-hafiza" style="margin-top:10px"></div></details>`;
 
     // Tedarikci bazinda aylik toplamlar: kart acilinca yuklenir (fatura tarihine gore; okunamayan faturalar sayilmaz)
     const AYLAR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
@@ -621,6 +644,15 @@
       if (aylikKart.open) aylikCiz().catch((err) => UI.toast(err.message, 'error'));
     });
     if (view.aylikAcik) aylikCiz().catch((err) => UI.toast(err.message, 'error'));
+    // Paket 19 hafızası: şubenin öğrenilmiş eşleşmeleri, Unut ve geçmişten geri alma (kart açılınca yüklenir)
+    const hafizaKart = container.querySelector('#fa-hafiza-kart');
+    hafizaKart.addEventListener('toggle', () => {
+      if (hafizaKart.open) tabloModulu().then((FT) => FT.hafizaCiz(container.querySelector('#fa-hafiza'))).catch((err) => UI.toast(err.message, 'error'));
+    });
+    container.querySelector('#fa-coklu').addEventListener('click', () => {
+      view.sekme = 'kuyruk';
+      view.render(view.kok || container);
+    });
 
     const yenile = () => listeCiz(container, view).catch((e) => UI.toast(e.message, 'error'));
     container.querySelector('#fa-tarihsiz')?.addEventListener('click', () => {
@@ -900,7 +932,8 @@
     const guvenSinif = k.guven === 'dusuk' ? 'fa-satir-dusuk' : k.guven === 'orta' ? 'fa-satir-orta' : '';
     const altBilgi = k.ilac_id || (k.uyari_bayraklari && k.uyari_bayraklari.length);
     const partiBilgi = [k.parti_no && `Parti ${k.parti_no}`, k.skt && `SKT ${UI.tarih(k.skt)}`].filter(Boolean).join(' · ');
-    return `<tr data-kalem-id="${Number(k.id) || ''}" data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}" data-parti="${UI.esc(k.parti_no || '')}" data-skt="${UI.esc(k.skt || '')}" data-guven="${UI.esc(k.guven || 'yuksek')}" class="${guvenSinif}">${KOLON.map(([a, , tur, gen]) => `<td style="padding:2px"><input data-a="${a}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' && altBilgi ? `<div class="fa-bag" style="margin-top:2px;white-space:nowrap">${katalogRozeti(k)}${bayrakRozetleri(k)}</div>` : ''}${a === 'urun_adi' && partiBilgi ? `<div class="form-ipucu">${UI.esc(partiBilgi)}</div>` : ''}</td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)} <button type="button" class="secondary" data-sil title="Satırı sil">✕</button> <button type="button" class="secondary" data-bol title="Satırı ikiye böl (miktar, MF, tutar ve KDV paylaştırılır)">÷</button> <button type="button" class="secondary" data-birlestir title="Üstteki satırla birleştir (miktar, MF, tutar ve KDV toplanır)">↑⊕</button></td></tr>`;
+    // data-sira: alan kaynağı (Paket 18) kalem sırasıyla bağlanır; data-bagli: hafızadan bağlı satır da eşleşmiş sayılır
+    return `<tr data-kalem-id="${Number(k.id) || ''}" data-sira="${Number(k.sira) || ''}" data-anahtar="${UI.esc(k._anahtar ?? (Number(k.id) || ''))}" data-bagli="${k.ilac_id ? '1' : ''}" data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}" data-parti="${UI.esc(k.parti_no || '')}" data-skt="${UI.esc(k.skt || '')}" data-guven="${UI.esc(k.guven || 'yuksek')}" class="${guvenSinif}">${KOLON.map(([a, etiket, tur, gen]) => `<td style="padding:2px"><input data-a="${a}" aria-label="${etiket}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' && altBilgi ? `<div class="fa-bag" style="margin-top:2px;white-space:nowrap">${katalogRozeti(k)}${bayrakRozetleri(k)}</div>` : ''}${a === 'urun_adi' && partiBilgi ? `<div class="form-ipucu">${UI.esc(partiBilgi)}</div>` : ''}</td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)} <input type="checkbox" data-sec class="fa-satir-sec" aria-label="Satırı seç (toplu düzenleme ve kopyalama)" title="Toplu düzenleme ve kopyalama için seç" /> <button type="button" class="secondary" data-sil title="Satırı sil">✕</button> <button type="button" class="secondary" data-bol title="Satırı ikiye böl (miktar, MF, tutar ve KDV paylaştırılır)">÷</button> <button type="button" class="secondary" data-birlestir title="Üstteki satırla birleştir (miktar, MF, tutar ve KDV toplanır)">↑⊕</button></td></tr>`;
   };
 
   function fiyatOzeti(f) {
@@ -927,6 +960,11 @@
                     s.oneriler.length
                       ? s.oneriler.map((o) => `<button type="button" class="secondary" data-bagla="${s.sira}" data-ilac-id="${o.id}" title="Bu satırı katalogdaki ürüne bağla">🔗 ${UI.esc(o.ad)}</button>`).join(' ')
                       : '<span class="form-ipucu">Katalogda benzer adlı ürün bulunamadı.</span>'
+                  }${s.gerekce ? `<br><small class="form-ipucu fa-eslesme-gerekce">${s.kural_kodu ? `<code>${UI.esc(s.kural_kodu)}</code> ` : ''}${UI.esc(s.gerekce)}</small>` : ''}${
+                    // Dozu, formu ya da ambalajı farklı adaylar tek tıkla bağlanmaz; neden farklı sayıldıkları gösterilir (Paket 19)
+                    (s.farkli_adaylar || []).length
+                      ? `<ul class="fa-farkli-aday form-ipucu" style="margin:2px 0 0;padding-left:18px">${s.farkli_adaylar.map((o) => `<li>✗ ${UI.esc(o.ad)}: ${UI.esc(o.gerekce || '')}</li>`).join('')}</ul>`
+                      : ''
                   }</li>`
               )
               .join('')}${m.kalan ? `<li class="form-ipucu">+${m.kalan} satır daha</li>` : ''}</ul>`
@@ -963,50 +1001,6 @@
     }
     const oran = sayiAl('kdv_orani');
     if (!kdv.dataset.elle && oran !== null && !bos(tutar) && Number.isFinite(Number(tutar.value) * oran)) kdv.value = String(y2((Number(tutar.value) * oran) / 100));
-  }
-  const metinNorm = (v) => String(v || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr-TR');
-  const barkodNorm = (v) => String(v || '').trim().replace(/\s+/g, '');
-  const sayiOku = (tr, a) => {
-    const ham = deger(tr, a).value.trim();
-    if (ham === '') return null;
-    const n = Number(ham);
-    return Number.isFinite(n) ? n : NaN;
-  };
-  const sayilarUyumlu = (a, b, bosSifir = false) => {
-    const x = a === null && bosSifir ? 0 : a;
-    const y = b === null && bosSifir ? 0 : b;
-    if (x === null && y === null) return true;
-    if (x === null || y === null) return false;
-    return Number.isFinite(x) && Number.isFinite(y) && Math.abs(x - y) <= 1e-6;
-  };
-  function birlestirmeEngeli(ust, alt) {
-    const ustId = Number(ust.dataset.ilac) || null;
-    const altId = Number(alt.dataset.ilac) || null;
-    const ustBarkod = barkodNorm(deger(ust, 'barkod').value);
-    const altBarkod = barkodNorm(deger(alt, 'barkod').value);
-    const ustAd = metinNorm(deger(ust, 'urun_adi').value);
-    const altAd = metinNorm(deger(alt, 'urun_adi').value);
-
-    if (ustId && altId && ustId !== altId) return 'Farklı ürünler birleştirilemez (katalog ürünü farklı).';
-    if (ustBarkod && altBarkod && ustBarkod !== altBarkod) return 'Farklı ürünler birleştirilemez (barkod farklı).';
-    const ayniId = Boolean(ustId && altId && ustId === altId);
-    const ayniBarkod = Boolean(ustBarkod && altBarkod && ustBarkod === altBarkod);
-    const ayniAd = Boolean(ustAd && altAd && ustAd === altAd);
-    if (ustAd && altAd && ustAd !== altAd && !ayniId) return 'Farklı ürünler birleştirilemez (ürün adı farklı).';
-    if (!ayniId && !ayniBarkod && !ayniAd) return 'Farklı veya eksik ürün bilgisi olan satırlar birleştirilemez.';
-
-    const farklar = [];
-    if (metinNorm(deger(ust, 'birim').value) !== metinNorm(deger(alt, 'birim').value)) farklar.push('birim');
-    if (!sayilarUyumlu(sayiOku(ust, 'birim_fiyat'), sayiOku(alt, 'birim_fiyat'))) farklar.push('birim fiyat');
-    if (!sayilarUyumlu(sayiOku(ust, 'iskonto_orani'), sayiOku(alt, 'iskonto_orani'), true)) farklar.push('iskonto');
-    if (!sayilarUyumlu(sayiOku(ust, 'kdv_orani'), sayiOku(alt, 'kdv_orani'))) farklar.push('KDV oranı');
-    const ustParti = metinNorm(ust.dataset.parti);
-    const altParti = metinNorm(alt.dataset.parti);
-    const ustSkt = String(ust.dataset.skt || '').trim();
-    const altSkt = String(alt.dataset.skt || '').trim();
-    if (ustParti !== altParti || ustSkt !== altSkt) farklar.push('parti/SKT');
-    if (farklar.length) return `Satırlar birleştirilemez: ${farklar.join(', ')} farklı.`;
-    return null;
   }
   function satirYardimcilari(form, govde, ozet) {
     const urunListesi = form.querySelector('#fa-urun-listesi');
@@ -1054,7 +1048,10 @@
       if (['miktar', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'tutar'].includes(a)) satiriHesapla(tr);
       if (a === 'urun_adi') {
         // Ad degisince eski katalog baglantisi gecerli degil (barkod katalogdaysa sunucu yine baglar)
-        if (!bulunan.has(el.value)) delete tr.dataset.ilac;
+        if (!bulunan.has(el.value)) {
+          delete tr.dataset.ilac;
+          delete tr.dataset.bagli;
+        }
         // Listeden secildi: urun bilgisi hemen dolar (alandan cikmayi beklemeden)
         else if (tr.dataset.ilac !== String(bulunan.get(el.value).id)) {
           tr.dataset.ilac = String(bulunan.get(el.value).id);
@@ -1130,7 +1127,7 @@
     const beklenenId = view.acik;
     if (!beklenenId) return;
     const oturum = ++ayrintiOturumu;
-    const f = await Api.get(`/api/faturalar/${beklenenId}`);
+    const [f, FT] = await Promise.all([Api.get(`/api/faturalar/${beklenenId}`), tabloModulu()]);
     if (!container.isConnected || view.kok !== container || view.acik !== beklenenId || ayrintiOturumu !== oturum) return;
     const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => sayfaUrl(f.id, i + 1, f, view.kullanici));
     const cariKilitli = Boolean(f.tedarikci_hareket_id && !f.ters_islem_hareket_id);
@@ -1174,7 +1171,8 @@
               <button type="button" class="secondary" data-onizleme="dondur" aria-label="90 derece döndür" title="90° döndür">⟳</button>
             </div>
           </div>
-          <div class="fa-onizleme-alan" role="region" tabindex="0" aria-label="Seçili fatura sayfası önizlemesi"><${sayfalar.length === 1 ? 'button type="button" data-sayfa="1" aria-label="Fatura sayfasını tam ekran aç"' : 'div'} class="fa-onizleme-kutu"><img src="${sayfalar[0]}" alt="Fatura sayfa 1" draggable="false" /></${sayfalar.length === 1 ? 'button' : 'div'}></div>
+          <div class="fa-onizleme-alan" role="region" tabindex="0" aria-label="Seçili fatura sayfası önizlemesi"><${sayfalar.length === 1 ? 'button type="button" data-sayfa="1" aria-label="Fatura sayfasını tam ekran aç"' : 'div'} class="fa-onizleme-kutu"><img src="${sayfalar[0]}" alt="Fatura sayfa 1" draggable="false" /><span class="fa-vurgu-katman" aria-hidden="true" hidden><span class="fa-vurgu-kutu"></span></span></${sayfalar.length === 1 ? 'button' : 'div'}></div>
+          <p class="fa-kaynak-bilgi form-ipucu" id="fa-kaynak-bilgi" aria-live="polite">Tablodaki ya da başlıktaki bir alana tıklayınca kaynağı ve belgedeki satırı burada görünür.</p>
           ${sayfalar.length > 1 ? `<div class="fa-onizleme-kucukler" role="group" aria-label="Fatura sayfaları">${sayfalar.map((u, i) => `<button type="button" class="fa-sayfa-resim secondary${i === 0 ? ' aktif' : ''}" data-sayfa="${i + 1}" aria-label="Sayfa ${i + 1}" aria-pressed="${i === 0 ? 'true' : 'false'}" title="Sayfa ${i + 1}"><img src="${u}" alt="Fatura sayfa ${i + 1}" loading="lazy" /><span class="fa-sayfa-no">${i + 1}</span></button>`).join('')}</div>` : ''}
         </div>` : ''}
         <form id="fa-form" class="card" style="min-width:0">
@@ -1203,12 +1201,26 @@
                 : '';
             })()}
           </div>
+          ${kilitli ? '' : `<div class="fa-tablo-araclar" role="toolbar" aria-label="Kalem tablosu araçları">
+            <button type="button" class="secondary" id="fa-tablo-geri" title="Geri al (Ctrl+Z)" disabled>↶ Geri al</button>
+            <button type="button" class="secondary" id="fa-tablo-ileri" title="İleri al (Ctrl+Y)" disabled>↷ İleri al</button>
+            <button type="button" class="secondary" id="fa-sonraki-hata" title="Sonraki hatalı alan (F8; önceki: Shift+F8)">⚠ Sonraki hata</button>
+            <button type="button" class="secondary" id="fa-yalniz-hatali" aria-pressed="false" title="Yalnız hatalı alanı olan satırları göster">Yalnız hatalı satırlar</button>
+            <span class="fa-toplu"><label for="fa-toplu-alan">Seçili satırlarda</label>
+              <select id="fa-toplu-alan">${KOLON.map(([a, e]) => `<option value="${a}"${a === 'kdv_orani' ? ' selected' : ''}>${e}</option>`).join('')}</select>
+              <input id="fa-toplu-deger" aria-label="Seçili satırlara yazılacak değer" placeholder="Yeni değer" autocomplete="off" />
+              <button type="button" class="secondary" id="fa-toplu-uygula">Uygula</button></span>
+          </div>
+          <p class="form-ipucu fa-hata-bilgi" id="fa-hata-bilgi" role="status" aria-live="polite"></p>`}
           <div class="tablo-kaydir"><table id="fa-kalemler"><thead><tr>${KOLON.map(([, e]) => `<th>${e}</th>`).join('')}<th></th></tr></thead>
             <tbody>${f.kalemler.map(satirHtml).join('')}</tbody>
             <tfoot><tr><td colspan="${KOLON.length + 1}"><span id="fa-ozet" class="form-ipucu"></span> <button type="button" class="secondary" id="fa-toplam-doldur" title="Faturanın KDV hariç, KDV ve ödenecek toplam alanlarını satırların toplamıyla doldurur">Toplamları satırlardan doldur</button></td></tr></tfoot></table></div>
+          <div class="fa-sabit-toplam" id="fa-sabit-toplam" role="group" aria-label="Fatura toplam özeti">
+            <span data-t="faturada"></span><span data-t="hesaplanan"></span><span data-t="fark"></span><span data-t="kontrol"></span><span data-t="eslesmeyen"></span><span data-t="adet"></span>
+          </div>
           <div class="modal-actions" style="justify-content:space-between;flex-wrap:wrap">
             <button type="button" class="secondary" id="fa-ekle" title="Alt+N">+ Satır ekle</button>
-            <small class="form-ipucu" id="fa-kisayollar">Kısayollar: Ctrl+S kaydet · Ctrl+Enter kaydet ve onayla · Alt+N satır ekle · Esc listeye dön (bir alana yazmıyorken)</small>
+            <small class="form-ipucu" id="fa-kisayollar">Kısayollar: Ctrl+S kaydet · Ctrl+Enter kaydet ve onayla · Alt+N satır ekle · Ctrl+Z geri al · Ctrl+Y ileri al · F8 sonraki hata · Tablodan kopyalanan hücreler yapıştırılabilir · Esc listeye dön (bir alana yazmıyorken)</small>
             <span style="display:flex;gap:8px;align-items:center">${f.durum === 'onaylandi' && f.onay_kontrol && !kilitli ? `<small class="form-ipucu">Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} · ${UI.tarih(f.onay_kontrol.zaman)}</small>` : ''}<button type="submit" ${kilitli ? 'disabled' : ''}>Kaydet</button><button type="submit" data-onay="1" id="fa-onayla" ${kilitli ? 'disabled' : ''}>Kaydet ve onayla</button></span>
           </div>
         </form>
@@ -1218,11 +1230,33 @@
     const govde = form.querySelector('#fa-kalemler tbody');
     // Yan onizleme: secili sayfa degistirme, 90 derece dondurme, yakinlastirma ve secili sayfayi tam ekranda acma (formu bozmadan)
     const onizlemeKart = container.querySelector('.fa-onizleme-kart');
+    // Alan vurgusu (Paket 21): seçili hücrenin kaynağındaki satır kutusu önizlemede çizilir
+    let alanVurgula = null;
     if (onizlemeKart) {
-      const onizleme = { sayfa: 1, olcek: 1, aci: 0 };
+      const onizleme = { sayfa: 1, olcek: 1, aci: 0, vurgu: null };
       const alan = onizlemeKart.querySelector('.fa-onizleme-alan');
       const kutu = onizlemeKart.querySelector('.fa-onizleme-kutu');
       const img = kutu.querySelector('img');
+      const katman = kutu.querySelector('.fa-vurgu-katman');
+      const vurguKutusu = katman.querySelector('.fa-vurgu-kutu');
+      // PDF metin katmanı konumu sayfa biriminde: sayfa boyutu özgün belgenin metin katmanından bir kez alınır
+      const pdfBoyutlari = new Map();
+      const pdfSayfaBoyutu = async (belgeId, n) => {
+        if (!pdfBoyutlari.has(belgeId)) pdfBoyutlari.set(belgeId, Api.get(`/api/faturalar/${f.id}/ozgun/${belgeId}/metin`).then((m) => m.sayfalar || []).catch(() => []));
+        const s = (await pdfBoyutlari.get(belgeId)).find((x) => x.n === n);
+        return s ? { genislik: s.genislik, yukseklik: s.yukseklik } : null;
+      };
+      const vurguyuYerlestir = () => {
+        const v = onizleme.vurgu;
+        const kutuYuzde = v && v.sayfa === onizleme.sayfa && img.naturalWidth
+          ? FT.konumKutusu({ konum: v.konum, yol: v.yol, gorsel: { genislik: img.naturalWidth, yukseklik: img.naturalHeight }, pdfSayfa: v.pdfSayfa })
+          : null;
+        katman.hidden = !kutuYuzde;
+        onizlemeKart.dataset.vurgu = kutuYuzde ? '1' : '0';
+        if (!kutuYuzde) return;
+        Object.assign(katman.style, { width: img.style.width, height: img.style.height, transform: img.style.transform });
+        Object.assign(vurguKutusu.style, { left: `${kutuYuzde.sol}%`, top: `${kutuYuzde.ust}%`, width: `${kutuYuzde.en}%`, height: `${kutuYuzde.boy}%` });
+      };
       const durumEl = onizlemeKart.querySelector('.fa-onizleme-durum');
       const baslik = `${f.tedarikci_ad || 'Fatura'}${f.fatura_no ? ' · ' + f.fatura_no : ''}`;
       const yerlestir = () => {
@@ -1239,6 +1273,7 @@
         img.style.width = `${Math.round(gw * o)}px`;
         img.style.height = `${Math.round(gh * o)}px`;
         img.style.transform = `translate(-50%, -50%) rotate(${onizleme.aci}deg)`;
+        vurguyuYerlestir();
       };
       img.addEventListener('load', yerlestir);
       const cizim = () => {
@@ -1303,6 +1338,25 @@
       });
       boyutGozlemcisi.observe(alan);
       cizim();
+      // kaynak: { sayfa, konum, yol, ozgun_belge_id } ya da null (vurgu kalkar). Sayfa değişirse önizleme o sayfaya geçer.
+      alanVurgula = async (kaynak) => {
+        const v = kaynak && kaynak.konum && kaynak.sayfa >= 1 && kaynak.sayfa <= sayfalar.length ? { ...kaynak } : null;
+        if (v && v.yol === 'pdf_metin') v.pdfSayfa = v.ozgun_belge_id ? await pdfSayfaBoyutu(v.ozgun_belge_id, v.sayfa) : null;
+        if (!onizlemeKart.isConnected) return false;
+        onizleme.vurgu = v;
+        if (v && onizleme.sayfa !== v.sayfa) {
+          onizleme.sayfa = v.sayfa;
+          cizim();
+        } else vurguyuYerlestir();
+        // Yalnız önizleme alanı kaydırılır; sayfa kaydırılmaz (telefonda yazılan hücre ekrandan kaçmasın)
+        if (v && !katman.hidden) {
+          const a = alan.getBoundingClientRect();
+          const b = vurguKutusu.getBoundingClientRect();
+          if (b.top < a.top || b.bottom > a.bottom) alan.scrollTop += b.top - a.top - a.height / 3;
+          if (b.left < a.left || b.right > a.right) alan.scrollLeft += b.left - a.left - 8;
+        }
+        return Boolean(v && !katman.hidden);
+      };
     }
     // Uzerinde calisilan kalem satiri vurgulanir: resimle tabloyu yan yana karsilastirirken satir kaybolmasin
     govde.addEventListener('focusin', (e) => {
@@ -1319,95 +1373,200 @@
       });
       form.querySelector('#fa-ozet').textContent = `Satırlar: KDV hariç ${UI.tl(net)} · KDV ${UI.tl(kdv)} · Toplam ${UI.tl(net + kdv)}`;
     };
+    // ---- Paket 21: tablo durumu (geri/ileri, yapıştırma, toplu düzenleme, hata gezintisi, sabit toplam, alan kaynağı) ----
+    // Tablo DOM'dan durum nesnesine okunur; yapısal işlemler (böl, birleştir, yapıştır, toplu düzenle, geri al) saf işlevle
+    // yeni durumu üretir ve tablo yeniden çizilir. Rozet bilgisi kalem kimliğiyle kalemMeta'dan gelir.
+    const araclar = !kilitli;
+    const kalemMeta = new Map(f.kalemler.map((k) => [String(k.id), k]));
+    const satirlarEl = () => [...govde.querySelectorAll('tr')];
+    const trOku = (tr) => {
+      const s = {
+        _elle: {}, _anahtar: tr.dataset.anahtar || '',
+        _ds: { kalemId: tr.dataset.kalemId || '', sira: tr.dataset.sira || '', ilac: tr.dataset.ilac || '', bagli: tr.dataset.bagli || '', parti: tr.dataset.parti || '', skt: tr.dataset.skt || '', guven: tr.dataset.guven || 'yuksek' }
+      };
+      for (const a of FT.ALANLAR) s[a] = deger(tr, a)?.value ?? '';
+      for (const a of FT.OTOMATIK) if (deger(tr, a)?.dataset.elle) s._elle[a] = true;
+      return s;
+    };
+    const tabloDurumu = () => satirlarEl().map(trOku);
+    const satirGorunumu = (s) => {
+      const meta = (s._anahtar && kalemMeta.get(s._anahtar)) || {};
+      const v = { ...meta, _anahtar: s._anahtar || '' };
+      for (const a of FT.ALANLAR) v[a] = s[a];
+      Object.assign(v, { id: Number(s._ds.kalemId) || null, sira: Number(s._ds.sira) || null, parti_no: s._ds.parti || null, skt: s._ds.skt || null, guven: s._ds.guven || 'yuksek' });
+      if (s._ds.ilac) {
+        v.ilac_id = Number(s._ds.ilac);
+        if (meta.ilac_kaynak === 'hafiza') v.ilac_kaynak = 'elle';
+      } else v.ilac_id = s._ds.bagli && meta.ilac_kaynak === 'hafiza' ? meta.ilac_id : null;
+      return v;
+    };
+    const hucreKonumu = (el) => {
+      const tr = el?.closest?.('#fa-kalemler tbody tr');
+      if (!tr || !el.dataset?.a) return null;
+      return { satir: satirlarEl().indexOf(tr), alan: el.dataset.a };
+    };
+    let yalnizSupheli = false;
+    let yalnizHatali = false;
+    let sonHatalar = [];
+    const filtreleriUygula = () => {
+      const hatali = new Set(sonHatalar.map((h) => h.satir));
+      satirlarEl().forEach((tr, i) => {
+        tr.hidden = (yalnizSupheli && tr.dataset.guven === 'yuksek') || (yalnizHatali && !hatali.has(i));
+      });
+    };
+    const hataBilgi = form.querySelector('#fa-hata-bilgi');
+    const hatalariIsaretle = () => {
+      if (!araclar) return;
+      sonHatalar = FT.hatalar(tabloDurumu());
+      const satirlar = satirlarEl();
+      govde.querySelectorAll('[aria-invalid="true"]').forEach((el) => {
+        el.removeAttribute('aria-invalid');
+        el.classList.remove('fa-hucre-kritik', 'fa-hucre-uyari');
+        delete el.dataset.hata;
+      });
+      for (const h of sonHatalar) {
+        const el = satirlar[h.satir]?.querySelector(`[data-a=${h.alan}]`);
+        if (!el) continue;
+        el.setAttribute('aria-invalid', 'true');
+        el.classList.add(`fa-hucre-${h.seviye}`);
+        el.dataset.hata = el.dataset.hata ? `${el.dataset.hata}; ${h.mesaj}` : h.mesaj;
+      }
+    };
+    let kaynaklar = null;
+    let kaynakKontrol = 0;
+    const sabitKutu = form.querySelector('#fa-sabit-toplam');
+    // Faturada yazan toplam boşsa fark "hesaplanamadı" görünür; eksik değer sıfır sayılmaz
+    const sabitGuncelle = () => {
+      const o = FT.ozet(tabloDurumu(), form.elements.toplam.value, kaynakKontrol);
+      const yaz = (t, metin, sinif = '') => {
+        const s = sabitKutu.querySelector(`[data-t=${t}]`);
+        s.textContent = metin;
+        s.className = sinif;
+      };
+      const adet = (n) => n.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+      yaz('faturada', `Faturada yazan: ${o.faturada === null ? 'okunmadı' : UI.tl(o.faturada)}`);
+      yaz('hesaplanan', `Hesaplanan: ${UI.tl(o.hesaplanan)}`);
+      yaz('fark', o.fark === null ? '⚠ Fark: hesaplanamadı' : o.fark === 0 ? '✓ Fark yok' : `✗ Fark: ${UI.tl(o.fark)}`, `badge ${o.fark === null ? 'warn' : o.fark === 0 ? 'ok' : 'danger'}`);
+      yaz('kontrol', `${o.kontrol ? '⚠' : '✓'} Kontrol bekleyen alan: ${o.kontrol}`, `badge ${o.kontrol ? 'warn' : 'ok'}`);
+      yaz('eslesmeyen', `${o.eslesmeyen ? '⚠' : '✓'} Eşleşmeyen ürün: ${o.eslesmeyen}`, `badge ${o.eslesmeyen ? 'warn' : 'ok'}`);
+      yaz('adet', `Toplam adet: ${adet(o.adet)}${o.mf ? ` + ${adet(o.mf)} MF` : ''} (${o.urun} ürün)`);
+      sabitKutu.dataset.fark = o.fark === null ? '' : String(o.fark);
+    };
+    const tabloyuYaz = (satirlar, odak = null) => {
+      govde.innerHTML = satirlar.map((s) => satirHtml(satirGorunumu(s))).join('');
+      satirlarEl().forEach((tr, i) => {
+        const s = satirlar[i];
+        for (const a of FT.OTOMATIK) {
+          const el = deger(tr, a);
+          if (s._elle[a] && el.value !== '') el.dataset.elle = '1';
+          else delete el.dataset.elle;
+        }
+        tr.dataset.ilac = s._ds.ilac || '';
+        tr.dataset.bagli = s._ds.bagli || '';
+      });
+      ozet();
+      hatalariIsaretle();
+      filtreleriUygula();
+      sabitGuncelle();
+      if (odak) satirlarEl()[odak.satir]?.querySelector(`[data-a=${odak.alan}]`)?.focus();
+    };
+    const BASLIK_ALANLARI = ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'belge_tipi', 'ettn', 'para_birimi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar'];
+    const anlik = () => ({ baslik: Object.fromEntries(BASLIK_ALANLARI.map((a) => [a, form.elements[a]?.value ?? ''])), satirlar: tabloDurumu() });
+    const geriBtn = form.querySelector('#fa-tablo-geri');
+    const ileriBtn = form.querySelector('#fa-tablo-ileri');
+    let gecmis = null;
+    const gecmisDugmeleri = () => {
+      if (!gecmis) return;
+      geriBtn.disabled = !gecmis.geriVar();
+      ileriBtn.disabled = !gecmis.ileriVar();
+    };
+    const gecmiseYaz = () => {
+      if (!gecmis) return;
+      gecmis.kaydet(anlik());
+      gecmisDugmeleri();
+    };
+    const gecmisiUygula = (d) => {
+      if (!d) return;
+      const odak = hucreKonumu(document.activeElement);
+      for (const [a, v] of Object.entries(d.baslik)) if (form.elements[a]) form.elements[a].value = v;
+      tabloyuYaz(d.satirlar, odak && odak.satir < d.satirlar.length ? odak : null);
+      gecmisDugmeleri();
+      UI.toast(`${d.satirlar.length} satır geri yüklendi`);
+    };
+    const geriAl = () => {
+      gecmiseYaz();
+      gecmisiUygula(gecmis?.geriAl());
+    };
+    const ileriAl = () => {
+      gecmiseYaz();
+      gecmisiUygula(gecmis?.ileriAl());
+    };
+    const hataGit = (geri = false) => {
+      hatalariIsaretle();
+      if (!sonHatalar.length) {
+        hataBilgi.textContent = '✓ Hatalı alan yok.';
+        return;
+      }
+      const h = FT.sonrakiHata(sonHatalar, hucreKonumu(document.activeElement), geri);
+      const tr = satirlarEl()[h.satir];
+      tr.hidden = false;
+      const el = tr.querySelector(`[data-a=${h.alan}]`);
+      el.focus();
+      try {
+        el.select();
+      } catch {
+        /* sayı alanında seçim desteklenmeyebilir */
+      }
+      hataBilgi.textContent = `⚠ ${sonHatalar.indexOf(h) + 1}/${sonHatalar.length} · ${h.satir + 1}. satır · ${FT.ALAN_ADI[h.alan]}: ${h.mesaj}`;
+    };
+    const secililer = () => satirlarEl().map((tr, i) => (tr.querySelector('[data-sec]')?.checked ? i : -1)).filter((i) => i >= 0);
+
     ozet();
     satirYardimcilari(form, govde, ozet);
     govde.addEventListener('input', ozet);
+    let denetimGecikme;
+    form.addEventListener('input', () => {
+      clearTimeout(denetimGecikme);
+      denetimGecikme = setTimeout(() => {
+        if (!form.isConnected) return;
+        hatalariIsaretle();
+        sabitGuncelle();
+      }, 150);
+    });
+    form.addEventListener('change', (e) => {
+      if (e.target.closest?.('.fa-tablo-araclar') || e.target.matches?.('[data-sec]')) return;
+      gecmiseYaz();
+    });
     govde.addEventListener('click', async (e) => {
+      const tr = e.target.closest('tr');
+      const i = tr ? satirlarEl().indexOf(tr) : -1;
       if (e.target.closest('[data-bol]')) {
-        const tr = e.target.closest('tr');
-        const oku = (a) => deger(tr, a).value;
-        const paylas = (val, tam) => {
-          if (val === '' || val === null || val === undefined) return ['', ''];
-          const n = Number(val);
-          if (!Number.isFinite(n) || n <= 0) return [val, ''];
-          if (tam && Number.isInteger(n) && n >= 1) {
-            const a = Math.ceil(n / 2);
-            return [a, n - a];
-          }
-          const a = y2(n / 2);
-          return [a, y2(n - a)];
-        };
-        const miktarHam = oku('miktar');
-        const [m1, m2] = paylas(miktarHam, true);
-        const [mf1, mf2] = paylas(oku('mf'), true);
-        const oran = Number(miktarHam) > 0 && Number(m1) > 0 ? Number(m1) / Number(miktarHam) : 0.5;
-        const orantila = (val) => {
-          if (val === '' || val === null || val === undefined) return ['', ''];
-          const n = Number(val);
-          if (!Number.isFinite(n)) return [val, ''];
-          const a = y2(n * oran);
-          return [a, y2(n - a)];
-        };
-        const [t1, t2] = orantila(oku('tutar'));
-        const [k1, k2] = orantila(oku('kdv_tutari'));
-        const yaz = (a, v, elle) => {
-          const el = deger(tr, a);
-          el.value = v === '' ? '' : String(v);
-          if (elle && el.value !== '') el.dataset.elle = '1';
-        };
-        yaz('miktar', m1);
-        yaz('mf', mf1);
-        yaz('tutar', t1, true);
-        yaz('kdv_tutari', k1, true);
-        tr.insertAdjacentHTML(
-          'afterend',
-          satirHtml({
-            urun_adi: oku('urun_adi'),
-            barkod: oku('barkod'),
-            miktar: m2 === '' ? null : m2,
-            mf: mf2 === '' ? null : mf2,
-            birim: oku('birim'),
-            birim_fiyat: oku('birim_fiyat') === '' ? null : Number(oku('birim_fiyat')),
-            iskonto_orani: oku('iskonto_orani') === '' ? null : Number(oku('iskonto_orani')),
-            kdv_orani: oku('kdv_orani') === '' ? null : Number(oku('kdv_orani')),
-            kdv_tutari: k2 === '' ? null : k2,
-            tutar: t2 === '' ? null : t2,
-            ilac_id: Number(tr.dataset.ilac) || null,
-            parti_no: tr.dataset.parti || null,
-            skt: tr.dataset.skt || null,
-            guven: tr.dataset.guven || 'yuksek'
-          })
-        );
-        ozet();
-        tr.nextElementSibling?.querySelector('[data-a=miktar]')?.focus();
+        gecmiseYaz();
+        const r = FT.bol(tabloDurumu(), i);
+        tabloyuYaz(r.satirlar, { satir: r.odak, alan: 'miktar' });
+        gecmiseYaz();
         return;
       }
       if (e.target.closest('[data-birlestir]')) {
-        const tr = e.target.closest('tr');
-        let ust = tr.previousElementSibling;
-        while (ust && ust.hidden) ust = ust.previousElementSibling;
-        if (!ust) return UI.toast('Birleştirilecek üst satır yok');
-        const engel = birlestirmeEngeli(ust, tr);
-        if (engel) return UI.toast(engel, 'error');
-        if (!ust.dataset.ilac && tr.dataset.ilac) ust.dataset.ilac = tr.dataset.ilac;
-        if (bos(deger(ust, 'barkod')) && !bos(deger(tr, 'barkod'))) deger(ust, 'barkod').value = deger(tr, 'barkod').value;
-        if (bos(deger(ust, 'urun_adi')) && !bos(deger(tr, 'urun_adi'))) deger(ust, 'urun_adi').value = deger(tr, 'urun_adi').value;
-        for (const a of ['miktar', 'mf', 'tutar', 'kdv_tutari']) {
-          const ustEl = deger(ust, a);
-          const altEl = deger(tr, a);
-          if (bos(ustEl) && bos(altEl)) continue;
-          const toplam = (Number(ustEl.value) || 0) + (Number(altEl.value) || 0);
-          ustEl.value = String(y2(toplam));
-          if (a === 'tutar' || a === 'kdv_tutari') ustEl.dataset.elle = '1';
-        }
-        tr.remove();
-        ozet();
-        deger(ust, 'miktar')?.focus();
+        const satirlar = satirlarEl();
+        let ust = i - 1;
+        while (ust >= 0 && satirlar[ust].hidden) ust -= 1;
+        if (ust < 0) return UI.toast('Birleştirilecek üst satır yok');
+        gecmiseYaz();
+        const r = FT.birlestir(tabloDurumu(), i, ust);
+        if (r.hata) return UI.toast(r.hata, 'error');
+        tabloyuYaz(r.satirlar, { satir: r.odak, alan: 'miktar' });
+        gecmiseYaz();
         return;
       }
       if (e.target.closest('[data-sil]')) {
-        e.target.closest('tr').remove();
+        gecmiseYaz();
+        tr.remove();
         ozet();
+        hatalariIsaretle();
+        sabitGuncelle();
+        gecmiseYaz();
+        return;
       }
       // Onceki faturadan gelen yanlis baglanti: kaldirilir ve bu tedarikci icin unutulur
       const unut = e.target.closest('[data-unut]');
@@ -1426,7 +1585,118 @@
     form.querySelector('#fa-ekle').addEventListener('click', () => {
       govde.insertAdjacentHTML('beforeend', satirHtml({}));
       govde.lastElementChild.querySelector('input').focus();
+      hatalariIsaretle();
+      sabitGuncelle();
+      gecmiseYaz();
     });
+    if (araclar) {
+      // Tablolama programından kopyalanan bölge odaktaki hücreden başlayarak yazılır
+      govde.addEventListener('paste', (e) => {
+        const hedef = e.target.closest?.('[data-a]');
+        const metin = e.clipboardData?.getData('text/plain') ?? '';
+        if (!hedef || !FT.cokHucreliMi(metin)) return;
+        e.preventDefault();
+        gecmiseYaz();
+        const konum = hucreKonumu(hedef);
+        const r = FT.yapistir(tabloDurumu(), konum, FT.yapistirmaCoz(metin));
+        tabloyuYaz(r.satirlar, konum);
+        gecmiseYaz();
+        UI.toast(`${r.degisen} hücre yapıştırıldı${r.eklenen ? `, ${r.eklenen} satır eklendi` : ''}${r.atlanan ? `; ${r.atlanan} hücre sayıya çevrilemediği ya da tabloya sığmadığı için atlandı` : ''}`, r.atlanan ? 'error' : 'success');
+      });
+      // Seçili satırlar sekmeyle ayrılmış metin olarak kopyalanır (hücrede metin seçiliyse tarayıcının kopyalaması geçerli)
+      govde.addEventListener('copy', (e) => {
+        const secili = secililer();
+        if (!secili.length) return;
+        const el = e.target;
+        if (el?.matches?.('input[data-a]') && typeof el.selectionStart === 'number' && el.selectionStart !== el.selectionEnd) return;
+        e.preventDefault();
+        e.clipboardData.setData('text/plain', FT.kopyalaMetni(tabloDurumu(), secili));
+        UI.toast(`${secili.length} satır kopyalandı`);
+      });
+      govde.addEventListener('focusin', (e) => {
+        if (!e.target.matches?.('[data-a]')) return;
+        hataBilgi.textContent = e.target.dataset.hata ? `⚠ ${FT.ALAN_ADI[e.target.dataset.a]}: ${e.target.dataset.hata}` : '';
+      });
+      geriBtn.addEventListener('click', geriAl);
+      ileriBtn.addEventListener('click', ileriAl);
+      form.querySelector('#fa-sonraki-hata').addEventListener('click', () => hataGit(false));
+      form.querySelector('#fa-yalniz-hatali').addEventListener('click', (e) => {
+        yalnizHatali = !yalnizHatali;
+        e.currentTarget.setAttribute('aria-pressed', String(yalnizHatali));
+        e.currentTarget.classList.toggle('active', yalnizHatali);
+        hatalariIsaretle();
+        filtreleriUygula();
+      });
+      const topluUygula = () => {
+        const alan = form.querySelector('#fa-toplu-alan').value;
+        const secili = secililer();
+        gecmiseYaz();
+        const r = FT.topluDuzenle(tabloDurumu(), secili, alan, form.querySelector('#fa-toplu-deger').value);
+        if (r.hata) return UI.toast(r.hata, 'error');
+        tabloyuYaz(r.satirlar);
+        const satirlar = satirlarEl();
+        for (const i of secili) {
+          const kutu = satirlar[i]?.querySelector('[data-sec]');
+          if (kutu) kutu.checked = true;
+        }
+        gecmiseYaz();
+        UI.toast(`${r.degisen} satırda ${FT.ALAN_ADI[alan]} güncellendi`, 'success');
+      };
+      form.querySelector('#fa-toplu-uygula').addEventListener('click', topluUygula);
+      // Değer kutusunda Enter formu göndermez, toplu düzenlemeyi uygular
+      form.querySelector('#fa-toplu-deger').addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        topluUygula();
+      });
+    }
+    // Seçili alanın kaynağı: okuma yolu, sayfa, güven, belgedeki satır ve önizlemede satır kutusu
+    const kaynakBilgi = container.querySelector('#fa-kaynak-bilgi');
+    let kaynakIstegi = 0;
+    form.addEventListener('focusin', async (e) => {
+      if (!kaynakBilgi) return;
+      const el = e.target;
+      let alanAdi;
+      let ad;
+      let kalemSira = null;
+      if (el.matches?.('#fa-kalemler [data-a]')) {
+        alanAdi = el.dataset.a;
+        ad = `${satirlarEl().indexOf(el.closest('tr')) + 1}. satır ${FT.ALAN_ADI[alanAdi]}`;
+        kalemSira = Number(el.closest('tr').dataset.sira) || null;
+        if (!kalemSira) {
+          kaynakBilgi.textContent = `${ad}: bu satır elle eklendi; belgede kaynağı yok.`;
+          kaynakBilgi.dataset.alan = alanAdi;
+          alanVurgula?.(null);
+          return;
+        }
+      } else if (el.name && BASLIK_ALANLARI.includes(el.name)) {
+        alanAdi = el.name;
+        ad = el.closest('div')?.querySelector('label')?.textContent?.trim() || alanAdi;
+      } else return;
+      const istek = ++kaynakIstegi;
+      const k = FT.kaynakBul(kaynaklar, { kalemSira, alan: alanAdi });
+      kaynakBilgi.dataset.alan = alanAdi;
+      if (!kaynaklar) {
+        kaynakBilgi.textContent = `${ad}: alan kaynakları yükleniyor…`;
+        return;
+      }
+      const parcalar = k
+        ? [FT.YOL_ADI[k.yol] || 'kaynağı belirsiz', k.sayfa ? `sayfa ${k.sayfa}` : null, k.guven !== null && k.guven !== undefined ? `güven %${k.guven}` : null,
+          k.kontrol ? `kontrol gerekli${k.gerekce ? ': ' + k.gerekce : ''}` : null, k.xml_yolu ? `XML: ${k.xml_yolu}` : null,
+          k.orijinal_metin ? `belgedeki satır: “${k.orijinal_metin}”` : null].filter(Boolean)
+        : ['kaynak kaydı yok (elle girilmiş ya da eski kayıt)'];
+      kaynakBilgi.textContent = `${ad}: ${parcalar.join(' · ')}`;
+      const cizildi = alanVurgula ? await alanVurgula(k) : false;
+      if (istek !== kaynakIstegi || !kaynakBilgi.isConnected) return;
+      if (k && !cizildi) kaynakBilgi.textContent += ' · belgede konum bilgisi yok';
+      kaynakBilgi.dataset.vurgu = cizildi ? '1' : '0';
+    });
+    Api.get(`/api/faturalar/${f.id}/kaynaklar`).then((k) => {
+      if (ayrintiOturumu !== oturum || !form.isConnected) return;
+      kaynaklar = k.guncel || null;
+      kaynakKontrol = k.guncel?.ozet?.kontrol_sayisi || 0;
+      sabitGuncelle();
+    }).catch(() => {});
     const elleGir = () => {
       container.querySelector('#fa-elle-kart')?.remove();
       if (!govde.querySelector('tr')) form.querySelector('#fa-ekle').click();
@@ -1437,6 +1707,12 @@
     if (view.elleBasla) {
       view.elleBasla = false;
       elleGir();
+    }
+    hatalariIsaretle();
+    sabitGuncelle();
+    if (araclar) {
+      gecmis = FT.gecmisOlustur(anlik());
+      gecmisDugmeleri();
     }
     const kaydetDugmesi = form.querySelector('button[type=submit]:not([data-onay])');
     const onayDugmesi = form.querySelector('#fa-onayla');
@@ -1513,6 +1789,11 @@
         }
       }
     });
+    const tabloKisayoluMu = () => {
+      const a = document.activeElement;
+      if (!a || a === document.body) return true;
+      return form.contains(a) && a.id !== 'fa-toplu-deger';
+    };
     // Klavye kisayollari (ayrinti acikken). Sayfa yeniden cizilince eski dinleyici kendini kaldirir.
     const kisayol = (e) => {
       if (!form.isConnected) {
@@ -1536,6 +1817,15 @@
       if (ctrl && (e.key === 's' || e.key === 'S')) tikla('button[type=submit]:not([data-onay])');
       else if (ctrl && e.key === 'Enter') tikla('#fa-onayla');
       else if (e.altKey && (e.key === 'n' || e.key === 'N')) tikla('#fa-ekle');
+      // Tablo geçmişi ve hata gezintisi (Paket 21): odak formdayken; toplu değer kutusunda tarayıcının geri alması kalır
+      else if (araclar && ctrl && !e.altKey && ['z', 'Z', 'y', 'Y'].includes(e.key) && tabloKisayoluMu()) {
+        e.preventDefault();
+        if (e.key === 'y' || e.key === 'Y' || e.shiftKey) ileriAl();
+        else geriAl();
+      } else if (araclar && e.key === 'F8' && !ctrl && !e.altKey) {
+        e.preventDefault();
+        hataGit(e.shiftKey);
+      }
       // Esc bir alana yazarken basilirsa kaydedilmemis duzeltmeler kaybolmasin: yalnizca odak alanda degilken
       else if (e.key === 'Escape' && !ctrl && !e.altKey && !(document.activeElement && document.activeElement.matches('input, textarea, select'))) {
         e.preventDefault();
@@ -1566,26 +1856,27 @@
         UI.toast(err.message, 'error');
       }
     });
-    let yalnizSupheli = false;
     container.querySelector('#fa-supheli-suz')?.addEventListener('click', (e) => {
       yalnizSupheli = !yalnizSupheli;
       e.currentTarget.classList.toggle('active', yalnizSupheli);
-      govde.querySelectorAll('tr[data-guven="yuksek"]').forEach((tr) => {
-        tr.hidden = yalnizSupheli;
-      });
+      filtreleriUygula();
     });
     container.querySelector('#fa-supheli-uste')?.addEventListener('click', () => {
       const sira = { dusuk: 0, orta: 1, yuksek: 2 };
       const satirlar = [...govde.querySelectorAll('tr')];
       satirlar.sort((a, b) => (sira[a.dataset.guven] ?? 2) - (sira[b.dataset.guven] ?? 2));
       for (const tr of satirlar) govde.appendChild(tr);
+      hatalariIsaretle();
+      filtreleriUygula();
+      gecmiseYaz();
     });
     const oku = container.querySelector('#fa-oku');
     if (oku)
       oku.addEventListener('click', async () => {
         if (f.kalemler.length && !(await UI.confirmSil('Yeniden okununca elle yaptığınız düzeltmeler kaybolur. Devam edilsin mi?'))) return;
-        // Belge bazında dış aktarım onayı (Paket 18): sayfalar yalnız bu onayla yapay zekâ hizmetine gider
-        if (!(await UI.onay('Bu faturanın sayfa görüntüleri okunmak üzere yapay zekâ hizmetine gönderilecek. Bu belge için onaylıyor musunuz?', { baslik: 'Dış hizmete gönderim', onayMetni: 'Gönder ve oku' }))) return;
+        // Belge bazında dış aktarım onayı (Paket 18): sayfalar yalnız bu onayla ya da şubenin kalıcı izniyle gider
+        const kalici = await Api.get('/api/faturalar/yz-izni').then((d) => d.kalici_izin.acik, () => false);
+        if (!kalici && !(await UI.onay('Bu faturanın sayfa görüntüleri okunmak üzere yapay zekâ hizmetine gönderilecek. Bu belge için onaylıyor musunuz?', { baslik: 'Dış hizmete gönderim', onayMetni: 'Gönder ve oku' }))) return;
         const kok = view.kok || container;
         try {
           await SayfaIsleri.izle(kok, async () => {
@@ -1661,10 +1952,23 @@
       onayDugmesi.disabled = kaydediliyor || eksik > 0;
       onayDugmesi.title = eksik ? 'Önce kontrol listesindeki sorunlu maddeleri işaretleyin' : '';
     };
-    function kontrolCiz(maddeler) {
+    // Birleşik kontrol kuralları (Paket 19): seviye, grup, kural kodu ve gerekçe; satıra bağlı kuralda satıra gidilir.
+    // Kaydetme hatasında yalnız maddeler gelir; son kural listesi korunur.
+    let sonKurallar = null;
+    const satiraGit = (sira) => {
+      const tr = govde.querySelector(`tr[data-sira="${Number(sira)}"]`);
+      if (!tr) return UI.toast(`${sira}. satır tabloda yok (silinmiş ya da kaydedilmemiş olabilir)`);
+      tr.hidden = false;
+      deger(tr, 'urun_adi')?.focus();
+    };
+    function kontrolCiz(maddeler, kurallar) {
       if (!kontrolKutu) return;
       kontrolKutu.innerHTML = kontrolKartiHtml(maddeler, kilitli);
       if (f.durum === 'onaylandi' && f.onay_kontrol) kontrolKutu.querySelectorAll('[data-kontrol]').forEach((c) => (c.checked = true));
+      if (Array.isArray(kurallar)) sonKurallar = kurallar;
+      // Kontrol kartının altında ayrı kart: madde ayrıntılarıyla aynı metinler kontrol listesine karışmaz
+      container.querySelector('#fa-kurallar-kart')?.remove();
+      if (sonKurallar?.length) kontrolKutu.after(FT.el('div', { sinif: 'card', id: 'fa-kurallar-kart', style: 'margin-bottom:12px' }, FT.kurallarListesi(sonKurallar, { satiraGit })));
       onayDurumu();
     }
     if (kontrolKutu) {
@@ -1683,7 +1987,7 @@
         }
       });
       Api.get(`/api/faturalar/${f.id}/kontrol`)
-        .then((k) => kontrolCiz(k.maddeler))
+        .then((k) => kontrolCiz(k.maddeler, k.kurallar))
         .catch(() => (kontrolKutu.innerHTML = '<span class="form-ipucu">Kontrol listesi yüklenemedi.</span>'));
     }
     if (kilitli) form.querySelectorAll('input, select, button').forEach((el) => (el.disabled = true));
@@ -2015,6 +2319,7 @@
       ayrintiOturumu += 1;
       container.innerHTML = `<div class="toolbar" style="margin-bottom:12px">${[
         ['liste', '🧾 Faturalar'],
+        ['kuyruk', '📚 Çoklu belge'],
         ['depo', '🏭 Depo karşılaştırma'],
         ['ekstre', '📑 Ekstre karşılaştır']
       ]
@@ -2027,6 +2332,18 @@
         })
       );
       const govde = container.querySelector('#fa-govde');
+      if (view.sekme === 'kuyruk') {
+        // Çoklu belge kuyruğu (Paket 17 sunucusu, Paket 21 ekranı); taslak açılınca fatura ayrıntısına geçilir
+        const FT = await tabloModulu();
+        if (!govde.isConnected) return;
+        return FT.kuyrukCiz(govde, {
+          taslakAc: (id) => {
+            view.sekme = 'liste';
+            view.acik = Number(id);
+            view.render(view.kok || container);
+          }
+        });
+      }
       return view.sekme === 'depo' ? depoCiz(govde, view) : view.sekme === 'ekstre' ? ekstreCiz(govde, view) : listeCiz(govde, view);
     }
   };

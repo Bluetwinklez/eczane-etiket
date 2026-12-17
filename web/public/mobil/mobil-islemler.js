@@ -2661,6 +2661,14 @@ window.EczamEklenti = (M) => {
     sayfalarCiz();
     gonderimCiz();
     depolamaDurumu();
+    // Şubede kalıcı yapay zekâ izni açıksa belge başına kutu gösterilmez; kişisel bilgiler maskelenerek gönderilir
+    get('/api/faturalar/yz-izni').then((d) => {
+      if (!ekranEtkin() || !d?.yapay_zeka || !d?.kalici_izin?.acik || $('#ft-yz-kalici')) return;
+      disOkuma.checked = false;
+      const etiket = disOkuma.closest('label');
+      etiket.style.display = 'none';
+      etiket.insertAdjacentHTML('afterend', '<p class="alt-yazi" id="ft-yz-kalici">Yapay zekâ ile okuma: kalıcı izin açık (kişisel bilgiler maskelenerek gönderilir)</p>');
+    }).catch(() => {});
 
     const kutu = $('#ft-son');
     const listeEtkin = () => kutu.isConnected && gecerliTaslak();

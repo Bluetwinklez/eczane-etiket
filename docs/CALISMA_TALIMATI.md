@@ -77,6 +77,7 @@ Bulacak bir şey yoksa uydurma: "bu turda sorun bulmadım" de.
 
 Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. **Yeniden yapma.**
 
+- **1.14.50 (17 Aralık):** Fatura tablosuna geri alma, toplu düzenleme, kopyalama ve yapıştırma eklendi. Kontrol sırasında ilgili belge satırı işaretlenebiliyor ve hatalar arasında geçilebiliyor. Çoklu belge yükleme ekranında sayfalar taslak açılmadan önce gruplanabiliyor, başarısız belgeler ayrı ayrı yeniden denenebiliyor. Yapay zekâyla fatura okuma için şubeye özel kalıcı izin eklendi, gönderim öncesinde kişisel bilgiler gizleniyor. Telefonun fatura tarama ekranı kalıcı izni gösteriyor. Ayrıntı CHANGELOG'da.
 - **1.14.49 (17 Aralık):** Açılış, satış özeti ve ürün araması hızlandırıldı, otomatik yedekleme arka plana alındı. Faturalarda kısmi teslimat, ürün eşleştirme, özgün belge saklama, depo ekstresi karşılaştırma, ay sonu alış raporu ve bildirimler geliştirildi. Telefonda karekodlu raf sayımı eklendi ve dar ekrandaki düğmeler düzeltildi. Etiket programında ilaç araması ve seçimi hızlandırıldı. Güncelleme sonrası sürüm notları gösteriliyor. Ayrıntı CHANGELOG'da.
 - **1.14.48 (16 Aralık):** Bağımlılıklar ve iç düzeltmeler. Ayrıntı CHANGELOG'da.
 - **1.14.47 (15 Aralık):** Fatura şartnamesi mevcut uygulamayla karşılaştırıldı ve eksikler iş paketlerine ayrıldı. Web panelindeki eksik İngilizce çeviriler eklendi ve bağımlılıklar güncellendi. Ayrıntı CHANGELOG'da.
