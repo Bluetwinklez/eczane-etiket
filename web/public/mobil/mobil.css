@@ -525,8 +525,16 @@ body.ai-zemin .ust-bar { background: rgba(232, 240, 252, 0.7); }
 .rs-ust b { display: block; font-family: var(--font-baslik); font-size: 19px; }
 .rs-ust small { color: var(--gri); font-weight: 600; }
 .rs-ag { font-size: 12.5px; font-weight: 700; border-radius: 999px; padding: 4px 10px; background: var(--yesil); color: var(--yesil-koyu); text-align: center; }
-.rs-ag[data-durum="gonderiliyor"] { background: var(--mavi); color: var(--ana-koyu); }
+.rs-ag[data-durum="tamam"]::before { content: '✓ '; }
+.rs-ag[data-durum="gonderiliyor"], .rs-ag[data-durum="belirsiz"] { background: var(--mavi); color: var(--ana-koyu); }
+.rs-ag[data-durum="gonderiliyor"]::before, .rs-ag[data-durum="belirsiz"]::before { content: '◷ '; }
 .rs-ag[data-durum="cevrimdisi"] { background: var(--sari); color: #9a6a00; }
+.rs-ag[data-durum="cevrimdisi"]::before { content: '⚠ '; }
+.rs-ag[data-durum="hata"] { background: var(--mercan); color: var(--kirmizi); }
+.rs-ag[data-durum="hata"]::before { content: '! '; }
+.rs-kayit-hata { border-left: 6px solid var(--kirmizi); background: var(--mercan); color: var(--metin); display: grid; gap: 10px; margin-bottom: 10px; }
+.rs-kayit-hata p { margin: 4px 0 0; font-size: 13.5px; line-height: 1.4; }
+.rs-kayit-hata .hap { min-height: 44px; min-width: 44px; }
 .rs-kamera { position: relative; border-radius: var(--yaricap); overflow: hidden; background: #0b1320; aspect-ratio: 3 / 4; box-shadow: var(--golge); margin-bottom: 12px; }
 .rs-kamera video, .rs-kamera .rs-katman { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .rs-kamera .rs-katman { pointer-events: none; z-index: 1; }

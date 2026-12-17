@@ -122,6 +122,7 @@
     oturumTemizle.forEach((temizle) => temizle());
   }
   let cevrimiciMi = navigator.onLine;
+  let sunucuYanitVerdi = false;
 
   // Kisisel/saglik verisi (hasta kartlari, veresiye) telefonda kalici saklanmaz; diger onbellek 3 gunle sinirli
   const HASSAS_ONBELLEK = /^\/api\/(musteriler|musteri-gruplari|veresiye|takip|hatirlatmalar)(\/|\?|$)/;
@@ -147,6 +148,7 @@
       res = await fetch(url, secenek);
     } catch {
       cevrimiciMi = false;
+      sunucuYanitVerdi = false;
       if (yontem === 'GET' && onbellek) {
         const kayit = yerel('onb:' + url, null);
         if (kayit && Date.now() - kayit.zaman > ONBELLEK_OMRU) localStorage.removeItem('onb:' + url);
@@ -166,6 +168,7 @@
     } finally { clearTimeout(zaman); }
     if (res.ok && !cevrimiciMi) queueMicrotask(() => { kuyruguBosalt(); katalogGuncelle(true); });
     cevrimiciMi = true;
+    sunucuYanitVerdi = true;
     const tur = res.headers.get('content-type') || '';
     const veri = res.status === 204 ? null : tur.includes('json') ? await res.json() : await res.text();
     if (res.status === 401 && !url.includes('/api/auth/login')) {
@@ -289,6 +292,13 @@
     if (kalan) toast(kalan.hata || 'Kayıt cihazda saklandı; bağlantı geldiğinde tekrar gönderilecek');
     return kalan ? { kuyrukta: true } : (sonuclar?.get(id) || {});
   }
+  function aktifKuyrukOgesiMi(oge) {
+    const u = oturum.kullanici;
+    if (!u || !oge) return false;
+    if (oge.kullaniciId !== u.id) return false;
+    if (oge.subeId != null && u.sube_id != null && oge.subeId !== u.sube_id) return false;
+    return true;
+  }
   function kuyruguBosalt() {
     if (kuyrukIslemi) return kuyrukIslemi;
     if (!oturum.kullanici || !cevrimiciMi) return Promise.resolve();
@@ -296,9 +306,8 @@
       let gonderilen = 0;
       const sonuclar = new Map();
       for (const oge of kuyrukOku()) {
-        // Unowned legacy records need review rather than being sent as another user.
-        if (oge.kullaniciId !== oturum.kullanici.id ||
-            ((oge.url === '/api/satislar' || oge.url.startsWith('/api/sayimlar/')) && oge.subeId !== oturum.kullanici.sube_id)) continue;
+        // Başka hesap veya başka şubeye ait kayıtlar otomatik gönderilmez.
+        if (!aktifKuyrukOgesiMi(oge)) continue;
         try {
           sonuclar.set(oge.id, await api(oge.yontem, oge.url, oge.govde, { istekId: String(oge.id) }));
           kuyrukKaydet(kuyrukOku().filter((x) => x.id !== oge.id));
@@ -317,47 +326,69 @@
     })().finally(() => { kuyrukIslemi = null; });
     return kuyrukIslemi;
   }
-  function cihazVerileriniTemizle() {
+  function cihazVerileriniTemizle({ bekleyenleriKoru = false } = {}) {
     katalogSonDeneme = 0;
     window.EczamKatalog.temizle().catch(() => {});
-    window.EczamRafSayimCekirdek?.depoTemizle();
+    if (!bekleyenleriKoru) window.EczamRafSayimCekirdek?.depoTemizle();
+    const korunan = bekleyenleriKoru
+      ? ['eczanem:dil', 'eczanem:sunucu', 'eczanem:kuyruk', 'eczanem:raf-bekleyen']
+      : ['eczanem:dil', 'eczanem:sunucu'];
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith('onb:') || key.startsWith('eczanem:') && !['eczanem:dil', 'eczanem:sunucu'].includes(key)) localStorage.removeItem(key);
+      if (bekleyenleriKoru && key.startsWith('eczanem:raf-taslak:')) continue;
+      if (key.startsWith('onb:') || (key.startsWith('eczanem:') && !korunan.includes(key))) localStorage.removeItem(key);
     }
   }
   function kuyrukRozeti() {
     const r = $('#kuyruk-rozet');
-    const n = kuyrukOku().length;
+    const n = kuyrukOku().filter(aktifKuyrukOgesiMi).length;
     if (r) {
       r.textContent = n;
       r.hidden = n === 0;
     }
   }
+  async function sunucuErisiminiDogrula() {
+    try {
+      const r = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+      if (!r.ok) {
+        cevrimiciMi = false;
+        sunucuYanitVerdi = false;
+        return false;
+      }
+      cevrimiciMi = true;
+      sunucuYanitVerdi = true;
+      return true;
+    } catch {
+      cevrimiciMi = false;
+      sunucuYanitVerdi = false;
+      return false;
+    }
+  }
   window.addEventListener('online', () => {
-    cevrimiciMi = true;
-    kuyrukYoklama.sifirla();
-    kuyruguBosalt();
-    katalogGuncelle(true);
+    // Ağ arayüzü açıldığında sunucudan gerçek yanıt almadan "bağlı" sayma.
+    sunucuYanitVerdi = false;
+    sunucuErisiminiDogrula().then((ok) => {
+      if (!ok) return;
+      kuyrukYoklama.sifirla();
+      kuyruguBosalt();
+      katalogGuncelle(true);
+    });
   });
   window.addEventListener('offline', () => {
     cevrimiciMi = false;
+    sunucuYanitVerdi = false;
   });
   // Wi-Fi acik ama bilgisayar kapaliyken 'online' olayi gelmez: bekleyen kayit varsa
   // dakikada bir sunucuyu yoklar, ulasinca kuyrugu gonderir. Ulasilamazsa aralik 5 dakikaya kadar
   // uzar; gorunmeyen sekmede hic yoklamaz, gorununce hemen dener.
-  const kuyrukBekliyor = () => Boolean(oturum.kullanici) && kuyrukOku().some((x) => x.kullaniciId === oturum.kullanici.id && !x.hata);
+  const kuyrukBekliyor = () => Boolean(oturum.kullanici) && kuyrukOku().some((x) => aktifKuyrukOgesiMi(x) && !x.hata);
   const kuyrukYoklama = gorunurYoklama({
     etkin: kuyrukBekliyor,
     bekle: (n) => Math.min(60000 * 2 ** Math.min(n, 3), 300000),
     calis: async () => {
       try {
         if (kuyrukIslemi) return;
-        if (!cevrimiciMi) {
-          try {
-            const r = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
-            if (!r.ok) return;
-            cevrimiciMi = true;
-          } catch { return; }
+        if (!cevrimiciMi || !sunucuYanitVerdi) {
+          if (!await sunucuErisiminiDogrula()) return;
         }
         kuyrukYoklama.sifirla();
         await kuyruguBosalt();
@@ -1882,7 +1913,13 @@
   // ---------- Ekran: profil ----------
   async function profilEkrani() {
     const u = oturum.kullanici;
-    const bekleyen = kuyrukOku();
+    const bekleyen = kuyrukOku().filter(aktifKuyrukOgesiMi);
+    const rafBekleyenler = await window.EczamRafSayimOturum?.bekleyenTaslaklar?.().catch(() => []) || [];
+    const rafBekleyenToplam = rafBekleyenler.reduce((t, x) => t + x.bekleyen, 0);
+    const toplamBekleyen = bekleyen.length + rafBekleyenToplam;
+    const bagli = cevrimiciMi && sunucuYanitVerdi;
+    const baglantiMetni = !cevrimiciMi ? 'Çevrimdışı' : bagli ? 'Sunucuya bağlı' : 'Sunucu yanıtı doğrulanmadı';
+    const baglantiRozet = !cevrimiciMi ? ['kirmizi', 'Kapalı'] : bagli ? ['yesil', 'Açık'] : ['sari', 'Bekliyor'];
     cerceve(
       'Profil',
       'profil',
@@ -1891,14 +1928,15 @@
         <h2 style="margin:0">${esc(u.ad_soyad)}</h2><p class="alt-yazi" style="margin:4px 0 0">${esc(u.rol)} · ${esc(u.kullanici_adi)}</p>
       </section>
       <section class="kart">
-        <div class="satir"><div class="ad">Bekleyen kayıtlar<small>Bağlantı gelince gönderilir</small></div><span class="rozet ${bekleyen.length ? 'sari' : 'yesil'}" id="kuyruk-rozet">${bekleyen.length}</span></div>
-        <div class="satir"><div class="ad">Bağlantı<small>${cevrimiciMi ? 'Sunucuya bağlı' : 'Çevrimdışı'}</small></div><span class="rozet ${cevrimiciMi ? 'yesil' : 'kirmizi'}">${cevrimiciMi ? 'Açık' : 'Kapalı'}</span></div>
+        <div class="satir"><div class="ad">Bekleyen kayıtlar<small>Bağlantı gelince gönderilir${rafBekleyenToplam ? ` · Raf sayımı: ${rafBekleyenToplam}` : ''}</small></div><span class="rozet ${toplamBekleyen ? 'sari' : 'yesil'}" id="kuyruk-rozet">${toplamBekleyen}</span></div>
+        <div class="satir"><div class="ad">Bağlantı<small>${baglantiMetni}</small></div><span class="rozet ${baglantiRozet[0]}">${baglantiRozet[1]}</span></div>
         <div class="satir"><div class="ad">Sürüm<small>Eczam Mobil 1.0</small></div></div>
       </section>
       <section class="kart" id="p-push" hidden></section>
       <section class="kart" id="p-fatura-bildirim" hidden></section>
       <div style="display:grid;gap:12px">
         ${bekleyen.length ? '<button class="hap" id="p-gonder">Bekleyenleri şimdi gönder</button><button class="hap" id="p-bekleyen">Bekleyen kayıtları incele</button>' : ''}
+        ${rafBekleyenToplam ? '<a class="hap" style="text-align:center;text-decoration:none" href="#/raf-sayim">Bekleyen raf taslaklarını incele</a>' : ''}
         <div class="cipler" role="group" aria-label="Dil"><button class="hap ${window.EczamDil && EczamDil.dil === 'tr' ? 'secili' : ''}" data-dil="tr">Türkçe</button><button class="hap ${window.EczamDil && EczamDil.dil === 'en' ? 'secili' : ''}" data-dil="en">English</button></div>
         <label>Tema<select id="p-tema" class="alan">
           <option value="sistem">Cihaz teması</option><option value="light">Aydınlık</option><option value="dark">Karanlık</option>
@@ -1925,7 +1963,8 @@
     if (g) g.onclick = async () => { await kuyruguBosalt(); profilEkrani(); };
     const incele = $('#p-bekleyen');
     if (incele) incele.onclick = () => {
-      const perde = sayfaAc(`<h2>Bekleyen kayıtlar</h2>${kuyrukOku().map((x) => `<div class="kart"><strong>${esc(x.aciklama)}</strong><p>${esc(x.hata || 'Gönderim bekliyor')}</p><small>${x.kullaniciId === u.id ? 'Bu hesabın kaydı' : 'Eski veya farklı hesaba ait; otomatik gönderilmez'}</small><button class="hap" data-kayit-sil="${esc(x.id)}">Cihazdan sil</button></div>`).join('')}`);
+      const kendi = kuyrukOku().filter(aktifKuyrukOgesiMi);
+      const perde = sayfaAc(`<h2>Bekleyen kayıtlar</h2>${kendi.map((x) => `<div class="kart"><strong>${esc(x.aciklama)}</strong><p>${esc(x.hata || 'Gönderim bekliyor')}</p><small>Bu hesabın ve şubenin kaydı</small><button class="hap" data-kayit-sil="${esc(x.id)}">Cihazdan sil</button></div>`).join('')}`);
       perde.querySelectorAll('[data-kayit-sil]').forEach((b) => b.onclick = async () => {
         if (!window.confirm('Bu bekleyen kayıt cihazdan kalıcı olarak silinsin mi?')) return;
         if (kuyrukIslemi) await kuyrukIslemi;
@@ -1933,16 +1972,62 @@
         perde.remove(); profilEkrani();
       });
     };
-    $('#p-cikis').onclick = async () => {
-      if ((kuyrukOku().length || yerel('eczanem:raf-bekleyen', 0) > 0) && !window.confirm('Gönderilmemiş kayıtlar var. Çıkış yaparsanız bu cihazdaki bekleyen kayıtlar silinecek. Devam edilsin mi?')) return;
+    async function cikisTamamla({ bekleyenleriKoru = true } = {}) {
       if (kuyrukIslemi) await kuyrukIslemi;
       taramayiDurdur();
       oturumuKapat();
       await pushKapat().catch(() => {});
       try { await post('/api/auth/logout'); } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
-      cihazVerileriniTemizle();
+      cihazVerileriniTemizle({ bekleyenleriKoru });
       try { sessionStorage.setItem('eczam:cikis', '1'); } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
       window.location.replace(location.pathname + '#/giris');
+    }
+    $('#p-cikis').onclick = async () => {
+      const kendiKuyruk = kuyrukOku().filter(aktifKuyrukOgesiMi);
+      const rafBekleyen = await window.EczamRafSayimOturum?.bekleyenTaslaklar?.().catch(() => []) || [];
+      const rafAdet = rafBekleyen.reduce((t, x) => t + x.bekleyen, 0);
+      if (!kendiKuyruk.length && !rafAdet) {
+        await cikisTamamla({ bekleyenleriKoru: true });
+        return;
+      }
+      const rafListesi = rafBekleyen.length
+        ? `<div class="kart liste-kart">${rafBekleyen.map((x) => `<div class="satir"><div class="ad">${esc(x.bolumAdi)}<small>Sayım #${x.sayimId}</small></div><span class="rozet sari">${x.bekleyen} bekleyen</span></div>`).join('')}</div>`
+        : '';
+      const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);margin:0 0 8px">Gönderilmemiş kayıtlar var</h2>
+        <p class="alt-yazi" style="margin:0 0 12px">${kendiKuyruk.length ? `${kendiKuyruk.length} genel işlem` : ''}${kendiKuyruk.length && rafAdet ? ' ve ' : ''}${rafAdet ? `${rafAdet} raf sayımı okuması` : ''} henüz sunucuya ulaşmadı. Kayıtlarınız silinmeden ne yapmak istersiniz?</p>
+        ${rafListesi}
+        <p class="alt-yazi" style="margin:0 0 12px">Telefonda saklayarak çıkarsanız bu kayıtlar yalnız sizin hesabınız ve şubenizle tekrar giriş yapıldığında görünür.</p>
+        <div style="display:grid;gap:10px">
+          <button type="button" class="hap siyah" id="p-cikis-gonder">Şimdi gönder ve çık</button>
+          <button type="button" class="hap" id="p-cikis-sakla">Kayıtları telefonda saklayarak çık</button>
+          ${rafBekleyen.length ? '<button type="button" class="hap" id="p-cikis-incele">Raf taslaklarını incele</button>' : ''}
+          <button type="button" class="hap" id="p-cikis-iptal">İptal</button>
+        </div>`);
+      $('#p-cikis-iptal', perde).onclick = () => perde.remove();
+      const inceleDugme = $('#p-cikis-incele', perde);
+      if (inceleDugme) inceleDugme.onclick = () => {
+        perde.remove();
+        location.hash = '#/raf-sayim';
+      };
+      $('#p-cikis-sakla', perde).onclick = async () => {
+        perde.remove();
+        await cikisTamamla({ bekleyenleriKoru: true });
+      };
+      $('#p-cikis-gonder', perde).onclick = async (ev) => {
+        const d = ev.currentTarget;
+        d.disabled = true;
+        if (kendiKuyruk.length) await kuyruguBosalt().catch(() => {});
+        if (rafAdet) await window.EczamRafSayimOturum?.bekleyenleriGonder?.().catch(() => {});
+        const kalanKuyruk = kuyrukOku().filter(aktifKuyrukOgesiMi).length;
+        const kalanRaf = (await window.EczamRafSayimOturum?.bekleyenTaslaklar?.().catch(() => []) || []).reduce((t, x) => t + x.bekleyen, 0);
+        if (!kalanKuyruk && !kalanRaf) {
+          perde.remove();
+          await cikisTamamla({ bekleyenleriKoru: true });
+          return;
+        }
+        d.disabled = false;
+        toast('Bazı kayıtlar sunucuya gönderilemedi; telefonda saklanıyor');
+      };
     };
     const sunucuDugme = $('#p-sunucu');
     if (sunucuDugme) {
@@ -2005,7 +2090,7 @@
   const EKRANLAR = { ozet: ozetEkrani, satis: satisEkrani, tara: taraEkrani, urunler: urunlerEkrani, bildirim: bildirimEkrani, profil: profilEkrani, asistan: asistanEkrani };
   // Islem ekranlari (mobil-islemler.js) cekirdegin yardimcilariyla kaydolur
   const ekranTemizle = [];
-  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumuKapat, uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle };
+  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumuKapat, sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle };
   if (typeof window.EczamEklenti === 'function') Object.assign(EKRANLAR, window.EczamEklenti(cekirdekYardimcilari));
   // Karekodla raf sayımı (raf-sayim.js): giriş, kamera ve sonuç ekranları
   if (typeof window.EczamRafSayim === 'function') Object.assign(EKRANLAR, window.EczamRafSayim(cekirdekYardimcilari));
