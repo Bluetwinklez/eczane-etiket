@@ -236,6 +236,7 @@
     dosya_yok: ['warn', 'Dosya yok'],
     dosya_cok_buyuk: ['warn', 'Boyut sınırı'],
     dosya_siniri: ['warn', 'Dosya sınırı'],
+    klasor_siniri: ['warn', 'Klasör sınırı'],
     program_klasoru_yok: ['warn', 'Klasör bulunamadı'],
     sql_servisi_yok: ['warn', 'SQL servisi yok'],
     baglanti_reddedildi: ['danger', 'Bağlantı reddedildi'],
@@ -266,12 +267,24 @@
     </details>`;
   }
 
-  async function yerelTara(container) {
+  const YEREL_API = '/api/veri-tasima/yerel';
+
+  async function yerelAnaliz(container, yol, veri) {
+    const v = await Api.post(`${YEREL_API}${yol}`, { ...veri, token: durum.token });
+    durum.token = v.token;
+    durum.tablolar.push(...v.tablolar);
+    durum.uyarilar.push(...v.uyarilar);
+    otomatikUygula(v.otomatik);
+    ciz(container);
+    if (container.getRootNode() === document) container.querySelector('#vt-govde').scrollIntoView({ behavior: 'smooth' });
+  }
+
+  async function yerelTara(container, secim) {
     const kutu = container.querySelector('#vt-yerel');
     kutu.innerHTML = '<div class="form-ipucu">🔎 Bilgisayar taranıyor (program klasörleri, SQL Server, Access)… bu 1 dakika sürebilir.</div>';
     let r;
     try {
-      r = await Api.get('/api/veri-tasima/yerel/tara');
+      r = secim ? await Api.post(`${YEREL_API}/tara`, secim) : await Api.get(`${YEREL_API}/tara`);
     } catch (err) {
       kutu.innerHTML = `<div class="form-ipucu" style="color:var(--danger)">${UI.esc(err.message)}</div>`;
       return false;
@@ -289,7 +302,7 @@
     const onemliSebep = sebepler.some((s) => s.kod !== 'klasor_yok');
     kutu.innerHTML = `
       <div style="margin-top:12px">${
-        r.programlar.length
+        secim ? '<b>Seçilen klasörlerin tarama sonuçları</b>' : r.programlar.length
           ? `<b>Bulunan eczane programları:</b> ${r.programlar.map((p) => `<span class="badge ok">${UI.esc(p.ad)}${p.surum ? ' ' + UI.esc(p.surum) : ''}</span>`).join(' ')}`
           : '<b>Bilinen bir eczane programı klasörü bulunamadı.</b> Aşağıdan dosya yükleyebilirsiniz.'
       }</div>
@@ -321,19 +334,236 @@
         oku.disabled = true;
         oku.textContent = 'Okunuyor…';
         try {
-          const v = await Api.post('/api/veri-tasima/yerel/oku', { kaynaklar, token: durum.token });
-          durum.token = v.token;
-          durum.tablolar.push(...v.tablolar);
-          durum.uyarilar.push(...v.uyarilar);
-          otomatikUygula(v.otomatik);
-          ciz(container);
-          if (container.getRootNode() === document) container.querySelector('#vt-govde').scrollIntoView({ behavior: 'smooth' });
+          await yerelAnaliz(container, '/oku', { kaynaklar });
         } catch (err) {
           UI.toast(err.message, 'error');
         }
         oku.disabled = false;
         oku.textContent = 'Seçilenleri oku ve otomatik eşleştir';
       });
+  }
+
+  function klasorSecimi(container, kokler) {
+    const kutu = container.querySelector('#vt-klasor');
+    const liste = kutu.querySelector('#vt-klasor-liste');
+    const secilen = kutu.querySelector('#vt-klasor-secimler');
+    const derinlik = kutu.querySelector('#vt-klasor-derinlik');
+    const secimler = new Map();
+    const konumlar = [];
+    const tara = kutu.querySelector('#vt-klasor-tara');
+    let istek = 0;
+    const dugmeler = (girdiler) => girdiler.map((g, i) => g.yol
+      ? `<div><button type="button" class="secondary" data-klasor="${i}" style="white-space:normal;text-align:left;max-width:100%">${UI.esc(g.ad)}</button></div>`
+      : `<div>${UI.esc(g.ad)}</div>`).join('');
+    const secimleriCiz = () => {
+      const satirlar = [...secimler];
+      secilen.innerHTML = satirlar.map(([yol, dahil], i) => `<div>${dahil ? 'Taranacak' : 'Hariç'} · ${UI.esc(yol)} <button type="button" class="secondary" data-kaldir="${i}">Kaldır</button></div>`).join('');
+      secilen.querySelectorAll('[data-kaldir]').forEach((d) => d.addEventListener('click', () => {
+        secimler.delete(satirlar[Number(d.dataset.kaldir)][0]);
+        secimleriCiz();
+        kutu.querySelectorAll('[data-klasor-sec]').forEach((girdi) => {
+          girdi.checked = secimler.get(konumlar.at(-1)?.yol) === (girdi.dataset.klasorSec === 'dahil');
+        });
+      }));
+      tara.disabled = !satirlar.some(([, dahil]) => dahil);
+    };
+    async function goster() {
+      const sira = ++istek;
+      const konum = konumlar.at(-1);
+      let girdiler = kokler;
+      let mesaj = '';
+      if (konum) {
+        liste.textContent = 'Klasör okunuyor…';
+        try {
+          girdiler = (await Api.post(`${YEREL_API}/klasor`, { yol: konum.yol })).girdiler;
+        } catch (err) {
+          girdiler = [];
+          mesaj = err.message;
+        }
+      }
+      if (sira !== istek) return;
+      liste.innerHTML = `${konum ? `
+        <button type="button" class="secondary" id="vt-klasor-geri">Üst klasör</button>
+        <p>${UI.esc(konum.yol)}</p>
+        ${mesaj ? '' : `<div><label><input type="checkbox" data-klasor-sec="dahil" ${secimler.get(konum.yol) === true ? 'checked' : ''} /> Bu klasörü tara</label></div>
+        <div><label><input type="checkbox" data-klasor-sec="haric" ${secimler.get(konum.yol) === false ? 'checked' : ''} /> Bu klasörü hariç tut</label></div>`}` : ''}
+        ${mesaj ? `<p role="status">${UI.esc(mesaj)}</p>` : ''}
+        <div style="display:grid;gap:5px;max-height:240px;overflow:auto;margin-top:8px">${dugmeler(girdiler) || (mesaj ? '' : 'Klasör veya dosya bulunamadı.')}</div>`;
+      liste.querySelector('#vt-klasor-geri')?.addEventListener('click', () => {
+        konumlar.pop();
+        goster();
+      });
+      liste.querySelectorAll('[data-klasor]').forEach((d) => d.addEventListener('click', () => {
+        konumlar.push(girdiler[Number(d.dataset.klasor)]);
+        goster();
+      }));
+      const isaretler = [...liste.querySelectorAll('[data-klasor-sec]')];
+      isaretler.forEach((girdi) => girdi.addEventListener('change', () => {
+        if (girdi.checked) {
+          secimler.set(konum.yol, girdi.dataset.klasorSec === 'dahil');
+          for (const diger of isaretler) if (diger !== girdi) diger.checked = false;
+        } else secimler.delete(konum.yol);
+        secimleriCiz();
+      }));
+    }
+    tara.addEventListener('click', () => {
+      if (!derinlik.reportValidity()) return;
+      const secim = { klasorler: [], haric: [], derinlik: derinlik.valueAsNumber };
+      for (const [yol, dahil] of secimler) secim[dahil ? 'klasorler' : 'haric'].push(yol);
+      SayfaIsleri.izle(container, () => yerelTara(container, secim));
+    });
+    goster();
+  }
+
+  function sqlSecimi(container) {
+    const kutu = container.querySelector('#vt-sql');
+    const form = kutu.querySelector('form');
+    const sunucu = form.querySelector('#vt-sql-sunucu');
+    const giris = form.querySelector('#vt-sql-giris');
+    const kimlik = form.querySelector('#vt-sql-kimlik');
+    const sifre = form.querySelector('#vt-sql-sifre');
+    const durumKutu = kutu.querySelector('#vt-sql-durum');
+    const liste = kutu.querySelector('#vt-sql-veritabanlari');
+    const dene = form.querySelector('button');
+    let sunucularYuklendi = false;
+    let istek = 0;
+    let baglanti;
+    let sifreSuresi;
+    function temizle() {
+      istek++;
+      baglanti = null;
+      clearTimeout(sifreSuresi);
+      dene.disabled = false;
+      durumKutu.textContent = '';
+      liste.innerHTML = '';
+    }
+    kutu.addEventListener('toggle', async () => {
+      if (!kutu.open) {
+        sifre.value = '';
+        temizle();
+        return;
+      }
+      if (sunucularYuklendi) return;
+      sunucularYuklendi = true;
+      const secenekler = kutu.querySelector('#vt-sql-sunucular');
+      try {
+        const { sunucular } = await Api.get(`${YEREL_API}/sql/sunucular`);
+        for (const ad of sunucular) secenekler.add(new Option(ad, ad));
+        if (!sunucular.length) secenekler.options[0].textContent = 'Sunucu bulunamadı · Elle yazın';
+      } catch (err) {
+        secenekler.options[0].textContent = err.message;
+      }
+    });
+    kutu.querySelector('#vt-sql-sunucular').addEventListener('change', (e) => {
+      sunucu.value = e.target.value;
+      temizle();
+    });
+    giris.addEventListener('change', () => {
+      kimlik.hidden = giris.value !== 'sql';
+      if (kimlik.hidden) sifre.value = '';
+    });
+    form.addEventListener('input', temizle);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      temizle();
+      const sira = istek;
+      const veri = { sunucu: sunucu.value.trim(), giris: giris.value };
+      if (giris.value === 'sql') {
+        veri.kullanici = form.querySelector('#vt-sql-kullanici').value;
+        veri.sifre = sifre.value;
+        sifre.value = '';
+      }
+      dene.disabled = true;
+      durumKutu.textContent = 'Bağlantı deneniyor…';
+      try {
+        const r = await Api.post(`${YEREL_API}/sql/dene`, veri);
+        if (sira !== istek) return;
+        durumKutu.textContent = r.mesaj;
+        if (r.durum !== 'baglandi') return;
+        if (!r.veritabanlari.length) {
+          liste.textContent = 'Listelenebilen veritabanı yok.';
+          return;
+        }
+        baglanti = veri;
+        if (veri.giris === 'sql') {
+          sifreSuresi = setTimeout(() => {
+            temizle();
+            durumKutu.textContent = 'Bağlantı bilgileri bellekten silindi. Bağlantıyı yeniden deneyin.';
+          }, 5 * 60 * 1000);
+        }
+        liste.innerHTML = `<div style="max-height:240px;overflow:auto;margin-bottom:8px">${r.veritabanlari.map((d, i) => `
+          <div><label><input type="checkbox" data-veritabani="${i}" ${d.durum === 'baglandi' ? '' : 'disabled'} /> ${UI.esc(d.ad)} · ${d.satir == null ? UI.esc(d.mesaj) : `${d.satir.toLocaleString('tr-TR')} satır`}</label></div>`).join('')}</div>
+          <button type="button" id="vt-sql-oku" ${r.veritabanlari.some((d) => d.durum === 'baglandi') ? '' : 'disabled'}>Seçilen veritabanlarını oku</button>`;
+        liste.querySelector('#vt-sql-oku').addEventListener('click', async (olay) => {
+          const veritabanlari = [...liste.querySelectorAll('[data-veritabani]:checked')].map((g) => r.veritabanlari[Number(g.dataset.veritabani)].ad);
+          if (!veritabanlari.length || veritabanlari.length > 20) return UI.toast('1–20 veritabanı seçin.', 'error');
+          if (!baglanti) return;
+          const ayar = baglanti;
+          baglanti = null;
+          clearTimeout(sifreSuresi);
+          olay.currentTarget.disabled = true;
+          durumKutu.textContent = 'Seçilen veritabanları okunuyor…';
+          try {
+            await SayfaIsleri.izle(container, () => yerelAnaliz(container, '/sql/oku', { ...ayar, veritabanlari }));
+            if (sira === istek) durumKutu.textContent = 'Okuma tamamlandı. Sonuçları aşağıda inceleyin.';
+          } catch (err) {
+            if (sira === istek) durumKutu.textContent = err.message;
+          }
+        });
+      } catch (err) {
+        if (sira === istek) durumKutu.textContent = err.message;
+      } finally {
+        if (sira === istek) dene.disabled = false;
+      }
+    });
+  }
+
+  function yerelSeceneklerHtml() {
+    return `<div style="min-width:0;overflow-wrap:anywhere">
+      <details id="vt-klasor" style="margin-bottom:10px">
+        <summary>Klasör seç</summary>
+        <div id="vt-klasor-liste" style="margin:8px 0"></div>
+        <div id="vt-klasor-secimler" aria-live="polite"></div>
+        <label for="vt-klasor-derinlik">Alt klasör derinliği (0–8)</label>
+        <input type="number" id="vt-klasor-derinlik" style="width:7em;max-width:100%" min="0" max="8" value="2" required />
+        <div class="form-ipucu" style="margin:4px 0 8px">0 seçilirse yalnızca işaretlenen klasör taranır.</div>
+        <button type="button" id="vt-klasor-tara" disabled>Seçilen klasörleri tara</button>
+      </details>
+      <details id="vt-sql" style="margin-bottom:10px">
+        <summary>SQL Server seç</summary>
+        <form autocomplete="off" style="display:grid;gap:8px;grid-template-columns:minmax(0,1fr);max-width:420px;margin:8px 0">
+          <label>Bulunan sunucular <select id="vt-sql-sunucular"><option value="">Sunucu seçin veya elle yazın</option></select></label>
+          <label>Sunucu adı <input id="vt-sql-sunucu" placeholder=".\\SQLEXPRESS" maxlength="256" required /></label>
+          <div class="form-ipucu">Örnekler · .\\SQLEXPRESS, localhost\\ECZANE, (localdb)\\MSSQLLocalDB</div>
+          <label>Giriş türü <select id="vt-sql-giris"><option value="windows">Windows kullanıcısı</option><option value="sql">SQL kullanıcı adı ve şifre</option></select></label>
+          <div id="vt-sql-kimlik" hidden>
+            <label>SQL kullanıcı adı <input id="vt-sql-kullanici" maxlength="128" /></label>
+            <label>Şifre <input id="vt-sql-sifre" type="password" autocomplete="new-password" maxlength="128" /></label>
+          </div>
+          <div><button type="submit" class="secondary">Bağlantıyı dene</button></div>
+        </form>
+        <p id="vt-sql-durum" role="status"></p>
+        <div id="vt-sql-veritabanlari"></div>
+      </details>
+      <button type="button" id="vt-yerel-tara">Bilgisayarı tara</button>
+    </div>`;
+  }
+
+  async function yerelSecenekleriYukle(container) {
+    const kutu = container.querySelector('#vt-yerel-secim');
+    try {
+      const r = await Api.get(`${YEREL_API}/secenekler`);
+      if (!r.destek) {
+        kutu.textContent = r.neden;
+        return;
+      }
+      kutu.innerHTML = yerelSeceneklerHtml();
+      klasorSecimi(container, r.kokler);
+      sqlSecimi(container);
+      container.querySelector('#vt-yerel-tara').addEventListener('click', () => SayfaIsleri.izle(container, () => yerelTara(container)));
+    } catch (err) {
+      kutu.textContent = err.message;
+    }
   }
 
   async function dosyalariYukle(container, dosyalar) {
@@ -744,9 +974,10 @@
       SayfaIsleri.taslak(container, () => durum.tablolar.length > 0 || Boolean(bekleyenAktarim));
       if (!durum.alanlar) durum.alanlar = (await Api.get('/api/veri-tasima/alanlar')).alanlar;
       container.innerHTML = `
-        <div class="card" style="margin-bottom:12px;border-left:4px solid var(--btn-bg)">
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:240px"><b>🔎 Bu bilgisayardaki eczane programından otomatik al</b><div class="form-ipucu">Bilgisayardaki eski eczane programlarının klasörlerini, SQL Server ve Access veritabanlarını bulur; ürün, stok, hasta ve depo tablolarını kendisi seçip eşleştirir. Eski programdaki verilere dokunmaz, yalnızca okur. Eczam'ın eczane bilgisayarında çalışıyor olması gerekir.</div></div>
-          <button id="vt-yerel-tara">Bilgisayarı tara</button></div>
+        <div class="card" style="margin-bottom:12px;border-left:4px solid var(--btn-bg);min-width:0;overflow-wrap:anywhere">
+          <h3 style="margin-top:0">Nereye bakılsın?</h3>
+          <p class="form-ipucu">Bir klasör veya SQL Server seçin ya da bilgisayarı otomatik tarayın. Kaynaklar salt okunur açılır.</p>
+          <div id="vt-yerel-secim">Yerel kaynak seçenekleri yükleniyor…</div>
           <div id="vt-yerel"></div>
         </div>
         <div class="card" style="margin-bottom:12px">
@@ -768,7 +999,7 @@
         </div>
         <div id="vt-govde"></div>
         <div id="vt-gecmis"></div>`;
-      container.querySelector('#vt-yerel-tara').addEventListener('click', () => SayfaIsleri.izle(container, () => yerelTara(container)));
+      yerelSecenekleriYukle(container);
       const girdi = container.querySelector('#vt-dosya');
       const birak = container.querySelector('#vt-birak');
       const yukle = (dosyalar) => SayfaIsleri.izle(container, () => dosyalariYukle(container, dosyalar), false);

@@ -85,38 +85,77 @@ function ozet(t, id, kullaniciId) {
 }
 
 // ---- Bu bilgisayardaki eczane programlarini bul ----
-const sonTarama = new Map(); // kullanici -> kaynaklar
-router.get('/yerel/tara', async (req, res) => {
+const sonTarama = new Map();
+const yerel = express.Router();
+router.use('/yerel', yerel);
+yerel.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  const ortam = Y.desteklenirMi();
+  if (ortam.destek) return next();
+  if (req.method === 'GET' && (req.path === '/secenekler' || req.path === '/tara')) return res.json({ ...ortam, programlar: [], kaynaklar: [], sebepler: [] });
+  res.status(403).json({ error: ortam.neden });
+});
+
+yerel.get('/secenekler', (req, res) => res.json({ destek: true, kokler: Y.gezginKokleri() }));
+yerel.get('/sql/sunucular', async (req, res) => {
   try {
-    const r = await Y.tara();
-    sonTarama.set(req.user.id, new Map(r.kaynaklar.map((k) => [k.id, k])));
-    // Sunucu yollari ve SQL ayrintilari istemciye sade haliyle gider
+    res.json({ sunucular: await Y.sqlSunuculari() });
+  } catch {
+    res.status(503).json({ error: 'SQL Server listesi alınamadı. Sunucu adını elle yazabilirsiniz.' });
+  }
+});
+yerel.post('/klasor', (req, res) => {
+  const liste = Y.klasorListele(req.body?.yol);
+  if (!liste) return res.status(400).json({ error: 'Klasör bulunamadı veya erişilemiyor.' });
+  res.json(liste);
+});
+yerel.post('/sql/dene', async (req, res) => {
+  const ayar = Y.sqlAyarlari(req.body || {});
+  if (!ayar) return res.status(400).json({ error: 'Geçerli bir yerel sunucu adı ve giriş bilgileri girin.' });
+  res.json(await Y.sqlDene(ayar));
+});
+
+async function yerelTara(req, res, secim) {
+  try {
+    const r = await Y.tara(secim);
+    const simdi = Date.now();
+    for (const [id, onceki] of sonTarama) if (simdi - onceki.zaman > OMUR) sonTarama.delete(id);
+    sonTarama.set(req.sessionID, { zaman: simdi, veritabani: veritabaniDosyasi(), kaynaklar: new Map(r.kaynaklar.map((k) => [k.id, k])) });
     res.json({
       ...r,
-      kaynaklar: r.kaynaklar.map(({ adaylar, ...k }) => ({ ...k, aday_tablolar: (adaylar || []).map((a) => ({ tablo: a.tablo, satir: a.satir, tur: a.tur })) })),
+      kaynaklar: r.kaynaklar.map((k) => ({
+        id: k.id, ad: k.ad, tur: k.tur, program: k.program, okunur: k.okunur, neden: k.neden, boyut: k.boyut, degisme: k.degisme, tablo_sayisi: k.tablo_sayisi,
+        aday_tablolar: (k.adaylar || []).map((a) => ({ tablo: a.tablo, satir: a.satir, tur: a.tur }))
+      })),
       sebepler: (r.sebepler || []).map(({ bolum, kod, hedef, neden }) => ({ bolum, kod, hedef, neden }))
     });
-  } catch (err) {
-    console.error('Yerel tarama hatasi', err.message);
+  } catch {
     res.status(500).json({ error: 'Bilgisayar taranamadı' });
   }
+}
+
+yerel.get('/tara', (req, res) => yerelTara(req, res));
+yerel.post('/tara', (req, res) => {
+  const { klasorler, haric, derinlik } = req.body || {};
+  if (!Array.isArray(klasorler) || !klasorler.length || klasorler.length > 100 || !Array.isArray(haric) || haric.length > 100 || !Number.isInteger(derinlik) || derinlik < 0 || derinlik > 8) {
+    return res.status(400).json({ error: 'Taranacak klasörleri seçin ve 0–8 arasında bir derinlik girin.' });
+  }
+  const dahil = klasorler.map((yol) => Y.gezginYolu(yol));
+  const disarida = haric.map((yol) => Y.gezginYolu(yol));
+  if (dahil.includes(null) || disarida.includes(null)) return res.status(400).json({ error: 'Seçilen klasörlerden birine erişilemiyor.' });
+  return yerelTara(req, res, { klasorler: [...new Set(dahil)], haric: new Set(disarida), derinlik });
 });
 
 // Secilen kaynaklari oku; tablolar analiz oturumuna eklenir, her tur icin otomatik secim onerilir
-router.post('/yerel/oku', async (req, res) => {
+async function yerelAnaliz(req, res, kaynaklar, oku) {
   temizle();
-  const kayit = sonTarama.get(req.user.id);
-  const idler = Array.isArray(req.body && req.body.kaynaklar) ? req.body.kaynaklar.slice(0, 20) : [];
-  if (!kayit || !idler.length) return res.status(400).json({ error: 'Önce bilgisayarı tarayın ve kaynak seçin' });
   let o = req.body.token ? oturumGetir(req, req.body.token) : null;
   if (!o) o = yeniOturum(req);
   const uyarilar = [];
   const ilk = o.tablolar.length;
-  for (const id of idler) {
-    const k = kayit.get(id);
-    if (!k || !k.okunur) continue;
+  for (const k of kaynaklar) {
     try {
-      const r = await Y.kaynakOku(k);
+      const r = await oku(k);
       for (const t of r.tablolar) {
         t.dosya_adi = k.ad || t.kaynak;
         t.dosya_ozeti = V.tabloOzeti(t);
@@ -131,6 +170,36 @@ router.post('/yerel/oku', async (req, res) => {
   if (!baytButcesi(o, ilk)) return res.status(413).json({ error: BUTCE_HATASI });
   const ozetler = o.tablolar.map((t, i) => ozet(t, i, req.user.id));
   res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: V.otomatikSecim(ozetler) });
+}
+
+yerel.post('/oku', async (req, res) => {
+  const kayit = sonTarama.get(req.sessionID);
+  const idler = Array.isArray(req.body?.kaynaklar) ? req.body.kaynaklar.slice(0, 20) : [];
+  if (!kayit || !idler.length || Date.now() - kayit.zaman > OMUR || kayit.veritabani !== veritabaniDosyasi()) {
+    return res.status(400).json({ error: 'Önce bilgisayarı tarayın ve kaynak seçin' });
+  }
+  const kaynaklar = [...new Set(idler)].map((id) => kayit.kaynaklar.get(id)).filter((k) => k?.okunur);
+  try {
+    await yerelAnaliz(req, res, kaynaklar, (k) => {
+      if (k.yol && !Y.gezginYolu(k.yol, undefined, true)) return { tablolar: [], uyarilar: [`${k.ad}: dosya bulunamadı veya erişilemiyor.`] };
+      return Y.kaynakOku(k);
+    });
+  } catch {
+    res.status(500).json({ error: 'Seçilen kaynaklar okunamadı.' });
+  }
+});
+
+yerel.post('/sql/oku', async (req, res) => {
+  const ayar = Y.sqlAyarlari(req.body || {});
+  const adlar = req.body?.veritabanlari;
+  if (!ayar || !Array.isArray(adlar) || !adlar.length || adlar.length > 20 || adlar.some((ad) => typeof ad !== 'string' || !ad || ad.length > 128 || ad.includes('\0'))) {
+    return res.status(400).json({ error: 'Geçerli bir bağlantı ve en fazla 20 veritabanı seçin.' });
+  }
+  try {
+    await yerelAnaliz(req, res, [...new Set(adlar)].map((ad) => ({ ad })), (k) => Y.sqlSecileniOku(ayar, k.ad));
+  } catch {
+    res.status(500).json({ error: 'Seçilen veritabanları okunamadı.' });
+  }
 });
 
 // Aktarim sonrasi katalog duzenleme (TITCK ile tamamlama, ad temizligi)
