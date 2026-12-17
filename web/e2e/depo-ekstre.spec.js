@@ -135,3 +135,84 @@ test('depo karsilastirma sekmesi filtreleri uygular ve Excel dosyasini indirir',
   await expect(page.getByLabel('Depo', { exact: true })).toHaveValue('Deneme Ucuz Depo');
   expect(hatalar).toEqual([]);
 });
+
+test('ekstre 6.000/6.030 farkinda uyusmazlik takibi, gonderimsiz mesaj taslagi ve dar ekranda tasma olmaz', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  const vt = eczam.veritabani;
+  const ad = 'Deneme Takip Deposu';
+  const tedId = Number(vt.prepare('INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES (?, ?)').run(ad, '2223334445').lastInsertRowid);
+  vt.prepare("INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi) VALUES (?, 1, 'fatura', 6000, 'F-6000', '2026-10-10')").run(tedId);
+  vt.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, toplam, para_birimi, belge_tipi, belge_turu) VALUES (1, 'elle', 'onaylandi', ?, '2223334445', 'F-6000', '2026-10-10', 6000, 'TRY', 'alis', 'alis')").run(ad);
+
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator('[data-fa-sekme="ekstre"]').click();
+  await page.locator('#ek-ted').selectOption(ad);
+  const metin = 'Tarih;Belge No;Açıklama;Borç;Alacak\n10.10.2026;F-6000;Satış Faturası;6.030,00;\n';
+  await page.locator('#ek-dosya').setInputFiles({ name: 'ekstre-6030.csv', mimeType: 'text/csv', buffer: Buffer.from(metin, 'utf8') });
+  await page.locator('#ek-form button[type=submit]').click();
+
+  const sonuc = page.locator('#ek-sonuc');
+  await expect(sonuc).toContainText('Depo ekstresinde 30 TL fazla borç görünüyor.');
+  await expect(sonuc).toContainText('Satır 2');
+
+  const takipBtn = sonuc.locator('[data-ek-takip]').first();
+  await expect(takipBtn).toBeVisible();
+  const kutu = await takipBtn.boundingBox();
+  expect(kutu.x).toBeGreaterThanOrEqual(0);
+  expect(kutu.x + kutu.width).toBeLessThanOrEqual(390);
+
+  await takipBtn.click();
+  await page.locator('#ek-t-durum').selectOption('depoya_bildirilecek');
+  await page.locator('#ek-t-not').fill('Depo mutabakat birimine bildirilecek');
+  await page.locator('#ek-takip-form button[type=submit]').click();
+
+  const takipKart = page.locator('#ek-takip-kart');
+  await expect(takipKart).toContainText('Depoya bildirilecek');
+  await expect(takipKart).toContainText('Depo mutabakat birimine bildirilecek');
+
+  await takipKart.locator('[data-ek-taslak-kayit]').first().click();
+  const taslakMetin = page.locator('#ek-mesaj-metin');
+  await expect(taslakMetin).toBeVisible();
+  await expect(taslakMetin).toHaveValue(/6\.000,00 TL/);
+  await expect(taslakMetin).toHaveValue(/6\.030,00 TL/);
+  await expect(taslakMetin).toHaveValue(/Depo ekstresinde 30 TL fazla borç görünüyor\./);
+  await page.locator('.modal [data-kapat]').click();
+
+  // Cari borç ekstre incelemesiyle değişmez
+  const borc = vt.prepare("SELECT SUM(CASE WHEN tip='fatura' THEN tutar ELSE -tutar END) AS b FROM tedarikci_hareketleri WHERE tedarikci_id = ?").get(tedId).b;
+  expect(borc).toBe(6000);
+  expect(hatalar).toEqual([]);
+});
+
+test('genel gider faturasi tekil gider baglantisi kurar ve giderler ekraninda dar ekranda gorunur', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  const vt = eczam.veritabani;
+  const bugun = new Date().toISOString().slice(0, 10);
+  const fatId = Number(
+    vt.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, toplam, para_birimi, belge_tipi, belge_turu, notlar) VALUES (1, 'elle', 'onaylandi', 'Deneme Kira Ltd.', '9876543210', 'KIRA-26', ?, 25000, 'TRY', 'alis', 'genel_gider', 'İşyeri kirası')")
+      .run(bugun).lastInsertRowid
+  );
+
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${eczam.base}/#faturalar?fatura=${fatId}`);
+
+  const giderKart = page.locator('#fa-gider-baglanti');
+  await expect(giderKart).toBeVisible();
+  await expect(giderKart.locator('#fa-gb-kat')).toHaveValue('kira');
+  await giderKart.locator('#fa-gb-btn').click();
+  await expect(giderKart).toContainText('İşletme giderine bağlı');
+  await expect(giderKart.locator('#fa-gb-btn')).toHaveCount(0);
+
+  await page.goto(eczam.base + '/#giderler');
+  await expect(page.locator('#gider-tbody')).toContainText('Kira');
+  await expect(page.locator('#gider-tbody')).toContainText('Sabit');
+  await expect(page.locator('#gider-tbody')).toContainText(`Fatura #${fatId}`);
+  const tasma = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(tasma).toBeLessThanOrEqual(2);
+  expect(hatalar).toEqual([]);
+});

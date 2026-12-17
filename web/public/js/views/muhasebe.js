@@ -1,3 +1,4 @@
+/* global module */
 (function () {
   const SEKMELER = [
     ['ozet', 'Özet'],
@@ -6,6 +7,15 @@
     ['kasa', 'Kasa raporu']
   ];
   const KATEGORI = { kira: 'Kira', fatura: 'Fatura', maas: 'Maaş', vergi: 'Vergi', tedarik: 'Tedarik (mal alımı)', diger: 'Diğer' };
+  const IADE_NEDEN_ADI = {
+    hasarli_urun: 'Hasarlı ürün',
+    yanlis_urun: 'Yanlış ürün',
+    eksik_hatali_teslimat: 'Eksik veya hatalı teslimat',
+    skt: 'Son kullanma tarihi',
+    fiyat_uyusmazligi: 'Fiyat uyuşmazlığı',
+    fazla_gonderim: 'Fazla gönderim',
+    diger: 'Diğer'
+  };
 
   const TABLO = {
     gunluk: [
@@ -21,6 +31,40 @@
       ['iade', 'İade'], ['kasa_giris', 'Kasa giriş'], ['kasa_cikis', 'Kasa çıkış'], ['beklenen_nakit', 'Beklenen nakit'], ['kasa_farki', 'Kasa farkı']
     ]
   };
+
+  function faturaTabloHtml(satirlar) {
+    if (!satirlar.length) return '<div class="table-wrap"><table class="ek-tablo"><tbody><tr><td class="empty-state">Bu dönemde kayıt yok</td></tr></tbody></table></div>';
+    const baglanti = (s) => {
+      const parcalar = [];
+      if (s.fatura_id) parcalar.push(`<a class="badge ok" href="#faturalar?fatura=${Number(s.fatura_id)}" title="İlgili faturayı aç">Fatura #${Number(s.fatura_id)}</a>`);
+      if (s.kaynak_fatura_id) parcalar.push(`<a class="badge muted" href="#faturalar?fatura=${Number(s.kaynak_fatura_id)}" title="Kaynak alış faturasını aç">Kaynak #${Number(s.kaynak_fatura_id)}</a>`);
+      if (s.iade_nedeni) parcalar.push(`<span class="badge warn">${UI.esc(IADE_NEDEN_ADI[s.iade_nedeni] || s.iade_nedeni)}</span>`);
+      if (s.ters_hareket_id) parcalar.push(`<span class="badge muted">↺ Ters kayıt (#${Number(s.ters_hareket_id)})</span>`);
+      return parcalar.length ? parcalar.join(' ') : '<span class="form-ipucu">—</span>';
+    };
+    const tutarHucre = (s) => {
+      const ana = s.tutar == null ? '-' : UI.tl(s.tutar);
+      const ek = s.kdv_haric != null || s.kdv != null
+        ? `<br><small class="form-ipucu">${s.kdv_haric != null ? `Matrah ${UI.tl(s.kdv_haric)}` : ''}${s.kdv_haric != null && s.kdv != null ? ' · ' : ''}${s.kdv != null ? `KDV ${UI.tl(s.kdv)}` : ''}</small>`
+        : '';
+      return ana + ek;
+    };
+    const tersDugme = (s) => (!s.ters_hareket_id && s.id ? `<button type="button" class="secondary" data-mh-ters="${Number(s.id)}" title="Hareketi silmeden ters kayıtla düzelt">↺ Ters kayıt</button>` : '');
+    return `<div class="table-wrap"><table class="ek-tablo">
+      <thead><tr><th>Tarih</th><th>Tür</th><th>Firma</th><th>Belge no</th><th>Vade</th><th class="num">Tutar</th><th class="num">Kalan</th><th>Kaynak / Bağlantı</th><th>Durum</th><th></th></tr></thead>
+      <tbody>${satirlar.map((s) => `<tr>
+        <td data-et="Tarih">${UI.esc(s.tarih || '-')}</td>
+        <td data-et="Tür">${UI.esc(s.tur || '-')}</td>
+        <td data-et="Firma">${UI.esc(s.firma_adi || '-')}</td>
+        <td data-et="Belge no">${UI.esc(s.belge_no || '-')}</td>
+        <td data-et="Vade">${UI.esc(s.vade_tarihi || '-')}</td>
+        <td class="num" data-et="Tutar">${tutarHucre(s)}</td>
+        <td class="num" data-et="Kalan">${s.kalan == null ? '-' : UI.tl(s.kalan)}</td>
+        <td data-et="Kaynak">${baglanti(s)}</td>
+        <td data-et="Durum">${UI.esc(s.durum || '-')}</td>
+        <td data-et="">${tersDugme(s)}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }
 
   function tabloHtml(kolonlar, satirlar) {
     const hucre = (v, k) => {
@@ -181,7 +225,7 @@
         const hedef = document.getElementById('mh-icerik');
         try {
           const veri = await Api.get(`/api/muhasebe/${sekme}?${sorgu()}`);
-          hedef.innerHTML = sekme === 'ozet' ? ozetHtml(veri) : `<div class="card">${tabloHtml(TABLO[sekme], veri)}</div>`;
+          hedef.innerHTML = sekme === 'ozet' ? ozetHtml(veri) : `<div class="card">${sekme === 'faturalar' ? faturaTabloHtml(veri) : tabloHtml(TABLO[sekme], veri)}</div>`;
         } catch (err) {
           hedef.innerHTML = `<div class="card empty-state">${UI.esc(err.message)}</div>`;
         }
@@ -194,6 +238,39 @@
         yenile();
       });
       document.getElementById('mh-filtre').addEventListener('click', yenile);
+      document.getElementById('mh-icerik').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-mh-ters]');
+        if (!btn) return;
+        const hareketId = Number(btn.dataset.mhTers);
+        const modal = UI.openModal(`
+          <h3>Cari hareket ters kaydı</h3>
+          <p class="hint">Hareket silinmez; ters yönde düzeltme kaydı oluşturulur. Kilitli dönem ve kapanmış tahsisli kayıtlar korunur.</p>
+          <form id="mh-ters-form">
+            <label for="mh-ters-gerekce">Düzeltme gerekçesi</label>
+            <input id="mh-ters-gerekce" name="gerekce" required maxlength="300" placeholder="Örn: Yanlış tutar veya mükerrer hareket" />
+            <div class="modal-actions">
+              <button type="button" class="secondary" data-action="kapat">Vazgeç</button>
+              <button type="submit">Ters kayıt oluştur</button>
+            </div>
+          </form>`);
+        modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+        modal.querySelector('#mh-ters-form').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const gerekce = modal.querySelector('#mh-ters-gerekce').value.trim();
+          if (!gerekce) return;
+          const submit = modal.querySelector('button[type="submit"]');
+          submit.disabled = true;
+          try {
+            await Api.post(`/api/muhasebe/hareket/${hareketId}/ters-islem`, { gerekce });
+            UI.toast('Ters kayıt oluşturuldu', 'success');
+            UI.closeModal(modal);
+            yenile();
+          } catch (err) {
+            submit.disabled = false;
+            UI.toast(err.message, 'error');
+          }
+        });
+      });
 
       // Donem kilidi: kilit tarihine kadarki giderler, tedarikci hareketleri, cek/senet ve alis faturalari degistirilemez
       const kilitDurumu = async () => {
@@ -249,8 +326,12 @@
             <div class="form-grid">
               <div><label>Tedarikçi</label><select name="tedarikci_id" required>${tedarikciler.map((t) => `<option value="${t.id}">${UI.esc(t.firma_adi)}</option>`).join('')}</select></div>
               <div><label>Tutar (TL)</label><input name="tutar" type="number" step="0.01" min="0.01" required /></div>
+              <div><label>İade nedeni</label><select name="iade_nedeni"><option value="">Seçin…</option>${Object.entries(IADE_NEDEN_ADI).map(([k, ad]) => `<option value="${k}">${ad}</option>`).join('')}</select></div>
+              <div><label>Kaynak fatura ID (isteğe bağlı)</label><input name="kaynak_fatura_id" type="number" min="1" step="1" placeholder="Orijinal alış faturası ID" /></div>
               <div><label>Belge no</label><input name="belge_no" /></div>
               <div><label>Tarih</label><input name="belge_tarihi" type="date" value="${yerel(new Date())}" /></div>
+              <div><label>KDV hariç (isteğe bağlı)</label><input name="kdv_haric" type="number" step="0.01" min="0" /></div>
+              <div><label>KDV (isteğe bağlı)</label><input name="kdv" type="number" step="0.01" min="0" /></div>
             </div>
             <div><label>Açıklama</label><input name="aciklama" /></div>
             <div class="modal-actions">
@@ -266,6 +347,10 @@
             await Api.post('/api/muhasebe/alis-iadesi', {
               tedarikci_id: Number(fd.get('tedarikci_id')),
               tutar: Number(fd.get('tutar')),
+              iade_nedeni: fd.get('iade_nedeni') || undefined,
+              kaynak_fatura_id: fd.get('kaynak_fatura_id') ? Number(fd.get('kaynak_fatura_id')) : undefined,
+              kdv_haric: fd.get('kdv_haric') ? Number(fd.get('kdv_haric')) : undefined,
+              kdv: fd.get('kdv') ? Number(fd.get('kdv')) : undefined,
               belge_no: fd.get('belge_no') || null,
               belge_tarihi: fd.get('belge_tarihi') || null,
               aciklama: fd.get('aciklama') || null
@@ -283,5 +368,8 @@
     }
   };
 
-  Views.muhasebe = view;
+  if (typeof Views !== 'undefined') Views.muhasebe = view;
+  if (typeof module === 'object' && module.exports) {
+    module.exports = { IADE_NEDEN_ADI, faturaTabloHtml };
+  }
 })();
