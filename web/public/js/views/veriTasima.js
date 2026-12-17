@@ -229,6 +229,43 @@
     }
   }
 
+  const SEBEP_ROZET = {
+    klasor_yok: ['warn', 'Klasör yok'],
+    izin_yok: ['danger', 'İzin yok'],
+    klasor_okunamadi: ['danger', 'Okunamadı'],
+    dosya_yok: ['warn', 'Dosya yok'],
+    dosya_cok_buyuk: ['warn', 'Boyut sınırı'],
+    dosya_siniri: ['warn', 'Dosya sınırı'],
+    program_klasoru_yok: ['warn', 'Klasör bulunamadı'],
+    sql_servisi_yok: ['warn', 'SQL servisi yok'],
+    baglanti_reddedildi: ['danger', 'Bağlantı reddedildi'],
+    zaman_asimi: ['danger', 'Zaman aşımı'],
+    veritabani_yok: ['warn', 'Veritabanı yok'],
+    bos_veritabani: ['warn', 'Boş veritabanı'],
+    tablo_esigi_altinda: ['warn', 'Eşik altında'],
+    powershell_hatasi: ['danger', 'Tarama hatası']
+  };
+
+  function taramaSebepleriHtml(sebepler, acik) {
+    const liste = Array.isArray(sebepler) ? sebepler : [];
+    if (!liste.length) return '';
+    return `<details id="vt-tarama-sebepleri" ${acik ? 'open' : ''} style="margin-top:10px;border-left:3px solid var(--warning);padding-left:10px">
+      <summary style="cursor:pointer"><b>Tarama nedenleri ve atlanan kaynaklar (${liste.length})</b></summary>
+      <ul style="list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px">
+        ${liste
+          .map((s) => {
+            const [sinif, etiket] = SEBEP_ROZET[s.kod] || ['warn', 'Atlandı'];
+            return `<li data-sebep-kod="${UI.esc(s.kod || '')}" style="display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;overflow-wrap:anywhere;word-break:break-word">
+              <span class="badge ${sinif}">${UI.esc(etiket)}</span>
+              ${s.hedef ? `<b>${UI.esc(s.hedef)}:</b>` : ''}
+              <span class="form-ipucu" style="margin:0">${UI.esc(s.neden || '')}</span>
+            </li>`;
+          })
+          .join('')}
+      </ul>
+    </details>`;
+  }
+
   async function yerelTara(container) {
     const kutu = container.querySelector('#vt-yerel');
     kutu.innerHTML = '<div class="form-ipucu">🔎 Bilgisayar taranıyor (program klasörleri, SQL Server, Access)… bu 1 dakika sürebilir.</div>';
@@ -248,6 +285,8 @@
     // Varsayilan secim: veritabanlari + okunabilir veri dosyalarinin ilk 10'u
     let dosyaSayisi = 0;
     const onSecili = (k) => k.okunur && (k.tur !== 'dosya' || (dosyaSayisi++ < 10 && !/\.(txt|json)$/i.test(k.ad)));
+    const sebepler = Array.isArray(r.sebepler) ? r.sebepler : [];
+    const onemliSebep = sebepler.some((s) => s.kod !== 'klasor_yok');
     kutu.innerHTML = `
       <div style="margin-top:12px">${
         r.programlar.length
@@ -272,7 +311,8 @@
               .join('')}</tbody></table></div>
             <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="vt-yerel-oku">Seçilenleri oku ve otomatik eşleştir</button></div>`
           : '<p class="form-ipucu">Okunabilecek veri kaynağı bulunamadı. Eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.</p>'
-      }`;
+      }
+      ${taramaSebepleriHtml(sebepler, !r.kaynaklar.length || onemliSebep)}`;
     const oku = kutu.querySelector('#vt-yerel-oku');
     if (oku)
       oku.addEventListener('click', async () => {

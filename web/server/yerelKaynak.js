@@ -19,8 +19,45 @@ const KENDIMIZ = /eczam/i; // kendi kurulumumuzu atla
 const VERI_UZANTI = new Set(['dbf', 'db', 'sqlite', 's3db', 'db3', 'xls', 'xlsx', 'csv', 'txt', 'sql', 'json', 'zip', 'mdb', 'accdb', 'bak', 'fdb', 'gdb', 'mdf']);
 const OKUNUR = new Set(['dbf', 'db', 'sqlite', 's3db', 'db3', 'xls', 'xlsx', 'csv', 'txt', 'sql', 'json', 'zip']);
 const ATLA_KLASOR = /^(node_modules|\.git|windows|winsxs|\$recycle\.bin|system volume information|temp|tmp|cache|logs?|backup_old)$/i;
+const SISTEM_KLASOR_PARCA = /^(windows|winsxs|system32|syswow64|\$recycle\.bin|system volume information|recovery|boot|perflogs|msocache)$/i;
 const EN_FAZLA_DOSYA = 400;
 const EN_BUYUK_DOSYA = 1.5 * 1024 * 1024 * 1024;
+
+function sistemKlasoruMu(yol) {
+  return String(yol || '')
+    .split(/[\\/]+/)
+    .filter(Boolean)
+    .some((p) => SISTEM_KLASOR_PARCA.test(p));
+}
+
+function izinHatasiMi(err) {
+  return Boolean(err && (err.code === 'EACCES' || err.code === 'EPERM'));
+}
+
+function sqlHataNedeni(err) {
+  const metin = `${err?.code || ''} ${err?.message || ''} ${err?.stderr || ''}`.toLocaleLowerCase('tr-TR');
+  if (err?.killed || err?.code === 'ETIMEDOUT' || /timeout|zaman a[sş][ıi]m/.test(metin)) {
+    return { kod: 'zaman_asimi', neden: 'SQL Server yanıt vermedi (zaman aşımı). Servisin çalıştığını kontrol edin.' };
+  }
+  if (izinHatasiMi(err) || /login failed|access denied|permission|yetki|izin|oturum a[çc][ıi]lamad|18456|229/.test(metin)) {
+    return { kod: 'izin_yok', neden: 'SQL Server bağlantı izni reddedildi (Windows kullanıcısının okuma yetkisi yok).' };
+  }
+  if (/connection refused|ba[ğg]lant[ıi] reddedildi|network-related|instance-specific|could not open a connection|server was not found|named pipes|tcp provider|servis/.test(metin)) {
+    return { kod: 'baglanti_reddedildi', neden: 'SQL Server bağlantısı reddedildi veya servis çalışmıyor.' };
+  }
+  return { kod: 'baglanti_reddedildi', neden: 'SQL Server örneğine bağlanılamadı (servis çalışmıyor ya da bağlantı reddedilmiş olabilir).' };
+}
+
+function powershellHataNedeni(err) {
+  const metin = `${err?.code || ''} ${err?.message || ''}`.toLocaleLowerCase('tr-TR');
+  if (err?.killed || err?.code === 'ETIMEDOUT' || /timeout|zaman a[sş][ıi]m/.test(metin)) {
+    return { bolum: 'sistem', kod: 'zaman_asimi', hedef: 'Yüklü programlar ve SQL Server', neden: 'Program ve SQL Server taraması zaman aşımına uğradı.' };
+  }
+  if (izinHatasiMi(err) || /access denied|permission|yetki|izin/.test(metin)) {
+    return { bolum: 'sistem', kod: 'izin_yok', hedef: 'Yüklü programlar ve SQL Server', neden: 'Yüklü programlar ve SQL Server örnekleri için erişim izni yok.' };
+  }
+  return { bolum: 'sistem', kod: 'powershell_hatasi', hedef: 'Yüklü programlar ve SQL Server', neden: 'PowerShell çalıştırılamadı; yüklü programlar ve SQL Server servisleri taranamadı.' };
+}
 
 function desteklenirMi() {
   if (process.env.ECZAM_DEMO === '1') return { destek: false, neden: 'Deneme sürümünde bilgisayar taraması kapalı.' };
@@ -31,68 +68,109 @@ function desteklenirMi() {
 
 function taramaKokleri() {
   if (process.env.ECZAM_TARAMA_KOKLERI) return process.env.ECZAM_TARAMA_KOKLERI.split(';').map((k) => k.trim()).filter(Boolean);
-  const kokler = ['C:\\', 'C:\\Program Files', 'C:\\Program Files (x86)', 'C:\\ProgramData', path.join(os.homedir(), 'Documents'), path.join(os.homedir(), 'Desktop'), 'D:\\', 'E:\\'];
-  return kokler.filter((k) => {
-    try {
-      return fs.statSync(k).isDirectory();
-    } catch {
-      return false;
-    }
-  });
+  return ['C:\\', 'C:\\Program Files', 'C:\\Program Files (x86)', 'C:\\ProgramData', path.join(os.homedir(), 'Documents'), path.join(os.homedir(), 'Desktop'), 'D:\\', 'E:\\'];
 }
 
 // Kok klasorlerde adi eczane programina benzeyen klasorleri bul, iclerinde veri dosyalarini topla
 function klasorTara(kokler = taramaKokleri()) {
   const programlar = new Map();
   const dosyalar = [];
+  const sebepler = [];
+  let sinirAsildi = false;
+  let okunanKokSayisi = 0;
   const ekleProgram = (ad, yol) => {
-    const k = yol.toLowerCase();
+    const k = yol.toLocaleLowerCase('tr-TR');
     if (!programlar.has(k)) programlar.set(k, { ad, yol, kaynak: 'klasor' });
   };
-  const gez = (dizin, derinlik, program) => {
-    if (dosyalar.length >= EN_FAZLA_DOSYA || derinlik > 5) return;
+  const gez = (dizin, derinlik, program, durum) => {
+    if (dosyalar.length >= EN_FAZLA_DOSYA) {
+      sinirAsildi = true;
+      return;
+    }
+    if (derinlik > 5) return;
     let girdiler;
     try {
       girdiler = fs.readdirSync(dizin, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      if (izinHatasiMi(err)) durum.izinHatasi++;
       return;
     }
     for (const g of girdiler) {
       const yol = path.join(dizin, g.name);
       if (g.isDirectory()) {
-        if (!ATLA_KLASOR.test(g.name)) gez(yol, derinlik + 1, program);
+        if (!ATLA_KLASOR.test(g.name) && !sistemKlasoruMu(yol)) gez(yol, derinlik + 1, program, durum);
       } else if (g.isFile()) {
         const uz = path.extname(g.name).slice(1).toLowerCase();
         if (!VERI_UZANTI.has(uz)) continue;
         let st;
         try {
           st = fs.statSync(yol);
-        } catch {
+        } catch (err) {
+          if (izinHatasiMi(err)) durum.izinHatasi++;
           continue;
         }
-        if (!st.size || st.size > EN_BUYUK_DOSYA) continue;
-        // Metin dosyalari ancak kucukse ve eczane klasorundeyse alinir (log vb. disarida)
-        if ((uz === 'txt' || uz === 'json') && st.size > 50 * 1024 * 1024) continue;
+        if (!st.size) continue;
+        if (st.size > EN_BUYUK_DOSYA || ((uz === 'txt' || uz === 'json') && st.size > 50 * 1024 * 1024)) {
+          durum.atlananBuyuk++;
+          continue;
+        }
         dosyalar.push({ yol, ad: g.name, uzanti: uz, boyut: st.size, degisme: st.mtime.toISOString(), program });
-        if (dosyalar.length >= EN_FAZLA_DOSYA) return;
+        if (dosyalar.length >= EN_FAZLA_DOSYA) {
+          sinirAsildi = true;
+          return;
+        }
       }
     }
   };
   for (const kok of kokler) {
+    if (sistemKlasoruMu(kok)) continue;
+    let st;
+    try {
+      st = fs.statSync(kok);
+    } catch (err) {
+      if (izinHatasiMi(err)) sebepler.push({ bolum: 'klasor', kod: 'izin_yok', hedef: kok, neden: 'Klasöre erişim izni yok.' });
+      else sebepler.push({ bolum: 'klasor', kod: 'klasor_yok', hedef: kok, neden: 'Klasör bulunamadı.' });
+      continue;
+    }
+    if (!st.isDirectory()) {
+      sebepler.push({ bolum: 'klasor', kod: 'klasor_yok', hedef: kok, neden: 'Klasör bulunamadı.' });
+      continue;
+    }
     let girdiler;
     try {
       girdiler = fs.readdirSync(kok, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      if (izinHatasiMi(err)) sebepler.push({ bolum: 'klasor', kod: 'izin_yok', hedef: kok, neden: 'Klasör içeriğini okuma izni yok.' });
+      else sebepler.push({ bolum: 'klasor', kod: 'klasor_okunamadi', hedef: kok, neden: 'Klasör okunamadı.' });
       continue;
     }
+    okunanKokSayisi++;
     for (const g of girdiler) {
       if (!g.isDirectory() || !ANAHTAR.test(g.name) || KENDIMIZ.test(g.name)) continue;
       const yol = path.join(kok, g.name);
+      if (sistemKlasoruMu(yol)) continue;
       ekleProgram(g.name, yol);
-      gez(yol, 1, g.name);
+      const onceki = dosyalar.length;
+      const durum = { izinHatasi: 0, atlananBuyuk: 0 };
+      gez(yol, 1, g.name, durum);
+      if (durum.izinHatasi > 0) {
+        sebepler.push({ bolum: 'klasor', kod: 'izin_yok', hedef: g.name, neden: 'Klasör veya alt klasörlerinden birine erişim izni yok.' });
+      }
+      if (durum.atlananBuyuk > 0) {
+        sebepler.push({ bolum: 'klasor', kod: 'dosya_cok_buyuk', hedef: g.name, neden: `${durum.atlananBuyuk} dosya boyut sınırını aştığı için atlandı.` });
+      }
+      if (dosyalar.length === onceki && !durum.izinHatasi && !durum.atlananBuyuk) {
+        sebepler.push({ bolum: 'klasor', kod: 'dosya_yok', hedef: g.name, neden: 'Klasörde desteklenen veri dosyası bulunamadı.' });
+      }
     }
   }
-  return { programlar: [...programlar.values()], dosyalar };
+  if (sinirAsildi) {
+    sebepler.push({ bolum: 'klasor', kod: 'dosya_siniri', hedef: 'Klasör taraması', neden: `Çok fazla dosya bulundu; ilk ${EN_FAZLA_DOSYA} dosya listelendi.` });
+  }
+  if (!programlar.size && okunanKokSayisi > 0) {
+    sebepler.push({ bolum: 'klasor', kod: 'program_klasoru_yok', hedef: 'Klasör taraması', neden: 'Taranan klasörlerde bilinen bir eczane programı klasörü bulunamadı.' });
+  }
+  return { programlar: [...programlar.values()], dosyalar, sebepler };
 }
 
 // ---- PowerShell kopru: islem adlari + parametreler (testte sahte calistirici enjekte edilir) ----
@@ -214,8 +292,8 @@ function tabloPuani(sutunlar, ad = '') {
 // ---- Tarama: programlar + kaynaklar ----
 async function tara() {
   const d = desteklenirMi();
-  if (!d.destek) return { ...d, programlar: [], kaynaklar: [] };
-  const { programlar, dosyalar } = klasorTara();
+  if (!d.destek) return { ...d, programlar: [], kaynaklar: [], sebepler: [] };
+  const { programlar, dosyalar, sebepler } = klasorTara();
   const kaynaklar = [];
   const id = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 12);
   for (const f of dosyalar) {
@@ -240,15 +318,26 @@ async function tara() {
         if (ANAHTAR.test(`${p.DisplayName} ${p.Publisher || ''}`) && !KENDIMIZ.test(p.DisplayName)) programlar.push({ ad: p.DisplayName, yol: p.InstallLocation || null, surum: p.DisplayVersion || null, kaynak: 'kayit' });
       }
       sqlOrnekleri = dizi(r.sql).map((n) => (n === 'MSSQLSERVER' ? 'localhost' : `localhost\\${n}`));
-    } catch {
-      /* PowerShell yok / izin yok */
+      if (!sqlOrnekleri.length) {
+        sebepler.push({ bolum: 'sqlserver', kod: 'sql_servisi_yok', hedef: 'SQL Server', neden: 'Bu bilgisayarda kurulu bir SQL Server servisi bulunamadı.' });
+      }
+    } catch (err) {
+      sebepler.push(powershellHataNedeni(err));
     }
+  } else {
+    sebepler.push({ bolum: 'sqlserver', kod: 'sql_servisi_yok', hedef: 'SQL Server', neden: 'SQL Server taraması yalnızca Windows bilgisayarlarda çalışır.' });
   }
   for (const sunucu of sqlOrnekleri) {
     let tablolar;
     try {
       tablolar = dizi(await powershell('sqlListele', { sunucu }));
-    } catch {
+    } catch (err) {
+      const { kod, neden } = sqlHataNedeni(err);
+      sebepler.push({ bolum: 'sqlserver', kod, hedef: `SQL Server (${sunucu})`, neden });
+      continue;
+    }
+    if (!tablolar.length) {
+      sebepler.push({ bolum: 'sqlserver', kod: 'veritabani_yok', hedef: `SQL Server (${sunucu})`, neden: 'SQL Server örneğine bağlanıldı ancak okunabilecek kullanıcı veritabanı veya tablo bulunamadı.' });
       continue;
     }
     // Veritabani bazinda grupla; eczane programina ait gibi duran veritabanlari once
@@ -258,12 +347,20 @@ async function tara() {
       gruplar.get(t.veritabani).push(t);
     }
     for (const [vt, ts] of gruplar) {
-      const adaylar = ts
-        .filter((t) => t.satir > 0)
-        .map((t) => ({ ...t, ...tabloPuani(t.sutunlar, t.tablo) }))
+      const dolu = ts.filter((t) => t.satir > 0);
+      if (!dolu.length) {
+        sebepler.push({ bolum: 'sqlserver', kod: 'bos_veritabani', hedef: `${vt} (SQL Server ${sunucu})`, neden: `${ts.length} tablo incelendi ancak hepsi boş (0 satır).` });
+        continue;
+      }
+      const puanli = dolu.map((t) => ({ ...t, ...tabloPuani(t.sutunlar, t.tablo) }));
+      const adaylar = puanli
         .filter((t) => t.puan >= 3)
         .sort((a, b) => b.puan - a.puan || b.satir - a.satir);
-      if (!adaylar.length) continue;
+      if (!adaylar.length) {
+        const enYuksek = Math.max(...puanli.map((t) => t.puan));
+        sebepler.push({ bolum: 'sqlserver', kod: 'tablo_esigi_altinda', hedef: `${vt} (SQL Server ${sunucu})`, neden: `${dolu.length} dolu tablo incelendi ancak hiçbiri ürün, müşteri veya tedarikçi tablosu eşiğine (en az 3 puan) ulaşamadı (en yüksek puan: ${enYuksek}).` });
+        continue;
+      }
       kaynaklar.push({
         id: id(`s:${sunucu}:${vt}`),
         tur: 'sqlserver',
@@ -280,7 +377,7 @@ async function tara() {
   // Onerilen kaynaklar ustte: SQL Server > Access > veri dosyalari (yeni ve buyuk olan once)
   const sira = { sqlserver: 0, access: 1, dosya: 2 };
   kaynaklar.sort((a, b) => sira[a.tur] - sira[b.tur] || (b.okunur ? 1 : 0) - (a.okunur ? 1 : 0) || String(b.degisme || '').localeCompare(String(a.degisme || '')));
-  return { destek: true, programlar, kaynaklar };
+  return { destek: true, programlar, kaynaklar, sebepler };
 }
 
 // ---- Secilen kaynagi tablolara cevir ----
