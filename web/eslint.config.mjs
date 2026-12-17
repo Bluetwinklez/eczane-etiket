@@ -44,7 +44,7 @@ export default [
   })),
   {
     files: ['public/mobil/**/*.js'],
-    ignores: ['public/mobil/sw.js'],
+    ignores: ['public/mobil/sw.js', 'public/mobil/raf-sayim-worker.js'],
     languageOptions: {
       sourceType: 'script',
       globals: { ...globals.browser, EczamDil: 'readonly', ZXing: 'readonly' }
@@ -53,6 +53,10 @@ export default [
   {
     files: ['public/js/{barkod,hesap,kullanimEtiketi,whatsapp}.js', 'public/mobil/mobil-dil.js'],
     languageOptions: { globals: { module: 'readonly' } }
+  },
+  {
+    files: ['public/mobil/raf-sayim-worker.js'],
+    languageOptions: { sourceType: 'script', globals: globals.worker }
   },
   {
     files: ['public/mobil/sw.js'],

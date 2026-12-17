@@ -182,19 +182,31 @@ test('üst menü klasik görünümde boyut değişse de seçili ögenin zemini v
   await girisYap(page.request, eczam);
   await page.goto(eczam.base);
   await menudenSec(page, 'ilaclar');
-  const secili = page.locator('#nav a.active');
+  const secili = page.locator('#nav a[data-key="ilaclar"]');
   await expect(secili).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#nav a.active')).toHaveAttribute('data-key', 'ilaclar');
+  await page.evaluate(() => globalThis.document.fonts.ready);
   const stiller = () => secili.evaluate((el) => {
     const gorunum = el.ownerDocument.defaultView;
+    const isaret = gorunum.getComputedStyle(el, '::after');
     return {
       zemin: gorunum.getComputedStyle(el).backgroundColor,
-      isaret: gorunum.getComputedStyle(el, '::after').backgroundColor
+      isaret: isaret.backgroundColor,
+      isaretIcerigi: isaret.content
     };
   });
-  const once = await stiller();
-  for (const renk of Object.values(once)) expect(renk).not.toBe('rgba(0, 0, 0, 0)');
+  let once;
+  await expect(async () => {
+    once = await stiller();
+    expect(once.zemin, 'seçili ögenin zemini').not.toBe('rgba(0, 0, 0, 0)');
+    expect(once.isaret, 'seçili ögenin işareti').not.toBe('rgba(0, 0, 0, 0)');
+    expect(once.isaretIcerigi, 'seçili ögenin ::after işareti').toBe('""');
+  }).toPass({ timeout: 5000 });
   const konum = await secili.boundingBox();
-  await page.locator('#nav a').first().evaluate((el) => { el.style.paddingRight = '40px'; });
+  await page.locator('#nav a[data-key="anasayfa"]').evaluate((el) => {
+    const onceki = el.ownerDocument.defaultView.getComputedStyle(el).paddingRight;
+    el.style.paddingRight = `calc(${onceki} + 24px)`;
+  });
   await expect.poll(async () => (await secili.boundingBox()).x).toBeGreaterThan(konum.x);
   expect(await stiller()).toEqual(once);
 });
