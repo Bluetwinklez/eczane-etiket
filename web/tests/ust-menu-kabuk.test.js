@@ -28,8 +28,8 @@ test('üst menü sekmeleri ve Diğer açılır menüsü rol yetkilerini korur', 
   const { sayfalar, ciz } = runInNewContext(app + `
     ({
       sayfalar: NAV.map(({ key }) => key),
-      ciz(rol) {
-        CURRENT_USER = { rol };
+      ciz(rol, telefonBagla) {
+        CURRENT_USER = { rol, telefon_bagla: telefonBagla };
         navOlustur();
       }
     })
@@ -39,13 +39,15 @@ test('üst menü sekmeleri ve Diğer açılır menüsü rol yetkilerini korur', 
     WebDil: { t: (metin) => metin },
     Ikon: { svg: () => '' }
   });
-  ciz('admin');
+  ciz('admin', true);
   const anahtarlar = () => Array.from(nav.innerHTML.matchAll(/data-key="([^"]+)"/g), ([, key]) => key);
   assert.deepEqual(anahtarlar().sort(), Array.from(sayfalar).sort());
   const [ust, diger] = nav.innerHTML.split('<details');
   assert.match(ust, /data-key="anasayfa".*data-key="satis".*data-key="ilaclar".*data-key="faturalar"/s);
   assert.match(diger, /data-key="raporlar"/);
 
+  ciz('admin', false);
+  assert.ok(!anahtarlar().includes('telefon-bagla'));
   ciz('eczaci');
   assert.ok(anahtarlar().includes('faturalar'));
   assert.ok(!anahtarlar().includes('kullanicilar'));

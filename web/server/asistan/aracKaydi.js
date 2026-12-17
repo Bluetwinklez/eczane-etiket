@@ -16,6 +16,7 @@ const { yazanAraclar, fark, tarih, para } = require('./yazanAraclar');
 const { sistemSagligi } = require('../routes/sistem');
 const { yerelGun } = require('../zaman');
 const { izinleriOku } = require('./izinler');
+const { telefonBaglantiAcikMi } = require('../telefonBaglanti');
 
 const ADMIN = ['admin'];
 const YONETIM = ['admin', 'eczaci'];
@@ -25,6 +26,7 @@ const LIMIT = 25;
 // Menüyle aynı hedefler ve roller. Gezinme yalnızca sayfa anahtarı döndürür.
 const SAYFALAR = [
   ['anasayfa', 'Ana Sayfa', TUMU],
+  ['telefon-bagla', 'Telefonu Bağla', ADMIN, telefonBaglantiAcikMi],
   ['satis', 'Satış (POS)', TUMU],
   ['recete-oku', 'Reçete Oku', TUMU],
   ['recete-kontrol', 'Reçete Kontrol', TUMU],
@@ -175,8 +177,10 @@ const yaz = (ad, baslik, aciklama, roller, girdi, onizle, uygula) =>
   kayit(ad, baslik, aciklama, 'yazma', roller, girdi, uygula, onizle);
 
 const araclar = [
-  ...SAYFALAR.map(([sayfa, baslik, roller]) =>
-    kayit(`sayfa.${sayfa}`, baslik, 'Sayfayı aç', 'gezinme', roller, sema(), () => ({ sayfa }))),
+  ...SAYFALAR.map(([sayfa, baslik, roller, acikMi]) => ({
+    ...kayit(`sayfa.${sayfa}`, baslik, 'Sayfayı aç', 'gezinme', roller, sema(), () => ({ sayfa })),
+    acikMi
+  })),
   oku('stok.ara', 'İlaç ve stok ara', 'Ürün adı, barkod, etken madde veya kategoriye göre ara', TUMU,
     (user, { sorgu }) => katalog(user, { q: sorgu }).map(urunOzet), arama),
   oku('stok.urun', 'Ürün stok durumu', 'Ürünün şubedeki stok adedi ve satış fiyatı', TUMU,
@@ -651,6 +655,7 @@ function pencereKaydiOlustur() {
 function erisilebilirMi(arac, user, { kapali }) {
   // Finans araçları okuma türündedir; okuma ya da finans kategorisi kapalıysa ikisi de kapanır.
   return arac?.hastaVerisi === false && rolUygunMu(user, arac.roller) &&
+    (!arac.acikMi || arac.acikMi()) &&
     !kapali[user.rol]?.includes(arac.tur) && !(arac.kategori && kapali[user.rol]?.includes(arac.kategori));
 }
 
