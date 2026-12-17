@@ -77,6 +77,7 @@ Bulacak bir şey yoksa uydurma: "bu turda sorun bulmadım" de.
 
 Zamanlayıcı komutu bulutta sabit duruyor; aşağıdakiler ondan sonra bitti. **Yeniden yapma.**
 
+- **1.14.49 (17 Aralık):** Açılış, satış özeti ve ürün araması hızlandırıldı, otomatik yedekleme arka plana alındı. Faturalarda kısmi teslimat, ürün eşleştirme, özgün belge saklama, depo ekstresi karşılaştırma, ay sonu alış raporu ve bildirimler geliştirildi. Telefonda karekodlu raf sayımı eklendi ve dar ekrandaki düğmeler düzeltildi. Etiket programında ilaç araması ve seçimi hızlandırıldı. Güncelleme sonrası sürüm notları gösteriliyor. Ayrıntı CHANGELOG'da.
 - **1.14.48 (16 Aralık):** Bağımlılıklar ve iç düzeltmeler. Ayrıntı CHANGELOG'da.
 - **1.14.47 (15 Aralık):** Fatura şartnamesi mevcut uygulamayla karşılaştırıldı ve eksikler iş paketlerine ayrıldı. Web panelindeki eksik İngilizce çeviriler eklendi ve bağımlılıklar güncellendi. Ayrıntı CHANGELOG'da.
 - **1.14.46 (14 Aralık):** 1.14.45'ten sonraki 36 PR'ı (#333–#368) toplayan sürüm: yerel OCR'da alt satır bilgileri (toplam, fatura no, tarih, VKN, parti, SKT, barkod), ay/yıl SKT, yüzde oranları, M.F. ve satıcı adı; web faturada satır bölme/birleştirme, Enter gezintisi, miadı geçmiş SKT bayrağı; telefonda kalem düzenleme/ekleme/silme, onay ve stoğa alma; etiket programında önizleme, A4 hasta çizelgesi ve taslak koruma; kayıt uçlarında bozuk gövde reddi. Ayrıntı CHANGELOG'da.
