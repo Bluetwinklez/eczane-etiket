@@ -117,9 +117,10 @@
   }
 
   // RGBA piksel -> parlaklık (zxing RGBLuminanceSource Uint8ClampedArray'i doğrudan parlaklık kabul eder)
-  function gri(rgba, genislik, yukseklik) {
+  // hedef verilirse aynı tampon yeniden kullanılır (kare başına bellek ayrımı azalır).
+  function gri(rgba, genislik, yukseklik, hedef = null) {
     const n = genislik * yukseklik;
-    const cikti = new Uint8ClampedArray(n);
+    const cikti = hedef && hedef.length === n ? hedef : new Uint8ClampedArray(n);
     for (let i = 0, j = 0; i < n; i++, j += 4) cikti[i] = (rgba[j] + 2 * rgba[j + 1] + rgba[j + 2]) >> 2;
     return cikti;
   }
@@ -202,6 +203,16 @@
     if (sureMs > 280) return Math.max(EN_KUCUK_KENAR, mevcutKenar - 160);
     if (sureMs < 95) return Math.min(EN_BUYUK_KENAR, mevcutKenar + 160);
     return mevcutKenar;
+  }
+
+  // Çözme süresi ve sahne durağanlığına göre uyarlanır kamera analiz aralığı (60 FPS arayüz ve CPU/pil koruması).
+  function uyarlanirAralikHesapla(mevcutAralik, sureMs, { bulunanSayisi = 0, duragan = false, enKisa = 90, enUzun = 360 } = {}) {
+    const temel = Number.isFinite(mevcutAralik) ? mevcutAralik : 140;
+    if (sureMs > 220) return Math.min(enUzun, Math.round(Math.max(temel + 45, sureMs * 1.15)));
+    if (duragan && bulunanSayisi === 0) return Math.min(enUzun, temel + 30);
+    if (bulunanSayisi > 0 && sureMs < 90) return Math.max(enKisa, temel - 25);
+    if (sureMs < 70 && temel > 120) return Math.max(120, temel - 15);
+    return Math.max(enKisa, Math.min(enUzun, temel));
   }
 
   // Bölge için 4×4 parlaklık imzası (aynı durağan bölgeyi tekrar analiz etmemek için).
@@ -467,6 +478,7 @@
     okundu, durumlar, aralik = 140, mod: baslangicMod = 'coklu',
     uyari = null, workerYolu = '/mobil/raf-sayim-worker.js'
   } = {}) {
+    const acilisBas = Date.now();
     const md = kok.navigator && kok.navigator.mediaDevices;
     if (!md || typeof md.getUserMedia !== 'function') {
       const e = new Error(kok.isSecureContext === false ? 'Kamera yalnız güvenli (https) bağlantıda açılır.' : 'Bu cihazda kamera kullanılamıyor.');
@@ -541,8 +553,20 @@
       const kutular = new Map();
       const bolgeOnbellegi = [];
       let enBuyukKenar = EN_BUYUK_KENAR;
+      let aktifAralik = aralik;
+      let griTamponu = null;
       let oncekiOrnek = null;
       let sonUyari = null;
+      let katmanTemiz = true;
+      let cizimIstendi = false;
+      const hazirZamani = Date.now();
+      const olcum = {
+        kameraAcilisMs: hazirZamani - acilisBas,
+        ilkAlgilamaMs: null,
+        kareSayisi: 0,
+        toplamCozumMs: 0,
+        sonCozumMs: 0
+      };
 
       const uyariBildir = (kod) => {
         if (kod === sonUyari) return;
@@ -550,10 +574,13 @@
         if (typeof uyari === 'function') uyari(kod ? { kod, ...UYARI_METINLERI[kod] } : null);
       };
 
-      const ciz = () => {
+      const cizSimdi = () => {
+        cizimIstendi = false;
+        if (!calisiyor) return;
         const vw = video.videoWidth;
         const vh = video.videoHeight;
         if (!vw || !vh) return;
+        if (!kutular.size && katmanTemiz) return;
         const rect = kapsayici.getBoundingClientRect ? kapsayici.getBoundingClientRect() : null;
         const dpr = Math.min(2, kok.devicePixelRatio || 1);
         const gorunumW = rect && rect.width > 0 ? Math.round(rect.width * dpr) : vw;
@@ -567,6 +594,7 @@
         const simdi = Date.now();
         const cizgi = Math.max(3, Math.round(gorunumW / 210));
         const yaziBoyutu = Math.max(18, Math.round(gorunumW / 32));
+        let cizilen = 0;
         for (const [metin, k] of kutular) {
           if (simdi - k.zaman > CERCEVE_OMRU_MS) {
             kutular.delete(metin);
@@ -583,6 +611,17 @@
           const w = Math.max(24, en + pay * 2);
           const h = Math.max(24, boy + pay * 2);
           koseliCerceveCiz(c, x, y, w, h, k.durum.renk, k.durum.simge, cizgi, yaziBoyutu);
+          cizilen++;
+        }
+        katmanTemiz = cizilen === 0;
+      };
+      const ciz = () => {
+        if (typeof kok.requestAnimationFrame === 'function') {
+          if (cizimIstendi) return;
+          cizimIstendi = true;
+          kok.requestAnimationFrame(cizSimdi);
+        } else {
+          cizSimdi();
         }
       };
 
@@ -593,11 +632,16 @@
         const bas = Date.now();
         if (detektor) {
           const sonuc = await detektor.detect(video);
+          const sureMs = Date.now() - bas;
+          olcum.kareSayisi++;
+          olcum.toplamCozumMs += sureMs;
+          olcum.sonCozumMs = sureMs;
           const liste = sonuc.map((s) => ({
             metin: s.rawValue,
             dataMatrix: s.format === 'data_matrix',
             noktalar: (s.cornerPoints || []).map((p) => ({ x: p.x, y: p.y }))
           }));
+          aktifAralik = uyarlanirAralikHesapla(aktifAralik, sureMs, { bulunanSayisi: liste.length });
           if (liste.some((b) => kodCokKucukMu(b.noktalar, vw, vh))) uyariBildir('cok_kucuk');
           else uyariBildir(null);
           return taramaModu === 'tekli' ? liste.slice(0, 1) : liste;
@@ -607,7 +651,9 @@
         const h = Math.round(vh * olcek);
         if (tuval.width !== w || tuval.height !== h) { tuval.width = w; tuval.height = h; }
         baglam.drawImage(video, 0, 0, w, h);
-        const parlaklik = gri(baglam.getImageData(0, 0, w, h).data, w, h);
+        const isciHazir = Boolean(isci && isci.hazirMi());
+        if (!isciHazir && (!griTamponu || griTamponu.length !== w * h)) griTamponu = new Uint8ClampedArray(w * h);
+        const parlaklik = gri(baglam.getImageData(0, 0, w, h).data, w, h, isciHazir ? null : griTamponu);
         const kalite = kareKalitesiOlc(parlaklik, w, h);
         const hareket = hareketOlc(oncekiOrnek, kalite.ornek);
         oncekiOrnek = kalite.ornek;
@@ -627,7 +673,7 @@
         if (taramaModu !== 'tekli') doseme.sira = (doseme.sira + 1) % doseme.liste.length;
 
         let hamSonuclar;
-        if (isci && isci.hazirMi()) {
+        if (isciHazir) {
           try {
             hamSonuclar = await isci.coz(parlaklik, w, h, ekBolgeler, taramaModu);
           } catch {
@@ -636,7 +682,15 @@
         } else {
           hamSonuclar = cokluCoz(Z, okuyucu, parlaklik, w, h, { ekBolgeler, mod: taramaModu, onbellek: bolgeOnbellegi, cokOlcekli: true });
         }
-        enBuyukKenar = dinamikKenarHesapla(enBuyukKenar, Date.now() - bas);
+        const sureMs = Date.now() - bas;
+        olcum.kareSayisi++;
+        olcum.toplamCozumMs += sureMs;
+        olcum.sonCozumMs = sureMs;
+        enBuyukKenar = dinamikKenarHesapla(enBuyukKenar, sureMs);
+        aktifAralik = uyarlanirAralikHesapla(aktifAralik, sureMs, {
+          bulunanSayisi: hamSonuclar.length,
+          duragan: hareket < 3
+        });
         const olcekli = hamSonuclar.map((s) => ({ ...s, noktalar: s.noktalar.map((p) => ({ x: p.x / olcek, y: p.y / olcek })) }));
         if (olcekli.some((b) => kodCokKucukMu(b.noktalar, vw, vh))) uyariBildir('cok_kucuk');
         else uyariBildir(olcekli.length ? null : kalite.uyari);
@@ -648,6 +702,7 @@
         const bulunan = await kareyiCoz();
         const simdi = Date.now();
         if (calisiyor && bulunan.length) {
+          if (olcum.ilkAlgilamaMs === null) olcum.ilkAlgilamaMs = simdi - hazirZamani;
           const metinler = bulunan.map((b) => okumaMetni(b.metin, b.dataMatrix));
           const sonuclar = okundu(metinler) || [];
           const gorulenler = new Set(metinler);
@@ -676,7 +731,7 @@
           ciz();
         }
         if (!kapsayici.isConnected) return durdur();
-        if (calisiyor) zaman = setTimeout(tur, aralik);
+        if (calisiyor) zaman = setTimeout(tur, aktifAralik);
       }
       zaman = setTimeout(tur, 0);
 
@@ -686,6 +741,15 @@
 
       return {
         motor: detektor ? 'barcode-detector' : 'zxing',
+        olcumler: () => ({
+          kameraAcilisMs: olcum.kameraAcilisMs,
+          ilkAlgilamaMs: olcum.ilkAlgilamaMs,
+          kareSayisi: olcum.kareSayisi,
+          sonCozumMs: olcum.sonCozumMs,
+          ortalamaCozumMs: olcum.kareSayisi ? Number((olcum.toplamCozumMs / olcum.kareSayisi).toFixed(2)) : 0,
+          aktifAralikMs: aktifAralik,
+          enBuyukKenar
+        }),
         dur: durdur,
         duraklat() { duraklatildi = true; kutular.clear(); ciz(); },
         devam() { duraklatildi = false; },
@@ -762,7 +826,7 @@
 
   return {
     UYARI_METINLERI, dosemeler, adayBolgeler, gri, uyarlanirKontrast, kareKalitesiOlc, hareketOlc,
-    dinamikKenarHesapla, bolgeImzasi, kutuOrtusmeOrani, bolgeDegismediMi, kodCokKucukMu, ekranKoordinati,
+    dinamikKenarHesapla, uyarlanirAralikHesapla, bolgeImzasi, kutuOrtusmeOrani, bolgeDegismediMi, kodCokKucukMu, ekranKoordinati,
     okuyucuKur, cokluCoz, baslat, hataSinifla, sesHazirla, bildir, zxingHazirla
   };
 });

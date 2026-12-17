@@ -196,8 +196,10 @@
       d = {
         seriler: new Map(),
         kontroller: new Map(),
+        idHaritasi: new Map(),
         gorulen: new Map(),
         kirliOkumalar: new Set(),
+        kayitsizOkumalar: new Set(),
         silinenOkumalar: new Set(),
         yazilanDepolar: new WeakSet(),
         sonrakiSira: 0
@@ -205,12 +207,22 @@
       for (const o of taslak.okumalar) {
         if (Number.isFinite(o.sira) && o.sira >= d.sonrakiSira) d.sonrakiSira = o.sira + 1;
         else d.sonrakiSira++;
+        if (o.id) d.idHaritasi.set(o.id, o);
+        if (o.yerel_kayit === false) d.kayitsizOkumalar.add(o);
         if (o.yerel_kontrol || o.kontrol_okumasi) d.kontroller.set(o.anahtar, o);
         else if (!o.seri_yok && o.anahtar) d.seriler.set(o.anahtar, o);
       }
       dizinler.set(taslak, d);
     }
     return d;
+  }
+
+  function okumaBul(taslak, id) {
+    if (!taslak || !id) return null;
+    const d = dizin(taslak);
+    const bulunan = d.idHaritasi.get(id);
+    if (bulunan) return bulunan;
+    return taslak.okumalar.find((x) => x.id === id) || null;
   }
 
   // Bir okutma sonucunu taslağa işler. Dönüş durumu:
@@ -230,7 +242,9 @@
       const kontrol = { id: kimlik(), sira: d.sonrakiSira++, ham, anahtar, gtin: GS1.gtinAnahtar(gtin) || null,
         seri_no: hataSeri, parti_no: hataParti, zaman: simdi, yerel_kontrol: true, yerel_kayit: false, gonderildi: false, sonuc: { durum: hata } };
       d.kontroller.set(anahtar, kontrol);
+      d.idHaritasi.set(kontrol.id, kontrol);
       d.kirliOkumalar.add(kontrol);
+      d.kayitsizOkumalar.add(kontrol);
       taslak.okumalar.push(kontrol);
       taslak.guncelleme = simdi;
       return { durum: 'kontrol', okuma: kontrol, yeni: true };
@@ -266,7 +280,9 @@
       okuma = { anahtar, gtin, seri_no: null, skt: k ? k.skt : null, parti_no: k ? k.parti_no : null, seri_yok: true };
     }
     Object.assign(okuma, { id: kimlik(), sira: d.sonrakiSira++, ham, zaman: simdi, skt_durumu: sktDurumu(okuma.skt, bugun), yerel_kayit: false, gonderildi: false, sonuc: null });
+    d.idHaritasi.set(okuma.id, okuma);
     d.kirliOkumalar.add(okuma);
+    d.kayitsizOkumalar.add(okuma);
     taslak.okumalar.push(okuma);
     taslak.guncelleme = simdi;
     return { durum: 'yeni', okuma };
@@ -290,9 +306,11 @@
   }
 
   function okumaAdiYaz(taslak, okuma, ad) {
-    if (!ad || okuma.ilac_adi || !taslak.okumalar.includes(okuma)) return false;
+    if (!ad || okuma.ilac_adi) return false;
+    const d = dizin(taslak);
+    if (d.idHaritasi.get(okuma.id) !== okuma && !taslak.okumalar.includes(okuma)) return false;
     okuma.ilac_adi = ad;
-    dizin(taslak).kirliOkumalar.add(okuma);
+    d.kirliOkumalar.add(okuma);
     return true;
   }
 
@@ -325,10 +343,12 @@
     if (sunucuda && !sunucuOnayli) return { durum: 'sunucu_gerekli', okuma };
     const d = dizin(taslak);
     taslak.okumalar.splice(idx, 1);
+    if (d.idHaritasi.get(okuma.id) === okuma) d.idHaritasi.delete(okuma.id);
     if (d.kontroller.get(okuma.anahtar) === okuma) d.kontroller.delete(okuma.anahtar);
     if (!okuma.seri_yok && okuma.anahtar && d.seriler.get(okuma.anahtar) === okuma) d.seriler.delete(okuma.anahtar);
     if (okuma.anahtar) d.gorulen.delete(okuma.anahtar);
     d.kirliOkumalar.delete(okuma);
+    d.kayitsizOkumalar.delete(okuma);
     d.silinenOkumalar.add(okuma.id);
     if (!Array.isArray(taslak.geri_almalar)) taslak.geri_almalar = [];
     taslak.geri_almalar.push({
@@ -350,7 +370,24 @@
     return { durum: sunucuda ? 'sunucudan_geri_alindi' : 'yerel_geri_alindi', okuma };
   }
 
-  const gonderilecekler = (taslak, limit = PAKET) => taslak.okumalar.filter((o) => (!o.gonderildi || !o.sonuc) && !o.yerel_kontrol).slice(0, limit);
+  function gonderilecekler(taslak, limit = PAKET) {
+    const sonuc = [];
+    if (limit <= 0) return sonuc;
+    for (const o of taslak.okumalar) {
+      if ((!o.gonderildi || !o.sonuc) && !o.yerel_kontrol) {
+        sonuc.push(o);
+        if (sonuc.length >= limit) break;
+      }
+    }
+    return sonuc;
+  }
+  function gonderilecekSayisi(taslak) {
+    let n = 0;
+    for (const o of taslak.okumalar) {
+      if ((!o.gonderildi || !o.sonuc) && !o.yerel_kontrol) n++;
+    }
+    return n;
+  }
   const esitlemeBekliyor = (taslak) => !taslak.kapali &&
     (taslak.bolum.gonderilen_durum !== taslak.bolum.durum || gonderilecekler(taslak, 1).length > 0);
 
@@ -408,7 +445,11 @@
     const bolum = taslak.bolum;
     const { istemci_id: istemciId, ad } = bolum;
     const sinir = Math.min(PAKET, Math.max(1, paket));
-    let sonSira = [...taslak.okumalar, ...(taslak.geri_almalar || [])].reduce((enBuyuk, o) => Math.max(enBuyuk, o.paket_sira ?? 0), 0);
+    let sonSira = 0;
+    for (const o of taslak.okumalar) if (o.paket_sira > sonSira) sonSira = o.paket_sira;
+    if (Array.isArray(taslak.geri_almalar)) {
+      for (const o of taslak.geri_almalar) if (o.paket_sira > sonSira) sonSira = o.paket_sira;
+    }
     try {
       while (esitlemeBekliyor(taslak) && kapsamKontrol()) {
         const parca = gonderilecekler(taslak, sinir);
@@ -417,8 +458,11 @@
         const durum = bolum.durum === 'bitti' ? 'acik' : bolum.durum;
         if (!gidecek.length && bolum.durum === 'bitti' && bolum.paket_durumu) {
           const { surum, son_sira: sunucuSira, kayit_sayisi: sunucuKayit } = bolum.paket_durumu;
-          const kayitSayisi = taslak.okumalar.filter((o) => o.paket_sira != null && o.gonderildi && o.sonuc).length +
-            (taslak.geri_almalar || []).filter((o) => o.paket_sira != null && o.sunucu_onayli).length;
+          let kayitSayisi = 0;
+          for (const o of taslak.okumalar) if (o.paket_sira != null && o.gonderildi && o.sonuc) kayitSayisi++;
+          if (Array.isArray(taslak.geri_almalar)) {
+            for (const o of taslak.geri_almalar) if (o.paket_sira != null && o.sunucu_onayli) kayitSayisi++;
+          }
           if (sonSira !== kayitSayisi || sonSira !== sunucuSira || kayitSayisi !== sunucuKayit) {
             throw Object.assign(new Error('Raf kayıtları ve sunucu sürümü uyuşmuyor'), { kod: 'RAF_KAPANIS_UYUSMAZLIGI' });
           }
@@ -440,7 +484,7 @@
         }
         await kaydet(taslak);
         if (!kapsamKontrol()) break;
-        const kalanBekleyen = Math.max(0, gonderilecekler(taslak, taslak.okumalar.length).length - gidecek.length);
+        const kalanBekleyen = Math.max(0, gonderilecekSayisi(taslak) - gidecek.length);
         const yanit = await gonder({
           paketli: true,
           bolum: {
@@ -544,6 +588,11 @@
     }
     const sayac = { onayli: 0, bekleyen: 0, tekrar: 0, kontrol: 0 };
     const satirlar = new Map();
+    const sktOnbellek = new Map();
+    const sktBul = (tarih) => {
+      if (!sktOnbellek.has(tarih)) sktOnbellek.set(tarih, sktDurumu(tarih, bugun));
+      return sktOnbellek.get(tarih);
+    };
     let bagliTekrar = 0;
     for (const kayit of kayitlar.values()) {
       const kontrol = kontroller.get(kayit.id);
@@ -554,9 +603,9 @@
       const tekrar = kayit.yerel_tekrar || 0;
       bagliTekrar += tekrar;
       sayac.tekrar += tekrar;
-      const anahtar = JSON.stringify([kayit.gtin || kayit.id, kayit.parti_no || null, kayit.skt || null]);
+      const anahtar = `${kayit.gtin || kayit.id}\u001f${kayit.parti_no || ''}\u001f${kayit.skt || ''}`;
       const satir = satirlar.get(anahtar) || { gtin: kayit.gtin, parti_no: kayit.parti_no, skt: kayit.skt, adet: 0, okumalar: [], filtreler: new Set(),
-        skt_durumu: kayit.skt ? sktDurumu(kayit.skt, bugun) : kayit.neden === 'skt_belirsiz' ? 'belirsiz' : null };
+        skt_durumu: kayit.skt ? sktBul(kayit.skt) : kayit.neden === 'skt_belirsiz' ? 'belirsiz' : null };
       if (kayit.ilac_adi) satir.ad = kayit.ilac_adi;
       if (durum === 'onayli' || durum === 'bekleyen') satir.adet++;
       satir.filtreler.add(durum);
@@ -583,13 +632,28 @@
     return { sayac, satirlar: [...satirlar.values()] };
   }
 
+  const satirAramaOnbellegi = new WeakMap();
   function rafSatirlariniSuz(satirlar, filtre, sorgu) {
     const kucult = (v) => String(v ?? '').normalize('NFC').toLocaleLowerCase('tr-TR');
-    const kelimeler = kucult(sorgu).trim().split(/\s+/).filter(Boolean);
+    const kelimeler = sorgu ? kucult(sorgu).trim().split(/\s+/).filter(Boolean) : [];
+    const aranan = kelimeler.length > 0;
     return satirlar.filter((s) => {
       if (filtre !== 'tumu' && !s.filtreler.has(filtre)) return false;
-      const metin = [s.ad, s.gtin, s.parti_no, ...s.okumalar.flatMap((o) => [o.seri_no, o.barkod])].map(kucult).join(' ');
-      return kelimeler.every((k) => metin.includes(k));
+      if (!aranan) return true;
+      let kayit = satirAramaOnbellegi.get(s);
+      const uzunluk = s.okumalar ? s.okumalar.length : 0;
+      if (!kayit || kayit.uzunluk !== uzunluk || kayit.ad !== s.ad) {
+        const parcalar = [s.ad, s.gtin, s.parti_no];
+        if (s.okumalar) {
+          for (const o of s.okumalar) {
+            if (o.seri_no) parcalar.push(o.seri_no);
+            if (o.barkod) parcalar.push(o.barkod);
+          }
+        }
+        kayit = { uzunluk, ad: s.ad, metin: parcalar.map(kucult).join(' ') };
+        satirAramaOnbellegi.set(s, kayit);
+      }
+      return kelimeler.every((k) => kayit.metin.includes(k));
     }).map((s) => {
       if (filtre === 'tekrar') return { ...s, adet: s.tekrar ?? s.okumalar.reduce((n, o) => n + (o.yerel_tekrar || 0) + Number(o.durum === 'tekrar'), 0) };
       if (['onayli', 'bekleyen', 'kontrol'].includes(filtre)) return { ...s, adet: s.okumalar.filter((o) => o.durum === filtre).length };
@@ -630,15 +694,23 @@
       hata.kod = 'KALICI_DEPO_YOK';
       throw hata;
     }
-    const yazilan = taslak.okumalar.filter((o) => o.yerel_kayit === false);
+    const d = dizin(taslak);
     if (yaz && yaz.artimli) {
+      const yazilan = [...d.kayitsizOkumalar];
       await yaz(taslak, { yerelKayitIsaretle: true });
-      for (const o of yazilan) o.yerel_kayit = true;
+      for (const o of yazilan) {
+        o.yerel_kayit = true;
+        d.kayitsizOkumalar.delete(o);
+      }
       return;
     }
+    const yazilan = taslak.okumalar.filter((o) => o.yerel_kayit === false);
     if (!yazilan.length) return yaz(taslak);
     await yaz({ ...taslak, okumalar: taslak.okumalar.map((o) => ({ ...o, yerel_kayit: true })) });
-    for (const o of yazilan) o.yerel_kayit = true;
+    for (const o of yazilan) {
+      o.yerel_kayit = true;
+      d.kayitsizOkumalar.delete(o);
+    }
   }
 
   function idbDepo(idb) {
@@ -862,11 +934,48 @@
   const depoTemizle = () => depo().temizle().catch(() => {});
   const sahipDepoTemizle = (sahipDegeri) => depo().sahipTemizle(sahipDegeri).catch(() => {});
 
+  // Bellek içi hafif performans ölçüm aracı (yalnız süre/sayı tutar, seri no veya kişisel veri kaydetmez).
+  function olcumOlustur(enFazlaOrnek = 200) {
+    const kayitlar = new Map();
+    const ekle = (ad, ms) => {
+      if (!Number.isFinite(ms) || ms < 0) return;
+      let k = kayitlar.get(ad);
+      if (!k) {
+        k = { sayi: 0, toplam: 0, min: Infinity, max: 0, son: 0, ornekler: [] };
+        kayitlar.set(ad, k);
+      }
+      k.sayi++;
+      k.toplam += ms;
+      if (ms < k.min) k.min = ms;
+      if (ms > k.max) k.max = ms;
+      k.son = ms;
+      if (k.ornekler.length >= enFazlaOrnek) k.ornekler.shift();
+      k.ornekler.push(ms);
+    };
+    const ozetAl = () => {
+      const sonuc = {};
+      for (const [ad, k] of kayitlar) {
+        const sirali = [...k.ornekler].sort((a, b) => a - b);
+        const p95 = sirali.length ? sirali[Math.min(sirali.length - 1, Math.floor(sirali.length * 0.95))] : 0;
+        sonuc[ad] = {
+          sayi: k.sayi,
+          ortMs: Number((k.toplam / k.sayi).toFixed(2)),
+          minMs: Number(k.min.toFixed(2)),
+          maxMs: Number(k.max.toFixed(2)),
+          p95Ms: Number(p95.toFixed(2)),
+          sonMs: Number(k.son.toFixed(2))
+        };
+      }
+      return sonuc;
+    };
+    return { ekle, ozet: ozetAl, sifirla: () => kayitlar.clear() };
+  }
+
   return {
     TASLAK_SURUMU, VT_SURUMU, SERISIZ_BEKLEME, PAKET, SAYAC_DURUMLARI, KONTROL_NEDENLERI, kutuDurumu, sunucuSayaclari,
     yeniKimlik, yerelGun, sktDurumu, sahipCoz, taslakKapsamaUygunMu, taslakGecir, depoHataSinifla,
-    yeniTaslak, okumaEkle, okumaGeriAl, raftaOnayliAdet, gonderilecekler, esitlemeBekliyor, yanitIsle, esitle, gonderimZamanlayici, ozet, taslakKaydet,
-    rafOzeti, rafSatirlariniSuz, yerelKontroluKuyrukla, okumaAdiYaz, serisizAdetEkle, ELLE_ADET_SINIRI,
+    yeniTaslak, okumaBul, okumaEkle, okumaGeriAl, raftaOnayliAdet, gonderilecekler, gonderilecekSayisi, esitlemeBekliyor, yanitIsle, esitle, gonderimZamanlayici, ozet, taslakKaydet,
+    rafOzeti, rafSatirlariniSuz, yerelKontroluKuyrukla, okumaAdiYaz, serisizAdetEkle, ELLE_ADET_SINIRI, olcumOlustur,
     depo, depoTemizle, sahipDepoTemizle, idbDepo, yerelDepo, bellekDepo
   };
 });

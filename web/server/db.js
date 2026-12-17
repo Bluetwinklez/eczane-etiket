@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 16;
+const SEMA_SURUMU = 17;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2560,6 +2560,23 @@ db.exec(`
       WHERE seri_no IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_sayim_ikinci_okuma_urun
       ON sayim_ikinci_sayim_okumalari (sayim_id, ilac_id);
+  `);
+  // Karekod performans ve büyük sayım indeksleri (SEMA_SURUMU 17): 5.000–10.000 kutuda okuma, özet, SKT ve kontrol sorgularını hızlandırır.
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_sayim_karekodlari_okuma
+      ON sayim_karekodlari (sayim_id, okuma_id) WHERE okuma_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_sayim_karekodlari_skt
+      ON sayim_karekodlari (sayim_id, skt) WHERE skt IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_sayim_karekodlari_bolum_ilac
+      ON sayim_karekodlari (bolum_id, ilac_id);
+    CREATE INDEX IF NOT EXISTS idx_sayim_barkod_bolum_ilac
+      ON sayim_barkod_okumalari (bolum_id, ilac_id);
+    CREATE INDEX IF NOT EXISTS idx_sayim_kontrol_bolum_durum
+      ON sayim_kontrol_kayitlari (bolum_id, durum);
+    CREATE INDEX IF NOT EXISTS idx_sayim_gecmis_bolum_islem
+      ON sayim_islem_gecmisi (sayim_id, bolum_id, islem);
+    CREATE INDEX IF NOT EXISTS idx_sayim_bolumleri_sayim_durum
+      ON sayim_bolumleri (sayim_id, durum);
   `);
 } // semaKur() sonu
 
