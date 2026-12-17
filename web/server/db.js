@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 8;
+const SEMA_SURUMU = 9;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -842,6 +842,7 @@ db.exec(`
 `);
 // Tedarikci + urun adi (ya da katalogda olmayan barkod) -> katalogdaki urun. Eczaci bir satiri elle baglayinca ogrenilir,
 // ayni tedarikciden gelen sonraki faturalarda barkodla eslesmeyen satir kendiliginden baglanir.
+// SEMA_SURUMU 9 bu tabloyu şube kapsamlı yeniden kurar (semaKur sonundaki Paket 19 göçü).
 db.exec(`
   CREATE TABLE IF NOT EXISTS fatura_urun_hafizasi (
     tedarikci_anahtar TEXT NOT NULL,
@@ -2266,6 +2267,76 @@ db.exec(`
       olusturma TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE INDEX IF NOT EXISTS idx_fatura_okuma_kayitlari_sube ON fatura_okuma_kayitlari (sube_id, id);
+  `);
+
+  // Fatura paketi 19 (SEMA_SURUMU 9): şube kapsamlı ürün eşleştirme hafızası, eşleşme geçmişi ve tedarikçi şablonu.
+  // Eski hafıza satırları silinmez. Tek şubeli kurulumda o şubeye, birden çok şubede şubesiz (aidiyeti belirsiz)
+  // aktarılır; şubesiz satır kendiliğinden bağlamaz, yalnız öneri olur (faturaEslesme.js).
+  if (!db.prepare('PRAGMA table_info(fatura_urun_hafizasi)').all().some((k) => k.name === 'sube_id')) {
+    const subeler = db.prepare('SELECT id FROM subeler ORDER BY id LIMIT 2').all();
+    const tekSube = subeler.length === 1 ? subeler[0].id : null;
+    db.exec(`
+      CREATE TABLE fatura_urun_hafizasi_yeni (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sube_id INTEGER REFERENCES subeler(id) ON DELETE CASCADE,
+        tedarikci_anahtar TEXT NOT NULL,
+        urun_anahtar TEXT NOT NULL,
+        ilac_id INTEGER NOT NULL REFERENCES ilaclar(id) ON DELETE CASCADE,
+        ornek_ad TEXT,
+        kullanim INTEGER NOT NULL DEFAULT 1,
+        kullanici_id INTEGER,
+        olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+        guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE (sube_id, tedarikci_anahtar, urun_anahtar)
+      );
+    `);
+    db.prepare(`INSERT INTO fatura_urun_hafizasi_yeni (sube_id, tedarikci_anahtar, urun_anahtar, ilac_id, kullanim, olusturma, guncelleme)
+      SELECT ?, tedarikci_anahtar, urun_anahtar, ilac_id, kullanim, guncelleme, guncelleme FROM fatura_urun_hafizasi`).run(tekSube);
+    db.exec(`
+      DROP TABLE fatura_urun_hafizasi;
+      ALTER TABLE fatura_urun_hafizasi_yeni RENAME TO fatura_urun_hafizasi;
+    `);
+  }
+  sutunEkleGerekirse('fatura_kalemleri', 'urun_kodu', 'TEXT');
+  sutunEkleGerekirse('faturalar', 'sablon_imzasi', 'TEXT');
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_fatura_urun_hafizasi_ilac ON fatura_urun_hafizasi (ilac_id);
+    CREATE TABLE IF NOT EXISTS fatura_eslesme_gecmisi (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+      hafiza_id INTEGER,
+      tedarikci_anahtar TEXT NOT NULL,
+      urun_anahtar TEXT NOT NULL,
+      ornek_ad TEXT,
+      islem TEXT NOT NULL CHECK (islem IN ('ogren', 'duzelt', 'unut', 'geri_al')),
+      onceki_ilac_id INTEGER,
+      yeni_ilac_id INTEGER,
+      fatura_id INTEGER,
+      kullanici_id INTEGER,
+      gerekce TEXT,
+      kaynak_gecmis_id INTEGER,
+      olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_fatura_eslesme_gecmisi_sube ON fatura_eslesme_gecmisi (sube_id, id);
+    CREATE INDEX IF NOT EXISTS idx_fatura_eslesme_gecmisi_hafiza ON fatura_eslesme_gecmisi (hafiza_id);
+    CREATE INDEX IF NOT EXISTS idx_fatura_eslesme_gecmisi_kaynak ON fatura_eslesme_gecmisi (kaynak_gecmis_id) WHERE kaynak_gecmis_id IS NOT NULL;
+    CREATE TRIGGER IF NOT EXISTS trg_fatura_eslesme_gecmisi_degismez BEFORE UPDATE ON fatura_eslesme_gecmisi
+    BEGIN SELECT RAISE(ABORT, 'Eşleşme geçmişi değiştirilemez'); END;
+    CREATE TABLE IF NOT EXISTS fatura_tedarikci_sablonlari (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+      tedarikci_anahtar TEXT NOT NULL,
+      surum INTEGER NOT NULL,
+      imza TEXT NOT NULL,
+      sutunlar TEXT,
+      durum TEXT NOT NULL DEFAULT 'aktif' CHECK (durum IN ('aktif', 'eski', 'kaldirildi')),
+      fatura_id INTEGER REFERENCES faturalar(id) ON DELETE SET NULL,
+      kullanici_id INTEGER,
+      olusturma TEXT NOT NULL DEFAULT (datetime('now')),
+      guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (sube_id, tedarikci_anahtar, surum)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_fatura_tedarikci_sablonu_aktif ON fatura_tedarikci_sablonlari (sube_id, tedarikci_anahtar) WHERE durum = 'aktif';
   `);
 } // semaKur() sonu
 
