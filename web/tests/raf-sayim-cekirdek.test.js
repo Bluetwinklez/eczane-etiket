@@ -264,3 +264,220 @@ test('gerçek sunucuyla: taslak paketler hâlinde gider, kayıp yanıttan sonra 
     await s.kapat();
   }
 });
+
+// Sahte IndexedDB: artımlı yazma, v1->v2 geçişi ve yazma/kota hatalarını sınamak için
+function sahteIdb({ baslangicTaslaklar = [], yazmaHatasi = null } = {}) {
+  const depolar = new Map();
+  let yazmaSayaci = { taslaklar: 0, okumalar: 0 };
+  let aktifHata = yazmaHatasi;
+  if (baslangicTaslaklar.length) {
+    const m = new Map();
+    for (const t of baslangicTaslaklar) m.set(t.anahtar, JSON.parse(JSON.stringify(t)));
+    depolar.set('taslaklar', { keyPath: 'anahtar', veri: m, indeksler: new Map() });
+  }
+  const db = {
+    objectStoreNames: { contains: (ad) => depolar.has(ad) },
+    createObjectStore(ad, { keyPath }) {
+      const s = { keyPath, veri: new Map(), indeksler: new Map() };
+      depolar.set(ad, s);
+      return {
+        createIndex(iAd, alan) { s.indeksler.set(iAd, alan); }
+      };
+    },
+    transaction(adlar, mod) {
+      const tx = { oncomplete: null, onerror: null, onabort: null, error: null, abort() {} };
+      const kuyruk = [];
+      let bozuldu = false;
+      const bitir = () => {
+        if (bozuldu) return;
+        for (const fn of kuyruk) {
+          try {
+            fn();
+          } catch (e) {
+            bozuldu = true;
+            tx.error = e;
+            if (tx.onerror) tx.onerror();
+            return;
+          }
+        }
+        if (tx.oncomplete) tx.oncomplete();
+      };
+      queueMicrotask(bitir);
+      tx.objectStore = (ad) => {
+        const s = depolar.get(ad);
+        if (!s) throw new Error('Tablo yok: ' + ad);
+        const istekYap = (islem) => {
+          const r = { onsuccess: null, onerror: null, result: undefined, error: null };
+          kuyruk.push(() => {
+            r.result = islem();
+            if (r.onsuccess) r.onsuccess();
+          });
+          return r;
+        };
+        return {
+          put(deger) {
+            return istekYap(() => {
+              if (mod === 'readwrite' && aktifHata) throw aktifHata;
+              if (ad === 'taslaklar') yazmaSayaci.taslaklar++;
+              if (ad === 'okumalar') yazmaSayaci.okumalar++;
+              s.veri.set(deger[s.keyPath], JSON.parse(JSON.stringify(deger)));
+              return deger[s.keyPath];
+            });
+          },
+          get(k) { return istekYap(() => (s.veri.has(k) ? JSON.parse(JSON.stringify(s.veri.get(k))) : undefined)); },
+          getAll() { return istekYap(() => [...s.veri.values()].map((v) => JSON.parse(JSON.stringify(v)))); },
+          delete(k) { return istekYap(() => { s.veri.delete(k); }); },
+          clear() { return istekYap(() => { s.veri.clear(); }); },
+          index(iAd) {
+            const alan = s.indeksler.get(iAd);
+            return {
+              getAll(deger) {
+                return istekYap(() => [...s.veri.values()].filter((v) => v[alan] === deger).map((v) => JSON.parse(JSON.stringify(v))));
+              },
+              getAllKeys(deger) {
+                return istekYap(() => [...s.veri.values()].filter((v) => v[alan] === deger).map((v) => v[s.keyPath]));
+              }
+            };
+          }
+        };
+      };
+      return tx;
+    }
+  };
+  return {
+    depolar,
+    yazmaSayaci,
+    hataAyarla: (e) => { aktifHata = e; },
+    idb: {
+      open() {
+        const r = { result: db, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+        queueMicrotask(() => {
+          if (r.onupgradeneeded) r.onupgradeneeded();
+          if (r.onsuccess) r.onsuccess();
+        });
+        return r;
+      }
+    }
+  };
+}
+
+test('IndexedDB deposu artımlı yazar: yeni okumada önceki yüzlerce kayıt yeniden kopyalanmaz', async () => {
+  const sahte = sahteIdb();
+  const depo = C.idbDepo(sahte.idb);
+  assert.equal(depo.kalici, true);
+  assert.equal(depo.yaz.artimli, true);
+  const t = taslakYap(11);
+  for (let i = 0; i < 200; i++) C.okumaEkle(t, kod('INC' + i), { kimlik });
+  await C.taslakKaydet(t, depo.yaz, { kalici: depo.kalici });
+  assert.equal(sahte.yazmaSayaci.okumalar, 200);
+  // 1 yeni okuma eklendiğinde yalnız 1 kayıt okumalar tablosuna yazılmalı
+  sahte.yazmaSayaci.okumalar = 0;
+  C.okumaEkle(t, kod('INC200'), { kimlik });
+  await C.taslakKaydet(t, depo.yaz, { kalici: depo.kalici });
+  assert.equal(sahte.yazmaSayaci.okumalar, 1);
+  // Meta kaydında okumalar dizisi şişirilmez
+  const meta = sahte.depolar.get('taslaklar').veri.get(t.anahtar);
+  assert.equal(meta.artimli, true);
+  assert.equal(meta.okumalar, undefined);
+  assert.equal(meta.okuma_sayisi, 201);
+  // Geri okunduğunda tüm okumalar sırasıyla ve yerel_kayit:true döner
+  const geri = await depo.oku(t.anahtar);
+  assert.equal(geri.okumalar.length, 201);
+  assert.equal(geri.okumalar[0].seri_no, 'INC0');
+  assert.equal(geri.okumalar[200].seri_no, 'INC200');
+  assert.equal(C.kutuDurumu(geri.okumalar[200]), 'kaydedildi');
+  // Silme hem üst veriyi hem okumaları temizler
+  await depo.sil(t.anahtar);
+  assert.equal(sahte.depolar.get('taslaklar').veri.size, 0);
+  assert.equal(sahte.depolar.get('okumalar').veri.size, 0);
+});
+
+test('kota dolması ve kalıcı depolama yokluğunda okuma kaydedilmiş sayılmaz, tekrar denemede kurtarılır', async () => {
+  const t = taslakYap(12);
+  const ilk = C.okumaEkle(t, kod('KOTA1'), { kimlik }).okuma;
+  // Bellek deposuna düşme (kalici: false) reddedilir
+  await assert.rejects(
+    C.taslakKaydet(t, C.bellekDepo().yaz, { kalici: false }),
+    (e) => e.kod === 'KALICI_DEPO_YOK'
+  );
+  assert.equal(C.kutuDurumu(ilk), 'okundu');
+  assert.equal(C.depoHataSinifla({ kod: 'KALICI_DEPO_YOK' }).tur, 'kalici_yok');
+  // IndexedDB kota hatası
+  const kotaHatasi = Object.assign(new Error('QuotaExceededError'), { name: 'QuotaExceededError' });
+  const sahte = sahteIdb({ yazmaHatasi: kotaHatasi });
+  const depo = C.idbDepo(sahte.idb);
+  await assert.rejects(C.taslakKaydet(t, depo.yaz, { kalici: depo.kalici }), /QuotaExceededError/);
+  assert.equal(C.kutuDurumu(ilk), 'okundu', 'yazma hatasında kaydedildi olmamalı');
+  assert.equal(C.depoHataSinifla(kotaHatasi).tur, 'kota');
+  // Yer açılıp tekrar denenince kalıcı kayıt tamamlanır
+  sahte.hataAyarla(null);
+  await C.taslakKaydet(t, depo.yaz, { kalici: depo.kalici });
+  assert.equal(C.kutuDurumu(ilk), 'kaydedildi');
+  assert.equal((await depo.oku(t.anahtar)).okumalar.length, 1);
+});
+
+test('güncelleme öncesi v1 taslakları yeni sürümde açılır ve artımlı biçime geçer', async () => {
+  const eskiTaslak = {
+    surum: 1,
+    anahtar: '5:2:19:eski-raf-1',
+    sahip: '5:2',
+    sayim_id: 19,
+    bolum: { istemci_id: 'eski-raf-1', ad: 'Eski Raf', durum: 'acik', baslangic: 1000, gonderilen_durum: null, sunucu_id: null },
+    okumalar: [
+      { id: 'eski-okuma-1', anahtar: 'S|08699504010012|V1A', gtin: '08699504010012', seri_no: 'V1A', ham: kod('V1A'), zaman: 1001, gonderildi: false, sonuc: null }
+    ],
+    kapali: false,
+    olusturma: 1000,
+    guncelleme: 1001
+  };
+  const sahte = sahteIdb({ baslangicTaslaklar: [eskiTaslak] });
+  const depo = C.idbDepo(sahte.idb);
+  const acilan = await depo.oku(eskiTaslak.anahtar);
+  assert.equal(acilan.surum, C.TASLAK_SURUMU);
+  assert.equal(acilan.kullanici_id, 5);
+  assert.equal(acilan.sube_id, 2);
+  assert.equal(acilan.okumalar.length, 1);
+  assert.equal(C.kutuDurumu(acilan.okumalar[0]), 'kaydedildi');
+  // Üzerine yeni okuma ekleyip kaydedince v2 artımlı olarak saklanır
+  C.okumaEkle(acilan, kod('V2B'), { kimlik });
+  await C.taslakKaydet(acilan, depo.yaz, { kalici: depo.kalici });
+  const tekrar = await depo.oku(eskiTaslak.anahtar);
+  assert.equal(tekrar.okumalar.length, 2);
+  assert.deepEqual(tekrar.okumalar.map((o) => o.seri_no), ['V1A', 'V2B']);
+});
+
+test('kuyruk ve eşitleme hesap, şube, sayım ve rafla sınırlıdır; sahipTemizle başka hesabı silmez', async () => {
+  const t = C.yeniTaslak({ sahip: '3:1', kullaniciId: 3, subeId: 1, sayimId: 40, bolumAdi: 'Raf K1', kimlik: 'raf-k1' });
+  for (let i = 0; i < 4; i++) C.okumaEkle(t, kod('KAP' + i), { kimlik });
+  assert.equal(C.taslakKapsamaUygunMu(t, { sahip: '3:1', kullaniciId: 3, subeId: 1, sayimId: 40, bolumId: 'raf-k1' }), true);
+  assert.equal(C.taslakKapsamaUygunMu(t, { sahip: '4:1', kullaniciId: 4, subeId: 1, sayimId: 40, bolumId: 'raf-k1' }), false, 'farklı hesap');
+  assert.equal(C.taslakKapsamaUygunMu(t, { sahip: '3:2', kullaniciId: 3, subeId: 2, sayimId: 40, bolumId: 'raf-k1' }), false, 'farklı şube');
+  assert.equal(C.taslakKapsamaUygunMu(t, { sahip: '3:1', kullaniciId: 3, subeId: 1, sayimId: 41, bolumId: 'raf-k1' }), false, 'farklı sayım');
+  assert.equal(C.taslakKapsamaUygunMu(t, { sahip: '3:1', kullaniciId: 3, subeId: 1, sayimId: 40, bolumId: 'raf-k2' }), false, 'farklı raf');
+
+  let cagri = 0;
+  let aktifSube = 1;
+  const gonderilen = await C.esitle(t, {
+    paket: 2,
+    kapsam: () => ({ sahip: `3:${aktifSube}`, kullaniciId: 3, subeId: aktifSube, sayimId: 40, bolumId: 'raf-k1' }),
+    kaydet: async () => {},
+    gonder: async (govde) => {
+      cagri++;
+      aktifSube = 2; // İlk paketten sonra şube değişti: ikinci paket gönderilmemeli
+      return { bolum: { id: 1, durum: 'acik' }, sonuclar: govde.okumalar.map(({ id }) => ({ id, durum: 'eklendi', sayilan: 1 })) };
+    }
+  });
+  assert.equal(cagri, 1);
+  assert.equal(gonderilen, 2);
+  assert.equal(C.ozet(t).bekleyen, 2);
+
+  // sahipTemizle yalnız ilgili hesap:şubeyi temizler
+  const depo = C.bellekDepo();
+  const diger = C.yeniTaslak({ sahip: '9:2', sayimId: 40, bolumAdi: 'Diğer Raf', kimlik: 'raf-d1' });
+  await depo.yaz(t);
+  await depo.yaz(diger);
+  await depo.sahipTemizle('3:1');
+  const kalan = await depo.hepsi();
+  assert.equal(kalan.length, 1);
+  assert.equal(kalan[0].sahip, '9:2');
+});

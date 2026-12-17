@@ -8,10 +8,12 @@
   else kok.EczamRafSayimCekirdek = fabrika(kok.EczamGS1, kok);
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (GS1, kok) {
   'use strict';
-  const TASLAK_SURUMU = 1;
+  const TASLAK_SURUMU = 2;
+  const VT_SURUMU = 2;
   // Kamera aynı kutuyu görmeye devam ederken yeni bir okuma veya tekrar olayı oluşmaz.
   const SERISIZ_BEKLEME = 2000;
   const PAKET = 200;
+  const KAYIT_AYIRICI = '\u001f';
   const SAYAC_DURUMLARI = Object.freeze({
     onayli: { ad: 'Onaylı', simge: '✓', renk: '#1fbf75' },
     bekleyen: { ad: 'Bekleyen', simge: '◷', renk: '#f3b33d' },
@@ -56,29 +58,144 @@
     return skt < sinir ? 'yakin' : 'iyi';
   }
 
-  function yeniTaslak({ sahip, sayimId, bolumAdi, simdi = Date.now(), kimlik = yeniKimlik() }) {
-    const ad = String(bolumAdi || '').trim().slice(0, 80);
-    if (!ad) throw new Error('Raf/bölüm adı yazın');
+  function sayiVeyaNull(v) {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+
+  function sahipCoz(sahipDegeri) {
+    const parca = String(sahipDegeri || '').split(':');
+    return {
+      kullaniciId: parca.length >= 1 ? sayiVeyaNull(parca[0]) : null,
+      subeId: parca.length >= 2 ? sayiVeyaNull(parca[1]) : null
+    };
+  }
+
+  function taslakKapsamaUygunMu(taslak, kapsam) {
+    if (!taslak || !kapsam) return false;
+    const hedefSahip = kapsam.sahip ?? (kapsam.kullaniciId != null && kapsam.subeId != null
+      ? `${kapsam.kullaniciId}:${kapsam.subeId}` : null);
+    if (!hedefSahip || taslak.sahip !== hedefSahip) return false;
+    const cozulmus = sahipCoz(taslak.sahip);
+    const tKullanici = taslak.kullanici_id ?? cozulmus.kullaniciId;
+    const tSube = taslak.sube_id ?? cozulmus.subeId;
+    if (kapsam.kullaniciId != null && tKullanici != null && Number(tKullanici) !== Number(kapsam.kullaniciId)) return false;
+    if (kapsam.subeId != null && tSube != null && Number(tSube) !== Number(kapsam.subeId)) return false;
+    if (kapsam.sayimId != null && Number(taslak.sayim_id) !== Number(kapsam.sayimId)) return false;
+    if (kapsam.bolumId != null && taslak.bolum?.istemci_id !== kapsam.bolumId) return false;
+    return true;
+  }
+
+  function depoHataSinifla(hata) {
+    const ad = String(hata?.name || '');
+    const mesaj = String(hata?.message || '');
+    if (hata?.kod === 'KALICI_DEPO_YOK') {
+      return {
+        tur: 'kalici_yok',
+        mesaj: 'Bu tarayıcıda kalıcı telefon depolaması kapalı. Veri kaybını önlemek için tarama durduruldu.'
+      };
+    }
+    if (ad === 'QuotaExceededError' || /quota|dolu|storage full|space/i.test(mesaj)) {
+      return {
+        tur: 'kota',
+        mesaj: 'Telefon depolama alanı dolu. Yer açıp Tekrar dene düğmesine basın.'
+      };
+    }
+    return {
+      tur: 'yazma',
+      mesaj: 'Okuma telefona kalıcı kaydedilemedi. Veri kaybını önlemek için tarama durduruldu.'
+    };
+  }
+
+  // Güncelleme öncesi (v0/v1) taslakları yeni sürüme kayıpsız geçirir.
+  function taslakGecir(ham) {
+    if (!ham || typeof ham !== 'object') return null;
+    const parca = String(ham.anahtar || '').split(':');
+    const sahip = ham.sahip || (parca.length >= 2 ? `${parca[0]}:${parca[1]}` : '');
+    const cozulmus = sahipCoz(sahip);
+    const sayimId = sayiVeyaNull(ham.sayim_id) ?? (parca.length >= 3 ? sayiVeyaNull(parca[2]) : null) ?? ham.sayim_id;
+    const bolumHam = ham.bolum && typeof ham.bolum === 'object' ? ham.bolum : {};
+    const bolumId = bolumHam.istemci_id || parca[3] || yeniKimlik();
+    const simdi = Number.isFinite(ham.olusturma) ? ham.olusturma : Date.now();
+    const bolum = {
+      istemci_id: bolumId,
+      ad: String(bolumHam.ad || 'Bölüm').trim().slice(0, 80) || 'Bölüm',
+      durum: ['acik', 'duraklatildi', 'bitti'].includes(bolumHam.durum) ? bolumHam.durum : 'acik',
+      baslangic: Number.isFinite(bolumHam.baslangic) ? bolumHam.baslangic : simdi,
+      gonderilen_durum: bolumHam.gonderilen_durum ?? null,
+      sunucu_id: bolumHam.sunucu_id ?? null
+    };
+    const okumalar = Array.isArray(ham.okumalar) ? ham.okumalar.map((o, idx) => {
+      if (!o || typeof o !== 'object') return null;
+      const temiz = { ...o };
+      delete temiz.kayit_anahtari;
+      delete temiz.taslak_anahtar;
+      if (!temiz.id) temiz.id = yeniKimlik();
+      if (temiz.yerel_kayit === undefined) temiz.yerel_kayit = true;
+      temiz.gonderildi = Boolean(temiz.gonderildi);
+      temiz.yerel_kontrol = Boolean(temiz.yerel_kontrol);
+      temiz.seri_yok = Boolean(temiz.seri_yok);
+      if (temiz.sonuc === undefined) temiz.sonuc = null;
+      if (!Number.isFinite(temiz.sira)) temiz.sira = idx;
+      return temiz;
+    }).filter(Boolean) : [];
+    okumalar.sort((a, b) => a.sira - b.sira);
     return {
       surum: TASLAK_SURUMU,
-      anahtar: `${sahip}:${sayimId}:${kimlik}`,
+      anahtar: ham.anahtar || `${sahip}:${sayimId}:${bolumId}`,
       sahip,
+      kullanici_id: ham.kullanici_id ?? cozulmus.kullaniciId,
+      sube_id: ham.sube_id ?? cozulmus.subeId,
+      sayim_id: sayimId,
+      bolum,
+      okumalar,
+      yerel_tekrar: Number(ham.yerel_tekrar) || 0,
+      kapali: Boolean(ham.kapali),
+      olusturma: simdi,
+      guncelleme: Number.isFinite(ham.guncelleme) ? ham.guncelleme : simdi
+    };
+  }
+
+  function yeniTaslak({ sahip, kullaniciId, subeId, sayimId, bolumAdi, simdi = Date.now(), kimlik = yeniKimlik() }) {
+    const ad = String(bolumAdi || '').trim().slice(0, 80);
+    if (!ad) throw new Error('Raf/bölüm adı yazın');
+    const cozulmus = sahipCoz(sahip);
+    const kId = kullaniciId ?? cozulmus.kullaniciId;
+    const sId = subeId ?? cozulmus.subeId;
+    const sahipMetin = sahip || (kId != null && sId != null ? `${kId}:${sId}` : '');
+    return {
+      surum: TASLAK_SURUMU,
+      anahtar: `${sahipMetin}:${sayimId}:${kimlik}`,
+      sahip: sahipMetin,
+      kullanici_id: kId,
+      sube_id: sId,
       sayim_id: sayimId,
       bolum: { istemci_id: kimlik, ad, durum: 'acik', baslangic: simdi, gonderilen_durum: null, sunucu_id: null },
       okumalar: [],
+      yerel_tekrar: 0,
       kapali: false,
       olusturma: simdi,
       guncelleme: simdi
     };
   }
 
-  // Çalışma anı durumu (kalıcı değil): seri numaralı kutu dizini ve kodların son görülme zamanı.
+  // Çalışma anı durumu (kalıcı değil): seri numaralı kutu dizini, son görülme zamanı ve artımlı yazma izi.
   const dizinler = new WeakMap();
   function dizin(taslak) {
     let d = dizinler.get(taslak);
     if (!d) {
-      d = { seriler: new Map(), kontroller: new Map(), gorulen: new Map() };
+      d = {
+        seriler: new Map(),
+        kontroller: new Map(),
+        gorulen: new Map(),
+        kirliOkumalar: new Set(),
+        yazilanDepolar: new WeakSet(),
+        sonrakiSira: 0
+      };
       for (const o of taslak.okumalar) {
+        if (Number.isFinite(o.sira) && o.sira >= d.sonrakiSira) d.sonrakiSira = o.sira + 1;
+        else d.sonrakiSira++;
         if (o.yerel_kontrol) d.kontroller.set(o.anahtar, o);
         else if (!o.seri_yok && o.anahtar) d.seriler.set(o.anahtar, o);
       }
@@ -100,8 +217,9 @@
       const anahtar = GS1.normallestir(ham);
       const onceki = d.kontroller.get(anahtar);
       if (onceki) return { durum: 'kontrol', okuma: onceki };
-      const kontrol = { id: kimlik(), ham, anahtar, gtin, zaman: simdi, yerel_kontrol: true, yerel_kayit: false, gonderildi: false, sonuc: { durum: hata } };
+      const kontrol = { id: kimlik(), sira: d.sonrakiSira++, ham, anahtar, gtin, zaman: simdi, yerel_kontrol: true, yerel_kayit: false, gonderildi: false, sonuc: { durum: hata } };
       d.kontroller.set(anahtar, kontrol);
+      d.kirliOkumalar.add(kontrol);
       taslak.okumalar.push(kontrol);
       taslak.guncelleme = simdi;
       return { durum: 'kontrol', okuma: kontrol, yeni: true };
@@ -128,7 +246,8 @@
       if (!elle && son !== undefined && simdi - son < SERISIZ_BEKLEME) return { durum: 'bekle' };
       okuma = { anahtar, gtin, seri_no: null, skt: k ? k.skt : null, parti_no: k ? k.parti_no : null, seri_yok: true };
     }
-    Object.assign(okuma, { id: kimlik(), ham, zaman: simdi, skt_durumu: sktDurumu(okuma.skt, bugun), yerel_kayit: false, gonderildi: false, sonuc: null });
+    Object.assign(okuma, { id: kimlik(), sira: d.sonrakiSira++, ham, zaman: simdi, skt_durumu: sktDurumu(okuma.skt, bugun), yerel_kayit: false, gonderildi: false, sonuc: null });
+    d.kirliOkumalar.add(okuma);
     taslak.okumalar.push(okuma);
     taslak.guncelleme = simdi;
     return { durum: 'yeni', okuma };
@@ -138,6 +257,7 @@
 
   // Kayıp yanıtın tekrarında ilk okumanın kayıtlı kabulü kullanılır.
   function yanitIsle(taslak, yanit) {
+    const d = dizin(taslak);
     const kimlige = new Map(taslak.okumalar.map((o) => [o.id, o]));
     const guncellenen = [];
     for (const s of (yanit && yanit.sonuclar) || []) {
@@ -153,6 +273,7 @@
         ilac_id: s.ilac_id ?? null, ilac_adi: s.ilac_adi ?? null, sayilan: s.sayilan ?? null
       };
       if (s.ilac_adi && !o.ilac_adi) o.ilac_adi = s.ilac_adi;
+      d.kirliOkumalar.add(o);
       guncellenen.push(o);
     }
     if (yanit && yanit.bolum) {
@@ -163,11 +284,16 @@
   }
 
   // Bekleyen okumaları paketler hâlinde gönderir. gonder(govde) sunucu yanıtını döner, kaydet(taslak) kalıcı yazar.
-  // Her paketten sonra taslak kaydedilir; ağ koparsa kalan okumalar bir sonraki denemede gider.
-  async function esitle(taslak, { gonder, kaydet, paket = PAKET }) {
+  // kapsam verilirse (nesne veya fonksiyon) her paket öncesi şube/hesap/sayım/raf eşleşmesi doğrulanır.
+  async function esitle(taslak, { gonder, kaydet, paket = PAKET, kapsam = null }) {
     let gonderilen = 0;
+    const kapsamKontrol = () => {
+      if (!kapsam) return true;
+      const guncel = typeof kapsam === 'function' ? kapsam() : kapsam;
+      return taslakKapsamaUygunMu(taslak, guncel);
+    };
     for (let tur = 0; tur < 1000; tur++) {
-      if (taslak.kapali) break;
+      if (taslak.kapali || !kapsamKontrol()) break;
       const parca = gonderilecekler(taslak, paket);
       const bolumBekliyor = taslak.bolum.gonderilen_durum !== taslak.bolum.durum;
       if (!parca.length && !bolumBekliyor) break;
@@ -206,12 +332,41 @@
   // ---------- Kalıcı depo ----------
   const VT_ADI = 'eczam-raf-sayim';
   const TABLO = 'taslaklar';
+  const OKUMA_TABLO = 'okumalar';
   const YEREL_ONEK = 'eczanem:raf-taslak:';
   const kopya = (v) => JSON.parse(JSON.stringify(v));
 
+  function taslakMeta(taslak) {
+    return {
+      surum: TASLAK_SURUMU,
+      artimli: true,
+      anahtar: taslak.anahtar,
+      sahip: taslak.sahip,
+      kullanici_id: taslak.kullanici_id ?? null,
+      sube_id: taslak.sube_id ?? null,
+      sayim_id: taslak.sayim_id,
+      bolum: kopya(taslak.bolum),
+      kapali: Boolean(taslak.kapali),
+      yerel_tekrar: Number(taslak.yerel_tekrar) || 0,
+      okuma_sayisi: taslak.okumalar.length,
+      olusturma: taslak.olusturma,
+      guncelleme: taslak.guncelleme
+    };
+  }
+
   async function taslakKaydet(taslak, yaz, { kalici = true } = {}) {
+    if (!kalici) {
+      const hata = new Error('Telefonda kalıcı depolama kullanılamıyor');
+      hata.kod = 'KALICI_DEPO_YOK';
+      throw hata;
+    }
     const yazilan = taslak.okumalar.filter((o) => o.yerel_kayit === false);
-    if (!kalici || !yazilan.length) return yaz(taslak);
+    if (yaz && yaz.artimli) {
+      await yaz(taslak, { yerelKayitIsaretle: true });
+      for (const o of yazilan) o.yerel_kayit = true;
+      return;
+    }
+    if (!yazilan.length) return yaz(taslak);
     await yaz({ ...taslak, okumalar: taslak.okumalar.map((o) => ({ ...o, yerel_kayit: true })) });
     for (const o of yazilan) o.yerel_kayit = true;
   }
@@ -219,73 +374,225 @@
   function idbDepo(idb) {
     let acilis = null;
     const vt = () => acilis || (acilis = new Promise((tamam, hata) => {
-      const r = idb.open(VT_ADI, 1);
-      r.onupgradeneeded = () => r.result.createObjectStore(TABLO, { keyPath: 'anahtar' });
-      r.onsuccess = () => tamam(r.result);
-      r.onerror = () => { acilis = null; hata(r.error); };
+      const r = idb.open(VT_ADI, VT_SURUMU);
+      r.onupgradeneeded = () => {
+        const db = r.result;
+        if (!db.objectStoreNames.contains(TABLO)) db.createObjectStore(TABLO, { keyPath: 'anahtar' });
+        if (!db.objectStoreNames.contains(OKUMA_TABLO)) {
+          const st = db.createObjectStore(OKUMA_TABLO, { keyPath: 'kayit_anahtari' });
+          st.createIndex('taslak_anahtar', 'taslak_anahtar', { unique: false });
+        }
+      };
+      r.onsuccess = () => {
+        const db = r.result;
+        db.onversionchange = () => { db.close?.(); acilis = null; };
+        db.onclose = () => { acilis = null; };
+        tamam(db);
+      };
+      r.onerror = () => { acilis = null; hata(r.error || new Error('IndexedDB açılamadı')); };
+      r.onblocked = () => { acilis = null; hata(new Error('Depolama başka sekmede kilitli')); };
     }));
-    const islem = async (mod, fn) => {
+    const islem = async (tablolar, mod, fn) => {
       const db = await vt();
+      const liste = Array.isArray(tablolar) ? tablolar : [tablolar];
       return new Promise((tamam, hata) => {
-        const tx = db.transaction(TABLO, mod);
+        let tx;
+        try {
+          tx = db.transaction(liste, mod);
+        } catch (e) {
+          acilis = null;
+          hata(e);
+          return;
+        }
         let sonuc;
-        const r = fn(tx.objectStore(TABLO));
-        if (r) r.onsuccess = () => { sonuc = r.result; };
-        tx.oncomplete = () => tamam(sonuc);
-        tx.onerror = () => hata(tx.error);
-        tx.onabort = () => hata(tx.error || new Error('Taslak kaydedilemedi'));
+        let reddedildi = false;
+        const red = (e) => {
+          if (reddedildi) return;
+          reddedildi = true;
+          hata(e || new Error('Taslak kaydedilemedi'));
+        };
+        tx.oncomplete = () => { if (!reddedildi) tamam(sonuc); };
+        tx.onerror = () => red(tx.error);
+        tx.onabort = () => red(tx.error || new Error('Taslak kaydedilemedi'));
+        try {
+          const r = fn(tx, (v) => { sonuc = v; });
+          if (r && typeof r === 'object' && 'onsuccess' in r) {
+            r.onsuccess = () => { sonuc = r.result; };
+            r.onerror = () => red(r.error);
+          }
+        } catch (e) {
+          try { tx.abort?.(); } catch { /* İşlem zaten iptal olmuş olabilir. */ }
+          red(e);
+        }
       });
     };
-    return {
-      tur: 'indexeddb',
-      oku: (anahtar) => islem('readonly', (st) => st.get(anahtar)),
-      yaz: (taslak) => islem('readwrite', (st) => st.put(kopya(taslak))),
-      sil: (anahtar) => islem('readwrite', (st) => st.delete(anahtar)),
-      hepsi: () => islem('readonly', (st) => st.getAll()).then((l) => l || []),
-      temizle: () => islem('readwrite', (st) => st.clear())
+
+    const api = { tur: 'indexeddb', kalici: true };
+
+    const yaz = async (taslak, secenek = {}) => {
+      const d = dizin(taslak);
+      const tumunuYaz = Boolean(secenek.tumunuYaz) || !d.yazilanDepolar.has(api) || Boolean(taslak._v1Gecis);
+      const yazilacaklar = secenek.okumalar || (tumunuYaz ? taslak.okumalar : [...d.kirliOkumalar]);
+      const yerelKayit = secenek.yerelKayitIsaretle === true;
+      const meta = taslakMeta(taslak);
+      const satirlar = yazilacaklar.map((o) => {
+        const s = kopya(o);
+        if (yerelKayit) s.yerel_kayit = true;
+        s.taslak_anahtar = taslak.anahtar;
+        s.kayit_anahtari = `${taslak.anahtar}${KAYIT_AYIRICI}${s.id}`;
+        return s;
+      });
+      await islem([TABLO, OKUMA_TABLO], 'readwrite', (tx) => {
+        tx.objectStore(TABLO).put(meta);
+        const ost = tx.objectStore(OKUMA_TABLO);
+        for (const s of satirlar) ost.put(s);
+      });
+      d.yazilanDepolar.add(api);
+      delete taslak._v1Gecis;
+      for (const o of yazilacaklar) d.kirliOkumalar.delete(o);
     };
+    yaz.artimli = true;
+
+    const oku = (anahtar) => islem([TABLO, OKUMA_TABLO], 'readonly', (tx, ayarla) => {
+      const req = tx.objectStore(TABLO).get(anahtar);
+      req.onsuccess = () => {
+        const meta = req.result;
+        if (!meta) { ayarla(undefined); return; }
+        if (!meta.artimli) {
+          const t = taslakGecir(meta);
+          if (t) t._v1Gecis = true;
+          ayarla(t);
+          return;
+        }
+        const oreq = tx.objectStore(OKUMA_TABLO).index('taslak_anahtar').getAll(anahtar);
+        oreq.onsuccess = () => {
+          const t = taslakGecir({ ...meta, okumalar: oreq.result || [] });
+          if (t) dizin(t).yazilanDepolar.add(api);
+          ayarla(t);
+        };
+      };
+    });
+
+    const hepsi = () => islem([TABLO, OKUMA_TABLO], 'readonly', (tx, ayarla) => {
+      const req = tx.objectStore(TABLO).getAll();
+      req.onsuccess = () => {
+        const kayitlar = req.result || [];
+        if (!kayitlar.length) { ayarla([]); return; }
+        const artimlilar = kayitlar.filter((m) => m.artimli);
+        if (!artimlilar.length) {
+          ayarla(kayitlar.map((m) => {
+            const t = taslakGecir(m);
+            if (t) t._v1Gecis = true;
+            return t;
+          }).filter(Boolean));
+          return;
+        }
+        const idx = tx.objectStore(OKUMA_TABLO).index('taslak_anahtar');
+        const sonuclar = new Array(kayitlar.length);
+        let kalan = kayitlar.length;
+        kayitlar.forEach((meta, i) => {
+          if (!meta.artimli) {
+            const t = taslakGecir(meta);
+            if (t) t._v1Gecis = true;
+            sonuclar[i] = t;
+            if (--kalan === 0) ayarla(sonuclar.filter(Boolean));
+            return;
+          }
+          const oreq = idx.getAll(meta.anahtar);
+          oreq.onsuccess = () => {
+            const t = taslakGecir({ ...meta, okumalar: oreq.result || [] });
+            if (t) dizin(t).yazilanDepolar.add(api);
+            sonuclar[i] = t;
+            if (--kalan === 0) ayarla(sonuclar.filter(Boolean));
+          };
+        });
+      };
+    });
+
+    const sil = (anahtar) => islem([TABLO, OKUMA_TABLO], 'readwrite', (tx) => {
+      tx.objectStore(TABLO).delete(anahtar);
+      const ost = tx.objectStore(OKUMA_TABLO);
+      const idx = ost.index('taslak_anahtar');
+      const kreq = typeof idx.getAllKeys === 'function' ? idx.getAllKeys(anahtar) : idx.getAll(anahtar);
+      kreq.onsuccess = () => {
+        for (const k of kreq.result || []) {
+          ost.delete(typeof k === 'string' ? k : k.kayit_anahtari);
+        }
+      };
+    });
+
+    const sahipTemizle = async (sahipDegeri) => {
+      const liste = await hepsi();
+      for (const t of liste) if (t.sahip === sahipDegeri) await sil(t.anahtar);
+    };
+
+    const temizle = () => islem([TABLO, OKUMA_TABLO], 'readwrite', (tx) => {
+      tx.objectStore(TABLO).clear();
+      tx.objectStore(OKUMA_TABLO).clear();
+    });
+
+    return Object.assign(api, { oku, yaz, sil, hepsi, sahipTemizle, temizle });
   }
 
   function yerelDepo(ls) {
     const anahtarlar = () => Object.keys(ls).filter((k) => k.startsWith(YEREL_ONEK));
-    const oku = (k) => { try { return JSON.parse(ls.getItem(k)); } catch { return null; } };
+    const oku = (k) => { try { return taslakGecir(JSON.parse(ls.getItem(k))); } catch { return null; } };
+    const sil = async (anahtar) => { ls.removeItem(YEREL_ONEK + anahtar); };
+    const hepsi = async () => anahtarlar().map(oku).filter(Boolean);
     return {
       tur: 'localstorage',
+      kalici: true,
       oku: async (anahtar) => oku(YEREL_ONEK + anahtar),
       // Depolama doluysa hata fırlatır: okuma kaydedilmiş gibi gösterilmez
       yaz: async (taslak) => { ls.setItem(YEREL_ONEK + taslak.anahtar, JSON.stringify(taslak)); },
-      sil: async (anahtar) => { ls.removeItem(YEREL_ONEK + anahtar); },
-      hepsi: async () => anahtarlar().map(oku).filter(Boolean),
+      sil,
+      hepsi,
+      sahipTemizle: async (sahipDegeri) => {
+        for (const t of await hepsi()) if (t.sahip === sahipDegeri) await sil(t.anahtar);
+      },
       temizle: async () => { anahtarlar().forEach((k) => ls.removeItem(k)); }
     };
   }
 
   function bellekDepo() {
     const m = new Map();
+    const sil = async (a) => { m.delete(a); };
+    const hepsi = async () => [...m.values()].map((v) => taslakGecir(kopya(v))).filter(Boolean);
     return {
       tur: 'bellek',
-      oku: async (a) => (m.has(a) ? kopya(m.get(a)) : undefined),
+      kalici: false,
+      oku: async (a) => (m.has(a) ? taslakGecir(kopya(m.get(a))) : undefined),
       yaz: async (t) => { m.set(t.anahtar, kopya(t)); },
-      sil: async (a) => { m.delete(a); },
-      hepsi: async () => [...m.values()].map(kopya),
+      sil,
+      hepsi,
+      sahipTemizle: async (sahipDegeri) => {
+        for (const t of await hepsi()) if (t.sahip === sahipDegeri) await sil(t.anahtar);
+      },
       temizle: async () => { m.clear(); }
     };
   }
 
   let varsayilan = null;
+  let kalicilikIstendi = false;
   function depo() {
     if (varsayilan) return varsayilan;
     try {
       if (kok.indexedDB) varsayilan = idbDepo(kok.indexedDB);
       else if (kok.localStorage) varsayilan = yerelDepo(kok.localStorage);
     } catch { /* Gizli tarama gibi durumlarda depolama kapalı olabilir. */ }
+    if (!kalicilikIstendi && varsayilan?.kalici && kok.navigator?.storage?.persist) {
+      kalicilikIstendi = true;
+      kok.navigator.storage.persist().catch(() => {});
+    }
     return varsayilan || (varsayilan = bellekDepo());
   }
   const depoTemizle = () => depo().temizle().catch(() => {});
+  const sahipDepoTemizle = (sahipDegeri) => depo().sahipTemizle(sahipDegeri).catch(() => {});
 
   return {
-    SERISIZ_BEKLEME, PAKET, SAYAC_DURUMLARI, KONTROL_NEDENLERI, kutuDurumu, sunucuSayaclari,
-    yeniKimlik, yerelGun, sktDurumu, yeniTaslak, okumaEkle, gonderilecekler, yanitIsle, esitle, ozet, taslakKaydet,
-    depo, depoTemizle, idbDepo, yerelDepo, bellekDepo
+    TASLAK_SURUMU, VT_SURUMU, SERISIZ_BEKLEME, PAKET, SAYAC_DURUMLARI, KONTROL_NEDENLERI, kutuDurumu, sunucuSayaclari,
+    yeniKimlik, yerelGun, sktDurumu, sahipCoz, taslakKapsamaUygunMu, taslakGecir, depoHataSinifla,
+    yeniTaslak, okumaEkle, gonderilecekler, yanitIsle, esitle, ozet, taslakKaydet,
+    depo, depoTemizle, sahipDepoTemizle, idbDepo, yerelDepo, bellekDepo
   };
 });

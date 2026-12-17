@@ -65,6 +65,42 @@ test('logout cleanup clears cached identity and records while preserving connect
  assert.equal(q.c.localStorage['eczanem:sunucu'], 'server');
 });
 
+test('şube değişiminde bekleyen kayıtlar başka şube adına gönderilmez', async () => {
+ let calls = 0;
+ const q = queue(async () => calls++);
+ q.c.oturum.kullanici = { id: 7, sube_id: 1 };
+ q.c.cevrimiciMi = false;
+ await q.c.add('POST', '/api/istekler', {}, 'Şube 1 kaydı');
+ q.c.oturum.kullanici = { id: 7, sube_id: 2 };
+ q.c.cevrimiciMi = true;
+ await q.c.flush();
+ assert.equal(calls, 0);
+ assert.equal(q.records().length, 1);
+});
+
+test('çıkışta bekleyenleri koru seçeneği oturumu temizlerken kuyruk ve raf taslaklarını saklar', () => {
+ const q = queue(async () => {});
+ let rafTemizlendi = false;
+ q.c.window.EczamRafSayimCekirdek = { depoTemizle: () => { rafTemizlendi = true; } };
+ Object.assign(q.c.localStorage, {
+  'eczanem:kullanici': 'gizli',
+  'onb:/api/ilaclar': 'onbellek',
+  'eczanem:kuyruk': '[{"id":"1"}]',
+  'eczanem:raf-taslak:7:1:1:r1': '{"okumalar":[]}',
+  'eczanem:dil': 'tr',
+  'eczanem:sunucu': 'server'
+ });
+ q.c.localStorage.removeItem = (key) => delete q.c.localStorage[key];
+ vm.runInContext('cihazVerileriniTemizle({ bekleyenleriKoru: true })', q.c);
+ assert.equal(rafTemizlendi, false);
+ assert.equal(q.c.localStorage['eczanem:kullanici'], undefined);
+ assert.equal(q.c.localStorage['onb:/api/ilaclar'], undefined);
+ assert.equal(q.c.localStorage['eczanem:kuyruk'], '[{"id":"1"}]');
+ assert.equal(q.c.localStorage['eczanem:raf-taslak:7:1:1:r1'], '{"okumalar":[]}');
+ assert.equal(q.c.localStorage['eczanem:dil'], 'tr');
+ assert.equal(q.c.localStorage['eczanem:sunucu'], 'server');
+});
+
 test('mobil satış indirimi bağlıyken kasa API’sine gider, çevrimdışı kuyruğa girmez', async () => {
  const gonderildi = [];
  const c = {
