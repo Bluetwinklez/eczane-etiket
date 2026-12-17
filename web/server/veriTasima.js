@@ -73,7 +73,7 @@ const IPUCU = {
 const MIKTAR_ALANLARI = new Set(['stok', 'kritik_stok']);
 const FIYAT_ALANLARI = new Set(['satis_fiyati', 'alis_fiyati', 'bakiye', 'alacak']);
 const AD_ALANLARI = new Set(['ad_soyad', 'ad', 'soyad', 'firma_adi']);
-const KOD_NO_RE = /(?:kod(?:u|lar(?:i)?)?|numara(?:si|lar(?:i)?)?)\b|\bno(?:su|lar(?:i)?)?\b|(?:stok|fiyat|satis|alis|urun|malzeme|ilac)no(?:su|lar(?:i)?)?\b/;
+const KOD_NO_RE = /(?:id|kod|no)$|(?:kod(?:u|lar(?:i)?)?|numara(?:si|lar(?:i)?)?)\b|\bno(?:su|lar(?:i)?)?\b|(?:stok|fiyat|satis|alis|urun|malzeme|ilac)no(?:su|lar(?:i)?)?\b/;
 const MIKTAR_ADET_RE = /(?:miktar(?:i|lar(?:i)?)?|adet(?:i|ler(?:i)?)?|adedi|qty|quantity)\b/;
 
 function baslikEslesmePuani(b, kelimeler, ad) {
@@ -102,10 +102,8 @@ function alanBul(tur, baslik) {
   let enIyi = null;
   let puan = 0;
   for (const [alan, adlar] of Object.entries(ALANLAR[tur])) {
-    // "kod", "no", "numara" iceren baslik miktar, fiyat ya da urun adi alanina eslenmez
-    if (kodNoVar && (MIKTAR_ALANLARI.has(alan) || FIYAT_ALANLARI.has(alan) || (tur === 'urun' && alan === 'ad'))) continue;
-    // "Hasta No", "Cari Kodu" gibi sira/kod sutunu kisi ya da firma adi sanilmaz
-    if (kodNoVar && tur !== 'urun' && AD_ALANLARI.has(alan)) continue;
+    // Kimlik ve kod sütunları miktar, fiyat veya ad alanı olarak önerilmez.
+    if (kodNoVar && (MIKTAR_ALANLARI.has(alan) || FIYAT_ALANLARI.has(alan) || AD_ALANLARI.has(alan))) continue;
     // Kamu (kurum) fiyati perakende satis fiyati degildir
     if (tur === 'urun' && alan === 'satis_fiyati' && /\bkamu\b/.test(b)) continue;
     // "miktar", "adet" iceren baslik fiyat alanina eslenmez
@@ -431,7 +429,7 @@ function karsilastirmaBirlestir(sonuclar) {
   return karsilastirmaFarkHesapla(toplam);
 }
 
-function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, fiyatGuncelle, aktarimId, sutunStilleri = {} }) {
+function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma, fiyatGuncelle, aktarimId, sutunStilleri = {} }) {
   const sonuc = { eklendi: 0, guncellendi: 0, atlandi: 0, hatali: 0, stok_girisi: 0, hatalar: [], hata_kayitlari: [] };
   const kars = bosKarsilastirma();
   const farkEkle = (satir, durum, neden) => {
@@ -684,7 +682,7 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, fiyatGuncell
   const partiArtir = db.prepare('UPDATE ilac_partileri SET miktar = miktar + ?, giris_miktari = giris_miktari + ? WHERE id = ?');
   const partileriSifirla = db.prepare('UPDATE ilac_partileri SET miktar = 0 WHERE ilac_id = ? AND sube_id = ? AND miktar > 0');
   const tumPartiler = iz ? db.prepare('SELECT id, miktar, giris_miktari FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ?') : null;
-  for (const u of gorulenUrunler.values()) {
+  for (const u of stogaDokunma ? [] : gorulenUrunler.values()) {
     if (!u.partiGruplari.size) continue;
     let toplamAdet = 0;
     for (const g of u.partiGruplari.values()) toplamAdet += g.adet;
