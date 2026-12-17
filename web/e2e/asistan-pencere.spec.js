@@ -1,5 +1,5 @@
 const { AxeBuilder } = require('@axe-core/playwright');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenSec } = require('./yardimcilar');
 
 const AD = 'Yapay zekâ asistanı';
 const ac = (page) => page.getByRole('button', { name: AD, exact: true });
@@ -27,7 +27,7 @@ test('asistan düğmesi menüdeki her sayfada görünür ve klavyeyle açılıp 
   const sayfalar = await page.locator('#nav a[data-key]').evaluateAll((linkler) => linkler.map((link) => link.dataset.key));
   expect(sayfalar.length).toBeGreaterThan(20);
   for (const sayfa of sayfalar) {
-    await page.locator(`#nav a[data-key="${sayfa}"]`).click();
+    await menudenSec(page, sayfa);
     await expect(page).toHaveURL(new RegExp(`#${sayfa}$`));
     await expect(ac(page)).toBeVisible();
   }
@@ -54,7 +54,7 @@ test('yazıyor göstergesi, sohbet geçmişi, sayfa önerisi ve yeni konuşma ç
     await page.keyboard.insertText('stokta mı?');
     await metin.press('Enter');
     await expect(kutu.getByRole('status')).toHaveText('Asistan yazıyor…');
-    await page.locator('#nav a[data-key="stok"]').click();
+    await menudenSec(page, 'stok');
     await expect(page).toHaveURL(/#stok$/);
     yanitla();
     await expect(kutu.getByText('Deneme Urun 1 rafta var.')).toBeVisible();

@@ -76,4 +76,16 @@ async function girisYap(istek, eczam) {
   expect(yanit.status()).toBe(200);
 }
 
-module.exports = { test, expect, girisYap };
+async function menudenSec(page, key) {
+  const link = page.locator(`#nav a[data-key="${key}"]`);
+  const cekmece = page.locator('#menu-ac-btn');
+  if (await cekmece.isVisible() && (await cekmece.getAttribute('aria-expanded')) === 'false') await cekmece.click();
+  const digerde = await page.locator(`#nav-diger a[data-key="${key}"]`).count();
+  if (digerde) {
+    const diger = page.locator('#nav-diger');
+    if (!(await diger.evaluate((el) => el.open))) await page.locator('#nav-diger > summary').click();
+  }
+  await link.click();
+}
+
+module.exports = { test, expect, girisYap, menudenSec };

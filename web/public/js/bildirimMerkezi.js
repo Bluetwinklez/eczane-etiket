@@ -5,6 +5,7 @@ const BildirimMerkezi = (function () {
   let son = { toplam: 0, ogeler: [] };
   let yukleniyor = false;
   let bekleyenYenileme = null;
+  let bildirimleriGoster;
 
   function paneliCiz() {
     const panel = document.getElementById('zil-panel');
@@ -67,13 +68,15 @@ const BildirimMerkezi = (function () {
     const etiket = WebDil.t('Bildirim merkezi');
     document.getElementById('zil-btn').setAttribute('aria-label', adet ? `${etiket} · ${adet}` : etiket);
     rozet.classList.toggle('onemli', onemli > 0 || (son.fatura?.olaylar || []).some((o) => !o.okundu && o.seviye !== 'info' && o.seviye !== 'ok'));
+    bildirimleriGoster?.(son);
     if (!document.getElementById('zil-panel').hidden) paneliCiz();
   }
 
-  function baslat() {
+  function baslat(goster) {
     const btn = document.getElementById('zil-btn');
     const panel = document.getElementById('zil-panel');
     if (!btn) return;
+    bildirimleriGoster = goster;
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       panel.hidden = !panel.hidden;

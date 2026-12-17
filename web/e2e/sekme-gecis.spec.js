@@ -1,7 +1,7 @@
 /* global NAV, menuIcinRolUygunMu, location, document */
 const { readFileSync } = require('node:fs');
 const { dirname, join } = require('node:path');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenSec } = require('./yardimcilar');
 const { yerelGun } = require('../server/zaman');
 const app = require('../server/app');
 
@@ -489,7 +489,7 @@ test('açık formdan menüye geçilir ve sorgulu dönüş taslağı silmez', asy
   await expect(page.locator('#nav a.active')).toHaveAttribute('href', '#destek');
   await kimliklerBenzersiz(page);
   await expect(pencere(page)).toHaveCount(0);
-  await page.locator('#nav a[data-key=giderler]').click();
+  await menudenSec(page, 'giderler');
   await expect(alan).toHaveValue('S1 bekleyen form');
   await kimliklerBenzersiz(page);
   await git(page, 'destek');
