@@ -28,10 +28,10 @@
     });
     const vt = await acilis;
     return new Promise((coz, reddet) => {
-      const tx = vt.transaction('taslaklar', ['oku', 'liste'].includes(islem) ? 'readonly' : 'readwrite');
+      const tx = vt.transaction('taslaklar', ['oku', 'liste', 'tumAnahtarlar'].includes(islem) ? 'readonly' : 'readwrite');
       const nesneler = tx.objectStore('taslaklar');
       const aralik = islem === 'liste' && kok.IDBKeyRange.bound([...kimlik, 1], [...kimlik, Number.MAX_SAFE_INTEGER]);
-      const istek = islem === 'liste' ? nesneler.getAllKeys(aralik)
+      const istek = islem === 'tumAnahtarlar' ? nesneler.getAllKeys() : islem === 'liste' ? nesneler.getAllKeys(aralik)
         : islem === 'sil' ? nesneler.delete(kimlik)
           : islem === 'yaz' ? nesneler.put(deger, kimlik) : nesneler.get(kimlik);
       let cakisti = false;
@@ -54,7 +54,90 @@
     });
   }
 
-  function oturumAc(kullaniciOku, depo = idb) {
+  async function dosyayiKodla(dosya) {
+    const baytlar = new Uint8Array(await dosya.arrayBuffer());
+    let ikili = '';
+    for (let i = 0; i < baytlar.length; i += 0x8000) ikili += String.fromCharCode(...baytlar.subarray(i, i + 0x8000));
+    return { veri: kok.btoa(ikili), tur: dosya.type, ad: dosya.name, zaman: dosya.lastModified };
+  }
+  // IndexedDB'nin saklayabildiği görüntü kaynaklarını ve koleksiyonları cihaz deposuna taşı.
+  async function taramaPaketle(kayit) {
+    const kaynaklar = [];
+    for (const [sayfa, kaynak] of kayit.kaynaklar || []) {
+      const ozgun = kaynak.ozgun ? await dosyayiKodla(kaynak.ozgun) : null;
+      kaynaklar.push([sayfa, { ...kaynak, ozgun }]);
+    }
+    return {
+      ...kayit, kaynaklar, uyarilar: [...(kayit.uyarilar || [])],
+      qrKaynak: kayit.qrKaynak ? [...kayit.qrKaynak] : null,
+      ozgunler: (kayit.ozgunler || []).map((o) => ({ ...o, sayfalar: [...o.sayfalar] }))
+    };
+  }
+  function taramaAc(kayit) {
+    return {
+      ...kayit, uyarilar: new Map(kayit.uyarilar), qrKaynak: kayit.qrKaynak ? new Set(kayit.qrKaynak) : null,
+      ozgunler: (kayit.ozgunler || []).map((o) => ({ ...o, sayfalar: new Set(o.sayfalar) })),
+      kaynaklar: new Map((kayit.kaynaklar || []).map(([sayfa, kaynak]) => {
+        const dosya = kaynak.ozgun;
+        if (!dosya) return [sayfa, kaynak];
+        const baytlar = Uint8Array.from(kok.atob(dosya.veri), (h) => h.charCodeAt(0));
+        const type = dosya.tur;
+        const ozgun = dosya.ad === undefined ? new kok.Blob([baytlar], { type })
+          : new kok.File([baytlar], dosya.ad, { type, lastModified: dosya.zaman });
+        return [sayfa, { ...kaynak, ozgun }];
+      }))
+    };
+  }
+
+  const cakismaHatasi = () => new Error('Bu kalemin cihazdaki taslağı başka bir sekmede değişti. Pencereyi yeniden açın.');
+  function cihazDeposu(cihaz, eski = idb) {
+    const alan = 'fatura';
+    const ad = (kimlik) => kimlik.join('-');
+    let gecis;
+    let sira = Promise.resolve();
+    const yaz = async (kimlik, kayit) => cihaz.depo.yaz(alan, ad(kimlik),
+      kimlik[2] === 'tarama' ? await taramaPaketle(kayit) : kayit);
+    async function calistir(islem, kimlik, deger) {
+      if (!await cihaz.kimlik()) return eski(islem, kimlik, deger);
+      gecis ??= (async () => {
+        for (const k of await eski('tumAnahtarlar')) {
+          if (!await cihaz.depo.oku(alan, ad(k))) {
+            const kayit = await eski('oku', k);
+            if (kayit) await yaz(k, kayit);
+          }
+          await eski('sil', k);
+        }
+      })().catch((hata) => { gecis = null; throw hata; });
+      await gecis;
+      if (islem === 'liste') {
+        const onek = ad(kimlik) + '-';
+        return (await cihaz.depo.anahtarlar(alan)).filter((k) => k.startsWith(onek))
+          .map((k) => Number(k.slice(onek.length))).filter((k) => Number.isSafeInteger(k) && k > 0)
+          .sort((a, b) => a - b).map((k) => [...kimlik, k]);
+      }
+      if (islem === 'yaz') return yaz(kimlik, deger);
+      const dosya = ad(kimlik);
+      if (islem === 'sil') return cihaz.depo.sil(alan, dosya);
+      const kayit = await cihaz.depo.oku(alan, dosya);
+      if (islem === 'oku') return kayit && kimlik[2] === 'tarama' ? taramaAc(kayit) : kayit;
+      if (islem === 'kalemYaz' || islem === 'kalemSil') {
+        if ((kayit?.anahtar ?? null) !== deger.beklenen) throw cakismaHatasi();
+        if (islem === 'kalemYaz') return yaz(kimlik, deger.kayit);
+      }
+      if (islem === 'kalemSil' || (islem === 'bosalt' && !kayit?.sonGonderim) ||
+          (islem === 'taramaTamamla' && kayit?.sonGonderim?.anahtar === deger)) {
+        return cihaz.depo.sil(alan, dosya);
+      }
+    }
+    return (...arg) => {
+      const is = sira.then(() => calistir(...arg));
+      sira = is.catch(() => {});
+      return is;
+    };
+  }
+
+  const varsayilanDepo = kok.EczamCihaz ? cihazDeposu(kok.EczamCihaz) : idb;
+  function oturumAc(kullaniciOku, depo = varsayilanDepo) {
     const kim = sahip(kullaniciOku());
     let acik = true;
     const etkin = () => acik && ayniSahip(kim, sahip(kullaniciOku()));
@@ -179,7 +262,7 @@
     }
   }
 
-  const api = { sahip, ayniSahip, oturumAc, duzenlemeyiEsitle, faturaHeicMi, faturaSayfasiHazirla, faturaKaliteYazisi, pdfSayfalari };
+  const api = { sahip, ayniSahip, oturumAc, cihazDeposu, duzenlemeyiEsitle, faturaHeicMi, faturaSayfasiHazirla, faturaKaliteYazisi, pdfSayfalari };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else {
     kok.FaturaTaslak = api;

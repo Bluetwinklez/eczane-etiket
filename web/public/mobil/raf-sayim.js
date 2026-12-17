@@ -61,12 +61,15 @@ window.EczamRafSayim = (M) => {
       plan.sifirla();
       plan.planla(0);
     }
-    taslaklar().then((liste) => {
+    bekleyenleriPlanla();
+  });
+  function bekleyenleriPlanla() {
+    return taslaklar().then((liste) => {
       const [ekran, sorgu] = location.hash.split('?');
       const acikAnahtar = ekran === '#/raf-sayim-tara' ? new URLSearchParams(sorgu).get('t') : null;
       for (const t of liste) if (t.anahtar !== acikAnahtar && t.anahtar !== ozetAnahtari) arkaPlaniBaslat(t);
     }).catch(() => {});
-  });
+  }
   window.addEventListener('offline', () => {
     if (aktif?.offlineOldu) aktif.offlineOldu();
   });
@@ -98,12 +101,17 @@ window.EczamRafSayim = (M) => {
       sunucuYaniti = true;
       return yanit;
     };
-    const is = C.esitle(taslak, {
-      kapsam: () => aktifKapsam(taslak.sayim_id, taslak.bolum?.istemci_id),
-      gonder: (govde) => istek('okumalar', govde),
-      kapat: (govde) => istek('bolum-kapat', govde),
-      kaydet
-    }).then((gonderilen) => ({ gonderilen, sunucuYaniti }), (hata) => ({ hata, sunucuYaniti }))
+    const is = (async () => {
+      if (M.bagliKurulumMu?.() && !await M.sunucuErisiminiDogrula()) {
+        throw Object.assign(new Error('Kayıtlı bilgisayara ulaşılamadı.'), { cevrimdisi: true });
+      }
+      return C.esitle(taslak, {
+        kapsam: () => aktifKapsam(taslak.sayim_id, taslak.bolum?.istemci_id),
+        gonder: (govde) => istek('okumalar', govde),
+        kapat: (govde) => istek('bolum-kapat', govde),
+        kaydet
+      });
+    })().then((gonderilen) => ({ gonderilen, sunucuYaniti }), (hata) => ({ hata, sunucuYaniti }))
       .finally(() => {
         esitlemeler.delete(taslak.anahtar);
         bekleyenSayisiniYaz().catch(() => {});
@@ -173,6 +181,7 @@ window.EczamRafSayim = (M) => {
     yerelYaz('eczanem:raf-bekleyen', 0);
   });
   window.EczamRafSayimOturum = {
+    bekleyenleriPlanla,
     bekleyenTaslaklar: async () => (await taslaklar()).filter((t) => !t.kapali && C.ozet(t).bekleyen > 0)
       .map((t) => ({ anahtar: t.anahtar, sayimId: t.sayim_id, bolumAdi: t.bolum.ad, bekleyen: C.ozet(t).bekleyen })),
     bekleyenleriGonder: async () => {

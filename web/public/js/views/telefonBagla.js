@@ -64,8 +64,9 @@
       try {
         await qrYukle();
         if (!baglanti.isConnected) return;
-        const svg = new ZXing.BrowserQRCodeSvgWriter().write(url, 192, 192);
-        svg.setAttribute('viewBox', '0 0 192 192');
+        const icerik = durum.kimlik ? JSON.stringify(['eczam-1', new URL(a.adres).origin, durum.bilgisayar, durum.kimlik]) : url;
+        const svg = new ZXing.BrowserQRCodeSvgWriter().write(icerik, 240, 240);
+        svg.setAttribute('viewBox', '0 0 240 240');
         svg.setAttribute('role', 'img');
         svg.setAttribute('aria-label', 'Telefonla eşleştirme QR kodu');
         kare.prepend(svg);
@@ -124,7 +125,7 @@
             <h2 id="telefon-bagla-baslik">Bağlantıyı kurun</h2>
             <ol>
               <li>Telefonu, Eczam bilgisayarıyla aynı yerel Wi-Fi ağına bağlayın. iPhone’da Eczam için Yerel Ağ izni istenirse izin verin.</li>
-              <li>Aşağıdaki QR kodunu telefonun kamerasıyla okutun. Eczam Mobil uygulamasında bağlanmak için Sunucu seç ekranına aynı adresi elle yazabilirsiniz.</li>
+              <li>Eczam Mobil’de <strong>Bağlantı QR kodunu okut</strong> düğmesine basın ve aşağıdaki QR kodunu okutun.</li>
               <li>Telefondaki eşleştirme kodunu bilgisayarda açılan penceredeki kodla karşılaştırın. Aynıysa <strong>İzin ver</strong> düğmesine basın.</li>
             </ol>
             <h3>Bilgisayarın bağlantı adresleri</h3>

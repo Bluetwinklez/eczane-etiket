@@ -63,7 +63,7 @@ test('izin metinleri her dilde var ve Info.plist ile aynı anahtarlar', () => {
 });
 
 function baglanYukle() {
-  const kutu = () => ({ addEventListener() {}, appendChild() {}, set textContent(v) {}, hidden: false, value: '', style: {} });
+  const kutu = () => ({ addEventListener() {}, appendChild() {}, querySelector: kutu, set textContent(v) {}, hidden: false, value: '', style: {} });
   const pencere = {};
   const baglam = {
     window: pencere,
@@ -118,15 +118,16 @@ test('ilk açılış: yerel ağda Eczam aranır, bulunca ağ biter ve tarama dur
   assert.ok(say < 20, 'iptal edilince tarama durur');
 });
 
-test('ilk açılış ekranı adres sormadan aramayla başlar', () => {
+test('ilk açılış ekranı adres sormadan QR ile başlar', () => {
   const html = oku('mobil-uygulama', 'www', 'index.html');
   assert.match(html, /<form id="form" novalidate hidden>/);
   assert.match(html, /id="elle"/);
   assert.match(html, /id="arama"/);
+  assert.match(html, /id="qr-oku"[^>]*>Bağlantı QR kodunu okut/);
   // Demo kaldirildi: uygulama yalnizca eczanenin kendi bilgisayarina baglanir
   assert.doesNotMatch(html, /id="demo"|Demo ile dene/);
   const js = oku('mobil-uygulama', 'www', 'baglan.js');
-  assert.match(js, /\} else \{\n    aramayiBaslat\(\);\n  \}/);
+  assert.match(js, /\} else \{\n    qrSecenekleri\(\);\n  \}/);
 });
 
 test('mağaza metni sınırları (docs/STORE_LISTING.md)', () => {
@@ -208,6 +209,7 @@ function connectionScreen(saved = 'https://saved.example.com', { search = '' } =
     events: {}, children: [], hidden: false, disabled: false, value: '', style: {},
     addEventListener(name, fn) { this.events[name] = fn; },
     appendChild(child) { this.children.push(child); },
+    querySelector: () => element(),
   });
   const get = (id) => {
     if (!elements.has(id)) elements.set(id, element());
@@ -282,6 +284,7 @@ test('stored address is normalized before health checks and navigation', async (
 
 test('cancelled network scan cannot navigate after switching to manual entry', async () => {
   const s = connectionScreen('');
+  s.get('#agda-ara').events.click();
   assert.ok(s.pending.length > 0);
   s.get('#elle').events.click();
   for (const request of s.pending) s.reply(request);
@@ -290,11 +293,11 @@ test('cancelled network scan cannot navigate after switching to manual entry', a
   assert.equal(s.get('#form').hidden, false);
 });
 
-test('eski demo sunucusu kayitliysa silinir ve eczane aranir; demo dugmesi yok', () => {
+test('eski demo sunucusu kayıtlıysa QR bağlantısı gösterilir', () => {
   const s = connectionScreen('https://eczam-demo.onrender.com');
   assert.deepEqual(s.navigations, []);
-  assert.ok(s.pending.length > 0, 'yerel agda arama basladi');
-  assert.ok(s.pending.every((r) => !r.url.includes('onrender.com')), 'demo sunucusuna istek atilmaz');
+  assert.deepEqual(s.pending, []);
+  assert.equal(s.get('#qr-oku').hidden, false);
   assert.equal(oku('mobil-uygulama', 'www', 'baglan.js').includes('Demo ile dene'), false);
   assert.equal(oku('.github', 'workflows', 'testflight.yml').includes('ECZAM_MOBIL_ACILIS=demo'), false, 'TestFlight derlemesi demoyla acilmaz');
 });

@@ -6,6 +6,7 @@ const session = require('express-session');
 const { requireLogin, requireRole } = require('./auth');
 const { db, baseDb, ayarOku, ayarYaz } = require('./db');
 const demo = require('./demo');
+const { telefonBaglantiAcikMi, telefonKimligi } = require('./telefonBaglanti');
 const SqliteOturumDeposu = require('./oturumDeposu');
 const { partileriEsitle } = require('./partiler');
 const { islemKaydiMiddleware } = require('./islemKaydi');
@@ -201,6 +202,12 @@ app.get('/api/health', (req, res) => {
   res.set('Access-Control-Allow-Origin', '*');
   const sube = db.prepare('SELECT ad FROM subeler ORDER BY id LIMIT 1').get();
   const govde = { ok: true, uygulama: 'eczam', ad: sube ? sube.ad : null };
+  const meydanOkuma = req.query.telefon;
+  if (typeof meydanOkuma === 'string' && /^[a-f0-9]{32}$/.test(meydanOkuma) &&
+      telefonBaglantiAcikMi() && require('./routes/mobilEslesme').yerelIp(req.ip)) {
+    res.set('Cache-Control', 'no-store');
+    Object.assign(govde, telefonKimligi(meydanOkuma));
+  }
   // Demo sunucusunda giris ekranlari "Demo hesabiyla gir" dugmesini gosterir (veriler sahtedir)
   if (demo.demoAcikMi()) govde.demo = demo.demoHesabi();
   res.json(govde);

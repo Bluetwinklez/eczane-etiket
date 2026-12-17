@@ -37,6 +37,10 @@ button.ikincil { background: #fff; color: #111; box-shadow: 2px 2px 0 #111; }
 .ilerleme div { height: 100%; width: 0; background: #111; transition: width .3s; }
 .liste { display: flex; flex-direction: column; gap: 4px; }
 .liste button { margin-top: 8px; text-align: left; }
+#qr-kamera { min-width: 0; }
+#qr-kamera video { display: block; width: 100%; max-height: 50vh; background: #142132; border-radius: 18px; object-fit: contain; }
+#qr-kamera label { margin-top: 10px; }
+#qr-fotograf { min-width: 0; max-width: 100%; border-radius: 18px; }
 .metin-dugme { background: transparent; color: inherit; border: none; box-shadow: none; text-decoration: underline; font-weight: 700; margin-top: 4px; padding: 10px; }
 @media (prefers-color-scheme: dark) {
   body { color-scheme: dark; background: #0c1622; color: #e8f0f8; }
