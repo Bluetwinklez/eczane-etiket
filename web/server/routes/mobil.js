@@ -112,12 +112,28 @@ router.get('/ozet', (req, res) => {
     return { id: s.id, ad: s.ad, toplam: x.toplam, fark: yuvarla(x.toplam - y.toplam) };
   });
 
+  const korSayim = !['admin', 'eczaci'].includes(req.user.rol) &&
+    Boolean(db.prepare("SELECT 1 FROM sayimlar WHERE sube_id = ? AND durum = 'acik' LIMIT 1").get(subeId));
+  const populer = db
+    .prepare(
+      `SELECT i.id, i.ad, i.barkod, i.kategori, i.etken_madde, i.receteli, i.satis_fiyati, i.kritik_stok, i.raf_konumu, i.gebelik_uyari, i.gorsel_surum,
+              COALESCE(st.stok, 0) AS stok, SUM(sk.adet) AS satilan
+       FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id JOIN ilaclar i ON i.id = sk.ilac_id
+       LEFT JOIN ilac_stok st ON st.ilac_id = i.id AND st.sube_id = ?
+       WHERE sa.sube_id = ? AND sa.tarih >= datetime('now', '-30 days')
+       GROUP BY i.id ORDER BY satilan DESC LIMIT 6`
+    )
+    .all(subeId, subeId);
+  if (korSayim) {
+    for (const p of populer) delete p.stok;
+  }
+
   res.json({
     donem,
     aralik: a,
     ...simdi,
     onceki: once,
-    kritik_stok: db
+    kritik_stok: korSayim ? null : db
       .prepare(
         `SELECT COUNT(*) AS c FROM ilaclar i LEFT JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = ?
          WHERE COALESCE(s.stok, 0) <= i.kritik_stok`
@@ -131,16 +147,7 @@ router.get('/ozet', (req, res) => {
     seri: seri(subeId, donem),
     subeler: subeKartlari,
     // Ana sayfadaki "Popüler ürünler": son 30 gunde en cok satan 6 urun (urun kartini acmaya yetecek alanlarla)
-    populer: db
-      .prepare(
-        `SELECT i.id, i.ad, i.barkod, i.kategori, i.etken_madde, i.receteli, i.satis_fiyati, i.kritik_stok, i.raf_konumu, i.gebelik_uyari, i.gorsel_surum,
-                COALESCE(st.stok, 0) AS stok, SUM(sk.adet) AS satilan
-         FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id JOIN ilaclar i ON i.id = sk.ilac_id
-         LEFT JOIN ilac_stok st ON st.ilac_id = i.id AND st.sube_id = ?
-         WHERE sa.sube_id = ? AND sa.tarih >= datetime('now', '-30 days')
-         GROUP BY i.id ORDER BY satilan DESC LIMIT 6`
-      )
-      .all(subeId, subeId)
+    populer
   });
 });
 

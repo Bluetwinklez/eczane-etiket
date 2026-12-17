@@ -18,7 +18,7 @@ window.EczamRafSayim = (M) => {
   } : null);
   const tarihKisa = (t) => (t ? String(t).slice(0, 10).split('-').reverse().join('.') : '—');
   const tl = (n) => (Number(n) || 0).toLocaleString(YEREL, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺';
-  const BOLUM_DURUM = { acik: 'Okunuyor', duraklatildi: 'Duraklatıldı', bitti: 'Bitti' };
+  const BOLUM_DURUM = { atanmis: 'Atandı', acik: 'Okunuyor', duraklatildi: 'Duraklatıldı', bitti: 'Bitti', iptal: 'İptal', cevrimdisi_bekleyen: 'Eşleşme bekliyor' };
   const SKT_ROZET = { gecmis: ['kirmizi', 'SKT geçmiş'], yakin: ['sari', 'SKT yakın'], belirsiz: ['kirmizi', 'SKT belirsiz'] };
   const SKT_INCELEME = 'SKT uyarılarını ve kullanılabilir adetleri kontrol ederek stok farklarını onaylayın.';
   const cevir = (metin) => window.EczamDil?.t(metin) || metin;
@@ -750,10 +750,11 @@ window.EczamRafSayim = (M) => {
     const ek = [
       s.sayilan == null ? `Sistem ${s.sistem_stok} · hiç okunmadı` : kor ? `Sayılan ${s.sayilan}` : `Sayılan ${s.sayilan} · Sistem ${s.sistem_stok}`,
       s.seri_yok_adet ? `${s.seri_yok_adet} seri numarasız` : null,
-      s.duzeltme ? 'elle düzeltildi' : null
+      s.duzeltme ? 'elle düzeltildi' : null,
+      s.yeniden_sayim ? 'yeniden sayım gerekli' : null
     ].filter(Boolean).join(' · ');
     const skt = SKT_ROZET[s.skt_durumu];
-    return `<button type="button" class="satir" data-urun="${s.id}"><div class="ad">${esc(s.ad)}<small>${ek}</small></div>${skt ? `<span class="rozet ${skt[0]}">${cevir(skt[1])}</span>` : ''}${kor ? `<span class="rozet">${s.sayilan}</span>` : farkRozeti(s)}</button>`;
+    return `<button type="button" class="satir" data-urun="${s.id}"><div class="ad">${esc(s.ad)}<small>${ek}</small></div>${s.yeniden_sayim ? '<span class="rozet sari">Yeniden sayım</span>' : ''}${skt ? `<span class="rozet ${skt[0]}">${cevir(skt[1])}</span>` : ''}${kor ? `<span class="rozet">${s.sayilan}</span>` : farkRozeti(s)}</button>`;
   }
   function yokSatiri(g) {
     const neden = C.KONTROL_NEDENLERI[g.neden] || C.SAYAC_DURUMLARI.kontrol.ad;
@@ -797,7 +798,8 @@ window.EczamRafSayim = (M) => {
         ? [['tumu', 'Sayılan', ozet.sayilan_urun], ['sistemde_yok', 'Sistemde yok', ozet.sistemde_yok]]
         : [['tumu', 'Sayılan', ozet.sayilan_urun], ['eksik', 'Eksik', ozet.eksik], ['fazla', 'Fazla', ozet.fazla], ['esit', 'Eşit', ozet.esit],
             ['sistemde_yok', 'Sistemde yok', ozet.sistemde_yok], ...(acik ? [['sayilmayan', 'Sayılmayan', ozet.sayilmayan]] : [])];
-      const acikBolum = veri.bolumler.filter((b) => b.durum !== 'bitti').length;
+      const acikBolum = veri.bolumler.filter((b) => b.durum !== 'bitti' && b.durum !== 'iptal').length;
+      const engeller = Array.isArray(veri.engeller) ? veri.engeller : [];
       kutu.innerHTML = `
         <div class="rs-ust"><div><b>Sayım #${sayim.id}</b><small>${esc(sayim.aciklama || '')}${sayim.durum === 'tamamlandi' ? ` · Onaylandı${sayim.onaylayan_adi ? ': ' + esc(sayim.onaylayan_adi) : ''} · ${tarihKisa(sayim.onay_zamani)}` : sayim.durum === 'iptal' ? ' · İptal' : ''}</small></div></div>
         <div class="${kor ? '' : 'kart-ikili'}">
@@ -813,7 +815,8 @@ window.EczamRafSayim = (M) => {
           ? satirlar.map((s) => (durum === 'sistemde_yok' ? yokSatiri(s) : urunSatiri(s, kor))).join('')
           : '<div class="bos-kart">Bu listede ürün yok</div>'}</div>
         ${satirlar.length < veri.toplam ? `<button type="button" class="hap" id="rs-daha">Daha fazla (${veri.toplam - satirlar.length})</button>` : ''}
-        ${acik && !kor ? `<div class="kart rs-onay"><p>${acikBolum ? `<b>${acikBolum} bölüm hâlâ okunuyor.</b> ` : ''}Onaylayınca yalnız sayılan ürünlerin stoğu düzeltilir; her fark "sayım farkı" hareketi olarak kaydedilir. Sayılmayan ürünlere dokunulmaz.</p>
+        ${acik && !kor ? `<div class="kart rs-onay"><p>${acikBolum ? `<b>${acikBolum} bölüm hâlâ teslim edilmedi.</b> ` : ''}Onaylayınca yalnız sayılan ürünlerin stoğu düzeltilir; her fark "sayım farkı" hareketi olarak kaydedilir. Sayılmayan ürünlere dokunulmaz.</p>
+            ${engeller.length ? `<ul class="rs-alt">${engeller.map((e) => `<li>${esc(e.mesaj)}</li>`).join('')}</ul>` : ''}
             ${veri.skt_inceleme ? `<p class="rozet sari">${cevir('Stok onayından önce SKT uyarılarını inceleyin.')}</p>` : ''}
             <button type="button" class="hap siyah" id="rs-onayla">Farkları onayla ve stoğu güncelle</button></div>` : ''}
         ${acik && kor ? '<p class="rs-alt">Stok farklarını eczacı onaylar.</p>' : ''}`;
@@ -842,7 +845,7 @@ window.EczamRafSayim = (M) => {
         if (!window.confirm(uyari + mesaj)) return;
         onay.disabled = true;
         try {
-          await post(`/api/sayimlar/${id}/tamamla`, { skt_incelendi: veri.skt_inceleme === true });
+          await post(`/api/sayimlar/${id}/tamamla`, { skt_incelendi: veri.skt_inceleme === true, surum: sayim.surum });
           toast('Sayım onaylandı, stoklar güncellendi');
           yukle();
         } catch (e) {

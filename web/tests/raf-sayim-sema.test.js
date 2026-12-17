@@ -6,7 +6,10 @@ const { DatabaseSync } = require('node:sqlite');
 const { bosDiskDbOlustur } = require('./hiz-fiksturu');
 
 const WEB_KOK = path.join(__dirname, '..');
-const YENI_TABLOLAR = ['sayim_bolumleri', 'sayim_barkod_okumalari', 'sayim_duzeltmeleri', 'sayim_okuma_yanitlari'];
+const YENI_TABLOLAR = [
+  'sayim_bolumleri', 'sayim_barkod_okumalari', 'sayim_duzeltmeleri', 'sayim_okuma_yanitlari',
+  'sayim_cihazlari', 'sayim_kontrol_kayitlari', 'sayim_islem_gecmisi'
+];
 
 function ac(dbYolu) {
   const cikti = execFileSync(process.execPath, [
@@ -29,6 +32,9 @@ test('şema sürümü 4 olan veritabanı açılışta raf sayımı tablo ve süt
     const vt = new DatabaseSync(dbYolu);
     try {
       vt.exec(`PRAGMA foreign_keys = OFF;
+        DROP TABLE IF EXISTS sayim_islem_gecmisi;
+        DROP TABLE IF EXISTS sayim_kontrol_kayitlari;
+        DROP TABLE IF EXISTS sayim_cihazlari;
         DROP TABLE IF EXISTS sayim_okuma_yanitlari;
         DROP TABLE sayim_duzeltmeleri; DROP TABLE sayim_barkod_okumalari; DROP TABLE sayim_bolumleri;
         CREATE TABLE sayim_karekodlari_eski (
@@ -95,6 +101,61 @@ test('sürüm 11 açılışta paket yanıtları şemasına geçer ve eski rafı 
     try {
       assert.equal(yeni.prepare("SELECT paket_surumu FROM sayim_bolumleri WHERE istemci_id = 'deneme-raf-1'").get().paket_surumu, null);
       assert.ok(sutunlar(yeni, 'sayim_okuma_yanitlari').includes('sira'));
+    } finally {
+      yeni.close();
+    }
+  } finally {
+    temizle();
+  }
+});
+
+test('sürüm 12 açılışta P0-6/7 şemasına (sürüm 13) geçer, eski rafı korur ve onaylı silme korumasını kurar', () => {
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-kk-p067-');
+  try {
+    ac(dbYolu);
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      vt.exec(`PRAGMA foreign_keys = OFF;
+        DROP TRIGGER IF EXISTS trg_sayim_onayli_silinmez;
+        DROP TRIGGER IF EXISTS trg_sayim_islem_gecmisi_degismez;
+        DROP TABLE IF EXISTS sayim_islem_gecmisi;
+        DROP TABLE IF EXISTS sayim_kontrol_kayitlari;
+        DROP TABLE IF EXISTS sayim_cihazlari;
+        CREATE TABLE sayim_bolumleri_v12 (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          sayim_id INTEGER NOT NULL REFERENCES sayimlar(id) ON DELETE CASCADE,
+          istemci_id TEXT NOT NULL,
+          ad TEXT NOT NULL,
+          durum TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('acik', 'duraklatildi', 'bitti')),
+          kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+          baslangic TEXT NOT NULL DEFAULT (datetime('now')),
+          guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+          paket_surumu INTEGER,
+          UNIQUE (sayim_id, istemci_id)
+        );
+        DROP TABLE sayim_bolumleri;
+        ALTER TABLE sayim_bolumleri_v12 RENAME TO sayim_bolumleri;
+        ALTER TABLE sayimlar DROP COLUMN surum;
+        ALTER TABLE sayim_kalemleri DROP COLUMN yeniden_sayim;
+        ALTER TABLE sayim_kalemleri DROP COLUMN yeniden_sayim_nedeni;
+        INSERT INTO sayimlar (sube_id, kullanici_id, tur) VALUES (1, 1, 'karekod');
+        INSERT INTO sayim_bolumleri (sayim_id, istemci_id, ad, durum) VALUES (last_insert_rowid(), 'eski-raf-12', 'Eski Raf 12', 'acik');
+        PRAGMA user_version = 12;`);
+    } finally {
+      vt.close();
+    }
+    assert.ok(ac(dbYolu).v >= 13);
+    const yeni = new DatabaseSync(dbYolu);
+    try {
+      assert.equal(yeni.prepare("SELECT ad FROM sayim_bolumleri WHERE istemci_id = 'eski-raf-12'").get().ad, 'Eski Raf 12');
+      assert.ok(sutunlar(yeni, 'sayimlar').includes('surum'));
+      assert.ok(sutunlar(yeni, 'sayim_kalemleri').includes('yeniden_sayim'));
+      assert.ok(sutunlar(yeni, 'sayim_bolumleri').includes('atanmis'));
+      assert.ok(sutunlar(yeni, 'sayim_bolumleri').includes('cevrimdisi_taslak'));
+      const sayimId = yeni.prepare('SELECT MAX(id) AS id FROM sayimlar').get().id;
+      yeni.prepare("INSERT INTO sayim_bolumleri (sayim_id, istemci_id, ad, durum, atanmis) VALUES (?, 'atanmis-raf-1', 'Atanan Raf', 'atanmis', 1)").run(sayimId);
+      yeni.prepare("UPDATE sayimlar SET durum = 'tamamlandi' WHERE id = ?").run(sayimId);
+      assert.throws(() => yeni.prepare('DELETE FROM sayimlar WHERE id = ?').run(sayimId), /Onaylanmış sayım kaydı silinemez/);
     } finally {
       yeni.close();
     }
