@@ -31,6 +31,7 @@ const AYARLAR = {
   ECZANEM_GIZLILIK_EPOSTA: { denet: (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), beklenen: 'e-posta adresi', ornek: true },
   ECZAM_BELGE_DIZINI: { denet: herhangi, ornek: true },
   ECZAM_FATURA_KLASORU: { denet: herhangi, ornek: true },
+  ECZAM_FATURA_OZGUN_DIZINI: { denet: herhangi },
   ECZAM_GORSEL_KLASORU: { denet: herhangi, ornek: true },
   ECZAM_TARAMA_KOKLERI: { denet: herhangi, ornek: true },
   MEDULA_KULLANICI: { denet: herhangi, ornek: true },

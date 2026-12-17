@@ -317,4 +317,4 @@ function karsilastir(ekstre, faturalar, hareketler = [], donem = null) {
   };
 }
 
-module.exports = { depoEkstreAyristir, depoEkstreTablolardan, karsilastir, noAnahtar, excelTarihi };
+module.exports = { depoEkstreAyristir, depoEkstreTablolardan, karsilastir, noAnahtar, excelTarihi, sutunBul, SUTUN_YETERLI };

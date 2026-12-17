@@ -70,12 +70,15 @@ router.get('/otomatik/:dosya', (req, res) => {
 });
 
 // Dogrulama -> guvenlik yedegi -> geri yukleme. Dogrulama hatasinda hicbir sey degismez.
-function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi, ayarlar) {
+function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi, ayarlar, ozgunDosyalari) {
   let yerlestir;
+  let ozgunYerlestir;
   try {
     tablolar = require('../totpYedek').yedekTotpAc(tablolar, totpKasasi);
     yedekDogrula(tablolar);
     yerlestir = require('../belgeDosyalari').yuklemeyeHazirla(tablolar, belgeDosyalari);
+    // Özgün fatura belgeleri (Paket 16): içerik adresli yazılır, mevcut dosyaların üzerine yazılmaz
+    ozgunYerlestir = require('../faturaBelge').yuklemeyeHazirla(tablolar, ozgunDosyalari);
   } catch (err) {
     return res.status(400).json({ error: err.message });
   }
@@ -86,16 +89,20 @@ function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi, 
     return res.status(500).json({ error: 'Geri yüklemeden önce mevcut verinin güvenlik yedeği alınamadı: ' + err.message });
   }
   let dosyaIslemi;
+  let ozgunIslemi;
   let sonuc;
   try {
     dosyaIslemi = yerlestir?.();
+    ozgunIslemi = ozgunYerlestir?.();
     sonuc = geriYukle(tablolar, ayarlar);
   } catch (err) {
+    ozgunIslemi?.geriAl();
     dosyaIslemi?.geriAl();
     if (err instanceof YedekHatasi) return res.status(400).json({ error: err.message, guvenlik_yedegi: guvenlik });
     return res.status(500).json({ error: 'Yedek geri yüklenemedi: ' + err.message, guvenlik_yedegi: guvenlik });
   }
   dosyaIslemi?.tamamla();
+  ozgunIslemi?.tamamla();
   // Kullanici tablosu degisti: eski oturumlar baska bir kullaniciya denk gelmesin diye kapatilir.
   // Geri yukleyen yoneticinin oturumu, ayni numarada yine ayni yonetici varsa acik kalir.
   if (process.env.ECZAM_DEMO !== '1') {
@@ -109,8 +116,8 @@ function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi, 
 }
 
 router.post('/import', (req, res) => {
-  const { tablolar, belge_dosyalari, totp_kasasi, ayarlar } = req.body || {};
-  geriYukleVeYanitla(res, tablolar, {}, belge_dosyalari, totp_kasasi, ayarlar);
+  const { tablolar, belge_dosyalari, totp_kasasi, ayarlar, fatura_ozgun_dosyalari } = req.body || {};
+  geriYukleVeYanitla(res, tablolar, {}, belge_dosyalari, totp_kasasi, ayarlar, fatura_ozgun_dosyalari);
 });
 
 // Dosyayla geri yukleme: duz JSON, .json.gz ya da sifreli .eczam (sifre X-Yedek-Sifre basliginda)
@@ -123,7 +130,7 @@ router.post('/import-dosya', express.raw({ type: 'application/octet-stream', lim
     return res.status(400).json({ error: err.kullanici ? err.message : 'Geçersiz yedek dosyası' });
   }
   if (!veri || typeof veri.tablolar !== 'object') return res.status(400).json({ error: 'Geçersiz yedek dosyası' });
-  geriYukleVeYanitla(res, veri.tablolar, { olusturma_tarihi: veri.olusturma_tarihi || null }, veri.belge_dosyalari, veri.totp_kasasi, veri.ayarlar);
+  geriYukleVeYanitla(res, veri.tablolar, { olusturma_tarihi: veri.olusturma_tarihi || null }, veri.belge_dosyalari, veri.totp_kasasi, veri.ayarlar, veri.fatura_ozgun_dosyalari);
 });
 
 // Bulut yedegi (esitleme klasoru) ayarlari
