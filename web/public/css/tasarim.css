@@ -24,13 +24,16 @@
 
   --ez-green-bg: #dcfce7;
   --ez-green-fg: #166534;
+  --ez-green-border: #bbf7d0;
   --ez-warn: #92400e;
   --ez-warn-soft: #fef3c7;
+  --ez-warn-border: #fde68a;
   --ez-crit: #b91c1c;
   --ez-crit-soft: #fee2e2;
   --ez-crit-border: rgba(239, 68, 68, 0.45);
   --ez-purple-bg: #ede9fe;
   --ez-purple-fg: #6d28d9;
+  --ez-purple-border: #ddd6fe;
   --ez-orange-bg: #ffedd5;
   --ez-orange-fg: #9a3412;
 
@@ -80,6 +83,7 @@
 
   --ez-nav-yukseklik: 56px;
   --ez-sayfa-ust-yukseklik: 48px;
+  --ez-alt-cubuk-yukseklik: 40px;
 
   --font-govde: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-baslik: 'Bricolage Grotesque', 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -208,13 +212,16 @@
 
   --ez-green-bg: rgba(34, 197, 94, 0.18);
   --ez-green-fg: #4ade80;
+  --ez-green-border: rgba(34, 197, 94, 0.36);
   --ez-warn: #fbbf24;
   --ez-warn-soft: rgba(245, 158, 11, 0.18);
+  --ez-warn-border: rgba(245, 158, 11, 0.36);
   --ez-crit: #f87171;
   --ez-crit-soft: rgba(239, 68, 68, 0.20);
   --ez-crit-border: rgba(248, 113, 113, 0.50);
   --ez-purple-bg: rgba(139, 92, 246, 0.22);
   --ez-purple-fg: #c4b5fd;
+  --ez-purple-border: rgba(139, 92, 246, 0.38);
   --ez-orange-bg: rgba(249, 115, 22, 0.20);
   --ez-orange-fg: #fdba74;
   --ez-success-btn: #15803d;
