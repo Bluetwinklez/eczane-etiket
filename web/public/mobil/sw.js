@@ -9,7 +9,8 @@ const KABUK = [
   '/mobil/fatura-gonderim.js', '/mobil/fatura-kalem-kart.js',
   '/mobil/gs1.js', '/mobil/raf-sayim-cekirdek.js', '/mobil/raf-sayim-tarayici.js', '/mobil/raf-sayim.js',
   '/img/logo-isaret.svg', '/favicon.svg',
-  '/fonts/manrope-latin.woff2', '/fonts/manrope-latin-ext.woff2', '/gizlilik.html'
+  '/fonts/manrope-latin.woff2', '/fonts/manrope-latin-ext.woff2',
+  '/fonts/bricolage-grotesque-latin.woff2', '/fonts/bricolage-grotesque-latin-ext.woff2', '/gizlilik.html'
 ];
 
 self.addEventListener('install', (e) => {

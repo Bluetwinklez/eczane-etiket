@@ -125,7 +125,10 @@
       baslangic: Number.isFinite(bolumHam.baslangic) ? bolumHam.baslangic : simdi,
       gonderilen_durum: bolumHam.gonderilen_durum ?? null,
       sunucu_id: bolumHam.sunucu_id ?? null,
-      paket_durumu: bolumHam.paket_durumu ?? null
+      paket_durumu: bolumHam.paket_durumu ?? null,
+      ...(bolumHam.cihaz_id ? { cihaz_id: bolumHam.cihaz_id } : {}),
+      ...(bolumHam.raf_ac === true ? { raf_ac: true } : {}),
+      ...(bolumHam.cevrimdisi_taslak ? { cevrimdisi_taslak: true } : {})
     };
     const okumalar = Array.isArray(ham.okumalar) ? ham.okumalar.map((o, idx) => {
       if (!o || typeof o !== 'object') return null;
@@ -341,6 +344,7 @@
           bolum: {
             istemci_id: istemciId, ad, durum,
             ...(bolum.cihaz_id ? { cihaz_id: bolum.cihaz_id } : {}),
+            ...(bolum.raf_ac ? { raf_ac: true } : {}),
             ...(bolum.cevrimdisi_taslak ? { cevrimdisi_taslak: true } : {})
           },
           okumalar: gidecek.map((o) => ({ id: o.id, ham: o.ham, sira: o.paket_sira, ...(Number.isFinite(o.zaman) ? { zaman: o.zaman } : {}) }))
