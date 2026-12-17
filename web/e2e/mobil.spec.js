@@ -2466,3 +2466,45 @@ test('boşta yoklama: sekme geri görününce biten oturum algılanır ve giriş
   await sekmeGorunur(page, true);
   await expect(page).toHaveURL(/#\/giris/);
 });
+
+test('TEST 12: mobil Fatura Tara ekranı 390 ve 768 pikselde, açık ve koyu temada taşmadan ve etkileşimle çalışır', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (hata) => hatalar.push(hata.message));
+  await girisYap(page.request, eczam);
+
+  for (const tema of ['light', 'dark']) {
+    await page.goto(eczam.base + '/mobil/#/fatura-tara');
+    await page.evaluate((t) => {
+      globalThis.localStorage.setItem('eczanem-tema', t);
+    }, tema);
+    await page.reload();
+    await expect(page.locator('#ft-galeri')).toBeAttached();
+    const temaDegeri = await page.evaluate(() => globalThis.document.documentElement.getAttribute('data-theme'));
+    expect(temaDegeri).toBe(tema);
+
+    for (const [width, height] of [[390, 844], [768, 1024]]) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator('#ft-gonder')).toBeVisible();
+      const tasma = await page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.document.documentElement.clientWidth);
+      expect(tasma, `mobil ${tema} ${width}px taşma`).toBeLessThanOrEqual(4);
+    }
+  }
+
+  // Koyu temada örnek sayfa eklenince önizleme görünür ve Gönder düğmesi etkinleşir
+  await page.setViewportSize({ width: 390, height: 844 });
+  const resim = await page.evaluate(() => {
+    const tuval = globalThis.document.createElement('canvas');
+    tuval.width = 400;
+    tuval.height = 560;
+    const g = tuval.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 400, 560);
+    g.fillStyle = '#111111';
+    g.fillRect(40, 40, 320, 40);
+    return tuval.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({ name: 'tema-deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+  await expect(page.locator('#ft-gonder')).toBeEnabled();
+  expect(hatalar).toEqual([]);
+});

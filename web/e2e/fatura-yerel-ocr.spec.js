@@ -854,3 +854,65 @@ test('çoklu belge: belirsiz belgeler önizlemede sürükleyerek ve klavyeyle gr
   await expect(page.locator('#fa-kuyruk-ilerleme [data-sayac="cikarildi"]')).toContainText('1 belge dışarıda');
   expect(hatalar).toEqual([]);
 });
+
+test('TEST 12: faturalar ve yerel OCR ayrıntı ekranı 390, 768, 1366, 1440, 1920 ve açık/koyu temada taşmadan, klavyeyle çalışır', async ({ page, eczam }) => {
+  test.setTimeout(90000);
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const sayfalar = await ornekFaturaGorseli(page, 'MATRIS');
+  const metin = [
+    'DENEME ECZA DEPOSU A.S.',
+    'VKN: 1000003012',
+    'Fatura No: MTR2026000000012',
+    'Fatura Tarihi: 08.12.2026',
+    '1 DENEME URUN BIR 8699999000312 5 KUTU 20,00 %0 %10 10,00 100,00',
+    '2 DENEME URUN IKI 8699999000313 4 KUTU 25,00 %0 %10 10,00 100,00',
+    'Mal Hizmet Toplam Tutarı: 200,00 TL',
+    'Hesaplanan KDV: 20,00 TL',
+    'Ödenecek Tutar: 220,00 TL'
+  ].join('\n');
+  const ekle = await page.request.post(eczam.base + '/api/faturalar', {
+    data: { sayfalar, okuma: 'yerel', ocr_metin: metin }
+  });
+  expect(ekle.status()).toBe(201);
+  const { id } = await ekle.json();
+
+  const boyutlar = [[390, 844], [768, 1024], [1366, 768], [1440, 900], [1920, 1080]];
+  for (const tema of ['light', 'dark']) {
+    await page.goto(eczam.base + '/#faturalar');
+    await page.evaluate((t) => {
+      window.localStorage.setItem('eczanem-tema', t);
+    }, tema);
+    await page.reload();
+    const temaDegeri = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+    if (tema === 'dark') expect(temaDegeri).toBe('dark');
+    else expect(temaDegeri).not.toBe('dark');
+
+    for (const [width, height] of boyutlar) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator('#fa-liste-kart')).toBeVisible();
+      const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(tasma, `liste ${tema} ${width}px taşma`).toBeLessThanOrEqual(4);
+    }
+
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+    await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(2);
+    // Klavyeyle satırlar arası geçiş ve geri dönüş
+    const ilkMiktar = page.locator('#fa-kalemler tbody tr').nth(0).locator('[data-a=miktar]');
+    const ikinciMiktar = page.locator('#fa-kalemler tbody tr').nth(1).locator('[data-a=miktar]');
+    await ilkMiktar.focus();
+    await page.keyboard.press('Enter');
+    await expect(ikinciMiktar).toBeFocused();
+
+    for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(tasma, `ayrinti ${tema} ${width}px taşma`).toBeLessThanOrEqual(4);
+    }
+    await page.locator('#fa-geri').click();
+    await expect(page.locator('#fa-liste-kart')).toBeVisible();
+  }
+  expect(hatalar).toEqual([]);
+});
