@@ -91,7 +91,11 @@ router.get('/yerel/tara', async (req, res) => {
     const r = await Y.tara();
     sonTarama.set(req.user.id, new Map(r.kaynaklar.map((k) => [k.id, k])));
     // Sunucu yollari ve SQL ayrintilari istemciye sade haliyle gider
-    res.json({ ...r, kaynaklar: r.kaynaklar.map(({ adaylar, ...k }) => ({ ...k, aday_tablolar: (adaylar || []).map((a) => ({ tablo: a.tablo, satir: a.satir, tur: a.tur })) })) });
+    res.json({
+      ...r,
+      kaynaklar: r.kaynaklar.map(({ adaylar, ...k }) => ({ ...k, aday_tablolar: (adaylar || []).map((a) => ({ tablo: a.tablo, satir: a.satir, tur: a.tur })) })),
+      sebepler: (r.sebepler || []).map(({ bolum, kod, hedef, neden }) => ({ bolum, kod, hedef, neden }))
+    });
   } catch (err) {
     console.error('Yerel tarama hatasi', err.message);
     res.status(500).json({ error: 'Bilgisayar taranamadı' });
