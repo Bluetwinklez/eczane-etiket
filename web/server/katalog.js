@@ -10,9 +10,11 @@ const SIRALAR = {
   fiyat_ters: 'i.satis_fiyati DESC, i.id',
   stok: 'stok, i.id',
   stok_ters: 'stok DESC, i.id',
-  skt: 'en_yakin_skt IS NULL, en_yakin_skt, i.id'
+  skt: 'en_yakin_skt IS NULL, en_yakin_skt, i.id',
+  oncelik: 'miadi_dolmus DESC, (stok <= i.kritik_stok) DESC, miadi_yaklasan DESC, i.ad COLLATE NOCASE, i.id'
 };
 
+const STOK_FILTRELERI = ['kritik', 'miadi_yaklasan', 'miadi_dolmus', 'soguk_raf', 'stok_disi'];
 
 function sayiAl(deger, varsayilan, enAz, enCok) {
   const sayi = Number(deger);
@@ -76,12 +78,14 @@ function katalogSayfasi(sube, sorgu, rol, toplamIste = true) {
     kosullar.push('i.urun_tipi=?');
     params.push(sorgu.urun_tipi);
   }
+  for (const alan of ['kategori', 'raf_konumu']) {
+    if (typeof sorgu[alan] === 'string' && sorgu[alan]) {
+      kosullar.push(`i.${alan}=?`);
+      params.push(sorgu[alan]);
+    }
+  }
   if (sorgu.hizli === '1') kosullar.push('i.hizli_tus=1');
   if (sorgu.filtre === 'recetesiz') kosullar.push('i.receteli=0');
-  if (sorgu.filtre === 'stokta' || sorgu.filtre === 'kritik') {
-    kosullar.push(sorgu.filtre === 'stokta' ? `${stok}>0` : `${stok}<=i.kritik_stok`);
-    params.push(...subeParametre);
-  }
   if (sorgu.filtre === 'skt') {
     kosullar.push(`EXISTS(SELECT 1 FROM ilac_partileri p WHERE ${parti} AND p.skt<=?)`);
     params.push(...subeParametre, yerelGun(30));
@@ -90,22 +94,51 @@ function katalogSayfasi(sube, sorgu, rol, toplamIste = true) {
     kosullar.push("EXISTS(SELECT 1 FROM fiyat_gecmisi f WHERE f.ilac_id=i.id AND f.tarih>=datetime('now', ?))");
     params.push(`-${sayiAl(sorgu.degisen_gun, 7, 1, 365)} days`);
   }
+  const stokOzeti = sorgu.stok_ozeti === '1';
+  const bugun = yerelGun();
+  const durumlar = {
+    kritik: [`${stok}<=i.kritik_stok`, subeParametre],
+    stokta: [`${stok}>0`, subeParametre],
+    stok_disi: [`${stok}<=0`, subeParametre],
+    miadi_yaklasan: [`EXISTS(SELECT 1 FROM ilac_partileri p WHERE ${parti} AND p.skt BETWEEN ? AND ?)`,
+      [...subeParametre, bugun, yerelGun(90)]],
+    miadi_dolmus: [`EXISTS(SELECT 1 FROM ilac_partileri p WHERE ${parti} AND p.skt < ?)`,
+      [...subeParametre, bugun]],
+    soguk_raf: [`(${sqlTurkceKucuk('i.kategori')} = 'soğuk zincir' OR instr(${sqlTurkceKucuk('i.raf_konumu')}, 'buzdolabı') > 0)`, []]
+  };
+  let ozet;
+  if (stokOzeti) {
+    const sayaclar = STOK_FILTRELERI.map((alan) => `COUNT(*) FILTER (WHERE ${durumlar[alan][0]}) AS ${alan}`);
+    const deger = rol === 'kasiyer' ? '' : `, ROUND(COALESCE(SUM(${stok} * i.alis_fiyati), 0), 2) AS stok_degeri`;
+    ozet = db.prepare(`SELECT COUNT(*) AS toplam, ${sayaclar.join(', ')}, COALESCE(SUM(${stok}), 0) AS kutu${deger}
+      FROM ilaclar i ${kosullar.length ? 'WHERE ' + kosullar.join(' AND ') : ''}`)
+      .get(...STOK_FILTRELERI.flatMap((alan) => durumlar[alan][1]), ...subeParametre, ...(deger ? subeParametre : []), ...params);
+  }
+  if (typeof sorgu.filtre === 'string' && Object.hasOwn(durumlar, sorgu.filtre)) {
+    const [kosul, degerler] = durumlar[sorgu.filtre];
+    kosullar.push(kosul);
+    params.push(...degerler);
+  }
   const where = kosullar.length ? 'WHERE ' + kosullar.join(' AND ') : '';
-  const sirala = typeof sorgu.sirala === 'string' && Object.hasOwn(SIRALAR, sorgu.sirala) ? SIRALAR[sorgu.sirala] : SIRALAR.ad;
+  const sirala = typeof sorgu.sirala === 'string' && Object.hasOwn(SIRALAR, sorgu.sirala) &&
+    (sorgu.sirala !== 'oncelik' || stokOzeti) ? SIRALAR[sorgu.sirala] : SIRALAR.ad;
   const fiyatGunu = sayiAl(sorgu.fiyat_gun, 0, 0, 365);
   const fiyatAlan = fiyatGunu ? ", EXISTS(SELECT 1 FROM fiyat_gecmisi f WHERE f.ilac_id=i.id AND f.tarih>=datetime('now', ?)) AS fiyat_degisti" : '';
+  const durumAlanlari = stokOzeti ? ['miadi_dolmus', 'miadi_yaklasan', 'soguk_raf'] : [];
   const satirlar = db.prepare(
     `SELECT i.*, ${stok} AS stok,
             (SELECT MIN(p.skt) FROM ilac_partileri p WHERE ${parti}) AS en_yakin_skt,
             (SELECT COUNT(*) FROM ilac_partileri p WHERE ${parti}) AS aktif_parti_sayisi${fiyatAlan}
+            ${durumAlanlari.map((alan) => `, CASE WHEN ${durumlar[alan][0]} THEN 1 ELSE 0 END AS ${alan}`).join('')}
      FROM ilaclar i ${where} ORDER BY ${sirala} LIMIT ? OFFSET ?`
-  ).all(...subeParametre, ...subeParametre, ...subeParametre, ...(fiyatGunu ? [`-${fiyatGunu} days`] : []), ...params, limit, offset);
+  ).all(...subeParametre, ...subeParametre, ...subeParametre, ...(fiyatGunu ? [`-${fiyatGunu} days`] : []),
+    ...durumAlanlari.flatMap((alan) => durumlar[alan][1]), ...params, limit, offset);
   for (const satir of satirlar) {
     delete satir.arama_metni;
     if (rol === 'kasiyer') delete satir.alis_fiyati;
   }
   const toplam = toplamIste ? db.prepare(`SELECT COUNT(*) AS n FROM ilaclar i ${where}`).get(...params).n : null;
-  return { satirlar, toplam };
+  return { satirlar, toplam, ...(stokOzeti ? { stok_ozeti: ozet } : {}) };
 }
 
 module.exports = { katalogSayfasi };

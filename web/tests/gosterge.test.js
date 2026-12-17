@@ -213,6 +213,41 @@ test('gosterge: stok özetini KPI ve Fatura & SKT sütununda kullanır, arama bo
   assert.match(sutunlar.innerHTML, /data-kid="fatura-7"/);
 });
 
+test('günün özeti API verilerini, gerçek kısayolları ve yetkili fatura panelini gösterir', async () => {
+  const yanitlar = {
+    '/api/satislar/panel-ozet': {
+      gunluk: [{ toplam: 180, adet: 2 }], bugun_recete: 1,
+      saatlik_tam: [{ saat: 2, toplam: 180, adet: 2 }],
+      tahsilat: { nakit: 60, kredi_karti: 120 },
+      son_iadeler: [{ id: 2, satis_id: 1, toplam_tutar: 10, odeme_tipi: 'nakit' }]
+    },
+    '/api/ilaclar/ozet?skt_ornek=1': {
+      kritik_stok: 2, miadi_yaklasan: 3,
+      kritik_ornekler: [{ ad: 'Deneme Urun 1', stok: 1, kritik_stok: 2 }],
+      miat_ornekleri: [{ ad: 'Deneme Urun 2', skt: '2026-12-20', durum: 'yaklasiyor' }]
+    },
+    '/api/faturalar?durum=onay_bekleyen&sirala=tarih&yon=artan': [
+      { id: 3, tedarikci_ad: 'Deneme Depo', fatura_no: 'Deneme Fatura', toplam: 210 }
+    ],
+    '/api/faturalar?durum=hata&sirala=tarih&yon=artan': []
+  };
+  const { container } = await gostergeyiAc([], { rol: 'admin', yanitlar });
+  const html = container.innerHTML;
+  assert.match(html, /Bugünkü Satış<\/h3><strong>180<\/strong>/);
+  assert.match(html, /Reçete Sayısı<\/h3><strong>1<\/strong>/);
+  assert.match(html, /Miadı Yaklaşan<\/h3><strong>3<\/strong>/);
+  assert.match(html, /Son İşlemler[\s\S]*?data-ozet-kart="satis-1"[^>]*>Işık/);
+  assert.match(html, /href="#iadeler">Fiş #1<\/a>[\s\S]*?<strong>-10<\/strong>[\s\S]*?İade alındı/);
+  assert.match(html, /Acil Stok ve Miat Uyarıları[\s\S]*?Deneme Urun 1[\s\S]*?Deneme Urun 2/);
+  assert.match(html, /Onay Bekleyen Faturalar[\s\S]*?Deneme Fatura/);
+  assert.match(html, /02:00 · 180 · 2 satış/);
+  assert.match(html, /Tahsilat Kırılımı[\s\S]*?Kart<\/span><strong>120<\/strong>/);
+  assert.match(html, /href="#satis"><strong>Hızlı Satış<\/strong><small>F2<\/small>/);
+  const kasiyer = await gostergeyiAc();
+  assert.doesNotMatch(kasiyer.container.innerHTML, /Onay Bekleyen Faturalar/);
+  assert.match(kasiyer.container.innerHTML, /Bugünkü Satış<\/h3><strong>—<\/strong>/);
+});
+
 function ertelenmis() {
   let coz;
   const soz = new Promise((resolve) => { coz = resolve; });

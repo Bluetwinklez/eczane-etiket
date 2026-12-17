@@ -2,6 +2,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db } = require('../server/db');
+const { yerelGun } = require('../server/zaman');
 
 let sunucu;
 let admin;
@@ -48,4 +49,52 @@ test('sipariş formu PDF olarak indirilir', async () => {
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('content-type'), 'application/pdf');
   assert.equal((await admin.get('/api/siparisler/99999/form')).status, 404);
+});
+
+test('stok ve miat çipleri aynı süzgeçleri kullanır, ürün iki ayrı miat uyarısı alabilir', async () => {
+  const kategori = 'Deneme Kategori';
+  const raf = 'Buzdolabı Deneme';
+  const urun = async (no, ek) => {
+    const r = await admin.post('/api/ilaclar', {
+      ad: `Deneme Urun ${no}`, kategori, raf_konumu: raf, alis_fiyati: 5, satis_fiyati: 10, ...ek
+    });
+    assert.equal(r.status, 201);
+    return r.data;
+  };
+  const karisik = await urun(1, { stok: 4, kritik_stok: 4, skt: yerelGun(-1) });
+  const bugun = await urun(2, { stok: 3, kritik_stok: 1, skt: yerelGun() });
+  const bos = await urun(3, { stok: 0 });
+  await urun(4, { stok: 5, kritik_stok: 1, skt: yerelGun(91) });
+  await urun(5, { stok: 5, skt: yerelGun(-1), raf_konumu: 'Deneme Diğer Raf' });
+
+  const sonuc = await admin.post(`/api/ilaclar/${karisik.id}/stok`, {
+    tip: 'giris', adet: 1, skt: yerelGun(90), parti_no: 'Deneme Parti'
+  });
+  assert.equal(sonuc.status, 200);
+  // Sıfır kutu kalmış eski bir parti, dolu miat filtresini etkilemez.
+  db.prepare('INSERT INTO ilac_partileri (ilac_id, sube_id, skt, giris_miktari, miktar) VALUES (?, 1, ?, 1, 0)')
+    .run(bugun.id, yerelGun(-1));
+  const bas = '/api/ilaclar/ara?' + new URLSearchParams({
+    q: 'deneme urun', kategori, raf_konumu: raf, stok_ozeti: '1', sirala: 'oncelik'
+  });
+  const tumu = (await admin.get(bas)).data;
+  assert.deepEqual(tumu.stok_ozeti, {
+    toplam: 4, kritik: 1, miadi_yaklasan: 2, miadi_dolmus: 1, soguk_raf: 4, stok_disi: 1, kutu: 13, stok_degeri: 65
+  });
+  assert.equal(tumu.satirlar[0].id, karisik.id);
+  assert.equal(tumu.satirlar[0].miadi_dolmus, 1);
+  assert.equal(tumu.satirlar[0].miadi_yaklasan, 1);
+  const yaklasan = (await admin.get(bas + '&filtre=miadi_yaklasan')).data;
+  assert.deepEqual(yaklasan.satirlar.map((r) => r.id), [karisik.id, bugun.id]);
+  assert.deepEqual(yaklasan.stok_ozeti, tumu.stok_ozeti);
+  assert.deepEqual((await admin.get(bas + '&filtre=miadi_dolmus')).data.satirlar.map((r) => r.id), [karisik.id]);
+  assert.deepEqual((await admin.get(bas + '&filtre=stok_disi')).data.satirlar.map((r) => r.id), [bos.id]);
+  const kasiyerGorunumu = (await kasiyer.get(bas)).data;
+  assert.equal(kasiyerGorunumu.stok_ozeti.stok_degeri, undefined);
+  assert.ok(kasiyerGorunumu.satirlar.every((r) => r.alis_fiyati === undefined));
+  const raflar = (await admin.get('/api/ilaclar/filtreler?alan=raf_konumu')).data;
+  assert.ok(raflar.includes(raf));
+  const anaSayfa = (await kasiyer.get('/api/ilaclar/ozet?skt_ornek=1')).data;
+  assert.ok(anaSayfa.miadi_yaklasan >= 2);
+  assert.ok(anaSayfa.miat_ornekleri.some((r) => r.id === karisik.id && r.durum === 'sona_ermis'));
 });

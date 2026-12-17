@@ -11,7 +11,7 @@ const NAV = [
   { key: 'ozel-sigorta', label: WebDil.t("Özel Sigorta"), grup: WebDil.t("Satış"), roles: ['admin', 'eczaci'] },
   { key: 'kampanyalar', label: WebDil.t("Kampanyalar"), grup: WebDil.t("Satış") },
   { key: 'veresiye', label: WebDil.t("Veresiye Defteri"), grup: WebDil.t("Satış") },
-  { key: 'ilaclar', label: WebDil.t("İlaçlar"), grup: WebDil.t("Stok") },
+  { key: 'ilaclar', label: WebDil.t("Stok ve Miat"), grup: WebDil.t("Stok") },
   { key: 'stok', label: WebDil.t("Stok Hareketleri"), grup: WebDil.t("Stok") },
   { key: 'stok-analizi', label: WebDil.t("Stok Analizi"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
   { key: 'mal-kabul', label: WebDil.t("Mal Kabul"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
@@ -61,8 +61,8 @@ const NAV = [
 ];
 
 const TITLES = {
-  anasayfa: WebDil.t("Ana Sayfa"),
-  ilaclar: WebDil.t("İlaçlar"),
+  anasayfa: WebDil.t("Günün Özeti"),
+  ilaclar: WebDil.t("Stok ve Miat Listesi"),
   stok: WebDil.t("Stok Hareketleri"),
   sayim: WebDil.t("Stok Sayımı"),
   transferler: WebDil.t("Şubeler Arası Transfer"),
