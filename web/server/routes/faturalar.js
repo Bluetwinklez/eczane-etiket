@@ -52,6 +52,9 @@ const {
   iadeNedeniCoz, fiyatFarkiCoz, kaynakFaturaDogrula, iadeKalemleriniDogrula,
   iadeOzeti, cariTersKayitOlustur
 } = require('../faturaHareketi');
+const {
+  ocrMetniTemizle, etiketleriCoz, arsivAra, urunBelgeleri, arsivBilgisiGuncelle
+} = require('../faturaArsiv');
 
 const router = express.Router();
 router.use(baslikKontrolu);
@@ -297,10 +300,17 @@ function tekrarYaniti(res, adaylar, ek = {}) {
   });
 }
 // metin: okunan belge metni; tablo başlığından tedarikçi şablonu imzası çıkarılır (Paket 19)
+// ve kişisel veriden arındırılmış arşiv metni saklanır (Paket 24).
 function yerelOcrAlanlariniYaz(id, sonuc, okuyan = 'yerel-ocr', metin = null) {
   kalemleriYaz(id, sonuc.kalemler, [], sonuc.baslik);
   const imza = sablonImzasi(metin);
-  db.prepare('UPDATE faturalar SET onay_kontrol = NULL, sablon_imzasi = ? WHERE id = ?').run(imza ? JSON.stringify(imza) : null, id);
+  const arsivMetni = ocrMetniTemizle(metin);
+  if (arsivMetni !== null) {
+    db.prepare('UPDATE faturalar SET onay_kontrol = NULL, sablon_imzasi = ?, ocr_metin = ? WHERE id = ?')
+      .run(imza ? JSON.stringify(imza) : null, arsivMetni, id);
+  } else {
+    db.prepare('UPDATE faturalar SET onay_kontrol = NULL, sablon_imzasi = ? WHERE id = ?').run(imza ? JSON.stringify(imza) : null, id);
+  }
   const uyarilar = kontrolEt(sonuc);
   const durum = uyarilar.length ? 'kontrol' : 'okundu';
   basligiYaz(id, sonuc.baslik, { durum, okuyan, uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
@@ -414,8 +424,12 @@ function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, isle
       ({ durum } = yerelOcrAlanlariniYaz(id, yerelSonuc, okuyan, metin));
     } else if (yz) {
       if (qrBasligi) basligiYaz(id, qrBasligi);
+      const arsivMetni = ocrMetniTemizle(ocrMetin);
+      if (arsivMetni) db.prepare('UPDATE faturalar SET ocr_metin = ? WHERE id = ?').run(arsivMetni, id);
     } else {
       basligiYaz(id, qrBasligi || {}, { uyarilar: JSON.stringify([yzOnayBekliyor ? YZ_ONAY_UYARISI : 'Yapay zeka bağlı değil: faturayı açıp "Yerel OCR ile oku" düğmesini kullanabilir veya kalemleri elle girebilirsiniz.']) });
+      const arsivMetni = ocrMetniTemizle(ocrMetin);
+      if (arsivMetni) db.prepare('UPDATE faturalar SET ocr_metin = ? WHERE id = ?').run(arsivMetni, id);
     }
     const k = klasor(id);
     fs.mkdirSync(path.dirname(k), { recursive: true });
@@ -1088,10 +1102,10 @@ function listeSorgusu(subeId, query) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(bit)) (kosul.push('COALESCE(tarih, date(olusturma)) <= ?'), p.push(bit));
   const q = tekDeger(query.q).slice(0, 100);
   if (q) {
-    // Urun adi ya da barkodla da aranir: "bu urun hangi faturayla geldi?"
-    kosul.push(`(tedarikci_ad LIKE ? OR fatura_no LIKE ? OR tedarikci_vkn LIKE ? OR EXISTS (
-      SELECT 1 FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id AND (k.urun_adi LIKE ? OR k.barkod = ?)))`);
-    p.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, q);
+    // Urun adi, barkod, urun kodu, parti no veya not ile de aranir: "bu urun hangi faturayla geldi?"
+    kosul.push(`(tedarikci_ad LIKE ? OR fatura_no LIKE ? OR tedarikci_vkn LIKE ? OR notlar LIKE ? OR EXISTS (
+      SELECT 1 FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id AND (k.urun_adi LIKE ? OR k.barkod = ? OR k.urun_kodu LIKE ? OR k.parti_no LIKE ?)))`);
+    p.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, q, `%${q}%`, `%${q}%`);
   }
   const durum = tekDeger(query.durum);
   if (Object.hasOwn(DURUM_SUZGECI, durum)) kosul.push(DURUM_SUZGECI[durum]);
@@ -1117,6 +1131,7 @@ function faturalariListele(subeId, query) {
       `SELECT id, kaynak, klasorden, okuyan, durum, revizyon, iptal_tarihi, iptal_nedeni, mal_kabul_id, tedarikci_hareket_id, ters_islem_hareket_id, siparis_id,
               belge_tipi, ${BELGE_TURU_SQL} AS belge_turu, kaynak_fatura_id, iade_nedeni, fiyat_farki_yonu, fiyat_farki_matrah, fiyat_farki_kdv, fiyat_farki_toplam,
               tedarikci_ad, fatura_no, tarih, vade_tarihi, kdv_haric, kdv, toplam, para_birimi, sayfa_sayisi, olusturma,
+              favori, etiketler, notlar,
               (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id) AS kalem_sayisi,
               (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id AND k.ilac_kaynak = 'hafiza') AS hafiza_kalem
        FROM faturalar WHERE ${where} ORDER BY ${sira} LIMIT ${limitOku(query.limit)}`
@@ -1515,6 +1530,32 @@ router.delete('/sablonlar/:sid', faturaYetki('duzenle'), (req, res) => {
   return eslesmeIslemi(res, () => sablonKaldir(req.user.sube_id, id));
 });
 
+// ---- Dijital arşiv araması ve ürün belge bağlantıları (Paket 24) ----
+router.get('/arsiv', faturaYetki('goruntule'), (req, res) => {
+  const sonuc = arsivAra({ subeId: req.user.sube_id, user: req.user, query: req.query });
+  if (sonuc.hata) return res.status(sonuc.status || 400).json({ error: sonuc.hata });
+  sayfaOnbellekBasliklari(res);
+  res.json(sonuc);
+});
+
+router.get('/arsiv/urun/:ilacId', faturaYetki('goruntule'), (req, res) => {
+  const ilacId = pozitifTamSayi(req.params.ilacId);
+  if (!ilacId) return res.status(400).json({ error: 'Geçersiz ürün kimliği' });
+  const sonuc = urunBelgeleri({ subeId: req.user.sube_id, user: req.user, ilacId, query: req.query });
+  if (sonuc.hata) return res.status(sonuc.status || 400).json({ error: sonuc.hata });
+  sayfaOnbellekBasliklari(res);
+  res.json(sonuc);
+});
+
+router.put('/:id/arsiv', faturaYetki('duzenle'), (req, res) => {
+  const faturaId = pozitifTamSayi(req.params.id);
+  if (!faturaId) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  const sonuc = arsivBilgisiGuncelle({ subeId: req.user.sube_id, faturaId, user: req.user, govde: req.body });
+  if (sonuc.hata) return res.status(sonuc.status || 400).json({ error: sonuc.hata, ...(sonuc.kod ? { kod: sonuc.kod } : {}) });
+  sayfaOnbellekBasliklari(res);
+  res.json(sonuc);
+});
+
 // Mal kabul onizlemesi: Mal Kabul ekranindaki e-Fatura onizlemesiyle ayni bicim
 router.get('/:id/mal-kabul-onizleme', faturaYetki('stok_aktar'), (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
@@ -1603,6 +1644,10 @@ router.get('/:id', faturaYetki('goruntule'), (req, res) => {
     onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null,
     qr: Boolean(f.qr_veri),
     qr_veri: undefined,
+    favori: Boolean(f.favori),
+    etiketler: etiketleriCoz(f.etiketler),
+    ocr_var: Boolean(f.ocr_metin),
+    ocr_metin: undefined,
     kalemler: fiyatBilgisiEkle(hamKalemler, f)
   });
 });

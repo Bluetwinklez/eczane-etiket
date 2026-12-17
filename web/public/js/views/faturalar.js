@@ -1232,6 +1232,14 @@
       ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
       ${ozgunKart(f)}
+      ${f.iptal_tarihi ? '' : `<div class="card" id="fa-arsiv-meta" style="margin-bottom:12px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button type="button" class="secondary" id="fa-favori-btn" aria-pressed="${f.favori ? 'true' : 'false'}" title="Favorilere ekle / çıkar">${f.favori ? '★ Favori' : '☆ Favorilere ekle'}</button>
+          <label for="fa-etiket-girdi" class="form-ipucu">Etiketler</label>
+          <input id="fa-etiket-girdi" type="text" value="${UI.esc((f.etiketler || []).join(', '))}" placeholder="Örn: kampanya, acil, denetim" maxlength="400" style="flex:1;min-width:180px" />
+          <button type="button" class="secondary" id="fa-arsiv-kaydet">Arşiv bilgisini kaydet</button>
+        </div>
+      </div>`}
       <div style="display:grid;grid-template-columns:${sayfalar.length ? 'minmax(240px,380px) minmax(0,1fr)' : 'minmax(0,1fr)'};gap:14px;align-items:start" class="fa-izgara">
         ${sayfalar.length ? `<div class="card fa-onizleme-kart" data-secili-sayfa="1" data-aci="0" data-olcek="1">
           <div class="fa-onizleme-ust">
@@ -1304,6 +1312,44 @@
 
     const form = container.querySelector('#fa-form');
     const govde = form.querySelector('#fa-kalemler tbody');
+    const favoriBtn = container.querySelector('#fa-favori-btn');
+    const etiketGirdi = container.querySelector('#fa-etiket-girdi');
+    const arsivKaydetBtn = container.querySelector('#fa-arsiv-kaydet');
+    if (favoriBtn) {
+      let favoriDurum = Boolean(f.favori);
+      favoriBtn.addEventListener('click', async () => {
+        favoriBtn.disabled = true;
+        try {
+          const r = await Api.put(`/api/faturalar/${f.id}/arsiv`, { favori: !favoriDurum });
+          favoriDurum = Boolean(r.favori);
+          favoriBtn.setAttribute('aria-pressed', favoriDurum ? 'true' : 'false');
+          favoriBtn.textContent = favoriDurum ? '★ Favori' : '☆ Favorilere ekle';
+          UI.toast(favoriDurum ? 'Fatura favorilere eklendi' : 'Fatura favorilerden çıkarıldı', 'success');
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        } finally {
+          favoriBtn.disabled = false;
+        }
+      });
+    }
+    if (arsivKaydetBtn && etiketGirdi) {
+      arsivKaydetBtn.addEventListener('click', async () => {
+        arsivKaydetBtn.disabled = true;
+        try {
+          const notDeger = form.elements.notlar ? form.elements.notlar.value : (f.notlar || '');
+          const r = await Api.put(`/api/faturalar/${f.id}/arsiv`, {
+            etiketler: etiketGirdi.value,
+            notlar: notDeger
+          });
+          etiketGirdi.value = (r.etiketler || []).join(', ');
+          UI.toast('Arşiv etiket ve notları kaydedildi', 'success');
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        } finally {
+          arsivKaydetBtn.disabled = false;
+        }
+      });
+    }
     // Yan onizleme: secili sayfa degistirme, 90 derece dondurme, yakinlastirma ve secili sayfayi tam ekranda acma (formu bozmadan)
     const onizlemeKart = container.querySelector('.fa-onizleme-kart');
     // Alan vurgusu (Paket 21): seçili hücrenin kaynağındaki satır kutusu önizlemede çizilir
@@ -2373,6 +2419,7 @@
           view.acik = null;
           view.sekme = 'liste';
           view.filtre = null;
+          view.arsivFiltre = null;
           view.aylikAcik = false;
           view.ekstreTed = null;
           view.raporSecim = null;
@@ -2429,6 +2476,13 @@
       const faturaSorgu = Number(sorgu?.get?.('fatura'));
       if (Number.isInteger(faturaSorgu) && faturaSorgu > 0) {
         view.acik = faturaSorgu;
+        sorguUygulandi = true;
+      }
+      const ilacSorgu = Number(sorgu?.get?.('ilac_id'));
+      if (Number.isInteger(ilacSorgu) && ilacSorgu > 0) {
+        view.arsivFiltre = { ...(view.arsivFiltre || {}), ilac_id: String(ilacSorgu), gorunum: 'liste', sayfa: 1 };
+        view.sekme = 'arsiv';
+        view.acik = null;
         sorguUygulandi = true;
       }
       if (sorgu?.get?.('suzgec') || sorgu?.get?.('ay') || sorgu?.get?.('bas')) {
@@ -2548,23 +2602,289 @@
           });
         }
         if (view.sekme === 'arsiv') {
-          return FP.arsivCiz(govde, {
-            admin,
-            raporAc: (ay) => {
-              view.raporSecim = { suzgec: 'ay', ay };
-              view.sekme = 'raporlar';
-              view.render(view.kok || container);
-            },
-            donemFiltrele: (bas, bit) => {
-              view.filtre = { bas, bit, q: '', durum: '', tip: '', tedarikci: '' };
-              view.sekme = 'liste';
-              view.render(view.kok || container);
-            }
-          });
+          return arsivAramaCiz(govde, view, FP, admin, faturaAc, container);
         }
       }
       return listeCiz(govde, view);
     }
   };
+
+  // Dijital fatura arşivi, gelişmiş arama ve ürün belge bağlantıları (Paket 24)
+  const ARSIV_ODEME_ETIKET = {
+    odendi: ['ok', 'Ödendi'],
+    kismen_odendi: ['warn', 'Kısmen ödendi'],
+    odenmedi: ['muted', 'Ödenmedi'],
+    vadesi_yaklasiyor: ['warn', 'Vadesi yaklaşıyor'],
+    vadesi_gecti: ['danger', 'Vadesi geçti'],
+    iade: ['warn', 'İade'],
+    iptal: ['danger', 'İptal'],
+    kontrol_bekliyor: ['muted', 'Kontrol bekliyor']
+  };
+  const ARSIV_GORUNUMLER = [
+    ['liste', 'Liste'],
+    ['yillik', 'Yıllık'],
+    ['aylik', 'Aylık'],
+    ['tedarikci', 'Tedarikçi'],
+    ['kategori', 'Kategori'],
+    ['belge_turu', 'Belge türü']
+  ];
+  const ARSIV_BELGE_TURU = {
+    alis: 'Alış',
+    iade: 'İade',
+    fiyat_farki: 'Fiyat farkı',
+    irsaliye: 'İrsaliye',
+    genel_gider: 'Genel gider',
+    hizmet: 'Hizmet'
+  };
+
+  function arsivAramaCiz(govde, view, FP, admin, faturaAc, container) {
+    const varsayilan = {
+      q: '', parti_no: '', urun_kodu: '', ocr: '', not: '', etiket: '',
+      tutar_min: '', tutar_max: '', odeme_durumu: '', belge_turu: '',
+      bas: '', bit: '', vade_bas: '', vade_bit: '', favori: '',
+      yil: '', ay: '', tedarikci: '', kategori: '', ilac_id: '',
+      gorunum: 'liste', sayfa: 1
+    };
+    view.arsivFiltre = { ...varsayilan, ...(view.arsivFiltre || {}) };
+    const f = view.arsivFiltre;
+
+    govde.innerHTML = `
+      <div class="card" id="fa-arsiv-arama" style="margin-bottom:12px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <h3 style="margin:0;flex:1">Dijital Fatura Arşivi ve Gelişmiş Arama</h3>
+          <div role="group" aria-label="Arşiv görünümü" style="display:flex;gap:4px;flex-wrap:wrap">
+            ${ARSIV_GORUNUMLER.map(([kod, ad]) => `<button type="button" class="${f.gorunum === kod ? '' : 'secondary'}" data-arsiv-gorunum="${kod}">${ad}</button>`).join('')}
+          </div>
+        </div>
+        <form id="fa-arsiv-form">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+            <input name="q" type="search" value="${UI.esc(f.q)}" placeholder="Fatura no, firma, VKN, ürün, barkod, kod, parti/lot, OCR, not, etiket…" style="flex:1;min-width:220px" />
+            <label style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap">
+              <input name="favori" type="checkbox" value="1" ${f.favori === '1' ? 'checked' : ''} /> ★ Yalnız favoriler
+            </label>
+            <button type="submit">Ara</button>
+            <button type="button" class="secondary" id="fa-arsiv-temizle">Temizle</button>
+          </div>
+          <details id="fa-arsiv-filtreler" ${f.parti_no || f.urun_kodu || f.ocr || f.not || f.etiket || f.tutar_min || f.tutar_max || f.odeme_durumu || f.belge_turu || f.bas || f.bit || f.vade_bas || f.vade_bit ? 'open' : ''}>
+            <summary class="form-ipucu" style="cursor:pointer;margin-bottom:8px">Ayrıntılı arama süzgeçleri (parti/lot, ürün kodu, OCR, tutar, ödeme durumu, not, etiket, vade)</summary>
+            <div class="form-grid">
+              <div><label>Parti / Lot no</label><input name="parti_no" value="${UI.esc(f.parti_no)}" maxlength="80" /></div>
+              <div><label>Ürün / Tedarikçi kodu</label><input name="urun_kodu" value="${UI.esc(f.urun_kodu)}" maxlength="80" /></div>
+              <div><label>OCR / Belge içeriği</label><input name="ocr" value="${UI.esc(f.ocr)}" maxlength="150" /></div>
+              <div><label>Kullanıcı notu</label><input name="not" value="${UI.esc(f.not)}" maxlength="150" /></div>
+              <div><label>Etiket</label><input name="etiket" value="${UI.esc(f.etiket)}" maxlength="40" /></div>
+              <div><label>Ödeme durumu</label><select name="odeme_durumu">
+                <option value="">Tümü</option>
+                <option value="acik" ${f.odeme_durumu === 'acik' ? 'selected' : ''}>Açık (ödenmemiş / kısmi / gecikmiş)</option>
+                <option value="odenmedi" ${f.odeme_durumu === 'odenmedi' ? 'selected' : ''}>Ödenmedi</option>
+                <option value="kismen_odendi" ${f.odeme_durumu === 'kismen_odendi' ? 'selected' : ''}>Kısmen ödendi</option>
+                <option value="odendi" ${f.odeme_durumu === 'odendi' ? 'selected' : ''}>Ödendi</option>
+                <option value="vadesi_yaklasiyor" ${f.odeme_durumu === 'vadesi_yaklasiyor' ? 'selected' : ''}>Vadesi yaklaşıyor</option>
+                <option value="vadesi_gecti" ${f.odeme_durumu === 'vadesi_gecti' ? 'selected' : ''}>Vadesi geçti</option>
+                <option value="iade" ${f.odeme_durumu === 'iade' ? 'selected' : ''}>İade</option>
+                <option value="kontrol_bekliyor" ${f.odeme_durumu === 'kontrol_bekliyor' ? 'selected' : ''}>Kontrol bekliyor</option>
+              </select></div>
+              <div><label>Belge türü</label><select name="belge_turu">
+                <option value="">Tümü</option>
+                ${Object.entries(ARSIV_BELGE_TURU).map(([k, ad]) => `<option value="${k}" ${f.belge_turu === k ? 'selected' : ''}>${ad}</option>`).join('')}
+              </select></div>
+              <div><label>En düşük tutar</label><input name="tutar_min" type="number" step="any" value="${UI.esc(f.tutar_min)}" /></div>
+              <div><label>En yüksek tutar</label><input name="tutar_max" type="number" step="any" value="${UI.esc(f.tutar_max)}" /></div>
+              <div><label>Başlangıç tarihi</label><input name="bas" type="date" value="${UI.esc(f.bas)}" /></div>
+              <div><label>Bitiş tarihi</label><input name="bit" type="date" value="${UI.esc(f.bit)}" /></div>
+              <div><label>Vade başlangıç</label><input name="vade_bas" type="date" value="${UI.esc(f.vade_bas)}" /></div>
+              <div><label>Vade bitiş</label><input name="vade_bit" type="date" value="${UI.esc(f.vade_bit)}" /></div>
+            </div>
+          </details>
+        </form>
+        <div id="fa-arsiv-etiket-ozet" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"></div>
+        <div id="fa-arsiv-urun-banner" style="margin-top:8px"></div>
+        <div id="fa-arsiv-sonuc" style="margin-top:10px"><div class="empty-state">Arşiv aranıyor…</div></div>
+      </div>
+      <div id="fa-arsiv-donemler"></div>`;
+
+    const form = govde.querySelector('#fa-arsiv-form');
+    const sonucAlani = govde.querySelector('#fa-arsiv-sonuc');
+    const etiketOzetAlani = govde.querySelector('#fa-arsiv-etiket-ozet');
+    const urunBannerAlani = govde.querySelector('#fa-arsiv-urun-banner');
+    const donemAlani = govde.querySelector('#fa-arsiv-donemler');
+
+    FP.arsivCiz(donemAlani, {
+      admin,
+      raporAc: (ay) => {
+        view.raporSecim = { suzgec: 'ay', ay };
+        view.sekme = 'raporlar';
+        view.render(view.kok || container);
+      },
+      donemFiltrele: (bas, bit) => {
+        view.filtre = { bas, bit, q: '', durum: '', tip: '', tedarikci: '' };
+        view.sekme = 'liste';
+        view.render(view.kok || container);
+      }
+    });
+
+    const sorguKur = () => {
+      const sp = new URLSearchParams();
+      for (const [k, v] of Object.entries(view.arsivFiltre)) {
+        if (v !== '' && v !== null && v !== undefined) sp.set(k, String(v));
+      }
+      return sp.toString();
+    };
+
+    const formdanOku = () => {
+      const fd = new FormData(form);
+      for (const k of ['q', 'parti_no', 'urun_kodu', 'ocr', 'not', 'etiket', 'tutar_min', 'tutar_max', 'odeme_durumu', 'belge_turu', 'bas', 'bit', 'vade_bas', 'vade_bit']) {
+        view.arsivFiltre[k] = String(fd.get(k) || '').trim();
+      }
+      view.arsivFiltre.favori = form.elements.favori.checked ? '1' : '';
+      view.arsivFiltre.sayfa = 1;
+    };
+
+    async function yukle() {
+      sonucAlani.innerHTML = '<div class="empty-state">Arşiv aranıyor…</div>';
+      try {
+        const [veri, urunBilgi] = await Promise.all([
+          Api.get(`/api/faturalar/arsiv?${sorguKur()}`),
+          view.arsivFiltre.ilac_id ? Api.get(`/api/faturalar/arsiv/urun/${view.arsivFiltre.ilac_id}`).catch(() => null) : Promise.resolve(null)
+        ]);
+        if (!govde.isConnected) return;
+
+        etiketOzetAlani.innerHTML = (veri.etiketler_ozet || []).length
+          ? `<span class="form-ipucu">Etiketler:</span>${veri.etiketler_ozet.map((e) => `<button type="button" class="secondary" style="padding:2px 8px;font-size:12px" data-arsiv-etiket="${UI.esc(e.etiket)}">#${UI.esc(e.etiket)} (${e.adet})</button>`).join('')}`
+          : '';
+        etiketOzetAlani.querySelectorAll('[data-arsiv-etiket]').forEach((b) => {
+          b.addEventListener('click', () => {
+            view.arsivFiltre.etiket = b.dataset.arsivEtiket;
+            view.arsivFiltre.sayfa = 1;
+            if (form.elements.etiket) form.elements.etiket.value = view.arsivFiltre.etiket;
+            yukle();
+          });
+        });
+
+        if (urunBilgi && urunBilgi.urun) {
+          urunBannerAlani.innerHTML = `<div class="card" style="padding:8px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span>Ürün belgesi süzgeci: <b>${UI.esc(urunBilgi.urun.ad)}</b>${urunBilgi.urun.barkod ? ` (${UI.esc(urunBilgi.urun.barkod)})` : ''} · ${urunBilgi.toplam} fatura satırı</span>
+            <button type="button" class="secondary" id="fa-arsiv-urun-kaldir">Ürün süzgecini kaldır</button>
+          </div>`;
+          urunBannerAlani.querySelector('#fa-arsiv-urun-kaldir').addEventListener('click', () => {
+            view.arsivFiltre.ilac_id = '';
+            view.arsivFiltre.sayfa = 1;
+            yukle();
+          });
+        } else {
+          urunBannerAlani.innerHTML = '';
+        }
+
+        const grupHtml = (veri.gruplar || []).length
+          ? `<div class="tablo-kaydir" style="margin-bottom:12px"><table><thead><tr><th>Grup</th><th class="num">Fatura</th><th class="num">Toplam</th><th>İşlem</th></tr></thead><tbody>
+              ${veri.gruplar.map((g) => `<tr><td><b>${UI.esc(ARSIV_BELGE_TURU[g.etiket] || g.etiket)}</b></td><td class="num">${g.adet}</td><td class="num">${UI.tl(g.toplam)}</td>
+                <td><button type="button" class="secondary" data-arsiv-grup="${UI.esc(g.anahtar)}" data-arsiv-grup-ad="${UI.esc(g.etiket)}">Kayıtları süz</button></td></tr>`).join('')}
+            </tbody></table></div>`
+          : '';
+
+        const satirlarHtml = (veri.kayitlar || []).length
+          ? `<p class="form-ipucu" style="margin:0 0 8px">Toplam <b>${veri.toplam}</b> belge bulundu · Sayfa ${veri.sayfa} / ${veri.toplam_sayfa}</p>
+            <div class="tablo-kaydir"><table><thead><tr>
+              <th></th><th>Tarih</th><th>Fatura no</th><th>Tedarikçi</th><th>Ödeme</th><th class="num">Toplam</th><th>Etiket / Not</th><th>Belgeler ve Ürünler</th>
+            </tr></thead><tbody>
+            ${veri.kayitlar.map((k) => {
+              const [odSinif, odAd] = ARSIV_ODEME_ETIKET[k.odeme_durumu] || ['muted', k.odeme_durumu];
+              const ozgunler = (k.ozgun_belgeler || []).map((b) => b.izinli && b.indir_url
+                ? `<a class="badge ok" href="${UI.esc(b.indir_url)}" download title="Özgün belgeyi indir">📄 ${UI.esc(b.ad)}</a>`
+                : `<span class="badge muted" title="İndirme izni yok">🔒 ${UI.esc(b.ad)}</span>`).join(' ');
+              const urunler = (k.urun_baglantilari || []).filter((u) => u.ilac_id).slice(0, 3)
+                .map((u) => `<button type="button" class="secondary" style="padding:1px 6px;font-size:11px" data-arsiv-ilac="${u.ilac_id}" title="Bu ürünün geçmiş faturalarını aç">${UI.esc(u.ilac_adi || u.urun_adi)}${u.parti_no ? ` · ${UI.esc(u.parti_no)}` : ''}</button>`).join(' ');
+              return `<tr data-arsiv-id="${k.id}">
+                <td><button type="button" class="secondary" data-arsiv-fav="${k.id}" data-fav="${k.favori ? '1' : '0'}" aria-label="Favori">${k.favori ? '★' : '☆'}</button></td>
+                <td>${UI.esc(UI.tarih(k.tarih || k.olusturma))}</td>
+                <td><button type="button" class="secondary" data-arsiv-ac="${k.id}">${UI.esc(k.fatura_no || `#${k.id}`)}</button></td>
+                <td>${UI.esc(k.tedarikci_ad || '—')}${k.belge_turu && k.belge_turu !== 'alis' ? ` <span class="badge muted">${UI.esc(ARSIV_BELGE_TURU[k.belge_turu] || k.belge_turu)}</span>` : ''}</td>
+                <td><span class="badge ${odSinif}">${odAd}</span></td>
+                <td class="num">${k.toplam != null ? UI.tl(k.toplam) : '—'}</td>
+                <td>${(k.etiketler || []).map((e) => `<span class="badge muted">#${UI.esc(e)}</span>`).join(' ')}${k.notlar ? `<div class="form-ipucu">${UI.esc(k.notlar.slice(0, 80))}</div>` : ''}</td>
+                <td><div style="display:flex;gap:4px;flex-wrap:wrap">${ozgunler}${urunler}</div></td>
+              </tr>`;
+            }).join('')}
+            </tbody></table></div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+              <button type="button" class="secondary" id="fa-arsiv-onceki" ${veri.sayfa <= 1 ? 'disabled' : ''}>← Önceki</button>
+              <button type="button" class="secondary" id="fa-arsiv-sonraki" ${veri.sayfa >= veri.toplam_sayfa ? 'disabled' : ''}>Sonraki →</button>
+            </div>`
+          : '<div class="empty-state">Arama ölçütlerine uyan arşiv belgesi bulunamadı.</div>';
+
+        sonucAlani.innerHTML = grupHtml + satirlarHtml;
+
+        sonucAlani.querySelectorAll('[data-arsiv-ac]').forEach((b) => {
+          b.addEventListener('click', () => faturaAc(Number(b.dataset.arsivAc)));
+        });
+        sonucAlani.querySelectorAll('[data-arsiv-ilac]').forEach((b) => {
+          b.addEventListener('click', () => {
+            view.arsivFiltre.ilac_id = b.dataset.arsivIlac;
+            view.arsivFiltre.gorunum = 'liste';
+            view.arsivFiltre.sayfa = 1;
+            yukle();
+          });
+        });
+        sonucAlani.querySelectorAll('[data-arsiv-fav]').forEach((b) => {
+          b.addEventListener('click', async () => {
+            const id = Number(b.dataset.arsivFav);
+            const yeni = b.dataset.fav !== '1';
+            b.disabled = true;
+            try {
+              const r = await Api.put(`/api/faturalar/${id}/arsiv`, { favori: yeni });
+              b.dataset.fav = r.favori ? '1' : '0';
+              b.textContent = r.favori ? '★' : '☆';
+            } catch (err) {
+              UI.toast(err.message, 'error');
+            } finally {
+              b.disabled = false;
+            }
+          });
+        });
+        sonucAlani.querySelectorAll('[data-arsiv-grup]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const g = view.arsivFiltre.gorunum;
+            const deger = b.dataset.arsivGrup;
+            const ad = b.dataset.arsivGrupAd;
+            view.arsivFiltre.gorunum = 'liste';
+            view.arsivFiltre.sayfa = 1;
+            if (g === 'yillik' && /^\d{4}$/.test(deger)) view.arsivFiltre.yil = deger;
+            else if (g === 'aylik' && /^\d{4}-\d{2}$/.test(deger)) view.arsivFiltre.ay = deger;
+            else if (g === 'tedarikci' && ad !== 'Tedarikçisiz') view.arsivFiltre.tedarikci = ad;
+            else if (g === 'kategori' && ad !== 'Kategorisiz') view.arsivFiltre.kategori = ad;
+            else if (g === 'belge_turu') view.arsivFiltre.belge_turu = deger;
+            arsivAramaCiz(govde, view, FP, admin, faturaAc, container);
+          });
+        });
+        const oncekiBtn = sonucAlani.querySelector('#fa-arsiv-onceki');
+        if (oncekiBtn) oncekiBtn.addEventListener('click', () => { view.arsivFiltre.sayfa = Math.max(1, view.arsivFiltre.sayfa - 1); yukle(); });
+        const sonrakiBtn = sonucAlani.querySelector('#fa-arsiv-sonraki');
+        if (sonrakiBtn) sonrakiBtn.addEventListener('click', () => { view.arsivFiltre.sayfa += 1; yukle(); });
+      } catch (err) {
+        if (govde.isConnected) sonucAlani.innerHTML = `<div class="card" role="alert">${UI.esc(err.message)}</div>`;
+      }
+    }
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      formdanOku();
+      yukle();
+    });
+    govde.querySelector('#fa-arsiv-temizle').addEventListener('click', () => {
+      view.arsivFiltre = { ...varsayilan };
+      arsivAramaCiz(govde, view, FP, admin, faturaAc, container);
+    });
+    govde.querySelectorAll('[data-arsiv-gorunum]').forEach((b) => {
+      b.addEventListener('click', () => {
+        formdanOku();
+        view.arsivFiltre.gorunum = b.dataset.arsivGorunum;
+        view.arsivFiltre.sayfa = 1;
+        arsivAramaCiz(govde, view, FP, admin, faturaAc, container);
+      });
+    });
+
+    yukle();
+  }
+
   Views.faturalar = view;
 })();

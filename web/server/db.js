@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 9;
+const SEMA_SURUMU = 10;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2347,6 +2347,23 @@ db.exec(`
       UNIQUE (sube_id, tedarikci_anahtar, surum)
     );
     CREATE UNIQUE INDEX IF NOT EXISTS uq_fatura_tedarikci_sablonu_aktif ON fatura_tedarikci_sablonlari (sube_id, tedarikci_anahtar) WHERE durum = 'aktif';
+  `);
+
+  // Fatura paketi 24 (SEMA_SURUMU 10): dijital arşiv araması, favori/etiket/OCR metin alanları ve arama indeksleri.
+  // Ekleyici sütunlar faturalar tablosunda tutulduğu için mevcut yedekleme ve geri yükleme akışıyla korunur.
+  sutunEkleGerekirse('faturalar', 'favori', 'INTEGER NOT NULL DEFAULT 0 CHECK (favori IN (0, 1))');
+  sutunEkleGerekirse('faturalar', 'etiketler', "TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(etiketler) AND json_type(etiketler) = 'array')");
+  sutunEkleGerekirse('faturalar', 'ocr_metin', 'TEXT');
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_faturalar_sube_vade ON faturalar (sube_id, vade_tarihi) WHERE vade_tarihi IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_faturalar_sube_toplam ON faturalar (sube_id, toplam);
+    CREATE INDEX IF NOT EXISTS idx_faturalar_sube_favori ON faturalar (sube_id, favori) WHERE favori = 1;
+    CREATE INDEX IF NOT EXISTS idx_faturalar_sube_vkn ON faturalar (sube_id, tedarikci_vkn) WHERE tedarikci_vkn IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_faturalar_sube_no ON faturalar (sube_id, fatura_no) WHERE fatura_no IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_parti ON fatura_kalemleri (parti_no) WHERE parti_no IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_urun_kodu ON fatura_kalemleri (urun_kodu) WHERE urun_kodu IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_barkod ON fatura_kalemleri (barkod) WHERE barkod IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_ilac ON fatura_kalemleri (ilac_id) WHERE ilac_id IS NOT NULL;
   `);
 } // semaKur() sonu
 
