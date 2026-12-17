@@ -37,6 +37,26 @@
     return tabloYukleniyor;
   }
 
+  // Satın alma kontrol paneli, işlevli sekmeler ve Ay Sonu Alış Özeti (Paket 23)
+  let panelYukleniyor = null;
+  function panelModulu() {
+    if (window.FaturaPanel) return Promise.resolve(window.FaturaPanel);
+    if (!panelYukleniyor) {
+      panelYukleniyor = new Promise((coz, reddet) => {
+        const s = document.createElement('script');
+        s.src = `js/views/faturaPanel.js${BETIK_SURUMU}`;
+        s.onload = () => (window.FaturaPanel ? coz(window.FaturaPanel) : reddet(new Error('Satın alma paneli yüklenemedi.')));
+        s.onerror = () => {
+          panelYukleniyor = null;
+          s.remove();
+          reddet(new Error('Satın alma paneli yüklenemedi; bağlantıyı kontrol edin.'));
+        };
+        document.head.appendChild(s);
+      });
+    }
+    return panelYukleniyor;
+  }
+
   let ayrintiOturumu = 0;
   const oturumDamgasi = (kullanici) => (kullanici ? `${kullanici.id}-${kullanici.sube_id || ''}` : '');
   const sayfaUrl = (id, n, f, kullanici) => {
@@ -556,6 +576,7 @@
     const arama = container.querySelector('#fa-q');
     const odakta = arama && container.getRootNode().activeElement === arama;
     container.innerHTML = `
+      <div id="fa-panel-alan"></div>
       <div class="card" id="fa-liste-kart">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px">
           <div><label for="fa-bas">Başlangıç</label><input id="fa-bas" type="date" value="${f.bas || ''}" /></div>
@@ -573,6 +594,7 @@
           <button class="secondary" type="button" id="fa-elle">✍️ Elle fatura gir</button>
           <button class="secondary" type="button" id="fa-depodan">${WebDil.t('Depodan fatura al')}</button>
           <label class="dugme secondary">e-Fatura XML<input id="fa-xml" type="file" accept=".xml,.zip,application/xml,text/xml,application/zip" hidden /></label>
+          <button class="secondary" type="button" id="fa-ay-sonu-btn">📋 Ay Sonu Raporu</button>
         </div>
         <div id="fa-yukleme" role="status" hidden><div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><progress max="1" style="flex:1" aria-label="Yükleme"></progress><span class="form-ipucu"></span></div></div>
         ${yzUyarisi(o)}
@@ -595,7 +617,7 @@
             ? `<div class="tablo-kaydir"><table class="fatura-tablo fatura-tablo-resimli mobil-dar"><thead><tr><th><span class="gizli-metin">Görüntü</span></th>${SIRALI.map(baslik).join('')}</tr></thead><tbody>
               ${liste
                 .map(
-                  (x) => `<tr class="tiklanir" data-id="${x.id}" style="cursor:pointer">
+                  (x) => `<tr class="tiklanir" data-id="${x.id}" tabindex="-1" style="cursor:pointer">
                     <td class="fa-kucuk">${x.sayfa_sayisi > 0
                       ? `<button type="button" class="fa-kucuk-resim secondary" data-gor="${x.id}" title="Faturayı büyük aç"><img loading="lazy" src="${sayfaUrl(x.id, 1, x, view.kullanici)}" alt="${UI.esc((x.tedarikci_ad || 'Fatura') + ' ' + (x.fatura_no || ''))} küçük resim" /></button>`
                       : `<span class="fa-kucuk-yok" title="${x.kaynak === 'xml' ? 'e-Fatura (görüntü yok)' : 'Görüntü yok'}">${x.kaynak === 'xml' ? '🧾' : '—'}</span>`}</td>
@@ -653,6 +675,54 @@
       view.sekme = 'kuyruk';
       view.render(view.kok || container);
     });
+    container.querySelector('#fa-ay-sonu-btn')?.addEventListener('click', () => {
+      view.sekme = 'raporlar';
+      view.render(view.kok || container);
+    });
+
+    // Satın alma kontrol paneli (4 öncelikli kart + açılabilir 8 gösterge): ortak veri sözleşmesiyle asenkron yüklenir
+    const panelAlan = container.querySelector('#fa-panel-alan');
+    if (panelAlan) {
+      panelModulu().then(async (FP) => {
+        if (!panelAlan.isConnected || listeIstekleri.get(container) !== istek) return;
+        FP.panelIskeletCiz(panelAlan);
+        const bugunStr = bugun();
+        const ay = FP.ayAraligi(bugunStr);
+        const admin = view.kullanici?.rol === 'admin';
+        const [raporYanit, ayOzet, bugunOzet, vade] = await SayfaIsleri.baglantisiz(() => Promise.all([
+          admin ? Api.get('/api/aylik-rapor/alis?suzgec=bu_ay').catch(() => null) : Promise.resolve(null),
+          Api.get(`/api/faturalar/ozet?bas=${ay.bas}&bit=${ay.bit}`).catch(() => null),
+          Api.get(`/api/faturalar/ozet?bas=${bugunStr}&bit=${bugunStr}`).catch(() => null),
+          admin
+            ? Promise.resolve(null)
+            : Promise.all([
+              Api.get('/api/tedarikciler/vadeler/liste?aralik=30').catch(() => null),
+              Api.get('/api/tedarikciler/vadeler/liste?aralik=gecikmis').catch(() => null)
+            ]).then(([v30, vGec]) => ({ toplamlar: v30?.toplamlar || [], gecikmisToplamlar: vGec?.toplamlar || [] }))
+        ]));
+        if (!panelAlan.isConnected || listeIstekleri.get(container) !== istek) return;
+        const panelVerisi = FP.kartlariKur({
+          rapor: raporYanit?.rapor || null,
+          ayOzet,
+          bugunOzet,
+          vade,
+          bugun: bugunStr,
+          admin
+        });
+        FP.panelCiz(panelAlan, panelVerisi, {
+          acik: Boolean(view.panelDigerAcik),
+          onToggle: (acik) => { view.panelDigerAcik = acik; },
+          onKartTikla: (kart) => {
+            const sonraki = FP.kartHedefiUygula(kart.hedef, view.filtre);
+            view.filtre = sonraki.filtre;
+            view.sekme = sonraki.sekme;
+            if (sonraki.vadeAralik) view.vadeAralik = sonraki.vadeAralik;
+            view.raporBolum = sonraki.bolum || null;
+            view.render(view.kok || container);
+          }
+        });
+      }).catch(() => { /* panel yüklenemezse fatura listesi çalışmaya devam eder */ });
+    }
 
     const yenile = () => listeCiz(container, view).catch((e) => UI.toast(e.message, 'error'));
     container.querySelector('#fa-tarihsiz')?.addEventListener('click', () => {
@@ -697,10 +767,16 @@
     );
     container.querySelectorAll('tr[data-id]').forEach((tr) =>
       tr.addEventListener('click', () => {
+        view.donusFaturaId = Number(tr.dataset.id);
         view.acik = Number(tr.dataset.id);
         view.render(view.kok || container);
       })
     );
+    if (view.donusFaturaId) {
+      const hedefSatir = container.querySelector(`tr[data-id="${view.donusFaturaId}"]`);
+      view.donusFaturaId = null;
+      if (hedefSatir) hedefSatir.focus();
+    }
     const kok = view.kok || container;
     async function fotoGonder(dosyalar, is, kilidiAc) {
       const goster = (metin, oran) => {
@@ -2304,34 +2380,109 @@
         view.sahip = yeniSahip;
         view.kullanici = ctx.user;
       }
-      // "#faturalar?durum=hata" gibi adresle gelindiyse (bildirim, ana sayfa): o durumdaki BUTUN faturalar listelenir,
-      // tarih araligi bos birakilir; yoksa bu aydan eski onay bekleyen fatura gorunmezdi
-      const durumSorgu = ctx?.sorgu?.get?.('durum');
+      // "#faturalar?durum=hata", "#faturalar?sekme=raporlar", "#faturalar?tedarikci=...", "#faturalar?fatura=12" gibi adresler
+      const sorgu = ctx?.sorgu;
+      const gecerliSekmeler = ['liste', 'onay', 'kalemler', 'tedarikciler', 'fiyat', 'odemeler', 'iadeler', 'eksik', 'analizler', 'raporlar', 'arsiv', 'kuyruk', 'depo', 'ekstre'];
+      let sorguUygulandi = false;
+      const durumSorgu = sorgu?.get?.('durum');
       if (durumSorgu && DURUM_SECENEK.some(([k]) => k === durumSorgu)) {
         view.filtre = { bas: '', bit: '', q: '', durum: durumSorgu };
         view.sekme = 'liste';
         view.acik = null;
+        sorguUygulandi = true;
+      }
+      const sekmeSorgu = sorgu?.get?.('sekme');
+      if (sekmeSorgu && gecerliSekmeler.includes(sekmeSorgu)) {
+        view.sekme = sekmeSorgu;
+        view.acik = null;
+        if (sekmeSorgu === 'onay') view.filtre = { ...(view.filtre || {}), bas: '', bit: '', durum: 'onay_bekleyen', tip: '' };
+        else if (sekmeSorgu === 'iadeler') view.filtre = { ...(view.filtre || {}), bas: '', bit: '', durum: '', tip: 'iade' };
+        sorguUygulandi = true;
+      }
+      const tedarikciSorgu = sorgu?.get?.('tedarikci');
+      if (tedarikciSorgu) {
+        view.filtre = { bas: '', bit: '', q: '', durum: '', tip: '', tedarikci: tedarikciSorgu };
+        view.sekme = 'liste';
+        view.acik = null;
+        sorguUygulandi = true;
+      }
+      const tipSorgu = sorgu?.get?.('tip');
+      if (tipSorgu && TIP_SECENEK.some(([k]) => k === tipSorgu)) {
+        view.filtre = { ...(view.filtre || { bas: '', bit: '', q: '' }), tip: tipSorgu };
+        view.sekme = 'liste';
+        view.acik = null;
+        sorguUygulandi = true;
+      }
+      const qSorgu = sorgu?.get?.('q');
+      if (qSorgu) {
+        view.filtre = { bas: '', bit: '', q: qSorgu, durum: '', tip: '', tedarikci: '' };
+        view.sekme = 'liste';
+        view.acik = null;
+        sorguUygulandi = true;
+      }
+      const faturaSorgu = Number(sorgu?.get?.('fatura'));
+      if (Number.isInteger(faturaSorgu) && faturaSorgu > 0) {
+        view.acik = faturaSorgu;
+        sorguUygulandi = true;
+      }
+      if (sorgu?.get?.('suzgec') || sorgu?.get?.('ay') || sorgu?.get?.('bas')) {
+        view.raporSecim = {
+          suzgec: sorgu.get('suzgec') || (sorgu.get('ay') ? 'ay' : 'bu_ay'),
+          ay: sorgu.get('ay') || '',
+          bas: sorgu.get('bas') || '',
+          bit: sorgu.get('bit') || '',
+          canli: sorgu.get('canli') === '1'
+        };
+        sorguUygulandi = true;
+      }
+      if (sorguUygulandi) {
         // Suzgec bir kez uygulanir; sayfa yeniden cizilince eczacinin sectigi suzgec ezilmesin
         history.replaceState(null, '', '#faturalar');
       }
       view.kok = container;
       if (view.acik) return ayrintiCiz(container, view);
       ayrintiOturumu += 1;
-      container.innerHTML = `<div class="toolbar" style="margin-bottom:12px">${[
+      const sekmeler = [
         ['liste', '🧾 Faturalar'],
+        ['onay', '⏳ Onay Bekleyenler'],
+        ['kalemler', '📦 Ürün Kalemleri'],
+        ['tedarikciler', '🏢 Tedarikçiler'],
+        ['fiyat', '📈 Fiyat Geçmişi'],
+        ['odemeler', '💳 Ödemeler ve Vadeler'],
+        ['iadeler', '↩ İadeler'],
+        ['eksik', '⚠ Eksik Teslimatlar'],
+        ['analizler', '📊 Analizler'],
+        ['raporlar', '📋 Ay Sonu Raporu'],
+        ['arsiv', '🗂 Arşiv'],
         ['kuyruk', '📚 Çoklu belge'],
         ['depo', '🏭 Depo karşılaştırma'],
         ['ekstre', '📑 Ekstre karşılaştır']
-      ]
-        .map(([k, e]) => `<button class="secondary${view.sekme === k ? ' active' : ''}" data-fa-sekme="${k}">${e}</button>`)
+      ];
+      container.innerHTML = `<div class="toolbar fa-sekmeler" role="tablist" aria-label="Faturalar bölümleri" style="margin-bottom:12px;gap:6px">${sekmeler
+        .map(([k, e]) => `<button type="button" role="tab" aria-selected="${view.sekme === k ? 'true' : 'false'}" class="secondary${view.sekme === k ? ' active' : ''}" data-fa-sekme="${k}">${e}</button>`)
         .join('')}</div><div id="fa-govde"></div>`;
       container.querySelectorAll('[data-fa-sekme]').forEach((b) =>
         b.addEventListener('click', () => {
-          view.sekme = b.dataset.faSekme;
+          const onceki = view.sekme;
+          const hedef = b.dataset.faSekme;
+          view.sekme = hedef;
+          if (hedef === 'onay') {
+            view.filtre = { ...(view.filtre || {}), bas: '', bit: '', durum: 'onay_bekleyen', tip: '' };
+          } else if (hedef === 'iadeler') {
+            view.filtre = { ...(view.filtre || {}), bas: '', bit: '', durum: '', tip: 'iade' };
+          } else if (hedef === 'liste') {
+            if (onceki === 'onay' && view.filtre?.durum === 'onay_bekleyen') view.filtre = { ...view.filtre, durum: '' };
+            if (onceki === 'iadeler' && view.filtre?.tip === 'iade') view.filtre = { ...view.filtre, tip: '' };
+          }
           view.render(view.kok || container);
         })
       );
       const govde = container.querySelector('#fa-govde');
+      const faturaAc = (id) => {
+        view.donusFaturaId = Number(id);
+        view.acik = Number(id);
+        view.render(view.kok || container);
+      };
       if (view.sekme === 'kuyruk') {
         // Çoklu belge kuyruğu (Paket 17 sunucusu, Paket 21 ekranı); taslak açılınca fatura ayrıntısına geçilir
         const FT = await tabloModulu();
@@ -2344,7 +2495,69 @@
           }
         });
       }
-      return view.sekme === 'depo' ? depoCiz(govde, view) : view.sekme === 'ekstre' ? ekstreCiz(govde, view) : listeCiz(govde, view);
+      if (view.sekme === 'depo') return depoCiz(govde, view);
+      if (view.sekme === 'ekstre') return ekstreCiz(govde, view);
+      if (['kalemler', 'tedarikciler', 'fiyat', 'odemeler', 'eksik', 'analizler', 'raporlar', 'arsiv'].includes(view.sekme)) {
+        const FP = await panelModulu();
+        if (!govde.isConnected) return;
+        const admin = view.kullanici?.rol === 'admin';
+        const f = view.filtre || { bas: ayBasi(), bit: bugun() };
+        if (view.sekme === 'kalemler') return FP.kalemlerCiz(govde, { bas: f.bas, bit: f.bit, faturaAc });
+        if (view.sekme === 'tedarikciler') {
+          return FP.tedarikcilerSekmesiCiz(govde, {
+            tedarikciFiltrele: (ad) => {
+              view.filtre = { bas: '', bit: '', q: '', durum: '', tip: '', tedarikci: ad };
+              view.sekme = 'liste';
+              view.render(view.kok || container);
+            }
+          });
+        }
+        if (view.sekme === 'fiyat') return FP.fiyatGecmisiCiz(govde, { bas: f.bas, bit: f.bit, faturaAc });
+        if (view.sekme === 'odemeler') return FP.odemelerCiz(govde, { vadeAralik: view.vadeAralik || '30' });
+        if (view.sekme === 'eksik') return FP.eksikTeslimatCiz(govde, { admin, faturaAc });
+        if (view.sekme === 'analizler') {
+          return FP.analizlerCiz(govde, {
+            admin,
+            depoAc: () => {
+              view.sekme = 'depo';
+              view.render(view.kok || container);
+            }
+          });
+        }
+        if (view.sekme === 'raporlar') {
+          const secim = view.raporSecim || {};
+          const bolum = view.raporBolum || null;
+          view.raporBolum = null;
+          return FP.alisRaporuCiz(govde, {
+            admin,
+            baglam: 'faturalar',
+            ...secim,
+            bolum,
+            faturaAc,
+            tedarikciAc: (ad) => {
+              view.filtre = { bas: '', bit: '', q: '', durum: '', tip: '', tedarikci: ad };
+              view.sekme = 'liste';
+              view.render(view.kok || container);
+            }
+          });
+        }
+        if (view.sekme === 'arsiv') {
+          return FP.arsivCiz(govde, {
+            admin,
+            raporAc: (ay) => {
+              view.raporSecim = { suzgec: 'ay', ay };
+              view.sekme = 'raporlar';
+              view.render(view.kok || container);
+            },
+            donemFiltrele: (bas, bit) => {
+              view.filtre = { bas, bit, q: '', durum: '', tip: '', tedarikci: '' };
+              view.sekme = 'liste';
+              view.render(view.kok || container);
+            }
+          });
+        }
+      }
+      return listeCiz(govde, view);
     }
   };
   Views.faturalar = view;
