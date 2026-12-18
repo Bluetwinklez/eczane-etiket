@@ -23,11 +23,32 @@
     return sepet.reduce((sum, k) => sum + k.adet * k.satis_fiyati, 0);
   }
 
-  function indirimYuzdesiOku() {
+  function indirimDurumuOku() {
     const el = document.getElementById('pos-indirim');
-    if (!el) return 0;
-    const ust = el.max === '' ? 100 : Number(el.max);
-    return Math.min(ust, Math.max(0, Number(el.value) || 0));
+    if (!el) return { yuzde: 0, limit: 100, asim: false };
+    const limit = el.max === '' ? 100 : Number(el.max);
+    const ham = el.value === '' ? 0 : Number(el.value);
+    const asim = Number.isFinite(ham) && ham > limit;
+    const yuzde = Number.isFinite(ham) ? Math.min(100, Math.max(0, ham)) : 0;
+    return { yuzde, limit, asim };
+  }
+
+  function indirimYuzdesiOku() {
+    return indirimDurumuOku().yuzde;
+  }
+
+  function indirimDurumunuGuncelle() {
+    const el = document.getElementById('pos-indirim');
+    const uyari = document.getElementById('pos-indirim-uyari');
+    if (!el) return { yuzde: 0, limit: 100, asim: false };
+    const durum = indirimDurumuOku();
+    el.classList.toggle('indirim-hatali', durum.asim);
+    el.setAttribute('aria-invalid', durum.asim ? 'true' : 'false');
+    if (uyari) {
+      uyari.hidden = !durum.asim;
+      uyari.textContent = durum.asim ? `Bu rol için en çok %${durum.limit} indirim` : '';
+    }
+    return durum;
   }
 
   function seciliSatirGuncelle() {
@@ -111,7 +132,7 @@
     karekodRozetiniGuncelle();
 
     const araToplam = sepetAraToplam();
-    const yuzde = indirimYuzdesiOku();
+    const { yuzde } = indirimDurumunuGuncelle();
     const indirimTutari = Math.round(araToplam * (yuzde / 100) * 100) / 100;
     toplamlariYaz({ ara_toplam: araToplam, kampanya_indirimi: 0, indirim_tutari: indirimTutari, toplam_tutar: araToplam - indirimTutari });
     recetePaneliniGuncelle();
@@ -440,6 +461,11 @@
   const kullanimEtiketleriAc = (satisId) => window.KullanimEtiketleriAc(satisId);
 
   function sepeteEkle(ilac, enterZamani) {
+    const fiyat = Number(ilac && ilac.satis_fiyati);
+    if (!Number.isFinite(fiyat) || fiyat <= 0) {
+      UI.toast(`${ilac ? ilac.ad : WebDil.t('Ürün')}: ${WebDil.t('Satış fiyatı tanımlı değil; önce ürün kartından fiyat girin.')}`, 'error');
+      return false;
+    }
     const mevcut = sepet.find((k) => k.ilac_id === ilac.id);
     if (mevcut) {
       if (!(mevcut.adet < ilac.stok)) return false;
@@ -556,7 +582,7 @@
         const btn = e.target.closest('[data-ekle]');
         if (!btn) return;
         const m = liste.find((x) => x.id === Number(btn.dataset.ekle));
-        sepeteEkle(m);
+        if (!sepeteEkle(m)) return;
         UI.closeModal(modal);
         UI.toast(`${m.ad} sepete eklendi`, 'success');
       });
@@ -764,8 +790,9 @@
                   <p class="form-ipucu" id="pos-kazanilacak" hidden style="margin:0"></p>
                   <div class="ozet-indirim-satir">
                     <label for="pos-indirim">${WebDil.t('İndirim (%)')}</label>
-                    <input id="pos-indirim" type="number" min="0" max="${indirimLimiti}" step="1" value="0" title="${indirimLimiti < 100 ? `Kasiyer indirim limiti: %${indirimLimiti}` : ''}" />
+                    <input id="pos-indirim" type="number" min="0" max="${indirimLimiti}" step="1" value="0" aria-describedby="pos-indirim-uyari" title="${indirimLimiti < 100 ? `Kasiyer indirim limiti: %${indirimLimiti}` : ''}" />
                   </div>
+                  <p id="pos-indirim-uyari" class="indirim-uyari" role="alert" hidden></p>
                 </div>
 
                 <div>
@@ -879,7 +906,7 @@
               UI.toast(product.ad + ' sepete eklenmedi. Stok ve tekrarlanan satırı kontrol edin.', 'error');
               continue;
             }
-            sepeteEkle(product);
+            if (!sepeteEkle(product)) continue;
             Object.assign(sepet.find(k => k.ilac_id === row.id), {adet: row.adet, kullanim: row.kullanim});
           } catch (err) { UI.toast(err.message, 'error'); }
         }
@@ -1241,6 +1268,12 @@
       document.getElementById('pos-tamamla').addEventListener('click', async () => {
         if (sepet.length === 0) {
           UI.toast(WebDil.t("Sepet boş"), 'error');
+          return;
+        }
+        const indirimDurumu = indirimDurumunuGuncelle();
+        if (indirimDurumu.asim) {
+          UI.toast(`Bu rol için en çok %${indirimDurumu.limit} indirim`, 'error');
+          document.getElementById('pos-indirim')?.focus();
           return;
         }
         const musteriId = document.getElementById('pos-musteri').value;

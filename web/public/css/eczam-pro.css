@@ -2161,13 +2161,16 @@ main textarea:focus {
 }
 
 .satis-arama-sar {
+  width: 100%;
   max-height: 220px;
+  overflow-x: auto;
   overflow-y: auto;
   border: 1px solid var(--ez-border-soft);
   border-radius: var(--ez-kose-kontrol);
 }
 
 .satis-arama-tablo {
+  display: table;
   width: 100%;
   border-collapse: collapse;
   font-size: 12.5px;
@@ -2492,6 +2495,7 @@ main textarea:focus {
   overflow: hidden;
   position: sticky;
   top: calc(var(--ez-nav-yukseklik) + var(--ez-bosluk-2));
+  max-height: calc(100vh - var(--ez-nav-yukseklik) - var(--ez-sayfa-ust-yukseklik) - var(--ez-alt-cubuk-yukseklik) - var(--ez-bosluk-6));
 }
 
 .odeme-govde {
@@ -2499,6 +2503,9 @@ main textarea:focus {
   display: flex;
   flex-direction: column;
   gap: var(--ez-bosluk-3);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 /* Ekranın en belirgin öğesi: Tahsil Edilecek Tutar */
@@ -2582,6 +2589,19 @@ main textarea:focus {
   text-align: right;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
+}
+
+.ozet-indirim-satir input.indirim-hatali {
+  border-color: var(--ez-crit) !important;
+  background: var(--ez-crit-soft) !important;
+  color: var(--ez-crit) !important;
+}
+
+.indirim-uyari {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ez-crit);
 }
 
 .odeme-secenekleri {
@@ -2754,6 +2774,7 @@ main textarea:focus {
   display: flex;
   flex-direction: column;
   gap: var(--ez-bosluk-2);
+  flex-shrink: 0;
 }
 
 .odeme-ikincil-satir {
@@ -2856,12 +2877,30 @@ main textarea:focus {
   }
   .odeme-panel {
     position: static;
+    max-height: none;
+  }
+  .odeme-govde {
+    overflow-y: visible;
   }
   .recete-ust-satir {
     grid-template-columns: minmax(0, 1fr);
   }
   .satis-recete-izgara {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 800px) {
+  .satis-arama-tablo {
+    display: table;
+    width: 100%;
+  }
+  .satis-arama-tablo #arama-tbody td:nth-child(2):not([colspan]) {
+    display: table-cell;
+  }
+  .satis-arama-tablo th,
+  .satis-arama-tablo td {
+    padding: 6px 8px !important;
   }
 }
 

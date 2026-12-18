@@ -117,10 +117,23 @@
         container.querySelector('#zr-form').addEventListener('submit', async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
+          const nakitSayilan = Number(fd.get('nakit_sayilan'));
+          const tahminiFark = Math.round((nakitSayilan - ozet.nakit) * 100) / 100;
+          if (Number.isFinite(tahminiFark) && tahminiFark !== 0) {
+            const farkAciklama =
+              tahminiFark > 0
+                ? `Kasada ${UI.tl(tahminiFark)} fazla görünüyor`
+                : `Kasada ${UI.tl(Math.abs(tahminiFark))} eksik görünüyor`;
+            const onay = await UI.onay(
+              `${farkAciklama} (beklenen: ${UI.tl(ozet.nakit)}, sayılan: ${UI.tl(nakitSayilan)}). Yine de kasayı kapatmak istiyor musunuz?`,
+              { onayMetni: 'Kasayı kapat', tehlikeli: false }
+            );
+            if (!onay) return;
+          }
           try {
             const sonuc = await Api.post('/api/kasa-kapanislari', {
               tarih,
-              nakit_sayilan: Number(fd.get('nakit_sayilan')),
+              nakit_sayilan: nakitSayilan,
               not_metni: fd.get('not_metni') || null
             });
             const farkMetni =

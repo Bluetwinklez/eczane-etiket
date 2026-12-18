@@ -86,6 +86,11 @@ function sepetiHazirla(kalemler, subeId) {
     const ilac = db.prepare('SELECT * FROM ilaclar WHERE id = ?').get(ilacId);
     if (!ilac) return { kod: 404, hata: `İlaç bulunamadı: ${ilacId}` };
 
+    const satisFiyati = Number(ilac.satis_fiyati);
+    if (!Number.isFinite(satisFiyati) || satisFiyati <= 0) {
+      return { kod: 400, hata: `Satış fiyatı tanımlı değil: ${ilac.ad}. Önce ürün kartından fiyat girin.` };
+    }
+
     const stokRow = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilacId, subeId);
     const mevcutStok = stokRow ? stokRow.stok : 0;
     if (mevcutStok < adet) {
