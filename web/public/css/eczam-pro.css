@@ -2531,7 +2531,7 @@ main textarea:focus {
   overflow: hidden;
   position: sticky;
   top: calc(var(--ez-nav-yukseklik) + var(--ez-bosluk-2));
-  max-height: calc(100vh - var(--ez-nav-yukseklik) - var(--ez-sayfa-ust-yukseklik) - var(--ez-alt-cubuk-yukseklik) - var(--ez-bosluk-6));
+  max-height: calc(100vh - var(--ez-nav-yukseklik) - var(--ez-sayfa-ust-yukseklik) - var(--ez-alt-cubuk-yukseklik) - 88px);
 }
 
 .odeme-govde {

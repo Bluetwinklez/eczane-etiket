@@ -401,7 +401,7 @@ test('yedek alma ve geri yükleme geçişten sonra tamamlanır', async ({ page, 
     await page.locator('#yedek-dosya').setInputFiles({ name: ad, mimeType: 'application/octet-stream', buffer: dosya });
     const yukleme = await geciktir(page, '**/api/yedekleme/import-dosya');
     await page.locator('#yedek-yukle-btn').click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Sil' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Geri yükle' }).click();
     await arkadaBitir(page, 'yedekleme', yukleme);
     await expect(icerik(page).locator('#yedek-yukle-sonuc')).toContainText('Yedek geri yüklendi');
     expect(eklenen()).toBe(0);

@@ -153,7 +153,17 @@ test('ağır okumalar sürerken oturum yoklaması 500 ms içinde yanıtlanır', 
 
 test('dosya işçisinin yanıtları işçisiz bellek yoluyla aynı, şifreli yedek açılabilir', async (t) => {
   const bellek = await sunucu(t, baseDb);
-  denemeVerisi(baseDb, 12, 36, 5, 3, 40);
+  denemeVerisi(baseDb, 65, 36, 5, 3, 40);
+  t.after(() => {
+    baseDb.exec(`
+      DELETE FROM fatura_kalemleri WHERE fatura_id IN (SELECT id FROM faturalar WHERE tedarikci_ad = 'Deneme Tedarikçi');
+      DELETE FROM faturalar WHERE tedarikci_ad = 'Deneme Tedarikçi';
+      DELETE FROM satis_kalemleri WHERE ilac_id IN (SELECT id FROM ilaclar WHERE barkod LIKE '991%');
+      DELETE FROM satislar WHERE id NOT IN (SELECT DISTINCT satis_id FROM satis_kalemleri);
+      DELETE FROM ilac_stok WHERE ilac_id IN (SELECT id FROM ilaclar WHERE barkod LIKE '991%');
+      DELETE FROM ilaclar WHERE barkod LIKE '991%';
+    `);
+  });
   const baglanti = dosyaBaglantisi(t);
   const dosya = await sunucu(t, baglanti, { cerez: bellek.cerez });
   const akislar = t.mock.method(app.response, 'sendFile');

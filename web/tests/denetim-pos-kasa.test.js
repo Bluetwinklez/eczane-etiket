@@ -43,16 +43,19 @@ test('fiyati 0 veya bos urun sunucuda satilamaz ve onizlemede reddedilir', async
   const stokSonra = (await admin.get(`/api/ilaclar/${sifirId}`)).data.stok;
   assert.equal(stokSonra, 5);
 
-  // Veritabaninda satis_fiyati NULL olan kayit da reddedilmeli
-  const bosId = Number(
-    db.prepare('INSERT INTO ilaclar (ad, satis_fiyati) VALUES (?, NULL)').run('Deneme Bos Fiyat Urun').lastInsertRowid
+  // Veritabaninda satis_fiyati NULL olamaz (NOT NULL) ve negatif fiyatli kayit da reddedilmeli
+  assert.throws(() => {
+    db.prepare('INSERT INTO ilaclar (ad, satis_fiyati) VALUES (?, NULL)').run('Deneme Bos Fiyat Urun');
+  }, /NOT NULL/);
+  const negatifId = Number(
+    db.prepare('INSERT INTO ilaclar (ad, satis_fiyati) VALUES (?, -5)').run('Deneme Negatif Fiyat Urun').lastInsertRowid
   );
-  db.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, 3)').run(bosId);
-  const bosSatis = await kasiyer.post('/api/satislar', {
-    kalemler: [{ ilac_id: bosId, adet: 1 }]
+  db.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, 3)').run(negatifId);
+  const negatifSatis = await kasiyer.post('/api/satislar', {
+    kalemler: [{ ilac_id: negatifId, adet: 1 }]
   });
-  assert.equal(bosSatis.status, 400);
-  assert.match(bosSatis.data.error, /Satış fiyatı/i);
+  assert.equal(negatifSatis.status, 400);
+  assert.match(negatifSatis.data.error, /Satış fiyatı/i);
 
   // Pozitif fiyatli urun normal satilmaya devam eder
   const normal = await kasiyer.post('/api/satislar', {

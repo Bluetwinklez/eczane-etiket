@@ -1,3 +1,4 @@
+/* global document */
 const { test, expect, girisYap } = require('./yardimcilar');
 const { hashPassword } = require('../server/db');
 

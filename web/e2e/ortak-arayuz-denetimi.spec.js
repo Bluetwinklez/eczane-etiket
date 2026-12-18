@@ -1,4 +1,4 @@
-/* global UI, localStorage, getComputedStyle, document, window */
+/* global UI, getComputedStyle, document, window */
 const { AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, girisYap } = require('./yardimcilar');
 const { hashPassword } = require('../server/db');
