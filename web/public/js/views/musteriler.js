@@ -331,7 +331,7 @@
       };
       const dogumGunleriniYukle = async () => {
         const liste = await Api.get('/api/musteriler/dogum-gunleri?gun=7');
-        document.getElementById('dogum-kart').innerHTML = `
+        container.querySelector('#dogum-kart').innerHTML = `
           <h3>Yaklaşan Doğum Günleri</h3>
           ${
             liste.length

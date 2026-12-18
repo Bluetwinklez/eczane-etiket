@@ -1,5 +1,4 @@
 (function () {
-  let veri = { musteriler: [], ozet: {} };
 
   const HAREKET_ETIKETI = {
     borc: '<span class="badge danger">Borç</span>',
@@ -198,6 +197,7 @@
 
   const view = {
     async render(container, ctx) {
+      let veri = { musteriler: [], ozet: {} };
       const rol = ctx && ctx.user ? ctx.user.rol : '';
       const yonetici = rol === 'admin' || rol === 'eczaci';
       container.innerHTML = `
@@ -217,9 +217,9 @@
       `;
 
       const ciz = () => {
-        const q = document.getElementById('veresiye-ara').value.toLocaleLowerCase('tr-TR');
+        const q = container.querySelector('#veresiye-ara').value.toLocaleLowerCase('tr-TR');
         const liste = veri.musteriler.filter((m) => !q || m.ad_soyad.toLocaleLowerCase('tr-TR').includes(q));
-        document.getElementById('veresiye-tbody').innerHTML = liste.length
+        container.querySelector('#veresiye-tbody').innerHTML = liste.length
           ? liste
               .map(
                 (m) => `<tr>
@@ -238,10 +238,10 @@
       };
 
       const yenile = async () => {
-        const tumu = document.getElementById('veresiye-tumu').checked;
+        const tumu = container.querySelector('#veresiye-tumu').checked;
         veri = await Api.get('/api/veresiye' + (tumu ? '?tumu=1' : ''));
         const o = veri.ozet;
-        document.getElementById('veresiye-ozet').innerHTML = `
+        container.querySelector('#veresiye-ozet').innerHTML = `
           <div class="stat-tile c-rose"><div class="label">Toplam Alacak</div><div class="value">${UI.tl(o.toplam_alacak)}</div></div>
           <div class="stat-tile c-lilac"><div class="label">Borçlu Müşteri</div><div class="value">${o.borclu_musteri}</div></div>
           <div class="stat-tile c-amber"><div class="label">30 Günü Geçen</div><div class="value">${o.otuz_gun_ustu}</div></div>
@@ -251,8 +251,8 @@
         ciz();
       };
 
-      document.getElementById('veresiye-ara').addEventListener('input', ciz);
-      document.getElementById('veresiye-tumu').addEventListener('change', yenile);
+      container.querySelector('#veresiye-ara').addEventListener('input', ciz);
+      container.querySelector('#veresiye-tumu').addEventListener('change', yenile);
       container.addEventListener('click', (e) => {
         const btn = e.target.closest('button[data-musteri]');
         if (btn) detayGoster(Number(btn.dataset.musteri), yenile, yonetici);

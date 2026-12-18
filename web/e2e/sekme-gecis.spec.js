@@ -498,11 +498,16 @@ test('açık formdan menüye geçilir ve sorgulu dönüş taslağı silmez', asy
 });
 
 test('altı saklı taslak doluyken yedinci taslak kaybolmaz ve takas yapılır', async ({ page, eczam }) => {
+  const veresiye = await geciktir(page, '**/api/veresiye');
   await ac(page, eczam, 'ilaclar');
   const rotalar = ['ilaclar', 'satis', 'veresiye', 'musteriler', 'tedarikciler', 'etiketler', 'destek'];
   for (const rota of rotalar) {
     if (rota !== rotalar[0]) await git(page, rota);
     await icerik(page).locator(metin).first().fill('S1 ' + rota);
+    if (rota === 'musteriler') {
+      await veresiye.istek;
+      expect(await veresiye.yanitla()).toBe(200);
+    }
   }
   const sakli = page.locator('#sakli-sayfalar > [data-sakli-sayfa]');
   await expect(sakli).toHaveCount(6);
@@ -513,6 +518,9 @@ test('altı saklı taslak doluyken yedinci taslak kaybolmaz ve takas yapılır',
   await git(page, rotalar[0]);
   await expect(icerik(page).locator(metin).first()).toHaveValue('S1 ilaclar');
   await expect(sakli).toHaveCount(6);
+  await git(page, 'veresiye');
+  await expect(icerik(page).locator('#veresiye-ozet')).toContainText('Toplam Alacak');
+  await expect(icerik(page).locator('#veresiye-ara')).toHaveValue('S1 veresiye');
 });
 
 test('Stok Analizi araması sonuç çizilirken odakta ve diğer sekmedeyken taslak olarak kalır', async ({ page, eczam }) => {
