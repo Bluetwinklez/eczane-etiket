@@ -33,9 +33,37 @@ function tarihFiltresi(baslangic, bitis) {
   return { kosul: kosullar.length ? ' AND ' + kosullar.join(' AND ') : '', params };
 }
 
+const r2 = (n) => {
+  const v = Math.round((Number(n) || 0) * 100) / 100;
+  return Object.is(v, -0) ? 0 : v;
+};
+
+function csvSatirlariBicimle(rows, columns) {
+  const tutarAlanlari = new Set(
+    columns
+      .filter((c) => c.tutar || /\(TL\)|Maliyet|Fark \(/.test(c.baslik))
+      .map((c) => c.alan)
+  );
+  return rows.map((row) => {
+    const kopya = { ...row };
+    for (const c of columns) {
+      const v = kopya[c.alan];
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+      if (tutarAlanlari.has(c.alan)) {
+        kopya[c.alan] = r2(v).toFixed(2).replace('.', ',');
+      } else if (!Number.isInteger(v)) {
+        kopya[c.alan] = String(r2(v)).replace('.', ',');
+      } else if (Object.is(v, -0)) {
+        kopya[c.alan] = 0;
+      }
+    }
+    return kopya;
+  });
+}
+
 function cikisYap(req, res, filename, title, rows, columns) {
   const format = req.query.format || 'json';
-  if (format === 'csv') return sendCsv(res, filename + '.csv', rows, columns);
+  if (format === 'csv') return sendCsv(res, filename + '.csv', csvSatirlariBicimle(rows, columns), columns);
   if (format === 'pdf') return sendPdf(res, filename + '.pdf', title, rows, columns);
   return res.json(rows);
 }
@@ -201,7 +229,15 @@ router.get('/kar-zarar', (req, res) => {
   }
 
   const rows = Array.from(gunMap.values())
-    .map((r) => ({ ...r, net_kar: r.kar - r.toplam_gider }))
+    .map((r) => ({
+      ...r,
+      toplam_satis: r2(r.toplam_satis),
+      toplam_iade: r2(r.toplam_iade),
+      toplam_maliyet: r2(r.toplam_maliyet),
+      kar: r2(r.kar),
+      toplam_gider: r2(r.toplam_gider),
+      net_kar: r2(r.kar - r.toplam_gider)
+    }))
     .sort((a, b) => (a.tarih < b.tarih ? 1 : -1));
 
   cikisYap(req, res, 'kar-zarar-raporu', 'Kâr-Zarar Raporu', rows, [
@@ -531,7 +567,6 @@ function urunKar(subeId, baslangic, bitis) {
       satirlar.push({ ilac_id: i.ilac_id, ilac_adi: i.ilac_adi, adet: 0, ciro: 0, maliyet: 0, zararina_adet: 0 });
     }
   }
-  const r2 = (n) => Math.round(n * 100) / 100;
   return satirlar
     .map((r) => {
       const i = iadeler.get(r.ilac_id);
@@ -559,42 +594,45 @@ router.get('/urun-kar', (req, res) => {
   ]);
 });
 
-// Depo bazinda kar: her urun en cok alindigi depoya baglanir; o depodan gelen urunlerin satis kari
+// Depo bazinda kar: her satis satiri, satis tarihinden onceki en son mal kabul kaydinin deposuna baglanir;
+// satis oncesi mal kabulu yoksa "Depo bilinmiyor (mal kabulü yok)" altinda toplanir.
 router.get('/depo-kar', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
-  const anaDepo = new Map(
-    db
-      .prepare(
-        `SELECT mkk.ilac_id, mk.tedarikci_id, t.firma_adi, SUM(mkk.adet + mkk.mf) AS adet, SUM(mkk.alis_fiyati * mkk.adet) AS alim
-         FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id JOIN tedarikciler t ON t.id = mk.tedarikci_id
-         ${subeId ? 'WHERE mk.sube_id = ?' : ''} GROUP BY mkk.ilac_id, mk.tedarikci_id ORDER BY adet DESC`
-      )
-      .all(...(subeId ? [subeId] : []))
-      .reverse()
-      .map((r) => [r.ilac_id, r])
-  );
   let sql = `
-    SELECT sk.ilac_id, SUM(sk.adet) AS adet, SUM(${netCiro()}) AS ciro, SUM(sk.alis_fiyati * sk.adet) AS maliyet
+    SELECT sk.ilac_id, sk.adet, ${netCiro()} AS ciro, sk.alis_fiyati * sk.adet AS maliyet,
+           (SELECT t.firma_adi
+              FROM mal_kabul_kalemleri mkk
+              JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id
+              JOIN tedarikciler t ON t.id = mk.tedarikci_id
+             WHERE mkk.ilac_id = sk.ilac_id
+               AND mk.tarih <= sa.tarih
+               ${subeId ? 'AND mk.sube_id = sa.sube_id' : ''}
+             ORDER BY mk.tarih DESC, mkk.id DESC
+             LIMIT 1) AS depo_adi
     FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id WHERE 1=1 ${kosul}`;
   if (subeId) (sql += ' AND sa.sube_id = ?'), params.push(subeId);
-  sql += ' GROUP BY sk.ilac_id';
   const depolar = new Map();
   for (const r of db.prepare(sql).all(...params)) {
-    const d = anaDepo.get(r.ilac_id);
-    const ad = d ? d.firma_adi : 'Depo bilinmiyor (mal kabulü yok)';
-    if (!depolar.has(ad)) depolar.set(ad, { depo: ad, urun_sayisi: 0, satilan_adet: 0, ciro: 0, maliyet: 0 });
+    const ad = r.depo_adi || 'Depo bilinmiyor (mal kabulü yok)';
+    if (!depolar.has(ad)) depolar.set(ad, { depo: ad, urunler: new Set(), satilan_adet: 0, ciro: 0, maliyet: 0 });
     const x = depolar.get(ad);
-    x.urun_sayisi += 1;
+    x.urunler.add(r.ilac_id);
     x.satilan_adet += r.adet;
     x.ciro += r.ciro;
     x.maliyet += r.maliyet;
   }
-  const r2 = (n) => Math.round(n * 100) / 100;
   const rows = [...depolar.values()]
-    .map((x) => ({ ...x, ciro: r2(x.ciro), maliyet: r2(x.maliyet), kar: r2(x.ciro - x.maliyet), marj: x.ciro > 0 ? Math.round(((x.ciro - x.maliyet) / x.ciro) * 1000) / 10 : null }))
+    .map(({ urunler, ...x }) => ({
+      ...x,
+      urun_sayisi: urunler.size,
+      ciro: r2(x.ciro),
+      maliyet: r2(x.maliyet),
+      kar: r2(x.ciro - x.maliyet),
+      marj: x.ciro > 0 ? Math.round(((x.ciro - x.maliyet) / x.ciro) * 1000) / 10 : null
+    }))
     .sort((a, b) => b.kar - a.kar);
-  cikisYap(req, res, 'depo-kar-raporu', 'Depo Bazında Kâr Raporu', rows, [
+  cikisYap(req, res, 'depo-kar-raporu', 'Depo Bazında Kâr Raporu (satış öncesi son mal kabule göre)', rows, [
     { alan: 'depo', baslik: 'Depo' },
     { alan: 'urun_sayisi', baslik: 'Ürün' },
     { alan: 'satilan_adet', baslik: 'Satılan Adet' },
@@ -703,9 +741,9 @@ router.get('/olu-stok', (req, res) => {
        ORDER BY bagli_sermaye DESC`
     )
     .all(subeId, `-${gun} days`)
-    .map((r) => ({ ...r, son_satis: r.son_satis || 'Hic satilmadi', en_yakin_skt: r.en_yakin_skt || '-' }));
+    .map((r) => ({ ...r, son_satis: r.son_satis || 'Hiç satılmadı', en_yakin_skt: r.en_yakin_skt || '-' }));
 
-  cikisYap(req, res, 'olu-stok-raporu', `Olu Stok (${gun} gundur satilmayan)`, rows, [
+  cikisYap(req, res, 'olu-stok-raporu', `Ölü Stok (${gun} gündür satılmayan)`, rows, [
     { alan: 'ad', baslik: 'Ürün' },
     { alan: 'kategori', baslik: 'Kategori' },
     { alan: 'stok', baslik: 'Stok' },
@@ -806,7 +844,7 @@ router.get('/tedarikci-fiyat', (req, res) => {
     const min = enUcuz.get(r.ilac_id);
     return {
       ...r,
-      tedarikci: r.tedarikci || 'Belirtilmemis',
+      tedarikci: r.tedarikci || 'Belirtilmemiş',
       son_alim: String(r.son_alim).slice(0, 10),
       en_ucuz: r.son_maliyet === min ? 'Evet' : '',
       fark_yuzde: min ? Math.round(((r.son_maliyet - min) / min) * 1000) / 10 : 0
@@ -819,8 +857,8 @@ router.get('/tedarikci-fiyat', (req, res) => {
     { alan: 'ortalama_maliyet', baslik: 'Ortalama (TL)' },
     { alan: 'fark_yuzde', baslik: 'En Ucuzdan Fark (%)' },
     { alan: 'en_ucuz', baslik: 'En Ucuz' },
-    { alan: 'alim_sayisi', baslik: 'Alim Sayisi' },
-    { alan: 'son_alim', baslik: 'Son Alim' }
+    { alan: 'alim_sayisi', baslik: 'Alım Sayısı' },
+    { alan: 'son_alim', baslik: 'Son Alım' }
   ]);
 });
 
@@ -906,7 +944,7 @@ router.get('/iadeler', (req, res) => {
   const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
   let sql = `
     SELECT i.id, i.tarih, i.satis_id, i.toplam_tutar, i.odeme_tipi, i.neden,
-           CASE WHEN i.stoga_alindi = 1 THEN 'Evet' ELSE 'Hayir' END AS stoga_alindi,
+           CASE WHEN i.stoga_alindi = 1 THEN 'Evet' ELSE 'Hayır' END AS stoga_alindi,
            u.ad_soyad AS kullanici_adi,
            GROUP_CONCAT(ik.ilac_adi || ' x' || ik.adet, ', ' ORDER BY ik.id) AS urunler
     FROM iadeler i
@@ -922,10 +960,10 @@ router.get('/iadeler', (req, res) => {
     { alan: 'id', baslik: 'İade No' },
     { alan: 'tarih', baslik: 'Tarih' },
     { alan: 'satis_id', baslik: 'Satış No' },
-    { alan: 'urunler', baslik: 'Urunler' },
+    { alan: 'urunler', baslik: 'Ürünler' },
     { alan: 'toplam_tutar', baslik: 'Tutar (TL)' },
     { alan: 'odeme_tipi', baslik: 'Ödeme' },
-    { alan: 'stoga_alindi', baslik: 'Stoga Alindi' },
+    { alan: 'stoga_alindi', baslik: 'Stoğa Alındı' },
     { alan: 'neden', baslik: 'Neden' },
     { alan: 'kullanici_adi', baslik: 'Kullanıcı' }
   ]);
@@ -954,7 +992,7 @@ router.get('/parti-skt', (req, res) => {
   sql += ' ORDER BY p.skt, i.ad';
   const rows = db.prepare(sql).all(...params).map((r) => ({ ...r, parti_no: r.parti_no || '-' }));
 
-  cikisYap(req, res, 'parti-skt-raporu', 'Parti Bazli SKT Raporu', rows, [
+  cikisYap(req, res, 'parti-skt-raporu', 'Parti Bazlı SKT Raporu', rows, [
     { alan: 'ilac_adi', baslik: 'Ürün' },
     { alan: 'parti_no', baslik: 'Parti No' },
     { alan: 'sube_adi', baslik: 'Şube' },

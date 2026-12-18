@@ -70,7 +70,19 @@ function envanter(req, res) {
   const ad = 'envanter-' + tarih;
   if (format === 'csv') {
     const metin = (v) => /^[\s]*[=+@-]/.test(v || '') ? "'" + v : v;
-    return sendCsv(res, ad + '.csv', rows.map((r) => ({ ...r, urun: metin(r.urun), barkod: metin(r.barkod) })), SUTUNLAR);
+    const tutar = (v) => (v == null ? '' : (Object.is(yuvarla(v), -0) ? 0 : yuvarla(v)).toFixed(2).replace('.', ','));
+    return sendCsv(
+      res,
+      ad + '.csv',
+      rows.map((r) => ({
+        ...r,
+        urun: metin(r.urun),
+        barkod: metin(r.barkod),
+        birim_maliyet: tutar(r.birim_maliyet),
+        toplam_deger: tutar(r.toplam_deger)
+      })),
+      SUTUNLAR
+    );
   }
   if (format === 'pdf') return sendPdf(res, ad + '.pdf', 'Tarihli Envanter · ' + tarih, rows, SUTUNLAR);
   res.json(rows);

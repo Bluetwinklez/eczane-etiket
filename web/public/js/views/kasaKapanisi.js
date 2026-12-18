@@ -221,7 +221,7 @@
                 <tr><td>Kredi kartı</td><td class="num">${UI.tl(x.kart)}</td></tr>
                 <tr><td>SGK</td><td class="num">${UI.tl(x.sgk)}</td></tr>
                 <tr><td>Veresiye</td><td class="num">${UI.tl(x.veresiye)}</td></tr>
-                <tr><td>İade</td><td class="num">-${UI.tl(x.iade)}</td></tr>
+                <tr><td>İade</td><td class="num">${x.iade > 0 ? '-' + UI.tl(x.iade) : UI.tl(0)}</td></tr>
                 <tr><td>Kasa giriş / çıkış</td><td class="num">${UI.tl(x.kasa_giris)} / ${UI.tl(x.kasa_cikis)}</td></tr>
                 <tr><td><b>Toplam ciro</b></td><td class="num"><b>${UI.tl(x.toplam)}</b></td></tr>
               </tbody></table>
