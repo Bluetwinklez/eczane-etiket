@@ -277,6 +277,53 @@ test('sürüm 15 açılışta ikinci sayım tablolarını ve dizinlerini kurar, 
   }
 });
 
+test('sürüm 18 açılışta normalleştirilmiş GTIN+seri ve okuma kimliği tekil dizinlerini kurar, eski veriyi temizler', () => {
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-kk-p02-');
+  try {
+    ac(dbYolu);
+    let sayimId;
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      vt.exec(`
+        DROP INDEX IF EXISTS uq_sayim_karekodlari_norm_gtin_seri;
+        DROP INDEX IF EXISTS uq_sayim_karekodlari_okuma;
+        INSERT INTO sayimlar (sube_id, kullanici_id, tur, aciklama) VALUES (1, 1, 'karekod', 'Deneme P0-2 Göç');
+      `);
+      sayimId = vt.prepare('SELECT last_insert_rowid() AS id').get().id;
+      vt.prepare(`INSERT INTO sayim_karekodlari (sayim_id, gtin, seri_no, skt, ilac_id, okuma_id)
+        VALUES (?, '08699504010012', 'GOC-S1', '2029-12-31', NULL, 'goc-okuma-01')`).run(sayimId);
+      vt.prepare(`INSERT INTO sayim_karekodlari (sayim_id, gtin, seri_no, skt, ilac_id, okuma_id)
+        VALUES (?, '8699504010012', 'GOC-S1', '2029-12-31', 1, 'goc-okuma-02')`).run(sayimId);
+      vt.exec('PRAGMA user_version = 18;');
+    } finally {
+      vt.close();
+    }
+    assert.ok(ac(dbYolu).v >= 19);
+    const yeni = new DatabaseSync(dbYolu);
+    try {
+      const dizinler = yeni.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all().map((r) => r.name);
+      assert.ok(dizinler.includes('uq_sayim_karekodlari_norm_gtin_seri'));
+      assert.ok(dizinler.includes('uq_sayim_karekodlari_okuma'));
+      const kalan = yeni.prepare('SELECT gtin, ilac_id FROM sayim_karekodlari WHERE sayim_id = ?').all(sayimId);
+      assert.equal(kalan.length, 1);
+      assert.equal(kalan[0].gtin, '8699504010012');
+      assert.equal(kalan[0].ilac_id, 1);
+      // Başında sıfır olan GTIN ile aynı seri veritabanı düzeyinde reddedilir
+      const ekle = yeni.prepare(`INSERT INTO sayim_karekodlari (sayim_id, gtin, seri_no, okuma_id)
+        VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`);
+      assert.equal(ekle.run(sayimId, '08699504010012', 'GOC-S1', 'goc-okuma-03').changes, 0);
+      // Aynı okuma kimliği farklı seriyle de ikinci kez eklenemez
+      assert.equal(ekle.run(sayimId, '8699504010012', 'GOC-S2', 'goc-okuma-02').changes, 0);
+      // Farklı seri yeni kimlikle eklenebilir
+      assert.equal(ekle.run(sayimId, '8699504010012', 'GOC-S2', 'goc-okuma-04').changes, 1);
+    } finally {
+      yeni.close();
+    }
+  } finally {
+    temizle();
+  }
+});
+
 test('yeni sayım tabloları yedeğe girer', () => {
   const kaynak = require('node:fs').readFileSync(path.join(WEB_KOK, 'server', 'yedek.js'), 'utf8');
   const liste = kaynak.slice(kaynak.indexOf('const TABLO_SIRASI'), kaynak.indexOf('];', kaynak.indexOf('const TABLO_SIRASI')));

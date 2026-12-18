@@ -835,12 +835,18 @@
       titresim: titresimDeseni === 'kisa' ? 25 : tur === 'yeni' ? 35 : tur === 'zaten' ? [25, 50, 25] : [120, 60, 120]
     };
   }
-  function bildir(tur, { ses: sesAcik = true, titresim = true, sessiz = false, sesSeviyesi, titresimDeseni } = {}) {
-    if (sessiz) return;
+  const TEKRAR_BILDIRIM_ARALIGI = 800;
+  let sonTekrarBildirim = -Infinity;
+  function bildir(tur, { ses: sesAcik = true, titresim = true, sessiz = false, sesSeviyesi, titresimDeseni, simdi = Date.now() } = {}) {
+    if (sessiz) return false;
+    if (tur === 'zaten') {
+      if (simdi - sonTekrarBildirim < TEKRAR_BILDIRIM_ARALIGI) return false;
+      sonTekrarBildirim = simdi;
+    }
     const nav = kok.navigator;
     const ayar = geriBildirimAyari(tur, { sesSeviyesi, titresimDeseni });
     if (titresim && nav && typeof nav.vibrate === 'function') nav.vibrate(ayar.titresim);
-    if (!sesAcik || !ses) return;
+    if (!sesAcik || !ses) return true;
     try {
       const o = ses.createOscillator();
       const g = ses.createGain();
@@ -851,10 +857,11 @@
       o.start();
       o.stop(ses.currentTime + (tur === 'yeni' ? 0.06 : 0.12));
     } catch { /* Ses çıkmazsa titreşim yeterli. */ }
+    return true;
   }
 
   return {
-    UYARI_METINLERI, dosemeler, adayBolgeler, gri, uyarlanirKontrast, kareKalitesiOlc, hareketOlc,
+    UYARI_METINLERI, TEKRAR_BILDIRIM_ARALIGI, dosemeler, adayBolgeler, gri, uyarlanirKontrast, kareKalitesiOlc, hareketOlc,
     dinamikKenarHesapla, uyarlanirAralikHesapla, kameraAnalizAyari, kameraHazirMi, geriBildirimAyari,
     bolgeImzasi, kutuOrtusmeOrani, bolgeDegismediMi, kodCokKucukMu, ekranKoordinati,
     okuyucuKur, cokluCoz, baslat, hataSinifla, sesHazirla, bildir, zxingHazirla

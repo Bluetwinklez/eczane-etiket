@@ -1948,11 +1948,14 @@ window.EczamRafSayim = (M) => {
           location.hash = tamEkran ? '#/tara' : '#/raf-sayim';
           return;
         }
+        let paketBildirim = null;
         for (const x of taslak.okumalar) {
           if (!x.sonuc || once.has(x.id)) continue;
           const durum = C.kutuDurumu(x);
-          bildir(durum === 'onayli' ? 'yeni' : durum === 'tekrar' ? 'zaten' : 'uyari');
+          const tur = durum === 'onayli' ? 'yeni' : durum === 'tekrar' ? 'zaten' : 'uyari';
+          if (tur === 'uyari' || (tur === 'yeni' && paketBildirim !== 'uyari') || !paketBildirim) paketBildirim = tur;
         }
+        if (paketBildirim) bildir(paketBildirim);
         const yanlisRaf = ek('yanlisRaf') && taslak.okumalar.find((x) => !once.has(x.id) && x.sonuc?.raf_uyarisi);
         if (yanlisRaf) toast(`! ${cevir(EK_AYARLAR.yanlisRaf)} · ${cevir('Beklenen raf')} ${yanlisRaf.sonuc.raf_uyarisi.beklenen_raf}`);
         guncelle();
@@ -2003,12 +2006,16 @@ window.EczamRafSayim = (M) => {
         rafEtiketiAraniyor = false;
       }
     }
-    function yeniOkumayiGoster(o) {
-      sonKarti(o, false, { taslak, tamEkran });
-      yereldeAdBul(o.gtin).then((ad) => {
-        if (canli() && !kayitDurduruldu && C.okumaAdiYaz(taslak, o, ad)) {
-          kaydet().catch(() => {});
-        }
+    function yeniOkumayiGoster(okumalar) {
+      const liste = Array.isArray(okumalar) ? okumalar : [okumalar];
+      const son = liste[liste.length - 1];
+      if (!son) return;
+      sonKarti(son, false, { taslak, tamEkran });
+      yereldeAdBul(son.gtin).then((ad) => {
+        if (!canli() || kayitDurduruldu || !ad) return;
+        let yazildi = false;
+        for (const o of liste) if (C.okumaAdiYaz(taslak, o, ad)) yazildi = true;
+        if (yazildi) kaydet().catch(() => {});
       });
       kaydet().catch(() => {});
       esitlePlanla();
@@ -2028,7 +2035,7 @@ window.EczamRafSayim = (M) => {
         if (!canli() || kayitDurduruldu) return;
         const okumalar = C.serisizAdetEkle(taslak, ham, girdi.valueAsNumber);
         if (!okumalar.length) return;
-        yeniOkumayiGoster(okumalar[okumalar.length - 1]);
+        yeniOkumayiGoster(okumalar);
         perde.remove();
       };
     }

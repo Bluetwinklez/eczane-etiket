@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 18;
+const SEMA_SURUMU = 19;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2585,6 +2585,42 @@ db.exec(`
     stok INTEGER NOT NULL,
     PRIMARY KEY (sayim_id, ilac_id)
   )`);
+  // Karekod P0-2 (SEMA_SURUMU 19): sayım içinde normalleştirilmiş GTIN + seri ve okuma kimliği
+  // veritabanı düzeyinde tekil olsun (başındaki sıfır farklıysa da aynı kutu ikinci kez eklenmez).
+  db.exec(`
+    DELETE FROM sayim_karekodlari
+    WHERE id IN (
+      SELECT k1.id
+      FROM sayim_karekodlari k1
+      JOIN sayim_karekodlari k2
+        ON k2.sayim_id = k1.sayim_id
+       AND ltrim(trim(k2.gtin), '0') = ltrim(trim(k1.gtin), '0')
+       AND k2.seri_no = k1.seri_no
+       AND (
+         (k2.ilac_id IS NOT NULL AND k1.ilac_id IS NULL)
+         OR ((k2.ilac_id IS NOT NULL) = (k1.ilac_id IS NOT NULL) AND k2.id < k1.id)
+       )
+    );
+    UPDATE sayim_karekodlari
+    SET gtin = ltrim(trim(gtin), '0')
+    WHERE gtin != ltrim(trim(gtin), '0')
+      AND ltrim(trim(gtin), '0') != '';
+    UPDATE sayim_karekodlari
+    SET okuma_id = NULL
+    WHERE okuma_id IS NOT NULL
+      AND id IN (
+        SELECT k1.id
+        FROM sayim_karekodlari k1
+        JOIN sayim_karekodlari k2
+          ON k2.sayim_id = k1.sayim_id
+         AND k2.okuma_id = k1.okuma_id
+         AND k2.id < k1.id
+      );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_sayim_karekodlari_norm_gtin_seri
+      ON sayim_karekodlari (sayim_id, ltrim(trim(gtin), '0'), seri_no);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_sayim_karekodlari_okuma
+      ON sayim_karekodlari (sayim_id, okuma_id) WHERE okuma_id IS NOT NULL;
+  `);
 } // semaKur() sonu
 
 // Eksik hazir kurallari ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir
