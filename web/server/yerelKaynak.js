@@ -570,16 +570,16 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 function Ac-Kaynak([string]$d) {
   $b = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
-  $b['Data Source'] = $sunucu
-  $b['Initial Catalog'] = $d
-  $b['Integrated Security'] = ($null -eq $kimlik)
-  $b['ApplicationIntent'] = [System.Data.SqlClient.ApplicationIntent]::ReadOnly
-  $b['Encrypt'] = $true
-  $b['TrustServerCertificate'] = $true
-  $b['Connect Timeout'] = 5
-  $b['Pooling'] = $false
+  $b.set_DataSource($sunucu)
+  $b.set_InitialCatalog($d)
+  $b.set_IntegratedSecurity(($null -eq $kimlik))
+  $b.set_ApplicationIntent([System.Data.SqlClient.ApplicationIntent]::ReadOnly)
+  $b.set_Encrypt($true)
+  $b.set_TrustServerCertificate($true)
+  $b.set_ConnectTimeout(15)
+  $b.set_Pooling($false)
   $cn = New-Object System.Data.SqlClient.SqlConnection
-  $cn.ConnectionString = $b.ConnectionString
+  $cn.ConnectionString = $b.get_ConnectionString()
   if ($null -ne $kimlik) { $cn.Credential = $kimlik }
   try { $cn.Open(); return $cn } catch { $cn.Dispose(); throw }
 }`;
@@ -662,7 +662,7 @@ try {
   $cn = Ac-Kaynak 'master'
   try {
     $c = $cn.CreateCommand()
-    $c.CommandText = 'SELECT name, HAS_DBACCESS(name) FROM sys.databases WHERE database_id > 4 AND state = 0 ORDER BY name'
+    $c.CommandText = 'SELECT name, CONVERT(int, HAS_DBACCESS(name)) FROM sys.databases WHERE database_id > 4 AND state = 0 ORDER BY name'
     $r = $c.ExecuteReader()
     $dbs = @(while ($r.Read()) { @{ ad = $r.GetString(0); satir = $null; durum = 'izin_yok'; erisim = (!$r.IsDBNull(1) -and $r.GetInt32(1) -eq 1) } })
   } finally { $cn.Dispose() }

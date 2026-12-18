@@ -114,9 +114,17 @@ if (process.platform === 'win32' && process.env.GITHUB_ACTIONS === 'true') {
     `);
     const ayar = Y.sqlAyarlari({ sunucu, giris: 'windows' });
     const deneme = await Y.sqlDene(ayar);
+    // Yalnız bu üretilmiş, kimlik bilgisi içermeyen denemede PowerShell hatasını ayrıntılı göster.
+    function tani(islem) {
+      const betik = Y.BETIKLER[islem]({ ...ayar, veritabani: ad });
+      const ham = betik.replace('function Hata-Kodu($e) {', 'function Hata-Kodu($e) { throw $e');
+      t.diagnostic(calistir('powershell.exe', '-NoProfile', '-NonInteractive', '-Command', ham));
+    }
+    if (deneme.durum !== 'baglandi' || deneme.veritabanlari[0]?.durum !== 'baglandi') tani('sqlDene');
     assert.equal(deneme.durum, 'baglandi');
     assert.equal(deneme.veritabanlari.find(v => v.ad === ad)?.satir, 1);
     const onizleme = await Y.sqlSecileniOku(ayar, ad);
+    if (onizleme.uyarilar.length) tani('sqlListele');
     assert.deepEqual(onizleme.uyarilar, []);
     const tablo = onizleme.tablolar.find(v => v.sql_kaynak.tablo === 'Ornek');
     assert.deepEqual(tablo.satirlar[0].slice(0, 2), ['Ürün', '12.75']);
