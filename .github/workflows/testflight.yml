@@ -198,8 +198,8 @@ jobs:
             -archivePath "$RUNNER_TEMP/Eczam.xcarchive"
 
           apps=("$RUNNER_TEMP/Eczam.xcarchive/Products/Applications/"*.app)
-          codesign -d --entitlements - "${apps[0]}" > "$RUNNER_TEMP/eczam-entitlements.plist"
-          aps_val="$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$RUNNER_TEMP/eczam-entitlements.plist" 2>/dev/null || true)"
+          codesign -d --entitlements :- "${apps[0]}" > "$RUNNER_TEMP/eczam-entitlements.plist" 2>/dev/null || true
+          if ! aps_val="$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$RUNNER_TEMP/eczam-entitlements.plist" 2>/dev/null)"; then aps_val=""; fi
           if [[ "${USE_PUSH_NOTIFICATIONS:-0}" == "1" ]]; then
             [[ "$aps_val" == "production" ]] || { echo '::error::Arşiv üretim Push Notifications yetkisi içermiyor'; exit 1; }
           else
