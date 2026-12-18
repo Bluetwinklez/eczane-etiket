@@ -44,7 +44,7 @@
       }
     });
     kutu.querySelectorAll('[data-sensor-iptal]').forEach((b) => b.addEventListener('click', async () => {
-      if (!(await UI.confirmSil('Bu cihaz bağlantısı iptal edilsin mi?'))) return;
+      if (!(await UI.onay('Bu cihaz bağlantısı iptal edilsin mi?', { onayMetni: 'Bağlantıyı iptal et', tehlikeli: true }))) return;
       try {
         await Api.del('/api/kalite/sensorler/' + b.dataset.sensorIptal);
         await sensorleriCiz(kutu);

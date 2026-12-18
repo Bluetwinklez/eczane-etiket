@@ -142,7 +142,7 @@
     const iptalBtn = modal.querySelector('[data-action="plan-iptal"]');
     if (iptalBtn) {
       iptalBtn.addEventListener('click', async () => {
-        if (!(await UI.confirmSil('Ödeme planı iptal edilsin mi? Müşterinin borcu değişmez.'))) return;
+        if (!(await UI.onay('Ödeme planı iptal edilsin mi? Müşterinin borcu değişmez.', { onayMetni: 'Planı iptal et', tehlikeli: true }))) return;
         try {
           await Api.del(`/api/veresiye/plan/${iptalBtn.dataset.plan}`);
           UI.toast('Ödeme planı iptal edildi', 'success');

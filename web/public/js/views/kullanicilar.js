@@ -173,7 +173,7 @@
         const btn = e.target.closest('button[data-action]');
         if (!btn) return;
         if (btn.dataset.action === 'oturumlari-kapat') {
-          if (!(await UI.confirmSil('Bu kullanıcının tüm açık oturumları kapatılsın mı?'))) return;
+          if (!(await UI.onay('Bu kullanıcının tüm açık oturumları kapatılsın mı?', { onayMetni: 'Oturumları kapat', tehlikeli: true }))) return;
           try {
             const sonuc = await Api.del(`/api/kullanicilar/${btn.dataset.id}/oturumlar`);
             UI.toast(`${sonuc.kapatilan} oturum kapatıldı`, 'success');
@@ -183,7 +183,7 @@
           return;
         }
         if (btn.dataset.action === 'iki-adim') {
-          if (!(await UI.confirmSil('Bu kullanıcının iki adımlı girişi sıfırlanıp açık oturumları kapatılsın mı?'))) return;
+          if (!(await UI.onay('Bu kullanıcının iki adımlı girişi sıfırlanıp açık oturumları kapatılsın mı?', { onayMetni: 'İki adımlı girişi sıfırla', tehlikeli: true }))) return;
           try {
             await Api.post(`/api/kullanicilar/${btn.dataset.id}/iki-adim-sifirla`);
             UI.toast('İki adımlı giriş sıfırlandı', 'success');

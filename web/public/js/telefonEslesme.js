@@ -85,7 +85,7 @@ const TelefonEslesme = (function () {
   }
 
   async function cihazKaldir(dugme) {
-    if (!(await UI.confirmSil('Bu telefon kaldırılsın mı? Yeniden bağlanmak için bilgisayarda tekrar onay gerekir.'))) return;
+    if (!(await UI.onay('Bu telefon kaldırılsın mı? Yeniden bağlanmak için bilgisayarda tekrar onay gerekir.', { onayMetni: 'Telefonu kaldır', tehlikeli: true }))) return;
     try {
       await Api.del('/api/mobil-eslesme/cihazlar/' + encodeURIComponent(dugme.dataset.telefon));
       dugme.closest('tr').remove();

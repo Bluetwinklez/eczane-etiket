@@ -125,7 +125,7 @@
         ciz(hedef, ilac, yazma);
       });
       b('#rh-olustur', async (e) => {
-        if (r && d.kaynak === 'eczaci' && !(await UI.confirmSil(WebDil.t("Eczacı düzenlemesi yapay zeka çıktısıyla değiştirilecek. Devam edilsin mi?")))) return;
+        if (r && d.kaynak === 'eczaci' && !(await UI.onay(WebDil.t("Eczacı düzenlemesi yapay zeka çıktısıyla değiştirilecek. Devam edilsin mi?"), { onayMetni: 'Rehberi yeniden oluştur', tehlikeli: true }))) return;
         e.target.disabled = true;
         e.target.textContent = 'Hazırlanıyor… (yarım dakika sürebilir)';
         try {

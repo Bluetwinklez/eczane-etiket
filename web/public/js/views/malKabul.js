@@ -434,7 +434,7 @@
           satirlariCiz();
           UI.closeModal(modal);
           const atlanan = v.satirlar.length - yeni.length;
-          UI.toast(`${yeni.length} satır forma aktarıldı${atlanan ? `, ${atlanan} satır atlandı` : ''}. Kontrol edip kaydedin.`, atlanan ? 'error' : 'success');
+          UI.toast(`${yeni.length} satır forma aktarıldı${atlanan ? `, ${atlanan} satır atlandı` : ''}. Kontrol edip kaydedin.`, atlanan ? 'info' : 'success');
         });
       }
 
@@ -480,7 +480,7 @@
           } catch (err) {
             // Ayni fatura daha once islenmis: eczaci bilerek onaylarsa yine kaydedilir
             if (!(err.data && err.data.mukerrer)) throw err;
-            if (!(await UI.confirmSil(`${err.message} Yine de stoğa kaydedilsin mi?`))) return;
+            if (!(await UI.onay(`${err.message} ${WebDil.t('Yine de stoğa kaydedilsin mi?')}`, { onayMetni: 'Stoğa kaydet', tehlikeli: true }))) return;
             k = await gonder({ mukerrer_onay: true });
           }
           UI.toast(`Mal kabul #${k.id} kaydedildi, stoğa işlendi`, 'success');
