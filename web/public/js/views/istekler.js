@@ -15,17 +15,17 @@
           <h3>Yeni İstek / Eksik Kaydı</h3>
           <form id="ist-form" class="form-grid">
             <div><label>Kayıtlı Müşteri</label>${window.UrunSecici.html({ name: 'musteri_id', musteri: true, gerekli: false })}</div>
-            <div class="ist-kayitsiz"><label>Müşteri Adı</label><input name="musteri_adi" /></div>
-            <div class="ist-kayitsiz"><label>Telefon</label><input name="telefon" /></div>
+            <div class="ist-kayitsiz"><label for="ist-musteri-adi">Müşteri Adı</label><input id="ist-musteri-adi" name="musteri_adi" /></div>
+            <div class="ist-kayitsiz"><label for="ist-telefon">Telefon</label><input id="ist-telefon" name="telefon" /></div>
             <div><label>Ürün (katalogdan)</label>${window.UrunSecici.html({ name: 'ilac_id', gerekli: false })}</div>
-            <div><label>veya Ürün Adı</label><input name="urun_adi" placeholder="Katalogda olmayan ürün" /></div>
-            <div><label>Adet</label><input name="adet" type="number" min="1" value="1" /></div>
-            <div style="grid-column:1/-1"><label>Not</label><input name="notlar" /></div>
+            <div><label for="ist-urun-adi">veya Ürün Adı</label><input id="ist-urun-adi" name="urun_adi" placeholder="Katalogda olmayan ürün" /></div>
+            <div><label for="ist-adet">Adet</label><input id="ist-adet" name="adet" type="number" min="1" value="1" /></div>
+            <div style="grid-column:1/-1"><label for="ist-notlar">Not</label><input id="ist-notlar" name="notlar" /></div>
             <div><button type="submit">Kaydet</button></div>
           </form>
         </div>
         <div class="toolbar">
-          <select id="ist-filtre" style="max-width:200px">
+          <select id="ist-filtre" aria-label="${WebDil.t('İstek durumu filtresi')}" style="max-width:200px">
             <option value="acik" selected>Açık istekler</option>
             <option value="teslim_edildi">Teslim edilenler</option>
             <option value="iptal">İptal edilenler</option>

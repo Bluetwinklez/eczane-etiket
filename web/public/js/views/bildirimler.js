@@ -15,9 +15,9 @@
           <h3>Toplu Mesaj</h3>
           <p class="form-ipucu">Yalnızca müşteri kartında <b>ticari ileti onayı (İYS)</b> işaretli olan ve telefonu/e-postası kayıtlı müşterilere gönderilir. Mesajda {ad} ve {adsoyad} kullanılabilir.</p>
           <form id="toplu-form" class="form-grid">
-            <div><label>Alıcı Grubu</label><select name="segment">${segmentler.map((s) => `<option value="${s.kod}">${UI.esc(WebDil.t(s.ad))}</option>`).join('')}</select></div>
-            <div><label>Kanal</label><select name="kanal"><option value="sms">SMS</option><option value="email">E-posta</option></select></div>
-            <div style="grid-column:1/-1"><label>Mesaj <span class="form-ipucu" id="toplu-sayac"></span></label><textarea name="mesaj" rows="3" placeholder="Merhaba {ad}, dermokozmetik ürünlerde %15 indirim başladı!"></textarea></div>
+            <div><label for="toplu-segment">Alıcı Grubu</label><select id="toplu-segment" name="segment">${segmentler.map((s) => `<option value="${s.kod}">${UI.esc(WebDil.t(s.ad))}</option>`).join('')}</select></div>
+            <div><label for="toplu-kanal">Kanal</label><select id="toplu-kanal" name="kanal"><option value="sms">SMS</option><option value="email">E-posta</option></select></div>
+            <div style="grid-column:1/-1"><label for="toplu-mesaj">Mesaj <span class="form-ipucu" id="toplu-sayac"></span></label><textarea id="toplu-mesaj" name="mesaj" rows="3" placeholder="Merhaba {ad}, dermokozmetik ürünlerde %15 indirim başladı!"></textarea></div>
             <div><button type="button" class="secondary" id="toplu-onizle">Önizle</button> <button type="submit" id="toplu-gonder" disabled>Gönder</button></div>
           </form>
           <div id="toplu-sonuc"></div>
@@ -35,14 +35,14 @@
                 ${window.UrunSecici.html({ name: 'musteri_id', musteri: true })}
               </div>
               <div>
-                <label>Kanal</label>
-                <select name="kanal">
+                <label for="bildirim-kanal">Kanal</label>
+                <select id="bildirim-kanal" name="kanal">
                   <option value="email">E-posta</option>
                   <option value="sms">SMS</option>
                 </select>
               </div>
             </div>
-            <div><label>Mesaj</label><textarea name="mesaj" rows="2" required placeholder="örn. İlacınız hazır, eczaneden teslim alabilirsiniz."></textarea></div>
+            <div><label for="bildirim-mesaj">Mesaj</label><textarea id="bildirim-mesaj" name="mesaj" rows="2" required placeholder="örn. İlacınız hazır, eczaneden teslim alabilirsiniz."></textarea></div>
             <button type="submit">Gönder</button>
           </form>
         </div>

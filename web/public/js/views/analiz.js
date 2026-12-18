@@ -29,7 +29,7 @@
         ${
           yazabilir
             ? `<form id="hedef-form" class="toolbar" style="margin:8px 0 0">
-                <input name="hedef_tutar" type="number" min="1" step="any" placeholder="Hedef tutar (TL)" value="${h.hedef || ''}" style="max-width:220px" />
+                <input name="hedef_tutar" type="number" min="1" step="any" placeholder="Hedef tutar (TL)" aria-label="${WebDil.t('Hedef tutar (TL)')}" value="${h.hedef || ''}" style="max-width:220px" />
                 <button type="submit">Hedefi Kaydet</button>
               </form>`
             : ''
@@ -80,8 +80,8 @@
                 <div class="toolbar" style="margin:0 0 10px">
                   <h3 style="margin:0">Saatlik Yoğunluk Haritası</h3>
                   <div class="spacer"></div>
-                  <select id="isi-gun" style="max-width:140px"><option value="7">Son 7 gün</option><option value="30" selected>Son 30 gün</option><option value="90">Son 90 gün</option></select>
-                  <select id="isi-olcu" style="max-width:140px"><option value="adet">Satış adedi</option><option value="ciro">Ciro</option></select>
+                  <select id="isi-gun" aria-label="${WebDil.t('Yoğunluk dönemi')}" style="max-width:140px"><option value="7">Son 7 gün</option><option value="30" selected>Son 30 gün</option><option value="90">Son 90 gün</option></select>
+                  <select id="isi-olcu" aria-label="${WebDil.t('Yoğunluk ölçüsü')}" style="max-width:140px"><option value="adet">Satış adedi</option><option value="ciro">Ciro</option></select>
                 </div>
                 <div id="isi-icerik"></div>
                 <p class="form-ipucu" id="isi-ozet"></p>

@@ -24,12 +24,12 @@
           <p class="form-ipucu">Medula'ya girdiğiniz reçeteler (ilaç, adet, tutar, karekod) SGK'nın resmi "Eczane Stok Bilgileri" servisinden alınır. Yalnızca <b>Canlı</b> bağlantıda her reçete satış olarak kaydedilir ve stoktan düşer; deneme ve test sunucusunda yalnızca önizleme gösterilir. Aynı reçete iki kez alınmaz.</p>
           <p>Durum: <b>${MOD_ADI[m.mod]}</b> · Eczane kodu: <b>${UI.esc(m.eczane_kodu || '-')}</b> · ${kimlikNotu(m.kimlik_var, 'MEDULA_KULLANICI ve MEDULA_SIFRE')}</p>
           ${admin ? `<form id="md-ayar" class="form-grid">
-            <div><label>Bağlantı</label><select name="mod">${secenek(['kapali', 'deneme', 'test', 'canli'], m.mod)}</select></div>
-            <div><label>Medula eczane kodu</label><input name="eczane_kodu" value="${UI.esc(m.eczane_kodu)}" maxlength="8" inputmode="numeric" /></div>
+            <div><label for="md-mod">Bağlantı</label><select id="md-mod" name="mod">${secenek(['kapali', 'deneme', 'test', 'canli'], m.mod)}</select></div>
+            <div><label for="md-eczane-kodu">Medula eczane kodu</label><input id="md-eczane-kodu" name="eczane_kodu" value="${UI.esc(m.eczane_kodu)}" maxlength="8" inputmode="numeric" /></div>
             <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" name="otomatik" style="width:auto" ${m.otomatik ? 'checked' : ''} /> Gün içinde yarım saatte bir kendiliğinden al</label></div>
             <div style="align-self:end"><button type="submit">Kaydet</button></div>
           </form>` : ''}
-          <div class="toolbar" style="margin-top:8px"><input type="date" id="md-tarih" value="${UI.bugun()}" style="width:auto" />
+          <div class="toolbar" style="margin-top:8px"><input type="date" id="md-tarih" aria-label="${WebDil.t('Reçete tarihi')}" value="${UI.bugun()}" style="width:auto" />
             <button id="md-al" ${m.hazir ? '' : 'disabled'}>Reçeteleri al</button>
             <span class="form-ipucu" id="md-son">${m.son ? `Son: ${new Date(m.son.zaman).toLocaleString('tr-TR')} · ${m.son.aktarilan} yeni reçete` : ''}</span></div>
           ${m.son_hata ? `<p><span class="badge danger">Kendiliğinden alma başarısız</span> <small>${new Date(m.son_hata.zaman).toLocaleString('tr-TR')} · ${UI.esc(m.son_hata.mesaj)}</small></p>` : ''}
@@ -49,10 +49,10 @@
             ${i.deneme_kaydi ? `<br><span class="badge muted">Deneme kaydı: ${i.deneme_kaydi}</span> <small>Deneme modunda oluştu, İTS'ye gerçekte gitmedi.</small>${admin ? ' <button type="button" class="secondary" id="its-deneme-sil">Deneme kayıtlarını temizle</button>' : ''}` : ''}</p>
           ${admin ? `<details><summary>İTS ayarları</summary>
             <form id="its-ayar" class="form-grid" style="margin-top:8px">
-              <div><label>Bağlantı</label><select name="mod">${secenek(['kapali', 'deneme', 'canli'], i.mod)}</select></div>
-              <div><label>Eczane GLN</label><input name="gln" value="${UI.esc(i.gln)}" maxlength="13" inputmode="numeric" /></div>
-              <div><label>Elden satış GLN (İTS'nin verdiği)</label><input name="elden_gln" value="${UI.esc(i.elden_gln)}" maxlength="13" inputmode="numeric" /></div>
-              ${Object.entries(d.its_servisleri).map(([t, ad]) => `<div><label>${UI.esc(ad)} servis adresi</label><input name="adres_${t}" value="${UI.esc(i.adresler[t] || '')}" placeholder="https://..." /></div>`).join('')}
+              <div><label for="its-ayar-mod">Bağlantı</label><select id="its-ayar-mod" name="mod">${secenek(['kapali', 'deneme', 'canli'], i.mod)}</select></div>
+              <div><label for="its-ayar-gln">Eczane GLN</label><input id="its-ayar-gln" name="gln" value="${UI.esc(i.gln)}" maxlength="13" inputmode="numeric" /></div>
+              <div><label for="its-ayar-elden-gln">Elden satış GLN (İTS'nin verdiği)</label><input id="its-ayar-elden-gln" name="elden_gln" value="${UI.esc(i.elden_gln)}" maxlength="13" inputmode="numeric" /></div>
+              ${Object.entries(d.its_servisleri).map(([t, ad]) => `<div><label for="its-ayar-adres-${t}">${UI.esc(ad)} servis adresi</label><input id="its-ayar-adres-${t}" name="adres_${t}" value="${UI.esc(i.adresler[t] || '')}" placeholder="https://..." /></div>`).join('')}
               <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" name="b_alim" style="width:auto" ${i.bildirimler.alim ? 'checked' : ''} /> Mal kabulü bildir</label></div>
               <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" name="b_satis" style="width:auto" ${i.bildirimler.satis ? 'checked' : ''} /> Elden satışı bildir</label></div>
               <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" name="b_satis_iptal" style="width:auto" ${i.bildirimler.satis_iptal ? 'checked' : ''} /> Satış iadesini bildir</label></div>
@@ -62,15 +62,15 @@
           </details>` : ''}
           <details style="margin-top:8px"><summary>Elle bildirim (depoya iade, eczaneye devir, deaktivasyon)</summary>
             <form id="its-elle" class="form-grid" style="margin-top:8px">
-              <div><label>Tür</label><select name="tip"><option value="iade">Depoya iade</option><option value="devir">Başka eczaneye devir</option><option value="deaktivasyon">Deaktivasyon (imha/kayıp)</option></select></div>
-              <div><label>Karşı GLN</label><input name="togln" maxlength="13" inputmode="numeric" /></div>
-              <div><label>Sebep kodu (deaktivasyon)</label><input name="ds" maxlength="2" inputmode="numeric" /></div>
-              <div><label>Açıklama</label><input name="aciklama" maxlength="100" /></div>
-              <div style="grid-column:1/-1"><label>Karekodlar (her satıra bir kutu)</label><textarea name="karekodlar" rows="4"></textarea></div>
+              <div><label for="its-elle-tip">Tür</label><select id="its-elle-tip" name="tip"><option value="iade">Depoya iade</option><option value="devir">Başka eczaneye devir</option><option value="deaktivasyon">Deaktivasyon (imha/kayıp)</option></select></div>
+              <div><label for="its-elle-togln">Karşı GLN</label><input id="its-elle-togln" name="togln" maxlength="13" inputmode="numeric" /></div>
+              <div><label for="its-elle-ds">Sebep kodu (deaktivasyon)</label><input id="its-elle-ds" name="ds" maxlength="2" inputmode="numeric" /></div>
+              <div><label for="its-elle-aciklama">Açıklama</label><input id="its-elle-aciklama" name="aciklama" maxlength="100" /></div>
+              <div style="grid-column:1/-1"><label for="its-elle-karekodlar">Karekodlar (her satıra bir kutu)</label><textarea id="its-elle-karekodlar" name="karekodlar" rows="4"></textarea></div>
               <div><button type="submit">Kuyruğa ekle</button></div>
             </form>
           </details>
-          <div class="toolbar" style="margin-top:8px"><select id="its-filtre"><option value="">Tümü</option><option value="hata">Hatalı</option><option value="reddedildi">Reddedilen</option><option value="bekliyor">Bekleyen</option></select>
+          <div class="toolbar" style="margin-top:8px"><select id="its-filtre" aria-label="${WebDil.t('Bildirim durumu filtresi')}"><option value="">Tümü</option><option value="hata">Hatalı</option><option value="reddedildi">Reddedilen</option><option value="bekliyor">Bekleyen</option></select>
             <div class="spacer"></div><button class="secondary" id="its-gonder" ${i.mod === 'kapali' ? 'disabled' : ''}>Şimdi gönder</button></div>
           <div class="tablo-kaydir"><table><thead><tr><th>Zaman</th><th>Tür</th><th>Ürün</th><th>Seri no</th><th>Durum</th><th>Açıklama</th><th></th></tr></thead><tbody id="its-liste"></tbody></table></div>
         </div>`;

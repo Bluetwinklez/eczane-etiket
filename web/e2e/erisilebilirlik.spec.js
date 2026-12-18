@@ -1,5 +1,18 @@
+/* global NAV, TITLES, menuIcinRolUygunMu -- page.evaluate icindeki kod tarayicida calisir */
+const { randomBytes } = require('node:crypto');
 const { AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, girisYap, menudenSec } = require('./yardimcilar');
+const { hashPassword } = require('../server/db');
+
+async function rolIleGir(page, eczam, rol) {
+  const sifre = randomBytes(16).toString('hex');
+  const { hash, salt } = hashPassword(sifre);
+  const sonuc = eczam.veritabani.prepare(`UPDATE kullanicilar SET sifre_hash = ?, sifre_salt = ?, sifre_degistirilmeli = 0
+    WHERE kullanici_adi = ?`).run(hash, salt, rol);
+  expect(sonuc.changes, rol + ' kullanıcısı hazır veride olmalı').toBe(1);
+  const yanit = await page.request.post(eczam.base + '/api/auth/login', { data: { kullanici_adi: rol, sifre } });
+  expect(yanit.status()).toBe(200);
+}
 
 test.use({ reducedMotion: 'reduce' });
 
@@ -249,3 +262,34 @@ test('sayfa başlığındaki Yeni İlaç düğmesi katalogdaki formu açar ve di
   await menudenSec(page, 'satis');
   await expect(yeniIlac).toBeHidden();
 });
+
+for (const rol of ['admin', 'eczaci']) {
+  test(`${rol} rolündeki bütün menü sayfalarında critical ve serious erişilebilirlik ihlali olmaz`, async ({ page, eczam }) => {
+    test.setTimeout(240000);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await rolIleGir(page, eczam, rol);
+    await page.goto(eczam.base);
+    await expect(page.locator('#nav a[data-key="anasayfa"]')).toBeVisible();
+    const menu = await page.evaluate(() => NAV.filter((n) => menuIcinRolUygunMu(n)).map((n) => n.key));
+    expect(menu.length).toBeGreaterThan(20);
+
+    const sorunlar = [];
+    for (const anahtar of menu) {
+      await page.evaluate((k) => { globalThis.location.hash = '#' + k; }, anahtar);
+      const baslik = await page.evaluate((k) => TITLES[k] || '', anahtar);
+      await expect(page.locator('#page-title')).toHaveText(baslik);
+      await page.waitForLoadState('networkidle');
+      await expect.poll(() => page.locator('#content').evaluate((icerik) => icerik.innerHTML.length),
+        { message: `${anahtar}: sayfa içeriği yüklenmeli` }).toBeGreaterThanOrEqual(80);
+      const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).include('#content').analyze();
+      const ciddi = violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+      if (ciddi.length) {
+        sorunlar.push({
+          sayfa: anahtar,
+          ihlaller: ciddi.map((v) => ({ id: v.id, etki: v.impact, alan: v.nodes.map((n) => n.target) }))
+        });
+      }
+    }
+    expect(sorunlar).toEqual([]);
+  });
+}
