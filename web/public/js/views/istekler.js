@@ -65,7 +65,7 @@
                 return;
               }
               if (eylem === 'yenile' || eylem === 'kapat') {
-                if (!(await UI.confirmSil('Paylaşılan mevcut bağlantı kapanacak. Devam edilsin mi?'))) return;
+                if (!(await UI.onay('Paylaşılan mevcut bağlantı kapanacak. Devam edilsin mi?', { onayMetni: 'Bağlantıyı kapat', tehlikeli: true }))) return;
               }
               const yol = '/api/istekler/hasta-baglantisi';
               if (eylem === 'kapat') {

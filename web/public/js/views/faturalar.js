@@ -81,7 +81,7 @@
       (!durum || durum.isConnected);
     const aktifMi = () => ayniGorunumMu() && container.getRootNode() === document;
     if (!aktifMi()) return false;
-    if (f.kalemler.length && !(await UI.confirmSil('Yerel OCR çalıştırılınca mevcut satırlar güncellenir. Devam edilsin mi?'))) return false;
+    if (f.kalemler.length && !(await UI.onay('Yerel OCR çalıştırılınca mevcut satırlar güncellenir. Devam edilsin mi?', { onayMetni: 'Yerel OCR çalıştır', tehlikeli: true }))) return false;
     if (!aktifMi()) return false;
     const yaz = (metin) => {
       if (!aktifMi() || !durum) return;
@@ -2315,7 +2315,7 @@
     const oku = container.querySelector('#fa-oku');
     if (oku)
       oku.addEventListener('click', async () => {
-        if (f.kalemler.length && !(await UI.confirmSil('Yeniden okununca elle yaptığınız düzeltmeler kaybolur. Devam edilsin mi?'))) return;
+        if (f.kalemler.length && !(await UI.onay('Yeniden okununca elle yaptığınız düzeltmeler kaybolur. Devam edilsin mi?', { onayMetni: 'Yeniden oku', tehlikeli: true }))) return;
         // Belge bazında dış aktarım onayı (Paket 18): sayfalar yalnız bu onayla ya da şubenin kalıcı izniyle gider
         const kalici = await Api.get('/api/faturalar/yz-izni').then((d) => d.kalici_izin.acik, () => false);
         if (!kalici && !(await UI.onay('Bu faturanın sayfa görüntüleri okunmak üzere yapay zekâ hizmetine gönderilecek. Bu belge için onaylıyor musunuz?', { baslik: 'Dış hizmete gönderim', onayMetni: 'Gönder ve oku' }))) return;

@@ -54,7 +54,7 @@
           if (y) return yazdir(d.cekler.find((c) => c.id === Number(y.dataset.yazdir)));
           const i = e.target.closest('[data-iptal]');
           if (!i) return;
-          if (!(await UI.confirmSil('Çek iptal edilsin mi? Çekin parası müşteriye geri verilir ve bugünün kasasından düşülür.'))) return;
+          if (!(await UI.onay('Çek iptal edilsin mi? Çekin parası müşteriye geri verilir ve bugünün kasasından düşülür.', { onayMetni: 'Çeki iptal et', tehlikeli: true }))) return;
           try {
             await Api.post(`/api/hediye-cekleri/${i.dataset.iptal}/iptal`, {});
             UI.toast('Hediye çeki iptal edildi', 'success');

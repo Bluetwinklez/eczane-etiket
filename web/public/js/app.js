@@ -739,15 +739,16 @@ function sayfaHatasiniGoster(content, err) {
 async function rotayiRenderEt() {
   // Adres "#sayfa?alan=deger" olabilir (ornek: bildirimden suzgecli liste); sorgu sayfaya ctx.sorgu olarak gecer
   const [hashKey, hashSorgu = ''] = (location.hash || '#anasayfa').slice(1).split('?');
-  let key = hashKey || 'anasayfa';
-  const sorgu = new URLSearchParams(hashSorgu);
-  const navItem = NAV.find((n) => n.key === key);
-  if (!navItem || !menuIcinRolUygunMu(navItem)) {
-    key = 'anasayfa';
-  }
-
-  const adres = '#' + key + (hashSorgu ? '?' + hashSorgu : '');
+  const navItem = NAV.find((n) => n.key === (hashKey || 'anasayfa'));
+  let rotaHatasi = '';
+  if (!navItem) rotaHatasi = 'Sayfa bulunamadı';
+  else if (!menuIcinRolUygunMu(navItem)) rotaHatasi = 'Bu sayfaya yetkiniz yok';
+  const key = rotaHatasi ? 'anasayfa' : navItem.key;
+  const sorgu = new URLSearchParams(rotaHatasi ? '' : hashSorgu);
+  const adres = '#' + key + (!rotaHatasi && hashSorgu ? '?' + hashSorgu : '');
+  if (rotaHatasi) UI.toast(WebDil.t(rotaHatasi), 'warning');
   if (!sayfayiBirak(key, adres)) return;
+  if (rotaHatasi) history.replaceState(history.state, '', adres);
   aktifLinkiGuncelle(key);
   document.getElementById('page-title').textContent = TITLES[key] || '';
 
@@ -848,7 +849,7 @@ async function init() {
 
   document.getElementById('user-name').textContent = CURRENT_USER.ad_soyad;
   const roller = { admin: WebDil.t('Yönetici'), eczaci: WebDil.t('Eczacı'), kasiyer: WebDil.t('Kasiyer') };
-  document.getElementById('user-rol').textContent = WebDil.dil === 'en' ? roller[CURRENT_USER.rol] : CURRENT_USER.rol;
+  document.getElementById('user-rol').textContent = roller[CURRENT_USER.rol];
   const markaAlt = document.getElementById('marka-alt');
   markaAlt.textContent = WebDil.t('Eczane Paneli');
   if (!CURRENT_USER.kilitli && CURRENT_USER.sube_id) {
@@ -991,7 +992,7 @@ async function init() {
         if (!dugme) return;
         const kod = dugme.dataset.oturum;
         const tumu = kod === 'tumu';
-        if (tumu && !(await UI.confirmSil('Bu cihaz dahil tüm oturumlarınız ve bağlı telefonlarınız kapatılsın mı?'))) return;
+        if (tumu && !(await UI.onay('Bu cihaz dahil tüm oturumlarınız ve bağlı telefonlarınız kapatılsın mı?', { onayMetni: 'Oturumları kapat', tehlikeli: true }))) return;
         try {
           await Api.del('/api/auth/oturumlar' + (tumu ? '' : '/' + encodeURIComponent(kod)));
           if (tumu || liste.some((o) => o.kod === kod && o.mevcut)) window.location.href = 'login.html';

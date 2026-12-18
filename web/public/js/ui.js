@@ -17,10 +17,10 @@ const UI = (function () {
     diger: WebDil.t("Diğer")
   };
 
-  function toast(mesaj, tip) {
+  function toast(mesaj, tip = 'info') {
     const wrap = document.getElementById('toast-wrap');
     const el = document.createElement('div');
-    el.className = 'toast' + (tip ? ' ' + tip : '');
+    el.className = 'toast ' + tip;
     el.textContent = mesaj;
     wrap.appendChild(el);
     setTimeout(() => el.remove(), 3500);

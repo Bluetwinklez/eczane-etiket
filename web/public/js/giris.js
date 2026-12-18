@@ -97,8 +97,8 @@ fetch('api/health', { cache: 'no-store' })
 
 (async function init() {
   try {
-    const { user } = await Api.get('/api/auth/me');
-    await girisiTamamla(user);
+    const durum = await Api.get('/api/auth/me?yoklama=1');
+    if (durum?.user) await girisiTamamla(durum.user);
   } catch {
     // Oturum yok, giriş formunda kal.
   }

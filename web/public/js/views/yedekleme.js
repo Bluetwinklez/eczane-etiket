@@ -89,7 +89,7 @@
           UI.toast('Lütfen bir yedek dosyası seçin', 'error');
           return;
         }
-        if (!(await UI.confirmSil('Mevcut tüm veri yedekteki veriyle değiştirilecek. Önce yedek kontrol edilir ve mevcut verinin güvenlik yedeği alınır. Devam edilsin mi?'))) return;
+        if (!(await UI.onay('Mevcut tüm veri yedekteki veriyle değiştirilecek. Önce yedek kontrol edilir ve mevcut verinin güvenlik yedeği alınır. Devam edilsin mi?', { onayMetni: 'Geri yükle', tehlikeli: true }))) return;
 
         yukleBtn.disabled = true;
         sonuc.hidden = true;

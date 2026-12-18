@@ -139,6 +139,15 @@ body {
   height: 100%;
   min-width: 0;
 }
+@media (min-width: 1121px) {
+  .ust-menu > .ust-sekme { min-width: 0; }
+  .ust-menu > .ust-sekme > span:first-of-type {
+    min-width: 1em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ust-menu > .nav-diger { flex-shrink: 0; }
+}
 .ust-sekme {
   position: relative;
   display: inline-flex;
@@ -532,19 +541,21 @@ body {
 }
 .ez-top-cta:hover { background: var(--ez-accent-hover) !important; }
 
-/* 1440 px altı: menü sıkılaşır, taşma olmaz */
+/* Orta genişlikte arama simgeye iner, sekmelere daha fazla yer kalır. */
+@media (max-width: 1440px) {
+  .ez-top-search { width: 36px; padding: 0; justify-content: center; }
+  .ez-top-search :is(.ez-top-search-yazi, .ez-kbd) { display: none; }
+}
 @media (max-width: 1439px) {
   .ust-nav { padding: 0 var(--ez-bosluk-4); gap: var(--ez-bosluk-2); }
   .topbar.sayfa-ust, :root[data-tasarim="cam"] .topbar.sayfa-ust { padding: 8px var(--ez-bosluk-4) !important; }
-  .ez-top-search { width: 168px; }
   .durum-ozet-yazi { max-width: 136px; }
 }
 
 @media (max-width: 1350px) {
   .marka-alt { max-width: 96px; }
   .ust-sekme { padding: 0 8px; font-size: 12.5px; }
-  .ez-top-search { width: auto; padding: 0 8px; }
-  .ez-top-search-yazi, .durum-ozet-yazi { display: none; }
+  .durum-ozet-yazi { display: none; }
 }
 
 /* Dar ekranda üst sekmeler ve Diğer listesi aynı çekmecede açılır. */
@@ -619,7 +630,7 @@ body {
   .ust-nav .kullanici-cip { padding: 2px; width: 34px; justify-content: center; }
   .ust-nav .kullanici-cip .kc-metin { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .topbar.sayfa-ust, :root[data-tasarim="cam"] .topbar.sayfa-ust { padding: var(--ez-bosluk-2) var(--ez-bosluk-3) !important; }
-  .ez-top-search .ez-kbd, #ez-hizli-tema { display: none; }
+  #ez-hizli-tema { display: none; }
   .ez-top-cta .ez-cta-k { display: none; }
   .ust-nav :is(.durum-panel, .zil-panel) {
     position: fixed;
@@ -638,14 +649,39 @@ body {
   :root[data-tasarim="cam"] .kabuk > .topbar.sayfa-ust { display: none !important; }
 }
 
-/* Altta 96px: yüzen "Hızlı satış" düğmesi sayfanın son satırını örtmesin */
+.kabuk > .toast-wrap {
+  position: sticky;
+  top: calc(var(--ez-nav-yukseklik) + var(--ez-bosluk-2));
+  right: auto;
+  align-self: flex-end;
+  flex: 0 0 0;
+  height: 0;
+  max-width: calc(100% - 2 * var(--ez-bosluk-3));
+  margin-inline: var(--ez-bosluk-3);
+  pointer-events: none;
+}
+.kabuk > .toast-wrap .toast { flex-shrink: 0; overflow-wrap: anywhere; }
+.kabuk > .toast-wrap .toast:first-child { margin-top: var(--ez-bosluk-2); }
+.toast.info { background: var(--ez-surface); color: var(--ez-accent-fg); border: 1px solid var(--ez-accent-border); }
+.toast.warning { background: var(--ez-surface); color: var(--ez-warn); border: 1px solid var(--ez-warn-border); }
+
 .content { padding: var(--ez-bosluk-4) var(--ez-bosluk-6) 96px !important; }
-body:has(#hs-fab:not([hidden])) #content { padding-bottom: 120px !important; }
-@media (max-width: 760px) {
-  body:has(#hs-fab:not([hidden])) #content { padding-bottom: 168px !important; }
+body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) #content:not(:has(.satis-ekran)) {
+  padding-bottom: 128px !important;
+}
+body:has(.modal-backdrop, .hs-perde, [aria-modal="true"]:not([hidden]), dialog[open]) :is(#hs-fab, #asistan-pencere) {
+  visibility: hidden;
+}
+@media (min-width: 801px) {
+  body:has(.f-cubuk) #hs-fab { bottom: calc(var(--ez-alt-cubuk-yukseklik) + 22px); }
+  body:has(.f-cubuk) #asistan-pencere { bottom: calc(var(--ez-alt-cubuk-yukseklik) + max(16px, env(safe-area-inset-bottom))); }
 }
 @media (max-width: 800px) {
+  body #hs-fab { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 80px); }
   .content { padding: 14px 14px 104px !important; }
+  body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) #content:not(:has(.satis-ekran)) {
+    padding-bottom: calc(176px + env(safe-area-inset-bottom)) !important;
+  }
 }
 
 /* ==========================================================================
