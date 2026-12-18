@@ -2863,7 +2863,7 @@ window.EczamEklenti = (M) => {
                liste
                  .map(
                    (r, i) => `<div class="satir"><div class="ad">${esc(r.ad_soyad)}<small>${esc(r.ilac_adi)} · ${r.kalan_gun < 0 ? `${-r.kalan_gun} gün önce bitti` : r.kalan_gun === 0 ? 'bugün bitiyor' : `${r.kalan_gun} gün kaldı`}</small></div>${
-                     r.hatirlatildi ? '<span class="rozet yesil">Hatırlatıldı</span>' : waNumara(r.telefon) ? `<button class="hap" type="button" data-wa="${i}" style="background:#25d366;color:#fff">WhatsApp</button>` : '<span class="rozet">Telefon yok</span>'
+                     r.hatirlatildi ? '<span class="rozet yesil">Hatırlatıldı</span>' : waNumara(r.telefon) ? `<button class="hap" type="button" data-wa="${i}">WhatsApp</button>` : '<span class="rozet">Telefon yok</span>'
                    }</div>`
                  )
                  .join('')
