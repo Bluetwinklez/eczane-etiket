@@ -362,5 +362,5 @@ test('iPhone kabuğunda yerleşik barkod okuyucu yolu açık (A6)', async () => 
   context.window = context;
   vm.runInNewContext(oku('mobil-uygulama', 'www', 'baglan.js'), context);
   await get('#qr-oku').events.click();
-  assert.deepEqual(cagrilar, [{ hint: 11, cameraDirection: 1, scanOrientation: 1 }]);
+  assert.deepEqual(cagrilar.map((opts) => ({ ...opts })), [{ hint: 11, cameraDirection: 1, scanOrientation: 1 }]);
 });
