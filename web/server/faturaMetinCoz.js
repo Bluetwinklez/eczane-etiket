@@ -231,15 +231,21 @@ function satirTutarlariniAyristir(ust, sonrakiSatir = '') {
         ham = alt;
       }
     }
-    if (bulunan === null) continue;
     if (alan === 'kdv') {
       // Oran ve tutar yalnızca kendi etiketinin sınırları içinde okunur.
       if (/MATRAH/.test(parca)) continue;
       const oran = parca.match(/^\s*[:=]?\s*\(?\s*%\s*(\d+(?:[.,]\d+)?)/);
       // OCR yüzde işaretini rakam okuduğunda "(24610)" gibi parçalar genel toplam değildir.
-      if (!oran && (parca.includes('%') || /\(\s*\d/.test(parca))) continue;
+      if (!oran && (parca.includes('%') || /\(\s*\d/.test(parca))) {
+        sonuc.vergiler.push({ belirsiz: true });
+        continue;
+      }
+      if (!oran && bulunan === null) continue;
       sonuc.vergiler.push({ oran: oran ? sayiCoz(oran[1]) : null, tutar: bulunan, toplam: /^TOPLAM/.test(etiket) });
-    } else if (alan === 'toplam') {
+      continue;
+    }
+    if (bulunan === null) continue;
+    if (alan === 'toplam') {
       const oncelik = /^[ÖO]DENECEK/.test(etiket) ? 3 : /^GENEL/.test(etiket) ? 2 : 1;
       if (oncelik <= sonuc.oncelik) continue;
       sonuc.oncelik = oncelik;
@@ -357,6 +363,7 @@ function baslikAyristir(satirlar) {
   const yer = {};
   const kdvOranli = new Map();
   let kdvOnceligi = 0;
+  let kdvEksik = false;
 
   for (let i = 0; i < satirlar.length; i++) {
     const satir = satirlar[i];
@@ -400,7 +407,11 @@ function baslikAyristir(satirlar) {
     const satirTutarlari = satirTutarlariniAyristir(ust, satirlar[i + 1] || '');
     if (kdv_haric === null && satirTutarlari.kdv_haric !== null) [kdv_haric, yer.kdv_haric] = [satirTutarlari.kdv_haric, i];
     if (iskonto === null && satirTutarlari.iskonto !== null) [iskonto, yer.iskonto] = [satirTutarlari.iskonto, i];
-    for (const { oran, tutar, toplam: acikToplam } of satirTutarlari.vergiler) {
+    for (const { oran, tutar, toplam: acikToplam, belirsiz } of satirTutarlari.vergiler) {
+      if (belirsiz || tutar === null) {
+        kdvEksik = true;
+        continue;
+      }
       if (oran !== null) {
         if (!kdvOranli.has(oran)) kdvOranli.set(oran, { tutar, i });
         continue;
@@ -457,7 +468,10 @@ function baslikAyristir(satirlar) {
     }
   }
 
-  if (toplamDovizi) para_birimi = toplamDovizi;
+  if (toplamDovizi) {
+    para_birimi = toplamDovizi;
+    yer.para_birimi = yer.toplam;
+  }
   const tedarikci_ad = acik_tedarikci_ad || sezgisel_tedarikci_ad;
   const tedarikci_vkn =
     acik_tedarikci_vknler.size === 1
@@ -467,7 +481,7 @@ function baslikAyristir(satirlar) {
         : sezgisel_tedarikci_vkn;
   // Birden çok KDV oranı ayrı satırlarda yazılmış, genel KDV toplamı yoksa toplam oranların toplamıdır
   const kdv_oranlari = [...kdvOranli].map(([oran, d]) => ({ oran, tutar: d.tutar, i: d.i }));
-  if (kdvOranli.size && kdv === null) {
+  if (kdvOranli.size && !kdvEksik && kdv === null) {
     kdv = y2(kdv_oranlari.reduce((t, d) => t + d.tutar, 0));
     yer.kdv = kdv_oranlari[0].i;
     yer.kdv_oranlardan = kdvOranli.size > 1;
@@ -480,7 +494,7 @@ function baslikAyristir(satirlar) {
     ettn: ettn ? { i: satirlar.findIndex((s) => s.toLowerCase().includes(ettn)) } : null,
     kdv: yer.kdv === undefined ? null : { i: yer.kdv, oranlardan: Boolean(yer.kdv_oranlardan) }
   };
-  for (const alan of ['fatura_no', 'tarih', 'vade_tarihi', 'kdv_haric', 'iskonto', 'toplam']) _yer[alan] = yer[alan] === undefined ? null : { i: yer[alan] };
+  for (const alan of ['fatura_no', 'tarih', 'vade_tarihi', 'kdv_haric', 'iskonto', 'para_birimi', 'toplam']) _yer[alan] = yer[alan] === undefined ? null : { i: yer[alan] };
   return { tedarikci_ad, tedarikci_vkn, fatura_no, tarih, vade_tarihi, ettn, para_birimi, kdv_haric, iskonto, kdv, toplam, _yer, _kdv_oranlari: kdv_oranlari };
 }
 
@@ -936,7 +950,7 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
   if (qr && secenek.oncelik === 'metin') {
     // PDF metin katmanı karekoddan önce gelir; karekod yalnız boş alanı doldurur (çelişki kaynaklarda görünür)
     const baslik = { ...veri.baslik };
-    for (const [alan, deger] of Object.entries(metinVeri.baslik)) if (deger !== null && alan !== 'para_birimi') baslik[alan] = deger;
+    for (const [alan, deger] of Object.entries(metinVeri.baslik)) if (deger !== null && (alan !== 'para_birimi' || yerler.para_birimi)) baslik[alan] = deger;
     veri = { ...veri, baslik };
   }
   const sonuc = {
