@@ -1,7 +1,7 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const OpenAI = require('openai');
 const { betaTool } = require('@anthropic-ai/sdk/helpers/beta/json-schema');
-const { MODEL, OPENAI_VARSAYILAN_MODEL, REDDEDILDI } = require('../asistan');
+const { MODEL, OPENAI_VARSAYILAN_MODEL, REDDEDILDI, pencereEtkinMi } = require('../asistan');
 const { anahtarBilgisi } = require('../asistanAnahtar');
 const { db } = require('../db');
 const { findUserById } = require('../auth');
@@ -17,15 +17,6 @@ Sadece sunucunun seçtiği rapordaki toplu, yapılandırılmış veriyi kullan. 
 Hasta, müşteri, reçete, veresiye ve kişiye özel tedavi bilgisi verme. Yazma işlemi yapamazsın. Ürün, firma ve belge adları yerel uygulamada kalır. Bu alanları isteme veya tahmin etme.`;
 const ESKI_SALT_OKUNUR = 'Bu sohbet salt okunurdur. Değişiklikler için ilgili ekranı veya asistan penceresinin yerel onay akışını kullanın.';
 const YARDIM = 'Gizlilik nedeniyle serbest sohbet dış sağlayıcıya gönderilmez. Şu komutları kullanabilirsiniz: Stok durumu, Satış özeti, Fatura özeti, Son 7 gün satış özeti, Son 7 gün fatura özeti, Ürün ara: ürün adı, Tedarikçi ara: firma adı, Fatura ara: numara, Kritik stok, Miadı yaklaşanlar, Fiyatı değişen ürünler, Açık siparişler, Sipariş taslakları, En çok satanlar. Fatura ve finans: Bu ay ne oldu?, Bugün ne kadar alış yaptım?, Hangi depoya ne kadar borcum var?, Ödenmemiş faturalarımı listele, Alış özeti: YYYY-AA, Son alış fiyatları: ürün no (tam liste için: Finans soruları). Değişiklik için ilgili ekranı kullanın veya açık, yapılandırılmış İşlem: JSON komutuyla yerel onay kartı hazırlayın. Onay durumu komutu da yerelde çalışır.';
-
-function claudeAnahtari() {
-  const bilgi = anahtarBilgisi();
-  return bilgi.saglayici === 'anthropic' ? bilgi.anahtar : null;
-}
-
-function pencereEtkinMi() {
-  return Boolean(claudeAnahtari() || process.env.ANTHROPIC_AUTH_TOKEN);
-}
 
 // Yalnızca sabit durum mesajları; hata metni asla sağlayıcıya gönderilmez.
 const HATA_METNI = new Map([

@@ -56,7 +56,7 @@ test('yedek → geri yükle: tutarlı veride tüm tabloların satır sayısı ve
   }
 });
 
-test('stoğu partilerden fazla olan veride yedek eksiksiz alınır; sınama geçer, yalnızca açılış partisi eklenir', () => {
+test('stoğu partilerden fazla olan veride yedek eksiksiz alınır; sınama geçer, yalnızca açılış partisi eklenir', (t) => {
   partileriEsitle(); // uygulama açılışı: önceki stoklar eşitlenir
   // Parti kaydı olmayan stok (uygulama yeniden açılana kadar eşitlenmemiş durum).
   const bos = urunVeStok('Deneme Urun 3', 7, false);
@@ -64,7 +64,16 @@ test('stoğu partilerden fazla olan veride yedek eksiksiz alınır; sınama geç
   assert.deepEqual(sirali(yedek.tablolar.ilac_partileri), satirlar(baseDb, 'ilac_partileri'), 'yedek parti satırlarını süzmemeli');
 
   const sonuc = otomatikYedekAl({ zorla: true });
+  const semaIslemleri = [];
+  const exec = DatabaseSync.prototype.exec;
+  const iz = t.mock.method(DatabaseSync.prototype, 'exec', function (sql) {
+    if (/^CREATE\b/i.test(sql)) semaIslemleri.push(this.isTransaction);
+    return exec.call(this, sql);
+  });
   assert.ok(yedegiDogrula(sonuc.dosya) > 0);
+  iz.mock.restore();
+  assert.ok(semaIslemleri.length > 0, 'sınama geçici veritabanında şemayı kurmalı');
+  assert.ok(semaIslemleri.every(Boolean), 'geçici şema tek işlemde kurulmalı');
 
   const kopya = bosKopya();
   try {

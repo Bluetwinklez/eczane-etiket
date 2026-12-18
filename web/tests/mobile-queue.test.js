@@ -155,3 +155,31 @@ test('telefonda kör kasa özeti sıfır tutarlar yerine web kapanışına bağl
  assert.match(ekranlar.at(-1), /Kör kasa kapanışı/);
  assert.doesNotMatch(ekranlar.at(-1), /0 ₺/);
 });
+
+test('mobilde Enter devam eden veya tamamlanan barkod aramasını yinelemez', async () => {
+ const kaynak = fs.readFileSync(require.resolve('../public/mobil/mobil-islemler.js'), 'utf8');
+ const kod = kaynak.slice(kaynak.indexOf('  function urunAraKutusu('), kaynak.indexOf('  // ---------- Akilli oneriler'));
+ const olaylar = new Map();
+ const urun = { barkod: '9900100000005' };
+ const girdi = { isConnected: true, value: urun.barkod, addEventListener: (ad, dinleyici) => olaylar.set(ad, dinleyici) };
+ const sonuc = { isConnected: true, innerHTML: '' };
+ const secilen = [];
+ const yanit = Promise.withResolvers();
+ let aramaSayisi = 0;
+ let zamanlanan;
+ const kutuyuBagla = vm.runInNewContext(kod + '\n urunAraKutusu;', {
+  $: (secici) => ({ '#ua-ara': girdi, '#ua-sonuc': sonuc })[secici],
+  window: { addEventListener() {} }, setTimeout: (is) => { zamanlanan = is; }, clearTimeout() {},
+  katalogdaAra: () => { aramaSayisi++; return yanit.promise; }
+ });
+ kutuyuBagla({ isConnected: true }, (ilac) => secilen.push(ilac), { kamera: false });
+ olaylar.get('input')();
+ const arama = zamanlanan();
+ olaylar.get('keydown')({ key: 'Enter' });
+ assert.equal(aramaSayisi, 1);
+ yanit.resolve({ satirlar: [urun] });
+ await arama;
+ olaylar.get('keydown')({ key: 'Enter' });
+ await new Promise(setImmediate);
+ assert.deepEqual(secilen, [urun]);
+});

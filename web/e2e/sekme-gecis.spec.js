@@ -427,6 +427,7 @@ test('Sistem sayfası toplu işin sonucunu bir sonraki yoklamada gösterir', asy
     return r.fulfill({ json: { eksik: Number(calisiyor), calisiyor, toplam: 1, tamamlanan: Number(!calisiyor), hatali: 0, bitis: !calisiyor } });
   });
   await ac(page, eczam, 'sistem');
+  await expect(page.getByRole('combobox', { name: 'Hazırlanacak ürün sayısı' })).toHaveValue('50');
   await page.locator('#toplu-basla').click();
   await expect.poll(() => basladi).toBe(true);
   await git(page, 'destek');
