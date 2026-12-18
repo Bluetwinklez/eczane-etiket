@@ -235,7 +235,7 @@ test('fatura listesi telefonda tasmaz; yapay zeka yoksa uyari gorunur', async ({
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(eczam.base + '/#faturalar');
-    await expect(page.locator('#fa-yz-uyari')).toContainText('Yapay Zeka Bağlantısı');
+    await expect(page.locator('#fa-yz-uyari')).toContainText('Yapay zekâ bağlantısı');
     const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(tasma).toBeLessThanOrEqual(4);
     if (GORUNTU) {

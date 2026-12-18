@@ -32,6 +32,12 @@
     return Number(n).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
   };
 
+  const raporKimlikNo = (k) => {
+    if (typeof k === 'string') return k;
+    if (k && typeof k === 'object' && typeof k.no === 'string') return k.no;
+    return '';
+  };
+
   const tarihBicim = (s) => {
     if (!s) return '—';
     if (typeof UI !== 'undefined' && typeof UI.tarih === 'function') return UI.tarih(s);
@@ -225,7 +231,7 @@
         degisimMetin = `${isaret}${tlBicim(Math.abs(degisimHam), degisimP.para_birimi)}`;
         degisimAlt = degisimP.degisim_yuzde === null
           ? 'Önceki dönem sıfır (yüzde yok)'
-          : `${degisimP.degisim_yuzde > 0 ? '+' : ''}%${Number(degisimP.degisim_yuzde).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} (${rapor.degisim.onceki_ay} → ${rapor.donem.ay || 'bu ay'})`;
+          : `${degisimP.degisim_yuzde > 0 ? '+' : degisimP.degisim_yuzde < 0 ? '−' : ''}%${Math.abs(Number(degisimP.degisim_yuzde)).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} (${rapor.degisim.onceki_ay} → ${rapor.donem.ay || 'bu ay'})`;
         degisimTon = degisimHam > 0 ? 'warn' : degisimHam < 0 ? 'ok' : '';
       }
     }
@@ -351,7 +357,7 @@
       diger,
       haricOnaysiz: { adet: onaysizAdet, tutar: onaysizTutar },
       durum: rapor?.durum || (onaysizAdet > 0 ? 'kontrol_bekliyor' : 'kesin'),
-      raporKimligi: rapor?.rapor_kimligi || null
+      raporKimligi: raporKimlikNo(rapor?.rapor_kimligi) || null
     };
   }
 
@@ -526,7 +532,7 @@
       if (no !== istekNo || !icerik.isConnected) return;
 
       const r = yanit.rapor;
-      const kimlik = yanit.rapor_kimligi || '';
+      const kimlik = raporKimlikNo(yanit.rapor_kimligi);
       const ciktiQs = (ek) => {
         const q = raporSorgusu(durum);
         for (const [k, v] of Object.entries(ek)) if (v) q.set(k, v);
@@ -1051,6 +1057,7 @@
     kartHedefiUygula,
     sekmeFiltresi,
     raporSorgusu,
+    raporKimlikNo,
     panelCiz,
     panelIskeletCiz,
     alisRaporuCiz,

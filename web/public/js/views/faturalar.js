@@ -476,8 +476,8 @@
 
   // Yapay zeka bagli degilse fotograf okunamaz: sessizce "Okunamadi" demek yerine acikca soylenir
   const yzUyarisi = (o) => (o.yapay_zeka ? '' : `<div class="card" id="fa-yz-uyari" style="margin-bottom:12px;border-left:4px solid var(--warning)">
-    <b>Fotoğraftan yapay zeka okuması kapalı.</b> Faturalar kaydedilir; otomatik yapay zeka okuması için yönetici
-    <a href="#sistem">Sistem Durumu → Yapay Zeka Bağlantısı</a> bölümünden anahtar tanımlamalı. Yapay zeka olmadan da faturayı açıp "Yerel OCR ile oku" düğmesiyle çevrimdışı okuyabilirsiniz.</div>`);
+    <b>Fotoğraftan yapay zekâ okuması kapalı.</b> Faturalar kaydedilir; otomatik yapay zekâ okuması için yönetici sunucu ortam değişkeni tanımlamalı
+    (ayrıntılar: <a href="#sistem">Sistem Durumu → Yapay zekâ bağlantısı</a>). Yapay zekâ olmadan da faturayı açıp "Yerel OCR ile oku" düğmesiyle çevrimdışı okuyabilirsiniz.</div>`);
 
   const DURUM_SECENEK = [['', 'Tüm durumlar'], ['onay_bekleyen', 'Onay bekleyen (hepsi)'], ['kontrol', 'Kontrol edilecek'], ['okunuyor', 'Okunuyor'], ['hata', 'Okunamadı'], ['okundu', 'Okundu'], ['onaylandi', 'Onaylandı (stoğa alınmadı)'], ['stokta', 'Stoğa alındı']];
   const DURUM_CIPLERI = [
@@ -1270,7 +1270,7 @@
     return `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--btn-bg)"><b>💹 ${d.length} ürünün alış fiyatı değişmiş</b> ${artan.length ? `(${artan.length} ürün zamlı)` : ''}
       <ul style="margin:6px 0 0;padding-left:18px">${d
         .slice(0, 8)
-        .map((k) => `<li>${UI.esc(k.urun_adi)}: ${UI.tl(k.katalog_alis)} → <b>${UI.tl(k.birim_maliyet)}</b> (${k.alis_degisim > 0 ? '+' : ''}%${k.alis_degisim.toLocaleString('tr-TR')}) · satış ${UI.tl(k.katalog_satis)}</li>`)
+        .map((k) => `<li>${UI.esc(k.urun_adi)}: ${UI.tl(k.katalog_alis)} → <b>${UI.tl(k.birim_maliyet)}</b> (${k.alis_degisim > 0 ? '+' : '−'}%${Math.abs(k.alis_degisim).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}) · satış ${UI.tl(k.katalog_satis)}</li>`)
         .join('')}</ul><small class="form-ipucu">Stoğa alırken satış fiyatı için öneri sunulur.</small></div>`;
   }
 
@@ -1511,7 +1511,9 @@
           ? '<button type="button" class="secondary" id="fa-ff-islendi" disabled title="Tedarikçi cari hesabına işlendi">✓ Tedarikçi hesabına işlendi</button>'
           : '<button type="button" id="fa-ff-isle" title="Mal stoğuna alınmaz; tutar tedarikçi cari hesabına işlenir">🧾 Tedarikçi hesabına işle</button>';
       }
-      return f.kalemler.length ? '<button id="fa-stok">Stoğa al</button>' : '';
+      if (!f.kalemler.length) return '';
+      if (f.durum !== 'onaylandi') return '<button type="button" id="fa-stok" disabled title="Önce faturayı onaylayın">Stoğa al</button>';
+      return '<button type="button" id="fa-stok">Stoğa al</button>';
     };
     const alan = (ad, etiket, tur = 'text', ek = '') => `<div><label>${etiket}</label><input name="${ad}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(f[ad]))}" ${ek} /></div>`;
     container.innerHTML = `
@@ -1523,12 +1525,12 @@
         ${cariKilitli && !f.iptal_tarihi ? '<button type="button" class="secondary" id="fa-ters-islem" title="Cari hareketi silmeden ters kayıtla düzeltir">↺ Cari ters kayıt</button>' : ''}
         ${f.ters_islem_hareket_id ? `<span class="badge muted" title="Bu faturanın cari hareketi ters kayıt #${f.ters_islem_hareket_id} ile düzeltildi">↺ Ters kayıt (#${f.ters_islem_hareket_id})</span>` : ''}
         <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
-        ${f.kaynak === 'foto' && (f.sayfa_sayisi || 0) > 0 && !kilitli && f.durum !== 'okunuyor' ? '<button type="button" class="secondary" id="fa-yerel-oku" title="Yapay zeka olmadan tarayıcıda yerel OCR ile oku">🔍 Yerel OCR ile oku</button>' : ''}
+        ${f.kaynak === 'foto' && (f.sayfa_sayisi || 0) > 0 && !kilitli && f.durum !== 'okunuyor' ? '<button type="button" class="secondary" id="fa-yerel-oku" title="Yapay zekâ olmadan tarayıcıda yerel OCR ile oku">🔍 Yerel OCR ile oku</button>' : ''}
         ${f.kaynak === 'foto' && !kilitli ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
         ${stokBagli || f.tedarikci_hareket_id || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
       </div>
       <div class="card" id="fa-ocr-durum" role="status" hidden style="margin-bottom:12px"></div>
-      ${f.durum === 'okunuyor' ? '<div class="card" style="margin-bottom:12px">⏳ Yapay zeka faturayı okuyor; sayfa birkaç saniyede kendini yenileyecek.</div>' : ''}
+      ${f.durum === 'okunuyor' ? '<div class="card" style="margin-bottom:12px">⏳ Yapay zekâ faturayı okuyor; sayfa birkaç saniyede kendini yenileyecek.</div>' : ''}
       ${f.hata ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--danger)">${UI.esc(f.hata)}</div>` : ''}
       ${!f.kalemler.length && f.durum !== 'okunuyor' && !kilitli ? `<div class="card" id="fa-elle-kart" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <span style="flex:1;min-width:200px">${f.kaynak === 'elle' ? 'Bu fatura elle giriliyor.' : 'Bu faturanın satırları okunamadı ya da henüz okunmadı.'} Tedarikçi, fatura no ve tutarları yazıp satırları tek tek girebilirsiniz.</span>

@@ -324,11 +324,21 @@
         const f = v.fatura;
         let kdvDahil = true;
         // Katalogdaki alis (MF dahil birim maliyet) ile bu faturadaki birim maliyet karsilastirmasi
+        const birimMaliyetHesapla = (s, dahil) => {
+          const fiyat = dahil ? s.birim_fiyat_kdv_dahil : s.birim_fiyat_kdv_haric;
+          if (fiyat == null || !(s.adet > 0)) return null;
+          return (fiyat * s.adet) / (s.adet + (s.mf || 0));
+        };
+        const maliyetMetni = (s, dahil) => {
+          const yeni = birimMaliyetHesapla(s, dahil);
+          return yeni === null ? '-' : UI.tl(yeni);
+        };
         const degisim = (s, dahil) => {
           if (!(s.onceki_alis > 0) || !(s.adet > 0)) return '-';
-          const yeni = ((dahil ? s.birim_fiyat_kdv_dahil : s.birim_fiyat_kdv_haric) * s.adet) / (s.adet + (s.mf || 0));
-          const y = ((yeni - s.onceki_alis) / s.onceki_alis) * 100;
-          const rozet = Math.abs(y) < 1 ? '' : ` <span class="badge ${y > 0 ? 'danger' : 'ok'}">${y > 0 ? '▲' : '▼'} %${Math.abs(Math.round(y * 10) / 10).toLocaleString('tr-TR')}</span>`;
+          const yeni = birimMaliyetHesapla(s, dahil);
+          if (yeni === null) return '-';
+          const y = Math.round(((yeni - s.onceki_alis) / s.onceki_alis) * 10000) / 100;
+          const rozet = Math.abs(y) < 1 ? '' : ` <span class="badge ${y > 0 ? 'danger' : 'ok'}" title="MF dahil birim maliyet (${UI.tl(yeni)}) ile önceki alış (${UI.tl(s.onceki_alis)}) karşılaştırması">${y > 0 ? '▲' : '▼'} %${Math.abs(y).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}</span>`;
           return UI.tl(s.onceki_alis) + rozet;
         };
         const modal = UI.openModal(`
@@ -340,11 +350,11 @@
               ${f.tedarikci.eslesen ? '' : `<button type="button" class="secondary" id="ef-ted-ekle" style="margin-top:6px">“${UI.esc(f.tedarikci.ad || '')}” tedarikçi olarak ekle</button>`}</div>
             <div><label>Alış fiyatı</label><select id="ef-fiyat"><option value="dahil">KDV dahil (cari borç fatura tutarıyla aynı olur)</option><option value="haric">KDV hariç</option></select></div>
           </div>
-          <div class="tablo-kaydir"><table><thead><tr><th>Faturadaki ürün</th><th>Barkod</th><th class="num">Adet</th><th class="num">MF</th><th class="num">Birim fiyat</th><th class="num">Önceki alış</th><th>Parti / SKT</th><th>Katalogdaki ürün</th></tr></thead>
+          <div class="tablo-kaydir"><table><thead><tr><th>Faturadaki ürün</th><th>Barkod</th><th class="num">Adet</th><th class="num">MF</th><th class="num">Birim fiyat</th><th class="num">MF dahil birim maliyet</th><th class="num">Önceki alış</th><th>Parti / SKT</th><th>Katalogdaki ürün</th></tr></thead>
           <tbody>${v.satirlar
             .map(
               (s, i) => `<tr><td>${UI.esc(s.ad)}</td><td>${UI.esc(s.barkod || '-')}</td><td class="num">${s.adet}</td><td class="num">${s.mf || '-'}</td>
-                <td class="num ef-fiyat" data-i="${i}">${UI.tl(s.birim_fiyat_kdv_dahil)}</td><td class="num ef-degisim" data-i="${i}">${degisim(s, true)}</td><td>${UI.esc([s.parti_no, s.skt].filter(Boolean).join(' / ') || '-')}</td>
+                <td class="num ef-fiyat" data-i="${i}">${UI.tl(s.birim_fiyat_kdv_dahil)}</td><td class="num ef-maliyet" data-i="${i}">${maliyetMetni(s, true)}</td><td class="num ef-degisim" data-i="${i}">${degisim(s, true)}</td><td>${UI.esc([s.parti_no, s.skt].filter(Boolean).join(' / ') || '-')}</td>
                 <td>${window.UrunSecici.html({ id: 'ef-' + i, gerekli: false })}
                   ${!s.ilac_id && s.titck ? `<br><button type="button" class="secondary" data-ef-titck="${i}" style="margin-top:4px">TİTCK'dan kataloğa ekle</button>` : ''}
                   ${s.ilac_id && s.eslesme === 'ad' ? '<br><small class="form-ipucu">adla eşleşti, kontrol edin</small>' : ''}</td></tr>`
@@ -362,6 +372,9 @@
           modal.querySelectorAll('.ef-fiyat').forEach((td) => {
             const s = v.satirlar[Number(td.dataset.i)];
             td.textContent = UI.tl(kdvDahil ? s.birim_fiyat_kdv_dahil : s.birim_fiyat_kdv_haric);
+          });
+          modal.querySelectorAll('.ef-maliyet').forEach((td) => {
+            td.textContent = maliyetMetni(v.satirlar[Number(td.dataset.i)], kdvDahil);
           });
           modal.querySelectorAll('.ef-degisim').forEach((td) => (td.innerHTML = degisim(v.satirlar[Number(td.dataset.i)], kdvDahil)));
         });
