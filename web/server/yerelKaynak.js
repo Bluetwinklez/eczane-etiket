@@ -565,7 +565,11 @@ function klasorTara(kokler = taramaKokleri(), secim) {
 const psMetin = (s) => `'${String(s).replace(/['\u2018\u2019\u201a\u201b]/g, (t) => t + t)}'`;
 // Baglanti dizesinde ayirac olan ; ve " karakterleri ve satir sonlari atilir
 const baglantiDegeri = (s) => String(s ?? '').replace(/[";\r\n]/g, '');
-const SQL_BAGLANTI = `
+// LocalDB'nin yerel Windows bağlantısı TLS kabul etmiyor. SQL kimliğinde ve
+// diğer sunucularda şifreleme zorunlu kalır. Bağlantı hatasında kip değişmez.
+const sqlBaglanti = (sunucu, sqlGiris) => {
+  const yerelOrnek = !sqlGiris && /^\(localdb\)\\[\p{L}\p{N}_$-][\p{L}\p{N}_$.-]*$/iu.test(sunucu);
+  return `
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 function Ac-Kaynak([string]$d) {
@@ -574,7 +578,7 @@ function Ac-Kaynak([string]$d) {
   $b.set_InitialCatalog($d)
   $b.set_IntegratedSecurity(($null -eq $kimlik))
   $b.set_ApplicationIntent([System.Data.SqlClient.ApplicationIntent]::ReadOnly)
-  $b.set_Encrypt($true)
+  $b.set_Encrypt(${yerelOrnek ? '$false' : '$true'})
   $b.set_TrustServerCertificate($true)
   $b.set_ConnectTimeout(15)
   $b.set_Pooling($false)
@@ -583,9 +587,10 @@ function Ac-Kaynak([string]$d) {
   if ($null -ne $kimlik) { $cn.Credential = $kimlik }
   try { $cn.Open(); return $cn } catch { $cn.Dispose(); throw }
 }`;
+};
 
 function sqlBaslat(sunucu, sqlGiris) {
-  return `${SQL_BAGLANTI}
+  return `${sqlBaglanti(sunucu, sqlGiris)}
 $sunucu = ${psMetin(sunucu)}
 $kimlik = $null
 ${sqlGiris ? `[Console]::InputEncoding = [System.Text.Encoding]::UTF8

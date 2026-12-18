@@ -44,6 +44,18 @@ test('SQL giriş adı temizlenir, LocalDB örnek adı ister, sistem veritabanlar
   assert.match(Y.BETIKLER.sqlAktar({ sunucu: '.', veritabani: 'Test', sema: 'dbo', tablo: 'Stok' }), /InvariantCulture/);
 });
 
+test('Yalnız yerel LocalDB ve Windows oturumunda TLS istenmez', () => {
+  const sunucu = '(LocalDB)\\MSSQLLocalDB';
+  for (const islem of ['sqlDene', 'sqlListele', 'sqlAktar']) {
+    const betik = ayar => Y.BETIKLER[islem]({ veritabani: 'Test', sema: 'dbo', tablo: 'Stok', ...ayar });
+    assert.match(betik({ sunucu }), /set_Encrypt\(\$false\)/);
+    for (const ayar of [{ sunucu: 'localhost' }, { sunucu: '.\\SQLEXPRESS' }, { sunucu, sqlGiris: true }]) {
+      assert.match(betik(ayar), /set_Encrypt\(\$true\)/);
+      assert.doesNotMatch(betik(ayar), /set_Encrypt\(\$false\)/);
+    }
+  }
+});
+
 test('Kaynak sunucusu değişince önceki profilin veritabanları ve parolası taşınmaz', () => {
   const fs = require('node:fs');
   const { runInNewContext } = require('node:vm');
