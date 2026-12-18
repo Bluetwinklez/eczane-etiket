@@ -73,9 +73,13 @@ router.get('/:id/cari', yonetici, (req, res) => {
 
 const { kilitTarihi, kilitliyseReddet } = require('../donemKilidi');
 const ODEME_SEKILLERI = ['havale', 'eft', 'nakit', 'kredi_karti', 'cek', 'senet', 'diger'];
-function hareketCevabi(res, id, tedarikci, sube, durum) {
+// Makul tek işlem üst sınırı: 10.000.000 TL (1.000.000.000 kuruş)
+const EN_YUKSEK_HAREKET_KURUS = 1000000000n;
+const trTl = (n) => `${Number(n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+
+function hareketCevabi(res, id, tedarikci, sube, durum, ek = {}) {
   const hareket = hareketAlanlari(db.prepare('SELECT * FROM tedarikci_hareketleri WHERE id = ?').get(id));
-  res.status(durum).json({ hareket, bakiye: cariBakiye(tedarikci, sube) });
+  res.status(durum).json({ hareket, bakiye: cariBakiye(tedarikci, sube), ...ek });
 }
 
 router.post('/:id/hareketler', yonetici, (req, res) => {
@@ -85,8 +89,9 @@ router.post('/:id/hareketler', yonetici, (req, res) => {
   const { tip } = req.body;
   const tutarKurus = kurus(req.body.tutar);
   if (!['fatura', 'odeme'].includes(tip)) return res.status(400).json({ error: 'Hareket tipi fatura veya ödeme olmalı' });
-  // Ust sinir: tek hareketle akil disi bir tutar cari bakiyeyi kullanilamaz hale getirmesin
-  if (tutarKurus === null || tutarKurus <= 0n || tutarKurus > 100000000000n) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
+  // Üst sınır: tek hareketle akıl dışı bir tutar cari bakiyeyi kullanılmaz hale getirmesin
+  if (tutarKurus === null || tutarKurus <= 0n) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
+  if (tutarKurus > EN_YUKSEK_HAREKET_KURUS) return res.status(400).json({ error: 'Tek işlem tutarı 10.000.000 TL sınırını aşamaz' });
   for (const [alan, sinir] of [['belge_no', 60], ['aciklama', 500]]) {
     const v = req.body[alan];
     if (v != null && !((typeof v === 'string' || typeof v === 'number') && String(v).length <= sinir)) {
@@ -116,7 +121,12 @@ router.post('/:id/hareketler', yonetici, (req, res) => {
   const tutar = para(tutarKurus);
   const belgeNo = req.body.belge_no || null;
   const aciklama = req.body.aciklama || null;
-  const ozet = anahtar === null ? null : istekOzeti([tutar, belgeNo, req.body.belge_tarihi || null, odemeSekli, aciklama, tahsisler]);
+  const otomatikDagit = tip === 'odeme' && req.body.otomatik_dagit === true;
+  const ozet = anahtar === null ? null : istekOzeti(
+    otomatikDagit
+      ? [tutar, belgeNo, req.body.belge_tarihi || null, odemeSekli, aciklama, tahsisler, true]
+      : [tutar, belgeNo, req.body.belge_tarihi || null, odemeSekli, aciklama, tahsisler]
+  );
   const sonuc = hareketIslemi(() => {
     if (anahtar !== null) {
       const onceki = db.prepare(`SELECT id, istek_ozeti FROM tedarikci_hareketleri
@@ -126,24 +136,107 @@ router.post('/:id/hareketler', yonetici, (req, res) => {
         : { hata: 'Bu istek anahtarı farklı bir ödeme için kullanılmış' };
     }
     if (kilitliyseReddet(res, belgeTarihi)) return null;
+    const acikTry = tip === 'odeme' ? acikFaturalar(t.id, sube).filter((f) => f.para_birimi === 'TRY') : [];
+    const acikBorcKurus = acikTry.reduce((s, f) => s + kurus(f.kalan), 0n);
+    let efektifTahsisler = tahsisler;
     if (tahsisler?.length) {
-      const kalanlar = new Map(acikFaturalar(t.id, sube).filter((f) => f.para_birimi === 'TRY').map((f) => [f.id, kurus(f.kalan)]));
+      const kalanlar = new Map(acikTry.map((f) => [f.id, kurus(f.kalan)]));
       if (tahsisler.some((s) => kurus(s.tutar) > (kalanlar.get(s.fatura_hareket_id) ?? 0n))) {
         return { hata: 'Tahsis yalnızca bu tedarikçinin aynı şubedeki açık TL belgelerine ve kalan tutarı kadar yapılabilir' };
       }
+    } else if (otomatikDagit && acikTry.length) {
+      let kalanOdeme = tutarKurus;
+      efektifTahsisler = [];
+      for (const f of acikTry) {
+        if (kalanOdeme <= 0n) break;
+        const fKalan = kurus(f.kalan);
+        const pay = kalanOdeme < fKalan ? kalanOdeme : fKalan;
+        if (pay > 0n) {
+          efektifTahsisler.push({ fatura_hareket_id: f.id, tutar: para(pay) });
+          kalanOdeme -= pay;
+        }
+      }
     }
-    const tahsisVerisi = tahsisler === null ? null : JSON.stringify(tahsisler.map((s) => ({
+    const tahsisVerisi = efektifTahsisler === null ? null : JSON.stringify(efektifTahsisler.map((s) => ({
       fatura_hareket_id: s.fatura_hareket_id, tutar_kurus: Number(kurus(s.tutar))
     })));
     const { lastInsertRowid: id } = db.prepare(`INSERT INTO tedarikci_hareketleri
       (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, vade_tarihi, odeme_sekli, aciklama, kullanici_id,
        tahsis_verisi, istek_anahtari, istek_ozeti) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(t.id, sube, tip, tutar, belgeNo, belgeTarihi, vade, odemeSekli, aciklama, req.user.id, tahsisVerisi, anahtar, ozet);
-    return { id, durum: 201 };
+    let ek = {};
+    if (tip === 'odeme') {
+      const dagitilanKurus = (efektifTahsisler || []).reduce((s, x) => s + kurus(x.tutar), 0n);
+      const borcuAsti = tutarKurus > acikBorcKurus;
+      const avansKurus = efektifTahsisler !== null
+        ? (tutarKurus > dagitilanKurus ? tutarKurus - dagitilanKurus : 0n)
+        : (tutarKurus > acikBorcKurus ? tutarKurus - acikBorcKurus : 0n);
+      ek = {
+        borcu_asti: borcuAsti,
+        acik_borc: para(acikBorcKurus),
+        avans_tutari: para(avansKurus),
+        ...(borcuAsti ? {
+          uyari: `Ödeme tutarı (${trTl(tutar)}) açık borcu (${trTl(para(acikBorcKurus))}) aşıyor; ${trTl(para(avansKurus))} avans olarak kaydedildi.`
+        } : {})
+      };
+    }
+    return { id, durum: 201, ek };
   });
   if (!sonuc) return;
   if (sonuc.hata) return res.status(409).json({ error: sonuc.hata });
-  hareketCevabi(res, sonuc.id, t.id, sube, sonuc.durum);
+  hareketCevabi(res, sonuc.id, t.id, sube, sonuc.durum, sonuc.ek);
+});
+
+// Dağıtılmamış ödeme avanslarını vadesi en yakın açık TL faturalara otomatik dağıtır
+router.post('/:id/avans-dagit', yonetici, (req, res) => {
+  const t = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
+  if (!t) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
+  const sube = req.user.sube_id;
+  const sonuc = hareketIslemi(() => {
+    const hareketler = cariHareketleri(sube, t.id);
+    const terslenen = new Set(hareketler.map((h) => h.ters_odeme_id).filter(Boolean));
+    const tahsis = tahsisGorunumu(sube, t.id, hareketler);
+    const acikTry = tahsis.faturalar.filter((f) => f.para_birimi === 'TRY' && f.kalan > 0);
+    if (!acikTry.length) return { dagitilan: 0, kapanan: 0 };
+
+    const faturaKalan = new Map(acikTry.map((f) => [f.id, kurus(f.kalan)]));
+    const odemeler = hareketler.filter((h) => h.para_birimi === 'TRY' && h.hareket_turu === 'odeme'
+      && h.tahsis_verisi !== null && !terslenen.has(h.id) && !h.ters_odeme_id && kurus(h.tutar) > 0n);
+
+    let toplamDagitilan = 0n;
+    const guncelle = db.prepare('UPDATE tedarikci_hareketleri SET tahsis_verisi = ? WHERE id = ?');
+    for (const o of odemeler) {
+      let liste;
+      try { liste = JSON.parse(o.tahsis_verisi); } catch { continue; }
+      if (!Array.isArray(liste)) continue;
+      const mevcutToplam = liste.reduce((s, x) => s + BigInt(x.tutar_kurus || 0), 0n);
+      let bosAvans = kurus(o.tutar) - mevcutToplam;
+      if (bosAvans <= 0n) continue;
+
+      let degisti = false;
+      const harita = new Map(liste.map((x) => [x.fatura_hareket_id, BigInt(x.tutar_kurus || 0)]));
+      for (const f of acikTry) {
+        if (bosAvans <= 0n) break;
+        const fKalan = faturaKalan.get(f.id) || 0n;
+        if (fKalan <= 0n) continue;
+        const pay = bosAvans < fKalan ? bosAvans : fKalan;
+        harita.set(f.id, (harita.get(f.id) || 0n) + pay);
+        faturaKalan.set(f.id, fKalan - pay);
+        bosAvans -= pay;
+        toplamDagitilan += pay;
+        degisti = true;
+      }
+      if (degisti) {
+        const yeniVeri = [...harita.entries()]
+          .sort((a, b) => a[0] - b[0])
+          .map(([fatura_hareket_id, tutar_kurus]) => ({ fatura_hareket_id, tutar_kurus: Number(tutar_kurus) }));
+        guncelle.run(JSON.stringify(yeniVeri), o.id);
+      }
+    }
+    const kapanan = acikTry.filter((f) => (faturaKalan.get(f.id) || 0n) === 0n).length;
+    return { dagitilan: para(toplamDagitilan), kapanan };
+  });
+  res.json({ ...sonuc, bakiye: cariBakiye(t.id, sube) });
 });
 
 router.delete('/hareketler/:id', requireRole('admin'), (req, res) => {

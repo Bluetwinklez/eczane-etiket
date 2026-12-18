@@ -109,7 +109,7 @@ test('onay kontrolü bir kuruş farkı gösterir, mevcut yuvarlama payında onay
   assert.equal(liste.status, 200);
   const toplam = madde(liste.data, 'toplam');
   assert.equal(toplam.sorun, false);
-  assert.match(toplam.detay.join(' '), /Genel toplam:.*fark -0\.01/);
+  assert.match(toplam.detay.join(' '), /Genel toplam:.*fark -0,01/);
   assert.equal((await eczaci.put(`/api/faturalar/${id}`, { onayla: true })).status, 200);
 });
 
@@ -130,7 +130,7 @@ test('sorunlu fatura: her sorun listede cikar; isaretlenmeden onaylanmaz', async
   );
   const k = (await eczaci.get(`/api/faturalar/${id}/kontrol`)).data;
   assert.ok(madde(k, 'toplam').sorun, 'satirlar 300, fatura 500');
-  assert.match(madde(k, 'toplam').detay.join(' '), /KDV hariç: satırların toplamı 300\.00, faturada 500\.00/);
+  assert.match(madde(k, 'toplam').detay.join(' '), /KDV hariç: satırların toplamı 300,00, faturada 500,00/);
   assert.ok(madde(k, 'kdv').sorun);
   assert.match(madde(k, 'kdv').detay.join(' '), /KDV %18 olağan değil/);
   assert.ok(madde(k, 'mukerrer').sorun, 'ayni VKN, buyuk/kucuk harf farkli ayni numara');
@@ -141,7 +141,7 @@ test('sorunlu fatura: her sorun listede cikar; isaretlenmeden onaylanmaz', async
   assert.equal(katalog.satirlar[0].sira, 2);
   assert.equal(katalog.satirlar[0].oneriler[0].id, vitamin, 'Turkce harfli ada gore katalog onerisi');
   assert.ok(madde(k, 'fiyat').sorun);
-  assert.match(madde(k, 'fiyat').detay[0], /alış 15\.50 → 22\.00/);
+  assert.match(madde(k, 'fiyat').detay[0], /alış 15,50 TL → 22,00 TL/);
 
   // Isaretsiz onay: 409, sorunlu maddeler doner, fatura degismez
   const ret = await eczaci.put(`/api/faturalar/${id}`, { onayla: true, kontrol_onay: ['toplam', 'kdv'] });

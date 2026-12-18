@@ -8,6 +8,9 @@ const { kampanyaKontrolMaddesi } = require('./tedarikKampanyasi');
 const { satirAdaylari, sablonKarsilastir, tedarikciAnahtari } = require('./faturaEslesme');
 
 const y2 = (n) => Math.round(n * 100) / 100;
+const trSayi = (n) => Number(n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const trYuzde = (n) => Math.abs(n).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+const degisimMetni = (d) => `${d > 0 ? '+' : '−'}%${trYuzde(d)} ${d > 0 ? 'yükseldi' : 'düştü'}`;
 // Yuvarlama payi: satir satir yuvarlanan tutarlar fatura toplamindan birkac kurus sapabilir
 const TOPLAM_PAYI_KURUS = 100n;
 // Turkiye'de ilac ve eczane urunlerinde kullanilan KDV oranlari
@@ -84,7 +87,7 @@ function kontrolListesi(fatura, kalemler) {
       const farkKurus = satir - beklenen;
       const asti = farkKurus > TOPLAM_PAYI_KURUS || farkKurus < -TOPLAM_PAYI_KURUS;
       if (farkKurus) {
-        detay.push(`${ad}: satırların toplamı ${para(satir).toFixed(2)}, faturada ${para(beklenen).toFixed(2)} (fark ${para(farkKurus).toFixed(2)})`);
+        detay.push(`${ad}: satırların toplamı ${trSayi(para(satir))}, faturada ${trSayi(para(beklenen))} (fark ${trSayi(para(farkKurus))})`);
         kurallar.push(kural(TOPLAM_KODU[ad], asti ? 'kritik' : 'bilgi', detay[detay.length - 1]));
       }
       sorun ||= asti;
@@ -102,7 +105,7 @@ function kontrolListesi(fatura, kalemler) {
         const farkKurus = kurus(m.hesaplanan_tutar) - kurus(m.bildirilen_tutar);
         const asti = farkKurus > TOPLAM_PAYI_KURUS || farkKurus < -TOPLAM_PAYI_KURUS;
         if (farkKurus) {
-          detay.push(`${sira(kalemler[i], i)}. satır (${kalemler[i].urun_adi}): tutar ${m.bildirilen_tutar.toFixed(2)}, hesaplanan ${m.hesaplanan_tutar.toFixed(2)} (fark ${para(farkKurus).toFixed(2)})`);
+          detay.push(`${sira(kalemler[i], i)}. satır (${kalemler[i].urun_adi}): tutar ${trSayi(m.bildirilen_tutar)}, hesaplanan ${trSayi(m.hesaplanan_tutar)} (fark ${trSayi(para(farkKurus))})`);
           kurallar.push(kural('TOPLAM_SATIR', asti ? 'kritik' : 'bilgi', detay[detay.length - 1], sira(kalemler[i], i)));
         }
         sorun ||= asti;
@@ -138,7 +141,7 @@ function kontrolListesi(fatura, kalemler) {
       if (maliyetler[i].tutar !== null && k.kdv_tutari != null) {
         const beklenen = satirMaliyeti({ tutar: maliyetler[i].tutar, kdv_orani: oran }).kdv_tutari;
         if (Math.abs(para(kurus(beklenen) - kurus(k.kdv_tutari))) > Math.max(0.5, Math.abs(beklenen) * 0.02))
-          ekle('KDV_TUTAR', 'kritik', `${sira(k, i)}. satır (${k.urun_adi}): KDV tutarı ${Number(k.kdv_tutari).toFixed(2)}, %${oran} ile ${beklenen.toFixed(2)} olmalı`, sira(k, i));
+          ekle('KDV_TUTAR', 'kritik', `${sira(k, i)}. satır (${k.urun_adi}): KDV tutarı ${trSayi(Number(k.kdv_tutari))}, %${oran} ile ${trSayi(beklenen)} olmalı`, sira(k, i));
       }
     });
     maddeler.push({ kod: 'kdv', grup: 'finans', seviye: enAgir(kurallar), baslik: 'KDV oranları ve tutarları mantıklı', sorun_baslik: 'Olağan dışı KDV oranı ya da tutarı var', sorun: detay.length > 0, detay: kisalt(detay), kurallar });
@@ -206,7 +209,7 @@ function kontrolListesi(fatura, kalemler) {
       if (!u || !(u.alis_fiyati > 0) || yeni === null) continue;
       const degisim = y2(((yeni - u.alis_fiyati) / u.alis_fiyati) * 100);
       if (Math.abs(degisim) < FIYAT_ESIGI) continue;
-      const metin = `${k.urun_adi}: alış ${u.alis_fiyati.toFixed(2)} → ${yeni.toFixed(2)} (${degisim > 0 ? '+' : ''}%${degisim})`;
+      const metin = `${k.urun_adi}: alış ${trSayi(u.alis_fiyati)} TL → ${trSayi(yeni)} TL (${degisimMetni(degisim)})`;
       detay.push(metin);
       if (k.ilac_kaynak === 'hafiza' && Math.abs(degisim) >= HAFIZA_FIYAT_ESIGI) {
         kurallar.push(kural('ESL_FIYAT_SUPHELI', 'kritik', `${metin}. Satır öğrenilmiş eşleşmeyle bağlandı; fiyat farkı yanlış ürüne bağlandığını gösterebilir.`, sira(k, i)));

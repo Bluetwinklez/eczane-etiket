@@ -87,6 +87,9 @@
     const ciz = async (modal) => {
       const c = await Api.get(url + '/cari');
       const bugun = c.bugun;
+      const acikTryFaturalar = c.acik_faturalar.filter((f) => f.para_birimi === 'TRY');
+      const tryBakiye = c.tahsis_bakiyeleri.find((g) => g.para_birimi === 'TRY') || { acik_borc: 0, avans: 0, alacak: 0 };
+      const acikBorc = Number(tryBakiye.acik_borc || 0);
       modal.querySelector('#cari-icerik').innerHTML = `
         <div class="stat-row">
           <div class="stat-tile ${c.bakiye > 0 ? 'c-rose' : 'c-mint'}"><div class="label">Cari bakiye (TL)</div><div class="value">${UI.tl(c.bakiye)}</div></div>
@@ -96,6 +99,10 @@
         ${c.tahsis_bakiyeleri.map((g) => `<p>Açık borç <b>${paraGoster(g.acik_borc, g.para_birimi)}</b>
           · Ödeme avansı <b>${paraGoster(g.avans, g.para_birimi)}</b>
           ${g.alacak ? `· Belge alacağı <b>${paraGoster(g.alacak, g.para_birimi)}</b>` : ''}</p>`).join('')}
+        ${tryBakiye.avans > 0 && acikTryFaturalar.length ? `<div class="card" id="cari-avans-oneri" style="margin:8px 0 12px;padding:10px 12px;border-left:4px solid var(--btn-bg);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <span style="flex:1"><b>${UI.tl(tryBakiye.avans)}</b> ödeme avansı ve <b>${UI.tl(acikBorc)}</b> açık borç var. Avansı vadesi en yakın açık faturalara otomatik dağıtabilirsiniz.</span>
+          <button type="button" id="cari-avans-dagit-btn">Avansı açık faturalara dağıt</button>
+        </div>` : ''}
         <form id="cari-form" class="form-grid">
           <div><label>İşlem</label><select name="tip"><option value="odeme">Ödeme yaptık</option><option value="fatura">Fatura geldi</option></select></div>
           <div><label>Tutar (TL)</label><input name="tutar" type="number" step="0.01" min="0.01" required /></div>
@@ -104,8 +111,9 @@
           <div><label>Ödeme Şekli</label><select name="odeme_sekli">${Object.entries(ODEME_SEKLI).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
           <details id="cari-tahsis" style="grid-column:1/-1">
             <summary>Faturalara dağıt (TL)</summary>
-            <p class="form-ipucu">Dağıtılmayan tutar avans olarak kaydedilir.</p>
-            ${c.acik_faturalar.filter((f) => f.para_birimi === 'TRY').map((f) => `<label style="display:block">
+            <p class="form-ipucu">Seçim yapmazsanız ödeme vadesi en yakın açık faturalara otomatik dağıtılır; artan tutar avans olarak kaydedilir.</p>
+            ${acikTryFaturalar.length ? '<button type="button" class="secondary" id="cari-otomatik-dagit" style="margin-bottom:6px">Vade sırasıyla doldur</button>' : ''}
+            ${acikTryFaturalar.map((f) => `<label style="display:block">
               ${UI.esc(belgeAdi(f))} · Kalan ${UI.tl(f.kalan)}
               <input data-fatura="${f.id}" type="number" min="0.01" max="${f.kalan}" step="0.01">
             </label>`).join('') || '<p class="form-ipucu">Dağıtılabilecek açık TL faturası yok.</p>'}
@@ -148,6 +156,37 @@
       const tahsisAlanlari = [...dagitim.querySelectorAll('[data-fatura]')];
       const kaydet = form.querySelector('button[type="submit"]');
       let sonIstek;
+      const otomatikDagitDugme = form.querySelector('#cari-otomatik-dagit');
+      if (otomatikDagitDugme) {
+        otomatikDagitDugme.addEventListener('click', () => {
+          let kalan = Number(form.tutar.value) || acikBorc;
+          if (!form.tutar.value && acikBorc > 0) form.tutar.value = acikBorc.toFixed(2);
+          for (const alan of tahsisAlanlari) {
+            const maks = Number(alan.max) || 0;
+            const pay = Math.max(0, Math.min(kalan, maks));
+            alan.value = pay > 0 ? (Math.round(pay * 100) / 100).toFixed(2) : '';
+            kalan = Math.round((kalan - pay) * 100) / 100;
+          }
+        });
+      }
+      const avansDagitDugme = modal.querySelector('#cari-avans-dagit-btn');
+      if (avansDagitDugme) {
+        avansDagitDugme.addEventListener('click', async () => {
+          const dagitilacak = Math.min(tryBakiye.avans, acikBorc);
+          if (!(await UI.onay(`Mevcut ${UI.tl(tryBakiye.avans)} ödeme avansından ${UI.tl(dagitilacak)} tutarı vadesi en yakın açık faturalara dağıtılsın mı?`, { onayMetni: 'Avansı dağıt' }))) return;
+          avansDagitDugme.disabled = true;
+          try {
+            const r = await Api.post(url + '/avans-dagit', {});
+            UI.toast(r.dagitilan > 0 ? `${UI.tl(r.dagitilan)} avans açık faturalara dağıtıldı` : 'Dağıtılacak uygun avans bulunamadı', r.dagitilan > 0 ? 'success' : 'info');
+            await ciz(modal);
+            await onDegisti();
+          } catch (err) {
+            UI.toast(err.message, 'error');
+          } finally {
+            avansDagitDugme.disabled = false;
+          }
+        });
+      }
       form.tip.addEventListener('change', () => {
         const odeme = form.tip.value === 'odeme';
         form.odeme_sekli.disabled = !odeme;
@@ -168,6 +207,18 @@
           veri.tahsisler = tahsisAlanlari.filter((alan) => alan.value !== '').map((alan) => ({
             fatura_hareket_id: Number(alan.dataset.fatura), tutar: Number(alan.value)
           }));
+          const otomatik = veri.tahsisler.length === 0 && acikTryFaturalar.length > 0;
+          if (Math.round(veri.tutar * 100) > Math.round(acikBorc * 100)) {
+            const dagitilacak = veri.tahsisler.length
+              ? veri.tahsisler.reduce((t, s) => t + s.tutar, 0)
+              : Math.min(veri.tutar, acikBorc);
+            const avans = Math.round((veri.tutar - dagitilacak) * 100) / 100;
+            const mesaj = acikBorc > 0
+              ? `Girilen ödeme (${UI.tl(veri.tutar)}) açık borcu (${UI.tl(acikBorc)}) aşıyor. Açık faturalara ${UI.tl(dagitilacak)} dağıtıldıktan sonra kalan ${UI.tl(avans)} ödeme avansı olarak kaydedilecek. Devam edilsin mi?`
+              : `Bu tedarikçiye açık borç görünmüyor (${UI.tl(0)}). Girilen ${UI.tl(veri.tutar)} ödeme avansı olarak kaydedilecek. Devam edilsin mi?`;
+            if (!(await UI.onay(mesaj, { onayMetni: 'Avans olarak kaydet', tehlikeli: true }))) return;
+          }
+          if (otomatik) veri.otomatik_dagit = true;
           const icerik = JSON.stringify(veri);
           if (sonIstek?.icerik !== icerik) {
             const anahtar = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('');
@@ -177,8 +228,8 @@
         }
         kaydet.disabled = true;
         try {
-          await Api.post(url + '/hareketler', veri);
-          UI.toast(veri.tip === 'odeme' ? 'Ödeme kaydedildi' : 'Fatura kaydedildi', 'success');
+          const yanit = await Api.post(url + '/hareketler', veri);
+          UI.toast(veri.tip === 'odeme' ? (yanit?.uyari || 'Ödeme kaydedildi') : 'Fatura kaydedildi', yanit?.uyari ? 'info' : 'success');
           await ciz(modal);
           await onDegisti();
         } catch (err) {
