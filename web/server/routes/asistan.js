@@ -184,7 +184,9 @@ router.delete('/baglanti', requireRole('admin'), (req, res) => {
 router.post('/', async (req, res) => {
   const pencere = req.body?.pencere === true;
   res.set('Cache-Control', 'no-store');
-  if (!pencere && !asistanEtkinMi()) {
+  // Mobil raporlar, eski salt okunur sözleşmeyi ve kullanıcı kotasını korur.
+  const mobilYerel = !pencere && req.body?.mobilYerel === true;
+  if (!pencere && !mobilYerel && !asistanEtkinMi()) {
     return res.status(503).json({ error: 'Yapay zeka asistanı bu sunucuda kapalı. Sunucu ortam değişkeniyle (ANTHROPIC_API_KEY veya OPENAI_API_KEY) ayarlanmalıdır.', kapali: true });
   }
   const mesajlar = mesajlariHazirla(req.body && req.body.mesajlar);
@@ -199,13 +201,17 @@ router.post('/', async (req, res) => {
     const client = req.app.locals.asistanIstemcisi;
     // Eksik, false veya başka pencere değeri de aynı güvenlik sınırından geçer.
     // Eski mobil yanıt sözleşmesi korunur; yazma/onay yolu yalnız pencereye açık.
-    const yerel = pencere && (req.body.yerel === true || !pencereEtkinMi());
+    const yerel = mobilYerel || (pencere && (req.body.yerel === true || !pencereEtkinMi()));
     const cevap = await pencereyeSor({ ...istekAkisi(req), mesajlar, client, yerel, disKotaAl: res.locals.asistanDisKotasiAl,
       eski: !pencere, onayBaglami: pencere ? req.body.onayBaglami : undefined });
     if (cevap.saglayiciBekleme) {
       return sinirYaniti(res, cevap.saglayiciBekleme, pencere ? { disKotaDoldu: true } : undefined);
     }
-    res.json(pencere ? cevap : { yanit: cevap.yanit, urunler: cevap.urunler ?? [] });
+    res.json(pencere ? cevap : {
+      yanit: cevap.yanit, urunler: cevap.urunler ?? [],
+      ...(mobilYerel && cevap.rapor && { rapor: cevap.rapor }),
+      ...(mobilYerel && cevap.netlestir && { netlestir: true })
+    });
   } catch (err) {
     if (err.status === 403 && !turu(err, 'APIError')) return res.status(403).json({ error: 'Asistan oturumunun yetkisi değişti.' });
     if (pencere && (turu(err, 'AuthenticationError') || turu(err, 'PermissionDeniedError') || turu(err, 'APIConnectionError'))) {
