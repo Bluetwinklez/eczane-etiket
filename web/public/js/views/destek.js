@@ -165,10 +165,10 @@
         <div class="card">
           <h3 style="margin-top:0">Bir sorun mu var?</h3>
           <p class="form-ipucu">Ne yaparken ne olduğunu kısaca yazın, sonra <b>Raporu kopyala</b>'ya basın ve kopyalanan metni destek sohbetine yapıştırın. Rapor; program sürümünü, son hataları ve hangi sayfada olduğunuzu içerir. Şifre ve müşteri bilgisi eklenmez.</p>
-          <label>Sorunu anlatın</label>
+          <label for="ds-anlat">Sorunu anlatın</label>
           <textarea id="ds-anlat" rows="4" placeholder="Örn. Satış ekranında karekod okutunca ‘…’ uyarısı çıktı, satış tamamlanmadı."></textarea>
           <div class="modal-actions"><button id="ds-kopyala">Raporu kopyala</button></div>
-          <textarea id="ds-rapor" rows="12" readonly style="font-family:monospace;font-size:12px;margin-top:10px"></textarea>
+          <textarea id="ds-rapor" rows="12" readonly aria-label="${WebDil.t('Oluşturulan hata raporu')}" style="font-family:monospace;font-size:12px;margin-top:10px"></textarea>
         </div>
         ${guncellemelerKartiHtml()}
         <div class="card" style="margin-top:16px" id="ds-surum"><span class="form-ipucu">Sürüm bilgisi yükleniyor…</span></div>`;

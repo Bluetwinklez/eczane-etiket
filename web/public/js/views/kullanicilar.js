@@ -13,23 +13,23 @@
       <h3>${k ? 'Kullanıcı Düzenle' : 'Yeni Kullanıcı'}</h3>
       <form id="kullanici-form">
         <div class="form-grid">
-          ${k ? '' : '<div><label>Kullanıcı Adı</label><input name="kullanici_adi" required /></div>'}
-          <div><label>Ad Soyad</label><input name="ad_soyad" required value="${UI.esc(x.ad_soyad || '')}" /></div>
+          ${k ? '' : '<div><label for="kul-kullanici-adi">Kullanıcı Adı</label><input id="kul-kullanici-adi" name="kullanici_adi" required /></div>'}
+          <div><label for="kul-ad-soyad">Ad Soyad</label><input id="kul-ad-soyad" name="ad_soyad" required value="${UI.esc(x.ad_soyad || '')}" /></div>
           <div>
-            <label>Rol</label>
-            <select name="rol" required>
+            <label for="kul-rol">Rol</label>
+            <select id="kul-rol" name="rol" required>
               <option value="admin" ${x.rol === 'admin' ? 'selected' : ''}>Admin</option>
               <option value="eczaci" ${x.rol === 'eczaci' ? 'selected' : ''}>Eczacı</option>
               <option value="kasiyer" ${x.rol === 'kasiyer' ? 'selected' : ''}>Kasiyer</option>
             </select>
           </div>
           <div>
-            <label>Şube</label>
-            <select name="sube_id">
+            <label for="kul-sube">Şube</label>
+            <select id="kul-sube" name="sube_id">
               ${subeler.map((s) => `<option value="${s.id}" ${x.sube_id === s.id ? 'selected' : ''}>${UI.esc(s.ad)}</option>`).join('')}
             </select>
           </div>
-          <div><label>${k ? 'Yeni Şifre (opsiyonel)' : 'Şifre'}</label><input name="sifre" type="password" ${k ? '' : 'required'} minlength="8" /></div>
+          <div><label for="kul-sifre">${k ? 'Yeni Şifre (opsiyonel)' : 'Şifre'}</label><input id="kul-sifre" name="sifre" type="password" ${k ? '' : 'required'} minlength="8" /></div>
         </div>
         ${k ? `<label><input type="checkbox" name="aktif" style="width:auto" ${x.aktif ? 'checked' : ''} /> Aktif</label>` : ''}
         <div class="modal-actions">
@@ -111,7 +111,7 @@
         <div class="card">
           <h3>Yetki Ayarları</h3>
           <form id="ayar-form" class="form-grid">
-            <div><label>Kasiyerin uygulayabileceği en yüksek indirim (%)</label><input name="kasiyer_indirim_limiti" type="number" min="0" max="100" step="1" value="${ayarlar.kasiyer_indirim_limiti}" /></div>
+            <div><label for="ayar-kasiyer-indirim">Kasiyerin uygulayabileceği en yüksek indirim (%)</label><input id="ayar-kasiyer-indirim" name="kasiyer_indirim_limiti" type="number" min="0" max="100" step="1" value="${ayarlar.kasiyer_indirim_limiti}" /></div>
             <div style="align-self:end"><label style="display:flex;gap:8px;align-items:center;font-weight:normal"><input name="kor_kapanis" type="checkbox" style="width:auto" ${ayarlar.kor_kapanis ? 'checked' : ''} /> Kör kasa kapanışı</label></div>
             <div style="align-self:end"><button type="submit">Kaydet</button></div>
           </form>

@@ -69,10 +69,10 @@
           ${
             yazabilir
               ? `<form id="etk-form" class="form-grid" style="margin-bottom:12px">
-                  <div><label>Etken Madde A</label><input name="madde_a" list="etk-maddeler" required /></div>
-                  <div><label>Etken Madde B</label><input name="madde_b" list="etk-maddeler" required /></div>
-                  <div><label>Seviye</label><select name="seviye"><option value="ciddi">Ciddi</option><option value="orta" selected>Orta</option><option value="hafif">Hafif</option></select></div>
-                  <div style="grid-column:1/-1"><label>Açıklama</label><input name="aciklama" required placeholder="Etkileşimin sonucu ve öneri" /></div>
+                  <div><label for="etk-madde-a">Etken Madde A</label><input id="etk-madde-a" name="madde_a" list="etk-maddeler" required /></div>
+                  <div><label for="etk-madde-b">Etken Madde B</label><input id="etk-madde-b" name="madde_b" list="etk-maddeler" required /></div>
+                  <div><label for="etk-seviye">Seviye</label><select id="etk-seviye" name="seviye"><option value="ciddi">Ciddi</option><option value="orta" selected>Orta</option><option value="hafif">Hafif</option></select></div>
+                  <div style="grid-column:1/-1"><label for="etk-aciklama">Açıklama</label><input id="etk-aciklama" name="aciklama" required placeholder="Etkileşimin sonucu ve öneri" /></div>
                   <div><button type="submit">+ Etkileşim Ekle</button></div>
                   <datalist id="etk-maddeler"></datalist>
                 </form>`

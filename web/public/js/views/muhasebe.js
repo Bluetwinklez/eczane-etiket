@@ -200,8 +200,8 @@
 
       container.innerHTML = `
         <div class="toolbar">
-          <input id="mh-bas" style="width:auto" type="date" value="${yerel(new Date(bugun.getFullYear(), bugun.getMonth(), 1))}" />
-          <input id="mh-bit" style="width:auto" type="date" value="${yerel(bugun)}" />
+          <input id="mh-bas" style="width:auto" type="date" aria-label="${WebDil.t('Başlangıç tarihi')}" value="${yerel(new Date(bugun.getFullYear(), bugun.getMonth(), 1))}" />
+          <input id="mh-bit" style="width:auto" type="date" aria-label="${WebDil.t('Bitiş tarihi')}" value="${yerel(bugun)}" />
           <button id="mh-filtre" class="secondary">Göster</button>
           <div class="spacer"></div>
           <a id="mh-csv" style="text-decoration:none" download><button type="button" class="secondary">CSV</button></a>
@@ -287,7 +287,7 @@
           <h3>Dönem kilidi</h3>
           <p class="hint">Muhasebeciye teslim ettiğiniz dönemi kilitleyin: seçtiğiniz güne kadar (o gün dahil) giderler, tedarikçi cari hareketleri, çek/senet ve alış faturaları eklenemez, değiştirilemez, silinemez. Satış ve mal kabul bugüne yazıldığı için etkilenmez.</p>
           <form id="mh-kilit-form">
-            <div class="form-grid"><div><label>Kilit tarihi</label><input name="tarih" type="date" max="${dun}" value="${tarih || ''}" ${yonetici ? 'required' : 'disabled'} /></div></div>
+            <div class="form-grid"><div><label for="mh-kilit-tarih">Kilit tarihi</label><input id="mh-kilit-tarih" name="tarih" type="date" max="${dun}" value="${tarih || ''}" ${yonetici ? 'required' : 'disabled'} /></div></div>
             ${yonetici ? '' : '<p class="form-ipucu">Kilidi yalnızca yönetici değiştirebilir.</p>'}
             <div class="modal-actions">
               <button type="button" class="secondary" data-action="kapat">Kapat</button>
@@ -324,16 +324,16 @@
           <p class="hint">Depoya iade ettiğiniz mal veya iade faturası. Tedarikçi borcunuzdan düşer; ödeme sayılmaz.</p>
           <form id="mh-iade-form">
             <div class="form-grid">
-              <div><label>Tedarikçi</label><select name="tedarikci_id" required>${tedarikciler.map((t) => `<option value="${t.id}">${UI.esc(t.firma_adi)}</option>`).join('')}</select></div>
-              <div><label>Tutar (TL)</label><input name="tutar" type="number" step="0.01" min="0.01" required /></div>
-              <div><label>İade nedeni</label><select name="iade_nedeni"><option value="">Seçin…</option>${Object.entries(IADE_NEDEN_ADI).map(([k, ad]) => `<option value="${k}">${ad}</option>`).join('')}</select></div>
-              <div><label>Kaynak fatura ID (isteğe bağlı)</label><input name="kaynak_fatura_id" type="number" min="1" step="1" placeholder="Orijinal alış faturası ID" /></div>
-              <div><label>Belge no</label><input name="belge_no" /></div>
-              <div><label>Tarih</label><input name="belge_tarihi" type="date" value="${yerel(new Date())}" /></div>
-              <div><label>KDV hariç (isteğe bağlı)</label><input name="kdv_haric" type="number" step="0.01" min="0" /></div>
-              <div><label>KDV (isteğe bağlı)</label><input name="kdv" type="number" step="0.01" min="0" /></div>
+              <div><label for="mh-iade-tedarikci">Tedarikçi</label><select id="mh-iade-tedarikci" name="tedarikci_id" required>${tedarikciler.map((t) => `<option value="${t.id}">${UI.esc(t.firma_adi)}</option>`).join('')}</select></div>
+              <div><label for="mh-iade-tutar">Tutar (TL)</label><input id="mh-iade-tutar" name="tutar" type="number" step="0.01" min="0.01" required /></div>
+              <div><label for="mh-iade-nedeni">İade nedeni</label><select id="mh-iade-nedeni" name="iade_nedeni"><option value="">Seçin…</option>${Object.entries(IADE_NEDEN_ADI).map(([k, ad]) => `<option value="${k}">${ad}</option>`).join('')}</select></div>
+              <div><label for="mh-iade-kaynak">Kaynak fatura ID (isteğe bağlı)</label><input id="mh-iade-kaynak" name="kaynak_fatura_id" type="number" min="1" step="1" placeholder="Orijinal alış faturası ID" /></div>
+              <div><label for="mh-iade-belge">Belge no</label><input id="mh-iade-belge" name="belge_no" /></div>
+              <div><label for="mh-iade-tarih">Tarih</label><input id="mh-iade-tarih" name="belge_tarihi" type="date" value="${yerel(new Date())}" /></div>
+              <div><label for="mh-iade-kdv-haric">KDV hariç (isteğe bağlı)</label><input id="mh-iade-kdv-haric" name="kdv_haric" type="number" step="0.01" min="0" /></div>
+              <div><label for="mh-iade-kdv">KDV (isteğe bağlı)</label><input id="mh-iade-kdv" name="kdv" type="number" step="0.01" min="0" /></div>
             </div>
-            <div><label>Açıklama</label><input name="aciklama" /></div>
+            <div><label for="mh-iade-aciklama">Açıklama</label><input id="mh-iade-aciklama" name="aciklama" /></div>
             <div class="modal-actions">
               <button type="button" class="secondary" data-action="kapat">Vazgeç</button>
               <button type="submit">Kaydet</button>
