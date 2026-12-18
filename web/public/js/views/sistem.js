@@ -548,7 +548,7 @@
         ? '<p class="form-ipucu"><b>Not:</b> Sunucu ortam değişkeni öncelikli olarak kullanılıyor. Eski yerel anahtar dosyası artık kullanılmıyor; dilerseniz sunucudan elle kaldırabilirsiniz.</p>'
         : '';
     kart.innerHTML = `
-      <h3>Yapay Zeka Bağlantısı (Eczam Asistan) ${rozet}</h3>
+      <h3>Yapay zekâ bağlantısı (Eczam Asistan) ${rozet}</h3>
       <p class="form-ipucu"><b>Kaynak:</b> ${kaynakMetni}${b.bagli && b.iz ? ` · Anahtar izi: <code>${UI.esc(b.iz)}</code>` : ''}${b.model ? ` · Model: <code>${UI.esc(b.model)}</code>` : ''}.</p>
       ${gecisNotu}
       <details style="margin-top:10px" ${b.bagli ? '' : 'open'}><summary><b>Sunucu ortam değişkeniyle nasıl ayarlanır?</b></summary>

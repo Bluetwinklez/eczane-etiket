@@ -36,7 +36,7 @@ test('fatura kontrol listesi: isaretlenmeden onaylanmaz, satir kataloga baglanir
   const kart = page.locator('#fa-kontrol');
   await expect(kart).toContainText('Onaydan önce kontrol listesi');
   await expect(kart).toContainText('KDV %18 olağan değil');
-  await expect(kart).toContainText('faturada 300.00');
+  await expect(kart).toContainText('faturada 300,00');
   const onay = page.locator('#fa-onayla');
   await expect(onay).toBeDisabled();
 
