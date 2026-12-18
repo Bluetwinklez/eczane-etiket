@@ -96,9 +96,9 @@ test('Bulgu 4: borcu aşan cari ödemede onay sorulur ve onaylanınca açık fat
   await page.locator('#cari-form button[type="submit"]').click();
 
   // Onay penceresi görünmeli ve vazgeçince kayıt yapılmamalı
-  const onayPencere = page.getByRole('dialog').last();
+  const onayPencere = page.getByRole('alertdialog');
   await expect(onayPencere).toContainText('açık borcu');
-  await expect(onayPencere).toContainText('avans olarak kaydedilecek');
+  await expect(onayPencere).toContainText('avansı olarak kaydedilecek');
   await onayPencere.getByRole('button', { name: 'Vazgeç' }).click();
 
   let cari = await (await page.request.get(`${eczam.base}/api/tedarikciler/${ted.id}/cari`)).json();

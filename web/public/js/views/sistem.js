@@ -725,7 +725,7 @@
         d.calisiyor
           ? `<div style="height:8px;border-radius:99px;background:var(--surface-2);overflow:hidden"><div style="height:100%;width:${yuzde}%;background:var(--btn-bg);transition:width .4s"></div></div>
              <p class="form-ipucu">${d.tamamlanan} / ${d.toplam} hazır${d.hatali ? ` · ${d.hatali} hata` : ''}</p><button class="secondary" id="toplu-durdur">Durdur</button>`
-          : `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="toplu-adet" style="width:auto">${[20, 50, 100, 200].map((n) => `<option value="${n}" ${n === 50 ? 'selected' : ''}>${n} ürün</option>`).join('')}</select>
+          : `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="toplu-adet" aria-label="${WebDil.t('Hazırlanacak ürün sayısı')}" style="width:auto">${[20, 50, 100, 200].map((n) => `<option value="${n}" ${n === 50 ? 'selected' : ''}>${n} ürün</option>`).join('')}</select>
              <button id="toplu-basla" ${d.eksik ? '' : 'disabled'}>Hazırlamayı başlat</button></div>
              ${d.bitis ? `<p class="form-ipucu">Son çalışma: ${d.tamamlanan} hazırlandı${d.hatali ? `, ${d.hatali} hata` : ''}${d.son_hata ? ` (son hata: ${UI.esc(d.son_hata)})` : ''}.</p>` : ''}`
       }`;

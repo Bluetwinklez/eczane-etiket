@@ -910,7 +910,7 @@ test('telefon şifresiz bağlanır: kod gösterir, bilgisayarda "İzin ver" deni
   const oturumlar = pcSayfa.locator('.modal', { hasText: 'Bağlı telefonlar' });
   await expect(oturumlar).toContainText('iPhone');
   await oturumlar.getByRole('button', { name: 'Kaldır' }).click();
-  await pcSayfa.getByRole('alertdialog').getByRole('button', { name: 'Sil' }).click();
+  await pcSayfa.getByRole('alertdialog').getByRole('button', { name: 'Telefonu kaldır' }).click();
   await expect(oturumlar.getByRole('button', { name: 'Kaldır' })).toHaveCount(0);
   expect(eczam.veritabani.prepare("SELECT COUNT(*) AS c FROM mobil_cihazlar WHERE durum = 'onaylandi'").get().c).toBe(0);
   await pc.close();

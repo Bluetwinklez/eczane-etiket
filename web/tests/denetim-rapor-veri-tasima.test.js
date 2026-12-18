@@ -79,10 +79,12 @@ test('veri taşıma: fiyat hatası olan satır aktarılmaz, özet ve hata CSVsi 
       headers: { Cookie: admin.cerez() }
     });
     assert.equal(hataCsvRes.status, 200);
-    const hataCsv = await hataCsvRes.text();
+    const hataCsvBuf = Buffer.from(await hataCsvRes.arrayBuffer());
+    assert.ok(hataCsvBuf.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])), 'UTF-8 BOM olmali');
+    const hataCsv = hataCsvBuf.toString('utf8');
     assert.equal(hataCsv.charCodeAt(0), 0xfeff);
     assert.ok(hataCsv.includes('4;Barkod;ABC;'));
-    assert.ok(hataCsv.includes('4;Satış fiyatı (PSF);-5;'));
+    assert.ok(hataCsv.includes("4;Satış fiyatı (PSF);'-5;"));
     assert.ok(hataCsv.includes('4;Stok adedi;x;'));
     assert.ok(!hataCsv.includes(';satis_fiyati;'));
   } finally {
@@ -102,7 +104,7 @@ test('kâr-zarar CSVsi kuruşa yuvarlı, virgüllü ondalık ve BOMlu UTF-8 dön
       db.prepare("INSERT INTO satislar (sube_id, kullanici_id, tarih, toplam_tutar, odeme_tipi) VALUES (1, 1, '2026-12-17 10:00:00', 133.69, 'nakit')").run().lastInsertRowid
     );
     db.prepare(
-      "INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, tutar) VALUES (?, ?, 'Deneme Urun Kar', 1, 133.69, 96, 133.69)"
+      "INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, ?, 'Deneme Urun Kar', 1, 133.69, 96, 133.69)"
     ).run(satisId, ilacId);
 
     const json = (await admin.get('/api/raporlar/kar-zarar?baslangic=2026-12-17&bitis=2026-12-17')).data;
@@ -114,7 +116,9 @@ test('kâr-zarar CSVsi kuruşa yuvarlı, virgüllü ondalık ve BOMlu UTF-8 dön
       headers: { Cookie: admin.cerez() }
     });
     assert.equal(csvRes.status, 200);
-    const csv = await csvRes.text();
+    const csvBuf = Buffer.from(await csvRes.arrayBuffer());
+    assert.ok(csvBuf.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])), 'UTF-8 BOM olmali');
+    const csv = csvBuf.toString('utf8');
     assert.equal(csv.charCodeAt(0), 0xfeff);
     assert.ok(csv.includes('2026-12-17;133,69;0,00;96,00;37,69;0,00;37,69'), csv);
     assert.ok(!csv.includes('37.6899'));
@@ -187,7 +191,7 @@ test('depo bazında kâr: mal kabulden önceki satış sonradan alınan depoya y
     const s1 = Number(
       db.prepare("INSERT INTO satislar (sube_id, kullanici_id, tarih, toplam_tutar, odeme_tipi) VALUES (1, 1, '2026-01-10 10:00:00', 100, 'nakit')").run().lastInsertRowid
     );
-    db.prepare("INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, tutar) VALUES (?, ?, 'Deneme Urun Depo', 1, 100, 40, 100)").run(s1, ilacId);
+    db.prepare("INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, ?, 'Deneme Urun Depo', 1, 100, 40, 100)").run(s1, ilacId);
 
     const mkId = Number(
       db.prepare("INSERT INTO mal_kabulleri (sube_id, tedarikci_id, kullanici_id, tarih) VALUES (1, ?, 1, '2026-01-20 10:00:00')").run(depoId).lastInsertRowid
@@ -197,7 +201,7 @@ test('depo bazında kâr: mal kabulden önceki satış sonradan alınan depoya y
     const s2 = Number(
       db.prepare("INSERT INTO satislar (sube_id, kullanici_id, tarih, toplam_tutar, odeme_tipi) VALUES (1, 1, '2026-01-25 10:00:00', 100, 'nakit')").run().lastInsertRowid
     );
-    db.prepare("INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, tutar) VALUES (?, ?, 'Deneme Urun Depo', 1, 100, 40, 100)").run(s2, ilacId);
+    db.prepare("INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, ?, 'Deneme Urun Depo', 1, 100, 40, 100)").run(s2, ilacId);
 
     const rows = (await admin.get('/api/raporlar/depo-kar?baslangic=2026-01-01&bitis=2026-01-31')).data;
     const bilinmiyor = rows.find((r) => r.depo === 'Depo bilinmiyor (mal kabulü yok)');
@@ -243,7 +247,7 @@ test('açık sayım listesinde farklı ürün ve fark değeri canlı hesaplanır
     assert.equal(olustur.status, 201);
     const sayimId = olustur.data.id;
 
-    const kaydet = await admin.put(`/api/sayimlar/${sayimId}/kalem`, { ilac_id: ilacId, sayilan: 7 });
+    const kaydet = await admin.put(`/api/sayimlar/${sayimId}/kalemler`, { ilac_id: ilacId, sayilan: 7 });
     assert.equal(kaydet.status, 200);
 
     const liste = (await admin.get('/api/sayimlar')).data;

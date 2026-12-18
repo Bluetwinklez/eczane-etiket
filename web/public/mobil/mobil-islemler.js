@@ -34,6 +34,7 @@ window.EczamEklenti = (M) => {
     const sonuc = $('#ua-sonuc', kapsayici);
     let zamanlayici;
     let aramaNo = 0;
+    let surenArama;
     const aramayiIptalEt = () => {
       clearTimeout(zamanlayici);
       aramaNo++;
@@ -43,16 +44,19 @@ window.EczamEklenti = (M) => {
     window.addEventListener('hashchange', aramayiIptalEt, { once: true });
     const ara = async (metin) => {
       clearTimeout(zamanlayici);
-      const no = ++aramaNo;
       if (!gorunumBagli()) return;
       const q = metin.trim();
+      if (surenArama?.no === aramaNo && surenArama.q === q) return;
+      const no = ++aramaNo;
       if (q.length < 2) return (sonuc.innerHTML = '');
+      surenArama = { no, q };
       try {
         const { satirlar: liste } = await katalogdaAra(q);
         if (!aramaGecerli(no, q)) return;
         const tam = liste.find((i) => i.barkod === q);
         if (tam) {
           aramayiIptalEt();
+          girdi.value = '';
           sonuc.innerHTML = '';
           secildi(tam);
           return;
@@ -74,6 +78,8 @@ window.EczamEklenti = (M) => {
       } catch (e) {
         if (!aramaGecerli(no, q)) return;
         sonuc.innerHTML = hataKutusu(e);
+      } finally {
+        if (surenArama?.no === no) surenArama = null;
       }
     };
     girdi.addEventListener('input', () => {

@@ -153,7 +153,20 @@ test('ağır okumalar sürerken oturum yoklaması 500 ms içinde yanıtlanır', 
 
 test('dosya işçisinin yanıtları işçisiz bellek yoluyla aynı, şifreli yedek açılabilir', async (t) => {
   const bellek = await sunucu(t, baseDb);
-  denemeVerisi(baseDb, 12, 36, 5, 3, 40);
+  const digerSatis = baseDb.prepare('INSERT INTO satislar (sube_id) VALUES (1)').run().lastInsertRowid;
+  const tablolar = ['satislar', 'faturalar', 'ilaclar'];
+  const sonIdler = tablolar.map((tablo) => baseDb.prepare(`SELECT COALESCE(MAX(id), 0) AS id FROM ${tablo}`).get().id);
+  t.after(() => {
+    try {
+      for (const [i, tablo] of tablolar.entries()) {
+        baseDb.prepare(`DELETE FROM ${tablo} WHERE id > ?`).run(sonIdler[i]);
+      }
+      assert.ok(baseDb.prepare('SELECT id FROM satislar WHERE id = ?').get(digerSatis), 'fikstür dışındaki kalemsiz satış korunmalı');
+    } finally {
+      baseDb.prepare('DELETE FROM satislar WHERE id = ?').run(digerSatis);
+    }
+  });
+  denemeVerisi(baseDb, 65, 36, 5, 3, 40);
   const baglanti = dosyaBaglantisi(t);
   const dosya = await sunucu(t, baglanti, { cerez: bellek.cerez });
   const akislar = t.mock.method(app.response, 'sendFile');

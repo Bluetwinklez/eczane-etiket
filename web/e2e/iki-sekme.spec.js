@@ -367,7 +367,11 @@ test('iki sekmenin olağan kullanımı istek sınırına takılmaz', async ({ co
   });
   await a.locator('#vt-duzenle').uncheck();
   await a.locator('#vt-aktar').click();
+  const baslatma = a.waitForResponse((r) => r.url().endsWith('/api/veri-tasima/aktarim') && r.request().method() === 'POST');
   await a.getByRole('dialog', { name: 'Veri aktarımını başlat' }).getByRole('button', { name: 'Aktarımı başlat' }).click();
+  const baslama = await baslatma;
+  expect(baslama.status()).toBe(202);
+  const isId = baslama.request().postDataJSON().is_id;
   const okuyucu = app.locals.faturaOkuyucu;
   const izin = Promise.withResolvers();
   app.locals.faturaOkuyucu = async (...args) => {
@@ -401,4 +405,7 @@ test('iki sekmenin olağan kullanımı istek sınırına takılmaz', async ({ co
   expect(durumlar.filter((d) => d.durum === 429)).toEqual([]);
   await oturumdaKalir(a);
   await oturumdaKalir(b);
+  // Tarayıcıya hâlâ çalışıyor gösterilse de gerçek iş veritabanı kapanmadan bitmeli.
+  await expect.poll(async () => (await (await context.request.get(eczam.base + '/api/veri-tasima/aktarim/' + isId)).json()).durum,
+    { timeout: 30000 }).toBe('tamamlandi');
 });

@@ -153,7 +153,7 @@ test('fatura onay listesi bir kuruş farkı bilgi olarak gösterir', async ({ pa
   await page.locator('#fa-onizleme-ac').click();
   const kontrol = page.locator('#fa-kontrol');
   await expect(kontrol.getByText('Tutar farkı yuvarlama payı içinde.')).toBeVisible();
-  await expect(kontrol.getByText(/Genel toplam:.*fark -0\.01/)).toBeVisible();
+  await expect(kontrol.getByText(/Genel toplam:.*fark -0,01/)).toBeVisible();
   await expect(kontrol.locator('[data-kontrol="toplam"]')).toHaveCount(0);
 });
 

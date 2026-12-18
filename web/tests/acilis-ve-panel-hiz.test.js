@@ -77,7 +77,7 @@ test('sunucu acilisinda agir AI ve e-posta SDK paketleri yuklenmez', () => {
        try { return Boolean(require.cache[require.resolve(ad)]); } catch { return false; }
      };
      const faturaOku = require('./server/faturaOku');
-     console.log(JSON.stringify({
+     const acilis = {
        anthropic: yuklu('@anthropic-ai/sdk'),
        openai: yuklu('openai'),
        nodemailer: yuklu('nodemailer'),
@@ -85,13 +85,16 @@ test('sunucu acilisinda agir AI ve e-posta SDK paketleri yuklenmez', () => {
        medula: yuklu('./server/kamu/medula'),
        faturalar: yuklu('./server/routes/faturalar'),
        qrCozVar: typeof faturaOku.qrCoz === 'function'
-     }));`
+     };
+     require('./server/routes/asistan');
+     console.log(JSON.stringify({ ...acilis, asistanSdk: yuklu('@anthropic-ai/sdk') || yuklu('openai') }));`
   ], { cwd: WEB_KOK, env: { ...process.env, ECZANEM_DB_PATH: ':memory:', ECZANEM_SAAT_FARKI: '3' }, encoding: 'utf8' });
   const sonuc = JSON.parse(cikti.trim());
   assert.equal(sonuc.faturalar, true);
   assert.equal(sonuc.qrCozVar, true);
   assert.equal(sonuc.anthropic, false, '@anthropic-ai/sdk acilista yuklenmemeli');
   assert.equal(sonuc.openai, false, 'openai acilista yuklenmemeli');
+  assert.equal(sonuc.asistanSdk, false, 'asistan durum rotası sağlayıcı SDK’larını yüklememeli');
   assert.equal(sonuc.nodemailer, false, 'nodemailer acilista yuklenmemeli');
   assert.equal(sonuc.its, false, 'kamu/its acilista yuklenmemeli');
   assert.equal(sonuc.medula, false, 'kamu/medula acilista yuklenmemeli');

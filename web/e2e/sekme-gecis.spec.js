@@ -401,7 +401,7 @@ test('yedek alma ve geri yükleme geçişten sonra tamamlanır', async ({ page, 
     await page.locator('#yedek-dosya').setInputFiles({ name: ad, mimeType: 'application/octet-stream', buffer: dosya });
     const yukleme = await geciktir(page, '**/api/yedekleme/import-dosya');
     await page.locator('#yedek-yukle-btn').click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Sil' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Geri yükle' }).click();
     await arkadaBitir(page, 'yedekleme', yukleme);
     await expect(icerik(page).locator('#yedek-yukle-sonuc')).toContainText('Yedek geri yüklendi');
     expect(eklenen()).toBe(0);
@@ -427,6 +427,7 @@ test('Sistem sayfası toplu işin sonucunu bir sonraki yoklamada gösterir', asy
     return r.fulfill({ json: { eksik: Number(calisiyor), calisiyor, toplam: 1, tamamlanan: Number(!calisiyor), hatali: 0, bitis: !calisiyor } });
   });
   await ac(page, eczam, 'sistem');
+  await expect(page.getByRole('combobox', { name: 'Hazırlanacak ürün sayısı' })).toHaveValue('50');
   await page.locator('#toplu-basla').click();
   await expect.poll(() => basladi).toBe(true);
   await git(page, 'destek');

@@ -332,7 +332,10 @@ function yedegiDogrula(dosya, ayar = {}) {
        ORDER BY CASE type WHEN 'table' THEN 1 WHEN 'index' THEN 2 WHEN 'view' THEN 3 ELSE 4 END, rowid`
     ).all();
     gecici = new DatabaseSync(path.join(dizin, 'test.sqlite'));
+    // Geçici şemayı tek işlemde kurarak her tablo ve dizin için ayrı disk eşitlemesini önle.
+    gecici.exec('BEGIN IMMEDIATE');
     for (const { sql } of sema) gecici.exec(sql);
+    gecici.exec('COMMIT');
     return dbContext.run(gecici, () => {
       const yuklenen = geriYukle(tablolar, veriAyarlari);
       if (yuklenen.eksik_tablolar.length) {
