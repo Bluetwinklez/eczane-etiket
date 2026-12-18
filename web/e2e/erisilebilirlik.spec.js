@@ -177,6 +177,31 @@ test('üst menü Diğer açılır listesi ve 1440 px altı kırılımlar taşmad
   expect(panel.x + panel.width).toBeLessThanOrEqual(320);
 });
 
+test('dar ekran bildirimi yeni açılan menü çekmecesini kapatmaz', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1200, height: 768 });
+  await page.goto(eczam.base);
+  const menuAc = page.locator('#menu-ac-btn');
+  await expect(page.locator('#nav a.active')).toHaveAttribute('aria-current', 'page');
+  await menuAc.evaluate((dugme) => {
+    const pencere = dugme.ownerDocument.defaultView;
+    const darEkran = pencere.matchMedia('(max-width: 1120px)');
+    // Boyut değiştiğinde resize, medya sorgusunun change olayından önce çalışır.
+    pencere.addEventListener('resize', () => dugme.click(), { once: true });
+    darEkran.addEventListener('change', () => {
+      dugme.dataset.kirilimIslendi = '1';
+    }, { once: true });
+  });
+
+  await page.setViewportSize({ width: 320, height: 768 });
+  await expect(menuAc).toHaveAttribute('data-kirilim-islendi', '1');
+  await expect(menuAc).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#nav a.active')).toBeFocused();
+
+  await page.setViewportSize({ width: 1200, height: 768 });
+  await expect(menuAc).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('üst menü klasik görünümde boyut değişse de seçili ögenin zemini ve işareti ögeye bağlıdır', async ({ page, eczam }) => {
   await page.addInitScript(() => globalThis.localStorage.setItem('eczanem-tasarim', 'klasik'));
   await girisYap(page.request, eczam);

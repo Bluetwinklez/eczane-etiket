@@ -270,8 +270,9 @@ function ustMenuOlaylariniBagla() {
   menuyuAc.innerHTML = Ikon.svg('menu');
   menuyuAc.addEventListener('click', () => cekmeceAc(true, menuyuAc));
   document.getElementById('cekmece-perde').addEventListener('click', () => cekmeceAc(false));
-  cekmeceEkrani.addEventListener('change', () => {
-    cekmeceAc(false);
+  cekmeceEkrani.addEventListener('change', (e) => {
+    // Dar görünümde çekmece, kırılım bildirimi gelmeden önce açılmış olabilir.
+    if (!e.matches) cekmeceAc(false);
     acilirlariKapat();
   });
   nav.addEventListener('click', (e) => {
