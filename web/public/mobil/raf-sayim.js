@@ -1671,7 +1671,7 @@ window.EczamRafSayim = (M) => {
           <div class="kart rs-kayit-hata" id="rs-kayit-hata" role="alert" hidden></div>
         </div>
         <div class="rs-tam-alt">
-          <div class="rs-zoom" id="rs-zoom" hidden aria-label="${kmMetin('Yakınlaştırma')}"></div>
+          <div class="rs-zoom" id="rs-zoom" hidden role="group" aria-label="${kmMetin('Yakınlaştırma')}"></div>
           <div class="rs-arac-cubuk">
             <button type="button" class="rs-yuvarlak" id="rs-geri-al" aria-label="${kmMetin('Son işlemi geri al')}">${kmIkon('iade')}</button>
             <div class="rs-arac-orta">

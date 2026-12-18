@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { runInNewContext } = require('node:vm');
-const Y = require('../server/yerelKaynak');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const Y = require('../server/yerelKaynak');
 
 const API = '/api/veri-tasima/yerel';
 

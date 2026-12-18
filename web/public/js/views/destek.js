@@ -185,7 +185,7 @@
         : [null, null];
 
       const d = guncelleme && DURUM_METNI[guncelleme.durum];
-      document.getElementById('ds-surum').innerHTML = `
+      container.querySelector('#ds-surum').innerHTML = `
         <h3 style="margin-top:0">Program</h3>
         <table><tbody>
           <tr><td style="color:var(--text-muted);width:34%">Sürüm</td><td>${UI.esc(surum.surum || '-')}${surum.kisa ? ` <span class="badge muted">${UI.esc(surum.kisa)}</span>` : ''}</td></tr>
@@ -206,7 +206,7 @@
           guncelleme ? `Güncelleme: ${guncelleme.durum}${guncelleme.uzak ? ` (GitHub ${guncelleme.uzak.etiket || guncelleme.uzak.kisa})` : ''}` : null,
           '',
           '--- Kullanıcının anlattığı ---',
-          document.getElementById('ds-anlat').value.trim() || '(boş)',
+          container.querySelector('#ds-anlat').value.trim() || '(boş)',
           '',
           '--- Bu oturumdaki tarayıcı hataları ---',
           ...(window.EczamHatalar ? window.EczamHatalar.liste() : []).map((h) => `${h.zaman} ${h.sayfa} ${h.mesaj}${h.yigin ? ' @ ' + h.yigin : ''}`),
@@ -216,10 +216,10 @@
         ].filter((s) => s !== null);
         return satirlar.join('\n');
       };
-      const alan = document.getElementById('ds-rapor');
+      const alan = container.querySelector('#ds-rapor');
       alan.value = raporOlustur();
-      document.getElementById('ds-anlat').addEventListener('input', () => (alan.value = raporOlustur()));
-      document.getElementById('ds-kopyala').addEventListener('click', async () => {
+      container.querySelector('#ds-anlat').addEventListener('input', () => (alan.value = raporOlustur()));
+      container.querySelector('#ds-kopyala').addEventListener('click', async () => {
         alan.value = raporOlustur();
         try {
           await kopyala(alan.value, alan);

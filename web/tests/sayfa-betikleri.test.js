@@ -23,6 +23,12 @@ test('her görünüm betiği açılışta veya sayfa tablosunda yer alır', () =
   assert.ok(tabloKodu, 'Sayfa betikleri tablosu bulunamadı');
   const tablo = runInNewContext(tabloKodu + '\nSAYFA_BETIKLERI');
   const gerektiginde = new Set(Object.values(tablo).flat());
+  for (const betik of gerektiginde) {
+    const metin = readFileSync(join(publicDizin, 'js/views', betik + '.js'), 'utf8');
+    for (const [, bagimli] of metin.matchAll(/import\(`\.\/([\w-]+)\.js\$\{BETIK_SURUMU\}`\)/g)) {
+      gerektiginde.add(bagimli);
+    }
+  }
   const diskte = readdirSync(join(publicDizin, 'js/views'))
     .filter((dosya) => dosya.endsWith('.js'))
     .map((dosya) => dosya.slice(0, -3));

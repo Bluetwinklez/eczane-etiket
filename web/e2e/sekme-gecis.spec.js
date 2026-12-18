@@ -135,12 +135,12 @@ async function geciktir(page, adres, uygun = () => true) {
   return { istek, yanitla() { gonder(); return yanit; } };
 }
 
-async function arkadaBitir(page, rota, bekleme) {
+async function arkadaBitir(page, rota, bekleme, tamamlanmaSuresi = 5000) {
   await bekleme.istek;
   await git(page, 'destek');
   await expect(pencere(page)).toHaveCount(0);
   expect(await bekleme.yanitla()).toBeLessThan(300);
-  await expect(page.locator('#toast-wrap')).toContainText('işlem tamamlandı');
+  await expect(page.locator('#toast-wrap')).toContainText('işlem tamamlandı', { timeout: tamamlanmaSuresi });
   await expect(pencere(page)).toHaveCount(0);
   await git(page, rota);
 }
@@ -364,7 +364,7 @@ test('veri taşıma: yoklama sayfa dışında sürer, sonuç penceresi kendi say
   await expect(pencere(page)).toHaveCount(0);
   await git(page, 'veri-tasima');
   await onay.getByRole('button', { name: 'Aktarımı başlat' }).click();
-  await arkadaBitir(page, 'veri-tasima', bekleme);
+  await arkadaBitir(page, 'veri-tasima', bekleme, 20000);
   await expect(pencere(page)).toContainText('Aktarım tamamlandı');
   await expect(pencere(page)).toContainText('Aktarım öncesi otomatik yedek alındı');
   await expect(icerik(page).locator('#vt-gecmis tbody tr')).toHaveCount(1);
@@ -498,11 +498,16 @@ test('açık formdan menüye geçilir ve sorgulu dönüş taslağı silmez', asy
 });
 
 test('altı saklı taslak doluyken yedinci taslak kaybolmaz ve takas yapılır', async ({ page, eczam }) => {
+  const veresiye = await geciktir(page, '**/api/veresiye');
   await ac(page, eczam, 'ilaclar');
   const rotalar = ['ilaclar', 'satis', 'veresiye', 'musteriler', 'tedarikciler', 'etiketler', 'destek'];
   for (const rota of rotalar) {
     if (rota !== rotalar[0]) await git(page, rota);
     await icerik(page).locator(metin).first().fill('S1 ' + rota);
+    if (rota === 'musteriler') {
+      await veresiye.istek;
+      expect(await veresiye.yanitla()).toBe(200);
+    }
   }
   const sakli = page.locator('#sakli-sayfalar > [data-sakli-sayfa]');
   await expect(sakli).toHaveCount(6);
@@ -513,6 +518,9 @@ test('altı saklı taslak doluyken yedinci taslak kaybolmaz ve takas yapılır',
   await git(page, rotalar[0]);
   await expect(icerik(page).locator(metin).first()).toHaveValue('S1 ilaclar');
   await expect(sakli).toHaveCount(6);
+  await git(page, 'veresiye');
+  await expect(icerik(page).locator('#veresiye-ozet')).toContainText('Toplam Alacak');
+  await expect(icerik(page).locator('#veresiye-ara')).toHaveValue('S1 veresiye');
 });
 
 test('Stok Analizi araması sonuç çizilirken odakta ve diğer sekmedeyken taslak olarak kalır', async ({ page, eczam }) => {

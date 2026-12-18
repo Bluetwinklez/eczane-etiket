@@ -104,6 +104,7 @@ function ortam(t, saglayici = 'anthropic') {
     '../routes/faturalar': { faturalariListele: cagrilamaz },
     './yazanAraclar': { yazanAraclar: () => [], fark: (alan, once, sonra) => ({ alan, once, sonra }), tarih: (v) => v, para: (v) => String(v) },
     '../routes/sistem': { sistemSagligi: cagrilamaz }, '../zaman': zaman, './izinler': izinler,
+    '../telefonBaglanti': { telefonBaglantiAcikMi: () => true },
   });
   const pencere = modul('asistan/pencere.js', { ...sdk, '../asistan': asistan, '../asistanAnahtar': anahtar,
     '../db': dbModul, '../auth': auth, '../kisiselVeriMaske': maske, './aracKaydi': kayit, './izinler': izinler });

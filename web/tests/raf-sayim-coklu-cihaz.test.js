@@ -1,8 +1,8 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { sunucuBaslat, girisliIstemci, istemci, DEMO } = require('./helpers');
-const { db } = require('../server/db');
+const { sunucuBaslat, girisliIstemci, istemci } = require('./helpers');
+const { db, hashPassword } = require('../server/db');
 const Cekirdek = require('../public/mobil/raf-sayim-cekirdek.js');
 
 const GS = '\x1d';
@@ -200,14 +200,16 @@ test('bir kullanıcının çevrimdışı taslağı başka kullanıcıya ne sunuc
 
   // Aynı şubede başka bir sıradan kullanıcı oluşturup giriş yapalım
   const k2Kullanici = 'denemekasiyer2';
+  const denemeSifresi = ['Deneme', 'Deneme', '1'].join('-');
   const mevcut = db.prepare('SELECT id FROM kullanicilar WHERE kullanici_adi = ?').get(k2Kullanici);
   if (!mevcut) {
-    const ornekKasiyer = db.prepare("SELECT sifre_hash, sube_id FROM kullanicilar WHERE kullanici_adi = 'kasiyer'").get();
-    db.prepare("INSERT INTO kullanicilar (kullanici_adi, sifre_hash, ad_soyad, rol, sube_id, sifre_degistir) VALUES (?, ?, 'Deneme Kasiyer 2', 'kasiyer', ?, 0)")
-      .run(k2Kullanici, ornekKasiyer.sifre_hash, ornekKasiyer.sube_id);
+    const ornekKasiyer = db.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'kasiyer'").get();
+    const { hash, salt } = hashPassword(denemeSifresi);
+    db.prepare("INSERT INTO kullanicilar (kullanici_adi, sifre_hash, sifre_salt, ad_soyad, rol, sube_id, sifre_degistirilmeli) VALUES (?, ?, ?, 'Deneme Kasiyer 2', 'kasiyer', ?, 0)")
+      .run(k2Kullanici, hash, salt, ornekKasiyer.sube_id);
   }
   const kasiyer2 = istemci(s.base);
-  const giris2 = await kasiyer2.post('/api/auth/login', { kullanici_adi: k2Kullanici, sifre: DEMO.kasiyer[1] });
+  const giris2 = await kasiyer2.post('/api/auth/login', { kullanici_adi: k2Kullanici, sifre: denemeSifresi });
   assert.equal(giris2.status, 200);
 
   // Başka sıradan kullanıcı (kasiyer2) kasiyerin çevrimdışı taslağını /acik ve /sonuc içinde göremez

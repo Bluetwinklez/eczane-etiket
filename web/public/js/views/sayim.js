@@ -414,7 +414,7 @@
               ? `<tr data-raf-urun="${u.id}" style="cursor:pointer" tabindex="0">
                   <td>${UI.esc(u.ad)}${u.duzeltme ? ' <span class="badge muted">elle düzeltildi</span>' : ''}</td>
                   <td class="num">${u.sistem_stok}</td>
-                  <td class="num">${u.sayilan ?? '-'}</td>
+                  <td class="num">${u.sayilan ?? '-'}<br><small>${u.seri_adet || 0} seri</small></td>
                   <td class="num">${u.sonraki ? (u.sonraki > 0 ? `+${u.sonraki}` : u.sonraki) : '0'}</td>
                   <td>${farkHucre(u)}</td>
                   <td class="num">${u.eksik || 0}</td>
@@ -445,7 +445,7 @@
         } catch (err) { UI.toast(err.message, 'error'); }
       });
       kutu.querySelectorAll('[data-ikinci-gir]').forEach((b) => b.addEventListener('click', async () => {
-        const girilen = window.prompt('İkinci sayım fiziksel adedini girin (birinci sayıma eklenmez):');
+        const girilen = await UI.sor('İkinci sayım fiziksel adedini girin (birinci sayıma eklenmez):');
         if (girilen === null || girilen.trim() === '') return;
         const adet = Number(girilen.trim());
         if (!Number.isInteger(adet) || adet < 0) return UI.toast('Geçerli bir tam sayı girin', 'error');
@@ -460,7 +460,7 @@
       kutu.querySelectorAll('[data-ikinci-karar]').forEach((b) => b.addEventListener('click', async () => {
         const karar = b.dataset.ikinciKarar;
         const ilacId = Number(b.dataset.ikinciIlac);
-        const gerekce = window.prompt(`${karar === 'ikinci' ? '2. sayımı esas alma' : '1. sayımı koruma'} gerekçesini yazın (en az 3 karakter):`);
+        const gerekce = await UI.sor(`${karar === 'ikinci' ? '2. sayımı esas alma' : '1. sayımı koruma'} gerekçesini yazın (en az 3 karakter):`);
         if (!gerekce || gerekce.trim().length < 3) return;
         try {
           await Api.post(`/api/raf-sayim/${sayim.id}/ikinci-sayim/${ilacId}/karar`, { karar, gerekce: gerekce.trim() });
@@ -507,7 +507,7 @@
         } catch (err) { UI.toast(err.message, 'error'); }
       });
       kutu.querySelectorAll('[data-raf-iptal]').forEach((b) => b.addEventListener('click', async () => {
-        const gerekce = window.prompt('Kayıp/arızalı cihaz veya iptal gerekçesini yazın (en az 3 karakter):');
+        const gerekce = await UI.sor('Kayıp/arızalı cihaz veya iptal gerekçesini yazın (en az 3 karakter):');
         if (!gerekce || gerekce.trim().length < 3) return;
         try {
           await Api.post(`/api/raf-sayim/${sayim.id}/raflar/${b.dataset.rafIptal}/iptal-et`, { gerekce: gerekce.trim(), yeniden_ata: true });
@@ -516,7 +516,7 @@
         } catch (err) { UI.toast(err.message, 'error'); }
       }));
       kutu.querySelectorAll('[data-raf-esle]').forEach((b) => b.addEventListener('click', async () => {
-        const gerekce = window.prompt('Çevrimdışı taslağı eşleştirme gerekçesini yazın (en az 3 karakter):');
+        const gerekce = await UI.sor('Çevrimdışı taslağı eşleştirme gerekçesini yazın (en az 3 karakter):');
         if (!gerekce || gerekce.trim().length < 3) return;
         try {
           await Api.post(`/api/raf-sayim/${sayim.id}/raflar/${b.dataset.rafEsle}/esle`, { gerekce: gerekce.trim(), durum: 'bitti' });
@@ -525,7 +525,7 @@
         } catch (err) { UI.toast(err.message, 'error'); }
       }));
       kutu.querySelectorAll('[data-kontrol-coz]').forEach((b) => b.addEventListener('click', async () => {
-        const gerekce = window.prompt('Kontrol kaydının çözüm gerekçesini yazın (en az 3 karakter):');
+        const gerekce = await UI.sor('Kontrol kaydının çözüm gerekçesini yazın (en az 3 karakter):');
         if (!gerekce || gerekce.trim().length < 3) return;
         try {
           await Api.post(`/api/raf-sayim/${sayim.id}/kontroller/${b.dataset.kontrolCoz}/coz`, { gerekce: gerekce.trim() });

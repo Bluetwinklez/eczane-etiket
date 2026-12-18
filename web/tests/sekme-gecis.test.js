@@ -218,10 +218,11 @@ test('Faturalar listesi geç çizildiğinde arama düğümü ve odağı korunur'
   const cizim = runInNewContext(betik.slice(betik.indexOf('  async function listeCiz('), betik.indexOf('    async function fotoGonder(')) + '\n} listeCiz(container, view);', {
     container, view: { filtre: { q: 'Deneme' } }, listeIstekleri: new WeakMap(), URLSearchParams,
     Api: { get: (adres) => adres.startsWith('/api/faturalar?') ? yanit : { tedarikciler: [] } },
-    DURUM_SECENEK: [], TIP_SECENEK: [], UI: { tl: String, esc: String }, WebDil: { t: String }, yzUyarisi: () => ''
+    DURUM_SECENEK: [], DURUM_CIPLERI: [], TIP_SECENEK: [], UI: { tl: String, esc: String }, WebDil: { t: String }, yzUyarisi: () => '',
+    faturaSayisi: String
   });
   alan.value = 'Deneme Urun 1 ';
-  yanitla([]);
+  yanitla({ kayitlar: [], sonraki_imlec: null });
   await cizim;
   assert.equal(arama, alan);
   assert.equal(arama.value, 'Deneme Urun 1 ');

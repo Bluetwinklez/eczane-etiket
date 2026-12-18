@@ -24,6 +24,9 @@
 :root[data-tasarim="cam"] .card {
   border: 1px solid var(--ez-border); border-radius: var(--ez-kose-kart);
   box-shadow: var(--ez-shadow-card);
+}
+/* Kuyruk kartları durum güncellendikçe yeniden çizilir; metin kontrastı sabit kalmalı. */
+:root[data-tasarim="cam"] .card:not(:where(#fa-kuyruk, .fa-kuyruk-grup)) {
   animation: cam-gir 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 :root[data-tasarim="cam"][data-theme="dark"] .card { border-color: var(--ez-border); background: var(--ez-surface); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }

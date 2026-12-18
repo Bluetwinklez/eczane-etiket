@@ -292,11 +292,12 @@
     kontrastDene = true, onbellek = null, simdi = Date.now(), cokOlcekli = false
   } = {}) {
     const kaynak = new Z.RGBLuminanceSource(parlaklik, genislik, yukseklik);
-    let kontrastKaynak = null;
+    let gerilmis;
+    let kontrastKaynak;
     const kontrastAl = () => {
-      if (!kontrastKaynak) {
-        const k = uyarlanirKontrast(parlaklik);
-        kontrastKaynak = k === parlaklik ? null : new Z.RGBLuminanceSource(k, genislik, yukseklik);
+      if (gerilmis === undefined) {
+        gerilmis = uyarlanirKontrast(parlaklik);
+        kontrastKaynak = gerilmis === parlaklik ? null : new Z.RGBLuminanceSource(gerilmis, genislik, yukseklik);
       }
       return kontrastKaynak;
     };
@@ -344,6 +345,9 @@
     };
     if (butun) dene(okuyucu.tam, { x: 0, y: 0, w: genislik, h: yukseklik });
     const adaylar = aday && (mod !== 'tekli' || !bulunan.size) ? adayBolgeler(parlaklik, genislik, yukseklik) : [];
+    if (aday && !adaylar.length && !bulunan.size && kontrastDene && kontrastAl()) {
+      adaylar.push(...adayBolgeler(gerilmis, genislik, yukseklik));
+    }
     for (const b of adaylar) dene(okuyucu.dm, b, { onbellekKullan: true });
     if (cokOlcekli && !adaylar.length && (mod !== 'tekli' || !bulunan.size)) {
       const mx = Math.round(genislik * 0.2);

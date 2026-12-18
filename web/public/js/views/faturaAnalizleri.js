@@ -362,17 +362,17 @@
     const tedarikci = sorgu?.get('tedarikci') || '';
     container.innerHTML = `
       <form class="toolbar">
-        <label>Grafik <select name="tur"><option value="donem">Dönem ve tedarikçi alışları</option>
+        <label>Grafik <select name="tur" aria-label="Grafik"><option value="donem">Dönem ve tedarikçi alışları</option>
           <option value="fiyat">Ürün fiyat geçmişi ve depo kıyası</option><option value="stok">Ürün stok ve kârlılığı</option>
           ${admin ? '<option value="dagilim">Tedarikçi dağılımı, borç ve ödemeler</option><option value="degisim">Aylık harcama değişimi</option>' : ''}</select></label>
-        <label data-mod="donem">Tedarikçi <input name="tedarikci" list="fg-tedarikciler" maxlength="200" value="${UI.esc(tedarikci)}" placeholder="Tüm tedarikçiler"><datalist id="fg-tedarikciler"></datalist></label>
+        <label data-mod="donem">Tedarikçi <input name="tedarikci" list="fg-tedarikciler" maxlength="200" value="${UI.esc(tedarikci)}" placeholder="Tüm tedarikçiler"></label><datalist id="fg-tedarikciler"></datalist>
         <div data-mod="donem" class="toolbar"><label>Görünüm <select name="periyot"><option value="aylik">Aylık</option><option value="gunluk">Günlük</option></select></label>
           <button type="button" class="secondary" data-yil>Bu yıl</button></div>
         <label data-mod="donem fiyat dagilim">Başlangıç <input type="date" name="bas" value="${UI.esc(sorgu?.get('bas') || bugun.slice(0, 7) + '-01')}" max="${bugun}"></label>
         <label data-mod="donem fiyat dagilim">Bitiş <input type="date" name="bit" value="${UI.esc(sorgu?.get('bit') || bugun)}" max="${bugun}"></label>
         <div data-mod="fiyat stok" class="toolbar" hidden><label>Ürün adı veya barkod <input type="search" name="arama" maxlength="60"></label>
           <button type="button" name="ara" class="secondary">Ürün ara</button>
-          <label>Ürün <select name="urun"><option value="">Ürün seçin</option></select></label>
+          <label>Ürün <select name="urun" aria-label="Ürün"><option value="">Ürün seçin</option></select></label>
           <span data-urun-durum role="status"></span></div>
         <label data-mod="fiyat" hidden>Vergi bazı <select name="vergi"><option value="dahil">KDV dahil</option><option value="haric">KDV hariç</option></select></label>
         <label data-mod="stok" hidden>Dönem <select name="gun">${[30, 90, 180, 365].map((g) => '<option value="' + g + '">Son ' + g + ' gün</option>').join('')}</select></label>

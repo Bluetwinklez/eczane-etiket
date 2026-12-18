@@ -177,24 +177,61 @@ test('üst menü Diğer açılır listesi ve 1440 px altı kırılımlar taşmad
   expect(panel.x + panel.width).toBeLessThanOrEqual(320);
 });
 
+test('dar ekran bildirimi yeni açılan menü çekmecesini kapatmaz', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1200, height: 768 });
+  await page.goto(eczam.base);
+  const menuAc = page.locator('#menu-ac-btn');
+  await expect(page.locator('#nav a.active')).toHaveAttribute('aria-current', 'page');
+  await menuAc.evaluate((dugme) => {
+    const pencere = dugme.ownerDocument.defaultView;
+    const darEkran = pencere.matchMedia('(max-width: 1120px)');
+    // Boyut değiştiğinde resize, medya sorgusunun change olayından önce çalışır.
+    pencere.addEventListener('resize', () => dugme.click(), { once: true });
+    darEkran.addEventListener('change', () => {
+      dugme.dataset.kirilimIslendi = '1';
+    }, { once: true });
+  });
+
+  await page.setViewportSize({ width: 320, height: 768 });
+  await expect(menuAc).toHaveAttribute('data-kirilim-islendi', '1');
+  await expect(menuAc).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#nav a.active')).toBeFocused();
+
+  await page.setViewportSize({ width: 1200, height: 768 });
+  await expect(menuAc).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('üst menü klasik görünümde boyut değişse de seçili ögenin zemini ve işareti ögeye bağlıdır', async ({ page, eczam }) => {
   await page.addInitScript(() => globalThis.localStorage.setItem('eczanem-tasarim', 'klasik'));
   await girisYap(page.request, eczam);
   await page.goto(eczam.base);
   await menudenSec(page, 'ilaclar');
-  const secili = page.locator('#nav a.active');
+  const secili = page.locator('#nav a[data-key="ilaclar"]');
   await expect(secili).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#nav a.active')).toHaveAttribute('data-key', 'ilaclar');
+  await page.evaluate(() => globalThis.document.fonts.ready);
   const stiller = () => secili.evaluate((el) => {
     const gorunum = el.ownerDocument.defaultView;
+    const isaret = gorunum.getComputedStyle(el, '::after');
     return {
       zemin: gorunum.getComputedStyle(el).backgroundColor,
-      isaret: gorunum.getComputedStyle(el, '::after').backgroundColor
+      isaret: isaret.backgroundColor,
+      isaretIcerigi: isaret.content
     };
   });
-  const once = await stiller();
-  for (const renk of Object.values(once)) expect(renk).not.toBe('rgba(0, 0, 0, 0)');
+  let once;
+  await expect(async () => {
+    once = await stiller();
+    expect(once.zemin, 'seçili ögenin zemini').not.toBe('rgba(0, 0, 0, 0)');
+    expect(once.isaret, 'seçili ögenin işareti').not.toBe('rgba(0, 0, 0, 0)');
+    expect(once.isaretIcerigi, 'seçili ögenin ::after işareti').toBe('""');
+  }).toPass({ timeout: 5000 });
   const konum = await secili.boundingBox();
-  await page.locator('#nav a').first().evaluate((el) => { el.style.paddingRight = '40px'; });
+  await page.locator('#nav a[data-key="anasayfa"]').evaluate((el) => {
+    const onceki = el.ownerDocument.defaultView.getComputedStyle(el).paddingRight;
+    el.style.paddingRight = `calc(${onceki} + 24px)`;
+  });
   await expect.poll(async () => (await secili.boundingBox()).x).toBeGreaterThan(konum.x);
   expect(await stiller()).toEqual(once);
 });

@@ -1,5 +1,8 @@
 /* Yeni arayüz tasarım değişkenleri (--ez-*) ve 8 px ızgara bileşenleri */
 :root {
+  --operasyon-ton: initial;
+  --operasyon-zemin: initial;
+  --satis-orani: 0%;
   --ez-bg: #f4f6fa;
   --ez-rail: #ffffff;
   --ez-surface: #ffffff;
@@ -216,7 +219,7 @@
   --ez-warn: #fbbf24;
   --ez-warn-soft: rgba(245, 158, 11, 0.18);
   --ez-warn-border: rgba(245, 158, 11, 0.36);
-  --ez-crit: #f87171;
+  --ez-crit: #fb8585;
   --ez-crit-soft: rgba(239, 68, 68, 0.20);
   --ez-crit-border: rgba(248, 113, 113, 0.50);
   --ez-purple-bg: rgba(139, 92, 246, 0.22);

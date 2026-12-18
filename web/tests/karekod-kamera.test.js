@@ -38,6 +38,11 @@ function sahteDugum(id = '') {
   return dugum;
 }
 
+const kapanislar = [];
+test.afterEach(() => {
+  for (const kapat of kapanislar.splice(0)) kapat();
+});
+
 async function kameraEkraniAc({
   taslak,
   karekodMenuAcik = true,
@@ -101,7 +106,7 @@ async function kameraEkraniAc({
     }
   };
   const ctx = {
-    Date, URLSearchParams, Map, Set, Promise, setTimeout, clearTimeout,
+    Date, URLSearchParams, Map, Set, Promise, setTimeout, clearTimeout, setInterval: (...args) => setInterval(...args).unref(), clearInterval, performance,
     navigator: { onLine: true },
     location: { hash: '#/raf-sayim-tara?t=' + encodeURIComponent(taslak.anahtar) },
     document: doc,
@@ -110,10 +115,13 @@ async function kameraEkraniAc({
   vm.createContext(ctx);
   vm.runInContext(kaynak('raf-sayim.js'), ctx);
 
+  const ekranTemizle = [];
+  const oturumTemizle = [];
+  kapanislar.push(() => [...ekranTemizle, ...oturumTemizle].forEach((kapat) => kapat()));
   const ekranlar = ctx.window.EczamRafSayim({
     $, esc: String,
     oturum: { kullanici: { id: 1, sube_id: 1, rol } },
-    ekranTemizle: [], oturumTemizle: [],
+    ekranTemizle, oturumTemizle,
     karekodMenuAcik,
     svg: (ad) => `<svg data-ikon="${ad}"></svg>`,
     cerceve(baslik, aktif, icerik, secenek) { sonCerceve = { baslik, aktif, icerik, secenek }; },

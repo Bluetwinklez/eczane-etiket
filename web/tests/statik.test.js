@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const { runInNewContext } = require('node:vm');
 const express = require('express');
 const { sunucuBaslat } = require('./helpers');
 const { statikSunucu, surumHesapla } = require('../server/statik');
@@ -94,20 +95,47 @@ test('statik hiz butcesi: masaustu <=28 kritik betik, ilk ekran font <=100 KiB, 
     assert.equal(kabukAdresleri.includes('/js/fatura-ocr.js'), false, 'fatura-ocr SW on onbelleginde olmamali');
     assert.equal(kabukAdresleri.some((u) => u.includes('bricolage-grotesque')), false, 'Bricolage ilk ekran SW onbelleginde olmamali');
 
-    let kabukHamBayt = 0;
+    const onbellegeYaz = runInNewContext(swMetni + '\nonbellegeYaz;', {
+      self: { addEventListener() {} }, Headers, Response, CompressionStream, DecompressionStream
+    });
+    let kabukBayt = 0;
+    const onbellek = {
+      async put(_adres, yanit) { kabukBayt += (await yanit.arrayBuffer()).byteLength; }
+    };
     let kabukFontBayt = 0;
     for (const adres of kabukAdresleri) {
       const r = await fetch(s.base + adres);
       assert.equal(r.status, 200, `SW kabuk kaydi 200 donmeli: ${adres}`);
-      const buf = Buffer.from(await r.arrayBuffer());
-      kabukHamBayt += buf.length;
-      if (adres.endsWith('.woff2')) kabukFontBayt += buf.length;
+      const font = adres.endsWith('.woff2') ? r.clone() : null;
+      await onbellegeYaz(onbellek, adres, r);
+      if (font) kabukFontBayt += (await font.arrayBuffer()).byteLength;
     }
     assert.ok(kabukFontBayt > 0 && kabukFontBayt <= 100 * 1024, `Ilk ekran font butcesi <=100 KiB olmali (bulunan: ${(kabukFontBayt / 1024).toFixed(1)} KiB)`);
-    assert.ok(kabukHamBayt <= 500 * 1024, `SW kabuk toplami <=500 KiB olmali (bulunan: ${(kabukHamBayt / 1024).toFixed(1)} KiB)`);
+    assert.ok(kabukBayt <= 500 * 1024, `SW kabuk toplami <=500 KiB olmali (bulunan: ${(kabukBayt / 1024).toFixed(1)} KiB)`);
   } finally {
     await s.kapat();
   }
+});
+
+test('mobil önbellek metni sıkıştırır ve çevrimdışı okumada aynı içeriği döndürür', async () => {
+  const sw = fs.readFileSync(path.join(__dirname, '../public/mobil/sw.js'), 'utf8');
+  const kayitlar = new Map();
+  const onbellek = { put: async (adres, yanit) => kayitlar.set(adres, yanit) };
+  const { onbellegeYaz, onbellektenOku } = runInNewContext(sw + '\n({ onbellegeYaz, onbellektenOku });', {
+    self: { addEventListener() {} },
+    caches: { match: async (adres) => kayitlar.get(adres)?.clone() },
+    Headers, Response, CompressionStream, DecompressionStream
+  });
+  const adres = '/mobil/deneme.js';
+  const metin = '/* Deneme içeriği */\n'.repeat(100);
+  await onbellegeYaz(onbellek, adres, new Response(metin, {
+    headers: { 'Content-Type': 'text/javascript', 'Content-Length': String(Buffer.byteLength(metin)) }
+  }));
+  assert.ok((await kayitlar.get(adres).clone().arrayBuffer()).byteLength < Buffer.byteLength(metin));
+  const yanit = await onbellektenOku(adres);
+  assert.equal(yanit.headers.get('Content-Type'), 'text/javascript');
+  assert.equal(yanit.headers.get('Content-Length'), null);
+  assert.equal(await yanit.text(), metin);
 });
 
 test('statik guncelleme: mobil dosya degisince HTML ve SW surumu birlikte degisir', async (t) => {

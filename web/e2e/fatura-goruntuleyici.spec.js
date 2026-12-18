@@ -140,8 +140,10 @@ test('fatura listesi ve kalem detayı yan yana; seçim ve durum çipi ilgili fat
   await expect(detay).toContainText('+1 MF');
   await expect(detay.locator('.fa-genel-toplam')).toContainText('104,50');
   await expect(detay.getByRole('button', { name: 'Stoğa al' })).toBeVisible();
-  const sol = await liste.boundingBox();
-  const sag = await detay.boundingBox();
+  const [sol, sag] = await page.evaluate(() => ['#fa-liste-kart', '#fa-secili-detay'].map((s) => {
+    const r = document.querySelector(s).getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width };
+  }));
   expect(sag.x).toBeGreaterThanOrEqual(sol.x + sol.width);
   expect(sag.y).toBe(sol.y);
 

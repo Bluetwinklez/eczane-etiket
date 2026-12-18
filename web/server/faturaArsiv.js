@@ -80,7 +80,7 @@ function ocrMetniTemizle(metin) {
   if (typeof metin !== 'string') return null;
   const temiz = denetimTemizle(metin, true).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   if (!temiz) return null;
-  let adlar = new Map();
+  let adlar;
   try {
     adlar = musteriAdlari();
   } catch {
@@ -522,17 +522,22 @@ function arsivAra({ subeId, user, query = {} }) {
   }
 
   const ocr = (tekDeger(query.ocr) || tekDeger(query.icerik)).slice(0, 150);
+  const q = tekDeger(query.q).slice(0, 150);
+  if (ocr || q) {
+    const adlar = musteriAdlari();
+    db.function('arsiv_metin_maskele', { deterministic: true }, (metin) => metniGizle(metin, adlar));
+  }
+  const maskeliMetin = (alan) => sqlTurkceKucuk(`arsiv_metin_maskele(COALESCE(${alan}, ''))`);
   if (ocr) {
     const desen = likeDesen(ocr);
-    kosul.push(`(${sqlTurkceKucuk("COALESCE(f.ocr_metin, '')")} LIKE ? ESCAPE '\\'
+    kosul.push(`(${maskeliMetin('f.ocr_metin')} LIKE ? ESCAPE '\\'
       OR EXISTS (SELECT 1 FROM fatura_ozgun_belgeleri ob WHERE ob.fatura_id = f.id AND ob.sube_id = f.sube_id
-        AND (${sqlTurkceKucuk("COALESCE(ob.metin_katmani, '')")} LIKE ? ESCAPE '\\' OR ${sqlTurkceKucuk("COALESCE(ob.ad, '')")} LIKE ? ESCAPE '\\'))
+        AND (${maskeliMetin('ob.metin_katmani')} LIKE ? ESCAPE '\\' OR ${maskeliMetin('ob.ad')} LIKE ? ESCAPE '\\'))
       OR EXISTS (SELECT 1 FROM fatura_alan_kaynaklari ak WHERE ak.fatura_id = f.id
-        AND ${sqlTurkceKucuk("COALESCE(ak.orijinal_metin, '')")} LIKE ? ESCAPE '\\'))`);
+        AND ${maskeliMetin('ak.orijinal_metin')} LIKE ? ESCAPE '\\'))`);
     p.push(desen, desen, desen, desen);
   }
 
-  const q = tekDeger(query.q).slice(0, 150);
   if (q) {
     const desen = likeDesen(q);
     kosul.push(`(
@@ -541,7 +546,7 @@ function arsivAra({ subeId, user, query = {} }) {
       OR ${sqlTurkceKucuk("COALESCE(f.tedarikci_vkn, '')")} LIKE ? ESCAPE '\\'
       OR ${sqlTurkceKucuk("COALESCE(f.ettn, '')")} LIKE ? ESCAPE '\\'
       OR ${sqlTurkceKucuk("COALESCE(f.notlar, '')")} LIKE ? ESCAPE '\\'
-      OR ${sqlTurkceKucuk("COALESCE(f.ocr_metin, '')")} LIKE ? ESCAPE '\\'
+      OR ${maskeliMetin('f.ocr_metin')} LIKE ? ESCAPE '\\'
       OR EXISTS (SELECT 1 FROM json_each(f.etiketler) e WHERE ${sqlTurkceKucuk('e.value')} LIKE ? ESCAPE '\\')
       OR EXISTS (SELECT 1 FROM fatura_kalemleri k LEFT JOIN ilaclar i ON i.id = k.ilac_id
         WHERE k.fatura_id = f.id AND (
@@ -556,9 +561,9 @@ function arsivAra({ subeId, user, query = {} }) {
         WHERE m.sube_id = f.sube_id AND (m.fatura_id = f.id OR m.id = f.mal_kabul_id)
           AND ${sqlTurkceKucuk("COALESCE(mk.parti_no, '')")} LIKE ? ESCAPE '\\')
       OR EXISTS (SELECT 1 FROM fatura_ozgun_belgeleri ob WHERE ob.fatura_id = f.id AND ob.sube_id = f.sube_id
-        AND (${sqlTurkceKucuk("COALESCE(ob.metin_katmani, '')")} LIKE ? ESCAPE '\\' OR ${sqlTurkceKucuk("COALESCE(ob.ad, '')")} LIKE ? ESCAPE '\\'))
+        AND (${maskeliMetin('ob.metin_katmani')} LIKE ? ESCAPE '\\' OR ${maskeliMetin('ob.ad')} LIKE ? ESCAPE '\\'))
       OR EXISTS (SELECT 1 FROM fatura_alan_kaynaklari ak WHERE ak.fatura_id = f.id
-        AND ${sqlTurkceKucuk("COALESCE(ak.orijinal_metin, '')")} LIKE ? ESCAPE '\\')
+        AND ${maskeliMetin('ak.orijinal_metin')} LIKE ? ESCAPE '\\')
     )`);
     for (let i = 0; i < 17; i += 1) p.push(desen);
   }

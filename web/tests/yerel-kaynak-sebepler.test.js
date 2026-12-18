@@ -5,8 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { runInNewContext } = require('node:vm');
 
-const Y = require('../server/yerelKaynak');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const Y = require('../server/yerelKaynak');
 
 test('klasorTara: olmayan klasör, izin hatası, boş program klasörü sebeplerini döner ve sistem klasörünü göstermez', (t) => {
   const kok = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-sebep-'));

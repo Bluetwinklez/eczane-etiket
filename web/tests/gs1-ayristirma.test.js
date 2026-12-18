@@ -53,6 +53,12 @@ test('GS1 tarihleri takvimde var olmalı ve eksik tarih kabul edilmez', () => {
   assert.equal(GS1.karekodCoz('(01)08699504010012(17)270231(17)270301'), null);
 });
 
+test('parti sonundaki 17, ayırıcı eksikken ikinci bir SKT sayılmaz', () => {
+  const kod = GS1.karekodCoz('010869950401001221DENEME1727123110PARTI17');
+  assert.equal(kod?.skt, '2027-12-31');
+  assert.equal(kod.parti_no, 'PARTI17');
+});
+
 test('GS1 gün 00, artık yılda ve normal yılda ayın son günüdür', () => {
   assert.equal(GS1.karekodCoz(`010869950401001221X${GS}17280200`).skt, '2028-02-29');
   assert.equal(GS1.tarihCevir('270200'), '2027-02-28');

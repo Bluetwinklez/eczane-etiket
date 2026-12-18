@@ -147,6 +147,7 @@ test('telefonda kör kasa özeti sıfır tutarlar yerine web kapanışına bağl
  const kod = kaynak.slice(kaynak.indexOf('  async function kasaEkrani('), kaynak.indexOf('  // ---------- Muhasebe ozeti'));
  const kasa = vm.runInNewContext(kod + '\nkasaEkrani;', {
   get: async () => ({ kor: true, zaten_kapatildi: false }),
+  ekranGuncelligi: () => () => true, $: () => null, uyg: {},
   cerceve: (_baslik, _sekme, html) => ekranlar.push(html), cevrimdisiNot: () => '', tl: () => '0 ₺'
  });
  await kasa();

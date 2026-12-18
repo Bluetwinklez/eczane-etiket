@@ -51,6 +51,7 @@ test('fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca 
 
   // Ayrinti: vade alani dolu; fatura tarihinden onceki vade uyari verir ve listede "gecti" gorunur
   await satir.click();
+  await page.locator('#fa-onizleme-ac').click();
   const vade = page.locator('#fa-form [name=vade_tarihi]');
   await expect(vade).toHaveValue('2099-01-15');
   await vade.fill('2026-11-01');

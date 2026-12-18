@@ -1,5 +1,4 @@
 (function () {
-  let liste = [];
 
   function formHtml(t) {
     const x = t || {};
@@ -229,6 +228,7 @@
 
   const view = {
     async render(container, { user, sorgu }) {
+      let liste = [];
       const yonetici = user.rol === 'admin' || user.rol === 'eczaci';
       const vadeSorgu = sorgu?.get?.('vade');
       const ilkVade = vadeSorgu && Object.hasOwn(VADE_ARALIKLARI, vadeSorgu) ? vadeSorgu : '30';
@@ -262,7 +262,7 @@
 
       const yenile = async (q) => {
         liste = await Api.get('/api/tedarikciler' + (q ? '?q=' + encodeURIComponent(q) : ''));
-        const tbody = document.getElementById('tedarikci-tbody');
+        const tbody = container.querySelector('#tedarikci-tbody');
         tbody.innerHTML = liste.length
           ? liste
               .map(
@@ -287,7 +287,7 @@
       };
 
       let timer;
-      document.getElementById('tedarikci-ara').addEventListener('input', (e) => {
+      container.querySelector('#tedarikci-ara').addEventListener('input', (e) => {
         clearTimeout(timer);
         timer = setTimeout(() => yenile(e.target.value), 250);
       });
@@ -321,9 +321,9 @@
       if (yonetici) {
         vadeAralik.addEventListener('change', vadeleriYukle);
         vadeGorunum.addEventListener('change', vadeleriYukle);
-        document.getElementById('yeni-tedarikci-btn').addEventListener('click', () => {
+        container.querySelector('#yeni-tedarikci-btn').addEventListener('click', () => {
           const modal = UI.openModal(formHtml(null));
-          formuBagla(modal, null, () => yenile(document.getElementById('tedarikci-ara').value));
+          formuBagla(modal, null, () => yenile(container.querySelector('#tedarikci-ara').value));
         });
       }
 
@@ -337,13 +337,13 @@
           cariAc(t, user.rol === 'admin', vadeleriYukle);
         } else if (btn.dataset.action === 'duzenle') {
           const modal = UI.openModal(formHtml(t));
-          formuBagla(modal, t, () => yenile(document.getElementById('tedarikci-ara').value));
+          formuBagla(modal, t, () => yenile(container.querySelector('#tedarikci-ara').value));
         } else if (btn.dataset.action === 'sil') {
           if (!(await UI.confirmSil(`"${t.firma_adi}" silinsin mi?`))) return;
           try {
             await Api.del(`/api/tedarikciler/${id}`);
             UI.toast('Tedarikçi silindi', 'success');
-            yenile(document.getElementById('tedarikci-ara').value);
+            yenile(container.querySelector('#tedarikci-ara').value);
           } catch (err) {
             UI.toast(err.message, 'error');
           }
