@@ -408,7 +408,7 @@
       return;
     }
     const TUR_AD = { sqlserver: '🗄️ SQL Server veritabanı', access: '🗃️ Access veritabanı', dosya: '📄 Veri dosyası' };
-    const boyut = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
+    const boyut = (b) => (b > 1048576 ? `${(b / 1048576).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB` : `${Math.ceil(b / 1024).toLocaleString('tr-TR')} KB`);
     // Varsayilan secim: veritabanlari + okunabilir veri dosyalarinin ilk 10'u
     let dosyaSayisi = 0;
     const onSecili = (k) => k.okunur && (k.tur !== 'dosya' || (dosyaSayisi++ < 10 && !/\.(txt|json)$/i.test(k.ad)));
@@ -1222,7 +1222,7 @@
     const m = pencereAc(container, `<h3 class="modal-genis">${baslik}</h3>
       ${durumKod === 'kesildi' ? '<p>Tablo sonuçlarını ve kaydedilen verileri kontrol edin.</p>' : ''}
       ${yedekDosyasi ? `<p class="form-ipucu">🛡️ Aktarım öncesi otomatik yedek alındı: <b>${UI.esc(yedekDosyasi)}</b></p>` : ''}
-      <div class="tablo-kaydir"><table><thead><tr><th>Tablo</th><th>Tür</th><th class="num">Yeni</th><th class="num">Güncellenen</th><th class="num">Atlanan</th><th>Ek</th></tr></thead><tbody>
+      <div class="tablo-kaydir"><table><thead><tr><th>Tablo</th><th>Tür</th><th class="num">Yeni</th><th class="num">Güncellenen</th><th class="num">Atlanan</th><th class="num">Hatalı</th><th>Ek</th></tr></thead><tbody>
       ${sonuclar
         .map((s, idx) => {
           const hataSayisi = s.hata_sayisi ?? s.hatalar?.length ?? 0;
@@ -1232,8 +1232,8 @@
               : '';
           return `<tr><td>${UI.esc(s.kaynak)}</td><td>${TUR[s.tur]}</td>${
             s.hata
-              ? `<td colspan="4" style="color:var(--danger)">${UI.esc(s.hata)}</td>`
-              : `<td class="num">${s.eklendi}</td><td class="num">${s.guncellendi}</td><td class="num">${s.atlandi}</td>
+              ? `<td colspan="5" style="color:var(--danger)">${UI.esc(s.hata)}</td>`
+              : `<td class="num">${(s.eklendi || 0).toLocaleString('tr-TR')}</td><td class="num">${(s.guncellendi || 0).toLocaleString('tr-TR')}</td><td class="num">${(s.atlandi || 0).toLocaleString('tr-TR')}</td><td class="num" style="${s.hatali ? 'color:var(--danger);font-weight:600' : ''}">${(s.hatali || 0).toLocaleString('tr-TR')}</td>
                 <td>${s.stok_girisi ? `Stok farkı (net): ${s.stok_girisi > 0 ? '+' : ''}${s.stok_girisi} adet` : ''}${s.bakiye_aktarilan ? `Devir bakiyesi: ${UI.tl(s.bakiye_aktarilan)}` : ''}${s.kesme_uyarisi ? `<br><small style="color:var(--warning)">⚠ ${UI.esc(s.kesme_uyarisi)}</small>` : ''}${hataSayisi ? `<br><small style="color:var(--warning)">${(s.hatalar || []).slice(0, 5).map(UI.esc).join('<br>')}</small>${indirBaglanti}` : ''}</td>`
           }</tr>`;
         })

@@ -85,6 +85,7 @@
     },
     'depo-kar': {
       baslik: WebDil.t("Depo Bazında Kâr"),
+      aciklama: WebDil.t('Hesaplama yöntemi: Her satış satırı, satış tarihinden önceki en son mal kabul kaydının deposuna bağlanır; satış öncesi mal kabulü olmayan ürünler "Depo bilinmiyor" altında toplanır.'),
       tarih: true,
       kolonlar: [
         { alan: 'depo', baslik: WebDil.t("Depo") },
@@ -326,6 +327,12 @@
   function hucre(kolon, deger) {
     if (kolon.cevir) return UI.esc(WebDil.t(deger));
     if (kolon.tl) return deger == null ? '—' : UI.tl(deger);
+    if (typeof deger === 'number' && Number.isFinite(deger)) {
+      if (/(?:^|_)id$/.test(kolon.alan)) return UI.esc(String(deger));
+      const temiz = Object.is(deger, -0) || Math.abs(deger) < 1e-9 ? 0 : deger;
+      return UI.esc(temiz.toLocaleString(WebDil.yerel, { maximumFractionDigits: 2 }));
+    }
+    if (deger === 'Hiç satılmadı' || deger === 'Belirtilmemiş') return UI.esc(WebDil.t(deger));
     const tarihAlani = /(?:tarih|skt|son_satis|son_alim)/.test(kolon.alan);
     return UI.esc(tarihAlani && WebDil.dil === 'en' ? UI.tarih(deger) : deger ?? '-');
   }
@@ -443,6 +450,7 @@
             </div>
           </div>
           <div id="rapor-alis-ozeti" hidden></div>
+          <p id="rapor-aciklama" class="form-ipucu" hidden style="margin:6px 0 10px"></p>
           <table id="rapor-tablo">
             <thead id="rapor-thead"></thead>
             <tbody id="rapor-tbody"></tbody>
@@ -459,6 +467,7 @@
       const sirala = container.querySelector('#abc-sirala');
       const daha = container.querySelector('#abc-devam');
       const alisAlan = container.querySelector('#rapor-alis-ozeti');
+      const aciklamaEl = container.querySelector('#rapor-aciklama');
       const tabloEl = container.querySelector('#rapor-tablo');
       const gorBtn = container.querySelector('#rapor-goruntule');
       const csvBtn = container.querySelector('#rapor-csv');
@@ -472,9 +481,13 @@
         clearTimeout(zaman);
         const no = ++istek;
         const tip = tipSelect.value;
-        const { alisOzeti, alisGrafikleri } = RAPORLAR[tip];
+        const { alisOzeti, alisGrafikleri, aciklama } = RAPORLAR[tip];
         const ozelRapor = alisOzeti || alisGrafikleri;
         alisAlan.hidden = !ozelRapor;
+        if (aciklamaEl) {
+          aciklamaEl.textContent = aciklama || '';
+          aciklamaEl.hidden = Boolean(ozelRapor) || !aciklama;
+        }
         tabloEl.hidden = Boolean(ozelRapor);
         gorBtn.hidden = Boolean(ozelRapor);
         csvBtn.hidden = Boolean(ozelRapor);

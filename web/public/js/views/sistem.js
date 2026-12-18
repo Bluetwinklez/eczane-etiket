@@ -664,11 +664,11 @@
         ${satir(y.yerel_sifreli ? true : null, UI.esc(WebDil.t(y.yerel_sifreli ? 'Yerel yedek şifrelemesi açık' : 'Yerel yedek şifrelemesi kapalı. Sunucuda ECZAM_YEDEK_SIFRESI tanımlayın.')))}
         ${y.disk_sifreli == null ? '' : satir(y.disk_sifreli ? true : null, UI.esc(WebDil.t(y.disk_sifreli ? 'Sunucu diski şifreli (BitLocker açık)' : 'Sunucu diski şifreli değil. Bilgisayar çalınırsa hasta bilgileri okunabilir; Windows\'ta BitLocker\'ı açın.')))}
         ${satir(y.otomatik_acik, y.otomatik_acik ? 'Otomatik yedek açık (günde bir)' : 'Otomatik yedek kapalı (ECZANEM_OTOMATIK_YEDEK=0)')}
-        ${satir(y.son ? (y.yas_saat <= 26 ? true : null) : false, y.son ? `Son yedek ${y.yas_saat} saat önce · ${(y.son.boyut / 1048576).toFixed(1)} MB · toplam ${y.yedek_sayisi} yedek` : 'Henüz yedek yok')}
+        ${satir(y.son ? (y.yas_saat <= 26 ? true : null) : false, y.son ? `Son yedek ${y.yas_saat} saat önce · ${(y.son.boyut / 1048576).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB · toplam ${y.yedek_sayisi} yedek` : 'Henüz yedek yok')}
         ${y.son ? satir(y.gecerli, y.gecerli ? `Son yedek dosyası okunabiliyor (${(y.kayit_sayisi || 0).toLocaleString('tr-TR')} kayıt)` : UI.esc(y.dogrulama_hatasi || `Eksik tablolar: ${y.eksik_tablolar.join(', ')}`)) : ''}
         ${test ? satir(test.basarili, `Son geri yükleme testi: ${testZamani} · ${test.basarili ? `${test.kayit_sayisi.toLocaleString('tr-TR')} kayıt` : UI.esc(test.hata)} <small>(${UI.esc(test.dosya)})</small>`) : satir(null, 'Son geri yükleme testi: Henüz yapılmadı')}
         ${satir(y.bulut.aktif ? true : null, y.bulut.aktif ? `Bulut kopyası açık${y.bulut.son ? ` · son: ${UI.tarih(y.bulut.son)}` : ''}` : 'Bulut kopyası kapalı — bilgisayar bozulursa yedekler de gider')}
-        ${y.bos_alan_bayt !== null ? satir(y.bos_alan_bayt > 1073741824 ? true : null, `Yedek diskinde boş alan: ${(y.bos_alan_bayt / 1073741824).toFixed(1)} GB`) : ''}
+        ${y.bos_alan_bayt !== null ? satir(y.bos_alan_bayt > 1073741824 ? true : null, `Yedek diskinde boş alan: ${(y.bos_alan_bayt / 1073741824).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`) : ''}
         ${y.hata ? satir(false, `Son yedekleme hatası (${UI.tarih(y.hata.zaman)}): ${UI.esc(y.hata.mesaj)}`) : ''}
       </ul>
       <div style="display:flex;gap:8px;margin-top:10px"><button id="ys-simdi">Şimdi yedek al</button><button id="ys-test" class="secondary" ${y.son ? '' : 'disabled'}>Şimdi test et</button><a class="dugme secondary" href="#yedekleme">Yedekleme ayarları</a></div>`;

@@ -24,7 +24,7 @@ test('olu stok: yakin zamanda satilan urun listelenmez, eski satilan ve hic sati
   assert.ok(e);
   assert.equal(e.bagli_sermaye, 36, '9 stok x 4 alis');
   assert.ok(!rows.some((r) => r.id === 1), 'bugun satilan Parol olu stok degil');
-  assert.ok(rows.some((r) => r.son_satis === 'Hic satilmadi'));
+  assert.ok(rows.some((r) => r.son_satis === 'Hiç satılmadı'));
   assert.ok(rows[0].bagli_sermaye >= rows[rows.length - 1].bagli_sermaye, 'sermayeye gore azalan');
 });
 

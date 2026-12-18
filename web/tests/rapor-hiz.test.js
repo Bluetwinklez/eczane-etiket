@@ -63,7 +63,7 @@ test('ölü stok şubeyi, son satış gününü, aktif partileri ve bağlı serm
     },
     {
       id: satilmamis, ad: 'Deneme Urun Satilmamis', kategori: null, urun_tipi: 'ilac', stok: 2, alis_fiyati: 1.25,
-      bagli_sermaye: 2.5, son_satis: 'Hic satilmadi', en_yakin_skt: '-'
+      bagli_sermaye: 2.5, son_satis: 'Hiç satılmadı', en_yakin_skt: '-'
     }
   ]);
 });
@@ -103,7 +103,7 @@ test('5.000 ürün, 20.000 satış ve 60.000 kalemle ölü stok yanıtı iki san
   t.diagnostic(`Ölü stok HTTP yanıtı: ${sure.toFixed(0)} ms`);
   assert.equal(sonuc.status, 200);
   assert.equal(sonuc.data.length, 3000);
-  assert.equal(sonuc.data.filter((r) => r.son_satis === 'Hic satilmadi').length, 2000);
+  assert.equal(sonuc.data.filter((r) => r.son_satis === 'Hiç satılmadı').length, 2000);
   assert.ok(sure < 2000, `Ölü stok yanıtı ${sure.toFixed(0)} ms sürdü`);
 });
 
@@ -215,7 +215,7 @@ test('diğer raporlar sonuçlarını tek sorguda ve ilişkili alt sorgusuz üret
   });
   await dogrula('tedarikci-fiyat', (rows) => {
     assert.deepEqual(rows, [{
-      ilac_id: urun, ilac_adi: 'Deneme Urun Rapor', tedarikci_id: null, tedarikci: 'Belirtilmemis',
+      ilac_id: urun, ilac_adi: 'Deneme Urun Rapor', tedarikci_id: null, tedarikci: 'Belirtilmemiş',
       alim_sayisi: 2, toplam_adet: 6, ortalama_maliyet: 5, son_alim: '2000-01-03',
       son_maliyet: 6, en_ucuz: 'Evet', fark_yuzde: 0
     }]);

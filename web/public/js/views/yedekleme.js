@@ -61,7 +61,7 @@
         hedef.innerHTML = liste.length
           ? liste
               .map(
-                (y) => `<tr><td>${UI.esc(y.dosya)}</td><td>${UI.tarih(y.tarih)}</td><td class="num">${(y.boyut / 1024).toFixed(1)} KB</td>
+                (y) => `<tr><td>${UI.esc(y.dosya)}</td><td>${UI.tarih(y.tarih)}</td><td class="num">${(y.boyut / 1024).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} KB</td>
                   <td class="actions-col"><a href="/api/yedekleme/otomatik/${encodeURIComponent(y.dosya)}" download><button class="secondary" type="button">İndir</button></a></td></tr>`
               )
               .join('')
@@ -128,7 +128,7 @@
           : '<span class="form-ipucu" style="margin:0">Bu bilgisayarda OneDrive / Google Drive / Dropbox klasörü bulunamadı; programını kurup klasör yolunu yazın.</span>';
         container.querySelector('#bu-son').textContent = b.son ? `Son: ${UI.tarih(b.son.tarih)} · ${b.son.durum === 'tamam' ? b.son.dosya : 'HATA: ' + b.son.mesaj}` : '';
         container.querySelector('#bu-dosyalar').innerHTML = b.dosyalar.length
-          ? `<small class="form-ipucu">Klasördeki yedekler: ${b.dosyalar.map((d) => `${UI.esc(d.dosya)} (${(d.boyut / 1024).toFixed(0)} KB)`).join(', ')}</small>`
+          ? `<small class="form-ipucu">Klasördeki yedekler: ${b.dosyalar.map((d) => `${UI.esc(d.dosya)} (${Math.round(d.boyut / 1024).toLocaleString('tr-TR')} KB)`).join(', ')}</small>`
           : '';
       };
       container.querySelector('#bu-adaylar').addEventListener('click', (e) => {

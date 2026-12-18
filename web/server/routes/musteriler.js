@@ -374,6 +374,16 @@ function hastaAlanlariHatasi(govde) {
   if (govde.gebelik_durumu && !GEBELIK_DURUMLARI.includes(govde.gebelik_durumu)) return 'Geçersiz gebelik durumu';
   return null;
 }
+function telefonGecerliMi(deger) {
+  const metin = String(deger || '').trim();
+  let rakamlar = metin.replace(/\D/g, '');
+  if (metin.startsWith('+90') && rakamlar.startsWith('90')) rakamlar = rakamlar.slice(2);
+  else if (rakamlar.startsWith('0090')) rakamlar = rakamlar.slice(4);
+  else if (rakamlar.startsWith('90') && rakamlar.length > 10) rakamlar = rakamlar.slice(2);
+  if (rakamlar.startsWith('0')) rakamlar = rakamlar.slice(1);
+  return rakamlar.length >= 10;
+}
+
 // Riza ve kart alanlari ayni SQL islemiyle kaydedilir.
 function musteriAlanlari(govde, mevcut = {}) {
   const { ad_soyad } = govde;
@@ -390,6 +400,10 @@ function musteriAlanlari(govde, mevcut = {}) {
     if (typeof v !== 'string' || v.length > sinir) return { hata: `${ad} en fazla ${sinir} karakterlik metin olmalı` };
   }
   if (govde.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(govde.email.trim())) return { hata: 'E-posta adresi geçersiz' };
+  const telefon = typeof govde.telefon === 'string' ? govde.telefon.trim() : '';
+  if (telefon && telefon !== String(mevcut.telefon ?? '').trim() && !telefonGecerliMi(telefon)) {
+    return { hata: 'Telefon numarası en az 10 haneli olmalı' };
+  }
   // TC: yalnizca yeni girilen ya da degistirilen deger denetlenir (baska programdan gelmis eski kayit duzenlenebilsin).
   // Gecersiz TC'li karta sonradan satis yapilamiyordu; ayni TC ile ikinci kart da acilamaz.
   let tc = govde.tc_no;
