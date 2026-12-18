@@ -50,7 +50,7 @@
     const ai = s.slice(0, 2);
     if (kullanilan[ai] !== undefined) {
       // Yinelenen tarihi daha uzun bir seri/parti alanına gömerek kabul etme.
-      return TARIH_AI.has(ai) ? { ...kullanilan, [ai]: null } : null;
+      return TARIH_AI.has(ai) && (!tahmini || /^\d{6}/.test(s.slice(2))) ? { ...kullanilan, [ai]: null } : null;
     }
 
     if (SABIT_UZUNLUK[ai]) {

@@ -36,7 +36,7 @@ const SAYFALAR = [
   ['ozel-sigorta', 'Özel Sigorta', YONETIM],
   ['kampanyalar', 'Kampanyalar', TUMU],
   ['veresiye', 'Veresiye Defteri', TUMU],
-  ['ilaclar', 'İlaçlar', TUMU],
+  ['ilaclar', 'Stok ve Miat', TUMU],
   ['stok', 'Stok Hareketleri', TUMU],
   ['stok-analizi', 'Stok Analizi', YONETIM],
   ['mal-kabul', 'Mal Kabul', YONETIM],

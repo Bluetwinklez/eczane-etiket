@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { runInNewContext } = require('node:vm');
+const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const Y = require('../server/yerelKaynak');
 const { dosyadanTablolar } = require('../server/veriOkuyucu');
-const { sunucuBaslat, girisliIstemci } = require('./helpers');
 
 const API = '/api/veri-tasima/yerel';
 const SAHTE_SIFRE = ['test', 'test', 'test'].join('-');
@@ -239,7 +239,7 @@ test('arayüz kaynak profili tablo türlerini uygular, eski/ana profil ve Firebi
   });
   assert.equal(degisti, true);
   assert.equal(tablolar[0].secilen_tur, 'urun');
-  assert.deepEqual(tablolar[0].secilen_eslestirme, { 0: 'barkod', 1: 'ad' });
+  assert.deepEqual({ ...tablolar[0].secilen_eslestirme }, { 0: 'barkod', 1: 'ad' });
 
   const ozet = yardimcilar.kaynakProfilOzetiMetni({
     klasorler: ['C:\\Deneme'],

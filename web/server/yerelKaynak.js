@@ -96,7 +96,11 @@ function desteklenirMi() {
 }
 
 function taramaKokleri() {
-  if (process.env.ECZAM_TARAMA_KOKLERI) return process.env.ECZAM_TARAMA_KOKLERI.split(';').map((k) => k.trim()).filter(Boolean);
+  if (process.env.ECZAM_TARAMA_KOKLERI) {
+    return process.env.ECZAM_TARAMA_KOKLERI.split(';').map((k) => k.trim()).filter(Boolean).map((kok) => {
+      try { return fs.realpathSync.native(kok); } catch { return path.resolve(kok); }
+    });
+  }
   return ['C:\\', 'C:\\Program Files', 'C:\\Program Files (x86)', 'C:\\ProgramData', path.join(os.homedir(), 'Documents'), path.join(os.homedir(), 'Desktop'), 'D:\\', 'E:\\'];
 }
 
@@ -441,7 +445,7 @@ function klasorTara(kokler = taramaKokleri(), secim) {
       if (izinHatasiMi(err)) durum.izinHatasi++;
       return;
     }
-    for (const g of girdiler) {
+    for (const g of girdiler.sort((a, b) => Number(a.isDirectory()) - Number(b.isDirectory()) || a.name.localeCompare(b.name, 'tr'))) {
       const yol = path.join(dizin, g.name);
       if (g.isDirectory()) {
         if (sistemKlasoruMu(yol) || (secim ? secim.haric.has(yol) : ATLA_KLASOR.test(g.name))) continue;

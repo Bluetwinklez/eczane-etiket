@@ -72,6 +72,10 @@ const AYARLAR = {
   ECZAM_SATIS_OZETI: { denet: acKapa, beklenen: '0 ya da 1' },
   // 0: veritabanı bakımı (WAL denetimi, optimize, gece boş alan bakımı) zamanlanmaz (server/db.js)
   ECZAM_VT_BAKIMI: { denet: acKapa, beklenen: '0 ya da 1' },
+  ECZANEM_RAF_ETIKETI: { denet: acKapa, beklenen: '0 ya da 1' },
+  ECZANEM_RAF_STOK_KARSILASTIRMA: { denet: acKapa, beklenen: '0 ya da 1' },
+  ECZANEM_RAF_YANLIS_RAF_UYARISI: { denet: acKapa, beklenen: '0 ya da 1' },
+  ECZANEM_SKT_FARK_ANALIZI: { denet: acKapa, beklenen: '0 ya da 1' },
   ECZAM_DEMO_KULLANICI: { denet: herhangi },
   ECZAM_DEMO_SIFRE: { denet: herhangi, gizli: true },
   ECZAM_ADMIN_SIFRE: { denet: herhangi, gizli: true },

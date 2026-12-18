@@ -152,6 +152,17 @@ test('raf sayımı: kamera bir karede birden çok karekodu okur, tekrarı saymaz
   await expect(page.locator('[data-urun="2"]')).toContainText('elle düzeltildi');
   await expect(page.locator('[data-urun="2"]')).toContainText('Eşit');
 
+  const sayimId = new URL(page.url().replace('#/', '')).searchParams.get('id');
+  const sonucYolu = `${eczam.base}/api/raf-sayim/${sayimId}`;
+  const sonuc = await (await page.request.get(sonucYolu + '/sonuc')).json();
+  expect(sonuc.kontroller.length).toBeGreaterThan(0);
+  for (const kontrol of sonuc.kontroller) {
+    const yanit = await page.request.post(`${sonucYolu}/kontroller/${kontrol.id}/coz`, {
+      data: { gerekce: 'Deneme kutusu şube stoğuna dahil değil' }
+    });
+    expect(yanit.ok()).toBe(true);
+  }
+  await page.reload();
   await page.getByRole('button', { name: 'Farkları onayla ve stoğu güncelle' }).click();
   await expect(page.locator('.rs-ust small')).toContainText('Onaylandı');
   expect(await stok(1)).toBe(2);

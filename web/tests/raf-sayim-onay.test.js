@@ -287,6 +287,10 @@ test('tarama ile aktarım arasında stok hareketi varsa satır yeniden sayıma g
   const url = `/api/raf-sayim/${sayim.id}`;
   const rafId = `raf-${randomUUID()}`;
 
+  // Önceki sayım testleri ürünü tüketmiş olabilir. Bu senaryo kendi stoğunu hazırlar.
+  const giris = await admin.post('/api/ilaclar/1/stok', { tip: 'giris', adet: 10, aciklama: 'Deneme sayım stoğu' });
+  assert.equal(giris.status, 200, JSON.stringify(giris.data));
+
   // Tarama zamanı satıştan önce alınır, araya satış girer, sonra okuma sunucuya aktarılır
   const taramaZamani = Date.now() - 10_000;
   const satis = await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 1 }] });
@@ -311,7 +315,8 @@ test('tarama ile aktarım arasında stok hareketi varsa satır yeniden sayıma g
   })).status, 200);
 
   // Düzeltmeden SONRA yapılan satış mevcut sonrakiNet hesabıyla korunur
-  assert.equal((await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 2 }] })).status, 201);
+  const sonrakiSatis = await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 2 }] });
+  assert.equal(sonrakiSatis.status, 201, JSON.stringify(sonrakiSatis.data));
   const onay = await eczaci.post(`/api/sayimlar/${sayim.id}/tamamla`, {});
   assert.equal(onay.status, 200);
   assert.equal(await stok(1), Math.max(0, simdikiStok - 2));
@@ -320,7 +325,6 @@ test('tarama ile aktarım arasında stok hareketi varsa satır yeniden sayıma g
 test('kör sayım açıkken çalışan hiçbir API yanıtından beklenen stok veya maliyet göremez, şubeler karışmaz', async () => {
   await acikSayimlariKapat();
   const sayim = (await eczaci.post('/api/sayimlar', { tur: 'karekod' })).data;
-  const url = `/api/raf-sayim/${sayim.id}`;
 
   const liste = await kasiyer.get('/api/ilaclar?limit=5');
   assert.equal(liste.status, 200);

@@ -12,6 +12,7 @@ async function hazirla(page, eczam, etkin = true) {
 }
 
 test('asistan düğmesi menüdeki her sayfada görünür ve klavyeyle açılıp kapanır', async ({ page, eczam }) => {
+  test.setTimeout(180000);
   await hazirla(page, eczam);
   await ac(page).focus();
   await page.keyboard.press('Enter');

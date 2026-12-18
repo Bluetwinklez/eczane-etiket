@@ -1,6 +1,5 @@
 // Eczam Mobil — ZXing çoklu karekod çözümleme Web Worker'ı.
 // Kamera karesinin parlaklık verisini ana iş parçacığını dondurmadan çözer; kareleri saklamaz veya göndermez.
-/* global importScripts, self */
 'use strict';
 importScripts('/mobil/vendor/zxing.min.js', '/mobil/raf-sayim-tarayici.js');
 

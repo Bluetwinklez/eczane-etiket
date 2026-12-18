@@ -315,6 +315,7 @@ test('Paket 19: SEMA_SURUMU 8 veritabanında eski hafıza korunur; tek şubede �
     try {
       const ilac = vt.prepare('SELECT id FROM ilaclar ORDER BY id LIMIT 1').get().id;
       vt.exec(`DROP TABLE fatura_eslesme_gecmisi; DROP TABLE fatura_tedarikci_sablonlari; DROP TABLE fatura_urun_hafizasi;
+        DROP INDEX IF EXISTS idx_fatura_kalemleri_urun_kodu;
         ALTER TABLE fatura_kalemleri DROP COLUMN urun_kodu; ALTER TABLE faturalar DROP COLUMN sablon_imzasi;
         CREATE TABLE fatura_urun_hafizasi (tedarikci_anahtar TEXT NOT NULL, urun_anahtar TEXT NOT NULL,
           ilac_id INTEGER NOT NULL REFERENCES ilaclar(id) ON DELETE CASCADE, kullanim INTEGER NOT NULL DEFAULT 1,

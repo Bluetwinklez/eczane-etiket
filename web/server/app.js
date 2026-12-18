@@ -164,7 +164,11 @@ app.use('/api/veresiye', requireLogin, tembelRota('./routes/veresiye'));
 app.use('/api/iadeler', requireLogin, requireRole('admin', 'eczaci'), tembelRota('./routes/iadeler'));
 app.use('/api/etkilesimler', requireLogin, tembelRota('./routes/etkilesimler'));
 app.use('/api/hatirlatmalar', requireLogin, tembelRota('./routes/hatirlatmalar'));
-app.use('/api/sayimlar', requireLogin, requireRole('admin', 'eczaci'), tembelRota('./routes/sayimlar'));
+const sayimYonetimYetkisi = requireRole('admin', 'eczaci');
+app.use('/api/sayimlar', requireLogin, (req, res, next) => {
+  if (['GET', 'HEAD'].includes(req.method) && /^\/(?:\d+\/?)?$/.test(req.path)) return next();
+  return sayimYonetimYetkisi(req, res, next);
+}, tembelRota('./routes/sayimlar'));
 // Karekodla raf sayımı: okutma her rolde açık; düzeltme rota içinde eczacı/yöneticiyle sınırlı, stoğa işleme /api/sayimlar/:id/tamamla.
 app.use('/api/raf-sayim', requireLogin, tembelRota('./routes/rafSayim'));
 app.use('/api/transferler', requireLogin, requireRole('admin', 'eczaci'), tembelRota('./routes/transferler'));

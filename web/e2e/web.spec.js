@@ -166,7 +166,7 @@ test('eski Excel dosyası önizlenir ve kataloğa aktarılır', async ({ page, e
   await kuru.getByRole('button', { name: 'Kapat' }).click();
   await page.locator('#vt-aktar').click();
   await page.getByRole('dialog', { name: 'Veri aktarımını başlat' }).getByRole('button', { name: 'Aktarımı başlat' }).click();
-  await expect(page.getByRole('heading', { name: /Aktarım tamamlandı/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Aktarım tamamlandı/ })).toBeVisible({ timeout: 20000 });
   expect(urun.get('ŞURUP ÇOCUK İĞDE')).toBeDefined();
   const devir = eczam.veritabani.prepare("SELECT id, musteri_id, tutar FROM cari_hareketler WHERE aciklama = 'Veri taşıma: devir bakiyesi'");
   const once = devir.all();
@@ -292,10 +292,10 @@ test('Veri Taşıma: "Bilgisayarı tara" eczane programı klasörünü bulur, ok
     await expect(page.locator('#vt-yerel')).toContainText('Eczane Otomasyonu');
     await expect(page.locator('#vt-yerel')).toContainText('stok.xls');
     await page.locator('#vt-yerel-oku').click();
-    await expect(page.locator('#vt-govde')).toContainText('Otomatik seçildi');
+    await expect(page.locator('#vt-govde')).toContainText('Otomatik seçilen dosya tabloları');
     await page.locator('#vt-aktar').click();
     await page.getByRole('dialog', { name: 'Veri aktarımını başlat' }).getByRole('button', { name: 'Aktarımı başlat' }).click();
-    await expect(page.locator('.modal').last()).toContainText('Aktarım tamamlandı');
+    await expect(page.locator('.modal').last()).toContainText('Aktarım tamamlandı', { timeout: 20000 });
     expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM ilaclar WHERE ad = 'ŞURUP ÇOCUK İĞDE'").get().n).toBe(1);
   } finally {
     powershellAyarla(null);

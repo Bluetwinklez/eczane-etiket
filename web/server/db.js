@@ -196,7 +196,7 @@ function sayimBolumleriCheckGocunuYap() {
   const sira = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'sayim_bolumleri'").get()?.seq ?? 0;
   db.exec('PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;');
   try {
-    db.exec(sema.replace('CREATE TABLE sayim_bolumleri', 'CREATE TABLE sayim_bolumleri_yeni')
+    db.exec(sema.replace(/^CREATE TABLE "?sayim_bolumleri"?\s*\(/i, 'CREATE TABLE sayim_bolumleri_yeni (')
       .replace("('acik', 'duraklatildi', 'bitti')", "('atanmis', 'acik', 'duraklatildi', 'bitti', 'iptal', 'cevrimdisi_bekleyen')"));
     db.exec('INSERT INTO sayim_bolumleri_yeni SELECT * FROM sayim_bolumleri; DROP TABLE sayim_bolumleri; ALTER TABLE sayim_bolumleri_yeni RENAME TO sayim_bolumleri;');
     if (sira) {

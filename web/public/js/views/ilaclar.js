@@ -25,14 +25,6 @@
     return ctx.user.rol === 'admin' || ctx.user.rol === 'eczaci';
   }
 
-  function sktRozeti(skt) {
-    if (!skt) return '';
-    const gun = (new Date(skt) - new Date()) / (1000 * 60 * 60 * 24);
-    if (gun < 0) return '<span class="badge danger">SKT geçti</span>';
-    if (gun <= 30) return '<span class="badge warn">SKT yaklaşıyor</span>';
-    return '';
-  }
-
   function satirHtml(ilac, ctx) {
     const durum = [
       ilac.stok <= 0 ? '<span class="badge muted">Stok dışı</span>' : '',

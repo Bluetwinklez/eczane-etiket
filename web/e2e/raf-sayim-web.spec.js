@@ -48,6 +48,12 @@ test('web paneli telefonla yürüyen raf sayımını canlı izler, ayrıntıyı 
   await expect(kart.locator('tr[data-raf-urun="1"]')).toContainText('elle düzeltildi');
   await expect(kart).toContainText('Onaylı 3 · Bekleyen — · Tekrar — · Kontrol 1');
 
+  expect((await gonder([], 'bitti')).status()).toBe(200);
+  await kart.getByRole('button', { name: 'Gerekçeyle çöz' }).click();
+  const cozum = page.getByRole('alertdialog');
+  await cozum.getByRole('textbox').fill('Deneme kutusu şube stoğunda bulunmuyor');
+  await cozum.getByRole('button', { name: 'Tamam' }).click();
+  await expect(kart.getByRole('button', { name: 'Gerekçeyle çöz' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Farkları Onayla ve Stoğu Güncelle' }).click();
   await page.locator('[data-uyari-onay]').click();
   await expect(page.getByText(/Onaylayan:/)).toBeVisible();

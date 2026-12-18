@@ -898,6 +898,7 @@ test('TEST 12: faturalar ve yerel OCR ayrıntı ekranı 390, 768, 1366, 1440, 19
 
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+    await page.locator('#fa-onizleme-ac').click();
     await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(2);
     // Klavyeyle satırlar arası geçiş ve geri dönüş
     const ilkMiktar = page.locator('#fa-kalemler tbody tr').nth(0).locator('[data-a=miktar]');

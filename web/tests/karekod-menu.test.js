@@ -28,14 +28,14 @@ async function menuyuAc({ rol, taslaklar = [], bolumler = [], sunucuBolumleri = 
   const $ = (secici) => {
     if (!dugumler.has(secici)) dugumler.set(secici, {
       isConnected: true, value: '', focus() {}, querySelectorAll: () => [],
-      setAttribute() {}, classList: { add() {} }, addEventListener() {},
+      dataset: {}, setAttribute() {}, classList: { add() {} }, addEventListener() {},
       remove() { this.isConnected = false; }
     });
     return dugumler.get(secici);
   };
   const ekranIcerikleri = [];
   const ctx = {
-    Date, URLSearchParams, navigator: { onLine: true }, location: { hash: '#/tara' },
+    Date, URLSearchParams, performance, navigator: { onLine: true }, location: { hash: '#/tara' },
     document: { body: {}, activeElement: null },
     MutationObserver: class { observe() {} disconnect() {} },
     window: { addEventListener() {}, removeEventListener() {}, EczamGS1: GS1,

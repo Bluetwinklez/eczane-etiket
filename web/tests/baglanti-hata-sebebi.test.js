@@ -37,7 +37,11 @@ function baglanKabugu({ search = '', kayitli = 'http://192.168.1.20:3000', cevri
   };
   const ortam = {
     document: {
-      querySelector: alan,
+      querySelector: (secici) => {
+        const eleman = alan(secici);
+        if (secici === '#qr-kamera') eleman.querySelector = (etiket) => alan(`#qr-kamera ${etiket}`);
+        return eleman;
+      },
       createElement: (etiket) => sahteEleman(etiket),
     },
     location: { search, replace() {} },

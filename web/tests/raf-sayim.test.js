@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db } = require('../server/db');
+const { yerelGun } = require('../server/zaman');
 const C = require('../public/mobil/raf-sayim-cekirdek');
 const { sunucuSayaclari } = C;
 
@@ -54,7 +55,8 @@ test('karekod menüsü yaklaşan SKT kayıtlarını parti ve rafla gruplar, çal
   const sayim = (await eczaci.post('/api/sayimlar', { tur: 'karekod' })).data;
   const url = '/api/raf-sayim/' + sayim.id;
   const raf = { istemci_id: randomUUID(), ad: 'Deneme Raf 2', cihaz_id: 'deneme-cihaz-2', durum: 'acik', raf_ac: true };
-  const skt = C.yerelGun().replaceAll('-', '').slice(2);
+  // Sunucunun takviminde yarını kullan; istekler gece yarısını aşsa da SKT geçmişe düşmez.
+  const skt = yerelGun(1).replaceAll('-', '').slice(2);
   const okumalar = [
     karekod('8699504010012', 'DENEME1', skt, 'PARTI1'),
     karekod('8699504010012', 'DENEME2', skt, 'PARTI1'),
