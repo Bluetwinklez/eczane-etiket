@@ -209,6 +209,11 @@ function HizDenemesi {
 }
 
 if ($Hiz) { HizDenemesi; exit 0 }
+if ($env:GITHUB_ACTIONS -eq 'true') {
+  Adim 'Yalıtılmış SQL okuma denemesi'
+  & node --test (Join-Path $PSScriptRoot '..\..\web\tests\sql-okuma.test.js')
+  if ($LASTEXITCODE -ne 0) { throw 'SQL okuma denemesi başarısız' }
+}
 if (-not $Kurulum) { throw 'Kurulum dosyası (-Kurulum) ya da -Hiz verilmeli' }
 $Kurulum = (Resolve-Path $Kurulum).Path
 $Gecici = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }

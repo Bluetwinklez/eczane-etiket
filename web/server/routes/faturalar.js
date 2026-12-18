@@ -353,7 +353,13 @@ function yerelOcrYaz(fatura, sonuc, { kullanici = null, beklenenRevizyon = null,
       db.exec('ROLLBACK');
       return { tekrarlar };
     }
-    const onceki = anlikGoruntu(taze, kalemlerGetir(taze.id));
+    const eskiKalemler = kalemlerGetir(taze.id);
+    // Başlık veya mevcut QR tek başına yeniden okumada eski ürünleri silemez.
+    if (eskiKalemler.length && !sonuc.kalemler.length) {
+      db.exec('ROLLBACK');
+      return { kalemYok: true };
+    }
+    const onceki = anlikGoruntu(taze, eskiKalemler);
     const art = revizyonArtir(taze.id, taze.sube_id, hedefRev);
     if (!art.ok) {
       db.exec('ROLLBACK');
@@ -2476,6 +2482,7 @@ router.post('/:id/yerel-oku', faturaYetki('duzenle'), (req, res) => {
   if (kayit.iptal) return res.status(409).json({ error: 'İptal edilmiş fatura yeniden okunamaz.', kod: 'fatura_iptal' });
   if (kayit.bagli) return bagliHareketHatasi(res, kayit.bagli, 'yeniden okunamaz');
   if (kayit.cakisma) return revizyonCakismasiYaniti(res, kayit.guncelRevizyon);
+  if (kayit.kalemYok) return res.status(422).json({ error: 'Ürün satırı okunamadı. Mevcut kalemler korundu. Sayfayı daha net çekip yeniden deneyin.', korundu: true });
   if (kayit.tekrarlar) return tekrarYaniti(res, kayit.tekrarlar, { korundu: true });
   etagYaz(res, kayit.revizyon);
   res.json({ ok: true, durum: kayit.durum, okuyan: 'yerel-ocr', kalem_sayisi: sonuc.kalemler.length, uyarilar: kayit.uyarilar, revizyon: kayit.revizyon, alan_kaynaklari: kayit.alan_kaynaklari });

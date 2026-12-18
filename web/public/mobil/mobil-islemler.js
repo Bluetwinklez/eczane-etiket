@@ -2160,6 +2160,13 @@ window.EczamEklenti = (M) => {
     const kameraKutusu = $('#ft-kamera');
     const yerelOcr = $('#ft-yerel-ocr');
     const disOkuma = $('#ft-dis-okuma');
+    // Bir belge için aynı anda iki okuma tercihi gösterme.
+    yerelOcr.addEventListener('change', () => {
+      if (yerelOcr.checked) disOkuma.checked = false;
+    });
+    disOkuma.addEventListener('change', () => {
+      if (disOkuma.checked) yerelOcr.checked = false;
+    });
     const gonderBtn = $('#ft-gonder');
     const kameraAcBtn = $('#ft-kamera-ac');
     const ozgunDurum = $('#ft-ozgun-durum');
@@ -2677,7 +2684,8 @@ window.EczamEklenti = (M) => {
               govde.ocr_metin = await window.FaturaOCR.oku(govde.sayfalar, bildir);
             }
             if (!gecerliTaslak()) return;
-            if (!govde.ocr_metin) throw new Error('Fotoğraflardan metin okunamadı. Sayfaları kontrol edin veya yerel okumayı kapatın.');
+            if (!govde.ocr_metin?.trim()) throw new Error('Fotoğraflardan metin okunamadı. Sayfaları kontrol edin veya yerel okumayı kapatın.');
+            if (govde.ocr_metin.length > 200000) throw new Error('Okunan metin çok uzun. Sayfaları kontrol edip her faturayı ayrı gönderin.');
             govde.okuma = 'yerel';
           }
           gonderim = { govde, anahtar: window.FaturaGonderim.anahtarOlustur(), yerel };

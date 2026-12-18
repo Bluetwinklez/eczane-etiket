@@ -5,6 +5,21 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.52]
+
+### Eczam Asistan
+
+- Telefonda sohbet geçmişi ayrı kayıyor. Klavye açıldığında yazma alanı ve gönder düğmesi görünür kalıyor.
+- Tablolar kartlara dönüştürülüyor. Raporun ardından “Ney?” ile kısa bir açıklama isteyebilir veya “Son 7 gün?” ile dönemi değiştirebilirsiniz.
+- Stok, satış ve alış faturası özetleri Eczam’da hazırlanıyor. Dış hizmetten yorum almak için ayrıca onay gerekiyor.
+- Eksik fatura tutarları sıfır sayılmıyor. Bilinen tutarlar ara toplam olarak gösteriliyor, farklı para birimleri ayrı tutuluyor.
+
+### Fatura okuma ve veri taşıma
+
+- Telefondaki yerel okuma ve dış hizmet seçimleri birbirini kapatıyor. Yeniden okumada yalnız başlık bulunursa eski ürün satırları korunuyor.
+- Boşluklu binlik ayırıcılar, ödenecek tutar ve para birimi daha doğru okunuyor. QR kodundaki eksik KDV sıfır sayılmıyor.
+- SQL dökümlerinde şema adları, Türkçe karakterler ve değişen sütun sırası korunuyor. Eksik satırlar aktarımı durduruyor. SQL sunucusu değişince eski veritabanı seçimi ve parola temizleniyor.
+
 ## [1.14.51]
 
 ### Hız

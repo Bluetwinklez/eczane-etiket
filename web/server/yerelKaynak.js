@@ -565,27 +565,32 @@ function klasorTara(kokler = taramaKokleri(), secim) {
 const psMetin = (s) => `'${String(s).replace(/['\u2018\u2019\u201a\u201b]/g, (t) => t + t)}'`;
 // Baglanti dizesinde ayirac olan ; ve " karakterleri ve satir sonlari atilir
 const baglantiDegeri = (s) => String(s ?? '').replace(/[";\r\n]/g, '');
-const SQL_BAGLANTI = `
+// LocalDB'nin yerel Windows bağlantısı TLS kabul etmiyor. SQL kimliğinde ve
+// diğer sunucularda şifreleme zorunlu kalır. Bağlantı hatasında kip değişmez.
+const sqlBaglanti = (sunucu, sqlGiris) => {
+  const yerelOrnek = !sqlGiris && /^\(localdb\)\\[\p{L}\p{N}_$-][\p{L}\p{N}_$.-]*$/iu.test(sunucu);
+  return `
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 function Ac-Kaynak([string]$d) {
   $b = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
-  $b.DataSource = $sunucu
-  $b.InitialCatalog = $d
-  $b.IntegratedSecurity = ($null -eq $kimlik)
-  $b.ApplicationIntent = [System.Data.SqlClient.ApplicationIntent]::ReadOnly
-  $b.Encrypt = $true
-  $b.TrustServerCertificate = $true
-  $b.ConnectTimeout = 5
-  $b.Pooling = $false
+  $b.set_DataSource($sunucu)
+  $b.set_InitialCatalog($d)
+  $b.set_IntegratedSecurity(($null -eq $kimlik))
+  $b.set_ApplicationIntent([System.Data.SqlClient.ApplicationIntent]::ReadOnly)
+  $b.set_Encrypt(${yerelOrnek ? '$false' : '$true'})
+  $b.set_TrustServerCertificate($true)
+  $b.set_ConnectTimeout(15)
+  $b.set_Pooling($false)
   $cn = New-Object System.Data.SqlClient.SqlConnection
-  $cn.ConnectionString = $b.ConnectionString
+  $cn.ConnectionString = $b.get_ConnectionString()
   if ($null -ne $kimlik) { $cn.Credential = $kimlik }
   try { $cn.Open(); return $cn } catch { $cn.Dispose(); throw }
 }`;
+};
 
 function sqlBaslat(sunucu, sqlGiris) {
-  return `${SQL_BAGLANTI}
+  return `${sqlBaglanti(sunucu, sqlGiris)}
 $sunucu = ${psMetin(sunucu)}
 $kimlik = $null
 ${sqlGiris ? `[Console]::InputEncoding = [System.Text.Encoding]::UTF8
@@ -620,7 +625,11 @@ function Oku-Satirlar($komut) {
         if ($r.IsDBNull($i)) { continue }
         $deger = $r.GetValue($i)
         if ($deger -is [byte[]]) { continue }
-        $satir[$i] = $deger.ToString()
+        if ($deger -is [datetime] -or $deger -is [datetimeoffset]) {
+          $satir[$i] = $deger.ToString('yyyy-MM-dd HH:mm:ss.fffffff', [Globalization.CultureInfo]::InvariantCulture)
+        } elseif ($deger -is [System.IFormattable]) {
+          $satir[$i] = $deger.ToString($null, [Globalization.CultureInfo]::InvariantCulture)
+        } else { $satir[$i] = $deger.ToString() }
       }
       $satirlar.Add($satir)
     }
@@ -658,7 +667,7 @@ try {
   $cn = Ac-Kaynak 'master'
   try {
     $c = $cn.CreateCommand()
-    $c.CommandText = 'SELECT name, HAS_DBACCESS(name) FROM sys.databases ORDER BY name'
+    $c.CommandText = 'SELECT name, CONVERT(int, HAS_DBACCESS(name)) FROM sys.databases WHERE database_id > 4 AND state = 0 ORDER BY name'
     $r = $c.ExecuteReader()
     $dbs = @(while ($r.Read()) { @{ ad = $r.GetString(0); satir = $null; durum = 'izin_yok'; erisim = (!$r.IsDBNull(1) -and $r.GetInt32(1) -eq 1) } })
   } finally { $cn.Dispose() }
@@ -863,10 +872,11 @@ function sqlAyarlari({ sunucu, giris, kullanici, sifre }) {
   const ad = sunucu.trim();
   const [makine, ornek] = ad.split('\\');
   const yerel = ['.', 'localhost', '127.0.0.1', '(local)', '(localdb)', os.hostname().toLocaleLowerCase('tr-TR')];
+  if (/^\(localdb\)$/i.test(ad)) return null;
   if (!yerel.includes(makine.toLocaleLowerCase('tr-TR')) || (ad.includes('\\') && !/^[\p{L}\p{N}_$-][\p{L}\p{N}_$.-]*$/u.test(ornek || '')) || ad.split('\\').length > 2) return null;
   if (giris === 'windows') return { sunucu: ad };
   if (giris !== 'sql' || typeof kullanici !== 'string' || !kullanici.trim() || kullanici.length > 128 || typeof sifre !== 'string' || !sifre || sifre.length > 128) return null;
-  return { sunucu: ad, sqlGiris: { kullanici, sifre } };
+  return { sunucu: ad, sqlGiris: { kullanici: kullanici.trim(), sifre } };
 }
 
 function kaynakProfiliTemizle(anahtar, girdi = {}, { klasorDogrula = true } = {}) {
@@ -1003,7 +1013,7 @@ async function sqlDene(ayar) {
 function sqlTablo(kaynak, sonuc, sqlGiris, onizleme = false) {
   const basliklar = sonuc.basliklar;
   const gizliSutunlar = basliklar.map((ad) =>
-    /sifre|parola|password|passwd|connectionstring|connstr|baglantidize|token|secret|apikey/.test(
+    /sifre|parola|password|passwd|^pwd$|connectionstring|connstr|baglantidize|token|secret|apikey/.test(
       ad.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').replace(/[^a-z]/g, '')
     )
   );
