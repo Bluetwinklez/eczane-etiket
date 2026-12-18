@@ -194,6 +194,42 @@ function yerelYanit(ad, sonuc, eski) {
 
 const raporSayisiYaz = (deger) => Number.isFinite(deger) ? deger.toLocaleString('tr-TR') : '—';
 
+// Yalnızca izinli özet alanlarını kullan. Para birimlerini birleştirme ve eksik tutarı sıfır sayma.
+function mobilOzet(ad, sonuc, rol, gun) {
+  const tur = ad.split('.')[0];
+  const rapor = { tur, gun: gun || null };
+  const donem = gun === 1 ? 'Bugün' : `Son ${gun} gün`;
+  const baslik = { satis: 'Satış özeti', fatura: 'Alış faturaları', stok: 'Stok durumu' }[tur];
+  const satirlar = [`## ${baslik}${gun ? ' · ' + donem : ''}`];
+  if (ad === 'fatura.ozet') {
+    const liste = saglayiciRaporu(ad, sonuc, rol);
+    if (!sonuc.length) satirlar.push('Bu dönemde alış faturası bulunamadı.');
+    if (liste.length !== sonuc.length) {
+      rapor.eksik = true;
+      satirlar.push('Bazı para birimleri gösterilemiyor. Faturaları kontrol edin.');
+    }
+    for (const { para_birimi, adet, tutari_bilinen, toplam } of liste) {
+      const birim = para_birimi === 'TRY' ? 'TL' : para_birimi;
+      satirlar.push(`**${raporSayisiYaz(adet)} alış faturası · ${birim}**`);
+      const tam = Number.isInteger(adet) && adet === tutari_bilinen;
+      if (!tam || !Number.isFinite(toplam)) rapor.eksik = true;
+      if (tutari_bilinen === 0) {
+        satirlar.push(adet === 1 ? 'Tutar girilmemiş. Toplam hesaplanamıyor.' : 'Tutarlar girilmemiş. Toplam hesaplanamıyor.');
+      } else if (Number.isFinite(toplam) && Number.isInteger(tutari_bilinen)) {
+        satirlar.push(`${tam ? 'Toplam' : 'Tutarı bilinen ' + tutari_bilinen + ' faturanın ara toplamı'}: **${finansDegeri(toplam, para_birimi)}**`);
+        if (!tam) satirlar.push('Eksik tutarlar nedeniyle genel toplam hesaplanamıyor.');
+      } else satirlar.push('Toplam tutar gösterilemiyor.');
+    }
+    rapor.bos = sonuc.length === 0;
+  } else {
+    const satir = yerelRapor(ad, sonuc, rol).split('\n');
+    if (ad === 'satis.ozet') satir.shift();
+    satirlar.push(...satir);
+    if (ad === 'satis.ozet') satirlar.push('Müşteriye bağlı, reçeteli ve veresiye satışlar hariç.');
+  }
+  return { yanit: satirlar.join('\n'), rapor };
+}
+
 function yerelRapor(ad, sonuc, rol) {
   const r = saglayiciRaporu(ad, sonuc, rol);
   const yaz = raporSayisiYaz;
@@ -340,7 +376,9 @@ async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami, disKo
     }
   }
   yetkiyiDogrula();
-  const komut = komutuCoz(mesajlar, yerel);
+  // Mobilde sadece tanımlı komutlar. Belirsiz bir ifadeyi genel rapor sayma.
+  const komut = komutuCoz(mesajlar, yerel && !eski);
+  if (!komut && yerel && eski) return { yanit: 'Hangi bilgiye bakayım?', netlestir: true };
   if (!komut && yerel) return { yanit: YEREL_YARDIM };
   if (!komut) return { yanit: eski ? YARDIM.split(' Değişiklik için')[0] + ' ' + ESKI_SALT_OKUNUR : YARDIM };
   if (eski && (komut.islemler || komut.onayDurumu)) return { yanit: ESKI_SALT_OKUNUR };
@@ -407,7 +445,8 @@ async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami, disKo
       yetkiyiDogrula();
       const yanit = arac.tur === 'gezinme'
         ? { yanit: 'İlgili sayfayı açabilirsiniz.', sayfa: sonuc.sayfa }
-        : disari ? { yanit: yerelRapor(ad, sonuc, user.rol) } : yerelYanit(ad, sonuc, eski);
+        : disari && eski ? mobilOzet(ad, sonuc, user.rol, girdi.gun)
+          : disari ? { yanit: yerelRapor(ad, sonuc, user.rol) } : yerelYanit(ad, sonuc, eski);
       aracKaydet(user, ip, arac.tur === 'gezinme' ? 'sayfa_ac' : ad, 200);
       return yanit;
     } catch (err) {

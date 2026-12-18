@@ -17,6 +17,12 @@
   document.documentElement.lang = dil;
 
   const SOZLUK = {
+    'Bugün neye bakalım?': 'What would you like to check?', 'Miadı yaklaşanlar': 'Expiring soon',
+    'Bir rapor seçin veya “Parol stokta var mı?” gibi bir soru sorun.': 'Choose a report or ask a question about stock.',
+    'Raporlar Eczam’da hazırlanır. Dış yorum için yalnızca özet paylaşılır. Hasta bilgisi yazmayın.': 'Reports are prepared in Eczam. Only summaries are shared for external analysis. Do not enter patient details.',
+    'Satış özeti': 'Sales summary', 'Fatura özeti': 'Invoice summary', 'Yeni sohbet': 'New chat',
+    'Bir soru yazın…': 'Ask a question…', 'Sesli sor': 'Voice input', 'Faturaları aç': 'Open invoices',
+    'Eczam · Salt okunur': 'Eczam · Read only', 'Sohbet': 'Chat', 'Yanıt hazırlanıyor': 'Preparing a response',
     'Tema': 'Theme', 'Cihaz teması': 'Device theme', 'Aydınlık': 'Light', 'Karanlık': 'Dark',
     'Tema tercihi kaydedilemedi': 'Could not save the theme preference',
     'Sunucu seçim ekranı açılsın mı? Bu iPhone’daki sunucu bildirimleri kapatılır.': 'Open server selection? Server notifications on this iPhone will be turned off.',

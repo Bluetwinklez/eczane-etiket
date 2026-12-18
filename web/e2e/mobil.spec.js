@@ -2603,3 +2603,44 @@ test('TEST 12: mobil Fatura Tara ekranı 390 ve 768 pikselde, açık ve koyu tem
   await expect(page.locator('#ft-gonder')).toBeEnabled();
   expect(hatalar).toEqual([]);
 });
+
+test('Mobil asistan kısa takip sorusu, okunur tablo ve görünür yazma alanı', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const istekler = [];
+  await page.route('**/api/asistan', async route => {
+    const veri = route.request().postDataJSON();
+    istekler.push(veri);
+    const yanit = istekler.length === 1
+      ? { yanit: '## Alış faturaları · Bugün\n**1 alış faturası**\nTutar girilmemiş.', rapor: { tur: 'fatura', gun: 1, eksik: true } }
+      : { yanit: '## Özet\n| Para | Adet | Tutar |\n|--|--|--|\n| TRY | 1 | Yok |\n- **Not** <img src=x>\n' + 'Satır\n'.repeat(28) };
+    await route.fulfill({ json: yanit });
+  });
+  await page.goto(eczam.base + '/mobil/#/asistan');
+  const alan = page.locator('#ai-metin');
+  const gonder = page.locator('.ai-gonder');
+  await page.locator('[data-oneri="Fatura özeti"]').click();
+  await expect(page.locator('.ai-yanit strong')).toHaveText('1 alış faturası');
+  await alan.fill('Ney?');
+  await gonder.click();
+  await expect(page.locator('.ai-yanit').last()).toContainText('toplamları kontrol edin');
+  expect(istekler).toHaveLength(1);
+  await page.locator('[data-oneri="Son 7 gün fatura özeti"]').click();
+  await expect(page.locator('.ai-tablo dd').last()).toHaveText('Yok');
+  await expect(page.locator('.ai-yanit img')).toHaveCount(0);
+  expect(istekler[1]).toEqual({ mobilYerel: true, mesajlar: [{ rol: 'kullanici', metin: 'Son 7 gün fatura özeti' }] });
+  for (const [width, height] of [[390,844], [320,568], [390,360]]) {
+    await page.setViewportSize({ width, height });
+    await alan.fill('Bir soru\nİkinci satır');
+    await expect.poll(async () => page.evaluate(() => {
+      const kutu = s => globalThis.document.querySelector(s).getBoundingClientRect();
+      const menu = kutu('#alt-gezinme');
+      const yer = kutu('.ai-kutu');
+      return yer.bottom <= (menu.height ? menu.top : globalThis.innerHeight) &&
+        kutu('#ai-sohbet').bottom <= yer.top + 1 && globalThis.document.body.scrollWidth <= globalThis.innerWidth;
+    })).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#ai-yeni').click();
+  await expect(page.locator('.balon')).toHaveCount(0);
+  await expect(alan).toHaveValue('');
+});
