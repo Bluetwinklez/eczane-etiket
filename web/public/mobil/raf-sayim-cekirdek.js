@@ -409,7 +409,12 @@
       o.gonderildi = true;
       let durum = s.durum;
       if (durum === 'zaten' && s.ayni_okuma) {
-        durum = (s.sayima_alindi ?? (s.sayilan > 0)) ? 'eklendi' : s.ilac_id ? 'kapsam_disi' : 'katalogda_yok';
+        const ilkKontrol = s.ilk_durum === 'katalogda_yok' || s.ilk_durum === 'kapsam_disi'
+          ? s.ilk_durum
+          : (s.neden === 'katalogda_yok' || s.neden === 'kapsam_disi' ? s.neden : null);
+        const urunVar = s.ilac_id != null || (s.ilac_id !== null && Boolean(s.ilac_adi));
+        const alindi = !ilkKontrol && urunVar && (s.sayima_alindi ?? (s.sayilan > 0));
+        durum = alindi ? 'eklendi' : (ilkKontrol || (s.ilac_id != null ? 'kapsam_disi' : 'katalogda_yok'));
       }
       o.sonuc = {
         durum, sayima_alindi: durum === 'eklendi' && s.sayima_alindi !== false,

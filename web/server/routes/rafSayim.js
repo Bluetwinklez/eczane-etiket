@@ -1190,20 +1190,32 @@ router.post('/:id/okumalar', (req, res) => {
     }
     const liste = req.body.okumalar || [];
     const kayitliYanitlar = new Map();
+    const sayimYanitlari = new Map();
     if (paketli) {
       const oku = db.prepare('SELECT sira, okuma_id, sonuc FROM sayim_okuma_yanitlari WHERE bolum_id = ? AND (sira = ? OR okuma_id = ?)');
+      const sayimdaOku = db.prepare(`
+        SELECT y.sonuc FROM sayim_okuma_yanitlari y
+        JOIN sayim_bolumleri b ON b.id = y.bolum_id
+        WHERE b.sayim_id = ? AND y.okuma_id = ? LIMIT 1
+      `);
       for (const o of liste) {
         const kayitlar = oku.all(bolum.id, o.sira, o.id);
         if (kayitlar.some((k) => k.sira !== o.sira || k.okuma_id !== o.id)) {
           db.exec('ROLLBACK');
           return res.status(409).json({ error: 'Okuma kimliği ve sıra numarası uyuşmuyor', kod: 'RAF_SIRA_UYUSMAZLIGI' });
         }
-        if (kayitlar.length) kayitliYanitlar.set(o.id, JSON.parse(kayitlar[0].sonuc));
+        if (kayitlar.length) {
+          kayitliYanitlar.set(o.id, JSON.parse(kayitlar[0].sonuc));
+        } else {
+          const oncekiYanit = sayimdaOku.get(sayim.id, o.id);
+          if (oncekiYanit) sayimYanitlari.set(o.id, JSON.parse(oncekiYanit.sonuc));
+        }
       }
     }
     const seriEkle = db.prepare(`INSERT INTO sayim_karekodlari (sayim_id, gtin, seri_no, parti_no, skt, ilac_id, kullanici_id, bolum_id, okuma_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sayim_id, gtin, seri_no) DO NOTHING`);
-    const seriOku = db.prepare('SELECT okuma_id, ilac_id FROM sayim_karekodlari WHERE sayim_id = ? AND gtin = ? AND seri_no = ?');
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`);
+    const seriOku = db.prepare("SELECT okuma_id, ilac_id FROM sayim_karekodlari WHERE sayim_id = ? AND ltrim(trim(gtin), '0') = ? AND seri_no = ?");
+    const seriOkumaIdOku = db.prepare('SELECT okuma_id, ilac_id FROM sayim_karekodlari WHERE sayim_id = ? AND okuma_id = ?');
     const eslesenSeriyiSay = db.prepare(`
       UPDATE sayim_karekodlari SET ilac_id = ?, parti_no = ?, skt = ?, kullanici_id = ?, okuma_id = ?, zaman = datetime('now')
       WHERE sayim_id = ? AND bolum_id = ? AND gtin = ? AND seri_no = ? AND ilac_id IS NULL AND okuma_id = ?
@@ -1257,7 +1269,7 @@ router.post('/:id/okumalar', (req, res) => {
           yeni = eslesenSeriyiSay.run(ilacId, k.parti_no, k.skt, req.user.id, o.id, sayim.id, bolum.id,
             temel.gtin, k.seri_no, o.yeniden_okuma_id).changes > 0;
         }
-        if (!yeni) onceki = seriOku.get(sayim.id, temel.gtin, k.seri_no);
+        if (!yeni) onceki = seriOku.get(sayim.id, temel.gtin, k.seri_no) || seriOkumaIdOku.get(sayim.id, o.id);
       } else {
         yeni = barkodEkle.run(sayim.id, o.id, bolum?.id ?? null, k ? k.barkod : duzBarkod, ilacId, req.user.id).changes > 0;
         if (!yeni) onceki = barkodOku.get(sayim.id, o.id);
@@ -1323,6 +1335,11 @@ router.post('/:id/okumalar', (req, res) => {
     const yanitEkle = paketli ? db.prepare('INSERT INTO sayim_okuma_yanitlari (bolum_id, sira, okuma_id, sonuc) VALUES (?, ?, ?, ?)') : null;
     const sonuclar = liste.map((o) => {
       if (kayitliYanitlar.has(o.id)) return kayitliYanitlar.get(o.id);
+      if (sayimYanitlari.has(o.id)) {
+        const ilkSonuc = sayimYanitlari.get(o.id);
+        if (paketli) yanitEkle.run(bolum.id, o.sira, o.id, JSON.stringify(ilkSonuc));
+        return ilkSonuc;
+      }
       const sonuc = okuVeSay(o);
       if (paketli) {
         Object.assign(sonuc, {

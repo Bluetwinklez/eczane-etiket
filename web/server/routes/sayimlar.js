@@ -381,7 +381,7 @@ router.put('/:id/karekod', (req, res) => {
       return res.status(409).json({ error: 'Sayım kapanmış' });
     }
     const ekle = db.prepare(`INSERT INTO sayim_karekodlari (sayim_id, gtin, seri_no, parti_no, skt, ilac_id, kullanici_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sayim_id, gtin, seri_no) DO NOTHING`);
+      VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`);
     const sinir = sonHareket();
     const artir = db.prepare(`INSERT INTO sayim_kalemleri (sayim_id, ilac_id, sayilan, hareket_sinir) VALUES (?, ?, 1, ?)
       ON CONFLICT(sayim_id, ilac_id) DO UPDATE SET sayilan = sayilan + 1, hareket_sinir = excluded.hareket_sinir RETURNING sayilan`);
