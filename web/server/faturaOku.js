@@ -43,7 +43,12 @@ function qrCoz(metin) {
   let kdvVar = false;
   for (const [a, b] of Object.entries(k)) {
     if (a.startsWith('hesaplanankdv')) {
-      kdv += sayiCoz(b) || 0;
+      const tutar = sayiCoz(b);
+      if (tutar === null) {
+        kdvVar = false;
+        break;
+      }
+      kdv += tutar;
       kdvVar = true;
     }
   }

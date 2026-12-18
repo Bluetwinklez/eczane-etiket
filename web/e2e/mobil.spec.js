@@ -299,7 +299,13 @@ test('Mobil Fatura Tara seçili yerel OCR ile fotoğrafı ve okunan kalemleri ka
     return tuval.toDataURL('image/png').split(',')[1];
   });
   await page.locator('#ft-galeri').setInputFiles({ name: 'deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
-  await page.getByLabel('Telefonda yerel OCR ile oku').check();
+  const yerel = page.getByLabel('Telefonda yerel OCR ile oku');
+  const dis = page.locator('#ft-dis-okuma');
+  await yerel.check();
+  await dis.check();
+  await expect(yerel).not.toBeChecked();
+  await yerel.check();
+  await expect(dis).not.toBeChecked();
   const gonder = page.locator('#ft-gonder');
   const oncekiKayitSayisi = eczam.veritabani.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet;
   await gonder.click();

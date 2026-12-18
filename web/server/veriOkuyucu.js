@@ -378,51 +378,76 @@ function sqliteOku(buf) {
   }
 }
 
-// ---- SQL dokumu: INSERT INTO tablo (kolonlar) VALUES (...),(...); ----
+// Yalnız INSERT ... VALUES verisini ayrıştır. Dökümdeki SQL hiçbir zaman çalıştırılmaz.
 function sqlOku(metin) {
   const tablolar = new Map();
-  const re = /INSERT\s+INTO\s+[`"[]?([\w.]+)[`"\]]?\s*(\(([^)]*)\))?\s*VALUES\s*/gi;
-  let m;
-  while ((m = re.exec(metin))) {
-    const ad = m[1].split('.').pop();
-    const kolonlar = m[3] ? m[3].split(',').map((k) => k.trim().replace(/^[`"[]|[`"\]]$/g, '')) : null;
-    if (!tablolar.has(ad)) tablolar.set(ad, { kolonlar, satirlar: [] });
-    const t = tablolar.get(ad);
-    let i = re.lastIndex;
-    // Deger gruplarini ayristir: ( 'a', 1, NULL ), ( ... ) ;
-    while (i < metin.length) {
-      while (/\s|,/.test(metin[i])) i++;
-      if (metin[i] !== '(') break;
-      i++;
-      const satir = [];
-      let deger = '';
-      let tirnak = false;
-      let tirnakliydi = false;
-      for (; i < metin.length; i++) {
-        const c = metin[i];
-        if (tirnak) {
-          if (c === '\\') (deger += metin[i + 1] === 'n' ? '\n' : metin[i + 1]), i++;
-          else if (c === "'" && metin[i + 1] === "'") (deger += "'"), i++;
-          else if (c === "'") tirnak = false;
-          else deger += c;
-        } else if (c === "'") (tirnak = true), (tirnakliydi = true);
-        else if (c === ',' || c === ')') {
-          const d = deger.trim();
-          satir.push(tirnakliydi ? deger : /^null$/i.test(d) ? null : d !== '' && !Number.isNaN(Number(d)) ? Number(d) : d.replace(/^N'/, ''));
-          deger = '';
-          tirnakliydi = false;
-          if (c === ')') {
-            i++;
-            break;
-          }
-        } else deger += c;
-      }
-      t.toplam = (t.toplam || 0) + 1;
-      if (t.satirlar.length < EN_FAZLA_SATIR) t.satirlar.push(satir);
+  const bozuk = () => { throw new Error('SQL dökümünde eksik veya desteklenmeyen değerler var. Tabloyu sütun adlarıyla yeniden dışa aktarın.'); };
+  // Tek geçişte yorumları ve tırnaklı alanları atla. Metin içindeki INSERT bir komut değildir.
+  const parca = /\s+|--[^\r\n]*|\/\*[\s\S]*?\*\/|N?'(?:''|\\[\s\S]|[^'\\])*'|\[(?:\]\]|[^\]])*\]|"(?:[^"]|"")*"|\x60[^\x60]*\x60|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[\p{L}_$][\p{L}\p{N}_$]*|[\s\S]/iyu;
+  function oku() {
+    while (parca.lastIndex < metin.length) {
+      const m = parca.exec(metin);
+      if (!m) bozuk();
+      if (/^(?:\s|--|\/\*)/.test(m[0])) continue;
+      return m[0];
     }
-    re.lastIndex = i;
+    return '';
   }
-  return [...tablolar].map(([ad, t]) => ({ ad, satirlar: [t.kolonlar || (t.satirlar[0] || []).map((_, i) => `Sütun ${i + 1}`), ...t.satirlar], toplam_satir: t.toplam || 0 }));
+  function ad(t) {
+    if (/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(t)) return t;
+    if (t.length < 3 || !['[', '"', '\x60'].includes(t[0])) bozuk();
+    return t.slice(1, -1).replace(/""/g, '"').replace(/\]\]/g, ']');
+  }
+  function deger(t) {
+    if (/^null$/i.test(t)) return null;
+    if (/^N?'/i.test(t) && t.length >= 2) {
+      const v = t.slice(t.indexOf("'") + 1, -1).replace(/''/g, "'");
+      return /^N/i.test(t) ? v : v.replace(/\\([nrt'\\])/g, (_, k) => ({ n: '\n', r: '\r', t: '\t' }[k] || k));
+    }
+    if (!t || !Number.isFinite(Number(t))) bozuk();
+    // Barkod, kimlik ve belge numaralarında ön sıfırları ve basamakları koru.
+    if (/^0\d/.test(t) || (Number.isInteger(Number(t)) && !Number.isSafeInteger(Number(t)))) return t;
+    return Number(t);
+  }
+  let t = oku();
+  while (t) {
+    if (!/^INSERT$/i.test(t)) { t = oku(); continue; }
+    t = oku();
+    if (/^INTO$/i.test(t)) t = oku();
+    const yol = [ad(t)];
+    while ((t = oku()) === '.') yol.push(ad(oku()));
+    const isim = yol.join('.');
+    const anahtar = JSON.stringify(yol);
+    const sutunlar = [];
+    if (t === '(') {
+      do {
+        sutunlar.push(ad(oku()));
+        t = oku();
+      } while (t === ',');
+      if (t !== ')' || new Set(sutunlar).size !== sutunlar.length) bozuk();
+      t = oku();
+    }
+    if (!/^VALUES$/i.test(t)) bozuk();
+    if (!tablolar.has(anahtar)) tablolar.set(anahtar, { ad: isim, kolonlar: sutunlar, satirlar: [], toplam_satir: 0 });
+    const tablo = tablolar.get(anahtar);
+    const sira = new Map(sutunlar.map((k, i) => [k, i]));
+    if (tablo.kolonlar.length !== sutunlar.length || tablo.kolonlar.some(k => !sira.has(k))) bozuk();
+    const konum = tablo.kolonlar.map(k => sira.get(k));
+    do {
+      if (oku() !== '(') bozuk();
+      const satir = [];
+      do {
+        satir.push(deger(oku()));
+        t = oku();
+      } while (t === ',');
+      if (t !== ')' || satir.length !== (sutunlar.length || tablo.satirlar[0]?.length || satir.length)) bozuk();
+      if (tablo.toplam_satir++ < EN_FAZLA_SATIR) tablo.satirlar.push(konum.length ? konum.map(i => satir[i]) : satir);
+      t = oku();
+    } while (t === ',');
+  }
+  return [...tablolar.values()].map(({ ad, kolonlar, satirlar, toplam_satir }) => ({
+    ad, satirlar: [kolonlar.length ? kolonlar : satirlar[0].map((_, i) => `Sütun ${i + 1}`), ...satirlar], toplam_satir
+  }));
 }
 
 const DESTEKLENMEYEN = {
@@ -487,7 +512,14 @@ function dosyadanTablolar(buf, ad, derinlik = 0) {
       ekle(ad, dbfOku(buf));
     } else {
       const metin = metneCevir(buf);
-      if (/^\s*[[{]/.test(metin) && uzanti !== 'csv') {
+      if (uzanti === 'sql') {
+        for (const t of sqlOku(metin)) {
+          const [basliklar, ...satirlar] = t.satirlar;
+          const tablo = veritabaniTablosu(`${ad} › ${t.ad}`, basliklar, satirlar, t.toplam_satir);
+          tablolar.push(tablo);
+          if (tablo.kesme_uyarisi) uyarilar.push(tablo.kesme_uyarisi);
+        }
+      } else if (/^\s*[[{]/.test(metin) && uzanti !== 'csv') {
         const v = JSON.parse(metin);
         const listeler = Array.isArray(v) ? [['veri', v]] : Object.entries(v).filter(([, x]) => Array.isArray(x));
         for (const [k, l] of listeler) {
@@ -498,7 +530,7 @@ function dosyadanTablolar(buf, ad, derinlik = 0) {
         }
       } else if (/<table/i.test(metin.slice(0, 200000))) {
         for (const t of htmlOku(metin)) ekle(`${ad} › ${t.ad}`, t.satirlar);
-      } else if (/INSERT\s+INTO/i.test(metin.slice(0, 2000000)) && (uzanti === 'sql' || !/[;\t,]/.test(metin.split('\n')[0]))) {
+      } else if (/INSERT\s+INTO/i.test(metin.slice(0, 2000000)) && !/[;\t,]/.test(metin.split('\n')[0])) {
         for (const t of sqlOku(metin)) ekle(`${ad} › ${t.ad}`, t.satirlar, t.toplam_satir);
       } else {
         const csv = csvAyristir(metin);

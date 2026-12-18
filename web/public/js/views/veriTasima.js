@@ -382,8 +382,9 @@
     </div>`;
   }
 
-  async function yerelAnaliz(container, yol, veri) {
+  async function yerelAnaliz(container, yol, veri, guncel = () => true) {
     const v = await Api.post(`${YEREL_API}${yol}`, { ...veri, token: durum.token });
+    if (!guncel()) return;
     durum.token = v.token;
     durum.tablolar.push(...v.tablolar);
     durum.uyarilar.push(...v.uyarilar);
@@ -601,6 +602,9 @@
     });
     kutu.querySelector('#vt-sql-sunucular').addEventListener('change', (e) => {
       sunucu.value = e.target.value;
+      profilVeritabanlari = [];
+      sqlOnerilenVt.delete(container);
+      sifre.value = '';
       temizle();
     });
     giris.addEventListener('change', () => {
@@ -608,7 +612,11 @@
       if (kimlik.hidden) sifre.value = '';
     });
     form.addEventListener('input', (e) => {
-      if (e?.target === sunucu) sqlOnerilenVt.delete(container);
+      if (e?.target === sunucu) {
+        sqlOnerilenVt.delete(container);
+        profilVeritabanlari = [];
+        sifre.value = '';
+      }
       temizle();
     });
     form.addEventListener('submit', async (e) => {
@@ -637,6 +645,8 @@
         const onerilenVt = (sqlOnerilenVt.get(container) || '').toLocaleLowerCase('tr-TR');
         const profilVtKume = new Set(profilVeritabanlari.map((ad) => ad.toLocaleLowerCase('tr-TR')));
         sonVeritabanlari = r.veritabanlari;
+        // Kullanıcı tüm kutuları kaldırırsa eski profil seçimini geri yükleme.
+        profilVeritabanlari = [];
         liste.innerHTML = `<div style="max-height:240px;overflow:auto;margin-bottom:8px">${r.veritabanlari.map((d, i) => {
           const adKucuk = (d.ad || '').toLocaleLowerCase('tr-TR');
           const onerilen = Boolean(onerilenVt && adKucuk === onerilenVt);
@@ -657,7 +667,7 @@
             await SayfaIsleri.izle(container, () => {
               const sifre = okumaSifresi?.value;
               if (okumaSifresi) okumaSifresi.value = '';
-              return yerelAnaliz(container, '/sql/oku', { ...veri, veritabanlari, sifre });
+              return yerelAnaliz(container, '/sql/oku', { ...veri, veritabanlari, sifre }, () => sira === istek);
             });
             if (sira === istek) durumKutu.textContent = 'Okuma tamamlandı. Sonuçları aşağıda inceleyin.';
           } catch (err) {
@@ -689,6 +699,7 @@
       },
       uygula(profil) {
         const sql = profil?.sql;
+        sqlOnerilenVt.delete(container);
         profilVeritabanlari = [...(sql?.veritabanlari || [])];
         sonVeritabanlari = [];
         sifre.value = '';
@@ -722,16 +733,18 @@
           durumKutu.textContent = 'Profilde kayıtlı veritabanı yok; "Bağlantıyı dene" ile veritabanı seçin.';
           return;
         }
+        const sira = istek;
         durumKutu.textContent = 'Profildeki veritabanları okunuyor…';
         try {
           await SayfaIsleri.izle(container, () => yerelAnaliz(container, '/sql/oku', {
             sunucu: sql.sunucu,
             giris: 'windows',
             veritabanlari: sql.veritabanlari
-          }));
+          }, () => sira === istek));
+          if (sira !== istek) return;
           durumKutu.textContent = 'Profildeki veritabanları okundu. Deneme (kuru çalıştırma) veya gerçek aktarım yapabilirsiniz.';
         } catch (err) {
-          durumKutu.textContent = err.message;
+          if (sira === istek) durumKutu.textContent = err.message;
         }
       }
     };

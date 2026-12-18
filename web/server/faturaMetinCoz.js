@@ -154,11 +154,13 @@ function sktTarihBul(parca) {
 function etiketDilimleriniBul(ust, etiketDeseni) {
   const eslesmeler = Array.from(ust.matchAll(etiketDeseni), (m) => ({
     alan: Object.keys(m.groups).find((k) => m.groups[k] !== undefined),
+    etiket: m[0],
     baslangic: m.index,
     bitis: m.index + m[0].length
   }));
   return eslesmeler.map((e, i) => ({
     alan: e.alan,
+    etiket: e.etiket,
     onEk: ust.slice(0, e.baslangic),
     parca: ust.slice(e.bitis, i + 1 < eslesmeler.length ? eslesmeler[i + 1].baslangic : ust.length)
   }));
@@ -191,32 +193,52 @@ const ETIKETLI_ORAN = /(?<=^|[\s(,;])(?:(?<kdv>K\.?D\.?V\.?)|(?<iskonto>[İIıi]
 const BOZUK_ETIKETLI_ORAN = /(?<=^|[\s(,;])(?:K\.?D\.?V\.?|[İIıi]SK(?:ONTO)?\.?)(?:\s*ORAN[İIıi])?\s*[:=]?\s*(?:%\s*(?<yuzde1>\d+(?:[.,]\d+)?)|(?<yuzde2>\d+(?:[.,]\d+)?)\s*%|(?<tamsayi>\d+))(?=$|[\s;)\]]|,(?!\d))/gi;
 const ORAN_ETIKET_TOKEN = /^(?:K\.?D\.?V\.?|[İIıi]SK(?:ONTO)?\.?)(?:[:=](?:%?\d+(?:[.,]\d+)?%?)?)?$/i;
 const ORAN_KELIME_TOKEN = /^ORAN[İIıi][:=]?$/i;
-const META_SATIR = /^(?:SIRA\b|ÜRÜN\s*ADI|MAL\s*H[İI]ZMET|AÇIKLAMA\b|BARKOD\b|TOPLAM|ARA\s*TOPLAM|GENEL\s*TOPLAM|KDV\s*HAR[İI]Ç|KDV\s*MATRAH|KDV\s*TUTARI|MATRAH\s*TOPLAM|[İI]SKONTO\s*TOPLAM|HESAPLANAN\s*KDV|ÖDENECEK|VERG[İI]LER\s*DAH[İI]L|YALNIZ\b|IBAN\b|MERS[İI]S\b|T[İI]CARET\s*S[İI]C[İI]L|E-?FATURA|ETTN\b|SAYFA\b|VERG[İI]\s*DA[İI]RES[İI]|(?:SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI]|ALICI|MÜŞTER[İI])(?:\s*[:/-]\s*|\s+)(?:VKN|TCKN|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO)|VKN\b|TCKN\b|TELEFON\b|TEL\s*:|FAX\s*:|ADRES\b|SAYIN\b|FATURA\s*NO|FATURA\s*TAR[İI]H|VADE\s*TAR[İI]H|[İI]ADE\s*FATURA|F[İI]YAT\s*FARKI)/;
+const META_SATIR = /^(?:SIRA\b|ÜRÜN\s*ADI|MAL\s*H[İI]ZMET|AÇIKLAMA\b|BARKOD\b|TOPLAM|ARA\s*TOPLAM|GENEL\s*TOPLAM|KDV\s*HAR[İI][ÇC]|KDV\s*MATRAH|KDV\s*TUTARI|MATRAH\s*TOPLAM|[İI]SKONTO\s*TOPLAM|HESAPLANAN\s*KDV|[ÖO]DENECEK|VERG[İI]LER\s*DAH[İI]L|YALNIZ\b|IBAN\b|MERS[İI]S\b|T[İI]CARET\s*S[İI]C[İI]L|E-?FATURA|ETTN\b|SAYFA\b|VERG[İI]\s*DA[İI]RES[İI]|(?:SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI]|ALICI|MÜŞTER[İI])(?:\s*[:/-]\s*|\s+)(?:VKN|TCKN|VERG[İI]\s*(?:K[İI]ML[İI]K\s*)?NO)|VKN\b|TCKN\b|TELEFON\b|TEL\s*:|FAX\s*:|ADRES\b|SAYIN\b|FATURA\s*NO|FATURA\s*TAR[İI]H|VADE\s*TAR[İI]H|[İI]ADE\s*FATURA|F[İI]YAT\s*FARKI)/;
+
+// Yalnız tutarın sonundaki tam üçlü grupları birleştir. KDV yüzdesi tutara eklenmez.
+function tutarMetni(parca) {
+  return parca.replace(/(?:^|(?<=[\s:=₺€$]))(?<!%\s*)-?\d{1,3}(?: \d{3})+(?=(?:[.,]\d{1,2})?\s*(?:TL|TRY|EUR|USD|₺|€|\$)?\s*$)/i, grup => grup.replace(/ /g, ''));
+}
+
+function tutarDovizi(parca) {
+  const m = parca.match(/(?:\d\s*(TL|TRY|USD|EUR|₺|€|\$)\s*$|([₺€$])\s*-?\d[\d.,]*\s*$)/i);
+  if (!m) return null;
+  const birim = (m[1] || m[2]).toUpperCase();
+  return ({ TL: 'TRY', '₺': 'TRY', '€': 'EUR', '$': 'USD' })[birim] || birim;
+}
 
 const TUTAR_SON_SAYI = /(?:^|[\s:=₺€$])(?<!%\s*)(-?\d[\d.,]*)(?=\s*(?:TL|TRY|EUR|USD|₺|€|\$)?\s*$)/i;
 const TEKIL_TUTAR_SATIR = /^(?:[₺€$]\s*)?(-?\d[\d.,]*)(?:\s*(?:TL|TRY|EUR|USD|₺|€|\$))?$/i;
-const TUTAR_ETIKETI = /(?:(?<kdv_haric>MAL\s*H[İI]ZMET\s*TOPLAM|ARA\s*TOPLAM|KDV\s*HAR[İI]Ç|MATRAH\s*TOPLAM)|(?<iskonto>TOPLAM\s*[İI]SKONTO|[İI]SKONTO\s*TOPLAM)|(?<kdv>HESAPLANAN\s*KDV|TOPLAM\s*KDV|KDV\s*TUTARI)|(?<toplam>ÖDENECEK\s*TUTAR|GENEL\s*TOPLAM|VERG[İI]LER\s*DAH[İI]L))/g;
+const TUTAR_ETIKETI = /(?:(?<kdv_haric>MAL\s*H[İI]ZMET\s*TOPLAM|ARA\s*TOPLAM|KDV\s*HAR[İI][ÇC]|MATRAH\s*TOPLAM)|(?<iskonto>TOPLAM\s*[İI]SKONTO|[İI]SKONTO\s*TOPLAM)|(?<kdv>HESAPLANAN\s*KDV|TOPLAM\s*KDV|KDV\s*TUTARI)|(?<toplam>[ÖO]DENECEK\s*TUTAR|GENEL\s*TOPLAM|VERG[İI]LER\s*DAH[İI]L))/g;
 
 function parcadanTutarCek(parca) {
-  const sayilar = parca.match(TUTAR_SON_SAYI);
+  const sayilar = tutarMetni(parca).match(TUTAR_SON_SAYI);
   if (!sayilar || TARIH_ADAYI.test(sayilar[1])) return null;
   return sayiCoz(sayilar[1]);
 }
 
 function satirTutarlariniAyristir(ust, sonrakiSatir = '') {
-  const sonuc = { kdv_haric: null, iskonto: null, kdv: null, toplam: null };
+  const sonuc = { kdv_haric: null, iskonto: null, kdv: null, toplam: null, oncelik: 0, doviz: null };
   const dilimler = etiketDilimleriniBul(ust, TUTAR_ETIKETI);
-  for (const { alan, parca } of dilimler) {
-    const bulunan = parcadanTutarCek(parca);
-    if (bulunan !== null && sonuc[alan] === null) sonuc[alan] = bulunan;
-  }
-  if (dilimler.length === 1 && sonuc[dilimler[0].alan] === null && sonrakiSatir) {
-    const temizSonraki = String(sonrakiSatir).trim();
-    const m = temizSonraki.match(TEKIL_TUTAR_SATIR);
-    if (m && !TARIH_ADAYI.test(temizSonraki)) {
-      const altTutar = sayiCoz(m[1]);
-      if (altTutar !== null) sonuc[dilimler[0].alan] = altTutar;
+  for (const { alan, etiket, parca } of dilimler) {
+    let ham = tutarMetni(parca);
+    let bulunan = parcadanTutarCek(ham);
+    if (bulunan === null && dilimler.length === 1 && sonrakiSatir && !/\d/.test(parca.replace(/\(?%\s*\d+(?:[.,]\d+)?\)?/, ''))) {
+      const alt = tutarMetni(sonrakiSatir.trim());
+      const m = alt.match(TEKIL_TUTAR_SATIR);
+      if (m && !TARIH_ADAYI.test(alt)) {
+        bulunan = sayiCoz(m[1]);
+        ham = alt;
+      }
     }
+    if (bulunan === null) continue;
+    if (alan === 'toplam') {
+      const oncelik = /^[ÖO]DENECEK/.test(etiket) ? 3 : /^GENEL/.test(etiket) ? 2 : 1;
+      if (oncelik <= sonuc.oncelik) continue;
+      sonuc.oncelik = oncelik;
+      sonuc.doviz = tutarDovizi(ham);
+      sonuc.toplam = bulunan;
+    } else if (sonuc[alan] === null) sonuc[alan] = bulunan;
   }
   return sonuc;
 }
@@ -323,6 +345,8 @@ function baslikAyristir(satirlar) {
   let iskonto = null;
   let kdv = null;
   let toplam = null;
+  let toplamOnceligi = 0;
+  let toplamDovizi = null;
   // Her alanın okunduğu satır (alan kaynağı için) ve KDV oranlarına göre ayrı yazılmış vergi satırları
   const yer = {};
   const kdvOranli = new Map();
@@ -376,12 +400,16 @@ function baslikAyristir(satirlar) {
       else if (/\bUSD\b|\$/.test(ust)) para_birimi = 'USD';
     }
 
-    if (kdv_haric === null || iskonto === null || kdv === null || toplam === null) {
+    if (kdv_haric === null || iskonto === null || kdv === null || toplamOnceligi < 3) {
       const satirTutarlari = satirTutarlariniAyristir(ust, satirlar[i + 1] || '');
       if (kdv_haric === null && satirTutarlari.kdv_haric !== null) [kdv_haric, yer.kdv_haric] = [satirTutarlari.kdv_haric, i];
       if (iskonto === null && satirTutarlari.iskonto !== null) [iskonto, yer.iskonto] = [satirTutarlari.iskonto, i];
       if (kdv === null && satirTutarlari.kdv !== null) [kdv, yer.kdv] = [satirTutarlari.kdv, i];
-      if (toplam === null && satirTutarlari.toplam !== null) [toplam, yer.toplam] = [satirTutarlari.toplam, i];
+      if (satirTutarlari.oncelik > toplamOnceligi) {
+        [toplam, yer.toplam] = [satirTutarlari.toplam, i];
+        toplamOnceligi = satirTutarlari.oncelik;
+        toplamDovizi = satirTutarlari.doviz;
+      }
     }
 
     if (i < 16 && !acik_tedarikci_ad) {
@@ -427,6 +455,7 @@ function baslikAyristir(satirlar) {
     }
   }
 
+  if (toplamDovizi) para_birimi = toplamDovizi;
   const tedarikci_ad = acik_tedarikci_ad || sezgisel_tedarikci_ad;
   const tedarikci_vkn =
     acik_tedarikci_vknler.size === 1

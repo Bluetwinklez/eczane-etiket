@@ -99,6 +99,8 @@
       const okuma = typeof window.FaturaOCR.okuAyrintili === 'function'
         ? await window.FaturaOCR.okuAyrintili(sayfalar, yaz)
         : { metin: await window.FaturaOCR.oku(sayfalar, yaz) };
+      if (!okuma.metin?.trim()) throw new Error('Metin okunamadı. Sayfaların netliğini ve yönünü kontrol edin.');
+      if (okuma.metin.length > 200000) throw new Error('Okunan metin çok uzun. Sayfaları kontrol edip her faturayı ayrı yükleyin.');
       const govde = { metin: okuma.metin, revizyon: f.revizyon };
       if (okuma.konumlar?.length) govde.konumlar = okuma.konumlar;
       if (okuma.motor) govde.motor = okuma.motor;

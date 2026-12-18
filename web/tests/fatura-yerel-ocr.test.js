@@ -1223,6 +1223,15 @@ test('API yerel-oku: yetki, sube, bozuk girdi, koruma ve guven bayraklari', asyn
     assert.equal(bosSonuc.data.korundu, true);
     assert.equal((await eczaci.get(`/api/faturalar/${fid}`)).data.kalemler.length, 1);
 
+    const once = (await eczaci.get(`/api/faturalar/${fid}`)).data;
+    const baslik = await eczaci.post(`/api/faturalar/${fid}/yerel-oku`, { metin: 'Genel Toplam: 123,00 TL', revizyon: once.revizyon });
+    assert.equal(baslik.status, 422);
+    assert.equal(baslik.data.korundu, true);
+    const sonra = (await eczaci.get(`/api/faturalar/${fid}`)).data;
+    assert.deepEqual(sonra.kalemler, once.kalemler);
+    assert.equal(sonra.revizyon, once.revizyon);
+    assert.equal(sonra.toplam, once.toplam);
+
     // Gecerli OCR metniyle yerel-oku basarili olur
     const ok = await eczaci.post(`/api/faturalar/${fid}/yerel-oku`, { metin: ORNEK_METIN });
     assert.equal(ok.status, 200, JSON.stringify(ok.data));
