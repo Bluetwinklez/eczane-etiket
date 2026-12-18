@@ -176,7 +176,13 @@ router.post('/logout', (req, res) => {
   });
 });
 
-router.get('/me', requireOturum, (req, res) => {
+router.get('/me', (req, res, next) => {
+  if (req.query.yoklama === '1') {
+    res.set('Cache-Control', 'no-store');
+    if (!req.session?.userId) return res.status(204).end();
+  }
+  return requireOturum(req, res, next);
+}, (req, res) => {
   const yanit = oturumYanit(req.user);
   if (yanit && yanit.user) yanit.user.kilitli = Boolean(req.session.kilitli);
   if (yanit?.user) yanit.user.telefon_bagla = req.user.rol === 'admin' && telefonBaglantiAcikMi();
