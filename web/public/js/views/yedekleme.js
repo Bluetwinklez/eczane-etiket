@@ -20,9 +20,9 @@
           <h3>Bulut Yedeği (OneDrive / Google Drive / Dropbox)</h3>
           <p class="form-ipucu">Günlük yedeğin şifreli bir kopyası bilgisayardaki bulut eşitleme klasörüne yazılır; OneDrive / Google Drive / Dropbox programı onu buluta taşır. Bilgisayar bozulsa bile yedek bulutta kalır. Şifre bu bilgisayarda saklanır, yedeğin içine yazılmaz — <b>şifreyi bir yere not edin</b>, geri yüklerken gerekir.</p>
           <div class="form-grid">
-            <div style="grid-column:1/-1"><label>Klasör</label><input id="bu-klasor" placeholder="C:\\Users\\Ad\\OneDrive\\Eczam Yedekleri" /><div id="bu-adaylar" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"></div></div>
-            <div><label>Yedek şifresi</label><input id="bu-sifre" type="password" autocomplete="new-password" placeholder="En az 8 karakter" /><small id="bu-sifre-durum" class="form-ipucu"></small></div>
-            <div><label>Saklanacak yedek</label><input id="bu-sakla" type="number" min="1" max="3650" /></div>
+            <div style="grid-column:1/-1"><label for="bu-klasor">Klasör</label><input id="bu-klasor" placeholder="C:\\Users\\Ad\\OneDrive\\Eczam Yedekleri" /><div id="bu-adaylar" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"></div></div>
+            <div><label for="bu-sifre">Yedek şifresi</label><input id="bu-sifre" type="password" autocomplete="new-password" placeholder="En az 8 karakter" /><small id="bu-sifre-durum" class="form-ipucu"></small></div>
+            <div><label for="bu-sakla">Saklanacak yedek</label><input id="bu-sakla" type="number" min="1" max="3650" /></div>
             <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" id="bu-aktif" style="width:auto" /> Bulut yedeği açık</label></div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button id="bu-kaydet">Kaydet</button><button class="secondary" id="bu-simdi">Şimdi yedek al ve buluta yaz</button><span id="bu-son" class="form-ipucu" style="align-self:center;margin:0"></span></div>
@@ -31,8 +31,8 @@
         <div class="card">
           <h3>Yedekten Geri Yükle</h3>
           <p style="color:var(--danger);font-size:13px">Dikkat: bu işlem mevcut tüm verinin üzerine yazar ve geri alınamaz.</p>
-          <input type="file" id="yedek-dosya" accept=".json,.gz,.eczam,application/json" />
-          <input type="password" id="yedek-sifre" placeholder="Şifreli (.eczam) yedekse şifresi" autocomplete="off" style="margin-top:8px;max-width:320px" />
+          <input type="file" id="yedek-dosya" accept=".json,.gz,.eczam,application/json" aria-label="${WebDil.t('Yedek dosyası')}" />
+          <input type="password" id="yedek-sifre" placeholder="Şifreli (.eczam) yedekse şifresi" aria-label="${WebDil.t('Yedek şifresi')}" autocomplete="off" style="margin-top:8px;max-width:320px" />
           <button id="yedek-yukle-btn" class="danger" style="margin-top:10px">Yedeği Geri Yükle</button>
           <p id="yedek-yukle-sonuc" role="status" hidden></p>
         </div>

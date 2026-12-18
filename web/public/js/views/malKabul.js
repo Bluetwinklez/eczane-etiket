@@ -18,11 +18,11 @@
           .map((s, i) => {
             return `<tr>
               <td>${UI.esc(s.ilac_adi || '?')}</td>
-              <td><input type="number" min="0" data-i="${i}" data-alan="adet" value="${s.adet}" style="width:70px" /></td>
-              <td><input type="number" min="0" data-i="${i}" data-alan="mf" value="${s.mf}" style="width:60px" title="Mal fazlası (bedelsiz)" /></td>
-              <td><input type="number" min="0" step="0.01" data-i="${i}" data-alan="alis_fiyati" value="${s.alis_fiyati}" style="width:90px" /></td>
-              <td><input data-i="${i}" data-alan="parti_no" value="${UI.esc(s.parti_no || '')}" style="width:100px" /></td>
-              <td><input type="date" data-i="${i}" data-alan="skt" value="${UI.esc(s.skt || '')}" /></td>
+              <td><input type="number" min="0" data-i="${i}" data-alan="adet" value="${s.adet}" style="width:70px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Adet')}" /></td>
+              <td><input type="number" min="0" data-i="${i}" data-alan="mf" value="${s.mf}" style="width:60px" title="Mal fazlası (bedelsiz)" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Mal fazlası')}" /></td>
+              <td><input type="number" min="0" step="0.01" data-i="${i}" data-alan="alis_fiyati" value="${s.alis_fiyati}" style="width:90px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Alış Fiyatı')}" /></td>
+              <td><input data-i="${i}" data-alan="parti_no" value="${UI.esc(s.parti_no || '')}" style="width:100px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Parti No')}" /></td>
+              <td><input type="date" data-i="${i}" data-alan="skt" value="${UI.esc(s.skt || '')}" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('SKT')}" /></td>
               <td class="num mk-birim">${UI.tl(birimMaliyet(s))}</td>
               <td class="num mk-tutar">${UI.tl(Number(s.alis_fiyati) * Number(s.adet || 0))}</td>
               <td><button type="button" class="secondary" data-sil="${i}">Sil</button></td>
@@ -122,11 +122,11 @@
         <div class="card">
           <h3>Yeni Mal Kabul</h3>
           <div class="form-grid">
-            <div><label>Tedarikçi</label><select id="mk-tedarikci"><option value="">-</option>${tedarikciler.map((t) => `<option value="${t.id}">${UI.esc(t.firma_adi)}</option>`).join('')}</select></div>
-            <div><label>Fatura / İrsaliye No</label><input id="mk-fatura" /></div>
-            <div><label>Fatura Tarihi</label><input id="mk-tarih" type="date" value="${UI.bugun()}" /></div>
-            <div><label>e-Fatura (XML / ZIP)</label><label class="secondary" style="display:inline-block;cursor:pointer;padding:9px 14px;border:1px solid var(--border);border-radius:999px"><input type="file" id="mk-efatura" accept=".xml,.zip,application/xml,text/xml,application/zip" hidden />e-Fatura yükle</label></div>
-            <div><label>Siparişten Doldur</label><select id="mk-siparis"><option value="">-</option>${bekleyen.map((s) => `<option value="${s.id}">#${s.id} · ${UI.esc(s.tedarikci_adi || '')} · ${s.kalem_sayisi} kalem</option>`).join('')}</select></div>
+            <div><label for="mk-tedarikci">Tedarikçi</label><select id="mk-tedarikci"><option value="">-</option>${tedarikciler.map((t) => `<option value="${t.id}">${UI.esc(t.firma_adi)}</option>`).join('')}</select></div>
+            <div><label for="mk-fatura">Fatura / İrsaliye No</label><input id="mk-fatura" /></div>
+            <div><label for="mk-tarih">Fatura Tarihi</label><input id="mk-tarih" type="date" value="${UI.bugun()}" /></div>
+            <div><label for="mk-efatura">e-Fatura (XML / ZIP)</label><label class="secondary" style="display:inline-block;cursor:pointer;padding:9px 14px;border:1px solid var(--border);border-radius:999px"><input type="file" id="mk-efatura" accept=".xml,.zip,application/xml,text/xml,application/zip" hidden />e-Fatura yükle</label></div>
+            <div><label for="mk-siparis">Siparişten Doldur</label><select id="mk-siparis"><option value="">-</option>${bekleyen.map((s) => `<option value="${s.id}">#${s.id} · ${UI.esc(s.tedarikci_adi || '')} · ${s.kalem_sayisi} kalem</option>`).join('')}</select></div>
           </div>
           <details id="mk-uclu" hidden>
             <summary>Siparişle karşılaştır</summary>
@@ -139,8 +139,8 @@
             <div class="tablo-kaydir"><table><thead><tr><th>Ürün</th><th>Sipariş</th><th>Fatura</th><th>Önceki teslim</th><th>Okutulan / girilen</th><th>Kalan</th><th>Sipariş birim fiyatı</th><th>Fatura net birim fiyatı</th><th>İskonto</th><th>Fark</th></tr></thead><tbody id="mk-uclu-satirlar"></tbody></table></div>
           </details>
           <div class="form-grid" style="margin-top:8px">
-            <div><label>Karekod / Barkod Okut</label><input id="mk-okut" placeholder="Okutun ve Enter (ürün, parti, SKT dolar)" /></div>
-            <div><label>veya Ürün Seç</label>${window.UrunSecici.html({ id: 'mk-ilac' })}</div>
+            <div><label for="mk-okut">Karekod / Barkod Okut</label><input id="mk-okut" placeholder="Okutun ve Enter (ürün, parti, SKT dolar)" /></div>
+            <div><label for="mk-ilac-ara">veya Ürün Seç</label>${window.UrunSecici.html({ id: 'mk-ilac' })}</div>
             <div><label>&nbsp;</label><button type="button" class="secondary" id="mk-ekle">+ Ekle</button></div>
           </div>
           <div class="tablo-kaydir" style="margin-top:10px">
@@ -346,9 +346,9 @@
           <p class="form-ipucu"><b>${UI.esc(f.tedarikci.ad || '-')}</b> (VKN ${UI.esc(f.tedarikci.vkn || '-')}) · Fatura ${UI.esc(f.no || '-')} · ${f.tarih ? UI.esc(UI.tarih(f.tarih)) : ''}${f.vade ? ` · <span id="ef-vade">Vade ${UI.esc(UI.tarih(f.vade))}</span>` : ''} · Ödenecek ${UI.tl(f.odenecek)} (KDV ${UI.tl(f.kdv)})</p>
           ${v.uyarilar.length ? `<div style="padding:10px 14px;border-radius:10px;background:var(--warning-soft);color:var(--warning);margin-bottom:10px">${v.uyarilar.map((u) => '• ' + UI.esc(u)).join('<br>')}</div>` : ''}
           <div class="form-grid">
-            <div><label>Tedarikçi</label><select id="ef-ted"><option value="">— seçin —</option>${tedarikciListesi.map((t) => `<option value="${t.id}" ${f.tedarikci.eslesen && f.tedarikci.eslesen.id === t.id ? 'selected' : ''}>${UI.esc(t.firma_adi)}</option>`).join('')}</select>
+            <div><label for="ef-ted">Tedarikçi</label><select id="ef-ted"><option value="">— seçin —</option>${tedarikciListesi.map((t) => `<option value="${t.id}" ${f.tedarikci.eslesen && f.tedarikci.eslesen.id === t.id ? 'selected' : ''}>${UI.esc(t.firma_adi)}</option>`).join('')}</select>
               ${f.tedarikci.eslesen ? '' : `<button type="button" class="secondary" id="ef-ted-ekle" style="margin-top:6px">“${UI.esc(f.tedarikci.ad || '')}” tedarikçi olarak ekle</button>`}</div>
-            <div><label>Alış fiyatı</label><select id="ef-fiyat"><option value="dahil">KDV dahil (cari borç fatura tutarıyla aynı olur)</option><option value="haric">KDV hariç</option></select></div>
+            <div><label for="ef-fiyat">Alış fiyatı</label><select id="ef-fiyat"><option value="dahil">KDV dahil (cari borç fatura tutarıyla aynı olur)</option><option value="haric">KDV hariç</option></select></div>
           </div>
           <div class="tablo-kaydir"><table><thead><tr><th>Faturadaki ürün</th><th>Barkod</th><th class="num">Adet</th><th class="num">MF</th><th class="num">Birim fiyat</th><th class="num">MF dahil birim maliyet</th><th class="num">Önceki alış</th><th>Parti / SKT</th><th>Katalogdaki ürün</th></tr></thead>
           <tbody>${v.satirlar
@@ -533,9 +533,9 @@
       <div class="tablo-kaydir"><table><thead><tr><th></th><th>Ürün</th><th class="num">Eski alış</th><th class="num">Yeni alış</th><th class="num">Değişim</th><th class="num">Satış</th><th>Yeni satış</th></tr></thead><tbody>
       ${liste
         .map(
-          (o, i) => `<tr><td><input type="checkbox" data-sec="${i}" ${o.onerilen_satis && o.degisim_yuzde > 0 ? 'checked' : ''} style="width:auto" /></td><td>${UI.esc(o.ad)}</td><td class="num">${UI.tl(o.eski_alis)}</td><td class="num">${UI.tl(o.yeni_alis)}</td>
+          (o, i) => `<tr><td><input type="checkbox" data-sec="${i}" ${o.onerilen_satis && o.degisim_yuzde > 0 ? 'checked' : ''} style="width:auto" aria-label="${UI.esc(o.ad)} ${WebDil.t('seç')}" /></td><td>${UI.esc(o.ad)}</td><td class="num">${UI.tl(o.eski_alis)}</td><td class="num">${UI.tl(o.yeni_alis)}</td>
             <td class="num"><span class="badge ${o.degisim_yuzde > 0 ? 'danger' : 'ok'}">${o.degisim_yuzde > 0 ? '+' : ''}%${o.degisim_yuzde.toLocaleString('tr-TR')}</span></td><td class="num">${UI.tl(o.satis_fiyati)}</td>
-            <td><input type="number" step="0.01" min="0" data-fiyat="${i}" value="${o.onerilen_satis ?? ''}" style="width:100px" /></td></tr>`
+            <td><input type="number" step="0.01" min="0" data-fiyat="${i}" value="${o.onerilen_satis ?? ''}" style="width:100px" aria-label="${UI.esc(o.ad)} ${WebDil.t('Yeni satış fiyatı')}" /></td></tr>`
         )
         .join('')}</tbody></table></div>
       <div class="modal-actions"><button class="secondary" data-action="kapat">Şimdilik değiştirme</button><button id="fo-uygula">Seçilenleri güncelle</button></div>`);

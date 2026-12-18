@@ -12,8 +12,8 @@
           <div class="card" id="gz-yan"></div>
           <div>
             <div class="toolbar">
-              <input id="gz-ara" placeholder="Listelenenler arasında ara…" />
-              <select id="gz-sirala" style="width:auto"><option value="">Ada göre</option><option value="fiyat_artan">Fiyat (artan)</option><option value="fiyat_azalan">Fiyat (azalan)</option><option value="stok">Stok</option></select>
+              <input id="gz-ara" placeholder="Listelenenler arasında ara…" aria-label="${WebDil.t('Listelenenler arasında ara')}" />
+              <select id="gz-sirala" aria-label="${WebDil.t('Sıralama')}" style="width:auto"><option value="">Ada göre</option><option value="fiyat_artan">Fiyat (artan)</option><option value="fiyat_azalan">Fiyat (azalan)</option><option value="stok">Stok</option></select>
               <label style="font-weight:400;white-space:nowrap"><input type="checkbox" id="gz-stokta" /> Sadece stokta</label>
               <span class="badge muted" id="gz-toplam"></span>
             </div>
@@ -52,7 +52,7 @@
           `<button class="secondary${!durum.tip ? ' active' : ''}" data-tip="">Tümü</button>` +
           v.tipler.map((t) => `<button class="secondary${durum.tip === t.tip ? ' active' : ''}" data-tip="${t.tip}">${UI.esc(t.ad)} (${t.adet})</button>`).join('');
         const liste = (baslik, alan, secili, kayitlar) => `<h4 style="margin:0 0 6px">${baslik}</h4>
-          <div style="max-height:260px;overflow:auto;margin-bottom:14px">
+          <div tabindex="0" role="region" aria-label="${UI.esc(baslik)}" style="max-height:260px;overflow:auto;margin-bottom:14px">
             <div class="satir" data-${alan}="" style="cursor:pointer;padding:4px 2px;${!secili ? 'font-weight:700' : ''}">Tümü</div>
             ${kayitlar.map((k) => `<div class="satir" data-${alan}="${UI.esc(k.ad)}" style="cursor:pointer;padding:4px 2px;${secili === k.ad ? 'font-weight:700' : ''}">${UI.esc(k.ad)} <small style="color:var(--text-muted)">(${k.adet})</small></div>`).join('')}
           </div>`;

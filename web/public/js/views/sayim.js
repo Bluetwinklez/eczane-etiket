@@ -341,7 +341,7 @@
             <button type="button" role="tab" aria-selected="${sktSinifFiltre === 'tumu'}" class="${sktSinifFiltre === 'tumu' ? '' : 'secondary'}" data-skt-sinif="tumu">Tümü (${so.toplam_kutu})</button>
             ${(so.araliklar || []).map((a) => `<button type="button" role="tab" aria-selected="${sktSinifFiltre === a.kod}" class="${sktSinifFiltre === a.kod ? '' : 'secondary'}" data-skt-sinif="${UI.esc(a.kod)}">${UI.esc(a.etiket)} (${a.kutu})</button>`).join('')}
             <div class="spacer"></div>
-            <input id="skt-rapor-ara" type="search" value="${UI.esc(sktArama)}" placeholder="Ürün, raf, parti ara..." style="width:190px">
+            <input id="skt-rapor-ara" type="search" value="${UI.esc(sktArama)}" placeholder="Ürün, raf, parti ara..." aria-label="${WebDil.t('Ürün, raf, parti ara')}" style="width:190px">
           </div>
           <div class="tablo-kaydir"><table>
             <thead><tr><th>Ürün</th><th>Raf</th><th>Parti</th><th>Şube</th><th>SKT</th><th class="num">Kalan Gün</th><th>Durum</th><th class="num">Adet</th></tr></thead>
@@ -619,8 +619,8 @@
         acik
           ? `<div class="card">
               <div class="form-grid">
-                <div><label>Barkod / Karekod Okut (her okutma +1)</label><input id="sayim-barkod" placeholder="Okutun ve Enter" autofocus /></div>
-                <div><label>Listede Ara</label><input id="sayim-ara" placeholder="Ürün adı..." /></div>
+                <div><label for="sayim-barkod">Barkod / Karekod Okut (her okutma +1)</label><input id="sayim-barkod" placeholder="Okutun ve Enter" autofocus /></div>
+                <div><label for="sayim-ara">Listede Ara</label><input id="sayim-ara" placeholder="Ürün adı..." /></div>
               </div>
             </div>`
           : ''
@@ -861,8 +861,8 @@
               ? `<p>Açık bir sayım var (#${acik.id}). <button class="secondary" data-ac="${acik.id}">Devam Et</button></p>`
               : `<form id="sayim-form" class="form-grid">
                   <div>
-                    <label>Kapsam</label>
-                    <select name="kapsam">
+                    <label for="sayim-kapsam">Kapsam</label>
+                    <select id="sayim-kapsam" name="kapsam">
                       <option value="">Tüm ürünler</option>
                       <optgroup label="Ürün tipi">
                         ${Object.entries(UI.URUN_TIPLERI).map(([v, l]) => `<option value="tip:${v}">${l}</option>`).join('')}
@@ -872,8 +872,8 @@
                       </optgroup>
                     </select>
                   </div>
-                  <div><label>${WebDil.t('Sayım türü')}</label><select name="tur"><option value="adet">${WebDil.t('Adet')}</option><option value="karekod">${WebDil.t('Seri numaralı sayım')}</option></select></div>
-                  <div><label>Açıklama</label><input name="aciklama"  placeholder="örn. Yıl sonu sayımı" /></div>
+                  <div><label for="sayim-tur">${WebDil.t('Sayım türü')}</label><select id="sayim-tur" name="tur"><option value="adet">${WebDil.t('Adet')}</option><option value="karekod">${WebDil.t('Seri numaralı sayım')}</option></select></div>
+                  <div><label for="sayim-aciklama">Açıklama</label><input id="sayim-aciklama" name="aciklama" placeholder="örn. Yıl sonu sayımı" /></div>
                   <div><button type="submit">Sayımı Başlat</button></div>
                 </form>`
           }
