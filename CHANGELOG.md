@@ -5,6 +5,40 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.51]
+
+### Hız
+
+- Fatura listesi 50’şer kayıt yükleniyor. Çok kalemli faturalar önce önizlemeyle açılıyor, kalemlerin tamamı düzenleme istendiğinde yükleniyor.
+- Küçük ürün listelerinde ve stok analizinde bekleme azaltıldı. Yedek kontrolü ve telefonda uzun raf sayımları hızlandırıldı.
+
+### Faturalar
+
+- Alış panelinde faturalar, ödemeler ve borçlar birlikte görülebiliyor. Tedarikçiye ve ürüne göre alış fiyatları ve harcamalar grafiklerde incelenebiliyor.
+- Arşivde parti, tutar ve belge içeriğine göre arama yapılabiliyor. Ürünün bağlı olduğu faturalar görülebiliyor.
+- Depo ekstresi farklarına sorumlu ve not eklenebiliyor, depo için mesaj taslağı hazırlanabiliyor. İade ve fiyat farkı faturaları kaynak belgeye, gider faturaları ilgili gider kaydına bağlanabiliyor.
+- Tedarikçi ödemeleri vade sırasıyla açık faturalara dağıtılabiliyor. Artan tutar avans olarak kaydediliyor ve daha sonra açık faturalara ayrılabiliyor. Mal kabul ekranında miktar ve tutarların gösterimi düzeltildi.
+
+### Görünüm
+
+- Üst menü, ana sayfa, stok, hızlı satış ve gelen fatura ekranları yenilendi. Gelen faturalarda listenin yanında belge ayrıntıları açılabiliyor.
+- Onay pencereleri, bildirimler ve ekranın üzerinde duran düğmeler düzenlendi. Form alanları ekran okuyucular için adlandırıldı. Ana sayfadaki miadı yaklaşan ürün sayısı düzeltildi.
+
+### Telefon
+
+- Bilgisayardaki “Telefonu Bağla” ekranında bağlantı denetlenebiliyor ve karekodla eşleştirme yapılabiliyor. Bilgisayarın adresi değişince uygulama yeniden bağlanmayı deniyor. Bağlantı sorunları için neden ve çözüm adımları gösteriliyor.
+- iPhone uygulamasına yerleşik barkod okuyucu eklendi. Satış fişi düğmesi, açılış ekranı ve telefon ekranlarında yazıların okunabilirliği iyileştirildi.
+- Fatura taslağı telefonda saklanıyor. Bağlantı kesilirse gönderim daha sonra yeniden denenebiliyor.
+- Raf sayımında tam ekranda birden çok karekod okutulabiliyor. Okumalar önce telefonda saklanıyor, bağlantı gelince gönderiliyor. Aynı kutu iki kez sayılmıyor ve geçersiz miat bilgileri kontrol için ayrılıyor.
+- Birden fazla telefon ayrı rafları aynı anda sayabiliyor. İlerleme bilgisayardan izlenebiliyor, raflar ayrı ayrı teslim ediliyor ve stok yetkili onayından sonra güncelleniyor. Miat ve sayım farkları incelenebiliyor, fark çıkan ürünler yeniden sayılabiliyor.
+- Rafı seçmek için bilgisayarda karekodlu raf etiketi hazırlanabiliyor. Raf sayımı ve telefon bağlantısı için kullanım kılavuzları eklendi.
+
+### Diğer
+
+- Veri taşımada aranacak yer seçilebiliyor ve kaynağın neden bulunamadığı görülebiliyor. Aktarımdan önce kayıtlar incelenebiliyor, bilgi türü seçilebiliyor ve mevcut stoku koruma seçeneği kullanılabiliyor.
+- Satış fiyatı girilmemiş ürünün satışı engelleniyor. Kasa kapanışı, rapor çıktıları ve sayım listesindeki gösterimler düzeltildi.
+- Kurulumda Eczam’ın Windows oturumu açılmadan başlaması için seçenek eklendi.
+
 ## [1.14.50]
 
 ### Faturalar
