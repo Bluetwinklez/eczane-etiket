@@ -58,6 +58,24 @@ const YEREL_LISTELER = new Map([
   ['açık siparişler', ['siparis.acik', {}]], ['sipariş taslakları', ['siparis.taslaklar', {}]],
   ['en çok satanlar', ['satis.ozet', { gun: 1 }]],
 ]);
+const YEREL_YARDIM = 'Gizlilik nedeniyle sohbet yerelde kalır. Örnekler: Stok durumu, Satış özeti, Kritik stok, Miadı yaklaşanlar, Ürün ara: ürün adı.';
+
+function yerelNiyet(komut) {
+  // Serbest metni dış sağlayıcıya açmadan sık kullanılan okuma niyetlerini tanı.
+  if (/[;:\r\n]/u.test(komut)) return null;
+  const kelimeler = komut.match(/\p{L}+/gu) || [];
+  const varMi = (kok) => kelimeler.some((kelime) => kok.test(kelime));
+  const stok = varMi(/^stok(?:lar)?(?:u|a|ta|tan|un|ları|lara|larda|ların)?$/u);
+  const satis = varMi(/^satış(?:lar)?(?:ı|a|ta|tan|ın|ları|lara|larda|ların|ımız|larımız)?$/u);
+  if (stok && satis) return null;
+  if (stok && kelimeler.includes('kritik')) return { ad: 'stok.kritik', girdi: {}, disari: false };
+  if (varMi(/^miad[ıi]?$/u) && varMi(/^yaklaşan(?:lar)?$/u)) return { ad: 'stok.miad', girdi: {}, disari: false };
+  if (stok) return { ad: 'stok.ozet', girdi: {}, disari: true };
+  if (satis && !/\d/u.test(komut) && !varMi(/^(?:dün|son|geçen|hafta|ay|yıl)/u)) {
+    return { ad: 'satis.ozet', girdi: { gun: 1 }, disari: true };
+  }
+  return null;
+}
 const RAPOR_ISTEKLERI = new Map([
   ['stok.ozet', 'Stok özetini hazırla.'],
   ['satis.ozet', 'Seçilen dönemin satış özetini hazırla.'],
@@ -109,7 +127,7 @@ function finansKomutu(metin, komut) {
   return null;
 }
 
-function komutuCoz(mesajlar) {
+function komutuCoz(mesajlar, yerelKip) {
   const son = Array.isArray(mesajlar) ? mesajlar.at(-1) : null;
   if (son?.role !== 'user' || typeof son.content !== 'string') return null;
   const metin = son.content.trim();
@@ -155,7 +173,7 @@ function komutuCoz(mesajlar) {
   };
   const sayfa = /^sayfa aç:[ \t]*([a-z0-9-]{1,40})$/u.exec(komut);
   if (sayfa) return { ad: 'sayfa.' + sayfa[1], girdi: {}, disari: false };
-  return null;
+  return yerelKip ? yerelNiyet(komut) : null;
 }
 
 // Kullanıcının rolüne uygun yerel araç sonucunu salt metin olarak göster.
@@ -331,7 +349,8 @@ async function pencereyeSor({ akis, baglam, mesajlar, client, onayBaglami, disKo
     }
   }
   yetkiyiDogrula();
-  const komut = komutuCoz(mesajlar);
+  const komut = komutuCoz(mesajlar, yerel);
+  if (!komut && yerel) return { yanit: YEREL_YARDIM };
   if (!komut) return { yanit: eski ? YARDIM.split(' Değişiklik için')[0] + ' ' + ESKI_SALT_OKUNUR : YARDIM };
   if (eski && (komut.islemler || komut.onayDurumu)) return { yanit: ESKI_SALT_OKUNUR };
   if (komut.gecersiz) return { yanit: hataMetni(400) };

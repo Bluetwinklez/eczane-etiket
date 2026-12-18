@@ -13,6 +13,10 @@ const onbellekler = new WeakMap();
 const TTL_MS = 60_000;
 const ONBELLEK_KAYIT = 8;
 const ONBELLEK_BAYT = 256 * 1024;
+const YEREL_ANALIZ_ESIKLERI = {
+  ilaclar: 64, ilac_partileri: 512, satislar: 1024, satis_kalemleri: 2048,
+  iadeler: 1024, iade_kalemleri: 2048, mal_kabulleri: 1024, mal_kabul_kalemleri: 2048
+};
 // Önbellek isabeti ve tutulan yaklaşık JSON baytı (bellek bütçesi ölçümü).
 const olcum = { isabet: 0, iska: 0, tahliye: 0, gecersiz: 0, bayt: 0, kayit: 0 };
 
@@ -26,10 +30,15 @@ function alanSil(alan, anahtar, sayac) {
   olcum[sayac]++;
 }
 
+function analizOzeti(subeId, bugun) {
+  const { ozet, esikler } = stokAnalizi(subeId, 30, bugun);
+  return { ...ozet, skt_ufuk: esikler.skt_ufuk };
+}
+
 function onbellekliOzet({ sube_id, rol }) {
   const baglanti = dbContext.getStore() || baseDb;
   const bugun = yerelGun();
-  if (baglanti.isTransaction) return stokAnalizi(sube_id, 30, bugun).ozet;
+  if (baglanti.isTransaction) return analizOzeti(sube_id, bugun);
   // Kendi baglantimizin yazilari ve diger baglantilarin commit'leri ayri sayilir.
   const degisim = baglanti.prepare('SELECT total_changes() AS n').get().n;
   const disDegisim = baglanti.prepare('PRAGMA data_version').get().data_version;
@@ -50,7 +59,7 @@ function onbellekliOzet({ sube_id, rol }) {
     return kayit.sonuc;
   }
   olcum.iska++;
-  const sonuc = stokAnalizi(sube_id, 30, bugun).ozet;
+  const sonuc = analizOzeti(sube_id, bugun);
   const bayt = Buffer.byteLength(JSON.stringify(sonuc));
   if (bayt > ONBELLEK_BAYT) return sonuc;
   while (alan.sonuclar.size && (alan.sonuclar.size >= ONBELLEK_KAYIT || alan.bayt + bayt > ONBELLEK_BAYT)) {
@@ -175,16 +184,23 @@ router.get('/', async (req, res) => {
     ...sayfaSinirlari(req.query), surum: typeof req.query.surum === 'string' ? req.query.surum : undefined,
     q: aramaMetni(req.query), sekme: metin('sekme'), suzgec: metin('suzgec'), sira: metin('sirala')
   } : null;
-  const govde = await iptalli(res, (signal) => agirIs.calistir('stokAnalizi', {
+  const baglanti = dbContext.getStore() || baseDb;
+  const veri = {
     subeId: req.user.sube_id, gun, bugun: yerelGun(), sorgu, nesil: agirIs.veriNesli()
-  }, { signal }));
+  };
+  // Katalog küçük olsa da uzun bir satış geçmişi analizi ağırlaştırabilir.
+  const kucuk = Object.entries(YEREL_ANALIZ_ESIKLERI).every(([tablo, esik]) =>
+    !baglanti.prepare(`SELECT 1 FROM ${tablo} LIMIT 1 OFFSET ?`).get(esik));
+  const govde = kucuk ? liste(baglanti, veri)
+    : await iptalli(res, (signal) => agirIs.calistir('stokAnalizi', veri, { signal }));
   if (govde) res.type('application/json; charset=utf-8').send(govde);
 });
 
 // Ana sayfa satiri: son 30 gunun ozeti (bitecek / tukenen, SKT riski, satmayan)
 router.get('/ozet', (req, res) => {
   const o = onbellekliOzet(req.user);
-  res.json({ gun: 30, bitecek: o.bitecek, skt_riskli: o.skt_riskli, skt_risk_deger: o.skt_risk_deger, satmayan: o.satmayan, satmayan_deger: o.satmayan_deger });
+  res.json({ gun: 30, bitecek: o.bitecek, skt_riskli: o.skt_riskli, skt_risk_deger: o.skt_risk_deger,
+    skt_ufuk: o.skt_ufuk, satmayan: o.satmayan, satmayan_deger: o.satmayan_deger });
 });
 
 // Analizden siparis onerisi: secilen urunler (ids) ya da "bitecek / tukendi" olanlar, hedef gun kadar yetecek miktar.
