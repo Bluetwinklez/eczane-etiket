@@ -974,18 +974,27 @@
       });
       const politika = container.querySelector('#iki-adim-politika');
       const zorunlu = politika.querySelector('#iki-adim-zorunlu');
+      const politikaKaydet = politika.querySelector('#iki-adim-politika-kaydet');
+      let kayitliZorunlu;
       Api.get('/api/sistem/iki-adim-politikasi').then((ayar) => {
-        zorunlu.checked = ayar.zorunlu;
+        kayitliZorunlu = zorunlu.checked = ayar.zorunlu;
         politika.hidden = false;
       }).catch((err) => UI.toast(err.message, 'error'));
-      politika.querySelector('#iki-adim-politika-kaydet').addEventListener('click', async () => {
+      politikaKaydet.addEventListener('click', async () => {
+        if (kayitliZorunlu === undefined || politikaKaydet.disabled) return;
+        politikaKaydet.disabled = zorunlu.disabled = true;
         try {
-          await Api.put('/api/sistem/iki-adim-politikasi', { zorunlu: zorunlu.checked });
-          UI.toast('İki adımlı giriş ayarı kaydedildi', 'success');
-          ayarGecmisiniCiz(container);
+          const ayar = await Api.put('/api/sistem/iki-adim-politikasi', { zorunlu: zorunlu.checked });
+          kayitliZorunlu = zorunlu.checked = ayar.zorunlu;
         } catch (err) {
+          zorunlu.checked = kayitliZorunlu;
           UI.toast(err.message, 'error');
+          return;
+        } finally {
+          politikaKaydet.disabled = zorunlu.disabled = false;
         }
+        UI.toast('İki adımlı giriş ayarı kaydedildi', 'success');
+        ayarGecmisiniCiz(container);
       });
       aiKartiCiz();
       asistanIzinKarti(container);

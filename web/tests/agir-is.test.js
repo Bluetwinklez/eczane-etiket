@@ -277,9 +277,28 @@ test('stok analizi önbelleği aynı veri neslinde yeniden hesaplamaz; nesil, s�
   assert.ok(sayi() > n3, 'nesilsiz çağrı önbellek kullanmamalı');
 });
 
+test('küçük dosya veritabanında stok analizi ve tam ilaç listesi işçiye gitmez', async (t) => {
+  const bellek = await sunucu(t, baseDb);
+  const baglanti = dosyaBaglantisi(t);
+  const { getir } = await sunucu(t, baglanti, { cerez: bellek.cerez });
+  const once = agirIs.durum().isciIsi;
+  const [analiz, katalog] = await Promise.all([getir('/api/stok-analizi'), getir('/api/ilaclar?sube_id=1')]);
+  assert.equal(analiz.status, 200);
+  assert.equal(katalog.status, 200);
+  assert.equal(agirIs.durum().isciIsi, once);
+
+  const { yerelGun } = require('../server/zaman');
+  const analizIsci = await dosyadaCalistir(baglanti, 'stokAnalizi', { subeId: 1, gun: 30, bugun: yerelGun() });
+  const katalogIsci = await dosyadaCalistir(baglanti, 'ilacTamListe', { subeId: 1, rol: 'admin' });
+  assert.deepEqual(await analiz.json(), JSON.parse(analizIsci));
+  assert.deepEqual(await katalog.json(), JSON.parse(katalogIsci.govde));
+  assert.equal(Number(katalog.headers.get('x-toplam')), katalogIsci.toplam);
+});
+
 test('stok analizi işçide sayfalar arası önbellekten gelir ama satış, stok ve alım yazımından sonra güncellenir', async (t) => {
   const bellek = await sunucu(t, baseDb);
   const baglanti = dosyaBaglantisi(t);
+  denemeVerisi(baglanti, 65, 0, 0, 0, 0);
   const { getir, cerez, base } = await sunucu(t, baglanti, { cerez: bellek.cerez });
   const ilacId = Number(baglanti.prepare("INSERT INTO ilaclar (ad, barkod, alis_fiyati, satis_fiyati) VALUES ('Deneme Taze Urun', '8690000099991', 10, 20)").run().lastInsertRowid);
   baglanti.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, 5) ON CONFLICT DO UPDATE SET stok = 5').run(ilacId);
@@ -353,6 +372,7 @@ test('çöken kalıcı işçi işi reddeder, havuza dönmez ve sonraki iş yeni 
 test('bayt sınırını aşan sonuç reddedilir ve işçi havuzda kalır; sıra sınırı aşılınca 503 döner', async (t) => {
   const bellek = await sunucu(t, baseDb);
   const baglanti = dosyaBaglantisi(t);
+  denemeVerisi(baglanti, 65, 0, 0, 0, 0);
   const { getir } = await sunucu(t, baglanti, { cerez: bellek.cerez });
   const sonIsci = isciTakip(t);
   const { bayt, sira } = agirIs.sinirlar;

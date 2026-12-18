@@ -207,7 +207,12 @@ router.get('/', async (req, res, next) => {
   res.once('close', baglantiKapandi);
   try {
     const urunTipi = req.query.urun_tipi;
-    const { govde, toplam } = await agirIs.calistir('ilacTamListe', { subeId, urunTipi, rol: req.user.rol }, { signal: iptal.signal });
+    const veri = { subeId, urunTipi, rol: req.user.rol };
+    const kucuk = !db.prepare('SELECT 1 FROM ilaclar LIMIT 1 OFFSET 64').get() &&
+      !db.prepare('SELECT 1 FROM ilac_partileri LIMIT 1 OFFSET 512').get() &&
+      (subeId || !db.prepare('SELECT 1 FROM ilac_stok LIMIT 1 OFFSET 512').get());
+    const { govde, toplam } = kucuk ? ilacTamListe(db, veri)
+      : await agirIs.calistir('ilacTamListe', veri, { signal: iptal.signal });
     if (res.writableEnded || iptal.signal.aborted) return;
     res.set('Deprecation', 'true');
     res.set('Link', katalogGecisLinki(req, subeId, urunTipi));

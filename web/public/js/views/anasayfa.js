@@ -275,7 +275,7 @@ const AnaSayfaView = (() => {
                 }</li>`
           )
           .join('')
-      : bos('Yaklaşan riskli parti yok');
+      : bos('Miadı geçmiş veya SKT ≤90 gün olan riskli parti yok');
     const gs = o.gun_sonu;
     const fark = gs.dun_ciro > 0 ? Math.round(((gs.ciro - gs.dun_ciro) / gs.dun_ciro) * 100) : null;
     const farkHtml = fark === null ? '' : `<small class="${fark >= 0 ? 'artis' : 'dusus'}">${fark >= 0 ? '▲' : '▼'} %${Math.abs(fark)} dünden</small>`;
@@ -285,7 +285,7 @@ const AnaSayfaView = (() => {
       <div class="oneri-sutunlar">
         <div><h4>Stoğu bitiyor${o.bitmek_uzere_toplam > 5 ? ` <small>(${o.bitmek_uzere_toplam})</small>` : ''}</h4><ul class="oneri-liste">${bitiyor}</ul>
           ${yoneticiMi && o.bitmek_uzere.length ? '<a class="hap-link" href="#siparisler">Akıllı sipariş oluştur ' + Ikon.svg('ok') + '</a>' : ''}</div>
-        <div><h4>SKT için öneri${o.skt_indirim_toplam > 5 ? ` <small>(${o.skt_indirim_toplam})</small>` : ''}</h4><ul class="oneri-liste">${skt}</ul></div>
+        <div><h4>SKT ≤90 gün ve miadı geçmiş partiler${o.skt_indirim_toplam > 5 ? ` <small>(${o.skt_indirim_toplam} öneri)</small>` : ''}</h4><ul class="oneri-liste">${skt}</ul></div>
         <div><h4>Bugünün özeti</h4>
           <div class="gun-sonu"><div><span>Ciro</span><b>${UI.tl(gs.ciro)}</b>${farkHtml}</div>
             ${gs.kar !== undefined ? `<div><span>Tahmini kâr</span><b>${UI.tl(gs.kar)}</b></div>` : ''}
@@ -439,7 +439,7 @@ const AnaSayfaView = (() => {
           : []),
         ...(stokOzet && (stokOzet.bitecek || stokOzet.skt_riskli || stokOzet.satmayan)
           ? [{ ikon: 'stok-analizi', ad: 'Bitecek / tükenen ürün', sayi: stokOzet.bitecek, link: '#stok-analizi',
-              alt: `${stokOzet.skt_riskli} SKT riskli · ${stokOzet.satmayan} satmayan (son 30 gün)` }]
+              alt: `${stokOzet.skt_riskli} ürün SKT ≤${stokOzet.skt_ufuk} gün riskli · ${stokOzet.satmayan} satmayan (son 30 gün)` }]
           : []),
         { ikon: 'nobetler', ad: 'Bu ayki nöbet', sayi: nobetler.length, link: '#nobetler', alt: nobetler[0] ? 'İlki: ' + nobetler[0].tarih : veri.nobetYuklendi ? 'Kayıt yok' : 'Yükleniyor…' },
         ...(yoneticiMi
@@ -493,9 +493,9 @@ const AnaSayfaView = (() => {
           <span class="kpi-fark">ürün kritik seviyede ${Ikon.svg('ok')}</span>
         </a>
         <a class="kpi kpi-link" href="#ilaclar">
-          <span class="kpi-etiket">SKT Uyarısı</span>
+          <span class="kpi-etiket">SKT ≤30 gün</span>
           <span class="kpi-deger ${uyarilar.skt_yaklasan ? 'uyari' : ''}">${uyarilar.skt_yaklasan}</span>
-          <span class="kpi-fark">miadı yaklaşan ürün ${Ikon.svg('ok')}</span>
+          <span class="kpi-fark">parti, miadı geçenler dahil ${Ikon.svg('ok')}</span>
         </a>
 
         <section class="card p-islem">
