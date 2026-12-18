@@ -797,6 +797,16 @@ const WebDil = (() => {
     "Kalem": "Item",
     "Sunucu diski şifreli (BitLocker açık)": "Server disk is encrypted (BitLocker enabled)",
     "Sunucu diski şifreli değil. Bilgisayar çalınırsa hasta bilgileri okunabilir; Windows'ta BitLocker'ı açın.": "Server disk is not encrypted. Patient data could be read if the computer is stolen; turn on BitLocker in Windows.",
+    "Tüm onaylı müşteriler": "All consented customers",
+    "Son 180 günde dermokozmetik alanlar": "Dermocosmetic buyers (last 180 days)",
+    "Son 180 günde gıda takviyesi alanlar": "Supplement buyers (last 180 days)",
+    "Son 180 günde medikal ürün alanlar": "Medical product buyers (last 180 days)",
+    "Kronik ilaç kullananlar (son 90 gün)": "Chronic medication users (last 90 days)",
+    "90 gündür alışveriş yapmayanlar": "No purchases in the last 90 days",
+    "500+ puanı olanlar": "Customers with 500+ points",
+    "Hiç satılmadı": "Never sold",
+    "Belirtilmemiş": "Not specified",
+    "Hesaplama yöntemi: Her satış satırı, satış tarihinden önceki en son mal kabul kaydının deposuna bağlanır; satış öncesi mal kabulü olmayan ürünler \"Depo bilinmiyor\" altında toplanır.": "Method: Each sale line is linked to the wholesaler from the most recent goods receipt on or before the sale date; products with no prior goods receipt appear under \"Unknown wholesaler\".",
   };
 
   let dil = 'tr';
@@ -832,7 +842,10 @@ const WebDil = (() => {
 
   return {
     t, dil, yerel, ayarla,
-    para: (sayi) => para.format(sayi) + (dil === 'tr' ? ' TL' : ''),
+    para: (sayi) => {
+      const n = Number(sayi) || 0;
+      return para.format(Math.abs(n) < 0.005 ? 0 : n) + (dil === 'tr' ? ' TL' : '');
+    },
     tarih: (tarih, saatli = false) => (saatli ? gunSaat : gun).format(tarih)
   };
 })();

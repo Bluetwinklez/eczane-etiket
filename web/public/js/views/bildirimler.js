@@ -15,7 +15,7 @@
           <h3>Toplu Mesaj</h3>
           <p class="form-ipucu">Yalnızca müşteri kartında <b>ticari ileti onayı (İYS)</b> işaretli olan ve telefonu/e-postası kayıtlı müşterilere gönderilir. Mesajda {ad} ve {adsoyad} kullanılabilir.</p>
           <form id="toplu-form" class="form-grid">
-            <div><label>Alıcı Grubu</label><select name="segment">${segmentler.map((s) => `<option value="${s.kod}">${UI.esc(s.ad)}</option>`).join('')}</select></div>
+            <div><label>Alıcı Grubu</label><select name="segment">${segmentler.map((s) => `<option value="${s.kod}">${UI.esc(WebDil.t(s.ad))}</option>`).join('')}</select></div>
             <div><label>Kanal</label><select name="kanal"><option value="sms">SMS</option><option value="email">E-posta</option></select></div>
             <div style="grid-column:1/-1"><label>Mesaj <span class="form-ipucu" id="toplu-sayac"></span></label><textarea name="mesaj" rows="3" placeholder="Merhaba {ad}, dermokozmetik ürünlerde %15 indirim başladı!"></textarea></div>
             <div><button type="button" class="secondary" id="toplu-onizle">Önizle</button> <button type="submit" id="toplu-gonder" disabled>Gönder</button></div>

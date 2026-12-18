@@ -197,9 +197,22 @@ router.get('/', (req, res) => {
   if (kor) sql += " AND s.tur = 'karekod' AND s.durum = 'acik'";
   const params = [sube];
   sql += ' ORDER BY s.id DESC LIMIT 100';
-  const liste = db.prepare(sql).all(...params).map((s) => (
-    kor ? { ...s, farkli_urun: null, fark_degeri: null } : s
-  ));
+  const liste = db.prepare(sql).all(...params).map((s) => {
+    if (kor) return { ...s, farkli_urun: null, fark_degeri: null };
+    if (s.durum !== 'acik') return s;
+    const temel = kapsamSorgusu(s);
+    const fark = '(MAX(0, sayilan + sonraki) - sistem_stok)';
+    const canli = db.prepare(`
+      SELECT COALESCE(SUM(CASE WHEN sayilan IS NOT NULL AND ${fark} != 0 THEN 1 ELSE 0 END), 0) AS farkli_urun,
+             ROUND(COALESCE(SUM(CASE WHEN sayilan IS NOT NULL THEN ROUND(${fark} * alis_fiyati, 2) ELSE 0 END), 0), 2) AS fark_degeri
+      FROM (${temel.sql})
+    `).get(...temel.params);
+    return {
+      ...s,
+      farkli_urun: canli.farkli_urun,
+      fark_degeri: Object.is(canli.fark_degeri, -0) ? 0 : canli.fark_degeri
+    };
+  });
   res.json(liste);
 });
 
