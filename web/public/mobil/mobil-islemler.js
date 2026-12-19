@@ -2889,6 +2889,9 @@ window.EczamEklenti = (M) => {
             taslak.sonGonderim = null;
             await taslagiSakla();
           }
+          if (res.status === 409 && d?.kod === 'kesin_mukerrer') {
+            throw new Error('Bu belge daha önce yüklenmiş.' + (Number.isInteger(d.fatura_id) ? ` Fatura #${d.fatura_id}.` : ''));
+          }
           throw new Error(d?.error || 'Gönderilemedi');
         }
         if (!Number.isInteger(d?.id) || d.id < 1) throw new Error('Gönderim doğrulanamadı. Aynı taslakla tekrar deneyin.');
