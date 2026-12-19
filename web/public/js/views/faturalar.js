@@ -782,7 +782,7 @@
           ${DURUM_CIPLERI.map(([k, ad, sayac, sinif]) => `<button type="button" class="secondary fa-durum-cip badge ${sinif}"
             data-fa-durum="${k}" aria-pressed="${(f.durum || '') === k}">${ad}${!f.durum || f.durum === k ? ` <span>${faturaSayisi(o[sayac])}</span>` : ''}</button>`).join('')}
         </div>
-        <div class="fa-durum-cipleri" role="group" aria-label="Ödeme hızlı filtreleri">
+        <div class="fa-odeme-cipleri" role="group" aria-label="Ödeme hızlı filtreleri">
           ${ODEME_HIZLI.map(([k, ad]) => `<button type="button" class="secondary fa-durum-cip badge muted" data-fa-odeme="${k}" aria-pressed="${f.odeme_durumu === k}">${ad}</button>`).join('')}
         </div>
         <div class="fa-filtre-alanlari">
