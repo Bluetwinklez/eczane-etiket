@@ -206,7 +206,7 @@ router.post('/:id/avans-dagit', yonetici, (req, res) => {
   const sube = req.user.sube_id;
   const sonuc = hareketIslemi(() => {
     const hareketler = cariHareketleri(sube, t.id);
-    const terslenen = new Set(hareketler.map((h) => h.ters_odeme_id).filter(Boolean));
+    const terslenen = new Set(hareketler.flatMap((h) => [h.ters_odeme_id, h.ters_hareket_id]).filter(Boolean));
     const tahsis = tahsisGorunumu(sube, t.id, hareketler);
     const acikTry = tahsis.faturalar.filter((f) => f.para_birimi === 'TRY' && f.kalan > 0);
     if (!acikTry.length) return { dagitilan: 0, kapanan: 0 };
@@ -258,7 +258,12 @@ router.delete('/hareketler/:id', requireRole('admin'), (req, res) => {
     if (!h) return { durum: 404, hata: 'Hareket bulunamadı' };
     if (h.mal_kabul_id) return { durum: 409, hata: 'Mal kabulden oluşan fatura buradan silinemez' };
     if (h.ters_odeme_id) return { durum: 409, hata: 'Ödeme geri alma kaydı silinemez' };
+    if (h.ters_hareket_id) return { durum: 409, hata: 'Ters kayıt silinemez' };
     if (db.prepare('SELECT 1 FROM tedarikci_hareketleri WHERE ters_odeme_id = ?').get(h.id)) return { durum: 204 };
+    // Ters işlemle kapatılmış hareket ikinci kez geri alınmaz ya da silinmez (ters kaydı sahipsiz kalmasın)
+    if (db.prepare('SELECT 1 FROM tedarikci_hareketleri WHERE ters_hareket_id = ?').get(h.id)) {
+      return h.tip === 'odeme' ? { durum: 204 } : { durum: 409, hata: 'Ters işlemle kapatılmış hareket silinemez' };
+    }
     const gun = hareketGunu(h);
     if (kilitliyseReddet(res, gun)) return null;
     if (h.tip === 'odeme' && h.tutar > 0 && h.odeme_sekli !== 'iade' && h.aciklama !== 'Veri taşıma: devir bakiyesi') {
