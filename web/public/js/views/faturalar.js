@@ -230,6 +230,41 @@
     }
   }
 
+  // 409 "kesin_mukerrer": ayni belge daha once yuklenmis. Hata, mevcut faturanin kimligini (faturaId) tasir.
+  // Diger hatalarda sunucunun metni gosterilir.
+  function yuklemeHatasi(durum, d) {
+    const kesin = durum === 409 && d?.kod === 'kesin_mukerrer';
+    let faturaId = null;
+    if (kesin) faturaId = Number.isInteger(d.fatura_id) ? d.fatura_id : (Number.isInteger(d.adaylar?.[0]?.id) ? d.adaylar[0].id : null);
+    const mesaj = kesin ? 'Bu belge daha önce yüklenmiş.' : (d && d.error) || 'Fatura gönderilemedi';
+    return Object.assign(new Error(mesaj), { status: durum, kod: d?.kod, faturaId });
+  }
+
+  // Mükerrer belge bildirimi: metin ve mevcut faturayı açan düğme (metin textContent ile yazılır)
+  function mukerrerKutusu(kok, faturaId, faturayiAc) {
+    kok.querySelector('#fa-mukerrer')?.remove();
+    const kutu = document.createElement('div');
+    kutu.id = 'fa-mukerrer';
+    kutu.className = 'card';
+    kutu.setAttribute('role', 'alert');
+    kutu.style.cssText = 'margin-bottom:12px;border-left:4px solid var(--warning);display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+    const yazi = document.createElement('span');
+    yazi.style.flex = '1';
+    yazi.textContent = 'Bu belge daha önce yüklenmiş.';
+    kutu.append(yazi);
+    if (faturaId) {
+      const dugme = document.createElement('button');
+      dugme.type = 'button';
+      dugme.className = 'secondary';
+      dugme.textContent = 'Mevcut faturayı aç';
+      dugme.addEventListener('click', faturayiAc);
+      kutu.append(dugme);
+    }
+    const yukleme = kok.querySelector('#fa-yukleme');
+    if (yukleme) yukleme.before(kutu);
+    else kok.prepend(kutu);
+  }
+
   // Yukleme ilerlemesi gosterilebilsin diye XMLHttpRequest (fetch yukleme ilerlemesi vermez)
   function ilerlemeliGonder(url, govde, ilerleme) {
     return new Promise((coz, reddet) => {
@@ -245,7 +280,7 @@
           /* bos yanit */
         }
         if (x.status >= 200 && x.status < 300) coz(d);
-        else reddet(new Error((d && d.error) || 'Fatura gönderilemedi'));
+        else reddet(yuklemeHatasi(x.status, d));
       };
       x.onerror = () => reddet(new Error('Sunucuya ulaşılamıyor; bağlantıyı kontrol edin'));
       x.send(JSON.stringify(govde));
@@ -1211,6 +1246,15 @@
         }
         await view.render(kok);
       } catch (err) {
+        if (err.kod === 'kesin_mukerrer') {
+          const faturaId = err.faturaId;
+          UI.toast(err.message, 'error');
+          mukerrerKutusu(kok, faturaId, () => {
+            view.acik = faturaId;
+            view.render(kok).catch((e) => UI.toast(e.message, 'error'));
+          });
+          return false;
+        }
         let mesaj = err.message;
         if (err.name === 'PasswordException') mesaj = 'PDF parola korumalı. Parolasız bir kopya seçin.';
         else if (/PDF|Invalid/i.test(err.name + err.message) && !/gönderil|Sunucu/.test(err.message)) mesaj = 'PDF açılamadı (dosya bozuk olabilir).';
@@ -1224,6 +1268,7 @@
       const secilecek = [...(dosyalar || [])];
       if (!secilecek.length || aktifFotoYukleme) return;
       const is = { kok, metin: '', oran: null };
+      kok.querySelector('#fa-mukerrer')?.remove();
       aktifFotoYukleme = is;
       fotoYuklemeDurumunuYansit(kok);
       const kilidiAc = () => {
@@ -3773,6 +3818,7 @@
       UYUSMAZLIK_KATEGORI_AD,
       ekstreKaynakMetni,
       ekstreMesajTaslagoHazirla,
+      yuklemeHatasi,
       belgeRozeti,
       faturaOnizlemeHtml
     };
