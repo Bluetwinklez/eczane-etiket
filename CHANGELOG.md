@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.59]
+
+### Fatura
+
+- Stok girişi geri alınan ya da ters işlem yapılan faturanın borcu artık yalnızca kendisini kapatıyor; başka faturalar yanlışlıkla "ödendi" görünmüyor.
+- Ödeme takvimi, gecikmiş/bu hafta süzgeçleri, yaklaşan vadeler ve tedarikçi açık faturaları geri alma sonrasında gerçek borçları yeniden doğru gösteriyor.
+
 ## [1.14.58]
 
 ### Fatura
