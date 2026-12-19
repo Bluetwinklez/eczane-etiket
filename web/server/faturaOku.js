@@ -78,7 +78,7 @@ const bosOlabilir = (tur, aciklama) => (tur === 'string'
 const SEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'vade_gunu', 'ettn', 'para_birimi', 'belge_tipi', 'mal_hizmet_toplam', 'kdv_haric', 'iskonto', 'kdv_dilimleri', 'kdv', 'toplam', 'kalemler', 'notlar'],
+  required: ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'vade_gunu', 'ettn', 'para_birimi', 'belge_tipi', 'mal_hizmet_toplam', 'kdv_haric', 'iskonto', 'kdv_dilimleri', 'kdv', 'toplam', 'kalemler', 'notlar', 'odeme_sekli', 'odeme_dayanak'],
   properties: {
     tedarikci_ad: bosOlabilir('string', 'Satıcı/depo unvanı'),
     tedarikci_vkn: bosOlabilir('string', 'Satıcının VKN veya TCKN numarası'),
@@ -109,6 +109,8 @@ const SEMA = {
     kdv: bosOlabilir('number', 'Toplam KDV tutarı'),
     toplam: bosOlabilir('number', 'Ödenecek / KDV dahil genel toplam'),
     notlar: bosOlabilir('string', 'Okunamayan yerler veya dikkat edilmesi gerekenler (kısa)'),
+    odeme_sekli: { type: 'string', enum: ['pesin', 'vadeli', 'haftalik', 'belirsiz'], description: 'Ödeme şekli: peşin, vadeli, haftalık; belgeden anlaşılmıyorsa belirsiz' },
+    odeme_dayanak: bosOlabilir('string', 'Ödeme şeklinin dayandığı kısa ifade, ör. "Ortalama vade 60 gün"'),
     kalemler: {
       type: 'array',
       description: 'Faturadaki her ürün satırı, sırasıyla; tüm sayfalar',
@@ -140,7 +142,7 @@ const TALIMAT = `Sen bir Türk eczanesinin alış faturası okuyucususun. Görse
 - Okunamayan veya faturada olmayan alanı null bırak; tahmin etme. Okuyamadığın yerleri notlar'a kısaca yaz.
 - Mal fazlası (MF, bedelsiz) miktarı varsa mf alanına yaz.
 - Faturadaki bütün sayıları ilgili alana yaz: başlıkta mal/hizmet toplamı, toplam iskonto, KDV hariç toplam, her KDV oranı için matrah ve KDV (kdv_dilimleri), genel toplam, vade günü ve vade tarihi; satırda miktar, MF, birim fiyat, PSF, iskonto yüzdesi, KDV yüzdesi, KDV tutarı ve net tutar.
-- Ödeme koşulu (peşin, vadeli, haftalık gibi) yazıyorsa notlar'a dayandığı ifadeyle birlikte kısaca yaz.
+- Ödeme şeklini (peşin, vadeli, haftalık) odeme_sekli alanına, dayandığı kısa ifadeyi odeme_dayanak alanına yaz; anlaşılmıyorsa "belirsiz" ve boş metin. Kişi adı, adres, telefon yazma.
 - İade faturası ise belge_tipi "iade", fiyat farkı faturası ise "fiyat_farki", normal alış faturası ise "alis" olsun.
 - Tarih YYYY-MM-DD biçiminde olsun.`;
 
@@ -260,7 +262,9 @@ function normalize(v, qr = null) {
     kdv_dilimleri: kdvDilimleriCoz(v && v.kdv_dilimleri),
     kdv: tutar(v && v.kdv),
     toplam: tutar(v && v.toplam),
-    notlar: s(v && v.notlar)
+    notlar: s(v && v.notlar),
+    odeme_sekli: ['pesin', 'vadeli', 'haftalik'].includes(v && v.odeme_sekli) ? v.odeme_sekli : null,
+    odeme_dayanak: s(v && v.odeme_dayanak)?.slice(0, 120) || null
   };
   qrUygula(baslik, qr);
   vadeTamamla(baslik);

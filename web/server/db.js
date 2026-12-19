@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 20;
+const SEMA_SURUMU = 21;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2650,6 +2650,39 @@ db.exec(`
     UPDATE faturalar SET odeme_sekli = CASE WHEN vade_tarihi IS NOT NULL AND vade_tarihi <> '' THEN 'vadeli' ELSE 'belirsiz' END
       WHERE odeme_sekli IS NULL;
     CREATE INDEX IF NOT EXISTS idx_faturalar_sube_odeme_sekli ON faturalar (sube_id, odeme_sekli);
+  `);
+  // Öğrenen fatura okuma (SEMA_SURUMU 21): depo (VKN) bazında öğrenme durumu, sayaçlar ve kurallar.
+  // Kişisel veri tutulmaz: yalnız şube, depo VKN'si, ürün adı/etiket kuralları ve sayaçlar.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS fatura_ogrenme_depolari (
+      sube_id INTEGER NOT NULL REFERENCES subeler(id),
+      vkn TEXT NOT NULL CHECK (length(vkn) BETWEEN 10 AND 11),
+      durum TEXT NOT NULL DEFAULT 'ogreniyor' CHECK (durum IN ('ogreniyor', 'ogrenildi')),
+      ardisik_uyum INTEGER NOT NULL DEFAULT 0,
+      karsilastirma INTEGER NOT NULL DEFAULT 0,
+      yz_cagrisi INTEGER NOT NULL DEFAULT 0,
+      yerel_okuma INTEGER NOT NULL DEFAULT 0,
+      kullanici_duzeltmesi INTEGER NOT NULL DEFAULT 0,
+      son_fark_sayisi INTEGER,
+      odeme_sekli TEXT CHECK (odeme_sekli IS NULL OR odeme_sekli IN ('pesin', 'vadeli', 'haftalik')),
+      odeme_kaynak TEXT CHECK (odeme_kaynak IS NULL OR odeme_kaynak IN ('yapay_zeka', 'kullanici')),
+      odeme_ardisik INTEGER NOT NULL DEFAULT 0,
+      odeme_dayanak TEXT,
+      guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (sube_id, vkn)
+    );
+    CREATE TABLE IF NOT EXISTS fatura_ogrenme_kurallari (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id),
+      vkn TEXT NOT NULL,
+      tur TEXT NOT NULL CHECK (tur IN ('metin', 'etiket')),
+      kaynak TEXT NOT NULL CHECK (kaynak IN ('yapay_zeka', 'kullanici')),
+      anahtar TEXT NOT NULL,
+      deger TEXT NOT NULL,
+      sayac INTEGER NOT NULL DEFAULT 1,
+      guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (sube_id, vkn, tur, anahtar)
+    );
   `);
 } // semaKur() sonu
 
