@@ -117,7 +117,13 @@ function ayarYaz(anahtar, deger) {
   }
 }
 
-function hashPassword(plain, salt = crypto.randomBytes(16).toString('hex')) {
+function hashPassword(plain, salt) {
+  if (salt === undefined) {
+    // İlk kurulumda varsayılan hesapların özetleri işçide önceden hesaplanmış olabilir (sifreOnHesap.js).
+    const hazir = require('./sifreOnHesap').al(plain);
+    if (hazir) return hazir;
+    salt = crypto.randomBytes(16).toString('hex');
+  }
   const hash = crypto.scryptSync(plain, salt, 64).toString('hex');
   return { hash, salt };
 }
@@ -2687,6 +2693,12 @@ if (mevcutSemaSurumu !== SEMA_SURUMU) {
   sayimBolumleriCheckGocunuYap();
   db.exec('BEGIN IMMEDIATE');
   try {
+    // Sıfırdan kurulum: son şemanın tablo/dizinleri tek seferde kurulur, semaKur() eksik kalanı tamamlar.
+    // Varsayılan hesapların parola özetleri bu sırada işçide hesaplanır.
+    if (mevcutSemaSurumu === 0 && !db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) {
+      if (require('node:worker_threads').isMainThread) require('./sifreOnHesap').onHesapla(ornekVeri.VARSAYILAN_KULLANICILAR.map((k) => k.sifre));
+      require('./semaAnligi').bosVeritabaninaUygula(baseDb);
+    }
     semaKur();
     satisOzetiBekleyen = satisOzeti.kur(db).bekleyen;
     db.exec(`PRAGMA user_version = ${SEMA_SURUMU}`);
