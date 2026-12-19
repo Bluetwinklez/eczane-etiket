@@ -55,6 +55,63 @@ test('gerçek yerel OCR tarayıcıda sentetik faturanın numarasını okur', asy
   expect(metin).toMatch(/Fatura\s+No\s*:\s*567891\b/i);
 });
 
+test('gerçek yerel OCR: EXIF yönü uygulanır (telefon fotoğrafı yan çekilmiş JPEG)', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const okuma = await page.evaluate(async () => {
+    // Görüntü 90° sola döndürülmüş saklanır; EXIF yönü 6 (90° sağa çevir) ile dik görünür
+    const tuval = document.createElement('canvas');
+    tuval.width = 350;
+    tuval.height = 1200;
+    const c = tuval.getContext('2d');
+    c.fillStyle = '#fff';
+    c.fillRect(0, 0, tuval.width, tuval.height);
+    c.translate(0, tuval.height);
+    c.rotate(-Math.PI / 2);
+    c.fillStyle = '#000';
+    await document.fonts.load('700 76px Manrope');
+    c.font = '700 76px Manrope';
+    c.fillText('DENEME FATURA', 90, 100);
+    c.fillText('Fatura No: 567892', 90, 210);
+    const jpeg = Uint8Array.from(atob(tuval.toDataURL('image/jpeg', 0.92).split(',')[1]), (k) => k.charCodeAt(0));
+    const exif = [0xff, 0xe1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0];
+    const yeni = new Uint8Array(jpeg.length + exif.length);
+    yeni.set(jpeg.subarray(0, 2), 0);
+    yeni.set(exif, 2);
+    yeni.set(jpeg.subarray(2), 2 + exif.length);
+    let ikili = '';
+    for (const b of yeni) ikili += String.fromCharCode(b);
+    return window.FaturaOCR.okuAyrintili(['data:image/jpeg;base64,' + btoa(ikili)]);
+  });
+  expect(okuma.motor).toBe('pp-ocrv5-mobile-latin');
+  expect(okuma.metin).toMatch(/Fatura\s+No\s*:\s*567892\b/i);
+  // Konumlar dik görüntünün düzleminde: yatay sayfa
+  expect(okuma.konumlar[0].genislik).toBeGreaterThan(okuma.konumlar[0].yukseklik);
+});
+
+test('PP-OCRv5 modeli yüklenemezse yerel OCR Tesseract ile okur', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.route('**/ocr/paddle/det.onnx', (r) => r.abort());
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const okuma = await page.evaluate(async () => {
+    const tuval = document.createElement('canvas');
+    tuval.width = 1200;
+    tuval.height = 350;
+    const c = tuval.getContext('2d');
+    c.fillStyle = '#fff';
+    c.fillRect(0, 0, tuval.width, tuval.height);
+    c.fillStyle = '#000';
+    await document.fonts.load('700 76px Manrope');
+    c.font = '700 76px Manrope';
+    c.fillText('DENEME FATURA', 90, 100);
+    c.fillText('Fatura No: 567891', 90, 210);
+    return window.FaturaOCR.okuAyrintili([tuval.toDataURL('image/png')]);
+  });
+  expect(okuma.motor).toBe('tesseract.js-tur');
+  // Yedek motorun rakam doğruluğu ölçülmez; okumanın tamamlandığı denetlenir
+  expect(okuma.metin).toMatch(/Fatura\s+No/i);
+});
+
 test('bir kuruşluk fatura toplamı farkı ayrıntıda görünür', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   const sayfalar = await ornekFaturaGorseli(page);
@@ -112,6 +169,8 @@ test('fatura yerel OCR: AI kapaliyken okur, guven bayraklarini gosterir ve tasma
       'Ödenecek Tutar: 214,10 TL'
     ].join('\n');
 
+    // PP-OCRv5 işçisi yüklenemezse yedek motor (Tesseract) kullanılır; burada sahte Tesseract'a düşülür
+    await page.route('**/js/fatura-ocr-isci.js', (r) => r.abort());
     await page.addInitScript((metin) => {
       window.Tesseract = {
         createWorker: async () => ({
@@ -497,7 +556,7 @@ test('fatura kalem tablosu: Enter ile alt satira gecer ve iki satiri tek tikla b
 
 // ---- Paket 18: gerçek yerel OCR motoru, belge varyantları ve alan bazında hata ölçümü ----
 // Sentetik belgeler tarayıcıda çizilir; temiz, eğik, bulanık ve düşük ışıklı fotoğraf ile taranmış PDF (görüntü
-// gömülü, metin katmanı yok) varyantları gerçek Tesseract (tur) ile okunur. Okunan metin sunucuda ayrıştırılır ve
+// gömülü, metin katmanı yok) varyantları gerçek yerel OCR (PP-OCRv5 mobile, Latin) ile okunur. Okunan metin sunucuda ayrıştırılır ve
 // her alan beklenen değerle karşılaştırılır; doğru ve hatalı alanlar ayrı sayılır.
 function gtin(govde12) {
   const t = [...govde12].reduce((top, h, i) => top + Number(h) * (i % 2 ? 3 : 1), 0);
@@ -624,7 +683,7 @@ test('gerçek yerel OCR: temiz, çok sayfalı, eğik, bulanık, düşük ışık
       let gorseller = await sayfaGorselleri(page, sentetikSayfalar(vr.no, vr.cok), vr.v);
       if (vr.pdf) gorseller = await pdfSayfalariniCiz(page, await taranmisPdf(gorseller));
       const okuma = await page.evaluate((s) => window.FaturaOCR.okuAyrintili(s), gorseller);
-      expect(okuma.motor).toBe('tesseract.js-tur');
+      expect(okuma.motor).toBe('pp-ocrv5-mobile-latin');
       expect(okuma.konumlar.length, vr.ad).toBe(gorseller.length);
       const r = await page.request.post(eczam.base + '/api/faturalar', {
         data: { sayfalar: gorseller, ocr_metin: okuma.metin, okuma: 'yerel', ocr_konumlar: okuma.konumlar, ocr_motor: okuma.motor }

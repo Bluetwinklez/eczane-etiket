@@ -51,13 +51,14 @@ app.disable('x-powered-by');
 app.use('/api', app.locals.yavasIstek.araKatman);
 // Metin yanitlari (HTML, JS, CSS, JSON) sikistirilir; SSE akislarina dokunulmaz
 app.use(require('compression')({ filter: (req, res) => !/text\/event-stream/.test(String(res.getHeader('Content-Type') || '')) && require('compression').filter(req, res) }));
+const OCR_ISCILERI = new Set(['/ocr/worker.min.js', '/js/fatura-ocr-isci.js']);
 // Guvenlik basliklari: baska sitede cerceve icinde acilma (clickjacking), MIME tahmini ve
 // adres sizdirmaya karsi. Kamera yalnizca kendi sayfalarimizda (barkod okuma) kullanilabilir.
 app.use((req, res, next) => {
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('X-Frame-Options', 'SAMEORIGIN');
-  // OCR iscisinin WebAssembly derlemesine yalnizca kendi kaynak yanitinda izin verilir.
-  const scriptSrc = req.path === '/ocr/worker.min.js' ? "script-src 'self' 'wasm-unsafe-eval'" : "script-src 'self'";
+  // OCR iscilerinin (Tesseract, PP-OCRv5) WebAssembly derlemesine yalnizca kendi kaynak yanitinda izin verilir.
+  const scriptSrc = OCR_ISCILERI.has(req.path) ? "script-src 'self' 'wasm-unsafe-eval'" : "script-src 'self'";
   res.set('Content-Security-Policy', [
     "default-src 'self'", scriptSrc, "style-src 'self' 'unsafe-inline'", "style-src-elem 'self'",
     "img-src 'self' data: blob:", "connect-src 'self'", "object-src 'none'",

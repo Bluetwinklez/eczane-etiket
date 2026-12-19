@@ -62,6 +62,9 @@ Push-Location $web
 try {
   & (Join-Path $Cikti 'node\node.exe') -e "require('node:sqlite'); require('express'); require('pdfkit'); require('tesseract.js'); console.log('paketler tamam', process.version)"
   if ($LASTEXITCODE -ne 0) { Dur 'gömülen Node.js paketleri yükleyemedi' }
+  # Yerel fatura OCR (PP-OCRv5): onnxruntime-web'den yalnız tarayıcının istediği WASM çekirdeği ve modülü kalır (~145 MB yerine ~15 MB)
+  & (Join-Path $Cikti 'node\node.exe') (Join-Path $PSScriptRoot 'ocr-paket-kucult.js') $web
+  if ($LASTEXITCODE -ne 0) { Dur 'onnxruntime-web küçültülemedi' }
   & (Join-Path $Cikti 'node\node.exe') 'server\statik.js'
   if ($LASTEXITCODE -ne 0) { Dur 'statik manifest oluşturulamadı' }
 } finally { Pop-Location }
