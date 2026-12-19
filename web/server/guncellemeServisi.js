@@ -174,6 +174,26 @@ function kurulumTuru(yerel) {
 
 const yerelSurumAdi = (yerel) => (yerel.kurulum === 'sihirbaz' ? yerel.etiket : yerel.kisa) || yerel.surum || null;
 
+// Önbellekteki sonuç başka bir sürümün (eski süreç) gözüyle yazılmış olabilir; her zaman şu anki yerel sürümle
+// yeniden karşılaştırılır. uzak <= yerel ise asla 'yeni_surum_var' dönmez.
+function yerelAnahtar(yerel) {
+  if (!yerel) return null;
+  return (yerel.kurulum === 'sihirbaz' ? yerel.etiket : yerel.commit) || null;
+}
+
+function sonucuDogrula(sonuc, yerel = ayar.surumFn()) {
+  if (!sonuc || sonuc.durum !== 'yeni_surum_var') return sonuc;
+  const uzak = sonuc.uzak;
+  let yeni = false;
+  if (uzak && yerel && yerel.kurulum === 'sihirbaz') {
+    yeni = surum.KARARLI_ETIKET.test(uzak.etiket || '') && surum.KARARLI_ETIKET.test(yerel.etiket || '')
+      && surum.etiketKarsilastir(uzak.etiket, yerel.etiket) > 0;
+  } else if (uzak && yerel && yerel.kurulum === 'git') {
+    yeni = Boolean(uzak.commit) && uzak.commit !== yerel.commit;
+  }
+  return yeni ? sonuc : { ...sonuc, durum: 'guncel' };
+}
+
 // ---- Önbellek (GitHub saatte 60 istek sınırı; sunucu yeniden başlasa da sık sorulmaz) ----
 function onbellekOku() {
   if (durum.yuklendi) return;
@@ -184,7 +204,9 @@ function onbellekOku() {
     if (!v || typeof v !== 'object' || !v.sonuc || typeof v.sonuc.durum !== 'string') return;
     const kontrol = Date.parse(v.son_kontrol);
     if (!Number.isFinite(kontrol)) return;
-    durum.sonuc = v.sonuc;
+    // Önbellek başka bir yerel sürümde yazıldıysa (kurulumdan sonra) geçersizdir; kısa sürede yeniden kontrol edilir.
+    if (v.yerel_surum !== yerelAnahtar(ayar.surumFn())) return;
+    durum.sonuc = sonucuDogrula(v.sonuc);
     durum.son_kontrol = v.son_kontrol;
     durum.son_hata = typeof v.son_hata === 'string' ? v.son_hata.slice(0, 300) : null;
   } catch { /* önbellek yoksa ya da bozuksa yeniden kontrol edilir */ }
@@ -195,7 +217,7 @@ function onbellekYaz() {
   const gecici = ayar.onbellekDosyasi + '.' + crypto.randomUUID() + '.tmp';
   try {
     fs.mkdirSync(path.dirname(ayar.onbellekDosyasi), { recursive: true });
-    fs.writeFileSync(gecici, JSON.stringify({ sonuc: durum.sonuc, son_kontrol: durum.son_kontrol, son_hata: durum.son_hata }), { flag: 'wx' });
+    fs.writeFileSync(gecici, JSON.stringify({ yerel_surum: yerelAnahtar(ayar.surumFn()), sonuc: durum.sonuc, son_kontrol: durum.son_kontrol, son_hata: durum.son_hata }), { flag: 'wx' });
     fs.renameSync(gecici, ayar.onbellekDosyasi);
   } catch (hata) {
     fs.rmSync(gecici, { force: true });
@@ -346,7 +368,8 @@ function otomatikEngel({ ayarlar = otomatikAyar(), an = ayar.simdi(), mesgulDene
   if (ayar.platform !== 'win32') return { kod: 'platform', mesaj: 'Otomatik güncelleme yalnızca Windows kurulumunda çalışır' };
   const tur = kurulumTuru(ayar.surumFn());
   if (tur === 'bilinmiyor') return { kod: 'kurulum_bilinmiyor', mesaj: 'Kurulum türü bilinmiyor; güncelleme elle yapılmalı' };
-  const hedef = durum.sonuc && durum.sonuc.durum === 'yeni_surum_var' ? hedefAdi(durum.sonuc, tur) : null;
+  const dogru = sonucuDogrula(durum.sonuc);
+  const hedef = dogru && dogru.durum === 'yeni_surum_var' ? hedefAdi(dogru, tur) : null;
   if (!hedef) return { kod: 'yeni_surum_yok', mesaj: 'Yeni sürüm yok' };
   const h = surumHatalari(hedef);
   if (h.sayi >= EN_COK_OTOMATIK_HATA) return { kod: 'durduruldu', mesaj: `${hedef} sürümü ${h.sayi} kez kurulamadı; otomatik deneme durduruldu, elle güncelleyin` };
@@ -369,7 +392,7 @@ async function otomatikDene() {
   try {
     const engel = otomatikEngel();
     if (engel) return { basladi: false, engel };
-    const hedef = hedefAdi(durum.sonuc, kurulumTuru(ayar.surumFn()));
+    const hedef = hedefAdi(sonucuDogrula(durum.sonuc), kurulumTuru(ayar.surumFn()));
     console.error(`Otomatik güncelleme başlıyor: ${hedef}`);
     try {
       return await guncelle({ hedef, kullanici: OTOMATIK_KULLANICI, otomatik: true });
@@ -415,6 +438,7 @@ function disaUzak(uzak) {
 }
 
 function guncellenebilirMi(sonuc, tur) {
+  sonuc = sonucuDogrula(sonuc);
   return Boolean(sonuc && sonuc.durum === 'yeni_surum_var' && tur !== 'bilinmiyor' && ayar.platform === 'win32' && !islemSuruyor());
 }
 
@@ -428,7 +452,7 @@ async function durumGetir() {
   if (!durum.son_kontrol) await kontrolEt().catch(() => {});
   const yerel = ayar.surumFn();
   const tur = kurulumTuru(yerel);
-  const s = durum.sonuc || { durum: 'bilinmiyor' };
+  const s = sonucuDogrula(durum.sonuc, yerel) || { durum: 'bilinmiyor' };
   const bekleyen = jsonOku('guncelleme_bekleyen', null);
   return {
     durum: s.durum,
