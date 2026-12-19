@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.60]
+
+### Fatura
+
+- Bilgisayardan yüklenen fatura fotoğrafı ya da PDF'indeki e-Fatura / e-Arşiv karekodu artık okunuyor; tedarikçi VKN'si, fatura no, tarih, ETTN ve toplamlar karekoddan dolduruluyor.
+- "Yerel OCR ile oku" düğmesi de sayfadaki karekodu arıyor; aynı ETTN'li fatura ikinci kez kaydedilmiyor.
+
 ## [1.14.59]
 
 ### Fatura
