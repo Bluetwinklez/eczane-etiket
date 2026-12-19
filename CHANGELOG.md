@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.77]
+
+### Fatura
+
+- Fotoğrafı çekilen faturada isim kutusu artık yalnız alıcının kişi adının üstüne konur; fatura numarası ve satıcı başlığı okunur kalır.
+
 ## [1.14.76]
 
 ### Fatura
