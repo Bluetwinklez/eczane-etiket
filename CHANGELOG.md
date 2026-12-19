@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.90]
+
+### Fatura
+
+- Program kapanırken yarıda kalan fatura okumaları, yeniden açılışta taslak ve sayfalar korunarak kontrol durumuna alınır. “Okuma yarıda kaldı; yeniden okutun.” uyarısı gösterilir; belge kendiliğinden yapay zekâya tekrar gönderilmez.
+- Aynı fatura için okuma sürerken ikinci bir yeniden okuma başlatılması engellenir.
+
 ## [1.14.89]
 
 ### Fatura
