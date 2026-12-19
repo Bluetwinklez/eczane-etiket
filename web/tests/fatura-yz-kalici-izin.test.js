@@ -106,9 +106,9 @@ test('TC sağlama, telefon, e-posta, IBAN ve kişi adı maskelenir; firma unvan�
   assert.equal(M.metniMaskele('TR330006100519786457841326').metin, '[IBAN]');
 });
 
-test('şahıs şirketi: eczane unvanı ve adresi kalır, TC ile görünen kişi adı maskelenir; gerçek kişide adres de maskelenir', () => {
+test('şahıs şirketi: eczane unvanı kalır; TC görünen blokta kişi adı ve açık adres maskelenir', () => {
   const sahis = M.metniMaskele(['DENEME ECZANESİ', 'Ecz. Ayşe Deneme', 'Deneme Mah. Örnek Cad. No:3', `VKN/TCKN: ${TC}`].join('\n'));
-  assert.equal(sahis.metin, ['DENEME ECZANESİ', 'Ecz. [KISI]', 'Deneme Mah. Örnek Cad. No:3', 'VKN/TCKN: [TC]'].join('\n'));
+  assert.equal(sahis.metin, ['DENEME ECZANESİ', 'Ecz. [KISI]', '[ADRES]', 'VKN/TCKN: [TC]'].join('\n'));
   const kisi = M.metniMaskele(['Alıcı', 'Ayşe Deneme', 'Deneme Mah. Örnek Sok. No:5', `TCKN ${TC}`].join('\n'));
   assert.equal(kisi.metin, ['Alıcı', '[KISI]', '[ADRES]', 'TCKN [TC]'].join('\n'));
   // Firma alıcı: "Sayın" etiketinin değeri firma unvanıysa kalır

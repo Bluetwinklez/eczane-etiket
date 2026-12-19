@@ -5,8 +5,10 @@
 //   kutularını verir; kişisel bilgi taşıyan kutular siyahla kapatılır ve kopya gri tonlu PNG olarak gönderilir.
 //   OCR çalışmazsa ya da sayfada konum bulunamazsa belge gönderilmez (maskelenemedi).
 // Bulunan türler: tc (11 hane + sağlama; etiketli 11 hane de), telefon, eposta, iban, kisi_adi, kisi_adresi.
-// Firma unvanı, VKN (10 hane) ve firma adresi fatura için gereklidir, kalır. TC'nin göründüğü bölgede (şahıs şirketi
-// ya da gerçek kişi alıcı/satıcı) firma unvanı taşımayan ad satırı maskelenir; bölgede firma yoksa adres de maskelenir.
+// Firma unvanı, VKN (10 hane) ve firma adresi fatura için gereklidir, kalır. TC'nin göründüğü blokta (şahıs şirketi
+// ya da gerçek kişi alıcı/satıcı; eczane de) firma unvanı taşımayan ad satırı ve açık adres maskelenir; yalnız kişi
+// adı görünen blokta adres, blokta firma yoksa maskelenir. Eczane unvanına bitişik ad satırı eczacının adıdır.
+// Görüntüde OCR satırları önce sütunlara bölünür (sutunlaraBol): yan sütundaki Fatura No / tarih bloğa karışmaz.
 const zlib = require('node:zlib');
 const path = require('node:path');
 
@@ -59,7 +61,14 @@ const EPOSTA_ETIKETI = kelimeDeseni('E-?\\s?POSTA|E-?\\s?MAIL|MAIL');
 const IBAN_ETIKETI = kelimeDeseni('IBAN');
 const TABLO_BASLIGI = kelimeDeseni('MIKTAR\\w*|FIYAT\\w*|TUTAR\\w*|BARKOD\\w*|ISKONTO\\w*|KDV');
 
-const TELEFON = /(?<![\d+])(?:\+?90[\s.-]?)?\(?0?[2-5]\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}(?!\d)/g;
+// Önünde harf olan sayı telefon değildir ("Fatura No: ODP2026000004512", "IRS2026000123")
+const TELEFON = /(?<![\p{L}\d+])(?:\+?90[\s.-]?)?\(?0?[2-5]\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}(?!\d)/gu;
+// Vergi kimlik numarası satırı: "VKN: 3456789012" (10 hane firma numarası; telefon sanılmamalı, blok sınırıdır)
+const VKN_ETIKETI = kelimeDeseni('VKN|V\\.K\\.N\\.?|VERGI\\s*(?:KIMLIK\\s*)?NO\\w*|VERGI\\s*NUMARA\\w*');
+const ON_HANE = /(?<!\d)\d{10}(?!\d)/;
+// Adres satırının devamı: "ILCE / ISTANBUL", "34000 ILCE / ISTANBUL"
+const IL_ILCE = /^(?:\d{5}\s+)?[\p{L}.\s]+\/\s*[\p{L}.\s]+$/u;
+const vknSatiri = (metin) => ON_HANE.test(metin) && VKN_ETIKETI.test(katla(metin));
 const EPOSTA = /[\p{L}\p{N}._%+-]+(?:@|\(D|\(d|©)[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 const IBAN = /TR\s?\d{2}(?:\s?[\dO]){22}(?![\dO])/gi;
 const ON_BIR_HANE = /(?<!\d)[1-9]\d{10}(?!\d)/g;
@@ -89,9 +98,12 @@ function satirBulgulari(metin) {
   }
   for (const m of metin.matchAll(IBAN)) ekle('iban', m.index, m.index + m[0].length);
   for (const m of metin.matchAll(EPOSTA)) ekle('eposta', m.index, m.index + m[0].length);
+  // Etiketli VKN satırında ayraçsız 10 hane firma numarasıdır (telefon etiketi de yoksa)
+  const vknDegeri = vknSatiri(metin) && !TEL_ETIKETI.test(katli);
   for (const m of metin.matchAll(TELEFON)) {
     const ic = bulgular.some((b) => b.tur === 'iban' && m.index >= b.bas && m.index < b.son);
-    if (!ic) ekle('telefon', m.index, m.index + m[0].length);
+    if (ic || (vknDegeri && /^\d{10}$/.test(m[0]))) continue;
+    ekle('telefon', m.index, m.index + m[0].length);
   }
   // Etiketli değerler satırın geri kalanıyla birlikte maskelenir (OCR okuma hatasına karşı)
   for (const [tur, desen] of [['telefon', TEL_ETIKETI], ['eposta', EPOSTA_ETIKETI], ['iban', IBAN_ETIKETI]]) {
@@ -99,7 +111,8 @@ function satirBulgulari(metin) {
     if (bas === null) continue;
     const kalan = metin.slice(bas);
     // Etiketten sonra başka bir etiket gelirse yalnız aradaki değer alınır
-    const dur = kalan.search(/\s{2,}|\s(?=[A-Za-zÇĞİÖŞÜçğıöşü-]{2,}\s?:)/);
+    // Sonraki etiket en az 3 harfli olmalı: OCR kırıntısı ("Te el:") değeri erken kesip e-postayı açıkta bırakmasın
+    const dur = kalan.search(/\s{2,}|\s(?=[A-Za-zÇĞİÖŞÜçğıöşü-]{3,}\s?:)/);
     const son = bas + (dur > 0 ? dur : kalan.length);
     if (/[\d@]/.test(metin.slice(bas, son)) || tur === 'eposta') ekle(tur, bas, son);
   }
@@ -109,11 +122,15 @@ function satirBulgulari(metin) {
 const harfli = (s) => /\p{L}/u.test(s);
 // Satır (etiket atıldıktan sonra) kişi adına benziyor mu: 2-4 harf sözcüğü, rakam yok, başlık/ürün sözcüğü yok
 function adaBenzer(metin) {
-  const s = metin.trim();
+  // Fotoğraf OCR'ında satır başı/sonuna düşen kırıntılar ("|", "—", tek harf) ad kararını bozmasın
+  const kelimeler = metin.trim().split(/\s+/).filter(Boolean);
+  const kirinti = (k) => k.replace(/[^\p{L}]/gu, '').length < 2 && !/\d/.test(k);
+  while (kelimeler.length && kirinti(kelimeler[0])) kelimeler.shift();
+  while (kelimeler.length && kirinti(kelimeler.at(-1))) kelimeler.pop();
+  const s = kelimeler.join(' ');
   if (!s || /\d/.test(s)) return false;
   const katli = katla(s);
   if (FIRMA.test(katli) || AD_DEGIL.test(katli) || ADRES.test(katli)) return false;
-  const kelimeler = s.split(/\s+/).filter(Boolean);
   if (kelimeler.length < 2 || kelimeler.length > 4) return false;
   return kelimeler.every((k) => /^[\p{L}][\p{L}'’.-]*$/u.test(k) && k.replace(/[^\p{L}]/gu, '').length >= 2);
 }
@@ -152,45 +169,79 @@ function satirlariTara(satirlar, { adlar = null } = {}) {
       tumSatir(i + 1, 'kisi_adi');
     }
   });
-  // Kişi bölgesi: TC ya da kişi adı görünen satırın yakınındaki satırlar (tablo başlığına kadar)
-  const tabloBasligi = (t) => (katla(t.metin).match(new RegExp(TABLO_BASLIGI.source, 'g')) || []).length >= 2;
-  const konumlu = satirlar.length && satirlar.every((t) => [t.x, t.y, t.genislik, t.yukseklik].every(Number.isFinite));
+  // Kişi bloğu: TC ya da kişi adı görünen satırın bloğu. Blok aynı sütunda, arada boşluk olmadan yukarı/aşağı
+  // ilerler; tablo başlığında, firma VKN satırında (10 hane) ve boşlukta durur, yukarıda firma unvanını alıp durur.
+  // Böylece yan sütun (Fatura No, tarih, senaryo) ve üstteki satıcı bilgileri bloğa girmez.
+  const tabloBasligi = (t) => t.tablo === true || (katla(t.metin).match(new RegExp(TABLO_BASLIGI.source, 'g')) || []).length >= 2;
+  const konumlu = satirlar.length > 0 && satirlar.every((t) => [t.x, t.y, t.genislik, t.yukseklik].every(Number.isFinite));
+  const orta = (t) => t.y + t.yukseklik / 2;
+  const yukseklikler = konumlu ? satirlar.map((t) => t.yukseklik).sort((a, b) => a - b) : [];
+  const h = Math.max(1, yukseklikler[Math.floor(yukseklikler.length / 2)] || 1);
+  // Bir sonraki satır (yon: -1 yukarı, 1 aşağı); yoksa -1
+  const komsu = (i, yon) => {
+    if (!konumlu) {
+      const j = i + yon;
+      const t = satirlar[j];
+      return t && t.bolge === satirlar[i].bolge && t.metin.trim() ? j : -1;
+    }
+    const s = satirlar[i];
+    let enIyi = -1;
+    satirlar.forEach((t, j) => {
+      const fark = (orta(t) - orta(s)) * yon;
+      if (j === i || fark < 0.5 * h || fark > 2.4 * h) return;
+      if (t.x >= s.x + s.genislik || t.x + t.genislik <= s.x) return; // yatayda örtüşmeyen başka sütun
+      if (enIyi < 0 || fark < (orta(satirlar[enIyi]) - orta(s)) * yon) enIyi = j;
+    });
+    return enIyi;
+  };
+  const blok = (i) => {
+    const liste = [i];
+    for (const yon of [-1, 1]) {
+      if (yon < 0 && firmaMi(satirlar[i].metin)) continue;
+      for (let j = komsu(i, yon), adim = 0; j >= 0 && adim < 7; j = komsu(j, yon), adim++) {
+        const t = satirlar[j];
+        if (tabloBasligi(t) || vknSatiri(t.metin) || liste.includes(j)) break;
+        if (yon > 0 && firmaMi(t.metin)) break;
+        liste.push(j);
+        if (yon < 0 && firmaMi(t.metin)) break;
+      }
+    }
+    return liste.sort((a, b) => (konumlu ? orta(satirlar[a]) - orta(satirlar[b]) : a - b));
+  };
+  const adEkle = (j) => {
+    const metin = satirlar[j].metin;
+    const etiket = AD_ETIKETI.exec(katla(metin));
+    const govde = etiket ? metin.slice(etiket[0].length) : metin;
+    if (!adaBenzer(govde)) return false;
+    sonuc[j].push({ tur: 'kisi_adi', bas: etiket ? etiket[0].length : 0, son: metin.length });
+    return true;
+  };
+  // Eczane unvanının hemen altındaki/üstündeki ad satırı eczacının adıdır ("DENEME ECZANESİ" / "AYŞE ÖRNEK")
+  satirlar.forEach((s, i) => {
+    if (!/ECZANE/.test(katla(s.metin))) return;
+    for (const yon of [1, -1]) {
+      const j = komsu(i, yon);
+      if (j >= 0 && !tabloBasligi(satirlar[j])) adEkle(j);
+    }
+  });
   const capalar = sonuc.map((liste) => liste.some((b) => b.tur === 'tc' || b.tur === 'kisi_adi'));
   satirlar.forEach((s, i) => {
     if (!capalar[i]) return;
-    const komsular = [];
-    if (konumlu) {
-      // Görüntü: aynı sütunda (yatay örtüşme) ve en çok 6 satır yüksekliği uzaklıkta; arada tablo başlığı varsa durulur
-      const h = Math.max(1, s.yukseklik);
-      const orta = (t) => t.y + t.yukseklik / 2;
-      const basliklar = satirlar.filter(tabloBasligi).map(orta);
-      satirlar.forEach((t, j) => {
-        if (j === i || Math.abs(orta(t) - orta(s)) > 6 * h) return;
-        if (t.x > s.x + s.genislik * 1.5 || t.x + t.genislik < s.x - s.genislik * 0.5) return;
-        const [ust, alt] = orta(t) < orta(s) ? [orta(t), orta(s)] : [orta(s), orta(t)];
-        if (tabloBasligi(t) || basliklar.some((y) => y > ust && y < alt)) return;
-        komsular.push(j);
-      });
-    } else {
-      // Metin: aynı bölgede (boş satırla ayrılan) ±4 satır
-      for (const yon of [-1, 1]) {
-        for (let j = i + yon, adim = 0; j >= 0 && j < satirlar.length && adim < 4; j += yon, adim++) {
-          const t = satirlar[j];
-          if (t.bolge !== s.bolge || !t.metin.trim() || tabloBasligi(t)) break;
-          komsular.push(j);
-        }
-      }
-    }
-    const firmaVar = [i, ...komsular].some((j) => firmaMi(satirlar[j].metin));
-    for (const j of [i, ...komsular]) {
+    const satirlarBlok = blok(i);
+    // Gerçek kişi kimliği (TC) görünen blok kişinindir: eczane gibi şahıs işletmesinde de açık adres maskelenir
+    const tcVar = satirlarBlok.some((j) => sonuc[j].some((b) => b.tur === 'tc'));
+    const firmaVar = satirlarBlok.some((j) => firmaMi(satirlar[j].metin));
+    let oncekiAdres = false;
+    for (const j of satirlarBlok) {
       const metin = satirlar[j].metin;
-      const etiket = AD_ETIKETI.exec(katla(metin));
-      const govde = etiket ? metin.slice(etiket[0].length) : metin;
-      if (adaBenzer(govde)) sonuc[j].push({ tur: 'kisi_adi', bas: etiket ? etiket[0].length : 0, son: metin.length });
-      else if (!firmaVar && adresMi(metin)) tumSatir(j, 'kisi_adresi');
+      const adres = (tcVar || !firmaVar) && (adresMi(metin) || (oncekiAdres && IL_ILCE.test(metin.trim())));
+      if (!adEkle(j) && adres) tumSatir(j, 'kisi_adresi');
+      oncekiAdres = adres;
     }
   });
-  return sonuc.map((liste) => liste.sort((a, b) => a.bas - b.bas));
+  return sonuc.map((liste) => liste
+    .filter((b, k) => liste.findIndex((c) => c.tur === b.tur && c.bas === b.bas && c.son === b.son) === k)
+    .sort((a, b) => a.bas - b.bas));
 }
 
 // Metin maskeleme: satırlar boş satırla ayrılan bölgelere bölünür. Döner: { metin, turler }
@@ -440,6 +491,47 @@ function satirKutulari(satir, bulgular) {
   return kutular;
 }
 
+// OCR satırını sütunlara böler. Fotoğrafta (eğik sayfa, iki sütunlu başlık) tesseract soldaki alıcı satırını aynı
+// yükseklikteki sağ sütunla ("Fatura No", "Senaryo") ve kâğıt dışındaki kırıntılarla tek satır sayabilir. Tek satır
+// sayılınca "E-posta:" etiketinden sonrası (yan sütun dahil) maskelenir, ad/adres satırı da tanınmaz. Kelimeler
+// arasında satır yüksekliğinin 4 katından geniş boşluk sütun ayrımıdır; etiketle ("Fatura No :") değer arası bölünmez.
+const ETIKET_SONU = /(?:\bNO|TCKN|VKN|T\.?\s?C\.?|TEL\.?|TELEFON|GSM|CEP|FAKS|E-?\s?POSTA|E-?\s?MAIL|IBAN|KIMLIK|SAYIN|ADI|SOYADI|ADRES\w*)\s*[:.]?$|:$/;
+function sutunlaraBol(satirlar) {
+  const cikti = [];
+  for (const s of satirlar) {
+    const tablo = (katla(s.metin).match(new RegExp(TABLO_BASLIGI.source, 'g')) || []).length >= 2;
+    const kelimeler = (Array.isArray(s.kelimeler) ? s.kelimeler : [])
+      .filter((k) => k && typeof k.metin === 'string' && k.metin && [k.x, k.y, k.genislik, k.yukseklik].every(Number.isFinite));
+    if (kelimeler.length < 2 || kelimeler.length !== s.kelimeler.length) {
+      cikti.push({ ...s, tablo });
+      continue;
+    }
+    const sirali = [...kelimeler].sort((a, b) => a.x - b.x);
+    const boylar = sirali.map((k) => k.yukseklik).sort((a, b) => a - b);
+    const h = Math.max(1, boylar[Math.floor(boylar.length / 2)]);
+    const gruplar = [[sirali[0]]];
+    for (const k of sirali.slice(1)) {
+      const grup = gruplar.at(-1);
+      const onceki = grup.at(-1);
+      const etiketBekliyor = ETIKET_SONU.test(katla(grup.map((g) => g.metin).join(' ')));
+      if (k.x - (onceki.x + onceki.genislik) > 4 * h && !etiketBekliyor) gruplar.push([k]);
+      else grup.push(k);
+    }
+    if (gruplar.length === 1) {
+      cikti.push({ ...s, tablo });
+      continue;
+    }
+    for (const grup of gruplar) {
+      const x = Math.min(...grup.map((k) => k.x));
+      const y = Math.min(...grup.map((k) => k.y));
+      const x1 = Math.max(...grup.map((k) => k.x + k.genislik));
+      const y1 = Math.max(...grup.map((k) => k.y + k.yukseklik));
+      cikti.push({ ...s, metin: grup.map((k) => k.metin).join(' '), x, y, genislik: x1 - x, yukseklik: y1 - y, kelimeler: grup, tablo });
+    }
+  }
+  return cikti;
+}
+
 // ---- Sunucuda yerel OCR (tesseract.js) ----
 // Döner: { png, satirlar: [{ metin, x, y, genislik, yukseklik, bolge, kelimeler: [{ metin, x, y, genislik, yukseklik }] }] }
 async function yerelSayfaOcr(veri, isci) {
@@ -501,7 +593,7 @@ async function gorselleriMaskele(gorseller, { ocr = null, adlar = null } = {}) {
       } catch {
         throw new MaskeHatasi('ocr_calismadi', NEDEN_METNI.ocr_calismadi);
       }
-      const satirlar = (okuma?.satirlar || []).filter((s) => s && typeof s.metin === 'string' && [s.x, s.y, s.genislik, s.yukseklik].every(Number.isFinite));
+      const satirlar = sutunlaraBol((okuma?.satirlar || []).filter((s) => s && typeof s.metin === 'string' && [s.x, s.y, s.genislik, s.yukseklik].every(Number.isFinite)));
       const yaziHarfi = satirlar.reduce((t, s) => t + s.metin.replace(/[^\p{L}\p{N}]/gu, '').length, 0);
       if (satirlar.length < 2 || yaziHarfi < 15) throw new MaskeHatasi('konum_yok', NEDEN_METNI.konum_yok);
       let resim;
@@ -527,5 +619,5 @@ async function gorselleriMaskele(gorseller, { ocr = null, adlar = null } = {}) {
 
 module.exports = {
   TURLER, tcGecerli, satirBulgulari, satirlariTara, metniMaskele, qrMaskele, gorselleriMaskele, MaskeHatasi, NEDEN_METNI,
-  pngCoz, griPngYaz, karart, kucult, yerelSayfaOcr
+  pngCoz, griPngYaz, karart, kucult, yerelSayfaOcr, sutunlaraBol
 };
