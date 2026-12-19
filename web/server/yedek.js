@@ -293,6 +293,18 @@ function yerelYedekOku(yol, sifre = yerelYedekSifresi()) {
   return { ...veri, tablolar: require('./totpYedek').yedekTotpAc(veri.tablolar, veri.totp_kasasi) };
 }
 
+// alis_rapor_kuyrugu türetilmiş iş kuyruğudur: fatura/gider satırları geri yüklenirken tetikleyiciler, yedeği alırken
+// işlenip silinmiş ay satırlarını yeniden yazar. Bu yüzden yedekteki her (şube, ay) satırı yerinde olmalı,
+// fazladan satır yalnızca tetikleyicilerden gelebilir. Satır eksikse ya da değişim sayacı küçüldüyse yedek bozuktur.
+function kuyrukSatirlariniDenetle(yedektekiler) {
+  const yuklenen = new Map(db.prepare('SELECT sube_id, ay, degisim FROM alis_rapor_kuyrugu').all()
+    .map((r) => [`${r.sube_id}|${r.ay}`, r.degisim]));
+  for (const x of yedektekiler) {
+    const d = yuklenen.get(`${x.sube_id}|${x.ay}`);
+    if (d === undefined || d < x.degisim) throw new YedekHatasi('"alis_rapor_kuyrugu" tablosunda satır sayısı yedekle eşleşmiyor.');
+  }
+}
+
 // Geri yükleme sonunda partileriEsitle(), stoğu partilerden fazla olan (ilaç, şube) çiftleri için
 // 'acilis' partisi ekler (uygulama açılışında da böyle). Yedeğin tüm parti satırları yerinde olmalı;
 // fazladan yalnızca bu açılış partileri olabilir.
@@ -350,6 +362,10 @@ function yedegiDogrula(dosya, ayar = {}) {
       for (const tablo of TABLO_SIRASI) {
         if (tablo === 'ilac_partileri') {
           partiSatirlariniDenetle(tablolar[tablo]);
+          continue;
+        }
+        if (tablo === 'alis_rapor_kuyrugu') {
+          kuyrukSatirlariniDenetle(tablolar[tablo]);
           continue;
         }
         const { n } = db.prepare(`SELECT COUNT(*) AS n FROM ${tablo}`).get();
