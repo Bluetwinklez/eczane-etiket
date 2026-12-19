@@ -1,5 +1,7 @@
 # Eczam-Kurulum.exe: tek dosyalık kurulum sihirbazı (Eczam paneli + gömülü Node.js + Eczane Etiket).
 # Derlenen dosya aynı makinede gerçekten kurulup denenir (kurulum\sihirbaz\deneme.ps1).
+# Elle atılan v* etiketiyle ya da surum-yayinla.yml'den workflow_call (girdi: tag) ile çalışır.
+# Sürüm sayfasını release.yml oluşturur; bu iş akışı yalnız dosya yükler.
 name: Kurulum Sihirbazi
 
 on:
@@ -17,13 +19,19 @@ on:
       - "web/server/surum.js"
       - "web/server/index.js"
       - ".github/workflows/kurulum-sihirbazi.yml"
+  workflow_call:
+    inputs:
+      tag:
+        description: "Yayin etiketi (or. v1.14.54)"
+        required: true
+        type: string
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: kurulum-sihirbazi-${{ github.ref }}
+  group: kurulum-sihirbazi-${{ inputs.tag || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,11 +43,15 @@ jobs:
     name: Eczam-Kurulum.exe (derle ve dene)
     runs-on: windows-latest
     timeout-minutes: 40
+    env:
+      # paket-hazirla.ps1 ve deneme.ps1 kararlı yayın etiketini buradan okur (boş: deneme paketi)
+      ECZAM_YAYIN_ETIKETI: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
 
     steps:
     - name: Check out repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
+        ref: ${{ inputs.tag || github.ref }}
         # Erisim anahtari .git klasorunde kalmasin (hicbir adim git push yapmiyor)
         persist-credentials: false
 
@@ -105,7 +117,11 @@ jobs:
 
   yayinla:
     name: Surume ekle
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Elle etiket: kendi hiz kapisi gecmeli. workflow_call: kapi release.yml'de; EczaneEtiket.exe
+    # kapidan gecmeden yuklenmedigi icin surum o gelmeden yayinlanmaz (taslak kalir).
+    if: >-
+      ${{ !cancelled() && needs.derle.result == 'success' &&
+      (inputs.tag != '' || (startsWith(github.ref, 'refs/tags/v') && needs.hiz-surum-kapisi.result == 'success')) }}
     needs: [derle, hiz-surum-kapisi]
     runs-on: ubuntu-latest
     permissions:
@@ -116,13 +132,26 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
-        ETIKET: ${{ github.ref_name }}
+        ETIKET: ${{ inputs.tag || github.ref_name }}
       run: |
+        set -euo pipefail
         gh run download "${{ github.run_id }}" -n Eczam-Kurulum -D cikti
-        # Surum sayfasini release.yml de olusturur; hangisi once biterse o olusturur
-        for deneme in 1 2 3 4 5 6; do
+        # Surum sayfasini (taslak) yalniz release.yml olusturur; burada yalniz beklenir (en cok 15 dk)
+        for deneme in $(seq 1 90); do
           if gh release view "$ETIKET" >/dev/null 2>&1; then break; fi
-          gh release create "$ETIKET" --generate-notes >/dev/null 2>&1 && break
+          if [ "$deneme" = 90 ]; then echo "::error::$ETIKET surum sayfasi olusmadi (release.yml)"; exit 1; fi
           sleep 10
         done
         gh release upload "$ETIKET" cikti/Eczam-Kurulum.exe cikti/Eczam-Kurulum.exe.sha256 --clobber
+        # Eksik dosya bekcisi: uc dosya da yuklendiyse taslagi yayinla (Latest), yoksa taslak kalir
+        varlik="$(gh release view "$ETIKET" --json assets --jq '.assets[].name')"
+        eksik=""
+        for d in EczaneEtiket.exe Eczam-Kurulum.exe Eczam-Kurulum.exe.sha256; do
+          grep -qxF "$d" <<<"$varlik" || eksik="$eksik $d"
+        done
+        if [ -n "$eksik" ]; then
+          echo "Taslak kaliyor, beklenen dosyalar:$eksik" | tee -a "$GITHUB_STEP_SUMMARY"
+        elif [ "$(gh release view "$ETIKET" --json isDraft --jq .isDraft)" = "true" ]; then
+          gh release edit "$ETIKET" --draft=false --latest
+          echo "$ETIKET yayinlandi (Latest)" | tee -a "$GITHUB_STEP_SUMMARY"
+        fi

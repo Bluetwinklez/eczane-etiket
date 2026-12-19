@@ -292,8 +292,9 @@ try {
   $surum = Get-Content -LiteralPath (Join-Path $Hedef 'surum.json') -Raw | ConvertFrom-Json
   Dogrula ($surum.commit -match '^[0-9a-f]{40}$') "surum.json commit: $($surum.commit)"
   Dogrula ($surum.kurulum -eq 'sihirbaz') 'surum.json kurulum türü'
-  if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cmatch '^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$') {
-    Dogrula ($surum.yayinEtiketi -ceq $env:GITHUB_REF_NAME) 'surum.json kararlı yayın etiketi'
+  $yayinEtiketi = if ($env:ECZAM_YAYIN_ETIKETI) { $env:ECZAM_YAYIN_ETIKETI } elseif ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { '' }
+  if ($yayinEtiketi -cmatch '^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$') {
+    Dogrula ($surum.yayinEtiketi -ceq $yayinEtiketi) 'surum.json kararlı yayın etiketi'
   } else {
     Dogrula ($null -eq $surum.yayinEtiketi) 'deneme paketinin kararlı yayın etiketi yok'
   }

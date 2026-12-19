@@ -1,0 +1,164 @@
+# Otomatik surum: main'e her birlesmede CHANGELOG.md'deki "## [Yayınlanmamış]" bolumune bakar.
+# Bolumde en az bir madde varsa surumu artirir (patch), main'e commit'ler, vX.Y.Z etiketini atar ve
+# release.yml + kurulum-sihirbazi.yml'yi AYNI kosuda workflow_call ile cagirir. Bolum yoksa/bossa hicbir sey yapmaz.
+#
+# Sir/PAT gerekmez: GITHUB_TOKEN ile atilan etiket ve push baska is akisini TETIKLEMEZ; bu yuzden
+# derleme is akislari workflow_call ile cagrilir. Ayni nedenle surum commit'i bu is akisini yeniden
+# baslatmaz; baslatsaydi da bolum artik bos oldugu icin yeni surum cikmazdi.
+name: Surum Yayinla
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+    inputs:
+      artir:
+        description: "Surum artirma turu"
+        type: choice
+        options: [ patch, minor ]
+        default: patch
+      zorla:
+        description: "[Yayınlanmamış] maddesi olmasa da bakim surumu cikar"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Iki birlesme ust uste gelirse sirayla calisir (iptal yok)
+concurrency:
+  group: surum-yayinla
+  cancel-in-progress: false
+
+jobs:
+  hazirla:
+    name: Surumu hazirla ve etiketle
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      yayin: ${{ steps.surum.outputs.yayin }}
+      etiket: ${{ steps.surum.outputs.etiket }}
+    steps:
+    - name: Check out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # Tetikleyen commit degil, main'in en son hali (sirada bekleyen birlesmeler de dahil olsun)
+        ref: main
+        # Bu is main'e surum commit'i ve etiket gonderir; yalniz depodaki betikler calisir, paket kurulmaz
+        persist-credentials: true
+
+    - name: Surumu artir, commit'le, etiketle
+      id: surum
+      env:
+        ARTIR: ${{ inputs.artir || 'patch' }}
+        ZORLA: ${{ inputs.zorla && '--zorla' || '' }}
+      run: |
+        set -euo pipefail
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        echo "yayin=false" >> "$GITHUB_OUTPUT"
+
+        artir() {
+          SURUM="$(node tool/surum-notu.js --artir "$ARTIR" $ZORLA)"
+        }
+
+        artir
+        if [ -z "$SURUM" ]; then
+          echo "CHANGELOG.md [Yayınlanmamış] bolumunde madde yok; surum cikarilmadi." | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        ETIKET="v$SURUM"
+        if git ls-remote --exit-code --tags origin "refs/tags/$ETIKET" >/dev/null; then
+          echo "::warning::$ETIKET etiketi zaten var; atlandi. Surum dosyalarini elle duzeltin."
+          echo "$ETIKET etiketi zaten var; surum cikarilmadi." >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+
+        git commit -qam "Eczam $SURUM sürümü"
+        if ! git push origin HEAD:main; then
+          # Yarista baska bir birlesme once geldi: en son main uzerine yeniden kur (rebase) ve bir kez dene.
+          # CHANGELOG cakismasi olmasin diye surum adimi en son main uzerinde bastan uygulanir. Force-push yok.
+          echo "Push reddedildi; en son main uzerinde yeniden deneniyor"
+          git fetch origin main
+          git reset -q --hard origin/main
+          artir
+          if [ -z "$SURUM" ]; then
+            echo "En son main'de yayinlanacak madde kalmadi; surum cikarilmadi." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          ETIKET="v$SURUM"
+          if git ls-remote --exit-code --tags origin "refs/tags/$ETIKET" >/dev/null; then
+            echo "::warning::$ETIKET etiketi zaten var; atlandi."
+            exit 0
+          fi
+          git commit -qam "Eczam $SURUM sürümü"
+          git push origin HEAD:main
+        fi
+
+        git tag "$ETIKET"
+        git push origin "refs/tags/$ETIKET"
+        echo "yayin=true" >> "$GITHUB_OUTPUT"
+        echo "etiket=$ETIKET" >> "$GITHUB_OUTPUT"
+        {
+          echo "## $ETIKET hazirlandi"
+          echo
+          node tool/surum-notu.js "$SURUM"
+        } >> "$GITHUB_STEP_SUMMARY"
+
+  windows-exe:
+    name: EczaneEtiket.exe
+    needs: hazirla
+    if: needs.hazirla.outputs.yayin == 'true'
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: write
+      actions: read
+    with:
+      tag: ${{ needs.hazirla.outputs.etiket }}
+
+  kurulum:
+    name: Eczam-Kurulum.exe
+    needs: hazirla
+    if: needs.hazirla.outputs.yayin == 'true'
+    uses: ./.github/workflows/kurulum-sihirbazi.yml
+    permissions:
+      contents: write
+      actions: read
+    with:
+      tag: ${{ needs.hazirla.outputs.etiket }}
+
+  bekci:
+    name: Eksik dosya bekcisi
+    needs: [hazirla, windows-exe, kurulum]
+    if: ${{ always() && needs.hazirla.outputs.yayin == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      ETIKET: ${{ needs.hazirla.outputs.etiket }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+    - name: Uc dosya yuklendi mi, surum yayinda mi
+      run: |
+        set -euo pipefail
+        if ! gh release view "$ETIKET" >/dev/null 2>&1; then
+          echo "::error::$ETIKET surum sayfasi yok"; exit 1
+        fi
+        varlik="$(gh release view "$ETIKET" --json assets --jq '.assets[].name')"
+        eksik=""
+        for d in EczaneEtiket.exe Eczam-Kurulum.exe Eczam-Kurulum.exe.sha256; do
+          grep -qxF "$d" <<<"$varlik" || eksik="$eksik $d"
+        done
+        if [ -n "$eksik" ]; then
+          echo "::error::$ETIKET taslak kaldi; eksik dosyalar:$eksik (EczaneEtiket.exe: ${{ needs.windows-exe.result }}, kurulum: ${{ needs.kurulum.result }})"
+          echo "$ETIKET taslak kaldi; eksik:$eksik" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+        fi
+        if [ "$(gh release view "$ETIKET" --json isDraft --jq .isDraft)" = "true" ]; then
+          gh release edit "$ETIKET" --draft=false --latest
+        fi
+        echo "$ETIKET yayinda; uc dosya da var." | tee -a "$GITHUB_STEP_SUMMARY"

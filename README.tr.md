@@ -429,8 +429,22 @@ eczane-etiket/
 Programın farklı ortamlarda sorunsuz çalışması için tüm dağıtım senaryoları hazırlanmıştır:
 
 ### 1. GitHub Releases ile Otomatik Dağıtım
-- Projeye bir sürüm etiketi (`git tag v1.7.0 && git push origin v1.7.0`) atıldığında GitHub Actions `.github/workflows/release.yml` iş akışı otomatik devreye girer.
-- Sanal bir Windows ortamında PyInstaller ile `EczaneEtiket.exe` derlenir ve doğrudan ilgili GitHub Release sayfasına eklenir.
+Sürüm elle çıkarılmaz; PR birleşince kendiliğinden çıkar:
+
+1. Kullanıcıya dönük her PR, `CHANGELOG.md` dosyasında en üstteki sürüm başlığının üstüne `## [Yayınlanmamış]` başlığı altında 1-3 sade madde ekler (başlık yoksa ekler).
+2. PR `main`'e birleşince `.github/workflows/surum-yayinla.yml` çalışır. `[Yayınlanmamış]` bölümünde madde varsa:
+   - sürüm bir artırılır (patch): `web/package.json`, `web/package-lock.json`, `eczane_etiket/__init__.py`, `pyproject.toml`; `## [Yayınlanmamış]` başlığı `## [X.Y.Z]` olur,
+   - bu değişiklik `github-actions` adına `main`'e gönderilir ve `vX.Y.Z` etiketi atılır,
+   - aynı koşuda `release.yml` (Windows hız kapısı + `EczaneEtiket.exe`) ve `kurulum-sihirbazi.yml` (`Eczam-Kurulum.exe` + `.sha256`) çağrılır.
+3. Sürüm sayfası önce **taslak** açılır; açıklaması CHANGELOG'daki o sürümün bölümüdür (altına GitHub'ın otomatik değişiklik listesi eklenir). Üç dosya da yüklenince yayınlanır ve "Latest" olur. Biri eksik kalırsa taslak kalır, iş kırmızı görünür; kurulu programlar taslağı görmez.
+4. Bölüm yoksa ya da boşsa hiçbir şey yapılmaz; her PR'da gereksiz sürüm çıkmaz. Üst üste birleşmeler sıraya girer.
+
+Elle kullanım:
+- Ara sürüm (minor) ya da madde olmadan bakım sürümü: Actions → "Surum Yayinla" → *Run workflow* (`artir`: patch/minor, `zorla`).
+- Elle etiket atmak (`git tag vX.Y.Z && git push origin vX.Y.Z`) hâlâ çalışır; sürüm dosyalarını ve CHANGELOG'u önce sizin güncellemeniz gerekir.
+- Bir sürümün notunu yerelde görmek için: `node tool/surum-notu.js 1.14.53` (`--durum`: bekleyen madde sayısı).
+
+Gizli anahtar ya da kişisel erişim anahtarı (PAT) gerekmez; iş akışları yalnız `GITHUB_TOKEN` kullanır.
 
 ### 2. Eczane İçi USB ile Taşınabilir (Portable) Dağıtım
 - `dist\EczaneEtiket.exe` dosyasını doğrudan bir USB belleğe kopyalayabilirsiniz.
