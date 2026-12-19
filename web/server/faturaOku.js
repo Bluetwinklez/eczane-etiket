@@ -78,7 +78,7 @@ const bosOlabilir = (tur, aciklama) => (tur === 'string'
 const SEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'vade_gunu', 'ettn', 'para_birimi', 'belge_tipi', 'mal_hizmet_toplam', 'kdv_haric', 'iskonto', 'kdv_dilimleri', 'kdv', 'toplam', 'kalemler', 'notlar', 'odeme_sekli', 'odeme_dayanak'],
+  required: ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'vade_gunu', 'ettn', 'para_birimi', 'belge_tipi', 'mal_hizmet_toplam', 'kdv_haric', 'iskonto', 'kdv_dilimleri', 'kdv', 'toplam', 'kalemler', 'notlar', 'odeme_sekli', 'odeme_dayanak', 'odendi_notu'],
   properties: {
     tedarikci_ad: bosOlabilir('string', 'Satıcı/depo unvanı'),
     tedarikci_vkn: bosOlabilir('string', 'Satıcının VKN veya TCKN numarası'),
@@ -111,6 +111,7 @@ const SEMA = {
     notlar: bosOlabilir('string', 'Okunamayan yerler veya dikkat edilmesi gerekenler (kısa)'),
     odeme_sekli: { type: 'string', enum: ['pesin', 'vadeli', 'haftalik', 'belirsiz'], description: 'Ödeme şekli: peşin, vadeli, haftalık; belgeden anlaşılmıyorsa belirsiz' },
     odeme_dayanak: bosOlabilir('string', 'Ödeme şeklinin dayandığı kısa ifade, ör. "Ortalama vade 60 gün"'),
+    odendi_notu: { type: 'boolean', description: 'Faturanın üzerine elle (kalemle) "Ödendi" yazılmışsa true, yoksa false' },
     kalemler: {
       type: 'array',
       description: 'Faturadaki her ürün satırı, sırasıyla; tüm sayfalar',
@@ -145,6 +146,11 @@ const TALIMAT = `Sen bir Türk eczanesinin alış faturası okuyucususun. Görse
 - Ödeme şeklini (peşin, vadeli, haftalık) odeme_sekli alanına, dayandığı kısa ifadeyi odeme_dayanak alanına yaz; anlaşılmıyorsa "belirsiz" ve boş metin. Kişi adı, adres, telefon yazma.
 - İade faturası ise belge_tipi "iade", fiyat farkı faturası ise "fiyat_farki", normal alış faturası ise "alis" olsun.
 - Tarih YYYY-MM-DD biçiminde olsun.
+- Fatura no, VKN, ETTN gibi kimlikleri rakam rakam, belgede yazdığı gibi kopyala; rakam ekleme, çıkarma, sıfır doldurma (e-fatura no çoğunlukla 3 karakter + yıl + 9 rakam = 16 karakter). "Fatura No" yoksa "E-Arşiv No"yu fatura_no'ya, "Düzenleme Tarihi"ni tarih'e yaz.
+- tedarikci_vkn yalnız satıcının (depo) VKN'sidir, genellikle satıcı unvanının yanındaki 10 haneli numara. "SAYIN" / alıcı (eczane) bloğundaki VKN/TCKN'yi (ör. "VD/VKN: ilçe / 11 hane") asla tedarikci_vkn'ye yazma.
+- "KDV'siz Toplam" KDV hariç toplamdır (kdv_haric); "Hesaplanan Katma Değer Vergisi" / "Hesaplanan KDV" toplam KDV'dir (kdv). İkisini karıştırma.
+- Satırlarda ayrı "Vade" (gün) sütunu varsa ve başlıkta vade yoksa vade_gunu en uzun satır vadesi olsun.
+- Faturanın üzerine elle (mavi kalem, el yazısı) "Ödendi" yazılmışsa odendi_notu true, yoksa false olsun.
 - Satıcının VKN'si, fatura no ve fatura tarihi genellikle sağ üstte ya da satıcı başlığındadır; belgede açıkça yazıyorsa null bırakma. Fatura tarihi hiç yoksa İrsaliye (düzenleme) tarihini tarih alanına yaz ve notlar'a "fatura tarihi yok, irsaliye tarihi kullanıldı" diye ekle; vade günü yazıyor ve vade tarihi yoksa vade tarihini tarih + vade günü olarak yaz.`;
 
 // Dış sağlayıcıya yalnız kişisel bilgisi maskelenmiş kopya gider (faturaKisiselMaske.gorselleriMaskele); qr da
@@ -265,7 +271,8 @@ function normalize(v, qr = null) {
     toplam: tutar(v && v.toplam),
     notlar: s(v && v.notlar),
     odeme_sekli: ['pesin', 'vadeli', 'haftalik'].includes(v && v.odeme_sekli) ? v.odeme_sekli : null,
-    odeme_dayanak: s(v && v.odeme_dayanak)?.slice(0, 120) || null
+    odeme_dayanak: s(v && v.odeme_dayanak)?.slice(0, 120) || null,
+    odendi_notu: v?.odendi_notu === true
   };
   qrUygula(baslik, qr);
   vadeTamamla(baslik);

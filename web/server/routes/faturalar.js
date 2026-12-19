@@ -588,6 +588,16 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
     qrUygula(veri.baslik, qr);
     // Yapay zekâ fatura no / tarih / VKN'yi boş bıraktıysa yerel okumadaki değer tamamlanır (dolu cevap ezilmez)
     if (OG.yzBosAlanlariTamamla(veri.baslik, yerel?.sonuc?.baslik).length) vadeTamamla(veri.baslik);
+    // Yapay zekânın numaraya eklediği/attığı tek rakam karekod ya da yerel okumadaki e-fatura numarasıyla düzeltilir;
+    // satıcı VKN'si eczanenin kendi numarasıysa (alıcı bloğundan okunmuş) yerel değer ya da boş yazılır
+    let yerelBaslik = yerel?.sonuc?.baslik || null;
+    if (!yerelBaslik && f.ocr_metin) {
+      try {
+        yerelBaslik = metindenFaturaCoz(f.ocr_metin, qr).baslik;
+      } catch { /* yerel metin çözülemezse yalnız karekod kullanılır */ }
+    }
+    if (!OG.faturaNoUzlastir(veri.baslik, qr?.fatura_no)) OG.faturaNoUzlastir(veri.baslik, yerelBaslik?.fatura_no);
+    OG.kendiVknAyikla(veri.baslik, yerelBaslik?.tedarikci_vkn);
     // Okuma surerken fatura silindiyse sonuc yazilmaz (sahipsiz satir kalmasin)
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -624,6 +634,8 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
         console.error('Fatura ogrenme kaydi yazilamadi', id, err.code || '');
       }
       odemeTespiti(id, null, { yzSekli: veri.baslik.odeme_sekli, yzDayanak: veri.baslik.odeme_dayanak });
+      // Elle yazılmış "Ödendi" notu: fatura peşin (ödendi) işaretlenir; kullanıcı ödeme şeklini değiştirerek geri alabilir
+      if (veri.baslik.odendi_notu === true) OSS.odendiNotuUygula(id, f.sube_id);
       const sonraki = anlikGoruntu(faturaGetir(id, f.sube_id), kalemlerGetir(id));
       olayKaydet({
         faturaId: id, subeId: f.sube_id, revizyon: art.revizyon, islemTuru: 'yz_oku',
