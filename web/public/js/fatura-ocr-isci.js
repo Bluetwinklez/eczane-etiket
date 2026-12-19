@@ -3,7 +3,7 @@
 // İleti sözleşmesi:
 //   { tur: 'yukle', taban } -> { tur: 'hazir' } | { tur: 'hata', mesaj }
 //   { tur: 'oku', id, genislik, yukseklik, veri (RGBA ArrayBuffer) }
-//     -> { tur: 'ilerleme', id, oran } ... { tur: 'sonuc', id, satirlar, olcum } | { tur: 'hata', id, mesaj }
+//     -> { tur: 'ilerleme', id, oran } ... { tur: 'sonuc', id, satirlar, metin, olcum } | { tur: 'hata', id, mesaj }
 // Satır: { metin, x, y, genislik, yukseklik, guven } (verilen görüntünün pikselinde; güven = tanıyıcının ölçtüğü olasılık, 0-100)
 (function (kapsam) {
   const DET_EN_UZUN = 2048; // metin bulma girişi (uzun kenar, 32'nin katı)
@@ -233,6 +233,20 @@
     });
   }
 
+  // Sayfanın düz metni: satırlaraDiz çıktısından, satır başına boşluklar tekleştirilir (en çok 500 karakter, 2000 satır).
+  // Tarayıcıdaki okuma (fatura-ocr.js, ocr_metin) ve sunucudaki okuma (faturaSayfaOcr, öğrenen okumanın yerel ayrıştırması)
+  // bu tek işlevi kullanır: aynı sayfadan aynı metin çıkar.
+  function sayfaMetni(satirlar) {
+    const cikti = [];
+    for (const s of satirlar || []) {
+      const metin = String(s?.metin || '').replace(/\s+/g, ' ').trim();
+      if (!metin || ![s.x, s.y, s.genislik, s.yukseklik].every(Number.isFinite)) continue;
+      cikti.push(metin.slice(0, 500));
+      if (cikti.length >= 2000) break;
+    }
+    return cikti.join('\n').trim();
+  }
+
   // ---------- Sayfa yönü (yan ya da ters çekilmiş sayfa) ----------
   // Görüntüyü saat yönünde 90/180/270 derece döndürür. img: { data, width, height }; kanal: piksel başına öğe (RGBA 4, gri 1).
   // Çıktı dizisi girişle aynı türdedir (işçide de sunucuda da aynı bellek alanında kalır).
@@ -402,7 +416,7 @@
     }
     let satirlar = satirlaraDiz(kutular);
     if (yon) satirlar = satirlar.map((s) => ({ ...s, ...kutuGeriCevir(s, yon, img.width, img.height) }));
-    return { satirlar, olcum: { kutu: kutular.length, yon, yonMs: t1 - t0, detMs: t2 - t1, recMs: Date.now() - t2 } };
+    return { satirlar, metin: sayfaMetni(satirlar), olcum: { kutu: kutular.length, yon, yonMs: t1 - t0, detMs: t2 - t1, recMs: Date.now() - t2 } };
   }
 
   const hataMetni = (e) => (e && e.message ? e.message : String(e || 'bilinmeyen hata')).slice(0, 300);
@@ -431,7 +445,7 @@
   // _ic: saf işlevler (birim testleri için)
   kapsam.FaturaOcrIsci = {
     _ic: {
-      sozlukCoz, tensorVerisi, detBoyutu, kutulariBul, ctcCoz, kutuSinir, satirlaraDiz,
+      sozlukCoz, tensorVerisi, detBoyutu, kutulariBul, ctcCoz, kutuSinir, satirlaraDiz, sayfaMetni,
       goruntuDondur, kutuGeriCevir, ornekCikar, detCalistir, recCalistir, yonOlc, yonBul, okuMotor
     }
   };
