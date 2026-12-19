@@ -560,7 +560,9 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
     try {
       const gorseller = sayfalar(id).map((s) => ({ tur: s.tur, veri: fs.readFileSync(s.yol) }));
       const adlar = require('../kisiselVeriMaske').musteriAdlari();
-      const sayfaMaskesi = await gorselleriMaskele(gorseller, { ocr: app?.locals.faturaSayfaOcr || null, adlar });
+      // Kişi adının (eczacı adı) yerine şubenin eczane adı yazılır; ad yoksa "ECZANE"
+      const eczaneAdi = db.prepare('SELECT ad FROM subeler WHERE id = ?').get(f.sube_id)?.ad || null;
+      const sayfaMaskesi = await gorselleriMaskele(gorseller, { ocr: app?.locals.faturaSayfaOcr || null, adlar, eczaneAdi });
       const qrMaskesi = qrMaskele(qr, { adlar });
       maske = { gorseller: sayfaMaskesi.gorseller, qr: qrMaskesi.qr, turler: [...new Set([...sayfaMaskesi.turler, ...qrMaskesi.turler])] };
     } catch (err) {

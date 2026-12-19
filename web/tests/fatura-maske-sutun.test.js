@@ -110,7 +110,14 @@ test('kutu: karartma yalnız alıcının kişisel kelimelerine düşer, sağ sü
   const cikti = M.pngCoz(gorseller[0].veri);
   const piksel = (k) => cikti.gri[(k.y + 8) * cikti.genislik + k.x + Math.floor(k.genislik / 2)];
   const kelime = (metin) => satirlar.flatMap((s) => s.kelimeler).find((k) => k.metin === metin);
-  for (const gizli of ['AYSE', 'Lale', 'Gul', 'ISTANBUL', 'E-Mail/Tel:ayse@example.com', '5550000', TC]) assert.equal(piksel(kelime(gizli)), 0, `${gizli} karartılmalı`);
+  for (const gizli of ['Lale', 'Gul', 'ISTANBUL', 'E-Mail/Tel:ayse@example.com', '5550000', TC]) assert.equal(piksel(kelime(gizli)), 0, `${gizli} karartılmalı`);
+  // Kişi adı beyazla silinir, yerine eczane adı yazılır: özgün yazı (60) kalmaz, yalnız beyaz zemin ve siyah yazı vardır
+  for (const ad of ['AYSE', 'ORNEK']) {
+    const k = satirlar[4].kelimeler.find((w) => w.metin === ad);
+    const degerler = new Set();
+    for (let y = k.y; y < k.y + k.yukseklik; y++) for (let x = k.x; x < k.x + k.genislik; x++) degerler.add(cikti.gri[y * cikti.genislik + x]);
+    assert.ok(!degerler.has(60) && degerler.has(255), `${ad} silinmeli: ${[...degerler]}`);
+  }
   for (const kalir of [VKN, 'ECZANESI', 'DEPOSU', 'Senaryo', 'TEMELFATURA', 'Tarihi', '12.11.2026', 'Fatura', FATURA_NO, 'IRS2026000123', ETTN, '|', '8699546090110', '2.880,00']) {
     assert.equal(piksel(kelime(kalir)), 60, `${kalir} korunmalı`);
   }
@@ -118,19 +125,14 @@ test('kutu: karartma yalnız alıcının kişisel kelimelerine düşer, sağ sü
   for (let y = 0; y < yukseklik; y++) for (let x = 690; x < genislik; x++) assert.notEqual(cikti.gri[y * genislik + x], 0, `(${x},${y}) karartılmamalı`);
 });
 
-test('gerçek yerel OCR: eğik çekilmiş iki sütunlu sentetik fatura fotoğrafı', async () => {
+test('gerçek yerel OCR (PP-OCRv5): eğik çekilmiş iki sütunlu sentetik fatura fotoğrafı', async () => {
   const veri = fs.readFileSync(path.join(__dirname, 'ornekler', 'fatura-maske-iki-sutun.png'));
-  const { gorseller } = await M.gorselleriMaskele([{ tur: 'image/png', veri }]);
-  const T = require('tesseract.js');
-  const dil = path.join(path.dirname(require.resolve('@tesseract.js-data/tur/package.json')), '4.0.0_best_int');
-  const isci = await T.createWorker('tur', 1, { langPath: dil, gzip: true, cacheMethod: 'none', errorHandler: () => {} });
-  let okunan;
-  try {
-    okunan = (await isci.recognize(gorseller[0].veri)).data.text;
-  } finally {
-    await isci.terminate();
-  }
+  const { gorseller } = await M.gorselleriMaskele([{ tur: 'image/png', veri }], { eczaneAdi: 'Deneme Eczanesi' });
+  const { kelimeler } = await require('../server/faturaSayfaOcr').oku(M.pngCoz(gorseller[0].veri));
+  const okunan = kelimeler.map((k) => k.metin).join(' ');
   for (const gizli of [TC, 'AYSE', 'Lale', 'Gul Sok', 'example', '5550000']) assert.ok(!okunan.includes(gizli), `${gizli} görüntüde kalmamalı:\n${okunan}`);
+  // Eczacı adının yerine eczane adı yazıldı (DENEME ECZANESI iki kez: unvan ve ad satırı)
+  assert.equal(okunan.toLocaleUpperCase('tr-TR').split('DENEME ECZANES').length - 1, 2, okunan);
   for (const kalir of [VKN, FATURA_NO, '12.11.2026', 'IRS2026000123', 'DENEME ECZANES', '8699546090110', '2.880,00', 'TEMELFATURA', '4a7b-8c9d']) {
     assert.ok(okunan.includes(kalir), `${kalir} okunmalı:\n${okunan}`);
   }
