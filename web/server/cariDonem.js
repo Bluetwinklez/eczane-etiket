@@ -129,12 +129,37 @@ function cariDonemi(sube, { bas, bit }, hareketler = cariHareketleri(sube)) {
     para_birimleri: [...paraGruplari.values()].sort((a, b) => a.para_birimi.localeCompare(b.para_birimi)).map(tutarlariCevir) };
 }
 
+// Ters kayıt (ters_hareket_id) yalnızca kendi asıl hareketini kapatır; başka belgeler için mahsup havuzuna girmez.
+// Asıl hareket listede yoksa (ör. tarih süzgeci) ters kayıt sıradan hareket gibi kalır.
+function tersKayitNetleri(hareketler) {
+  const idler = new Set(hareketler.map((h) => h.id));
+  const net = new Map();
+  const atla = new Set();
+  for (const h of hareketler) {
+    const tutar = isaretliTutar(h);
+    if (!h.ters_hareket_id || !idler.has(h.ters_hareket_id) || tutar === null) continue;
+    atla.add(h.id);
+    net.set(h.ters_hareket_id, (net.get(h.ters_hareket_id) || 0n) + tutar);
+  }
+  return { net, atla };
+}
+
+// Asıl hareketin ters kayıtlardan sonra kalan işaretli etkisi; tamamen ya da fazlasıyla terslenmişse 0.
+function netIsaretliTutar(h, net) {
+  const tutar = isaretliTutar(h);
+  if (tutar === null || !net.has(h.id)) return tutar;
+  const kalan = tutar + net.get(h.id);
+  return kalan === 0n || (kalan > 0n) !== (tutar > 0n) ? 0n : kalan;
+}
+
 // Eski vade sırası korunur. Mahsup her tedarikçinin aynı şube ve para birimindeki hareketlerine uygulanır.
 function acikCariFaturalari(hareketler) {
   const gruplar = new Map();
+  const { net, atla } = tersKayitNetleri(hareketler);
   for (const h of hareketler) {
-    const tutar = isaretliTutar(h);
-    if (!h.para_birimi || tutar === null) continue;
+    if (atla.has(h.id)) continue;
+    const tutar = netIsaretliTutar(h, net);
+    if (!h.para_birimi || tutar === null || tutar === 0n) continue;
     const anahtar = `${h.sube_id}:${h.tedarikci_id}:${h.para_birimi}`;
     if (!gruplar.has(anahtar)) gruplar.set(anahtar, { faturalar: [], mahsup: 0n });
     const g = gruplar.get(anahtar);
@@ -170,4 +195,5 @@ function cariRaporSatirlari(donem) {
     ({ kalem: `${etiket} (${g.para_birimi})`, tutar: g[alan], para_birimi: g.para_birimi })));
 }
 
-module.exports = { cariDonemOku, cariDonemi, cariHareketleri, acikCariFaturalari, cariBakiye, hareketGunu, cariRaporSatirlari };
+module.exports = { cariDonemOku, cariDonemi, cariHareketleri, acikCariFaturalari, cariBakiye, hareketGunu, cariRaporSatirlari,
+  tersKayitNetleri, netIsaretliTutar };
