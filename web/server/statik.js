@@ -152,6 +152,15 @@ const OCR_DOSYALARI = {
   '/ocr/dil/tur.traineddata.gz': path.join(ocrDil, '4.0.0_best_int', 'tur.traineddata.gz')
 };
 
+// Yerel fatura OCR (PP-OCRv5, public/js/fatura-ocr-isci.js): onnxruntime-web paketinden yalnız tek WASM çekirdeği ve
+// onu yükleyen modül sunulur. Kurulum paketi de yalnız bu iki dosyayı tutar (kurulum/sihirbaz/paket-hazirla.ps1).
+// Paket "exports" alanı package.json'u açmadığı ve kurulumda dist budandığı için klasör arama yollarından bulunur.
+const ortKutuphane = (require.resolve.paths('onnxruntime-web') || [])
+  .map((d) => path.join(d, 'onnxruntime-web'))
+  .find((d) => fs.existsSync(path.join(d, 'package.json'))) || path.join(__dirname, '..', 'node_modules', 'onnxruntime-web');
+const PADDLE_ORT_DOSYALARI = ['ort.wasm.bundle.min.mjs', 'ort-wasm-simd-threaded.wasm'];
+const PADDLE_DOSYALARI = Object.fromEntries(PADDLE_ORT_DOSYALARI.map((ad) => [`/ocr/paddle/${ad}`, path.join(ortKutuphane, 'dist', ad)]));
+
 // PDF faturalar tarayicida resme cevrilir (pdf.js); yalnizca tarayici derlemesi sunulur
 const pdfKutuphane = path.dirname(require.resolve('pdfjs-dist/package.json'));
 const PDF_DOSYALARI = {
@@ -316,6 +325,12 @@ function statikSunucu({ kok = KOK, manifestYolu = MANIFEST_YOLU } = {}) {
       kutuphaneDosyasiniGonder(res, dosya, next);
     });
   }
+  for (const [adres, dosya] of Object.entries(PADDLE_DOSYALARI)) {
+    router.get(adres, (req, res, next) => {
+      res.type(adres.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
+      kutuphaneDosyasiniGonder(res, dosya, next);
+    });
+  }
   for (const [adres, dosya] of Object.entries(PDF_DOSYALARI)) {
     router.get(adres, (req, res, next) => {
       // Modul betigi: tarayici yalnizca JavaScript turuyle yukler
@@ -343,4 +358,4 @@ function statikSunucu({ kok = KOK, manifestYolu = MANIFEST_YOLU } = {}) {
 
 if (require.main === module) statikManifestiYaz(undefined, undefined, { kurulumIcin: true });
 
-module.exports = { statikSunucu, surumHesapla, sayfaHazirla, swHazirla, statikManifestiYaz };
+module.exports = { statikSunucu, surumHesapla, sayfaHazirla, swHazirla, statikManifestiYaz, PADDLE_ORT_DOSYALARI };

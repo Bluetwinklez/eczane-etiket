@@ -1,7 +1,13 @@
-// Tarayicida cevrimdisi yerel fatura OCR yardimcisi (Tesseract.js).
+// Tarayicida cevrimdisi yerel fatura OCR yardimcisi.
+// Motor: PP-OCRv5 mobile (metin bulma + Latin okuma, onnxruntime-web WASM) ayrı bir işçide (fatura-ocr-isci.js) çalışır.
+// PP-OCRv5 yüklenemezse (eski tarayıcı, WASM SIMD yok, dosya eksik) eski motor Tesseract.js (Türkçe) kullanılır.
 // Ortak API: window.FaturaOCR.oku(sayfalar, ilerleme) -> metin; okuAyrintili(...) -> { metin, konumlar, motor }
 (function () {
   const MOTOR = 'tesseract.js-tur';
+  const PADDLE_MOTOR = 'pp-ocrv5-mobile-latin';
+  const PADDLE_ISCI = '/js/fatura-ocr-isci.js';
+  const PADDLE_TABAN = '/ocr/paddle/';
+  const PADDLE_YUKLEME_MS = 120000;
   // Tarayicida Tesseract.js kutuphanesini bir kez yukler; hata halinde yeniden denemeye izin verir.
   let ocrYukleniyor = null;
   const ocrYukle = () => {
@@ -402,12 +408,8 @@
     return worker.recognize(tuval, {}, { text: true, blocks: true });
   }
 
-  // Ayrıntılı okuma: { metin, konumlar: [{ sayfa, genislik, yukseklik, satirlar }], motor }. Belge cihazdan çıkmaz.
-  async function okuAyrintili(sayfalar, ilerleme) {
-    const liste = Array.isArray(sayfalar) ? sayfalar.filter(Boolean) : [];
-    if (!liste.length) return { metin: '', konumlar: [], motor: MOTOR };
-    const bildir = typeof ilerleme === 'function' ? ilerleme : () => {};
-    bildir('Yerel OCR modülü hazırlanıyor…');
+  // Yedek motor: Tesseract.js (Türkçe). Yalnız PP-OCRv5 yüklenemediğinde kullanılır.
+  async function tesseractOku(liste, bildir) {
     let worker = null;
     try {
       const T = await ocrYukle();
@@ -455,10 +457,163 @@
     }
   }
 
+
+  // ---------- PP-OCRv5 (işçide) ----------
+  // Sayfa görseli ana iş parçacığında çözülür (tarayıcı JPEG/PNG çözer, EXIF yönünü uygular), RGBA olarak işçiye aktarılır.
+  const PADDLE_EN_COK_PIKSEL = 12e6;
+  function paddleOlcek(gen, yuk) {
+    return Math.min(1, Math.sqrt(PADDLE_EN_COK_PIKSEL / Math.max(1, gen * yuk)));
+  }
+
+  async function gorselYukle(url) {
+    return new Promise((tamam, hata) => {
+      const i = new Image();
+      i.onload = () => tamam(i);
+      i.onerror = () => hata(new Error('Fatura sayfası yüklenemedi'));
+      i.src = url;
+    });
+  }
+
+  // İşçi satırlarını (işlenen görüntü pikseli) taban düzlemine (en çok 2200 piksel, Tesseract yoluyla aynı) çevirir.
+  function paddleSatirlari(satirlar, carpan) {
+    const yuvarla = (v) => Math.round(v * 10) / 10;
+    const cikti = [];
+    for (const s of satirlar || []) {
+      const metin = String(s?.metin || '').replace(/\s+/g, ' ').trim();
+      if (!metin || ![s.x, s.y, s.genislik, s.yukseklik].every(Number.isFinite)) continue;
+      const guven = Number.isFinite(s.guven) ? Math.max(0, Math.min(100, Math.round(s.guven * 10) / 10)) : null;
+      cikti.push({ metin: metin.slice(0, 500), x: yuvarla(Math.max(0, s.x) * carpan), y: yuvarla(Math.max(0, s.y) * carpan), genislik: yuvarla(s.genislik * carpan), yukseklik: yuvarla(s.yukseklik * carpan), guven });
+      if (cikti.length >= 2000) break;
+    }
+    return cikti;
+  }
+
+  // İşçiyi başlatır ve modelleri yükler. Hata: PP-OCRv5 kullanılamaz (yedek motora geçilir).
+  function paddleBaslat() {
+    return new Promise((tamam, hata) => {
+      let isci;
+      try {
+        if (typeof Worker !== 'function' || typeof WebAssembly !== 'object') throw new Error('Tarayıcı işçi/WASM desteklemiyor');
+        isci = new Worker(PADDLE_ISCI, { type: 'module', name: 'fatura-ocr' });
+      } catch (e) {
+        hata(e);
+        return;
+      }
+      let bitti = false;
+      const bekleyen = new Map();
+      let sira = 0;
+      const kapat = () => {
+        isci.terminate();
+        for (const b of bekleyen.values()) b.hata(new Error('Yerel OCR durduruldu.'));
+        bekleyen.clear();
+      };
+      const sure = setTimeout(() => son(new Error('PP-OCRv5 zamanında yüklenemedi')), PADDLE_YUKLEME_MS);
+      function son(e) {
+        if (bitti) return;
+        bitti = true;
+        clearTimeout(sure);
+        if (e) {
+          kapat();
+          hata(e);
+          return;
+        }
+        tamam({
+          oku(img, ilerleme) {
+            const id = ++sira;
+            return new Promise((t, h) => {
+              bekleyen.set(id, { tamam: t, hata: h, ilerleme });
+              isci.postMessage({ tur: 'oku', id, genislik: img.width, yukseklik: img.height, veri: img.data.buffer }, [img.data.buffer]);
+            });
+          },
+          kapat
+        });
+      }
+      isci.addEventListener('error', (olay) => {
+        if (olay && typeof olay.preventDefault === 'function') olay.preventDefault();
+        const e = new Error('Yerel OCR işçisi çalışmadı' + (olay?.message ? `: ${olay.message}` : ''));
+        if (!bitti) son(e);
+        else {
+          for (const b of bekleyen.values()) b.hata(e);
+          bekleyen.clear();
+        }
+      });
+      isci.addEventListener('message', (olay) => {
+        const m = olay.data || {};
+        if (m.tur === 'hazir') return son(null);
+        if (m.tur === 'hata' && m.id == null) return son(new Error(m.mesaj || 'PP-OCRv5 yüklenemedi'));
+        const b = bekleyen.get(m.id);
+        if (!b) return;
+        if (m.tur === 'ilerleme') b.ilerleme?.(m.oran);
+        else if (m.tur === 'sonuc') { bekleyen.delete(m.id); b.tamam(m); }
+        else if (m.tur === 'hata') { bekleyen.delete(m.id); b.hata(new Error(m.mesaj || 'Yerel OCR sayfayı okuyamadı.')); }
+      });
+      isci.postMessage({ tur: 'yukle', taban: PADDLE_TABAN });
+    });
+  }
+
+  async function paddleOku(motor, liste, bildir) {
+    const parcalar = [];
+    const konumlar = [];
+    const olcumler = [];
+    const bas = performance.now();
+    for (let i = 0; i < liste.length; i++) {
+      const etiket = liste.length > 1 ? `Sayfa ${i + 1} / ${liste.length}: ` : '';
+      bildir(`${etiket}Yerel OCR metni okuyor…`);
+      const t0 = performance.now();
+      const img = await gorselYukle(liste[i]);
+      const W = img.naturalWidth || img.width;
+      const H = img.naturalHeight || img.height;
+      const s = paddleOlcek(W, H);
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(W * s));
+      c.height = Math.max(1, Math.round(H * s));
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height);
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, 0, 0, c.width, c.height);
+      const veri = g.getImageData(0, 0, c.width, c.height);
+      c.width = 1;
+      c.height = 1;
+      const sonuc = await motor.oku(veri, (oran) => bildir(`${etiket}Yerel OCR metni okuyor… %${Math.round((oran || 0) * 100)}`));
+      // Konumlar Tesseract yoluyla aynı düzlemde: özgün görsel en çok 2200 piksele küçültülmüş
+      const tabanOran = Math.min(1, 2200 / Math.max(W, H, 1));
+      const satirlar = paddleSatirlari(sonuc.satirlar, tabanOran / s);
+      const metin = satirlar.map((x) => x.metin).join('\n').trim();
+      if (metin) parcalar.push(`--- SAYFA ${i + 1} ---\n${metin}`);
+      if (satirlar.length) konumlar.push({ sayfa: i + 1, genislik: Math.max(1, Math.round(W * tabanOran)), yukseklik: Math.max(1, Math.round(H * tabanOran)), satirlar });
+      olcumler.push({ sayfa: i + 1, boyut: `${veri.width}x${veri.height}`, ...(sonuc.olcum || {}), okumaMs: Math.round(performance.now() - t0) });
+    }
+    const sureMs = Math.round(performance.now() - bas);
+    if (typeof console !== 'undefined' && console.info) console.info('Yerel OCR (PP-OCRv5) süresi', sureMs, 'ms', olcumler);
+    return { metin: parcalar.join('\n'), konumlar, motor: PADDLE_MOTOR, sureMs, olcumler };
+  }
+
+  // Ayrıntılı okuma: { metin, konumlar: [{ sayfa, genislik, yukseklik, satirlar }], motor }. Belge cihazdan çıkmaz.
+  async function okuAyrintili(sayfalar, ilerleme) {
+    const liste = Array.isArray(sayfalar) ? sayfalar.filter(Boolean) : [];
+    if (!liste.length) return { metin: '', konumlar: [], motor: PADDLE_MOTOR };
+    const bildir = typeof ilerleme === 'function' ? ilerleme : () => {};
+    bildir('Yerel OCR modülü hazırlanıyor…');
+    let motor;
+    try {
+      motor = await paddleBaslat();
+    } catch (e) {
+      // Yalnız yükleme hatasında yedek motor; okuma hatası kullanıcıya gösterilir
+      if (typeof console !== 'undefined' && console.warn) console.warn('PP-OCRv5 yüklenemedi, Tesseract kullanılıyor:', e && e.message);
+      return tesseractOku(liste, bildir);
+    }
+    try {
+      return await paddleOku(motor, liste, bildir);
+    } finally {
+      motor.kapat();
+    }
+  }
+
   async function oku(sayfalar, ilerleme) {
     return (await okuAyrintili(sayfalar, ilerleme)).metin;
   }
 
   // _ic: saf ön işleme işlevleri (birim testleri için)
-  window.FaturaOCR = { oku, okuAyrintili, _ic: { kagitBul, aydinlatmaDuzelt, egimBul, olcekBul, griyeCevir, hazirla: ocrGoruntuHazirla } };
+  window.FaturaOCR = { oku, okuAyrintili, _ic: { kagitBul, aydinlatmaDuzelt, egimBul, olcekBul, griyeCevir, hazirla: ocrGoruntuHazirla, paddleOlcek, paddleSatirlari } };
 })();

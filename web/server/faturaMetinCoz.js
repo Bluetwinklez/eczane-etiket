@@ -1,4 +1,4 @@
-// Yerel OCR (Tesseract) metninden Turkce eczane deposu alis/iade/fiyat farki faturasi ayristirici.
+// Yerel OCR (PP-OCRv5; yedek: Tesseract) metninden Turkce eczane deposu alis/iade/fiyat farki faturasi ayristirici.
 // Dis AI saglayici kapaliyken cevrimdisi calisir; sonuc faturaOku.normalize ile dogrulanir.
 const { sayiCoz, normalize } = require('./faturaOku');
 const { gecerliGun, yerelGun } = require('./zaman');
@@ -634,6 +634,8 @@ function kalemSatiriCoz(satir, gurultulu = false) {
 
   // Baştaki sıra numarasını temizle (ör. "1 PAROL ...")
   let calis = satir.replace(/^\s*\d{1,3}[.)]?\s+/, '').trim();
+  // OCR ürün adının son harfini barkoda yapıştırabilir ("IKI8699...") ; yalnız kontrol hanesi tutan 13 hane ayrılır
+  calis = calis.replace(/([A-Za-zÇĞİÖŞÜçğıöşü])(\d{13})(?=\s|$)/g, (eslesme, harf, sayi) => (gtinGecerli(sayi) ? `${harf} ${sayi}` : eslesme));
   let parti_no = null;
   let skt = null;
   let iskonto_orani = null;

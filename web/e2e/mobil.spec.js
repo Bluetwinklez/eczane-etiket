@@ -271,6 +271,8 @@ test('mobil fatura taslağı yeniden açılır, yanıt kaybolursa aynı istekle 
 
 test('Mobil Fatura Tara seçili yerel OCR ile fotoğrafı ve okunan kalemleri kaydeder', async ({ page, eczam }) => {
   const faturaNo = 'MOB2026000000001';
+  // PP-OCRv5 işçisi yüklenemezse yedek motor (Tesseract) kullanılır; burada sahte Tesseract'a düşülür
+  await page.route('**/js/fatura-ocr-isci.js', (r) => r.abort());
   await page.addInitScript((no) => {
     let deneme = 0;
     globalThis.Tesseract = {
