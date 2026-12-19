@@ -719,6 +719,7 @@
     { k: 'muhasebe', ad: 'Muhasebe', ikon: 'hesap', renk: 'bg-mor', yetkili: true },
     { k: 'mal-kabul', ad: 'Mal kabul', ikon: 'kamyon', renk: 'bg-turuncu', yetkili: true },
     { k: 'fatura-tara', ad: 'Fatura tara', ikon: 'fatura', renk: 'bg-sari', yetkili: true },
+    { k: 'depo-cari', ad: 'Depo cari', ikon: 'hesap', renk: 'bg-mor', yetkili: true },
     { k: 'hatirlatma', ad: 'Hatırlatma', ikon: 'zil', renk: 'bg-pembe' },
     { k: 'gun-sonu', ad: 'Gün sonu', ikon: 'grafik', renk: 'bg-mor', yetkili: true },
     { k: 'siparisler', ad: 'Siparişler', ikon: 'siparis', renk: 'bg-krem', yetkili: true },

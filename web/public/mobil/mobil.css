@@ -645,6 +645,17 @@ body.karekod-zemin .alt-gezinme a.aktif span { position: static; width: auto; he
 .ft-kalem-form-dugmeler { display: flex; gap: 8px; flex-wrap: wrap; }
 .ft-kalem-onay-alan { display: grid; gap: 8px; margin-top: 8px; }
 .ft-kalem-durum { font-weight: 700; font-size: 0.9rem; }
+.ft-kalem-islem-alan { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ft-kalem-islem-alan .hap { min-height: 44px; min-width: 44px; white-space: normal; }
+.ft-kalem-islem-alan .hap.kirmizi { box-shadow: inset 0 0 0 2px var(--kirmizi); }
+.ft-islem-onay { margin-bottom: env(safe-area-inset-bottom); }
+.ft-islem-onay h2 { margin: 0 0 8px; font-size: 1.1rem; }
+.ft-islem-onay .hap { min-height: 44px; }
+.ft-islem-onay .hap.siyah { width: auto; padding: 10px 18px; font-size: 14px; }
+.ft-kalem-alan textarea { width: 100%; box-sizing: border-box; min-height: 88px; padding: 8px 10px; border: var(--k); border-radius: 10px; background: var(--beyaz); color: var(--metin); font: inherit; }
+.ft-cari-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ft-cari-satir { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 44px; padding: 10px 12px; background: var(--beyaz); border: var(--k); border-radius: 12px; color: var(--metin); }
+.ft-cari-satir small { display: block; color: var(--gri); }
 .ft-kalem-kontrol { display: grid; gap: 8px; background: var(--zemin-duz); padding: 10px; border-radius: 12px; }
 .ft-kalem-kontrol-oge { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; font-size: 0.9rem; }
 .ft-kalem-kontrol-oge input { width: 20px; height: 20px; margin-top: 2px; flex: none; }

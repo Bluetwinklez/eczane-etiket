@@ -339,6 +339,12 @@ function kabulKaydet(req) {
       fatura = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, subeId);
     }
   }
+  // Aynı teslim isteği anahtarıyla yeniden deneme (ağ zaman aşımı): ikinci kayıt açılmaz, ilk başarılı sonuç döner
+  if (fatura && typeof req.body.teslim_istek_anahtari === 'string' && /^[a-f0-9]{32}$/.test(req.body.teslim_istek_anahtari)) {
+    const ayniIstek = db.prepare(`SELECT id FROM mal_kabulleri WHERE sube_id = ? AND fatura_id = ? AND teslim_istek_anahtari = ?
+      AND geri_alma_tarihi IS NULL ORDER BY id LIMIT 1`).get(subeId, fatura.id, req.body.teslim_istek_anahtari);
+    if (ayniIstek) return yanit(200, { ...kabulGetir(ayniIstek.id), tekrar: true });
+  }
   if (fatura?.mal_kabul_id) return yanit(409, { error: `Bu fatura zaten mal kabul #${fatura.mal_kabul_id} ile stoğa alındı` });
   if (fatura?.iptal_tarihi) return yanit(409, { error: 'İptal edilmiş fatura stoğa alınamaz.', kod: 'fatura_iptal' });
   if (fatura && belgeAdaylari(subeId, fatura, { haricId: fatura.id }).kesin.length) {
