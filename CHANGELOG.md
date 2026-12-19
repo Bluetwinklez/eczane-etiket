@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.80]
+
+### Fatura
+
+- "Yapay zekâ ile oku" ile yüklenen faturalarda öğrenen okuma artık çalışıyor: aynı depodan gelen faturalar yerel okumayla karşılaştırılıp depo kuralları öğreniliyor.
+- Depo öğrenildikten sonra tutarlı okunan faturalar yapay zekâya gönderilmeden yerelde okunuyor; tutarsızlık görülürse yine yapay zekâya soruluyor.
+
 ## [1.14.79]
 
 ### Güncelleme
