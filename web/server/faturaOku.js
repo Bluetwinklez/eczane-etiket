@@ -144,7 +144,8 @@ const TALIMAT = `Sen bir Türk eczanesinin alış faturası okuyucususun. Görse
 - Faturadaki bütün sayıları ilgili alana yaz: başlıkta mal/hizmet toplamı, toplam iskonto, KDV hariç toplam, her KDV oranı için matrah ve KDV (kdv_dilimleri), genel toplam, vade günü ve vade tarihi; satırda miktar, MF, birim fiyat, PSF, iskonto yüzdesi, KDV yüzdesi, KDV tutarı ve net tutar.
 - Ödeme şeklini (peşin, vadeli, haftalık) odeme_sekli alanına, dayandığı kısa ifadeyi odeme_dayanak alanına yaz; anlaşılmıyorsa "belirsiz" ve boş metin. Kişi adı, adres, telefon yazma.
 - İade faturası ise belge_tipi "iade", fiyat farkı faturası ise "fiyat_farki", normal alış faturası ise "alis" olsun.
-- Tarih YYYY-MM-DD biçiminde olsun.`;
+- Tarih YYYY-MM-DD biçiminde olsun.
+- Satıcının VKN'si, fatura no ve fatura tarihi genellikle sağ üstte ya da satıcı başlığındadır; belgede açıkça yazıyorsa null bırakma. Fatura tarihi hiç yoksa İrsaliye (düzenleme) tarihini tarih alanına yaz ve notlar'a "fatura tarihi yok, irsaliye tarihi kullanıldı" diye ekle; vade günü yazıyor ve vade tarihi yoksa vade tarihini tarih + vade günü olarak yaz.`;
 
 // Dış sağlayıcıya yalnız kişisel bilgisi maskelenmiş kopya gider (faturaKisiselMaske.gorselleriMaskele); qr da
 // maskelenmiş karekod verisi olmalıdır. Maskelenmemiş sayfa gelirse istemci hiç çağrılmaz.
