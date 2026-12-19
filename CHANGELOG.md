@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [Yayınlanmamış]
+
+- Kontrol bekleyen (uyarılı) fatura artık tedarikçi hesabına işlenmiyor; önce kontrol edip onaylamanız isteniyor.
+- Faturayı tek seferde teslim alırken cari borç, faturadaki ödenecek tutarla kuruşu kuruşuna aynı oluyor.
+- Mal kabulde kesirli adet (örneğin 2,5) girilirse "adet tam sayı olmalı" diye açık uyarı veriliyor.
+
 ## [1.14.53]
 
 ### Fatura ve stok
