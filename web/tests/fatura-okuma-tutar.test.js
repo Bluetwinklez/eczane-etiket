@@ -30,3 +30,23 @@ test('QR eksik KDV değerini sıfır veya kısmi toplam olarak kullanmaz', () =>
   assert.equal(qr({ 'hesaplanankdv(10)': '0' }).kdv, 0);
   assert.equal(qr({ 'hesaplanankdv(10)': '10,25', 'hesaplanankdv(20)': 20 }).kdv, 30.25);
 });
+
+test('QR döviz belirtmiyorsa okunan tutarın para birimi değişmez', () => {
+  const metin = 'Ödenecek Tutar: 12,50 USD';
+  for (const parabirimi of [undefined, '', '  ', null]) {
+    const qr = qrCoz(JSON.stringify({ no: 'FX123', parabirimi }));
+    assert.equal(metindenFaturaCoz(metin, qr).baslik.para_birimi, 'USD');
+  }
+  const euro = qrCoz(JSON.stringify({ no: 'FX123', parabirimi: ' eur ' }));
+  const pdf = { oncelik: 'metin' };
+  assert.equal(metindenFaturaCoz(metin, euro).baslik.para_birimi, 'EUR');
+  assert.equal(metindenFaturaCoz(metin, euro, pdf).baslik.para_birimi, 'USD');
+  assert.equal(metindenFaturaCoz('Genel Toplam: 10 TL', euro, pdf).baslik.para_birimi, 'TRY');
+  assert.equal(metindenFaturaCoz('Genel Toplam: 10', euro, pdf).baslik.para_birimi, 'EUR');
+});
+
+test('okunamayan KDV satırı varsa kısmi toplam belge KDV tutarı olmaz', () => {
+  const eksik = 'Hesaplanan KDV (%10): 10,00 TL\nHesaplanan KDV (%20): ??';
+  assert.equal(oku(eksik).baslik.kdv, null);
+  assert.equal(oku(eksik + '\nToplam KDV: 30,00 TL').baslik.kdv, 30);
+});

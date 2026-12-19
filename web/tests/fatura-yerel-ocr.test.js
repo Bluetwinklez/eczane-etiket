@@ -1436,7 +1436,28 @@ test('Paket 18 kabul 1c: karma KDV oranları toplanır, zincir iskonto birleşik
   assert.equal(isk.kontrol, false);
   // Genel KDV toplamı yazılıysa oran satırları toplanmaz
   const genel = metindenFaturaCoz(['Fatura No: DNM2026000000521', 'Hesaplanan KDV (%10): 45,00', 'Hesaplanan KDV (%20): 85,50', 'Toplam KDV: 130,00'].join('\n'));
-  assert.equal(genel.baslik.kdv, 45);
+  assert.equal(genel.baslik.kdv, 130);
+  const kaynak = kaynagi(alanKaynaklari(genel, { yol: 'ocr' }).satirlar, 'kdv')[0];
+  assert.equal(kaynak.orijinal_metin, 'Toplam KDV: 130,00');
+  assert.equal(kaynak.kontrol, true);
+  assert.match(kaynak.gerekce, /130,00.*130,50/);
+});
+
+test('KDV etiketleri yan yana, ayrı veya tekrarlı basıldığında yalnız kendi tutarını alır', () => {
+  const on = 'Hesaplanan KDV (%10): 10,00 TL';
+  const yirmi = 'Hesaplanan KDV (%20): 20,00 TL';
+  for (const metin of [
+    on + ' ' + yirmi + ' Ödenecek Tutar: 230,00 TL',
+    [on, yirmi, 'Toplam KDV: 30,00 TL'].join('\n'),
+    ['Toplam KDV: 30,00 TL', on, yirmi].join('\n'),
+    [on, yirmi, on].join('\n'),
+    ['KDV %10 10,00 TL', 'KDV %20 20,00 TL'].join('\n'),
+    ['Hesaplanan KDV (%10)', '10,00 TL', yirmi].join('\n')
+  ]) assert.equal(metindenFaturaCoz(metin).baslik.kdv, 30, metin);
+  assert.equal(metindenFaturaCoz('KDV %10 10,00 TL').baslik.kdv, 10);
+  assert.equal(metindenFaturaCoz('KDV %10').baslik.kdv, null);
+  assert.equal(metindenFaturaCoz('Hesaplanan KDV (24610): 10,00 TL').baslik.kdv, null);
+  assert.equal(metindenFaturaCoz(on + ' Toplam KDV: 0,00 TL').baslik.kdv, 0);
 });
 
 test('Paket 18 kabul 1d: okunamayan rakam uydurulmaz, sıfır yazılmaz; harf karışan tutar düzeltilip kontrole düşer', () => {
@@ -1693,4 +1714,26 @@ test('Paket 18: rakam okunan yüzde işareti yalnız tutarlar doğrularsa düzel
   assert.deepEqual([oran.kontrol, oran.gerekce], [true, 'OCR harf/rakam düzeltmesi: "2610" → %10']);
   assert.match(kaynagi(satirlar, 'birim_fiyat', 3)[0].gerekce, /Okunamayan sütun yok sayıldı: 777/);
   assert.match(kaynagi(satirlar, 'kdv_tutari', 4)[0].gerekce, /sırası kesinleşmedi/);
+});
+
+test('yerel fatura yüklemesinde iki vergi satırı ve yazılı toplam kayıtta korunur', async (t) => {
+  const s = await sunucuBaslat();
+  t.after(() => s.kapat());
+  const eczaci = await girisliIstemci(s.base, 'eczaci');
+  const metin = [
+    'DENEME ECZA DEPOSU', 'Fatura No: KDV2026000000001', 'Fatura Tarihi: 10.12.2026',
+    '1 DENEME KREM 2 KUTU 50,00 %0 %10 10,00 100,00',
+    '2 DENEME JEL 4 KUTU 25,00 %0 %20 20,00 100,00',
+    'Ara Toplam: 200,00 TL', 'Hesaplanan KDV (%10): 10,00 TL',
+    'Hesaplanan KDV (%20): 20,00 TL', 'Toplam KDV: 30,00 TL', 'Genel Toplam: 230,00 TL'
+  ].join('\n');
+  const jpeg = Buffer.from(JPEG);
+  jpeg[10] = 42;
+  const sayfalar = ['data:image/jpeg;base64,' + jpeg.toString('base64')];
+  const r = await eczaci.post('/api/faturalar', { sayfalar, okuma: 'yerel', ocr_metin: metin });
+  assert.equal(r.status, 201);
+  const { data: f } = await eczaci.get('/api/faturalar/' + r.data.id);
+  assert.deepEqual([f.kdv_haric, f.kdv, f.toplam], [200, 30, 230]);
+  assert.deepEqual(f.kalemler.map(k => [k.miktar, k.birim_fiyat, k.kdv_orani, k.kdv_tutari, k.tutar]),
+    [[2, 50, 10, 10, 100], [4, 25, 20, 20, 100]]);
 });

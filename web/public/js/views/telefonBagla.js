@@ -27,7 +27,9 @@
   function adresleriGoster(alan, durum) {
     const adresler = durum.aglar.flatMap((ag) => ag.adresler);
     if (!adresler.length) {
-      alan.textContent = 'Yerel ağda dinleyen bir Eczam adresi bulunamadı. Aşağıdaki denetim sonuçlarını inceleyin.';
+      alan.textContent = durum.agOkunamadi
+        ? 'Eczam bilgisayarın ağ adreslerini okuyamadı. Ağ erişim izinlerini kontrol edip yeniden deneyin.'
+        : 'Yerel ağda dinleyen bir Eczam adresi bulunamadı. Aşağıdaki denetim sonuçlarını inceleyin.';
       return;
     }
     const httpYonlenir = durum.httpsYonlendirme === 'hepsi';
@@ -78,7 +80,7 @@
     qrCiz();
   }
 
-  function denetimiGoster(alan, { dinleme, aglar, wifi, guvenlikDuvari, windowsDestegi }) {
+  function denetimiGoster(alan, { dinleme, aglar, agOkunamadi, wifi, guvenlikDuvari, windowsDestegi }) {
     const profiller = guvenlikDuvari.profiller;
     const portlar = new Set(Object.values(dinleme).filter(Boolean));
     const ortakWifi = wifi?.some((ag) => ag.profil === 'Public');
@@ -90,12 +92,12 @@
         <li><strong>${tur.toLocaleUpperCase('tr-TR')}</strong> · ${port ? `TCP ${port} portunda dinliyor.` : 'Dinlemiyor.'}</li>`).join('')}</ul>
       ${!dinleme.http ? '<p>Eczam’ı eczane bilgisayarında yeniden başlatın ve açılışta port hatası olup olmadığını kontrol edin.</p>' : ''}
       ${!dinleme.https ? '<p>HTTPS ayarını ve açılış hatalarını <a href="#sistem">Sistem Durumu</a> ekranında kontrol edin.</p>' : ''}
-      ${portlar.size && !aglar.some((ag) => ag.adresler.length)
+      ${!agOkunamadi && portlar.size && !aglar.some((ag) => ag.adresler.length)
         ? '<p>Dinleyici yerel ağ adreslerinden erişime açık görünmüyor. Ağ bağlantısını kontrol edip Eczam’ı yeniden başlatın.</p>' : ''}
       <h3>Ağ adresleri</h3>
-      <p>${aglar.length} ağ adresi bulundu.</p>
+      <p>${agOkunamadi ? 'Ağ adresleri denetlenemedi.' : aglar.length + ' ağ adresi bulundu.'}</p>
       ${aglar.length > 1 ? '<p>Birden fazla adres varsa telefonla aynı ağa bağlı ağ kartının adresini seçin.</p>' : ''}
-      ${!aglar.length ? '<p>Bilgisayarı Wi-Fi veya Ethernet ile eczane ağına bağlayın ve yeniden denetleyin.</p>' : ''}
+      ${!agOkunamadi && !aglar.length ? '<p>Bilgisayarı Wi-Fi veya Ethernet ile eczane ağına bağlayın ve yeniden denetleyin.</p>' : ''}
       <h3>Wi-Fi ağ profili</h3>
       ${wifi?.length ? `<ul>${wifi.map((ag) => `<li>${UI.esc(ag.ad)} · ${PROFILLER[ag.profil] || 'Belirlenemedi'}</li>`).join('')}</ul>`
         : `<p>${wifi ? 'Bağlı Wi-Fi bulunamadı. Ethernet kullanıyorsanız telefonu aynı yerel ağın Wi-Fi ağına bağlayın.' :

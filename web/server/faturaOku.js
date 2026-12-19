@@ -62,7 +62,8 @@ function qrCoz(metin) {
     fatura_no: k.no ? String(k.no) : null,
     tarih: tarihIso,
     ettn: k.ettn ? String(k.ettn) : null,
-    para_birimi: k.parabirimi ? String(k.parabirimi).toUpperCase() : 'TRY',
+    // Eksik QR alanı belgedeki dövizi ezmesin. TRY varsayılanını normalize uygular.
+    para_birimi: typeof k.parabirimi === 'string' ? k.parabirimi.trim().toUpperCase() || null : null,
     kdv_haric: y2(sayiCoz(k.malhizmettoplam)),
     kdv: kdvVar ? y2(kdv) : null,
     toplam: y2(sayiCoz(k.odenecek ?? k.vergidahil))

@@ -93,3 +93,19 @@ test('bağlantı tanısı yalnız yerel yöneticiye açık ve önbelleğe alınm
     }
   }
 });
+
+test('ağ listesi okunamadığında dinleyici ve sertifika bilgisi korunur, adres uydurulmaz', async (t) => {
+  const { telefonBaglantiDurumu } = require('../server/telefonBaglanti');
+  const ag = t.mock.method(require('node:os'), 'networkInterfaces', () => {
+    throw Object.assign(new Error('izin yok'), { syscall: 'uv_interface_addresses' });
+  });
+  const durum = await telefonBaglantiDurumu({ http: dinleyici(3000) }, null, { ca_indirilebilir: true });
+  assert.equal(durum.agOkunamadi, true);
+  assert.deepEqual(durum.aglar, []);
+  assert.equal(durum.dinleme.http, 3000);
+  assert.equal(durum.sertifika.indirmeYolu, '/eczam-ca.crt');
+  ag.mock.mockImplementation(() => arabirimler);
+  const tekrar = await telefonBaglantiDurumu({ http: dinleyici(3000) });
+  assert.equal(tekrar.agOkunamadi, false);
+  assert.ok(tekrar.aglar.length > 0);
+});

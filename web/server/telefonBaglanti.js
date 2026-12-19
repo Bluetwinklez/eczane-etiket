@@ -133,12 +133,21 @@ function agDurumu({ http, https, sertifika, arabirimler, windows, httpsYonlendir
 
 async function telefonBaglantiDurumu({ http, https, sertifika } = {}, httpsYonlendirme, tlsDurum) {
   const windows = await windowsDenetle();
+  // Ağ kartları listelenemese de dinleyici ve sertifika tanısı kullanılabilsin.
+  let arabirimler;
+  try {
+    arabirimler = os.networkInterfaces();
+  } catch (err) {
+    if (err.syscall !== 'uv_interface_addresses' && !['EPERM', 'EACCES'].includes(err.code)) throw err;
+    arabirimler = null;
+  }
   const tls = tlsDurum || {};
   const caIndirilebilir = Boolean(tls.ca_indirilebilir);
   return {
     windowsDestegi: process.platform === 'win32',
     ...telefonKimligi(),
-    ...agDurumu({ http, https, sertifika, arabirimler: os.networkInterfaces(), windows, httpsYonlendirme }),
+    agOkunamadi: arabirimler === null,
+    ...agDurumu({ http, https, sertifika, arabirimler: arabirimler ?? {}, windows, httpsYonlendirme }),
     sertifika: {
       aktif: Boolean(tls.aktif),
       ozelSertifika: Boolean(tls.ozel_sertifika),
