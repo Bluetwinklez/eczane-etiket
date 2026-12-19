@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.91]
+
+### Fatura
+
+- Fatura okuma için yalnız sentetik verilerle 80 saniyelik Türkçe demo senaryosu eklendi.
+- Ayrı ve yeni bir demo dizininde 10 örnek fatura, ürün ve stok hazırlayan güvenlik kontrollü betik eklendi.
+
 ## [1.14.90]
 
 ### Fatura
