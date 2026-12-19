@@ -2650,3 +2650,32 @@ test('Mobil asistan kısa takip sorusu, okunur tablo ve görünür yazma alanı'
   await expect(page.locator('.balon')).toHaveCount(0);
   await expect(alan).toHaveValue('');
 });
+
+test('Mobil Fatura Tara doğrulanmış 10+2 kutuyu mal kabul üzerinden stoğa ekler', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const id = Number(db.prepare('INSERT INTO ilaclar(ad,barkod,alis_fiyati,satis_fiyati) VALUES (?,?,0,90)')
+    .run('DENEME KREM', '8691234567890').lastInsertRowid);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await expect(page.locator('#ft-otomatik-stok')).toBeChecked();
+  const resim = await page.evaluate(() => {
+    const c = globalThis.document.createElement('canvas');
+    c.width = c.height = 200;
+    c.getContext('2d').fillText('Stok testi', 10, 50);
+    globalThis.FaturaOCR = { oku: async () => `DENEME ECZA DEPOSU
+VKN: 1234567890
+Fatura No: STK2026000000001
+Fatura Tarihi: 10.12.2026
+1 DENEME KREM 8691234567890 10+2 KUTU 50,00 %0 %10 50,00 500,00
+Ara Toplam: 500,00 TL
+Hesaplanan KDV: 50,00 TL
+Genel Toplam: 550,00 TL` };
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({ name: 'stok.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await page.locator('#ft-yerel-ocr').check();
+  await page.locator('#ft-gonder').click();
+  await expect(page.locator('#ft-son')).toContainText('STK2026000000001');
+  expect(db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id=? AND sube_id=1').get(id).stok).toBe(12);
+  expect(db.prepare('SELECT mal_kabul_id FROM faturalar WHERE fatura_no=?').get('STK2026000000001').mal_kabul_id).toBeTruthy();
+});

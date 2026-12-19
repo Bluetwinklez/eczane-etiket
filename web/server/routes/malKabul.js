@@ -305,22 +305,24 @@ router.get('/:id', (req, res) => {
   res.json(k);
 });
 
-function kabulKaydet(req, res) {
-  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+function kabulKaydet(req) {
+  if (!db.isTransaction) throw new Error('Mal kabul için açık işlem gerekli');
+  const yanit = (kod, veri) => ({ kod, veri });
+  if (!duzNesneMi(req.body)) return yanit(400, { error: 'Geçersiz istek gövdesi' });
   const { fatura_no, fatura_tarihi } = req.body;
   const metinMi = (v) => v == null || typeof v === 'string' || typeof v === 'number';
-  if (!metinMi(fatura_no) || !metinMi(req.body.tedarikci_vkn) || (fatura_tarihi != null && typeof fatura_tarihi !== 'string')) return res.status(400).json({ error: 'Fatura bilgisi geçersiz' });
-  if (req.body.fiyat_farki_notu != null && typeof req.body.fiyat_farki_notu !== 'string') return res.status(400).json({ error: 'Fiyat farkı notu geçersiz' });
+  if (!metinMi(fatura_no) || !metinMi(req.body.tedarikci_vkn) || (fatura_tarihi != null && typeof fatura_tarihi !== 'string')) return yanit(400, { error: 'Fatura bilgisi geçersiz' });
+  if (req.body.fiyat_farki_notu != null && typeof req.body.fiyat_farki_notu !== 'string') return yanit(400, { error: 'Fiyat farkı notu geçersiz' });
   const tedarikci_id = req.body.tedarikci_id == null || req.body.tedarikci_id === '' ? null : pozitifTamSayi(req.body.tedarikci_id);
-  if (req.body.tedarikci_id != null && req.body.tedarikci_id !== '' && !tedarikci_id) return res.status(400).json({ error: 'Tedarikçi geçersiz' });
+  if (req.body.tedarikci_id != null && req.body.tedarikci_id !== '' && !tedarikci_id) return yanit(400, { error: 'Tedarikçi geçersiz' });
   let faturaId = req.body.fatura_id == null || req.body.fatura_id === '' ? null : pozitifTamSayi(req.body.fatura_id);
-  if (req.body.fatura_id != null && req.body.fatura_id !== '' && !faturaId) return res.status(400).json({ error: 'Fatura geçersiz' });
+  if (req.body.fatura_id != null && req.body.fatura_id !== '' && !faturaId) return yanit(400, { error: 'Fatura geçersiz' });
   const siparisGirdisi = req.body.siparis_id == null || req.body.siparis_id === '' ? null : pozitifTamSayi(req.body.siparis_id);
-  if (req.body.siparis_id != null && req.body.siparis_id !== '' && !siparisGirdisi) return res.status(400).json({ error: 'Sipariş geçersiz' });
+  if (req.body.siparis_id != null && req.body.siparis_id !== '' && !siparisGirdisi) return yanit(400, { error: 'Sipariş geçersiz' });
   const alisGuncelle = req.body.alis_fiyati_guncelle !== false;
   const subeId = req.user.sube_id;
   let fatura = faturaId ? db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, subeId) : null;
-  if (faturaId && !fatura) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  if (faturaId && !fatura) return yanit(404, { error: 'Fatura bulunamadı' });
   const siparisTedarikcisi = siparisGirdisi && db.prepare('SELECT tedarikci_id FROM siparisler WHERE id = ? AND sube_id = ?')
     .get(siparisGirdisi, subeId)?.tedarikci_id;
   const tedVkn = db.prepare('SELECT vergi_no FROM tedarikciler WHERE id = ?').get(tedarikci_id || siparisTedarikcisi || null)?.vergi_no;
@@ -329,108 +331,108 @@ function kabulKaydet(req, res) {
   if (!fatura && eskiBelgeAnahtari) {
     const { olasi } = belgeAdaylari(subeId, girdiBasligi);
     const ayni = olasi.filter(({ kayit }) => belgeAnahtari(subeId, null, kayit) === eskiBelgeAnahtari);
-    if (ayni.length > 1) return res.status(409).json({ error: 'Bu alım birden çok faturayla eşleşiyor. Faturayı arşivden seçin.', kod: 'olasi_mukerrer' });
+    if (ayni.length > 1) return yanit(409, { error: 'Bu alım birden çok faturayla eşleşiyor. Faturayı arşivden seçin.', kod: 'olasi_mukerrer' });
     if (ayni.length === 1) {
       faturaId = ayni[0].kayit.id;
       fatura = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, subeId);
     }
   }
-  if (fatura?.mal_kabul_id) return res.status(409).json({ error: `Bu fatura zaten mal kabul #${fatura.mal_kabul_id} ile stoğa alındı` });
-  if (fatura?.iptal_tarihi) return res.status(409).json({ error: 'İptal edilmiş fatura stoğa alınamaz.', kod: 'fatura_iptal' });
+  if (fatura?.mal_kabul_id) return yanit(409, { error: `Bu fatura zaten mal kabul #${fatura.mal_kabul_id} ile stoğa alındı` });
+  if (fatura?.iptal_tarihi) return yanit(409, { error: 'İptal edilmiş fatura stoğa alınamaz.', kod: 'fatura_iptal' });
   if (fatura && belgeAdaylari(subeId, fatura, { haricId: fatura.id }).kesin.length) {
-    return res.status(409).json({ error: 'Bu belge başka bir faturayla eşleşiyor.', kod: 'kesin_mukerrer' });
+    return yanit(409, { error: 'Bu belge başka bir faturayla eşleşiyor.', kod: 'kesin_mukerrer' });
   }
   // Iade faturasi stoga ve tedarikci borcuna eklenmez (stok ve borc yanlis artar)
-  if (fatura?.belge_tipi === 'iade') return res.status(409).json({ error: 'Bu bir iade faturası; stoğa alınmaz. Ürünleri depoya geri gönderdiyseniz "Depoya İade" ekranından işleyin.', kod: 'iade_faturasi' });
-  if (fatura?.belge_tipi === 'fiyat_farki') return res.status(409).json({ error: 'Bu bir fiyat farkı faturası; mal gelmediği için stoğa alınmaz. Borcu Tedarikçiler ekranında fatura olarak işleyin.', kod: 'fiyat_farki_faturasi' });
+  if (fatura?.belge_tipi === 'iade') return yanit(409, { error: 'Bu bir iade faturası; stoğa alınmaz. Ürünleri depoya geri gönderdiyseniz "Depoya İade" ekranından işleyin.', kod: 'iade_faturasi' });
+  if (fatura?.belge_tipi === 'fiyat_farki') return yanit(409, { error: 'Bu bir fiyat farkı faturası; mal gelmediği için stoğa alınmaz. Borcu Tedarikçiler ekranında fatura olarak işleyin.', kod: 'fiyat_farki_faturasi' });
 
   const siparisId = siparisGirdisi || fatura?.siparis_id;
   const siparis = siparisId ? db.prepare('SELECT * FROM siparisler WHERE id = ?').get(siparisId) : null;
-  if (siparisId && (!subeErisimi(req, siparis) || siparis.sube_id !== subeId)) return res.status(404).json({ error: 'Sipariş bulunamadı' });
+  if (siparisId && (!subeErisimi(req, siparis) || siparis.sube_id !== subeId)) return yanit(404, { error: 'Sipariş bulunamadı' });
   // Eski sürüm ücretli miktar dolunca siparişi kapatabiliyordu. O faturanın kalan teslimi alınabilir.
   const eskiKapanis = siparis?.durum === 'teslim_alindi' && fatura?.siparis_id === siparis.id
     && db.prepare('SELECT 1 FROM mal_kabulleri WHERE fatura_id = ? AND siparis_id = ? LIMIT 1').get(fatura.id, siparis.id);
   if (siparis && !eskiKapanis && !['beklemede', 'gonderildi', 'kismi_teslim'].includes(siparis.durum)) {
-    return res.status(400).json({ error: 'Sipariş zaten sonuçlanmış' });
+    return yanit(400, { error: 'Sipariş zaten sonuçlanmış' });
   }
-  if (fatura?.siparis_id && fatura.siparis_id !== siparis?.id) return res.status(409).json({ error: 'Fatura başka bir siparişe bağlı' });
+  if (fatura?.siparis_id && fatura.siparis_id !== siparis?.id) return yanit(409, { error: 'Fatura başka bir siparişe bağlı' });
   if (siparis && tedarikci_id && Number(tedarikci_id) !== siparis.tedarikci_id) {
-    return res.status(400).json({ error: 'Tedarikçi sipariş ile eşleşmiyor' });
+    return yanit(400, { error: 'Tedarikçi sipariş ile eşleşmiyor' });
   }
   if (tedarikci_id && !db.prepare('SELECT id FROM tedarikciler WHERE id = ?').get(tedarikci_id)) {
-    return res.status(400).json({ error: 'Tedarikçi bulunamadı' });
+    return yanit(400, { error: 'Tedarikçi bulunamadı' });
   }
-  if (fatura_tarihi && !TARIH.test(fatura_tarihi)) return res.status(400).json({ error: 'Fatura tarihi geçersiz' });
+  if (fatura_tarihi && !TARIH.test(fatura_tarihi)) return yanit(400, { error: 'Fatura tarihi geçersiz' });
   // Faturada yazan vade (e-Fatura ya da Alis Faturalari ekrani) tedarikcinin varsayilan vade gununden once gelir
   const vadeGirdisi = req.body.vade_tarihi;
-  if (vadeGirdisi != null && vadeGirdisi !== '' && !(typeof vadeGirdisi === 'string' && TARIH.test(vadeGirdisi))) return res.status(400).json({ error: 'Vade tarihi geçersiz' });
+  if (vadeGirdisi != null && vadeGirdisi !== '' && !(typeof vadeGirdisi === 'string' && TARIH.test(vadeGirdisi))) return yanit(400, { error: 'Vade tarihi geçersiz' });
   const faturaVadesi = (typeof vadeGirdisi === 'string' && vadeGirdisi) || (fatura?.vade_tarihi && TARIH.test(fatura.vade_tarihi) ? fatura.vade_tarihi : null);
-  if (fatura && fatura.durum !== 'onaylandi') return res.status(409).json({ error: 'Stoğa almadan önce faturayı onaylayın.', kod: 'fatura_onaysiz' });
+  if (fatura && fatura.durum !== 'onaylandi') return yanit(409, { error: 'Stoğa almadan önce faturayı onaylayın.', kod: 'fatura_onaysiz' });
 
   const faturaKalemleri = fatura ? faturaSatirlari(fatura.id) : [];
   const bagliFatura = Boolean(faturaKalemleri.length || (siparis && fatura));
   const istekAnahtari = bagliFatura ? req.body.teslim_istek_anahtari ?? null : null;
   if (istekAnahtari !== null && (typeof istekAnahtari !== 'string' || !/^[a-f0-9]{32}$/.test(istekAnahtari))) {
-    return res.status(400).json({ error: 'Teslim isteği anahtarı geçersiz' });
+    return yanit(400, { error: 'Teslim isteği anahtarı geçersiz' });
   }
   const oncekiKabul = fatura && db.prepare(`SELECT tedarikci_id FROM mal_kabulleri
     WHERE sube_id = ? AND fatura_id = ? AND tedarikci_id IS NOT NULL ORDER BY id LIMIT 1`).get(subeId, fatura.id);
   const tedarikciId = tedarikci_id || siparis?.tedarikci_id || oncekiKabul?.tedarikci_id || null;
   if (oncekiKabul && oncekiKabul.tedarikci_id !== tedarikciId) {
-    return res.status(409).json({ error: 'Tedarikçi önceki teslimle eşleşmiyor' });
+    return yanit(409, { error: 'Tedarikçi önceki teslimle eşleşmiyor' });
   }
   const teslimler = bagliFatura ? faturaTeslimleri(fatura.id, faturaKalemleri).satir : new Map();
   const faturaKalemMap = new Map(faturaKalemleri.map((k) => [k.id, k]));
   const urunSatirlari = Map.groupBy(faturaKalemleri, (k) => k.eslesen_id);
   const faturaFarkiNotu = String(req.body.fiyat_farki_notu || '').trim().slice(0, 500);
   const kalemler = Array.isArray(req.body.kalemler) ? req.body.kalemler : [];
-  if (!kalemler.length) return res.status(400).json({ error: 'En az bir kalem girin' });
+  if (!kalemler.length) return yanit(400, { error: 'En az bir kalem girin' });
   const hazir = [];
   const seriler = new Set();
   for (const k of kalemler) {
-    if (!duzNesneMi(k)) return res.status(400).json({ error: 'Geçersiz kalem' });
+    if (!duzNesneMi(k)) return yanit(400, { error: 'Geçersiz kalem' });
     const ilacId = pozitifTamSayi(k.ilac_id);
-    if (!ilacId) return res.status(400).json({ error: 'Ürün geçersiz' });
+    if (!ilacId) return yanit(400, { error: 'Ürün geçersiz' });
     if ((k.skt != null && typeof k.skt !== 'string') || !(k.parti_no == null || typeof k.parti_no === 'string' || typeof k.parti_no === 'number') || String(k.parti_no ?? '').length > 100) {
-      return res.status(400).json({ error: 'Parti no ya da SKT geçersiz' });
+      return yanit(400, { error: 'Parti no ya da SKT geçersiz' });
     }
     const ilac = db.prepare('SELECT id, ad, barkod, alis_fiyati, satis_fiyati FROM ilaclar WHERE id = ?').get(ilacId);
-    if (!ilac) return res.status(404).json({ error: `Ürün bulunamadı: ${ilacId}` });
+    if (!ilac) return yanit(404, { error: `Ürün bulunamadı: ${ilacId}` });
     const adet = Number(k.adet);
     const mf = Number(k.mf || 0);
     const alis = Number(k.alis_fiyati);
     // Ust sinir: adet kutusuna barkod okutulursa (13 haneli sayi) stok trilyonlara cikmasin
-    if (!Number.isInteger(adet) || adet < 0 || adet > EN_BUYUK_ADET || (!adet && !mf)) return res.status(400).json({ error: `${ilac.ad}: adet geçersiz (en fazla ${EN_BUYUK_ADET.toLocaleString('tr-TR')})` });
-    if (!Number.isInteger(mf) || mf < 0 || mf > EN_BUYUK_ADET) return res.status(400).json({ error: `${ilac.ad}: mal fazlası geçersiz` });
-    if (!Number.isFinite(alis) || alis < 0 || alis > 1e7) return res.status(400).json({ error: `${ilac.ad}: alış fiyatı geçersiz` });
-    if (k.skt && !TARIH.test(k.skt)) return res.status(400).json({ error: `${ilac.ad}: SKT geçersiz` });
+    if (!Number.isInteger(adet) || adet < 0 || adet > EN_BUYUK_ADET || (!adet && !mf)) return yanit(400, { error: `${ilac.ad}: adet geçersiz (en fazla ${EN_BUYUK_ADET.toLocaleString('tr-TR')})` });
+    if (!Number.isInteger(mf) || mf < 0 || mf > EN_BUYUK_ADET) return yanit(400, { error: `${ilac.ad}: mal fazlası geçersiz` });
+    if (!Number.isFinite(alis) || alis < 0 || alis > 1e7) return yanit(400, { error: `${ilac.ad}: alış fiyatı geçersiz` });
+    if (k.skt && !TARIH.test(k.skt)) return yanit(400, { error: `${ilac.ad}: SKT geçersiz` });
     // Karekodlu kutular: seri no urunle eslesmeli, zaten stokta olan kutu tekrar girilemez
     const kc = kodlariCoz(k.karekodlar);
-    if (kc.hata) return res.status(400).json({ error: `${ilac.ad}: ${kc.hata}` });
+    if (kc.hata) return yanit(400, { error: `${ilac.ad}: ${kc.hata}` });
     const ortakAlan = (alan) => kc.kayitlar.every((kod) => kod[alan] === kc.kayitlar[0]?.[alan]) ? kc.kayitlar[0]?.[alan] : null;
     const partiNo = String(k.parti_no || ortakAlan('parti_no') || '').trim() || null;
     const skt = k.skt || ortakAlan('skt') || null;
     for (const kod of kc.kayitlar) {
       if (gtinAnahtar(kod.gtin) !== gtinAnahtar(ilac.barkod)) {
-        return res.status(400).json({ error: `${ilac.ad}: karekod (seri ${kod.seri_no}) başka bir ürüne ait` });
+        return yanit(400, { error: `${ilac.ad}: karekod (seri ${kod.seri_no}) başka bir ürüne ait` });
       }
       const seri = JSON.stringify([gtinAnahtar(kod.gtin), kod.seri_no]);
-      if (seriler.has(seri)) return res.status(400).json({ error: 'Aynı kutu birden fazla okutuldu' });
+      if (seriler.has(seri)) return yanit(400, { error: 'Aynı kutu birden fazla okutuldu' });
       seriler.add(seri);
       if (['giris', 'iade'].includes(seriDurumu(kod.gtin, kod.seri_no))) {
-        return res.status(409).json({ error: `${ilac.ad}: seri ${kod.seri_no} zaten stokta görünüyor` });
+        return yanit(409, { error: `${ilac.ad}: seri ${kod.seri_no} zaten stokta görünüyor` });
       }
       if (fatura && db.prepare(`SELECT 1 FROM karekod_hareketleri kh JOIN mal_kabulleri mk ON mk.id = kh.mal_kabul_id
         WHERE mk.fatura_id = ? AND kh.ilac_id = ? AND kh.seri_no = ? AND kh.tip = 'giris' LIMIT 1`).get(fatura.id, ilac.id, kod.seri_no)) {
-        return res.status(409).json({ error: `${ilac.ad}: seri ${kod.seri_no} bu faturada daha önce teslim alındı` });
+        return yanit(409, { error: `${ilac.ad}: seri ${kod.seri_no} bu faturada daha önce teslim alındı` });
       }
       if (fatura && ((kod.parti_no && kod.parti_no !== partiNo) || (kod.skt && kod.skt !== skt))) {
-        return res.status(400).json({ error: `${ilac.ad}: farklı parti veya SKT için ayrı teslim satırı girin` });
+        return yanit(400, { error: `${ilac.ad}: farklı parti veya SKT için ayrı teslim satırı girin` });
       }
     }
-    if (kc.kayitlar.length > adet + mf) return res.status(400).json({ error: `${ilac.ad}: karekod sayısı gelen adetten fazla` });
+    if (kc.kayitlar.length > adet + mf) return yanit(400, { error: `${ilac.ad}: karekod sayısı gelen adetten fazla` });
     if (siparis && kc.kayitlar.length && kc.kayitlar.length !== adet + mf) {
-      return res.status(400).json({ error: `${ilac.ad}: karekod sayısı teslim adediyle eşleşmiyor` });
+      return yanit(400, { error: `${ilac.ad}: karekod sayısı teslim adediyle eşleşmiyor` });
     }
     let faturaKalemi = null;
     if (bagliFatura || k.fatura_kalem_id != null) {
@@ -449,11 +451,11 @@ function kabulKaydet(req, res) {
         : uygun.length === 1 ? uygun[0] : tamEslesen;
       if (k.fatura_kalem_id == null && adaylar.length && !f) {
         const error = uygun.length ? 'Teslimatı fatura satırıyla eşleştirin' : 'Faturada kalan miktar aşıldı';
-        return res.status(409).json({ error: `${ilac.ad}: ${error}` });
+        return yanit(409, { error: `${ilac.ad}: ${error}` });
       }
-      if (!f) return res.status(400).json({ error: `${ilac.ad}: ürün faturada bulunamadı` });
-      if (f.eslesen_id && f.eslesen_id !== ilac.id) return res.status(400).json({ error: `${ilac.ad}: ürün fatura satırıyla eşleşmiyor` });
-      if (!sigar(f)) return res.status(409).json({ error: `${ilac.ad}: faturada kalan miktar aşıldı` });
+      if (!f) return yanit(400, { error: `${ilac.ad}: ürün faturada bulunamadı` });
+      if (f.eslesen_id && f.eslesen_id !== ilac.id) return yanit(400, { error: `${ilac.ad}: ürün fatura satırıyla eşleşmiyor` });
+      if (!sigar(f)) return yanit(409, { error: `${ilac.ad}: faturada kalan miktar aşıldı` });
       const onceki = teslimler.get(f.id);
       teslimler.set(f.id, { adet: onceki.adet + adet, mf: onceki.mf + mf });
       faturaKalemi = f;
@@ -488,14 +490,14 @@ function kabulKaydet(req, res) {
       ORDER BY id LIMIT 1`).get(subeId, anahtar, faturaId, teslimOzeti, faturaId, siparisId ?? null, istekAnahtari, istekAnahtari, teslimOzeti, eskiTeslimOzeti);
     const cari = fatura?.tedarikci_hareket_id || db.prepare(`SELECT id FROM tedarikci_hareketleri
       WHERE sube_id = ? AND belge_anahtari = ? AND mal_kabul_id IS NULL AND tip = 'fatura' LIMIT 1`).get(subeId, anahtar)?.id;
-    if (onceki || cari) return res.status(409).json({ error: 'Bu belge daha önce stok veya cari hesaba işlendi.', kod: 'kesin_mukerrer' });
+    if (onceki || cari) return yanit(409, { error: 'Bu belge daha önce stok veya cari hesaba işlendi.', kod: 'kesin_mukerrer' });
   }
   if (eskiAnahtar) {
     const eskiKabuller = db.prepare(`SELECT m.belge_anahtari, m.fatura_no, m.fatura_tarihi AS tarih, t.vergi_no AS tedarikci_vkn
       FROM mal_kabulleri m LEFT JOIN tedarikciler t ON t.id = m.tedarikci_id
       WHERE m.sube_id = ? AND m.fatura_id IS NULL AND m.fatura_tarihi = ?`).all(subeId, belgeTarihi);
     if (eskiKabuller.some((k) => (k.belge_anahtari || belgeAnahtari(subeId, null, k)) === eskiAnahtar)) {
-      return res.status(409).json({ error: 'Bu belge daha önce stoğa işlendi.', kod: 'kesin_mukerrer' });
+      return yanit(409, { error: 'Bu belge daha önce stoğa işlendi.', kod: 'kesin_mukerrer' });
     }
   }
 
@@ -509,7 +511,7 @@ function kabulKaydet(req, res) {
         && !(bagliFatura && k.fatura_id === faturaId)
         && !(belgeTarihi && k.tarih && belgeTarihi !== k.tarih));
     if (onceki) {
-      return res.status(409).json({ error: `Bu fatura (${belgeNo}) daha önce mal kabul #${onceki.id} ile stoğa işlenmiş. Aynı ürünler ikinci kez stoğa girer.`, mukerrer: onceki.id });
+      return yanit(409, { error: `Bu fatura (${belgeNo}) daha önce mal kabul #${onceki.id} ile stoğa işlenmiş. Aynı ürünler ikinci kez stoğa girer.`, mukerrer: onceki.id });
     }
   }
   try {
@@ -605,23 +607,25 @@ function kabulKaydet(req, res) {
          VALUES (?, ?, 'fatura', ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(tedarikci.id, subeId, toplam, belgeNo, cariTarihi, vade, `Mal kabul #${kabulId}`, kabulId, req.user.id, anahtar);
     }
-    db.exec('COMMIT');
-    res.status(201).json({ ...kabulGetir(kabulId), fiyat_onerileri: fiyatOnerileri(hazir) });
+    return yanit(201, { ...kabulGetir(kabulId), fiyat_onerileri: fiyatOnerileri(hazir) });
   } catch {
-    res.status(500).json({ error: 'Mal kabul kaydedilemedi' });
+    return yanit(500, { error: 'Mal kabul kaydedilemedi' });
   }
 }
 
 router.post('/', (req, res) => {
   db.exec('BEGIN IMMEDIATE');
   try {
-    kabulKaydet(req, res);
+    const { kod, veri } = kabulKaydet(req);
+    if (kod === 201) db.exec('COMMIT');
+    res.status(kod).json(veri);
   } finally {
     if (db.isTransaction) db.exec('ROLLBACK');
   }
 });
 
 module.exports = router;
+module.exports.kabulKaydet = kabulKaydet;
 module.exports.onizlemeHazirla = onizlemeHazirla;
 module.exports.faturaOnizlemeTeslimleri = (id) => {
   const satirlar = faturaSatirlari(id);

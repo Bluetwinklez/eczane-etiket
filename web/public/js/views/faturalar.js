@@ -102,6 +102,7 @@
       if (!okuma.metin?.trim()) throw new Error('Metin okunamadı. Sayfaların netliğini ve yönünü kontrol edin.');
       if (okuma.metin.length > 200000) throw new Error('Okunan metin çok uzun. Sayfaları kontrol edip her faturayı ayrı yükleyin.');
       const govde = { metin: okuma.metin, revizyon: f.revizyon };
+      if (container.querySelector('#fa-stok-sec')?.checked) govde.otomatik_stok = true;
       if (okuma.konumlar?.length) govde.konumlar = okuma.konumlar;
       if (okuma.motor) govde.motor = okuma.motor;
       yaz('Okunan satırlar ayrıştırılıyor…');
@@ -110,7 +111,7 @@
         if (ayniGorunumMu() && durum) durum.hidden = true;
         return false;
       }
-      UI.toast(`Yerel OCR tamamlandı: ${r.kalem_sayisi} satır okundu`, 'success');
+      if (!stokBildir(r)) UI.toast(`Yerel OCR tamamlandı: ${r.kalem_sayisi} satır okundu`, 'success');
       await ayrintiCiz(container, view);
       return true;
     } catch (err) {
@@ -631,6 +632,12 @@
     for (let i = 0; i < ham.length; i += 0x8000) ikili += String.fromCharCode.apply(null, ham.subarray(i, i + 0x8000));
     return btoa(ikili);
   }
+  function stokBildir(r) {
+    if (r?.mal_kabul_id) UI.toast(`Stoğa ${r.stok_adedi} adet eklendi · Mal kabul #${r.mal_kabul_id}`, 'success');
+    else if (r?.stok_bekleme_nedeni) UI.toast('Stok bekliyor. ' + r.stok_bekleme_nedeni);
+    else return false;
+    return true;
+  }
   const durumRozeti = (x) => (x.mal_kabul_id ? `<span class="badge ok" title="Mal kabul #${x.mal_kabul_id}">📦 Stokta</span>` : rozet(x.durum));
 
   const belgeParasi = (deger, kod) => {
@@ -778,6 +785,7 @@
           <button class="secondary" type="button" id="fa-coklu" title="Birden çok faturayı ya da uzun faturaları kuyrukla yükle; sayfaları önizlemede faturalara dağıt">📚 Çoklu belge yükle</button>
           <button class="secondary" type="button" id="fa-kamera" title="Bilgisayar kamerasıyla sayfa sayfa çekin: canlı köşe, bulanıklık ve ışık kontrolü, kırpma ve döndürme">📷 Kamerayla tara</button>
           ${!o.yapay_zeka ? '' : o.yz_kalici_izin ? '<span class="form-ipucu" id="fa-yz-kalici" title="Yönetici kalıcı izin verdi; kişisel bilgiler maskelenmiş kopya gönderilir">Yapay zekâ ile okuma: kalıcı izin açık</span>' : '<label class="form-ipucu" title="İşaretlenirse yalnız bu yüklemenin sayfaları yapay zekâ hizmetine gönderilir; işaretsizse belge cihazdan çıkmaz"><input type="checkbox" id="fa-dis-okuma" /> Yapay zekâ ile oku</label>'}
+          <label class="form-ipucu"><input type="checkbox" id="fa-otomatik-stok" ${view.stokSec === false ? '' : 'checked'} /> Okunan alışları doğrulanınca stoğa ekle (mal fazlası dahil)</label>
           <button class="secondary" type="button" id="fa-elle">✍️ Elle fatura gir</button>
           <button type="button" id="fa-depodan">${WebDil.t('Depodan fatura al')}</button>
           <button class="secondary" type="button" data-fa-dosya="fa-xml">e-Fatura XML</button>
@@ -1104,13 +1112,14 @@
         if (kaliteNotlari.length) UI.toast(`Görüntü kalitesi: ${kaliteNotlari.join(' · ')} Okuma sonucunu kontrol edin ya da daha net bir fotoğraf yükleyin.`);
         goster(`Gönderiliyor (${sayfalar.length} sayfa)… %0`, 0);
         const govde = ozgunler.length ? { sayfalar, ozgun_belgeler: ozgunler } : { sayfalar };
+        if (view.stokSec !== false) govde.otomatik_stok = true;
         // Belge bazında dış aktarım onayı: kutu yalnız bu yükleme için geçerlidir, gönderimden sonra temizlenir
         const disOnay = kok.querySelector('#fa-dis-okuma');
         if (disOnay?.checked) govde.dis_aktarim_onayi = true;
         if (disOnay) disOnay.checked = false;
         const r = await ilerlemeliGonder('/api/faturalar', govde, (o) => goster(`Gönderiliyor (${sayfalar.length} sayfa)… %${Math.round(o * 100)}`, o));
         if (r.dis_aktarim_onayi_gerekli) UI.toast('Belge yapay zekâya gönderilmedi; yerel OCR ile okuyabilir ya da onay vererek yapay zekâyla okutabilirsiniz.');
-        if (r.okuma_yolu === 'pdf_metin') UI.toast('PDF metin katmanından okundu; satırları kontrol edin.', 'success');
+        if (!stokBildir(r) && r.okuma_yolu === 'pdf_metin') UI.toast('PDF metin katmanından okundu; satırları kontrol edin.', 'success');
         else if (r.okuma_yolu === 'ocr' && r.durum !== 'okunuyor') UI.toast('PDF’te kullanılabilir metin katmanı yok; fatura OCR ile okunmalı.');
         view.acik = r.id;
         if (r.durum === 'okunuyor') {
@@ -1167,6 +1176,7 @@
         if (dugme.isConnected) dugme.disabled = false;
       }
     });
+    container.querySelector('#fa-otomatik-stok').addEventListener('change', (e) => { view.stokSec = e.target.checked; });
     container.querySelector('#fa-foto').addEventListener('change', (e) => {
       const dosyalar = [...(e.target.files || [])];
       e.target.value = '';
@@ -1203,10 +1213,12 @@
       const dosya = e.target.files[0];
       if (!dosya) return;
       try {
-        const res = await fetch('/api/faturalar/xml', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: dosya });
+        const headers = { 'Content-Type': 'application/octet-stream' };
+        if (kok.querySelector('#fa-otomatik-stok').checked) headers['X-Eczam-Otomatik-Stok'] = '1';
+        const res = await fetch('/api/faturalar/xml', { method: 'POST', credentials: 'same-origin', headers, body: dosya });
         const d = await res.json();
         if (!res.ok) throw new Error(d.error || 'Yüklenemedi');
-        UI.toast('e-Fatura eklendi', 'success');
+        if (!stokBildir(d)) UI.toast('e-Fatura eklendi', 'success');
         view.acik = d.id;
         view.render(view.kok || container);
       } catch (err) {
@@ -1623,6 +1635,7 @@
           </div>
           <div class="modal-actions" style="justify-content:space-between;flex-wrap:wrap">
             <button type="button" class="secondary" id="fa-ekle" title="Alt+N">+ Satır ekle</button>
+            ${!kilitli && belgeTuru === 'alis' ? `<label class="form-ipucu"><input type="checkbox" id="fa-stok-sec" ${view.stokSec !== false && ['foto', 'xml'].includes(f.kaynak) ? 'checked' : ''} /> Okuma veya onay sonrası tüm ürünleri stoğa ekle</label>` : ''}
             <small class="form-ipucu" id="fa-kisayollar">Kısayollar: Ctrl+S kaydet · Ctrl+Enter kaydet ve onayla · Alt+N satır ekle · Ctrl+Z geri al · Ctrl+Y ileri al · F8 sonraki hata · Tablodan kopyalanan hücreler yapıştırılabilir · Esc listeye dön (bir alana yazmıyorken)</small>
             <span style="display:flex;gap:8px;align-items:center">${f.durum === 'onaylandi' && f.onay_kontrol && !kilitli ? `<small class="form-ipucu">Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} · ${UI.tarih(f.onay_kontrol.zaman)}</small>` : ''}<button type="submit" ${kilitli ? 'disabled' : ''}>Kaydet</button><button type="submit" data-onay="1" id="fa-onayla" ${kilitli ? 'disabled' : ''}>Kaydet ve onayla</button></span>
           </div>
@@ -2202,8 +2215,10 @@
           if (el.isConnected) el.disabled = false;
         }
       };
+      let sonuc;
       try {
-        await Api.put(`/api/faturalar/${f.id}`, { ...v, kalemler, onayla, kontrol_onay, revizyon: f.revizyon });
+        const otomatik_stok = onayla && Boolean(form.querySelector('#fa-stok-sec')?.checked);
+        sonuc = await Api.put(`/api/faturalar/${f.id}`, { ...v, kalemler, onayla, otomatik_stok, kontrol_onay, revizyon: f.revizyon });
       } catch (err) {
         kaydediliyor = false;
         if (ayniFormMu()) {
@@ -2223,7 +2238,7 @@
         kaydediliyor = false;
         return;
       }
-      if (formAktifMi()) UI.toast(onayla ? 'Fatura onaylandı' : 'Fatura kaydedildi', 'success');
+      if (formAktifMi() && !stokBildir(sonuc)) UI.toast(onayla ? 'Fatura onaylandı' : 'Fatura kaydedildi', 'success');
       try {
         await ayrintiCiz(container, view);
       } catch (err) {
@@ -2326,7 +2341,7 @@
         const kok = view.kok || container;
         try {
           await SayfaIsleri.izle(kok, async () => {
-            await Api.post(`/api/faturalar/${f.id}/yeniden-oku`, { revizyon: f.revizyon, dis_aktarim_onayi: true });
+            await Api.post(`/api/faturalar/${f.id}/yeniden-oku`, { revizyon: f.revizyon, otomatik_stok: Boolean(container.querySelector('#fa-stok-sec')?.checked), dis_aktarim_onayi: true });
             return ocrSonucunuBekle(kok, view, f.id);
           });
         } catch (err) {
