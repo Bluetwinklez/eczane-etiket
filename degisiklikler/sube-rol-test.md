@@ -1,0 +1,2 @@
+- Şubeler arası fatura, stok ve satış erişimi ile kasiyer yetkilerinin otomatik güvenlik testleri genişletildi.
+- Yapay zekâ kapalıyken veya bağlantı anahtarı yokken onaylı fatura yüklemesinin dış hizmete gönderilmediğini denetleyen testler eklendi.
