@@ -5,7 +5,7 @@ const { createHash } = require('node:crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { db, ekstreIzlemeDeposu, ayarOku, ayarYaz } = require('../db');
+const { db, baseDb, dbContext, ekstreIzlemeDeposu, ayarOku, ayarYaz } = require('../db');
 const { requireRole } = require('../auth');
 const { dosyadanFatura, netBirim, XML_ALAN_YOLLARI } = require('../eFatura');
 const {
@@ -251,11 +251,51 @@ function basligiYaz(id, b, ek = {}) {
   db.prepare(`UPDATE faturalar SET ${set.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...set.map((k) => (alanlar[k] === undefined ? null : alanlar[k])), id);
 }
 
-// Program okuma surerken kapandiysa fatura sonsuza dek "Okunuyor" kalmasin: acilista hataya cevrilir
+const YARIDA_KALAN_OKUMA_UYARISI = 'Okuma yarıda kaldı; yeniden okutun.';
+// Açılışta yalnız durum ve uyarı değişir; taslak, kalemler ve sayfalar korunur.
+// Okuma kendiliğinden yeniden başlatılmaz; dış hizmete tekrar gönderim kullanıcıya aittir.
 function yaridaKalanlariKapat() {
-  return db.prepare("UPDATE faturalar SET durum = 'hata', hata = ? WHERE durum = 'okunuyor'").run('Okuma yarıda kaldı (program yeniden başladı). "Yeniden oku"ya basın.').changes;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const kalanlar = db.prepare("SELECT id, uyarilar FROM faturalar WHERE durum = 'okunuyor'").all();
+    const yaz = db.prepare("UPDATE faturalar SET durum = 'kontrol', hata = ?, uyarilar = ? WHERE id = ? AND durum = 'okunuyor'");
+    for (const f of kalanlar) {
+      let uyarilar;
+      try { uyarilar = JSON.parse(f.uyarilar); } catch { /* eski/bozuk uyarı metni de korunur */ }
+      if (!Array.isArray(uyarilar)) uyarilar = f.uyarilar ? [f.uyarilar] : [];
+      if (!uyarilar.includes(YARIDA_KALAN_OKUMA_UYARISI)) uyarilar.push(YARIDA_KALAN_OKUMA_UYARISI);
+      yaz.run(YARIDA_KALAN_OKUMA_UYARISI, JSON.stringify(uyarilar), f.id);
+    }
+    db.exec('COMMIT');
+    return kalanlar.length;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }
 if (process.env.ECZAM_DEMO !== '1') yaridaKalanlariKapat();
+
+// Demo veritabanlarında aynı fatura numarası bulunabilir; kilit bağlantıya özeldir.
+const etkinOkumalar = new WeakMap();
+function okumaKilitleri() {
+  const baglanti = dbContext.getStore() || baseDb;
+  if (!etkinOkumalar.has(baglanti)) etkinOkumalar.set(baglanti, new Set());
+  return etkinOkumalar.get(baglanti);
+}
+function arkaPlandaOkut(app, id, secenekler) {
+  const kilitler = okumaKilitleri();
+  if (kilitler.has(id)) return;
+  kilitler.add(id);
+  setImmediate(async () => {
+    try {
+      if (db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id)?.durum === 'okunuyor') {
+        await okut(app, id, secenekler);
+      }
+    } finally {
+      kilitler.delete(id);
+    }
+  });
+}
 
 // ---- Paket 18: alan kaynakları ----
 // İstemcinin yerel OCR'dan gönderdiği satır konumları: [{ sayfa, genislik, yukseklik, satirlar: [{ metin, x, y, genislik,
@@ -814,7 +854,7 @@ router.post('/', faturaYetki('yukle'), express.json({ limit: '45mb' }), async (r
   if (kayit.durumKodu) return res.status(kayit.durumKodu).json(kayit);
   if (kayit.anahtarCakisiyor) return res.status(409).json({ error: 'İşlem kimliği farklı bir kayıt için kullanılmış' });
   if (kayit.tekrar) res.set('Idempotency-Replayed', 'true');
-  else if (okumaYz) setImmediate(() => okut(req.app, kayit.fatura.id, { otomatikStok, onayId: kayit.onayId, kullaniciId: req.user.id, yerel: yerelKarar, yerelOncelik: true }));
+  else if (okumaYz) arkaPlandaOkut(req.app, kayit.fatura.id, { otomatikStok, onayId: kayit.onayId, kullaniciId: req.user.id, yerel: yerelKarar, yerelOncelik: true });
   else if (yerelKarar?.sonuc && yz) OG.yerelOkumaSay(req.user.sube_id, yerelKarar.vkn);
   res.status(201).json(okumaYolu && !kayit.tekrar ? { ...kayit.fatura, okuma_yolu: okumaYolu } : kayit.fatura);
 });
@@ -2748,8 +2788,8 @@ router.post('/:id/yeniden-oku', faturaYetki('duzenle'), (req, res) => {
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
   if (f.iptal_tarihi) return res.status(409).json({ error: 'İptal edilmiş fatura yeniden okunamaz.', kod: 'fatura_iptal' });
   if (f.kaynak !== 'foto' || !sayfalar(f.id).length) return res.status(400).json({ error: 'Bu faturanın fotoğrafı yok' });
-  // Okuma surerken ikinci kez baslatilirsa yapay zekaya iki kez para odenir, sonuclar birbirini ezer
-  if (f.durum === 'okunuyor') return res.status(409).json({ error: 'Fatura şu anda okunuyor; bitmesini bekleyin.' });
+  // Durum değişmiş olsa bile önceki işçi bitmeden aynı fatura yeniden başlatılmaz.
+  if (f.durum === 'okunuyor' || okumaKilitleri().has(f.id)) return res.status(409).json({ error: 'Fatura şu anda okunuyor; bitmesini bekleyin.' });
   // Stoga veya cariye alinmis faturanin satirlari yeniden okumayla degismez
   const bag = bagliMaliHareket(f);
   if (bag.aktifBagli) return bagliHareketHatasi(res, bag, 'yeniden okunamaz');
@@ -2810,7 +2850,7 @@ router.post('/:id/yeniden-oku', faturaYetki('duzenle'), (req, res) => {
     db.exec('ROLLBACK');
     throw err;
   }
-  setImmediate(() => okut(req.app, f.id, { otomatikStok: req.body?.otomatik_stok === true, onayId, kullaniciId: req.user.id }));
+  arkaPlandaOkut(req.app, f.id, { otomatikStok: req.body?.otomatik_stok === true, onayId, kullaniciId: req.user.id });
   etagYaz(res, yeniRevizyon);
   res.status(202).json({ durum: 'okunuyor', revizyon: yeniRevizyon });
 });

@@ -254,8 +254,9 @@ test('yeniden okuma: suren okuma ikinci kez baslamaz, stoga alinan fatura okunma
     db.prepare("UPDATE faturalar SET durum = 'okunuyor' WHERE id = ?").run(id);
     assert.equal(yaridaKalanlariKapat(), 1);
     const f = (await eczaci.get(`/api/faturalar/${id}`)).data;
-    assert.equal(f.durum, 'hata');
-    assert.match(f.hata, /yarıda kaldı/);
+    assert.equal(f.durum, 'kontrol');
+    assert.equal(f.hata, 'Okuma yarıda kaldı; yeniden okutun.');
+    assert.ok(f.uyarilar.includes('Okuma yarıda kaldı; yeniden okutun.'));
 
     db.exec('PRAGMA foreign_keys = OFF');
     db.prepare('UPDATE faturalar SET mal_kabul_id = 77 WHERE id = ?').run(id);
