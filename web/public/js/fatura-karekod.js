@@ -146,11 +146,13 @@
   }
 
   // Tek bir gri görüntüyü ZXing QR okuyucusuyla çözer; okunamazsa null
-  function zxingCoz(Z, okuyucu, ipucu, goruntu) {
+  // Konum işaretleri bulunup çözülemeyen (biçim/sağlama hatası) karekod "karekod benzeri" sayılır; bayrak.qrBenzeri işaretlenir.
+  function zxingCoz(Z, okuyucu, ipucu, goruntu, bayrak = null) {
     try {
       const kaynak = new Z.RGBLuminanceSource(goruntu.veri, goruntu.genislik, goruntu.yukseklik);
       return okuyucu.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(kaynak)), ipucu).getText() || null;
-    } catch {
+    } catch (err) {
+      if (bayrak && err && ((Z.FormatException && err instanceof Z.FormatException) || (Z.ChecksumException && err instanceof Z.ChecksumException) || /^(Format|Checksum)Exception$/.test(err.name || ''))) bayrak.qrBenzeri = true;
       return null;
     } finally {
       if (typeof okuyucu.reset === 'function') okuyucu.reset();
@@ -159,7 +161,7 @@
 
   // Gri sayfa görüntüsünde planı sırayla dener; ilk geçerli e-Fatura karekodu döner.
   // denemeler verilirse her denemenin adı/ölçeği/kontrastı ve sonucu içine yazılır (test ve tanı için).
-  function parlakliktanOku(Z, parlaklik, genislik, yukseklik, { sonTarih = Infinity, denemeler = null, simdi = () => Date.now() } = {}) {
+  function parlakliktanOku(Z, parlaklik, genislik, yukseklik, { sonTarih = Infinity, denemeler = null, simdi = () => Date.now(), bayrak = null } = {}) {
     if (!Z || typeof Z.QRCodeReader !== 'function') return null;
     const okuyucu = new Z.QRCodeReader();
     const ipucu = new Map([[Z.DecodeHintType.TRY_HARDER, true]]);
@@ -174,7 +176,7 @@
         if (gerilmis === goruntu.veri) continue; // germe bir şey değiştirmedi; aynı deneme tekrarlanmaz
         goruntu = { ...goruntu, veri: gerilmis };
       }
-      const metin = zxingCoz(Z, okuyucu, ipucu, goruntu);
+      const metin = zxingCoz(Z, okuyucu, ipucu, goruntu, bayrak);
       const gecerli = karekodGecerliMi(metin);
       if (denemeler) denemeler.push({ ad: adim.ad, olcek: adim.olcek, kontrast: adim.kontrast, metin, gecerli });
       if (gecerli) return metin.trim();
@@ -242,7 +244,7 @@
     return { cizilebilir: bmp, genislik: bmp.width, yukseklik: bmp.height, kapat: () => bmp.close?.() };
   }
 
-  async function sayfaOku(kaynak, Z, detektor, sonTarih) {
+  async function sayfaOku(kaynak, Z, detektor, sonTarih, bayrak = null) {
     let gorsel;
     try {
       gorsel = await gorselAc(kaynak);
@@ -256,6 +258,7 @@
           const bulunan = await detektor.detect(gorsel.cizilebilir);
           const uygun = (bulunan || []).map((b) => b.rawValue).find(karekodGecerliMi);
           if (uygun) return uygun.trim();
+          if (bayrak && (bulunan || []).some((b) => !b.rawValue)) bayrak.qrBenzeri = true;
         } catch { /* yerel çözücü bu görüntüyü okuyamadı; ZXing denenir */ }
       }
       if (!Z) return null;
@@ -272,7 +275,7 @@
       const parlaklik = gri(g.getImageData(0, 0, w, h).data, w, h);
       c.width = 0;
       c.height = 0;
-      return parlakliktanOku(Z, parlaklik, w, h, { sonTarih });
+      return parlakliktanOku(Z, parlaklik, w, h, { sonTarih, bayrak });
     } catch {
       return null;
     } finally {
@@ -282,7 +285,8 @@
 
   // Sayfaları sırayla tarar; ilk geçerli e-Fatura karekodunun metnini (yoksa null) döner. Hiç hata fırlatmaz:
   // karekod yalnız yardımcı veridir, bulunamaması yüklemeyi durdurmaz.
-  async function oku(kaynaklar, { sureSiniri = SURE_SINIRI } = {}) {
+  // durum verilirse karekod benzeri ama çözülemeyen desen görüldüğünde durum.qrBenzeri = true yazılır.
+  async function oku(kaynaklar, { sureSiniri = SURE_SINIRI, durum = null } = {}) {
     const liste = (Array.isArray(kaynaklar) ? kaynaklar : [kaynaklar]).filter(Boolean);
     if (!liste.length) return null;
     const sonTarih = Date.now() + sureSiniri;
@@ -291,7 +295,7 @@
     if (!Z && !detektor) return null;
     for (const kaynak of liste) {
       if (Date.now() > sonTarih) break;
-      const metin = await sayfaOku(kaynak, Z, detektor, sonTarih);
+      const metin = await sayfaOku(kaynak, Z, detektor, sonTarih, durum);
       if (metin) return metin;
     }
     return null;
