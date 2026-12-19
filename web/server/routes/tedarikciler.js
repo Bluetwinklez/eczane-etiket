@@ -48,7 +48,8 @@ function tedarikcileriAra(q) {
   return db.prepare('SELECT * FROM tedarikciler ORDER BY firma_adi').all();
 }
 
-router.get('/', (req, res) => {
+// Kasiyer ekranları (satış, kasa) tedarikçi bilgisi kullanmaz; iletişim ve vade varsayılanları yalnız yönetici/eczacıya açık
+router.get('/', yonetici, (req, res) => {
   res.json(tedarikcileriAra(req.query.q));
 });
 
@@ -383,7 +384,7 @@ router.get('/:id/fiyat-uygunlugu', yonetici, (req, res) => {
   res.json({ tedarikci_id: t.id, ...v });
 });
 
-router.get('/:id', (req, res) => {
+router.get('/:id', yonetici, (req, res) => {
   const row = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
   res.json(row);

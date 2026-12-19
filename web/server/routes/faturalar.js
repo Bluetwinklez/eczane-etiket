@@ -1133,6 +1133,15 @@ const BELGE_TURU_SQL = "COALESCE(belge_turu, belge_tipi, 'alis')";
 // Toplamlarda iade faturasi alistan duser (net alis); irsaliye, hizmet ve genel gider mal alis toplamina girmez
 const ISARET = `(CASE WHEN ${BELGE_TURU_SQL} = 'iade' THEN -1 WHEN ${BELGE_TURU_SQL} IN ('irsaliye', 'hizmet', 'genel_gider') THEN 0 ELSE 1 END)`;
 const tekDeger = (v) => (typeof v === 'string' ? v.trim() : '');
+// Tanınmayan ödeme süzgeci sessizce yok sayılıp tüm faturalar dönmesin
+function listeSuzgecHatasi(query) {
+  const odemeSekli = tekDeger(query.odeme_sekli);
+  if (odemeSekli && !ODEME_SEKILLERI.includes(odemeSekli)) return 'Ödeme şekli süzgeci geçersiz (peşin, vadeli, haftalık ya da belirsiz olmalı)';
+  const odemeDurumu = tekDeger(query.odeme_durumu);
+  if (odemeDurumu && !OSS.ODEME_DURUM_SUZGECLERI.includes(odemeDurumu)) return 'Ödeme durumu süzgeci geçersiz (odenmemis_vadeli, bu_hafta ya da gecikmis olmalı)';
+  return null;
+}
+
 function listeSorgusu(subeId, query) {
   const kosul = ['sube_id = ?'];
   const p = [subeId];
@@ -1251,6 +1260,8 @@ function faturaListeSayfasi(subeId, query) {
 }
 
 router.get('/', faturaYetki('goruntule'), (req, res) => {
+  const suzgecHatasi = listeSuzgecHatasi(req.query);
+  if (suzgecHatasi) return res.status(400).json({ error: suzgecHatasi });
   if (req.query.sayfali !== '1') return res.json(faturalariListele(req.user.sube_id, req.query));
   const sayfa = faturaListeSayfasi(req.user.sube_id, req.query);
   if (!sayfa) return res.status(400).json({ error: 'Geçersiz fatura liste imleci' });
@@ -1283,6 +1294,8 @@ router.put('/yz-izni', faturaYetki('yonetim'), requireRole('admin'), (req, res) 
 
 // Ozet kartlari (suzgece gore) ve suzgec secenekleri. Liste 500 satirla sinirli; toplamlar sinirsiz hesaplanir.
 router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
+  const suzgecHatasi = listeSuzgecHatasi(req.query);
+  if (suzgecHatasi) return res.status(400).json({ error: suzgecHatasi });
   const { where, p } = listeSorgusu(req.user.sube_id, req.query);
   const o = db.prepare(
     `SELECT COUNT(*) AS adet, ROUND(COALESCE(SUM(${ISARET} * toplam), 0), 2) AS toplam, ROUND(COALESCE(SUM(${ISARET} * kdv), 0), 2) AS kdv,

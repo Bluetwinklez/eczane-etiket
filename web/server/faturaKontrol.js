@@ -75,9 +75,20 @@ function kontrolListesi(fatura, kalemler) {
     const kurallar = [];
     let sorun = false;
     const TOPLAM_KODU = { 'KDV hariç': 'TOPLAM_KDV_HARIC', KDV: 'TOPLAM_KDV', 'Genel toplam': 'TOPLAM_GENEL' };
-    const fark = (ad, satir, belgeTutari) => {
+    // Belge duzeyi iskonto (baslik): satir toplamindan dusulur, KDV orantili yeniden hesaplanir.
+    // Belge iskonto oncesi ya da sonrasi tutarlarla girilmis olabilir; hangisi daha yakinsa o kullanilir.
+    const iskonto = kurus(fatura.iskonto) || 0n;
+    const iskontoVar = iskonto > 0n && net !== null && net > 0n && iskonto < net;
+    const netSonra = iskontoVar ? net - iskonto : net;
+    const kdvSonra = iskontoVar && kdv !== null ? (kdv * netSonra * 2n + net) / (net * 2n) : kdv;
+    const enYakin = (adaylar, beklenen) => adaylar.filter((x) => x !== null && x !== undefined).reduce((en, x) => {
+      const f = (v) => (v > beklenen ? v - beklenen : beklenen - v);
+      return en === null || f(x) < f(en) ? x : en;
+    }, null);
+    const fark = (ad, satirHam, belgeTutari, iskontolu = null) => {
       const beklenen = kurus(belgeTutari);
       if (beklenen === null) return;
+      const satir = satirHam === null ? null : (iskontoVar && iskontolu !== null ? enYakin([satirHam, iskontolu], beklenen) : satirHam);
       if (satir === null) {
         detay.push(`${ad}: tutarı eksik satır var, toplam karşılaştırılamadı.`);
         kurallar.push(kural('TOPLAM_TUTAR_EKSIK', 'kritik', detay[detay.length - 1]));
@@ -97,9 +108,9 @@ function kontrolListesi(fatura, kalemler) {
       kurallar.push(kural('TOPLAM_SATIR_YOK', 'kritik', 'Faturada ürün satırı yok.'));
       sorun = true;
     } else {
-      fark('KDV hariç', net, fatura.kdv_haric);
-      fark('KDV', kdv, fatura.kdv);
-      fark('Genel toplam', net === null || kdv === null ? null : net + kdv, fatura.toplam);
+      fark('KDV hariç', net, fatura.kdv_haric, netSonra);
+      fark('KDV', kdv, fatura.kdv, kdvSonra);
+      fark('Genel toplam', net === null || kdv === null ? null : net + kdv, fatura.toplam, netSonra === null || kdvSonra === null ? null : netSonra + kdvSonra);
       maliyetler.forEach((m, i) => {
         if (fatura.kaynak === 'xml' || m.bildirilen_tutar === null || m.hesaplanan_tutar === null) return;
         const farkKurus = kurus(m.hesaplanan_tutar) - kurus(m.bildirilen_tutar);
