@@ -5,16 +5,19 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
-## [1.14.54]
+## [Yayınlanmamış]
 
 - Kontrol bekleyen (uyarılı) fatura artık tedarikçi hesabına işlenmiyor; önce kontrol edip onaylamanız isteniyor.
 - Faturayı tek seferde teslim alırken cari borç, faturadaki ödenecek tutarla kuruşu kuruşuna aynı oluyor.
 - Mal kabulde kesirli adet (örneğin 2,5) girilirse "adet tam sayı olmalı" diye açık uyarı veriliyor.
-- Destek sayfasındaki güncelleme listesi artık program sürüm notlarından geliyor ve en yeni sürümü gösteriyor.
-- Güncelleme açıklamaları düzeltildi: kurulum sihirbazıyla kurulan programda yeni kurulum dosyasını indirme, doğrulama ve çalıştırma adımları anlatılıyor.
 - Yeni sürüm çıkınca üst menüde **Yeni sürüm** düğmesi görünüyor; neler yeni olduğunu okuyup yönetici hesabıyla tek tıkla güncelleyebilirsiniz. Program önce yedek alır, indirilen dosyayı doğrular ve kendiliğinden yeniden açılır.
 - Sistem Durumu sayfasına **Güncelleme** bölümü eklendi: kurulu ve son sürüm, son kontrol zamanı ve güncelleme geçmişi.
 - Eczam güncellendiğinde telefonda kısa bir "Eczam güncellendi" bildirimi çıkıyor.
+
+## [1.14.54]
+
+- Destek sayfasındaki güncelleme listesi artık program sürüm notlarından geliyor ve en yeni sürümü gösteriyor.
+- Güncelleme açıklamaları düzeltildi: kurulum sihirbazıyla kurulan programda yeni kurulum dosyasını indirme, doğrulama ve çalıştırma adımları anlatılıyor.
 
 ## [1.14.53]
 
