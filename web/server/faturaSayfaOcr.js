@@ -33,6 +33,15 @@ function ortYolu() {
   return path.join(kok, 'dist', ad);
 }
 
+// PP-OCR yüklenemeyince (tesseract'a düşülür) süreç başına tek uyarı satırı; yalnız hata türü ve kısa ileti, yol/veri yok
+let uyarildi = false;
+function uyar(e) {
+  if (uyarildi) return;
+  uyarildi = true;
+  const ileti = String(e?.message || e).split('\n')[0].replace(/[A-Za-z]:[\\/][^\s'")]*|\/[^\s'")]*\/[^\s'")]*/g, '<yol>').slice(0, 200);
+  console.warn(`[ocr] UYARI: PP-OCR yüklenemedi, tesseract'a düşülüyor (Türkçe fatura okuma kalitesi düşer): ${ileti}`);
+}
+
 let motor = null;
 // Modeller bir kez yüklenir; yükleme başarısızsa söz reddedilir ve sonraki çağrı yeniden dener
 function yukle() {
@@ -47,6 +56,7 @@ function yukle() {
     return { ort, det, rec, sozluk };
   })().catch((e) => {
     motor = null;
+    uyar(e);
     throw e;
   });
   return motor;
@@ -134,4 +144,4 @@ function oku(resim) {
   return is;
 }
 
-module.exports = { yukle, oku, kelimelereBol, ctcKarakterler, ic: isciIc };
+module.exports = { yukle, _uyar: uyar, _uyariSifirla: () => { uyarildi = false; }, oku, kelimelereBol, ctcKarakterler, ic: isciIc };

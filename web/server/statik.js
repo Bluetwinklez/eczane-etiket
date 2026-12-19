@@ -159,6 +159,9 @@ const ortKutuphane = (require.resolve.paths('onnxruntime-web') || [])
   .map((d) => path.join(d, 'onnxruntime-web'))
   .find((d) => fs.existsSync(path.join(d, 'package.json'))) || path.join(__dirname, '..', 'node_modules', 'onnxruntime-web');
 const PADDLE_ORT_DOSYALARI = ['ort.wasm.bundle.min.mjs', 'ort-wasm-simd-threaded.wasm'];
+// Yalnız sunucudaki (Node) PP-OCR için gerekir, HTTP ile sunulmaz: ort.wasm.bundle.min.mjs, WASM çekirdeğini bu modülden içe aktarır
+// (kurulumda ayrı tutulmazsa "Cannot find module ... ort-wasm-simd-threaded.mjs" ile sunucu OCR'ı tesseract'a düşer).
+const PADDLE_ORT_SUNUCU_DOSYALARI = ['ort-wasm-simd-threaded.mjs'];
 const PADDLE_DOSYALARI = Object.fromEntries(PADDLE_ORT_DOSYALARI.map((ad) => [`/ocr/paddle/${ad}`, path.join(ortKutuphane, 'dist', ad)]));
 
 // PDF faturalar tarayicida resme cevrilir (pdf.js); yalnizca tarayici derlemesi sunulur
@@ -358,4 +361,4 @@ function statikSunucu({ kok = KOK, manifestYolu = MANIFEST_YOLU } = {}) {
 
 if (require.main === module) statikManifestiYaz(undefined, undefined, { kurulumIcin: true });
 
-module.exports = { statikSunucu, surumHesapla, sayfaHazirla, swHazirla, statikManifestiYaz, PADDLE_ORT_DOSYALARI };
+module.exports = { statikSunucu, surumHesapla, sayfaHazirla, swHazirla, statikManifestiYaz, PADDLE_ORT_DOSYALARI, PADDLE_ORT_SUNUCU_DOSYALARI };
