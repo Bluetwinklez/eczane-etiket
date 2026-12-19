@@ -74,15 +74,17 @@ test('gerçek yerel OCR (PP-OCRv5): eğik termal fiş JPEG; alıcı kapanır, ec
   const okunan = await okunanMetin(gorseller[0].veri);
   for (const gizli of [TC, 'AYSE', 'Lale', 'Gul Sok', 'example', '0532', '123 45']) assert.ok(!okunan.includes(gizli), `${gizli} görüntüde kalmamalı:\n${okunan}`);
   for (const kalir of ['ORNEK ECZA DEPOSU', '0212 555 00 00', '3456789012', 'ODP2026000004512', '12.11.2026', '1b2c3d4e', 'DENEME ECZANESI',
-    'DENEME URUN', '600,00', '660,00', 'TUĞBA ECZANES']) {
+    'DENEME URUN', '600,00', '660,00']) {
     assert.ok(okunan.includes(kalir), `${kalir} okunmalı:\n${okunan}`);
   }
+  // Çizilen eczane adı (bit eşlem yazıyı OCR küçük/büyük harf karışık okuyabilir)
+  assert.ok(okunan.toLocaleUpperCase('tr-TR').includes('TUĞBA ECZANES'), okunan);
 });
 
 test('eczane adı yoksa "ECZANE" yazılır', async () => {
   const { gorseller } = await M.gorselleriMaskele([{ tur: 'image/jpeg', veri: ORNEK('fatura-maske-termal-fis.jpg') }]);
   const okunan = await okunanMetin(gorseller[0].veri);
-  assert.match(okunan, /ECZANE(?!S)/, okunan);
+  assert.match(okunan.toLocaleUpperCase('tr-TR'), /ECZANE(?!S)/, okunan);
 });
 
 test('PP-OCR yüklenemezse tesseract yedeği maskeler; PP-OCR okurken hata verirse belge gönderilmez', async (t) => {
@@ -138,4 +140,33 @@ test('bozuk okunan alıcı kutusu: eczane satırı bulanık bulunur, tek beyaz a
     assert.ok(!d.has(60) && d.has(255) && d.has(0), `${sayfa.satirlar[i].metin}: beyaz zemin + eczane adı`);
   }
   for (const i of [0, 1, 2, 8, 9]) assert.ok(degerler(sayfa.satirlar[i]).has(60), `${sayfa.satirlar[i].metin} korunmalı`);
+});
+
+test('alıcı bloğunda etiketten ayrı okunan numara kutusu da kapanır; sağ sütundaki belge bilgisi kalır', () => {
+  const satir = (y, ...parcalar) => {
+    const kelimeler = parcalar.flatMap(([metin, x0]) => {
+      let x = x0;
+      return metin.split(' ').map((k) => {
+        const w = { metin: k, x, y, genislik: k.length * 9, yukseklik: 14 };
+        x += k.length * 9 + 7;
+        return w;
+      });
+    });
+    const x = Math.min(...kelimeler.map((k) => k.x));
+    const x1 = Math.max(...kelimeler.map((k) => k.x + k.genislik));
+    return { metin: kelimeler.map((k) => k.metin).join(' '), x, y, genislik: x1 - x, yukseklik: 14, kelimeler };
+  };
+  // Numara bir hane yanlış okunmuş (sağlama tutmaz), etiket bozuk: tek başına hiçbir kurala uymaz
+  const satirlar = M.sutunlaraBol([
+    satir(10, ['ORNEK ECZA DEPOSU A.S.', 20]), satir(30, ['VKN: 3456789012', 20]),
+    satir(70, ['E ZANE AYSE ORNEK', 20]), satir(90, ['E AYSE ORNEK', 20]), satir(110, ['LALF MAI GUI SOI NOT YENI', 20]),
+    satir(130, ['TE3KK0KP0', 20], ['23456789139', 200], ['Fatura No: ODP2026000004512', 520]),
+    satir(170, ['DENEME URUN 20 MG TABLET 600,00', 20])
+  ]);
+  const b = M.satirlariTara(satirlar);
+  const tur = (metin) => [...new Set(b[satirlar.findIndex((s) => s.metin === metin)].map((x) => x.tur))].join(',');
+  assert.equal(tur('TE3KK0KP0'), 'kisi_adresi');
+  assert.equal(tur('23456789139'), 'vkn');
+  assert.equal(tur('Fatura No: ODP2026000004512'), '');
+  assert.equal(tur('VKN: 3456789012'), '');
 });

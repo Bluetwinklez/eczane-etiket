@@ -302,7 +302,9 @@ function satirlariTara(satirlar, { adlar = null } = {}) {
   satirlar.forEach((s, i) => {
     if (!ALICI_CAPA.test(katla(s.metin)) && !eczaneBulanik(s.metin)) return;
     let adVar = false;
-    for (const j of gucluBlok(i)) {
+    const blok = gucluBlok(i);
+    const kapali = [];
+    for (const j of blok) {
       guclu.add(j);
       const metin = satirlar[j].metin;
       const k = katla(metin);
@@ -312,12 +314,16 @@ function satirlariTara(satirlar, { adlar = null } = {}) {
         continue;
       }
       if (eczaneBulanik(metin)) {
-        if (!adli && eczaneAdli(metin)) tumSatir(j, 'kisi_adi');
+        if (!adli && eczaneAdli(metin)) {
+          tumSatir(j, 'kisi_adi');
+          kapali.push(j);
+        }
         continue;
       }
       if (!adVar && (adli || adAdayi(j))) {
         adVar = true;
         if (!adli) tumSatir(j, 'kisi_adi');
+        kapali.push(j);
         continue;
       }
       // Diğer satır: kişisel parçalar türüyle, satırın tamamı da kapanır (bozuk okunmuş etiket/numara dahil)
@@ -327,6 +333,22 @@ function satirlariTara(satirlar, { adlar = null } = {}) {
       const turu = sonuc[j].find((b) => b.tur !== 'kisi_adi')?.tur
         || (gomuluTc(metin) ? 'tc' : vknSatiri(metin) || /\d{10,}/.test(metin) ? 'vkn' : 'kisi_adresi');
       tumSatir(j, turu);
+      kapali.push(j);
+    }
+    // Aynı satır bandındaki başka OCR kutuları (ör. etiketten ayrı okunan numara) blok sütununun sınırına kadar kapanır
+    if (!konumlu) return;
+    const sol = Math.min(...blok.map((j) => satirlar[j].x));
+    const sag = Math.max(...blok.map((j) => satirlar[j].x + satirlar[j].genislik));
+    for (const j of kapali) {
+      const s0 = satirlar[j];
+      satirlar.forEach((t, n) => {
+        if (blok.includes(n) || Math.abs(orta(t) - orta(s0)) > 0.5 * Math.max(s0.yukseklik, h)) return;
+        if (t.x > sag + 4 * h || t.x + t.genislik < sol - 4 * h || durak(t)) return;
+        if (sonuc[n].some((b) => b.bas === 0 && b.son === t.metin.length && b.tur !== 'kisi_adi')) return;
+        sonuc[n] = sonuc[n].filter((b) => b.tur !== 'kisi_adi');
+        tumSatir(n, gomuluTc(t.metin) || sonuc[n].some((b) => b.tur === 'tc') ? 'tc' : /\d{10,}/.test(t.metin) ? 'vkn' : 'kisi_adresi');
+        guclu.add(n);
+      });
     }
   });
   const zayiflar = satirlar.map((s, i) => !guclu.has(i) && sonuc[i].some((b) => b.tur === 'tc' || b.tur === 'kisi_adi'));
@@ -631,11 +653,12 @@ function satirKutulari(satir, bulgular, egim = 0) {
 }
 
 // Bölgeleri boyar (kenarlara pay bırakılır; döndürülmüş kutu): siyah bölge kapatılır; beyaz bölge silinip içine eczane adı
-// siyah yazıyla, kutuya sığdırılarak yazılır. Önce beyazlar, sonra siyahlar: çakışmada siyah kazanır.
+// siyah yazıyla, paysız kutuya sığdırılarak yazılır. Önce siyahlar, sonra beyazlar: beyaz da özgün yazıyı siler, eczane
+// adı komşu satırın siyahıyla kırpılmaz.
 function boya(resim, bolgeler, yazi = 'ECZANE') {
   const { genislik, yukseklik, gri } = resim;
   const glifler = yaziHazirla(String(yazi || '').trim() || 'ECZANE');
-  for (const b of [...bolgeler.filter((x) => x.beyaz), ...bolgeler.filter((x) => !x.beyaz)]) {
+  for (const b of [...bolgeler.filter((x) => !x.beyaz), ...bolgeler.filter((x) => x.beyaz)]) {
     const { cx, cy, aci = 0 } = b.kutu;
     const pay = Math.max(2, Math.round(b.kutu.h * 0.25));
     const W = b.kutu.w + 2 * pay;
@@ -644,7 +667,7 @@ function boya(resim, bolgeler, yazi = 'ECZANE') {
     const s = Math.sin(aci);
     const ex = (Math.abs(W * c) + Math.abs(H * s)) / 2;
     const ey = (Math.abs(W * s) + Math.abs(H * c)) / 2;
-    const yer = b.beyaz ? yerlesim(glifler, W, H) : null;
+    const yer = b.beyaz ? yerlesim(glifler, b.kutu.w, b.kutu.h) : null;
     const y0 = Math.max(0, Math.floor(cy - ey));
     const y1 = Math.min(yukseklik, Math.ceil(cy + ey));
     const x0 = Math.max(0, Math.floor(cx - ex));
@@ -656,7 +679,7 @@ function boya(resim, bolgeler, yazi = 'ECZANE') {
         const u = dx * c + dy * s;
         const v = -dx * s + dy * c;
         if (Math.abs(u) > W / 2 || Math.abs(v) > H / 2) continue;
-        gri[y * genislik + x] = b.beyaz && !murekkep(glifler, yer, u + W / 2, v + H / 2) ? 255 : 0;
+        gri[y * genislik + x] = b.beyaz && !murekkep(glifler, yer, u + b.kutu.w / 2, v + b.kutu.h / 2) ? 255 : 0;
       }
     }
   }

@@ -132,7 +132,7 @@ test('gerçek yerel OCR (PP-OCRv5): eğik çekilmiş iki sütunlu sentetik fatur
   const okunan = kelimeler.map((k) => k.metin).join(' ');
   for (const gizli of [TC, 'AYSE', 'Lale', 'Gul Sok', 'example', '5550000']) assert.ok(!okunan.includes(gizli), `${gizli} görüntüde kalmamalı:\n${okunan}`);
   // Eczacı adının yerine eczane adı yazıldı (DENEME ECZANESI iki kez: unvan ve ad satırı)
-  assert.equal(okunan.split('DENEME ECZANES').length - 1, 2, okunan);
+  assert.equal(okunan.toLocaleUpperCase('tr-TR').split('DENEME ECZANES').length - 1, 2, okunan);
   for (const kalir of [VKN, FATURA_NO, '12.11.2026', 'IRS2026000123', 'DENEME ECZANES', '8699546090110', '2.880,00', 'TEMELFATURA', '4a7b-8c9d']) {
     assert.ok(okunan.includes(kalir), `${kalir} okunmalı:\n${okunan}`);
   }
