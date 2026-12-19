@@ -881,13 +881,16 @@ function goruntuCoz(veri) {
 // eczaneAdi: kişi adının yerine yazılacak ad (ayarlardaki şube/eczane adı; yoksa "ECZANE").
 // Yerel OCR: PP-OCRv5 (faturaSayfaOcr, döndürülmüş kutular, yan/ters sayfa düzeltilir); modeller yüklenemezse ya da görüntü
 // çözülemezse tesseract.
-// Döner: { gorseller: [{ tur: 'image/png', veri, maskeli: true }], turler } ya da MaskeHatasi fırlatır.
+// Döner: { gorseller: [{ tur: 'image/png', veri, maskeli: true }], turler, metin } ya da MaskeHatasi fırlatır.
+// metin: maskeleme için zaten okunan sayfaların düz metni (satır satır); öğrenen okumanın yerel ayrıştırması bunu kullanır,
+// OCR ikinci kez çalıştırılmaz. Yalnız bellekte kalır; dışarı gönderilmez.
 async function gorselleriMaskele(gorseller, { ocr = null, adlar = null, eczaneAdi = null } = {}) {
   if (!Array.isArray(gorseller) || !gorseller.length) throw new MaskeHatasi('konum_yok', NEDEN_METNI.konum_yok);
   let isci = null;
   let ppYok = false;
   const turler = new Set();
   const cikti = [];
+  const metinler = [];
   try {
     for (const g of gorseller) {
       let okuma;
@@ -919,7 +922,9 @@ async function gorselleriMaskele(gorseller, { ocr = null, adlar = null, eczaneAd
       } catch {
         throw new MaskeHatasi('ocr_calismadi', NEDEN_METNI.ocr_calismadi);
       }
-      const satirlar = sutunlaraBol((okuma?.satirlar || []).filter((s) => s && typeof s.metin === 'string' && [s.x, s.y, s.genislik, s.yukseklik].every(Number.isFinite)));
+      const hamSatirlar = (okuma?.satirlar || []).filter((s) => s && typeof s.metin === 'string' && [s.x, s.y, s.genislik, s.yukseklik].every(Number.isFinite));
+      metinler.push(hamSatirlar.map((s) => s.metin).join('\n'));
+      const satirlar = sutunlaraBol(hamSatirlar);
       const yaziHarfi = satirlar.reduce((t, s) => t + s.metin.replace(/[^\p{L}\p{N}]/gu, '').length, 0);
       if (satirlar.length < 2 || yaziHarfi < 15) throw new MaskeHatasi('konum_yok', NEDEN_METNI.konum_yok);
       if (!resim) {
@@ -941,7 +946,7 @@ async function gorselleriMaskele(gorseller, { ocr = null, adlar = null, eczaneAd
   } finally {
     if (isci) await isci.terminate().catch(() => {});
   }
-  return { gorseller: cikti, turler: TURLER.filter((t) => turler.has(t)) };
+  return { gorseller: cikti, turler: TURLER.filter((t) => turler.has(t)), metin: metinler.join('\n') };
 }
 
 module.exports = {
