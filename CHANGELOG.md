@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.53]
+
+### Fatura ve stok
+
+- Okunan alış faturaları doğrulandıktan sonra ürünler, mal fazlası, parti ve SKT bilgileriyle şube stoğuna otomatik ekleniyor. Web ve mobilde bu seçenek kapatılabiliyor.
+- Mükerrer faturalar, eşleşmeyen ürünler, tutarsız miktarlar ve geçersiz belgeler otomatik stok girişini engelliyor. Bir satırdaki kayıt hatasında tüm stok hareketleri geri alınıyor.
+- Fatura KDV ve döviz okuması, büyük Excel raporları ve telefon bağlantısı tanısı iyileştirildi (GitHub #498 ve #499).
+
 ## [1.14.52]
 
 ### Eczam Asistan
