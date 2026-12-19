@@ -39,11 +39,28 @@ function qrCoz(metin) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const k = Object.fromEntries(Object.entries(v).map(([a, b]) => [a.toLowerCase().replace(/\s/g, ''), b]));
   if (!k.no && !k.ettn && !k.vkntckn) return null;
+  // Oran bazli matrah/KDV: GIB karekodunda bazi tedarikciler ikisini ters yazar
+  const oranlar = {};
+  for (const [a, b] of Object.entries(k)) {
+    const m = a.match(/^(kdvmatrah|hesaplanankdv)\((\d+(?:[.,]\d+)?)\)$/);
+    if (m) (oranlar[m[2]] ??= {})[m[1] === 'kdvmatrah' ? 'm' : 'k'] = sayiCoz(b);
+  }
+  let hatali = false;
+  const duzgun = {};
+  const yakin = (x, y) => Math.abs(x - y) <= Math.max(0.05, Math.abs(y) * 0.01);
+  for (const [r, d] of Object.entries(oranlar)) {
+    if (d.m == null || d.k == null) continue;
+    const oran = Number(r.replace(',', '.'));
+    if (yakin(d.m * oran / 100, d.k)) continue;
+    hatali = true;
+    duzgun[r] = yakin(d.k * oran / 100, d.m) ? d.m : null;
+  }
   let kdv = 0;
   let kdvVar = false;
   for (const [a, b] of Object.entries(k)) {
     if (a.startsWith('hesaplanankdv')) {
-      const tutar = sayiCoz(b);
+      const r = (a.match(/\(([^)]*)\)$/) || [])[1];
+      const tutar = r !== undefined && r in duzgun ? duzgun[r] : sayiCoz(b);
       if (tutar === null) {
         kdvVar = false;
         break;
@@ -56,7 +73,16 @@ function qrCoz(metin) {
   const tarihHam = /^\d{4}-\d{2}-\d{2}/.test(tarih) ? tarih.slice(0, 10) : /^(\d{2})[./](\d{2})[./](\d{4})/.test(tarih) ? tarih.replace(/^(\d{2})[./](\d{2})[./](\d{4}).*/, '$3-$2-$1') : null;
   // Takvimde olmayan gun (31.02 gibi) tarih sayilmaz
   const tarihIso = tarihHam && gecerliGun(tarihHam) ? tarihHam : null;
+  const kdvHaric = y2(sayiCoz(k.malhizmettoplam));
+  const toplam = y2(sayiCoz(k.odenecek ?? k.vergidahil));
+  let kdvSon = kdvVar ? y2(kdv) : null;
+  // KDV hariç + KDV, ödenecek tutarla uyuşmuyorsa karekodun KDV'sine güvenilmez
+  if (kdvSon !== null && kdvHaric !== null && toplam !== null && Math.abs(kdvHaric + kdvSon - toplam) > 1 && Math.abs(kdvHaric + kdvSon - sayiCoz(k.vergidahil ?? k.odenecek)) > 1) {
+    kdvSon = null;
+    hatali = true;
+  }
   return {
+    ...(hatali ? { hatali: true } : {}),
     tedarikci_vkn: k.vkntckn ? String(k.vkntckn) : null,
     alici_vkn: k.avkntckn ? String(k.avkntckn) : null,
     fatura_no: k.no ? String(k.no) : null,
@@ -64,9 +90,9 @@ function qrCoz(metin) {
     ettn: k.ettn ? String(k.ettn) : null,
     // Eksik QR alanı belgedeki dövizi ezmesin. TRY varsayılanını normalize uygular.
     para_birimi: typeof k.parabirimi === 'string' ? k.parabirimi.trim().toUpperCase() || null : null,
-    kdv_haric: y2(sayiCoz(k.malhizmettoplam)),
-    kdv: kdvVar ? y2(kdv) : null,
-    toplam: y2(sayiCoz(k.odenecek ?? k.vergidahil))
+    kdv_haric: kdvHaric,
+    kdv: kdvSon,
+    toplam
   };
 }
 
@@ -82,7 +108,7 @@ const SEMA = {
   properties: {
     tedarikci_ad: bosOlabilir('string', 'Satıcı/depo unvanı'),
     tedarikci_vkn: bosOlabilir('string', 'Satıcının VKN veya TCKN numarası'),
-    fatura_no: bosOlabilir('string', 'Fatura numarası'),
+    fatura_no: bosOlabilir('string', 'Fatura No; yoksa E-Arşiv No / Belge No'),
     tarih: bosOlabilir('string', 'Fatura tarihi, YYYY-MM-DD'),
     vade_tarihi: bosOlabilir('string', 'Faturada yazıyorsa son ödeme / vade tarihi, YYYY-MM-DD'),
     vade_gunu: bosOlabilir('number', 'Vade gün sayısı (ör. 60); belgede yazıyorsa'),
@@ -224,7 +250,7 @@ function belgeTipiNormalize(x) {
 }
 
 // Model ciktisini veritabanina uygun hale getir (sayilar, bos alanlar, QR ile tamamlama)
-function normalize(v, qr = null) {
+function normalize(v, qr = null, secenek = {}) {
   // Yalnizca yazi ve sayi metne cevrilir: nesne ya da liste "[object Object]" olarak kaydedilmez
   const s = (x) => ((typeof x !== 'string' && typeof x !== 'number') || String(x).trim() === '' ? null : String(x).trim().slice(0, SINIR.METIN));
   // Aralik disindaki sayi (eksi miktar, 1e300 gibi) okunamamis sayilir
@@ -274,7 +300,12 @@ function normalize(v, qr = null) {
     odeme_dayanak: s(v && v.odeme_dayanak)?.slice(0, 120) || null,
     odendi_notu: v?.odendi_notu === true
   };
-  qrUygula(baslik, qr);
+  if (!baslik.fatura_no) {
+    // Etiketsiz e-arşiv/e-fatura numarası (3 harf/rakam + 13 rakam) yalnız notlardan, fatura no boşsa alınır
+    const m = String(baslik.notlar || '').toUpperCase().match(/(?<![A-Z0-9])[A-Z0-9]{3}\d{13}(?![A-Z0-9])/);
+    if (m && /^[A-Z]/.test(m[0])) baslik.fatura_no = m[0];
+  }
+  qrUygula(baslik, qr, secenek);
   vadeTamamla(baslik);
   return { baslik, kalemler };
 }
@@ -323,8 +354,20 @@ function vadeTamamla(baslik) {
 }
 
 // QR kesin veridir: bos ya da celisen basliklarda QR kazanir
-function qrUygula(baslik, qr) {
-  if (qr) for (const a of ['tedarikci_vkn', 'fatura_no', 'tarih', 'ettn', 'para_birimi', 'kdv_haric', 'kdv', 'toplam']) if (qr[a] !== null && qr[a] !== undefined) baslik[a] = qr[a];
+function qrUygula(baslik, qr, secenek = {}) {
+  let hatali = !!(qr && qr.hatali);
+  if (qr) {
+    for (const a of ['tedarikci_vkn', 'fatura_no', 'tarih', 'ettn', 'para_birimi', 'kdv_haric', 'kdv', 'toplam']) {
+      if (qr[a] === null || qr[a] === undefined) continue;
+      // Satıcı VKN'si alıcıyla (ya da şubenin kendi numarasıyla) aynıysa karekod hatalıdır
+      if (a === 'tedarikci_vkn' && (qr[a] === qr.alici_vkn || (secenek.subeVkn && qr[a] === String(secenek.subeVkn)))) {
+        hatali = true;
+        continue;
+      }
+      baslik[a] = qr[a];
+    }
+  }
+  if (hatali) Object.defineProperty(baslik, 'qrHatali', { value: true, enumerable: false, configurable: true });
   return baslik;
 }
 
@@ -480,6 +523,7 @@ function kontrolEt({ baslik, kalemler }) {
       if (Math.abs(beklenen - k.tutar) > Math.max(1, k.tutar * 0.02)) uyarilar.push(`${i + 1}. satır (${k.urun_adi}): miktar × fiyat tutarla uyuşmuyor.`);
     }
   }
+  if (baslik.qrHatali) uyarilar.push('Faturanın karekodunda hatalı alan var; okunan değerler kullanıldı.');
   if (!baslik.fatura_no) uyarilar.push('Fatura numarası okunamadı.');
   if (!baslik.tarih) uyarilar.push('Fatura tarihi okunamadı.');
   if (baslik.tarih && baslik.vade_tarihi && baslik.vade_tarihi < baslik.tarih) uyarilar.push('Vade tarihi fatura tarihinden önce; tarihleri kontrol edin.');
