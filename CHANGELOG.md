@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.69]
+
+### Fatura
+
+- Fatura önce bilgisayarda okunur; yapay zekâya yalnız program emin olmadığında sorulur. Program her cevaptan depo bazında öğrenir ve bir depoda son 3 fatura tam tutunca o depo için yapay zekâya sormayı bırakır.
+- Sistem → Güvenlik'te yapay zekâ kontrolü "Her zaman / Yalnız emin değilse / Kapalı" seçilebilir; depo başına öğrenme durumu görünür ve sıfırlanabilir.
+
 ## [1.14.68]
 
 ### Fatura
