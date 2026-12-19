@@ -260,3 +260,51 @@ test('arayüz: otomatik / elle iki seçenekli, yalnız yöneticiye açık, metin
   })();
   assert.equal(WebDil.t('Sonraki otomatik güncelleme: bu gece {aralik}', { aralik: '02:00–05:00' }), 'Next automatic update: tonight 02:00–05:00');
 });
+
+test('eski süreçten kalan önbellek: kurulumdan sonra geri sürüm önerilmez', async () => {
+  const dosya = path.join(geciciKok, 'guncelleme-durumu.json');
+  fs.writeFileSync(dosya, JSON.stringify({
+    yerel_surum: 'v1.14.63',
+    sonuc: { durum: 'yeni_surum_var', uzak: { etiket: 'v1.14.77', tarih: '2029-12-10T12:00:00Z', boyut: KURULUM.length, notlar: [] } },
+    son_kontrol: new Date(GECE - 60 * 1000).toISOString(), son_hata: null
+  }));
+  yerel = { kurulum: 'sihirbaz', etiket: 'v1.14.78', surum: '1.14.78' };
+  kur({ onbellekDosyasi: dosya, fetchFn: sahteGithub('v1.14.78') });
+  const d = await G.durumGetir();
+  assert.notEqual(d.durum, 'yeni_surum_var');
+  assert.equal(d.guncellenebilir, false);
+  assert.equal(d.otomatik.sonraki === 'bu_gece', false);
+  assert.equal(G._ic.otomatikEngel({ mesgulDenetle: false }).kod, 'yeni_surum_yok');
+  await assert.rejects(() => G.guncelle({ hedef: 'v1.14.77', kullanici: 'x' }), /güncel|yeni değil/);
+});
+
+test('sürüm önbellekte aynı bile olsa uzak <= yerel ise guncel sayılır', async () => {
+  yerel = { kurulum: 'sihirbaz', etiket: 'v1.14.78', surum: '1.14.78' };
+  kur({ fetchFn: sahteGithub('v1.14.77') });
+  G.ayarla({});
+  const dosya = path.join(geciciKok, 'g2.json');
+  fs.writeFileSync(dosya, JSON.stringify({
+    yerel_surum: 'v1.14.78',
+    sonuc: { durum: 'yeni_surum_var', uzak: { etiket: 'v1.14.77', boyut: 1, notlar: [] } },
+    son_kontrol: new Date(GECE).toISOString(), son_hata: null
+  }));
+  G.ayarla({ onbellekDosyasi: dosya });
+  const d = await G.durumGetir();
+  assert.equal(d.durum, 'guncel');
+  assert.equal(d.guncellenebilir, false);
+});
+
+test('önbellek yerel sürümü yazar; sürüm değişince eski önbellek yok sayılır', async () => {
+  const dosya = path.join(geciciKok, 'g3.json');
+  yerel = { kurulum: 'sihirbaz', etiket: 'v1.14.63', surum: '1.14.63' };
+  kur({ onbellekDosyasi: dosya, fetchFn: sahteGithub('v1.14.77') });
+  await G.kontrolEt();
+  assert.equal(JSON.parse(fs.readFileSync(dosya, 'utf8')).yerel_surum, 'v1.14.63');
+  G.sifirla();
+  yerel = { kurulum: 'sihirbaz', etiket: 'v1.14.78', surum: '1.14.78' };
+  let sorgu = 0;
+  kur({ onbellekDosyasi: dosya, fetchFn: async (...a) => { sorgu++; return sahteGithub('v1.14.78')(...a); } });
+  const d = await G.durumGetir();
+  assert.equal(sorgu, 1);
+  assert.equal(d.durum, 'guncel');
+});
