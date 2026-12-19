@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.70]
+
+### Fatura
+
+- Aynı fatura fotoğrafı yeniden yüklenince "Bu belge daha önce yüklenmiş." uyarısı çıkar ve mevcut faturayı açma düğmesi gelir.
+
 ## [1.14.69]
 
 ### Fatura
