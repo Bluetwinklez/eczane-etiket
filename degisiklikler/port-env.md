@@ -1,0 +1,1 @@
+- Başlatma, sağlık kontrolü ve durdurma işlemleri artık web/.env dosyasındaki port ayarlarını kullanıyor.

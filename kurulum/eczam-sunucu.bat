@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions DisableDelayedExpansion
 rem Eczam sunucusu: kapanirsa artan beklemeyle (1, 2, 4, 8, 16, 30 sn) yeniden baslar, 10 hizli cokusten sonra birakir.
 rem Tek ornek: ikinci cift tiklama bu betigi acsa da kilit dosyasi yuzunden hemen cikar.
 rem eczam-durdur.bat ile durdurulur. PORT ortam degiskeni (varsayilan 3000) saglik denetimi icindir.
@@ -7,7 +7,16 @@ cd /d "%~dp0..\web"
 rem Kurulum sihirbaziyla kurulduysa programla gelen Node.js kullanilir; yoksa bilgisayardaki.
 set "NODE=node"
 if exist "%~dp0..\node\node.exe" set "NODE=%~dp0..\node\node.exe"
+rem Oncelik: ortam, web\.env, varsayilan. Komut satirina yalnizca port adi ve sayi aktarilir.
+set "ECZAM_ENV=%~dp0..\web\.env"
+if defined PORT if defined HTTPS_PORT goto portVarsayilan
+if not exist "%ECZAM_ENV%" goto portVarsayilan
+for /f "tokens=1,2" %%A in ('powershell -NoProfile -Command "foreach ($line in [IO.File]::ReadAllLines($env:ECZAM_ENV)) { if ($line -cmatch '^\s*(PORT|HTTPS_PORT)\s*=\s*([\x22\x27]?)\s*([0-9]{1,5})\s*\2\s*(#.*)?$') { $Matches[1] + ' ' + $Matches[3] } }"') do (
+  if not defined %%A set "%%A=%%B"
+)
+:portVarsayilan
 if not defined PORT set "PORT=3000"
+if not defined HTTPS_PORT set "HTTPS_PORT=3443"
 if not exist data mkdir data
 set "CALISTI="
 rem Kilit: 9 numarali yonlendirme dosyayi yazmaya kapali acik tutar; ikinci surec acamaz, surec olunce kilit kendiliginden kalkar.
