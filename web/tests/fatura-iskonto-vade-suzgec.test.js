@@ -58,7 +58,10 @@ test('liste süzgeçleri, mal kabul adet mesajı, varsayılan vade ve kasiyer te
 
     assert.equal((await e.get('/api/tedarikciler')).status, 200);
     assert.equal((await e.get(`/api/tedarikciler/${ted}`)).status, 200);
-    assert.equal((await k.get('/api/tedarikciler')).status, 403);
+    const kl = await k.get('/api/tedarikciler');
+    assert.equal(kl.status, 200);
+    assert.ok(kl.data.length > 0);
+    for (const t of kl.data) assert.deepEqual(Object.keys(t).sort(), ['firma_adi', 'id']);
     assert.equal((await k.get(`/api/tedarikciler/${ted}`)).status, 403);
   } finally {
     await s.kapat();

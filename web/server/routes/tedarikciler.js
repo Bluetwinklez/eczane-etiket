@@ -48,9 +48,11 @@ function tedarikcileriAra(q) {
   return db.prepare('SELECT * FROM tedarikciler ORDER BY firma_adi').all();
 }
 
-// Kasiyer ekranları (satış, kasa) tedarikçi bilgisi kullanmaz; iletişim ve vade varsayılanları yalnız yönetici/eczacıya açık
-router.get('/', yonetici, (req, res) => {
-  res.json(tedarikcileriAra(req.query.q));
+// Kasiyer yalnız ad ve kimliği görür; iletişim, vade ve ödeme varsayılanları yönetici/eczacıya açık
+const tamYetkili = (req) => ['admin', 'eczaci'].includes(req.user && req.user.rol);
+router.get('/', (req, res) => {
+  const liste = tedarikcileriAra(req.query.q);
+  res.json(tamYetkili(req) ? liste : liste.map((t) => ({ id: t.id, firma_adi: t.firma_adi })));
 });
 
 function acikFaturalar(tedarikciId, subeId) {
