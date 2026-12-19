@@ -1,5 +1,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { ayristir, yenilikler } = require('../server/surumNotlari');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 
@@ -68,6 +70,23 @@ test('yenilikler: sürüm sırası sayısaldır, en çok 5 sürüm döner', () =
     assert.ok(a[0] - b[0] || a[1] - b[1] || a[2] - b[2], 'yeniden eskiye sıralı olmalı');
   }
   assert.deepEqual(yenilikler('999.0.0'), []);
+});
+
+test('Yayınlanmamış bölümü sürüm listesine ve notlara karışmaz', () => {
+  const s = ayristir('## [Yayınlanmamış]\n\n- Gizli madde\n  - Gizli alt\n\n## [2.0.0]\n\n- Görünen madde\n');
+  assert.deepEqual(s, [{ surum: '2.0.0', maddeler: [{ baslik: 'Görünen madde', alt: [] }] }]);
+  assert.ok(!JSON.stringify(yenilikler()).includes('Yayınlanmamış'));
+});
+
+test('sürüm tutarlılığı: CHANGELOG en yeni sürümü = package.json = __init__.py', () => {
+  const kok = path.join(__dirname, '..', '..');
+  const gunluk = fs.readFileSync(path.join(kok, 'CHANGELOG.md'), 'utf8');
+  const enYeni = /^## \[(\d+\.\d+\.\d+)\]/m.exec(gunluk)?.[1];
+  const paket = JSON.parse(fs.readFileSync(path.join(kok, 'web', 'package.json'), 'utf8')).version;
+  const py = /__version__\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(kok, 'eczane_etiket', '__init__.py'), 'utf8'))?.[1];
+  assert.ok(enYeni, 'CHANGELOG.md içinde sürüm başlığı bulunamadı');
+  assert.equal(paket, enYeni, 'web/package.json sürümü CHANGELOG ile aynı olmalı');
+  assert.equal(py, enYeni, 'eczane_etiket/__init__.py sürümü CHANGELOG ile aynı olmalı');
 });
 
 let sunucu;

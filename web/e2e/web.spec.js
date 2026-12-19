@@ -305,57 +305,34 @@ test('Veri Taşıma: "Bilgisayarı tara" eczane programı klasörünü bulur, ok
   }
 });
 
-test('Destek ekranında Uygulama Güncellemeleri ağ isteği olmadan görünür ve destek raporu korunur', async ({ page, eczam }) => {
+test('Destek ekranında Uygulama Güncellemeleri sürüm notlarından gelir ve destek raporu korunur', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
-  const devam = Promise.withResolvers();
-  await page.route('**/api/sistem/surum', async (route) => {
-    await devam.promise;
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ surum: '1.14.45', kisa: 'abc1234', node: 'v22.0.0', platform: 'win32' })
-    });
-  });
+  await page.route('**/api/sistem/surum', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ surum: '1.14.45', kisa: 'abc1234', node: 'v22.0.0', platform: 'win32' })
+  }));
+  await page.route('**/api/sistem/yenilikler', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify([
+      { surum: '1.14.45', maddeler: [{ baslik: 'Sentetik yeni özellik açıklaması', alt: ['Sentetik alt madde'] }] },
+      { surum: '1.14.44', maddeler: [{ baslik: 'Sentetik eski sürüm maddesi', alt: [] }] }
+    ])
+  }));
 
-  try {
-    await page.goto(eczam.base + '/#destek');
-    await expect(page.locator('#page-title')).toHaveText('Destek / Hata Bildir');
-    await expect(page.locator('#ds-surum')).toContainText('Sürüm bilgisi yükleniyor…');
+  await page.goto(eczam.base + '/#destek');
+  await expect(page.locator('#page-title')).toHaveText('Destek / Hata Bildir');
 
-    const kart = page.getByRole('region', { name: 'Uygulama Güncellemeleri' });
-    await expect(kart).toBeVisible();
-    await expect(kart.getByRole('heading', { name: 'Uygulama Güncellemeleri', exact: true })).toBeVisible();
-
-    const enUst = kart.locator('#ds-son-teslim');
-    await expect(enUst).toContainText('v1.14.45');
-    await expect(enUst).toContainText('2026-12-13');
-    await expect(enUst).toContainText('OCR’da alt satıra düşen parti ve SKT');
-    await expect(enUst).toContainText('Fatura kaleminin hemen altında ayrı satıra düşen etiketli parti ve son kullanma tarihi bilgisi kaleme bağlanıyor.');
-
-    const onceki = kart.locator('#ds-onceki-teslimler');
-    await expect(kart.getByRole('heading', { name: 'Önceki teslimler' })).toBeVisible();
-    await expect(onceki.locator('li', { has: page.locator('[data-commit="16e29e2"]') })).toContainText('OCR’da ay/yıl biçimli son kullanma tarihi');
-    await expect(onceki.locator('li', { has: page.locator('[data-commit="923ef75"]') })).toContainText('Mobil fatura düzenleme ve onay sırası');
-    await expect(onceki.locator('li', { has: page.locator('[data-commit="336d136"]') })).toContainText('Mobilde fatura onayı');
-    await expect(onceki.locator('li', { has: page.locator('[data-commit="3efaebd"]') })).toContainText('Mobilde fatura kalemi düzenleme');
-    await expect(onceki.locator('li', { has: page.locator('[data-commit="5bef0f9"]') })).toContainText('Uygulama Güncellemeleri kartı');
-
-    const teslim347 = onceki.locator('li', { has: page.locator('[data-commit="8281d46"]') });
-    await expect(teslim347).toContainText('#347–#348');
-    await expect(teslim347).toContainText('8281d46');
-    await expect(teslim347).toContainText('Enter ile kalem gezintisi');
-    await expect(teslim347).toContainText('satır bölme/birleştirme');
-
-    const teslim340 = onceki.locator('li', { has: page.locator('[data-commit="823dd91"]') });
-    await expect(teslim340).toContainText('#340–#346');
-    await expect(teslim340).toContainText('823dd91');
-    await expect(teslim340).toContainText('Mobil taslak önizleme');
-    await expect(teslim340).toContainText('çift yükleme/kayıt koruması');
-    await expect(teslim340).toContainText('OCR kısa tarihler');
-    await expect(teslim340).toContainText('masaüstü taslak/baskı');
-  } finally {
-    devam.resolve();
-  }
+  const kart = page.getByRole('region', { name: 'Uygulama Güncellemeleri' });
+  await expect(kart).toBeVisible();
+  const enUst = kart.locator('#ds-son-teslim');
+  await expect(enUst).toContainText('v1.14.45');
+  await expect(enUst).toContainText('Sentetik yeni özellik açıklaması');
+  await expect(enUst).toContainText('Sentetik alt madde');
+  const onceki = kart.locator('#ds-onceki-teslimler');
+  await expect(onceki).toContainText('v1.14.44');
+  await expect(onceki).toContainText('Sentetik eski sürüm maddesi');
 
   await expect(page.locator('#ds-surum')).toContainText('Program');
   await expect(page.locator('#ds-surum')).toContainText('1.14.45');
@@ -370,8 +347,7 @@ test('Destek ekranında Uygulama Güncellemeleri ağ isteği olmadan görünür 
 
   await page.evaluate(() => globalThis.Views.destek.render(globalThis.document.getElementById('content'), { user: { rol: 'kasiyer' } }));
   await expect(page.getByRole('region', { name: 'Uygulama Güncellemeleri' })).toBeVisible();
-  await expect(page.locator('#ds-onceki-teslimler')).toContainText('8281d46');
-  await expect(page.locator('#ds-onceki-teslimler')).toContainText('823dd91');
+  await expect(page.locator('#ds-onceki-teslimler')).toContainText('1.14.44');
   await expect(page.locator('#ds-rapor')).toHaveValue(/Kullanıcı rolü: kasiyer/);
   await expect(page.locator('#ds-rapor')).toHaveValue(/yalnızca eczacı\/yönetici görür/);
 });

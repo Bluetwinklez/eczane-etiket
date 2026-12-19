@@ -72,7 +72,10 @@ exit /b 1
 :sihirbaz
 echo Eczam bu bilgisayara kurulum sihirbazıyla kurulmuş.
 echo.
-echo Yalnızca kurulu sürümünüzden daha yeni bir kararlı sürümde Eczam-Kurulum.exe ve .sha256 dosyası birlikte varsa güncelleyin.
+echo Bu kısayol sihirbaz kurulumunda yalnızca sürüm sayfasını açar; kendisi indirip kurmaz.
+echo 1) Sayfadan Eczam-Kurulum.exe ve .sha256 dosyasını indirin.
+echo 2) certutil -hashfile Eczam-Kurulum.exe SHA256 çıktısını .sha256 dosyasıyla karşılaştırın.
+echo 3) Eczam-Kurulum.exe dosyasını çalıştırın.
 echo Üzerine kurulur; veritabanınız, yedekleriniz ve ayarlarınız korunur.
 echo.
 start "" https://github.com/Bluetwinklez/eczane-etiket/releases/latest

@@ -10,6 +10,8 @@ penceresinde gösterilir.
 - Kontrol bekleyen (uyarılı) fatura artık tedarikçi hesabına işlenmiyor; önce kontrol edip onaylamanız isteniyor.
 - Faturayı tek seferde teslim alırken cari borç, faturadaki ödenecek tutarla kuruşu kuruşuna aynı oluyor.
 - Mal kabulde kesirli adet (örneğin 2,5) girilirse "adet tam sayı olmalı" diye açık uyarı veriliyor.
+- Destek sayfasındaki güncelleme listesi artık program sürüm notlarından geliyor ve en yeni sürümü gösteriyor.
+- Güncelleme açıklamaları düzeltildi: kurulum sihirbazıyla kurulan programda yeni kurulum dosyasını indirme, doğrulama ve çalıştırma adımları anlatılıyor.
 
 ## [1.14.53]
 
