@@ -344,6 +344,21 @@ function satirdanFaturaNoCoz(satir, sonrakiSatir = '') {
   return gib ? gib[1].toUpperCase() : null;
 }
 
+const GIB_FATURA_NO = /^(?=[A-Z0-9]{0,2}[A-Z])[A-Z0-9]{3}20\d{11}$/i;
+const GIB_ADAY = /(?<![A-Z0-9])((?=[A-Z0-9]{0,2}[A-Z])[A-Z0-9]{3}20\d{11})(?![A-Z0-9])/i;
+const GIB_DISI_SATIR = /[İI]RSAL[İI]YE|S[İI]PAR[İI][ŞS]/;
+// Satırlardaki ilk e-belge biçimli fatura numarası (en az bir harfli önek); "fatura" geçmeyen irsaliye/sipariş satırı atlanır
+function gibFaturaNoBul(satirlar) {
+  for (let i = 0; i < satirlar.length; i++) {
+    const satir = String(satirlar[i] || '');
+    const ust = buyukTr(satir);
+    if (GIB_DISI_SATIR.test(ust) && !/FATURA/.test(ust)) continue;
+    const m = satir.match(GIB_ADAY);
+    if (m) return { no: m[1].toUpperCase(), i };
+  }
+  return null;
+}
+
 const ALICI_SATIR = /ALICI|MÜŞTER[İI]|SAYIN|ECZANES[İI]/;
 const ALICI_BLOK_BASI = /^(?:SAYIN\b|ALICI\b|MÜŞTER[İI]\b)/;
 const ALICI_BLOK_SONU = /FATURA\s*(?:NO|TAR)|ETTN|E-?\s*FATURA|E-?\s*AR[ŞS][İI]V|^SIRA\b|ÜRÜN\s*ADI|SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI]|SENARYO|BELGE\s*NO/;
@@ -587,6 +602,13 @@ function baslikAyristir(satirlar, { haricVknler = [] } = {}) {
   if (toplamDovizi) {
     para_birimi = toplamDovizi;
     yer.para_birimi = yer.toplam;
+  }
+  // e-Fatura/e-Arşiv numarası (3 harf/rakam + yıl + 9 rakam, 16 karakter) başka uzun sayılardan (belge, sipariş, müşteri
+  // no) önce gelir: fişte "Belge No: 1234567890" üstte, asıl fatura numarası altta yazılabilir. İrsaliye/sipariş satırındaki
+  // aynı biçimli numara sayılmaz.
+  if (!fatura_no || !GIB_FATURA_NO.test(`${fatura_no}`)) {
+    const gib = gibFaturaNoBul(satirlar);
+    if (gib) [fatura_no, yer.fatura_no] = [gib.no, gib.i];
   }
   const tedarikci_ad = acik_tedarikci_ad || sezgisel_tedarikci_ad;
   // Etiketsiz adaylardan 10 haneli VKN (şirket) 11 haneli TCKN'den önce gelir

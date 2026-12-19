@@ -105,10 +105,18 @@ function kelimelereBol(k, karakterler, T) {
   });
 }
 
+// Okunan kutulardan sayfanın düz metni: tarayıcı işçisinin satır dizme ve metin kurma işlevleri aynen (satırlaraDiz +
+// sayfaMetni). Öğrenen okumanın yerel ayrıştırması tarayıcının gönderdiği ocr_metin ile aynı metni görür.
+// kutular: [{ x, y, w, h, aci, metin }] (metin: ctcCoz çıktısı)
+function kutuMetni(kutular) {
+  const I = isciIc();
+  return I.sayfaMetni(I.satirlaraDiz(kutular.map((k) => ({ ...k }))));
+}
+
 let sira = Promise.resolve();
 // Gri görüntüyü okur. Önce sayfa yönü bulunur (yan ya da ters çekilmiş fotoğraf); gerekirse görüntü döndürülür ve okuma
-// döndürülmüş görüntü üzerinde yapılır. Döner: { kelimeler: [{ metin, kutu }], egim, yon, resim } (egim: kutu açılarının
-// ortancası, radyan; yon: saat yönünde uygulanan döndürme, derece; resim: okunan görüntü, yon 0 ise girişin kendisi;
+// döndürülmüş görüntü üzerinde yapılır. Döner: { kelimeler: [{ metin, kutu }], metin, egim, yon, resim } (metin: tarayıcıyla
+// aynı düz sayfa metni; egim: kutu açılarının ortancası, radyan; yon: saat yönünde uygulanan döndürme, derece; resim: okunan görüntü, yon 0 ise girişin kendisi;
 // kelime kutuları bu görüntünün pikselindedir)
 function oku(resim) {
   const is = sira.then(async () => {
@@ -130,18 +138,20 @@ function oku(resim) {
       resim = { genislik: d.width, yukseklik: d.height, gri: d.data };
       img = rgbaYap(resim);
     }
-    const kutular = await I.detCalistir(motor, img, 1600);
+    // Metin bulma tarayıcı işçisiyle aynı boyutta (varsayılan uzun kenar): aynı kutular, aynı metin
+    const kutular = await I.detCalistir(motor, img);
     const kelimeler = [];
     for (const k of kutular) {
       const o = await I.recCalistir(motor, img, k);
       const [, T, C] = o.dims;
+      Object.assign(k, I.ctcCoz(o.data, T, C, motor.sozluk));
       kelimeler.push(...kelimelereBol(k, ctcKarakterler(o.data, T, C, motor.sozluk), T));
     }
     const acilar = kutular.map((k) => k.aci || 0).sort((a, b) => a - b);
-    return { kelimeler, egim: acilar.length ? acilar[acilar.length >> 1] : 0, yon, resim };
+    return { kelimeler, metin: kutuMetni(kutular), egim: acilar.length ? acilar[acilar.length >> 1] : 0, yon, resim };
   });
   sira = is.catch(() => {});
   return is;
 }
 
-module.exports = { yukle, _uyar: uyar, _uyariSifirla: () => { uyarildi = false; }, oku, kelimelereBol, ctcKarakterler, ic: isciIc };
+module.exports = { yukle, _uyar: uyar, _uyariSifirla: () => { uyarildi = false; }, oku, kelimelereBol, ctcKarakterler, kutuMetni, ic: isciIc };

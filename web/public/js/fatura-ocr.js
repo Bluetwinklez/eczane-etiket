@@ -579,7 +579,8 @@
       // Konumlar Tesseract yoluyla aynı düzlemde: özgün görsel en çok 2200 piksele küçültülmüş
       const tabanOran = Math.min(1, 2200 / Math.max(W, H, 1));
       const satirlar = paddleSatirlari(sonuc.satirlar, tabanOran / s);
-      const metin = satirlar.map((x) => x.metin).join('\n').trim();
+      // Metin işçide (sayfaMetni) kurulur; sunucudaki okuma da aynı işlevi kullanır. Eski önbellekli işçide satırlardan.
+      const metin = typeof sonuc.metin === 'string' ? sonuc.metin : satirlar.map((x) => x.metin).join('\n').trim();
       if (metin) parcalar.push(`--- SAYFA ${i + 1} ---\n${metin}`);
       if (satirlar.length) konumlar.push({ sayfa: i + 1, genislik: Math.max(1, Math.round(W * tabanOran)), yukseklik: Math.max(1, Math.round(H * tabanOran)), satirlar });
       olcumler.push({ sayfa: i + 1, boyut: `${veri.width}x${veri.height}`, ...(sonuc.olcum || {}), okumaMs: Math.round(performance.now() - t0) });

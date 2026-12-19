@@ -896,6 +896,7 @@ async function gorselleriMaskele(gorseller, { ocr = null, adlar = null, eczaneAd
       let okuma;
       let resim = null;
       let egim = 0;
+      let sayfaMetni = null;
       try {
         if (ocr) okuma = await ocr(g.veri, g.tur);
         else {
@@ -911,6 +912,7 @@ async function gorselleriMaskele(gorseller, { ocr = null, adlar = null, eczaneAd
             // Yan ya da ters çekilmiş sayfa okunurken döndürülür; maske ve gönderim döndürülmüş (düz) sayfa üzerinde yapılır
             const pp = await sayfaOcr.oku(resim);
             egim = pp.egim;
+            if (typeof pp.metin === 'string') sayfaMetni = pp.metin;
             if (pp.resim) resim = pp.resim;
             okuma = { satirlar: ppSatirlari(pp.kelimeler, egim) };
           } else {
@@ -923,7 +925,10 @@ async function gorselleriMaskele(gorseller, { ocr = null, adlar = null, eczaneAd
         throw new MaskeHatasi('ocr_calismadi', NEDEN_METNI.ocr_calismadi);
       }
       const hamSatirlar = (okuma?.satirlar || []).filter((s) => s && typeof s.metin === 'string' && [s.x, s.y, s.genislik, s.yukseklik].every(Number.isFinite));
-      metinler.push(hamSatirlar.map((s) => s.metin).join('\n'));
+      // Öğrenen okumanın metni tarayıcıdaki okumayla aynı biçimde: PP-OCR'da işçinin satır dizmesi (maskenin kelime
+      // satırları değil), sayfa başlığıyla ("--- SAYFA n ---")
+      const duzMetin = (sayfaMetni ?? hamSatirlar.map((s) => s.metin).join('\n')).trim();
+      if (duzMetin) metinler.push(`--- SAYFA ${cikti.length + 1} ---\n${duzMetin}`);
       const satirlar = sutunlaraBol(hamSatirlar);
       const yaziHarfi = satirlar.reduce((t, s) => t + s.metin.replace(/[^\p{L}\p{N}]/gu, '').length, 0);
       if (satirlar.length < 2 || yaziHarfi < 15) throw new MaskeHatasi('konum_yok', NEDEN_METNI.konum_yok);
