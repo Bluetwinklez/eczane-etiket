@@ -9,6 +9,9 @@ elde edilir (bkz. plan: Medula'ya canlı bağlanılmıyor).
 
 from dataclasses import asdict, dataclass
 import datetime as _dt
+from functools import lru_cache
+import json
+from operator import itemgetter
 import re
 from typing import Optional
 
@@ -320,16 +323,24 @@ def _safe_use_count(value) -> int:
 
 
 def _normalize_drug_dict(d: dict) -> dict:
-    raw_name = d.get("name")
-    name = raw_name if isinstance(raw_name, str) else ""
-    form = d.get("form") if isinstance(d.get("form"), str) and d.get("form") else "tablet"
-    if form == "merhem":
+    # 20.000 kayıtlık listede her alan için tekrar tekrar d.get çağırmamak açılışı kısaltır.
+    get = d.get
+    name = get("name")
+    if not isinstance(name, str):
+        name = ""
+    form = get("form")
+    if not isinstance(form, str) or not form:
+        form = "tablet"
+    elif form == "merhem":
         form = "merhem_krem"
-    kullanim_amaci = d.get("kullanim_amaci") or d.get("banner")
-    kisa_prospektus = d.get("kisa_prospektus") or d.get("detail")
-    saklama_kosulu = d.get("saklama_kosulu") or DEFAULT_SAKLAMA_KOSULU
-    barcode = d.get("barcode")
-    use_count = _safe_use_count(d.get("use_count", d.get("usage_count", 0)))
+    kullanim_amaci = get("kullanim_amaci") or get("banner")
+    kisa_prospektus = get("kisa_prospektus") or get("detail")
+    saklama_kosulu = get("saklama_kosulu") or DEFAULT_SAKLAMA_KOSULU
+    barcode = get("barcode")
+    use_count = get("use_count")
+    # Olağan kayıtta sayaç zaten negatif olmayan tam sayıdır; diğer durumlar eski kuralla çözülür.
+    if type(use_count) is not int or use_count < 0:
+        use_count = _safe_use_count(get("use_count", get("usage_count", 0)))
     return {
         "name": name,
         "form": form,
@@ -346,13 +357,28 @@ def load_drug_list() -> list:
 
     Kullanım sayısına (favoriler) göre azalan sırada döner.
     """
-    cached = read_json(DRUGS_FILE, None)
+    cached = _read_drugs_file()
     if cached is None:
         drugs = _seed_as_dicts()
     else:
         # Dosya liste değilse (bozuk ya da elle değiştirilmiş) program açılışta çökmesin
         drugs = [_normalize_drug_dict(d) for d in cached if isinstance(d, dict)] if isinstance(cached, list) else _seed_as_dicts()
-    return sorted(drugs, key=lambda d: d.get("use_count", 0), reverse=True)
+    # Normalize edilen her kayıtta use_count tam sayıdır.
+    return sorted(drugs, key=itemgetter("use_count"), reverse=True)
+
+
+def _read_drugs_file():
+    """drugs.json'u bayt olarak okuyup çözer; yoksa ya da bozuksa None döner (read_json ile aynı kural).
+
+    Metin kipinde okuyup çözmek yerine baytları doğrudan json.loads'a vermek 20.000 kayıtlık
+    dosyada belirgin biçimde daha hızlıdır.
+    """
+    if not DRUGS_FILE.exists():
+        return None
+    try:
+        return json.loads(DRUGS_FILE.read_bytes())
+    except (json.JSONDecodeError, OSError):
+        return None
 
 
 def save_drug_list(drugs: list) -> None:
@@ -403,6 +429,24 @@ def turkish_normalize(text: str) -> str:
     return text.translate(_TR_MAP).casefold()
 
 
+# Arama anahtarı (tr_fold edilmiş ad) her tuş vuruşunda 20.000 ad için yeniden hesaplanmasın.
+# Önbellek ada göre tutulur; katalog değişince yeni adlar eklenir, eskiler LRU ile düşer.
+# Boyut, en büyük katalogdan (yaklaşık 20.000 ad) rahatça büyük seçildi.
+NAME_KEY_CACHE_SIZE = 1 << 16
+
+
+@lru_cache(maxsize=NAME_KEY_CACHE_SIZE)
+def _folded_name(name: str) -> str:
+    return tr_fold(name)
+
+
+def _name_key(name) -> str:
+    """Arama/eşleşme için ilaç adının tr_fold anahtarı; metin adlarda önbellekten gelir."""
+    if type(name) is str:
+        return _folded_name(name)
+    return tr_fold(name)
+
+
 def search_drugs(query: str, drugs: Optional[list] = None) -> list:
     """Canlı arama: Türkçe karakter ve klavye duyarsız, öncelikli akıllı sıralama.
 
@@ -418,11 +462,11 @@ def search_drugs(query: str, drugs: Optional[list] = None) -> list:
         return drugs
 
     q_norm = tr_fold(q)
+    anahtar = _name_key
 
     matched = []
     for d in drugs:
-        name = str(d.get("name") or "")
-        name_norm = tr_fold(name)
+        name_norm = anahtar(d.get("name"))
 
         if q_norm in name_norm:
             if name_norm == q_norm:
@@ -452,8 +496,9 @@ def find_drug(name: str, drugs: Optional[list] = None) -> Optional[dict]:
 
     # 2. Türkçe büyük/küçük harf duyarsız eşleşme
     target_norm = tr_fold(target)
+    anahtar = _name_key
     for d in drugs:
-        if tr_fold(d.get("name")) == target_norm:
+        if anahtar(d.get("name")) == target_norm:
             return d
 
     return None

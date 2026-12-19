@@ -34,7 +34,7 @@ test('palet araçları Türkçe aranır ve mevcut role göre süzülür', async 
   const kasiyer = await girisliIstemci(sunucu.base, 'kasiyer');
   const { status, data } = await kasiyer.get('/api/asistan/araclar?q=ilac');
   assert.equal(status, 200);
-  assert.ok(data.araclar.some((a) => a.ad === 'sayfa.ilaclar' && a.baslik === 'İlaçlar'));
+  assert.ok(data.araclar.some((a) => a.ad === 'sayfa.ilaclar' && a.baslik === 'Stok ve Miat'));
   assert.ok(data.araclar.some((a) => a.ad === 'stok.ara'));
   assert.ok((await kasiyer.get('/api/asistan/araclar?q=stok')).data.araclar.some((a) => a.ad === 'stok.kritik'));
   assert.equal((await kasiyer.get('/api/asistan/araclar')).data.araclar.some((a) => a.ad === 'gider.ekle' || a.ad === 'sayfa.sistem'), false);

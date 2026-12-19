@@ -1,15 +1,14 @@
 // Ayar dosyasi (web/.env) her seyden once okunur: diger moduller ortam degiskenlerini yuklenirken okur
 const ortamdanOkunan = require('./ortamDosyasi').yukle();
 const app = require('./app');
-const { otomatikYedeklemeyiBaslat } = require('./yedek');
-const { gunSonuZamanlayiciBaslat } = require('./gunSonuOzeti');
-
 const { hataKaydet } = require('./hataGunlugu');
 const { baseDb } = require('./db');
 const fs = require('node:fs');
 const path = require('node:path');
+const { X509Certificate } = require('node:crypto');
 
 const sunucular = [];
+const telefonDinleyicileri = app.locals.telefonDinleyicileri = {};
 // Windows başlatıcısı web klasöründe çalışır ve bu bayrakla yeniden başlatmayı durdurur.
 const durdurBayragi = path.resolve('data', 'durdur.bayrak');
 let kapaniyor = false;
@@ -21,7 +20,9 @@ function kapat(bayrakla) {
   Promise.race([
     Promise.all(sunucular.map((sunucu) => new Promise((bitti) => sunucu.close(bitti)))),
     new Promise((bitti) => setTimeout(bitti, 3000).unref()),
-  ]).then(() => {
+  ]).then(async () => {
+    // Çalışan ağır okuma işçisi kapanmadan WAL sıfırlanamaz (okuma anlık görüntüsü açık kalır).
+    await Promise.race([require('./agirIs').kapat(), new Promise((bitti) => setTimeout(bitti, 1000).unref())]);
     let kod = 0;
     try {
       const { busy } = baseDb.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
@@ -71,44 +72,54 @@ process.on('unhandledRejection', (err) => {
 const demo = require('./demo').demoHazirla();
 if (demo) console.log(`Demo modu acik (${demo.satis} ornek satis eklendi)`);
 
-otomatikYedeklemeyiBaslat();
-gunSonuZamanlayiciBaslat();
-require('./faturaKlasoru').izlemeyiBaslat();
-require('./aylikRapor').zamanlayiciBaslat();
-require('./islemKaydi').kayitTemizligiBaslat();
-// Medula/ITS: ITS kuyrugu 2 dakikada bir gonderilir; "otomatik" acik subelerde gunun Medula
-// receteleri 08:00-23:00 arasi yarim saatte bir alinir
-{
-  const { db: vt } = require('./db');
-  const its = require('./kamu/its');
-  const medula = require('./kamu/medula');
-  const { yerelSimdi } = require('./zaman');
-  setInterval(async () => {
-    for (const { id } of vt.prepare('SELECT id FROM subeler').all()) {
-      if (its.ayarlar(id).mod !== 'kapali') await its.gonder(id).catch((err) => console.error('ITS gonderim hatasi', err.message));
-    }
-  }, 2 * 60 * 1000).unref();
-  setInterval(async () => {
-    const saat = yerelSimdi().getUTCHours();
-    if (saat < 8 || saat >= 23) return;
-    for (const { id } of vt.prepare('SELECT id FROM subeler').all()) {
-      const d = medula.durum(id);
-      if (d.otomatik && d.hazir && d.kayit_yapar) await medula.otomatikEsitle(id).catch((err) => console.error('Medula esitleme hatasi', err.message));
-    }
-  }, 30 * 60 * 1000).unref();
-}
-// Ileri tarihli fiyatlar: acilista ve her saat basi vadesi gelenler uygulanir
-{
-  const { ileriFiyatlariUygula } = require('./routes/fiyatListesi');
-  const calistir = () => {
-    try {
-      ileriFiyatlariUygula();
-    } catch (err) {
-      console.error('Ileri fiyat uygulanamadi', err.message);
-    }
-  };
-  calistir();
-  setInterval(calistir, 60 * 60 * 1000).unref();
+// Periyodik arka plan isleri HTTP sunucusu dinlemeye gectikten hemen sonra baslatilir;
+// boylece /api/health hazirlik yaniti agir zamanlayici modullerini beklemez.
+function arkaPlanIsleriniBaslat() {
+  if (kapaniyor) return;
+  require('./yedek').otomatikYedeklemeyiBaslat();
+  require('./gunSonuOzeti').gunSonuZamanlayiciBaslat();
+  require('./faturaKlasoru').izlemeyiBaslat();
+  require('./aylikRapor').zamanlayiciBaslat();
+  // Ay sonu alış raporu: eksik ayları kuyruklar, kapanmış ayları değişmez sürüm olarak arşivler (açılıştan 1 dk sonra).
+  require('./alisRaporu').kapanisZamanlayicisiBaslat();
+  // Fatura bildirimleri: ilk denetim 2 dk sonra, sonra 5 dk'da bir (ana iş parçacığını uzun tutmaz).
+  require('./faturaBildirimleri').zamanlayiciBaslat();
+  require('./islemKaydi').kayitTemizligiBaslat();
+  // Medula/ITS: ITS kuyrugu 2 dakikada bir gonderilir; "otomatik" acik subelerde gunun Medula
+  // receteleri 08:00-23:00 arasi yarim saatte bir alinir. Moduller ilk zamanlayici tetiginde yuklenir.
+  {
+    const { db: vt } = require('./db');
+    const { yerelSimdi } = require('./zaman');
+    setInterval(async () => {
+      const its = require('./kamu/its');
+      for (const { id } of vt.prepare('SELECT id FROM subeler').all()) {
+        if (its.ayarlar(id).mod !== 'kapali') await its.gonder(id).catch((err) => console.error('ITS gonderim hatasi', err.message));
+      }
+    }, 2 * 60 * 1000).unref();
+    setInterval(async () => {
+      const saat = yerelSimdi().getUTCHours();
+      if (saat < 8 || saat >= 23) return;
+      const medula = require('./kamu/medula');
+      for (const { id } of vt.prepare('SELECT id FROM subeler').all()) {
+        const d = medula.durum(id);
+        if (d.otomatik && d.hazir && d.kayit_yapar) await medula.otomatikEsitle(id).catch((err) => console.error('Medula esitleme hatasi', err.message));
+      }
+    }, 30 * 60 * 1000).unref();
+  }
+  // Ileri tarihli fiyatlar: acilista ve her saat basi vadesi gelenler uygulanir
+  {
+    const { db: vt } = require('./db');
+    const calistir = () => {
+      try {
+        if (!vt.prepare("SELECT 1 FROM ileri_fiyatlar WHERE durum = 'bekliyor' LIMIT 1").get()) return;
+        require('./routes/fiyatListesi').ileriFiyatlariUygula();
+      } catch (err) {
+        console.error('Ileri fiyat uygulanamadi', err.message);
+      }
+    };
+    calistir();
+    setInterval(calistir, 60 * 60 * 1000).unref();
+  }
 }
 
 // HTTPS (varsayilan acik; ECZAM_HTTPS=0 ile kapanir). HTTP portu acik kalir: tarayici sayfalari
@@ -136,15 +147,22 @@ if (tlsAyar) {
       console.log(`Eczam Programi HTTPS ${HTTPS_PORT} portunda calisiyor`);
     });
   sunucular.push(httpsSunucu);
+  telefonDinleyicileri.https = httpsSunucu;
+  telefonDinleyicileri.sertifika = new X509Certificate(tlsAyar.cert);
   const express = require('express');
   const http = express();
   http.disable('x-powered-by');
   http.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
   http.use(tls.httpYonlendirici(HTTPS_PORT));
   http.use(app);
-  sunucular.push(http.listen(PORT, () => console.log(`Eczam Programi ${PORT} portunda calisiyor (sayfalar HTTPS'e yonlenir)`)));
+  telefonDinleyicileri.http = http.listen(PORT, () => {
+    console.log(`Eczam Programi ${PORT} portunda calisiyor (sayfalar HTTPS'e yonlenir)`);
+    setTimeout(arkaPlanIsleriniBaslat, 50).unref();
+  });
 } else {
-  sunucular.push(app.listen(PORT, () => {
+  telefonDinleyicileri.http = app.listen(PORT, () => {
     console.log(`Eczam Programi ${PORT} portunda calisiyor`);
-  }));
+    setTimeout(arkaPlanIsleriniBaslat, 50).unref();
+  });
 }
+sunucular.push(telefonDinleyicileri.http);

@@ -4,8 +4,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 process.env.ECZAM_FATURA_KLASORU = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-fatura-stok-'));
-const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, sahteSayfaOcr } = require('./helpers');
 const app = require('../server/app');
+// Sahte sayfa baytları gerçek OCR'la okunamaz; maskeleme sahte OCR konumlarıyla çalışır
+app.locals.faturaSayfaOcr = sahteSayfaOcr();
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(100, 7)]);
 const SAYFA = `data:image/jpeg;base64,${JPEG.toString('base64')}`;
@@ -33,7 +35,7 @@ test('taranan fatura stoga alinir, fiyat degisimi onerilir, depo karsilastirmasi
         kalemler: [{ urun_adi: 'PAROL 500MG 20 TB', barkod: parol.barkod, miktar: 10, mf: 2, birim: 'ADET', birim_fiyat: 18, iskonto_orani: null, kdv_orani: 10, kdv_tutari: 18, tutar: 180 }]
       }
     });
-    const r = await e.post('/api/faturalar', { sayfalar: [SAYFA] });
+    const r = await e.post('/api/faturalar', { sayfalar: [SAYFA], dis_aktarim_onayi: true });
     const f = await bekle(async () => {
       const d = (await e.get(`/api/faturalar/${r.data.id}`)).data;
       return d.durum !== 'okunuyor' && d;
@@ -54,6 +56,8 @@ test('taranan fatura stoga alinir, fiyat degisimi onerilir, depo karsilastirmasi
     assert.equal(o.satirlar[0].birim_fiyat_kdv_dahil, 19.8);
     assert.equal(o.fatura.no, 'HDF1');
 
+    const kontrol = (await e.get(`/api/faturalar/${f.id}/kontrol`)).data;
+    assert.equal((await e.put(`/api/faturalar/${f.id}`, { onayla: true, kontrol_onay: kontrol.maddeler.filter((m) => m.sorun).map((m) => m.kod) })).status, 200);
     const ted = (await e.post('/api/tedarikciler', { firma_adi: 'Hedef Ecza Deposu' })).data;
     const mk = await e.post('/api/mal-kabul', { tedarikci_id: ted.id, fatura_no: 'HDF1', fatura_tarihi: '2026-12-01', fatura_id: f.id, kalemler: [{ ilac_id: parol.id, adet: 10, mf: 2, alis_fiyati: 19.8 }] });
     assert.equal(mk.status, 201, JSON.stringify(mk.data));
@@ -111,6 +115,8 @@ test('XML fatura satırının parti ve SKT bilgisi düzenleme sonrası mal kabul
   assert.deepEqual([ilkOnizleme.data.satirlar[0].parti_no, ilkOnizleme.data.satirlar[0].skt], ['L2610A', '2028-06-30']);
 
   assert.equal((await e.put(`/api/faturalar/${id}`, { kalemler: fatura.kalemler.map((kalem) => ({ ...kalem, parti_no: undefined, skt: undefined })) })).status, 200);
+  const kontrol = (await e.get(`/api/faturalar/${id}/kontrol`)).data;
+  assert.equal((await e.put(`/api/faturalar/${id}`, { onayla: true, kontrol_onay: kontrol.maddeler.filter((m) => m.sorun).map((m) => m.kod) })).status, 200);
   const { data: onizleme } = await e.get(`/api/faturalar/${id}/mal-kabul-onizleme`);
   const satir = onizleme.satirlar.find((kalem) => kalem.ilac_id === parol.ilac_id);
   assert.deepEqual([satir.parti_no, satir.skt], ['L2610A', '2028-06-30']);

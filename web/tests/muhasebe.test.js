@@ -1,7 +1,8 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
-const { yerelSimdi } = require('../server/zaman');
+const { yerelSimdi, yerelGunUtcBaslangic } = require('../server/zaman');
+const { db } = require('../server/db');
 
 let sunucu;
 let admin;
@@ -91,4 +92,31 @@ test('CSV ve PDF çıktıları üretilir', async () => {
 test('alış iadesi doğrulaması', async () => {
   assert.equal((await admin.post('/api/muhasebe/alis-iadesi', { tedarikci_id: 9999, tutar: 5 })).status, 404);
   assert.equal((await admin.post('/api/muhasebe/alis-iadesi', { tedarikci_id: 1, tutar: -5 })).status, 400);
+});
+
+test('tek günlük muhasebe özeti ve kasa ISO satışlarını yerel güne, alış faturasını belge gününe yazar', async () => {
+  const gun = '2026-05-10';
+  const utcIso = (tarih) => yerelGunUtcBaslangic(tarih).replace(' ', 'T') + 'Z';
+  const { sube_id: sube } = db.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin'").get();
+  const satisEkle = db.prepare("INSERT INTO satislar (sube_id, tarih, toplam_tutar, odeme_tipi) VALUES (?, ?, ?, 'nakit')");
+  satisEkle.run(sube, utcIso(gun), 40);
+  satisEkle.run(sube, utcIso('2026-05-11'), 90);
+
+  const tedarikci = await admin.post('/api/tedarikciler', { firma_adi: 'Deneme Tedarikci 1' });
+  assert.equal(tedarikci.status, 201);
+  const fatura = await admin.post(`/api/tedarikciler/${tedarikci.data.id}/hareketler`, {
+    tip: 'fatura', tutar: 125, belge_no: 'DENEME-1', belge_tarihi: gun
+  });
+  assert.equal(fatura.status, 201);
+
+  const aralik = `baslangic=${gun}&bitis=${gun}`;
+  const ozet = await admin.get(`/api/muhasebe/ozet?${aralik}`);
+  assert.equal(ozet.status, 200);
+  assert.equal(ozet.data.satis_adedi, 1);
+  assert.equal(ozet.data.brut_hasilat, 40);
+  assert.equal(ozet.data.alis_faturalari, 125);
+
+  const kasa = await admin.get(`/api/muhasebe/kasa?${aralik}`);
+  assert.equal(kasa.status, 200);
+  assert.deepEqual(kasa.data.map(({ tarih, nakit }) => ({ tarih, nakit })), [{ tarih: gun, nakit: 40 }]);
 });

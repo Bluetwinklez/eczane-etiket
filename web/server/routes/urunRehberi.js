@@ -7,7 +7,6 @@ const R = require('../urunRehberi');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
-R.ornekleriYukle();
 
 // Ayni urun icin ayni anda tek uretim (cift dokunma, birden fazla cihaz)
 const suruyor = new Map();

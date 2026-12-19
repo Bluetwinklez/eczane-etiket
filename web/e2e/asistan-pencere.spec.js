@@ -1,5 +1,5 @@
 const { AxeBuilder } = require('@axe-core/playwright');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenSec } = require('./yardimcilar');
 
 const AD = 'Yapay zekâ asistanı';
 const ac = (page) => page.getByRole('button', { name: AD, exact: true });
@@ -12,6 +12,7 @@ async function hazirla(page, eczam, etkin = true) {
 }
 
 test('asistan düğmesi menüdeki her sayfada görünür ve klavyeyle açılıp kapanır', async ({ page, eczam }) => {
+  test.setTimeout(180000);
   await hazirla(page, eczam);
   await ac(page).focus();
   await page.keyboard.press('Enter');
@@ -27,7 +28,7 @@ test('asistan düğmesi menüdeki her sayfada görünür ve klavyeyle açılıp 
   const sayfalar = await page.locator('#nav a[data-key]').evaluateAll((linkler) => linkler.map((link) => link.dataset.key));
   expect(sayfalar.length).toBeGreaterThan(20);
   for (const sayfa of sayfalar) {
-    await page.locator(`#nav a[data-key="${sayfa}"]`).click();
+    await menudenSec(page, sayfa);
     await expect(page).toHaveURL(new RegExp(`#${sayfa}$`));
     await expect(ac(page)).toBeVisible();
   }
@@ -54,7 +55,7 @@ test('yazıyor göstergesi, sohbet geçmişi, sayfa önerisi ve yeni konuşma ç
     await page.keyboard.insertText('stokta mı?');
     await metin.press('Enter');
     await expect(kutu.getByRole('status')).toHaveText('Asistan yazıyor…');
-    await page.locator('#nav a[data-key="stok"]').click();
+    await menudenSec(page, 'stok');
     await expect(page).toHaveURL(/#stok$/);
     yanitla();
     await expect(kutu.getByText('Deneme Urun 1 rafta var.')).toBeVisible();
@@ -192,4 +193,22 @@ test('istek hatası yayınlanır, bağlantı kesilirse soru taslakta kalır', as
   await expect(kutu.getByRole('status')).toContainText('Yapay zekâ bağlantısı kurulmamış.');
   await expect(metin).toHaveValue('Deneme Urun 1');
   await expect(kutu.getByRole('button', { name: /Komut paletini aç/ })).toBeVisible();
+});
+
+test('hazır finans sorusu dış yapay zekâ olmadan sunucunun kartıyla yanıtlanır', async ({ page, eczam }) => {
+  await page.route('**/api/asistan/durum?pencere=1', (route) => route.fulfill({ json: { etkin: false, yerel: true, saglayici: 'anthropic' } }));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#anasayfa');
+  await ac(page).click();
+  const kutu = panel(page);
+  await kutu.getByRole('textbox').fill('Bu ay ne oldu?');
+  await kutu.getByRole('button', { name: 'Gönder' }).click();
+  const kart = kutu.getByRole('region', { name: 'Alış özeti' });
+  await expect(kart).toBeVisible();
+  await expect(kart.getByText(/^Dönem: Bu ay \(\d{4}-\d{2}-01 – /)).toBeVisible();
+  await expect(kart.getByText(/^Şube: /)).toBeVisible();
+  await expect(kart.getByText(/^Filtreler: Belge durumu/)).toBeVisible();
+  // Belge yoksa sıfır kartı uydurulmaz; veri olmadığı açıkça söylenir.
+  await expect(kutu.getByText(/doğrulanmış kayıt yok|^KDV dahil net alış: [\d.]+,\d\d TL$/).first()).toBeVisible();
+  await expect(kart.getByText(/^Kaynak: Ay Sonu Alış Özeti · AAR-/)).toBeVisible();
 });

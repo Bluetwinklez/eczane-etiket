@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 test('Notes scan keeps raw text off the server and shares only after tapping', async () => {
  const source = fs.readFileSync(require('node:path').join(__dirname, '../public/mobil/mobil.js'), 'utf8');
- const body = source.slice(source.indexOf('  const androidEklenti'), source.indexOf('  // Kamera: yerel')) +
+ const body = source.slice(source.indexOf('  const androidEklenti'), source.indexOf('  // ---------- Tarama')) +
   source.slice(source.indexOf('    let toplu = false;'), source.indexOf("    $('#elle-form').addEventListener"));
  const elements = new Map();
  const $ = (id) => { if (!elements.has(id)) elements.set(id, {}); return elements.get(id); };
@@ -32,7 +32,7 @@ test('Notes scan keeps raw text off the server and shares only after tapping', a
 });
 test('batch Notes scan deduplicates raw codes and shares the complete list', async () => {
  const source = fs.readFileSync(require('node:path').join(__dirname, '../public/mobil/mobil.js'), 'utf8');
- const body = source.slice(source.indexOf('  const androidEklenti'), source.indexOf('  // Kamera: yerel')) +
+ const body = source.slice(source.indexOf('  const androidEklenti'), source.indexOf('  // ---------- Tarama')) +
   source.slice(source.indexOf('    let toplu = false;'), source.indexOf("    $('#elle-form').addEventListener"));
  const elements = new Map();
  const $ = id => { if (!elements.has(id)) elements.set(id, {}); return elements.get(id); };

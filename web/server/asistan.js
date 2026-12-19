@@ -9,6 +9,10 @@ const MODEL = () => process.env.ECZAM_AI_MODEL || 'claude-opus-5-5';
 // OpenAI anahtari ortam degiskeniyle verildiyse kullanilacak model (panelden baglanirken hesaptaki modellerden secilir)
 const OPENAI_VARSAYILAN_MODEL = () => process.env.ECZAM_OPENAI_MODEL || 'gpt-5.5';
 const asistanEtkinMi = () => Boolean(anahtarBilgisi().anahtar || process.env.ANTHROPIC_AUTH_TOKEN);
+function pencereEtkinMi() {
+  const { saglayici, anahtar } = anahtarBilgisi();
+  return Boolean((saglayici === 'anthropic' && anahtar) || process.env.ANTHROPIC_AUTH_TOKEN);
+}
 
 const yuvarla = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -61,4 +65,4 @@ function mesajlariHazirla(girdi) {
 
 const REDDEDILDI = 'Bu isteğe yanıt veremiyorum. Sorunuzu farklı şekilde sorabilir veya eczacınıza danışabilirsiniz.';
 
-module.exports = { asistanEtkinMi, mesajlariHazirla, satisOzeti, MODEL, OPENAI_VARSAYILAN_MODEL, REDDEDILDI };
+module.exports = { asistanEtkinMi, pencereEtkinMi, mesajlariHazirla, satisOzeti, MODEL, OPENAI_VARSAYILAN_MODEL, REDDEDILDI };

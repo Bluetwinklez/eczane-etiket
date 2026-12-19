@@ -59,7 +59,10 @@
         if (musteri) {
           params.set('sayfali', '1');
           params.set('secici', '1');
-        } else params.set('filtre', el.dataset.filtre);
+        } else {
+          params.set('offset', '0');
+          if (el.dataset.filtre) params.set('filtre', el.dataset.filtre);
+        }
         const { satirlar } = await Api.get((musteri ? '/api/musteriler?' : '/api/ilaclar/ara?') + params);
         if (numara !== istek || !el.isConnected) return;
         adaylar = satirlar;

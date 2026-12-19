@@ -1,6 +1,159 @@
 const { Buffer } = require('node:buffer');
 const { test, expect, girisYap } = require('./yardimcilar');
 
+test('geciken muhasebe yanıtı geçilen hızlı satış ekranını değiştirmez', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  let tamamla;
+  await page.route('**/api/muhasebe/ozet?*', async (route) => {
+    const cevap = await route.fetch();
+    await new Promise((resolve) => { tamamla = resolve; });
+    await route.fulfill({ response: cevap });
+  });
+  await page.goto(eczam.base + '/mobil/#/muhasebe');
+  await expect.poll(() => Boolean(tamamla)).toBe(true);
+  await page.evaluate(() => { globalThis.location.hash = '#/hizli-satis'; });
+  await expect(page.locator('#ua-ara')).toBeVisible();
+  const yanit = page.waitForResponse('**/api/muhasebe/ozet?*');
+  tamamla();
+  expect(await (await yanit).finished()).toBeNull();
+  await page.waitForFunction(() => Object.keys(globalThis.localStorage).some((k) => k.startsWith('onb:/api/muhasebe/ozet?')));
+  await expect(page.locator('h1')).toHaveText('Hızlı Satış');
+  await expect(page.locator('#ua-ara')).toBeVisible();
+});
+
+test('siparişe bağlı ve bağımsız mal kabul taslakları ayrı açılır ve doğru ekrana döner', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.route('**/api/siparisler/41', (route) => route.fulfill({
+    json: { id: 41, kalemler: [{ ilac_id: 1, ilac_adi: 'Deneme Urun 1', istenen_adet: 2 }] }
+  }));
+  await page.goto(eczam.base + '/mobil/#/mal-kabul?siparis=41');
+  await expect(page.locator('#mk-liste')).toContainText('Deneme Urun 1');
+  await page.getByRole('textbox', { name: 'Parti no' }).fill('DENEME');
+  await page.getByRole('link', { name: 'Geri', exact: true }).tap();
+  await expect(page).toHaveURL(/#\/siparisler$/);
+  await page.evaluate(() => { globalThis.location.hash = '#/mal-kabul'; });
+  await expect(page.locator('#mk-liste')).toContainText('Henüz ürün eklenmedi');
+  await page.evaluate(() => { globalThis.location.hash = '#/mal-kabul?siparis=41'; });
+  await expect(page.getByRole('textbox', { name: 'Parti no' })).toHaveValue('DENEME');
+});
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
+  test(`${viewport.width} px telefonda ana ekranlar açılır ve sayfa yatayda taşmaz`, async ({ page, eczam }) => {
+    await page.setViewportSize(viewport);
+    await girisYap(page.request, eczam);
+    const hatalar = [];
+    page.on('pageerror', (e) => hatalar.push(e.message));
+    await page.goto(eczam.base + '/mobil/#/profil');
+    await page.locator('#p-tema').selectOption('dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    const ekranlar = [
+      ['ozet', '.selam-bar'], ['urunler', '#u-ara'],
+      ['satis', '#grafik'], ['hizli-satis', '#ua-ara'], ['iade', 'h1', 'İade'], ['fatura-tara', '#ft-gonder'],
+      ['siparisler', '#sp-liste'], ['mal-kabul', '#mk-ara'], ['kasa', 'h1', 'Günün Kasası'], ['gun-sonu', '#gs-paylas'],
+      ['muhasebe', '[data-donem="ay"]'], ['musteriler', 'h1', 'Müşteriler'], ['hatirlatma', 'h1', 'İlaç Hatırlatmaları'],
+      ['gorevler', '#g-yeni'], ['bildirim', '#sicaklik-ac'], ['asistan', '.ai-kutu'],
+      ['tara', '.km-ust'], ['profil', '#p-tema']
+    ];
+    for (const [yol, secici, baslik] of ekranlar) {
+      await page.evaluate((hedef) => { globalThis.location.hash = '#/' + hedef; }, yol);
+      const hedef = page.locator('#uygulama ' + secici).first();
+      if (baslik) await expect(hedef).toHaveText(baslik);
+      else await expect(hedef).toBeVisible();
+      await expect(page.locator('#uygulama .yukleniyor')).toHaveCount(0);
+      const tasma = await page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth);
+      expect(tasma, yol).toBeLessThanOrEqual(1);
+    }
+    await page.getByRole('button', { name: 'English', exact: true }).tap();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    expect(hatalar).toEqual([]);
+  });
+}
+
+test('390 pikselde kalem odağı korunur ve çevrimdışı taslak diğer cihazın revizyonunu ezmez', async ({ page, browser, eczam }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const resim = await page.evaluate(() => {
+    const c = globalThis.document.createElement('canvas');
+    c.width = 120;
+    c.height = 90;
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({ name: 'deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await page.locator('#ft-gonder').click();
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
+  const db = eczam.veritabani;
+  const { id, revizyon } = db.prepare('SELECT id, revizyon FROM faturalar').get();
+  db.prepare('UPDATE faturalar SET fatura_no = ? WHERE id = ?').run('DENEME-22', id);
+  const kalem = db.prepare('INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, miktar) VALUES (?, 1, ?, 1)')
+    .run(id, 'Deneme Urun 1');
+
+  await page.reload();
+  await page.getByRole('button', { name: 'DENEME-22 kalemlerini incele' }).click();
+  const kartlar = page.getByRole('dialog', { name: 'DENEME-22 fatura kalemleri' });
+  const belgeBtn = kartlar.getByRole('button', { name: 'Belgeyi göster' });
+  await belgeBtn.focus();
+  await page.keyboard.press('Enter');
+  const belge = page.locator('dialog.ft-gorucu');
+  await expect(belge).toBeVisible();
+  await expect(belge.getByRole('button', { name: 'Kapat' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(belgeBtn).toBeFocused();
+
+  await page.context().setOffline(true);
+  await kartlar.getByRole('button', { name: 'Düzenle' }).click();
+  await kartlar.getByLabel('Ürün adı').fill('Deneme Urun 2');
+  await kartlar.getByRole('button', { name: 'Kaydet' }).click();
+  await expect(kartlar.getByText('Kalem taslağı cihazda kayıtlı. Bağlantı bekleniyor.')).toBeVisible();
+
+  const digerCihaz = await browser.newContext();
+  try {
+    await girisYap(digerCihaz.request, eczam);
+    const yanit = await digerCihaz.request.put(eczam.base + '/api/faturalar/' + id, {
+      data: { revizyon, kalemler: [{ id: Number(kalem.lastInsertRowid), urun_adi: 'Deneme Urun 3', miktar: 1 }] }
+    });
+    expect(yanit.ok()).toBeTruthy();
+  } finally {
+    await digerCihaz.close();
+  }
+  await page.context().setOffline(false);
+  await expect(kartlar.getByText(`Cihazdaki taslak (temel revizyon ${revizyon})`)).toBeVisible();
+  await expect(kartlar.getByText(`Sunucudaki revizyon ${revizyon + 1}`)).toBeVisible();
+  await expect(kartlar.getByText('Deneme Urun 2', { exact: true })).toBeVisible();
+  await expect(kartlar.locator('.ft-kalem-esitleme').getByText('Deneme Urun 3', { exact: true })).toBeVisible();
+  await kartlar.getByRole('button', { name: 'Sunucudaki sürümü kullan' }).click();
+  await expect(kartlar.getByText(`Sunucudaki revizyon ${revizyon + 1}`)).toBeHidden();
+  expect(db.prepare('SELECT revizyon FROM faturalar WHERE id = ?').get(id).revizyon).toBe(revizyon + 1);
+  expect(db.prepare('SELECT urun_adi FROM fatura_kalemleri WHERE fatura_id = ?').all(id)).toEqual([{ urun_adi: 'Deneme Urun 3' }]);
+});
+
+test('ürün kartı satış analizi beklerken sepete ürün eklenebilir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  let bitir;
+  const bekle = new Promise((resolve) => { bitir = resolve; });
+  await page.route('**/api/ilaclar/*/analiz', async (route) => {
+    await bekle;
+    await route.abort();
+  });
+  try {
+    await page.route('**/api/ilaclar/ara?*', (route) => {
+      const sorgu = new URL(route.request().url()).searchParams.get('q');
+      return route.fulfill({ json: sorgu
+        ? { toplam: 1, satirlar: [{ id: 1, ad: 'Deneme Urun 1', satis_fiyati: 25, stok: 5 }] }
+        : { toplam: 0, satirlar: [] } });
+    });
+    await page.goto(eczam.base + '/mobil/#/urunler');
+    await page.locator('#u-ara').fill('Deneme Urun');
+    await page.getByRole('button', { name: /Deneme Urun 1/ }).tap();
+    await page.locator('#u-sepet').tap({ timeout: 2000 });
+    await expect(page.locator('.toast')).toContainText('Deneme Urun 1 eklendi');
+    await page.evaluate(() => { globalThis.location.hash = '#/hizli-satis'; });
+    await expect(page.locator('#hs-sepet')).toContainText('Deneme Urun 1');
+  } finally {
+    bitir();
+  }
+});
+
 test('Fatura Tara yeniden açıldığında eski ekran liste sorgusu başlatmaz', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.clock.install();
@@ -71,7 +224,7 @@ test('özet yüklenirken oturum biterse mobil giriş hatasız açılır', async 
   expect(hatalar).toEqual([]);
 });
 
-test('mobil fatura kayıt yanıtı kaybolursa yeniden gönderim aynı kaydı kullanır', async ({ page, eczam }) => {
+test('mobil fatura taslağı yeniden açılır, yanıt kaybolursa aynı istekle devam eder', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const denemeler = [];
@@ -93,6 +246,12 @@ test('mobil fatura kayıt yanıtı kaybolursa yeniden gönderim aynı kaydı kul
     return tuval.toDataURL('image/png').split(',')[1];
   });
   await page.locator('#ft-galeri').setInputFiles({ name: 'sentetik.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await expect(page.locator('#ft-gonder')).toBeEnabled();
+  await expect.poll(() => page.evaluate(async () => Boolean(await globalThis.caches.match('/mobil/fatura-taslak.js')))).toBe(true);
+  await page.context().setOffline(true);
+  await page.reload();
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+  await page.context().setOffline(false);
   const gonder = page.locator('#ft-gonder');
   const kayitSayisi = () => eczam.veritabani.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet;
   const once = kayitSayisi();
@@ -101,8 +260,9 @@ test('mobil fatura kayıt yanıtı kaybolursa yeniden gönderim aynı kaydı kul
   await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
   expect(kayitSayisi()).toBe(once + 1);
 
-  await gonder.click();
-  await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
+  await page.reload();
+  await expect.poll(() => denemeler.length, { timeout: 15000 }).toBe(2);
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(0, { timeout: 15000 });
   expect(denemeler).toHaveLength(2);
   expect(denemeler[0].anahtar).toBeTruthy();
   expect(denemeler[1]).toEqual({ anahtar: denemeler[0].anahtar, id: denemeler[0].id, tekrar: 'true' });
@@ -139,7 +299,13 @@ test('Mobil Fatura Tara seçili yerel OCR ile fotoğrafı ve okunan kalemleri ka
     return tuval.toDataURL('image/png').split(',')[1];
   });
   await page.locator('#ft-galeri').setInputFiles({ name: 'deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
-  await page.getByLabel('Telefonda yerel OCR ile oku').check();
+  const yerel = page.getByLabel('Telefonda yerel OCR ile oku');
+  const dis = page.locator('#ft-dis-okuma');
+  await yerel.check();
+  await dis.check();
+  await expect(yerel).not.toBeChecked();
+  await yerel.check();
+  await expect(dis).not.toBeChecked();
   const gonder = page.locator('#ft-gonder');
   const oncekiKayitSayisi = eczam.veritabani.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet;
   await gonder.click();
@@ -181,9 +347,80 @@ test('iPhone görünümünde fatura fotoğrafı sunucuya gönderilir', async ({ 
   });
   await page.locator('#ft-galeri').setInputFiles({ name: 'deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
   await expect(page.locator('#ft-gonder')).toBeEnabled();
+  // Bu akış yapay zekâ okumasını da içerir: belge için dış aktarım onayı verilir
+  await page.locator('#ft-dis-okuma').check();
   await page.locator('#ft-gonder').click();
   await expect(page.locator('#ft-son')).toContainText('E2E-DEMO');
   expect(eczam.veritabani.prepare("SELECT kaynak FROM faturalar WHERE fatura_no = 'E2E-DEMO'").get().kaynak).toBe('foto');
+});
+
+test('iPhone Fatura Tara dış aktarım onay kutusu: işaretsizken belge bekliyor kalır, işaretliyken yapay zekâyla okunur', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const resim = (yazi) => page.evaluate((m) => {
+    const c = globalThis.document.createElement('canvas');
+    c.width = 160;
+    c.height = 90;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 160, 90);
+    ctx.fillStyle = '#000';
+    ctx.fillText(m, 10, 36);
+    return c.toDataURL('image/png').split(',')[1];
+  }, yazi);
+  const onay = page.locator('#ft-dis-okuma');
+  await expect(onay).not.toBeChecked();
+  const govdeler = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/faturalar')) govdeler.push(r.postDataJSON());
+  });
+
+  // İşaretsiz: belge dış hizmete gönderilmez, fatura bekliyor kalır
+  await page.locator('#ft-galeri').setInputFiles({ name: 'onaysiz.png', mimeType: 'image/png', buffer: Buffer.from(await resim('Onaysiz'), 'base64') });
+  await page.locator('#ft-gonder').click();
+  await expect(page.getByText(/belge yapay zekâya gönderilmedi/)).toBeVisible();
+  await expect.poll(() => eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM faturalar').get().n).toBe(1);
+  expect(eczam.veritabani.prepare('SELECT durum, fatura_no FROM faturalar').get()).toEqual({ durum: 'bekliyor', fatura_no: null });
+  expect(govdeler[0].dis_aktarim_onayi).toBeUndefined();
+
+  // İşaretli: onay bu belgeyle gider, belge okunur; kutu gönderimden sonra temizlenir
+  await page.locator('#ft-galeri').setInputFiles({ name: 'onayli.png', mimeType: 'image/png', buffer: Buffer.from(await resim('Onayli'), 'base64') });
+  await onay.check();
+  await page.locator('#ft-gonder').click();
+  await expect(page.locator('#ft-son')).toContainText('E2E-DEMO');
+  expect(govdeler[1].dis_aktarim_onayi).toBe(true);
+  await expect(onay).not.toBeChecked();
+  expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM fatura_dis_aktarim_onaylari WHERE kullanildi = 1").get().n).toBe(1);
+});
+
+test('iPhone Fatura Tara: şubede kalıcı yapay zekâ izni açıkken belge başına kutu gösterilmez, belge onaysız okunur', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  expect((await page.request.put(eczam.base + '/api/faturalar/yz-izni', { data: { acik: true } })).status()).toBe(200);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await expect(page.locator('#ft-yz-kalici')).toContainText('kalıcı izin açık');
+  await expect(page.locator('#ft-dis-okuma')).toBeHidden();
+  const govdeler = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/faturalar')) govdeler.push(r.postDataJSON());
+  });
+  const resim = await page.evaluate(() => {
+    const c = globalThis.document.createElement('canvas');
+    c.width = 160;
+    c.height = 90;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 160, 90);
+    ctx.fillStyle = '#000';
+    ctx.fillText('Kalici izin', 10, 36);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({ name: 'kalici.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await page.locator('#ft-gonder').click();
+  await expect(page.locator('#ft-son')).toContainText('E2E-DEMO');
+  expect(govdeler[0].dis_aktarim_onayi).toBeUndefined();
+  expect(eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM fatura_dis_aktarim_onaylari').get().n).toBe(0);
+  const kayit = eczam.veritabani.prepare("SELECT detay FROM islem_kayitlari WHERE kaynak = 'fatura_maskeleme'").get();
+  expect(JSON.parse(kayit.detay)).toMatchObject({ izin: 'kalici_izin', gonderildi: true });
 });
 
 test('fatura yükleme oranı ve sunucu bekleme durumu gösterilir, bağlantı hatası taslağı korur', async ({ page, eczam }) => {
@@ -198,11 +435,11 @@ test('fatura yükleme oranı ve sunucu bekleme durumu gösterilir, bağlantı ha
   });
   await page.locator('#ft-galeri').setInputFiles({ name: 'deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
   await page.evaluate(() => {
-    globalThis.FaturaGonderim = { gonder: (_, __, { ilerleme, yuklendi }) => new Promise((_, reddet) => {
+    globalThis.FaturaGonderim.gonder = (_, __, { ilerleme, yuklendi }) => new Promise((_, reddet) => {
       ilerleme(35);
       globalThis.faturaYuklendi = yuklendi;
       globalThis.faturaBaglantiKes = () => reddet(new TypeError('bağlantı'));
-    }) };
+    });
   });
   const gonder = page.locator('#ft-gonder');
   await gonder.click();
@@ -539,6 +776,8 @@ test('iPhone görünümünde PDF fatura eklenir; listede küçük resim, dokunun
   await expect(sayfalar.nth(0)).toHaveAttribute('src', ilkSira[1]);
   await expect(onceki).toBeDisabled();
   const istek = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/faturalar');
+  // Bu akış yapay zekâ okumasını da içerir: belge için dış aktarım onayı verilir
+  await page.locator('#ft-dis-okuma').check();
   await page.locator('#ft-gonder').click();
   expect((await istek).postDataJSON().sayfalar).toEqual([ilkSira[1], ilkSira[0]]);
   const satir = page.locator('#ft-son [data-fatura]').first();
@@ -677,7 +916,7 @@ test('telefon şifresiz bağlanır: kod gösterir, bilgisayarda "İzin ver" deni
   const oturumlar = pcSayfa.locator('.modal', { hasText: 'Bağlı telefonlar' });
   await expect(oturumlar).toContainText('iPhone');
   await oturumlar.getByRole('button', { name: 'Kaldır' }).click();
-  await pcSayfa.getByRole('alertdialog').getByRole('button', { name: 'Sil' }).click();
+  await pcSayfa.getByRole('alertdialog').getByRole('button', { name: 'Telefonu kaldır' }).click();
   await expect(oturumlar.getByRole('button', { name: 'Kaldır' })).toHaveCount(0);
   expect(eczam.veritabani.prepare("SELECT COUNT(*) AS c FROM mobil_cihazlar WHERE durum = 'onaylandi'").get().c).toBe(0);
   await pc.close();
@@ -741,6 +980,8 @@ test('iPhone Fatura Tara sayfasında portre fotoğraf 90° saat yönünde dönd�
   await expect.poll(() => img2.evaluate((el) => [el.naturalWidth, el.naturalHeight])).toEqual([100, 180]);
 
   const istekSozu = page.waitForRequest((req) => req.url().endsWith('/api/faturalar') && req.method() === 'POST');
+  // Bu akış yapay zekâ okumasını da içerir: belge için dış aktarım onayı verilir
+  await page.locator('#ft-dis-okuma').check();
   await page.locator('#ft-gonder').click();
   const istek = await istekSozu;
   const govde = istek.postDataJSON();
@@ -950,6 +1191,8 @@ test('iPhone Fatura Tara görüntüleyicide yüklenemeyen sayfa hata verir ve te
     { name: 'sayfa-2.png', mimeType: 'image/png', buffer: Buffer.from(sayfa2, 'base64') }
   ]);
   await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(2);
+  // Bu akış yapay zekâ okumasını da içerir: belge için dış aktarım onayı verilir
+  await page.locator('#ft-dis-okuma').check();
   await page.locator('#ft-gonder').click();
   const satir = page.locator('#ft-son [data-fatura]').first();
   await expect(satir).toContainText('E2E-DEMO');
@@ -2068,4 +2311,371 @@ test('iPhone Fatura Tara fotoğraf taslağındaki küçük resme dokununca seçi
   await expect(sayfalar.nth(1)).toHaveAttribute('src', ilkSrcler[2]);
 
   expect(hatalar).toEqual([]);
+});
+
+test('mobil kabuk ilk yüklemede kamera/OCR ve ağır font indirmez, SW çevrimdışı açar ve ilk taramada tembel yükler', async ({ page, context, eczam }) => {
+  const hatalar = [];
+  const istekler = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  page.on('request', (req) => istekler.push(new URL(req.url()).pathname));
+
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/ozet');
+  await expect(page.locator('#alt-gezinme')).toBeVisible();
+  await page.evaluate(() => globalThis.document.fonts.ready);
+
+  // İlk ekranda zxing, fatura-ocr ve Bricolage fontu indirilmemeli
+  expect(istekler).not.toContain('/mobil/vendor/zxing.min.js');
+  expect(istekler).not.toContain('/js/fatura-ocr.js');
+  expect(istekler).not.toContain('/mobil/fatura-taslak.js');
+  expect(istekler.some((p) => p.includes('bricolage-grotesque'))).toBe(false);
+
+  // SW kurulur, cache adı statik sürümle eşleşir ve Cache Storage <= 500 KiB kalır
+  const swBilgi = await page.evaluate(async () => {
+    await globalThis.navigator.serviceWorker.ready;
+    const adlar = await globalThis.caches.keys();
+    let bayt = 0;
+    let kayit = 0;
+    for (const ad of adlar) {
+      const c = await globalThis.caches.open(ad);
+      const keys = await c.keys();
+      kayit += keys.length;
+      for (const k of keys) {
+        const resp = await c.match(k);
+        if (resp) bayt += (await resp.clone().arrayBuffer()).byteLength;
+      }
+    }
+    return { adlar, bayt, kayit };
+  });
+  expect(swBilgi.adlar.some((a) => /^eczanem-mobil-[0-9a-f]{10}$/.test(a))).toBe(true);
+  expect(swBilgi.bayt).toBeLessThanOrEqual(500 * 1024);
+
+  // Çevrimdışında kabuk SW önbelleğinden açılır; indirilmemiş OCR anlaşılır çevrimdışı hata verir
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#uygulama')).toBeVisible();
+  const cevrimdisiHata = await page.evaluate(async () => {
+    try {
+      await globalThis.FaturaOCR.oku(['data:image/png;base64,iVBORw0KGgo=']);
+      return '';
+    } catch (e) {
+      return e.message;
+    }
+  });
+  expect(cevrimdisiHata).toMatch(/Çevrimdışı|yüklenemedi/i);
+
+  // Çevrimiçine dönünce SW aktifken yapılan yenileme Cache Storage'da çift kayıt üretmemeli
+  await context.setOffline(false);
+  await page.goto(eczam.base + '/mobil/#/ozet');
+  await expect(page.locator('#alt-gezinme')).toBeVisible();
+  const yenilemeSonrasiSw = await page.evaluate(async () => {
+    const adlar = await globalThis.caches.keys();
+    let bayt = 0;
+    let kayit = 0;
+    for (const ad of adlar) {
+      const c = await globalThis.caches.open(ad);
+      const keys = await c.keys();
+      kayit += keys.length;
+      for (const k of keys) {
+        const resp = await c.match(k);
+        if (resp) bayt += (await resp.clone().arrayBuffer()).byteLength;
+      }
+    }
+    return { bayt, kayit };
+  });
+  expect(yenilemeSonrasiSw.kayit).toBe(swBilgi.kayit);
+  expect(yenilemeSonrasiSw.bayt).toBeLessThanOrEqual(500 * 1024);
+
+  // İlk taramada ZXing tembel yüklenir
+  const zxingIstegi = page.waitForRequest((req) => new URL(req.url()).pathname === '/mobil/vendor/zxing.min.js');
+  await page.evaluate(async () => {
+    const tuval = globalThis.document.createElement('canvas');
+    tuval.width = 40;
+    tuval.height = 40;
+    const ctx = tuval.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 40, 40);
+    const r = new globalThis.ZXing.BrowserMultiFormatReader();
+    try {
+      await r.decodeFromImageUrl(tuval.toDataURL('image/png'));
+    } catch {
+      // Boş görselde kod bulunamaması beklenir; önemli olan kütüphanenin yüklenmesi
+    }
+  });
+  await zxingIstegi;
+  expect(await page.evaluate(() => Boolean(globalThis.ZXing && !globalThis.ZXing._tembel))).toBe(true);
+  expect(hatalar).toEqual([]);
+});
+
+// ---------- Paket 10: telefon boşta yoklaması ----------
+const apiIstekleri = (page) => {
+  const liste = [];
+  page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (u.pathname.startsWith('/api/')) liste.push(u.pathname + u.search);
+  });
+  return liste;
+};
+const sekmeGorunur = (page, gorunur) =>
+  page.evaluate((g) => {
+    Object.defineProperty(globalThis.document, 'hidden', { configurable: true, get: () => !g });
+    Object.defineProperty(globalThis.document, 'visibilityState', { configurable: true, get: () => (g ? 'visible' : 'hidden') });
+    globalThis.document.dispatchEvent(new globalThis.Event('visibilitychange'));
+  }, gorunur);
+// Sahte saati 2 sn'lik adımlarla ilerletir; her adımda gerçek ağ yanıtlarının işlenmesi için kısa bekler.
+const sureIlerle = async (page, ms, adim = 2000) => {
+  for (let gecen = 0; gecen < ms; gecen += adim) {
+    await page.clock.runFor(adim);
+    await page.waitForTimeout(8);
+  }
+};
+// Açılış istekleri (kimlik, rozet, katalog eşitleme) bitip ağ 400 ms sessiz kalana dek bekler; ölçüm bundan sonra başlar.
+const aliSakin = async (page, liste) => {
+  let onceki = -1;
+  for (let i = 0; i < 50 && onceki !== liste.length; i++) {
+    onceki = liste.length;
+    await page.waitForTimeout(400);
+  }
+};
+const yoklamaSayisi = (liste, onek) => liste.filter((u) => u.startsWith(onek)).length;
+const OKUNUYOR = [{ id: 1, fatura_no: 'BEKLEYEN-P10', durum: 'okunuyor', kalem_sayisi: 0 }];
+
+test('boşta yoklama: görünmeyen sekmede fatura, bildirim ve kuyruk isteği atılmaz; görününce tek tazeleme yapılır', async ({ page, eczam }) => {
+  test.setTimeout(120000);
+  await girisYap(page.request, eczam);
+  await page.clock.install();
+  let faturaSorgusu = 0;
+  await page.route('**/api/faturalar?limit=10', (route) => {
+    faturaSorgusu++;
+    return route.fulfill({ json: OKUNUYOR });
+  });
+  const istekler = apiIstekleri(page);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await expect(page.locator('#ft-son')).toContainText('BEKLEYEN-P10');
+  await aliSakin(page, istekler);
+  await sekmeGorunur(page, false);
+  const baslangic = istekler.length;
+  await sureIlerle(page, 10 * 60 * 1000, 10000);
+  expect(istekler.slice(baslangic)).toEqual([]);
+  await sekmeGorunur(page, true);
+  // Fatura listesi sorguları (ekran açılışındaki tek seferlik /api/faturalar/yz-izni okuması yoklama değildir)
+  await expect.poll(() => yoklamaSayisi(istekler, '/api/faturalar?')).toBe(faturaSorgusu);
+  await page.waitForTimeout(100);
+  // Görünür olunca fatura listesi tek kez tazelenir (4 sn'lik birikmiş tur yok)
+  expect(istekler.length - baslangic).toBeLessThanOrEqual(2);
+});
+
+test('boşta yoklama: görünür bekleyen fatura aralığı artar (10 dk içinde dakikada en çok 3 istek)', async ({ page, eczam }) => {
+  test.setTimeout(120000);
+  await girisYap(page.request, eczam);
+  await page.clock.install();
+  await page.route('**/api/faturalar?limit=10', (route) => route.fulfill({ json: OKUNUYOR }));
+  const istekler = apiIstekleri(page);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await expect(page.locator('#ft-son')).toContainText('BEKLEYEN-P10');
+  await aliSakin(page, istekler);
+  const baslangic = istekler.length;
+  await sureIlerle(page, 10 * 60 * 1000);
+  const sayi = istekler.length - baslangic;
+  process.stdout.write(`[olcum] gorunur bekleyen fatura: 10 dk = ${sayi} istek (${(sayi / 10).toFixed(1)}/dk)\n`);
+  expect(sayi).toBeLessThanOrEqual(30);
+  // Yeni sonuç gecikmeden gelir: ilk dakikada hâlâ 4 sn'lik aralık
+});
+
+test('boşta yoklama: görünür, boş kuyruklu telefon 10 dakikada istek atmaz; ekran gezintisi rozeti sık sormaz', async ({ page, eczam }) => {
+  test.setTimeout(120000);
+  await girisYap(page.request, eczam);
+  await page.clock.install();
+  const istekler = apiIstekleri(page);
+  await page.goto(eczam.base + '/mobil/#/ozet');
+  await expect(page.locator('.ozet-karsilama, #ekran, main').first()).toBeVisible();
+  await aliSakin(page, istekler);
+  const baslangic = istekler.length;
+  await sureIlerle(page, 10 * 60 * 1000);
+  const bosta = istekler.length - baslangic;
+  process.stdout.write(`[olcum] gorunur bosta: 10 dk = ${bosta} istek\n`);
+  expect(bosta).toBeLessThanOrEqual(10);
+  // 20 hızlı ekran değişimi tek rozet isteği üretir
+  const once = yoklamaSayisi(istekler, '/api/bildirim-merkezi');
+  for (let i = 0; i < 20; i++) {
+    await page.evaluate((k) => { globalThis.location.hash = k ? '#/satis' : '#/ozet'; }, i % 2 === 0);
+    await page.waitForTimeout(20);
+  }
+  await page.waitForTimeout(200);
+  const rozet = yoklamaSayisi(istekler, '/api/bildirim-merkezi') - once;
+  process.stdout.write(`[olcum] 20 gezinti: ${rozet} rozet istegi\n`);
+  expect(rozet).toBeLessThanOrEqual(1);
+});
+
+test('boşta yoklama: görünmeyen sekmede eşleşme beklemesi durur, görününce hemen sorar', async ({ page, eczam }) => {
+  test.setTimeout(120000);
+  await page.clock.install();
+  const istekler = apiIstekleri(page);
+  await page.goto(eczam.base + '/mobil/');
+  await expect(page.locator('.eslesme-kod')).toHaveText(/^\d{3} \d{3}$/);
+  await sekmeGorunur(page, false);
+  await page.waitForTimeout(100);
+  const baslangic = istekler.length;
+  await sureIlerle(page, 5 * 60 * 1000, 10000);
+  expect(yoklamaSayisi(istekler.slice(baslangic), '/api/auth/cihaz-giris')).toBe(0);
+  await sekmeGorunur(page, true);
+  await expect.poll(() => yoklamaSayisi(istekler.slice(baslangic), '/api/auth/cihaz-giris')).toBe(1);
+});
+
+test('boşta yoklama: bekleyen kayıt yoklaması gizliyken susar, görününce hemen dener ve kayıt tek kez gönderilir', async ({ page, eczam }) => {
+  test.setTimeout(120000);
+  await girisYap(page.request, eczam);
+  const ben = await (await page.request.get(eczam.base + '/api/auth/me')).json();
+  await page.clock.install();
+  let saglik = 0;
+  let gonderim = 0;
+  await page.route('**/api/health', (route) => { saglik++; return route.abort(); });
+  await page.route('**/api/gorevler/**', (route) => { gonderim++; return route.fulfill({ status: 200, json: { ok: true } }); });
+  const istekler = apiIstekleri(page);
+  await page.goto(eczam.base + '/mobil/#/ozet');
+  await page.waitForTimeout(300);
+  await page.evaluate((k) => {
+    globalThis.localStorage.setItem('eczanem:kuyruk', JSON.stringify([
+      { id: 'p10-1', yontem: 'POST', url: '/api/gorevler/p10', govde: {}, aciklama: 'Deneme', zaman: Date.now(), kullaniciId: k.user.id, subeId: k.user.sube_id }
+    ]));
+    globalThis.dispatchEvent(new globalThis.Event('offline'));
+  }, ben);
+  await aliSakin(page, istekler);
+  await sekmeGorunur(page, false);
+  const baslangic = istekler.length;
+  await sureIlerle(page, 10 * 60 * 1000, 10000);
+  expect(istekler.slice(baslangic)).toEqual([]);
+  expect(saglik).toBe(0);
+  await page.unroute('**/api/health');
+  await sekmeGorunur(page, true);
+  await expect.poll(() => gonderim).toBe(1);
+  await sekmeGorunur(page, false);
+  await sekmeGorunur(page, true);
+  await sureIlerle(page, 2 * 60 * 1000);
+  expect(gonderim).toBe(1);
+});
+
+test('boşta yoklama: sekme geri görününce biten oturum algılanır ve giriş ekranı açılır', async ({ page, eczam }) => {
+  test.setTimeout(120000);
+  await girisYap(page.request, eczam);
+  await page.clock.install();
+  await page.goto(eczam.base + '/mobil/#/ozet');
+  await page.waitForTimeout(300);
+  await sekmeGorunur(page, false);
+  await sureIlerle(page, 20 * 60 * 1000, 20000);
+  await page.route('**/api/bildirim-merkezi', (route) => route.fulfill({ status: 401, json: { error: 'Oturum sona erdi' } }));
+  await sekmeGorunur(page, true);
+  await expect(page).toHaveURL(/#\/giris/);
+});
+
+test('TEST 12: mobil Fatura Tara ekranı 390 ve 768 pikselde, açık ve koyu temada taşmadan ve etkileşimle çalışır', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (hata) => hatalar.push(hata.message));
+  await girisYap(page.request, eczam);
+
+  for (const tema of ['light', 'dark']) {
+    await page.goto(eczam.base + '/mobil/#/fatura-tara');
+    await page.evaluate((t) => {
+      globalThis.localStorage.setItem('eczanem-tema', t);
+    }, tema);
+    await page.reload();
+    await expect(page.locator('#ft-galeri')).toBeAttached();
+    const temaDegeri = await page.evaluate(() => globalThis.document.documentElement.getAttribute('data-theme'));
+    expect(temaDegeri).toBe(tema);
+
+    for (const [width, height] of [[390, 844], [768, 1024]]) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator('#ft-gonder')).toBeVisible();
+      const tasma = await page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.document.documentElement.clientWidth);
+      expect(tasma, `mobil ${tema} ${width}px taşma`).toBeLessThanOrEqual(4);
+    }
+  }
+
+  // Koyu temada örnek sayfa eklenince önizleme görünür ve Gönder düğmesi etkinleşir
+  await page.setViewportSize({ width: 390, height: 844 });
+  const resim = await page.evaluate(() => {
+    const tuval = globalThis.document.createElement('canvas');
+    tuval.width = 400;
+    tuval.height = 560;
+    const g = tuval.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 400, 560);
+    g.fillStyle = '#111111';
+    g.fillRect(40, 40, 320, 40);
+    return tuval.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({ name: 'tema-deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+  await expect(page.locator('#ft-gonder')).toBeEnabled();
+  expect(hatalar).toEqual([]);
+});
+
+test('Mobil asistan kısa takip sorusu, okunur tablo ve görünür yazma alanı', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const istekler = [];
+  await page.route('**/api/asistan', async route => {
+    const veri = route.request().postDataJSON();
+    istekler.push(veri);
+    const yanit = istekler.length === 1
+      ? { yanit: '## Alış faturaları · Bugün\n**1 alış faturası**\nTutar girilmemiş.', rapor: { tur: 'fatura', gun: 1, eksik: true } }
+      : { yanit: '## Özet\n| Para | Adet | Tutar |\n|--|--|--|\n| TRY | 1 | Yok |\n- **Not** <img src=x>\n' + 'Satır\n'.repeat(28) };
+    await route.fulfill({ json: yanit });
+  });
+  await page.goto(eczam.base + '/mobil/#/asistan');
+  const alan = page.locator('#ai-metin');
+  const gonder = page.locator('.ai-gonder');
+  await page.locator('[data-oneri="Fatura özeti"]').click();
+  await expect(page.locator('.ai-yanit strong')).toHaveText('1 alış faturası');
+  await alan.fill('Ney?');
+  await gonder.click();
+  await expect(page.locator('.ai-yanit').last()).toContainText('toplamları kontrol edin');
+  expect(istekler).toHaveLength(1);
+  await page.locator('[data-oneri="Son 7 gün fatura özeti"]').click();
+  await expect(page.locator('.ai-tablo dd').last()).toHaveText('Yok');
+  await expect(page.locator('.ai-yanit img')).toHaveCount(0);
+  expect(istekler[1]).toEqual({ mobilYerel: true, mesajlar: [{ rol: 'kullanici', metin: 'Son 7 gün fatura özeti' }] });
+  for (const [width, height] of [[390,844], [320,568], [390,360]]) {
+    await page.setViewportSize({ width, height });
+    await alan.fill('Bir soru\nİkinci satır');
+    await expect.poll(async () => page.evaluate(() => {
+      const kutu = s => globalThis.document.querySelector(s).getBoundingClientRect();
+      const menu = kutu('#alt-gezinme');
+      const yer = kutu('.ai-kutu');
+      return yer.bottom <= (menu.height ? menu.top : globalThis.innerHeight) &&
+        kutu('#ai-sohbet').bottom <= yer.top + 1 && globalThis.document.body.scrollWidth <= globalThis.innerWidth;
+    })).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#ai-yeni').click();
+  await expect(page.locator('.balon')).toHaveCount(0);
+  await expect(alan).toHaveValue('');
+});
+
+test('Mobil Fatura Tara doğrulanmış 10+2 kutuyu mal kabul üzerinden stoğa ekler', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const id = Number(db.prepare('INSERT INTO ilaclar(ad,barkod,alis_fiyati,satis_fiyati) VALUES (?,?,0,90)')
+    .run('DENEME KREM', '8691234567890').lastInsertRowid);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await expect(page.locator('#ft-otomatik-stok')).toBeChecked();
+  const resim = await page.evaluate(() => {
+    const c = globalThis.document.createElement('canvas');
+    c.width = c.height = 200;
+    c.getContext('2d').fillText('Stok testi', 10, 50);
+    globalThis.FaturaOCR = { oku: async () => `DENEME ECZA DEPOSU
+VKN: 1234567890
+Fatura No: STK2026000000001
+Fatura Tarihi: 10.12.2026
+1 DENEME KREM 8691234567890 10+2 KUTU 50,00 %0 %10 50,00 500,00
+Ara Toplam: 500,00 TL
+Hesaplanan KDV: 50,00 TL
+Genel Toplam: 550,00 TL` };
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({ name: 'stok.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await page.locator('#ft-yerel-ocr').check();
+  await page.locator('#ft-gonder').click();
+  await expect(page.locator('#ft-son')).toContainText('STK2026000000001');
+  expect(db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id=? AND sube_id=1').get(id).stok).toBe(12);
+  expect(db.prepare('SELECT mal_kabul_id FROM faturalar WHERE fatura_no=?').get('STK2026000000001').mal_kabul_id).toBeTruthy();
 });

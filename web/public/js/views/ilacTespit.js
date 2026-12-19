@@ -14,10 +14,10 @@
         <div class="card">
           <p class="form-ipucu" style="margin:0 0 12px">Müşterinin getirdiği tablet veya kapsülü yazı, şekil, renk, ATC/endikasyon ve çentik bilgisiyle bulun. Arama, ürünlerin <b>İlaç Kartı → Tablet bilgisi</b> sekmesinde girilen bilgileri kullanır.</p>
           <div class="form-grid">
-            <div><label>Metin (üzerindeki yazı)</label><div style="display:flex;gap:6px"><input id="t-yazi" placeholder="örn. 10, TEB" /><button type="button" class="secondary" id="t-yazi-ekle">Ekle</button></div><div id="t-yazilar" style="margin-top:6px"></div></div>
-            <div><label>ATC kodu (başı yeterli)</label><input id="t-atc" placeholder="N02" /></div>
-            <div><label>Endikasyon</label><input id="t-endikasyon" placeholder="örn. ağrı" /></div>
-            <div><label>Çentik</label><select id="t-centik"><option value="">Fark etmez</option><option value="yok">Yok</option><option value="tek">Tek</option><option value="çift">Çift</option></select></div>
+            <div><label for="t-yazi">Metin (üzerindeki yazı)</label><div style="display:flex;gap:6px"><input id="t-yazi" placeholder="örn. 10, TEB" /><button type="button" class="secondary" id="t-yazi-ekle">Ekle</button></div><div id="t-yazilar" style="margin-top:6px"></div></div>
+            <div><label for="t-atc">ATC kodu (başı yeterli)</label><input id="t-atc" placeholder="N02" /></div>
+            <div><label for="t-endikasyon">Endikasyon</label><input id="t-endikasyon" placeholder="örn. ağrı" /></div>
+            <div><label for="t-centik">Çentik</label><select id="t-centik"><option value="">Fark etmez</option><option value="yok">Yok</option><option value="tek">Tek</option><option value="çift">Çift</option></select></div>
             <div><label><input type="checkbox" id="t-seffaf" /> Şeffaf / yarı şeffaf kapsül</label></div>
           </div>
           <label style="margin-top:12px">Renk (en fazla iki)</label>

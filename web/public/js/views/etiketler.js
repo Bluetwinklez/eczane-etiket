@@ -5,9 +5,149 @@
     buyuk: { ad: 'Büyük (3 sütun)', sutun: 3 }
   };
 
-  let ilaclar = [];
-  const seciliUrunler = new Map();
-  const secim = new Map(); // ilac_id -> adet
+  const RAF_ETIKETI_YOLU = '/api/raf-sayim/etiketler';
+  const RAF_ETIKETI_SINIRI = 100;
+
+  async function rafEtiketleriCiz(container, yazma) {
+    const etiketler = new Map((await Api.get(RAF_ETIKETI_YOLU)).map((r) => [r.id, r]));
+    if (!container.isConnected) return;
+    const secilenler = new Set();
+    container.innerHTML = `
+      <div class="toolbar no-print"><a href="#etiketler">Fiyat ve SKT etiketleri</a></div>
+      <div class="etiket-duzen">
+        <section class="card etiket-panel no-print">
+          <h3>Akıllı raf etiketleri</h3>
+          ${yazma ? `<form id="are-ekle">
+            <label for="are-adlar">Raf veya bölüm adları</label>
+            <textarea id="are-adlar" rows="4" maxlength="8100" required aria-describedby="are-ipucu"></textarea>
+            <p class="form-ipucu" id="are-ipucu">Her satıra bir ad girin. Tek seferde en fazla 100 etiket oluşturabilirsiniz.</p>
+            <button type="submit">Oluştur</button>
+          </form>
+          <form id="are-duzenle" hidden>
+            <label for="are-ad">Raf veya bölüm adı</label>
+            <input id="are-ad" maxlength="80" required />
+            <button type="submit">Kaydet</button>
+            <button type="button" class="secondary" id="are-vazgec">Vazgeç</button>
+          </form>` : ''}
+          <div class="tablo-kaydir">
+            <table>
+              <thead><tr><th scope="col">Seç</th><th scope="col">Raf veya bölüm</th>${yazma ? '<th scope="col">İşlem</th>' : ''}</tr></thead>
+              <tbody id="are-liste"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="card">
+          <div class="toolbar no-print">
+            <label for="are-boyut">Etiket boyutu</label>
+            <select id="are-boyut" data-sayfa-gecisi style="width:auto">${Object.entries(BOYUTLAR).map(([v, b]) => `<option value="${v}" ${v === 'orta' ? 'selected' : ''}>${b.ad}</option>`).join('')}</select>
+            <span class="form-ipucu" id="are-sayac" role="status"></span>
+            <a class="dugme secondary" id="are-pdf" hidden>PDF indir</a>
+            <button type="button" id="are-yazdir" disabled>Yazdır</button>
+          </div>
+          <div class="etiket-sayfa" id="etiket-sayfa"></div>
+        </section>
+      </div>`;
+    const alan = (id) => container.querySelector('#' + id);
+    const liste = alan('are-liste');
+    const sayfa = alan('etiket-sayfa');
+    const boyut = alan('are-boyut');
+    const pdf = alan('are-pdf');
+    const yazdir = alan('are-yazdir');
+    const listeCiz = () => {
+      const sirali = [...etiketler.values()].sort((a, b) => a.ad.localeCompare(b.ad, 'tr-TR', { numeric: true }));
+      liste.innerHTML = sirali.length ? sirali.map(({ id, ad }) => `<tr>
+        <td><input type="checkbox" value="${id}" data-sayfa-gecisi aria-label="${UI.esc(ad)} etiketini seç" style="width:auto" ${secilenler.has(id) ? 'checked' : ''} /></td>
+        <th scope="row">${UI.esc(ad)}</th>
+        ${yazma ? `<td><button type="button" class="secondary" data-raf-duzenle="${id}" aria-label="${UI.esc(ad)} etiketini düzenle">Düzenle</button></td>` : ''}
+      </tr>`).join('') : `<tr><td colspan="${yazma ? 3 : 2}" class="empty-state">Raf etiketi yok</td></tr>`;
+    };
+    const onizle = () => {
+      const sutun = BOYUTLAR[boyut.value].sutun;
+      sayfa.style.setProperty('--etiket-sutun', sutun);
+      sayfa.innerHTML = [...secilenler].map((id) => `<div class="raf-etiket akilli-raf-etiketi">
+        <img src="${RAF_ETIKETI_YOLU}/${id}/gorsel" width="104" height="104" alt="Raf karekodu" />
+        <div class="raf-ad">${UI.esc(etiketler.get(id).ad)}</div>
+      </div>`).join('') || '<p class="empty-state">Önizlemek için etiket seçin</p>';
+      alan('are-sayac').textContent = `${secilenler.size} etiket`;
+      yazdir.disabled = pdf.hidden = !secilenler.size;
+      const sorgu = new URLSearchParams({ sutun });
+      for (const id of secilenler) sorgu.append('id', id);
+      pdf.href = RAF_ETIKETI_YOLU + '/pdf?' + sorgu;
+    };
+    liste.onchange = (e) => {
+      const id = e.target.value;
+      if (!etiketler.has(id)) return;
+      if (e.target.checked) {
+        if (secilenler.size >= RAF_ETIKETI_SINIRI) {
+          e.target.checked = false;
+          UI.toast('Bir seferde en fazla 100 etiket seçebilirsiniz.', 'error');
+          return;
+        }
+        secilenler.add(id);
+      } else secilenler.delete(id);
+      onizle();
+    };
+    boyut.onchange = onizle;
+    yazdir.onclick = async () => {
+      const gorseller = [...sayfa.querySelectorAll('img')];
+      try {
+        await Promise.all(gorseller.map((gorsel) => gorsel.decode()));
+        if (sayfa.isConnected && gorseller.every((gorsel) => gorsel.isConnected)) window.print();
+      } catch {
+        if (sayfa.isConnected) UI.toast('Karekod görselleri yüklenemedi.', 'error');
+      }
+    };
+    if (yazma) {
+      const ekle = alan('are-ekle');
+      const duzenle = alan('are-duzenle');
+      const kaydet = async (form, islem) => {
+        const dugme = form.querySelector('button[type="submit"]');
+        if (dugme.disabled) return;
+        dugme.disabled = true;
+        try { await islem(); }
+        catch (err) { if (container.isConnected) UI.toast(err.message, 'error'); }
+        finally { dugme.disabled = false; }
+      };
+      ekle.onsubmit = (e) => {
+        e.preventDefault();
+        return kaydet(ekle, async () => {
+          const adlar = alan('are-adlar').value.split(/\r?\n/).map((ad) => ad.trim()).filter(Boolean);
+          const yeni = await Api.post(RAF_ETIKETI_YOLU, { adlar });
+          for (const raf of yeni) {
+            etiketler.set(raf.id, raf);
+            if (secilenler.size < RAF_ETIKETI_SINIRI) secilenler.add(raf.id);
+          }
+          ekle.reset();
+          listeCiz();
+          onizle();
+        });
+      };
+      const duzenleKapat = () => { duzenle.reset(); duzenle.hidden = true; ekle.hidden = false; };
+      liste.onclick = (e) => {
+        const dugme = e.target.closest('[data-raf-duzenle]');
+        if (!dugme || duzenle.querySelector('button[type="submit"]').disabled) return;
+        const raf = etiketler.get(dugme.dataset.rafDuzenle);
+        duzenle.dataset.id = raf.id;
+        alan('are-ad').value = raf.ad;
+        ekle.hidden = true;
+        duzenle.hidden = false;
+        alan('are-ad').focus();
+      };
+      alan('are-vazgec').onclick = duzenleKapat;
+      duzenle.onsubmit = (e) => {
+        e.preventDefault();
+        return kaydet(duzenle, async () => {
+          const raf = await Api.put(RAF_ETIKETI_YOLU + '/' + duzenle.dataset.id, { ad: alan('are-ad').value });
+          etiketler.set(raf.id, raf);
+          duzenleKapat();
+          listeCiz();
+          onizle();
+        });
+      };
+    }
+    listeCiz();
+    onizle();
+  }
 
   function etiketHtml(ilac) {
     const [lira, kurus] = Number(ilac.satis_fiyati).toFixed(2).split('.');
@@ -30,45 +170,11 @@
     </div>`;
   }
 
-  function onizlemeCiz() {
-    const boyut = document.getElementById('et-boyut').value;
-    const tur = document.getElementById('et-tur').value;
-    const skt = document.getElementById('et-skt').value;
-    const parti = document.getElementById('et-parti').value.trim();
-    document.getElementById('et-skt-alanlari').style.display = tur === 'skt' ? 'contents' : 'none';
-    const etiketler = [];
-    for (const [id, adet] of secim) {
-      const ilac = seciliUrunler.get(id);
-      if (!ilac) continue;
-      for (let i = 0; i < adet; i++) etiketler.push(tur === 'skt' ? sktEtiketHtml(ilac, skt, parti) : etiketHtml(ilac));
-    }
-    const sayfa = document.getElementById('etiket-sayfa');
-    sayfa.className = `etiket-sayfa boyut-${boyut}`;
-    sayfa.style.setProperty('--etiket-sutun', BOYUTLAR[boyut].sutun);
-    sayfa.innerHTML = etiketler.length ? etiketler.join('') : '<div class="empty-state">Etiket basılacak ürün seçin</div>';
-    document.getElementById('et-sayac').textContent = `${etiketler.length} etiket`;
-  }
-
-  function listeCiz() {
-    const liste = ilaclar;
-    document.getElementById('et-tbody').innerHTML = liste.length
-      ? liste
-          .map(
-            (i) => `<tr>
-              <td><input type="checkbox" class="et-sec" data-id="${i.id}" aria-label="${UI.esc(i.ad)}: etiket bas" style="width:auto" ${secim.has(i.id) ? 'checked' : ''} /></td>
-              <td>${UI.esc(i.ad)} ${i.fiyat_degisti ? '<span class="badge warn">Fiyat değişti</span>' : ''}</td>
-              <td class="num">${UI.tl(i.satis_fiyati)}</td>
-              <td class="num"><input type="number" min="1" max="99" class="et-adet" data-id="${i.id}" aria-label="${UI.esc(i.ad)}: etiket adedi" value="${secim.get(i.id) || 1}" style="width:64px" /></td>
-            </tr>`
-          )
-          .join('')
-      : '<tr><td colspan="4" class="empty-state">Ürün yok</td></tr>';
-  }
-
   const view = {
     async render(container, ctx) {
-      secim.clear();
-      seciliUrunler.clear();
+      let ilaclar = [];
+      const seciliUrunler = new Map();
+      const secim = new Map(); // ilac_id -> adet
       const kampanyaId = new URLSearchParams(location.search).get('skt-etiketi');
       if (/^\d+$/.test(kampanyaId || '')) {
         const ilac = await Api.get(`/api/kampanyalar/${kampanyaId}/raf-etiketi`);
@@ -82,7 +188,9 @@
         return;
       }
       const yazma = ctx && ['admin', 'eczaci'].includes(ctx.user.rol);
+      if (ctx?.sorgu?.get('tur') === 'raf') return rafEtiketleriCiz(container, yazma);
       container.innerHTML = `
+        <div class="toolbar no-print" id="et-akilli-raf" hidden><a class="dugme secondary" href="#etiketler?tur=raf">Akıllı raf etiketleri</a></div>
         ${yazma ? `<div class="card no-print" id="fl-kart" style="margin-bottom:14px">
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
             <b>Fiyat listesi</b>
@@ -124,6 +232,43 @@
           </div>
         </div>
       `;
+      function onizlemeCiz() {
+        const boyut = container.querySelector('#et-boyut').value;
+        const tur = container.querySelector('#et-tur').value;
+        const skt = container.querySelector('#et-skt').value;
+        const parti = container.querySelector('#et-parti').value.trim();
+        container.querySelector('#et-skt-alanlari').style.display = tur === 'skt' ? 'contents' : 'none';
+        const etiketler = [];
+        for (const [id, adet] of secim) {
+          const ilac = seciliUrunler.get(id);
+          if (!ilac) continue;
+          for (let i = 0; i < adet; i++) etiketler.push(tur === 'skt' ? sktEtiketHtml(ilac, skt, parti) : etiketHtml(ilac));
+        }
+        const sayfa = container.querySelector('#etiket-sayfa');
+        sayfa.className = `etiket-sayfa boyut-${boyut}`;
+        sayfa.style.setProperty('--etiket-sutun', BOYUTLAR[boyut].sutun);
+        sayfa.innerHTML = etiketler.length ? etiketler.join('') : '<div class="empty-state">Etiket basılacak ürün seçin</div>';
+        container.querySelector('#et-sayac').textContent = `${etiketler.length} etiket`;
+      }
+
+      function listeCiz() {
+        const liste = ilaclar;
+        container.querySelector('#et-tbody').innerHTML = liste.length
+          ? liste
+              .map(
+                (i) => `<tr>
+                  <td><input type="checkbox" class="et-sec" data-id="${i.id}" aria-label="${UI.esc(i.ad)}: etiket bas" style="width:auto" ${secim.has(i.id) ? 'checked' : ''} /></td>
+                  <td>${UI.esc(i.ad)} ${i.fiyat_degisti ? '<span class="badge warn">Fiyat değişti</span>' : ''}</td>
+                  <td class="num">${UI.tl(i.satis_fiyati)}</td>
+                  <td class="num"><input type="number" min="1" max="99" class="et-adet" data-id="${i.id}" aria-label="${UI.esc(i.ad)}: etiket adedi" value="${secim.get(i.id) || 1}" style="width:64px" /></td>
+                </tr>`
+              )
+              .join('')
+          : '<tr><td colspan="4" class="empty-state">Ürün yok</td></tr>';
+      }
+
+      const rafBaglantisi = container.querySelector('#et-akilli-raf');
+      Api.get(RAF_ETIKETI_YOLU + '/durum').then(() => { rafBaglantisi.hidden = false; }).catch(() => {});
 
       let offset = 0;
       let istek = 0;
@@ -176,9 +321,9 @@
         }
       };
       container.querySelector('#et-tbody').addEventListener('eczam:etiket-kuyrugu', kuyrukYukle);
-      document.getElementById('et-boyut').addEventListener('change', onizlemeCiz);
-      for (const id of ['et-tur', 'et-skt', 'et-parti']) document.getElementById(id).addEventListener('input', onizlemeCiz);
-      document.getElementById('et-tbody').addEventListener('change', (e) => {
+      container.querySelector('#et-boyut').addEventListener('change', onizlemeCiz);
+      for (const id of ['et-tur', 'et-skt', 'et-parti']) container.querySelector('#' + id).addEventListener('input', onizlemeCiz);
+      container.querySelector('#et-tbody').addEventListener('change', (e) => {
         const id = Number(e.target.dataset.id);
         if (e.target.classList.contains('et-sec')) {
           if (e.target.checked) {
@@ -193,7 +338,7 @@
         }
         onizlemeCiz();
       });
-      document.getElementById('et-hepsi').addEventListener('click', () => {
+      container.querySelector('#et-hepsi').addEventListener('click', () => {
         container.querySelectorAll('.et-sec').forEach((cb) => {
           cb.checked = true;
           const id = Number(cb.dataset.id);
@@ -202,7 +347,7 @@
         });
         onizlemeCiz();
       });
-      document.getElementById('et-temizle').addEventListener('click', async () => {
+      container.querySelector('#et-temizle').addEventListener('click', async () => {
         if (asistanKuyruguVar) {
           try {
             await Api.del('/api/asistan/etiket-kuyrugu');
@@ -219,7 +364,7 @@
       });
       // Fiyat listesi: PSF'si satis fiyatindan farkli urunler → uygula → etiket secimine ekle
       const farklariCiz = async (offset = 0) => {
-        const hedef = document.getElementById('fl-farklar');
+        const hedef = container.querySelector('#fl-farklar');
         if (!hedef) return;
         const farklar = await Api.get('/api/fiyat-listesi/farklar?limit=100&offset=' + offset);
         hedef.innerHTML = farklar.length
@@ -238,7 +383,7 @@
       };
       // Ileri tarihli fiyatlar: belirtilen gun satis fiyatina kendiliginden gecer
       const ileriCiz = async () => {
-        const hedef = document.getElementById('fl-ileri');
+        const hedef = container.querySelector('#fl-ileri');
         if (!hedef) return;
         const liste = await Api.get('/api/fiyat-listesi/ileri');
         if (!hedef.isConnected) return;
@@ -270,7 +415,7 @@
             seciliUrunler.set(urun.id, urun);
           }
         }
-        document.getElementById('et-degisen').checked = true;
+        container.querySelector('#et-degisen').checked = true;
         await yukle();
         onizlemeCiz();
         await farklariCiz();
@@ -278,11 +423,11 @@
       if (yazma) {
         await farklariCiz();
         await ileriCiz();
-        document.getElementById('fl-dosya').addEventListener('change', async (e) => {
+        container.querySelector('#fl-dosya').addEventListener('change', async (e) => {
           const f = e.target.files[0];
           if (!f) return;
           try {
-            const otomatik = document.getElementById('fl-otomatik').checked ? '?otomatik=1' : '';
+            const otomatik = container.querySelector('#fl-otomatik').checked ? '?otomatik=1' : '';
             const yanit = await fetch('/api/fiyat-listesi/yukle' + otomatik, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: await f.arrayBuffer() });
             const v = await yanit.json();
             if (!yanit.ok) throw new Error(v.error || 'Yüklenemedi');
@@ -294,10 +439,10 @@
           }
           e.target.value = '';
         });
-        document.getElementById('fl-farklar').addEventListener('change', (e) => {
+        container.querySelector('#fl-farklar').addEventListener('change', (e) => {
           if (e.target.id === 'fl-hepsi') container.querySelectorAll('.fl-sec').forEach((cb) => (cb.checked = e.target.checked));
         });
-        document.getElementById('fl-farklar').addEventListener('click', async (e) => {
+        container.querySelector('#fl-farklar').addEventListener('click', async (e) => {
           if (e.target.id === 'fl-planla') {
             const idler = [...container.querySelectorAll('.fl-sec:checked')].map((cb) => Number(cb.value));
             const tarih = container.querySelector('#fl-tarih').value;
@@ -326,7 +471,7 @@
         });
       }
 
-      document.getElementById('et-yazdir').addEventListener('click', () => {
+      container.querySelector('#et-yazdir').addEventListener('click', () => {
         if (!secim.size) {
           UI.toast('Önce ürün seçin', 'error');
           return;

@@ -35,23 +35,23 @@
         <div class="card">
           <h3>Stok Hareketi Ekle</h3>
           <form id="stok-form">
-            <div><label>Karekod Okut <span style="color:var(--text-muted);font-weight:400">(ürün, parti ve SKT otomatik dolar)</span></label><input id="stok-karekod" placeholder="Karekodu okutun ve Enter'a basın" /></div>
+            <div><label for="stok-karekod">Karekod Okut <span style="color:var(--text-muted);font-weight:400">(ürün, parti ve SKT otomatik dolar)</span></label><input id="stok-karekod" placeholder="Karekodu okutun ve Enter'a basın" /></div>
             <div class="form-grid">
               <div>
                 <label>İlaç</label>
                 ${window.UrunSecici.html({ name: 'ilac_id' })}
               </div>
               <div>
-                <label>Hareket Tipi</label>
-                <select name="tip">
+                <label for="stok-tip">Hareket Tipi</label>
+                <select id="stok-tip" name="tip">
                   <option value="giris">Giriş (stok ekle)</option>
                   <option value="cikis">Çıkış (stok düş)</option>
                 </select>
               </div>
-              <div><label>Adet</label><input name="adet" type="number" min="1" required /></div>
-              <div><label>Açıklama</label><input name="aciklama" placeholder="örn. Tedarikçi sevkiyatı" /></div>
-              <div class="giris-alani"><label>Parti / Lot No</label><input name="parti_no" placeholder="örn. LOT2026A" /></div>
-              <div class="giris-alani"><label>Son Kullanma Tarihi</label><input name="skt" type="date" /></div>
+              <div><label for="stok-adet">Adet</label><input id="stok-adet" name="adet" type="number" min="1" required /></div>
+              <div><label for="stok-aciklama">Açıklama</label><input id="stok-aciklama" name="aciklama" placeholder="örn. Tedarikçi sevkiyatı" /></div>
+              <div class="giris-alani"><label for="stok-parti">Parti / Lot No</label><input id="stok-parti" name="parti_no" placeholder="örn. LOT2026A" /></div>
+              <div class="giris-alani"><label for="stok-skt">Son Kullanma Tarihi</label><input id="stok-skt" name="skt" type="date" /></div>
             </div>
             <p class="form-ipucu giris-alani">Çıkışlarda stok, SKT'si en yakın partiden düşülür (FEFO).</p>
             <button type="submit">Kaydet</button>

@@ -8,16 +8,16 @@
         <div class="card">
           <h3>Gün Sonu Kasa Kapanışı</h3>
           <div class="form-grid">
-            <div><label>Tarih</label><input id="zr-tarih" type="date" value="${bugun}" /></div>
+            <div><label for="zr-tarih">Tarih</label><input id="zr-tarih" type="date" value="${bugun}" /></div>
           </div>
           <div id="zr-ozet"></div>
         </div>
         <div class="card">
           <div class="kart-bas"><h3>Gün İçi Kasa Hareketleri</h3><button type="button" class="secondary" id="x-raporu-btn">X Raporu (ara rapor)</button></div>
           <form id="kh-form" class="form-grid">
-            <div><label>Tip</label><select name="tip"><option value="giris">Kasaya giriş (bozuk para, avans iadesi)</option><option value="cikis">Kasadan çıkış (fatura ödemesi, avans, banka)</option></select></div>
-            <div><label>Tutar (TL)</label><input name="tutar" type="number" step="0.01" min="0.01" required /></div>
-            <div><label>Açıklama</label><input name="aciklama" required placeholder="örn. Bozuk para, kargo ödemesi" /></div>
+            <div><label for="kh-tip">Tip</label><select id="kh-tip" name="tip"><option value="giris">Kasaya giriş (bozuk para, avans iadesi)</option><option value="cikis">Kasadan çıkış (fatura ödemesi, avans, banka)</option></select></div>
+            <div><label for="kh-tutar">Tutar (TL)</label><input id="kh-tutar" name="tutar" type="number" step="0.01" min="0.01" required /></div>
+            <div><label for="kh-aciklama">Açıklama</label><input id="kh-aciklama" name="aciklama" required placeholder="örn. Bozuk para, kargo ödemesi" /></div>
             <div style="align-self:end"><button type="submit">Ekle</button></div>
           </form>
           <p class="form-ipucu">Bu hareketler ciroya yansımaz, yalnızca kasada olması gereken nakdi değiştirir.</p>
@@ -43,8 +43,8 @@
             ? `<div class="empty-state">${UI.tarih(tarih)} için kasa kapatıldı.</div>`
             : `<p class="form-ipucu" id="zr-kor">Kör kapanış açık: kasadaki nakdi sayıp yazın. Sistemin beklediği tutar ve fark eczacıya gösterilir.</p>
           <form id="zr-form">
-            <div class="form-grid"><div><label>Sayılan Nakit Tutarı (TL)</label><input name="nakit_sayilan" type="number" step="0.01" min="0" required /></div></div>
-            <div><label>Not (opsiyonel)</label><textarea name="not_metni" rows="2"></textarea></div>
+            <div class="form-grid"><div><label for="zr-nakit-sayilan">Sayılan Nakit Tutarı (TL)</label><input id="zr-nakit-sayilan" name="nakit_sayilan" type="number" step="0.01" min="0" required /></div></div>
+            <div><label for="zr-not-metni">Not (opsiyonel)</label><textarea id="zr-not-metni" name="not_metni" rows="2"></textarea></div>
             <button type="submit">Kasayı Kapat</button>
           </form>`;
           container.querySelector('#x-raporu-btn').hidden = true;
@@ -107,9 +107,9 @@
           }
           <form id="zr-form">
             <div class="form-grid">
-              <div><label>Sayılan Nakit Tutarı (TL)</label><input name="nakit_sayilan" type="number" step="0.01" min="0" required /></div>
+              <div><label for="zr-nakit-sayilan">Sayılan Nakit Tutarı (TL)</label><input id="zr-nakit-sayilan" name="nakit_sayilan" type="number" step="0.01" min="0" required /></div>
             </div>
-            <div><label>Not (opsiyonel)</label><textarea name="not_metni" rows="2"></textarea></div>
+            <div><label for="zr-not-metni">Not (opsiyonel)</label><textarea id="zr-not-metni" name="not_metni" rows="2"></textarea></div>
             <button type="submit">Kasayı Kapat</button>
           </form>
         `;
@@ -117,10 +117,23 @@
         container.querySelector('#zr-form').addEventListener('submit', async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
+          const nakitSayilan = Number(fd.get('nakit_sayilan'));
+          const tahminiFark = Math.round((nakitSayilan - ozet.nakit) * 100) / 100;
+          if (Number.isFinite(tahminiFark) && tahminiFark !== 0) {
+            const farkAciklama =
+              tahminiFark > 0
+                ? `Kasada ${UI.tl(tahminiFark)} fazla görünüyor`
+                : `Kasada ${UI.tl(Math.abs(tahminiFark))} eksik görünüyor`;
+            const onay = await UI.onay(
+              `${farkAciklama} (beklenen: ${UI.tl(ozet.nakit)}, sayılan: ${UI.tl(nakitSayilan)}). Yine de kasayı kapatmak istiyor musunuz?`,
+              { onayMetni: 'Kasayı kapat', tehlikeli: false }
+            );
+            if (!onay) return;
+          }
           try {
             const sonuc = await Api.post('/api/kasa-kapanislari', {
               tarih,
-              nakit_sayilan: Number(fd.get('nakit_sayilan')),
+              nakit_sayilan: nakitSayilan,
               not_metni: fd.get('not_metni') || null
             });
             const farkMetni =
@@ -208,7 +221,7 @@
                 <tr><td>Kredi kartı</td><td class="num">${UI.tl(x.kart)}</td></tr>
                 <tr><td>SGK</td><td class="num">${UI.tl(x.sgk)}</td></tr>
                 <tr><td>Veresiye</td><td class="num">${UI.tl(x.veresiye)}</td></tr>
-                <tr><td>İade</td><td class="num">-${UI.tl(x.iade)}</td></tr>
+                <tr><td>İade</td><td class="num">${x.iade > 0 ? '-' + UI.tl(x.iade) : UI.tl(0)}</td></tr>
                 <tr><td>Kasa giriş / çıkış</td><td class="num">${UI.tl(x.kasa_giris)} / ${UI.tl(x.kasa_cikis)}</td></tr>
                 <tr><td><b>Toplam ciro</b></td><td class="num"><b>${UI.tl(x.toplam)}</b></td></tr>
               </tbody></table>

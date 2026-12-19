@@ -5,6 +5,7 @@ const BildirimMerkezi = (function () {
   let son = { toplam: 0, ogeler: [] };
   let yukleniyor = false;
   let bekleyenYenileme = null;
+  let bildirimleriGoster;
 
   function paneliCiz() {
     const panel = document.getElementById('zil-panel');
@@ -22,7 +23,24 @@ const BildirimMerkezi = (function () {
               )
               .join('')
           : '<div class="empty-state">Her şey yolunda 👍</div>'
-      }`;
+      }${faturaBolumu()}`;
+  }
+
+  // Fatura bildirimleri (olay bazlı): tıklanan bildirim okundu sayılır, çözülenler "Çözüldü" notuyla görünür.
+  function faturaBolumu() {
+    const f = son.fatura;
+    if (!f || !f.olaylar || !f.olaylar.length) return '';
+    return `<div class="zil-baslik">${UI.esc(WebDil.t('Fatura bildirimleri'))}${f.okunmamis ? ` · ${f.okunmamis}` : ''}
+        ${f.okunmamis ? `<button type="button" class="secondary" data-fb-hepsi style="float:right;font-size:12px">${UI.esc(WebDil.t('Tümünü okundu say'))}</button>` : ''}</div>
+      ${f.olaylar.map((o) => `<a class="zil-oge seviye-${o.seviye}" href="${UI.esc(o.link)}" data-fb-id="${Number(o.id)}">
+          <span class="zil-simge">${SIMGE[o.seviye] || ''}</span>
+          <span class="zil-metin"><b>${o.okundu ? '' : '• '}${UI.esc(o.baslik)}</b><small>${UI.esc(o.aciklama)}${o.cozum ? `<br>${UI.esc(o.cozum)}` : ''}</small></span>
+        </a>`).join('')}`;
+  }
+
+  function okunduGonder(adres) {
+    if (typeof Api.post !== 'function') return;
+    Api.post(adres, {}).then(() => yenile('taze')).catch(() => {});
   }
 
   async function yenile(tur = 'zamanli') {
@@ -44,18 +62,21 @@ const BildirimMerkezi = (function () {
     }
     const rozet = document.getElementById('zil-sayi');
     const onemli = son.ogeler.filter((o) => o.seviye === 'danger' || o.seviye === 'warn').length;
-    rozet.hidden = son.ogeler.length === 0;
-    rozet.textContent = son.ogeler.length;
+    const adet = son.ogeler.length + (son.fatura?.okunmamis || 0);
+    rozet.hidden = adet === 0;
+    rozet.textContent = adet;
     const etiket = WebDil.t('Bildirim merkezi');
-    document.getElementById('zil-btn').setAttribute('aria-label', son.ogeler.length ? `${etiket} · ${son.ogeler.length}` : etiket);
-    rozet.classList.toggle('onemli', onemli > 0);
+    document.getElementById('zil-btn').setAttribute('aria-label', adet ? `${etiket} · ${adet}` : etiket);
+    rozet.classList.toggle('onemli', onemli > 0 || (son.fatura?.olaylar || []).some((o) => !o.okundu && o.seviye !== 'info' && o.seviye !== 'ok'));
+    bildirimleriGoster?.(son);
     if (!document.getElementById('zil-panel').hidden) paneliCiz();
   }
 
-  function baslat() {
+  function baslat(goster) {
     const btn = document.getElementById('zil-btn');
     const panel = document.getElementById('zil-panel');
     if (!btn) return;
+    bildirimleriGoster = goster;
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       panel.hidden = !panel.hidden;
@@ -65,6 +86,14 @@ const BildirimMerkezi = (function () {
       }
     });
     panel.addEventListener('click', (e) => {
+      if (e.target.closest('[data-fb-hepsi]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        okunduGonder('/api/bildirim-merkezi/fatura/okundu');
+        return;
+      }
+      const fb = e.target.closest('[data-fb-id]');
+      if (fb) okunduGonder(`/api/bildirim-merkezi/fatura/${Number(fb.dataset.fbId)}/okundu`);
       if (e.target.closest('a')) panel.hidden = true;
     });
     document.addEventListener('click', (e) => {

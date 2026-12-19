@@ -114,7 +114,7 @@
       <div class="modal-actions"><button type="button" class="danger" data-anonim ${m.anonimlestirme_tarihi ? 'disabled' : ''}>Kartı anonimleştir</button></div>
     `);
     modal.querySelector('[data-anonim]').addEventListener('click', async () => {
-      if (!(await UI.confirmSil('Müşteri kartı anonimleştirilsin mi?'))) return;
+      if (!(await UI.onay('Müşteri kartı anonimleştirilsin mi?', { onayMetni: 'Anonimleştir', tehlikeli: true }))) return;
       try {
         await Api.post(`${yol}/anonimlestir`, {});
         UI.closeModal(modal);
@@ -331,7 +331,7 @@
       };
       const dogumGunleriniYukle = async () => {
         const liste = await Api.get('/api/musteriler/dogum-gunleri?gun=7');
-        document.getElementById('dogum-kart').innerHTML = `
+        container.querySelector('#dogum-kart').innerHTML = `
           <h3>Yaklaşan Doğum Günleri</h3>
           ${
             liste.length
@@ -475,7 +475,10 @@
               const g = gruplar[Number(b.dataset.ckGrup)];
               const hedef = Number(govde.querySelector(`input[name="ck-${b.dataset.ckGrup}"]:checked`).value);
               const kaynaklar = g.musteriler.filter((m) => m.id !== hedef);
-              if (!(await UI.confirmSil(`${kaynaklar.map((m) => m.ad_soyad).join(', ')} kartı #${hedef} ile birleştirilecek ve silinecek. Devam edilsin mi?`))) return;
+              const mesaj = WebDil.t('{kaynak} kartı #{hedef} ile birleştirilecek ve silinecek. Devam edilsin mi?', {
+                kaynak: kaynaklar.map((m) => m.ad_soyad).join(', '), hedef
+              });
+              if (!(await UI.onay(mesaj, { onayMetni: 'Kartları birleştir', tehlikeli: true }))) return;
               try {
                 for (const k of kaynaklar) await Api.post(`/api/musteriler/${hedef}/birlestir`, { kaynak_id: k.id });
                 UI.toast('Kartlar birleştirildi', 'success');

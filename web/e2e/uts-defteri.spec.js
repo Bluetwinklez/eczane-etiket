@@ -17,5 +17,29 @@ test('UTS defteri: medikal satis bildirildi olarak isaretlenir', async ({ page, 
   await expect(page.locator('#uts-liste')).not.toContainText(urun.ad);
   await page.locator('#uts-sekmeler [data-durum="bildirildi"]').click();
   await expect(page.locator('#uts-liste')).toContainText('E2ELOT');
+
+  // CSV bağlantısı seçili durum ve tarih filtresini taşır; dosya işçide üretilir.
+  const csvAl = async () => {
+    const href = await page.locator('#uts-csv').getAttribute('href');
+    const yanit = await page.request.get(eczam.base + href);
+    expect(yanit.status()).toBe(200);
+    expect(yanit.headers()['content-type']).toMatch(/^text\/csv; charset=utf-8/);
+    return { href, basliklar: yanit.headers(), metin: (await yanit.body()).toString('utf8') };
+  };
+  const bildirilen = await csvAl();
+  expect(bildirilen.href).toContain('durum=bildirildi');
+  expect(bildirilen.basliklar['content-disposition']).toBe('attachment; filename="uts-bildirildi.csv"');
+  const satirlar = bildirilen.metin.split('\r\n');
+  expect(satirlar[0]).toBe('﻿Tarih;Satış No;Ürün No (Barkod);Ürün;Lot;Seri;Adet;Alıcı TC;Durum');
+  expect(satirlar.some((s) => s.includes(`;${urun.ad};E2ELOT;;1;;bildirildi`))).toBe(true);
+
+  // Gelecekteki tarih aralığı listeyi ve dosyayı boşaltır.
+  const ileri = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  await page.locator('#uts-bas').fill(ileri);
+  await page.locator('#uts-filtre').click();
+  await expect(page.locator('#uts-liste')).not.toContainText('E2ELOT');
+  const bos = await csvAl();
+  expect(bos.href).toContain(`bas=${ileri}`);
+  expect(bos.metin.split('\r\n')).toHaveLength(1);
   expect(hatalar).toEqual([]);
 });

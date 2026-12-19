@@ -1,4 +1,3 @@
-const nodemailer = require('nodemailer');
 const { db } = require('./db');
 
 function smtpYapilandirilmisMi() {
@@ -6,6 +5,7 @@ function smtpYapilandirilmisMi() {
 }
 
 function getTransporter() {
+  const nodemailer = require('nodemailer');
   return nodemailer.createTransport({
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT) || 587,

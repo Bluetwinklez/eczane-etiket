@@ -12,14 +12,14 @@
         <div class="card">
           <h3>Yeni Emanet Kaydı</h3>
           <form id="em-form" class="form-grid">
-            <div><label>Yön</label><select name="yon"><option value="alinan">Alınan (başka eczaneden aldık)</option><option value="verilen">Verilen (başka eczaneye verdik)</option></select></div>
-            <div><label>Karşı Eczane</label><input name="karsi_eczane" list="em-eczaneler" required /><datalist id="em-eczaneler"></datalist></div>
-            <div><label>${WebDil.t('Karşı eczane GLN')}</label><input name="karsi_gln" maxlength="13" inputmode="numeric" /></div>
-            <div><label>${WebDil.t('Kutu karekodları (her satıra bir kutu)')}</label><textarea name="karekodlar" rows="3"></textarea></div>
-            <div><label>Telefon</label><input name="telefon" /></div>
+            <div><label for="em-yon">Yön</label><select id="em-yon" name="yon"><option value="alinan">Alınan (başka eczaneden aldık)</option><option value="verilen">Verilen (başka eczaneye verdik)</option></select></div>
+            <div><label for="em-karsi-eczane">Karşı Eczane</label><input id="em-karsi-eczane" name="karsi_eczane" list="em-eczaneler" required /><datalist id="em-eczaneler"></datalist></div>
+            <div><label for="em-karsi-gln">${WebDil.t('Karşı eczane GLN')}</label><input id="em-karsi-gln" name="karsi_gln" maxlength="13" inputmode="numeric" /></div>
+            <div><label for="em-karekodlar">${WebDil.t('Kutu karekodları (her satıra bir kutu)')}</label><textarea id="em-karekodlar" name="karekodlar" rows="3"></textarea></div>
+            <div><label for="em-telefon">Telefon</label><input id="em-telefon" name="telefon" /></div>
             <div><label>Ürün</label>${window.UrunSecici.html({ name: 'ilac_id' })}</div>
-            <div><label>Adet</label><input name="adet" type="number" min="1" max="1000000" value="1" required /></div>
-            <div><label>Not</label><input name="notlar" /></div>
+            <div><label for="em-adet">Adet</label><input id="em-adet" name="adet" type="number" min="1" max="1000000" value="1" required /></div>
+            <div><label for="em-notlar">Not</label><input id="em-notlar" name="notlar" /></div>
             <div><button type="submit">Kaydet</button></div>
           </form>
           <p class="form-ipucu">Alınan emanet stoğa girer, verilen emanet stoktan düşer. Kapatırken "ürün olarak iade" seçilirse stok ters işlenir; "mahsup" (para veya başka ürünle kapandı) seçilirse stoğa dokunulmaz.</p>

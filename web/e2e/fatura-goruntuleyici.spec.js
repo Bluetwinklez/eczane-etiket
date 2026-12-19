@@ -8,8 +8,8 @@ const { test, expect, girisYap } = require('./yardimcilar');
 const GORUNTU = process.env.ECZAM_TARAMA_KLASORU || '';
 
 // Iki sayfalik fatura: tarayicida cizilen gercek JPEG'ler (sunucu yalnizca gercek resim kabul eder)
-async function faturaResimleri(page) {
-  return page.evaluate(() => [1, 2].map((n) => {
+async function faturaResimleri(page, etiket = '') {
+  return page.evaluate((ek) => [1, 2].map((n) => {
     const c = document.createElement('canvas');
     c.width = 600;
     c.height = 840;
@@ -18,10 +18,10 @@ async function faturaResimleri(page) {
     g.fillRect(0, 0, 600, 840);
     g.fillStyle = '#123';
     g.font = '28px sans-serif';
-    g.fillText(`DENEME DEPOSU — SAYFA ${n}`, 40, 80);
+    g.fillText(`DENEME DEPOSU${ek ? ` ${ek}` : ''} — SAYFA ${n}`, 40, 80);
     for (let i = 0; i < 12; i++) g.fillRect(40, 140 + i * 50, 520, 4);
     return c.toDataURL('image/jpeg', 0.8);
-  }));
+  }), etiket);
 }
 
 test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', async ({ page, eczam }) => {
@@ -32,7 +32,7 @@ test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', as
 
   // Fotografla yuklenen fatura (okuyucu fikstürde taklit) ve bir de e-Fatura XML'i
   const sayfalar = await faturaResimleri(page);
-  const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+  const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar, dis_aktarim_onayi: true } });
   expect(yanit.status()).toBe(201);
   const { id } = await yanit.json();
   await expect.poll(() => eczam.veritabani.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).not.toBe('okunuyor');
@@ -43,7 +43,7 @@ test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', as
   const kucuk = satir.locator('.fa-kucuk-resim img');
   await expect(kucuk).toBeVisible();
   await expect.poll(() => kucuk.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
-  await expect(page.locator('.kpi-satir')).toContainText('Onay bekleyen');
+  await expect(page.locator('.fa-durum-cipleri')).toContainText('Onay bekleyen');
   if (GORUNTU) {
     mkdirSync(GORUNTU, { recursive: true });
     await page.waitForTimeout(700);
@@ -101,7 +101,8 @@ test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', as
   expect((await indirme).suggestedFilename()).toMatch(/^faturalar-.*\.xlsx$/);
 
   // Ayrintida sayfa resmi secili sayfayi tam ekran acar; kalem satiri secilince vurgulanir
-  await page.locator(`tr[data-id="${id}"] td:nth-child(3)`).click();
+  await page.locator(`tr[data-id="${id}"] .fa-fatura-sec`).click();
+  await page.locator('#fa-onizleme-ac').click();
   await expect(page.locator('#fa-form')).toBeVisible();
   await page.locator('#fa-kalemler tbody tr').first().locator('input').first().focus();
   await expect(page.locator('#fa-kalemler tbody tr').first()).toHaveClass(/fa-secili/);
@@ -112,6 +113,50 @@ test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', as
   await expect(page.locator('.fa-gorucu')).toHaveCount(0);
 });
 
+test('fatura listesi ve kalem detayı yan yana; seçim ve durum çipi ilgili faturayı gösterir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const vt = eczam.veritabani;
+  const faturaEkle = vt.prepare(`INSERT INTO faturalar
+    (sube_id, kaynak, durum, fatura_no, tedarikci_ad, kdv_haric, iskonto, kdv, toplam)
+    VALUES (1, 'elle', ?, ?, 'Deneme Depo', 95, 5, 9.5, 104.5)`);
+  const onayli = faturaEkle.run('onaylandi', 'DENEME-ONAYLI').lastInsertRowid;
+  const bekleyen = faturaEkle.run('kontrol', 'DENEME-BEKLEYEN').lastInsertRowid;
+  const kalemEkle = vt.prepare(`INSERT INTO fatura_kalemleri
+    (fatura_id, sira, urun_adi, miktar, mf, birim_fiyat, tutar, skt)
+    VALUES (?, 1, ?, 5, 1, 20, 95, '2028-04-01')`);
+  kalemEkle.run(onayli, 'Deneme Urun 1');
+  kalemEkle.run(bekleyen, 'Deneme Urun 2');
+
+  await page.goto(eczam.base + '/#faturalar?tip=alis');
+  const liste = page.locator('#fa-liste-kart');
+  const detay = page.locator('#fa-secili-detay');
+  await expect(liste.locator('tbody tr')).toHaveCount(2);
+  const ilkFatura = liste.getByRole('button', { name: /DENEME-ONAYLI/ });
+  await ilkFatura.focus();
+  await page.keyboard.press('Enter');
+  await expect(ilkFatura).toHaveAttribute('aria-pressed', 'true');
+  await expect(detay).toContainText('Deneme Urun 1');
+  await expect(detay).toContainText('+1 MF');
+  await expect(detay.locator('.fa-genel-toplam')).toContainText('104,50');
+  await expect(detay.getByRole('button', { name: 'Stoğa al' })).toBeVisible();
+  const [sol, sag] = await page.evaluate(() => ['#fa-liste-kart', '#fa-secili-detay'].map((s) => {
+    const r = document.querySelector(s).getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width };
+  }));
+  expect(sag.x).toBeGreaterThanOrEqual(sol.x + sol.width);
+  expect(sag.y).toBe(sol.y);
+
+  const chip = page.locator('[data-fa-durum="onay_bekleyen"]');
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#fa-durum')).toHaveValue('onay_bekleyen');
+  await expect(liste.locator('tbody tr')).toHaveCount(1);
+  await expect(detay).toContainText('Deneme Urun 2');
+  await expect(detay.getByRole('button', { name: 'Stoğa al' })).toHaveCount(0);
+  await expect(page.locator('#fa-form')).toHaveCount(0);
+});
+
 test('fatura ayrintisi yan onizleme: sayfa gecisi, dondurme, yakinlastirma ve form duzenlemeleri korunur', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1366, height: 820 });
@@ -119,13 +164,14 @@ test('fatura ayrintisi yan onizleme: sayfa gecisi, dondurme, yakinlastirma ve fo
   await expect(page.locator('#fa-liste-kart')).toBeVisible();
 
   const sayfalar = await faturaResimleri(page);
-  const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+  const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar, dis_aktarim_onayi: true } });
   expect(yanit.status()).toBe(201);
   const { id } = await yanit.json();
   await expect.poll(() => eczam.veritabani.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).not.toBe('okunuyor');
   await page.reload();
 
-  await page.locator(`tr[data-id="${id}"] td:nth-child(3)`).click();
+  await page.locator(`tr[data-id="${id}"] .fa-fatura-sec`).click();
+  await page.locator('#fa-onizleme-ac').click();
   await expect(page.locator('#fa-form')).toBeVisible();
 
   const onizleme = page.locator('.fa-onizleme-kart');
@@ -189,7 +235,7 @@ test('fatura listesi telefonda tasmaz; yapay zeka yoksa uyari gorunur', async ({
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(eczam.base + '/#faturalar');
-    await expect(page.locator('#fa-yz-uyari')).toContainText('Yapay Zeka Bağlantısı');
+    await expect(page.locator('#fa-yz-uyari')).toContainText('Yapay zekâ bağlantısı');
     const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(tasma).toBeLessThanOrEqual(4);
     if (GORUNTU) {
@@ -207,16 +253,16 @@ test('fatura goruntuleyici: gecici gorsel hatasi tekrar dene ile kurtarilir ve g
   await page.goto(eczam.base + '/#faturalar');
   await expect(page.locator('#fa-liste-kart')).toBeVisible();
 
-  const sayfalar = await faturaResimleri(page);
-  const faturaOlustur = async () => {
-    const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+  const faturaOlustur = async (etiket) => {
+    const sayfalar = await faturaResimleri(page, etiket);
+    const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar, dis_aktarim_onayi: true } });
     expect(yanit.status()).toBe(201);
     const { id } = await yanit.json();
     await expect.poll(() => eczam.veritabani.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).not.toBe('okunuyor');
     return id;
   };
-  const id1 = await faturaOlustur();
-  const id2 = await faturaOlustur();
+  const id1 = await faturaOlustur('1');
+  const id2 = await faturaOlustur('2');
   await page.reload();
 
   const satir1 = page.locator(`tr[data-id="${id1}"]`);
@@ -305,4 +351,145 @@ test('fatura goruntuleyici: gecici gorsel hatasi tekrar dene ile kurtarilir ve g
   await page.keyboard.press('Escape');
   await expect(gorucu).toHaveCount(0);
   await expect(kucukDugme1).toBeFocused();
+});
+
+test('satın alma paneli: dört öncelikli kart, açılabilir göstergeler, onaysız ayrımı, ortak rapor ve geri dönüş odağı', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const bugun = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' }).format(new Date());
+  const ekle = eczam.veritabani.prepare(`INSERT INTO faturalar
+    (sube_id, kaynak, durum, belge_tipi, belge_turu, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, kdv_haric, kdv, toplam, para_birimi)
+    VALUES (1, 'elle', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'TRY')`);
+  ekle.run('onaylandi', 'alis', 'alis', 'Deneme Deposu A', '1111111111', 'E2E-A1', bugun, 11000, 1100, 12100);
+  ekle.run('onaylandi', 'alis', 'alis', 'Deneme Deposu B', '2222222222', 'E2E-B1', bugun, 5000, 1000, 6000);
+  ekle.run('onaylandi', 'iade', 'iade', 'Deneme Deposu A', '1111111111', 'E2E-I1', bugun, 300, 60, 360);
+  ekle.run('onaylandi', 'fiyat_farki', 'fiyat_farki', 'Deneme Deposu A', '1111111111', 'E2E-F1', bugun, 100, 10, 110);
+  const onaysizId = Number(ekle.run('okundu', 'alis', 'alis', 'Deneme Deposu C', '3333333333', 'E2E-ONAYSIZ', bugun, 900, 0, 900).lastInsertRowid);
+
+  await page.setViewportSize({ width: 1366, height: 820 });
+  await page.goto(eczam.base + '/#faturalar');
+  await expect(page.locator('#fa-liste-kart')).toBeVisible();
+
+  // 4 öncelikli kart görünür; net alışta onaysız 900 TL görünmez (17.850,00 TL)
+  const oncelikli = page.locator('.fa-panel-oncelikli [data-fa-kart]');
+  await expect(oncelikli).toHaveCount(4);
+  const netKart = page.locator('[data-fa-kart="bu_ay_net_alis"]');
+  await expect(netKart).toContainText('17.850,00');
+  await expect(netKart).not.toContainText('18.750,00');
+
+  // Diğer 8 gösterge açılabilir alanda
+  const digerDet = page.locator('#fa-panel-diger');
+  await expect(digerDet).not.toHaveAttribute('open', '');
+  await digerDet.locator('summary').click();
+  await expect(digerDet).toHaveAttribute('open', '');
+  await expect(digerDet.locator('[data-fa-kart]')).toHaveCount(8);
+  await expect(page.locator('[data-fa-kart="toplam_kdv"]')).toContainText('2.050,00');
+
+  // Onay bekleyen kartına tıklanınca yalnızca onaysız 900 TL fatura listelenir; ayrıntıdan dönünce filtre ve odak korunur
+  await page.locator('[data-fa-kart="onay_bekleyen"]').click();
+  await expect(page.locator('#fa-durum')).toHaveValue('onay_bekleyen');
+  const onaysizSatir = page.locator(`#fa-liste-kart tbody tr[data-id="${onaysizId}"]`);
+  await expect(onaysizSatir).toBeVisible();
+  await expect(page.locator('#fa-liste-kart tbody tr')).toHaveCount(1);
+  await onaysizSatir.click();
+  await page.locator('#fa-onizleme-ac').click();
+  await expect(page.locator('#fa-form')).toBeVisible();
+  await page.locator('#fa-geri').click();
+  await expect(page.locator('#fa-durum')).toHaveValue('onay_bekleyen');
+  await expect(page.locator(`#fa-liste-kart tbody tr[data-id="${onaysizId}"]`)).toBeFocused();
+
+  // Faturalar -> Ay Sonu Raporu sekmesi ve Raporlar ekranındaki Ay Sonu Alış Özeti aynı rapor kimliğini gösterir
+  await page.locator('[data-fa-sekme="raporlar"]').click();
+  await expect(page.locator('#fa-rapor-genel')).toContainText('17.850,00');
+  const kimlik1 = await page.locator('#fa-rapor-kimlik code').textContent();
+  expect(kimlik1).toBeTruthy();
+
+  await page.locator('#fa-rapor-karsi a').click();
+  await expect(page.locator('#rapor-tip')).toHaveValue('alis-ozeti');
+  await expect(page.locator('#fa-rapor-genel')).toContainText('17.850,00');
+  const kimlik2 = await page.locator('#fa-rapor-kimlik code').textContent();
+  expect(kimlik2).toBe(kimlik1);
+
+  // Ödemeler sekmesinden Tedarikçiler'e geçiş ve geri Faturalar bağlantısı
+  await page.goto(eczam.base + '/#faturalar?sekme=odemeler');
+  await expect(page.locator('#fa-odemeler-sekme')).toBeVisible();
+  await page.locator('#fa-vade-aralik').selectOption('gecikmis');
+  await page.locator('#fa-ted-vade-link').click();
+  await expect(page.locator('#vade-aralik')).toHaveValue('gecikmis');
+});
+
+test.describe('tedarikçi ve maliyet grafikleri', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('depo filtresi, klavye ve dokunma aynı belgeleri açar; geçmiş fiyat ve boş durum görünür', async ({ page, eczam }) => {
+    await girisYap(page.request, eczam);
+    const bugun = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' }).format(new Date());
+    const depo = 'Deneme Grafik Deposu';
+    eczam.veritabani.prepare('INSERT INTO tedarikciler (firma_adi) VALUES (?)').run(depo);
+    const urun = Number(eczam.veritabani.prepare('INSERT INTO ilaclar (ad, barkod) VALUES (?, ?)')
+      .run('Deneme Grafik Urun', '8690000000035').lastInsertRowid);
+    const ekle = eczam.veritabani.prepare(`INSERT INTO faturalar
+      (sube_id, kaynak, durum, belge_tipi, belge_turu, tedarikci_ad, fatura_no, tarih, kdv_haric, kdv, toplam, para_birimi)
+      VALUES (1, 'elle', ?, 'alis', 'alis', ?, ?, ?, ?, 0, ?, 'TRY')`);
+    const id = Number(ekle.run('onaylandi', depo, 'Deneme Grafik 1', bugun, 17850, 17850).lastInsertRowid);
+    ekle.run('okundu', depo, 'Deneme Grafik Onaysız', bugun, 900, 900);
+    ekle.run('onaylandi', 'Deneme Başka Depo', 'Deneme Grafik Diğer', bugun, 1200, 1200);
+    eczam.veritabani.prepare(`INSERT INTO fatura_kalemleri
+      (fatura_id, sira, urun_adi, barkod, miktar, mf, birim, birim_fiyat, kdv_orani, kdv_tutari, tutar, ilac_id)
+      VALUES (?, 1, 'Deneme Grafik Urun', '8690000000035', 210, 0, 'Adet', 85, 0, 0, 17850, ?)`).run(id, urun);
+
+    await page.goto(eczam.base + '/#tedarikciler');
+    await page.getByRole('link', { name: depo + ' alış grafikleri' }).tap();
+    await expect(page.getByLabel('Tedarikçi', { exact: true })).toHaveValue(depo);
+    const kart = page.locator('[data-net-alis="TRY"]');
+    const nokta = page.getByRole('list', { name: 'Net alış grafiği · TRY' }).getByRole('button', { name: /17\.850,00 TL/ });
+    await expect(kart).toHaveText('17.850,00 TL');
+    await nokta.focus();
+    await page.keyboard.press('Enter');
+    const ayrinti = page.locator('[data-grafik-ayrinti]');
+    await expect(ayrinti.getByRole('link', { name: 'Deneme Grafik 1' })).toHaveAttribute('href', '#faturalar?fatura=' + id);
+    await expect(ayrinti.getByRole('link')).toHaveCount(1);
+    await ayrinti.getByRole('button', { name: 'Kayıtları kapat' }).press('Space');
+    await expect(nokta).toBeFocused();
+    await kart.tap();
+    await expect(ayrinti.getByRole('link', { name: 'Deneme Grafik 1' })).toBeVisible();
+
+    await page.getByLabel('Tedarikçi', { exact: true }).fill('Deneme Kayıt Olmayan Depo');
+    await page.getByRole('button', { name: 'Grafiği göster' }).tap();
+    await expect(page.getByText('Seçilen kapsamda grafik için yeterli veri yok.')).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Net alış grafiği · TRY' })).toHaveCount(0);
+
+    await page.getByLabel('Grafik', { exact: true }).selectOption('fiyat');
+    await page.getByLabel('Ürün adı veya barkod').fill('Deneme Grafik Urun');
+    await page.getByRole('button', { name: 'Ürün ara' }).tap();
+    await expect(page.getByLabel('Ürün', { exact: true })).toHaveValue(String(urun));
+    await page.getByRole('button', { name: 'Grafiği göster' }).tap();
+    await expect(page.getByRole('heading', { name: 'Gerçekleşmiş geçmiş alış maliyeti' })).toBeVisible();
+    const fiyat = page.getByRole('list', { name: 'Birim maliyet geçmişi' }).getByRole('link', { name: /85,00 TL/ });
+    await expect(fiyat).toHaveAttribute('href', '#faturalar?fatura=' + id);
+    await fiyat.tap();
+    await expect(page.locator('#fa-form')).toBeVisible();
+  });
+});
+
+test('satın alma paneli ve sekmeler: 390, 768, 1366, 1440, 1920 ve açık/koyu temada taşmadan çalışır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  for (const tema of ['light', 'dark']) {
+    await page.goto(eczam.base + '/#faturalar?sekme=liste');
+    await page.evaluate((t) => {
+      globalThis.localStorage.setItem('eczanem-tema', t);
+    }, tema);
+    await page.reload();
+    for (const [width, height] of [[390, 844], [768, 900], [1366, 820], [1440, 900], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator('.fa-panel-oncelikli [data-fa-kart]')).toHaveCount(4);
+      await expect(page.locator('#fa-liste-kart')).toBeVisible();
+      const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(tasma, `${tema} tema ${width}px taşma`).toBeLessThanOrEqual(4);
+    }
+    // Koyu ve açık temada sekme ve diğer göstergeler etkileşimi çalışır
+    await page.locator('#fa-panel-diger summary').click();
+    await expect(page.locator('#fa-panel-diger [data-fa-kart]')).toHaveCount(8);
+    await page.locator('[data-fa-sekme="raporlar"]').click();
+    await expect(page.locator('#fa-rapor-genel')).toBeVisible();
+  }
 });

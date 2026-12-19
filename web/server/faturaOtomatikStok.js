@@ -1,0 +1,89 @@
+const { db } = require('./db');
+const { gecerliGun, yerelGun } = require('./zaman');
+const { kilitliMi } = require('./donemKilidi');
+const { stogaAlinabilirMi } = require('./faturaHareketi');
+const { anlikGoruntu, olayKaydet, bagliMaliHareket } = require('./faturaGecmisi');
+const { belgeAdaylari } = require('./faturaKimligi');
+const { barkodlaBul } = require('./faturaEslesme');
+const { kontrolListesi } = require('./faturaKontrol');
+const { satirMaliyeti } = require('./faturaMaliyet');
+const { kabulKaydet } = require('./routes/malKabul');
+
+const bekle = (neden) => ({ stok_bekleme_nedeni: neden });
+
+function engel(f, satirlar, onayli) {
+  if (f.iptal_tarihi || !stogaAlinabilirMi(f).izinli) return 'Yalnızca geçerli alış faturaları stoğa girer.';
+  if (f.siparis_id || bagliMaliHareket(f).bagli) return 'Bağlı işlem var. Mal kabul ekranını kontrol edin.';
+  if (f.durum !== (onayli ? 'onaylandi' : 'okundu')) return 'Faturayı kontrol edip onaylayın.';
+  if (!f.fatura_no?.trim() || !(f.tedarikci_ad?.trim() || f.tedarikci_vkn) ||
+      !gecerliGun(f.tarih) || f.tarih > yerelGun() || kilitliMi(f.tarih) ||
+      f.para_birimi !== 'TRY' || !(f.toplam > 0)) return 'Belge bilgilerini, dönemi ve toplamı kontrol edin.';
+  if (!satirlar.length) return 'Ürün satırı bulunamadı.';
+  const aday = belgeAdaylari(f.sube_id, f, { haricId: f.id, kalemler: satirlar });
+  if (aday.kesin.length || aday.olasi.length) return 'Mükerrer belge olasılığını kontrol edin.';
+  for (const k of satirlar) {
+    if (!Number.isSafeInteger(k.miktar) || k.miktar <= 0 || !Number.isSafeInteger(k.mf ?? 0) || k.mf < 0 ||
+        !/^(KUTU|ADET|AD|NIU|C62|PCE|EA|BX|PK)$/i.test(k.birim?.trim() || '') ||
+        (k.skt && (!gecerliGun(k.skt) || k.skt < yerelGun()))) return `${k.sira}. satırın miktarını, birimini ve SKT’sini kontrol edin.`;
+    const es = barkodlaBul(k.barkod);
+    if (!k.ilac_id || (es && es.ilac.id !== k.ilac_id) || (!onayli && !es?.dogrulandi)) {
+      return `${k.sira}. satırdaki ürünü katalogla eşleştirin.`;
+    }
+  }
+  // Kontrol kutusunu işaretlemek yanlış okunan miktarı düzeltmez.
+  const sorun = kontrolListesi(f, satirlar).find((m) => m.sorun &&
+    (!onayli || ['toplam', 'kdv', 'mukerrer'].includes(m.kod)));
+  if (sorun) return sorun.sorun_baslik || 'Fatura kontrollerini tamamlayın.';
+  if (!onayli) {
+    if (db.prepare(`SELECT 1 FROM fatura_alan_kaynaklari WHERE fatura_id=? AND revizyon=? AND kontrol=1
+      AND (secili=0 OR alan IN ('miktar','mf','barkod','parti_no','skt','fatura_no','toplam')) LIMIT 1`)
+      .get(f.id, f.revizyon)) return 'Okunan alanları belgeyle karşılaştırın.';
+  }
+  return null;
+}
+
+// Belge okuması korunur. Onay ve tüm stok satırları birlikte yazılır veya birlikte geri alınır.
+function otomatikStogaAl(id, subeId, kullaniciId, onayli = false) {
+  if (!db.isTransaction) throw new Error('Fatura işlemi gerekli');
+  const user = db.prepare(`SELECT id, sube_id, kullanici_adi, ad_soyad, rol FROM kullanicilar
+    WHERE id=? AND sube_id=? AND aktif=1 AND rol IN ('admin','eczaci')`).get(kullaniciId, subeId);
+  if (!user) return bekle('Yetkili kullanıcı onayı gerekiyor.');
+  const getir = db.prepare('SELECT * FROM faturalar WHERE id=? AND sube_id=?');
+  const f = getir.get(id, subeId);
+  if (!f) return bekle('Fatura bulunamadı.');
+  const satirlar = db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id=? ORDER BY sira').all(id);
+  const neden = engel(f, satirlar, onayli);
+  if (neden) return bekle(neden);
+  const kalemler = satirlar.map((k) => ({
+    fatura_kalem_id: k.id, ilac_id: k.ilac_id, adet: k.miktar, mf: k.mf || 0,
+    parti_no: k.parti_no, skt: k.skt,
+    alis_fiyati: satirMaliyeti({ ...k, para_birimi: f.para_birimi }).net_birim_dahil
+  }));
+  if (kalemler.some((k) => !Number.isFinite(k.alis_fiyati))) return bekle('Ürün maliyetlerini kontrol edin.');
+  db.exec('SAVEPOINT otomatik_stok');
+  let tamam = false;
+  try {
+    if (!onayli) {
+      const kayit = { otomatik: true, kullanici: user.ad_soyad || user.kullanici_adi, zaman: new Date().toISOString(), isaretlenen: [] };
+      db.prepare("UPDATE faturalar SET durum='onaylandi', onay_kontrol=? WHERE id=?").run(JSON.stringify(kayit), id);
+    }
+    const { kod, veri } = kabulKaydet({ user, body: { fatura_id: id, alis_fiyati_guncelle: false, kalemler } });
+    if (kod !== 201) return bekle(veri.error);
+    const sonra = getir.get(id, subeId);
+    if (!veri.id || sonra.mal_kabul_id !== veri.id) return bekle('Teslim tamamlanamadı.');
+    const adet = kalemler.reduce((n, k) => n + k.adet + k.mf, 0);
+    olayKaydet({
+      faturaId: id, subeId, revizyon: f.revizyon, islemTuru: 'stok_aktar', kullanici: user, faturaNo: f.fatura_no,
+      gerekce: `Otomatik mal kabul #${veri.id} · ${adet} adet`, onceki: anlikGoruntu(f), sonraki: anlikGoruntu(sonra)
+    });
+    tamam = true;
+    return { mal_kabul_id: veri.id, stok_adedi: adet, durum: sonra.durum };
+  } catch {
+    return bekle('Stok kaydı tamamlanamadı. Mal kabul ekranını kontrol edin.');
+  } finally {
+    if (!tamam) db.exec('ROLLBACK TO otomatik_stok');
+    db.exec('RELEASE otomatik_stok');
+  }
+}
+
+module.exports = { otomatikStogaAl };

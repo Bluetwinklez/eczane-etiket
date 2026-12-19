@@ -8,7 +8,7 @@ const { webcrypto } = require('node:crypto');
 const source = fs.readFileSync(require('node:path').join(__dirname, '../public/mobil/mobil.js'), 'utf8');
 const login = source.slice(source.indexOf('  function girisEkrani('), source.indexOf('  // ---------- Ekran: ozet'));
 
-async function run({ demo = null, cikis = false, uygulama = false, eslesme = 201, kayitliAnahtar = '' } = {}) {
+async function run({ demo = null, cikis = false, uygulama = false, eslesme = 201, kayitliAnahtar = '', healthBekle = null } = {}) {
   const elements = new Map();
   const calls = [];
   const istekler = [];
@@ -21,12 +21,17 @@ async function run({ demo = null, cikis = false, uygulama = false, eslesme = 201
   const context = {
     document: { body: { classList: { remove() {} }, contains: () => true } }, $, uyg: {}, gezinme: {}, esc: String, hataKutusu: (e) => e.message,
     location: yer, oturum: {}, URLSearchParams, crypto: webcrypto, btoa, navigator: { userAgent: 'iPhone EczamApp/1.0' }, window: {},
+    gorunurYoklama: () => ({ planla() {}, durdur() {}, sifirla() {} }),
     setTimeout: () => 1, clearTimeout() {}, CIHAZ_ANAHTARI: 'eczam:cihaz-anahtar', uygulamaIcinde: () => uygulama, yonlendir() {},
+    cihazGirisKaydi: null, cihazGirisKaydet: async () => {},
     localStorage: { getItem: (k) => depo.get(k) ?? null, setItem: (k, v) => depo.set(k, v), removeItem: (k) => depo.delete(k) },
     sessionStorage: { v: cikis ? { 'eczam:cikis': '1' } : {}, getItem(k) { return this.v[k] ?? null; }, removeItem(k) { delete this.v[k]; } },
     fetch: async (url, ayar) => {
       istekler.push({ url, govde: ayar?.body ? JSON.parse(ayar.body) : null });
-      if (url === '/api/health') return { json: async () => ({ ok: true, demo }) };
+      if (url === '/api/health') {
+        if (healthBekle) await healthBekle;
+        return { json: async () => ({ ok: true, demo }) };
+      }
       if (url === '/api/mobil-eslesme/istek') return { status: eslesme, json: async () => (eslesme === 201 ? { kod: '123456' } : { error: 'yok' }) };
       return { status: 401, json: async () => ({ kod: 'CIHAZ_YOK' }) };
     },
@@ -36,6 +41,18 @@ async function run({ demo = null, cikis = false, uygulama = false, eslesme = 201
   for (let i = 0; i < 5; i++) await new Promise(setImmediate);
   return { context, $, calls, istekler, depo, yer };
 }
+
+test('sunucu kontrolü gecikse de elle giriş hemen açılır ve sonradan eşleşme başlamaz', async () => {
+  let yanitla;
+  const healthBekle = new Promise((resolve) => { yanitla = resolve; });
+  const s = await run({ healthBekle });
+  assert.equal(s.$('#sifre-ile').hidden, false);
+  s.$('#sifre-ile').click();
+  assert.equal(s.$('#giris-form').hidden, false);
+  yanitla();
+  await new Promise(setImmediate);
+  assert.deepEqual(s.istekler.map((i) => i.url), ['/api/health']);
+});
 
 test('demo sunucusunda otomatik giris yok; uygulamadaysa eczane aramasina doner', async () => {
   const tarayici = await run({ demo: { kullanici: 'demo', sifre: 'demo1234' } });

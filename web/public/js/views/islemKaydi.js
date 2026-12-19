@@ -40,21 +40,21 @@
         <div class="card">
           <div class="form-grid">
             <div>
-              <label>Kullanıcı</label>
+              <label for="ik-kullanici">Kullanıcı</label>
               <select id="ik-kullanici">
                 <option value="">Tümü</option>
                 ${kullanicilar.map((k) => `<option value="${k.id}">${UI.esc(k.ad_soyad)}</option>`).join('')}
               </select>
             </div>
             <div>
-              <label>Modül</label>
+              <label for="ik-kaynak">Modül</label>
               <select id="ik-kaynak">
                 <option value="">Tümü</option>
                 ${kaynaklar.map((k) => `<option value="${UI.esc(k)}">${UI.esc(k)}</option>`).join('')}
               </select>
             </div>
-            <div><label>Başlangıç</label><input type="date" id="ik-baslangic" /></div>
-            <div><label>Bitiş</label><input type="date" id="ik-bitis" /></div>
+            <div><label for="ik-baslangic">Başlangıç</label><input type="date" id="ik-baslangic" /></div>
+            <div><label for="ik-bitis">Bitiş</label><input type="date" id="ik-bitis" /></div>
           </div>
           <div class="toolbar" style="margin-bottom:0">
             <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="ik-hatalar" style="width:auto" /> Sadece başarısız/yetkisiz işlemler</label>

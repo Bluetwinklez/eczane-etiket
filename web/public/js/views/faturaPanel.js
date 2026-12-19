@@ -1,0 +1,1075 @@
+// Satın alma kontrol paneli, işlevli sekmeler ve ortak Ay Sonu Alış Özeti bileşeni (Paket 23).
+// Saf veri sözleşmesi ve filtre/kart kurulum işlevleri Node testlerinde require ile,
+// tarayıcıda window.FaturaPanel üzerinden faturalar.js, raporlar.js ve tedarikciler.js tarafından kullanılır.
+/* global module */
+(function (kok) {
+  const esc = (v) => {
+    if (typeof UI !== 'undefined' && typeof UI.esc === 'function') return UI.esc(v);
+    return String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  const tlBicim = (n, kod = 'TRY') => {
+    if (n === null || n === undefined || Number.isNaN(Number(n))) return 'Hesaplanamadı';
+    const num = Number(n);
+    if (kod === 'TRY') {
+      if (typeof UI !== 'undefined' && typeof UI.tl === 'function') return UI.tl(num);
+      return `${num.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
+    }
+    try {
+      return new Intl.NumberFormat('tr-TR', { style: 'currency', currency: kod }).format(num);
+    } catch {
+      return `${num.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${kod}`;
+    }
+  };
+
+  const sayiBicim = (n) => {
+    if (n === null || n === undefined || Number.isNaN(Number(n))) return 'Hesaplanamadı';
+    return Number(n).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+  };
+
+  const raporKimlikNo = (k) => {
+    if (typeof k === 'string') return k;
+    if (k && typeof k === 'object' && typeof k.no === 'string') return k.no;
+    return '';
+  };
+
+  const tarihBicim = (s) => {
+    if (!s) return '—';
+    if (typeof UI !== 'undefined' && typeof UI.tarih === 'function') return UI.tarih(s);
+    const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? `${m[3]}.${m[2]}.${m[1]}` : String(s);
+  };
+
+  const SUZGECLER = [
+    ['bu_ay', 'Bu ay'],
+    ['gecen_ay', 'Geçen ay'],
+    ['bugun', 'Bugün'],
+    ['dun', 'Dün'],
+    ['bu_hafta', 'Bu hafta'],
+    ['gecen_hafta', 'Geçen hafta'],
+    ['son_30_gun', 'Son 30 gün'],
+    ['son_90_gun', 'Son 90 gün'],
+    ['son_6_ay', 'Son 6 ay'],
+    ['bu_yil', 'Bu yıl'],
+    ['gecen_yil', 'Geçen yıl'],
+    ['ozel', 'Özel tarih aralığı']
+  ];
+
+  const SEKMELER = [
+    ['liste', '🧾 Faturalar'],
+    ['onay', '⏳ Onay Bekleyenler'],
+    ['kalemler', '📦 Ürün Kalemleri'],
+    ['tedarikciler', '🏢 Tedarikçiler'],
+    ['fiyat', '📈 Fiyat Geçmişi'],
+    ['odemeler', '💳 Ödemeler ve Vadeler'],
+    ['iadeler', '↩ İadeler'],
+    ['eksik', '⚠ Eksik Teslimatlar'],
+    ['analizler', '📊 Analizler'],
+    ['raporlar', '📋 Ay Sonu Raporu'],
+    ['arsiv', '🗂 Arşiv'],
+    ['kuyruk', '📚 Çoklu belge'],
+    ['depo', '🏭 Depo karşılaştırma'],
+    ['ekstre', '📑 Ekstre karşılaştır']
+  ];
+
+  const VADE_ARALIKLARI = [
+    ['gecikmis', 'Gecikmiş'],
+    ['bugun', 'Bugün'],
+    ['yarin', 'Yarın'],
+    ['7', 'Önümüzdeki 7 gün'],
+    ['15', 'Önümüzdeki 15 gün'],
+    ['30', 'Önümüzdeki 30 gün']
+  ];
+
+  function yerelBugun(simdi = new Date()) {
+    if (typeof UI !== 'undefined' && typeof UI.bugun === 'function') return UI.bugun(simdi);
+    const t = new Date(simdi.getTime() - simdi.getTimezoneOffset() * 60000);
+    return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
+  }
+
+  function ayAraligi(bugunStr) {
+    const g = /^\d{4}-\d{2}-\d{2}$/.test(String(bugunStr || ''))
+      ? String(bugunStr)
+      : yerelBugun();
+    const [y, m] = g.slice(0, 7).split('-').map(Number);
+    const sonGun = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return {
+      bas: `${g.slice(0, 7)}-01`,
+      bit: `${g.slice(0, 7)}-${String(sonGun).padStart(2, '0')}`
+    };
+  }
+
+  function trySatiri(liste) {
+    if (!Array.isArray(liste) || !liste.length) return null;
+    return liste.find((x) => x.para_birimi === 'TRY') || liste[0];
+  }
+
+  function kontrolSayisi(rapor, kod) {
+    const oge = (rapor?.f_kontrol || []).find((x) => x.kod === kod);
+    return oge ? Number(oge.adet || 0) : null;
+  }
+
+  // Ortak veri sözleşmesinden 4 öncelikli + 8 açılabilir kart üretir.
+  // Onaysız belgeler kesinleşmiş net alışa (bu_ay_net_alis, bugunku_alis) ASLA girmez; ayrı uyarı/kartta görünür.
+  function kartlariKur({ rapor = null, ayOzet = null, bugunOzet = null, vade = null, bugun = '', admin = true } = {}) {
+    const gun = /^\d{4}-\d{2}-\d{2}$/.test(String(bugun || ''))
+      ? String(bugun)
+      : rapor?.donem?.referans_gun || yerelBugun();
+    const ay = rapor?.donem?.bas && rapor?.donem?.bit
+      ? { bas: rapor.donem.bas, bit: rapor.donem.bit }
+      : ayAraligi(gun);
+
+    const aGenel = trySatiri(rapor?.a_genel);
+    const kesAy = trySatiri(ayOzet?.kesinlesmis_alis?.para_birimleri);
+    const kesBugun = trySatiri(bugunOzet?.kesinlesmis_alis?.para_birimleri);
+    const paraKod = aGenel?.para_birimi || kesAy?.para_birimi || 'TRY';
+    const cokluDoviz = (rapor?.a_genel?.length || ayOzet?.kesinlesmis_alis?.para_birimleri?.length || 0) > 1;
+
+    // Onaysız belgeler: raporda haric_belgeler, yoksa kesinlesmis_alis.onaysiz veya ayOzet.onay_bekleyen
+    const haricOnaysizListe = rapor
+      ? (rapor.haric_belgeler || []).filter((h) => h.neden === 'onaysiz')
+      : (ayOzet?.kesinlesmis_alis?.onaysiz || []);
+    const onaysizAdet = rapor
+      ? (kontrolSayisi(rapor, 'onay_bekleyen') ?? haricOnaysizListe.length)
+      : Number(ayOzet?.onay_bekleyen ?? haricOnaysizListe.length ?? 0);
+    const onaysizTutar = haricOnaysizListe.reduce((t, x) => (x.toplam != null ? t + Number(x.toplam) : t), 0);
+
+    // 1. Bu ayki net alış (yalnız kesinleşmiş; onaysız 900 TL dışarıda!)
+    const buAyNetHam = rapor
+      ? (aGenel ? aGenel.toplam : 0)
+      : (ayOzet?.kesinlesmis_alis ? (kesAy ? kesAy.toplam : 0) : null);
+    const buAyAltParca = [];
+    if (onaysizAdet > 0) {
+      buAyAltParca.push(`${onaysizAdet} onaysız${onaysizTutar > 0 ? ` (${tlBicim(onaysizTutar, paraKod)})` : ''} hariç`);
+    } else {
+      buAyAltParca.push('Yalnız kesinleşmiş belgeler');
+    }
+    if (cokluDoviz) buAyAltParca.push('diğer dövizler raporda');
+
+    // 2. Onay bekleyen faturalar
+    const onayAlt = onaysizAdet > 0
+      ? (onaysizTutar > 0 ? `${tlBicim(onaysizTutar, paraKod)} net alışa dahil değil` : 'Onaylanmadan toplama girmez')
+      : 'Bekleyen fatura yok';
+
+    // 3. Bekleyen ödemeler (dönem sonu borcu / açık cari)
+    const vadeToplamTry = trySatiri(vade?.toplamlar);
+    const bekleyenOdemeHam = rapor
+      ? (aGenel ? aGenel.donem_sonu_borc : 0)
+      : (vade ? Number(vadeToplamTry?.tutar ?? 0) : null);
+    const yaklasanOdemeHam = rapor
+      ? (aGenel ? aGenel.yaklasan_odeme : 0)
+      : null;
+    const bekleyenOdemeAlt = yaklasanOdemeHam > 0
+      ? `7 gün içinde ${tlBicim(yaklasanOdemeHam, paraKod)}`
+      : (bekleyenOdemeHam > 0 ? 'Açık tedarikçi borcu' : 'Açık borç yok');
+
+    // 4. Vadesi geçmiş borçlar
+    const gecikmisVadeTry = trySatiri(vade?.gecikmisToplamlar);
+    const vadesiGecmisHam = rapor
+      ? (aGenel ? aGenel.vadesi_gecmis_borc : 0)
+      : (vade ? Number(gecikmisVadeTry?.tutar ?? 0) : null);
+
+    // 5. Bugünkü alış (yalnız kesinleşmiş!)
+    const bugunHam = bugunOzet?.kesinlesmis_alis
+      ? (kesBugun ? kesBugun.toplam : 0)
+      : null;
+
+    // 6. Toplam fatura sayısı (kesinleşmiş)
+    const faturaSayisiHam = rapor
+      ? (rapor.a_genel || []).reduce((t, g) => t + Number(g.belge_adedi || 0), 0)
+      : (ayOzet?.kesinlesmis_alis
+        ? (ayOzet.kesinlesmis_alis.para_birimleri || []).reduce((t, g) => t + Number(g.adet || 0), 0)
+        : null);
+
+    // 7. Toplam ürün adedi (ücretli + bedelsiz, eksikse null)
+    const urunUcretli = rapor?.b_urun?.toplam_ucretli_adet ?? null;
+    const urunBedelsiz = rapor?.b_urun?.toplam_bedelsiz_adet ?? null;
+    const urunNetHam = rapor
+      ? (rapor.b_urun?.net_miktar ?? null)
+      : null;
+    const urunAlt = rapor && urunUcretli !== null
+      ? `Ücretli ${sayiBicim(urunUcretli)} · MF ${sayiBicim(urunBedelsiz ?? 0)}`
+      : (rapor ? 'Adedi eksik satır var' : 'Yönetici raporunda');
+
+    // 8. Toplam iskonto
+    const iskontoHam = rapor
+      ? (aGenel ? aGenel.iskonto : 0)
+      : null;
+
+    // 9. Toplam KDV
+    const kdvHam = rapor
+      ? (aGenel ? aGenel.kdv : 0)
+      : (ayOzet?.kesinlesmis_alis ? (kesAy ? kesAy.kdv : 0) : null);
+
+    // 10. Eksik teslimatlar
+    const eksikHam = rapor ? (kontrolSayisi(rapor, 'eksik_teslimat') ?? 0) : null;
+
+    // 11. Kontrol edilmesi gereken faturalar
+    const kontrolHam = rapor
+      ? (kontrolSayisi(rapor, 'okunamayan') || 0) + (kontrolSayisi(rapor, 'onay_bekleyen') || 0) + (kontrolSayisi(rapor, 'eksik_teslimat') || 0) + (kontrolSayisi(rapor, 'tekrarlanan') || 0) + (kontrolSayisi(rapor, 'ekstre_farki') || 0)
+      : (ayOzet ? Number(ayOzet.onay_bekleyen || 0) + Number(ayOzet.okunamayan || 0) : null);
+
+    // 12. Geçen aya göre değişim
+    const degisimP = trySatiri(rapor?.degisim?.para_birimleri);
+    let degisimMetin = 'Hesaplanamadı';
+    let degisimHam = null;
+    let degisimAlt = 'Önceki dönem verisi bekleniyor';
+    let degisimTon = '';
+    if (degisimP) {
+      if (!degisimP.hesaplanabilir) {
+        degisimMetin = 'Hesaplanamadı';
+        degisimAlt = 'Tutarı eksik belge var';
+        degisimTon = 'warn';
+      } else {
+        degisimHam = degisimP.toplam_fark;
+        const isaret = degisimHam > 0 ? '+' : degisimHam < 0 ? '−' : '';
+        degisimMetin = `${isaret}${tlBicim(Math.abs(degisimHam), degisimP.para_birimi)}`;
+        degisimAlt = degisimP.degisim_yuzde === null
+          ? 'Önceki dönem sıfır (yüzde yok)'
+          : `${degisimP.degisim_yuzde > 0 ? '+' : degisimP.degisim_yuzde < 0 ? '−' : ''}%${Math.abs(Number(degisimP.degisim_yuzde)).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} (${rapor.degisim.onceki_ay} → ${rapor.donem.ay || 'bu ay'})`;
+        degisimTon = degisimHam > 0 ? 'warn' : degisimHam < 0 ? 'ok' : '';
+      }
+    }
+
+    const oncelikli = [
+      {
+        kod: 'bu_ay_net_alis',
+        etiket: 'Bu ayki net alış',
+        deger: tlBicim(buAyNetHam, paraKod),
+        hamDeger: buAyNetHam,
+        alt: buAyAltParca.join(' · '),
+        ton: buAyNetHam === null ? 'warn' : 'ok',
+        hedef: { sekme: 'liste', filtre: { bas: ay.bas, bit: ay.bit, durum: '', tip: '', tedarikci: '', q: '' } }
+      },
+      {
+        kod: 'onay_bekleyen',
+        etiket: 'Onay bekleyen faturalar',
+        deger: sayiBicim(onaysizAdet),
+        hamDeger: onaysizAdet,
+        alt: onayAlt,
+        ton: onaysizAdet > 0 ? 'warn' : 'ok',
+        hedef: { sekme: 'onay', filtre: { bas: '', bit: '', durum: 'onay_bekleyen', tip: '', tedarikci: '', q: '' } }
+      },
+      {
+        kod: 'bekleyen_odeme',
+        etiket: 'Bekleyen ödemeler',
+        deger: tlBicim(bekleyenOdemeHam, paraKod),
+        hamDeger: bekleyenOdemeHam,
+        alt: bekleyenOdemeAlt,
+        ton: bekleyenOdemeHam > 0 ? 'info' : 'ok',
+        hedef: { sekme: 'odemeler', vadeAralik: '30' }
+      },
+      {
+        kod: 'vadesi_gecmis',
+        etiket: 'Vadesi geçmiş borçlar',
+        deger: tlBicim(vadesiGecmisHam, paraKod),
+        hamDeger: vadesiGecmisHam,
+        alt: vadesiGecmisHam > 0 ? 'Öncelikli ödeme kontrolü' : 'Gecikmiş borç yok',
+        ton: vadesiGecmisHam > 0 ? 'danger' : 'ok',
+        hedef: { sekme: 'odemeler', vadeAralik: 'gecikmis' }
+      }
+    ];
+
+    const diger = [
+      {
+        kod: 'bugunku_alis',
+        etiket: 'Bugünkü alış',
+        deger: tlBicim(bugunHam, paraKod),
+        hamDeger: bugunHam,
+        alt: `${tarihBicim(gun)} · kesinleşmiş`,
+        ton: '',
+        hedef: { sekme: 'liste', filtre: { bas: gun, bit: gun, durum: '', tip: '', tedarikci: '', q: '' } }
+      },
+      {
+        kod: 'toplam_fatura',
+        etiket: 'Toplam fatura sayısı',
+        deger: sayiBicim(faturaSayisiHam),
+        hamDeger: faturaSayisiHam,
+        alt: 'Bu ay kesinleşmiş belge',
+        ton: '',
+        hedef: { sekme: 'liste', filtre: { bas: ay.bas, bit: ay.bit, durum: '', tip: '', tedarikci: '', q: '' } }
+      },
+      {
+        kod: 'toplam_urun_adedi',
+        etiket: 'Toplam ürün adedi',
+        deger: sayiBicim(urunNetHam),
+        hamDeger: urunNetHam,
+        alt: urunAlt,
+        ton: '',
+        hedef: { sekme: 'kalemler' }
+      },
+      {
+        kod: 'toplam_iskonto',
+        etiket: 'Toplam iskonto',
+        deger: tlBicim(iskontoHam, paraKod),
+        hamDeger: iskontoHam,
+        alt: iskontoHam === null ? (rapor ? 'Satır fiyatı eksik belge var' : 'Yönetici raporunda') : 'Kesinleşmiş alış iskontosu',
+        ton: iskontoHam > 0 ? 'ok' : '',
+        hedef: { sekme: 'liste', filtre: { bas: ay.bas, bit: ay.bit, durum: '', tip: 'alis', tedarikci: '', q: '' } }
+      },
+      {
+        kod: 'toplam_kdv',
+        etiket: 'Toplam KDV',
+        deger: tlBicim(kdvHam, paraKod),
+        hamDeger: kdvHam,
+        alt: 'Kesinleşmiş dönem KDV',
+        ton: '',
+        hedef: admin
+          ? { sekme: 'raporlar', bolum: 'kdv' }
+          : { sekme: 'liste', filtre: { bas: ay.bas, bit: ay.bit, durum: '', tip: '', tedarikci: '', q: '' } }
+      },
+      {
+        kod: 'eksik_teslimat',
+        etiket: 'Eksik teslimatlar',
+        deger: sayiBicim(eksikHam),
+        hamDeger: eksikHam,
+        alt: eksikHam > 0 ? 'Teslim eksiği olan fatura' : 'Eksik teslimat yok',
+        ton: eksikHam > 0 ? 'warn' : 'ok',
+        hedef: { sekme: 'eksik' }
+      },
+      {
+        kod: 'kontrol_gerekli',
+        etiket: 'Kontrol edilmesi gereken faturalar',
+        deger: sayiBicim(kontrolHam),
+        hamDeger: kontrolHam,
+        alt: kontrolHam > 0 ? 'İnceleme bekleyen kayıtlar' : 'Kontrol bekleyen yok',
+        ton: kontrolHam > 0 ? 'warn' : 'ok',
+        hedef: { sekme: 'liste', filtre: { bas: '', bit: '', durum: 'kontrol', tip: '', tedarikci: '', q: '' } }
+      },
+      {
+        kod: 'gecen_aya_degisim',
+        etiket: 'Geçen aya göre değişim',
+        deger: degisimMetin,
+        hamDeger: degisimHam,
+        alt: degisimAlt,
+        ton: degisimTon,
+        hedef: { sekme: 'analizler', bolum: 'degisim' }
+      }
+    ];
+
+    return {
+      oncelikli,
+      diger,
+      haricOnaysiz: { adet: onaysizAdet, tutar: onaysizTutar },
+      durum: rapor?.durum || (onaysizAdet > 0 ? 'kontrol_bekliyor' : 'kesin'),
+      raporKimligi: raporKimlikNo(rapor?.rapor_kimligi) || null
+    };
+  }
+
+  // Kart tıklanınca hedef sekme ve liste filtresini hesaplar; sıralama tercihini korur.
+  function kartHedefiUygula(hedef, mevcutFiltre = {}) {
+    const temel = {
+      bas: mevcutFiltre.bas || '',
+      bit: mevcutFiltre.bit || '',
+      q: mevcutFiltre.q || '',
+      durum: mevcutFiltre.durum || '',
+      tip: mevcutFiltre.tip || '',
+      tedarikci: mevcutFiltre.tedarikci || '',
+      sirala: mevcutFiltre.sirala || 'tarih',
+      yon: mevcutFiltre.yon || 'azalan'
+    };
+    const yeniFiltre = hedef?.filtre ? { ...temel, ...hedef.filtre } : temel;
+    return {
+      sekme: hedef?.sekme || 'liste',
+      filtre: yeniFiltre,
+      vadeAralik: hedef?.vadeAralik || null,
+      bolum: hedef?.bolum || null
+    };
+  }
+
+  // Sekme değişiminde ortak filtre bağlamını düzenler.
+  function sekmeFiltresi(sekme, mevcutFiltre = {}) {
+    const f = {
+      bas: mevcutFiltre.bas || '',
+      bit: mevcutFiltre.bit || '',
+      q: mevcutFiltre.q || '',
+      durum: mevcutFiltre.durum || '',
+      tip: mevcutFiltre.tip || '',
+      tedarikci: mevcutFiltre.tedarikci || '',
+      sirala: mevcutFiltre.sirala || 'tarih',
+      yon: mevcutFiltre.yon || 'azalan'
+    };
+    if (sekme === 'onay') return { ...f, bas: '', bit: '', durum: 'onay_bekleyen', tip: '' };
+    if (sekme === 'iadeler') return { ...f, bas: '', bit: '', durum: '', tip: 'iade' };
+    return f;
+  }
+
+  // Ay Sonu Alış Özeti ve çıktıları (PDF/XLSX/CSV/Yazdır/ZIP) için ortak sorgu parametresi üretir.
+  function raporSorgusu({ suzgec = 'bu_ay', ay = '', bas = '', bit = '', canli = false } = {}) {
+    const p = new URLSearchParams();
+    if (suzgec === 'ay' && ay) {
+      p.set('ay', ay);
+    } else if (suzgec === 'ozel') {
+      p.set('suzgec', 'ozel');
+      if (bas) p.set('bas', bas);
+      if (bit) p.set('bit', bit);
+    } else if (suzgec) {
+      p.set('suzgec', suzgec);
+    }
+    if (canli) p.set('canli', '1');
+    return p;
+  }
+
+  const TON_STIL = {
+    ok: 'border-left:4px solid var(--success)',
+    warn: 'border-left:4px solid var(--warning)',
+    danger: 'border-left:4px solid var(--danger)',
+    info: 'border-left:4px solid var(--btn-bg)',
+    '': 'border-left:4px solid var(--border-soft)'
+  };
+
+  function kartHtml(k, birincil) {
+    const stil = TON_STIL[k.ton || ''] || TON_STIL[''];
+    const degerRenk = k.ton === 'danger' ? 'color:var(--danger)' : k.ton === 'warn' ? 'color:var(--warning)' : k.ton === 'ok' ? 'color:var(--success)' : '';
+    return `<button type="button" class="card fa-panel-kart" data-fa-kart="${esc(k.kod)}"
+      style="margin:0;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px;padding:${birincil ? '12px 14px' : '10px 12px'};background:var(--surface);color:var(--text);border:1px solid var(--border-soft);${stil};width:100%;min-width:0">
+      <span class="form-ipucu" style="font-size:12px;font-weight:600">${esc(k.etiket)}</span>
+      <strong style="font-size:${birincil ? '20px' : '17px'};line-height:1.2;${degerRenk}">${esc(k.deger)}</strong>
+      <small class="form-ipucu" style="font-size:11px;white-space:normal;overflow-wrap:anywhere">${esc(k.alt)}</small>
+    </button>`;
+  }
+
+  // ---- Satın alma kontrol paneli (4 öncelikli kart + açılabilir 8 gösterge) ----
+  function panelCiz(container, panelVerisi, { acik = false, onToggle, onKartTikla } = {}) {
+    if (!container) return;
+    const tumKartlar = [...panelVerisi.oncelikli, ...panelVerisi.diger];
+    container.innerHTML = `
+      <section class="fa-panel-bolum" aria-label="Satın alma özeti" style="margin-bottom:12px">
+        <div class="fa-panel-oncelikli" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-bottom:8px">
+          ${panelVerisi.oncelikli.map((k) => kartHtml(k, true)).join('')}
+        </div>
+        <details class="card" id="fa-panel-diger" style="margin:0;padding:8px 12px"${acik ? ' open' : ''}>
+          <summary style="cursor:pointer;font-weight:600;font-size:13px">Diğer göstergeler (${panelVerisi.diger.length}) · tıklayarak ilgili kayıtları aç</summary>
+          <div class="fa-panel-diger-izgara" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:10px">
+            ${panelVerisi.diger.map((k) => kartHtml(k, false)).join('')}
+          </div>
+        </details>
+      </section>`;
+
+    const det = container.querySelector('#fa-panel-diger');
+    if (det && onToggle) det.addEventListener('toggle', () => onToggle(det.open));
+    container.querySelectorAll('[data-fa-kart]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kart = tumKartlar.find((k) => k.kod === btn.dataset.faKart);
+        if (kart && onKartTikla) onKartTikla(kart);
+      });
+    });
+  }
+
+  function panelIskeletCiz(container) {
+    if (!container) return;
+    container.innerHTML = `
+      <section class="fa-panel-bolum" aria-label="Satın alma özeti yükleniyor" style="margin-bottom:12px">
+        <div class="fa-panel-oncelikli" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px">
+          ${['Bu ayki net alış', 'Onay bekleyen faturalar', 'Bekleyen ödemeler', 'Vadesi geçmiş borçlar'].map((ad) => `
+            <div class="card" style="margin:0;padding:12px 14px;border-left:4px solid var(--border-soft)">
+              <span class="form-ipucu" style="font-size:12px;font-weight:600">${esc(ad)}</span>
+              <div class="form-ipucu" style="margin-top:6px">Yükleniyor…</div>
+            </div>`).join('')}
+        </div>
+      </section>`;
+  }
+
+  // ---- Ortak Ay Sonu Alış Özeti (Faturalar -> Ay Sonu Raporu ve Raporlar -> Ay Sonu Alış Özeti) ----
+  async function alisRaporuCiz(container, secenekler = {}) {
+    const admin = secenekler.admin !== false;
+    if (!admin) {
+      container.innerHTML = `<div class="card"><p class="form-ipucu">Ay Sonu Alış Özeti ve finansal dönem çıktıları yönetici yetkisi gerektirir.</p></div>`;
+      return;
+    }
+    const durum = {
+      suzgec: secenekler.suzgec || (secenekler.ay ? 'ay' : 'bu_ay'),
+      ay: secenekler.ay || '',
+      bas: secenekler.bas || '',
+      bit: secenekler.bit || '',
+      canli: Boolean(secenekler.canli),
+      bolum: secenekler.bolum || null
+    };
+    const baglam = secenekler.baglam || 'faturalar'; // 'faturalar' | 'raporlar'
+    const faturaAc = secenekler.faturaAc || ((id) => { location.hash = `faturalar?fatura=${id}`; });
+    const tedarikciAc = secenekler.tedarikciAc || ((ad) => { location.hash = `faturalar?tedarikci=${encodeURIComponent(ad)}`; });
+
+    let istekNo = 0;
+    let arsivAylar = [];
+    try {
+      const ars = await Api.get('/api/aylik-rapor/alis/arsiv');
+      arsivAylar = Array.isArray(ars) ? ars : (ars?.aylar || []);
+    } catch {
+      /* arşiv listesi alınamazsa yalnız dönem süzgeçleri gösterilir */
+    }
+    if (!container.isConnected) return;
+
+    const karsiBaglanti = () => {
+      const p = raporSorgusu(durum);
+      if (baglam === 'faturalar') {
+        p.set('tip', 'alis-ozeti');
+        return `<a class="dugme secondary" href="#raporlar?${esc(p.toString())}">📊 Raporlar ekranında aç</a>`;
+      }
+      p.set('sekme', 'raporlar');
+      return `<a class="dugme secondary" href="#faturalar?${esc(p.toString())}">🧾 Faturalar ekranında aç</a>`;
+    };
+
+    const guncelle = async () => {
+      const no = ++istekNo;
+      const icerik = container.querySelector('#fa-rapor-icerik');
+      if (!icerik) return;
+      icerik.innerHTML = '<div class="empty-state">Ay Sonu Alış Özeti hesaplanıyor…</div>';
+      const p = raporSorgusu(durum);
+      let yanit;
+      try {
+        yanit = await Api.get(`/api/aylik-rapor/alis?${p.toString()}`);
+      } catch (err) {
+        if (no === istekNo && icerik.isConnected) {
+          icerik.innerHTML = `<div class="card" role="alert" style="border-left:4px solid var(--danger)">${esc(err.message || 'Rapor yüklenemedi')}</div>`;
+        }
+        return;
+      }
+      if (no !== istekNo || !icerik.isConnected) return;
+
+      const r = yanit.rapor;
+      const kimlik = raporKimlikNo(yanit.rapor_kimligi);
+      const ciktiQs = (ek) => {
+        const q = raporSorgusu(durum);
+        for (const [k, v] of Object.entries(ek)) if (v) q.set(k, v);
+        return q.toString();
+      };
+      const kaynakEtiket = yanit.kaynak === 'arsiv'
+        ? `<span class="badge ok">Arşiv · Sürüm ${yanit.surum?.surum || 1}</span>`
+        : `<span class="badge muted">Canlı önizleme</span>`;
+      const durumEtiket = r.durum === 'kesin'
+        ? '<span class="badge ok">Kesin</span>'
+        : '<span class="badge warn">Kontrol bekliyor</span>';
+
+      const karsiEl = container.querySelector('#fa-rapor-karsi');
+      if (karsiEl) karsiEl.innerHTML = karsiBaglanti();
+
+      icerik.innerHTML = `
+        <div class="card" style="margin-bottom:12px">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+            ${kaynakEtiket} ${durumEtiket}
+            <span class="form-ipucu">Dönem: <b>${esc(tarihBicim(r.donem.bas))} – ${esc(tarihBicim(r.donem.bit))}</b></span>
+            ${kimlik ? `<span class="form-ipucu" id="fa-rapor-kimlik" title="Ekran, PDF, Excel, CSV ve ZIP çıktıları bu kimlikle doğrulanır">Kimlik: <code>${esc(kimlik)}</code></span>` : ''}
+            <span style="flex:1"></span>
+            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'pdf', tur: 'yonetici' }))}" download>📄 Özet PDF</a>
+            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'pdf', tur: 'ayrintili' }))}" download>📑 Ayrıntılı PDF</a>
+            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'xlsx' }))}" download>⬇ Excel</a>
+            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'csv', tablo: 'genel' }))}" download>CSV</a>
+            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'yazdir' }))}" target="_blank" rel="noopener">🖨 Yazdır</a>
+            <button type="button" class="secondary" id="fa-rapor-zip">📦 Muhasebe Paketi (ZIP)</button>
+          </div>
+          ${r.yonetici_ozeti?.maddeler?.length ? `<div style="border-left:3px solid var(--btn-bg);padding-left:10px;margin-bottom:8px">
+            <b style="display:block;margin-bottom:4px">Yönetici Özeti</b>
+            <ul style="margin:0;padding-left:18px">${r.yonetici_ozeti.maddeler.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>
+          </div>` : ''}
+          ${yanit.arsivle_fark ? `<p class="form-ipucu" style="margin:6px 0 0"><b>Arşivle fark:</b> ${esc(yanit.arsivle_fark.metin)}</p>` : ''}
+        </div>
+
+        <div class="card" id="fa-rapor-genel" style="margin-bottom:12px">
+          <h4 style="margin:0 0 8px">A. Genel Finansal Özet</h4>
+          ${r.a_genel.length ? `<div class="tablo-kaydir"><table><thead><tr>
+            <th>Para</th><th class="num">Belge</th><th class="num">Brüt Alış</th><th class="num">İskonto</th>
+            <th class="num">KDV Hariç Net</th><th class="num">KDV</th><th class="num">KDV Dahil Net</th>
+            <th class="num">İade</th><th class="num">Fiyat Farkı</th><th class="num">Genel Gider</th>
+            <th class="num">Ödeme</th><th class="num">Dönem Başı Borç</th><th class="num">Dönem Sonu Borç</th>
+            <th class="num">Vadesi Geçmiş</th><th class="num">Yaklaşan (7g)</th>
+          </tr></thead><tbody>${r.a_genel.map((g) => `<tr>
+            <td><b>${esc(g.para_birimi)}</b></td><td class="num">${g.belge_adedi}</td>
+            <td class="num">${tlBicim(g.brut_alis, g.para_birimi)}</td><td class="num">${tlBicim(g.iskonto, g.para_birimi)}</td>
+            <td class="num">${tlBicim(g.kdv_haric, g.para_birimi)}</td><td class="num">${tlBicim(g.kdv, g.para_birimi)}</td>
+            <td class="num"><b>${tlBicim(g.toplam, g.para_birimi)}</b></td>
+            <td class="num">${tlBicim(g.iade, g.para_birimi)}</td><td class="num">${tlBicim(g.fiyat_farki, g.para_birimi)}</td>
+            <td class="num">${tlBicim(g.genel_gider, g.para_birimi)}</td><td class="num">${tlBicim(g.odeme, g.para_birimi)}</td>
+            <td class="num">${tlBicim(g.donem_basi_borc, g.para_birimi)}</td><td class="num"><b>${tlBicim(g.donem_sonu_borc, g.para_birimi)}</b></td>
+            <td class="num">${tlBicim(g.vadesi_gecmis_borc, g.para_birimi)}</td><td class="num">${tlBicim(g.yaklasan_odeme, g.para_birimi)}</td>
+          </tr>`).join('')}</tbody></table></div>` : '<p class="form-ipucu">Bu dönemde kesinleşmiş alış veya cari hareketi yok.</p>'}
+        </div>
+
+        <div class="card" id="fa-rapor-urun" style="margin-bottom:12px">
+          <h4 style="margin:0 0 8px">B. Ürün Alış Özeti</h4>
+          <p class="form-ipucu" style="margin:0 0 8px">
+            Farklı ürün: <b>${sayiBicim(r.b_urun.farkli_urun)}</b> ·
+            Ücretli: <b>${sayiBicim(r.b_urun.toplam_ucretli_adet)}</b> ·
+            Bedelsiz (MF): <b>${sayiBicim(r.b_urun.toplam_bedelsiz_adet)}</b> ·
+            İade: <b>${sayiBicim(r.b_urun.toplam_iade_adet)}</b> ·
+            Net miktar: <b>${sayiBicim(r.b_urun.net_miktar)}</b>
+          </p>
+          ${r.b_urun.en_yuksek_tutarli?.length ? `<div class="tablo-kaydir"><table><thead><tr>
+            <th>Ürün</th><th class="num">Ücretli</th><th class="num">MF</th><th class="num">Birim Maliyet (KDV hariç)</th><th class="num">Tutar (KDV hariç)</th><th>Belge</th>
+          </tr></thead><tbody>${r.b_urun.en_yuksek_tutarli.map((u) => `<tr>
+            <td>${esc(u.ad)}</td><td class="num">${sayiBicim(u.ucretli_adet)}</td><td class="num">${sayiBicim(u.bedelsiz_adet)}</td>
+            <td class="num">${tlBicim(u.birim_maliyet_kdv_haric, u.para_birimi)}</td><td class="num"><b>${tlBicim(u.tutar_kdv_haric, u.para_birimi)}</b></td>
+            <td>${(u.belgeler || []).slice(0, 2).map((b) => `<button type="button" class="secondary" data-rapor-fatura="${b.id}">#${b.id}</button>`).join(' ')}</td>
+          </tr>`).join('')}</tbody></table></div>` : '<p class="form-ipucu">Ürün satırı yok.</p>'}
+        </div>
+
+        <div class="card" id="fa-rapor-tedarikci" style="margin-bottom:12px">
+          <h4 style="margin:0 0 8px">C. Tedarikçi Özeti</h4>
+          ${r.c_tedarikci.length ? `<div class="tablo-kaydir"><table><thead><tr>
+            <th>Tedarikçi</th><th>Para</th><th class="num">Belge</th><th class="num">KDV Dahil Net</th>
+            <th class="num">İade</th><th class="num">Ödeme</th><th class="num">Kalan Borç</th><th class="num">Eksik Teslim</th><th></th>
+          </tr></thead><tbody>${r.c_tedarikci.map((t) => `<tr>
+            <td><b>${esc(t.tedarikci)}</b></td><td>${esc(t.para_birimi)}</td><td class="num">${t.belge_adedi}</td>
+            <td class="num">${tlBicim(t.toplam, t.para_birimi)}</td><td class="num">${tlBicim(t.iade, t.para_birimi)}</td>
+            <td class="num">${tlBicim(t.odeme, t.para_birimi)}</td><td class="num"><b>${tlBicim(t.kalan_borc, t.para_birimi)}</b></td>
+            <td class="num">${t.eksik_teslimat || 0}</td>
+            <td><button type="button" class="secondary" data-rapor-tedarikci="${esc(t.tedarikci)}">Faturaları aç</button></td>
+          </tr>`).join('')}</tbody></table></div>` : '<p class="form-ipucu">Tedarikçi kaydı yok.</p>'}
+        </div>
+
+        <div class="card" id="fa-rapor-kdv" style="margin-bottom:12px">
+          <h4 style="margin:0 0 8px">D. KDV Özeti</h4>
+          ${r.d_kdv.length ? r.d_kdv.map((k) => `<div style="margin-bottom:8px">
+            <b>${esc(k.para_birimi)}</b> · Matrah: ${tlBicim(k.kdv_haric, k.para_birimi)} · KDV: <b>${tlBicim(k.kdv, k.para_birimi)}</b>
+            · İade KDV etkisi: ${tlBicim(k.iade_kdv_etkisi, k.para_birimi)} · Fiyat farkı KDV: ${tlBicim(k.fiyat_farki_kdv_etkisi, k.para_birimi)}
+            ${k.gruplar?.length ? `<div class="tablo-kaydir" style="margin-top:6px"><table><thead><tr><th class="num">Oran %</th><th class="num">Matrah</th><th class="num">KDV</th></tr></thead><tbody>
+              ${k.gruplar.map((g) => `<tr><td class="num">%${sayiBicim(g.oran)}</td><td class="num">${tlBicim(g.matrah, k.para_birimi)}</td><td class="num">${tlBicim(g.kdv, k.para_birimi)}</td></tr>`).join('')}
+            </tbody></table></div>` : ''}
+          </div>`).join('') : '<p class="form-ipucu">KDV kaydı yok.</p>'}
+        </div>
+
+        <div class="card" id="fa-rapor-islemler" style="margin-bottom:12px">
+          <h4 style="margin:0 0 8px">E. Dönem İşlemleri</h4>
+          <p class="form-ipucu" style="margin:0">
+            Yüklenen: <b>${r.e_islemler.yuklenen_belge ?? 0}</b> ·
+            Okunan: <b>${r.e_islemler.okunan_fatura ?? 0}</b> ·
+            Onaylanan: <b>${r.e_islemler.onaylanan_fatura ?? 0}</b> ·
+            Elle düzeltilen: <b>${r.e_islemler.duzeltilen_fatura ?? 0}</b> ·
+            Stoğa işlenen: <b>${r.e_islemler.stoga_islenen_urun ?? 0}</b> ·
+            Ödeme: <b>${r.e_islemler.odeme_adedi ?? 0}</b> ·
+            Çözülen uyuşmazlık: <b>${r.e_islemler.cozulen_uyusmazlik ?? 0}</b>
+          </p>
+        </div>
+
+        <div class="card" id="fa-rapor-kontrol" style="margin-bottom:12px">
+          <h4 style="margin:0 0 8px">F. Kontrol Edilmesi Gerekenler</h4>
+          <ul style="margin:0;padding-left:18px">
+            ${r.f_kontrol.map((k) => `<li style="margin-bottom:4px">
+              <b>${esc(k.baslik)}</b>: <span class="badge ${k.adet > 0 ? (k.onem === 'yuksek' ? 'danger' : 'warn') : 'ok'}">${k.adet}</span>
+              ${(k.kayitlar || []).slice(0, 5).map((x) => {
+                const fid = x.kaynak === 'fatura' ? x.id : x.fatura_id;
+                return fid ? ` <button type="button" class="secondary" data-rapor-fatura="${fid}" style="padding:2px 6px;font-size:12px">#${fid}${x.fatura_no ? ' ' + esc(x.fatura_no) : ''}</button>` : '';
+              }).join('')}
+            </li>`).join('')}
+          </ul>
+          ${r.haric_belgeler?.length ? `<details style="margin-top:8px"><summary><b>Toplama girmeyen belgeler (${r.haric_belgeler.length})</b></summary>
+            <div class="tablo-kaydir" style="margin-top:6px"><table><thead><tr><th>Belge</th><th>Tedarikçi</th><th>Tarih</th><th>Neden</th><th class="num">Tutar</th><th></th></tr></thead><tbody>
+              ${r.haric_belgeler.map((h) => `<tr><td>${esc(h.fatura_no || `#${h.id}`)}</td><td>${esc(h.tedarikci_ad || '—')}</td><td>${esc(tarihBicim(h.tarih))}</td>
+                <td><span class="badge warn">${esc(h.neden)}</span></td><td class="num">${h.toplam != null ? tlBicim(h.toplam, h.para_birimi || 'TRY') : '—'}</td>
+                <td>${h.kaynak === 'fatura' ? `<button type="button" class="secondary" data-rapor-fatura="${h.id}">Aç</button>` : ''}</td></tr>`).join('')}
+            </tbody></table></div></details>` : ''}
+        </div>`;
+
+      icerik.querySelectorAll('[data-rapor-fatura]').forEach((b) =>
+        b.addEventListener('click', () => faturaAc(Number(b.dataset.raporFatura)))
+      );
+      icerik.querySelectorAll('[data-rapor-tedarikci]').forEach((b) =>
+        b.addEventListener('click', () => tedarikciAc(b.dataset.raporTedarikci))
+      );
+      icerik.querySelector('#fa-rapor-zip')?.addEventListener('click', async (e) => {
+        const dugme = e.currentTarget;
+        dugme.disabled = true;
+        try {
+          const govde = { suzgec: durum.suzgec };
+          if (durum.suzgec === 'ay' && durum.ay) govde.ay = durum.ay;
+          if (durum.suzgec === 'ozel') { govde.bas = durum.bas; govde.bit = durum.bit; }
+          if (durum.canli) govde.canli = '1';
+          const res = await fetch('/api/aylik-rapor/alis/paket', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(govde)
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => null);
+            throw new Error(err?.error || 'Muhasebe paketi hazırlanamadı');
+          }
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `muhasebe-paketi-${r.donem.ay || r.donem.bas}.zip`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        } finally {
+          if (dugme.isConnected) dugme.disabled = false;
+        }
+      });
+
+      if (durum.bolum) {
+        const hedefEl = icerik.querySelector(`#fa-rapor-${durum.bolum}`);
+        if (hedefEl) hedefEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        durum.bolum = null;
+      }
+    };
+
+    container.innerHTML = `
+      <div class="card" id="fa-rapor-bar" style="margin-bottom:12px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+          <div>
+            <label for="fa-rapor-suzgec">Dönem</label>
+            <select id="fa-rapor-suzgec">
+              ${SUZGECLER.map(([k, ad]) => `<option value="${k}"${durum.suzgec === k ? ' selected' : ''}>${ad}</option>`).join('')}
+              ${arsivAylar.length ? `<option value="ay"${durum.suzgec === 'ay' ? ' selected' : ''}>Arşivlenmiş ay seç…</option>` : ''}
+            </select>
+          </div>
+          <div id="fa-rapor-ay-kutu"${durum.suzgec === 'ay' ? '' : ' hidden'}>
+            <label for="fa-rapor-ay">Arşiv ayı</label>
+            <select id="fa-rapor-ay">
+              ${arsivAylar.map((x) => {
+                const ay = typeof x === 'string' ? x : x.ay;
+                return `<option value="${esc(ay)}"${durum.ay === ay ? ' selected' : ''}>${esc(ay)}</option>`;
+              }).join('')}
+            </select>
+          </div>
+          <div id="fa-rapor-ozel-bas"${durum.suzgec === 'ozel' ? '' : ' hidden'}>
+            <label for="fa-rapor-bas">Başlangıç</label><input id="fa-rapor-bas" type="date" value="${esc(durum.bas)}" />
+          </div>
+          <div id="fa-rapor-ozel-bit"${durum.suzgec === 'ozel' ? '' : ' hidden'}>
+            <label for="fa-rapor-bit">Bitiş</label><input id="fa-rapor-bit" type="date" value="${esc(durum.bit)}" />
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;margin-bottom:6px;cursor:pointer">
+            <input type="checkbox" id="fa-rapor-canli"${durum.canli ? ' checked' : ''} /> Canlı önizleme
+          </label>
+          <button type="button" id="fa-rapor-getir">Güncelle</button>
+          <span style="flex:1"></span>
+          <span id="fa-rapor-karsi">${karsiBaglanti()}</span>
+        </div>
+      </div>
+      <div id="fa-rapor-icerik"></div>`;
+
+    const suzgecEl = container.querySelector('#fa-rapor-suzgec');
+    const ayKutu = container.querySelector('#fa-rapor-ay-kutu');
+    const ayEl = container.querySelector('#fa-rapor-ay');
+    const basKutu = container.querySelector('#fa-rapor-ozel-bas');
+    const bitKutu = container.querySelector('#fa-rapor-ozel-bit');
+    const basEl = container.querySelector('#fa-rapor-bas');
+    const bitEl = container.querySelector('#fa-rapor-bit');
+    const canliEl = container.querySelector('#fa-rapor-canli');
+
+    const alanlariAyarla = () => {
+      durum.suzgec = suzgecEl.value;
+      ayKutu.hidden = durum.suzgec !== 'ay';
+      basKutu.hidden = bitKutu.hidden = durum.suzgec !== 'ozel';
+      if (durum.suzgec === 'ay' && !durum.ay && ayEl?.value) durum.ay = ayEl.value;
+      if (durum.suzgec === 'ozel' && (!durum.bas || !durum.bit)) {
+        const a = ayAraligi(UI.bugun());
+        durum.bas = durum.bas || a.bas;
+        durum.bit = durum.bit || a.bit;
+        basEl.value = durum.bas;
+        bitEl.value = durum.bit;
+      }
+    };
+    suzgecEl.addEventListener('change', () => { alanlariAyarla(); guncelle(); });
+    ayEl?.addEventListener('change', () => { durum.ay = ayEl.value; guncelle(); });
+    canliEl.addEventListener('change', () => { durum.canli = canliEl.checked; guncelle(); });
+    container.querySelector('#fa-rapor-getir').addEventListener('click', () => {
+      durum.bas = basEl.value;
+      durum.bit = bitEl.value;
+      guncelle();
+    });
+
+    await guncelle();
+  }
+
+  // ---- Ürün Kalemleri sekmesi ----
+  async function kalemlerCiz(container, { bas, bit, faturaAc } = {}) {
+    container.innerHTML = '<div class="card"><div class="empty-state">Ürün kalemleri yükleniyor…</div></div>';
+    try {
+      const qs = new URLSearchParams();
+      if (bas) qs.set('bas', bas);
+      if (bit) qs.set('bit', bit);
+      const d = await Api.get(`/api/faturalar/alis-gecmisi/depo-kiyasi?${qs.toString()}`);
+      if (!container.isConnected) return;
+      const urunler = d.urunler || [];
+      container.innerHTML = `
+        <div class="card" id="fa-kalemler-sekme">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+            <h3 style="margin:0;flex:1">Ürün Kalemleri (Gerçekleşmiş Alışlar)</h3>
+            <small class="form-ipucu">Yalnız onaylı alış faturaları · Geçmiş alış maliyetidir, güncel teklif değildir.</small>
+          </div>
+          ${urunler.length ? `<div class="tablo-kaydir"><table><thead><tr>
+            <th>Ürün</th><th>Para</th><th class="num">Depo</th><th class="num">En Düşük Ort.</th><th class="num">En Yüksek Ort.</th><th class="num">Olası Tasarruf</th><th>Son Belge</th>
+          </tr></thead><tbody>${urunler.slice(0, 100).map((u) => {
+            const sonDepo = u.depolar?.[0];
+            return `<tr>
+              <td><b>${esc(u.ad)}</b></td><td>${esc(u.para_birimi || 'TRY')}</td><td class="num">${u.depolar?.length || 0}</td>
+              <td class="num">${tlBicim(u.en_dusuk_maliyet, u.para_birimi || 'TRY')}</td>
+              <td class="num">${tlBicim(u.en_yuksek_maliyet, u.para_birimi || 'TRY')}</td>
+              <td class="num">${u.olasi_tasarruf > 0 ? tlBicim(u.olasi_tasarruf, u.para_birimi || 'TRY') : '—'}</td>
+              <td>${sonDepo?.son_baglanti?.fatura_id ? `<button type="button" class="secondary" data-ac-fatura="${sonDepo.son_baglanti.fatura_id}">#${sonDepo.son_baglanti.fatura_id}</button>` : '—'}</td>
+            </tr>`;
+          }).join('')}</tbody></table></div>` : '<p class="form-ipucu">Bu dönemde onaylı ürün alış satırı bulunamadı.</p>'}
+        </div>`;
+      container.querySelectorAll('[data-ac-fatura]').forEach((b) =>
+        b.addEventListener('click', () => faturaAc && faturaAc(Number(b.dataset.acFatura)))
+      );
+    } catch (err) {
+      if (container.isConnected) container.innerHTML = `<div class="card" role="alert">${esc(err.message)}</div>`;
+    }
+  }
+
+  // ---- Tedarikçiler sekmesi ----
+  async function tedarikcilerSekmesiCiz(container, { tedarikciFiltrele } = {}) {
+    container.innerHTML = '<div class="card"><div class="empty-state">Tedarikçiler yükleniyor…</div></div>';
+    try {
+      const [tedarikciler, ozet] = await Promise.all([
+        Api.get('/api/tedarikciler'),
+        Api.get('/api/faturalar/ozet')
+      ]);
+      if (!container.isConnected) return;
+      const faturaHarita = new Map((ozet.tedarikciler || []).map((t) => [(t.ad || '').toLocaleLowerCase('tr-TR'), t]));
+      container.innerHTML = `
+        <div class="card" id="fa-tedarikciler-sekme">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+            <h3 style="margin:0;flex:1">Tedarikçiler</h3>
+            <a class="dugme secondary" href="#tedarikciler">Cari Hesaplar ve Vadeler →</a>
+          </div>
+          ${tedarikciler.length ? `<div class="tablo-kaydir"><table><thead><tr>
+            <th>Tedarikçi</th><th>Vade</th><th class="num">Fatura Sayısı</th><th class="num">Toplam (TL)</th><th>İşlem</th>
+          </tr></thead><tbody>${tedarikciler.map((t) => {
+            const f = faturaHarita.get((t.firma_adi || '').toLocaleLowerCase('tr-TR'));
+            return `<tr>
+              <td><b>${esc(t.firma_adi)}</b></td><td>${t.vade_gun ?? 30} gün</td>
+              <td class="num">${f ? f.adet : 0}</td><td class="num">${f ? tlBicim(f.toplam) : '—'}</td>
+              <td>
+                <button type="button" class="secondary" data-ted-filtre="${esc(t.firma_adi)}">Faturaları süz</button>
+                <a class="dugme secondary" href="#tedarikciler?q=${encodeURIComponent(t.firma_adi)}">Cari</a>
+              </td>
+            </tr>`;
+          }).join('')}</tbody></table></div>` : '<p class="form-ipucu">Kayıtlı tedarikçi yok.</p>'}
+        </div>`;
+      container.querySelectorAll('[data-ted-filtre]').forEach((b) =>
+        b.addEventListener('click', () => tedarikciFiltrele && tedarikciFiltrele(b.dataset.tedFiltre))
+      );
+    } catch (err) {
+      if (container.isConnected) container.innerHTML = `<div class="card" role="alert">${esc(err.message)}</div>`;
+    }
+  }
+
+  // ---- Fiyat Geçmişi sekmesi ----
+  async function fiyatGecmisiCiz(container, { bas, bit, faturaAc } = {}) {
+    container.innerHTML = '<div class="card"><div class="empty-state">Fiyat geçmişi yükleniyor…</div></div>';
+    try {
+      const qs = new URLSearchParams();
+      if (bas) qs.set('bas', bas);
+      if (bit) qs.set('bit', bit);
+      const d = await Api.get(`/api/faturalar/alis-gecmisi/donem?${qs.toString()}`);
+      if (!container.isConnected) return;
+      const satirlar = (liste) => liste.length ? `<div class="tablo-kaydir"><table><thead><tr>
+        <th>Ürün</th><th class="num">Önceki</th><th class="num">Son</th><th class="num">Değişim</th><th>Tarih</th><th>Belge</th>
+      </tr></thead><tbody>${liste.slice(0, 25).map((x) => `<tr>
+        <td><b>${esc(x.ad)}</b></td>
+        <td class="num">${tlBicim(x.onceki_maliyet, x.para_birimi || 'TRY')}</td>
+        <td class="num"><b>${tlBicim(x.son_maliyet, x.para_birimi || 'TRY')}</b></td>
+        <td class="num"><span class="badge ${x.degisim_yuzde > 0 ? 'danger' : 'ok'}">${x.degisim_yuzde > 0 ? '+' : ''}%${sayiBicim(x.degisim_yuzde)}</span></td>
+        <td>${esc(tarihBicim(x.son_tarih))}</td>
+        <td>${x.baglanti?.fatura_id ? `<button type="button" class="secondary" data-ac-fatura="${x.baglanti.fatura_id}">#${x.baglanti.fatura_id}</button>` : '—'}</td>
+      </tr>`).join('')}</tbody></table></div>` : '<p class="form-ipucu">Kayıt yok.</p>';
+
+      container.innerHTML = `
+        <div class="card" id="fa-fiyat-sekme" style="margin-bottom:12px">
+          <p class="form-ipucu" style="margin-top:0">${esc(d.uyari || 'Değerler gerçekleşmiş geçmiş alış maliyetidir; güncel teklif değildir.')} · Zam eşiği: <b>%${sayiBicim(d.esik_yuzde ?? 15)}</b></p>
+          <h4 style="margin:8px 0">En Çok Zamlananlar (${d.en_cok_zamlanan?.length || 0})</h4>
+          ${satirlar(d.en_cok_zamlanan || [])}
+          <h4 style="margin:14px 0 8px">Fiyatı Düşenler (${d.en_cok_dusen?.length || 0})</h4>
+          ${satirlar(d.en_cok_dusen || [])}
+        </div>`;
+      container.querySelectorAll('[data-ac-fatura]').forEach((b) =>
+        b.addEventListener('click', () => faturaAc && faturaAc(Number(b.dataset.acFatura)))
+      );
+    } catch (err) {
+      if (container.isConnected) container.innerHTML = `<div class="card" role="alert">${esc(err.message)}</div>`;
+    }
+  }
+
+  // ---- Ödemeler ve Vadeler sekmesi ----
+  async function odemelerCiz(container, { vadeAralik = '30' } = {}) {
+    let secili = vadeAralik || '30';
+    let istek = 0;
+    container.innerHTML = `
+      <div class="card" id="fa-odemeler-sekme">
+        <div class="toolbar">
+          <label>Vade aralığı
+            <select id="fa-vade-aralik">${VADE_ARALIKLARI.map(([k, ad]) => `<option value="${k}"${secili === k ? ' selected' : ''}>${ad}</option>`).join('')}</select>
+          </label>
+          <span class="spacer"></span>
+          <a class="dugme secondary" id="fa-ted-vade-link" href="#tedarikciler?vade=${encodeURIComponent(secili)}">Tedarikçilerde Ödeme Kaydet →</a>
+        </div>
+        <div id="fa-vade-sonuc" aria-live="polite">Yükleniyor…</div>
+      </div>`;
+    const sel = container.querySelector('#fa-vade-aralik');
+    const sonuc = container.querySelector('#fa-vade-sonuc');
+    const link = container.querySelector('#fa-ted-vade-link');
+
+    const yukle = async () => {
+      const no = ++istek;
+      secili = sel.value;
+      link.href = `#tedarikciler?vade=${encodeURIComponent(secili)}`;
+      sonuc.textContent = 'Yükleniyor…';
+      try {
+        const v = await Api.get('/api/tedarikciler/vadeler/liste?aralik=' + encodeURIComponent(secili));
+        if (no !== istek || !sonuc.isConnected) return;
+        if (!v.liste?.length) {
+          sonuc.innerHTML = '<p class="form-ipucu">Bu aralıkta açık ödeme yok.</p>';
+          return;
+        }
+        const toplam = (v.toplamlar || []).map((g) => tlBicim(g.tutar, g.para_birimi)).join(' · ');
+        sonuc.innerHTML = `<p style="margin-top:0">Toplam açık tutar: <b>${esc(toplam)}</b> (${v.liste.length} belge)</p>
+          <div class="tablo-kaydir"><table><thead><tr><th>Vade</th><th>Tedarikçi</th><th>Belge</th><th class="num">Kalan</th></tr></thead><tbody>
+            ${v.liste.map((f) => `<tr>
+              <td>${esc(tarihBicim(f.vade))} ${f.gecikmis ? '<span class="badge danger">Gecikti</span>' : ''}</td>
+              <td>${esc(f.firma_adi)}</td><td>${esc(f.belge_no || f.aciklama || `Belge #${f.id}`)}</td>
+              <td class="num"><b>${tlBicim(f.kalan, f.para_birimi)}</b></td>
+            </tr>`).join('')}
+          </tbody></table></div>`;
+      } catch (err) {
+        if (no === istek && sonuc.isConnected) sonuc.textContent = err.message;
+      }
+    };
+    sel.addEventListener('change', yukle);
+    await yukle();
+  }
+
+  // ---- Eksik Teslimatlar sekmesi ----
+  async function eksikTeslimatCiz(container, { admin = true, faturaAc } = {}) {
+    container.innerHTML = '<div class="card"><div class="empty-state">Eksik teslimatlar kontrol ediliyor…</div></div>';
+    try {
+      const liste = [];
+      if (admin) {
+        const y = await Api.get('/api/aylik-rapor/alis?suzgec=son_90_gun');
+        const eksik = (y.rapor?.f_kontrol || []).find((k) => k.kod === 'eksik_teslimat');
+        if (eksik?.kayitlar?.length) liste.push(...eksik.kayitlar);
+      }
+      const stogaAlinmamis = await Api.get('/api/faturalar?durum=onaylandi');
+      if (!container.isConnected) return;
+      container.innerHTML = `
+        <div class="card" id="fa-eksik-sekme">
+          <h3 style="margin-top:0">Eksik Teslimatlar ve Stoğa Alınmamış Faturalar</h3>
+          ${liste.length ? `<h4>Eksik Teslimat Tespit Edilenler (${liste.length})</h4>
+            <div class="tablo-kaydir" style="margin-bottom:12px"><table><thead><tr><th>Fatura</th><th>Tedarikçi</th><th>Detay</th><th></th></tr></thead><tbody>
+              ${liste.map((x) => `<tr><td>${esc(x.fatura_no || `#${x.id}`)}</td><td>${esc(x.tedarikci_ad || x.tedarikci || '—')}</td>
+                <td>${esc(x.neden || (x.eksik_adet ? `${x.eksik_adet} adet eksik` : 'Eksik teslimat'))}</td>
+                <td><button type="button" class="secondary" data-ac-fatura="${x.id}">Aç</button></td></tr>`).join('')}
+            </tbody></table></div>` : '<p class="form-ipucu">Son 90 günde eksik teslimat kaydı yok.</p>'}
+          <h4>Onaylandı · Stoğa Alınmamış (${stogaAlinmamis.length})</h4>
+          ${stogaAlinmamis.length ? `<div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Tedarikçi</th><th>Fatura No</th><th class="num">Toplam</th><th></th></tr></thead><tbody>
+            ${stogaAlinmamis.map((f) => `<tr><td>${esc(tarihBicim(f.tarih || f.olusturma?.slice(0, 10)))}</td><td>${esc(f.tedarikci_ad || '—')}</td>
+              <td>${esc(f.fatura_no || '—')}</td><td class="num">${f.toplam != null ? tlBicim(f.toplam, f.para_birimi || 'TRY') : '—'}</td>
+              <td><button type="button" class="secondary" data-ac-fatura="${f.id}">Aç</button></td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="form-ipucu">Stoğa alınmayı bekleyen onaylı fatura yok.</p>'}
+        </div>`;
+      container.querySelectorAll('[data-ac-fatura]').forEach((b) =>
+        b.addEventListener('click', () => faturaAc && faturaAc(Number(b.dataset.acFatura)))
+      );
+    } catch (err) {
+      if (container.isConnected) container.innerHTML = `<div class="card" role="alert">${esc(err.message)}</div>`;
+    }
+  }
+
+  // ---- Analizler sekmesi ----
+  async function analizlerCiz(container, { admin = true, depoAc } = {}) {
+    container.innerHTML = '<div class="card"><div class="empty-state">Analizler yükleniyor…</div></div>';
+    try {
+      const [degisim, stok] = await Promise.all([
+        admin ? Api.get('/api/aylik-rapor/harcama-degisimi').catch(() => null) : Promise.resolve(null),
+        Api.get('/api/raporlar/alis-stok-analizi?limit=20').catch(() => null)
+      ]);
+      if (!container.isConnected) return;
+      const degisimP = trySatiri(degisim?.para_birimleri);
+      container.innerHTML = `
+        <div class="card" id="fa-analizler-sekme" style="margin-bottom:12px">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+            <h3 style="margin:0;flex:1">Harcama Değişimi ve Stok Analizi</h3>
+            <button type="button" class="secondary" id="fa-analiz-depo">🏭 Depo Karşılaştırma</button>
+          </div>
+          ${degisimP ? `<h4>Geçen Aya Göre Değişim (${esc(degisim.onceki_ay)} → ${esc(degisim.ay)})</h4>
+            <p class="form-ipucu">Önceki: <b>${tlBicim(degisimP.onceki_toplam, degisimP.para_birimi)}</b> · Güncel: <b>${tlBicim(degisimP.guncel_toplam, degisimP.para_birimi)}</b>
+              · Fark: <b>${degisimP.hesaplanabilir ? tlBicim(degisimP.toplam_fark, degisimP.para_birimi) : 'Hesaplanamadı'}</b></p>
+            ${degisimP.bilesenler?.length ? `<div class="tablo-kaydir"><table><thead><tr><th>Bileşen</th><th class="num">Etki</th></tr></thead><tbody>
+              ${degisimP.bilesenler.map((b) => `<tr><td>${esc(b.ad)}</td><td class="num">${tlBicim(b.tutar, degisimP.para_birimi)}</td></tr>`).join('')}
+            </tbody></table></div>` : ''}` : '<p class="form-ipucu">Harcama değişimi analizi yönetici yetkisiyle tamamlanmış veya güncel dönem verisi üzerinden görünür.</p>'}
+          ${stok?.ozet ? `<h4 style="margin-top:14px">Stok ve Kârlılık Özeti</h4>
+            <p class="form-ipucu">İncelenen ürün: <b>${stok.ozet.urun_sayisi ?? 0}</b> · Fazla stok: <b>${stok.ozet.etiket_sayilari?.fazla_stok ?? 0}</b> ·
+              Yetersiz stok: <b>${stok.ozet.etiket_sayilari?.yetersiz_stok ?? 0}</b> ·
+              Zararına satılan: <b>${stok.ozet.etiket_sayilari?.zararina ?? 0}</b></p>` : ''}
+        </div>`;
+      container.querySelector('#fa-analiz-depo')?.addEventListener('click', () => depoAc && depoAc());
+    } catch (err) {
+      if (container.isConnected) container.innerHTML = `<div class="card" role="alert">${esc(err.message)}</div>`;
+    }
+  }
+
+  // ---- Arşiv sekmesi ----
+  async function arsivCiz(container, { admin = true, raporAc, donemFiltrele } = {}) {
+    container.innerHTML = '<div class="card"><div class="empty-state">Arşiv yükleniyor…</div></div>';
+    try {
+      const [arsiv, aylik] = await Promise.all([
+        admin ? Api.get('/api/aylik-rapor/alis/arsiv').catch(() => []) : Promise.resolve([]),
+        Api.get(`/api/faturalar/aylik?yil=${new Date().getFullYear()}`).catch(() => null)
+      ]);
+      if (!container.isConnected) return;
+      const aylar = Array.isArray(arsiv) ? arsiv : (arsiv?.aylar || []);
+      container.innerHTML = `
+        <div class="card" id="fa-arsiv-sekme">
+          <h3 style="margin-top:0">Dönem Arşivi ve Kapanış Sürümleri</h3>
+          ${aylar.length ? `<div class="tablo-kaydir" style="margin-bottom:12px"><table><thead><tr>
+            <th>Dönem</th><th class="num">Sürüm</th><th>Durum</th><th>İşlem</th>
+          </tr></thead><tbody>${aylar.map((a) => `<tr>
+            <td><b>${esc(a.ay)}</b></td><td class="num">v${a.son_surum ?? a.surum ?? 1}</td>
+            <td><span class="badge ${a.durum === 'kesin' ? 'ok' : 'warn'}">${a.durum === 'kesin' ? 'Kesin' : 'Kontrol bekliyor'}</span></td>
+            <td>
+              <button type="button" class="secondary" data-arsiv-rapor="${esc(a.ay)}">Raporu aç</button>
+              <button type="button" class="secondary" data-arsiv-liste="${esc(a.ay)}">Faturaları süz</button>
+            </td>
+          </tr>`).join('')}</tbody></table></div>` : '<p class="form-ipucu">Henüz arşivlenmiş kapanış raporu yok.</p>'}
+          ${aylik?.tedarikciler?.length ? `<h4>${aylik.yil} Yılı Tedarikçi Arşivi (${aylik.tedarikciler.length} tedarikçi)</h4>
+            <p class="form-ipucu">Yıllık toplam: <b>${tlBicim(aylik.genel)}</b></p>` : ''}
+        </div>`;
+      container.querySelectorAll('[data-arsiv-rapor]').forEach((b) =>
+        b.addEventListener('click', () => raporAc && raporAc(b.dataset.arsivRapor))
+      );
+      container.querySelectorAll('[data-arsiv-liste]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const a = ayAraligi(`${b.dataset.arsivListe}-01`);
+          if (donemFiltrele) donemFiltrele(a.bas, a.bit);
+        })
+      );
+    } catch (err) {
+      if (container.isConnected) container.innerHTML = `<div class="card" role="alert">${esc(err.message)}</div>`;
+    }
+  }
+
+  const FaturaPanel = {
+    SUZGECLER,
+    SEKMELER,
+    VADE_ARALIKLARI,
+    ayAraligi,
+    trySatiri,
+    kartlariKur,
+    kartHedefiUygula,
+    sekmeFiltresi,
+    raporSorgusu,
+    raporKimlikNo,
+    panelCiz,
+    panelIskeletCiz,
+    alisRaporuCiz,
+    kalemlerCiz,
+    tedarikcilerSekmesiCiz,
+    fiyatGecmisiCiz,
+    odemelerCiz,
+    eksikTeslimatCiz,
+    analizlerCiz,
+    arsivCiz
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = FaturaPanel;
+  else kok.FaturaPanel = FaturaPanel;
+})(typeof window !== 'undefined' ? window : globalThis);

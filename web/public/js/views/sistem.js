@@ -47,12 +47,13 @@
       'Yapay zekâ kartında bağlantı durumuna bakın. Anahtarı sunucu ortamında ayarlayın ve başkalarıyla paylaşmayın.',
       'Fatura klasörü kullanacaksanız sunucunun okuyabileceği klasörü seçin. Önce bir örnek fatura ile kontrol edin.'
     ]],
-    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart', 'asistan-izin-kart'], [
+    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart', 'asistan-izin-kart', 'fatura-yz-izin-kart'], [
       'HTTPS kartında bağlantı durumunu inceleyin. Yönlendirmeyi değiştirmeden önce kullandığınız bilgisayar ve telefonun güvenli adrese eriştiğini kontrol edin.',
       'Yöneticiler için iki adımlı girişi zorunlu yapmadan önce doğrulama uygulamalarının ve kurtarma kodlarının hazır olduğunu doğrulayın.',
       'KVKK saklama alanını eczanenizin kayıt saklama planıyla karşılaştırın. Süreyi kısaltmadan önce hangi kayıtların etkileneceğini kontrol edin.',
       'Ortak bilgisayarda boşta ekran kilidi süresini seçin. Ayar bu tarayıcıya uygulanır.',
-      'Asistan araç izinlerinde, bu şubede her rolün hangi araçları kullanabileceğini seçip kaydedin. Bir izin değişince açık işlem önizlemelerini yeniden hazırlayın.'
+      'Asistan araç izinlerinde, bu şubede her rolün hangi araçları kullanabileceğini seçip kaydedin. Bir izin değişince açık işlem önizlemelerini yeniden hazırlayın.',
+      'Faturaları yapay zekâ ile okuma iznini bu şube için bir kez açın ya da kapatın. Açıkken belge başına onay sorulmaz; kişisel bilgiler maskelenmiş kopya gönderilir.'
     ]],
     ['sistem', 'Sistem', ['sistem-ozet', 'sunucu-kart', 'hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'tablo-kart'], [
       'Önce sürümü, sunucu saatini, son yedek tarihini ve kayıt sayılarını kontrol edin.',
@@ -486,6 +487,42 @@
     });
   }
 
+  // Faturaları yapay zekâ ile okuma kalıcı izni (yalnız yönetici; şube bazında, kim ve ne zaman işlem kaydında)
+  async function faturaYzIzinKarti(container) {
+    const kart = container.querySelector('#fatura-yz-izin-kart');
+    const kutu = kart.querySelector('#fatura-yz-izin');
+    const dugme = kart.querySelector('#fatura-yz-izin-kaydet');
+    const durum = kart.querySelector('#fatura-yz-izin-durum');
+    const goster = (d) => {
+      const izin = d.kalici_izin;
+      kutu.checked = izin.acik;
+      const kim = izin.tarih ? ` (${izin.kullanici_adi || 'bilinmeyen kullanıcı'}, ${UI.tarih(izin.tarih)})` : '';
+      durum.textContent = (izin.acik ? 'Kalıcı izin açık' : 'Kalıcı izin kapalı; her belge için onay istenir') + kim
+        + (d.yapay_zeka ? '' : '. Yapay zekâ bağlantısı kurulmadan belge gönderilmez.');
+    };
+    let ayar;
+    try {
+      ayar = await Api.get('/api/faturalar/yz-izni');
+    } catch {
+      return; // yonetici degilse ya da fatura yetkisi yoksa kart gizli kalir
+    }
+    kart.hidden = false;
+    goster(ayar);
+    dugme.addEventListener('click', async () => {
+      kutu.disabled = dugme.disabled = true;
+      try {
+        ayar = await Api.put('/api/faturalar/yz-izni', { acik: kutu.checked });
+        goster(ayar);
+        UI.toast('Fatura okuma izni kaydedildi', 'success');
+        ayarGecmisiniCiz(container);
+      } catch (err) {
+        durum.textContent = err.message;
+      } finally {
+        kutu.disabled = dugme.disabled = false;
+      }
+    });
+  }
+
   async function aiKartiCiz() {
     const kart = document.getElementById('ai-kart');
     if (!kart) return;
@@ -511,7 +548,7 @@
         ? '<p class="form-ipucu"><b>Not:</b> Sunucu ortam değişkeni öncelikli olarak kullanılıyor. Eski yerel anahtar dosyası artık kullanılmıyor; dilerseniz sunucudan elle kaldırabilirsiniz.</p>'
         : '';
     kart.innerHTML = `
-      <h3>Yapay Zeka Bağlantısı (Eczam Asistan) ${rozet}</h3>
+      <h3>Yapay zekâ bağlantısı (Eczam Asistan) ${rozet}</h3>
       <p class="form-ipucu"><b>Kaynak:</b> ${kaynakMetni}${b.bagli && b.iz ? ` · Anahtar izi: <code>${UI.esc(b.iz)}</code>` : ''}${b.model ? ` · Model: <code>${UI.esc(b.model)}</code>` : ''}.</p>
       ${gecisNotu}
       <details style="margin-top:10px" ${b.bagli ? '' : 'open'}><summary><b>Sunucu ortam değişkeniyle nasıl ayarlanır?</b></summary>
@@ -558,7 +595,7 @@
       kart.querySelector('[data-saklama-anonim]')?.addEventListener('click', async () => {
         const idler = [...kart.querySelectorAll('[data-saklama-id]:checked')].map((x) => Number(x.dataset.saklamaId));
         if (!idler.length) return UI.toast('En az bir kayıt seçin.', 'error');
-        if (!(await UI.confirmSil(`${idler.length} müşteri kartı anonimleştirilsin mi?`))) return;
+        if (!(await UI.onay(WebDil.t('{adet} müşteri kartı anonimleştirilsin mi?', { adet: idler.length }), { onayMetni: 'Anonimleştir', tehlikeli: true }))) return;
         try {
           const sonuc = await Api.post('/api/musteriler/kvkk/saklama/anonimlestir', { idler });
           UI.toast(`${sonuc.anonimlestirilen} kart anonimleştirildi`, 'success');
@@ -627,11 +664,11 @@
         ${satir(y.yerel_sifreli ? true : null, UI.esc(WebDil.t(y.yerel_sifreli ? 'Yerel yedek şifrelemesi açık' : 'Yerel yedek şifrelemesi kapalı. Sunucuda ECZAM_YEDEK_SIFRESI tanımlayın.')))}
         ${y.disk_sifreli == null ? '' : satir(y.disk_sifreli ? true : null, UI.esc(WebDil.t(y.disk_sifreli ? 'Sunucu diski şifreli (BitLocker açık)' : 'Sunucu diski şifreli değil. Bilgisayar çalınırsa hasta bilgileri okunabilir; Windows\'ta BitLocker\'ı açın.')))}
         ${satir(y.otomatik_acik, y.otomatik_acik ? 'Otomatik yedek açık (günde bir)' : 'Otomatik yedek kapalı (ECZANEM_OTOMATIK_YEDEK=0)')}
-        ${satir(y.son ? (y.yas_saat <= 26 ? true : null) : false, y.son ? `Son yedek ${y.yas_saat} saat önce · ${(y.son.boyut / 1048576).toFixed(1)} MB · toplam ${y.yedek_sayisi} yedek` : 'Henüz yedek yok')}
+        ${satir(y.son ? (y.yas_saat <= 26 ? true : null) : false, y.son ? `Son yedek ${y.yas_saat} saat önce · ${(y.son.boyut / 1048576).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB · toplam ${y.yedek_sayisi} yedek` : 'Henüz yedek yok')}
         ${y.son ? satir(y.gecerli, y.gecerli ? `Son yedek dosyası okunabiliyor (${(y.kayit_sayisi || 0).toLocaleString('tr-TR')} kayıt)` : UI.esc(y.dogrulama_hatasi || `Eksik tablolar: ${y.eksik_tablolar.join(', ')}`)) : ''}
         ${test ? satir(test.basarili, `Son geri yükleme testi: ${testZamani} · ${test.basarili ? `${test.kayit_sayisi.toLocaleString('tr-TR')} kayıt` : UI.esc(test.hata)} <small>(${UI.esc(test.dosya)})</small>`) : satir(null, 'Son geri yükleme testi: Henüz yapılmadı')}
         ${satir(y.bulut.aktif ? true : null, y.bulut.aktif ? `Bulut kopyası açık${y.bulut.son ? ` · son: ${UI.tarih(y.bulut.son)}` : ''}` : 'Bulut kopyası kapalı — bilgisayar bozulursa yedekler de gider')}
-        ${y.bos_alan_bayt !== null ? satir(y.bos_alan_bayt > 1073741824 ? true : null, `Yedek diskinde boş alan: ${(y.bos_alan_bayt / 1073741824).toFixed(1)} GB`) : ''}
+        ${y.bos_alan_bayt !== null ? satir(y.bos_alan_bayt > 1073741824 ? true : null, `Yedek diskinde boş alan: ${(y.bos_alan_bayt / 1073741824).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`) : ''}
         ${y.hata ? satir(false, `Son yedekleme hatası (${UI.tarih(y.hata.zaman)}): ${UI.esc(y.hata.mesaj)}`) : ''}
       </ul>
       <div style="display:flex;gap:8px;margin-top:10px"><button id="ys-simdi">Şimdi yedek al</button><button id="ys-test" class="secondary" ${y.son ? '' : 'disabled'}>Şimdi test et</button><a class="dugme secondary" href="#yedekleme">Yedekleme ayarları</a></div>`;
@@ -688,7 +725,7 @@
         d.calisiyor
           ? `<div style="height:8px;border-radius:99px;background:var(--surface-2);overflow:hidden"><div style="height:100%;width:${yuzde}%;background:var(--btn-bg);transition:width .4s"></div></div>
              <p class="form-ipucu">${d.tamamlanan} / ${d.toplam} hazır${d.hatali ? ` · ${d.hatali} hata` : ''}</p><button class="secondary" id="toplu-durdur">Durdur</button>`
-          : `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="toplu-adet" style="width:auto">${[20, 50, 100, 200].map((n) => `<option value="${n}" ${n === 50 ? 'selected' : ''}>${n} ürün</option>`).join('')}</select>
+          : `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="toplu-adet" aria-label="${WebDil.t('Hazırlanacak ürün sayısı')}" style="width:auto">${[20, 50, 100, 200].map((n) => `<option value="${n}" ${n === 50 ? 'selected' : ''}>${n} ürün</option>`).join('')}</select>
              <button id="toplu-basla" ${d.eksik ? '' : 'disabled'}>Hazırlamayı başlat</button></div>
              ${d.bitis ? `<p class="form-ipucu">Son çalışma: ${d.tamamlanan} hazırlandı${d.hatali ? `, ${d.hatali} hata` : ''}${d.son_hata ? ` (son hata: ${UI.esc(d.son_hata)})` : ''}.</p>` : ''}`
       }`;
@@ -812,6 +849,7 @@
             <tr><td>Node.js</td><td>${UI.esc(d.node)} (${UI.esc(d.platform)})</td></tr>
             <tr><td>Sunucu saati</td><td>${new Date(d.sunucu_saati).toLocaleString('tr-TR')}</td></tr>
             <tr><td>Veritabanı dosyası</td><td>${UI.esc(d.veritabani.yol)} · ${d.veritabani.toplam_kayit.toLocaleString('tr-TR')} kayıt</td></tr>
+            <tr><td>Sürüm notları</td><td><button type="button" class="secondary" id="surum-notlari-ac">${WebDil.t('Sürüm notlarını göster')}</button></td></tr>
             <tr><td>Aktif oturum</td><td>${d.aktif_oturum}</td></tr>
             <tr><td>Yedek dosyası</td><td>${d.yedek_sayisi} adet${d.son_yedek ? ` · son: ${UI.esc(d.son_yedek.dosya)} (${boyutYaz(d.son_yedek.boyut)})` : ''}</td></tr>
             <tr><td>E-posta (SMTP)</td><td>${d.smtp ? '<span class="badge ok">Yapılandırıldı</span>' : '<span class="badge muted">Yok — e-postalar simüle edilir</span>'}</td></tr>
@@ -837,12 +875,19 @@
           <form hidden>
             ${[['admin', 'Yönetici'], ['eczaci', 'Eczacı'], ['kasiyer', 'Kasiyer']].map(([rol, baslik]) => `<fieldset>
               <legend>${baslik}</legend>
-              ${[['gezinme', 'Sayfa açma'], ['okuma', 'Bilgi sorgulama'], ['yazma', 'Onaylı işlem']].map(([tur, etiket]) =>
+              ${[['gezinme', 'Sayfa açma'], ['okuma', 'Bilgi sorgulama'], ['finans', 'Fatura ve finans soruları'], ['yazma', 'Onaylı işlem']].map(([tur, etiket]) =>
                 `<label><input type="checkbox" data-rol="${rol}" value="${tur}"> ${etiket}</label>`).join('')}
             </fieldset>`).join('')}
             <button type="submit">İzinleri kaydet</button>
           </form>
           <p role="status">İzinler yükleniyor…</p>
+        </section>
+        <section class="card" id="fatura-yz-izin-kart" aria-labelledby="fatura-yz-izin-baslik" data-ayar-sozcukleri="yapay zeka fatura okuma izin kişisel bilgi maskeleme" hidden>
+          <h3 id="fatura-yz-izin-baslik">Faturaları yapay zekâ ile oku</h3>
+          <p class="form-ipucu" data-ayar-aciklama>Kalıcı izin yalnız bu şubede geçerlidir. Açıkken yüklenen, yeniden okunan ve kuyruktaki faturalar belge başına onay sorulmadan yapay zekâya gönderilir. Her gönderimde TC kimlik no, telefon, e-posta, IBAN, kişi adı ve kişi adresi önce maskelenir; maskelenemeyen belge gönderilmez. Kapalıyken her belge için ayrı onay istenir.</p>
+          <label><input type="checkbox" id="fatura-yz-izin" style="width:auto" /> Faturaları yapay zekâ ile oku (kalıcı izin)</label>
+          <button type="button" id="fatura-yz-izin-kaydet">Kaydet</button>
+          <p class="form-ipucu" id="fatura-yz-izin-durum" role="status"></p>
         </section>
         <div class="card" id="gs-kart">
           <h3>Gün sonu özeti e-postası</h3>
@@ -881,11 +926,13 @@
         if (yavasKart.isConnected) yavasKart.querySelector('[role="status"]').textContent = err.message;
       });
 
+      container.querySelector('#surum-notlari-ac')?.addEventListener('click', () => SurumNotlari.goster());
       Api.get('/api/sistem/https').then((h) => {
         const kart = container.querySelector('#https-kart');
         if (!kart) return;
         kart.innerHTML = `<h3>Güvenli bağlantı (HTTPS)</h3>
           <p class="form-ipucu" data-ayar-aciklama>Sunucu sertifikasını ve eski adreslerin güvenli adrese yönlendirme tercihini inceleyin.</p>
+          ${CURRENT_USER.telefon_bagla ? '<p><a class="hap-link" href="#telefon-bagla">Telefonu Bağla</a></p>' : ''}
           ${!h.aktif ? `<p><span class="badge muted">Kapalı</span> ${h.hata ? UI.esc(h.hata) : 'Bu sunucuda HTTPS kapalı (ECZAM_HTTPS=0 ya da bulut sunucusu).'}</p>` : `
           <p>${h.simdi_https ? '<span class="badge ok">Bu sayfa güvenli bağlantıyla açık</span>' : '<span class="badge warn">Bu sayfa şifresiz (HTTP) açık</span>'}
             ${h.ozel_sertifika ? ' · Kendi sertifikanız kullanılıyor' : ''} · Sertifika bitişi: ${UI.esc(String(h.bitis).slice(0, 10))}</p>
@@ -927,21 +974,31 @@
       });
       const politika = container.querySelector('#iki-adim-politika');
       const zorunlu = politika.querySelector('#iki-adim-zorunlu');
+      const politikaKaydet = politika.querySelector('#iki-adim-politika-kaydet');
+      let kayitliZorunlu;
       Api.get('/api/sistem/iki-adim-politikasi').then((ayar) => {
-        zorunlu.checked = ayar.zorunlu;
+        kayitliZorunlu = zorunlu.checked = ayar.zorunlu;
         politika.hidden = false;
       }).catch((err) => UI.toast(err.message, 'error'));
-      politika.querySelector('#iki-adim-politika-kaydet').addEventListener('click', async () => {
+      politikaKaydet.addEventListener('click', async () => {
+        if (kayitliZorunlu === undefined || politikaKaydet.disabled) return;
+        politikaKaydet.disabled = zorunlu.disabled = true;
         try {
-          await Api.put('/api/sistem/iki-adim-politikasi', { zorunlu: zorunlu.checked });
-          UI.toast('İki adımlı giriş ayarı kaydedildi', 'success');
-          ayarGecmisiniCiz(container);
+          const ayar = await Api.put('/api/sistem/iki-adim-politikasi', { zorunlu: zorunlu.checked });
+          kayitliZorunlu = zorunlu.checked = ayar.zorunlu;
         } catch (err) {
+          zorunlu.checked = kayitliZorunlu;
           UI.toast(err.message, 'error');
+          return;
+        } finally {
+          politikaKaydet.disabled = zorunlu.disabled = false;
         }
+        UI.toast('İki adımlı giriş ayarı kaydedildi', 'success');
+        ayarGecmisiniCiz(container);
       });
       aiKartiCiz();
       asistanIzinKarti(container);
+      faturaYzIzinKarti(container);
       saklamaKartiCiz(container.querySelector('#kvkk-saklama')).catch((err) => UI.toast(err.message, 'error'));
       yedekSaglikCiz();
       faturaKlasoruKarti(container.querySelector('#fatura-klasoru')).catch((err) => UI.toast(err.message, 'error'));
