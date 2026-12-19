@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.56]
+
+### Fatura
+
+- Yanlışlıkla stoğa alınan bir faturanın stok girişi artık "Stok girişini geri al" düğmesiyle geri alınabiliyor: ürünler stoktan düşülür, tedarikçi borcu ters kayıtla kapanır, kayıt silinmez.
+- Ürünlerden satılan varsa geri alma yapılmaz ve hangi ürünün yetmediği yazılır.
+- Geri alınan fatura düzenlenip yeniden stoğa alınabilir ya da iptal edilebilir.
+
 ## [1.14.55]
 
 - Kontrol bekleyen (uyarılı) fatura artık tedarikçi hesabına işlenmiyor; önce kontrol edip onaylamanız isteniyor.
