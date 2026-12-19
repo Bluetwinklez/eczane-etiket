@@ -10,11 +10,20 @@ on:
     branches: [ "main" ]
     paths: [ "web/**", ".github/workflows/web-test.yml" ]
   workflow_call:
+    inputs:
+      surum_kapisi:
+        description: "Yalniz Windows surum hiz kapisini calistir (release.yml cagirir)"
+        type: boolean
+        default: false
+      ref:
+        description: "Hiz kapisinda denetlenecek etiket ya da commit (bos: tetikleyen commit)"
+        type: string
+        default: ""
   workflow_dispatch:
 
 jobs:
   test:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: ${{ !inputs.surum_kapisi && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     name: Eczam Web (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     strategy:
@@ -57,7 +66,7 @@ jobs:
       run: npm run test:csp
 
   e2e:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: ${{ !inputs.surum_kapisi && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     name: Eczam Web ve Mobil (Playwright)
     runs-on: ubuntu-latest
     defaults:
@@ -94,7 +103,7 @@ jobs:
       run: npm run test:e2e
 
   hiz-kapisi:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: ${{ !inputs.surum_kapisi && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     name: Hiz Kapisi (Kisa PR)
     runs-on: ubuntu-latest
     defaults:
@@ -140,7 +149,8 @@ jobs:
 
   hiz-surum-kapisi:
     name: Hiz Kapisi (Windows Surum)
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    # surum-yayinla.yml -> release.yml yolunda github.ref refs/heads/main olur; kapi girdiyle acilir
+    if: ${{ inputs.surum_kapisi || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
     runs-on: [self-hosted, Windows, X64, eczam-hiz-fiziksel]
     timeout-minutes: 20
     defaults:
@@ -151,6 +161,7 @@ jobs:
     - name: Check out repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
+        ref: ${{ inputs.ref }}
         persist-credentials: false
 
     - name: Set up Node.js
