@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const paket = require('../package.json');
+const { duzMetin } = require('./surumNotlari');
 
 const KOK = path.join(__dirname, '..', '..');
 const KARARLI_ETIKET = /^v(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
@@ -75,6 +76,29 @@ function surumBilgisi() {
 
 // Git kaynak kurulumlari main'i, sihirbaz kurulumlari indirilebilir kararli paketi izler.
 const DEPO = 'Bluetwinklez/eczane-etiket';
+const EN_COK_NOT = 30;
+const EN_COK_ALT = 10;
+
+// Yayın açıklaması (CHANGELOG bölümü) yalnızca düz metin maddelere çevrilir; HTML üretilmez.
+function notMaddeleri(govde) {
+  if (typeof govde !== 'string') return [];
+  const maddeler = [];
+  let son = null;
+  for (const satir of govde.slice(0, 20000).split(/\r?\n/)) {
+    const m = /^(\s*)[-*]\s+(.+)$/.exec(satir);
+    if (!m) continue;
+    const metin = duzMetin(m[2]);
+    if (!metin) continue;
+    if (m[1].replace(/\t/g, '  ').length >= 2 && son) {
+      if (son.alt.length < EN_COK_ALT) son.alt.push(metin);
+      continue;
+    }
+    if (maddeler.length >= EN_COK_NOT) break;
+    son = { baslik: metin, alt: [] };
+    maddeler.push(son);
+  }
+  return maddeler;
+}
 async function guncellemeKontrol(fetchFn = fetch, yerel = surumBilgisi()) {
   const sihirbaz = yerel.kurulum === 'sihirbaz';
   if ((!sihirbaz && (yerel.kurulum !== 'git' || !COMMIT.test(yerel.commit))) ||
@@ -95,16 +119,19 @@ async function guncellemeKontrol(fetchFn = fetch, yerel = surumBilgisi()) {
       if (!tamKurulumPaketi(v)) {
         return { durum: 'bilinmiyor', aciklama: 'Kararlı sürümde kurulum dosyası ve SHA-256 özeti birlikte bulunamadı', yerel };
       }
-      const uzak = { etiket: v.tag_name, tarih: v.published_at };
+      const exe = v.assets.find((asset) => asset.name === 'Eczam-Kurulum.exe');
+      const uzak = { etiket: v.tag_name, tarih: v.published_at, boyut: exe.size, notlar: notMaddeleri(v.body) };
       const dahaYeni = etiketKarsilastir(uzak.etiket, yerel.etiket) > 0;
       return { durum: dahaYeni ? 'yeni_surum_var' : 'guncel', yerel, uzak };
     }
     if (!v || !COMMIT.test(v.sha)) return { durum: 'kontrol_edilemedi', aciklama: 'GitHub geçerli commit döndürmedi', yerel };
-    const uzak = { commit: v.sha, kisa: String(v.sha || '').slice(0, 7), tarih: v.commit && v.commit.committer && v.commit.committer.date, mesaj: v.commit && String(v.commit.message || '').split('\n')[0] };
+    const mesaj = v.commit ? duzMetin(String(v.commit.message || '').split('\n')[0]).slice(0, 200) : '';
+    const uzak = { commit: v.sha, kisa: String(v.sha || '').slice(0, 7), tarih: v.commit && v.commit.committer && v.commit.committer.date, mesaj,
+      notlar: mesaj ? [{ baslik: mesaj, alt: [] }] : [] };
     return { durum: uzak.commit === yerel.commit ? 'guncel' : 'yeni_surum_var', yerel, uzak };
   } catch {
     return { durum: 'kontrol_edilemedi', aciklama: 'İnternet bağlantısı yok veya GitHub yanıt vermedi', yerel };
   }
 }
 
-module.exports = { surumBilgisi, guncellemeKontrol, gitCommit, kurulumBilgisi };
+module.exports = { surumBilgisi, guncellemeKontrol, gitCommit, kurulumBilgisi, etiketKarsilastir, notMaddeleri, DEPO, KARARLI_ETIKET, COMMIT };

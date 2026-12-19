@@ -1,10 +1,11 @@
-# Otomatik surum: main'e her birlesmede CHANGELOG.md'deki "## [Yayınlanmamış]" bolumune bakar.
-# Bolumde en az bir madde varsa surumu artirir (patch), main'e commit'ler, vX.Y.Z etiketini atar ve
-# release.yml + kurulum-sihirbazi.yml'yi AYNI kosuda workflow_call ile cagirir. Bolum yoksa/bossa hicbir sey yapmaz.
+# Otomatik surum: main'e her birlesmede degisiklikler/*.md parcalarina (ve eski usul CHANGELOG.md
+# "## [Yayınlanmamış]" bolumune) bakar. Bekleyen madde varsa surumu artirir (patch); tool/surum-notu.js
+# yeni "## [X.Y.Z]" bolumunu yazar ve parca dosyalarini siler (ayni commit'te), main'e commit'ler, vX.Y.Z etiketini atar ve
+# release.yml + kurulum-sihirbazi.yml'yi AYNI kosuda workflow_call ile cagirir. Bekleyen madde yoksa hicbir sey yapmaz.
 #
 # Sir/PAT gerekmez: GITHUB_TOKEN ile atilan etiket ve push baska is akisini TETIKLEMEZ; bu yuzden
 # derleme is akislari workflow_call ile cagrilir. Ayni nedenle surum commit'i bu is akisini yeniden
-# baslatmaz; baslatsaydi da bolum artik bos oldugu icin yeni surum cikmazdi.
+# baslatmaz; baslatsaydi da parcalar silindigi icin yeni surum cikmazdi.
 name: Surum Yayinla
 
 on:
@@ -18,7 +19,7 @@ on:
         options: [ patch, minor ]
         default: patch
       zorla:
-        description: "[Yayınlanmamış] maddesi olmasa da bakim surumu cikar"
+        description: "Bekleyen madde olmasa da bakim surumu cikar"
         type: boolean
         default: false
 
@@ -63,11 +64,13 @@ jobs:
 
         artir() {
           SURUM="$(node tool/surum-notu.js --artir "$ARTIR" $ZORLA)"
+          # Surume islenen degisiklik parcalari ayni commit'te silinir
+          git add -A -- degisiklikler
         }
 
         artir
         if [ -z "$SURUM" ]; then
-          echo "CHANGELOG.md [Yayınlanmamış] bolumunde madde yok; surum cikarilmadi." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "degisiklikler/ klasorunde ve CHANGELOG.md [Yayınlanmamış] bolumunde bekleyen madde yok; surum cikarilmadi." | tee -a "$GITHUB_STEP_SUMMARY"
           exit 0
         fi
         ETIKET="v$SURUM"

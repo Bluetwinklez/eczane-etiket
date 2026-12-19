@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { surumNotu, yayinlanmamis, sonrakiSurum, changelogSurumYap, surumArtir, calistir } = require('../../tool/surum-notu');
+const { surumNotu, yayinlanmamis, sonrakiSurum, changelogSurumYap, surumArtir, calistir, parcalariOku, bekleyen } = require('../../tool/surum-notu');
 
 const KOK = path.join(__dirname, '..', '..');
 const ORNEK = [
@@ -130,4 +130,73 @@ test('surum-notu: uyuşmayan sürüm dosyaları sürümü durdurur', () => {
   assert.match(oku(k, 'CHANGELOG.md'), /Yayınlanmamış/);
   const k2 = sahteDepo(ORNEK.replace('## [1.2.2]', '## [1.2.4]'));
   assert.throws(() => surumArtir(k2, 'patch'), /zaten var/);
+});
+
+const TEMIZ = ORNEK.replace('## [Yayınlanmamış]\n\n### Fatura\n\n- Yeni madde.\n\n', '');
+
+function parcaYaz(k, ad, metin, eol = '\n') {
+  fs.mkdirSync(path.join(k, 'degisiklikler'), { recursive: true });
+  fs.writeFileSync(path.join(k, 'degisiklikler', ad), metin.replace(/\n/g, eol));
+}
+
+test('surum-notu: yalnız parça dosyası sürüm çıkarır, gruplar ve dosya adı sırası korunur, parçalar silinir', () => {
+  const k = sahteDepo(TEMIZ);
+  parcaYaz(k, 'README.md', '# Açıklama\n- bu madde sayılmaz\n');
+  parcaYaz(k, 'b-stok.md', '<!-- bolum: Stok -->\n- Stok maddesi.\n');
+  parcaYaz(k, 'a-fatura.md', '<!-- bolum: Fatura -->\n- Fatura bir.\n- Fatura iki.\n');
+  parcaYaz(k, 'c-fatura.md', '<!-- bolum: Fatura -->\n- Fatura üç.\n');
+  parcaYaz(k, 'd-genel.md', '- Genel madde.\n');
+  assert.deepEqual(bekleyen(oku(k, 'CHANGELOG.md'), parcalariOku(k)).madde, 5);
+  const sonuc = surumArtir(k, 'patch');
+  assert.equal(sonuc.yeni, '1.2.4');
+  assert.deepEqual(sonuc.silinen, ['degisiklikler/a-fatura.md', 'degisiklikler/b-stok.md', 'degisiklikler/c-fatura.md', 'degisiklikler/d-genel.md']);
+  assert.equal(surumNotu(oku(k, 'CHANGELOG.md'), '1.2.4'),
+    '- Genel madde.\n\n### Fatura\n\n- Fatura bir.\n- Fatura iki.\n- Fatura üç.\n\n### Stok\n\n- Stok maddesi.');
+  assert.deepEqual(fs.readdirSync(path.join(k, 'degisiklikler')), ['README.md']);
+  assert.ok(oku(k, 'CHANGELOG.md').indexOf('## [1.2.4]') < oku(k, 'CHANGELOG.md').indexOf('## [1.2.3]'));
+  assert.equal(JSON.parse(oku(k, 'web/package.json')).version, '1.2.4');
+  assert.equal(surumArtir(k, 'patch'), null);
+});
+
+test('surum-notu: yalnız eski usul [Yayınlanmamış] hâlâ çalışır (parça klasörü olmasa da)', () => {
+  const k = sahteDepo(ORNEK);
+  assert.equal(surumArtir(k, 'patch').yeni, '1.2.4');
+  assert.equal(surumNotu(oku(k, 'CHANGELOG.md'), '1.2.4'), '### Fatura\n\n- Yeni madde.');
+});
+
+test('surum-notu: parça ve eski bölüm birlikte tek sürüm bölümünde toplanır, eski başlık kalkar', () => {
+  const k = sahteDepo(ORNEK);
+  parcaYaz(k, 'x.md', '<!-- bolum: Stok -->\n- Parça maddesi.\n');
+  const d = bekleyen(oku(k, 'CHANGELOG.md'), parcalariOku(k));
+  assert.deepEqual([d.madde, d.parca, d.bekliyor], [2, 1, true]);
+  surumArtir(k, 'patch');
+  const c = oku(k, 'CHANGELOG.md');
+  assert.doesNotMatch(c, /Yayınlanmamış/);
+  assert.equal(surumNotu(c, '1.2.4'), '### Fatura\n\n- Yeni madde.\n\n### Stok\n\n- Parça maddesi.');
+  assert.equal(surumNotu(c, '1.2.3'), '### Stok\n\n- Eski madde.');
+});
+
+test('surum-notu: bekleyen yoksa (boş klasör, yalnız README) hiçbir şeye dokunulmaz', () => {
+  const k = sahteDepo(TEMIZ);
+  parcaYaz(k, 'README.md', '- örnek\n');
+  const once = oku(k, 'CHANGELOG.md');
+  assert.equal(surumArtir(k, 'patch'), null);
+  assert.equal(oku(k, 'CHANGELOG.md'), once);
+  assert.ok(fs.existsSync(path.join(k, 'degisiklikler', 'README.md')));
+  assert.equal(JSON.parse(oku(k, 'web/package.json')).version, '1.2.3');
+  let cikti = '';
+  calistir(['--durum'], k, { write: (s) => { cikti += s; } });
+  assert.equal(cikti, '0\n');
+});
+
+test('surum-notu: parçalarla CRLF CHANGELOG satır sonu korunur ve --durum parçaları sayar', () => {
+  const k = sahteDepo(TEMIZ, '1.2.3', '\r\n');
+  parcaYaz(k, 'a.md', '<!-- bolum: Fatura -->\r\n- Bir.\r\n- İki.\r\n', '\r\n');
+  let cikti = '';
+  calistir(['--durum'], k, { write: (s) => { cikti += s; } });
+  assert.equal(cikti, '2\n');
+  surumArtir(k, 'patch');
+  const c = oku(k, 'CHANGELOG.md');
+  assert.ok(!/[^\r]\n/.test(c), 'satır sonları korunur');
+  assert.equal(surumNotu(c, '1.2.4'), '### Fatura\n\n- Bir.\n- İki.');
 });
