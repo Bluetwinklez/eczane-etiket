@@ -1069,7 +1069,8 @@ function ikiSatirKalemCoz(adSatiri, hucreler, toptanci) {
       // Sütunlar doğrulanamıyorsa DSF güvenilmez: miktar ve tutar kalır, birim fiyat uydurulmaz
       kalem.birim_fiyat = null;
     }
-    else if (psfHucre >= dsf) kalem.psf = psfHucre;
+    // Tek kuruş basamağı OCR kesintisi olabilir. Eksik basamağı sıfır varsayma.
+    else if (psfHucre >= dsf && !/[.,]\d$/.test(hucreler[0].ham)) kalem.psf = psfHucre;
     if (oranIsk || netDsf) kalem.iskonto_orani = isk;
     if (brut && tutarIsk && isk > 0) {
       // İskonto tutar olarak yazılır; iki haneli yüzdeye çevrilince tutar kuruşu kayıyorsa birim fiyat net (iskontolu) alınır
@@ -1501,12 +1502,14 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
   }
   // Satır vadeleri başlık okunduktan sonra ayıklanır; kalem çözümü vade sayısını görmez
   const satirVadeGunleri = vadeSutunuAyikla(cozum);
+  // Depo fişinde tablo başlığından önceki üst bilgiler ürün kalemi değildir.
+  const tabloBas = cozum.findIndex((s) => toptanciBaslikMi(s));
   const kalemlerHam = [];
   const kalemSatirlari = [];
   let aktifKalem = null;
   let devamSayisi = 0;
   let toptanci = false;
-  for (let i = 0; i < satirlar.length; i++) {
+  for (let i = Math.max(0, tabloBas); i < satirlar.length; i++) {
     const satir = cozum[i];
     if (!satir || sayfaAyirici.test(satir) || (ozetBas >= 0 && i >= ozetBas)) {
       aktifKalem = null;
@@ -1530,7 +1533,12 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
       continue;
     }
 
-    if (toptanciBaslikMi(satir)) toptanci = true;
+    if (toptanciBaslikMi(satir)) {
+      toptanci = true;
+      aktifKalem = null;
+      devamSayisi = 0;
+      continue;
+    }
     aktifKalem = bulanikSatir[i] ? null : kalemSatiriCoz(satir, gurultulu);
     devamSayisi = 0;
     if (!aktifKalem && !bulanikSatir[i] && adSatiriMi(satir) && (!gurultulu || urunAdiMakulMu(adKuyrukTemizle(satir.replace(/^\s*\d{1,3}[.)]?\s+/, ''))))) {
@@ -1559,6 +1567,17 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
     if (aktifKalem) {
       kalemlerHam.push(aktifKalem);
       kalemSatirlari.push({ satir: i, devam: [], meta: aktifKalem._meta });
+    }
+  }
+
+  // Geçerli kalem varken miktarsız, sıfır/boş tutarlı OCR kırıntılarını kaynaklarıyla birlikte ele.
+  if (kalemlerHam.some((k) => k.miktar > 0 || (k.tutar != null && k.tutar !== 0))) {
+    for (let i = kalemlerHam.length - 1; i >= 0; i--) {
+      const k = kalemlerHam[i];
+      if (!k.miktar && (k.tutar == null || k.tutar === 0)) {
+        kalemlerHam.splice(i, 1);
+        kalemSatirlari.splice(i, 1);
+      }
     }
   }
 

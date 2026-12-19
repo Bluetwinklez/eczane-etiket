@@ -260,12 +260,21 @@ const sayiEsit = (a, b) => (a ?? null) === (b ?? null) || (a !== null && b !== n
 // cevabı bu biçimde değilse yanlış olan yapay zekâdır; fark sayılmaz.
 const eBelgeNo = (v) => /^[A-Z0-9]{3}20\d{2}\d{9}$/.test(String(v ?? '').replace(/\s+/g, '').toLocaleUpperCase('tr-TR'));
 
+function ocrBelgeNoEsit(a, b) {
+  const rakam = { O: '0', Q: '0', I: '1', L: '1', S: '5', B: '8', Z: '2' };
+  const katla = (v) => String(v ?? '').replace(/\s+/g, '').toLocaleUpperCase('tr-TR')
+    .replace(/[OQILSBZ]/g, (h) => rakam[h]);
+  const no = katla(a);
+  return /^[A-Z0-9]{16}$/.test(no) && no === katla(b);
+}
+
 // Kritik alanlar: fatura no, tarih, vade, toplam, KDV, KDV hariç, kalem sayısı ve her kalemin miktar/tutar/barkodu
 function kritikFarklar(yerel, yz) {
   const a = yerel.baslik;
   const b = yz.baslik;
   const farklar = [];
-  if (!metinEsit(a.fatura_no, b.fatura_no) && !(eBelgeNo(a.fatura_no) && !eBelgeNo(b.fatura_no))) farklar.push('fatura_no');
+  if (!metinEsit(a.fatura_no, b.fatura_no) && !ocrBelgeNoEsit(a.fatura_no, b.fatura_no)
+    && !(eBelgeNo(a.fatura_no) && !eBelgeNo(b.fatura_no))) farklar.push('fatura_no');
   if ((a.tarih || null) !== (b.tarih || null)) farklar.push('tarih');
   if ((a.vade_tarihi || null) !== (b.vade_tarihi || null)) farklar.push('vade_tarihi');
   for (const alan of ['toplam', 'kdv', 'kdv_haric']) if (!paraEsit(a[alan], b[alan])) farklar.push(alan);
