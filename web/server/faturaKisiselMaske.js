@@ -1,18 +1,21 @@
 // Fatura belgesi dış yapay zekâ hizmetine gitmeden önce kişisel bilgiyi maskeler (eczacı kararı: kalıcı izin
 // verilse de kişisel bilgi üçüncü tarafa gitmez). Yalnız gönderilen kopya değişir; özgün belge ve sayfa dosyası aynı kalır.
 // - Metin: satır satır taranır, bulunan bölüm "[TC]" gibi tür adıyla değişir.
-// - Görüntü: sunucudaki yerel OCR (tesseract.js, Türkçe dil verisi paketten; internet gerekmez) satır ve kelime
-//   kutularını verir; kişisel bilgi taşıyan kutular siyahla kapatılır ve kopya gri tonlu PNG olarak gönderilir.
-//   OCR çalışmazsa ya da sayfada konum bulunamazsa belge gönderilmez (maskelenemedi).
-// Bulunan türler: tc (11 hane + sağlama; etiketli 11 hane de), telefon, eposta, iban, kisi_adi, kisi_adresi.
-// Firma unvanı, VKN (10 hane) ve firma adresi fatura için gereklidir, kalır. TC'nin göründüğü blokta (şahıs şirketi
-// ya da gerçek kişi alıcı/satıcı; eczane de) firma unvanı taşımayan ad satırı ve açık adres maskelenir; yalnız kişi
-// adı görünen blokta adres, blokta firma yoksa maskelenir. Eczane unvanına bitişik ad satırı eczacının adıdır.
+// - Görüntü: sunucudaki yerel OCR (PP-OCRv5, faturaSayfaOcr; modeller depoda, internet gerekmez) döndürülmüş kelime
+//   kutularını verir; eğik fotoğraf ve termal fiş de okunur. Modeller yüklenemezse ya da görüntü çözülemezse tesseract.js
+//   yedeği kullanılır. Kişisel bilgi kutuları siyahla kapatılır; kişi adı (eczacı adı) beyazla silinip yerine ayarlardaki
+//   eczane adı yazılır. Kopya gri tonlu PNG olarak gönderilir. OCR çalışmazsa ya da konum bulunamazsa belge gönderilmez.
+// Eczacı kararı: yalnız ALICININ açık adresi, telefonu, e-postası, TC ve VKN/TCKN'si kapanır; satıcı VKN'si, fatura no,
+// tarihler, ETTN, kalem tablosu ve toplamlar okunur kalır. TC her yerde kapanır. Alıcı bloğu SAYIN/ALICI başlığından,
+// eczane unvanından ya da TC/kişi adı görünen satırdan başlar (satirlariTara).
 // Görüntüde OCR satırları önce sütunlara bölünür (sutunlaraBol): yan sütundaki Fatura No / tarih bloğa karışmaz.
 const zlib = require('node:zlib');
 const path = require('node:path');
+const { jpegGri } = require('./jpegGri');
+const { yaziHazirla, yerlesim, murekkep } = require('./bitmapYazi');
+const sayfaOcr = require('./faturaSayfaOcr');
 
-const TUR_ETIKETI = { tc: '[TC]', telefon: '[TELEFON]', eposta: '[E-POSTA]', iban: '[IBAN]', kisi_adi: '[KISI]', kisi_adresi: '[ADRES]' };
+const TUR_ETIKETI = { tc: '[TC]', vkn: '[VKN]', telefon: '[TELEFON]', eposta: '[E-POSTA]', iban: '[IBAN]', kisi_adi: '[KISI]', kisi_adresi: '[ADRES]' };
 const TURLER = Object.keys(TUR_ETIKETI);
 
 // ---- TC kimlik numarası sağlama kontrolü (yalnız tespit için; başka doğrulamaya bağlı değildir) ----
@@ -60,6 +63,11 @@ const TEL_ETIKETI = kelimeDeseni('TEL\\.?|TELEFON|GSM|CEP|FAKS|FAX');
 const EPOSTA_ETIKETI = kelimeDeseni('E-?\\s?POSTA|E-?\\s?MAIL|MAIL');
 const IBAN_ETIKETI = kelimeDeseni('IBAN');
 const TABLO_BASLIGI = kelimeDeseni('MIKTAR\\w*|FIYAT\\w*|TUTAR\\w*|BARKOD\\w*|ISKONTO\\w*|KDV');
+// Alıcı bloğu başlığı, satıcı başlığı, belge bilgisi (alıcı bloğunu keser) ve satır içi eczacı etiketi
+const ALICI_CAPA = /^\s*(?:SAYIN|ALICI|MUSTERI)(?![A-Z0-9])/;
+const SATICI = /^\s*(?:SATICI|DUZENLEYEN|GONDEREN)(?![A-Z0-9])/;
+const BELGE_BILGISI = kelimeDeseni('ETTN|FATURA\\w*|IRSALIYE\\w*|SENARYO\\w*|TARIH\\w*|SIPARIS\\w*|DUZENLEME|SAAT\\w*|BELGE\\w*');
+const ECZ_ETIKETI = /(?<![A-Z0-9])(?:ECZ\.|ECZACI)(?![A-Z0-9])\s*:?\s*/g;
 
 // Önünde harf olan sayı telefon değildir ("Fatura No: ODP2026000004512", "IRS2026000123")
 const TELEFON = /(?<![\p{L}\d+])(?:\+?90[\s.-]?)?\(?0?[2-5]\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}(?!\d)/gu;
@@ -153,10 +161,14 @@ function kayitliAdlar(metin, adlar) {
   return bulgular;
 }
 
-// Satır listesinde bulgular. satirlar: [{ metin, bolge?, x?, genislik? }] (bolge: aynı paragraf/sütun kimliği).
+// Satır listesinde bulgular. satirlar: [{ metin, bolge?, x?, y?, genislik?, yukseklik? }] (bolge: aynı paragraf/sütun).
+// Eczacı kararı: yalnız ALICININ açık adresi, telefonu, e-postası, TC ve VKN/TCKN'si kapanır; kişi adları (eczacı adı)
+// gizlenir. Satıcı VKN'si, fatura no, tarihler, ETTN, kalem tablosu ve toplamlar okunur kalır. TC (sağlaması tutan ya da
+// etiketli 11 hane) her yerde kapanır: gerçek kişinin kimliğidir.
 // Döner: her satır için bulgu listesi.
 function satirlariTara(satirlar, { adlar = null } = {}) {
-  const sonuc = satirlar.map((s) => [...satirBulgulari(s.metin), ...kayitliAdlar(s.metin, adlar)]);
+  const dogrudan = satirlar.map((s) => satirBulgulari(s.metin));
+  const sonuc = dogrudan.map((liste, i) => [...liste.filter((b) => b.tur === 'tc'), ...kayitliAdlar(satirlar[i].metin, adlar)]);
   const tumSatir = (i, tur) => sonuc[i].push({ tur, bas: 0, son: satirlar[i].metin.length });
   // Etiketli ad: "Sayın: Ad Soyad" ya da etiket tek başına ve ad alt satırda
   satirlar.forEach((s, i) => {
@@ -169,15 +181,27 @@ function satirlariTara(satirlar, { adlar = null } = {}) {
       tumSatir(i + 1, 'kisi_adi');
     }
   });
-  // Kişi bloğu: TC ya da kişi adı görünen satırın bloğu. Blok aynı sütunda, arada boşluk olmadan yukarı/aşağı
-  // ilerler; tablo başlığında, firma VKN satırında (10 hane) ve boşlukta durur, yukarıda firma unvanını alıp durur.
-  // Böylece yan sütun (Fatura No, tarih, senaryo) ve üstteki satıcı bilgileri bloğa girmez.
+  // Satır içinde "Ecz. Ad Soyad" (eczane unvanıyla aynı satırda da olabilir)
+  satirlar.forEach((s, i) => {
+    for (const m of katla(s.metin).matchAll(ECZ_ETIKETI)) {
+      const bas = m.index + m[0].length;
+      const kalan = s.metin.slice(bas).split(/\s{2,}/)[0];
+      const kelimeler = kalan.trim().split(/\s+/).slice(0, 4);
+      for (let n = kelimeler.length; n >= 2; n--) {
+        const aday = kelimeler.slice(0, n).join(' ');
+        if (!adaBenzer(aday)) continue;
+        const ilk = s.metin.indexOf(kelimeler[0], bas);
+        sonuc[i].push({ tur: 'kisi_adi', bas: ilk, son: s.metin.indexOf(kelimeler[n - 1], ilk) + kelimeler[n - 1].length });
+        break;
+      }
+    }
+  });
   const tabloBasligi = (t) => t.tablo === true || (katla(t.metin).match(new RegExp(TABLO_BASLIGI.source, 'g')) || []).length >= 2;
   const konumlu = satirlar.length > 0 && satirlar.every((t) => [t.x, t.y, t.genislik, t.yukseklik].every(Number.isFinite));
   const orta = (t) => t.y + t.yukseklik / 2;
   const yukseklikler = konumlu ? satirlar.map((t) => t.yukseklik).sort((a, b) => a - b) : [];
   const h = Math.max(1, yukseklikler[Math.floor(yukseklikler.length / 2)] || 1);
-  // Bir sonraki satır (yon: -1 yukarı, 1 aşağı); yoksa -1
+  // Bir sonraki satır (yon: -1 yukarı, 1 aşağı) aynı sütunda, arada boşluk olmadan; yoksa -1
   const komsu = (i, yon) => {
     if (!konumlu) {
       const j = i + yon;
@@ -194,20 +218,6 @@ function satirlariTara(satirlar, { adlar = null } = {}) {
     });
     return enIyi;
   };
-  const blok = (i) => {
-    const liste = [i];
-    for (const yon of [-1, 1]) {
-      if (yon < 0 && firmaMi(satirlar[i].metin)) continue;
-      for (let j = komsu(i, yon), adim = 0; j >= 0 && adim < 7; j = komsu(j, yon), adim++) {
-        const t = satirlar[j];
-        if (tabloBasligi(t) || vknSatiri(t.metin) || liste.includes(j)) break;
-        if (yon > 0 && firmaMi(t.metin)) break;
-        liste.push(j);
-        if (yon < 0 && firmaMi(t.metin)) break;
-      }
-    }
-    return liste.sort((a, b) => (konumlu ? orta(satirlar[a]) - orta(satirlar[b]) : a - b));
-  };
   const adEkle = (j) => {
     const metin = satirlar[j].metin;
     const etiket = AD_ETIKETI.exec(katla(metin));
@@ -216,25 +226,52 @@ function satirlariTara(satirlar, { adlar = null } = {}) {
     sonuc[j].push({ tur: 'kisi_adi', bas: etiket ? etiket[0].length : 0, son: metin.length });
     return true;
   };
+  const eczaneMi = (metin) => /ECZANE/.test(katla(metin));
   // Eczane unvanının hemen altındaki/üstündeki ad satırı eczacının adıdır ("DENEME ECZANESİ" / "AYŞE ÖRNEK")
   satirlar.forEach((s, i) => {
-    if (!/ECZANE/.test(katla(s.metin))) return;
+    if (!eczaneMi(s.metin)) return;
     for (const yon of [1, -1]) {
       const j = komsu(i, yon);
       if (j >= 0 && !tabloBasligi(satirlar[j])) adEkle(j);
     }
   });
-  const capalar = sonuc.map((liste) => liste.some((b) => b.tur === 'tc' || b.tur === 'kisi_adi'));
+  // Alıcı bloğu: "SAYIN"/"ALICI"/"MÜŞTERİ" başlığından, eczane unvanından ya da TC/kişi adı görünen satırdan başlar;
+  // aynı sütunda aşağı (en çok 10 satır) ilerler. Tabloda, belge bilgisinde (ETTN, Fatura No, tarih), satıcı başlığında ve
+  // eczane dışı firma unvanında durur. Yukarı en çok 3 satır çıkar; firma VKN satırında (satıcı bloğunun sonu) durur.
+  const durak = (t) => {
+    const k = katla(t.metin);
+    return tabloBasligi(t) || BELGE_BILGISI.test(k) || SATICI.test(k) || (firmaMi(t.metin) && !eczaneMi(t.metin));
+  };
+  const aliciBlok = (i) => {
+    const liste = [i];
+    if (!ALICI_CAPA.test(katla(satirlar[i].metin))) {
+      for (let j = komsu(i, -1), adim = 0; j >= 0 && adim < 3; j = komsu(j, -1), adim++) {
+        const t = satirlar[j];
+        if (durak(t) || vknSatiri(t.metin) || liste.includes(j)) break;
+        liste.push(j);
+        if (ALICI_CAPA.test(katla(t.metin))) break;
+      }
+    }
+    for (let j = komsu(i, 1), adim = 0; j >= 0 && adim < 10; j = komsu(j, 1), adim++) {
+      const t = satirlar[j];
+      if (durak(t) || liste.includes(j)) break;
+      liste.push(j);
+    }
+    return liste.sort((a, b) => (konumlu ? orta(satirlar[a]) - orta(satirlar[b]) : a - b));
+  };
+  const capalar = satirlar.map((s, i) => ALICI_CAPA.test(katla(s.metin)) || eczaneMi(s.metin)
+    || sonuc[i].some((b) => b.tur === 'tc' || b.tur === 'kisi_adi'));
   satirlar.forEach((s, i) => {
     if (!capalar[i]) return;
-    const satirlarBlok = blok(i);
-    // Gerçek kişi kimliği (TC) görünen blok kişinindir: eczane gibi şahıs işletmesinde de açık adres maskelenir
-    const tcVar = satirlarBlok.some((j) => sonuc[j].some((b) => b.tur === 'tc'));
-    const firmaVar = satirlarBlok.some((j) => firmaMi(satirlar[j].metin));
     let oncekiAdres = false;
-    for (const j of satirlarBlok) {
+    for (const j of aliciBlok(i)) {
       const metin = satirlar[j].metin;
-      const adres = (tcVar || !firmaVar) && (adresMi(metin) || (oncekiAdres && IL_ILCE.test(metin.trim())));
+      const katli = katla(metin);
+      sonuc[j].push(...dogrudan[j].filter((b) => b.tur === 'telefon' || b.tur === 'eposta' || b.tur === 'iban'));
+      const vkn = vknSatiri(metin);
+      if (vkn) for (const m of metin.matchAll(new RegExp(ON_HANE.source, 'g'))) sonuc[j].push({ tur: 'vkn', bas: m.index, son: m.index + m[0].length });
+      const kimlikSatiri = vkn || TC_ETIKETI.test(katli) || VKN_ETIKETI.test(katli);
+      const adres = !kimlikSatiri && !eczaneMi(metin) && (adresMi(metin) || (oncekiAdres && IL_ILCE.test(metin.trim())));
       if (!adEkle(j) && adres) tumSatir(j, 'kisi_adresi');
       oncekiAdres = adres;
     }
@@ -470,11 +507,22 @@ function kucult(resim, sinir = 2000) {
   return { genislik: g, yukseklik: h, gri: yeni };
 }
 
-// Bir satırın bulgularını kelime kutularına çevirir; kelime yoksa satır kutusu kapatılır
-function satirKutulari(satir, bulgular) {
+// Eğiklik düzeltilmiş dikdörtgeni ({ x, y, genislik, yukseklik }, sayfa eğimi egim kadar döndürülmüş çerçevede) görüntüdeki
+// döndürülmüş kutuya çevirir: { cx, cy, w, h, aci }
+function donukKutu(r, egim = 0) {
+  const c = Math.cos(egim);
+  const s = Math.sin(egim);
+  const mx = r.x + r.genislik / 2;
+  const my = r.y + r.yukseklik / 2;
+  return { cx: mx * c - my * s, cy: mx * s + my * c, w: r.genislik, h: r.yukseklik, aci: egim };
+}
+
+// Bir satırın bulgularını boyanacak bölgelere çevirir: kişi adı tek beyaz bölge (üstüne eczane adı yazılır), diğerleri
+// kelime kelime siyah. Kelime bulunamazsa satırın tamamı kapanır. Döner: [{ kutu, beyaz }]
+function satirKutulari(satir, bulgular, egim = 0) {
   if (!bulgular.length) return [];
   const kelimeler = Array.isArray(satir.kelimeler) ? satir.kelimeler : [];
-  const kutular = [];
+  const bolgeler = [];
   // Kelimelerin satır metnindeki konumu (metin kelimelerin boşlukla birleşimidir)
   let imlec = 0;
   const konumlu = kelimeler.map((k) => {
@@ -485,10 +533,82 @@ function satirKutulari(satir, bulgular) {
   });
   for (const b of bulgular) {
     const eslesen = konumlu.filter((k) => k.bulundu && k.son > b.bas && k.bas < b.son);
-    if (eslesen.length) kutular.push(...eslesen);
-    else kutular.push(satir);
+    if (!eslesen.length) {
+      bolgeler.push({ kutu: satir.kutu || donukKutu(satir, egim), beyaz: b.tur === 'kisi_adi' });
+    } else if (b.tur === 'kisi_adi') {
+      const x = Math.min(...eslesen.map((k) => k.x));
+      const y = Math.min(...eslesen.map((k) => k.y));
+      const x1 = Math.max(...eslesen.map((k) => k.x + k.genislik));
+      const y1 = Math.max(...eslesen.map((k) => k.y + k.yukseklik));
+      const tek = eslesen.length === 1 && eslesen[0].kutu;
+      bolgeler.push({ kutu: tek || donukKutu({ x, y, genislik: x1 - x, yukseklik: y1 - y }, egim), beyaz: true });
+    } else {
+      for (const k of eslesen) bolgeler.push({ kutu: k.kutu || donukKutu(k, egim), beyaz: false });
+    }
   }
-  return kutular;
+  return bolgeler;
+}
+
+// Bölgeleri boyar (kenarlara pay bırakılır; döndürülmüş kutu): siyah bölge kapatılır; beyaz bölge silinip içine eczane adı
+// siyah yazıyla, kutuya sığdırılarak yazılır. Önce beyazlar, sonra siyahlar: çakışmada siyah kazanır.
+function boya(resim, bolgeler, yazi = 'ECZANE') {
+  const { genislik, yukseklik, gri } = resim;
+  const glifler = yaziHazirla(String(yazi || '').trim() || 'ECZANE');
+  for (const b of [...bolgeler.filter((x) => x.beyaz), ...bolgeler.filter((x) => !x.beyaz)]) {
+    const { cx, cy, aci = 0 } = b.kutu;
+    const pay = Math.max(2, Math.round(b.kutu.h * 0.25));
+    const W = b.kutu.w + 2 * pay;
+    const H = b.kutu.h + 2 * pay;
+    const c = Math.cos(aci);
+    const s = Math.sin(aci);
+    const ex = (Math.abs(W * c) + Math.abs(H * s)) / 2;
+    const ey = (Math.abs(W * s) + Math.abs(H * c)) / 2;
+    const yer = b.beyaz ? yerlesim(glifler, W, H) : null;
+    const y0 = Math.max(0, Math.floor(cy - ey));
+    const y1 = Math.min(yukseklik, Math.ceil(cy + ey));
+    const x0 = Math.max(0, Math.floor(cx - ex));
+    const x1 = Math.min(genislik, Math.ceil(cx + ex));
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const dx = x + 0.5 - cx;
+        const dy = y + 0.5 - cy;
+        const u = dx * c + dy * s;
+        const v = -dx * s + dy * c;
+        if (Math.abs(u) > W / 2 || Math.abs(v) > H / 2) continue;
+        gri[y * genislik + x] = b.beyaz && !murekkep(glifler, yer, u + W / 2, v + H / 2) ? 255 : 0;
+      }
+    }
+  }
+  return resim;
+}
+
+// PP-OCR kelimelerini (döndürülmüş kutu) sayfa eğimi düzeltilmiş çerçevede satırlara dizer. Kelime: { metin, x, y,
+// genislik, yukseklik, kutu } (x..: düzeltilmiş çerçeve; kutu: görüntüdeki döndürülmüş kutu).
+function ppSatirlari(kelimeler, egim = 0) {
+  const c = Math.cos(egim);
+  const s = Math.sin(egim);
+  const duz = kelimeler.filter((k) => k.metin && k.kutu).map((k) => {
+    const mx = k.kutu.cx * c + k.kutu.cy * s;
+    const my = -k.kutu.cx * s + k.kutu.cy * c;
+    return { metin: k.metin, x: mx - k.kutu.w / 2, y: my - k.kutu.h / 2, genislik: k.kutu.w, yukseklik: k.kutu.h, kutu: k.kutu };
+  });
+  const gruplar = [];
+  for (const k of duz.sort((a, b) => a.y + a.yukseklik / 2 - (b.y + b.yukseklik / 2))) {
+    const m = k.y + k.yukseklik / 2;
+    const g = gruplar.find((x) => Math.abs(m - x.m) < Math.min(k.yukseklik, x.h) * 0.45);
+    if (g) {
+      g.k.push(k);
+      g.m = (g.m * (g.k.length - 1) + m) / g.k.length;
+    } else gruplar.push({ m, h: k.yukseklik, k: [k] });
+  }
+  return gruplar.map((g) => {
+    const sirali = g.k.sort((a, b) => a.x - b.x);
+    const x = Math.min(...sirali.map((k) => k.x));
+    const y = Math.min(...sirali.map((k) => k.y));
+    const x1 = Math.max(...sirali.map((k) => k.x + k.genislik));
+    const y1 = Math.max(...sirali.map((k) => k.y + k.yukseklik));
+    return { metin: sirali.map((k) => k.metin).join(' '), x, y, genislik: x1 - x, yukseklik: y1 - y, bolge: 0, kelimeler: sirali };
+  }).sort((a, b) => a.y - b.y);
 }
 
 // OCR satırını sütunlara böler. Fotoğrafta (eğik sayfa, iki sütunlu başlık) tesseract soldaki alıcı satırını aynı
@@ -574,21 +694,51 @@ const NEDEN_METNI = {
   goruntu_cozulemedi: 'sayfa görüntüsü işlenemedi'
 };
 
-// Gönderilecek sayfaları maskeler. gorseller: [{ tur, veri }]; ocr: test için yerine geçen OCR işlevi.
+// Sayfa görüntüsünü gri tona çözer (PNG ya da temel JPEG); çözülemezse null (tesseract yoluna geçilir)
+function goruntuCoz(veri) {
+  try {
+    if (Buffer.isBuffer(veri) && veri[0] === 0xff && veri[1] === 0xd8) return jpegGri(veri);
+    return pngCoz(veri);
+  } catch {
+    return null;
+  }
+}
+
+// Gönderilecek sayfaları maskeler. gorseller: [{ tur, veri }]; ocr: test için yerine geçen OCR işlevi ({ png, satirlar }).
+// eczaneAdi: kişi adının yerine yazılacak ad (ayarlardaki şube/eczane adı; yoksa "ECZANE").
+// Yerel OCR: PP-OCRv5 (faturaSayfaOcr, döndürülmüş kutular); modeller yüklenemezse ya da görüntü çözülemezse tesseract.
 // Döner: { gorseller: [{ tur: 'image/png', veri, maskeli: true }], turler } ya da MaskeHatasi fırlatır.
-async function gorselleriMaskele(gorseller, { ocr = null, adlar = null } = {}) {
+async function gorselleriMaskele(gorseller, { ocr = null, adlar = null, eczaneAdi = null } = {}) {
   if (!Array.isArray(gorseller) || !gorseller.length) throw new MaskeHatasi('konum_yok', NEDEN_METNI.konum_yok);
   let isci = null;
+  let ppYok = false;
   const turler = new Set();
   const cikti = [];
   try {
     for (const g of gorseller) {
       let okuma;
+      let resim = null;
+      let egim = 0;
       try {
         if (ocr) okuma = await ocr(g.veri, g.tur);
         else {
-          isci ??= await ocrIscisi();
-          okuma = await yerelSayfaOcr(g.veri, isci);
+          resim = goruntuCoz(g.veri);
+          if (resim && !ppYok) {
+            try {
+              await sayfaOcr.yukle();
+            } catch {
+              ppYok = true;
+            }
+          }
+          if (resim && !ppYok) {
+            const pp = await sayfaOcr.oku(resim);
+            egim = pp.egim;
+            okuma = { satirlar: ppSatirlari(pp.kelimeler, egim) };
+          } else {
+            resim = null;
+            isci ??= await ocrIscisi();
+            okuma = await yerelSayfaOcr(g.veri, isci);
+          }
         }
       } catch {
         throw new MaskeHatasi('ocr_calismadi', NEDEN_METNI.ocr_calismadi);
@@ -596,19 +746,20 @@ async function gorselleriMaskele(gorseller, { ocr = null, adlar = null } = {}) {
       const satirlar = sutunlaraBol((okuma?.satirlar || []).filter((s) => s && typeof s.metin === 'string' && [s.x, s.y, s.genislik, s.yukseklik].every(Number.isFinite)));
       const yaziHarfi = satirlar.reduce((t, s) => t + s.metin.replace(/[^\p{L}\p{N}]/gu, '').length, 0);
       if (satirlar.length < 2 || yaziHarfi < 15) throw new MaskeHatasi('konum_yok', NEDEN_METNI.konum_yok);
-      let resim;
-      try {
-        resim = pngCoz(okuma.png);
-      } catch {
-        throw new MaskeHatasi('goruntu_cozulemedi', NEDEN_METNI.goruntu_cozulemedi);
+      if (!resim) {
+        try {
+          resim = pngCoz(okuma.png);
+        } catch {
+          throw new MaskeHatasi('goruntu_cozulemedi', NEDEN_METNI.goruntu_cozulemedi);
+        }
       }
       const bulgular = satirlariTara(satirlar, { adlar });
-      const kutular = [];
+      const bolgeler = [];
       satirlar.forEach((s, i) => {
         bulgular[i].forEach((b) => turler.add(b.tur));
-        kutular.push(...satirKutulari(s, bulgular[i]));
+        bolgeler.push(...satirKutulari(s, bulgular[i], egim));
       });
-      const kopya = kucult(karart(resim, kutular));
+      const kopya = kucult(boya(resim, bolgeler, eczaneAdi));
       cikti.push({ tur: 'image/png', veri: griPngYaz(kopya), maskeli: true });
     }
   } finally {
@@ -619,5 +770,5 @@ async function gorselleriMaskele(gorseller, { ocr = null, adlar = null } = {}) {
 
 module.exports = {
   TURLER, tcGecerli, satirBulgulari, satirlariTara, metniMaskele, qrMaskele, gorselleriMaskele, MaskeHatasi, NEDEN_METNI,
-  pngCoz, griPngYaz, karart, kucult, yerelSayfaOcr, sutunlaraBol
+  pngCoz, griPngYaz, karart, boya, kucult, yerelSayfaOcr, sutunlaraBol, ppSatirlari, satirKutulari, donukKutu
 };

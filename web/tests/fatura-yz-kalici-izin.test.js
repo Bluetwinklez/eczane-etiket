@@ -100,10 +100,13 @@ test('TC sağlama, telefon, e-posta, IBAN ve kişi adı maskelenir; firma unvan�
   // Sağlaması tutmayan 11 hane etiketsizse TC sayılmaz; "TCKN" etiketliyse (OCR okuma hatası) yine maskelenir
   assert.equal(M.metniMaskele('Seri 12345678901').metin, 'Seri 12345678901');
   assert.equal(M.metniMaskele('TCKN: 12345678901').metin, 'TCKN: [TC]');
-  // Bitişik ve boşluklu telefon, tek başına e-posta ve IBAN
-  assert.equal(M.metniMaskele('aranacak 05321234567 ya da +90 532 123 45 67').metin, 'aranacak [TELEFON] ya da [TELEFON]');
-  assert.equal(M.metniMaskele('bilgi deneme@ornek.com.tr').metin, 'bilgi [E-POSTA]');
-  assert.equal(M.metniMaskele('TR330006100519786457841326').metin, '[IBAN]');
+  // Alıcı bloğunda bitişik ve boşluklu telefon, tek başına e-posta ve IBAN kapanır
+  assert.equal(M.metniMaskele('SAYIN\naranacak 05321234567 ya da +90 532 123 45 67').metin, 'SAYIN\naranacak [TELEFON] ya da [TELEFON]');
+  assert.equal(M.metniMaskele('SAYIN\nbilgi deneme@ornek.com.tr').metin, 'SAYIN\nbilgi [E-POSTA]');
+  assert.equal(M.metniMaskele('SAYIN\nTR330006100519786457841326').metin, 'SAYIN\n[IBAN]');
+  // Eczacı kararı: satıcının telefonu, e-postası ve IBAN'ı okunur kalır
+  const satici = ['DENEME ECZA DEPOSU A.Ş.', 'Tel: 0312 444 55 66', 'bilgi@depo.com.tr', 'TR330006100519786457841326'].join('\n');
+  assert.equal(M.metniMaskele(satici).metin, satici);
 });
 
 test('şahıs şirketi: eczane unvanı kalır; TC görünen blokta kişi adı ve açık adres maskelenir', () => {
@@ -135,7 +138,8 @@ test('PNG çöz/yaz ve karartma; maskelenemeyen sayfa (konum yok, OCR çalışma
   const cikti = M.pngCoz(gorseller[0].veri);
   const piksel = (k) => cikti.gri[(k.y + 4) * cikti.genislik + k.x + 4];
   const [firma, vkn, , ad, tc, tel, urun] = sayfa.satirlar;
-  for (const k of [...ad.kelimeler, tc.kelimeler[1], tel.kelimeler[1], tel.kelimeler[4]]) assert.equal(piksel(k), 0, `${k.metin} karartılmalı`);
+  for (const k of [tc.kelimeler[1], tel.kelimeler[1], tel.kelimeler[4]]) assert.equal(piksel(k), 0, `${k.metin} karartılmalı`);
+  for (const k of ad.kelimeler) assert.notEqual(piksel(k), 60, `${k.metin} silinmeli (yerine eczane adı yazılır)`);
   for (const k of [...firma.kelimeler, ...vkn.kelimeler, tc.kelimeler[0], ...urun.kelimeler]) assert.equal(piksel(k), 60, `${k.metin} korunmalı`);
 
   const neden = async (ocr) => { try { await M.gorselleriMaskele([{ tur: 'image/jpeg', veri: Buffer.from('x') }], { ocr }); } catch (e) { return e.neden; } return null; };
@@ -352,8 +356,8 @@ test('sahte dış sağlayıcıya giden istekte kişisel bilgi yok: gerçek yerel
   } finally {
     await isci.terminate();
   }
-  for (const gizli of [TC, '0532', '123 45', 'ayse', 'TR33', 'Ayşe', 'Örnek Mah', '444 55']) assert.ok(!okunan.includes(gizli), `${gizli} görüntüde kalmamalı:\n${okunan}`);
-  for (const kalir of ['DENEME ECZA DEPOSU', VKN, 'DENEME URUN', '8699546090115']) assert.ok(okunan.includes(kalir), `${kalir} okunmalı:\n${okunan}`);
+  for (const gizli of [TC, '0532', '123 45', 'ayse', 'TR33', 'Ayşe', 'Örnek Mah']) assert.ok(!okunan.includes(gizli), `${gizli} görüntüde kalmamalı:\n${okunan}`);
+  for (const kalir of ['DENEME ECZA DEPOSU', VKN, 'DENEME URUN', '8699546090115', '444 55']) assert.ok(okunan.includes(kalir), `${kalir} okunmalı:\n${okunan}`);
   const kayit = JSON.parse(db.prepare("SELECT detay FROM islem_kayitlari WHERE kaynak = 'fatura_maskeleme' AND kayit_id = ?").get(String(r.data.id)).detay);
   assert.deepEqual(kayit.maskelenen_turler, ['tc', 'telefon', 'eposta', 'iban', 'kisi_adi', 'kisi_adresi']);
 });
