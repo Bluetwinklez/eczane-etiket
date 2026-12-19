@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.79]
+
+### Güncelleme
+
+- Güncelleme kurulduktan sonra eski sürüm "yeni sürüm" diye önerilmiyor; sürüm bilgisi her zaman kurulu sürümle karşılaştırılıyor.
+
 ## [1.14.78]
 
 ### Sistem
