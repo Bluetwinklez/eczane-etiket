@@ -256,12 +256,16 @@ const paraEsit = (a, b) => (a === null || a === undefined ? null : kurus(a)) ===
 const metinEsit = (a, b) => String(a ?? '').replace(/\s+/g, '').toLocaleUpperCase('tr-TR') === String(b ?? '').replace(/\s+/g, '').toLocaleUpperCase('tr-TR');
 const sayiEsit = (a, b) => (a ?? null) === (b ?? null) || (a !== null && b !== null && Math.abs(Number(a) - Number(b)) < 0.0005);
 
+// GİB e-fatura/e-arşiv numarası: 3 harf/rakam + yıl + 9 rakam. Yerel okuma bunu bulduysa ve yapay zekânın
+// cevabı bu biçimde değilse yanlış olan yapay zekâdır; fark sayılmaz.
+const eBelgeNo = (v) => /^[A-Z0-9]{3}20\d{2}\d{9}$/.test(String(v ?? '').replace(/\s+/g, '').toLocaleUpperCase('tr-TR'));
+
 // Kritik alanlar: fatura no, tarih, vade, toplam, KDV, KDV hariç, kalem sayısı ve her kalemin miktar/tutar/barkodu
 function kritikFarklar(yerel, yz) {
   const a = yerel.baslik;
   const b = yz.baslik;
   const farklar = [];
-  if (!metinEsit(a.fatura_no, b.fatura_no)) farklar.push('fatura_no');
+  if (!metinEsit(a.fatura_no, b.fatura_no) && !(eBelgeNo(a.fatura_no) && !eBelgeNo(b.fatura_no))) farklar.push('fatura_no');
   if ((a.tarih || null) !== (b.tarih || null)) farklar.push('tarih');
   if ((a.vade_tarihi || null) !== (b.vade_tarihi || null)) farklar.push('vade_tarihi');
   for (const alan of ['toplam', 'kdv', 'kdv_haric']) if (!paraEsit(a[alan], b[alan])) farklar.push(alan);
