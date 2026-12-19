@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.76]
+
+### Fatura
+
+- Fotoğraftan okunan e-arşiv faturalarda fatura numarası artık kapatılmıyor; TC ve telefon numaraları yine gizli kalıyor.
+- Satır tutarları KDV hariç yazılmış faturalarda yanlış "ödenecek tutardan farklı" uyarısı verilmiyor.
+
 ## [1.14.75]
 
 - Başlatma, sağlık kontrolü ve durdurma işlemleri artık web/.env dosyasındaki port ayarlarını kullanıyor.
