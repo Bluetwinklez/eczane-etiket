@@ -30,12 +30,28 @@ function sonucuYaz(id, subeId, s, belgeVadesi) {
 function odemeSekliniTespitEt(faturaId, subeId, { ubl = null, kullaniciVadesi = null } = {}) {
   const f = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, subeId);
   if (!f || f.odeme_sekli_kaynak === 'kullanici' || (f.odeme_sekli_kaynak === 'ubl' && !ubl)) return f ? sekliOku(f) : null;
+  // Elle yazılmış "Ödendi" notuyla verilen peşin kararı yeniden tespitte ezilmez (yalnız kullanıcı ya da UBL değiştirir)
+  if (!ubl && f.odeme_sekli_kaynak === 'ocr' && f.odeme_sekli_dayanak === ODENDI_NOTU) return sekliOku(f);
   const elle = OS.gecerliGun(kullaniciVadesi) ? kullaniciVadesi : null;
   const belgeVadesi = elle || (f.vade_hesaplanan ? null : (OS.gecerliGun(f.vade_tarihi) ? f.vade_tarihi : null));
   const metin = [f.ocr_metin, f.notlar].filter((x) => typeof x === 'string' && x.trim()).join('\n');
   const s = OS.odemeSekliBelirle({ ubl, metin, tarih: f.tarih, belge_vadesi: belgeVadesi, kullanici_vadesi: elle, tedarikci: faturaTedarikcisi(f) });
   sonucuYaz(f.id, subeId, s, belgeVadesi);
   return { odeme_sekli: s.odeme_sekli, odeme_sekli_kaynak: s.kaynak, odeme_sekli_dayanak: s.dayanak, vade_tarihi: s.vade_tarihi || null };
+}
+
+// Faturada elle "Ödendi" yazıyor (yapay zekâ okudu): mevcut "peşin" yolu kullanılır; ödeme hareketi ancak fatura cariye
+// işlenirken (peşin faturanın olağan davranışı) yazılır. Kullanıcının seçimi ezilmez; ödeme şekli elle değiştirilerek geri alınır.
+const ODENDI_NOTU = "Faturada elle 'Ödendi' yazıyor";
+function odendiNotuUygula(faturaId, subeId) {
+  const f = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, subeId);
+  if (!f || f.odeme_sekli_kaynak === 'kullanici') return false;
+  const belgeVadesi = !f.vade_hesaplanan && OS.gecerliGun(f.vade_tarihi) ? f.vade_tarihi : null;
+  const vade = belgeVadesi || (OS.gecerliGun(f.tarih) ? f.tarih : null);
+  sonucuYaz(f.id, subeId, { odeme_sekli: 'pesin', kaynak: 'ocr', dayanak: ODENDI_NOTU, arac: f.odeme_araci || null, vade_tarihi: vade }, belgeVadesi);
+  const notlar = String(f.notlar || '');
+  if (!notlar.includes(ODENDI_NOTU)) db.prepare('UPDATE faturalar SET notlar = ? WHERE id = ? AND sube_id = ?').run(notlar ? `${notlar}\n${ODENDI_NOTU}.` : `${ODENDI_NOTU}.`, f.id, subeId);
+  return true;
 }
 
 const sekliOku = (f) => ({
@@ -272,7 +288,7 @@ function odemeDurumuFaturalari(subeId, suzgec, bugun = yerelGun()) {
 }
 
 module.exports = {
-  faturaTedarikcisi, odemeSekliniTespitEt, secimOku, kullaniciSeciminiYaz, sekliOku,
+  faturaTedarikcisi, odemeSekliniTespitEt, odendiNotuUygula, ODENDI_NOTU, secimOku, kullaniciSeciminiYaz, sekliOku,
   pesinOdemeYaz, pesinOdemeGeriAl, pesinOdemesi, faturaHareketi, cariyiEsitle,
   etkinVade, acikBorclar, odemeTakvimi, ODEME_DURUM_SUZGECLERI, odemeDurumuFaturalari
 };

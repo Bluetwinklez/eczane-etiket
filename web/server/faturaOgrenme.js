@@ -7,6 +7,7 @@ const { db, ayarOku, ayarYaz } = require('./db');
 const { kurus } = require('./faturaMaliyet');
 const { kalemGuveni, kontrolEt } = require('./faturaOku');
 const OS = require('./odemeSekli');
+const { haricVknKaynagiKaydet } = require('./faturaMetinCoz');
 
 const KIPLER = ['her_zaman', 'emin_degilse', 'kapali'];
 const VARSAYILAN_KIP = 'emin_degilse';
@@ -39,6 +40,40 @@ function kipYaz(subeId, kip) {
   if (!KIPLER.includes(kip)) throw Object.assign(new Error('Geçersiz yapay zekâ kontrol ayarı'), { status: 400 });
   if (kipOku(subeId) !== kip || ayarOku(kipAnahtari(subeId)) === null) ayarYaz(kipAnahtari(subeId), kip);
   return kip;
+}
+
+// ---- Eczanenin kendi VKN/TCKN'si (e-Arşiv fatura bilgileri): satıcı VKN'si olarak asla kabul edilmez ----
+function kendiVknleri() {
+  try {
+    const v = vknCoz(require('./eArsiv').ayarlar().vkn);
+    return v ? [v] : [];
+  } catch {
+    return [];
+  }
+}
+haricVknKaynagiKaydet(kendiVknleri);
+// Okunan satıcı VKN'si eczanenin kendi numarasıysa (alıcı bloğundan okunmuş) yedek değer (yoksa boş) yazılır
+function kendiVknAyikla(baslik, yedek = null) {
+  if (!baslik) return false;
+  const kendi = kendiVknleri();
+  const v = vknCoz(baslik.tedarikci_vkn);
+  if (!v || !kendi.includes(v)) return false;
+  const y = vknCoz(yedek);
+  baslik.tedarikci_vkn = y && !kendi.includes(y) ? y : null;
+  return true;
+}
+
+// e-Fatura numarası: 3 karakter + yıl + 9 rakam (16 karakter)
+const EFATURA_NO = /^[A-Z0-9]{3}20\d{2}\d{9}$/;
+// Yapay zekâ numaraya fazladan ya da eksik rakam koyduysa (ör. araya bir "0"), karekod/yerel okumadaki aynı önekli ve bir
+// karakter farklı uzunluktaki numara e-fatura desenine uyuyorsa o alınır. Dönüş: düzeltildiyse true.
+function faturaNoUzlastir(yzBaslik, aday) {
+  const yz = String(yzBaslik?.fatura_no ?? '').replace(/\s+/g, '').toLocaleUpperCase('tr-TR');
+  const yerel = String(aday ?? '').replace(/\s+/g, '').toLocaleUpperCase('tr-TR');
+  if (!yz || !yerel || yz === yerel || Math.abs(yz.length - yerel.length) !== 1) return false;
+  if (yz.slice(0, 3) !== yerel.slice(0, 3) || !EFATURA_NO.test(yerel) || EFATURA_NO.test(yz)) return false;
+  yzBaslik.fatura_no = yerel;
+  return true;
 }
 
 // ---- Depo kaydı ----
@@ -195,15 +230,25 @@ function kurallariUygula(subeId, sonuc, metin = null) {
 }
 
 // Yerel okuma için karar: kurallar uygulanır, puan hesaplanır, yapay zekâya sorulup sorulmayacağı belirlenir.
+// Öğrenilmiş depoda yerel okuma tutarlılık kontrolünden uyarı alırsa güvenilmez: yapay zekâya sorulur (izin varsa) ve
+// bu okuma uyumsuzluk sayılır; depo yeniden öğrenme moduna döner.
 function yerelKarar(subeId, sonuc, metin = null) {
   const kip = kipOku(subeId);
+  if (sonuc?.baslik) kendiVknAyikla(sonuc.baslik);
   const vkn = vknCoz(sonuc?.baslik?.tedarikci_vkn);
   const uygulanan = sonuc ? kurallariUygula(subeId, sonuc, metin) : 0;
   const puan = guvenPuani(sonuc);
   const depo = vkn && subeGecerli(subeId) ? depoGetir(subeId, vkn) : null;
   const ogrenildi = depo?.durum === 'ogrenildi';
-  const sor = kip === 'her_zaman' || (kip === 'emin_degilse' && (!ogrenildi || puan < ESIK));
-  return { kip, vkn, puan, ogrenildi, sor, uygulanan, sonuc, metin };
+  const tutarsizlik = sonuc?.baslik ? kontrolEt(sonuc) : [];
+  let sor = kip === 'her_zaman' || (kip === 'emin_degilse' && (!ogrenildi || puan < ESIK));
+  let geriDondu = false;
+  if (ogrenildi && kip !== 'kapali' && tutarsizlik.length) {
+    sor = true;
+    depoGuncelle(subeId, vkn, { durum: 'ogreniyor', ardisik_uyum: 0, son_fark_sayisi: tutarsizlik.length });
+    geriDondu = true;
+  }
+  return { kip, vkn, puan, ogrenildi: ogrenildi && !geriDondu, sor, uygulanan, sonuc, metin, tutarsizlik, geri_dondu: geriDondu };
 }
 
 // ---- Karşılaştırma ----
@@ -414,6 +459,6 @@ function sifirla(subeId, vkn) {
 
 module.exports = {
   KIPLER, VARSAYILAN_KIP, ESIK, OGRENME_SAYISI, ODEME_SAYISI, KURAL_SAYISI,
-  kipOku, kipYaz, yzBosAlanlariTamamla, guvenPuani, kurallariUygula, yerelKarar, yzIleKarsilastir, yerelOkumaSay, odemeUygula,
+  kipOku, kipYaz, yzBosAlanlariTamamla, kendiVknleri, kendiVknAyikla, faturaNoUzlastir, guvenPuani, kurallariUygula, yerelKarar, yzIleKarsilastir, yerelOkumaSay, odemeUygula,
   kullaniciDuzeltmesi, kullaniciOdemeSecimi, depoListesi, sifirla, metinFarklari, etiketBul, etiketleTarihBul, kritikFarklar, depoGetir
 };
