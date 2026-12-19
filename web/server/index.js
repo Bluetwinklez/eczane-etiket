@@ -77,6 +77,8 @@ if (demo) console.log(`Demo modu acik (${demo.satis} ornek satis eklendi)`);
 function arkaPlanIsleriniBaslat() {
   if (kapaniyor) return;
   require('./yedek').otomatikYedeklemeyiBaslat();
+  // Güncelleme kontrolü: açılıştan 30 sn sonra, sonra önbellek 6 saati geçince (GitHub istek sınırı).
+  require('./guncellemeServisi').zamanlayiciBaslat();
   require('./gunSonuOzeti').gunSonuZamanlayiciBaslat();
   require('./faturaKlasoru').izlemeyiBaslat();
   require('./aylikRapor').zamanlayiciBaslat();

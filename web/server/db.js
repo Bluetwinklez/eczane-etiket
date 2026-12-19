@@ -54,7 +54,7 @@ const KAYDA_ACIK_ONEKLI = [
 ];
 
 // Ayarlar tablosu arka plan işlerinin durumunu da tutar.
-const ISLETIM_DURUMU = /^(?:katalog_(?:seri|geri_yukleniyor)$|son_(?:otomatik_yedek|yedek_dogrulama|yedek_hatasi)$|kamu:medula-(?:hata|son|dun):)/;
+const ISLETIM_DURUMU = /^(?:katalog_(?:seri|geri_yukleniyor)$|son_(?:otomatik_yedek|yedek_dogrulama|yedek_hatasi)$|guncelleme_(?:bekleyen|gecmisi)$|kamu:medula-(?:hata|son|dun):)/;
 
 function ayarOku(anahtar) {
   const row = db.prepare('SELECT deger FROM ayarlar WHERE anahtar = ?').get(anahtar);

@@ -1113,6 +1113,7 @@ async function init() {
   window.AsistanPenceresi.baslat(NAV.filter(menuIcinRolUygunMu).map(({ key }) => key));
   rotayiRenderEt();
   SurumNotlari.baslat(CURRENT_USER);
+  Guncelleme.baslat(CURRENT_USER);
 }
 
 init();

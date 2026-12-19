@@ -81,4 +81,4 @@ function yenilikler(sonra) {
     .slice(0, EN_COK_SURUM);
 }
 
-module.exports = { ayristir, yenilikler, surumGecerliMi: (s) => SURUM.test(String(s)) };
+module.exports = { ayristir, yenilikler, duzMetin, surumGecerliMi: (s) => SURUM.test(String(s)) };

@@ -134,10 +134,11 @@ Betik şunları yapar: Node.js ve Git yoksa kurar (winget ile), programı `Kulla
 | `kurulum\eczam-durdur.bat` | Sunucuyu durdurur |
 | `web\data\sunucu.log`, `web\data\hatalar.log` | Sunucu çıktısı ve hata günlüğü |
 
-**Güncelleme:** Program içinde **Destek / Hata Bildir** sayfası yeni sürüm olup olmadığını ve sürüm notlarını gösterir. Güncelleme veritabanınıza dokunmaz.
+**Güncelleme:** Eczam yeni sürümü açılışta ve 6 saatte bir kendisi denetler. Yeni sürüm varsa yönetici ve eczacı üst menüde **Yeni sürüm** düğmesini görür; düğme sürüm numarasını, boyutu ve "Neler yeni" notlarını gösterir. **Sistem Durumu > Güncelleme** bölümünde kurulu ve son sürüm, son kontrol zamanı, son hata ve güncelleme geçmişi bulunur. Güncelleme veritabanınıza dokunmaz.
 
-- *Betikle (git) kurulduysa:* **Eczam Güncelle** kısayoluna çift tıklayın; yedek alır, son sürümü indirir ve kurar.
-- *Kurulum sihirbazıyla kurulduysa:* **Eczam Güncelle** şu an yalnızca sürüm sayfasını açar, kendisi indirip kurmaz. Adımlar: (1) sürüm sayfasından `Eczam-Kurulum.exe` ve `.sha256` dosyasını indirin; (2) dosyanın SHA-256 değerini `.sha256` dosyasındakiyle karşılaştırın (`certutil -hashfile Eczam-Kurulum.exe SHA256`), uyuşmuyorsa çalıştırmayın; (3) `Eczam-Kurulum.exe` dosyasını çalıştırın, eski kurulumun üzerine kurulur; veritabanınız, yedekleriniz ve ayarlarınız korunur.
+- *Tek tıkla (önerilen):* Yönetici **Şimdi güncelle** düğmesine basar. Program önce veritabanının doğrulanmış yedeğini alır. Kurulum sihirbazıyla kurulduysa `Eczam-Kurulum.exe` dosyasını yalnızca resmi sürüm sayfasından indirir, `.sha256` özetiyle karşılaştırır (tutmazsa kurmaz) ve sessizce kurar. Betikle (git) kurulduysa **Eczam Güncelle** adımlarını arka planda çalıştırır. Eczam birkaç dakika kapanır, kendiliğinden açılır ve "Bu sürümde ne değişti" penceresi görünür. Eski sürüme geri dönülmez. Telefondan güncelleme başlatılamaz; telefon yalnızca "Eczam güncellendi" bilgisini gösterir.
+- *Elle, betikle (git) kurulduysa:* **Eczam Güncelle** kısayoluna çift tıklayın; yedek alır, son sürümü indirir ve kurar.
+- *Elle, kurulum sihirbazıyla kurulduysa:* (1) sürüm sayfasından `Eczam-Kurulum.exe` ve `.sha256` dosyasını indirin; (2) dosyanın SHA-256 değerini `.sha256` dosyasındakiyle karşılaştırın (`certutil -hashfile Eczam-Kurulum.exe SHA256`), uyuşmuyorsa çalıştırmayın; (3) `Eczam-Kurulum.exe` dosyasını çalıştırın, eski kurulumun üzerine kurulur; veritabanınız, yedekleriniz ve ayarlarınız korunur.
 
 **Hata olursa:** Programda **Destek / Hata Bildir** sayfasını açın, ne olduğunu kısaca yazıp **Raporu kopyala**'ya basın ve metni destek sohbetine yapıştırın. Rapor sürüm bilgisini ve son hataları içerir; şifre ve müşteri bilgisi eklenmez. Program hiç açılmıyorsa `web\data\sunucu.log` dosyasının son satırlarını gönderin.
 

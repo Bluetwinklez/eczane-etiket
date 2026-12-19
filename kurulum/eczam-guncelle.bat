@@ -2,6 +2,10 @@
 chcp 65001 >nul
 title Eczam Güncelle
 cd /d "%~dp0.."
+rem "sessiz": programın içinden (Sistem > Güncelleme) arka planda çalıştırılır; tuş beklemez, tarayıcı açmaz.
+set "SESSIZ="
+if /i "%~1"=="sessiz" set "SESSIZ=1"
+if defined SESSIZ set "TARAYICI_ACMA=0"
 rem Kurulum sihirbazıyla kurulduysa (git klasörü yok) güncelleme yeni kurulum dosyasıyla yapılır.
 if not exist ".git" goto sihirbaz
 echo === Eczam güncelleniyor ===
@@ -50,7 +54,7 @@ echo 4/4 Program yeniden başlatılıyor...
 call "%~dp0eczam-baslat.bat"
 echo.
 echo Güncelleme tamamlandı.
-timeout /t 3 >nul
+if not defined SESSIZ timeout /t 3 >nul
 exit /b 0
 :gerial
 echo.
@@ -66,13 +70,15 @@ echo.
 echo GÜNCELLEME BAŞARISIZ. Yukarıdaki mesajı destek sohbetine gönderin.
 echo Veritabanınız korunuyor; program eski sürümle açılıyor.
 call "%~dp0eczam-baslat.bat"
-pause
+if not defined SESSIZ pause
 exit /b 1
 
 :sihirbaz
+if defined SESSIZ exit /b 1
 echo Eczam bu bilgisayara kurulum sihirbazıyla kurulmuş.
 echo.
-echo Bu kısayol sihirbaz kurulumunda yalnızca sürüm sayfasını açar; kendisi indirip kurmaz.
+echo En kolayı: Eczam'da Sistem Durumu, Güncelleme bölümü, Şimdi güncelle düğmesi (yönetici). Program dosyayı indirip doğrular ve kurar.
+echo Elle kurmak isterseniz bu kısayol sürüm sayfasını açar:
 echo 1) Sayfadan Eczam-Kurulum.exe ve .sha256 dosyasını indirin.
 echo 2) certutil -hashfile Eczam-Kurulum.exe SHA256 çıktısını .sha256 dosyasıyla karşılaştırın.
 echo 3) Eczam-Kurulum.exe dosyasını çalıştırın.

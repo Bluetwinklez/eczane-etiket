@@ -9,6 +9,9 @@ penceresinde gösterilir.
 
 - Destek sayfasındaki güncelleme listesi artık program sürüm notlarından geliyor ve en yeni sürümü gösteriyor.
 - Güncelleme açıklamaları düzeltildi: kurulum sihirbazıyla kurulan programda yeni kurulum dosyasını indirme, doğrulama ve çalıştırma adımları anlatılıyor.
+- Yeni sürüm çıkınca üst menüde **Yeni sürüm** düğmesi görünüyor; neler yeni olduğunu okuyup yönetici hesabıyla tek tıkla güncelleyebilirsiniz. Program önce yedek alır, indirilen dosyayı doğrular ve kendiliğinden yeniden açılır.
+- Sistem Durumu sayfasına **Güncelleme** bölümü eklendi: kurulu ve son sürüm, son kontrol zamanı ve güncelleme geçmişi.
+- Eczam güncellendiğinde telefonda kısa bir "Eczam güncellendi" bildirimi çıkıyor.
 
 ## [1.14.53]
 
