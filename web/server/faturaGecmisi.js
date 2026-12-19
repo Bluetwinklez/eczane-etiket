@@ -126,25 +126,32 @@ function anlikGoruntu(fatura, kalemler = null) {
 }
 
 function bagliMaliHareket(fatura) {
-  if (!fatura) return { malKabulId: null, cariHareketId: null, tersHareketId: null, aktifCari: false, bagli: false, aktifBagli: false };
+  if (!fatura) return { malKabulId: null, geriAlinanMalKabulId: null, cariHareketId: null, tersHareketId: null, aktifCari: false, bagli: false, aktifBagli: false };
   const subeId = fatura.sube_id;
-  const malKabulId = fatura.mal_kabul_id
-    || db.prepare('SELECT id FROM mal_kabulleri WHERE fatura_id = ? AND sube_id = ? ORDER BY id LIMIT 1').get(fatura.id, subeId)?.id
+  // Stok girişi geri alınmış mal kabul fatura için bağ sayılmaz (iz olarak kalır)
+  const malKabulId = (fatura.mal_kabul_id && !db.prepare('SELECT 1 FROM mal_kabulleri WHERE id = ? AND geri_alma_tarihi IS NOT NULL').get(fatura.mal_kabul_id) && fatura.mal_kabul_id)
+    || db.prepare('SELECT id FROM mal_kabulleri WHERE fatura_id = ? AND sube_id = ? AND geri_alma_tarihi IS NULL ORDER BY id LIMIT 1').get(fatura.id, subeId)?.id
     || null;
+  const geriAlinanMalKabulId = malKabulId ? null
+    : db.prepare('SELECT id FROM mal_kabulleri WHERE fatura_id = ? AND sube_id = ? AND geri_alma_tarihi IS NOT NULL ORDER BY id DESC LIMIT 1').get(fatura.id, subeId)?.id ?? null;
+  // Aynı belge anahtarında birden çok hareket varsa (geri alınıp yeniden stoğa alınan fatura) terslenmemiş olan seçilir
+  const terslenmemisOnce = 'ORDER BY EXISTS (SELECT 1 FROM tedarikci_hareketleri r WHERE r.ters_hareket_id = h.id), h.id LIMIT 1';
   const anahtar = `fatura:${fatura.id}`;
   const cariHareketId = (fatura.tedarikci_hareket_id && db.prepare('SELECT id FROM tedarikci_hareketleri WHERE id = ? AND sube_id = ?').get(fatura.tedarikci_hareket_id, subeId)?.id)
-    || db.prepare('SELECT id FROM tedarikci_hareketleri WHERE sube_id = ? AND belge_anahtari = ? ORDER BY id LIMIT 1').get(subeId, anahtar)?.id
-    || (malKabulId && db.prepare('SELECT id FROM tedarikci_hareketleri WHERE sube_id = ? AND mal_kabul_id = ? ORDER BY id LIMIT 1').get(subeId, malKabulId)?.id)
+    || db.prepare(`SELECT h.id FROM tedarikci_hareketleri h WHERE h.sube_id = ? AND h.belge_anahtari = ? ${terslenmemisOnce}`).get(subeId, anahtar)?.id
+    || (malKabulId && db.prepare(`SELECT h.id FROM tedarikci_hareketleri h WHERE h.sube_id = ? AND h.mal_kabul_id = ? ${terslenmemisOnce}`).get(subeId, malKabulId)?.id)
     || null;
   const tersHareketId = (fatura.ters_islem_hareket_id && db.prepare('SELECT id FROM tedarikci_hareketleri WHERE id = ? AND sube_id = ?').get(fatura.ters_islem_hareket_id, subeId)?.id)
+    || (cariHareketId && db.prepare('SELECT id FROM tedarikci_hareketleri WHERE sube_id = ? AND ters_hareket_id = ? LIMIT 1').get(subeId, cariHareketId)?.id)
     || null;
   const aktifCari = Boolean(cariHareketId && !tersHareketId);
   return {
     malKabulId,
+    geriAlinanMalKabulId,
     cariHareketId,
     tersHareketId,
     aktifCari,
-    bagli: Boolean(malKabulId || cariHareketId),
+    bagli: Boolean(malKabulId || cariHareketId || geriAlinanMalKabulId),
     aktifBagli: Boolean(malKabulId || aktifCari)
   };
 }

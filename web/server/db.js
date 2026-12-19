@@ -1119,6 +1119,10 @@ sutunEkleGerekirse('faturalar', 'belge_ozetleri', "TEXT NOT NULL DEFAULT '[]' CH
 sutunEkleGerekirse('mal_kabulleri', 'belge_anahtari', 'TEXT');
 sutunEkleGerekirse('mal_kabulleri', 'teslim_ozeti', 'TEXT');
 sutunEkleGerekirse('mal_kabulleri', 'teslim_istek_anahtari', 'TEXT');
+// Stok girişi geri alınan mal kabul silinmez; bu alanlarla işaretlenir (NULL = geçerli kabul)
+sutunEkleGerekirse('mal_kabulleri', 'geri_alma_tarihi', 'TEXT');
+sutunEkleGerekirse('mal_kabulleri', 'geri_alma_nedeni', 'TEXT');
+sutunEkleGerekirse('mal_kabulleri', 'geri_alan_kullanici_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
 sutunEkleGerekirse('stok_hareketleri', 'belge_anahtari', 'TEXT');
 sutunEkleGerekirse('tedarikci_hareketleri', 'belge_anahtari', 'TEXT');
 sutunEkleGerekirse('tedarikci_hareketleri', 'fatura_id', 'INTEGER REFERENCES faturalar(id) ON DELETE SET NULL');

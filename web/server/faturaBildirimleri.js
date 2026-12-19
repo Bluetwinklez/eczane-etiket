@@ -258,13 +258,13 @@ const teslimatBulucu = {
     const { adetOlcekle } = require('./faturaMaliyet');
     const acik = acikFaturaIdleri(subeId, this.turler);
     const satirlar = db.prepare(`SELECT f.id AS fatura_id, f.fatura_no, f.tedarikci_ad, k.id AS kalem_id, k.miktar, k.mf,
-        (SELECT COALESCE(SUM(m.adet + COALESCE(m.mf, 0)), 0) FROM mal_kabul_kalemleri m WHERE m.fatura_kalem_id = k.id) AS gelen,
+        (SELECT COALESCE(SUM(m.adet + COALESCE(m.mf, 0)), 0) FROM mal_kabul_kalemleri m JOIN mal_kabulleri mk ON mk.id = m.mal_kabul_id WHERE m.fatura_kalem_id = k.id AND mk.geri_alma_tarihi IS NULL) AS gelen,
         (f.guncelleme >= ${sqlGunOnce(BELGE_PENCERESI_GUN)}) AS yeni
       FROM faturalar f JOIN fatura_kalemleri k ON k.fatura_id = f.id
       WHERE f.sube_id = ? AND f.iptal_tarihi IS NULL AND f.durum = 'onaylandi'
         AND COALESCE(f.belge_tipi, 'alis') = 'alis' AND COALESCE(f.belge_turu, 'alis') = 'alis'
         AND (f.guncelleme >= datetime('now', '-120 days') OR f.id IN (SELECT value FROM json_each(?)))
-        AND EXISTS (SELECT 1 FROM fatura_kalemleri k2 JOIN mal_kabul_kalemleri m2 ON m2.fatura_kalem_id = k2.id WHERE k2.fatura_id = f.id)
+        AND EXISTS (SELECT 1 FROM fatura_kalemleri k2 JOIN mal_kabul_kalemleri m2 ON m2.fatura_kalem_id = k2.id JOIN mal_kabulleri mk2 ON mk2.id = m2.mal_kabul_id AND mk2.geri_alma_tarihi IS NULL WHERE k2.fatura_id = f.id)
       ORDER BY f.id, k.sira, k.id`).all(subeId, JSON.stringify(acik));
     const faturalar = new Map();
     for (const s of satirlar) {

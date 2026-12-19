@@ -85,7 +85,7 @@ const ilacKosulu = (alan, parca) => (parca ? ` AND ${alan} IN (${parca.map(() =>
 
 // Partinin mal kabul maliyeti: partiye bağlı kabul satırlarının MF dahil ağırlıklı birim maliyeti.
 const PARTI_MALIYETI = `SELECT parti_id, SUM(birim_maliyet * (adet + mf)) / SUM(adet + mf) AS maliyet, COUNT(*) AS kabul
-  FROM mal_kabul_kalemleri WHERE parti_id IS NOT NULL AND birim_maliyet > 0 AND adet + mf > 0 GROUP BY parti_id`;
+  FROM mal_kabul_kalemleri WHERE mal_kabul_id IN (SELECT id FROM mal_kabulleri WHERE geri_alma_tarihi IS NULL) AND parti_id IS NOT NULL AND birim_maliyet > 0 AND adet + mf > 0 GROUP BY parti_id`;
 
 // Pencereler: [ad, ilk gün, son gün] (ikisi de dahil, yerel gün).
 function pencereler(bugun) {
@@ -356,7 +356,7 @@ function stokOzeti(stok, liste) {
 function sonDepolar(b, subeId) {
   return new Map(b.prepare(`WITH son AS (
       SELECT mkk.ilac_id, MAX(mk.id) AS mal_kabul_id FROM mal_kabulleri mk JOIN mal_kabul_kalemleri mkk ON mkk.mal_kabul_id = mk.id
-      WHERE mk.sube_id = ? AND mk.tedarikci_id IS NOT NULL GROUP BY mkk.ilac_id)
+      WHERE mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL AND mk.tedarikci_id IS NOT NULL GROUP BY mkk.ilac_id)
     SELECT son.ilac_id, t.id AS tedarikci_id, t.firma_adi, t.vade_gun FROM son
     JOIN mal_kabulleri mk ON mk.id = son.mal_kabul_id JOIN tedarikciler t ON t.id = mk.tedarikci_id`).all(subeId)
     .map((r) => [r.ilac_id, { tedarikci_id: r.tedarikci_id, ad: r.firma_adi, vade_gun: r.vade_gun ?? null }]));
@@ -367,7 +367,7 @@ function teslimSureleri(b, subeId, bugun) {
   const m = new Map();
   for (const r of b.prepare(`SELECT mk.tedarikci_id, julianday(mk.tarih) - julianday(s.olusturma_tarihi) AS gun
       FROM mal_kabulleri mk JOIN siparisler s ON s.id = mk.siparis_id
-      WHERE mk.sube_id = ? AND mk.tedarikci_id IS NOT NULL AND mk.tarih >= ?`).all(subeId, yerelGunUtcBaslangic(gunEkle(bugun, -179)))) {
+      WHERE mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL AND mk.tedarikci_id IS NOT NULL AND mk.tarih >= ?`).all(subeId, yerelGunUtcBaslangic(gunEkle(bugun, -179)))) {
     if (!(r.gun >= 0)) continue;
     if (!m.has(r.tedarikci_id)) m.set(r.tedarikci_id, []);
     m.get(r.tedarikci_id).push(r.gun);
@@ -677,7 +677,7 @@ function urunAnalizi(b, subeId, ilacId, sorgu = {}) {
   const partiSorgu = b.prepare(`SELECT skp.parti_id, skp.adet, p.parti_no, p.skt, p.kaynak FROM satis_kalemi_partileri skp
     LEFT JOIN ilac_partileri p ON p.id = skp.parti_id WHERE skp.satis_kalem_id = ? ORDER BY skp.id`);
   const kabulSorgu = b.prepare(`SELECT mkk.mal_kabul_id, mkk.id AS kalem_id, mkk.adet, mkk.mf, mkk.birim_maliyet, mkk.fatura_kalem_id, mk.fatura_id
-    FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id WHERE mkk.ilac_id = ? AND mkk.parti_id = ? AND mk.sube_id = ? ORDER BY mkk.id`);
+    FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id WHERE mkk.ilac_id = ? AND mkk.parti_id = ? AND mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL ORDER BY mkk.id`);
   const kabulOnbellek = new Map();
   const kabuller = (partiId) => {
     if (partiId === null) return [];

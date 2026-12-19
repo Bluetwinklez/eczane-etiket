@@ -23,14 +23,14 @@ const pozitifTamSayi = (v) => {
 function partiKaynagi(p, subeId) {
   const sorgu = db.prepare(
     `SELECT mk.tedarikci_id, k.birim_maliyet, k.parti_no FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
-     WHERE k.ilac_id = ? AND mk.sube_id = ? ${p.parti_no ? 'AND k.parti_no = ?' : ''} ORDER BY mk.tarih DESC, mk.id DESC, k.id LIMIT 1`
+     WHERE k.ilac_id = ? AND mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL ${p.parti_no ? 'AND k.parti_no = ?' : ''} ORDER BY mk.tarih DESC, mk.id DESC, k.id LIMIT 1`
   );
   const tam = p.parti_no ? sorgu.get(p.ilac_id, subeId, p.parti_no) : null;
   if (tam) return { ...tam, eslesme: 'parti' };
   const son = db
     .prepare(
       `SELECT mk.tedarikci_id, k.birim_maliyet FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
-       WHERE k.ilac_id = ? AND mk.sube_id = ? ORDER BY mk.tarih DESC, mk.id DESC, k.id LIMIT 1`
+       WHERE k.ilac_id = ? AND mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL ORDER BY mk.tarih DESC, mk.id DESC, k.id LIMIT 1`
     )
     .get(p.ilac_id, subeId);
   return son ? { ...son, eslesme: 'son_alis' } : { tedarikci_id: null, birim_maliyet: null, eslesme: null };
@@ -61,7 +61,7 @@ function iadeAdaylari(subeId, sinir) {
          FROM aday_ilaclar ai
          CROSS JOIN mal_kabul_kalemleri k ON k.ilac_id = ai.ilac_id
          JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
-         WHERE mk.sube_id = ?
+         WHERE mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL
        ),
        parti_eslesme AS MATERIALIZED (
          SELECT ilac_id, parti_no, tedarikci_id, birim_maliyet

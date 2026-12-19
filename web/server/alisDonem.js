@@ -31,7 +31,7 @@ function eskiKabuller(sube, bas, bit) {
       f.tedarikci_vkn AS bagli_vkn, f.fatura_no AS bagli_no
     FROM mal_kabulleri m LEFT JOIN tedarikciler t ON t.id = m.tedarikci_id
     LEFT JOIN faturalar f ON f.sube_id = m.sube_id AND f.id = m.fatura_id
-    WHERE m.sube_id = ?${kosul} ORDER BY m.id`).all(sube, ...p);
+    WHERE m.sube_id = ? AND m.geri_alma_tarihi IS NULL${kosul} ORDER BY m.id`).all(sube, ...p);
   if (!kabuller.length) return [];
 
   // Bağ ve belge kimliği dönem filtresinden önce değerlendirilir.

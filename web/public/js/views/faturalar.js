@@ -1536,12 +1536,13 @@
         <h3 style="margin:0;flex:1">${UI.esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${UI.esc(f.fatura_no)}` : ''} ${rozet(f.durum)}${belgeRozeti(belgeTuru, f.fiyat_farki_yonu)}</h3>
         <span class="form-ipucu">${KAYNAK[f.kaynak] || ''}${f.klasorden ? ' · Klasörden gelen' : ''}${f.okuyan ? ` · okuyan: ${UI.esc(f.okuyan)}` : ''}${f.qr ? ' · karekod ✓' : ''}</span>
         ${ustIslemDugmesi()}
-        ${cariKilitli && !f.iptal_tarihi ? '<button type="button" class="secondary" id="fa-ters-islem" title="Cari hareketi silmeden ters kayıtla düzeltir">↺ Cari ters kayıt</button>' : ''}
+        ${stokBagli && !f.iptal_tarihi ? '<button type="button" class="secondary" id="fa-stok-geri-al" title="Stoğa giren ürünleri düşer ve tedarikçi borcunu ters kayıtla kapatır; fatura yeniden düzenlenip stoğa alınabilir">↶ Stok girişini geri al</button>' : ''}
+        ${cariKilitli && !stokBagli && !f.iptal_tarihi ? '<button type="button" class="secondary" id="fa-ters-islem" title="Cari hareketi silmeden ters kayıtla düzeltir">↺ Cari ters kayıt</button>' : ''}
         ${f.ters_islem_hareket_id ? `<span class="badge muted" title="Bu faturanın cari hareketi ters kayıt #${f.ters_islem_hareket_id} ile düzeltildi">↺ Ters kayıt (#${f.ters_islem_hareket_id})</span>` : ''}
         <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
         ${f.kaynak === 'foto' && (f.sayfa_sayisi || 0) > 0 && !kilitli && f.durum !== 'okunuyor' ? '<button type="button" class="secondary" id="fa-yerel-oku" title="Yapay zekâ olmadan tarayıcıda yerel OCR ile oku">🔍 Yerel OCR ile oku</button>' : ''}
         ${f.kaynak === 'foto' && !kilitli ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
-        ${stokBagli || f.tedarikci_hareket_id || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
+        ${stokBagli || f.tedarikci_hareket_id || f.bagli_gecmis || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
       </div>
       <div class="card" id="fa-ocr-durum" role="status" hidden style="margin-bottom:12px"></div>
       ${f.durum === 'okunuyor' ? '<div class="card" style="margin-bottom:12px">⏳ Yapay zekâ faturayı okuyor; sayfa birkaç saniyede kendini yenileyecek.</div>' : ''}
@@ -2456,6 +2457,32 @@
       };
       turSecici.addEventListener('change', turAlanlariniGuncelle);
     }
+    container.querySelector('#fa-stok-geri-al')?.addEventListener('click', () => {
+      const m = UI.openModal(`<h3>Stok girişini geri al</h3>
+        <p class="form-ipucu">Bu faturayla stoğa giren ürünler stoktan düşülür, tedarikçi borcu ters kayıtla kapatılır. Kayıtlar silinmez; işlem geçmişte görünür. Ürünlerden satılan varsa işlem yapılmaz.</p>
+        <form id="fa-geri-al-form">
+          <label for="fa-geri-al-neden">Geri alma nedeni</label>
+          <input id="fa-geri-al-neden" name="neden" required minlength="3" maxlength="300" placeholder="Örn: Yanlış faturayla stoğa alındı" />
+          <div class="modal-actions"><button type="button" class="secondary" data-kapat>Vazgeç</button><button type="submit" class="danger">Stok girişini geri al</button></div>
+        </form>`);
+      m.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
+      m.querySelector('#fa-geri-al-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const gerekce = m.querySelector('#fa-geri-al-neden').value.trim();
+        if (gerekce.length < 3) return UI.toast('Geri alma nedenini yazın (en az 3 harf)', 'error');
+        const btn = m.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        try {
+          const r = await Api.post(`/api/faturalar/${f.id}/stok-girisini-geri-al`, { gerekce, revizyon: f.revizyon });
+          UI.closeModal(m);
+          UI.toast(`Stok girişi geri alındı: ${Number(r.geri_alinan_adet || 0).toLocaleString('tr-TR')} kutu stoktan düşüldü. Faturayı düzenleyip yeniden stoğa alabilirsiniz.`, 'success');
+          if (ayrintiOturumu === oturum) await ayrintiCiz(container, view);
+        } catch (err) {
+          btn.disabled = false;
+          UI.toast(err.message, 'error');
+        }
+      });
+    });
     container.querySelector('#fa-ters-islem')?.addEventListener('click', () => {
       const m = UI.openModal(`<h3>Cari ters kayıt</h3>
         <p class="form-ipucu">Bu faturanın tedarikçi cari hareketi silinmez; ters yönde düzeltme kaydı oluşturulur.</p>

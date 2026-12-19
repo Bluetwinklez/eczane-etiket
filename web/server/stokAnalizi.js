@@ -200,7 +200,7 @@ function stokAnalizi(subeId, gun, bugun) {
         `WITH son_alim AS (
            SELECT mkk.ilac_id, MAX(mk.id) AS mal_kabul_id
            FROM mal_kabulleri mk JOIN mal_kabul_kalemleri mkk ON mkk.mal_kabul_id = mk.id
-           WHERE mk.sube_id = ?
+           WHERE mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL
            GROUP BY mkk.ilac_id
          )
          SELECT sa.ilac_id, COALESCE(t.firma_adi, 'Belirtilmemiş') AS tedarikci

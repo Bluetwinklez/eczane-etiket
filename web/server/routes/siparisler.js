@@ -156,7 +156,7 @@ function siparisOnerisi(subeId, gun, urunler = null) {
     `SELECT mkk.ilac_id, mk.tedarikci_id, t.firma_adi, ROUND(SUM(mkk.birim_maliyet * (mkk.adet + mkk.mf)) / SUM(mkk.adet + mkk.mf), 2) AS maliyet,
             ROUND(SUM(mkk.alis_fiyati * mkk.adet) / SUM(mkk.adet), 2) AS alis, MAX(mk.tarih) AS son
      FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id JOIN tedarikciler t ON t.id = mk.tedarikci_id
-     WHERE mk.sube_id = ? AND mk.tarih >= datetime('now', '-180 days')
+     WHERE mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL AND mk.tarih >= datetime('now', '-180 days')
      GROUP BY mkk.ilac_id, mk.tedarikci_id ORDER BY mkk.ilac_id, maliyet, son DESC, mk.tedarikci_id`
   ).all(subeId)) {
     if (!gecmis.has(depo.ilac_id)) gecmis.set(depo.ilac_id, []);
