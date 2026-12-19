@@ -22,6 +22,36 @@ on:
   workflow_dispatch:
 
 jobs:
+  guncelleme-prova:
+    if: ${{ !inputs.surum_kapisi }}
+    name: Guncelleme ve Geri Yukleme Provasi (Windows Node ${{ matrix.node-version }})
+    runs-on: windows-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["22.x", "24.x"]
+    defaults:
+      run:
+        working-directory: web
+    steps:
+    - name: Check out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Set up Node.js ${{ matrix.node-version }}
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ matrix.node-version }}
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+    - name: Install dependencies
+      run: npm ci
+    - name: Run rehearsal ESLint
+      run: npx --no-install eslint tests/guncelleme-prova.test.js
+    - name: Run update and restore rehearsal
+      run: node --test --test-concurrency=1 --no-warnings=ExperimentalWarning tests/guncelleme-prova.test.js
+
   test:
     if: ${{ !inputs.surum_kapisi && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     name: Eczam Web (Node ${{ matrix.node-version }})
