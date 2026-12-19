@@ -396,7 +396,9 @@
   const ZAYIF_METIN = 80;
   const anlamliKarakter = (m) => (String(m || '').match(/[0-9A-Za-zÇĞİÖŞÜçğıöşü]/g) || []).length;
   async function oku1(worker, tuval, psm) {
-    await worker.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1', user_defined_dpi: '300' });
+    if (typeof worker.setParameters === 'function') {
+      await worker.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1', user_defined_dpi: '300' });
+    }
     return worker.recognize(tuval, {}, { text: true, blocks: true });
   }
 
