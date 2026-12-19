@@ -17,7 +17,7 @@ export default [
   { ignores: ['public/mobil/vendor/**'] },
   js.configs.recommended,
   {
-    files: ['server/**/*.js', 'tests/**/*.js', 'e2e/**/*.js', 'e2e/**/*.cjs', 'playwright.config.js'],
+    files: ['server/**/*.js', 'scripts/**/*.js', 'tests/**/*.js', 'e2e/**/*.js', 'e2e/**/*.cjs', 'playwright.config.js'],
     languageOptions: { sourceType: 'commonjs', globals: globals.node }
   },
   {
