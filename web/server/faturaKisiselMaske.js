@@ -825,7 +825,8 @@ function goruntuCoz(veri) {
 
 // Gönderilecek sayfaları maskeler. gorseller: [{ tur, veri }]; ocr: test için yerine geçen OCR işlevi ({ png, satirlar }).
 // eczaneAdi: kişi adının yerine yazılacak ad (ayarlardaki şube/eczane adı; yoksa "ECZANE").
-// Yerel OCR: PP-OCRv5 (faturaSayfaOcr, döndürülmüş kutular); modeller yüklenemezse ya da görüntü çözülemezse tesseract.
+// Yerel OCR: PP-OCRv5 (faturaSayfaOcr, döndürülmüş kutular, yan/ters sayfa düzeltilir); modeller yüklenemezse ya da görüntü
+// çözülemezse tesseract.
 // Döner: { gorseller: [{ tur: 'image/png', veri, maskeli: true }], turler } ya da MaskeHatasi fırlatır.
 async function gorselleriMaskele(gorseller, { ocr = null, adlar = null, eczaneAdi = null } = {}) {
   if (!Array.isArray(gorseller) || !gorseller.length) throw new MaskeHatasi('konum_yok', NEDEN_METNI.konum_yok);
@@ -850,8 +851,10 @@ async function gorselleriMaskele(gorseller, { ocr = null, adlar = null, eczaneAd
             }
           }
           if (resim && !ppYok) {
+            // Yan ya da ters çekilmiş sayfa okunurken döndürülür; maske ve gönderim döndürülmüş (düz) sayfa üzerinde yapılır
             const pp = await sayfaOcr.oku(resim);
             egim = pp.egim;
+            if (pp.resim) resim = pp.resim;
             okuma = { satirlar: ppSatirlari(pp.kelimeler, egim) };
           } else {
             resim = null;

@@ -233,6 +233,133 @@
     });
   }
 
+  // ---------- Sayfa yönü (yan ya da ters çekilmiş sayfa) ----------
+  // Görüntüyü saat yönünde 90/180/270 derece döndürür. img: { data, width, height }; kanal: piksel başına öğe (RGBA 4, gri 1).
+  // Çıktı dizisi girişle aynı türdedir (işçide de sunucuda da aynı bellek alanında kalır).
+  function goruntuDondur(img, derece, kanal = 4) {
+    const d = ((Math.round(derece / 90) % 4) + 4) % 4;
+    const { data, width: W, height: H } = img;
+    if (!d) return img;
+    const w = d === 2 ? W : H;
+    const h = d === 2 ? H : W;
+    const cikti = new data.constructor(w * h * kanal);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        // Yeni (x, y) pikselinin eski görüntüdeki yeri
+        const ex = d === 1 ? y : d === 2 ? W - 1 - x : W - 1 - y;
+        const ey = d === 1 ? H - 1 - x : d === 2 ? H - 1 - y : x;
+        const a = (ey * W + ex) * kanal;
+        const b = (y * w + x) * kanal;
+        for (let k = 0; k < kanal; k++) cikti[b + k] = data[a + k];
+      }
+    }
+    return { data: cikti, width: w, height: h };
+  }
+
+  // Döndürülmüş görüntüdeki eksen hizalı kutuyu ({ x, y, genislik, yukseklik }) özgün görüntünün (W x H) pikseline çevirir
+  function kutuGeriCevir(k, derece, W, H) {
+    const d = ((Math.round(derece / 90) % 4) + 4) % 4;
+    const x0 = k.x;
+    const y0 = k.y;
+    const x1 = k.x + k.genislik;
+    const y1 = k.y + k.yukseklik;
+    if (d === 1) return { x: y0, y: H - x1, genislik: y1 - y0, yukseklik: x1 - x0 };
+    if (d === 2) return { x: W - x1, y: H - y1, genislik: x1 - x0, yukseklik: y1 - y0 };
+    if (d === 3) return { x: W - y1, y: x0, genislik: y1 - y0, yukseklik: x1 - x0 };
+    return { x: x0, y: y0, genislik: k.genislik, yukseklik: k.yukseklik };
+  }
+
+  // Uzun kenarı en çok enUzun piksel olacak biçimde küçültür (yön yoklaması için ucuz örnek; çift doğrusal örnekleme)
+  function ornekCikar(img, enUzun, kanal = 4) {
+    const { data, width: W, height: H } = img;
+    const oran = Math.min(1, enUzun / Math.max(W, H, 1));
+    if (oran >= 1) return img;
+    const w = Math.max(1, Math.round(W * oran));
+    const h = Math.max(1, Math.round(H * oran));
+    const cikti = new data.constructor(w * h * kanal);
+    for (let y = 0; y < h; y++) {
+      const sy = Math.min(H - 1, Math.max(0, (y + 0.5) / oran - 0.5));
+      const ya = Math.floor(sy);
+      const yb = Math.min(H - 1, ya + 1);
+      const fy = sy - ya;
+      for (let x = 0; x < w; x++) {
+        const sx = Math.min(W - 1, Math.max(0, (x + 0.5) / oran - 0.5));
+        const xa = Math.floor(sx);
+        const xb = Math.min(W - 1, xa + 1);
+        const fx = sx - xa;
+        for (let k = 0; k < kanal; k++) {
+          const v = (data[(ya * W + xa) * kanal + k] * (1 - fx) + data[(ya * W + xb) * kanal + k] * fx) * (1 - fy) +
+            (data[(yb * W + xa) * kanal + k] * (1 - fx) + data[(yb * W + xb) * kanal + k] * fx) * fy;
+          cikti[(y * w + x) * kanal + k] = Math.round(v);
+        }
+      }
+    }
+    return { data: cikti, width: w, height: h };
+  }
+
+  // Motor: { ort, det, rec, sozluk } (tarayıcıda işçinin, sunucuda faturaSayfaOcr'ın yüklediği oturumlar)
+  async function detCalistir(motor, img, enUzun = DET_EN_UZUN) {
+    const { ort, det } = motor;
+    const { w, h } = detBoyutu(img.width, img.height, enUzun);
+    const giris = tensorVerisi(img, 0, 0, img.width, img.height, w, h, (v, c) => (v - DET_ORT[c]) / DET_STD[c]);
+    const cikti = (await det.run({ [det.inputNames[0]]: new ort.Tensor('float32', giris, [1, 3, h, w]) }))[det.outputNames[0]];
+    return kutulariBul(cikti.data, w, h, img.width / w, img.height / h);
+  }
+
+  // Bir kutuyu okur; döner: okuma modelinin ham çıktısı (dims [1, T, C], data)
+  async function recCalistir(motor, img, k) {
+    const { ort, rec } = motor;
+    const rw = Math.max(16, Math.min(REC_EN_GENIS, Math.round((REC_YUKSEKLIK * k.w) / k.h)));
+    const veri = tensorVerisi(img, k.x, k.y, k.w, k.h, rw, REC_YUKSEKLIK, (v) => (v - 0.5) / 0.5, k.aci);
+    return (await rec.run({ [rec.inputNames[0]]: new ort.Tensor('float32', veri, [1, 3, REC_YUKSEKLIK, rw]) }))[rec.outputNames[0]];
+  }
+
+  // Yön yoklaması: küçük örnekte metin kutuları bulunur, en geniş yatay kutular okunur. Puan: okunan harf/rakam sayısı x güven.
+  // Yan çekilmiş sayfada kutular dikeydir (okunamaz); ters sayfada kutular yataydır ama okuma güveni düşer.
+  const YON_ORNEK = 1600; // yoklama örneğinin uzun kenarı
+  const YON_DET = 768; // yoklamada metin bulma girişi
+  const YON_KUTU = 8; // yoklamada okunan kutu sayısı
+  const YON_GUVEN = 0.85; // düz sayfada beklenen en düşük ortalama okuma güveni
+  async function yonOlc(motor, img, derece, kanal = 4) {
+    const r = derece ? goruntuDondur(img, derece, kanal) : img;
+    const kutular = await detCalistir(motor, r, YON_DET);
+    const yatay = kutular.filter((k) => k.w >= 1.5 * k.h);
+    const dikey = kutular.filter((k) => k.h >= 1.5 * k.w).length;
+    let puan = 0;
+    let guven = 0;
+    let harf = 0;
+    for (const k of yatay.sort((a, b) => b.w - a.w).slice(0, YON_KUTU)) {
+      // Uzun satırın yalnız başı okunur (okuma süresi kutu genişliğiyle artar)
+      const o = await recCalistir(motor, r, { ...k, w: Math.min(k.w, 12 * k.h) });
+      const c = ctcCoz(o.data, o.dims[1], o.dims[2], motor.sozluk);
+      const n = (c.metin.match(/[\p{L}\p{N}]/gu) || []).length;
+      puan += n * c.guven * c.guven;
+      guven += n * c.guven;
+      harf += n;
+    }
+    return { derece, puan, guven: harf ? guven / harf : 0, yatay: yatay.length, dikey };
+  }
+
+  // Sayfanın düz okunması için saat yönünde kaç derece döndürülmesi gerektiğini bulur: 0, 90, 180 ya da 270.
+  // Düz sayfada tek yoklama yapılır; kutular dikeyse 90/270, çok azsa üçü de, okuma güveni düşükse 180 denenir.
+  // Yeni yön ancak belirgin biçimde daha iyi okunuyorsa seçilir. Döner: { yon, olcumler }
+  async function yonBul(motor, img, kanal = 4) {
+    const ornek = ornekCikar(img, YON_ORNEK, kanal);
+    const sifir = await yonOlc(motor, ornek, 0, kanal);
+    const olcumler = [sifir];
+    const dik = sifir.dikey > sifir.yatay;
+    const az = sifir.yatay < 4;
+    if (!dik && !az && sifir.guven >= YON_GUVEN) return { yon: 0, olcumler };
+    const adaylar = dik ? [90, 270] : az ? [90, 180, 270] : [180];
+    let en = sifir;
+    for (const d of adaylar) {
+      const o = await yonOlc(motor, ornek, d, kanal);
+      olcumler.push(o);
+      if (o.puan > en.puan * 1.3 + 2) en = o;
+    }
+    return { yon: en.derece, olcumler };
+  }
+
   // ---------- Çalışma zamanı (yalnız işçide) ----------
   let ort = null;
   let det = null;
@@ -259,24 +386,23 @@
     rec = await ort.InferenceSession.create(r, secenek);
   }
 
-  async function oku(img, ilerleme) {
+  // Sayfayı okur: önce yön bulunur, gerekirse görüntü döndürülerek okunur; satır kutuları özgün görüntü pikseline çevrilir.
+  async function okuMotor(motor, img, ilerleme = () => {}) {
     const t0 = Date.now();
-    const { w, h } = detBoyutu(img.width, img.height);
-    const giris = tensorVerisi(img, 0, 0, img.width, img.height, w, h, (v, c) => (v - DET_ORT[c]) / DET_STD[c]);
-    const detCikti = (await det.run({ [det.inputNames[0]]: new ort.Tensor('float32', giris, [1, 3, h, w]) }))[det.outputNames[0]];
-    const kutular = kutulariBul(detCikti.data, w, h, img.width / w, img.height / h);
+    const { yon } = await yonBul(motor, img);
+    const calisma = yon ? goruntuDondur(img, yon) : img;
     const t1 = Date.now();
+    const kutular = await detCalistir(motor, calisma, DET_EN_UZUN);
+    const t2 = Date.now();
     for (let i = 0; i < kutular.length; i++) {
       const k = kutular[i];
-      const rw = Math.max(16, Math.min(REC_EN_GENIS, Math.round((REC_YUKSEKLIK * k.w) / k.h)));
-      const veri = tensorVerisi(img, k.x, k.y, k.w, k.h, rw, REC_YUKSEKLIK, (v) => (v - 0.5) / 0.5, k.aci);
-      const o = (await rec.run({ [rec.inputNames[0]]: new ort.Tensor('float32', veri, [1, 3, REC_YUKSEKLIK, rw]) }))[rec.outputNames[0]];
-      const [, T, C] = o.dims;
-      Object.assign(k, ctcCoz(o.data, T, C, sozluk));
+      const o = await recCalistir(motor, calisma, k);
+      Object.assign(k, ctcCoz(o.data, o.dims[1], o.dims[2], motor.sozluk));
       if (i % 8 === 7) ilerleme((i + 1) / kutular.length);
     }
-    const satirlar = satirlaraDiz(kutular);
-    return { satirlar, olcum: { kutu: kutular.length, detMs: t1 - t0, recMs: Date.now() - t1 } };
+    let satirlar = satirlaraDiz(kutular);
+    if (yon) satirlar = satirlar.map((s) => ({ ...s, ...kutuGeriCevir(s, yon, img.width, img.height) }));
+    return { satirlar, olcum: { kutu: kutular.length, yon, yonMs: t1 - t0, detMs: t2 - t1, recMs: Date.now() - t2 } };
   }
 
   const hataMetni = (e) => (e && e.message ? e.message : String(e || 'bilinmeyen hata')).slice(0, 300);
@@ -293,7 +419,7 @@
       } else if (m.tur === 'oku') {
         try {
           const img = { data: new Uint8ClampedArray(m.veri), width: m.genislik, height: m.yukseklik };
-          const sonuc = await oku(img, (oran) => kapsam.postMessage({ tur: 'ilerleme', id: m.id, oran }));
+          const sonuc = await okuMotor({ ort, det, rec, sozluk }, img, (oran) => kapsam.postMessage({ tur: 'ilerleme', id: m.id, oran }));
           kapsam.postMessage({ tur: 'sonuc', id: m.id, ...sonuc });
         } catch (e) {
           kapsam.postMessage({ tur: 'hata', id: m.id, mesaj: hataMetni(e) });
@@ -303,5 +429,10 @@
   }
 
   // _ic: saf işlevler (birim testleri için)
-  kapsam.FaturaOcrIsci = { _ic: { sozlukCoz, tensorVerisi, detBoyutu, kutulariBul, ctcCoz, kutuSinir, satirlaraDiz } };
+  kapsam.FaturaOcrIsci = {
+    _ic: {
+      sozlukCoz, tensorVerisi, detBoyutu, kutulariBul, ctcCoz, kutuSinir, satirlaraDiz,
+      goruntuDondur, kutuGeriCevir, ornekCikar, detCalistir, recCalistir, yonOlc, yonBul, okuMotor
+    }
+  };
 })(self);
