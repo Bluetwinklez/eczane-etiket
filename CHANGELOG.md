@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.84]
+
+### Fatura
+
+- Öğrenen okuma sunucuda fişi tarayıcıdaki yerel okumayla aynı satır düzeninde okur: termal depo fişinde fatura no, toplam, KDV ve ürün satırları doğru gelir.
+- Fatura numarası olarak 16 karakterli e-Fatura/e-Arşiv numarası, fişteki diğer uzun numaralardan önce seçilir.
+
 ## [1.14.83]
 
 ### Güncelleme
