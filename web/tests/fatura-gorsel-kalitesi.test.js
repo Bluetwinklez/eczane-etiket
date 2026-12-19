@@ -339,3 +339,66 @@ test('tam analiz girdi rgba verisini degistirmez; ornek boyutu verilince degerle
   assert.ok(kodlar.includes('eksik-kose'));
   assert.deepEqual(g.veri, kopya);
 });
+
+// ---------- Karisik zeminde buruşuk fis: ince sizinti, tasma ve kenara degen uc ----------
+// Koyu, gurultulu zemin uzerinde donuk dikdortgen fis; kagit uzerinde soluk gri yazi satirlari.
+// cizgi: kagitten kare koselerine uzanan 1-2 piksellik parlak sizinti (kablo, masa kenari).
+function fisSahne({ w = 256, h = 192, cx, cy, yw, yh, aci = 0, cizgi = null }) {
+  const r = (aci * Math.PI) / 180;
+  const c = Math.cos(r);
+  const s = Math.sin(r);
+  return {
+    genislik: w,
+    yukseklik: h,
+    veri: rgbaOlustur(w, h, (x, y) => {
+      const dx = x + 0.5 - cx;
+      const dy = y + 0.5 - cy;
+      const u = dx * c + dy * s; // kagit yerel koordinati
+      const v = -dx * s + dy * c;
+      let g = 36 + ((x * 7 + y * 13 + ((x * y) % 5) * 3) % 17); // belirgin ama yapisal olmayan gurultu
+      if (Math.abs(u) <= yw && Math.abs(v) <= yh) {
+        g = Math.abs(u) < yw - 6 && Math.abs(v) < yh - 6 && Math.floor(v + yh) % 9 < 2 ? 165 : 226;
+      } else if (cizgi) {
+        // cizgiye uzaklik (parca): sizinti 1.5 piksel kalinlikta
+        const [ax, ay, bx, by] = cizgi;
+        const t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
+        if (Math.hypot(x - (ax + t * (bx - ax)), y - (ay + t * (by - ay))) < 0.8) g = 228;
+      }
+      return [g, g, g, 255];
+    })
+  };
+}
+
+test('fis: kagit karenin icinde, ince parlak sizinti kareye uzansa da eksik-kose verilmez', () => {
+  const api = yukle();
+  // ~%40 genislik, ~%85 yukseklik, hafif donuk; sag ust kagit ucundan kare kosesine 1-2 px cizgi
+  const g = fisSahne({ cx: 128, cy: 96, yw: 51, yh: 82, aci: 3, cizgi: [160, 20, 255, 0] });
+  const s = analiz(api, g);
+  assert.equal(s.uyarilar.includes('eksik-kose'), false, JSON.stringify(s));
+  assert.deepEqual(Array.from(s.belge.eksikKoseler), []);
+  assert.equal(s.belge.tamKare, false);
+  // Sizinti olmadan da ayni sonuc; kose kare icinde
+  const [x, y] = s.belge.koseler[1];
+  assert.ok(x < 0.9 && y > 0.03, `sag-ust ${x},${y}`);
+});
+
+test('fis: kagit karenin ust sagindan belirgin tasarsa sag-ust eksik kose bildirilir', () => {
+  const api = yukle();
+  const g = fisSahne({ cx: 160, cy: 80, yw: 85, yh: 95, aci: -8, cizgi: [160, 20, 255, 0] });
+  const s = analiz(api, g);
+  assert.ok(s.uyarilar.includes('eksik-kose'), JSON.stringify(s));
+  assert.ok(Array.from(s.belge.eksikKoseler).includes('sag-ust'), JSON.stringify(s.belge));
+});
+
+test('fis: kagit ucu kareye yalniz 1 piksel degerse eksik-kose verilmez', () => {
+  const api = yukle();
+  // Sag ust kose ucu x = 255 civarinda (son sutun), kagidin geri kalani iceride
+  const yw = 50;
+  const yh = 80;
+  const aci = 12;
+  const r = (aci * Math.PI) / 180;
+  const cx = 255.6 - (yw * Math.cos(r) + yh * Math.sin(r));
+  const g = fisSahne({ cx, cy: 100, yw, yh, aci });
+  const s = analiz(api, g);
+  assert.equal(s.uyarilar.includes('eksik-kose'), false, JSON.stringify(s));
+});

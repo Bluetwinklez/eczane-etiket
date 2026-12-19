@@ -27,73 +27,379 @@
     return ocrYukleniyor;
   };
 
-  // Golgeli / dusuk kontrastli fatura fotograflari icin gri tonlama + %2-%98 kontrast germe
+  // ---------- Ön işleme (yalnız canvas; saf işlevler testte de çalışır) ----------
+  // Kâğıt bölgesi: koyu zeminde açık renkli en büyük parça. Kenar ortancası zemin, Otsu eşiği kâğıt/zemin ayrımıdır.
+  // İnce parlak sızıntılar (masa kenarı, kablo) kutuyu büyütmesin diye az dolu satır/sütunlar kırpılır.
+  function otsuEsigi(hist, toplam) {
+    let tum = 0;
+    for (let i = 0; i < 256; i++) tum += i * hist[i];
+    let arka = 0;
+    let arkaAdet = 0;
+    let enIyi = -1;
+    let esik = 127;
+    for (let t = 0; t < 256; t++) {
+      arkaAdet += hist[t];
+      if (!arkaAdet) continue;
+      const on = toplam - arkaAdet;
+      if (!on) break;
+      arka += t * hist[t];
+      const fark = arka / arkaAdet - (tum - arka) / on;
+      const ara = arkaAdet * on * fark * fark;
+      if (ara > enIyi) { enIyi = ara; esik = t; }
+    }
+    return esik;
+  }
+
+  function kagitBul(gri, w, h) {
+    if (!gri || w < 16 || h < 16) return null;
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < gri.length; i++) hist[gri[i]]++;
+    const otsu = otsuEsigi(hist, gri.length);
+    const kenar = [];
+    for (let x = 0; x < w; x++) kenar.push(gri[x], gri[(h - 1) * w + x]);
+    for (let y = 1; y < h - 1; y++) kenar.push(gri[y * w], gri[y * w + w - 1]);
+    kenar.sort((a, b) => a - b);
+    const zemin = kenar[kenar.length >> 1];
+    // Açık sınıfın ortalaması kâğıt seviyesidir; zemin kâğıttan belirgin koyu değilse (tarama, beyaz masa) kırpılmaz
+    let ustTop = 0;
+    let ustAdet = 0;
+    for (let i = otsu + 1; i < 256; i++) { ustTop += i * hist[i]; ustAdet += hist[i]; }
+    if (!ustAdet) return null;
+    const kagitSeviye = ustTop / ustAdet;
+    if (zemin > kagitSeviye - 50) return null;
+    const esik = Math.round((zemin + kagitSeviye) / 2);
+    const n = w * h;
+    const maske = new Uint8Array(n);
+    for (let i = 0; i < n; i++) if (gri[i] > esik) maske[i] = 1;
+    // En büyük 4-komşu parça
+    const etiket = new Int32Array(n);
+    const yigin = new Int32Array(n);
+    let enIyi = 0;
+    let enIyiAdet = 0;
+    let no = 0;
+    for (let bas = 0; bas < n; bas++) {
+      if (!maske[bas] || etiket[bas]) continue;
+      no++;
+      let ust = 0;
+      yigin[ust++] = bas;
+      etiket[bas] = no;
+      let adet = 0;
+      while (ust) {
+        const j = yigin[--ust];
+        adet++;
+        const x = j % w;
+        if (x > 0 && maske[j - 1] && !etiket[j - 1]) { etiket[j - 1] = no; yigin[ust++] = j - 1; }
+        if (x < w - 1 && maske[j + 1] && !etiket[j + 1]) { etiket[j + 1] = no; yigin[ust++] = j + 1; }
+        if (j >= w && maske[j - w] && !etiket[j - w]) { etiket[j - w] = no; yigin[ust++] = j - w; }
+        if (j + w < n && maske[j + w] && !etiket[j + w]) { etiket[j + w] = no; yigin[ust++] = j + w; }
+      }
+      if (adet > enIyiAdet) { enIyiAdet = adet; enIyi = no; }
+    }
+    if (enIyiAdet < n * 0.04 || enIyiAdet > n * 0.92) return null;
+    const satir = new Uint32Array(h);
+    const sutun = new Uint32Array(w);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (etiket[y * w + x] === enIyi) { satir[y]++; sutun[x]++; }
+      }
+    }
+    const aralik = (dizi) => {
+      let enCok = 0;
+      for (const v of dizi) if (v > enCok) enCok = v;
+      const alt = enCok * 0.15;
+      let a = 0;
+      let b = dizi.length - 1;
+      while (a < b && dizi[a] < alt) a++;
+      while (b > a && dizi[b] < alt) b--;
+      return [a, b];
+    };
+    const [y0, y1] = aralik(satir);
+    const [x0, x1] = aralik(sutun);
+    // Kenar payı: kâğıt kenarındaki yazı kesilmesin
+    const px = Math.round((x1 - x0 + 1) * 0.02) + 1;
+    const py = Math.round((y1 - y0 + 1) * 0.015) + 1;
+    const x = Math.max(0, x0 - px);
+    const y = Math.max(0, y0 - py);
+    const kutu = { x, y, genislik: Math.min(w, x1 + px + 1) - x, yukseklik: Math.min(h, y1 + py + 1) - y };
+    // Kâğıt maskesi: parçanın içindeki delikler (yazı) doldurulur, kenardaki zemin geçişi için 1 piksel aşındırılır.
+    // Maske dışı (masa/zemin) OCR'a beyaz verilir; kâğıt kenarının koyu çizgisi harf sanılmaz.
+    const dis = new Uint8Array(n);
+    let ust = 0;
+    const it = (j) => { if (!dis[j] && etiket[j] !== enIyi) { dis[j] = 1; yigin[ust++] = j; } };
+    for (let xx = 0; xx < w; xx++) { it(xx); it((h - 1) * w + xx); }
+    for (let yy = 0; yy < h; yy++) { it(yy * w); it(yy * w + w - 1); }
+    while (ust) {
+      const j = yigin[--ust];
+      const xx = j % w;
+      if (xx > 0) it(j - 1);
+      if (xx < w - 1) it(j + 1);
+      if (j >= w) it(j - w);
+      if (j + w < n) it(j + w);
+    }
+    // İki kez aşındır: kâğıt kenarındaki gölgeli geçiş bandı da dışarıda kalsın
+    let kagit = Uint8Array.from(dis, (v) => 1 - v);
+    for (let tur = 0; tur < 2; tur++) {
+      const yeni = new Uint8Array(n);
+      for (let j = 0; j < n; j++) {
+        const xx = j % w;
+        if (kagit[j] && xx > 0 && xx < w - 1 && j >= w && j + w < n && kagit[j - 1] && kagit[j + 1] && kagit[j - w] && kagit[j + w]) yeni[j] = 1;
+      }
+      kagit = yeni;
+    }
+    kutu.maske = kagit;
+    // Kırpma anlamlı küçülme getirmiyorsa bütün kare kullanılır
+    return kutu.genislik * kutu.yukseklik > n * 0.9 ? null : kutu;
+  }
+
+  // Kâğıt maskesi dışındaki pikselleri beyaza çeker (gri: kırpılmış ve ölçeklenmiş görüntü)
+  function maskeUygula(gri, w, h, { maske, mw, mh, kx, ky, olcek, k }) {
+    for (let y = 0; y < h; y++) {
+      const my = Math.min(mh - 1, Math.max(0, Math.floor((ky + y / olcek) * k)));
+      for (let x = 0; x < w; x++) {
+        const mx = Math.min(mw - 1, Math.max(0, Math.floor((kx + x / olcek) * k)));
+        if (!maske[my * mw + mx]) gri[y * w + x] = 255;
+      }
+    }
+    return gri;
+  }
+
+  // Aydınlatma düzeltme: piksel, kaba ölçekte bulanıklaştırılmış yerel zemine bölünür (gölge ve solgun termal baskı için);
+  // sonra yüzdelikle gerilir ve orta tonlar koyulaştırılır. Kâğıt dışında kalan koyu zemin beyaza çekilir.
+  function aydinlatmaDuzelt(gri, w, h) {
+    const f = Math.max(4, Math.round(Math.max(w, h) / 400));
+    const kw = Math.ceil(w / f);
+    const kh = Math.ceil(h / f);
+    const kaba = new Float32Array(kw * kh);
+    const sayac = new Uint32Array(kw * kh);
+    for (let y = 0; y < h; y++) {
+      const ky = ((y / f) | 0) * kw;
+      for (let x = 0; x < w; x++) {
+        const k = ky + ((x / f) | 0);
+        kaba[k] += gri[y * w + x];
+        sayac[k]++;
+      }
+    }
+    for (let k = 0; k < kaba.length; k++) kaba[k] /= sayac[k] || 1;
+    // Kutu bulanıklığı (yatay + dikey); yarıçap yazı satırından büyük olmalı
+    const r = Math.max(2, Math.round(Math.min(kw, kh) / 25));
+    const bulanik = (kaynak, gen, yuk, yatay) => {
+      const cikti = new Float32Array(kaynak.length);
+      const dis = yatay ? yuk : gen;
+      const ic = yatay ? gen : yuk;
+      for (let a = 0; a < dis; a++) {
+        let top = 0;
+        let adet = 0;
+        const idx = (b) => (yatay ? a * gen + b : b * gen + a);
+        for (let b = 0; b < Math.min(ic, r + 1); b++) { top += kaynak[idx(b)]; adet++; }
+        for (let b = 0; b < ic; b++) {
+          cikti[idx(b)] = top / adet;
+          const ekle = b + r + 1;
+          const cikar = b - r;
+          if (ekle < ic) { top += kaynak[idx(ekle)]; adet++; }
+          if (cikar >= 0) { top -= kaynak[idx(cikar)]; adet--; }
+        }
+      }
+      return cikti;
+    };
+    const zemin = bulanik(bulanik(kaba, kw, kh, true), kw, kh, false);
+    let kagitSeviye = 0;
+    for (let k = 0; k < zemin.length; k++) if (zemin[k] > kagitSeviye) kagitSeviye = zemin[k];
+    const oran = new Float32Array(w * h);
+    const hist = new Uint32Array(201);
+    for (let y = 0; y < h; y++) {
+      const ky = ((y / f) | 0) * kw;
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        const z = zemin[ky + ((x / f) | 0)];
+        let o;
+        // Yerel zemin de piksel de koyuysa burası kâğıt değil masa/zemin: beyaz
+        if (z < kagitSeviye * 0.55 && gri[i] < kagitSeviye * 0.55) o = 1;
+        else o = Math.min(2, gri[i] / Math.max(8, z));
+        oran[i] = o;
+        hist[Math.min(200, Math.round(o * 100))]++;
+      }
+    }
+    const yuzdelik = (p) => {
+      const hedef = oran.length * p;
+      let say = 0;
+      for (let i = 0; i <= 200; i++) { say += hist[i]; if (say >= hedef) return i / 100; }
+      return 2;
+    };
+    const ust = Math.max(0.6, Math.min(1, yuzdelik(0.5) * 0.97));
+    const alt = Math.min(ust - 0.2, yuzdelik(0.005));
+    const cikti = new Uint8ClampedArray(w * h);
+    for (let i = 0; i < cikti.length; i++) {
+      const t = Math.max(0, Math.min(1, (oran[i] - alt) / (ust - alt)));
+      cikti[i] = Math.round(255 * Math.pow(t, 1.6));
+    }
+    return cikti;
+  }
+
+  // Yazı satırlarının eğimi (derece): koyu piksellerin satır izdüşümü en sivri olduğu açı. Seyrek örnekle çalışır.
+  function egimBul(gri, w, h, { enFazla = 6, adim = 0.5 } = {}) {
+    const atla = Math.max(1, Math.round(Math.max(w, h) / 700));
+    const noktalar = [];
+    for (let y = 0; y < h; y += atla) {
+      for (let x = 0; x < w; x += atla) if (gri[y * w + x] < 110) noktalar.push(x - w / 2, y - h / 2);
+    }
+    const adet = noktalar.length / 2;
+    if (adet < 200 || adet > (w * h) / (atla * atla) * 0.4) return 0;
+    const boy = Math.ceil(Math.hypot(w, h) / atla) + 4;
+    const kutu = new Float64Array(boy);
+    let enIyi = -1;
+    let enIyiAci = 0;
+    let sifir = 0;
+    for (let a = -enFazla; a <= enFazla + 1e-9; a += adim) {
+      const r = (a * Math.PI) / 180;
+      const s = Math.sin(r);
+      const c = Math.cos(r);
+      kutu.fill(0);
+      for (let i = 0; i < noktalar.length; i += 2) kutu[Math.round((noktalar[i + 1] * c - noktalar[i] * s) / atla + boy / 2)]++;
+      let kare = 0;
+      for (let i = 0; i < boy; i++) kare += kutu[i] * kutu[i];
+      if (Math.abs(a) < 1e-9) sifir = kare;
+      if (kare > enIyi * 1.0001) { enIyi = kare; enIyiAci = a; }
+    }
+    // Belirgin iyileşme yoksa döndürülmez (yanlış döndürme düz metni bozar)
+    return enIyi > sifir * 1.1 ? enIyiAci : 0;
+  }
+
+  // Ölçek: kâğıt genişliği yaklaşık 2000 piksel olsun (termal fişte yazı boyu OCR için yeterli), toplam piksel sınırlı.
+  const HEDEF_GENISLIK = 2000;
+  const EN_COK_PIKSEL = 8e6;
+  function olcekBul(gen, yuk) {
+    let s = Math.min(3, Math.max(0.5, HEDEF_GENISLIK / Math.max(1, Math.min(gen, yuk * 1.5))));
+    if (gen * yuk * s * s > EN_COK_PIKSEL) s = Math.sqrt(EN_COK_PIKSEL / (gen * yuk));
+    return s;
+  }
+
+  function griyeCevir(veri, n) {
+    const gri = new Uint8Array(n);
+    for (let p = 0, q = 0; q < n; p += 4, q++) gri[q] = (77 * veri[p] + 150 * veri[p + 1] + 29 * veri[p + 2]) >> 8;
+    return gri;
+  }
+
+  // Sayfayı OCR için hazırlar. Dönüş: { tuval, konumDonustur(bbox) -> eski koordinat düzlemi, genislik, yukseklik, olcum }
+  // Konumlar eskisi gibi en çok 2200 piksele küçültülmüş özgün görsel düzleminde raporlanır (belge üstü kutular değişmez).
   async function ocrGoruntuHazirla(url) {
+    const t0 = performance.now();
     const img = await new Promise((tamam, hata) => {
       const i = new Image();
       i.onload = () => tamam(i);
       i.onerror = () => hata(new Error('Fatura sayfası yüklenemedi'));
       i.src = url;
     });
-    const oran = Math.min(1, 2200 / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height, 1));
-    const c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round((img.naturalWidth || img.width) * oran));
-    c.height = Math.max(1, Math.round((img.naturalHeight || img.height) * oran));
-    const g = c.getContext('2d');
-    g.drawImage(img, 0, 0, c.width, c.height);
-    const imgData = g.getImageData(0, 0, c.width, c.height);
+    const W = img.naturalWidth || img.width;
+    const H = img.naturalHeight || img.height;
+    const tabanOran = Math.min(1, 2200 / Math.max(W, H, 1));
+    const tabanW = Math.max(1, Math.round(W * tabanOran));
+    const tabanH = Math.max(1, Math.round(H * tabanOran));
+    // 1) Küçük örnekte kâğıt bölgesi
+    const k = Math.min(1, 400 / Math.max(W, H, 1));
+    const ornek = document.createElement('canvas');
+    ornek.width = Math.max(1, Math.round(W * k));
+    ornek.height = Math.max(1, Math.round(H * k));
+    const og = ornek.getContext('2d', { willReadFrequently: true });
+    og.drawImage(img, 0, 0, ornek.width, ornek.height);
+    const kutu = kagitBul(griyeCevir(og.getImageData(0, 0, ornek.width, ornek.height).data, ornek.width * ornek.height), ornek.width, ornek.height);
+    const kx = kutu ? kutu.x / k : 0;
+    const ky = kutu ? kutu.y / k : 0;
+    const kg = kutu ? Math.min(W - kx, kutu.genislik / k) : W;
+    const kh = kutu ? Math.min(H - ky, kutu.yukseklik / k) : H;
+    // 2) Kırp ve büyüt
+    const s = olcekBul(kg, kh);
+    const a = document.createElement('canvas');
+    a.width = Math.max(1, Math.round(kg * s));
+    a.height = Math.max(1, Math.round(kh * s));
+    const ag = a.getContext('2d', { willReadFrequently: true });
+    ag.imageSmoothingEnabled = true;
+    ag.imageSmoothingQuality = 'high';
+    ag.drawImage(img, kx, ky, kg, kh, 0, 0, a.width, a.height);
+    // 3) Gri, aydınlatma düzeltme ve germe
+    const imgData = ag.getImageData(0, 0, a.width, a.height);
     const d = imgData.data;
-    const hist = new Uint32Array(256);
-    const gri = new Uint8Array(c.width * c.height);
-    for (let p = 0, q = 0; p < d.length; p += 4, q++) {
-      const l = Math.round(0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]);
-      gri[q] = l;
-      hist[l]++;
+    let griA = griyeCevir(d, a.width * a.height);
+    if (kutu) griA = maskeUygula(griA, a.width, a.height, { maske: kutu.maske, mw: ornek.width, mh: ornek.height, kx, ky, olcek: s, k });
+    const duz = aydinlatmaDuzelt(griA, a.width, a.height);
+    for (let p = 0, q = 0; q < duz.length; p += 4, q++) {
+      d[p] = duz[q];
+      d[p + 1] = duz[q];
+      d[p + 2] = duz[q];
+      d[p + 3] = 255;
     }
-    const toplam = gri.length;
-    const yuzdelik = (oran, asagidan) => {
-      let sayac = 0;
-      for (let k = 0; k < 256; k++) {
-        const i = asagidan ? k : 255 - k;
-        sayac += hist[i];
-        if (sayac >= toplam * oran) return i;
-      }
-      return asagidan ? 0 : 255;
+    ag.putImageData(imgData, 0, 0);
+    // 4) Hafif eğim düzeltme (0,6°-6°)
+    const aci = egimBul(duz, a.width, a.height);
+    let tuval = a;
+    let teta = 0;
+    if (Math.abs(aci) >= 0.6) {
+      teta = (-aci * Math.PI) / 180;
+      const cos = Math.abs(Math.cos(teta));
+      const sin = Math.abs(Math.sin(teta));
+      const b = document.createElement('canvas');
+      b.width = Math.ceil(a.width * cos + a.height * sin);
+      b.height = Math.ceil(a.width * sin + a.height * cos);
+      const bg = b.getContext('2d');
+      bg.fillStyle = '#fff';
+      bg.fillRect(0, 0, b.width, b.height);
+      bg.translate(b.width / 2, b.height / 2);
+      bg.rotate(teta);
+      bg.drawImage(a, -a.width / 2, -a.height / 2);
+      tuval = b;
+    }
+    const tw = tuval.width;
+    const th = tuval.height;
+    // Hazırlanan tuvaldeki kutuyu taban düzlemine çevirir (döndürme geri alınır, kırpma ve ölçek kaldırılır)
+    const noktaCevir = (x, y) => {
+      const dx = x - tw / 2;
+      const dy = y - th / 2;
+      const c = Math.cos(-teta);
+      const si = Math.sin(-teta);
+      const ax = dx * c - dy * si + a.width / 2;
+      const ay = dx * si + dy * c + a.height / 2;
+      return [(kx + ax / s) * tabanOran, (ky + ay / s) * tabanOran];
     };
-    let alt = yuzdelik(0.02, true);
-    const ust = yuzdelik(0.02, false);
-    // Az yazılı (seyrek) sayfada %2'lik alt uç da zemine düşer; germe zemini siyaha çevirip sayfayı boş okutur.
-    // Bu durumda koyu uç yazının kendisinden (%0,2) alınır; o da zemindeyse germe yapılmaz.
-    if (ust - alt < 48) alt = yuzdelik(0.002, true);
-    if (ust - alt < 48) alt = Math.max(0, ust - 255);
-    const aralik = Math.max(1, ust - alt);
-    for (let p = 0, q = 0; p < d.length; p += 4, q++) {
-      const v = Math.max(0, Math.min(255, Math.round(((gri[q] - alt) * 255) / aralik)));
-      d[p] = v;
-      d[p + 1] = v;
-      d[p + 2] = v;
-    }
-    g.putImageData(imgData, 0, 0);
-    return c;
+    const konumDonustur = (k0) => {
+      const p = [noktaCevir(k0.x0, k0.y0), noktaCevir(k0.x1, k0.y0), noktaCevir(k0.x1, k0.y1), noktaCevir(k0.x0, k0.y1)];
+      const xs = p.map((q) => q[0]);
+      const ys = p.map((q) => q[1]);
+      return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+    };
+    return {
+      tuval, konumDonustur, genislik: tabanW, yukseklik: tabanH,
+      olcum: { kirpildi: Boolean(kutu), olcek: Math.round(s * 100) / 100, egim: teta ? aci : 0, boyut: `${tw}x${th}`, hazirlikMs: Math.round(performance.now() - t0) }
+    };
   }
 
   // Tesseract blok çıktısından satır konumları (hazırlanan sayfa pikselinde) ve motorun ölçtüğü satır güveni.
   // Konum yalnız alan kaynağını göstermek içindir; motor ölçmediyse güven boş kalır, uydurulmaz.
-  function satirKonumlari(veri) {
+  function satirKonumlari(veri, donustur = (k) => k) {
     const satirlar = [];
     for (const blok of veri?.blocks || []) {
       for (const paragraf of blok?.paragraphs || []) {
         for (const satir of paragraf?.lines || []) {
           const metin = String(satir?.text || '').replace(/\s+/g, ' ').trim();
-          const k = satir?.bbox;
-          if (!metin || !k || ![k.x0, k.y0, k.x1, k.y1].every(Number.isFinite)) continue;
+          const ham = satir?.bbox;
+          if (!metin || !ham || ![ham.x0, ham.y0, ham.x1, ham.y1].every(Number.isFinite)) continue;
+          const k = donustur(ham);
+          if (![k.x0, k.y0, k.x1, k.y1].every(Number.isFinite)) continue;
           const guven = Number.isFinite(satir.confidence) ? Math.max(0, Math.min(100, Math.round(satir.confidence * 10) / 10)) : null;
-          satirlar.push({ metin: metin.slice(0, 500), x: k.x0, y: k.y0, genislik: k.x1 - k.x0, yukseklik: k.y1 - k.y0, guven });
+          const yuvarla = (v) => Math.round(v * 10) / 10;
+          satirlar.push({ metin: metin.slice(0, 500), x: yuvarla(k.x0), y: yuvarla(k.y0), genislik: yuvarla(k.x1 - k.x0), yukseklik: yuvarla(k.y1 - k.y0), guven });
           if (satirlar.length >= 2000) return satirlar;
         }
       }
     }
     return satirlar;
+  }
+
+  const ZAYIF_METIN = 80;
+  const anlamliKarakter = (m) => (String(m || '').match(/[0-9A-Za-zÇĞİÖŞÜçğıöşü]/g) || []).length;
+  async function oku1(worker, tuval, psm) {
+    if (typeof worker.setParameters === 'function') {
+      await worker.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1', user_defined_dpi: '300' });
+    }
+    return worker.recognize(tuval, {}, { text: true, blocks: true });
   }
 
   // Ayrıntılı okuma: { metin, konumlar: [{ sayfa, genislik, yukseklik, satirlar }], motor }. Belge cihazdan çıkmaz.
@@ -119,16 +425,28 @@
       });
       const parcalar = [];
       const konumlar = [];
+      const olcumler = [];
+      const bas = performance.now();
       for (let i = 0; i < liste.length; i++) {
         bildir(`Sayfa ${i + 1} / ${liste.length} hazırlanıyor ve okunuyor…`);
-        const tuval = await ocrGoruntuHazirla(liste[i]);
-        const sonuc = await worker.recognize(tuval, {}, { text: true, blocks: true });
+        const hazir = await ocrGoruntuHazirla(liste[i]);
+        const t0 = performance.now();
+        // Fiş/fatura tek sütunlu tablo: önce PSM 6 (tek düzgün blok); metin zayıfsa PSM 4 (değişken boylu tek sütun)
+        let sonuc = await oku1(worker, hazir.tuval, '6');
+        let psm = '6';
+        if (anlamliKarakter(sonuc?.data?.text) < ZAYIF_METIN) {
+          const ikinci = await oku1(worker, hazir.tuval, '4');
+          if (anlamliKarakter(ikinci?.data?.text) > anlamliKarakter(sonuc?.data?.text)) [sonuc, psm] = [ikinci, '4'];
+        }
         const metin = sonuc?.data?.text?.trim();
         if (metin) parcalar.push(`--- SAYFA ${i + 1} ---\n${metin}`);
-        const satirlar = satirKonumlari(sonuc?.data);
-        if (satirlar.length) konumlar.push({ sayfa: i + 1, genislik: tuval.width, yukseklik: tuval.height, satirlar });
+        const satirlar = satirKonumlari(sonuc?.data, hazir.konumDonustur);
+        if (satirlar.length) konumlar.push({ sayfa: i + 1, genislik: hazir.genislik, yukseklik: hazir.yukseklik, satirlar });
+        olcumler.push({ sayfa: i + 1, ...hazir.olcum, psm, okumaMs: Math.round(performance.now() - t0) });
       }
-      return { metin: parcalar.join('\n'), konumlar, motor: MOTOR };
+      const sureMs = Math.round(performance.now() - bas);
+      if (typeof console !== 'undefined' && console.info) console.info('Yerel OCR süresi', sureMs, 'ms', olcumler);
+      return { metin: parcalar.join('\n'), konumlar, motor: MOTOR, sureMs, olcumler };
     } catch (hata) {
       if (hata instanceof Error) throw hata;
       throw new Error(typeof hata === 'string' && hata ? hata : 'Yerel OCR tamamlanamadı.', { cause: hata });
@@ -141,5 +459,6 @@
     return (await okuAyrintili(sayfalar, ilerleme)).metin;
   }
 
-  window.FaturaOCR = { oku, okuAyrintili };
+  // _ic: saf ön işleme işlevleri (birim testleri için)
+  window.FaturaOCR = { oku, okuAyrintili, _ic: { kagitBul, aydinlatmaDuzelt, egimBul, olcekBul, griyeCevir, hazirla: ocrGoruntuHazirla } };
 })();

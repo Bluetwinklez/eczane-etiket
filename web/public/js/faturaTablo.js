@@ -294,9 +294,14 @@
     let mf = 0;
     let urun = 0;
     let eslesmeyen = 0;
+    let haric = 0;
     for (const s of satirlar) {
-      net += kurus(Number(s.tutar) || 0);
-      kdv += kurus(Number(s.kdv_tutari) || 0);
+      // Miktarı da birim fiyatı da olmayan satır (ör. OCR'ın kalem sandığı özet satırı) hesaplanan toplama katılmaz
+      if (hesabaKatilmaz(s)) haric += 1;
+      else {
+        net += kurus(Number(s.tutar) || 0);
+        kdv += kurus(Number(s.kdv_tutari) || 0);
+      }
       adet += kurus(Number(s.miktar) || 0);
       mf += kurus(Number(s.mf) || 0);
       if (!bosMu(s.urun_adi)) {
@@ -310,9 +315,16 @@
     return {
       net: net / 100, kdv: kdv / 100, hesaplanan: (net + kdv) / 100, faturada: yazan,
       fark: yazan === null ? null : (kurus(yazan) - (net + kdv)) / 100,
-      adet: adet / 100, mf: mf / 100, urun, eslesmeyen,
+      adet: adet / 100, mf: mf / 100, urun, eslesmeyen, haric,
       kontrol: hata.length + (Number(ekKontrol) || 0), kritik: hata.filter((h) => h.seviye === 'kritik').length
     };
+  }
+
+  // Tutarı olan ama miktarı ve birim fiyatı boş satır: toplamı doğrulanamaz
+  function hesabaKatilmaz(s) {
+    if (satirBosMu(s)) return false;
+    const tutar = sayiAl(s.tutar);
+    return tutar !== null && !Number.isNaN(tutar) && sayiAl(s.miktar) === null && sayiAl(s.birim_fiyat) === null;
   }
 
   // ---- Hatalı alanlar ve hata gezintisi ----
@@ -347,7 +359,8 @@
       const oran = sayiAl(s.kdv_orani);
       if (oran !== null && !GECERLI_KDV.includes(oran)) ekle('kdv_orani', 'uyari', 'Olağan dışı KDV oranı');
       const tutar = sayiAl(s.tutar);
-      if (tutar === null) ekle('tutar', 'uyari', 'Tutar eksik');
+      if (hesabaKatilmaz(s)) ekle('tutar', 'kritik', 'Miktar ve birim fiyat yok; bu satır hesaplanan toplama katılmadı');
+      else if (tutar === null) ekle('tutar', 'uyari', 'Tutar eksik');
       else if (Number.isNaN(tutar)) ekle('tutar', 'kritik', 'Tutar sayı değil');
       else if (miktar !== null && fiyat !== null && !Number.isNaN(miktar) && !Number.isNaN(fiyat) && (isk === null || !Number.isNaN(isk))) {
         const beklenen = kurus(miktar * fiyat * (1 - (isk || 0) / 100));

@@ -125,19 +125,30 @@ function metindenOdemeSekli(metin) {
 
   // 0. Depo fişleri: alt toplamda "Ortalama Vade 18.03.2027" (fatura geneli) ya da kalem altında
   //    "Vade = 18.03.2027 | 2.494,05" (satır vadesi + tutar). OCR'de '=' ve '|' kaybolabilir. Ortalama vade önce gelir.
-  const TARIH = '(\\d{1,2}\\s?[./-]\\s?\\d{1,2}\\s?[./-]\\s?(?:\\d{4}|\\d{2}))(?!\\d)';
-  m = new RegExp(`ortalama\\s*vade(?:\\s*tarihi)?\\s*[:=\\-]?\\s*${TARIH}`).exec(k);
+  //    Fotoğraf OCR'ında ayırıcı boşluk ya da '-' okunabilir ("Vade - 18 03 2027"); yılı bozuk tarih vade sayılmaz.
+  const TARIH = '(\\d{1,2}(?:\\s?[./-]\\s?|\\s)\\d{1,2}(?:\\s?[./-]\\s?|\\s)(?:\\d{4}|\\d{2}))(?!\\d)';
+  const vadeCoz = (x) => {
+    const g = tarihMetniCoz(x.replace(/\s*([./-])\s*/g, '$1').replace(/\s+/g, '.'));
+    return g && g >= '2000-01-01' && g <= '2099-12-31' ? g : null;
+  };
+  m = new RegExp(`ortalama\\s*vade(?:\\s*tarihi)?\\s*[:=\\-|]?\\s*${TARIH}`).exec(k);
   if (m) {
-    const vade = tarihMetniCoz(m[1].replace(/\s/g, ''));
+    const vade = vadeCoz(m[1]);
     if (vade) return sonuc({ odeme_sekli: 'vadeli', vade }, m);
   }
-  const satirlar = [...k.matchAll(new RegExp(`\\bvade\\s*[:=]?\\s*${TARIH}`, 'g'))]
-    .map((x) => ({ x, vade: tarihMetniCoz(x[1].replace(/\s/g, '')) })).filter((s) => s.vade);
+  const vadeEslesmeleri = [...k.matchAll(new RegExp(`\\bvade\\s*[:=\\-|]?\\s*${TARIH}`, 'g'))];
+  const satirlar = vadeEslesmeleri.map((x) => ({ x, vade: vadeCoz(x[1]) })).filter((s) => s.vade);
   if (satirlar.length) {
     const enGec = satirlar.reduce((a, b) => (b.vade > a.vade ? b : a));
     const r = sonuc({ odeme_sekli: 'vadeli', vade: enGec.vade }, enGec.x);
     return satirlar.length > 1 ? { ...r, dayanak: `${r.dayanak} (${satirlar.length} satır vadesinin en geçi)` } : r;
   }
+  // Vade etiketi ve geçerli gün/ay var, yalnız yıl OCR'da bozuk ("18 03 7027"): vadeli; tarih başlıktaki (düzeltilmiş) vadeden
+  const yiliBozuk = vadeEslesmeleri.find((x) => {
+    const p = x[1].replace(/\s*([./-])\s*/g, '$1').split(/[./\s-]+/);
+    return p.length === 3 && p[2].length === 4 && !vadeCoz(x[1]) && tarihMetniCoz(`${p[0]}.${p[1]}.2028`);
+  });
+  if (yiliBozuk) return sonuc({ odeme_sekli: 'vadeli' }, yiliBozuk);
   // 1. Açık etiket: "Ödeme şekli: Nakit", "Ödeme koşulu: 60 gün", "Ödeme türü: Açık hesap"
   const etiketRe = /odeme\s*(?:sekli|turu|tipi|kosulu|kosullari|vadesi)\s*[:\-=]?\s*([a-z0-9 .]{2,30})/g;
   while ((m = etiketRe.exec(k))) {
@@ -231,7 +242,9 @@ function odemeSekliBelirle({ ubl = null, metin = null, tarih = null, belge_vades
 
   // Vade: belgede yazan tarih korunur; yoksa bulgudaki tarih / gün / kural uygulanır.
   const elle = gecerliGun(kullaniciVadesi) ? kullaniciVadesi : null;
-  let vade = elle || (kaynak === 'ocr' && bulgu.vade) || belgeVade || bulgu.vade || null;
+  // Metindeki vade fatura gününden önce ya da iki yıldan uzaksa (OCR bozukluğu) başlıktaki vade önce gelir
+  const ocrVade = kaynak === 'ocr' && bulgu.vade && (!fTarih || (bulgu.vade >= fTarih && bulgu.vade <= gunEkle(fTarih, 731))) ? bulgu.vade : null;
+  let vade = elle || ocrVade || belgeVade || bulgu.vade || null;
   if (!vade && fTarih) {
     if (bulgu.odeme_sekli === 'pesin') vade = fTarih;
     else if (bulgu.odeme_sekli === 'haftalik') {

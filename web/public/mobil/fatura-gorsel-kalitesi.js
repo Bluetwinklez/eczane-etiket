@@ -152,6 +152,117 @@
     return ustDeger(laplas, 0.99) / g99;
   }
 
+  // ikili icinde (deger === isaret) en buyuk 4-komsu parca ve dort ucu [tl, tr, br, bl]
+  function enBuyukParca(ikili, w, h, isaret) {
+    const n = w * h;
+    const etiketler = new Int32Array(n);
+    const yigin = new Int32Array(n);
+    let enIyi = null;
+    let enIyiEtiket = 0;
+    let etiket = 0;
+    for (let bas = 0; bas < n; bas++) {
+      if (ikili[bas] !== isaret || etiketler[bas]) continue;
+      etiket++;
+      let ust = 0;
+      yigin[ust++] = bas;
+      etiketler[bas] = etiket;
+      let adet = 0;
+      let tlD = Infinity;
+      let trD = -Infinity;
+      let brD = -Infinity;
+      let blD = Infinity;
+      let tl = 0;
+      let tr = 0;
+      let br = 0;
+      let bl = 0;
+      while (ust) {
+        const j = yigin[--ust];
+        const x = j % w;
+        const y = (j - x) / w;
+        adet++;
+        const top = x + y;
+        const fark = x - y;
+        if (top < tlD) { tlD = top; tl = j; }
+        if (top > brD) { brD = top; br = j; }
+        if (fark > trD) { trD = fark; tr = j; }
+        if (fark < blD) { blD = fark; bl = j; }
+        if (x > 0 && ikili[j - 1] === isaret && !etiketler[j - 1]) { etiketler[j - 1] = etiket; yigin[ust++] = j - 1; }
+        if (x < w - 1 && ikili[j + 1] === isaret && !etiketler[j + 1]) { etiketler[j + 1] = etiket; yigin[ust++] = j + 1; }
+        if (y > 0 && ikili[j - w] === isaret && !etiketler[j - w]) { etiketler[j - w] = etiket; yigin[ust++] = j - w; }
+        if (y < h - 1 && ikili[j + w] === isaret && !etiketler[j + w]) { etiketler[j + w] = etiket; yigin[ust++] = j + w; }
+      }
+      if (!enIyi || adet > enIyi.adet) {
+        enIyi = { adet, noktalar: [tl, tr, br, bl] };
+        enIyiEtiket = etiket;
+      }
+    }
+    if (!enIyi) return null;
+    const parca = new Uint8Array(n);
+    for (let i = 0; i < n; i++) if (etiketler[i] === enIyiEtiket) parca[i] = 1;
+    return { adet: enIyi.adet, noktalar: enIyi.noktalar, parca };
+  }
+
+  // Parcanin ici delikleri (yazi vb.) doldurur: kare kenarindan tamamlayici bolge taranir, ulasilamayan bosluk delik
+  function delikDoldur(parca, w, h) {
+    const n = w * h;
+    const erisildi = new Uint8Array(n);
+    const yigin = new Int32Array(n);
+    let ust = 0;
+    const ekle = (j) => { if (!parca[j] && !erisildi[j]) { erisildi[j] = 1; yigin[ust++] = j; } };
+    for (let x = 0; x < w; x++) { ekle(x); ekle((h - 1) * w + x); }
+    for (let y = 0; y < h; y++) { ekle(y * w); ekle(y * w + w - 1); }
+    while (ust) {
+      const j = yigin[--ust];
+      const x = j % w;
+      if (x > 0) ekle(j - 1);
+      if (x < w - 1) ekle(j + 1);
+      if (j >= w) ekle(j - w);
+      if (j < n - w) ekle(j + w);
+    }
+    const cikti = new Uint8Array(n);
+    for (let i = 0; i < n; i++) cikti[i] = parca[i] || !erisildi[i] ? 1 : 0;
+    return cikti;
+  }
+
+  // Morfolojik acma (ayrilabilir kare cekirdek: once min, sonra max); kapama=true ise tersi (kapatma).
+  // Kare kenar pikselleriyle her yone 2r genisletilir (kenar tekrari); boylece kareye dayanan bolgeler dayanmaya
+  // devam eder, kareye yalniz ucu degen ince uclar ise yine silinir.
+  function acma(ikili, w, h, r, kapama = false) {
+    const p = 2 * r;
+    const W = w + 2 * p;
+    const H = h + 2 * p;
+    let a = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) {
+      const sy = Math.min(h - 1, Math.max(0, y - p)) * w;
+      for (let x = 0; x < W; x++) a[y * W + x] = ikili[sy + Math.min(w - 1, Math.max(0, x - p))];
+    }
+    let b = new Uint8Array(W * H);
+    // min: erozyon (herhangi biri 0 ise 0), max: genlesme (herhangi biri 1 ise 1); kare disi pikseller yok sayilir
+    const gec = (kaynak, hedef, min, yatay) => {
+      const boy = yatay ? W : H;
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const ks = yatay ? x : y;
+          const bit = Math.min(boy - 1, ks + r);
+          let v = min ? 1 : 0;
+          for (let k = Math.max(0, ks - r); k <= bit; k++) {
+            const q = kaynak[yatay ? y * W + k : k * W + x];
+            if (min ? !q : q) { v = min ? 0 : 1; break; }
+          }
+          hedef[y * W + x] = v;
+        }
+      }
+    };
+    const ilkMin = !kapama;
+    gec(a, b, ilkMin, true);
+    gec(b, a, ilkMin, false);
+    gec(a, b, !ilkMin, true);
+    gec(b, a, !ilkMin, false);
+    const cikti = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cikti[y * w + x] = a[(y + p) * W + x + p];
+    return cikti;
+  }
+
   // En buyuk acik renkli parca ve onun dort ucu (sol-ust, sag-ust, sag-alt, sol-alt; 0-1 arasi oran).
   function belgeBul(g, w, h, otsuEsik) {
     const n = w * h;
@@ -176,64 +287,43 @@
       return { tamKare: true, kapsama: 1, koseler: TUM_KARE.map((k) => [...k]), eksikKoseler: [], maske: null };
     }
     if (acik / gecerli < 0.03) return null;
-    // En buyuk 4-komsu parca (yazi delikleri parcayi bolmez; kagit tek parcadir)
-    let enIyi = null;
-    const yigin = new Int32Array(n);
-    let enIyiEtiket = 0;
-    let etiket = 2;
-    for (let bas = 0; bas < n; bas++) {
-      if (maske[bas] !== 1) continue;
-      etiket++;
-      let ust = 0;
-      yigin[ust++] = bas;
-      maske[bas] = etiket;
-      let adet = 0;
-      let tlD = Infinity;
-      let trD = -Infinity;
-      let brD = -Infinity;
-      let blD = Infinity;
-      let tl = 0;
-      let tr = 0;
-      let br = 0;
-      let bl = 0;
-      while (ust) {
-        const j = yigin[--ust];
-        const x = j % w;
-        const y = (j - x) / w;
-        adet++;
-        const top = x + y;
-        const fark = x - y;
-        if (top < tlD) { tlD = top; tl = j; }
-        if (top > brD) { brD = top; br = j; }
-        if (fark > trD) { trD = fark; tr = j; }
-        if (fark < blD) { blD = fark; bl = j; }
-        if (x > 0 && maske[j - 1] === 1) { maske[j - 1] = etiket; yigin[ust++] = j - 1; }
-        if (x < w - 1 && maske[j + 1] === 1) { maske[j + 1] = etiket; yigin[ust++] = j + 1; }
-        if (y > 0 && maske[j - w] === 1) { maske[j - w] = etiket; yigin[ust++] = j - w; }
-        if (y < h - 1 && maske[j + w] === 1) { maske[j + w] = etiket; yigin[ust++] = j + w; }
-      }
-      if (!enIyi || adet > enIyi.adet) {
-        enIyi = { adet, noktalar: [tl, tr, br, bl] };
-        enIyiEtiket = etiket;
-      }
-    }
-    if (!enIyi || enIyi.adet < gecerli * 0.03) return null;
+    // En buyuk 4-komsu parca; delikler doldurulur, acma ile ince sizintilar koparilir, sonra yine en buyuk parca
+    const ilk = enBuyukParca(maske, w, h, 1);
+    if (!ilk || ilk.adet < gecerli * 0.03) return null;
+    const yaricap = Math.max(1, Math.round((3 * Math.max(w, h)) / 256));
+    // Once kapatma: kareye dayanan yazi satirlari kagidi serit serit kesmesin; sonra ic delikler doldurulur
+    const dolu = delikDoldur(acma(ilk.parca, w, h, yaricap, true), w, h);
+    const son = enBuyukParca(acma(dolu, w, h, yaricap), w, h, 1);
+    if (!son || son.adet < gecerli * 0.03) return null;
+    // Maske: asil parca pikselleri ile acilmis bolgenin kesisimi (yazi pikselleri kagit sayilmaz)
     const parca = new Uint8Array(n);
-    for (let i = 0; i < n; i++) if (maske[i] === enIyiEtiket) parca[i] = 1;
-    const koseler = enIyi.noktalar.map((j) => {
+    for (let i = 0; i < n; i++) if (son.parca[i] && ilk.parca[i]) parca[i] = 1;
+    const koseler = son.noktalar.map((j) => {
       const x = j % w;
       return [x, (j - x) / w];
     });
-    // Ucu karenin kenarina dayanan kose karenin disinda kalmistir
+    // Kenardaki temas: acilmis parcanin o kenar satir/sutunundaki piksel sayisi
+    const temas = (kenar) => {
+      let c = 0;
+      if (kenar === 'ust') for (let x = 0; x < w; x++) c += son.parca[x];
+      else if (kenar === 'alt') for (let x = 0; x < w; x++) c += son.parca[(h - 1) * w + x];
+      else if (kenar === 'sol') for (let y = 0; y < h; y++) c += son.parca[y * w];
+      else for (let y = 0; y < h; y++) c += son.parca[y * w + w - 1];
+      return c;
+    };
+    const tx = Math.max(3, Math.ceil(w * 0.04));
+    const ty = Math.max(3, Math.ceil(h * 0.04));
+    // Ucu karenin kenarina dayanan kose, yalniz o kenarla yeterli temas varsa karenin disinda sayilir
     const eksikKoseler = KOSE_ADLARI.filter((_, k) => {
       const [x, y] = koseler[k];
-      return x <= 1 || y <= 1 || x >= w - 2 || y >= h - 2;
+      return (x <= 1 && temas('sol') >= ty) || (y <= 1 && temas('ust') >= tx) ||
+        (x >= w - 2 && temas('sag') >= ty) || (y >= h - 2 && temas('alt') >= tx);
     });
     // Kagit cercevenin dort kosesine de dayaniyorsa (kenarlari kirpilmis tarama) kose uyarisi verilmez
     const tamKare = eksikKoseler.length === 4;
     return {
       tamKare,
-      kapsama: enIyi.adet / gecerli,
+      kapsama: son.adet / gecerli,
       koseler: koseler.map(([x, y]) => [x / Math.max(1, w - 1), y / Math.max(1, h - 1)]),
       eksikKoseler: tamKare ? [] : eksikKoseler,
       maske: parca
