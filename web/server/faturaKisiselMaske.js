@@ -399,9 +399,58 @@ function satirlariTara(satirlar, { adlar = null } = {}) {
       oncekiAdres = adres;
     }
   });
+  // Kişi adı kutusu yalnız alıcı bloğunda ve yalnız ad sözcüklerinin üstüne düşer: belge no/rakam içeren satırda
+  // kutu ad sözcüklerine daralır, satıcı başlığında ve alıcı çapasından uzakta ad kutusu çizilmez.
+  const baglam = { konumlu, orta, h, capalar: satirlar.map((t) => ALICI_CAPA.test(katla(t.metin)) || eczaneBulanik(t.metin) || AD_ETIKETI_ALICI.test(katla(t.metin))) };
+  sonuc.forEach((liste, i) => {
+    sonuc[i] = liste.flatMap((b) => (b.tur === 'kisi_adi' ? adKutusuSinirla(satirlar, i, b, baglam) : [b]));
+  });
   return sonuc.map((liste) => liste
     .filter((b, k) => liste.findIndex((c) => c.tur === b.tur && c.bas === b.bas && c.son === b.son) === k)
     .sort((a, b) => a.bas - b.bas));
+}
+
+const AD_ETIKETI_ALICI = /^\s*(?:SAYIN|MUSTERI|ALICI|HASTA)(?![A-Z0-9])/;
+// Ad sözcüğü olamayacak etiket/başlık sözcükleri
+const ETIKET_SOZCUGU = kelimeDeseni('ETTN|FATURA\\w*|IRSALIYE\\w*|SENARYO\\w*|TARIH\\w*|SIPARIS\\w*|DUZENLEME|SAAT\\w*|BELGE\\w*|KAYIT\\w*|NO|MERSIS\\w*|TEL\\w*|FAX|FAKS|VKN|VERGI\\w*|TCKN|TIPI|TUTAR\\w*');
+const korunanSatir = (metin) => {
+  BELGE_NO_KODU.lastIndex = 0;
+  return /[\d:]/.test(metin) || BELGE_NO_KODU.test(katla(metin)) || BELGE_BILGISI.test(katla(metin));
+};
+
+// Bir kişi adı bulgusunu alıcı bloğu ve ad sözcükleriyle sınırlar; geçersizse boş, geçerliyse tek bulgulu liste döner
+function adKutusuSinirla(satirlar, i, b, { konumlu, orta, h, capalar }) {
+  const metin = satirlar[i].metin;
+  const parca = metin.slice(b.bas, b.son);
+  // Alıcı çapasından uzak ya da satıcı başlığı bölgesi: ad kutusu yok
+  if (konumlu && capalar.some(Boolean) && !capalar[i]) {
+    const s = satirlar[i];
+    const yakin = capalar.some((c, j) => {
+      if (!c || j === i) return false;
+      const t = satirlar[j];
+      if (t.x >= s.x + s.genislik || t.x + t.genislik <= s.x) return false;
+      return Math.abs(orta(t) - orta(s)) <= 3.4 * h;
+    });
+    if (!yakin) return [];
+  }
+  if (!korunanSatir(parca)) return [b];
+  // Korunan satır (rakam, ':' etiket, belge no): yalnız ad sözcüklerinin kendi aralığı
+  const sozcukler = [...metin.matchAll(/\S+/g)].filter((m) => m.index < b.son && m.index + m[0].length > b.bas);
+  const adSozcugu = (m) => /^[\p{L}][\p{L}'’.-]*$/u.test(m[0]) && m[0].replace(/[^\p{L}]/gu, '').length >= 2
+    && !ETIKET_SOZCUGU.test(katla(m[0])) && !FIRMA.test(katla(m[0]));
+  const diziler = [];
+  let su = [];
+  for (const m of sozcukler) {
+    if (adSozcugu(m)) su.push(m);
+    else {
+      if (su.length) diziler.push(su);
+      su = [];
+    }
+  }
+  if (su.length) diziler.push(su);
+  const sec = diziler.find((d) => d.length >= 2 && d.length <= 4 && adaBenzer(d.map((m) => m[0]).join(' ')));
+  if (!sec) return [];
+  return [{ tur: 'kisi_adi', bas: sec[0].index, son: sec.at(-1).index + sec.at(-1)[0].length }];
 }
 
 // Metin maskeleme: satırlar boş satırla ayrılan bölgelere bölünür. Döner: { metin, turler }
