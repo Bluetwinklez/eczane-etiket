@@ -1,0 +1,1 @@
+- Yapay zekâ ile fatura okuma ve ürün rehberi "okunamadı" hatası veriyordu; düzeltildi.

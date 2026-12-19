@@ -70,7 +70,11 @@ function qrCoz(metin) {
   };
 }
 
-const bosOlabilir = (tur, aciklama) => ({ anyOf: [{ type: tur }, { type: 'null' }], description: aciklama });
+// Anthropic bir şemada en fazla 16 birleşik tür kabul eder: metin alanları düz metindir (boş = yok, normalize eler),
+// yalnız sayılar null olabilir.
+const bosOlabilir = (tur, aciklama) => (tur === 'string'
+  ? { type: 'string', description: `${aciklama} (belgede yoksa boş metin)` }
+  : { anyOf: [{ type: tur }, { type: 'null' }], description: aciklama });
 const SEMA = {
   type: 'object',
   additionalProperties: false,
@@ -80,7 +84,7 @@ const SEMA = {
     tedarikci_vkn: bosOlabilir('string', 'Satıcının VKN veya TCKN numarası'),
     fatura_no: bosOlabilir('string', 'Fatura numarası'),
     tarih: bosOlabilir('string', 'Fatura tarihi, YYYY-MM-DD'),
-    vade_tarihi: bosOlabilir('string', 'Faturada yazıyorsa son ödeme / vade tarihi, YYYY-MM-DD; yazmıyorsa null'),
+    vade_tarihi: bosOlabilir('string', 'Faturada yazıyorsa son ödeme / vade tarihi, YYYY-MM-DD'),
     ettn: bosOlabilir('string', 'ETTN / UUID (e-fatura ise)'),
     para_birimi: bosOlabilir('string', 'Para birimi kodu, ör. TRY'),
     belge_tipi: bosOlabilir('string', 'Belge tipi: alis, iade veya fiyat_farki'),
@@ -128,7 +132,7 @@ async function yapayZekaIleOku({ gorseller, qr = null, client }) {
     throw Object.assign(new Error('Belge kişisel bilgileri maskelenmeden yapay zekâya gönderilemez.'), { kullanici: true, kod: 'maskelenemedi' });
   }
   const { saglayici, model } = anahtarBilgisi();
-  const istemci = client === undefined ? require('./asistan').varsayilanIstemci() : client;
+  const istemci = client === undefined ? require('./yzIstemci').varsayilanIstemci() : client;
   const ek = qr ? `\nFaturanın QR kodundan okunan kesin veri (bununla tutarlı ol): ${JSON.stringify(qr)}` : '';
   let ham;
   if (saglayici === 'openai') {
