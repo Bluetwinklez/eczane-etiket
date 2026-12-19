@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.71]
+
+### Fatura
+
+- Termal depo fişinde satıcı VKN'si, fatura no ve fatura tarihi daha sağlam okunuyor; bozuk okunan "Fatura No" satırı artık maskelenip kaybolmuyor.
+- Faturada yalnız İrsaliye tarihi varsa fatura tarihi olarak alınıyor (uyarıyla) ve vade günü varsa vade tarihi hesaplanıyor.
+
 ## [1.14.70]
 
 ### Fatura
