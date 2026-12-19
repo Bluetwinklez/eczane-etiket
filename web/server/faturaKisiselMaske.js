@@ -69,6 +69,20 @@ const SATICI = /^\s*(?:SATICI|DUZENLEYEN|GONDEREN)(?![A-Z0-9])/;
 const BELGE_BILGISI = kelimeDeseni('ETTN|FATURA\\w*|IRSALIYE\\w*|SENARYO\\w*|TARIH\\w*|SIPARIS\\w*|DUZENLEME|SAAT\\w*|BELGE\\w*');
 const ECZ_ETIKETI = /(?<![A-Z0-9])(?:ECZ\.|ECZACI)(?![A-Z0-9])\s*:?\s*/g;
 
+// Ürün/tutar satırı sözcükleri (alıcı bloğu burada biter)
+const URUN_SATIRI = kelimeDeseni('TOPLAM\\w*|KDV|TABLET|KAPSUL|ADET|MG|ML|SURUP|KREM|AMPUL|FLAKON');
+// Yaklaşık alt dizi araması (Sellers): hedef, metnin bir yerinde en çok k düzenlemeyle geçiyor mu
+function yaklasikIcerir(metin, hedef, k = 1) {
+  let onceki = Array.from({ length: hedef.length + 1 }, (_, j) => j);
+  for (const ch of metin) {
+    const yeni = [0];
+    for (let j = 1; j <= hedef.length; j++) yeni[j] = Math.min(onceki[j] + 1, yeni[j - 1] + 1, onceki[j - 1] + (hedef[j - 1] === ch ? 0 : 1));
+    if (yeni[hedef.length] <= k) return true;
+    onceki = yeni;
+  }
+  return false;
+}
+
 // Önünde harf olan sayı telefon değildir ("Fatura No: ODP2026000004512", "IRS2026000123")
 const TELEFON = /(?<![\p{L}\d+])(?:\+?90[\s.-]?)?\(?0?[2-5]\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}(?!\d)/gu;
 // Vergi kimlik numarası satırı: "VKN: 3456789012" (10 hane firma numarası; telefon sanılmamalı, blok sınırıdır)
@@ -235,36 +249,103 @@ function satirlariTara(satirlar, { adlar = null } = {}) {
       if (j >= 0 && !tabloBasligi(satirlar[j])) adEkle(j);
     }
   });
-  // Alıcı bloğu: "SAYIN"/"ALICI"/"MÜŞTERİ" başlığından, eczane unvanından ya da TC/kişi adı görünen satırdan başlar;
-  // aynı sütunda aşağı (en çok 10 satır) ilerler. Tabloda, belge bilgisinde (ETTN, Fatura No, tarih), satıcı başlığında ve
-  // eczane dışı firma unvanında durur. Yukarı en çok 3 satır çıkar; firma VKN satırında (satıcı bloğunun sonu) durur.
+  // Alıcı bloğu. Güçlü çapa: "SAYIN"/"ALICI"/"MÜŞTERİ" başlığı ya da eczane satırı (OCR bozuk okusa da: "E ZANE", "ECZANF").
+  // Güçlü blok aynı sütunda aşağı iner; belge bilgisinde (Fatura No, ETTN, tarih), tabloda, ayraçta, tutar/barkod/ürün
+  // satırında, satıcı başlığında ve eczane dışı firma unvanında durur. Yukarı yalnız başlık ya da ad satırı alınır.
+  // Blokta: başlık ve eczane unvanı kalır, ilk ad satırı (eczacı adı) beyaz kutuya eczane adıyla yazılır (tek beyaz kutu);
+  // diğer her satır (adres, il/ilçe, telefon, e-posta, VD/VKN; bozuk okunmuş olsa da) satır boyu siyahla kapanır.
+  // Zayıf çapa (yalnız TC ya da kişi adı görünen satır): kişisel parçalar ayrı ayrı bulunur (adres, telefon, e-posta, VKN).
   const durak = (t) => {
     const k = katla(t.metin);
     return tabloBasligi(t) || BELGE_BILGISI.test(k) || SATICI.test(k) || (firmaMi(t.metin) && !eczaneMi(t.metin));
   };
-  const aliciBlok = (i) => {
+  const eczaneBulanik = (metin) => {
+    const k = katla(metin);
+    if (firmaMi(metin) && !/ECZANE/.test(k)) return false;
+    return yaklasikIcerir(k.replace(/[^A-Z]/g, ''), 'ECZANE', 1);
+  };
+  const blokSonu = (t) => /^[\s\-=_*.|~]{4,}$/.test(t.metin) || /\d[.,]\d{2}(?!\d)/.test(t.metin) || /(?<!\d)\d{13}(?!\d)/.test(t.metin)
+    || URUN_SATIRI.test(katla(t.metin));
+  const adAdayi = (j) => {
+    const metin = satirlar[j].metin;
+    const k = katla(metin);
+    const kelimeler = metin.trim().split(/\s+/).filter(Boolean);
+    return harfli(metin) && !/\d{2}/.test(metin) && !/[@/]/.test(metin) && kelimeler.length >= 1 && kelimeler.length <= 5
+      && !dogrudan[j].length && !ADRES.test(k) && !TEL_ETIKETI.test(k) && !EPOSTA_ETIKETI.test(k) && !VKN_ETIKETI.test(k)
+      && !TC_ETIKETI.test(k) && !ALICI_CAPA.test(k) && !durak(satirlar[j]) && !eczaneBulanik(metin);
+  };
+  // Eczane satırında eczane sözcüğü dışında en az iki sözcük varsa (eczacının adıyla anılan eczane) ad da içerir
+  const eczaneAdli = (metin) => metin.split(/\s+/).map((s) => katla(s).replace(/[^A-Z]/g, ''))
+    .filter((s) => s.length >= 3 && !yaklasikIcerir(s, 'ECZANE', 2)).length >= 2;
+  // Bozuk etikete yapışık uzun rakam dizisinde sağlaması tutan 11 hane ("TE3KK0KP0" + TC)
+  const gomuluTc = (metin) => (metin.match(/\d{11,}/g) || []).some((d) => [...Array(d.length - 10).keys()].some((o) => tcGecerli(d.slice(o, o + 11))));
+  const gucluBlok = (i) => {
     const liste = [i];
     if (!ALICI_CAPA.test(katla(satirlar[i].metin))) {
-      for (let j = komsu(i, -1), adim = 0; j >= 0 && adim < 3; j = komsu(j, -1), adim++) {
-        const t = satirlar[j];
-        if (durak(t) || vknSatiri(t.metin) || liste.includes(j)) break;
+      for (let j = komsu(i, -1), adim = 0; j >= 0 && adim < 2; j = komsu(j, -1), adim++) {
+        if (ALICI_CAPA.test(katla(satirlar[j].metin))) {
+          liste.push(j);
+          break;
+        }
+        if (!adAdayi(j)) break;
         liste.push(j);
-        if (ALICI_CAPA.test(katla(t.metin))) break;
       }
     }
     for (let j = komsu(i, 1), adim = 0; j >= 0 && adim < 10; j = komsu(j, 1), adim++) {
       const t = satirlar[j];
-      if (durak(t) || liste.includes(j)) break;
+      if (durak(t) || blokSonu(t) || liste.includes(j)) break;
       liste.push(j);
     }
     return liste.sort((a, b) => (konumlu ? orta(satirlar[a]) - orta(satirlar[b]) : a - b));
   };
-  const capalar = satirlar.map((s, i) => ALICI_CAPA.test(katla(s.metin)) || eczaneMi(s.metin)
-    || sonuc[i].some((b) => b.tur === 'tc' || b.tur === 'kisi_adi'));
+  const guclu = new Set();
   satirlar.forEach((s, i) => {
-    if (!capalar[i]) return;
+    if (!ALICI_CAPA.test(katla(s.metin)) && !eczaneBulanik(s.metin)) return;
+    let adVar = false;
+    for (const j of gucluBlok(i)) {
+      guclu.add(j);
+      const metin = satirlar[j].metin;
+      const k = katla(metin);
+      const adli = sonuc[j].some((b) => b.tur === 'kisi_adi');
+      if (ALICI_CAPA.test(k)) {
+        adVar ||= adli;
+        continue;
+      }
+      if (eczaneBulanik(metin)) {
+        if (!adli && eczaneAdli(metin)) tumSatir(j, 'kisi_adi');
+        continue;
+      }
+      if (!adVar && (adli || adAdayi(j))) {
+        adVar = true;
+        if (!adli) tumSatir(j, 'kisi_adi');
+        continue;
+      }
+      // Diğer satır: kişisel parçalar türüyle, satırın tamamı da kapanır (bozuk okunmuş etiket/numara dahil)
+      sonuc[j] = sonuc[j].filter((b) => b.tur !== 'kisi_adi');
+      const parcalar = dogrudan[j].filter((b) => b.tur !== 'tc');
+      sonuc[j].push(...parcalar);
+      const turu = sonuc[j].find((b) => b.tur !== 'kisi_adi')?.tur
+        || (gomuluTc(metin) ? 'tc' : vknSatiri(metin) || /\d{10,}/.test(metin) ? 'vkn' : 'kisi_adresi');
+      tumSatir(j, turu);
+    }
+  });
+  const zayiflar = satirlar.map((s, i) => !guclu.has(i) && sonuc[i].some((b) => b.tur === 'tc' || b.tur === 'kisi_adi'));
+  const zayifBlok = (i) => {
+    const liste = [i];
+    for (let j = komsu(i, -1), adim = 0; j >= 0 && adim < 3; j = komsu(j, -1), adim++) {
+      if (durak(satirlar[j]) || vknSatiri(satirlar[j].metin) || guclu.has(j)) break;
+      liste.push(j);
+    }
+    for (let j = komsu(i, 1), adim = 0; j >= 0 && adim < 10; j = komsu(j, 1), adim++) {
+      if (durak(satirlar[j]) || blokSonu(satirlar[j]) || guclu.has(j)) break;
+      liste.push(j);
+    }
+    return liste.sort((a, b) => (konumlu ? orta(satirlar[a]) - orta(satirlar[b]) : a - b));
+  };
+  satirlar.forEach((s, i) => {
+    if (!zayiflar[i]) return;
     let oncekiAdres = false;
-    for (const j of aliciBlok(i)) {
+    for (const j of zayifBlok(i)) {
       const metin = satirlar[j].metin;
       const katli = katla(metin);
       sonuc[j].push(...dogrudan[j].filter((b) => b.tur === 'telefon' || b.tur === 'eposta' || b.tur === 'iban'));

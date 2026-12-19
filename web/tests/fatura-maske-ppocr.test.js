@@ -58,8 +58,8 @@ test('kural: yalnız alıcının adresi, telefonu, e-postası, TC ve VKN\'si kap
     'E-posta: ayse@example.com', 'Vergi No: 4567890123', 'ETTN: 1b2c3d4e-5f60', 'Fatura No: ODP2026000004512'
   ].join('\n');
   const { metin: m, turler } = M.metniMaskele(metin);
-  assert.deepEqual(m.split('\n').slice(6), ['SAYIN', 'DENEME ECZANESI', 'Ecz. [KISI]', '[ADRES]', '[ADRES]', 'Tel: [TELEFON]',
-    'E-posta: [E-POSTA]', 'Vergi No: [VKN]', 'ETTN: 1b2c3d4e-5f60', 'Fatura No: ODP2026000004512']);
+  assert.deepEqual(m.split('\n').slice(6), ['SAYIN', 'DENEME ECZANESI', 'Ecz. [KISI]', '[ADRES]', '[ADRES]', '[TELEFON]',
+    '[E-POSTA]', '[VKN]', 'ETTN: 1b2c3d4e-5f60', 'Fatura No: ODP2026000004512']);
   assert.deepEqual(m.split('\n').slice(0, 6), metin.split('\n').slice(0, 6), 'satıcı bloğu değişmez');
   assert.deepEqual(turler, ['vkn', 'telefon', 'eposta', 'kisi_adi', 'kisi_adresi']);
   // Eczane unvanıyla aynı satırdaki eczacı adı
@@ -94,4 +94,48 @@ test('PP-OCR yüklenemezse tesseract yedeği maskeler; PP-OCR okurken hata verir
   sayfaOcr.yukle = yukle;
   sayfaOcr.oku = async () => { throw new Error('okuma hatası'); };
   await assert.rejects(M.gorselleriMaskele([{ tur: 'image/png', veri: ORNEK('fatura-kisisel-bilgi.png') }]), (e) => e.neden === 'ocr_calismadi');
+});
+
+// Soluk, buruşuk nokta vuruşlu fişte OCR'ın alıcı kutusunu bozuk okuması (sahte OCR ile birebir): "Ecz" -> "E",
+// "ECZANE" -> "E ZANE", adres ve il satırı anahtar sözcüksüz, VD/VKN etiketi 11 haneyle tek parça.
+function bozukSayfa() {
+  const satir = (metin, y) => {
+    let x = 20;
+    const kelimeler = metin.split(' ').map((k) => {
+      const w = { metin: k, x, y, genislik: k.length * 9, yukseklik: 14 };
+      x += k.length * 9 + 7;
+      return w;
+    });
+    return { metin, x: 20, y, genislik: x - 27, yukseklik: 14, kelimeler };
+  };
+  const satirlar = [
+    satir('ORNEK ECZA DEPOSU A.S.', 10), satir('Tel: 0212 555 00 00', 30), satir('VKN: 3456789012', 50),
+    satir('E ZANE AYSE ORNEK', 90), satir('E AYSE ORNEK', 110), satir('LALF MAI GUI SOI NOT', 130), satir('ILCF ISTANBVL', 150),
+    satir(`TE3KK0KP0${TC}`, 170),
+    satir('Fatura No: ODP2026000004512', 210), satir('DENEME URUN 20 MG TABLET 600,00', 240)
+  ];
+  const genislik = 400;
+  const gri = new Uint8Array(genislik * 280).fill(255);
+  for (const s of satirlar) for (const k of s.kelimeler) for (let y = k.y; y < k.y + k.yukseklik; y++) gri.fill(60, y * genislik + k.x, y * genislik + k.x + k.genislik);
+  return { png: M.griPngYaz({ genislik, yukseklik: 280, gri }), satirlar };
+}
+
+test('bozuk okunan alıcı kutusu: eczane satırı bulanık bulunur, tek beyaz ad kutusu, kalan satırlar siyah', async () => {
+  const sayfa = bozukSayfa();
+  const b = M.satirlariTara(sayfa.satirlar);
+  const tur = (i) => [...new Set(b[i].map((x) => x.tur))].join(',');
+  assert.deepEqual(sayfa.satirlar.map((_, i) => tur(i)), ['', '', '', 'kisi_adi', 'kisi_adi', 'kisi_adresi', 'kisi_adresi', 'tc', '', '']);
+  const { gorseller } = await M.gorselleriMaskele([{ tur: 'image/png', veri: sayfa.png }], { ocr: async () => sayfa, eczaneAdi: 'Deneme' });
+  const cikti = M.pngCoz(gorseller[0].veri);
+  const degerler = (s) => {
+    const d = new Set();
+    for (let y = s.y; y < s.y + s.yukseklik; y++) for (let x = s.x; x < s.x + s.genislik; x++) d.add(cikti.gri[y * cikti.genislik + x]);
+    return d;
+  };
+  for (const i of [5, 6, 7]) assert.deepEqual([...degerler(sayfa.satirlar[i])], [0], `${sayfa.satirlar[i].metin} siyah olmalı`);
+  for (const i of [3, 4]) {
+    const d = degerler(sayfa.satirlar[i]);
+    assert.ok(!d.has(60) && d.has(255) && d.has(0), `${sayfa.satirlar[i].metin}: beyaz zemin + eczane adı`);
+  }
+  for (const i of [0, 1, 2, 8, 9]) assert.ok(degerler(sayfa.satirlar[i]).has(60), `${sayfa.satirlar[i].metin} korunmalı`);
 });

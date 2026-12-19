@@ -101,8 +101,8 @@ test('TC sağlama, telefon, e-posta, IBAN ve kişi adı maskelenir; firma unvan�
   assert.equal(M.metniMaskele('Seri 12345678901').metin, 'Seri 12345678901');
   assert.equal(M.metniMaskele('TCKN: 12345678901').metin, 'TCKN: [TC]');
   // Alıcı bloğunda bitişik ve boşluklu telefon, tek başına e-posta ve IBAN kapanır
-  assert.equal(M.metniMaskele('SAYIN\naranacak 05321234567 ya da +90 532 123 45 67').metin, 'SAYIN\naranacak [TELEFON] ya da [TELEFON]');
-  assert.equal(M.metniMaskele('SAYIN\nbilgi deneme@ornek.com.tr').metin, 'SAYIN\nbilgi [E-POSTA]');
+  assert.equal(M.metniMaskele('SAYIN\naranacak 05321234567 ya da +90 532 123 45 67').metin, 'SAYIN\n[TELEFON]');
+  assert.equal(M.metniMaskele('SAYIN\nbilgi deneme@ornek.com.tr').metin, 'SAYIN\n[E-POSTA]');
   assert.equal(M.metniMaskele('SAYIN\nTR330006100519786457841326').metin, 'SAYIN\n[IBAN]');
   // Eczacı kararı: satıcının telefonu, e-postası ve IBAN'ı okunur kalır
   const satici = ['DENEME ECZA DEPOSU A.Ş.', 'Tel: 0312 444 55 66', 'bilgi@depo.com.tr', 'TR330006100519786457841326'].join('\n');
@@ -111,9 +111,9 @@ test('TC sağlama, telefon, e-posta, IBAN ve kişi adı maskelenir; firma unvan�
 
 test('şahıs şirketi: eczane unvanı kalır; TC görünen blokta kişi adı ve açık adres maskelenir', () => {
   const sahis = M.metniMaskele(['DENEME ECZANESİ', 'Ecz. Ayşe Deneme', 'Deneme Mah. Örnek Cad. No:3', `VKN/TCKN: ${TC}`].join('\n'));
-  assert.equal(sahis.metin, ['DENEME ECZANESİ', 'Ecz. [KISI]', '[ADRES]', 'VKN/TCKN: [TC]'].join('\n'));
+  assert.equal(sahis.metin, ['DENEME ECZANESİ', 'Ecz. [KISI]', '[ADRES]', '[TC]'].join('\n'));
   const kisi = M.metniMaskele(['Alıcı', 'Ayşe Deneme', 'Deneme Mah. Örnek Sok. No:5', `TCKN ${TC}`].join('\n'));
-  assert.equal(kisi.metin, ['Alıcı', '[KISI]', '[ADRES]', 'TCKN [TC]'].join('\n'));
+  assert.equal(kisi.metin, ['Alıcı', '[KISI]', '[ADRES]', '[TC]'].join('\n'));
   // Firma alıcı: "Sayın" etiketinin değeri firma unvanıysa kalır
   assert.equal(M.metniMaskele('SAYIN: DENEME ECZANESİ').metin, 'SAYIN: DENEME ECZANESİ');
   assert.equal(M.metniMaskele('Sayın: Ayşe Deneme').metin, 'Sayın: [KISI]');
@@ -140,7 +140,7 @@ test('PNG çöz/yaz ve karartma; maskelenemeyen sayfa (konum yok, OCR çalışma
   const [firma, vkn, , ad, tc, tel, urun] = sayfa.satirlar;
   for (const k of [tc.kelimeler[1], tel.kelimeler[1], tel.kelimeler[4]]) assert.equal(piksel(k), 0, `${k.metin} karartılmalı`);
   for (const k of ad.kelimeler) assert.notEqual(piksel(k), 60, `${k.metin} silinmeli (yerine eczane adı yazılır)`);
-  for (const k of [...firma.kelimeler, ...vkn.kelimeler, tc.kelimeler[0], ...urun.kelimeler]) assert.equal(piksel(k), 60, `${k.metin} korunmalı`);
+  for (const k of [...firma.kelimeler, ...vkn.kelimeler, ...urun.kelimeler]) assert.equal(piksel(k), 60, `${k.metin} korunmalı`);
 
   const neden = async (ocr) => { try { await M.gorselleriMaskele([{ tur: 'image/jpeg', veri: Buffer.from('x') }], { ocr }); } catch (e) { return e.neden; } return null; };
   await assert.rejects(M.gorselleriMaskele([{ tur: 'image/jpeg', veri: Buffer.from('x') }], { ocr: async () => ({ png: sayfa.png, satirlar: [] }) }), M.MaskeHatasi);
