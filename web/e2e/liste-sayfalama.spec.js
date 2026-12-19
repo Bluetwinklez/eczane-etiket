@@ -1,3 +1,4 @@
+/* global document, window -- page.evaluate içindeki kod tarayıcıda çalışır */
 const { test, expect, girisYap } = require('./yardimcilar');
 const { yerelGun } = require('../server/zaman');
 
@@ -225,7 +226,8 @@ test('5.000 ürünle açılış ve ana listeler 1 MB altında JSON alır', async
   for (const [sayfa, secici] of [
     ['ilaclar', '#ilac-tbody tr:nth-child(100)'],
     ['stok', '#stok-uyarilar tbody tr:nth-child(100)'],
-    ['stok-analizi', '#sa-icerik tbody tr:nth-child(100)'],
+    // Uzun liste sanal çizilir: 100 satırın yüklendiğini tablo satır sayısı bildirir.
+    ['stok-analizi', '#sa-icerik table[aria-rowcount="101"]'],
     ['musteriler', '#musteri-tbody tr:nth-child(100)'],
     ['raporlar', '#rapor-tip'],
     ['satis', '#pos-musteri-ara'],
@@ -313,4 +315,140 @@ test('mobil müşteri listesi ve satış seçicisi sonuçları sunucudan sınır
   expect(await (await arama).json()).toHaveLength(1);
   await page.getByRole('button', { name: /Deneme Musteri 300/ }).click();
   await expect(page.locator('#hs-musteri')).toHaveText('Değiştir');
+});
+
+test('ürün listesi ilk sayfadan son sayfaya kadar sayfalı gider ve ilk sayfa 100 KiB altında kalır', async ({ page, eczam }) => {
+  urunleriOlustur(eczam.veritabani, 250);
+  await girisYap(page.request, eczam);
+  await page.addInitScript(() => sessionStorage.setItem('eczanem-arama-seed', 'Deneme Urun'));
+  const katalogIstekleri = [];
+  page.on('response', (r) => {
+    const url = new URL(r.url());
+    if (url.pathname === '/api/ilaclar' || url.pathname === '/api/ilaclar/ara') {
+      katalogIstekleri.push(r.body().then((b) => ({ pathname: url.pathname, offset: url.searchParams.get('offset'), bayt: b.length })));
+    }
+  });
+  await page.goto(eczam.base + '/#ilaclar');
+  const satirlar = page.locator('#ilac-tbody tr');
+  const devam = page.locator('#ilac-sonra');
+  await expect(satirlar).toHaveCount(100);
+  await expect(page.locator('#ilac-sayfa')).toHaveText('100 / 250');
+  await expect(satirlar.first()).toContainText('Deneme Urun 0001');
+  await expect(devam).toBeEnabled();
+
+  await devam.click();
+  await expect(satirlar).toHaveCount(200);
+  await expect(page.locator('#ilac-sayfa')).toHaveText('200 / 250');
+
+  await devam.click();
+  await expect(satirlar).toHaveCount(250);
+  await expect(page.locator('#ilac-sayfa')).toHaveText('250 / 250');
+  await expect(satirlar.last()).toContainText('Deneme Urun 0250');
+  await expect(devam).toBeDisabled();
+
+  const olculen = await Promise.all(katalogIstekleri);
+  expect(olculen.map((x) => [x.pathname, x.offset])).toEqual([
+    ['/api/ilaclar/ara', '0'],
+    ['/api/ilaclar/ara', '100'],
+    ['/api/ilaclar/ara', '200']
+  ]);
+  expect(olculen[0].bayt).toBeLessThanOrEqual(100 * 1024);
+
+  // UrunSecici de /api/ilaclar/ara ile sayfali calisir
+  await page.goto(eczam.base + '/#stok');
+  const seciciIstek = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === '/api/ilaclar/ara' && url.searchParams.get('limit') === '20' && r.ok();
+  });
+  await page.locator('[data-urun-secici] input[type="search"]').first().fill('Deneme Urun 0250');
+  const seciciYanit = await seciciIstek;
+  const params = new URL(seciciYanit.url()).searchParams;
+  expect(params.get('offset')).toBe('0');
+  expect(params.has('filtre')).toBe(false);
+  expect((await seciciYanit.body()).length).toBeLessThanOrEqual(100 * 1024);
+  await expect(page.getByRole('option', { name: /Deneme Urun 0250/ })).toBeVisible();
+});
+
+test('stok analizi uzun listede görünen satırları tutar; seçim, klavye, filtre ve ekran okuyucu sırası korunur', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  urunleriOlustur(vt, 300);
+  vt.exec(`UPDATE ilac_stok SET stok = 0;
+    INSERT INTO ilac_stok (ilac_id, sube_id, stok) SELECT id, 1, 5 FROM ilaclar WHERE barkod LIKE '988%'`);
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(eczam.base + '/#stok-analizi');
+  const tablo = page.locator('#sa-icerik table');
+  const satirlar = page.locator('#sa-icerik tbody tr[data-sanal]');
+  await expect(page.locator('#sa-sayi')).toHaveText('100 / 300');
+  await expect(tablo).toHaveAttribute('aria-rowcount', '101');
+  await expect(satirlar.first()).toHaveAttribute('aria-rowindex', '2');
+  await expect(satirlar.first()).toContainText('Deneme Urun 0001');
+  expect(await satirlar.count()).toBeLessThan(60);
+
+  const devam = page.getByRole('button', { name: 'Daha fazla göster' });
+  await devam.click();
+  await expect(page.locator('#sa-sayi')).toHaveText('200 / 300');
+  await devam.click();
+  await expect(page.locator('#sa-sayi')).toHaveText('300 / 300');
+  await expect(tablo).toHaveAttribute('aria-rowcount', '301');
+  const dugum = () => page.evaluate(() => document.getElementsByTagName('*').length);
+  expect(await satirlar.count()).toBeLessThan(60);
+  expect(await dugum()).toBeLessThanOrEqual(1500);
+
+  // Kaydırınca pencere kayar; son satır gerçek sırasıyla görünür, düğüm sayısı artmaz.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const son = page.locator('#sa-icerik tbody tr[aria-rowindex="301"]');
+  await expect(son).toContainText('Deneme Urun 0300');
+  await expect(son).toBeInViewport();
+  await expect(page.locator('#sa-icerik tbody tr[aria-rowindex="2"]')).toHaveCount(0);
+  expect(await dugum()).toBeLessThanOrEqual(1500);
+
+  // Seçim: kaydırılan penceredeki düğme doğru ürünün kartını açar.
+  const beklenenId = vt.prepare("SELECT id FROM ilaclar WHERE ad = 'Deneme Urun 0290'").get().id;
+  await page.evaluate(() => {
+    const asil = Storage.prototype.setItem;
+    window.kartSecimi = [];
+    Storage.prototype.setItem = function (k, v) {
+      if (k === 'eczam:kart-id') window.kartSecimi.push(v);
+      return asil.call(this, k, v);
+    };
+  });
+  await page.locator('#sa-icerik [data-kart]', { hasText: 'Deneme Urun 0290' }).click();
+  await expect(page).toHaveURL(/#ilac-karti/);
+  expect(await page.evaluate(() => window.kartSecimi)).toEqual([String(beklenenId)]);
+
+  // Klavye: Tab satır satır ilerler; pencere odağı izler ve düğüm sayısı sınırda kalır.
+  await page.goto(eczam.base + '/#stok-analizi');
+  await expect(page.locator('#sa-sayi')).toHaveText('100 / 300');
+  await page.locator('#sa-icerik [data-kart]', { hasText: 'Deneme Urun 0001' }).focus();
+  // Kaydırma güncellemesi hiç çalışmasa da (yavaş makinede geciken kare) Tab sıradaki satıra gider.
+  await page.evaluate(() => {
+    window.asilKare = window.requestAnimationFrame;
+    window.requestAnimationFrame = () => 0;
+  });
+  for (let i = 0; i < 40; i++) await page.keyboard.press('Tab');
+  await expect(page.locator(':focus')).toHaveText('Deneme Urun 0041');
+  await page.evaluate(() => { window.requestAnimationFrame = window.asilKare; });
+  for (let i = 0; i < 40; i++) await page.keyboard.press('Tab');
+  await expect(page.locator(':focus')).toHaveText('Deneme Urun 0081');
+  await expect(page.locator(':focus')).toBeInViewport();
+  await expect(page.locator(':focus').locator('xpath=ancestor::tr')).toHaveAttribute('aria-rowindex', '82');
+  expect(await dugum()).toBeLessThanOrEqual(1500);
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator(':focus')).toHaveText('Deneme Urun 0080');
+
+  // Filtre: kısa sonuçta sanal pencere kapanır, satırlar düz çizilir.
+  await page.goto(eczam.base + '/#stok-analizi');
+  await expect(page.locator('#sa-sayi')).toHaveText('100 / 300');
+  await page.locator('#sa-ara').fill('deneme urun 029');
+  await expect(page.locator('#sa-sayi')).toHaveText('10 / 10');
+  await expect(page.locator('#sa-icerik tbody tr')).toHaveCount(10);
+  await expect(page.locator('#sa-icerik table')).not.toHaveAttribute('aria-rowcount', /.*/);
+  await expect(page.locator('#sa-icerik tbody tr[data-sanal]')).toHaveCount(0);
+  await page.locator('#sa-ara').fill('');
+  await expect(page.locator('#sa-sayi')).toHaveText('100 / 300');
+  await expect(tablo).toHaveAttribute('aria-rowcount', '101');
+  expect(hatalar).toEqual([]);
 });

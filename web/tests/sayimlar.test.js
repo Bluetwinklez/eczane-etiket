@@ -21,6 +21,22 @@ test('kasiyer sayim yapamaz', async () => {
   assert.equal((await kasiyer.get('/api/sayimlar')).status, 403);
 });
 
+test('kasiyer yalnız açık karekod sayımının kör listesini okur ve yönetim uçlarını kullanamaz', async () => {
+  const { data: sayim } = await admin.post('/api/sayimlar', { tur: 'karekod', aciklama: 'Deneme kör sayım' });
+  try {
+    const liste = await kasiyer.get('/api/sayimlar');
+    assert.equal(liste.status, 200);
+    assert.deepEqual(liste.data.map(({ id, fark_degeri }) => ({ id, fark_degeri })), [
+      { id: sayim.id, fark_degeri: null }
+    ]);
+    assert.equal((await kasiyer.put(`/api/sayimlar/${sayim.id}/kalemler`, { ilac_id: 1, sayilan: 1 })).status, 403);
+    assert.equal((await kasiyer.post(`/api/sayimlar/${sayim.id}/tamamla`)).status, 403);
+  } finally {
+    await admin.post(`/api/sayimlar/${sayim.id}/iptal`, { gerekce: 'Deneme tamamlandı' });
+  }
+  assert.equal((await kasiyer.get(`/api/sayimlar/${sayim.id}`)).status, 403);
+});
+
 test('sayim: fazla ve eksik farklari stoga ve partilere islenir, sayilmayanlara dokunulmaz', async () => {
   const s = (await admin.post('/api/sayimlar', { urun_tipi: 'ilac' })).data;
   assert.equal((await admin.post('/api/sayimlar', {})).status, 409, 'ikinci acik sayim olmamali');

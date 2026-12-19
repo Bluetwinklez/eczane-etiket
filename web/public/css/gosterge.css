@@ -166,6 +166,8 @@
 .gorunum-cubugu button:hover { color: var(--ez-text); background: var(--ez-surface-2); }
 .gorunum-cubugu button.aktif { background: var(--ez-accent); color: var(--ez-btn-fg); }
 
+:root[data-hafif="1"] .content .gorunum-cubugu button { transition: none; }
+
 @media (max-width: 1280px) {
   .gst-kartlar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

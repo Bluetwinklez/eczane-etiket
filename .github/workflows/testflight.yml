@@ -4,6 +4,8 @@ name: Eczam iPhone TestFlight
 #   upload=true  (varsayılan)  derle, imzala ve TestFlight'a yükle
 #   upload=false               yalnızca derle ve imzala (yükleme yok)
 #   provision_only=true        yalnızca imzalama/kimlik kurulumu (derleme yok)
+#   push_notifications=false   (varsayılan) bildirimsiz derle; true veya
+#                              vars.IOS_PUSH_NOTIFICATIONS=true ile bildirimli
 # "ios-v*" etiketi (örn. ios-v1.0.0) itildiğinde yükleme modunda çalışır.
 on:
   workflow_dispatch:
@@ -14,6 +16,10 @@ on:
         default: true
       provision_only:
         description: 'Yalnızca imzalama kurulumunu çalıştır (derleme yok)'
+        type: boolean
+        default: false
+      push_notifications:
+        description: 'Push bildirim yetkisini (aps-environment) etkinleştir (varsayılan kapalı)'
         type: boolean
         default: false
   push:
@@ -36,6 +42,8 @@ jobs:
   upload:
     runs-on: macos-26
     timeout-minutes: 90
+    env:
+      ENABLE_PUSH_NOTIFICATIONS: ${{ inputs.push_notifications == true || vars.IOS_PUSH_NOTIFICATIONS == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -147,12 +155,28 @@ jobs:
           profile_name="$(profile_value Name)"
           [[ "$(profile_value TeamIdentifier:0)" == "$IOS_TEAM_ID" ]] || { echo '::error::Profildeki takım IOS_TEAM_ID ile uyuşmuyor'; exit 1; }
           [[ "$(profile_value Entitlements:application-identifier)" == "$IOS_TEAM_ID.$IOS_BUNDLE_ID" ]] || { echo '::error::Profildeki uygulama kimliği IOS_BUNDLE_ID ile uyuşmuyor'; exit 1; }
-          [[ "$(profile_value Entitlements:aps-environment)" == "production" ]] || { echo '::error::App Store profili üretim Push Notifications yetkisi içermiyor'; exit 1; }
+          profile_aps="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:aps-environment' "$RUNNER_TEMP/profile.plist" 2>/dev/null || true)"
+          if [[ "${ENABLE_PUSH_NOTIFICATIONS:-false}" == "true" ]]; then
+            if [[ "$profile_aps" == "production" ]]; then
+              use_push="1"
+            else
+              echo '::warning::App Store profili üretim Push Notifications yetkisi içermiyor; bildirimsiz (aps-environment olmadan) derlenecek'
+              use_push="0"
+            fi
+          else
+            if [[ "$profile_aps" != "production" ]]; then
+              echo '::warning::App Store profili üretim Push Notifications yetkisi içermiyor; bildirimsiz (aps-environment olmadan) derlenecek'
+            else
+              echo 'Push bildirim ayarı kapalı; profilde Push yetkisi olsa da bildirimsiz derlenecek'
+            fi
+            use_push="0"
+          fi
           for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
             mkdir -p "$dir"
             cp "$RUNNER_TEMP/signing.mobileprovision" "$dir/$profile_uuid.mobileprovision"
           done
           echo "APP_PROFILE_NAME=$profile_name" >> "$GITHUB_ENV"
+          echo "USE_PUSH_NOTIFICATIONS=$use_push" >> "$GITHUB_ENV"
           rm -f "$RUNNER_TEMP/signing.mobileprovision" "$RUNNER_TEMP/profile.plist"
 
       - name: Arşivle ve imzalı IPA üret
@@ -165,7 +189,7 @@ jobs:
           gem list -i xcodeproj >/dev/null 2>&1 || gem install --user-install --no-document xcodeproj
           export PATH="$(ruby -e 'puts Gem.user_dir')/bin:$PATH"
           surum="$(node -p "require('./mobil-uygulama/package.json').version")"
-          ruby tool/ios_signing.rb mobil-uygulama/ios/App/App.xcodeproj "$IOS_TEAM_ID" "$APP_PROFILE_NAME" "$IOS_BUNDLE_ID" "$GITHUB_RUN_NUMBER" "$surum"
+          ruby tool/ios_signing.rb mobil-uygulama/ios/App/App.xcodeproj "$IOS_TEAM_ID" "$APP_PROFILE_NAME" "$IOS_BUNDLE_ID" "$GITHUB_RUN_NUMBER" "$surum" "${USE_PUSH_NOTIFICATIONS:-0}"
           xcodebuild archive \
             -project mobil-uygulama/ios/App/App.xcodeproj \
             -scheme App \
@@ -174,8 +198,14 @@ jobs:
             -archivePath "$RUNNER_TEMP/Eczam.xcarchive"
 
           apps=("$RUNNER_TEMP/Eczam.xcarchive/Products/Applications/"*.app)
-          codesign -d --entitlements - "${apps[0]}" > "$RUNNER_TEMP/eczam-entitlements.plist"
-          [[ "$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$RUNNER_TEMP/eczam-entitlements.plist")" == "production" ]] || { echo '::error::Arşiv üretim Push Notifications yetkisi içermiyor'; exit 1; }
+          codesign -d --entitlements :- "${apps[0]}" > "$RUNNER_TEMP/eczam-entitlements.plist" 2>/dev/null || true
+          if ! aps_val="$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$RUNNER_TEMP/eczam-entitlements.plist" 2>/dev/null)"; then aps_val=""; fi
+          if [[ "${USE_PUSH_NOTIFICATIONS:-0}" == "1" ]]; then
+            [[ "$aps_val" == "production" ]] || { echo '::error::Arşiv üretim Push Notifications yetkisi içermiyor'; exit 1; }
+          else
+            [[ -z "$aps_val" ]] || { echo "::error::Bildirimsiz derlemede aps-environment olmamalı (bulunan: $aps_val)"; exit 1; }
+            echo "Arşiv bildirimsiz (aps-environment olmadan) doğrulandı."
+          fi
 
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -218,7 +248,7 @@ jobs:
         run: |
           rm -rf "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
-          rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/asc_key.p8" "$RUNNER_TEMP/ExportOptions.plist" "$RUNNER_TEMP/signing.mobileprovision" "$RUNNER_TEMP/profile.plist"
+          rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/asc_key.p8" "$RUNNER_TEMP/ExportOptions.plist" "$RUNNER_TEMP/signing.mobileprovision" "$RUNNER_TEMP/profile.plist" "$RUNNER_TEMP/eczam-entitlements.plist"
           if [[ -n "${ASC_API_KEY_ID:-}" ]]; then
             rm -f "$HOME/.private_keys/AuthKey_${ASC_API_KEY_ID}.p8"
           fi

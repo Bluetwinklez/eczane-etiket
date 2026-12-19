@@ -9,9 +9,11 @@ const { demoHesabiMi } = require('../demo');
 const { TABLO_SIRASI, otomatikYedekleriListele } = require('../yedek');
 const paket = require('../../package.json');
 const { surumBilgisi, guncellemeKontrol } = require('../surum');
+const { yenilikler, surumGecerliMi } = require('../surumNotlari');
 const { hataKaydet, sonHatalar } = require('../hataGunlugu');
 const { aktarimAyarlariGecerliMi } = require('../ayarDenetimi');
 const { nesneOku } = require('../ayarJson');
+const { telefonBaglantiAcikMi, telefonBaglantiDurumu } = require('../telefonBaglanti');
 
 const router = express.Router();
 const BASLANGIC = Date.now();
@@ -230,6 +232,13 @@ router.post('/sms-test', requireRole('admin'), async (req, res) => {
   }
 });
 
+router.get('/telefon-baglanti', requireRole('admin'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!telefonBaglantiAcikMi()) return res.status(404).json({ error: 'Telefon bağlantısı yalnızca yerel kurulumda açık.' });
+  const tls = require('../tls');
+  res.json(await telefonBaglantiDurumu(req.app.locals.telefonDinleyicileri, tls.yonlendirmeModu(), tls.durum()));
+});
+
 // HTTPS durumu: adresler, sertifika bitisi, CA parmak izi (cihaza kurarken karsilastirmak icin)
 router.get('/https', requireRole('admin'), (req, res) => {
   const d = require('../tls').durum();
@@ -281,6 +290,13 @@ router.post('/yedek-saglik/test', requireRole('admin'), (req, res) => {
 
 // ---- Destek: hata raporu, tarayici hatasi kaydi, guncelleme kontrolu ----
 router.get('/surum', (req, res) => res.json({ ...surumBilgisi(), node: process.version, platform: process.platform }));
+
+// "Bu surumde ne degisti": CHANGELOG.md'den sonra=<surum>'den yeni bolumler (en cok 5). Yalniz duz metin.
+router.get('/yenilikler', (req, res) => {
+  const sonra = req.query.sonra;
+  if (sonra !== undefined && !surumGecerliMi(sonra)) return res.status(400).json({ error: 'Geçersiz sürüm' });
+  res.json(yenilikler(sonra));
+});
 
 // Tarayicida yakalanan hata (kullanici bildirmeden de kaydedilir); her istek kisa tutulur.
 // Kullanici basina saatte en fazla 60 kayit: elle gonderilen yigin kayit gunlugu dondurup

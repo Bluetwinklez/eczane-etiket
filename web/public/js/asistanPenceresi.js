@@ -208,6 +208,71 @@ window.AsistanPenceresi = {
       liste.scrollTop = liste.scrollHeight;
     }
 
+    // Fatura paketi 28: sunucunun kurduğu finans kartı. Rakamlar yalnız buradan gösterilir; model metni kartı değiştirmez.
+    const paraYaz = (deger, birim) => {
+      if (deger === null || deger === undefined) return WebDil.t('Hesaplanamadı');
+      if (birim === 'yuzde') return '%' + deger.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+      if (birim === 'adet') return deger.toLocaleString('tr-TR', { maximumFractionDigits: 2 }) + ' ' + WebDil.t('adet');
+      if (birim === 'gun') return deger.toLocaleString('tr-TR') + ' ' + WebDil.t('gün');
+      return deger.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + (birim === 'TRY' ? 'TL' : birim);
+    };
+    function finansKartiEkle(mesaj, kart) {
+      if (!kart || kart.tur !== 'finans' || !Array.isArray(kart.ozet)) return;
+      const kutu = document.createElement('section');
+      kutu.className = 'asistan-onay asistan-finans';
+      kutu.setAttribute('aria-label', kart.baslik);
+      const yaz = (etiket, metin) => {
+        const p = document.createElement('p');
+        p.textContent = `${WebDil.t(etiket)}: ${metin}`;
+        return p;
+      };
+      const baslik = document.createElement('strong');
+      baslik.textContent = kart.baslik;
+      kutu.append(baslik, yaz('Dönem', kart.donem.etiket), yaz('Şube', kart.sube.ad ?? String(kart.sube.id)));
+      if (kart.filtreler.length) kutu.append(yaz('Filtreler', kart.filtreler.map((f) => `${f.alan}: ${f.deger}`).join('; ')));
+      const satirlar = document.createElement('ul');
+      for (const s of kart.ozet) {
+        const li = document.createElement('li');
+        li.textContent = `${s.etiket}: ${paraYaz(s.deger, s.birim)}`;
+        satirlar.append(li);
+      }
+      if (kart.ozet.length) kutu.append(satirlar);
+      if (kart.liste.length) {
+        const sirali = document.createElement('ol');
+        for (const s of kart.liste) {
+          const li = document.createElement('li');
+          li.textContent = s.ad + (Object.hasOwn(s, 'deger') ? ' — ' + paraYaz(s.deger, s.birim) : '') + (s.ek ? ` (${s.ek})` : '');
+          sirali.append(li);
+        }
+        kutu.append(sirali);
+        if (kart.liste_toplam > kart.liste.length) kutu.append(yaz('Toplam kayıt', String(kart.liste_toplam)));
+      }
+      const k = kart.kaynak;
+      kutu.append(yaz('Kaynak', `${k.hesap} · ${k.referans}`));
+      const eylemler = document.createElement('div');
+      eylemler.className = 'asistan-onay-eylemleri';
+      // Kayıt bağlantısı: kaydın bulunduğu ekranı açar; düğme metni belge numarası ya da kayıt adıdır.
+      for (const kayit of kart.kayitlar) {
+        if (!sayfalar.has(kayit.sayfa)) continue;
+        const d = dugme(kayit.etiket, () => { location.hash = kayit.sayfa; });
+        d.title = WebDil.t('Sayfayı aç');
+        d.dataset.kayit = `${kayit.tur}:${kayit.id}`;
+        eylemler.append(d);
+      }
+      for (const { etiket, url } of kart.indir || []) {
+        if (typeof url !== 'string' || !url.startsWith('/api/aylik-rapor/alis/cikti?')) continue;
+        const a = document.createElement('a');
+        a.href = url;
+        a.className = 'ez-dugme ez-dugme--ikincil';
+        a.textContent = WebDil.t(etiket);
+        a.setAttribute('download', '');
+        eylemler.append(a);
+      }
+      if (eylemler.childElementCount) kutu.append(eylemler);
+      mesaj.append(kutu);
+      liste.scrollTop = liste.scrollHeight;
+    }
+
     async function mesajGonder() {
       const soru = metin.value.trim();
       if (!soru || !etkin || yaziyor || document.getElementById('ekran-kilidi')) return;
@@ -219,7 +284,7 @@ window.AsistanPenceresi = {
       durum.textContent = WebDil.t('Asistan yazıyor…');
       guncelle();
       try {
-        const { yanit, sayfa, onaylar, grupKimligi, sunucuZamani, redler } = await Api.post('/api/asistan', {
+        const { yanit, sayfa, onaylar, grupKimligi, sunucuZamani, redler, kart } = await Api.post('/api/asistan', {
           pencere: true, ...(yerelKip && { yerel: true }),
           mesajlar: [...mesajlar, kullaniciMesaji].slice(-19), ...(onayBaglami && { onayBaglami })
         });
@@ -228,6 +293,7 @@ window.AsistanPenceresi = {
         mesajlar = [...mesajlar, kullaniciMesaji, { rol: 'asistan', metin: yanit }].slice(-18);
         const asistanMesaji = mesajEkle('asistan', WebDil.t(yanit), sayfa);
         onayKartiEkle(asistanMesaji, onaylar, grupKimligi, sunucuZamani);
+        finansKartiEkle(asistanMesaji, kart);
         if (grupKimligi) onayBaglami = grupKimligi;
         if (redler?.length) {
           const uyari = document.createElement('p');

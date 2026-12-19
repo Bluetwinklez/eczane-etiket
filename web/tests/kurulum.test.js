@@ -7,7 +7,7 @@ process.env.ECZANEM_YEDEK_DIZINI = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db, ayarYaz } = require('../server/db');
 
-test('kurulum listesi ve yedek sagligi', async () => {
+test('kurulum listesi, yedek sağlığı ve değişen dosyanın yeniden doğrulanması', async (t) => {
   const s = await sunucuBaslat();
   try {
     const admin = await girisliIstemci(s.base, 'admin');
@@ -35,6 +35,8 @@ test('kurulum listesi ve yedek sagligi', async () => {
     assert.equal((await eczaci.post('/api/sistem/yedek-saglik/test')).status, 403);
 
     assert.equal((await admin.post('/api/yedekleme/otomatik/simdi')).status, 201);
+    const yedekOku = fs.readFileSync;
+    const yedekOkumalari = t.mock.method(fs, 'readFileSync', (dosya, ...args) => yedekOku(dosya, ...args));
     y = (await admin.get('/api/sistem/yedek-saglik')).data;
     assert.equal(y.gecerli, true);
     assert.equal(y.yas_saat, 0);
@@ -46,6 +48,15 @@ test('kurulum listesi ve yedek sagligi', async () => {
     assert.equal(adim('yedek').tamam, true);
 
     const dosya = path.join(process.env.ECZANEM_YEDEK_DIZINI, y.son.dosya);
+    const okumaSayisi = () => yedekOkumalari.mock.calls.filter(({ arguments: [yol] }) => yol === dosya).length;
+    assert.equal((await admin.get('/api/sistem/kurulum')).status, 200);
+    assert.equal(okumaSayisi(), 1);
+    const gecerli = (await admin.get('/api/sistem/yedek-saglik')).data;
+    assert.equal(gecerli.kayit_sayisi, y.kayit_sayisi);
+    assert.equal(okumaSayisi(), 1);
+    fs.appendFileSync(dosya, ' ');
+    assert.equal((await admin.get('/api/sistem/yedek-saglik')).data.gecerli, true);
+    assert.equal(okumaSayisi(), 2);
     const orijinal = fs.readFileSync(dosya, 'utf8');
     const ilkUrun = JSON.parse(orijinal).tablolar.ilaclar[0];
     db.prepare('UPDATE ilaclar SET ad = ? WHERE id = ?').run('Canlı katalogda kalan ad', ilkUrun.id);

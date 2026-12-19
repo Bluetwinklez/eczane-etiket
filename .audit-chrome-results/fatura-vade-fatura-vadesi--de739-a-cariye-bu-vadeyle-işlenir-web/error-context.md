@@ -1,0 +1,377 @@
+# Instructions
+
+- Following Playwright test failed.
+- Explain why, be concise, respect Playwright best practices.
+- Provide a snippet of code with the fix, if possible.
+
+# Test info
+
+- Name: fatura-vade.spec.js >> fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca cariye bu vadeyle işlenir
+- Location: e2e\fatura-vade.spec.js:26:1
+
+# Error details
+
+```
+Test timeout of 45000ms exceeded.
+```
+
+# Page snapshot
+
+```yaml
+- generic [ref=e1]:
+  - link "Ana içeriğe geç" [ref=e2] [cursor=pointer]:
+    - /url: "#content"
+  - generic [ref=e3]:
+    - complementary [ref=e4]:
+      - heading "Eczam Programı" [level=2] [ref=e7]:
+        - text: Eczam
+        - generic [ref=e8]: Programı
+      - group "Sistem durumu" [ref=e9]:
+        - generic [ref=e10]: "Medula: kapalı · İTS: kapalı"
+        - generic [ref=e13]: "Soğuk zincir: ölçüm yok"
+      - navigation "Ana menü" [ref=e16]:
+        - link "Ana Sayfa" [ref=e17] [cursor=pointer]:
+          - /url: "#anasayfa"
+        - generic [ref=e23]: Satış
+        - link "Satış (POS)" [ref=e24] [cursor=pointer]:
+          - /url: "#satis"
+        - link "Reçete Oku" [ref=e30] [cursor=pointer]:
+          - /url: "#recete-oku"
+        - link "Reçete Kontrol" [ref=e35] [cursor=pointer]:
+          - /url: "#recete-kontrol"
+        - link "Satış İadeleri" [ref=e40] [cursor=pointer]:
+          - /url: "#iadeler"
+        - link "Kasa Kapanışı" [ref=e45] [cursor=pointer]:
+          - /url: "#kasa-kapanisi"
+        - link "Hediye Çekleri" [ref=e49] [cursor=pointer]:
+          - /url: "#hediye-cekleri"
+        - link "Özel Sigorta" [ref=e54] [cursor=pointer]:
+          - /url: "#ozel-sigorta"
+        - link "Kampanyalar" [ref=e58] [cursor=pointer]:
+          - /url: "#kampanyalar"
+        - link "Veresiye Defteri" [ref=e63] [cursor=pointer]:
+          - /url: "#veresiye"
+        - generic [ref=e68]: Stok
+        - link "İlaçlar" [ref=e69] [cursor=pointer]:
+          - /url: "#ilaclar"
+        - link "Stok Hareketleri" [ref=e74] [cursor=pointer]:
+          - /url: "#stok"
+        - link "Stok Analizi" [ref=e79] [cursor=pointer]:
+          - /url: "#stok-analizi"
+        - link "Mal Kabul" [ref=e83] [cursor=pointer]:
+          - /url: "#mal-kabul"
+        - link "Alış Faturaları" [ref=e88] [cursor=pointer]:
+          - /url: "#faturalar"
+        - link "Siparişler" [ref=e93] [cursor=pointer]:
+          - /url: "#siparisler"
+        - link "Tedarikçiler" [ref=e99] [cursor=pointer]:
+          - /url: "#tedarikciler"
+        - link "Stok Sayımı" [ref=e106] [cursor=pointer]:
+          - /url: "#sayim"
+        - link "Şube Transferleri" [ref=e111] [cursor=pointer]:
+          - /url: "#transferler"
+        - link "Raf Etiketleri" [ref=e118] [cursor=pointer]:
+          - /url: "#etiketler"
+        - link "Kalite & Soğuk Zincir" [ref=e124] [cursor=pointer]:
+          - /url: "#kalite"
+        - link "Depoya İade" [ref=e129] [cursor=pointer]:
+          - /url: "#depo-iade"
+        - link "İlaç Kartı" [ref=e134] [cursor=pointer]:
+          - /url: "#ilac-karti"
+        - link "Kategori Gezgini" [ref=e139] [cursor=pointer]:
+          - /url: "#gezgin"
+        - link "Müstahzar Karşılaştırma" [ref=e143] [cursor=pointer]:
+          - /url: "#karsilastir"
+        - generic [ref=e147]: Müşteri & Eczacılık
+        - link "Müşteriler" [ref=e148] [cursor=pointer]:
+          - /url: "#musteriler"
+        - link "İlaç Hatırlatmaları" [ref=e155] [cursor=pointer]:
+          - /url: "#hatirlatmalar"
+        - link "İstek / Eksik Defteri" [ref=e161] [cursor=pointer]:
+          - /url: "#istekler"
+        - link "Emanet Defteri" [ref=e165] [cursor=pointer]:
+          - /url: "#emanetler"
+        - link "İlaç Tespit" [ref=e170] [cursor=pointer]:
+          - /url: "#ilac-tespit"
+        - link "Hesaplamalar" [ref=e175] [cursor=pointer]:
+          - /url: "#hesaplamalar"
+        - link "Hasta Takibi" [ref=e180] [cursor=pointer]:
+          - /url: "#hasta-takip"
+        - link "SUT / ICD-10" [ref=e184] [cursor=pointer]:
+          - /url: "#sut"
+        - link "İTS Defteri" [ref=e190] [cursor=pointer]:
+          - /url: "#its"
+        - link "ÜTS Defteri" [ref=e195] [cursor=pointer]:
+          - /url: "#uts"
+        - link "Medula & İTS Bağlantısı" [ref=e199] [cursor=pointer]:
+          - /url: "#kamu-baglanti"
+        - link "İlaç Etkileşimleri" [ref=e205] [cursor=pointer]:
+          - /url: "#etkilesimler"
+        - link "Bildirimler / SMS" [ref=e210] [cursor=pointer]:
+          - /url: "#bildirimler"
+        - generic [ref=e214]: Rapor
+        - link "SGK Dönem Kapanışı" [ref=e215] [cursor=pointer]:
+          - /url: "#sgk-donem"
+        - link "Raporlar" [ref=e220] [cursor=pointer]:
+          - /url: "#raporlar"
+        - link "Satış Analizi & Hedef" [ref=e225] [cursor=pointer]:
+          - /url: "#analiz"
+        - link "SGK Mali Kalemler" [ref=e231] [cursor=pointer]:
+          - /url: "#sgk-mali"
+        - link "Muhasebe" [ref=e237] [cursor=pointer]:
+          - /url: "#muhasebe"
+        - link "e-Arşiv Faturalar" [ref=e242] [cursor=pointer]:
+          - /url: "#e-arsiv"
+        - link "Giderler" [ref=e248] [cursor=pointer]:
+          - /url: "#giderler"
+        - link "Çek / Senet" [ref=e253] [cursor=pointer]:
+          - /url: "#cek-senet"
+        - link "Banka Mutabakatı" [ref=e259] [cursor=pointer]:
+          - /url: "#banka-mutabakati"
+        - generic [ref=e263]: Ekip
+        - link "Görevler" [ref=e264] [cursor=pointer]:
+          - /url: "#gorevler"
+        - link "Vardiya Çizelgesi" [ref=e269] [cursor=pointer]:
+          - /url: "#vardiya"
+        - link "Nöbetçi Takvimi" [ref=e275] [cursor=pointer]:
+          - /url: "#nobetler"
+        - generic [ref=e281]: Yönetim
+        - link "Kullanıcılar" [ref=e282] [cursor=pointer]:
+          - /url: "#kullanicilar"
+        - link "Şubeler" [ref=e288] [cursor=pointer]:
+          - /url: "#subeler"
+        - link "Yedekleme" [ref=e294] [cursor=pointer]:
+          - /url: "#yedekleme"
+        - link "Veri Taşıma" [ref=e298] [cursor=pointer]:
+          - /url: "#veri-tasima"
+        - link "İşlem Kaydı" [ref=e303] [cursor=pointer]:
+          - /url: "#islem-kaydi"
+        - link "Sistem Durumu" [ref=e309] [cursor=pointer]:
+          - /url: "#sistem"
+        - link "Destek / Hata Bildir" [ref=e315] [cursor=pointer]:
+          - /url: "#destek"
+      - button "Menüyü daralt" [expanded] [ref=e320] [cursor=pointer]:
+        - generic [ref=e323]: Daralt
+    - generic [ref=e324]:
+      - generic [ref=e325]:
+        - heading "Mal Kabul (İrsaliye / Fatura)" [level=1] [ref=e326]
+        - 'button "Ara: ilaç, barkod, müşteri, sayfa… Ctrl+K" [ref=e327] [cursor=pointer]':
+          - generic [ref=e328]: "Ara: ilaç, barkod, müşteri, sayfa…"
+          - generic [ref=e333]: Ctrl+K
+        - generic [ref=e334]:
+          - link "+ Yeni Satış F2" [ref=e335] [cursor=pointer]:
+            - /url: "#satis"
+            - text: + Yeni Satış
+            - generic [ref=e336]: F2
+          - button "Gündüz / Gece Teması" [ref=e337] [cursor=pointer]
+          - button "Bildirim merkezi · 3" [ref=e341] [cursor=pointer]:
+            - generic [ref=e346]: "3"
+          - button "Sistem Yöneticisi admin SY" [ref=e348] [cursor=pointer]:
+            - generic [ref=e349]:
+              - generic [ref=e350]: Sistem Yöneticisi
+              - generic [ref=e351]: admin
+            - generic [ref=e352]: SY
+      - main "Mal Kabul (İrsaliye / Fatura)" [ref=e353]:
+        - generic [ref=e354]:
+          - heading "Yeni Mal Kabul" [level=3] [ref=e355]
+          - generic [ref=e356]:
+            - generic [ref=e357]:
+              - generic [ref=e358]: Tedarikçi
+              - combobox [ref=e359]:
+                - option "-" [selected]
+                - option "Hedef İlaç Dağıtım"
+                - option "Selçuk Ecza Deposu"
+            - generic [ref=e360]:
+              - generic [ref=e361]: Fatura / İrsaliye No
+              - textbox [ref=e362]
+            - generic [ref=e363]:
+              - generic [ref=e364]: Fatura Tarihi
+              - textbox [ref=e365]: 2026-12-16
+            - generic [ref=e366]:
+              - generic [ref=e367]: e-Fatura (XML / ZIP)
+              - generic [ref=e368] [cursor=pointer]: e-Fatura yükle
+            - generic [ref=e369]:
+              - generic [ref=e370]: Siparişten Doldur
+              - combobox [ref=e371]:
+                - option "-" [selected]
+          - generic [ref=e372]:
+            - generic [ref=e373]:
+              - generic [ref=e374]: Karekod / Barkod Okut
+              - textbox "Okutun ve Enter (ürün, parti, SKT dolar)" [ref=e375]
+            - generic [ref=e376]:
+              - generic [ref=e377]: veya Ürün Seç
+              - generic [ref=e378]:
+                - combobox "Ürün ara" [ref=e379]
+                - status
+            - button "+ Ekle" [ref=e382] [cursor=pointer]
+          - table [ref=e384]:
+            - rowgroup [ref=e385]:
+              - row [ref=e386]:
+                - columnheader "Ürün" [ref=e387]
+                - columnheader "Adet" [ref=e388]
+                - columnheader "MF" [ref=e389]
+                - columnheader "Alış Fiyatı" [ref=e390]
+                - columnheader "Parti No" [ref=e391]
+                - columnheader "SKT" [ref=e392]
+                - columnheader "Birim Maliyet" [ref=e393]
+                - columnheader "Tutar" [ref=e394]
+                - columnheader [ref=e395]
+            - rowgroup [ref=e396]:
+              - row [ref=e397]:
+                - cell "Karekod okutun veya ürün ekleyin" [ref=e398]
+          - generic [ref=e399]:
+            - generic [ref=e400]:
+              - checkbox "Ürünlerin alış fiyatını birim maliyete güncelle" [checked] [ref=e401]
+              - text: Ürünlerin alış fiyatını birim maliyete güncelle
+            - generic [ref=e402]: 0 kutu · Fatura toplamı 0,00 TL
+            - button "Mal Kabulü Kaydet" [ref=e403] [cursor=pointer]
+          - paragraph [ref=e404]: "MF (mal fazlası): bedelsiz gelen adet. Örn. 10+1'de adet 10, MF 1 girilir; stoğa 11 girer, birim maliyet düşer."
+        - generic [ref=e405]:
+          - heading "Geçmiş Mal Kabuller" [level=3] [ref=e406]
+          - table [ref=e407]:
+            - rowgroup [ref=e408]:
+              - row [ref=e409]:
+                - columnheader "No" [ref=e410]
+                - columnheader "Tarih" [ref=e411]
+                - columnheader "Tedarikçi" [ref=e412]
+                - columnheader "Fatura" [ref=e413]
+                - columnheader "Kalem" [ref=e414]
+                - columnheader "Kutu" [ref=e415]
+                - columnheader "Tutar" [ref=e416]
+                - columnheader [ref=e417]
+            - rowgroup [ref=e418]:
+              - row [ref=e419]:
+                - cell "Henüz mal kabul yok" [ref=e420]
+  - button "Yapay zekâ asistanı" [ref=e421] [cursor=pointer]
+  - button "Hızlı satış penceresini aç (F9)" [ref=e424] [cursor=pointer]:
+    - generic [ref=e430]: Hızlı satış
+  - dialog "e-Fatura önizleme" [ref=e432]:
+    - heading "e-Fatura önizleme" [level=3] [ref=e433]
+    - paragraph [ref=e434]: Selçuk Ecza Deposu Tic. A.Ş. (VKN 4560012345) · Fatura DEP2026000012345 · 03.10.2026 · Vade 20.02.2099 · Ödenecek 521,40 TL (KDV 47,40 TL)
+    - generic [ref=e435]: • Stoğa almadan önce faturayı onaylayın.
+    - generic [ref=e436]:
+      - generic [ref=e437]:
+        - generic [ref=e438]: Tedarikçi
+        - combobox [active] [ref=e439]:
+          - option "— seçin —"
+          - option "Hedef İlaç Dağıtım"
+          - option "Selçuk Ecza Deposu" [selected]
+      - generic [ref=e440]:
+        - generic [ref=e441]: Alış fiyatı
+        - combobox [ref=e442]:
+          - option "KDV dahil (cari borç fatura tutarıyla aynı olur)" [selected]
+          - option "KDV hariç"
+    - table [ref=e444]:
+      - rowgroup [ref=e445]:
+        - row [ref=e446]:
+          - columnheader "Faturadaki ürün" [ref=e447]
+          - columnheader "Barkod" [ref=e448]
+          - columnheader "Adet" [ref=e449]
+          - columnheader "MF" [ref=e450]
+          - columnheader "Birim fiyat" [ref=e451]
+          - columnheader "Önceki alış" [ref=e452]
+          - columnheader "Parti / SKT" [ref=e453]
+          - columnheader "Katalogdaki ürün" [ref=e454]
+      - rowgroup [ref=e455]:
+        - row [ref=e456]:
+          - cell "PAROL 500 MG 20 TABLET" [ref=e457]
+          - cell "8699504010012" [ref=e458]
+          - cell "10" [ref=e459]
+          - cell "1" [ref=e460]
+          - cell "16,50 TL" [ref=e461]
+          - cell "15,50 TL ▼ %3,2" [ref=e462]:
+            - text: 15,50 TL
+            - generic [ref=e463]: ▼ %3,2
+          - cell "L2610A / 2028-06-30" [ref=e464]
+          - cell [ref=e465]:
+            - generic [ref=e466]:
+              - combobox "Ürün ara" [ref=e467]: Parol 500mg 20 Tablet
+              - status
+        - row [ref=e468]:
+          - cell "Nurofen 400mg 24 Tablet & Ağrı" [ref=e469]
+          - cell "8699504010043" [ref=e470]
+          - cell "12" [ref=e471]
+          - cell "2" [ref=e472]
+          - cell "29,70 TL" [ref=e473]
+          - cell "28,00 TL ▼ %9,1" [ref=e474]:
+            - text: 28,00 TL
+            - generic [ref=e475]: ▼ %9,1
+          - cell "-" [ref=e476]
+          - cell [ref=e477]:
+            - generic [ref=e478]:
+              - combobox "Ürün ara" [ref=e479]: Nurofen 400mg 24 Tablet
+              - status
+        - row [ref=e480]:
+          - cell "YENİ ÜRÜN <ÖRNEK> 5 MG 30 TABLET" [ref=e481]
+          - cell "8690000009999" [ref=e482]
+          - cell "2" [ref=e483]
+          - cell "-" [ref=e484]
+          - cell "0,00 TL" [ref=e485]
+          - cell "-" [ref=e486]
+          - cell "-" [ref=e487]
+          - cell [ref=e488]:
+            - generic [ref=e489]:
+              - combobox "Ürün ara" [ref=e490]
+              - status
+    - generic [ref=e491]:
+      - button "Vazgeç" [ref=e492] [cursor=pointer]
+      - button "Forma aktar" [disabled] [ref=e493]
+    - combobox "Başka sayfaya geç" [ref=e494]:
+      - option "Başka sayfaya geç" [selected]
+      - option "Ana Sayfa"
+      - option "Satış (POS)"
+      - option "Reçete Oku"
+      - option "Reçete Kontrol"
+      - option "Satış İadeleri"
+      - option "Kasa Kapanışı"
+      - option "Hediye Çekleri"
+      - option "Özel Sigorta"
+      - option "Kampanyalar"
+      - option "Veresiye Defteri"
+      - option "İlaçlar"
+      - option "Stok Hareketleri"
+      - option "Stok Analizi"
+      - option "Alış Faturaları"
+      - option "Siparişler"
+      - option "Tedarikçiler"
+      - option "Stok Sayımı"
+      - option "Şube Transferleri"
+      - option "Raf Etiketleri"
+      - option "Kalite & Soğuk Zincir"
+      - option "Depoya İade"
+      - option "İlaç Kartı"
+      - option "Kategori Gezgini"
+      - option "Müstahzar Karşılaştırma"
+      - option "Müşteriler"
+      - option "İlaç Hatırlatmaları"
+      - option "İstek / Eksik Defteri"
+      - option "Emanet Defteri"
+      - option "İlaç Tespit"
+      - option "Hesaplamalar"
+      - option "Hasta Takibi"
+      - option "SUT / ICD-10"
+      - option "İTS Defteri"
+      - option "ÜTS Defteri"
+      - option "Medula & İTS Bağlantısı"
+      - option "İlaç Etkileşimleri"
+      - option "Bildirimler / SMS"
+      - option "SGK Dönem Kapanışı"
+      - option "Raporlar"
+      - option "Satış Analizi & Hedef"
+      - option "SGK Mali Kalemler"
+      - option "Muhasebe"
+      - option "e-Arşiv Faturalar"
+      - option "Giderler"
+      - option "Çek / Senet"
+      - option "Banka Mutabakatı"
+      - option "Görevler"
+      - option "Vardiya Çizelgesi"
+      - option "Nöbetçi Takvimi"
+      - option "Kullanıcılar"
+      - option "Şubeler"
+      - option "Yedekleme"
+      - option "Veri Taşıma"
+      - option "İşlem Kaydı"
+      - option "Sistem Durumu"
+      - option "Destek / Hata Bildir"
+```

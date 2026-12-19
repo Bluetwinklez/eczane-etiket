@@ -78,3 +78,16 @@ jobs:
       if: runner.os == 'Linux'
       run: |
         xvfb-run -a python -m pytest -v
+
+    - name: Set up Node.js for Windows launcher tests
+      if: runner.os == 'Windows' && matrix.python-version == '3.12'
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '24.x'
+        package-manager-cache: false
+
+    - name: Check Windows launcher, restart and update backups
+      if: runner.os == 'Windows' && matrix.python-version == '3.12'
+      timeout-minutes: 5
+      working-directory: web
+      run: node --test --test-concurrency=1 tests/baslatma-betikleri.test.js tests/guncelleme-yedegi.test.js

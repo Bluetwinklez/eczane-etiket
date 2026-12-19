@@ -31,6 +31,9 @@ pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 import os
 
 KLASOR_BICIMI = os.environ.get('ECZANE_ETIKET_KLASOR') == '1'
+# Hız kıyası (onedir / onefile+UPX / onefile UPX'siz) için UPX ortam değişkeniyle seçilebilir:
+# ECZANE_ETIKET_UPX=0 ya da 1. Verilmezse eski davranış: klasörde kapalı, tek dosyada açık.
+UPX_ACIK = os.environ.get('ECZANE_ETIKET_UPX', '0' if KLASOR_BICIMI else '1') == '1'
 ORTAK = dict(
     name='EczaneEtiket',
     icon='eczane_etiket/icons/app_icon.ico',
@@ -46,8 +49,8 @@ ORTAK = dict(
 )
 
 if KLASOR_BICIMI:
-    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, upx=False, **ORTAK)
-    coll = COLLECT(exe, a.binaries, a.zipfiles, a.datas, strip=False, upx=False, name='EczaneEtiket')
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, upx=UPX_ACIK, **ORTAK)
+    coll = COLLECT(exe, a.binaries, a.zipfiles, a.datas, strip=False, upx=UPX_ACIK, name='EczaneEtiket')
 else:
     exe = EXE(
         pyz,
@@ -56,7 +59,7 @@ else:
         a.zipfiles,
         a.datas,
         [],
-        upx=True,
+        upx=UPX_ACIK,
         upx_exclude=[],
         runtime_tmpdir=None,
         **ORTAK,

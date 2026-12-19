@@ -1,14 +1,11 @@
 const express = require('express');
-const Anthropic = require('@anthropic-ai/sdk');
-const OpenAI = require('openai');
-const { asistanEtkinMi, mesajlariHazirla } = require('../asistan');
+const { asistanEtkinMi, pencereEtkinMi, mesajlariHazirla } = require('../asistan');
 const { anahtarBilgisi, anahtarIzi, eskiDosyaVarMi } = require('../asistanAnahtar');
 const { requireRole } = require('../auth');
 const { demoAcikMi } = require('../demo');
 const { baseDb, dbContext } = require('../db');
 const { aracAkisiOlustur } = require('../asistan/aracAkisi');
 const { etiketKuyrugu, etiketKuyruguTemizle } = require('../asistan/aracKaydi');
-const { pencereEtkinMi, pencereyeSor } = require('../asistan/pencere');
 const { sinirYaniti } = require('../apiSinirlayici');
 const { kapaliKategoriler, izinleriOku, izinleriYaz } = require('../asistan/izinler');
 
@@ -146,10 +143,10 @@ router.get('/durum', (req, res) => {
 // ---- Yapay zeka baglantisi (yalnizca yonetici) ----
 const PANEL = { anthropic: 'Anthropic Console → Billing', openai: 'platform.openai.com → Billing' };
 // Iki SDK'nin hata siniflari ayri; ikisini birlikte kontrol et
-const turu = (err, sinif) => err instanceof Anthropic[sinif] || err instanceof OpenAI[sinif];
+const turu = (err, sinif) => err instanceof require('@anthropic-ai/sdk')[sinif] || err instanceof require('openai')[sinif];
 const krediBittiMi = (err) =>
-  (err instanceof Anthropic.APIError && /credit balance/i.test(String(err.message))) ||
-  (err instanceof OpenAI.APIError && (err.code === 'insufficient_quota' || /insufficient_quota|exceeded your current quota/i.test(String(err.message))));
+  (err instanceof require('@anthropic-ai/sdk').APIError && /credit balance/i.test(String(err.message))) ||
+  (err instanceof require('openai').APIError && (err.code === 'insufficient_quota' || /insufficient_quota|exceeded your current quota/i.test(String(err.message))));
 
 function baglantiDurumu() {
   const { saglayici, anahtar, kaynak, model } = anahtarBilgisi();
@@ -187,7 +184,9 @@ router.delete('/baglanti', requireRole('admin'), (req, res) => {
 router.post('/', async (req, res) => {
   const pencere = req.body?.pencere === true;
   res.set('Cache-Control', 'no-store');
-  if (!pencere && !asistanEtkinMi()) {
+  // Mobil raporlar, eski salt okunur sözleşmeyi ve kullanıcı kotasını korur.
+  const mobilYerel = !pencere && req.body?.mobilYerel === true;
+  if (!pencere && !mobilYerel && !asistanEtkinMi()) {
     return res.status(503).json({ error: 'Yapay zeka asistanı bu sunucuda kapalı. Sunucu ortam değişkeniyle (ANTHROPIC_API_KEY veya OPENAI_API_KEY) ayarlanmalıdır.', kapali: true });
   }
   const mesajlar = mesajlariHazirla(req.body && req.body.mesajlar);
@@ -198,16 +197,21 @@ router.post('/', async (req, res) => {
     return res.status(429).json({ error: `Çok fazla soru gönderildi. ${Math.ceil(bekle / 60)} dakika sonra tekrar deneyin.` });
   }
   try {
+    const { pencereyeSor } = require('../asistan/pencere');
     const client = req.app.locals.asistanIstemcisi;
     // Eksik, false veya başka pencere değeri de aynı güvenlik sınırından geçer.
     // Eski mobil yanıt sözleşmesi korunur; yazma/onay yolu yalnız pencereye açık.
-    const yerel = pencere && (req.body.yerel === true || !pencereEtkinMi());
+    const yerel = mobilYerel || (pencere && (req.body.yerel === true || !pencereEtkinMi()));
     const cevap = await pencereyeSor({ ...istekAkisi(req), mesajlar, client, yerel, disKotaAl: res.locals.asistanDisKotasiAl,
       eski: !pencere, onayBaglami: pencere ? req.body.onayBaglami : undefined });
     if (cevap.saglayiciBekleme) {
       return sinirYaniti(res, cevap.saglayiciBekleme, pencere ? { disKotaDoldu: true } : undefined);
     }
-    res.json(pencere ? cevap : { yanit: cevap.yanit, urunler: cevap.urunler ?? [] });
+    res.json(pencere ? cevap : {
+      yanit: cevap.yanit, urunler: cevap.urunler ?? [],
+      ...(mobilYerel && cevap.rapor && { rapor: cevap.rapor }),
+      ...(mobilYerel && cevap.netlestir && { netlestir: true })
+    });
   } catch (err) {
     if (err.status === 403 && !turu(err, 'APIError')) return res.status(403).json({ error: 'Asistan oturumunun yetkisi değişti.' });
     if (pencere && (turu(err, 'AuthenticationError') || turu(err, 'PermissionDeniedError') || turu(err, 'APIConnectionError'))) {

@@ -1,0 +1,32 @@
+{
+  "appId": "com.bluetwinklez.eczam",
+  "appName": "Eczam",
+  "webDir": "www",
+  "backgroundColor": "#f9b572",
+  "ios": {
+    "contentInset": "never",
+    "allowsLinkPreview": false,
+    "limitsNavigationsToAppBoundDomains": false,
+    "appendUserAgent": "EczamApp/1.0"
+  },
+  "server": {
+    "iosScheme": "capacitor",
+    "allowNavigation": [
+      "*"
+    ],
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "appendUserAgent": "EczamApp/1.0"
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": [
+        "sound",
+        "banner",
+        "list"
+      ]
+    }
+  }
+}

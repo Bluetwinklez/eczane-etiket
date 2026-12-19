@@ -4,8 +4,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 process.env.ECZAM_FATURA_KLASORU = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-fatura-test-'));
-const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, sahteSayfaOcr } = require('./helpers');
 const app = require('../server/app');
+// Sahte sayfa baytları gerçek OCR'la okunamaz; maskeleme sahte OCR konumlarıyla çalışır
+app.locals.faturaSayfaOcr = sahteSayfaOcr();
 const { xlsxOku } = require('../server/xlsxOku');
 const { qrCoz, sayiCoz, kontrolEt } = require('../server/faturaOku');
 
@@ -62,11 +64,11 @@ test('fatura tarama: telefon gonderir, yapay zeka okur, web duzeltir, Excel indi
 
     // Cok sayfali buyuk fotograflar genel 10 MB govde sinirina takilmaz
     const BUYUK = `data:image/jpeg;base64,${Buffer.concat([JPEG.subarray(0, 4), Buffer.alloc(2.5 * 1024 * 1024, 3)]).toString('base64')}`;
-    const buyuk = await eczaci.post('/api/faturalar', { sayfalar: [BUYUK, BUYUK, BUYUK, BUYUK] });
+    const buyuk = await eczaci.post('/api/faturalar', { sayfalar: [BUYUK, BUYUK, BUYUK, BUYUK], dis_aktarim_onayi: true });
     assert.equal(buyuk.status, 201, JSON.stringify(buyuk.data));
     await bekle(async () => (await eczaci.get(`/api/faturalar/${buyuk.data.id}`)).data.durum !== 'okunuyor');
     assert.equal((await eczaci.del(`/api/faturalar/${buyuk.data.id}`)).status, 204);
-    const r = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA, SAYFA], qr: QR });
+    const r = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA, SAYFA], qr: QR, dis_aktarim_onayi: true });
     assert.equal(r.status, 201);
     assert.equal(r.data.qr, true);
     const f = await bekle(async () => {
@@ -146,7 +148,7 @@ test('yapay zeka bagli degilken QR basligiyla kaydedilir, okuma hatasi kullanici
     app.locals.faturaOkuyucu = async () => {
       throw Object.assign(new Error('Fatura okunamadı: görüntü bulanık.'), { kullanici: true });
     };
-    assert.equal((await eczaci.post(`/api/faturalar/${f.id}/yeniden-oku`)).status, 202);
+    assert.equal((await eczaci.post(`/api/faturalar/${f.id}/yeniden-oku`, { dis_aktarim_onayi: true })).status, 202);
     const h = await bekle(async () => {
       const d = (await eczaci.get(`/api/faturalar/${f.id}`)).data;
       return d.durum === 'hata' && d;
@@ -239,9 +241,10 @@ test('yeniden okuma: suren okuma ikinci kez baslamaz, stoga alinan fatura okunma
   const s = await sunucuBaslat();
   try {
     const eczaci = await girisliIstemci(s.base, 'eczaci');
-    const { id } = (await eczaci.post('/api/faturalar', { sayfalar: [SAYFA] })).data;
+    const yenidenSayfa = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 9), Buffer.from([0xff, 0xd9])]).toString('base64')}`;
+    const { id } = (await eczaci.post('/api/faturalar', { sayfalar: [yenidenSayfa], dis_aktarim_onayi: true })).data;
     await bekle(() => cagri === 1);
-    const ikinci = await eczaci.post(`/api/faturalar/${id}/yeniden-oku`);
+    const ikinci = await eczaci.post(`/api/faturalar/${id}/yeniden-oku`, { dis_aktarim_onayi: true });
     assert.equal(ikinci.status, 409);
     assert.equal(cagri, 1, 'yapay zeka ikinci kez cagrilmadi');
     birak();
@@ -257,7 +260,7 @@ test('yeniden okuma: suren okuma ikinci kez baslamaz, stoga alinan fatura okunma
     db.exec('PRAGMA foreign_keys = OFF');
     db.prepare('UPDATE faturalar SET mal_kabul_id = 77 WHERE id = ?').run(id);
     db.exec('PRAGMA foreign_keys = ON');
-    const stoklu = await eczaci.post(`/api/faturalar/${id}/yeniden-oku`);
+    const stoklu = await eczaci.post(`/api/faturalar/${id}/yeniden-oku`, { dis_aktarim_onayi: true });
     assert.equal(stoklu.status, 409);
     assert.match(stoklu.data.error, /mal kabul #77/);
     assert.equal(cagri, 1);

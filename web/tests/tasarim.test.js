@@ -55,6 +55,7 @@ test('v15 metin, düğme ve rozetleri gündüz ve gece en az 4,5 kontrast verir'
   const gece = { ...gunduz, ...degiskenler(css, '[data-theme="dark"]') };
   const ciftler = [
     ['text', 'bg'], ['text', 'surface'], ['text', 'surface-2'],
+    ['text', 'zebra'], ['text', 'row-hover'], ['text-2', 'bg'],
     ['muted', 'bg'], ['muted', 'surface'], ['muted', 'surface-2'], ['muted', 'table-head'],
     ['accent-fg', 'bg'], ['accent-fg', 'surface-2'],
     ['btn-fg', 'accent'], ['btn-fg', 'accent-hover'],
@@ -113,8 +114,10 @@ test('Chrome: eski parçalar gündüz ve gece v15 renklerini alır, hafif kip ef
   const sayfa = await baglam.newPage();
   const kabuk = oku('index.html');
   const baglantilar = kabuk.match(/<(?:link rel="stylesheet"|script src="js\/(?:hafifKip|tema-baslangic)\.js")[^>]*>(?:<\/script>)?/g);
-  const govde = '<div class="app-shell"><aside class="sidebar"><nav><div class="nav-gosterge"></div><a href="#" class="active">Raporlar</a>' +
-    '<a href="#" data-g="2"><svg></svg>Stok</a></nav></aside>' +
+  const govde = '<div class="app-shell kabuk"><header class="ust-nav"><nav id="nav" class="ust-menu">' +
+    '<a href="#" class="ust-sekme active">Ana Sayfa</a>' +
+    '<details class="nav-diger" open><summary class="ust-sekme">Diğer</summary><div class="diger-menu">' +
+    '<a href="#" class="diger-oge active">Raporlar</a></div></details></nav></header>' +
     '<main class="content"><a href="#" class="ez-top-cta"><span class="ez-cta-k">F2</span></a>' +
     '<a href="#" class="v15-f12"><span class="v15-f12-k">F2</span></a>' +
     '<div class="zil-kutu"><span class="zil-sayi">2</span></div>' +
@@ -130,6 +133,7 @@ test('Chrome: eski parçalar gündüz ve gece v15 renklerini alır, hafif kip ef
   await sayfa.route('http://eczam.test/**', async (istek) => {
     const yol = new URL(istek.request().url()).pathname.slice(1);
     if (!yol) return istek.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head>${baglantilar.join('')}</head><body>${govde}</body></html>` });
+    if (yol === 'css/kabuk-font.css') return istek.fulfill({ contentType: 'text/css', body: '' });
     if (yol.endsWith('.css')) return istek.fulfill({ contentType: 'text/css', body: oku(yol) });
     if (yol.endsWith('.js')) return istek.fulfill({ contentType: 'text/javascript', body: oku(yol) });
     return istek.abort();
@@ -154,10 +158,10 @@ test('Chrome: eski parçalar gündüz ve gece v15 renklerini alır, hafif kip ef
       assert.ok(deger >= 4.5, `${oge}: ${deger.toFixed(2)}`);
     }
   };
-  await t.test('gündüz kısayolları ve cam menü okunur', async () => {
+  await t.test('gündüz kısayolları ve üst menü okunur', async () => {
     await kisayollarOkunur();
-    assert.ok(await kontrast('.sidebar a.active', '.sidebar') >= 4.5);
-    assert.notEqual(await stil('.sidebar a[data-g] svg', 'color'), await stil('.sidebar a[data-g]', 'color'));
+    assert.ok(await kontrast('.ust-sekme.active', '.ust-nav') >= 4.5);
+    assert.ok(await kontrast('.diger-oge.active', '.diger-menu') >= 4.5);
   });
   await t.test('görünüm çubuğuna ölçüsünü büyüten kenarlık eklenmez', async () => {
     assert.equal(await stil('.gorunum-cubugu div', 'border-top-width'), '0px');
@@ -200,21 +204,12 @@ test('Chrome: eski parçalar gündüz ve gece v15 renklerini alır, hafif kip ef
   assert.equal(await stil('.modal', 'background-color'), 'rgb(10, 12, 16)');
   assert.equal(await stil('th', 'background-color'), 'rgb(16, 19, 26)');
   assert.equal(await stil('.baglanti-bandi', 'background-color'), 'rgb(185, 28, 28)');
-  await t.test('gece kısayolları ve klasik menünün kendi zemini', async () => {
+  await t.test('gece ve gündüz üst menü ve Diğer listesi okunur', async () => {
     await kisayollarOkunur();
     for (const tema of ['dark', 'light']) {
       await sayfa.locator('html').evaluate((el, ad) => el.setAttribute('data-theme', ad), tema);
-      const secili = '.sidebar a.active';
-      const zemin = await stil(secili, 'background-image');
-      assert.match(zemin, /linear-gradient/);
-      const duraklar = zemin.match(/rgba?\([^)]*\)/g);
-      assert.equal(duraklar?.length, 3);
-      const yazi = rgb(await stil(secili, 'color'));
-      for (const durak of duraklar) {
-        const [r, g, b, alfa = 1] = rgb(durak);
-        assert.equal(alfa, 1, `${tema}: klasik menü zemini saydam`);
-        assert.ok(oran(yazi, [r, g, b]) >= 4.5, `${tema}: klasik menü yazısı düşük kontrastlı`);
-      }
+      assert.ok(await kontrast('.ust-sekme.active', '.ust-nav') >= 4.5, `${tema}: üst sekme düşük kontrastlı`);
+      assert.ok(await kontrast('.diger-oge.active', '.diger-menu') >= 4.5, `${tema}: Diğer menü ögesi düşük kontrastlı`);
     }
     await sayfa.locator('html').evaluate((el) => el.setAttribute('data-theme', 'dark'));
   });

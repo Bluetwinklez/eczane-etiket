@@ -2,7 +2,7 @@
 // mobil.js'ten ONCE yuklenir ve window.EczamEklenti(M) ile ekranlari kaydeder; M, cekirdegin yardimcilarini verir.
 window.EczamEklenti = (M) => {
   'use strict';
-  const { $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc } = M;
+  const { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, ekranGuncelligi } = M;
   const yonetici = () => ['admin', 'eczaci'].includes(oturum.kullanici.rol);
   const bos = (m) => `<div class="bos-kart">${m}</div>`;
   const listeKart = (satirlar) => `<div class="kart bg-krem liste-kart">${satirlar}</div>`;
@@ -18,6 +18,9 @@ window.EczamEklenti = (M) => {
     kameraDur = null;
   };
   M.ekranTemizle.push(kamerayiKapat);
+  // Fatura listesi yoklamasi ekran degisince hemen kapanir (dinleyici bir sonraki gorunurluk olayini beklemez).
+  let faturaBekleme = null;
+  M.ekranTemizle.push(() => { faturaBekleme?.durdur(); faturaBekleme = null; });
 
   // Urun arama kutusu + sonuc listesi (satis ve mal kabul ortak)
   function urunAraKutusu(kapsayici, secildi, { kamera = true } = {}) {
@@ -31,6 +34,7 @@ window.EczamEklenti = (M) => {
     const sonuc = $('#ua-sonuc', kapsayici);
     let zamanlayici;
     let aramaNo = 0;
+    let surenArama;
     const aramayiIptalEt = () => {
       clearTimeout(zamanlayici);
       aramaNo++;
@@ -40,16 +44,19 @@ window.EczamEklenti = (M) => {
     window.addEventListener('hashchange', aramayiIptalEt, { once: true });
     const ara = async (metin) => {
       clearTimeout(zamanlayici);
-      const no = ++aramaNo;
       if (!gorunumBagli()) return;
       const q = metin.trim();
+      if (surenArama?.no === aramaNo && surenArama.q === q) return;
+      const no = ++aramaNo;
       if (q.length < 2) return (sonuc.innerHTML = '');
+      surenArama = { no, q };
       try {
         const { satirlar: liste } = await katalogdaAra(q);
         if (!aramaGecerli(no, q)) return;
         const tam = liste.find((i) => i.barkod === q);
         if (tam) {
           aramayiIptalEt();
+          girdi.value = '';
           sonuc.innerHTML = '';
           secildi(tam);
           return;
@@ -71,6 +78,8 @@ window.EczamEklenti = (M) => {
       } catch (e) {
         if (!aramaGecerli(no, q)) return;
         sonuc.innerHTML = hataKutusu(e);
+      } finally {
+        if (surenArama?.no === no) surenArama = null;
       }
     };
     girdi.addEventListener('input', () => {
@@ -156,12 +165,15 @@ window.EczamEklenti = (M) => {
   // ---------- Akilli oneriler ----------
   async function oneriEkrani() {
     cerceve('Akıllı Öneriler', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    const guncel = ekranGuncelligi($('main', uyg));
     let o;
     try {
       o = await get('/api/oneriler', { onbellek: true });
     } catch (e) {
-      return cerceve('Akıllı Öneriler', 'ozet', hataKutusu(e), { geri: true });
+      if (guncel()) cerceve('Akıllı Öneriler', 'ozet', hataKutusu(e), { geri: true });
+      return;
     }
+    if (!guncel()) return;
     const gs = o.gun_sonu;
     const fark = gs.dun_ciro > 0 ? Math.round(((gs.ciro - gs.dun_ciro) / gs.dun_ciro) * 100) : null;
     const durum = { bitti: ['Bitti', 'kirmizi'], yarin_biter: ['Yarın biter', 'kirmizi'], yakinda: ['Yakında', 'sari'] };
@@ -264,12 +276,14 @@ window.EczamEklenti = (M) => {
   let sepetMusteri = null;
   let sepetIndirim = '';
   let indirimLimiti = null;
+  let satisBekliyor = false;
   const ODEMELER = [['nakit', 'Nakit'], ['kredi_karti', 'Kart'], ['veresiye', 'Veresiye']];
   const sepetToplam = () => [...sepet.values()].reduce((t, k) => t + k.ilac.satis_fiyati * k.adet, 0);
 
   // Urun kartindan ("Sepete ekle") hizli satis sepetine ekleme
   window.EczamSepet = {
     ekle(ilac, adet = 1) {
+      if (satisBekliyor) return;
       const n = Math.max(1, Math.floor(Number(adet) || 1));
       const k = sepet.get(ilac.id);
       if (k) k.adet += n;
@@ -293,6 +307,7 @@ window.EczamEklenti = (M) => {
       { geri: true }
     );
     urunAraKutusu($('#hs-ara'), (ilac) => {
+      if (satisBekliyor) return;
       const k = sepet.get(ilac.id);
       if (k) k.adet += 1;
       else sepet.set(ilac.id, { ilac, adet: 1 });
@@ -365,10 +380,13 @@ window.EczamEklenti = (M) => {
     const tam = $('#hs-tamamla');
     if (tam)
       tam.onclick = async () => {
+        if (satisBekliyor) return;
         if (sepetOdeme === 'veresiye' && !sepetMusteri) return toast('Veresiye için müşteri seçin');
         if (indirim && !indirim.reportValidity()) return;
         if (!indirim && Number(sepetIndirim) > 0) return toast('İndirimli satış için sunucu bağlantısı gerekir.');
-        tam.disabled = true;
+        const guncel = ekranGuncelligi(kutu);
+        satisBekliyor = true;
+        sepetCiz();
         try {
           const s = await mobilSatis({
             kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, oneri: k.oneri ? 1 : undefined })),
@@ -379,31 +397,34 @@ window.EczamEklenti = (M) => {
           sepet.clear();
           sepetMusteri = null;
           sepetIndirim = '';
-          if (s.kuyrukta) {
-            sepetCiz();
-            return toast('Satış kuyruğa alındı. Bağlantı gelene kadar satış tamamlanmış sayılmaz.');
-          }
+          if (!guncel()) return;
+          if (s.kuyrukta) return toast('Satış kuyruğa alındı. Bağlantı gelene kadar satış tamamlanmış sayılmaz.');
           const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);font-size:26px;margin:0 0 6px">Satış tamamlandı ✓</h2>
             <div class="kart bg-yesil"><h2>Toplam</h2><div class="tutar">${tl(s.toplam_tutar)}</div><div class="fark">Fiş no #${s.id}</div></div>
             ${(s.uyarilar || []).map((u) => `<div class="hata-kutu" style="background:var(--sari)">${esc(u.mesaj || u)}</div>`).join('')}
             <button class="hap" id="hs-not" style="margin-top:14px;width:100%">📲 Hastaya kullanım notu gönder</button>
-            <button class="hap siyah" id="hs-yeni" style="margin-top:10px">Yeni satış</button>`);
+            <button class="hap siyah" id="hs-yeni" style="margin-top:10px">Yeni satış</button>`, { animasyon: false });
           $('#hs-yeni', perde).onclick = () => (perde.remove(), sepetCiz());
           $('#hs-not', perde).onclick = () => hastaNotu(s.id);
-          sepetCiz();
         } catch (e) {
-          tam.disabled = false;
           const ipucu = /reçete|recete/i.test(e.message) ? ' Reçeteli ürünler için bilgisayardaki satış ekranını kullanın.' : '';
-          toast(hataMesaji(e) + ipucu);
+          if (guncel()) toast(hataMesaji(e) + ipucu);
+        } finally {
+          satisBekliyor = false;
+          sepetCiz();
         }
       };
+    if (satisBekliyor) {
+      [...kutu.querySelectorAll('button'), ...alt.querySelectorAll('input, button')].forEach((eleman) => { eleman.disabled = true; });
+      if (tam) tam.textContent = 'Satış tamamlanıyor…';
+    }
   }
 
   // Sepet: etkilesim / mukerrer madde uyarilari ve urun rehberinden satis onerileri
   let uyariSayaci = 0;
   async function sepetUyarilari(kalemler) {
     const kutu = $('#hs-sepet');
-    if (!kutu || !kalemler.length) return;
+    if (!kutu || !kalemler.length || satisBekliyor) return;
     const sayac = ++uyariSayaci;
     const ids = kalemler.map((k) => k.ilac.id);
     const [etk, oneri, skt] = await Promise.all([
@@ -419,7 +440,7 @@ window.EczamEklenti = (M) => {
         u.alternatif && `🔁 Muadil <b>${esc(u.alternatif.ad)}</b> SKT ${tr(u.alternatif.skt)} — önce bunu verin <button type="button" class="hap" data-oneri="${u.alternatif.ilac_id}">+ Ekle</button>`
       ].filter(Boolean).join('<br>'))
       .filter(Boolean);
-    if (sayac !== uyariSayaci || !kutu.isConnected) return;
+    if (sayac !== uyariSayaci || !kutu.isConnected || satisBekliyor) return;
     const uyarilar = etk
       ? [
           ...etk.etkilesimler.map((e) => `<b>${e.seviye === 'ciddi' ? 'Ciddi' : e.seviye === 'orta' ? 'Orta' : 'Hafif'} etkileşim:</b> ${esc(e.urun_a)} + ${esc(e.urun_b)}${e.aciklama ? ` — ${esc(e.aciklama)}` : ''}`),
@@ -449,6 +470,7 @@ window.EczamEklenti = (M) => {
       b.addEventListener('click', async () => {
         try {
           const ilac = await get(`/api/ilaclar/${b.dataset.oneri}`);
+          if (satisBekliyor || !kutu.isConnected) return;
           const k = sepet.get(ilac.id);
           if (k) k.adet += 1;
           else sepet.set(ilac.id, { ilac, adet: 1, oneri: true });
@@ -752,43 +774,62 @@ window.EczamEklenti = (M) => {
   }
 
   // ---------- Mal kabul ----------
-  let kabul = { siparis: null, kalemler: new Map(), fatura: '' }; // kalemler: ilac_id -> { ilac, adet, skt, parti }
+  const kabulTaslaklari = new Map();
+  let kabulGorunumu = null;
+  M.ekranTemizle.push(() => { kabulGorunumu = null; });
   async function malKabulEkrani(sorgu) {
     if (!yonetici()) return cerceve('Mal Kabul', 'urunler', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
-    cerceve('Mal Kabul', 'urunler', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
     const sid = Number(sorgu && sorgu.get('siparis')) || null;
-    if (sid && (!kabul.siparis || kabul.siparis.id !== sid)) {
+    const geri = sid ? '#/siparisler' : '#/ozet';
+    const { id, sube_id } = oturum.kullanici;
+    const anahtar = `${id}:${sube_id}:${sid || ''}`;
+    let kabul = kabulTaslaklari.get(anahtar);
+    if (!kabul) {
+      kabul = { siparis: null, kalemler: new Map(), fatura: '', gonderiliyor: false };
+    }
+    if (sid && !kabul.siparis) {
+      cerceve('Mal Kabul', 'urunler', '<div class="yukleniyor">Yükleniyor…</div>', { geri });
+      const guncel = ekranGuncelligi($('main', uyg));
       try {
         const s = await get('/api/siparisler/' + sid);
-        kabul = { siparis: s, kalemler: new Map(), fatura: '' };
+        if (!guncel()) return;
+        kabul.siparis = s;
         for (const k of s.kalemler) {
           const ilac = k.ilac_id ? { id: k.ilac_id, ad: k.ilac_adi, alis_fiyati: k.tahmini_birim_fiyat } : null;
           if (ilac) kabul.kalemler.set(ilac.id, { ilac, adet: k.istenen_adet, skt: '', parti: '' });
         }
       } catch (e) {
-        return cerceve('Mal Kabul', 'urunler', hataKutusu(e), { geri: true });
+        if (guncel()) cerceve('Mal Kabul', 'urunler', hataKutusu(e), { geri });
+        return;
       }
     }
+    kabulTaslaklari.set(anahtar, kabul);
     cerceve(
       'Mal Kabul',
       'urunler',
       `${kabul.siparis ? `<div class="hata-kutu" style="background:var(--yesil)">Sipariş #${kabul.siparis.id} teslim alınıyor. Gelen adetleri kontrol edin.</div>` : '<p class="alt-yazi">Gelen ürünü barkodla okutun ya da arayın; adet, SKT ve parti girin.</p>'}
        <div id="mk-ara"></div><div id="mk-liste"></div><div id="mk-alt"></div>`,
-      { geri: true }
+      { geri }
     );
+    const ekran = $('#mk-liste');
+    const ciz = () => kabulCiz(kabul, ekran, geri, anahtar);
+    kabulGorunumu = { kabul, ciz };
     urunAraKutusu($('#mk-ara'), (ilac) => {
+      if (kabul.gonderiliyor || kabul.tamamlandi) return;
       const k = kabul.kalemler.get(ilac.id);
       if (k) k.adet += 1;
       else kabul.kalemler.set(ilac.id, { ilac, adet: 1, skt: '', parti: '' });
-      kabulCiz();
+      ciz();
     });
-    kabulCiz();
+    ciz();
   }
 
-  function kabulCiz() {
-    const liste = $('#mk-liste');
+  function kabulCiz(kabul, liste, geri, anahtar) {
+    if (!liste.isConnected) return;
     const alt = $('#mk-alt');
-    if (!liste) return;
+    const ciz = () => {
+      if (kabulGorunumu?.kabul === kabul) kabulGorunumu.ciz();
+    };
     const kalemler = [...kabul.kalemler.values()];
     liste.innerHTML = kalemler.length
       ? kalemler
@@ -798,20 +839,20 @@ window.EczamEklenti = (M) => {
                 <button class="yuvarlak" data-eksi="${k.ilac.id}" style="width:40px;height:40px;background:var(--beyaz)" aria-label="Azalt">−</button>
                 <b>${k.adet}</b>
                 <button class="yuvarlak" data-arti="${k.ilac.id}" style="width:40px;height:40px;background:var(--yesil)" aria-label="Artır">+</button></div>
-              <div style="display:flex;gap:8px">
+              <div class="mk-parti-skt">
                 <input class="alan" data-parti="${k.ilac.id}" placeholder="Parti no" value="${esc(k.parti)}" style="padding:10px 14px;font-size:14px" aria-label="Parti no" />
                 <input class="alan" data-skt="${k.ilac.id}" type="date" value="${esc(k.skt)}" style="padding:10px 14px;font-size:14px" aria-label="Son kullanma tarihi" />
               </div></div>`
           )
           .join('')
       : bos('Henüz ürün eklenmedi.');
-    liste.querySelectorAll('[data-arti]').forEach((b) => (b.onclick = () => ((kabul.kalemler.get(Number(b.dataset.arti)).adet += 1), kabulCiz())));
+    liste.querySelectorAll('[data-arti]').forEach((b) => (b.onclick = () => ((kabul.kalemler.get(Number(b.dataset.arti)).adet += 1), ciz())));
     liste.querySelectorAll('[data-eksi]').forEach(
       (b) =>
         (b.onclick = () => {
           const k = kabul.kalemler.get(Number(b.dataset.eksi));
           if (--k.adet <= 0) kabul.kalemler.delete(k.ilac.id);
-          kabulCiz();
+          ciz();
         })
     );
     liste.querySelectorAll('[data-parti]').forEach((i) => i.addEventListener('input', () => (kabul.kalemler.get(Number(i.dataset.parti)).parti = i.value)));
@@ -828,13 +869,15 @@ window.EczamEklenti = (M) => {
     const ip = $('#mk-iptal');
     if (ip)
       ip.onclick = () => {
-        kabul = { siparis: null, kalemler: new Map(), fatura: '' };
-        location.hash = '#/siparisler';
+        kabulTaslaklari.delete(anahtar);
+        location.hash = geri;
       };
     const kayit = $('#mk-kaydet');
     if (kayit)
       kayit.onclick = async () => {
-        kayit.disabled = true;
+        if (kabul.gonderiliyor) return;
+        kabul.gonderiliyor = true;
+        ciz();
         try {
           const r = await post('/api/mal-kabul', {
             siparis_id: kabul.siparis ? kabul.siparis.id : undefined,
@@ -842,28 +885,40 @@ window.EczamEklenti = (M) => {
             alis_fiyati_guncelle: false,
             kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, mf: 0, alis_fiyati: Number(k.ilac.alis_fiyati) || 0, parti_no: k.parti || undefined, skt: k.skt || undefined }))
           });
-          kabul = { siparis: null, kalemler: new Map(), fatura: '' };
+          kabulTaslaklari.delete(anahtar);
+          kabul.tamamlandi = true;
+          kabul.kalemler.clear();
+          kabul.fatura = '';
+          if (kabulGorunumu?.kabul !== kabul) return;
           const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);font-size:26px;margin:0 0 6px">Stoğa girildi ✓</h2>
             <p class="alt-yazi">Mal kabul #${r.id} kaydedildi. ${toplamAdet} adet stoğa eklendi.</p>
             <button class="hap siyah" id="mk-tamam" style="margin-top:12px">Tamam</button>`);
-          $('#mk-tamam', perde).onclick = () => (perde.remove(), (location.hash = '#/siparisler'));
+          $('#mk-tamam', perde).onclick = () => (perde.remove(), (location.hash = geri));
         } catch (e) {
-          kayit.disabled = false;
-          toast(hataMesaji(e));
+          if (kabulGorunumu?.kabul === kabul) toast(hataMesaji(e));
+        } finally {
+          kabul.gonderiliyor = false;
+          ciz();
         }
       };
+    if (kabul.gonderiliyor) {
+      [...liste.querySelectorAll('input, button'), ...alt.querySelectorAll('input, button')].forEach((eleman) => { eleman.disabled = true; });
+    }
   }
 
   // ---------- Gorevler (yapilacaklar) ----------
   const ONCELIK = { yuksek: ['Yüksek', 'kirmizi'], orta: ['Orta', 'sari'], dusuk: ['Düşük', 'yesil'] };
   async function gorevlerEkrani() {
     cerceve('Görevler', 'bildirim', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    const guncel = ekranGuncelligi($('main', uyg));
     let liste;
     try {
       liste = await get('/api/gorevler', { onbellek: true });
     } catch (e) {
-      return cerceve('Görevler', 'bildirim', hataKutusu(e), { geri: true });
+      if (guncel()) cerceve('Görevler', 'bildirim', hataKutusu(e), { geri: true });
+      return;
     }
+    if (!guncel()) return;
     const bekleyen = liste.filter((g) => g.durum === 'bekliyor');
     const biten = liste.filter((g) => g.durum === 'tamamlandi').slice(0, 5);
     const satir = (g) => `<div class="satir"><button class="yuvarlak" data-tamam="${g.id}" data-durum="${g.durum}" style="width:40px;height:40px;flex:none;background:${g.durum === 'tamamlandi' ? 'var(--yesil)' : 'var(--beyaz)'}" aria-label="${g.durum === 'tamamlandi' ? 'Geri al' : 'Tamamla'}">${g.durum === 'tamamlandi' ? '✓' : ''}</button>
@@ -924,12 +979,15 @@ window.EczamEklenti = (M) => {
   // ---------- Gunun kasasi (salt okunur) ----------
   async function kasaEkrani() {
     cerceve('Günün Kasası', 'satis', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    const guncel = ekranGuncelligi($('main', uyg));
     let k;
     try {
       k = await get('/api/kasa-kapanislari/ozet', { onbellek: true });
     } catch (e) {
-      return cerceve('Günün Kasası', 'satis', hataKutusu(e), { geri: true });
+      if (guncel()) cerceve('Günün Kasası', 'satis', hataKutusu(e), { geri: true });
+      return;
     }
+    if (!guncel()) return;
     const kapanis = '<a class="hap" href="/#kasa-kapanisi" target="_blank" rel="noopener">Web kasa kapanışını aç</a>';
     if (k.kor) {
       const durum = k.zaten_kapatildi ? 'Kasa kapatıldı ✓' : 'Kasa henüz kapatılmadı';
@@ -958,6 +1016,7 @@ window.EczamEklenti = (M) => {
   async function muhasebeEkrani() {
     if (!yonetici()) return cerceve('Muhasebe', 'satis', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
     cerceve('Muhasebe', 'satis', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    const guncel = ekranGuncelligi($('main', uyg));
     const yerel = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     const simdi = new Date();
     const bas = new Date(simdi);
@@ -967,8 +1026,10 @@ window.EczamEklenti = (M) => {
     try {
       o = await get(`/api/muhasebe/ozet?baslangic=${yerel(bas)}&bitis=${yerel(simdi)}`, { onbellek: true });
     } catch (e) {
-      return cerceve('Muhasebe', 'satis', hataKutusu(e), { geri: true });
+      if (guncel()) cerceve('Muhasebe', 'satis', hataKutusu(e), { geri: true });
+      return;
     }
+    if (!guncel()) return;
     const satir = (ad, v, renk) => `<div class="satir"><div class="ad">${ad}</div><span class="rozet${renk ? ' ' + renk : ''}">${tl(v)}</span></div>`;
     const sekme = (k, ad) => `<button class="hap${muhasebeDonem === k ? " secili" : ""}" data-donem="${k}">${ad}</button>`;
     cerceve(
@@ -1003,13 +1064,16 @@ window.EczamEklenti = (M) => {
   async function iadeEkrani() {
     if (!yonetici()) return cerceve('İade', 'satis', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
     cerceve('İade', 'satis', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    const guncel = ekranGuncelligi($('main', uyg));
     let liste;
     try {
       const bas = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
       liste = (await get('/api/satislar?baslangic=' + bas, { onbellek: true })).slice(0, 20);
     } catch (e) {
-      return cerceve('İade', 'satis', hataKutusu(e), { geri: true });
+      if (guncel()) cerceve('İade', 'satis', hataKutusu(e), { geri: true });
+      return;
     }
+    if (!guncel()) return;
     cerceve(
       'İade',
       'satis',
@@ -1107,11 +1171,76 @@ window.EczamEklenti = (M) => {
   // ---------- Fatura tara: sayfalari cek, karekodu oku, web paneline gonder ----------
   // Yapay zeka (bagliysa) faturayi okuyup kalemleri tabloya doker; ayrinti ve Excel web panelinde.
   let faturaTaslagi = null;
+  let faturaAcilisNo = 0;
+  let faturaBaglaninca = null;
+  let faturaKalemBaglaninca = null;
+  let acikFaturaKalemi = null;
+  let faturaDeposu = null;
+  const faturaKalemIstekleri = new Set();
+  const arkaPlanKalemleri = new Map();
+  const faturaSahibi = () => window.FaturaTaslak.sahip(oturum.kullanici);
+  const faturaDeposuAc = () => {
+    if (!faturaDeposu?.etkin()) {
+      faturaDeposu?.kapat();
+      faturaDeposu = window.FaturaTaslak.oturumAc(() => oturum.kullanici);
+    }
+    return faturaDeposu;
+  };
+  async function faturaOturumunuDogrula(depo) {
+    if (navigator.onLine === false) throw new TypeError('Bağlantı bekleniyor');
+    if (M.bagliKurulumMu?.() && !await M.sunucuErisiminiDogrula()) {
+      throw Object.assign(new TypeError('Kayıtlı bilgisayara ulaşılamadı.'), { cevrimdisi: true });
+    }
+    const kim = faturaSahibi();
+    let user;
+    try { ({ user } = await get('/api/auth/me')); } catch (hata) {
+      if (hata.durum === 401 && !oturum.kullanici) location.hash = '#/giris';
+      throw hata;
+    }
+    if (!depo.etkin()) return false;
+    if (window.FaturaTaslak.ayniSahip(kim, window.FaturaTaslak.sahip(user)) && ['admin', 'eczaci'].includes(user.rol)) return true;
+    depo.kapat();
+    M.oturumuKapat();
+    location.hash = '#/giris';
+    return false;
+  }
+  async function faturaTaslagiGorulebilir(depo) {
+    if (navigator.onLine === false) return depo.etkin();
+    try { return await faturaOturumunuDogrula(depo); } catch (hata) {
+      return Boolean(hata.cevrimdisi && depo.etkin());
+    }
+  }
+  async function bekleyenKalemleriEsitle() {
+    const depo = faturaDeposu;
+    if (!depo?.etkin() || navigator.onLine === false) return;
+    const belgeler = await depo.belgeler().catch(() => []);
+    for (const id of belgeler) {
+      if (!depo.etkin() || acikFaturaKalemi === id || arkaPlanKalemleri.has(id)) continue;
+      const iptal = new AbortController();
+      faturaKalemIstekleri.add(iptal);
+      const esitleme = (async () => {
+        const kayit = await depo.oku(id);
+        if (!kayit || acikFaturaKalemi === id || !await faturaOturumunuDogrula(depo)) return;
+        await window.FaturaGonderim.kalemleriGonder(id, kayit.govde, kayit.anahtar, iptal.signal);
+        await depo.kalemSil(id, kayit.anahtar);
+        if (depo.etkin()) faturaTaslagi?.listeYenile?.();
+      })().catch(() => {
+        // Bağlantı kesintisinde ya da revizyon çakışmasında kalıcı kopya inceleme için saklanır.
+      }).finally(() => {
+        faturaKalemIstekleri.delete(iptal);
+        if (arkaPlanKalemleri.get(id) === esitleme) arkaPlanKalemleri.delete(id);
+      });
+      arkaPlanKalemleri.set(id, esitleme);
+      await esitleme;
+    }
+  }
   function faturaTaslaginiTemizle() {
     const onceki = faturaTaslagi;
     faturaTaslagi = null;
     if (onceki) {
       onceki.sayfalar = [];
+      onceki.ozgunler = [];
+      onceki.kaynaklar?.clear();
       onceki.qr = null;
       onceki.qrKaynak = null;
       onceki.uyarilar.clear();
@@ -1122,37 +1251,111 @@ window.EczamEklenti = (M) => {
       onceki.yenile = null;
     }
   }
-  M.oturumTemizle.push(faturaTaslaginiTemizle);
-  const FATURA_DURUM = { bekliyor: 'Elle girilecek', okunuyor: 'Okunuyor…', okundu: 'Okundu', kontrol: 'Kontrol et', hata: 'Okunamadı', onaylandi: 'Onaylandı' };
-  const FATURA_KALITE_UYARISI = { 'dusuk-cozunurluk': 'Çözünürlük düşük', 'dusuk-kontrast': 'Kontrast düşük' };
-  function faturaKaliteUyarilari(bmp) {
-    const degerlendir = window.FaturaGorselKalitesi?.degerlendir;
-    if (!degerlendir) return [];
-    const oran = Math.min(1, 192 / Math.max(bmp.width, bmp.height));
-    const ornek = document.createElement('canvas');
-    ornek.width = Math.max(1, Math.round(bmp.width * oran));
-    ornek.height = Math.max(1, Math.round(bmp.height * oran));
-    let rgba;
-    try {
-      const g = ornek.getContext('2d', { willReadFrequently: true });
-      g.drawImage(bmp, 0, 0, ornek.width, ornek.height);
-      rgba = g.getImageData(0, 0, ornek.width, ornek.height).data;
-    } catch { /* Kalite ölçümü fotoğraf eklemeyi engellemez. */ }
-    return degerlendir(bmp.width, bmp.height, rgba);
-  }
-  async function faturaSayfasiHazirla(dosya) {
-    const bmp = await createImageBitmap(dosya);
-    try {
-      const o = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
-      const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(bmp.width * o));
-      c.height = Math.max(1, Math.round(bmp.height * o));
-      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-      return { gorsel: c.toDataURL('image/jpeg', 0.85), uyarilar: faturaKaliteUyarilari(bmp) };
-    } finally {
-      bmp.close?.();
+  M.oturumTemizle.push(() => {
+    if (faturaTaslagi && !faturaTaslagi.sonGonderim) faturaDeposu?.gonderilmemisTaramayiSil().catch(() => {});
+    faturaTaslaginiTemizle();
+    faturaBaglaninca = null;
+    faturaKalemBaglaninca = null;
+    acikFaturaKalemi = null;
+    for (const istek of faturaKalemIstekleri) istek.abort();
+    arkaPlanKalemleri.clear();
+    faturaDeposu?.kapat();
+    faturaDeposu = null;
+    document.querySelectorAll('.ft-kalem-pencere, .ft-gorucu').forEach((pencere) => pencere.remove());
+    $('#ft-sayfalar')?.replaceChildren();
+    $('#ft-son')?.replaceChildren();
+  });
+  window.addEventListener('online', () => {
+    faturaBaglaninca?.();
+    faturaKalemBaglaninca?.();
+    bekleyenKalemleriEsitle();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && faturaDeposu?.etkin() && (acikFaturaKalemi || (faturaTaslagi?.sayfalar.length && $('#ft-sayfalar')))) {
+      faturaTaslagiGorulebilir(faturaDeposu);
     }
+  });
+  M.ekranTemizle.push(() => {
+    acikFaturaKalemi = null;
+    faturaKalemBaglaninca = null;
+  });
+  window.addEventListener('storage', (olay) => {
+    if (olay.key !== 'eczanem:kullanici' || !oturum.kullanici || !faturaDeposu) return;
+    let kullanici;
+    try { kullanici = JSON.parse(olay.newValue || 'null'); } catch { kullanici = null; }
+    if (window.FaturaTaslak.ayniSahip(faturaSahibi(), window.FaturaTaslak.sahip(kullanici))) return;
+    faturaDeposu.kapat();
+    oturum.kullanici = null;
+    M.oturumTemizle.forEach((temizle) => temizle());
+    location.hash = '#/giris';
+  });
+  const FATURA_DURUM = { bekliyor: 'Elle girilecek', okunuyor: 'Okunuyor…', okundu: 'Okundu', kontrol: 'Kontrol et', hata: 'Okunamadı', onaylandi: 'Onaylandı' };
+  const faturaBetikleri = new Map();
+  function faturaBetigiYukle(adres, nesneAdi, hataMesaji, cevrimdisiMesaji) {
+    if (window[nesneAdi]) return Promise.resolve(window[nesneAdi]);
+    if (!faturaBetikleri.has(adres)) {
+      faturaBetikleri.set(adres, new Promise((tamam, hata) => {
+        const s = document.createElement('script');
+        const basarisiz = () => {
+          s.remove();
+          faturaBetikleri.delete(adres);
+          hata(new Error(navigator.onLine === false ? cevrimdisiMesaji : hataMesaji));
+        };
+        s.src = adres;
+        s.onload = () => window[nesneAdi] ? tamam(window[nesneAdi]) : basarisiz();
+        s.onerror = basarisiz;
+        document.head.appendChild(s);
+      }));
+    }
+    return faturaBetikleri.get(adres);
   }
+  const faturaTaramaYukle = () => faturaBetigiYukle('/js/fatura-tarama.js', 'FaturaTarama', 'Belge kamerası yüklenemedi.',
+    'Çevrimdışı durumda belge kamerası henüz indirilmedi. Bağlantı varken bir kez açın.');
+  const faturaTaslagiYukle = () => faturaBetigiYukle('/mobil/fatura-taslak.js', 'FaturaTaslak', 'Fatura taslakları yüklenemedi.',
+    'Fatura taslaklarını çevrimdışı kullanmak için Fatura Tara ekranını bağlantı varken açın.');
+  let bekleyenFaturaIslemi;
+  let arkaPlanTarama;
+  function bekleyenFaturalariGonder() {
+    if (bekleyenFaturaIslemi || !yonetici() || document.hidden || navigator.onLine === false) return;
+    const kisi = oturum.kullanici;
+    const ekranAcik = () => /^#\/fatura-tara(?:\?|$)/.test(location.hash);
+    const istek = new AbortController();
+    arkaPlanTarama = istek;
+    faturaKalemIstekleri.add(istek);
+    bekleyenFaturaIslemi = (async () => {
+      await faturaTaslagiYukle();
+      if (kisi !== oturum.kullanici) return;
+      const depo = faturaDeposuAc();
+      await bekleyenKalemleriEsitle();
+      if (ekranAcik() || faturaTaslagi) return;
+      const kayit = await depo.oku('tarama');
+      const gonderim = kayit?.sonGonderim;
+      if (!gonderim || !await faturaOturumunuDogrula(depo) || ekranAcik() || faturaTaslagi) return;
+      const yanit = await window.FaturaGonderim.gonder(gonderim.govde, gonderim.anahtar, { signal: istek.signal });
+      const sonuc = await yanit.json().catch(() => null);
+      if (yanit.ok && Number.isInteger(sonuc?.id) && sonuc.id > 0) {
+        await depo.taramayiTamamla(gonderim.anahtar);
+        if (depo.etkin()) toast('Bekleyen fatura gönderildi');
+      }
+    })().catch(() => {
+      // Sunucu onayı alınana kadar aynı kayıt ve gönderim kimliği saklanır.
+    }).finally(() => {
+      faturaKalemIstekleri.delete(istek);
+      bekleyenFaturaIslemi = null;
+      arkaPlanTarama = null;
+    });
+  }
+  M.oturumHazir?.push(bekleyenFaturalariGonder);
+  function blobBase64(blob) {
+    return blob.arrayBuffer().then((tampon) => {
+      const ham = new Uint8Array(tampon);
+      let ikili = '';
+      for (let i = 0; i < ham.length; i += 0x8000) ikili += String.fromCharCode.apply(null, ham.subarray(i, i + 0x8000));
+      return btoa(ikili);
+    });
+  }
+  // Özgün dosya kuralı: sunucu yalnız JPEG/PNG/WebP fotoğrafı özgün belge olarak saklar (en çok 3 dosya, toplam 10 MB)
+  const FATURA_OZGUN_TURU = /^image\/(jpeg|png|webp)$/i;
   function faturaSayfasiDondur(dataUrl) {
     return new Promise((coz, reddet) => {
       const img = new Image();
@@ -1196,38 +1399,14 @@ window.EczamEklenti = (M) => {
     }
   }
 
-  // PDF fatura: sayfalar telefonda pdf.js ile resme cevrilir (web paneliyle ayni kutuphane, sunucudan /pdf/)
-  let pdfKutuphanesi = null;
-  async function pdfSayfalari(dosya, enFazla) {
-    if (!pdfKutuphanesi) {
-      pdfKutuphanesi = await import(new URL('/pdf/pdf.min.mjs', location.href).href);
-      pdfKutuphanesi.GlobalWorkerOptions.workerSrc = new URL('/pdf/pdf.worker.min.mjs', location.href).href;
-    }
-    const yukleme = pdfKutuphanesi.getDocument({ data: new Uint8Array(await dosya.arrayBuffer()), isEvalSupported: false });
-    const sayfalar = [];
-    try {
-      const belge = await yukleme.promise;
-      for (let n = 1; n <= Math.min(belge.numPages, enFazla); n++) {
-        const sayfa = await belge.getPage(n);
-        const ham = sayfa.getViewport({ scale: 1 });
-        const viewport = sayfa.getViewport({ scale: Math.min(3, 1800 / Math.max(ham.width, ham.height)) });
-        const c = document.createElement('canvas');
-        c.width = Math.round(viewport.width);
-        c.height = Math.round(viewport.height);
-        const g = c.getContext('2d');
-        g.fillStyle = '#fff';
-        g.fillRect(0, 0, c.width, c.height);
-        await sayfa.render({ canvasContext: g, viewport }).promise;
-        sayfalar.push(c.toDataURL('image/jpeg', 0.85));
-      }
-      return { sayfalar, toplam: belge.numPages };
-    } finally {
-      await yukleme.destroy().catch(() => {});
-    }
+  // Taranan fatura goruntuleyicisi: tam ekran, sayfa degistir, buyut (genislik; scale() kullanilmaz), dondur
+  function faturaSayfaUrl(f, sayfaNo) {
+    const surum = encodeURIComponent(f.revizyon || f.guncelleme || f.olusturma || '');
+    const u = encodeURIComponent(`${oturum.kullanici?.id || ''}-${oturum.kullanici?.sube_id || ''}`);
+    return `/api/faturalar/${f.id}/sayfa/${sayfaNo}?v=${surum}&u=${u}`;
   }
 
-  // Taranan fatura goruntuleyicisi: tam ekran, sayfa degistir, buyut (genislik; scale() kullanilmaz), dondur
-  function faturaGoruntule(f, acici, kapsayici, baslangicSayfa = 1) {
+  function faturaGoruntule(f, acici, kapsayici, baslangicSayfa = 1, yedekOdak) {
     if (!f) return;
     const yerelSayfalar = Array.isArray(f.sayfalar) ? f.sayfalar : null;
     if (yerelSayfalar && !yerelSayfalar.length) return;
@@ -1265,7 +1444,7 @@ window.EczamEklenti = (M) => {
     const ileriBtn = kok.querySelector('[data-g=ileri]');
     const sayfaUrl = (sayfaNo, tekrar) => {
       if (yerelSayfalar) return yerelSayfalar[sayfaNo - 1] || '';
-      const baz = `/api/faturalar/${f.id}/sayfa/${sayfaNo}?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}`;
+      const baz = faturaSayfaUrl(f, sayfaNo);
       return tekrar ? `${baz}&deneme=${++denemeNo}` : baz;
     };
     const hataGoster = (goster) => {
@@ -1358,11 +1537,11 @@ window.EczamEklenti = (M) => {
         aktifImg = null;
       }
       kok.remove();
-      const hedef = acici?.isConnected
+      const hedef = acici?.isConnected && !acici.disabled
         ? acici
-        : yerelSayfalar
+        : yedekOdak?.() || (yerelSayfalar
           ? kapsayici?.querySelector(`[data-onizle="${sayfa - 1}"]`) || kapsayici?.querySelector('[data-onizle]')
-          : kapsayici?.querySelector(`[data-fatura="${f.id}"]`);
+          : kapsayici?.querySelector(`[data-fatura="${f.id}"]`));
       hedef?.focus();
     }, { once: true });
     (kapsayici?.parentElement || document.body).appendChild(kok);
@@ -1373,6 +1552,8 @@ window.EczamEklenti = (M) => {
 
   async function faturaKalemleriniAc(fatura, dugme, kapsayici, onaySonrasi) {
     if (document.querySelector('dialog.ft-kalem-pencere[open]')) return;
+    const depo = faturaDeposuAc();
+    const adres = `/api/faturalar/${fatura.id}`;
     const pencere = document.createElement('dialog');
     pencere.className = 'ft-kalem-pencere';
     pencere.setAttribute('aria-labelledby', 'ft-kalem-baslik');
@@ -1382,6 +1563,7 @@ window.EczamEklenti = (M) => {
       </div>
       <label class="ft-kalem-filtre" hidden><input type="checkbox" /> Yalnız kontrol gerekenler</label>
       <p class="ft-kalem-bilgi" role="status">Kalemler yükleniyor…</p>
+      <div class="ft-kalem-esitleme" hidden></div>
       <div class="ft-kalem-onay-alan" hidden></div>
       <div class="ft-kalem-ekle-alan" hidden></div>
       <button type="button" class="hap ft-kalem-tekrar" hidden>Tekrar dene</button>
@@ -1389,33 +1571,37 @@ window.EczamEklenti = (M) => {
     const kapat = pencere.querySelector('.ft-kalem-pencere-ust button');
     const filtre = pencere.querySelector('input');
     const bilgi = pencere.querySelector('.ft-kalem-bilgi');
+    const esitleme = pencere.querySelector('.ft-kalem-esitleme');
     const onayAlan = pencere.querySelector('.ft-kalem-onay-alan');
     const ekleAlan = pencere.querySelector('.ft-kalem-ekle-alan');
     const tekrar = pencere.querySelector('.ft-kalem-tekrar');
     const liste = pencere.querySelector('.ft-kalem-liste');
     let yukleniyor = false;
     let sonVeri = null;
+    let bekleyen = null;
+    let duzenlenebilir = false;
     let islem = 'bosta'; // 'bosta' | 'duzenle' | 'kaydediyor' | 'onay-kontrol' | 'onay-bekliyor' | 'onayliyor' | 'stoga-aliyor'
-    const acikMi = () => pencere.isConnected && pencere.open;
+    const acikMi = () => depo.etkin() && pencere.isConnected && pencere.open;
     const istekSuruyor = () => islem === 'kaydediyor' || islem === 'onay-kontrol' || islem === 'onayliyor' || islem === 'stoga-aliyor';
 
     const durumuUygula = () => {
       const mesgul = istekSuruyor();
-      const duzenlemeEngelli = islem !== 'bosta';
+      const duzenlemeEngelli = islem !== 'bosta' || Boolean(bekleyen);
       kapat.disabled = mesgul;
       filtre.disabled = islem === 'duzenle' || islem === 'kaydediyor';
       for (const b of liste.querySelectorAll('[data-duzenle], [data-sil]')) {
         b.disabled = duzenlemeEngelli;
       }
+      for (const b of liste.querySelectorAll('[data-kalem-belge]')) b.disabled = mesgul;
       const ekleBtn = ekleAlan.querySelector('.ft-kalem-ekle-btn');
       if (ekleBtn) ekleBtn.disabled = duzenlemeEngelli;
       for (const b of pencere.querySelectorAll('.ft-kalem-form input, .ft-kalem-form button')) {
         b.disabled = islem === 'kaydediyor';
       }
       const onayBtn = onayAlan.querySelector('.ft-kalem-onayla');
-      if (onayBtn) onayBtn.disabled = islem !== 'bosta';
+      if (onayBtn) onayBtn.disabled = duzenlemeEngelli;
       const stogaBtn = onayAlan.querySelector('.ft-kalem-stoga-al');
-      if (stogaBtn) stogaBtn.disabled = islem !== 'bosta';
+      if (stogaBtn) stogaBtn.disabled = duzenlemeEngelli;
       const kontrolKutu = onayAlan.querySelector('.ft-kalem-kontrol');
       if (kontrolKutu && !kontrolKutu.hidden) {
         const kutular = [...kontrolKutu.querySelectorAll('[data-mobil-kontrol]')];
@@ -1449,11 +1635,13 @@ window.EczamEklenti = (M) => {
     });
     filtre.addEventListener('change', filtreUygula);
     pencere.addEventListener('close', () => {
+      if (acikFaturaKalemi === fatura.id) acikFaturaKalemi = null;
+      if (faturaKalemBaglaninca === bekleyeniGonder) faturaKalemBaglaninca = null;
       pencere.remove();
       (dugme.isConnected ? dugme : kapsayici.querySelector(`[data-ft-kalem="${fatura.id}"]`))?.focus();
     }, { once: true });
 
-    const yukle = async () => {
+    const yukle = async (hazirVeri) => {
       if (yukleniyor || !acikMi()) return;
       const odakTekrarda = document.activeElement === tekrar;
       const filtreAcik = filtre.checked;
@@ -1469,14 +1657,20 @@ window.EczamEklenti = (M) => {
       bilgi.textContent = 'Kalemler yükleniyor…';
       if (odakTekrarda && !kapat.disabled) kapat.focus();
       try {
-        const veri = await get(`/api/faturalar/${fatura.id}`);
+        const veri = hazirVeri ?? await get(adres);
         if (!acikMi()) return;
         sonVeri = veri;
         const birim = /^[A-Z]{3}$/.test(veri.para_birimi) ? veri.para_birimi : 'TRY';
         const bicim = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: birim });
-        const duzenlenebilir = !veri.mal_kabul_id && veri.durum !== 'okunuyor';
+        duzenlenebilir = !veri.mal_kabul_id && !(veri.tedarikci_hareket_id && !veri.ters_islem_hareket_id) && !veri.iptal_tarihi && veri.durum !== 'okunuyor';
         const secenek = { esc, ondalik, para: bicim.format, tarih: tarihKisa, duzenlenebilir };
-        liste.innerHTML = veri.kalemler.map((kalem) => window.FaturaKalemKart.kart(kalem, secenek)).join('');
+        liste.innerHTML = veri.kalemler.map((kalem) => {
+          const kaynaklar = veri.alan_kaynaklari?.kalemler?.[kalem.sira] || {};
+          const sayfalar = [kaynaklar.urun_adi?.sayfa, ...Object.values(kaynaklar).map((kaynak) => kaynak.sayfa)];
+          const kaynakSayfasi = sayfalar.find((s) => Number.isInteger(s) && s > 0 && s <= veri.sayfa_sayisi);
+          const belgeSayfasi = veri.sayfa_sayisi > 0 ? (kaynakSayfasi || 1) : null;
+          return window.FaturaKalemKart.kart(kalem, { ...secenek, belgeSayfasi });
+        }).join('');
         filtre.checked = filtreAcik;
         filtre.parentElement.hidden = !veri.kalemler.length;
         if (veri.kalemler.length) filtreUygula();
@@ -1499,14 +1693,22 @@ window.EczamEklenti = (M) => {
     const onaylaGonder = async (kontrolOnay, hataDurumu) => {
       durumAyarla('onayliyor');
       try {
-        await put(`/api/faturalar/${fatura.id}`, { onayla: true, kontrol_onay: kontrolOnay });
-        toast('Fatura onaylandı');
+        const otomatik_stok = Boolean(onayAlan.querySelector('.ft-stok-sec')?.checked);
+        const sonuc = await put(`/api/faturalar/${fatura.id}`, { onayla: true, otomatik_stok, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
+        if (sonuc?.mal_kabul_id) toast(`Stoğa ${sonuc.stok_adedi} adet eklendi`);
+        else if (sonuc?.stok_bekleme_nedeni) toast('Stok bekliyor. ' + sonuc.stok_bekleme_nedeni);
+        else toast('Fatura onaylandı');
         await yukle();
         if (typeof onaySonrasi === 'function') onaySonrasi();
         durumAyarla('bosta');
         if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
       } catch (err) {
         toast(hataMesaji(err));
+        if (err?.data?.kod === 'revizyon_cakismasi') {
+          await yukle();
+          durumAyarla('bosta');
+          return;
+        }
         durumAyarla(hataDurumu);
       }
     };
@@ -1579,6 +1781,10 @@ window.EczamEklenti = (M) => {
         return;
       }
       onayAlan.innerHTML = '<button type="button" class="hap ft-kalem-onayla">Faturayı onayla</button><div class="ft-kalem-kontrol" hidden></div>';
+      if ((veri.belge_turu || veri.belge_tipi || 'alis') === 'alis' && !veri.mal_kabul_id) {
+        onayAlan.insertAdjacentHTML('afterbegin', '<label class="ft-ocr-secim"><input class="ft-stok-sec" type="checkbox" /> Onayla ve stoğa ekle</label>');
+        onayAlan.querySelector('.ft-stok-sec').checked = ['foto', 'xml'].includes(veri.kaynak);
+      }
       onayAlan.hidden = false;
       const onayBtn = onayAlan.querySelector('.ft-kalem-onayla');
       const kontrolKutu = onayAlan.querySelector('.ft-kalem-kontrol');
@@ -1676,6 +1882,123 @@ window.EczamEklenti = (M) => {
       };
     };
 
+    function bekleyeniCiz(metin, cakisma) {
+      if (!acikMi()) return;
+      esitleme.hidden = !bekleyen;
+      esitleme.replaceChildren();
+      if (!bekleyen) return;
+      const cihaz = cakisma?.cihaz ?? bekleyen.govde;
+      const sunucu = cakisma?.sunucu;
+      const kartlar = window.FaturaKalemKart.revizyonKalemleri;
+      esitleme.innerHTML = `
+        <p role="status">${esc(metin)}</p>
+        <details ${sunucu ? 'open' : ''}>
+          <summary>Cihazdaki taslak (temel revizyon ${esc(cihaz.revizyon)})</summary>
+          ${kartlar(cihaz.kalemler, esc)}
+        </details>
+        ${sunucu ? `<details open><summary>Sunucudaki revizyon ${esc(sunucu.revizyon)}</summary>${kartlar(sunucu.kalemler, esc)}</details>` : ''}
+        ${sunucu
+          ? (duzenlenebilir ? '<button type="button" class="hap" data-esitle>İncelediğim cihaz taslağını gönder</button>' : '')
+          : '<button type="button" class="hap" data-esitle>Kalemleri yeniden gönder</button>'}
+        <button type="button" class="hap" data-taslak-sil>${sunucu ? 'Sunucudaki sürümü kullan' : 'Kalem taslağını sil'}</button>`;
+      esitleme.querySelector('[data-esitle]')?.addEventListener('click', () => {
+        if (sunucu) kalemleriKaydet(cihaz.kalemler, 'Cihaz taslağı kaydedildi', sunucu.revizyon);
+        else bekleyeniGonder();
+      });
+      esitleme.querySelector('[data-taslak-sil]').addEventListener('click', async () => {
+        if (istekSuruyor()) return;
+        durumAyarla('kaydediyor');
+        try {
+          await depo.kalemSil(fatura.id, bekleyen.anahtar);
+          bekleyen = null;
+          bekleyeniCiz('');
+          await yukle(sunucu);
+        } catch {
+          if (acikMi()) toast('Cihazdaki kalem taslağı silinemedi.');
+        } finally {
+          durumAyarla('bosta');
+          if (acikMi() && !pencere.contains(document.activeElement)) kapat.focus();
+        }
+      });
+    }
+
+    async function bekleyeniGonder(mesaj = 'Kalem taslağı eşzamanlandı', ilkGonderim = false) {
+      if (!acikMi() || !bekleyen || istekSuruyor()) return;
+      const kayit = bekleyen;
+      const iptal = new AbortController();
+      const geriDonus = islem;
+      faturaKalemIstekleri.add(iptal);
+      durumAyarla('kaydediyor');
+      try {
+        if (!await faturaOturumunuDogrula(depo) || !acikMi()) return;
+        const sonuc = await window.FaturaTaslak.duzenlemeyiEsitle(kayit,
+          (govde, anahtar) => window.FaturaGonderim.kalemleriGonder(fatura.id, govde, anahtar, iptal.signal),
+          () => get(adres));
+        if (sonuc.cakisma) {
+          if (!acikMi()) return;
+          await yukle(sonuc.cakisma.sunucu);
+          bekleyeniCiz('Revizyon çakışması. Cihaz taslağını ve sunucudaki kalemleri karşılaştırın.', sonuc.cakisma);
+          esitleme.querySelector('summary')?.focus();
+          return;
+        }
+        await depo.kalemSil(fatura.id, kayit.anahtar);
+        if (!acikMi()) {
+          if (depo.etkin()) faturaTaslagi?.listeYenile?.();
+          return;
+        }
+        bekleyen = null;
+        bekleyeniCiz('');
+        toast(mesaj);
+        await yukle();
+        if (acikMi()) onaySonrasi?.();
+      } catch (hata) {
+        if (!acikMi()) return;
+        if (ilkGonderim && hata.durum >= 400 && hata.durum < 500 && ![401, 408, 409, 429].includes(hata.durum)) {
+          try {
+            await depo.kalemSil(fatura.id, kayit.anahtar);
+            bekleyen = null;
+            bekleyeniCiz('');
+            toast(hataMesaji(hata));
+            return;
+          } catch { /* Kalıcı kopya varsa kullanıcı daha sonra yeniden deneyebilir. */ }
+        }
+        if (hata.durum === 401) {
+          M.oturumuKapat();
+          location.hash = '#/giris';
+          return;
+        }
+        const baglanti = hata.cevrimdisi || hata instanceof TypeError || hata.name === 'AbortError';
+        bekleyeniCiz(baglanti ? 'Kalem taslağı cihazda kayıtlı. Bağlantı bekleniyor.' : hataMesaji(hata));
+        if (ilkGonderim) await yukle(sonVeri);
+      } finally {
+        faturaKalemIstekleri.delete(iptal);
+        durumAyarla(!bekleyen && liste.querySelector('.ft-kalem-form') ? geriDonus : 'bosta');
+        if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
+      }
+    }
+
+    async function kalemleriKaydet(kalemler, mesaj, revizyon = sonVeri?.revizyon) {
+      if (!acikMi() || istekSuruyor() || !Number.isSafeInteger(revizyon)) return;
+      const kayit = {
+        govde: { kalemler, revizyon },
+        anahtar: window.FaturaGonderim.anahtarOlustur(),
+        faturaNo: fatura.fatura_no
+      };
+      const oncekiDurum = islem;
+      durumAyarla('kaydediyor');
+      try {
+        await depo.kalemYaz(fatura.id, kayit, bekleyen?.anahtar ?? null);
+        if (!acikMi()) return;
+        bekleyen = kayit;
+      } catch (hata) {
+        if (acikMi()) toast(hata.name === 'Error' ? hata.message : 'Kalem taslağı cihaza kaydedilemedi. Depolama alanını kontrol edin.');
+        return;
+      } finally {
+        durumAyarla(oncekiDurum);
+      }
+      await bekleyeniGonder(mesaj, true);
+    }
+
     const ekleAlaniniCiz = (duzenlenebilir) => {
       ekleAlan.replaceChildren();
       if (!duzenlenebilir) {
@@ -1703,19 +2026,7 @@ window.EczamEklenti = (M) => {
           if (islem !== 'duzenle') return;
           const yeni = formdanKalem(form);
           if (!yeni.urun_adi) return toast('Ürün adı gerekli');
-          durumAyarla('kaydediyor');
-          try {
-            const guncelKalemler = [...sonVeri.kalemler.map(kalemGovdesi), kalemGovdesi(yeni)];
-            await put(`/api/faturalar/${fatura.id}`, { kalemler: guncelKalemler });
-            toast('Satır eklendi');
-            await yukle();
-            if (typeof onaySonrasi === 'function') onaySonrasi();
-            durumAyarla('bosta');
-            if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
-          } catch (err) {
-            toast(hataMesaji(err));
-            durumAyarla('duzenle');
-          }
+          await kalemleriKaydet([...sonVeri.kalemler.map(kalemGovdesi), kalemGovdesi(yeni)], 'Satır eklendi');
         });
         ekleAlan.appendChild(form);
         durumAyarla('duzenle');
@@ -1724,22 +2035,18 @@ window.EczamEklenti = (M) => {
     };
 
     liste.addEventListener('click', async (e) => {
+      const belge = e.target.closest('[data-kalem-belge]');
+      if (belge && sonVeri) {
+        const sira = Number(belge.closest('[data-kalem-sira]').dataset.kalemSira);
+        faturaGoruntule(sonVeri, belge, liste, Number(belge.dataset.kalemBelge),
+          () => liste.querySelector(`[data-kalem-sira="${sira}"] [data-kalem-belge]:enabled`) || kapat);
+        return;
+      }
       const silBtn = e.target.closest('[data-sil]');
       if (silBtn && sonVeri && islem === 'bosta') {
         const sira = Number(silBtn.dataset.sil);
         const kalanlar = sonVeri.kalemler.filter((k) => k.sira !== sira).map(kalemGovdesi);
-        durumAyarla('kaydediyor');
-        try {
-          await put(`/api/faturalar/${fatura.id}`, { kalemler: kalanlar });
-          toast('Satır silindi');
-          await yukle();
-          if (typeof onaySonrasi === 'function') onaySonrasi();
-          durumAyarla('bosta');
-          if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
-        } catch (err) {
-          toast(hataMesaji(err));
-          durumAyarla('bosta');
-        }
+        await kalemleriKaydet(kalanlar, 'Satır silindi');
         return;
       }
       const btn = e.target.closest('[data-duzenle]');
@@ -1765,39 +2072,64 @@ window.EczamEklenti = (M) => {
         if (islem !== 'duzenle') return;
         const duz = formdanKalem(form, kalem);
         if (!duz.urun_adi) return toast('Ürün adı gerekli');
-        durumAyarla('kaydediyor');
-        try {
-          const guncelKalemler = sonVeri.kalemler.map((k) => kalemGovdesi(k.sira === sira ? duz : k));
-          await put(`/api/faturalar/${fatura.id}`, { kalemler: guncelKalemler });
-          toast('Kalem kaydedildi');
-          await yukle();
-          durumAyarla('bosta');
-          if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
-        } catch (err) {
-          toast(hataMesaji(err));
-          durumAyarla('duzenle');
-        }
+        const guncelKalemler = sonVeri.kalemler.map((k) => kalemGovdesi(k.sira === sira ? duz : k));
+        await kalemleriKaydet(guncelKalemler, 'Kalem kaydedildi');
       });
       kart.appendChild(form);
       durumAyarla('duzenle');
       form.querySelector('input')?.focus();
     });
 
-    tekrar.addEventListener('click', yukle);
+    tekrar.addEventListener('click', () => yukle());
     kapsayici.parentElement.appendChild(pencere);
     pencere.showModal();
+    acikFaturaKalemi = fatura.id;
+    await arkaPlanKalemleri.get(fatura.id);
+    try { bekleyen = await depo.oku(fatura.id); } catch {
+      if (acikMi()) toast('Cihazdaki kalem taslağı okunamadı.');
+    }
+    if (bekleyen && !await faturaTaslagiGorulebilir(depo)) {
+      if (acikMi()) bekleyen = null;
+    }
+    if (!acikMi()) return;
     await yukle();
+    if (bekleyen && acikMi()) {
+      bekleyeniCiz('Kalem taslağı cihazda kayıtlı.');
+      if (navigator.onLine !== false) await bekleyeniGonder();
+    }
+    if (acikMi()) faturaKalemBaglaninca = bekleyeniGonder;
   }
 
   async function faturaTaraEkrani() {
     if (!yonetici()) return cerceve('Fatura Tara', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
-    const sahip = `${oturum.kullanici.id}:${oturum.kullanici.sube_id}`;
-    if (faturaTaslagi?.sahip !== sahip) {
+    const acilisNo = ++faturaAcilisNo;
+    const rotaEtkin = () => acilisNo === faturaAcilisNo && location.hash.replace(/^#\/?/, '').split('?')[0] === 'fatura-tara';
+    let hazirlik;
+    try { hazirlik = await faturaTaslagiYukle(); } catch (hata) {
+      if (rotaEtkin() && oturum.kullanici) return cerceve('Fatura Tara', 'ozet', hataKutusu(hata), { geri: true });
+      return;
+    }
+    arkaPlanTarama?.abort();
+    if (bekleyenFaturaIslemi) await bekleyenFaturaIslemi;
+    if (!rotaEtkin() || !oturum.kullanici || !yonetici()) return;
+    const { faturaHeicMi, faturaSayfasiHazirla, faturaKaliteYazisi, pdfSayfalari } = hazirlik;
+    const depo = faturaDeposuAc();
+    if (faturaTaslagi?.depo !== depo) {
       faturaTaslaginiTemizle();
-      faturaTaslagi = { sahip, sayfalar: [], qr: null, qrKaynak: null, uyarilar: new Map(), sayfaEkleniyor: false, dondurmeSayisi: 0, gonderiliyor: false, gonderim: null, sonGonderim: null, gonderimDurumu: null, yenile: null };
+      // kaynaklar: sayfa görüntüsü -> { ozgun (seçilen/çekilen dosya, değiştirilmez), ad, temel (düzenlenmemiş sayfa),
+      // duzenleme ({ koseler, aci } | null), pdf }. Düzenlenmiş sayfanın özgün fotoğrafı ayrıca gönderilir.
+      const yeni = { depo, sayfalar: [], ozgunler: [], kaynaklar: new Map(), qr: null, qrKaynak: null, uyarilar: new Map(), sayfaEkleniyor: false, dondurmeSayisi: 0, gonderiliyor: false, gonderim: null, sonGonderim: null, gonderimDurumu: null, yenile: null };
+      faturaTaslagi = yeni;
+      yeni.acilis = depo.oku('tarama').then((kayit) => {
+        if (depo.etkin() && kayit) Object.assign(yeni, kayit);
+      }).catch(() => { yeni.depolamaHatasi = true; });
     }
     const taslak = faturaTaslagi;
-    const gecerliTaslak = () => taslak === faturaTaslagi && `${oturum.kullanici?.id}:${oturum.kullanici?.sube_id}` === sahip;
+    const gecerliTaslak = () => taslak === faturaTaslagi && depo.etkin();
+    await taslak.acilis;
+    const gorulebilir = !taslak.sayfalar.length || await faturaTaslagiGorulebilir(depo);
+    if (!gecerliTaslak() || !rotaEtkin()) return;
+    if (!gorulebilir) return cerceve('Fatura Tara', 'ozet', hataKutusu({ message: 'Taslağı açmak için oturum doğrulanamadı.' }), { geri: true });
     kamerayiKapat();
     cerceve(
       'Fatura Tara',
@@ -1806,7 +2138,9 @@ window.EczamEklenti = (M) => {
        <div id="ft-sayfalar" class="ft-izgara"></div>
        <div id="ft-duzen"></div>
        <div id="ft-kalite" class="ft-kalite" role="status" hidden></div>
-       <div style="display:flex;gap:10px;margin:12px 0">
+       <div id="ft-ozgun-durum" class="alt-yazi" role="status" hidden></div>
+       ${navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function' ? '<button class="hap ft-kamera-ac" id="ft-kamera-ac" type="button">🎥 Rehberli çekim <small>kenar, bulanıklık ve ışık kontrolü</small></button>' : ''}
+       <div class="ft-girisler" style="display:flex;gap:10px;margin:12px 0">
          <label class="hap" style="flex:1;text-align:center;background:var(--ana);color:#fff">📷 Sayfa çek<input id="ft-foto" type="file" accept="image/*" capture="environment" hidden /></label>
          <label class="hap" style="flex:1;text-align:center">🖼 Galeriden<input id="ft-galeri" type="file" accept="image/*" multiple hidden /></label>
          <label class="hap" style="flex:1;text-align:center">📄 PDF<input id="ft-pdf" type="file" accept="application/pdf" hidden /></label>
@@ -1814,8 +2148,11 @@ window.EczamEklenti = (M) => {
        <div id="ft-qr"></div>
        <div class="kamera kapali" id="ft-kamera" hidden></div>
        <label class="ft-ocr-secim"><input id="ft-yerel-ocr" type="checkbox" /> Telefonda yerel OCR ile oku</label>
+       <label class="ft-ocr-secim"><input id="ft-dis-okuma" type="checkbox" /> Yapay zekâ ile oku (bu belgenin sayfaları dış hizmete gider)</label>
+       <label class="ft-ocr-secim"><input id="ft-otomatik-stok" type="checkbox" checked /> Okunan alışları doğrulanınca stoğa ekle (mal fazlası dahil)</label>
        <button class="hap" id="ft-gonder" type="button" style="width:100%;margin-top:8px;background:var(--ana);color:#fff" disabled>Web panele gönder</button>
        <p id="ft-gonderim-durum" class="alt-yazi" role="status" hidden></p>
+       <p id="ft-taslak-durum" class="alt-yazi" role="status" hidden></p>
        <progress id="ft-gonderim-ilerleme" class="ft-gonderim-ilerleme" max="100" aria-label="Fatura yükleme ilerlemesi" hidden></progress>
        ${baslik('Son faturalar')}
        <div id="ft-son"><div class="yukleniyor">Yükleniyor…</div></div>`,
@@ -1829,9 +2166,91 @@ window.EczamEklenti = (M) => {
     const pdfGirdi = $('#ft-pdf');
     const qrKutusu = $('#ft-qr');
     const kameraKutusu = $('#ft-kamera');
+    const stokSec = $('#ft-otomatik-stok');
     const yerelOcr = $('#ft-yerel-ocr');
+    const disOkuma = $('#ft-dis-okuma');
+    // Bir belge için aynı anda iki okuma tercihi gösterme.
+    yerelOcr.addEventListener('change', () => {
+      if (yerelOcr.checked) disOkuma.checked = false;
+    });
+    disOkuma.addEventListener('change', () => {
+      if (disOkuma.checked) yerelOcr.checked = false;
+    });
     const gonderBtn = $('#ft-gonder');
+    const kameraAcBtn = $('#ft-kamera-ac');
+    const ozgunDurum = $('#ft-ozgun-durum');
     const ekranEtkin = () => gecerliTaslak() && izgarasi.isConnected;
+    const depolamaDurumu = () => {
+      const alan = $('#ft-taslak-durum');
+      if (!alan || !gecerliTaslak()) return;
+      alan.textContent = taslak.depolamaHatasi
+        ? 'Taslak cihaza kaydedilemedi. Depolama alanını kontrol edin ve bu ekranı açık tutun.'
+        : taslak.sonGonderim ? 'Taslak cihazda kayıtlı. Bağlantı geldiğinde gönderim yeniden denenecek.'
+          : taslak.sayfalar.length ? 'Taslak cihaza kaydedildi.' : '';
+      alan.hidden = !alan.textContent;
+    };
+    async function taslagiSakla(tamamlananAnahtar) {
+      if (!gecerliTaslak()) return false;
+      try {
+        const { sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim } = taslak;
+        if (sayfalar.length) {
+          await depo.yaz('tarama', structuredClone({ sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim }));
+        } else if (tamamlananAnahtar) {
+          await depo.taramayiTamamla(tamamlananAnahtar);
+        } else {
+          await depo.sil('tarama');
+        }
+        taslak.depolamaHatasi = false;
+      } catch {
+        taslak.depolamaHatasi = true;
+      }
+      depolamaDurumu();
+      return gecerliTaslak() && !taslak.depolamaHatasi;
+    }
+    const icerikDegisti = () => {
+      taslak.sonGonderim = null;
+      return taslagiSakla();
+    };
+    // Bir sayfa görüntüsü yenisiyle değişince (döndürme, kırpma) bağlı kayıtlar yeni görüntüye taşınır
+    const sayfaKayitlariniTasi = (eski, yeni, kaynak) => {
+      const uyarilar = taslak.uyarilar.get(eski);
+      if (uyarilar) taslak.uyarilar.set(yeni, uyarilar);
+      if (kaynak) taslak.kaynaklar.set(yeni, kaynak);
+      if (taslak.qrKaynak?.has(eski)) taslak.qrKaynak.add(yeni);
+      for (const o of taslak.ozgunler) if (o.sayfalar.has(eski)) o.sayfalar.add(yeni);
+      if (!taslak.sayfalar.includes(eski)) {
+        taslak.uyarilar.delete(eski);
+        taslak.kaynaklar.delete(eski);
+        taslak.qrKaynak?.delete(eski);
+        for (const o of taslak.ozgunler) o.sayfalar.delete(eski);
+      }
+    };
+    // Düzenlenmiş fotoğraf sayfalarının özgün dosyaları: hangisi saklanacak, hangisi sınır/tür yüzünden saklanamaz
+    const ozgunPlani = () => {
+      let adet = taslak.ozgunler.length;
+      let boyut = taslak.ozgunler.reduce((t, o) => t + o.boyut, 0);
+      const saklanacak = [];
+      const satirlar = [];
+      const gorulen = new Set();
+      taslak.sayfalar.forEach((sayfa, i) => {
+        const k = taslak.kaynaklar.get(sayfa);
+        if (!k?.duzenleme || k.pdf) return;
+        if (!k.ozgun) return satirlar.push(`Sayfa ${i + 1} düzenlendi; özgün dosyası yok, yalnız düzenlenmiş görüntü gönderilecek.`);
+        if (gorulen.has(k.ozgun)) return satirlar.push(`Sayfa ${i + 1} düzenlendi; özgün fotoğrafı başka sayfayla birlikte saklanacak.`);
+        if (!FATURA_OZGUN_TURU.test(k.ozgun.type || '')) {
+          return satirlar.push(`Sayfa ${i + 1} düzenlendi; özgün ${faturaHeicMi(k.ozgun) ? 'HEIC/HEIF' : 'dosya'} biçimi sunucuda saklanamaz, yalnız düzenlenmiş görüntü gönderilecek.`);
+        }
+        if (adet >= 3 || boyut + k.ozgun.size > 10 * 1024 * 1024) {
+          return satirlar.push(`Sayfa ${i + 1} düzenlendi; özgün fotoğraf saklanamayacak (en çok 3 dosya, toplam 10 MB), yalnız düzenlenmiş görüntü gönderilecek.`);
+        }
+        gorulen.add(k.ozgun);
+        adet++;
+        boyut += k.ozgun.size;
+        saklanacak.push({ ad: k.ad || `sayfa-${i + 1}.jpg`, dosya: k.ozgun });
+        satirlar.push(`Sayfa ${i + 1} düzenlendi (kırpma/döndürme); düzenlenmiş görüntü okunur, özgün fotoğraf değiştirilmeden ayrıca saklanır.`);
+      });
+      return { saklanacak, satirlar };
+    };
     let seciliSayfa = 0;
     let qrKameraOturumu = null;
     const qrKamerayiKapat = () => {
@@ -1863,8 +2282,8 @@ window.EczamEklenti = (M) => {
       for (const dugme of qrKutusu.querySelectorAll('button')) {
         dugme.disabled = taslak.gonderiliyor;
       }
-      for (const girdi of [fotoGirdi, galeriGirdi, pdfGirdi, yerelOcr]) {
-        girdi.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor;
+      for (const girdi of [fotoGirdi, galeriGirdi, pdfGirdi, yerelOcr, disOkuma, stokSec, kameraAcBtn]) {
+        if (girdi) girdi.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor || (girdi === kameraAcBtn && taslak.dondurmeSayisi > 0);
       }
       gonderBtn.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor || !taslak.sayfalar.length || taslak.dondurmeSayisi > 0;
       gonderBtn.textContent = taslak.gonderiliyor ? 'İşleniyor…' : taslak.sayfalar.length ? `Web panele gönder (${taslak.sayfalar.length} sayfa)` : 'Web panele gönder';
@@ -1874,7 +2293,7 @@ window.EczamEklenti = (M) => {
       izgarasi.innerHTML = taslak.sayfalar
         .map(
           (u, i) =>
-            `<div class="ft-sayfa"><button type="button" class="ft-onizle" data-onizle="${i}" aria-label="Sayfa ${i + 1} tam ekran incele"><img src="${u}" alt="Sayfa ${i + 1}" /></button><span>${i + 1}</span><button type="button" class="ft-dondur" data-dondur="${i}" aria-label="Sayfa ${i + 1} döndür" title="90° saat yönünde döndür">⟳</button><button type="button" class="ft-sil" data-sil="${i}" aria-label="Sayfa ${i + 1} sil" title="Sayfayı sil">✕</button></div>`
+            `<div class="ft-sayfa"><button type="button" class="ft-onizle" data-onizle="${i}" aria-label="Sayfa ${i + 1} tam ekran incele"><img src="${u}" alt="Sayfa ${i + 1}" /></button><span>${i + 1}${taslak.kaynaklar.get(u)?.duzenleme ? ' ✎' : ''}</span><button type="button" class="ft-kirp" data-kirp="${i}" aria-label="Sayfa ${i + 1} kırp ve köşeleri ayarla" title="Kırp, köşeleri ayarla">✂</button><button type="button" class="ft-dondur" data-dondur="${i}" aria-label="Sayfa ${i + 1} döndür" title="90° saat yönünde döndür">⟳</button><button type="button" class="ft-sil" data-sil="${i}" aria-label="Sayfa ${i + 1} sil" title="Sayfayı sil">✕</button></div>`
         )
         .join('');
       izgarasi.querySelectorAll('[data-onizle]').forEach((b) =>
@@ -1897,13 +2316,12 @@ window.EczamEklenti = (M) => {
             const donmus = await faturaSayfasiDondur(ozgun);
             if (!gecerliTaslak() || taslak.sayfalar[idx] !== ozgun) return;
             taslak.sayfalar[idx] = donmus;
-            const uyarilar = taslak.uyarilar.get(ozgun);
-            if (uyarilar) taslak.uyarilar.set(donmus, uyarilar);
-            if (!taslak.sayfalar.includes(ozgun)) taslak.uyarilar.delete(ozgun);
-            if (taslak.qrKaynak?.has(ozgun)) {
-              taslak.qrKaynak.add(donmus);
-              if (!taslak.sayfalar.includes(ozgun)) taslak.qrKaynak.delete(ozgun);
-            }
+            // Döndürme de düzenlemedir: özgün fotoğraf ayrıca saklanır, açı sonraki kırpmada korunur
+            const k = taslak.kaynaklar.get(ozgun);
+            const kaynak = k ? { ...k, duzenleme: { koseler: k.duzenleme?.koseler || null, aci: ((k.duzenleme?.aci || 0) + 90) % 360 } } : null;
+            if (kaynak && !kaynak.duzenleme.koseler && !kaynak.duzenleme.aci) kaynak.duzenleme = null;
+            sayfaKayitlariniTasi(ozgun, donmus, kaynak);
+            await icerikDegisti();
           } catch {
             if (gecerliTaslak()) toast('Sayfa döndürülemedi');
           } finally {
@@ -1917,7 +2335,11 @@ window.EczamEklenti = (M) => {
           if (!ekranEtkin() || taslak.gonderiliyor || taslak.dondurmeSayisi > 0) return;
           const [silinen] = taslak.sayfalar.splice(Number(b.dataset.sil), 1);
           if (!taslak.sayfalar.includes(silinen)) {
+            // Bütün sayfaları silinen PDF'in özgün dosyası da taslaktan çıkar
+            for (const o of taslak.ozgunler) o.sayfalar.delete(silinen);
+            taslak.ozgunler = taslak.ozgunler.filter((o) => o.sayfalar.size);
             taslak.uyarilar.delete(silinen);
+            taslak.kaynaklar.delete(silinen);
             if (taslak.qrKaynak?.has(silinen)) {
               taslak.qrKaynak.delete(silinen);
               if (!taslak.qrKaynak.size) {
@@ -1929,8 +2351,49 @@ window.EczamEklenti = (M) => {
           if (!taslak.sayfalar.length) {
             taslak.qr = null;
             taslak.qrKaynak = null;
+            taslak.ozgunler = [];
+            taslak.kaynaklar.clear();
           }
+          icerikDegisti();
           sayfalarCiz();
+        })
+      );
+      // Elle kırpma / köşe ayarı: düzenlenmemiş sayfadan (temel) yeniden üretilir, kalite tekrar ölçülür
+      izgarasi.querySelectorAll('[data-kirp]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          if (!ekranEtkin() || taslak.gonderiliyor || taslak.dondurmeSayisi > 0) return;
+          const idx = Number(b.dataset.kirp);
+          const once = taslak.sayfalar[idx];
+          if (!once) return;
+          const k = taslak.kaynaklar.get(once) || { ozgun: null, ad: '', temel: once, duzenleme: null };
+          taslak.dondurmeSayisi++;
+          kontrolleriGuncelle();
+          try {
+            const FT = await faturaTaramaYukle();
+            const temel = k.temel || once;
+            const oneri = await FT.analizEt(temel).then((s) => (s.belge && !s.belge.tamKare && !s.belge.eksikKoseler.length ? s.belge.koseler : null)).catch(() => null);
+            if (!gecerliTaslak() || taslak.sayfalar[idx] !== once) return;
+            const sonuc = await FT.duzenle(temel, { koseler: k.duzenleme?.koseler, aci: k.duzenleme?.aci || 0, oneri, baslik: `Sayfa ${idx + 1}: kırp ve döndür` });
+            if (!sonuc || !gecerliTaslak() || taslak.sayfalar[idx] !== once) return;
+            const duzenleme = sonuc.koseler || sonuc.aci ? sonuc : null;
+            const yeni = duzenleme ? await FT.isle(temel, duzenleme) : temel;
+            if (!gecerliTaslak() || taslak.sayfalar[idx] !== once) return;
+            const analiz = await FT.analizEt(yeni).catch(() => null);
+            if (!gecerliTaslak() || taslak.sayfalar[idx] !== once) return;
+            taslak.sayfalar[idx] = yeni;
+            sayfaKayitlariniTasi(once, yeni, { ...k, temel, duzenleme });
+            if (analiz) {
+              const kodlar = analiz.uyarilar.map((kod) => (kod === 'eksik-kose' && analiz.belge?.eksikKoseler?.length ? `eksik-kose:${analiz.belge.eksikKoseler.join(',')}` : kod));
+              if (kodlar.length) taslak.uyarilar.set(yeni, kodlar);
+              else taslak.uyarilar.delete(yeni);
+            }
+            await icerikDegisti();
+          } catch (e) {
+            if (gecerliTaslak()) toast(e.message || 'Sayfa düzenlenemedi');
+          } finally {
+            taslak.dondurmeSayisi = Math.max(0, taslak.dondurmeSayisi - 1);
+            taslagiYenile();
+          }
         })
       );
       const sonSayfa = taslak.sayfalar.length - 1;
@@ -1958,6 +2421,7 @@ window.EczamEklenti = (M) => {
           const [sayfa] = taslak.sayfalar.splice(seciliSayfa, 1);
           taslak.sayfalar.splice(hedef, 0, sayfa);
           seciliSayfa = hedef;
+          icerikDegisti();
           sayfalarCiz();
           const dugme = duzen.querySelector(`[data-sira="${yon}"]`);
           (dugme.disabled ? duzen.querySelector('#ft-tasinacak') : dugme).focus();
@@ -1967,10 +2431,13 @@ window.EczamEklenti = (M) => {
       }
       const kaliteSatirlari = taslak.sayfalar.flatMap((sayfa, i) => {
         const uyarilar = taslak.uyarilar.get(sayfa) || [];
-        return uyarilar.map((uyari) => `<li>Sayfa ${i + 1}: ${FATURA_KALITE_UYARISI[uyari]}</li>`);
+        return uyarilar.map((uyari) => `<li>Sayfa ${i + 1}: ${esc(faturaKaliteYazisi(uyari))}</li>`);
       });
       kalite.hidden = !kaliteSatirlari.length;
-      kalite.innerHTML = kaliteSatirlari.length ? `<ul>${kaliteSatirlari.join('')}</ul><p>Gerekirse sayfayı düz ve aydınlık bir yerde yeniden çekin.</p>` : '';
+      kalite.innerHTML = kaliteSatirlari.length ? `<ul>${kaliteSatirlari.join('')}</ul><p>Gerekirse sayfayı silip düz ve aydınlık bir yerde yeniden çekin ya da ✂ ile kırpın.</p>` : '';
+      const { satirlar: ozgunSatirlari } = ozgunPlani();
+      ozgunDurum.hidden = !ozgunSatirlari.length;
+      ozgunDurum.innerHTML = ozgunSatirlari.length ? `<ul style="margin:8px 0 0;padding-inline-start:18px">${ozgunSatirlari.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : '';
       if (qrKameraOturumu !== null && (taslak.qr || !taslak.sayfalar.length || taslak.gonderiliyor)) {
         qrKamerayiKapat();
       }
@@ -2004,6 +2471,7 @@ window.EczamEklenti = (M) => {
               taslak.qrKaynak = null;
               qrKamerayiKapat();
               toast('Karekod okundu');
+              icerikDegisti();
               sayfalarCiz();
             });
           } catch {
@@ -2045,17 +2513,21 @@ window.EczamEklenti = (M) => {
               break;
             }
             taslak.sayfalar.push(gorsel);
+            taslak.kaynaklar.set(gorsel, { ozgun: d, ad: d.name, temel: gorsel, duzenleme: null });
             if (uyarilar.length) taslak.uyarilar.set(gorsel, uyarilar);
+            await icerikDegisti();
+            if (!gecerliTaslak()) return;
             if (!taslak.qr) {
               const qr = await fotograftanQr(gorsel);
               if (!gecerliTaslak()) return;
               if (qr && !taslak.qr && taslak.sayfalar.includes(gorsel)) {
                 taslak.qr = qr;
                 taslak.qrKaynak = new Set([gorsel]);
+                await icerikDegisti();
               }
             }
-          } catch {
-            if (gecerliTaslak()) toast('Fotoğraf okunamadı');
+          } catch (e) {
+            if (gecerliTaslak()) toast(e?.name === 'HeicDesteklenmiyor' ? e.message : 'Fotoğraf okunamadı');
           }
         }
       } finally {
@@ -2087,8 +2559,22 @@ window.EczamEklenti = (M) => {
         if (!gecerliTaslak()) return;
         const eklenecek = r.sayfalar.slice(0, Math.max(0, 6 - taslak.sayfalar.length));
         taslak.sayfalar.push(...eklenecek);
+        for (const s of eklenecek) taslak.kaynaklar.set(s, { ozgun: null, ad: d.name, temel: s, duzenleme: null, pdf: true });
+        // Özgün PDF değiştirilmeden gönderilir; sunucu saklar ve metin katmanını okur (en çok 3 dosya, toplam 10 MB)
+        const ozgunBoyut = taslak.ozgunler.reduce((t, o) => t + o.boyut, 0);
+        let ozgunSaklanir = false;
+        if (eklenecek.length && taslak.ozgunler.length < 3 && ozgunBoyut + d.size <= 10 * 1024 * 1024) {
+          const veri = await blobBase64(d);
+          if (!gecerliTaslak()) return;
+          taslak.ozgunler.push({ ad: d.name, veri, boyut: d.size, sayfalar: new Set(eklenecek) });
+          ozgunSaklanir = true;
+        } else if (eklenecek.length) toast('Özgün PDF saklanamayacak (en çok 3 dosya, toplam 10 MB); yalnız sayfa görüntüleri gönderilecek');
+        await icerikDegisti();
+        if (!gecerliTaslak()) return;
         if (!eklenecek.length && r.toplam > 0) toast('En fazla 6 sayfa');
-        else if (r.toplam > eklenecek.length) toast(`PDF'in ilk ${eklenecek.length} sayfası eklendi (en fazla 6 sayfa)`);
+        else if (r.toplam > eklenecek.length) {
+          toast(`PDF'in ilk ${eklenecek.length} sayfası eklendi (en fazla 6 sayfa)${ozgunSaklanir ? '; özgün PDF bütün sayfalarıyla saklanacak' : ''}`);
+        }
       } catch (hata) {
         if (gecerliTaslak()) {
           toast(hata.name === 'PasswordException' ? 'PDF parola korumalı. Parolasız bir kopya seçin.' : 'PDF açılamadı');
@@ -2096,6 +2582,55 @@ window.EczamEklenti = (M) => {
       } finally {
         taslak.sayfaEkleniyor = false;
         taslagiYenile();
+      }
+    });
+    // Rehberli çekim: canlı kenar/bulanıklık/ışık yönlendirmesi, fener ve yakınlaştırma (cihaz destekliyorsa),
+    // çok sayfa, çekim sonrası önizleme. Kamera açılamazsa "Sayfa çek" (telefonun kendi kamerası) yolu sürer.
+    kameraAcBtn?.addEventListener('click', async () => {
+      if (!ekranEtkin() || taslak.gonderiliyor || taslak.sayfaEkleniyor || taslak.dondurmeSayisi) return;
+      const kalan = 6 - taslak.sayfalar.length;
+      if (kalan <= 0) return toast('En fazla 6 sayfa');
+      qrKamerayiKapat();
+      taslak.sayfaEkleniyor = true;
+      taslagiYenile();
+      let FT = null;
+      try {
+        FT = await faturaTaramaYukle();
+        if (!gecerliTaslak()) return;
+        const cekilen = await FT.kameraOturumu({ enFazla: kalan, baslik: 'Fatura sayfası çek' });
+        if (!gecerliTaslak()) return;
+        for (const s of cekilen) {
+          if (taslak.sayfalar.length >= 6) break;
+          taslak.sayfalar.push(s.gorsel);
+          taslak.kaynaklar.set(s.gorsel, { ozgun: s.ozgun, ad: s.ad, temel: s.temel, duzenleme: s.duzenleme });
+          if (s.uyarilar?.length) taslak.uyarilar.set(s.gorsel, [...s.uyarilar]);
+          await icerikDegisti();
+          if (!gecerliTaslak()) return;
+          if (!taslak.qr) {
+            const qr = await fotograftanQr(s.gorsel);
+            if (!gecerliTaslak()) return;
+            if (qr && !taslak.qr) {
+              taslak.qr = qr;
+              taslak.qrKaynak = new Set([s.gorsel]);
+              await icerikDegisti();
+            }
+          }
+        }
+        if (cekilen.length) toast(`${cekilen.length} sayfa eklendi`);
+      } catch (e) {
+        if (gecerliTaslak() && ekranEtkin()) {
+          const mesaj = FT && e?.name && e.name !== 'Error' ? FT.kameraHataMesaji(e) : e?.message || 'Kamera açılamadı';
+          taslak.sayfaEkleniyor = false;
+          taslagiYenile();
+          kalite.hidden = false;
+          kalite.innerHTML = `<p id="ft-kamera-hata">${esc(mesaj)}</p><p>“📷 Sayfa çek” ile telefonun kendi kamerasını ya da galeriyi kullanabilirsiniz.</p>`;
+          return;
+        }
+      } finally {
+        if (taslak.sayfaEkleniyor) {
+          taslak.sayfaEkleniyor = false;
+          taslagiYenile();
+        }
       }
     });
     function gonderimCiz() {
@@ -2119,32 +2654,56 @@ window.EczamEklenti = (M) => {
       taslak.gonderimDurumu = metin ? { metin, yukleme, yuzde } : null;
       gonderimCiz();
     }
-    gonderBtn.addEventListener('click', async () => {
-      if (!ekranEtkin() || taslak.gonderiliyor || taslak.sayfaEkleniyor || taslak.dondurmeSayisi || !taslak.sayfalar.length) return;
-      const yerel = yerelOcr.checked;
+    async function taraVeGonder(otomatik = false) {
+      if (!gecerliTaslak() || (!otomatik && !ekranEtkin()) || taslak.gonderiliyor || taslak.sayfaEkleniyor || taslak.dondurmeSayisi || !taslak.sayfalar.length) return;
+      const onceki = taslak.sonGonderim;
+      if (otomatik && (!onceki || navigator.onLine === false)) return;
+      const stok = otomatik ? Boolean(onceki.govde.otomatik_stok) : stokSec.checked;
+      const yerel = otomatik ? onceki.yerel : yerelOcr.checked;
+      // Belge bazında dış aktarım onayı (Paket 18): yalnız yerel okuma seçilmediyse ve kutu işaretliyse
+      const disOnay = !yerel && (otomatik ? Boolean(onceki.govde.dis_aktarim_onayi) : disOkuma.checked);
       let gonderildi = false;
       taslak.gonderiliyor = true;
       sayfalarCiz();
       try {
-        const onceki = taslak.sonGonderim;
-        const ayniIcerik = onceki && onceki.yerel === yerel && onceki.govde.qr === taslak.qr
+        const plan = ozgunPlani();
+        const ayniIcerik = onceki && Boolean(onceki.govde.otomatik_stok) === stok && onceki.yerel === yerel && Boolean(onceki.govde.dis_aktarim_onayi) === disOnay && onceki.govde.qr === taslak.qr
+          && (onceki.govde.ozgun_belgeler?.length || 0) === taslak.ozgunler.length + plan.saklanacak.length
           && onceki.govde.sayfalar.length === taslak.sayfalar.length
           && onceki.govde.sayfalar.every((sayfa, i) => sayfa === taslak.sayfalar[i]);
         let gonderim = onceki;
         if (!ayniIcerik) {
           const govde = { sayfalar: [...taslak.sayfalar], qr: taslak.qr };
-          if (yerel) {
-            govde.ocr_metin = await window.FaturaOCR.oku(govde.sayfalar, (metin) => gonderimDurumu(metin));
+          // Özgün belgeler: PDF'ler ve düzenlenmiş (kırpılmış/döndürülmüş) fotoğrafların değiştirilmemiş dosyaları
+          const ozgunler = taslak.ozgunler.map(({ ad, veri }) => ({ ad, veri }));
+          for (const o of plan.saklanacak) {
+            const veri = await blobBase64(o.dosya);
             if (!gecerliTaslak()) return;
-            if (!govde.ocr_metin) throw new Error('Fotoğraflardan metin okunamadı. Sayfaları kontrol edin veya yerel okumayı kapatın.');
+            ozgunler.push({ ad: o.ad, veri });
+          }
+          if (ozgunler.length) govde.ozgun_belgeler = ozgunler;
+          if (stok) govde.otomatik_stok = true;
+          if (disOnay) govde.dis_aktarim_onayi = true;
+          if (yerel) {
+            const bildir = (metin) => gonderimDurumu(metin);
+            if (typeof window.FaturaOCR.okuAyrintili === 'function') {
+              const okuma = await window.FaturaOCR.okuAyrintili(govde.sayfalar, bildir);
+              govde.ocr_metin = okuma.metin;
+              if (okuma.konumlar?.length) govde.ocr_konumlar = okuma.konumlar;
+              if (okuma.motor) govde.ocr_motor = okuma.motor;
+            } else {
+              govde.ocr_metin = await window.FaturaOCR.oku(govde.sayfalar, bildir);
+            }
+            if (!gecerliTaslak()) return;
+            if (!govde.ocr_metin?.trim()) throw new Error('Fotoğraflardan metin okunamadı. Sayfaları kontrol edin veya yerel okumayı kapatın.');
+            if (govde.ocr_metin.length > 200000) throw new Error('Okunan metin çok uzun. Sayfaları kontrol edip her faturayı ayrı gönderin.');
             govde.okuma = 'yerel';
           }
-          const baytlar = crypto.getRandomValues(new Uint8Array(16));
-          const anahtar = Array.from(baytlar, (bayt) => bayt.toString(16).padStart(2, '0')).join('');
-          gonderim = { govde, anahtar, yerel };
+          gonderim = { govde, anahtar: window.FaturaGonderim.anahtarOlustur(), yerel };
         }
         if (!gecerliTaslak()) return;
         taslak.sonGonderim = gonderim;
+        if (!await taslagiSakla() || !await faturaOturumunuDogrula(depo)) return;
         const kontrol = new AbortController();
         taslak.gonderim = kontrol;
         gonderimDurumu('Fatura sayfaları yükleniyor…', true);
@@ -2161,52 +2720,119 @@ window.EczamEklenti = (M) => {
         }
         const d = await res.json().catch(() => null);
         if (!gecerliTaslak()) return;
-        if (!res.ok) throw new Error(d?.error || 'Gönderilemedi');
+        if (!res.ok) {
+          if (res.status < 500 && res.status !== 429) {
+            taslak.sonGonderim = null;
+            await taslagiSakla();
+          }
+          throw new Error(d?.error || 'Gönderilemedi');
+        }
         if (!Number.isInteger(d?.id) || d.id < 1) throw new Error('Gönderim doğrulanamadı. Aynı taslakla tekrar deneyin.');
         taslak.sayfalar = [];
+        taslak.ozgunler = [];
+        taslak.kaynaklar.clear();
         taslak.qr = null;
         taslak.qrKaynak = null;
         taslak.uyarilar.clear();
         taslak.sonGonderim = null;
+        await taslagiSakla(gonderim.anahtar);
+        if (!gecerliTaslak()) return;
         gonderildi = true;
-        if (d.okuyan === 'yerel-ocr') {
+        if (ekranEtkin()) disOkuma.checked = false;
+        if (d.mal_kabul_id) {
+          toast(`Stoğa ${d.stok_adedi} adet eklendi · Mal kabul #${d.mal_kabul_id}`);
+        } else if (d.stok_bekleme_nedeni) {
+          toast('Stok bekliyor. ' + d.stok_bekleme_nedeni);
+        } else if (d.okuyan === 'pdf-metin') {
+          toast('Gönderildi; PDF metin katmanından okunan kalemleri web panelinde kontrol edin');
+        } else if (d.okuyan === 'yerel-ocr') {
           toast('Gönderildi; yerel OCR ile okunan kalemleri web panelinde kontrol edin');
         } else if (d.durum === 'okunuyor') {
           toast('Gönderildi; yapay zeka okuyor');
+        } else if (d.dis_aktarim_onayi_gerekli) {
+          toast('Gönderildi; belge yapay zekâya gönderilmedi. Web panelde yerel OCR ile okuyun ya da onay verin');
         } else {
           toast('Gönderildi; kalemleri web panelde girin');
         }
       } catch (err) {
-        if (gecerliTaslak()) toast(err.name === 'AbortError' || err instanceof TypeError ? 'Gönderilemedi: bağlantıyı kontrol edin' : err.message);
+        if (gecerliTaslak()) toast(err.cevrimdisi || err.name === 'AbortError' || err instanceof TypeError ? 'Gönderilemedi: bağlantıyı kontrol edin' : err.message);
       } finally {
         taslak.gonderim = null;
         taslak.gonderiliyor = false;
         gonderimDurumu(null);
         if (gecerliTaslak()) {
           if (gonderildi) {
-            if ($('#ft-gonder')) faturaTaraEkrani();
+            for (const alan of ['#ft-dis-okuma', '#ft-yerel-ocr']) {
+              const kutu = $(alan);
+              if (kutu) kutu.checked = false;
+            }
+            taslak.yenile?.();
+            taslak.listeYenile?.();
           } else {
             taslagiYenile();
           }
         }
       }
-    });
+    }
+    if (taslak.sonGonderim) {
+      stokSec.checked = Boolean(taslak.sonGonderim.govde.otomatik_stok);
+      yerelOcr.checked = taslak.sonGonderim.yerel;
+      disOkuma.checked = Boolean(taslak.sonGonderim.govde.dis_aktarim_onayi);
+    }
+    gonderBtn.addEventListener('click', () => taraVeGonder());
+    faturaBaglaninca = () => taraVeGonder(true);
     sayfalarCiz();
     gonderimCiz();
+    depolamaDurumu();
+    // Şubede kalıcı yapay zekâ izni açıksa belge başına kutu gösterilmez; kişisel bilgiler maskelenerek gönderilir
+    get('/api/faturalar/yz-izni').then((d) => {
+      if (!ekranEtkin() || !d?.yapay_zeka || !d?.kalici_izin?.acik || $('#ft-yz-kalici')) return;
+      disOkuma.checked = false;
+      const etiket = disOkuma.closest('label');
+      etiket.style.display = 'none';
+      etiket.insertAdjacentHTML('afterend', '<p class="alt-yazi" id="ft-yz-kalici">Yapay zekâ ile okuma: kalıcı izin açık (kişisel bilgiler maskelenerek gönderilir)</p>');
+    }).catch(() => {});
 
     const kutu = $('#ft-son');
     const listeEtkin = () => kutu.isConnected && gecerliTaslak();
+    const eksikTaslaklariCiz = async (liste, bekleyenBelgeler) => {
+      const kalan = [...bekleyenBelgeler].filter((id) => !liste.some((f) => f.id === id));
+      const kayitlar = await Promise.all(kalan.map(async (id) => ({ id, kayit: await depo.oku(id).catch(() => null) })));
+      if (!listeEtkin()) return;
+      for (const { id, kayit } of kayitlar) {
+        if (!kayit || kutu.querySelector(`[data-ft-kalem="${id}"]`)) continue;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'hap';
+        btn.dataset.ftKalem = id;
+        btn.textContent = `${kayit.faturaNo || 'Fatura #' + id} · Cihazdaki kalem taslağı`;
+        btn.addEventListener('click', () => faturaKalemleriniAc({ id, fatura_no: kayit.faturaNo }, btn, kutu, sonCiz));
+        kutu.appendChild(btn);
+      }
+    };
+    // Okunan fatura varken liste 4 sn'de bir, sonra giderek seyrek sorulur (10 dk sonra dakikada bir);
+    // sekme gorunmezken sorulmaz, gorununce tek tazeleme hemen yapilir.
+    let okunuyor = false;
+    faturaBekleme?.durdur();
+    const bekleme = gorunurYoklama({
+      canli: listeEtkin,
+      etkin: () => okunuyor,
+      bekle: (n) => (n < 3 ? 4000 : n < 8 ? 10000 : n < 20 ? 30000 : 60000),
+      calis: () => sonCiz()
+    });
+    faturaBekleme = bekleme;
     const sonCiz = async () => {
       if (!listeEtkin()) return;
       try {
         const liste = (await get('/api/faturalar?limit=10')).slice(0, 10);
+        const bekleyenBelgeler = new Set(await depo.belgeler().catch(() => []));
         if (!listeEtkin()) return;
         kutu.innerHTML = liste.length
           ? listeKart(
               liste
                 .map(
-                  (f) => `<div class="ft-fatura-oge"><div class="satir"${f.sayfa_sayisi ? ` data-fatura="${f.id}" role="button" tabindex="0" style="cursor:pointer"` : ''}>${f.sayfa_sayisi ? `<img class="ft-kucuk" src="/api/faturalar/${f.id}/sayfa/1?v=${encodeURIComponent(f.guncelleme || f.olusturma || '')}" alt="" loading="lazy" />` : ''}<div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${tarihKisa(f.tarih || f.olusturma)} · ${f.kalem_sayisi} kalem${f.toplam !== null ? ` · ${f.belge_tipi === 'iade' ? '−' : ''}${tl(f.toplam)}` : ''}${f.mal_kabul_id ? ' · stokta' : ''}${f.hafiza_kalem ? ` · <span class="ft-hafiza" title="Bu tedarikçinin önceki faturasında elle bağlanan ürünler kendiliğinden bağlandı">🧠 ${f.hafiza_kalem} ürün önceki faturadan</span>` : ''}</small></div>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade" title="İade faturası: stoğa alınmaz, toplamdan düşer">İade</span> ' : ''}${f.belge_tipi === 'fiyat_farki' ? '<span class="rozet ft-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz">Fiyat farkı</span> ' : ''}<span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span></div>
-                    ${f.kalem_sayisi > 0 ? `<button type="button" class="hap" data-ft-kalem="${f.id}" aria-label="${esc(f.fatura_no || f.tedarikci_ad || 'Fatura')} kalemlerini incele">Kalemleri incele</button>` : ''}</div>`
+                  (f) => `<div class="ft-fatura-oge"><div class="satir"${f.sayfa_sayisi ? ` data-fatura="${f.id}" role="button" tabindex="0" style="cursor:pointer"` : ''}>${f.sayfa_sayisi ? `<img class="ft-kucuk" src="${faturaSayfaUrl(f, 1)}" alt="" loading="lazy" />` : ''}<div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${tarihKisa(f.tarih || f.olusturma)} · ${f.kalem_sayisi} kalem${f.toplam !== null ? ` · ${f.belge_tipi === 'iade' ? '−' : ''}${tl(f.toplam)}` : ''}${f.mal_kabul_id ? ' · stokta' : ''}${f.hafiza_kalem ? ` · <span class="ft-hafiza" title="Bu tedarikçinin önceki faturasında elle bağlanan ürünler kendiliğinden bağlandı">🧠 ${f.hafiza_kalem} ürün önceki faturadan</span>` : ''}</small></div>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade" title="İade faturası: stoğa alınmaz, toplamdan düşer">İade</span> ' : ''}${f.belge_tipi === 'fiyat_farki' ? '<span class="rozet ft-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz">Fiyat farkı</span> ' : ''}<span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span></div>
+                    ${f.kalem_sayisi > 0 || bekleyenBelgeler.has(f.id) ? `<button type="button" class="hap" data-ft-kalem="${f.id}" aria-label="${esc(f.fatura_no || f.tedarikci_ad || 'Fatura')} kalemlerini incele">Kalemleri incele</button>` : ''}</div>`
                 )
                 .join('')
             )
@@ -2222,12 +2848,20 @@ window.EczamEklenti = (M) => {
           const fatura = liste.find((f) => f.id === Number(el.dataset.ftKalem));
           el.addEventListener('click', () => faturaKalemleriniAc(fatura, el, kutu, sonCiz));
         });
-        if (liste.some((f) => f.durum === 'okunuyor')) setTimeout(sonCiz, 4000);
+        okunuyor = liste.some((f) => f.durum === 'okunuyor');
+        bekleme.planla();
+        await eksikTaslaklariCiz(liste, bekleyenBelgeler);
       } catch (err) {
-        if (listeEtkin()) kutu.innerHTML = hataKutusu(err);
+        if (listeEtkin()) {
+          kutu.innerHTML = hataKutusu(err);
+          await eksikTaslaklariCiz([], await depo.belgeler().catch(() => []));
+        }
       }
     };
+    taslak.listeYenile = sonCiz;
     sonCiz();
+    faturaBaglaninca();
+    bekleyenKalemleriEsitle();
   }
 
   // ---------- Ilac bitis hatirlatmalari: WhatsApp'tan tek dokunusla ----------
@@ -2239,12 +2873,15 @@ window.EczamEklenti = (M) => {
   };
   async function hatirlatmaEkrani() {
     cerceve('İlaç Hatırlatmaları', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    const guncel = ekranGuncelligi($('main', uyg));
     let liste;
     try {
       liste = await get('/api/hatirlatmalar/ilac-bitis?gun=7');
     } catch (e) {
-      return cerceve('İlaç Hatırlatmaları', 'ozet', hataKutusu(e), { geri: true });
+      if (guncel()) cerceve('İlaç Hatırlatmaları', 'ozet', hataKutusu(e), { geri: true });
+      return;
     }
+    if (!guncel()) return;
     const bekleyen = liste.filter((r) => !r.hatirlatildi);
     cerceve(
       'İlaç Hatırlatmaları',
@@ -2256,7 +2893,7 @@ window.EczamEklenti = (M) => {
                liste
                  .map(
                    (r, i) => `<div class="satir"><div class="ad">${esc(r.ad_soyad)}<small>${esc(r.ilac_adi)} · ${r.kalan_gun < 0 ? `${-r.kalan_gun} gün önce bitti` : r.kalan_gun === 0 ? 'bugün bitiyor' : `${r.kalan_gun} gün kaldı`}</small></div>${
-                     r.hatirlatildi ? '<span class="rozet yesil">Hatırlatıldı</span>' : waNumara(r.telefon) ? `<button class="hap" type="button" data-wa="${i}" style="background:#25d366;color:#fff">WhatsApp</button>` : '<span class="rozet">Telefon yok</span>'
+                     r.hatirlatildi ? '<span class="rozet yesil">Hatırlatıldı</span>' : waNumara(r.telefon) ? `<button class="hap" type="button" data-wa="${i}">WhatsApp</button>` : '<span class="rozet">Telefon yok</span>'
                    }</div>`
                  )
                  .join('')
@@ -2286,12 +2923,15 @@ window.EczamEklenti = (M) => {
   async function gunSonuEkrani() {
     if (!yonetici()) return cerceve('Gün Sonu', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
     cerceve('Gün Sonu', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    const guncel = ekranGuncelligi($('main', uyg));
     let d;
     try {
       d = await get('/api/gun-sonu/onizleme');
     } catch (e) {
-      return cerceve('Gün Sonu', 'ozet', hataKutusu(e), { geri: true });
+      if (guncel()) cerceve('Gün Sonu', 'ozet', hataKutusu(e), { geri: true });
+      return;
     }
+    if (!guncel()) return;
     const o = d.ozet;
     const fark = o.dun_ciro ? Math.round(((o.net_hasilat - o.dun_ciro) / o.dun_ciro) * 100) : null;
     const metin = `🌙 ${o.sube || 'Eczane'} gün sonu ${tarihKisa(o.tarih)}\nCiro: ${tl(o.net_hasilat)} (${o.satis_adedi} satış)${fark !== null ? ` · düne göre ${fark > 0 ? '+' : ''}%${fark}` : ''}\nBrüt kâr: ${tl(o.brut_kar)} · Net kâr: ${tl(o.net_kar)}\nKasa: nakit ${tl(o.kasa.nakit)}, kart ${tl(o.kasa.kart)}, veresiye ${tl(o.kasa.veresiye)}\n${o.en_cok_satanlar.length ? `En çok satan: ${o.en_cok_satanlar.slice(0, 3).map((x) => `${x.ad} (${x.adet})`).join(', ')}\n` : ''}${o.dikkat.length ? `Dikkat: ${o.dikkat.map((x) => `${x.baslik} ${x.sayi}`).join(', ')}` : ''}`;

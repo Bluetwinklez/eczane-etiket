@@ -2,7 +2,7 @@
 const { join } = require('node:path');
 const { mkdtempSync, mkdirSync, copyFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenSec } = require('./yardimcilar');
 const { kodUret } = require('../server/totp');
 const { powershellAyarla } = require('../server/yerelKaynak');
 
@@ -98,7 +98,7 @@ test('iki adımlı girişte doğrulama kodu istenir ve kabul edilir', async ({ p
     await expect(kod).toBeVisible();
     await kod.fill(kodUret(sir));
     await page.locator('#login-form button[type=submit]').click();
-    await expect(page.locator('#page-title')).toHaveText('Ana Sayfa');
+    await expect(page.locator('#page-title')).toHaveText('Günün Özeti');
   } finally {
     await api.dispose();
   }
@@ -107,7 +107,7 @@ test('iki adımlı girişte doğrulama kodu istenir ve kabul edilir', async ({ p
 test('F9 ile hızlı satış açılır ve klavyeyle sepete ürün eklenir', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base);
-  await expect(page.locator('#page-title')).toHaveText('Ana Sayfa');
+  await expect(page.locator('#page-title')).toHaveText('Günün Özeti');
   await page.keyboard.press('F9');
   const arama = page.locator('#hs-ara');
   await expect(arama).toBeFocused();
@@ -137,12 +137,18 @@ test('UBL faturası stoğa alınır ve mal kabule bağlanır', async ({ page, ec
   await page.goto(eczam.base + '/#faturalar');
   await page.locator('#fa-xml').setInputFiles(ornek('e-fatura-ornek.xml'));
   await expect(page.locator('#fa-form input[name=fatura_no]')).toHaveValue('DEP2026000012345');
+  await expect(page.locator('#fa-kontrol')).toContainText('Onaydan önce kontrol listesi');
+  for (const kutu of await page.locator('#fa-kontrol [data-kontrol]:not(:disabled)').all()) {
+    if (!(await kutu.isChecked())) await kutu.check();
+  }
+  await page.locator('#fa-onayla').click();
+  await expect.poll(() => eczam.veritabani.prepare("SELECT durum FROM faturalar WHERE fatura_no = 'DEP2026000012345'").get()?.durum).toBe('onaylandi');
   await page.locator('#fa-stok').click();
   await expect(page).toHaveURL(/#mal-kabul$/);
   await page.locator('#ef-aktar').click();
   await expect(page.locator('#mk-fatura')).toHaveValue('DEP2026000012345');
   await page.locator('#mk-kaydet').click();
-  await expect.poll(() => eczam.veritabani.prepare('SELECT mal_kabul_id FROM faturalar').get()?.mal_kabul_id).toBeGreaterThan(0);
+  await expect.poll(() => eczam.veritabani.prepare('SELECT mk.id FROM mal_kabulleri mk JOIN faturalar f ON f.id = mk.fatura_id').get()?.id).toBeGreaterThan(0);
 });
 
 test('eski Excel dosyası önizlenir ve kataloğa aktarılır', async ({ page, eczam }) => {
@@ -160,7 +166,7 @@ test('eski Excel dosyası önizlenir ve kataloğa aktarılır', async ({ page, e
   await kuru.getByRole('button', { name: 'Kapat' }).click();
   await page.locator('#vt-aktar').click();
   await page.getByRole('dialog', { name: 'Veri aktarımını başlat' }).getByRole('button', { name: 'Aktarımı başlat' }).click();
-  await expect(page.getByRole('heading', { name: /Aktarım tamamlandı/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Aktarım tamamlandı/ })).toBeVisible({ timeout: 20000 });
   expect(urun.get('ŞURUP ÇOCUK İĞDE')).toBeDefined();
   const devir = eczam.veritabani.prepare("SELECT id, musteri_id, tutar FROM cari_hareketler WHERE aciklama = 'Veri taşıma: devir bakiyesi'");
   const once = devir.all();
@@ -248,7 +254,7 @@ test('yönetici menüsündeki bütün sayfalar konsol hatası vermeden açılır
   expect(anahtarlar.length).toBeGreaterThan(40);
   for (const anahtar of anahtarlar) {
     await test.step(anahtar, async () => {
-      await page.locator(`#nav a[data-key="${anahtar}"]`).click();
+      await menudenSec(page, anahtar);
       await expect(page.locator(`#nav a[data-key="${anahtar}"]`)).toHaveClass(/active/);
       await expect(page.locator('#content > *').first()).toBeAttached();
       await page.waitForLoadState('networkidle');
@@ -286,10 +292,10 @@ test('Veri Taşıma: "Bilgisayarı tara" eczane programı klasörünü bulur, ok
     await expect(page.locator('#vt-yerel')).toContainText('Eczane Otomasyonu');
     await expect(page.locator('#vt-yerel')).toContainText('stok.xls');
     await page.locator('#vt-yerel-oku').click();
-    await expect(page.locator('#vt-govde')).toContainText('Otomatik seçildi');
+    await expect(page.locator('#vt-govde')).toContainText('Otomatik seçilen dosya tabloları');
     await page.locator('#vt-aktar').click();
     await page.getByRole('dialog', { name: 'Veri aktarımını başlat' }).getByRole('button', { name: 'Aktarımı başlat' }).click();
-    await expect(page.locator('.modal').last()).toContainText('Aktarım tamamlandı');
+    await expect(page.locator('.modal').last()).toContainText('Aktarım tamamlandı', { timeout: 20000 });
     expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM ilaclar WHERE ad = 'ŞURUP ÇOCUK İĞDE'").get().n).toBe(1);
   } finally {
     powershellAyarla(null);

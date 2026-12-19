@@ -165,7 +165,7 @@ test('öneri ve analiz adresleri küçük veride önceki sonuçlarını korur', 
       etiket_adlari: { cok_satan: 'Çok satan', satmayan: 'Satmayan', bitecek: 'Bitecek', tukendi: 'Tükendi', yavas: 'Yavaş gidiyor',
         skt_riskli: 'SKT riski', miadi_gecmis: 'Miadı geçmiş', yukselen: 'Satışı artıyor', dusen: 'Satışı düşüyor', gecen_yil_yuksek: 'Geçen yıl daha çok' }
     },
-    analizOzet,
+    { ...analizOzet, skt_ufuk: 180 },
     Array.from({ length: 12 }, (_, i) => {
       const ay = new Date(Date.UTC(yil, ayNo - 1 - i, 1)).toISOString().slice(0, 7);
       if (i) return { ay, hedef: null, gerceklesen: hedefAyCirosu.get(ay) || 0, kalan_gun: 0 };

@@ -1,0 +1,545 @@
+const { randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { DatabaseSync } = require('node:sqlite');
+const { setImmediate: sonrakiTur } = require('node:timers/promises');
+const { db, dbContext, aktarimIzleriniTemizle, aktarimGuncelMiSql, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis } = require('./db');
+const { yerelGun } = require('./zaman');
+const { partileriEsitle } = require('./partiler');
+
+const TABLO_SIRASI = [
+  'subeler',
+  'aylik_rapor_gonderimleri',
+  'kullanicilar',
+  'bildirim_cihazlari',
+  'mobil_cihazlar',
+  'veri_tasima_profilleri',
+  'mobil_istekler',
+  'ilaclar',
+  'katalog_degisiklikleri',
+  'musteri_gruplari',
+  'musteriler',
+  'tedarikciler',
+  'ilac_stok',
+  'fiyat_gecmisi',
+  'stok_hareketleri',
+  'satislar',
+  'satis_kalemleri',
+  'okc_islemleri',
+  'sgk_donemleri',
+  'medula_receteler',
+  'recete_kurallari',
+  'recete_kontrolleri',
+  'recete_kontrol_notlari',
+  'recete_basvuru',
+  'capraz_satis_kurallari',
+  'sgk_mali_tahsilatlar',
+  'its_bildirimleri',
+  'bildirimler',
+  'kasa_kapanislari',
+  'giderler',
+  'cek_senetler',
+  'ileri_fiyatlar',
+  'siparisler',
+  'siparis_kalemleri',
+  'gorevler',
+  'nobetler',
+  'ilac_partileri',
+  'satis_kalemi_partileri',
+  'kampanyalar',
+  'cari_hareketler',
+  'iadeler',
+  'iade_kalemleri',
+  'etkilesimler',
+  'ilac_hatirlatmalari',
+  'sayimlar',
+  'sayim_kalemleri',
+  'sayim_karekodlari',
+  'transferler',
+  'transfer_kalemleri',
+  'mal_kabulleri',
+  'mal_kabul_kalemleri',
+  'satis_odemeleri',
+  'bekleyen_sepetler',
+  'puan_hareketleri',
+  'istekler',
+  'hasta_istek_baglantilari',
+  'hasta_istek_takip',
+  'emanetler',
+  'emanet_karekodlari',
+  'satis_hedefleri',
+  'vardiyalar',
+  'vardiya_notlari',
+  'geri_cagirmalar',
+  'imhalar',
+  'imha_kalemleri',
+  'sicaklik_sensorleri',
+  'sicaklik_kayitlari',
+  'kasa_hareketleri',
+  'tedarikci_hareketleri',
+  'karekod_hareketleri',
+  'ilac_bilgi',
+  'fiyat_hareketleri',
+  'hasta_raporlari',
+  'belgeler',
+  'belge_erisimleri',
+  'musteri_olcumleri',
+  'depo_iadeleri',
+  'depo_iade_kalemleri',
+  'e_arsiv_faturalari',
+  'faturalar',
+  'fatura_kalemleri',
+  'fatura_urun_hafizasi',
+  'urun_rehberi',
+  'duyurular',
+  'hediye_cekleri',
+  'hediye_ceki_hareketleri',
+  'sigorta_kurumlari',
+  'sigorta_tahsilatlari',
+  'banka_hesaplari',
+  'banka_hareketleri',
+  'uts_bildirimleri',
+  'odeme_planlari',
+  'odeme_plani_taksitleri',
+  'veri_aktarimlari',
+  'veri_aktarim_kayitlari',
+];
+
+// Yedege giren ayarlar: yalnizca isletme tercihleri. Oturum anahtari, ekran anahtarlari, baglanti
+// sifreleri ve gecici durum kayitlari bilerek disarida kalir.
+const YEDEKLENEN_AYARLAR = ['isletme_ayarlari', 'sadakat_ayarlari', 'kvkk_saklama_yili', 'yonetici_iki_adim_zorunlu', 'https_yonlendirme', 'e_arsiv', 'recete_kontrol_ayar', 'doviz_kurlari', 'donem_kilidi', 'yedek_belgeler_dahil', 'bulut_yedek', 'gun_sonu_eposta'];
+
+function yedekAyarAnahtarlari() {
+  return YEDEKLENEN_AYARLAR.concat(db.prepare('SELECT id FROM subeler').all()
+    .flatMap(({ id }) => [`kamu:medula:${id}`, `kamu:its:${id}`]));
+}
+
+function tasinabilirAyar(anahtar, deger, geriAliniyor = false) {
+  if (typeof deger !== 'string' || deger.length > 20000) return null;
+  const { nesneOku } = require('./ayarJson');
+  if (anahtar === 'bulut_yedek') {
+    const { sakla } = nesneOku(deger);
+    if (!Number.isInteger(sakla) || sakla < 1 || sakla > 3650) return null;
+    const yerel = geriAliniyor ? nesneOku(ayarOku(anahtar)) : {};
+    return JSON.stringify({ ...yerel, sakla });
+  }
+  if (anahtar === 'gun_sonu_eposta') {
+    const { adres, saat } = nesneOku(deger);
+    return JSON.stringify({ aktif: false, adres: typeof adres === 'string' ? adres : '',
+      saat: typeof saat === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(saat) ? saat : '21:00' });
+  }
+  if (anahtar.startsWith('kamu:medula:')) {
+    const a = nesneOku(deger);
+    return JSON.stringify({ mod: a.mod === 'deneme' ? 'deneme' : 'kapali',
+      eczane_kodu: typeof a.eczane_kodu === 'string' && /^\d{1,8}$/.test(a.eczane_kodu) ? a.eczane_kodu : '',
+      otomatik: a.otomatik === true });
+  }
+  if (anahtar.startsWith('kamu:its:')) {
+    const a = nesneOku(deger);
+    const { SERVISLER, itsAdresiUygun } = require('./kamu/its');
+    const gln = (v) => typeof v === 'string' && /^\d{13}$/.test(v) ? v : '';
+    const adresler = {};
+    for (const tip of Object.keys(SERVISLER)) {
+      const adres = a.adresler?.[tip];
+      if (typeof adres === 'string' && !/[?#]/.test(adres) && itsAdresiUygun(adres)) adresler[tip] = adres;
+    }
+    const bildirimler = Object.fromEntries(['alim', 'satis', 'satis_iptal']
+      .filter((tip) => typeof a.bildirimler?.[tip] === 'boolean').map((tip) => [tip, a.bildirimler[tip]]));
+    return JSON.stringify({ mod: a.mod === 'deneme' ? 'deneme' : 'kapali', gln: gln(a.gln),
+      elden_gln: gln(a.elden_gln), adresler, bildirimler });
+  }
+  return deger;
+}
+
+function ayarlariYedekle() {
+  const ayarlar = {};
+  for (const anahtar of yedekAyarAnahtarlari()) {
+    const deger = tasinabilirAyar(anahtar, ayarOku(anahtar));
+    if (deger != null) ayarlar[anahtar] = deger;
+  }
+  return ayarlar;
+}
+
+const DOSYA_DESENI = /^eczanem-otomatik-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{3})?\.(?:json|eczam)$/;
+const GUN_MS = 24 * 60 * 60 * 1000;
+
+// Her kurulumun yedeginde cekirdek tablolar bulunur. Bos bir katalog da gecerlidir.
+const ZORUNLU_TABLOLAR = ['subeler', 'kullanicilar', 'ilaclar'];
+class YedekHatasi extends Error {}
+
+// Yedegi mevcut veriye DOKUNMADAN dogrular. Hata varsa YedekHatasi firlatir.
+function yedekDogrula(tablolar) {
+  if (!tablolar || typeof tablolar !== 'object' || Array.isArray(tablolar)) throw new YedekHatasi('Geçersiz yedek dosyası');
+  for (const t of ZORUNLU_TABLOLAR) {
+    if (!Array.isArray(tablolar[t])) throw new YedekHatasi(`Yedekte "${t}" tablosu eksik; bu dosya geri yüklenemez.`);
+  }
+  if (!tablolar.subeler.length) throw new YedekHatasi('Yedekte hiç şube yok.');
+  const yonetici = tablolar.kullanicilar.some((k) => k && k.rol === 'admin' && Number(k.aktif ?? 1) === 1);
+  if (!yonetici) throw new YedekHatasi('Yedekte aktif yönetici hesabı yok; geri yüklenirse kimse giriş yapamaz.');
+  const bilinmeyen = Object.keys(tablolar).filter((t) => !TABLO_SIRASI.includes(t));
+  const eksik = TABLO_SIRASI.filter((t) => !(t in tablolar));
+  const kolonlar = {};
+  for (const tablo of TABLO_SIRASI) {
+    if (!(tablo in tablolar)) continue;
+    const satirlar = tablolar[tablo];
+    if (!Array.isArray(satirlar)) throw new YedekHatasi(`"${tablo}" tablosu bozuk (liste değil).`);
+    const gecerli = new Set(db.prepare(`PRAGMA table_info(${tablo})`).all().map((k) => k.name));
+    const kullanilan = new Set();
+    for (const satir of satirlar) {
+      if (!satir || typeof satir !== 'object' || Array.isArray(satir)) throw new YedekHatasi(`"${tablo}" tablosunda bozuk satır var.`);
+      for (const k of Object.keys(satir)) {
+        // Kolon adlari SQL'e yazildigi icin yalnizca gercek kolonlar kabul edilir
+        if (!gecerli.has(k)) throw new YedekHatasi(`"${tablo}" tablosunda bilinmeyen kolon: ${k}`);
+        kullanilan.add(k);
+      }
+    }
+    kolonlar[tablo] = [...kullanilan];
+  }
+  return { eksik, bilinmeyen, kolonlar };
+}
+
+function geriYukle(tablolar, ayarlar) {
+  const { eksik, bilinmeyen, kolonlar } = yedekDogrula(tablolar);
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    ayarYaz('katalog_geri_yukleniyor', '1');
+    for (const tablo of [...TABLO_SIRASI].reverse()) {
+      db.exec(`DELETE FROM ${tablo}`);
+    }
+
+    let satirSayisi = 0;
+    for (const tablo of TABLO_SIRASI) {
+      const satirlar = tablolar[tablo];
+      if (!Array.isArray(satirlar) || satirlar.length === 0) continue;
+      const k = kolonlar[tablo];
+      const insert = db.prepare(`INSERT INTO ${tablo} (${k.join(', ')}) VALUES (${k.map(() => '?').join(', ')})`);
+      for (const satir of satirlar) {
+        insert.run(...k.map((ad) => (satir[ad] === undefined ? null : satir[ad])));
+        satirSayisi++;
+      }
+    }
+
+    aktarimIzleriniTemizle();
+    // Parti icermeyen eski yedeklerde stoklar acilis partisine donusturulur
+    partileriEsitle();
+    // Recete kontrol kurallari olmayan eski yedeklerde hazir kurallar yeniden eklenir
+    baslangicReceteKurallari();
+    baslangicBasvuru();
+    baslangicCaprazSatis();
+    // Iliski butunlugu: kirik baglanti varsa hicbir sey degismeden geri alinir
+    const kirik = db.prepare('PRAGMA foreign_key_check').all();
+    if (kirik.length) {
+      const ornek = [...new Set(kirik.map((r) => `${r.table} → ${r.parent}`))].slice(0, 3).join(', ');
+      throw new YedekHatasi(`Yedekte ${kirik.length} kırık kayıt bağlantısı var (${ornek}). Mevcut veri değiştirilmedi.`);
+    }
+    // Eski yedeklerde ayar bolumu yoktur; o zaman mevcut ayarlara dokunulmaz
+    if (ayarlar && typeof ayarlar === 'object' && !Array.isArray(ayarlar)) {
+      for (const anahtar of yedekAyarAnahtarlari()) {
+        const deger = tasinabilirAyar(anahtar, ayarlar[anahtar], true);
+        if (deger != null) ayarYaz(anahtar, deger);
+      }
+    }
+    db.prepare("DELETE FROM ayarlar WHERE anahtar = 'katalog_geri_yukleniyor'").run();
+    ayarYaz('katalog_seri', randomUUID());
+    db.exec('COMMIT');
+    db.exec('PRAGMA foreign_keys = ON');
+    return { satir_sayisi: satirSayisi, eksik_tablolar: eksik, yok_sayilan_tablolar: bilinmeyen };
+  } catch (err) {
+    db.exec('ROLLBACK');
+    db.exec('PRAGMA foreign_keys = ON');
+    throw err;
+  }
+}
+
+const yerelYedekSifresi = () => process.env.ECZAM_YEDEK_SIFRESI || '';
+const yerelYedekSifreliMi = () => Boolean(yerelYedekSifresi());
+function yerelYedekOku(yol) {
+  const veri = JSON.parse(require('./bulutYedek').yedegiAc(fs.readFileSync(yol), yerelYedekSifresi()));
+  return { ...veri, tablolar: require('./totpYedek').yedekTotpAc(veri.tablolar, veri.totp_kasasi) };
+}
+
+// Sadece sema kopyalanir. Geri yukleme gecici veritabani baglaminda calisir.
+function yedegiDogrula(dosya) {
+  const yol = yedekDosyaYolu(dosya);
+  if (!yol) throw new YedekHatasi('Yedek bulunamadı');
+  let tablolar;
+  let veriAyarlari;
+  try {
+    const veri = yerelYedekOku(yol);
+    tablolar = veri.tablolar;
+    veriAyarlari = veri.ayarlar;
+    require('./belgeDosyalari').yuklemeyeHazirla(tablolar, veri.belge_dosyalari);
+  } catch (err) {
+    throw new YedekHatasi(err.kullanici ? err.message : 'Yedek dosyası okunamadı veya JSON biçimi bozuk.');
+  }
+  const dizin = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-yedek-test-'));
+  let gecici;
+  try {
+    const sema = db.prepare(
+      `SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'
+       ORDER BY CASE type WHEN 'table' THEN 1 WHEN 'index' THEN 2 WHEN 'view' THEN 3 ELSE 4 END, rowid`
+    ).all();
+    gecici = new DatabaseSync(path.join(dizin, 'test.sqlite'));
+    for (const { sql } of sema) gecici.exec(sql);
+    return dbContext.run(gecici, () => {
+      const yuklenen = geriYukle(tablolar, veriAyarlari);
+      if (yuklenen.eksik_tablolar.length) {
+        throw new YedekHatasi(`Eksik tablolar: ${yuklenen.eksik_tablolar.join(', ')}`);
+      }
+      const butunluk = db.prepare('PRAGMA integrity_check').all();
+      if (butunluk.length !== 1 || butunluk[0].integrity_check !== 'ok') {
+        throw new YedekHatasi('Geçici veritabanı bütünlük kontrolünden geçmedi.');
+      }
+      for (const tablo of TABLO_SIRASI) {
+        const { n } = db.prepare(`SELECT COUNT(*) AS n FROM ${tablo}`).get();
+        if (n !== tablolar[tablo].length) throw new YedekHatasi(`"${tablo}" tablosunda satır sayısı yedekle eşleşmiyor.`);
+      }
+      return yuklenen.satir_sayisi;
+    });
+  } finally {
+    try {
+      gecici?.close();
+    } finally {
+      fs.rmSync(dizin, { recursive: true, force: true });
+    }
+  }
+}
+
+function sonYedekDogrulama() {
+  try {
+    return JSON.parse(ayarOku('son_yedek_dogrulama') || 'null');
+  } catch {
+    return null;
+  }
+}
+
+function yedekTestiKaydet(dosya) {
+  const sonuc = { dosya, zaman: new Date().toISOString(), basarili: false, kayit_sayisi: null, hata: null };
+  try {
+    sonuc.kayit_sayisi = yedegiDogrula(dosya);
+    sonuc.basarili = true;
+  } catch (err) {
+    sonuc.hata = err instanceof YedekHatasi ? err.message : 'Yedek geçici veritabanına yüklenemedi.';
+  }
+  ayarYaz('son_yedek_dogrulama', JSON.stringify(sonuc));
+  return sonuc;
+}
+
+function yedekTablosu(tablo, kesim) {
+  if (tablo === 'veri_aktarim_kayitlari') {
+    return db.prepare(
+      "SELECT k.* FROM veri_aktarim_kayitlari k JOIN veri_aktarimlari a ON a.id = k.aktarim_id " +
+      "WHERE a.durum NOT IN ('geri_alindi', 'kismi_geri_alindi') AND " + aktarimGuncelMiSql('a.zaman')
+    ).iterate(kesim);
+  }
+  return db.prepare('SELECT * FROM ' + tablo).iterate();
+}
+
+function yedekVerisi() {
+  const tablolar = {};
+  const kesim = yerelGun(-90);
+  for (const tablo of TABLO_SIRASI) tablolar[tablo] = [...yedekTablosu(tablo, kesim)];
+  const belgeler = require('./belgeDosyalari');
+  const belge_dosyalari = belgeler.yedegeDahilMi() ? belgeler.yedekle(tablolar.belgeler) : undefined;
+  const totp_kasasi = require('./totpYedek').yedekTotpAyir(tablolar);
+  return { yedek_surumu: 2, olusturma_tarihi: new Date().toISOString(), tablolar, ayarlar: ayarlariYedekle(), belge_dosyalari, totp_kasasi };
+}
+
+function yedekDisaAktar(_baglanti, { yol, sifre }) {
+  const metin = JSON.stringify(yedekVerisi());
+  const veri = sifre ? require('./bulutYedek').sifrele(metin, sifre) : metin;
+  fs.writeFileSync(yol, veri, { mode: 0o600, flag: 'wx' });
+}
+
+function* yedekMetniParcalari(kaynakBaglanti) {
+  const belgeler = require('./belgeDosyalari');
+  const belgeKayitlari = belgeler.yedegeDahilMi() ? [...db.prepare('SELECT * FROM belgeler').iterate()] : null;
+  // Dosyalari ilk beklemeden once, asil baglantinin belge dizininden oku.
+  const belgeDosyalari = belgeKayitlari
+    ? dbContext.run(kaynakBaglanti, () => belgeler.yedekle(belgeKayitlari))
+    : undefined;
+  let totp;
+  const kesim = yerelGun(-90);
+  for (const tablo of TABLO_SIRASI) {
+    let parca = `"${tablo}":[`;
+    const satirlar = tablo === 'belgeler' && belgeKayitlari ? belgeKayitlari : yedekTablosu(tablo, kesim);
+    if (tablo === 'kullanicilar') {
+      const kullanicilar = [...satirlar];
+      totp = require('./totpYedek').yedekTotpAyir({ kullanicilar });
+      yield parca + JSON.stringify(kullanicilar).slice(1);
+      continue;
+    }
+    let ayirac = '';
+    for (const satir of satirlar) {
+      parca += ayirac + JSON.stringify(satir);
+      ayirac = ',';
+    }
+    yield parca + ']';
+  }
+  const ek = {
+    ayarlar: ayarlariYedekle(),
+    belge_dosyalari: belgeDosyalari,
+    totp_kasasi: totp
+  };
+  return {
+    bas: `{"yedek_surumu":2,"olusturma_tarihi":${JSON.stringify(new Date().toISOString())},"tablolar":{`,
+    son: '},' + JSON.stringify(ek).slice(1)
+  };
+}
+
+async function gunlukYedekMetni() {
+  const kaynakBaglanti = dbContext.getStore();
+  const dosya = db.prepare('PRAGMA database_list').all().find((x) => x.name === 'main')?.file;
+  const okuyucu = dosya ? new DatabaseSync(dosya, { readOnly: true }) : null;
+  const oku = async () => {
+    const parcalar = yedekMetniParcalari(kaynakBaglanti);
+    let tablolar = '';
+    let p = parcalar.next();
+    while (!p.done) {
+      if (tablolar) tablolar += ',';
+      tablolar += p.value;
+      // Bellek ici baglantida araya baska bir yazma girmesin.
+      if (okuyucu) await sonrakiTur();
+      p = parcalar.next();
+    }
+    return p.value.bas + tablolar + p.value.son;
+  };
+  if (!okuyucu) return oku();
+  try {
+    // WAL okuma islemi surerken diger baglanti yazabilir; yedek tek goruntu okur.
+    okuyucu.exec('PRAGMA busy_timeout = 5000; BEGIN');
+    return await dbContext.run(okuyucu, oku);
+  } finally {
+    okuyucu.close();
+  }
+}
+
+function yedekDizini() {
+  return process.env.ECZANEM_YEDEK_DIZINI || path.join(__dirname, '..', 'data', 'yedekler');
+}
+
+function saklanacakSayi() {
+  const deger = (process.env.ECZANEM_YEDEK_SAKLA || '').trim();
+  const { AYARLAR } = require('./ayarDenetimi');
+  return AYARLAR.ECZANEM_YEDEK_SAKLA.denet(deger) ? Number(deger) : 14;
+}
+
+function otomatikYedekAyari() {
+  return { aktif: process.env.ECZANEM_OTOMATIK_YEDEK !== '0', klasor: yedekDizini(), sakla: saklanacakSayi() };
+}
+
+function otomatikYedekleriListele() {
+  const dizin = yedekDizini();
+  if (!fs.existsSync(dizin)) return [];
+  return fs
+    .readdirSync(dizin)
+    .filter((f) => DOSYA_DESENI.test(f))
+    .map((f) => {
+      const st = fs.statSync(path.join(dizin, f));
+      return { dosya: f, boyut: st.size, tarih: st.mtime.toISOString() };
+    })
+    .sort((a, b) => b.tarih.localeCompare(a.tarih) || b.dosya.localeCompare(a.dosya));
+}
+
+// Yalnizca bizim urettigimiz dosya adlarina izin verilir (dizin disina cikilamaz)
+function yedekDosyaYolu(dosya) {
+  if (!DOSYA_DESENI.test(String(dosya))) return null;
+  const yol = path.join(yedekDizini(), dosya);
+  return fs.existsSync(yol) ? yol : null;
+}
+
+function yedekGerekliMi() {
+  // Bozuk ya da ileri tarihli kayit (bilgisayar saati bir sure ileri kalmissa) yedeklemeyi durdurmasin
+  const kayitliSon = Number(ayarOku('son_otomatik_yedek') || 0);
+  const son = Number.isFinite(kayitliSon) && kayitliSon > 0 && kayitliSon <= Date.now() ? kayitliSon : 0;
+  return Date.now() - son >= GUN_MS;
+}
+
+const alinamadi = () => ({ alindi: false, sebep: 'son 24 saat icinde alinmis' });
+
+// Elle ve geri yukleme oncesi alinan yedek mevcut eszamanli yolu kullanir.
+function otomatikYedekAl({ zorla = false } = {}) {
+  if (!zorla && !yedekGerekliMi()) return alinamadi();
+  return otomatikYedegiYaz(JSON.stringify(yedekVerisi()));
+}
+
+let gunlukYedekSuruyor = false;
+async function gunlukYedekAl() {
+  if (gunlukYedekSuruyor) return { alindi: false, sebep: 'yedekleme suruyor' };
+  if (!yedekGerekliMi()) return alinamadi();
+  gunlukYedekSuruyor = true;
+  try {
+    const metin = await gunlukYedekMetni();
+    // Bu sirada elle yedek alindiysa ayni gun ikinci dosyayi yazma.
+    return yedekGerekliMi() ? otomatikYedegiYaz(metin) : alinamadi();
+  } finally {
+    gunlukYedekSuruyor = false;
+  }
+}
+
+function otomatikYedegiYaz(metin) {
+  const dizin = yedekDizini();
+  // Yedekte hasta ve kullanici verisi var: klasor ve dosyalar yalnizca sunucu kullanicisina acik
+  fs.mkdirSync(dizin, { recursive: true, mode: 0o700 });
+  try {
+    fs.chmodSync(dizin, 0o700);
+  } catch {
+    // Windows'ta POSIX izinleri yok sayilir
+  }
+  const damga = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+  const ad = `eczanem-otomatik-${damga.slice(0, 4)}-${damga.slice(4, 6)}-${damga.slice(6, 8)}-${damga.slice(9, 15)}`;
+  const sifre = yerelYedekSifresi();
+  const uzanti = sifre ? '.eczam' : '.json';
+  let dosya = ad + uzanti;
+  for (let sayi = 1; fs.existsSync(path.join(dizin, dosya)); sayi++) {
+    if (sayi > 999) throw new YedekHatasi('Bu saniyede yeni yedek dosyası oluşturulamadı');
+    dosya = ad + '-' + String(sayi).padStart(3, '0') + uzanti;
+  }
+  const gecici = path.join(dizin, dosya + '.' + randomUUID() + '.tmp');
+  const veri = sifre ? require('./bulutYedek').sifrele(metin, sifre) : metin;
+  try {
+    fs.writeFileSync(gecici, veri, { mode: 0o600, flag: 'wx' });
+    fs.renameSync(gecici, path.join(dizin, dosya));
+  } finally {
+    fs.rmSync(gecici, { force: true });
+  }
+  ayarYaz('son_otomatik_yedek', String(Date.now()));
+  const sonTest = sonYedekDogrulama();
+  if (!sonTest || Date.now() - Date.parse(sonTest.zaman) >= 7 * GUN_MS) yedekTestiKaydet(dosya);
+  // Ayarlandiysa sifreli kopya bulut esitleme klasorune (OneDrive / Google Drive / Dropbox)
+  const bulut = require('./bulutYedek').bulutaYaz(metin);
+
+  const silinenler = [];
+  for (const eski of otomatikYedekleriListele().slice(saklanacakSayi())) {
+    fs.unlinkSync(path.join(dizin, eski.dosya));
+    silinenler.push(eski.dosya);
+  }
+  return { alindi: true, dosya, silinenler, bulut };
+}
+
+// Sunucu acikken saatte bir kontrol eder; gunde bir yedek alinir
+function otomatikYedeklemeyiBaslat() {
+  if (process.env.ECZANEM_OTOMATIK_YEDEK === '0') return null;
+  const kontrol = async () => {
+    try {
+      aktarimIzleriniTemizle();
+      const r = await gunlukYedekAl();
+      if (r.alindi) {
+        console.log(`Otomatik yedek alindi: ${r.dosya}`);
+        if (ayarOku('son_yedek_hatasi')) ayarYaz('son_yedek_hatasi', '');
+      }
+    } catch (err) {
+      console.error('Otomatik yedek alinamadi:', err.message);
+      // Panelde (Sistem / kurulum listesi) gosterilir
+      ayarYaz('son_yedek_hatasi', JSON.stringify({ zaman: new Date().toISOString(), mesaj: err.code === 'ENOSPC' ? 'Diskte yer kalmadı' : err.message }));
+    }
+  };
+  setTimeout(kontrol, 60 * 1000).unref();
+  const zamanlayici = setInterval(kontrol, 60 * 60 * 1000);
+  zamanlayici.unref();
+  return zamanlayici;
+}
+
+module.exports = { YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, TABLO_SIRASI, yedekVerisi, yedekDisaAktar, otomatikYedekAl, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };

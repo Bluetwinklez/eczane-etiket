@@ -2,6 +2,7 @@
 // Menu gruplara ayrilir; grup basliklari yalnizca gorunur ogesi olan gruplar icin cizilir
 const NAV = [
   { key: 'anasayfa', label: WebDil.t("Ana Sayfa"), grup: '' },
+  { key: 'telefon-bagla', label: WebDil.t('Telefonu Bağla'), grup: '', roles: ['admin'] },
   { key: 'satis', label: WebDil.t("Satış (POS)"), grup: WebDil.t("Satış") },
   { key: 'recete-oku', label: WebDil.t("Reçete Oku"), grup: WebDil.t("Satış") },
   { key: 'recete-kontrol', label: WebDil.t("Reçete Kontrol"), grup: WebDil.t("Satış") },
@@ -11,7 +12,7 @@ const NAV = [
   { key: 'ozel-sigorta', label: WebDil.t("Özel Sigorta"), grup: WebDil.t("Satış"), roles: ['admin', 'eczaci'] },
   { key: 'kampanyalar', label: WebDil.t("Kampanyalar"), grup: WebDil.t("Satış") },
   { key: 'veresiye', label: WebDil.t("Veresiye Defteri"), grup: WebDil.t("Satış") },
-  { key: 'ilaclar', label: WebDil.t("İlaçlar"), grup: WebDil.t("Stok") },
+  { key: 'ilaclar', label: WebDil.t("Stok ve Miat"), grup: WebDil.t("Stok") },
   { key: 'stok', label: WebDil.t("Stok Hareketleri"), grup: WebDil.t("Stok") },
   { key: 'stok-analizi', label: WebDil.t("Stok Analizi"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
   { key: 'mal-kabul', label: WebDil.t("Mal Kabul"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
@@ -61,8 +62,8 @@ const NAV = [
 ];
 
 const TITLES = {
-  anasayfa: WebDil.t("Ana Sayfa"),
-  ilaclar: WebDil.t("İlaçlar"),
+  anasayfa: WebDil.t("Günün Özeti"),
+  ilaclar: WebDil.t("Stok ve Miat Listesi"),
   stok: WebDil.t("Stok Hareketleri"),
   sayim: WebDil.t("Stok Sayımı"),
   transferler: WebDil.t("Şubeler Arası Transfer"),
@@ -116,6 +117,7 @@ const TITLES = {
   yedekleme: WebDil.t("Yedekleme"),
   'veri-tasima': WebDil.t("Veri Taşıma (başka programdan aktar)"),
   'islem-kaydi': WebDil.t("İşlem Kaydı"),
+  'telefon-bagla': WebDil.t('Telefonu Bağla'),
   sistem: WebDil.t("Sistem Durumu"),
   destek: WebDil.t("Destek / Hata Bildir")
 };
@@ -123,27 +125,75 @@ const TITLES = {
 let CURRENT_USER = null;
 
 function menuIcinRolUygunMu(item) {
+  if (item.key === 'telefon-bagla' && !CURRENT_USER.telefon_bagla) return false;
   return !item.roles || item.roles.includes(CURRENT_USER.rol);
 }
 
+// Üst yatay şeritte doğrudan görünen ana sekmeler; kalanlar "Diğer ▾" altında gruplanır
+const UST_SEKMELER = ['anasayfa', 'satis', 'ilaclar', 'faturalar'];
+const SEKME_KISAYOL = { satis: 'F2' };
+
 function navOlustur() {
   const nav = document.getElementById('nav');
-  let sonGrup = null;
-  // Her grubun menude kendi rengi olur (canli.css: data-g)
+  const uygun = NAV.filter(menuIcinRolUygunMu);
   const grupNo = new Map();
   for (const item of NAV) if (item.grup && !grupNo.has(item.grup)) grupNo.set(item.grup, grupNo.size + 1);
-  nav.innerHTML = NAV.filter(menuIcinRolUygunMu)
-    .map((item) => {
-      const g = item.grup ? ` data-g="${grupNo.get(item.grup)}"` : '';
-      const baslik = item.grup && item.grup !== sonGrup ? `<div class="nav-grup"${g}>${item.grup}</div>` : '';
-      sonGrup = item.grup;
-      return `${baslik}<a href="#${item.key}" data-key="${item.key}"${g} title="${item.label}">${Ikon.svg(item.key)}<span>${item.label}</span></a>`;
-    })
-    .join('');
-  // Ogeler yenilendi: boyut gozcusu yeni ogelere yeniden baglanir
-  if (gostergeGozcu) gostergeGozcu.disconnect();
-  gostergeGozcu = null;
-  gostergeIzlenen = null;
+
+  const birincil = [];
+  const diger = [];
+  for (const item of uygun) {
+    if (UST_SEKMELER.includes(item.key)) birincil.push(item);
+    else diger.push(item);
+  }
+  birincil.sort((a, b) => UST_SEKMELER.indexOf(a.key) - UST_SEKMELER.indexOf(b.key));
+
+  const birincilHtml = birincil.map((item) => {
+    const g = item.grup ? ` data-g="${grupNo.get(item.grup)}"` : '';
+    const tus = SEKME_KISAYOL[item.key] ? `<span class="sekme-tus">${SEKME_KISAYOL[item.key]}</span>` : '';
+    const sayac = item.key === 'ilaclar' || item.key === 'faturalar'
+      ? `<span class="sekme-sayac" data-sekme-sayac="${item.key}" hidden></span>`
+      : '';
+    return `<a class="ust-sekme" href="#${item.key}" data-key="${item.key}"${g} title="${item.label}">${Ikon.svg(item.key)}<span>${item.label}</span>${tus}${sayac}</a>`;
+  }).join('');
+
+  let sonGrup = null;
+  const digerOgeler = diger.map((item) => {
+    const g = item.grup ? ` data-g="${grupNo.get(item.grup)}"` : '';
+    const baslik = item.grup && item.grup !== sonGrup ? `<div class="nav-grup"${g}>${item.grup}</div>` : '';
+    sonGrup = item.grup;
+    return `${baslik}<a class="diger-oge" href="#${item.key}" data-key="${item.key}"${g} title="${item.label}">${Ikon.svg(item.key)}<span>${item.label}</span></a>`;
+  }).join('');
+
+  const digerHtml = diger.length
+    ? `<details class="nav-diger" id="nav-diger">
+        <summary class="ust-sekme"><span>${WebDil.t('Diğer')}</span><span class="diger-ok" aria-hidden="true">▾</span></summary>
+        <div class="diger-menu" id="nav-diger-menu">${digerOgeler}</div>
+      </details>`
+    : '';
+
+  nav.innerHTML = birincilHtml + digerHtml;
+}
+
+function ustMenuRozetGuncelle(veri) {
+  const ogeler = Array.isArray(veri?.ogeler) ? veri.ogeler : [];
+  const stokKodlari = new Set(['kritik_stok', 'skt_gecmis', 'skt_yakin']);
+  const adet = (deger) => Number.isSafeInteger(deger) && deger > 0 ? deger : 0;
+  let stokSayi = 0;
+  let stokKritik = false;
+  for (const o of ogeler) {
+    if (!stokKodlari.has(o.kod) || !adet(o.sayi)) continue;
+    stokSayi += o.sayi;
+    stokKritik ||= o.seviye === 'danger' || o.kod === 'kritik_stok';
+  }
+  const yaz = (anahtar, sayi, sinif) => {
+    const el = document.querySelector(`[data-sekme-sayac="${anahtar}"]`);
+    if (!el) return;
+    el.hidden = !sayi;
+    el.textContent = sayi > 99 ? '99+' : String(sayi);
+    el.className = `sekme-sayac ${sinif}`;
+  };
+  yaz('ilaclar', stokSayi, stokKritik ? 'sekme-sayac--kritik' : 'sekme-sayac--uyari');
+  yaz('faturalar', adet(veri?.fatura?.okunmamis), 'sekme-sayac--uyari');
 }
 
 // Telefondaki alt sekme cubugu: en sik kullanilan sayfalar + tum menuyu acan dugme
@@ -155,109 +205,95 @@ function altCubukOlustur() {
       .filter((n) => n && menuIcinRolUygunMu(n))
       .map((n) => `<a href="#${n.key}" data-key="${n.key}" aria-label="${n.label}">${Ikon.svg(n.key)}<span>${n.label}</span></a>`)
       .join('') +
-    `<button type="button" class="alt-menu" id="alt-menu-btn" aria-label="${WebDil.t("Tüm menü")}">${Ikon.svg('menu')}</button>`;
-  document.getElementById('alt-menu-btn').addEventListener('click', () => cekmeceAc(true));
+    `<button type="button" class="alt-menu" id="alt-menu-btn" aria-label="${WebDil.t("Tüm menü")}" aria-controls="nav" aria-expanded="false">${Ikon.svg('menu')}</button>`;
+  document.getElementById('alt-menu-btn').addEventListener('click', (e) => cekmeceAc(true, e.currentTarget));
 }
 
-function cekmeceAc(acik) {
+let cekmeceyiAcan = null;
+function cekmeceAc(acik, acan) {
+  const onceAcik = document.body.classList.contains('cekmece-acik');
+  if (onceAcik === acik) return;
+  const nav = document.getElementById('nav');
   document.body.classList.toggle('cekmece-acik', acik);
-  document.getElementById('menu-ac-btn').setAttribute('aria-expanded', String(acik));
+  for (const id of ['menu-ac-btn', 'alt-menu-btn']) {
+    document.getElementById(id)?.setAttribute('aria-expanded', String(acik));
+  }
+  const diger = document.getElementById('nav-diger');
+  if (diger) diger.open = acik;
+  if (acik) {
+    cekmeceyiAcan = acan;
+    (nav.querySelector('a.active') || nav.querySelector('a'))?.focus();
+  } else {
+    if (nav.contains(document.activeElement) && cekmeceyiAcan?.getClientRects().length) cekmeceyiAcan.focus();
+    cekmeceyiAcan = null;
+  }
 }
 
 function aktifLinkiGuncelle(key) {
   document.querySelectorAll('#alt-cubuk a').forEach((a) => a.classList.toggle('aktif', a.dataset.key === key));
-  let hedef = null;
+  let digerdeAktif = false;
   document.querySelectorAll('#nav a').forEach((a) => {
     const aktif = a.dataset.key === key;
-    if (aktif && !a.classList.contains('active')) {
-      // Ikon "ziplama" animasyonu yalnizca yeni secilen ogede bir kez oynar
-      a.classList.remove('yeni-aktif');
-      void a.offsetWidth;
-      a.classList.add('yeni-aktif');
-    }
     a.classList.toggle('active', aktif);
-    if (aktif) a.setAttribute('aria-current', 'page');
-    else a.removeAttribute('aria-current');
-    if (aktif) hedef = a;
+    if (aktif) {
+      a.setAttribute('aria-current', 'page');
+      if (a.closest('#nav-diger')) digerdeAktif = true;
+    } else {
+      a.removeAttribute('aria-current');
+    }
   });
-  if (hedef) gostergeyiTasi(hedef, true);
+  const digerOzet = document.querySelector('#nav-diger > summary');
+  if (digerOzet) digerOzet.classList.toggle('aktif-grup', digerdeAktif);
+  document.querySelectorAll('[data-sayfa-eylemi]').forEach((link) => {
+    const hedef = link.hash.slice(1).split('?')[0];
+    link.hidden = link.dataset.sayfaEylemi !== key || !NAV.some((oge) => oge.key === hedef && menuIcinRolUygunMu(oge));
+  });
 }
 
-// Secili ogeyi isaretleyen hapi tasir: once eski ve yeni ogeyi kapsayacak
-// kadar uzar ("uzat"), sonra yeni ogenin ustune yaylanarak oturur ("otur").
-let gostergeZamanlayici = null;
-function gostergeyiTasi(hedef, animasyonlu) {
+function ustMenuOlaylariniBagla() {
   const nav = document.getElementById('nav');
-  let gosterge = nav.querySelector('.nav-gosterge');
-  if (!gosterge) {
-    gosterge = document.createElement('div');
-    gosterge.className = 'nav-gosterge';
-    gosterge.setAttribute('aria-hidden', 'true');
-    nav.prepend(gosterge);
-  }
-  if (getComputedStyle(gosterge).display === 'none') return; // mobil yerlesim
-  const ust = hedef.offsetTop, boy = hedef.offsetHeight;
-  const eskiUst = parseFloat(gosterge.style.top), eskiBoy = parseFloat(gosterge.style.height);
-  clearTimeout(gostergeZamanlayici);
+  const diger = document.getElementById('nav-diger');
+  const baglanti = document.getElementById('baglanti-durum');
+  const menuyuAc = document.getElementById('menu-ac-btn');
+  const cekmeceEkrani = window.matchMedia('(max-width: 1120px)');
 
-  // "Hareketi azalt" tercihinde hap dogrudan yerine oturur (ara konumda secili yazi zeminsiz kalmaz)
-  const hareketAz = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!animasyonlu || hareketAz || !eskiBoy || eskiUst === ust) {
-    delete gosterge.dataset.faz;
-    nav.classList.remove('hap-kayiyor');
-    gosterge.style.top = ust + 'px';
-    gosterge.style.height = boy + 'px';
-  } else {
-    // Kayarken secili ogenin kendi zemini kalkar (hap gorunsun); bitince geri gelir
-    nav.classList.add('hap-kayiyor');
-    const bas = Math.min(eskiUst, ust);
-    const son = Math.max(eskiUst + eskiBoy, ust + boy);
-    gosterge.dataset.faz = 'uzat';
-    gosterge.style.top = bas + 'px';
-    gosterge.style.height = son - bas + 'px';
-    gostergeZamanlayici = setTimeout(() => {
-      // Bu arada yerlesim degismis olabilir: hedefin guncel yeri olculur
-      gosterge.dataset.faz = 'otur';
-      gosterge.style.top = hedef.offsetTop + 'px';
-      gosterge.style.height = hedef.offsetHeight + 'px';
-      gostergeZamanlayici = setTimeout(() => {
-        delete gosterge.dataset.faz;
-        nav.classList.remove('hap-kayiyor');
-      }, 440);
-    }, 150);
-  }
-  gostergeIzle(nav, hedef);
-  const navKutu = nav.getBoundingClientRect(), ogeKutu = hedef.getBoundingClientRect();
-  // Kenara yapisik kalmasin (CSS scroll-margin kadar pay): altta/ustte baska ogeler oldugu gorunsun
-  const pay = 40;
-  if (ogeKutu.top < navKutu.top + pay || ogeKutu.bottom > navKutu.bottom - pay) hedef.scrollIntoView({ block: 'nearest' });
-}
-
-function gostergeyiYenile() {
-  const aktif = document.querySelector('#nav a.active');
-  if (aktif) gostergeyiTasi(aktif, false);
-}
-
-// Hap bir kez olculup yerlestirilir; menu sonradan boyut degistirirse (gec yuklenen kalin yazi tipi,
-// rozet, kenar cubugu genisligi) secili yazi zeminsiz kalirdi. Boyut degisince hap yeniden hizalanir.
-let gostergeGozcu = null;
-let gostergeIzlenen = null;
-function gostergeIzle(nav, hedef) {
-  if (typeof ResizeObserver !== 'function' || gostergeIzlenen === hedef) return;
-  if (!gostergeGozcu) {
-    gostergeGozcu = new ResizeObserver(() => {
-      const aktif = nav.querySelector('a.active');
-      const gosterge = nav.querySelector('.nav-gosterge');
-      if (!aktif || !gosterge || gosterge.dataset.faz === 'uzat') return; // uzama bitince guncel yer olculur
-      if (parseFloat(gosterge.style.top) !== aktif.offsetTop || parseFloat(gosterge.style.height) !== aktif.offsetHeight) {
-        gostergeyiTasi(aktif, false);
+  function acilirlariKapat(disinda = null) {
+    const cekmeceAcik = document.body.classList.contains('cekmece-acik');
+    for (const detay of [cekmeceAcik ? null : diger, baglanti]) {
+      if (detay?.open && !detay.contains(disinda)) {
+        if (detay.contains(document.activeElement)) detay.querySelector('summary').focus();
+        detay.open = false;
       }
-    });
-    gostergeGozcu.observe(nav);
+    }
   }
-  // Secili ogenin ustundeki ogeler onu asagi iter: hepsi, ic bosluk dahil olculerek izlenir (oge sayisi kucuk ve sabit)
-  if (!gostergeIzlenen) nav.querySelectorAll('a, .nav-grup').forEach((el) => gostergeGozcu.observe(el, { box: 'border-box' }));
-  gostergeIzlenen = hedef;
+
+  menuyuAc.innerHTML = Ikon.svg('menu');
+  menuyuAc.addEventListener('click', () => cekmeceAc(true, menuyuAc));
+  document.getElementById('cekmece-perde').addEventListener('click', () => cekmeceAc(false));
+  cekmeceEkrani.addEventListener('change', (e) => {
+    // Dar görünümde çekmece, kırılım bildirimi gelmeden önce açılmış olabilir.
+    if (!e.matches) cekmeceAc(false);
+    acilirlariKapat();
+  });
+  nav.addEventListener('click', (e) => {
+    if (!e.target.closest('a[data-key]')) return;
+    acilirlariKapat();
+    cekmeceAc(false);
+  });
+  baglanti.addEventListener('toggle', () => {
+    if (baglanti.open) window.EczamGosterge?.sistemDurumu().catch(() => {});
+  });
+  document.addEventListener('focusin', (e) => {
+    if (!nav.contains(e.target)) cekmeceAc(false);
+  });
+  document.addEventListener('click', (e) => acilirlariKapat(e.target), true);
+  window.addEventListener('hashchange', () => { acilirlariKapat(); cekmeceAc(false); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      acilirlariKapat();
+      cekmeceAc(false);
+    }
+  });
 }
 
 // Varsa once bagimliliklar, gec yuklenen gorunumler icin en sonda Views kaydi.
@@ -280,9 +316,9 @@ const SAYFA_BETIKLERI = {
   tedarikciler: ['tedarikciler'],
   siparisler: ['siparisler'],
   'mal-kabul': ['malKabul'],
-  faturalar: ['faturalar'],
+  faturalar: ['faturaPanel', 'faturalar'],
   'sgk-donem': ['sgkDonem'],
-  raporlar: ['raporlar'],
+  raporlar: ['faturaPanel', 'raporlar'],
   analiz: ['analiz'],
   'kasa-kapanisi': ['kasaKapanisi'],
   'hediye-cekleri': ['hediyeCekleri'],
@@ -314,6 +350,7 @@ const SAYFA_BETIKLERI = {
   yedekleme: ['yedekleme'],
   'veri-tasima': ['veriTasima'],
   'islem-kaydi': ['islemKaydi'],
+  'telefon-bagla': ['telefonBagla'],
   sistem: ['sistem'],
   destek: ['destek']
 };
@@ -353,6 +390,7 @@ const SAKLI_SINIR = 6;
 const kabukPencereAc = UI.openModal;
 let aktifSayfa = null;
 let istekSayfasi = null;
+let sayfasizIstek = false;
 
 function taslakVar(sayfa) {
   if (sayfa.taslak?.()) return true;
@@ -372,10 +410,21 @@ function saklamaYeriAc(hedef) {
   return false;
 }
 
+// Gorunumun belgeye bagladigi dinleyiciler (Escape, "/" gibi) yalniz sayfa ekrandayken bagli kalir.
+// Sayfadan cikinca hemen kaldirilir: kapanisin tuttugu eski DOM sonraki tus olayini beklemeden serbest kalir.
+// Saklanan sayfa geri gelince ayni dinleyiciler yeniden baglanir.
+function belgeDinleyicileriniAc(sayfa, acik) {
+  for (const { tur, dinleyici } of sayfa.belgeDinleyicileri || []) {
+    if (acik) document.addEventListener(tur, dinleyici);
+    else document.removeEventListener(tur, dinleyici);
+  }
+}
+
 function sakliyiSil(key) {
   const s = SAKLI_SAYFALAR.get(key);
   if (!s) return;
   SAKLI_SAYFALAR.delete(key);
+  s.belgeDinleyicileri = [];
   s.content.remove();
   s.pencereler.forEach((m) => m.remove());
   s.sakliKok?.host.remove();
@@ -415,6 +464,8 @@ function sayfayiBirak(hedef, adres) {
     return false;
   }
   aktifSayfa = null;
+  belgeDinleyicileriniAc(sayfa, false);
+  if (!sakla) sayfa.belgeDinleyicileri = [];
   for (const m of document.querySelectorAll('body > .modal-backdrop')) {
     if (!sakla || !pencereler.includes(m)) m.remove();
   }
@@ -511,6 +562,17 @@ function sayfaPenceresiniBagla(sayfa, modal, menuYeri) {
   menuYeri.appendChild(secim);
 }
 
+const SEKME_OLAYI = 'eczam:sekme';
+let sekmeKanaliNesnesi;
+function sekmeKanali() {
+  if (sekmeKanaliNesnesi !== undefined) return sekmeKanaliNesnesi;
+  sekmeKanaliNesnesi = typeof BroadcastChannel === 'function' ? new BroadcastChannel('eczam-sekmeler') : null;
+  sekmeKanaliNesnesi?.addEventListener('message', (e) => {
+    if (e.data && typeof e.data === 'object') document.dispatchEvent(new CustomEvent(SEKME_OLAYI, { detail: e.data }));
+  });
+  return sekmeKanaliNesnesi;
+}
+
 const SayfaIsleri = {
   istek(content, is) {
     const onceki = istekSayfasi;
@@ -521,12 +583,64 @@ const SayfaIsleri = {
       istekSayfasi = onceki;
     }
   },
+  // Sayfanın işi sayılmayan arka plan isteği (ör. gecikmiş bildirim): sonraki sayfaya bağlanıp onu saklatmaz.
+  baglantisiz(is) {
+    const onceki = sayfasizIstek;
+    sayfasizIstek = true;
+    try {
+      return is();
+    } finally {
+      sayfasizIstek = onceki;
+    }
+  },
   taslak(content, denetle) {
     const sayfa = SAYFA_KAYITLARI.get(content);
     if (sayfa) sayfa.taslak = denetle;
   },
   pencereAc(content, html) {
     return sayfaPenceresiAc(SAYFA_KAYITLARI.get(content), html);
+  },
+  // Belgeye sayfa omru boyunca dinleyici baglar; donen islev dinleyiciyi erkenden kaldirir.
+  belgeDinleyicisi(content, tur, dinleyici) {
+    const sayfa = SAYFA_KAYITLARI.get(content);
+    if (!sayfa) {
+      document.addEventListener(tur, dinleyici);
+      return () => document.removeEventListener(tur, dinleyici);
+    }
+    const kayit = { tur, dinleyici };
+    (sayfa.belgeDinleyicileri ||= []).push(kayit);
+    if (sayfa === aktifSayfa) document.addEventListener(tur, dinleyici);
+    return () => {
+      document.removeEventListener(tur, dinleyici);
+      sayfa.belgeDinleyicileri = sayfa.belgeDinleyicileri.filter((d) => d !== kayit);
+    };
+  },
+  // Aynı tarayıcıdaki diğer sekmelere kısa bildirim (ör. ürün kaydedildi); kendi sekmesine gelmez.
+  yayinla(ileti) {
+    try {
+      sekmeKanali()?.postMessage(ileti);
+    } catch { /* Kanal kapalıysa diğer sekmeler kendi yenilemesiyle güncellenir. */ }
+  },
+  // Diğer sekmeden gelen bildirim, sayfa ekrandayken dinlenir (belge dinleyicisiyle aynı yaşam döngüsü).
+  sekmeDinle(content, dinleyici) {
+    sekmeKanali();
+    return SayfaIsleri.belgeDinleyicisi(content, SEKME_OLAYI, (e) => dinleyici(e.detail));
+  },
+  // Yoklama aralığı: sekme arkadayken seyrek sorulur (istek bütçesi), öne gelince beklemeden sorulur.
+  yoklamaBekle(gorunurMs, gizliMs = gorunurMs * 5) {
+    return new Promise((coz) => {
+      let zaman = null;
+      const degisti = () => {
+        if (document.visibilityState === 'visible') bitir();
+      };
+      const bitir = () => {
+        clearTimeout(zaman);
+        document.removeEventListener('visibilitychange', degisti);
+        coz();
+      };
+      zaman = setTimeout(bitir, document.visibilityState === 'hidden' ? gizliMs : gorunurMs);
+      document.addEventListener('visibilitychange', degisti);
+    });
   },
   pencereBagla(content, modal, menuYeri) {
     const sayfa = SAYFA_KAYITLARI.get(content);
@@ -566,7 +680,7 @@ function sayfaIsleriniIzle() {
   };
   const asilFetch = window.fetch.bind(window);
   window.fetch = function (girdi, secenek) {
-    const sayfa = istekSayfasi || aktifSayfa;
+    const sayfa = sayfasizIstek ? null : istekSayfasi || aktifSayfa;
     if (!sayfa) return asilFetch(girdi, secenek);
     const yontem = String(secenek?.method || girdi?.method || 'GET').toUpperCase();
     const bildir = sayfa.izlenen === 0 && !['GET', 'HEAD'].includes(yontem);
@@ -625,15 +739,16 @@ function sayfaHatasiniGoster(content, err) {
 async function rotayiRenderEt() {
   // Adres "#sayfa?alan=deger" olabilir (ornek: bildirimden suzgecli liste); sorgu sayfaya ctx.sorgu olarak gecer
   const [hashKey, hashSorgu = ''] = (location.hash || '#anasayfa').slice(1).split('?');
-  let key = hashKey || 'anasayfa';
-  const sorgu = new URLSearchParams(hashSorgu);
-  const navItem = NAV.find((n) => n.key === key);
-  if (!navItem || !menuIcinRolUygunMu(navItem)) {
-    key = 'anasayfa';
-  }
-
-  const adres = '#' + key + (hashSorgu ? '?' + hashSorgu : '');
+  const navItem = NAV.find((n) => n.key === (hashKey || 'anasayfa'));
+  let rotaHatasi = '';
+  if (!navItem) rotaHatasi = 'Sayfa bulunamadı';
+  else if (!menuIcinRolUygunMu(navItem)) rotaHatasi = 'Bu sayfaya yetkiniz yok';
+  const key = rotaHatasi ? 'anasayfa' : navItem.key;
+  const sorgu = new URLSearchParams(rotaHatasi ? '' : hashSorgu);
+  const adres = '#' + key + (!rotaHatasi && hashSorgu ? '?' + hashSorgu : '');
+  if (rotaHatasi) UI.toast(WebDil.t(rotaHatasi), 'warning');
   if (!sayfayiBirak(key, adres)) return;
+  if (rotaHatasi) history.replaceState(history.state, '', adres);
   aktifLinkiGuncelle(key);
   document.getElementById('page-title').textContent = TITLES[key] || '';
 
@@ -657,12 +772,13 @@ async function rotayiRenderEt() {
     sakli.bitti = false;
     sakli.bildir = false;
     aktifSayfa = sakli;
+    belgeDinleyicileriniAc(sakli, true);
     return;
   }
   sakliyiSil(key);
   const content = eskiContent.cloneNode(false);
   eskiContent.replaceWith(content);
-  const sayfa = { key, adres, content, mesgul: 0, izlenen: 0, bitti: false, bildir: false, alanlar: new Map(), pencereler: [] };
+  const sayfa = { key, adres, content, mesgul: 0, izlenen: 0, bitti: false, bildir: false, alanlar: new Map(), pencereler: [], belgeDinleyicileri: [] };
   aktifSayfa = sayfa;
   SAYFA_KAYITLARI.set(content, sayfa);
   const betikler = SAYFA_BETIKLERI[key];
@@ -700,6 +816,24 @@ async function rotayiRenderEt() {
   }
 }
 
+// Oturum başka sekmede kapatıldı ya da süresi doldu (401). Yarım iş yoksa doğrudan giriş sayfasına gidilir;
+// doldurulmuş form veya süren iş varsa sessizce atılmaz, kullanıcıya ne kaybolacağı söylenir.
+let oturumUyarisiAcik = false;
+function yarimIsVar() {
+  return [aktifSayfa, ...SAKLI_SAYFALAR.values()].some((s) => s && taslakVar(s));
+}
+async function oturumKapandi() {
+  if (!yarimIsVar()) return Api.girisSayfasinaGit();
+  if (oturumUyarisiAcik) return;
+  oturumUyarisiAcik = true;
+  const git = await UI.onay('Oturumunuz kapandı: başka bir sekmede çıkış yapılmış ya da oturum süresi dolmuş olabilir.\n\n' +
+    'Bu sekmede kaydedilmemiş bilgi var; giriş sayfasına geçince kaybolur. Gerekirse not alın, sonra yeniden giriş yapın.', {
+    baslik: 'Oturum kapandı', onayMetni: 'Giriş sayfasına git', vazgecMetni: 'Sayfada kal'
+  });
+  oturumUyarisiAcik = false;
+  if (git) Api.girisSayfasinaGit();
+}
+
 async function init() {
   try {
     const { user } = await Api.get('/api/auth/me');
@@ -711,13 +845,22 @@ async function init() {
   } catch {
     return; // Api.get zaten login sayfasina yonlendirir
   }
+  Api.oturumKapandi = oturumKapandi;
 
   document.getElementById('user-name').textContent = CURRENT_USER.ad_soyad;
   const roller = { admin: WebDil.t('Yönetici'), eczaci: WebDil.t('Eczacı'), kasiyer: WebDil.t('Kasiyer') };
-  document.getElementById('user-rol').textContent = WebDil.dil === 'en' ? roller[CURRENT_USER.rol] : CURRENT_USER.rol;
+  document.getElementById('user-rol').textContent = roller[CURRENT_USER.rol];
+  const markaAlt = document.getElementById('marka-alt');
+  markaAlt.textContent = WebDil.t('Eczane Paneli');
+  if (!CURRENT_USER.kilitli && CURRENT_USER.sube_id) {
+    Api.get('/api/subeler/' + CURRENT_USER.sube_id).then((sube) => {
+      if (sube?.ad) markaAlt.textContent = markaAlt.title = sube.ad;
+    }).catch(() => {});
+  }
   document.querySelectorAll('[data-web-dil]').forEach((o) => { o.textContent = WebDil.t(o.dataset.webDil); });
-  for (const id of ['menu-ac-btn', 'kenar-btn', 'zil-btn', 'alt-cubuk']) {
+  for (const id of ['menu-ac-btn', 'zil-btn', 'alt-cubuk', 'ez-top-search']) {
     const eleman = document.getElementById(id);
+    if (!eleman) continue;
     for (const attr of ['title', 'aria-label']) if (eleman.hasAttribute(attr)) eleman.setAttribute(attr, WebDil.t(eleman.getAttribute(attr)));
   }
   const dilBtn = document.getElementById('dil-btn');
@@ -725,7 +868,6 @@ async function init() {
   dilBtn.addEventListener('click', () => WebDil.ayarla(WebDil.dil === 'en' ? 'tr' : 'en'));
   document.getElementById('user-avatar').textContent = AnaSayfaView.basHarfler(CURRENT_USER.ad_soyad);
   document.getElementById('logo-yer').innerHTML = Ikon.logo();
-  document.getElementById('cp-ikon').innerHTML = Ikon.svg('ara');
   document.getElementById('zil-ikon').innerHTML = Ikon.svg('zil');
   navOlustur();
   const gec = document.querySelector('.icerige-gec');
@@ -735,14 +877,13 @@ async function init() {
     document.getElementById('content').focus();
   });
   altCubukOlustur();
-  // Sol menudeki sistem durumu (Medula/ITS modu, son soguk zincir olcumu) her sayfada gorunur
+  ustMenuOlaylariniBagla();
+  document.querySelector('.sayfa-eylemler').addEventListener('click', (e) => {
+    const komut = e.target.closest('[data-sayfa-komutu]');
+    if (komut) document.querySelector(`#content #${komut.dataset.sayfaKomutu}`)?.click();
+  });
+  // Üst şeritteki sistem durumu (Medula/İTS modu, son soğuk zincir ölçümü) her sayfada görünür
   if (window.EczamGosterge) window.EczamGosterge.sistemDurumu().catch(() => {});
-  const menuAcBtn = document.getElementById('menu-ac-btn');
-  menuAcBtn.innerHTML = Ikon.svg('menu');
-  menuAcBtn.addEventListener('click', () => cekmeceAc(!document.body.classList.contains('cekmece-acik')));
-  document.getElementById('cekmece-perde').addEventListener('click', () => cekmeceAc(false));
-  window.addEventListener('hashchange', () => cekmeceAc(false));
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cekmeceAc(false); });
 
   // Kullanici menusu (tema, sifre, cikis): disari tiklayinca ve sayfa degisince kapanir
   const kullaniciBtn = document.getElementById('kullanici-btn');
@@ -789,8 +930,11 @@ async function init() {
   window.addEventListener('eczanem:tema', temaButonMetniGuncelle);
   document.getElementById('logout-btn').insertAdjacentHTML('afterbegin', Ikon.svg('cikis') + ' ');
 
-  document.getElementById('cp-ac-btn').addEventListener('click', () => CommandPalette.ac());
   document.getElementById('ez-top-search')?.addEventListener('click', () => CommandPalette.ac());
+  document.getElementById('ez-hizli-tema')?.addEventListener('click', () => {
+    UI.temaDegistir();
+    temaButonMetniGuncelle();
+  });
 
   document.getElementById('sifre-btn').addEventListener('click', () => {
     menuKapat();
@@ -848,7 +992,7 @@ async function init() {
         if (!dugme) return;
         const kod = dugme.dataset.oturum;
         const tumu = kod === 'tumu';
-        if (tumu && !(await UI.confirmSil('Bu cihaz dahil tüm oturumlarınız ve bağlı telefonlarınız kapatılsın mı?'))) return;
+        if (tumu && !(await UI.onay('Bu cihaz dahil tüm oturumlarınız ve bağlı telefonlarınız kapatılsın mı?', { onayMetni: 'Oturumları kapat', tehlikeli: true }))) return;
         try {
           await Api.del('/api/auth/oturumlar' + (tumu ? '' : '/' + encodeURIComponent(kod)));
           if (tumu || liste.some((o) => o.kod === kod && o.mevcut)) window.location.href = 'login.html';
@@ -963,14 +1107,12 @@ async function init() {
 
   sayfaIsleriniIzle();
   window.addEventListener('hashchange', rotayiRenderEt);
-  // Yazi tipi yuklenince veya pencere boyutu degisince oge yukseklikleri degisebilir
-  window.addEventListener('resize', gostergeyiYenile);
-  if (document.fonts) document.fonts.ready.then(gostergeyiYenile);
-  BildirimMerkezi.baslat();
+  BildirimMerkezi.baslat(ustMenuRozetGuncelle);
   TelefonEslesme.baslat(CURRENT_USER);
   SistemAraclari.baslat(CURRENT_USER);
   window.AsistanPenceresi.baslat(NAV.filter(menuIcinRolUygunMu).map(({ key }) => key));
   rotayiRenderEt();
+  SurumNotlari.baslat(CURRENT_USER);
 }
 
 init();

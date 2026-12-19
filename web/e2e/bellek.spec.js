@@ -1,6 +1,7 @@
-/* global NAV, menuIcinRolUygunMu, aktifSayfa, document, window, location */
+/* global SAKLI_SAYFALAR, NAV, menuIcinRolUygunMu, aktifSayfa, document, window, location */
 const { readFile } = require('node:fs/promises');
 const { test, expect, girisYap } = require('./yardimcilar');
+const app = require('../server/app');
 
 test.use({
   launchOptions: {
@@ -66,6 +67,83 @@ test('yönetici menüsünde 150 geçişte DOM, betik ve stiller birikmez', async
   for (const alan of ['dom', 'script', 'style', 'stilDosyasi']) {
     expect(son[alan], alan).toBeLessThanOrEqual(ilkTur[alan] * 1.5);
   }
+});
+
+// Hız bütçesi (Paket 19): 5 ekranda 200 geçiş. Her 10 geçişte (hep ana sayfaya dönülmüş olur) GC ve
+// CDP sayaçları alınır. Eski ana sayfanın Escape ve "/" kapanışları paneli tutunca her dönüşte düğüm birikirdi.
+test('5 ekranda 200 geçişte ana sayfaya dönüşte düğüm, dinleyici ve heap birikmez', async ({ page, eczam }) => {
+  test.setTimeout(240000);
+  const EKRANLAR = ['anasayfa', 'satis', 'ilaclar', 'giderler', 'musteriler'];
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base);
+  await sayfaAc(page, 'anasayfa');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  const sayac = async () => {
+    await page.waitForTimeout(150);
+    await cdp.send('HeapProfiler.collectGarbage');
+    await cdp.send('HeapProfiler.collectGarbage');
+    const { metrics } = await cdp.send('Performance.getMetrics');
+    const m = Object.fromEntries(metrics.map((x) => [x.name, x.value]));
+    return { dugum: m.Nodes, dinleyici: m.JSEventListeners, heap: m.JSHeapUsedSize };
+  };
+  const bas = await sayac();
+  const seri = [];
+  for (let i = 1; i <= 200; i++) {
+    await sayfaAc(page, EKRANLAR[i % EKRANLAR.length]);
+    if (i % 10 === 0) {
+      seri.push(await sayac());
+      // Hızlı gezinme dakikalık okuma bütçesini doldurmasın; ölçülen şey bellek
+      app.locals.apiSinirlayici.sifirla();
+    }
+  }
+  // Ilk donus (5 ekran bir kez acilmis, gorunum betikleri yuklenmis) karsilastirma tabanidir.
+  const [ilk] = seri;
+  const son = seri.at(-1);
+  const sonuc = { bas, ilk, son, enCokDugum: Math.max(...seri.map((s) => s.dugum)) };
+  console.log('200 geçiş ölçümü', JSON.stringify(sonuc));
+  await test.info().attach('bellek-200-gecis', { body: JSON.stringify({ ...sonuc, seri }, null, 2), contentType: 'application/json' });
+  for (const s of seri) {
+    expect(s.dugum, 'ana sayfaya dönüşte düğüm').toBeLessThanOrEqual(ilk.dugum * 1.1);
+    expect(s.dinleyici, 'ana sayfaya dönüşte dinleyici').toBeLessThanOrEqual(ilk.dinleyici * 1.1);
+  }
+  expect(son.heap - bas.heap, 'heap artışı').toBeLessThanOrEqual(10 * 1024 * 1024);
+});
+
+// Satış ekranının müşteri ekranı bildirimi (gecikmeli POST) sayfa terk edildikten sonra gidince
+// sonraki sayfanın bitmiş işi sanılıp o sayfayı bellekte tutardı (düğümler ve sahte "işlem tamamlandı").
+test('satıştan çıkınca gecikmiş müşteri ekranı bildirimi yine gider ama sonraki sayfayı saklatmaz', async ({ page, eczam }) => {
+  // 150 ms'lik bildirim zamanlayıcısı elle tetiklenir: sayfa terk edildikten sonra ateşlenmiş gibi.
+  await page.addInitScript(() => {
+    const asil = window.setTimeout;
+    window.__tutulan = [];
+    window.setTimeout = function (f, d, ...a) {
+      if (d === 150 && typeof f === 'function' && String(f).includes('musteriEkraninaGonder')) {
+        window.__tutulan.push(f);
+        return 0;
+      }
+      return asil.call(this, f, d, ...a);
+    };
+  });
+  const gonderilen = [];
+  await page.route('**/api/musteri-ekrani', async (route) => {
+    if (route.request().method() === 'POST') gonderilen.push(route.request().postDataJSON());
+    await new Promise((r) => setTimeout(r, 300));
+    await route.continue();
+  });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base);
+  await sayfaAc(page, 'anasayfa');
+  await sayfaAc(page, 'satis');
+  expect(await page.evaluate(() => window.__tutulan.length)).toBeGreaterThan(0);
+  await sayfaAc(page, 'musteriler');
+  await page.evaluate(() => window.__tutulan.splice(0).forEach((f) => f()));
+  await sayfaAc(page, 'anasayfa');
+  await page.waitForTimeout(800);
+  expect(await page.evaluate(() => SAKLI_SAYFALAR.has('musteriler'))).toBe(false);
+  // Müşteri ekranı bayat kalmasın: gecikmiş bildirim yine gitmiş olmalı.
+  expect(gonderilen).toHaveLength(1);
+  expect(gonderilen[0]).toMatchObject({ durum: 'bos' });
 });
 
 test('Sistem ekranı gerçek hız ölçümü yapar ve kişisel verisiz JSON indirir', async ({ page, eczam }) => {

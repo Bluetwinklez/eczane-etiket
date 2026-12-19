@@ -10,7 +10,7 @@ const { db, dbContext, ayarYaz, hashPassword } = require('../server/db');
 const app = require('../server/app');
 
 test('ölçüm yedek ayarlarını, sürümü ve gerçek SQLite bağlantısının diskini ve kipini verir', async (t) => {
-  const dizin = mkdtempSync(join(tmpdir(), 'eczam-olcum-'));
+  const dizin = fs.realpathSync(mkdtempSync(join(tmpdir(), 'eczam-olcum-')));
   const dosya = join(dizin, 'deneme.db');
   db.prepare('VACUUM INTO ?').run(dosya);
   const kopya = new DatabaseSync(dosya);

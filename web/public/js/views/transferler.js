@@ -15,7 +15,7 @@
           .map((k, idx) => {
             const ilac = k.ilac;
             return `<tr><td>${UI.esc(ilac.ad)}</td><td class="num">${ilac.stok}</td>
-              <td class="num"><input type="number" min="1" max="${ilac.stok}" value="${k.adet}" data-idx="${idx}" class="tr-adet" style="width:80px" /></td>
+              <td class="num"><input type="number" min="1" max="${ilac.stok}" value="${k.adet}" data-idx="${idx}" class="tr-adet" aria-label="${UI.esc(ilac.ad)} ${WebDil.t('gönderilecek adet')}" style="width:80px" /></td>
               <td><button type="button" class="secondary" data-cikar="${idx}">Sil</button></td></tr>`;
           })
           .join('')
@@ -138,12 +138,12 @@
           ${
             hedefler.length
               ? `<div class="form-grid">
-                  <div><label>Alıcı Şube</label><select id="tr-hedef">${hedefler.map((s) => `<option value="${s.id}">${UI.esc(s.ad)}</option>`).join('')}</select></div>
-                  <div><label>Ürün</label>${window.UrunSecici.html({ id: 'tr-ilac', filtre: 'stokta' })}</div>
+                  <div><label for="tr-hedef">Alıcı Şube</label><select id="tr-hedef">${hedefler.map((s) => `<option value="${s.id}">${UI.esc(s.ad)}</option>`).join('')}</select></div>
+                  <div><label for="tr-ilac-ara">Ürün</label>${window.UrunSecici.html({ id: 'tr-ilac', filtre: 'stokta' })}</div>
                   <div><label>&nbsp;</label><button type="button" class="secondary" id="tr-ekle">+ Ekle</button></div>
                 </div>
                 <table style="margin-top:10px"><thead><tr><th>Ürün</th><th class="num">Stok</th><th class="num">Gönderilecek</th><th></th></tr></thead><tbody id="tr-kalemler"></tbody></table>
-                <div><label>Açıklama</label><input id="tr-aciklama" placeholder="örn. Merkez depodan takviye" /></div>
+                <div><label for="tr-aciklama">Açıklama</label><input id="tr-aciklama" placeholder="örn. Merkez depodan takviye" /></div>
                 <button id="tr-gonder" style="margin-top:10px">Transferi Gönder</button>
                 <p class="form-ipucu">Gönderilen ürünler SKT'si en yakın partilerden düşer; alıcı şubeye aynı parti no ve SKT ile girer.</p>`
               : '<p class="empty-state">Transfer için en az iki şube olmalı.</p>'

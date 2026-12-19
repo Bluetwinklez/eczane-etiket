@@ -38,10 +38,10 @@
       const defterCiz = (hedef) => {
         hedef.innerHTML = `
           <div class="toolbar">
-            <input id="its-bas" style="width:auto" type="date" value="${yerel(new Date(bugun.getFullYear(), bugun.getMonth(), 1))}" />
-            <input id="its-bit" style="width:auto" type="date" value="${yerel(bugun)}" />
-            <select id="its-tip" style="width:auto"><option value="">Tüm işlemler</option><option value="giris">Giriş</option><option value="satis">Satış</option><option value="iade">İade</option></select>
-            <input id="its-seri" style="width:auto" placeholder="Seri no" />
+            <input id="its-bas" style="width:auto" type="date" aria-label="${WebDil.t('Başlangıç tarihi')}" value="${yerel(new Date(bugun.getFullYear(), bugun.getMonth(), 1))}" />
+            <input id="its-bit" style="width:auto" type="date" aria-label="${WebDil.t('Bitiş tarihi')}" value="${yerel(bugun)}" />
+            <select id="its-tip" aria-label="${WebDil.t('İşlem tipi')}" style="width:auto"><option value="">Tüm işlemler</option><option value="giris">Giriş</option><option value="satis">Satış</option><option value="iade">İade</option></select>
+            <input id="its-seri" style="width:auto" placeholder="Seri no" aria-label="${WebDil.t('Seri no')}" />
             <button id="its-ara" class="secondary">Göster</button>
             <div class="spacer"></div>
             <a id="its-csv" style="text-decoration:none" download><button type="button" class="secondary">CSV</button></a>
@@ -89,8 +89,8 @@
           <div class="card">
             <h3>İTS stok listesi ile karşılaştır</h3>
             <p class="form-ipucu">İTS ekranından indirdiğiniz stok listesini (CSV / metin) yükleyin ya da yapıştırın. İlk kolon GTIN/barkod, varsa ikinci kolon adet olmalı; adet yoksa her satır bir kutu sayılır.</p>
-            <input id="its-dosya" type="file" accept=".csv,.txt,text/csv,text/plain" />
-            <textarea id="its-metin" rows="6" placeholder="GTIN;Adet&#10;08699504010012;12"></textarea>
+            <input id="its-dosya" type="file" accept=".csv,.txt,text/csv,text/plain" aria-label="${WebDil.t('İTS stok dosyası')}" />
+            <textarea id="its-metin" rows="6" placeholder="GTIN;Adet&#10;08699504010012;12" aria-label="${WebDil.t('İTS stok listesi')}"></textarea>
             <div class="modal-actions"><button id="its-karsilastir">Karşılaştır</button></div>
           </div>
           <div class="stat-row" id="its-es-ozet"></div>
