@@ -5,6 +5,10 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.63]
+
+- Yeni kurulumda program ilk kez daha hızlı açılıyor (boş veritabanında yaklaşık yarım saniye daha kısa).
+
 ## [1.14.62]
 
 ### Fatura

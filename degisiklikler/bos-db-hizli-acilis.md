@@ -1,1 +1,0 @@
-- Yeni kurulumda program ilk kez daha hızlı açılıyor (boş veritabanında yaklaşık yarım saniye daha kısa).
