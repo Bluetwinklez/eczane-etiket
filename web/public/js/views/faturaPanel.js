@@ -890,6 +890,59 @@
     }
   }
 
+  // ---- Ödeme takvimi (haftalık görünüm; para birimleri ayrı gösterilir) ----
+  const ODEME_ROZET = { pesin: ['ok', 'Peşin'], vadeli: ['warn', 'Vadeli'], haftalik: ['operasyon-mavi', 'Haftalık'], belirsiz: ['muted', 'Belirsiz'] };
+  const odemeRozetiHtml = (sekli) => {
+    const [sinif, ad] = ODEME_ROZET[sekli] || ODEME_ROZET.belirsiz;
+    return `<span class="badge ${sinif}">${ad}</span>`;
+  };
+  const gunAy = (s) => {
+    const m = String(s || '').match(/^\d{4}-(\d{2})-(\d{2})/);
+    return m ? `${m[2]}.${m[1]}` : '—';
+  };
+  const toplamlarHtml = (liste) => {
+    const parcalar = (liste || []).filter((g) => Number(g.kurus) !== 0 || Number(g.tutar) !== 0).map((g) => tlBicim(g.tutar, g.para_birimi));
+    return parcalar.length ? esc(parcalar.join(' · ')) : '—';
+  };
+  const takvimKayitTablosu = (kayitlar) => (kayitlar?.length
+    ? `<div class="tablo-kaydir"><table><thead><tr><th>Tedarikçi</th><th>Belge no</th><th>Vade</th><th>Ödeme şekli</th><th class="num">Kalan</th></tr></thead><tbody>
+        ${kayitlar.map((k) => `<tr><td>${esc(k.firma_adi || '—')}</td><td>${esc(k.belge_no || '—')}</td>
+          <td>${esc(tarihBicim(k.vade))}${k.gecikmis ? ' <span class="badge danger">Gecikti</span>' : ''}</td>
+          <td>${odemeRozetiHtml(k.odeme_sekli)}</td>
+          <td class="num"><b>${tlBicim(k.kalan, k.para_birimi || 'TRY')}</b></td></tr>`).join('')}
+      </tbody></table></div>`
+    : '');
+  async function odemeTakvimiCiz(el) {
+    el.innerHTML = '<p class="form-ipucu">Ödeme takvimi yükleniyor…</p>';
+    let t;
+    try {
+      t = await Api.get('/api/faturalar/odeme-takvimi');
+    } catch (err) {
+      if (el.isConnected && (err.status === 403 || err.data?.status === 403)) el.innerHTML = "";
+      else if (el.isConnected) el.innerHTML = `<p class="form-ipucu" role="alert">Ödeme takvimi yüklenemedi: ${esc(err.message)}</p>`;
+      return;
+    }
+    if (!el.isConnected) return;
+    const gecikmis = t.gecikmis || { kayitlar: [], toplamlar: [] };
+    const haftalar = (t.haftalar || []).map((h, i) => {
+      const depolar = (h.haftalik_depolar || []).map((d) => `<li>${esc(d.firma_adi || '—')} · ${esc(d.odeme_gunu_adi || '')} · ${esc(d.adet)} adet · <b>${toplamlarHtml(d.toplamlar)}</b></li>`).join('');
+      return `<section class="card" style="margin-top:10px">
+        <h4 style="margin:0 0 6px">${esc(gunAy(h.bas))} – ${esc(gunAy(h.bit))}${h.bu_hafta || i === 0 ? ' <span class="badge ok">Bu hafta</span>' : ''}
+          <small class="form-ipucu" style="margin-left:8px">Toplam: ${toplamlarHtml(h.toplamlar)}</small></h4>
+        ${h.kayitlar?.length ? takvimKayitTablosu(h.kayitlar) : '<p class="form-ipucu">Ödeme yok</p>'}
+        ${depolar ? `<h5 style="margin:10px 0 4px">Haftalık ödemeli depolar</h5><ul class="fa-takvim-depolar">${depolar}</ul>` : ''}
+      </section>`;
+    }).join('');
+    el.innerHTML = `<div class="card" id="fa-odeme-takvimi-kart">
+        <h3 style="margin-top:0">Ödeme takvimi</h3>
+        ${gecikmis.kayitlar?.length ? `<section class="card" style="border-left:4px solid var(--danger)">
+          <h4 style="margin:0 0 6px"><span class="badge danger">Gecikmiş</span> <small class="form-ipucu" style="margin-left:8px">Toplam: ${toplamlarHtml(gecikmis.toplamlar)}</small></h4>
+          ${takvimKayitTablosu(gecikmis.kayitlar)}</section>` : '<p class="form-ipucu">Gecikmiş ödeme yok.</p>'}
+        ${haftalar}
+        ${t.vadesiz?.adet ? `<p class="form-ipucu" style="margin-top:10px">Vadesi belirsiz ${esc(t.vadesiz.adet)} belge var · ${toplamlarHtml(t.vadesiz.toplamlar)}</p>` : ''}
+      </div>`;
+  }
+
   // ---- Ödemeler ve Vadeler sekmesi ----
   async function odemelerCiz(container, { vadeAralik = '30' } = {}) {
     let secili = vadeAralik || '30';
@@ -904,7 +957,9 @@
           <a class="dugme secondary" id="fa-ted-vade-link" href="#tedarikciler?vade=${encodeURIComponent(secili)}">Tedarikçilerde Ödeme Kaydet →</a>
         </div>
         <div id="fa-vade-sonuc" aria-live="polite">Yükleniyor…</div>
-      </div>`;
+      </div>
+      <div id="fa-odeme-takvimi" style="margin-top:12px"></div>`;
+    odemeTakvimiCiz(container.querySelector('#fa-odeme-takvimi')).catch(() => {});
     const sel = container.querySelector('#fa-vade-aralik');
     const sonuc = container.querySelector('#fa-vade-sonuc');
     const link = container.querySelector('#fa-ted-vade-link');

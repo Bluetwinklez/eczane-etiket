@@ -416,6 +416,8 @@ function cariTersKayitOlustur({ hareket, subeId, kullanici, gerekce, faturaId = 
       };
     }
   }
+  // Faturayla birlikte otomatik yazılan peşin ödeme borçla birlikte geri alınır (elle yapılan ödemeler dokunulmaz)
+  if (hareket.tip === 'fatura') require('./odemeSekliServis').pesinOdemeGeriAl({ hareketId: hareket.id, subeId, kullaniciId: kullanici?.id ?? null });
   const tahsis = aktifOdemeTahsisiVarMi(subeId, hareket.tedarikci_id, hareket.id);
   if (tahsis) {
     return {

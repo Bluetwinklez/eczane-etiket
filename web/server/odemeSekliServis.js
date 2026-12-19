@@ -1,0 +1,278 @@
+// Fatura ödeme şekli: veritabanı tarafı. Tespiti faturaya yazar, peşin faturanın ödeme hareketini cariye işler/geri alır,
+// ödeme takvimini ve liste süzgeçlerinin "ödenmemiş / bu hafta / gecikmiş" kümelerini hesaplar. Her sorgu şube kapsamlıdır.
+const { db } = require('./db');
+const { kurus, para, paraBirimi } = require('./faturaMaliyet');
+const { yerelGun } = require('./zaman');
+const OS = require('./odemeSekli');
+
+const TERS_YOK = `ters_hareket_id IS NULL AND ters_odeme_id IS NULL`;
+
+// Faturadaki satıcı: önce vergi numarası, sonra aynı ad (tr-TR katlamalı)
+function faturaTedarikcisi(f) {
+  const vkn = String(f?.tedarikci_vkn || '').replace(/\D/g, '');
+  if (/^\d{10,11}$/.test(vkn)) {
+    const t = db.prepare('SELECT * FROM tedarikciler WHERE vergi_no = ? ORDER BY id LIMIT 1').get(vkn);
+    if (t) return t;
+  }
+  const ad = OS.katla(f?.tedarikci_ad).replace(/\s+/g, ' ').trim();
+  if (!ad) return null;
+  return db.prepare('SELECT * FROM tedarikciler ORDER BY id').all().find((t) => OS.katla(t.firma_adi).replace(/\s+/g, ' ').trim() === ad) || null;
+}
+
+function sonucuYaz(id, subeId, s, belgeVadesi) {
+  db.prepare(`UPDATE faturalar SET odeme_sekli = ?, odeme_sekli_kaynak = ?, odeme_sekli_dayanak = ?, odeme_araci = ?,
+      vade_tarihi = ?, vade_hesaplanan = ? WHERE id = ? AND sube_id = ?`)
+    .run(s.odeme_sekli, s.kaynak, s.dayanak, s.odeme_sekli === 'pesin' ? s.arac || null : null,
+      s.vade_tarihi || null, s.vade_tarihi && s.vade_tarihi !== belgeVadesi ? 1 : 0, id, subeId);
+}
+
+// Okuma/düzenleme sonrası otomatik tespit. Kullanıcının seçimi ezilmez; UBL bulgusu yalnız yeni UBL bilgisiyle değişir.
+function odemeSekliniTespitEt(faturaId, subeId, { ubl = null, kullaniciVadesi = null } = {}) {
+  const f = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, subeId);
+  if (!f || f.odeme_sekli_kaynak === 'kullanici' || (f.odeme_sekli_kaynak === 'ubl' && !ubl)) return f ? sekliOku(f) : null;
+  const elle = OS.gecerliGun(kullaniciVadesi) ? kullaniciVadesi : null;
+  const belgeVadesi = elle || (f.vade_hesaplanan ? null : (OS.gecerliGun(f.vade_tarihi) ? f.vade_tarihi : null));
+  const metin = [f.ocr_metin, f.notlar].filter((x) => typeof x === 'string' && x.trim()).join('\n');
+  const s = OS.odemeSekliBelirle({ ubl, metin, tarih: f.tarih, belge_vadesi: belgeVadesi, kullanici_vadesi: elle, tedarikci: faturaTedarikcisi(f) });
+  sonucuYaz(f.id, subeId, s, belgeVadesi);
+  return { odeme_sekli: s.odeme_sekli, odeme_sekli_kaynak: s.kaynak, odeme_sekli_dayanak: s.dayanak, vade_tarihi: s.vade_tarihi || null };
+}
+
+const sekliOku = (f) => ({
+  odeme_sekli: f.odeme_sekli || 'belirsiz', odeme_sekli_kaynak: f.odeme_sekli_kaynak || null,
+  odeme_sekli_dayanak: f.odeme_sekli_dayanak || null, vade_tarihi: f.vade_tarihi || null
+});
+
+// Girdi denetimi (PUT gövdesi): { odeme_sekli, vade_tarihi? }
+function secimOku(b) {
+  if (!OS.ODEME_SEKILLERI.includes(b?.odeme_sekli)) return { hata: 'Ödeme şekli peşin, vadeli, haftalık ya da belirsiz olmalı' };
+  if (b.vade_tarihi !== undefined && b.vade_tarihi !== null && b.vade_tarihi !== '' && !OS.gecerliGun(b.vade_tarihi)) {
+    return { hata: 'Vade tarihi YYYY-AA-GG biçiminde, takvimde olan bir gün olmalı' };
+  }
+  return { odeme_sekli: b.odeme_sekli, vade_tarihi: OS.gecerliGun(b.vade_tarihi) ? b.vade_tarihi : null };
+}
+
+// Kullanıcının seçimi. Vade verilmezse belgedeki vade korunur, yoksa kurala göre hesaplanır.
+function kullaniciSeciminiYaz(f, secim) {
+  const ted = faturaTedarikcisi(f);
+  const belgeVadesi = f.vade_hesaplanan ? null : (OS.gecerliGun(f.vade_tarihi) ? f.vade_tarihi : null);
+  let vade = secim.vade_tarihi || belgeVadesi;
+  const tarih = OS.gecerliGun(f.tarih) ? f.tarih : null;
+  if (!vade && tarih) {
+    if (secim.odeme_sekli === 'pesin') vade = tarih;
+    else if (secim.odeme_sekli === 'haftalik') vade = OS.haftalikVade(tarih, Number(ted?.haftalik_odeme_gunu));
+    else if (secim.odeme_sekli === 'vadeli') vade = OS.gunEkle(tarih, OS.vadeGunuGecerli(Number(ted?.vade_gun)) ? Number(ted.vade_gun) : 30);
+  }
+  if (secim.odeme_sekli === 'pesin' && secim.vade_tarihi === null && tarih) vade = tarih;
+  const s = { odeme_sekli: secim.odeme_sekli, kaynak: 'kullanici', dayanak: 'Elle seçildi', arac: f.odeme_araci || null, vade_tarihi: vade };
+  sonucuYaz(f.id, f.sube_id, s, secim.vade_tarihi || belgeVadesi);
+  return s;
+}
+
+// ---- Peşin fatura: borç hareketiyle birlikte aynı tutarda ödeme hareketi (tahsisli, bakiye etkisi sıfır)
+const pesinAnahtari = (hareketId) => `pesin:${hareketId}`;
+
+function pesinOdemesi(subeId, hareketId) {
+  const a = pesinAnahtari(hareketId);
+  return db.prepare(`SELECT o.* FROM tedarikci_hareketleri o WHERE o.sube_id = ? AND (o.istek_anahtari = ? OR o.istek_anahtari LIKE ?)
+    AND NOT EXISTS (SELECT 1 FROM tedarikci_hareketleri r WHERE r.sube_id = o.sube_id AND r.ters_odeme_id = o.id)
+    ORDER BY o.id DESC LIMIT 1`).get(subeId, a, a + ':%') || null;
+}
+
+// Çağıran açık işlem içindedir. Fatura peşin değilse, TL değilse ya da ödeme zaten yazılmışsa bir şey yapmaz.
+function pesinOdemeYaz({ hareketId, faturaId, subeId, kullaniciId = null }) {
+  const h = db.prepare(`SELECT * FROM tedarikci_hareketleri WHERE id = ? AND sube_id = ? AND tip = 'fatura' AND ${TERS_YOK}`).get(hareketId, subeId);
+  const f = faturaId ? db.prepare('SELECT id, odeme_sekli, odeme_araci, para_birimi FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, subeId) : null;
+  if (!h || !f || f.odeme_sekli !== 'pesin') return null;
+  if ((paraBirimi(f.para_birimi) || 'TRY') !== 'TRY') return { atlandi: 'doviz' };
+  const tutar = kurus(h.tutar);
+  if (tutar === null || tutar <= 0n) return null;
+  // Aynı borç için ikinci (geri alınmamış) peşin ödeme yazılmaz. Geri alınmış olan varsa sıra numaralı yeni anahtar kullanılır;
+  // benzersiz istek anahtarı dizini aynı anahtarla çift yazımı veritabanında da engeller.
+  const onceki = pesinOdemesi(subeId, h.id);
+  if (onceki) return { odeme_id: onceki.id, zaten: true };
+  const eskiler = db.prepare('SELECT COUNT(*) AS n FROM tedarikci_hareketleri WHERE sube_id = ? AND tedarikci_id = ? AND (istek_anahtari = ? OR istek_anahtari LIKE ?)')
+    .get(subeId, h.tedarikci_id, pesinAnahtari(h.id), pesinAnahtari(h.id) + ':%').n;
+  const anahtar = eskiler ? `${pesinAnahtari(h.id)}:${eskiler}` : pesinAnahtari(h.id);
+  const tahsis = JSON.stringify([{ fatura_hareket_id: h.id, tutar_kurus: Number(tutar) }]);
+  const id = Number(db.prepare(`INSERT INTO tedarikci_hareketleri
+    (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, odeme_sekli, aciklama, kullanici_id, tahsis_verisi, istek_anahtari)
+    VALUES (?, ?, 'odeme', ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    h.tedarikci_id, subeId, para(tutar), h.belge_no, h.belge_tarihi, f.odeme_araci || 'nakit',
+    `Peşin ödeme (Alış Faturaları #${f.id})`, kullaniciId, tahsis, anahtar
+  ).lastInsertRowid);
+  return { odeme_id: id };
+}
+
+// Borç ters kayda girerken (stok girişi geri alma, ters işlem, ödeme şekli değişimi) otomatik peşin ödeme de geri alınır.
+function pesinOdemeGeriAl({ hareketId, subeId, kullaniciId = null, belgeTarihi = null }) {
+  const o = pesinOdemesi(subeId, hareketId);
+  if (!o) return null;
+  const gun = [OS.gecerliGun(o.belge_tarihi) ? o.belge_tarihi : null, belgeTarihi || yerelGun()].filter(Boolean).sort().at(-1);
+  const id = Number(db.prepare(`INSERT INTO tedarikci_hareketleri
+    (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, odeme_sekli, aciklama, kullanici_id, ters_odeme_id)
+    VALUES (?, ?, 'odeme', ?, ?, ?, 'geri_alma', ?, ?, ?)`).run(
+    o.tedarikci_id, subeId, -o.tutar, o.belge_no, gun, 'Peşin ödeme geri alındı', kullaniciId, o.id
+  ).lastInsertRowid);
+  return { ters_odeme_id: id, odeme_id: o.id };
+}
+
+// Faturanın cari borç hareketi (geri alınmamış)
+function faturaHareketi(f) {
+  return db.prepare(`SELECT h.* FROM tedarikci_hareketleri h
+    LEFT JOIN mal_kabulleri mk ON mk.id = h.mal_kabul_id AND mk.sube_id = h.sube_id
+    WHERE h.sube_id = ? AND h.tip = 'fatura' AND h.tutar > 0 AND h.${TERS_YOK.replace(' AND ', ' AND h.')}
+      AND (h.id = ? OR h.fatura_id = ? OR mk.fatura_id = ? OR (? IS NOT NULL AND h.mal_kabul_id = ?))
+      AND NOT EXISTS (SELECT 1 FROM tedarikci_hareketleri r WHERE r.sube_id = h.sube_id AND r.ters_hareket_id = h.id)
+    ORDER BY h.id LIMIT 1`).get(f.sube_id, f.tedarikci_hareket_id ?? -1, f.id, f.id, f.mal_kabul_id ?? null, f.mal_kabul_id ?? null) || null;
+}
+
+// Cariye işlenmiş faturada ödeme şekli değişince: peşine geçen için ödeme yazılır, peşinden çıkan için geri alınır,
+// borcun vadesi yeni vadeye çekilir.
+function cariyiEsitle(f, kullaniciId) {
+  const h = faturaHareketi(f);
+  if (!h) return { cari: false };
+  const guncel = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(f.id, f.sube_id);
+  if (guncel.vade_tarihi && guncel.vade_tarihi !== h.vade_tarihi) {
+    db.prepare('UPDATE tedarikci_hareketleri SET vade_tarihi = ? WHERE id = ? AND sube_id = ?').run(guncel.vade_tarihi, h.id, f.sube_id);
+  }
+  if (guncel.odeme_sekli === 'pesin') return { cari: true, ...(pesinOdemeYaz({ hareketId: h.id, faturaId: f.id, subeId: f.sube_id, kullaniciId }) || {}) };
+  return { cari: true, ...(pesinOdemeGeriAl({ hareketId: h.id, subeId: f.sube_id, kullaniciId }) || {}) };
+}
+
+// ---- Ödeme takvimi ve süzgeç kümeleri
+function tedarikciHaritasi() {
+  return new Map(db.prepare('SELECT id, firma_adi, vergi_no, vade_gun, varsayilan_odeme_sekli, haftalik_odeme_gunu FROM tedarikciler').all()
+    .map((t) => [t.id, t]));
+}
+
+// Haftalık ödemeli depoda açık borç, fatura açıkça vadeli/peşin değilse bir sonraki ödeme gününde ödenecek sayılır.
+function etkinVade(vade, belgeGunu, faturaSekli, ted) {
+  if (ted?.varsayilan_odeme_sekli !== 'haftalik' || faturaSekli === 'vadeli' || faturaSekli === 'pesin') return vade;
+  const h = OS.haftalikVade(belgeGunu, Number(ted.haftalik_odeme_gunu));
+  return h && (!vade || h < vade) ? h : vade;
+}
+
+const SAYILAN_BELGE = "COALESCE(belge_turu, belge_tipi, 'alis') IN ('alis', 'hizmet', 'genel_gider')";
+
+// Açık (ödenmemiş) borçlar: cari hesaptaki açık belgeler + cariye/stoğa henüz işlenmemiş onaylı ya da okunmuş faturalar.
+function acikBorclar(subeId) {
+  const { tahsisGorunumu } = require('./odemeTahsis');
+  const ted = tedarikciHaritasi();
+  const faturalar = db.prepare(`SELECT id, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, vade_tarihi, toplam, para_birimi, durum,
+      COALESCE(odeme_sekli, 'belirsiz') AS odeme_sekli, mal_kabul_id, tedarikci_hareket_id
+    FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL`).all(subeId);
+  const kabulFatura = new Map(db.prepare('SELECT id, fatura_id FROM mal_kabulleri WHERE sube_id = ? AND fatura_id IS NOT NULL').all(subeId)
+    .map((k) => [k.id, k.fatura_id]));
+  const faturaById = new Map(faturalar.map((f) => [f.id, f]));
+  const hareketFatura = new Map();
+  for (const f of faturalar) if (f.tedarikci_hareket_id) hareketFatura.set(f.tedarikci_hareket_id, f.id);
+  const kabulden = new Map();
+  for (const f of faturalar) if (f.mal_kabul_id) kabulden.set(f.mal_kabul_id, f.id);
+  // Cariye bağlanmış her fatura (açık ya da kapanmış) — işlenmemiş sayılmasın
+  const bagliFaturalar = new Set();
+  for (const r of db.prepare(`SELECT h.id, h.fatura_id, h.mal_kabul_id FROM tedarikci_hareketleri h WHERE h.sube_id = ? AND h.tip = 'fatura'
+      AND h.ters_hareket_id IS NULL AND NOT EXISTS (SELECT 1 FROM tedarikci_hareketleri r WHERE r.sube_id = h.sube_id AND r.ters_hareket_id = h.id)`).all(subeId)) {
+    const fid = hareketFatura.get(r.id) ?? r.fatura_id ?? kabulFatura.get(r.mal_kabul_id) ?? kabulden.get(r.mal_kabul_id);
+    if (fid) bagliFaturalar.add(fid);
+  }
+  const borclar = [];
+  for (const h of tahsisGorunumu(subeId, null).faturalar) {
+    const kalan = kurus(h.kalan);
+    if (kalan === null || kalan <= 0n) continue;
+    const fid = hareketFatura.get(h.id) ?? h.fatura_id ?? kabulFatura.get(h.mal_kabul_id) ?? kabulden.get(h.mal_kabul_id) ?? null;
+    const f = fid ? faturaById.get(fid) : null;
+    const t = ted.get(h.tedarikci_id);
+    borclar.push({
+      kaynak: 'cari', hareket_id: h.id, fatura_id: f ? f.id : null, tedarikci_id: h.tedarikci_id, firma_adi: h.firma_adi || t?.firma_adi || null,
+      belge_no: h.belge_no || f?.fatura_no || null, belge_gunu: h.hareket_gunu, odeme_sekli: f ? f.odeme_sekli : (t?.varsayilan_odeme_sekli || 'belirsiz'),
+      para_birimi: h.para_birimi, kalan_kurus: kalan, vade: etkinVade(h.vade, h.hareket_gunu, f?.odeme_sekli, t)
+    });
+  }
+  const vknTed = new Map([...ted.values()].filter((t) => t.vergi_no).map((t) => [t.vergi_no, t]));
+  const islenmemis = db.prepare(`SELECT id FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL AND ${SAYILAN_BELGE}
+    AND durum IN ('okundu', 'kontrol', 'onaylandi') AND toplam > 0 AND COALESCE(odeme_sekli, 'belirsiz') <> 'pesin'`).all(subeId);
+  for (const { id } of islenmemis) {
+    if (bagliFaturalar.has(id)) continue;
+    const f = faturaById.get(id);
+    const t = vknTed.get(String(f.tedarikci_vkn || '').replace(/\D/g, '')) || null;
+    const kalan = kurus(f.toplam);
+    if (kalan === null || kalan <= 0n) continue;
+    const gun = OS.gecerliGun(f.tarih) ? f.tarih : null;
+    borclar.push({
+      kaynak: 'fatura', hareket_id: null, fatura_id: f.id, tedarikci_id: t?.id ?? null, firma_adi: t?.firma_adi || f.tedarikci_ad || null,
+      belge_no: f.fatura_no || null, belge_gunu: gun, odeme_sekli: f.odeme_sekli, para_birimi: paraBirimi(f.para_birimi) || 'TRY',
+      kalan_kurus: kalan, vade: etkinVade(OS.gecerliGun(f.vade_tarihi) ? f.vade_tarihi : null, gun, f.odeme_sekli, t)
+    });
+  }
+  return { borclar, ted };
+}
+
+function toplamlar(kayitlar) {
+  const m = new Map();
+  for (const k of kayitlar) m.set(k.para_birimi, (m.get(k.para_birimi) || 0n) + k.kalan_kurus);
+  return [...m].sort(([a], [b]) => (a === 'TRY' ? -1 : b === 'TRY' ? 1 : a.localeCompare(b)))
+    .map(([para_birimi, t]) => ({ para_birimi, kurus: Number(t), tutar: para(t) }));
+}
+
+const disaVer = (k, bugun) => ({ ...k, kalan_kurus: Number(k.kalan_kurus), kalan: para(k.kalan_kurus), gecikmis: Boolean(k.vade && k.vade < bugun) });
+const sirala = (a, b) => (a.vade || '9999').localeCompare(b.vade || '9999') || String(a.firma_adi || '').localeCompare(String(b.firma_adi || ''), 'tr-TR');
+
+// Önümüzdeki N hafta (pazartesi-pazar); bu haftanın bugünden önceki günleri "gecikmiş" kovasındadır.
+function odemeTakvimi(subeId, { bugun = yerelGun(), hafta = 4, yakinGun = 3 } = {}) {
+  const { borclar, ted } = acikBorclar(subeId);
+  const gecikmis = borclar.filter((k) => k.vade && k.vade < bugun).sort(sirala);
+  const haftalar = [];
+  let bas = OS.haftaBasi(bugun);
+  for (let i = 0; i < hafta; i++) {
+    const bit = OS.gunEkle(bas, 6);
+    const kayitlar = borclar.filter((k) => k.vade && k.vade >= bugun && k.vade >= bas && k.vade <= bit).sort(sirala);
+    const depolar = new Map();
+    for (const k of kayitlar) {
+      const t = k.tedarikci_id ? ted.get(k.tedarikci_id) : null;
+      if (k.odeme_sekli !== 'haftalik' && t?.varsayilan_odeme_sekli !== 'haftalik') continue;
+      const anahtar = k.tedarikci_id ?? `ad:${k.firma_adi}`;
+      if (!depolar.has(anahtar)) {
+        depolar.set(anahtar, { tedarikci_id: k.tedarikci_id, firma_adi: k.firma_adi, odeme_gunu: t?.haftalik_odeme_gunu ?? null,
+          odeme_gunu_adi: OS.HAFTA_GUNLERI[t?.haftalik_odeme_gunu] || null, kayitlar: [] });
+      }
+      depolar.get(anahtar).kayitlar.push(k);
+    }
+    haftalar.push({
+      bas, bit, bu_hafta: i === 0,
+      kayitlar: kayitlar.map((k) => disaVer(k, bugun)),
+      toplamlar: toplamlar(kayitlar),
+      haftalik_depolar: [...depolar.values()].map((d) => ({ ...d, adet: d.kayitlar.length, tarih: d.kayitlar.map((k) => k.vade).sort().at(-1),
+        toplamlar: toplamlar(d.kayitlar), kayitlar: undefined }))
+    });
+    bas = OS.gunEkle(bas, 7);
+  }
+  const yakinSinir = OS.gunEkle(bugun, yakinGun);
+  const yakin = borclar.filter((k) => k.vade && k.vade >= bugun && k.vade <= yakinSinir).sort(sirala);
+  const vadesiz = borclar.filter((k) => !k.vade);
+  return {
+    bugun, hafta_sayisi: hafta,
+    gecikmis: { kayitlar: gecikmis.map((k) => disaVer(k, bugun)), toplamlar: toplamlar(gecikmis) },
+    haftalar,
+    yaklasan: { gun: yakinGun, sinir: yakinSinir, adet: yakin.length, kayitlar: yakin.map((k) => disaVer(k, bugun)), toplamlar: toplamlar(yakin) },
+    vadesiz: { adet: vadesiz.length, toplamlar: toplamlar(vadesiz) }
+  };
+}
+
+// Liste süzgeci: ödeme durumuna uyan fatura kimlikleri
+const ODEME_DURUM_SUZGECLERI = ['odenmemis_vadeli', 'bu_hafta', 'gecikmis'];
+function odemeDurumuFaturalari(subeId, suzgec, bugun = yerelGun()) {
+  const { borclar } = acikBorclar(subeId);
+  const haftaSonu = OS.gunEkle(OS.haftaBasi(bugun), 6);
+  const uygun = borclar.filter((k) => k.fatura_id && (
+    suzgec === 'odenmemis_vadeli' ? ['vadeli', 'haftalik'].includes(k.odeme_sekli)
+      : suzgec === 'bu_hafta' ? k.vade && k.vade >= bugun && k.vade <= haftaSonu
+        : suzgec === 'gecikmis' ? k.vade && k.vade < bugun : false));
+  return [...new Set(uygun.map((k) => k.fatura_id))];
+}
+
+module.exports = {
+  faturaTedarikcisi, odemeSekliniTespitEt, secimOku, kullaniciSeciminiYaz, sekliOku,
+  pesinOdemeYaz, pesinOdemeGeriAl, pesinOdemesi, faturaHareketi, cariyiEsitle,
+  etkinVade, acikBorclar, odemeTakvimi, ODEME_DURUM_SUZGECLERI, odemeDurumuFaturalari
+};

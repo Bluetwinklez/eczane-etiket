@@ -44,7 +44,7 @@ const {
 } = require('../faturaKimligi');
 const FB = require('../faturaBelge');
 const {
-  faturaYetki, baslikKontrolu, revizyonOku, gerekceOku, sayfaOnbellekBasliklari, etagYaz,
+  FATURA_YETKILERI, faturaYetki, baslikKontrolu, revizyonOku, gerekceOku, sayfaOnbellekBasliklari, etagYaz,
   anlikGoruntu, bagliMaliHareket, revizyonArtir, revizyonCakismasiYaniti, tersIslemVarMi, olayKaydet, gecmisListele
 } = require('../faturaGecmisi');
 const {
@@ -57,8 +57,12 @@ const {
   ocrMetniTemizle, etiketleriCoz, arsivAra, urunBelgeleri, arsivBilgisiGuncelle
 } = require('../faturaArsiv');
 
+const OSS = require('../odemeSekliServis');
+const { ODEME_SEKILLERI, ODEME_SEKLI_ADI, tedarikciVadesi } = require('../odemeSekli');
+
 const router = express.Router();
 router.use(baslikKontrolu);
+const faturaYetkiliMi = (user, islem) => require('../auth').rolUygunMu(user, FATURA_YETKILERI[islem]);
 const EN_FAZLA_SAYFA = 6;
 const SAYFA_SINIRI = 4 * 1024 * 1024;
 
@@ -221,6 +225,11 @@ function kalemleriYaz(faturaId, kalemler, baglantilar = [], tedarikci = null, ka
     db.prepare('DELETE FROM fatura_kalemleri WHERE fatura_id = ?').run(faturaId);
   }
 }
+// Ödeme şekli tespiti (peşin/vadeli/haftalık); kullanıcının seçimi korunur
+function odemeTespiti(id, ubl = null) {
+  const f = db.prepare('SELECT sube_id FROM faturalar WHERE id = ?').get(id);
+  if (f) OSS.odemeSekliniTespitEt(id, f.sube_id, { ubl });
+}
 function basligiYaz(id, b, ek = {}) {
   const alanlar = { ...b, ...ek, guncelleme: new Date().toISOString().slice(0, 19).replace('T', ' ') };
   const izinli = [
@@ -326,6 +335,7 @@ function yerelOcrAlanlariniYaz(id, sonuc, okuyan = 'yerel-ocr', metin = null) {
   if (sonuc.belge_tipi === 'iade' || sonuc.belge_tipi === 'fiyat_farki') {
     db.prepare('UPDATE faturalar SET belge_tipi = ?, belge_turu = ? WHERE id = ?').run(sonuc.belge_tipi, sonuc.belge_tipi, id);
   }
+  odemeTespiti(id);
   return { durum, uyarilar };
 }
 function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, beklenenRevizyon = null, gerekce = null, konumlar = null, motor = null, metin = null } = {}) {
@@ -447,6 +457,7 @@ function fotoFaturaKaydet({ otomatikStok = false, kullanici, resimler, qr, qrMet
       const arsivMetni = ocrMetniTemizle(ocrMetin);
       if (arsivMetni) db.prepare('UPDATE faturalar SET ocr_metin = ? WHERE id = ?').run(arsivMetni, id);
     }
+    if (!yerelSonuc) odemeTespiti(id);
     const k = klasor(id);
     fs.mkdirSync(path.dirname(k), { recursive: true });
     fs.mkdirSync(k);
@@ -592,6 +603,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
       if (veri.baslik.belge_tipi === 'iade' || veri.baslik.belge_tipi === 'fiyat_farki') {
         db.prepare('UPDATE faturalar SET belge_tipi = ?, belge_turu = ? WHERE id = ?').run(veri.baslik.belge_tipi, veri.baslik.belge_tipi, id);
       }
+      odemeTespiti(id);
       const sonraki = anlikGoruntu(faturaGetir(id, f.sube_id), kalemlerGetir(id));
       olayKaydet({
         faturaId: id, subeId: f.sube_id, revizyon: art.revizyon, islemTuru: 'yz_oku',
@@ -882,6 +894,7 @@ router.post('/elle', faturaYetki('yukle'), (req, res) => {
   if (kaynakSonuc.hata) return res.status(kaynakSonuc.durum || 400).json({ error: kaynakSonuc.hata, ...(kaynakSonuc.kod ? { kod: kaynakSonuc.kod } : {}) });
   const ff = fiyatFarkiCoz(b, null, tur.belge_turu);
   if (ff.hata) return res.status(400).json({ error: ff.hata });
+  if (b.odeme_sekli !== undefined && OSS.secimOku(b).hata) return res.status(400).json({ error: OSS.secimOku(b).hata });
   if (no && ted && db.prepare("SELECT 1 FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL AND fatura_no = ? AND COALESCE(tedarikci_ad, '') = ?").get(req.user.sube_id, no, ted)) {
     return res.status(409).json({ error: 'Bu tedarikçinin bu numaralı faturası zaten var', kod: 'mukerrer' });
   }
@@ -901,6 +914,10 @@ router.post('/elle', faturaYetki('yukle'), (req, res) => {
       ff.fiyat_farki_yonu, ff.fiyat_farki_matrah, ff.fiyat_farki_kdv, ff.fiyat_farki_toplam
     ).lastInsertRowid
   );
+  if (b.odeme_sekli !== undefined) {
+    const secim = OSS.secimOku(b);
+    if (!secim.hata) OSS.kullaniciSeciminiYaz(faturaGetir(id, req.user.sube_id), secim);
+  } else odemeTespiti(id);
   const olusan = faturaGetir(id, req.user.sube_id);
   olayKaydet({
     faturaId: id, subeId: req.user.sube_id, revizyon: olusan.revizyon, islemTuru: 'olusturma',
@@ -971,6 +988,7 @@ function xmlIceriAl(dosya, { otomatikStok = false, subeId, kullaniciId, klasorde
     const uyarilar = [...(f.uyarilar || []), ...kayitUyarilari(veri, true).filter((u) => !/okunamadı/.test(u))];
     const durum = uyarilar.length ? 'kontrol' : 'okundu';
     basligiYaz(id, veri.baslik, { okuyan: depodan ? 'depo' : 'e-fatura', uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, durum });
+    odemeTespiti(id, b.odeme || null);
     ozetBagla({ id, sube_id: subeId }, ozet);
     const ozgunKayit = ozgunYaz(id);
     const olusan = faturaGetir(id, subeId);
@@ -1134,6 +1152,14 @@ function listeSorgusu(subeId, query) {
   if (durum !== 'iptal' && tekDeger(query.iptaller) !== '1') kosul.push('iptal_tarihi IS NULL');
   const tip = tekDeger(query.belge_turu) || tekDeger(query.tip);
   if (TUM_BELGE_TURLERI.includes(tip)) (kosul.push(`${BELGE_TURU_SQL} = ?`), p.push(tip));
+  const odemeSekli = tekDeger(query.odeme_sekli);
+  if (ODEME_SEKILLERI.includes(odemeSekli)) (kosul.push("COALESCE(odeme_sekli, 'belirsiz') = ?"), p.push(odemeSekli));
+  // Ödeme durumu hızlı süzgeçleri: kümeler cari tahsis görünümünden hesaplanır (şube kapsamlı)
+  const odemeDurumu = tekDeger(query.odeme_durumu);
+  if (OSS.ODEME_DURUM_SUZGECLERI.includes(odemeDurumu)) {
+    kosul.push('id IN (SELECT value FROM json_each(?))');
+    p.push(JSON.stringify(OSS.odemeDurumuFaturalari(subeId, odemeDurumu)));
+  }
   const tedarikci = tekDeger(query.tedarikci).slice(0, 200);
   if (tedarikci) (kosul.push("COALESCE(tedarikci_ad, '') = ?"), p.push(tedarikci === '—' ? '' : tedarikci));
   const alan = Object.hasOwn(SIRALAMA, tekDeger(query.sirala)) ? tekDeger(query.sirala) : 'tarih';
@@ -1149,7 +1175,7 @@ const limitOku = (deger) => {
 const LISTE_ALANLARI = `id, kaynak, klasorden, okuyan, durum, revizyon, iptal_tarihi, iptal_nedeni, mal_kabul_id, tedarikci_hareket_id, ters_islem_hareket_id, siparis_id,
               belge_tipi, ${BELGE_TURU_SQL} AS belge_turu, kaynak_fatura_id, iade_nedeni, fiyat_farki_yonu, fiyat_farki_matrah, fiyat_farki_kdv, fiyat_farki_toplam,
               tedarikci_ad, fatura_no, tarih, vade_tarihi, kdv_haric, kdv, toplam, para_birimi, sayfa_sayisi, olusturma,
-              favori, etiketler, notlar`;
+              favori, etiketler, notlar, COALESCE(odeme_sekli, 'belirsiz') AS odeme_sekli, odeme_sekli_kaynak`;
 function faturalariListele(subeId, query) {
   const { where, p, sira } = listeSorgusu(subeId, query);
   return db
@@ -1302,6 +1328,19 @@ router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
   });
 });
 
+// ---- Ödeme takvimi: önümüzdeki 4 hafta, gecikmişler ayrı, haftalık ödemeli depolar hafta hafta; ?ozet=1 yalnız
+// "yaklaşan ödemeler" (3 gün içinde + gecikmiş) özetini döndürür. Tutarlar kuruş tamsayısıyla ve para birimine göre ayrı.
+router.get('/odeme-takvimi', faturaYetki('goruntule'), (req, res) => {
+  const hafta = Number(tekDeger(req.query.hafta) || 4);
+  const t = OSS.odemeTakvimi(req.user.sube_id, { hafta: Number.isInteger(hafta) && hafta >= 1 && hafta <= 8 ? hafta : 4 });
+  res.set('Cache-Control', 'no-store');
+  if (tekDeger(req.query.ozet) === '1') {
+    return res.json({ bugun: t.bugun, yaklasan: t.yaklasan, gecikmis: { adet: t.gecikmis.kayitlar.length, toplamlar: t.gecikmis.toplamlar,
+      kayitlar: t.gecikmis.kayitlar.slice(0, 20) } });
+  }
+  res.json(t);
+});
+
 // ---- Tedarikci bazinda aylik toplamlar (fatura tarihine gore; okunamayan faturalar sayilmaz) ----
 const AYLIK_TEDARIKCI_SINIRI = 100;
 router.get('/aylik', faturaYetki('goruntule'), (req, res) => {
@@ -1445,16 +1484,16 @@ function disaAktarimVerisi(baglanti, { subeId, query }) {
     const tur = belgeTuruOku(f);
     const iade = tur === 'iade';
     const isaret = iade ? -1 : ['irsaliye', 'hizmet', 'genel_gider'].includes(tur) ? 0 : 1;
-    ozet.push([f.tarih, f.fatura_no, f.tedarikci_ad, f.tedarikci_vkn, f.ettn, f.kdv_haric, f.iskonto, f.kdv, f.toplam, f.para_birimi, ks.length, KAYNAK_ADI[f.kaynak] || f.kaynak, durum, f.vade_tarihi, BELGE_KISA[tur] || 'Alış']);
+    ozet.push([f.tarih, f.fatura_no, f.tedarikci_ad, f.tedarikci_vkn, f.ettn, f.kdv_haric, f.iskonto, f.kdv, f.toplam, f.para_birimi, ks.length, KAYNAK_ADI[f.kaynak] || f.kaynak, durum, f.vade_tarihi, BELGE_KISA[tur] || 'Alış', ODEME_SEKLI_ADI[f.odeme_sekli || 'belirsiz']]);
     // Toplam satiri net alis: iade faturasi duser; irsaliye, hizmet ve genel gider mal alisi sayilmaz
     for (const [a, v] of [['kdv_haric', f.kdv_haric], ['iskonto', f.iskonto], ['kdv', f.kdv], ['toplam', f.toplam]]) t[a] += isaret * (Number(v) || 0);
     t.kalem += ks.length;
     for (const k of ks) kalemler.push([f.tarih, f.fatura_no, f.tedarikci_ad, k.sira, k.urun_adi, k.barkod, k.miktar, k.mf, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, KALEM_DAHIL(k)]);
   }
   const yuvarla = (n) => Math.round(n * 100) / 100;
-  return { faturalar, ozet, kalemler, toplam: ['TOPLAM', `${faturalar.length} fatura`, null, null, null, yuvarla(t.kdv_haric), yuvarla(t.iskonto), yuvarla(t.kdv), yuvarla(t.toplam), null, t.kalem, null, null, null, faturalar.some((f) => f.belge_tipi === 'iade') ? 'Net (iade düşüldü)' : null] };
+  return { faturalar, ozet, kalemler, toplam: ['TOPLAM', `${faturalar.length} fatura`, null, null, null, yuvarla(t.kdv_haric), yuvarla(t.iskonto), yuvarla(t.kdv), yuvarla(t.toplam), null, t.kalem, null, null, null, faturalar.some((f) => f.belge_tipi === 'iade') ? 'Net (iade düşüldü)' : null, null] };
 }
-const OZET_BASLIK = ['Tarih', 'Fatura No', 'Tedarikçi', 'VKN', 'ETTN', 'KDV Hariç', 'İskonto', 'KDV', 'Toplam', 'Para Birimi', 'Kalem Sayısı', 'Kaynak', 'Durum', 'Vade Tarihi', 'Belge Tipi'];
+const OZET_BASLIK = ['Tarih', 'Fatura No', 'Tedarikçi', 'VKN', 'ETTN', 'KDV Hariç', 'İskonto', 'KDV', 'Toplam', 'Para Birimi', 'Kalem Sayısı', 'Kaynak', 'Durum', 'Vade Tarihi', 'Belge Tipi', 'Ödeme Şekli'];
 const KALEM_BASLIK = ['Tarih', 'Fatura No', 'Tedarikçi', 'Sıra', 'Ürün', 'Barkod', 'Miktar', 'MF', 'Birim', 'Birim Fiyat', 'İskonto %', 'KDV %', 'KDV Tutarı', 'Tutar (KDV Hariç)', 'Tutar (KDV Dahil)'];
 const dosyaAdi = (req, uzanti) => {
   const tarih = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(tekDeger(v)) ? tekDeger(v) : '');
@@ -1464,7 +1503,7 @@ const dosyaAdi = (req, uzanti) => {
 function excel(baglanti, veri) {
   const v = disaAktarimVerisi(baglanti, veri);
   return xlsxYaz([
-    { ad: 'Faturalar', satirlar: [OZET_BASLIK, ...v.ozet, ...(v.ozet.length ? [v.toplam] : [])], genislikler: [12, 20, 34, 14, 38, 14, 12, 12, 14, 8, 8, 10, 14, 12, 18] },
+    { ad: 'Faturalar', satirlar: [OZET_BASLIK, ...v.ozet, ...(v.ozet.length ? [v.toplam] : [])], genislikler: [12, 20, 34, 14, 38, 14, 12, 12, 14, 8, 8, 10, 14, 12, 18, 12] },
     { ad: 'Kalemler', satirlar: [KALEM_BASLIK, ...v.kalemler], genislikler: [12, 20, 30, 6, 42, 16, 9, 6, 10, 12, 9, 7, 12, 16, 16] }
   ]);
 }
@@ -1686,6 +1725,50 @@ function cariDurumu(f) {
   const durum = kalan <= 0.005 ? 'odendi' : vade && vade < yerelGun() ? 'gecikti' : 'acik';
   return { tedarikci_id: hareketler[0].tedarikci_id, tutar, kalan, vade_tarihi: vade, durum };
 }
+
+// Ödeme şeklini elle değiştirir (onaydan ya da cariye işlendikten sonra da). Cariye işlenmiş faturada peşine geçince
+// ödeme hareketi yazılır, peşinden çıkınca geri alınır; borcun vadesi yeni vadeye çekilir.
+router.put('/:id/odeme-sekli', faturaYetki('duzenle'), (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const secim = OSS.secimOku(req.body);
+  if (secim.hata) return res.status(400).json({ error: secim.hata });
+  const rev = revizyonOku(req, req.body);
+  if (rev.hata) return res.status(400).json({ error: rev.hata });
+  const f = faturaGetir(req.params.id, req.user.sube_id);
+  if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  if (f.iptal_tarihi) return res.status(409).json({ error: 'İptal edilmiş faturanın ödeme şekli değiştirilemez.', kod: 'fatura_iptal' });
+  const hareket = OSS.faturaHareketi(f);
+  if (hareket && !faturaYetkiliMi(req.user, 'cari_isle')) return res.status(403).json({ error: 'Bu fatura işlemi için yetkiniz yok', kod: 'yetkisiz_islem', islem: 'cari_isle' });
+  if (hareket && kilitliyseReddet(res, hareket.belge_tarihi || f.tarih)) return;
+  let yanit;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const taze = faturaGetir(f.id, f.sube_id);
+    const beklenenRev = rev.revizyon ?? taze.revizyon;
+    if (beklenenRev !== taze.revizyon) {
+      db.exec('ROLLBACK');
+      return revizyonCakismasiYaniti(res, taze.revizyon);
+    }
+    const onceki = anlikGoruntu(taze);
+    const art = revizyonArtir(taze.id, taze.sube_id, beklenenRev);
+    if (!art.ok) {
+      db.exec('ROLLBACK');
+      return revizyonCakismasiYaniti(res, art.guncelRevizyon);
+    }
+    OSS.kullaniciSeciminiYaz(taze, secim);
+    const cari = OSS.cariyiEsitle(taze, req.user.id);
+    const guncel = faturaGetir(taze.id, taze.sube_id);
+    olayKaydet({ faturaId: taze.id, subeId: taze.sube_id, revizyon: art.revizyon, islemTuru: 'odeme_sekli', kullanici: req.user,
+      faturaNo: guncel.fatura_no, onceki, sonraki: anlikGoruntu(guncel) });
+    db.exec('COMMIT');
+    yanit = { ok: true, revizyon: art.revizyon, ...OSS.sekliOku(guncel), cari };
+  } catch (err) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw err;
+  }
+  etagYaz(res, yanit.revizyon);
+  res.json(yanit);
+});
 
 router.get('/:id/gecmis', faturaYetki('goruntule'), (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
@@ -1938,9 +2021,7 @@ router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res)
   if (!ted) return res.status(istenen ? 404 : 409).json({ error: istenen ? 'Tedarikçi bulunamadı' : 'Tedarikçiyi seçin (vergi numarasıyla eşleşen kayıt yok)', kod: istenen ? undefined : 'tedarikci_secin' });
   const belgeTarihi = GUN_RE.test(String(f.tarih || '')) ? f.tarih : yerelGun();
   if (kilitliyseReddet(res, belgeTarihi)) return;
-  const vade = GUN_RE.test(String(f.vade_tarihi || ''))
-    ? f.vade_tarihi
-    : new Date(new Date(belgeTarihi + 'T00:00:00Z').getTime() + (Number(ted.vade_gun) || 0) * 86400000).toISOString().slice(0, 10);
+  const vade = GUN_RE.test(String(f.vade_tarihi || '')) ? f.vade_tarihi : tedarikciVadesi(belgeTarihi, ted, 0);
   const ffYonu = belgeTuru === 'fiyat_farki' ? (f.fiyat_farki_yonu || (tutar < 0 ? 'borc_azaltan' : 'borc_artiran')) : null;
   const hareketTipi = belgeTuru === 'iade' ? 'odeme' : 'fatura';
   const odemeSekli = belgeTuru === 'iade' ? 'iade' : null;
@@ -1959,6 +2040,7 @@ router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res)
   const cariKdv = belgeTuru === 'fiyat_farki' ? (f.fiyat_farki_kdv ?? f.kdv ?? null) : (f.kdv ?? null);
   let hareketId;
   let yeniRevizyon;
+  let pesin = null;
   db.exec('BEGIN IMMEDIATE');
   try {
     const taze = faturaGetir(f.id, f.sube_id);
@@ -2029,6 +2111,10 @@ router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res)
       cariKdvHaric, cariKdv
     ).lastInsertRowid);
     db.prepare("UPDATE faturalar SET tedarikci_hareket_id = ?, durum = 'onaylandi', guncelleme = datetime('now') WHERE id = ? AND sube_id = ?").run(id, taze.id, taze.sube_id);
+    // Peşin fatura: borçla birlikte aynı tutarda ödeme (bakiye etkisi sıfır); vadeli/haftalık borç açık kalır
+    if (hareketTipi === 'fatura' && cariTutar > 0 && ['alis', 'hizmet', 'genel_gider'].includes(belgeTuru)) {
+      pesin = OSS.pesinOdemeYaz({ hareketId: id, faturaId: taze.id, subeId: taze.sube_id, kullaniciId: req.user.id });
+    }
     const sonrakiGoruntu = anlikGoruntu(faturaGetir(taze.id, taze.sube_id));
     olayKaydet({
       faturaId: taze.id, subeId: taze.sube_id, revizyon: art.revizyon, islemTuru: 'cari_isle',
@@ -2052,6 +2138,8 @@ router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res)
     belge_turu: belgeTuru,
     ...(ffYonu ? { fiyat_farki_yonu: ffYonu } : {}),
     vade_tarihi: belgeTuru === 'iade' ? null : vade,
+    odeme_sekli: f.odeme_sekli || 'belirsiz',
+    ...(pesin?.odeme_id ? { pesin_odeme_id: pesin.odeme_id } : {}),
     revizyon: yeniRevizyon
   });
 });
@@ -2222,6 +2310,8 @@ function faturaGuncelle(req, res, onizle) {
     return res.status(400).json({ error: 'Kontrol listesi işaretleri geçersiz' });
   const tur = belgeTuruCoz(b, f);
   if (tur.hata) return res.status(400).json({ error: tur.hata });
+  const odemeSecimi = b.odeme_sekli === undefined ? null : OSS.secimOku(b);
+  if (odemeSecimi?.hata) return res.status(400).json({ error: odemeSecimi.hata });
   const hedefIadeNedeniGirdi = b.iade_nedeni !== undefined ? b.iade_nedeni : (tur.belge_turu === 'iade' ? f.iade_nedeni : null);
   const nedenSonuc = iadeNedeniCoz(hedefIadeNedeniGirdi);
   if (nedenSonuc.hata) return res.status(400).json({ error: nedenSonuc.hata });
@@ -2364,6 +2454,11 @@ function faturaGuncelle(req, res, onizle) {
       fiyat_farki_toplam: ff.fiyat_farki_toplam
     });
     if (!onayla) db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(taze.id);
+    // Elle girilen vade belgedeki vade sayılır; ödeme şekli seçildiyse kullanıcının seçimi, yoksa yeniden tespit
+    const vadeDegisti = b.vade_tarihi !== undefined && (b.vade_tarihi || null) !== (taze.vade_tarihi || null);
+    if (vadeDegisti) db.prepare('UPDATE faturalar SET vade_hesaplanan = 0 WHERE id = ?').run(taze.id);
+    if (odemeSecimi) OSS.kullaniciSeciminiYaz(faturaGetir(taze.id, taze.sube_id), odemeSecimi);
+    else OSS.odemeSekliniTespitEt(taze.id, taze.sube_id, { kullaniciVadesi: vadeDegisti ? b.vade_tarihi : null });
     const sonrakiGoruntu = anlikGoruntu(faturaGetir(taze.id, taze.sube_id), kalemlerGetir(taze.id));
     olayKaydet({
       faturaId: taze.id, subeId: taze.sube_id, revizyon: art.revizyon,

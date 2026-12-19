@@ -1070,7 +1070,7 @@ body:has(#hs-fab:not([hidden])) .content { padding-bottom: 96px; }
   margin-bottom: 8px;
 }
 
-.fa-durum-cipleri, .fa-filtre-alanlari, .fa-liste-araclari {
+.fa-durum-cipleri, .fa-odeme-cipleri, .fa-filtre-alanlari, .fa-liste-araclari {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1084,7 +1084,7 @@ body:has(#hs-fab:not([hidden])) .content { padding-bottom: 96px; }
 .fa-liste-araclari label { margin: 0; }
 .fa-belge-araclari { margin-bottom: 12px; }
 
-.fa-durum-cipleri .fa-durum-cip {
+.fa-durum-cipleri .fa-durum-cip, .fa-odeme-cipleri .fa-durum-cip {
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   padding: 5px 12px;
@@ -1093,7 +1093,7 @@ body:has(#hs-fab:not([hidden])) .content { padding-bottom: 96px; }
 }
 
 .fa-durum-cip span { margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
-.fa-durum-cipleri .fa-durum-cip[aria-pressed="true"] {
+.fa-durum-cipleri .fa-durum-cip[aria-pressed="true"], .fa-odeme-cipleri .fa-durum-cip[aria-pressed="true"] {
   background: var(--ez-accent-soft);
   border-color: var(--ez-accent-fg);
   color: var(--ez-accent-fg);

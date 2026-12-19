@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 19;
+const SEMA_SURUMU = 20;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2624,6 +2624,21 @@ db.exec(`
       ON sayim_karekodlari (sayim_id, ltrim(trim(gtin), '0'), seri_no);
     CREATE UNIQUE INDEX IF NOT EXISTS uq_sayim_karekodlari_okuma
       ON sayim_karekodlari (sayim_id, okuma_id) WHERE okuma_id IS NOT NULL;
+  `);
+  // Fatura ödeme şekli (SEMA_SURUMU 20): peşin / vadeli / haftalık / belirsiz, tespitin kaynağı ve dayanağı.
+  // Eski kayıtlar: vade tarihi olan 'vadeli', olmayan 'belirsiz'. Tedarikçiye varsayılan ödeme şekli ve haftalık ödeme günü.
+  sutunEkleGerekirse('faturalar', 'odeme_sekli', "TEXT CHECK (odeme_sekli IS NULL OR odeme_sekli IN ('pesin', 'vadeli', 'haftalik', 'belirsiz'))");
+  sutunEkleGerekirse('faturalar', 'odeme_sekli_kaynak', "TEXT CHECK (odeme_sekli_kaynak IS NULL OR odeme_sekli_kaynak IN ('ubl', 'ocr', 'tedarikci_varsayilan', 'kullanici'))");
+  sutunEkleGerekirse('faturalar', 'odeme_sekli_dayanak', 'TEXT');
+  sutunEkleGerekirse('faturalar', 'odeme_araci', "TEXT CHECK (odeme_araci IS NULL OR odeme_araci IN ('nakit', 'kredi_karti'))");
+  // 1: vade_tarihi belgede yazmıyor, ödeme şeklinden hesaplandı (yeniden tespitte yeniden hesaplanır)
+  sutunEkleGerekirse('faturalar', 'vade_hesaplanan', 'INTEGER NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('tedarikciler', 'varsayilan_odeme_sekli', "TEXT CHECK (varsayilan_odeme_sekli IS NULL OR varsayilan_odeme_sekli IN ('pesin', 'vadeli', 'haftalik', 'belirsiz'))");
+  sutunEkleGerekirse('tedarikciler', 'haftalik_odeme_gunu', 'INTEGER CHECK (haftalik_odeme_gunu IS NULL OR haftalik_odeme_gunu BETWEEN 1 AND 7)');
+  db.exec(`
+    UPDATE faturalar SET odeme_sekli = CASE WHEN vade_tarihi IS NOT NULL AND vade_tarihi <> '' THEN 'vadeli' ELSE 'belirsiz' END
+      WHERE odeme_sekli IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_faturalar_sube_odeme_sekli ON faturalar (sube_id, odeme_sekli);
   `);
 } // semaKur() sonu
 

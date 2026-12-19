@@ -1,4 +1,6 @@
 (function () {
+  const VARSAYILAN_ODEME = { pesin: ['ok', 'Peşin'], vadeli: ['warn', 'Vadeli'], haftalik: ['operasyon-mavi', 'Haftalık'] };
+  const HAFTA_GUNLERI = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 
   function formHtml(t) {
     const x = t || {};
@@ -11,6 +13,11 @@
           <div><label>Telefon</label><input name="telefon" value="${UI.esc(x.telefon || '')}" /></div>
           <div><label>E-posta</label><input name="email" type="email" value="${UI.esc(x.email || '')}" /></div>
           <div><label>Ödeme Vadesi (gün)</label><input name="vade_gun" type="number" min="0" max="365" value="${x.vade_gun ?? 30}" title="Mal kabul faturalarının vadesi bu süreyle hesaplanır" /></div>
+          <div><label for="ted-odeme-sekli">Varsayılan ödeme şekli</label><select id="ted-odeme-sekli" name="varsayilan_odeme_sekli" title="Faturada ödeme şekli okunamazsa bu değer kullanılır">
+            <option value="">— seçilmedi —</option>
+            ${Object.entries(VARSAYILAN_ODEME).map(([k, [, ad]]) => `<option value="${k}" ${x.varsayilan_odeme_sekli === k ? 'selected' : ''}>${ad}</option>`).join('')}</select></div>
+          <div id="ted-hafta-gunu-alan" ${x.varsayilan_odeme_sekli === 'haftalik' ? '' : 'hidden'}><label for="ted-hafta-gunu">Haftalık ödeme günü</label><select id="ted-hafta-gunu" name="haftalik_odeme_gunu" ${x.varsayilan_odeme_sekli === 'haftalik' ? '' : 'disabled'}>
+            ${HAFTA_GUNLERI.map((ad, i) => `<option value="${i + 1}" ${Number(x.haftalik_odeme_gunu || 1) === i + 1 ? 'selected' : ''}>${ad}</option>`).join('')}</select></div>
         </div>
         <div class="modal-actions">
           <button type="button" class="secondary" data-action="kapat">Vazgeç</button>
@@ -22,6 +29,12 @@
 
   function formuBagla(modal, tedarikci, onKaydedildi) {
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+    const odemeSecim = modal.querySelector('#ted-odeme-sekli');
+    odemeSecim.addEventListener('change', () => {
+      const haftalik = odemeSecim.value === 'haftalik';
+      modal.querySelector('#ted-hafta-gunu-alan').hidden = !haftalik;
+      modal.querySelector('#ted-hafta-gunu').disabled = !haftalik;
+    });
     modal.querySelector('#tedarikci-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -30,7 +43,9 @@
         yetkili: fd.get('yetkili') || null,
         telefon: fd.get('telefon') || null,
         email: fd.get('email') || null,
-        vade_gun: Number(fd.get('vade_gun')) || 0
+        vade_gun: Number(fd.get('vade_gun')) || 0,
+        varsayilan_odeme_sekli: fd.get('varsayilan_odeme_sekli') || null,
+        haftalik_odeme_gunu: fd.get('varsayilan_odeme_sekli') === 'haftalik' ? Number(fd.get('haftalik_odeme_gunu')) || 1 : null
       };
       try {
         if (tedarikci) {
@@ -305,7 +320,7 @@
         </div>
         <div class="card">
           <table class="ek-tablo">
-            <thead><tr><th>Firma Adı</th><th>Yetkili</th><th>Telefon</th><th>E-posta</th><th></th></tr></thead>
+            <thead><tr><th>Firma Adı</th><th>Yetkili</th><th>Telefon</th><th>E-posta</th><th>Ödeme şekli</th><th></th></tr></thead>
             <tbody id="tedarikci-tbody"></tbody>
           </table>
         </div>
@@ -322,6 +337,7 @@
                   <td data-et="Yetkili">${UI.esc(t.yetkili || '-')}</td>
                   <td data-et="Telefon">${UI.esc(t.telefon || '-')}</td>
                   <td data-et="E-posta">${UI.esc(t.email || '-')}</td>
+                  <td data-et="Ödeme şekli">${VARSAYILAN_ODEME[t.varsayilan_odeme_sekli] ? `<span class="badge ${VARSAYILAN_ODEME[t.varsayilan_odeme_sekli][0]}">${VARSAYILAN_ODEME[t.varsayilan_odeme_sekli][1]}</span>${t.varsayilan_odeme_sekli === 'haftalik' && HAFTA_GUNLERI[t.haftalik_odeme_gunu - 1] ? ` <small class="form-ipucu">${HAFTA_GUNLERI[t.haftalik_odeme_gunu - 1]}</small>` : ''}` : '-'}</td>
                   <td class="actions-col" data-et="" style="flex-wrap:wrap;white-space:normal">${
                     yonetici
                       ? `<a class="dugme secondary" href="#faturalar?tedarikci=${encodeURIComponent(t.firma_adi)}">Faturalar</a>
@@ -334,7 +350,7 @@
                 </tr>`
               )
               .join('')
-          : '<tr><td colspan="5" class="empty-state">Kayıt bulunamadı</td></tr>';
+          : '<tr><td colspan="6" class="empty-state">Kayıt bulunamadı</td></tr>';
       };
 
       let timer;
