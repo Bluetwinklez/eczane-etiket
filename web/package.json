@@ -8,6 +8,7 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test": "node --test --no-warnings=ExperimentalWarning \"tests/**/*.test.js\"",
+    "kiyas": "node --test --test-concurrency=1 tests/fatura-kiyas.test.js",
     "lint": "eslint .",
     "sema-anligi": "node server/semaAnligi.js --yaz",
     "test:csp": "node --test e2e/csp.test.cjs",

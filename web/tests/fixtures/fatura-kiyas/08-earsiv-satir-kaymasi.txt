@@ -1,0 +1,18 @@
+SENTETİK ÖRNEK ECZA DEPOSU A.Ş.
+e-Arşiv Fatura
+VKN: 3456789012
+Fatura No:
+SNA2026000000008
+Fatura Tarihi:
+09.11.2026
+Vade Tarihi:
+09.12.2026
+Sıra Ürün Adı Miktar Birim Birim Fiyat İsk% KDV% KDV Tutarı Tutar
+1 DENEME STERİL KOMPRES 3 KUTU 150,00 %0 %10 45,00 450,00
+PARTİ NO: SENTETIK-A
+SKT: 06/2028
+2 DENEME ELASTİK SARGI 4 ADET 20,00 %0 %1 0,80 80,00
+LOT: SENTETIK-B SKT: 30.06.2028
+KDV Hariç Toplam: 530,00 TL
+Hesaplanan KDV: 45,80 TL
+Ödenecek Tutar: 575,80 TL

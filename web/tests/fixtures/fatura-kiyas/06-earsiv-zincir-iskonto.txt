@@ -1,0 +1,13 @@
+SENTETİK ÖRNEK ECZA DEPOSU A.Ş.
+e-Arşiv Fatura
+VKN: 3456789012
+Fatura No: SNA2026000000006
+Fatura Tarihi: 07.11.2026
+Vade Tarihi: 07.12.2026
+Sıra Ürün Adı Miktar Birim Birim Fiyat İsk% KDV% KDV Tutarı Tutar
+1 DENEME GAZLI BEZ 2 KUTU 100,00 İSK %10+%5 KDV %10 17,10 171,00
+Mal Hizmet Toplam Tutarı: 200,00 TL
+Toplam İskonto: 29,00 TL
+KDV Hariç Toplam: 171,00 TL
+Hesaplanan KDV: 17,10 TL
+Ödenecek Tutar: 188,10 TL

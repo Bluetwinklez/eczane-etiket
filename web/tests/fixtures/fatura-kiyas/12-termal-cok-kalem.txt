@@ -1,0 +1,15 @@
+SENTETİK ÖRNEK ECZA DEPOSU A.Ş.
+VKN: 3456789012
+Fatura No: 202600000012
+Fatura Tarihi: 13.11.2026
+SN PSF Miktar Ecz. Kârı DSF İskonto KDV Tutar
+1 DENEME STERİL BEZ
+60,00 2 10,00 50,00 0,00 %10 100,00
+2 DENEME BAKIM BEZİ
+60,00 1 10,00 50,00 0,00 %20 50,00
+Vade = 13.12.2026 | 170,00
+Brüt Tutar 180,00 *1 Kdv Mtr 0,00 Toplam 150,00
+Mal Bedeli 150,00 *10 Kdv Mtr 100,00 Toplam 150,00
+Diğer Isk 0,00 *10 Kdv 10,00 Kdv 20,00
+Özel Isk 0,00 *20 Kdv Mtr 50,00 Genel 170,00
+Kurum Isk 0,00 *20 Kdv 10,00 Ortalama Vade 13.12.2026

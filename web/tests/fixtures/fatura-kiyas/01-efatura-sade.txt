@@ -1,0 +1,12 @@
+SENTETİK ÖRNEK ECZA DEPOSU A.Ş.
+e-Fatura
+VKN: 3456789012
+Fatura No: SYN2026000000001
+Fatura Tarihi: 02.11.2026
+Vade Tarihi: 02.12.2026
+Sıra Ürün Adı Miktar Birim Birim Fiyat İsk% KDV% KDV Tutarı Tutar
+1 DENEME PAMUK 2 KUTU 50,00 %0 %1 1,00 100,00
+2 DENEME BANDAJ 4 ADET 50,00 %0 %10 20,00 200,00
+Mal Hizmet Toplam Tutarı: 300,00 TL
+Hesaplanan KDV: 21,00 TL
+Ödenecek Tutar: 321,00 TL

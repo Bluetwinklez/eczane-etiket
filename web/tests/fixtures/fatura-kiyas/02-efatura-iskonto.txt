@@ -1,0 +1,13 @@
+SENTETİK ÖRNEK ECZA DEPOSU A.Ş.
+TİCARİ e-Fatura
+VKN: 3456789012
+Fatura No: SYN2026000000002
+Fatura Tarihi: 03.11.2026
+Son Ödeme Tarihi: 18.12.2026
+Sıra Ürün Adı Miktar Birim Birim Fiyat İsk% KDV% KDV Tutarı Tutar
+1 DENEME BAKIM SETİ 3 ADET 80,00 %10 %20 43,20 216,00
+Mal Hizmet Toplam Tutarı: 240,00 TL
+Toplam İskonto: 24,00 TL
+KDV Hariç Toplam: 216,00 TL
+Hesaplanan KDV: 43,20 TL
+Ödenecek Tutar: 259,20 TL

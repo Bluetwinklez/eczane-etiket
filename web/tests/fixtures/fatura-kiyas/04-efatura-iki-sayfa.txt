@@ -1,0 +1,17 @@
+--- SAYFA 1 ---
+SENTETİK ÖRNEK ECZA DEPOSU A.Ş.
+e-Fatura
+VKN: 3456789012
+Fatura No: SYN2026000000004
+Fatura Tarihi: 05.11.2026
+Vade Tarihi: 05.01.2027
+Sıra Ürün Adı Miktar Birim Birim Fiyat İsk% KDV% KDV Tutarı Tutar
+1 DENEME STERİL ÖRTÜ 2 KUTU 62,75 %0 %10 12,55 125,50
+Nakli Yekün 125,50
+--- SAYFA 2 ---
+Devreden 125,50
+Sıra Ürün Adı Miktar Birim Birim Fiyat İsk% KDV% KDV Tutarı Tutar
+2 DENEME BAKIM ÖRTÜSÜ 1 ADET 75,25 %0 %20 15,05 75,25
+KDV Hariç Toplam: 200,75 TL
+Hesaplanan KDV: 27,60 TL
+Ödenecek Tutar: 228,35 TL
