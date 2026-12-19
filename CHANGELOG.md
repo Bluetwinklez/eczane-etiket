@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.74]
+
+### Fatura
+
+- Faturanın karekodu hatalı basılmışsa (satıcı numarası alıcıyla aynı, matrah ile KDV ters) okunan değerler kullanılır ve uyarı gösterilir.
+- "Fatura No" yazmayan e-arşiv faturalarda E-Arşiv No fatura numarası olarak alınır.
+
 ## [1.14.73]
 
 ### Fatura
