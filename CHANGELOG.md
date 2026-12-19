@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.68]
+
+### Fatura
+
+- Yapay zekâya giden fatura kopyasında kişisel bilgiler artık eğik çekilmiş fotoğrafta ve termal fişte de bulunup kapatılıyor (yerel PP-OCR okuması).
+- Yalnız alıcının adresi, telefonu, e-postası, TC ve VKN'si siyahla kapanıyor; satıcı VKN'si, fatura no, tarih, ETTN, kalemler ve toplamlar okunur kalıyor.
+- Eczacı adı gibi kişi adlarının üstü beyazla siliniyor ve yerine ayarlardaki eczane adı yazılıyor (ad yoksa "ECZANE").
+
 ## [1.14.67]
 
 ### Fatura
