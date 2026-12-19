@@ -137,3 +137,17 @@ test('gerçek yerel OCR (PP-OCRv5): eğik çekilmiş iki sütunlu sentetik fatur
     assert.ok(okunan.includes(kalir), `${kalir} okunmalı:\n${okunan}`);
   }
 });
+
+test('e-arşiv belge numarası ve etiketli belge numaraları maskelenmez; gerçek TC ve telefon yine maskelenir', () => {
+  for (const t of ['E-Arşiv No : T5K2026000488983', 'Fatura No: T5K2026000488983', 'T5K2O26000488983', 'TSK2026000488983', 'Kayıt No: 5K-6488983', 'İrsaliye No: IRS2026000123']) {
+    assert.equal(M.metniMaskele(t).metin, t, t);
+  }
+  assert.ok(M.metniMaskele(`TC: ${TC}`).turler.includes('tc'));
+  assert.ok(M.satirBulgulari('Tel: 0532 123 45 67').some((b) => b.tur === 'telefon'));
+  // Alıcı bloğunun yanındaki sütunda e-arşiv no okunur kalır
+  const satirlar = SAYFA_SATIRLARI();
+  satirlar.splice(7, 0, satir(176, ['E-Posta: ayse@example.com', 40], ['E-Arşiv No : T5K2026000488983', 700]));
+  const sonuc = M.satirlariTara(satirlar.map((s) => ({ ...s })));
+  const i = satirlar.findIndex((s) => s.metin.includes('E-Arşiv No'));
+  assert.ok(!sonuc[i].some((b) => b.bas <= satirlar[i].metin.indexOf('T5K') && b.son >= satirlar[i].metin.length), 'belge no kapanmamalı');
+});

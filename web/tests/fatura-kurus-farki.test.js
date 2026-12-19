@@ -80,3 +80,20 @@ describe('faturaOku.kontrolEt kuruş farkı kontrolleri', () => {
     );
   });
 });
+
+describe('faturaOku.kontrolEt satır tutarı KDV hariç/dahil ayrımı', () => {
+  const baslik = { fatura_no: 'SYN-2026-010', tarih: '2026-04-01', kdv_haric: 4803.31, kdv: 480.33, toplam: 5283.64 };
+  it('satır tutarları KDV hariçse (satır KDV tutarı yok) yanlış ödenecek tutar uyarısı vermez', () => {
+    const uyarilar = faturaOku.kontrolEt({ baslik, kalemler: [
+      { urun_adi: 'Sentetik A', miktar: 1, birim_fiyat: 3000, iskonto_orani: 0, tutar: 3000 },
+      { urun_adi: 'Sentetik B', miktar: 1, birim_fiyat: 1803.31, iskonto_orani: 0, tutar: 1803.31 }
+    ] });
+    assert.equal(uyarilar.some((u) => u.includes('ödenecek tutardan') || u.includes('KDV hariç toplamı')), false);
+  });
+  it('satır tutarları KDV dahilse uyarı vermez; hiçbiri tutmuyorsa uyarır', () => {
+    const dahil = faturaOku.kontrolEt({ baslik, kalemler: [{ urun_adi: 'Sentetik C', miktar: 1, birim_fiyat: 5283.64, iskonto_orani: 0, tutar: 5283.64 }] });
+    assert.equal(dahil.some((u) => u.includes('ödenecek tutardan')), false);
+    const yanlis = faturaOku.kontrolEt({ baslik, kalemler: [{ urun_adi: 'Sentetik D', miktar: 1, birim_fiyat: 4000, iskonto_orani: 0, tutar: 4000 }] });
+    assert.ok(yanlis.some((u) => u.includes('ödenecek tutardan')));
+  });
+});
