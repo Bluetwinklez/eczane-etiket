@@ -523,6 +523,64 @@
     });
   }
 
+  // Öğrenen okuma: yapay zekâ kontrolü ayarı ve depo başına öğrenme durumu (sıfırlanabilir)
+  async function faturaOgrenmeKarti(container) {
+    const kutu = container.querySelector('#fatura-ogrenme');
+    if (!kutu) return;
+    const secim = kutu.querySelector('#fatura-yz-kip');
+    const dugme = kutu.querySelector('#fatura-yz-kip-kaydet');
+    const liste = kutu.querySelector('#fatura-ogrenme-liste');
+    const ODEME = { pesin: 'Peşin', vadeli: 'Vadeli', haftalik: 'Haftalık' };
+    const ciz = (d) => {
+      secim.value = d.kip;
+      if (!d.depolar.length) {
+        liste.innerHTML = '<p class="form-ipucu">Henüz öğrenilen depo yok.</p>';
+        return;
+      }
+      liste.innerHTML = `<div class="table-wrap"><table class="table"><thead><tr><th>Depo</th><th>Durum</th><th>Uyum</th><th>Yapay zekâ / yerel</th><th>Kural</th><th>Ödeme şekli</th><th></th></tr></thead><tbody>
+        ${d.depolar.map((x) => `<tr>
+          <td>${UI.esc(x.ad || 'Depo')}<br><small>${UI.esc(x.vkn)}</small></td>
+          <td>${x.durum === 'ogrenildi' ? '<span class="badge ok">Öğrenildi</span>' : '<span class="badge muted">Öğreniyor</span>'}</td>
+          <td>${UI.esc(x.ardisik_uyum)} / ${UI.esc(x.gereken)}</td>
+          <td>${UI.esc(x.yz_cagrisi)} / ${UI.esc(x.yerel_okuma)}</td>
+          <td>${UI.esc(x.etkin_kural)} / ${UI.esc(x.kural_sayisi)}</td>
+          <td>${x.odeme_sekli ? `${UI.esc(ODEME[x.odeme_sekli] || x.odeme_sekli)} (${x.odeme_ogrenildi ? 'öğrenildi' : `${UI.esc(x.odeme_ardisik)}/3`})` : '—'}</td>
+          <td><button type="button" class="secondary" data-ogrenme-sifirla="${UI.esc(x.vkn)}">Sıfırla</button></td>
+        </tr>`).join('')}
+      </tbody></table></div>`;
+    };
+    let veri;
+    try {
+      veri = await Api.get('/api/faturalar/ogrenme');
+    } catch {
+      kutu.hidden = true;
+      return;
+    }
+    ciz(veri);
+    dugme.addEventListener('click', async () => {
+      secim.disabled = dugme.disabled = true;
+      try {
+        await Api.put('/api/faturalar/ogrenme', { kip: secim.value });
+        UI.toast('Yapay zekâ kontrolü kaydedildi', 'success');
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      } finally {
+        secim.disabled = dugme.disabled = false;
+      }
+    });
+    liste.addEventListener('click', async (e) => {
+      const vkn = e.target.closest('[data-ogrenme-sifirla]')?.dataset.ogrenmeSifirla;
+      if (!vkn || !(await UI.onay('Bu depo için öğrenilen kurallar ve sayaçlar silinsin mi? Yapay zekâ yeniden sorulur.', { baslik: 'Öğrenmeyi sıfırla', onayMetni: 'Sıfırla', tehlikeli: true }))) return;
+      try {
+        await Api.del(`/api/faturalar/ogrenme/${encodeURIComponent(vkn)}`);
+        ciz(await Api.get('/api/faturalar/ogrenme'));
+        UI.toast('Öğrenme sıfırlandı', 'success');
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
+  }
+
   async function aiKartiCiz() {
     const kart = document.getElementById('ai-kart');
     if (!kart) return;
@@ -889,6 +947,17 @@
           <label><input type="checkbox" id="fatura-yz-izin" style="width:auto" /> Faturaları yapay zekâ ile oku (kalıcı izin)</label>
           <button type="button" id="fatura-yz-izin-kaydet">Kaydet</button>
           <p class="form-ipucu" id="fatura-yz-izin-durum" role="status"></p>
+          <div id="fatura-ogrenme" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+            <label for="fatura-yz-kip">Yapay zekâ kontrolü</label>
+            <select id="fatura-yz-kip" style="width:auto">
+              <option value="emin_degilse">Yalnız emin değilse</option>
+              <option value="her_zaman">Her zaman</option>
+              <option value="kapali">Kapalı</option>
+            </select>
+            <button type="button" id="fatura-yz-kip-kaydet">Kaydet</button>
+            <p class="form-ipucu" data-ayar-aciklama>Fatura önce bilgisayarda okunur. Program emin değilse ya da depo henüz öğrenilmediyse yapay zekâya sorulur ve cevaptan öğrenilir. Bir depoda son 3 fatura tam tuttuğunda o depo için yapay zekâya sorulmaz.</p>
+            <div id="fatura-ogrenme-liste"></div>
+          </div>
         </section>
         <div class="card" id="gs-kart">
           <h3>Gün sonu özeti e-postası</h3>
@@ -1001,6 +1070,7 @@
       aiKartiCiz();
       asistanIzinKarti(container);
       faturaYzIzinKarti(container);
+      faturaOgrenmeKarti(container);
       saklamaKartiCiz(container.querySelector('#kvkk-saklama')).catch((err) => UI.toast(err.message, 'error'));
       yedekSaglikCiz();
       faturaKlasoruKarti(container.querySelector('#fatura-klasoru')).catch((err) => UI.toast(err.message, 'error'));
