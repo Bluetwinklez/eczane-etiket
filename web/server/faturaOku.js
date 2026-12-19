@@ -343,10 +343,10 @@ function kdvDilimleriCoz(x) {
 const gunSayisi = (iso) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))) / 86400000;
 // Fatura ve vade tarihi varsa vade günü, vade günü ve fatura tarihi varsa vade tarihi bulunur (yazılı değer ezilmez)
 function vadeTamamla(baslik) {
-  if (baslik.tarih && baslik.vade_tarihi && baslik.vade_gunu === null) {
+  if (baslik.tarih && baslik.vade_tarihi && (baslik.vade_gunu ?? null) === null) {
     const fark = Math.round(gunSayisi(baslik.vade_tarihi) - gunSayisi(baslik.tarih));
     if (fark >= 0 && fark <= 1000) baslik.vade_gunu = fark;
-  } else if (baslik.tarih && !baslik.vade_tarihi && baslik.vade_gunu !== null) {
+  } else if (baslik.tarih && !baslik.vade_tarihi && Number.isFinite(baslik.vade_gunu)) {
     const t = new Date((gunSayisi(baslik.tarih) + baslik.vade_gunu) * 86400000).toISOString().slice(0, 10);
     if (gecerliGun(t)) baslik.vade_tarihi = t;
   }
