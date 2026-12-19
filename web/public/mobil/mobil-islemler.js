@@ -1067,6 +1067,29 @@ window.EczamEklenti = (M) => {
     });
   }
 
+  // ---------- Depo (tedarikci) cari ozeti (salt okunur, eczaci/yonetici) ----------
+  async function depoCariEkrani(sorgu) {
+    if (!yonetici()) return cerceve('Depo cari', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
+    const tid = Number(sorgu && sorgu.get('id')) || null;
+    const guncel = ekranGuncelligi($('main', uyg));
+    cerceve('Depo cari', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    try {
+      if (!tid) {
+        const liste = await get('/api/tedarikciler');
+        if (!guncel()) return;
+        cerceve('Depo cari', 'ozet', liste.length
+          ? `<p class="alt-yazi">Bakiyesini görmek istediğiniz depoyu seçin.</p>${liste.map((t) => `<a class="satir" style="text-decoration:none;color:inherit;min-height:44px" href="#/depo-cari?id=${Number(t.id)}"><div class="ad">${esc(t.firma_adi)}<small>${esc(t.yetkili || t.telefon || '')}</small></div><span class="rozet">Aç</span></a>`).join('')}`
+          : '<p class="alt-yazi">Kayıtlı depo yok.</p>', { geri: true });
+        return;
+      }
+      const veri = await get(`/api/tedarikciler/${tid}/cari`);
+      if (!guncel()) return;
+      cerceve('Depo cari', 'ozet', window.FaturaIslemleri.cariOzeti(veri, { esc, para: tl, tarih: tarihKisa }), { geri: '#/depo-cari' });
+    } catch (e) {
+      if (guncel()) cerceve('Depo cari', 'ozet', hataKutusu(e), { geri: true });
+    }
+  }
+
   // ---------- Iade ----------
   const ODEME_ADI = { nakit: 'Nakit', kredi_karti: 'Kart', sgk: 'SGK', veresiye: 'Veresiye', karma: 'Karma' };
   async function iadeEkrani() {
@@ -1575,6 +1598,7 @@ window.EczamEklenti = (M) => {
       <div class="ft-kalem-onay-alan" hidden></div>
       <div class="ft-odeme-alan" hidden></div>
       <div class="ft-kalem-ekle-alan" hidden></div>
+      <div class="ft-kalem-islem-alan" hidden></div>
       <button type="button" class="hap ft-kalem-tekrar" hidden>Tekrar dene</button>
       <ul class="ft-kalem-liste" aria-label="Fatura kalemleri"></ul>`;
     const kapat = pencere.querySelector('.ft-kalem-pencere-ust button');
@@ -1584,15 +1608,16 @@ window.EczamEklenti = (M) => {
     const onayAlan = pencere.querySelector('.ft-kalem-onay-alan');
     const odemeAlan = pencere.querySelector('.ft-odeme-alan');
     const ekleAlan = pencere.querySelector('.ft-kalem-ekle-alan');
+    const islemAlan = pencere.querySelector('.ft-kalem-islem-alan');
     const tekrar = pencere.querySelector('.ft-kalem-tekrar');
     const liste = pencere.querySelector('.ft-kalem-liste');
     let yukleniyor = false;
     let sonVeri = null;
     let bekleyen = null;
     let duzenlenebilir = false;
-    let islem = 'bosta'; // 'bosta' | 'duzenle' | 'kaydediyor' | 'onay-kontrol' | 'onay-bekliyor' | 'onayliyor' | 'stoga-aliyor'
+    let islem = 'bosta'; // 'bosta' | 'duzenle' | 'kaydediyor' | 'onay-kontrol' | 'onay-bekliyor' | 'onayliyor' | 'stoga-aliyor' | 'islem-yapiyor'
     const acikMi = () => depo.etkin() && pencere.isConnected && pencere.open;
-    const istekSuruyor = () => islem === 'kaydediyor' || islem === 'onay-kontrol' || islem === 'onayliyor' || islem === 'stoga-aliyor';
+    const istekSuruyor = () => islem === 'kaydediyor' || islem === 'onay-kontrol' || islem === 'onayliyor' || islem === 'stoga-aliyor' || islem === 'islem-yapiyor';
 
     const durumuUygula = () => {
       const mesgul = istekSuruyor();
@@ -1612,6 +1637,7 @@ window.EczamEklenti = (M) => {
       if (onayBtn) onayBtn.disabled = duzenlemeEngelli;
       const stogaBtn = onayAlan.querySelector('.ft-kalem-stoga-al');
       if (stogaBtn) stogaBtn.disabled = duzenlemeEngelli;
+      for (const b of islemAlan.querySelectorAll('button')) b.disabled = duzenlemeEngelli;
       const kontrolKutu = onayAlan.querySelector('.ft-kalem-kontrol');
       if (kontrolKutu && !kontrolKutu.hidden) {
         const kutular = [...kontrolKutu.querySelectorAll('[data-mobil-kontrol]')];
@@ -1659,6 +1685,8 @@ window.EczamEklenti = (M) => {
       filtre.parentElement.hidden = true;
       onayAlan.hidden = true;
       onayAlan.replaceChildren();
+      islemAlan.hidden = true;
+      islemAlan.replaceChildren();
       ekleAlan.hidden = true;
       ekleAlan.replaceChildren();
       liste.replaceChildren();
@@ -1687,6 +1715,7 @@ window.EczamEklenti = (M) => {
         else bilgi.textContent = 'Bu faturada henüz kalem yok.';
         onayAlaniniCiz(veri);
         if (veri.iptal_tarihi) odemeAlan.hidden = true; else odemeAlaniniCiz(veri);
+        islemAlaniniCiz(veri);
         ekleAlaniniCiz(duzenlenebilir);
         durumuUygula();
         if (!pencere.contains(document.activeElement) && !kapat.disabled) kapat.focus();
@@ -1752,6 +1781,78 @@ window.EczamEklenti = (M) => {
       }));
     };
 
+    // Stoğa alma isteği ağ zaman aşımıyla düşerse aynı anahtarla yeniden denenir; sunucu aynı sonucu döndürür
+    let teslimIstekAnahtari = null;
+
+    // Cariye işle / iptal et / stok girişini geri al: onay penceresi ve sonuç mesajıyla
+    const islemAlaniniCiz = (veri) => {
+      const secenekler = window.FaturaIslemleri.islemler(veri, oturum.kullanici?.rol);
+      if (!secenekler.length) return;
+      islemAlan.innerHTML = secenekler.map((o) => `<button type="button" class="hap${o.tehlike ? ' kirmizi' : ''}" data-ft-islem="${esc(o.k)}">${esc(o.ad)}</button>`).join('');
+      islemAlan.hidden = false;
+      for (const b of islemAlan.querySelectorAll('[data-ft-islem]')) {
+        b.addEventListener('click', () => {
+          if (islem !== 'bosta') return;
+          const o = secenekler.find((x) => x.k === b.dataset.ftIslem);
+          if (o) islemOnayiAc(o, veri, b);
+        });
+      }
+    };
+    const islemOnayiAc = (o, veri, acici) => {
+      const onay = document.createElement('dialog');
+      onay.className = 'ft-kalem-pencere ft-islem-onay';
+      onay.setAttribute('aria-labelledby', 'ft-islem-baslik');
+      onay.innerHTML = `<h2 id="ft-islem-baslik">${esc(o.baslik)}</h2>
+        <p>${esc(o.aciklama)}</p>
+        ${o.gerekce ? '<label class="ft-kalem-alan ft-kalem-tam">Neden (en az 3 karakter)<textarea rows="3" maxlength="500" class="ft-islem-neden" required></textarea></label>' : ''}
+        <p class="ft-islem-hata ft-kalem-uyari" role="alert" hidden></p>
+        <div class="ft-kalem-form-dugmeler"><button type="button" class="hap ft-islem-vazgec">Vazgeç</button>
+          <button type="button" class="hap siyah ft-islem-tamam">${esc(o.ad)}</button></div>`;
+      const neden = onay.querySelector('.ft-islem-neden');
+      const hata = onay.querySelector('.ft-islem-hata');
+      const vazgec = onay.querySelector('.ft-islem-vazgec');
+      const tamam = onay.querySelector('.ft-islem-tamam');
+      let gonderiliyor = false;
+      onay.addEventListener('cancel', (e) => { if (gonderiliyor) e.preventDefault(); });
+      onay.addEventListener('close', () => { onay.remove(); (acici.isConnected ? acici : kapat).focus(); }, { once: true });
+      vazgec.addEventListener('click', () => { if (!gonderiliyor) onay.close(); });
+      tamam.addEventListener('click', async () => {
+        if (gonderiliyor) return;
+        const gerekce = neden ? neden.value.trim() : '';
+        if (neden && gerekce.length < 3) {
+          hata.textContent = 'Neden en az 3 karakter olmalı.';
+          hata.hidden = false;
+          neden.focus();
+          return;
+        }
+        gonderiliyor = true;
+        hata.hidden = true;
+        tamam.disabled = vazgec.disabled = true;
+        if (neden) neden.disabled = true;
+        durumAyarla('islem-yapiyor');
+        try {
+          await post(o.adres, { ...(o.gerekce ? { gerekce } : {}), revizyon: sonVeri?.revizyon });
+          gonderiliyor = false;
+          onay.close();
+          toast(o.tamam);
+          durumAyarla('bosta');
+          await yukle();
+          if (typeof onaySonrasi === 'function') onaySonrasi();
+        } catch (err) {
+          gonderiliyor = false;
+          hata.textContent = hataMesaji(err);
+          hata.hidden = false;
+          tamam.disabled = vazgec.disabled = false;
+          if (neden) neden.disabled = false;
+          durumAyarla('bosta');
+          if (err?.kod === 'revizyon_cakismasi') { onay.close(); await yukle(); }
+        }
+      });
+      pencere.appendChild(onay);
+      onay.showModal();
+      (neden || tamam).focus();
+    };
+
     const onayAlaniniCiz = (veri) => {
       onayAlan.replaceChildren();
       if (veri.mal_kabul_id) {
@@ -1786,8 +1887,10 @@ window.EczamEklenti = (M) => {
                 durumAyarla('bosta');
                 return;
               }
+              teslimIstekAnahtari ??= window.FaturaIslemleri.teslimAnahtari();
               await post('/api/mal-kabul', {
                 fatura_id: fatura.id,
+                teslim_istek_anahtari: teslimIstekAnahtari,
                 tedarikci_id: oniz.fatura?.tedarikci?.eslesen?.id || null,
                 fatura_no: oniz.fatura?.no || veri.fatura_no || null,
                 fatura_tarihi: oniz.fatura?.tarih || veri.tarih || null,
@@ -1802,12 +1905,15 @@ window.EczamEklenti = (M) => {
                   skt: s.skt || null
                 }))
               });
+              teslimIstekAnahtari = null;
               toast('Fatura stoğa alındı');
               await yukle();
               if (typeof onaySonrasi === 'function') onaySonrasi();
               durumAyarla('bosta');
               if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
             } catch (err) {
+              // Bağlantı koptuysa sonuç bilinmiyor: aynı anahtarla yeniden denenir. Sunucu yanıt verdiyse anahtar yenilenir.
+              if (!err?.cevrimdisi) teslimIstekAnahtari = null;
               toast(hataMesaji(err));
               durumAyarla('bosta');
             }
@@ -3020,6 +3126,7 @@ window.EczamEklenti = (M) => {
     hatirlatma: hatirlatmaEkrani,
     'gun-sonu': gunSonuEkrani,
     'fatura-tara': faturaTaraEkrani,
+    'depo-cari': depoCariEkrani,
     oneri: oneriEkrani,
     'hizli-satis': () => hizliSatisEkrani(),
     musteriler: musterilerEkrani,
