@@ -2,10 +2,8 @@
 // (2) fotograf sayfalari -> yapay zeka (baglanti panelden secilen Anthropic ya da OpenAI) ile
 // baslik + tum kalemler (yapilandirilmis cikti / JSON semasi). Okunan veri tabloya yazilir,
 // kullanici web panelinde kontrol edip duzeltebilir.
-const Anthropic = require('@anthropic-ai/sdk');
-const OpenAI = require('openai');
+// Agir AI SDK'lari yalnizca fatura okuma gercekten cagrildiginda yuklenir (acilis hizi).
 const { anahtarBilgisi } = require('./asistanAnahtar');
-const { varsayilanIstemci, MODEL } = require('./asistan');
 const { gecerliGun, yerelGun } = require('./zaman');
 const { gtinGecerli } = require('../public/js/barkod');
 
@@ -45,7 +43,12 @@ function qrCoz(metin) {
   let kdvVar = false;
   for (const [a, b] of Object.entries(k)) {
     if (a.startsWith('hesaplanankdv')) {
-      kdv += sayiCoz(b) || 0;
+      const tutar = sayiCoz(b);
+      if (tutar === null) {
+        kdvVar = false;
+        break;
+      }
+      kdv += tutar;
       kdvVar = true;
     }
   }
@@ -59,7 +62,8 @@ function qrCoz(metin) {
     fatura_no: k.no ? String(k.no) : null,
     tarih: tarihIso,
     ettn: k.ettn ? String(k.ettn) : null,
-    para_birimi: k.parabirimi ? String(k.parabirimi).toUpperCase() : 'TRY',
+    // Eksik QR alanı belgedeki dövizi ezmesin. TRY varsayılanını normalize uygular.
+    para_birimi: typeof k.parabirimi === 'string' ? k.parabirimi.trim().toUpperCase() || null : null,
     kdv_haric: y2(sayiCoz(k.malhizmettoplam)),
     kdv: kdvVar ? y2(kdv) : null,
     toplam: y2(sayiCoz(k.odenecek ?? k.vergidahil))
@@ -117,12 +121,18 @@ const TALIMAT = `Sen bir Türk eczanesinin alış faturası okuyucususun. Görse
 - İade faturası ise belge_tipi "iade", fiyat farkı faturası ise "fiyat_farki", normal alış faturası ise "alis" olsun.
 - Tarih YYYY-MM-DD biçiminde olsun.`;
 
-async function yapayZekaIleOku({ gorseller, qr = null, client = varsayilanIstemci() }) {
+// Dış sağlayıcıya yalnız kişisel bilgisi maskelenmiş kopya gider (faturaKisiselMaske.gorselleriMaskele); qr da
+// maskelenmiş karekod verisi olmalıdır. Maskelenmemiş sayfa gelirse istemci hiç çağrılmaz.
+async function yapayZekaIleOku({ gorseller, qr = null, client }) {
+  if (!Array.isArray(gorseller) || !gorseller.length || !gorseller.every((g) => g && g.maskeli === true)) {
+    throw Object.assign(new Error('Belge kişisel bilgileri maskelenmeden yapay zekâya gönderilemez.'), { kullanici: true, kod: 'maskelenemedi' });
+  }
   const { saglayici, model } = anahtarBilgisi();
+  const istemci = client === undefined ? require('./asistan').varsayilanIstemci() : client;
   const ek = qr ? `\nFaturanın QR kodundan okunan kesin veri (bununla tutarlı ol): ${JSON.stringify(qr)}` : '';
   let ham;
   if (saglayici === 'openai') {
-    const yanit = await client.chat.completions.create({
+    const yanit = await istemci.chat.completions.create({
       model: model || process.env.ECZAM_OPENAI_MODEL || 'gpt-5.5',
       max_completion_tokens: 16000,
       response_format: { type: 'json_schema', json_schema: { name: 'fatura', schema: SEMA, strict: true } },
@@ -142,8 +152,8 @@ async function yapayZekaIleOku({ gorseller, qr = null, client = varsayilanIstemc
     if (yanit.choices[0].finish_reason === 'length') throw Object.assign(new Error('Fatura çok uzun; sayfaları ayrı ayrı yükleyin.'), { kullanici: true });
     ham = mesaj.content;
   } else {
-    const yanit = await client.beta.messages.create({
-      model: MODEL(),
+    const yanit = await istemci.beta.messages.create({
+      model: require('./asistan').MODEL(),
       max_tokens: 16000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
@@ -169,7 +179,7 @@ async function yapayZekaIleOku({ gorseller, qr = null, client = varsayilanIstemc
   } catch {
     throw Object.assign(new Error('Yapay zeka yanıtı okunamadı; yeniden okumayı deneyin.'), { kullanici: true });
   }
-  return { veri: normalize(v, qr), okuyan: saglayici || 'anthropic' };
+  return { veri: normalize(v, qr), ham: qr ? normalize(v).baslik : null, okuyan: saglayici || 'anthropic' };
 }
 
 function belgeTipiNormalize(x) {
@@ -225,9 +235,14 @@ function normalize(v, qr = null) {
     toplam: tutar(v && v.toplam),
     notlar: s(v && v.notlar)
   };
-  // QR kesin veridir: bos ya da celisen basliklarda QR kazanir
-  if (qr) for (const a of ['tedarikci_vkn', 'fatura_no', 'tarih', 'ettn', 'para_birimi', 'kdv_haric', 'kdv', 'toplam']) if (qr[a] !== null && qr[a] !== undefined) baslik[a] = qr[a];
+  qrUygula(baslik, qr);
   return { baslik, kalemler };
+}
+
+// QR kesin veridir: bos ya da celisen basliklarda QR kazanir
+function qrUygula(baslik, qr) {
+  if (qr) for (const a of ['tedarikci_vkn', 'fatura_no', 'tarih', 'ettn', 'para_birimi', 'kdv_haric', 'kdv', 'toplam']) if (qr[a] !== null && qr[a] !== undefined) baslik[a] = qr[a];
+  return baslik;
 }
 
 // Kullanicinin elle gonderdigi duzeltme: bozuk alan sessizce bosaltilmaz, hangi alanin yanlis oldugu soylenir
@@ -367,6 +382,216 @@ function kalemGuveni(k) {
   return { guven, uyari_bayraklari: bayraklar };
 }
 
-const AnthropicHata = Anthropic.APIError;
-const OpenAIHata = OpenAI.APIError;
-module.exports = { qrCoz, sayiCoz, normalize, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni, SEMA, AnthropicHata, OpenAIHata };
+// ---- Alan kaynakları, dış aktarım onayı ve okuma işlem kaydı (Paket 18) ----
+// Veritabanı modülü yalnız çağrıda yüklenir (db.js açılışında döngü olmasın).
+const vt = () => require('./db').db;
+const KAYNAK_YOLLARI = ['xml', 'pdf_metin', 'qr', 'ocr', 'yapay_zeka', 'elle'];
+const ISLEM_YOLLARI = ['xml', 'pdf_metin', 'qr', 'ocr', 'yapay_zeka'];
+// Okuma işlem kaydında yalnız bu sabit kodlar tutulur; hata iletisi (belge metni içerebilir) yazılmaz.
+const OKUMA_HATA_KODLARI = new Set(['metin_yok', 'saglayici_hatasi', 'saglayici_reddi', 'yanit_bozuk', 'kota', 'anahtar', 'cok_uzun', 'onay_yok', 'maskelenemedi', 'bilinmeyen']);
+const MOTOR_DESENI = /^[a-z0-9.+_-]{1,40}$/i;
+const sayiMi = (n) => typeof n === 'number' && Number.isFinite(n);
+
+// Yapılandırılmış okumanın (yapay zekâ ya da e-Fatura XML) kaynak satırları: konum yoktur, XML'de öğe yolu vardır.
+// xmlYollari: { baslik: { alan: yol }, kalem: { alan: yol } } (kalem yolunda "{n}" satır numarasıdır), kalemNo: [n]
+// hamBaslik: karekod uygulanmadan önceki okuma (varsa); karekodla çelişen değer ayrı kaynak ve çelişki olarak döner.
+function yapisalKaynaklar(veri, { yol, qr = null, hamBaslik = null, xmlYollari = null, kalemNo = [], ozgunBelgeId = null }) {
+  const { BASLIK_KAYNAK_ALANLARI, KALEM_KAYNAK_ALANLARI, ZORUNLU_BASLIK, ALAN_ADI } = require('./faturaMetinCoz');
+  const satirlar = [];
+  const celiskiler = [];
+  const ortak = { orijinal_metin: null, sayfa: null, x: null, y: null, genislik: null, yukseklik: null, guven: null };
+  const ekle = (alan, kalemSira, deger, ek = {}) => satirlar.push({
+    alan, kalem_sira: kalemSira, deger, yol, ozgun_belge_id: ozgunBelgeId, ...ortak, secili: true, kontrol: false, gerekce: null,
+    xml_yolu: null, ...ek
+  });
+  for (const alan of BASLIK_KAYNAK_ALANLARI) {
+    const deger = veri.baslik[alan] ?? null;
+    const xmlYolu = xmlYollari?.baslik?.[alan] || null;
+    const qrDegeri = qr && qr[alan] !== undefined && qr[alan] !== null ? qr[alan] : null;
+    const hamDeger = hamBaslik ? hamBaslik[alan] ?? null : null;
+    if (hamDeger !== null && qrDegeri !== null && String(hamDeger) !== String(qrDegeri)) {
+      const neden = `Kaynaklar çelişiyor: okuma ${hamDeger}, karekod ${qrDegeri}; öncelik karekod`;
+      celiskiler.push({ alan, kalem_sira: null, kaynaklar: [{ yol, deger: hamDeger }, { yol: 'qr', deger: qrDegeri }], secilen: deger });
+      ekle(alan, null, qrDegeri, { yol: 'qr', kontrol: true, gerekce: neden });
+      ekle(alan, null, hamDeger, { secili: false, kontrol: true, gerekce: neden });
+    } else if (deger !== null) {
+      ekle(alan, null, deger, { xml_yolu: xmlYolu, orijinal_metin: yol === 'xml' ? String(deger).slice(0, 500) : null, yol: yol === 'yapay_zeka' && qrDegeri !== null && String(qrDegeri) === String(deger) ? 'qr' : yol });
+    } else if (ZORUNLU_BASLIK.includes(alan)) {
+      ekle(alan, null, null, { xml_yolu: xmlYolu, kontrol: true, gerekce: `${ALAN_ADI[alan]} belgede bulunamadı; boş bırakıldı` });
+    }
+  }
+  veri.kalemler.forEach((k, i) => {
+    for (const alan of KALEM_KAYNAK_ALANLARI) {
+      const deger = k[alan] ?? null;
+      if (deger === null) continue;
+      const sablon = xmlYollari?.kalem?.[alan];
+      ekle(alan, i + 1, deger, {
+        xml_yolu: sablon ? sablon.replace('{n}', String(kalemNo[i] ?? i + 1)) : null,
+        orijinal_metin: yol === 'xml' ? String(deger).slice(0, 500) : null
+      });
+    }
+  });
+  return { satirlar, celiskiler };
+}
+
+// Çağıranın yazma işlemi içinde çalışır. kalem_sira faturanın o anki satırlarına (kimlikle) bağlanır.
+function kaynaklariYaz({ faturaId, subeId, revizyon = null, kullaniciId = null, satirlar }) {
+  if (!satirlar || !satirlar.length) return 0;
+  const db = vt();
+  const kalemIdleri = new Map(db.prepare('SELECT sira, id FROM fatura_kalemleri WHERE fatura_id = ?').all(faturaId).map((r) => [r.sira, r.id]));
+  const ekle = db.prepare(`INSERT INTO fatura_alan_kaynaklari
+    (fatura_id, sube_id, revizyon, alan, kalem_sira, kalem_id, deger, orijinal_metin, yol, ozgun_belge_id, xml_yolu,
+     sayfa, x, y, genislik, yukseklik, guven, secili, kontrol, gerekce, kullanici_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const sayi = (n) => (sayiMi(n) ? Math.round(n * 100) / 100 : null);
+  for (const r of satirlar) {
+    if (!KAYNAK_YOLLARI.includes(r.yol)) continue;
+    ekle.run(
+      faturaId, subeId, revizyon, String(r.alan).slice(0, 40), r.kalem_sira ?? null, r.kalem_sira ? kalemIdleri.get(r.kalem_sira) ?? null : null,
+      r.deger === null || r.deger === undefined ? null : JSON.stringify(r.deger), r.orijinal_metin ?? null, r.yol,
+      r.ozgun_belge_id ?? null, r.xml_yolu ?? null, Number.isSafeInteger(r.sayfa) ? r.sayfa : null,
+      sayi(r.x), sayi(r.y), sayi(r.genislik), sayi(r.yukseklik), sayiMi(r.guven) ? Math.max(0, Math.min(100, r.guven)) : null,
+      r.secili === false ? 0 : 1, r.kontrol ? 1 : 0, r.gerekce ?? null, kullaniciId ?? null
+    );
+  }
+  return satirlar.length;
+}
+
+// Kullanıcı düzeltmesi: değişen her alan eski kaynağı silmeden "elle" kaynağı olarak eklenir.
+// onceki/sonraki: faturaGecmisi.anlikGoruntu çıktısı (kalemler kimlikle eşlenir).
+function elleDuzeltmeKaynaklari({ onceki, sonraki, gerekce = null }) {
+  const { BASLIK_KAYNAK_ALANLARI, KALEM_KAYNAK_ALANLARI } = require('./faturaMetinCoz');
+  const satirlar = [];
+  const not = gerekce ? `Kullanıcı düzeltmesi: ${String(gerekce).slice(0, 200)}` : 'Kullanıcı düzeltmesi';
+  const satir = (alan, kalemSira, deger, eski) => ({
+    alan, kalem_sira: kalemSira, deger, yol: 'elle', secili: true, kontrol: false, gerekce: not,
+    orijinal_metin: eski === null || eski === undefined ? null : `Önceki değer: ${String(eski).slice(0, 200)}`
+  });
+  for (const alan of BASLIK_KAYNAK_ALANLARI) {
+    const a = onceki?.[alan] ?? null;
+    const b = sonraki?.[alan] ?? null;
+    if (String(a) !== String(b)) satirlar.push(satir(alan, null, b, a));
+  }
+  if (Array.isArray(sonraki?.kalemler)) {
+    const eskiler = new Map((onceki?.kalemler || []).filter((k) => k.id).map((k) => [k.id, k]));
+    for (const k of sonraki.kalemler) {
+      const e = eskiler.get(k.id) || null;
+      for (const alan of KALEM_KAYNAK_ALANLARI) {
+        const a = e ? e[alan] ?? null : null;
+        const b = k[alan] ?? null;
+        if (String(a) !== String(b) && !(e === null && b === null)) satirlar.push(satir(alan, k.sira, b, a));
+      }
+    }
+  }
+  return satirlar;
+}
+
+const kaynakCoz = (r) => ({
+  id: r.id, alan: r.alan, kalem_sira: r.kalem_sira, deger: r.deger === null ? null : JSON.parse(r.deger),
+  orijinal_metin: r.orijinal_metin, yol: r.yol, ozgun_belge_id: r.ozgun_belge_id, xml_yolu: r.xml_yolu, sayfa: r.sayfa,
+  konum: r.x === null ? null : { x: r.x, y: r.y, genislik: r.genislik, yukseklik: r.yukseklik },
+  guven: r.guven, secili: Boolean(r.secili), kontrol: Boolean(r.kontrol), gerekce: r.gerekce,
+  revizyon: r.revizyon, kullanici_id: r.kullanici_id, tarih: r.olusturma
+});
+
+// Güncel kaynak görünümü: son otomatik okumanın satırları ve sonrasındaki kullanıcı düzeltmeleri.
+// Kaynağı olmayan dolu başlık alanı (eski kayıt ya da kaynağı bilinmeyen değer) "kontrol gerekli" sayılır.
+function guncelKaynaklar(fatura) {
+  const db = vt();
+  const { BASLIK_KAYNAK_ALANLARI, ALAN_ADI } = require('./faturaMetinCoz');
+  const rows = db.prepare('SELECT * FROM fatura_alan_kaynaklari WHERE fatura_id = ? AND sube_id = ? ORDER BY id').all(fatura.id, fatura.sube_id);
+  const sonOtomatik = rows.reduce((m, r) => (r.yol !== 'elle' ? r : m), null);
+  const okumaRev = sonOtomatik ? sonOtomatik.revizyon : null;
+  const okumaIlk = sonOtomatik ? rows.find((r) => r.yol !== 'elle' && r.revizyon === okumaRev).id : 0;
+  const kalemler = db.prepare('SELECT id, sira FROM fatura_kalemleri WHERE fatura_id = ?').all(fatura.id);
+  const siraById = new Map(kalemler.map((k) => [k.id, k.sira]));
+  const gecerli = rows.filter((r) => r.id >= okumaIlk && (r.yol === 'elle' || r.revizyon === okumaRev));
+  const anahtar = (r) => (r.kalem_sira === null ? `b:${r.alan}` : `k:${r.kalem_id ?? 's' + r.kalem_sira}:${r.alan}`);
+  const secilen = new Map();
+  const digerleri = new Map();
+  for (const r of gecerli) {
+    if (r.kalem_sira !== null && r.kalem_id !== null && !siraById.has(r.kalem_id)) continue;
+    if (r.secili) secilen.set(anahtar(r), r);
+    else if (r.yol !== 'elle') (digerleri.get(anahtar(r)) || digerleri.set(anahtar(r), []).get(anahtar(r))).push(r);
+  }
+  const baslik = {};
+  const kalemKaynaklari = {};
+  const kontrol = [];
+  const celiskiler = [];
+  for (const [a, r] of secilen) {
+    const c = kaynakCoz(r);
+    if (r.kalem_sira !== null) {
+      c.kalem_sira = r.kalem_id !== null ? siraById.get(r.kalem_id) : r.kalem_sira;
+      (kalemKaynaklari[c.kalem_sira] ||= {})[r.alan] = c;
+    } else baslik[r.alan] = c;
+    if (c.kontrol) kontrol.push({ alan: r.alan, kalem_sira: c.kalem_sira, gerekce: c.gerekce });
+    const diger = r.yol === 'elle' ? [] : digerleri.get(a) || [];
+    if (diger.length) celiskiler.push({ alan: r.alan, kalem_sira: c.kalem_sira, secilen: { yol: c.yol, deger: c.deger }, digerleri: diger.map((d) => ({ yol: d.yol, deger: d.deger === null ? null : JSON.parse(d.deger) })) });
+  }
+  for (const alan of BASLIK_KAYNAK_ALANLARI) {
+    if (baslik[alan] || fatura[alan] === null || fatura[alan] === undefined || fatura[alan] === '') continue;
+    const elleGirilen = fatura.kaynak === 'elle';
+    baslik[alan] = { alan, deger: fatura[alan], yol: elleGirilen ? 'elle' : null, kontrol: !elleGirilen, gerekce: elleGirilen ? 'Elle girilen fatura' : 'Kaynağı belirsiz; belgeyle karşılaştırın' };
+    if (!elleGirilen) kontrol.push({ alan, kalem_sira: null, gerekce: `${ALAN_ADI[alan]}: kaynağı belirsiz` });
+  }
+  return { baslik, kalemler: kalemKaynaklari, kontrol, celiskiler, ozet: { alan_sayisi: secilen.size, kontrol_sayisi: kontrol.length, celiski_sayisi: celiskiler.length } };
+}
+
+function kaynakGecmisi(fatura) {
+  return vt().prepare('SELECT * FROM fatura_alan_kaynaklari WHERE fatura_id = ? AND sube_id = ? ORDER BY id').all(fatura.id, fatura.sube_id).map(kaynakCoz);
+}
+
+// Okuma işlem kaydı: hassas içerik yok. hataKodu sabit listeden; motor kısa ad.
+function okumaKaydiYaz({ faturaId = null, subeId, kullaniciId = null, yol, motor = null, durum, hataKodu = null, sayfaSayisi = null, ozet = null, sureMs = null }) {
+  if (!ISLEM_YOLLARI.includes(yol)) return;
+  vt().prepare(`INSERT INTO fatura_okuma_kayitlari
+    (fatura_id, sube_id, kullanici_id, yol, motor, durum, hata_kodu, sayfa_sayisi, alan_sayisi, kontrol_sayisi, celiski_sayisi, sure_ms)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    faturaId, subeId, kullaniciId, yol, typeof motor === 'string' && MOTOR_DESENI.test(motor) ? motor : null, durum,
+    hataKodu === null ? null : OKUMA_HATA_KODLARI.has(hataKodu) ? hataKodu : 'bilinmeyen',
+    Number.isSafeInteger(sayfaSayisi) ? sayfaSayisi : null,
+    ozet ? ozet.alan : null, ozet ? ozet.kontrol : null, ozet ? ozet.celiski : null,
+    Number.isSafeInteger(sureMs) && sureMs >= 0 ? sureMs : null
+  );
+}
+const kaynakOzeti = ({ satirlar = [], celiskiler = [] } = {}) => ({
+  alan: satirlar.filter((r) => r.secili !== false).length, kontrol: satirlar.filter((r) => r.kontrol).length, celiski: celiskiler.length
+});
+function okumaKayitlari(fatura, sinir = 50) {
+  return vt().prepare(`SELECT id, yol, motor, durum, hata_kodu, sayfa_sayisi, alan_sayisi, kontrol_sayisi, celiski_sayisi, sure_ms, kullanici_id, olusturma
+    FROM fatura_okuma_kayitlari WHERE fatura_id = ? AND sube_id = ? ORDER BY id DESC LIMIT ?`).all(fatura.id, fatura.sube_id, sinir);
+}
+
+// Dış hizmete gönderim hatası: sağlayıcı iletisi belge içeriği taşıyabildiğinden yalnız sabit kod çıkarılır.
+function okumaHataKodu(err) {
+  if (err?.kod === 'onay_yok') return 'onay_yok';
+  if (err?.kod === 'maskelenemedi') return 'maskelenemedi';
+  if (err?.status === 401 || err?.status === 403) return 'anahtar';
+  if (err?.status === 429 || /credit|quota/i.test(String(err?.message))) return 'kota';
+  if (/reddetti/.test(String(err?.message))) return 'saglayici_reddi';
+  if (/çok uzun/.test(String(err?.message))) return 'cok_uzun';
+  if (/yanıtı okunamadı/.test(String(err?.message))) return 'yanit_bozuk';
+  return err?.status ? 'saglayici_hatasi' : 'bilinmeyen';
+}
+
+// Belge bazında dış aktarım onayı: her yapay zekâ okuması için ayrı, bir kez kullanılır.
+function disAktarimOnayiEkle({ faturaId, subeId, kullaniciId, sayfaSayisi = null }) {
+  return Number(vt().prepare('INSERT INTO fatura_dis_aktarim_onaylari (fatura_id, sube_id, kullanici_id, sayfa_sayisi) VALUES (?, ?, ?, ?)')
+    .run(faturaId, subeId, kullaniciId ?? null, sayfaSayisi).lastInsertRowid);
+}
+// Kullanılmamış onayı tüketir; yoksa false (dış istemci çağrılmaz).
+function disAktarimOnayiKullan(faturaId, onayId) {
+  if (!Number.isSafeInteger(onayId)) return false;
+  return vt().prepare('UPDATE fatura_dis_aktarim_onaylari SET kullanildi = 1 WHERE id = ? AND fatura_id = ? AND kullanildi = 0').run(onayId, faturaId).changes === 1;
+}
+
+const faturaOkuExports = {
+  qrCoz, sayiCoz, normalize, qrUygula, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni, SEMA,
+  yapisalKaynaklar, kaynaklariYaz, elleDuzeltmeKaynaklari, guncelKaynaklar, kaynakGecmisi, okumaKaydiYaz, kaynakOzeti,
+  okumaKayitlari, okumaHataKodu, disAktarimOnayiEkle, disAktarimOnayiKullan
+};
+Object.defineProperties(faturaOkuExports, {
+  AnthropicHata: { enumerable: true, get: () => require('@anthropic-ai/sdk').APIError },
+  OpenAIHata: { enumerable: true, get: () => require('openai').APIError }
+});
+module.exports = faturaOkuExports;

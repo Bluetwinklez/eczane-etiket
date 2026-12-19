@@ -88,7 +88,7 @@ test('kar-zarar ve iade raporlari iadeleri gosterir', async () => {
   assert.ok(kz.find((r) => r.tarih === bugun).toplam_iade > 0);
   const rapor = (await admin.get('/api/raporlar/iadeler')).data;
   assert.ok(rapor.length >= 4);
-  assert.ok(rapor.some((r) => r.stoga_alindi === 'Hayir'));
+  assert.ok(rapor.some((r) => r.stoga_alindi === 'Hayır'));
 });
 
 test('ayni kalem istekte iki kez gelirse adetler toplanir: satilandan fazlasi iade edilemez', async () => {

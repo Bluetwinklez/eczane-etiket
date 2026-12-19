@@ -97,6 +97,12 @@ test('vade: XML ile gelir, listede ve Excel\'de gorunur, duzeltilir, mal kabulde
     assert.equal(xlsx.status, 200);
 
     // Stoga alma: cari hareketin vadesi faturadaki vade (tedarikcinin 30 gunu degil)
+    const onayla = async (faturaId) => {
+      const k = (await e.get(`/api/faturalar/${faturaId}/kontrol`)).data;
+      const onay = await e.put(`/api/faturalar/${faturaId}`, { onayla: true, kontrol_onay: k.maddeler.filter((m) => m.sorun).map((m) => m.kod) });
+      assert.equal(onay.status, 200, JSON.stringify(onay.data));
+    };
+    await onayla(id);
     const ted = (await e.post('/api/tedarikciler', { firma_adi: 'Vade Deposu' })).data;
     const parol = (await e.get('/api/ilaclar')).data.find((i) => i.ad.startsWith('Parol'));
     assert.equal((await e.post('/api/mal-kabul', { tedarikci_id: ted.id, fatura_no: 'V1', fatura_tarihi: '2026-10-03', fatura_id: id, vade_tarihi: '2026-02-30', kalemler: [{ ilac_id: parol.id, adet: 1, alis_fiyati: 10 }] })).status, 400);
@@ -121,6 +127,7 @@ test('vade: XML ile gelir, listede ve Excel\'de gorunur, duzeltilir, mal kabulde
 
     // Faturada vade yoksa eski kural: fatura tarihi + tedarikcinin vade gunu
     const ucuncu = (await xmlYukle(s.base, e, vadeliXml(''))).data.id;
+    await onayla(ucuncu);
     const mk2 = await e.post('/api/mal-kabul', { tedarikci_id: ted.id, fatura_no: 'V3', fatura_tarihi: '2026-10-03', fatura_id: ucuncu, kalemler: [{ ilac_id: parol.id, adet: 1, alis_fiyati: 10 }] });
     assert.equal(mk2.status, 201, JSON.stringify(mk2.data));
     assert.equal(db.prepare("SELECT vade_tarihi FROM tedarikci_hareketleri WHERE mal_kabul_id = ? AND tip = 'fatura'").get(mk2.data.id).vade_tarihi, '2026-11-02');

@@ -35,11 +35,11 @@
       <p class="form-ipucu" style="margin-top:0">Kimlik numarası boş bırakılırsa "nihai tüketici" (11111111111) adına kesilir. Şirket adına fatura için 10 haneli VKN girin.</p>
       <form id="ea-form">
         <div class="form-grid">
-          <div><label>Ad soyad / ünvan</label><input name="ad_soyad" value="${UI.esc((musteri && musteri.ad_soyad) || '')}" maxlength="120" /></div>
-          <div><label>TCKN / VKN</label><input name="tc_no" value="${UI.esc((musteri && musteri.tc_no) || '')}" inputmode="numeric" maxlength="11" /></div>
-          <div style="grid-column:1/-1"><label>Adres</label><input name="adres" value="${UI.esc((musteri && musteri.adres) || '')}" maxlength="200" /></div>
-          <div><label>İl</label><input name="il" placeholder="Boşsa eczanenin ili" maxlength="40" /></div>
-          <div><label>E-posta</label><input name="eposta" type="email" value="${UI.esc((musteri && musteri.email) || '')}" maxlength="120" /></div>
+          <div><label for="ea-ad-soyad">Ad soyad / ünvan</label><input id="ea-ad-soyad" name="ad_soyad" value="${UI.esc((musteri && musteri.ad_soyad) || '')}" maxlength="120" /></div>
+          <div><label for="ea-tc-no">TCKN / VKN</label><input id="ea-tc-no" name="tc_no" value="${UI.esc((musteri && musteri.tc_no) || '')}" inputmode="numeric" maxlength="11" /></div>
+          <div style="grid-column:1/-1"><label for="ea-adres">Adres</label><input id="ea-adres" name="adres" value="${UI.esc((musteri && musteri.adres) || '')}" maxlength="200" /></div>
+          <div><label for="ea-il">İl</label><input id="ea-il" name="il" placeholder="Boşsa eczanenin ili" maxlength="40" /></div>
+          <div><label for="ea-eposta">E-posta</label><input id="ea-eposta" name="eposta" type="email" value="${UI.esc((musteri && musteri.email) || '')}" maxlength="120" /></div>
         </div>
         <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Faturayı oluştur</button></div>
       </form>`);
@@ -63,7 +63,7 @@
 
   function ayarFormu(a, admin) {
     const k = (ad, etiket, ek = '') =>
-      `<div><label>${etiket}</label><input name="${ad}" value="${UI.esc(a[ad] || '')}" ${admin ? '' : 'disabled'} ${ek} /></div>`;
+      `<div><label for="ea-ayar-${ad}">${etiket}</label><input id="ea-ayar-${ad}" name="${ad}" value="${UI.esc(a[ad] || '')}" ${admin ? '' : 'disabled'} ${ek} /></div>`;
     return `
       <details class="card" style="margin-bottom:14px" ${a.eksik ? 'open' : ''}><summary style="cursor:pointer"><b>Fatura bilgileri</b> ${a.eksik ? '<span class="badge warn">Eksik</span>' : `<span class="badge ok">Hazır</span> <span class="form-ipucu">${UI.esc(a.unvan)} · ${UI.esc(a.vkn)} · seri ${UI.esc(a.seri)}</span>`}</summary>
       <form id="ea-ayar" style="margin-top:12px">
@@ -73,7 +73,7 @@
           ${k('vkn', 'VKN / TCKN', 'inputmode="numeric" maxlength="11"')}
           ${k('eczaci_adi', 'Eczacı adı soyadı (TCKN ile)', 'maxlength="120"')}
           ${k('vergi_dairesi', 'Vergi dairesi', 'maxlength="80"')}
-          <div style="grid-column:1/-1"><label>Adres</label><input name="adres" value="${UI.esc(a.adres || '')}" ${admin ? '' : 'disabled'} maxlength="200" /></div>
+          <div style="grid-column:1/-1"><label for="ea-ayar-adres">Adres</label><input id="ea-ayar-adres" name="adres" value="${UI.esc(a.adres || '')}" ${admin ? '' : 'disabled'} maxlength="200" /></div>
           ${k('ilce', 'İlçe', 'maxlength="40"')}
           ${k('il', 'İl', 'maxlength="40"')}
           ${k('telefon', 'Telefon', 'maxlength="30"')}
@@ -82,7 +82,7 @@
         </div>
         <p style="margin:14px 0 6px"><b>KDV oranları (%)</b> <span class="form-ipucu">Satış fiyatları KDV dahildir; oranları muhasebecinizle doğrulayın.</span></p>
         <div class="form-grid">
-          ${TIPLER.map(([t, ad]) => `<div><label>${ad}</label><input name="kdv_${t}" type="number" min="0" max="100" step="1" value="${a.kdv[t]}" ${admin ? '' : 'disabled'} /></div>`).join('')}
+          ${TIPLER.map(([t, ad]) => `<div><label for="ea-ayar-kdv-${t}">${ad}</label><input id="ea-ayar-kdv-${t}" name="kdv_${t}" type="number" min="0" max="100" step="1" value="${a.kdv[t]}" ${admin ? '' : 'disabled'} /></div>`).join('')}
         </div>
         ${admin ? '<div class="modal-actions" style="justify-content:flex-start"><button type="submit">Kaydet</button></div>' : '<p class="form-ipucu">Bilgileri yalnızca yönetici değiştirebilir.</p>'}
       </form></details>`;
@@ -99,8 +99,8 @@
         <div class="card">
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
             <h3 style="margin:0;flex:1">Kesilen faturalar</h3>
-            <input id="ea-ay" type="month" value="${ay}" style="width:auto" />
-            <form id="ea-yeni" style="display:flex;gap:6px;margin:0"><input name="satis" type="number" min="1" placeholder="Satış no" style="width:120px" required /><button type="submit">Fatura kes</button></form>
+            <input id="ea-ay" type="month" aria-label="${WebDil.t('Fatura ayı')}" value="${ay}" style="width:auto" />
+            <form id="ea-yeni" style="display:flex;gap:6px;margin:0"><input name="satis" type="number" min="1" placeholder="Satış no" aria-label="${WebDil.t('Satış no')}" style="width:120px" required /><button type="submit">Fatura kes</button></form>
           </div>
           <p class="form-ipucu" style="margin-top:0">Faturayı kasada satış tamamlanınca "🧾 e-Arşiv fatura" ile de kesebilirsiniz. İndirilen XML, entegratörünüzün ya da GİB e-Arşiv portalının "XML yükle" ekranına yüklenir; imza ve GİB raporlaması orada yapılır.</p>
           ${

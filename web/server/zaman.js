@@ -20,6 +20,13 @@ function sqlYerelGun(alan) {
   return `date(${alan}, '${sqlSaatFarki()}')`;
 }
 
+// ISO zaman damgalarını önce dizinle daralt. Geniş sınırlar, T ayracını ve saat dilimi
+// eki olan eski kayıtları korur. Kesin yerel günü SQLite hesaplar. Parametreler: bas, bit, bas, bit.
+function sqlDizinliYerelGunAraligi(alan) {
+  return `${alan} BETWEEN COALESCE(date(?, '-2 days'), '') AND COALESCE(date(?, '+3 days'), ':')
+    AND ${sqlYerelGun(alan)} BETWEEN ? AND ?`;
+}
+
 function yerelGun(gunFarki = 0) {
   const tarih = yerelSimdi();
   tarih.setUTCDate(tarih.getUTCDate() + gunFarki);
@@ -35,4 +42,45 @@ function gecerliGun(metin) {
 // Duzenli ifade gibi kullanilir (GUN_DENETIMI.test(deger)): yalnizca bicime degil takvime de bakar
 const GUN_DENETIMI = Object.freeze({ test: gecerliGun });
 
-module.exports = { saatFarki, sqlSaatFarki, yerelSimdi, sqlYerelGun, yerelGun, gecerliGun, GUN_DENETIMI };
+const GUN_MS = 86400000;
+const SAAT_MS = 3600000;
+
+function utcDamga(ms) {
+  return new Date(ms).toISOString().replace('T', ' ').split('.')[0];
+}
+
+// Yerel takvim gununun (YYYY-AA-GG) UTC baslangici: [bas, bit) yari acik araliginin alt siniri.
+// SQLite'taki `date(tarih, '+3 hours') >= '2026-05-10'` yerine `tarih >= '2026-05-09 21:00:00'`
+// kullanarak (sube_id, tarih) dizininde aralik taramasi saglar.
+function yerelGunUtcBaslangic(gun, gunEkle = 0) {
+  if (!gecerliGun(gun)) throw new RangeError(`Geçersiz gün: ${gun}`);
+  const ms = Date.parse(`${gun}T00:00:00Z`) + gunEkle * GUN_MS - saatFarki() * SAAT_MS;
+  return utcDamga(ms);
+}
+
+// Yerel takvim gununun (YYYY-AA-GG) haric UTC ust siniri (`tarih < bit`).
+function yerelGunUtcBitis(gun) {
+  return yerelGunUtcBaslangic(gun, 1);
+}
+
+// Tek yerel gun ya da [basGun, bitGun] kapali yerel gun araligi icin [bas, bit) yari acik UTC siniri.
+function yerelGunUtcAraligi(basGun, bitGun = basGun) {
+  return {
+    bas: yerelGunUtcBaslangic(basGun),
+    bit: yerelGunUtcBitis(bitGun)
+  };
+}
+
+module.exports = {
+  saatFarki,
+  sqlSaatFarki,
+  yerelSimdi,
+  sqlYerelGun,
+  sqlDizinliYerelGunAraligi,
+  yerelGun,
+  gecerliGun,
+  GUN_DENETIMI,
+  yerelGunUtcBaslangic,
+  yerelGunUtcBitis,
+  yerelGunUtcAraligi
+};

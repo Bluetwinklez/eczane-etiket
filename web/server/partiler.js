@@ -79,24 +79,48 @@ function partiMiktariniKontrolEt(partiId, ilacId, subeId) {
 // once olusmus stok (veya parti icermeyen bir yedekten geri yukleme) icin
 // ilacin varsayilan SKT'si ile bir "acilis" partisi olusturulur.
 function partileriEsitle() {
-  const farklar = db
-    .prepare(
-      `SELECT s.ilac_id, s.sube_id, s.stok, COALESCE(SUM(p.miktar), 0) AS parti_toplam
-       FROM ilac_stok s
-       LEFT JOIN ilac_partileri p ON p.ilac_id = s.ilac_id AND p.sube_id = s.sube_id
-       GROUP BY s.ilac_id, s.sube_id
-       HAVING s.stok != parti_toplam`
-    )
-    .all();
+  // Yedek geri yükleme kendi işleminin içinden de çağırır. Açılışta tüm farklar
+  // birlikte kaydedilir, herhangi bir satır hata verirse önceki düzeltmeler geri alınır.
+  db.exec('SAVEPOINT parti_esitleme');
+  try {
+    // Eksik partiler (stok > parti toplami): tek toplu INSERT...SELECT ile acilis partisi eklenir.
+    // ilaclar.skt yalnizca eksik satirlar icin alt sorguyla okunur (esit satirlar ilaclar tablosuna dokunmaz).
+    const eklenen = db.prepare(
+      `INSERT INTO ilac_partileri (ilac_id, sube_id, skt, giris_miktari, miktar, kaynak)
+       SELECT f.ilac_id, f.sube_id, (SELECT skt FROM ilaclar WHERE id = f.ilac_id), f.fark, f.fark, 'acilis'
+       FROM (
+         SELECT s.ilac_id, s.sube_id, s.stok - COALESCE(SUM(p.miktar), 0) AS fark
+         FROM ilac_stok s
+         LEFT JOIN ilac_partileri p ON p.ilac_id = s.ilac_id AND p.sube_id = s.sube_id
+         GROUP BY s.ilac_id, s.sube_id
+         HAVING fark > 0
+       ) f`
+    ).run().changes;
 
-  for (const f of farklar) {
-    if (f.stok > f.parti_toplam) {
-      partiGiris(f.ilac_id, f.sube_id, f.stok - f.parti_toplam, { kaynak: 'acilis' });
-    } else {
-      partiCikis(f.ilac_id, f.sube_id, f.parti_toplam - f.stok);
+    // Yukaridaki ekleme sonrasi her (ilac, sube) icin parti toplami >= stok olur.
+    // Dolayisiyla genel parti toplami stok toplamini asmiyorsa (ve negatif parti yoksa) fazla parti olamaz.
+    const partiOzet = db.prepare('SELECT COALESCE(SUM(miktar), 0) AS toplam, COALESCE(MIN(miktar), 0) AS en_kucuk FROM ilac_partileri').get();
+    const stokToplam = db.prepare('SELECT COALESCE(SUM(stok), 0) AS toplam FROM ilac_stok').get().toplam;
+    let fazlaAdedi = 0;
+    if (partiOzet.en_kucuk < 0 || partiOzet.toplam > stokToplam) {
+      const fazlalar = db.prepare(
+        `SELECT s.ilac_id, s.sube_id, COALESCE(SUM(p.miktar), 0) - s.stok AS fazla
+         FROM ilac_stok s
+         JOIN ilac_partileri p ON p.ilac_id = s.ilac_id AND p.sube_id = s.sube_id
+         GROUP BY s.ilac_id, s.sube_id
+         HAVING fazla > 0`
+      ).all();
+      for (const { ilac_id, sube_id, fazla } of fazlalar) {
+        partiCikis(ilac_id, sube_id, fazla);
+      }
+      fazlaAdedi = fazlalar.length;
     }
+    db.exec('RELEASE parti_esitleme');
+    return eklenen + fazlaAdedi;
+  } catch (hata) {
+    if (db.isTransaction !== false) db.exec('ROLLBACK TO parti_esitleme; RELEASE parti_esitleme');
+    throw hata;
   }
-  return farklar.length;
 }
 
 module.exports = { partiGiris, partiCikis, partiyeGeriEkle, partiMiktariniKontrolEt, partileriEsitle, FEFO_SIRASI };

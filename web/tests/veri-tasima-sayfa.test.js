@@ -37,7 +37,8 @@ test('aktarım yoklamaları ve geçmiş yenilemesi aktarımın sayfasına aittir
           istekSayfasi = undefined;
         }
       },
-      pencereAc: () => ({ querySelector: () => dugme, dataset: {} })
+      pencereAc: () => ({ querySelector: () => dugme, dataset: {} }),
+      yoklamaBekle: () => Promise.resolve()
     },
     sessionStorage: { removeItem() {} },
     setTimeout: queueMicrotask

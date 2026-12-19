@@ -34,7 +34,7 @@
     async render(container) {
       container.innerHTML = `
         <div class="card" style="margin-bottom:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <label style="margin:0">Miadına</label>
+          <label for="di-gun" style="margin:0">Miadına</label>
           <select id="di-gun" style="width:auto">${[60, 90, 120, 180, 365].map((g) => `<option value="${g}" ${g === 120 ? 'selected' : ''}>${g} gün</option>`).join('')}</select>
           <span>veya daha az kalan ürünler</span>
           <span class="form-ipucu" style="margin:0">Depo, ürünün parti numarasıyla yapılan mal kabulden bulunur; yoksa son alındığı depo varsayılır.</span>
@@ -51,19 +51,19 @@
             <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center">
               <h3 style="margin:0">${UI.esc(g.tedarikci_adi)}</h3><span>${g.kalemler.length} parti · <b>${UI.tl(g.toplam)}</b></span>
             </div>
-            <table style="margin-top:8px"><thead><tr><th><input type="checkbox" class="di-hepsi" data-g="${gi}" style="width:auto" /></th><th>Ürün</th><th>Parti</th><th>SKT</th><th>Kalan</th><th class="num">Stok</th><th class="num">İade adedi</th><th class="num">Birim maliyet</th></tr></thead><tbody>
+            <table style="margin-top:8px"><thead><tr><th><input type="checkbox" class="di-hepsi" data-g="${gi}" style="width:auto" aria-label="${UI.esc(g.tedarikci_adi)} ${WebDil.t('tümünü seç')}" /></th><th>Ürün</th><th>Parti</th><th>SKT</th><th>Kalan</th><th class="num">Stok</th><th class="num">İade adedi</th><th class="num">Birim maliyet</th></tr></thead><tbody>
               ${g.kalemler
                 .map(
-                  (k) => `<tr><td><input type="checkbox" class="di-sec" data-g="${gi}" data-parti="${k.parti_id}" style="width:auto" /></td>
+                  (k) => `<tr><td><input type="checkbox" class="di-sec" data-g="${gi}" data-parti="${k.parti_id}" style="width:auto" aria-label="${UI.esc(k.ad)} ${WebDil.t('seç')}" /></td>
                   <td>${UI.esc(k.ad)}${k.eslesme === 'son_alis' ? ' <small class="form-ipucu" title="Parti numarasıyla mal kabul bulunamadı">(son alış deposu)</small>' : ''}</td>
                   <td>${UI.esc(k.parti_no || '-')}</td><td>${UI.tarih(k.skt)}</td><td>${kalanRozet(k)}</td><td class="num">${k.miktar}</td>
-                  <td class="num"><input type="number" class="di-adet" data-parti="${k.parti_id}" min="1" max="${k.miktar}" value="${k.miktar}" style="width:70px" /></td>
+                  <td class="num"><input type="number" class="di-adet" data-parti="${k.parti_id}" min="1" max="${k.miktar}" value="${k.miktar}" style="width:70px" aria-label="${UI.esc(k.ad)} ${WebDil.t('İade adedi')}" /></td>
                   <td class="num">${UI.tl(k.birim_maliyet)}</td></tr>`
                 )
                 .join('')}
             </tbody></table>
             <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-              <input class="di-belge" data-g="${gi}" placeholder="İade belge no (isteğe bağlı)" style="max-width:240px" />
+              <input class="di-belge" data-g="${gi}" placeholder="İade belge no (isteğe bağlı)" aria-label="${UI.esc(g.tedarikci_adi)} ${WebDil.t('İade belge no')}" style="max-width:240px" />
               <button class="di-iade" data-g="${gi}">Seçilenleri ${g.tedarikci_id ? 'bu depoya ' : ''}iade et</button>
             </div>
           </div>`

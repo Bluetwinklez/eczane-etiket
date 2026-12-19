@@ -26,6 +26,9 @@ test('Ctrl+K ve üst arama aynı paleti açar, ok tuşu ve Enter ile sayfaya gid
   await arama.press('ArrowDown');
   await expect(arama).toHaveAttribute('aria-activedescendant', 'cp-secenek-1');
   await arama.press('ArrowUp');
+  await arama.fill('stok hareketleri');
+  await expect(dialog.getByRole('option', { name: /Stok ve Miat/ })).toHaveCount(0);
+  await expect(arama).toHaveAttribute('aria-activedescendant', 'cp-secenek-0');
   await arama.press('Enter');
   await expect(page).toHaveURL(/#stok$/);
   await expect(dialog).toHaveCount(0);

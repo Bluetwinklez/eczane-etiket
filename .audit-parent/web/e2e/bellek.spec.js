@@ -1,0 +1,101 @@
+/* global NAV, menuIcinRolUygunMu, aktifSayfa, document, window, location */
+const { readFile } = require('node:fs/promises');
+const { test, expect, girisYap } = require('./yardimcilar');
+
+test.use({
+  launchOptions: {
+    executablePath: process.env.ECZAM_CHROMIUM_PATH || undefined,
+    args: ['--enable-precise-memory-info', '--js-flags=--expose-gc']
+  }
+});
+
+async function sayfaAc(page, anahtar) {
+  await page.evaluate((k) => { location.hash = '#' + k; }, anahtar);
+  await page.waitForFunction((k) => aktifSayfa?.key === k && aktifSayfa.mesgul === 0 &&
+    document.querySelector('#content').childElementCount > 0, anahtar);
+  await expect(page.locator('#content > .empty-state.hata')).toHaveCount(0);
+  if (anahtar === 'anasayfa') await expect(page.locator('#content #v15-cols')).toBeVisible();
+}
+
+async function bellekOlc(page) {
+  // İstek bitişinden sonra sıradaki DOM güncellemeleri de tamamlansın.
+  await page.waitForTimeout(150);
+  return page.evaluate(() => {
+    window.gc?.();
+    return {
+      heapBayt: performance.memory?.usedJSHeapSize ?? null,
+      dom: document.querySelectorAll('*').length,
+      script: document.scripts.length,
+      style: document.querySelectorAll('style').length,
+      stilDosyasi: document.querySelectorAll('link[rel="stylesheet"]').length
+    };
+  });
+}
+
+test('yönetici menüsünde 150 geçişte DOM, betik ve stiller birikmez', async ({ page, eczam }) => {
+  test.setTimeout(150000);
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base);
+  await sayfaAc(page, 'anasayfa');
+  const menu = await page.evaluate(() => NAV.filter(menuIcinRolUygunMu).map((n) => n.key));
+  expect(menu.length).toBeGreaterThan(20);
+  const bas = await bellekOlc(page);
+  const diger = menu.filter((k) => k !== 'anasayfa');
+  const tur = [...diger, 'anasayfa'];
+  const gecisler = [...tur];
+  while (gecisler.length + tur.length <= 150) gecisler.push(...tur);
+  const kalan = 150 - gecisler.length;
+  if (kalan === 1) gecisler.splice(-1, 0, diger[0]);
+  if (kalan > 1) gecisler.push(...diger.slice(0, kalan - 1), 'anasayfa');
+
+  let ilkTur;
+  const gezilen = new Set();
+  for (const [i, anahtar] of gecisler.entries()) {
+    expect(new URL(page.url()).hash).not.toBe('#' + anahtar);
+    await sayfaAc(page, anahtar);
+    gezilen.add(anahtar);
+    if (i + 1 === tur.length) ilkTur = await bellekOlc(page);
+  }
+  const son = await bellekOlc(page);
+  const sonuc = { gecis: gecisler.length, sayfa: gezilen.size, bas, ilkTur, son };
+  console.log('Bellek ölçümü', JSON.stringify(sonuc));
+  await test.info().attach('bellek-olcumu', { body: JSON.stringify(sonuc, null, 2), contentType: 'application/json' });
+  expect(gecisler).toHaveLength(150);
+  expect([...gezilen].sort()).toEqual([...menu].sort());
+  for (const olcum of [bas, ilkTur, son]) expect(olcum.heapBayt).toBeGreaterThan(0);
+  for (const alan of ['dom', 'script', 'style', 'stilDosyasi']) {
+    expect(son[alan], alan).toBeLessThanOrEqual(ilkTur[alan] * 1.5);
+  }
+});
+
+test('Sistem ekranı gerçek hız ölçümü yapar ve kişisel verisiz JSON indirir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.request.get(eczam.base + '/api/ilaclar/917831?q=ozel-sorgu-ornek');
+  eczam.veritabani.prepare('INSERT INTO ayarlar (anahtar, deger) VALUES (?, ?) ON CONFLICT(anahtar) DO UPDATE SET deger = excluded.deger')
+    .run('son_yedek_hatasi', JSON.stringify({ zaman: '2026-12-11T10:00:00.000Z', mesaj: 'Yedek hatası ozel-kullanici-ornek' }));
+  await page.goto(eczam.base + '/#sistem');
+  const kart = page.locator('#hiz-saglik');
+  await expect(kart.getByRole('heading', { name: 'Hız testi ve sağlık' })).toBeVisible();
+  await expect(kart).toContainText('ozel-kullanici-ornek');
+  const hizTesti = kart.getByRole('button', { name: 'Hız testini başlat' });
+  const kaydet = kart.getByRole('button', { name: 'Sonucu kaydet' });
+  await hizTesti.click();
+  await expect(kaydet).toBeEnabled();
+  const indirme = page.waitForEvent('download');
+  await kaydet.click();
+  const dosya = await indirme;
+  expect(dosya.suggestedFilename()).toMatch(/^eczam-hiz-testi-\d{4}-\d{2}-\d{2}\.json$/);
+  const json = await readFile(await dosya.path(), 'utf8');
+  const veri = JSON.parse(json);
+  expect(veri.hizTesti).toHaveLength(9);
+  for (const sonuc of veri.hizTesti) {
+    expect(sonuc.basarili).toBe(3);
+    expect(sonuc.ortancaMs).toBeGreaterThanOrEqual(0);
+  }
+  expect(veri.sunucu.rotalar).toHaveLength(10);
+  expect(veri.sunucu.rotalar.every((r) => r.ortalamaSureMs <= r.enUzunSureMs)).toBe(true);
+  expect(veri.saglik.sonYedekHatasi.zamanMs).toBe(Date.parse('2026-12-11T10:00:00.000Z'));
+  expect(veri.tarayici.domOgeSayisi).toBeGreaterThan(0);
+  expect(json).not.toMatch(/917831|ozel-sorgu-ornek|ozel-kullanici-ornek|kullanici_adi|ad_soyad|musteri_id|hasta_id/);
+  console.log('Rota ortancaları (ms)', JSON.stringify(veri.hizTesti.map((r) => [r.rota, r.ortancaMs])));
+});

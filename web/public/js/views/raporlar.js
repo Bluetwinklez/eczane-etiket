@@ -1,6 +1,34 @@
 /* global SayfaIsleri */
 (function () {
+  const BETIK_SURUMU = typeof document !== 'undefined' && document.currentScript?.src ? new URL(document.currentScript.src).search : '';
+  let panelYukleniyor = null;
+  function panelModulu() {
+    if (window.FaturaPanel) return Promise.resolve(window.FaturaPanel);
+    if (!panelYukleniyor) {
+      panelYukleniyor = new Promise((coz, reddet) => {
+        const s = document.createElement('script');
+        s.src = `js/views/faturaPanel.js${BETIK_SURUMU}`;
+        s.onload = () => (window.FaturaPanel ? coz(window.FaturaPanel) : reddet(new Error('Ay sonu alış raporu yüklenemedi.')));
+        s.onerror = () => {
+          panelYukleniyor = null;
+          s.remove();
+          reddet(new Error('Ay sonu alış raporu yüklenemedi; bağlantıyı kontrol edin.'));
+        };
+        document.head.appendChild(s);
+      });
+    }
+    return panelYukleniyor;
+  }
+
   const RAPORLAR = {
+    'alis-grafikleri': {
+      baslik: WebDil.t('Tedarikçi ve Maliyet Grafikleri'),
+      alisGrafikleri: true
+    },
+    'alis-ozeti': {
+      baslik: WebDil.t("Ay Sonu Alış Özeti"),
+      alisOzeti: true
+    },
     satis: {
       baslik: WebDil.t("Satış Raporu (Gün/Hafta/Ay)"),
       periyot: true,
@@ -57,6 +85,7 @@
     },
     'depo-kar': {
       baslik: WebDil.t("Depo Bazında Kâr"),
+      aciklama: WebDil.t('Hesaplama yöntemi: Her satış satırı, satış tarihinden önceki en son mal kabul kaydının deposuna bağlanır; satış öncesi mal kabulü olmayan ürünler "Depo bilinmiyor" altında toplanır.'),
       tarih: true,
       kolonlar: [
         { alan: 'depo', baslik: WebDil.t("Depo") },
@@ -298,6 +327,12 @@
   function hucre(kolon, deger) {
     if (kolon.cevir) return UI.esc(WebDil.t(deger));
     if (kolon.tl) return deger == null ? '—' : UI.tl(deger);
+    if (typeof deger === 'number' && Number.isFinite(deger)) {
+      if (/(?:^|_)id$/.test(kolon.alan)) return UI.esc(String(deger));
+      const temiz = Object.is(deger, -0) || Math.abs(deger) < 1e-9 ? 0 : deger;
+      return UI.esc(temiz.toLocaleString(WebDil.yerel, { maximumFractionDigits: 2 }));
+    }
+    if (deger === 'Hiç satılmadı' || deger === 'Belirtilmemiş') return UI.esc(WebDil.t(deger));
     const tarihAlani = /(?:tarih|skt|son_satis|son_alim)/.test(kolon.alan);
     return UI.esc(tarihAlani && WebDil.dil === 'en' ? UI.tarih(deger) : deger ?? '-');
   }
@@ -376,14 +411,27 @@
   }
 
   const view = {
-    async render(container) {
+    async render(container, ctx) {
+      const sorgu = ctx?.sorgu;
+      const ilkTip = sorgu?.get?.('tip') && Object.hasOwn(RAPORLAR, sorgu.get('tip')) ? sorgu.get('tip') : 'satis';
+      const alisSecim = sorgu?.get?.('tip') === 'alis-ozeti'
+        ? {
+          suzgec: sorgu.get('suzgec') || (sorgu.get('ay') ? 'ay' : 'bu_ay'),
+          ay: sorgu.get('ay') || '',
+          bas: sorgu.get('bas') || '',
+          bit: sorgu.get('bit') || '',
+          canli: sorgu.get('canli') === '1'
+        }
+        : {};
+      if (sorgu?.get?.('tip')) history.replaceState(null, '', '#raporlar');
+
       container.innerHTML = `
         <div class="card">
           <div class="toolbar">
             <div>
               <label for="rapor-tip">${WebDil.t("Rapor Tipi")}</label>
               <select id="rapor-tip">
-                ${Object.entries(RAPORLAR).map(([key, r]) => `<option value="${key}">${r.baslik}</option>`).join('')}
+                ${Object.entries(RAPORLAR).map(([key, r]) => `<option value="${key}"${key === ilkTip ? ' selected' : ''}>${r.baslik}</option>`).join('')}
               </select>
             </div>
             <div class="form-grid" id="rapor-filtreler" style="margin:0"></div>
@@ -401,7 +449,9 @@
               </select>
             </div>
           </div>
-          <table>
+          <div id="rapor-alis-ozeti" hidden></div>
+          <p id="rapor-aciklama" class="form-ipucu" hidden style="margin:6px 0 10px"></p>
+          <table id="rapor-tablo">
             <thead id="rapor-thead"></thead>
             <tbody id="rapor-tbody"></tbody>
           </table>
@@ -416,6 +466,12 @@
       const ara = container.querySelector('#abc-ara');
       const sirala = container.querySelector('#abc-sirala');
       const daha = container.querySelector('#abc-devam');
+      const alisAlan = container.querySelector('#rapor-alis-ozeti');
+      const aciklamaEl = container.querySelector('#rapor-aciklama');
+      const tabloEl = container.querySelector('#rapor-tablo');
+      const gorBtn = container.querySelector('#rapor-goruntule');
+      const csvBtn = container.querySelector('#rapor-csv');
+      const pdfBtn = container.querySelector('#rapor-pdf');
       let offset = 0;
       let surum = '';
       let filtreler;
@@ -425,6 +481,52 @@
         clearTimeout(zaman);
         const no = ++istek;
         const tip = tipSelect.value;
+        const { alisOzeti, alisGrafikleri, aciklama } = RAPORLAR[tip];
+        const ozelRapor = alisOzeti || alisGrafikleri;
+        alisAlan.hidden = !ozelRapor;
+        if (aciklamaEl) {
+          aciklamaEl.textContent = aciklama || '';
+          aciklamaEl.hidden = Boolean(ozelRapor) || !aciklama;
+        }
+        tabloEl.hidden = Boolean(ozelRapor);
+        gorBtn.hidden = Boolean(ozelRapor);
+        csvBtn.hidden = Boolean(ozelRapor);
+        pdfBtn.hidden = Boolean(ozelRapor);
+        alisAlan.replaceChildren();
+        if (ozelRapor) {
+          container.querySelector('#abc-filtreler').hidden = true;
+          container.querySelector('#abc-sayfa').hidden = true;
+          const govde = alisAlan.appendChild(document.createElement('div'));
+          try {
+            if (alisGrafikleri) {
+              await import(`./faturaAnalizleri.js${BETIK_SURUMU}`);
+              if (no === istek && govde.isConnected) window.FaturaAnalizleri.ciz(govde, { admin: ctx?.user?.rol === 'admin', sorgu });
+              return;
+            }
+            const FP = await panelModulu();
+            if (no !== istek || !govde.isConnected) return;
+            await FP.alisRaporuCiz(govde, {
+              admin: ctx?.user?.rol === 'admin',
+              baglam: 'raporlar',
+              ...alisSecim
+            });
+            if (no === istek && govde.isConnected) {
+              const grafik = document.createElement('button');
+              grafik.type = 'button';
+              grafik.className = 'secondary';
+              grafik.textContent = WebDil.t('Tedarikçi ve Maliyet Grafikleri');
+              grafik.addEventListener('click', () => {
+                tipSelect.value = 'alis-grafikleri';
+                tipSelect.dispatchEvent(new Event('change'));
+                tipSelect.focus();
+              });
+              govde.prepend(grafik);
+            }
+          } catch (err) {
+            if (no === istek) UI.toast(err.message, 'error');
+          }
+          return;
+        }
         const abc = tip === 'abc';
         const oncekiDurum = daha.disabled;
         daha.disabled = true;
@@ -445,7 +547,7 @@
         }
       };
       filtreAlanlariCiz(container, tipSelect.value);
-      await raporGoster(container, tipSelect.value);
+      await goster();
 
       tipSelect.addEventListener('change', () => {
         filtreAlanlariCiz(container, tipSelect.value);

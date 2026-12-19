@@ -2,16 +2,29 @@
 // Okunan (ya da elle girilen) fatura su bes acidan denetlenir; sorunlu maddeleri eczaci
 // tek tek isaretlemeden fatura onaylanamaz (ekranda ve sunucuda ayni liste kullanilir).
 const { db } = require('./db');
-const { netBirim } = require('./eFatura');
+const { kurus, para, satirMaliyeti } = require('./faturaMaliyet');
 const { gecerliGun, yerelGun } = require('./zaman');
+const { kampanyaKontrolMaddesi } = require('./tedarikKampanyasi');
+const { satirAdaylari, sablonKarsilastir, tedarikciAnahtari } = require('./faturaEslesme');
 
 const y2 = (n) => Math.round(n * 100) / 100;
+const trSayi = (n) => Number(n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const trYuzde = (n) => Math.abs(n).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+const degisimMetni = (d) => `${d > 0 ? '+' : '−'}%${trYuzde(d)} ${d > 0 ? 'yükseldi' : 'düştü'}`;
 // Yuvarlama payi: satir satir yuvarlanan tutarlar fatura toplamindan birkac kurus sapabilir
-const TOPLAM_PAYI_KURUS = 100;
+const TOPLAM_PAYI_KURUS = 100n;
 // Turkiye'de ilac ve eczane urunlerinde kullanilan KDV oranlari
 const GECERLI_KDV = [0, 1, 10, 20];
 // Katalogdaki alis fiyatina gore bu kadar (yuzde) degisim fiyat maddesine girer; ekrandaki rozetlerle ayni esik
 const FIYAT_ESIGI = 1;
+// Bu kadar (yüzde) değişim kritik sayılır; öğrenilmiş eşleşmeyle bağlı satırda daha düşük eşik eşleşme şüphesidir
+const KRITIK_FIYAT_ESIGI = 20;
+const HAFIZA_FIYAT_ESIGI = 10;
+// Her maddenin kural grubu (finans, kimlik, eşleşme, stok, kampanya, belge) ve kural kodlu gerekçeleri (Paket 19)
+const SEVIYE_SIRASI = { kritik: 0, uyari: 1, bilgi: 2 };
+const enAgir = (kurallar, varsayilan = 'bilgi') => kurallar.map((k) => k.seviye)
+  .sort((a, b) => SEVIYE_SIRASI[a] - SEVIYE_SIRASI[b])[0] || varsayilan;
+const kural = (kod, seviye, gerekce, satir = null) => ({ kod, seviye, gerekce, ...(satir !== null && satir !== undefined ? { satir } : {}) });
 const EN_FAZLA_DETAY = 12;
 
 const kucuk = (m) => String(m || '').toLocaleLowerCase('tr-TR');
@@ -48,55 +61,90 @@ const kisalt = (dizi) => (dizi.length > EN_FAZLA_DETAY ? [...dizi.slice(0, EN_FA
 function kontrolListesi(fatura, kalemler) {
   const maddeler = [];
   const sira = (k, i) => k.sira || i + 1;
+  const maliyetler = kalemler.map((k) => satirMaliyeti({ ...k, para_birimi: fatura.para_birimi }));
 
   // 1) Satir toplamlari fatura toplamlarini tutuyor mu?
   {
-    const net = y2(kalemler.reduce((t, k) => t + (Number(k.tutar) || 0), 0));
-    const kdv = y2(kalemler.reduce((t, k) => t + (Number(k.kdv_tutari) || 0), 0));
+    const toplam = (alan) => maliyetler.reduce((t, k) => {
+      const deger = kurus(k[alan]);
+      return t === null || deger === null ? null : t + deger;
+    }, 0n);
+    const net = toplam('tutar');
+    const kdv = toplam('kdv_tutari');
     const detay = [];
+    const kurallar = [];
     let sorun = false;
-    const fark = (ad, satir, fatura) => {
-      if (fatura === null || fatura === undefined) return;
-      const kurus = Math.round(satir * 100) - Math.round(Number(fatura) * 100);
-      if (kurus) detay.push(`${ad}: satırların toplamı ${satir.toFixed(2)}, faturada ${Number(fatura).toFixed(2)} (fark ${(kurus / 100).toFixed(2)})`);
-      sorun ||= Math.abs(kurus) > TOPLAM_PAYI_KURUS;
+    const TOPLAM_KODU = { 'KDV hariç': 'TOPLAM_KDV_HARIC', KDV: 'TOPLAM_KDV', 'Genel toplam': 'TOPLAM_GENEL' };
+    const fark = (ad, satir, belgeTutari) => {
+      const beklenen = kurus(belgeTutari);
+      if (beklenen === null) return;
+      if (satir === null) {
+        detay.push(`${ad}: tutarı eksik satır var, toplam karşılaştırılamadı.`);
+        kurallar.push(kural('TOPLAM_TUTAR_EKSIK', 'kritik', detay[detay.length - 1]));
+        sorun = true;
+        return;
+      }
+      const farkKurus = satir - beklenen;
+      const asti = farkKurus > TOPLAM_PAYI_KURUS || farkKurus < -TOPLAM_PAYI_KURUS;
+      if (farkKurus) {
+        detay.push(`${ad}: satırların toplamı ${trSayi(para(satir))}, faturada ${trSayi(para(beklenen))} (fark ${trSayi(para(farkKurus))})`);
+        kurallar.push(kural(TOPLAM_KODU[ad], asti ? 'kritik' : 'bilgi', detay[detay.length - 1]));
+      }
+      sorun ||= asti;
     };
     if (!kalemler.length) {
       detay.push('Faturada ürün satırı yok.');
+      kurallar.push(kural('TOPLAM_SATIR_YOK', 'kritik', 'Faturada ürün satırı yok.'));
       sorun = true;
     } else {
       fark('KDV hariç', net, fatura.kdv_haric);
       fark('KDV', kdv, fatura.kdv);
-      fark('Genel toplam', y2(net + kdv), fatura.toplam);
+      fark('Genel toplam', net === null || kdv === null ? null : net + kdv, fatura.toplam);
+      maliyetler.forEach((m, i) => {
+        if (fatura.kaynak === 'xml' || m.bildirilen_tutar === null || m.hesaplanan_tutar === null) return;
+        const farkKurus = kurus(m.hesaplanan_tutar) - kurus(m.bildirilen_tutar);
+        const asti = farkKurus > TOPLAM_PAYI_KURUS || farkKurus < -TOPLAM_PAYI_KURUS;
+        if (farkKurus) {
+          detay.push(`${sira(kalemler[i], i)}. satır (${kalemler[i].urun_adi}): tutar ${trSayi(m.bildirilen_tutar)}, hesaplanan ${trSayi(m.hesaplanan_tutar)} (fark ${trSayi(para(farkKurus))})`);
+          kurallar.push(kural('TOPLAM_SATIR', asti ? 'kritik' : 'bilgi', detay[detay.length - 1], sira(kalemler[i], i)));
+        }
+        sorun ||= asti;
+      });
       if ([fatura.kdv_haric, fatura.kdv, fatura.toplam].every((x) => x === null || x === undefined)) {
         detay.push('Faturanın toplam tutarları girilmemiş; satırlarla karşılaştırılamadı.');
+        kurallar.push(kural('TOPLAM_BELGE_YOK', 'kritik', detay[detay.length - 1]));
         sorun = true;
       }
     }
     const bilgi = detay.length && !sorun ? 'Tutar farkı yuvarlama payı içinde.' : null;
-    maddeler.push({ kod: 'toplam', baslik: 'Satır toplamları fatura toplamını tutuyor', sorun_baslik: 'Satır toplamları fatura toplamını tutmuyor', sorun, detay: kisalt(detay), ...(bilgi ? { bilgi } : {}) });
+    maddeler.push({ kod: 'toplam', grup: 'finans', seviye: sorun ? 'kritik' : 'bilgi', baslik: 'Satır toplamları fatura toplamını tutuyor', sorun_baslik: 'Satır toplamları fatura toplamını tutmuyor', sorun, detay: kisalt(detay), kurallar, ...(bilgi ? { bilgi } : {}) });
   }
 
   // 2) KDV oranlari mantikli mi?
   {
     const detay = [];
+    const kurallar = [];
+    const ekle = (kod, seviye, metin, satir) => {
+      detay.push(metin);
+      kurallar.push(kural(kod, seviye, metin, satir));
+    };
     kalemler.forEach((k, i) => {
       const oran = k.kdv_orani;
       if (oran === null || oran === undefined) {
-        detay.push(`${sira(k, i)}. satır (${k.urun_adi}): KDV oranı boş`);
+        ekle('KDV_ORAN_BOS', 'uyari', `${sira(k, i)}. satır (${k.urun_adi}): KDV oranı boş`, sira(k, i));
         return;
       }
       if (!GECERLI_KDV.includes(Number(oran))) {
-        detay.push(`${sira(k, i)}. satır (${k.urun_adi}): KDV %${oran} olağan değil (%0, %1, %10 ya da %20 beklenir)`);
+        ekle('KDV_ORAN_OLAGANDISI', 'kritik', `${sira(k, i)}. satır (${k.urun_adi}): KDV %${oran} olağan değil (%0, %1, %10 ya da %20 beklenir)`, sira(k, i));
         return;
       }
-      if (k.tutar !== null && k.tutar !== undefined && k.kdv_tutari !== null && k.kdv_tutari !== undefined) {
-        const beklenen = (Number(k.tutar) * Number(oran)) / 100;
-        if (Math.abs(beklenen - Number(k.kdv_tutari)) > Math.max(0.5, Math.abs(beklenen) * 0.02))
-          detay.push(`${sira(k, i)}. satır (${k.urun_adi}): KDV tutarı ${Number(k.kdv_tutari).toFixed(2)}, %${oran} ile ${beklenen.toFixed(2)} olmalı`);
+      if (maliyetler[i].tutar !== null && k.kdv_tutari != null) {
+        const beklenen = satirMaliyeti({ tutar: maliyetler[i].tutar, kdv_orani: oran }).kdv_tutari;
+        if (Math.abs(para(kurus(beklenen) - kurus(k.kdv_tutari))) > Math.max(0.5, Math.abs(beklenen) * 0.02))
+          ekle('KDV_TUTAR', 'kritik', `${sira(k, i)}. satır (${k.urun_adi}): KDV tutarı ${trSayi(Number(k.kdv_tutari))}, %${oran} ile ${trSayi(beklenen)} olmalı`, sira(k, i));
       }
     });
-    maddeler.push({ kod: 'kdv', baslik: 'KDV oranları ve tutarları mantıklı', sorun_baslik: 'Olağan dışı KDV oranı ya da tutarı var', sorun: detay.length > 0, detay: kisalt(detay) });
+    maddeler.push({ kod: 'kdv', grup: 'finans', seviye: enAgir(kurallar), baslik: 'KDV oranları ve tutarları mantıklı', sorun_baslik: 'Olağan dışı KDV oranı ya da tutarı var', sorun: detay.length > 0, detay: kisalt(detay), kurallar });
   }
 
   // 3) Ayni tedarikciden ayni fatura numarasi daha once girildi mi?
@@ -106,8 +154,11 @@ function kontrolListesi(fatura, kalemler) {
     const vkn = String(fatura.tedarikci_vkn || '').trim();
     const ad = kucuk(fatura.tedarikci_ad).replace(/\s+/g, ' ').trim();
     const bilgi = no && !vkn && !ad ? 'Tedarikçi bilgisi boş; aynı fatura numarası denetlenemedi.' : null;
-    if (!no) detay.push('Fatura numarası boş; daha önce girilip girilmediği denetlenemedi.');
-    else if (!bilgi) {
+    const kurallar = [];
+    if (!no) {
+      detay.push('Fatura numarası boş; daha önce girilip girilmediği denetlenemedi.');
+      kurallar.push(kural('KIMLIK_NUMARA_YOK', 'uyari', detay[0]));
+    } else if (!bilgi) {
       const ayni = db.prepare(`
         SELECT id, tarih, mal_kabul_id, tedarikci_ad, tedarikci_vkn FROM faturalar
         WHERE sube_id = ? AND id <> ? AND lower(trim(fatura_no)) = lower(?)
@@ -117,34 +168,58 @@ function kontrolListesi(fatura, kalemler) {
       for (const x of ayni) {
         const xv = String(x.tedarikci_vkn || '').trim();
         const eslesti = vkn && xv ? vkn === xv : ad && kucuk(x.tedarikci_ad).replace(/\s+/g, ' ').trim() === ad;
-        if (eslesti) detay.push(`Aynı numara #${x.id} numaralı faturada da var${x.tarih ? ` (${x.tarih})` : ''}${x.mal_kabul_id ? ', o fatura stoğa alınmış' : ''}.`);
+        if (eslesti) {
+          detay.push(`Aynı numara #${x.id} numaralı faturada da var${x.tarih ? ` (${x.tarih})` : ''}${x.mal_kabul_id ? ', o fatura stoğa alınmış' : ''}.`);
+          kurallar.push(kural('KIMLIK_AYNI_NUMARA', 'kritik', detay[detay.length - 1]));
+        }
       }
     }
-    maddeler.push({ kod: 'mukerrer', baslik: 'Bu fatura daha önce girilmemiş', sorun_baslik: 'Bu fatura numarası daha önce girilmiş olabilir', sorun: detay.length > 0, detay: kisalt(detay), ...(bilgi ? { bilgi } : {}) });
+    if (bilgi) kurallar.push(kural('KIMLIK_TEDARIKCI_YOK', 'bilgi', bilgi));
+    maddeler.push({ kod: 'mukerrer', grup: 'kimlik', seviye: enAgir(kurallar), kurallar, baslik: 'Bu fatura daha önce girilmemiş', sorun_baslik: 'Bu fatura numarası daha önce girilmiş olabilir', sorun: detay.length > 0, detay: kisalt(detay), ...(bilgi ? { bilgi } : {}) });
   }
 
   // 4) Kataloga baglanamayan urun var mi? (ada gore oneri)
   {
+    // Kendiliğinden bağlanmayan satır "kontrol gerekli"dir: öneriler sıralı (öğrenilmiş, ad + doz + ambalaj, benzer ad);
+    // dozu, formu ya da ambalajı farklı ürünler öneriye girmez, gerekçesiyle ayrı listelenir.
     const baglanmamis = kalemler.filter((k) => !k.ilac_id);
-    const satirlar = baglanmamis.slice(0, 30).map((k) => ({ sira: k.sira, urun_adi: k.urun_adi, barkod: k.barkod || null, oneriler: adaGoreOneri(k.urun_adi) }));
+    const baglam = { subeId: fatura.sube_id ?? null, ted: tedarikciAnahtari(fatura) };
+    const satirlar = baglanmamis.slice(0, 30).map((k) => {
+      const a = satirAdaylari(k, baglam);
+      return {
+        sira: k.sira, urun_adi: k.urun_adi, barkod: k.barkod || null, urun_kodu: k.urun_kodu || null, durum: 'kontrol_gerekli',
+        kural_kodu: a.kural_kodu, gerekce: a.gerekce, oneriler: a.oneriler, farkli_adaylar: a.farkli_adaylar
+      };
+    });
     const detay = baglanmamis.map((k) => `${k.sira}. satır (${k.urun_adi})${k.barkod ? ` · barkod ${k.barkod}` : ' · barkod yok'}: katalogdaki bir ürüne bağlı değil`);
-    maddeler.push({ kod: 'katalog', baslik: 'Bütün ürünler katalogdaki bir ürüne bağlı', sorun_baslik: 'Katalogdaki bir ürüne bağlı olmayan satır var', sorun: baglanmamis.length > 0, detay: kisalt(detay), satirlar, kalan: Math.max(0, baglanmamis.length - satirlar.length) });
+    const kurallar = satirlar.map((s) => kural(s.kural_kodu, 'uyari', `${s.sira}. satır (${s.urun_adi}): ${s.gerekce}`, s.sira));
+    if (baglanmamis.length > satirlar.length) kurallar.push(kural('ESL_YOK', 'uyari', `+${baglanmamis.length - satirlar.length} satır daha bağlı değil`));
+    maddeler.push({ kod: 'katalog', grup: 'eslesme', seviye: baglanmamis.length ? 'uyari' : 'bilgi', kurallar, baslik: 'Bütün ürünler katalogdaki bir ürüne bağlı', sorun_baslik: 'Katalogdaki bir ürüne bağlı olmayan satır var', sorun: baglanmamis.length > 0, detay: kisalt(detay), satirlar, kalan: Math.max(0, baglanmamis.length - satirlar.length) });
   }
 
   // 5) Alis fiyati degisen urunler (bilgi; zam varsa satis fiyatina bakilsin)
   {
     const urun = db.prepare('SELECT alis_fiyati FROM ilaclar WHERE id = ?');
     const detay = [];
-    for (const k of kalemler) {
-      if (!k.ilac_id || !k.miktar) continue;
+    const kurallar = [];
+    for (const [i, k] of kalemler.entries()) {
+      if (fatura.para_birimi !== 'TRY' || !k.ilac_id || !k.miktar) continue;
       const u = urun.get(k.ilac_id);
-      const n = netBirim(k);
-      if (!u || !(u.alis_fiyati > 0) || n.dahil === null) continue;
-      const yeni = y2((n.dahil * k.miktar) / (k.miktar + (k.mf || 0)));
+      const yeni = maliyetler[i].birim_maliyet_dahil;
+      if (!u || !(u.alis_fiyati > 0) || yeni === null) continue;
       const degisim = y2(((yeni - u.alis_fiyati) / u.alis_fiyati) * 100);
-      if (Math.abs(degisim) >= FIYAT_ESIGI) detay.push(`${k.urun_adi}: alış ${u.alis_fiyati.toFixed(2)} → ${yeni.toFixed(2)} (${degisim > 0 ? '+' : ''}%${degisim})`);
+      if (Math.abs(degisim) < FIYAT_ESIGI) continue;
+      const metin = `${k.urun_adi}: alış ${trSayi(u.alis_fiyati)} TL → ${trSayi(yeni)} TL (${degisimMetni(degisim)})`;
+      detay.push(metin);
+      if (k.ilac_kaynak === 'hafiza' && Math.abs(degisim) >= HAFIZA_FIYAT_ESIGI) {
+        kurallar.push(kural('ESL_FIYAT_SUPHELI', 'kritik', `${metin}. Satır öğrenilmiş eşleşmeyle bağlandı; fiyat farkı yanlış ürüne bağlandığını gösterebilir.`, sira(k, i)));
+      } else if (Math.abs(degisim) >= KRITIK_FIYAT_ESIGI) {
+        kurallar.push(kural('FIYAT_KRITIK', 'kritik', `${metin}. Değişim %${KRITIK_FIYAT_ESIGI} eşiğini aşıyor; birim fiyatı ve eşleşmeyi belgeyle karşılaştırın.`, sira(k, i)));
+      } else {
+        kurallar.push(kural('FIYAT_DEGISTI', 'uyari', metin, sira(k, i)));
+      }
     }
-    maddeler.push({ kod: 'fiyat', baslik: 'Alış fiyatı değişen ürün yok', sorun_baslik: 'Alış fiyatı değişen ürün var', sorun: detay.length > 0, detay: kisalt(detay) });
+    maddeler.push({ kod: 'fiyat', grup: 'finans', seviye: enAgir(kurallar), kurallar, baslik: 'Alış fiyatı değişen ürün yok', sorun_baslik: 'Alış fiyatı değişen ürün var', sorun: detay.length > 0, detay: kisalt(detay) });
   }
 
   // 6) Miadi gecmis SKT iceren satirlar (yalnizca gecmis SKT varsa onay listesine eklenir)
@@ -157,7 +232,30 @@ function kontrolListesi(fatura, kalemler) {
       }
     });
     if (detay.length) {
-      maddeler.push({ kod: 'skt', baslik: 'Miadı geçmiş SKT yok', sorun_baslik: 'Miadı geçmiş SKT içeren satır var', sorun: true, detay: kisalt(detay) });
+      maddeler.push({ kod: 'skt', grup: 'stok', seviye: 'uyari', kurallar: detay.map((d) => kural('SKT_GECMIS', 'uyari', d)), baslik: 'Miadı geçmiş SKT yok', sorun_baslik: 'Miadı geçmiş SKT içeren satır var', sorun: true, detay: kisalt(detay) });
+    }
+  }
+
+  // 7) Kayitli tedarikci kampanyasina uyum (yalnizca faturanin tarihinde gecerli kampanya varsa eklenir)
+  {
+    const madde = kampanyaKontrolMaddesi(fatura, kalemler);
+    if (madde) {
+      const kurallar = madde.detay.map((d) => kural(madde.sorun ? 'KAMPANYA_EKSIK' : 'KAMPANYA_OLASI', madde.sorun ? 'uyari' : 'bilgi', d));
+      maddeler.push({ ...madde, grup: 'kampanya', seviye: enAgir(kurallar), kurallar, detay: kisalt(madde.detay) });
+    }
+  }
+
+  // 8) Tedarikçinin belge dizilimi onaylanmış şablondan farklı mı? (yalnızca yerel okumada imza varsa)
+  {
+    const k = sablonKarsilastir(fatura);
+    if (k && k.durum === 'farkli') {
+      const gerekce = 'Tedarikçinin fatura dizilimi değişmiş. Eski sütun eşlemesi bu belgeye uygulanmadı; miktar, MF, iskonto, KDV ve tutar sütunlarını belgeyle karşılaştırın.';
+      maddeler.push({
+        kod: 'sablon', grup: 'belge', seviye: 'uyari', baslik: 'Belge dizilimi tedarikçinin şablonuyla aynı',
+        sorun_baslik: 'Belge dizilimi tedarikçinin önceki şablonundan farklı', sorun: true,
+        detay: [...k.farklar, gerekce], kurallar: [kural('SABLON_DEGISTI', 'uyari', `${k.farklar.join('. ')}. ${gerekce}`)],
+        sablon: { surum: k.sablon.surum, eski: JSON.parse(k.sablon.sutunlar || '{}'), yeni: { sutunlar: k.imza.sutunlar, no_konum: k.imza.no_konum, toplam_konum: k.imza.toplam_konum } }
+      });
     }
   }
 
@@ -170,4 +268,39 @@ function isaretsizSorunlar(maddeler, isaretlenen) {
   return maddeler.filter((m) => m.sorun && !set.has(m.kod)).map((m) => m.kod);
 }
 
-module.exports = { kontrolListesi, isaretsizSorunlar, adaGoreOneri, GECERLI_KDV };
+// Finans, kimlik, eşleşme, teslim, kampanya ve belge uyarılarını tek, kural kodlu ve gerekçeli listede birleştirir.
+// onay_gerekli: kuralın maddesi onaydan önce işaretlenmelidir. Teslim ve olası tekrar bilgileri onayı engellemez;
+// kesin tekrar ve sorunlu maddeler engeller (isaretsizSorunlar).
+// ekler: { olasiAdaylar: [{ id, fatura_no, tarih }], kalemler, teslimler: Map(kalem_id -> { teslim: { adet, mf } }) }
+function birlesikKurallar(maddeler, { olasiAdaylar = [], kalemler = [], teslimler = null } = {}) {
+  const liste = [];
+  for (const m of maddeler) {
+    for (const k of m.kurallar || []) liste.push({ ...k, grup: m.grup, madde: m.kod, onay_gerekli: Boolean(m.sorun) });
+  }
+  for (const a of olasiAdaylar) {
+    liste.push({
+      kod: 'KIMLIK_OLASI_TEKRAR', grup: 'kimlik', seviye: 'uyari', madde: null, onay_gerekli: false,
+      gerekce: `#${a.id} numaralı belge${a.fatura_no ? ` (${a.fatura_no})` : ''} bu belgeyle aynı olabilir; karşılaştırıp ilişkilendirin ya da ayrı tutun.`
+    });
+  }
+  if (teslimler) {
+    const toplam = [...teslimler.values()].reduce((t, x) => t + (x.teslim ? x.teslim.adet + x.teslim.mf : 0), 0);
+    for (const k of toplam > 0 ? kalemler : []) {
+      const t = teslimler.get(k.id)?.teslim;
+      if (!t) continue;
+      const beklenen = { adet: Math.round(Number(k.miktar) || 0), mf: Math.round(Number(k.mf) || 0) };
+      for (const [alan, ad] of [['adet', 'ücretli'], ['mf', 'bedelsiz (MF)']]) {
+        const fark = beklenen[alan] - t[alan];
+        if (!fark) continue;
+        liste.push({
+          kod: fark > 0 ? (alan === 'mf' ? 'TESLIM_MF_EKSIK' : 'TESLIM_EKSIK') : 'TESLIM_FAZLA', grup: 'teslim', seviye: 'uyari',
+          madde: null, onay_gerekli: false, satir: k.sira,
+          gerekce: `${k.sira}. satır (${k.urun_adi}): ${ad} beklenen ${beklenen[alan]}, teslim alınan ${t[alan]} (${fark > 0 ? `${fark} eksik` : `${-fark} fazla`}).`
+        });
+      }
+    }
+  }
+  return liste.sort((a, b) => SEVIYE_SIRASI[a.seviye] - SEVIYE_SIRASI[b.seviye]);
+}
+
+module.exports = { kontrolListesi, isaretsizSorunlar, birlesikKurallar, adaGoreOneri, GECERLI_KDV, KRITIK_FIYAT_ESIGI };

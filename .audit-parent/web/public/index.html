@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Eczam Programı</title>
+  <script src="js/hafifKip.js"></script>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/gosterge.css" />
+  <link rel="stylesheet" href="css/cam.css" />
+  <link rel="stylesheet" href="css/tema-mavi.css" />
+  <link rel="stylesheet" href="css/canli.css" />
+  <link rel="stylesheet" href="css/eczam-pro.css" />
+  <link rel="stylesheet" href="css/asistan-pencere.css" />
+  <script src="js/tema-baslangic.js"></script>
+</head>
+<body>
+  <a class="icerige-gec" href="#content">Ana içeriğe geç</a>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-marka"><span id="logo-yer"></span><h2>Eczam<small>Programı</small></h2></div>
+      <div class="sb-durum" role="group" aria-label="Sistem durumu">
+        <div class="sb-durum-satir" id="sb-kamu-satir" hidden><span class="sb-nokta gri" id="sb-kamu-nokta"></span><span id="sb-kamu-durum"></span></div>
+        <div class="sb-durum-satir" id="sb-soguk-satir" hidden><span class="sb-nokta gri" id="sb-soguk-nokta"></span><span id="sb-soguk-zincir"></span></div>
+      </div>
+      <button id="cp-ac-btn" class="cp-ac" type="button"><span id="cp-ikon"></span> <span data-web-dil="Hızlı ara">Hızlı ara</span><kbd>Ctrl+K</kbd></button>
+      <nav id="nav" aria-label="Ana menü"></nav>
+      <button id="kenar-btn" class="kenar-btn" type="button" aria-label="Menüyü daralt" title="Menüyü daralt / genişlet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span data-web-dil="Daralt">Daralt</span></button>
+    </aside>
+    <div class="main">
+      <div class="topbar">
+        <button class="ikon-btn menu-ac" id="menu-ac-btn" type="button" aria-label="Menüyü aç" aria-controls="nav"></button>
+        <h1 id="page-title"> <span data-web-dil="Yükleniyor...">Yükleniyor...</span></h1>
+        <button class="ez-top-search" id="ez-top-search" type="button" aria-keyshortcuts="Control+K">
+          <span class="ez-top-search-l">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <span>Ara: ilaç, barkod, müşteri, sayfa…</span>
+          </span>
+          <span class="ez-kbd">Ctrl+K</span>
+        </button>
+        <div class="topbar-sag">
+          <a class="ez-top-cta" href="#satis" id="ez-yeni-satis-btn">+ Yeni Satış <span class="ez-cta-k">F2</span></a>
+          <button class="ikon-btn" id="ez-hizli-tema" type="button" aria-label="Gündüz / Gece Teması" title="Gündüz / Gece Teması">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+          <div class="zil-kutu">
+            <button class="ikon-btn zil-btn" id="zil-btn" aria-label="Bildirim merkezi" title="Bildirim merkezi"><span id="zil-ikon"></span><span class="zil-sayi" id="zil-sayi" hidden>0</span></button>
+            <div class="zil-panel" id="zil-panel" hidden></div>
+          </div>
+          <div class="kullanici-kutu">
+            <button class="kullanici-cip" id="kullanici-btn" type="button" aria-haspopup="menu" aria-expanded="false">
+              <span class="kc-metin"><span id="user-name">-</span><span class="rol" id="user-rol">-</span></span>
+              <span class="avatar" id="user-avatar">?</span>
+            </button>
+            <div class="kullanici-menu" id="kullanici-menu" role="menu" hidden>
+              <button id="tema-btn" type="button" role="menuitem"> <span data-web-dil="Karanlık Tema">Karanlık Tema</span></button>
+              <button id="gorunum-btn" type="button" role="menuitem"> <span data-web-dil="Görünüm Ayarları">Görünüm Ayarları</span></button>
+              <button id="kisayol-btn" type="button" role="menuitem"> <span data-web-dil="Klavye Kısayolları">Klavye Kısayolları</span></button>
+              <button id="kilitle-btn" type="button" role="menuitem"> <span data-web-dil="Ekranı Kilitle">Ekranı Kilitle</span></button>
+              <button id="sifre-btn" type="button" role="menuitem"> <span data-web-dil="Şifremi Değiştir">Şifremi Değiştir</span></button>
+              <button id="iki-adim-btn" type="button" role="menuitem"> <span data-web-dil="İki Adımlı Giriş">İki Adımlı Giriş</span></button>
+              <hr />
+              <button id="oturumlar-btn" type="button" role="menuitem"> <span data-web-dil="Açık oturumlarım">Açık oturumlarım</span></button>
+              <button id="dil-btn" type="button" role="menuitem" data-web-dil="Dil"></button>
+              <button id="logout-btn" type="button" role="menuitem"> <span data-web-dil="Çıkış Yap">Çıkış Yap</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <main class="content" id="content" tabindex="-1" aria-labelledby="page-title"></main>
+    </div>
+  </div>
+  <div class="cekmece-perde" id="cekmece-perde"></div>
+  <nav class="alt-cubuk" id="alt-cubuk" aria-label="Hızlı gezinme"></nav>
+  <div id="asistan-pencere" hidden>
+    <button id="asistan-ac" type="button" class="ez-dugme" aria-label="Yapay zekâ asistanı"
+      aria-expanded="false" aria-controls="asistan-panel">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M20 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3v4l5-4h8a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1Z M8 10.5h.01M12 10.5h.01M16 10.5h.01" />
+      </svg>
+    </button>
+    <section id="asistan-panel" role="dialog" aria-labelledby="asistan-baslik" hidden>
+      <header class="asistan-ust">
+        <h2 id="asistan-baslik" data-web-dil="Yapay zekâ asistanı">Yapay zekâ asistanı</h2>
+        <button id="asistan-yeni" type="button" class="ez-dugme ez-dugme--ikincil" data-web-dil="Yeni konuşma">Yeni konuşma</button>
+        <button id="asistan-kapat" type="button" class="ez-dugme ez-dugme--ikincil" aria-label="Kapat">×</button>
+      </header>
+      <div id="asistan-mesajlar" role="log" aria-label="Konuşma mesajları" tabindex="0"></div>
+      <div class="asistan-alt">
+        <p id="asistan-durum" role="status"></p>
+        <button id="asistan-palet" type="button" class="ez-dugme ez-dugme--ikincil" data-web-dil="Komut paletini aç (Ctrl+K)">Komut paletini aç (Ctrl+K)</button>
+        <form id="asistan-form">
+          <textarea id="asistan-metin" class="ez-alan" rows="2" maxlength="2000" aria-label="Mesajınız"></textarea>
+          <button id="asistan-gonder" type="submit" class="ez-dugme" data-web-dil="Gönder" disabled>Gönder</button>
+        </form>
+      </div>
+    </section>
+  </div>
+  <div class="toast-wrap" id="toast-wrap"></div>
+
+  <script src="js/hataYakala.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/secim.js"></script>
+  <script src="js/ikonlar.js"></script>
+  <script src="js/web-dil.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/urunSecici.js"></script>
+  <script src="js/caprazSatis.js"></script>
+  <script src="js/whatsapp.js"></script>
+  <script src="js/kullanimEtiketi.js"></script>
+  <script src="js/views/gosterge.js"></script>
+  <script src="js/views/anasayfa.js"></script>
+  <script src="js/belgeler.js"></script>
+  <script src="js/fatura-ocr.js"></script>
+  <script src="js/satirMenu.js"></script>
+  <script src="js/views/kullanimEtiketleri.js"></script>
+  <script src="js/views/satis.js"></script>
+  <script src="js/views/eArsiv.js"></script>
+  <script src="js/views/ilacKarti.js"></script>
+  <script src="js/hesap.js"></script>
+  <script src="js/barkod.js"></script>
+  <script src="js/bildirimMerkezi.js"></script>
+  <script src="js/telefonEslesme.js"></script>
+  <script src="js/komutPaleti.js"></script>
+  <script src="js/asistanPenceresi.js"></script>
+  <script src="js/sistemAraclari.js"></script>
+  <script src="js/hizliSatis.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

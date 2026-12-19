@@ -16,6 +16,7 @@ const { yazanAraclar, fark, tarih, para } = require('./yazanAraclar');
 const { sistemSagligi } = require('../routes/sistem');
 const { yerelGun } = require('../zaman');
 const { izinleriOku } = require('./izinler');
+const { telefonBaglantiAcikMi } = require('../telefonBaglanti');
 
 const ADMIN = ['admin'];
 const YONETIM = ['admin', 'eczaci'];
@@ -25,6 +26,7 @@ const LIMIT = 25;
 // Menüyle aynı hedefler ve roller. Gezinme yalnızca sayfa anahtarı döndürür.
 const SAYFALAR = [
   ['anasayfa', 'Ana Sayfa', TUMU],
+  ['telefon-bagla', 'Telefonu Bağla', ADMIN, telefonBaglantiAcikMi],
   ['satis', 'Satış (POS)', TUMU],
   ['recete-oku', 'Reçete Oku', TUMU],
   ['recete-kontrol', 'Reçete Kontrol', TUMU],
@@ -34,7 +36,7 @@ const SAYFALAR = [
   ['ozel-sigorta', 'Özel Sigorta', YONETIM],
   ['kampanyalar', 'Kampanyalar', TUMU],
   ['veresiye', 'Veresiye Defteri', TUMU],
-  ['ilaclar', 'İlaçlar', TUMU],
+  ['ilaclar', 'Stok ve Miat', TUMU],
   ['stok', 'Stok Hareketleri', TUMU],
   ['stok-analizi', 'Stok Analizi', YONETIM],
   ['mal-kabul', 'Mal Kabul', YONETIM],
@@ -175,8 +177,10 @@ const yaz = (ad, baslik, aciklama, roller, girdi, onizle, uygula) =>
   kayit(ad, baslik, aciklama, 'yazma', roller, girdi, uygula, onizle);
 
 const araclar = [
-  ...SAYFALAR.map(([sayfa, baslik, roller]) =>
-    kayit(`sayfa.${sayfa}`, baslik, 'Sayfayı aç', 'gezinme', roller, sema(), () => ({ sayfa }))),
+  ...SAYFALAR.map(([sayfa, baslik, roller, acikMi]) => ({
+    ...kayit(`sayfa.${sayfa}`, baslik, 'Sayfayı aç', 'gezinme', roller, sema(), () => ({ sayfa })),
+    acikMi
+  })),
   oku('stok.ara', 'İlaç ve stok ara', 'Ürün adı, barkod, etken madde veya kategoriye göre ara', TUMU,
     (user, { sorgu }) => katalog(user, { q: sorgu }).map(urunOzet), arama),
   oku('stok.urun', 'Ürün stok durumu', 'Ürünün şubedeki stok adedi ve satış fiyatı', TUMU,
@@ -234,6 +238,374 @@ const araclar = [
   ...yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
 ];
 
+// ---------------------------------------------------------------------------------------------
+// Fatura paketi 28: finans asistanı (şartname 23, 27, 30, 36 TEST 9-10, 40).
+// Rakamlar yalnız ortak hesap servislerinden gelir: Ay Sonu Alış Özeti (alisRaporu, ekran ve çıktılarla aynı
+// kaynak seçimi ve rapor kimliği), alış geçmişi (alisGecmisi) ve stok analizi (alisStokAnalizi). Burada yeni
+// tutar hesaplanmaz. Kart sunucuda kurulur; dönem, şube, filtreler, kaynak referansı ve kayıt bağlantıları
+// zorunludur (kartDogrula). Araçlar yalnız oturumdaki şubeyi okur ve hasta/müşteri tablosuna dokunmaz.
+const SUZGECLER = ['bugun', 'dun', 'bu_hafta', 'gecen_hafta', 'bu_ay', 'gecen_ay', 'son_30_gun', 'son_90_gun', 'son_6_ay', 'bu_yil', 'gecen_yil'];
+const SUZGEC_ADLARI = { bugun: 'Bugün', dun: 'Dün', bu_hafta: 'Bu hafta', gecen_hafta: 'Geçen hafta', bu_ay: 'Bu ay', gecen_ay: 'Geçen ay',
+  son_30_gun: 'Son 30 gün', son_90_gun: 'Son 90 gün', son_6_ay: 'Son 6 ay', bu_yil: 'Bu yıl', gecen_yil: 'Geçen yıl', ay: 'Ay', ozel: 'Özel aralık' };
+const KAYIT_SAYFASI = { fatura: 'faturalar', mal_kabul: 'mal-kabul', cari_hareket: 'tedarikciler', tedarikci: 'tedarikciler', urun: 'stok-analizi', rapor: 'faturalar' };
+const KAYIT_ADI = { fatura: 'Fatura', mal_kabul: 'Mal kabul', cari_hareket: 'Cari hareket', tedarikci: 'Tedarikçi', urun: 'Ürün', rapor: 'Rapor' };
+const BIRIMLER = new Set(['adet', 'yuzde', 'gun']);
+const KART_SINIRI = 10;
+const RAPOR_FILTRELERI = [
+  { alan: 'Belge durumu', deger: 'Yalnız onaylı, iptal edilmemiş belgeler; onaysızlar toplama girmez' },
+  { alan: 'Alış dönemi', deger: 'Belge tarihi' },
+];
+const KONTROL_KODLARI = ['odenmemis', 'yaklasan_vade', 'stoga_aktarilmamis', 'ekstre_farki', 'eksik_kampanya', 'eksik_teslimat',
+  'onay_bekleyen', 'okunamayan', 'tekrarlanan', 'olagan_disi_maliyet'];
+const donemAlanlari = {
+  suzgec: { type: 'string', enum: SUZGECLER, description: 'Tarih süzgeci' },
+  ay: metin('Ay (YYYY-AA)', 7),
+};
+const donemSemasi = (ek = {}, zorunlu = []) => sema({ ...donemAlanlari, ...ek }, zorunlu);
+
+const gunMu = (g) => typeof g === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(g);
+
+function finansDonemi(girdi) {
+  const ay = girdi.ay ?? null;
+  const suzgec = girdi.suzgec ?? (ay ? null : 'bu_ay');
+  if (ay && girdi.suzgec) hata(400, 'Ay ve tarih süzgeci birlikte seçilemez');
+  const donem = require('../alisRaporu').donemCoz(ay ? { ay } : { suzgec }, yerelGun());
+  if (donem.hata) hata(400, donem.hata);
+  return donem;
+}
+
+const donemKarti = (d) => ({ bas: d.bas, bit: d.bit, ay: d.ay ?? null, suzgec: d.suzgec,
+  etiket: `${SUZGEC_ADLARI[d.suzgec] ?? 'Dönem'}${d.suzgec === 'ay' ? ' ' + d.ay : ''} (${d.bas} – ${d.bit})` });
+
+// Ekran (GET /api/aylik-rapor/alis) ve çıktılarla aynı seçim: kapanmış ayda son arşiv sürümü, aksi halde canlı hesap.
+async function alisRaporuAl(user, donem) {
+  const AR = require('../alisRaporu');
+  const C = require('../alisRaporCiktilari');
+  const kapali = Boolean(donem.ay) && donem.ay < AR.oAy();
+  const arsiv = kapali ? AR.sonSurum(user.sube_id, donem.ay) : null;
+  const rapor = arsiv ? arsiv.veri : await require('../agirIs').calistir('alisRaporu',
+    { subeId: user.sube_id, ...donem, bugun: kapali ? donem.bit : yerelGun() });
+  if (rapor?.sube_id !== user.sube_id) hata(500, 'Rapor şubesi uyuşmuyor');
+  const kimlik = C.raporKimligi(user.sube_id, donem, arsiv ? 'arsiv' : 'canli', arsiv?.meta ?? null, rapor);
+  return { rapor, kimlik };
+}
+
+function raporKaynagi(kimlik, rapor) {
+  return { hesap: 'Ay Sonu Alış Özeti', referans: kimlik.no, tur: kimlik.kaynak, surum: kimlik.surum, durum: rapor.durum };
+}
+
+function kayitBag(tur, id, etiket) {
+  const api = tur === 'fatura' ? `/api/faturalar/${id}` : tur === 'mal_kabul' ? `/api/mal-kabul/${id}` : null;
+  return { tur, id, etiket: String(etiket ?? `${KAYIT_ADI[tur]} #${id}`), sayfa: KAYIT_SAYFASI[tur], api };
+}
+
+function belgeKayitlari(rapor, belgeler = rapor.belge_kimlikleri) {
+  const no = new Map((rapor.belge_kimlikleri || []).map((b) => [`${b.kaynak}:${b.id}`, b.fatura_no]));
+  const gorulen = new Set();
+  const sonuc = [];
+  for (const b of belgeler || []) {
+    const anahtar = `${b.kaynak}:${b.id}`;
+    if (gorulen.has(anahtar) || !['fatura', 'mal_kabul'].includes(b.kaynak)) continue;
+    gorulen.add(anahtar);
+    sonuc.push(kayitBag(b.kaynak, b.id, b.fatura_no ?? no.get(anahtar)));
+  }
+  return sonuc;
+}
+
+const deger = (etiket, d, birim) => ({ etiket, deger: d ?? null, birim });
+
+function kartKur(user, { baslik, donem, filtreler = [], kaynak, ozet = [], liste = [], kayitlar = [], notlar = [], indir = [] }) {
+  const sube = db.prepare('SELECT ad FROM subeler WHERE id = ?').get(user.sube_id);
+  const tumKayitlar = kayitlar.length;
+  return kartDogrula({
+    tur: 'finans', baslik, donem, sube: { id: user.sube_id, ad: sube?.ad ?? null }, filtreler, kaynak, ozet,
+    liste: liste.slice(0, KART_SINIRI), liste_toplam: liste.length, kayitlar: kayitlar.slice(0, KART_SINIRI),
+    kayit_toplam: tumKayitlar, notlar: notlar.filter(Boolean), indir,
+  }, user);
+}
+
+// Yanıt şeması: bunlardan biri eksikse kart gösterilmez. Rakamlar sayı ya da null'dur (null "Hesaplanamadı").
+function kartDogrula(kart, user) {
+  const sayiMi = (v) => v === null || (typeof v === 'number' && Number.isFinite(v));
+  const birimMi = (b) => BIRIMLER.has(b) || (typeof b === 'string' && /^[A-Z]{3}$/.test(b));
+  const gecerli = kart && kart.tur === 'finans' && typeof kart.baslik === 'string' && kart.baslik &&
+    kart.donem && gunMu(kart.donem.bas) && gunMu(kart.donem.bit) && kart.donem.bas <= kart.donem.bit && typeof kart.donem.etiket === 'string' &&
+    kart.sube && Number.isSafeInteger(kart.sube.id) && kart.sube.id === user?.sube_id &&
+    Array.isArray(kart.filtreler) && kart.filtreler.every((f) => typeof f?.alan === 'string' && typeof f.deger === 'string') &&
+    kart.kaynak && typeof kart.kaynak.hesap === 'string' && typeof kart.kaynak.referans === 'string' && kart.kaynak.referans &&
+    Array.isArray(kart.ozet) && kart.ozet.every((s) => typeof s?.etiket === 'string' && sayiMi(s.deger) && birimMi(s.birim)) &&
+    Array.isArray(kart.liste) && kart.liste.every((s) => typeof s?.ad === 'string' &&
+      (!Object.hasOwn(s, 'deger') || (sayiMi(s.deger) && birimMi(s.birim)))) &&
+    Array.isArray(kart.kayitlar) && kart.kayitlar.every((k) => Object.hasOwn(KAYIT_SAYFASI, k?.tur) &&
+      Number.isSafeInteger(k.id) && typeof k.etiket === 'string') &&
+    Array.isArray(kart.notlar) && kart.notlar.every((n) => typeof n === 'string') &&
+    Array.isArray(kart.indir) && kart.indir.every((x) => typeof x?.etiket === 'string' && /^\/api\/aylik-rapor\/alis\/cikti\?[\w=&-]+$/.test(x.url));
+  if (!gecerli) hata(500, 'Finans kartı eksik veya geçersiz');
+  return kart;
+}
+
+function durumNotu(rapor) {
+  return rapor.durum === 'kesin' ? null
+    : 'Rapor kontrol bekliyor: onaysız, okunamayan ya da tutarı eksik kayıtlar toplamlara girmedi.';
+}
+
+function genelSatirlari(rapor, alanlar) {
+  return rapor.a_genel.flatMap((g) => alanlar.map(([alan, etiket, birim]) =>
+    deger(etiket, g[alan], birim === 'para' ? g.para_birimi : birim)));
+}
+
+const GENEL_ALANLAR = [
+  ['belge_adedi', 'Belge sayısı', 'adet'], ['toplam', 'KDV dahil net alış', 'para'], ['kdv_haric', 'KDV hariç net alış', 'para'],
+  ['kdv', 'KDV', 'para'], ['iade', 'İade', 'para'], ['fiyat_farki', 'Fiyat farkı', 'para'], ['odeme', 'Ödeme', 'para'],
+  ['donem_sonu_borc', 'Dönem sonu borcu', 'para'], ['vadesi_gecmis_borc', 'Vadesi geçmiş borç', 'para'],
+  ['yaklasan_odeme', '7 gün içinde vadesi gelen', 'para'],
+];
+
+async function finansOzet(user, girdi) {
+  const donem = finansDonemi(girdi);
+  const { rapor, kimlik } = await alisRaporuAl(user, donem);
+  const yo = rapor.yonetici_ozeti;
+  return kartKur(user, {
+    baslik: 'Alış özeti', donem: donemKarti(donem), filtreler: RAPOR_FILTRELERI, kaynak: raporKaynagi(kimlik, rapor),
+    ozet: genelSatirlari(rapor, GENEL_ALANLAR),
+    liste: yo.oncelikler.map((o) => ({ ad: `Öncelik: ${o.baslik}`, deger: o.adet, birim: 'adet' })),
+    kayitlar: belgeKayitlari(rapor), notlar: [durumNotu(rapor), ...yo.maddeler],
+  });
+}
+
+const URUN_SIRALARI = {
+  tutar: ['en_yuksek_tutarli', 'tutar_kdv_haric', 'para', 'En yüksek tutarlı ürünler (KDV hariç)'],
+  birim_maliyet: ['en_pahali', 'birim_maliyet_kdv_haric', 'para', 'Birim maliyeti en yüksek ürünler (KDV hariç)'],
+  adet: ['en_cok_alinan', 'toplam_adet', 'adet', 'En çok alınan ürünler (ücretli + bedelsiz adet)'],
+  bedelsiz: ['en_cok_alinan', 'bedelsiz_adet', 'adet', 'Bedelsiz (mal fazlası) gelen ürünler'],
+};
+
+async function finansUrunler(user, girdi) {
+  const donem = finansDonemi(girdi);
+  const [listeAdi, alan, birim, baslik] = URUN_SIRALARI[girdi.siralama];
+  const { rapor, kimlik } = await alisRaporuAl(user, donem);
+  const b = rapor.b_urun;
+  const urunler = b[listeAdi].filter((u) => girdi.siralama !== 'bedelsiz' || u.bedelsiz_adet > 0);
+  if (girdi.siralama === 'bedelsiz') urunler.sort((x, y) => y.bedelsiz_adet - x.bedelsiz_adet);
+  return kartKur(user, {
+    baslik, donem: donemKarti(donem), kaynak: raporKaynagi(kimlik, rapor),
+    filtreler: [...RAPOR_FILTRELERI, { alan: 'Belge türü', deger: 'Alış faturası satırları' }],
+    ozet: [deger('Farklı ürün', b.farkli_urun, 'adet'), deger('Ücretli adet', b.toplam_ucretli_adet, 'adet'),
+      deger('Bedelsiz (mal fazlası) adet', b.toplam_bedelsiz_adet, 'adet')],
+    liste: urunler.map((u) => ({ ad: u.ad || 'Adı okunamayan ürün', deger: u[alan] ?? null, birim: birim === 'para' ? u.para_birimi : 'adet' })),
+    kayitlar: belgeKayitlari(rapor, urunler.flatMap((u) => u.belgeler.map((x) => ({ kaynak: x.kaynak, id: x.id })))),
+    notlar: [durumNotu(rapor), girdi.siralama === 'birim_maliyet' ? require('../alisGecmisi').GECMIS_UYARISI : null],
+  });
+}
+
+async function finansTedarikciler(user, girdi) {
+  const donem = finansDonemi(girdi);
+  const { rapor, kimlik } = await alisRaporuAl(user, donem);
+  const borc = girdi.siralama === 'borc';
+  const alan = borc ? 'kalan_borc' : 'toplam';
+  const liste = rapor.c_tedarikci.filter((t) => (borc ? t.kalan_borc !== 0 : t.belge_adedi > 0))
+    .sort((a, b) => (b[alan] ?? -Infinity) - (a[alan] ?? -Infinity));
+  return kartKur(user, {
+    baslik: borc ? 'Depolara kalan borç' : 'Tedarikçilere göre alış', donem: donemKarti(donem), kaynak: raporKaynagi(kimlik, rapor),
+    filtreler: [...RAPOR_FILTRELERI, { alan: 'Sıralama', deger: borc ? 'Dönem sonu kalan borç' : 'KDV dahil net alış' }],
+    ozet: genelSatirlari(rapor, borc ? [['donem_sonu_borc', 'Dönem sonu borcu', 'para'], ['odeme', 'Ödeme', 'para']]
+      : [['toplam', 'KDV dahil net alış', 'para'], ['belge_adedi', 'Belge sayısı', 'adet']]),
+    liste: liste.map((t) => ({ ad: t.tedarikci, deger: t[alan], birim: t.para_birimi })),
+    kayitlar: [...belgeKayitlari(rapor, liste.flatMap((t) => t.belgeler)),
+      ...liste.filter((t) => Number.isSafeInteger(t.tedarikci_id)).map((t) => kayitBag('tedarikci', t.tedarikci_id, t.tedarikci))],
+    notlar: [durumNotu(rapor), borc ? 'İadeler ödeme sayılmaz; borç cari hareketlerden hesaplanır.' : null],
+  });
+}
+
+function kontrolSatiri(kod, x) {
+  switch (kod) {
+  case 'odenmemis':
+  case 'yaklasan_vade':
+    return { ad: [x.firma_adi, x.belge_no].filter(Boolean).join(' · ') || 'Cari borç', deger: x.kalan ?? null, birim: x.para_birimi || 'TRY', vade: x.vade ?? null };
+  case 'eksik_kampanya':
+    return { ad: x.fatura_no || `Fatura #${x.id}`, deger: Number.isFinite(Number(x.kesin_kayip)) ? Number(x.kesin_kayip) : null, birim: 'TRY' };
+  case 'eksik_teslimat':
+    return { ad: [x.fatura_no, x.urun_adi].filter(Boolean).join(' · '), deger: x.eksik_adet ?? null, birim: 'adet' };
+  case 'ekstre_farki':
+    return { ad: [x.tedarikci, x.kategori, x.durum].filter(Boolean).join(' · ') || 'Ekstre farkı' };
+  case 'olagan_disi_maliyet':
+    return { ad: x.ad || 'Ürün', deger: x.son_maliyet ?? null, birim: x.para_birimi || 'TRY' };
+  default:
+    return { ad: [x.fatura_no, x.tedarikci_ad].filter(Boolean).join(' · ') || `Kayıt #${x.id ?? ''}` };
+  }
+}
+
+function kontrolKayitlari(kod, kayitlar) {
+  return kayitlar.flatMap((x) => {
+    if (kod === 'odenmemis' || kod === 'yaklasan_vade') return Number.isSafeInteger(x.hareket_id) ? [kayitBag('cari_hareket', x.hareket_id, x.belge_no)] : [];
+    if (Array.isArray(x.belgeler)) return x.belgeler.filter((b) => b.kaynak === 'fatura').map((b) => kayitBag('fatura', b.id, x.fatura_no));
+    if (x.baglanti?.fatura_id) return [kayitBag('fatura', x.baglanti.fatura_id)];
+    return ['fatura', 'mal_kabul'].includes(x.kaynak) && Number.isSafeInteger(x.id) ? [kayitBag(x.kaynak, x.id, x.fatura_no)] : [];
+  });
+}
+
+async function finansKontrol(user, girdi) {
+  const donem = finansDonemi(girdi);
+  const { rapor, kimlik } = await alisRaporuAl(user, donem);
+  const k = rapor.f_kontrol.find((x) => x.kod === girdi.kod);
+  if (!k) hata(404, 'Kontrol listesi bulunamadı');
+  const vadeli = ['odenmemis', 'yaklasan_vade'].includes(k.kod);
+  const ozet = [deger('Kayıt sayısı', k.adet, 'adet'),
+    ...(k.kod === 'yaklasan_vade' ? genelSatirlari(rapor, [['yaklasan_odeme', '7 gün içinde vadesi gelen', 'para']]) : []),
+    ...(k.kod === 'odenmemis' ? genelSatirlari(rapor, [['donem_sonu_borc', 'Dönem sonu borcu', 'para'],
+      ['vadesi_gecmis_borc', 'Vadesi geçmiş borç', 'para']]) : [])];
+  return kartKur(user, {
+    baslik: k.baslik, donem: donemKarti(donem), kaynak: raporKaynagi(kimlik, rapor),
+    filtreler: [...RAPOR_FILTRELERI, { alan: 'Kontrol', deger: k.baslik },
+      ...(vadeli ? [{ alan: 'Vade', deger: `Referans gün ${rapor.donem.referans_gun}; ödeme ve iade kayıtları düşülmüş açık tutar` }] : [])],
+    ozet,
+    liste: k.kayitlar.map((x) => {
+      const { vade, ...satir } = kontrolSatiri(k.kod, x);
+      return vade ? { ...satir, ek: `Vade ${vade}` } : satir;
+    }),
+    kayitlar: kontrolKayitlari(k.kod, k.kayitlar),
+    notlar: [durumNotu(rapor), k.kod === 'eksik_kampanya' ? 'Kesin kampanya ve mal fazlası kaybı fatura bazında listelenir.' : null],
+  });
+}
+
+async function finansDegisim(user, girdi) {
+  const donem = finansDonemi(girdi);
+  if (!donem.ay) hata(400, 'Harcama değişimi yalnız ay için hesaplanır');
+  const { rapor, kimlik } = await alisRaporuAl(user, donem);
+  const d = rapor.degisim;
+  const ozet = [];
+  const liste = [];
+  for (const p of d?.para_birimleri ?? []) {
+    ozet.push(deger(`${d.onceki_ay} KDV dahil net alış`, p.onceki_toplam, p.para_birimi),
+      deger(`${donem.ay} KDV dahil net alış`, p.guncel_toplam, p.para_birimi),
+      deger('Fark', p.hesaplanabilir ? p.toplam_fark : null, p.para_birimi),
+      deger('Değişim', p.hesaplanabilir ? p.degisim_yuzde : null, 'yuzde'));
+    for (const b of p.bilesenler) liste.push({ ad: b.ad, deger: b.tutar, birim: p.para_birimi });
+  }
+  if (d?.toplam_harcama) {
+    ozet.push(deger('Toplam harcama farkı (alış + gider)', d.toplam_harcama.fark, d.toplam_harcama.para_birimi));
+  }
+  return kartKur(user, {
+    baslik: 'Harcama değişiminin nedenleri', donem: donemKarti(donem), kaynak: raporKaynagi(kimlik, rapor),
+    filtreler: [...RAPOR_FILTRELERI, { alan: 'Karşılaştırma', deger: d ? `${d.onceki_ay} → ${donem.ay}` : 'Hesaplanamadı' }],
+    ozet, liste, kayitlar: belgeKayitlari(rapor),
+    notlar: [durumNotu(rapor), d ? null : 'Değişim bu ay için hesaplanamadı.',
+      donem.ay >= require('../alisRaporu').oAy() ? 'Ay henüz tamamlanmadı; değerler değişebilir.' : null,
+      d?.toplam_harcama?.not ?? null],
+  });
+}
+
+async function finansKarsilastir(user, { ay_sayisi = 3 }) {
+  const AR = require('../alisRaporu');
+  const aylar = Array.from({ length: ay_sayisi }, (_, i) => AR.ayKaydir(AR.oAy(), i - ay_sayisi));
+  const ozet = [];
+  const kayitlar = [];
+  const referanslar = [];
+  const notlar = [];
+  let kontrol = false;
+  for (const ay of aylar) {
+    const donem = finansDonemi({ ay });
+    const { rapor, kimlik } = await alisRaporuAl(user, donem);
+    referanslar.push(kimlik.no);
+    kontrol ||= rapor.durum !== 'kesin';
+    ozet.push(...genelSatirlari(rapor, [['toplam', `${ay} KDV dahil net alış`, 'para'], ['kdv_haric', `${ay} KDV hariç net alış`, 'para']]));
+    if (!rapor.a_genel.some((g) => g.belge_adedi > 0)) notlar.push(`${ay}: kesinleşmiş alış belgesi yok.`);
+    kayitlar.push(...belgeKayitlari(rapor).slice(0, 3));
+  }
+  const ilk = finansDonemi({ ay: aylar[0] });
+  const son = finansDonemi({ ay: aylar.at(-1) });
+  return kartKur(user, {
+    baslik: `Son ${ay_sayisi} tamamlanmış ayın alış maliyeti`, donem: { bas: ilk.bas, bit: son.bit, ay: null, suzgec: 'ozel',
+      etiket: `${aylar[0]} – ${aylar.at(-1)} (${ilk.bas} – ${son.bit})` },
+    filtreler: [...RAPOR_FILTRELERI, { alan: 'Aylar', deger: aylar.join(', ') }],
+    kaynak: { hesap: 'Ay Sonu Alış Özeti', referans: referanslar.join(' · '), tur: 'karma', surum: null, durum: kontrol ? 'kontrol_bekliyor' : 'kesin' },
+    ozet, kayitlar,
+    notlar: [kontrol ? 'En az bir ayın raporu kontrol bekliyor.' : null, ...notlar, 'Süren ay karşılaştırmaya alınmadı.'],
+  });
+}
+
+function finansFiyatGecmisi(user, { ilac_id }) {
+  const { fiyatGecmisi } = require('../alisGecmisi');
+  const urunSatiri = db.prepare('SELECT id, ad FROM ilaclar WHERE id = ?').get(ilac_id);
+  if (!urunSatiri) hata(404, 'Ürün bulunamadı');
+  const bugun = yerelGun();
+  const g = fiyatGecmisi(db, user.sube_id, ilac_id, { bugun });
+  const grup = g.gruplar[0];
+  const noktalar = grup ? grup.noktalar.slice(-5).reverse() : [];
+  const kayitlar = noktalar.flatMap((n) => n.baglanti?.tur === 'fatura' ? [kayitBag('fatura', n.baglanti.fatura_id, n.belge_no)]
+    : n.baglanti?.tur === 'mal_kabul' ? [kayitBag('mal_kabul', n.baglanti.mal_kabul_id, n.belge_no)] : []);
+  return kartKur(user, {
+    baslik: `Son ${noktalar.length || 5} alış fiyatı: ${urunSatiri.ad}`,
+    donem: { bas: noktalar.at(-1)?.tarih ?? bugun, bit: bugun, ay: null, suzgec: 'ozel',
+      etiket: `${noktalar.at(-1)?.tarih ?? bugun} – ${bugun}` },
+    filtreler: [{ alan: 'Belge durumu', deger: 'Onaylı alış faturaları ve faturasız eski mal kabuller' },
+      { alan: 'Vergi', deger: g.vergi_bazi === 'kdv_haric' ? 'KDV hariç birim maliyet' : 'KDV dahil birim maliyet' },
+      ...(grup ? [{ alan: 'Ambalaj/birim', deger: [grup.ambalaj, grup.birim].filter(Boolean).join(' · ') || 'Katalog birimi' }] : [])],
+    kaynak: { hesap: 'Alış geçmişi', referans: `alis-gecmisi:urun:${ilac_id}`, tur: 'canli', surum: null, durum: grup ? 'kesin' : 'veri_yok' },
+    ozet: grup ? [deger('Alım sayısı (tüm geçmiş)', grup.alim_sayisi, 'adet'),
+      deger('Ağırlıklı ortalama birim maliyet (tüm geçmiş)', grup.agirlikli_ortalama, grup.para_birimi)] : [],
+    liste: noktalar.map((n) => ({ ad: `${n.tarih} · ${n.depo || 'Depo belirtilmemiş'}`, deger: n.birim_maliyet, birim: grup.para_birimi })),
+    kayitlar: [...kayitlar, kayitBag('urun', ilac_id, urunSatiri.ad)],
+    notlar: [grup ? null : 'Bu ürün için şubede doğrulanmış alış kaydı yok.', g.uyari,
+      g.gruplar.length > 1 ? `Bu ürünün ${g.gruplar.length - 1} başka ambalaj/birim grubu var; yalnız en son alınan grup gösterildi.` : null],
+  });
+}
+
+async function finansFazlaStok(user) {
+  const { ETIKETLER } = require('../alisStokAnalizi');
+  const a = await require('../agirIs').calistir('alisStokAnalizi', { tur: 'liste', subeId: user.sube_id,
+    sorgu: { etiket: 'fazla_stok', limit: String(KART_SINIRI * 5) } });
+  if (a?.hata) hata(400, a.hata);
+  const bas = new Date(Date.parse(a.bugun + 'T00:00:00Z') - (a.gun - 1) * 86400000).toISOString().slice(0, 10);
+  return kartKur(user, {
+    baslik: ETIKETLER.fazla_stok, donem: { bas, bit: a.bugun, ay: null, suzgec: 'ozel', etiket: `Son ${a.gun} gün (${bas} – ${a.bugun})` },
+    filtreler: [{ alan: 'Etiket', deger: `${ETIKETLER.fazla_stok}: mevcut stok 180 günden uzun yeter, son 90 günde en az 3 satış` }],
+    kaynak: { hesap: 'Stok, satış ve kârlılık analizi', referans: `alis-stok-analizi:${a.bugun}:${a.gun}:fazla_stok`, tur: 'canli', surum: null, durum: 'kesin' },
+    ozet: [deger('Ürün sayısı', a.toplam, 'adet')],
+    liste: a.urunler.map((u) => ({ ad: u.ad, deger: u.stok?.kalan ?? null, birim: 'adet',
+      ...(Number.isFinite(u.hiz?.yeterlilik_gun) && { ek: `Yaklaşık ${Math.round(u.hiz.yeterlilik_gun)} gün yeter` }) })),
+    kayitlar: a.urunler.map((u) => kayitBag('urun', u.ilac_id, u.ad)),
+    notlar: [a.aciklama],
+  });
+}
+
+async function finansMuhasebe(user, girdi) {
+  const donem = finansDonemi(girdi.ay || girdi.suzgec ? girdi : { suzgec: 'gecen_ay' });
+  if (!donem.ay) hata(400, 'Muhasebe paketi ay için hazırlanır');
+  const { rapor, kimlik } = await alisRaporuAl(user, donem);
+  const sorgu = `ay=${donem.ay}${kimlik.surum ? `&surum=${kimlik.surum}` : ''}`;
+  return kartKur(user, {
+    baslik: `Muhasebe paketi: ${donem.ay}`, donem: donemKarti(donem), kaynak: raporKaynagi(kimlik, rapor),
+    filtreler: RAPOR_FILTRELERI,
+    ozet: genelSatirlari(rapor, [['toplam', 'KDV dahil net alış', 'para'], ['kdv', 'KDV', 'para'], ['odeme', 'Ödeme', 'para'],
+      ['donem_sonu_borc', 'Dönem sonu borcu', 'para']]),
+    kayitlar: belgeKayitlari(rapor),
+    indir: [['Aylık özet PDF', `${sorgu}&bicim=pdf&tur=yonetici`], ['Ayrıntılı Excel', `${sorgu}&bicim=xlsx`],
+      ['Genel özet CSV', `${sorgu}&bicim=csv`]].map(([etiket, q]) => ({ etiket, url: `/api/aylik-rapor/alis/cikti?${q}` })),
+    notlar: [durumNotu(rapor), 'Seçimli ZIP paketi Alış Faturaları ekranındaki Ay Sonu Alış Özeti bölümünden indirilir.'],
+  });
+}
+
+const finans = (ad, baslik, aciklama, roller, islev, girdi) =>
+  ({ ...oku(ad, baslik, aciklama, roller, islev, girdi), kategori: 'finans', pencereyeOzel: true });
+
+const FINANS_ARACLARI = [
+  finans('finans.ozet', 'Alış özeti', 'Dönemin kesinleşmiş alış, ödeme, borç ve öncelikli işleri', ADMIN, finansOzet, donemSemasi()),
+  finans('finans.urunler', 'Ürün alışları', 'Dönemde en çok harcanan, en pahalı ya da bedelsiz gelen ürünler', ADMIN, finansUrunler,
+    donemSemasi({ siralama: { type: 'string', enum: Object.keys(URUN_SIRALARI), description: 'Sıralama' } }, ['siralama'])),
+  finans('finans.tedarikciler', 'Tedarikçi alış ve borçları', 'Depolara göre alış ya da kalan borç', ADMIN, finansTedarikciler,
+    donemSemasi({ siralama: { type: 'string', enum: ['alis', 'borc'], description: 'Sıralama' } }, ['siralama'])),
+  finans('finans.kontrol', 'Fatura kontrol listesi', 'Ödenmemiş, vadesi yaklaşan, stoğa işlenmemiş ya da ekstreyle uyuşmayan kayıtlar', ADMIN,
+    finansKontrol, donemSemasi({ kod: { type: 'string', enum: KONTROL_KODLARI, description: 'Kontrol' } }, ['kod'])),
+  finans('finans.degisim', 'Harcama değişimi', 'Ayın net alışının önceki aya göre değişimi ve nedenleri', ADMIN, finansDegisim, donemSemasi()),
+  finans('finans.karsilastir', 'Aylık alış karşılaştırması', 'Tamamlanmış son ayların net alış toplamları', ADMIN, finansKarsilastir,
+    sema({ ay_sayisi: adet('Ay sayısı', 12) }, [])),
+  finans('finans.fiyat-gecmisi', 'Son alış fiyatları', 'Ürünün son beş gerçekleşmiş alış maliyeti (güncel teklif değildir)', YONETIM,
+    finansFiyatGecmisi, urunGirdisi),
+  finans('finans.fazla-stok', 'Gereğinden fazla stok', 'Satış hızına göre gereğinden fazla stoklanan ürünler', YONETIM, finansFazlaStok),
+  finans('finans.muhasebe', 'Muhasebe paketi', 'Ayın muhasebeci raporu indirme bağlantıları', ADMIN, finansMuhasebe, donemSemasi()),
+];
+
 // Pencereye yeni araçlar kendiliğinden açılmaz. Menü araçları yalnızca sayfa anahtarı döndürür.
 const PENCERE_OKUMA = new Set([
   'stok.urun', 'stok.fiyat', 'stok.kritik', 'stok.miad', 'stok.ozet', 'stok.fiyat-degisen',
@@ -276,12 +648,15 @@ function pencereKaydiOlustur() {
           AND COALESCE(tarih, date(olusturma)) BETWEEN ? AND ?
         GROUP BY para_birimi
       `).all(user.sube_id, yerelGun(1 - gun), yerelGun()), donem),
+    ...FINANS_ARACLARI,
   ]);
 }
 
 function erisilebilirMi(arac, user, { kapali }) {
+  // Finans araçları okuma türündedir; okuma ya da finans kategorisi kapalıysa ikisi de kapanır.
   return arac?.hastaVerisi === false && rolUygunMu(user, arac.roller) &&
-    !kapali[user.rol]?.includes(arac.tur);
+    (!arac.acikMi || arac.acikMi()) &&
+    !kapali[user.rol]?.includes(arac.tur) && !(arac.kategori && kapali[user.rol]?.includes(arac.kategori));
 }
 
 function girdiDogrula({ properties, required }, girdi) {
@@ -326,5 +701,5 @@ function kaydiOlustur(tanimlar = araclar) {
   };
 }
 
-module.exports = { kaydiOlustur, pencereKaydiOlustur, girdiDogrula, hata, etiketKuyrugu, etiketKuyruguTemizle };
+module.exports = { kaydiOlustur, pencereKaydiOlustur, girdiDogrula, hata, etiketKuyrugu, etiketKuyruguTemizle, kartDogrula };
 

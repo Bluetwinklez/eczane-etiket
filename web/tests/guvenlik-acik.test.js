@@ -120,7 +120,7 @@ test('miadi gecmis parti satilamaz; satis yalnizca miadi gecmemis partiden duser
 
 test('kasiyer veresiye limitini degistiremez, depo iade maliyetlerini goremez; CSV formul calistirmaz', async () => {
   const m = (await admin.post('/api/musteriler', { ad_soyad: '=HYPERLINK("http://x","tikla")', veresiye_limiti: 100 })).data;
-  const guncel = { ad_soyad: m.ad_soyad, telefon: '0555' };
+  const guncel = { ad_soyad: m.ad_soyad, telefon: '05551234567' };
   assert.equal((await kasiyer.put(`/api/musteriler/${m.id}`, { ...guncel, veresiye_limiti: null })).status, 403);
   assert.equal((await kasiyer.put(`/api/musteriler/${m.id}`, { ...guncel, veresiye_limiti: 99999 })).status, 403);
   assert.equal((await kasiyer.put(`/api/musteriler/${m.id}`, { ...guncel, veresiye_limiti: 100 })).status, 200, 'limit ayniysa diger alanlar guncellenir');

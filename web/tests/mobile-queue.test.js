@@ -65,6 +65,42 @@ test('logout cleanup clears cached identity and records while preserving connect
  assert.equal(q.c.localStorage['eczanem:sunucu'], 'server');
 });
 
+test('şube değişiminde bekleyen kayıtlar başka şube adına gönderilmez', async () => {
+ let calls = 0;
+ const q = queue(async () => calls++);
+ q.c.oturum.kullanici = { id: 7, sube_id: 1 };
+ q.c.cevrimiciMi = false;
+ await q.c.add('POST', '/api/istekler', {}, 'Şube 1 kaydı');
+ q.c.oturum.kullanici = { id: 7, sube_id: 2 };
+ q.c.cevrimiciMi = true;
+ await q.c.flush();
+ assert.equal(calls, 0);
+ assert.equal(q.records().length, 1);
+});
+
+test('çıkışta bekleyenleri koru seçeneği oturumu temizlerken kuyruk ve raf taslaklarını saklar', () => {
+ const q = queue(async () => {});
+ let rafTemizlendi = false;
+ q.c.window.EczamRafSayimCekirdek = { depoTemizle: () => { rafTemizlendi = true; } };
+ Object.assign(q.c.localStorage, {
+  'eczanem:kullanici': 'gizli',
+  'onb:/api/ilaclar': 'onbellek',
+  'eczanem:kuyruk': '[{"id":"1"}]',
+  'eczanem:raf-taslak:7:1:1:r1': '{"okumalar":[]}',
+  'eczanem:dil': 'tr',
+  'eczanem:sunucu': 'server'
+ });
+ q.c.localStorage.removeItem = (key) => delete q.c.localStorage[key];
+ vm.runInContext('cihazVerileriniTemizle({ bekleyenleriKoru: true })', q.c);
+ assert.equal(rafTemizlendi, false);
+ assert.equal(q.c.localStorage['eczanem:kullanici'], undefined);
+ assert.equal(q.c.localStorage['onb:/api/ilaclar'], undefined);
+ assert.equal(q.c.localStorage['eczanem:kuyruk'], '[{"id":"1"}]');
+ assert.equal(q.c.localStorage['eczanem:raf-taslak:7:1:1:r1'], '{"okumalar":[]}');
+ assert.equal(q.c.localStorage['eczanem:dil'], 'tr');
+ assert.equal(q.c.localStorage['eczanem:sunucu'], 'server');
+});
+
 test('mobil satış indirimi bağlıyken kasa API’sine gider, çevrimdışı kuyruğa girmez', async () => {
  const gonderildi = [];
  const c = {
@@ -111,10 +147,39 @@ test('telefonda kör kasa özeti sıfır tutarlar yerine web kapanışına bağl
  const kod = kaynak.slice(kaynak.indexOf('  async function kasaEkrani('), kaynak.indexOf('  // ---------- Muhasebe ozeti'));
  const kasa = vm.runInNewContext(kod + '\nkasaEkrani;', {
   get: async () => ({ kor: true, zaten_kapatildi: false }),
+  ekranGuncelligi: () => () => true, $: () => null, uyg: {},
   cerceve: (_baslik, _sekme, html) => ekranlar.push(html), cevrimdisiNot: () => '', tl: () => '0 ₺'
  });
  await kasa();
  assert.match(ekranlar.at(-1), /href="\/#kasa-kapanisi"/);
  assert.match(ekranlar.at(-1), /Kör kasa kapanışı/);
  assert.doesNotMatch(ekranlar.at(-1), /0 ₺/);
+});
+
+test('mobilde Enter devam eden veya tamamlanan barkod aramasını yinelemez', async () => {
+ const kaynak = fs.readFileSync(require.resolve('../public/mobil/mobil-islemler.js'), 'utf8');
+ const kod = kaynak.slice(kaynak.indexOf('  function urunAraKutusu('), kaynak.indexOf('  // ---------- Akilli oneriler'));
+ const olaylar = new Map();
+ const urun = { barkod: '9900100000005' };
+ const girdi = { isConnected: true, value: urun.barkod, addEventListener: (ad, dinleyici) => olaylar.set(ad, dinleyici) };
+ const sonuc = { isConnected: true, innerHTML: '' };
+ const secilen = [];
+ const yanit = Promise.withResolvers();
+ let aramaSayisi = 0;
+ let zamanlanan;
+ const kutuyuBagla = vm.runInNewContext(kod + '\n urunAraKutusu;', {
+  $: (secici) => ({ '#ua-ara': girdi, '#ua-sonuc': sonuc })[secici],
+  window: { addEventListener() {} }, setTimeout: (is) => { zamanlanan = is; }, clearTimeout() {},
+  katalogdaAra: () => { aramaSayisi++; return yanit.promise; }
+ });
+ kutuyuBagla({ isConnected: true }, (ilac) => secilen.push(ilac), { kamera: false });
+ olaylar.get('input')();
+ const arama = zamanlanan();
+ olaylar.get('keydown')({ key: 'Enter' });
+ assert.equal(aramaSayisi, 1);
+ yanit.resolve({ satirlar: [urun] });
+ await arama;
+ olaylar.get('keydown')({ key: 'Enter' });
+ await new Promise(setImmediate);
+ assert.deepEqual(secilen, [urun]);
 });

@@ -44,7 +44,7 @@
       }
     });
     kutu.querySelectorAll('[data-sensor-iptal]').forEach((b) => b.addEventListener('click', async () => {
-      if (!(await UI.confirmSil('Bu cihaz bağlantısı iptal edilsin mi?'))) return;
+      if (!(await UI.onay('Bu cihaz bağlantısı iptal edilsin mi?', { onayMetni: 'Bağlantıyı iptal et', tehlikeli: true }))) return;
       try {
         await Api.del('/api/kalite/sensorler/' + b.dataset.sensorIptal);
         await sensorleriCiz(kutu);
@@ -86,9 +86,9 @@
       <div class="card">
         <h3>Yeni Ölçüm</h3>
         <form id="sic-form" class="form-grid">
-          <div><label>Dolap</label><input name="dolap" value="Buzdolabı" list="sic-dolaplar" /><datalist id="sic-dolaplar">${[...new Set(veri.kayitlar.map((k) => k.dolap))].map((d) => `<option value="${UI.esc(d)}">`).join('')}</datalist></div>
-          <div><label>Sıcaklık (°C)</label><input name="sicaklik" type="number" step="0.1" required placeholder="örn. 4.5" /></div>
-          <div><label>Not</label><input name="notlar" placeholder="örn. kapı açık kalmış" /></div>
+          <div><label for="sic-dolap">Dolap</label><input id="sic-dolap" name="dolap" value="Buzdolabı" list="sic-dolaplar" /><datalist id="sic-dolaplar">${[...new Set(veri.kayitlar.map((k) => k.dolap))].map((d) => `<option value="${UI.esc(d)}">`).join('')}</datalist></div>
+          <div><label for="sic-sicaklik">Sıcaklık (°C)</label><input id="sic-sicaklik" name="sicaklik" type="number" step="0.1" required placeholder="örn. 4.5" /></div>
+          <div><label for="sic-notlar">Not</label><input id="sic-notlar" name="notlar" placeholder="örn. kapı açık kalmış" /></div>
           <div style="align-self:end"><button type="submit">Kaydet</button></div>
         </form>
         <p class="form-ipucu">İlaç saklama aralığı ${min}–${max} °C. Aralık dışındaki ölçümler kırmızı işaretlenir ve bildirim merkezine düşer.</p>
@@ -133,7 +133,7 @@
         <h3>Parti Sorgula</h3>
         <form id="gc-form" class="form-grid">
           <div><label>Ürün</label>${window.UrunSecici.html({ name: 'ilac_id' })}</div>
-          <div><label>Parti / Lot No</label><input name="parti_no" required placeholder="örn. LOT2026A" /></div>
+          <div><label for="gc-parti">Parti / Lot No</label><input id="gc-parti" name="parti_no" required placeholder="örn. LOT2026A" /></div>
           <div style="align-self:end"><button type="submit">Sorgula</button></div>
         </form>
         <p class="form-ipucu">Bakanlık veya üretici bir partiyi geri çağırdığında: bu partiden kime satış yapıldığını ve stokta ne kaldığını görün, kaydı oluşturup kalan stoğu satıştan çekin.</p>
@@ -183,7 +183,7 @@
             }
           </tbody></table>
           <div class="form-grid" style="margin-top:12px">
-            <div><label>Açıklama</label><input id="gc-aciklama" placeholder="örn. TİTCK duyurusu 2026/14" /></div>
+            <div><label for="gc-aciklama">Açıklama</label><input id="gc-aciklama" placeholder="örn. TİTCK duyurusu 2026/14" /></div>
             <div style="align-self:end"><label><input type="checkbox" id="gc-cek" style="width:auto" ${stokta ? 'checked' : ''} /> Stoktaki ${stokta} kutuyu satıştan çek</label></div>
             <div style="align-self:end"><button type="button" class="danger" id="gc-kaydet">Geri Çağırmayı Kaydet</button></div>
           </div>`;
@@ -218,11 +218,11 @@
           adaylar.length
             ? adaylar
                 .map(
-                  (a) => `<tr><td><input type="checkbox" class="imha-sec" data-parti="${a.parti_id}" style="width:auto" ${a.skt_gecmis ? 'checked' : ''} /></td>
+                  (a) => `<tr><td><input type="checkbox" class="imha-sec" data-parti="${a.parti_id}" style="width:auto" ${a.skt_gecmis ? 'checked' : ''} aria-label="${UI.esc(a.ilac_adi)} ${WebDil.t('seç')}" /></td>
                     <td>${UI.esc(a.ilac_adi)}</td><td>${UI.esc(a.parti_no || '-')}</td>
                     <td>${UI.tarih(a.skt)} ${a.skt_gecmis ? '<span class="badge danger">Geçti</span>' : '<span class="badge warn">Yaklaşıyor</span>'}</td>
                     <td class="num">${a.miktar}</td>
-                    <td class="num"><input type="number" class="imha-adet" data-parti="${a.parti_id}" min="1" max="${a.miktar}" value="${a.miktar}" style="width:80px" /></td></tr>`
+                    <td class="num"><input type="number" class="imha-adet" data-parti="${a.parti_id}" min="1" max="${a.miktar}" value="${a.miktar}" style="width:80px" aria-label="${UI.esc(a.ilac_adi)} ${WebDil.t('İmha adedi')}" /></td></tr>`
                 )
                 .join('')
             : '<tr><td colspan="6" class="empty-state">İmha adayı ürün yok 🎉</td></tr>'
@@ -230,9 +230,9 @@
         ${
           adaylar.length
             ? `<form id="imha-form" class="form-grid" style="margin-top:12px">
-                <div><label>Yöntem</label><select name="yontem">${Object.entries(YONTEMLER).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
-                <div><label>Tanık</label><input name="tanik" placeholder="Ad soyad" /></div>
-                <div><label>Açıklama</label><input name="aciklama" placeholder="örn. firma tutanak no" /></div>
+                <div><label for="imha-yontem">Yöntem</label><select id="imha-yontem" name="yontem">${Object.entries(YONTEMLER).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+                <div><label for="imha-tanik">Tanık</label><input id="imha-tanik" name="tanik" placeholder="Ad soyad" /></div>
+                <div><label for="imha-aciklama">Açıklama</label><input id="imha-aciklama" name="aciklama" placeholder="örn. firma tutanak no" /></div>
                 <div style="align-self:end"><button type="submit" class="danger">İmha Kaydı Oluştur</button></div>
               </form>`
             : ''

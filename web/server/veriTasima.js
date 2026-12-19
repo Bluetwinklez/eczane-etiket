@@ -64,6 +64,37 @@ const ALANLAR = {
   }
 };
 const TUR_ADLARI = { urun: 'Ürün / stok', musteri: 'Müşteri / hasta', tedarikci: 'Tedarikçi / depo' };
+const ALAN_ADLARI = {
+  ad: 'Ürün adı',
+  barkod: 'Barkod',
+  satis_fiyati: 'Satış fiyatı (PSF)',
+  alis_fiyati: 'Alış fiyatı',
+  stok: 'Stok adedi',
+  kategori: 'Kategori',
+  uretici: 'Üretici / firma',
+  etken_madde: 'Etken madde',
+  receteli: 'Reçeteli mi',
+  recete_turu: 'Reçete türü',
+  kritik_stok: 'Kritik stok',
+  skt: 'SKT',
+  raf_konumu: 'Raf yeri',
+  parti_no: 'Parti no',
+  ad_soyad: 'Ad soyad',
+  soyad: 'Soyad',
+  tc_no: 'TC kimlik no',
+  telefon: 'Telefon',
+  email: 'E-posta',
+  adres: 'Adres',
+  dogum_tarihi: 'Doğum tarihi',
+  saglik_notu: 'Not / sağlık notu',
+  bakiye: 'Bakiye (devir)',
+  alacak: 'Alacak / ödenen (bakiyeden düşülür)',
+  firma_adi: 'Firma adı',
+  vergi_no: 'Vergi no',
+  yetkili: 'Yetkili',
+  vade_gun: 'Vade (gün)'
+};
+const alanEtiketi = (alan) => ALAN_ADLARI[alan] || alan;
 const IPUCU = {
   urun: ['stok', 'ilac', 'urun', 'malzeme', 'envanter', 'fiyat', 'katalog'],
   musteri: ['hasta', 'musteri', 'veresiye', 'kisi'],
@@ -73,7 +104,7 @@ const IPUCU = {
 const MIKTAR_ALANLARI = new Set(['stok', 'kritik_stok']);
 const FIYAT_ALANLARI = new Set(['satis_fiyati', 'alis_fiyati', 'bakiye', 'alacak']);
 const AD_ALANLARI = new Set(['ad_soyad', 'ad', 'soyad', 'firma_adi']);
-const KOD_NO_RE = /(?:kod(?:u|lar(?:i)?)?|numara(?:si|lar(?:i)?)?)\b|\bno(?:su|lar(?:i)?)?\b|(?:stok|fiyat|satis|alis|urun|malzeme|ilac)no(?:su|lar(?:i)?)?\b/;
+const KOD_NO_RE = /(?:id|kod|no)$|(?:kod(?:u|lar(?:i)?)?|numara(?:si|lar(?:i)?)?)\b|\bno(?:su|lar(?:i)?)?\b|(?:stok|fiyat|satis|alis|urun|malzeme|ilac)no(?:su|lar(?:i)?)?\b/;
 const MIKTAR_ADET_RE = /(?:miktar(?:i|lar(?:i)?)?|adet(?:i|ler(?:i)?)?|adedi|qty|quantity)\b/;
 
 function baslikEslesmePuani(b, kelimeler, ad) {
@@ -102,10 +133,8 @@ function alanBul(tur, baslik) {
   let enIyi = null;
   let puan = 0;
   for (const [alan, adlar] of Object.entries(ALANLAR[tur])) {
-    // "kod", "no", "numara" iceren baslik miktar, fiyat ya da urun adi alanina eslenmez
-    if (kodNoVar && (MIKTAR_ALANLARI.has(alan) || FIYAT_ALANLARI.has(alan) || (tur === 'urun' && alan === 'ad'))) continue;
-    // "Hasta No", "Cari Kodu" gibi sira/kod sutunu kisi ya da firma adi sanilmaz
-    if (kodNoVar && tur !== 'urun' && AD_ALANLARI.has(alan)) continue;
+    // Kimlik ve kod sütunları miktar, fiyat veya ad alanı olarak önerilmez.
+    if (kodNoVar && (MIKTAR_ALANLARI.has(alan) || FIYAT_ALANLARI.has(alan) || AD_ALANLARI.has(alan))) continue;
     // Kamu (kurum) fiyati perakende satis fiyati degildir
     if (tur === 'urun' && alan === 'satis_fiyati' && /\bkamu\b/.test(b)) continue;
     // "miktar", "adet" iceren baslik fiyat alanina eslenmez
@@ -207,9 +236,10 @@ const paraSonuc = (v, sutunStili) => {
 };
 function hataEkle(sonuc, satir, alan, ham, neden, mesaj) {
   const hamMetin = ham === null || ham === undefined ? '' : String(ham).trim();
-  sonuc.hata_kayitlari?.push({ satir, alan, ham: hamMetin, neden });
+  const alanAdi = alanEtiketi(alan);
+  sonuc.hata_kayitlari?.push({ satir, alan, alan_adi: alanAdi, ham: hamMetin, neden });
   if (sonuc.hatalar.length < 50) {
-    sonuc.hatalar.push(mesaj || `Satır ${satir}: ${alan} "${hamMetin.slice(0, 40)}" ${neden}`);
+    sonuc.hatalar.push(mesaj || `Satır ${satir}: ${alanAdi} "${hamMetin.slice(0, 40)}" ${neden}`);
   }
 }
 
@@ -225,7 +255,7 @@ function hatalarCsv(kayitlar) {
   for (const k of kayitlar || []) {
     satirlar.push([
       csvHucre(k.satir),
-      csvHucre(k.alan),
+      csvHucre(k.alan_adi || alanEtiketi(k.alan)),
       csvHucre(k.ham),
       csvHucre(k.neden)
     ].join(';'));
@@ -431,7 +461,7 @@ function karsilastirmaBirlestir(sonuclar) {
   return karsilastirmaFarkHesapla(toplam);
 }
 
-function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, fiyatGuncelle, aktarimId, sutunStilleri = {} }) {
+function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma, fiyatGuncelle, aktarimId, sutunStilleri = {} }) {
   const sonuc = { eklendi: 0, guncellendi: 0, atlandi: 0, hatali: 0, stok_girisi: 0, hatalar: [], hata_kayitlari: [] };
   const kars = bosKarsilastirma();
   const farkEkle = (satir, durum, neden) => {
@@ -517,8 +547,9 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, fiyatGuncell
     const anahtar = mevcut ? 'id:' + mevcut.id : barkod ? 'b:' + barkod : 'a:' + adAnahtar;
 
     // Urun kartindaki sinirlar: 10 milyon TL ustu fiyat, 1 milyon ustu adet bozuk hucredir (yanlis sutun)
-    const sinirli = (deger, sinir, alanAdi, alanKodu, ham) => {
-      if (deger === null || Math.abs(deger) <= sinir) return deger;
+    const sinirli = (deger, sinir, alanKodu, ham) => {
+      if (deger === null || Math.abs(deger) <= sinir) return { deger, hatali: false };
+      const alanAdi = alanEtiketi(alanKodu);
       hataEkle(
         sonuc,
         r._satir,
@@ -527,11 +558,12 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, fiyatGuncell
         'çok büyük, aktarılmadı',
         `Satır ${r._satir}: ${alanAdi} "${deger}" çok büyük, aktarılmadı.`
       );
-      return null;
+      return { deger: null, hatali: true };
     };
     const stokOku = () => {
       if (r.stok === undefined || r.stok === null || String(r.stok).trim() === '') return null;
       const sr = sayiOku(r.stok, { tamSayi: true });
+      const alanAdi = alanEtiketi('stok');
       if (sr.belirsiz || sr.gecersiz || sr.deger === null) {
         hataEkle(
           sonuc,
@@ -539,7 +571,7 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, fiyatGuncell
           'stok',
           r.stok,
           'okunamadı, aktarılmadı',
-          `Satır ${r._satir}: stok "${String(r.stok).trim().slice(0, 30)}" okunamadı, aktarılmadı.`
+          `Satır ${r._satir}: ${alanAdi} "${String(r.stok).trim().slice(0, 30)}" okunamadı, aktarılmadı.`
         );
         return null;
       }
@@ -550,15 +582,16 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, fiyatGuncell
           'stok',
           r.stok,
           'negatif olamaz, aktarılmadı',
-          `Satır ${r._satir}: stok "${sr.deger}" negatif olamaz, aktarılmadı.`
+          `Satır ${r._satir}: ${alanAdi} "${sr.deger}" negatif olamaz, aktarılmadı.`
         );
         return null;
       }
-      return sinirli(sr.deger, URUN_SINIRLARI.EN_BUYUK_ADET, 'stok', 'stok', r.stok);
+      return sinirli(sr.deger, URUN_SINIRLARI.EN_BUYUK_ADET, 'stok', r.stok).deger;
     };
 
-    const fiyatOku = (ham, alanAdi, alanKodu, sutunStili) => {
+    const fiyatOku = (ham, alanKodu, sutunStili) => {
       const p = sayiOku(ham, { sutunStili });
+      const alanAdi = alanEtiketi(alanKodu);
       if (p.belirsiz) {
         hataEkle(
           sonuc,
@@ -568,7 +601,7 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, fiyatGuncell
           'belirsiz (binlik mi ondalık mı anlaşılamadı), aktarılmadı',
           `Satır ${r._satir}: ${alanAdi} "${String(ham).trim().slice(0, 30)}" belirsiz (binlik mi ondalık mı anlaşılamadı), aktarılmadı.`
         );
-        return null;
+        return { deger: null, hatali: true };
       }
       if (p.gecersiz) {
         hataEkle(
@@ -579,21 +612,36 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, fiyatGuncell
           'okunamadı, aktarılmadı',
           `Satır ${r._satir}: ${alanAdi} "${String(ham).trim().slice(0, 30)}" okunamadı, aktarılmadı.`
         );
-        return null;
+        return { deger: null, hatali: true };
       }
-      if (p.deger < 0) {
+      if (p.deger !== null && p.deger < 0) {
         hataEkle(sonuc, r._satir, alanKodu, ham, 'fiyat negatif olamaz, aktarılmadı');
-        return null;
+        return { deger: null, hatali: true };
       }
       const yuvarli = p.deger === null ? null : Math.round(p.deger * 100) / 100;
-      return sinirli(yuvarli, URUN_SINIRLARI.EN_YUKSEK_FIYAT, alanAdi, alanKodu, ham);
+      return sinirli(yuvarli, URUN_SINIRLARI.EN_YUKSEK_FIYAT, alanKodu, ham);
     };
-    const satis = fiyatOku(r.satis_fiyati, 'satış fiyatı', 'satis_fiyati', sutunStilleri.satis_fiyati || null);
-    const alis = fiyatOku(r.alis_fiyati, 'alış fiyatı', 'alis_fiyati', sutunStilleri.alis_fiyati || null);
+    const satisSonuc = fiyatOku(r.satis_fiyati, 'satis_fiyati', sutunStilleri.satis_fiyati || null);
+    const alisSonuc = fiyatOku(r.alis_fiyati, 'alis_fiyati', sutunStilleri.alis_fiyati || null);
+    const satis = satisSonuc.deger;
+    const alis = alisSonuc.deger;
     const stok = stokOku();
-    const skt = tarihOku(r.skt, r._satir, 'SKT', sonuc, 'skt');
+    const skt = tarihOku(r.skt, r._satir, alanEtiketi('skt'), sonuc, 'skt');
     const kritik = sinirliTamSayi(r.kritik_stok, URUN_SINIRLARI.EN_BUYUK_ADET);
     if (kritik.neden) hataEkle(sonuc, r._satir, 'kritik_stok', r.kritik_stok, kritik.neden);
+    if (satisSonuc.hatali || alisSonuc.hatali) {
+      sonuc.hatali++;
+      kars.dosya.urun_sayisi++;
+      if (hamStok !== null) {
+        kars.dosya.toplam_stok += hamStok;
+        if (hamAlis > 0) kars.dosya.stok_degeri += hamStok * hamAlis;
+      }
+      const nedenler = [];
+      if (satisSonuc.hatali) nedenler.push(`${alanEtiketi('satis_fiyati')} geçersiz`);
+      if (alisSonuc.hatali) nedenler.push(`${alanEtiketi('alis_fiyati')} geçersiz`);
+      farkEkle(r._satir, 'hatali', nedenler.join(', '));
+      continue;
+    }
     const partiNo = metin(r.parti_no, 40);
     const oncekiKayit = gorulenUrunler.get(anahtar);
     if (oncekiKayit) {
@@ -684,7 +732,7 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, fiyatGuncell
   const partiArtir = db.prepare('UPDATE ilac_partileri SET miktar = miktar + ?, giris_miktari = giris_miktari + ? WHERE id = ?');
   const partileriSifirla = db.prepare('UPDATE ilac_partileri SET miktar = 0 WHERE ilac_id = ? AND sube_id = ? AND miktar > 0');
   const tumPartiler = iz ? db.prepare('SELECT id, miktar, giris_miktari FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ?') : null;
-  for (const u of gorulenUrunler.values()) {
+  for (const u of stogaDokunma ? [] : gorulenUrunler.values()) {
     if (!u.partiGruplari.size) continue;
     let toplamAdet = 0;
     for (const g of u.partiGruplari.values()) toplamAdet += g.adet;
@@ -1074,7 +1122,7 @@ function aktar(tur, tablo, eslestirme, secenekler = {}) {
       const s = AKTARICI[tur](satirlar, { ...aktarSecenek, aktarimId: null });
       s.hatali_satirlar = (s.hata_kayitlari || [])
         .slice(0, EN_FAZLA_FARK_SATIRI)
-        .map(({ satir, alan, ham, neden }) => ({ satir, alan, ham, neden }));
+        .map(({ satir, alan, alan_adi, ham, neden }) => ({ satir, alan, alan_adi: alan_adi || alanEtiketi(alan), ham, neden }));
       delete s.hata_kayitlari;
       Object.assign(s, onizleUyarilari(tur, tablo, eslestirme, sutunStilleri));
       return kesmeBilgisiEkle(s, tablo);
@@ -1496,6 +1544,8 @@ module.exports = {
   hareketListesiMi,
   HAREKET_UYARISI,
   ALANLAR,
+  ALAN_ADLARI,
+  alanEtiketi,
   TUR_ADLARI,
   baslikImzasi,
   eslestir,

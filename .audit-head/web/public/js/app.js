@@ -1,0 +1,976 @@
+/* exported SayfaIsleri */
+// Menu gruplara ayrilir; grup basliklari yalnizca gorunur ogesi olan gruplar icin cizilir
+const NAV = [
+  { key: 'anasayfa', label: WebDil.t("Ana Sayfa"), grup: '' },
+  { key: 'satis', label: WebDil.t("Satış (POS)"), grup: WebDil.t("Satış") },
+  { key: 'recete-oku', label: WebDil.t("Reçete Oku"), grup: WebDil.t("Satış") },
+  { key: 'recete-kontrol', label: WebDil.t("Reçete Kontrol"), grup: WebDil.t("Satış") },
+  { key: 'iadeler', label: WebDil.t("Satış İadeleri"), grup: WebDil.t("Satış"), roles: ['admin', 'eczaci'] },
+  { key: 'kasa-kapanisi', label: WebDil.t("Kasa Kapanışı"), grup: WebDil.t("Satış") },
+  { key: 'hediye-cekleri', label: WebDil.t("Hediye Çekleri"), grup: WebDil.t("Satış") },
+  { key: 'ozel-sigorta', label: WebDil.t("Özel Sigorta"), grup: WebDil.t("Satış"), roles: ['admin', 'eczaci'] },
+  { key: 'kampanyalar', label: WebDil.t("Kampanyalar"), grup: WebDil.t("Satış") },
+  { key: 'veresiye', label: WebDil.t("Veresiye Defteri"), grup: WebDil.t("Satış") },
+  { key: 'ilaclar', label: WebDil.t("İlaçlar"), grup: WebDil.t("Stok") },
+  { key: 'stok', label: WebDil.t("Stok Hareketleri"), grup: WebDil.t("Stok") },
+  { key: 'stok-analizi', label: WebDil.t("Stok Analizi"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'mal-kabul', label: WebDil.t("Mal Kabul"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'faturalar', label: WebDil.t("Alış Faturaları"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'siparisler', label: WebDil.t("Siparişler"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'tedarikciler', label: WebDil.t("Tedarikçiler"), grup: WebDil.t("Stok") },
+  { key: 'sayim', label: WebDil.t("Stok Sayımı"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'transferler', label: WebDil.t("Şube Transferleri"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'etiketler', label: WebDil.t("Raf Etiketleri"), grup: WebDil.t("Stok") },
+  { key: 'kalite', label: WebDil.t("Kalite & Soğuk Zincir"), grup: WebDil.t("Stok") },
+  { key: 'depo-iade', label: WebDil.t("Depoya İade"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'ilac-karti', label: WebDil.t("İlaç Kartı"), grup: WebDil.t("Stok") },
+  { key: 'gezgin', label: WebDil.t("Kategori Gezgini"), grup: WebDil.t("Stok") },
+  { key: 'karsilastir', label: WebDil.t("Müstahzar Karşılaştırma"), grup: WebDil.t("Stok") },
+  { key: 'musteriler', label: WebDil.t("Müşteriler"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'hatirlatmalar', label: WebDil.t("İlaç Hatırlatmaları"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'istekler', label: WebDil.t("İstek / Eksik Defteri"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'emanetler', label: WebDil.t("Emanet Defteri"), grup: WebDil.t("Müşteri & Eczacılık"), roles: ['admin', 'eczaci'] },
+  { key: 'ilac-tespit', label: WebDil.t("İlaç Tespit"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'hesaplamalar', label: WebDil.t("Hesaplamalar"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'hasta-takip', label: WebDil.t("Hasta Takibi"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'sut', label: 'SUT / ICD-10', grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'its', label: WebDil.t("İTS Defteri"), grup: WebDil.t("Müşteri & Eczacılık"), roles: ['admin', 'eczaci'] },
+  { key: 'uts', label: WebDil.t("ÜTS Defteri"), grup: WebDil.t("Müşteri & Eczacılık"), roles: ['admin', 'eczaci'] },
+  { key: 'kamu-baglanti', label: WebDil.t("Medula & İTS Bağlantısı"), grup: WebDil.t("Müşteri & Eczacılık"), roles: ['admin', 'eczaci'] },
+  { key: 'etkilesimler', label: WebDil.t("İlaç Etkileşimleri"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'bildirimler', label: WebDil.t("Bildirimler / SMS"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'sgk-donem', label: WebDil.t('SGK Dönem Kapanışı'), grup: WebDil.t('Rapor'), roles: ['admin', 'eczaci'] },
+  { key: 'raporlar', label: WebDil.t("Raporlar"), grup: WebDil.t("Rapor"), roles: ['admin', 'eczaci'] },
+  { key: 'analiz', label: WebDil.t("Satış Analizi & Hedef"), grup: WebDil.t("Rapor") },
+  { key: 'sgk-mali', label: WebDil.t('SGK Mali Kalemler'), grup: WebDil.t('Rapor'), roles: ['admin', 'eczaci'] },
+  { key: 'muhasebe', label: WebDil.t("Muhasebe"), grup: WebDil.t("Rapor"), roles: ['admin', 'eczaci'] },
+  { key: 'e-arsiv', label: WebDil.t("e-Arşiv Faturalar"), grup: WebDil.t("Rapor"), roles: ['admin', 'eczaci'] },
+  { key: 'giderler', label: WebDil.t("Giderler"), grup: WebDil.t("Rapor"), roles: ['admin', 'eczaci'] },
+  { key: 'cek-senet', label: WebDil.t("Çek / Senet"), grup: WebDil.t("Rapor"), roles: ['admin', 'eczaci'] },
+  { key: 'banka-mutabakati', label: WebDil.t("Banka Mutabakatı"), grup: WebDil.t("Rapor"), roles: ['admin', 'eczaci'] },
+  { key: 'gorevler', label: WebDil.t("Görevler"), grup: WebDil.t("Ekip") },
+  { key: 'vardiya', label: WebDil.t("Vardiya Çizelgesi"), grup: WebDil.t("Ekip") },
+  { key: 'nobetler', label: WebDil.t("Nöbetçi Takvimi"), grup: WebDil.t("Ekip") },
+  { key: 'kullanicilar', label: WebDil.t("Kullanıcılar"), grup: WebDil.t("Yönetim"), roles: ['admin'] },
+  { key: 'subeler', label: WebDil.t("Şubeler"), grup: WebDil.t("Yönetim"), roles: ['admin'] },
+  { key: 'yedekleme', label: WebDil.t("Yedekleme"), grup: WebDil.t("Yönetim"), roles: ['admin'] },
+  { key: 'veri-tasima', label: WebDil.t("Veri Taşıma"), grup: WebDil.t("Yönetim"), roles: ['admin'] },
+  { key: 'islem-kaydi', label: WebDil.t("İşlem Kaydı"), grup: WebDil.t("Yönetim"), roles: ['admin'] },
+  { key: 'sistem', label: WebDil.t("Sistem Durumu"), grup: WebDil.t("Yönetim"), roles: ['admin'] },
+  { key: 'destek', label: WebDil.t("Destek / Hata Bildir"), grup: WebDil.t("Yönetim") }
+];
+
+const TITLES = {
+  anasayfa: WebDil.t("Ana Sayfa"),
+  ilaclar: WebDil.t("İlaçlar"),
+  stok: WebDil.t("Stok Hareketleri"),
+  sayim: WebDil.t("Stok Sayımı"),
+  transferler: WebDil.t("Şubeler Arası Transfer"),
+  etiketler: WebDil.t("Raf / Fiyat Etiketleri"),
+  kalite: WebDil.t("Kalite: Soğuk Zincir, Geri Çağırma, İmha"),
+  'depo-iade': WebDil.t("Depoya İade (miadı yaklaşanlar)"),
+  satis: WebDil.t("Satış (POS)"),
+  'recete-oku': WebDil.t("Reçete Oku (fotoğraftan)"),
+  'recete-kontrol': WebDil.t("Reçete Kontrol (rapor, tanı, doz)"),
+  'stok-analizi': WebDil.t("Stok Analizi (çok satan, satmayan, SKT)"),
+  iadeler: WebDil.t("Satış İadeleri"),
+  musteriler: WebDil.t("Müşteriler"),
+  hatirlatmalar: WebDil.t("İlaç Bitiş Hatırlatmaları"),
+  istekler: WebDil.t("İstek / Eksik Defteri"),
+  emanetler: WebDil.t("Emanet İlaç Defteri"),
+  tedarikciler: WebDil.t("Tedarikçiler"),
+  siparisler: WebDil.t("Siparişler"),
+  'mal-kabul': WebDil.t("Mal Kabul (İrsaliye / Fatura)"),
+  faturalar: WebDil.t("Alış Faturaları (taranan + e-Fatura)"),
+  'sgk-donem': WebDil.t('SGK Dönem Kapanışı'),
+  raporlar: WebDil.t("Raporlar"),
+  analiz: WebDil.t("Satış Analizi ve Hedef"),
+  'kasa-kapanisi': WebDil.t("Kasa Kapanışı"),
+  'hediye-cekleri': WebDil.t("Hediye Çekleri"),
+  'banka-mutabakati': WebDil.t("Banka Mutabakatı"),
+  'ozel-sigorta': WebDil.t("Özel Sigorta"),
+  'ilac-karti': WebDil.t("İlaç Kartı"),
+  gezgin: WebDil.t("Kategori Gezgini"),
+  karsilastir: WebDil.t("Müstahzar Karşılaştırma"),
+  'ilac-tespit': WebDil.t("İlaç Tespit"),
+  hesaplamalar: WebDil.t("Hesaplamalar"),
+  'hasta-takip': WebDil.t("Hasta Takibi (rapor ve ölçüm)"),
+  sut: WebDil.t("SUT / ICD-10 muafiyet ve SGK listeleri"),
+  its: WebDil.t("İTS / Karekod Defteri"),
+  uts: WebDil.t("ÜTS Bildirim Defteri"),
+  'sgk-mali': WebDil.t('SGK Mali Kalemler'),
+  muhasebe: WebDil.t("Muhasebe"),
+  'e-arsiv': WebDil.t("e-Arşiv Faturalar"),
+  giderler: WebDil.t("Giderler"),
+  'cek-senet': WebDil.t("Çek / Senet Takibi"),
+  'kamu-baglanti': WebDil.t("Medula & İTS Bağlantısı"),
+  kampanyalar: WebDil.t("Kampanyalar"),
+  veresiye: WebDil.t("Veresiye Defteri"),
+  etkilesimler: WebDil.t("İlaç Etkileşimleri"),
+  gorevler: WebDil.t("Görevler"),
+  nobetler: WebDil.t("Nöbetçi Takvimi"),
+  vardiya: WebDil.t("Personel Vardiya Çizelgesi"),
+  bildirimler: WebDil.t("Bildirimler"),
+  kullanicilar: WebDil.t("Kullanıcılar"),
+  subeler: WebDil.t("Şubeler"),
+  yedekleme: WebDil.t("Yedekleme"),
+  'veri-tasima': WebDil.t("Veri Taşıma (başka programdan aktar)"),
+  'islem-kaydi': WebDil.t("İşlem Kaydı"),
+  sistem: WebDil.t("Sistem Durumu"),
+  destek: WebDil.t("Destek / Hata Bildir")
+};
+
+let CURRENT_USER = null;
+
+function menuIcinRolUygunMu(item) {
+  return !item.roles || item.roles.includes(CURRENT_USER.rol);
+}
+
+function navOlustur() {
+  const nav = document.getElementById('nav');
+  let sonGrup = null;
+  // Her grubun menude kendi rengi olur (canli.css: data-g)
+  const grupNo = new Map();
+  for (const item of NAV) if (item.grup && !grupNo.has(item.grup)) grupNo.set(item.grup, grupNo.size + 1);
+  nav.innerHTML = NAV.filter(menuIcinRolUygunMu)
+    .map((item) => {
+      const g = item.grup ? ` data-g="${grupNo.get(item.grup)}"` : '';
+      const baslik = item.grup && item.grup !== sonGrup ? `<div class="nav-grup"${g}>${item.grup}</div>` : '';
+      sonGrup = item.grup;
+      return `${baslik}<a href="#${item.key}" data-key="${item.key}"${g} title="${item.label}">${Ikon.svg(item.key)}<span>${item.label}</span></a>`;
+    })
+    .join('');
+  // Ogeler yenilendi: boyut gozcusu yeni ogelere yeniden baglanir
+  if (gostergeGozcu) gostergeGozcu.disconnect();
+  gostergeGozcu = null;
+  gostergeIzlenen = null;
+}
+
+// Telefondaki alt sekme cubugu: en sik kullanilan sayfalar + tum menuyu acan dugme
+const ALT_CUBUK = ['anasayfa', 'satis', 'ilaclar', 'musteriler'];
+function altCubukOlustur() {
+  const cubuk = document.getElementById('alt-cubuk');
+  cubuk.innerHTML =
+    ALT_CUBUK.map((k) => NAV.find((n) => n.key === k))
+      .filter((n) => n && menuIcinRolUygunMu(n))
+      .map((n) => `<a href="#${n.key}" data-key="${n.key}" aria-label="${n.label}">${Ikon.svg(n.key)}<span>${n.label}</span></a>`)
+      .join('') +
+    `<button type="button" class="alt-menu" id="alt-menu-btn" aria-label="${WebDil.t("Tüm menü")}">${Ikon.svg('menu')}</button>`;
+  document.getElementById('alt-menu-btn').addEventListener('click', () => cekmeceAc(true));
+}
+
+function cekmeceAc(acik) {
+  document.body.classList.toggle('cekmece-acik', acik);
+  document.getElementById('menu-ac-btn').setAttribute('aria-expanded', String(acik));
+}
+
+function aktifLinkiGuncelle(key) {
+  document.querySelectorAll('#alt-cubuk a').forEach((a) => a.classList.toggle('aktif', a.dataset.key === key));
+  let hedef = null;
+  document.querySelectorAll('#nav a').forEach((a) => {
+    const aktif = a.dataset.key === key;
+    if (aktif && !a.classList.contains('active')) {
+      // Ikon "ziplama" animasyonu yalnizca yeni secilen ogede bir kez oynar
+      a.classList.remove('yeni-aktif');
+      void a.offsetWidth;
+      a.classList.add('yeni-aktif');
+    }
+    a.classList.toggle('active', aktif);
+    if (aktif) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+    if (aktif) hedef = a;
+  });
+  if (hedef) gostergeyiTasi(hedef, true);
+}
+
+// Secili ogeyi isaretleyen hapi tasir: once eski ve yeni ogeyi kapsayacak
+// kadar uzar ("uzat"), sonra yeni ogenin ustune yaylanarak oturur ("otur").
+let gostergeZamanlayici = null;
+function gostergeyiTasi(hedef, animasyonlu) {
+  const nav = document.getElementById('nav');
+  let gosterge = nav.querySelector('.nav-gosterge');
+  if (!gosterge) {
+    gosterge = document.createElement('div');
+    gosterge.className = 'nav-gosterge';
+    gosterge.setAttribute('aria-hidden', 'true');
+    nav.prepend(gosterge);
+  }
+  if (getComputedStyle(gosterge).display === 'none') return; // mobil yerlesim
+  const ust = hedef.offsetTop, boy = hedef.offsetHeight;
+  const eskiUst = parseFloat(gosterge.style.top), eskiBoy = parseFloat(gosterge.style.height);
+  clearTimeout(gostergeZamanlayici);
+
+  // "Hareketi azalt" tercihinde hap dogrudan yerine oturur (ara konumda secili yazi zeminsiz kalmaz)
+  const hareketAz = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!animasyonlu || hareketAz || !eskiBoy || eskiUst === ust) {
+    delete gosterge.dataset.faz;
+    nav.classList.remove('hap-kayiyor');
+    gosterge.style.top = ust + 'px';
+    gosterge.style.height = boy + 'px';
+  } else {
+    // Kayarken secili ogenin kendi zemini kalkar (hap gorunsun); bitince geri gelir
+    nav.classList.add('hap-kayiyor');
+    const bas = Math.min(eskiUst, ust);
+    const son = Math.max(eskiUst + eskiBoy, ust + boy);
+    gosterge.dataset.faz = 'uzat';
+    gosterge.style.top = bas + 'px';
+    gosterge.style.height = son - bas + 'px';
+    gostergeZamanlayici = setTimeout(() => {
+      // Bu arada yerlesim degismis olabilir: hedefin guncel yeri olculur
+      gosterge.dataset.faz = 'otur';
+      gosterge.style.top = hedef.offsetTop + 'px';
+      gosterge.style.height = hedef.offsetHeight + 'px';
+      gostergeZamanlayici = setTimeout(() => {
+        delete gosterge.dataset.faz;
+        nav.classList.remove('hap-kayiyor');
+      }, 440);
+    }, 150);
+  }
+  gostergeIzle(nav, hedef);
+  const navKutu = nav.getBoundingClientRect(), ogeKutu = hedef.getBoundingClientRect();
+  // Kenara yapisik kalmasin (CSS scroll-margin kadar pay): altta/ustte baska ogeler oldugu gorunsun
+  const pay = 40;
+  if (ogeKutu.top < navKutu.top + pay || ogeKutu.bottom > navKutu.bottom - pay) hedef.scrollIntoView({ block: 'nearest' });
+}
+
+function gostergeyiYenile() {
+  const aktif = document.querySelector('#nav a.active');
+  if (aktif) gostergeyiTasi(aktif, false);
+}
+
+// Hap bir kez olculup yerlestirilir; menu sonradan boyut degistirirse (gec yuklenen kalin yazi tipi,
+// rozet, kenar cubugu genisligi) secili yazi zeminsiz kalirdi. Boyut degisince hap yeniden hizalanir.
+let gostergeGozcu = null;
+let gostergeIzlenen = null;
+function gostergeIzle(nav, hedef) {
+  if (typeof ResizeObserver !== 'function' || gostergeIzlenen === hedef) return;
+  if (!gostergeGozcu) {
+    gostergeGozcu = new ResizeObserver(() => {
+      const aktif = nav.querySelector('a.active');
+      const gosterge = nav.querySelector('.nav-gosterge');
+      if (!aktif || !gosterge || gosterge.dataset.faz === 'uzat') return; // uzama bitince guncel yer olculur
+      if (parseFloat(gosterge.style.top) !== aktif.offsetTop || parseFloat(gosterge.style.height) !== aktif.offsetHeight) {
+        gostergeyiTasi(aktif, false);
+      }
+    });
+    gostergeGozcu.observe(nav);
+  }
+  // Secili ogenin ustundeki ogeler onu asagi iter: hepsi, ic bosluk dahil olculerek izlenir (oge sayisi kucuk ve sabit)
+  if (!gostergeIzlenen) nav.querySelectorAll('a, .nav-grup').forEach((el) => gostergeGozcu.observe(el, { box: 'border-box' }));
+  gostergeIzlenen = hedef;
+}
+
+// Varsa once bagimliliklar, gec yuklenen gorunumler icin en sonda Views kaydi.
+const SAYFA_BETIKLERI = {
+  ilaclar: ['ilaclar'],
+  stok: ['stok'],
+  sayim: ['sayim'],
+  transferler: ['transferler'],
+  etiketler: ['etiketler'],
+  kalite: ['kalite'],
+  'depo-iade': ['depoIade'],
+  'recete-oku': ['receteOku'],
+  'recete-kontrol': ['receteKontrol'],
+  'stok-analizi': ['stokAnalizi'],
+  iadeler: ['iadeler'],
+  musteriler: ['musteriler'],
+  hatirlatmalar: ['hatirlatmalar'],
+  istekler: ['istekler'],
+  emanetler: ['emanetler'],
+  tedarikciler: ['tedarikciler'],
+  siparisler: ['siparisler'],
+  'mal-kabul': ['malKabul'],
+  faturalar: ['faturalar'],
+  'sgk-donem': ['sgkDonem'],
+  raporlar: ['raporlar'],
+  analiz: ['analiz'],
+  'kasa-kapanisi': ['kasaKapanisi'],
+  'hediye-cekleri': ['hediyeCekleri'],
+  'banka-mutabakati': ['bankaMutabakati'],
+  'ozel-sigorta': ['ozelSigorta'],
+  'ilac-karti': ['urunRehberi', 'sut'],
+  gezgin: ['gezgin'],
+  karsilastir: ['karsilastir'],
+  'ilac-tespit': ['ilacTespit'],
+  hesaplamalar: ['hesaplamalar'],
+  'hasta-takip': ['hastaTakip'],
+  sut: ['sut'],
+  its: ['its'],
+  uts: ['utsDefteri'],
+  'sgk-mali': ['sgkMali'],
+  muhasebe: ['muhasebe'],
+  giderler: ['giderler'],
+  'cek-senet': ['cekSenet'],
+  'kamu-baglanti': ['kamuBaglanti'],
+  kampanyalar: ['kampanyalar'],
+  veresiye: ['veresiye'],
+  etkilesimler: ['etkilesimler'],
+  gorevler: ['gorevler'],
+  nobetler: ['nobetler'],
+  vardiya: ['vardiya'],
+  bildirimler: ['bildirimler'],
+  kullanicilar: ['kullanicilar'],
+  subeler: ['subeler'],
+  yedekleme: ['yedekleme'],
+  'veri-tasima': ['veriTasima'],
+  'islem-kaydi': ['islemKaydi'],
+  sistem: ['sistem'],
+  destek: ['destek']
+};
+
+const SAYFA_BETIK_ISTEKLERI = new Map();
+const SAYFA_BETIK_SURUMU = document.currentScript ? new URL(document.currentScript.src).search : '';
+
+function sayfaBetiginiYukle(ad) {
+  if (SAYFA_BETIK_ISTEKLERI.has(ad)) return SAYFA_BETIK_ISTEKLERI.get(ad);
+  const istek = new Promise((resolve, reject) => {
+    const betik = document.createElement('script');
+    betik.src = `js/views/${ad}.js${SAYFA_BETIK_SURUMU}`;
+    betik.async = false;
+    betik.onload = resolve;
+    betik.onerror = () => {
+      betik.remove();
+      reject(new Error(WebDil.t('Sayfa betiği yüklenemedi.')));
+    };
+    document.head.appendChild(betik);
+  }).catch((err) => {
+    SAYFA_BETIK_ISTEKLERI.delete(ad);
+    throw err;
+  });
+  SAYFA_BETIK_ISTEKLERI.set(ad, istek);
+  return istek;
+}
+
+// --- Yarim kalan is baska sayfaya gecince kaybolmasin -----------------------
+// Her sayfa icin bir kayit tutulur. Sayfadan cikilirken islem suruyorsa (mesgul),
+// forma bir sey yazilmissa (kirli) ya da kullanici yokken bir islem bittiyse (bitti)
+// sayfanin icerigi ve acik pencereleri bellekte saklanir; geri donulunce aynen gosterilir.
+// Yarim isi olmayan sayfa eskisi gibi bastan cizilir (guncel veri gorunur, bellek sismez).
+const SAKLI_SAYFALAR = new Map();
+const SAYFA_KAYITLARI = new WeakMap();
+const BELGEDEN_YENILENEN_SAYFALAR = new Set(['giderler', 'ilaclar', 'mal-kabul', 'sayim', 'siparisler']);
+const SAKLI_SINIR = 6;
+const kabukPencereAc = UI.openModal;
+let aktifSayfa = null;
+let istekSayfasi = null;
+
+function taslakVar(sayfa) {
+  if (sayfa.taslak?.()) return true;
+  for (const [alan, ilk] of sayfa.alanlar) {
+    if (alan.isConnected && alanDegeri(alan) !== ilk) return true;
+  }
+  return false;
+}
+
+function saklamaYeriAc(hedef) {
+  if (SAKLI_SAYFALAR.size < SAKLI_SINIR || SAKLI_SAYFALAR.has(hedef)) return true;
+  for (const [key, sayfa] of SAKLI_SAYFALAR) {
+    if (sayfa.mesgul || taslakVar(sayfa)) continue;
+    sakliyiSil(key);
+    return true;
+  }
+  return false;
+}
+
+function sakliyiSil(key) {
+  const s = SAKLI_SAYFALAR.get(key);
+  if (!s) return;
+  SAKLI_SAYFALAR.delete(key);
+  s.content.remove();
+  s.pencereler.forEach((m) => m.remove());
+  s.sakliKok?.host.remove();
+  s.sakliKok = null;
+}
+
+function sakliKutu() {
+  let kutu = document.getElementById('sakli-sayfalar');
+  if (!kutu) {
+    kutu = document.createElement('div');
+    kutu.id = 'sakli-sayfalar';
+    kutu.hidden = true;
+    kutu.inert = true;
+    document.body.appendChild(kutu);
+  }
+  return kutu;
+}
+
+function sayfayiBirak(hedef, adres) {
+  const sayfa = aktifSayfa;
+  if (!sayfa) return true;
+  sayfa.pencereler = sayfa.pencereler.filter((m) => m.isConnected);
+  // Sorgulu baglanti ayni sayfadaki canli isi veya taslagi silemez.
+  if (sayfa.key === hedef && (sayfa.mesgul || (sayfa.adres !== adres && taslakVar(sayfa)))) {
+    history.replaceState(null, '', sayfa.adres);
+    return false;
+  }
+  const pencereler = sayfa.pencereler.filter((m) => {
+    if (m.hasAttribute('data-sayfada-sakla')) return true;
+    if (sayfa.mesgul && m.querySelector('form, input:not([readonly]), textarea')) return true;
+    return [...sayfa.alanlar].some(([alan, ilk]) => m.contains(alan) && alanDegeri(alan) !== ilk);
+  });
+  const sakla = sayfa.key !== hedef && (sayfa.mesgul || taslakVar(sayfa) || sayfa.bitti || pencereler.length);
+  if (sakla && !saklamaYeriAc(hedef)) {
+    history.replaceState(null, '', sayfa.adres);
+    UI.toast(WebDil.t('Altı sayfada yarım iş var. Birini tamamlayın veya taslağını kapatın.'), 'error');
+    return false;
+  }
+  aktifSayfa = null;
+  for (const m of document.querySelectorAll('body > .modal-backdrop')) {
+    if (!sakla || !pencereler.includes(m)) m.remove();
+  }
+  if (!sakla) {
+    sayfa.pencereler.forEach((m) => m.remove());
+    return true;
+  }
+  // Sakli dugumler belge secicilerine karismadan calismayi surdurur.
+  const yuva = document.createElement('div');
+  yuva.dataset.sakliSayfa = sayfa.key;
+  sayfa.sakliKok = yuva.attachShadow({ mode: 'closed' });
+  sakliKutu().appendChild(yuva);
+  sayfa.content.replaceWith(sayfa.content.cloneNode(false));
+  sayfa.pencereler = pencereler;
+  // Eski yenilemeler kendi sayfalarina ozgu kimlikleri belgeden okur.
+  if (BELGEDEN_YENILENEN_SAYFALAR.has(sayfa.key)) {
+    sayfa.content.removeAttribute('id');
+    yuva.appendChild(sayfa.content);
+  } else {
+    sayfa.sakliKok.appendChild(sayfa.content);
+  }
+  sayfa.sakliKok.append(...pencereler);
+  SAKLI_SAYFALAR.set(sayfa.key, sayfa);
+  return true;
+}
+
+function sayfaIsiBitti(sayfa, bildir, basarili) {
+  sayfa.mesgul -= 1;
+  if (bildir && basarili && sayfa !== aktifSayfa) {
+    sayfa.bitti = true;
+    sayfa.bildir = true;
+  }
+  if (sayfa === aktifSayfa || SAKLI_SAYFALAR.get(sayfa.key) !== sayfa) return;
+  if (sayfa.mesgul) return;
+  if (sayfa.bildir) {
+    sayfa.bildir = false;
+    UI.toast(`${TITLES[sayfa.key] || ''}: ${WebDil.t('işlem tamamlandı, sayfaya dönünce sonucu görürsünüz')}`, 'success');
+  }
+  if (!sayfa.bitti && !taslakVar(sayfa) && !sayfa.pencereler.some((m) => m.isConnected)) sakliyiSil(sayfa.key);
+}
+
+function alanDegeri(alan) {
+  if (alan.type === 'checkbox' || alan.type === 'radio') return alan.checked;
+  if (alan.type === 'file') return alan.files.length;
+  if (alan.multiple) return [...alan.selectedOptions].map((s) => s.value).join('\n');
+  return alan.value;
+}
+
+function alanIlkDegeri(alan) {
+  if (alan.type === 'checkbox' || alan.type === 'radio') return alan.defaultChecked;
+  if (alan.type === 'file') return 0;
+  if (alan.tagName === 'SELECT') {
+    const secenekler = [...alan.options];
+    const secili = secenekler.filter((s) => s.defaultSelected);
+    if (alan.multiple) return secili.map((s) => s.value).join('\n');
+    return (secili.at(-1) || secenekler.find((s) => !s.matches(':disabled')))?.value ?? '';
+  }
+  return alan.defaultValue;
+}
+
+function sayfaPenceresiAc(sayfa, html) {
+  const odak = document.activeElement;
+  const modal = kabukPencereAc(html);
+  if (sayfa) sayfaPenceresiniBagla(sayfa, modal, modal.firstElementChild);
+  if (sayfa && sayfa !== aktifSayfa && odak?.isConnected) odak.focus();
+  return modal;
+}
+
+function sayfaPenceresiniBagla(sayfa, modal, menuYeri) {
+  if (sayfa !== aktifSayfa && !sayfa.sakliKok) {
+    modal.remove();
+    return;
+  }
+  sayfa.pencereler = sayfa.pencereler.filter((m) => m.isConnected);
+  sayfa.pencereler.push(modal);
+  if (sayfa !== aktifSayfa) {
+    modal.dataset.sayfadaSakla = '';
+    sayfa.sakliKok.appendChild(modal);
+  }
+  const secim = document.createElement('select');
+  secim.dataset.sayfaGecisi = '';
+  secim.style.width = 'auto';
+  secim.style.maxWidth = '100%';
+  secim.setAttribute('aria-label', WebDil.t('Başka sayfaya geç'));
+  secim.add(new Option(WebDil.t('Başka sayfaya geç'), ''));
+  for (const item of NAV.filter(menuIcinRolUygunMu)) {
+    if (item.key !== sayfa.key) secim.add(new Option(item.label, item.key));
+  }
+  secim.addEventListener('change', () => {
+    const hedef = secim.value;
+    secim.value = '';
+    if (hedef) location.hash = hedef;
+  });
+  menuYeri.appendChild(secim);
+}
+
+const SayfaIsleri = {
+  istek(content, is) {
+    const onceki = istekSayfasi;
+    istekSayfasi = SAYFA_KAYITLARI.get(content) || null;
+    try {
+      return is();
+    } finally {
+      istekSayfasi = onceki;
+    }
+  },
+  taslak(content, denetle) {
+    const sayfa = SAYFA_KAYITLARI.get(content);
+    if (sayfa) sayfa.taslak = denetle;
+  },
+  pencereAc(content, html) {
+    return sayfaPenceresiAc(SAYFA_KAYITLARI.get(content), html);
+  },
+  pencereBagla(content, modal, menuYeri) {
+    const sayfa = SAYFA_KAYITLARI.get(content);
+    if (sayfa) {
+      modal.dataset.sayfadaSakla = '';
+      sayfaPenceresiniBagla(sayfa, modal, menuYeri);
+    }
+  },
+  async izle(content, is, bildir = true) {
+    const sayfa = SAYFA_KAYITLARI.get(content);
+    if (!sayfa) return is();
+    sayfa.mesgul += 1;
+    if (bildir) sayfa.izlenen += 1;
+    let basarili = false;
+    try {
+      const sonuc = await SayfaIsleri.istek(content, is);
+      basarili = sonuc !== false;
+      return sonuc;
+    } finally {
+      if (bildir) sayfa.izlenen -= 1;
+      sayfaIsiBitti(sayfa, bildir, basarili);
+    }
+  }
+};
+
+function sayfaIsleriniIzle() {
+  UI.openModal = (html) => {
+    // Mal kabulun gec gelen fiyat onerisi, o islemin sayfasinda kalir.
+    if (html.includes('id="fo-uygula"') && aktifSayfa?.key !== 'mal-kabul') {
+      const sayfa = SAKLI_SAYFALAR.get('mal-kabul');
+      if (sayfa) return sayfaPenceresiAc(sayfa, html);
+      const modal = kabukPencereAc(html);
+      UI.closeModal(modal);
+      return modal;
+    }
+    return sayfaPenceresiAc(aktifSayfa, html);
+  };
+  const asilFetch = window.fetch.bind(window);
+  window.fetch = function (girdi, secenek) {
+    const sayfa = istekSayfasi || aktifSayfa;
+    if (!sayfa) return asilFetch(girdi, secenek);
+    const yontem = String(secenek?.method || girdi?.method || 'GET').toUpperCase();
+    const bildir = sayfa.izlenen === 0 && !['GET', 'HEAD'].includes(yontem);
+    sayfa.mesgul += 1;
+    const istek = asilFetch(girdi, secenek);
+    const bitir = (yanit) => setTimeout(() => sayfaIsiBitti(sayfa, bildir, yanit?.ok), 0);
+    istek.then(bitir, () => bitir(null));
+    return istek;
+  };
+  // Fatura yukleme ilerleme gosterebilmek icin XMLHttpRequest kullanir
+  const asilSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function (...a) {
+    const sayfa = istekSayfasi || aktifSayfa;
+    if (sayfa) {
+      sayfa.mesgul += 1;
+      const bildir = sayfa.izlenen === 0;
+      this.addEventListener('loadend', () => {
+        setTimeout(() => sayfaIsiBitti(sayfa, bildir, this.status >= 200 && this.status < 300), 0);
+      }, { once: true });
+    }
+    return asilSend.apply(this, a);
+  };
+  const kirlet = (e) => {
+    const sayfa = aktifSayfa;
+    const hedef = e.target;
+    if (!sayfa || !e.isTrusted || !hedef.matches?.('input, select, textarea') || hedef.dataset.sayfaGecisi !== undefined) return;
+    if (!sayfa.content.contains(hedef) && !sayfa.pencereler.some((m) => m.contains(hedef))) return;
+    for (const alan of sayfa.alanlar.keys()) if (!alan.isConnected) sayfa.alanlar.delete(alan);
+    const ilk = sayfa.alanlar.has(hedef) ? sayfa.alanlar.get(hedef) : alanIlkDegeri(hedef);
+    if (alanDegeri(hedef) === ilk) sayfa.alanlar.delete(hedef);
+    else sayfa.alanlar.set(hedef, ilk);
+  };
+  document.addEventListener('input', kirlet, true);
+  document.addEventListener('change', kirlet, true);
+}
+
+function malKabulGorunumu() {
+  const view = Views.malKabul;
+  if (view === izlenenMalKabul) return view;
+  const render = view.render.bind(view);
+  view.render = (content, ctx) => ctx
+    ? render(content, ctx)
+    : SayfaIsleri.izle(content, () => render(content), true);
+  izlenenMalKabul = view;
+  return view;
+}
+
+let izlenenMalKabul;
+
+function sayfaHatasiniGoster(content, err) {
+  content.innerHTML = `<div class="empty-state hata">${WebDil.t("Hata:")} ${UI.esc(err.message)}<br /><button type="button" class="secondary" id="sayfa-yeniden">${WebDil.t("Yeniden dene")}</button></div>`;
+  // Sayfadan cikilmis olabilir; dugme kendi kutusunda aranir.
+  content.querySelector("#sayfa-yeniden").addEventListener("click", rotayiRenderEt);
+}
+
+async function rotayiRenderEt() {
+  // Adres "#sayfa?alan=deger" olabilir (ornek: bildirimden suzgecli liste); sorgu sayfaya ctx.sorgu olarak gecer
+  const [hashKey, hashSorgu = ''] = (location.hash || '#anasayfa').slice(1).split('?');
+  let key = hashKey || 'anasayfa';
+  const sorgu = new URLSearchParams(hashSorgu);
+  const navItem = NAV.find((n) => n.key === key);
+  if (!navItem || !menuIcinRolUygunMu(navItem)) {
+    key = 'anasayfa';
+  }
+
+  const adres = '#' + key + (hashSorgu ? '?' + hashSorgu : '');
+  if (!sayfayiBirak(key, adres)) return;
+  aktifLinkiGuncelle(key);
+  document.getElementById('page-title').textContent = TITLES[key] || '';
+
+  // Icerik alani her sayfa gecisinde yenisiyle degistirilir: gorunumlerin
+  // container'a ekledigi olay dinleyicileri sayfalar arasi birikmesin
+  // (aksi halde bir sayfadaki 'Sil' dugmesi onceki sayfanin kodunu da tetikler).
+  // Yarim isi olan sayfa (suren islem ya da doldurulmus form) silinmez, saklanir:
+  // kullanici geri dondugunde kaldigi yerden devam eder (bkz. sayfayiBirak).
+  const eskiContent = document.getElementById('content');
+  const sakli = SAKLI_SAYFALAR.get(key);
+  if (sakli && (!hashSorgu || adres === sakli.adres || sakli.mesgul || taslakVar(sakli))) {
+    SAKLI_SAYFALAR.delete(key);
+    if (hashSorgu && adres !== sakli.adres) history.replaceState(null, '', sakli.adres);
+    eskiContent.replaceWith(sakli.content);
+    sakli.content.id = 'content';
+    // Pencereler acildiklari sirayla govdeye doner (gizli kutu govdenin sonunda kalir)
+    const kutu = document.getElementById('sakli-sayfalar');
+    for (const m of sakli.pencereler) if (m.isConnected) document.body.insertBefore(m, kutu);
+    sakli.sakliKok.host.remove();
+    sakli.sakliKok = null;
+    sakli.bitti = false;
+    sakli.bildir = false;
+    aktifSayfa = sakli;
+    return;
+  }
+  sakliyiSil(key);
+  const content = eskiContent.cloneNode(false);
+  eskiContent.replaceWith(content);
+  const sayfa = { key, adres, content, mesgul: 0, izlenen: 0, bitti: false, bildir: false, alanlar: new Map(), pencereler: [] };
+  aktifSayfa = sayfa;
+  SAYFA_KAYITLARI.set(content, sayfa);
+  const betikler = SAYFA_BETIKLERI[key];
+  if (betikler) {
+    try {
+      await Promise.all(betikler.map(sayfaBetiginiYukle));
+    } catch (err) {
+      if (aktifSayfa !== sayfa) return;
+      UI.toast(err.message, 'error');
+      sayfaHatasiniGoster(content, err);
+      return;
+    }
+    // Beklerken sayfa degistiyse eski gorunumu cizme.
+    if (aktifSayfa !== sayfa) return;
+  }
+  let view;
+  if (key === 'anasayfa') view = AnaSayfaView;
+  else if (key === 'satis') view = Views.satis;
+  else if (key === 'e-arsiv') view = Views.eArsiv;
+  else if (key === 'ilac-karti') view = Views.ilacKarti;
+  else if (key === 'mal-kabul') view = malKabulGorunumu();
+  else if (betikler) view = Views[betikler.at(-1)];
+  if (!view) {
+    content.innerHTML = `<div class="empty-state">${WebDil.t("Bu sayfa henüz hazır değil.")}</div>`;
+    return;
+  }
+  try {
+    const cizimHash = location.hash;
+    const cizim = SayfaIsleri.izle(content, () => view.render(content, { user: CURRENT_USER, sorgu }), false);
+    // Gorunumun eszamanli adres duzeltmesini al; beklerken adres bir sonraki sayfaya ait olabilir.
+    if (location.hash && location.hash !== cizimHash) sayfa.adres = location.hash;
+    await cizim;
+  } catch (err) {
+    sayfaHatasiniGoster(content, err);
+  }
+}
+
+async function init() {
+  try {
+    const { user } = await Api.get('/api/auth/me');
+    if (user.sifre_degistirilmeli || user.iki_adim_kurulum_gerekli) {
+      window.location.href = 'login.html';
+      return;
+    }
+    CURRENT_USER = user;
+  } catch {
+    return; // Api.get zaten login sayfasina yonlendirir
+  }
+
+  document.getElementById('user-name').textContent = CURRENT_USER.ad_soyad;
+  const roller = { admin: WebDil.t('Yönetici'), eczaci: WebDil.t('Eczacı'), kasiyer: WebDil.t('Kasiyer') };
+  document.getElementById('user-rol').textContent = WebDil.dil === 'en' ? roller[CURRENT_USER.rol] : CURRENT_USER.rol;
+  document.querySelectorAll('[data-web-dil]').forEach((o) => { o.textContent = WebDil.t(o.dataset.webDil); });
+  for (const id of ['menu-ac-btn', 'kenar-btn', 'zil-btn', 'alt-cubuk']) {
+    const eleman = document.getElementById(id);
+    for (const attr of ['title', 'aria-label']) if (eleman.hasAttribute(attr)) eleman.setAttribute(attr, WebDil.t(eleman.getAttribute(attr)));
+  }
+  const dilBtn = document.getElementById('dil-btn');
+  dilBtn.textContent = WebDil.dil === 'en' ? 'Language · Türkçe' : 'Dil · English';
+  dilBtn.addEventListener('click', () => WebDil.ayarla(WebDil.dil === 'en' ? 'tr' : 'en'));
+  document.getElementById('user-avatar').textContent = AnaSayfaView.basHarfler(CURRENT_USER.ad_soyad);
+  document.getElementById('logo-yer').innerHTML = Ikon.logo();
+  document.getElementById('cp-ikon').innerHTML = Ikon.svg('ara');
+  document.getElementById('zil-ikon').innerHTML = Ikon.svg('zil');
+  navOlustur();
+  const gec = document.querySelector('.icerige-gec');
+  gec.textContent = WebDil.dil === 'en' ? 'Skip to main content' : 'Ana içeriğe geç';
+  gec.addEventListener('click', (e) => {
+    e.preventDefault();
+    document.getElementById('content').focus();
+  });
+  altCubukOlustur();
+  // Sol menudeki sistem durumu (Medula/ITS modu, son soguk zincir olcumu) her sayfada gorunur
+  if (window.EczamGosterge) window.EczamGosterge.sistemDurumu().catch(() => {});
+  const menuAcBtn = document.getElementById('menu-ac-btn');
+  menuAcBtn.innerHTML = Ikon.svg('menu');
+  menuAcBtn.addEventListener('click', () => cekmeceAc(!document.body.classList.contains('cekmece-acik')));
+  document.getElementById('cekmece-perde').addEventListener('click', () => cekmeceAc(false));
+  window.addEventListener('hashchange', () => cekmeceAc(false));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cekmeceAc(false); });
+
+  // Kullanici menusu (tema, sifre, cikis): disari tiklayinca ve sayfa degisince kapanir
+  const kullaniciBtn = document.getElementById('kullanici-btn');
+  const kullaniciMenu = document.getElementById('kullanici-menu');
+  const menuKapat = () => {
+    kullaniciMenu.hidden = true;
+    kullaniciBtn.setAttribute('aria-expanded', 'false');
+  };
+  kullaniciBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    kullaniciMenu.hidden = !kullaniciMenu.hidden;
+    kullaniciBtn.setAttribute('aria-expanded', String(!kullaniciMenu.hidden));
+  });
+  document.addEventListener('click', (e) => {
+    if (!kullaniciMenu.hidden && !kullaniciMenu.contains(e.target)) menuKapat();
+  });
+  window.addEventListener('hashchange', menuKapat);
+
+  const temaBtn = document.getElementById('tema-btn');
+  const temaButonMetniGuncelle = () => {
+    temaBtn.innerHTML = UI.temaAktifMi() ? `${Ikon.svg('gunes')} ${WebDil.t('Aydınlık Tema')}` : `${Ikon.svg('ay')} ${WebDil.t('Karanlık Tema')}`;
+  };
+  temaButonMetniGuncelle();
+  temaBtn.addEventListener('click', () => {
+    UI.temaDegistir();
+    temaButonMetniGuncelle();
+  });
+  document.getElementById('sifre-btn').insertAdjacentHTML('afterbegin', Ikon.svg('anahtar') + ' ');
+  document.getElementById('gorunum-btn').insertAdjacentHTML('afterbegin', Ikon.svg('gorunum') + ' ');
+  document.getElementById('kisayol-btn').insertAdjacentHTML('afterbegin', Ikon.svg('klavye') + ' ');
+  document.getElementById('kilitle-btn').insertAdjacentHTML('afterbegin', Ikon.svg('kilit') + ' ');
+  document.getElementById('gorunum-btn').addEventListener('click', () => {
+    menuKapat();
+    SistemAraclari.gorunumAc();
+  });
+  document.getElementById('kisayol-btn').addEventListener('click', () => {
+    menuKapat();
+    SistemAraclari.kisayollariGoster();
+  });
+  document.getElementById('kilitle-btn').addEventListener('click', () => {
+    menuKapat();
+    SistemAraclari.kilitle();
+  });
+  window.addEventListener('eczanem:tema', temaButonMetniGuncelle);
+  document.getElementById('logout-btn').insertAdjacentHTML('afterbegin', Ikon.svg('cikis') + ' ');
+
+  document.getElementById('cp-ac-btn').addEventListener('click', () => CommandPalette.ac());
+  document.getElementById('ez-top-search')?.addEventListener('click', () => CommandPalette.ac());
+
+  document.getElementById('sifre-btn').addEventListener('click', () => {
+    menuKapat();
+    const modal = kabukPencereAc(`
+      <h3>${WebDil.t("Şifremi Değiştir")}</h3>
+      <form id="sifre-degistir-form">
+        <div><label>${WebDil.t("Mevcut şifre")}</label><input name="mevcut" type="password" autocomplete="current-password" required /></div>
+        <div style="margin-top:10px"><label>${WebDil.t("Yeni şifre")}</label><input name="yeni" type="password" autocomplete="new-password" minlength="8" required /></div>
+        <div style="margin-top:10px"><label>${WebDil.t("Yeni şifre (tekrar)")}</label><input name="yeni2" type="password" autocomplete="new-password" minlength="8" required /></div>
+        <p class="sifre-kural">En az 8 karakter, en az bir harf ve bir rakam. Diğer cihazlardaki oturumlarınız kapatılır.</p>
+        <div class="modal-actions">
+          <button type="button" class="secondary" data-action="kapat">${WebDil.t("Vazgeç")}</button>
+          <button type="submit">${WebDil.t("Değiştir")}</button>
+        </div>
+      </form>
+    `);
+    modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+    modal.querySelector('#sifre-degistir-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      if (fd.get('yeni') !== fd.get('yeni2')) {
+        UI.toast(WebDil.t("Yeni şifreler eşleşmiyor"), 'error');
+        return;
+      }
+      try {
+        await Api.post('/api/auth/sifre-degistir', { mevcut_sifre: fd.get('mevcut'), yeni_sifre: fd.get('yeni') });
+        UI.toast(WebDil.t("Şifreniz değiştirildi"), 'success');
+        UI.closeModal(modal);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
+  });
+
+  document.getElementById('oturumlar-btn').addEventListener('click', async () => {
+    menuKapat();
+    try {
+      const liste = await Api.get('/api/auth/oturumlar');
+      const modal = kabukPencereAc(`
+        <h3>Açık oturumlarım</h3>
+        <table><thead><tr><th>Cihaz / tarayıcı</th><th>IP</th><th>Son etkinlik</th><th></th></tr></thead>
+        <tbody>${liste.map((o) => `<tr>
+          <td>${UI.esc(o.tarayici || 'Bilinmiyor')}${o.mevcut ? ' · Bu cihaz' : ''}</td>
+          <td>${UI.esc(o.ip || 'Bilinmiyor')}</td>
+          <td>${o.son_etkinlik ? new Date(o.son_etkinlik).toLocaleString('tr-TR') : 'Bilinmiyor'}</td>
+          <td><button type="button" class="secondary" data-oturum="${UI.esc(o.kod)}">Kapat</button></td>
+        </tr>`).join('')}</tbody></table>
+        <div class="modal-actions"><button type="button" class="danger" data-oturum="tumu">Tüm oturumları kapat</button></div>
+        <div id="bagli-telefonlar">${await TelefonEslesme.cihazTablosu()}</div>
+      `);
+      modal.addEventListener('click', async (e) => {
+        const telefon = e.target.closest('[data-telefon]');
+        if (telefon) return TelefonEslesme.cihazKaldir(telefon);
+        const dugme = e.target.closest('[data-oturum]');
+        if (!dugme) return;
+        const kod = dugme.dataset.oturum;
+        const tumu = kod === 'tumu';
+        if (tumu && !(await UI.confirmSil('Bu cihaz dahil tüm oturumlarınız ve bağlı telefonlarınız kapatılsın mı?'))) return;
+        try {
+          await Api.del('/api/auth/oturumlar' + (tumu ? '' : '/' + encodeURIComponent(kod)));
+          if (tumu || liste.some((o) => o.kod === kod && o.mevcut)) window.location.href = 'login.html';
+          else dugme.closest('tr').remove();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+    } catch (err) {
+      UI.toast(err.message, 'error');
+    }
+  });
+
+  // Iki adimli dogrulama: Google/Microsoft Authenticator ile 6 haneli kod
+  document.getElementById('iki-adim-btn').insertAdjacentHTML('afterbegin', Ikon.svg('kilit') + ' ');
+  document.getElementById('iki-adim-btn').addEventListener('click', async () => {
+    menuKapat();
+    let d;
+    try {
+      d = await Api.get('/api/auth/iki-adim');
+    } catch (err) {
+      return UI.toast(err.message, 'error');
+    }
+    if (d.aktif) {
+      const m = kabukPencereAc(`<h3>İki adımlı giriş açık</h3>
+        <p>Girişte şifrenizden sonra doğrulama uygulamasındaki kod istenir. Kalan yedek kod: <b>${d.yedek_kalan}</b>.</p>
+        <form id="ia-kapat-form"><label>Kapatmak için şifreniz</label><input name="sifre" type="password" autocomplete="current-password" required />
+        <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t("Vazgeç")}</button><button type="submit" class="danger">${WebDil.t("İki adımlı girişi kapat")}</button></div></form>`);
+      m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+      m.querySelector('#ia-kapat-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await Api.post('/api/auth/iki-adim/kapat', { sifre: new FormData(e.target).get('sifre') });
+          UI.toast(WebDil.t("İki adımlı giriş kapatıldı"), 'success');
+          UI.closeModal(m);
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
+      return;
+    }
+    let k;
+    try {
+      k = await Api.post('/api/auth/iki-adim/baslat');
+    } catch (err) {
+      if (!/şifrenizi girin/.test(err.message)) return UI.toast(err.message, 'error');
+      // Sifre yakin zamanda girilmediyse sunucu yeniden ister
+      const sifre = await new Promise((coz) => {
+        const sm = kabukPencereAc(`<h3>Şifrenizi girin</h3><form id="ia-sifre-form"><input type="password" name="sifre" autocomplete="current-password" required />
+          <div class="modal-actions"><button type="button" class="secondary" data-action="vazgec">Vazgeç</button><button type="submit">Devam</button></div></form>`);
+        sm.querySelector('[data-action="vazgec"]').addEventListener('click', () => { UI.closeModal(sm); coz(null); });
+        sm.querySelector('#ia-sifre-form').addEventListener('submit', (e) => { e.preventDefault(); const s = e.target.sifre.value; UI.closeModal(sm); coz(s); });
+      });
+      if (!sifre) return;
+      try {
+        k = await Api.post('/api/auth/iki-adim/baslat', { sifre });
+      } catch (err2) {
+        return UI.toast(/şifrenizi girin/.test(err2.message) ? 'Şifre hatalı' : err2.message, 'error');
+      }
+    }
+    const m = kabukPencereAc(`<h3 class="modal-genis">İki adımlı giriş kur</h3>
+      <ol style="padding-left:18px;line-height:1.7;margin-top:0">
+        <li>Telefona <b>Google Authenticator</b> ya da <b>Microsoft Authenticator</b> uygulamasını kurun.</li>
+        <li>Uygulamada "+" → <b>QR kodu tara</b> ile aşağıdaki kodu okutun (ya da "kurulum anahtarı gir" ile anahtarı yazın).</li>
+        <li>Uygulamanın gösterdiği 6 haneli kodu girip onaylayın.</li></ol>
+      <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+        <div id="ia-qr" style="width:200px;height:200px;background:#fff;border-radius:12px;display:grid;place-items:center;padding:8px"><small class="form-ipucu">QR hazırlanıyor…</small></div>
+        <div style="flex:1;min-width:200px"><label>Kurulum anahtarı</label><code style="display:block;font-size:15px;letter-spacing:1px;word-break:break-all;padding:8px;background:var(--surface-2);border-radius:8px">${k.sir.replace(/(.{4})/g, '$1 ').trim()}</code>
+          <form id="ia-form" style="margin-top:10px"><label>${WebDil.t("Uygulamadaki kod")}</label><input name="kod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required style="font-size:20px;letter-spacing:4px" />
+          <div class="modal-actions" style="justify-content:flex-start"><button type="submit">${WebDil.t("Etkinleştir")}</button><button type="button" class="secondary" data-action="kapat">${WebDil.t("Vazgeç")}</button></div></form></div>
+      </div>`);
+    m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+    // QR: mobil arayuzdeki ZXing kutuphanesiyle (sunucuya istek gitmez)
+    const qrCiz = () => {
+      try {
+        const svg = new ZXing.BrowserQRCodeSvgWriter().write(k.otpauth, 184, 184);
+        const kutu = m.querySelector('#ia-qr');
+        kutu.innerHTML = '';
+        kutu.appendChild(svg);
+      } catch {
+        m.querySelector('#ia-qr').innerHTML = '<small class="form-ipucu">QR çizilemedi; anahtarı elle girin.</small>';
+      }
+    };
+    if (window.ZXing) qrCiz();
+    else {
+      const sc = document.createElement('script');
+      sc.src = 'mobil/vendor/zxing.min.js';
+      sc.onload = qrCiz;
+      sc.onerror = qrCiz;
+      document.head.appendChild(sc);
+    }
+    m.querySelector('#ia-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const r = await Api.post('/api/auth/iki-adim/etkinlestir', { kod: new FormData(e.target).get('kod') });
+        m.querySelector('.modal').innerHTML = `<h3>İki adımlı giriş açıldı</h3>
+          <p>Telefonunuzu kaybederseniz bu <b>yedek kodlarla</b> girebilirsiniz (her biri bir kez). Yazdırıp güvenli bir yerde saklayın; bir daha gösterilmez.</p>
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;font-family:monospace;font-size:16px;padding:10px;background:var(--surface-2);border-radius:10px">${r.yedek_kodlar.map((x) => `<span>${x}</span>`).join('')}</div>
+          <div class="modal-actions"><button class="secondary" id="ia-yazdir">${WebDil.t("Yazdır")}</button><button data-action="tamam">${WebDil.t("Kaydettim")}</button></div>`;
+        m.querySelector('[data-action="tamam"]').addEventListener('click', () => UI.closeModal(m));
+        m.querySelector('#ia-yazdir').addEventListener('click', () => window.print());
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    });
+  });
+
+  document.getElementById('logout-btn').addEventListener('click', async () => {
+    await Api.post('/api/auth/logout');
+    window.location.href = 'login.html';
+  });
+
+  sayfaIsleriniIzle();
+  window.addEventListener('hashchange', rotayiRenderEt);
+  // Yazi tipi yuklenince veya pencere boyutu degisince oge yukseklikleri degisebilir
+  window.addEventListener('resize', gostergeyiYenile);
+  if (document.fonts) document.fonts.ready.then(gostergeyiYenile);
+  BildirimMerkezi.baslat();
+  TelefonEslesme.baslat(CURRENT_USER);
+  SistemAraclari.baslat(CURRENT_USER);
+  window.AsistanPenceresi.baslat(NAV.filter(menuIcinRolUygunMu).map(({ key }) => key));
+  rotayiRenderEt();
+}
+
+init();

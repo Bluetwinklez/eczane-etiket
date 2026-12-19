@@ -50,6 +50,52 @@ def test_push_capability_only_added_when_missing():
     assert body["data"]["relationships"]["bundleId"]["data"]["id"] == "B1"
 
 
+def test_provision_varsayilan_bildirimsiz_ve_ayarla_acilir(tmp_path, monkeypatch):
+    assert asc_provision.push_enabled({}) is False
+    assert asc_provision.push_enabled({"ENABLE_PUSH_NOTIFICATIONS": "false"}) is False
+    assert asc_provision.push_enabled({"ENABLE_PUSH_NOTIFICATIONS": "true"}) is True
+    assert asc_provision.push_enabled({"ENABLE_PUSH_NOTIFICATIONS": "1"}) is True
+
+    hedef_kapali = asc_provision.targets("com.bluetwinklez.eczam", include_push=False)[0]
+    assert hedef_kapali["capabilities"] == []
+    bos_api = FakeApi({})
+    asc_provision.ensure_capabilities(bos_api, "B1", hedef_kapali)
+    assert bos_api.calls == []
+
+    icerik = base64.b64encode(b"profil-verisi").decode()
+    routes = {
+        ("GET", "/certificates"): {"data": [
+            {"id": "C1", "attributes": {"certificateType": "DISTRIBUTION", "serialNumber": "ABC123"}}]},
+        ("GET", "/bundleIds"): {"data": [
+            {"id": "B1", "attributes": {"identifier": "com.bluetwinklez.eczam"}}]},
+        ("GET", "/bundleIds/B1/bundleIdCapabilities"): {"data": []},
+        ("GET", "/profiles"): {"data": []},
+        ("POST", "/profiles"): {"data": {"attributes": {"profileContent": icerik, "uuid": "U1"}}},
+    }
+    env_kapali = tmp_path / "env_kapali"
+    monkeypatch.setenv("GITHUB_ENV", str(env_kapali))
+    monkeypatch.setenv("IOS_BUNDLE_ID", "com.bluetwinklez.eczam")
+    monkeypatch.setenv("CERT_SERIAL", "ABC123")
+    monkeypatch.setenv("PROFILE_DIR", str(tmp_path / "p1"))
+    monkeypatch.delenv("ENABLE_PUSH_NOTIFICATIONS", raising=False)
+    monkeypatch.delenv("DRY_RUN", raising=False)
+
+    api_kapali = FakeApi(routes)
+    asc_provision.provision(api=api_kapali)
+    assert "USE_PUSH_NOTIFICATIONS=0" in env_kapali.read_text(encoding="utf-8")
+    assert not any(c[1] == "/bundleIdCapabilities" for c in api_kapali.calls)
+
+    env_acik = tmp_path / "env_acik"
+    monkeypatch.setenv("GITHUB_ENV", str(env_acik))
+    monkeypatch.setenv("PROFILE_DIR", str(tmp_path / "p2"))
+    monkeypatch.setenv("ENABLE_PUSH_NOTIFICATIONS", "true")
+
+    api_acik = FakeApi(routes)
+    asc_provision.provision(api=api_acik)
+    assert "USE_PUSH_NOTIFICATIONS=1" in env_acik.read_text(encoding="utf-8")
+    assert any(c[0] == "POST" and c[1] == "/bundleIdCapabilities" for c in api_acik.calls)
+
+
 def test_provision_bundle_varsa_olusturmaz():
     api = FakeApi({("GET", "/bundleIds"): {"data": [
         {"id": "B1", "attributes": {"identifier": "com.bluetwinklez.eczam"}}]}})

@@ -14,6 +14,7 @@ test('XML faturasındaki parti ve SKT webde görünür ve kaydederken korunur', 
   await page.goto(eczam.base + '/#faturalar');
   if (new Date().toISOString().slice(0, 7) !== '2026-10') await page.locator('#fa-tarihsiz').click();
   await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  await page.locator('#fa-onizleme-ac').click();
   const parti = page.locator('#fa-kalemler').getByText(/Parti L2610A.*SKT/);
   await expect(parti).toBeVisible();
   await page.locator('#fa-form [name="notlar"]').fill('Sentetik düzeltme');
@@ -34,6 +35,7 @@ test('tedarikçi bilgisi yoksa mükerrer denetimi açıklanır ve onay kutusu is
     VALUES (?, 1, 'Deneme ürün', 1, 20, 20, 0, 0)`).run(id);
   await page.goto(eczam.base + '/#faturalar');
   await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  await page.locator('#fa-onizleme-ac').click();
   const kontrol = page.locator('#fa-kontrol');
   await expect(kontrol.getByText('Tedarikçi bilgisi boş; aynı fatura numarası denetlenemedi.')).toBeVisible();
   await expect(kontrol.locator('[data-kontrol="mukerrer"]')).toHaveCount(0);
@@ -53,6 +55,7 @@ test('fatura satırında aynı şubenin son alış maliyetine göre fiyat artı�
     VALUES (?, 1, ?, ?, 1, 23.01, 23.01, 0, 0, ?)`).run(id, urun.ad, urun.barkod, urun.id);
   await page.goto(eczam.base + '/#faturalar');
   await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  await page.locator('#fa-onizleme-ac').click();
   const rozet = page.getByText('Son alış farkı', { exact: true });
   await expect(rozet).toBeVisible();
   await expect(rozet).toHaveAttribute('title', /20,00 TL.*23,01 TL/);
@@ -147,9 +150,10 @@ test('fatura onay listesi bir kuruş farkı bilgi olarak gösterir', async ({ pa
     VALUES (?, 1, 'Deneme ürün', 1, 20, 20, 0, 0)`).run(id);
   await page.goto(eczam.base + '/#faturalar');
   await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  await page.locator('#fa-onizleme-ac').click();
   const kontrol = page.locator('#fa-kontrol');
   await expect(kontrol.getByText('Tutar farkı yuvarlama payı içinde.')).toBeVisible();
-  await expect(kontrol.getByText(/Genel toplam:.*fark -0\.01/)).toBeVisible();
+  await expect(kontrol.getByText(/Genel toplam:.*fark -0,01/)).toBeVisible();
   await expect(kontrol.locator('[data-kontrol="toplam"]')).toHaveCount(0);
 });
 
@@ -199,6 +203,7 @@ test('fatura düzenleme formu kayıt sürerken ikinci PUT başlatmaz, başarıs�
 
   await page.goto(eczam.base + '/#faturalar');
   await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  await page.locator('#fa-onizleme-ac').click();
   await expect(page.locator('#fa-kontrol')).not.toContainText('hazırlanıyor');
   const acikKontroller = page.locator('#fa-kontrol [data-kontrol]:not(:checked)');
   while (await acikKontroller.count()) await acikKontroller.first().check();
@@ -284,6 +289,7 @@ test('başka faturaya geçildikten sonra eski PUT yanıtı yeni formu yeniden ç
 
   await page.goto(eczam.base + '/#faturalar');
   await page.locator(`#fa-liste-kart tbody tr[data-id="${idA}"]`).click();
+  await page.locator('#fa-onizleme-ac').click();
   await expect(page.locator('#fa-form [name="fatura_no"]')).toHaveValue('STALE-A');
 
   const putAYaniti = page.waitForResponse((res) => res.request().method() === 'PUT' && res.url().endsWith(`/api/faturalar/${idA}`));
@@ -293,6 +299,7 @@ test('başka faturaya geçildikten sonra eski PUT yanıtı yeni formu yeniden ç
 
   await page.locator('#fa-geri').click();
   await page.locator(`#fa-liste-kart tbody tr[data-id="${idB}"]`).click();
+  await page.locator('#fa-onizleme-ac').click();
   await expect(page.locator('#fa-form [name="fatura_no"]')).toHaveValue('STALE-B');
   await page.locator('#fa-form [name="notlar"]').fill('Yeni B yazılıyor');
 
@@ -331,6 +338,7 @@ test('fatura kalem birleştirme farklı ürün veya uyumsuz koşulları engeller
 
   await page.goto(eczam.base + '/#faturalar');
   await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  await page.locator('#fa-onizleme-ac').click();
 
   const satirlar = page.locator('#fa-kalemler tbody tr');
   const ozet = page.locator('#fa-ozet');
@@ -391,6 +399,7 @@ test('fatura kalemini böl ve sonra birleştir tutar toplamını ve odak geçiş
 
   await page.goto(eczam.base + '/#faturalar');
   await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
+  await page.locator('#fa-onizleme-ac').click();
 
   const satirlar = page.locator('#fa-kalemler tbody tr');
   const ozet = page.locator('#fa-ozet');

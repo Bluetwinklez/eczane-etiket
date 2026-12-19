@@ -97,16 +97,31 @@ function bulutYedekleri(klasor) {
     .sort((a, b) => (a.dosya < b.dosya ? 1 : -1));
 }
 
-// Yedek metnini bulut klasorune yazar; eskileri temizler. Ayarli degilse null.
-function bulutaYaz(metin, simdi = new Date()) {
+const bulutVerisi = (metin, a) => (a.sifre ? sifrele(metin, a.sifre) : zlib.gzipSync(Buffer.from(metin)));
+
+// Ağır işçide sıkıştırma ve şifreleme önceden yapılır: { ayar, veri } ya da { ayar, hata }. Ayarlı değilse null.
+function bulutaHazirla(metin) {
   const a = ayarlar();
   if (!a.aktif || !a.klasor) return null;
+  try {
+    return { ayar: a, veri: bulutVerisi(metin, a) };
+  } catch (err) {
+    return { ayar: a, hata: err.message };
+  }
+}
+
+// Yedek metnini bulut klasorune yazar; eskileri temizler. Ayarli degilse null.
+// hazir: bulutaHazirla sonucu (ayar ve veri ana iş parçacığı dışında üretilmiş).
+function bulutaYaz(metin, simdi = new Date(), hazir = null) {
+  const a = hazir ? hazir.ayar : ayarlar();
+  if (!hazir && (!a.aktif || !a.klasor)) return null;
   let sonuc;
   try {
     fs.mkdirSync(a.klasor, { recursive: true });
     const d = simdi.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
     const ad = `Eczam-yedek-${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}-${d.slice(9, 15)}.${a.sifre ? 'eczam' : 'json.gz'}`;
-    const veri = a.sifre ? sifrele(metin, a.sifre) : zlib.gzipSync(Buffer.from(metin));
+    if (hazir?.hata) throw new Error(hazir.hata);
+    const veri = hazir ? hazir.veri : bulutVerisi(metin, a);
     const gecici = path.join(a.klasor, ad + '.tmp');
     fs.writeFileSync(gecici, veri);
     fs.renameSync(gecici, path.join(a.klasor, ad));
@@ -119,4 +134,4 @@ function bulutaYaz(metin, simdi = new Date()) {
   return sonuc;
 }
 
-module.exports = { sifreliYedekMi, ayarlar, ayarlariYaz, disaAcik, sifrele, yedegiAc, klasorAdaylari, bulutYedekleri, bulutaYaz };
+module.exports = { sifreliYedekMi, ayarlar, ayarlariYaz, disaAcik, sifrele, yedegiAc, klasorAdaylari, bulutYedekleri, bulutaYaz, bulutaHazirla };

@@ -36,7 +36,7 @@ test('fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca 
       kalemler: [{ urun_adi: 'Test ürünü', barkod: '9900100000005', miktar: 1, birim_fiyat: 20, tutar: 20, kdv_tutari: 2, kdv_orani: 10 }]
     })
   });
-  const r = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar: [`data:image/jpeg;base64,${JPEG.toString('base64')}`] } });
+  const r = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar: [`data:image/jpeg;base64,${JPEG.toString('base64')}`], dis_aktarim_onayi: true } });
   expect(r.status()).toBe(201);
   const fotoId = (await r.json()).id;
   await expect.poll(() => eczam.veritabani.prepare('SELECT vade_tarihi FROM faturalar WHERE id = ?').get(fotoId).vade_tarihi).toBe('2099-01-15');
@@ -51,6 +51,7 @@ test('fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca 
 
   // Ayrinti: vade alani dolu; fatura tarihinden onceki vade uyari verir ve listede "gecti" gorunur
   await satir.click();
+  await page.locator('#fa-onizleme-ac').click();
   const vade = page.locator('#fa-form [name=vade_tarihi]');
   await expect(vade).toHaveValue('2099-01-15');
   await vade.fill('2026-11-01');
@@ -71,6 +72,12 @@ test('fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca 
   await page.locator('#fa-xml').setInputFiles({ name: 'vadeli.xml', mimeType: 'application/xml', buffer: Buffer.from(xml) });
   await expect(page.locator('#fa-form input[name=fatura_no]')).toHaveValue('DEP2026000012345');
   await expect(page.locator('#fa-form [name=vade_tarihi]')).toHaveValue('2099-02-20');
+  await expect(page.locator('#fa-kontrol')).toContainText('Onaydan önce kontrol listesi');
+  for (const kutu of await page.locator('#fa-kontrol [data-kontrol]:not(:disabled)').all()) {
+    if (!(await kutu.isChecked())) await kutu.check();
+  }
+  await page.locator('#fa-onayla').click();
+  await expect.poll(() => eczam.veritabani.prepare("SELECT durum FROM faturalar WHERE fatura_no = 'DEP2026000012345'").get()?.durum).toBe('onaylandi');
   await page.locator('#fa-stok').click();
   await expect(page).toHaveURL(/#mal-kabul$/);
   // Onizlemede vade gorunur; tedarikci VKN ile eslesir (ornek veride kayitli), eslesmezse eklenir
@@ -79,15 +86,16 @@ test('fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca 
   await expect(page.locator('#ef-ted')).not.toHaveValue('');
   await page.locator('#ef-aktar').click();
   await page.locator('#mk-kaydet').click();
-  const fatura = () => eczam.veritabani.prepare("SELECT id, mal_kabul_id FROM faturalar WHERE fatura_no = 'DEP2026000012345'").get();
-  await expect.poll(() => fatura().mal_kabul_id).toBeGreaterThan(0);
-  const hareket = eczam.veritabani.prepare("SELECT vade_tarihi, tutar FROM tedarikci_hareketleri WHERE mal_kabul_id = ? AND tip = 'fatura'").get(fatura().mal_kabul_id);
+  const kabul = () => eczam.veritabani.prepare("SELECT mk.id FROM mal_kabulleri mk JOIN faturalar f ON f.id = mk.fatura_id WHERE f.fatura_no = 'DEP2026000012345'").get();
+  await expect.poll(() => kabul()?.id).toBeGreaterThan(0);
+  const hareket = eczam.veritabani.prepare("SELECT vade_tarihi, tutar FROM tedarikci_hareketleri WHERE mal_kabul_id = ? AND tip = 'fatura'").get(kabul().id);
   expect(hareket.vade_tarihi).toBe('2099-02-20');
 
   // Ayrinti: cari hesap durumu (acik, vade)
   await page.goto(eczam.base + '/#faturalar');
   await tarihSuzgeciniKaldir(page);
   await page.locator('#fa-liste-kart tbody tr', { hasText: 'DEP2026000012345' }).click();
+  await page.locator('#fa-onizleme-ac').click();
   const cari = page.locator('#fa-cari');
   await expect(cari).toContainText('Açık');
   await expect(cari).toContainText('vade 20.02.2099');

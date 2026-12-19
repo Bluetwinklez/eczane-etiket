@@ -5,6 +5,174 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.53]
+
+### Fatura ve stok
+
+- Okunan alış faturaları doğrulandıktan sonra ürünler, mal fazlası, parti ve SKT bilgileriyle şube stoğuna otomatik ekleniyor. Web ve mobilde bu seçenek kapatılabiliyor.
+- Mükerrer faturalar, eşleşmeyen ürünler, tutarsız miktarlar ve geçersiz belgeler otomatik stok girişini engelliyor. Bir satırdaki kayıt hatasında tüm stok hareketleri geri alınıyor.
+- Fatura KDV ve döviz okuması, büyük Excel raporları ve telefon bağlantısı tanısı iyileştirildi (GitHub #498 ve #499).
+
+## [1.14.52]
+
+### Eczam Asistan
+
+- Telefonda sohbet geçmişi ayrı kayıyor. Klavye açıldığında yazma alanı ve gönder düğmesi görünür kalıyor.
+- Tablolar kartlara dönüştürülüyor. Raporun ardından “Ney?” ile kısa bir açıklama isteyebilir veya “Son 7 gün?” ile dönemi değiştirebilirsiniz.
+- Stok, satış ve alış faturası özetleri Eczam’da hazırlanıyor. Dış hizmetten yorum almak için ayrıca onay gerekiyor.
+- Eksik fatura tutarları sıfır sayılmıyor. Bilinen tutarlar ara toplam olarak gösteriliyor, farklı para birimleri ayrı tutuluyor.
+
+### Fatura okuma ve veri taşıma
+
+- Telefondaki yerel okuma ve dış hizmet seçimleri birbirini kapatıyor. Yeniden okumada yalnız başlık bulunursa eski ürün satırları korunuyor.
+- Boşluklu binlik ayırıcılar, ödenecek tutar ve para birimi daha doğru okunuyor. QR kodundaki eksik KDV sıfır sayılmıyor.
+- SQL dökümlerinde şema adları, Türkçe karakterler ve değişen sütun sırası korunuyor. Eksik satırlar aktarımı durduruyor. SQL sunucusu değişince eski veritabanı seçimi ve parola temizleniyor.
+
+## [1.14.51]
+
+### Hız
+
+- Fatura listesi 50’şer kayıt yükleniyor. Çok kalemli faturalar önce önizlemeyle açılıyor, kalemlerin tamamı düzenleme istendiğinde yükleniyor.
+- Küçük ürün listelerinde ve stok analizinde bekleme azaltıldı. Yedek kontrolü ve telefonda uzun raf sayımları hızlandırıldı.
+
+### Faturalar
+
+- Alış panelinde faturalar, ödemeler ve borçlar birlikte görülebiliyor. Tedarikçiye ve ürüne göre alış fiyatları ve harcamalar grafiklerde incelenebiliyor.
+- Arşivde parti, tutar ve belge içeriğine göre arama yapılabiliyor. Ürünün bağlı olduğu faturalar görülebiliyor.
+- Depo ekstresi farklarına sorumlu ve not eklenebiliyor, depo için mesaj taslağı hazırlanabiliyor. İade ve fiyat farkı faturaları kaynak belgeye, gider faturaları ilgili gider kaydına bağlanabiliyor.
+- Tedarikçi ödemeleri vade sırasıyla açık faturalara dağıtılabiliyor. Artan tutar avans olarak kaydediliyor ve daha sonra açık faturalara ayrılabiliyor. Mal kabul ekranında miktar ve tutarların gösterimi düzeltildi.
+
+### Görünüm
+
+- Üst menü, ana sayfa, stok, hızlı satış ve gelen fatura ekranları yenilendi. Gelen faturalarda listenin yanında belge ayrıntıları açılabiliyor.
+- Onay pencereleri, bildirimler ve ekranın üzerinde duran düğmeler düzenlendi. Form alanları ekran okuyucular için adlandırıldı. Ana sayfadaki miadı yaklaşan ürün sayısı düzeltildi.
+
+### Telefon
+
+- Bilgisayardaki “Telefonu Bağla” ekranında bağlantı denetlenebiliyor ve karekodla eşleştirme yapılabiliyor. Bilgisayarın adresi değişince uygulama yeniden bağlanmayı deniyor. Bağlantı sorunları için neden ve çözüm adımları gösteriliyor.
+- iPhone uygulamasına yerleşik barkod okuyucu eklendi. Satış fişi düğmesi, açılış ekranı ve telefon ekranlarında yazıların okunabilirliği iyileştirildi.
+- Fatura taslağı telefonda saklanıyor. Bağlantı kesilirse gönderim daha sonra yeniden denenebiliyor.
+- Raf sayımında tam ekranda birden çok karekod okutulabiliyor. Okumalar önce telefonda saklanıyor, bağlantı gelince gönderiliyor. Aynı kutu iki kez sayılmıyor ve geçersiz miat bilgileri kontrol için ayrılıyor.
+- Birden fazla telefon ayrı rafları aynı anda sayabiliyor. İlerleme bilgisayardan izlenebiliyor, raflar ayrı ayrı teslim ediliyor ve stok yetkili onayından sonra güncelleniyor. Miat ve sayım farkları incelenebiliyor, fark çıkan ürünler yeniden sayılabiliyor.
+- Rafı seçmek için bilgisayarda karekodlu raf etiketi hazırlanabiliyor. Raf sayımı ve telefon bağlantısı için kullanım kılavuzları eklendi.
+
+### Diğer
+
+- Veri taşımada aranacak yer seçilebiliyor ve kaynağın neden bulunamadığı görülebiliyor. Aktarımdan önce kayıtlar incelenebiliyor, bilgi türü seçilebiliyor ve mevcut stoku koruma seçeneği kullanılabiliyor.
+- Satış fiyatı girilmemiş ürünün satışı engelleniyor. Kasa kapanışı, rapor çıktıları ve sayım listesindeki gösterimler düzeltildi.
+- Kurulumda Eczam’ın Windows oturumu açılmadan başlaması için seçenek eklendi.
+
+## [1.14.50]
+
+### Faturalar
+
+- Fatura tablosunda değişiklikler geri alınıp yeniden uygulanabiliyor. Birden çok satır kopyalanabiliyor, tabloya topluca bilgi yapıştırılabiliyor ve seçili satırlar birlikte düzenlenebiliyor.
+- Konumu bilinen bir alana tıklanınca belgedeki ilgili satır işaretleniyor. Yalnızca hatalı satırlar gösterilebiliyor ve hatalar arasında geçilebiliyor. Tablo kaydırılırken fatura toplamı ve hesaplanan fark görünür kalıyor.
+- Birden çok belge birlikte yüklenebiliyor. Taslak oluşturmadan önce sayfalar sıralanabiliyor, ayrılabiliyor veya aynı faturada birleştirilebiliyor. Yalnızca başarısız olan belgeler yeniden denenebiliyor.
+- Yönetici, şubesi için yapay zekâyla fatura okumaya kalıcı izin verebiliyor. İzin açıkken her belge için ayrı onay sorulmuyor. Gönderimden önce kişisel bilgiler gizleniyor. Bu bilgiler gizlenemezse belge gönderilmiyor.
+
+### Telefon
+
+- Şubenin kalıcı izni açıksa fatura tarama ekranı bunu gösteriyor ve belge başına ayrı onay istemiyor.
+
+## [1.14.49]
+
+### Hız
+
+- Programın açılışı, stok kayıtlarının eşitlenmesi ve ana sayfadaki satış özeti hızlandırıldı. Ana sayfanın diğer kutuları satış ve stok özetini bekletmeden ayrı ayrı yükleniyor.
+- Ürün araması ve stok analizindeki uzun listeler hızlandırıldı. Kasada karekodlar okutuldukları sırayla işleniyor. Sayfalar arasında dolaşırken bellek birikmesine yol açan sorunlar giderildi.
+- Otomatik yedekleme ve veri aktarımı öncesi yedek arka plana alındı. Müşteri ve ÜTS listeleri hazırlanırken diğer işlemler daha az bekliyor.
+
+### Faturalar
+
+- Kısmi teslimatta ücretli ve bedelsiz kutular ayrı izleniyor. Sonraki teslimler aynı fatura satırına bağlanıyor.
+- İade tedarikçi borcunu azaltıyor. Fiyat farkı, belgedeki yönüne göre borcu artırıyor veya azaltıyor. İade miktarı asıl belgeyle kontrol ediliyor.
+- Depo ekstresi karşılaştırmasında eksik ödemeler, iadeler ve birden çok karşılığı olan satırlar ayrı değerlendiriliyor. Metni okunabilen PDF ekstreleri de karşılaştırılabiliyor.
+- Yüklenen özgün fatura dosyası saklanıyor ve yetkili kullanıcılar faturanın ayrıntısından indirebiliyor. Metinli PDF faturalar doğrudan okunabiliyor.
+- Fatura bilgilerinin belgenin neresinden okunduğu kaydediliyor. Okunamayan tutarlar boş bırakılıyor ve çelişen bilgiler kontrol için işaretleniyor.
+- Ürün eşleştirmede barkod, tedarikçi ürün kodu ve şubenin önceki seçimleri dikkate alınıyor. Adı benzese bile dozu, biçimi veya ambalajı farklı ürün eşleştirme önerisine alınmıyor.
+- Çok sayfalı faturaları gruplamak ve yalnızca okunamayan belgeleri yeniden denemek için hazırlık yapıldı.
+- Eksik bedelsiz ürün ve indirimlerin kontrolü eklendi. Gider faturalarını tek gider kaydına bağlamak için hazırlık yapıldı.
+- Alış fiyatı geçmişi, depo fiyatları, harcama değişiminin nedenleri, stok fazlası ve kârlılık için yeni hesaplar eklendi.
+- Ay sonu alış özetinde önceki rapor korunuyor, sonraki belge değişiklikleri yeni bir rapor olarak saklanıyor. PDF, Excel ve muhasebe paketi çıktıları hazırlandı.
+- Fatura bildirimlerine eksik teslimat, fiyat artışı, yaklaşan vade ve benzeri uyarılar eklendi. Asistan penceresine alış özeti ve son alış fiyatı gibi hazır sorular eklendi.
+
+### Görünüm
+
+- Güncellemeden sonraki girişte “Bu sürümde ne değişti” penceresi açılıyor. Sürüm notlarına Sistem sayfasından da ulaşılabiliyor.
+- Hafif görünümde açılır pencerelerin ve çubukların geçiş efektleri azaltıldı.
+
+### Etiket programı
+
+- İlaç araması ve aynı biçimdeki ilaçlar arasında seçim hızlandırıldı.
+
+### Telefon
+
+- Raf sayımında birden çok kutunun karekodu okutulabiliyor. Sayım kaydedilip stokla karşılaştırılabiliyor.
+- Dar ekranda alt çubuğun örttüğü düğmeler erişilebilir hale getirildi. Bazı küçük düğmelere dokunmak kolaylaştı.
+- Fatura bildirimleri telefonda görülebiliyor ve bildirim tercihleri telefondan değiştirilebiliyor. Uygulama arka plandayken bazı kontroller duruyor, ekrana dönünce bilgiler yenileniyor.
+
+### Diğer
+
+- Açık iki sekmeden birinde ürün değiştirildiğinde, diğer sekme kaydetmeden önce değişikliği bildiriyor. Veri aktarımı sırasında diğer sekmenin yanıt vermesini engelleyen sorun giderildi.
+- Kasiyere gösterilen satış ve e-arşiv bilgilerinde müşteri kimliği korundu. Başka şubeye ait ölçümlerin silinmesi engellendi.
+- Bozuk dosyaları okurken oluşan hatalar ve yedek doğrulamasında ilaç partileriyle ilgili yanlış uyarı düzeltildi.
+- Windows’ta çift tıklamayla ikinci bir program kopyasının açılması önlendi. Beklenmedik kapanma sonrası yeniden başlatma düzeni iyileştirildi.
+
+## [1.14.48]
+
+### Diğer
+
+- Bağımlılıklar ve iç düzeltmeler
+
+## [1.14.47]
+
+### Faturalar
+
+- Fatura işlemleri ihtiyaçlarla karşılaştırıldı ve eksikler için bir iş planı hazırlandı.
+
+### Görünüm
+
+- Web panelinde eksik İngilizce çeviriler eklendi.
+
+### Diğer
+
+- Bağımlılıklar güncellendi
+
+## [1.14.46]
+
+1.14.45'ten sonra birleşen 36 değişikliği (#333–#368) toplar.
+
+### Fatura okuma (yerel OCR)
+
+- Alt satıra düşen bilgiler artık kaleme ve faturaya bağlanıyor: toplamlar, fatura numarası, fatura ve vade tarihi, VKN, parti, SKT, barkod/GTIN.
+- Ay/yıl biçimli SKT, satır sonundaki yüzde oranları (barkodsuz satırlarda da), etiketli KDV ve iskonto oranları, noktalı birimle yazılan mal fazlası (M.F.) ve satıcı/tedarikçi adı ayrıştırılıyor.
+- ETTN ile satıcı kimliği ayrı okunuyor; belge türü ve tarih tanınıyor. Bozuk KDV metninde fatura miktarı korunuyor.
+
+### Alış Faturaları (web)
+
+- Kalem tablosunda Enter ile gezinme, satır bölme ve satır birleştirme.
+- Miadı geçmiş SKT için uyarı bayrağı; onay kontrol listesinde de gösteriliyor.
+- Aynı fotoğraf ikinci kez gönderilmiyor; açılamayan fatura görseli yeniden deneniyor; fatura kaydı sırasında OCR görünümü korunuyor.
+
+### Telefon
+
+- Fatura kalem kartından düzenleme (parti ve SKT dahil), kalem ekleme ve silme, kalemler penceresinden onaylama ve onaylı faturayı stoğa alma.
+- Aynı faturanın telefonda düzenlenmesiyle onaylanması artık çakışmıyor.
+- Fatura taslağı ve fotoğrafı işlem sürerken korunuyor; geciken ya da bekleyen kamera oturumu kapatılıyor; ürün araması eklendi.
+
+### Masaüstü etiket programı
+
+- Etiket önizlemesi ve A4 hasta çizelgesi yenilendi; yarım kalan etiket taslağı korunuyor.
+- Test baskısı ve geçmişten yazdırma sağlamlaştırıldı.
+
+### Genel
+
+- Uygulama güncelleme geçmişi gösteriliyor.
+- Kayıt uçlarında bozuk gövde (dizi, yanlış türde değer) reddediliyor: fatura, sipariş, mal kabul, tedarikçi, depo iade, veresiye, emanet, gider, görev, sayım, kampanya, nöbet, vardiya, çek/senet, kasa, hedef, hatırlatma ve müşteri grubu.
+
+Denenmeyenler: yerel OCR gerçek fatura fotoğraflarıyla, telefon gerçek cihazda, Medula/İTS/ÖKC gerçek bağlantıyla denenmedi.
+
 ## [1.14.45]
 
 ### Fatura ve mobil

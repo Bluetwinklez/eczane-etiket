@@ -21,6 +21,7 @@ const fark = (alan, once, sonra) => ({ alan, once: String(once ?? '—'), sonra:
 function rotaCagir(isleyici, { user }, id, body, onizle) {
   let durum = 200;
   const res = {
+    set() { return this; },
     status(kod) { durum = kod; return this; },
     json(veri) {
       if (durum >= 400) throw Object.assign(new Error(veri.error), { status: durum });
@@ -57,7 +58,7 @@ function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
         if (alan !== 'durum' && fatura.onay_kontrol) satirlar.push(fark('Kontrol onayı', 'Kayıtlı', 'Kaldırılacak'));
         const toplam = fatura.toplam == null ? null
           : `${fatura.toplam.toLocaleString('tr-TR', { maximumFractionDigits: 20 })} ${fatura.para_birimi || 'TRY'}`;
-        return { ...plan, id: fatura.id, surum: [fatura, kalemler], fark: satirlar,
+        return { ...plan, id: fatura.id, govde: { ...plan.govde, revizyon: fatura.revizyon }, surum: [fatura, kalemler], fark: satirlar,
           hedef: [fatura.fatura_no, '#' + fatura.id, fatura.tedarikci_ad, toplam].filter(Boolean).join(' · ') };
       }),
       (baglam, plan) => rotaCagir(faturaGuncelle, baglam, plan.id, plan.govde));
