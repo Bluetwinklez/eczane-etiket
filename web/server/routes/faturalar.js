@@ -24,6 +24,7 @@ const { turBul } = require('../urunGorsel');
 const { xlsxYaz } = require('../xlsxYaz');
 const { toCsv } = require('../export');
 const agirIs = require('../agirIs');
+const { otomatikStogaAl } = require('../faturaOtomatikStok');
 const { onizlemeHazirla, faturaOnizlemeTeslimleri } = require('./malKabul');
 const { kontrolListesi, isaretsizSorunlar, birlesikKurallar } = require('../faturaKontrol');
 const {
@@ -325,7 +326,7 @@ function yerelOcrAlanlariniYaz(id, sonuc, okuyan = 'yerel-ocr', metin = null) {
   }
   return { durum, uyarilar };
 }
-function yerelOcrYaz(fatura, sonuc, { kullanici = null, beklenenRevizyon = null, gerekce = null, konumlar = null, motor = null, metin = null } = {}) {
+function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, beklenenRevizyon = null, gerekce = null, konumlar = null, motor = null, metin = null } = {}) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const taze = faturaGetir(fatura.id, fatura.sube_id);
@@ -374,6 +375,7 @@ function yerelOcrYaz(fatura, sonuc, { kullanici = null, beklenenRevizyon = null,
     const kaynak = alanKaynaklari(sonuc, { yol: 'ocr', konumlar });
     okumaKaynaklariniYaz({ fatura: taze, revizyon: art.revizyon, kullaniciId: kullanici?.id ?? null, yol: 'ocr', kaynak, motor, sayfaSayisi: taze.sayfa_sayisi || null });
     kayit.alan_kaynaklari = { ...kaynakOzeti(kaynak), celiskiler: kaynak.celiskiler };
+    if (otomatikStok) Object.assign(kayit, otomatikStogaAl(taze.id, taze.sube_id, kullanici.id));
     db.exec('COMMIT');
     return { ...kayit, revizyon: art.revizyon };
   } catch (err) {
@@ -389,7 +391,7 @@ function yerelOcrYaz(fatura, sonuc, { kullanici = null, beklenenRevizyon = null,
 // Paket 18: yz yalnız belge için dış aktarım onayı verildiyse doğrudur (onay kaydı burada açılır ve okut'a geçer);
 // yzOnayBekliyor yapay zekâ bağlı ama onay yok demektir (belge gönderilmez). ocrKonumlar/ocrMotor yerel OCR'ın
 // satır konumları ve motor adıdır; pdfBelge metin katmanından okunan özgün PDF'tir (konum ve kaynak belge).
-function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, islem, kaynak, secim, ozgunler = [], pdfSonuc = null, ozetSayfalari = null, icerde = null, yzOnayBekliyor = false, ocrKonumlar = null, ocrMotor = null, pdfBelge = null, sablonMetni = null, belgeOnayi = true }) {
+function fotoFaturaKaydet({ otomatikStok = false, kullanici, resimler, qr, qrMetin, yz, ocrMetin, islem, kaynak, secim, ozgunler = [], pdfSonuc = null, ozetSayfalari = null, icerde = null, yzOnayBekliyor = false, ocrKonumlar = null, ocrMotor = null, pdfBelge = null, sablonMetni = null, belgeOnayi = true }) {
   const qrBasligi = qr ? normalize({ kalemler: [] }, qr).baslik : null;
   const sonuc = pdfSonuc || (!yz && ocrMetin ? metindenFaturaCoz(ocrMetin, qr) : null);
   const yerelSonuc = yerelOcrAnlamliMi(sonuc) ? sonuc : null;
@@ -489,6 +491,7 @@ function fotoFaturaKaydet({ kullanici, resimler, qr, qrMetin, yz, ocrMetin, isle
       ...(ozgunBelgeler.length ? { ozgun_belgeler: ozgunBelgeler.map((b) => ({ ...b, yeni_kayit: undefined })) } : {})
     };
     if (icerde) icerde(id);
+    if (otomatikStok && yerelSonuc && !yz) Object.assign(fatura, otomatikStogaAl(id, kullanici.sube_id, kullanici.id));
     if (islem) {
       db.prepare('INSERT INTO mobil_istekler (kullanici_id, anahtar, ozet, durum, yanit) VALUES (?, ?, ?, 201, ?)')
         .run(kullanici.id, islem.anahtar, islem.ozet, JSON.stringify(fatura));
@@ -519,7 +522,7 @@ const maskeUyarisi = (neden) => `Belge yapay zekâya gönderilmedi: kişisel bil
 // dış istemci hiç çağrılmaz. Hata günlüğüne sağlayıcı iletisi (belge metni içerebilir) yazılmaz, yalnız sabit kod.
 // Kalıcı izin (faturaYzIzni): şubede açıksa belge onayı aranmaz. Her iki yolda da sayfalar ve karekod kişisel bilgisi
 // maskelenmiş kopya olarak gider; maskelenemezse belge gönderilmez ve fatura "bekliyor"a döner.
-async function okut(app, id, { onayId = null, kullaniciId = null } = {}) {
+async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId = null } = {}) {
   const f = db.prepare('SELECT * FROM faturalar WHERE id = ?').get(id);
   if (!f) return;
   const qr = f.qr_veri ? qrCoz(f.qr_veri) : null;
@@ -597,6 +600,7 @@ async function okut(app, id, { onayId = null, kullaniciId = null } = {}) {
         kaynak: yapisalKaynaklar(veri, { yol: 'yapay_zeka', qr, hamBaslik: ham || null }),
         motor: String(okuyan || '').slice(0, 40), sayfaSayisi, sureMs: Date.now() - baslangic
       });
+      if (otomatikStok) otomatikStogaAl(id, f.sube_id, kullaniciId);
       db.exec('COMMIT');
     } catch (err) {
       db.exec('ROLLBACK');
@@ -701,6 +705,7 @@ router.post('/', faturaYetki('yukle'), express.json({ limit: '45mb' }), async (r
     const gorselOzetleri = resimler.map((sayfa) => createHash('sha256').update(sayfa.veri).digest('hex'));
     const icerik = [req.user.sube_id, gorselOzetleri, qrMetin, ocrMetin, yerelOkuma];
     if (kaynak !== 'foto' || secim.iliski || secim.ayriBelge) icerik.push(kaynak, secim);
+    if (req.body.otomatik_stok === true) icerik.push('otomatik_stok');
     if (disOnay) icerik.push('dis_aktarim_onayi');
     if (ozgunler.length) icerik.push(ozgunler.map((b) => FB.ozet(b.veri)));
     const ozet = createHash('sha256')
@@ -708,14 +713,16 @@ router.post('/', faturaYetki('yukle'), express.json({ limit: '45mb' }), async (r
       .digest('hex');
     islem = { anahtar: `fatura:${anahtar}`, ozet };
   }
+  const otomatikStok = req.body.otomatik_stok === true;
   const kayit = fotoFaturaKaydet({
+    otomatikStok,
     kullanici: req.user, resimler, qr, qrMetin, yz: okumaYz, ocrMetin, islem, kaynak, secim, ozgunler, pdfSonuc, pdfBelge,
     yzOnayBekliyor, ocrKonumlar: konum.konumlar, ocrMotor: ocrMotoruOku(req.body.ocr_motor), belgeOnayi: !kalici
   });
   if (kayit.durumKodu) return res.status(kayit.durumKodu).json(kayit);
   if (kayit.anahtarCakisiyor) return res.status(409).json({ error: 'İşlem kimliği farklı bir kayıt için kullanılmış' });
   if (kayit.tekrar) res.set('Idempotency-Replayed', 'true');
-  else if (okumaYz) setImmediate(() => okut(req.app, kayit.fatura.id, { onayId: kayit.onayId, kullaniciId: req.user.id }));
+  else if (okumaYz) setImmediate(() => okut(req.app, kayit.fatura.id, { otomatikStok, onayId: kayit.onayId, kullaniciId: req.user.id }));
   res.status(201).json(okumaYolu && !kayit.tekrar ? { ...kayit.fatura, okuma_yolu: okumaYolu } : kayit.fatura);
 });
 
@@ -901,7 +908,7 @@ router.post('/elle', faturaYetki('yukle'), (req, res) => {
 });
 
 // ---- e-Fatura / e-Arsiv XML (ya da zip) yukleme: birebir dogru veri ----
-function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = false, secim }) {
+function xmlIceriAl(dosya, { otomatikStok = false, subeId, kullaniciId, klasorden = false, depodan = false, secim }) {
   let f;
   try {
     f = dosyadanFatura(dosya);
@@ -975,8 +982,9 @@ function xmlIceriAl(dosya, { subeId, kullaniciId, klasorden = false, depodan = f
       fatura: olusan, revizyon: olusan.revizyon, kullaniciId: kullaniciId ?? null, yol: 'xml', motor: depodan ? 'depo-xml' : 'ubl-xml',
       kaynak: yapisalKaynaklar(veri, { yol: 'xml', xmlYollari: XML_ALAN_YOLLARI, kalemNo: (f.satirlar || []).map((x) => x.satir), ozgunBelgeId: ozgunKayit?.id ?? null })
     });
+    const stok = otomatikStok && b.tip === 'SATIS' ? otomatikStogaAl(id, subeId, kullaniciId) : {};
     db.exec('COMMIT');
-    return { id, durum, revizyon: olusan.revizyon };
+    return { id, durum, revizyon: olusan.revizyon, ...stok };
   } catch (err) {
     db.exec('ROLLBACK');
     FB.yazilanlariGeriAl(yazilanlar);
@@ -1070,10 +1078,10 @@ router.post('/klasor/tara', faturaYetki('yonetim'), requireRole('admin'), async 
 router.post('/xml', faturaYetki('yukle'), express.raw({ type: () => true, limit: '20mb' }), (req, res) => {
   const secim = yuklemeSecimi(req, res);
   if (!secim) return;
-  const sonuc = xmlIceriAl(req.body, { subeId: req.user.sube_id, kullaniciId: req.user.id, secim });
+  const sonuc = xmlIceriAl(req.body, { otomatikStok: req.get('X-Eczam-Otomatik-Stok') === '1', subeId: req.user.sube_id, kullaniciId: req.user.id, secim });
   if (sonuc.durumKodu) return res.status(sonuc.durumKodu).json(sonuc);
   if (sonuc.gecersiz) return res.status(400).json({ error: sonuc.hata });
-  res.status(201).json({ id: sonuc.id, durum: 'okundu', revizyon: sonuc.revizyon });
+  res.status(201).json(sonuc);
 });
 
 // Liste suzgeci: tarih araligi, arama (tedarikci / fatura no / VKN / kalemdeki urun adi ya da barkod),
@@ -2266,6 +2274,7 @@ function faturaGuncelle(req, res, onizle) {
     });
   }
   const kendiIslemi = !db.isTransaction;
+  let stok = {};
   let yeniRevizyon;
   if (kendiIslemi) db.exec('BEGIN IMMEDIATE');
   try {
@@ -2351,13 +2360,14 @@ function faturaGuncelle(req, res, onizle) {
       satirlar: elleDuzeltmeKaynaklari({ onceki: oncekiGoruntu, sonraki: sonrakiGoruntu, gerekce: ger.gerekce })
     });
     yeniRevizyon = art.revizyon;
+    if (onayla && b.otomatik_stok === true) stok = otomatikStogaAl(taze.id, taze.sube_id, req.user.id, true);
     if (kendiIslemi) db.exec('COMMIT');
   } catch (err) {
     if (kendiIslemi) db.exec('ROLLBACK');
     throw err;
   }
   etagYaz(res, yeniRevizyon);
-  res.json({ ok: true, revizyon: yeniRevizyon });
+  res.json({ ok: true, revizyon: yeniRevizyon, ...stok });
 }
 
 router.put('/:id', faturaYetki('duzenle'), (req, res) => {
@@ -2477,7 +2487,7 @@ router.post('/:id/yerel-oku', faturaYetki('duzenle'), (req, res) => {
     okumaKaydiYaz({ faturaId: f.id, subeId: f.sube_id, kullaniciId: req.user.id, yol: 'ocr', motor, durum: 'bos', hataKodu: 'metin_yok', sayfaSayisi: f.sayfa_sayisi || null });
     return res.status(422).json({ error: 'Metinden okunabilir fatura bilgisi çıkarılamadı; mevcut düzenlemeleriniz korundu.', korundu: true });
   }
-  const kayit = yerelOcrYaz(f, sonuc, { kullanici: req.user, beklenenRevizyon: rev.revizyon, gerekce: ger.gerekce, konumlar: konum.konumlar, motor, metin: b.metin });
+  const kayit = yerelOcrYaz(f, sonuc, { otomatikStok: b.otomatik_stok === true, kullanici: req.user, beklenenRevizyon: rev.revizyon, gerekce: ger.gerekce, konumlar: konum.konumlar, motor, metin: b.metin });
   if (kayit.bulunamadi) return res.status(404).json({ error: 'Fatura bulunamadı' });
   if (kayit.iptal) return res.status(409).json({ error: 'İptal edilmiş fatura yeniden okunamaz.', kod: 'fatura_iptal' });
   if (kayit.bagli) return bagliHareketHatasi(res, kayit.bagli, 'yeniden okunamaz');
@@ -2485,7 +2495,7 @@ router.post('/:id/yerel-oku', faturaYetki('duzenle'), (req, res) => {
   if (kayit.kalemYok) return res.status(422).json({ error: 'Ürün satırı okunamadı. Mevcut kalemler korundu. Sayfayı daha net çekip yeniden deneyin.', korundu: true });
   if (kayit.tekrarlar) return tekrarYaniti(res, kayit.tekrarlar, { korundu: true });
   etagYaz(res, kayit.revizyon);
-  res.json({ ok: true, durum: kayit.durum, okuyan: 'yerel-ocr', kalem_sayisi: sonuc.kalemler.length, uyarilar: kayit.uyarilar, revizyon: kayit.revizyon, alan_kaynaklari: kayit.alan_kaynaklari });
+  res.json({ ok: true, durum: kayit.durum, mal_kabul_id: kayit.mal_kabul_id, stok_adedi: kayit.stok_adedi, stok_bekleme_nedeni: kayit.stok_bekleme_nedeni, okuyan: 'yerel-ocr', kalem_sayisi: sonuc.kalemler.length, uyarilar: kayit.uyarilar, revizyon: kayit.revizyon, alan_kaynaklari: kayit.alan_kaynaklari });
 });
 
 router.post('/:id/yeniden-oku', faturaYetki('duzenle'), (req, res) => {
@@ -2560,7 +2570,7 @@ router.post('/:id/yeniden-oku', faturaYetki('duzenle'), (req, res) => {
     db.exec('ROLLBACK');
     throw err;
   }
-  setImmediate(() => okut(req.app, f.id, { onayId, kullaniciId: req.user.id }));
+  setImmediate(() => okut(req.app, f.id, { otomatikStok: req.body?.otomatik_stok === true, onayId, kullaniciId: req.user.id }));
   etagYaz(res, yeniRevizyon);
   res.status(202).json({ durum: 'okunuyor', revizyon: yeniRevizyon });
 });

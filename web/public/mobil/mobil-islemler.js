@@ -1693,8 +1693,11 @@ window.EczamEklenti = (M) => {
     const onaylaGonder = async (kontrolOnay, hataDurumu) => {
       durumAyarla('onayliyor');
       try {
-        await put(`/api/faturalar/${fatura.id}`, { onayla: true, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
-        toast('Fatura onaylandı');
+        const otomatik_stok = Boolean(onayAlan.querySelector('.ft-stok-sec')?.checked);
+        const sonuc = await put(`/api/faturalar/${fatura.id}`, { onayla: true, otomatik_stok, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
+        if (sonuc?.mal_kabul_id) toast(`Stoğa ${sonuc.stok_adedi} adet eklendi`);
+        else if (sonuc?.stok_bekleme_nedeni) toast('Stok bekliyor. ' + sonuc.stok_bekleme_nedeni);
+        else toast('Fatura onaylandı');
         await yukle();
         if (typeof onaySonrasi === 'function') onaySonrasi();
         durumAyarla('bosta');
@@ -1778,6 +1781,10 @@ window.EczamEklenti = (M) => {
         return;
       }
       onayAlan.innerHTML = '<button type="button" class="hap ft-kalem-onayla">Faturayı onayla</button><div class="ft-kalem-kontrol" hidden></div>';
+      if ((veri.belge_turu || veri.belge_tipi || 'alis') === 'alis' && !veri.mal_kabul_id) {
+        onayAlan.insertAdjacentHTML('afterbegin', '<label class="ft-ocr-secim"><input class="ft-stok-sec" type="checkbox" /> Onayla ve stoğa ekle</label>');
+        onayAlan.querySelector('.ft-stok-sec').checked = ['foto', 'xml'].includes(veri.kaynak);
+      }
       onayAlan.hidden = false;
       const onayBtn = onayAlan.querySelector('.ft-kalem-onayla');
       const kontrolKutu = onayAlan.querySelector('.ft-kalem-kontrol');
@@ -2142,6 +2149,7 @@ window.EczamEklenti = (M) => {
        <div class="kamera kapali" id="ft-kamera" hidden></div>
        <label class="ft-ocr-secim"><input id="ft-yerel-ocr" type="checkbox" /> Telefonda yerel OCR ile oku</label>
        <label class="ft-ocr-secim"><input id="ft-dis-okuma" type="checkbox" /> Yapay zekâ ile oku (bu belgenin sayfaları dış hizmete gider)</label>
+       <label class="ft-ocr-secim"><input id="ft-otomatik-stok" type="checkbox" checked /> Okunan alışları doğrulanınca stoğa ekle (mal fazlası dahil)</label>
        <button class="hap" id="ft-gonder" type="button" style="width:100%;margin-top:8px;background:var(--ana);color:#fff" disabled>Web panele gönder</button>
        <p id="ft-gonderim-durum" class="alt-yazi" role="status" hidden></p>
        <p id="ft-taslak-durum" class="alt-yazi" role="status" hidden></p>
@@ -2158,6 +2166,7 @@ window.EczamEklenti = (M) => {
     const pdfGirdi = $('#ft-pdf');
     const qrKutusu = $('#ft-qr');
     const kameraKutusu = $('#ft-kamera');
+    const stokSec = $('#ft-otomatik-stok');
     const yerelOcr = $('#ft-yerel-ocr');
     const disOkuma = $('#ft-dis-okuma');
     // Bir belge için aynı anda iki okuma tercihi gösterme.
@@ -2273,7 +2282,7 @@ window.EczamEklenti = (M) => {
       for (const dugme of qrKutusu.querySelectorAll('button')) {
         dugme.disabled = taslak.gonderiliyor;
       }
-      for (const girdi of [fotoGirdi, galeriGirdi, pdfGirdi, yerelOcr, disOkuma, kameraAcBtn]) {
+      for (const girdi of [fotoGirdi, galeriGirdi, pdfGirdi, yerelOcr, disOkuma, stokSec, kameraAcBtn]) {
         if (girdi) girdi.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor || (girdi === kameraAcBtn && taslak.dondurmeSayisi > 0);
       }
       gonderBtn.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor || !taslak.sayfalar.length || taslak.dondurmeSayisi > 0;
@@ -2649,6 +2658,7 @@ window.EczamEklenti = (M) => {
       if (!gecerliTaslak() || (!otomatik && !ekranEtkin()) || taslak.gonderiliyor || taslak.sayfaEkleniyor || taslak.dondurmeSayisi || !taslak.sayfalar.length) return;
       const onceki = taslak.sonGonderim;
       if (otomatik && (!onceki || navigator.onLine === false)) return;
+      const stok = otomatik ? Boolean(onceki.govde.otomatik_stok) : stokSec.checked;
       const yerel = otomatik ? onceki.yerel : yerelOcr.checked;
       // Belge bazında dış aktarım onayı (Paket 18): yalnız yerel okuma seçilmediyse ve kutu işaretliyse
       const disOnay = !yerel && (otomatik ? Boolean(onceki.govde.dis_aktarim_onayi) : disOkuma.checked);
@@ -2657,7 +2667,7 @@ window.EczamEklenti = (M) => {
       sayfalarCiz();
       try {
         const plan = ozgunPlani();
-        const ayniIcerik = onceki && onceki.yerel === yerel && Boolean(onceki.govde.dis_aktarim_onayi) === disOnay && onceki.govde.qr === taslak.qr
+        const ayniIcerik = onceki && Boolean(onceki.govde.otomatik_stok) === stok && onceki.yerel === yerel && Boolean(onceki.govde.dis_aktarim_onayi) === disOnay && onceki.govde.qr === taslak.qr
           && (onceki.govde.ozgun_belgeler?.length || 0) === taslak.ozgunler.length + plan.saklanacak.length
           && onceki.govde.sayfalar.length === taslak.sayfalar.length
           && onceki.govde.sayfalar.every((sayfa, i) => sayfa === taslak.sayfalar[i]);
@@ -2672,6 +2682,7 @@ window.EczamEklenti = (M) => {
             ozgunler.push({ ad: o.ad, veri });
           }
           if (ozgunler.length) govde.ozgun_belgeler = ozgunler;
+          if (stok) govde.otomatik_stok = true;
           if (disOnay) govde.dis_aktarim_onayi = true;
           if (yerel) {
             const bildir = (metin) => gonderimDurumu(metin);
@@ -2728,7 +2739,11 @@ window.EczamEklenti = (M) => {
         if (!gecerliTaslak()) return;
         gonderildi = true;
         if (ekranEtkin()) disOkuma.checked = false;
-        if (d.okuyan === 'pdf-metin') {
+        if (d.mal_kabul_id) {
+          toast(`Stoğa ${d.stok_adedi} adet eklendi · Mal kabul #${d.mal_kabul_id}`);
+        } else if (d.stok_bekleme_nedeni) {
+          toast('Stok bekliyor. ' + d.stok_bekleme_nedeni);
+        } else if (d.okuyan === 'pdf-metin') {
           toast('Gönderildi; PDF metin katmanından okunan kalemleri web panelinde kontrol edin');
         } else if (d.okuyan === 'yerel-ocr') {
           toast('Gönderildi; yerel OCR ile okunan kalemleri web panelinde kontrol edin');
@@ -2760,6 +2775,7 @@ window.EczamEklenti = (M) => {
       }
     }
     if (taslak.sonGonderim) {
+      stokSec.checked = Boolean(taslak.sonGonderim.govde.otomatik_stok);
       yerelOcr.checked = taslak.sonGonderim.yerel;
       disOkuma.checked = Boolean(taslak.sonGonderim.govde.dis_aktarim_onayi);
     }
