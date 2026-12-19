@@ -46,10 +46,28 @@ function sayfaXml({ satirlar, genislikler = [] }) {
   const cols = genislikler.length
     ? `<cols>${genislikler.map((g, i) => `<col min="${i + 1}" max="${i + 1}" width="${g}" customWidth="1"/>`).join('')}</cols>`
     : '';
-  const rows = satirlar
-    .map((satir, r) => `<row r="${r + 1}">${satir.map((d, c) => hucre(d, `${sutunAdi(c)}${r + 1}`, r === 0)).join('')}</row>`)
-    .join('');
-  const sutunSayisi = Math.max(1, ...satirlar.map((s) => s.length));
+  // Satır sayısı JS çağrı sınırını aşabilir. En geniş satırı yazarken bul,
+  // sütun harflerini yeniden kullan ve satır metinlerini bloklar halinde birleştir.
+  const sutunlar = [];
+  const bloklar = [];
+  const blok = [];
+  for (let r = 0; r < satirlar.length; r++) {
+    const satir = satirlar[r];
+    while (sutunlar.length < satir.length) sutunlar.push(sutunAdi(sutunlar.length));
+    const no = String(r + 1);
+    const hucreler = [];
+    for (let c = 0; c < satir.length; c++) {
+      hucreler.push(hucre(satir[c], sutunlar[c] + no, r === 0));
+    }
+    blok.push(`<row r="${no}">${hucreler.join('')}</row>`);
+    if (blok.length === 1024) {
+      bloklar.push(blok.join(''));
+      blok.length = 0;
+    }
+  }
+  if (blok.length) bloklar.push(blok.join(''));
+  const rows = bloklar.join('');
+  const sutunSayisi = Math.max(1, sutunlar.length);
   const filtre = satirlar.length > 1 ? `<autoFilter ref="A1:${sutunAdi(sutunSayisi - 1)}${satirlar.length}"/>` : '';
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
