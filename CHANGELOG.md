@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.73]
+
+### Fatura
+
+- Yan ya da ters çekilmiş fatura fotoğrafı artık okunuyor: sayfanın yönü kendiliğinden bulunup düzeltiliyor.
+- Yapay zekaya gönderimde kişisel bilgiler düzeltilmiş sayfada bulunup kapatılıyor; gönderilen sayfa düz duruyor.
+
 ## [1.14.72]
 
 ### Fatura
