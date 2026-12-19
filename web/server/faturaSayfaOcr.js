@@ -9,18 +9,15 @@ const vm = require('node:vm');
 const { pathToFileURL } = require('node:url');
 
 const MODEL = path.join(__dirname, '..', 'public', 'ocr', 'paddle');
-const REC_YUKSEKLIK = 48;
-const REC_EN_GENIS = 3200;
-const DET_ORT = [0.485, 0.456, 0.406];
-const DET_STD = [0.229, 0.224, 0.225];
 
-// Tarayıcı işçisinin saf işlevleri (kutu bulma, tensör, sözlük) aynen kullanılır
+// Tarayıcı işçisinin saf işlevleri (kutu bulma, tensör, sözlük, yön bulma) aynen kullanılır. Dosya bu bağlamda bir işlevin
+// içinde çalıştırılır: ayrı bağlamda (runInNewContext) her Math/dizi erişimi yavaş genel nesne yoklamasına döner.
 let ic = null;
 function isciIc() {
   if (ic) return ic;
+  const dosya = path.join(__dirname, '..', 'public', 'js', 'fatura-ocr-isci.js');
   const kapsam = {};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'fatura-ocr-isci.js'), 'utf8'),
-    { self: kapsam, Math, Float32Array, Uint8Array, Infinity, JSON, Error, String });
+  vm.runInThisContext(`(function (self) {\n${fs.readFileSync(dosya, 'utf8')}\n})`, { filename: dosya })(kapsam);
   ic = kapsam.FaturaOcrIsci._ic;
   return ic;
 }
@@ -99,35 +96,42 @@ function kelimelereBol(k, karakterler, T) {
 }
 
 let sira = Promise.resolve();
-// Gri görüntüyü okur. Döner: { kelimeler: [{ metin, kutu }], egim } (egim: kutu açılarının ortancası, radyan)
-function oku({ genislik, yukseklik, gri }) {
+// Gri görüntüyü okur. Önce sayfa yönü bulunur (yan ya da ters çekilmiş fotoğraf); gerekirse görüntü döndürülür ve okuma
+// döndürülmüş görüntü üzerinde yapılır. Döner: { kelimeler: [{ metin, kutu }], egim, yon, resim } (egim: kutu açılarının
+// ortancası, radyan; yon: saat yönünde uygulanan döndürme, derece; resim: okunan görüntü, yon 0 ise girişin kendisi;
+// kelime kutuları bu görüntünün pikselindedir)
+function oku(resim) {
   const is = sira.then(async () => {
-    const { ort, det, rec, sozluk } = await yukle();
+    const motor = await yukle();
     const I = isciIc();
-    const rgba = new Uint8ClampedArray(genislik * yukseklik * 4);
-    for (let p = 0; p < gri.length; p++) {
-      const o = p * 4;
-      rgba[o] = rgba[o + 1] = rgba[o + 2] = gri[p];
-      rgba[o + 3] = 255;
+    const rgbaYap = ({ genislik, yukseklik, gri }) => {
+      const rgba = new Uint8ClampedArray(genislik * yukseklik * 4);
+      for (let p = 0; p < gri.length; p++) {
+        const o = p * 4;
+        rgba[o] = rgba[o + 1] = rgba[o + 2] = gri[p];
+        rgba[o + 3] = 255;
+      }
+      return { data: rgba, width: genislik, height: yukseklik };
+    };
+    let img = rgbaYap(resim);
+    const { yon } = await I.yonBul(motor, img);
+    if (yon) {
+      const d = I.goruntuDondur({ data: resim.gri, width: resim.genislik, height: resim.yukseklik }, yon, 1);
+      resim = { genislik: d.width, yukseklik: d.height, gri: d.data };
+      img = rgbaYap(resim);
     }
-    const img = { data: rgba, width: genislik, height: yukseklik };
-    const { w, h } = I.detBoyutu(genislik, yukseklik, 1600);
-    const giris = I.tensorVerisi(img, 0, 0, genislik, yukseklik, w, h, (v, c) => (v - DET_ORT[c]) / DET_STD[c]);
-    const detCikti = (await det.run({ [det.inputNames[0]]: new ort.Tensor('float32', giris, [1, 3, h, w]) }))[det.outputNames[0]];
-    const kutular = I.kutulariBul(detCikti.data, w, h, genislik / w, yukseklik / h);
+    const kutular = await I.detCalistir(motor, img, 1600);
     const kelimeler = [];
     for (const k of kutular) {
-      const rw = Math.max(16, Math.min(REC_EN_GENIS, Math.round((REC_YUKSEKLIK * k.w) / k.h)));
-      const veri = I.tensorVerisi(img, k.x, k.y, k.w, k.h, rw, REC_YUKSEKLIK, (v) => (v - 0.5) / 0.5, k.aci);
-      const o = (await rec.run({ [rec.inputNames[0]]: new ort.Tensor('float32', veri, [1, 3, REC_YUKSEKLIK, rw]) }))[rec.outputNames[0]];
+      const o = await I.recCalistir(motor, img, k);
       const [, T, C] = o.dims;
-      kelimeler.push(...kelimelereBol(k, ctcKarakterler(o.data, T, C, sozluk), T));
+      kelimeler.push(...kelimelereBol(k, ctcKarakterler(o.data, T, C, motor.sozluk), T));
     }
     const acilar = kutular.map((k) => k.aci || 0).sort((a, b) => a - b);
-    return { kelimeler, egim: acilar.length ? acilar[acilar.length >> 1] : 0 };
+    return { kelimeler, egim: acilar.length ? acilar[acilar.length >> 1] : 0, yon, resim };
   });
   sira = is.catch(() => {});
   return is;
 }
 
-module.exports = { yukle, oku, kelimelereBol, ctcKarakterler };
+module.exports = { yukle, oku, kelimelereBol, ctcKarakterler, ic: isciIc };
