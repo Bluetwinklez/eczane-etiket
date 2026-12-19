@@ -69,6 +69,7 @@
     return `/api/faturalar/${id}/sayfa/${n}${qs ? '?' + qs : ''}`;
   };
 
+  const KAREKOD_BEKLEME_MS = 3000;
   async function yerelOcrOku(container, view, f, oturum) {
     const dugme = container.querySelector('#fa-yerel-oku');
     const durum = container.querySelector('#fa-ocr-durum');
@@ -95,6 +96,9 @@
         throw new Error('Yerel OCR modülü yüklenemedi.');
       }
       const sayfalar = Array.from({ length: f.sayfa_sayisi || 0 }, (_, i) => sayfaUrl(f.id, i + 1, f, view.kullanici));
+      // Karekod aramak OCR'yi ve isteği bekletmez: OCR ile birlikte arka planda başlar
+      const kd = {};
+      const karekodIsi = f.qr ? null : karekodAra(sayfalar, kd);
       // Satır konumları ve motorun ölçtüğü güven alan kaynağına bağlanır (Paket 18)
       const okuma = typeof window.FaturaOCR.okuAyrintili === 'function'
         ? await window.FaturaOCR.okuAyrintili(sayfalar, yaz)
@@ -105,6 +109,14 @@
       if (container.querySelector('#fa-stok-sec')?.checked) govde.otomatik_stok = true;
       if (okuma.konumlar?.length) govde.konumlar = okuma.konumlar;
       if (okuma.motor) govde.motor = okuma.motor;
+      // Kayıtlı karekod yoksa sayfalarda aranır; bulunursa sunucu doğrulayıp başlığa uygular
+      // OCR sonrası en çok KAREKOD_BEKLEME_MS beklenir; yetişmezse istek karekodsuz gider. Eski/iptal iş de isteği gönderir
+      // (sunucu revizyonu denetler), yalnız ekranı çizmez.
+      if (karekodIsi) {
+        const karekod = await Promise.race([karekodIsi, new Promise((c) => setTimeout(() => c(null), KAREKOD_BEKLEME_MS))]);
+        if (karekod) govde.qr = karekod;
+        else if (kd.qrBenzeri && aktifMi()) UI.toast(KAREKOD_OKUNAMADI);
+      }
       yaz('Okunan satırlar ayrıştırılıyor…');
       const r = await SayfaIsleri.istek(container, () => Api.post(`/api/faturalar/${f.id}/yerel-oku`, govde));
       if (!aktifMi()) {
@@ -138,6 +150,31 @@
     }
     return taramaSozu;
   }
+  // e-Fatura / e-Arşiv karekodu tarayıcıda çözülür (yalnız metni gider; sunucu yeniden doğrular). Yüklenemezse
+  // karekodsuz devam edilir.
+  let karekodSozu = null;
+  function karekodModulu() {
+    if (window.FaturaKarekod) return Promise.resolve(window.FaturaKarekod);
+    if (!karekodSozu) {
+      karekodSozu = new Promise((tamam, hata) => {
+        const s = document.createElement('script');
+        s.src = `js/fatura-karekod.js${BETIK_SURUMU}`;
+        s.onload = () => (window.FaturaKarekod ? tamam(window.FaturaKarekod) : hata(new Error('Karekod modülü yüklenemedi.')));
+        s.onerror = () => { karekodSozu = null; s.remove(); hata(new Error('Karekod modülü yüklenemedi.')); };
+        document.head.appendChild(s);
+      });
+    }
+    return karekodSozu;
+  }
+  const KAREKOD_OKUNAMADI = 'Karekod okunamadı; karekodu yakından ve net çekip tekrar deneyin.';
+  async function karekodAra(kaynaklar, durum = null) {
+    try {
+      return await (await karekodModulu()).oku(kaynaklar, durum ? { durum } : undefined);
+    } catch {
+      return null;
+    }
+  }
+
   // Fotoğraf kalitesi: uyarı metinleri (yüklemeyi engellemez)
   async function kaliteMesajlari(kaynak) {
     try {
@@ -163,7 +200,7 @@
   // PDF faturanin sayfalari tarayicida JPEG'e cevrilir (en fazla `enFazla` sayfa); boylece goruntuleyici,
   // kucuk resim ve yapay zeka okumasi fotografla ayni yoldan gider.
   let pdfKutuphanesi = null;
-  async function pdfSayfalari(dosya, enFazla) {
+  async function pdfSayfalari(dosya, enFazla, sayfaIsle = null) {
     if (!pdfKutuphanesi) {
       pdfKutuphanesi = await import(new URL('pdf/pdf.min.mjs', location.href).href);
       pdfKutuphanesi.GlobalWorkerOptions.workerSrc = new URL('pdf/pdf.worker.min.mjs', location.href).href;
@@ -183,6 +220,8 @@
         g.fillStyle = '#fff';
         g.fillRect(0, 0, c.width, c.height);
         await sayfa.render({ canvasContext: g, viewport }).promise;
+        // Karekod JPEG'e çevrilmeden, kayıpsız tuvalden aranır
+        if (sayfaIsle) await sayfaIsle(c);
         sayfalar.push(c.toDataURL('image/jpeg', 0.85));
       }
       return { sayfalar, toplam: belge.numPages };
@@ -1088,6 +1127,14 @@
         const kaliteNotlari = [];
         let fazla = false;
         let pdfKesildi = false;
+        // İlk geçerli e-Fatura karekodu (sayfa başına bir kez aranır, bulununca durulur)
+        let karekod = null;
+        const kd = {};
+        const karekodDene = async (...kaynaklar) => {
+          if (karekod) return;
+          goster('Fatura karekodu aranıyor…', null);
+          karekod = await karekodAra(kaynaklar, kd);
+        };
         for (const d of secilen) {
           const kalan = 6 - sayfalar.length;
           if (kalan <= 0) {
@@ -1096,6 +1143,7 @@
           }
           if (d.hazir) {
             sayfalar.push(d.gorsel);
+            await karekodDene(d.gorsel, d.ozgun);
             // Kırpılan/döndürülen sayfanın kameradan gelen özgün karesi değiştirilmeden ayrıca saklanır
             if (d.duzenleme && d.ozgun) {
               if (ozgunler.length < 3 && ozgunBoyut + d.ozgun.size <= 10 * 1024 * 1024) {
@@ -1114,11 +1162,13 @@
               throw e;
             }
             sayfalar.push(gorsel);
+            // Küçültülmemiş özgün fotoğrafta aranır: telefon fotoğrafında karekod küçüktür
+            await karekodDene(d);
             const notlar = await kaliteMesajlari(gorsel);
             if (notlar.length) kaliteNotlari.push(`Sayfa ${sayfalar.length}: ${notlar.join(' ')}`);
           } else {
             goster(`PDF sayfaları hazırlanıyor: ${d.name}`, null);
-            const p = await pdfSayfalari(d, kalan);
+            const p = await pdfSayfalari(d, kalan, (tuval) => karekodDene(tuval));
             sayfalar.push(...p.sayfalar);
             if (ozgunler.length < 3 && ozgunBoyut + d.size <= 10 * 1024 * 1024) {
               ozgunler.push({ ad: d.name, veri: await base64Oku(d) });
@@ -1136,9 +1186,12 @@
         if (ozgunFoto) UI.toast(`${ozgunFoto} düzenlenmiş sayfanın özgün kamera karesi ayrıca saklanıyor; okuma düzenlenmiş sayfadan yapılır.`);
         if (ozgunFotoDisarida) UI.toast(`${ozgunFotoDisarida} düzenlenmiş sayfanın özgün karesi saklanamadı (en çok 3 dosya, toplam 10 MB); yalnız düzenlenmiş görüntü gönderildi.`, 'error');
         if (kaliteNotlari.length) UI.toast(`Görüntü kalitesi: ${kaliteNotlari.join(' · ')} Okuma sonucunu kontrol edin ya da daha net bir fotoğraf yükleyin.`);
+        if (!karekod && kd.qrBenzeri) UI.toast(KAREKOD_OKUNAMADI);
         goster(`Gönderiliyor (${sayfalar.length} sayfa)… %0`, 0);
         const govde = ozgunler.length ? { sayfalar, ozgun_belgeler: ozgunler } : { sayfalar };
         if (view.stokSec !== false) govde.otomatik_stok = true;
+        // Telefon yolundaki gibi: karekod metni gider, sunucu doğrulayıp başlık ve toplamları ondan doldurur
+        if (karekod) govde.qr = karekod;
         // Belge bazında dış aktarım onayı: kutu yalnız bu yükleme için geçerlidir, gönderimden sonra temizlenir
         const disOnay = kok.querySelector('#fa-dis-okuma');
         if (disOnay?.checked) govde.dis_aktarim_onayi = true;

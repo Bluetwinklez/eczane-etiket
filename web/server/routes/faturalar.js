@@ -338,7 +338,8 @@ function yerelOcrAlanlariniYaz(id, sonuc, okuyan = 'yerel-ocr', metin = null) {
   odemeTespiti(id);
   return { durum, uyarilar };
 }
-function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, beklenenRevizyon = null, gerekce = null, konumlar = null, motor = null, metin = null } = {}) {
+// qrMetin: istemcinin sayfalarda çözdüğü, sunucuda doğrulanmış karekod; fatura kayıtlı karekodsuzsa saklanır.
+function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, beklenenRevizyon = null, gerekce = null, konumlar = null, motor = null, metin = null, qrMetin = null } = {}) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const taze = faturaGetir(fatura.id, fatura.sube_id);
@@ -378,6 +379,7 @@ function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, be
       db.exec('ROLLBACK');
       return { cakisma: true, guncelRevizyon: art.guncelRevizyon };
     }
+    if (qrMetin && !taze.qr_veri) db.prepare('UPDATE faturalar SET qr_veri = ? WHERE id = ?').run(qrMetin, taze.id);
     const kayit = yerelOcrAlanlariniYaz(taze.id, sonuc, 'yerel-ocr', metin);
     const sonraki = anlikGoruntu(faturaGetir(taze.id, taze.sube_id), kalemlerGetir(taze.id));
     olayKaydet({
@@ -2593,13 +2595,17 @@ router.post('/:id/yerel-oku', faturaYetki('duzenle'), (req, res) => {
   const konum = konumlariOku(b.konumlar);
   if (konum.hata) return res.status(400).json({ error: konum.hata });
   const motor = ocrMotoruOku(b.motor);
-  const qr = f.qr_veri ? qrCoz(f.qr_veri) : null;
+  if (b.qr !== undefined && b.qr !== null && typeof b.qr !== 'string') return res.status(400).json({ error: 'Karekod geçersiz' });
+  // Kayıtlı karekod önce gelir; yoksa istemcinin sayfada çözdüğü karekod doğrulanıp kullanılır (geçersizse yok sayılır)
+  const yeniQrMetin = !f.qr_veri && typeof b.qr === 'string' ? b.qr.slice(0, 4000) : null;
+  const yeniQr = yeniQrMetin ? qrCoz(yeniQrMetin) : null;
+  const qr = f.qr_veri ? qrCoz(f.qr_veri) : yeniQr;
   const sonuc = metindenFaturaCoz(b.metin, qr);
   if (!yerelOcrAnlamliMi(sonuc)) {
     okumaKaydiYaz({ faturaId: f.id, subeId: f.sube_id, kullaniciId: req.user.id, yol: 'ocr', motor, durum: 'bos', hataKodu: 'metin_yok', sayfaSayisi: f.sayfa_sayisi || null });
     return res.status(422).json({ error: 'Metinden okunabilir fatura bilgisi çıkarılamadı; mevcut düzenlemeleriniz korundu.', korundu: true });
   }
-  const kayit = yerelOcrYaz(f, sonuc, { otomatikStok: b.otomatik_stok === true, kullanici: req.user, beklenenRevizyon: rev.revizyon, gerekce: ger.gerekce, konumlar: konum.konumlar, motor, metin: b.metin });
+  const kayit = yerelOcrYaz(f, sonuc, { otomatikStok: b.otomatik_stok === true, kullanici: req.user, beklenenRevizyon: rev.revizyon, gerekce: ger.gerekce, konumlar: konum.konumlar, motor, metin: b.metin, qrMetin: yeniQr ? yeniQrMetin : null });
   if (kayit.bulunamadi) return res.status(404).json({ error: 'Fatura bulunamadı' });
   if (kayit.iptal) return res.status(409).json({ error: 'İptal edilmiş fatura yeniden okunamaz.', kod: 'fatura_iptal' });
   if (kayit.bagli) return bagliHareketHatasi(res, kayit.bagli, 'yeniden okunamaz');
