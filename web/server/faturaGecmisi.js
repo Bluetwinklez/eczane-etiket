@@ -107,6 +107,7 @@ function etagYaz(res, revizyon) {
 const IZLENEN_BASLIK = [
   'durum', 'belge_tipi', 'tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi',
   'ettn', 'para_birimi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar', 'odeme_sekli',
+  'mal_hizmet_toplam', 'vade_gunu', 'kdv_dilimleri',
   'mal_kabul_id', 'tedarikci_hareket_id', 'ters_islem_hareket_id', 'iptal_tarihi', 'iptal_nedeni'
 ];
 
@@ -119,7 +120,7 @@ function anlikGoruntu(fatura, kalemler = null) {
       id: k.id ?? null, sira: k.sira ?? null, urun_adi: k.urun_adi ?? null, barkod: k.barkod ?? null,
       miktar: k.miktar ?? null, mf: k.mf ?? null, birim: k.birim ?? null, birim_fiyat: k.birim_fiyat ?? null,
       iskonto_orani: k.iskonto_orani ?? null, kdv_orani: k.kdv_orani ?? null, kdv_tutari: k.kdv_tutari ?? null,
-      tutar: k.tutar ?? null, ilac_id: k.ilac_id ?? null, parti_no: k.parti_no ?? null, skt: k.skt ?? null
+      tutar: k.tutar ?? null, psf: k.psf ?? null, ilac_id: k.ilac_id ?? null, parti_no: k.parti_no ?? null, skt: k.skt ?? null
     }));
   }
   return ozet;

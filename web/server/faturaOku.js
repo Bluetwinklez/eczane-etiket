@@ -78,17 +78,33 @@ const bosOlabilir = (tur, aciklama) => (tur === 'string'
 const SEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'ettn', 'para_birimi', 'belge_tipi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'kalemler', 'notlar'],
+  required: ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'vade_gunu', 'ettn', 'para_birimi', 'belge_tipi', 'mal_hizmet_toplam', 'kdv_haric', 'iskonto', 'kdv_dilimleri', 'kdv', 'toplam', 'kalemler', 'notlar'],
   properties: {
     tedarikci_ad: bosOlabilir('string', 'Satıcı/depo unvanı'),
     tedarikci_vkn: bosOlabilir('string', 'Satıcının VKN veya TCKN numarası'),
     fatura_no: bosOlabilir('string', 'Fatura numarası'),
     tarih: bosOlabilir('string', 'Fatura tarihi, YYYY-MM-DD'),
     vade_tarihi: bosOlabilir('string', 'Faturada yazıyorsa son ödeme / vade tarihi, YYYY-MM-DD'),
+    vade_gunu: bosOlabilir('number', 'Vade gün sayısı (ör. 60); belgede yazıyorsa'),
     ettn: bosOlabilir('string', 'ETTN / UUID (e-fatura ise)'),
     para_birimi: bosOlabilir('string', 'Para birimi kodu, ör. TRY'),
     belge_tipi: bosOlabilir('string', 'Belge tipi: alis, iade veya fiyat_farki'),
-    kdv_haric: bosOlabilir('number', 'KDV hariç toplam (mal/hizmet toplamı, iskonto sonrası)'),
+    mal_hizmet_toplam: bosOlabilir('number', 'Mal/hizmet toplamı (iskonto öncesi brüt toplam)'),
+    kdv_haric: bosOlabilir('number', 'KDV hariç toplam (KDV matrahı, iskonto sonrası)'),
+    kdv_dilimleri: {
+      type: 'array',
+      description: 'KDV oranına göre ayrı yazılmış matrah ve KDV tutarları (her oran için bir satır); yoksa boş liste',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['oran', 'matrah', 'kdv'],
+        properties: {
+          oran: { type: 'number', description: 'KDV yüzdesi, ör. 10' },
+          matrah: { type: 'number', description: 'Bu orandaki KDV matrahı' },
+          kdv: { type: 'number', description: 'Bu orandaki KDV tutarı' }
+        }
+      }
+    },
     iskonto: bosOlabilir('number', 'Toplam iskonto tutarı'),
     kdv: bosOlabilir('number', 'Toplam KDV tutarı'),
     toplam: bosOlabilir('number', 'Ödenecek / KDV dahil genel toplam'),
@@ -99,7 +115,7 @@ const SEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['urun_adi', 'barkod', 'miktar', 'mf', 'birim', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'kdv_tutari', 'tutar'],
+        required: ['urun_adi', 'barkod', 'miktar', 'mf', 'birim', 'birim_fiyat', 'psf', 'iskonto_orani', 'kdv_orani', 'kdv_tutari', 'tutar'],
         properties: {
           urun_adi: { type: 'string', description: 'Ürün adı, faturada yazdığı gibi' },
           barkod: bosOlabilir('string', 'Barkod/GTIN (varsa)'),
@@ -107,6 +123,7 @@ const SEMA = {
           mf: bosOlabilir('number', 'Mal fazlası / bedelsiz miktar (varsa)'),
           birim: bosOlabilir('string', 'Birim, ör. ADET, KUTU'),
           birim_fiyat: bosOlabilir('number', 'KDV hariç birim fiyat'),
+          psf: bosOlabilir('number', 'PSF (perakende satış fiyatı), sütun varsa'),
           iskonto_orani: bosOlabilir('number', 'Satır iskonto yüzdesi, ör. 10 (yüzde 10 için)'),
           kdv_orani: bosOlabilir('number', 'KDV yüzdesi, ör. 10'),
           kdv_tutari: bosOlabilir('number', 'Satırın KDV tutarı'),
@@ -122,6 +139,8 @@ const TALIMAT = `Sen bir Türk eczanesinin alış faturası okuyucususun. Görse
 - Sayıları Türkçe biçimden çevir: "1.234,56" → 1234.56. Yüzdeleri sayı olarak yaz (%10 → 10).
 - Okunamayan veya faturada olmayan alanı null bırak; tahmin etme. Okuyamadığın yerleri notlar'a kısaca yaz.
 - Mal fazlası (MF, bedelsiz) miktarı varsa mf alanına yaz.
+- Faturadaki bütün sayıları ilgili alana yaz: başlıkta mal/hizmet toplamı, toplam iskonto, KDV hariç toplam, her KDV oranı için matrah ve KDV (kdv_dilimleri), genel toplam, vade günü ve vade tarihi; satırda miktar, MF, birim fiyat, PSF, iskonto yüzdesi, KDV yüzdesi, KDV tutarı ve net tutar.
+- Ödeme koşulu (peşin, vadeli, haftalık gibi) yazıyorsa notlar'a dayandığı ifadeyle birlikte kısaca yaz.
 - İade faturası ise belge_tipi "iade", fiyat farkı faturası ise "fiyat_farki", normal alış faturası ise "alis" olsun.
 - Tarih YYYY-MM-DD biçiminde olsun.`;
 
@@ -217,6 +236,7 @@ function normalize(v, qr = null) {
       mf: miktar(k.mf),
       birim: s(k.birim),
       birim_fiyat: tutar(k.birim_fiyat),
+      psf: tutar(k.psf),
       iskonto_orani: oran(k.iskonto_orani),
       kdv_orani: oran(k.kdv_orani),
       kdv_tutari: tutar(k.kdv_tutari),
@@ -230,17 +250,64 @@ function normalize(v, qr = null) {
     fatura_no: s(v && v.fatura_no),
     tarih: s(v && v.tarih) && gecerliGun(s(v.tarih)) ? s(v.tarih) : null,
     vade_tarihi: s(v && v.vade_tarihi) && gecerliGun(s(v.vade_tarihi)) ? s(v.vade_tarihi) : null,
+    vade_gunu: vadeGunu(v && v.vade_gunu),
     ettn: s(v && v.ettn),
     para_birimi: (s(v && v.para_birimi) || 'TRY').toUpperCase().slice(0, 3),
     belge_tipi: belgeTipiNormalize(s(v && v.belge_tipi)),
+    mal_hizmet_toplam: tutar(v && v.mal_hizmet_toplam),
     kdv_haric: tutar(v && v.kdv_haric),
     iskonto: tutar(v && v.iskonto),
+    kdv_dilimleri: kdvDilimleriCoz(v && v.kdv_dilimleri),
     kdv: tutar(v && v.kdv),
     toplam: tutar(v && v.toplam),
     notlar: s(v && v.notlar)
   };
   qrUygula(baslik, qr);
+  vadeTamamla(baslik);
   return { baslik, kalemler };
+}
+
+// Vade gün sayısı: 0..1000 arası tam sayı; yazı gelirse sayıya çevrilir
+function vadeGunu(x) {
+  const n = sayiCoz(x);
+  return n !== null && Number.isInteger(n) && n >= 0 && n <= 1000 ? n : null;
+}
+
+// KDV dilimleri: [{ oran, matrah, kdv }] (dizi ya da veritabanındaki JSON metni). Bozuk satır atılır, aynı oran birleşmez.
+function kdvDilimleriCoz(x) {
+  let liste = x;
+  if (typeof liste === 'string') {
+    try {
+      liste = JSON.parse(liste);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(liste)) return null;
+  const sonuc = [];
+  for (const d of liste.slice(0, 8)) {
+    if (!d || typeof d !== 'object') continue;
+    const oran = sayiCoz(d.oran);
+    const matrah = sayiCoz(d.matrah);
+    const kdv = sayiCoz(d.kdv);
+    if (oran === null || oran < 0 || oran > SINIR.ORAN) continue;
+    if ((matrah === null || Math.abs(matrah) > SINIR.TUTAR) && (kdv === null || Math.abs(kdv) > SINIR.TUTAR)) continue;
+    sonuc.push({ oran: y2(oran), matrah: matrah !== null && Math.abs(matrah) <= SINIR.TUTAR ? y2(matrah) : null, kdv: kdv !== null && Math.abs(kdv) <= SINIR.TUTAR ? y2(kdv) : null });
+  }
+  return sonuc.length ? sonuc : null;
+}
+
+const gunSayisi = (iso) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))) / 86400000;
+// Fatura ve vade tarihi varsa vade günü, vade günü ve fatura tarihi varsa vade tarihi bulunur (yazılı değer ezilmez)
+function vadeTamamla(baslik) {
+  if (baslik.tarih && baslik.vade_tarihi && baslik.vade_gunu === null) {
+    const fark = Math.round(gunSayisi(baslik.vade_tarihi) - gunSayisi(baslik.tarih));
+    if (fark >= 0 && fark <= 1000) baslik.vade_gunu = fark;
+  } else if (baslik.tarih && !baslik.vade_tarihi && baslik.vade_gunu !== null) {
+    const t = new Date((gunSayisi(baslik.tarih) + baslik.vade_gunu) * 86400000).toISOString().slice(0, 10);
+    if (gecerliGun(t)) baslik.vade_tarihi = t;
+  }
+  return baslik;
 }
 
 // QR kesin veridir: bos ya da celisen basliklarda QR kazanir
@@ -251,9 +318,9 @@ function qrUygula(baslik, qr) {
 
 // Kullanicinin elle gonderdigi duzeltme: bozuk alan sessizce bosaltilmaz, hangi alanin yanlis oldugu soylenir
 const BASLIK_METIN = { tedarikci_ad: 'Tedarikçi adı', tedarikci_vkn: 'VKN', fatura_no: 'Fatura no', ettn: 'ETTN', para_birimi: 'Para birimi', notlar: 'Not' };
-const BASLIK_TUTAR = { kdv_haric: 'KDV hariç toplam', iskonto: 'İskonto', kdv: 'KDV', toplam: 'Toplam' };
+const BASLIK_TUTAR = { mal_hizmet_toplam: 'Mal/hizmet toplamı', kdv_haric: 'KDV hariç toplam', iskonto: 'İskonto', kdv: 'KDV', toplam: 'Toplam' };
 const KALEM_SAYI = {
-  miktar: ['miktar', 0, SINIR.MIKTAR], mf: ['MF', 0, SINIR.MIKTAR], birim_fiyat: ['birim fiyat', -SINIR.TUTAR, SINIR.TUTAR],
+  miktar: ['miktar', 0, SINIR.MIKTAR], mf: ['MF', 0, SINIR.MIKTAR], birim_fiyat: ['birim fiyat', -SINIR.TUTAR, SINIR.TUTAR], psf: ['PSF', -SINIR.TUTAR, SINIR.TUTAR],
   iskonto_orani: ['iskonto yüzdesi', 0, SINIR.ORAN], kdv_orani: ['KDV yüzdesi', 0, SINIR.ORAN],
   kdv_tutari: ['KDV tutarı', -SINIR.TUTAR, SINIR.TUTAR], tutar: ['tutar', -SINIR.TUTAR, SINIR.TUTAR]
 };
@@ -274,6 +341,21 @@ function duzeltmeHatasi(b) {
   for (const [alan, ad] of Object.entries(BASLIK_TUTAR)) if (sayiHatasi(b[alan], -SINIR.TUTAR, SINIR.TUTAR)) return `${ad} geçerli bir tutar olmalı`;
   if (!bos(b.tarih) && !(typeof b.tarih === 'string' && gecerliGun(b.tarih.trim()))) return 'Tarih YYYY-AA-GG biçiminde, takvimde olan bir gün olmalı';
   if (!bos(b.vade_tarihi) && !(typeof b.vade_tarihi === 'string' && gecerliGun(b.vade_tarihi.trim()))) return 'Vade tarihi YYYY-AA-GG biçiminde, takvimde olan bir gün olmalı';
+  if (sayiHatasi(b.vade_gunu, 0, 1000) || (!bos(b.vade_gunu) && !Number.isInteger(sayiCoz(b.vade_gunu)))) return 'Vade günü 0-1000 arası tam sayı olmalı';
+  if (!bos(b.kdv_dilimleri)) {
+    let d = b.kdv_dilimleri;
+    if (typeof d === 'string') {
+      try {
+        d = JSON.parse(d);
+      } catch {
+        return 'KDV dilimleri geçersiz';
+      }
+    }
+    if (!Array.isArray(d) || d.length > 8) return 'KDV dilimleri en fazla 8 satırlık liste olmalı';
+    for (const x of d) {
+      if (!x || typeof x !== 'object' || sayiHatasi(x.oran, 0, SINIR.ORAN) || sayiHatasi(x.matrah, -SINIR.TUTAR, SINIR.TUTAR) || sayiHatasi(x.kdv, -SINIR.TUTAR, SINIR.TUTAR)) return 'KDV dilimi (oran, matrah ya da KDV) geçersiz';
+    }
+  }
   if (b.kalemler === undefined) return null;
   if (!Array.isArray(b.kalemler)) return 'Kalemler liste olmalı';
   if (b.kalemler.length > SINIR.KALEM) return `Bir faturada en fazla ${SINIR.KALEM} satır olabilir`;
@@ -290,6 +372,70 @@ function duzeltmeHatasi(b) {
     if (!bos(k.skt) && !(typeof k.skt === 'string' && gecerliGun(k.skt.trim()))) return `${sira}: SKT takvimde olan bir gün olmalı`;
   }
   return null;
+}
+
+// Yeni sayi alanlarinin birbiriyle tutarliligi (kurus tamsayisiyla). Donen her kayit panelde ilgili alani isaretler:
+// { alan, kalem_sira (satir ise), mesaj }
+function tutarsizAlanlar({ baslik, kalemler = [] }) {
+  const liste = [];
+  if (!baslik) return liste;
+  const kurus = (n) => Math.round(Number(n) * 100);
+  const var_ = (n) => n !== null && n !== undefined && n !== '' && Number.isFinite(Number(n));
+  const lira = (k) => (k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const TOL = 5; // kurus: yuvarlama farki
+  const ekle = (alan, mesaj, kalemSira = null) => liste.push({ alan, kalem_sira: kalemSira, mesaj });
+  const dilimler = kdvDilimleriCoz(baslik.kdv_dilimleri) || [];
+  const mal = var_(baslik.mal_hizmet_toplam) ? kurus(baslik.mal_hizmet_toplam) : null;
+  const isk = var_(baslik.iskonto) ? kurus(baslik.iskonto) : 0;
+  const kharic = var_(baslik.kdv_haric) ? kurus(baslik.kdv_haric) : null;
+  const kdv = var_(baslik.kdv) ? kurus(baslik.kdv) : null;
+  const toplam = var_(baslik.toplam) ? kurus(baslik.toplam) : null;
+  if (mal !== null && kharic !== null && Math.abs(mal - isk - kharic) > TOL && Math.abs(mal - kharic) > TOL) {
+    ekle('kdv_haric', `Mal/hizmet toplamı (${lira(mal)} TL) iskontodan sonra KDV hariç toplamla (${lira(kharic)} TL) tutmuyor.`);
+  }
+  if (dilimler.length) {
+    const matrahlar = dilimler.filter((d) => d.matrah !== null);
+    const kdvler = dilimler.filter((d) => d.kdv !== null);
+    if (matrahlar.length === dilimler.length && kharic !== null) {
+      const t = matrahlar.reduce((a, d) => a + kurus(d.matrah), 0);
+      if (Math.abs(t - kharic) > TOL) ekle('kdv_dilimleri', `KDV matrahlarının toplamı (${lira(t)} TL) KDV hariç toplamla (${lira(kharic)} TL) tutmuyor.`);
+    }
+    if (kdvler.length === dilimler.length && kdv !== null) {
+      const t = kdvler.reduce((a, d) => a + kurus(d.kdv), 0);
+      if (Math.abs(t - kdv) > TOL) ekle('kdv_dilimleri', `Oran satırlarındaki KDV toplamı (${lira(t)} TL) toplam KDV ile (${lira(kdv)} TL) tutmuyor.`);
+    }
+    if (matrahlar.length === dilimler.length && kdvler.length === dilimler.length && toplam !== null) {
+      const t = dilimler.reduce((a, d) => a + kurus(d.matrah) + kurus(d.kdv), 0);
+      if (Math.abs(t - toplam) > TOL) ekle('toplam', `Matrah ile KDV toplamı (${lira(t)} TL) genel toplamla (${lira(toplam)} TL) tutmuyor.`);
+    }
+    for (const d of dilimler) {
+      if (d.matrah === null || d.kdv === null) continue;
+      const beklenen = Math.round((kurus(d.matrah) * d.oran) / 100);
+      if (Math.abs(beklenen - kurus(d.kdv)) > Math.max(TOL, Math.abs(beklenen) * 0.005)) ekle('kdv_dilimleri', `%${d.oran} matrahın KDV'si (${lira(beklenen)} TL) yazılı KDV ile (${lira(kurus(d.kdv))} TL) tutmuyor.`);
+    }
+    // Satırlar orana göre toplanınca ilgili matrah çıkmalı (belge iskontosu yoksa)
+    if (!isk) {
+      for (const d of dilimler) {
+        if (d.matrah === null) continue;
+        const ilgili = kalemler.filter((k) => var_(k.kdv_orani) && Number(k.kdv_orani) === d.oran && var_(k.tutar));
+        if (!ilgili.length || ilgili.length !== kalemler.filter((k) => var_(k.kdv_orani) && Number(k.kdv_orani) === d.oran).length) continue;
+        const t = ilgili.reduce((a, k) => a + kurus(k.tutar), 0);
+        if (Math.abs(t - kurus(d.matrah)) > TOL) ekle('kdv_dilimleri', `%${d.oran} satırlarının toplamı (${lira(t)} TL) o orandaki matrahla (${lira(kurus(d.matrah))} TL) tutmuyor.`);
+      }
+    }
+  } else if (kharic !== null && kdv !== null && toplam !== null && Math.abs(kharic + kdv - toplam) > TOL) {
+    ekle('toplam', `KDV hariç toplam ile KDV'nin toplamı (${lira(kharic + kdv)} TL) genel toplamla (${lira(toplam)} TL) tutmuyor.`);
+  }
+  if (var_(baslik.vade_gunu) && baslik.tarih && baslik.vade_tarihi) {
+    const fark = Math.round(gunSayisi(baslik.vade_tarihi) - gunSayisi(baslik.tarih));
+    if (fark !== Number(baslik.vade_gunu)) ekle('vade_gunu', `Vade günü (${baslik.vade_gunu}) fatura ve vade tarihi arasındaki gün sayısıyla (${fark}) tutmuyor.`);
+  }
+  kalemler.forEach((k, i) => {
+    if (var_(k.psf) && var_(k.birim_fiyat) && Number(k.psf) > 0 && Number(k.birim_fiyat) > Number(k.psf) * 1.001) {
+      ekle('psf', `Birim fiyat (${Number(k.birim_fiyat).toFixed(2)}) PSF'den (${Number(k.psf).toFixed(2)}) yüksek.`, i + 1);
+    }
+  });
+  return liste;
 }
 
 // Tutarlilik kontrolleri: kullanicinin bakmasi gereken yerler
@@ -325,6 +471,7 @@ function kontrolEt({ baslik, kalemler }) {
   if (!baslik.fatura_no) uyarilar.push('Fatura numarası okunamadı.');
   if (!baslik.tarih) uyarilar.push('Fatura tarihi okunamadı.');
   if (baslik.tarih && baslik.vade_tarihi && baslik.vade_tarihi < baslik.tarih) uyarilar.push('Vade tarihi fatura tarihinden önce; tarihleri kontrol edin.');
+  for (const t of tutarsizAlanlar({ baslik, kalemler })) uyarilar.push(t.mesaj);
   return uyarilar.slice(0, 20);
 }
 
@@ -596,7 +743,7 @@ function disAktarimOnayiKullan(faturaId, onayId) {
 }
 
 const faturaOkuExports = {
-  qrCoz, sayiCoz, normalize, qrUygula, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni, SEMA,
+  qrCoz, sayiCoz, normalize, qrUygula, kontrolEt, tutarsizAlanlar, kdvDilimleriCoz, vadeTamamla, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni, SEMA,
   yapisalKaynaklar, kaynaklariYaz, elleDuzeltmeKaynaklari, guncelKaynaklar, kaynakGecmisi, okumaKaydiYaz, kaynakOzeti,
   okumaKayitlari, okumaHataKodu, disAktarimOnayiEkle, disAktarimOnayiKullan
 };

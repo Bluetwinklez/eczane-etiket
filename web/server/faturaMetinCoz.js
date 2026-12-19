@@ -383,6 +383,9 @@ function ettnAyristir(satirlar) {
 }
 
 
+const MAL_HIZMET_TOPLAM = /MAL\s*H[İI]ZMET\s*(?:TOPLAM(?:I|\s*TUTARI)?)\s*[:=]?\s*[₺€$]?\s*(\d[\d. ]*[.,]\d{2})(?:\s*(?:TL|TRY|₺))?\s*$/;
+const VADE_GUNU = /(?:\bVADE\s*(?:G[ÜU]N[ÜU]?|S[ÜU]RES[İI])\s*[:=]?\s*(\d{1,4})\b|\bVADE\s*[:=]?\s*(\d{1,3})\s*G[ÜU]N\b|\b(\d{1,3})\s*G[ÜU]N\s*VADE(?:L[İI])?\b)/;
+
 function baslikAyristir(satirlar) {
   let acik_tedarikci_ad = null;
   let sezgisel_tedarikci_ad = null;
@@ -394,6 +397,8 @@ function baslikAyristir(satirlar) {
   const ettn = ettnAyristir(satirlar);
   let para_birimi = 'TRY';
   let kdv_haric = null;
+  let mal_hizmet_toplam = null;
+  let vade_gunu = null;
   let iskonto = null;
   let kdv = null;
   let toplam = null;
@@ -453,9 +458,19 @@ function baslikAyristir(satirlar) {
     if (oranSatiri && oranSatiri[3]) {
       const oran = Number(oranSatiri[1]);
       const tutar = sayiCoz(oranSatiri[3]);
-      if (KDV_ORANLARI.has(oran) && tutar !== null && !kdvOranli.has(oran)) kdvOranli.set(oran, { tutar, i });
+      if (KDV_ORANLARI.has(oran) && tutar !== null && !kdvOranli.has(oran)) kdvOranli.set(oran, { tutar, matrah: sayiCoz(oranSatiri[2]), i });
     }
 
+    if (mal_hizmet_toplam === null) {
+      const mh = ust.match(MAL_HIZMET_TOPLAM);
+      const n = mh ? sayiCoz(mh[1]) : null;
+      if (n !== null) [mal_hizmet_toplam, yer.mal_hizmet_toplam] = [n, i];
+    }
+    if (vade_gunu === null) {
+      const vg = ust.match(VADE_GUNU);
+      const n = vg ? Number(vg[1] ?? vg[2] ?? vg[3]) : null;
+      if (n !== null && Number.isInteger(n) && n >= 0 && n <= 1000) [vade_gunu, yer.vade_gunu] = [n, i];
+    }
     const satirTutarlari = satirTutarlariniAyristir(ust, satirlar[i + 1] || '');
     if (kdv_haric === null && satirTutarlari.kdv_haric !== null) [kdv_haric, yer.kdv_haric] = [satirTutarlari.kdv_haric, i];
     if (iskonto === null && satirTutarlari.iskonto !== null) [iskonto, yer.iskonto] = [satirTutarlari.iskonto, i];
@@ -541,7 +556,7 @@ function baslikAyristir(satirlar) {
     }
   }
   // Birden çok KDV oranı ayrı satırlarda yazılmış, genel KDV toplamı yoksa toplam oranların toplamıdır
-  const kdv_oranlari = [...kdvOranli].map(([oran, d]) => ({ oran, tutar: d.tutar, i: d.i }));
+  const kdv_oranlari = [...kdvOranli].map(([oran, d]) => ({ oran, tutar: d.tutar, matrah: d.matrah, i: d.i }));
   if (kdvOranli.size && !kdvEksik && kdv === null) {
     kdv = y2(kdv_oranlari.reduce((t, d) => t + d.tutar, 0));
     yer.kdv = kdv_oranlari[0].i;
@@ -555,9 +570,11 @@ function baslikAyristir(satirlar) {
     ettn: ettn ? { i: satirlar.findIndex((s) => s.toLowerCase().includes(ettn)) } : null,
     kdv: yer.kdv === undefined ? null : { i: yer.kdv, oranlardan: Boolean(yer.kdv_oranlardan) }
   };
-  for (const alan of ['fatura_no', 'tarih', 'vade_tarihi', 'kdv_haric', 'iskonto', 'para_birimi', 'toplam']) _yer[alan] = yer[alan] === undefined ? null : { i: yer[alan] };
+  for (const alan of ['fatura_no', 'tarih', 'vade_tarihi', 'mal_hizmet_toplam', 'vade_gunu', 'kdv_haric', 'iskonto', 'para_birimi', 'toplam']) _yer[alan] = yer[alan] === undefined ? null : { i: yer[alan] };
   return {
-    tedarikci_ad, tedarikci_vkn, fatura_no, tarih, vade_tarihi, ettn, para_birimi, kdv_haric, iskonto, kdv, toplam, _yer, _kdv_oranlari: kdv_oranlari,
+    tedarikci_ad, tedarikci_vkn, fatura_no, tarih, vade_tarihi, vade_gunu, ettn, para_birimi, mal_hizmet_toplam, kdv_haric, iskonto,
+    kdv_dilimleri: kdv_oranlari.length ? kdv_oranlari.map((d) => ({ oran: d.oran, matrah: d.matrah ?? null, kdv: d.tutar })) : null,
+    kdv, toplam, _yer, _kdv_oranlari: kdv_oranlari,
     _ciplak_toplam: ciplakToplam ? ciplakToplam.tutar : null
   };
 }
@@ -627,6 +644,8 @@ function tekilMiktarBirimKesimi(parcalar) {
 }
 
 // gurultulu: belge gürültülü OCR metni; ürün adı ve sayı kanıtı sıkı denetlenir (çöp satır kalem olmaz)
+const PSF_ETIKETLI = /(?:^|\s)PSF\s*[:=]\s*(\d[\d.,]*)(?=\s|$)/i;
+
 function kalemSatiriCoz(satir, gurultulu = false) {
   const ust = buyukTr(satir);
   if (META_SATIR.test(ust) || ozetSatiriMi(satir)) return null;
@@ -656,6 +675,14 @@ function kalemSatiriCoz(satir, gurultulu = false) {
   });
   calis = calis.replace(SKT_ETIKETLI, (_, tarih) => {
     skt ??= sktTarihBul(tarih);
+    return ' ';
+  });
+  // Etiketli PSF ("PSF: 123,45") sayı sütunlarına karışmasın diye önce ayrılır.
+  let psf = null;
+  calis = calis.replace(PSF_ETIKETLI, (_, tutar) => {
+    const n = sayiCoz(tutar);
+    if (n === null || psf !== null) return ' PSF ';
+    psf = n;
     return ' ';
   });
   // Etiketli KDV ve iskonto oranlarını etiketsiz yüzdelerden önce ayır.
@@ -897,6 +924,7 @@ function kalemSatiriCoz(satir, gurultulu = false) {
     mf,
     birim,
     birim_fiyat,
+    psf,
     iskonto_orani,
     kdv_orani,
     kdv_tutari,
@@ -933,12 +961,12 @@ function adSatiriMi(satir) {
 function ikiSatirKalemCoz(adSatiri, hucreler, toptanci) {
   const urun_adi = adSatiri.replace(/^\s*\d{1,3}[.)]?\s+/, '').trim();
   const meta = { belirsiz: [], duzeltilen: [], hesaplanan: [], iskonto_zinciri: null, barkod_ham: null, iki_satir: true };
-  const kalem = { _meta: meta, urun_adi, barkod: null, miktar: null, mf: null, birim: null, birim_fiyat: null, iskonto_orani: null, kdv_orani: null, kdv_tutari: null, tutar: null, parti_no: null, skt: null };
+  const kalem = { _meta: meta, urun_adi, barkod: null, miktar: null, mf: null, birim: null, birim_fiyat: null, psf: null, iskonto_orani: null, kdv_orani: null, kdv_tutari: null, tutar: null, parti_no: null, skt: null };
   const d = hucreler.map((h) => h.deger);
   kalem.tutar = d[d.length - 1];
   const kdvHucre = hucreler.slice(0, -1).reverse().find((h) => h.yuzde && KDV_ORANLARI.has(h.deger));
   if (toptanci && hucreler.length === 7) {
-    const [, miktar, , dsf, isk, kdv] = d;
+    const [psfHucre, miktar, , dsf, isk, kdv] = d;
     if (Number.isInteger(miktar) && miktar > 0) kalem.miktar = miktar;
     kalem.birim_fiyat = dsf;
     if (KDV_ORANLARI.has(kdv)) kalem.kdv_orani = kdv;
@@ -946,7 +974,8 @@ function ikiSatirKalemCoz(adSatiri, hucreler, toptanci) {
     const tutarKurus = Math.round(kalem.tutar * 100);
     // Sütun sırası doğrulanamıyorsa (miktar × DSF − iskonto ≠ tutar) kontrol istenir
     if (!brut || Math.abs(brut - Math.round(isk * 100) - tutarKurus) > 2) meta.atama_belirsiz = true;
-    else if (isk > 0) {
+    else if (psfHucre >= dsf) kalem.psf = psfHucre;
+    if (brut && !meta.atama_belirsiz && isk > 0) {
       // İskonto tutar olarak yazılır; iki haneli yüzdeye çevrilince tutar kuruşu kayıyorsa birim fiyat net (iskontolu) alınır
       const oran = Math.round((isk * 10000) / (brut / 100)) / 100;
       if (Math.abs(Math.round(brut * (1 - oran / 100)) - tutarKurus) <= 1) kalem.iskonto_orani = oran;
@@ -1419,14 +1448,14 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
 // ---- Alan kaynakları (Paket 18) ----
 // Her kritik alan için okunan değer, orijinal satır metni, sayfa, varsa konum (satır kutusu), okuma yolu ve
 // kontrol gerekçesi. Güven yalnız OCR motorunun ölçtüğü satır güvenidir; ölçüm yoksa boş kalır.
-const BASLIK_KAYNAK_ALANLARI = ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'ettn', 'kdv_haric', 'iskonto', 'kdv', 'toplam'];
+const BASLIK_KAYNAK_ALANLARI = ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'vade_gunu', 'ettn', 'mal_hizmet_toplam', 'kdv_haric', 'iskonto', 'kdv', 'toplam'];
 const ZORUNLU_BASLIK = ['tedarikci_ad', 'fatura_no', 'tarih', 'toplam'];
-const KALEM_KAYNAK_ALANLARI = ['urun_adi', 'barkod', 'miktar', 'mf', 'birim', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'kdv_tutari', 'tutar', 'parti_no', 'skt'];
+const KALEM_KAYNAK_ALANLARI = ['urun_adi', 'barkod', 'miktar', 'mf', 'birim', 'birim_fiyat', 'psf', 'iskonto_orani', 'kdv_orani', 'kdv_tutari', 'tutar', 'parti_no', 'skt'];
 const DEVAM_ALANLARI = new Set(['barkod', 'parti_no', 'skt']);
 const DUSUK_OCR_GUVENI = 75;
 const ALAN_ADI = {
   tedarikci_ad: 'Satıcı adı', tedarikci_vkn: 'Satıcı VKN', fatura_no: 'Fatura no', tarih: 'Fatura tarihi', vade_tarihi: 'Vade tarihi',
-  ettn: 'ETTN', kdv_haric: 'KDV hariç toplam', iskonto: 'Toplam iskonto', kdv: 'Toplam KDV', toplam: 'Ödenecek tutar'
+  ettn: 'ETTN', vade_gunu: 'Vade günü', mal_hizmet_toplam: 'Mal/hizmet toplamı', kdv_haric: 'KDV hariç toplam', iskonto: 'Toplam iskonto', kdv: 'Toplam KDV', toplam: 'Ödenecek tutar'
 };
 const ayniDeger = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.round(a * 100) === Math.round(b * 100) : String(a) === String(b));
 const lira = (n) => Number(n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
