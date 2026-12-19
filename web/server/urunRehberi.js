@@ -99,7 +99,8 @@ const hata = (m) => Object.assign(new Error(m), { kullanici: true });
 
 async function yapayZekaIleOlustur(ilac, client) {
   const { anahtarBilgisi } = require('./asistanAnahtar');
-  const { varsayilanIstemci, MODEL } = require('./asistan');
+  const { MODEL } = require('./asistan');
+  const { varsayilanIstemci } = require('./yzIstemci');
   const istemci = client || varsayilanIstemci();
   const { saglayici, model } = anahtarBilgisi();
   const istem = `${urunTanimi(ilac)}\n\nBu ürün için eczane ürün rehberini hazırla.`;
