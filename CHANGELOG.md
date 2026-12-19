@@ -5,6 +5,17 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.58]
+
+### Fatura
+
+- Okutulan faturalar peşin, vadeli ve haftalık ödemeli olarak kendiliğinden ayrılıyor; neye dayanarak karar verildiği onay ekranında yazıyor ve isterseniz değiştirebilirsiniz.
+- Peşin fatura tedarikçi hesabına borç ve ödeme olarak birlikte işleniyor; vadeli ve haftalık borçlar açık kalıyor. Tedarikçiye varsayılan ödeme şekli ve haftalık ödeme günü girilebiliyor.
+- Faturalar ekranına ödeme şekli süzgeci ve "Gecikmiş", "Bu hafta ödenecek" hızlı süzgeçleri, Ödemeler sekmesine 4 haftalık ödeme takvimi, ana sayfaya ve telefona "Yaklaşan ödemeler" eklendi.
+- Yanlışlıkla stoğa alınan bir faturanın stok girişi artık "Stok girişini geri al" düğmesiyle geri alınabiliyor: ürünler stoktan düşülür, tedarikçi borcu ters kayıtla kapanır, kayıt silinmez.
+- Ürünlerden satılan varsa geri alma yapılmaz ve hangi ürünün yetmediği yazılır.
+- Geri alınan fatura düzenlenip yeniden stoğa alınabilir ya da iptal edilebilir.
+
 ## [1.14.57]
 
 ### Fatura
