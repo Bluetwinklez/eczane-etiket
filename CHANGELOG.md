@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.57]
+
+### Fatura
+
+- Telefondaki fatura ayrıntısından "Cariye işle", "İptal et" ve "Stok girişini geri al" yapılabiliyor; her biri onay ister ve sonucu bildirir.
+- Telefonda faturayı stoğa alırken bağlantı koparsa yeniden denemek aynı kaydı verir, stok iki kez girmez.
+- Telefona "Depo cari" ekranı eklendi: deponun bakiyesi ve son hareketleri görülür.
+
 ## [1.14.56]
 
 ### Fatura
