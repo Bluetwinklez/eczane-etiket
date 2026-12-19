@@ -5,6 +5,10 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.75]
+
+- Başlatma, sağlık kontrolü ve durdurma işlemleri artık web/.env dosyasındaki port ayarlarını kullanıyor.
+
 ## [1.14.74]
 
 ### Fatura
