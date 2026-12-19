@@ -3,6 +3,9 @@
 // Güvenlik: yalnızca sabit GitHub deposunun yayın dosyaları indirilir (yönlendirme yalnızca GitHub varlık
 // sunucularına), SHA-256 tutmazsa dosya silinir, eski ya da aynı sürüme dönülmez, kurulumdan önce
 // doğrulanmış veritabanı yedeği alınır. Ağ, yedek ve kurulum adımları testte sahtelenebilir (ayarla()).
+// Otomatik güncelleme (varsayılan açık): yeni sürüm, ayarlanan gece penceresinde (02:00–05:00) aynı güncelle()
+// akışıyla kurulur; son 15 dakikada satış/kasa hareketi ya da son 10 dakikada kullanıcı işlemi varsa beklenir,
+// bir sürüm 2 kez başarısız olursa o sürüm için otomatik deneme durur.
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
@@ -11,6 +14,14 @@ const crypto = require('node:crypto');
 const surum = require('./surum');
 
 const ALTI_SAAT = 6 * 60 * 60 * 1000;
+const PENCERE_KONTROL_ARALIGI = 30 * 60 * 1000;
+const SATIS_BEKLEME = 15 * 60 * 1000;
+const KULLANICI_BEKLEME = 10 * 60 * 1000;
+const BASARISIZ_BEKLEME = 24 * 60 * 60 * 1000;
+const EN_COK_OTOMATIK_HATA = 2;
+const OTOMATIK_KULLANICI = 'otomatik';
+const VARSAYILAN_OTOMATIK = Object.freeze({ acik: true, baslangic: '02:00', bitis: '05:00' });
+const SAAT_DENETIMI = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const ELLE_KONTROL_ARALIGI = 60 * 1000;
 const BEKLEYEN_ZAMAN_ASIMI = 30 * 60 * 1000;
 const EN_BUYUK_KURULUM = 600 * 1024 * 1024;
@@ -220,24 +231,172 @@ async function kontrolEt({ elle = false } = {}) {
   return kontrolSozu;
 }
 
-function onbellekTaze() {
+function onbellekTaze(sure = ALTI_SAAT) {
   const t = Date.parse(durum.son_kontrol);
-  return Number.isFinite(t) && ayar.simdi() - t < ALTI_SAAT && ayar.simdi() >= t;
+  return Number.isFinite(t) && ayar.simdi() - t < sure && ayar.simdi() >= t;
+}
+
+// Pencere içinde yeni sürüm gün içinde yayınlansa da o gece kurulsun diye daha sık denetlenir.
+function kontrolSuresi() {
+  const a = otomatikAyar();
+  return a.acik && pencereIcinde(a) ? PENCERE_KONTROL_ARALIGI : ALTI_SAAT;
+}
+
+async function zamanlayiciAdimi() {
+  bekleyeniSonuclandir();
+  if (!onbellekTaze(kontrolSuresi())) await kontrolEt().catch(() => {});
+  return otomatikDene();
 }
 
 function zamanlayiciBaslat() {
   if (zamanlayici) return zamanlayici;
   onbellekOku();
   bekleyeniSonuclandir();
-  setTimeout(() => {
-    if (!onbellekTaze()) kontrolEt().catch(() => {});
-  }, 30 * 1000).unref();
-  zamanlayici = setInterval(() => {
-    bekleyeniSonuclandir();
-    if (!onbellekTaze()) kontrolEt().catch(() => {});
-  }, 15 * 60 * 1000);
+  const adim = () => zamanlayiciAdimi().catch((hata) => console.warn('Otomatik güncelleme adımı:', hata.message));
+  setTimeout(adim, 30 * 1000).unref();
+  zamanlayici = setInterval(adim, 15 * 60 * 1000);
   zamanlayici.unref();
   return zamanlayici;
+}
+
+// ---- Otomatik güncelleme ----
+function otomatikAyarCoz(metin) {
+  let v = null;
+  try {
+    v = metin ? JSON.parse(metin) : null;
+  } catch { /* bozuk ayar varsayılana döner */ }
+  if (!v || typeof v !== 'object') return { ...VARSAYILAN_OTOMATIK };
+  const saatGecerli = SAAT_DENETIMI.test(v.baslangic) && SAAT_DENETIMI.test(v.bitis) && v.baslangic !== v.bitis;
+  return {
+    acik: v.acik !== false,
+    baslangic: saatGecerli ? v.baslangic : VARSAYILAN_OTOMATIK.baslangic,
+    bitis: saatGecerli ? v.bitis : VARSAYILAN_OTOMATIK.bitis
+  };
+}
+
+function otomatikAyar() {
+  return otomatikAyarCoz(db().ayarOku('guncelleme_otomatik'));
+}
+
+// Yalnızca yönetici çağırır (rota denetler). Kayıt anında geçerli olur; yeniden başlatma gerekmez.
+function otomatikAyarKaydet(girdi = {}) {
+  const eski = otomatikAyar();
+  const yeni = { ...eski };
+  if (girdi.acik !== undefined) {
+    if (typeof girdi.acik !== 'boolean') throw new GuncellemeHatasi('Otomatik güncelleme açık ya da kapalı olmalı.', 'gecersiz_ayar', 400);
+    yeni.acik = girdi.acik;
+  }
+  for (const alan of ['baslangic', 'bitis']) {
+    if (girdi[alan] === undefined) continue;
+    if (typeof girdi[alan] !== 'string' || !SAAT_DENETIMI.test(girdi[alan])) throw new GuncellemeHatasi('Saat SS:DD biçiminde olmalı.', 'gecersiz_ayar', 400);
+    yeni[alan] = girdi[alan];
+  }
+  if (yeni.baslangic === yeni.bitis) throw new GuncellemeHatasi('Başlangıç ve bitiş saati aynı olamaz.', 'gecersiz_ayar', 400);
+  db().ayarYaz('guncelleme_otomatik', JSON.stringify(yeni));
+  return yeni;
+}
+
+const dakikaya = (saat) => Number(saat.slice(0, 2)) * 60 + Number(saat.slice(3, 5));
+
+// Bilgisayarın yerel saatine göre; bitiş başlangıçtan küçükse pencere gece yarısını aşar (ör. 23:00–02:00).
+function pencereIcinde(a, an = ayar.simdi()) {
+  const t = new Date(an);
+  const d = t.getHours() * 60 + t.getMinutes();
+  const bas = dakikaya(a.baslangic);
+  const bit = dakikaya(a.bitis);
+  return bas < bit ? d >= bas && d < bit : d >= bas || d < bit;
+}
+
+// SQLite datetime('now') biçimi (UTC).
+const sqliteZaman = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+
+// Satış/kasa hareketi ya da kullanıcının veri değiştiren isteği yakın zamanda olduysa kurulum ertelenir.
+// İleri tarihli kayıtlar (ör. Medula aktarımı öğlen 12:00 yazar) yanlışlıkla engellemesin diye üst sınır vardır.
+function mesgulMu(an = ayar.simdi()) {
+  const ust = sqliteZaman(an + 5 * 60 * 1000);
+  const satisSiniri = sqliteZaman(an - SATIS_BEKLEME);
+  const { db: v } = db();
+  const satis = v.prepare('SELECT 1 FROM satislar WHERE tarih >= ? AND tarih <= ? LIMIT 1').get(satisSiniri, ust)
+    || v.prepare('SELECT 1 FROM kasa_hareketleri WHERE tarih >= ? AND tarih <= ? LIMIT 1').get(satisSiniri, ust);
+  if (satis) return { kod: 'son_satis', mesaj: 'Son 15 dakikada satış ya da kasa hareketi var' };
+  const kullanici = v.prepare(`SELECT 1 FROM islem_kayitlari
+    WHERE tarih >= ? AND tarih <= ? AND kullanici_id IS NOT NULL
+      AND yol NOT LIKE '/api/sistem/guncelleme%' AND yol NOT LIKE '/api/sistem/istemci-hata%' LIMIT 1`)
+    .get(sqliteZaman(an - KULLANICI_BEKLEME), ust);
+  if (kullanici) return { kod: 'kullanici_etkin', mesaj: 'Son 10 dakikada programda işlem yapıldı' };
+  return null;
+}
+
+// Aynı sürüm için tekrar deneme döngüsü yok: 24 saat içinde başarısızsa beklenir, 2 başarısızlıktan sonra durur.
+function surumHatalari(hedef) {
+  const hatalar = gecmis().filter((g) => g.yeni === hedef && g.sonuc === 'basarisiz');
+  const son = hatalar.reduce((enYeni, g) => Math.max(enYeni, Date.parse(g.zaman) || 0), 0);
+  return { sayi: hatalar.length, son };
+}
+
+function hedefAdi(sonuc, tur) {
+  const uzak = sonuc && sonuc.uzak;
+  if (!uzak) return null;
+  return tur === 'sihirbaz' ? uzak.etiket : uzak.kisa;
+}
+
+// Otomatik kurulumun şimdi başlayıp başlayamayacağını söyler. engel: { kod, mesaj } ya da null.
+function otomatikEngel({ ayarlar = otomatikAyar(), an = ayar.simdi(), mesgulDenetle = true } = {}) {
+  if (!ayarlar.acik) return { kod: 'kapali', mesaj: 'Otomatik güncelleme kapalı' };
+  if (ayar.platform !== 'win32') return { kod: 'platform', mesaj: 'Otomatik güncelleme yalnızca Windows kurulumunda çalışır' };
+  const tur = kurulumTuru(ayar.surumFn());
+  if (tur === 'bilinmiyor') return { kod: 'kurulum_bilinmiyor', mesaj: 'Kurulum türü bilinmiyor; güncelleme elle yapılmalı' };
+  const hedef = durum.sonuc && durum.sonuc.durum === 'yeni_surum_var' ? hedefAdi(durum.sonuc, tur) : null;
+  if (!hedef) return { kod: 'yeni_surum_yok', mesaj: 'Yeni sürüm yok' };
+  const h = surumHatalari(hedef);
+  if (h.sayi >= EN_COK_OTOMATIK_HATA) return { kod: 'durduruldu', mesaj: `${hedef} sürümü ${h.sayi} kez kurulamadı; otomatik deneme durduruldu, elle güncelleyin` };
+  if (h.sayi && an - h.son < BASARISIZ_BEKLEME) return { kod: 'yakinda_basarisiz', mesaj: `${hedef} sürümü son 24 saatte kurulamadı; yarın yeniden denenecek` };
+  if (islemSuruyor() || jsonOku('guncelleme_bekleyen', null)) return { kod: 'suruyor', mesaj: 'Bir güncelleme zaten sürüyor' };
+  if (!pencereIcinde(ayarlar, an)) return { kod: 'pencere_disi', mesaj: `Güncelleme ${ayarlar.baslangic}–${ayarlar.bitis} arasında yapılır` };
+  if (mesgulDenetle) {
+    const m = mesgulMu(an);
+    if (m) return m;
+  }
+  return null;
+}
+
+let otomatikSuruyor = false;
+
+// Zamanlayıcıdan çağrılır; koşullar uygunsa yöneticinin "Şimdi güncelle" düğmesiyle aynı akışı başlatır.
+async function otomatikDene() {
+  if (otomatikSuruyor) return { basladi: false, engel: { kod: 'suruyor' } };
+  otomatikSuruyor = true;
+  try {
+    const engel = otomatikEngel();
+    if (engel) return { basladi: false, engel };
+    const hedef = hedefAdi(durum.sonuc, kurulumTuru(ayar.surumFn()));
+    console.error(`Otomatik güncelleme başlıyor: ${hedef}`);
+    try {
+      return await guncelle({ hedef, kullanici: OTOMATIK_KULLANICI, otomatik: true });
+    } catch (hata) {
+      if (!(hata instanceof GuncellemeHatasi)) throw hata;
+      console.warn('Otomatik güncelleme başlamadı:', hata.message);
+      return { basladi: false, engel: { kod: hata.kod, mesaj: hata.message } };
+    }
+  } finally {
+    otomatikSuruyor = false;
+  }
+}
+
+// Arayüz için: ayar, şu anki engel ve yeni sürüm bekliyorsa ne zaman kurulacağı.
+function otomatikDurum() {
+  const a = otomatikAyar();
+  const engel = otomatikEngel({ ayarlar: a, mesgulDenetle: false });
+  const bekliyor = Boolean(engel && engel.kod === 'pencere_disi');
+  const pencereSimdi = a.acik && pencereIcinde(a);
+  const basSaat = Number(a.baslangic.slice(0, 2));
+  return {
+    ...a,
+    pencere_icinde: pencereSimdi,
+    // sonraki: 'simdi' (pencere açık, koşullar uygunsa birkaç dakikada başlar), 'bu_gece' ya da 'pencerede'
+    sonraki: !engel ? 'simdi' : (bekliyor ? (basSaat >= 18 || basSaat < 6 ? 'bu_gece' : 'pencerede') : null),
+    engel: engel && !['kapali', 'yeni_surum_yok', 'pencere_disi'].includes(engel.kod) ? engel : null
+  };
 }
 
 // ---- Durum (API) ----
@@ -283,7 +442,8 @@ async function durumGetir() {
     guncellenebilir: guncellenebilirMi(s, tur),
     islem: islem ? { asama: islem.asama, mesaj: islem.hata || ASAMA_METNI[islem.asama], hedef: islem.hedef, baslangic: islem.baslangic } : null,
     bekleyen: bekleyen && typeof bekleyen === 'object' ? { yeni: bekleyen.yeni, eski: bekleyen.eski, zaman: bekleyen.zaman } : null,
-    gecmis: gecmis()
+    gecmis: gecmis(),
+    otomatik: otomatikDurum()
   };
 }
 
@@ -384,7 +544,10 @@ function bekleyeniSonuclandir() {
     aciklama = kod === null ? 'Kurulum sonucu alınamadı' : `Kurulum çıkış kodu ${kod}`;
     if (kod === 0 && b.tur === 'sihirbaz') aciklama = 'Kurulum bitti ama sürüm değişmedi';
   }
-  gecmiseYaz({ tur: b.tur, eski: b.eski, yeni: b.tur === 'sihirbaz' ? b.yeni : yerelSurumAdi(yerel), sonuc: basarili ? 'basarili' : 'basarisiz', aciklama, kullanici: b.kullanici || null });
+  gecmiseYaz({
+    tur: b.tur, eski: b.eski, yeni: b.tur === 'sihirbaz' || !basarili ? b.yeni : yerelSurumAdi(yerel),
+    sonuc: basarili ? 'basarili' : 'basarisiz', aciklama, kullanici: b.kullanici || null, otomatik: b.otomatik === true
+  });
   klasorSil(b.klasor);
   if (islem && islem.asama === 'yeniden_basliyor') islem = null;
   return null;
@@ -396,7 +559,7 @@ function asama(ad) {
   console.error(`Güncelleme: ${ASAMA_METNI[ad]}`);
 }
 
-async function sihirbazAdimlari(uzak, yerel, kullanici) {
+async function sihirbazAdimlari(uzak, yerel, kullanici, otomatik) {
   const klasor = await fsp.mkdtemp(path.join(ayar.geciciKok, GECICI_ONEK));
   let devret = false;
   try {
@@ -420,7 +583,7 @@ async function sihirbazAdimlari(uzak, yerel, kullanici) {
     asama('yedek');
     await yedekAdimi();
     asama('kuruluyor');
-    db().ayarYaz('guncelleme_bekleyen', JSON.stringify({ tur: 'sihirbaz', eski: yerel.etiket, yeni: uzak.etiket, klasor, zaman: zaman(), kullanici }));
+    db().ayarYaz('guncelleme_bekleyen', JSON.stringify({ tur: 'sihirbaz', eski: yerel.etiket, yeni: uzak.etiket, klasor, zaman: zaman(), kullanici, otomatik }));
     try {
       await ayar.baslatici({ tur: 'sihirbaz', klasor, kurulumDosyasi, kok: ayar.kok });
     } catch (hata) {
@@ -434,14 +597,14 @@ async function sihirbazAdimlari(uzak, yerel, kullanici) {
   }
 }
 
-async function gitAdimlari(uzak, yerel, kullanici) {
+async function gitAdimlari(uzak, yerel, kullanici, otomatik) {
   const klasor = await fsp.mkdtemp(path.join(ayar.geciciKok, GECICI_ONEK));
   let devret = false;
   try {
     asama('yedek');
     await yedekAdimi();
     asama('kuruluyor');
-    db().ayarYaz('guncelleme_bekleyen', JSON.stringify({ tur: 'git', eski: yerel.kisa, eskiCommit: yerel.commit, yeni: uzak.kisa, klasor, zaman: zaman(), kullanici }));
+    db().ayarYaz('guncelleme_bekleyen', JSON.stringify({ tur: 'git', eski: yerel.kisa, eskiCommit: yerel.commit, yeni: uzak.kisa, klasor, zaman: zaman(), kullanici, otomatik }));
     try {
       await ayar.baslatici({ tur: 'git', klasor, kok: ayar.kok });
     } catch (hata) {
@@ -468,7 +631,8 @@ async function yedekAdimi() {
 }
 
 // Yalnızca yönetici çağırır (rota denetler). hedef: kullanıcının pencerede gördüğü sürüm; arada değiştiyse durur.
-async function guncelle({ hedef, kullanici } = {}) {
+async function guncelle({ hedef, kullanici, otomatik = false } = {}) {
+  otomatik = otomatik === true;
   if (islemSuruyor()) throw new GuncellemeHatasi('Bir güncelleme zaten sürüyor.', 'suruyor');
   if (jsonOku('guncelleme_bekleyen', null)) throw new GuncellemeHatasi('Önceki güncellemenin sonucu bekleniyor.', 'suruyor');
   if (ayar.platform !== 'win32') throw new GuncellemeHatasi('Tek tıkla güncelleme yalnızca Windows kurulumunda kullanılabilir.', 'platform');
@@ -499,10 +663,10 @@ async function guncelle({ hedef, kullanici } = {}) {
     throw hata;
   }
   const adimlar = tur === 'sihirbaz' ? sihirbazAdimlari : gitAdimlari;
-  islemSozu = adimlar(uzak, yerel, kullanici).catch((hata) => {
+  islemSozu = adimlar(uzak, yerel, kullanici, otomatik).catch((hata) => {
     const mesaj = hata instanceof GuncellemeHatasi ? hata.message : 'Güncelleme tamamlanamadı: ' + hata.message;
     islem = { ...islem, asama: 'hata', hata: mesaj };
-    gecmiseYaz({ tur, eski: yerelSurumAdi(yerel), yeni: tur === 'sihirbaz' ? uzak.etiket : uzak.kisa, sonuc: 'basarisiz', aciklama: mesaj, kullanici: kullanici || null });
+    gecmiseYaz({ tur, eski: yerelSurumAdi(yerel), yeni: tur === 'sihirbaz' ? uzak.etiket : uzak.kisa, sonuc: 'basarisiz', aciklama: mesaj, kullanici: kullanici || null, otomatik });
   });
   return { basladi: true, hedef: tur === 'sihirbaz' ? uzak.etiket : uzak.kisa };
 }
@@ -515,7 +679,13 @@ module.exports = {
   guncelle,
   zamanlayiciBaslat,
   bekleyeniSonuclandir,
+  otomatikAyar,
+  otomatikAyarCoz,
+  otomatikAyarKaydet,
+  otomatikDurum,
+  otomatikDene,
+  zamanlayiciAdimi,
   sonIslem: () => islemSozu,
   GuncellemeHatasi,
-  _ic: { indir, adresDenetle, ozetCoz, varsayilanBaslatici, varsayilanYedek, guvenliYol, GECICI_ONEK }
+  _ic: { pencereIcinde, mesgulMu, otomatikEngel, indir, adresDenetle, ozetCoz, varsayilanBaslatici, varsayilanYedek, guvenliYol, GECICI_ONEK }
 };

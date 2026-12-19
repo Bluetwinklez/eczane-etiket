@@ -571,6 +571,20 @@ const Guncelleme = (() => {
     kart.innerHTML = `
       <h3>${UI.esc(WebDil.t('Güncelleme'))}</h3>
       <p class="form-ipucu" data-ayar-aciklama>${UI.esc(WebDil.t('Eczam yeni sürümü açılışta ve 6 saatte bir kendisi denetler. Yönetici tek tıkla kurabilir; önce veritabanı yedeği alınır.'))}</p>
+      <fieldset data-g-oto style="border:1px solid var(--border);border-radius:8px;padding:8px 12px;margin:8px 0">
+        <legend>${UI.esc(WebDil.t('Güncelleme biçimi'))}</legend>
+        <label style="display:block"><input type="radio" name="g-bicim" value="otomatik"> ${UI.esc(WebDil.t('Otomatik güncelleme'))}</label>
+        <small class="form-ipucu" style="display:block;margin:0 0 6px 24px">${UI.esc(WebDil.t('Yeni sürüm, aşağıdaki saatlerde kasada işlem yokken kendiliğinden kurulur.'))}</small>
+        <label style="display:block"><input type="radio" name="g-bicim" value="elle"> ${UI.esc(WebDil.t('Elle güncelleme'))}</label>
+        <small class="form-ipucu" style="display:block;margin:0 0 6px 24px">${UI.esc(WebDil.t('Yalnızca “Şimdi güncelle” düğmesiyle kurulur.'))}</small>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap" data-g-pencere>
+          <label>${UI.esc(WebDil.t('Saat aralığı'))} <input type="time" data-g-bas required></label>
+          <span aria-hidden="true">–</span>
+          <input type="time" data-g-bit required aria-label="${UI.esc(WebDil.t('Bitiş saati'))}">
+          <button type="button" class="secondary" data-g-pencere-kaydet>${UI.esc(WebDil.t('Saati kaydet'))}</button>
+        </div>
+        <p class="form-ipucu" data-g-oto-durum role="status" style="margin:6px 0 0"></p>
+      </fieldset>
       <table><tbody>
         ${satir(WebDil.t('Kurulu sürüm'), d.kurulu_surum)}
         ${satir(WebDil.t('Son sürüm'), yeniSurumAdi(d) || (d.durum === 'guncel' ? d.kurulu_surum : '-'))}
@@ -586,7 +600,7 @@ const Guncelleme = (() => {
       </div>
       <h4 style="margin:14px 0 6px">${UI.esc(WebDil.t('Güncelleme geçmişi'))}</h4>
       ${d.gecmis.length ? `<table><thead><tr><th>${UI.esc(WebDil.t('Tarih'))}</th><th>${UI.esc(WebDil.t('Sürüm'))}</th><th>${UI.esc(WebDil.t('Sonuç'))}</th></tr></thead><tbody>
-        ${d.gecmis.map((g) => `<tr><td>${UI.esc(tarihYaz(g.zaman))}</td><td>${UI.esc(g.eski || '?')} → ${UI.esc(g.yeni || '?')}</td>
+        ${d.gecmis.map((g) => `<tr><td>${UI.esc(tarihYaz(g.zaman))}</td><td>${UI.esc(g.eski || '?')} → ${UI.esc(g.yeni || '?')}${g.otomatik ? `<br><small class="form-ipucu">${UI.esc(WebDil.t('Otomatik'))}</small>` : ''}</td>
           <td><span class="badge ${g.sonuc === 'basarili' ? 'ok' : 'warn'}">${UI.esc(WebDil.t(sonucMetni[g.sonuc] || g.sonuc))}</span>${g.aciklama ? `<br><small class="form-ipucu">${UI.esc(g.aciklama)}</small>` : ''}</td></tr>`).join('')}
       </tbody></table>` : `<p class="form-ipucu">${UI.esc(WebDil.t('Henüz güncelleme yapılmadı.'))}</p>`}`;
     kart.querySelector('[data-g-kontrol]').addEventListener('click', async (e) => {
@@ -600,6 +614,77 @@ const Guncelleme = (() => {
       }
     });
     kart.querySelector('[data-g-ac]')?.addEventListener('click', () => pencereAc(d));
+    otomatikCiz(kart, d);
+  }
+
+  function otomatikMetni(d) {
+    const o = d.otomatik;
+    if (!o) return '';
+    if (!o.acik) return WebDil.t('Elle güncelleme seçili: yeni sürüm yalnızca “Şimdi güncelle” ile kurulur.');
+    const aralik = `${o.baslangic}–${o.bitis}`;
+    if (o.engel) return WebDil.t('Otomatik güncelleme bekliyor') + ': ' + WebDil.t(o.engel.mesaj);
+    if (d.durum !== 'yeni_surum_var') return WebDil.t('Yeni sürüm çıktığında {aralik} arasında kendiliğinden kurulur.', { aralik });
+    if (o.sonraki === 'simdi') return WebDil.t('Sonraki otomatik güncelleme: şimdi ({aralik} arasında)', { aralik });
+    if (o.sonraki === 'bu_gece') return WebDil.t('Sonraki otomatik güncelleme: bu gece {aralik}', { aralik });
+    return WebDil.t('Sonraki otomatik güncelleme: {aralik}', { aralik });
+  }
+
+  // Otomatik / elle seçimi: yalnız yönetici değiştirir; değişiklik hemen kaydedilir ve geçerli olur.
+  function otomatikCiz(kart, d) {
+    const alan = kart.querySelector('[data-g-oto]');
+    if (!alan || !d.otomatik) {
+      alan?.remove();
+      return;
+    }
+    const o = d.otomatik;
+    const durumYaz = (veri) => {
+      const p = alan.querySelector('[data-g-oto-durum]');
+      p.replaceChildren();
+      if (veri.otomatik?.engel?.kod === 'durduruldu') p.append(eleman('span', WebDil.t('Dikkat'), 'badge warn'), ' ');
+      p.append(otomatikMetni(veri));
+    };
+    for (const r of alan.querySelectorAll('input[name="g-bicim"]')) r.checked = (r.value === 'otomatik') === o.acik;
+    alan.querySelector('[data-g-bas]').value = o.baslangic;
+    alan.querySelector('[data-g-bit]').value = o.bitis;
+    alan.querySelector('[data-g-pencere]').hidden = !o.acik;
+    durumYaz(d);
+    if (!yonetici()) {
+      for (const g of alan.querySelectorAll('input, button')) g.disabled = true;
+      alan.querySelector('[data-g-pencere-kaydet]').hidden = true;
+      return;
+    }
+    const kaydet = async (govde) => {
+      const ogeler = [...alan.querySelectorAll('input, button')];
+      for (const g of ogeler) g.disabled = true;
+      try {
+        const yeni = await Api.put(API + '/otomatik', govde);
+        rozetGuncelle(yeni);
+        alan.querySelector('[data-g-pencere]').hidden = !yeni.otomatik.acik;
+        durumYaz(yeni);
+        UI.toast(WebDil.t('Güncelleme ayarı kaydedildi'), 'success');
+      } catch (err) {
+        UI.toast(err.message, 'error');
+        for (const r of alan.querySelectorAll('input[name="g-bicim"]')) r.checked = (r.value === 'otomatik') === o.acik;
+      } finally {
+        for (const g of ogeler) g.disabled = false;
+      }
+    };
+    for (const r of alan.querySelectorAll('input[name="g-bicim"]')) {
+      r.addEventListener('change', () => {
+        if (!r.checked) return;
+        o.acik = r.value === 'otomatik';
+        kaydet({ acik: o.acik });
+      });
+    }
+    alan.querySelector('[data-g-pencere-kaydet]').addEventListener('click', () => {
+      const baslangic = alan.querySelector('[data-g-bas]').value;
+      const bitis = alan.querySelector('[data-g-bit]').value;
+      if (!baslangic || !bitis || baslangic === bitis) {
+        UI.toast(WebDil.t('Geçerli bir saat aralığı girin.'), 'error');
+        return;
+      }
+      kaydet({ baslangic, bitis });
+    });
   }
 
   function baslat(k) {

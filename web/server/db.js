@@ -40,7 +40,8 @@ const KAYDA_ACIK_AYARLAR = new Map([
   ['yonetici_iki_adim_zorunlu', (v) => v === '1'],
   ['https_yonlendirme', (v) => require('./tls').YONLENDIRME_MODLARI.includes(v) ? v : 'yerel'],
   ['kvkk_saklama_yili', (v) => /^\d{1,3}$/.test(v) && Number(v) <= 100 ? Number(v) : null],
-  ['donem_kilidi', (v) => require('./zaman').GUN_DENETIMI.test(v) ? v : null]
+  ['donem_kilidi', (v) => require('./zaman').GUN_DENETIMI.test(v) ? v : null],
+  ['guncelleme_otomatik', (v) => require('./guncellemeServisi').otomatikAyarCoz(v)]
 ]);
 // Şube anahtarlı ayarlar: faturaları yapay zekâ ile okuma kalıcı izni (faturaYzIzni.js); kayda yalnız açık/kapalı girer
 const KAYDA_ACIK_ONEKLI = [

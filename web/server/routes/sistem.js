@@ -334,14 +334,32 @@ router.post('/guncelleme/kontrol', requireRole('admin', 'eczaci'), async (req, r
   res.set('Cache-Control', 'no-store').json(await guncellemeServisi.durumGetir());
 });
 
-// Tek tıkla güncelleme yalnızca yöneticinin, aynı kökenden gelen isteğiyle başlar.
-router.post('/guncelleme/baslat', requireRole('admin'), async (req, res) => {
+function ayniKokenMi(req) {
   const koken = req.get('Origin');
   let kokenHost = null;
   try {
     kokenHost = koken ? new URL(koken).host.toLowerCase() : null;
   } catch { /* geçersiz köken reddedilir */ }
-  if (!kokenHost || kokenHost !== String(req.get('Host') || '').toLowerCase()) {
+  return Boolean(kokenHost) && kokenHost === String(req.get('Host') || '').toLowerCase();
+}
+
+// Otomatik / elle güncelleme seçimi ve saat penceresi: yalnız yönetici değiştirir, kayıt anında geçerli olur.
+router.put('/guncelleme/otomatik', requireRole('admin'), async (req, res) => {
+  if (!ayniKokenMi(req)) return res.status(403).json({ error: 'Ayar yalnızca Eczam ekranından değiştirilebilir.', kod: 'gecersiz_koken' });
+  if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabında kullanılamaz' });
+  const b = req.body || {};
+  try {
+    guncellemeServisi.otomatikAyarKaydet({ acik: b.acik, baslangic: b.baslangic, bitis: b.bitis });
+  } catch (hata) {
+    if (!(hata instanceof guncellemeServisi.GuncellemeHatasi)) throw hata;
+    return res.status(hata.durumKodu).json({ error: hata.message, kod: hata.kod });
+  }
+  res.set('Cache-Control', 'no-store').json(await guncellemeServisi.durumGetir());
+});
+
+// Tek tıkla güncelleme yalnızca yöneticinin, aynı kökenden gelen isteğiyle başlar.
+router.post('/guncelleme/baslat', requireRole('admin'), async (req, res) => {
+  if (!ayniKokenMi(req)) {
     return res.status(403).json({ error: 'Güncelleme yalnızca Eczam ekranından başlatılabilir.', kod: 'gecersiz_koken' });
   }
   if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabında kullanılamaz' });
