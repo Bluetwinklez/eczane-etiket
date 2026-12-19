@@ -1,0 +1,20 @@
+{
+  "surum": 1,
+  "kaynak_commit": "414e605fd3240b3fc6d34026356749c7c0c42f04",
+  "referans_tarih": "2026-12-19T12:00:00Z",
+  "ornek_sayisi": 12,
+  "alanlar": {
+    "fatura_no": { "dogru": 12, "toplam": 12 },
+    "tarih": { "dogru": 12, "toplam": 12 },
+    "vade_tarihi": { "dogru": 12, "toplam": 12 },
+    "toplam": { "dogru": 12, "toplam": 12 },
+    "kdv": { "dogru": 12, "toplam": 12 },
+    "kdv_haric": { "dogru": 10, "toplam": 12 },
+    "items.miktar": { "dogru": 18, "toplam": 18 },
+    "items.tutar": { "dogru": 18, "toplam": 18 }
+  },
+  "bilinen_farklar": [
+    { "ornek": "02-efatura-iskonto", "alan": "kdv_haric", "beklenen": 216, "bulunan": 240 },
+    { "ornek": "06-earsiv-zincir-iskonto", "alan": "kdv_haric", "beklenen": 171, "bulunan": 200 }
+  ]
+}

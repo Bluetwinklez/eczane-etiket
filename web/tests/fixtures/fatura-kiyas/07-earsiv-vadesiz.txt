@@ -1,0 +1,11 @@
+SENTETİK ÖRNEK ECZA DEPOSU A.Ş.
+e-Arşiv Fatura
+VKN: 3456789012
+Fatura No: SNA2026000000007
+Belge Tarihi: 08.11.2026
+Ödeme Şekli: Peşin
+Sıra Ürün Adı Miktar Birim Birim Fiyat İsk% KDV% KDV Tutarı Tutar
+1 DENEME PAMUK RULO 1 ADET 12,34 %0 %1 0,12 12,34
+KDV Hariç Toplam: 12,34 TL
+Hesaplanan KDV: 0,12 TL
+Ödenecek Tutar: 12,46 TL

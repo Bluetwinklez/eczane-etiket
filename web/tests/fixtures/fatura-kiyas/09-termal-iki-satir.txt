@@ -1,0 +1,13 @@
+SENTETİK ÖRNEK ECZA DEPOSU A.Ş.
+VKN: 3456789012
+Fatura No: 202600000009
+Fatura Tarihi: 10.11.2026
+PSF Miktar Ecz. Kârı DSF İskonto KDV Tutar
+1 DENEME KOMPRES SETİ
+125,00 3 25,00 100,00 30,00 %10 270,00
+Vade = 10.12.2026 | 297,00
+Toplam 270,00
+Aidiyet İsk. 0,00
+Kdv 27,00
+Genel 297,00
+Ortalama Vade 10.12.2026

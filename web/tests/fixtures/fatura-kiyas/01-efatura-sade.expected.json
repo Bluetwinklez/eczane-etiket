@@ -1,0 +1,9 @@
+{
+  "fatura_no": "SYN2026000000001",
+  "tarih": "2026-11-02",
+  "vade_tarihi": "2026-12-02",
+  "toplam": 321,
+  "kdv": 21,
+  "kdv_haric": 300,
+  "items": [{ "miktar": 2, "tutar": 100 }, { "miktar": 4, "tutar": 200 }]
+}

@@ -1,0 +1,56 @@
+[
+  {
+    "ad": "e-fatura / iki sütun",
+    "tc": "23456789138",
+    "satirlar": [
+      { "y": 20, "parcalar": [{ "x": 30, "metin": "SENTETİK ÖRNEK ECZA DEPOSU A.Ş.", "koru": true }] },
+      { "y": 50, "parcalar": [{ "x": 30, "metin": "VKN: 3456789012", "koru": true }] },
+      { "y": 80, "parcalar": [{ "x": 30, "metin": "SAYIN" }] },
+      { "y": 110, "parcalar": [{ "x": 30, "metin": "DURU KURGUSAL", "maske": "kisi_adi" }, { "x": 650, "metin": "Fatura No: SYN2026000000001", "koru": true }] },
+      { "y": 140, "parcalar": [{ "x": 30, "metin": "Deneme Mah. Kurgu Sok. No:7 D:2", "maske": "kisi_adresi" }, { "x": 650, "metin": "Fatura Tarihi: 02.11.2026", "koru": true }] },
+      { "y": 170, "parcalar": [{ "x": 30, "metin": "TCKN: 23456789138", "maske": "tc", "etiketKelimesi": 1 }] },
+      { "y": 200, "parcalar": [{ "x": 30, "metin": "Tel: 0500 000 00 01", "maske": "telefon", "etiketKelimesi": 1 }] },
+      { "y": 260, "parcalar": [{ "x": 30, "metin": "Sıra Ürün Adı Miktar Fiyat Tutar", "koru": true }] },
+      { "y": 290, "parcalar": [{ "x": 30, "metin": "1 DENEME PAMUK 2 50,00 100,00", "koru": true }] },
+      { "y": 330, "parcalar": [{ "x": 30, "metin": "KDV Hariç Toplam: 300,00 TL", "koru": true }] },
+      { "y": 360, "parcalar": [{ "x": 30, "metin": "Hesaplanan KDV: 21,00 TL", "koru": true }] },
+      { "y": 390, "parcalar": [{ "x": 30, "metin": "Ödenecek Tutar: 321,00 TL", "koru": true }] }
+    ]
+  },
+  {
+    "ad": "e-arşiv / etiketli kişi",
+    "tc": "23456789138",
+    "satirlar": [
+      { "y": 20, "parcalar": [{ "x": 30, "metin": "SENTETİK ÖRNEK ECZA DEPOSU A.Ş.", "koru": true }] },
+      { "y": 50, "parcalar": [{ "x": 30, "metin": "VKN: 3456789012", "koru": true }] },
+      { "y": 80, "parcalar": [{ "x": 30, "metin": "E-Arşiv No: SNA2026000000005", "koru": true }] },
+      { "y": 110, "parcalar": [{ "x": 30, "metin": "ALICI" }] },
+      { "y": 140, "parcalar": [{ "x": 30, "metin": "Adı Soyadı: ECE KURGUSAL", "maske": "kisi_adi", "etiketKelimesi": 2 }] },
+      { "y": 170, "parcalar": [{ "x": 30, "metin": "Deneme Mahallesi Örnek Caddesi No:9", "maske": "kisi_adresi" }] },
+      { "y": 200, "parcalar": [{ "x": 30, "metin": "TC: 23456789138", "maske": "tc", "etiketKelimesi": 1 }] },
+      { "y": 230, "parcalar": [{ "x": 30, "metin": "Telefon: +90 (500) 000 00 02", "maske": "telefon", "etiketKelimesi": 1 }] },
+      { "y": 290, "parcalar": [{ "x": 30, "metin": "Sıra Ürün Adı Miktar Fiyat Tutar", "koru": true }] },
+      { "y": 330, "parcalar": [{ "x": 30, "metin": "Ara Toplam: 39,90 TL", "koru": true }] },
+      { "y": 360, "parcalar": [{ "x": 30, "metin": "KDV Tutarı: 3,99 TL", "koru": true }] },
+      { "y": 390, "parcalar": [{ "x": 30, "metin": "Ödenecek Tutar: 43,89 TL", "koru": true }] }
+    ]
+  },
+  {
+    "ad": "termal / dar sütun",
+    "tc": "23456789138",
+    "satirlar": [
+      { "y": 20, "parcalar": [{ "x": 30, "metin": "SENTETİK ÖRNEK ECZA DEPOSU A.Ş.", "koru": true }] },
+      { "y": 50, "parcalar": [{ "x": 30, "metin": "VKN: 3456789012", "koru": true }] },
+      { "y": 80, "parcalar": [{ "x": 30, "metin": "Fatura No: 202600000009", "koru": true }] },
+      { "y": 110, "parcalar": [{ "x": 30, "metin": "SAYIN" }] },
+      { "y": 140, "parcalar": [{ "x": 30, "metin": "ADA KURGUSAL", "maske": "kisi_adi" }] },
+      { "y": 170, "parcalar": [{ "x": 30, "metin": "Kurgu Mah. Deneme Sok. No:1", "maske": "kisi_adresi" }] },
+      { "y": 200, "parcalar": [{ "x": 30, "metin": "TCKN: 23456789138", "maske": "tc", "etiketKelimesi": 1 }] },
+      { "y": 230, "parcalar": [{ "x": 30, "metin": "GSM: 05000000003", "maske": "telefon", "etiketKelimesi": 1 }] },
+      { "y": 290, "parcalar": [{ "x": 30, "metin": "PSF Miktar Ecz. Kârı DSF İskonto KDV Tutar", "koru": true }] },
+      { "y": 330, "parcalar": [{ "x": 30, "metin": "Toplam 270,00", "koru": true }] },
+      { "y": 360, "parcalar": [{ "x": 30, "metin": "Kdv 27,00", "koru": true }] },
+      { "y": 390, "parcalar": [{ "x": 30, "metin": "Genel 297,00", "koru": true }] }
+    ]
+  }
+]

@@ -1,0 +1,11 @@
+SENTETİK ÖRNEK ECZA DEPOSU A.Ş.
+e-Arşiv Fatura
+VKN: 3456789012
+E-Arşiv No: SNA2026000000005
+Düzenleme Tarihi: 2026-11-06
+Vade Tarihi: 2026-12-06
+Sıra Ürün Adı Miktar Birim Birim Fiyat İsk% KDV% KDV Tutarı Tutar
+1 DENEME TEMİZLİK BEZİ 2 ADET 19,95 %0 %10 3,99 39,90
+Ara Toplam: 39,90 TL
+KDV Tutarı: 3,99 TL
+Vergiler Dahil Toplam: 43,89 TL

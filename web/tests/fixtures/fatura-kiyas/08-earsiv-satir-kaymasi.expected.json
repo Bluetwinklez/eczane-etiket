@@ -1,0 +1,9 @@
+{
+  "fatura_no": "SNA2026000000008",
+  "tarih": "2026-11-09",
+  "vade_tarihi": "2026-12-09",
+  "toplam": 575.8,
+  "kdv": 45.8,
+  "kdv_haric": 530,
+  "items": [{ "miktar": 3, "tutar": 450 }, { "miktar": 4, "tutar": 80 }]
+}

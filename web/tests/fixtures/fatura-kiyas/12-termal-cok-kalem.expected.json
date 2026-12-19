@@ -1,0 +1,9 @@
+{
+  "fatura_no": "202600000012",
+  "tarih": "2026-11-13",
+  "vade_tarihi": "2026-12-13",
+  "toplam": 170,
+  "kdv": 20,
+  "kdv_haric": 150,
+  "items": [{ "miktar": 2, "tutar": 100 }, { "miktar": 1, "tutar": 50 }]
+}
