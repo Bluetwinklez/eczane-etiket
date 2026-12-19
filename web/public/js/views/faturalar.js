@@ -531,7 +531,7 @@
   // Ödeme şekli (peşin / vadeli / haftalık / belirsiz): liste rozeti, süzgeç ve ayrıntı seçimi
   const ODEME_SEKLI = { pesin: ['ok', 'Peşin'], vadeli: ['warn', 'Vadeli'], haftalik: ['operasyon-mavi', 'Haftalık'], belirsiz: ['muted', 'Belirsiz'] };
   const ODEME_SEKLI_KAYNAK = { ubl: 'e-Fatura', ocr: 'Okunan metin', tedarikci_varsayilan: 'Tedarikçi varsayılanı', kullanici: 'Elle seçildi' };
-  const ODEME_HIZLI = [['odenmemis_vadeli', 'Ödenmemiş vadeli'], ['bu_hafta', 'Bu hafta ödenecek'], ['gecikmis', 'Gecikmiş']];
+  const ODEME_HIZLI = [['odenmemis_vadeli', 'Ödenmemiş (vadeli + haftalık)'], ['bu_hafta', 'Bu hafta ödenecek'], ['gecikmis', 'Gecikmiş']];
   const odemeSekliRozeti = (x) => {
     const [sinif, ad] = ODEME_SEKLI[x.odeme_sekli] || ODEME_SEKLI.belirsiz;
     const kaynak = ODEME_SEKLI_KAYNAK[x.odeme_sekli_kaynak];
@@ -728,7 +728,7 @@
       </header>
       <dl class="fa-detay-meta">
         ${alan('Fatura tarihi', tarih(f.tarih))}
-        ${alan('Vade tarihi', tarih(f.vade_tarihi))}
+        ${alan('Vade tarihi', tarih(f.vade_tarihi) + (f.vade_tarihi && f.vade_hesaplanan ? ' <small class="form-ipucu">(varsayılan vade)</small>' : ''))}
         ${alan('Toplam adet', kalemler.some((k) => k.miktar == null) || !kalemler.length ? '—' : faturaSayisi(adet) + (mf ? ` + ${faturaSayisi(mf)} MF` : ''))}
       </dl>
       ${f.qr ? '<p class="fa-detay-karekod form-ipucu">Belge karekodu kayıtlı.</p>' : ''}

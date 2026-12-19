@@ -411,6 +411,7 @@ function kabulKaydet(req) {
     const alis = Number(k.alis_fiyati);
     // Ust sinir: adet kutusuna barkod okutulursa (13 haneli sayi) stok trilyonlara cikmasin
     if (!Number.isInteger(adet) || adet < 0 || adet > EN_BUYUK_ADET || (!adet && !mf)) {
+      if (Number.isNaN(adet)) return yanit(400, { error: `${ilac.ad}: adet sayı olmalı` });
       if (Number.isFinite(adet) && adet > 0 && !Number.isInteger(adet)) return yanit(400, { error: `${ilac.ad}: adet tam sayı olmalı (kesirli adet girilemez)` });
       return yanit(400, { error: `${ilac.ad}: adet geçersiz (en fazla ${EN_BUYUK_ADET.toLocaleString('tr-TR')})` });
     }
@@ -633,6 +634,8 @@ function kabulKaydet(req) {
          VALUES (?, ?, 'fatura', ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(tedarikci.id, subeId, toplam, belgeNo, cariTarihi, vade, `Mal kabul #${kabulId}`, kabulId, req.user.id, anahtar);
       // Fatura, bağlı cari hareketi bilsin (ters işlem ve geri alma bu kayıt üzerinden yürür)
+      // Vadesi belirsiz faturada cariye yazılan varsayılan vade faturada da görünsün (ödeme şekli değişmez)
+      if (faturaId && !faturaVadesi) db.prepare("UPDATE faturalar SET vade_tarihi = ?, vade_hesaplanan = 1 WHERE id = ? AND sube_id = ? AND (vade_tarihi IS NULL OR vade_tarihi = '')").run(vade, faturaId, subeId);
       if (faturaId) db.prepare('UPDATE faturalar SET tedarikci_hareket_id = ? WHERE id = ? AND sube_id = ? AND tedarikci_hareket_id IS NULL').run(hareketId, faturaId, subeId);
       // Peşin fatura: borçla birlikte aynı tutarda ödeme hareketi (bakiye etkisi sıfır, tek sefer)
       if (faturaId) require('../odemeSekliServis').pesinOdemeYaz({ hareketId: Number(hareketId), faturaId, subeId, kullaniciId: req.user.id });

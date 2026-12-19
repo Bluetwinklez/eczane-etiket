@@ -48,8 +48,11 @@ function tedarikcileriAra(q) {
   return db.prepare('SELECT * FROM tedarikciler ORDER BY firma_adi').all();
 }
 
+// Kasiyer yalnız ad ve kimliği görür; iletişim, vade ve ödeme varsayılanları yönetici/eczacıya açık
+const tamYetkili = (req) => ['admin', 'eczaci'].includes(req.user && req.user.rol);
 router.get('/', (req, res) => {
-  res.json(tedarikcileriAra(req.query.q));
+  const liste = tedarikcileriAra(req.query.q);
+  res.json(tamYetkili(req) ? liste : liste.map((t) => ({ id: t.id, firma_adi: t.firma_adi })));
 });
 
 function acikFaturalar(tedarikciId, subeId) {
@@ -388,7 +391,7 @@ router.get('/:id/fiyat-uygunlugu', yonetici, (req, res) => {
   res.json({ tedarikci_id: t.id, ...v });
 });
 
-router.get('/:id', (req, res) => {
+router.get('/:id', yonetici, (req, res) => {
   const row = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
   res.json(row);
