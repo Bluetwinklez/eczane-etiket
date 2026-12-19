@@ -80,27 +80,78 @@ function guvenliYol(yol) {
 // Sunucu kurulum sırasında kapanır; kurulum ayrı (bağımsız) bir cmd sürecinde çalışır, bitince çıkış kodunu
 // yazar ve sunucuyu yeniden açar. cmd dosyası geçici klasördedir: kurulum program dosyalarını ezerken
 // çalışan betik değişmez.
-function varsayilanBaslatici({ tur, klasor, kurulumDosyasi, kok }) {
-  const { spawn } = require('node:child_process');
-  const satirlar = ['@echo off', 'chcp 65001 >nul'];
+// Çıkış kodu önce geçici dosyaya yazılıp taşınır. "echo %ERRORLEVEL%>dosya" kullanılmaz: kod 0-9 iken cmd
+// "0>" ifadesini tanıtıcı yönlendirmesi sayar, dosya boş kalır.
+function guncelleBetigi({ tur, klasor, kurulumDosyasi, kok }) {
   const sonuc = guvenliYol(path.join(klasor, 'sonuc.txt'));
+  const satirlar = ['@echo off', 'setlocal EnableExtensions DisableDelayedExpansion', 'chcp 65001 >nul'];
   if (tur === 'sihirbaz') {
-    satirlar.push(
-      `"${guvenliYol(kurulumDosyasi)}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /LOG="${guvenliYol(path.join(klasor, 'kurulum.log'))}"`,
-      `echo %ERRORLEVEL%>"${sonuc}"`,
-      `wscript //B //Nologo "${guvenliYol(path.join(kok, 'kurulum', 'eczam-gizli-baslat.vbs'))}"`
-    );
+    satirlar.push(`"${guvenliYol(kurulumDosyasi)}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /LOG="${guvenliYol(path.join(klasor, 'kurulum.log'))}"`);
   } else {
-    satirlar.push(
-      `call "${guvenliYol(path.join(kok, 'kurulum', 'eczam-guncelle.bat'))}" sessiz`,
-      `echo %ERRORLEVEL%>"${sonuc}"`
-    );
+    satirlar.push(`call "${guvenliYol(path.join(kok, 'kurulum', 'eczam-guncelle.bat'))}" sessiz`);
   }
-  const betik = path.join(klasor, 'guncelle.cmd');
-  fs.writeFileSync(betik, satirlar.join('\r\n') + '\r\n', { flag: 'wx' });
-  const cmd = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
-  const surec = spawn(cmd, ['/d', '/c', betik], { cwd: klasor, detached: true, stdio: 'ignore', windowsHide: true });
-  surec.unref();
+  satirlar.push(
+    'set "KOD=%ERRORLEVEL%"',
+    `>"${sonuc}.yeni" echo %KOD%`,
+    `move /y "${sonuc}.yeni" "${sonuc}" >nul`
+  );
+  // "bekle": eski sunucunun kilidi bırakılana kadar en çok 60 sn bekler, hemen vazgeçmez.
+  if (tur === 'sihirbaz') satirlar.push(`wscript //B //Nologo "${guvenliYol(path.join(kok, 'kurulum', 'eczam-gizli-baslat.vbs'))}" bekle`);
+  return satirlar.join('\r\n') + '\r\n';
+}
+
+// guncelle.cmd sunucunun süreç ağacından tamamen bağımsız başlatılır. Neden:
+// - Node (libuv) çocuk süreci kalıtılabilir tüm tanıtıcılarla açar. Sunucu eczam-sunucu.bat içinde çalışır ve
+//   bat'ın "9>>data\sunucu.kilit" kilit tanıtıcısı node'a, oradan doğrudan açılan cmd'ye geçer. Kurulum bitince
+//   eczam-gizli-baslat.vbs kilidi dolu görür ve sunucuyu açmadan çıkar.
+// - Sunucu açılış görevinden (Görev Zamanlayıcı) çalışıyorsa süreçleri görevin iş nesnesindedir (job object);
+//   görev bitince ya da kurulum görevi yeniden kaydedince bu nesnedeki süreçler kapatılabilir.
+// Win32_Process.Create (WMI) süreci WMI hizmetinin sağlayıcı sürecinden, iş nesnesinden ayrılarak açar: üst süreç,
+// konsol, iş nesnesi ve tanıtıcı kalıtımı sunucuyla paylaşılmaz. Aynı kullanıcı için yönetici yetkisi gerekmez.
+// WMI kullanılamazsa yedek yol: wscript, cmd'yi ShellExecute ile (tanıtıcı kalıtımı olmadan) açar ve hemen çıkar.
+const WMI_BETIGI = [
+  "$ErrorActionPreference = 'Stop'",
+  "$b = ([wmiclass]'Win32_ProcessStartup').CreateInstance()",
+  '$b.ShowWindow = 0',
+  "$r = ([wmiclass]'Win32_Process').Create($env:GUNCELLEME_KOMUTU, $env:GUNCELLEME_KLASORU, $b)",
+  'if ($r.ReturnValue -ne 0) { exit (10 + [int]$r.ReturnValue) }',
+  'exit 0'
+].join('; ');
+
+function execFileSozu(dosya, argumanlar, secenek) {
+  const { execFile } = require('node:child_process');
+  return new Promise((tamam, hata) => {
+    execFile(dosya, argumanlar, secenek, (err) => (err ? hata(err) : tamam()));
+  });
+}
+
+function spawnAyrik(dosya, argumanlar, secenek) {
+  const { spawn } = require('node:child_process');
+  spawn(dosya, argumanlar, { ...secenek, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+}
+
+async function varsayilanBaslatici(secenek, { calistirFn = execFileSozu, spawnFn = spawnAyrik } = {}) {
+  const { klasor } = secenek;
+  const icerik = guncelleBetigi(secenek);
+  const betik = guvenliYol(path.join(klasor, 'guncelle.cmd'));
+  fs.writeFileSync(betik, icerik, { flag: 'wx' });
+  const sistem = process.env.SystemRoot || 'C:\\Windows';
+  const cmd = path.join(sistem, 'System32', 'cmd.exe');
+  const komut = `"${cmd}" /d /c ""${betik}""`;
+  try {
+    await calistirFn(path.join(sistem, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WMI_BETIGI],
+      { cwd: klasor, windowsHide: true, timeout: 60 * 1000, env: { ...process.env, GUNCELLEME_KOMUTU: komut, GUNCELLEME_KLASORU: klasor } });
+    return 'wmi';
+  } catch (hata) {
+    console.error('Güncelleme: WMI ile başlatılamadı, wscript ile deneniyor: ' + (hata && hata.message));
+  }
+  const vbs = guvenliYol(path.join(klasor, 'baslat.vbs'));
+  // wscript Türkçe karakterli yolu ancak BOM'lu UTF-16 dosyada doğru okur.
+  const satir = `CreateObject("WScript.Shell").Run """${cmd}"" /d /c """"${betik}""""", 0, False\r\n`;
+  fs.writeFileSync(vbs, '\ufeff' + satir, { encoding: 'utf16le', flag: 'wx' });
+  spawnFn(path.join(sistem, 'System32', 'wscript.exe'), ['//B', '//Nologo', vbs], { cwd: klasor });
+  return 'wscript';
 }
 
 let ayar;
@@ -711,5 +762,5 @@ module.exports = {
   zamanlayiciAdimi,
   sonIslem: () => islemSozu,
   GuncellemeHatasi,
-  _ic: { pencereIcinde, mesgulMu, otomatikEngel, indir, adresDenetle, ozetCoz, varsayilanBaslatici, varsayilanYedek, guvenliYol, GECICI_ONEK }
+  _ic: { pencereIcinde, mesgulMu, otomatikEngel, indir, adresDenetle, ozetCoz, varsayilanBaslatici, guncelleBetigi, WMI_BETIGI, varsayilanYedek, guvenliYol, GECICI_ONEK }
 };

@@ -152,3 +152,34 @@ test('çöken sunucu 1, 2 sn artan beklemeyle yeniden denenir; bekleme sırasın
     assert.ok(Date.now() - baslangic < 8000, 'bekleme sırasında bayrak bir saniyelik adımlarla görülmeli');
     assert.equal(surec.exitCode, 0);
   });
+
+test('betiklerin .env yolu değişkeni node ortamına sızmaz (ayar uyarısı olmaz)', () => {
+  for (const ad of ['sunucu', 'baslat', 'durdur']) {
+    const bat = oku('eczam-' + ad + '.bat');
+    assert.ok(!bat.includes('ECZAM_ENV'), ad + ': ECZAM_ önekli yerel değişken sunucuda "tanınmayan ayar" uyarısı verir');
+    assert.match(bat, /:portVarsayilan\r\nrem [^\r\n]*\r\nset "ENV_DOSYA="\r\n/, ad);
+  }
+  const bat = oku('eczam-sunucu.bat');
+  assert.ok(bat.indexOf('set "ENV_DOSYA="') < bat.indexOf('server\\index.js'), 'node başlamadan temizlenmeli');
+});
+
+test('gizli başlatıcı "bekle" ile kilit bırakılana kadar en çok 60 sn bekler', () => {
+  const vbs = oku('eczam-gizli-baslat.vbs');
+  assert.match(vbs, /= "bekle"\)/);
+  assert.match(vbs, /If Not bekle Or deneme >= 60 Then WScript\.Quit 0/);
+  assert.match(vbs, /WScript\.Sleep 1000/);
+});
+
+test('yerel .env yolu değişkeni sunucu sürecine geçmez', { skip: !windows }, (t) => {
+  const dizin = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-env-'));
+  t.after(() => fs.rmSync(dizin, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dizin, 'kurulum'));
+  fs.mkdirSync(path.join(dizin, 'web'));
+  fs.writeFileSync(path.join(dizin, 'web', '.env'), 'PORT=3010\n');
+  const bas = oku('eczam-sunucu.bat').match(/^[\s\S]*?if not defined HTTPS_PORT set "HTTPS_PORT=3443"/)[0];
+  fs.writeFileSync(path.join(dizin, 'kurulum', 'dene.bat'), bas + '\r\necho [%PORT%][%ENV_DOSYA%][%ECZAM_ENV%]\r\n');
+  const cikti = execFileSync('cmd.exe', ['/d', '/c', 'kurulum\\dene.bat'], {
+    cwd: dizin, env: { ...process.env, PORT: '', HTTPS_PORT: '' }, encoding: 'utf8', windowsHide: true,
+  }).trim();
+  assert.equal(cikti, '[3010][][]');
+});
