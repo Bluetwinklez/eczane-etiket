@@ -1,9 +1,21 @@
 name: Build and Release Windows Executable
 
+# Iki yoldan calisir:
+# - Elle atilan v* etiketi (push: tags).
+# - surum-yayinla.yml (workflow_call, girdi: tag). Iki yolda da Windows hiz kapisi burada calisir.
+# Surum sayfasini (taslak) YALNIZ bu is akisindaki "taslak" isi olusturur; notlar CHANGELOG.md'deki
+# o surumun bolumudur. Uc dosya (EczaneEtiket.exe, Eczam-Kurulum.exe, .sha256) tamamlaninca yayinlanir.
+
 on:
   push:
     tags:
       - 'v*'
+  workflow_call:
+    inputs:
+      tag:
+        description: "Yayin etiketi (or. v1.14.54)"
+        required: true
+        type: string
   workflow_dispatch:
 
 permissions:
@@ -11,21 +23,62 @@ permissions:
 
 jobs:
   hiz-surum-kapisi:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Windows hiz kapisi (self-hosted, eczam-hiz-fiziksel). workflow_call yolunda github.ref
+    # refs/heads/main oldugu icin kapi girdiyle acilir ve etiketin kendisi denetlenir.
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.tag != '' }}
     uses: ./.github/workflows/web-test.yml
     permissions:
       contents: read
+    with:
+      surum_kapisi: true
+      ref: ${{ inputs.tag || github.ref }}
+
+  taslak:
+    name: Surum taslagini hazirla
+    if: ${{ inputs.tag != '' || startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      ETIKET: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+    - name: Check out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ inputs.tag || github.ref }}
+        persist-credentials: false
+
+    - name: Taslak surum sayfasi (CHANGELOG notlariyla)
+      run: |
+        set -euo pipefail
+        [[ "$ETIKET" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Gecersiz etiket: $ETIKET"; exit 1; }
+        if gh release view "$ETIKET" >/dev/null 2>&1; then
+          echo "Surum sayfasi zaten var: $ETIKET"
+          exit 0
+        fi
+        SURUM="${ETIKET#v}"
+        if ! node tool/surum-notu.js "$SURUM" > notlar.md; then
+          echo "::warning::CHANGELOG.md icinde [$SURUM] bolumu yok; yalniz otomatik notlar kullanilacak"
+          : > notlar.md
+        fi
+        # --generate-notes: "What's Changed" listesi CHANGELOG notlarinin altina eklenir
+        gh release create "$ETIKET" --draft --verify-tag --title "Eczam $SURUM" \
+          --notes-file notlar.md --generate-notes
 
   build:
     name: Build EczaneEtiket.exe
     needs: hiz-surum-kapisi
-    if: ${{ !cancelled() && (needs.hiz-surum-kapisi.result == 'success' || github.ref_type != 'tag') }}
+    # Kapi yalniz etiketsiz elle calistirmada atlanir; etiketli her yolda gecmesi gerekir
+    if: ${{ !cancelled() && (needs.hiz-surum-kapisi.result == 'success' || needs.hiz-surum-kapisi.result == 'skipped') }}
     runs-on: windows-latest
 
     steps:
     - name: Check out repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
+        ref: ${{ inputs.tag || github.ref }}
         # Erisim anahtari .git klasorunde kalmasin (hicbir adim git push yapmiyor)
         persist-credentials: false
 
@@ -50,12 +103,36 @@ jobs:
       with:
         name: EczaneEtiket-Windows
         path: dist/EczaneEtiket.exe
+        if-no-files-found: error
 
-    - name: Create GitHub Release
-      if: startsWith(github.ref, 'refs/tags/v')
-      uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
-      with:
-        files: dist/EczaneEtiket.exe
-        draft: false
-        prerelease: false
-        generate_release_notes: true
+  yukle:
+    name: EczaneEtiket.exe dosyasini surume ekle
+    needs: [taslak, build]
+    if: ${{ !cancelled() && needs.taslak.result == 'success' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      ETIKET: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+    - name: Yukle ve tamamsa yayinla
+      run: |
+        set -euo pipefail
+        gh run download "${{ github.run_id }}" -n EczaneEtiket-Windows -D cikti
+        gh release upload "$ETIKET" cikti/EczaneEtiket.exe --clobber
+        # Eksik dosya bekcisi: uc dosya da yuklendiyse taslagi yayinla (Latest). Yoksa taslak kalir;
+        # diger dosyayi yukleyen is (kurulum-sihirbazi.yml) tamamlayinca yayinlar.
+        varlik="$(gh release view "$ETIKET" --json assets --jq '.assets[].name')"
+        eksik=""
+        for d in EczaneEtiket.exe Eczam-Kurulum.exe Eczam-Kurulum.exe.sha256; do
+          grep -qxF "$d" <<<"$varlik" || eksik="$eksik $d"
+        done
+        if [ -n "$eksik" ]; then
+          echo "Taslak kaliyor, beklenen dosyalar:$eksik" | tee -a "$GITHUB_STEP_SUMMARY"
+        elif [ "$(gh release view "$ETIKET" --json isDraft --jq .isDraft)" = "true" ]; then
+          gh release edit "$ETIKET" --draft=false --latest
+          echo "$ETIKET yayinlandi (Latest)" | tee -a "$GITHUB_STEP_SUMMARY"
+        fi

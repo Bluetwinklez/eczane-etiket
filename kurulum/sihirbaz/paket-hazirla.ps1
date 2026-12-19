@@ -93,11 +93,13 @@ $webSurum = (Get-Content (Join-Path $Kok 'web\package.json') -Raw | ConvertFrom-
 $etiketSurum = ''
 if ((Get-Content (Join-Path $Kok 'eczane_etiket\__init__.py') -Raw) -match '__version__\s*=\s*"([^"]+)"') { $etiketSurum = $Matches[1] }
 $etiket = $null
-if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cmatch '^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$') {
-  $ref = 'refs/tags/' + $env:GITHUB_REF_NAME + '^{commit}'
+# ECZAM_YAYIN_ETIKETI: kurulum-sihirbazi.yml verir (workflow_call yolunda GITHUB_REF_* main dalını gösterir)
+$yayinEtiketi = if ($env:ECZAM_YAYIN_ETIKETI) { $env:ECZAM_YAYIN_ETIKETI } elseif ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { '' }
+if ($yayinEtiketi -cmatch '^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$') {
+  $ref = 'refs/tags/' + $yayinEtiketi + '^{commit}'
   $etiketCommit = & git -C $Kok rev-parse --verify $ref
   if ($LASTEXITCODE -ne 0 -or $etiketCommit -ne $commit) { Dur 'Yayın etiketi derlenen commit ile eşleşmiyor' }
-  $etiket = $env:GITHUB_REF_NAME
+  $etiket = $yayinEtiketi
 }
 $bilgi = [ordered]@{ surum = $webSurum; etiket = $etiketSurum; commit = $commit; tarih = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); kurulum = 'sihirbaz'; yayinEtiketi = $etiket }
 [IO.File]::WriteAllText((Join-Path $Cikti 'surum.json'), ($bilgi | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
