@@ -1,2 +1,0 @@
-- Güncelleme öncesi yedeğin, şema güncellemesinden sonra ayrı bir veritabanına eksiksiz geri yüklenmesi otomatik olarak sınanıyor.
-- Yedek alınırken arka planda rapor kuyruğuna yazılması da veri bütünlüğü provasına dahil edildi.

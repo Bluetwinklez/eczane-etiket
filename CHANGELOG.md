@@ -5,6 +5,11 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.88]
+
+- Güncelleme öncesi yedeğin, şema güncellemesinden sonra ayrı bir veritabanına eksiksiz geri yüklenmesi otomatik olarak sınanıyor.
+- Yedek alınırken arka planda rapor kuyruğuna yazılması da veri bütünlüğü provasına dahil edildi.
+
 ## [1.14.87]
 
 - Şubeler arası fatura, stok ve satış erişimi ile kasiyer yetkilerinin otomatik güvenlik testleri genişletildi.
