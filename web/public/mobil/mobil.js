@@ -2597,12 +2597,34 @@
       window.EczamRafSayimOturum?.bekleyenleriPlanla?.();
       oturumHazir.forEach((hazir) => hazir());
     }
+    if (cevrimiciMi) surumDenetle();
     katalogGuncelle();
     (EKRANLAR[ad] || ozetEkrani)(new URLSearchParams(sorgu || ''));
     // Bildirim rozeti icin sayiyi arka planda tazele (ekran basina degil, en cok 15 sn'de bir)
     aktifEkran = ad;
     if (ad !== 'bildirim') rozetTazele();
   }
+  // Sunucu güncellenince: servis çalışanı (önbellek) yenilenir ve kısa "Eczam güncellendi" bildirimi gösterilir.
+  // Telefondan güncelleme başlatılamaz; yalnızca bilgi verilir. Metinler textContent ile yazılır (toast).
+  let surumDenetlendi = false;
+  async function surumDenetle() {
+    if (surumDenetlendi) return;
+    surumDenetlendi = true;
+    try {
+      const s = await get('/api/sistem/surum');
+      const surum = String(s && s.surum || '');
+      if (!/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(surum)) return;
+      const anahtar = 'eczam:mobil-surum';
+      const onceki = localStorage.getItem(anahtar);
+      localStorage.setItem(anahtar, surum);
+      if (!onceki || onceki === surum || !/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(onceki)) return;
+      if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration('/mobil/').then((r) => r && r.update()).catch(() => {});
+      const liste = await get('/api/sistem/yenilikler?sonra=' + encodeURIComponent(onceki)).catch(() => []);
+      const ilk = Array.isArray(liste) && liste[0] && Array.isArray(liste[0].maddeler) && liste[0].maddeler[0] ? String(liste[0].maddeler[0].baslik || '').slice(0, 140) : '';
+      toast(`Eczam güncellendi (v${surum})${ilk ? ' — neler yeni: ' + ilk : ''}`);
+    } catch { /* bilgi bildirimi uygulamayı engellemez */ }
+  }
+
   function mobilBaslat() {
     window.addEventListener('hashchange', yonlendir);
     yonlendir();

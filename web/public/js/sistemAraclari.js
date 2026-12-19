@@ -1,4 +1,4 @@
-/* exported SistemAraclari, SurumNotlari */
+/* exported SistemAraclari, SurumNotlari, Guncelleme */
 // Kullanim araclari: gorunum ayarlari (tema, yazi boyutu), ekran kilidi,
 // baglanti koptu bandi ve klavye kisayollari yardim penceresi.
 const SistemAraclari = (() => {
@@ -390,4 +390,225 @@ const SurumNotlari = (() => {
   }
 
   return { baslat, goster, karsilastir };
+})();
+
+// Tek tıkla güncelleme: üst menüde "Yeni sürüm" rozeti (yönetici ve eczacı), sürüm notları penceresi,
+// ilerleme / yeniden başlama ekranı ve Sistem sayfasındaki Güncelleme kartı. Sunucudan gelen her metin
+// textContent ya da UI.esc ile yazılır; güncellemeyi yalnızca yönetici başlatabilir.
+const Guncelleme = (() => {
+  const API = '/api/sistem/guncelleme';
+  const ASAMALAR = ['kontrol', 'indiriliyor', 'dogrulaniyor', 'yedek', 'kuruluyor', 'yeniden_basliyor'];
+  const TUR = { sihirbaz: 'Kurulum sihirbazı', git: 'Git kurulumu', bilinmiyor: 'Bilinmiyor' };
+  let kullanici = null;
+  let sonDurum = null;
+  let izleniyor = false;
+
+  const yonetici = () => kullanici?.rol === 'admin';
+  const gorebilir = () => ['admin', 'eczaci'].includes(kullanici?.rol);
+  const eleman = (etiket, metin, sinif) => {
+    const e = document.createElement(etiket);
+    if (metin !== undefined && metin !== null) e.textContent = metin;
+    if (sinif) e.className = sinif;
+    return e;
+  };
+  const tarihYaz = (t) => {
+    const d = new Date(t);
+    return t && Number.isFinite(d.getTime()) ? d.toLocaleString('tr-TR') : '-';
+  };
+  const boyutYaz = (b) => (Number.isFinite(b) && b > 0 ? (b / 1048576).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' MB' : '-');
+  const yeniSurumAdi = (d) => (d?.uzak ? d.uzak.etiket || d.uzak.kisa || '' : '');
+
+  function notlarCiz(hedef, notlar) {
+    hedef.replaceChildren();
+    if (!Array.isArray(notlar) || !notlar.length) {
+      hedef.append(eleman('p', WebDil.t('Bu sürüm için not yazılmamış.'), 'form-ipucu'));
+      return;
+    }
+    const ul = eleman('ul');
+    ul.style.paddingLeft = '20px';
+    for (const m of notlar) {
+      const li = eleman('li', String(m.baslik ?? ''));
+      if (Array.isArray(m.alt) && m.alt.length) {
+        const alt = eleman('ul');
+        for (const a of m.alt) alt.append(eleman('li', String(a)));
+        li.append(alt);
+      }
+      ul.append(li);
+    }
+    hedef.append(ul);
+  }
+
+  function rozetGuncelle(d) {
+    sonDurum = d;
+    let rozet = document.getElementById('guncelleme-rozet');
+    const goster = gorebilir() && d && d.durum === 'yeni_surum_var';
+    if (!goster) {
+      rozet?.remove();
+      return;
+    }
+    if (!rozet) {
+      rozet = eleman('button', null, 'secondary guncelleme-rozet');
+      rozet.id = 'guncelleme-rozet';
+      rozet.type = 'button';
+      rozet.addEventListener('click', () => pencereAc(sonDurum));
+      const yer = document.querySelector('.ust-sag');
+      if (!yer) return;
+      yer.insertBefore(rozet, yer.querySelector('.zil-kutu'));
+    }
+    rozet.textContent = WebDil.t('Yeni sürüm');
+    rozet.title = WebDil.t('Yeni sürüm') + ': ' + yeniSurumAdi(d);
+  }
+
+  async function durumAl() {
+    const d = await Api.get(API);
+    rozetGuncelle(d);
+    return d;
+  }
+
+  function pencereAc(d) {
+    if (!d) return;
+    const perde = UI.openModal(`
+      <h3 data-g-baslik></h3>
+      <p class="form-ipucu" data-g-bilgi></p>
+      <h4 style="margin:12px 0 4px">${UI.esc(WebDil.t('Neler yeni'))}</h4>
+      <div data-g-notlar style="max-height:45vh;overflow-y:auto;overflow-wrap:anywhere"></div>
+      <p class="form-ipucu" data-g-uyari></p>
+      <div class="modal-actions">
+        <button type="button" class="secondary" data-g-sonra>${UI.esc(WebDil.t('Sonra'))}</button>
+        ${yonetici() && d.guncellenebilir ? `<button type="button" data-g-simdi>${UI.esc(WebDil.t('Şimdi güncelle'))}</button>` : ''}
+      </div>`, { rol: 'dialog', ilkOdak: '[data-g-sonra]' });
+    perde.querySelector('[data-g-baslik]').textContent = WebDil.t('Yeni sürüm') + ': ' + yeniSurumAdi(d);
+    perde.querySelector('[data-g-bilgi]').textContent = `${WebDil.t('Kurulu sürüm')}: ${d.kurulu_surum || '-'} · ${WebDil.t('Boyut')}: ${boyutYaz(d.uzak?.boyut)} · ${tarihYaz(d.uzak?.tarih)}`;
+    notlarCiz(perde.querySelector('[data-g-notlar]'), d.uzak?.notlar);
+    perde.querySelector('[data-g-uyari]').textContent = yonetici()
+      ? (d.guncellenebilir
+        ? WebDil.t('Güncelleme önce veritabanı yedeği alır; kurulum sırasında Eczam birkaç dakika kapanır ve kendiliğinden yeniden açılır. Kasada satış yokken başlatın.')
+        : (d.islem?.mesaj || WebDil.t('Bu kurulumda tek tıkla güncelleme kullanılamıyor.')))
+      : WebDil.t('Güncellemeyi yönetici hesabı başlatabilir.');
+    perde.querySelector('[data-g-sonra]').addEventListener('click', () => UI.closeModal(perde));
+    perde.querySelector('[data-g-simdi]')?.addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      try {
+        await Api.post(API + '/baslat', { hedef: yeniSurumAdi(d) });
+        UI.closeModal(perde);
+        ilerlemeIzle(d);
+      } catch (err) {
+        e.target.disabled = false;
+        UI.toast(err.message, 'error');
+      }
+    });
+  }
+
+  const bekle = (ms) => new Promise((coz) => setTimeout(coz, ms));
+
+  // Kurulum sunucuyu kapatıp yeniden açar: sunucu yeni sürümle dönünce sayfa yenilenir ve
+  // "Bu sürümde ne değişti" penceresi açılır.
+  async function ilerlemeIzle(d) {
+    if (izleniyor) return;
+    izleniyor = true;
+    const onceki = await Api.get('/api/sistem/surum').catch(() => ({}));
+    const imza = (s) => [s.surum, s.etiket, s.commit].join('|');
+    const perde = UI.openModal(`
+      <h3>${UI.esc(WebDil.t('Eczam güncelleniyor'))}</h3>
+      <p data-g-asama role="status" aria-live="polite"></p>
+      <progress data-g-ilerleme max="${ASAMALAR.length}" value="0" style="width:100%"></progress>
+      <p class="form-ipucu">${UI.esc(WebDil.t('Bu pencereyi kapatmayın; işlem bitince sayfa kendiliğinden yenilenir.'))}</p>
+      <div class="modal-actions" data-g-eylem hidden><button type="button" data-g-kapat>${UI.esc(WebDil.t('Kapat'))}</button></div>`, { rol: 'alertdialog' });
+    const yaz = (metin, adim) => {
+      perde.querySelector('[data-g-asama]').textContent = metin;
+      if (adim >= 0) perde.querySelector('[data-g-ilerleme]').value = adim + 1;
+    };
+    perde.querySelector('[data-g-kapat]').addEventListener('click', () => UI.closeModal(perde));
+    yaz(WebDil.t('Güncelleme başlatıldı') + ' (' + yeniSurumAdi(d) + ')', 0);
+    const bitis = Date.now() + 20 * 60 * 1000;
+    let kapandi = false;
+    while (Date.now() < bitis) {
+      await bekle(2000);
+      if (!kapandi) {
+        try {
+          const s = await Api.get(API);
+          if (s.islem?.asama === 'hata') {
+            yaz(s.islem.mesaj || WebDil.t('Güncelleme durduruldu'), -1);
+            perde.querySelector('[data-g-eylem]').hidden = false;
+            izleniyor = false;
+            rozetGuncelle(s);
+            return;
+          }
+          if (s.islem) yaz(s.islem.mesaj, ASAMALAR.indexOf(s.islem.asama));
+          if (s.islem?.asama === 'yeniden_basliyor') kapandi = true;
+          continue;
+        } catch {
+          kapandi = true;
+        }
+      }
+      yaz(WebDil.t('Eczam yeniden başlıyor…'), ASAMALAR.length - 1);
+      try {
+        const yanit = await fetch('/api/sistem/surum', { credentials: 'same-origin', cache: 'no-store' });
+        if (yanit.status === 401) { location.reload(); return; }
+        if (yanit.ok && imza(await yanit.json()) !== imza(onceki)) { location.reload(); return; }
+      } catch { /* sunucu henüz açılmadı */ }
+    }
+    yaz(WebDil.t('Güncelleme uzun sürdü. Sistem Durumu sayfasındaki güncelleme geçmişine bakın.'), -1);
+    perde.querySelector('[data-g-eylem]').hidden = false;
+    izleniyor = false;
+  }
+
+  // Sistem sayfası: kurulu / son sürüm, son kontrol, son hata, geçmiş.
+  async function kartCiz(kart) {
+    if (!kart) return;
+    kart.innerHTML = `<h3>${UI.esc(WebDil.t('Güncelleme'))}</h3><p class="form-ipucu" role="status">${UI.esc(WebDil.t('Yükleniyor…'))}</p>`;
+    let d;
+    try {
+      d = await durumAl();
+    } catch (err) {
+      kart.querySelector('[role="status"]').textContent = err.message;
+      return;
+    }
+    if (!kart.isConnected) return;
+    const satir = (ad, deger) => `<tr><td style="color:var(--text-muted);width:34%">${UI.esc(ad)}</td><td>${UI.esc(deger ?? '-')}</td></tr>`;
+    const durumMetni = { guncel: 'Program güncel', yeni_surum_var: 'Yeni sürüm var', kontrol_edilemedi: 'Kontrol edilemedi', bilinmiyor: 'Bilinmiyor' };
+    const sonucMetni = { basarili: 'Başarılı', basarisiz: 'Başarısız' };
+    kart.innerHTML = `
+      <h3>${UI.esc(WebDil.t('Güncelleme'))}</h3>
+      <p class="form-ipucu" data-ayar-aciklama>${UI.esc(WebDil.t('Eczam yeni sürümü açılışta ve 6 saatte bir kendisi denetler. Yönetici tek tıkla kurabilir; önce veritabanı yedeği alınır.'))}</p>
+      <table><tbody>
+        ${satir(WebDil.t('Kurulu sürüm'), d.kurulu_surum)}
+        ${satir(WebDil.t('Son sürüm'), yeniSurumAdi(d) || (d.durum === 'guncel' ? d.kurulu_surum : '-'))}
+        ${satir(WebDil.t('Durum'), WebDil.t(durumMetni[d.durum] || d.durum))}
+        ${satir(WebDil.t('Kurulum türü'), WebDil.t(TUR[d.kurulum_turu] || TUR.bilinmiyor))}
+        ${satir(WebDil.t('Son kontrol'), tarihYaz(d.son_kontrol))}
+        ${satir(WebDil.t('Son hata'), d.son_hata || d.aciklama || '-')}
+        ${d.islem ? satir(WebDil.t('Süren işlem'), d.islem.mesaj) : ''}
+      </tbody></table>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button type="button" class="secondary" data-g-kontrol>${UI.esc(WebDil.t('Şimdi kontrol et'))}</button>
+        ${d.durum === 'yeni_surum_var' ? `<button type="button" data-g-ac>${UI.esc(WebDil.t('Neler yeni / güncelle'))}</button>` : ''}
+      </div>
+      <h4 style="margin:14px 0 6px">${UI.esc(WebDil.t('Güncelleme geçmişi'))}</h4>
+      ${d.gecmis.length ? `<table><thead><tr><th>${UI.esc(WebDil.t('Tarih'))}</th><th>${UI.esc(WebDil.t('Sürüm'))}</th><th>${UI.esc(WebDil.t('Sonuç'))}</th></tr></thead><tbody>
+        ${d.gecmis.map((g) => `<tr><td>${UI.esc(tarihYaz(g.zaman))}</td><td>${UI.esc(g.eski || '?')} → ${UI.esc(g.yeni || '?')}</td>
+          <td><span class="badge ${g.sonuc === 'basarili' ? 'ok' : 'warn'}">${UI.esc(WebDil.t(sonucMetni[g.sonuc] || g.sonuc))}</span>${g.aciklama ? `<br><small class="form-ipucu">${UI.esc(g.aciklama)}</small>` : ''}</td></tr>`).join('')}
+      </tbody></table>` : `<p class="form-ipucu">${UI.esc(WebDil.t('Henüz güncelleme yapılmadı.'))}</p>`}`;
+    kart.querySelector('[data-g-kontrol]').addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      try {
+        rozetGuncelle(await Api.post(API + '/kontrol', {}));
+        await kartCiz(kart);
+      } catch (err) {
+        e.target.disabled = false;
+        UI.toast(err.message, 'error');
+      }
+    });
+    kart.querySelector('[data-g-ac]')?.addEventListener('click', () => pencereAc(d));
+  }
+
+  function baslat(k) {
+    kullanici = k;
+    if (!gorebilir()) return;
+    setTimeout(() => durumAl().catch(() => {}), 3000);
+    // Durum sunucu önbelleğinden gelir (GitHub'a gitmez); saatte bir rozet tazelenir.
+    setInterval(() => durumAl().catch(() => {}), 60 * 60 * 1000);
+  }
+
+  return { baslat, kartCiz, pencereAc, notlarCiz };
 })();

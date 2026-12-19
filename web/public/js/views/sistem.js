@@ -843,6 +843,7 @@
           <div class="stat-tile ${yedekYasi === null || yedekYasi > 26 ? 'c-rose' : ''}"><div class="label">Son Otomatik Yedek</div>
             <div class="value" style="font-size:20px">${d.son_yedek ? `${yedekYasi} saat önce` : 'Yok'}</div></div>
         </div>
+        <div class="card" id="guncelleme-kart" data-ayar-sozcukleri="güncelleme yeni sürüm indir kur geçmiş"></div>
         <div class="card" id="sunucu-kart" data-ayar-sozcukleri="sunucu sürüm node smtp eposta veritabanı">
           <h3>Sunucu</h3>
           <table><tbody>
@@ -927,6 +928,7 @@
       });
 
       container.querySelector('#surum-notlari-ac')?.addEventListener('click', () => SurumNotlari.goster());
+      Guncelleme.kartCiz(container.querySelector('#guncelleme-kart'));
       Api.get('/api/sistem/https').then((h) => {
         const kart = container.querySelector('#https-kart');
         if (!kart) return;

@@ -8,7 +8,8 @@ const { requireRole, yoneticiIkiAdimZorunlu } = require('../auth');
 const { demoHesabiMi } = require('../demo');
 const { TABLO_SIRASI, otomatikYedekleriListele } = require('../yedek');
 const paket = require('../../package.json');
-const { surumBilgisi, guncellemeKontrol } = require('../surum');
+const { surumBilgisi } = require('../surum');
+const guncellemeServisi = require('../guncellemeServisi');
 const { yenilikler, surumGecerliMi } = require('../surumNotlari');
 const { hataKaydet, sonHatalar } = require('../hataGunlugu');
 const { aktarimAyarlariGecerliMi } = require('../ayarDenetimi');
@@ -323,8 +324,36 @@ router.get('/hata-raporu', requireRole('admin', 'eczaci'), (req, res) => {
   res.json({ ...surumBilgisi(), node: process.version, platform: process.platform, sunucu_saati: new Date().toISOString(), hatalar: sonHatalar(adet) });
 });
 
+// Güncelleme durumu önbellekten gelir (arka planda 6 saatte bir kontrol edilir); GitHub'a her istekte gidilmez.
 router.get('/guncelleme', requireRole('admin', 'eczaci'), async (req, res) => {
-  res.json(await guncellemeKontrol());
+  res.set('Cache-Control', 'no-store').json(await guncellemeServisi.durumGetir());
+});
+
+router.post('/guncelleme/kontrol', requireRole('admin', 'eczaci'), async (req, res) => {
+  await guncellemeServisi.kontrolEt({ elle: true });
+  res.set('Cache-Control', 'no-store').json(await guncellemeServisi.durumGetir());
+});
+
+// Tek tıkla güncelleme yalnızca yöneticinin, aynı kökenden gelen isteğiyle başlar.
+router.post('/guncelleme/baslat', requireRole('admin'), async (req, res) => {
+  const koken = req.get('Origin');
+  let kokenHost = null;
+  try {
+    kokenHost = koken ? new URL(koken).host.toLowerCase() : null;
+  } catch { /* geçersiz köken reddedilir */ }
+  if (!kokenHost || kokenHost !== String(req.get('Host') || '').toLowerCase()) {
+    return res.status(403).json({ error: 'Güncelleme yalnızca Eczam ekranından başlatılabilir.', kod: 'gecersiz_koken' });
+  }
+  if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabında kullanılamaz' });
+  const hedef = req.body?.hedef;
+  if (typeof hedef !== 'string' || !hedef.length || hedef.length > 64) return res.status(400).json({ error: 'Güncellenecek sürüm belirtilmeli.' });
+  try {
+    const sonuc = await guncellemeServisi.guncelle({ hedef, kullanici: req.user.kullanici_adi });
+    res.status(202).json(sonuc);
+  } catch (hata) {
+    if (!(hata instanceof guncellemeServisi.GuncellemeHatasi)) throw hata;
+    res.status(hata.durumKodu).json({ error: hata.message, kod: hata.kod });
+  }
 });
 
 module.exports = router;

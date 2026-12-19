@@ -1,7 +1,7 @@
 (function () {
   const DURUM_METNI = {
     guncel: ['Program güncel', 'ok'],
-    yeni_surum_var: ['Yeni sürüm var. Git ile kurulduysa “Eczam Güncelle” kısayolu indirip kurar; kurulum sihirbazıyla kurulduysa yeni Eczam-Kurulum.exe dosyasını indirip çalıştırın (.sha256 ile doğrulayın, verileriniz korunur)', 'warn'],
+    yeni_surum_var: ['Yeni sürüm var. Yönetici üst menüdeki “Yeni sürüm” düğmesinden ya da Sistem Durumu > Güncelleme bölümünden “Şimdi güncelle” ile kurabilir; program önce yedek alır, dosyayı doğrular ve kendiliğinden yeniden açılır. Verileriniz korunur', 'warn'],
     kontrol_edilemedi: ['Güncelleme kontrol edilemedi', 'muted'],
     bilinmiyor: ['Güncelleme durumu bilinmiyor', 'muted']
   };
