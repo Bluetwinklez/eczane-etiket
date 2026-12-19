@@ -1,0 +1,1 @@
+- Güncelleme ilerleme satırları artık standart çıktıya değil hata günlüğüne yazılıyor; testlerde kesintili çıktı sorunu giderildi.

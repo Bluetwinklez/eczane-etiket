@@ -153,7 +153,7 @@ function gecmiseYaz(kayit) {
     console.error(satir);
     try { require('./hataGunlugu').hataKaydet('guncelleme', satir); } catch { /* günlük yazılamazsa güncelleme sonucu yine saklanır */ }
   } else {
-    console.log(satir);
+    console.error(satir);
   }
 }
 
@@ -393,7 +393,7 @@ function bekleyeniSonuclandir() {
 // ---- Güncelleme ----
 function asama(ad) {
   islem.asama = ad;
-  console.log(`Güncelleme: ${ASAMA_METNI[ad]}`);
+  console.error(`Güncelleme: ${ASAMA_METNI[ad]}`);
 }
 
 async function sihirbazAdimlari(uzak, yerel, kullanici) {
