@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.86]
+
+- Termal fişlerde eksik okunan PSF boş bırakılır, ürün ve doğrulanabilen fiyat bilgileri korunur.
+- Termal fişlerde tablo üstündeki bilgiler ve miktarsız, boş ya da sıfır tutarlı gereksiz satırlar ürünlere eklenmez.
+- 16 karakterli e-fatura numaralarında tarama sırasında karışabilen harf ve rakamlar gereksiz fark uyarısı oluşturmaz.
+
 ## [1.14.85]
 
 ### Fatura

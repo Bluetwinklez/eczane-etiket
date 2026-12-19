@@ -1,3 +1,0 @@
-- Termal fişlerde eksik okunan PSF boş bırakılır, ürün ve doğrulanabilen fiyat bilgileri korunur.
-- Termal fişlerde tablo üstündeki bilgiler ve miktarsız, boş ya da sıfır tutarlı gereksiz satırlar ürünlere eklenmez.
-- 16 karakterli e-fatura numaralarında tarama sırasında karışabilen harf ve rakamlar gereksiz fark uyarısı oluşturmaz.
