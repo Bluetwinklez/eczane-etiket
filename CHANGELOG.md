@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.82]
+
+### Fatura
+
+- Kurulu uygulamada fatura okuma ve kişisel bilgi maskesi, yerel okuyucu dosyası eksik olduğu için sessizce düşük kaliteli okumaya geçiyordu; eksik dosya kuruluma eklendi.
+- Yerel okuyucu yüklenemezse artık kayıtlara tek satırlık net bir uyarı yazılıyor.
+
 ## [1.14.81]
 
 ### Güncelleme
