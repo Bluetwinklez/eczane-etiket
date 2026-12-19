@@ -71,6 +71,15 @@ const ECZ_ETIKETI = /(?<![A-Z0-9])(?:ECZ\.|ECZACI)(?![A-Z0-9])\s*:?\s*/g;
 
 // Ürün/tutar satırı sözcükleri (alıcı bloğu burada biter)
 const URUN_SATIRI = kelimeDeseni('TOPLAM\\w*|KDV|TABLET|KAPSUL|ADET|MG|ML|SURUP|KREM|AMPUL|FLAKON');
+function duzenlemeMesafesi(a, b) {
+  let onceki = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const yeni = [i];
+    for (let j = 1; j <= b.length; j++) yeni[j] = Math.min(onceki[j] + 1, yeni[j - 1] + 1, onceki[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    onceki = yeni;
+  }
+  return onceki[b.length];
+}
 // Yaklaşık alt dizi araması (Sellers): hedef, metnin bir yerinde en çok k düzenlemeyle geçiyor mu
 function yaklasikIcerir(metin, hedef, k = 1) {
   let onceki = Array.from({ length: hedef.length + 1 }, (_, j) => j);
@@ -255,9 +264,15 @@ function satirlariTara(satirlar, { adlar = null } = {}) {
   // Blokta: başlık ve eczane unvanı kalır, ilk ad satırı (eczacı adı) beyaz kutuya eczane adıyla yazılır (tek beyaz kutu);
   // diğer her satır (adres, il/ilçe, telefon, e-posta, VD/VKN; bozuk okunmuş olsa da) satır boyu siyahla kapanır.
   // Zayıf çapa (yalnız TC ya da kişi adı görünen satır): kişisel parçalar ayrı ayrı bulunur (adres, telefon, e-posta, VKN).
+  // Bozuk okunmuş belge etiketi ("Feture No : 1234567890", "Fa tura No"): alıcı bloğunu keser, numarası maskelenmez
+  const belgeNoSatiri = (k) => {
+    if (TC_ETIKETI.test(k) || VKN_ETIKETI.test(k)) return false;
+    const m = /^\s*[^A-Z0-9]{0,3}(F[A-Z ]{2,7}?)\s*NO\s*[:.#-]?\s*[A-Z]{0,4}\d{6,}/.exec(k);
+    return Boolean(m) && duzenlemeMesafesi(m[1].replace(/ /g, ''), 'FATURA') <= 2;
+  };
   const durak = (t) => {
     const k = katla(t.metin);
-    return tabloBasligi(t) || BELGE_BILGISI.test(k) || SATICI.test(k) || (firmaMi(t.metin) && !eczaneMi(t.metin));
+    return tabloBasligi(t) || BELGE_BILGISI.test(k) || SATICI.test(k) || belgeNoSatiri(k) || (firmaMi(t.metin) && !eczaneMi(t.metin));
   };
   const eczaneBulanik = (metin) => {
     const k = katla(metin);

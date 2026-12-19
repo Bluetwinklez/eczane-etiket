@@ -9,7 +9,7 @@ const { db, ekstreIzlemeDeposu, ayarOku, ayarYaz } = require('../db');
 const { requireRole } = require('../auth');
 const { dosyadanFatura, netBirim, XML_ALAN_YOLLARI } = require('../eFatura');
 const {
-  qrCoz, normalize, qrUygula, sayiCoz, kontrolEt, tutarsizAlanlar, kdvDilimleriCoz, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni,
+  qrCoz, normalize, qrUygula, vadeTamamla, sayiCoz, kontrolEt, tutarsizAlanlar, kdvDilimleriCoz, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni,
   yapisalKaynaklar, kaynaklariYaz, elleDuzeltmeKaynaklari, guncelKaynaklar, kaynakGecmisi, okumaKaydiYaz, kaynakOzeti,
   okumaKayitlari, okumaHataKodu, disAktarimOnayiEkle, disAktarimOnayiKullan
 } = require('../faturaOku');
@@ -586,6 +586,8 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
     const { veri, okuyan, ham } = await okuyucu({ gorseller: maske.gorseller, qr: maske.qr });
     // Karekodun maskelenen kimlik alanı dahil kesin değerleri yerelde yeniden uygulanır
     qrUygula(veri.baslik, qr);
+    // Yapay zekâ fatura no / tarih / VKN'yi boş bıraktıysa yerel okumadaki değer tamamlanır (dolu cevap ezilmez)
+    if (OG.yzBosAlanlariTamamla(veri.baslik, yerel?.sonuc?.baslik).length) vadeTamamla(veri.baslik);
     // Okuma surerken fatura silindiyse sonuc yazilmaz (sahipsiz satir kalmasin)
     db.exec('BEGIN IMMEDIATE');
     try {

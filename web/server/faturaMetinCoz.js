@@ -145,11 +145,14 @@ function belgeTipiBul(metin) {
   return 'alis';
 }
 
+// OCR'ın bozduğu "Fatura" sözcüğü (Feture, Fatur, Fa tura): yalnız ardından No/Tarih gelirse etiket sayılır
+const FATURA_SOZ = 'F[AEI]\\s?T\\s?[UÜ]\\s?R\\s?[AEI]?';
+const IRSALIYE_TARIHI = /[İI]RSAL[İI]YE\s*TAR[İI]H[İI]?\s*[:=-]?\s*/;
 const TARIH_ISO_DESEN = '(?<iso>\\d{4}-\\d{2}-\\d{2})';
 const TARIH_TR_DESEN = '(?<gun>\\d{1,2})[./-](?<ay>\\d{1,2})[./-](?<yil>\\d{4})';
 const TARIH_ADAYI = new RegExp(`\\b(?:${TARIH_ISO_DESEN}|${TARIH_TR_DESEN})\\b`);
 const TEKIL_TARIH_SATIR = new RegExp(`^(?:${TARIH_ISO_DESEN}|${TARIH_TR_DESEN})$`);
-const TARIH_ETIKETI = /(?:(?<vade_tarihi>VADE\s*TAR[İI]H[İI]?|SON\s*ÖDEME(?:\s*TAR[İI]H[İI]?)?|\bVADE\b)|(?<tarih>FATURA\s*TAR[İI]H[İI]?|BELGE\s*TAR[İI]H[İI]?|DÜZENLEME\s*TAR[İI]H[İI]?|^\s*TAR[İI]H[İI]?\b))/g;
+const TARIH_ETIKETI = /(?:(?<vade_tarihi>VADE\s*TAR[İI]H[İI]?|SON\s*ÖDEME(?:\s*TAR[İI]H[İI]?)?|\bVADE\b)|(?<tarih>(?:FATURA|F[AEI]\s?T\s?[UÜ]\s?R\s?[AEI]?)\s*TAR[İI]H[İI]?|BELGE\s*TAR[İI]H[İI]?|DÜZENLEME\s*TAR[İI]H[İI]?|^\s*TAR[İI]H[İI]?\b))/g;
 const SKT_AY_YIL_DESEN = '(?<sktAy>\\d{1,2})[./-](?<sktYil>20\\d{2})';
 const PARTI_ETIKET_DESEN = '(?:PART[İIıi](?:\\s*(?:NUMARAS[İIıi]|NO\\.?))?|LOT(?:\\s*NO\\.?)?)';
 const PARTI_DEGER_DESEN = '[A-Z0-9][A-Z0-9/_-]{0,99}';
@@ -296,9 +299,12 @@ function satirTutarlariniAyristir(ust, sonrakiSatir = '') {
   return sonuc;
 }
 
-const FATURA_NO_BOSLUKLU_GIB = /\b(?:FATURA\s*NO|BELGE\s*NO|SER[İI]\s*[/-]?\s*S[Iı]RA(?:\s*NO)?)\s*[:#-]\s*([A-Z0-9]{3})(\s*)(20\d{2})(\s*)(\d{9})(?=$|\s|[,;)\]])/i;
-const FATURA_NO_ETIKETLI = /\b(?:FATURA\s*NO|BELGE\s*NO|SER[İI]\s*[/-]?\s*S[Iı]RA(?:\s*NO)?)\s*[:#-]\s*([A-Z0-9-/]{4,24})/i;
-const FATURA_NO_SADECE_ETIKET = /^(?:FATURA\s*NO|BELGE\s*NO|SER[İI]\s*[/-]?\s*S[Iı]RA(?:\s*NO)?)\s*[:#-]?$/i;
+const FNO_ETIKET = `(?:${FATURA_SOZ}\\s*NO|BELGE\\s*NO|SER[İI]\\s*[/-]?\\s*S[Iı]RA(?:\\s*NO)?)`;
+const FATURA_NO_BOSLUKLU_GIB = new RegExp(`\\b${FNO_ETIKET}\\s*[:#-]\\s*([A-Z0-9]{3})(\\s*)(20\\d{2})(\\s*)(\\d{9})(?=$|\\s|[,;)\\]])`, 'i');
+const FATURA_NO_ETIKETLI = new RegExp(`\\b${FNO_ETIKET}\\s*[:#-]\\s*([A-Z0-9-/]{4,24})`, 'i');
+// Ayraçsız yazılmış ("Fatura No 1234567890"): değer en az 6 rakam içermeli, tarih ya da saat olmamalı
+const FATURA_NO_AYRACSIZ = new RegExp(`\\b${FNO_ETIKET}\\s+([A-Z0-9-/]{6,24})(?=$|\\s)`, 'i');
+const FATURA_NO_SADECE_ETIKET = new RegExp(`^${FNO_ETIKET}\\s*[:#-]?$`, 'i');
 const TEKIL_FATURA_NO = /^[A-Z0-9][A-Z0-9-/]{3,23}$/i;
 
 function satirdanFaturaNoCoz(satir, sonrakiSatir = '') {
@@ -310,6 +316,8 @@ function satirdanFaturaNoCoz(satir, sonrakiSatir = '') {
   if (fm && !/^(?:TAR[İI]H|NO|VKN)$/i.test(fm[1])) {
     return fm[1].trim();
   }
+  const ay = satir.match(FATURA_NO_AYRACSIZ);
+  if (ay && (ay[1].match(/\d/g) || []).length >= 6 && !TARIH_ADAYI.test(ay[1])) return ay[1].trim();
   if (FATURA_NO_SADECE_ETIKET.test(String(satir).trim()) && sonrakiSatir) {
     const temizSonraki = String(sonrakiSatir).trim();
     if (TEKIL_FATURA_NO.test(temizSonraki) && /\d/.test(temizSonraki) && !TARIH_ADAYI.test(temizSonraki)) {
@@ -394,6 +402,7 @@ function baslikAyristir(satirlar) {
   let fatura_no = null;
   let tarih = null;
   let vade_tarihi = null;
+  let irsaliyeTarihi = null; // fatura tarihi yoksa yedek: [iso, satır]
   const ettn = ettnAyristir(satirlar);
   let para_birimi = 'TRY';
   let kdv_haric = null;
@@ -443,6 +452,14 @@ function baslikAyristir(satirlar) {
       const satirTarihleri = satirTarihleriniAyristir(ust, satirlar[i + 1] || '');
       if (!tarih && satirTarihleri.tarih) [tarih, yer.tarih] = [satirTarihleri.tarih, i];
       if (!vade_tarihi && satirTarihleri.vade_tarihi) [vade_tarihi, yer.vade_tarihi] = [satirTarihleri.vade_tarihi, i];
+    }
+
+    if (!irsaliyeTarihi) {
+      const im = IRSALIYE_TARIHI.exec(ust);
+      if (im) {
+        const t = tarihBul(ust.slice(im.index + im[0].length)) || (TEKIL_TARIH_SATIR.test(String(satirlar[i + 1] || '').trim()) ? tarihBul(satirlar[i + 1]) : null);
+        if (t) irsaliyeTarihi = [t, i];
+      }
     }
 
     if (para_birimi === 'TRY') {
@@ -536,6 +553,12 @@ function baslikAyristir(satirlar) {
     }
   }
 
+  // Fatura tarihi hiç okunamadıysa İrsaliye (düzenleme) tarihi yedek alınır; uyarıyla işaretlenir
+  let tarihIrsaliyeden = false;
+  if (!tarih && irsaliyeTarihi) {
+    [tarih, yer.tarih] = irsaliyeTarihi;
+    tarihIrsaliyeden = true;
+  }
   if (toplamDovizi) {
     para_birimi = toplamDovizi;
     yer.para_birimi = yer.toplam;
@@ -574,7 +597,7 @@ function baslikAyristir(satirlar) {
   return {
     tedarikci_ad, tedarikci_vkn, fatura_no, tarih, vade_tarihi, vade_gunu, ettn, para_birimi, mal_hizmet_toplam, kdv_haric, iskonto,
     kdv_dilimleri: kdv_oranlari.length ? kdv_oranlari.map((d) => ({ oran: d.oran, matrah: d.matrah ?? null, kdv: d.tutar })) : null,
-    kdv, toplam, _yer, _kdv_oranlari: kdv_oranlari,
+    kdv, toplam, _yer, _kdv_oranlari: kdv_oranlari, _tarih_irsaliyeden: tarihIrsaliyeden,
     _ciplak_toplam: ciplakToplam ? ciplakToplam.tutar : null
   };
 }
@@ -1378,8 +1401,9 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
     }
   }
 
-  const { _yer: yerler, _kdv_oranlari: kdvOranlari, _ciplak_toplam: ciplakToplam, ...baslikAlanlari } = baslikHam;
+  const { _yer: yerler, _kdv_oranlari: kdvOranlari, _ciplak_toplam: ciplakToplam, _tarih_irsaliyeden: tarihIrsaliyeden, ...baslikAlanlari } = baslikHam;
   const uyarilar = [];
+  if (tarihIrsaliyeden) uyarilar.push('Fatura tarihi bulunamadı; İrsaliye tarihi fatura tarihi olarak alındı, belgeyle kontrol edin.');
   const onarimlar = {};
   if (gurultulu) {
     // Tarihler makul aralıkta değilse tek rakamlık OCR karışıklığıyla düzeltilir; düzeltilemezse boş kalır

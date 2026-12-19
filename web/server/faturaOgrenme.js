@@ -278,6 +278,22 @@ function odemeOgrenildi(depo) {
   return Boolean(depo && ODEME_SEKILLERI.includes(depo.odeme_sekli) && (depo.odeme_kaynak === 'kullanici' || depo.odeme_ardisik >= ODEME_SAYISI));
 }
 
+// Yapay zekânın boş bıraktığı kimlik alanlarını (fatura no, tarih, VKN) yerel okumadan tamamlar. Dolu yapay zekâ değeri
+// asla ezilmez ve boş yerel değerle de değiştirilmez. Dönüş: tamamlanan alan adları.
+function yzBosAlanlariTamamla(yzBaslik, yerelBaslik) {
+  const doldu = [];
+  if (!yzBaslik || !yerelBaslik) return doldu;
+  for (const alan of ['fatura_no', 'tarih', 'tedarikci_vkn']) {
+    const yz = yzBaslik[alan];
+    const yerel = yerelBaslik[alan];
+    if ((yz === null || yz === undefined || String(yz).trim() === '') && yerel !== null && yerel !== undefined && String(yerel).trim() !== '') {
+      yzBaslik[alan] = yerel;
+      doldu.push(alan);
+    }
+  }
+  return doldu;
+}
+
 // Yapay zekâ cevabıyla yerel sonucu karşılaştırır ve öğrenir. yerel: yerelKarar() sonucu; yz: normalize edilmiş veri.
 function yzIleKarsilastir(subeId, yerel, yz) {
   const vkn = vknCoz(yz?.baslik?.tedarikci_vkn) || yerel?.vkn;
@@ -398,6 +414,6 @@ function sifirla(subeId, vkn) {
 
 module.exports = {
   KIPLER, VARSAYILAN_KIP, ESIK, OGRENME_SAYISI, ODEME_SAYISI, KURAL_SAYISI,
-  kipOku, kipYaz, guvenPuani, kurallariUygula, yerelKarar, yzIleKarsilastir, yerelOkumaSay, odemeUygula,
+  kipOku, kipYaz, yzBosAlanlariTamamla, guvenPuani, kurallariUygula, yerelKarar, yzIleKarsilastir, yerelOkumaSay, odemeUygula,
   kullaniciDuzeltmesi, kullaniciOdemeSecimi, depoListesi, sifirla, metinFarklari, etiketBul, etiketleTarihBul, kritikFarklar, depoGetir
 };
