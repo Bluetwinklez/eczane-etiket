@@ -106,7 +106,10 @@ test('siparişsiz faturada aynı miktarlı iki teslim ayrı kaydedilir, yeniden 
   const ilk = await teslim('a');
   assert.equal(ilk.status, 201, JSON.stringify(ilk.data));
   assert.deepEqual([ilk.data.kalemler[0].parti_no, ilk.data.kalemler[0].skt], ['DENEME-07', '2029-12-31']);
-  assert.equal((await teslim('a')).status, 409);
+  const tekrar = await teslim('a');
+  assert.equal(tekrar.status, 200, JSON.stringify(tekrar.data));
+  assert.equal(tekrar.data.id, ilk.data.id);
+  assert.equal(tekrar.data.tekrar, true);
   const ara = (await e.get(`/api/faturalar/${id}`)).data;
   assert.equal(ara.mal_kabul_id, null);
   assert.equal(ara.cari.tutar, 60);
@@ -334,4 +337,21 @@ test('kısmi teslim alınan faturanın ayrıntısı bağlı mal kabul kimliğini
   assert.equal(fatura.mal_kabul_id, null);
   assert.equal(fatura.bagli_mal_kabul_id, teslim.data.id);
   assert.equal(fatura.cari.tutar, 40);
+});
+
+test('tam teslimde ağ zaman aşımı sonrası aynı anahtarla yeniden deneme 409 yerine aynı sonucu döndürür', async (t) => {
+  const s = await sunucuBaslat();
+  t.after(() => s.kapat());
+  const e = await girisliIstemci(s.base, 'admin');
+  const { id, kalemId } = denemeFaturasi(1, 2, 0);
+  const govde = { tedarikci_id: 1, fatura_id: id, teslim_istek_anahtari: 'c'.repeat(32), kalemler: [{ ilac_id: 1, fatura_kalem_id: kalemId, adet: 2, alis_fiyati: 20 }] };
+  const ilk = await e.post('/api/mal-kabul', govde);
+  assert.equal(ilk.status, 201, JSON.stringify(ilk.data));
+  const tekrar = await e.post('/api/mal-kabul', govde);
+  assert.equal(tekrar.status, 200, JSON.stringify(tekrar.data));
+  assert.equal(tekrar.data.id, ilk.data.id);
+  assert.equal(db.prepare('SELECT COUNT(*) AS adet FROM mal_kabulleri WHERE fatura_id = ?').get(id).adet, 1);
+  // Anahtarsız ikinci gönderim yine mükerrer sayılır
+  const anahtarsiz = { ...govde, teslim_istek_anahtari: undefined };
+  assert.equal((await e.post('/api/mal-kabul', anahtarsiz)).status, 409);
 });
