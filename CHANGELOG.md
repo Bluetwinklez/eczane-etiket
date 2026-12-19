@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.81]
+
+### Güncelleme
+
+- Çalışan eczanede "Şimdi güncelle" artık yedek doğrulamasında takılmıyor; yedek bozuksa güncelleme yine durur.
+
 ## [1.14.80]
 
 ### Fatura
