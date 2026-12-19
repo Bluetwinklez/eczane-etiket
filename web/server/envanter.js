@@ -40,7 +40,7 @@ function envanter(req, res) {
   ), alis AS (
     SELECT k.ilac_id, k.birim_maliyet, k.adet + k.mf AS adet, k.alis_fiyati * k.adet AS maliyet, ${faturaGunu} AS gun, k.id
     FROM mal_kabul_kalemleri k JOIN mal_kabulleri m ON m.id = k.mal_kabul_id
-    WHERE m.sube_id = ? AND ${faturaGunu} <= ? AND k.adet > 0 AND k.birim_maliyet > 0
+    WHERE m.sube_id = ? AND m.geri_alma_tarihi IS NULL AND ${faturaGunu} <= ? AND k.adet > 0 AND k.birim_maliyet > 0
   ), sirali AS (
     SELECT *, ROW_NUMBER() OVER (PARTITION BY ilac_id ORDER BY gun DESC, id DESC) AS sira FROM alis
   ), maliyet AS (

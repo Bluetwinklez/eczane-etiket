@@ -163,6 +163,7 @@ function odemeDurumlariToplu(subeId, faturalar) {
     FROM tedarikci_hareketleri h
     LEFT JOIN mal_kabulleri mk ON mk.id = h.mal_kabul_id AND mk.sube_id = h.sube_id
     WHERE h.sube_id = ? AND h.tip = 'fatura' AND h.ters_hareket_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM tedarikci_hareketleri r WHERE r.ters_hareket_id = h.id)
       AND (${bagKosul.join(' OR ')})
     ORDER BY h.id
   `).all(...bagParam);

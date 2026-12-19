@@ -242,7 +242,7 @@ function islemler(subeId, { bas, bit }) {
     return { adet: o ? o.adet : 0, belgeler: o ? JSON.parse(o.idler).sort((a, b) => a - b).map((id) => belgeBaglantisi('fatura', id)) : [] };
   };
   const kabul = db.prepare(`SELECT COUNT(*) AS teslimat, COALESCE(SUM((SELECT SUM(k.adet + k.mf) FROM mal_kabul_kalemleri k
-      WHERE k.mal_kabul_id = m.id)), 0) AS urun FROM mal_kabulleri m WHERE m.sube_id = ? AND ${yerel('m.tarih')}`).get(subeId, bas, bit);
+      WHERE k.mal_kabul_id = m.id)), 0) AS urun FROM mal_kabulleri m WHERE m.sube_id = ? AND m.geri_alma_tarihi IS NULL AND ${yerel('m.tarih')}`).get(subeId, bas, bit);
   const hareket = db.prepare(`SELECT
       COUNT(*) FILTER (WHERE tip = 'odeme' AND COALESCE(odeme_sekli, '') <> 'iade' AND ters_odeme_id IS NULL AND ters_hareket_id IS NULL) AS odeme,
       COUNT(*) FILTER (WHERE tip = 'odeme' AND odeme_sekli = 'iade' AND ters_hareket_id IS NULL) AS cari_iade
@@ -277,12 +277,12 @@ function islemler(subeId, { bas, bit }) {
 function teslimDurumu(faturaIdleri, refGun) {
   if (!faturaIdleri.length) return { eksik: [], aktarilmamis: [] };
   const gelenSql = `SELECT COALESCE(SUM(m.adet + m.mf), 0) FROM mal_kabul_kalemleri m JOIN mal_kabulleri mk ON mk.id = m.mal_kabul_id
-    WHERE m.fatura_kalem_id = k.id AND ${sqlYerelGun('mk.tarih')} <= ?`;
+    WHERE m.fatura_kalem_id = k.id AND mk.geri_alma_tarihi IS NULL AND ${sqlYerelGun('mk.tarih')} <= ?`;
   const satirlar = idIle(`SELECT f.id AS fatura_id, f.fatura_no, f.tedarikci_ad, f.tedarikci_vkn, k.id AS kalem_id, k.urun_adi, k.miktar, k.mf,
       (${gelenSql}) AS gelen,
       EXISTS (SELECT 1 FROM mal_kabulleri mk WHERE (mk.id = f.mal_kabul_id OR mk.fatura_id = f.id) AND mk.sube_id = f.sube_id
-        AND ${sqlYerelGun('mk.tarih')} <= ?) AS kabul_var,
-      EXISTS (SELECT 1 FROM fatura_kalemleri k2 JOIN mal_kabul_kalemleri m2 ON m2.fatura_kalem_id = k2.id WHERE k2.fatura_id = f.id) AS kalem_bagli
+        AND mk.geri_alma_tarihi IS NULL AND ${sqlYerelGun('mk.tarih')} <= ?) AS kabul_var,
+      EXISTS (SELECT 1 FROM fatura_kalemleri k2 JOIN mal_kabul_kalemleri m2 ON m2.fatura_kalem_id = k2.id JOIN mal_kabulleri mk2 ON mk2.id = m2.mal_kabul_id AND mk2.geri_alma_tarihi IS NULL WHERE k2.fatura_id = f.id) AS kalem_bagli
     FROM faturalar f JOIN fatura_kalemleri k ON k.fatura_id = f.id
     WHERE f.belge_tipi = 'alis' AND COALESCE(f.belge_turu, 'alis') = 'alis' AND f.id IN (?) ORDER BY f.id, k.sira, k.id`,
   faturaIdleri, refGun, refGun);

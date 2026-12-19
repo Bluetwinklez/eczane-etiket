@@ -124,7 +124,7 @@ function malKabulSorgusu(ilaclar, aralik) {
       FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id JOIN ilaclar i ON i.id = mkk.ilac_id
       LEFT JOIN tedarikciler t ON t.id = mk.tedarikci_id
       LEFT JOIN faturalar bf ON bf.id = mk.fatura_id AND bf.sube_id = mk.sube_id
-      WHERE mk.sube_id = ?${ek}
+      WHERE mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL${ek}
         AND NOT (bf.durum IS 'onaylandi' AND bf.iptal_tarihi IS NULL)
         AND NOT EXISTS (SELECT 1 FROM faturalar x WHERE x.sube_id = mk.sube_id AND x.durum = 'onaylandi'
           AND x.mal_kabul_id = mk.id AND x.iptal_tarihi IS NULL)`,

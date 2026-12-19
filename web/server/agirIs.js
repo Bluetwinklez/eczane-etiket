@@ -55,7 +55,7 @@ function depoKarsilastirmaHesapla(baglanti, subeId, aralik = {}, secenekler) {
        FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id JOIN ilaclar i ON i.id = mkk.ilac_id
        LEFT JOIN tedarikciler t ON t.id = mk.tedarikci_id
        LEFT JOIN faturalar mf ON mf.id = mk.fatura_id AND mf.sube_id = mk.sube_id
-       WHERE mk.sube_id = ? AND COALESCE(mk.fatura_tarihi, date(mk.tarih)) BETWEEN ? AND ?
+       WHERE mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL AND COALESCE(mk.fatura_tarihi, date(mk.tarih)) BETWEEN ? AND ?
        AND (mk.fatura_id IS NULL OR mf.para_birimi = 'TRY')
        UNION ALL
        SELECT k.ilac_id, i.ad, COALESCE(f.tedarikci_ad, 'Belirtilmemiş'), COALESCE(f.tarih, date(f.olusturma)),
@@ -64,7 +64,7 @@ function depoKarsilastirmaHesapla(baglanti, subeId, aralik = {}, secenekler) {
               1 AS kaynak_sira, f.id AS kaynak_id, k.id AS satir_id
        FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id JOIN ilaclar i ON i.id = k.ilac_id
        WHERE f.sube_id = ? AND f.mal_kabul_id IS NULL AND f.belge_tipi NOT IN ('iade', 'fiyat_farki') AND f.para_birimi = 'TRY'
-       AND NOT EXISTS (SELECT 1 FROM mal_kabulleri mk WHERE mk.fatura_id = f.id AND mk.sube_id = f.sube_id)
+       AND NOT EXISTS (SELECT 1 FROM mal_kabulleri mk WHERE mk.fatura_id = f.id AND mk.sube_id = f.sube_id AND mk.geri_alma_tarihi IS NULL)
        AND k.ilac_id IS NOT NULL AND k.miktar > 0 AND COALESCE(f.tarih, date(f.olusturma)) BETWEEN ? AND ?`
     )
     .all(subeId, sec.bas, sec.bit, subeId, sec.bas, sec.bit);

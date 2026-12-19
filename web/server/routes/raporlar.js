@@ -606,6 +606,7 @@ router.get('/depo-kar', (req, res) => {
               JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id
               JOIN tedarikciler t ON t.id = mk.tedarikci_id
              WHERE mkk.ilac_id = sk.ilac_id
+               AND mk.geri_alma_tarihi IS NULL
                AND mk.tarih <= sa.tarih
                ${subeId ? 'AND mk.sube_id = sa.sube_id' : ''}
              ORDER BY mk.tarih DESC, mkk.id DESC
@@ -822,7 +823,7 @@ router.get('/tedarikci-fiyat', (req, res) => {
                 ) AS sira
          FROM mal_kabul_kalemleri mkk
          JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id
-         ${subeId ? 'WHERE mk.sube_id = ?' : ''}
+         WHERE mk.geri_alma_tarihi IS NULL ${subeId ? 'AND mk.sube_id = ?' : ''}
        )
        SELECT a.ilac_id, i.ad AS ilac_adi, a.tedarikci_id, t.firma_adi AS tedarikci,
               COUNT(*) AS alim_sayisi, SUM(a.adet) AS toplam_adet,
@@ -1027,7 +1028,7 @@ router.get('/tedarikci-alim', (req, res) => {
        FROM mal_kabulleri mk
        JOIN mal_kabul_kalemleri k ON k.mal_kabul_id = mk.id
        LEFT JOIN tedarikciler t ON t.id = mk.tedarikci_id
-       WHERE 1=1 ${kosul}
+       WHERE mk.geri_alma_tarihi IS NULL ${kosul}
        GROUP BY mk.tedarikci_id ORDER BY tutar DESC`
     )
     .all(...params)

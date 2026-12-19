@@ -153,7 +153,7 @@ function alislariHazirla(sube, bas, bit) {
      UNION ALL
      SELECT ${kabulGunu}, t.firma_adi, t.vergi_no, m.fatura_no, NULL, NULL, NULL, m.toplam_tutar, 'TRY', 'Mal kabul'
      FROM mal_kabulleri m LEFT JOIN tedarikciler t ON t.id=m.tedarikci_id
-     WHERE m.sube_id=? AND ${kabulGunu} BETWEEN ? AND ? AND NOT EXISTS (
+     WHERE m.sube_id=? AND m.geri_alma_tarihi IS NULL AND ${kabulGunu} BETWEEN ? AND ? AND NOT EXISTS (
        SELECT 1 FROM faturalar f WHERE f.sube_id=m.sube_id AND f.durum IN ('okundu', 'kontrol', 'onaylandi') AND
        (f.mal_kabul_id=m.id OR (m.fatura_no IS NOT NULL AND t.vergi_no IS NOT NULL AND f.fatura_no=m.fatura_no AND f.tedarikci_vkn=t.vergi_no))
      ) ORDER BY tarih, fatura_no`
