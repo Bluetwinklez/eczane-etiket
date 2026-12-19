@@ -1,0 +1,262 @@
+// Otomatik güncelleme: gece penceresi, yakın satış/işlem engeli, başarısızlık sınırı, varsayılan açık, yalnız yönetici.
+// Ağ, yedek ve kurulum adımları sahtelenir; gerçek indirme ya da kurulum yapılmaz.
+const { test, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const G = require('../server/guncellemeServisi');
+const { db, ayarYaz } = require('../server/db');
+
+const DEPO = 'https://github.com/Bluetwinklez/eczane-etiket/releases/download/';
+const KURULUM = Buffer.from('sahte kurulum '.repeat(50));
+const OZET = crypto.createHash('sha256').update(KURULUM).digest('hex');
+// Gerçek kayıtlarla karışmasın diye uzak bir tarih; saat bilgisayarın yerel saatidir.
+const yerelAn = (saat, dakika = 0) => new Date(2030, 0, 15, saat, dakika).getTime();
+const GECE = yerelAn(3);
+const OGLEN = yerelAn(12);
+const sqliteZaman = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+
+let sunucu;
+let admin;
+let eczaci;
+let kasiyer;
+let geciciKok;
+let yerel;
+let cagrilar;
+
+function sahteGithub(etiket = 'v2.10.0') {
+  return async (adres) => {
+    cagrilar.push(adres);
+    if (adres.startsWith('https://api.github.com/')) {
+      return new Response(JSON.stringify({
+        tag_name: etiket, draft: false, prerelease: false, published_at: '2029-12-10T12:00:00Z', body: '- Yeni',
+        assets: [{ name: 'Eczam-Kurulum.exe', state: 'uploaded', size: KURULUM.length }, { name: 'Eczam-Kurulum.exe.sha256', state: 'uploaded', size: 85 }]
+      }), { status: 200 });
+    }
+    if (adres.startsWith(DEPO)) return new Response(null, { status: 302, headers: { location: 'https://objects.githubusercontent.com/x' + (adres.endsWith('.sha256') ? '/ozet' : '/exe') } });
+    if (adres.endsWith('/ozet')) return new Response(`${OZET}  Eczam-Kurulum.exe\r\n`, { status: 200 });
+    if (adres.endsWith('/exe')) return new Response(KURULUM, { status: 200 });
+    return new Response('yok', { status: 404 });
+  };
+}
+
+function kur(degisiklik = {}) {
+  G.ayarla({
+    fetchFn: sahteGithub(),
+    surumFn: () => yerel,
+    platform: 'win32',
+    geciciKok,
+    onbellekDosyasi: null,
+    simdi: () => GECE,
+    yedekAl: async () => { cagrilar.push('yedek'); return { basarili: true, dosya: 'x' }; },
+    baslatici: async (b) => { cagrilar.push({ baslatildi: b }); },
+    ...degisiklik
+  });
+}
+
+const baslatma = () => cagrilar.find((c) => c && c.baslatildi)?.baslatildi;
+const otoPut = (istemci, govde, koken = sunucu.base) => fetch(sunucu.base + '/api/sistem/guncelleme/otomatik', {
+  method: 'PUT',
+  headers: { 'Content-Type': 'application/json', Cookie: istemci.cerez(), ...(koken ? { Origin: koken } : {}) },
+  body: JSON.stringify(govde)
+}).then(async (r) => ({ status: r.status, data: await r.json() }));
+
+function hataKaydi(zaman, yeni = 'v2.10.0') {
+  return { zaman: new Date(zaman).toISOString(), tur: 'sihirbaz', eski: 'v2.9.0', yeni, sonuc: 'basarisiz', aciklama: 'x', kullanici: 'otomatik', otomatik: true };
+}
+
+before(async () => {
+  sunucu = await sunucuBaslat();
+  admin = await girisliIstemci(sunucu.base, 'admin');
+  eczaci = await girisliIstemci(sunucu.base, 'eczaci');
+  kasiyer = await girisliIstemci(sunucu.base, 'kasiyer');
+});
+after(() => sunucu.kapat());
+beforeEach(async () => {
+  G.sifirla();
+  ayarYaz('guncelleme_bekleyen', '');
+  ayarYaz('guncelleme_gecmisi', '');
+  ayarYaz('guncelleme_otomatik', '');
+  db.prepare("DELETE FROM satislar WHERE tarih LIKE '2030-%'").run();
+  db.prepare("DELETE FROM kasa_hareketleri WHERE tarih LIKE '2030-%'").run();
+  db.prepare("DELETE FROM islem_kayitlari WHERE tarih LIKE '2030-%'").run();
+  geciciKok = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-oto-'));
+  yerel = { surum: '2.9.0', commit: 'a'.repeat(40), kisa: 'aaaaaaa', kurulum: 'sihirbaz', etiket: 'v2.9.0' };
+  cagrilar = [];
+  kur();
+});
+
+test('varsayılan açık: ayar hiç yazılmamışsa otomatik güncelleme 02:00–05:00 açıktır', async () => {
+  assert.deepEqual(G.otomatikAyar(), { acik: true, baslangic: '02:00', bitis: '05:00' });
+  assert.deepEqual(G.otomatikAyarCoz('bozuk{'), { acik: true, baslangic: '02:00', bitis: '05:00' });
+  assert.deepEqual(G.otomatikAyarCoz('{"acik":false,"baslangic":"25:00","bitis":"05:00"}'), { acik: false, baslangic: '02:00', bitis: '05:00' });
+  kur({ simdi: () => OGLEN });
+  const d = (await admin.get('/api/sistem/guncelleme')).data;
+  assert.equal(d.otomatik.acik, true);
+  assert.equal(d.otomatik.sonraki, 'bu_gece', 'yeni sürüm bu gece kurulacak');
+  assert.equal(d.otomatik.engel, null);
+});
+
+test('yalnız yönetici değiştirir; seçim hemen geçerli olur ve geri açılabilir', async () => {
+  assert.equal((await otoPut(eczaci, { acik: false })).status, 403);
+  assert.equal((await otoPut(kasiyer, { acik: false })).status, 403);
+  assert.equal((await otoPut(admin, { acik: false }, null)).status, 403, 'Origin olmadan değişmez');
+  assert.equal((await otoPut(admin, { acik: false }, 'https://kotu.ornek')).status, 403);
+  assert.equal(G.otomatikAyar().acik, true);
+
+  let r = await otoPut(admin, { acik: false });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.otomatik.acik, false);
+  assert.equal(G.otomatikAyar().acik, false, 'yeniden başlatmadan geçerli');
+  assert.equal((await G.otomatikDene()).engel.kod, 'kapali');
+  assert.equal(baslatma(), undefined);
+
+  assert.equal((await otoPut(admin, { acik: 'evet' })).status, 400);
+  assert.equal((await otoPut(admin, { baslangic: '3:00' })).status, 400);
+  assert.equal((await otoPut(admin, { baslangic: '05:00', bitis: '05:00' })).status, 400);
+  r = await otoPut(admin, { acik: true, baslangic: '01:30', bitis: '04:00' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(G.otomatikAyar(), { acik: true, baslangic: '01:30', bitis: '04:00' });
+  const kayit = db.prepare("SELECT detay FROM islem_kayitlari WHERE kaynak = 'ayar_degisikligi' ORDER BY id DESC LIMIT 1").get();
+  assert.match(kayit.detay, /01:30/, 'değişiklik işlem kaydına girer');
+});
+
+test('pencere: başlangıç dahil, bitiş hariç; gece yarısını aşan aralık', () => {
+  const { pencereIcinde } = G._ic;
+  const a = { baslangic: '02:00', bitis: '05:00' };
+  assert.equal(pencereIcinde(a, yerelAn(2)), true);
+  assert.equal(pencereIcinde(a, yerelAn(4, 59)), true);
+  assert.equal(pencereIcinde(a, yerelAn(5)), false);
+  assert.equal(pencereIcinde(a, yerelAn(1, 59)), false);
+  const gece = { baslangic: '23:00', bitis: '02:00' };
+  assert.equal(pencereIcinde(gece, yerelAn(23, 30)), true);
+  assert.equal(pencereIcinde(gece, yerelAn(1)), true);
+  assert.equal(pencereIcinde(gece, yerelAn(12)), false);
+});
+
+test('pencere içinde zamanlayıcı yeni sürümü denetler ve aynı güvenli akışla kurar; geçmişe otomatik yazılır', async () => {
+  await G.zamanlayiciAdimi();
+  await G.sonIslem();
+  const b = baslatma();
+  assert.ok(b, 'kurulum başlatılmalı');
+  assert.ok(cagrilar.includes('yedek'), 'önce yedek alınır');
+  assert.ok(cagrilar.some((c) => typeof c === 'string' && c.endsWith('.sha256')), 'SHA-256 özeti indirilir');
+  let d = (await admin.get('/api/sistem/guncelleme')).data;
+  assert.equal(d.bekleyen.yeni, 'v2.10.0');
+  assert.equal((await G.otomatikDene()).basladi, false, 'ikinci kez başlamaz');
+
+  fs.writeFileSync(path.join(b.klasor, 'sonuc.txt'), '0');
+  yerel = { ...yerel, etiket: 'v2.10.0' };
+  G.bekleyeniSonuclandir();
+  d = (await admin.get('/api/sistem/guncelleme')).data;
+  assert.equal(d.gecmis[0].sonuc, 'basarili');
+  assert.equal(d.gecmis[0].otomatik, true);
+  assert.equal(d.gecmis[0].kullanici, 'otomatik');
+});
+
+test('pencere dışında kurulmaz; pencerede kontrol 30 dakikada bir, dışında 6 saatte bir', async () => {
+  kur({ simdi: () => OGLEN });
+  await G.zamanlayiciAdimi();
+  const ilk = cagrilar.filter((c) => typeof c === 'string' && c.startsWith('https://api.github.com/')).length;
+  assert.equal(ilk, 1);
+  assert.equal(baslatma(), undefined);
+  assert.equal((await G.otomatikDene()).engel.kod, 'pencere_disi');
+  kur({ simdi: () => OGLEN + 45 * 60 * 1000 });
+  await G.zamanlayiciAdimi();
+  assert.equal(cagrilar.filter((c) => typeof c === 'string' && c.startsWith('https://api.github.com/')).length, 1, 'gündüz önbellek 6 saat geçerli');
+  G.sifirla();
+  kur({ simdi: () => GECE - 40 * 60 * 1000 });
+  await G.kontrolEt();
+  kur({ simdi: () => GECE, baslatici: async () => { throw new Error('test: başlatılmasın'); } });
+  await G.zamanlayiciAdimi();
+  await G.sonIslem();
+  // Pencerede 30 dakikadan eski önbellek yenilenir (+1), kurulum da başlamadan GitHub'a yeniden sorar (+1).
+  assert.equal(cagrilar.filter((c) => typeof c === 'string' && c.startsWith('https://api.github.com/')).length, 4);
+});
+
+test('son 15 dakikada satış ya da kasa hareketi, son 10 dakikada kullanıcı işlemi varsa beklenir', async () => {
+  await G.kontrolEt();
+  const satis = db.prepare('INSERT INTO satislar (sube_id, toplam_tutar, tarih) VALUES (1, 10, ?)').run(sqliteZaman(GECE - 10 * 60 * 1000));
+  assert.equal((await G.otomatikDene()).engel.kod, 'son_satis');
+  db.prepare('UPDATE satislar SET tarih = ? WHERE id = ?').run(sqliteZaman(GECE - 20 * 60 * 1000), satis.lastInsertRowid);
+  // İleri tarihli kayıt (ör. Medula aktarımı öğlen 12:00 yazar) engellemez.
+  db.prepare('INSERT INTO satislar (sube_id, toplam_tutar, tarih) VALUES (1, 10, ?)').run(sqliteZaman(GECE + 6 * 60 * 60 * 1000));
+  assert.equal(G._ic.mesgulMu(GECE), null);
+
+  db.prepare("INSERT INTO kasa_hareketleri (sube_id, tip, tutar, aciklama, tarih) VALUES (1, 'giris', 5, 'test', ?)").run(sqliteZaman(GECE - 5 * 60 * 1000));
+  assert.equal(G._ic.mesgulMu(GECE).kod, 'son_satis');
+  db.prepare("DELETE FROM kasa_hareketleri WHERE tarih LIKE '2030-%'").run();
+
+  const ekle = db.prepare("INSERT INTO islem_kayitlari (tarih, kullanici_id, kullanici_adi, yontem, yol, durum_kodu) VALUES (?, 1, 'admin', 'POST', ?, 200)");
+  ekle.run(sqliteZaman(GECE - 5 * 60 * 1000), '/api/sistem/guncelleme/otomatik');
+  assert.equal(G._ic.mesgulMu(GECE), null, 'güncelleme ayarının kendisi engellemez');
+  ekle.run(sqliteZaman(GECE - 5 * 60 * 1000), '/api/ilaclar/5');
+  assert.equal((await G.otomatikDene()).engel.kod, 'kullanici_etkin');
+  assert.equal(baslatma(), undefined);
+});
+
+test('başarısızlık sınırı: 24 saat içinde aynı sürüm denenmez, 2 başarısızlıktan sonra durur ve uyarı gösterilir', async () => {
+  await G.kontrolEt();
+  ayarYaz('guncelleme_gecmisi', JSON.stringify([hataKaydi(GECE - 60 * 60 * 1000)]));
+  assert.equal((await G.otomatikDene()).engel.kod, 'yakinda_basarisiz');
+  ayarYaz('guncelleme_gecmisi', JSON.stringify([hataKaydi(GECE - 25 * 60 * 60 * 1000), hataKaydi(GECE - 60 * 60 * 1000, 'v2.9.5')]));
+  assert.equal(G._ic.otomatikEngel({ mesgulDenetle: false }), null, 'farklı sürümün hatası ve 24 saatten eski hata engellemez');
+  ayarYaz('guncelleme_gecmisi', JSON.stringify([hataKaydi(GECE - 2 * 86400000), hataKaydi(GECE - 3 * 86400000)]));
+  assert.equal((await G.otomatikDene()).engel.kod, 'durduruldu');
+  const d = (await admin.get('/api/sistem/guncelleme')).data;
+  assert.equal(d.otomatik.engel.kod, 'durduruldu');
+  assert.match(d.otomatik.engel.mesaj, /elle güncelleyin/);
+  assert.equal(d.guncellenebilir, true, 'elle güncelleme yine mümkün');
+  assert.equal(baslatma(), undefined);
+});
+
+test('başarısız otomatik kurulum geçmişe otomatik olarak yazılır; git hatası hedef sürümle kaydedilir', async () => {
+  kur({ yedekAl: async () => ({ basarili: false, hata: 'bozuk' }) });
+  await G.kontrolEt();
+  assert.equal((await G.otomatikDene()).basladi, true);
+  await G.sonIslem();
+  const g = G._ic.otomatikEngel({ mesgulDenetle: false });
+  assert.equal(g.kod, 'yakinda_basarisiz');
+
+  G.sifirla();
+  ayarYaz('guncelleme_gecmisi', '');
+  yerel = { surum: '2.9.0', commit: 'a'.repeat(40), kisa: 'aaaaaaa', kurulum: 'git', etiket: null };
+  kur({ fetchFn: async () => new Response(JSON.stringify({ sha: 'b'.repeat(40), commit: { message: 'Yeni', committer: { date: '2029-12-10T10:00:00Z' } } }), { status: 200 }) });
+  await G.kontrolEt();
+  assert.equal((await G.otomatikDene()).basladi, true);
+  await G.sonIslem();
+  fs.writeFileSync(path.join(baslatma().klasor, 'sonuc.txt'), '1');
+  G.bekleyeniSonuclandir();
+  const gecmis = (await admin.get('/api/sistem/guncelleme')).data.gecmis;
+  assert.equal(gecmis[0].yeni, 'bbbbbbb');
+  assert.equal(gecmis[0].otomatik, true);
+  assert.equal(G._ic.otomatikEngel({ mesgulDenetle: false }).kod, 'yakinda_basarisiz');
+});
+
+test('Windows dışında ya da kurulum türü bilinmiyorsa otomatik güncelleme başlamaz', async () => {
+  kur({ platform: 'linux' });
+  await G.kontrolEt();
+  assert.equal((await G.otomatikDene()).engel.kod, 'platform');
+  kur({ platform: 'win32' });
+  yerel = { surum: '2.9.0', commit: null, kisa: null, kurulum: null, etiket: null };
+  assert.equal((await G.otomatikDene()).engel.kod, 'kurulum_bilinmiyor');
+  assert.equal(baslatma(), undefined);
+});
+
+test('arayüz: otomatik / elle iki seçenekli, yalnız yöneticiye açık, metinler textContent ile', () => {
+  const kaynak = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'sistemAraclari.js'), 'utf8');
+  const blok = kaynak.slice(kaynak.indexOf('function otomatikCiz'));
+  assert.match(kaynak, /value="otomatik"/);
+  assert.match(kaynak, /value="elle"/);
+  assert.match(blok, /if \(!yonetici\(\)\)/);
+  assert.match(blok, /Api\.put\(API \+ '\/otomatik'/);
+  assert.ok(!/innerHTML/.test(blok), 'durum satırı innerHTML ile yazılmaz');
+  const { WebDil } = (() => {
+    const kod = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'web-dil.js'), 'utf8');
+    return new Function('localStorage', 'document', 'navigator', kod + '\nreturn { WebDil };')({ getItem: () => 'en', setItem() {} }, { documentElement: {} }, { language: 'en' });
+  })();
+  assert.equal(WebDil.t('Sonraki otomatik güncelleme: bu gece {aralik}', { aralik: '02:00–05:00' }), 'Next automatic update: tonight 02:00–05:00');
+});

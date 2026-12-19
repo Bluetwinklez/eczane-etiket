@@ -32,3 +32,26 @@ test('Klasik Ana Sayfa, farklı SKT ölçümlerinin gün eşiklerini gösterir',
   await expect(page.getByText('SKT ≤90 gün ve miadı geçmiş partiler')).toBeVisible();
   await expect(page.getByText(/2 ürün SKT ≤180 gün riskli/)).toBeVisible();
 });
+
+test('Güncelleme kartında otomatik / elle seçimi hemen kaydedilir ve geri alınabilir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#sistem');
+  const kart = page.locator('#guncelleme-kart');
+  const otomatik = kart.getByRole('radio', { name: 'Otomatik güncelleme' });
+  const elle = kart.getByRole('radio', { name: 'Elle güncelleme' });
+  await expect(otomatik).toBeChecked();
+  await expect(kart.locator('[data-g-bas]')).toHaveValue('02:00');
+  await expect(kart.locator('[data-g-bit]')).toHaveValue('05:00');
+  let yanit = page.waitForResponse((r) => r.url().endsWith('/api/sistem/guncelleme/otomatik') && r.request().method() === 'PUT');
+  await elle.check();
+  expect((await yanit).status()).toBe(200);
+  await expect(kart.locator('[data-g-oto-durum]')).toContainText('Elle güncelleme seçili');
+  await expect(kart.locator('[data-g-pencere]')).toBeHidden();
+  await page.reload();
+  await expect(kart.getByRole('radio', { name: 'Elle güncelleme' })).toBeChecked();
+  yanit = page.waitForResponse((r) => r.url().endsWith('/api/sistem/guncelleme/otomatik') && r.request().method() === 'PUT');
+  await kart.getByRole('radio', { name: 'Otomatik güncelleme' }).check();
+  expect((await yanit).status()).toBe(200);
+  await expect(kart.locator('[data-g-pencere]')).toBeVisible();
+  expect(JSON.parse(eczam.veritabani.prepare("SELECT deger FROM ayarlar WHERE anahtar = 'guncelleme_otomatik'").get().deger).acik).toBe(true);
+});

@@ -864,7 +864,25 @@ const WebDil = (() => {
     "durum işlemi": "status action",
     "Yedek dosyası": "Backup file",
     "Yedek şifresi": "Backup password",
-    "Oluşturulan hata raporu": "Generated error report"
+    "Oluşturulan hata raporu": "Generated error report",
+    "Güncelleme biçimi": "Update mode",
+    "Otomatik güncelleme": "Automatic updates",
+    "Elle güncelleme": "Manual updates",
+    "Yeni sürüm, aşağıdaki saatlerde kasada işlem yokken kendiliğinden kurulur.": "New versions install by themselves during the hours below when the till is idle.",
+    "Yalnızca “Şimdi güncelle” düğmesiyle kurulur.": "Installed only with the “Update now” button.",
+    "Saat aralığı": "Time window",
+    "Bitiş saati": "End time",
+    "Saati kaydet": "Save time",
+    "Otomatik": "Automatic",
+    "Dikkat": "Warning",
+    "Elle güncelleme seçili: yeni sürüm yalnızca “Şimdi güncelle” ile kurulur.": "Manual updates selected: new versions install only with “Update now”.",
+    "Otomatik güncelleme bekliyor": "Automatic update is waiting",
+    "Yeni sürüm çıktığında {aralik} arasında kendiliğinden kurulur.": "When a new version is released, it installs by itself between {aralik}.",
+    "Sonraki otomatik güncelleme: şimdi ({aralik} arasında)": "Next automatic update: now (between {aralik})",
+    "Sonraki otomatik güncelleme: bu gece {aralik}": "Next automatic update: tonight {aralik}",
+    "Sonraki otomatik güncelleme: {aralik}": "Next automatic update: {aralik}",
+    "Güncelleme ayarı kaydedildi": "Update setting saved",
+    "Geçerli bir saat aralığı girin.": "Enter a valid time window."
   };
 
   let dil = 'tr';
