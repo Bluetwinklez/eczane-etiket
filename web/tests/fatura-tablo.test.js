@@ -83,7 +83,7 @@ test('çoklu yapıştırma: Türkçe sayılar çevrilir, yeni satır açılır, 
   assert.equal(yeni.satirlar[0].tutar, '10');
   assert.equal(yeni.satirlar[0].kdv_tutari, '1');
   // Sondan taşan hücreler atlanır
-  assert.equal(FT.yapistir([FT.bosSatir()], { satir: 0, alan: 'tutar' }, [['5', '6', '7']]).atlanan, 2);
+  assert.equal(FT.yapistir([FT.bosSatir()], { satir: 0, alan: 'psf' }, [['5', '6', '7']]).atlanan, 2);
   assert.equal(FT.cokHucreliMi('12,5'), false);
   assert.equal(FT.cokHucreliMi('12,5\t3'), true);
   assert.equal(FT.cokHucreliMi('a\nb'), true);

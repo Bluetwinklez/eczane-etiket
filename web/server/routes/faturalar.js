@@ -9,7 +9,7 @@ const { db, ekstreIzlemeDeposu, ayarOku, ayarYaz } = require('../db');
 const { requireRole } = require('../auth');
 const { dosyadanFatura, netBirim, XML_ALAN_YOLLARI } = require('../eFatura');
 const {
-  qrCoz, normalize, qrUygula, sayiCoz, kontrolEt, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni,
+  qrCoz, normalize, qrUygula, sayiCoz, kontrolEt, tutarsizAlanlar, kdvDilimleriCoz, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni,
   yapisalKaynaklar, kaynaklariYaz, elleDuzeltmeKaynaklari, guncelKaynaklar, kaynakGecmisi, okumaKaydiYaz, kaynakOzeti,
   okumaKayitlari, okumaHataKodu, disAktarimOnayiEkle, disAktarimOnayiKullan
 } = require('../faturaOku');
@@ -176,12 +176,12 @@ function kalemleriYaz(faturaId, kalemler, baglantilar = [], tedarikci = null, ka
   const mevcutIdler = new Set(db.prepare('SELECT id FROM fatura_kalemleri WHERE fatura_id = ?').all(faturaId).map((r) => r.id));
   const kullanilanIdler = new Set();
   const ekle = db.prepare(
-    `INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, mf, birim, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar, ilac_id, ilac_kaynak, parti_no, skt, kaynak_kalem_id, iade_nedeni, urun_kodu)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, mf, birim, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar, ilac_id, ilac_kaynak, parti_no, skt, kaynak_kalem_id, iade_nedeni, urun_kodu, psf)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   const guncelle = db.prepare(
     `UPDATE fatura_kalemleri
-     SET sira = ?, urun_adi = ?, barkod = ?, miktar = ?, mf = ?, birim = ?, birim_fiyat = ?, iskonto_orani = ?, kdv_orani = ?, kdv_tutari = ?, tutar = ?, ilac_id = ?, ilac_kaynak = ?, parti_no = ?, skt = ?, kaynak_kalem_id = ?, iade_nedeni = ?, urun_kodu = ?
+     SET sira = ?, urun_adi = ?, barkod = ?, miktar = ?, mf = ?, birim = ?, birim_fiyat = ?, iskonto_orani = ?, kdv_orani = ?, kdv_tutari = ?, tutar = ?, ilac_id = ?, ilac_kaynak = ?, parti_no = ?, skt = ?, kaynak_kalem_id = ?, iade_nedeni = ?, urun_kodu = ?, psf = ?
      WHERE id = ? AND fatura_id = ?`
   );
   const korunan = [];
@@ -213,9 +213,9 @@ function kalemleriYaz(faturaId, kalemler, baglantilar = [], tedarikci = null, ka
     if (Number.isSafeInteger(hedefId) && mevcutIdler.has(hedefId) && !kullanilanIdler.has(hedefId)) {
       kullanilanIdler.add(hedefId);
       korunan.push(hedefId);
-      guncelle.run(i + 1, k.urun_adi, k.barkod, k.miktar, k.mf || null, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, ilac ? ilac.id : null, kaynak, k.parti_no ?? null, k.skt ?? null, kaynakKalemId, satirIadeNedeni, urunKodu, hedefId, faturaId);
+      guncelle.run(i + 1, k.urun_adi, k.barkod, k.miktar, k.mf || null, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, ilac ? ilac.id : null, kaynak, k.parti_no ?? null, k.skt ?? null, kaynakKalemId, satirIadeNedeni, urunKodu, k.psf ?? null, hedefId, faturaId);
     } else {
-      const yeniId = Number(ekle.run(faturaId, i + 1, k.urun_adi, k.barkod, k.miktar, k.mf || null, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, ilac ? ilac.id : null, kaynak, k.parti_no ?? null, k.skt ?? null, kaynakKalemId, satirIadeNedeni, urunKodu).lastInsertRowid);
+      const yeniId = Number(ekle.run(faturaId, i + 1, k.urun_adi, k.barkod, k.miktar, k.mf || null, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, ilac ? ilac.id : null, kaynak, k.parti_no ?? null, k.skt ?? null, kaynakKalemId, satirIadeNedeni, urunKodu, k.psf ?? null).lastInsertRowid);
       korunan.push(yeniId);
     }
   });
@@ -234,12 +234,14 @@ function basligiYaz(id, b, ek = {}) {
   const alanlar = { ...b, ...ek, guncelleme: new Date().toISOString().slice(0, 19).replace('T', ' ') };
   const izinli = [
     'tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'ettn', 'para_birimi',
-    'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar', 'durum', 'okuyan', 'uyarilar', 'hata', 'guncelleme',
+    'mal_hizmet_toplam', 'vade_gunu', 'kdv_dilimleri', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar', 'durum', 'okuyan', 'uyarilar', 'hata', 'guncelleme',
     'belge_tipi', 'belge_turu', 'kaynak_fatura_id', 'iade_nedeni',
     'fiyat_farki_yonu', 'fiyat_farki_matrah', 'fiyat_farki_kdv', 'fiyat_farki_toplam'
   ];
   // normalize() belge_tipi'ni null dondurebilir; mevcut NOT NULL belge_tipi degerini ezmesin
   if (alanlar.belge_tipi === null || alanlar.belge_tipi === undefined) delete alanlar.belge_tipi;
+  // KDV dilimleri veritabaninda JSON metni olarak durur
+  if (alanlar.kdv_dilimleri !== undefined && alanlar.kdv_dilimleri !== null && typeof alanlar.kdv_dilimleri !== 'string') alanlar.kdv_dilimleri = JSON.stringify(alanlar.kdv_dilimleri);
   const set = Object.keys(alanlar).filter((k) => izinli.includes(k));
   if (!set.length) return;
   db.prepare(`UPDATE faturalar SET ${set.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...set.map((k) => (alanlar[k] === undefined ? null : alanlar[k])), id);
@@ -1844,6 +1846,8 @@ router.get('/:id', faturaYetki('goruntule'), (req, res) => {
     alan_kaynaklari: guncelKaynaklar(f),
     cari: cariDurumu(f),
     uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [],
+    kdv_dilimleri: kdvDilimleriCoz(f.kdv_dilimleri) || [],
+    tutarsiz_alanlar: tutarsizAlanlar({ baslik: f, kalemler: hamKalemler }),
     onay_kontrol: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null,
     qr: Boolean(f.qr_veri),
     qr_veri: undefined,

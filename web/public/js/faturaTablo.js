@@ -5,16 +5,16 @@
 /* global module, SayfaIsleri */
 (function (kok) {
   // ---- Tablo durumu ----
-  // Satır: { urun_adi, barkod, miktar, mf, birim, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar } (giriş
+  // Satır: { urun_adi, barkod, miktar, mf, birim, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar, psf } (giriş
   // kutularındaki metinler), _elle: { tutar, kdv_tutari } (elle yazılmış, otomatik hesap ezmez), _ds: satır bağlamı
   // (kalem kimliği, katalog bağı, parti/SKT, okuma güveni), _anahtar: ekrandaki rozet bilgisinin anahtarı.
-  const ALANLAR = ['urun_adi', 'barkod', 'miktar', 'mf', 'birim', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'kdv_tutari', 'tutar'];
-  const SAYISAL = new Set(['miktar', 'mf', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'kdv_tutari', 'tutar']);
+  const ALANLAR = ['urun_adi', 'barkod', 'miktar', 'mf', 'birim', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'kdv_tutari', 'tutar', 'psf'];
+  const SAYISAL = new Set(['miktar', 'mf', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'kdv_tutari', 'tutar', 'psf']);
   const OTOMATIK = ['tutar', 'kdv_tutari'];
   const GECERLI_KDV = [0, 1, 10, 20];
   const ALAN_ADI = {
     urun_adi: 'Ürün', barkod: 'Barkod', miktar: 'Miktar', mf: 'MF', birim: 'Birim', birim_fiyat: 'Birim fiyat',
-    iskonto_orani: 'İskonto %', kdv_orani: 'KDV %', kdv_tutari: 'KDV', tutar: 'Tutar'
+    iskonto_orani: 'İskonto %', kdv_orani: 'KDV %', kdv_tutari: 'KDV', tutar: 'Tutar', psf: 'PSF'
   };
 
   const y2 = (n) => Math.round(n * 100) / 100;

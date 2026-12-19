@@ -729,22 +729,26 @@
       <dl class="fa-detay-meta">
         ${alan('Fatura tarihi', tarih(f.tarih))}
         ${alan('Vade tarihi', tarih(f.vade_tarihi) + (f.vade_tarihi && f.vade_hesaplanan ? ' <small class="form-ipucu">(varsayılan vade)</small>' : ''))}
+        ${f.vade_gunu !== null && f.vade_gunu !== undefined ? alan('Vade günü', `${faturaSayisi(f.vade_gunu)} gün`) : ''}
         ${alan('Toplam adet', kalemler.some((k) => k.miktar == null) || !kalemler.length ? '—' : faturaSayisi(adet) + (mf ? ` + ${faturaSayisi(mf)} MF` : ''))}
       </dl>
       ${f.qr ? '<p class="fa-detay-karekod form-ipucu">Belge karekodu kayıtlı.</p>' : ''}
       ${kalemler.length ? `<div class="tablo-kaydir fa-calisma-tablo" tabindex="0" role="region" aria-label="Fatura kalemleri">
-        <table aria-label="Fatura kalemleri"><thead><tr><th>Kalem / Ürün</th><th class="num">Adet</th><th class="num">Miat</th><th class="num">Birim fiyat</th><th class="num">İsk. %</th><th class="num">Net tutar</th></tr></thead>
+        <table aria-label="Fatura kalemleri"><thead><tr><th>Kalem / Ürün</th><th class="num">Adet</th><th class="num">Miat</th><th class="num">Birim fiyat</th><th class="num">PSF</th><th class="num">İsk. %</th><th class="num">KDV %</th><th class="num">KDV</th><th class="num">Net tutar</th></tr></thead>
         <tbody>${kalemler.map((k) => `<tr>
           <td><strong>${UI.esc(k.urun_adi || '—')}</strong>${k.barkod ? `<small class="fa-hucre-alt form-ipucu">${UI.esc(k.barkod)}</small>` : ''}</td>
           <td class="num">${faturaSayisi(k.miktar)}${Number(k.mf) > 0 ? `<small class="fa-hucre-alt fa-mf">+${faturaSayisi(k.mf)} MF</small>` : ''}</td>
-          <td class="num">${tarih(k.skt)}</td><td class="num">${para(k.birim_fiyat)}</td>
-          <td class="num">${faturaSayisi(k.iskonto_orani)}</td><td class="num"><strong>${para(k.tutar)}</strong></td>
+          <td class="num">${tarih(k.skt)}</td><td class="num">${para(k.birim_fiyat)}</td><td class="num">${k.psf == null ? '—' : para(k.psf)}</td>
+          <td class="num">${faturaSayisi(k.iskonto_orani)}</td><td class="num">${faturaSayisi(k.kdv_orani)}</td><td class="num">${k.kdv_tutari == null ? '—' : para(k.kdv_tutari)}</td><td class="num"><strong>${para(k.tutar)}</strong></td>
         </tr>`).join('')}</tbody></table>
       </div>` : '<p class="fa-detay-bos form-ipucu">Bu faturada görüntülenecek kalem yok.</p>'}
       <div class="fa-detay-alt">
         <dl class="fa-detay-toplam">
           ${alan('Brüt tutar', para(brut))}
+          ${f.mal_hizmet_toplam == null ? '' : alan('Mal/hizmet toplamı', para(f.mal_hizmet_toplam))}
           ${alan('İskonto', para(f.iskonto))}
+          ${f.kdv_haric == null ? '' : alan('KDV hariç toplam', para(f.kdv_haric))}
+          ${(f.kdv_dilimleri || []).map((d) => alan(`%${faturaSayisi(d.oran)} KDV`, `matrah ${d.matrah == null ? '—' : para(d.matrah)} · KDV ${d.kdv == null ? '—' : para(d.kdv)}`)).join('')}
           ${alan('KDV', para(f.kdv))}
           ${alan('Genel toplam', para(f.toplam), 'fa-genel-toplam')}
         </dl>
@@ -1317,7 +1321,8 @@
     ['iskonto_orani', 'İsk. %', 'number', '65px'],
     ['kdv_orani', 'KDV %', 'number', '60px'],
     ['kdv_tutari', 'KDV', 'number', '85px'],
-    ['tutar', 'Tutar', 'number', '95px']
+    ['tutar', 'Tutar', 'number', '95px'],
+    ['psf', 'PSF', 'number', '85px']
   ];
   // Katalogdaki alis fiyatina gore degisim (MF dahil birim maliyet)
   const degisimRozeti = (k) =>
@@ -1684,10 +1689,17 @@
               <option value="borc_azaltan" ${f.fiyat_farki_yonu === 'borc_azaltan' ? 'selected' : ''}>− Borç azaltan (borçtan düşer)</option></select></div>
             ${alan('ettn', 'ETTN', 'text', 'maxlength="60"')}
             ${alan('para_birimi', 'Para birimi', 'text', 'maxlength="3"')}
-            ${alan('kdv_haric', 'KDV hariç', 'number')}
-            ${alan('iskonto', 'İskonto', 'number')}
-            ${alan('kdv', 'KDV', 'number')}
+            ${alan('vade_gunu', 'Vade günü', 'number', 'min="0" max="1000" step="1" title="Faturada yazan vade gün sayısı; fatura ve vade tarihinden de hesaplanır"')}
+            ${alan('mal_hizmet_toplam', 'Mal/hizmet toplamı', 'number')}
+            ${alan('iskonto', 'Toplam iskonto', 'number')}
+            ${alan('kdv_haric', 'KDV hariç toplam', 'number')}
+            ${alan('kdv', 'KDV toplamı', 'number')}
             ${alan('toplam', 'Ödenecek toplam', 'number')}
+            <fieldset id="fa-kdv-dilimleri" style="grid-column:1/-1;border:1px solid var(--border);border-radius:6px;padding:6px 10px"><legend>KDV oranına göre matrah ve KDV</legend>
+              <div style="display:flex;flex-direction:column;gap:4px">${[0, 1, 2, 3].map((n) => {
+      const d = (f.kdv_dilimleri || [])[n] || {};
+      return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><input name="kdv_dilim_${n}_oran" type="number" step="any" min="0" max="100" aria-label="${n + 1}. KDV oranı (%)" placeholder="KDV %" value="${UI.esc(sayi(d.oran))}" style="width:80px" /><input name="kdv_dilim_${n}_matrah" type="number" step="any" aria-label="${n + 1}. matrah" placeholder="Matrah" value="${UI.esc(sayi(d.matrah))}" style="width:120px" /><input name="kdv_dilim_${n}_kdv" type="number" step="any" aria-label="${n + 1}. KDV tutarı" placeholder="KDV tutarı" value="${UI.esc(sayi(d.kdv))}" style="width:120px" /></div>`;
+    }).join('')}</div></fieldset>
             <div style="grid-column:1/-1"><label>Not</label><input name="notlar" value="${UI.esc(f.notlar || '')}" maxlength="300" /></div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:16px 0 6px">
@@ -2007,8 +2019,16 @@
       sabitGuncelle();
       if (odak) satirlarEl()[odak.satir]?.querySelector(`[data-a=${odak.alan}]`)?.focus();
     };
-    const BASLIK_ALANLARI = ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'belge_turu', 'kaynak_fatura_id', 'iade_nedeni', 'fiyat_farki_yonu', 'ettn', 'para_birimi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar'];
+    const BASLIK_ALANLARI = ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'belge_turu', 'kaynak_fatura_id', 'iade_nedeni', 'fiyat_farki_yonu', 'ettn', 'para_birimi', 'vade_gunu', 'mal_hizmet_toplam', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar', ...[0, 1, 2, 3].flatMap((n) => ['oran', 'matrah', 'kdv'].map((a) => `kdv_dilim_${n}_${a}`))];
     const anlik = () => ({ baslik: Object.fromEntries(BASLIK_ALANLARI.map((a) => [a, form.elements[a]?.value ?? ''])), satirlar: tabloDurumu() });
+    // Sunucunun bulduğu tutarsız alanlar (satır toplamı, matrah + KDV, vade günü) işaretlenir
+    for (const t of f.tutarsiz_alanlar || []) {
+      const el = t.kalem_sira ? govde.querySelectorAll('tr')[t.kalem_sira - 1]?.querySelector(`[data-a=${t.alan}]`) : form.elements[t.alan === 'kdv_dilimleri' ? 'kdv_dilim_0_matrah' : t.alan];
+      if (!el) continue;
+      el.setAttribute('aria-invalid', 'true');
+      el.style.outline = '2px solid var(--warning)';
+      el.title = el.title ? `${el.title}; ${t.mesaj}` : t.mesaj;
+    }
     const geriBtn = form.querySelector('#fa-tablo-geri');
     const ileriBtn = form.querySelector('#fa-tablo-ileri');
     let gecmis = null;
@@ -2264,6 +2284,11 @@
       e.preventDefault();
       if (kaydediliyor || kilitli || !formAktifMi()) return;
       const v = Object.fromEntries(new FormData(form));
+      // KDV dilimleri satır satır alanlardan listeye çevrilir (boş satır atılır)
+      v.kdv_dilimleri = [0, 1, 2, 3].map((n) => {
+        const al = (a) => { const x = v[`kdv_dilim_${n}_${a}`]; delete v[`kdv_dilim_${n}_${a}`]; return x === undefined || x === '' ? null : Number(x); };
+        return { oran: al('oran'), matrah: al('matrah'), kdv: al('kdv') };
+      }).filter((d) => d.oran !== null && (d.matrah !== null || d.kdv !== null));
       const seciliTur = v.belge_turu || 'alis';
       v.belge_turu = seciliTur;
       v.kaynak_fatura_id = (seciliTur === 'iade' || seciliTur === 'fiyat_farki') && v.kaynak_fatura_id ? Number(v.kaynak_fatura_id) : null;
