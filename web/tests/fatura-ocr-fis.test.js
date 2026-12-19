@@ -6,8 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const { metindenFaturaCoz } = require('../server/faturaMetinCoz');
-const { metindenOdemeSekli } = require('../server/odemeSekli');
+const { metindenFaturaCoz, alanKaynaklari } = require('../server/faturaMetinCoz');
+const { metindenOdemeSekli, odemeSekliBelirle } = require('../server/odemeSekli');
 const FT = require('../public/js/faturaTablo.js');
 
 // Sentetik depo fişi (gerçek veri değil)
@@ -252,4 +252,115 @@ test('ön işleme: dar fiş büyütülür, büyük sayfa piksel sınırında kal
   assert.ok(900 * 5000 * s * s <= 8e6 + 1);
   assert.ok(ic.olcekBul(2480, 3508) < 1);
   assert.equal(ic.olcekBul(300, 400), 3, 'büyütme en çok 3 kat');
+});
+
+// ---- Gürültülü termal fiş OCR metni (sentetik: ürün adları, tutarlar ve tarihler uydurmadır) ----
+const gurultuluFis = (degis = {}) => [
+  '--- SAYFA 1 ---',
+  'NN : eri — —— — —SOÖO e ALL ———',
+  'ORNEK EGZA DEP0SU A.Ş',
+  'Ra cefa sarar ij Ee ve oo',
+  degis.tarih ?? 'Tarıfı 10 12 2026',
+  '1$02026017373767',
+  'PSF Mıktar Ecz Karı DSF lskonto KDV Tutar',
+  '1 DENEMOL 20M3 ENJ/INF COZ ICİN TÜL     AA',
+  degis.sayi1 ?? 'EEG İN           10| 1.034.56',
+  ...(degis.tekKalem ? [] : ['2 ORNEKSIN 500 MG FILM TABLET   a', 'ı — 10| 200,00']),
+  '—— -—— ——— ~ —— 10',
+  'ee Ea a 08.12.2026 ii 2026',
+  degis.vade ?? 'Vade - 18 03 7027 | 1.358,02',
+  'Toplam    |   1.234,56',
+  degis.kdv ?? 'Kav  123,46',
+  degis.genel ?? 'Senel m 01.358, 02',
+  'Süfortarana Vade | TE. 01.2021',
+  '— | —'
+].join('\n');
+
+test('gürültülü fiş: bulanık etiketlerden üst bilgi ve toplamlar okunur, çöp satır kalem olmaz', () => {
+  const r = metindenFaturaCoz(gurultuluFis());
+  const b = r.baslik;
+  assert.equal(b.tarih, '2026-12-10', '"Tarıfı 10 12 2026" fatura tarihi');
+  assert.equal(b.vade_tarihi, '2027-03-18', '7027 yılı 7↔2 karışıklığıyla düzeltilir');
+  assert.deepEqual([b.kdv_haric, b.kdv, b.toplam], [1234.56, 123.46, 1358.02], 'Senel/Kav bulanık etiketleri ve "01.358, 02"');
+  assert.equal(b.fatura_no, null, 'güvenilir fatura no yoksa boş kalır; belge kimliği fatura no ya da tutar olmaz');
+  assert.equal(b.para_birimi, 'TRY', '"1$0202..." kırıntısı döviz sayılmaz');
+  assert.deepEqual(r.kalemler.map((k) => [k.urun_adi, k.kdv_orani, k.tutar]), [
+    ['DENEMOL 20M3 ENJ/INF COZ ICİN TÜL', 10, 1034.56],
+    ['ORNEKSIN 500 MG FILM TABLET', 10, 200]
+  ], 'tarih/yıl, çizgi ve bozuk "Genel" satırları kalem değildir; "1.034.56" son grubu kuruştur');
+  for (const k of r.kalemler) assert.ok(![2026, 10, 2, 1358].includes(k.tutar));
+  // Kalem toplamı = KDV hariç toplam; KDV hariç + KDV = genel toplam
+  assert.equal(r.kalemler.reduce((t, k) => t + Math.round(k.tutar * 100), 0), 123456);
+  // Ödeme şekli aynı metinden vadeli bulunur; vade tarihi başlıktaki düzeltilmiş vadeden gelir
+  assert.equal(metindenOdemeSekli(gurultuluFis()).odeme_sekli, 'vadeli');
+  const o = odemeSekliBelirle({ metin: gurultuluFis(), tarih: b.tarih, belge_vadesi: b.vade_tarihi });
+  assert.deepEqual([o.odeme_sekli, o.vade_tarihi], ['vadeli', '2027-03-18']);
+});
+
+test('gürültülü fiş: her OCR alanı kontrol ister, düzeltmeler gerekçesiyle görünür, hiçbir şey kendiliğinden onaylanmaz', () => {
+  const r = metindenFaturaCoz(gurultuluFis());
+  assert.equal(r.kaynak.gurultulu, true);
+  assert.match(r.kaynak.uyarilar[0], /gürültülü/);
+  assert.ok(r.kaynak.uyarilar.some((u) => /Vade tarihi .*7027.*2027-03-18/.test(u)));
+  const { satirlar } = alanKaynaklari(r, { yol: 'ocr' });
+  const dolu = satirlar.filter((s) => s.deger !== null);
+  assert.ok(dolu.length >= 10);
+  for (const s of dolu) assert.equal(s.kontrol, true, `${s.alan} kontrol edin`);
+  const vade = satirlar.find((s) => s.alan === 'vade_tarihi');
+  assert.match(vade.gerekce, /güven düşük/);
+  assert.match(satirlar.find((s) => s.alan === 'toplam').gerekce, /GENEL 1\.358,02/);
+  assert.match(satirlar.find((s) => s.alan === 'tutar' && s.kalem_sira === 1).gerekce, /1\.034\.56/);
+  // Okunamayan zorunlu olmayan alan (ETTN, VKN) boş satır üretmez
+  assert.equal(satirlar.some((s) => s.alan === 'ettn'), false);
+});
+
+test('gürültülü fiş: tutarsız toplamlar ve hatalı kalem tutarı uydurulmaz, boş bırakılıp uyarılır', () => {
+  // KDV yanlış okunmuş: kalem toplamı Toplam'ı doğrular, KDV %10'a uymaz -> KDV ve Genel boş
+  const kdvBozuk = metindenFaturaCoz(gurultuluFis({ kdv: 'Kav  723,46' }));
+  assert.deepEqual([kdvBozuk.baslik.kdv, kdvBozuk.baslik.toplam], [null, null]);
+  assert.ok(kdvBozuk.kaynak.uyarilar.some((u) => /birbirini tutmuyor/.test(u)));
+  // Genel yanlış okunmuş, Toplam ve KDV doğrulanıyor -> yalnız Genel boş
+  const genelBozuk = metindenFaturaCoz(gurultuluFis({ genel: 'Senel m 01.958, 02' }));
+  assert.deepEqual([genelBozuk.baslik.kdv_haric, genelBozuk.baslik.kdv, genelBozuk.baslik.toplam], [1234.56, 123.46, null]);
+  // Tek kalemin tutarı rakamı yanlış okunmuş (4.267.32): toplamlar tutarlı, kalem tutarı boş + uyarı
+  const tek = metindenFaturaCoz(gurultuluFis({ tekKalem: true, sayi1: 'EEG İN           10| 4.267.32' }));
+  assert.equal(tek.kalemler.length, 1);
+  assert.equal(tek.kalemler[0].tutar, null);
+  assert.equal(tek.kalemler[0].kdv_tutari, null);
+  assert.ok(tek.kaynak.uyarilar.some((u) => /Kalem tutarı \(4\.267,32\)/.test(u)));
+  // Tek kalem toplamla tutarlıysa korunur
+  const tekDogru = metindenFaturaCoz(gurultuluFis({ tekKalem: true, sayi1: 'EEG İN 10| 1.234.56' }));
+  assert.equal(tekDogru.kalemler[0].tutar, 1234.56);
+});
+
+test('gürültülü fiş: vade ve fatura tarihi biçimleri; makul olmayan tarih düzeltilir ya da boş kalır', () => {
+  const vade = (satir) => metindenFaturaCoz(gurultuluFis({ vade: satir })).baslik.vade_tarihi;
+  assert.equal(vade('Vade = 18.03.2027 | 1.358,02'), '2027-03-18');
+  assert.equal(vade('Vade 18-03-2027'), '2027-03-18');
+  assert.equal(vade('Vade - 18/03/2021 | 1.358,02'), '2027-03-18', 'fatura tarihinden önceki yıl 1↔7 ile düzeltilir');
+  assert.equal(vade('Vade - 18 03 9999 | 1.358,02'), null, 'tek rakamla düzeltilemeyen yıl boş kalır');
+  assert.equal(vade('Vade - 18 03 2030 | 1.358,02'), null, 'fatura tarihinden iki yıldan uzak vade alınmaz');
+  const tarih = metindenFaturaCoz(gurultuluFis({ tarih: 'Tarihi: 10.12.2026' })).baslik.tarih;
+  assert.equal(tarih, '2026-12-10');
+  // Ortalama Vade bozuk okunsa da (Süfortarana) satır kalem olmaz; okunabilir tarihi vade olur
+  const ort = metindenFaturaCoz(gurultuluFis({ vade: 'Süfortarana Vade | 18 03 2027' }));
+  assert.equal(ort.baslik.vade_tarihi, '2027-03-18');
+  assert.equal(metindenOdemeSekli('Vade - 18 03 2027 | 5,00').vade, '2027-03-18');
+  assert.equal(metindenOdemeSekli('Vade - 31 02 7027'), null, 'takvimde olmayan gün yine alınmaz');
+});
+
+test('bulanık etiket ve tutar okuma temiz metni bozmaz', () => {
+  // Temiz metinde sıkı kalem denetimi açılmaz: küçük harfli ürün adı korunur
+  const temiz = metindenFaturaCoz('1 Deneme ürün 2 KUTU 50,00 %10 10,00 100,00');
+  assert.equal(temiz.kalemler.length, 1);
+  assert.equal(temiz.kaynak.gurultulu, false);
+  // Kuruşsuz sayı ve tarih bulanık etikete tutar olmaz
+  for (const satir of ['Senel 2026', 'Toplam | 10', 'Kav 20', 'Genel 1$02026017373767']) {
+    assert.equal(metindenFaturaCoz(satir).baslik.toplam, null, satir);
+  }
+  assert.equal(metindenFaturaCoz('Senel | 1.234.56').baslik.toplam, 1234.56);
+  // "Kdv Mtr" oran satırı KDV tutarı diye yeniden yazılmaz
+  assert.equal(metindenFaturaCoz('Kav Mtr 100,00').baslik.kdv, null);
+  // Yıl tek başına kalem tutarı olmaz
+  assert.deepEqual(metindenFaturaCoz('Tarıfı Deneme 10 12 2026').kalemler, []);
 });

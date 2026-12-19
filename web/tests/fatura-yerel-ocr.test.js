@@ -1737,3 +1737,26 @@ test('yerel fatura yüklemesinde iki vergi satırı ve yazılı toplam kayıtta 
   assert.deepEqual(f.kalemler.map(k => [k.miktar, k.birim_fiyat, k.kdv_orani, k.kdv_tutari, k.tutar]),
     [[2, 50, 10, 10, 100], [4, 25, 20, 20, 100]]);
 });
+
+test('gürültülü fiş fotoğrafı yerel OCR ile kaydedilir: alanlar okunur, ödeme vadeli, belge kontrolde kalır', async (t) => {
+  const s = await sunucuBaslat();
+  t.after(() => s.kapat());
+  const eczaci = await girisliIstemci(s.base, 'eczaci');
+  // Sentetik gürültülü termal fiş metni (ürün adları, tutarlar, tarihler uydurmadır)
+  const metin = [
+    'NN : eri — —— — —SOÖO e ALL ———', 'Ra cefa sarar ij Ee ve oo', 'Tarıfı 10 12 2026', '1$02026017373767',
+    '1 DENEMOL 20M3 ENJ/INF COZ ICİN TÜL     AA', 'EEG İN           10| 1.234.56',
+    '—— -—— ——— ~ —— 10', 'ee Ea a 08.12.2026 ii 2026', 'Vade - 18 03 7027 | 1.358,02',
+    'Toplam    |   1.234,56', 'Kav  123,46', 'Senel m 01.358, 02', 'Süfortarana Vade | TE. 01.2021'
+  ].join('\n');
+  const jpeg = Buffer.from(JPEG);
+  jpeg[10] = 43;
+  const r = await eczaci.post('/api/faturalar', { sayfalar: ['data:image/jpeg;base64,' + jpeg.toString('base64')], okuma: 'yerel', ocr_metin: metin });
+  assert.equal(r.status, 201);
+  const { data: f } = await eczaci.get('/api/faturalar/' + r.data.id);
+  assert.deepEqual([f.tarih, f.vade_tarihi, f.kdv_haric, f.kdv, f.toplam, f.fatura_no], ['2026-12-10', '2027-03-18', 1234.56, 123.46, 1358.02, null]);
+  assert.deepEqual(f.kalemler.map((k) => [k.urun_adi, k.kdv_orani, k.tutar]), [['DENEMOL 20M3 ENJ/INF COZ ICİN TÜL', 10, 1234.56]]);
+  assert.equal(f.durum, 'kontrol');
+  assert.ok(f.uyarilar.some((u) => /gürültülü/.test(u)));
+  assert.equal(f.odeme_sekli, 'vadeli');
+});

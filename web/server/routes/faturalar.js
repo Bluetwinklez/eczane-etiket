@@ -329,7 +329,8 @@ function yerelOcrAlanlariniYaz(id, sonuc, okuyan = 'yerel-ocr', metin = null) {
   } else {
     db.prepare('UPDATE faturalar SET onay_kontrol = NULL, sablon_imzasi = ? WHERE id = ?').run(imza ? JSON.stringify(imza) : null, id);
   }
-  const uyarilar = kontrolEt(sonuc);
+  // Ayrıştırıcının gürültü/tutarlılık uyarıları (gürültülü fotoğrafta her alan kontrol ister) denetim uyarılarından önce gelir
+  const uyarilar = [...new Set([...(sonuc.kaynak?.uyarilar || []), ...kontrolEt(sonuc)])].slice(0, 20);
   const durum = uyarilar.length ? 'kontrol' : 'okundu';
   basligiYaz(id, sonuc.baslik, { durum, okuyan, uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
   if (sonuc.belge_tipi === 'iade' || sonuc.belge_tipi === 'fiyat_farki') {
