@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.89]
+
+### Fatura
+
+- Fatura okuma doğruluğunu izlemek için 12 sentetik belge ve alan bazında kıyas raporu eklendi.
+- Kişisel bilgi maskesinin ad, adres, telefon ve TC bilgisini kapatırken fatura numarası, satıcı vergi numarası ve toplamları koruması denetleniyor.
+
 ## [1.14.88]
 
 - Güncelleme öncesi yedeğin, şema güncellemesinden sonra ayrı bir veritabanına eksiksiz geri yüklenmesi otomatik olarak sınanıyor.
