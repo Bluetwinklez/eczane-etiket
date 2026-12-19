@@ -55,3 +55,57 @@ test('termal fiş: tek kalemli varyant', () => {
   assert.equal(k.psf, 289.5);
   assert.equal(k.iskonto_orani, 1);
 });
+
+const BOZUK_A = `5A PSF Miktar Eoz. Kârı OSF İskonto KDV Tutar
+1
+VITAMIN D DAMLA 20 ML
+300,00 1 16,67 250,00 1 1 247,50
+Vade = 1.8.03.2027 | 250,00
+Brit Putar 300,00 81 Kdv Mtr 247,50 Toplam 247,50
+Ker Düşümú 2,48 81 Kdv 2,48 Aidiyet Isk. 0,00
+Eczac: Kári 28,00 810 Kdv Mtr 0,00 Toplam 247,50
+Me. Bedeli 249,98 810 Kdv 0,00 Kdv 2,48
+Ktrum Isk 0,30 820 Kdv Mtr 0,00 Genel 249,98
+Dicar: Igk 0,30 *20 Kdv 0,00 Ortalama Vade 18.03.2027
+Öceme Isk 0,00 826 Kdv Mtr 0,00
+Diger Iek 2,39 826 Kdv 0,00
+Özel sk 0,00`;
+
+const BOZUK_B = `a PSF Miktar Ecz. Kåra Iskonto KOV Tutar
+1 ENJEKTABL TOZ 20MG
+2.900, 1 14,66 2 26,32 10 2.250,00
+Vade - 18 03.2027 | 2.475,00
+2.900,00 41 Kdv NEE zo Toplam 2.250,00
+265, ER Kdv 00 Aldiyet Isk 0.00
+FARE 389,86 430 F HeR 2.7 32 Toplam 2.250,00
+eC
+1 Bodel 2.250,00 430 KdP 28 73 Adv 225,00
+a 208 0,0 620 Kdr Htr D. Genel 2.475,00
+er In 0, 420 Kd b 00 Ortalana Vade 18.03.2027
+lek 0. 50 526 Kd He 00
+n
+Zok 0,20 426 Kd 2 00
+Ce 0,50`;
+
+test('termal fiş: etiketleri bozuk özet (OSF, Brit Putar, Me. Bedeli) yine de okunur', () => {
+  const r = metindenFaturaCoz(BOZUK_A);
+  assert.equal(r.baslik.kdv_haric, 247.5);
+  assert.equal(r.baslik.kdv, 2.48);
+  assert.equal(r.baslik.toplam, 249.98);
+  assert.equal(r.baslik.vade_tarihi, '2027-03-18', 'bozuk "Vade =" yerine Ortalama Vade');
+  assert.equal(r.kalemler.length, 1);
+  assert.deepEqual([r.kalemler[0].miktar, r.kalemler[0].tutar, r.kalemler[0].psf], [1, 247.5, 300]);
+});
+
+test('termal fiş: çok gürültülü özette KDV etiketi bozuksa tutarlılıktan okunur', () => {
+  const r = metindenFaturaCoz(BOZUK_B);
+  assert.equal(r.baslik.kdv_haric, 2250);
+  assert.equal(r.baslik.kdv, 225);
+  assert.equal(r.baslik.toplam, 2475);
+  assert.equal(r.baslik.vade_tarihi, '2027-03-18');
+  assert.equal(r.kalemler.length, 1);
+  assert.deepEqual([r.kalemler[0].miktar, r.kalemler[0].tutar], [1, 2250]);
+  // KDV etiketi hiç okunmasa da toplam - KDV hariç ile bulunur
+  const r2 = metindenFaturaCoz(BOZUK_B.replace('Adv 225,00', 'Xyz 225,00'));
+  assert.equal(r2.baslik.kdv, 225);
+});

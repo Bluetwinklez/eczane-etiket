@@ -1020,12 +1020,15 @@ function zincirOrani(tok) {
 }
 function toptanciBaslikMi(satir) {
   const k = katla(satir);
-  return /\bPSF\b/.test(k) && /\bDSF\b/.test(k);
+  // OCR "DSF" sütununu "OSF"/"D5F" okuyabilir ya da hiç okumayabilir; PSF + Miktar + Tutar da tablo başlığıdır
+  return /\bPSF\b/.test(k) && (/\b[DO][S5]F\b/.test(k) || (/\bM[İI]KTAR\b/.test(k.replace(/İ/g, 'I')) && /\bTUTAR\b/.test(k)));
 }
 function sayiSatiriHucreleri(satir) {
   // OCR yüzde işaretini sık sık "x"/"X"/"×" okur: "X10" yalnız olağan KDV oranıysa %10 sayılır
   const toks = String(satir || '').replace(/%\s+(?=\d)/g, '%').split(/\s+/).filter(Boolean)
-    .map((t) => (/^[xX×](?:0|1|10|20)$/.test(t) ? `%${t.slice(1)}` : t));
+    .map((t) => (/^[xX×](?:0|1|10|20)$/.test(t) ? `%${t.slice(1)}` : t))
+    // Ondalığı okunamayan binlik hücre ("2.900,"): sondaki virgül atılır
+    .map((t) => (/^\d{1,3}(?:\.\d{3})+,$/.test(t) ? t.slice(0, -1) : t));
   if (toks.length < 3 || !toks.every((t) => SAYI_HUCRESI.test(t) || ZINCIR_HUCRESI.test(t))) return null;
   const hucreler = toks.map((t) => (ZINCIR_HUCRESI.test(t)
     ? { ham: t, yuzde: false, zincir: true, deger: zincirOrani(t) }
@@ -1061,7 +1064,11 @@ function ikiSatirKalemCoz(adSatiri, hucreler, toptanci) {
     const tutarIsk = brut && Math.abs(brut - Math.round(isk * 100) - tutarKurus) <= 2;
     const oranIsk = brut && !tutarIsk && isk > 0 && isk < 100 && Math.abs(Math.round(brut * (1 - isk / 100)) - tutarKurus) <= 2;
     const netDsf = brut && !tutarIsk && !oranIsk && Math.abs(brut - tutarKurus) <= 2 && iskHucre.zincir;
-    if (!tutarIsk && !oranIsk && !netDsf) meta.atama_belirsiz = true;
+    if (!tutarIsk && !oranIsk && !netDsf) {
+      meta.atama_belirsiz = true;
+      // Sütunlar doğrulanamıyorsa DSF güvenilmez: miktar ve tutar kalır, birim fiyat uydurulmaz
+      kalem.birim_fiyat = null;
+    }
     else if (psfHucre >= dsf) kalem.psf = psfHucre;
     if (oranIsk || netDsf) kalem.iskonto_orani = isk;
     if (brut && tutarIsk && isk > 0) {
@@ -1398,7 +1405,7 @@ function vadeSutunuAyikla(cozum) {
 // ---- Depo/kooperatif termal fişi özet bloğu ----
 // Tablo başlığında PSF ve DSF varsa, "Vade =", "Brüt/Arit Tutar", "Mal Bedeli" ya da "Kdv Mtr" ile başlayan ilk satırdan
 // sonrası özet bloğudur (üç sütunlu; en sağdaki Toplam/Kdv/Genel çiftleri belge toplamlarıdır).
-const OZET_BAS_DESENI = /^[^\p{L}\d]*(?:vade\s*[=:]|(?:br[üu]t|ar[ıi]t|ari[tl])\s+[tcç]utar|mal\s+bedeli)|\bk[dD]v\s*m[t]r\b/iu;
+const OZET_BAS_DESENI = /^[^\p{L}\d]*(?:vade\s*[=:\-–—]\s*\d|(?:br[üu]t|ar[ıi]t|ari[tl])\s+[tcç]utar|mal\s+bedeli)|\bk[dD]v\s*m[t]r\b/iu;
 function termalOzetBasi(satirlar) {
   const baslik = satirlar.findIndex((s) => toptanciBaslikMi(s));
   if (baslik < 0) return -1;
@@ -1406,6 +1413,7 @@ function termalOzetBasi(satirlar) {
   return -1;
 }
 const OZET_SAYI = '(-?[\\d.,€§*]*\\d[\\d.,€§]*)';
+const KDV_ETIKET = '[KAH][dDrR][vVpPyY]';
 const ozetSayi = (m) => (m === undefined ? null : sayiCoz(String(m).replace(/€/g, '6').replace(/§/g, '8').replace(/^[*]+/, '')));
 function termalOzetCoz(satirlar, bas) {
   const alanlar = { kdv_haric: { deger: null, satir: -1 }, kdv: { deger: null, satir: -1 }, toplam: { deger: null, satir: -1 } };
@@ -1413,15 +1421,15 @@ function termalOzetCoz(satirlar, bas) {
   let vadeSatiri = -1;
   const sag = [
     ['kdv_haric', new RegExp(`\\b(?:t[o0]pl[a-zçğıöşü]{1,3})\\s+${OZET_SAYI}\\s*$`, 'iu')],
-    ['kdv', new RegExp(`(?<!m[t]r\\s)\\bk[dD]v\\s+${OZET_SAYI}\\s*$`, 'iu')],
+    ['kdv', new RegExp(`(?<!m[t]r\\s)\\b${KDV_ETIKET}\\s+${OZET_SAYI}\\s*$`, 'u')],
     ['toplam', new RegExp(`\\b(?:g[e3]nel)\\s+${OZET_SAYI}\\s*$`, 'iu')]
   ];
   for (let i = bas; i < satirlar.length; i++) {
     const s = satirlar[i];
-    const vade = s.match(/(?:ortalama\s+vade|vade\s*[=:])\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4})/i);
+    const vade = s.match(/(?:orta\w{2,5}\s+v[a-z]de|vade\s*[=:\-–—])\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4})/i);
     if (vade) {
       const iso = tarihBul(vade[1]);
-      if (iso && (/ortalama/i.test(vade[0]) || ortVade === null)) { ortVade = iso; vadeSatiri = i; }
+      if (iso && (/orta/i.test(vade[0]) || ortVade === null)) { ortVade = iso; vadeSatiri = i; }
     }
     for (const [alan, desen] of sag) {
       const m = s.match(desen);
@@ -1433,6 +1441,13 @@ function termalOzetCoz(satirlar, bas) {
       if (onceki === null || deger >= onceki) alanlar[alan] = { deger, satir: i };
     }
   }
+  // Etiketleri bozuk okunan özette tutarlılık: KDV hariç + KDV = toplam (±0,02)
+  const h = alanlar.kdv_haric.deger;
+  const g = alanlar.toplam.deger;
+  if (h !== null && g !== null) {
+    const kk = alanlar.kdv.deger;
+    if ((kk === null || Math.abs(Math.round(h * 100) + Math.round(kk * 100) - Math.round(g * 100)) > 2) && g > h && g - h <= h * 0.25) alanlar.kdv = { deger: y2(g - h), satir: alanlar.kdv.satir };
+  } else if (g !== null && alanlar.kdv.deger !== null && h === null) alanlar.kdv_haric = { deger: y2(g - alanlar.kdv.deger), satir: -1 };
   if (ortVade) alanlar.vade_tarihi = { deger: ortVade, satir: vadeSatiri };
   return { alanlar };
 }
