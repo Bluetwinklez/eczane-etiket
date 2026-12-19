@@ -502,6 +502,7 @@ function kontrolEt({ baslik, kalemler }) {
     const lira = (deger) => (deger / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const net = kurus(kalemler.reduce((t, k) => t + (k.tutar || 0), 0));
     const kdv = kurus(kalemler.reduce((t, k) => t + (k.kdv_tutari || 0), 0));
+    const baslikKdv = baslik.kdv == null || baslik.kdv === '' ? null : kurus(Number(baslik.kdv));
     const farkiEkle = (beklenen, hesaplanan, satirEtiketi, faturaEtiketi) => {
       if (beklenen == null) return;
       const faturaKurus = kurus(beklenen);
@@ -515,7 +516,10 @@ function kontrolEt({ baslik, kalemler }) {
     const kdvS = iskVar ? Math.round(kdv * netS / net) : kdv;
     const yakin = (a, b, beklenen) => (beklenen == null || Math.abs(b - kurus(beklenen)) < Math.abs(a - kurus(beklenen)) ? b : a);
     farkiEkle(baslik.kdv_haric, iskVar ? yakin(net, netS, baslik.kdv_haric) : net, 'Satırların KDV hariç toplamı', 'fatura toplamından');
-    farkiEkle(baslik.toplam, iskVar ? yakin(net + kdv, netS + kdvS, baslik.toplam) : net + kdv, 'Satırların KDV dahil toplamı', 'ödenecek tutardan');
+    // Satırlarda KDV tutarı yoksa (yalnız net tutar yazan faturalar) başlıktaki KDV eklenir
+    const kdvD = kdv || baslikKdv || 0;
+    const kdvDS = kdv ? kdvS : kdvD;
+    farkiEkle(baslik.toplam, iskVar ? yakin(net + kdvD, netS + kdvDS, baslik.toplam) : net + kdvD, 'Satırların KDV dahil toplamı', 'ödenecek tutardan');
   }
   for (const [i, k] of kalemler.entries()) {
     if (k.miktar && k.birim_fiyat && k.tutar !== null) {

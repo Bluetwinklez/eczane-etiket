@@ -66,7 +66,9 @@ const TABLO_BASLIGI = kelimeDeseni('MIKTAR\\w*|FIYAT\\w*|TUTAR\\w*|BARKOD\\w*|IS
 // Alıcı bloğu başlığı, satıcı başlığı, belge bilgisi (alıcı bloğunu keser) ve satır içi eczacı etiketi
 const ALICI_CAPA = /^\s*(?:SAYIN|ALICI|MUSTERI)(?![A-Z0-9])/;
 const SATICI = /^\s*(?:SATICI|DUZENLEYEN|GONDEREN)(?![A-Z0-9])/;
-const BELGE_BILGISI = kelimeDeseni('ETTN|FATURA\\w*|IRSALIYE\\w*|SENARYO\\w*|TARIH\\w*|SIPARIS\\w*|DUZENLEME|SAAT\\w*|BELGE\\w*');
+const BELGE_BILGISI = kelimeDeseni('ETTN|FATURA\\w*|IRSALIYE\\w*|SENARYO\\w*|TARIH\\w*|SIPARIS\\w*|DUZENLEME|SAAT\\w*|BELGE\\w*|E\\s?-?\\s?ARSIV\\w*|KAYIT\\s*NO\\w*');
+// E-fatura / e-arşiv belge numarası ("T5K2026000488983": 3 harf/rakam + yıl + 9 hane; OCR O/0, S/5, I/1 karışıklığı hoş görülür). Kişisel veri değildir, maskelenmez.
+const BELGE_NO_KODU = /(?<![A-Z0-9])[A-Z0-9]{3}[2Z][0O][0-9OSIBZ]{2}[0-9OSIBZ]{9}(?![A-Z0-9])/g;
 const ECZ_ETIKETI = /(?<![A-Z0-9])(?:ECZ\.|ECZACI)(?![A-Z0-9])\s*:?\s*/g;
 
 // Ürün/tutar satırı sözcükleri (alıcı bloğu burada biter)
@@ -119,7 +121,9 @@ function satirBulgulari(metin) {
   const ekle = (tur, bas, son) => { if (son > bas) bulgular.push({ tur, bas, son }); };
   const katli = katla(metin);
   const tcEtiketli = TC_ETIKETI.test(katli);
-  for (const m of metin.matchAll(ON_BIR_HANE)) if (tcEtiketli || tcGecerli(m[0])) ekle('tc', m.index, m.index + m[0].length);
+  const belgeNolari = [...katli.matchAll(BELGE_NO_KODU)].map((m) => [m.index, m.index + m[0].length]);
+  const belgeNoIci = (bas, son) => belgeNolari.some(([b, e]) => bas < e && son > b);
+  for (const m of metin.matchAll(ON_BIR_HANE)) if (!belgeNoIci(m.index, m.index + m[0].length) && (tcEtiketli || tcGecerli(m[0]))) ekle('tc', m.index, m.index + m[0].length);
   // Ayraçlı yazılmış etiketli kimlik numarası ("TCKN: 100 000 001 46")
   if (tcEtiketli) {
     const bas = etiketSonrasi(metin, TC_ETIKETI);
@@ -133,7 +137,7 @@ function satirBulgulari(metin) {
   const vknDegeri = vknSatiri(metin) && !TEL_ETIKETI.test(katli);
   for (const m of metin.matchAll(TELEFON)) {
     const ic = bulgular.some((b) => b.tur === 'iban' && m.index >= b.bas && m.index < b.son);
-    if (ic || (vknDegeri && /^\d{10}$/.test(m[0]))) continue;
+    if (ic || belgeNoIci(m.index, m.index + m[0].length) || (vknDegeri && /^\d{10}$/.test(m[0]))) continue;
     ekle('telefon', m.index, m.index + m[0].length);
   }
   // Etiketli değerler satırın geri kalanıyla birlikte maskelenir (OCR okuma hatasına karşı)
@@ -272,7 +276,8 @@ function satirlariTara(satirlar, { adlar = null } = {}) {
   };
   const durak = (t) => {
     const k = katla(t.metin);
-    return tabloBasligi(t) || BELGE_BILGISI.test(k) || SATICI.test(k) || belgeNoSatiri(k) || (firmaMi(t.metin) && !eczaneMi(t.metin));
+    BELGE_NO_KODU.lastIndex = 0;
+    return tabloBasligi(t) || BELGE_BILGISI.test(k) || BELGE_NO_KODU.test(k) || SATICI.test(k) || belgeNoSatiri(k) || (firmaMi(t.metin) && !eczaneMi(t.metin));
   };
   const eczaneBulanik = (metin) => {
     const k = katla(metin);
