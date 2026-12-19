@@ -5,6 +5,11 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.87]
+
+- Şubeler arası fatura, stok ve satış erişimi ile kasiyer yetkilerinin otomatik güvenlik testleri genişletildi.
+- Yapay zekâ kapalıyken veya bağlantı anahtarı yokken onaylı fatura yüklemesinin dış hizmete gönderilmediğini denetleyen testler eklendi.
+
 ## [1.14.86]
 
 - Termal fişlerde eksik okunan PSF boş bırakılır, ürün ve doğrulanabilen fiyat bilgileri korunur.
