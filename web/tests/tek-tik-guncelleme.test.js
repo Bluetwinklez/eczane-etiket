@@ -330,3 +330,87 @@ test('varsayılan yedek: mevcut yedek işlevi yedek alır ve doğrular', async (
     else process.env.ECZANEM_YEDEK_DIZINI = onceki;
   }
 });
+
+test('kurulum bitip sürüm değiştiyse boş ya da eksik sonuc.txt başarılı sayılır', async () => {
+  for (const icerik of ['', null]) {
+    ayarYaz('guncelleme_bekleyen', '');
+    cagrilar = [];
+    yerel = { ...yerel, etiket: 'v2.9.0' };
+    await admin.onay('/api/sistem/guncelleme/baslat', { hedef: 'v2.10.0' });
+    await G.sonIslem();
+    const b = sonBaslatma();
+    if (icerik !== null) fs.writeFileSync(path.join(b.klasor, 'sonuc.txt'), icerik);
+    yerel = { ...yerel, etiket: 'v2.10.0' };
+    G.bekleyeniSonuclandir();
+    const d = (await admin.get('/api/sistem/guncelleme')).data;
+    assert.equal(d.bekleyen, null);
+    assert.equal(d.gecmis[0].sonuc, 'basarili', String(icerik));
+    G.sifirla();
+    kur();
+  }
+});
+
+test('güncelleme betiği: çıkış kodu güvenle yazılır, sunucu beklemeli yeniden açılır', () => {
+  const klasor = path.join(geciciKok, 'eczam-guncelleme-x');
+  const kok = path.join(geciciKok, 'kok');
+  const betik = G._ic.guncelleBetigi({ tur: 'sihirbaz', klasor, kurulumDosyasi: path.join(klasor, 'Eczam-Kurulum.exe'), kok });
+  assert.ok(!/%ERRORLEVEL%>/.test(betik), '"echo 0>dosya" tanıtıcı yönlendirmesi olur, dosya boş kalır');
+  assert.match(betik, /set "KOD=%ERRORLEVEL%"\r\n>".*sonuc\.txt\.yeni" echo %KOD%\r\nmove \/y ".*sonuc\.txt\.yeni" ".*sonuc\.txt" >nul\r\n/);
+  assert.match(betik, /\/VERYSILENT \/SUPPRESSMSGBOXES \/NORESTART \/NOCLOSEAPPLICATIONS/);
+  assert.match(betik, /eczam-gizli-baslat\.vbs" bekle\r\n$/);
+  const git = G._ic.guncelleBetigi({ tur: 'git', klasor, kok });
+  assert.match(git, /eczam-guncelle\.bat" sessiz\r\nset "KOD=%ERRORLEVEL%"/);
+  assert.ok(!git.includes('gizli-baslat'), 'git betiği sunucuyu kendisi açar');
+});
+
+test('güncelleme sunucunun süreç ağacından bağımsız (WMI) başlatılır; olmazsa wscript yedek yolu', async () => {
+  const klasor = fs.mkdtempSync(path.join(geciciKok, 'eczam-guncelleme-'));
+  const kok = path.join(geciciKok, 'kok');
+  const secenek = { tur: 'sihirbaz', klasor, kurulumDosyasi: path.join(klasor, 'Eczam-Kurulum.exe'), kok };
+  const calisan = [];
+  const yol = await G._ic.varsayilanBaslatici(secenek, {
+    calistirFn: async (dosya, args, sec) => { calisan.push({ dosya, args, sec }); },
+    spawnFn: () => assert.fail('WMI başarılıyken yedek yol kullanılmaz')
+  });
+  assert.equal(yol, 'wmi');
+  assert.match(calisan[0].dosya, /powershell\.exe$/i);
+  assert.ok(calisan[0].args.includes(G._ic.WMI_BETIGI));
+  assert.match(G._ic.WMI_BETIGI, /\[wmiclass\]'Win32_Process'\)\.Create\(/);
+  assert.match(G._ic.WMI_BETIGI, /ShowWindow = 0/);
+  const betik = path.join(klasor, 'guncelle.cmd');
+  assert.equal(calisan[0].sec.env.GUNCELLEME_KOMUTU.endsWith(` /d /c ""${betik}""`), true);
+  assert.equal(calisan[0].sec.env.GUNCELLEME_KLASORU, klasor);
+  assert.ok(!Object.keys(calisan[0].sec.env).some((ad) => ad === 'ECZAM_ENV'));
+  assert.equal(fs.readFileSync(betik, 'utf8'), G._ic.guncelleBetigi(secenek));
+
+  const klasor2 = fs.mkdtempSync(path.join(geciciKok, 'eczam-guncelleme-'));
+  let ayrik;
+  const yol2 = await G._ic.varsayilanBaslatici({ ...secenek, klasor: klasor2 }, {
+    calistirFn: async () => { throw new Error('WMI yok'); },
+    spawnFn: (dosya, args) => { ayrik = { dosya, args }; }
+  });
+  assert.equal(yol2, 'wscript');
+  assert.match(ayrik.dosya, /wscript\.exe$/i);
+  const vbs = fs.readFileSync(path.join(klasor2, 'baslat.vbs'));
+  assert.deepEqual([...vbs.subarray(0, 2)], [0xff, 0xfe], 'Türkçe yollar için BOM\'lu UTF-16');
+  assert.match(vbs.toString('utf16le'), /\.Run """.*cmd\.exe"" \/d \/c """".*guncelle\.cmd""""", 0, False/);
+});
+
+test('güncelleme betiği gerçek cmd ile çıkış kodunu yazar ve başlatıcıyı "bekle" ile çağırır',
+  { skip: process.platform !== 'win32', timeout: 30000 }, () => {
+    const { execFileSync } = require('node:child_process');
+    const klasor = fs.mkdtempSync(path.join(geciciKok, 'eczam-guncelleme-'));
+    const kok = fs.mkdtempSync(path.join(geciciKok, 'kök '));
+    fs.mkdirSync(path.join(kok, 'kurulum'));
+    const isaret = path.join(kok, 'isaret.txt');
+    fs.writeFileSync(path.join(kok, 'kurulum', 'eczam-gizli-baslat.vbs'), '\ufeff' +
+      `Set f = CreateObject("Scripting.FileSystemObject").CreateTextFile("${isaret}")\r\nf.WriteLine WScript.Arguments(0)\r\nf.Close\r\n`, 'utf16le');
+    // whoami bilinmeyen seçenekle 1 döner: eski "echo %ERRORLEVEL%>dosya" burada sayı yazmıyordu.
+    const kurulumDosyasi = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe');
+    const betik = path.join(klasor, 'guncelle.cmd');
+    fs.writeFileSync(betik, G._ic.guncelleBetigi({ tur: 'sihirbaz', klasor, kurulumDosyasi, kok }));
+    execFileSync('cmd.exe', ['/d', '/c', betik], { cwd: klasor, windowsHide: true, stdio: 'ignore' });
+    assert.equal(fs.readFileSync(path.join(klasor, 'sonuc.txt'), 'utf8').trim(), '1');
+    assert.equal(fs.existsSync(path.join(klasor, 'sonuc.txt.yeni')), false);
+    assert.equal(fs.readFileSync(isaret, 'utf8').trim(), 'bekle');
+  });
